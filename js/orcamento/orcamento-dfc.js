@@ -660,9 +660,11 @@ const OrcamentoDfcApp = {
     return !!(snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists));
   },
 
-  async lerRealizadoSalvo(fim, empresas, ate) {
+  async lerRealizadoSalvo(fim, empresas, ate, antigos) {
     // dfc_realizado (+ _itens) no Supabase (window.DadosFinanceiro): o doc "c<empresa>" volta no formato atual
     // (payload = texto JSON das linhas compactas, partes = []).
+    // antigos (opcional): recebe o realizado do mesmo mês fechado lido em outro dia, para a tela mostrar na hora
+    // enquanto a leitura do caixa e banco de hoje não termina (antes ficava tudo em "–" por vários minutos).
     const D = window.DadosFinanceiro;
     const out = {};
     if (!D || !fim) return out;
@@ -670,12 +672,15 @@ const OrcamentoDfcApp = {
       const x = await D.lerRealizadoDfc(this.docRealizado(emp).slice(1));
       if (!x) return;
       if (String(x.fim || "") !== String(fim)) return;
-      if (String(x.ate || "") !== String(ate || fim)) return;
+      const doDia = String(x.ate || "") === String(ate || fim);
+      if (!doDia && !antigos) return;
       const texto = x.payload || "";
       let cru = [];
       try { cru = JSON.parse(texto || "[]"); } catch (e) { cru = []; }
       if (!Array.isArray(cru)) return;
-      out[String(emp)] = cru.map((r) => ({
+      const destino = doDia ? out : antigos;
+      if (!doDia) antigos.__ate = String(x.ate || x.fim || "");
+      destino[String(emp)] = cru.map((r) => ({
         companyId: String(emp),
         gid: r[0],
         code: r[1],
@@ -978,13 +983,16 @@ const OrcamentoDfcApp = {
       return;
     }
     let salvos = {};
-    try { salvos = await this.lerRealizadoSalvo(fim, empresas, ate); } catch (e) { salvos = {}; }
+    const antigos = {};
+    try { salvos = await this.lerRealizadoSalvo(fim, empresas, ate, antigos); } catch (e) { salvos = {}; }
     // lendo = ainda há empresa sendo buscada no caixa e banco. Sem isso, a publicação do que já estava salvo
     // (vazio no primeiro acesso do dia) mostrava "não devolveu movimento" durante toda a leitura (27/11/2026).
-    const publicar = (aviso, lendo) => {
+    const publicar = (aviso, lendo, usarAntigos) => {
       const todos = [];
       empresas.forEach((id) => {
         if (Object.prototype.hasOwnProperty.call(salvos, id)) todos.push.apply(todos, salvos[id] || []);
+        // Enquanto a empresa é relida no caixa e banco, vale o que foi salvo no último dia lido.
+        else if ((lendo || usarAntigos) && Object.prototype.hasOwnProperty.call(antigos, id)) todos.push.apply(todos, antigos[id] || []);
       });
       this._lancamentos2026 = todos;
       this._caixaEstado = todos.length ? "ok" : (lendo ? "lendo" : "vazio");
@@ -1001,7 +1009,13 @@ const OrcamentoDfcApp = {
       this._caixaChave = chave;
       return;
     }
-    if (buscar.length) publicar("O realizado salvo já está na tela.", true);
+    if (buscar.length) {
+      const temAntigo = buscar.some((id) => Object.prototype.hasOwnProperty.call(antigos, id));
+      const quando = antigos.__ate ? antigos.__ate.split("-").reverse().join("/") : "";
+      publicar(temAntigo
+        ? "Mostrando o realizado salvo" + (quando ? " em " + quando : "") + ". Atualizando no caixa e banco…"
+        : "O realizado salvo já está na tela.", true);
+    }
     if (typeof fluxo.ensureCategories === "function") {
       try { await fluxo.ensureCategories(); } catch (e) {}
     }
@@ -1030,7 +1044,9 @@ const OrcamentoDfcApp = {
         const motivo = limite
           ? "O Sienge está limitando as consultas de caixa e banco agora (muitas requisições ao mesmo tempo). Aguarde alguns minutos e abra a tela de novo."
           : (bruto || "Não consegui completar a leitura do caixa e banco.");
-        publicar(motivo);
+        // A leitura falhou: continua valendo o realizado salvo no último dia lido (se houver), com o motivo.
+        const temAntigo = buscar.some((id) => Object.prototype.hasOwnProperty.call(antigos, id));
+        publicar(temAntigo ? motivo + " A tela mostra o realizado salvo anteriormente." : motivo, false, true);
         // Sem nada salvo para mostrar: aparece o motivo, e não "não devolveu movimento".
         if (!(this._lancamentos2026 || []).length) {
           this._caixaEstado = "erro";
