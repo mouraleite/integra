@@ -101,7 +101,11 @@
       if (!window.DadosFinanceiro) throw new Error("Supabase não inicializado. Recarregue a página (Ctrl+F5).");
       // { eventos, atualizadoEm, fonte } ou { eventos: [], atualizadoEm: "", vazio: true } se o mês não existe.
       const r = await window.DadosFinanceiro.lerMesAntecipacoes(mes);
-      this._cache[mes] = r.vazio ? r : { eventos: Array.isArray(r.eventos) ? r.eventos : [], atualizadoEm: r.atualizadoEm || "" };
+      // Só parcelas de contrato de venda (documento "CT"), como o relatório "Valores Recebidos em Antecipação" do
+      // Sienge. Recibo (REC), TC, NFS, aporte, distrato, aluguel, IPTU etc. ficam fora (30/11/2026: o recibo
+      // 16314 somava 7.290,36 a mais em mar/2026 no Boituva - Reserva dos Ipês).
+      const soContrato = (ev) => ev && /^CT\b/i.test(String(ev.doc || "").trim());
+      this._cache[mes] = r.vazio ? r : { eventos: (Array.isArray(r.eventos) ? r.eventos : []).filter(soContrato), atualizadoEm: r.atualizadoEm || "" };
       return this._cache[mes];
     },
 
@@ -601,7 +605,7 @@
             </tbody>
           </table>
         </div>
-        <p class="antc-nota">Clique no ano para abrir ou agrupar os meses; na empresa, no centro de custo e no título para descer de nível. Mês = data do pagamento antecipado.
+        <p class="antc-nota">Clique no ano para abrir ou agrupar os meses; na empresa, no centro de custo e no título para descer de nível. Mês = data do pagamento antecipado. Só parcelas de contrato de venda (CT), como o relatório do Sienge.
           <span class="antc-ajuda" title="VF = valor da parcela na baixa (com correção). Sem juros (VP) = VF ÷ (1 + taxa do contrato) elevado aos meses até o vencimento. Desconto de juros = VF − VP (retirada obrigatória). Desconto comercial = VP − recebido; negativo = o cliente pagou acima do valor sem juros. Antecipações do mesmo título no mesmo dia formam uma linha.">Como os descontos são calculados?</span></p>`;
     },
 
