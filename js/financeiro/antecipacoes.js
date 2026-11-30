@@ -1055,6 +1055,49 @@
       return this.eventosNaFaixa(this.state.faixa, base);
     },
 
+    /** Orçamento 2027 (window.ORCAMENTO_ORIGEM_2027, o mesmo da tela Orçamento 2026 × 2027): soma as linhas de
+        Antecipação ("am"/"ant") das contas 1.01.01.01 (receita) e 2.05.01.03 (desconto de juros contratuais),
+        nas empresas e centros de custo do filtro. Devolve null se o arquivo não carregar. */
+    async orcamento2027() {
+      if (!window.ORCAMENTO_ORIGEM_2027) {
+        const tag = document.querySelector('script[data-src*="orcamento-origem.js"]');
+        const src = tag ? tag.getAttribute("data-src") : "js/orcamento/orcamento-origem.js";
+        try {
+          await new Promise((ok, falha) => {
+            const s = document.createElement("script");
+            s.src = src;
+            s.onload = ok;
+            s.onerror = () => falha(new Error("orçamento 2027 não carregou"));
+            document.head.appendChild(s);
+          });
+        } catch (e) {
+          console.warn("[Antecipações] " + e.message);
+        }
+      }
+      const O = window.ORCAMENTO_ORIGEM_2027;
+      if (!O) return null;
+      const emp = new Set(this.state.empresas.map(String));
+      const ccs = new Set(this.state.ccs.map(String));
+      const r = { vf: 0, juros: 0, linhas: 0, vfMes: new Array(12).fill(0), jurosMes: new Array(12).fill(0) };
+      Object.keys(O).forEach((k) => {
+        const [e, cc, conta] = k.split("|");
+        const v = O[k] || {};
+        if (!v.ant && !(v.am || []).some(Boolean)) return;
+        if (emp.size && !emp.has(String(e))) return;
+        if (ccs.size && !ccs.has(String(cc))) return;
+        const mesAMes = Array.isArray(v.am) ? v.am.map((x) => Number(x) || 0) : null;
+        const total = mesAMes ? mesAMes.reduce((s, x) => s + x, 0) : (Number(v.ant) || 0);
+        if (conta === "1.01.01.01") {
+          r.vf += total; r.linhas += 1;
+          if (mesAMes) mesAMes.forEach((x, i) => { r.vfMes[i] += x; });
+        } else if (conta === "2.05.01.03") {
+          r.juros += Math.abs(total); r.linhas += 1;
+          if (mesAMes) mesAMes.forEach((x, i) => { r.jurosMes[i] += Math.abs(x); });
+        }
+      });
+      return r;
+    },
+
     async gerarRelatorioPdf() {
       if (this._gerandoPdf) return;
       const J = window.jspdf && window.jspdf.jsPDF;
@@ -1111,6 +1154,20 @@
         const ano25 = somar(this.eventosRelatorio("2025-01-01", "2025-12-31"));
         const ano26 = somar(this.eventosRelatorio("2026-01-01", hoje));
         const base12 = somar(this.eventosRelatorio(projDe, projAte));
+        // 2027 vem do orçamento (30/11/2026): Receitas 2027, linhas marcadas como Antecipação — receita de venda de
+        // lotes (1.01.01.01) e desconto de juros contratuais (2.05.01.03). O orçamento não traz desconto comercial nem
+        // a origem; a divisão Financiamento × Recursos Próprios usa a proporção dos últimos 12 meses fechados.
+        aviso("Lendo o orçamento 2027…");
+        const orc = await this.orcamento2027();
+        const ano27 = orc ? (() => {
+          const prop12 = base12.fin + base12.prop + base12.conf;
+          const pago = orc.vf - orc.juros;
+          const fin = prop12 ? pago * (base12.fin / prop12) : 0;
+          return {
+            vf: orc.vf, juros: orc.juros, vp: pago, comercial: 0, pago,
+            fin, prop: pago - fin, conf: 0, n: null, np: null, tits: null, orcado: true, linhas: orc.linhas
+          };
+        })() : base12;
         const porMes = meses.filter((m) => m >= "2025-01" && m <= mesHoje).sort().map((m) => {
           const [y, mm] = m.split("-").map(Number);
           const fim = isoD(new Date(Date.UTC(y, mm, 0)));
@@ -1143,7 +1200,7 @@
         const colunas = [
           { tit: "2025 · realizado", sub: "jan a dez/2025", t: ano25, f: 1 },
           { tit: "2026 · realizado", sub: "jan/2026 até " + dataBr(hoje), t: ano26, f: 1 },
-          { tit: "2027 · projeção", sub: "ritmo dos 12 meses fechados (" + MESN(projDe.slice(0, 7)) + " a " + MESN(projAte.slice(0, 7)) + ")", t: base12, f: 1 }
+          { tit: "2027 · projeção", sub: ano27.orcado ? "orçamento 2027 (Receitas · linhas de Antecipação)" : "ritmo dos 12 meses fechados (" + MESN(projDe.slice(0, 7)) + " a " + MESN(projAte.slice(0, 7)) + ")", t: ano27, f: 1 }
         ];
         const cw = (W - 2 * M - 2 * 6) / 3;
         colunas.forEach((c, i) => {
@@ -1196,13 +1253,18 @@
             yy += 5;
           });
           doc.setTextColor(...CINZA); doc.setFontSize(7);
-          doc.text(`${t.n.toLocaleString("pt-BR")} antecipações · ${t.tits.size.toLocaleString("pt-BR")} títulos · ${t.np.toLocaleString("pt-BR")} parcelas`, x + 5, y + 94);
+          doc.text(t.orcado
+            ? `${t.linhas} linha(s) do orçamento · origem pela proporção dos últimos 12 meses`
+            : `${t.n.toLocaleString("pt-BR")} antecipações · ${t.tits.size.toLocaleString("pt-BR")} títulos · ${t.np.toLocaleString("pt-BR")} parcelas`, x + 5, y + 94);
         });
         doc.setTextColor(...CINZA); doc.setFont("helvetica", "normal"); doc.setFontSize(7);
         const notas = [
           "Receita de venda de lotes antecipada (VF) = valor de face das parcelas pagas antes do vencimento. Desconto de juros contratuais = VF - valor sem juros (VP). Desconto comercial = VP - valor recebido.",
           "Origem: Financiamento = lote quitado com financiamento na mesma data da antecipação (até " + this.DIAS_QUITACAO + " dias), pelo Registro e pela Posição de estoque; o restante é recurso próprio." + (mapa ? "" : " O Registro não estava disponível: tudo aparece como recurso próprio."),
-          "Projeção 2027: repete o total dos últimos 12 meses fechados (" + dataBr(projDe) + " a " + dataBr(projAte) + "), sem crescimento nem sazonalidade. 2026 é parcial (até " + dataBr(hoje) + ")."
+          (ano27.orcado
+            ? "Projeção 2027: orçamento 2027 (Receitas), linhas de Antecipação nas contas 1.01.01.01 Receita de Venda de Lotes e 2.05.01.03 Desconto de Juros Contratuais, nas empresas e centros de custo do filtro; valor total, sem % de consolidação. O orçamento não prevê desconto comercial nem a origem: Financiamento × Recursos Próprios usa a proporção de " + dataBr(projDe) + " a " + dataBr(projAte) + ". Busca e antecedência não se aplicam ao orçamento."
+            : "Projeção 2027: o orçamento 2027 não estava disponível; repete o total dos últimos 12 meses fechados (" + dataBr(projDe) + " a " + dataBr(projAte) + ").")
+            + " 2026 é parcial (até " + dataBr(hoje) + ")."
         ];
         let yn = 134;
         notas.forEach((n) => { const l = doc.splitTextToSize(n, W - 2 * M); doc.text(l, M, yn); yn += l.length * 3.4 + 1; });
@@ -1234,14 +1296,14 @@
         doc.addPage();
         cabecalho("Antecipações mês a mês");
         const corpo = porMes.map((x) => [MESN(x.m), x.t.n.toLocaleString("pt-BR"), brl(x.t.vf), brl(x.t.juros), brl(x.t.vp), brl(x.t.comercial), brl(x.t.pago), brl(x.t.fin), brl(x.t.prop), pc(x.t.fin, x.t.fin + x.t.prop + x.t.conf)]);
-        const linhaTot = (rot, t) => [rot, t.n.toLocaleString("pt-BR"), brl(t.vf), brl(t.juros), brl(t.vp), brl(t.comercial), brl(t.pago), brl(t.fin), brl(t.prop), pc(t.fin, t.fin + t.prop + t.conf)];
+        const linhaTot = (rot, t) => [rot, t.n == null ? "orçado" : t.n.toLocaleString("pt-BR"), brl(t.vf), brl(t.juros), brl(t.vp), brl(t.comercial), brl(t.pago), brl(t.fin), brl(t.prop), pc(t.fin, t.fin + t.prop + t.conf)];
         if (typeof doc.autoTable === "function") {
           doc.autoTable({
             startY: 28,
             margin: { left: M, right: M },
             head: [["Mês", "Antecip.", "Receita venda (VF)", "Juros contratuais", "Sem juros (VP)", "Desc. comercial", "Recebido líquido", "Financiamento", "Rec. próprios", "% financ."]],
             body: corpo,
-            foot: [linhaTot("Total 2025", ano25), linhaTot("Total 2026", ano26), linhaTot("Projeção 2027", base12)],
+            foot: [linhaTot("Total 2025", ano25), linhaTot("Total 2026", ano26), linhaTot("Projeção 2027", ano27)],
             styles: { font: "helvetica", fontSize: 7.5, cellPadding: 1.4, textColor: TXT, halign: "right" },
             columnStyles: { 0: { halign: "left" } },
             headStyles: { fillColor: VERDE2, textColor: 255, fontStyle: "bold", halign: "right" },
