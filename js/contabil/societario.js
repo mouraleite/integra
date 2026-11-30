@@ -394,10 +394,33 @@ const SocietarioApp = {
     let seed = "";
     try { seed = localStorage.getItem(this.SEED_KEY) || ""; } catch (e) { seed = ""; }
     if (seed !== this.SEED) {
-      this.graph = this.defaultGraph();
-      this.ensurePositions();
-      this.persist();
-      try { localStorage.setItem(this.SEED_KEY, this.SEED); } catch (e) {}
+      // Navegador que nunca abriu a tela (ex.: endereço novo depois da virada para o Supabase): antes montava o
+      // organograma padrão e GRAVAVA por cima do salvo no banco (30/11/2026 apagou o arranjo de 10/11). Agora só usa
+      // o padrão se o banco também estiver vazio; o padrão nunca sobrescreve o que já existe.
+      let remoto = null;
+      let lido = false;
+      if (window.DadosNucleo) {
+        try {
+          const snap = await window.DadosNucleo.lerConfig(this.FIRESTORE_DOC);
+          lido = true;
+          if (snap.exists()) {
+            const data = snap.data();
+            const raw = data.graph || data;
+            if (raw && Array.isArray(raw.entities) && raw.entities.length) remoto = raw;
+          }
+        } catch (e) {
+          console.warn("[Societário] Banco de dados indisponível ao abrir pela primeira vez.", e);
+        }
+      }
+      this.graph = remoto ? this.normalize(remoto) : this.defaultGraph();
+      if (!remoto) {
+        this.ensurePositions();
+        try { localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.graph)); } catch (e) {}
+        if (lido) this.persist(); // só grava o padrão quando o banco respondeu e estava vazio
+      } else {
+        try { localStorage.setItem(this.STORAGE_KEY, JSON.stringify(remoto)); } catch (e) {}
+      }
+      if (remoto || lido) { try { localStorage.setItem(this.SEED_KEY, this.SEED); } catch (e) {} }
       this._pronto = true;
       return;
     }
