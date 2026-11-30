@@ -2905,7 +2905,7 @@ const GerarPagamentoApp = {
     const massa = `<div class="gp-massa">
       <button type="button" class="btn btn-sm btn-outline" onclick="GerarPagamentoApp.marcarLotes(true)">Marcar todos os lotes</button>
       <button type="button" class="btn btn-sm btn-outline" onclick="GerarPagamentoApp.marcarLotes(false)">Desmarcar todos os lotes</button>
-      <button type="button" class="btn btn-sm btn-primary" title="Gera os lotes marcados de todas as empresas do período" onclick="GerarPagamentoApp.gerarLotesMarcados()">Gerar lotes marcados</button>
+      <button type="button" class="btn btn-sm btn-primary" title="${this.state.abaEmpresa ? "Gera os lotes marcados só desta empresa" : "Gera os lotes marcados de todas as empresas do período"}" onclick="GerarPagamentoApp.gerarLotesMarcados()">${this.state.abaEmpresa ? "Gerar lotes marcados desta empresa" : "Gerar lotes marcados (todas as empresas)"}</button>
     </div>`;
     return `<section class="gp-lotes-painel" style="margin-bottom:0;">
       <header class="gp-lotes-topo">
@@ -3083,9 +3083,14 @@ const GerarPagamentoApp = {
 
   async gerarLotesMarcados() {
     if (this.state.gerandoLote || this.state.roboLote) return;
-    const grupos = this.gruposDoPeriodo().filter((g) => g.key !== "__sem" && g.conta && g.itens.some((it) => it.marcado && !it.emLote && !it.bloqueio));
+    // Só o que está na tela: numa aba de empresa, só os lotes dela. Antes pegava todas as empresas do período e,
+    // como todo título entra marcado, gerava lotes de empresas que a pessoa não estava vendo (30/11/2026).
+    const emp = String(this.state.abaEmpresa || "");
+    const doPeriodo = this.gruposDoPeriodo();
+    const naTela = emp ? this.filtrarEmpresa(doPeriodo, emp) : doPeriodo;
+    const grupos = naTela.filter((g) => g.key !== "__sem" && g.conta && g.itens.some((it) => it.marcado && !it.emLote && !it.bloqueio));
     if (!grupos.length) {
-      const pendentes = this.lotesPendentesSienge();
+      const pendentes = this.lotesPendentesSienge().filter((l) => !emp || String(l.empresaConta || l.empresa_conta || l.companyId || "") === emp || !String(l.empresaConta || l.empresa_conta || l.companyId || ""));
       if (pendentes.length) {
         const pergunta = `Há ${pendentes.length} lote(s) salvos no Integra que ainda não fecharam no Sienge. Enviar e autorizar agora?`;
         const okPend = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
