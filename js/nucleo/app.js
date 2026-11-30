@@ -688,6 +688,7 @@ const AppState = {
   companies: [],
   customers: {}, // Cache de clientes reais buscados do Sienge
   sales: [], // Cache de contratos reais buscados do Sienge
+  units: {}, // Unidades (preenchido na inicialização; vazio até lá para as telas não quebrarem, ex.: Clientes 0% pago)
   preambles: {},
   notes: {},
   judNotes: JSON.parse(localStorage.getItem("crm_moura_jud_notes") || "{}"),
@@ -2590,7 +2591,8 @@ window.syncQuitacaoSiTypesToFila = function(billId, insts) {
   });
 };
 
-window.enrichDefaulterBillsWithQuitacaoTypes = async function(bills) {
+// onProgress (opcional): (feitos, total) a cada grupo de clientes conferido, para a tela mostrar a barra.
+window.enrichDefaulterBillsWithQuitacaoTypes = async function(bills, onProgress) {
   if (!Array.isArray(bills) || !bills.length) return;
   bills.forEach(window.applyCachedParcelaTiposToBill);
   const need = bills.filter(window.billNeedsQuitacaoTipoEnrich);
@@ -2635,6 +2637,9 @@ window.enrichDefaulterBillsWithQuitacaoTypes = async function(bills) {
         } catch (e) {}
       }));
     }));
+    if (typeof onProgress === "function") {
+      try { onProgress(Math.min(i + conc, ranked.length), ranked.length); } catch (e) {}
+    }
   }
 };
 
@@ -36063,13 +36068,68 @@ function updateSidebarAgendaBadge() {
   }
 }
 
+/* Clientes 0% pago: enquanto espera (Sienge, conferência do sinal, montagem), a tabela mostra o círculo girando e a
+   barra preenchendo (padrão .ml-load). Antes a tabela ficava em branco durante a conferência do sinal e, se algo
+   falhasse, continuava em branco até abrir a Fila de Cobrança e voltar (30/11/2026). */
+// devagarSeg (opcional): sem progresso real para contar, a barra anda sozinha até 90% nesse tempo.
+function zeropaidCarregando(texto, pct, detalhe, devagarSeg) {
+  const body = document.getElementById("zeropaid-table-body");
+  if (!body) return;
+  let box = body.querySelector(".ml-load");
+  if (!box) {
+    body.innerHTML = `<tr><td colspan="11" style="padding:24px 8px;">
+      <div class="ml-load">
+        <div class="loading-spinner" aria-hidden="true"></div>
+        <span class="loading-status-text"></span>
+        <div class="ml-load-track"><div class="loading-progress-bar" style="width:3%"></div></div>
+        <span class="loading-time-text"></span>
+      </div>
+    </td></tr>`;
+    box = body.querySelector(".ml-load");
+  }
+  if (texto != null) box.querySelector(".loading-status-text").textContent = texto;
+  if (pct != null) {
+    const bar = box.querySelector(".loading-progress-bar");
+    bar.style.transition = "width 0.4s ease";
+    bar.style.width = Math.max(3, Math.min(100, Math.round(pct))) + "%";
+    if (devagarSeg > 0) {
+      void bar.offsetWidth;
+      bar.style.transition = "width " + devagarSeg + "s cubic-bezier(0.1, 0.6, 0.3, 1)";
+      bar.style.width = "90%";
+    }
+  }
+  if (detalhe != null) box.querySelector(".loading-time-text").textContent = detalhe;
+}
+window.zeropaidCarregando = zeropaidCarregando;
+
+function zeropaidErro(msg) {
+  const body = document.getElementById("zeropaid-table-body");
+  if (!body) return;
+  body.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:32px 12px;">
+    <div style="color:#991b1b;font-weight:700;margin-bottom:12px;">${String(msg || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>
+    <button type="button" class="btn btn-primary cc-atualizar" onclick="loadZeroPaidTab()"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Tentar de novo</button>
+  </td></tr>`;
+  if (window.lucide) lucide.createIcons();
+}
+
 async function loadZeroPaidTab() {
-    if (window._isZeroPaidLoading) {
+    // Trava de leitura: se uma leitura anterior ficou presa por mais de 2 minutos, ela é descartada.
+    if (window._isZeroPaidLoading && (Date.now() - (window._zeroPaidLoadingDesde || 0)) < 120000) {
       window._zeroSearchPending = true;
+      const body = document.getElementById("zeropaid-table-body");
+      if (body && !body.querySelector(".ml-load")) zeropaidCarregando("Carregando clientes 0% pago…", null, "");
       return;
     }
     window._isZeroPaidLoading = true;
+    window._zeroPaidLoadingDesde = Date.now();
     try { await _loadZeroPaidTab_Impl(); }
+    catch (e) {
+      console.error("[0% pago] Falha ao montar a tela:", e);
+      if (window._siengeZeropaidIv) clearInterval(window._siengeZeropaidIv);
+      const si = document.getElementById("zeropaid-search-input");
+      if (si) { si.disabled = false; si.placeholder = si.dataset.originalPlaceholder || "Pesquise pelo título ou nome do cliente..."; }
+      zeropaidErro("Não consegui montar a lista de clientes 0% pago" + (e && e.message ? ": " + e.message : ".") + " Tente de novo.");
+    }
     finally {
       window._isZeroPaidLoading = false;
       if (window._zeroSearchPending) {
@@ -36082,7 +36142,7 @@ async function loadZeroPaidTab() {
 async function _loadZeroPaidTab_Impl() {
   const body = document.getElementById("zeropaid-table-body");
   if (!body) return;
-  body.innerHTML = "";
+  zeropaidCarregando("Carregando clientes 0% pago…", 5, "");
 
   const searchInput = document.getElementById("zeropaid-search-input");
   const searchValue = searchInput ? searchInput.value.trim() : "";
@@ -36106,17 +36166,8 @@ async function _loadZeroPaidTab_Impl() {
         searchIcon.setAttribute("data-lucide", "search");
         searchIcon.classList.add("lucide-pulse");
       }
-      body.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:40px; color:var(--color-text-muted);">
-        <div style="display:flex; flex-direction:column; align-items:center; gap:12px; width: 100%; max-width: 400px; margin: 0 auto;">
-          <div class="loading-spinner" style="width:32px; height:32px; border:3px solid rgba(16,84,54,0.15); border-top-color:var(--color-primary); border-radius:50%; animation:spin 0.8s linear infinite;"></div>
-          <span class="loading-status-text" style="font-weight: 500;">Buscando clientes inadimplentes na API do Sienge...</span>
-          <div style="width: 100%; background: #e2e8f0; border-radius: 8px; height: 10px; overflow: hidden; margin-top: 5px;">
-            <div class="loading-progress-bar" style="width: 0%; height: 100%; background: #10b981; transition: width 1s linear;"></div>
-          </div>
-          <span class="loading-time-text" style="font-size: 0.85rem; color: #64748b; margin-top: 4px;"></span>
-        </div>
-      </td></tr>`;
-      
+      zeropaidCarregando("Buscando clientes inadimplentes no Sienge…", 3, "", 90);
+
       const _st = Date.now();
       let _cId = '-';
       let _cIdx = 0;
@@ -36162,9 +36213,10 @@ async function _loadZeroPaidTab_Impl() {
       if(bar) { void bar.offsetWidth; bar.style.transition = 'width 1s cubic-bezier(0.4, 0, 0.2, 1)'; bar.style.width = '100%'; }
       const span = document.querySelector("#zeropaid-table-body .loading-status-text");
       if(span) span.textContent = "Busca concluída! Montando tabela...";
-      
+
       if (window._siengeZeropaidIv) clearInterval(window._siengeZeropaidIv);
-      await new Promise(resolve => setTimeout(resolve, 1200));
+      await new Promise(resolve => setTimeout(resolve, 300));
+      if (!Array.isArray(bills)) throw new Error("o Sienge não devolveu a lista de inadimplentes");
       AppState.defaultersBills = bills;
       AppState.defaultersLoaded = true;
       
@@ -36187,15 +36239,23 @@ async function _loadZeroPaidTab_Impl() {
   }
   const customers = getSiengeApiMode() === "simulado" ? window.MOCK_DATA.CUSTOMERS : AppState.customers;
 
+  if (!Array.isArray(bills)) bills = [];
   if (typeof window.enrichDefaulterBillsWithQuitacaoTypes === "function" && !window._filaSiEnriched) {
-    const precisaSi = (bills || []).some((b) => typeof window.billNeedsQuitacaoTipoEnrich === "function" && window.billNeedsQuitacaoTipoEnrich(b));
+    const precisaSi = bills.some((b) => typeof window.billNeedsQuitacaoTipoEnrich === "function" && window.billNeedsQuitacaoTipoEnrich(b));
     if (precisaSi) {
-      try { await window.enrichDefaulterBillsWithQuitacaoTypes(bills); } catch (e) {
+      zeropaidCarregando("Conferindo o sinal dos contratos no Sienge…", 10, "");
+      try {
+        await window.enrichDefaulterBillsWithQuitacaoTypes(bills, (feitos, total) => {
+          zeropaidCarregando(null, 10 + (85 * feitos) / Math.max(1, total), feitos + " de " + total + " clientes conferidos");
+        });
+      } catch (e) {
         console.warn("[SI] Falha ao vincular tipo da quitação (0% pago):", e);
       }
       window._filaSiEnriched = true;
     }
   }
+  zeropaidCarregando("Montando a tabela…", 97, "");
+  await new Promise((resolve) => setTimeout(resolve, 0));
   
   const consolidated = {};
   
@@ -36624,6 +36684,7 @@ async function _loadZeroPaidTab_Impl() {
   }
 
   if (typeof fetchMissingZeroPaidSales === 'function') {
+      zeropaidCarregando("Buscando as vendas que faltam no Sienge…", 98, zeroPaidList.length + " clientes 0% pago");
       await fetchMissingZeroPaidSales(zeroPaidList);
   }
 
@@ -36636,7 +36697,7 @@ async function _loadZeroPaidTab_Impl() {
   
   body.innerHTML = ""; // Clear table before appending
   zeroPaidList.forEach(client => {
-    const unit = AppState.units[client.unitId] || {};
+    const unit = (AppState.units && AppState.units[client.unitId]) || {};
     const formattedVal = (client.overdueValue + client.overdueCharges).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     
     const newBadgeHtml = '';
