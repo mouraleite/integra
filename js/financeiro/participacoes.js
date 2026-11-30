@@ -3003,6 +3003,8 @@ const ParticipacoesApp = {
       ? d.catsBase.filter((c) => this.painelCats.indexOf(c.id) >= 0).map((c) => c.rot)
       : ["Todas as contas"];
     const hoje = new Date().toLocaleDateString("pt-BR");
+    // No Excel do sócio: só o nome completo da empresa (razão social do cadastro), sem "SPE" nem o id (30/11/2026).
+    const nomeCompleto = (e) => String(this.companyLabel(e) || this.nomeUsual(e) || e).trim().toUpperCase();
 
     const wb = new ExcelJS.Workbook();
     wb.creator = "CRM Moura Leite";
@@ -3017,14 +3019,14 @@ const ParticipacoesApp = {
     const nCol = 1 + spes.length + 1 + 2;
     const colAcum = 1 + spes.length + 1;
     const colSocio = colAcum + 2;
-    ws.columns = [{ width: 50 }].concat(spes.map(() => ({ width: 16 })), [{ width: 16 }, { width: 70 }, { width: 55 }]);
+    ws.columns = [{ width: 50 }].concat(spes.map(() => ({ width: 22 })), [{ width: 16 }, { width: 70 }, { width: 55 }]);
     ws.getCell("A1").value = "Prestação de contas Ellenco · Painel do sócio";
     ws.getCell("A1").font = { name: "Arial", bold: true, size: 14, color: { argb: VERDE } };
-    ws.getCell("A2").value = "SPE(s): " + spes.map((e) => e + " - " + nomeSpe(e)).join(" · ");
+    ws.getCell("A2").value = "Empresa(s): " + spes.map((e) => nomeCompleto(e)).join(" · ");
     ws.getCell("A3").value = "Conta(s): " + contasSel.join(" · ") + "   ·   Gerado em " + hoje;
-    ws.getCell("A4").value = "Cada credor abre por SPE e por mês (botões + / − à esquerda). O detalhe é o texto do relatório da Ellenco. Preencha a coluna amarela \"Considerações do sócio\".";
+    ws.getCell("A4").value = "Cada credor abre por empresa e por mês (botões + / − à esquerda). O detalhe é o texto do relatório da Ellenco. Preencha a coluna amarela \"Considerações do sócio\".";
     ["A2", "A3", "A4"].forEach((c) => { ws.getCell(c).font = { name: "Arial", size: 9, color: { argb: c === "A4" ? "FF9A3412" : "FF475569" }, italic: c === "A4" }; });
-    const cab = ["Credor / SPE / Mês"].concat(spes.map((e) => "SPE " + e + "\n" + nomeSpe(e)), ["Acumulado", "Detalhe (relatório Ellenco)", "Considerações do sócio"]);
+    const cab = ["Credor / Empresa / Mês"].concat(spes.map((e) => nomeCompleto(e)), ["Acumulado", "Detalhe (relatório Ellenco)", "Considerações do sócio"]);
     const hRow = ws.getRow(6);
     cab.forEach((t, i) => {
       const c = hRow.getCell(i + 1);
@@ -3035,7 +3037,8 @@ const ParticipacoesApp = {
       c.alignment = { vertical: "middle", horizontal: i >= 1 && i + 1 <= colAcum ? "right" : "left", wrapText: true };
       c.border = bordas;
     });
-    hRow.height = 32;
+    // Nome completo da empresa pode ocupar 2-3 linhas: altura conforme o maior nome.
+    hRow.height = Math.max(32, 12 * Math.max(1, ...spes.map((e) => Math.ceil(nomeCompleto(e).length / 22))) + 8);
     const mesRot = (m) => { const t = this.periodLabel(m, m || "Sem período"); return t.charAt(0).toUpperCase() + t.slice(1); };
     const fmtBr = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -3073,7 +3076,7 @@ const ParticipacoesApp = {
       linha(0, cr.credor, porSpe, cr.total, "");
       spes.filter((e) => porSpe[e]).forEach((e) => {
         const daSpe = doCredor.filter((x) => x.emp === e);
-        linha(1, "SPE " + e + " - " + nomeSpe(e), { [e]: porSpe[e] }, porSpe[e], "");
+        linha(1, nomeCompleto(e), { [e]: porSpe[e] }, porSpe[e], "");
         const meses = Array.from(new Set(daSpe.map((x) => x.m))).sort();
         meses.forEach((m) => {
           const doMes = daSpe.filter((x) => x.m === m).sort((a, b) => String(a.r.date || "").localeCompare(String(b.r.date || "")));
@@ -3082,8 +3085,8 @@ const ParticipacoesApp = {
             const det = String(x.r.detalhe || "").replace(/\s+/g, " ").trim() || "(sem detalhe no relatório)";
             return doMes.length > 1 ? ((x.r.date ? x.r.date + " · " : "") + "R$ " + fmtBr(x.r.valor) + " · " + det) : det;
           });
-          const row = linha(2, mesRot(m), { [e]: tot }, tot, textos.join("\n"));
-          if (textos.length > 1) row.height = Math.min(409, 13 * textos.length + 4);
+          // Sem altura fixa: o Excel ajusta a linha ao texto quebrado (a altura calculada cortava detalhes longos).
+          linha(2, mesRot(m), { [e]: tot }, tot, textos.join("\n"));
         });
       });
     });
@@ -3104,7 +3107,7 @@ const ParticipacoesApp = {
     wl.columns = [{ width: 12 }, { width: 14 }, { width: 40 }, { width: 30 }, { width: 28 }, { width: 50 }, { width: 16 }, { width: 12 }];
     wl.getCell("A1").value = "Lançamentos da seleção";
     wl.getCell("A1").font = { name: "Arial", bold: true, size: 12, color: { argb: VERDE } };
-    const cabL = ["Data", "Período", "Credor", "Conta Moura Leite", "SPE", "Detalhe", "Valor", "Doc"];
+    const cabL = ["Data", "Período", "Credor", "Conta Moura Leite", "Empresa", "Detalhe", "Valor", "Doc"];
     cabL.forEach((t, i) => {
       const c = wl.getRow(3).getCell(i + 1);
       c.value = t;
@@ -3117,7 +3120,7 @@ const ParticipacoesApp = {
     const lanc = d.linhas.slice().sort((a, b) => String(nomeCred[a.k] || a.k).localeCompare(String(nomeCred[b.k] || b.k), "pt-BR") || String(a.m).localeCompare(String(b.m)));
     lanc.forEach((x, idx) => {
       const row = wl.getRow(4 + idx);
-      const vals = [x.r.date || "", this.periodLabel(x.r.periodo, x.r.periodo || x.m || ""), nomeCred[x.k] || x.r.credor || x.k, x.catRot || "Sem categoria", x.emp + " - " + nomeSpe(x.emp), x.r.detalhe || "", Number(x.r.valor) || 0, x.r.doc || ""];
+      const vals = [x.r.date || "", this.periodLabel(x.r.periodo, x.r.periodo || x.m || ""), nomeCred[x.k] || x.r.credor || x.k, x.catRot || "Sem categoria", nomeCompleto(x.emp), x.r.detalhe || "", Number(x.r.valor) || 0, x.r.doc || ""];
       vals.forEach((v, i) => {
         const c = row.getCell(i + 1);
         c.value = v;

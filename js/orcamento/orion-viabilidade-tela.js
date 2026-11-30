@@ -136,9 +136,10 @@
       });
     },
 
-    /** Índices reais do Banco Central (último mês de IPCA e INCC) e projeção Focus do ano (IPCA e IGP-M), como o Órion mostra. */
+    /** Índices reais do Banco Central (último mês de IPCA e INCC) e projeção Focus do ano (IPCA e IGP-M), como o Órion mostra.
+     *  Vêm dos Indexadores do Integra (window.IndexadoresDados); os antigos Índices de mercado saíram (30/11/2026). */
     async carregarMercado() {
-      const C = window.IndicesMercadoCalc, ap = this.apoio;
+      const C = window.IndexadoresDados, ap = this.apoio;
       const get = async (u) => { try { const r = await fetch(u); if (!r.ok) return null; const j = await r.json(); return Array.isArray(j) && j.length ? j : null; } catch (e) { return null; } };
       const ini = encodeURIComponent("01/01/" + (new Date().getFullYear() - 1));
       const [ipca, incc, fIpca, fIgpm] = await Promise.all([get(`/api/bcb-sgs?code=433&dataInicial=${ini}`), get(`/api/bcb-sgs?code=7456&dataInicial=${ini}`), get("/api/bcb-sgs?focus=IPCA"), get("/api/bcb-sgs?focus=IGP-M")]);

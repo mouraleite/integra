@@ -4126,7 +4126,6 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "indexadores": "Indexadores Financeiros",
     "orion-viabilidades": "Viabilidade",
     "orion-premissas": "Premissas da viabilidade",
-    "indices-mercado": "Índices de mercado",
     "orion-fechamento": "Fechamento de meses",
     "orion-departamentos": "Departamentos do orçamento",
     "documentos-sienge": "Tipos de Documento",
@@ -4221,7 +4220,6 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "indexadores": "trending-up",
     "orion-viabilidades": "building-2",
     "orion-premissas": "sliders-horizontal",
-    "indices-mercado": "line-chart",
     "orion-fechamento": "calendar-check",
     "orion-departamentos": "network",
     "documentos-sienge": "file-check",
@@ -4449,10 +4447,9 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof OrionViabilidadesApp !== "undefined") OrionViabilidadesApp.init();
   } else if (tabId === "orion-premissas") {
     if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init();
-  } else if (tabId === "indices-mercado") {
-    // Configurações gerais (vindas do Órion, branch Marcelo): Índices de mercado, Fechamento de meses e Departamentos do orçamento.
-    if (typeof IndicesMercadoApp !== "undefined") IndicesMercadoApp.init();
   } else if (tabId === "orion-fechamento") {
+    // Configurações gerais (vindas do Órion, branch Marcelo): Fechamento de meses e Departamentos do orçamento.
+    // Os Índices de mercado saíram (30/11/2026): as taxas e o Focus ficam nos Indexadores.
     if (typeof OrionFechamentoApp !== "undefined") OrionFechamentoApp.init();
   } else if (tabId === "orion-departamentos") {
     if (typeof OrionDepartamentosApp !== "undefined") OrionDepartamentosApp.init();

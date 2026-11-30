@@ -1424,9 +1424,6 @@
             <li data-tab="indexadores" data-module="sub_cfg_apoio_indexadores_acessar">
               <a onclick="switchTab('indexadores', 'Indexadores')">Indexadores</a>
             </li>
-            <li data-tab="indices-mercado" data-module="sub_cfg_apoio_indices_mercado_acessar">
-              <a onclick="switchTab('indices-mercado', 'Índices de mercado')">Índices de mercado</a>
-            </li>
             <li data-tab="orion-premissas" data-module="sub_cfg_apoio_premissas_viabilidade_acessar">
               <a onclick="switchTab('orion-premissas', 'Premissas da viabilidade')">Premissas da viabilidade</a>
             </li>
@@ -3830,10 +3827,6 @@ Promitente comprador(a)</textarea>
         <div id="orion-premissas-root" style="padding: 16px;"></div>
       </section>
 
-      <!-- TAB: ÍNDICES DE MERCADO (vindo do ML Órion) -->
-      <section id="tab-indices-mercado" class="tab-pane" style="display: none;">
-        <div id="indices-mercado-root" style="padding: 16px;"></div>
-      </section>
 
       <!-- TAB: FECHAMENTO DE MESES (vindo do ML Órion) -->
       <section id="tab-orion-fechamento" class="tab-pane" style="display: none;">
@@ -8940,7 +8933,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/alertas-popup.js?v=544512287f"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
-  <script defer src="js/nucleo/app.js?v=c5886c72e2"></script>
+  <script defer src="js/nucleo/app.js?v=idxunico1"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=b7d9177e41"></script>
@@ -8960,7 +8953,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=3f6d4ddbf5"></script>
     <script defer src="js/financeiro/boleto-check.js?v=ceef50791e"></script>
     <script defer src="js/financeiro/nota-fiscal-check.js?v=2795e63f89"></script>
-    <script defer src="js/financeiro/gerar-pagamento.js?v=57329d4078"></script>
+    <script defer src="js/financeiro/gerar-pagamento.js?v=roboatu2"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=e8df82ad70"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=848343c54a"></script>
@@ -8979,7 +8972,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="consultar-titulo" data-src="js/financeiro/consultar-titulo.js?v=4f7f885504"></script>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=131589f9f2"></script>
   <script defer src="js/nucleo/config-tags.js?v=0b63735268"></script>
-  <script defer src="js/nucleo/config-users.js?v=65e48d1350"></script>
+  <script defer src="js/nucleo/config-users.js?v=idxunico1"></script>
   <script defer src="js/nucleo/suporte.js?v=35b2238c5d"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=7f21347e9f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=4f7efa8871"></script>
@@ -9027,17 +9020,15 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
   <script defer src="js/financeiro/parametrizacao-parceiro.js?v=d4f55fddd9"></script>
   <script defer src="js/contabil/societario.js?v=fd553b293d"></script>
-  <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=5227b95a3d"></script>
+  <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=socio3"></script>
   <script defer src="js/fiscal/fiscal.js?v=51cb4836fd"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-estimativas.js?v=05060dfa3b"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-forecast.js?v=41df866642"></script>
   <!-- Viabilidade (vinda do Órion): grava em configuracoes pelo orion-banco.js -->
-  <script defer src="js/orcamento/indices-mercado-calc.js?v=d2d300a45e"></script>
   <script defer src="js/orcamento/orion-banco.js?v=e2cd745b2e"></script>
   <script defer src="js/orcamento/orion-store.js?v=4f40e3791a"></script>
   <script defer src="js/orcamento/orion-premissas-calc.js?v=5af7f1cc89"></script>
   <script defer src="js/orcamento/orion-premissas.js?v=9e6719fdd0"></script>
-  <script defer src="js/orcamento/indices-mercado.js?v=b5bd3afe7c"></script>
   <script defer src="js/orcamento/orion-filtros.js?v=d34208e767"></script>
   <script defer src="js/orcamento/orion-orcamento-calc.js?v=27a3340733"></script>
   <script defer src="js/orcamento/orion-fechamento.js?v=f67d8407f8"></script>
@@ -9048,12 +9039,12 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-viabilidade-edicao.js?v=eaebbfb3d1"></script>
   <script defer src="js/orcamento/orion-viabilidade-fotos.js?v=0c1b0edc73"></script>
   <script defer src="js/orcamento/orion-viabilidade-documentos.js?v=82a5a50c3a"></script>
-  <script defer src="js/orcamento/orion-viabilidade-tela.js?v=99510e6361"></script>
+  <script defer src="js/orcamento/orion-viabilidade-tela.js?v=idxunico1"></script>
   <script defer src="js/orcamento/orion-viabilidade-tela2.js?v=a2de59abb3"></script>
   <script defer src="js/fiscal/fiscal-inserir-nota.js?v=a21f49f1c3"></script>
   <script defer src="js/fiscal/fiscal-enviar-nota.js?v=cae3411087"></script>
   <script defer src="js/fiscal/fiscal-rastrear-pedido.js?v=faee274af1"></script>
-  <script defer src="js/nucleo/indexadores.js?v=0adcce7721"></script>
+  <script defer src="js/nucleo/indexadores.js?v=idxunico1"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=8983d0de9a"></script>
   <script defer src="js/cobranca/financiamento.js?v=e064f525c6"></script>
   <script defer src="js/cobranca/financiamento-docs.js?v=e9d1459aaa"></script>
