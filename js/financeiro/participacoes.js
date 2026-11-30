@@ -2912,6 +2912,23 @@ const ParticipacoesApp = {
     this.render();
   },
 
+  /** Caixa à esquerda do credor no Painel do sócio: escolhe quem sai no Excel. */
+  marcarExcel(ci, on) {
+    const d = this._painelDados;
+    const c = d && d.credores[ci];
+    if (!c) return;
+    this.excelFora = this.excelFora || new Set();
+    if (on) this.excelFora.delete(c.k); else this.excelFora.add(c.k);
+    this.render();
+  },
+
+  marcarExcelTodos(on) {
+    const d = this._painelDados;
+    this.excelFora = this.excelFora || new Set();
+    ((d && d.credores) || []).forEach((c) => { if (on) this.excelFora.delete(c.k); else this.excelFora.add(c.k); });
+    this.render();
+  },
+
   async tirarDoPainel(ci) {
     const c = this._painelDados && this._painelDados.credores[ci];
     if (!c) return;
@@ -2979,10 +2996,16 @@ const ParticipacoesApp = {
   /* Excel para o sócio administrador da SPE: os credores e lançamentos das SPEs e contas marcadas no painel, com
      o escopo e a avaliação do Integra e duas colunas amarelas para o sócio responder (Justifica? e Considerações). */
   async gerarExcelSocio() {
-    const d = this._painelDados || this.painelDados();
-    const spes = this._painelSpes || d.empsBase.map((e) => e.emp);
-    if (!d || !d.credores.length) {
-      alert("Não há credores no painel com essa seleção.");
+    const base = this._painelDados || this.painelDados();
+    const spes = this._painelSpes || base.empsBase.map((e) => e.emp);
+    // Só os credores marcados na caixa à esquerda do painel (30/11/2026); por padrão todos vêm marcados.
+    const fora = this.excelFora || new Set();
+    const d = Object.assign({}, base, {
+      credores: (base.credores || []).filter((c) => !fora.has(c.k)),
+      linhas: (base.linhas || []).filter((x) => !fora.has(x.k))
+    });
+    if (!d.credores.length) {
+      alert(base.credores && base.credores.length ? "Marque pelo menos um credor para sair no Excel." : "Não há credores no painel com essa seleção.");
       return;
     }
     let ExcelJS;
@@ -3195,6 +3218,11 @@ const ParticipacoesApp = {
       const on = id ? this.painelCats.indexOf(id) >= 0 : !this.painelCats.length;
       return `<button type="button" class="part-soc-chip${on ? " is-on" : ""}" aria-pressed="${on}" title="${this.esc(rot)}${id ? " · clique para marcar ou desmarcar" : ""}" onclick="ParticipacoesApp.escolherPainelCat('${this.esc(id)}')">${id ? marca(on) : ""}<span>${id ? rotConta(rot) : this.esc(rot)}</span><b>${this.fmt(tot)}</b></button>`;
     };
+    // Caixa à esquerda do credor: escolhe quem sai no Excel (vale até recarregar a página; por padrão todos).
+    this.excelFora = this.excelFora || new Set();
+    const fora = this.excelFora;
+    const nExcel = d.credores.filter((c) => !fora.has(c.k)).length;
+    const todosExcel = d.credores.length > 0 && nExcel === d.credores.length;
     const opcoes = (atual) => this.JUSTIFICA.map((o) => `<option value="${o.id}" ${String(atual || "") === o.id ? "selected" : ""}>${o.label}</option>`).join("");
     const corpo = d.credores.map((c, ci) => {
       const p = this.painel[c.k] || {};
@@ -3209,6 +3237,7 @@ const ParticipacoesApp = {
       }).join("");
       return `<tr class="part-soc-row is-${this.esc(just)}">
         <td class="part-cat-fixa part-soc-credor">
+          <label class="part-soc-xl" title="Sai no Excel para o sócio"><input type="checkbox" ${fora.has(c.k) ? "" : "checked"} onchange="ParticipacoesApp.marcarExcel(${ci}, this.checked)"></label>
           <button type="button" class="part-cat-nome" title="Ver mês a mês por SPE" onclick="ParticipacoesApp.abrirCatDetalhe('credor', ${ci})">${this.esc(c.credor)}</button>
           <span class="part-soc-meta"><span class="part-soc-cat" title="${this.esc(c.catRot || "Sem categoria")}">${this.esc(c.catRot || "Sem categoria")}</span><span>${n} lançamento(s) · ${this.esc(periodo)}</span></span>
         </td>
@@ -3264,6 +3293,12 @@ const ParticipacoesApp = {
         .part-soc-quem{display:block;margin-top:4px;font-size:.6rem;color:#94a3b8;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
         .part-soc-tirar{border:0;background:transparent;color:#94a3b8;cursor:pointer;padding:6px;display:inline-flex;border-radius:6px;}
         .part-soc-tirar:hover{background:#fee2e2;color:#b91c1c;}
+        /* Caixa "sai no Excel" à esquerda do credor (30/11/2026). */
+        .part-soc-tab td.part-soc-credor{padding-left:28px !important;position:sticky;}
+        .part-soc-tab td.part-soc-credor .part-soc-xl{position:absolute;left:7px;top:7px;}
+        .part-soc-xl{display:inline-flex;align-items:center;cursor:pointer;}
+        .part-soc-xl input{width:15px;height:15px;margin:0;cursor:pointer;accent-color:#1b8253;}
+        .part-soc-tab thead .part-soc-xl.is-todos{margin-right:8px;vertical-align:middle;}
         /* 27/11/2026: compacto para notebook a 100%. */
         .part-soc-cards{gap:8px;margin:2px 0 10px;}
         .part-soc-card{padding:7px 12px;border-radius:8px;}
@@ -3315,14 +3350,14 @@ const ParticipacoesApp = {
       </div>` : ""}
       ${d.credores.length ? `
       <div class="part-soc-acoes">
-        <span>Marque uma ou mais SPEs e contas. O Excel sai com os credores e lançamentos da seleção e colunas para o sócio responder.</span>
+        <span>Marque uma ou mais SPEs e contas, e na caixa à esquerda os credores que vão para o Excel (${nExcel} de ${d.credores.length}). O Excel sai com os credores e lançamentos da seleção e colunas para o sócio responder.</span>
         <button type="button" class="btn btn-excel" onclick="ParticipacoesApp.gerarExcelSocio()"><i data-lucide="download" style="width:14px;height:14px;"></i> Gerar Excel para o sócio</button>
       </div>` : ""}
       ${d.credores.length ? `
       <div class="cc-scroll" style="max-height:max(320px, calc(100vh - 330px));">
         <table class="cc-table part-cat-tabela part-soc-tab" style="width:max(100%, ${larg}px);">
           <colgroup><col style="width:230px">${spes.map(() => `<col style="width:104px">`).join("")}<col style="width:112px"><col style="width:230px"><col style="width:150px"><col style="width:34px"></colgroup>
-          <thead><tr><th class="part-cat-fixa">Credor</th>${spes.map((e) => `<th class="is-right" title="${this.esc(this.rotuloEmpresa(e))}">SPE ${this.esc(String(e))}<small>${this.esc(String(this.nomeUsual(e) || this.companyLabel(e) || "").toUpperCase())}</small></th>`).join("")}<th class="is-right">Acumulado</th><th>Escopo</th><th>Justifica a cobrança?</th><th></th></tr></thead>
+          <thead><tr><th class="part-cat-fixa"><label class="part-soc-xl is-todos" title="Marcar ou desmarcar todos para o Excel"><input type="checkbox" ${todosExcel ? "checked" : ""} onchange="ParticipacoesApp.marcarExcelTodos(this.checked)"></label>Credor <small style="display:inline;">${nExcel} de ${d.credores.length} no Excel</small></th>${spes.map((e) => `<th class="is-right" title="${this.esc(this.rotuloEmpresa(e))}">SPE ${this.esc(String(e))}<small>${this.esc(String(this.nomeUsual(e) || this.companyLabel(e) || "").toUpperCase())}</small></th>`).join("")}<th class="is-right">Acumulado</th><th>Escopo</th><th>Justifica a cobrança?</th><th></th></tr></thead>
           <tbody>${corpo}</tbody>
           <tfoot><tr><td class="part-cat-fixa">Total</td>${spes.map((e) => `<td class="is-right">${this.fmt(totSpe(e))}</td>`).join("")}<td class="is-right">${this.fmt(d.total)}</td><td colspan="3"></td></tr></tfoot>
         </table>
