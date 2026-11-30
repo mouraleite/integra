@@ -61240,7 +61240,7 @@ window.gerarMapaZeropaidPDF = async function() {
         return true;
     }));
     if (!zeroList.length && !webroList.length) {
-        alert("Não há clientes 0% pago nem pagando entrada Webro para gerar o mapa.");
+        alert("Não há clientes 0% pago nem pagando entrada Webro para gerar o relatório de início de contratos.");
         return;
     }
 
@@ -61271,6 +61271,7 @@ window.gerarMapaZeropaidPDF = async function() {
     await yieldUI();
 
     let container = null;
+    let container2 = null;
     try {
         const all = zeroList.concat(webroList);
         const mergeSaleIntoClient = (c, saleObj) => {
@@ -61583,7 +61584,7 @@ window.gerarMapaZeropaidPDF = async function() {
                 <div style="display:flex;align-items:center;gap:12px;">
                     <img src="${logoUrl}" alt="Logo" style="height:34px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
                     <div>
-                        <h1 style="margin:0;color:#fff;font-size:17px;font-weight:800;">Mapa de início de contrato — 0% pago e entrada Webro</h1>
+                        <h1 style="margin:0;color:#fff;font-size:17px;font-weight:800;">Relatório de início de contratos — 0% pago e entrada Webro</h1>
                         <p style="margin:2px 0 0 0;color:#d1fae5;font-size:10px;">Posição em ${nowLabel} · em número de títulos · atraso médio: 0% pago ${sz.avgDelay} dias · entrada Webro ${sw.avgDelay} dias</p>
                     </div>
                 </div>
@@ -61651,13 +61652,172 @@ window.gerarMapaZeropaidPDF = async function() {
             pdf.addImage(imgData, "JPEG", (pdfWidth - w) / 2, (pdfHeight - h) / 2, w, h);
         };
         await fotografar(container, false);
-        // Só a página do resumo: a lista analítica dos clientes saiu do PDF.
-        pdf.save("Mapa_Clientes_0_Pago.pdf");
+
+        // ---------------- Página 2: risco de distrato nos 3 empreendimentos com mais títulos em atraso ----------------
+        // Regra da previsão (30/11/2026): NEX entregue → distrato 30 dias depois da entrega; NEX enviada e ainda não
+        // entregue → ~15 dias para entregar + 30; sem NEX → quando o título atingir a régua da NEX, ~15 dias para
+        // entregar + 30. Cláusula suspensiva do empreendimento: o contrato pode ser suspenso quando o atraso do sinal
+        // chega aos dias do cadastro (sem NEX).
+        try {
+            if (typeof window.hydrateNexHistoryBag === "function") await comPrazo(window.hydrateNexHistoryBag(), 15000);
+        } catch (e) { console.warn("Relatório de início de contratos: NEX não carregou inteira", e); }
+        const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 3);
+        if (top3.length) {
+            const hoje = window.nexTodayIso ? window.nexTodayIso() : now.toISOString().slice(0, 10);
+            const regua = typeof window.nexReguaDays === "function" ? window.nexReguaDays() : { zero: 30, standard: 61 };
+            const fmtDm = (iso) => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "—";
+            const addD = (iso, n) => window.nexAddDays ? window.nexAddDays(iso, n) : iso;
+            const diasAte = (iso) => window.nexDaysBetween ? window.nexDaysBetween(hoje, iso) : null;
+            const isSubj = (c) => typeof window.clientIsSubjudice === "function" ? window.clientIsSubjudice(c) : (c.subjudice === "S" || c.subjudice === true);
+            const sinalDias = (c) => Math.max(Number(c.maxDaysDelay) || 0, Number(c.sinalDaysDelay) || 0,
+                (typeof window.clientSinalOverdueDays === "function" ? Number(window.clientSinalOverdueDays(c)) || 0 : 0));
+            const cfgSusp = (c) => typeof window.clausulaSuspensivaConfig === "function" ? (window.clausulaSuspensivaConfig(c.costCenterId, c.unitName) || {}) : {};
+            const diasSusp = (cfg) => typeof window.clausulaSuspensivaDias === "function" ? window.clausulaSuspensivaDias(cfg) : (Number(cfg.clausula_suspensiva_dias) || 30);
+
+            const risco = (c, tipo) => {
+                const r = { c, tipo, nex: "", nexData: "", cancela: "", estimado: false, susp: false, subj: false };
+                if (isSubj(c)) { r.subj = true; return r; }
+                const cfg = cfgSusp(c);
+                if (cfg.clausula_suspensiva_ativa && tipo === "z") {
+                    r.susp = true;
+                    const falta = diasSusp(cfg) - sinalDias(c);
+                    r.cancela = falta <= 0 ? hoje : addD(hoje, falta);
+                    return r;
+                }
+                const carta = typeof window.nexLetterForClient === "function" ? window.nexLetterForClient(c) : null;
+                if (carta) {
+                    const envio = window.nexParseIso ? window.nexParseIso(carta.date || carta.createdAt) : "";
+                    const entregue = window.nexIsEntregue && window.nexIsEntregue(carta.status);
+                    const entrega = entregue && window.nexParseIso ? window.nexParseIso(carta.deliveredAt) : "";
+                    if (entrega) { r.nex = "entregue"; r.nexData = entrega; r.cancela = addD(entrega, 30); }
+                    else { r.nex = "enviada"; r.nexData = envio; r.cancela = addD(envio || hoje, 45); r.estimado = true; }
+                    return r;
+                }
+                const reguaDias = tipo === "z" ? (Number(regua.zero) || 30) : (Number(regua.standard) || 61);
+                const ateRegua = Math.max(0, reguaDias - (Number(c.maxDaysDelay) || 0));
+                r.cancela = addD(hoje, ateRegua + 45);
+                r.estimado = true;
+                return r;
+            };
+
+            const blocos = top3.map(row => {
+                const titulos = zeroList.filter(c => ccIdOf(c) === row.key).map(c => risco(c, "z"))
+                    .concat(webroList.filter(c => ccIdOf(c) === row.key).map(c => risco(c, "w")));
+                titulos.forEach(t => { t.dias = t.cancela ? diasAte(t.cancela) : null; });
+                titulos.sort((a, b) => (a.dias == null ? 1e9 : a.dias) - (b.dias == null ? 1e9 : b.dias) || (Number(b.c.maxDaysDelay) || 0) - (Number(a.c.maxDaysDelay) || 0));
+                const cfg = titulos.length ? cfgSusp(titulos[0].c) : {};
+                return {
+                    row, titulos, cfg,
+                    valor: titulos.reduce((s, t) => s + clientValue(t.c), 0),
+                    nSusp: titulos.filter(t => t.susp).length,
+                    nSuspJa: titulos.filter(t => t.susp && t.dias != null && t.dias <= 0).length,
+                    nNex: titulos.filter(t => t.nex).length,
+                    nEntregue: titulos.filter(t => t.nex === "entregue").length,
+                    nSemNex: titulos.filter(t => !t.nex && !t.susp && !t.subj).length,
+                    nVencido: titulos.filter(t => t.dias != null && t.dias <= 0).length,
+                    n15: titulos.filter(t => t.dias != null && t.dias > 0 && t.dias <= 15).length,
+                    n30: titulos.filter(t => t.dias != null && t.dias > 15 && t.dias <= 30).length
+                };
+            });
+
+            const corDias = (d) => d == null ? "#94a3b8" : (d <= 0 ? "#b91c1c" : (d <= 15 ? "#c2410c" : (d <= 30 ? "#a16207" : "#475569")));
+            const fundoDias = (d) => d == null ? "transparent" : (d <= 0 ? "#fee2e2" : (d <= 15 ? "#ffedd5" : (d <= 30 ? "#fef9c3" : "transparent")));
+            const celNex = (t) => {
+                if (t.subj) return `<span style="color:#64748b;">Sub judice</span>`;
+                if (t.susp) return `<span style="color:#c2410c;font-weight:800;">Suspensiva</span>`;
+                if (t.nex === "entregue") return `<span style="color:#105436;font-weight:800;">Entr. ${fmtDm(t.nexData)}</span>`;
+                if (t.nex === "enviada") return `<span style="color:#1d4ed8;font-weight:700;">Env. ${fmtDm(t.nexData)}</span>`;
+                return `<span style="color:#94a3b8;">Sem NEX</span>`;
+            };
+            const celDistrato = (t) => {
+                if (t.subj || t.dias == null) return `<span style="color:#94a3b8;">—</span>`;
+                const txt = t.dias <= 0 ? (t.susp ? "Suspender já" : "Prazo vencido") : `${t.estimado ? "≈" : ""}${fmtDm(t.cancela)} · ${t.dias}d`;
+                return `<span style="color:${corDias(t.dias)};font-weight:800;">${txt}</span>`;
+            };
+            const MAX_LINHAS = 36;
+            const tabelaTitulos = (b) => {
+                const linhas = b.titulos.slice(0, MAX_LINHAS);
+                const resto = b.titulos.length - linhas.length;
+                const tdS = "padding:2px 4px;border-bottom:1px solid #eef2f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+                return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.4px;line-height:1.25;">
+                    <colgroup><col style="width:5px"><col><col style="width:40px"><col style="width:30px"><col style="width:58px"><col style="width:72px"></colgroup>
+                    <thead><tr style="background:${C_HEAD};">
+                        <th></th>${th("Cliente · unidade")}${th("Título", "center")}${th("Atraso", "center")}${th("NEX", "center")}${th("Distrato", "center")}
+                    </tr></thead>
+                    <tbody>${linhas.map((t, i) => `<tr style="background:${zebra(i)};">
+                        <td style="padding:0;background:${t.tipo === "z" ? C_ZERO : C_WEB};"></td>
+                        <td style="${tdS}font-weight:700;color:#1e293b;">${esc(String(t.c.customerName || "").split(" ").slice(0, 3).join(" "))}<span style="font-weight:500;color:#64748b;"> · ${esc(t.c.unitName || "")}</span></td>
+                        <td style="${tdS}text-align:center;color:#334155;">${esc(String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0])}</td>
+                        <td style="${tdS}text-align:center;font-weight:700;color:#334155;">${Number(t.c.maxDaysDelay) || 0}d</td>
+                        <td style="${tdS}text-align:center;">${celNex(t)}</td>
+                        <td style="${tdS}text-align:center;background:${fundoDias(t.subj ? null : t.dias)};">${celDistrato(t)}</td>
+                    </tr>`).join("")}
+                    ${resto > 0 ? `<tr><td colspan="6" style="padding:4px;text-align:center;color:#64748b;font-style:italic;">+ ${resto} títulos com prazo maior</td></tr>` : ""}
+                    </tbody></table>`;
+            };
+            const mini = (rotulo, valor, cor, fundo) => `<div style="flex:1;min-width:0;padding:4px 6px;border-radius:6px;background:${fundo};text-align:center;">
+                <div style="font-size:15px;font-weight:800;color:${cor};line-height:1.1;">${valor}</div>
+                <div style="font-size:7.5px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:0.2px;white-space:nowrap;">${rotulo}</div></div>`;
+            const blocoHtml = (b, i) => {
+                const susp = b.cfg.clausula_suspensiva_ativa
+                    ? `<span style="background:#ffedd5;color:#c2410c;border:1px solid #fdba74;border-radius:10px;padding:1px 7px;font-weight:800;">Cláusula suspensiva · ${diasSusp(b.cfg)} dias</span>`
+                    : `<span style="background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;border-radius:10px;padding:1px 7px;font-weight:700;">Sem cláusula suspensiva</span>`;
+                return `<div style="min-width:0;min-height:0;display:flex;flex-direction:column;background:#fff;border:1px solid #d7e6dd;border-radius:10px;overflow:hidden;">
+                    <div style="background:${C_HEAD};color:#fff;padding:6px 10px;">
+                        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;">
+                            <div style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${i + 1}º · ${esc(b.row.name)}</div>
+                            <div style="font-size:9px;color:#d1fae5;white-space:nowrap;">ID ${esc(b.row.id)}</div>
+                        </div>
+                        <div style="font-size:9px;color:#d1fae5;margin-top:1px;">${b.titulos.length} títulos (${b.row.zt} 0% pago · ${b.row.wt} entrada) · R$ ${fmtInt(b.valor)}</div>
+                    </div>
+                    <div style="padding:6px 8px 4px;font-size:8.5px;">${susp}</div>
+                    <div style="display:flex;gap:4px;padding:0 8px 6px;">
+                        ${mini("Vencido / já", b.nVencido, "#b91c1c", "#fee2e2")}
+                        ${mini("Até 15 dias", b.n15, "#c2410c", "#ffedd5")}
+                        ${mini("16 a 30 dias", b.n30, "#a16207", "#fef9c3")}
+                        ${mini(`NEX (${b.nEntregue} entr.)`, b.nNex, "#105436", "#e7f6ee")}
+                        ${mini("Sem NEX", b.nSemNex, "#475569", "#f1f5f9")}
+                    </div>
+                    <div style="flex:1;min-height:0;overflow:hidden;">${tabelaTitulos(b)}</div>
+                </div>`;
+            };
+            const tot = (k) => blocos.reduce((s, b) => s + b[k], 0);
+            const legenda = `Distrato previsto: NEX entregue + 30 dias · NEX enviada sem entrega: envio + ~15 dias para entregar + 30 · sem NEX: quando atingir a régua (${Number(regua.zero) || 30} dias 0% pago / ${Number(regua.standard) || 61} dias entrada) + ~15 + 30 · cláusula suspensiva: atraso do sinal chega aos dias do cadastro. ≈ = estimado.`;
+
+            container2 = document.createElement("div");
+            container2.style.cssText = container.style.cssText;
+            container2.innerHTML = `
+                <div style="display:flex;justify-content:space-between;align-items:center;background:linear-gradient(90deg, #105436 0%, #1b8253 100%);border-radius:10px;padding:8px 14px;margin-bottom:8px;flex-shrink:0;">
+                    <div style="display:flex;align-items:center;gap:12px;">
+                        <img src="${logoUrl}" alt="Logo" style="height:34px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
+                        <div>
+                            <h1 style="margin:0;color:#fff;font-size:17px;font-weight:800;">Risco de distrato — 3 empreendimentos com mais títulos em atraso no início do contrato</h1>
+                            <p style="margin:2px 0 0 0;color:#d1fae5;font-size:10px;">Posição em ${nowLabel} · cada linha é um título · ordenado pelo distrato mais próximo</p>
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:14px;color:#fff;text-align:right;">
+                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:#fecaca;">Vencido / já</div><div style="font-size:20px;font-weight:800;line-height:1;">${tot("nVencido")}</div></div>
+                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:#fed7aa;">Até 15 dias</div><div style="font-size:20px;font-weight:800;line-height:1;">${tot("n15")}</div></div>
+                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:#d1fae5;">Títulos</div><div style="font-size:20px;font-weight:800;line-height:1;">${blocos.reduce((s, b) => s + b.titulos.length, 0)}</div></div>
+                    </div>
+                </div>
+                <div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(${blocos.length}, 1fr);gap:8px;">
+                    ${blocos.map(blocoHtml).join("")}
+                </div>
+                <div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:10px;font-size:8.2px;color:#475569;">
+                    <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_ZERO};display:inline-block;border-radius:2px;"></span>0% pago</span>
+                    <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_WEB};display:inline-block;border-radius:2px;"></span>Entrada Webro</span>
+                    <span style="line-height:1.3;">${esc(legenda)}</span>
+                </div>`;
+            await fotografar(container2, true);
+        }
+        pdf.save("Relatorio_Inicio_Contratos.pdf");
     } catch (e) {
-        console.error("Erro ao gerar mapa 0% pago:", e);
+        console.error("Erro ao gerar o relatório de início de contratos:", e);
         alert("Ocorreu um erro ao gerar o PDF. " + ((e && e.message) || ""));
     } finally {
         if (container && container.parentNode) document.body.removeChild(container);
+        if (container2 && container2.parentNode) document.body.removeChild(container2);
         restoreBtn();
     }
 };
