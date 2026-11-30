@@ -731,12 +731,13 @@
         let h = `<tr class="antc-linha${aberto ? " is-aberto" : ""}" onclick='AntecipacoesApp.alternar(${kJs})' title="Clique para ver os pagamentos com desconto">
           <td class="antc-rot"><i data-lucide="${aberto ? "minus-square" : "plus-square"}" class="antc-ic"></i>${esc(c.tit)} - ${esc(c.cli)}${c.unid ? " (" + esc(c.unid) + ")" : ""}</td>
           <td title="${esc((c.cc || "") + " - " + (c.ccNome || ""))}">${esc(c.cc || "")}${c.ccNome ? " - " + esc(c.ccNome) : ""}</td>
+          <td class="is-center" title="Baixa(s): ${esc(c.eventos.map((e) => String(e.data || "")).sort().map(dataBr).join(" · "))}">${(() => { const ds = c.eventos.map((e) => String(e.data || "")).filter(Boolean).sort(); return ds.length ? dataBr(ds[ds.length - 1]) + (ds.length > 1 ? ` <small class="antc-mais-datas">+${ds.length - 1}</small>` : "") : "—"; })()}</td>
           <td class="is-center">${c.eventos.length}</td><td class="is-center">${c.np}</td>
           <td class="is-right">${moeda(c.vf)}</td><td class="is-right">${moeda(c.juros)}</td><td class="is-right">${moeda(c.pago)}</td>
           <td class="is-right antc-com">${moeda(c.comercial)}</td><td class="is-right antc-com">${pct(c.vf ? (c.comercial / c.vf) * 100 : 0)}</td></tr>`;
-        if (aberto) h += `<tr class="antc-ev"><td colspan="9">${this.eventosTituloHtml(c.eventos)}</td></tr>`;
+        if (aberto) h += `<tr class="antc-ev"><td colspan="10">${this.eventosTituloHtml(c.eventos)}</td></tr>`;
         return h;
-      }).join("") || `<tr><td colspan="9" style="text-align:center;padding:30px;">Nenhum desconto comercial no período e filtros escolhidos.</td></tr>`;
+      }).join("") || `<tr><td colspan="10" style="text-align:center;padding:30px;">Nenhum desconto comercial no período e filtros escolhidos.</td></tr>`;
       return `
         <div class="antc-kpis antc-kpis-4">
           <div class="antc-kpi is-alerta"><span>Desconto comercial no período</span><b>${moeda(totCom)}</b><small>${pct(totVf ? (totCom / totVf) * 100 : 0)} do VF desses pagamentos</small></div>
@@ -748,10 +749,10 @@
         <div class="antc-ind-tit" style="margin-top:14px;">Por contrato · só quem teve desconto além dos juros contratuais</div>
         <div class="cc-scroll antc-scroll">
           <table class="cc-table antc-com-tab">
-            <colgroup><col style="width:340px"><col style="width:240px"><col style="width:90px"><col style="width:80px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:130px"><col style="width:90px"></colgroup>
-            <thead><tr><th>Contrato / cliente</th><th>Centro de custo</th><th class="is-center">Pagamentos</th><th class="is-center">Parcelas</th><th class="is-right">VF</th><th class="is-right">Juros contratuais</th><th class="is-right">Recebido</th><th class="is-right">Desc. comercial</th><th class="is-right">% do VF</th></tr></thead>
+            <colgroup><col style="width:340px"><col style="width:240px"><col style="width:110px"><col style="width:90px"><col style="width:80px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:130px"><col style="width:90px"></colgroup>
+            <thead><tr><th>Contrato / cliente</th><th>Centro de custo</th><th class="is-center">Data da baixa</th><th class="is-center">Pagamentos</th><th class="is-center">Parcelas</th><th class="is-right">VF</th><th class="is-right">Juros contratuais</th><th class="is-right">Recebido</th><th class="is-right">Desc. comercial</th><th class="is-right">% do VF</th></tr></thead>
             <tbody>${linhas}
-              ${lst.length ? `<tr class="antc-total"><td>Total</td><td></td><td class="is-center">${com.length}</td><td class="is-center">${soma(com, "np")}</td><td class="is-right">${moeda(totVf)}</td><td class="is-right">${moeda(soma(com, "juros"))}</td><td class="is-right">${moeda(soma(com, "pago"))}</td><td class="is-right">${moeda(totCom)}</td><td class="is-right">${pct(totVf ? (totCom / totVf) * 100 : 0)}</td></tr>` : ""}
+              ${lst.length ? `<tr class="antc-total"><td>Total</td><td></td><td></td><td class="is-center">${com.length}</td><td class="is-center">${soma(com, "np")}</td><td class="is-right">${moeda(totVf)}</td><td class="is-right">${moeda(soma(com, "juros"))}</td><td class="is-right">${moeda(soma(com, "pago"))}</td><td class="is-right">${moeda(totCom)}</td><td class="is-right">${pct(totVf ? (totCom / totVf) * 100 : 0)}</td></tr>` : ""}
             </tbody>
           </table>
         </div>
@@ -1618,6 +1619,7 @@
       .antc-barra-par { width:80%; display:flex; align-items:flex-end; justify-content:center; gap:2px; }
       .antc-barra-par .antc-barra-col { width:50%; }
       .antc-barra-col.is-ant { background:#cbd5e1; }
+      .antc-mais-datas { font-size:0.62rem; color:#64748b; font-weight:700; }
       .antc-barras-comp { height:240px; }
       .antc-barra-colw { width:50%; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; min-width:0; }
       .antc-barra-par .antc-barra-colw .antc-barra-col { width:100%; }
