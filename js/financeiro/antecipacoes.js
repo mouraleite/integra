@@ -1346,39 +1346,60 @@
           const nomeGlobal = (fn, k) => { try { return typeof window[fn] === "function" ? String(window[fn](k) || "") : ""; } catch (e) { return ""; } };
           const nomeEmp = (k) => k + " - " + String(this._empresas[k] || nomeGlobal("getCompanyName", k) || "").replace(/\s+(SPE\s+)?LTDA\.?\s*$/i, "");
           const nomeCc = (k) => k + " - " + String((this._ccs[k] && this._ccs[k].nome) || nomeGlobal("getCostCenterName", k) || "").replace(new RegExp("^" + k + "\\s*-\\s*"), "");
-          const linhasDe = (grupo, nome) => Object.values(grupo)
-            .filter((x) => Math.abs(x.a25) + Math.abs(x.a26) + Math.abs(x.vf27) >= 0.5)
-            .sort((a, b) => (b.a26 + b.a25 + b.vf27) - (a.a26 + a.a25 + a.vf27))
-            .map((x) => [nome(x.k), brl(x.a25), pc(x.f25, x.a25), brl(x.a26), pc(x.f26, x.a26), brl(x.vf27), brl(x.j27), brl(x.vf27 - x.j27)]);
-          const totalDe = (grupo) => {
-            const t = Object.values(grupo).reduce((s, x) => { Object.keys(s).forEach((c) => { s[c] += x[c]; }); return s; }, { a25: 0, f25: 0, a26: 0, f26: 0, vf27: 0, j27: 0 });
-            return ["Total", brl(t.a25), pc(t.f25, t.a25), brl(t.a26), pc(t.f26, t.a26), brl(t.vf27), brl(t.j27), brl(t.vf27 - t.j27)];
+          // 30/11/2026: 2025 e 2026 em Financiamento × Recursos Próprios ("Conferir", quando houver, fica em próprios);
+          // 2027 só o líquido do orçamento. Ordem pela soma dos três anos. Tudo cabe na página 3: o que não couber
+          // vira a linha "Demais".
+          const liq27 = (x) => x.vf27 - x.j27;
+          const somaTot = (x) => x.a25 + x.a26 + liq27(x);
+          const celulas = (x) => [brl(x.f25), brl(x.a25 - x.f25), brl(x.f26), brl(x.a26 - x.f26), brl(liq27(x)), brl(somaTot(x))];
+          const ordenar = (grupo) => Object.values(grupo)
+            .filter((x) => Math.abs(x.a25) + Math.abs(x.a26) + Math.abs(liq27(x)) >= 0.5)
+            .sort((a, b) => somaTot(b) - somaTot(a));
+          const somaDe = (lista) => lista.reduce((s, x) => { Object.keys(s).forEach((c) => { s[c] += x[c] || 0; }); return s; }, { a25: 0, f25: 0, a26: 0, f26: 0, vf27: 0, j27: 0 });
+          const corpoDe = (lista, nome, cabe) => {
+            if (lista.length <= cabe) return lista.map((x) => [nome(x.k)].concat(celulas(x)));
+            const mostra = lista.slice(0, Math.max(0, cabe - 1));
+            const resto = lista.slice(mostra.length);
+            return mostra.map((x) => [nome(x.k)].concat(celulas(x)))
+              .concat([[`Demais (${resto.length})`].concat(celulas(somaDe(resto)))]);
           };
+          const totalDe = (lista) => ["Total"].concat(celulas(somaDe(lista)));
           const head = [[
             { content: "", styles: { halign: "left" } },
             { content: "2025 · realizado", colSpan: 2, styles: { halign: "center" } },
             { content: "2026 · realizado até " + dataBr(hoje), colSpan: 2, styles: { halign: "center" } },
-            { content: "2027 · orçamento", colSpan: 3, styles: { halign: "center", fillColor: LARANJA } }
-          ], ["", "Recebido líquido", "% financ.", "Recebido líquido", "% financ.", "Receita (VF)", "Juros contratuais", "Líquido"]];
+            { content: "2027 · orçamento", styles: { halign: "center", fillColor: LARANJA } },
+            { content: "", styles: { halign: "center" } }
+          ], ["", "Financiamento", "Rec. próprios", "Financiamento", "Rec. próprios", "Líquido", "Total 3 anos"]];
+          // Altura fixa de linha (5 mm, nome numa linha só) para saber quantas cabem na página.
+          const ALT = 5;
           const estilo = {
-            margin: { left: M, right: M },
-            styles: { font: "helvetica", fontSize: 7.3, cellPadding: 1.2, textColor: TXT, halign: "right" },
-            columnStyles: { 0: { halign: "left", cellWidth: 82 } },
-            headStyles: { fillColor: VERDE2, textColor: 255, fontStyle: "bold", halign: "right" },
-            footStyles: { fillColor: VERDE, textColor: 255, fontStyle: "bold" },
+            margin: { left: M, right: M, bottom: 10 },
+            styles: { font: "helvetica", fontSize: 7.2, cellPadding: { top: 1, bottom: 1, left: 1.4, right: 1.4 }, minCellHeight: ALT, textColor: TXT, halign: "right", overflow: "ellipsize", valign: "middle" },
+            columnStyles: { 0: { halign: "left", cellWidth: 95 }, 6: { fontStyle: "bold" } },
+            headStyles: { fillColor: VERDE2, textColor: 255, fontStyle: "bold", halign: "right", minCellHeight: ALT },
+            footStyles: { fillColor: VERDE, textColor: 255, fontStyle: "bold", minCellHeight: ALT },
             alternateRowStyles: { fillColor: [247, 250, 248] },
-            showFoot: "lastPage"
+            showFoot: "lastPage",
+            pageBreak: "avoid",
+            rowPageBreak: "avoid"
           };
+          const empLista = ordenar(porEmp);
+          const ccLista = ordenar(porCc);
+          const LIMITE = H - 12; // acima do rodapé "Fonte / Página"
           doc.addPage();
           cabecalho("Antecipações por empresa e por empreendimento");
+          // Empresas: no máximo 10 linhas, para sobrar espaço aos empreendimentos.
+          const cabeEmp = Math.min(empLista.length, 10);
           doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...VERDE);
           doc.text("Por empresa", M, 30);
-          doc.autoTable(Object.assign({}, estilo, { startY: 32, head, body: linhasDe(porEmp, nomeEmp), foot: [totalDe(porEmp)] }));
-          let y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || 60;
-          if (y3 > H - 40) { doc.addPage(); cabecalho("Antecipações por empresa e por empreendimento"); y3 = 24; }
+          doc.autoTable(Object.assign({}, estilo, { startY: 32, head, body: corpoDe(empLista, nomeEmp, cabeEmp), foot: [totalDe(empLista)] }));
+          const y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || 60;
           doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...VERDE);
-          doc.text("Por empreendimento (centro de custo)", M, y3 + 8);
-          doc.autoTable(Object.assign({}, estilo, { startY: y3 + 10, head, body: linhasDe(porCc, nomeCc), foot: [totalDe(porCc)] }));
+          doc.text("Por empreendimento (centro de custo)", M, y3 + 7);
+          const inicioCc = y3 + 9;
+          const cabeCc = Math.max(1, Math.floor((LIMITE - inicioCc - 3 * ALT) / ALT) - 1); // 2 linhas de cabeçalho + total + folga
+          doc.autoTable(Object.assign({}, estilo, { startY: inicioCc, head, body: corpoDe(ccLista, nomeCc, cabeCc), foot: [totalDe(ccLista)] }));
         }
         const n = doc.getNumberOfPages();
         for (let p = 1; p <= n; p++) {
