@@ -1368,7 +1368,7 @@
             { content: "", styles: { halign: "left" } },
             { content: "2025 · realizado", colSpan: 2, styles: { halign: "center" } },
             { content: "2026 · realizado até " + dataBr(hoje), colSpan: 2, styles: { halign: "center" } },
-            { content: "2027 · orçamento", styles: { halign: "center", fillColor: LARANJA } },
+            { content: "2027 · orçamento", styles: { halign: "center" } },
             { content: "", styles: { halign: "center" } }
           ], ["", "Financiamento", "Rec. próprios", "Financiamento", "Rec. próprios", "Líquido", "Total 3 anos"]];
           // Altura fixa de linha (5 mm, nome numa linha só) para saber quantas cabem na página.
@@ -1382,7 +1382,16 @@
             alternateRowStyles: { fillColor: [247, 250, 248] },
             showFoot: "lastPage",
             pageBreak: "avoid",
-            rowPageBreak: "avoid"
+            rowPageBreak: "avoid",
+            // Linha vertical entre 2025 | 2026 | 2027 | Total (30/11/2026): branca no cabeçalho e no total, cinza no corpo.
+            didDrawCell: (data) => {
+              if ([1, 3, 5, 6].indexOf(data.column.index) < 0) return;
+              const corpo = data.section === "body";
+              doc.setDrawColor(...(corpo ? [148, 163, 184] : [255, 255, 255]));
+              doc.setLineWidth(corpo ? 0.35 : 0.6);
+              doc.line(data.cell.x, data.cell.y, data.cell.x, data.cell.y + data.cell.height);
+              doc.setLineWidth(0.2);
+            }
           };
           const empLista = ordenar(porEmp);
           const ccLista = ordenar(porCc);
