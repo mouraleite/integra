@@ -1178,11 +1178,20 @@ const FinanciamentoApp = {
     return out;
   },
 
+  /* A lista do dia é calculada uma vez (batimento das 7h). Processo cancelado ou concluído depois disso sai do aviso na
+     hora: só ficam as parcelas de processos ainda abertos (30/11/2026: a Nonata, teste cancelado, continuava aparecendo). */
+  soProcessosAbertos(parcelas) {
+    const abertos = new Set(this.listOpenProcesses().map((row) => String(row.key)));
+    // Lista de processos ainda não carregada: mostra a do dia inteira (melhor sobrar um aviso que sumir todos).
+    if (!abertos.size) return parcelas || [];
+    return (parcelas || []).filter((p) => p && (p.key === "previa" || abertos.has(String(p.key))));
+  },
+
   async parcelasDoAlerta() {
     const hoje = this.hojeIso();
     try {
       const salvo = await this.lerBatimentoRemessa();
-      if (salvo && salvo.date === hoje && salvo.done && Array.isArray(salvo.parcelas)) return salvo.parcelas;
+      if (salvo && salvo.date === hoje && salvo.done && Array.isArray(salvo.parcelas)) return this.soProcessosAbertos(salvo.parcelas);
     } catch (e) {}
     return this.calcularParcelasAlerta();
   },
@@ -1338,7 +1347,7 @@ const FinanciamentoApp = {
         this.lerBatimentoRemessa(),
         new Promise((r) => setTimeout(() => r(null), 3000))
       ]);
-      if (salvo && salvo.date === hoje && salvo.done && Array.isArray(salvo.parcelas)) parcelas = salvo.parcelas;
+      if (salvo && salvo.date === hoje && salvo.done && Array.isArray(salvo.parcelas)) parcelas = this.soProcessosAbertos(salvo.parcelas);
     } catch (e) { parcelas = []; }
     if (!parcelas.length) {
       const fimMes = this.fimDoMes(hoje);
