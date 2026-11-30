@@ -303,6 +303,7 @@
               ${abaBtn("analitico", "Analítico", "table-2")}
               ${abaBtn("indicadores", "Indicadores", "bar-chart-3")}
               ${abaBtn("origem", "Financiamento × Recursos Próprios", "landmark")}
+              ${abaBtn("comercial", "Desconto comercial", "badge-percent")}
             </div>
             <div class="antc-cab-acoes">
               <span class="antc-atualizado" title="Base salva no Integra. O batimento das 7h relê no Sienge os últimos 7 dias; o histórico desde jan/2024 não muda.">${atualizado ? "Base de " + esc(atualizado) : ""}</span>
@@ -503,6 +504,11 @@
         if (window.lucide) lucide.createIcons();
         return;
       }
+      if (this.state.aba === "comercial") {
+        box.innerHTML = topo + this.comercialHtml(lista);
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
       if (this.state.aba === "origem") {
         box.innerHTML = topo + this.origemHtml(lista);
         if (window.lucide) lucide.createIcons();
@@ -609,41 +615,140 @@
           <span class="antc-ajuda" title="VF = valor da parcela na baixa (com correção). Sem juros (VP) = VF ÷ (1 + taxa do contrato) elevado aos meses até o vencimento. Desconto de juros = VF − VP (retirada obrigatória). Desconto comercial = VP − recebido; negativo = o cliente pagou acima do valor sem juros. Antecipações do mesmo título no mesmo dia formam uma linha.">Como os descontos são calculados?</span></p>`;
     },
 
-    /** Antecipações de um título (abre dentro da matriz, no lugar da antiga aba de lista). */
+    /** Tolerância de arredondamento: abaixo disso o desconto comercial é tratado como zero. */
+    tolCom(e) { return 0.05 + (Number(e && e.vf) || 0) * 0.0005; },
+    temComercial(e) { return (Number(e && e.comercial) || 0) > this.tolCom(e); },
+
+    /** Dias antes do vencimento, legível (21 dias; 4 meses; 11 anos). */
+    diasTxt(d) {
+      const n = Number(d) || 0;
+      if (n < 60) return n + (n === 1 ? " dia" : " dias");
+      if (n < 730) return Math.round(n / 30.4) + " meses";
+      return (n / 365).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " anos";
+    },
+
+    /* Antecipações de um título (abre dentro da matriz). Cada pagamento vira um cartão em cascata:
+       VF − juros contratuais (taxa do contrato) = sem juros (VP) − desconto comercial = recebido,
+       com uma barra mostrando quanto do VF virou recebido, desconto comercial e juros. As parcelas abrem embaixo. */
     eventosTituloHtml(eventos) {
-      const linhas = eventos.slice().sort((a, b) => String(b.data).localeCompare(String(a.data))).map((e) => {
+      const cartoes = eventos.slice().sort((a, b) => String(b.data).localeCompare(String(a.data))).map((e) => {
         const aberto = this.state.abertos.has(e.k);
+        const vf = Number(e.vf) || 0;
         const com = Number(e.comercial) || 0;
-        const tol = 0.05 + (Number(e.vf) || 0) * 0.0005;
-        const cls = com > tol ? "antc-com" : (com < -tol ? "antc-neg" : "");
-        const antec = e.minDias === e.maxDias ? `${e.maxDias} d` : `${e.minDias}–${e.maxDias} d`;
+        const jur = Number(e.juros) || 0;
+        const tol = this.tolCom(e);
+        const temCom = com > tol;
+        const acima = com < -tol;
+        const p = (v) => (vf > 0 ? Math.max(0, (v / vf) * 100) : 0);
+        const antec = e.minDias === e.maxDias ? this.diasTxt(e.maxDias) : `de ${this.diasTxt(e.minDias)} a ${this.diasTxt(e.maxDias)}`;
         const kJs = esc(JSON.stringify(e.k));
-        let h = `<tr class="antc-linha${aberto ? " is-aberto" : ""}" onclick='event.stopPropagation();AntecipacoesApp.alternar(${kJs})' title="Clique para ver as parcelas">
-          <td>${dataBr(e.data)}</td><td class="is-center">${e.np}</td><td class="is-center">${antec}</td>
-          <td class="is-right">${moeda(e.vf)}</td><td class="is-right">${moeda(e.vp)}</td><td class="is-right">${moeda(e.pago)}</td>
-          <td class="is-right">${moeda(e.juros)}</td><td class="is-right ${cls}">${moeda(com)}</td>
-          <td class="is-right ${cls}">${Math.abs(com) > tol && e.vf ? pct((com / e.vf) * 100) : "—"}</td></tr>`;
+        const taxa = String(e.taxa || 0).replace(".", ",") + "% a.m." + (e.tipoJuros === "P" ? " (Price)" : (e.tipoJuros ? " (" + esc(e.tipoJuros) + ")" : ""));
+        const selo = temCom
+          ? `<span class="antc-selo is-com">Desconto comercial ${pct(p(com))} do VF</span>`
+          : (acima ? `<span class="antc-selo is-acima">Pagou ${moeda(-com)} acima do valor sem juros</span>` : `<span class="antc-selo is-ok">Só juros contratuais</span>`);
+        const passo = (rot, val, cls, sub) => `<div class="antc-pass ${cls || ""}"><span>${rot}</span><b>${moeda(val)}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+        let h = `<div class="antc-card${temCom ? " tem-com" : ""}">
+          <div class="antc-card-cab">
+            <b>${dataBr(e.data)}</b>
+            <span>${e.np} parcela${e.np === 1 ? "" : "s"} · ${antec} antes do vencimento · taxa ${taxa}</span>
+            ${selo}
+          </div>
+          <div class="antc-cascata">
+            ${passo("Valor das parcelas (VF)", vf, "")}
+            <i class="antc-op">−</i>
+            ${passo("Juros contratuais", jur, "is-jur", pct(p(jur)) + " do VF")}
+            <i class="antc-op">=</i>
+            ${passo("Sem juros (VP)", e.vp, "")}
+            <i class="antc-op">−</i>
+            ${passo("Desconto comercial", com, temCom ? "is-com" : (acima ? "is-acima" : "is-zero"), temCom ? pct(p(com)) + " do VF" : (acima ? "acima do VP" : "sem desconto"))}
+            <i class="antc-op">=</i>
+            ${passo("Recebido", e.pago, "is-rec", pct(p(e.pago)) + " do VF")}
+          </div>
+          <div class="antc-prop" title="Do VF: recebido ${pct(p(e.pago))} · desconto comercial ${pct(p(Math.max(0, com)))} · juros ${pct(p(jur))}">
+            <i class="is-rec" style="width:${p(e.pago).toFixed(2)}%"></i><i class="is-com" style="width:${p(Math.max(0, com)).toFixed(2)}%"></i><i class="is-jur" style="width:${p(jur).toFixed(2)}%"></i>
+          </div>
+          <button type="button" class="antc-ver-parc" onclick='event.stopPropagation();AntecipacoesApp.alternar(${kJs})'>${aberto ? "Ocultar" : "Ver"} as ${e.np} parcela${e.np === 1 ? "" : "s"}</button>`;
         if (aberto) {
-          const parc = (e.parcelas || []).map((p) => `<tr>
-              <td>${esc(p[0])} ${esc(p[1])}</td><td>${dataBr(p[2])}</td><td class="is-center">${p[3]} d</td>
-              <td class="is-right">${moeda(p[4])}</td><td class="is-right">${moeda(p[5])}</td><td class="is-right">${moeda(p[6])}</td>
-              <td class="is-right">${moeda((Number(p[4]) || 0) - (Number(p[5]) || 0))}</td><td class="is-right" colspan="2">Sienge: ${moeda(p[7])}</td></tr>`).join("");
-          h += `<tr class="antc-detalhe"><td colspan="9">
-            <div class="antc-det-info">Taxa ${String(e.taxa || 0).replace(".", ",")}% a.m. (${e.tipoJuros === "P" ? "Price" : esc(e.tipoJuros || "—")}) · Documento ${esc(e.doc || "—")} · No Sienge o desconto de várias parcelas é dividido por igual; a separação juros × comercial vale para a linha toda.</div>
-            <table class="cc-table antc-det">
-              <colgroup><col style="width:90px"><col style="width:96px"><col style="width:84px"><col><col><col><col><col style="width:140px"></colgroup>
-              <thead><tr><th>Parcela</th><th>Vencimento</th><th class="is-center">Antes</th><th class="is-right">VF</th><th class="is-right">Sem juros</th><th class="is-right">Recebido</th><th class="is-right">Juros retirados</th><th class="is-right" colspan="2">Desconto lançado</th></tr></thead>
+          const parc = (e.parcelas || []).map((x) => `<tr>
+              <td>${esc(x[0])} ${esc(x[1])}</td><td>${dataBr(x[2])}</td><td class="is-right">${this.diasTxt(x[3])}</td>
+              <td class="is-right">${moeda(x[4])}</td><td class="is-right">${moeda((Number(x[4]) || 0) - (Number(x[5]) || 0))}</td><td class="is-right">${moeda(x[5])}</td><td class="is-right">${moeda(x[6])}</td>
+              <td class="is-right">${moeda(x[7])}</td></tr>`).join("");
+          h += `<div class="antc-det-info">Documento ${esc(e.doc || "—")} · No Sienge o desconto de várias parcelas é dividido por igual; a separação juros × comercial vale para o pagamento todo.</div>
+            <div class="cc-scroll antc-det-scroll"><table class="cc-table antc-det">
+              <colgroup><col style="width:90px"><col style="width:96px"><col style="width:90px"><col><col><col><col><col></colgroup>
+              <thead><tr><th>Parcela</th><th>Vencimento</th><th class="is-right">Antes</th><th class="is-right">VF</th><th class="is-right">Juros retirados</th><th class="is-right">Sem juros</th><th class="is-right">Recebido</th><th class="is-right">Desconto no Sienge</th></tr></thead>
               <tbody>${parc}</tbody>
-            </table></td></tr>`;
+            </table></div>`;
         }
-        return h;
+        return h + `</div>`;
       }).join("");
-      return `<div class="antc-ev-box">
-        <table class="cc-table antc-ev-tab">
-          <colgroup><col style="width:92px"><col style="width:56px"><col style="width:96px"><col><col><col><col><col><col style="width:64px"></colgroup>
-          <thead><tr><th>Pagamento</th><th class="is-center">Parc.</th><th class="is-center">Antecedência</th><th class="is-right">VF</th><th class="is-right">Sem juros (VP)</th><th class="is-right">Recebido</th><th class="is-right">Desc. juros</th><th class="is-right">Desc. comercial</th><th class="is-right">% com.</th></tr></thead>
-          <tbody>${linhas}</tbody>
-        </table></div>`;
+      return `<div class="antc-ev-box">${cartoes}</div>`;
+    },
+
+    // ---------- Aba Desconto comercial ----------
+    /* Só os pagamentos em que o cliente recebeu desconto além dos juros contratuais (desconto comercial acima da
+       tolerância de arredondamento). Média mensal sobre os meses do período; detalhe por contrato (título). */
+    comercialHtml(lista) {
+      const com = lista.filter((e) => this.temComercial(e));
+      const meses = this.mesesAtivos();
+      const nMeses = Math.max(1, meses.length);
+      const soma = (l, k) => l.reduce((s, e) => s + (Number(e[k]) || 0), 0);
+      const totCom = soma(com, "comercial");
+      const totVf = soma(com, "vf");
+      const porMes = {};
+      com.forEach((e) => { const m = String(e.data).slice(0, 7); porMes[m] = (porMes[m] || 0) + (Number(e.comercial) || 0); });
+      const media = totCom / nMeses;
+      const contratos = {};
+      com.forEach((e) => {
+        const k = String(e.tit);
+        const c = contratos[k] = contratos[k] || { tit: e.tit, cli: e.cli, unid: e.unid, cc: e.cc, ccNome: e.ccNome, eventos: [], vf: 0, vp: 0, pago: 0, juros: 0, comercial: 0, np: 0 };
+        c.eventos.push(e);
+        ["vf", "vp", "pago", "juros", "comercial", "np"].forEach((x) => { c[x] += Number(e[x]) || 0; });
+      });
+      const lst = Object.values(contratos).sort((a, b) => b.comercial - a.comercial);
+      const maior = lst[0];
+      const max = Math.max(1, ...meses.map((m) => porMes[m] || 0));
+      const ult = meses.slice(-12);
+      const linhaMedia = Math.round((media / max) * 140);
+      const barras = `<div class="antc-barras antc-barras-com">
+          <div class="antc-media-linha" style="bottom:${Math.min(140, linhaMedia) + 17}px" title="Média mensal ${moeda(media)}"><span>média ${moeda(media)}</span></div>
+          ${ult.map((m) => { const v = porMes[m] || 0; return `<div class="antc-barra" title="${MESES_NOME[Number(m.slice(5, 7)) - 1]}/${m.slice(0, 4)}: ${moeda(v)}">
+            <span class="antc-barra-val">${v ? moeda(v) : ""}</span>
+            <div class="antc-barra-col is-com" style="height:${Math.max(2, Math.round((v / max) * 140))}px"></div>
+            <span class="antc-barra-rot">${MESES_NOME[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}</span></div>`; }).join("")}
+        </div>`;
+      const linhas = lst.map((c) => {
+        const chave = "com|" + c.tit;
+        const aberto = this.state.abertos.has(chave);
+        const kJs = esc(JSON.stringify(chave));
+        let h = `<tr class="antc-linha${aberto ? " is-aberto" : ""}" onclick='AntecipacoesApp.alternar(${kJs})' title="Clique para ver os pagamentos com desconto">
+          <td class="antc-rot"><i data-lucide="${aberto ? "minus-square" : "plus-square"}" class="antc-ic"></i>${esc(c.tit)} - ${esc(c.cli)}${c.unid ? " (" + esc(c.unid) + ")" : ""}</td>
+          <td title="${esc((c.cc || "") + " - " + (c.ccNome || ""))}">${esc(c.cc || "")}${c.ccNome ? " - " + esc(c.ccNome) : ""}</td>
+          <td class="is-center">${c.eventos.length}</td><td class="is-center">${c.np}</td>
+          <td class="is-right">${moeda(c.vf)}</td><td class="is-right">${moeda(c.juros)}</td><td class="is-right">${moeda(c.pago)}</td>
+          <td class="is-right antc-com">${moeda(c.comercial)}</td><td class="is-right antc-com">${pct(c.vf ? (c.comercial / c.vf) * 100 : 0)}</td></tr>`;
+        if (aberto) h += `<tr class="antc-ev"><td colspan="9">${this.eventosTituloHtml(c.eventos)}</td></tr>`;
+        return h;
+      }).join("") || `<tr><td colspan="9" style="text-align:center;padding:30px;">Nenhum desconto comercial no período e filtros escolhidos.</td></tr>`;
+      return `
+        <div class="antc-kpis antc-kpis-4">
+          <div class="antc-kpi is-alerta"><span>Desconto comercial no período</span><b>${moeda(totCom)}</b><small>${pct(totVf ? (totCom / totVf) * 100 : 0)} do VF desses pagamentos</small></div>
+          <div class="antc-kpi is-alerta"><span>Média mensal</span><b>${moeda(media)}</b><small>${nMeses} ${nMeses === 1 ? "mês" : "meses"} do período</small></div>
+          <div class="antc-kpi"><span>Contratos com desconto comercial</span><b>${lst.length.toLocaleString("pt-BR")}</b><small>${com.length.toLocaleString("pt-BR")} pagamento(s) · média ${moeda(lst.length ? totCom / lst.length : 0)} por contrato</small></div>
+          <div class="antc-kpi"><span>Maior desconto</span><b>${maior ? moeda(maior.comercial) : "—"}</b><small>${maior ? esc(maior.tit + " - " + maior.cli) : "—"}</small></div>
+        </div>
+        <div class="antc-graf"><div class="antc-ind-tit">Desconto comercial mês a mês${meses.length > 12 ? " (últimos 12)" : ""}</div>${barras}</div>
+        <div class="antc-ind-tit" style="margin-top:14px;">Por contrato · só quem teve desconto além dos juros contratuais</div>
+        <div class="cc-scroll antc-scroll">
+          <table class="cc-table antc-com-tab">
+            <colgroup><col style="width:340px"><col style="width:240px"><col style="width:90px"><col style="width:80px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:130px"><col style="width:90px"></colgroup>
+            <thead><tr><th>Contrato / cliente</th><th>Centro de custo</th><th class="is-center">Pagamentos</th><th class="is-center">Parcelas</th><th class="is-right">VF</th><th class="is-right">Juros contratuais</th><th class="is-right">Recebido</th><th class="is-right">Desc. comercial</th><th class="is-right">% do VF</th></tr></thead>
+            <tbody>${linhas}
+              ${lst.length ? `<tr class="antc-total"><td>Total</td><td></td><td class="is-center">${com.length}</td><td class="is-center">${soma(com, "np")}</td><td class="is-right">${moeda(totVf)}</td><td class="is-right">${moeda(soma(com, "juros"))}</td><td class="is-right">${moeda(soma(com, "pago"))}</td><td class="is-right">${moeda(totCom)}</td><td class="is-right">${pct(totVf ? (totCom / totVf) * 100 : 0)}</td></tr>` : ""}
+            </tbody>
+          </table>
+        </div>
+        <p class="antc-nota">Desconto comercial = valor sem juros (VP) − recebido: o que o cliente deixou de pagar além dos juros do contrato retirados pela taxa. Pagamentos só com juros contratuais não entram. Média mensal = total ÷ meses do período.</p>`;
     },
 
     // ---------- Aba Financiamento × recursos próprios ----------
@@ -1019,6 +1124,39 @@
       .antc-ev > td { background:#f8fafc !important; padding:6px 10px 10px 46px !important; white-space:normal !important; }
       .antc-ev-box { position:sticky; left:46px; max-width:min(1100px, calc(100vw - 260px)); }
       .antc-ev-tab { margin:2px 0; }
+      .antc-card { background:#fff; border:1px solid #e2e8f0; border-left:4px solid #1b8253; border-radius:8px; padding:8px 12px 10px; margin:6px 0; }
+      .antc-card.tem-com { border-left-color:#d97706; }
+      .antc-card-cab { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; font-size:0.8rem; color:#475569; margin-bottom:8px; }
+      .antc-card-cab b { color:#105436; font-size:0.85rem; }
+      .antc-selo { margin-left:auto; padding:2px 10px; border-radius:99px; font-size:0.72rem; font-weight:800; white-space:nowrap; }
+      .antc-selo.is-com { background:#fff7ed; color:#b45309; border:1px solid #fdba74; }
+      .antc-selo.is-ok { background:#e7f6ee; color:#105436; border:1px solid #bbe5cc; }
+      .antc-selo.is-acima { background:#f1f5f9; color:#475569; border:1px solid #e2e8f0; }
+      .antc-cascata { display:flex; align-items:stretch; gap:6px; flex-wrap:wrap; }
+      .antc-pass { flex:1 1 130px; min-width:120px; border:1px solid #e2e8f0; border-radius:8px; padding:6px 10px; background:#f8fafc; display:flex; flex-direction:column; gap:1px; }
+      .antc-pass span { font-size:0.68rem; font-weight:700; color:#64748b; text-transform:uppercase; white-space:nowrap; }
+      .antc-pass b { font-size:0.95rem; color:#0f172a; font-variant-numeric:tabular-nums; }
+      .antc-pass small { font-size:0.7rem; color:#64748b; }
+      .antc-pass.is-jur { background:#eef2f7; }
+      .antc-pass.is-com { background:#fff7ed; border-color:#fdba74; }
+      .antc-pass.is-com b, .antc-pass.is-com small { color:#b45309; }
+      .antc-pass.is-zero b { color:#94a3b8; }
+      .antc-pass.is-acima b { color:#475569; }
+      .antc-pass.is-rec { background:#e7f6ee; border-color:#bbe5cc; }
+      .antc-pass.is-rec b { color:#105436; }
+      .antc-op { align-self:center; font-style:normal; font-weight:800; color:#94a3b8; font-size:1rem; }
+      .antc-prop { display:flex; height:8px; border-radius:99px; overflow:hidden; background:#e2e8f0; margin:8px 0 6px; }
+      .antc-prop i { display:block; height:100%; }
+      .antc-prop i.is-rec { background:#1b8253; }
+      .antc-prop i.is-com { background:#f59e0b; }
+      .antc-prop i.is-jur { background:#94a3b8; }
+      .antc-ver-parc { border:0; background:transparent; color:#105436; font-weight:700; font-size:0.75rem; cursor:pointer; padding:0; text-decoration:underline dotted; }
+      .antc-det-scroll { max-height:280px; margin-top:4px; }
+      .antc-barras-com { position:relative; }
+      .antc-barra-col.is-com { background:linear-gradient(180deg,#f59e0b,#b45309) !important; }
+      .antc-media-linha { position:absolute; left:0; right:0; border-top:2px dashed #b45309; z-index:1; pointer-events:none; }
+      .antc-media-linha span { position:absolute; right:0; top:-18px; font-size:0.68rem; font-weight:800; color:#b45309; background:#fff; padding:0 4px; }
+      .antc-com-tab { width:1330px; }
       .antc-ajuda { text-decoration:underline dotted; cursor:help; color:#105436; margin-left:6px; }
       .antc-kpis-4 { grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); }
       .antc-graficos.sem-ano { grid-template-columns:minmax(320px,2fr) minmax(260px,1fr); }
