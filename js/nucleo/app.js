@@ -61786,10 +61786,6 @@ window.gerarMapaZeropaidPDF = async function() {
                     : (t.susp ? `Suspende ${fmtDm(t.cancela)} · ${t.dias}d` : `${t.estimado ? "≈" : ""}${fmtDm(t.cancela)} · ${t.dias}d`);
                 return `<span style="color:${corDias(t.dias)};font-weight:800;">${txt}</span>`;
             };
-            // Uma página por empreendimento (e continuação se precisar), para nada ser cortado: indicadores e competências
-            // no topo, títulos em três colunas embaixo (30/11/2026).
-            const POR_COLUNA_1 = 31;   // primeira página do empreendimento (com indicadores)
-            const POR_COLUNA_N = 44;   // páginas de continuação
             const tabelaTitulos = (linhas) => {
                 const tdS = "padding:2px 4px;border-bottom:1px solid #eef2f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
                 return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.4px;line-height:1.25;">
@@ -61809,81 +61805,74 @@ window.gerarMapaZeropaidPDF = async function() {
             };
             const MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
             const rotComp = (k) => k === "0000-00" ? "Já / vencido" : MESES_CURTOS[Number(k.slice(5, 7)) - 1] + "/" + k.slice(2, 4);
-            // Cartão de indicador: rótulo em cima, número grande, complemento embaixo; borda colorida à esquerda.
-            const card = (rotulo, valor, sub, cor) => `<div style="min-width:0;background:#fff;border:1px solid #e3ebe6;border-left:4px solid ${cor};border-radius:8px;padding:6px 9px;">
-                <div style="font-size:8px;font-weight:800;color:${C_SUB};text-transform:uppercase;letter-spacing:0.3px;white-space:nowrap;">${rotulo}</div>
-                <div style="font-size:18px;font-weight:800;color:${cor};line-height:1.15;white-space:nowrap;">${valor}</div>
-                <div style="font-size:8px;color:${C_SUB};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${sub || "&nbsp;"}</div></div>`;
-            const competenciasHtml = (b) => {
-                if (!b.comp.length) return "";
-                const maxC = Math.max(1, ...b.comp.map(x => x.dist + x.susp));
-                return `<div style="display:flex;align-items:stretch;gap:6px;margin-bottom:8px;flex-shrink:0;">
-                    <div style="flex:0 0 118px;display:flex;flex-direction:column;justify-content:center;padding:4px 8px;background:${HEAD_BG};border-radius:8px;">
-                        <div style="font-size:8.5px;font-weight:800;color:${C_HEAD};text-transform:uppercase;line-height:1.25;">Por competência</div>
-                        <div style="font-size:7.8px;color:${C_SUB};line-height:1.25;">mês em que poderão ser distratados ou suspensos</div>
+            const legenda = `Ordenado pelo maior atraso. Distrato previsto: NEX entregue + 30 dias · NEX enviada sem entrega: envio + ~15 dias para entregar + 30 · sem NEX: quando atingir a régua (${Number(regua.zero) || 30} dias 0% pago / ${Number(regua.standard) || 61} dias entrada) + ~15 + 30 · cláusula suspensiva: "Suspende dd/mm" = data em que o atraso do sinal chega aos dias do cadastro. ≈ = estimado.`;
+            // 30/11/2026: o relatório passa a ter só 2 páginas. A página 2 tem 3 faixas (uma por empreendimento do top 3);
+            // em cada faixa, a 1ª coluna resume o empreendimento (títulos, 0% pago × entrada e distratos previstos por
+            // competência) e as colunas 2 e 3 listam os títulos mais atrasados que couberem.
+            const POR_COLUNA_FAIXA = 12;
+            const resumoFaixa = (b, i) => {
+                const suspTxt = b.cfg.clausula_suspensiva_ativa ? `Cláusula suspensiva: ${diasSusp(b.cfg)} dias` : "Sem cláusula suspensiva";
+                const comps = b.comp.slice(0, 8);
+                const maxC = Math.max(1, ...comps.map(x => x.dist + x.susp));
+                return `<div style="height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid #e3ebe6;border-left:5px solid ${C_HEAD};border-radius:8px;padding:7px 10px;overflow:hidden;">
+                    <div style="min-width:0;">
+                        <div style="font-size:8px;font-weight:800;color:${C_SUB};text-transform:uppercase;letter-spacing:0.3px;">${i + 1}º empreendimento · ID ${esc(b.row.id)}</div>
+                        <div style="font-size:13px;font-weight:800;color:${C_HEAD};line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(b.row.name)}</div>
+                        <div style="font-size:8px;color:${C_SUB};">${suspTxt}</div>
                     </div>
-                    ${b.comp.slice(0, 10).map(x => {
-                        const tot = x.dist + x.susp;
-                        const ja = x.k === "0000-00";
-                        return `<div style="flex:1 1 0;min-width:0;border:1px solid ${ja ? "#fecaca" : "#e3ebe6"};background:${ja ? "#fef2f2" : "#fff"};border-radius:8px;padding:4px 6px;text-align:center;">
-                            <div style="font-size:8.5px;font-weight:800;color:${ja ? "#b91c1c" : C_HEAD};white-space:nowrap;">${rotComp(x.k)}</div>
-                            <div style="font-size:16px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};line-height:1.1;">${tot}</div>
-                            <div style="height:4px;border-radius:99px;background:#eef2f0;overflow:hidden;margin:2px 0 2px;"><div style="height:100%;width:${Math.round((tot / maxC) * 100)}%;background:${ja ? "#dc2626" : C_HEAD};"></div></div>
-                            <div style="font-size:7.6px;color:${C_SUB};white-space:nowrap;">${x.dist ? `${x.dist} distr.` : ""}${x.dist && x.susp ? " · " : ""}${x.susp ? `<b style="color:#c2410c;">${x.susp} susp.</b>` : ""}</div>
-                        </div>`;
-                    }).join("")}
+                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
+                        <div style="background:${HEAD_BG};border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_SUB};text-transform:uppercase;">Títulos</div><div style="font-size:18px;font-weight:800;color:${C_HEAD};line-height:1.1;">${b.titulos.length}</div></div>
+                        <div style="background:#fef2f2;border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_ZERO};text-transform:uppercase;">0% pago</div><div style="font-size:18px;font-weight:800;color:${C_ZERO};line-height:1.1;">${b.row.zt}</div></div>
+                        <div style="background:#eff6ff;border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_WEB};text-transform:uppercase;">Entrada</div><div style="font-size:18px;font-weight:800;color:${C_WEB};line-height:1.1;">${b.row.wt}</div></div>
+                    </div>
+                    <div style="min-height:0;">
+                        <div style="font-size:8px;font-weight:800;color:${C_HEAD};text-transform:uppercase;margin-bottom:3px;">Expectativa de distrato por competência</div>
+                        ${comps.length ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;">${comps.map(x => {
+                            const tot = x.dist + x.susp;
+                            const ja = x.k === "0000-00";
+                            return `<div style="border:1px solid ${ja ? "#fecaca" : "#e3ebe6"};background:${ja ? "#fef2f2" : "#fff"};border-radius:6px;padding:2px 4px;text-align:center;">
+                                <div style="font-size:7.5px;font-weight:800;color:${ja ? "#b91c1c" : C_HEAD};white-space:nowrap;">${rotComp(x.k)}</div>
+                                <div style="font-size:13px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};line-height:1.1;">${tot}</div>
+                                <div style="height:3px;border-radius:99px;background:#eef2f0;overflow:hidden;margin:1px 0;"><div style="height:100%;width:${Math.round((tot / maxC) * 100)}%;background:${ja ? "#dc2626" : C_HEAD};"></div></div>
+                                <div style="font-size:6.8px;color:${C_SUB};white-space:nowrap;">${x.susp ? `<b style="color:#c2410c;">${x.susp} susp.</b>` : `${x.dist} distr.`}${x.dist && x.susp ? ` · ${x.dist} distr.` : ""}</div>
+                            </div>`;
+                        }).join("")}</div>${b.comp.length > comps.length ? `<div style="font-size:7px;color:${C_SUB};margin-top:2px;">+ ${b.comp.length - comps.length} competência(s) depois</div>` : ""}`
+                        : `<div style="font-size:8px;color:${C_SUB};">Sem previsão (sub judice ou sem data).</div>`}
+                    </div>
                 </div>`;
             };
-            const legenda = `Ordenado pelo maior atraso. Distrato previsto: NEX entregue + 30 dias · NEX enviada sem entrega: envio + ~15 dias para entregar + 30 · sem NEX: quando atingir a régua (${Number(regua.zero) || 30} dias 0% pago / ${Number(regua.standard) || 61} dias entrada) + ~15 + 30 · cláusula suspensiva: "Suspende dd/mm" = data em que o atraso do sinal chega aos dias do cadastro. ≈ = estimado.`;
-            const paginaHtml = (b, i, fatia, pag, totPag) => {
-                const primeira = pag === 1;
-                const porCol = Math.ceil(fatia.length / 3);
-                const cols = [fatia.slice(0, porCol), fatia.slice(porCol, porCol * 2), fatia.slice(porCol * 2)];
-                const suspTxt = b.cfg.clausula_suspensiva_ativa ? `${diasSusp(b.cfg)} dias` : "Não tem";
-                return `
-                <div style="display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid #d7e2dc;border-left:6px solid ${C_HEAD};border-radius:10px;padding:8px 14px;margin-bottom:8px;flex-shrink:0;">
+            const faixaHtml = (b, i) => {
+                const lista = b.titulos.slice(0, POR_COLUNA_FAIXA * 2);
+                const col2 = lista.slice(0, POR_COLUNA_FAIXA);
+                const col3 = lista.slice(POR_COLUNA_FAIXA);
+                const resto = b.titulos.length - lista.length;
+                return `<div style="flex:1 1 0;min-height:0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:stretch;overflow:hidden;">
+                    ${resumoFaixa(b, i)}
+                    <div style="min-width:0;overflow:hidden;">${col2.length ? tabelaTitulos(col2) : ""}</div>
+                    <div style="min-width:0;overflow:hidden;display:flex;flex-direction:column;">${col3.length ? tabelaTitulos(col3) : ""}${resto > 0 ? `<div style="margin-top:auto;font-size:7.5px;color:${C_SUB};text-align:right;padding-top:2px;">+ ${resto} título(s) com menor atraso fora da lista</div>` : ""}</div>
+                </div>`;
+            };
+            container2 = document.createElement("div");
+            container2.style.cssText = container.style.cssText;
+            container2.innerHTML = `
+                <div style="display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid #d7e2dc;border-left:6px solid ${C_HEAD};border-radius:10px;padding:7px 14px;margin-bottom:8px;flex-shrink:0;">
                     <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-                        <img src="${logoUrl}" alt="Logo" style="height:34px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
+                        <img src="${logoUrl}" alt="Logo" style="height:30px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
                         <div style="min-width:0;">
-                            <h1 style="margin:0;color:${C_HEAD};font-size:16px;font-weight:800;white-space:nowrap;">Risco de distrato · ${i + 1}º ${esc(b.row.name)}${totPag > 1 ? ` <span style="font-size:11px;color:${C_SUB};font-weight:700;">(${pag}/${totPag})</span>` : ""}</h1>
-                            <p style="margin:2px 0 0 0;color:${C_SUB};font-size:10px;">ID ${esc(b.row.id)} · ${i + 1}º dos 3 empreendimentos com mais títulos em atraso no início do contrato · posição em ${nowLabel}</p>
+                            <h1 style="margin:0;color:${C_HEAD};font-size:15px;font-weight:800;white-space:nowrap;">Risco de distrato · 3 empreendimentos com mais títulos em atraso</h1>
+                            <p style="margin:2px 0 0 0;color:${C_SUB};font-size:9.5px;">Títulos de início de contrato (0% pago e entrada Webro) · clientes mais atrasados primeiro · posição em ${nowLabel}</p>
                         </div>
                     </div>
-                    <div style="text-align:right;flex-shrink:0;"><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:${C_SUB};">Títulos</div><div style="font-size:22px;font-weight:800;line-height:1;color:${C_HEAD};">${b.titulos.length}</div></div>
                 </div>
-                ${primeira ? `
-                <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:8px;flex-shrink:0;">
-                    ${card("Títulos", b.titulos.length, `${b.row.zt} 0% pago · ${b.row.wt} entrada`, C_HEAD)}
-                    ${card("Em atraso", "R$ " + fmtInt(b.valor), `média R$ ${fmtInt(b.titulos.length ? b.valor / b.titulos.length : 0)} por título`, C_HEAD)}
-                    ${card("Cláusula suspensiva", suspTxt, b.cfg.clausula_suspensiva_ativa ? `${b.nSusp} título(s) sujeitos · ${b.nSuspJa} já podem` : "segue a régua da NEX", b.cfg.clausula_suspensiva_ativa ? "#c2410c" : "#64748b")}
-                    ${card("Vencido / suspender já", b.nVencido, "prazo encerrado", "#b91c1c")}
-                    ${card("Próximos 15 dias", b.n15, "distrato ou suspensão", "#c2410c")}
-                    ${card("16 a 30 dias", b.n30, "distrato ou suspensão", "#a16207")}
-                    ${card("NEX", b.nNex, `${b.nEntregue} entregue(s) · ${b.nSemNex} sem NEX`, "#1d4ed8")}
+                <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;">
+                    ${blocos.map((b, i) => faixaHtml(b, i)).join("")}
                 </div>
-                ${competenciasHtml(b)}` : ""}
-                <div style="flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:start;overflow:hidden;">
-                    ${cols.map(c => `<div style="min-width:0;">${c.length ? tabelaTitulos(c) : ""}</div>`).join("")}
-                </div>
-                <div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:10px;font-size:8px;color:#475569;">
+                <div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:10px;font-size:7.5px;color:#475569;">
                     <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_ZERO};display:inline-block;border-radius:2px;"></span>0% pago</span>
                     <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_WEB};display:inline-block;border-radius:2px;"></span>Entrada Webro</span>
                     <span style="line-height:1.3;">${esc(legenda)}</span>
                 </div>`;
-            };
-            for (let i = 0; i < blocos.length; i++) {
-                const b = blocos[i];
-                const fatias = [];
-                let resto = b.titulos.slice();
-                fatias.push(resto.splice(0, POR_COLUNA_1 * 3));
-                while (resto.length) fatias.push(resto.splice(0, POR_COLUNA_N * 3));
-                for (let p = 0; p < fatias.length; p++) {
-                    container2 = document.createElement("div");
-                    container2.style.cssText = container.style.cssText;
-                    container2.innerHTML = paginaHtml(b, i, fatias[p], p + 1, fatias.length);
-                    await fotografar(container2, true);
-                }
-            }
+            await fotografar(container2, true);
         }
         pdf.save("Relatorio_Inicio_Contratos.pdf");
     } catch (e) {
