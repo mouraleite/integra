@@ -61812,8 +61812,11 @@ window.gerarMapaZeropaidPDF = async function() {
             const POR_COLUNA_FAIXA = 12;
             const resumoFaixa = (b, i) => {
                 const suspTxt = b.cfg.clausula_suspensiva_ativa ? `Cláusula suspensiva: ${diasSusp(b.cfg)} dias` : "Sem cláusula suspensiva";
-                const comps = b.comp.slice(0, 8);
+                const comps = b.comp.slice(0, 7);
                 const maxC = Math.max(1, ...comps.map(x => x.dist + x.susp));
+                const totPrev = b.comp.reduce((s, x) => s + x.dist + x.susp, 0);
+                const totSusp = b.comp.reduce((s, x) => s + x.susp, 0);
+                const C_SUSP = "#ea580c";
                 return `<div style="height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid #e3ebe6;border-left:5px solid ${C_HEAD};border-radius:8px;padding:7px 10px;overflow:hidden;">
                     <div style="min-width:0;">
                         <div style="font-size:8px;font-weight:800;color:${C_SUB};text-transform:uppercase;letter-spacing:0.3px;">${i + 1}º empreendimento · ID ${esc(b.row.id)}</div>
@@ -61825,18 +61828,32 @@ window.gerarMapaZeropaidPDF = async function() {
                         <div style="background:#fef2f2;border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_ZERO};text-transform:uppercase;">0% pago</div><div style="font-size:18px;font-weight:800;color:${C_ZERO};line-height:1.1;">${b.row.zt}</div></div>
                         <div style="background:#eff6ff;border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_WEB};text-transform:uppercase;">Entrada</div><div style="font-size:18px;font-weight:800;color:${C_WEB};line-height:1.1;">${b.row.wt}</div></div>
                     </div>
-                    <div style="min-height:0;">
-                        <div style="font-size:8px;font-weight:800;color:${C_HEAD};text-transform:uppercase;margin-bottom:3px;">Expectativa de distrato por competência</div>
-                        ${comps.length ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;">${comps.map(x => {
+                    <div style="flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid #e3ebe6;border-radius:6px;padding:4px 6px 3px;">
+                        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;">
+                            <div style="font-size:8px;font-weight:800;color:${C_HEAD};text-transform:uppercase;white-space:nowrap;">Expectativa de distrato por competência</div>
+                            <div style="font-size:8px;color:${C_SUB};white-space:nowrap;"><b style="color:#0f172a;">${totPrev}</b> previstos${totSusp ? ` · <b style="color:${C_SUSP};">${totSusp}</b> por cláusula` : ""}</div>
+                        </div>
+                        ${comps.length ? `<div style="flex:1;min-height:0;display:flex;align-items:flex-end;gap:5px;padding-top:2px;">${comps.map(x => {
+                            // Mini coluna (30/11/2026): número em cima, barra dividida (distrato / suspensão por cláusula) e o mês embaixo.
                             const tot = x.dist + x.susp;
                             const ja = x.k === "0000-00";
-                            return `<div style="border:1px solid ${ja ? "#fecaca" : "#e3ebe6"};background:${ja ? "#fef2f2" : "#fff"};border-radius:6px;padding:2px 4px;text-align:center;">
-                                <div style="font-size:7.5px;font-weight:800;color:${ja ? "#b91c1c" : C_HEAD};white-space:nowrap;">${rotComp(x.k)}</div>
-                                <div style="font-size:13px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};line-height:1.1;">${tot}</div>
-                                <div style="height:3px;border-radius:99px;background:#eef2f0;overflow:hidden;margin:1px 0;"><div style="height:100%;width:${Math.round((tot / maxC) * 100)}%;background:${ja ? "#dc2626" : C_HEAD};"></div></div>
-                                <div style="font-size:6.8px;color:${C_SUB};white-space:nowrap;">${x.susp ? `<b style="color:#c2410c;">${x.susp} susp.</b>` : `${x.dist} distr.`}${x.dist && x.susp ? ` · ${x.dist} distr.` : ""}</div>
+                            const hTot = Math.max(3, Math.round((tot / maxC) * 42));
+                            const hSusp = tot ? Math.round((x.susp / tot) * hTot) : 0;
+                            return `<div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;${ja ? "background:#fef2f2;border-radius:5px;" : ""}padding:1px 0;">
+                                <div style="font-size:12px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};line-height:1;">${tot}</div>
+                                <div style="width:64%;max-width:30px;height:${hTot}px;margin-top:2px;display:flex;flex-direction:column;border-radius:3px 3px 0 0;overflow:hidden;">
+                                    ${hSusp ? `<div style="height:${hSusp}px;background:${C_SUSP};"></div>` : ""}
+                                    <div style="flex:1;background:${ja ? "#dc2626" : C_HEAD};"></div>
+                                </div>
+                                <div style="width:100%;border-top:1px solid #cbd5e1;margin-top:0;padding-top:2px;text-align:center;font-size:7.5px;font-weight:800;color:${ja ? "#b91c1c" : C_SUB};white-space:nowrap;">${ja ? "Já" : rotComp(x.k)}</div>
                             </div>`;
-                        }).join("")}</div>${b.comp.length > comps.length ? `<div style="font-size:7px;color:${C_SUB};margin-top:2px;">+ ${b.comp.length - comps.length} competência(s) depois</div>` : ""}`
+                        }).join("")}</div>
+                        <div style="display:flex;gap:8px;align-items:center;font-size:7px;color:${C_SUB};margin-top:2px;white-space:nowrap;">
+                            <span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:${C_HEAD};display:inline-block;border-radius:1px;"></i>Distrato</span>
+                            ${totSusp ? `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:${C_SUSP};display:inline-block;border-radius:1px;"></i>Suspensão (cláusula)</span>` : ""}
+                            ${comps.some(x => x.k === "0000-00") ? `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:#dc2626;display:inline-block;border-radius:1px;"></i>Já / prazo vencido</span>` : ""}
+                            ${b.comp.length > comps.length ? `<span style="margin-left:auto;">+ ${b.comp.length - comps.length} competência(s) depois</span>` : ""}
+                        </div>`
                         : `<div style="font-size:8px;color:${C_SUB};">Sem previsão (sub judice ou sem data).</div>`}
                     </div>
                 </div>`;
