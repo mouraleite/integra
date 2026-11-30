@@ -884,13 +884,13 @@
           ${card("prop")}
           ${temConf ? card("conf") : ""}
         </div>
-        <div class="antc-org-duo">
+        <div class="antc-org-duo is-topo">
           <div class="antc-graf"><div class="antc-ind-tit antc-tit-linha">Mês a mês · origem dos recursos
             <div class="antc-legenda"><span><i class="antc-leg-cor is-fin"></i> Financiamento</span><span><i class="antc-leg-cor is-prop"></i> Recursos Próprios</span>${temConf ? `<span><i class="antc-leg-cor is-conf"></i> Conferir</span>` : ""}</div></div>
             <div class="antc-barras antc-barras-org">${barras}</div></div>
           ${tabela("Por empresa", porEmp)}
         </div>
-        <div class="antc-org-duo">
+        <div class="antc-org-duo is-baixo">
           ${tabela("Por centro de custo", porCc, { clique: true, sel: ccSel, altura: 420, extra: ` <span class="antc-org-dica">clique para ver os clientes</span>` })}
           ${tabela(ccSel ? "Clientes · " + ((porCc[ccSel] && porCc[ccSel].nome) || ccSel) : "Clientes · todos os centros de custo", porCli, { altura: 420, extra: ccSel ? ` <button type="button" class="antc-org-limpar" onclick="AntecipacoesApp.selOrigemCc('')">Ver todos</button>` : "" })}
         </div>
@@ -1277,7 +1277,15 @@
       .antc-mini-trilho i { display:block; height:100%; background:#f37021; }
       .antc-org-duo { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:stretch; margin-bottom:12px; }
       .antc-org-duo > .antc-graf, .antc-org-duo > .antc-ind-tab { min-width:0; }
-      @media (max-width: 1100px) { .antc-org-duo { grid-template-columns:1fr; } }
+      /* Gráfico e tabelas como cartões iguais: título na mesma linha e mesma altura em cada faixa (30/11/2026). */
+      .antc-org-duo.is-topo { height:330px; }
+      .antc-org-duo.is-baixo { height:470px; }
+      .antc-org-duo > .antc-graf, .antc-org-duo > .antc-ind-tab { display:flex; flex-direction:column; min-height:0; height:100%; box-sizing:border-box; background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; margin:0; }
+      .antc-org-duo .antc-ind-tit { min-height:24px; margin:0 0 8px; display:flex; align-items:center; gap:6px; flex-wrap:nowrap; flex-shrink:0; }
+      .antc-org-duo .antc-ind-tit.antc-tit-linha { justify-content:space-between; }
+      .antc-org-duo .antc-ind-tab .cc-scroll { flex:1; min-height:0; max-height:none !important; }
+      .antc-org-duo .antc-barras-org { flex:1; min-height:0; height:auto; }
+      @media (max-width: 1100px) { .antc-org-duo { grid-template-columns:1fr; } .antc-org-duo.is-topo, .antc-org-duo.is-baixo { height:auto; } .antc-org-duo .antc-ind-tab .cc-scroll { max-height:420px !important; } .antc-org-duo .antc-barras-org { height:240px; } }
       .antc-org-clic { cursor:pointer; }
       .antc-org-tab tbody tr.antc-org-clic.is-sel td { background:#e7f6ee !important; color:#0f3d27; font-weight:700; box-shadow:inset 0 0 0 0 transparent; }
       .antc-org-tab tbody tr.antc-org-clic.is-sel td:first-child { border-left:4px solid #1b8253; }
