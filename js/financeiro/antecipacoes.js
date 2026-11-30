@@ -843,13 +843,11 @@
           const p = soma ? (x[k] / soma) * 100 : 0;
           return `<div class="antc-pilha-${k}" style="flex:${x[k]}">${h >= 16 && p >= 8 ? `<em>${Math.round(p)}%</em>` : ""}</div>`;
         };
-        const pf = soma ? (x.fin / soma) * 100 : 0;
         const rot = MESES_NOME[Number(m.slice(5, 7)) - 1] + "/" + m.slice(2, 4);
         return `<div class="antc-barra" title="${esc(rot)}: total ${moeda(soma)} · financiamento ${moeda(x.fin)} · recursos próprios ${moeda(x.prop)}${x.conf ? " · conferir " + moeda(x.conf) : ""}">
           <span class="antc-barra-val">${soma ? mi(soma) : ""}</span>
           <div class="antc-pilha" style="height:${hTot}px">${seg("conf")}${seg("fin")}${seg("prop")}</div>
           <span class="antc-barra-rot">${esc(rot)}</span>
-          <span class="antc-pill-fin${pf >= 0.05 ? "" : " is-zero"}">${soma ? pct(pf) + " fin." : "—"}</span>
         </div>`;
       }).join("");
       // opts.clique: as linhas ficam clicáveis (seleciona o centro de custo); opts.sel: chave marcada; opts.extra: texto ao lado do título.
@@ -1265,8 +1263,6 @@
       .antc-barras-org .antc-barra-val { font-weight:700; color:#0f172a; font-size:0.66rem; }
       .antc-pilha > div { display:flex; align-items:center; justify-content:center; min-height:0; }
       .antc-pilha em { font-style:normal; font-size:0.6rem; font-weight:700; color:#fff; }
-      .antc-pill-fin { margin-top:3px; font-size:0.6rem; font-weight:700; color:#c2410c; background:#fff7ed; border-radius:999px; padding:1px 6px; white-space:nowrap; }
-      .antc-pill-fin.is-zero { color:#94a3b8; background:#f1f5f9; }
       .antc-ind-tit small { font-weight:600; color:#94a3b8; margin-left:4px; }
       .antc-org-tab .antc-v-fin { color:#c2410c; font-weight:600; }
       .antc-org-tab .antc-v-prop { color:#105436; font-weight:600; }
