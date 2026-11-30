@@ -688,6 +688,7 @@ const AppState = {
   companies: [],
   customers: {}, // Cache de clientes reais buscados do Sienge
   sales: [], // Cache de contratos reais buscados do Sienge
+  units: {}, // Unidades (preenchido na inicialização; vazio até lá para as telas não quebrarem, ex.: Clientes 0% pago)
   preambles: {},
   notes: {},
   judNotes: JSON.parse(localStorage.getItem("crm_moura_jud_notes") || "{}"),
@@ -2590,7 +2591,8 @@ window.syncQuitacaoSiTypesToFila = function(billId, insts) {
   });
 };
 
-window.enrichDefaulterBillsWithQuitacaoTypes = async function(bills) {
+// onProgress (opcional): (feitos, total) a cada grupo de clientes conferido, para a tela mostrar a barra.
+window.enrichDefaulterBillsWithQuitacaoTypes = async function(bills, onProgress) {
   if (!Array.isArray(bills) || !bills.length) return;
   bills.forEach(window.applyCachedParcelaTiposToBill);
   const need = bills.filter(window.billNeedsQuitacaoTipoEnrich);
@@ -2635,6 +2637,9 @@ window.enrichDefaulterBillsWithQuitacaoTypes = async function(bills) {
         } catch (e) {}
       }));
     }));
+    if (typeof onProgress === "function") {
+      try { onProgress(Math.min(i + conc, ranked.length), ranked.length); } catch (e) {}
+    }
   }
 };
 
@@ -4121,6 +4126,9 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "indexadores": "Indexadores Financeiros",
     "orion-viabilidades": "Viabilidade",
     "orion-premissas": "Premissas da viabilidade",
+    "indices-mercado": "Índices de mercado",
+    "orion-fechamento": "Fechamento de meses",
+    "orion-departamentos": "Departamentos do orçamento",
     "documentos-sienge": "Tipos de Documento",
     "compromissario_prefeitura": "Compromissário (Prefeituras)",
     "compromissario_associacoes": "Compromissário (Associações)",
@@ -4213,6 +4221,9 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "indexadores": "trending-up",
     "orion-viabilidades": "building-2",
     "orion-premissas": "sliders-horizontal",
+    "indices-mercado": "line-chart",
+    "orion-fechamento": "calendar-check",
+    "orion-departamentos": "network",
     "documentos-sienge": "file-check",
     "compromissario_prefeitura": "building",
     "compromissario_associacoes": "users-round",
@@ -4438,6 +4449,13 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof OrionViabilidadesApp !== "undefined") OrionViabilidadesApp.init();
   } else if (tabId === "orion-premissas") {
     if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init();
+  } else if (tabId === "indices-mercado") {
+    // Configurações gerais (vindas do Órion, branch Marcelo): Índices de mercado, Fechamento de meses e Departamentos do orçamento.
+    if (typeof IndicesMercadoApp !== "undefined") IndicesMercadoApp.init();
+  } else if (tabId === "orion-fechamento") {
+    if (typeof OrionFechamentoApp !== "undefined") OrionFechamentoApp.init();
+  } else if (tabId === "orion-departamentos") {
+    if (typeof OrionDepartamentosApp !== "undefined") OrionDepartamentosApp.init();
   } else if (tabId === "config-users") {
     if (typeof ConfigUsersApp !== "undefined") ConfigUsersApp.loadUsers();
   } else if (tabId === "suporte") {
@@ -36050,13 +36068,68 @@ function updateSidebarAgendaBadge() {
   }
 }
 
+/* Clientes 0% pago: enquanto espera (Sienge, conferência do sinal, montagem), a tabela mostra o círculo girando e a
+   barra preenchendo (padrão .ml-load). Antes a tabela ficava em branco durante a conferência do sinal e, se algo
+   falhasse, continuava em branco até abrir a Fila de Cobrança e voltar (30/11/2026). */
+// devagarSeg (opcional): sem progresso real para contar, a barra anda sozinha até 90% nesse tempo.
+function zeropaidCarregando(texto, pct, detalhe, devagarSeg) {
+  const body = document.getElementById("zeropaid-table-body");
+  if (!body) return;
+  let box = body.querySelector(".ml-load");
+  if (!box) {
+    body.innerHTML = `<tr><td colspan="11" style="padding:24px 8px;">
+      <div class="ml-load">
+        <div class="loading-spinner" aria-hidden="true"></div>
+        <span class="loading-status-text"></span>
+        <div class="ml-load-track"><div class="loading-progress-bar" style="width:3%"></div></div>
+        <span class="loading-time-text"></span>
+      </div>
+    </td></tr>`;
+    box = body.querySelector(".ml-load");
+  }
+  if (texto != null) box.querySelector(".loading-status-text").textContent = texto;
+  if (pct != null) {
+    const bar = box.querySelector(".loading-progress-bar");
+    bar.style.transition = "width 0.4s ease";
+    bar.style.width = Math.max(3, Math.min(100, Math.round(pct))) + "%";
+    if (devagarSeg > 0) {
+      void bar.offsetWidth;
+      bar.style.transition = "width " + devagarSeg + "s cubic-bezier(0.1, 0.6, 0.3, 1)";
+      bar.style.width = "90%";
+    }
+  }
+  if (detalhe != null) box.querySelector(".loading-time-text").textContent = detalhe;
+}
+window.zeropaidCarregando = zeropaidCarregando;
+
+function zeropaidErro(msg) {
+  const body = document.getElementById("zeropaid-table-body");
+  if (!body) return;
+  body.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:32px 12px;">
+    <div style="color:#991b1b;font-weight:700;margin-bottom:12px;">${String(msg || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>
+    <button type="button" class="btn btn-primary cc-atualizar" onclick="loadZeroPaidTab()"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Tentar de novo</button>
+  </td></tr>`;
+  if (window.lucide) lucide.createIcons();
+}
+
 async function loadZeroPaidTab() {
-    if (window._isZeroPaidLoading) {
+    // Trava de leitura: se uma leitura anterior ficou presa por mais de 2 minutos, ela é descartada.
+    if (window._isZeroPaidLoading && (Date.now() - (window._zeroPaidLoadingDesde || 0)) < 120000) {
       window._zeroSearchPending = true;
+      const body = document.getElementById("zeropaid-table-body");
+      if (body && !body.querySelector(".ml-load")) zeropaidCarregando("Carregando clientes 0% pago…", null, "");
       return;
     }
     window._isZeroPaidLoading = true;
+    window._zeroPaidLoadingDesde = Date.now();
     try { await _loadZeroPaidTab_Impl(); }
+    catch (e) {
+      console.error("[0% pago] Falha ao montar a tela:", e);
+      if (window._siengeZeropaidIv) clearInterval(window._siengeZeropaidIv);
+      const si = document.getElementById("zeropaid-search-input");
+      if (si) { si.disabled = false; si.placeholder = si.dataset.originalPlaceholder || "Pesquise pelo título ou nome do cliente..."; }
+      zeropaidErro("Não consegui montar a lista de clientes 0% pago" + (e && e.message ? ": " + e.message : ".") + " Tente de novo.");
+    }
     finally {
       window._isZeroPaidLoading = false;
       if (window._zeroSearchPending) {
@@ -36069,7 +36142,7 @@ async function loadZeroPaidTab() {
 async function _loadZeroPaidTab_Impl() {
   const body = document.getElementById("zeropaid-table-body");
   if (!body) return;
-  body.innerHTML = "";
+  zeropaidCarregando("Carregando clientes 0% pago…", 5, "");
 
   const searchInput = document.getElementById("zeropaid-search-input");
   const searchValue = searchInput ? searchInput.value.trim() : "";
@@ -36093,17 +36166,8 @@ async function _loadZeroPaidTab_Impl() {
         searchIcon.setAttribute("data-lucide", "search");
         searchIcon.classList.add("lucide-pulse");
       }
-      body.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:40px; color:var(--color-text-muted);">
-        <div style="display:flex; flex-direction:column; align-items:center; gap:12px; width: 100%; max-width: 400px; margin: 0 auto;">
-          <div class="loading-spinner" style="width:32px; height:32px; border:3px solid rgba(16,84,54,0.15); border-top-color:var(--color-primary); border-radius:50%; animation:spin 0.8s linear infinite;"></div>
-          <span class="loading-status-text" style="font-weight: 500;">Buscando clientes inadimplentes na API do Sienge...</span>
-          <div style="width: 100%; background: #e2e8f0; border-radius: 8px; height: 10px; overflow: hidden; margin-top: 5px;">
-            <div class="loading-progress-bar" style="width: 0%; height: 100%; background: #10b981; transition: width 1s linear;"></div>
-          </div>
-          <span class="loading-time-text" style="font-size: 0.85rem; color: #64748b; margin-top: 4px;"></span>
-        </div>
-      </td></tr>`;
-      
+      zeropaidCarregando("Buscando clientes inadimplentes no Sienge…", 3, "", 90);
+
       const _st = Date.now();
       let _cId = '-';
       let _cIdx = 0;
@@ -36149,9 +36213,10 @@ async function _loadZeroPaidTab_Impl() {
       if(bar) { void bar.offsetWidth; bar.style.transition = 'width 1s cubic-bezier(0.4, 0, 0.2, 1)'; bar.style.width = '100%'; }
       const span = document.querySelector("#zeropaid-table-body .loading-status-text");
       if(span) span.textContent = "Busca concluída! Montando tabela...";
-      
+
       if (window._siengeZeropaidIv) clearInterval(window._siengeZeropaidIv);
-      await new Promise(resolve => setTimeout(resolve, 1200));
+      await new Promise(resolve => setTimeout(resolve, 300));
+      if (!Array.isArray(bills)) throw new Error("o Sienge não devolveu a lista de inadimplentes");
       AppState.defaultersBills = bills;
       AppState.defaultersLoaded = true;
       
@@ -36174,15 +36239,23 @@ async function _loadZeroPaidTab_Impl() {
   }
   const customers = getSiengeApiMode() === "simulado" ? window.MOCK_DATA.CUSTOMERS : AppState.customers;
 
+  if (!Array.isArray(bills)) bills = [];
   if (typeof window.enrichDefaulterBillsWithQuitacaoTypes === "function" && !window._filaSiEnriched) {
-    const precisaSi = (bills || []).some((b) => typeof window.billNeedsQuitacaoTipoEnrich === "function" && window.billNeedsQuitacaoTipoEnrich(b));
+    const precisaSi = bills.some((b) => typeof window.billNeedsQuitacaoTipoEnrich === "function" && window.billNeedsQuitacaoTipoEnrich(b));
     if (precisaSi) {
-      try { await window.enrichDefaulterBillsWithQuitacaoTypes(bills); } catch (e) {
+      zeropaidCarregando("Conferindo o sinal dos contratos no Sienge…", 10, "");
+      try {
+        await window.enrichDefaulterBillsWithQuitacaoTypes(bills, (feitos, total) => {
+          zeropaidCarregando(null, 10 + (85 * feitos) / Math.max(1, total), feitos + " de " + total + " clientes conferidos");
+        });
+      } catch (e) {
         console.warn("[SI] Falha ao vincular tipo da quitação (0% pago):", e);
       }
       window._filaSiEnriched = true;
     }
   }
+  zeropaidCarregando("Montando a tabela…", 97, "");
+  await new Promise((resolve) => setTimeout(resolve, 0));
   
   const consolidated = {};
   
@@ -36611,6 +36684,7 @@ async function _loadZeroPaidTab_Impl() {
   }
 
   if (typeof fetchMissingZeroPaidSales === 'function') {
+      zeropaidCarregando("Buscando as vendas que faltam no Sienge…", 98, zeroPaidList.length + " clientes 0% pago");
       await fetchMissingZeroPaidSales(zeroPaidList);
   }
 
@@ -36623,7 +36697,7 @@ async function _loadZeroPaidTab_Impl() {
   
   body.innerHTML = ""; // Clear table before appending
   zeroPaidList.forEach(client => {
-    const unit = AppState.units[client.unitId] || {};
+    const unit = (AppState.units && AppState.units[client.unitId]) || {};
     const formattedVal = (client.overdueValue + client.overdueCharges).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     
     const newBadgeHtml = '';
@@ -61166,7 +61240,7 @@ window.gerarMapaZeropaidPDF = async function() {
         return true;
     }));
     if (!zeroList.length && !webroList.length) {
-        alert("Não há clientes 0% pago nem pagando entrada Webro para gerar o mapa.");
+        alert("Não há clientes 0% pago nem pagando entrada Webro para gerar o relatório de início de contratos.");
         return;
     }
 
@@ -61197,6 +61271,7 @@ window.gerarMapaZeropaidPDF = async function() {
     await yieldUI();
 
     let container = null;
+    let container2 = null;
     try {
         const all = zeroList.concat(webroList);
         const mergeSaleIntoClient = (c, saleObj) => {
@@ -61509,7 +61584,7 @@ window.gerarMapaZeropaidPDF = async function() {
                 <div style="display:flex;align-items:center;gap:12px;">
                     <img src="${logoUrl}" alt="Logo" style="height:34px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
                     <div>
-                        <h1 style="margin:0;color:#fff;font-size:17px;font-weight:800;">Mapa de início de contrato — 0% pago e entrada Webro</h1>
+                        <h1 style="margin:0;color:#fff;font-size:17px;font-weight:800;">Relatório de início de contratos — 0% pago e entrada Webro</h1>
                         <p style="margin:2px 0 0 0;color:#d1fae5;font-size:10px;">Posição em ${nowLabel} · em número de títulos · atraso médio: 0% pago ${sz.avgDelay} dias · entrada Webro ${sw.avgDelay} dias</p>
                     </div>
                 </div>
@@ -61577,13 +61652,172 @@ window.gerarMapaZeropaidPDF = async function() {
             pdf.addImage(imgData, "JPEG", (pdfWidth - w) / 2, (pdfHeight - h) / 2, w, h);
         };
         await fotografar(container, false);
-        // Só a página do resumo: a lista analítica dos clientes saiu do PDF.
-        pdf.save("Mapa_Clientes_0_Pago.pdf");
+
+        // ---------------- Página 2: risco de distrato nos 3 empreendimentos com mais títulos em atraso ----------------
+        // Regra da previsão (30/11/2026): NEX entregue → distrato 30 dias depois da entrega; NEX enviada e ainda não
+        // entregue → ~15 dias para entregar + 30; sem NEX → quando o título atingir a régua da NEX, ~15 dias para
+        // entregar + 30. Cláusula suspensiva do empreendimento: o contrato pode ser suspenso quando o atraso do sinal
+        // chega aos dias do cadastro (sem NEX).
+        try {
+            if (typeof window.hydrateNexHistoryBag === "function") await comPrazo(window.hydrateNexHistoryBag(), 15000);
+        } catch (e) { console.warn("Relatório de início de contratos: NEX não carregou inteira", e); }
+        const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 3);
+        if (top3.length) {
+            const hoje = window.nexTodayIso ? window.nexTodayIso() : now.toISOString().slice(0, 10);
+            const regua = typeof window.nexReguaDays === "function" ? window.nexReguaDays() : { zero: 30, standard: 61 };
+            const fmtDm = (iso) => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "—";
+            const addD = (iso, n) => window.nexAddDays ? window.nexAddDays(iso, n) : iso;
+            const diasAte = (iso) => window.nexDaysBetween ? window.nexDaysBetween(hoje, iso) : null;
+            const isSubj = (c) => typeof window.clientIsSubjudice === "function" ? window.clientIsSubjudice(c) : (c.subjudice === "S" || c.subjudice === true);
+            const sinalDias = (c) => Math.max(Number(c.maxDaysDelay) || 0, Number(c.sinalDaysDelay) || 0,
+                (typeof window.clientSinalOverdueDays === "function" ? Number(window.clientSinalOverdueDays(c)) || 0 : 0));
+            const cfgSusp = (c) => typeof window.clausulaSuspensivaConfig === "function" ? (window.clausulaSuspensivaConfig(c.costCenterId, c.unitName) || {}) : {};
+            const diasSusp = (cfg) => typeof window.clausulaSuspensivaDias === "function" ? window.clausulaSuspensivaDias(cfg) : (Number(cfg.clausula_suspensiva_dias) || 30);
+
+            const risco = (c, tipo) => {
+                const r = { c, tipo, nex: "", nexData: "", cancela: "", estimado: false, susp: false, subj: false };
+                if (isSubj(c)) { r.subj = true; return r; }
+                const cfg = cfgSusp(c);
+                if (cfg.clausula_suspensiva_ativa && tipo === "z") {
+                    r.susp = true;
+                    const falta = diasSusp(cfg) - sinalDias(c);
+                    r.cancela = falta <= 0 ? hoje : addD(hoje, falta);
+                    return r;
+                }
+                const carta = typeof window.nexLetterForClient === "function" ? window.nexLetterForClient(c) : null;
+                if (carta) {
+                    const envio = window.nexParseIso ? window.nexParseIso(carta.date || carta.createdAt) : "";
+                    const entregue = window.nexIsEntregue && window.nexIsEntregue(carta.status);
+                    const entrega = entregue && window.nexParseIso ? window.nexParseIso(carta.deliveredAt) : "";
+                    if (entrega) { r.nex = "entregue"; r.nexData = entrega; r.cancela = addD(entrega, 30); }
+                    else { r.nex = "enviada"; r.nexData = envio; r.cancela = addD(envio || hoje, 45); r.estimado = true; }
+                    return r;
+                }
+                const reguaDias = tipo === "z" ? (Number(regua.zero) || 30) : (Number(regua.standard) || 61);
+                const ateRegua = Math.max(0, reguaDias - (Number(c.maxDaysDelay) || 0));
+                r.cancela = addD(hoje, ateRegua + 45);
+                r.estimado = true;
+                return r;
+            };
+
+            const blocos = top3.map(row => {
+                const titulos = zeroList.filter(c => ccIdOf(c) === row.key).map(c => risco(c, "z"))
+                    .concat(webroList.filter(c => ccIdOf(c) === row.key).map(c => risco(c, "w")));
+                titulos.forEach(t => { t.dias = t.cancela ? diasAte(t.cancela) : null; });
+                titulos.sort((a, b) => (a.dias == null ? 1e9 : a.dias) - (b.dias == null ? 1e9 : b.dias) || (Number(b.c.maxDaysDelay) || 0) - (Number(a.c.maxDaysDelay) || 0));
+                const cfg = titulos.length ? cfgSusp(titulos[0].c) : {};
+                return {
+                    row, titulos, cfg,
+                    valor: titulos.reduce((s, t) => s + clientValue(t.c), 0),
+                    nSusp: titulos.filter(t => t.susp).length,
+                    nSuspJa: titulos.filter(t => t.susp && t.dias != null && t.dias <= 0).length,
+                    nNex: titulos.filter(t => t.nex).length,
+                    nEntregue: titulos.filter(t => t.nex === "entregue").length,
+                    nSemNex: titulos.filter(t => !t.nex && !t.susp && !t.subj).length,
+                    nVencido: titulos.filter(t => t.dias != null && t.dias <= 0).length,
+                    n15: titulos.filter(t => t.dias != null && t.dias > 0 && t.dias <= 15).length,
+                    n30: titulos.filter(t => t.dias != null && t.dias > 15 && t.dias <= 30).length
+                };
+            });
+
+            const corDias = (d) => d == null ? "#94a3b8" : (d <= 0 ? "#b91c1c" : (d <= 15 ? "#c2410c" : (d <= 30 ? "#a16207" : "#475569")));
+            const fundoDias = (d) => d == null ? "transparent" : (d <= 0 ? "#fee2e2" : (d <= 15 ? "#ffedd5" : (d <= 30 ? "#fef9c3" : "transparent")));
+            const celNex = (t) => {
+                if (t.subj) return `<span style="color:#64748b;">Sub judice</span>`;
+                if (t.susp) return `<span style="color:#c2410c;font-weight:800;">Suspensiva</span>`;
+                if (t.nex === "entregue") return `<span style="color:#105436;font-weight:800;">Entr. ${fmtDm(t.nexData)}</span>`;
+                if (t.nex === "enviada") return `<span style="color:#1d4ed8;font-weight:700;">Env. ${fmtDm(t.nexData)}</span>`;
+                return `<span style="color:#94a3b8;">Sem NEX</span>`;
+            };
+            const celDistrato = (t) => {
+                if (t.subj || t.dias == null) return `<span style="color:#94a3b8;">—</span>`;
+                const txt = t.dias <= 0 ? (t.susp ? "Suspender já" : "Prazo vencido") : `${t.estimado ? "≈" : ""}${fmtDm(t.cancela)} · ${t.dias}d`;
+                return `<span style="color:${corDias(t.dias)};font-weight:800;">${txt}</span>`;
+            };
+            const MAX_LINHAS = 36;
+            const tabelaTitulos = (b) => {
+                const linhas = b.titulos.slice(0, MAX_LINHAS);
+                const resto = b.titulos.length - linhas.length;
+                const tdS = "padding:2px 4px;border-bottom:1px solid #eef2f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+                return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.4px;line-height:1.25;">
+                    <colgroup><col style="width:5px"><col><col style="width:40px"><col style="width:30px"><col style="width:58px"><col style="width:72px"></colgroup>
+                    <thead><tr style="background:${C_HEAD};">
+                        <th></th>${th("Cliente · unidade")}${th("Título", "center")}${th("Atraso", "center")}${th("NEX", "center")}${th("Distrato", "center")}
+                    </tr></thead>
+                    <tbody>${linhas.map((t, i) => `<tr style="background:${zebra(i)};">
+                        <td style="padding:0;background:${t.tipo === "z" ? C_ZERO : C_WEB};"></td>
+                        <td style="${tdS}font-weight:700;color:#1e293b;">${esc(String(t.c.customerName || "").split(" ").slice(0, 3).join(" "))}<span style="font-weight:500;color:#64748b;"> · ${esc(t.c.unitName || "")}</span></td>
+                        <td style="${tdS}text-align:center;color:#334155;">${esc(String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0])}</td>
+                        <td style="${tdS}text-align:center;font-weight:700;color:#334155;">${Number(t.c.maxDaysDelay) || 0}d</td>
+                        <td style="${tdS}text-align:center;">${celNex(t)}</td>
+                        <td style="${tdS}text-align:center;background:${fundoDias(t.subj ? null : t.dias)};">${celDistrato(t)}</td>
+                    </tr>`).join("")}
+                    ${resto > 0 ? `<tr><td colspan="6" style="padding:4px;text-align:center;color:#64748b;font-style:italic;">+ ${resto} títulos com prazo maior</td></tr>` : ""}
+                    </tbody></table>`;
+            };
+            const mini = (rotulo, valor, cor, fundo) => `<div style="flex:1;min-width:0;padding:4px 6px;border-radius:6px;background:${fundo};text-align:center;">
+                <div style="font-size:15px;font-weight:800;color:${cor};line-height:1.1;">${valor}</div>
+                <div style="font-size:7.5px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:0.2px;white-space:nowrap;">${rotulo}</div></div>`;
+            const blocoHtml = (b, i) => {
+                const susp = b.cfg.clausula_suspensiva_ativa
+                    ? `<span style="background:#ffedd5;color:#c2410c;border:1px solid #fdba74;border-radius:10px;padding:1px 7px;font-weight:800;">Cláusula suspensiva · ${diasSusp(b.cfg)} dias</span>`
+                    : `<span style="background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;border-radius:10px;padding:1px 7px;font-weight:700;">Sem cláusula suspensiva</span>`;
+                return `<div style="min-width:0;min-height:0;display:flex;flex-direction:column;background:#fff;border:1px solid #d7e6dd;border-radius:10px;overflow:hidden;">
+                    <div style="background:${C_HEAD};color:#fff;padding:6px 10px;">
+                        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;">
+                            <div style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${i + 1}º · ${esc(b.row.name)}</div>
+                            <div style="font-size:9px;color:#d1fae5;white-space:nowrap;">ID ${esc(b.row.id)}</div>
+                        </div>
+                        <div style="font-size:9px;color:#d1fae5;margin-top:1px;">${b.titulos.length} títulos (${b.row.zt} 0% pago · ${b.row.wt} entrada) · R$ ${fmtInt(b.valor)}</div>
+                    </div>
+                    <div style="padding:6px 8px 4px;font-size:8.5px;">${susp}</div>
+                    <div style="display:flex;gap:4px;padding:0 8px 6px;">
+                        ${mini("Vencido / já", b.nVencido, "#b91c1c", "#fee2e2")}
+                        ${mini("Até 15 dias", b.n15, "#c2410c", "#ffedd5")}
+                        ${mini("16 a 30 dias", b.n30, "#a16207", "#fef9c3")}
+                        ${mini(`NEX (${b.nEntregue} entr.)`, b.nNex, "#105436", "#e7f6ee")}
+                        ${mini("Sem NEX", b.nSemNex, "#475569", "#f1f5f9")}
+                    </div>
+                    <div style="flex:1;min-height:0;overflow:hidden;">${tabelaTitulos(b)}</div>
+                </div>`;
+            };
+            const tot = (k) => blocos.reduce((s, b) => s + b[k], 0);
+            const legenda = `Distrato previsto: NEX entregue + 30 dias · NEX enviada sem entrega: envio + ~15 dias para entregar + 30 · sem NEX: quando atingir a régua (${Number(regua.zero) || 30} dias 0% pago / ${Number(regua.standard) || 61} dias entrada) + ~15 + 30 · cláusula suspensiva: atraso do sinal chega aos dias do cadastro. ≈ = estimado.`;
+
+            container2 = document.createElement("div");
+            container2.style.cssText = container.style.cssText;
+            container2.innerHTML = `
+                <div style="display:flex;justify-content:space-between;align-items:center;background:linear-gradient(90deg, #105436 0%, #1b8253 100%);border-radius:10px;padding:8px 14px;margin-bottom:8px;flex-shrink:0;">
+                    <div style="display:flex;align-items:center;gap:12px;">
+                        <img src="${logoUrl}" alt="Logo" style="height:34px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
+                        <div>
+                            <h1 style="margin:0;color:#fff;font-size:17px;font-weight:800;">Risco de distrato — 3 empreendimentos com mais títulos em atraso no início do contrato</h1>
+                            <p style="margin:2px 0 0 0;color:#d1fae5;font-size:10px;">Posição em ${nowLabel} · cada linha é um título · ordenado pelo distrato mais próximo</p>
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:14px;color:#fff;text-align:right;">
+                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:#fecaca;">Vencido / já</div><div style="font-size:20px;font-weight:800;line-height:1;">${tot("nVencido")}</div></div>
+                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:#fed7aa;">Até 15 dias</div><div style="font-size:20px;font-weight:800;line-height:1;">${tot("n15")}</div></div>
+                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:#d1fae5;">Títulos</div><div style="font-size:20px;font-weight:800;line-height:1;">${blocos.reduce((s, b) => s + b.titulos.length, 0)}</div></div>
+                    </div>
+                </div>
+                <div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(${blocos.length}, 1fr);gap:8px;">
+                    ${blocos.map(blocoHtml).join("")}
+                </div>
+                <div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:10px;font-size:8.2px;color:#475569;">
+                    <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_ZERO};display:inline-block;border-radius:2px;"></span>0% pago</span>
+                    <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_WEB};display:inline-block;border-radius:2px;"></span>Entrada Webro</span>
+                    <span style="line-height:1.3;">${esc(legenda)}</span>
+                </div>`;
+            await fotografar(container2, true);
+        }
+        pdf.save("Relatorio_Inicio_Contratos.pdf");
     } catch (e) {
-        console.error("Erro ao gerar mapa 0% pago:", e);
+        console.error("Erro ao gerar o relatório de início de contratos:", e);
         alert("Ocorreu um erro ao gerar o PDF. " + ((e && e.message) || ""));
     } finally {
         if (container && container.parentNode) document.body.removeChild(container);
+        if (container2 && container2.parentNode) document.body.removeChild(container2);
         restoreBtn();
     }
 };
