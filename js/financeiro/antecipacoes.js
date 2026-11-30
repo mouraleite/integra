@@ -1258,17 +1258,8 @@
             ? `${t.linhas} linha(s) do orçamento · sem financiamento previsto`
             : `${t.n.toLocaleString("pt-BR")} antecipações · ${t.tits.size.toLocaleString("pt-BR")} títulos · ${t.np.toLocaleString("pt-BR")} parcelas`, x + 5, y + 94);
         });
-        doc.setTextColor(...CINZA); doc.setFont("helvetica", "normal"); doc.setFontSize(7);
-        const notas = [
-          "Receita de venda de lotes antecipada (VF) = valor de face das parcelas pagas antes do vencimento. Desconto de juros contratuais = VF - valor sem juros (VP). Desconto comercial = VP - valor recebido.",
-          "Origem: Financiamento = lote quitado com financiamento na mesma data da antecipação (até " + this.DIAS_QUITACAO + " dias), pelo Registro e pela Posição de estoque; o restante é recurso próprio." + (mapa ? "" : " O Registro não estava disponível: tudo aparece como recurso próprio."),
-          (ano27.orcado
-            ? "Projeção 2027: orçamento 2027 (Receitas), linhas de Antecipação nas contas 1.01.01.01 Receita de Venda de Lotes e 2.05.01.03 Desconto de Juros Contratuais, nas empresas e centros de custo do filtro; valor total, sem % de consolidação. O orçamento não prevê desconto comercial nem antecipação com financiamento: 2027 é todo recurso próprio. Busca e antecedência não se aplicam ao orçamento."
-            : "Projeção 2027: o orçamento 2027 não estava disponível; repete o total dos últimos 12 meses fechados (" + dataBr(projDe) + " a " + dataBr(projAte) + ").")
-            + " 2026 é parcial (até " + dataBr(hoje) + ")."
-        ];
-        let yn = 134;
-        notas.forEach((n) => { const l = doc.splitTextToSize(n, W - 2 * M); doc.text(l, M, yn); yn += l.length * 3.4 + 1; });
+        // Sem o bloco de notas embaixo dos cartões (30/11/2026, pedido do Israel): o gráfico sobe.
+        const yn = 132;
 
         // Gráfico mensal (recebido, financiamento × recursos próprios)
         const gx = M, gy = yn + 4, gw = W - 2 * M, gh = H - gy - 14;
@@ -1290,8 +1281,21 @@
           doc.text(MESN(x.m), bx2 + bw2 / 2, base + 3.5, { align: "center" });
         });
         doc.setDrawColor(203, 213, 225); doc.line(gx, base, gx + gw, base);
+        // Legenda com quadradinho de cor (30/11/2026), montada da direita para a esquerda.
+        doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...TXT);
+        let xr = gx + gw;
+        const itemLeg = (rot, cor) => {
+          xr -= doc.getTextWidth(rot);
+          doc.text(rot, xr, gy);
+          xr -= 3.4;
+          doc.setFillColor(...cor); doc.rect(xr, gy - 2.4, 2.5, 2.5, "F");
+          xr -= 5;
+        };
+        itemLeg("Recursos próprios", VERDE2);
+        itemLeg("Financiamento", LARANJA);
+        if (porMes.some((x) => x.t.conf > 0.009)) itemLeg("Conferir", [148, 163, 184]);
         doc.setFontSize(6.5); doc.setTextColor(...CINZA);
-        doc.text("valores em R$ milhões · laranja = financiamento · verde = recursos próprios", gx + gw, gy, { align: "right" });
+        doc.text("valores em R$ milhões", xr, gy, { align: "right" });
 
         // ---- Página 2: mês a mês ----
         doc.addPage();
