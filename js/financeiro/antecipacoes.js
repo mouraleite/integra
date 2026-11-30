@@ -370,6 +370,13 @@
       });
     },
 
+    /** Financiamento × Recursos Próprios: escolhe o centro de custo (clicar de novo ou "Ver todos" limpa). */
+    selOrigemCc(cc) {
+      const v = String(cc || "");
+      this.state.origemCc = this.state.origemCc === v ? "" : v;
+      this.paintCorpo();
+    },
+
     trocarAba(a) {
       this.state.aba = a;
       this.render();
@@ -786,10 +793,14 @@
       const porMes = {};
       const porEmp = {};
       const porCc = {};
+      const porCli = {};
       const somar = (alvo, chave, nome, org, v) => {
-        const x = alvo[chave] = alvo[chave] || { nome, fin: 0, prop: 0, conf: 0 };
+        const x = alvo[chave] = alvo[chave] || { chave, nome, fin: 0, prop: 0, conf: 0 };
         x[org] += v;
+        return x;
       };
+      // Centro de custo escolhido na tabela da esquerda: a tabela de clientes (direita) mostra só os dele.
+      const ccSel = this.state.origemCc || "";
       lista.forEach((ev) => {
         const org = this.origemDe(ev, o.mapa);
         const v = Number(ev.pago) || 0;
@@ -801,6 +812,10 @@
         porMes[mes][org] += v;
         somar(porEmp, String(ev.emp), this._empresas[ev.emp] || ev.empNome || ("Empresa " + ev.emp), org, v);
         somar(porCc, String(ev.cc || ""), ev.cc ? `${ev.cc} - ${ev.ccNome || ""}` : "Sem centro de custo", org, v);
+        if (!ccSel || String(ev.cc || "") === ccSel) {
+          const c = somar(porCli, String(ev.tit), `${ev.tit} - ${ev.cli || ""}${ev.unid ? " (" + ev.unid + ")" : ""}`, org, v);
+          c.n = (c.n || 0) + 1;
+        }
       });
       const total = tot.fin.v + tot.prop.v + tot.conf.v;
       const temConf = tot.conf.v > 0.009 || tot.conf.n > 0;
@@ -837,7 +852,9 @@
           <span class="antc-pill-fin${pf >= 0.05 ? "" : " is-zero"}">${soma ? pct(pf) + " fin." : "—"}</span>
         </div>`;
       }).join("");
-      const tabela = (titulo, grupos) => {
+      // opts.clique: as linhas ficam clicáveis (seleciona o centro de custo); opts.sel: chave marcada; opts.extra: texto ao lado do título.
+      const tabela = (titulo, grupos, opts) => {
+        opts = opts || {};
         const linhas = Object.values(grupos).map((x) => Object.assign(x, { total: x.fin + x.prop + x.conf })).sort((a, b) => b.total - a.total);
         const soma = linhas.reduce((s, x) => ({ fin: s.fin + x.fin, prop: s.prop + x.prop, conf: s.conf + x.conf, total: s.total + x.total }), { fin: 0, prop: 0, conf: 0, total: 0 });
         const val = (v, cls) => (Math.abs(v) >= 0.005 ? `<span class="${cls}">${moeda(v)}</span>` : `<span class="antc-zero">—</span>`);
@@ -846,11 +863,14 @@
           return `<div class="antc-mini"><div class="antc-mini-trilho"><i style="width:${p.toFixed(1)}%"></i></div><span>${x.total ? pct(p) : "—"}</span></div>`;
         };
         const cols = temConf ? 6 : 5;
-        return `<div class="antc-ind-tab"><div class="antc-ind-tit">${esc(titulo)} <small>${num(linhas.length)}</small></div>
-          <div class="cc-scroll" style="max-height:340px;"><table class="cc-table antc-org-tab">
+        const trAttr = (x) => opts.clique
+          ? ` class="antc-org-clic${opts.sel === x.chave ? " is-sel" : ""}" onclick='AntecipacoesApp.selOrigemCc(${esc(JSON.stringify(x.chave))})' title="Clique para ver os clientes deste centro de custo"`
+          : "";
+        return `<div class="antc-ind-tab"><div class="antc-ind-tit">${esc(titulo)} <small>${num(linhas.length)}</small>${opts.extra || ""}</div>
+          <div class="cc-scroll" style="max-height:${opts.altura || 340}px;"><table class="cc-table antc-org-tab">
             <colgroup><col><col style="width:112px"><col style="width:120px">${temConf ? `<col style="width:90px">` : ""}<col style="width:112px"><col style="width:118px"></colgroup>
             <thead><tr><th>Nome</th><th class="is-right">Financiamento</th><th class="is-right">Rec. Próprios</th>${temConf ? `<th class="is-right">Conferir</th>` : ""}<th class="is-right">Total</th><th>% financiamento</th></tr></thead>
-            <tbody>${linhas.map((x) => `<tr><td title="${esc(x.nome)}">${esc(x.nome)}</td><td class="is-right">${val(x.fin, "antc-v-fin")}</td><td class="is-right">${val(x.prop, "antc-v-prop")}</td>${temConf ? `<td class="is-right">${val(x.conf, "antc-v-conf")}</td>` : ""}<td class="is-right"><b>${moeda(x.total)}</b></td><td>${barraFin(x)}</td></tr>`).join("")
+            <tbody>${linhas.map((x) => `<tr${trAttr(x)}><td title="${esc(x.nome)}">${esc(x.nome)}</td><td class="is-right">${val(x.fin, "antc-v-fin")}</td><td class="is-right">${val(x.prop, "antc-v-prop")}</td>${temConf ? `<td class="is-right">${val(x.conf, "antc-v-conf")}</td>` : ""}<td class="is-right"><b>${moeda(x.total)}</b></td><td>${barraFin(x)}</td></tr>`).join("")
               || `<tr><td colspan="${cols}" style="text-align:center;padding:30px;">Nenhuma antecipação para exibir.</td></tr>`}</tbody>
             ${linhas.length ? `<tfoot><tr><td>Total</td><td class="is-right">${moeda(soma.fin)}</td><td class="is-right">${moeda(soma.prop)}</td>${temConf ? `<td class="is-right">${moeda(soma.conf)}</td>` : ""}<td class="is-right">${moeda(soma.total)}</td><td>${soma.total ? pct((soma.fin / soma.total) * 100) : "—"}</td></tr></tfoot>` : ""}
           </table></div></div>`;
@@ -864,12 +884,16 @@
           ${card("prop")}
           ${temConf ? card("conf") : ""}
         </div>
-        <div class="antc-graficos sem-ano">
-          <div class="antc-graf" style="grid-column:1 / -1;"><div class="antc-ind-tit antc-tit-linha">Mês a mês · origem dos recursos
-            <div class="antc-legenda"><span><i class="antc-leg-cor"></i> Financiamento</span><span><i class="antc-leg-cor is-prop"></i> Recursos Próprios</span>${temConf ? `<span><i class="antc-leg-cor is-conf"></i> Conferir</span>` : ""}</div></div>
+        <div class="antc-org-duo">
+          <div class="antc-graf"><div class="antc-ind-tit antc-tit-linha">Mês a mês · origem dos recursos
+            <div class="antc-legenda"><span><i class="antc-leg-cor is-fin"></i> Financiamento</span><span><i class="antc-leg-cor is-prop"></i> Recursos Próprios</span>${temConf ? `<span><i class="antc-leg-cor is-conf"></i> Conferir</span>` : ""}</div></div>
             <div class="antc-barras antc-barras-org">${barras}</div></div>
+          ${tabela("Por empresa", porEmp)}
         </div>
-        <div class="antc-ind-tabs">${tabela("Por empresa", porEmp)}${tabela("Por centro de custo", porCc)}</div>
+        <div class="antc-org-duo">
+          ${tabela("Por centro de custo", porCc, { clique: true, sel: ccSel, altura: 420, extra: ` <span class="antc-org-dica">clique para ver os clientes</span>` })}
+          ${tabela(ccSel ? "Clientes · " + ((porCc[ccSel] && porCc[ccSel].nome) || ccSel) : "Clientes · todos os centros de custo", porCli, { altura: 420, extra: ccSel ? ` <button type="button" class="antc-org-limpar" onclick="AntecipacoesApp.selOrigemCc('')">Ver todos</button>` : "" })}
+        </div>
         <p class="antc-nota">Financiamento = antecipação do lote quitado com financiamento (letra <b>F</b> no Registro e volume recebido na data da quitação), feita até ${this.DIAS_QUITACAO} dias da data da quitação. Conferir = lote com <b>F</b> sem volume na baixa. O resto é Recursos Próprios. Registro: ${esc(reg.arquivo || "—")} de ${esc(dReg)}.</p>`;
     },
 
@@ -1202,14 +1226,15 @@
       .antc-legenda span { display:inline-flex; align-items:center; gap:4px; }
       .antc-leg-cor { display:inline-block; width:10px; height:10px; border-radius:2px; background:#1b8253; }
       .antc-leg-cor.is-ant { background:#cbd5e1; }
-      .antc-leg-cor.is-prop { background:#3b82f6; }
-      .antc-leg-cor.is-conf { background:#f59e0b; }
+      .antc-leg-cor.is-prop { background:#1b8253; }
+      .antc-leg-cor.is-fin { background:#f37021; }
+      .antc-leg-cor.is-conf { background:#94a3b8; }
       .antc-pilha { width:60%; display:flex; flex-direction:column; border-radius:3px 3px 0 0; overflow:hidden; }
-      .antc-pilha-fin { background:#1b8253; }
-      .antc-pilha-prop { background:#3b82f6; }
-      .antc-pilha-conf { background:#f59e0b; }
-      .antc-kpi.antc-org-fin b { color:#105436; }
-      .antc-kpi.antc-org-prop b { color:#1d4ed8; }
+      .antc-pilha-fin { background:#f37021; }
+      .antc-pilha-prop { background:#1b8253; }
+      .antc-pilha-conf { background:#94a3b8; }
+      .antc-kpi.antc-org-fin b { color:#c2410c; }
+      .antc-kpi.antc-org-prop b { color:#105436; }
       .antc-hbar { display:grid; grid-template-columns:96px 1fr auto; align-items:center; gap:8px; margin-bottom:8px; font-size:0.75rem; }
       .antc-hbar-rot { color:#475569; }
       .antc-hbar-trilho { background:#f1f5f9; border-radius:3px; height:16px; }
@@ -1221,34 +1246,43 @@
       @keyframes antc-carga { from { width:8%; } to { width:92%; } }
       .antc-kpi.antc-org { border-left-width:4px; }
       .antc-org-tot { border-left-color:#105436; }
-      .antc-org-fin { border-left-color:#1b8253; }
-      .antc-org-prop { border-left-color:#3b82f6; }
-      .antc-org-conf { border-left-color:#f59e0b; }
+      .antc-org-fin { border-left-color:#f37021; }
+      .antc-org-fin .antc-org-trilho i { background:#f37021; }
+      .antc-org-prop { border-left-color:#1b8253; }
+      .antc-org-conf { border-left-color:#94a3b8; }
       .antc-org small strong { color:#0f172a; }
       .antc-org-trilho { height:6px; background:#eef2f6; border-radius:999px; overflow:hidden; margin:4px 0 2px; }
       .antc-org-trilho i { display:block; height:100%; border-radius:inherit; background:#1b8253; }
-      .antc-org-prop .antc-org-trilho i { background:#3b82f6; }
-      .antc-org-conf .antc-org-trilho i { background:#f59e0b; }
+      .antc-org-prop .antc-org-trilho i { background:#1b8253; }
+      .antc-org-conf .antc-org-trilho i { background:#94a3b8; }
       .antc-org-faixa { display:flex; height:14px; border-radius:4px; overflow:hidden; margin:4px 0 2px; }
       .antc-org-seg { display:flex; align-items:center; justify-content:center; font-size:0.6rem; font-weight:700; color:#fff; white-space:nowrap; overflow:hidden; }
-      .antc-org-seg.is-fin { background:#1b8253; }
-      .antc-org-seg.is-prop { background:#3b82f6; }
-      .antc-org-seg.is-conf { background:#f59e0b; }
+      .antc-org-seg.is-fin { background:#f37021; }
+      .antc-org-seg.is-prop { background:#1b8253; }
+      .antc-org-seg.is-conf { background:#94a3b8; }
       .antc-barras-org { height:240px; gap:10px; padding-top:6px; }
       .antc-barras-org .antc-pilha { width:58%; max-width:72px; border-radius:4px 4px 0 0; }
       .antc-barras-org .antc-barra-val { font-weight:700; color:#0f172a; font-size:0.66rem; }
       .antc-pilha > div { display:flex; align-items:center; justify-content:center; min-height:0; }
       .antc-pilha em { font-style:normal; font-size:0.6rem; font-weight:700; color:#fff; }
-      .antc-pill-fin { margin-top:3px; font-size:0.6rem; font-weight:700; color:#105436; background:#e7f6ee; border-radius:999px; padding:1px 6px; white-space:nowrap; }
+      .antc-pill-fin { margin-top:3px; font-size:0.6rem; font-weight:700; color:#c2410c; background:#fff7ed; border-radius:999px; padding:1px 6px; white-space:nowrap; }
       .antc-pill-fin.is-zero { color:#94a3b8; background:#f1f5f9; }
       .antc-ind-tit small { font-weight:600; color:#94a3b8; margin-left:4px; }
-      .antc-org-tab .antc-v-fin { color:#105436; font-weight:600; }
-      .antc-org-tab .antc-v-prop { color:#1d4ed8; font-weight:600; }
-      .antc-org-tab .antc-v-conf { color:#b45309; font-weight:600; }
+      .antc-org-tab .antc-v-fin { color:#c2410c; font-weight:600; }
+      .antc-org-tab .antc-v-prop { color:#105436; font-weight:600; }
+      .antc-org-tab .antc-v-conf { color:#64748b; font-weight:600; }
       .antc-org-tab .antc-zero { color:#cbd5e1; }
       .antc-mini { display:flex; align-items:center; gap:6px; }
-      .antc-mini-trilho { flex:1; height:6px; background:#dbeafe; border-radius:999px; overflow:hidden; }
-      .antc-mini-trilho i { display:block; height:100%; background:#1b8253; }
+      .antc-mini-trilho { flex:1; height:6px; background:#f1f5f9; border-radius:999px; overflow:hidden; }
+      .antc-mini-trilho i { display:block; height:100%; background:#f37021; }
+      .antc-org-duo { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:stretch; margin-bottom:12px; }
+      .antc-org-duo > .antc-graf, .antc-org-duo > .antc-ind-tab { min-width:0; }
+      @media (max-width: 1100px) { .antc-org-duo { grid-template-columns:1fr; } }
+      .antc-org-clic { cursor:pointer; }
+      .antc-org-tab tbody tr.antc-org-clic.is-sel td { background:#e7f6ee !important; color:#0f3d27; font-weight:700; box-shadow:inset 0 0 0 0 transparent; }
+      .antc-org-tab tbody tr.antc-org-clic.is-sel td:first-child { border-left:4px solid #1b8253; }
+      .antc-org-dica { font-size:0.68rem; font-weight:500; color:#94a3b8; text-transform:none; margin-left:6px; }
+      .antc-org-limpar { margin-left:8px; height:22px; padding:0 10px; border:1px solid #cfe3d7; border-radius:99px; background:#fff; color:#105436; font-size:0.68rem; font-weight:700; cursor:pointer; text-transform:none; }
       .antc-mini span { width:42px; text-align:right; font-variant-numeric:tabular-nums; font-size:0.7rem; }
       .antc-org-tab tfoot td { position:sticky; bottom:0; background:#105436; color:#fff; font-weight:700; padding:5px 6px; }
       @media (max-width: 1100px) { .antc-graficos, .antc-ind-tabs { grid-template-columns:1fr; } }
