@@ -17,10 +17,22 @@ New-Item -Path $comando -Force | Out-Null
 $protocolo = Join-Path $PSScriptRoot 'robo-protocolo.vbs'
 Set-ItemProperty -Path $comando -Name '(default)' -Value ("wscript.exe `"" + $protocolo + "`" `"%1`"")
 
+# Robô antigo ligado (ex.: de antes do endereço novo do Integra): desliga para subir já com os arquivos novos.
+# Só derruba o processo do Node que está na porta do robô (7788).
+$ligado = Get-NetTCPConnection -LocalPort 7788 -State Listen -ErrorAction SilentlyContinue
+if ($ligado) {
+  foreach ($id in ($ligado | Select-Object -ExpandProperty OwningProcess -Unique)) {
+    $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+    if ($p -and $p.ProcessName -match '^node') {
+      Write-Host 'Desligando o robo antigo para atualizar...'
+      Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+    }
+  }
+  Start-Sleep -Seconds 2
+}
 $ligado = Get-NetTCPConnection -LocalPort 7788 -State Listen -ErrorAction SilentlyContinue
 if (-not $ligado) { Start-Process -FilePath (Join-Path $env:WINDIR 'System32\wscript.exe') -ArgumentList ('"' + $vbs + '"') }
 
 Write-Host ''
 Write-Host 'Robo do Sienge automatico: LIGADO.'
 Write-Host 'Ele liga sozinho quando o Windows inicia, sem janela.'
-Write-Host 'Para desligar: "Desligar robo.cmd". Para tirar da inicializacao: "Remover automatico.cmd".'
