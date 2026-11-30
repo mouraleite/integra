@@ -61204,6 +61204,25 @@ window.resolveBrokerCreditorNames = async function(ids) {
 };
 
 window.gerarMapaZeropaidPDF = async function() {
+    // A entrada Webro vem da lista da Fila de Cobrança (rawClientList). Quem abre o 0% pago direto não passou pela
+    // Fila e a lista ficava vazia: o relatório saía com "Entrada Webro 0" (30/11/2026). Monta a Fila por baixo antes.
+    if (!(Array.isArray(window.rawClientList) && window.rawClientList.length) && typeof loadDashboardData === "function") {
+        const b0 = document.getElementById("btn-gerar-mapa-zeropaid");
+        const html0 = b0 ? b0.innerHTML : "";
+        if (b0) {
+            b0.disabled = true;
+            b0.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> Montando a fila…`;
+        }
+        try {
+            if (!window._isDefaultersLoading) await loadDashboardData(false);
+            const t0 = Date.now();
+            while (window._isDefaultersLoading && Date.now() - t0 < 120000) await new Promise((r) => setTimeout(r, 500));
+        } catch (e) {
+            console.warn("Relatório de início de contratos: a fila não montou; entrada Webro pode ficar de fora", e);
+        } finally {
+            if (b0) { b0.innerHTML = html0; b0.disabled = false; }
+        }
+    }
     const opFilter = window.activeZeroOperatorFilter
         || (typeof activeZeroOperatorFilter !== "undefined" ? activeZeroOperatorFilter : "TODOS");
     const normOp = (v) => (typeof window.normalizeOperatorName === "function")
@@ -61398,7 +61417,10 @@ window.gerarMapaZeropaidPDF = async function() {
         // Cores do mapa: verde da marca nos cabeçalhos, vermelho para 0% pago e azul para entrada Webro.
         const C_ZERO = "#dc2626";
         const C_WEB = "#1d4ed8";
-        const C_HEAD = "#105436";
+        // Paleta sóbria (30/11/2026): verde Moura Leite escuro só em texto, linhas e detalhes; cabeçalhos em fundo claro.
+        const C_HEAD = "#1f4d3a";
+        const HEAD_BG = "#eef3f0";
+        const C_SUB = "#5b6b63";
         const BG_ZERO = "#fef2f2";
         const BG_WEB = "#eff6ff";
         const zebra = (i) => i % 2 === 0 ? "#fff" : "#f3f8f5";
@@ -61442,7 +61464,8 @@ window.gerarMapaZeropaidPDF = async function() {
             </svg>`;
         };
 
-        const th = (label, align, extra) => `<th style="text-align:${align || "left"};padding:5px 7px;font-size:9px;font-weight:800;color:#fff;text-transform:uppercase;letter-spacing:0.3px;white-space:nowrap;${extra || ""}">${label}</th>`;
+        const th = (label, align, extra) => `<th style="text-align:${align || "left"};padding:5px 7px;font-size:9px;font-weight:800;color:${C_HEAD};text-transform:uppercase;letter-spacing:0.3px;white-space:nowrap;border-bottom:2px solid ${C_HEAD};${extra || ""}">${label}</th>`;
+        const trHead = `background:${HEAD_BG};`;
         const totalTd = (v, align, extra) => `<td style="padding:6px 7px;border-top:2px solid ${C_HEAD};text-align:${align || "center"};font-weight:800;color:${C_HEAD};${extra || ""}">${v}</td>`;
         // Colunas 0% pago e entrada: fundo da cor da coluna em todas as linhas, alternando claro/escuro junto com a zebra.
         const celZero = (v, i) => `<td style="padding:5px 7px;text-align:center;font-weight:800;color:${C_ZERO};background:${i % 2 === 0 ? "#fdf5f5" : "#fae6e6"};">${v || "-"}</td>`;
@@ -61451,7 +61474,7 @@ window.gerarMapaZeropaidPDF = async function() {
         const recencyTable = `
             <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;">
                 <colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>
-                <thead><tr style="background:${C_HEAD};">${th("Dias em atraso")}${th(`${dot("#fca5a5")}0% pago`, "center")}${th(`${dot("#93c5fd")}Entrada`, "center")}${th("Total", "center")}</tr></thead>
+                <thead><tr style="${trHead}">${th("Dias em atraso")}${th(`${dot("#fca5a5")}0% pago`, "center")}${th(`${dot("#93c5fd")}Entrada`, "center")}${th("Total", "center")}</tr></thead>
                 <tbody>
                     ${agingDefs.map((r, i) => `<tr style="background:${zebra(i)};">
                         <td style="padding:5px 7px;font-weight:700;color:#1e293b;">${esc(r.label)}</td>
@@ -61499,7 +61522,7 @@ window.gerarMapaZeropaidPDF = async function() {
             <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;">
                 <colgroup>${firstCols}<col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup>
                 <thead>
-                    <tr style="background:${C_HEAD};">${firstHeads.map(h => th(h[0], h[1])).join("")}
+                    <tr style="${trHead}">${firstHeads.map(h => th(h[0], h[1])).join("")}
                         ${th(`${dot("#fca5a5")}0% pago`, "center")}
                         ${th(`${dot("#93c5fd")}Entrada`, "center")}
                         ${th("Total", "center")}</tr>
@@ -61553,7 +61576,7 @@ window.gerarMapaZeropaidPDF = async function() {
             </div>`;
         const quadro = (title, body, extra) => `
             <div style="min-width:0;min-height:0;background:#fff;border:1px solid #d7e6dd;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;${extra || ""}">
-                <div style="background:${C_HEAD};color:#fff;padding:7px 12px;font-weight:800;font-size:11px;letter-spacing:0.4px;text-transform:uppercase;">${esc(title)}</div>
+                <div style="background:${HEAD_BG};color:${C_HEAD};border-bottom:1px solid #d7e2dc;padding:7px 12px;font-weight:800;font-size:11px;letter-spacing:0.4px;text-transform:uppercase;">${esc(title)}</div>
                 <div style="flex:1;min-height:0;padding:10px 12px;overflow:hidden;">${body}</div>
             </div>`;
 
@@ -61580,16 +61603,16 @@ window.gerarMapaZeropaidPDF = async function() {
         container.style.cssText = "position:absolute;top:-9999px;left:-9999px;width:1122px;height:793px;background:#fff;padding:14px 18px;font-family:'Inter','Segoe UI',sans-serif;box-sizing:border-box;display:flex;flex-direction:column;";
         container.id = "mapa-zeropaid-pdf-container";
         container.innerHTML = `
-            <div style="display:flex;justify-content:space-between;align-items:center;background:linear-gradient(90deg, #105436 0%, #1b8253 100%);border-radius:10px;padding:8px 14px;margin-bottom:8px;flex-shrink:0;">
+            <div style="display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid #d7e2dc;border-left:6px solid ${C_HEAD};border-radius:10px;padding:8px 14px;margin-bottom:8px;flex-shrink:0;">
                 <div style="display:flex;align-items:center;gap:12px;">
                     <img src="${logoUrl}" alt="Logo" style="height:34px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
                     <div>
-                        <h1 style="margin:0;color:#fff;font-size:17px;font-weight:800;">Relatório de início de contratos — 0% pago e entrada Webro</h1>
-                        <p style="margin:2px 0 0 0;color:#d1fae5;font-size:10px;">Posição em ${nowLabel} · em número de títulos · atraso médio: 0% pago ${sz.avgDelay} dias · entrada Webro ${sw.avgDelay} dias</p>
+                        <h1 style="margin:0;color:${C_HEAD};font-size:17px;font-weight:800;">Relatório de início de contratos — 0% pago e entrada Webro</h1>
+                        <p style="margin:2px 0 0 0;color:${C_SUB};font-size:10px;">Posição em ${nowLabel} · em número de títulos · atraso médio: 0% pago ${sz.avgDelay} dias · entrada Webro ${sw.avgDelay} dias</p>
                     </div>
                 </div>
-                <div style="text-align:right;color:#fff;">
-                    <div style="font-size:9px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase;color:#d1fae5;">Total de títulos</div>
+                <div style="text-align:right;color:${C_HEAD};">
+                    <div style="font-size:9px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase;color:${C_SUB};">Total de títulos</div>
                     <div style="font-size:24px;font-weight:800;line-height:1;">${sz.titles + sw.titles}</div>
                 </div>
             </div>
@@ -61734,15 +61757,15 @@ window.gerarMapaZeropaidPDF = async function() {
                 const txt = t.dias <= 0 ? (t.susp ? "Suspender já" : "Prazo vencido") : `${t.estimado ? "≈" : ""}${fmtDm(t.cancela)} · ${t.dias}d`;
                 return `<span style="color:${corDias(t.dias)};font-weight:800;">${txt}</span>`;
             };
-            const MAX_LINHAS = 36;
-            const tabelaTitulos = (b) => {
-                const linhas = b.titulos.slice(0, MAX_LINHAS);
-                const resto = b.titulos.length - linhas.length;
+            // Faixas horizontais (uma por empreendimento): indicadores à esquerda e os títulos em até duas colunas à direita.
+            const POR_COLUNA = 14;
+            const MAX_LINHAS = POR_COLUNA * 2;
+            const tabelaTitulos = (linhas) => {
                 const tdS = "padding:2px 4px;border-bottom:1px solid #eef2f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
                 return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.4px;line-height:1.25;">
-                    <colgroup><col style="width:5px"><col><col style="width:40px"><col style="width:30px"><col style="width:58px"><col style="width:72px"></colgroup>
-                    <thead><tr style="background:${C_HEAD};">
-                        <th></th>${th("Cliente · unidade")}${th("Título", "center")}${th("Atraso", "center")}${th("NEX", "center")}${th("Distrato", "center")}
+                    <colgroup><col style="width:4px"><col><col style="width:40px"><col style="width:32px"><col style="width:60px"><col style="width:76px"></colgroup>
+                    <thead><tr style="${trHead}">
+                        <th style="border-bottom:2px solid ${C_HEAD};"></th>${th("Cliente · unidade")}${th("Título", "center")}${th("Atraso", "center")}${th("NEX", "center")}${th("Distrato", "center")}
                     </tr></thead>
                     <tbody>${linhas.map((t, i) => `<tr style="background:${zebra(i)};">
                         <td style="padding:0;background:${t.tipo === "z" ? C_ZERO : C_WEB};"></td>
@@ -61752,33 +61775,43 @@ window.gerarMapaZeropaidPDF = async function() {
                         <td style="${tdS}text-align:center;">${celNex(t)}</td>
                         <td style="${tdS}text-align:center;background:${fundoDias(t.subj ? null : t.dias)};">${celDistrato(t)}</td>
                     </tr>`).join("")}
-                    ${resto > 0 ? `<tr><td colspan="6" style="padding:4px;text-align:center;color:#64748b;font-style:italic;">+ ${resto} títulos com prazo maior</td></tr>` : ""}
                     </tbody></table>`;
             };
-            const mini = (rotulo, valor, cor, fundo) => `<div style="flex:1;min-width:0;padding:4px 6px;border-radius:6px;background:${fundo};text-align:center;">
+            const mini = (rotulo, valor, cor, fundo) => `<div style="min-width:0;padding:4px 6px;border-radius:6px;background:${fundo};text-align:center;">
                 <div style="font-size:15px;font-weight:800;color:${cor};line-height:1.1;">${valor}</div>
                 <div style="font-size:7.5px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:0.2px;white-space:nowrap;">${rotulo}</div></div>`;
             const blocoHtml = (b, i) => {
                 const susp = b.cfg.clausula_suspensiva_ativa
                     ? `<span style="background:#ffedd5;color:#c2410c;border:1px solid #fdba74;border-radius:10px;padding:1px 7px;font-weight:800;">Cláusula suspensiva · ${diasSusp(b.cfg)} dias</span>`
                     : `<span style="background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;border-radius:10px;padding:1px 7px;font-weight:700;">Sem cláusula suspensiva</span>`;
-                return `<div style="min-width:0;min-height:0;display:flex;flex-direction:column;background:#fff;border:1px solid #d7e6dd;border-radius:10px;overflow:hidden;">
-                    <div style="background:${C_HEAD};color:#fff;padding:6px 10px;">
-                        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;">
-                            <div style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${i + 1}º · ${esc(b.row.name)}</div>
-                            <div style="font-size:9px;color:#d1fae5;white-space:nowrap;">ID ${esc(b.row.id)}</div>
+                const linhas = b.titulos.slice(0, MAX_LINHAS);
+                const resto = b.titulos.length - linhas.length;
+                const metade = linhas.length > POR_COLUNA ? Math.ceil(linhas.length / 2) : linhas.length;
+                const colA = linhas.slice(0, metade);
+                const colB = linhas.slice(metade);
+                return `<div style="flex:1 1 0;min-height:0;display:grid;grid-template-columns:250px 1fr;background:#fff;border:1px solid #d7e2dc;border-left:5px solid ${C_HEAD};border-radius:10px;overflow:hidden;">
+                    <div style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:#f8faf9;border-right:1px solid #e3ebe6;">
+                        <div>
+                            <div style="font-size:11.5px;font-weight:800;color:${C_HEAD};line-height:1.2;">${i + 1}º · ${esc(b.row.name)}</div>
+                            <div style="font-size:9px;color:${C_SUB};margin-top:2px;">ID ${esc(b.row.id)} · ${b.titulos.length} títulos (${b.row.zt} 0% pago · ${b.row.wt} entrada)</div>
+                            <div style="font-size:9px;color:${C_SUB};">Em atraso: <b style="color:${C_HEAD};">R$ ${fmtInt(b.valor)}</b></div>
                         </div>
-                        <div style="font-size:9px;color:#d1fae5;margin-top:1px;">${b.titulos.length} títulos (${b.row.zt} 0% pago · ${b.row.wt} entrada) · R$ ${fmtInt(b.valor)}</div>
+                        <div style="font-size:8.5px;">${susp}</div>
+                        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;">
+                            ${mini("Vencido / já", b.nVencido, "#b91c1c", "#fee2e2")}
+                            ${mini("Até 15 dias", b.n15, "#c2410c", "#ffedd5")}
+                            ${mini("16 a 30 dias", b.n30, "#a16207", "#fef9c3")}
+                        </div>
+                        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:4px;">
+                            ${mini(`Com NEX (${b.nEntregue} entr.)`, b.nNex, C_HEAD, "#e9f1ec")}
+                            ${mini("Sem NEX", b.nSemNex, "#475569", "#f1f5f9")}
+                        </div>
+                        ${resto > 0 ? `<div style="font-size:8.5px;color:${C_SUB};font-style:italic;">+ ${resto} títulos com prazo maior fora da lista</div>` : ""}
                     </div>
-                    <div style="padding:6px 8px 4px;font-size:8.5px;">${susp}</div>
-                    <div style="display:flex;gap:4px;padding:0 8px 6px;">
-                        ${mini("Vencido / já", b.nVencido, "#b91c1c", "#fee2e2")}
-                        ${mini("Até 15 dias", b.n15, "#c2410c", "#ffedd5")}
-                        ${mini("16 a 30 dias", b.n30, "#a16207", "#fef9c3")}
-                        ${mini(`NEX (${b.nEntregue} entr.)`, b.nNex, "#105436", "#e7f6ee")}
-                        ${mini("Sem NEX", b.nSemNex, "#475569", "#f1f5f9")}
+                    <div style="min-width:0;min-height:0;overflow:hidden;display:grid;grid-template-columns:${colB.length ? "1fr 1fr" : "1fr"};gap:8px;padding:6px 8px;align-items:start;">
+                        <div style="min-width:0;">${tabelaTitulos(colA)}</div>
+                        ${colB.length ? `<div style="min-width:0;">${tabelaTitulos(colB)}</div>` : ""}
                     </div>
-                    <div style="flex:1;min-height:0;overflow:hidden;">${tabelaTitulos(b)}</div>
                 </div>`;
             };
             const tot = (k) => blocos.reduce((s, b) => s + b[k], 0);
@@ -61787,21 +61820,21 @@ window.gerarMapaZeropaidPDF = async function() {
             container2 = document.createElement("div");
             container2.style.cssText = container.style.cssText;
             container2.innerHTML = `
-                <div style="display:flex;justify-content:space-between;align-items:center;background:linear-gradient(90deg, #105436 0%, #1b8253 100%);border-radius:10px;padding:8px 14px;margin-bottom:8px;flex-shrink:0;">
+                <div style="display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid #d7e2dc;border-left:6px solid ${C_HEAD};border-radius:10px;padding:8px 14px;margin-bottom:8px;flex-shrink:0;">
                     <div style="display:flex;align-items:center;gap:12px;">
                         <img src="${logoUrl}" alt="Logo" style="height:34px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
                         <div>
-                            <h1 style="margin:0;color:#fff;font-size:17px;font-weight:800;">Risco de distrato — 3 empreendimentos com mais títulos em atraso no início do contrato</h1>
-                            <p style="margin:2px 0 0 0;color:#d1fae5;font-size:10px;">Posição em ${nowLabel} · cada linha é um título · ordenado pelo distrato mais próximo</p>
+                            <h1 style="margin:0;color:${C_HEAD};font-size:17px;font-weight:800;">Risco de distrato — 3 empreendimentos com mais títulos em atraso no início do contrato</h1>
+                            <p style="margin:2px 0 0 0;color:${C_SUB};font-size:10px;">Posição em ${nowLabel} · cada linha é um título · ordenado pelo distrato mais próximo</p>
                         </div>
                     </div>
-                    <div style="display:flex;gap:14px;color:#fff;text-align:right;">
-                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:#fecaca;">Vencido / já</div><div style="font-size:20px;font-weight:800;line-height:1;">${tot("nVencido")}</div></div>
-                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:#fed7aa;">Até 15 dias</div><div style="font-size:20px;font-weight:800;line-height:1;">${tot("n15")}</div></div>
-                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:#d1fae5;">Títulos</div><div style="font-size:20px;font-weight:800;line-height:1;">${blocos.reduce((s, b) => s + b.titulos.length, 0)}</div></div>
+                    <div style="display:flex;gap:16px;text-align:right;">
+                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:${C_SUB};">Vencido / já</div><div style="font-size:20px;font-weight:800;line-height:1;color:#b91c1c;">${tot("nVencido")}</div></div>
+                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:${C_SUB};">Até 15 dias</div><div style="font-size:20px;font-weight:800;line-height:1;color:#c2410c;">${tot("n15")}</div></div>
+                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:${C_SUB};">Títulos</div><div style="font-size:20px;font-weight:800;line-height:1;color:${C_HEAD};">${blocos.reduce((s, b) => s + b.titulos.length, 0)}</div></div>
                     </div>
                 </div>
-                <div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(${blocos.length}, 1fr);gap:8px;">
+                <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:7px;">
                     ${blocos.map(blocoHtml).join("")}
                 </div>
                 <div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:10px;font-size:8.2px;color:#475569;">
