@@ -63,7 +63,7 @@
     state: {
       de: hojeIso().slice(0, 4) + "-01-01",
       ate: hojeIso(),
-      aba: "analitico",
+      aba: "indicadores",
       empresas: [],
       ccs: [],
       faixa: "31+",
@@ -300,15 +300,15 @@
         <div class="cc-page antc-page">
           <div class="antc-cab">
             <div class="antc-subs">
-              ${abaBtn("analitico", "Analítico", "table-2")}
               ${abaBtn("indicadores", "Indicadores", "bar-chart-3")}
+              ${abaBtn("analitico", "Analítico", "table-2")}
               ${abaBtn("origem", "Financiamento × Recursos Próprios", "landmark")}
               ${abaBtn("comercial", "Desconto comercial", "badge-percent")}
             </div>
             <div class="antc-cab-acoes">
               <span class="antc-atualizado" title="Base salva no Integra. O batimento das 7h relê no Sienge os últimos 7 dias; o histórico desde jan/2024 não muda.">${atualizado ? "Base de " + esc(atualizado) : ""}</span>
               <button type="button" class="btn btn-primary cc-atualizar" onclick="AntecipacoesApp.carregar(true)"><i data-lucide="refresh-cw" style="width:16px;"></i> Atualizar</button>
-              <button type="button" class="btn btn-excel" onclick="AntecipacoesApp.exportar()"><i data-lucide="download" style="width:16px;"></i> Excel</button>
+              <button type="button" class="btn btn-excel" id="antc-pdf-btn" onclick="AntecipacoesApp.gerarRelatorioPdf()"><i data-lucide="file-text" style="width:16px;"></i> Relatório PDF</button>
             </div>
           </div>
           <div class="antc-filtros">
@@ -1028,6 +1028,243 @@
           ${tabela("Por empresa", porEmpresa)}
           ${tabela("Por centro de custo", porCc)}
         </div>`;
+    },
+
+    /* ---------- Relatório em PDF (30/11/2026) ----------
+       Grandes números de 2025 (realizado), 2026 (realizado até hoje) e 2027 (projeção), separados em
+       Financiamento × Recursos Próprios, com a cascata Receita de venda (VF) - juros contratuais = sem juros (VP)
+       - desconto comercial = recebido líquido. Usa os filtros da tela (empresas, centros de custo, busca e
+       antecedência); o período da tela não vale aqui, o relatório sempre cobre de jan/2025 até hoje.
+       Projeção 2027 = soma dos últimos 12 meses fechados (ritmo anual atual). */
+    eventosRelatorio(de, ate) {
+      const emp = new Set(this.state.empresas.map(String));
+      const ccs = new Set(this.state.ccs.map(String));
+      const q = norm(this.state.busca).trim();
+      const base = [];
+      mesesDoPeriodo(de, ate).forEach((mes) => {
+        const c = this._cache[mes];
+        if (!c) return;
+        (c.eventos || []).forEach((ev) => {
+          if (ev.data < de || ev.data > ate) return;
+          if (emp.size && !emp.has(String(ev.emp))) return;
+          if (ccs.size && !ccs.has(String(ev.cc || ""))) return;
+          if (q && norm(`${ev.tit} ${ev.cli} ${ev.unid} ${ev.ccNome} ${ev.doc}`).indexOf(q) < 0) return;
+          base.push(ev);
+        });
+      });
+      return this.eventosNaFaixa(this.state.faixa, base);
+    },
+
+    async gerarRelatorioPdf() {
+      if (this._gerandoPdf) return;
+      const J = window.jspdf && window.jspdf.jsPDF;
+      if (!J) { alert("Gerador de PDF indisponível nesta página. Atualize (Ctrl+F5)."); return; }
+      const btn = document.getElementById("antc-pdf-btn");
+      const rotBtn = btn ? btn.innerHTML : "";
+      const aviso = (t) => { if (btn) btn.textContent = t; };
+      this._gerandoPdf = true;
+      if (btn) btn.disabled = true;
+      try {
+        const hoje = hojeIso();
+        const mesHoje = hoje.slice(0, 7);
+        const meses = mesesDoPeriodo("2025-01-01", hoje);
+        // 12 meses fechados antes do mês atual (base da projeção).
+        const [yh, mh] = mesHoje.split("-").map(Number);
+        const fimProj = new Date(Date.UTC(yh, mh - 1, 0));
+        const iniProj = new Date(Date.UTC(fimProj.getUTCFullYear(), fimProj.getUTCMonth() - 11, 1));
+        const isoD = (d) => d.toISOString().slice(0, 10);
+        const projDe = isoD(iniProj);
+        const projAte = isoD(fimProj);
+        mesesDoPeriodo(projDe, projAte).forEach((m) => { if (meses.indexOf(m) < 0) meses.push(m); });
+        let lidos = 0;
+        for (const m of meses) {
+          aviso(`Lendo ${++lidos} de ${meses.length} mês(es)…`);
+          try { await this.lerMes(m, false); } catch (e) { this._cache[m] = this._cache[m] || { eventos: [], atualizadoEm: "", vazio: true }; }
+        }
+        // Origem (financiamento × recursos próprios) pelo Registro.
+        let mapa = null;
+        const R = window.RegistroApp;
+        if (R && typeof R.origemPorTitulo === "function") {
+          let o = R.origemPorTitulo();
+          if ((!o.temRegistro || !o.temPosicao) && typeof R.garantirDados === "function") {
+            aviso("Lendo o Registro…");
+            try { await R.garantirDados(); } catch (e) {}
+            o = R.origemPorTitulo();
+          }
+          if (o.temRegistro && o.temPosicao) mapa = o.mapa;
+        }
+        aviso("Montando o PDF…");
+
+        const somar = (lista) => {
+          const t = { vf: 0, vp: 0, pago: 0, n: 0, np: 0, fin: 0, prop: 0, conf: 0, tits: new Set() };
+          lista.forEach((e) => {
+            const vf = Number(e.vf) || 0, vp = Number(e.vp) || 0, pago = Number(e.pago) || 0;
+            t.vf += vf; t.vp += vp; t.pago += pago; t.n += 1; t.np += Number(e.np) || 0;
+            t.tits.add(String(e.tit || ""));
+            const org = mapa ? this.origemDe(e, mapa) : "prop";
+            t[org] += pago;
+          });
+          t.juros = t.vf - t.vp;
+          t.comercial = t.vp - t.pago;
+          return t;
+        };
+        const ano25 = somar(this.eventosRelatorio("2025-01-01", "2025-12-31"));
+        const ano26 = somar(this.eventosRelatorio("2026-01-01", hoje));
+        const base12 = somar(this.eventosRelatorio(projDe, projAte));
+        const porMes = meses.filter((m) => m >= "2025-01" && m <= mesHoje).sort().map((m) => {
+          const [y, mm] = m.split("-").map(Number);
+          const fim = isoD(new Date(Date.UTC(y, mm, 0)));
+          return { m, t: somar(this.eventosRelatorio(m + "-01", fim > hoje ? hoje : fim)) };
+        });
+
+        const doc = new J({ orientation: "landscape", unit: "mm", format: "a4" });
+        const W = 297, H = 210, M = 12;
+        const VERDE = [16, 84, 54], VERDE2 = [27, 130, 83], LARANJA = [243, 112, 33], CINZA = [100, 116, 139], TXT = [28, 46, 36];
+        const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const mi = (v) => "R$ " + ((Number(v) || 0) / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " Mi";
+        const pc = (a, b) => (b ? ((a / b) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%" : "-");
+        const nomesEmp = this.state.empresas.length ? this.state.empresas.map((id) => this._empresas[id] || id).join(", ") : "Todas as empresas";
+        const nomesCc = this.state.ccs.length ? this.state.ccs.map((id) => id + " " + ((this._ccs[id] && this._ccs[id].nome) || "")).join(", ") : "Todos os centros de custo";
+        const faixaTxt = this.state.faixa === "31+" ? "31 dias ou mais" : (this.state.faixa === "ate30" ? "Até 30 dias" : "Todas as antecedências");
+        const MESN = (m) => MESES_NOME[Number(m.slice(5, 7)) - 1] + "/" + m.slice(2, 4);
+        const cabecalho = (titulo) => {
+          doc.setFillColor(...VERDE); doc.rect(0, 0, W, 16, "F");
+          doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+          doc.text(titulo, M, 10.5);
+          doc.setFont("helvetica", "normal"); doc.setFontSize(8);
+          doc.text("Moura Leite · gerado em " + dataBr(hoje), W - M, 10.5, { align: "right" });
+          doc.setTextColor(...CINZA); doc.setFontSize(7.5);
+          const filtro = doc.splitTextToSize(`Empresas: ${nomesEmp}  ·  Centros de custo: ${nomesCc}  ·  Antecedência: ${faixaTxt}  ·  Só contratos de venda (CT)`, W - 2 * M);
+          doc.text(filtro.slice(0, 2), M, 21);
+        };
+
+        // ---- Página 1: grandes números ----
+        cabecalho("Relatório de Antecipações");
+        const colunas = [
+          { tit: "2025 · realizado", sub: "jan a dez/2025", t: ano25, f: 1 },
+          { tit: "2026 · realizado", sub: "jan/2026 até " + dataBr(hoje), t: ano26, f: 1 },
+          { tit: "2027 · projeção", sub: "ritmo dos 12 meses fechados (" + MESN(projDe.slice(0, 7)) + " a " + MESN(projAte.slice(0, 7)) + ")", t: base12, f: 1 }
+        ];
+        const cw = (W - 2 * M - 2 * 6) / 3;
+        colunas.forEach((c, i) => {
+          const x = M + i * (cw + 6), y = 28;
+          const t = c.t;
+          doc.setDrawColor(226, 232, 240); doc.setFillColor(i === 2 ? 255 : 255, i === 2 ? 247 : 255, i === 2 ? 237 : 255);
+          doc.roundedRect(x, y, cw, 98, 2, 2, "FD");
+          doc.setTextColor(...(i === 2 ? LARANJA : VERDE)); doc.setFont("helvetica", "bold"); doc.setFontSize(11);
+          doc.text(c.tit, x + 5, y + 8);
+          doc.setTextColor(...CINZA); doc.setFont("helvetica", "normal"); doc.setFontSize(7);
+          doc.text(c.sub, x + 5, y + 12.5);
+          doc.setTextColor(...TXT); doc.setFont("helvetica", "bold"); doc.setFontSize(19);
+          doc.text(mi(t.pago), x + 5, y + 24);
+          doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...CINZA);
+          doc.text("Antecipação recebida (líquida)", x + 5, y + 28.5);
+          const linhas = [
+            ["Receita de venda de lotes antecipada (VF)", t.vf, false],
+            ["(-) Desconto de juros contratuais", -t.juros, false],
+            ["(=) Valor sem juros (VP)", t.vp, true],
+            ["(-) Desconto comercial", -t.comercial, false],
+            ["(=) Recebido líquido", t.pago, true]
+          ];
+          let yy = y + 37;
+          linhas.forEach(([rot, v, forte]) => {
+            doc.setFont("helvetica", forte ? "bold" : "normal"); doc.setFontSize(8); doc.setTextColor(...TXT);
+            doc.text(rot, x + 5, yy);
+            doc.text(brl(v), x + cw - 5, yy, { align: "right" });
+            if (forte) { doc.setDrawColor(226, 232, 240); doc.line(x + 5, yy - 3.6, x + cw - 5, yy - 3.6); }
+            yy += 5.6;
+          });
+          // barra financiamento × recursos próprios
+          yy += 2;
+          const tot = t.fin + t.prop + t.conf;
+          doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(...TXT);
+          doc.text("Origem do recebido", x + 5, yy);
+          yy += 2.5;
+          const bw = cw - 10;
+          let bx = x + 5;
+          [["fin", LARANJA], ["prop", VERDE2], ["conf", [148, 163, 184]]].forEach(([k, cor]) => {
+            const w = tot ? (t[k] / tot) * bw : 0;
+            if (w > 0.2) { doc.setFillColor(...cor); doc.rect(bx, yy, w, 4, "F"); bx += w; }
+          });
+          if (!tot) { doc.setFillColor(241, 245, 249); doc.rect(x + 5, yy, bw, 4, "F"); }
+          yy += 9;
+          [["Financiamento", t.fin, LARANJA], ["Recursos próprios", t.prop, VERDE2]].concat(t.conf > 0.009 ? [["Conferir", t.conf, [148, 163, 184]]] : []).forEach(([rot, v, cor]) => {
+            doc.setFillColor(...cor); doc.rect(x + 5, yy - 2.6, 2.6, 2.6, "F");
+            doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...TXT);
+            doc.text(rot + "  " + pc(v, tot), x + 9.5, yy);
+            doc.text(brl(v), x + cw - 5, yy, { align: "right" });
+            yy += 5;
+          });
+          doc.setTextColor(...CINZA); doc.setFontSize(7);
+          doc.text(`${t.n.toLocaleString("pt-BR")} antecipações · ${t.tits.size.toLocaleString("pt-BR")} títulos · ${t.np.toLocaleString("pt-BR")} parcelas`, x + 5, y + 94);
+        });
+        doc.setTextColor(...CINZA); doc.setFont("helvetica", "normal"); doc.setFontSize(7);
+        const notas = [
+          "Receita de venda de lotes antecipada (VF) = valor de face das parcelas pagas antes do vencimento. Desconto de juros contratuais = VF - valor sem juros (VP). Desconto comercial = VP - valor recebido.",
+          "Origem: Financiamento = lote quitado com financiamento na mesma data da antecipação (até " + this.DIAS_QUITACAO + " dias), pelo Registro e pela Posição de estoque; o restante é recurso próprio." + (mapa ? "" : " O Registro não estava disponível: tudo aparece como recurso próprio."),
+          "Projeção 2027: repete o total dos últimos 12 meses fechados (" + dataBr(projDe) + " a " + dataBr(projAte) + "), sem crescimento nem sazonalidade. 2026 é parcial (até " + dataBr(hoje) + ")."
+        ];
+        let yn = 134;
+        notas.forEach((n) => { const l = doc.splitTextToSize(n, W - 2 * M); doc.text(l, M, yn); yn += l.length * 3.4 + 1; });
+
+        // Gráfico mensal (recebido, financiamento × recursos próprios)
+        const gx = M, gy = yn + 4, gw = W - 2 * M, gh = H - gy - 14;
+        doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...VERDE);
+        doc.text("Recebido por mês", gx, gy);
+        const maxV = Math.max(1, ...porMes.map((x) => x.t.pago));
+        const slot = gw / Math.max(1, porMes.length);
+        const base = gy + gh;
+        porMes.forEach((x, i) => {
+          const bx2 = gx + i * slot + slot * 0.15, bw2 = slot * 0.7;
+          let topo = base;
+          [["conf", [148, 163, 184]], ["fin", LARANJA], ["prop", VERDE2]].forEach(([k, cor]) => {
+            const h = (x.t[k] / maxV) * (gh - 8);
+            if (h > 0.1) { doc.setFillColor(...cor); doc.rect(bx2, topo - h, bw2, h, "F"); topo -= h; }
+          });
+          doc.setFont("helvetica", "normal"); doc.setFontSize(5.8); doc.setTextColor(...TXT);
+          if (x.t.pago) doc.text(((x.t.pago) / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2, minimumFractionDigits: 2 }), bx2 + bw2 / 2, topo - 1, { align: "center" });
+          doc.setTextColor(...CINZA);
+          doc.text(MESN(x.m), bx2 + bw2 / 2, base + 3.5, { align: "center" });
+        });
+        doc.setDrawColor(203, 213, 225); doc.line(gx, base, gx + gw, base);
+        doc.setFontSize(6.5); doc.setTextColor(...CINZA);
+        doc.text("valores em R$ milhões · laranja = financiamento · verde = recursos próprios", gx + gw, gy, { align: "right" });
+
+        // ---- Página 2: mês a mês ----
+        doc.addPage();
+        cabecalho("Antecipações mês a mês");
+        const corpo = porMes.map((x) => [MESN(x.m), x.t.n.toLocaleString("pt-BR"), brl(x.t.vf), brl(x.t.juros), brl(x.t.vp), brl(x.t.comercial), brl(x.t.pago), brl(x.t.fin), brl(x.t.prop), pc(x.t.fin, x.t.fin + x.t.prop + x.t.conf)]);
+        const linhaTot = (rot, t) => [rot, t.n.toLocaleString("pt-BR"), brl(t.vf), brl(t.juros), brl(t.vp), brl(t.comercial), brl(t.pago), brl(t.fin), brl(t.prop), pc(t.fin, t.fin + t.prop + t.conf)];
+        if (typeof doc.autoTable === "function") {
+          doc.autoTable({
+            startY: 28,
+            margin: { left: M, right: M },
+            head: [["Mês", "Antecip.", "Receita venda (VF)", "Juros contratuais", "Sem juros (VP)", "Desc. comercial", "Recebido líquido", "Financiamento", "Rec. próprios", "% financ."]],
+            body: corpo,
+            foot: [linhaTot("Total 2025", ano25), linhaTot("Total 2026", ano26), linhaTot("Projeção 2027", base12)],
+            styles: { font: "helvetica", fontSize: 7.5, cellPadding: 1.4, textColor: TXT, halign: "right" },
+            columnStyles: { 0: { halign: "left" } },
+            headStyles: { fillColor: VERDE2, textColor: 255, fontStyle: "bold", halign: "right" },
+            footStyles: { fillColor: VERDE, textColor: 255, fontStyle: "bold" },
+            alternateRowStyles: { fillColor: [247, 250, 248] },
+            showFoot: "lastPage"
+          });
+        }
+        const n = doc.getNumberOfPages();
+        for (let p = 1; p <= n; p++) {
+          doc.setPage(p); doc.setFontSize(7); doc.setTextColor(...CINZA);
+          doc.text(`Página ${p} de ${n}`, W - M, H - 5, { align: "right" });
+          doc.text("Fonte: base de antecipações do Integra (Sienge, contratos CT).", M, H - 5);
+        }
+        doc.save(`relatorio_antecipacoes_${hoje}.pdf`);
+      } catch (e) {
+        console.error("[Antecipações] relatório PDF:", e);
+        alert("Não consegui gerar o relatório: " + ((e && e.message) || e));
+      } finally {
+        this._gerandoPdf = false;
+        if (btn) { btn.disabled = false; btn.innerHTML = rotBtn; }
+        if (window.lucide && lucide.createIcons) lucide.createIcons();
+      }
     },
 
     exportar() {
