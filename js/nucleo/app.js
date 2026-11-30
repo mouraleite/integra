@@ -5418,6 +5418,8 @@ async function processSuccessfulLogin(loggedUser) {
     const cadastro = await window.crmEscolherCadastroDaConta(loggedUser);
     const validatedUser = validateAndLoadCrmUser(cadastro ? Object.assign({}, loggedUser, { email: cadastro.email }) : loggedUser);
     if (cadastro) validatedUser._emailConta = String(loggedUser.email || "").toLowerCase();
+    // Login compartilhado: o token do banco foi pedido antes da escolha; pede de novo já com o cadastro escolhido.
+    if (cadastro && typeof window.sbLimparToken === "function") window.sbLimparToken();
     AppState.currentUser = validatedUser;
     try {
       if (typeof window.downloadBackOfficePermsFromFirebase === "function") {

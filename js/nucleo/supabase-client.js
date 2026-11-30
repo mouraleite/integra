@@ -54,7 +54,14 @@ async function pedirToken() {
   // Login compartilhado (uma conta Microsoft para vários usuários): o servidor usa o usuário escolhido na sessão.
   const sessao = typeof auth.getCurrentUser === "function" ? auth.getCurrentUser() : null;
   const headers = { "X-Integra-Token": tokenMicrosoft };
-  if (sessao && sessao.email) headers["X-Integra-Usuario"] = String(sessao.email).toLowerCase();
+  // A sessão guarda o e-mail da conta compartilhada; quem foi escolhido em "Quem está acessando?" fica à parte.
+  let escolhido = "";
+  try {
+    const salvo = JSON.parse(sessionStorage.getItem("crm_cadastro_da_conta") || "null");
+    escolhido = String((window._crmCadastroEscolhido && window._crmCadastroEscolhido.email) || (salvo && salvo.email) || "");
+  } catch (e) {}
+  const usuarioHeader = escolhido || (sessao && sessao.email) || "";
+  if (usuarioHeader) headers["X-Integra-Usuario"] = String(usuarioHeader).toLowerCase();
   const r = await fetch("/api/supabase-token", { method: "POST", headers, cache: "no-store" });
   if (!r.ok) {
     console.warn("[supabase] token recusado: " + r.status);
