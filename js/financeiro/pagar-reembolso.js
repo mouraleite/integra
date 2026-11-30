@@ -348,7 +348,13 @@ const PagarReembolsoApp = {
   async completarUnidades(itens) {
     const CJ = window.CustasJudiciaisApp;
     const fc = this.fb();
-    await Promise.all(itens.map(async (item) => {
+    await Promise.all(itens.map((item) => this.completarUnidade(item, CJ, fc).catch((e) => {
+      console.warn("[Pagar reembolso] item " + item.id + " sem unidade/cliente completos:", e && e.message);
+    })));
+  },
+
+  async completarUnidade(item, CJ, fc) {
+    {
       const cc = item.costCenterId;
       const gravada = CJ && typeof CJ.limparUnidade === "function" ? CJ.limparUnidade(item.unitName, cc) : String(item.unitName || "").replace(/^carregando\b/i, "").trim();
       let nome = gravada;
@@ -373,7 +379,7 @@ const PagarReembolsoApp = {
       try {
         await fc.gravar(item.id, patch, { merge: true });
       } catch (e) {}
-    }));
+    }
   },
 
   pintar() {
@@ -735,14 +741,20 @@ const PagarReembolsoApp = {
       const achou = ((direto && direto.results) || []).find((u) => this.foldUnit(u.name) === alvo || this.foldUnit(u.commercialName) === alvo);
       if (achou) return achou;
     } catch (e) {}
+    /* 30/11/2026: um 400 do Sienge aqui (centro de custo sem unidades na API) derrubava a tela inteira com
+       "Não consegui ler os reembolsos". Agora só esse item fica com o nome de unidade que já tinha. */
     let offset = 0;
-    for (let g = 0; g < 15; g++) {
-      const data = await this.get("/units?limit=200&offset=" + offset + "&enterpriseId=" + encodeURIComponent(ccId) + "&additionalData=NONE");
-      const list = (data && data.results) || [];
-      const hit = list.find((u) => this.foldUnit(u.name) === alvo || this.foldUnit(u.commercialName) === alvo);
-      if (hit) return hit;
-      if (list.length < 200) break;
-      offset += list.length;
+    try {
+      for (let g = 0; g < 15; g++) {
+        const data = await this.get("/units?limit=200&offset=" + offset + "&enterpriseId=" + encodeURIComponent(ccId) + "&additionalData=NONE");
+        const list = (data && data.results) || [];
+        const hit = list.find((u) => this.foldUnit(u.name) === alvo || this.foldUnit(u.commercialName) === alvo);
+        if (hit) return hit;
+        if (list.length < 200) break;
+        offset += list.length;
+      }
+    } catch (e) {
+      console.warn("[Pagar reembolso] unidade do centro " + ccId + " não lida:", e && e.message);
     }
     return null;
   },
