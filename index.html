@@ -1424,8 +1424,17 @@
             <li data-tab="indexadores" data-module="sub_cfg_apoio_indexadores_acessar">
               <a onclick="switchTab('indexadores', 'Indexadores')">Indexadores</a>
             </li>
+            <li data-tab="indices-mercado" data-module="sub_cfg_apoio_indices_mercado_acessar">
+              <a onclick="switchTab('indices-mercado', 'Índices de mercado')">Índices de mercado</a>
+            </li>
             <li data-tab="orion-premissas" data-module="sub_cfg_apoio_premissas_viabilidade_acessar">
               <a onclick="switchTab('orion-premissas', 'Premissas da viabilidade')">Premissas da viabilidade</a>
+            </li>
+            <li data-tab="orion-fechamento" data-module="sub_cfg_apoio_fechamento_meses_acessar">
+              <a onclick="switchTab('orion-fechamento', 'Fechamento de meses')">Fechamento de meses</a>
+            </li>
+            <li data-tab="orion-departamentos" data-module="sub_cfg_apoio_departamentos_orcamento_acessar">
+              <a onclick="switchTab('orion-departamentos', 'Departamentos do orçamento')">Departamentos do orçamento</a>
             </li>
             <li data-tab="motivos-cancelamento" data-module="sub_cfg_apoio_motivos_cancelamento_acessar">
               <a onclick="switchTab('motivos-cancelamento', 'Motivos de cancelamento')">Motivos de cancelamento</a>
@@ -3819,6 +3828,21 @@ Promitente comprador(a)</textarea>
 
       <section id="tab-orion-premissas" class="tab-pane" style="display: none;">
         <div id="orion-premissas-root" style="padding: 16px;"></div>
+      </section>
+
+      <!-- TAB: ÍNDICES DE MERCADO (vindo do ML Órion) -->
+      <section id="tab-indices-mercado" class="tab-pane" style="display: none;">
+        <div id="indices-mercado-root" style="padding: 16px;"></div>
+      </section>
+
+      <!-- TAB: FECHAMENTO DE MESES (vindo do ML Órion) -->
+      <section id="tab-orion-fechamento" class="tab-pane" style="display: none;">
+        <div id="orion-fechamento-root" style="padding: 16px;"></div>
+      </section>
+
+      <!-- TAB: DEPARTAMENTOS DO ORÇAMENTO (vindo do ML Órion) -->
+      <section id="tab-orion-departamentos" class="tab-pane" style="display: none;">
+        <div id="orion-departamentos-root" style="padding: 16px;"></div>
       </section>
 
       <section id="tab-projetos-landbank" class="tab-pane" style="display: none;">
@@ -9013,6 +9037,12 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-store.js?v=4f40e3791a"></script>
   <script defer src="js/orcamento/orion-premissas-calc.js?v=5af7f1cc89"></script>
   <script defer src="js/orcamento/orion-premissas.js?v=9e6719fdd0"></script>
+  <script defer src="js/orcamento/indices-mercado.js?v=cfg1"></script>
+  <script defer src="js/orcamento/orion-filtros.js?v=cfg1"></script>
+  <script defer src="js/orcamento/orion-orcamento-calc.js?v=cfg1"></script>
+  <script defer src="js/orcamento/orion-fechamento.js?v=cfg1"></script>
+  <script defer src="js/orcamento/orion-departamentos.js?v=cfg1"></script>
+  <script defer src="js/orcamento/orion-departamentos-ui.js?v=cfg1"></script>
   <script defer src="js/orcamento/orion-viabilidade-calc.js?v=7a1d19d4a6"></script>
   <script defer src="js/orcamento/orion-viabilidades.js?v=77698037f5"></script>
   <script defer src="js/orcamento/orion-viabilidade-edicao.js?v=eaebbfb3d1"></script>
