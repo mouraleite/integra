@@ -40516,19 +40516,32 @@ window.filaDocPhoto = function(data) {
   return photos.length ? photos[0].url : "";
 };
 
+/* Uma vistoria/foto só vale para o cliente se a chave for o lote (centro de custo + unidade: lote revendido mantém a
+   casa do dono anterior) ou se a vistoria for do mesmo cliente. Título, contrato interno e código do cliente são
+   sequências diferentes do Sienge e os números coincidem: a busca de clientes mostrava a construção de outra pessoa
+   ("Casa pronta sem acabamento" no 17062, que não tem vistoria) (30/11/2026). */
+window.filaSignalDoCliente = function(doc, chave, client) {
+  if (!doc) return false;
+  if (String(chave || "").indexOf("unit:") === 0) return true;
+  const dc = String(doc.customerId || doc.customer_id || "").trim();
+  const cc = String((client && client.customerId) || "").trim();
+  return !dc || !cc || dc === cc;
+};
+
 window.filaLookupSignals = function(client) {
   const idx = window._filaSignals;
   const keys = window.filaClientSignalKeys(client);
   let pending = null;
   let construction = null;
   let vazio = null;
+  const ok = (doc, k) => window.filaSignalDoCliente(doc, k, client);
   keys.forEach((k) => {
     if (!idx) return;
-    if (!pending && idx.pending && idx.pending[k]) pending = idx.pending[k];
+    if (!pending && idx.pending && idx.pending[k] && ok(idx.pending[k], k)) pending = idx.pending[k];
     const built = idx.construction && idx.construction[k];
-    if (built && (!construction || String(built.date || built.createdAt || "") > String(construction.date || construction.createdAt || ""))) construction = built;
+    if (built && ok(built, k) && (!construction || String(built.date || built.createdAt || "") > String(construction.date || construction.createdAt || ""))) construction = built;
     const empty = idx.vazio && idx.vazio[k];
-    if (empty && (!vazio || String(empty.date || empty.createdAt || "") > String(vazio.date || vazio.createdAt || ""))) vazio = empty;
+    if (empty && ok(empty, k) && (!vazio || String(empty.date || empty.createdAt || "") > String(vazio.date || vazio.createdAt || ""))) vazio = empty;
   });
   return { pending: pending, construction: construction, vazio: vazio, ready: !!(idx && idx.ready) };
 };
@@ -40588,9 +40601,10 @@ window.relCollectAlbum = function(client) {
   keys.forEach((k) => {
     (idx.albums.byKey[k] || []).forEach((i) => {
       if (seen.has(i)) return;
-      seen.add(i);
       const doc = idx.albums.docs[i];
-      if (doc) docs.push(doc);
+      if (!doc || !window.filaSignalDoCliente(doc, k, client)) return;
+      seen.add(i);
+      docs.push(doc);
     });
   });
   const vistorias = docs.filter((d) => d._collection === "vistorias");
