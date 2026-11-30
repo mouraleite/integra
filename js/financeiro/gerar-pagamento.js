@@ -3450,6 +3450,15 @@ const GerarPagamentoApp = {
     try { token = localStorage.getItem(this.ROBO_TOKEN_KEY) || ""; } catch (e) {}
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       if (!token) token = await this.roboParear();
+      if (!token && this._roboDesatualizado) {
+        this._roboDesatualizado = false;
+        const confirmar = (m) => (typeof window.mouraConfirm === "function" ? window.mouraConfirm(m) : Promise.resolve(confirm(m)));
+        const atualizar = await confirmar("O robô do Sienge deste computador está desatualizado: ele ainda não reconhece o endereço novo do Integra.\n\nClique em OK para baixar a atualização. Depois abra o arquivo \"Ligar robo do Sienge\" que foi baixado e, quando aparecer LIGADO, tente de novo.\n\nCancelar = colar o código do robô manualmente.");
+        if (atualizar) {
+          this.baixarInstaladorRobo();
+          return { ok: false, cancelado: true, erro: "Abra o arquivo \"Ligar robo do Sienge\" que foi baixado para atualizar o robô e tente de novo." };
+        }
+      }
       if (!token) {
         token = String(prompt("Cole o código do robô do Sienge (fica no arquivo robo-token.txt da pasta robo-sienge deste computador):") || "").trim();
         if (!token) return { ok: false, cancelado: true, erro: "Código do robô não informado." };
@@ -3477,6 +3486,8 @@ const GerarPagamentoApp = {
   async roboParear() {
     try {
       const resp = await fetch(this.ROBO_URL + "/parear", { method: "GET" });
+      // 403 = o robô está ligado, mas é de antes do endereço novo do Integra (só aceitava crm-gestao). Precisa atualizar.
+      if (resp.status === 403) this._roboDesatualizado = true;
       if (!resp.ok) return "";
       const r = await resp.json();
       const token = r && r.ok ? String(r.token || "") : "";
