@@ -537,11 +537,13 @@ body {
   grid-row: 1;
 }
 
+/* Colunas de largura fixa: o botão do relatório troca o texto (girando, "Montando a fila…") e, com max-content,
+   a coluna mudava de tamanho e arrastava o Ocultar Webro junto (30/11/2026). */
 .zeropaid-toolbar-actions {
   grid-column: 2;
   grid-row: 1 / 3;
   display: grid;
-  grid-template-columns: max-content max-content max-content;
+  grid-template-columns: 264px 190px 170px;
   gap: 8px;
   align-items: start;
 }
@@ -549,6 +551,9 @@ body {
 .zeropaid-toolbar-actions .fila-align-btn,
 .zeropaid-toolbar-actions .webro-hide-toggle {
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tag-boleto-webro {

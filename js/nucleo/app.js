@@ -61272,9 +61272,7 @@ window.gerarMapaZeropaidPDF = async function() {
         if (window.lucide) window.lucide.createIcons();
     };
     if (btn) {
-        const lockedWidth = Math.max(btn.offsetWidth, 188);
-        btn.style.minWidth = lockedWidth + "px";
-        btn.style.width = lockedWidth + "px";
+        // Largura fixa vem do CSS (.zeropaid-toolbar-actions); aqui só troca o conteúdo.
         btn.innerHTML = `<span style="width:16px;height:16px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span>`;
         btn.disabled = true;
     }

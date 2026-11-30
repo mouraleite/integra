@@ -479,17 +479,26 @@ const SocietarioApp = {
     return { ids: novas, desde: anteriores[anteriores.length - 1] };
   },
 
+  /** Lista de seleção única (padrão MlSelectUnico): "Atual" e uma posição por mês, a mais recente primeiro. */
   posicoesHtml() {
     const meses = Object.keys(this.posicoes).sort().reverse();
-    const chip = (ym, rot, titulo) => {
-      const on = this.verPosicao === ym;
-      return `<button type="button" onclick="SocietarioApp.verPos('${ym}')" title="${this.esc(titulo)}" style="height:30px;padding:0 12px;border-radius:99px;border:1px solid ${on ? "#105436" : "#cfe3d7"};background:${on ? "#105436" : "#fff"};color:${on ? "#fff" : "#105436"};font-weight:700;font-size:0.75rem;cursor:pointer;white-space:nowrap;">${this.esc(rot)}</button>`;
-    };
-    return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-right:auto;">
-      <span style="font-size:0.7rem;font-weight:700;color:#6d8c7c;text-transform:uppercase;">Posição</span>
-      ${chip("", "Atual", "Organograma de hoje (editável)")}
-      ${meses.map((ym) => chip(ym, "Posição em " + this.rotuloPosicao(ym), ym === this.mesAtual() ? "Mês em andamento: acompanha as alterações até o fim do mês" : "Retrato salvo no fim do mês (só leitura)")).join("")}
-    </div>`;
+    const itens = [{ id: "__atual", label: "Atual (editável)" }].concat(meses.map((ym) => ({
+      id: ym,
+      label: "Posição em " + this.rotuloPosicao(ym) + (ym === this.mesAtual() ? " (mês em andamento)" : "")
+    })));
+    const sel = this.verPosicao || "__atual";
+    if (window.MlSelectUnico) {
+      return `<div style="margin-right:auto;">${MlSelectUnico.html({ id: "soc-posicao", label: "Posição", items: itens, selectedId: sel, semId: true, largura: "300px" })}</div>`;
+    }
+    return `<label style="margin-right:auto;display:flex;flex-direction:column;gap:4px;font-size:0.7rem;font-weight:700;color:#6d8c7c;">POSIÇÃO
+      <select onchange="SocietarioApp.verPos(this.value === '__atual' ? '' : this.value)" style="height:36px;min-width:300px;border:1px solid #cfe3d7;border-radius:8px;padding:0 10px;font-weight:600;color:#105436;">
+        ${itens.map((i) => `<option value="${i.id}"${i.id === sel ? " selected" : ""}>${this.esc(i.label)}</option>`).join("")}
+      </select></label>`;
+  },
+
+  bindPosicoes() {
+    if (!window.MlSelectUnico || !document.getElementById("soc-posicao")) return;
+    MlSelectUnico.bind("soc-posicao", { onSelect: (v) => this.verPos(!v || v === "__atual" ? "" : v) });
   },
 
   async load() {
@@ -2383,6 +2392,7 @@ const SocietarioApp = {
       ${this.entityModalHtml()}
       ${this.linkModalHtml()}`;
     if (window.lucide) lucide.createIcons();
+    this.bindPosicoes();
     requestAnimationFrame(() => {
       const w = document.getElementById("soc-canvas-wrap");
       if (w) {
