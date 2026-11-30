@@ -61293,6 +61293,7 @@ window.gerarMapaZeropaidPDF = async function() {
         const all = zeroList.concat(webroList);
         const mergeSaleIntoClient = (c, saleObj) => {
             if (!saleObj) return;
+            c._contratoLido = true;
             if (!c.saleDate && (saleObj.saleDate || saleObj.contractDate)) c.saleDate = saleObj.saleDate || saleObj.contractDate;
             const bid = window.extractSaleBrokerId(saleObj);
             if (bid) c.brokerId = bid;
@@ -61303,15 +61304,20 @@ window.gerarMapaZeropaidPDF = async function() {
 
         const needFetch = all.filter(c => c && c.customerId && (!c.saleDate || (!c.brokerId && !c.brokerName)));
         const fetchIds = [...new Set(needFetch.map(c => c.customerId))];
-        const limiteBusca = Date.now() + 25000;
+        // Antes o limite era 25 s: com a entrada Webro (~100 clientes) metade ficava sem contrato lido e aparecia como
+        // "sem corretor" e "S/ data" (30/11/2026). Agora lê todos (até 3 min), mostrando o andamento no botão.
+        const limiteBusca = Date.now() + 180000;
+        const lidos = new Set();
         if (fetchIds.length && typeof SiengeApiService !== "undefined" && typeof SiengeApiService.getSales === "function") {
-            const batchSize = 6;
+            const batchSize = 8;
             for (let i = 0; i < fetchIds.length; i += batchSize) {
                 if (Date.now() > limiteBusca) break;
+                if (btn) btn.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> Contratos ${Math.min(i + batchSize, fetchIds.length)}/${fetchIds.length}`;
                 const batch = fetchIds.slice(i, i + batchSize);
                 await Promise.all(batch.map(async (custId) => {
                     try {
-                        const sales = await comPrazo(SiengeApiService.getSales(custId), 8000);
+                        const sales = await comPrazo(SiengeApiService.getSales(custId), 12000);
+                        lidos.add(String(custId));
                         if (!window.AppState.sales) window.AppState.sales = [];
                         sales.forEach(s => {
                             const idx = window.AppState.sales.findIndex(xs => String(xs.id) === String(s.id));
@@ -61506,10 +61512,11 @@ window.gerarMapaZeropaidPDF = async function() {
         const ccIdOf = (c) => (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "N/D";
         const empRows = capRows(combine(ccIdOf, c => ({ id: ccIdOf(c), name: empLabel(c.costCenterId) })), 10, "OUTROS EMPREENDIMENTOS");
         const brokerRows = capRows(combine(
-            c => c.brokerId ? `id:${c.brokerId}` : (c.brokerName ? `n:${String(c.brokerName).trim().toUpperCase()}` : "sem"),
+            // "Sem corretor" só quando o contrato foi lido no Sienge e não tem corretor; se não deu para ler, fica separado.
+            c => c.brokerId ? `id:${c.brokerId}` : (c.brokerName ? `n:${String(c.brokerName).trim().toUpperCase()}` : (c._contratoLido ? "sem" : "naolido")),
             c => ({
                 id: c.brokerId || "",
-                name: c.brokerName ? String(c.brokerName).trim().toUpperCase() : (c.brokerId ? `CREDOR ${c.brokerId}` : "SEM CORRETOR NO CONTRATO"),
+                name: c.brokerName ? String(c.brokerName).trim().toUpperCase() : (c.brokerId ? `CREDOR ${c.brokerId}` : (c._contratoLido ? "SEM CORRETOR NO CONTRATO" : "CONTRATO NÃO LIDO NO SIENGE")),
                 isOther: !c.brokerId && !c.brokerName
             })
         ), 10, "OUTROS CORRETORES");
@@ -61725,10 +61732,19 @@ window.gerarMapaZeropaidPDF = async function() {
                 const titulos = zeroList.filter(c => ccIdOf(c) === row.key).map(c => risco(c, "z"))
                     .concat(webroList.filter(c => ccIdOf(c) === row.key).map(c => risco(c, "w")));
                 titulos.forEach(t => { t.dias = t.cancela ? diasAte(t.cancela) : null; });
-                titulos.sort((a, b) => (a.dias == null ? 1e9 : a.dias) - (b.dias == null ? 1e9 : b.dias) || (Number(b.c.maxDaysDelay) || 0) - (Number(a.c.maxDaysDelay) || 0));
+                // Ordem pedida (30/11/2026): maior atraso primeiro; empate, distrato mais próximo.
+                titulos.sort((a, b) => (Number(b.c.maxDaysDelay) || 0) - (Number(a.c.maxDaysDelay) || 0) || (a.dias == null ? 1e9 : a.dias) - (b.dias == null ? 1e9 : b.dias));
                 const cfg = titulos.length ? cfgSusp(titulos[0].c) : {};
+                // Por competência: mês do distrato/suspensão previsto ("Já" = prazo vencido ou suspender já).
+                const comp = {};
+                titulos.forEach(t => {
+                    if (t.subj || t.dias == null) return;
+                    const k = t.dias <= 0 ? "0000-00" : String(t.cancela).slice(0, 7);
+                    const x = comp[k] = comp[k] || { k, dist: 0, susp: 0 };
+                    if (t.susp) x.susp += 1; else x.dist += 1;
+                });
                 return {
-                    row, titulos, cfg,
+                    row, titulos, cfg, comp: Object.values(comp).sort((a, b) => a.k.localeCompare(b.k)),
                     valor: titulos.reduce((s, t) => s + clientValue(t.c), 0),
                     nSusp: titulos.filter(t => t.susp).length,
                     nSuspJa: titulos.filter(t => t.susp && t.dias != null && t.dias <= 0).length,
@@ -61745,23 +61761,26 @@ window.gerarMapaZeropaidPDF = async function() {
             const fundoDias = (d) => d == null ? "transparent" : (d <= 0 ? "#fee2e2" : (d <= 15 ? "#ffedd5" : (d <= 30 ? "#fef9c3" : "transparent")));
             const celNex = (t) => {
                 if (t.subj) return `<span style="color:#64748b;">Sub judice</span>`;
-                if (t.susp) return `<span style="color:#c2410c;font-weight:800;">Suspensiva</span>`;
+                if (t.susp) return `<span style="color:#c2410c;font-weight:800;">Cláusula</span>`;
                 if (t.nex === "entregue") return `<span style="color:#105436;font-weight:800;">Entr. ${fmtDm(t.nexData)}</span>`;
                 if (t.nex === "enviada") return `<span style="color:#1d4ed8;font-weight:700;">Env. ${fmtDm(t.nexData)}</span>`;
                 return `<span style="color:#94a3b8;">Sem NEX</span>`;
             };
             const celDistrato = (t) => {
                 if (t.subj || t.dias == null) return `<span style="color:#94a3b8;">—</span>`;
-                const txt = t.dias <= 0 ? (t.susp ? "Suspender já" : "Prazo vencido") : `${t.estimado ? "≈" : ""}${fmtDm(t.cancela)} · ${t.dias}d`;
+                // Cláusula suspensiva ainda dentro do prazo: mostra a data em que poderá ser suspenso.
+                const txt = t.dias <= 0 ? (t.susp ? "Suspender já" : "Prazo vencido")
+                    : (t.susp ? `Suspende ${fmtDm(t.cancela)} · ${t.dias}d` : `${t.estimado ? "≈" : ""}${fmtDm(t.cancela)} · ${t.dias}d`);
                 return `<span style="color:${corDias(t.dias)};font-weight:800;">${txt}</span>`;
             };
-            // Faixas horizontais (uma por empreendimento): indicadores à esquerda e os títulos em até duas colunas à direita.
-            const POR_COLUNA = 14;
-            const MAX_LINHAS = POR_COLUNA * 2;
+            // Uma página por empreendimento (e continuação se precisar), para nada ser cortado: indicadores e competências
+            // no topo, títulos em três colunas embaixo (30/11/2026).
+            const POR_COLUNA_1 = 31;   // primeira página do empreendimento (com indicadores)
+            const POR_COLUNA_N = 44;   // páginas de continuação
             const tabelaTitulos = (linhas) => {
                 const tdS = "padding:2px 4px;border-bottom:1px solid #eef2f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
                 return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.4px;line-height:1.25;">
-                    <colgroup><col style="width:4px"><col><col style="width:40px"><col style="width:32px"><col style="width:60px"><col style="width:76px"></colgroup>
+                    <colgroup><col style="width:4px"><col><col style="width:38px"><col style="width:32px"><col style="width:54px"><col style="width:86px"></colgroup>
                     <thead><tr style="${trHead}">
                         <th style="border-bottom:2px solid ${C_HEAD};"></th>${th("Cliente · unidade")}${th("Título", "center")}${th("Atraso", "center")}${th("NEX", "center")}${th("Distrato", "center")}
                     </tr></thead>
@@ -61775,72 +61794,83 @@ window.gerarMapaZeropaidPDF = async function() {
                     </tr>`).join("")}
                     </tbody></table>`;
             };
-            const mini = (rotulo, valor, cor, fundo) => `<div style="min-width:0;padding:4px 6px;border-radius:6px;background:${fundo};text-align:center;">
-                <div style="font-size:15px;font-weight:800;color:${cor};line-height:1.1;">${valor}</div>
-                <div style="font-size:7.5px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:0.2px;white-space:nowrap;">${rotulo}</div></div>`;
-            const blocoHtml = (b, i) => {
-                const susp = b.cfg.clausula_suspensiva_ativa
-                    ? `<span style="background:#ffedd5;color:#c2410c;border:1px solid #fdba74;border-radius:10px;padding:1px 7px;font-weight:800;">Cláusula suspensiva · ${diasSusp(b.cfg)} dias</span>`
-                    : `<span style="background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;border-radius:10px;padding:1px 7px;font-weight:700;">Sem cláusula suspensiva</span>`;
-                const linhas = b.titulos.slice(0, MAX_LINHAS);
-                const resto = b.titulos.length - linhas.length;
-                const metade = linhas.length > POR_COLUNA ? Math.ceil(linhas.length / 2) : linhas.length;
-                const colA = linhas.slice(0, metade);
-                const colB = linhas.slice(metade);
-                return `<div style="flex:1 1 0;min-height:0;display:grid;grid-template-columns:250px 1fr;background:#fff;border:1px solid #d7e2dc;border-left:5px solid ${C_HEAD};border-radius:10px;overflow:hidden;">
-                    <div style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:#f8faf9;border-right:1px solid #e3ebe6;">
-                        <div>
-                            <div style="font-size:11.5px;font-weight:800;color:${C_HEAD};line-height:1.2;">${i + 1}º · ${esc(b.row.name)}</div>
-                            <div style="font-size:9px;color:${C_SUB};margin-top:2px;">ID ${esc(b.row.id)} · ${b.titulos.length} títulos (${b.row.zt} 0% pago · ${b.row.wt} entrada)</div>
-                            <div style="font-size:9px;color:${C_SUB};">Em atraso: <b style="color:${C_HEAD};">R$ ${fmtInt(b.valor)}</b></div>
-                        </div>
-                        <div style="font-size:8.5px;">${susp}</div>
-                        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;">
-                            ${mini("Vencido / já", b.nVencido, "#b91c1c", "#fee2e2")}
-                            ${mini("Até 15 dias", b.n15, "#c2410c", "#ffedd5")}
-                            ${mini("16 a 30 dias", b.n30, "#a16207", "#fef9c3")}
-                        </div>
-                        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:4px;">
-                            ${mini(`Com NEX (${b.nEntregue} entr.)`, b.nNex, C_HEAD, "#e9f1ec")}
-                            ${mini("Sem NEX", b.nSemNex, "#475569", "#f1f5f9")}
-                        </div>
-                        ${resto > 0 ? `<div style="font-size:8.5px;color:${C_SUB};font-style:italic;">+ ${resto} títulos com prazo maior fora da lista</div>` : ""}
+            const MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+            const rotComp = (k) => k === "0000-00" ? "Já / vencido" : MESES_CURTOS[Number(k.slice(5, 7)) - 1] + "/" + k.slice(2, 4);
+            // Cartão de indicador: rótulo em cima, número grande, complemento embaixo; borda colorida à esquerda.
+            const card = (rotulo, valor, sub, cor) => `<div style="min-width:0;background:#fff;border:1px solid #e3ebe6;border-left:4px solid ${cor};border-radius:8px;padding:6px 9px;">
+                <div style="font-size:8px;font-weight:800;color:${C_SUB};text-transform:uppercase;letter-spacing:0.3px;white-space:nowrap;">${rotulo}</div>
+                <div style="font-size:18px;font-weight:800;color:${cor};line-height:1.15;white-space:nowrap;">${valor}</div>
+                <div style="font-size:8px;color:${C_SUB};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${sub || "&nbsp;"}</div></div>`;
+            const competenciasHtml = (b) => {
+                if (!b.comp.length) return "";
+                const maxC = Math.max(1, ...b.comp.map(x => x.dist + x.susp));
+                return `<div style="display:flex;align-items:stretch;gap:6px;margin-bottom:8px;flex-shrink:0;">
+                    <div style="flex:0 0 118px;display:flex;flex-direction:column;justify-content:center;padding:4px 8px;background:${HEAD_BG};border-radius:8px;">
+                        <div style="font-size:8.5px;font-weight:800;color:${C_HEAD};text-transform:uppercase;line-height:1.25;">Por competência</div>
+                        <div style="font-size:7.8px;color:${C_SUB};line-height:1.25;">mês em que poderão ser distratados ou suspensos</div>
                     </div>
-                    <div style="min-width:0;min-height:0;overflow:hidden;display:grid;grid-template-columns:${colB.length ? "1fr 1fr" : "1fr"};gap:8px;padding:6px 8px;align-items:start;">
-                        <div style="min-width:0;">${tabelaTitulos(colA)}</div>
-                        ${colB.length ? `<div style="min-width:0;">${tabelaTitulos(colB)}</div>` : ""}
-                    </div>
+                    ${b.comp.slice(0, 10).map(x => {
+                        const tot = x.dist + x.susp;
+                        const ja = x.k === "0000-00";
+                        return `<div style="flex:1 1 0;min-width:0;border:1px solid ${ja ? "#fecaca" : "#e3ebe6"};background:${ja ? "#fef2f2" : "#fff"};border-radius:8px;padding:4px 6px;text-align:center;">
+                            <div style="font-size:8.5px;font-weight:800;color:${ja ? "#b91c1c" : C_HEAD};white-space:nowrap;">${rotComp(x.k)}</div>
+                            <div style="font-size:16px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};line-height:1.1;">${tot}</div>
+                            <div style="height:4px;border-radius:99px;background:#eef2f0;overflow:hidden;margin:2px 0 2px;"><div style="height:100%;width:${Math.round((tot / maxC) * 100)}%;background:${ja ? "#dc2626" : C_HEAD};"></div></div>
+                            <div style="font-size:7.6px;color:${C_SUB};white-space:nowrap;">${x.dist ? `${x.dist} distr.` : ""}${x.dist && x.susp ? " · " : ""}${x.susp ? `<b style="color:#c2410c;">${x.susp} susp.</b>` : ""}</div>
+                        </div>`;
+                    }).join("")}
                 </div>`;
             };
-            const tot = (k) => blocos.reduce((s, b) => s + b[k], 0);
-            const legenda = `Distrato previsto: NEX entregue + 30 dias · NEX enviada sem entrega: envio + ~15 dias para entregar + 30 · sem NEX: quando atingir a régua (${Number(regua.zero) || 30} dias 0% pago / ${Number(regua.standard) || 61} dias entrada) + ~15 + 30 · cláusula suspensiva: atraso do sinal chega aos dias do cadastro. ≈ = estimado.`;
-
-            container2 = document.createElement("div");
-            container2.style.cssText = container.style.cssText;
-            container2.innerHTML = `
+            const legenda = `Ordenado pelo maior atraso. Distrato previsto: NEX entregue + 30 dias · NEX enviada sem entrega: envio + ~15 dias para entregar + 30 · sem NEX: quando atingir a régua (${Number(regua.zero) || 30} dias 0% pago / ${Number(regua.standard) || 61} dias entrada) + ~15 + 30 · cláusula suspensiva: "Suspende dd/mm" = data em que o atraso do sinal chega aos dias do cadastro. ≈ = estimado.`;
+            const paginaHtml = (b, i, fatia, pag, totPag) => {
+                const primeira = pag === 1;
+                const porCol = Math.ceil(fatia.length / 3);
+                const cols = [fatia.slice(0, porCol), fatia.slice(porCol, porCol * 2), fatia.slice(porCol * 2)];
+                const suspTxt = b.cfg.clausula_suspensiva_ativa ? `${diasSusp(b.cfg)} dias` : "Não tem";
+                return `
                 <div style="display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid #d7e2dc;border-left:6px solid ${C_HEAD};border-radius:10px;padding:8px 14px;margin-bottom:8px;flex-shrink:0;">
-                    <div style="display:flex;align-items:center;gap:12px;">
+                    <div style="display:flex;align-items:center;gap:12px;min-width:0;">
                         <img src="${logoUrl}" alt="Logo" style="height:34px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
-                        <div>
-                            <h1 style="margin:0;color:${C_HEAD};font-size:17px;font-weight:800;">Risco de distrato — 3 empreendimentos com mais títulos em atraso no início do contrato</h1>
-                            <p style="margin:2px 0 0 0;color:${C_SUB};font-size:10px;">Posição em ${nowLabel} · cada linha é um título · ordenado pelo distrato mais próximo</p>
+                        <div style="min-width:0;">
+                            <h1 style="margin:0;color:${C_HEAD};font-size:16px;font-weight:800;white-space:nowrap;">Risco de distrato · ${i + 1}º ${esc(b.row.name)}${totPag > 1 ? ` <span style="font-size:11px;color:${C_SUB};font-weight:700;">(${pag}/${totPag})</span>` : ""}</h1>
+                            <p style="margin:2px 0 0 0;color:${C_SUB};font-size:10px;">ID ${esc(b.row.id)} · ${i + 1}º dos 3 empreendimentos com mais títulos em atraso no início do contrato · posição em ${nowLabel}</p>
                         </div>
                     </div>
-                    <div style="display:flex;gap:16px;text-align:right;">
-                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:${C_SUB};">Vencido / já</div><div style="font-size:20px;font-weight:800;line-height:1;color:#b91c1c;">${tot("nVencido")}</div></div>
-                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:${C_SUB};">Até 15 dias</div><div style="font-size:20px;font-weight:800;line-height:1;color:#c2410c;">${tot("n15")}</div></div>
-                        <div><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:${C_SUB};">Títulos</div><div style="font-size:20px;font-weight:800;line-height:1;color:${C_HEAD};">${blocos.reduce((s, b) => s + b.titulos.length, 0)}</div></div>
-                    </div>
+                    <div style="text-align:right;flex-shrink:0;"><div style="font-size:8.5px;font-weight:800;text-transform:uppercase;color:${C_SUB};">Títulos</div><div style="font-size:22px;font-weight:800;line-height:1;color:${C_HEAD};">${b.titulos.length}</div></div>
                 </div>
-                <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:7px;">
-                    ${blocos.map(blocoHtml).join("")}
+                ${primeira ? `
+                <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:8px;flex-shrink:0;">
+                    ${card("Títulos", b.titulos.length, `${b.row.zt} 0% pago · ${b.row.wt} entrada`, C_HEAD)}
+                    ${card("Em atraso", "R$ " + fmtInt(b.valor), `média R$ ${fmtInt(b.titulos.length ? b.valor / b.titulos.length : 0)} por título`, C_HEAD)}
+                    ${card("Cláusula suspensiva", suspTxt, b.cfg.clausula_suspensiva_ativa ? `${b.nSusp} título(s) sujeitos · ${b.nSuspJa} já podem` : "segue a régua da NEX", b.cfg.clausula_suspensiva_ativa ? "#c2410c" : "#64748b")}
+                    ${card("Vencido / suspender já", b.nVencido, "prazo encerrado", "#b91c1c")}
+                    ${card("Próximos 15 dias", b.n15, "distrato ou suspensão", "#c2410c")}
+                    ${card("16 a 30 dias", b.n30, "distrato ou suspensão", "#a16207")}
+                    ${card("NEX", b.nNex, `${b.nEntregue} entregue(s) · ${b.nSemNex} sem NEX`, "#1d4ed8")}
                 </div>
-                <div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:10px;font-size:8.2px;color:#475569;">
+                ${competenciasHtml(b)}` : ""}
+                <div style="flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:start;overflow:hidden;">
+                    ${cols.map(c => `<div style="min-width:0;">${c.length ? tabelaTitulos(c) : ""}</div>`).join("")}
+                </div>
+                <div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:10px;font-size:8px;color:#475569;">
                     <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_ZERO};display:inline-block;border-radius:2px;"></span>0% pago</span>
                     <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_WEB};display:inline-block;border-radius:2px;"></span>Entrada Webro</span>
                     <span style="line-height:1.3;">${esc(legenda)}</span>
                 </div>`;
-            await fotografar(container2, true);
+            };
+            for (let i = 0; i < blocos.length; i++) {
+                const b = blocos[i];
+                const fatias = [];
+                let resto = b.titulos.slice();
+                fatias.push(resto.splice(0, POR_COLUNA_1 * 3));
+                while (resto.length) fatias.push(resto.splice(0, POR_COLUNA_N * 3));
+                for (let p = 0; p < fatias.length; p++) {
+                    container2 = document.createElement("div");
+                    container2.style.cssText = container.style.cssText;
+                    container2.innerHTML = paginaHtml(b, i, fatias[p], p + 1, fatias.length);
+                    await fotografar(container2, true);
+                }
+            }
         }
         pdf.save("Relatorio_Inicio_Contratos.pdf");
     } catch (e) {
