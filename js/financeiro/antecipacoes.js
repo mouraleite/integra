@@ -1078,7 +1078,8 @@
       if (!O) return null;
       const emp = new Set(this.state.empresas.map(String));
       const ccs = new Set(this.state.ccs.map(String));
-      const r = { vf: 0, juros: 0, linhas: 0, vfMes: new Array(12).fill(0), jurosMes: new Array(12).fill(0) };
+      const r = { vf: 0, juros: 0, linhas: 0, vfMes: new Array(12).fill(0), jurosMes: new Array(12).fill(0), porEmp: {}, porCc: {} };
+      const somaEm = (alvo, k, campo, v) => { const x = alvo[k] = alvo[k] || { vf: 0, juros: 0 }; x[campo] += v; };
       Object.keys(O).forEach((k) => {
         const [e, cc, conta] = k.split("|");
         const v = O[k] || {};
@@ -1089,9 +1090,11 @@
         const total = mesAMes ? mesAMes.reduce((s, x) => s + x, 0) : (Number(v.ant) || 0);
         if (conta === "1.01.01.01") {
           r.vf += total; r.linhas += 1;
+          somaEm(r.porEmp, String(e), "vf", total); somaEm(r.porCc, String(cc), "vf", total);
           if (mesAMes) mesAMes.forEach((x, i) => { r.vfMes[i] += x; });
         } else if (conta === "2.05.01.03") {
           r.juros += Math.abs(total); r.linhas += 1;
+          somaEm(r.porEmp, String(e), "juros", Math.abs(total)); somaEm(r.porCc, String(cc), "juros", Math.abs(total));
           if (mesAMes) mesAMes.forEach((x, i) => { r.jurosMes[i] += Math.abs(x); });
         }
       });
@@ -1155,17 +1158,15 @@
         const ano26 = somar(this.eventosRelatorio("2026-01-01", hoje));
         const base12 = somar(this.eventosRelatorio(projDe, projAte));
         // 2027 vem do orçamento (30/11/2026): Receitas 2027, linhas marcadas como Antecipação — receita de venda de
-        // lotes (1.01.01.01) e desconto de juros contratuais (2.05.01.03). O orçamento não traz desconto comercial nem
-        // a origem; a divisão Financiamento × Recursos Próprios usa a proporção dos últimos 12 meses fechados.
+        // lotes (1.01.01.01) e desconto de juros contratuais (2.05.01.03). O orçamento não traz desconto comercial e
+        // não prevê antecipação com financiamento: tudo é recurso próprio (30/11/2026).
         aviso("Lendo o orçamento 2027…");
         const orc = await this.orcamento2027();
         const ano27 = orc ? (() => {
-          const prop12 = base12.fin + base12.prop + base12.conf;
           const pago = orc.vf - orc.juros;
-          const fin = prop12 ? pago * (base12.fin / prop12) : 0;
           return {
             vf: orc.vf, juros: orc.juros, vp: pago, comercial: 0, pago,
-            fin, prop: pago - fin, conf: 0, n: null, np: null, tits: null, orcado: true, linhas: orc.linhas
+            fin: 0, prop: pago, conf: 0, n: null, np: null, tits: null, orcado: true, linhas: orc.linhas
           };
         })() : base12;
         const porMes = meses.filter((m) => m >= "2025-01" && m <= mesHoje).sort().map((m) => {
@@ -1254,7 +1255,7 @@
           });
           doc.setTextColor(...CINZA); doc.setFontSize(7);
           doc.text(t.orcado
-            ? `${t.linhas} linha(s) do orçamento · origem pela proporção dos últimos 12 meses`
+            ? `${t.linhas} linha(s) do orçamento · sem financiamento previsto`
             : `${t.n.toLocaleString("pt-BR")} antecipações · ${t.tits.size.toLocaleString("pt-BR")} títulos · ${t.np.toLocaleString("pt-BR")} parcelas`, x + 5, y + 94);
         });
         doc.setTextColor(...CINZA); doc.setFont("helvetica", "normal"); doc.setFontSize(7);
@@ -1262,7 +1263,7 @@
           "Receita de venda de lotes antecipada (VF) = valor de face das parcelas pagas antes do vencimento. Desconto de juros contratuais = VF - valor sem juros (VP). Desconto comercial = VP - valor recebido.",
           "Origem: Financiamento = lote quitado com financiamento na mesma data da antecipação (até " + this.DIAS_QUITACAO + " dias), pelo Registro e pela Posição de estoque; o restante é recurso próprio." + (mapa ? "" : " O Registro não estava disponível: tudo aparece como recurso próprio."),
           (ano27.orcado
-            ? "Projeção 2027: orçamento 2027 (Receitas), linhas de Antecipação nas contas 1.01.01.01 Receita de Venda de Lotes e 2.05.01.03 Desconto de Juros Contratuais, nas empresas e centros de custo do filtro; valor total, sem % de consolidação. O orçamento não prevê desconto comercial nem a origem: Financiamento × Recursos Próprios usa a proporção de " + dataBr(projDe) + " a " + dataBr(projAte) + ". Busca e antecedência não se aplicam ao orçamento."
+            ? "Projeção 2027: orçamento 2027 (Receitas), linhas de Antecipação nas contas 1.01.01.01 Receita de Venda de Lotes e 2.05.01.03 Desconto de Juros Contratuais, nas empresas e centros de custo do filtro; valor total, sem % de consolidação. O orçamento não prevê desconto comercial nem antecipação com financiamento: 2027 é todo recurso próprio. Busca e antecedência não se aplicam ao orçamento."
             : "Projeção 2027: o orçamento 2027 não estava disponível; repete o total dos últimos 12 meses fechados (" + dataBr(projDe) + " a " + dataBr(projAte) + ").")
             + " 2026 é parcial (até " + dataBr(hoje) + ")."
         ];
@@ -1311,6 +1312,69 @@
             alternateRowStyles: { fillColor: [247, 250, 248] },
             showFoot: "lastPage"
           });
+        }
+
+        // ---- Página 3: por empresa e por empreendimento (30/11/2026) ----
+        // Recebido líquido de 2025 e 2026 (com a parte de financiamento) e o orçado de 2027 (receita, juros e líquido).
+        if (typeof doc.autoTable === "function") {
+          const agrupar = (lista, chave, alvo, ano) => {
+            lista.forEach((e) => {
+              const k = chave(e);
+              const x = alvo[k] = alvo[k] || { k, a25: 0, f25: 0, a26: 0, f26: 0, vf27: 0, j27: 0 };
+              const pago = Number(e.pago) || 0;
+              const org = mapa ? this.origemDe(e, mapa) : "prop";
+              x["a" + ano] += pago;
+              if (org === "fin") x["f" + ano] += pago;
+            });
+          };
+          const lista25 = this.eventosRelatorio("2025-01-01", "2025-12-31");
+          const lista26 = this.eventosRelatorio("2026-01-01", hoje);
+          const porEmp = {}, porCc = {};
+          agrupar(lista25, (e) => String(e.emp), porEmp, 25);
+          agrupar(lista26, (e) => String(e.emp), porEmp, 26);
+          agrupar(lista25, (e) => String(e.cc || ""), porCc, 25);
+          agrupar(lista26, (e) => String(e.cc || ""), porCc, 26);
+          if (orc) {
+            const novo = (k) => ({ k, a25: 0, f25: 0, a26: 0, f26: 0, vf27: 0, j27: 0 });
+            Object.keys(orc.porEmp).forEach((k) => { const x = porEmp[k] = porEmp[k] || novo(k); x.vf27 += orc.porEmp[k].vf; x.j27 += orc.porEmp[k].juros; });
+            Object.keys(orc.porCc).forEach((k) => { const x = porCc[k] = porCc[k] || novo(k); x.vf27 += orc.porCc[k].vf; x.j27 += orc.porCc[k].juros; });
+          }
+          const nomeGlobal = (fn, k) => { try { return typeof window[fn] === "function" ? String(window[fn](k) || "") : ""; } catch (e) { return ""; } };
+          const nomeEmp = (k) => k + " - " + String(this._empresas[k] || nomeGlobal("getCompanyName", k) || "").replace(/\s+(SPE\s+)?LTDA\.?\s*$/i, "");
+          const nomeCc = (k) => k + " - " + String((this._ccs[k] && this._ccs[k].nome) || nomeGlobal("getCostCenterName", k) || "").replace(new RegExp("^" + k + "\\s*-\\s*"), "");
+          const linhasDe = (grupo, nome) => Object.values(grupo)
+            .filter((x) => Math.abs(x.a25) + Math.abs(x.a26) + Math.abs(x.vf27) >= 0.5)
+            .sort((a, b) => (b.a26 + b.a25 + b.vf27) - (a.a26 + a.a25 + a.vf27))
+            .map((x) => [nome(x.k), brl(x.a25), pc(x.f25, x.a25), brl(x.a26), pc(x.f26, x.a26), brl(x.vf27), brl(x.j27), brl(x.vf27 - x.j27)]);
+          const totalDe = (grupo) => {
+            const t = Object.values(grupo).reduce((s, x) => { Object.keys(s).forEach((c) => { s[c] += x[c]; }); return s; }, { a25: 0, f25: 0, a26: 0, f26: 0, vf27: 0, j27: 0 });
+            return ["Total", brl(t.a25), pc(t.f25, t.a25), brl(t.a26), pc(t.f26, t.a26), brl(t.vf27), brl(t.j27), brl(t.vf27 - t.j27)];
+          };
+          const head = [[
+            { content: "", styles: { halign: "left" } },
+            { content: "2025 · realizado", colSpan: 2, styles: { halign: "center" } },
+            { content: "2026 · realizado até " + dataBr(hoje), colSpan: 2, styles: { halign: "center" } },
+            { content: "2027 · orçamento", colSpan: 3, styles: { halign: "center", fillColor: LARANJA } }
+          ], ["", "Recebido líquido", "% financ.", "Recebido líquido", "% financ.", "Receita (VF)", "Juros contratuais", "Líquido"]];
+          const estilo = {
+            margin: { left: M, right: M },
+            styles: { font: "helvetica", fontSize: 7.3, cellPadding: 1.2, textColor: TXT, halign: "right" },
+            columnStyles: { 0: { halign: "left", cellWidth: 82 } },
+            headStyles: { fillColor: VERDE2, textColor: 255, fontStyle: "bold", halign: "right" },
+            footStyles: { fillColor: VERDE, textColor: 255, fontStyle: "bold" },
+            alternateRowStyles: { fillColor: [247, 250, 248] },
+            showFoot: "lastPage"
+          };
+          doc.addPage();
+          cabecalho("Antecipações por empresa e por empreendimento");
+          doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...VERDE);
+          doc.text("Por empresa", M, 30);
+          doc.autoTable(Object.assign({}, estilo, { startY: 32, head, body: linhasDe(porEmp, nomeEmp), foot: [totalDe(porEmp)] }));
+          let y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || 60;
+          if (y3 > H - 40) { doc.addPage(); cabecalho("Antecipações por empresa e por empreendimento"); y3 = 24; }
+          doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...VERDE);
+          doc.text("Por empreendimento (centro de custo)", M, y3 + 8);
+          doc.autoTable(Object.assign({}, estilo, { startY: y3 + 10, head, body: linhasDe(porCc, nomeCc), foot: [totalDe(porCc)] }));
         }
         const n = doc.getNumberOfPages();
         for (let p = 1; p <= n; p++) {
