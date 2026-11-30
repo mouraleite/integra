@@ -993,13 +993,18 @@
       const sinal = (p) => (p == null ? "" : (p > 0 ? "+" : "") + p.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%");
       const colunasComp = (pares) => {
         const max = Math.max(1, ...pares.map((p) => Math.max(p.v, p.v0 || 0)));
-        return `<div class="antc-barras">${pares.map((p) => {
+        // 30/11/2026: o valor de cada barra vai em cima dela, na vertical (antes um só valor ficava sobre o par e
+        // parecia ser da barra cinza do ano anterior).
+        const colComValor = (v, ant) => `<div class="antc-barra-colw">
+                <span class="antc-val-v${ant ? " is-ant" : ""}">${v ? mi(v) : ""}</span>
+                <div class="antc-barra-col${ant ? " is-ant" : ""}" style="height:${Math.max(2, Math.round(((v || 0) / max) * 140))}px"></div>
+              </div>`;
+        return `<div class="antc-barras antc-barras-comp">${pares.map((p) => {
           const pv = variacao(p.v, p.v0);
           return `<div class="antc-barra" title="${esc(p.rot)}: ${moeda(p.v)}${anterior ? " · ano anterior: " + moeda(p.v0 || 0) + (pv == null ? "" : " (" + sinal(pv) + ")") : ""}">
-            <span class="antc-barra-val">${p.v ? mi(p.v) : ""}</span>
             <div class="antc-barra-par">
-              ${anterior ? `<div class="antc-barra-col is-ant" style="height:${Math.max(2, Math.round(((p.v0 || 0) / max) * 140))}px"></div>` : ""}
-              <div class="antc-barra-col" style="height:${Math.max(2, Math.round((p.v / max) * 140))}px"></div>
+              ${anterior ? colComValor(p.v0, true) : ""}
+              ${colComValor(p.v, false)}
             </div>
             <span class="antc-barra-rot">${esc(p.rot)}</span>
             ${anterior && pv != null ? `<span class="antc-barra-var ${pv >= 0 ? "is-mais" : "is-menos"}">${sinal(pv)}</span>` : (anterior ? `<span class="antc-barra-var">—</span>` : "")}
@@ -1613,6 +1618,11 @@
       .antc-barra-par { width:80%; display:flex; align-items:flex-end; justify-content:center; gap:2px; }
       .antc-barra-par .antc-barra-col { width:50%; }
       .antc-barra-col.is-ant { background:#cbd5e1; }
+      .antc-barras-comp { height:240px; }
+      .antc-barra-colw { width:50%; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; min-width:0; }
+      .antc-barra-par .antc-barra-colw .antc-barra-col { width:100%; }
+      .antc-val-v { writing-mode:vertical-rl; transform:rotate(180deg); font-size:0.6rem; font-weight:700; color:#105436; white-space:nowrap; margin-bottom:3px; line-height:1; }
+      .antc-val-v.is-ant { color:#64748b; font-weight:600; }
       .antc-barra-var { font-size:0.6rem; font-weight:700; color:#94a3b8; white-space:nowrap; }
       .antc-barra-var.is-mais, .antc-mais { color:#15803d; font-style:normal; }
       .antc-barra-var.is-menos, .antc-menos { color:#b91c1c; font-style:normal; }
