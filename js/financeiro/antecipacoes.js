@@ -1281,8 +1281,21 @@
           doc.text(MESN(x.m), bx2 + bw2 / 2, base + 3.5, { align: "center" });
         });
         doc.setDrawColor(203, 213, 225); doc.line(gx, base, gx + gw, base);
+        // Legenda com quadradinho de cor (30/11/2026), montada da direita para a esquerda.
+        doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...TXT);
+        let xr = gx + gw;
+        const itemLeg = (rot, cor) => {
+          xr -= doc.getTextWidth(rot);
+          doc.text(rot, xr, gy);
+          xr -= 3.4;
+          doc.setFillColor(...cor); doc.rect(xr, gy - 2.4, 2.5, 2.5, "F");
+          xr -= 5;
+        };
+        itemLeg("Recursos próprios", VERDE2);
+        itemLeg("Financiamento", LARANJA);
+        if (porMes.some((x) => x.t.conf > 0.009)) itemLeg("Conferir", [148, 163, 184]);
         doc.setFontSize(6.5); doc.setTextColor(...CINZA);
-        doc.text("valores em R$ milhões · laranja = financiamento · verde = recursos próprios", gx + gw, gy, { align: "right" });
+        doc.text("valores em R$ milhões", xr, gy, { align: "right" });
 
         // ---- Página 2: mês a mês ----
         doc.addPage();
