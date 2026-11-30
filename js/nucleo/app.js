@@ -4124,7 +4124,6 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "fiscal-rastrear-pedido": "Rastrear pedido",
     "plano-financeiro": "Plano Financeiro e Visões",
     "indexadores": "Indexadores Financeiros",
-    "indices-mercado": "Índices de mercado",
     "orion-premissas": "Premissas da viabilidade",
     "orion-fechamento": "Fechamento de meses",
     "orion-orcamentos": "Orçamentos e forecasts (Órion)",
@@ -4231,7 +4230,6 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "participacoes": "pie-chart",
     "plano-financeiro": "layout-list",
     "indexadores": "trending-up",
-    "indices-mercado": "line-chart",
     "orion-premissas": "sliders-horizontal",
     "orion-fechamento": "calendar-check",
     "orion-orcamentos": "orbit",
@@ -4501,8 +4499,6 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof FluxoCaixaDiarioApp !== "undefined") FluxoCaixaDiarioApp.init();
   } else if (tabId === "mutuo") {
     if (typeof MutuoApp !== "undefined") MutuoApp.init();
-  } else if (tabId === "indices-mercado") {
-    if (typeof IndicesMercadoApp !== "undefined") IndicesMercadoApp.init();
   } else if (tabId === "orion-premissas") {
     if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init();
   } else if (tabId === "orion-fechamento") {

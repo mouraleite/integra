@@ -614,7 +614,6 @@ const ConfigUsersApp = {
             { id: "doc_padrao", label: "Documentos Padrões" },
             { id: "empresas", label: "Empresas" },
             { id: "indexadores", label: "Indexadores" },
-            { id: "indices_mercado", label: "Índices de mercado" },
             { id: "premissas_viabilidade", label: "Premissas da viabilidade" },
             { id: "fechamento_meses", label: "Fechamento de meses" },
             { id: "departamentos_orcamento", label: "Departamentos do orçamento" },
