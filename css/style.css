@@ -11967,14 +11967,54 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .pc-lista-busca { list-style: none; margin: 0; padding: 0; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; max-height: 240px; overflow: auto; }
 .pc-lista-busca button { width: 100%; text-align: left; background: #fff; border: 0; border-bottom: 1px solid #e8eee9; padding: 10px 12px; cursor: pointer; font: inherit; font-weight: 600; color: #1c2e24; }
 .pc-lista-busca button:hover { background: #e7f6ee; }
-.pc-form { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; }
+.pc-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; }
 .pc-form .cj-nota, .pc-acoes { grid-column: 1 / -1; }
 .pc-form label:not(.ml-emp-filter-item) { display: flex; flex-direction: column; gap: 6px; font-size: 0.75rem; font-weight: 700; color: #64748b; }
 .pc-form select, .pc-form input:not([type="radio"]):not([type="checkbox"]), .pc-campo { height: 38px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 10px; background: #fff; color: #0f172a; font: inherit; width: 100%; box-sizing: border-box; }
 .pc-buscas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .pc-buscas label { display: flex; flex-direction: column; gap: 6px; font-size: 0.75rem; font-weight: 700; color: #64748b; }
 .pc-pesq { margin-bottom: 16px; }
-.pc-pesq-grid { display: grid; grid-template-columns: 1fr 1fr 1fr 160px; gap: 16px; align-items: end; margin-bottom: 20px; }
+.pc-pesq-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 140px; gap: 12px 16px; align-items: end; margin-bottom: 20px; }
+/* 01/12/2026: sem largura mínima fixa nas colunas (estouravam a tela e encavalavam os campos em janela estreita). */
+.pc-page { min-width: 0; max-width: 100%; }
+.pc-page .form-group { min-width: 0; margin-bottom: 0; }
+.pc-page .form-group label { display: block; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1100px) {
+  .pc-pesq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pc-pesq-grid > .form-group { grid-column: auto !important; }
+}
+.pc-abas-topo { margin-bottom: 4px; }
+.pc-esteira-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; }
+.pc-esteira-head h3 { margin: 0; font-size: 0.95rem; color: var(--color-primary); }
+.pc-esteira-head > span { font-size: 0.78rem; color: #64748b; }
+.pc-chip { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.02em; vertical-align: 1px; }
+.pc-chip.is-venc { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+.pc-chip.is-fim { background: #e2e8f0; color: #475569; border: 1px solid #cbd5e1; }
+.cc-table tr.pc-linha { cursor: pointer; }
+.cc-table tr.pc-linha.is-venc td { background: #fff5f5; }
+.cc-table tr.pc-linha.is-venc td:first-child { box-shadow: inset 3px 0 0 #dc2626; }
+.pc-detalhe-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.pc-detalhe-card { padding: 0; overflow: hidden; }
+.pc-dados-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 18px; padding: 14px 16px; }
+.pc-dado { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pc-dado > span { font-size: 0.7rem; font-weight: 700; color: #64748b; text-transform: uppercase; }
+.pc-dado > strong { font-size: 0.86rem; color: #1c2e24; font-weight: 600; overflow-wrap: anywhere; }
+.pc-etapas { list-style: none; margin: 0; padding: 8px 16px 14px; display: flex; flex-direction: column; gap: 6px; }
+.pc-etapa { display: flex; align-items: flex-start; gap: 12px; padding: 9px 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; }
+.pc-etapa-num { flex: none; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 800; background: #f1f5f9; color: #64748b; }
+.pc-etapa-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pc-etapa-txt strong { font-size: 0.86rem; color: #1c2e24; }
+.pc-etapa-txt small { font-size: 0.74rem; color: #64748b; }
+.pc-etapa-desc { font-size: 0.74rem; color: #475569; line-height: 1.35; }
+.pc-etapa-acoes { display: flex; gap: 8px; flex: none; align-self: center; }
+.pc-etapa-acoes .btn { height: 34px; white-space: nowrap; }
+.pc-etapa.is-feita { background: #f6fbf8; border-color: #cfe5d8; }
+.pc-etapa.is-feita .pc-etapa-num { background: #1b8253; color: #fff; }
+.pc-etapa.is-atual { border-color: #105436; box-shadow: 0 0 0 1px #105436 inset; background: #f0faf4; }
+.pc-etapa.is-atual .pc-etapa-num { background: #105436; color: #fff; }
+.pc-etapa.is-atual.is-venc { border-color: #dc2626; box-shadow: 0 0 0 1px #dc2626 inset; background: #fff5f5; }
+.pc-etapa.is-atual.is-venc .pc-etapa-num { background: #dc2626; }
+@media (max-width: 900px) { .pc-dados-grid { grid-template-columns: 1fr; } .pc-etapa { flex-wrap: wrap; } }
 .pc-pesq-grid > .form-group { min-width: 0; }
 .pc-pesq .form-control { height: 38px; width: 100%; box-sizing: border-box; border: 1px solid #94a3b8; }
 .pc-pesq .form-control:disabled { background: #f1f5f9; color: #94a3b8; }
