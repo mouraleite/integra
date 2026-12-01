@@ -3037,7 +3037,82 @@ const ParametrizacaoParceiroApp = {
           </div>
         </div>
       </div>
+      ${this.retencaoSaldoHtml(p)}
     `;
+  },
+
+  /* ---------- Retenção de saldo para o fluxo de caixa do mês seguinte (01/12/2026) ----------
+     Não é regra: só vale quando ligada aqui. Impostos (PIS/COFINS e, no fim do trimestre, IRPJ/CSLL) são a retenção
+     padrão; além deles, ou as despesas administrativas a pagar no mês seguinte (sem os impostos), ou um valor fixo. */
+  retencaoSaldoCfg(p) {
+    const r = (p && p.retencaoSaldo && typeof p.retencaoSaldo === "object") ? p.retencaoSaldo : {};
+    return {
+      ativo: !!r.ativo,
+      despesaModo: r.despesaModo === "fixo" ? "fixo" : "titulos",
+      valorFixo: Number(r.valorFixo) || 0,
+      descricaoFixo: String(r.descricaoFixo || "")
+    };
+  },
+
+  setRetencaoSaldo(campo, valor) {
+    const p = this.current();
+    if (!p) return;
+    const cfg = this.retencaoSaldoCfg(p);
+    if (campo === "ativo") cfg.ativo = !!valor;
+    if (campo === "despesaModo") cfg.despesaModo = valor === "fixo" ? "fixo" : "titulos";
+    if (campo === "valorFixo") {
+      const n = Number(String(valor || "").replace(/\./g, "").replace(",", "."));
+      cfg.valorFixo = Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+    }
+    if (campo === "descricaoFixo") cfg.descricaoFixo = String(valor || "").trim().slice(0, 120);
+    p.retencaoSaldo = cfg;
+    this.persist();
+    this.renderKeepScroll();
+  },
+
+  retencaoSaldoHtml(p) {
+    const cfg = this.retencaoSaldoCfg(p);
+    const input = "height:36px;border:1px solid #e2e8f0;border-radius:6px;padding:0 10px;box-sizing:border-box;background:#fff;";
+    const opcao = (modo, titulo, texto) => `<label style="flex:1 1 260px;display:flex;gap:8px;align-items:flex-start;border:1px solid ${cfg.despesaModo === modo ? "#105436" : "#e2e8f0"};background:${cfg.despesaModo === modo ? "#e8f5ee" : "#fff"};border-radius:8px;padding:10px 12px;cursor:pointer;">
+        <input type="radio" name="pp-ret-modo" ${cfg.despesaModo === modo ? "checked" : ""} onchange="ParametrizacaoParceiroApp.setRetencaoSaldo('despesaModo','${modo}')" style="margin-top:2px;">
+        <span><strong style="font-size:0.82rem;color:#1e293b;">${titulo}</strong><span style="display:block;font-size:0.76rem;color:#64748b;line-height:1.35;margin-top:2px;">${texto}</span></span>
+      </label>`;
+    return `
+      <div class="crm-card" style="padding:16px;overflow:hidden;margin-top:12px;">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;">
+          <div>
+            <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Retenção de saldo</h3>
+            <p style="margin:0;font-size:0.78rem;color:#64748b;line-height:1.4;">Guarda parte do saldo para o fluxo de caixa do mês seguinte. Não é regra: só aparece na prestação (aba Retenção de saldo) quando estiver ligada.</p>
+          </div>
+          <label class="moura-switch" style="flex-shrink:0;">
+            <input type="checkbox" ${cfg.ativo ? "checked" : ""} onchange="ParametrizacaoParceiroApp.setRetencaoSaldo('ativo', this.checked)" aria-label="Ligar retenção de saldo">
+            <span class="moura-switch-track" aria-hidden="true"></span>
+            <span class="moura-switch-text">${cfg.ativo ? "Ligada" : "Desligada"}</span>
+          </label>
+        </div>
+        ${cfg.ativo ? `
+        <div style="margin-top:14px;display:flex;flex-direction:column;gap:12px;">
+          <div style="border:1px solid #d7e6dd;background:#f6faf8;border-radius:8px;padding:10px 12px;font-size:0.8rem;color:#1e293b;line-height:1.45;">
+            <strong style="color:#105436;">Impostos · retenção padrão.</strong> PIS e COFINS estimados sobre a receita do mês e, no fim de cada trimestre (março, junho, setembro e dezembro), IRPJ e CSLL do trimestre pelo lucro presumido, com as alíquotas do cadastro fiscal.
+          </div>
+          <div>
+            <div style="font-size:0.75rem;font-weight:700;color:#475569;margin-bottom:6px;">Além dos impostos, reter</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              ${opcao("titulos", "Despesas administrativas", "Títulos a pagar da empresa com vencimento no mês seguinte, nas contas administrativas. PIS, COFINS, CSLL e IRPJ ficam de fora para não duplicar.")}
+              ${opcao("fixo", "Valor fixo", "Um valor informado aqui, retido todo mês.")}
+            </div>
+          </div>
+          ${cfg.despesaModo === "fixo" ? `<div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <label style="font-size:0.75rem;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:4px;">Valor fixo (R$)
+              <input inputmode="decimal" value="${cfg.valorFixo ? this.esc(cfg.valorFixo.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : ""}" placeholder="0,00" onchange="ParametrizacaoParceiroApp.setRetencaoSaldo('valorFixo', this.value)" style="${input}width:180px;text-align:right;">
+            </label>
+            <label style="flex:1 1 260px;font-size:0.75rem;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:4px;">Descrição (opcional)
+              <input value="${this.esc(cfg.descricaoFixo)}" placeholder="Ex.: reserva para despesas do mês" onchange="ParametrizacaoParceiroApp.setRetencaoSaldo('descricaoFixo', this.value)" style="${input}width:100%;">
+            </label>
+          </div>` : ""}
+          <p style="margin:0;font-size:0.76rem;color:#64748b;">Na prestação, o operador marca quais retenções quer apresentar.</p>
+        </div>` : ""}
+      </div>`;
   },
 
   sociosCredorHtml(p, opt) {

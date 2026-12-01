@@ -1736,3 +1736,51 @@ document.addEventListener('tabChanged', (e) => {
     initPlanoFinanceiroModule();
   }
 });
+
+/* 01/12/2026: contas do plano financeiro (analíticas, tipo "r") sem vínculo na visão DFC Padrão e não desconsideradas.
+   Usado antes de gerar o DFC 2027 e o Fluxo de caixa (DFC) para avisar o operador. */
+window.contasPendentesVinculacao = async function() {
+  const PF = typeof PlanoFinanceiroApp !== "undefined" ? PlanoFinanceiroApp : null;
+  let cats = (PF && Array.isArray(PF.categories) && PF.categories.length) ? PF.categories : [];
+  if (!cats.length && window.FluxoCaixaApp && typeof FluxoCaixaApp.ensureCategories === "function") {
+    try { await FluxoCaixaApp.ensureCategories(); } catch (e) {}
+    cats = FluxoCaixaApp.categories || [];
+  }
+  if (!cats.length) return [];
+  let visao = null;
+  if (window.FluxoCaixaApp && typeof FluxoCaixaApp.visao === "function") visao = FluxoCaixaApp.visao();
+  if (!visao || !Array.isArray(visao.groups) || !visao.groups.length) return [];
+  const vinculadas = new Set();
+  visao.groups.forEach((g) => (g.accounts || []).forEach((a) => vinculadas.add(String(a))));
+  const ignoradas = new Set((visao.ignoredAccounts || []).map(String));
+  return cats.filter((c) => String(c.tpConta || "").toLowerCase() === "r" && !vinculadas.has(String(c.id)) && !ignoradas.has(String(c.id)));
+};
+
+/** Avisa das contas pendentes e pergunta se o operador quer corrigir agora.
+ *  Devolve true para seguir com a geração; false quando o operador foi para o cadastro de visões.
+ *  "Seguir sem corrigir" vale para a sessão enquanto a lista de pendentes não mudar. */
+window.avisarContasPendentes = async function(contexto) {
+  let lista = [];
+  try { lista = await window.contasPendentesVinculacao(); } catch (e) { lista = []; }
+  if (!lista.length) return true;
+  const assinatura = lista.map((c) => c.id).sort().join(",");
+  const chave = "crm_contas_pendentes_ok_" + String(contexto || "");
+  try { if (sessionStorage.getItem(chave) === assinatura) return true; } catch (e) {}
+  const fmt = (c) => {
+    const cod = (typeof PlanoFinanceiroApp !== "undefined" && typeof PlanoFinanceiroApp.formatAccountCode === "function")
+      ? PlanoFinanceiroApp.formatAccountCode(c) : String(c.id);
+    return cod + " - " + String(c.name || c.description || "").trim();
+  };
+  const nomes = lista.slice(0, 8).map(fmt).join("\n");
+  const resto = lista.length > 8 ? "\n... e mais " + (lista.length - 8) : "";
+  const msg = "Há " + lista.length + (lista.length === 1 ? " conta pendente" : " contas pendentes") + " de vinculação na visão DFC Padrão."
+    + " Os valores dessas contas ficam fora do " + (contexto || "relatório") + ".\n\n" + nomes + resto
+    + "\n\nDeseja fazer as correções agora? (Cancelar segue sem corrigir.)";
+  const corrigir = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : window.confirm(msg);
+  if (corrigir) {
+    if (typeof window.switchTab === "function") window.switchTab("plano-financeiro", "Plano Financeiro e Visões");
+    return false;
+  }
+  try { sessionStorage.setItem(chave, assinatura); } catch (e) {}
+  return true;
+};
