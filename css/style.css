@@ -10813,6 +10813,8 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 }
 .rmod-lista li.is-foco { background: #e8f3ee; color: #105436; }
 .rmod-lista li.is-sel { font-weight: 700; color: #105436; }
+.rmod-lista li.rmod-proposta { color: #105436; font-weight: 600; border-bottom: 1px solid #e2e8f0; background: #f1f8f4; }
+.rmod-lista li.rmod-proposta::before { content: "✓ "; }
 .rmod-lista li.is-off { color: #92400e; }
 .rmod-lista li.is-off::after { content: " · não liberada"; font-size: 0.72rem; font-weight: 700; color: #b45309; }
 .rmod-dica {

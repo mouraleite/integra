@@ -21832,7 +21832,7 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
   
   if (typeof renegLerPropostasLocais === "function") renegLerPropostasLocais();
   const previaReneg = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
-  const previaAberta = !!(previaReneg && previaReneg.status !== "concluida" && previaReneg.status !== "expirada" && (previaReneg.sinalPago || (typeof window.renegPropostaEstaAtiva === "function" && window.renegPropostaEstaAtiva(previaReneg))));
+  const previaAberta = typeof window.renegPropostaVale === "function" && window.renegPropostaVale(previaReneg);
   window._renegChecandoProposta = !previaAberta;
   if (previaAberta && typeof renegAplicarPropostaNaTela === "function") renegAplicarPropostaNaTela(previaReneg, { silencioso: true, semCalculo: true });
   calculateRenegotiation();
@@ -22023,6 +22023,11 @@ window.montarSeletorModalidade = function() {
     btn.setAttribute("aria-expanded", "false");
   };
   const escolher = (v) => {
+    if (v === "__proposta") {
+      const liP = lista.querySelector('li[data-value="__proposta"]');
+      if (liP) liP.click();
+      return;
+    }
     const opt = Array.from(sel.options).find((o) => o.value === v);
     const bloqueada = !!(opt && opt.disabled);
     window._renegSimularModalidade = bloqueada ? v : "";
@@ -22090,18 +22095,54 @@ window.sincronizarSeletorModalidade = function() {
   if (!wrap) return;
   const btn = wrap.querySelector(".rmod-btn");
   const opt = sel.options[sel.selectedIndex];
+  // 01/12/2026: proposta salva (sinal pago) vira a 1ª opção da lista: "Proposta restaurada". Escolher outra forma
+  // simula livremente; voltar nela restaura exatamente o combinado com o cliente.
+  const prop = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
+  const temProp = !!(prop && prop.cenario !== "cartao" && window.renegPropostaVale && window.renegPropostaVale(prop)
+    && window.renegPropostaProntaParaConfessao(prop));
+  const cong = window._renegPropostaCongelada;
+  const qtdAtual = Number(document.getElementById("reneg-installments-qty")?.value || 0);
+  const naProposta = !!(temProp && cong && cong.cenario === sel.value && (!qtdAtual || Number(cong.instQty) === qtdAtual));
+  const fmtR = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const rotuloProp = temProp ? "Proposta restaurada · " + renegIsoBr(String(prop.createdAt || "").slice(0, 10)) : "";
   if (btn) {
-    btn.textContent = opt ? opt.textContent : "";
-    btn.title = RENEG_MODALIDADES[sel.value] || "";
+    btn.textContent = naProposta ? rotuloProp : (opt ? opt.textContent : "");
+    btn.title = naProposta
+      ? "Proposta de " + renegIsoBr(String(prop.createdAt || "").slice(0, 10)) + ": sinal de " + fmtR(prop.sinalValue) + " pago e " + (Number(prop.instQty) || 0) + "× de " + fmtR(prop.installmentValue) + " (" + (opt ? opt.textContent : prop.cenario) + ")."
+      : (RENEG_MODALIDADES[sel.value] || "");
   }
   const lista = document.querySelector(".rmod-lista");
   if (lista) {
-    lista.querySelectorAll("li").forEach((li) => {
+    let liProp = lista.querySelector('li[data-value="__proposta"]');
+    if (temProp && !liProp) {
+      liProp = document.createElement("li");
+      liProp.setAttribute("role", "option");
+      liProp.dataset.value = "__proposta";
+      liProp.className = "rmod-proposta";
+      liProp.addEventListener("mousedown", (e) => e.preventDefault());
+      liProp.addEventListener("click", () => {
+        lista.hidden = true;
+        const dica = document.querySelector(".rmod-dica");
+        if (dica) dica.hidden = true;
+        const p = renegPropostaAtual();
+        if (p) renegAplicarPropostaNaTela(p, { silencioso: true });
+        window.sincronizarSeletorModalidade();
+      });
+      lista.insertBefore(liProp, lista.firstChild);
+    } else if (!temProp && liProp) {
+      liProp.remove();
+      liProp = null;
+    }
+    if (liProp) {
+      liProp.textContent = rotuloProp + " (" + (Number(prop.instQty) || 0) + "× de " + fmtR(prop.installmentValue) + ")";
+      liProp.classList.toggle("is-sel", naProposta);
+    }
+    lista.querySelectorAll("li:not(.rmod-proposta)").forEach((li) => {
       const opt = Array.from(sel.options).find((o) => o.value === li.dataset.value);
       const off = !!(opt && opt.disabled);
       li.classList.toggle("is-off", off);
       li.title = off ? (opt.title || "Esta modalidade não se aplica a este cliente.") : "";
-      const on = li.dataset.value === sel.value;
+      const on = li.dataset.value === sel.value && !naProposta;
       li.classList.toggle("is-sel", on);
       li.setAttribute("aria-selected", on ? "true" : "false");
     });
@@ -22957,6 +22998,8 @@ function renegDepoisDoAbatimento(bill, corte) {
 }
 
 function calculateRenegotiation() {
+  // Rótulo "Proposta restaurada" acompanha a forma e o número de parcelas escolhidos.
+  if (typeof window.sincronizarSeletorModalidade === "function") setTimeout(window.sincronizarSeletorModalidade, 0);
   const checkboxes = document.querySelectorAll('.reneg-bill-check:not([disabled])');
   const selectedIds = Array.from(checkboxes).filter(c => c.checked).map(c => c.value);
   
@@ -23844,10 +23887,28 @@ window.clientTemPropostaAguardandoSinal = function(client) {
 window.clientTemPropostaParaConfessao = function(client) {
   if (!window.RENEG_MOSTRA_NA_FILA) return false;
   const p = window.renegPropostaDeCliente(client);
-  return window.renegPropostaProntaParaConfessao(p) && !!p.sinalPago;
+  return !!p && p.status !== "concluida" && window.renegPropostaProntaParaConfessao(p) && !!p.sinalPago;
+};
+
+/* 01/12/2026: proposta já concluída (termo gerado) com sinal pago continua valendo por 30 dias, para o termo
+   poder ser gerado de novo igual ao combinado. Antes, depois de concluída, a tela recalculava pelo sinal achado
+   e montava outro parcelamento (Sabrina, 14837: proposta 3× R$ 239,47 a partir de 20/12 virou 3× R$ 472,10). */
+window.renegPropostaConcluidaRecente = function(p) {
+  if (!p || p.status !== "concluida" || !p.sinalPago || p.cenario === "cartao") return false;
+  const quando = Date.parse(p.concluidaEm || p.concluida_em || "");
+  if (!Number.isFinite(quando)) return false;
+  return Date.now() - quando <= 30 * 86400000;
+};
+
+/** Proposta que vale na tela: ativa aguardando sinal, com sinal pago ou concluída há pouco (termo regerável). */
+window.renegPropostaVale = function(p) {
+  if (!p) return false;
+  if (window.renegPropostaConcluidaRecente(p)) return true;
+  return p.status !== "concluida" && p.status !== "expirada" && (!!p.sinalPago || window.renegPropostaEstaAtiva(p));
 };
 
 window.renegPropostaProntaParaConfessao = function(p) {
+  if (window.renegPropostaConcluidaRecente(p)) return true;
   if (!p || p.status === "concluida") return false;
   if (p.sinalPago) return true;
   if (p.status === "expirada") return false;
@@ -24191,7 +24252,7 @@ window.atualizarBotaoReneg = function() {
 function renegMontarAvisoProposta(p, pago) {
   const box = document.getElementById("reneg-proposta-aviso");
   if (!box) return;
-  const aberta = p && p.status !== "concluida" && p.status !== "expirada" && (p.sinalPago || window.renegPropostaEstaAtiva(p));
+  const aberta = window.renegPropostaVale(p);
   if (!aberta) {
     box.hidden = true;
     box.textContent = "";
@@ -24211,7 +24272,8 @@ function renegMontarAvisoProposta(p, pago) {
     const cada = a1 && a1.installmentsNumber ? " (" + a1.installmentsNumber + "× de " + fmtR(Number(a1.totalValue) / Number(a1.installmentsNumber)) + " com a parcela original)" : "";
     box.innerHTML = "<strong>&#10003; Proposta de " + renegIsoBr(String(p.createdAt || "").slice(0, 10)) + " restaurada · sinal de " + valor + " pago.</strong> "
       + "Saldo do acordo: " + (Number(p.instQty) || 0) + "× de " + fmtR(p.installmentValue) + " " + forma + desde + cada + ". "
-      + "O termo de confissão segue o que foi combinado com o cliente.";
+      + "O termo de confissão segue o que foi combinado com o cliente."
+      + (p.status === "concluida" && p.concluidaEm ? " Termo já gerado em " + renegIsoBr(String(p.concluidaEm).slice(0, 10)) + "; se gerar de novo, sai igual." : "");
   } else {
     box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
   }
@@ -24221,7 +24283,7 @@ window.renegChecarPropostaAtiva = async function() {
   const seq = (window._renegChecagemSeq = (window._renegChecagemSeq || 0) + 1);
   renegLerPropostasLocais();
   const previa = renegPropostaAtual();
-  const previaAberta = !!(previa && previa.status !== "concluida" && previa.status !== "expirada" && (previa.sinalPago || window.renegPropostaEstaAtiva(previa)));
+  const previaAberta = window.renegPropostaVale(previa);
   window._renegChecandoProposta = !previaAberta;
   if (previaAberta) renegAplicarPropostaNaTela(previa, { silencioso: true });
   else if (typeof window.atualizarBotaoReneg === "function") window.atualizarBotaoReneg();
@@ -24229,7 +24291,7 @@ window.renegChecarPropostaAtiva = async function() {
   if (seq !== window._renegChecagemSeq) return;
   const p = renegPropostaAtual();
   const achado = renegDescobrirSinalPago();
-  const aberta = !!(p && p.status !== "concluida" && p.status !== "expirada" && (p.sinalPago || window.renegPropostaEstaAtiva(p)));
+  const aberta = window.renegPropostaVale(p);
   // 01/12/2026: se o sinal pago é o da proposta (ou a proposta já consta paga), vale a proposta, em qualquer forma
   // (somar, diluir, deslocar). Antes só valia para "diluir": a proposta "somar" da Sabrina (14837) virou diluição
   // e o termo saiu com outro parcelamento.
