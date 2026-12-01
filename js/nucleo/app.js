@@ -61955,8 +61955,8 @@ window.gerarMapaZeropaidPDF = async function() {
                 const maxC = Math.max(1, ...comps.map(x => x.dist + x.susp));
                 const totPrev = b.comp.reduce((s, x) => s + x.dist + x.susp, 0);
                 const totSusp = b.comp.reduce((s, x) => s + x.susp, 0);
-                // Âmbar para suspensão por cláusula (o laranja agora é o 0% pago).
-                const C_SUSP = "#ca8a04";
+                // Suspensão por cláusula no laranja da paleta (01/12/2026: o âmbar destoava; a cláusula só vale para 0% pago).
+                const C_SUSP = "#f37021";
                 return `<div style="height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:7px 10px;overflow:hidden;">
                     <div style="min-width:0;">
                         <div style="font-size:8px;font-weight:800;color:${C_SUB};text-transform:uppercase;letter-spacing:0.3px;">${i + 1}º empreendimento · ID ${esc(b.row.id)}</div>
