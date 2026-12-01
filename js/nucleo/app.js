@@ -61731,7 +61731,9 @@ window.gerarMapaZeropaidPDF = async function() {
 
         const nowLabel = `${now.toLocaleDateString("pt-BR")} às ${now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
         // Rodapé das páginas (01/12/2026): identificação, uso interno e numeração.
-        const totalPaginas = empRows.some(r => !r.isOther && r.key !== "N/D") ? 2 : 1;
+        // Página 1, resumo de cancelamentos (2) e uma página para cada 3 empreendimentos do top 6 (3 e 4).
+        const nTop = Math.min(6, empRows.filter(r => !r.isOther && r.key !== "N/D").length);
+        const totalPaginas = nTop ? 2 + Math.ceil(nTop / 3) : 1;
         const rodape = (p) => `<div style="flex-shrink:0;margin-top:6px;display:flex;justify-content:space-between;align-items:center;font-size:8px;font-weight:700;color:${C_SUB};">
                 <span>Fonte: Fila de Cobrança e contratos do Sienge (Integra) · uso interno.</span>
                 <span>Página ${p} de ${totalPaginas}</span>
@@ -61819,7 +61821,9 @@ window.gerarMapaZeropaidPDF = async function() {
         try {
             if (typeof window.hydrateNexHistoryBag === "function") await comPrazo(window.hydrateNexHistoryBag(), 15000);
         } catch (e) { console.warn("Relatório de início de contratos: NEX não carregou inteira", e); }
-        const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 3);
+        // 01/12/2026: página 2 = resumo da expectativa de cancelamento (todos os títulos); páginas 3 e 4 = do 1º ao 6º
+        // empreendimento com mais títulos em atraso, três por página.
+        const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 6);
         if (top3.length) {
             const hoje = window.nexTodayIso ? window.nexTodayIso() : now.toISOString().slice(0, 10);
             // Prazos da previsão sem cláusula suspensiva: NEX aos 31 dias de atraso, 15 dias de Correios e 30 dias de mora.
@@ -61860,9 +61864,10 @@ window.gerarMapaZeropaidPDF = async function() {
                 return r;
             };
 
-            const blocos = top3.map(row => {
-                const titulos = zeroList.filter(c => ccIdOf(c) === row.key).map(c => risco(c, "z"))
-                    .concat(webroList.filter(c => ccIdOf(c) === row.key).map(c => risco(c, "w")));
+            const montarBloco = (row) => {
+                const doCc = (c) => row.key === "*" || ccIdOf(c) === row.key;
+                const titulos = zeroList.filter(doCc).map(c => risco(c, "z"))
+                    .concat(webroList.filter(doCc).map(c => risco(c, "w")));
                 titulos.forEach(t => { t.dias = t.cancela ? diasAte(t.cancela) : null; });
                 // Ordem pedida (30/11/2026): maior atraso primeiro; empate, distrato mais próximo.
                 titulos.sort((a, b) => (Number(b.c.maxDaysDelay) || 0) - (Number(a.c.maxDaysDelay) || 0) || (a.dias == null ? 1e9 : a.dias) - (b.dias == null ? 1e9 : b.dias));
@@ -61885,9 +61890,19 @@ window.gerarMapaZeropaidPDF = async function() {
                     nSemNex: titulos.filter(t => !t.nex && !t.susp && !t.subj).length,
                     nVencido: titulos.filter(t => t.dias != null && t.dias <= 0).length,
                     n15: titulos.filter(t => t.dias != null && t.dias > 0 && t.dias <= 15).length,
-                    n30: titulos.filter(t => t.dias != null && t.dias > 15 && t.dias <= 30).length
+                    n30: titulos.filter(t => t.dias != null && t.dias > 15 && t.dias <= 30).length,
+                    n60: titulos.filter(t => t.dias != null && t.dias > 30 && t.dias <= 60).length,
+                    nMais: titulos.filter(t => t.dias != null && t.dias > 60).length,
+                    nSubj: titulos.filter(t => t.subj).length,
+                    nDist: titulos.filter(t => !t.subj && !t.susp && t.dias != null).length,
+                    nEnviada: titulos.filter(t => t.nex === "enviada").length
                 };
-            });
+            };
+            const blocos = top3.map(montarBloco);
+            // Todos os títulos (resumo da página 2) e um bloco por empreendimento (tabela do resumo).
+            const geral = montarBloco({ key: "*", id: "", name: "Todos os empreendimentos", zt: sz.titles, wt: sw.titles });
+            const porEmpTodos = combine(ccIdOf, c => ({ id: ccIdOf(c), name: empLabel(c.costCenterId) }))
+                .filter(r => r.key !== "N/D").map(montarBloco);
 
             const corDias = (d) => d == null ? "#94a3b8" : (d <= 0 ? "#b91c1c" : (d <= 15 ? "#c2410c" : (d <= 30 ? "#a16207" : "#475569")));
             const fundoDias = (d) => d == null ? "transparent" : (d <= 0 ? "#fee2e2" : (d <= 15 ? "#ffedd5" : (d <= 30 ? "#fef9c3" : "transparent")));
@@ -62009,22 +62024,119 @@ window.gerarMapaZeropaidPDF = async function() {
                     <div style="min-width:0;overflow:hidden;display:flex;flex-direction:column;">${col3.length ? tabelaTitulos(col3) : ""}${resto > 0 ? `<div style="margin-top:auto;font-size:7.5px;color:${C_SUB};text-align:right;padding-top:2px;">+ ${resto} título(s) com menor atraso fora da lista</div>` : ""}</div>
                 </div>`;
             };
-            container2 = document.createElement("div");
-            container2.style.cssText = container.style.cssText;
-            container2.innerHTML = `
-                ${faixaTopo("Risco de distrato · 3 empreendimentos com mais títulos em atraso", `${operadorTxt} · Posição em ${nowLabel} · Títulos nos 3: <b style="color:#1c2e24;">${blocos.reduce((s, b) => s + b.titulos.length, 0)}</b> · Distrato ou suspensão em até 30 dias: <b style="color:#b91c1c;">${blocos.reduce((s, b) => s + b.nVencido + b.n15 + b.n30, 0)}</b> · clientes mais atrasados primeiro`)}
-                <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;">
-                    ${blocos.map((b, i) => faixaHtml(b, i)).join("")}
-                </div>
-                <div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:12px;font-size:7.5px;color:#475569;line-height:1.3;background:#f8faf9;border:1px solid #e3ebe6;border-radius:8px;padding:5px 10px;">
+            const legendaRodape = `<div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:12px;font-size:7.5px;color:#475569;line-height:1.3;background:#f8faf9;border:1px solid #e3ebe6;border-radius:8px;padding:5px 10px;">
                     <div style="display:flex;flex-direction:column;gap:3px;flex-shrink:0;padding-right:12px;border-right:1px solid #e3ebe6;">
                         <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_ZERO};display:inline-block;border-radius:2px;"></span>0% pago</span>
                         <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_WEB};display:inline-block;border-radius:2px;"></span>Entrada Webro</span>
                     </div>
                     <div style="min-width:0;flex:1;">${metodologia}</div>
+                </div>`;
+
+            // ---------- Página 2: expectativa de cancelamento de todos os títulos de início de contrato ----------
+            const C_SUSP_G = "#f37021";
+            const g = geral;
+            const prev = g.nDist + g.nSusp;
+            const em30 = g.nVencido + g.n15 + g.n30;
+            const valorPrev = g.titulos.filter(t => !t.subj && t.dias != null).reduce((s, t) => s + clientValue(t.c), 0);
+            const cartao = (rot, val, nota, cor, fundo) => `<div style="flex:1;min-width:0;background:${fundo || "#fff"};border:1px solid #e2e8f0;border-radius:6px;padding:9px 12px;">
+                    <div style="font-size:8.5px;font-weight:800;color:${C_SUB};text-transform:uppercase;letter-spacing:0.3px;white-space:nowrap;">${rot}</div>
+                    <div style="font-size:24px;font-weight:800;color:${cor || "#1c2e24"};line-height:1.15;margin-top:2px;">${val}</div>
+                    <div style="font-size:8.5px;color:${C_SUB};margin-top:2px;line-height:1.3;">${nota}</div>
+                </div>`;
+            const comps = g.comp.slice(0, 10);
+            const maxC = Math.max(1, ...comps.map(x => x.dist + x.susp));
+            const graficoComp = comps.length ? `<div style="display:flex;align-items:flex-end;gap:10px;height:170px;padding-top:6px;">${comps.map(x => {
+                    const tot = x.dist + x.susp;
+                    const ja = x.k === "0000-00";
+                    const h = Math.max(4, Math.round((tot / maxC) * 130));
+                    const hS = tot ? Math.round((x.susp / tot) * h) : 0;
+                    return `<div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;">
+                        <div style="font-size:12px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};">${tot}</div>
+                        <div style="width:58%;max-width:44px;height:${h}px;margin-top:3px;display:flex;flex-direction:column;border-radius:3px 3px 0 0;overflow:hidden;">
+                            ${hS ? `<div style="height:${hS}px;background:${C_SUSP_G};display:flex;align-items:center;justify-content:center;color:#fff;font-size:8.5px;font-weight:800;">${hS >= 12 ? x.susp : ""}</div>` : ""}
+                            <div style="flex:1;background:${ja ? "#dc2626" : C_HEAD};display:flex;align-items:center;justify-content:center;color:#fff;font-size:8.5px;font-weight:800;">${(h - hS) >= 12 && x.dist ? x.dist : ""}</div>
+                        </div>
+                        <div style="width:100%;border-top:1px solid #cbd5e1;padding-top:3px;text-align:center;font-size:8.5px;font-weight:800;color:${ja ? "#b91c1c" : C_SUB};white-space:nowrap;">${ja ? "Já / vencido" : rotComp(x.k)}</div>
+                    </div>`;
+                }).join("")}</div>` : `<p style="font-size:10px;color:${C_SUB};">Sem previsão de cancelamento.</p>`;
+            const thR = (t, al) => th(t, al || "center");
+            const tdC = (v, extra) => `<td style="padding:4px 6px;text-align:center;${extra || ""}">${v || "-"}</td>`;
+            const LIM_EMP = 13;
+            const linhasEmp = porEmpTodos.slice().sort((a, b) => (b.nDist + b.nSusp) - (a.nDist + a.nSusp) || b.titulos.length - a.titulos.length);
+            const visEmp = linhasEmp.length > LIM_EMP ? linhasEmp.slice(0, LIM_EMP - 1) : linhasEmp;
+            const restoEmp = linhasEmp.length > LIM_EMP ? linhasEmp.slice(LIM_EMP - 1) : [];
+            const somaB = (lista, k) => lista.reduce((s, b) => s + (typeof k === "function" ? k(b) : b[k]), 0);
+            const linhaEmp = (rot, id, lista, i, outro) => `<tr style="background:${zebra(i)};">
+                    <td style="padding:4px 6px;text-align:center;color:${C_SUB};">${esc(id || "")}</td>
+                    <td style="padding:4px 6px;${ellipsisTd}font-weight:700;color:${outro ? C_SUB : "#1e293b"};" title="${esc(rot)}">${esc(rot)}</td>
+                    ${tdC(somaB(lista, b => b.titulos.length), "font-weight:700;")}
+                    ${tdC(somaB(lista, "nDist"), `color:${C_HEAD};font-weight:800;`)}
+                    ${tdC(somaB(lista, "nSusp"), "color:#c2410c;font-weight:800;")}
+                    ${tdC(somaB(lista, "nVencido"), "color:#b91c1c;font-weight:800;background:#fef2f2;")}
+                    ${tdC(somaB(lista, b => b.n15 + b.n30), "color:#c2410c;font-weight:700;")}
+                    ${tdC(somaB(lista, "n60"))}
+                    ${tdC(somaB(lista, "nMais"))}
+                    <td style="padding:4px 6px;text-align:right;">R$ ${fmtInt(somaB(lista, b => b.titulos.filter(t => !t.subj && t.dias != null).reduce((s, t) => s + clientValue(t.c), 0)))}</td>
+                </tr>`;
+            const tabelaEmp = `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:9.5px;">
+                    <colgroup><col style="width:46px"><col><col style="width:52px"><col style="width:62px"><col style="width:70px"><col style="width:62px"><col style="width:64px"><col style="width:58px"><col style="width:58px"><col style="width:92px"></colgroup>
+                    <thead><tr style="${trHead}">${thR("ID")}${th("Empreendimento")}${thR("Títulos")}${thR("Por NEX")}${thR("Suspensão")}${thR("Já / vencido")}${thR("Até 30 dias")}${thR("31 a 60")}${thR("Acima 60")}${thR("Valor em atraso", "right")}</tr></thead>
+                    <tbody>${visEmp.map((b, i) => linhaEmp(b.row.name, b.row.id, [b], i, false)).join("")}
+                        ${restoEmp.length ? linhaEmp(`Demais empreendimentos (${restoEmp.length})`, "", restoEmp, visEmp.length, true) : ""}
+                        <tr style="background:#e7f6ee;font-weight:800;color:${C_HEAD};">
+                            <td colspan="2" style="padding:5px 6px;border-top:2px solid ${C_HEAD};">Total</td>
+                            ${[g.titulos.length, g.nDist, g.nSusp, g.nVencido, g.n15 + g.n30, g.n60, g.nMais].map(v => `<td style="padding:5px 6px;text-align:center;border-top:2px solid ${C_HEAD};">${v || "-"}</td>`).join("")}
+                            <td style="padding:5px 6px;text-align:right;border-top:2px solid ${C_HEAD};">R$ ${fmtInt(valorPrev)}</td>
+                        </tr>
+                    </tbody></table>`;
+            const pag2 = document.createElement("div");
+            pag2.style.cssText = container.style.cssText;
+            pag2.innerHTML = `
+                ${faixaTopo("Expectativa de cancelamento · início de contratos", `${operadorTxt} · Posição em ${nowLabel} · Todos os títulos de 0% pago e entrada Webro · cancelamento por distrato (NEX) ou por suspensão (cláusula suspensiva)`)}
+                <div style="display:flex;gap:10px;flex-shrink:0;margin-bottom:10px;">
+                    ${cartao("Previstos para cancelar", prev, `de ${g.titulos.length} títulos de início de contrato${g.nSubj ? ` · ${g.nSubj} sub judice fora` : ""}`)}
+                    ${cartao("Por distrato (NEX)", g.nDist, `${g.nEntregue} com NEX entregue · ${g.nEnviada} enviada · ${g.nSemNex} ainda sem NEX`, C_HEAD, "#f6fbf8")}
+                    ${cartao("Por suspensão (cláusula)", g.nSusp, `${g.nSuspJa} já podem ser suspensos`, "#c2410c", "#fff7ed")}
+                    ${cartao("Em até 30 dias", em30, `${g.nVencido} já com prazo vencido`, "#b91c1c", "#fef2f2")}
+                    ${cartao("Valor em atraso", "R$ " + fmtInt(valorPrev), "dos títulos previstos para cancelar")}
                 </div>
+                <div style="flex-shrink:0;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px 10px;margin-bottom:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <div style="color:${C_HEAD};font-weight:800;font-size:12px;">Cancelamentos previstos por competência</div>
+                        <div style="display:flex;gap:12px;font-size:8.5px;color:${C_SUB};align-items:center;">
+                            <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:9px;height:9px;background:${C_HEAD};display:inline-block;border-radius:2px;"></i>Distrato (NEX)</span>
+                            <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:9px;height:9px;background:${C_SUSP_G};display:inline-block;border-radius:2px;"></i>Suspensão (cláusula)</span>
+                            <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:9px;height:9px;background:#dc2626;display:inline-block;border-radius:2px;"></i>Já / prazo vencido</span>
+                        </div>
+                    </div>
+                    ${graficoComp}
+                </div>
+                <div style="flex:1;min-height:0;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;overflow:hidden;">
+                    <div style="color:${C_HEAD};font-weight:800;font-size:12px;margin-bottom:6px;">Por empreendimento · ordenado pelo número de cancelamentos previstos</div>
+                    ${tabelaEmp}
+                </div>
+                ${legendaRodape}
                 ${rodape(2)}`;
-            await fotografar(container2, true);
+            container2 = pag2;
+            await fotografar(pag2, true);
+
+            // ---------- Páginas 3 e 4: do 1º ao 6º empreendimento, três por página ----------
+            for (let ini = 0; ini < blocos.length; ini += 3) {
+                const parte = blocos.slice(ini, ini + 3);
+                const pg = document.createElement("div");
+                pg.style.cssText = container.style.cssText;
+                const faixaTxt = `${ini + 1}º ao ${ini + parte.length}º`;
+                pg.innerHTML = `
+                    ${faixaTopo(`Risco de distrato · ${faixaTxt} empreendimentos com mais títulos em atraso`, `${operadorTxt} · Posição em ${nowLabel} · Títulos nestes: <b style="color:#1c2e24;">${parte.reduce((s, b) => s + b.titulos.length, 0)}</b> · Distrato ou suspensão em até 30 dias: <b style="color:#b91c1c;">${parte.reduce((s, b) => s + b.nVencido + b.n15 + b.n30, 0)}</b> · clientes mais atrasados primeiro`)}
+                    <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;">
+                        ${parte.map((b, i) => faixaHtml(b, ini + i)).join("")}
+                        ${parte.length < 3 ? Array.from({ length: 3 - parte.length }, () => `<div style="flex:1 1 0;"></div>`).join("") : ""}
+                    </div>
+                    ${legendaRodape}
+                    ${rodape(3 + ini / 3)}`;
+                container2 = pg;
+                await fotografar(pg, true);
+            }
         }
         pdf.save("Relatorio_Inicio_Contratos.pdf");
     } catch (e) {
