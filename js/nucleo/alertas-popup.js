@@ -185,6 +185,16 @@ const AlertasPopupApp = {
       corpo: `<p>O documento Cessão de direitos de ELISABETE FALCI, título 6526, foi emitido em 15/10/2026 e não foi concluído no Sienge ainda.</p>`
     },
     {
+      id: "baixa-documentos",
+      nome: "Pedido de baixa de documento",
+      quando: "No login e a cada 5 minutos, enquanto houver pedido de baixa aguardando. Fechar esconde os pedidos mostrados até a próxima entrada no Integra; pedido novo abre o aviso de novo.",
+      logica: "Em Documentos para assinar, só quem gerou o documento pode pedir a baixa (lixeira), sempre com justificativa. O pedido aguarda o administrador, que aprova ou recusa direto no pop-up (a recusa pede o motivo). Aprovada, o documento fica como Baixado, com quem pediu, quem decidiu e o porquê.",
+      quem: "Administrador.",
+      titulo: "Pedidos de baixa de documento",
+      corpo: `<div class="apa-item"><strong>Distrato · GABRIELA FRANCIELE PIRES DA ROCHA · título 17183</strong><span>Pedido por LETICIA PEREIRA DE OLIVEIRA em 01/12/2026 09:10</span><span>Justificativa: cliente desistiu do distrato</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real cada pedido tem Aprovar baixa e Recusar.</p>`
+    },
+    {
       id: "titulos-monitorados",
       nome: "Título acompanhado vencido",
       quando: "No login, depois que a fila do dia carrega, enquanto o título tiver parcela vencida. Uma vez por pessoa e por dia, ao fechar.",

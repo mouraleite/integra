@@ -52,6 +52,13 @@ const DocAssinaturaApp = {
     return typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin();
   },
 
+  /** Quem gerou o documento (por e-mail, id ou nome do cadastro escolhido). */
+  podePedirBaixa(row) {
+    if (!row) return false;
+    if (this.mesmoUsuario(row)) return true;
+    try { return this.souOResponsavel(row); } catch (e) { return false; }
+  },
+
   emAberto(row) {
     return !!row && row.status !== "lancado" && row.status !== "baixado";
   },
@@ -159,7 +166,7 @@ const DocAssinaturaApp = {
     if (!m) {
       m = document.createElement("div");
       m.id = "docs-baixa-modal";
-      m.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:100001;display:flex;align-items:center;justify-content:center;padding:16px;";
+      m.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:2147482995;display:flex;align-items:center;justify-content:center;padding:16px;";
       document.body.appendChild(m);
     }
     m.innerHTML = `<div style="background:#fff;width:min(560px,96vw);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,0.28);padding:18px;">${html}</div>`;
@@ -182,6 +189,7 @@ const DocAssinaturaApp = {
     if (chave.indexOf("local-") === 0) { alert("Este documento ainda não foi salvo na lista compartilhada. Atualize a tela e tente de novo."); return; }
     if (row.baixa && row.baixa.status === "pendente") { alert("Já existe um pedido de baixa aguardando o administrador para este documento."); return; }
     const admin = this.souAdmin();
+    if (!admin && !this.podePedirBaixa(row)) { alert("Só quem gerou o documento (" + (row.userName || "—") + ") pode pedir a baixa."); return; }
     const tipo = this.tipoLabel(row.tipo).toLowerCase();
     const regra = admin
       ? "Como administrador, a baixa vale na hora. O documento fica na lista como Baixado, com a justificativa."
@@ -206,10 +214,11 @@ const DocAssinaturaApp = {
     const el = document.getElementById("docs-baixa-just");
     const just = String((el && el.value) || "").trim();
     if (!row) return;
+    const admin = this.souAdmin();
+    if (!admin && !this.podePedirBaixa(row)) { alert("Só quem gerou o documento pode pedir a baixa."); return; }
     if (just.length < 10) { alert("Escreva a justificativa da baixa (pelo menos 10 caracteres)."); if (el) el.focus(); return; }
     const eu = this.eu();
     const agora = new Date().toISOString();
-    const admin = this.souAdmin();
     const baixa = admin
       ? { status: "aprovada", justificativa: just, pedidoPor: eu.userName, pedidoPorEmail: eu.userEmail, pedidoEm: agora, decididoPor: eu.userName, decididoPorEmail: eu.userEmail, decididoEm: agora, motivoRecusa: "" }
       : { status: "pendente", justificativa: just, pedidoPor: eu.userName, pedidoPorEmail: eu.userEmail, pedidoEm: agora };
@@ -282,6 +291,111 @@ const DocAssinaturaApp = {
     Object.assign(row, patch);
     this.gravarLocal(this.lerLocal().map((x) => (String(x.id) === chave ? row : x)));
     this.pintar();
+    this.repintarPopupBaixas();
+  },
+
+  /* ---------- Pop-up do administrador: pedidos de baixa aguardando ----------
+     01/12/2026: o pedido de baixa abre um pop-up para o administrador aprovar ou recusar sem ir até a tela.
+     Fechar esconde os pedidos mostrados até a próxima entrada; pedido novo abre de novo. */
+  BAIXA_VISTOS: "crm_docs_baixa_vistos",
+
+  pedidosBaixaPendentes() {
+    return (this.itens || []).filter((r) => r && this.emAberto(r) && r.baixa && r.baixa.status === "pendente")
+      .sort((a, b) => String(a.baixa.pedidoEm || "").localeCompare(String(b.baixa.pedidoEm || "")));
+  },
+
+  baixasVistas() {
+    try { return JSON.parse(sessionStorage.getItem(this.BAIXA_VISTOS) || "[]") || []; } catch (e) { return []; }
+  },
+
+  async avisarBaixasAdmin() {
+    if (!this.souAdmin() || this._avisandoBaixa) return;
+    if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("baixa-documentos")) return;
+    this._avisandoBaixa = true;
+    try {
+      let nuvem = null;
+      try { if (window.DadosCobranca) nuvem = await window.DadosCobranca.tabela(this.COL).listar(); } catch (e) { nuvem = null; }
+      if (nuvem) this.itens = this.unir(nuvem, this.lerLocal());
+      else await this.garantirItens();
+      if (document.getElementById("docs-baixa-pop")) { this.repintarPopupBaixas(); return; }
+      const vistos = new Set(this.baixasVistas());
+      const lista = this.pedidosBaixaPendentes();
+      if (!lista.some((r) => !vistos.has(String(r.id) + "|" + (r.baixa.pedidoEm || "")))) return;
+      this.abrirPopupBaixas(lista, false);
+    } finally {
+      this._avisandoBaixa = false;
+    }
+  },
+
+  itemPopupBaixaHtml(r, previa) {
+    const b = r.baixa || {};
+    const chave = encodeURIComponent(String(r.id));
+    const botoes = previa ? "" : `<div class="dbp-acoes">
+        <button type="button" class="btn btn-outline docs-btn" onclick="DocAssinaturaApp.recusarBaixa('${chave}')">Recusar</button>
+        <button type="button" class="btn btn-primary docs-btn" onclick="DocAssinaturaApp.decidirBaixa('${chave}', true)">Aprovar baixa</button>
+      </div>`;
+    return `<div class="dbp-item">
+      <strong>${this.esc(this.tipoLabel(r.tipo))} · ${this.esc(this.nomeExibido(r))} · título ${this.esc(r.titulo || "—")}</strong>
+      <span>Gerado por ${this.esc(r.userName || "—")} em ${this.esc(this.quando(r.createdAt))} · baixa pedida por ${this.esc(b.pedidoPor || "—")} em ${this.esc(this.quando(b.pedidoEm))}</span>
+      <span class="dbp-just"><b>Justificativa:</b> ${this.esc(b.justificativa || "—")}</span>
+      ${botoes}
+    </div>`;
+  },
+
+  abrirPopupBaixas(lista, previa) {
+    const antigo = document.getElementById("docs-baixa-pop");
+    if (antigo) antigo.remove();
+    if (!lista.length) return;
+    const pop = document.createElement("div");
+    pop.id = "docs-baixa-pop";
+    if (previa) pop.dataset.previa = "1";
+    pop.setAttribute("role", "dialog");
+    pop.style.cssText = "position:fixed;inset:0;z-index:2147482990;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+    pop.innerHTML = `<style>
+        #docs-baixa-pop .dbp-item{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border:1px solid #fde68a;border-left:4px solid #d97706;background:#fffbeb;border-radius:10px;font-size:0.84rem;color:#334155;}
+        #docs-baixa-pop .dbp-item strong{color:#1e293b;font-size:0.9rem;}
+        #docs-baixa-pop .dbp-just{color:#1e293b;}
+        #docs-baixa-pop .dbp-acoes{display:flex;justify-content:flex-end;gap:8px;margin-top:6px;}
+      </style>
+      <div style="background:#fff;border-radius:12px;width:100%;max-width:640px;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.22);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 0;">
+          <h2 style="margin:0;font-size:1.05rem;color:#105436;">Pedidos de baixa de documento <span id="docs-baixa-pop-qtd" style="color:#92400e;">(${lista.length})</span></h2>
+          <button type="button" class="btn btn-fechar" id="docs-baixa-pop-fechar">Fechar</button>
+        </div>
+        <p style="margin:6px 18px 0;color:#64748b;font-size:0.82rem;">Aprovada, o documento fica como Baixado na lista. A recusa pede o motivo e o documento continua aguardando.</p>
+        <div id="docs-baixa-pop-lista" style="padding:12px 18px 18px;overflow:auto;display:flex;flex-direction:column;gap:8px;">${lista.map((r) => this.itemPopupBaixaHtml(r, previa)).join("")}</div>
+      </div>`;
+    document.body.appendChild(pop);
+    pop.querySelector("#docs-baixa-pop-fechar").addEventListener("click", () => {
+      if (!previa) {
+        const vistos = new Set(this.baixasVistas());
+        this.pedidosBaixaPendentes().forEach((r) => vistos.add(String(r.id) + "|" + (r.baixa.pedidoEm || "")));
+        try { sessionStorage.setItem(this.BAIXA_VISTOS, JSON.stringify([...vistos])); } catch (e) {}
+      }
+      pop.remove();
+    });
+  },
+
+  /** Depois de aprovar ou recusar: tira o pedido do pop-up e fecha quando não sobra nenhum. */
+  repintarPopupBaixas() {
+    const pop = document.getElementById("docs-baixa-pop");
+    if (!pop || pop.dataset.previa) return;
+    const lista = this.pedidosBaixaPendentes();
+    if (!lista.length) { pop.remove(); return; }
+    const box = pop.querySelector("#docs-baixa-pop-lista");
+    const qtd = pop.querySelector("#docs-baixa-pop-qtd");
+    if (box) box.innerHTML = lista.map((r) => this.itemPopupBaixaHtml(r, false)).join("");
+    if (qtd) qtd.textContent = "(" + lista.length + ")";
+  },
+
+  previaPopupBaixas() {
+    let lista = this.pedidosBaixaPendentes();
+    if (!lista.length) {
+      lista = [{ id: "previa", tipo: "distrato", cliente: "GABRIELA FRANCIELE PIRES DA ROCHA", titulo: "17183", userName: "LETICIA PEREIRA DE OLIVEIRA",
+        createdAt: new Date().toISOString(), status: "emitido",
+        baixa: { status: "pendente", pedidoPor: "LETICIA PEREIRA DE OLIVEIRA", pedidoEm: new Date().toISOString(), justificativa: "Cliente desistiu do distrato." } }];
+    }
+    this.abrirPopupBaixas(lista, true);
   },
 
   situacaoHtml(r) {
@@ -314,6 +428,10 @@ const DocAssinaturaApp = {
     const chave = encodeURIComponent(String(r.id));
     if (this.emAberto(r)) {
       const pendente = r.baixa && r.baixa.status === "pendente";
+      // 01/12/2026: só quem gerou o documento (ou o administrador) pede a baixa.
+      if (!pendente && !this.souAdmin() && !this.podePedirBaixa(r)) {
+        return `<button type="button" class="tvig-ico is-danger" title="${this.esc("Só quem gerou o documento (" + (r.userName || "—") + ") pode pedir a baixa")}" disabled style="opacity:.35;cursor:not-allowed;"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>`;
+      }
       const titulo = pendente ? "Baixa já pedida, aguardando o administrador" : (this.souAdmin() ? "Dar baixa (com justificativa)" : "Pedir baixa (com justificativa)");
       return `<button type="button" class="tvig-ico is-danger" title="${titulo}" ${pendente ? "disabled style=\"opacity:.35\"" : ""} onclick="DocAssinaturaApp.pedirBaixa('${chave}')"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>`;
     }
@@ -1431,6 +1549,7 @@ window.DocAssinaturaApp = DocAssinaturaApp;
 
 window.PopupPrevias = window.PopupPrevias || {};
 window.PopupPrevias["documentos"] = function () { DocAssinaturaApp.previaAlertaPendentes(); };
+window.PopupPrevias["baixa-documentos"] = function () { DocAssinaturaApp.previaPopupBaixas(); };
 
 document.addEventListener("tabChanged", (e) => {
   if (e.detail === "relacionamento_assinaturas") DocAssinaturaApp.abrir();
@@ -1446,6 +1565,9 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     app.avisarPendentes();
+    // Administrador: pedidos de baixa aguardando, no login e a cada 5 minutos.
+    app.avisarBaixasAdmin();
+    if (!app._timerBaixa) app._timerBaixa = setInterval(() => app.avisarBaixasAdmin(), 5 * 60 * 1000);
   };
   setTimeout(tentar, 2500);
 });
