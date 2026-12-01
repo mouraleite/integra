@@ -499,7 +499,7 @@
         const busca = [v.project_name, v.city].concat(cens.map((c) => c.project_name)).join(" ");
         return `<tr data-raiz="${e(v._id)}" data-status="${e(v.status || "")}" data-busca="${e(busca)}" style="cursor:pointer" onclick="OrionViabilidadesApp.abrirProjetoOrion('${e(v._id)}')">
             <td style="font-weight:700;color:#105436" title="${e(nomeOrd(v))}">📁 ${e(nomeOrd(v))}</td>
-            <td>${e(v.city || "—")}</td>
+            <td>${e(String(v.city || "—").toLocaleUpperCase("pt-BR"))}</td>
             <td class="is-center">${pill(v.status || "Rascunho")}</td>
             <td class="is-center">${cens.length ? `<span title="Ao abrir, escolha a versão" style="display:inline-block;padding:1px 8px;border-radius:999px;background:#e7f6ee;color:#105436;font-weight:700">${1 + cens.length} versões</span>` : "1"}</td>
             <td class="is-center">${dt(v)}</td>
