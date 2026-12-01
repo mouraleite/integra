@@ -1782,7 +1782,28 @@ document.addEventListener('tabChanged', (e) => {
 
 /* 01/12/2026: contas do plano financeiro (analíticas, tipo "r") sem vínculo na visão DFC Padrão e não desconsideradas.
    Usado antes de gerar o DFC 2027 e o Fluxo de caixa (DFC) para avisar o operador. */
+/* 01/12/2026: as telas que usam a visão DFC (Fluxo de caixa, DFC 2027, aviso de pendentes) liam a visão do
+   armazenamento do navegador; com ele cheio ou desatualizado, a vinculação feita em outra sessão não aparecia.
+   Antes de calcular, junta com a versão do Supabase (vence a edição mais recente). No máximo a cada 30 s. */
+window.garantirVisoesDaNuvem = async function(forcar) {
+  const PF = typeof PlanoFinanceiroApp !== "undefined" ? PlanoFinanceiroApp : null;
+  if (!PF || typeof PF.syncVisoesWithCloud !== "function") return;
+  const agora = Date.now();
+  if (!forcar && window._visoesNuvemEm && agora - window._visoesNuvemEm < 30000) return;
+  if (window._visoesNuvemLendo) return window._visoesNuvemLendo;
+  if (!Array.isArray(PF.visoes) || !PF.visoes.length) {
+    try { PF.visoes = JSON.parse(localStorage.getItem(PF.STORAGE_KEY || "crm_plano_visoes_v2") || "[]") || []; } catch (e) { PF.visoes = []; }
+  }
+  window._visoesNuvemLendo = (async () => {
+    try { await PF.syncVisoesWithCloud(); window._visoesNuvemEm = Date.now(); }
+    catch (e) { console.warn("[Visões DFC] leitura da nuvem", e); }
+    finally { window._visoesNuvemLendo = null; }
+  })();
+  return window._visoesNuvemLendo;
+};
+
 window.contasPendentesVinculacao = async function() {
+  try { await window.garantirVisoesDaNuvem(); } catch (e) {}
   const PF = typeof PlanoFinanceiroApp !== "undefined" ? PlanoFinanceiroApp : null;
   let cats = (PF && Array.isArray(PF.categories) && PF.categories.length) ? PF.categories : [];
   if (!cats.length && window.FluxoCaixaApp && typeof FluxoCaixaApp.ensureCategories === "function") {

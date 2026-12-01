@@ -61790,9 +61790,13 @@ window.gerarMapaZeropaidPDF = async function() {
             const map = {};
             const add = (list, side) => list.forEach(c => {
                 const k = keyFn(c);
-                if (!map[k]) map[k] = { key: k, ...labelFn(c), z: { cl: new Set(), t: 0 }, w: { cl: new Set(), t: 0 } };
+                if (!map[k]) map[k] = { key: k, ...labelFn(c), z: { cl: new Set(), t: 0 }, w: { cl: new Set(), t: 0 }, ds: 0, dn: 0 };
                 map[k][side].cl.add(String(c.customerId));
-                map[k][side].t += titleCount(c);
+                const nt = titleCount(c);
+                map[k][side].t += nt;
+                // Atraso médio em dias, ponderado pelo número de títulos.
+                map[k].ds += Math.max(0, Number(c.maxDaysDelay) || 0) * nt;
+                map[k].dn += nt;
             });
             add(zeroList, "z");
             add(webroList, "w");
@@ -61803,7 +61807,7 @@ window.gerarMapaZeropaidPDF = async function() {
             if (rows.length <= max) return rows;
             const rest = rows.slice(max - 1);
             const sum = (k) => rest.reduce((s, r) => s + r[k], 0);
-            return rows.slice(0, max - 1).concat([{ id: "", name: `${otherLabel} (${rest.length})`, isOther: true, zc: sum("zc"), zt: sum("zt"), wc: sum("wc"), wt: sum("wt") }]);
+            return rows.slice(0, max - 1).concat([{ id: "", name: `${otherLabel} (${rest.length})`, isOther: true, zc: sum("zc"), zt: sum("zt"), wc: sum("wc"), wt: sum("wt"), ds: sum("ds"), dn: sum("dn") }]);
         };
         const ccIdOf = (c) => (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "N/D";
         const empRows = capRows(combine(ccIdOf, c => ({ id: ccIdOf(c), name: empLabel(c.costCenterId) })), 10, "OUTROS EMPREENDIMENTOS");
@@ -61819,14 +61823,19 @@ window.gerarMapaZeropaidPDF = async function() {
 
         const zt = sz.titles, wt = sw.titles;
         // Só títulos: 0% pago, entrada e total.
-        const splitTable = (rows, firstCols, firstHeads, emptyMsg) => `
+        // comAtraso: coluna "Atraso médio" (dias, ponderado pelos títulos) — 01/12/2026, quadro Por empreendimento.
+        const mediaDias = (ds, dn) => dn ? Math.round(ds / dn) + "d" : "-";
+        const splitTable = (rows, firstCols, firstHeads, emptyMsg, comAtraso) => {
+            const wNum = comAtraso ? 12 : 14;
+            const tds = rows.reduce((s, r) => s + (r.ds || 0), 0), tdn = rows.reduce((s, r) => s + (r.dn || 0), 0);
+            return `
             <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;">
-                <colgroup>${firstCols}<col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup>
+                <colgroup>${firstCols}<col style="width:${wNum}%"><col style="width:${wNum}%"><col style="width:${wNum}%">${comAtraso ? `<col style="width:${wNum}%">` : ""}</colgroup>
                 <thead>
                     <tr style="${trHead}">${firstHeads.map(h => th(h[0], h[1])).join("")}
                         ${th(`${dot("#fdba74")}0% pago`, "center")}
                         ${th(`${dot("#bbf7d0")}Entrada`, "center")}
-                        ${th("Total", "center")}</tr>
+                        ${th("Total", "center")}${comAtraso ? th("Atraso médio", "center") : ""}</tr>
                 </thead>
                 <tbody>
                     ${rows.map((r, i) => `<tr style="background:${zebra(i)};">
@@ -61834,21 +61843,24 @@ window.gerarMapaZeropaidPDF = async function() {
                         ${celZero(r.zt, i)}
                         ${celWeb(r.wt, i)}
                         <td style="padding:5px 7px;text-align:center;font-weight:800;color:#0f172a;">${(r.zt + r.wt) || "-"}</td>
-                    </tr>`).join("") || `<tr><td colspan="${firstHeads.length + 3}" style="padding:12px;text-align:center;color:#94a3b8;">${emptyMsg}</td></tr>`}
+                        ${comAtraso ? `<td style="padding:5px 7px;text-align:center;font-weight:700;color:#334155;white-space:nowrap;">${mediaDias(r.ds, r.dn)}</td>` : ""}
+                    </tr>`).join("") || `<tr><td colspan="${firstHeads.length + (comAtraso ? 4 : 3)}" style="padding:12px;text-align:center;color:#94a3b8;">${emptyMsg}</td></tr>`}
                     <tr style="background:#e7f6ee;">
                         <td colspan="${firstHeads.length}" style="padding:6px 7px;border-top:2px solid ${C_HEAD};font-weight:800;color:${C_HEAD};">Total de títulos</td>
-                        ${totalTd(zt, "center", `color:${C_ZERO};`)}${totalTd(wt, "center", `color:${C_WEB};`)}${totalTd(zt + wt)}
+                        ${totalTd(zt, "center", `color:${C_ZERO};`)}${totalTd(wt, "center", `color:${C_WEB};`)}${totalTd(zt + wt)}${comAtraso ? totalTd(mediaDias(tds, tdn)) : ""}
                     </tr>
                 </tbody>
             </table>`;
+        };
 
         const empTable = splitTable(
             empRows.map(r => ({ ...r, cells: `
                 <td style="padding:4px 6px;text-align:center;color:#64748b;">${esc(r.id)}</td>
                 <td style="padding:4px 6px;${ellipsisTd}font-weight:700;color:${r.isOther ? "#64748b" : "#1e293b"};" title="${esc(r.name)}">${esc(r.name)}</td>` })),
-            `<col style="width:12%"><col style="width:44%">`,
+            `<col style="width:11%"><col style="width:41%">`,
             [["ID", "center"], ["Empreendimento"]],
-            "Sem dados"
+            "Sem dados",
+            true
         );
         const brokerTable = splitTable(
             brokerRows.map(r => ({ ...r, cells: `
@@ -62199,7 +62211,7 @@ window.gerarMapaZeropaidPDF = async function() {
                 </div>`;
             };
             // 01/12/2026: texto-resumo (estilo do sprint diário) com os principais números e o que pode ser cancelado
-            // no mês corrente. Abre num pop-up para copiar e vai no corpo do e-mail semanal.
+            // no mês corrente. Vai para a área de transferência (Ctrl+V) e no corpo do e-mail semanal.
             try {
                 const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
                 const mesAtual = hoje.slice(0, 7);
@@ -62209,33 +62221,39 @@ window.gerarMapaZeropaidPDF = async function() {
                 const vivos = gT.titulos.filter(t => !t.subj && t.dias != null);
                 const noMes = vivos.filter(t => t.dias <= 0 || String(t.cancela).slice(0, 7) === mesAtual)
                     .sort((a, b) => (a.dias || 0) - (b.dias || 0));
+                // 01/12/2026: resumo simples, por empreendimento, sem listar título a título.
+                // Distrato = com NEX e prazo correndo; suspensão = pela cláusula do contrato.
+                const comNex = (t) => !t.susp && (t.nex === "entregue" || t.nex === "enviada");
+                const semNex = (t) => !t.susp && !comNex(t);
+                const nMesNex = noMes.filter(comNex).length;
                 const nMesSusp = noMes.filter(t => t.susp).length;
+                const nMesSemNex = noMes.filter(semNex).length;
                 const linhasTxt = [];
-                linhasTxt.push("📊 *Relatório de início de contratos · " + now.toLocaleDateString("pt-BR") + "*");
-                linhasTxt.push("Títulos em atraso: *" + gT.titulos.length + "* (" + sz.titles + " com 0% pago · " + sw.titles + " com entrada Webro) · " + brlT(sz.value + sw.value));
-                linhasTxt.push("Previsão de cancelamento: *" + gT.nDist + "* por distrato (NEX) · *" + gT.nSusp + "* por suspensão (cláusula)");
-                linhasTxt.push("NEX: " + gT.nEntregue + " entregue(s) · " + gT.nEnviada + " enviada(s) · " + gT.nSemNex + " ainda sem NEX");
-                linhasTxt.push("Já com prazo vencido: *" + gT.nVencido + "* · em até 30 dias: *" + (gT.nVencido + gT.n15 + gT.n30) + "*");
+                linhasTxt.push("📊 *Início de contratos · " + now.toLocaleDateString("pt-BR") + "*");
+                linhasTxt.push("Títulos em atraso: *" + gT.titulos.length + "* · " + brlT(sz.value + sw.value));
                 linhasTxt.push("");
-                linhasTxt.push("🗓️ *Podem ser cancelados em " + mesNome + ": " + noMes.length + "* (" + (noMes.length - nMesSusp) + " por distrato · " + nMesSusp + " por suspensão)");
+                linhasTxt.push("🗓️ *Podem ser cancelados em " + mesNome + ": " + noMes.length + "*");
+                linhasTxt.push("Distrato (NEX com prazo correndo): *" + nMesNex + "*");
+                linhasTxt.push("Suspensão por cláusula: *" + nMesSusp + "*");
+                if (nMesSemNex) linhasTxt.push("Distrato ainda sem NEX: *" + nMesSemNex + "*");
                 const porEmpMes = new Map();
                 noMes.forEach(t => {
                     const k = ccIdOf(t.c);
                     if (!porEmpMes.has(k)) porEmpMes.set(k, []);
                     porEmpMes.get(k).push(t);
                 });
-                let listados = 0;
-                const LIM_TXT = 40;
-                [...porEmpMes.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([k, lista]) => {
-                    linhasTxt.push("*" + empLabel(lista[0].c.costCenterId) + " (" + k + ")* · " + lista.length);
-                    lista.forEach(t => {
-                        if (listados >= LIM_TXT) return;
-                        listados += 1;
-                        const quando = t.dias <= 0 ? (t.susp ? "suspender já" : "prazo vencido") : (t.susp ? "susp. " + fmtDm(t.cancela) : "distrato ≈" + fmtDm(t.cancela));
-                        linhasTxt.push("• " + nomeCurto(t.c.customerName) + " · título " + String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0] + " · " + (t.c.unitName || "") + " · " + quando);
+                if (porEmpMes.size) {
+                    linhasTxt.push("");
+                    linhasTxt.push("🏘️ *Por empreendimento*");
+                    [...porEmpMes.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([k, lista]) => {
+                        const partes = [];
+                        const a = lista.filter(comNex).length, b = lista.filter(t => t.susp).length, c = lista.filter(semNex).length;
+                        if (a) partes.push(a + " distrato");
+                        if (b) partes.push(b + " suspensão");
+                        if (c) partes.push(c + " sem NEX");
+                        linhasTxt.push("• " + empLabel(lista[0].c.costCenterId) + ": *" + lista.length + "* (" + partes.join(" · ") + ")");
                     });
-                });
-                if (noMes.length > listados) linhasTxt.push("+ " + (noMes.length - listados) + " título(s) no PDF");
+                }
                 textoResumo = linhasTxt.join("\n");
             } catch (e) { console.warn("Relatório de início de contratos: texto-resumo", e); }
 
@@ -62368,7 +62386,8 @@ window.gerarMapaZeropaidPDF = async function() {
         if (typeof window.salvarRelatorioInicioContratos === "function") {
             window.salvarRelatorioInicioContratos(pdf.output("blob"), nomeArq, textoResumo, now.toISOString()).catch((e) => console.warn("Relatório de início de contratos: não salvou para o envio semanal", e));
         }
-        if (textoResumo && typeof window.mostrarTextoInicioContratos === "function") window.mostrarTextoInicioContratos(textoResumo);
+        // Igual ao Sprint diário: o resumo vai direto para a área de transferência (Ctrl+V no Teams), sem pop-up.
+        if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
     } catch (e) {
         console.error("Erro ao gerar o relatório de início de contratos:", e);
         alert("Ocorreu um erro ao gerar o PDF. " + ((e && e.message) || ""));
