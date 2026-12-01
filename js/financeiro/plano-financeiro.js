@@ -690,7 +690,21 @@ const PlanoFinanceiroApp = {
     if (icon) icon.style.animation = 'spin 0.8s linear infinite';
 
     try {
-      this.categories = await SiengeApiService.getPaymentCategories();
+      // 01/12/2026: aberta pelo aviso de contas pendentes, a tela às vezes recebia o catálogo vazio do Sienge e mostrava
+      // todas as contas como "Conta não encontrada". Reaproveita o catálogo já lido pelo Fluxo de caixa e tenta de novo.
+      let cats = [];
+      for (let tentativa = 0; tentativa < 3 && !cats.length; tentativa++) {
+        if (tentativa) await new Promise((r) => setTimeout(r, 1500 * tentativa));
+        try { cats = (await SiengeApiService.getPaymentCategories()) || []; } catch (e) { cats = []; }
+        if (!cats.length && window.FluxoCaixaApp && Array.isArray(FluxoCaixaApp.categories) && FluxoCaixaApp.categories.length) {
+          cats = FluxoCaixaApp.categories.slice();
+        }
+      }
+      if (!cats.length) {
+        if (window.showToast) window.showToast("Não consegui ler o plano financeiro do Sienge. Clique em atualizar daqui a pouco.", "warning");
+        return;
+      }
+      this.categories = cats;
       this.categories.forEach(c => {
         c.name = c.name || c.description || c.financialCategoryName || '';
         c.tpConta = c.tpConta || c.type || c.financialCategoryType || '';
@@ -756,20 +770,31 @@ const PlanoFinanceiroApp = {
     } else { bar.style.display = 'none'; }
   },
 
-  novaVisao() {
-    const name = prompt('Nome da nova Visão DFC:');
+  /* 01/12/2026: janelas no padrão Moura Leite (antes eram o prompt/confirm do navegador). */
+  async perguntar(msg, padrao) {
+    if (typeof window.mouraPrompt === 'function') return await window.mouraPrompt(msg, padrao || '');
+    return window.prompt(msg, padrao || '');
+  },
+
+  async confirmar(msg) {
+    if (typeof window.mouraConfirm === 'function') return await window.mouraConfirm(msg);
+    return window.confirm(msg);
+  },
+
+  async novaVisao() {
+    const name = await this.perguntar('Nome da nova Visão DFC:');
     if (!name || !name.trim()) return;
     const id = 'visao_' + Date.now();
     this.visoes.push({ id, name: name.trim(), type: 'custom', groups: [] });
     this.saveToStorage(); this.selectVisao(id);
   },
 
-  duplicarVisao() {
+  async duplicarVisao() {
     if (!this.selectedVisaoId) return;
     const v = this.visoes.find(vis => vis.id === this.selectedVisaoId);
     if (!v) return;
 
-    const n = prompt('Nome da nova Visão DFC:', v.name + ' (Cópia)');
+    const n = await this.perguntar('Nome da nova Visão DFC:', v.name + ' (Cópia)');
     if (!n || !n.trim()) return;
 
     // Clonagem profunda dos grupos
@@ -800,20 +825,20 @@ const PlanoFinanceiroApp = {
     this.selectVisao(newId);
   },
 
-  excluirVisao() {
+  async excluirVisao() {
     if (!this.selectedVisaoId) return;
-    if (confirm('Tem certeza que deseja excluir esta visão?')) {
+    if (await this.confirmar('Tem certeza que deseja excluir esta visão?')) {
       this.visoes = this.visoes.filter(v => v.id !== this.selectedVisaoId);
       localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.visoes));
       this.selectVisao(null);
     }
   },
 
-  editarNomeVisao(id, event) {
+  async editarNomeVisao(id, event) {
     if (event) event.stopPropagation();
     const v = this.visoes.find(x => x.id === id);
     if (!v) return;
-    const novoNome = prompt('Novo nome para a visão:', v.name);
+    const novoNome = await this.perguntar('Novo nome para a visão:', v.name);
     if (novoNome && novoNome.trim() !== '') {
       v.name = novoNome.trim();
       localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.visoes));
@@ -1541,14 +1566,14 @@ const PlanoFinanceiroApp = {
     setTimeout(() => document.addEventListener('click', this._foldMenuCloser), 0);
   },
 
-  editNodeName(id) {
+  async editNodeName(id) {
     const v = this.getVisao();
     const node = v.groups.find(g => g.id === id);
-    const n = prompt('Novo nome:', node.name);
+    const n = await this.perguntar('Novo nome:', node.name);
     if(n && n.trim()){ node.name = n.trim(); this.saveToStorage(); this.renderBoard(); }
   },
 
-  addNode(parentId) {
+  async addNode(parentId) {
     const v = this.getVisao();
     if(!v) return;
 
@@ -1558,7 +1583,7 @@ const PlanoFinanceiroApp = {
     if (!type) return;
 
     const typeLabels = { 'total_n1':'Total Nível 1', 'totalizadora':'Totalizadora', 'resultado':'Resultado (contas Sienge)' };
-    const n = prompt(`Nome do novo nó (${typeLabels[type]}):`);
+    const n = await this.perguntar(`Nome do novo nó (${typeLabels[type]}):`);
     if(!n || !n.trim()) return;
 
     const newNode = {
@@ -1578,17 +1603,17 @@ const PlanoFinanceiroApp = {
     this.renderBoard();
   },
 
-  deleteNode(id) {
+  async deleteNode(id) {
     const v = this.getVisao();
     if(!v) return;
-    
+
     // Check if it has children or accounts
     const hasChildren = v.groups.some(g => g.parentId === id);
     const node = v.groups.find(g => g.id === id);
     const hasAccounts = node && node.accounts && node.accounts.length > 0;
 
     if(hasChildren || hasAccounts) {
-      if(!confirm('Este nó possui filhos ou contas. Deseja realmente excluir tudo abaixo dele?')) return;
+      if(!(await this.confirmar('Este nó possui filhos ou contas. Deseja realmente excluir tudo abaixo dele?'))) return;
     }
 
     // Recursive delete
