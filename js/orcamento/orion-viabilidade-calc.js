@@ -141,7 +141,9 @@
       let inst = m ? parseInt(m[0], 10) : 1;
       if (inst <= 0) inst = 1;
       return { nome, perc: ga(c, "perc", 0), inst, aplica_juros: ga(c, "aplica_juros", true), aplica_correcao: ga(c, "aplica_correcao", true),
-        perc_entrada: ga(c, "perc_entrada", 0), parcelas_entrada: ga(c, "parcelas_entrada", 1), curve_json: ga(c, "curve_json", null) };
+        perc_entrada: ga(c, "perc_entrada", 0), parcelas_entrada: ga(c, "parcelas_entrada", 1), curve_json: ga(c, "curve_json", null),
+        // opcional (Integra): taxa de juros própria do plano, % a.a.; sem ela vale a taxa única da viabilidade
+        taxa_juros_aa: c && c.taxa_juros_aa != null && c.taxa_juros_aa !== "" ? Number(c.taxa_juros_aa) : null };
     });
   }
 
@@ -216,8 +218,12 @@
       adm = val("adm_valor", "adm_tipo");
       comissao = vgvTotal * (ou(ga(exp, "comissao_corretagem_valor", 0), 0) / 100);
     }
+    // opcional (Integra): comissão "retida" das primeiras parcelas de cada venda (como as planilhas de viabilidade da ML);
+    // sem a opção, como o Órion, a comissão sai do VGV antes de distribuir as vendas
+    const comRetida = !!(exp && ga(exp, "comissao_modo", "") === "retida");
+    const percCom = exp ? ou(ga(exp, "comissao_corretagem_valor", 0), 0) / 100 : 0;
     const vgvBruto = vgvTotal;
-    vgvTotal = vgvBruto - comissao;
+    vgvTotal = comRetida ? vgvBruto : vgvBruto - comissao;
 
     let valorTerreno = 0;
     const mod = exc && verdade(exc.modalidade) ? exc.modalidade : "";
@@ -277,6 +283,8 @@
       if (ps > 0 && Math.abs(ps - 1) > 0.001) { pPis /= ps; pCof /= ps; pIr /= ps; pOut /= ps; }
     }
     const totalImpostos = vgvTotal * (aliq / 100);
+    // opcional (Integra): imposto sobre tudo o que é recebido no mês (parcelas, entradas e juros), já sem a comissão retida
+    const impSobreTudo = incid === "Recebimento total";
 
     const condicoes = parseCondicoes(rev ? rev.condicoes_pagamento_json : []);
     const maxInst = condicoes.length ? Math.max(...condicoes.map((c) => c.inst)) : 1;
@@ -344,10 +352,13 @@
         const ppm = 100 / nm;
         for (let i = 0; i < Math.min(nm, prazo); i++) cd[i] = ppm;
       }
-      const valPlano = vgvTotal * (c.perc / 100), impPlano = totalImpostos * (c.perc / 100);
+      const valPlano = vgvTotal * (c.perc / 100), impPlano = impSobreTudo ? 0 : totalImpostos * (c.perc / 100);
+      const tjPlano = c.taxa_juros_aa != null && Number.isFinite(c.taxa_juros_aa) ? Math.pow(1 + c.taxa_juros_aa / 100, 1 / 12) - 1 : null;
       for (let i = 0; i < cd.length; i++) {
         if (!(cd[i] > 0)) continue;
         const valCond = valPlano * (cd[i] / 100), impCond = impPlano * (cd[i] / 100);
+        let comFalta = comRetida ? valCond * percCom : 0; // comissão desta venda, tirada do que entra primeiro
+        const reter = (v) => { if (comFalta <= 0 || v <= 0) return v; const r = Math.min(v, comFalta); comFalta -= r; return v - r; };
         if (incid === "Venda" && i < prazo) addImp(i, impCond);
         const percEnt = c.perc_entrada, parcEnt = Math.max(1, c.parcelas_entrada);
         const valEnt = valCond * (percEnt / 100), impEnt = impCond * (percEnt / 100);
@@ -356,14 +367,14 @@
           const vm = valEnt / parcEnt, im = impEnt / parcEnt;
           for (let p = 0; p < parcEnt; p++) {
             const k = i + p;
-            if (k < prazo) { rec[k] += vm; recV[k] += vm; recE[k] += vm; if (incid !== "Venda") addImp(k, im); }
+            if (k < prazo) { const lq = reter(vm); rec[k] += lq; recV[k] += lq; recE[k] += lq; if (incid !== "Venda") addImp(k, impSobreTudo ? lq * (aliq / 100) : im); }
           }
         }
         let inst = c.inst;
         if (valEnt > 0 && inst > parcEnt) inst = inst - parcEnt;
         if (inst <= 0) continue;
         const offFin = inst === 1 && valEnt === 0 ? 0 : (valEnt > 0 ? parcEnt : 1);
-        const tj = c.aplica_juros ? taxaJurosDec : 0;
+        const tj = tjPlano != null ? tjPlano : (c.aplica_juros ? taxaJurosDec : 0);
         const ti = c.aplica_correcao ? taxaInfM : 0;
         if (sistema === "Price" && tj > 0) {
           const pm = valFin * (tj / (1 - Math.pow(1 + tj, -inst)));
@@ -375,9 +386,9 @@
               const ju = saldo * tj, am = pm - ju; saldo -= am;
               const iju = iSaldo * tj, iam = ip - iju; iSaldo -= iam;
               const fi = Math.pow(1 + ti, offFin + j);
-              const pt = pm * fi;
-              rec[k] += pt; recV[k] += am; recP[k] += am; recJ[k] += pt - am;
-              if (incid !== "Venda") addImp(k, ip * fi);
+              const pt = pm * fi, lq = reter(pt), amL = Math.max(0, am - (pt - lq));
+              rec[k] += lq; recV[k] += amL; recP[k] += amL; recJ[k] += lq - amL;
+              if (incid !== "Venda") addImp(k, impSobreTudo ? lq * (aliq / 100) : ip * fi);
             }
           }
         } else if (sistema === "SAC" && tj > 0) {
@@ -388,9 +399,9 @@
               const saldo = valFin - am * j, iSaldo = impFin - iam * j;
               const ju = saldo * tj, iju = iSaldo * tj;
               const fi = Math.pow(1 + ti, offFin + j);
-              const pt = (am + ju) * fi;
-              rec[k] += pt; recV[k] += am; recP[k] += am; recJ[k] += pt - am;
-              if (incid !== "Venda") addImp(k, (iam + iju) * fi);
+              const pt = (am + ju) * fi, lq = reter(pt), amL = Math.max(0, am - (pt - lq));
+              rec[k] += lq; recV[k] += amL; recP[k] += amL; recJ[k] += lq - amL;
+              if (incid !== "Venda") addImp(k, impSobreTudo ? lq * (aliq / 100) : (iam + iju) * fi);
             }
           }
         } else {
@@ -399,9 +410,9 @@
             const k = i + offFin + j;
             if (k < prazo) {
               const fi = Math.pow(1 + ti, offFin + j);
-              const pt = pm * fi;
-              rec[k] += pt; recV[k] += pm; recP[k] += pm; recJ[k] += pt - pm;
-              if (incid !== "Venda") addImp(k, ip * fi);
+              const pt = pm * fi, lq = reter(pt), pmL = Math.max(0, pm - (pt - lq));
+              rec[k] += lq; recV[k] += pmL; recP[k] += pmL; recJ[k] += lq - pmL;
+              if (incid !== "Venda") addImp(k, impSobreTudo ? lq * (aliq / 100) : ip * fi);
             }
           }
         }
@@ -615,7 +626,7 @@
       expenses: exp[p.id] || null, taxes: tax[p.id] || null, exchanges: exc[p.id] || null, funding: fun[p.id] || null }));
   }
 
-  const STATUS = ["Em Andamento", "Em Aprovação", "Aprovado"];
+  const STATUS = ["Em Andamento", "Em Aprovação", "Aprovado", "Standby"];
 
   /** Arquivos exportados ({tabela, linhas}) → um documento por viabilidade, com as fases e todas as abas dentro (dados agregados, sem mês a mês). */
   function prepararViabilidades(arquivos) {

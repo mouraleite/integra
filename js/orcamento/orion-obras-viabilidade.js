@@ -27,7 +27,7 @@
     vvInicio(doc) {
       if (doc.mes1_acompanhamento) return doc.mes1_acompanhamento;
       const dt = (this.vvFases(doc)[0] || {}).dates || {};
-      const d = dt.data_lancamento || dt.data_inicio_obras || dt.data_registro || dt.data_inicio_comercial || "";
+      const d = dt.data_base_fluxo || dt.data_lancamento || dt.data_inicio_obras || dt.data_registro || dt.data_inicio_comercial || "";
       return /^\d{4}-\d{2}/.test(String(d)) ? String(d).slice(0, 7) : "";
     },
     async vvLerTaxas() {
