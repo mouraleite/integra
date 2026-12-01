@@ -1458,10 +1458,9 @@ async function dispararAntecipacoes(req) {
    o último arquivo salvo de cada relatório ligado sai pela financeiro@ para os destinatários, com o template
    (assunto e mensagem) configurado. Sem a financeiro@ liberada, sai pela caixa padrão com ela em cópia. */
 const RIC_CAIXA = "financeiro@mouraleite.com.br";
+// 01/12/2026: por enquanto só o relatório de início de contratos (honorários e títulos incompletos saíram).
 const RELATORIOS_ENVIO = [
-  { doc: "relatorio_inicio_contratos", nome: "Relatório de início de contratos" },
-  { doc: "relatorio_envio_honorarios", nome: "Relatório de honorários" },
-  { doc: "relatorio_envio_titulos_incompletos", nome: "Títulos incompletos" }
+  { doc: "relatorio_inicio_contratos", nome: "Relatório de início de contratos" }
 ];
 
 function ricHtml(cfg, rel, hoje) {
@@ -1484,16 +1483,19 @@ function ricHtml(cfg, rel, hoje) {
     + '<p style="color:#64748b;font-size:11px;margin-top:14px;">Envio automático do Integra · Moura Leite.</p></div>';
 }
 
-async function enviarRelatorio(rel, force, hoje, diaSemana) {
+async function enviarRelatorio(rel, force, hoje, diaSemana, opts) {
+  opts = opts || {};
+  const teste = String(opts.teste || "").trim().toLowerCase();
   const N = dados().DadosNucleo;
   const snap = await N.lerConfig(rel.doc, "config", { fresco: true });
   const cfg = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists) ? (snap.data() || {}) : {};
-  if (!cfg.ativo && !force) return { relatorio: rel.nome, pulou: "desligado" };
+  if (!teste && !cfg.ativo && !force) return { relatorio: rel.nome, pulou: "desligado" };
   const dia = cfg.diaSemana != null ? Number(cfg.diaSemana) : 1;
-  if (!force && dia !== diaSemana) return { relatorio: rel.nome, pulou: "não é o dia do envio" };
-  const para = (Array.isArray(cfg.destinatarios) ? cfg.destinatarios : []).filter(Boolean);
+  if (!teste && !force && dia !== diaSemana) return { relatorio: rel.nome, pulou: "não é o dia do envio" };
+  // Teste: vai só para quem pediu e não conta como o envio da semana.
+  const para = teste ? [teste] : (Array.isArray(cfg.destinatarios) ? cfg.destinatarios : []).filter(Boolean);
   if (!para.length) return { relatorio: rel.nome, pulou: "sem destinatários" };
-  if (!force && cfg.ultimoEnvio === hoje) return { relatorio: rel.nome, pulou: "já enviado hoje" };
+  if (!teste && !force && cfg.ultimoEnvio === hoje) return { relatorio: rel.nome, pulou: "já enviado hoje" };
   const arq = cfg.arquivo || null;
   if (!arq || !arq.chave) return { relatorio: rel.nome, pulou: "nenhum arquivo salvo" };
   try {
@@ -1502,27 +1504,31 @@ async function enviarRelatorio(rel, force, hoje, diaSemana) {
     const bytes = Buffer.from(await baixado.data.arrayBuffer());
     const { sendMail } = require("../../lib/graph-mail");
     const dataBr = hoje.split("-").reverse().join("/");
-    const assunto = String(cfg.assunto || "{relatorio} · {data}").replace(/\{relatorio\}/g, rel.nome).replace(/\{data\}/g, dataBr);
+    const assunto = (teste ? "[TESTE] " : "") + String(cfg.assunto || "{relatorio} · {data}").replace(/\{relatorio\}/g, rel.nome).replace(/\{data\}/g, dataBr);
     const msg = {
       to: para.join(","),
       subject: assunto,
       html: ricHtml(cfg, rel, hoje),
       attachments: [{ name: arq.nome || "relatorio", contentType: arq.contentType || (/\.pdf$/i.test(arq.nome || "") ? "application/pdf" : "application/octet-stream"), contentBytes: bytes.toString("base64") }]
     };
+    let remetente = RIC_CAIXA;
+    let motivoPadrao = "";
     try {
       await sendMail(Object.assign({ from: RIC_CAIXA }, msg));
     } catch (e) {
       // A financeiro@ só envia se estiver liberada (escopo do Exchange + GRAPH_MAILBOXES_EXTRAS).
       // Sem isso, sai pela caixa padrão do Integra com a financeiro@ em cópia (como o envio do Rydoo).
       if (Number(e && e.status) !== 403) throw e;
-      const cc = para.indexOf(RIC_CAIXA) >= 0 ? "" : RIC_CAIXA;
+      motivoPadrao = String((e && e.message) || e).slice(0, 200);
+      remetente = String(process.env.GRAPH_MAILBOX || "caixa padrão do Integra");
+      const cc = teste || para.indexOf(RIC_CAIXA) >= 0 ? "" : RIC_CAIXA;
       await sendMail(Object.assign({}, msg, { cc }));
     }
-    await N.gravarConfig(rel.doc, { ultimoEnvio: hoje, ultimoEnvioEm: new Date().toISOString(), ultimoEnvioPara: para.join(", "), ultimoErro: "" }, { merge: true }, "config");
-    return { relatorio: rel.nome, enviado: para, arquivo: arq.nome };
+    if (!teste) await N.gravarConfig(rel.doc, { ultimoEnvio: hoje, ultimoEnvioEm: new Date().toISOString(), ultimoEnvioPara: para.join(", "), ultimoErro: "", ultimoRemetente: remetente }, { merge: true }, "config");
+    return { relatorio: rel.nome, enviado: para, arquivo: arq.nome, remetente, financeiroLiberada: remetente === RIC_CAIXA, motivoPadrao };
   } catch (e) {
     const m = String((e && e.message) || e).slice(0, 300);
-    try { await N.gravarConfig(rel.doc, { ultimoErro: "Falha no envio de " + hoje + ": " + m }, { merge: true }, "config"); } catch (e2) {}
+    if (!teste) try { await N.gravarConfig(rel.doc, { ultimoErro: "Falha no envio de " + hoje + ": " + m }, { merge: true }, "config"); } catch (e2) {}
     return { relatorio: rel.nome, erro: m };
   }
 }
@@ -1533,6 +1539,20 @@ async function runRelatorioInicioSemanal(force) {
   const resultados = [];
   for (const rel of RELATORIOS_ENVIO) resultados.push(await enviarRelatorio(rel, force, hoje, diaSemana));
   return { ok: true, hoje, resultados };
+}
+
+/** Teste do envio (botão "Enviar teste para mim"): manda o relatório só para quem está logado e diz por qual caixa saiu. */
+async function relatorioEnvioTesteHandler(req, res) {
+  const email = String(req.integraEmail || "").trim().toLowerCase();
+  if (!email) return res.status(401).json({ error: "Faça login no Integra para enviar o teste." });
+  try {
+    const hoje = todayIsoSP();
+    const r = await enviarRelatorio(RELATORIOS_ENVIO[0], true, hoje, -1, { teste: email });
+    return res.status(r.erro ? 500 : 200).json(Object.assign({ ok: !r.erro && !r.pulou }, r));
+  } catch (e) {
+    console.error("[relatorio-envio-teste]", e);
+    return res.status(500).json({ error: String((e && e.message) || e) });
+  }
 }
 
 async function relatorioInicioSemanalHandler(req, res) {
@@ -1566,6 +1586,7 @@ async function dispararRelatorioInicioSemanal(req) {
 }
 
 async function handler(req, res) {
+  if (String(req.url || "").indexOf("relatorio-envio-teste") >= 0) return relatorioEnvioTesteHandler(req, res);
   if (String(req.url || "").indexOf("relatorio-inicio-semanal") >= 0) return relatorioInicioSemanalHandler(req, res);
   if (String(req.url || "").indexOf("remessa-avulsa-batimento") >= 0) return remessaAvulsaHandler(req, res);
   if (String(req.url || "").indexOf("antecipacoes-batimento") >= 0) return antecipacoesBatimentoHandler(req, res);

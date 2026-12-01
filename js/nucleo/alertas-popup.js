@@ -2,6 +2,26 @@
 const AlertasPopupApp = {
   itens: [
     {
+      id: "lembrete-inicio-contratos",
+      nome: "Lembrete: Relatório de início de contratos",
+      lembrete: true,
+      quando: "No login, nos dias da semana parametrizados (padrão: segunda). Uma vez no dia: depois de gerado não volta, nem com Ctrl+F5 ou em outro computador. Lembrar mais tarde esconde até a próxima entrada.",
+      logica: "Gerar agora gera o Relatório de início de contratos (PDF) e deixa o resumo copiado para colar no Teams (Ctrl+V). O PDF fica salvo para o envio por e-mail. A marca de gerado fica no banco do Integra.",
+      quem: "Operador de cobrança ou back office, conforme a parametrização (engrenagem).",
+      titulo: "Relatório de início de contratos",
+      corpo: `<p>Hoje é dia de gerar o Relatório de início de contratos.</p>`
+    },
+    {
+      id: "lembrete-sprint-diario",
+      nome: "Lembrete: Sprint diário",
+      lembrete: true,
+      quando: "No login, nos dias da semana parametrizados (padrão: segunda a sexta). Uma vez no dia: depois de gerado não volta, nem com Ctrl+F5 ou em outro computador. Lembrar mais tarde esconde até a próxima entrada.",
+      logica: "Gerar agora abre o Sprint diário numa nova aba e deixa o texto copiado para colar no Teams (Ctrl+V). A marca de gerado fica no banco do Integra.",
+      quem: "Operador de cobrança ou back office, conforme a parametrização (engrenagem).",
+      titulo: "Sprint diário",
+      corpo: `<p>Hora do Sprint diário da inadimplência.</p>`
+    },
+    {
       id: "boletos-whatsapp",
       nome: "Lembrete de boletos no WhatsApp",
       quando: "No login, uma vez por mês, enquanto o mês não for marcado como concluído. Pode ser adiado por 15 min, 30 min, 1 h, 2 h, 3 h ou até amanhã.",
@@ -259,7 +279,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lotes", "fechamento-pagadoria", "remessa-avulsa", "titulos-incompletos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "home-office"],
+  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-avulsa", "titulos-incompletos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "home-office"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,
@@ -342,22 +362,32 @@ const AlertasPopupApp = {
             <input type="checkbox" ${ligado ? "checked" : ""} onchange="AlertasPopupApp.alternar('${item.id}', this.checked)">
             <span class="apa-chave-trilho"></span><span class="apa-chave-txt">${ligado ? "Ligado" : "Desligado"}</span></label>`
         : `<span class="apa-chave-fixo">Sempre ligado</span>`;
+      // Lembretes de relatório: mostram a parametrização atual e têm a engrenagem para mudar quem recebe e os dias.
+      const L = item.lembrete && window.LembretesRelatorios ? window.LembretesRelatorios : null;
+      const res = L && L._cfg ? L.resumo(item.id) : null;
+      const quem = res ? res.quem + " (parametrizável)" : item.quem;
+      const quando = res ? "Dias: " + res.dias + ". " + item.quando : item.quando;
       return `<tr class="${ligado ? "" : "is-desligado"}">
       <td class="apa-nome">${this.esc(item.nome)}</td>
-      <td>${this.esc(item.quando)}</td>
+      <td>${this.esc(quando)}</td>
       <td>${this.esc(item.logica)}</td>
-      <td>${this.esc(item.quem)}</td>
+      <td>${this.esc(quem)}</td>
       <td class="apa-situacao">${chave}</td>
       <td class="apa-acoes">
         <button type="button" class="tvig-ico" title="Visualizar" onclick="AlertasPopupApp.visualizar('${item.id}')">
           <i data-lucide="eye" style="width:15px;height:15px;"></i>
         </button>
+        ${L ? `<button type="button" class="tvig-ico" title="Parametrizar: quem recebe e dias da semana" onclick="LembretesRelatorios.configurar('${item.id}')">
+          <i data-lucide="settings" style="width:15px;height:15px;"></i>
+        </button>` : ""}
       </td>
     </tr>`;
     }).join("");
     if (!this._lidoNaTela) {
       this._lidoNaTela = true;
-      this.carregar().then(() => { if (document.getElementById("alertas-popup-root")) this.abrir(); });
+      const L = window.LembretesRelatorios;
+      Promise.all([this.carregar(), L ? L.esperarBanco().then((ok) => ok ? (L._cfg = null, L.config()) : null).catch(() => null) : null])
+        .then(() => { if (document.getElementById("alertas-popup-root")) this.abrir(); });
     }
     root.innerHTML = `<p class="apa-lead">Cada linha é um pop-up que abre sozinho quando a regra abaixo se cumpre. Visualizar mostra o aviso como a pessoa recebe, sem gravar ciente e sem disparar a regra. A coluna Situação liga ou desliga o pop-up para todos os usuários.</p>
       <div style="overflow:auto;">

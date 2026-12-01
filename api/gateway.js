@@ -29,6 +29,7 @@ const rotas = {
   "antecipacoes-batimento": require("./_lib/morning-warmup"),
   "remessa-avulsa-batimento": require("./_lib/morning-warmup"),
   "relatorio-inicio-semanal": require("./_lib/morning-warmup"),
+  "relatorio-envio-teste": require("./_lib/morning-warmup"),
   "estoque-batimento": require("./_lib/estoque-batimento"),
   "rydoo-email": require("./_lib/rydoo-email"),
   // Login Microsoft -> token do Supabase. Confere o login dentro da própria rota (sempre bloqueia).
@@ -52,7 +53,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "remessa-avulsa-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "orion-parecer"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "orion-parecer"
 ]);
 
 module.exports.config = {
