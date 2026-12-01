@@ -1003,6 +1003,10 @@ const FluxoCaixaApp = {
       return;
     }
     // 01/12/2026: conta do plano sem vínculo na visão fica fora da grade. Avisa e pergunta se quer corrigir antes.
+    // A visão DFC vem do Supabase (não do armazenamento do navegador, que pode estar desatualizado).
+    if (typeof window.garantirVisoesDaNuvem === "function") {
+      try { await window.garantirVisoesDaNuvem(); } catch (e) {}
+    }
     if (typeof window.avisarContasPendentes === "function") {
       await this.ensureCategories();
       const seguir = await window.avisarContasPendentes("Fluxo de caixa (DFC)");
