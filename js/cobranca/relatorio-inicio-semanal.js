@@ -77,7 +77,24 @@ const RelatorioInicioSemanal = {
     this.pintarConfig();
   },
 
-  /** Pop-up com o texto-resumo e o botão Copiar. */
+  /** Copia o texto-resumo para a área de transferência (como o Sprint diário). Só abre o pop-up se o navegador não deixar copiar. */
+  async copiarTexto(texto) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(texto); ok = true; } catch (e) {}
+    if (!ok) {
+      const t = document.createElement("textarea");
+      t.value = texto;
+      t.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+      document.body.appendChild(t);
+      t.select();
+      try { ok = document.execCommand("copy"); } catch (e) {}
+      t.remove();
+    }
+    if (!ok) return this.mostrarTexto(texto);
+    if (window.showToast) window.showToast("Resumo copiado. Cole no Teams com Ctrl+V.", "success");
+  },
+
+  /** Pop-up com o texto-resumo e o botão Copiar (reserva, quando não dá para copiar direto). */
   mostrarTexto(texto) {
     const antigo = document.getElementById("ric-texto-pop");
     if (antigo) antigo.remove();
@@ -262,3 +279,4 @@ window.RelatoriosEnvio = RelatorioInicioSemanal;
 window.salvarRelatorioParaEnvio = (id, blob, nome, texto, geradoEm) => RelatorioInicioSemanal.salvarArquivo(id, blob, nome, texto, geradoEm);
 window.salvarRelatorioInicioContratos = (blob, nome, texto, geradoEm) => RelatorioInicioSemanal.salvarArquivo("inicio_contratos", blob, nome, texto, geradoEm);
 window.mostrarTextoInicioContratos = (texto) => RelatorioInicioSemanal.mostrarTexto(texto);
+window.copiarTextoInicioContratos = (texto) => RelatorioInicioSemanal.copiarTexto(texto);

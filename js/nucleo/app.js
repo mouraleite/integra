@@ -62199,7 +62199,7 @@ window.gerarMapaZeropaidPDF = async function() {
                 </div>`;
             };
             // 01/12/2026: texto-resumo (estilo do sprint diário) com os principais números e o que pode ser cancelado
-            // no mês corrente. Abre num pop-up para copiar e vai no corpo do e-mail semanal.
+            // no mês corrente. Vai para a área de transferência (Ctrl+V) e no corpo do e-mail semanal.
             try {
                 const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
                 const mesAtual = hoje.slice(0, 7);
@@ -62209,33 +62209,39 @@ window.gerarMapaZeropaidPDF = async function() {
                 const vivos = gT.titulos.filter(t => !t.subj && t.dias != null);
                 const noMes = vivos.filter(t => t.dias <= 0 || String(t.cancela).slice(0, 7) === mesAtual)
                     .sort((a, b) => (a.dias || 0) - (b.dias || 0));
+                // 01/12/2026: resumo simples, por empreendimento, sem listar título a título.
+                // Distrato = com NEX e prazo correndo; suspensão = pela cláusula do contrato.
+                const comNex = (t) => !t.susp && (t.nex === "entregue" || t.nex === "enviada");
+                const semNex = (t) => !t.susp && !comNex(t);
+                const nMesNex = noMes.filter(comNex).length;
                 const nMesSusp = noMes.filter(t => t.susp).length;
+                const nMesSemNex = noMes.filter(semNex).length;
                 const linhasTxt = [];
-                linhasTxt.push("📊 *Relatório de início de contratos · " + now.toLocaleDateString("pt-BR") + "*");
-                linhasTxt.push("Títulos em atraso: *" + gT.titulos.length + "* (" + sz.titles + " com 0% pago · " + sw.titles + " com entrada Webro) · " + brlT(sz.value + sw.value));
-                linhasTxt.push("Previsão de cancelamento: *" + gT.nDist + "* por distrato (NEX) · *" + gT.nSusp + "* por suspensão (cláusula)");
-                linhasTxt.push("NEX: " + gT.nEntregue + " entregue(s) · " + gT.nEnviada + " enviada(s) · " + gT.nSemNex + " ainda sem NEX");
-                linhasTxt.push("Já com prazo vencido: *" + gT.nVencido + "* · em até 30 dias: *" + (gT.nVencido + gT.n15 + gT.n30) + "*");
+                linhasTxt.push("📊 *Início de contratos · " + now.toLocaleDateString("pt-BR") + "*");
+                linhasTxt.push("Títulos em atraso: *" + gT.titulos.length + "* · " + brlT(sz.value + sw.value));
                 linhasTxt.push("");
-                linhasTxt.push("🗓️ *Podem ser cancelados em " + mesNome + ": " + noMes.length + "* (" + (noMes.length - nMesSusp) + " por distrato · " + nMesSusp + " por suspensão)");
+                linhasTxt.push("🗓️ *Podem ser cancelados em " + mesNome + ": " + noMes.length + "*");
+                linhasTxt.push("Distrato (NEX com prazo correndo): *" + nMesNex + "*");
+                linhasTxt.push("Suspensão por cláusula: *" + nMesSusp + "*");
+                if (nMesSemNex) linhasTxt.push("Distrato ainda sem NEX: *" + nMesSemNex + "*");
                 const porEmpMes = new Map();
                 noMes.forEach(t => {
                     const k = ccIdOf(t.c);
                     if (!porEmpMes.has(k)) porEmpMes.set(k, []);
                     porEmpMes.get(k).push(t);
                 });
-                let listados = 0;
-                const LIM_TXT = 40;
-                [...porEmpMes.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([k, lista]) => {
-                    linhasTxt.push("*" + empLabel(lista[0].c.costCenterId) + " (" + k + ")* · " + lista.length);
-                    lista.forEach(t => {
-                        if (listados >= LIM_TXT) return;
-                        listados += 1;
-                        const quando = t.dias <= 0 ? (t.susp ? "suspender já" : "prazo vencido") : (t.susp ? "susp. " + fmtDm(t.cancela) : "distrato ≈" + fmtDm(t.cancela));
-                        linhasTxt.push("• " + nomeCurto(t.c.customerName) + " · título " + String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0] + " · " + (t.c.unitName || "") + " · " + quando);
+                if (porEmpMes.size) {
+                    linhasTxt.push("");
+                    linhasTxt.push("🏘️ *Por empreendimento*");
+                    [...porEmpMes.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([k, lista]) => {
+                        const partes = [];
+                        const a = lista.filter(comNex).length, b = lista.filter(t => t.susp).length, c = lista.filter(semNex).length;
+                        if (a) partes.push(a + " distrato");
+                        if (b) partes.push(b + " suspensão");
+                        if (c) partes.push(c + " sem NEX");
+                        linhasTxt.push("• " + empLabel(lista[0].c.costCenterId) + ": *" + lista.length + "* (" + partes.join(" · ") + ")");
                     });
-                });
-                if (noMes.length > listados) linhasTxt.push("+ " + (noMes.length - listados) + " título(s) no PDF");
+                }
                 textoResumo = linhasTxt.join("\n");
             } catch (e) { console.warn("Relatório de início de contratos: texto-resumo", e); }
 
@@ -62368,7 +62374,8 @@ window.gerarMapaZeropaidPDF = async function() {
         if (typeof window.salvarRelatorioInicioContratos === "function") {
             window.salvarRelatorioInicioContratos(pdf.output("blob"), nomeArq, textoResumo, now.toISOString()).catch((e) => console.warn("Relatório de início de contratos: não salvou para o envio semanal", e));
         }
-        if (textoResumo && typeof window.mostrarTextoInicioContratos === "function") window.mostrarTextoInicioContratos(textoResumo);
+        // Igual ao Sprint diário: o resumo vai direto para a área de transferência (Ctrl+V no Teams), sem pop-up.
+        if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
     } catch (e) {
         console.error("Erro ao gerar o relatório de início de contratos:", e);
         alert("Ocorreu um erro ao gerar o PDF. " + ((e && e.message) || ""));
