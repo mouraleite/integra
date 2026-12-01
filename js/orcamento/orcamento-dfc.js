@@ -2019,6 +2019,11 @@ const OrcamentoDfcApp = {
   },
 
   render(root) {
+    // 01/12/2026: ao abrir o DFC 2027, avisa se há conta do plano sem vínculo na visão DFC Padrão.
+    if (typeof window.avisarContasPendentes === "function" && !this._avisoVinculo) {
+      this._avisoVinculo = true;
+      setTimeout(() => { window.avisarContasPendentes("DFC 2027").finally(() => { this._avisoVinculo = false; }); }, 600);
+    }
     this.garantir();
     this.selectedCompanyIds = ["1"];
     this.varRs = false;
