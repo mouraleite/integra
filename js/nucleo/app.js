@@ -44362,6 +44362,12 @@ window.saveRulesConfig = function(scope) {
           const t0 = Date.now();
           while (window._forceUploadBusy && Date.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 300));
       };
+      // Escolhas da tela no momento do clique: é contra elas que a nuvem é conferida (o envio pode trocar AppState.rules).
+      const escolhas = {};
+      Object.keys(AppState.rules || {}).forEach((k) => {
+          const r = AppState.rules[k];
+          if (String(k).startsWith("CID_") && r && r.manual) escolhas[k] = { desc: r.desc, operator: r.operator };
+      });
       // Confere na nuvem se cada cidade com operador escolhido aqui ficou gravada igual.
       const conferirNuvem = async () => {
           if (!window.DadosNucleo || typeof window.DadosNucleo.lerConfiguracao !== "function") return [];
@@ -44370,21 +44376,38 @@ window.saveRulesConfig = function(scope) {
           let nuvem = r;
           if (typeof nuvem === "string") { try { nuvem = JSON.parse(nuvem); } catch (e) { nuvem = {}; } }
           nuvem = nuvem || {};
-          const local = AppState.rules || {};
           const norm = (v) => JSON.stringify((Array.isArray(v) ? v : (v ? [v] : [])).slice().sort());
-          return Object.keys(local).filter((k) => String(k).startsWith("CID_") && local[k] && local[k].manual)
-            .filter((k) => !nuvem[k] || norm(nuvem[k].operator) !== norm(local[k].operator))
-            .map((k) => local[k].desc || k.replace(/^CID_/, ""));
+          return Object.keys(escolhas)
+            .filter((k) => !nuvem[k] || norm(nuvem[k].operator) !== norm(escolhas[k].operator))
+            .map((k) => escolhas[k].desc || k.replace(/^CID_/, ""));
+      };
+      // Botão em "Salvando…" até a nuvem confirmar (01/12/2026).
+      const btn = document.getElementById("btn-save-rules-config");
+      const btnHtml = btn ? btn.innerHTML : "";
+      if (btn) {
+          btn.disabled = true;
+          btn.style.opacity = "0.85";
+          btn.innerHTML = `<span style="width:15px;height:15px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;vertical-align:middle;margin-right:8px;"></span> Salvando na nuvem…`;
+      }
+      const soltarBtn = () => {
+          const b = document.getElementById("btn-save-rules-config") || btn;
+          if (!b) return;
+          b.disabled = false;
+          b.style.opacity = "";
+          b.innerHTML = btnHtml;
+          if (window.lucide) lucide.createIcons();
       };
       esperarLivre().then(() => window.forceUploadLocalConfig(true)).then(conferirNuvem).then((faltando) => {
+          soltarBtn();
           if (faltando && faltando.length) {
-              alert("Atenção: a nuvem ainda não confirmou o operador de: " + faltando.join(", ") + ". Clique em Salvar de novo em alguns segundos.");
+              alert("Atenção: a nuvem não confirmou o operador de: " + faltando.join(", ") + ". Clique em Salvar de novo.");
               loadPreamblesConfigTab();
               return;
           }
           alert("Configurações do Motor de Regras salvas com sucesso na Nuvem!");
           loadPreamblesConfigTab();
       }).catch(err => {
+          soltarBtn();
           alert("Erro ao salvar na nuvem: " + err.message);
           loadPreamblesConfigTab();
       });
@@ -57226,7 +57249,9 @@ window.syncGlobalConfigFromFirebase = async function() {
                         return;
                     }
                     if (k === "crm_moura_rules") {
-                        const merged = window.mergeCityAssignmentRules(localStorage.getItem(k), globalData[k]);
+                        // Junta a nuvem com as regras da tela (não com o disco, que pode estar desatualizado).
+                        const localRegras = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : localStorage.getItem(k);
+                        const merged = window.mergeCityAssignmentRules(localRegras, globalData[k]);
                         if (merged !== localStorage.getItem(k)) {
                             _originalSetItem.call(localStorage, k, merged);
                             try { AppState.rules = JSON.parse(merged); } catch (e) {}
@@ -57546,15 +57571,17 @@ window.forceUploadLocalConfig = async function(silent = true) {
               }
             } catch (e) {}
           }
+          const regrasMem = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : "";
+          if (regrasMem) payload.crm_moura_rules = regrasMem;
           if (payload.crm_moura_rules || cloud.crm_moura_rules) {
             payload.crm_moura_rules = window.mergeCityAssignmentRules(
               payload.crm_moura_rules || "{}",
               cloud.crm_moura_rules || "{}"
             );
             // 01/12/2026: o envio leu as regras no início; se o operador foi trocado enquanto lia a nuvem, a cópia
-            // antiga sobrescrevia a escolha (Itu voltava sem operador). Junta de novo com o que está no navegador agora.
+            // antiga sobrescrevia a escolha (Itu voltava sem operador). Junta de novo com as regras da tela agora.
             try {
-              const agora = localStorage.getItem("crm_moura_rules");
+              const agora = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : localStorage.getItem("crm_moura_rules");
               if (agora) payload.crm_moura_rules = window.mergeCityAssignmentRules(agora, payload.crm_moura_rules);
             } catch (e) {}
             try { _originalSetItem.call(localStorage, "crm_moura_rules", payload.crm_moura_rules); } catch (e) {}
@@ -57730,6 +57757,17 @@ function _originalSetItem(key, value) {
     }
 }
 window._originalSetItem = _originalSetItem;
+
+/* 01/12/2026: com o armazenamento do navegador cheio, gravar crm_moura_rules falhava sem aviso e os envios liam a cópia
+   antiga do disco: o operador escolhido na Atribuição por Cidades (Itu) sumia e a versão antiga voltava para a nuvem.
+   As regras que valem são as da memória da tela (AppState.rules); o disco só serve quando a memória ainda está vazia. */
+window.regrasAtuaisTexto = function() {
+    try {
+        const r = window.AppState && AppState.rules;
+        if (r && typeof r === "object" && Object.keys(r).some((k) => String(k).indexOf("CID_") === 0)) return JSON.stringify(r);
+    } catch (e) {}
+    try { return localStorage.getItem("crm_moura_rules") || ""; } catch (e) { return ""; }
+};
 localStorage.setItem = function(key, value) {
     if (!_originalSetItem(key, value)) return;
     
@@ -57809,6 +57847,15 @@ localStorage.setItem = function(key, value) {
                     try {
                       const snap = await window.DadosNucleo.lerConfig("global");
                       const cloud = snap && snap.exists() ? (snap.data() || {}) : {};
+                      // 01/12/2026: este envio mandava as regras de cidade direto do disco, sem juntar com a nuvem.
+                      // Com o disco desatualizado (armazenamento cheio), apagava o operador recém-escolhido (Itu).
+                      if (typeof window.mergeCityAssignmentRules === "function") {
+                        const regrasMem = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : (payload.crm_moura_rules || "");
+                        if (regrasMem || cloud.crm_moura_rules) {
+                          payload.crm_moura_rules = window.mergeCityAssignmentRules(regrasMem || "{}", cloud.crm_moura_rules || "{}");
+                          try { AppState.rules = JSON.parse(payload.crm_moura_rules); } catch (e) {}
+                        }
+                      }
                       if (typeof window.crmFinanciamentosMesclar === "function") {
                         const mergedProc = window.crmFinanciamentosMesclar(payload.crm_moura_financiamentos_proc || "{}", cloud.crm_moura_financiamentos_proc || "{}");
                         if (mergedProc && mergedProc !== "{}") payload.crm_moura_financiamentos_proc = mergedProc;
