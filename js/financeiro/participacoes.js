@@ -3044,7 +3044,7 @@ const ParticipacoesApp = {
       const logo = window.InvestimentoApp && typeof InvestimentoApp.logoDataUrl === "function" ? await InvestimentoApp.logoDataUrl() : null;
       if (logo && logo.dataUrl) {
         const imgId = wb.addImage({ base64: logo.dataUrl, extension: logo.extension || "png" });
-        ws.addImage(imgId, { tl: { col: 0.08, row: 0.15 }, ext: { width: 58, height: 58 }, editAs: "oneCell" });
+        ws.addImage(imgId, { tl: { col: 0.08, row: 0.15 }, ext: { width: 52, height: 52 } /* sai com 2,67 x 2,67 cm no Excel (58 saía 2,97 cm) */, editAs: "oneCell" });
       }
     } catch (e) { console.warn("[Painel do sócio] logo", e); }
     ws.getRow(1).height = 26;
