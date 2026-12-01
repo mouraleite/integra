@@ -8197,7 +8197,8 @@ window.switchRegrasTab = function(tabId) {
     window.EscalaHomeOffice.render();
   }
   if (tabId === "regra-envio-relatorios" && window.RelatorioInicioSemanal && typeof window.RelatorioInicioSemanal.pintarConfig === "function") {
-    window.RelatorioInicioSemanal.cfg = null;
+    window.RelatorioInicioSemanal.cfgs = {};
+    window.RelatorioInicioSemanal.rascunho = {};
     window.RelatorioInicioSemanal.pintarConfig();
   }
   window.applyRulesModulePermissions();
