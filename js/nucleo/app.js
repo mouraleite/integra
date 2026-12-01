@@ -12445,7 +12445,8 @@ window.filaCustomerNameCellHtml = function(client) {
         <span style="font-size:0.65rem;font-weight:700;color:#105436;text-transform:none;">Cliente principal: ${mainName}</span>
         <span style="font-size:0.65rem;font-weight:700;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:2px 6px;width:fit-content;text-transform:none;">Pesquisado: ${window.escapeHtmlText(String(hit.searchedName || "").toUpperCase())} (cliente secundário${hit.searchedPct != null ? " · " + window.formatBuyerPct(hit.searchedPct) : ""})</span>
       </div>`;
-  return `<div class="pc-fila-nome" data-pc-cli="${window.escapeHtmlText(id)}">${nome}${tag}</div>`;
+  const incorp = typeof window.incorporacaoTagHtml === "function" ? window.incorporacaoTagHtml(client) : "";
+  return `<div class="pc-fila-nome" data-pc-cli="${window.escapeHtmlText(id)}">${nome}${incorp}${tag}</div>`;
 };
 
 window.buyerRoleLabel = function(p, currentCustomerId) {
@@ -33872,8 +33873,9 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
   const cacheKey = `${selectedOperator}_${dateKey}`;
   const unwrapQueueCache = (entry) => {
     if (!entry) return [];
-    if (Array.isArray(entry)) return entry;
-    return Array.isArray(entry.items) ? entry.items : [];
+    const itens = Array.isArray(entry) ? entry : (Array.isArray(entry.items) ? entry.items : []);
+    // A agenda já montada hoje também perde os títulos de incorporação.
+    return typeof window.tituloIncorporacao === "function" ? itens.filter(i => !window.tituloIncorporacao(i)) : itens;
   };
 
   const applyTouchedFilter = (queue) => {
@@ -34010,6 +34012,8 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
 
   let sourceList = (window.rawClientList && window.rawClientList.length) ? window.rawClientList : (window.clientList || []);
   let pool = sourceList.filter(item => opMatch(item.assignedOperator, selectedOperator));
+  // 01/12/2026: título de incorporação não entra na agenda do dia (não se cobra; a baixa segue normal).
+  if (typeof window.tituloIncorporacao === "function") pool = pool.filter(item => !window.tituloIncorporacao(item));
 
   pool = pool.filter(item => {
      let exclude = false;
@@ -40427,6 +40431,31 @@ window.incorporacaoUnitUsesNormalFlow = function(costCenterId, unitName, unitId)
     const exKey = window.normalizeIncorporacaoUnitKey(exName);
     return !!(exKey && unitKey && (unitKey === exKey || unitKey.includes(exKey) || exKey.includes(unitKey)));
   });
+};
+
+/* 01/12/2026: título de incorporação (centro de custo tipo Incorporação, fora dos lotes próprios de exceção).
+   Aparece na Fila de Cobrança com a etiqueta "Incorporação · não cobrar", não entra na fila do dia (agenda) e o
+   operador da cidade recebe aviso. A baixa do pagamento segue normal: nada aqui bloqueia o recebimento. */
+window.tituloIncorporacao = function(client) {
+  if (!client || typeof window.incorporacaoUnitUsesNormalFlow !== "function") return false;
+  const cc = client.costCenterId || client.idCCusto || "";
+  if (!cc) return false;
+  const unit = client.unitName || client.unidade || "";
+  const uid = client.siengeUnitId || client.unitId || "";
+  // Cache de 1 minuto: a fila chama isto em cada linha e o cadastro do centro vem do armazenamento local.
+  const agora = Date.now();
+  if (!window._incorpCache || agora - window._incorpCache.em > 60000) window._incorpCache = { em: agora, mapa: new Map() };
+  const k = String(cc) + "|" + unit + "|" + uid;
+  if (window._incorpCache.mapa.has(k)) return window._incorpCache.mapa.get(k);
+  let r = false;
+  try { r = !window.incorporacaoUnitUsesNormalFlow(cc, unit, uid); } catch (e) { r = false; }
+  window._incorpCache.mapa.set(k, r);
+  return r;
+};
+
+window.incorporacaoTagHtml = function(client) {
+  if (!window.tituloIncorporacao(client)) return "";
+  return `<span style="display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:1px 7px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:0.62rem;font-weight:800;vertical-align:1px;text-transform:none;" title="Título de incorporação: não cobrar. Não entra na agenda do dia; a baixa do pagamento acontece normalmente.">Incorporação · não cobrar</span>`;
 };
 
 window.nexHasLetter = function(customerId, saleId) {
@@ -61842,14 +61871,15 @@ window.gerarMapaZeropaidPDF = async function() {
                 return true;
             };
             try {
-                canvas = await comPrazo(html2canvas(el, { scale: 1.5, useCORS: true, backgroundColor: "#ffffff", logging: false, imageTimeout: 4000, ignoreElements: soOQuadro }), 20000);
+                // 01/12/2026: 2,5× (era 1,5×) para o texto sair nítido no PDF; prazo maior para a página mais pesada.
+                canvas = await comPrazo(html2canvas(el, { scale: 2.5, useCORS: true, backgroundColor: "#ffffff", logging: false, imageTimeout: 4000, ignoreElements: soOQuadro }), 40000);
             } finally {
                 if (liberouFonte) {
                     try { delete fonts.ready; } catch (e) {}
                 }
                 if (el.parentNode) document.body.removeChild(el);
             }
-            const imgData = canvas.toDataURL("image/jpeg", 0.92);
+            const imgData = canvas.toDataURL("image/jpeg", 0.96);
             const props = pdf.getImageProperties(imgData);
             const ratio = props.width / props.height;
             let w = pdfWidth;
@@ -62010,7 +62040,8 @@ window.gerarMapaZeropaidPDF = async function() {
             // em cada faixa, a 1ª coluna resume o empreendimento (títulos, 0% pago × entrada e distratos previstos por
             // competência) e as colunas 2 e 3 listam os títulos mais atrasados que couberem.
             // 11 por coluna (era 12): sobra espaço para a faixa de metodologia e o rodapé sem cortar a última linha.
-            const POR_COLUNA_FAIXA = 11;
+            // 01/12/2026: 10 por coluna, para a nota "+ N título(s) fora da lista" não ser cortada no fim da faixa.
+            const POR_COLUNA_FAIXA = 10;
             const resumoFaixa = (b, i) => {
                 const suspTxt = b.cfg.clausula_suspensiva_ativa ? `Cláusula suspensiva: ${diasSusp(b.cfg)} dias` : "Sem cláusula suspensiva";
                 const comps = b.comp.slice(0, 7);
@@ -62030,27 +62061,28 @@ window.gerarMapaZeropaidPDF = async function() {
                         <div style="background:${BG_ZERO};border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:#c2410c;text-transform:uppercase;">0% pago</div><div style="font-size:18px;font-weight:800;color:#c2410c;line-height:1.1;">${b.row.zt}</div></div>
                         <div style="background:${BG_WEB};border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_HEAD};text-transform:uppercase;">Entrada</div><div style="font-size:18px;font-weight:800;color:${C_HEAD};line-height:1.1;">${b.row.wt}</div></div>
                     </div>
-                    <div style="flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid #e3ebe6;border-radius:6px;padding:4px 6px 3px;">
-                        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;">
+                    <div style="flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid #e3ebe6;border-radius:6px;padding:5px 7px 4px;overflow:hidden;">
+                        <div style="flex-shrink:0;display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:4px;">
                             <div style="font-size:8px;font-weight:800;color:${C_HEAD};text-transform:uppercase;white-space:nowrap;">Expectativa de distrato por competência</div>
                             <div style="font-size:8px;color:${C_SUB};white-space:nowrap;"><b style="color:#0f172a;">${totPrev}</b> previstos${totSusp ? ` · <b style="color:${C_SUSP};">${totSusp}</b> por cláusula` : ""}</div>
                         </div>
-                        ${comps.length ? `<div style="flex:1;min-height:0;display:flex;align-items:flex-end;gap:5px;padding-top:2px;">${comps.map(x => {
+                        ${comps.length ? `<div style="flex:1;min-height:0;display:flex;align-items:flex-end;gap:6px;padding-top:4px;overflow:hidden;">${comps.map(x => {
                             // Mini coluna (30/11/2026): número em cima, barra dividida (distrato / suspensão por cláusula) e o mês embaixo.
+                            // 01/12/2026: barra mais baixa (máx. 30 px) para o número não encostar no título do quadro.
                             const tot = x.dist + x.susp;
                             const ja = x.k === "0000-00";
-                            const hTot = Math.max(3, Math.round((tot / maxC) * 42));
+                            const hTot = Math.max(3, Math.round((tot / maxC) * 30));
                             const hSusp = tot ? Math.round((x.susp / tot) * hTot) : 0;
                             return `<div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;${ja ? "background:#fef2f2;border-radius:5px;" : ""}padding:1px 0;">
-                                <div style="font-size:12px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};line-height:1;">${tot}</div>
-                                <div style="width:64%;max-width:30px;height:${hTot}px;margin-top:2px;display:flex;flex-direction:column;border-radius:3px 3px 0 0;overflow:hidden;">
+                                <div style="font-size:11px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};line-height:1.1;">${tot}</div>
+                                <div style="width:60%;max-width:28px;height:${hTot}px;margin-top:3px;display:flex;flex-direction:column;border-radius:3px 3px 0 0;overflow:hidden;">
                                     ${hSusp ? `<div style="height:${hSusp}px;background:${C_SUSP};"></div>` : ""}
                                     <div style="flex:1;background:${ja ? "#dc2626" : C_HEAD};"></div>
                                 </div>
                                 <div style="width:100%;border-top:1px solid #cbd5e1;margin-top:0;padding-top:2px;text-align:center;font-size:7.5px;font-weight:800;color:${ja ? "#b91c1c" : C_SUB};white-space:nowrap;">${ja ? "Já" : rotComp(x.k)}</div>
                             </div>`;
                         }).join("")}</div>
-                        <div style="display:flex;gap:8px;align-items:center;font-size:7px;color:${C_SUB};margin-top:2px;white-space:nowrap;">
+                        <div style="flex-shrink:0;display:flex;gap:8px;align-items:center;font-size:7px;color:${C_SUB};margin-top:5px;white-space:nowrap;">
                             <span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:${C_HEAD};display:inline-block;border-radius:1px;"></i>Distrato</span>
                             ${totSusp ? `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:${C_SUSP};display:inline-block;border-radius:1px;"></i>Suspensão (cláusula)</span>` : ""}
                             ${comps.some(x => x.k === "0000-00") ? `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:#dc2626;display:inline-block;border-radius:1px;"></i>Já / prazo vencido</span>` : ""}
@@ -62141,7 +62173,7 @@ window.gerarMapaZeropaidPDF = async function() {
             pag2.innerHTML = `
                 ${faixaTopo("Expectativa de cancelamento · início de contratos", `${operadorTxt} · Posição em ${nowLabel} · Todos os títulos de 0% pago e entrada Webro · cancelamento por distrato (NEX) ou por suspensão (cláusula suspensiva)`)}
                 <div style="display:flex;gap:10px;flex-shrink:0;margin-bottom:10px;">
-                    ${cartao("Previstos para cancelar", prev, `de ${g.titulos.length} títulos de início de contrato${g.nSubj ? ` · ${g.nSubj} sub judice fora` : ""}`)}
+                    ${cartao("Títulos em atraso", g.titulos.length, `início de contrato (0% pago e entrada Webro) · ${prev} com previsão de cancelamento${g.nSubj ? ` · ${g.nSubj} sub judice fora` : ""}`)}
                     ${cartao("Por distrato (NEX)", g.nDist, `${g.nEntregue} com NEX entregue · ${g.nEnviada} enviada · ${g.nSemNex} ainda sem NEX`, C_HEAD, "#f6fbf8")}
                     ${cartao("Por suspensão (cláusula)", g.nSusp, `${g.nSuspJa} já podem ser suspensos`, "#c2410c", "#fff7ed")}
                     ${cartao("Em até 30 dias", em30, `${g.nVencido} já com prazo vencido`, "#b91c1c", "#fef2f2")}
