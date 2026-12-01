@@ -1454,7 +1454,119 @@ async function dispararAntecipacoes(req) {
   }
 }
 
+/* 01/12/2026: envio de relatórios da cobrança (Configurações > Envio de relatórios). No dia da semana escolhido,
+   o último arquivo salvo de cada relatório ligado sai pela financeiro@ para os destinatários, com o template
+   (assunto e mensagem) configurado. Sem a financeiro@ liberada, sai pela caixa padrão com ela em cópia. */
+const RIC_CAIXA = "financeiro@mouraleite.com.br";
+const RELATORIOS_ENVIO = [
+  { doc: "relatorio_inicio_contratos", nome: "Relatório de início de contratos" },
+  { doc: "relatorio_envio_honorarios", nome: "Relatório de honorários" },
+  { doc: "relatorio_envio_titulos_incompletos", nome: "Títulos incompletos" }
+];
+
+function ricHtml(cfg, rel, hoje) {
+  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const negrito = (s) => esc(s).replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
+  const arq = cfg.arquivo || {};
+  const quando = arq.geradoEm ? new Date(arq.geradoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "";
+  const modelo = String(cfg.mensagem || "Bom dia,\n\nSegue o {relatorio}, gerado em {gerado_em}.\n\n{resumo}");
+  const linhas = [];
+  modelo.split("\n").forEach((l) => {
+    if (l.indexOf("{resumo}") >= 0) {
+      const resumo = String(cfg.texto || "").trim();
+      if (resumo) linhas.push('<div style="border-left:4px solid #105436;background:#f7faf8;padding:10px 14px;margin:8px 0;">' + resumo.split("\n").map((x) => x.trim() ? "<div>" + negrito(x) + "</div>" : "<div>&nbsp;</div>").join("") + "</div>");
+      return;
+    }
+    const t = l.replace(/\{relatorio\}/g, rel.nome).replace(/\{data\}/g, hoje.split("-").reverse().join("/")).replace(/\{gerado_em\}/g, quando || "—");
+    linhas.push(t.trim() ? "<div>" + negrito(t) + "</div>" : "<div>&nbsp;</div>");
+  });
+  return '<div style="font-family:Arial,sans-serif;font-size:13px;color:#1c2e24;line-height:1.5;">' + linhas.join("")
+    + '<p style="color:#64748b;font-size:11px;margin-top:14px;">Envio automático do Integra · Moura Leite.</p></div>';
+}
+
+async function enviarRelatorio(rel, force, hoje, diaSemana) {
+  const N = dados().DadosNucleo;
+  const snap = await N.lerConfig(rel.doc, "config", { fresco: true });
+  const cfg = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists) ? (snap.data() || {}) : {};
+  if (!cfg.ativo && !force) return { relatorio: rel.nome, pulou: "desligado" };
+  const dia = cfg.diaSemana != null ? Number(cfg.diaSemana) : 1;
+  if (!force && dia !== diaSemana) return { relatorio: rel.nome, pulou: "não é o dia do envio" };
+  const para = (Array.isArray(cfg.destinatarios) ? cfg.destinatarios : []).filter(Boolean);
+  if (!para.length) return { relatorio: rel.nome, pulou: "sem destinatários" };
+  if (!force && cfg.ultimoEnvio === hoje) return { relatorio: rel.nome, pulou: "já enviado hoje" };
+  const arq = cfg.arquivo || null;
+  if (!arq || !arq.chave) return { relatorio: rel.nome, pulou: "nenhum arquivo salvo" };
+  try {
+    const baixado = await sbAdmin().storage.from("arquivos").download(arq.chave);
+    if (baixado.error || !baixado.data) throw new Error("Arquivo não encontrado no armazenamento (" + ((baixado.error && baixado.error.message) || "vazio") + ").");
+    const bytes = Buffer.from(await baixado.data.arrayBuffer());
+    const { sendMail } = require("../../lib/graph-mail");
+    const dataBr = hoje.split("-").reverse().join("/");
+    const assunto = String(cfg.assunto || "{relatorio} · {data}").replace(/\{relatorio\}/g, rel.nome).replace(/\{data\}/g, dataBr);
+    const msg = {
+      to: para.join(","),
+      subject: assunto,
+      html: ricHtml(cfg, rel, hoje),
+      attachments: [{ name: arq.nome || "relatorio", contentType: arq.contentType || (/\.pdf$/i.test(arq.nome || "") ? "application/pdf" : "application/octet-stream"), contentBytes: bytes.toString("base64") }]
+    };
+    try {
+      await sendMail(Object.assign({ from: RIC_CAIXA }, msg));
+    } catch (e) {
+      // A financeiro@ só envia se estiver liberada (escopo do Exchange + GRAPH_MAILBOXES_EXTRAS).
+      // Sem isso, sai pela caixa padrão do Integra com a financeiro@ em cópia (como o envio do Rydoo).
+      if (Number(e && e.status) !== 403) throw e;
+      const cc = para.indexOf(RIC_CAIXA) >= 0 ? "" : RIC_CAIXA;
+      await sendMail(Object.assign({}, msg, { cc }));
+    }
+    await N.gravarConfig(rel.doc, { ultimoEnvio: hoje, ultimoEnvioEm: new Date().toISOString(), ultimoEnvioPara: para.join(", "), ultimoErro: "" }, { merge: true }, "config");
+    return { relatorio: rel.nome, enviado: para, arquivo: arq.nome };
+  } catch (e) {
+    const m = String((e && e.message) || e).slice(0, 300);
+    try { await N.gravarConfig(rel.doc, { ultimoErro: "Falha no envio de " + hoje + ": " + m }, { merge: true }, "config"); } catch (e2) {}
+    return { relatorio: rel.nome, erro: m };
+  }
+}
+
+async function runRelatorioInicioSemanal(force) {
+  const hoje = todayIsoSP();
+  const diaSemana = new Date(hoje + "T12:00:00Z").getUTCDay();
+  const resultados = [];
+  for (const rel of RELATORIOS_ENVIO) resultados.push(await enviarRelatorio(rel, force, hoje, diaSemana));
+  return { ok: true, hoje, resultados };
+}
+
+async function relatorioInicioSemanalHandler(req, res) {
+  if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return res.status(204).end();
+  }
+  if (!authorized(req)) return res.status(401).json({ error: "unauthorized" });
+  try {
+    const force = !!(req.query && (req.query.force === "1" || req.query.force === "true"));
+    return res.status(200).json(await runRelatorioInicioSemanal(force));
+  } catch (e) {
+    console.error("[relatorio-inicio-semanal]", e);
+    return res.status(500).json({ error: String((e && e.message) || e) });
+  }
+}
+
+/** Entra no batimento das 7h. A chamada é abandonada; a função segue sozinha. */
+async function dispararRelatorioInicioSemanal(req) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  try {
+    await fetch(`${originFromReq(req)}/api/relatorio-inicio-semanal`, {
+      headers: { Authorization: req.headers.authorization || "" },
+      signal: ctrl.signal
+    });
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function handler(req, res) {
+  if (String(req.url || "").indexOf("relatorio-inicio-semanal") >= 0) return relatorioInicioSemanalHandler(req, res);
   if (String(req.url || "").indexOf("remessa-avulsa-batimento") >= 0) return remessaAvulsaHandler(req, res);
   if (String(req.url || "").indexOf("antecipacoes-batimento") >= 0) return antecipacoesBatimentoHandler(req, res);
   if (String(req.url || "").indexOf("reembolso-batimento") >= 0) return reembolsoBatimentoHandler(req, res);
@@ -1478,6 +1590,7 @@ async function handler(req, res) {
   await dispararReembolso(req);
   await dispararAntecipacoes(req);
   await dispararRemessaAvulsa(req);
+  await dispararRelatorioInicioSemanal(req);
 
   const force = !!(req.query && (req.query.force === "1" || req.query.force === "true"));
   const today = todayIsoSP();

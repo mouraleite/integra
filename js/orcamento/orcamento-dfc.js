@@ -961,7 +961,35 @@ const OrcamentoDfcApp = {
     }
   },
 
-  async buscarCaixa2026() {
+  /* 01/12/2026: botão "Atualizar realizado". Ignora o realizado salvo (dfc_realizado) e os movimentos reaproveitados
+     do Fluxo de caixa, lê 2026 de novo no caixa e banco do Sienge, refaz a soma com a visão DFC atual (contas incluídas
+     depois entram) e grava por cima. */
+  async atualizarRealizado() {
+    if (this._atualizandoReal) return;
+    this._atualizandoReal = true;
+    const btn = document.getElementById("orc-dfc-atualizar-real");
+    const html = btn ? btn.innerHTML : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = `<span style="width:13px;height:13px;border:2px solid rgba(16,84,54,0.25);border-top-color:#105436;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;"></span> Atualizando…`;
+    }
+    try {
+      this._caixaChave = "";
+      this._lancamentos2026 = null;
+      this._movs2026 = [];
+      this._movsProntos = false;
+      this._movChave = "";
+      this._itens2026 = null;
+      await this.carregarBase(true);
+      if (window.showToast) window.showToast(this._caixaEstado === "erro" ? (this._caixaErro || "Não consegui atualizar o realizado.") : "Realizado de 2026 atualizado pelo caixa e banco do Sienge.", this._caixaEstado === "erro" ? "error" : "success");
+    } finally {
+      this._atualizandoReal = false;
+      const b = document.getElementById("orc-dfc-atualizar-real") || btn;
+      if (b) { b.disabled = false; b.innerHTML = html; if (window.lucide) lucide.createIcons(); }
+    }
+  },
+
+  async buscarCaixa2026(forcar) {
     const fluxo = window.FluxoCaixaApp;
     const api = window.SiengeApiService;
     const fim = this.fimRealizado2026();
@@ -978,13 +1006,18 @@ const OrcamentoDfcApp = {
       return;
     }
     const chave = empresas.slice().sort().join(",") + "|" + fim + "|" + ate;
-    if (this._caixaChave === chave && Array.isArray(this._lancamentos2026)) {
+    if (!forcar && this._caixaChave === chave && Array.isArray(this._lancamentos2026)) {
       this._caixaEstado = this._lancamentos2026.length ? "ok" : "vazio";
       return;
     }
     let salvos = {};
     const antigos = {};
     try { salvos = await this.lerRealizadoSalvo(fim, empresas, ate, antigos); } catch (e) { salvos = {}; }
+    if (forcar) {
+      // O salvo vira só o que aparece na tela enquanto a leitura nova roda; todas as empresas são relidas.
+      Object.keys(salvos).forEach((id) => { if (!Object.prototype.hasOwnProperty.call(antigos, id)) antigos[id] = salvos[id]; });
+      salvos = {};
+    }
     // lendo = ainda há empresa sendo buscada no caixa e banco. Sem isso, a publicação do que já estava salvo
     // (vazio no primeiro acesso do dia) mostrava "não devolveu movimento" durante toda a leitura (27/11/2026).
     const publicar = (aviso, lendo, usarAntigos) => {
@@ -1002,7 +1035,7 @@ const OrcamentoDfcApp = {
       if (document.getElementById("orc-dfc-plan-box")) this.paintPlan();
     };
     const inicio = "2026-01-01";
-    const reuso = this.movimentosReusados(fluxo, empresas, inicio, ate);
+    const reuso = forcar ? { ids: new Set(), movs: [] } : this.movimentosReusados(fluxo, empresas, inicio, ate);
     const buscar = empresas.filter((id) => !reuso.ids.has(String(id)) && !Object.prototype.hasOwnProperty.call(salvos, id));
     if (!buscar.length && !reuso.ids.size) {
       publicar("");
@@ -2019,6 +2052,11 @@ const OrcamentoDfcApp = {
   },
 
   render(root) {
+    // 01/12/2026: ao abrir o DFC 2027, avisa se há conta do plano sem vínculo na visão DFC Padrão.
+    if (typeof window.avisarContasPendentes === "function" && !this._avisoVinculo) {
+      this._avisoVinculo = true;
+      setTimeout(() => { window.avisarContasPendentes("DFC 2027").finally(() => { this._avisoVinculo = false; }); }, 600);
+    }
     this.garantir();
     this.selectedCompanyIds = ["1"];
     this.varRs = false;
@@ -2049,6 +2087,9 @@ const OrcamentoDfcApp = {
               <span class="moura-switch-text">Variação %</span>
             </label>
           </div>
+          <button type="button" class="btn btn-sm btn-outline" id="orc-dfc-atualizar-real" title="Busca de novo o realizado de 2026 no caixa e banco do Sienge e refaz a soma com a visão DFC atual" style="display:inline-flex;align-items:center;gap:6px;">
+            <i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Atualizar realizado
+          </button>
           <button type="button" class="btn btn-sm btn-excel" id="orc-dfc-excel" title="Exportar a tabela atual para Excel">
             <i data-lucide="download" style="width:14px;height:14px;"></i> Excel
           </button>
@@ -2087,6 +2128,8 @@ const OrcamentoDfcApp = {
     });
     const excelBtn = document.getElementById("orc-dfc-excel");
     if (excelBtn) excelBtn.addEventListener("click", () => this.exportExcel());
+    const realBtn = document.getElementById("orc-dfc-atualizar-real");
+    if (realBtn) realBtn.addEventListener("click", () => this.atualizarRealizado());
     const varRs = document.getElementById("orc-dfc-var-rs");
     const varPct = document.getElementById("orc-dfc-var-pct");
     if (varRs) varRs.addEventListener("change", () => { this.varRs = !!varRs.checked; this.paintBody(); });
@@ -2133,7 +2176,7 @@ const OrcamentoDfcApp = {
     if (typeof app.gravarForecastLocal === "function") app.gravarForecastLocal();
   },
 
-  async carregarBase() {
+  async carregarBase(forcar) {
     const token = (this._bToken = (this._bToken || 0) + 1);
     this._caixaEstado = "lendo";
     this._caixaErro = "";
@@ -2144,8 +2187,12 @@ const OrcamentoDfcApp = {
     }
     if (document.getElementById("orc-dfc-body")) this.paintBody();
     const forecastP = this.lerForecastsSalvos(app);
+    // A visão DFC usada para somar o realizado vem do Supabase (01/12/2026).
+    if (typeof window.garantirVisoesDaNuvem === "function") {
+      try { await window.garantirVisoesDaNuvem(!!forcar); } catch (e) {}
+    }
     try {
-      await this.buscarCaixa2026();
+      await this.buscarCaixa2026(!!forcar);
     } catch (e) {
       this._caixaEstado = "erro";
       this._caixaErro = (e && e.message) || "Falha ao ler o realizado de 2026 no caixa e banco.";

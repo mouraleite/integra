@@ -8196,6 +8196,11 @@ window.switchRegrasTab = function(tabId) {
   if (tabId === "regra-home-office" && window.EscalaHomeOffice && typeof window.EscalaHomeOffice.render === "function") {
     window.EscalaHomeOffice.render();
   }
+  if (tabId === "regra-envio-relatorios" && window.RelatorioInicioSemanal && typeof window.RelatorioInicioSemanal.pintarConfig === "function") {
+    window.RelatorioInicioSemanal.cfgs = {};
+    window.RelatorioInicioSemanal.rascunho = {};
+    window.RelatorioInicioSemanal.pintarConfig();
+  }
   window.applyRulesModulePermissions();
   if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
 };
@@ -11826,6 +11831,10 @@ window.escolherEtapasFinanciamento = function(localRaw, localAt, cloudRaw, cloud
     if (localPadrao && cloud.length && !window.etapasFinanciamentoSaoPadrao(cloud)) chosen = pack(cloud, 0, "cloud");
     else chosen = pack(local, 0, "local");
   }
+  const migrada = typeof window.migrarEtapasFinanciamentoPadrao === "function"
+    ? window.migrarEtapasFinanciamentoPadrao(chosen.list)
+    : null;
+  if (migrada) chosen = pack(migrada, Date.now(), "local");
   if (cloudCheia.length !== cloud.length) {
     chosen.list = window.finEtapasSemExcluidas(chosen.list, tomb);
     chosen.at = Date.now();
@@ -12445,7 +12454,8 @@ window.filaCustomerNameCellHtml = function(client) {
         <span style="font-size:0.65rem;font-weight:700;color:#105436;text-transform:none;">Cliente principal: ${mainName}</span>
         <span style="font-size:0.65rem;font-weight:700;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:2px 6px;width:fit-content;text-transform:none;">Pesquisado: ${window.escapeHtmlText(String(hit.searchedName || "").toUpperCase())} (cliente secundário${hit.searchedPct != null ? " · " + window.formatBuyerPct(hit.searchedPct) : ""})</span>
       </div>`;
-  return `<div class="pc-fila-nome" data-pc-cli="${window.escapeHtmlText(id)}">${nome}${tag}</div>`;
+  const incorp = typeof window.incorporacaoTagHtml === "function" ? window.incorporacaoTagHtml(client) : "";
+  return `<div class="pc-fila-nome" data-pc-cli="${window.escapeHtmlText(id)}">${nome}${incorp}${tag}</div>`;
 };
 
 window.buyerRoleLabel = function(p, currentCustomerId) {
@@ -15497,7 +15507,14 @@ function syncCobrancaJudicialTabs(originIsSubjudice, isAdvogado, saleObj) {
   );
   const passedJuridico = hasPassedJuridicoHistory(AppState.selectedCustomerId);
   const integra = typeof window.fichaSubjudiceIntegraAtivo === "function" && window.fichaSubjudiceIntegraAtivo();
-  const show = !!(originIsSubjudice || isAdvogado || clientSub || passedJuridico || integra);
+  const acesso = (typeof window.crmUsuarioEfetivo === "function" && window.crmUsuarioEfetivo()) || AppState.currentUser;
+  const perfil = (typeof window.crmPerfilCadastrado === "function" && window.crmPerfilCadastrado(acesso))
+    || (acesso && (acesso.profile_name || acesso.profile))
+    || "";
+  const perms = perfil && typeof window.readCrmProfilePerms === "function" ? window.readCrmProfilePerms(perfil) : {};
+  const acessoJuridico = (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin())
+    || (typeof window.permCoversMenuKey === "function" && window.permCoversMenuKey(perms, "mod_juridico"));
+  const show = !!(originIsSubjudice || isAdvogado || clientSub || passedJuridico || integra || acessoJuridico);
   const cobrancaJudicialBtn = document.getElementById("btn-tab-cobranca-judicial");
   if (cobrancaJudicialBtn) cobrancaJudicialBtn.style.display = show ? "" : "none";
   const anexosJuridicoBtn = document.getElementById("btn-anexos-juridico");
@@ -21610,6 +21627,7 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
     return;
   }
   window._renegSinalJaPago = false;
+  window._renegPropostaCongelada = null;
   g_renegCustomer = customer;
   g_renegSale = sale;
   
@@ -21814,7 +21832,7 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
   
   if (typeof renegLerPropostasLocais === "function") renegLerPropostasLocais();
   const previaReneg = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
-  const previaAberta = !!(previaReneg && previaReneg.status !== "concluida" && previaReneg.status !== "expirada" && (previaReneg.sinalPago || (typeof window.renegPropostaEstaAtiva === "function" && window.renegPropostaEstaAtiva(previaReneg))));
+  const previaAberta = typeof window.renegPropostaVale === "function" && window.renegPropostaVale(previaReneg);
   window._renegChecandoProposta = !previaAberta;
   if (previaAberta && typeof renegAplicarPropostaNaTela === "function") renegAplicarPropostaNaTela(previaReneg, { silencioso: true, semCalculo: true });
   calculateRenegotiation();
@@ -22005,6 +22023,11 @@ window.montarSeletorModalidade = function() {
     btn.setAttribute("aria-expanded", "false");
   };
   const escolher = (v) => {
+    if (v === "__proposta") {
+      const liP = lista.querySelector('li[data-value="__proposta"]');
+      if (liP) liP.click();
+      return;
+    }
     const opt = Array.from(sel.options).find((o) => o.value === v);
     const bloqueada = !!(opt && opt.disabled);
     window._renegSimularModalidade = bloqueada ? v : "";
@@ -22072,18 +22095,54 @@ window.sincronizarSeletorModalidade = function() {
   if (!wrap) return;
   const btn = wrap.querySelector(".rmod-btn");
   const opt = sel.options[sel.selectedIndex];
+  // 01/12/2026: proposta salva (sinal pago) vira a 1ª opção da lista: "Proposta restaurada". Escolher outra forma
+  // simula livremente; voltar nela restaura exatamente o combinado com o cliente.
+  const prop = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
+  const temProp = !!(prop && prop.cenario !== "cartao" && window.renegPropostaVale && window.renegPropostaVale(prop)
+    && window.renegPropostaProntaParaConfessao(prop));
+  const cong = window._renegPropostaCongelada;
+  const qtdAtual = Number(document.getElementById("reneg-installments-qty")?.value || 0);
+  const naProposta = !!(temProp && cong && cong.cenario === sel.value && (!qtdAtual || Number(cong.instQty) === qtdAtual));
+  const fmtR = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const rotuloProp = temProp ? "Proposta restaurada · " + renegIsoBr(String(prop.createdAt || "").slice(0, 10)) : "";
   if (btn) {
-    btn.textContent = opt ? opt.textContent : "";
-    btn.title = RENEG_MODALIDADES[sel.value] || "";
+    btn.textContent = naProposta ? rotuloProp : (opt ? opt.textContent : "");
+    btn.title = naProposta
+      ? "Proposta de " + renegIsoBr(String(prop.createdAt || "").slice(0, 10)) + ": sinal de " + fmtR(prop.sinalValue) + " pago e " + (Number(prop.instQty) || 0) + "× de " + fmtR(prop.installmentValue) + " (" + (opt ? opt.textContent : prop.cenario) + ")."
+      : (RENEG_MODALIDADES[sel.value] || "");
   }
   const lista = document.querySelector(".rmod-lista");
   if (lista) {
-    lista.querySelectorAll("li").forEach((li) => {
+    let liProp = lista.querySelector('li[data-value="__proposta"]');
+    if (temProp && !liProp) {
+      liProp = document.createElement("li");
+      liProp.setAttribute("role", "option");
+      liProp.dataset.value = "__proposta";
+      liProp.className = "rmod-proposta";
+      liProp.addEventListener("mousedown", (e) => e.preventDefault());
+      liProp.addEventListener("click", () => {
+        lista.hidden = true;
+        const dica = document.querySelector(".rmod-dica");
+        if (dica) dica.hidden = true;
+        const p = renegPropostaAtual();
+        if (p) renegAplicarPropostaNaTela(p, { silencioso: true });
+        window.sincronizarSeletorModalidade();
+      });
+      lista.insertBefore(liProp, lista.firstChild);
+    } else if (!temProp && liProp) {
+      liProp.remove();
+      liProp = null;
+    }
+    if (liProp) {
+      liProp.textContent = rotuloProp + " (" + (Number(prop.instQty) || 0) + "× de " + fmtR(prop.installmentValue) + ")";
+      liProp.classList.toggle("is-sel", naProposta);
+    }
+    lista.querySelectorAll("li:not(.rmod-proposta)").forEach((li) => {
       const opt = Array.from(sel.options).find((o) => o.value === li.dataset.value);
       const off = !!(opt && opt.disabled);
       li.classList.toggle("is-off", off);
       li.title = off ? (opt.title || "Esta modalidade não se aplica a este cliente.") : "";
-      const on = li.dataset.value === sel.value;
+      const on = li.dataset.value === sel.value && !naProposta;
       li.classList.toggle("is-sel", on);
       li.setAttribute("aria-selected", on ? "true" : "false");
     });
@@ -22939,6 +22998,8 @@ function renegDepoisDoAbatimento(bill, corte) {
 }
 
 function calculateRenegotiation() {
+  // Rótulo "Proposta restaurada" acompanha a forma e o número de parcelas escolhidos.
+  if (typeof window.sincronizarSeletorModalidade === "function") setTimeout(window.sincronizarSeletorModalidade, 0);
   const checkboxes = document.querySelectorAll('.reneg-bill-check:not([disabled])');
   const selectedIds = Array.from(checkboxes).filter(c => c.checked).map(c => c.value);
   
@@ -23076,7 +23137,20 @@ function calculateRenegotiation() {
   const instQty = cenario === "diluir" ? futurasDestino.length : (Number(qtySelect.value) || 1);
 
   const debtBills = selectedBills;
-  const sinalValue = isCartao ? 0 : sinalValorInformado;
+  // 01/12/2026: com a proposta restaurada, o sinal é o da proposta, já pago (não um sinal novo pela alçada de hoje).
+  const congPrev = window._renegPropostaCongelada;
+  const congAtiva = !!(congPrev && !isCartao && congPrev.cenario === cenario && Number(congPrev.instQty) === Number(instQty)
+    && Number(congPrev.installmentValue) > 0 && Number(congPrev.sinalValue) > 0);
+  const sinalValue = isCartao ? 0 : (congAtiva ? Math.round(Number(congPrev.sinalValue) * 100) / 100 : sinalValorInformado);
+  const sinalPagoAchado = congAtiva ? renegDescobrirSinalPago() : null;
+  if (congAtiva) {
+    const faixaSinal = document.getElementById("reneg-sinal-faixa");
+    if (faixaSinal) {
+      faixaSinal.textContent = "Sinal da proposta de " + renegIsoBr(String(congPrev.createdAt || "").slice(0, 10)) + ", já pago"
+        + (sinalPagoAchado ? " em " + renegIsoBr(sinalPagoAchado.data) : "") + ". Não há sinal novo.";
+      faixaSinal.style.color = "#105436";
+    }
+  }
   const abatimentoSinal = isCartao ? null : renegExplicarAbatimentoSinal(sinalValue);
   let principal = 0;
   let updatedTotal = 0;
@@ -23096,8 +23170,13 @@ function calculateRenegotiation() {
   const adjustedCharges = charges - discountValue;
   const grossDebt = principal + adjustedCharges;
   
-  // O sinal já pago foi abatido nas parcelas (antes do recebimento). Não entra de novo na diluição.
-  const remainingAfterSinal = abatimentoSinal ? grossDebt : (grossDebt - sinalValue);
+  // Proposta paga e restaurada (01/12/2026): vale enquanto a forma e a quantidade forem as combinadas.
+  const congeladaBase = window._renegPropostaCongelada;
+  const congelada = congeladaBase && !isCartao && congeladaBase.cenario === cenario
+    && Number(congeladaBase.instQty) === Number(instQty) && Number(congeladaBase.installmentValue) > 0 ? congeladaBase : null;
+  // O sinal já pago foi abatido nas parcelas (antes do recebimento) ou já saiu como recebimento da parcela
+  // (proposta paga). Não entra de novo na conta.
+  const remainingAfterSinal = (abatimentoSinal || congelada) ? grossDebt : (grossDebt - sinalValue);
 
   // Taxa de cartão (repasse embutido na divisão, se configurado)
   let cardFee = {
@@ -23127,7 +23206,10 @@ function calculateRenegotiation() {
   }
   
   // Price: diluir, somar e deslocar usam a taxa do contrato (0,9489% a.m. quando o contrato é sem juros).
-  const installmentValue = instQty > 0 ? renegPricePmt(amountToFinance, interestRate, instQty) : 0;
+  // Com a proposta paga, a parcela é a combinada com o cliente (não o recálculo de hoje).
+  const installmentValue = congelada
+    ? Math.round(Number(congelada.installmentValue) * 100) / 100
+    : (instQty > 0 ? renegPricePmt(amountToFinance, interestRate, instQty) : 0);
 
   // Preencher resumo
   if (chargesEl) chargesEl.textContent = fmt(charges);
@@ -23158,6 +23240,8 @@ function calculateRenegotiation() {
   if (sinalRotuloEl) {
     if (abatimentoSinal) {
       sinalRotuloEl.innerHTML = "Sinal já abatido em " + abatimentoSinal.dataBr;
+    } else if (congelada) {
+      sinalRotuloEl.innerHTML = "&#10003; Sinal já pago (proposta de " + renegIsoBr(String(congelada.createdAt || "").slice(0, 10)) + ")";
     } else {
       sinalRotuloEl.innerHTML = "&minus; Sinal (<span id=\"reneg-header-sinal-pct\">" + renegFmtPct(sinalPct) + "</span>%)";
     }
@@ -23333,7 +23417,10 @@ function calculateRenegotiation() {
       rowNum++;
       const sinalDateDisplay = abatimentoSinal
         ? abatimentoSinal.dataBr
-        : (sinalDueStr ? new Date(sinalDueStr + 'T12:00:00').toLocaleDateString('pt-BR') : '–');
+        : (congAtiva && sinalPagoAchado
+          ? renegIsoBr(sinalPagoAchado.data)
+          : (sinalDueStr ? new Date(sinalDueStr + 'T12:00:00').toLocaleDateString('pt-BR') : '–'));
+      const sinalTag = (abatimentoSinal || congAtiva) ? "SINAL PAGO" : "SINAL";
       greenTotalParcelas++;
       greenTotalPagar += sinalValue;
       greenLastDate = sinalDateDisplay;
@@ -23342,7 +23429,7 @@ function calculateRenegotiation() {
       tr.innerHTML = diluirCols
         ? `
         <td style="padding:5px 8px; font-weight:700;">${rowNum}</td>
-        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">SINAL</span></td>
+        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">${sinalTag}</span></td>
         <td style="padding:5px 8px;">${sinalDateDisplay}</td>
         <td style="padding:5px 8px; text-align:right; color:var(--color-text-muted);">—</td>
         <td style="padding:5px 8px; text-align:right; color:var(--color-text-muted);">—</td>
@@ -23350,7 +23437,7 @@ function calculateRenegotiation() {
       `
         : `
         <td style="padding:5px 8px; font-weight:700;">${rowNum}</td>
-        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">SINAL</span></td>
+        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">${sinalTag}</span></td>
         <td style="padding:5px 8px;">${sinalDateDisplay}</td>
         <td style="padding:5px 8px; text-align:right; font-weight:700; color:var(--color-primary);">${fmt(sinalValue)}</td>
       `;
@@ -23558,7 +23645,9 @@ function calculateRenegotiation() {
     if (greenSinalLabelEl && sinalPct > 0 && sinalValue > 0 && (abatimentoSinal || sinalDueStr)) {
       greenSinalLabelEl.textContent = abatimentoSinal
         ? `1 Sinal pago em ${abatimentoSinal.dataBr}`
-        : `1 Sinal em ${new Date(sinalDueStr + "T12:00:00").toLocaleDateString("pt-BR")}`;
+        : (congelada
+          ? `1 Sinal pago${sinalPagoAchado ? " em " + renegIsoBr(sinalPagoAchado.data) : ""} (proposta de ${renegIsoBr(String(congelada.createdAt || "").slice(0, 10))})`
+          : `1 Sinal em ${new Date(sinalDueStr + "T12:00:00").toLocaleDateString("pt-BR")}`);
     }
     if (greenAcordoLabelEl) greenAcordoLabelEl.textContent = periodo(diluidasResumo, nome);
     if (greenAcordoValEl) greenAcordoValEl.textContent = valorCada(diluidasResumo.map((d) => d.total));
@@ -23581,7 +23670,9 @@ function calculateRenegotiation() {
     grossDebt,
     sinalValue,
     sinalPct,
-    sinalDueStr,
+    // Proposta restaurada: a data do sinal é a do pagamento (não um vencimento novo).
+    sinalDueStr: (congAtiva && sinalPagoAchado) ? sinalPagoAchado.data : sinalDueStr,
+    sinalJaPago: !!(abatimentoSinal || congAtiva),
     newDebtBalance: grossDebt,
     instQty,
     installmentValue,
@@ -23601,6 +23692,17 @@ function calculateRenegotiation() {
       dataBr: abatimentoSinal.dataBr,
       texto: abatimentoSinal.texto,
       linhas: abatimentoSinal.linhas
+    } : null,
+    // Parcelas do contrato que recebem o acréscimo (somar/diluir), para o termo e a conferência com a proposta.
+    somadas: diluidasResumo.map((d) => ({ data: d.data, original: d.original, total: d.total })),
+    propostaRestaurada: congAtiva ? {
+      id: congPrev.id || "",
+      criadaEm: String(congPrev.createdAt || "").slice(0, 10),
+      sinal: Number(congPrev.sinalValue) || 0,
+      sinalPagoEm: sinalPagoAchado ? sinalPagoAchado.data : "",
+      cenario: congPrev.cenario,
+      instQty: Number(congPrev.instQty) || 0,
+      installmentValue: Number(congPrev.installmentValue) || 0
     } : null
   };
   window._renegSinalJaPago = !!abatimentoSinal;
@@ -23814,10 +23916,28 @@ window.clientTemPropostaAguardandoSinal = function(client) {
 window.clientTemPropostaParaConfessao = function(client) {
   if (!window.RENEG_MOSTRA_NA_FILA) return false;
   const p = window.renegPropostaDeCliente(client);
-  return window.renegPropostaProntaParaConfessao(p) && !!p.sinalPago;
+  return !!p && p.status !== "concluida" && window.renegPropostaProntaParaConfessao(p) && !!p.sinalPago;
+};
+
+/* 01/12/2026: proposta já concluída (termo gerado) com sinal pago continua valendo por 30 dias, para o termo
+   poder ser gerado de novo igual ao combinado. Antes, depois de concluída, a tela recalculava pelo sinal achado
+   e montava outro parcelamento (Sabrina, 14837: proposta 3× R$ 239,47 a partir de 20/12 virou 3× R$ 472,10). */
+window.renegPropostaConcluidaRecente = function(p) {
+  if (!p || p.status !== "concluida" || !p.sinalPago || p.cenario === "cartao") return false;
+  const quando = Date.parse(p.concluidaEm || p.concluida_em || "");
+  if (!Number.isFinite(quando)) return false;
+  return Date.now() - quando <= 30 * 86400000;
+};
+
+/** Proposta que vale na tela: ativa aguardando sinal, com sinal pago ou concluída há pouco (termo regerável). */
+window.renegPropostaVale = function(p) {
+  if (!p) return false;
+  if (window.renegPropostaConcluidaRecente(p)) return true;
+  return p.status !== "concluida" && p.status !== "expirada" && (!!p.sinalPago || window.renegPropostaEstaAtiva(p));
 };
 
 window.renegPropostaProntaParaConfessao = function(p) {
+  if (window.renegPropostaConcluidaRecente(p)) return true;
   if (!p || p.status === "concluida") return false;
   if (p.sinalPago) return true;
   if (p.status === "expirada") return false;
@@ -23874,6 +23994,8 @@ function renegAplicarPropostaNaTela(p, opts) {
   opts = opts || {};
   if (!p) return false;
   const pago = window.renegPropostaProntaParaConfessao(p);
+  // Proposta com sinal pago: o termo segue o combinado (sinal já recebido, mesma forma, mesmas parcelas e valor).
+  window._renegPropostaCongelada = pago && p.cenario !== "cartao" ? p : null;
   window._renegRestaurando = true;
   const sel = document.getElementById("reneg-payment-method");
   if (sel && p.cenario) {
@@ -24159,7 +24281,7 @@ window.atualizarBotaoReneg = function() {
 function renegMontarAvisoProposta(p, pago) {
   const box = document.getElementById("reneg-proposta-aviso");
   if (!box) return;
-  const aberta = p && p.status !== "concluida" && p.status !== "expirada" && (p.sinalPago || window.renegPropostaEstaAtiva(p));
+  const aberta = window.renegPropostaVale(p);
   if (!aberta) {
     box.hidden = true;
     box.textContent = "";
@@ -24167,18 +24289,39 @@ function renegMontarAvisoProposta(p, pago) {
   }
   const prazo = renegIsoBr(p.sinalDue);
   const expira = renegIsoBr(p.expiraEm || renegIsoMaisDias(p.sinalDue, 2));
-  const valor = (Number(p.sinalValue) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const fmtR = function(v) { return (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); };
+  const valor = fmtR(p.sinalValue);
   box.hidden = false;
-  box.textContent = pago
-    ? ("Proposta ativa restaurada. O sinal de " + valor + " já aparece como pago. Pode gerar o termo de confissão de dívida.")
-    : ("Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".");
+  if (pago) {
+    // 01/12/2026: mostra a proposta, o sinal pago e como ficam as parcelas (o termo segue o combinado).
+    const conds = (p.reparcelamento && Array.isArray(p.reparcelamento.paymentConditions)) ? p.reparcelamento.paymentConditions : [];
+    const a1 = conds.find(function(c) { return c && c.conditionTypeId === "A1"; });
+    const forma = p.cenario === "somar" ? "somadas às próximas parcelas" : (p.cenario === "diluir" ? "diluídas nas parcelas que vão vencer" : "em acordo separado");
+    const desde = a1 && a1.firstPayment ? " a partir de " + renegIsoBr(a1.firstPayment) : "";
+    const cada = a1 && a1.installmentsNumber ? " (" + a1.installmentsNumber + "× de " + fmtR(Number(a1.totalValue) / Number(a1.installmentsNumber)) + " com a parcela original)" : "";
+    box.innerHTML = "<strong>&#10003; Proposta de " + renegIsoBr(String(p.createdAt || "").slice(0, 10)) + " restaurada · sinal de " + valor + " pago.</strong> "
+      + "Saldo do acordo: " + (Number(p.instQty) || 0) + "× de " + fmtR(p.installmentValue) + " " + forma + desde + cada + ". "
+      + "O termo de confissão segue o que foi combinado com o cliente."
+      + (p.status === "concluida" && p.concluidaEm ? " Termo já gerado em " + renegIsoBr(String(p.concluidaEm).slice(0, 10)) + "; se gerar de novo, sai igual." : "");
+    const conf = p.termoConferencia || (p.extra && p.extra.termoConferencia);
+    if (conf && Array.isArray(conf.itens)) {
+      const linhas = conf.itens.map(function(i) {
+        return (i.ok ? "&#10003; " : "&#9888; ") + i.campo + ": " + i.termo + (i.ok ? "" : " (proposta: " + i.proposta + ")");
+      }).join(" · ");
+      box.innerHTML += '<div style="margin-top:6px;font-size:0.92em;color:' + (conf.ok ? "#105436" : "#b45309") + ';"><strong>'
+        + (conf.ok ? "Termo conferido com a proposta" : "Termo diferente da proposta") + " em " + renegIsoBr(String(conf.em || "").slice(0, 10))
+        + ":</strong> " + linhas + "</div>";
+    }
+  } else {
+    box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
+  }
 };
 
 window.renegChecarPropostaAtiva = async function() {
   const seq = (window._renegChecagemSeq = (window._renegChecagemSeq || 0) + 1);
   renegLerPropostasLocais();
   const previa = renegPropostaAtual();
-  const previaAberta = !!(previa && previa.status !== "concluida" && previa.status !== "expirada" && (previa.sinalPago || window.renegPropostaEstaAtiva(previa)));
+  const previaAberta = window.renegPropostaVale(previa);
   window._renegChecandoProposta = !previaAberta;
   if (previaAberta) renegAplicarPropostaNaTela(previa, { silencioso: true });
   else if (typeof window.atualizarBotaoReneg === "function") window.atualizarBotaoReneg();
@@ -24186,8 +24329,11 @@ window.renegChecarPropostaAtiva = async function() {
   if (seq !== window._renegChecagemSeq) return;
   const p = renegPropostaAtual();
   const achado = renegDescobrirSinalPago();
-  const aberta = !!(p && p.status !== "concluida" && p.status !== "expirada" && (p.sinalPago || window.renegPropostaEstaAtiva(p)));
-  const propostaDoSinal = !!(aberta && achado && Math.abs((Number(p.sinalValue) || 0) - achado.valor) < 0.05 && (p.cenario === "diluir" || !p.cenario));
+  const aberta = window.renegPropostaVale(p);
+  // 01/12/2026: se o sinal pago é o da proposta (ou a proposta já consta paga), vale a proposta, em qualquer forma
+  // (somar, diluir, deslocar). Antes só valia para "diluir": a proposta "somar" da Sabrina (14837) virou diluição
+  // e o termo saiu com outro parcelamento.
+  const propostaDoSinal = !!(aberta && p.cenario !== "cartao" && (p.sinalPago || (achado && Math.abs((Number(p.sinalValue) || 0) - achado.valor) < 0.05)));
   if (achado && !propostaDoSinal && renegAplicarSinalDescoberto()) {
     window._renegChecandoProposta = false;
     window.atualizarBotaoReneg();
@@ -24271,10 +24417,14 @@ async function renegConcluirProposta() {
   p.status = "concluida";
   p.sinalPago = true;
   p.concluidaEm = new Date().toISOString();
+  // Conferência termo x proposta fica gravada na proposta (aparece no aviso da renegociação).
+  const conf = window._renegConferenciaTermo || null;
+  window._renegConferenciaTermo = null;
+  if (conf) p.termoConferencia = conf;
   if (tabReneg) {
-    await tabReneg.gravar(p.id, {
-      status: "concluida", sinalPago: true, concluidaEm: p.concluidaEm
-    }, { merge: true });
+    const patch = { status: "concluida", sinalPago: true, concluidaEm: p.concluidaEm };
+    if (conf) patch.termoConferencia = conf;
+    await tabReneg.gravar(p.id, patch, { merge: true });
   }
 }
 
@@ -25515,6 +25665,47 @@ async function renegLogoTermo() {
   }
 }
 
+/* 01/12/2026: frase da cláusula 3ª sobre o sinal. Com a proposta restaurada, diz que o sinal da proposta já foi
+   pago e explica a composição de cada parcela somada (original + acréscimo), para o termo bater com a proposta. */
+function renegFraseSinalTermo(results) {
+  if (!results) return "";
+  if (results.abatimentoSinal && results.abatimentoSinal.texto) return results.abatimentoSinal.texto;
+  const pr = results.propostaRestaurada;
+  if (!pr) return "";
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  let s = "O sinal de " + brl(pr.sinal) + ", previsto na proposta de acordo de " + renegIsoBr(pr.criadaEm) + ", foi pago"
+    + (pr.sinalPagoEm ? " em " + renegIsoBr(pr.sinalPagoEm) : "") + " e não integra o valor confessado.";
+  const somadas = Array.isArray(results.somadas) ? results.somadas : [];
+  if ((results.cenario === "somar" || results.cenario === "diluir") && somadas.length) {
+    const datas = somadas.map((d) => d.data).filter(Boolean);
+    const lista = datas.length > 1 ? datas.slice(0, -1).join(", ") + " e " + datas[datas.length - 1] : (datas[0] || "");
+    const orig = somadas[0] ? somadas[0].original : 0;
+    s += " O acordo de " + somadas.length + " parcela(s) de " + brl(results.installmentValue) + " é "
+      + (results.cenario === "somar" ? "somado" : "diluído") + " às parcelas do contrato com vencimento em " + lista
+      + ", que passam a ser de " + brl(orig) + " + " + brl(results.installmentValue) + " = " + brl((Number(orig) || 0) + (Number(results.installmentValue) || 0)) + " cada.";
+  }
+  return s;
+}
+
+/** Confere o termo com a proposta restaurada: forma, sinal, número e valor das parcelas e o 1º vencimento. */
+function renegConferirTermoComProposta(results, proposta) {
+  if (!results || !proposta) return null;
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const conds = (proposta.reparcelamento && Array.isArray(proposta.reparcelamento.paymentConditions)) ? proposta.reparcelamento.paymentConditions : [];
+  const a1 = conds.find((c) => c && c.conditionTypeId === "A1");
+  const primeiraProp = a1 && a1.firstPayment ? renegIsoBr(a1.firstPayment) : "";
+  const primeiraTermo = (results.somadas && results.somadas[0] && results.somadas[0].data) || "";
+  const igualV = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 0.02;
+  const itens = [
+    { campo: "Forma", proposta: proposta.cenario || "", termo: results.cenario || "", ok: proposta.cenario === results.cenario },
+    { campo: "Sinal", proposta: brl(proposta.sinalValue), termo: brl(results.sinalValue), ok: igualV(proposta.sinalValue, results.sinalValue) },
+    { campo: "Nº de parcelas", proposta: String(proposta.instQty || ""), termo: String(results.instQty || ""), ok: Number(proposta.instQty) === Number(results.instQty) },
+    { campo: "Valor de cada parcela do acordo", proposta: brl(proposta.installmentValue), termo: brl(results.installmentValue), ok: igualV(proposta.installmentValue, results.installmentValue) }
+  ];
+  if (primeiraProp && primeiraTermo) itens.push({ campo: "1º vencimento", proposta: primeiraProp, termo: primeiraTermo, ok: primeiraProp === primeiraTermo });
+  return { ok: itens.every((i) => i.ok), em: new Date().toISOString(), itens: itens };
+}
+
 async function renegTermoPdfSelecionavel(titulo, texto, testemunhas) {
   if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("Gerador de PDF indisponível.");
   const { jsPDF } = window.jspdf;
@@ -25603,26 +25794,45 @@ async function renegTermoPdfSelecionavel(titulo, texto, testemunhas) {
     pdf.text(doc.data, 105, y, { align: "center" });
     y += 12;
   }
+  // 01/12/2026: nomes lado a lado só quando cabem na faixa de cada um; senão, um embaixo do outro, cada um com
+  // a sua linha (antes os nomes longos dos credores se sobrepunham).
   grupos.forEach(function(g) {
-    cabe(22);
-    const varios = g.nomes.length > 1;
-    const linhaW = varios ? 150 : 92;
-    const x0 = (210 - linhaW) / 2;
     pdf.setDrawColor(17, 17, 17);
     pdf.setLineWidth(0.25);
-    pdf.line(x0, y, x0 + linhaW, y);
-    y += 5;
     pdf.setFont("times", "bold");
     pdf.setFontSize(11);
-    if (varios) {
-      const faixa = linhaW / g.nomes.length;
+    const n = g.nomes.length;
+    const larguraLado = 150;
+    const faixa = larguraLado / Math.max(1, n);
+    const ladoALado = n > 1 && g.nomes.every(function(nome) { return pdf.getTextWidth(nome) <= faixa - 6; });
+    if (ladoALado) {
+      cabe(22);
+      const x0 = (210 - larguraLado) / 2;
+      g.nomes.forEach(function(nome, i) {
+        pdf.line(x0 + faixa * i + 3, y, x0 + faixa * (i + 1) - 3, y);
+      });
+      y += 5;
       g.nomes.forEach(function(nome, i) {
         pdf.text(nome, x0 + faixa * i + faixa / 2, y, { align: "center" });
       });
+      y += 5;
     } else {
-      pdf.text(g.nomes[0], 105, y, { align: "center" });
+      g.nomes.forEach(function(nome, i) {
+        const linhasNome = pdf.splitTextToSize(String(nome || ""), largura);
+        cabe(12 + linhasNome.length * 5 + (i === n - 1 ? 5 : 0));
+        const maior = linhasNome.reduce(function(m, l) { return Math.max(m, pdf.getTextWidth(l)); }, 0);
+        const linhaW = Math.min(largura, Math.max(92, maior + 10));
+        const x0 = (210 - linhaW) / 2;
+        pdf.line(x0, y, x0 + linhaW, y);
+        y += 5;
+        pdf.setFont("times", "bold");
+        linhasNome.forEach(function(l) {
+          pdf.text(l, 105, y, { align: "center" });
+          y += 5;
+        });
+        if (i < n - 1) y += 9;
+      });
     }
-    y += 5;
     pdf.setFont("times", "italic");
     pdf.text(g.role, 105, y, { align: "center" });
     y += 14;
@@ -25708,9 +25918,19 @@ function generateAgreementPDF() {
     window.atualizarBotaoReneg();
     return;
   }
+  // 01/12/2026: antes do termo, confere com a proposta (forma, sinal, parcelas, valor, 1º vencimento).
+  const conferencia = proposta && window.renegPropostaVale(proposta) ? renegConferirTermoComProposta(results, proposta) : null;
+  if (conferencia && !conferencia.ok) {
+    const difs = conferencia.itens.filter((i) => !i.ok).map((i) => "• " + i.campo + ": proposta " + i.proposta + " · termo " + i.termo).join("\n");
+    const msg = "O termo não está igual à proposta de " + renegIsoBr(String(proposta.createdAt || "").slice(0, 10)) + ":\n\n" + difs
+      + "\n\nPara seguir a proposta, escolha \"Proposta restaurada\" na forma de pagamento. Gerar assim mesmo?";
+    const seguir = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+    if (!seguir) return;
+  }
   const testemunhas = await renegPedirTestemunhas();
   if (!testemunhas) return;
   window._renegTestemunhasDoc = testemunhas;
+  window._renegConferenciaTermo = conferencia;
   if (typeof window.enrichCustomerForLegalDocs === "function" && g_renegCustomer) {
     g_renegCustomer = await window.enrichCustomerForLegalDocs(g_renegCustomer);
   }
@@ -25760,7 +25980,7 @@ function generateAgreementPDF() {
       .replace(/presente confiss[aã]o/gi, "presente proposta")
       .replace(/objeto da presente confiss[aã]o/gi, "objeto da presente proposta");
   }
-  const fraseAbatimento = (results.abatimentoSinal && results.abatimentoSinal.texto) ? results.abatimentoSinal.texto : "";
+  const fraseAbatimento = renegFraseSinalTermo(results);
   if (fraseAbatimento && textTemplate.indexOf(fraseAbatimento) < 0) {
     textTemplate = textTemplate.replace(/(CL[ÁA]USULA\s+3ª[^\n]*\n)/i, "$1" + fraseAbatimento + "\n");
   }
@@ -25787,7 +26007,8 @@ function generateAgreementPDF() {
     window.atualizarBotaoReneg();
   } else {
     await renegConcluirProposta();
-    renegMontarAvisoProposta(null, false);
+    const concluida = renegPropostaAtual();
+    renegMontarAvisoProposta(window.renegPropostaVale(concluida) ? concluida : null, !!concluida);
     window.atualizarBotaoReneg();
   }
   } finally {
@@ -29568,7 +29789,7 @@ function buildRenegAgreementExtraMap(results) {
       valorParcelaDoc += Number(moda);
     }
   }
-  const fraseAbatimento = (results.abatimentoSinal && results.abatimentoSinal.texto) ? results.abatimentoSinal.texto : "";
+  const fraseAbatimento = renegFraseSinalTermo(results);
   const map = {
     PARCELAS_ACORDO: String(results.instQty),
     DATA_PRIMEIRA_PARCELA: dataPrimeiraDiluida || (firstDue && !isNaN(firstDue.getTime())
@@ -33872,8 +34093,9 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
   const cacheKey = `${selectedOperator}_${dateKey}`;
   const unwrapQueueCache = (entry) => {
     if (!entry) return [];
-    if (Array.isArray(entry)) return entry;
-    return Array.isArray(entry.items) ? entry.items : [];
+    const itens = Array.isArray(entry) ? entry : (Array.isArray(entry.items) ? entry.items : []);
+    // A agenda já montada hoje também perde os títulos de incorporação.
+    return typeof window.tituloIncorporacao === "function" ? itens.filter(i => !window.tituloIncorporacao(i)) : itens;
   };
 
   const applyTouchedFilter = (queue) => {
@@ -34010,6 +34232,8 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
 
   let sourceList = (window.rawClientList && window.rawClientList.length) ? window.rawClientList : (window.clientList || []);
   let pool = sourceList.filter(item => opMatch(item.assignedOperator, selectedOperator));
+  // 01/12/2026: título de incorporação não entra na agenda do dia (não se cobra; a baixa segue normal).
+  if (typeof window.tituloIncorporacao === "function") pool = pool.filter(item => !window.tituloIncorporacao(item));
 
   pool = pool.filter(item => {
      let exclude = false;
@@ -40429,6 +40653,31 @@ window.incorporacaoUnitUsesNormalFlow = function(costCenterId, unitName, unitId)
   });
 };
 
+/* 01/12/2026: título de incorporação (centro de custo tipo Incorporação, fora dos lotes próprios de exceção).
+   Aparece na Fila de Cobrança com a etiqueta "Incorporação · não cobrar", não entra na fila do dia (agenda) e o
+   operador da cidade recebe aviso. A baixa do pagamento segue normal: nada aqui bloqueia o recebimento. */
+window.tituloIncorporacao = function(client) {
+  if (!client || typeof window.incorporacaoUnitUsesNormalFlow !== "function") return false;
+  const cc = client.costCenterId || client.idCCusto || "";
+  if (!cc) return false;
+  const unit = client.unitName || client.unidade || "";
+  const uid = client.siengeUnitId || client.unitId || "";
+  // Cache de 1 minuto: a fila chama isto em cada linha e o cadastro do centro vem do armazenamento local.
+  const agora = Date.now();
+  if (!window._incorpCache || agora - window._incorpCache.em > 60000) window._incorpCache = { em: agora, mapa: new Map() };
+  const k = String(cc) + "|" + unit + "|" + uid;
+  if (window._incorpCache.mapa.has(k)) return window._incorpCache.mapa.get(k);
+  let r = false;
+  try { r = !window.incorporacaoUnitUsesNormalFlow(cc, unit, uid); } catch (e) { r = false; }
+  window._incorpCache.mapa.set(k, r);
+  return r;
+};
+
+window.incorporacaoTagHtml = function(client) {
+  if (!window.tituloIncorporacao(client)) return "";
+  return `<span style="display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:1px 7px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:0.62rem;font-weight:800;vertical-align:1px;text-transform:none;" title="Título de incorporação: não cobrar. Não entra na agenda do dia; a baixa do pagamento acontece normalmente.">Incorporação · não cobrar</span>`;
+};
+
 window.nexHasLetter = function(customerId, saleId) {
   const cid = String(customerId || "");
   const sid = String(saleId || "").replace(/^B-/, "").split("-")[0];
@@ -44362,28 +44611,52 @@ window.saveRulesConfig = function(scope) {
           const t0 = Date.now();
           while (window._forceUploadBusy && Date.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 300));
       };
+      // Escolhas da tela no momento do clique: é contra elas que a nuvem é conferida (o envio pode trocar AppState.rules).
+      const escolhas = {};
+      Object.keys(AppState.rules || {}).forEach((k) => {
+          const r = AppState.rules[k];
+          if (String(k).startsWith("CID_") && r && r.manual) escolhas[k] = { desc: r.desc, operator: r.operator };
+      });
       // Confere na nuvem se cada cidade com operador escolhido aqui ficou gravada igual.
       const conferirNuvem = async () => {
           if (!window.DadosNucleo || typeof window.DadosNucleo.lerConfiguracao !== "function") return [];
+          // lerConfiguracao (pública) já devolve o valor, sem o envelope {valor} (01/12/2026: lia r.valor e dava tudo como faltando).
           const r = await window.DadosNucleo.lerConfiguracao("crm_moura_rules");
-          let nuvem = r && r.valor;
+          let nuvem = r;
           if (typeof nuvem === "string") { try { nuvem = JSON.parse(nuvem); } catch (e) { nuvem = {}; } }
           nuvem = nuvem || {};
-          const local = AppState.rules || {};
           const norm = (v) => JSON.stringify((Array.isArray(v) ? v : (v ? [v] : [])).slice().sort());
-          return Object.keys(local).filter((k) => String(k).startsWith("CID_") && local[k] && local[k].manual)
-            .filter((k) => !nuvem[k] || norm(nuvem[k].operator) !== norm(local[k].operator))
-            .map((k) => local[k].desc || k.replace(/^CID_/, ""));
+          return Object.keys(escolhas)
+            .filter((k) => !nuvem[k] || norm(nuvem[k].operator) !== norm(escolhas[k].operator))
+            .map((k) => escolhas[k].desc || k.replace(/^CID_/, ""));
+      };
+      // Botão em "Salvando…" até a nuvem confirmar (01/12/2026).
+      const btn = document.getElementById("btn-save-rules-config");
+      const btnHtml = btn ? btn.innerHTML : "";
+      if (btn) {
+          btn.disabled = true;
+          btn.style.opacity = "0.85";
+          btn.innerHTML = `<span style="width:15px;height:15px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;vertical-align:middle;margin-right:8px;"></span> Salvando na nuvem…`;
+      }
+      const soltarBtn = () => {
+          const b = document.getElementById("btn-save-rules-config") || btn;
+          if (!b) return;
+          b.disabled = false;
+          b.style.opacity = "";
+          b.innerHTML = btnHtml;
+          if (window.lucide) lucide.createIcons();
       };
       esperarLivre().then(() => window.forceUploadLocalConfig(true)).then(conferirNuvem).then((faltando) => {
+          soltarBtn();
           if (faltando && faltando.length) {
-              alert("Atenção: a nuvem ainda não confirmou o operador de: " + faltando.join(", ") + ". Clique em Salvar de novo em alguns segundos.");
+              alert("Atenção: a nuvem não confirmou o operador de: " + faltando.join(", ") + ". Clique em Salvar de novo.");
               loadPreamblesConfigTab();
               return;
           }
           alert("Configurações do Motor de Regras salvas com sucesso na Nuvem!");
           loadPreamblesConfigTab();
       }).catch(err => {
+          soltarBtn();
           alert("Erro ao salvar na nuvem: " + err.message);
           loadPreamblesConfigTab();
       });
@@ -45991,7 +46264,7 @@ window.removerEtapaJudicial = function(id) {
   }
 };
 
-window.ETAPAS_FINANCIAMENTO_PADRAO = [
+window.ETAPAS_FINANCIAMENTO_PADRAO_ANTERIOR = [
   { id: "fin-01", nome: "Enviar Termo de Simulação para financiamento", dias: 1, descricao: "Envio ao cliente do termo contendo as condições preliminares e simulação do financiamento para análise." },
   { id: "fin-02", nome: "Aguardar retorno do cliente", dias: 15, descricao: "Período destinado à manifestação do cliente quanto ao interesse e aceitação das condições apresentadas." },
   { id: "fin-03", nome: "Validar projeto aprovado", dias: 3, descricao: "Conferência da aprovação do projeto e dos documentos necessários para prosseguimento do financiamento." },
@@ -46003,6 +46276,38 @@ window.ETAPAS_FINANCIAMENTO_PADRAO = [
   { id: "fin-11", nome: "Realizar quitação do contrato", dias: 1, descricao: "Baixa financeira e quitação do contrato do cliente após o recebimento dos recursos do financiamento." },
   { id: "fin-12", nome: "Emitir Termo de Quitação para Financiamento", dias: 2, descricao: "Emissão do documento formal que comprove a quitação das obrigações contratuais pela operação de financiamento." }
 ];
+
+window.ETAPAS_FINANCIAMENTO_PADRAO = [
+  { id: "fin-01", nome: "Termo de simulação do saldo devedor para efeito de Interveniente Quitante", dias: 1, descricao: "Envio ao cliente do termo contendo as condições preliminares e a simulação do financiamento para análise. Termo enviado pelo time de relacionamento." },
+  { id: "fin-02", nome: "Aguardar retorno do cliente", dias: 15, descricao: "Período destinado à manifestação do cliente quanto ao interesse e aceitação das condições apresentadas." },
+  { id: "fin-03", nome: "Validar projeto aprovado", dias: 3, descricao: "Conferência da aprovação do projeto e dos documentos necessários para prosseguimento do financiamento." },
+  { id: "fin-05", nome: "Declaração do Saldo Devedor para efeitos de Interveniente Quitante", dias: 3, descricao: "Emissão da declaração do saldo devedor para efeitos de interveniente quitante e envio ao cliente e à instituição financeira." },
+  { id: "fin-06", nome: "Aguardar análise", dias: 30, descricao: "Período destinado à análise da documentação pela instituição financeira." },
+  { id: "fin-07", nome: "Análise da Minuta de Financiamento", dias: 2, descricao: "Análise e conferência da minuta recebida, verificando informações, valores e condições contratuais." },
+  { id: "fin-08", nome: "Assinatura de Contrato (Diretoria/Procuradores)", dias: 1, descricao: "Coleta das assinaturas do contrato pela diretoria e pelos procuradores responsáveis." },
+  { id: "fin-10", nome: "Acompanhar desbloqueio do crédito", dias: 20, descricao: "Monitoramento da liberação dos recursos financeiros pela instituição financiadora." },
+  { id: "fin-11", nome: "Realizar quitação do contrato", dias: 1, descricao: "Baixa financeira e quitação do contrato do cliente após o recebimento dos recursos do financiamento." },
+  { id: "fin-12", nome: "Emitir Termo de quitação por financiamento bancário", dias: 2, descricao: "Emissão do documento formal que comprove a quitação das obrigações contratuais pela operação de financiamento bancário." }
+];
+
+window.migrarEtapasFinanciamentoPadrao = function(lista) {
+  const anterior = window.ETAPAS_FINANCIAMENTO_PADRAO_ANTERIOR || [];
+  if (!Array.isArray(lista) || lista.length !== anterior.length) return null;
+  const corresponde = anterior.every((padrao, i) => {
+    const etapa = lista[i];
+    return !!(etapa
+      && String(etapa.id) === String(padrao.id)
+      && String(etapa.nome || "") === String(padrao.nome)
+      && (parseInt(etapa.dias, 10) || 0) === (parseInt(padrao.dias, 10) || 0)
+      && String(etapa.descricao || "") === String(padrao.descricao)
+      && (etapa.parentId == null || etapa.parentId === ""));
+  });
+  if (!corresponde) return null;
+  return window.ETAPAS_FINANCIAMENTO_PADRAO.map((etapa, i) => Object.assign({}, etapa, {
+    parentId: null,
+    order: typeof lista[i].order === "number" ? lista[i].order : (i + 1) * 10
+  }));
+};
 
 window.ensureEtapasFinanciamento = function() {
   if (!Array.isArray(window.EtapasFinanciamentoState)) window.EtapasFinanciamentoState = [];
@@ -57225,7 +57530,9 @@ window.syncGlobalConfigFromFirebase = async function() {
                         return;
                     }
                     if (k === "crm_moura_rules") {
-                        const merged = window.mergeCityAssignmentRules(localStorage.getItem(k), globalData[k]);
+                        // Junta a nuvem com as regras da tela (não com o disco, que pode estar desatualizado).
+                        const localRegras = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : localStorage.getItem(k);
+                        const merged = window.mergeCityAssignmentRules(localRegras, globalData[k]);
                         if (merged !== localStorage.getItem(k)) {
                             _originalSetItem.call(localStorage, k, merged);
                             try { AppState.rules = JSON.parse(merged); } catch (e) {}
@@ -57433,6 +57740,10 @@ window.forceUploadLocalConfig = async function(silent = true) {
             const mergedProc = window.crmFinanciamentosMesclar(payload.crm_moura_financiamentos_proc || "{}", cloud.crm_moura_financiamentos_proc || "{}");
             if (mergedProc && mergedProc !== "{}") payload.crm_moura_financiamentos_proc = mergedProc;
           }
+          if (typeof window.visoesAtuaisTexto === "function") {
+            const vm = window.visoesAtuaisTexto();
+            if (vm) payload.crm_plano_visoes_v2 = vm;
+          }
           if (payload.crm_plano_visoes_v2 && cloud.crm_plano_visoes_v2) {
             payload.crm_plano_visoes_v2 = window.mergePlanoVisoes(payload.crm_plano_visoes_v2, cloud.crm_plano_visoes_v2);
           } else if (!payload.crm_plano_visoes_v2 && cloud.crm_plano_visoes_v2) {
@@ -57545,15 +57856,17 @@ window.forceUploadLocalConfig = async function(silent = true) {
               }
             } catch (e) {}
           }
+          const regrasMem = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : "";
+          if (regrasMem) payload.crm_moura_rules = regrasMem;
           if (payload.crm_moura_rules || cloud.crm_moura_rules) {
             payload.crm_moura_rules = window.mergeCityAssignmentRules(
               payload.crm_moura_rules || "{}",
               cloud.crm_moura_rules || "{}"
             );
             // 01/12/2026: o envio leu as regras no início; se o operador foi trocado enquanto lia a nuvem, a cópia
-            // antiga sobrescrevia a escolha (Itu voltava sem operador). Junta de novo com o que está no navegador agora.
+            // antiga sobrescrevia a escolha (Itu voltava sem operador). Junta de novo com as regras da tela agora.
             try {
-              const agora = localStorage.getItem("crm_moura_rules");
+              const agora = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : localStorage.getItem("crm_moura_rules");
               if (agora) payload.crm_moura_rules = window.mergeCityAssignmentRules(agora, payload.crm_moura_rules);
             } catch (e) {}
             try { _originalSetItem.call(localStorage, "crm_moura_rules", payload.crm_moura_rules); } catch (e) {}
@@ -57729,6 +58042,26 @@ function _originalSetItem(key, value) {
     }
 }
 window._originalSetItem = _originalSetItem;
+
+/* 01/12/2026: com o armazenamento do navegador cheio, gravar crm_moura_rules falhava sem aviso e os envios liam a cópia
+   antiga do disco: o operador escolhido na Atribuição por Cidades (Itu) sumia e a versão antiga voltava para a nuvem.
+   As regras que valem são as da memória da tela (AppState.rules); o disco só serve quando a memória ainda está vazia. */
+window.regrasAtuaisTexto = function() {
+    try {
+        const r = window.AppState && AppState.rules;
+        if (r && typeof r === "object" && Object.keys(r).some((k) => String(k).indexOf("CID_") === 0)) return JSON.stringify(r);
+    } catch (e) {}
+    try { return localStorage.getItem("crm_moura_rules") || ""; } catch (e) { return ""; }
+};
+
+/* Mesmo cuidado para as visões do DFC (Plano Financeiro e Visões): vale a memória da tela quando ela existe. */
+window.visoesAtuaisTexto = function() {
+    try {
+        const PF = typeof PlanoFinanceiroApp !== "undefined" ? PlanoFinanceiroApp : null;
+        if (PF && Array.isArray(PF.visoes) && PF.visoes.length) return JSON.stringify(PF.visoes);
+    } catch (e) {}
+    try { return localStorage.getItem("crm_plano_visoes_v2") || ""; } catch (e) { return ""; }
+};
 localStorage.setItem = function(key, value) {
     if (!_originalSetItem(key, value)) return;
     
@@ -57808,9 +58141,22 @@ localStorage.setItem = function(key, value) {
                     try {
                       const snap = await window.DadosNucleo.lerConfig("global");
                       const cloud = snap && snap.exists() ? (snap.data() || {}) : {};
+                      // 01/12/2026: este envio mandava as regras de cidade direto do disco, sem juntar com a nuvem.
+                      // Com o disco desatualizado (armazenamento cheio), apagava o operador recém-escolhido (Itu).
+                      if (typeof window.mergeCityAssignmentRules === "function") {
+                        const regrasMem = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : (payload.crm_moura_rules || "");
+                        if (regrasMem || cloud.crm_moura_rules) {
+                          payload.crm_moura_rules = window.mergeCityAssignmentRules(regrasMem || "{}", cloud.crm_moura_rules || "{}");
+                          try { AppState.rules = JSON.parse(payload.crm_moura_rules); } catch (e) {}
+                        }
+                      }
                       if (typeof window.crmFinanciamentosMesclar === "function") {
                         const mergedProc = window.crmFinanciamentosMesclar(payload.crm_moura_financiamentos_proc || "{}", cloud.crm_moura_financiamentos_proc || "{}");
                         if (mergedProc && mergedProc !== "{}") payload.crm_moura_financiamentos_proc = mergedProc;
+                      }
+                      if (typeof window.visoesAtuaisTexto === "function") {
+                        const vm = window.visoesAtuaisTexto();
+                        if (vm) payload.crm_plano_visoes_v2 = vm;
                       }
                       if (payload.crm_plano_visoes_v2 && cloud.crm_plano_visoes_v2) {
                         payload.crm_plano_visoes_v2 = window.mergePlanoVisoes(payload.crm_plano_visoes_v2, cloud.crm_plano_visoes_v2);
@@ -61418,13 +61764,22 @@ window.gerarMapaZeropaidPDF = async function() {
         all.forEach(c => mergeSaleIntoClient(c, window.matchZeroPaidSale(c)));
 
         const needFetch = all.filter(c => c && c.customerId && (!c.saleDate || (!c.brokerId && !c.brokerName)));
-        const fetchIds = [...new Set(needFetch.map(c => c.customerId))];
+        // 01/12/2026: os de entrada Webro vinham depois de todos os 0% pago e ficavam de fora quando o tempo acabava
+        // (62 "contrato não lido" e "S/ data"). Intercala as duas listas e lê mais clientes ao mesmo tempo.
+        const idsZero = [...new Set(needFetch.filter(c => zeroList.includes(c)).map(c => c.customerId))];
+        const idsWeb = [...new Set(needFetch.filter(c => !zeroList.includes(c)).map(c => c.customerId))];
+        const intercalados = [];
+        for (let i = 0; i < Math.max(idsZero.length, idsWeb.length); i++) {
+            if (i < idsZero.length) intercalados.push(idsZero[i]);
+            if (i < idsWeb.length) intercalados.push(idsWeb[i]);
+        }
+        const fetchIds = [...new Set(intercalados)];
         // Antes o limite era 25 s: com a entrada Webro (~100 clientes) metade ficava sem contrato lido e aparecia como
         // "sem corretor" e "S/ data" (30/11/2026). Agora lê todos (até 3 min), mostrando o andamento no botão.
-        const limiteBusca = Date.now() + 180000;
+        const limiteBusca = Date.now() + 300000;
         const lidos = new Set();
         if (fetchIds.length && typeof SiengeApiService !== "undefined" && typeof SiengeApiService.getSales === "function") {
-            const batchSize = 8;
+            const batchSize = 14;
             for (let i = 0; i < fetchIds.length; i += batchSize) {
                 if (Date.now() > limiteBusca) break;
                 if (btn) btn.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> Contratos ${Math.min(i + batchSize, fetchIds.length)}/${fetchIds.length}`;
@@ -61533,16 +61888,17 @@ window.gerarMapaZeropaidPDF = async function() {
         const sz = stats(zeroList);
         const sw = stats(webroList);
 
-        // Cores do mapa: verde da marca nos cabeçalhos, vermelho para 0% pago e azul para entrada Webro.
-        const C_ZERO = "#dc2626";
-        const C_WEB = "#1d4ed8";
-        // Paleta sóbria (30/11/2026): verde Moura Leite escuro só em texto, linhas e detalhes; cabeçalhos em fundo claro.
-        const C_HEAD = "#1f4d3a";
-        const HEAD_BG = "#eef3f0";
-        const C_SUB = "#5b6b63";
-        const BG_ZERO = "#fef2f2";
-        const BG_WEB = "#eff6ff";
-        const zebra = (i) => i % 2 === 0 ? "#fff" : "#f3f8f5";
+        // 01/12/2026: mesmo padrão do Relatório de Antecipações. Faixa verde Moura Leite no topo, tabelas com cabeçalho
+        // verde e texto branco, laranja para 0% pago e verde para entrada Webro.
+        const C_ZERO = "#f37021";
+        const C_WEB = "#1b8253";
+        const C_HEAD = "#105436";
+        const HEAD_BG = "#f7faf8";
+        const TH_BG = "#1b8253";
+        const C_SUB = "#64748b";
+        const BG_ZERO = "#fff7ed";
+        const BG_WEB = "#f0faf4";
+        const zebra = (i) => i % 2 === 0 ? "#fff" : "#f7faf8";
         const ellipsisTd = "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
         const dot = (color) => `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${color};margin-right:4px;vertical-align:middle;"></span>`;
 
@@ -61583,17 +61939,17 @@ window.gerarMapaZeropaidPDF = async function() {
             </svg>`;
         };
 
-        const th = (label, align, extra) => `<th style="text-align:${align || "left"};padding:5px 7px;font-size:9px;font-weight:800;color:${C_HEAD};text-transform:uppercase;letter-spacing:0.3px;white-space:nowrap;border-bottom:2px solid ${C_HEAD};${extra || ""}">${label}</th>`;
-        const trHead = `background:${HEAD_BG};`;
+        const th = (label, align, extra) => `<th style="text-align:${align || "left"};padding:5px 7px;font-size:9px;font-weight:800;color:#fff;letter-spacing:0.2px;white-space:nowrap;${extra || ""}">${label}</th>`;
+        const trHead = `background:${TH_BG};`;
         const totalTd = (v, align, extra) => `<td style="padding:6px 7px;border-top:2px solid ${C_HEAD};text-align:${align || "center"};font-weight:800;color:${C_HEAD};${extra || ""}">${v}</td>`;
         // Colunas 0% pago e entrada: fundo da cor da coluna em todas as linhas, alternando claro/escuro junto com a zebra.
-        const celZero = (v, i) => `<td style="padding:5px 7px;text-align:center;font-weight:800;color:${C_ZERO};background:${i % 2 === 0 ? "#fdf5f5" : "#fae6e6"};">${v || "-"}</td>`;
-        const celWeb = (v, i) => `<td style="padding:5px 7px;text-align:center;font-weight:800;color:${C_WEB};background:${i % 2 === 0 ? "#f4f8ff" : "#e4eefc"};">${v || "-"}</td>`;
+        const celZero = (v, i) => `<td style="padding:5px 7px;text-align:center;font-weight:800;color:#c2410c;background:${i % 2 === 0 ? "#fffaf5" : "#fff1e6"};">${v || "-"}</td>`;
+        const celWeb = (v, i) => `<td style="padding:5px 7px;text-align:center;font-weight:800;color:${C_HEAD};background:${i % 2 === 0 ? "#f6fbf8" : "#e8f5ee"};">${v || "-"}</td>`;
 
         const recencyTable = `
             <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;">
                 <colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>
-                <thead><tr style="${trHead}">${th("Dias em atraso")}${th(`${dot("#fca5a5")}0% pago`, "center")}${th(`${dot("#93c5fd")}Entrada`, "center")}${th("Total", "center")}</tr></thead>
+                <thead><tr style="${trHead}">${th("Dias em atraso")}${th(`${dot("#fdba74")}0% pago`, "center")}${th(`${dot("#bbf7d0")}Entrada`, "center")}${th("Total", "center")}</tr></thead>
                 <tbody>
                     ${agingDefs.map((r, i) => `<tr style="background:${zebra(i)};">
                         <td style="padding:5px 7px;font-weight:700;color:#1e293b;">${esc(r.label)}</td>
@@ -61609,9 +61965,13 @@ window.gerarMapaZeropaidPDF = async function() {
             const map = {};
             const add = (list, side) => list.forEach(c => {
                 const k = keyFn(c);
-                if (!map[k]) map[k] = { key: k, ...labelFn(c), z: { cl: new Set(), t: 0 }, w: { cl: new Set(), t: 0 } };
+                if (!map[k]) map[k] = { key: k, ...labelFn(c), z: { cl: new Set(), t: 0 }, w: { cl: new Set(), t: 0 }, ds: 0, dn: 0 };
                 map[k][side].cl.add(String(c.customerId));
-                map[k][side].t += titleCount(c);
+                const nt = titleCount(c);
+                map[k][side].t += nt;
+                // Atraso médio em dias, ponderado pelo número de títulos.
+                map[k].ds += Math.max(0, Number(c.maxDaysDelay) || 0) * nt;
+                map[k].dn += nt;
             });
             add(zeroList, "z");
             add(webroList, "w");
@@ -61622,7 +61982,7 @@ window.gerarMapaZeropaidPDF = async function() {
             if (rows.length <= max) return rows;
             const rest = rows.slice(max - 1);
             const sum = (k) => rest.reduce((s, r) => s + r[k], 0);
-            return rows.slice(0, max - 1).concat([{ id: "", name: `${otherLabel} (${rest.length})`, isOther: true, zc: sum("zc"), zt: sum("zt"), wc: sum("wc"), wt: sum("wt") }]);
+            return rows.slice(0, max - 1).concat([{ id: "", name: `${otherLabel} (${rest.length})`, isOther: true, zc: sum("zc"), zt: sum("zt"), wc: sum("wc"), wt: sum("wt"), ds: sum("ds"), dn: sum("dn") }]);
         };
         const ccIdOf = (c) => (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "N/D";
         const empRows = capRows(combine(ccIdOf, c => ({ id: ccIdOf(c), name: empLabel(c.costCenterId) })), 10, "OUTROS EMPREENDIMENTOS");
@@ -61638,14 +61998,19 @@ window.gerarMapaZeropaidPDF = async function() {
 
         const zt = sz.titles, wt = sw.titles;
         // Só títulos: 0% pago, entrada e total.
-        const splitTable = (rows, firstCols, firstHeads, emptyMsg) => `
+        // comAtraso: coluna "Atraso médio" (dias, ponderado pelos títulos) — 01/12/2026, quadro Por empreendimento.
+        const mediaDias = (ds, dn) => dn ? Math.round(ds / dn) + "d" : "-";
+        const splitTable = (rows, firstCols, firstHeads, emptyMsg, comAtraso) => {
+            const wNum = comAtraso ? 12 : 14;
+            const tds = rows.reduce((s, r) => s + (r.ds || 0), 0), tdn = rows.reduce((s, r) => s + (r.dn || 0), 0);
+            return `
             <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;">
-                <colgroup>${firstCols}<col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup>
+                <colgroup>${firstCols}<col style="width:${wNum}%"><col style="width:${wNum}%"><col style="width:${wNum}%">${comAtraso ? `<col style="width:${wNum}%">` : ""}</colgroup>
                 <thead>
                     <tr style="${trHead}">${firstHeads.map(h => th(h[0], h[1])).join("")}
-                        ${th(`${dot("#fca5a5")}0% pago`, "center")}
-                        ${th(`${dot("#93c5fd")}Entrada`, "center")}
-                        ${th("Total", "center")}</tr>
+                        ${th(`${dot("#fdba74")}0% pago`, "center")}
+                        ${th(`${dot("#bbf7d0")}Entrada`, "center")}
+                        ${th("Total", "center")}${comAtraso ? th("Atraso médio", "center") : ""}</tr>
                 </thead>
                 <tbody>
                     ${rows.map((r, i) => `<tr style="background:${zebra(i)};">
@@ -61653,51 +62018,56 @@ window.gerarMapaZeropaidPDF = async function() {
                         ${celZero(r.zt, i)}
                         ${celWeb(r.wt, i)}
                         <td style="padding:5px 7px;text-align:center;font-weight:800;color:#0f172a;">${(r.zt + r.wt) || "-"}</td>
-                    </tr>`).join("") || `<tr><td colspan="${firstHeads.length + 3}" style="padding:12px;text-align:center;color:#94a3b8;">${emptyMsg}</td></tr>`}
+                        ${comAtraso ? `<td style="padding:5px 7px;text-align:center;font-weight:700;color:#334155;white-space:nowrap;">${mediaDias(r.ds, r.dn)}</td>` : ""}
+                    </tr>`).join("") || `<tr><td colspan="${firstHeads.length + (comAtraso ? 4 : 3)}" style="padding:12px;text-align:center;color:#94a3b8;">${emptyMsg}</td></tr>`}
                     <tr style="background:#e7f6ee;">
                         <td colspan="${firstHeads.length}" style="padding:6px 7px;border-top:2px solid ${C_HEAD};font-weight:800;color:${C_HEAD};">Total de títulos</td>
-                        ${totalTd(zt, "center", `color:${C_ZERO};`)}${totalTd(wt, "center", `color:${C_WEB};`)}${totalTd(zt + wt)}
+                        ${totalTd(zt, "center", `color:${C_ZERO};`)}${totalTd(wt, "center", `color:${C_WEB};`)}${totalTd(zt + wt)}${comAtraso ? totalTd(mediaDias(tds, tdn)) : ""}
                     </tr>
                 </tbody>
             </table>`;
+        };
 
         const empTable = splitTable(
             empRows.map(r => ({ ...r, cells: `
                 <td style="padding:4px 6px;text-align:center;color:#64748b;">${esc(r.id)}</td>
                 <td style="padding:4px 6px;${ellipsisTd}font-weight:700;color:${r.isOther ? "#64748b" : "#1e293b"};" title="${esc(r.name)}">${esc(r.name)}</td>` })),
-            `<col style="width:12%"><col style="width:44%">`,
+            `<col style="width:11%"><col style="width:41%">`,
             [["ID", "center"], ["Empreendimento"]],
-            "Sem dados"
+            "Sem dados",
+            true
         );
         const brokerTable = splitTable(
             brokerRows.map(r => ({ ...r, cells: `
                 <td style="padding:4px 6px;text-align:center;color:#64748b;">${esc(r.id || "-")}</td>
                 <td style="padding:4px 6px;${ellipsisTd}font-weight:700;color:${r.isOther ? "#64748b" : "#1e293b"};" title="${esc(r.name)}">${esc(r.name)}</td>` })),
             `<col style="width:12%"><col style="width:44%">`,
-            [["ID credor", "center"], ["Corretor"]],
+            [["ID", "center"], ["Corretor"]],
             "Sem corretores no contrato"
         );
 
         const kpi = (label, value, color) => `
-            <div style="flex:1;min-width:0;padding:8px 12px;border-left:1px solid rgba(15,23,42,0.08);">
-                <div style="font-size:9px;font-weight:800;color:#475569;letter-spacing:0.4px;text-transform:uppercase;white-space:nowrap;">${label}</div>
-                <div style="font-size:20px;font-weight:800;color:${color || "#0f172a"};margin-top:2px;white-space:nowrap;">${value}</div>
+            <div style="flex:1;min-width:0;padding:8px 10px;border-left:1px solid #e2e8f0;overflow:hidden;">
+                <div style="font-size:8.5px;font-weight:800;color:${C_SUB};letter-spacing:0.3px;text-transform:uppercase;white-space:nowrap;">${label}</div>
+                <div style="font-size:16px;font-weight:800;color:${color || "#0f172a"};margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${value}</div>
             </div>`;
+        // Cartões no padrão do Relatório de Antecipações: fundo branco, borda fina, título colorido e número grande.
         const kpiGroup = (color, bg, title, sub, s, extra) => `
-            <div style="flex:1;min-width:0;display:flex;align-items:stretch;background:${bg};border:1px solid ${color}33;border-left:6px solid ${color};border-radius:10px;">
-                <div style="width:190px;flex-shrink:0;padding:8px 12px;display:flex;flex-direction:column;justify-content:center;">
-                    <div style="font-size:12px;font-weight:800;color:${color};text-transform:uppercase;letter-spacing:0.3px;">${title}</div>
-                    <div style="font-size:9px;color:#475569;margin-top:2px;line-height:1.35;">${sub}</div>
+            <div style="flex:1;min-width:0;display:flex;align-items:stretch;background:#fff;border:1px solid #e2e8f0;border-radius:6px;">
+                <div style="width:150px;flex-shrink:0;padding:8px 12px;display:flex;flex-direction:column;justify-content:center;overflow:hidden;">
+                    <div style="font-size:13px;font-weight:800;color:${color === C_ZERO ? "#c2410c" : C_HEAD};">${title}</div>
+                    <div style="font-size:9px;color:${C_SUB};margin-top:2px;line-height:1.35;">${sub}</div>
+                    <div style="height:4px;border-radius:2px;background:${color};margin-top:6px;width:60%;"></div>
                     ${extra || ""}
                 </div>
-                ${kpi("Títulos", s.titles, color)}
-                ${kpi("Valor em atraso", "R$ " + fmtInt(s.value))}
-                ${kpi("Atraso médio", s.avgDelay + " dias")}
+                ${kpi("Títulos", s.titles, "#1c2e24")}
+                ${kpi("Valor em atraso", "R$ " + fmtInt(s.value), "#1c2e24")}
+                ${kpi("Atraso médio", s.avgDelay + " dias", "#1c2e24")}
             </div>`;
         const quadro = (title, body, extra) => `
-            <div style="min-width:0;min-height:0;background:#fff;border:1px solid #d7e6dd;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;${extra || ""}">
-                <div style="background:${HEAD_BG};color:${C_HEAD};border-bottom:1px solid #d7e2dc;padding:7px 12px;font-weight:800;font-size:11px;letter-spacing:0.4px;text-transform:uppercase;">${esc(title)}</div>
-                <div style="flex:1;min-height:0;padding:10px 12px;overflow:hidden;">${body}</div>
+            <div style="min-width:0;min-height:0;background:#fff;border:1px solid #e2e8f0;border-radius:6px;overflow:hidden;display:flex;flex-direction:column;${extra || ""}">
+                <div style="color:${C_HEAD};padding:8px 12px 0;font-weight:800;font-size:12px;">${esc(title)}</div>
+                <div style="flex:1;min-height:0;padding:8px 12px 10px;overflow:hidden;">${body}</div>
             </div>`;
 
         const legChip = (color, txt) => `<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:12px;background:#fff;border:1.5px solid ${color};color:${color};font-size:10px;font-weight:800;"><span style="width:12px;height:12px;border-radius:3px;background:${color};display:inline-block;"></span>${txt}</span>`;
@@ -61718,31 +62088,27 @@ window.gerarMapaZeropaidPDF = async function() {
 
         const nowLabel = `${now.toLocaleDateString("pt-BR")} às ${now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
         // Rodapé das páginas (01/12/2026): identificação, uso interno e numeração.
-        const totalPaginas = empRows.some(r => !r.isOther && r.key !== "N/D") ? 2 : 1;
-        const rodape = (p) => `<div style="flex-shrink:0;margin-top:6px;padding-top:4px;border-top:1px solid #d7e2dc;display:flex;justify-content:space-between;align-items:center;font-size:7.5px;color:${C_SUB};">
-                <span><b style="color:${C_HEAD};">Moura Leite</b> · Integra · Relatório de início de contratos</span>
-                <span>Uso interno · gerado em ${nowLabel}</span>
-                <span style="font-weight:700;">Página ${p} de ${totalPaginas}</span>
+        // Página 1, resumo de cancelamentos (2) e uma página para cada 3 empreendimentos do top 6 (3 e 4).
+        const nTop = Math.min(6, empRows.filter(r => !r.isOther && r.key !== "N/D").length);
+        const totalPaginas = nTop ? 2 + Math.ceil(nTop / 3) : 1;
+        const rodape = (p) => `<div style="flex-shrink:0;margin-top:6px;display:flex;justify-content:space-between;align-items:center;font-size:8px;font-weight:700;color:${C_SUB};">
+                <span>Fonte: Fila de Cobrança e contratos do Sienge (Integra) · uso interno.</span>
+                <span>Página ${p} de ${totalPaginas}</span>
             </div>`;
+        // Faixa verde do topo, como no Relatório de Antecipações, e a linha de filtros logo abaixo.
+        const faixaTopo = (titulo, filtros) => `<div style="flex-shrink:0;margin:-14px -18px 0;background:${C_HEAD};color:#fff;display:flex;justify-content:space-between;align-items:center;padding:13px 22px;">
+                <div style="font-size:17px;font-weight:800;">${esc(titulo)}</div>
+                <div style="font-size:10px;font-weight:700;">Moura Leite · gerado em ${now.toLocaleDateString("pt-BR")}</div>
+            </div>
+            <div style="flex-shrink:0;font-size:9.5px;color:${C_SUB};padding:7px 4px 9px;border-bottom:1px solid #e2e8f0;margin-bottom:9px;">${filtros}</div>`;
+        const operadorTxt = opFilter && opFilter !== "TODOS" ? "Operador: " + esc(opFilter) : "Operadores: todos";
         const logoUrl = "https://yt3.googleusercontent.com/rx0DOaXFXLF0HHeZtC_xI7vR23Y7Jxmm7gA6o_emTX6qFNIDo3J91z11ASXDNypT57crV1EPOQ=s900-c-k-c0x00ffffff-no-rj";
 
         container = document.createElement("div");
         container.style.cssText = "position:absolute;top:-9999px;left:-9999px;width:1122px;height:793px;background:#fff;padding:14px 18px;font-family:'Inter','Segoe UI',sans-serif;box-sizing:border-box;display:flex;flex-direction:column;";
         container.id = "mapa-zeropaid-pdf-container";
         container.innerHTML = `
-            <div style="display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid #d7e2dc;border-left:6px solid ${C_HEAD};border-radius:10px;padding:8px 14px;margin-bottom:8px;flex-shrink:0;">
-                <div style="display:flex;align-items:center;gap:12px;">
-                    <img src="${logoUrl}" alt="Logo" style="height:34px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
-                    <div>
-                        <h1 style="margin:0;color:${C_HEAD};font-size:17px;font-weight:800;">Relatório de início de contratos — 0% pago e entrada Webro</h1>
-                        <p style="margin:2px 0 0 0;color:${C_SUB};font-size:10px;">Posição em ${nowLabel} · em número de títulos · atraso médio: 0% pago ${sz.avgDelay} dias · entrada Webro ${sw.avgDelay} dias</p>
-                    </div>
-                </div>
-                <div style="text-align:right;color:${C_HEAD};">
-                    <div style="font-size:9px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase;color:${C_SUB};">Total de títulos</div>
-                    <div style="font-size:24px;font-weight:800;line-height:1;">${sz.titles + sw.titles}</div>
-                </div>
-            </div>
+            ${faixaTopo("Relatório de início de contratos", `${operadorTxt} · Posição em ${nowLabel} · Em número de títulos · Total de títulos: <b style="color:#1c2e24;">${sz.titles + sw.titles}</b> · 0% pago e entrada Webro em aberto`)}
             <div style="display:flex;gap:10px;margin-bottom:10px;flex-shrink:0;">
                 ${kpiGroup(C_ZERO, BG_ZERO, "0% pago", "Sem nenhuma receita no contrato", sz, "")}
                 ${kpiGroup(C_WEB, BG_WEB, "Entrada Webro", "Entrada em boleto Webro em aberto", sw, "")}
@@ -61786,14 +62152,15 @@ window.gerarMapaZeropaidPDF = async function() {
                 return true;
             };
             try {
-                canvas = await comPrazo(html2canvas(el, { scale: 1.5, useCORS: true, backgroundColor: "#ffffff", logging: false, imageTimeout: 4000, ignoreElements: soOQuadro }), 20000);
+                // 01/12/2026: 2,5× (era 1,5×) para o texto sair nítido no PDF; prazo maior para a página mais pesada.
+                canvas = await comPrazo(html2canvas(el, { scale: 2.5, useCORS: true, backgroundColor: "#ffffff", logging: false, imageTimeout: 4000, ignoreElements: soOQuadro }), 40000);
             } finally {
                 if (liberouFonte) {
                     try { delete fonts.ready; } catch (e) {}
                 }
                 if (el.parentNode) document.body.removeChild(el);
             }
-            const imgData = canvas.toDataURL("image/jpeg", 0.92);
+            const imgData = canvas.toDataURL("image/jpeg", 0.96);
             const props = pdf.getImageProperties(imgData);
             const ratio = props.width / props.height;
             let w = pdfWidth;
@@ -61812,7 +62179,10 @@ window.gerarMapaZeropaidPDF = async function() {
         try {
             if (typeof window.hydrateNexHistoryBag === "function") await comPrazo(window.hydrateNexHistoryBag(), 15000);
         } catch (e) { console.warn("Relatório de início de contratos: NEX não carregou inteira", e); }
-        const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 3);
+        // 01/12/2026: página 2 = resumo da expectativa de cancelamento (todos os títulos); páginas 3 e 4 = do 1º ao 6º
+        // empreendimento com mais títulos em atraso, três por página.
+        const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 6);
+        let textoResumo = "";
         if (top3.length) {
             const hoje = window.nexTodayIso ? window.nexTodayIso() : now.toISOString().slice(0, 10);
             // Prazos da previsão sem cláusula suspensiva: NEX aos 31 dias de atraso, 15 dias de Correios e 30 dias de mora.
@@ -61853,9 +62223,10 @@ window.gerarMapaZeropaidPDF = async function() {
                 return r;
             };
 
-            const blocos = top3.map(row => {
-                const titulos = zeroList.filter(c => ccIdOf(c) === row.key).map(c => risco(c, "z"))
-                    .concat(webroList.filter(c => ccIdOf(c) === row.key).map(c => risco(c, "w")));
+            const montarBloco = (row) => {
+                const doCc = (c) => row.key === "*" || ccIdOf(c) === row.key;
+                const titulos = zeroList.filter(doCc).map(c => risco(c, "z"))
+                    .concat(webroList.filter(doCc).map(c => risco(c, "w")));
                 titulos.forEach(t => { t.dias = t.cancela ? diasAte(t.cancela) : null; });
                 // Ordem pedida (30/11/2026): maior atraso primeiro; empate, distrato mais próximo.
                 titulos.sort((a, b) => (Number(b.c.maxDaysDelay) || 0) - (Number(a.c.maxDaysDelay) || 0) || (a.dias == null ? 1e9 : a.dias) - (b.dias == null ? 1e9 : b.dias));
@@ -61878,9 +62249,19 @@ window.gerarMapaZeropaidPDF = async function() {
                     nSemNex: titulos.filter(t => !t.nex && !t.susp && !t.subj).length,
                     nVencido: titulos.filter(t => t.dias != null && t.dias <= 0).length,
                     n15: titulos.filter(t => t.dias != null && t.dias > 0 && t.dias <= 15).length,
-                    n30: titulos.filter(t => t.dias != null && t.dias > 15 && t.dias <= 30).length
+                    n30: titulos.filter(t => t.dias != null && t.dias > 15 && t.dias <= 30).length,
+                    n60: titulos.filter(t => t.dias != null && t.dias > 30 && t.dias <= 60).length,
+                    nMais: titulos.filter(t => t.dias != null && t.dias > 60).length,
+                    nSubj: titulos.filter(t => t.subj).length,
+                    nDist: titulos.filter(t => !t.subj && !t.susp && t.dias != null).length,
+                    nEnviada: titulos.filter(t => t.nex === "enviada").length
                 };
-            });
+            };
+            const blocos = top3.map(montarBloco);
+            // Todos os títulos (resumo da página 2) e um bloco por empreendimento (tabela do resumo).
+            const geral = montarBloco({ key: "*", id: "", name: "Todos os empreendimentos", zt: sz.titles, wt: sw.titles });
+            const porEmpTodos = combine(ccIdOf, c => ({ id: ccIdOf(c), name: empLabel(c.costCenterId) }))
+                .filter(r => r.key !== "N/D").map(montarBloco);
 
             const corDias = (d) => d == null ? "#94a3b8" : (d <= 0 ? "#b91c1c" : (d <= 15 ? "#c2410c" : (d <= 30 ? "#a16207" : "#475569")));
             const fundoDias = (d) => d == null ? "transparent" : (d <= 0 ? "#fee2e2" : (d <= 15 ? "#ffedd5" : (d <= 30 ? "#fef9c3" : "transparent")));
@@ -61908,7 +62289,7 @@ window.gerarMapaZeropaidPDF = async function() {
                 return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.4px;line-height:1.25;">
                     <colgroup><col style="width:4px"><col><col style="width:36px"><col style="width:32px"><col style="width:54px"><col style="width:92px"></colgroup>
                     <thead><tr style="${trHead}">
-                        <th style="border-bottom:2px solid ${C_HEAD};"></th>${th("Cliente · unidade")}${th("Título", "center")}${th("Atraso", "center")}${th("NEX", "center")}${th("Distrato previsto", "center")}
+                        <th></th>${th("Cliente · unidade")}${th("Título", "center")}${th("Atraso", "center")}${th("NEX", "center")}${th("Distrato previsto", "center")}
                     </tr></thead>
                     <tbody>${linhas.map((t, i) => `<tr style="background:${zebra(i)};">
                         <td style="padding:0;background:${t.tipo === "z" ? C_ZERO : C_WEB};"></td>
@@ -61941,15 +62322,17 @@ window.gerarMapaZeropaidPDF = async function() {
             // em cada faixa, a 1ª coluna resume o empreendimento (títulos, 0% pago × entrada e distratos previstos por
             // competência) e as colunas 2 e 3 listam os títulos mais atrasados que couberem.
             // 11 por coluna (era 12): sobra espaço para a faixa de metodologia e o rodapé sem cortar a última linha.
-            const POR_COLUNA_FAIXA = 11;
+            // 01/12/2026: 10 por coluna, para a nota "+ N título(s) fora da lista" não ser cortada no fim da faixa.
+            const POR_COLUNA_FAIXA = 10;
             const resumoFaixa = (b, i) => {
                 const suspTxt = b.cfg.clausula_suspensiva_ativa ? `Cláusula suspensiva: ${diasSusp(b.cfg)} dias` : "Sem cláusula suspensiva";
                 const comps = b.comp.slice(0, 7);
                 const maxC = Math.max(1, ...comps.map(x => x.dist + x.susp));
                 const totPrev = b.comp.reduce((s, x) => s + x.dist + x.susp, 0);
                 const totSusp = b.comp.reduce((s, x) => s + x.susp, 0);
-                const C_SUSP = "#ea580c";
-                return `<div style="height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid #e3ebe6;border-left:5px solid ${C_HEAD};border-radius:8px;padding:7px 10px;overflow:hidden;">
+                // Suspensão por cláusula no laranja da paleta (01/12/2026: o âmbar destoava; a cláusula só vale para 0% pago).
+                const C_SUSP = "#f37021";
+                return `<div style="height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:7px 10px;overflow:hidden;">
                     <div style="min-width:0;">
                         <div style="font-size:8px;font-weight:800;color:${C_SUB};text-transform:uppercase;letter-spacing:0.3px;">${i + 1}º empreendimento · ID ${esc(b.row.id)}</div>
                         <div style="font-size:13px;font-weight:800;color:${C_HEAD};line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(b.row.name)}</div>
@@ -61957,30 +62340,31 @@ window.gerarMapaZeropaidPDF = async function() {
                     </div>
                     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
                         <div style="background:${HEAD_BG};border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_SUB};text-transform:uppercase;">Títulos</div><div style="font-size:18px;font-weight:800;color:${C_HEAD};line-height:1.1;">${b.titulos.length}</div></div>
-                        <div style="background:#fef2f2;border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_ZERO};text-transform:uppercase;">0% pago</div><div style="font-size:18px;font-weight:800;color:${C_ZERO};line-height:1.1;">${b.row.zt}</div></div>
-                        <div style="background:#eff6ff;border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_WEB};text-transform:uppercase;">Entrada</div><div style="font-size:18px;font-weight:800;color:${C_WEB};line-height:1.1;">${b.row.wt}</div></div>
+                        <div style="background:${BG_ZERO};border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:#c2410c;text-transform:uppercase;">0% pago</div><div style="font-size:18px;font-weight:800;color:#c2410c;line-height:1.1;">${b.row.zt}</div></div>
+                        <div style="background:${BG_WEB};border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_HEAD};text-transform:uppercase;">Entrada</div><div style="font-size:18px;font-weight:800;color:${C_HEAD};line-height:1.1;">${b.row.wt}</div></div>
                     </div>
-                    <div style="flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid #e3ebe6;border-radius:6px;padding:4px 6px 3px;">
-                        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;">
+                    <div style="flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid #e3ebe6;border-radius:6px;padding:5px 7px 4px;overflow:hidden;">
+                        <div style="flex-shrink:0;display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:4px;">
                             <div style="font-size:8px;font-weight:800;color:${C_HEAD};text-transform:uppercase;white-space:nowrap;">Expectativa de distrato por competência</div>
                             <div style="font-size:8px;color:${C_SUB};white-space:nowrap;"><b style="color:#0f172a;">${totPrev}</b> previstos${totSusp ? ` · <b style="color:${C_SUSP};">${totSusp}</b> por cláusula` : ""}</div>
                         </div>
-                        ${comps.length ? `<div style="flex:1;min-height:0;display:flex;align-items:flex-end;gap:5px;padding-top:2px;">${comps.map(x => {
+                        ${comps.length ? `<div style="flex:1;min-height:0;display:flex;align-items:flex-end;gap:6px;padding-top:4px;overflow:hidden;">${comps.map(x => {
                             // Mini coluna (30/11/2026): número em cima, barra dividida (distrato / suspensão por cláusula) e o mês embaixo.
+                            // 01/12/2026: barra mais baixa (máx. 30 px) para o número não encostar no título do quadro.
                             const tot = x.dist + x.susp;
                             const ja = x.k === "0000-00";
-                            const hTot = Math.max(3, Math.round((tot / maxC) * 42));
+                            const hTot = Math.max(3, Math.round((tot / maxC) * 30));
                             const hSusp = tot ? Math.round((x.susp / tot) * hTot) : 0;
                             return `<div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;${ja ? "background:#fef2f2;border-radius:5px;" : ""}padding:1px 0;">
-                                <div style="font-size:12px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};line-height:1;">${tot}</div>
-                                <div style="width:64%;max-width:30px;height:${hTot}px;margin-top:2px;display:flex;flex-direction:column;border-radius:3px 3px 0 0;overflow:hidden;">
+                                <div style="font-size:11px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};line-height:1.1;">${tot}</div>
+                                <div style="width:60%;max-width:28px;height:${hTot}px;margin-top:3px;display:flex;flex-direction:column;border-radius:3px 3px 0 0;overflow:hidden;">
                                     ${hSusp ? `<div style="height:${hSusp}px;background:${C_SUSP};"></div>` : ""}
                                     <div style="flex:1;background:${ja ? "#dc2626" : C_HEAD};"></div>
                                 </div>
                                 <div style="width:100%;border-top:1px solid #cbd5e1;margin-top:0;padding-top:2px;text-align:center;font-size:7.5px;font-weight:800;color:${ja ? "#b91c1c" : C_SUB};white-space:nowrap;">${ja ? "Já" : rotComp(x.k)}</div>
                             </div>`;
                         }).join("")}</div>
-                        <div style="display:flex;gap:8px;align-items:center;font-size:7px;color:${C_SUB};margin-top:2px;white-space:nowrap;">
+                        <div style="flex-shrink:0;display:flex;gap:8px;align-items:center;font-size:7px;color:${C_SUB};margin-top:5px;white-space:nowrap;">
                             <span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:${C_HEAD};display:inline-block;border-radius:1px;"></i>Distrato</span>
                             ${totSusp ? `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:${C_SUSP};display:inline-block;border-radius:1px;"></i>Suspensão (cláusula)</span>` : ""}
                             ${comps.some(x => x.k === "0000-00") ? `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:#dc2626;display:inline-block;border-radius:1px;"></i>Já / prazo vencido</span>` : ""}
@@ -62001,36 +62385,184 @@ window.gerarMapaZeropaidPDF = async function() {
                     <div style="min-width:0;overflow:hidden;display:flex;flex-direction:column;">${col3.length ? tabelaTitulos(col3) : ""}${resto > 0 ? `<div style="margin-top:auto;font-size:7.5px;color:${C_SUB};text-align:right;padding-top:2px;">+ ${resto} título(s) com menor atraso fora da lista</div>` : ""}</div>
                 </div>`;
             };
-            container2 = document.createElement("div");
-            container2.style.cssText = container.style.cssText;
-            container2.innerHTML = `
-                <div style="display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid #d7e2dc;border-left:6px solid ${C_HEAD};border-radius:10px;padding:7px 14px;margin-bottom:8px;flex-shrink:0;">
-                    <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-                        <img src="${logoUrl}" alt="Logo" style="height:30px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
-                        <div style="min-width:0;">
-                            <h1 style="margin:0;color:${C_HEAD};font-size:15px;font-weight:800;white-space:nowrap;">Risco de distrato · 3 empreendimentos com mais títulos em atraso</h1>
-                            <p style="margin:2px 0 0 0;color:${C_SUB};font-size:9.5px;">Títulos de início de contrato (0% pago e entrada Webro) · clientes mais atrasados primeiro · posição em ${nowLabel}</p>
-                        </div>
-                    </div>
-                    <div style="display:flex;gap:18px;flex-shrink:0;text-align:right;">
-                        <div><div style="font-size:8.5px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase;color:${C_SUB};">Títulos nos 3</div><div style="font-size:20px;font-weight:800;line-height:1;color:${C_HEAD};">${blocos.reduce((s, b) => s + b.titulos.length, 0)}</div></div>
-                        <div><div style="font-size:8.5px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase;color:${C_SUB};">Distrato ou suspensão em até 30 dias</div><div style="font-size:20px;font-weight:800;line-height:1;color:#b91c1c;">${blocos.reduce((s, b) => s + b.nVencido + b.n15 + b.n30, 0)}</div></div>
-                    </div>
-                </div>
-                <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;">
-                    ${blocos.map((b, i) => faixaHtml(b, i)).join("")}
-                </div>
-                <div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:12px;font-size:7.5px;color:#475569;line-height:1.3;background:#f8faf9;border:1px solid #e3ebe6;border-radius:8px;padding:5px 10px;">
+            // 01/12/2026: texto-resumo (estilo do sprint diário) com os principais números e o que pode ser cancelado
+            // no mês corrente. Vai para a área de transferência (Ctrl+V) e no corpo do e-mail semanal.
+            try {
+                const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+                const mesAtual = hoje.slice(0, 7);
+                const mesNome = MESES_LONGOS[Number(mesAtual.slice(5, 7)) - 1] + "/" + mesAtual.slice(0, 4);
+                const brlT = (v) => "R$ " + fmtInt(v);
+                const gT = geral;
+                const vivos = gT.titulos.filter(t => !t.subj && t.dias != null);
+                const noMes = vivos.filter(t => t.dias <= 0 || String(t.cancela).slice(0, 7) === mesAtual)
+                    .sort((a, b) => (a.dias || 0) - (b.dias || 0));
+                // 01/12/2026: resumo simples, por empreendimento, sem listar título a título.
+                // Distrato = com NEX e prazo correndo; suspensão = pela cláusula do contrato.
+                const comNex = (t) => !t.susp && (t.nex === "entregue" || t.nex === "enviada");
+                const semNex = (t) => !t.susp && !comNex(t);
+                const nMesNex = noMes.filter(comNex).length;
+                const nMesSusp = noMes.filter(t => t.susp).length;
+                const nMesSemNex = noMes.filter(semNex).length;
+                const linhasTxt = [];
+                linhasTxt.push("📊 *Início de contratos · " + now.toLocaleDateString("pt-BR") + "*");
+                linhasTxt.push("Títulos em atraso: *" + gT.titulos.length + "* · " + brlT(sz.value + sw.value));
+                linhasTxt.push("");
+                linhasTxt.push("🗓️ *Podem ser cancelados em " + mesNome + ": " + noMes.length + "*");
+                linhasTxt.push("Distrato (NEX com prazo correndo): *" + nMesNex + "*");
+                linhasTxt.push("Suspensão por cláusula: *" + nMesSusp + "*");
+                if (nMesSemNex) linhasTxt.push("Distrato ainda sem NEX: *" + nMesSemNex + "*");
+                const porEmpMes = new Map();
+                noMes.forEach(t => {
+                    const k = ccIdOf(t.c);
+                    if (!porEmpMes.has(k)) porEmpMes.set(k, []);
+                    porEmpMes.get(k).push(t);
+                });
+                if (porEmpMes.size) {
+                    linhasTxt.push("");
+                    linhasTxt.push("🏘️ *Por empreendimento*");
+                    [...porEmpMes.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([k, lista]) => {
+                        const partes = [];
+                        const a = lista.filter(comNex).length, b = lista.filter(t => t.susp).length, c = lista.filter(semNex).length;
+                        if (a) partes.push(a + " distrato");
+                        if (b) partes.push(b + " suspensão");
+                        if (c) partes.push(c + " sem NEX");
+                        linhasTxt.push("• " + empLabel(lista[0].c.costCenterId) + ": *" + lista.length + "* (" + partes.join(" · ") + ")");
+                    });
+                }
+                textoResumo = linhasTxt.join("\n");
+            } catch (e) { console.warn("Relatório de início de contratos: texto-resumo", e); }
+
+            const legendaRodape = `<div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:12px;font-size:7.5px;color:#475569;line-height:1.3;background:#f8faf9;border:1px solid #e3ebe6;border-radius:8px;padding:5px 10px;">
                     <div style="display:flex;flex-direction:column;gap:3px;flex-shrink:0;padding-right:12px;border-right:1px solid #e3ebe6;">
                         <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_ZERO};display:inline-block;border-radius:2px;"></span>0% pago</span>
                         <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_WEB};display:inline-block;border-radius:2px;"></span>Entrada Webro</span>
                     </div>
                     <div style="min-width:0;flex:1;">${metodologia}</div>
+                </div>`;
+
+            // ---------- Página 2: expectativa de cancelamento de todos os títulos de início de contrato ----------
+            const C_SUSP_G = "#f37021";
+            const g = geral;
+            const prev = g.nDist + g.nSusp;
+            const em30 = g.nVencido + g.n15 + g.n30;
+            const valorPrev = g.titulos.filter(t => !t.subj && t.dias != null).reduce((s, t) => s + clientValue(t.c), 0);
+            const cartao = (rot, val, nota, cor, fundo) => `<div style="flex:1;min-width:0;background:${fundo || "#fff"};border:1px solid #e2e8f0;border-radius:6px;padding:9px 12px;">
+                    <div style="font-size:8.5px;font-weight:800;color:${C_SUB};text-transform:uppercase;letter-spacing:0.3px;white-space:nowrap;">${rot}</div>
+                    <div style="font-size:24px;font-weight:800;color:${cor || "#1c2e24"};line-height:1.15;margin-top:2px;">${val}</div>
+                    <div style="font-size:8.5px;color:${C_SUB};margin-top:2px;line-height:1.3;">${nota}</div>
+                </div>`;
+            const comps = g.comp.slice(0, 10);
+            const maxC = Math.max(1, ...comps.map(x => x.dist + x.susp));
+            const graficoComp = comps.length ? `<div style="display:flex;align-items:flex-end;gap:10px;height:170px;padding-top:6px;">${comps.map(x => {
+                    const tot = x.dist + x.susp;
+                    const ja = x.k === "0000-00";
+                    const h = Math.max(4, Math.round((tot / maxC) * 130));
+                    const hS = tot ? Math.round((x.susp / tot) * h) : 0;
+                    return `<div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;">
+                        <div style="font-size:12px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};">${tot}</div>
+                        <div style="width:58%;max-width:44px;height:${h}px;margin-top:3px;display:flex;flex-direction:column;border-radius:3px 3px 0 0;overflow:hidden;">
+                            ${hS ? `<div style="height:${hS}px;background:${C_SUSP_G};display:flex;align-items:center;justify-content:center;color:#fff;font-size:8.5px;font-weight:800;">${hS >= 12 ? x.susp : ""}</div>` : ""}
+                            <div style="flex:1;background:${ja ? "#dc2626" : C_HEAD};display:flex;align-items:center;justify-content:center;color:#fff;font-size:8.5px;font-weight:800;">${(h - hS) >= 12 && x.dist ? x.dist : ""}</div>
+                        </div>
+                        <div style="width:100%;border-top:1px solid #cbd5e1;padding-top:3px;text-align:center;font-size:8.5px;font-weight:800;color:${ja ? "#b91c1c" : C_SUB};white-space:nowrap;">${ja ? "Já / vencido" : rotComp(x.k)}</div>
+                    </div>`;
+                }).join("")}</div>` : `<p style="font-size:10px;color:${C_SUB};">Sem previsão de cancelamento.</p>`;
+            const thR = (t, al) => th(t, al || "center");
+            const tdC = (v, extra) => `<td style="padding:4px 6px;text-align:center;${extra || ""}">${v || "-"}</td>`;
+            const LIM_EMP = 13;
+            const linhasEmp = porEmpTodos.slice().sort((a, b) => (b.nDist + b.nSusp) - (a.nDist + a.nSusp) || b.titulos.length - a.titulos.length);
+            const visEmp = linhasEmp.length > LIM_EMP ? linhasEmp.slice(0, LIM_EMP - 1) : linhasEmp;
+            const restoEmp = linhasEmp.length > LIM_EMP ? linhasEmp.slice(LIM_EMP - 1) : [];
+            const somaB = (lista, k) => lista.reduce((s, b) => s + (typeof k === "function" ? k(b) : b[k]), 0);
+            const linhaEmp = (rot, id, lista, i, outro) => `<tr style="background:${zebra(i)};">
+                    <td style="padding:4px 6px;text-align:center;color:${C_SUB};">${esc(id || "")}</td>
+                    <td style="padding:4px 6px;${ellipsisTd}font-weight:700;color:${outro ? C_SUB : "#1e293b"};" title="${esc(rot)}">${esc(rot)}</td>
+                    ${tdC(somaB(lista, b => b.titulos.length), "font-weight:700;")}
+                    ${tdC(somaB(lista, "nDist"), `color:${C_HEAD};font-weight:800;`)}
+                    ${tdC(somaB(lista, "nSusp"), "color:#c2410c;font-weight:800;")}
+                    ${tdC(somaB(lista, "nVencido"), "color:#b91c1c;font-weight:800;background:#fef2f2;")}
+                    ${tdC(somaB(lista, b => b.n15 + b.n30), "color:#c2410c;font-weight:700;")}
+                    ${tdC(somaB(lista, "n60"))}
+                    ${tdC(somaB(lista, "nMais"))}
+                    <td style="padding:4px 6px;text-align:right;">R$ ${fmtInt(somaB(lista, b => b.titulos.filter(t => !t.subj && t.dias != null).reduce((s, t) => s + clientValue(t.c), 0)))}</td>
+                </tr>`;
+            const tabelaEmp = `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:9.5px;">
+                    <colgroup><col style="width:46px"><col><col style="width:52px"><col style="width:62px"><col style="width:70px"><col style="width:62px"><col style="width:64px"><col style="width:58px"><col style="width:58px"><col style="width:92px"></colgroup>
+                    <thead>
+                        <tr style="background:#e7f6ee;">
+                            <th colspan="5" style="border-bottom:1px solid #cfe5d8;"></th>
+                            <th colspan="4" style="text-align:center;padding:4px 6px;font-size:8.5px;font-weight:800;color:${C_HEAD};border-bottom:1px solid #cfe5d8;border-left:2px solid #fff;border-right:2px solid #fff;">Estimativa de quando o distrato pode ocorrer</th>
+                            <th style="border-bottom:1px solid #cfe5d8;"></th>
+                        </tr>
+                        <tr style="${trHead}">${thR("ID")}${th("Empreendimento")}${thR("Títulos")}${thR("Por NEX")}${thR("Suspensão")}${thR("Já / vencido")}${thR("Até 30 dias")}${thR("31 a 60 dias")}${thR("Acima de 60")}${thR("Valor em atraso", "right")}</tr>
+                    </thead>
+                    <tbody>${visEmp.map((b, i) => linhaEmp(b.row.name, b.row.id, [b], i, false)).join("")}
+                        ${restoEmp.length ? linhaEmp(`Demais empreendimentos (${restoEmp.length})`, "", restoEmp, visEmp.length, true) : ""}
+                        <tr style="background:#e7f6ee;font-weight:800;color:${C_HEAD};">
+                            <td colspan="2" style="padding:5px 6px;border-top:2px solid ${C_HEAD};">Total</td>
+                            ${[g.titulos.length, g.nDist, g.nSusp, g.nVencido, g.n15 + g.n30, g.n60, g.nMais].map(v => `<td style="padding:5px 6px;text-align:center;border-top:2px solid ${C_HEAD};">${v || "-"}</td>`).join("")}
+                            <td style="padding:5px 6px;text-align:right;border-top:2px solid ${C_HEAD};">R$ ${fmtInt(valorPrev)}</td>
+                        </tr>
+                    </tbody></table>`;
+            const pag2 = document.createElement("div");
+            pag2.style.cssText = container.style.cssText;
+            pag2.innerHTML = `
+                ${faixaTopo("Expectativa de cancelamento · início de contratos", `${operadorTxt} · Posição em ${nowLabel} · Todos os títulos de 0% pago e entrada Webro · cancelamento por distrato (NEX) ou por suspensão (cláusula suspensiva)`)}
+                <div style="display:flex;gap:10px;flex-shrink:0;margin-bottom:10px;">
+                    ${cartao("Títulos em atraso", g.titulos.length, `início de contrato (0% pago e entrada Webro)${g.nSubj ? ` · ${g.nSubj} sub judice fora` : ""}`)}
+                    ${cartao("Por distrato (NEX)", g.nDist, `${g.nEntregue} com NEX entregue · ${g.nEnviada} enviada · ${g.nSemNex} ainda sem NEX`, C_HEAD, "#f6fbf8")}
+                    ${cartao("Por suspensão (cláusula)", g.nSusp, `${g.nSuspJa} já podem ser suspensos`, "#c2410c", "#fff7ed")}
+                    ${cartao("Em até 30 dias", em30, `${g.nVencido} já com prazo vencido`, "#b91c1c", "#fef2f2")}
+                    ${cartao("Valor em atraso", "R$ " + fmtInt(valorPrev), "dos títulos previstos para cancelar")}
                 </div>
+                <div style="flex-shrink:0;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px 10px;margin-bottom:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <div style="color:${C_HEAD};font-weight:800;font-size:12px;">Cancelamentos previstos por competência</div>
+                        <div style="display:flex;gap:12px;font-size:8.5px;color:${C_SUB};align-items:center;">
+                            <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:9px;height:9px;background:${C_HEAD};display:inline-block;border-radius:2px;"></i>Distrato (NEX)</span>
+                            <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:9px;height:9px;background:${C_SUSP_G};display:inline-block;border-radius:2px;"></i>Suspensão (cláusula)</span>
+                            <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:9px;height:9px;background:#dc2626;display:inline-block;border-radius:2px;"></i>Já / prazo vencido</span>
+                        </div>
+                    </div>
+                    ${graficoComp}
+                </div>
+                <div style="flex:1;min-height:0;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;overflow:hidden;">
+                    <div style="color:${C_HEAD};font-weight:800;font-size:12px;margin-bottom:6px;">Por empreendimento · ordenado pelo número de cancelamentos previstos</div>
+                    ${tabelaEmp}
+                </div>
+                ${legendaRodape}
                 ${rodape(2)}`;
-            await fotografar(container2, true);
+            container2 = pag2;
+            await fotografar(pag2, true);
+
+            // ---------- Páginas 3 e 4: do 1º ao 6º empreendimento, três por página ----------
+            for (let ini = 0; ini < blocos.length; ini += 3) {
+                const parte = blocos.slice(ini, ini + 3);
+                const pg = document.createElement("div");
+                pg.style.cssText = container.style.cssText;
+                const faixaTxt = `${ini + 1}º ao ${ini + parte.length}º`;
+                pg.innerHTML = `
+                    ${faixaTopo(`Risco de distrato · ${faixaTxt} empreendimentos com mais títulos em atraso`, `${operadorTxt} · Posição em ${nowLabel} · Títulos nestes: <b style="color:#1c2e24;">${parte.reduce((s, b) => s + b.titulos.length, 0)}</b> · Distrato ou suspensão em até 30 dias: <b style="color:#b91c1c;">${parte.reduce((s, b) => s + b.nVencido + b.n15 + b.n30, 0)}</b> · clientes mais atrasados primeiro`)}
+                    <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;">
+                        ${parte.map((b, i) => faixaHtml(b, ini + i)).join("")}
+                        ${parte.length < 3 ? Array.from({ length: 3 - parte.length }, () => `<div style="flex:1 1 0;"></div>`).join("") : ""}
+                    </div>
+                    ${legendaRodape}
+                    ${rodape(3 + ini / 3)}`;
+                container2 = pg;
+                await fotografar(pg, true);
+            }
         }
-        pdf.save("Relatorio_Inicio_Contratos.pdf");
+        // 01/12/2026: nome com a data de geração; o arquivo fica salvo no Integra para o envio semanal (segunda, 7h).
+        const p2 = (n) => String(n).padStart(2, "0");
+        const dataArq = p2(now.getDate()) + "-" + p2(now.getMonth() + 1) + "-" + now.getFullYear();
+        const nomeArq = "Relatorio_Inicio_Contratos_" + dataArq + ".pdf";
+        pdf.save(nomeArq);
+        if (typeof window.salvarRelatorioInicioContratos === "function") {
+            window.salvarRelatorioInicioContratos(pdf.output("blob"), nomeArq, textoResumo, now.toISOString()).catch((e) => console.warn("Relatório de início de contratos: não salvou para o envio semanal", e));
+        }
+        // Igual ao Sprint diário: o resumo vai direto para a área de transferência (Ctrl+V no Teams), sem pop-up.
+        if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
     } catch (e) {
         console.error("Erro ao gerar o relatório de início de contratos:", e);
         alert("Ocorreu um erro ao gerar o PDF. " + ((e && e.message) || ""));

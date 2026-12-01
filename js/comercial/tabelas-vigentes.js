@@ -639,12 +639,32 @@ const TabelasVigentesApp = {
     const monthEl = document.getElementById("tvig-filter-comp");
     if (monthEl) this.setCompetencia(monthEl.value);
     const comp = String(this.state.competencia || "").trim();
-    this.state.shown = (this.state.tables || []).filter((t) => {
-      if (comp && String(t.competencia || "") !== comp) return false;
+    const noFiltro = (this.state.tables || []).filter((t) => {
       if (cities.size && !cities.has(String(t.cityId || t.city))) return false;
       if (emps.size && !emps.has(String(t.enterpriseId))) return false;
       return true;
-    }).slice().sort((a, b) => String(b.competencia || "").localeCompare(String(a.competencia || ""))
+    });
+    // 01/12/2026: empreendimento sem tabela no mês de referência mostra a última cadastrada antes dele (ou a mais
+    // recente, se só houver depois), com aviso. Assim a consulta nunca fica vazia só porque o mês ainda não foi lançado.
+    let escolhidas = noFiltro;
+    this.state.semNoMes = [];
+    if (comp) {
+      const porEmp = new Map();
+      noFiltro.forEach((t) => {
+        const k = String(t.cityId || t.city || "") + "|" + String(t.enterpriseId || "");
+        if (!porEmp.has(k)) porEmp.set(k, []);
+        porEmp.get(k).push(t);
+      });
+      escolhidas = [];
+      porEmp.forEach((lista) => {
+        const doMes = lista.filter((t) => String(t.competencia || "") === comp);
+        if (doMes.length) { escolhidas.push(...doMes); return; }
+        const ord = lista.slice().sort((a, b) => String(b.competencia || "").localeCompare(String(a.competencia || "")));
+        const ultima = ord.find((t) => String(t.competencia || "") <= comp) || ord[0];
+        if (ultima) { escolhidas.push(ultima); this.state.semNoMes.push(ultima); }
+      });
+    }
+    this.state.shown = escolhidas.slice().sort((a, b) => String(b.competencia || "").localeCompare(String(a.competencia || ""))
       || String(a.city || "").localeCompare(String(b.city || ""), "pt-BR")
       || String(a.enterpriseName || "").localeCompare(String(b.enterpriseName || ""), "pt-BR"));
     this.state.consulted = true;
@@ -690,11 +710,17 @@ const TabelasVigentesApp = {
       box.innerHTML = `<div class="tvig-empty">Não há tabelas cadastradas${this.state.cityIds.length || this.state.empIds.length || this.state.competencia ? " para o filtro selecionado" : ""}.</div>`;
       return;
     }
-    box.innerHTML = `
+    const semNoMes = new Set((this.state.semNoMes || []).map((t) => t.id));
+    const aviso = semNoMes.size
+      ? `<div class="tvig-aviso-mes" role="status"><i data-lucide="alert-triangle" style="width:16px;height:16px;flex:none;"></i>
+          <span>${semNoMes.size === rows.length ? "Não há tabela cadastrada" : semNoMes.size + " empreendimento(s) sem tabela cadastrada"} para <strong>${this.esc(this.competenciaLabel(this.state.competencia))}</strong>.
+          Mostrando a última tabela cadastrada de cada um (marcada como <em>última cadastrada</em>).</span></div>`
+      : "";
+    box.innerHTML = aviso + `
       <div class="cc-scroll">
         <table class="cc-table tvig-cc-table">
           <colgroup>
-            <col style="width:108px"><col style="width:16%"><col><col style="width:180px"><col class="tvig-c-acao">
+            <col style="width:${semNoMes.size ? 210 : 108}px"><col style="width:16%"><col><col style="width:180px"><col class="tvig-c-acao">
           </colgroup>
           <thead>
             <tr>
@@ -712,24 +738,16 @@ const TabelasVigentesApp = {
               const emp = (t.enterpriseId ? t.enterpriseId + " - " : "") + (t.enterpriseName || "—");
               return `
               <tr>
-                <td>${this.esc(this.competenciaLabel(t.competencia))}</td>
+                <td title="${semNoMes.has(t.id) ? "Última tabela cadastrada: não há tabela para o mês de referência" : ""}">${this.esc(this.competenciaLabel(t.competencia))}${semNoMes.has(t.id) ? ' <span class="tvig-tag-ultima">última cadastrada</span>' : ""}</td>
                 <td class="cc-nome" title="${this.esc(cidade)}">${this.esc(cidade)}</td>
                 <td class="cc-nome" title="${this.esc(emp)}">${this.esc(emp)}</td>
                 <td title="${this.esc(autor)}">${this.esc(autor)}</td>
-                <td class="is-right tvig-acoes">
-                  <button type="button" class="tvig-ico" title="Visualizar" onclick="TabelasVigentesApp.openViewer('${this.esc(t.id)}')">
-                    <i data-lucide="eye" style="width:15px;height:15px;"></i>
-                  </button>
-                  <button type="button" class="tvig-ico" title="Editar" onclick="TabelasVigentesApp.openEditor('${this.esc(t.id)}')">
-                    <i data-lucide="pencil" style="width:15px;height:15px;"></i>
-                  </button>
-                  <button type="button" class="tvig-ico" title="Copiar" onclick="TabelasVigentesApp.copyTable('${this.esc(t.id)}')">
-                    <i data-lucide="copy" style="width:15px;height:15px;"></i>
-                  </button>
-                  <button type="button" class="tvig-ico is-danger" title="Excluir" onclick="TabelasVigentesApp.removeTable('${this.esc(t.id)}')">
-                    <i data-lucide="trash-2" style="width:15px;height:15px;"></i>
-                  </button>
-                </td>
+                <td class="is-right tvig-acoes">${window.botoesAcaoHtml([
+                  { tipo: "ver", onclick: "TabelasVigentesApp.openViewer('" + t.id + "')" },
+                  { tipo: "editar", onclick: "TabelasVigentesApp.openEditor('" + t.id + "')" },
+                  { tipo: "copiar", onclick: "TabelasVigentesApp.copyTable('" + t.id + "')" },
+                  { tipo: "excluir", onclick: "TabelasVigentesApp.removeTable('" + t.id + "')" }
+                ])}</td>
               </tr>`;
             }).join("")}
           </tbody>

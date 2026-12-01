@@ -185,6 +185,16 @@ const AlertasPopupApp = {
       corpo: `<p>O documento Cessão de direitos de ELISABETE FALCI, título 6526, foi emitido em 15/10/2026 e não foi concluído no Sienge ainda.</p>`
     },
     {
+      id: "incorporacao",
+      nome: "Títulos de incorporação: não cobrar",
+      quando: "Depois do login, quando a Fila de Cobrança carrega, e de novo a cada 30 minutos. Fechar dispensa no dia; título novo de incorporação abre de novo.",
+      logica: "Título de centro de custo do tipo Incorporação (fora dos lotes próprios de exceção do cadastro). Ele continua na Fila de Cobrança com a etiqueta Incorporação · não cobrar, não entra na agenda do dia e a baixa do pagamento acontece normalmente.",
+      quem: "O operador da cidade responsável pelo título.",
+      titulo: "Títulos de incorporação: não cobrar",
+      corpo: `<div class="apa-item"><strong>CLIENTE EXEMPLO</strong><span>Título 18500 · QD 02 LT 10 · BOTUCATU - CVA - MRV</span><span>12 dia(s) de atraso · R$ 1.850,00</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Não cobrar; a baixa acontece normalmente.</p>`
+    },
+    {
       id: "cidade-sem-operador",
       nome: "Cidade com carteira em atraso sem operador",
       quando: "Depois do login, assim que a base de inadimplentes carrega, e de novo a cada 30 minutos. Fechar dispensa no dia; se aparecer outra cidade, abre de novo.",

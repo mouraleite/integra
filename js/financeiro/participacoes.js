@@ -3028,21 +3028,37 @@ const ParticipacoesApp = {
 
     // Aba 1: credor › SPE › mês (grupos do Excel, + / − à esquerda), com o detalhe do relatório da Ellenco em cada mês
     // e a coluna amarela para o sócio. Saíram (30/11/2026): Conta Moura Leite, Escopo, Avaliação e Justifica a cobrança.
+    // 01/12/2026: sem linhas de grade (showGridLines vai na vista, que é o que o Excel lê).
     const ws = wb.addWorksheet("Considerações do sócio", {
       properties: { showGridLines: false, outlineProperties: { summaryBelow: false, summaryRight: false } },
-      views: [{ state: "frozen", ySplit: 6, xSplit: 1 }]
+      views: [{ state: "frozen", ySplit: 6, xSplit: 1, showGridLines: false }]
     });
-    const nCol = 1 + spes.length + 1 + 2;
-    const colAcum = 1 + spes.length + 1;
+    // 01/12/2026: sem uma coluna por SPE (as SPEs já aparecem nas linhas, abaixo de cada credor). Fica só o valor.
+    const nCol = 1 + 1 + 2;
+    const colAcum = 2;
     const colSocio = colAcum + 2;
-    ws.columns = [{ width: 50 }].concat(spes.map(() => ({ width: 22 })), [{ width: 16 }, { width: 70 }, { width: 55 }]);
+    ws.columns = [{ width: 55 }, { width: 16 }, { width: 80 }, { width: 55 }];
+    // 01/12/2026: logo da Moura Leite no canto; o texto do cabeçalho anda para a direita do logo. Saiu a linha
+    // "Conta(s) · Gerado em".
+    try {
+      const logo = window.InvestimentoApp && typeof InvestimentoApp.logoDataUrl === "function" ? await InvestimentoApp.logoDataUrl() : null;
+      if (logo && logo.dataUrl) {
+        const imgId = wb.addImage({ base64: logo.dataUrl, extension: logo.extension || "png" });
+        ws.addImage(imgId, { tl: { col: 0.08, row: 0.15 }, ext: { width: 52, height: 52 } /* sai com 2,67 x 2,67 cm no Excel (58 saía 2,97 cm) */, editAs: "oneCell" });
+      }
+    } catch (e) { console.warn("[Painel do sócio] logo", e); }
+    ws.getRow(1).height = 26;
+    ws.getRow(2).height = 16;
+    ws.getRow(3).height = 16;
     ws.getCell("A1").value = "Prestação de contas Ellenco · Painel do sócio";
     ws.getCell("A1").font = { name: "Arial", bold: true, size: 14, color: { argb: VERDE } };
     ws.getCell("A2").value = "Empresa(s): " + spes.map((e) => nomeCompleto(e)).join(" · ");
-    ws.getCell("A3").value = "Conta(s): " + contasSel.join(" · ") + "   ·   Gerado em " + hoje;
-    ws.getCell("A4").value = "Cada credor abre por empresa e por mês (botões + / − à esquerda). O detalhe é o texto do relatório da Ellenco. Preencha a coluna amarela \"Considerações do sócio\".";
-    ["A2", "A3", "A4"].forEach((c) => { ws.getCell(c).font = { name: "Arial", size: 9, color: { argb: c === "A4" ? "FF9A3412" : "FF475569" }, italic: c === "A4" }; });
-    const cab = ["Credor / Empresa / Mês"].concat(spes.map((e) => nomeCompleto(e)), ["Acumulado", "Detalhe (relatório Ellenco)", "Considerações do sócio"]);
+    ws.getCell("A3").value = "Cada credor abre por empresa e por mês (botões + / − à esquerda). O detalhe é o texto do relatório da Ellenco. Preencha a coluna amarela \"Considerações do sócio\".";
+    ws.getCell("A2").font = { name: "Arial", size: 9, color: { argb: "FF475569" } };
+    ws.getCell("A3").font = { name: "Arial", size: 9, color: { argb: "FF9A3412" }, italic: true };
+    // Recuo 14: o texto começa depois do logo (no Excel o logo ocupa ~110 px; com 4 e 6 o texto ficava atrás dele).
+    ["A1", "A2", "A3"].forEach((c) => { ws.getCell(c).alignment = { vertical: "middle", indent: 14 }; });
+    const cab = ["Credor / Empresa / Mês", "Valor", "Detalhe (relatório Ellenco)", "Considerações do sócio"];
     const hRow = ws.getRow(6);
     cab.forEach((t, i) => {
       const c = hRow.getCell(i + 1);
@@ -3053,25 +3069,25 @@ const ParticipacoesApp = {
       c.alignment = { vertical: "middle", horizontal: i >= 1 && i + 1 <= colAcum ? "right" : "left", wrapText: true };
       c.border = bordas;
     });
-    // Nome completo da empresa pode ocupar 2-3 linhas: altura conforme o maior nome.
-    hRow.height = Math.max(32, 12 * Math.max(1, ...spes.map((e) => Math.ceil(nomeCompleto(e).length / 22))) + 8);
+    hRow.height = 26;
     const mesRot = (m) => { const t = this.periodLabel(m, m || "Sem período"); return t.charAt(0).toUpperCase() + t.slice(1); };
     const fmtBr = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
-    const FUNDO = ["FFE7F6EE", "FFF7FAF8", null];
+    // 01/12/2026: linha do credor em verde forte com texto branco, para destacar do nível da SPE.
+    const FUNDO = ["FF1B8253", "FFF7FAF8", null];
     let r = 7;
     const totSpe = spes.map(() => 0);
     let totGeral = 0;
     // nivel 0 = credor, 1 = SPE, 2 = mês. valores = { emp: valor }.
     const linha = (nivel, rotulo, valores, total, detalhe) => {
       const row = ws.getRow(r++);
-      const vals = [rotulo].concat(spes.map((e) => (valores[e] ? r2(valores[e]) : null)), [r2(total), detalhe || "", null]);
+      const vals = [rotulo, r2(total), detalhe || "", null];
       vals.forEach((v, i) => {
         const c = row.getCell(i + 1);
         c.value = v;
         const num = i >= 1 && i + 1 <= colAcum;
         const socio = i + 1 === colSocio;
-        c.font = { name: "Arial", size: 9, bold: nivel === 0 || (nivel === 1 && i === 0), color: { argb: nivel === 2 && i === 0 ? "FF475569" : "FF1C2E24" } };
+        c.font = { name: "Arial", size: nivel === 0 ? 10 : 9, bold: nivel === 0 || (nivel === 1 && i === 0), color: { argb: nivel === 0 && i + 1 !== colSocio ? "FFFFFFFF" : (nivel === 2 && i === 0 ? "FF475569" : "FF1C2E24") } };
         c.alignment = { vertical: "top", horizontal: num ? "right" : "left", wrapText: !num, indent: i === 0 ? nivel * 2 : 0 };
         if (num) c.numFmt = moeda;
         if (socio) {
@@ -3081,6 +3097,8 @@ const ParticipacoesApp = {
         c.border = bordas;
       });
       if (nivel) row.outlineLevel = nivel;
+      // Abre fechado no nível 2 (credor e SPE à vista; os meses ficam recolhidos no botão +).
+      if (nivel === 2) row.hidden = true;
       return row;
     };
     d.credores.forEach((cr) => {
@@ -3107,7 +3125,7 @@ const ParticipacoesApp = {
       });
     });
     const tRow = ws.getRow(r);
-    const tVals = ["Total"].concat(totSpe.map(r2), [r2(totGeral)]);
+    const tVals = ["Total", r2(totGeral)];
     for (let i = 1; i <= nCol; i++) {
       const c = tRow.getCell(i);
       c.value = i <= tVals.length ? tVals[i - 1] : null;
@@ -3119,7 +3137,7 @@ const ParticipacoesApp = {
     }
 
     // Aba 2: lançamentos da seleção, para o sócio conferir cada valor.
-    const wl = wb.addWorksheet("Lançamentos", { properties: { showGridLines: false }, views: [{ state: "frozen", ySplit: 3 }] });
+    const wl = wb.addWorksheet("Lançamentos", { properties: { showGridLines: false }, views: [{ state: "frozen", ySplit: 3, showGridLines: false }] });
     wl.columns = [{ width: 12 }, { width: 14 }, { width: 40 }, { width: 30 }, { width: 28 }, { width: 50 }, { width: 16 }, { width: 12 }];
     wl.getCell("A1").value = "Lançamentos da seleção";
     wl.getCell("A1").font = { name: "Arial", bold: true, size: 12, color: { argb: VERDE } };

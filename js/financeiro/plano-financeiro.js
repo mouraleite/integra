@@ -690,7 +690,21 @@ const PlanoFinanceiroApp = {
     if (icon) icon.style.animation = 'spin 0.8s linear infinite';
 
     try {
-      this.categories = await SiengeApiService.getPaymentCategories();
+      // 01/12/2026: aberta pelo aviso de contas pendentes, a tela às vezes recebia o catálogo vazio do Sienge e mostrava
+      // todas as contas como "Conta não encontrada". Reaproveita o catálogo já lido pelo Fluxo de caixa e tenta de novo.
+      let cats = [];
+      for (let tentativa = 0; tentativa < 3 && !cats.length; tentativa++) {
+        if (tentativa) await new Promise((r) => setTimeout(r, 1500 * tentativa));
+        try { cats = (await SiengeApiService.getPaymentCategories()) || []; } catch (e) { cats = []; }
+        if (!cats.length && window.FluxoCaixaApp && Array.isArray(FluxoCaixaApp.categories) && FluxoCaixaApp.categories.length) {
+          cats = FluxoCaixaApp.categories.slice();
+        }
+      }
+      if (!cats.length) {
+        if (window.showToast) window.showToast("Não consegui ler o plano financeiro do Sienge. Clique em atualizar daqui a pouco.", "warning");
+        return;
+      }
+      this.categories = cats;
       this.categories.forEach(c => {
         c.name = c.name || c.description || c.financialCategoryName || '';
         c.tpConta = c.tpConta || c.type || c.financialCategoryType || '';
@@ -756,20 +770,31 @@ const PlanoFinanceiroApp = {
     } else { bar.style.display = 'none'; }
   },
 
-  novaVisao() {
-    const name = prompt('Nome da nova Visão DFC:');
+  /* 01/12/2026: janelas no padrão Moura Leite (antes eram o prompt/confirm do navegador). */
+  async perguntar(msg, padrao) {
+    if (typeof window.mouraPrompt === 'function') return await window.mouraPrompt(msg, padrao || '');
+    return window.prompt(msg, padrao || '');
+  },
+
+  async confirmar(msg) {
+    if (typeof window.mouraConfirm === 'function') return await window.mouraConfirm(msg);
+    return window.confirm(msg);
+  },
+
+  async novaVisao() {
+    const name = await this.perguntar('Nome da nova Visão DFC:');
     if (!name || !name.trim()) return;
     const id = 'visao_' + Date.now();
     this.visoes.push({ id, name: name.trim(), type: 'custom', groups: [] });
     this.saveToStorage(); this.selectVisao(id);
   },
 
-  duplicarVisao() {
+  async duplicarVisao() {
     if (!this.selectedVisaoId) return;
     const v = this.visoes.find(vis => vis.id === this.selectedVisaoId);
     if (!v) return;
 
-    const n = prompt('Nome da nova Visão DFC:', v.name + ' (Cópia)');
+    const n = await this.perguntar('Nome da nova Visão DFC:', v.name + ' (Cópia)');
     if (!n || !n.trim()) return;
 
     // Clonagem profunda dos grupos
@@ -800,20 +825,20 @@ const PlanoFinanceiroApp = {
     this.selectVisao(newId);
   },
 
-  excluirVisao() {
+  async excluirVisao() {
     if (!this.selectedVisaoId) return;
-    if (confirm('Tem certeza que deseja excluir esta visão?')) {
+    if (await this.confirmar('Tem certeza que deseja excluir esta visão?')) {
       this.visoes = this.visoes.filter(v => v.id !== this.selectedVisaoId);
       localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.visoes));
       this.selectVisao(null);
     }
   },
 
-  editarNomeVisao(id, event) {
+  async editarNomeVisao(id, event) {
     if (event) event.stopPropagation();
     const v = this.visoes.find(x => x.id === id);
     if (!v) return;
-    const novoNome = prompt('Novo nome para a visão:', v.name);
+    const novoNome = await this.perguntar('Novo nome para a visão:', v.name);
     if (novoNome && novoNome.trim() !== '') {
       v.name = novoNome.trim();
       localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.visoes));
@@ -1258,9 +1283,26 @@ const PlanoFinanceiroApp = {
 
   async pushVisoesToCloud() {
     if (!window.DadosNucleo) return;
-    const local = localStorage.getItem(this.STORAGE_KEY) || "[]";
-    // Após arraste/edição do operador, o local é a fonte da verdade (chave crm_plano_visoes_v2 de configuracoes).
-    await window.DadosNucleo.gravarConfiguracoes({ crm_plano_visoes_v2: local });
+    // 01/12/2026: envia as visões da tela (memória). Com o armazenamento do navegador cheio, gravar no disco falhava
+    // sem aviso e o envio mandava a cópia antiga do disco: nós e contas novos sumiam no Ctrl+F5.
+    const atual = (Array.isArray(this.visoes) && this.visoes.length)
+      ? JSON.stringify(this.visoes)
+      : (localStorage.getItem(this.STORAGE_KEY) || "[]");
+    await window.DadosNucleo.gravarConfiguracoes({ crm_plano_visoes_v2: atual });
+    // Confere: a nuvem tem que ter a mesma versão (updatedAt) da visão editada.
+    try {
+      const lido = await window.DadosNucleo.lerConfiguracao("crm_plano_visoes_v2");
+      const nuvem = typeof lido === "string" ? JSON.parse(lido) : (lido || []);
+      const marca = (lista) => (lista || []).map((v) => v.id + ":" + (v.updatedAt || 0)).sort().join("|");
+      if (marca(nuvem) !== marca(this.visoes)) throw new Error("versão diferente");
+      this._avisoNuvem = false;
+    } catch (e) {
+      if (!this._avisoNuvem && window.showToast) {
+        this._avisoNuvem = true;
+        window.showToast("A alteração no DFC não foi confirmada na nuvem. Não recarregue a página; tente de novo em alguns segundos.", "error");
+      }
+      throw e;
+    }
   },
 
   async syncVisoesWithCloud() {
@@ -1270,7 +1312,8 @@ const PlanoFinanceiroApp = {
       // Só a chave crm_plano_visoes_v2 (texto JSON, como no config/global).
       const valorNuvem = await D.lerConfiguracao("crm_plano_visoes_v2");
       const cloud = valorNuvem !== undefined ? { crm_plano_visoes_v2: valorNuvem } : {};
-      const local = localStorage.getItem(this.STORAGE_KEY) || "[]";
+      // Visões da tela (memória); o disco pode estar desatualizado se o armazenamento do navegador encheu.
+      const local = (Array.isArray(this.visoes) && this.visoes.length) ? JSON.stringify(this.visoes) : (localStorage.getItem(this.STORAGE_KEY) || "[]");
       const merged = (typeof window.mergePlanoVisoes === "function")
         ? window.mergePlanoVisoes(local, cloud.crm_plano_visoes_v2)
         : (cloud.crm_plano_visoes_v2 || local);
@@ -1541,14 +1584,14 @@ const PlanoFinanceiroApp = {
     setTimeout(() => document.addEventListener('click', this._foldMenuCloser), 0);
   },
 
-  editNodeName(id) {
+  async editNodeName(id) {
     const v = this.getVisao();
     const node = v.groups.find(g => g.id === id);
-    const n = prompt('Novo nome:', node.name);
+    const n = await this.perguntar('Novo nome:', node.name);
     if(n && n.trim()){ node.name = n.trim(); this.saveToStorage(); this.renderBoard(); }
   },
 
-  addNode(parentId) {
+  async addNode(parentId) {
     const v = this.getVisao();
     if(!v) return;
 
@@ -1558,7 +1601,7 @@ const PlanoFinanceiroApp = {
     if (!type) return;
 
     const typeLabels = { 'total_n1':'Total Nível 1', 'totalizadora':'Totalizadora', 'resultado':'Resultado (contas Sienge)' };
-    const n = prompt(`Nome do novo nó (${typeLabels[type]}):`);
+    const n = await this.perguntar(`Nome do novo nó (${typeLabels[type]}):`);
     if(!n || !n.trim()) return;
 
     const newNode = {
@@ -1578,17 +1621,17 @@ const PlanoFinanceiroApp = {
     this.renderBoard();
   },
 
-  deleteNode(id) {
+  async deleteNode(id) {
     const v = this.getVisao();
     if(!v) return;
-    
+
     // Check if it has children or accounts
     const hasChildren = v.groups.some(g => g.parentId === id);
     const node = v.groups.find(g => g.id === id);
     const hasAccounts = node && node.accounts && node.accounts.length > 0;
 
     if(hasChildren || hasAccounts) {
-      if(!confirm('Este nó possui filhos ou contas. Deseja realmente excluir tudo abaixo dele?')) return;
+      if(!(await this.confirmar('Este nó possui filhos ou contas. Deseja realmente excluir tudo abaixo dele?'))) return;
     }
 
     // Recursive delete
@@ -1736,3 +1779,72 @@ document.addEventListener('tabChanged', (e) => {
     initPlanoFinanceiroModule();
   }
 });
+
+/* 01/12/2026: contas do plano financeiro (analíticas, tipo "r") sem vínculo na visão DFC Padrão e não desconsideradas.
+   Usado antes de gerar o DFC 2027 e o Fluxo de caixa (DFC) para avisar o operador. */
+/* 01/12/2026: as telas que usam a visão DFC (Fluxo de caixa, DFC 2027, aviso de pendentes) liam a visão do
+   armazenamento do navegador; com ele cheio ou desatualizado, a vinculação feita em outra sessão não aparecia.
+   Antes de calcular, junta com a versão do Supabase (vence a edição mais recente). No máximo a cada 30 s. */
+window.garantirVisoesDaNuvem = async function(forcar) {
+  const PF = typeof PlanoFinanceiroApp !== "undefined" ? PlanoFinanceiroApp : null;
+  if (!PF || typeof PF.syncVisoesWithCloud !== "function") return;
+  const agora = Date.now();
+  if (!forcar && window._visoesNuvemEm && agora - window._visoesNuvemEm < 30000) return;
+  if (window._visoesNuvemLendo) return window._visoesNuvemLendo;
+  if (!Array.isArray(PF.visoes) || !PF.visoes.length) {
+    try { PF.visoes = JSON.parse(localStorage.getItem(PF.STORAGE_KEY || "crm_plano_visoes_v2") || "[]") || []; } catch (e) { PF.visoes = []; }
+  }
+  window._visoesNuvemLendo = (async () => {
+    try { await PF.syncVisoesWithCloud(); window._visoesNuvemEm = Date.now(); }
+    catch (e) { console.warn("[Visões DFC] leitura da nuvem", e); }
+    finally { window._visoesNuvemLendo = null; }
+  })();
+  return window._visoesNuvemLendo;
+};
+
+window.contasPendentesVinculacao = async function() {
+  try { await window.garantirVisoesDaNuvem(); } catch (e) {}
+  const PF = typeof PlanoFinanceiroApp !== "undefined" ? PlanoFinanceiroApp : null;
+  let cats = (PF && Array.isArray(PF.categories) && PF.categories.length) ? PF.categories : [];
+  if (!cats.length && window.FluxoCaixaApp && typeof FluxoCaixaApp.ensureCategories === "function") {
+    try { await FluxoCaixaApp.ensureCategories(); } catch (e) {}
+    cats = FluxoCaixaApp.categories || [];
+  }
+  if (!cats.length) return [];
+  let visao = null;
+  if (window.FluxoCaixaApp && typeof FluxoCaixaApp.visao === "function") visao = FluxoCaixaApp.visao();
+  if (!visao || !Array.isArray(visao.groups) || !visao.groups.length) return [];
+  const vinculadas = new Set();
+  visao.groups.forEach((g) => (g.accounts || []).forEach((a) => vinculadas.add(String(a))));
+  const ignoradas = new Set((visao.ignoredAccounts || []).map(String));
+  return cats.filter((c) => String(c.tpConta || "").toLowerCase() === "r" && !vinculadas.has(String(c.id)) && !ignoradas.has(String(c.id)));
+};
+
+/** Avisa das contas pendentes e pergunta se o operador quer corrigir agora.
+ *  Devolve true para seguir com a geração; false quando o operador foi para o cadastro de visões.
+ *  "Seguir sem corrigir" vale para a sessão enquanto a lista de pendentes não mudar. */
+window.avisarContasPendentes = async function(contexto) {
+  let lista = [];
+  try { lista = await window.contasPendentesVinculacao(); } catch (e) { lista = []; }
+  if (!lista.length) return true;
+  const assinatura = lista.map((c) => c.id).sort().join(",");
+  const chave = "crm_contas_pendentes_ok_" + String(contexto || "");
+  try { if (sessionStorage.getItem(chave) === assinatura) return true; } catch (e) {}
+  const fmt = (c) => {
+    const cod = (typeof PlanoFinanceiroApp !== "undefined" && typeof PlanoFinanceiroApp.formatAccountCode === "function")
+      ? PlanoFinanceiroApp.formatAccountCode(c) : String(c.id);
+    return cod + " - " + String(c.name || c.description || "").trim();
+  };
+  const nomes = lista.slice(0, 8).map(fmt).join("\n");
+  const resto = lista.length > 8 ? "\n... e mais " + (lista.length - 8) : "";
+  const msg = "Há " + lista.length + (lista.length === 1 ? " conta pendente" : " contas pendentes") + " de vinculação na visão DFC Padrão."
+    + " Os valores dessas contas ficam fora do " + (contexto || "relatório") + ".\n\n" + nomes + resto
+    + "\n\nDeseja fazer as correções agora? (Cancelar segue sem corrigir.)";
+  const corrigir = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : window.confirm(msg);
+  if (corrigir) {
+    if (typeof window.switchTab === "function") window.switchTab("plano-financeiro", "Plano Financeiro e Visões");
+    return false;
+  }
+  try { sessionStorage.setItem(chave, assinatura); } catch (e) {}
+  return true;
+};

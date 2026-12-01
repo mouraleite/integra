@@ -1771,6 +1771,10 @@ const HonorariosReport = {
     const file = { honorarios: "relatorio_honorarios_", desconto: "relatorio_desconto_juros_", ranking: "ranking_recebimentos_", comissao: "comissao_interna_" }[this.tab] || "relatorio_";
     a.href = URL.createObjectURL(blob);
     a.download = file + this.comp + ".xlsx";
+    // 01/12/2026: o Excel de honorários fica salvo para o envio por e-mail (Configurações > Envio de relatórios).
+    if (this.tab === "honorarios" && typeof window.salvarRelatorioParaEnvio === "function") {
+      window.salvarRelatorioParaEnvio("honorarios", blob, a.download).catch((e) => console.warn("[Honorários] não salvou para o envio", e));
+    }
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
