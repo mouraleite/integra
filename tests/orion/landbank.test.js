@@ -89,3 +89,16 @@ test("composição própria da alíquota só abre a DRE: o total de impostos nã
   const pis = ra.monthly_cashflow.reduce((s, m) => s + m.Impostos_PIS, 0), tot = ra.monthly_cashflow.reduce((s, m) => s + m.Impostos, 0);
   assert.ok(Math.abs(pis / tot - 0.65 / 7.04) < 1e-9);
 });
+
+test("repasse ao proprietário só com caixa positivo: lucro igual, parte paga igual, nunca acima do saldo do empreendimento", () => {
+  const base = faseFicticia({ marketing: true });
+  const com = faseFicticia({ marketing: true, repasse_apos_payback: true });
+  const ra = V.calcular(Object.assign({ viability: {} }, base), null, {}), rb = V.calcular(Object.assign({ viability: {} }, com), null, {});
+  assert.ok(Math.abs(ra.indicators_empreendedor.lucro_liquido - rb.indicators_empreendedor.lucro_liquido) < 0.01);
+  const parteA = ra.monthly_cashflow.reduce((s, m, i) => s + m.Fluxo_de_Caixa - ra.monthly_cashflow_empreendedor[i].Fluxo_de_Caixa, 0);
+  const pagoB = rb.monthly_cashflow_empreendedor.reduce((s, m) => s + m.Repasse_Parceiro, 0);
+  assert.ok(Math.abs(parteA - pagoB) < 0.01);
+  let proj = 0, pago = 0;
+  rb.monthly_cashflow.forEach((m, i) => { proj += m.Fluxo_de_Caixa; pago += rb.monthly_cashflow_empreendedor[i].Repasse_Parceiro; assert.ok(pago <= Math.max(0, proj) + 0.01); });
+  assert.ok(Math.abs(rb.indicators_empreendedor.exposicao_maxima - rb.indicators.exposicao_maxima) < 0.01);
+});

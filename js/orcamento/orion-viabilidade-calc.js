@@ -606,6 +606,23 @@
     }
     const fatorEmp = parceiros.length && somaEmp > 0 ? somaEmp : Math.max(0, 1 - (percTerr + percInv) / 100);
     const dfEmp = visao(fatorEmp, 1);
+    // opcional (Integra): repasse ao terrenista/parceiro só com o caixa acumulado do empreendimento positivo, como as
+    // planilhas de viabilidade da ML (DFC_3_QUADROS). A parte deles fica retida e é paga, até o que se deve a eles, quando o
+    // saldo acumulado do empreendimento (100%) permite. Muda só o caixa do empreendedor (TIR, VPL, exposição, payback);
+    // a DRE e o lucro continuam os mesmos.
+    if (ga(rateios, "repasse_apos_payback", false)) {
+      let accProj = 0, accParc = 0, maxParc = -Infinity, pago = 0;
+      dfEmp.forEach((v, i) => {
+        const r = df[i];
+        accProj += r.Fluxo_de_Caixa;
+        accParc += r.Fluxo_de_Caixa - v.Fluxo_de_Caixa;
+        if (accParc > maxParc) maxParc = accParc;
+        const devido = Math.max(0, Math.min(Math.max(0, maxParc), Math.max(0, accProj)) - pago);
+        pago += devido;
+        v.Repasse_Parceiro = devido;
+        v.Fluxo_de_Caixa = r.Fluxo_de_Caixa - devido;
+      });
+    }
     const indEmp = indicadores(dfEmp);
     const indParc = {}, fluxoParc = {};
     parceiros.forEach((p) => {
