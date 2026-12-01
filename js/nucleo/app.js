@@ -10988,7 +10988,8 @@ window.KNOWN_COST_CENTER_NAMES = {
   "12300": "CERQUEIRA CESAR - BELA VISTA 2",
   "13100": "BOITUVA - RESERVA DNA",
   "15200": "AVARÉ - QUINTA DO LAGO",
-  "15300": "AVARÉ - VILLA DO LAGO",
+  // 01/12/2026: 15300 é Itu (Terras de Itu). O nome antigo "AVARÉ - VILLA DO LAGO" jogava os títulos de Itu em Avaré.
+  "15300": "ITU - RESERVA ALTAVISTA I",
   "16100": "PARDINHO - NONA INES",
   "16200": "PARDINHO - NONA INES 2",
   "16103": "ITATINGA - NOVO HORIZONTE",
@@ -11116,12 +11117,14 @@ window.resolveCityRuleId = function(idCCusto, ccNameHint) {
     const ops = rule && typeof window.mergeCityOperatorValues === "function"
       ? window.mergeCityOperatorValues(rule.operator)
       : [];
-    return { city: city, ruleId: ruleId, hasOps: ops.length > 0 };
+    return { city: city, ruleId: ruleId, hasOps: ops.length > 0, hasRule: !!rule };
   };
   let chosen = pick(liveName || knownName);
   if (!chosen.hasOps && knownName && knownName !== liveName) {
     const alt = pick(knownName);
-    if (alt.hasOps || (!chosen.city && alt.city)) chosen = alt;
+    // O nome do Sienge manda: o nome fixo só entra quando o do Sienge não aponta para cidade cadastrada
+    // (01/12/2026: Itu sem operador caía em Avaré pelo nome fixo antigo do 15300).
+    if ((!chosen.city && alt.city) || (alt.hasOps && !chosen.hasRule)) chosen = alt;
   }
   if (!chosen.city) return { city: "", ruleId: null };
   return { city: chosen.city, ruleId: chosen.ruleId };
@@ -48143,7 +48146,7 @@ window.gerarTermoSuspensaoPdf = async function(customerId, saleId, opts) {
           "12300": "CERQUEIRA CESAR - BELA VISTA 2",
           "13100": "BOITUVA - RESERVA DNA",
           "15200": "AVARÉ - QUINTA DO LAGO",
-          "15300": "AVARÉ - VILLA DO LAGO",
+          "15300": "ITU - RESERVA ALTAVISTA I",
           "16100": "PARDINHO - NONA INES",
           "16200": "PARDINHO - NONA INES 2",
           "16103": "ITATINGA - NOVO HORIZONTE",
@@ -61615,6 +61618,13 @@ window.gerarMapaZeropaidPDF = async function() {
             </div>`;
 
         const nowLabel = `${now.toLocaleDateString("pt-BR")} às ${now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+        // Rodapé das páginas (01/12/2026): identificação, uso interno e numeração.
+        const totalPaginas = empRows.some(r => !r.isOther && r.key !== "N/D") ? 2 : 1;
+        const rodape = (p) => `<div style="flex-shrink:0;margin-top:6px;padding-top:4px;border-top:1px solid #d7e2dc;display:flex;justify-content:space-between;align-items:center;font-size:7.5px;color:${C_SUB};">
+                <span><b style="color:${C_HEAD};">Moura Leite</b> · Integra · Relatório de início de contratos</span>
+                <span>Uso interno · gerado em ${nowLabel}</span>
+                <span style="font-weight:700;">Página ${p} de ${totalPaginas}</span>
+            </div>`;
         const logoUrl = "https://yt3.googleusercontent.com/rx0DOaXFXLF0HHeZtC_xI7vR23Y7Jxmm7gA6o_emTX6qFNIDo3J91z11ASXDNypT57crV1EPOQ=s900-c-k-c0x00ffffff-no-rj";
 
         container = document.createElement("div");
@@ -61643,6 +61653,7 @@ window.gerarMapaZeropaidPDF = async function() {
                 ${quadro("Por empreendimento", empTable)}
                 ${quadro("Corretor que fez a venda", brokerTable)}
             </div>
+            ${rodape(1)}
         `;
 
         const { jsPDF } = window.jspdf;
@@ -61705,8 +61716,9 @@ window.gerarMapaZeropaidPDF = async function() {
         const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 3);
         if (top3.length) {
             const hoje = window.nexTodayIso ? window.nexTodayIso() : now.toISOString().slice(0, 10);
-            const regua = typeof window.nexReguaDays === "function" ? window.nexReguaDays() : { zero: 30, standard: 61 };
-            const fmtDm = (iso) => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "—";
+            // Prazos da previsão sem cláusula suspensiva: NEX aos 31 dias de atraso, 15 dias de Correios e 30 dias de mora.
+            const DIAS_NEX = 31, DIAS_CORREIO = 15, DIAS_MORA = 30;
+            const fmtDm =(iso) => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "—";
             const addD = (iso, n) => window.nexAddDays ? window.nexAddDays(iso, n) : iso;
             const diasAte = (iso) => window.nexDaysBetween ? window.nexDaysBetween(hoje, iso) : null;
             const isSubj = (c) => typeof window.clientIsSubjudice === "function" ? window.clientIsSubjudice(c) : (c.subjudice === "S" || c.subjudice === true);
@@ -61730,13 +61742,14 @@ window.gerarMapaZeropaidPDF = async function() {
                     const envio = window.nexParseIso ? window.nexParseIso(carta.date || carta.createdAt) : "";
                     const entregue = window.nexIsEntregue && window.nexIsEntregue(carta.status);
                     const entrega = entregue && window.nexParseIso ? window.nexParseIso(carta.deliveredAt) : "";
-                    if (entrega) { r.nex = "entregue"; r.nexData = entrega; r.cancela = addD(entrega, 30); }
-                    else { r.nex = "enviada"; r.nexData = envio; r.cancela = addD(envio || hoje, 45); r.estimado = true; }
+                    if (entrega) { r.nex = "entregue"; r.nexData = entrega; r.cancela = addD(entrega, DIAS_MORA); }
+                    else { r.nex = "enviada"; r.nexData = envio; r.cancela = addD(envio || hoje, DIAS_CORREIO + DIAS_MORA); r.estimado = true; }
                     return r;
                 }
-                const reguaDias = tipo === "z" ? (Number(regua.zero) || 30) : (Number(regua.standard) || 61);
-                const ateRegua = Math.max(0, reguaDias - (Number(c.maxDaysDelay) || 0));
-                r.cancela = addD(hoje, ateRegua + 45);
+                // 01/12/2026: sem cláusula suspensiva e sem NEX, a regra é a mesma para 0% pago e entrada Webro:
+                // a NEX sai com 31 dias de atraso, +15 dias para os Correios entregarem e +30 dias para constituir em mora.
+                const ateNex = Math.max(0, DIAS_NEX - (Number(c.maxDaysDelay) || 0));
+                r.cancela = addD(hoje, ateNex + DIAS_CORREIO + DIAS_MORA);
                 r.estimado = true;
                 return r;
             };
@@ -61783,19 +61796,24 @@ window.gerarMapaZeropaidPDF = async function() {
                 if (t.subj || t.dias == null) return `<span style="color:#94a3b8;">—</span>`;
                 // Cláusula suspensiva ainda dentro do prazo: mostra a data em que poderá ser suspenso.
                 const txt = t.dias <= 0 ? (t.susp ? "Suspender já" : "Prazo vencido")
-                    : (t.susp ? `Suspende ${fmtDm(t.cancela)} · ${t.dias}d` : `${t.estimado ? "≈" : ""}${fmtDm(t.cancela)} · ${t.dias}d`);
+                    : (t.susp ? `Susp. ${fmtDm(t.cancela)} · ${t.dias}d` : `${t.estimado ? "≈" : ""}${fmtDm(t.cancela)} · ${t.dias}d`);
                 return `<span style="color:${corDias(t.dias)};font-weight:800;">${txt}</span>`;
+            };
+            // Primeiro e último nome (o nome com 3 palavras cortava no meio, ex.: "PATRICIA APARECIDA MACEDO").
+            const nomeCurto = (n) => {
+                const p = String(n || "").trim().split(/\s+/).filter(Boolean);
+                return p.length <= 2 ? p.join(" ") : p[0] + " " + p[p.length - 1];
             };
             const tabelaTitulos = (linhas) => {
                 const tdS = "padding:2px 4px;border-bottom:1px solid #eef2f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
                 return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.4px;line-height:1.25;">
-                    <colgroup><col style="width:4px"><col><col style="width:38px"><col style="width:32px"><col style="width:54px"><col style="width:86px"></colgroup>
+                    <colgroup><col style="width:4px"><col><col style="width:36px"><col style="width:32px"><col style="width:54px"><col style="width:92px"></colgroup>
                     <thead><tr style="${trHead}">
-                        <th style="border-bottom:2px solid ${C_HEAD};"></th>${th("Cliente · unidade")}${th("Título", "center")}${th("Atraso", "center")}${th("NEX", "center")}${th("Distrato", "center")}
+                        <th style="border-bottom:2px solid ${C_HEAD};"></th>${th("Cliente · unidade")}${th("Título", "center")}${th("Atraso", "center")}${th("NEX", "center")}${th("Distrato previsto", "center")}
                     </tr></thead>
                     <tbody>${linhas.map((t, i) => `<tr style="background:${zebra(i)};">
                         <td style="padding:0;background:${t.tipo === "z" ? C_ZERO : C_WEB};"></td>
-                        <td style="${tdS}font-weight:700;color:#1e293b;">${esc(String(t.c.customerName || "").split(" ").slice(0, 3).join(" "))}<span style="font-weight:500;color:#64748b;"> · ${esc(t.c.unitName || "")}</span></td>
+                        <td style="${tdS}font-weight:700;color:#1e293b;" title="${esc(t.c.customerName || "")}">${esc(nomeCurto(t.c.customerName))}<span style="font-weight:500;color:#64748b;"> · ${esc(t.c.unitName || "")}</span></td>
                         <td style="${tdS}text-align:center;color:#334155;">${esc(String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0])}</td>
                         <td style="${tdS}text-align:center;font-weight:700;color:#334155;">${Number(t.c.maxDaysDelay) || 0}d</td>
                         <td style="${tdS}text-align:center;">${celNex(t)}</td>
@@ -61805,11 +61823,26 @@ window.gerarMapaZeropaidPDF = async function() {
             };
             const MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
             const rotComp = (k) => k === "0000-00" ? "Já / vencido" : MESES_CURTOS[Number(k.slice(5, 7)) - 1] + "/" + k.slice(2, 4);
-            const legenda = `Ordenado pelo maior atraso. Distrato previsto: NEX entregue + 30 dias · NEX enviada sem entrega: envio + ~15 dias para entregar + 30 · sem NEX: quando atingir a régua (${Number(regua.zero) || 30} dias 0% pago / ${Number(regua.standard) || 61} dias entrada) + ~15 + 30 · cláusula suspensiva: "Suspende dd/mm" = data em que o atraso do sinal chega aos dias do cadastro. ≈ = estimado.`;
+            // Metodologia da previsão (01/12/2026): faixa com as etapas, no lugar do parágrafo corrido.
+            const etapa = (n, txt, cor) => `<span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><b style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:14px;padding:0 4px;border-radius:7px;background:${cor || C_HEAD};color:#fff;font-size:7.5px;">${n}</b>${txt}</span>`;
+            const seta = `<span style="color:#94a3b8;">→</span>`;
+            const metodologia = `<div style="display:flex;flex-direction:column;gap:3px;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <b style="color:${C_HEAD};text-transform:uppercase;letter-spacing:0.3px;min-width:118px;">Sem cláusula suspensiva</b>
+                    ${etapa(DIAS_NEX + "d", "de atraso: envio da NEX")}${seta}${etapa("+" + DIAS_CORREIO + "d", "entrega pelos Correios")}${seta}${etapa("+" + DIAS_MORA + "d", "prazo para constituir em mora")}${seta}<b style="color:#0f172a;">distrato</b>
+                    <span style="color:#64748b;">· NEX enviada: envio + ${DIAS_CORREIO} + ${DIAS_MORA} · NEX entregue: entrega + ${DIAS_MORA}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <b style="color:#c2410c;text-transform:uppercase;letter-spacing:0.3px;min-width:118px;">Cláusula suspensiva</b>
+                    <span>"Susp. dd/mm" = data em que o atraso do sinal atinge os dias do cadastro do empreendimento (vale para 0% pago).</span>
+                    <span style="color:#64748b;">· ≈ = data estimada · lista ordenada pelo maior atraso</span>
+                </div>
+            </div>`;
             // 30/11/2026: o relatório passa a ter só 2 páginas. A página 2 tem 3 faixas (uma por empreendimento do top 3);
             // em cada faixa, a 1ª coluna resume o empreendimento (títulos, 0% pago × entrada e distratos previstos por
             // competência) e as colunas 2 e 3 listam os títulos mais atrasados que couberem.
-            const POR_COLUNA_FAIXA = 12;
+            // 11 por coluna (era 12): sobra espaço para a faixa de metodologia e o rodapé sem cortar a última linha.
+            const POR_COLUNA_FAIXA = 11;
             const resumoFaixa = (b, i) => {
                 const suspTxt = b.cfg.clausula_suspensiva_ativa ? `Cláusula suspensiva: ${diasSusp(b.cfg)} dias` : "Sem cláusula suspensiva";
                 const comps = b.comp.slice(0, 7);
@@ -61880,15 +61913,22 @@ window.gerarMapaZeropaidPDF = async function() {
                             <p style="margin:2px 0 0 0;color:${C_SUB};font-size:9.5px;">Títulos de início de contrato (0% pago e entrada Webro) · clientes mais atrasados primeiro · posição em ${nowLabel}</p>
                         </div>
                     </div>
+                    <div style="display:flex;gap:18px;flex-shrink:0;text-align:right;">
+                        <div><div style="font-size:8.5px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase;color:${C_SUB};">Títulos nos 3</div><div style="font-size:20px;font-weight:800;line-height:1;color:${C_HEAD};">${blocos.reduce((s, b) => s + b.titulos.length, 0)}</div></div>
+                        <div><div style="font-size:8.5px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase;color:${C_SUB};">Distrato ou suspensão em até 30 dias</div><div style="font-size:20px;font-weight:800;line-height:1;color:#b91c1c;">${blocos.reduce((s, b) => s + b.nVencido + b.n15 + b.n30, 0)}</div></div>
+                    </div>
                 </div>
                 <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;">
                     ${blocos.map((b, i) => faixaHtml(b, i)).join("")}
                 </div>
-                <div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:10px;font-size:7.5px;color:#475569;">
-                    <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_ZERO};display:inline-block;border-radius:2px;"></span>0% pago</span>
-                    <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_WEB};display:inline-block;border-radius:2px;"></span>Entrada Webro</span>
-                    <span style="line-height:1.3;">${esc(legenda)}</span>
-                </div>`;
+                <div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:12px;font-size:7.5px;color:#475569;line-height:1.3;background:#f8faf9;border:1px solid #e3ebe6;border-radius:8px;padding:5px 10px;">
+                    <div style="display:flex;flex-direction:column;gap:3px;flex-shrink:0;padding-right:12px;border-right:1px solid #e3ebe6;">
+                        <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_ZERO};display:inline-block;border-radius:2px;"></span>0% pago</span>
+                        <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_WEB};display:inline-block;border-radius:2px;"></span>Entrada Webro</span>
+                    </div>
+                    <div style="min-width:0;flex:1;">${metodologia}</div>
+                </div>
+                ${rodape(2)}`;
             await fotografar(container2, true);
         }
         pdf.save("Relatorio_Inicio_Contratos.pdf");
