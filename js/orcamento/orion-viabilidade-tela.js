@@ -456,7 +456,7 @@
       const vivos = (this.lista || []).filter((x) => !x.excluido);
       const base = vivos.find((x) => x._id === id);
       if (!base) return;
-      const versoes = [base].concat(vivos.filter((x) => x.versao_de === id));
+      const versoes = [base].concat(vivos.filter((x) => x.versao_de === id).sort((p, q) => String(p.project_name || "").localeCompare(String(q.project_name || ""), "pt-BR", { sensitivity: "base", numeric: true })));
       if (versoes.length === 1) return this.abrir(id);
       const dt = (x) => { const v = x.created_at || x.criado_em || x.importado_em; const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleDateString("pt-BR") : "—"; };
       const antigo = document.getElementById("ovt-versoes-pop");
@@ -467,7 +467,7 @@
       pop.style.cssText = "position:fixed;inset:0;z-index:2147482900;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
       pop.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:760px;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.22)">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 6px">
-            <div><h2 style="margin:0;font-size:1.05rem;color:#105436">${e(base.project_name)}</h2>
+            <div><h2 style="margin:0;font-size:1.05rem;color:#105436">${e(String(base.project_name || "").toLocaleUpperCase("pt-BR"))}</h2>
               <p style="margin:4px 0 0;color:#64748b;font-size:0.8rem">Este projeto tem ${versoes.length} versões. Escolha qual abrir.</p></div>
             <button type="button" class="btn btn-fechar" onclick="document.getElementById('ovt-versoes-pop').remove()">Fechar</button>
           </div>
@@ -476,7 +476,7 @@
               <colgroup><col><col style="width:130px"><col style="width:110px"><col style="width:90px"></colgroup>
               <thead><tr><th>Versão</th><th class="is-center">Status</th><th class="is-center">Criado em</th><th class="is-right"></th></tr></thead>
               <tbody>${versoes.map((v, i) => `<tr style="cursor:pointer" onclick="document.getElementById('ovt-versoes-pop').remove();OrionViabilidadesApp.abrir('${e(v._id)}')">
-                <td title="${e(v.project_name)}">${i === 0 ? "<strong>Base</strong> · " : ""}${e(v.project_name)}</td>
+                <td title="${e(v.project_name)}">${i === 0 ? "<strong>BASE</strong> · " : ""}${e(String(v.project_name || "").toLocaleUpperCase("pt-BR"))}</td>
                 <td class="is-center">${e(v.status || "Rascunho")}</td>
                 <td class="is-center">${dt(v)}</td>
                 <td class="is-right"><button type="button" class="btn btn-primary" style="height:30px;padding:0 12px">Abrir</button></td></tr>`).join("")}</tbody>
@@ -487,12 +487,14 @@
     /** Tabela no padrão do Integra (cc-table): uma linha por projeto. Com mais de uma versão, escolhe ao abrir. */
     htmlTabelaOrion(raizes, vivos, pill, dt) {
       const e = (s) => this.esc(s);
-      const ordenadas = raizes.slice().sort((a, b) => String(a.project_name || "").localeCompare(String(b.project_name || ""), "pt-BR", { sensitivity: "base" }));
+      // Nomes em caixa alta e em ordem alfabética (sem diferenciar acento/maiúscula).
+      const nomeOrd = (x) => String(x.project_name || "").trim().toLocaleUpperCase("pt-BR");
+      const ordenadas = raizes.slice().sort((a, b) => nomeOrd(a).localeCompare(nomeOrd(b), "pt-BR", { sensitivity: "base", numeric: true }));
       const linhas = ordenadas.map((v) => {
         const cens = vivos.filter((x) => x.versao_de === v._id);
         const busca = [v.project_name, v.city].concat(cens.map((c) => c.project_name)).join(" ");
         return `<tr data-raiz="${e(v._id)}" data-status="${e(v.status || "")}" data-busca="${e(busca)}" style="cursor:pointer" onclick="OrionViabilidadesApp.abrirProjetoOrion('${e(v._id)}')">
-            <td style="font-weight:700;color:#105436" title="${e(v.project_name)}">📁 ${e(v.project_name)}</td>
+            <td style="font-weight:700;color:#105436" title="${e(nomeOrd(v))}">📁 ${e(nomeOrd(v))}</td>
             <td>${e(v.city || "—")}</td>
             <td class="is-center">${pill(v.status || "Rascunho")}</td>
             <td class="is-center">${cens.length ? `<span title="Ao abrir, escolha a versão" style="display:inline-block;padding:1px 8px;border-radius:999px;background:#e7f6ee;color:#105436;font-weight:700">${1 + cens.length} versões</span>` : "1"}</td>
