@@ -61790,9 +61790,13 @@ window.gerarMapaZeropaidPDF = async function() {
             const map = {};
             const add = (list, side) => list.forEach(c => {
                 const k = keyFn(c);
-                if (!map[k]) map[k] = { key: k, ...labelFn(c), z: { cl: new Set(), t: 0 }, w: { cl: new Set(), t: 0 } };
+                if (!map[k]) map[k] = { key: k, ...labelFn(c), z: { cl: new Set(), t: 0 }, w: { cl: new Set(), t: 0 }, ds: 0, dn: 0 };
                 map[k][side].cl.add(String(c.customerId));
-                map[k][side].t += titleCount(c);
+                const nt = titleCount(c);
+                map[k][side].t += nt;
+                // Atraso médio em dias, ponderado pelo número de títulos.
+                map[k].ds += Math.max(0, Number(c.maxDaysDelay) || 0) * nt;
+                map[k].dn += nt;
             });
             add(zeroList, "z");
             add(webroList, "w");
@@ -61803,7 +61807,7 @@ window.gerarMapaZeropaidPDF = async function() {
             if (rows.length <= max) return rows;
             const rest = rows.slice(max - 1);
             const sum = (k) => rest.reduce((s, r) => s + r[k], 0);
-            return rows.slice(0, max - 1).concat([{ id: "", name: `${otherLabel} (${rest.length})`, isOther: true, zc: sum("zc"), zt: sum("zt"), wc: sum("wc"), wt: sum("wt") }]);
+            return rows.slice(0, max - 1).concat([{ id: "", name: `${otherLabel} (${rest.length})`, isOther: true, zc: sum("zc"), zt: sum("zt"), wc: sum("wc"), wt: sum("wt"), ds: sum("ds"), dn: sum("dn") }]);
         };
         const ccIdOf = (c) => (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "N/D";
         const empRows = capRows(combine(ccIdOf, c => ({ id: ccIdOf(c), name: empLabel(c.costCenterId) })), 10, "OUTROS EMPREENDIMENTOS");
@@ -61819,14 +61823,19 @@ window.gerarMapaZeropaidPDF = async function() {
 
         const zt = sz.titles, wt = sw.titles;
         // Só títulos: 0% pago, entrada e total.
-        const splitTable = (rows, firstCols, firstHeads, emptyMsg) => `
+        // comAtraso: coluna "Atraso médio" (dias, ponderado pelos títulos) — 01/12/2026, quadro Por empreendimento.
+        const mediaDias = (ds, dn) => dn ? Math.round(ds / dn) + "d" : "-";
+        const splitTable = (rows, firstCols, firstHeads, emptyMsg, comAtraso) => {
+            const wNum = comAtraso ? 12 : 14;
+            const tds = rows.reduce((s, r) => s + (r.ds || 0), 0), tdn = rows.reduce((s, r) => s + (r.dn || 0), 0);
+            return `
             <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;">
-                <colgroup>${firstCols}<col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup>
+                <colgroup>${firstCols}<col style="width:${wNum}%"><col style="width:${wNum}%"><col style="width:${wNum}%">${comAtraso ? `<col style="width:${wNum}%">` : ""}</colgroup>
                 <thead>
                     <tr style="${trHead}">${firstHeads.map(h => th(h[0], h[1])).join("")}
                         ${th(`${dot("#fdba74")}0% pago`, "center")}
                         ${th(`${dot("#bbf7d0")}Entrada`, "center")}
-                        ${th("Total", "center")}</tr>
+                        ${th("Total", "center")}${comAtraso ? th("Atraso médio", "center") : ""}</tr>
                 </thead>
                 <tbody>
                     ${rows.map((r, i) => `<tr style="background:${zebra(i)};">
@@ -61834,21 +61843,24 @@ window.gerarMapaZeropaidPDF = async function() {
                         ${celZero(r.zt, i)}
                         ${celWeb(r.wt, i)}
                         <td style="padding:5px 7px;text-align:center;font-weight:800;color:#0f172a;">${(r.zt + r.wt) || "-"}</td>
-                    </tr>`).join("") || `<tr><td colspan="${firstHeads.length + 3}" style="padding:12px;text-align:center;color:#94a3b8;">${emptyMsg}</td></tr>`}
+                        ${comAtraso ? `<td style="padding:5px 7px;text-align:center;font-weight:700;color:#334155;white-space:nowrap;">${mediaDias(r.ds, r.dn)}</td>` : ""}
+                    </tr>`).join("") || `<tr><td colspan="${firstHeads.length + (comAtraso ? 4 : 3)}" style="padding:12px;text-align:center;color:#94a3b8;">${emptyMsg}</td></tr>`}
                     <tr style="background:#e7f6ee;">
                         <td colspan="${firstHeads.length}" style="padding:6px 7px;border-top:2px solid ${C_HEAD};font-weight:800;color:${C_HEAD};">Total de títulos</td>
-                        ${totalTd(zt, "center", `color:${C_ZERO};`)}${totalTd(wt, "center", `color:${C_WEB};`)}${totalTd(zt + wt)}
+                        ${totalTd(zt, "center", `color:${C_ZERO};`)}${totalTd(wt, "center", `color:${C_WEB};`)}${totalTd(zt + wt)}${comAtraso ? totalTd(mediaDias(tds, tdn)) : ""}
                     </tr>
                 </tbody>
             </table>`;
+        };
 
         const empTable = splitTable(
             empRows.map(r => ({ ...r, cells: `
                 <td style="padding:4px 6px;text-align:center;color:#64748b;">${esc(r.id)}</td>
                 <td style="padding:4px 6px;${ellipsisTd}font-weight:700;color:${r.isOther ? "#64748b" : "#1e293b"};" title="${esc(r.name)}">${esc(r.name)}</td>` })),
-            `<col style="width:12%"><col style="width:44%">`,
+            `<col style="width:11%"><col style="width:41%">`,
             [["ID", "center"], ["Empreendimento"]],
-            "Sem dados"
+            "Sem dados",
+            true
         );
         const brokerTable = splitTable(
             brokerRows.map(r => ({ ...r, cells: `
