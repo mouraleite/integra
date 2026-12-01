@@ -1986,7 +1986,9 @@ const DashboardInadimplencia = (function() {
     return [];
   }
 
-  async function gerarRelatorioDiarioPdf() {
+  // opts.janela: aba já aberta no clique (lembrete do Sprint diário). Devolve o texto do Teams quando gera.
+  async function gerarRelatorioDiarioPdf(opts) {
+    opts = opts || {};
     let fila = await listaDaFilaParaSprint();
     if (!fila.length) {
       alert("A fila de cobrança de hoje ainda não está carregada. Abra a Fila de cobrança e espere ela terminar de montar.");
@@ -2716,13 +2718,15 @@ tr.tot td{background:#fff7ed!important;font-weight:800;color:#c2410c;border-top:
 <div style="background: #fff7ed; border-bottom: 3px solid #ea580c; padding: 4px 10px; border-radius: 6px; margin-top: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); height: 8px;"></div>
 </body></html>`;
 
-    const win = window.open('', '_blank');
+    const win = opts.janela && !opts.janela.closed ? opts.janela : window.open('', '_blank');
     if (!win) {
       alert("Navegador bloqueou a abertura da nova aba! Por favor, libere os pop-ups.");
       return;
     }
+    win.document.open();
     win.document.write(html);
     win.document.close();
+    return teamsText;
   }
 
   return {

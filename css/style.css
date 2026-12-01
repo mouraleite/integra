@@ -12754,7 +12754,7 @@ div.cem-previa { white-space: normal; }
 .tvig-ico.cem-ligada { color: #1b8253; }
 .apa-tabela tr:last-child td { border-bottom: 0; }
 .apa-tabela .apa-nome { font-weight: 700; color: #0f172a; }
-.apa-acoes { width: 64px; text-align: right; white-space: nowrap; }
+.apa-acoes { width: 80px; text-align: right; white-space: nowrap; }
 .apa-situacao { width: 128px; white-space: nowrap; }
 .apa-chave { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
 .apa-chave input { position: absolute; opacity: 0; width: 0; height: 0; }
