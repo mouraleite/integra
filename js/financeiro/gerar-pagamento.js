@@ -2905,7 +2905,7 @@ const GerarPagamentoApp = {
     const massa = `<div class="gp-massa">
       <button type="button" class="btn btn-sm btn-outline" onclick="GerarPagamentoApp.marcarLotes(true)">Marcar todos os lotes</button>
       <button type="button" class="btn btn-sm btn-outline" onclick="GerarPagamentoApp.marcarLotes(false)">Desmarcar todos os lotes</button>
-      <button type="button" class="btn btn-sm btn-primary" title="Gera os lotes marcados de todas as empresas do período" onclick="GerarPagamentoApp.gerarLotesMarcados()">Gerar lotes marcados</button>
+      <button type="button" class="btn btn-sm btn-primary" title="${this.state.abaEmpresa ? "Gera os lotes marcados só desta empresa" : "Gera os lotes marcados de todas as empresas do período"}" onclick="GerarPagamentoApp.gerarLotesMarcados()">${this.state.abaEmpresa ? "Gerar lotes marcados desta empresa" : "Gerar lotes marcados (todas as empresas)"}</button>
     </div>`;
     return `<section class="gp-lotes-painel" style="margin-bottom:0;">
       <header class="gp-lotes-topo">
@@ -3083,9 +3083,14 @@ const GerarPagamentoApp = {
 
   async gerarLotesMarcados() {
     if (this.state.gerandoLote || this.state.roboLote) return;
-    const grupos = this.gruposDoPeriodo().filter((g) => g.key !== "__sem" && g.conta && g.itens.some((it) => it.marcado && !it.emLote && !it.bloqueio));
+    // Só o que está na tela: numa aba de empresa, só os lotes dela. Antes pegava todas as empresas do período e,
+    // como todo título entra marcado, gerava lotes de empresas que a pessoa não estava vendo (30/11/2026).
+    const emp = String(this.state.abaEmpresa || "");
+    const doPeriodo = this.gruposDoPeriodo();
+    const naTela = emp ? this.filtrarEmpresa(doPeriodo, emp) : doPeriodo;
+    const grupos = naTela.filter((g) => g.key !== "__sem" && g.conta && g.itens.some((it) => it.marcado && !it.emLote && !it.bloqueio));
     if (!grupos.length) {
-      const pendentes = this.lotesPendentesSienge();
+      const pendentes = this.lotesPendentesSienge().filter((l) => !emp || String(l.empresaConta || l.empresa_conta || l.companyId || "") === emp || !String(l.empresaConta || l.empresa_conta || l.companyId || ""));
       if (pendentes.length) {
         const pergunta = `Há ${pendentes.length} lote(s) salvos no Integra que ainda não fecharam no Sienge. Enviar e autorizar agora?`;
         const okPend = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
@@ -3450,6 +3455,27 @@ const GerarPagamentoApp = {
     try { token = localStorage.getItem(this.ROBO_TOKEN_KEY) || ""; } catch (e) {}
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       if (!token) token = await this.roboParear();
+      // Robô antigo (só pareava com o endereço velho): baixa a atualização e avisa na tela, sem pergunta. A janela de
+      // confirmação do Integra não espera a resposta, e a pergunta aparecia junto com o "cole o código" (30/11/2026).
+      if (!token && this._roboDesatualizado) {
+        this._roboDesatualizado = false;
+        if (!this._roboAtualizacaoBaixada) {
+          this._roboAtualizacaoBaixada = true;
+          this.baixarInstaladorRobo();
+        }
+        const msg = "O robô deste computador é de antes do endereço novo do Integra. A atualização foi baixada: abra o arquivo \"Ligar robo do Sienge\" (barra de downloads do navegador), espere aparecer LIGADO e tente de novo. Se preferir, cole o código do arquivo robo-token.txt da pasta %LOCALAPPDATA%\\MouraLeite\\robo-sienge quando o Integra pedir.";
+        this.state.roboMsg = msg;
+        this.pintarRoboMsg();
+        if (this._roboAvisouAtualizar) {
+          // Segunda tentativa sem atualizar: oferece colar o código.
+          token = String(prompt("Cole o código do robô do Sienge (arquivo robo-token.txt da pasta %LOCALAPPDATA%\\MouraLeite\\robo-sienge deste computador):") || "").trim();
+          if (!token) return { ok: false, cancelado: true, erro: msg };
+          try { localStorage.setItem(this.ROBO_TOKEN_KEY, token); } catch (e) {}
+        } else {
+          this._roboAvisouAtualizar = true;
+          return { ok: false, cancelado: true, erro: msg };
+        }
+      }
       if (!token) {
         token = String(prompt("Cole o código do robô do Sienge (fica no arquivo robo-token.txt da pasta robo-sienge deste computador):") || "").trim();
         if (!token) return { ok: false, cancelado: true, erro: "Código do robô não informado." };
@@ -3477,6 +3503,8 @@ const GerarPagamentoApp = {
   async roboParear() {
     try {
       const resp = await fetch(this.ROBO_URL + "/parear", { method: "GET" });
+      // 403 = o robô está ligado, mas é de antes do endereço novo do Integra (só aceitava crm-gestao). Precisa atualizar.
+      if (resp.status === 403) this._roboDesatualizado = true;
       if (!resp.ok) return "";
       const r = await resp.json();
       const token = r && r.ok ? String(r.token || "") : "";
@@ -3557,8 +3585,18 @@ const GerarPagamentoApp = {
       this.pintarRoboMsg();
       return;
     }
-    await this.roboParear();
+    const tok = await this.roboParear();
     this._roboPreparou = true;
+    if (!tok && this._roboDesatualizado) {
+      // Ligado, mas é o robô antigo: baixa a atualização e explica (sem pedir código nesta hora).
+      this._roboDesatualizado = false;
+      if (!this._roboAtualizacaoBaixada) { this._roboAtualizacaoBaixada = true; this.baixarInstaladorRobo(); }
+      this._roboAvisouAtualizar = true;
+      this.state.roboMsg = "O robô deste computador é de antes do endereço novo do Integra. A atualização foi baixada: abra o arquivo \"Ligar robo do Sienge\" (barra de downloads do navegador), espere aparecer LIGADO e clique em Ligar robô de novo.";
+      this.state.roboLigando = false;
+      this.pintarRoboMsg();
+      return;
+    }
     this.state.roboMsg = jaEstava && !preparar
       ? "Robô ligado. O Integra já tem o código deste computador."
       : "Robô ligado. A janela do Sienge abriu para o login neste computador.";

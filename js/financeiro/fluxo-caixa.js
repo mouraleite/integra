@@ -1002,6 +1002,12 @@ const FluxoCaixaApp = {
       this.render();
       return;
     }
+    // 01/12/2026: conta do plano sem vínculo na visão fica fora da grade. Avisa e pergunta se quer corrigir antes.
+    if (typeof window.avisarContasPendentes === "function") {
+      await this.ensureCategories();
+      const seguir = await window.avisarContasPendentes("Fluxo de caixa (DFC)");
+      if (!seguir) return;
+    }
     this.loading = true;
     this.error = "";
     this.render();

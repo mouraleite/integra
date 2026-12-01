@@ -340,7 +340,7 @@ server.on("error", (e) => {
 server.listen(cfg.PORTA, cfg.HOST, () => {
   console.log("");
   console.log(`ROBÔ DO SIENGE LIGADO (${new Date().toLocaleString("pt-BR")})`);
-  console.log("O Integra (crm-gestao.vercel.app) pega o código do robô sozinho.");
+  console.log("O Integra (integra-mouraleite.vercel.app) pega o código do robô sozinho.");
   console.log(`Se algum dia pedir, o código é: ${TOKEN}`);
   console.log(passos.PRONTO
     ? "Pronto para gerar e aprovar lotes pedidos pelo Integra neste computador."

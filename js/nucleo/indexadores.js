@@ -4,7 +4,55 @@ const IndexadoresState = {
   bcbData: {}, // { 'INCC': [{data: '...', valor: '...'}, ...] }
   loading: false,
   viewingHistory: null, // stores the name of the indexer being viewed in modal
-  selectedIndexerName: null
+  selectedIndexerName: null,
+  focus: {} // { 'IPCA': { ano, mediana, media, publicadoEm } }
+};
+
+/* Taxas do Banco Central e projeção Focus para o Integra inteiro (Indexadores, Viabilidade).
+ * Vai pela rota do Integra (/api/bcb-sgs); a consulta direta a api.bcb.gov.br sem data inicial passou a ser
+ * recusada (o Banco Central limita a 10 anos) e o IGP-M, IPCA e INCC ficavam sem taxas (30/11/2026).
+ * Substitui os antigos Índices de mercado. */
+window.IndexadoresDados = {
+  async json(urls) {
+    for (const u of urls) {
+      try {
+        const r = await fetch(u);
+        if (!r.ok) continue;
+        const j = await r.json();
+        if (Array.isArray(j) && j.length) return j;
+      } catch (e) { /* tenta a próxima */ }
+    }
+    return null;
+  },
+  /** Série mensal do SGS ({ data: "dd/mm/aaaa", valor }) desde dataInicial (padrão: 9 anos atrás). */
+  serie(codigo, dataInicial) {
+    const ini = dataInicial || ("01/01/" + (new Date().getFullYear() - 9));
+    const q = `code=${encodeURIComponent(codigo)}&dataInicial=${encodeURIComponent(ini)}`;
+    return this.json([
+      `/api/bcb-sgs?${q}`,
+      `https://api.bcb.gov.br/dados/serie/bcdata.sgs.${codigo}/dados?formato=json&dataInicial=${encodeURIComponent(ini)}`
+    ]);
+  },
+  /** Focus (Boletim do Banco Central) só existe para IPCA e IGP-M. */
+  focusNome(nome) {
+    const n = String(nome || "").toUpperCase().replace(/\s+/g, "");
+    if (n === "IPCA") return "IPCA";
+    if (n === "IGP-M" || n === "IGPM") return "IGP-M";
+    return "";
+  },
+  /** Mediana mais recente da projeção do ano (padrão: ano atual). */
+  async focus(indice, ano) {
+    const j = await this.json([`/api/bcb-sgs?focus=${encodeURIComponent(indice)}`]);
+    return j ? this.focusDoAno(j, ano || new Date().getFullYear()) : null;
+  },
+  focusDoAno(lista, ano) {
+    const alvo = String(ano);
+    const doAno = (lista || []).filter((r) => r && String(r.DataReferencia) === alvo && Number.isFinite(Number(r.Mediana)));
+    if (!doAno.length) return null;
+    doAno.sort((a, b) => (String(a.Data) < String(b.Data) ? 1 : String(a.Data) > String(b.Data) ? -1 : 0));
+    const r = doAno[0];
+    return { ano: alvo, mediana: Number(r.Mediana), media: Number(r.Media), publicadoEm: String(r.Data || "") };
+  }
 };
 
 const IndexadoresApp = {
@@ -21,7 +69,7 @@ const IndexadoresApp = {
   },
 
   async loadData(forcar = false) {
-    if (forcar) IndexadoresState.bcbData = {};
+    if (forcar) { IndexadoresState.bcbData = {}; IndexadoresState.focus = {}; }
     IndexadoresState.loading = true;
     this.render();
 
@@ -95,14 +143,13 @@ const IndexadoresApp = {
       }
 
       if (bcbCode) {
-        try {
-          const bcbRes = await fetch(`https://api.bcb.gov.br/dados/serie/bcdata.sgs.${bcbCode}/dados?formato=json`);
-          if (bcbRes.ok) {
-            const bcbJson = await bcbRes.json();
-            IndexadoresState.bcbData[idx.name] = bcbJson;
-          }
-        } catch(e) {
-          console.error(`Erro ao buscar série ${bcbCode} do BCB`, e);
+        const json = await window.IndexadoresDados.serie(bcbCode);
+        if (json) IndexadoresState.bcbData[idx.name] = json;
+        else console.error(`Erro ao buscar série ${bcbCode} do BCB`);
+        const focus = window.IndexadoresDados.focusNome(idx.name);
+        if (focus) {
+          const f = await window.IndexadoresDados.focus(focus);
+          if (f) IndexadoresState.focus[idx.name] = f;
         }
       }
     }
@@ -436,6 +483,7 @@ const IndexadoresApp = {
             ${this.kpiHtml(`Taxa de ${this.formatDate(ultimo.data)}`, ultimo.valor)}
             ${this.kpiHtml(`Acumulado em ${ultimo.year}`, this.calculateAccumulated(dados, 'YTD'))}
             ${this.kpiHtml('Acumulado 12 meses', this.calculateAccumulated(dados, '12m'))}
+            ${S.focus[idx.name] ? this.kpiHtml(`Focus ${S.focus[idx.name].ano} (mediana)`, S.focus[idx.name].mediana) : ''}
           </div>` : ''}
         </div>
       `;

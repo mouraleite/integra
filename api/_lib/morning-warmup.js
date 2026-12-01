@@ -1454,7 +1454,99 @@ async function dispararAntecipacoes(req) {
   }
 }
 
+/* 01/12/2026: toda segunda-feira, o último Relatório de início de contratos salvo no Integra (PDF + texto-resumo)
+   sai pela financeiro@ para os destinatários de Configurações > Régua de Cobrança. */
+const RIC_ID = "relatorio_inicio_contratos";
+const RIC_CAIXA = "financeiro@mouraleite.com.br";
+
+function ricHtml(texto, arq) {
+  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const negrito = (s) => esc(s).replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
+  const corpo = String(texto || "").split("\n").map((l) => l.trim() ? `<div>${negrito(l)}</div>` : "<div>&nbsp;</div>").join("");
+  const quando = arq && arq.geradoEm ? new Date(arq.geradoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "";
+  return `<div style="font-family:Arial,sans-serif;font-size:13px;color:#1c2e24;line-height:1.5;">
+    <p>Bom dia,</p>
+    <p>Segue o Relatório de início de contratos (0% pago e entrada Webro)${quando ? ", gerado em " + esc(quando) : ""}.</p>
+    <div style="border-left:4px solid #105436;background:#f7faf8;padding:10px 14px;margin:12px 0;">${corpo}</div>
+    <p style="color:#64748b;font-size:11px;">Envio automático do Integra · Moura Leite.</p>
+  </div>`;
+}
+
+async function runRelatorioInicioSemanal(force) {
+  const N = dados().DadosNucleo;
+  const hoje = todayIsoSP();
+  const diaSemana = new Date(hoje + "T12:00:00Z").getUTCDay(); // 1 = segunda
+  if (!force && diaSemana !== 1) return { ok: true, pulou: "não é segunda-feira", hoje };
+  const snap = await N.lerConfig(RIC_ID, "config", { fresco: true });
+  const cfg = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists) ? (snap.data() || {}) : {};
+  if (!cfg.ativo && !force) return { ok: true, pulou: "envio semanal desligado" };
+  const para = (Array.isArray(cfg.destinatarios) ? cfg.destinatarios : []).filter(Boolean);
+  if (!para.length) return { ok: true, pulou: "sem destinatários" };
+  if (!force && cfg.ultimoEnvio === hoje) return { ok: true, pulou: "já enviado hoje" };
+  const arq = cfg.arquivo || null;
+  if (!arq || !arq.chave) return { ok: true, pulou: "nenhum relatório salvo" };
+  try {
+    const baixado = await sbAdmin().storage.from("arquivos").download(arq.chave);
+    if (baixado.error || !baixado.data) throw new Error("PDF não encontrado no armazenamento (" + ((baixado.error && baixado.error.message) || "vazio") + ").");
+    const bytes = Buffer.from(await baixado.data.arrayBuffer());
+    const { sendMail } = require("../../lib/graph-mail");
+    const dataBr = hoje.split("-").reverse().join("/");
+    const msg = {
+      to: para.join(","),
+      subject: "Relatório de início de contratos · " + dataBr,
+      html: ricHtml(cfg.texto, arq),
+      attachments: [{ name: arq.nome || "Relatorio_Inicio_Contratos.pdf", contentType: "application/pdf", contentBytes: bytes.toString("base64") }]
+    };
+    try {
+      await sendMail(Object.assign({ from: RIC_CAIXA }, msg));
+    } catch (e) {
+      // 01/12/2026: a financeiro@ só envia se estiver liberada (escopo do Exchange + GRAPH_MAILBOXES_EXTRAS).
+      // Sem isso, sai pela caixa padrão do Integra com a financeiro@ em cópia (como o envio do Rydoo).
+      if (Number(e && e.status) !== 403) throw e;
+      const cc = para.indexOf(RIC_CAIXA) >= 0 ? "" : RIC_CAIXA;
+      await sendMail(Object.assign({}, msg, { cc }));
+    }
+    await N.gravarConfig(RIC_ID, { ultimoEnvio: hoje, ultimoEnvioEm: new Date().toISOString(), ultimoEnvioPara: para.join(", "), ultimoErro: "" }, { merge: true }, "config");
+    return { ok: true, enviado: para, arquivo: arq.nome };
+  } catch (e) {
+    const msg = String((e && e.message) || e).slice(0, 300);
+    try { await N.gravarConfig(RIC_ID, { ultimoErro: "Falha no envio de " + hoje + ": " + msg }, { merge: true }, "config"); } catch (e2) {}
+    throw e;
+  }
+}
+
+async function relatorioInicioSemanalHandler(req, res) {
+  if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return res.status(204).end();
+  }
+  if (!authorized(req)) return res.status(401).json({ error: "unauthorized" });
+  try {
+    const force = !!(req.query && (req.query.force === "1" || req.query.force === "true"));
+    return res.status(200).json(await runRelatorioInicioSemanal(force));
+  } catch (e) {
+    console.error("[relatorio-inicio-semanal]", e);
+    return res.status(500).json({ error: String((e && e.message) || e) });
+  }
+}
+
+/** Entra no batimento das 7h. A chamada é abandonada; a função segue sozinha. */
+async function dispararRelatorioInicioSemanal(req) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  try {
+    await fetch(`${originFromReq(req)}/api/relatorio-inicio-semanal`, {
+      headers: { Authorization: req.headers.authorization || "" },
+      signal: ctrl.signal
+    });
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function handler(req, res) {
+  if (String(req.url || "").indexOf("relatorio-inicio-semanal") >= 0) return relatorioInicioSemanalHandler(req, res);
   if (String(req.url || "").indexOf("remessa-avulsa-batimento") >= 0) return remessaAvulsaHandler(req, res);
   if (String(req.url || "").indexOf("antecipacoes-batimento") >= 0) return antecipacoesBatimentoHandler(req, res);
   if (String(req.url || "").indexOf("reembolso-batimento") >= 0) return reembolsoBatimentoHandler(req, res);
@@ -1478,6 +1570,7 @@ async function handler(req, res) {
   await dispararReembolso(req);
   await dispararAntecipacoes(req);
   await dispararRemessaAvulsa(req);
+  await dispararRelatorioInicioSemanal(req);
 
   const force = !!(req.query && (req.query.force === "1" || req.query.force === "true"));
   const today = todayIsoSP();

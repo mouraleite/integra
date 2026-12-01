@@ -1178,11 +1178,20 @@ const FinanciamentoApp = {
     return out;
   },
 
+  /* A lista do dia é calculada uma vez (batimento das 7h). Processo cancelado ou concluído depois disso sai do aviso na
+     hora: só ficam as parcelas de processos ainda abertos (30/11/2026: a Nonata, teste cancelado, continuava aparecendo). */
+  soProcessosAbertos(parcelas) {
+    const abertos = new Set(this.listOpenProcesses().map((row) => String(row.key)));
+    // Lista de processos ainda não carregada: mostra a do dia inteira (melhor sobrar um aviso que sumir todos).
+    if (!abertos.size) return parcelas || [];
+    return (parcelas || []).filter((p) => p && (p.key === "previa" || abertos.has(String(p.key))));
+  },
+
   async parcelasDoAlerta() {
     const hoje = this.hojeIso();
     try {
       const salvo = await this.lerBatimentoRemessa();
-      if (salvo && salvo.date === hoje && salvo.done && Array.isArray(salvo.parcelas)) return salvo.parcelas;
+      if (salvo && salvo.date === hoje && salvo.done && Array.isArray(salvo.parcelas)) return this.soProcessosAbertos(salvo.parcelas);
     } catch (e) {}
     return this.calcularParcelasAlerta();
   },
@@ -1278,9 +1287,9 @@ const FinanciamentoApp = {
     overlay.setAttribute("aria-labelledby", "fin-alerta-titulo");
     overlay.style.cssText = "position:fixed;inset:0;z-index:2147483004;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
     overlay.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:640px;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.22);border:1px solid rgba(16,84,54,0.12);font-family:inherit;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 0;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px 12px;border-bottom:1px solid #e2e8f0;flex-shrink:0;">
         <h2 id="fin-alerta-titulo" style="margin:0;font-size:1.05rem;color:#105436;">Financiamentos: etapas e parcelas</h2>
-        <button type="button" class="btn btn-fechar" id="fin-alerta-fechar">Fechar</button>
+        <button type="button" class="btn btn-fechar" id="fin-alerta-fechar" style="height:36px;padding:0 18px;display:inline-flex;align-items:center;flex-shrink:0;">Fechar</button>
       </div>
       <div style="padding:12px 18px 12px;overflow:auto;">
         ${blocoEtapas}
@@ -1288,7 +1297,7 @@ const FinanciamentoApp = {
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 18px 16px;border-top:1px solid #e2e8f0;">
         <span style="color:#64748b;font-size:0.8rem;">Ao dar ciente, este aviso só volta amanhã.</span>
-        <button type="button" class="btn btn-primary" id="fin-alerta-ciente">Ciente</button>
+        <button type="button" class="btn btn-primary" id="fin-alerta-ciente" style="height:36px;padding:0 18px;display:inline-flex;align-items:center;">Ciente</button>
       </div>
     </div>`;
     document.body.appendChild(overlay);
@@ -1338,7 +1347,7 @@ const FinanciamentoApp = {
         this.lerBatimentoRemessa(),
         new Promise((r) => setTimeout(() => r(null), 3000))
       ]);
-      if (salvo && salvo.date === hoje && salvo.done && Array.isArray(salvo.parcelas)) parcelas = salvo.parcelas;
+      if (salvo && salvo.date === hoje && salvo.done && Array.isArray(salvo.parcelas)) parcelas = this.soProcessosAbertos(salvo.parcelas);
     } catch (e) { parcelas = []; }
     if (!parcelas.length) {
       const fimMes = this.fimDoMes(hoje);
@@ -1348,6 +1357,7 @@ const FinanciamentoApp = {
         maisAntiga: this.somarDias(hoje, -240), primeiraMes: fimMes > hoje ? fimMes : "", primeiraSeguinte: fimSeg
       }];
     }
+    document.querySelectorAll("#fin-alerta").forEach((pop) => pop.remove());
     const overlay = this.montarAlertaEsteira(lista, parcelas, false, hoje, true);
     overlay.querySelector("#fin-alerta-fechar").addEventListener("click", () => overlay.remove());
     overlay.querySelector("#fin-alerta-ciente").addEventListener("click", () => overlay.remove());
@@ -1402,8 +1412,8 @@ const FinanciamentoApp = {
       } catch (e) {}
       try { localStorage.setItem(chave, "ciente"); } catch (e) {}
     }
-    const pop = document.getElementById("fin-alerta");
-    if (pop) pop.remove();
+    // Remove todos os avisos abertos (01/12/2026: com dois na tela, o Fechar tirava o de baixo e o da frente ficava).
+    document.querySelectorAll("#fin-alerta").forEach((pop) => pop.remove());
   },
 
   async abrirDoAlerta(key) {

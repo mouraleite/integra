@@ -137,18 +137,9 @@
     },
 
     /** Índices reais do Banco Central (último mês de IPCA e INCC) e projeção Focus do ano (IPCA e IGP-M), como o Órion mostra.
-     *  Vêm dos Indexadores do Integra (window.IndexadoresDados); os antigos Índices de mercado saíram (30/11/2026).
-     *  Enquanto esta branch não tiver os Indexadores novos da main, usa o mesmo cálculo do Focus aqui. */
+     *  Vêm dos Indexadores do Integra (window.IndexadoresDados); os antigos Índices de mercado saíram (30/11/2026). */
     async carregarMercado() {
-      const C = window.IndexadoresDados || {
-        focusDoAno(lista, ano) {
-          const alvo = String(ano);
-          const doAno = (lista || []).filter((r) => r && String(r.DataReferencia) === alvo && Number.isFinite(Number(r.Mediana)));
-          if (!doAno.length) return null;
-          doAno.sort((a, b) => (String(a.Data) < String(b.Data) ? 1 : String(a.Data) > String(b.Data) ? -1 : 0));
-          return { ano: alvo, mediana: Number(doAno[0].Mediana) };
-        }
-      }, ap = this.apoio;
+      const C = window.IndexadoresDados, ap = this.apoio;
       const get = async (u) => { try { const r = await fetch(u); if (!r.ok) return null; const j = await r.json(); return Array.isArray(j) && j.length ? j : null; } catch (e) { return null; } };
       const ini = encodeURIComponent("01/01/" + (new Date().getFullYear() - 1));
       const [ipca, incc, fIpca, fIgpm] = await Promise.all([get(`/api/bcb-sgs?code=433&dataInicial=${ini}`), get(`/api/bcb-sgs?code=7456&dataInicial=${ini}`), get("/api/bcb-sgs?focus=IPCA"), get("/api/bcb-sgs?focus=IGP-M")]);

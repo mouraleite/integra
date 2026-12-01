@@ -2282,19 +2282,9 @@ const ParticipacoesApp = {
               <input class="part-input" placeholder="Credor, detalhe, categoria, data..." value="${this.esc(this.q)}"
                 oninput="ParticipacoesApp.q=this.value;ParticipacoesApp.render()">
             </label>
-            <label class="part-field">
-              <span class="ml-emp-filter-label">Excel</span>
-              <select class="part-input" onchange="ParticipacoesApp.exportScope=this.value" title="Abrangência da exportação">
-                <option value="current" ${this.exportScope === "current" ? "selected" : ""}>Empresa atual</option>
-                <option value="all" ${this.exportScope === "all" ? "selected" : ""}>Todas as empresas</option>
-              </select>
-            </label>
             <div class="part-field part-field-actions">
               <span class="ml-emp-filter-label">Ações</span>
               <div class="part-action-row">
-                <button type="button" class="btn btn-excel" onclick="ParticipacoesApp.exportExcel()" ${!temEmpresa && this.exportScope === "current" ? "disabled" : ""} title="Exportar tabela atual para Excel">
-                  <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
-                </button>
                 <label class="btn btn-primary part-upload ${uploadDisabled ? "is-disabled" : ""}" title="${uploadDisabled ? (temEmpresa ? "Envie os PDFs com uma empresa selecionada" : "Selecione a empresa para enviar PDFs") : "Enviar PDFs da prestação de contas"}">
                   <i data-lucide="upload" style="width:14px;height:14px;"></i> Enviar PDFs
                   <input type="file" accept="application/pdf,.pdf" multiple ${uploadDisabled ? "disabled" : ""} style="display:none" onchange="ParticipacoesApp.onUpload(this)">
@@ -2922,6 +2912,18 @@ const ParticipacoesApp = {
     this.render();
   },
 
+  /** Caixa do mês no pop-up "Mês a mês por SPE" (Painel do sócio): escolhe os meses do credor que saem no Excel.
+      Sem argumento de mês, marca ou desmarca todos os meses do credor aberto. */
+  marcarExcelMes(m, on) {
+    const det = this.catDetalhe;
+    if (!det || !det.k) return;
+    this.excelFora = this.excelFora || new Set();
+    const d = this._catDados || this._painelDados;
+    const meses = m ? [m] : Array.from(new Set(((d && d.linhas) || []).filter((x) => x.k === det.k).map((x) => x.m)));
+    meses.forEach((mm) => { const chave = det.k + "|" + mm; if (on) this.excelFora.delete(chave); else this.excelFora.add(chave); });
+    this.render();
+  },
+
   async tirarDoPainel(ci) {
     const c = this._painelDados && this._painelDados.credores[ci];
     if (!c) return;
@@ -2989,10 +2991,14 @@ const ParticipacoesApp = {
   /* Excel para o sócio administrador da SPE: os credores e lançamentos das SPEs e contas marcadas no painel, com
      o escopo e a avaliação do Integra e duas colunas amarelas para o sócio responder (Justifica? e Considerações). */
   async gerarExcelSocio() {
-    const d = this._painelDados || this.painelDados();
-    const spes = this._painelSpes || d.empsBase.map((e) => e.emp);
-    if (!d || !d.credores.length) {
-      alert("Não há credores no painel com essa seleção.");
+    const base = this._painelDados || this.painelDados();
+    const spes = this._painelSpes || base.empsBase.map((e) => e.emp);
+    // Só os meses marcados no pop-up "Mês a mês por SPE" de cada credor (30/11/2026); por padrão todos marcados.
+    const fora = this.excelFora || new Set();
+    const linhasXl = (base.linhas || []).filter((x) => !fora.has(x.k + "|" + x.m));
+    const d = Object.assign({}, base, this.agregarCat(base.base, linhasXl));
+    if (!d.credores.length) {
+      alert(base.credores && base.credores.length ? "Todos os meses estão desmarcados. Marque pelo menos um para sair no Excel." : "Não há credores no painel com essa seleção.");
       return;
     }
     let ExcelJS;
@@ -3013,84 +3019,129 @@ const ParticipacoesApp = {
       ? d.catsBase.filter((c) => this.painelCats.indexOf(c.id) >= 0).map((c) => c.rot)
       : ["Todas as contas"];
     const hoje = new Date().toLocaleDateString("pt-BR");
+    // No Excel do sócio: só o nome completo da empresa (razão social do cadastro), sem "SPE" nem o id (30/11/2026).
+    const nomeCompleto = (e) => String(this.companyLabel(e) || this.nomeUsual(e) || e).trim().toUpperCase();
 
     const wb = new ExcelJS.Workbook();
     wb.creator = "CRM Moura Leite";
     wb.created = new Date();
 
-    // Aba 1: credores, para o sócio responder.
-    const ws = wb.addWorksheet("Considerações do sócio", { properties: { showGridLines: false }, views: [{ state: "frozen", ySplit: 6, xSplit: 1 }] });
-    const nCol = 2 + spes.length + 1 + 2 + 2;
-    ws.columns = [{ width: 44 }, { width: 30 }].concat(spes.map(() => ({ width: 16 })), [{ width: 16 }, { width: 36 }, { width: 18 }, { width: 22 }, { width: 60 }]);
+    // Aba 1: credor › SPE › mês (grupos do Excel, + / − à esquerda), com o detalhe do relatório da Ellenco em cada mês
+    // e a coluna amarela para o sócio. Saíram (30/11/2026): Conta Moura Leite, Escopo, Avaliação e Justifica a cobrança.
+    // 01/12/2026: sem linhas de grade (showGridLines vai na vista, que é o que o Excel lê).
+    const ws = wb.addWorksheet("Considerações do sócio", {
+      properties: { showGridLines: false, outlineProperties: { summaryBelow: false, summaryRight: false } },
+      views: [{ state: "frozen", ySplit: 6, xSplit: 1, showGridLines: false }]
+    });
+    // 01/12/2026: sem uma coluna por SPE (as SPEs já aparecem nas linhas, abaixo de cada credor). Fica só o valor.
+    const nCol = 1 + 1 + 2;
+    const colAcum = 2;
+    const colSocio = colAcum + 2;
+    ws.columns = [{ width: 55 }, { width: 16 }, { width: 80 }, { width: 55 }];
+    // 01/12/2026: logo da Moura Leite no canto; o texto do cabeçalho anda para a direita do logo. Saiu a linha
+    // "Conta(s) · Gerado em".
+    try {
+      const logo = window.InvestimentoApp && typeof InvestimentoApp.logoDataUrl === "function" ? await InvestimentoApp.logoDataUrl() : null;
+      if (logo && logo.dataUrl) {
+        const imgId = wb.addImage({ base64: logo.dataUrl, extension: logo.extension || "png" });
+        ws.addImage(imgId, { tl: { col: 0.08, row: 0.15 }, ext: { width: 58, height: 58 }, editAs: "oneCell" });
+      }
+    } catch (e) { console.warn("[Painel do sócio] logo", e); }
+    ws.getRow(1).height = 26;
+    ws.getRow(2).height = 16;
+    ws.getRow(3).height = 16;
     ws.getCell("A1").value = "Prestação de contas Ellenco · Painel do sócio";
     ws.getCell("A1").font = { name: "Arial", bold: true, size: 14, color: { argb: VERDE } };
-    ws.getCell("A2").value = "SPE(s): " + spes.map((e) => e + " - " + nomeSpe(e)).join(" · ");
-    ws.getCell("A3").value = "Conta(s): " + contasSel.join(" · ") + "   ·   Gerado em " + hoje;
-    ws.getCell("A4").value = "Preencha as colunas amarelas: \"Justifica a cobrança? (sócio)\" (Sim, Em parte ou Não) e \"Considerações do sócio\".";
-    ["A2", "A3", "A4"].forEach((c) => { ws.getCell(c).font = { name: "Arial", size: 9, color: { argb: c === "A4" ? "FF9A3412" : "FF475569" }, italic: c === "A4" }; });
-    const cab = ["Credor", "Conta Moura Leite"].concat(spes.map((e) => "SPE " + e + "\n" + nomeSpe(e)), ["Acumulado", "Escopo (Integra)", "Avaliação (Integra)", "Justifica a cobrança? (sócio)", "Considerações do sócio"]);
+    ws.getCell("A2").value = "Empresa(s): " + spes.map((e) => nomeCompleto(e)).join(" · ");
+    ws.getCell("A3").value = "Cada credor abre por empresa e por mês (botões + / − à esquerda). O detalhe é o texto do relatório da Ellenco. Preencha a coluna amarela \"Considerações do sócio\".";
+    ws.getCell("A2").font = { name: "Arial", size: 9, color: { argb: "FF475569" } };
+    ws.getCell("A3").font = { name: "Arial", size: 9, color: { argb: "FF9A3412" }, italic: true };
+    // Recuo 6: o texto começa depois do logo (com 4 ficava atrás dele).
+    ["A1", "A2", "A3"].forEach((c) => { ws.getCell(c).alignment = { vertical: "middle", indent: 6 }; });
+    const cab = ["Credor / Empresa / Mês", "Valor", "Detalhe (relatório Ellenco)", "Considerações do sócio"];
     const hRow = ws.getRow(6);
     cab.forEach((t, i) => {
       const c = hRow.getCell(i + 1);
       c.value = t;
-      const socio = i >= nCol - 2;
+      const socio = i + 1 === colSocio;
       c.font = { name: "Arial", bold: true, size: 9, color: { argb: socio ? "FF7C2D12" : "FFFFFFFF" } };
       c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: socio ? "FFFFD966" : VERDE } };
-      c.alignment = { vertical: "middle", horizontal: i >= 2 && i < 2 + spes.length + 1 ? "right" : "left", wrapText: true };
+      c.alignment = { vertical: "middle", horizontal: i >= 1 && i + 1 <= colAcum ? "right" : "left", wrapText: true };
       c.border = bordas;
     });
-    hRow.height = 32;
+    hRow.height = 26;
+    const mesRot = (m) => { const t = this.periodLabel(m, m || "Sem período"); return t.charAt(0).toUpperCase() + t.slice(1); };
+    const fmtBr = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+    // 01/12/2026: linha do credor em verde forte com texto branco, para destacar do nível da SPE.
+    const FUNDO = ["FF1B8253", "FFF7FAF8", null];
     let r = 7;
     const totSpe = spes.map(() => 0);
     let totGeral = 0;
-    d.credores.forEach((cr) => {
-      const p = (this.painel && this.painel[cr.k]) || {};
-      const row = ws.getRow(r);
-      const vals = [cr.credor, cr.catRot || "Sem categoria"];
-      spes.forEach((e, i) => {
-        const x = cr.spes.find((y) => y.emp === e);
-        const v = x ? Math.round(x.total * 100) / 100 : 0;
-        totSpe[i] += v;
-        vals.push(v || null);
-      });
-      totGeral += cr.total;
-      vals.push(Math.round(cr.total * 100) / 100, p.escopo || "", rotJust(p.justifica), null, null);
+    // nivel 0 = credor, 1 = SPE, 2 = mês. valores = { emp: valor }.
+    const linha = (nivel, rotulo, valores, total, detalhe) => {
+      const row = ws.getRow(r++);
+      const vals = [rotulo, r2(total), detalhe || "", null];
       vals.forEach((v, i) => {
         const c = row.getCell(i + 1);
         c.value = v;
-        const num = i >= 2 && i < 2 + spes.length + 1;
-        const socio = i >= nCol - 2;
-        c.font = { name: "Arial", size: 9, bold: i === 0 || i === 2 + spes.length };
-        c.alignment = { vertical: "top", horizontal: num ? "right" : "left", wrapText: !num };
+        const num = i >= 1 && i + 1 <= colAcum;
+        const socio = i + 1 === colSocio;
+        c.font = { name: "Arial", size: nivel === 0 ? 10 : 9, bold: nivel === 0 || (nivel === 1 && i === 0), color: { argb: nivel === 0 && i + 1 !== colSocio ? "FFFFFFFF" : (nivel === 2 && i === 0 ? "FF475569" : "FF1C2E24") } };
+        c.alignment = { vertical: "top", horizontal: num ? "right" : "left", wrapText: !num, indent: i === 0 ? nivel * 2 : 0 };
         if (num) c.numFmt = moeda;
         if (socio) {
           c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: AMARELO } };
           c.protection = { locked: false };
-        }
+        } else if (FUNDO[nivel]) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: FUNDO[nivel] } };
         c.border = bordas;
       });
-      row.getCell(nCol - 1).dataValidation = { type: "list", allowBlank: true, formulae: ['"Sim,Em parte,Não"'], showErrorMessage: true, errorTitle: "Resposta", error: "Escolha Sim, Em parte ou Não." };
-      r++;
+      if (nivel) row.outlineLevel = nivel;
+      // Abre fechado no nível 2 (credor e SPE à vista; os meses ficam recolhidos no botão +).
+      if (nivel === 2) row.hidden = true;
+      return row;
+    };
+    d.credores.forEach((cr) => {
+      const doCredor = d.linhas.filter((x) => x.k === cr.k);
+      const porSpe = {};
+      cr.spes.forEach((x) => { porSpe[x.emp] = x.total; });
+      spes.forEach((e, i) => { totSpe[i] += r2(porSpe[e] || 0); });
+      totGeral += cr.total;
+      linha(0, cr.credor, porSpe, cr.total, "");
+      spes.filter((e) => porSpe[e]).forEach((e) => {
+        const daSpe = doCredor.filter((x) => x.emp === e);
+        linha(1, nomeCompleto(e), { [e]: porSpe[e] }, porSpe[e], "");
+        const meses = Array.from(new Set(daSpe.map((x) => x.m))).sort();
+        meses.forEach((m) => {
+          const doMes = daSpe.filter((x) => x.m === m).sort((a, b) => String(a.r.date || "").localeCompare(String(b.r.date || "")));
+          const tot = doMes.reduce((s, x) => s + (Number(x.r.valor) || 0), 0);
+          const textos = doMes.map((x) => {
+            const det = String(x.r.detalhe || "").replace(/\s+/g, " ").trim() || "(sem detalhe no relatório)";
+            return doMes.length > 1 ? ((x.r.date ? x.r.date + " · " : "") + "R$ " + fmtBr(x.r.valor) + " · " + det) : det;
+          });
+          // Sem altura fixa: o Excel ajusta a linha ao texto quebrado (a altura calculada cortava detalhes longos).
+          linha(2, mesRot(m), { [e]: tot }, tot, textos.join("\n"));
+        });
+      });
     });
     const tRow = ws.getRow(r);
-    const tVals = ["Total", ""].concat(totSpe.map((v) => Math.round(v * 100) / 100), [Math.round(totGeral * 100) / 100]);
+    const tVals = ["Total", r2(totGeral)];
     for (let i = 1; i <= nCol; i++) {
       const c = tRow.getCell(i);
       c.value = i <= tVals.length ? tVals[i - 1] : null;
       c.font = { name: "Arial", bold: true, size: 9, color: { argb: "FFFFFFFF" } };
       c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: VERDE } };
-      c.alignment = { horizontal: i >= 3 && i <= 2 + spes.length + 1 ? "right" : "left" };
-      if (i >= 3 && i <= 2 + spes.length + 1) c.numFmt = moeda;
+      c.alignment = { horizontal: i >= 2 && i <= colAcum ? "right" : "left" };
+      if (i >= 2 && i <= colAcum) c.numFmt = moeda;
       c.border = bordas;
     }
-    ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6, column: nCol } };
 
     // Aba 2: lançamentos da seleção, para o sócio conferir cada valor.
-    const wl = wb.addWorksheet("Lançamentos", { properties: { showGridLines: false }, views: [{ state: "frozen", ySplit: 3 }] });
+    const wl = wb.addWorksheet("Lançamentos", { properties: { showGridLines: false }, views: [{ state: "frozen", ySplit: 3, showGridLines: false }] });
     wl.columns = [{ width: 12 }, { width: 14 }, { width: 40 }, { width: 30 }, { width: 28 }, { width: 50 }, { width: 16 }, { width: 12 }];
     wl.getCell("A1").value = "Lançamentos da seleção";
     wl.getCell("A1").font = { name: "Arial", bold: true, size: 12, color: { argb: VERDE } };
-    const cabL = ["Data", "Período", "Credor", "Conta Moura Leite", "SPE", "Detalhe", "Valor", "Doc"];
+    const cabL = ["Data", "Período", "Credor", "Conta Moura Leite", "Empresa", "Detalhe", "Valor", "Doc"];
     cabL.forEach((t, i) => {
       const c = wl.getRow(3).getCell(i + 1);
       c.value = t;
@@ -3103,7 +3154,7 @@ const ParticipacoesApp = {
     const lanc = d.linhas.slice().sort((a, b) => String(nomeCred[a.k] || a.k).localeCompare(String(nomeCred[b.k] || b.k), "pt-BR") || String(a.m).localeCompare(String(b.m)));
     lanc.forEach((x, idx) => {
       const row = wl.getRow(4 + idx);
-      const vals = [x.r.date || "", this.periodLabel(x.r.periodo, x.r.periodo || x.m || ""), nomeCred[x.k] || x.r.credor || x.k, x.catRot || "Sem categoria", x.emp + " - " + nomeSpe(x.emp), x.r.detalhe || "", Number(x.r.valor) || 0, x.r.doc || ""];
+      const vals = [x.r.date || "", this.periodLabel(x.r.periodo, x.r.periodo || x.m || ""), nomeCred[x.k] || x.r.credor || x.k, x.catRot || "Sem categoria", nomeCompleto(x.emp), x.r.detalhe || "", Number(x.r.valor) || 0, x.r.doc || ""];
       vals.forEach((v, i) => {
         const c = row.getCell(i + 1);
         c.value = v;
@@ -3178,6 +3229,9 @@ const ParticipacoesApp = {
       const on = id ? this.painelCats.indexOf(id) >= 0 : !this.painelCats.length;
       return `<button type="button" class="part-soc-chip${on ? " is-on" : ""}" aria-pressed="${on}" title="${this.esc(rot)}${id ? " · clique para marcar ou desmarcar" : ""}" onclick="ParticipacoesApp.escolherPainelCat('${this.esc(id)}')">${id ? marca(on) : ""}<span>${id ? rotConta(rot) : this.esc(rot)}</span><b>${this.fmt(tot)}</b></button>`;
     };
+    // Meses desmarcados no pop-up "Mês a mês por SPE" ficam fora do Excel (vale até recarregar a página).
+    this.excelFora = this.excelFora || new Set();
+    const foraMeses = d.linhas.filter((x) => this.excelFora.has(x.k + "|" + x.m)).reduce((s, x) => { s.add(x.k + "|" + x.m); return s; }, new Set()).size;
     const opcoes = (atual) => this.JUSTIFICA.map((o) => `<option value="${o.id}" ${String(atual || "") === o.id ? "selected" : ""}>${o.label}</option>`).join("");
     const corpo = d.credores.map((c, ci) => {
       const p = this.painel[c.k] || {};
@@ -3298,7 +3352,7 @@ const ParticipacoesApp = {
       </div>` : ""}
       ${d.credores.length ? `
       <div class="part-soc-acoes">
-        <span>Marque uma ou mais SPEs e contas. O Excel sai com os credores e lançamentos da seleção e colunas para o sócio responder.</span>
+        <span>Marque uma ou mais SPEs e contas. O Excel sai com os credores e lançamentos da seleção e colunas para o sócio responder. Para tirar meses de um credor, clique no nome dele e desmarque no mês a mês${foraMeses ? ` (<strong>${foraMeses} mês(es) desmarcado(s)</strong>)` : ""}.</span>
         <button type="button" class="btn btn-excel" onclick="ParticipacoesApp.gerarExcelSocio()"><i data-lucide="download" style="width:14px;height:14px;"></i> Gerar Excel para o sócio</button>
       </div>` : ""}
       ${d.credores.length ? `
@@ -3329,10 +3383,22 @@ const ParticipacoesApp = {
       const meses = Array.from(new Set(linhas.map((x) => x.m))).sort();
       const soma = (m, e) => linhas.filter((x) => (!m || x.m === m) && (!e || x.emp === e)).reduce((s, x) => s + (Number(x.r.valor) || 0), 0);
       sub = "Mês a mês por SPE";
-      corpo = `<div class="part-catm-scroll"><table class="cc-table part-catm-tab" style="width:max(100%, ${110 + spes.length * 170 + 130}px);">
-        <colgroup><col style="width:110px">${spes.map(() => `<col style="width:170px">`).join("")}<col style="width:130px"></colgroup>
-        <thead><tr><th class="part-catm-fixa">Mês</th>${spes.map((e) => `<th class="is-right part-catm-spe" title="${this.esc(this.rotuloEmpresa(e))}">${this.esc(this.rotuloEmpresa(e))}</th>`).join("")}<th class="is-right">Total</th></tr></thead>
-        <tbody>${meses.map((m) => `<tr><td class="part-catm-fixa" title="${this.esc(this.periodLabel(m, m))}">${this.esc(this.mesCurto(m))}</td>${spes.map((e) => `<td class="is-right">${val(soma(m, e), `ParticipacoesApp.abrirCatDetalhe('celula', ${ci}, '${this.esc(e)}', '${m}')`)}</td>`).join("")}<td class="is-right"><strong>${this.fmt(soma(m, ""))}</strong></td></tr>`).join("")}</tbody>
+      // No Painel do sócio, caixa à esquerda de cada mês: escolhe o que sai no Excel (30/11/2026).
+      const noPainel = this.groupBy === "socio";
+      const fora = this.excelFora || new Set();
+      const mesOn = (m) => !fora.has(det.k + "|" + m);
+      const todosOn = meses.every(mesOn);
+      const caixa = (m) => noPainel
+        ? `<input type="checkbox" class="part-catm-xl" title="Sai no Excel para o sócio" ${mesOn(m) ? "checked" : ""} onchange="ParticipacoesApp.marcarExcelMes('${m}', this.checked)">` : "";
+      corpo = `${noPainel ? `<style>
+          .part-catm-xl{width:15px;height:15px;margin:0 8px 0 0;vertical-align:middle;cursor:pointer;accent-color:#1b8253;}
+          .part-catm-tab thead .part-catm-xl{accent-color:#fff;}
+          .part-catm-tab tr.is-fora-xl td{color:#94a3b8;}
+          .part-catm-tab tr.is-fora-xl .part-cat-val,.part-catm-tab tr.is-fora-xl strong{color:#94a3b8;}
+        </style>` : ""}<div class="part-catm-scroll"><table class="cc-table part-catm-tab" style="width:max(100%, ${(noPainel ? 132 : 110) + spes.length * 170 + 130}px);">
+        <colgroup><col style="width:${noPainel ? 132 : 110}px">${spes.map(() => `<col style="width:170px">`).join("")}<col style="width:130px"></colgroup>
+        <thead><tr><th class="part-catm-fixa">${noPainel ? `<input type="checkbox" class="part-catm-xl" title="Marcar ou desmarcar todos os meses para o Excel" ${todosOn ? "checked" : ""} onchange="ParticipacoesApp.marcarExcelMes('', this.checked)">` : ""}Mês</th>${spes.map((e) => `<th class="is-right part-catm-spe" title="${this.esc(this.rotuloEmpresa(e))}">${this.esc(this.rotuloEmpresa(e))}</th>`).join("")}<th class="is-right">Total</th></tr></thead>
+        <tbody>${meses.map((m) => `<tr${noPainel && !mesOn(m) ? ` class="is-fora-xl"` : ""}><td class="part-catm-fixa" title="${this.esc(this.periodLabel(m, m))}">${caixa(m)}${this.esc(this.mesCurto(m))}</td>${spes.map((e) => `<td class="is-right">${val(soma(m, e), `ParticipacoesApp.abrirCatDetalhe('celula', ${ci}, '${this.esc(e)}', '${m}')`)}</td>`).join("")}<td class="is-right"><strong>${this.fmt(soma(m, ""))}</strong></td></tr>`).join("")}</tbody>
         <tfoot><tr><td class="part-catm-fixa">Total</td>${spes.map((e) => `<td class="is-right">${val(soma("", e), `ParticipacoesApp.abrirCatDetalhe('spe', ${ci}, '${this.esc(e)}')`)}</td>`).join("")}<td class="is-right">${this.fmt(total)}</td></tr></tfoot>
       </table></div>`;
     } else {

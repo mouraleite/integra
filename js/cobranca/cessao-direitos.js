@@ -2964,7 +2964,15 @@ const CessaoPopup = {
       if (!nome && String(c.associacao_nome || "").trim()) nome = String(c.associacao_nome).trim();
     });
     const atual = custom[ccId] || custom[String(ccId)] || custom[dig] || {};
-    if (String(atual.tipo_cc || "") === "Loteamento Fechado") fechado = true;
+    // 01/12/2026: o tipo do próprio centro manda. O prefixo de 3 dígitos junta empreendimentos diferentes
+    // (14304 Morada dos Ipês II, aberto, pegava o 14305 Reserva dos Ipês, fechado) e gerava termo de adesão indevido.
+    // Os irmãos só valem quando o centro não tem tipo cadastrado.
+    const tipoProprio = String(atual.tipo_cc || "").trim();
+    if (tipoProprio) {
+      const proprioFechado = tipoProprio === "Loteamento Fechado";
+      const nomeProprio = String(atual.associacao_nome || "").trim();
+      return { fechado: proprioFechado, nome: proprioFechado ? (nomeProprio || nome) : "" };
+    }
     if (!nome && String(atual.associacao_nome || "").trim()) nome = String(atual.associacao_nome).trim();
     return { fechado: fechado, nome: nome };
   },

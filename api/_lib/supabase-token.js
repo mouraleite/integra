@@ -63,8 +63,14 @@ module.exports = async function handler(req, res) {
     const escolhido = lerCabecalho(req, "x-integra-usuario").toLowerCase().trim();
     usuario = lista.find((u) => u.email === acesso.email)
       || (lista.length === 1 ? lista[0] : lista.find((u) => escolhido && u.email === escolhido));
+    /* 30/11/2026: no login compartilhado, antes de a pessoa escolher "Quem está acessando?", o navegador ainda
+       não sabe quem é e precisa ler a lista de usuários para montar essa escolha. Antes a rota respondia 409,
+       a lista vinha vazia e os advogados (colenci@) viam "Seu e-mail não está cadastrado". Agora entra com o
+       primeiro cadastro ATIVO da conta; depois da escolha o navegador pede outro token com o escolhido. */
     if (!usuario && lista.length > 1) {
-      return responder(res, 409, { error: "Login compartilhado: informe o usuário em X-Integra-Usuario.", opcoes: lista.map((u) => u.email) });
+      usuario = lista
+        .filter((u) => String(u.status || "").toUpperCase() === "ATIVO")
+        .sort((a, b) => String(a.email || "").localeCompare(String(b.email || "")))[0];
     }
   } catch (e) {
     console.error("[supabase-token] erro ao ler usuarios: " + (e && e.message));

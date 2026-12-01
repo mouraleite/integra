@@ -87,6 +87,53 @@ async function gravarClientes(customers) {
     return gravados;
 }
 
+/* Varredura em partes (30/11/2026): as janelas acima só pegam cadastros dos últimos 60 dias e alterações dos
+   últimos dias. Quem ficou de fora antes (a base tinha 15.315 clientes com códigos até 16.226; a cliente
+   HEVELLYN DA SILVA OLIVEIRA não aparecia na busca) nunca entrava. A cada chamada, percorre um trecho da lista
+   inteira do Sienge (até ~30 s), grava só quem falta e guarda onde parou em configuracoes
+   "sync/sienge_customers_varredura"; ao chegar ao fim, recomeça do início. */
+async function varrerFaltantes(prazoMs) {
+    const { supabaseAdmin } = require('../../lib/supabase-admin');
+    const sb = supabaseAdmin();
+    const CHAVE = 'sync/sienge_customers_varredura';
+    const limit = 200;
+    let offset = 0;
+    try {
+        const r = await sb.from('configuracoes').select('valor').eq('chave', CHAVE).maybeSingle();
+        offset = Math.max(0, Number(r.data && r.data.valor && r.data.valor.offset) || 0);
+    } catch (e) { offset = 0; }
+    const inicio = offset;
+    let lidos = 0;
+    let gravados = 0;
+    let voltas = 0;
+    const limite = Date.now() + prazoMs;
+    while (Date.now() < limite) {
+        const data = await fetchFromSienge(`/customers?limit=${limit}&offset=${offset}`);
+        const results = data.results || [];
+        lidos += results.length;
+        const ids = results.map((c) => c && c.id).filter((id) => id != null && id !== '').map(String);
+        if (ids.length) {
+            const ja = await sb.from('sienge_customers').select('id').in('id', ids);
+            const existe = new Set(((ja && ja.data) || []).map((x) => String(x.id)));
+            const faltam = results.filter((c) => c && c.id != null && !existe.has(String(c.id)));
+            gravados += await gravarClientes(faltam);
+        }
+        offset += limit;
+        const total = data.resultSetMetadata && Number(data.resultSetMetadata.count);
+        if (!results.length || results.length < limit || (Number.isFinite(total) && offset >= total)) {
+            offset = 0;
+            voltas += 1;
+            break;
+        }
+    }
+    try {
+        await sb.from('configuracoes').upsert({ chave: CHAVE, valor: { offset, em: new Date().toISOString() } }, { onConflict: 'chave' });
+    } catch (e) {
+        console.warn('[SYNC] não gravou o ponto da varredura:', e.message);
+    }
+    return { de: inicio, ate: offset, lidos, gravados, completouVolta: voltas > 0 };
+}
+
 module.exports = async function handler(req, res) {
     try {
         const cadastros = janelaCadastros();
@@ -100,7 +147,15 @@ module.exports = async function handler(req, res) {
         const mudancas = await buscarTodos(`/customers?modifiedAfter=${alteracoes.startDate}&modifiedBefore=${alteracoes.endDate}`);
         const clientesAtualizados = await gravarClientes(mudancas);
 
-        const msg = `Sincronização concluída. Cadastros no período: ${novos.length}, gravados: ${clientesNovos}. Alterações: ${mudancas.length}, gravadas: ${clientesAtualizados}.`;
+        let varredura = null;
+        try {
+            varredura = await varrerFaltantes(25000);
+        } catch (e) {
+            console.warn('[SYNC] varredura de faltantes falhou:', e.message);
+        }
+
+        const msg = `Sincronização concluída. Cadastros no período: ${novos.length}, gravados: ${clientesNovos}. Alterações: ${mudancas.length}, gravadas: ${clientesAtualizados}.`
+            + (varredura ? ` Varredura: ${varredura.lidos} lidos (posição ${varredura.de} a ${varredura.ate}), ${varredura.gravados} que faltavam gravados.` : '');
         console.log(`[SYNC] ${msg}`);
 
         return res.status(200).json({
@@ -108,6 +163,7 @@ module.exports = async function handler(req, res) {
             message: msg,
             novos: clientesNovos,
             atualizados: clientesAtualizados,
+            varredura,
             periodoCadastros: cadastros,
             periodoAlteracoes: alteracoes
         });
