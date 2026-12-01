@@ -12445,7 +12445,8 @@ window.filaCustomerNameCellHtml = function(client) {
         <span style="font-size:0.65rem;font-weight:700;color:#105436;text-transform:none;">Cliente principal: ${mainName}</span>
         <span style="font-size:0.65rem;font-weight:700;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:2px 6px;width:fit-content;text-transform:none;">Pesquisado: ${window.escapeHtmlText(String(hit.searchedName || "").toUpperCase())} (cliente secundário${hit.searchedPct != null ? " · " + window.formatBuyerPct(hit.searchedPct) : ""})</span>
       </div>`;
-  return `<div class="pc-fila-nome" data-pc-cli="${window.escapeHtmlText(id)}">${nome}${tag}</div>`;
+  const incorp = typeof window.incorporacaoTagHtml === "function" ? window.incorporacaoTagHtml(client) : "";
+  return `<div class="pc-fila-nome" data-pc-cli="${window.escapeHtmlText(id)}">${nome}${incorp}${tag}</div>`;
 };
 
 window.buyerRoleLabel = function(p, currentCustomerId) {
@@ -33872,8 +33873,9 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
   const cacheKey = `${selectedOperator}_${dateKey}`;
   const unwrapQueueCache = (entry) => {
     if (!entry) return [];
-    if (Array.isArray(entry)) return entry;
-    return Array.isArray(entry.items) ? entry.items : [];
+    const itens = Array.isArray(entry) ? entry : (Array.isArray(entry.items) ? entry.items : []);
+    // A agenda já montada hoje também perde os títulos de incorporação.
+    return typeof window.tituloIncorporacao === "function" ? itens.filter(i => !window.tituloIncorporacao(i)) : itens;
   };
 
   const applyTouchedFilter = (queue) => {
@@ -34010,6 +34012,8 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
 
   let sourceList = (window.rawClientList && window.rawClientList.length) ? window.rawClientList : (window.clientList || []);
   let pool = sourceList.filter(item => opMatch(item.assignedOperator, selectedOperator));
+  // 01/12/2026: título de incorporação não entra na agenda do dia (não se cobra; a baixa segue normal).
+  if (typeof window.tituloIncorporacao === "function") pool = pool.filter(item => !window.tituloIncorporacao(item));
 
   pool = pool.filter(item => {
      let exclude = false;
@@ -40427,6 +40431,31 @@ window.incorporacaoUnitUsesNormalFlow = function(costCenterId, unitName, unitId)
     const exKey = window.normalizeIncorporacaoUnitKey(exName);
     return !!(exKey && unitKey && (unitKey === exKey || unitKey.includes(exKey) || exKey.includes(unitKey)));
   });
+};
+
+/* 01/12/2026: título de incorporação (centro de custo tipo Incorporação, fora dos lotes próprios de exceção).
+   Aparece na Fila de Cobrança com a etiqueta "Incorporação · não cobrar", não entra na fila do dia (agenda) e o
+   operador da cidade recebe aviso. A baixa do pagamento segue normal: nada aqui bloqueia o recebimento. */
+window.tituloIncorporacao = function(client) {
+  if (!client || typeof window.incorporacaoUnitUsesNormalFlow !== "function") return false;
+  const cc = client.costCenterId || client.idCCusto || "";
+  if (!cc) return false;
+  const unit = client.unitName || client.unidade || "";
+  const uid = client.siengeUnitId || client.unitId || "";
+  // Cache de 1 minuto: a fila chama isto em cada linha e o cadastro do centro vem do armazenamento local.
+  const agora = Date.now();
+  if (!window._incorpCache || agora - window._incorpCache.em > 60000) window._incorpCache = { em: agora, mapa: new Map() };
+  const k = String(cc) + "|" + unit + "|" + uid;
+  if (window._incorpCache.mapa.has(k)) return window._incorpCache.mapa.get(k);
+  let r = false;
+  try { r = !window.incorporacaoUnitUsesNormalFlow(cc, unit, uid); } catch (e) { r = false; }
+  window._incorpCache.mapa.set(k, r);
+  return r;
+};
+
+window.incorporacaoTagHtml = function(client) {
+  if (!window.tituloIncorporacao(client)) return "";
+  return `<span style="display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:1px 7px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:0.62rem;font-weight:800;vertical-align:1px;text-transform:none;" title="Título de incorporação: não cobrar. Não entra na agenda do dia; a baixa do pagamento acontece normalmente.">Incorporação · não cobrar</span>`;
 };
 
 window.nexHasLetter = function(customerId, saleId) {
