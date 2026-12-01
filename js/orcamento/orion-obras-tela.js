@@ -58,7 +58,7 @@
     kpi(r, v, cls) { return `<div class="oac-kpi"><div class="r">${r}</div><div class="v ${cls || ""}">${v}</div></div>`; },
     badge(cat) { const s = cat === "Land Bank" ? "background:#fef3c7;color:#b45309" : cat === "Em Andamento" ? "background:#dbeafe;color:#1d4ed8" : "background:#e7f6ee;color:#105436"; return `<span class="oac-badge" style="${s}">${this.esc(cat)}</span>`; },
     ultimaLeitura() { let m = null; Object.values(this.cache || {}).forEach((c) => { if (c && c.em && (!m || c.em > m)) m = c.em; }); return m; },
-    irEmpreendimentos() { const l = this.filtrada(); if (l.length) this.abrir(l[0].id); },
+    irEmpreendimentos() { const l = this.filtrada().slice().sort((x, y) => String(x.nome || "").localeCompare(String(y.nome || ""), "pt-BR", { sensitivity: "base" })); if (l.length) this.abrir(l[0].id); },
 
     filtrada() {
       return this.linhasLista().filter((r) => (!this.filtroEmp.length || this.filtroEmp.indexOf(r.nome) >= 0) && (!this.filtroCats.length || this.filtroCats.indexOf(r.categoria) >= 0) && (!this.filtroSts.length || this.filtroSts.indexOf(r.status) >= 0));
@@ -89,7 +89,7 @@
       const vgvMl = f.reduce((s, r) => s + (fi(r) && fi(r).vgv_liquido_ml != null ? fi(r).vgv_liquido_ml : 0), 0);
       const avaliadas = f.filter((r) => fi(r) && fi(r).avaliacao);
       const cont = (a) => avaliadas.filter((r) => fi(r).avaliacao.avaliacao === a).length;
-      const uniq = (fn) => [...new Set(todas.map(fn).filter(Boolean))].sort();
+      const uniq = (fn) => [...new Set(todas.map(fn).filter(Boolean))].sort((x, y) => String(x).localeCompare(String(y), "pt-BR", { sensitivity: "base" }));
       const filtro = (id, label, lista, sel, aberto, busca) => window.MlEmpresaFilter ? MlEmpresaFilter.html({ id, label, items: lista.map((n) => ({ id: n, label: n })), selectedIds: sel, open: aberto, query: busca, emptyMeansAll: true }) : "";
       const ult = this.ultimaLeitura();
       const n = f.length;
@@ -216,7 +216,7 @@
       const item = lista.find((r) => r.id === this.aberto);
       if (!item) return `<div style="padding:20px">Empreendimento não encontrado. <button type="button" class="btn btn-secondary" onclick="OrionObrasApp.voltar()">Voltar</button></div>`;
       const ehObra = item.tipo === "obra";
-      const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-sel", label: "Selecione o empreendimento", items: lista.map((r) => ({ id: r.id, label: r.nome })), selectedId: item.id, largura: "340px", semId: true, placeholder: "Digite o nome ou escolha na lista..." })
+      const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-sel", label: "Selecione o empreendimento", items: lista.slice().sort((x, y) => String(x.nome || "").localeCompare(String(y.nome || ""), "pt-BR", { sensitivity: "base" })).map((r) => ({ id: r.id, label: r.nome })), selectedId: item.id, largura: "340px", semId: true, placeholder: "Digite o nome ou escolha na lista..." })
         : `<div><label class="ml-emp-filter-label">Selecione o empreendimento</label><select class="idx-select" style="height:40px;min-width:320px" onchange="OrionObrasApp.abrir(this.value)">${lista.map((r) => `<option value="${this.esc(r.id)}" ${r.id === item.id ? "selected" : ""}>${this.esc(r.nome)}</option>`).join("")}</select></div>`;
       const barra = `<div class="oac-nao-imprime">${window.OrionFiltros.grade([{ campos: [
           `<div class="ofg-f ofg-span2">${sel}</div>`,
