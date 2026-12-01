@@ -3056,7 +3056,8 @@ const ParticipacoesApp = {
     ws.getCell("A3").value = "Cada credor abre por empresa e por mês (botões + / − à esquerda). O detalhe é o texto do relatório da Ellenco. Preencha a coluna amarela \"Considerações do sócio\".";
     ws.getCell("A2").font = { name: "Arial", size: 9, color: { argb: "FF475569" } };
     ws.getCell("A3").font = { name: "Arial", size: 9, color: { argb: "FF9A3412" }, italic: true };
-    ["A1", "A2", "A3"].forEach((c) => { ws.getCell(c).alignment = { vertical: "middle", indent: 4 }; });
+    // Recuo 6: o texto começa depois do logo (com 4 ficava atrás dele).
+    ["A1", "A2", "A3"].forEach((c) => { ws.getCell(c).alignment = { vertical: "middle", indent: 6 }; });
     const cab = ["Credor / Empresa / Mês", "Valor", "Detalhe (relatório Ellenco)", "Considerações do sócio"];
     const hRow = ws.getRow(6);
     cab.forEach((t, i) => {
@@ -3072,7 +3073,8 @@ const ParticipacoesApp = {
     const mesRot = (m) => { const t = this.periodLabel(m, m || "Sem período"); return t.charAt(0).toUpperCase() + t.slice(1); };
     const fmtBr = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
-    const FUNDO = ["FFE7F6EE", "FFF7FAF8", null];
+    // 01/12/2026: linha do credor em verde forte com texto branco, para destacar do nível da SPE.
+    const FUNDO = ["FF1B8253", "FFF7FAF8", null];
     let r = 7;
     const totSpe = spes.map(() => 0);
     let totGeral = 0;
@@ -3085,7 +3087,7 @@ const ParticipacoesApp = {
         c.value = v;
         const num = i >= 1 && i + 1 <= colAcum;
         const socio = i + 1 === colSocio;
-        c.font = { name: "Arial", size: 9, bold: nivel === 0 || (nivel === 1 && i === 0), color: { argb: nivel === 2 && i === 0 ? "FF475569" : "FF1C2E24" } };
+        c.font = { name: "Arial", size: nivel === 0 ? 10 : 9, bold: nivel === 0 || (nivel === 1 && i === 0), color: { argb: nivel === 0 && i + 1 !== colSocio ? "FFFFFFFF" : (nivel === 2 && i === 0 ? "FF475569" : "FF1C2E24") } };
         c.alignment = { vertical: "top", horizontal: num ? "right" : "left", wrapText: !num, indent: i === 0 ? nivel * 2 : 0 };
         if (num) c.numFmt = moeda;
         if (socio) {
