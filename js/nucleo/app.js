@@ -61871,14 +61871,15 @@ window.gerarMapaZeropaidPDF = async function() {
                 return true;
             };
             try {
-                canvas = await comPrazo(html2canvas(el, { scale: 1.5, useCORS: true, backgroundColor: "#ffffff", logging: false, imageTimeout: 4000, ignoreElements: soOQuadro }), 20000);
+                // 01/12/2026: 2,5× (era 1,5×) para o texto sair nítido no PDF; prazo maior para a página mais pesada.
+                canvas = await comPrazo(html2canvas(el, { scale: 2.5, useCORS: true, backgroundColor: "#ffffff", logging: false, imageTimeout: 4000, ignoreElements: soOQuadro }), 40000);
             } finally {
                 if (liberouFonte) {
                     try { delete fonts.ready; } catch (e) {}
                 }
                 if (el.parentNode) document.body.removeChild(el);
             }
-            const imgData = canvas.toDataURL("image/jpeg", 0.92);
+            const imgData = canvas.toDataURL("image/jpeg", 0.96);
             const props = pdf.getImageProperties(imgData);
             const ratio = props.width / props.height;
             let w = pdfWidth;
@@ -62170,7 +62171,7 @@ window.gerarMapaZeropaidPDF = async function() {
             pag2.innerHTML = `
                 ${faixaTopo("Expectativa de cancelamento · início de contratos", `${operadorTxt} · Posição em ${nowLabel} · Todos os títulos de 0% pago e entrada Webro · cancelamento por distrato (NEX) ou por suspensão (cláusula suspensiva)`)}
                 <div style="display:flex;gap:10px;flex-shrink:0;margin-bottom:10px;">
-                    ${cartao("Previstos para cancelar", prev, `de ${g.titulos.length} títulos de início de contrato${g.nSubj ? ` · ${g.nSubj} sub judice fora` : ""}`)}
+                    ${cartao("Títulos em atraso", g.titulos.length, `início de contrato (0% pago e entrada Webro) · ${prev} com previsão de cancelamento${g.nSubj ? ` · ${g.nSubj} sub judice fora` : ""}`)}
                     ${cartao("Por distrato (NEX)", g.nDist, `${g.nEntregue} com NEX entregue · ${g.nEnviada} enviada · ${g.nSemNex} ainda sem NEX`, C_HEAD, "#f6fbf8")}
                     ${cartao("Por suspensão (cláusula)", g.nSusp, `${g.nSuspJa} já podem ser suspensos`, "#c2410c", "#fff7ed")}
                     ${cartao("Em até 30 dias", em30, `${g.nVencido} já com prazo vencido`, "#b91c1c", "#fef2f2")}
