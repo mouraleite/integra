@@ -271,9 +271,24 @@ const FinanciamentoApp = {
     return opcoes.join("");
   },
 
+  /** Data em que o processo terminou: a última etapa concluída (ou a data de conclusão gravada). */
+  dataFimDashboard(proc) {
+    if (!proc) return "";
+    const gravada = String(proc.concluidoEm || proc.completedAt || proc.finishedAt || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(gravada)) return gravada;
+    const datas = Object.values(proc.done || {}).map((data) => String(data || "").slice(0, 10))
+      .filter((data) => /^\d{4}-\d{2}-\d{2}$/.test(data)).sort();
+    return datas[datas.length - 1] || String(proc.updatedAt || "").slice(0, 10) || this.dataInicioDashboard(proc);
+  },
+
   dadosDashboard(periodo) {
-    const abertosRows = this.listOpenProcesses().filter(({ proc }) => this.dataInicioDashboard(proc).slice(0, 7) === periodo);
-    const concluidosRows = this.listCompletedProcesses().filter(({ proc }) => this.dataInicioDashboard(proc).slice(0, 7) === periodo);
+    // 01/12/2026: "Em andamento" é a carteira aberta até o fim do mês escolhido (não só o que entrou no mês);
+    // "Concluídos" são os que terminaram no mês. Antes, em dezembro, o painel zerava porque nada tinha entrado.
+    const abertosRows = this.listOpenProcesses().filter(({ proc }) => {
+      const ini = this.dataInicioDashboard(proc).slice(0, 7);
+      return !ini || ini <= periodo;
+    });
+    const concluidosRows = this.listCompletedProcesses().filter(({ proc }) => this.dataFimDashboard(proc).slice(0, 7) === periodo);
     const abertos = abertosRows.map((row) => row.proc);
     const concluidos = concluidosRows.map((row) => row.proc);
     const processos = abertos.concat(concluidos);

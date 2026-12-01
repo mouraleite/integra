@@ -23137,7 +23137,20 @@ function calculateRenegotiation() {
   const instQty = cenario === "diluir" ? futurasDestino.length : (Number(qtySelect.value) || 1);
 
   const debtBills = selectedBills;
-  const sinalValue = isCartao ? 0 : sinalValorInformado;
+  // 01/12/2026: com a proposta restaurada, o sinal é o da proposta, já pago (não um sinal novo pela alçada de hoje).
+  const congPrev = window._renegPropostaCongelada;
+  const congAtiva = !!(congPrev && !isCartao && congPrev.cenario === cenario && Number(congPrev.instQty) === Number(instQty)
+    && Number(congPrev.installmentValue) > 0 && Number(congPrev.sinalValue) > 0);
+  const sinalValue = isCartao ? 0 : (congAtiva ? Math.round(Number(congPrev.sinalValue) * 100) / 100 : sinalValorInformado);
+  const sinalPagoAchado = congAtiva ? renegDescobrirSinalPago() : null;
+  if (congAtiva) {
+    const faixaSinal = document.getElementById("reneg-sinal-faixa");
+    if (faixaSinal) {
+      faixaSinal.textContent = "Sinal da proposta de " + renegIsoBr(String(congPrev.createdAt || "").slice(0, 10)) + ", já pago"
+        + (sinalPagoAchado ? " em " + renegIsoBr(sinalPagoAchado.data) : "") + ". Não há sinal novo.";
+      faixaSinal.style.color = "#105436";
+    }
+  }
   const abatimentoSinal = isCartao ? null : renegExplicarAbatimentoSinal(sinalValue);
   let principal = 0;
   let updatedTotal = 0;
@@ -23404,7 +23417,10 @@ function calculateRenegotiation() {
       rowNum++;
       const sinalDateDisplay = abatimentoSinal
         ? abatimentoSinal.dataBr
-        : (sinalDueStr ? new Date(sinalDueStr + 'T12:00:00').toLocaleDateString('pt-BR') : '–');
+        : (congAtiva && sinalPagoAchado
+          ? renegIsoBr(sinalPagoAchado.data)
+          : (sinalDueStr ? new Date(sinalDueStr + 'T12:00:00').toLocaleDateString('pt-BR') : '–'));
+      const sinalTag = (abatimentoSinal || congAtiva) ? "SINAL PAGO" : "SINAL";
       greenTotalParcelas++;
       greenTotalPagar += sinalValue;
       greenLastDate = sinalDateDisplay;
@@ -23413,7 +23429,7 @@ function calculateRenegotiation() {
       tr.innerHTML = diluirCols
         ? `
         <td style="padding:5px 8px; font-weight:700;">${rowNum}</td>
-        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">SINAL</span></td>
+        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">${sinalTag}</span></td>
         <td style="padding:5px 8px;">${sinalDateDisplay}</td>
         <td style="padding:5px 8px; text-align:right; color:var(--color-text-muted);">—</td>
         <td style="padding:5px 8px; text-align:right; color:var(--color-text-muted);">—</td>
@@ -23421,7 +23437,7 @@ function calculateRenegotiation() {
       `
         : `
         <td style="padding:5px 8px; font-weight:700;">${rowNum}</td>
-        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">SINAL</span></td>
+        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">${sinalTag}</span></td>
         <td style="padding:5px 8px;">${sinalDateDisplay}</td>
         <td style="padding:5px 8px; text-align:right; font-weight:700; color:var(--color-primary);">${fmt(sinalValue)}</td>
       `;
@@ -23630,7 +23646,7 @@ function calculateRenegotiation() {
       greenSinalLabelEl.textContent = abatimentoSinal
         ? `1 Sinal pago em ${abatimentoSinal.dataBr}`
         : (congelada
-          ? `1 Sinal pago (proposta de ${renegIsoBr(String(congelada.createdAt || "").slice(0, 10))})`
+          ? `1 Sinal pago${sinalPagoAchado ? " em " + renegIsoBr(sinalPagoAchado.data) : ""} (proposta de ${renegIsoBr(String(congelada.createdAt || "").slice(0, 10))})`
           : `1 Sinal em ${new Date(sinalDueStr + "T12:00:00").toLocaleDateString("pt-BR")}`);
     }
     if (greenAcordoLabelEl) greenAcordoLabelEl.textContent = periodo(diluidasResumo, nome);
@@ -23654,7 +23670,9 @@ function calculateRenegotiation() {
     grossDebt,
     sinalValue,
     sinalPct,
-    sinalDueStr,
+    // Proposta restaurada: a data do sinal é a do pagamento (não um vencimento novo).
+    sinalDueStr: (congAtiva && sinalPagoAchado) ? sinalPagoAchado.data : sinalDueStr,
+    sinalJaPago: !!(abatimentoSinal || congAtiva),
     newDebtBalance: grossDebt,
     instQty,
     installmentValue,
@@ -25711,26 +25729,45 @@ async function renegTermoPdfSelecionavel(titulo, texto, testemunhas) {
     pdf.text(doc.data, 105, y, { align: "center" });
     y += 12;
   }
+  // 01/12/2026: nomes lado a lado só quando cabem na faixa de cada um; senão, um embaixo do outro, cada um com
+  // a sua linha (antes os nomes longos dos credores se sobrepunham).
   grupos.forEach(function(g) {
-    cabe(22);
-    const varios = g.nomes.length > 1;
-    const linhaW = varios ? 150 : 92;
-    const x0 = (210 - linhaW) / 2;
     pdf.setDrawColor(17, 17, 17);
     pdf.setLineWidth(0.25);
-    pdf.line(x0, y, x0 + linhaW, y);
-    y += 5;
     pdf.setFont("times", "bold");
     pdf.setFontSize(11);
-    if (varios) {
-      const faixa = linhaW / g.nomes.length;
+    const n = g.nomes.length;
+    const larguraLado = 150;
+    const faixa = larguraLado / Math.max(1, n);
+    const ladoALado = n > 1 && g.nomes.every(function(nome) { return pdf.getTextWidth(nome) <= faixa - 6; });
+    if (ladoALado) {
+      cabe(22);
+      const x0 = (210 - larguraLado) / 2;
+      g.nomes.forEach(function(nome, i) {
+        pdf.line(x0 + faixa * i + 3, y, x0 + faixa * (i + 1) - 3, y);
+      });
+      y += 5;
       g.nomes.forEach(function(nome, i) {
         pdf.text(nome, x0 + faixa * i + faixa / 2, y, { align: "center" });
       });
+      y += 5;
     } else {
-      pdf.text(g.nomes[0], 105, y, { align: "center" });
+      g.nomes.forEach(function(nome, i) {
+        const linhasNome = pdf.splitTextToSize(String(nome || ""), largura);
+        cabe(12 + linhasNome.length * 5 + (i === n - 1 ? 5 : 0));
+        const maior = linhasNome.reduce(function(m, l) { return Math.max(m, pdf.getTextWidth(l)); }, 0);
+        const linhaW = Math.min(largura, Math.max(92, maior + 10));
+        const x0 = (210 - linhaW) / 2;
+        pdf.line(x0, y, x0 + linhaW, y);
+        y += 5;
+        pdf.setFont("times", "bold");
+        linhasNome.forEach(function(l) {
+          pdf.text(l, 105, y, { align: "center" });
+          y += 5;
+        });
+        if (i < n - 1) y += 9;
+      });
     }
-    y += 5;
     pdf.setFont("times", "italic");
     pdf.text(g.role, 105, y, { align: "center" });
     y += 14;
