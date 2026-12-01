@@ -3056,8 +3056,8 @@ const ParticipacoesApp = {
     ws.getCell("A3").value = "Cada credor abre por empresa e por mês (botões + / − à esquerda). O detalhe é o texto do relatório da Ellenco. Preencha a coluna amarela \"Considerações do sócio\".";
     ws.getCell("A2").font = { name: "Arial", size: 9, color: { argb: "FF475569" } };
     ws.getCell("A3").font = { name: "Arial", size: 9, color: { argb: "FF9A3412" }, italic: true };
-    // Recuo 6: o texto começa depois do logo (com 4 ficava atrás dele).
-    ["A1", "A2", "A3"].forEach((c) => { ws.getCell(c).alignment = { vertical: "middle", indent: 6 }; });
+    // Recuo 14: o texto começa depois do logo (no Excel o logo ocupa ~110 px; com 4 e 6 o texto ficava atrás dele).
+    ["A1", "A2", "A3"].forEach((c) => { ws.getCell(c).alignment = { vertical: "middle", indent: 14 }; });
     const cab = ["Credor / Empresa / Mês", "Valor", "Detalhe (relatório Ellenco)", "Considerações do sócio"];
     const hRow = ws.getRow(6);
     cab.forEach((t, i) => {
