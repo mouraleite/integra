@@ -690,7 +690,21 @@ const PlanoFinanceiroApp = {
     if (icon) icon.style.animation = 'spin 0.8s linear infinite';
 
     try {
-      this.categories = await SiengeApiService.getPaymentCategories();
+      // 01/12/2026: aberta pelo aviso de contas pendentes, a tela às vezes recebia o catálogo vazio do Sienge e mostrava
+      // todas as contas como "Conta não encontrada". Reaproveita o catálogo já lido pelo Fluxo de caixa e tenta de novo.
+      let cats = [];
+      for (let tentativa = 0; tentativa < 3 && !cats.length; tentativa++) {
+        if (tentativa) await new Promise((r) => setTimeout(r, 1500 * tentativa));
+        try { cats = (await SiengeApiService.getPaymentCategories()) || []; } catch (e) { cats = []; }
+        if (!cats.length && window.FluxoCaixaApp && Array.isArray(FluxoCaixaApp.categories) && FluxoCaixaApp.categories.length) {
+          cats = FluxoCaixaApp.categories.slice();
+        }
+      }
+      if (!cats.length) {
+        if (window.showToast) window.showToast("Não consegui ler o plano financeiro do Sienge. Clique em atualizar daqui a pouco.", "warning");
+        return;
+      }
+      this.categories = cats;
       this.categories.forEach(c => {
         c.name = c.name || c.description || c.financialCategoryName || '';
         c.tpConta = c.tpConta || c.type || c.financialCategoryType || '';
