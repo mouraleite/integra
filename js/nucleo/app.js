@@ -44365,8 +44365,9 @@ window.saveRulesConfig = function(scope) {
       // Confere na nuvem se cada cidade com operador escolhido aqui ficou gravada igual.
       const conferirNuvem = async () => {
           if (!window.DadosNucleo || typeof window.DadosNucleo.lerConfiguracao !== "function") return [];
+          // lerConfiguracao (pública) já devolve o valor, sem o envelope {valor} (01/12/2026: lia r.valor e dava tudo como faltando).
           const r = await window.DadosNucleo.lerConfiguracao("crm_moura_rules");
-          let nuvem = r && r.valor;
+          let nuvem = r;
           if (typeof nuvem === "string") { try { nuvem = JSON.parse(nuvem); } catch (e) { nuvem = {}; } }
           nuvem = nuvem || {};
           const local = AppState.rules || {};
