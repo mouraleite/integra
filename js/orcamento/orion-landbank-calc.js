@@ -1,6 +1,7 @@
 /* Órion (transição) › Ficha do Land Bank — os mesmos campos e a mesma avaliação da aba FICHA do PAINEL_LANDBANK
  * (Controladoria), calculados a partir da viabilidade gravada no Integra. Nada é estimado:
  *  - operacionais e financeiros vêm dos dados da viabilidade e do motor (orion-viabilidade-calc.js), empreendimento 100%;
+ *    "part_ml" é a participação do empreendedor (aba Permutas); a fatia só da ML dentro dele depende da abertura de parceiros;
  *  - a DRE, a TIR, o VPL e o payback "dos sócios" vêm da visão Empreendedor do motor e só aparecem quando o rateio
  *    da viabilidade foi configurado (aba Permutas); sem ele a ficha mostra "rateio não configurado";
  *  - pontos de atenção, avaliação e alertas seguem os critérios cadastrados (Premissas da viabilidade › Critérios

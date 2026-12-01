@@ -114,7 +114,7 @@
           ${linha("Registro", F((x) => this.mesAno(x.registro)))}${linha("Início de obras", F((x) => this.mesAno(x.inicio_obras)))}${linha("Lançamento", F((x) => this.mesAno(x.lancamento)))}${linha("Ano de lançamento", F((x) => (x.ano_lancamento || traco)))}
           ${sec("Financeiros (R$)")}
           ${linha("VGV bruto", (r) => semCalc(r) || (fi(r) ? `<b>${this.R$(fi(r).vgv_bruto)}</b>` : `<b>${this.R$(k(r).vgv_total)}</b>`))}${linha("VGV líquido (sem comissão)", F((x) => R(x.vgv_liquido)))}
-          ${linha("Participação ML", F((x) => Pc(x.part_ml)))}${linha("VGV líquido ML", F((x) => R(x.vgv_liquido_ml)))}${linha("Custo de obra", F((x) => R(x.custo_obra)))}${linha("Obra / VGV bruto", F((x) => Pc(x.obra_vgv)))}
+          ${linha("Participação do empreendedor", F((x) => Pc(x.part_ml)))}${linha("VGV líquido do empreendedor", F((x) => R(x.vgv_liquido_ml)))}${linha("Custo de obra", F((x) => R(x.custo_obra)))}${linha("Obra / VGV bruto", F((x) => Pc(x.obra_vgv)))}
           ${linha("Vendas acumuladas", (r) => semCalc(r) || this.R$(k(r).vendas_acumuladas))}${linha("% Vendido", (r) => semCalc(r) || `<b>${this.P(k(r).perc_vendido)}</b>`)}
           ${linha("Exposição máxima de caixa", (r) => semCalc(r) || `<span style="color:#b91c1c">${this.R$(fi(r) && fi(r).exposicao != null ? fi(r).exposicao : k(r).exposicao_max_caixa)}</span>`)}
           ${linha("Data do payback (sócios)", So((s) => this.mesAno(s.data_payback)))}${linha("Payback após o lançamento (meses, sócios)", So((s) => Nu(s.payback_apos_lancamento)))}
@@ -133,7 +133,7 @@
           ${linha("Alertas", (r) => { const a = av(r); return typeof a === "string" ? a : `<span style="font-size:0.75rem;white-space:normal">${this.esc(a.alertas) || traco}</span>`; })}
         </tbody></table></div>` : `<div style="padding:30px;text-align:center;color:#64748b">${(this.obras || []).length ? "Nenhum projeto encontrado." : "Nenhuma obra acompanhada. Faça a carga do Órion (parte 5: obras do acompanhamento)."}</div>`;
       return `<div class="oac-kpis oac-kpis8">
-          ${this.kpi("Empreendimentos", n)}${this.kpi("Lotes", this.N(lotes))}${this.kpi("VGV bruto", this.Mi(vgv))}${this.kpi("VGV líq. ML", this.Mi(vgvMl))}
+          ${this.kpi("Empreendimentos", n)}${this.kpi("Lotes", this.N(lotes))}${this.kpi("VGV bruto", this.Mi(vgv))}${this.kpi("VGV líq. empreendedor", this.Mi(vgvMl))}
           ${this.kpi("Vendas (Acum.)", this.Mi(vend))}${this.kpi("% Vendido (VGV)", this.P(vgv > 0 ? (vend / vgv) * 100 : 0), "pos")}
           ${this.kpi("Em atenção", avaliadas.length ? cont("Atenção") : "—")}${this.kpi("Ruins", avaliadas.length ? cont("Ruim") : "—", avaliadas.length && cont("Ruim") ? "neg" : "")}</div>
         <div class="oac-card"><div style="padding:14px 16px;border-bottom:1px solid #e7f0ea" class="oac-nao-imprime">${window.OrionFiltros.grade([{ titulo: "Filtros", campos: [
