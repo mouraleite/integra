@@ -23692,6 +23692,17 @@ function calculateRenegotiation() {
       dataBr: abatimentoSinal.dataBr,
       texto: abatimentoSinal.texto,
       linhas: abatimentoSinal.linhas
+    } : null,
+    // Parcelas do contrato que recebem o acréscimo (somar/diluir), para o termo e a conferência com a proposta.
+    somadas: diluidasResumo.map((d) => ({ data: d.data, original: d.original, total: d.total })),
+    propostaRestaurada: congAtiva ? {
+      id: congPrev.id || "",
+      criadaEm: String(congPrev.createdAt || "").slice(0, 10),
+      sinal: Number(congPrev.sinalValue) || 0,
+      sinalPagoEm: sinalPagoAchado ? sinalPagoAchado.data : "",
+      cenario: congPrev.cenario,
+      instQty: Number(congPrev.instQty) || 0,
+      installmentValue: Number(congPrev.installmentValue) || 0
     } : null
   };
   window._renegSinalJaPago = !!abatimentoSinal;
@@ -24292,6 +24303,15 @@ function renegMontarAvisoProposta(p, pago) {
       + "Saldo do acordo: " + (Number(p.instQty) || 0) + "× de " + fmtR(p.installmentValue) + " " + forma + desde + cada + ". "
       + "O termo de confissão segue o que foi combinado com o cliente."
       + (p.status === "concluida" && p.concluidaEm ? " Termo já gerado em " + renegIsoBr(String(p.concluidaEm).slice(0, 10)) + "; se gerar de novo, sai igual." : "");
+    const conf = p.termoConferencia || (p.extra && p.extra.termoConferencia);
+    if (conf && Array.isArray(conf.itens)) {
+      const linhas = conf.itens.map(function(i) {
+        return (i.ok ? "&#10003; " : "&#9888; ") + i.campo + ": " + i.termo + (i.ok ? "" : " (proposta: " + i.proposta + ")");
+      }).join(" · ");
+      box.innerHTML += '<div style="margin-top:6px;font-size:0.92em;color:' + (conf.ok ? "#105436" : "#b45309") + ';"><strong>'
+        + (conf.ok ? "Termo conferido com a proposta" : "Termo diferente da proposta") + " em " + renegIsoBr(String(conf.em || "").slice(0, 10))
+        + ":</strong> " + linhas + "</div>";
+    }
   } else {
     box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
   }
@@ -24397,10 +24417,14 @@ async function renegConcluirProposta() {
   p.status = "concluida";
   p.sinalPago = true;
   p.concluidaEm = new Date().toISOString();
+  // Conferência termo x proposta fica gravada na proposta (aparece no aviso da renegociação).
+  const conf = window._renegConferenciaTermo || null;
+  window._renegConferenciaTermo = null;
+  if (conf) p.termoConferencia = conf;
   if (tabReneg) {
-    await tabReneg.gravar(p.id, {
-      status: "concluida", sinalPago: true, concluidaEm: p.concluidaEm
-    }, { merge: true });
+    const patch = { status: "concluida", sinalPago: true, concluidaEm: p.concluidaEm };
+    if (conf) patch.termoConferencia = conf;
+    await tabReneg.gravar(p.id, patch, { merge: true });
   }
 }
 
@@ -25641,6 +25665,47 @@ async function renegLogoTermo() {
   }
 }
 
+/* 01/12/2026: frase da cláusula 3ª sobre o sinal. Com a proposta restaurada, diz que o sinal da proposta já foi
+   pago e explica a composição de cada parcela somada (original + acréscimo), para o termo bater com a proposta. */
+function renegFraseSinalTermo(results) {
+  if (!results) return "";
+  if (results.abatimentoSinal && results.abatimentoSinal.texto) return results.abatimentoSinal.texto;
+  const pr = results.propostaRestaurada;
+  if (!pr) return "";
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  let s = "O sinal de " + brl(pr.sinal) + ", previsto na proposta de acordo de " + renegIsoBr(pr.criadaEm) + ", foi pago"
+    + (pr.sinalPagoEm ? " em " + renegIsoBr(pr.sinalPagoEm) : "") + " e não integra o valor confessado.";
+  const somadas = Array.isArray(results.somadas) ? results.somadas : [];
+  if ((results.cenario === "somar" || results.cenario === "diluir") && somadas.length) {
+    const datas = somadas.map((d) => d.data).filter(Boolean);
+    const lista = datas.length > 1 ? datas.slice(0, -1).join(", ") + " e " + datas[datas.length - 1] : (datas[0] || "");
+    const orig = somadas[0] ? somadas[0].original : 0;
+    s += " O acordo de " + somadas.length + " parcela(s) de " + brl(results.installmentValue) + " é "
+      + (results.cenario === "somar" ? "somado" : "diluído") + " às parcelas do contrato com vencimento em " + lista
+      + ", que passam a ser de " + brl(orig) + " + " + brl(results.installmentValue) + " = " + brl((Number(orig) || 0) + (Number(results.installmentValue) || 0)) + " cada.";
+  }
+  return s;
+}
+
+/** Confere o termo com a proposta restaurada: forma, sinal, número e valor das parcelas e o 1º vencimento. */
+function renegConferirTermoComProposta(results, proposta) {
+  if (!results || !proposta) return null;
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const conds = (proposta.reparcelamento && Array.isArray(proposta.reparcelamento.paymentConditions)) ? proposta.reparcelamento.paymentConditions : [];
+  const a1 = conds.find((c) => c && c.conditionTypeId === "A1");
+  const primeiraProp = a1 && a1.firstPayment ? renegIsoBr(a1.firstPayment) : "";
+  const primeiraTermo = (results.somadas && results.somadas[0] && results.somadas[0].data) || "";
+  const igualV = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 0.02;
+  const itens = [
+    { campo: "Forma", proposta: proposta.cenario || "", termo: results.cenario || "", ok: proposta.cenario === results.cenario },
+    { campo: "Sinal", proposta: brl(proposta.sinalValue), termo: brl(results.sinalValue), ok: igualV(proposta.sinalValue, results.sinalValue) },
+    { campo: "Nº de parcelas", proposta: String(proposta.instQty || ""), termo: String(results.instQty || ""), ok: Number(proposta.instQty) === Number(results.instQty) },
+    { campo: "Valor de cada parcela do acordo", proposta: brl(proposta.installmentValue), termo: brl(results.installmentValue), ok: igualV(proposta.installmentValue, results.installmentValue) }
+  ];
+  if (primeiraProp && primeiraTermo) itens.push({ campo: "1º vencimento", proposta: primeiraProp, termo: primeiraTermo, ok: primeiraProp === primeiraTermo });
+  return { ok: itens.every((i) => i.ok), em: new Date().toISOString(), itens: itens };
+}
+
 async function renegTermoPdfSelecionavel(titulo, texto, testemunhas) {
   if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("Gerador de PDF indisponível.");
   const { jsPDF } = window.jspdf;
@@ -25853,9 +25918,19 @@ function generateAgreementPDF() {
     window.atualizarBotaoReneg();
     return;
   }
+  // 01/12/2026: antes do termo, confere com a proposta (forma, sinal, parcelas, valor, 1º vencimento).
+  const conferencia = proposta && window.renegPropostaVale(proposta) ? renegConferirTermoComProposta(results, proposta) : null;
+  if (conferencia && !conferencia.ok) {
+    const difs = conferencia.itens.filter((i) => !i.ok).map((i) => "• " + i.campo + ": proposta " + i.proposta + " · termo " + i.termo).join("\n");
+    const msg = "O termo não está igual à proposta de " + renegIsoBr(String(proposta.createdAt || "").slice(0, 10)) + ":\n\n" + difs
+      + "\n\nPara seguir a proposta, escolha \"Proposta restaurada\" na forma de pagamento. Gerar assim mesmo?";
+    const seguir = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+    if (!seguir) return;
+  }
   const testemunhas = await renegPedirTestemunhas();
   if (!testemunhas) return;
   window._renegTestemunhasDoc = testemunhas;
+  window._renegConferenciaTermo = conferencia;
   if (typeof window.enrichCustomerForLegalDocs === "function" && g_renegCustomer) {
     g_renegCustomer = await window.enrichCustomerForLegalDocs(g_renegCustomer);
   }
@@ -25905,7 +25980,7 @@ function generateAgreementPDF() {
       .replace(/presente confiss[aã]o/gi, "presente proposta")
       .replace(/objeto da presente confiss[aã]o/gi, "objeto da presente proposta");
   }
-  const fraseAbatimento = (results.abatimentoSinal && results.abatimentoSinal.texto) ? results.abatimentoSinal.texto : "";
+  const fraseAbatimento = renegFraseSinalTermo(results);
   if (fraseAbatimento && textTemplate.indexOf(fraseAbatimento) < 0) {
     textTemplate = textTemplate.replace(/(CL[ÁA]USULA\s+3ª[^\n]*\n)/i, "$1" + fraseAbatimento + "\n");
   }
@@ -25932,7 +26007,8 @@ function generateAgreementPDF() {
     window.atualizarBotaoReneg();
   } else {
     await renegConcluirProposta();
-    renegMontarAvisoProposta(null, false);
+    const concluida = renegPropostaAtual();
+    renegMontarAvisoProposta(window.renegPropostaVale(concluida) ? concluida : null, !!concluida);
     window.atualizarBotaoReneg();
   }
   } finally {
@@ -29713,7 +29789,7 @@ function buildRenegAgreementExtraMap(results) {
       valorParcelaDoc += Number(moda);
     }
   }
-  const fraseAbatimento = (results.abatimentoSinal && results.abatimentoSinal.texto) ? results.abatimentoSinal.texto : "";
+  const fraseAbatimento = renegFraseSinalTermo(results);
   const map = {
     PARCELAS_ACORDO: String(results.instQty),
     DATA_PRIMEIRA_PARCELA: dataPrimeiraDiluida || (firstDue && !isNaN(firstDue.getTime())
