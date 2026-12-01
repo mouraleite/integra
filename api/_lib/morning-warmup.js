@@ -1491,13 +1491,21 @@ async function runRelatorioInicioSemanal(force) {
     const bytes = Buffer.from(await baixado.data.arrayBuffer());
     const { sendMail } = require("../../lib/graph-mail");
     const dataBr = hoje.split("-").reverse().join("/");
-    await sendMail({
-      from: RIC_CAIXA,
+    const msg = {
       to: para.join(","),
       subject: "Relatório de início de contratos · " + dataBr,
       html: ricHtml(cfg.texto, arq),
       attachments: [{ name: arq.nome || "Relatorio_Inicio_Contratos.pdf", contentType: "application/pdf", contentBytes: bytes.toString("base64") }]
-    });
+    };
+    try {
+      await sendMail(Object.assign({ from: RIC_CAIXA }, msg));
+    } catch (e) {
+      // 01/12/2026: a financeiro@ só envia se estiver liberada (escopo do Exchange + GRAPH_MAILBOXES_EXTRAS).
+      // Sem isso, sai pela caixa padrão do Integra com a financeiro@ em cópia (como o envio do Rydoo).
+      if (Number(e && e.status) !== 403) throw e;
+      const cc = para.indexOf(RIC_CAIXA) >= 0 ? "" : RIC_CAIXA;
+      await sendMail(Object.assign({}, msg, { cc }));
+    }
     await N.gravarConfig(RIC_ID, { ultimoEnvio: hoje, ultimoEnvioEm: new Date().toISOString(), ultimoEnvioPara: para.join(", "), ultimoErro: "" }, { merge: true }, "config");
     return { ok: true, enviado: para, arquivo: arq.nome };
   } catch (e) {
