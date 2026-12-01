@@ -42,6 +42,7 @@
         #orion-obras-root .btn.oac-out:hover { background:rgba(16,84,54,.05); }
         #orion-obras-root .cc-table tr.oac-prev td { background:#eef6ff !important; }
         #orion-obras-root .cc-table tr.oac-ano td { background:#f7faf8; font-weight:700; cursor:pointer; }
+        #orion-obras-root .cc-table tr.oac-sec td { background:#e7f0ea !important; color:var(--color-primary); font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; padding-top:8px; padding-bottom:8px; }
         .oac-painel-fundo { position:fixed; inset:0; z-index:9000; background:rgba(12,41,29,.35); display:flex; justify-content:flex-end; }
         .oac-painel { width:min(480px,100%); height:100%; background:#fff; box-shadow:-8px 0 24px rgba(0,0,0,.15); display:flex; flex-direction:column; font-family:var(--font-family); }
         .oac-painel header { padding:20px 22px; border-bottom:1px solid #e7f0ea; display:flex; justify-content:space-between; gap:12px; }
@@ -64,26 +65,77 @@
     },
 
     /* ---------- Visão Geral ---------- */
+    /** Ficha do Land Bank da linha: a da viabilidade (Land Bank) ou a da viabilidade aprovada ligada à obra. */
+    fichaDe(r) {
+      if (r.tipo === "viabilidade") return r.ficha || null;
+      const LB = window.OrionLandbankCalc, VA = window.OrionViabilidadesApp;
+      const d = LB && VA && typeof this.vvDaObra === "function" ? this.vvDaObra(r) : null;
+      if (!d) return null;
+      const k = d._id + "|" + (d.versao || 0);
+      this._fichas = this._fichas || {};
+      if (!(k in this._fichas)) {
+        try { const res = VA.resultados(d), f0 = res.fases && res.fases[0]; this._fichas[k] = f0 && res.fases.length === 1 ? LB.ficha(d, VA.fasesDe(d)[0], f0.r, window.OrionViabilidadeCalc, this.criterios) : null; }
+        catch (e) { this._fichas[k] = null; }
+      }
+      return this._fichas[k];
+    },
+    mesAno(s) { const m = /^(\d{4})-(\d{2})/.exec(String(s || "")); return m ? `${m[2]}/${m[1]}` : "—"; },
+
     htmlLista() {
       const todas = this.linhasLista(), f = this.filtrada(), k = (r) => r.kpis || {};
-      const vgv = f.reduce((s, r) => s + (k(r).vgv_total || 0), 0), vend = f.reduce((s, r) => s + (k(r).vendas_acumuladas || 0), 0), lucro = f.reduce((s, r) => s + (k(r).lucro || 0), 0);
-      const tirs = f.filter((r) => k(r).tir_anual != null);
-      const tirMed = tirs.length ? tirs.reduce((s, r) => s + k(r).tir_anual, 0) / tirs.length : null;
-      const pb = f.reduce((s, r) => s + (k(r).payback || 0), 0) / (f.length || 1), ex = f.reduce((s, r) => s + (k(r).exposicao_max_caixa || 0), 0);
+      const fi = (r) => this.fichaDe(r);
+      const vgv = f.reduce((s, r) => s + (fi(r) ? fi(r).vgv_bruto : k(r).vgv_total || 0), 0), vend = f.reduce((s, r) => s + (k(r).vendas_acumuladas || 0), 0);
+      const lotes = f.reduce((s, r) => s + (fi(r) ? fi(r).lotes : 0), 0);
+      const vgvMl = f.reduce((s, r) => s + (fi(r) && fi(r).vgv_liquido_ml != null ? fi(r).vgv_liquido_ml : 0), 0);
+      const avaliadas = f.filter((r) => fi(r) && fi(r).avaliacao);
+      const cont = (a) => avaliadas.filter((r) => fi(r).avaliacao.avaliacao === a).length;
       const uniq = (fn) => [...new Set(todas.map(fn).filter(Boolean))].sort();
       const filtro = (id, label, lista, sel, aberto, busca) => window.MlEmpresaFilter ? MlEmpresaFilter.html({ id, label, items: lista.map((n) => ({ id: n, label: n })), selectedIds: sel, open: aberto, query: busca, emptyMeansAll: true }) : "";
       const ult = this.ultimaLeitura();
+      const n = f.length;
+      const sec = (t, nota) => `<tr class="oac-sec"><td style="position:sticky;left:0;z-index:1">${t}${nota ? `<span style="font-weight:500;text-transform:none;letter-spacing:0;color:#4a6355;margin-left:8px">${nota}</span>` : ""}</td>${f.map(() => "<td></td>").join("")}</tr>`;
       const linha = (rot, fn, cls) => `<tr><td style="font-weight:700;position:sticky;left:0;background:inherit;z-index:1">${rot}</td>${f.map((r) => `<td class="${cls || "is-center"}">${fn(r)}</td>`).join("")}</tr>`;
       const semCalc = (r) => (r.tipo === "obra" && !r.kpis ? `<span style="color:#b45309">clique em Atualizar</span>` : null);
-      const tab = f.length ? `<div class="cc-scroll" style="max-height:72vh"><table class="cc-table or-larga"><thead><tr><th style="min-width:200px">Indicadores</th>${f.map((r) => `<th class="is-center" style="min-width:170px;white-space:normal;cursor:pointer" title="Abrir ${this.esc(r.nome)}" onclick="OrionObrasApp.abrir('${this.esc(r.id)}')">${this.esc(String(r.nome).toUpperCase())}</th>`).join("")}</tr></thead><tbody>
-          ${linha("Categoria", (r) => this.badge(r.categoria))}${linha("Status", (r) => this.esc(r.status))}${linha("Cidade", (r) => this.esc(r.cidade))}
-          ${linha("VGV Total", (r) => semCalc(r) || `<b>${this.R$(k(r).vgv_total)}</b>`)}${linha("Vendas Acumuladas", (r) => semCalc(r) || this.R$(k(r).vendas_acumuladas))}${linha("% Vendido", (r) => semCalc(r) || `<b>${this.P(k(r).perc_vendido)}</b>`)}
-          ${linha("Lucro Operacional", (r) => semCalc(r) || `<b style="${(k(r).lucro || 0) < 0 ? "color:#b91c1c" : ""}">${this.R$(k(r).lucro)}</b>`)}${linha("TIR (a.a.)", (r) => semCalc(r) || this.P(k(r).tir_anual))}${linha("MTIR (a.a.)", (r) => semCalc(r) || this.P(k(r).mtir_anual))}
-          ${linha("Payback (Meses)", (r) => semCalc(r) || this.N(k(r).payback))}${linha("Exp. Máx de Caixa", (r) => semCalc(r) || `<span style="color:#b91c1c">${this.R$(k(r).exposicao_max_caixa)}</span>`)}${linha("Exposição / VGV", (r) => semCalc(r) || this.P(k(r).exposicao_caixa_vgv))}
+      const traco = `<span style="color:#94a3b8">—</span>`;
+      const semFicha = (r) => (fi(r) ? null : `<span style="color:#94a3b8" title="${r.tipo === "obra" ? "Obra sem viabilidade aprovada ligada" : r.varias_fases ? "Viabilidade com várias fases" : "Sem cálculo"}">—</span>`);
+      const semRateio = `<span style="color:#b45309;font-size:0.72rem" title="Configure o rateio da viabilidade (aba Permutas) para ver a visão dos sócios">rateio não configurado</span>`;
+      const F = (fn) => (r) => semFicha(r) || fn(fi(r));
+      const So = (fn) => (r) => semFicha(r) || (fi(r).socios ? fn(fi(r).socios, fi(r)) : semRateio);
+      const R = (v) => (v == null ? traco : this.R$(v)), Pc = (v) => (v == null ? traco : this.P(v)), Nu = (v) => (v == null || v === "" ? traco : this.N(v));
+      const neg = (v) => (v == null ? traco : `<span style="${v < 0 ? "color:#b91c1c" : ""}">${this.R$(v)}</span>`);
+      const corAv = { Bom: "background:#dcfce7;color:#166534", "Atenção": "background:#fef3c7;color:#92400e", Ruim: "background:#fee2e2;color:#b91c1c" };
+      const pontoCor = (p) => (p === 2 ? "color:#b91c1c;font-weight:700" : p === 1 ? "color:#b45309;font-weight:700" : "");
+      const av = (r) => { const x = fi(r); if (!x) return semFicha(r); if (!x.avaliacao) return semRateio; return x.avaliacao; };
+      const tab = n ? `<div class="cc-scroll" style="max-height:72vh"><table class="cc-table or-larga"><thead><tr><th style="min-width:230px">Indicadores</th>${f.map((r) => `<th class="is-center" style="min-width:170px;white-space:normal;cursor:pointer" title="Abrir ${this.esc(r.nome)}" onclick="OrionObrasApp.abrir('${this.esc(r.id)}')">${this.esc(String(r.nome).toUpperCase())}</th>`).join("")}</tr></thead><tbody>
+          ${sec("Operacionais")}
+          ${linha("Categoria", (r) => this.badge(r.categoria))}${linha("Status", (r) => this.esc(r.status))}${linha("Status no Land Bank", (r) => (r.status_landbank ? this.esc(r.status_landbank) : traco))}${linha("Cidade", (r) => this.esc(r.cidade))}
+          ${linha("Tipologia", F((x) => (x.tipologia ? this.esc(x.tipologia) : traco)))}${linha("Código", F((x) => (x.codigo ? this.esc(x.codigo) : traco)))}${linha("Lotes", F((x) => Nu(x.lotes)))}
+          ${linha("Área vendável (m²)", F((x) => Nu(x.area_vendavel)))}${linha("Valor do m² (R$)", F((x) => (x.valor_m2 == null ? traco : x.valor_m2.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 2 }))))}${linha("Ticket médio (R$)", F((x) => R(x.ticket_medio)))}
+          ${linha("Registro", F((x) => this.mesAno(x.registro)))}${linha("Início de obras", F((x) => this.mesAno(x.inicio_obras)))}${linha("Lançamento", F((x) => this.mesAno(x.lancamento)))}${linha("Ano de lançamento", F((x) => (x.ano_lancamento || traco)))}
+          ${sec("Financeiros (R$)")}
+          ${linha("VGV bruto", (r) => semCalc(r) || (fi(r) ? `<b>${this.R$(fi(r).vgv_bruto)}</b>` : `<b>${this.R$(k(r).vgv_total)}</b>`))}${linha("VGV líquido (sem comissão)", F((x) => R(x.vgv_liquido)))}
+          ${linha("Participação ML", F((x) => Pc(x.part_ml)))}${linha("VGV líquido ML", F((x) => R(x.vgv_liquido_ml)))}${linha("Custo de obra", F((x) => R(x.custo_obra)))}${linha("Obra / VGV bruto", F((x) => Pc(x.obra_vgv)))}
+          ${linha("Vendas acumuladas", (r) => semCalc(r) || this.R$(k(r).vendas_acumuladas))}${linha("% Vendido", (r) => semCalc(r) || `<b>${this.P(k(r).perc_vendido)}</b>`)}
+          ${linha("Exposição máxima de caixa", (r) => semCalc(r) || `<span style="color:#b91c1c">${this.R$(fi(r) && fi(r).exposicao != null ? fi(r).exposicao : k(r).exposicao_max_caixa)}</span>`)}
+          ${linha("Data do payback (sócios)", So((s) => this.mesAno(s.data_payback)))}${linha("Payback após o lançamento (meses, sócios)", So((s) => Nu(s.payback_apos_lancamento)))}
+          ${sec("DRE — visão dos sócios (R$)")}
+          ${linha("Receita bruta", So((s) => R(s.receita_bruta)))}${linha("Receita líquida", So((s) => R(s.receita_liquida)))}${linha("Custos", So((s) => neg(s.custos)))}${linha("Margem bruta", So((s) => neg(s.margem_bruta)))}
+          ${linha("Despesas", So((s) => neg(s.despesas)))}${linha("Lucro operacional", So((s) => neg(s.lucro_operacional)))}${linha("IRPJ / CSLL", So((s) => neg(s.irpj_csll)))}${linha("Lucro líquido", So((s) => `<b>${neg(s.lucro_liquido)}</b>`))}${linha("Margem líquida (s/ receita líquida)", So((s) => Pc(s.margem_liquida)))}
+          ${sec("Indicadores")}
+          ${linha("TIR anual (sócios)", So((s) => Pc(s.tir)))}${linha("VPL à TMA (sócios)", So((s) => neg(s.vpl)))}${linha("VPL / VGV bruto", So((s) => Pc(s.vpl_vgv)))}${linha("Lucro líquido / VGV bruto (sócios)", So((s) => Pc(s.lucro_vgv)))}
+          ${linha("Exposição / VGV bruto", (r) => semCalc(r) || Pc(fi(r) ? fi(r).exposicao_vgv : k(r).exposicao_caixa_vgv))}
+          ${sec("Empreendimento 100%")}
+          ${linha("Lucro líquido", (r) => semCalc(r) || `<b style="${(k(r).lucro || 0) < 0 ? "color:#b91c1c" : ""}">${this.R$(k(r).lucro)}</b>`)}${linha("TIR (a.a.)", (r) => semCalc(r) || this.P(k(r).tir_anual))}${linha("MTIR (a.a.)", (r) => semCalc(r) || this.P(k(r).mtir_anual))}
+          ${linha("Payback (mês do fluxo)", (r) => semCalc(r) || this.N(k(r).payback))}
+          ${sec("Avaliação", "critérios em Premissas da viabilidade › Critérios de avaliação")}
+          ${linha("Pontos de atenção", (r) => { const a = av(r); return typeof a === "string" ? a : `<b>${a.pontos}</b> <span style="font-size:0.7rem;color:#64748b">(TIR <span style="${pontoCor(a.por_indicador.tir)}">${a.por_indicador.tir}</span> · Lucro <span style="${pontoCor(a.por_indicador.lucro_vgv)}">${a.por_indicador.lucro_vgv}</span> · Exp. <span style="${pontoCor(a.por_indicador.exposicao_vgv)}">${a.por_indicador.exposicao_vgv}</span> · Payback <span style="${pontoCor(a.por_indicador.payback)}">${a.por_indicador.payback}</span>)</span>`; })}
+          ${linha("Avaliação", (r) => { const a = av(r); return typeof a === "string" ? a : `<span class="oac-badge" style="${corAv[a.avaliacao]}">${a.avaliacao}</span>`; })}
+          ${linha("Alertas", (r) => { const a = av(r); return typeof a === "string" ? a : `<span style="font-size:0.75rem;white-space:normal">${this.esc(a.alertas) || traco}</span>`; })}
         </tbody></table></div>` : `<div style="padding:30px;text-align:center;color:#64748b">${(this.obras || []).length ? "Nenhum projeto encontrado." : "Nenhuma obra acompanhada. Faça a carga do Órion (parte 5: obras do acompanhamento)."}</div>`;
       return `<div class="oac-kpis oac-kpis8">
-          ${this.kpi("Empreendimentos", f.length)}${this.kpi("VGV Total", this.Mi(vgv))}${this.kpi("Vendas (Acum.)", this.Mi(vend))}${this.kpi("% Vendido (VGV)", this.P(vgv > 0 ? (vend / vgv) * 100 : 0), "pos")}
-          ${this.kpi("Lucro (Acum.)", this.Mi(lucro), lucro < 0 ? "neg" : "")}${this.kpi("TIR Média Anual", this.P(tirMed))}${this.kpi("Payback Médio", this.N(pb))}${this.kpi("Exp. Máx Caixa", this.Mi(ex), "neg")}</div>
+          ${this.kpi("Empreendimentos", n)}${this.kpi("Lotes", this.N(lotes))}${this.kpi("VGV bruto", this.Mi(vgv))}${this.kpi("VGV líq. ML", this.Mi(vgvMl))}
+          ${this.kpi("Vendas (Acum.)", this.Mi(vend))}${this.kpi("% Vendido (VGV)", this.P(vgv > 0 ? (vend / vgv) * 100 : 0), "pos")}
+          ${this.kpi("Em atenção", avaliadas.length ? cont("Atenção") : "—")}${this.kpi("Ruins", avaliadas.length ? cont("Ruim") : "—", avaliadas.length && cont("Ruim") ? "neg" : "")}</div>
         <div class="oac-card"><div style="padding:14px 16px;border-bottom:1px solid #e7f0ea" class="oac-nao-imprime">${window.OrionFiltros.grade([{ titulo: "Filtros", campos: [
             `<div class="ofg-f">${filtro("oob-emp", "Empreendimentos", uniq((r) => r.nome), this.filtroEmp, this.filtroEmpAberto, this.filtroEmpBusca)}</div>`,
             `<div class="ofg-f">${filtro("oob-cat", "Categorias", uniq((r) => r.categoria), this.filtroCats, this.filtroCatAberto, this.filtroCatBusca)}</div>`,

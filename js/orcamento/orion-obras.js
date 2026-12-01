@@ -48,16 +48,33 @@ const OrionObrasApp = {
           categoria: ["Encerrado", "Concluído"].indexOf(main.fase) >= 0 ? "Encerrado" : "Em Andamento", status: main.fase || "Em Andamento" });
       });
       this.grupos = [...vistos.values()];
-      // viabilidades aprovadas (como no Órion: fora "Em Andamento" e "Em Aprovação", sem as versões)
+      // viabilidades do Land Bank: de cada família (viabilidade + cenários), o cenário aprovado; família sem aprovado
+      // segue a regra do Órion (a original, fora "Em Andamento" e "Em Aprovação"). Obras acompanhadas ficam de fora.
       this.passo = "Lendo as viabilidades…"; this.render();
-      const VA = window.OrionViabilidadesApp;
+      const VA = window.OrionViabilidadesApp, LB = window.OrionLandbankCalc;
       if (VA && typeof VA.carregar === "function" && !VA.lista) await VA.carregar();
+      try { this.criterios = (await window.OrionStore.ler("criterios_landbank", LB ? LB.CRITERIOS_PADRAO : {})).itens; } catch (e) { this.criterios = null; }
       const ccsAcomp = new Set(todos.filter((o) => o.acompanhar).map((o) => o.cc));
-      this.viabs = ((VA && VA.lista) || []).filter((d) => !d.versao_de && ["Em Andamento", "Em Aprovação"].indexOf(d.status) < 0 && !(d.obra_cc && ccsAcomp.has(String(d.obra_cc)))).map((d) => {
-        let ind = {};
-        try { const r = VA.resultados(d); ind = (r.fases && r.fases[0] && r.fases[0].r.indicators) || {}; } catch (e) { /* sem cálculo */ }
+      const vivos = ((VA && VA.lista) || []).filter((d) => !d.excluido);
+      const familias = new Map();
+      vivos.forEach((d) => { const raiz = d.versao_de || d._id; if (!familias.has(raiz)) familias.set(raiz, []); familias.get(raiz).push(d); });
+      const escolhidas = [], nomeFamilia = new Map();
+      familias.forEach((docs) => {
+        const ap = docs.filter((d) => d.status === "Aprovado").sort((x, y) => String(y.atualizado_em || y.criado_em || "").localeCompare(String(x.atualizado_em || x.criado_em || "")));
+        const raizDoc = docs.find((d) => !d.versao_de);
+        if (ap.length) { nomeFamilia.set(ap[0]._id, raizDoc ? raizDoc.project_name : ap[0].project_name); escolhidas.push(ap[0]); }
+        else { const o = docs.find((d) => !d.versao_de); if (o && ["Em Andamento", "Em Aprovação"].indexOf(o.status) < 0) escolhidas.push(o); }
+      });
+      this.viabs = escolhidas.filter((d) => !(d.obra_cc && ccsAcomp.has(String(d.obra_cc)))).map((d) => {
+        let ind = {}, ficha = null;
+        try {
+          const r = VA.resultados(d), f0 = r.fases && r.fases[0];
+          ind = (f0 && f0.r.indicators) || {};
+          if (LB && f0 && (r.fases.length === 1)) ficha = LB.ficha(d, (VA.fasesDe(d) || [])[0], f0.r, window.OrionViabilidadeCalc, this.criterios);
+        } catch (e) { /* sem cálculo */ }
         const cat = ["Em Obras", "Lançado"].indexOf(d.status) >= 0 ? "Em Andamento" : ["Concluído", "Encerrado"].indexOf(d.status) >= 0 ? "Encerrado" : "Land Bank";
-        return { id: "v-" + d._id, tipo: "viabilidade", nome: d.project_name, cidade: d.city || "Não informado", categoria: cat, status: d.status,
+        return { id: "v-" + d._id, tipo: "viabilidade", nome: nomeFamilia.get(d._id) || d.project_name, cidade: d.city || "Não informado", categoria: cat, status: d.status,
+          status_landbank: d.status_landbank || "", varias_fases: !ficha && (VA.fasesDe(d) || []).length > 1, ficha,
           kpis: { vgv_total: ind.vgv_total || 0, vendas_acumuladas: 0, perc_vendido: 0, lucro: ind.lucro_liquido || 0, tir_anual: ind.tir_aa, mtir_anual: ind.mtir_aa || 0, payback: ind.payback || 0,
             exposicao_max_caixa: ind.exposicao_maxima || 0, exposicao_caixa_vgv: ind.vgv_total ? (Math.abs(ind.exposicao_maxima || 0) / ind.vgv_total) * 100 : 0 } };
       });

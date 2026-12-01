@@ -281,6 +281,13 @@
       pOut = aliq > base ? Math.max(0, (aliq - base) / aliq) : 0;
       const ps = pPis + pCof + pIr + pOut;
       if (ps > 0 && Math.abs(ps - 1) > 0.001) { pPis /= ps; pCof /= ps; pIr /= ps; pOut /= ps; }
+      // opcional (Integra): alíquota total com a composição informada (PIS, COFINS, IRPJ/CSLL, outros) só para abrir a DRE;
+      // o total cobrado continua sendo a alíquota total
+      if (tax && ga(tax, "composicao_propria", false)) {
+        const n = (k) => Number(tax[k]) || 0;
+        const cp = n("aliquota_pis") + n("aliquota_cofins") + n("aliquota_irpj") + n("aliquota_csll") + n("aliquota_outros");
+        if (cp > 0) { pPis = n("aliquota_pis") / cp; pCof = n("aliquota_cofins") / cp; pIr = (n("aliquota_irpj") + n("aliquota_csll")) / cp; pOut = n("aliquota_outros") / cp; }
+      }
     }
     const totalImpostos = vgvTotal * (aliq / 100);
     // opcional (Integra): imposto sobre tudo o que é recebido no mês (parcelas, entradas e juros), já sem a comissão retida
