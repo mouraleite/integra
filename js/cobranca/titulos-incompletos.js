@@ -283,8 +283,13 @@ const TitulosIncompletosApp = {
     ws.getColumn(6).width = 36;
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const blobXl = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    a.href = URL.createObjectURL(blobXl);
     a.download = "titulos_incompletos_" + this.hoje() + ".xlsx";
+    // 01/12/2026: fica salvo para o envio por e-mail (Configurações > Envio de relatórios).
+    if (typeof window.salvarRelatorioParaEnvio === "function") {
+      window.salvarRelatorioParaEnvio("titulos_incompletos", blobXl, a.download).catch((e) => console.warn("[Títulos incompletos] não salvou para o envio", e));
+    }
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);

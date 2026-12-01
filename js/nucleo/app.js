@@ -8197,7 +8197,8 @@ window.switchRegrasTab = function(tabId) {
     window.EscalaHomeOffice.render();
   }
   if (tabId === "regra-envio-relatorios" && window.RelatorioInicioSemanal && typeof window.RelatorioInicioSemanal.pintarConfig === "function") {
-    window.RelatorioInicioSemanal.cfg = null;
+    window.RelatorioInicioSemanal.cfgs = {};
+    window.RelatorioInicioSemanal.rascunho = {};
     window.RelatorioInicioSemanal.pintarConfig();
   }
   window.applyRulesModulePermissions();
@@ -21615,6 +21616,7 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
     return;
   }
   window._renegSinalJaPago = false;
+  window._renegPropostaCongelada = null;
   g_renegCustomer = customer;
   g_renegSale = sale;
   
@@ -23101,8 +23103,13 @@ function calculateRenegotiation() {
   const adjustedCharges = charges - discountValue;
   const grossDebt = principal + adjustedCharges;
   
-  // O sinal já pago foi abatido nas parcelas (antes do recebimento). Não entra de novo na diluição.
-  const remainingAfterSinal = abatimentoSinal ? grossDebt : (grossDebt - sinalValue);
+  // Proposta paga e restaurada (01/12/2026): vale enquanto a forma e a quantidade forem as combinadas.
+  const congeladaBase = window._renegPropostaCongelada;
+  const congelada = congeladaBase && !isCartao && congeladaBase.cenario === cenario
+    && Number(congeladaBase.instQty) === Number(instQty) && Number(congeladaBase.installmentValue) > 0 ? congeladaBase : null;
+  // O sinal já pago foi abatido nas parcelas (antes do recebimento) ou já saiu como recebimento da parcela
+  // (proposta paga). Não entra de novo na conta.
+  const remainingAfterSinal = (abatimentoSinal || congelada) ? grossDebt : (grossDebt - sinalValue);
 
   // Taxa de cartão (repasse embutido na divisão, se configurado)
   let cardFee = {
@@ -23132,7 +23139,10 @@ function calculateRenegotiation() {
   }
   
   // Price: diluir, somar e deslocar usam a taxa do contrato (0,9489% a.m. quando o contrato é sem juros).
-  const installmentValue = instQty > 0 ? renegPricePmt(amountToFinance, interestRate, instQty) : 0;
+  // Com a proposta paga, a parcela é a combinada com o cliente (não o recálculo de hoje).
+  const installmentValue = congelada
+    ? Math.round(Number(congelada.installmentValue) * 100) / 100
+    : (instQty > 0 ? renegPricePmt(amountToFinance, interestRate, instQty) : 0);
 
   // Preencher resumo
   if (chargesEl) chargesEl.textContent = fmt(charges);
@@ -23163,6 +23173,8 @@ function calculateRenegotiation() {
   if (sinalRotuloEl) {
     if (abatimentoSinal) {
       sinalRotuloEl.innerHTML = "Sinal já abatido em " + abatimentoSinal.dataBr;
+    } else if (congelada) {
+      sinalRotuloEl.innerHTML = "&#10003; Sinal já pago (proposta de " + renegIsoBr(String(congelada.createdAt || "").slice(0, 10)) + ")";
     } else {
       sinalRotuloEl.innerHTML = "&minus; Sinal (<span id=\"reneg-header-sinal-pct\">" + renegFmtPct(sinalPct) + "</span>%)";
     }
@@ -23563,7 +23575,9 @@ function calculateRenegotiation() {
     if (greenSinalLabelEl && sinalPct > 0 && sinalValue > 0 && (abatimentoSinal || sinalDueStr)) {
       greenSinalLabelEl.textContent = abatimentoSinal
         ? `1 Sinal pago em ${abatimentoSinal.dataBr}`
-        : `1 Sinal em ${new Date(sinalDueStr + "T12:00:00").toLocaleDateString("pt-BR")}`;
+        : (congelada
+          ? `1 Sinal pago (proposta de ${renegIsoBr(String(congelada.createdAt || "").slice(0, 10))})`
+          : `1 Sinal em ${new Date(sinalDueStr + "T12:00:00").toLocaleDateString("pt-BR")}`);
     }
     if (greenAcordoLabelEl) greenAcordoLabelEl.textContent = periodo(diluidasResumo, nome);
     if (greenAcordoValEl) greenAcordoValEl.textContent = valorCada(diluidasResumo.map((d) => d.total));
@@ -23879,6 +23893,8 @@ function renegAplicarPropostaNaTela(p, opts) {
   opts = opts || {};
   if (!p) return false;
   const pago = window.renegPropostaProntaParaConfessao(p);
+  // Proposta com sinal pago: o termo segue o combinado (sinal já recebido, mesma forma, mesmas parcelas e valor).
+  window._renegPropostaCongelada = pago && p.cenario !== "cartao" ? p : null;
   window._renegRestaurando = true;
   const sel = document.getElementById("reneg-payment-method");
   if (sel && p.cenario) {
@@ -24172,11 +24188,22 @@ function renegMontarAvisoProposta(p, pago) {
   }
   const prazo = renegIsoBr(p.sinalDue);
   const expira = renegIsoBr(p.expiraEm || renegIsoMaisDias(p.sinalDue, 2));
-  const valor = (Number(p.sinalValue) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const fmtR = function(v) { return (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); };
+  const valor = fmtR(p.sinalValue);
   box.hidden = false;
-  box.textContent = pago
-    ? ("Proposta ativa restaurada. O sinal de " + valor + " já aparece como pago. Pode gerar o termo de confissão de dívida.")
-    : ("Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".");
+  if (pago) {
+    // 01/12/2026: mostra a proposta, o sinal pago e como ficam as parcelas (o termo segue o combinado).
+    const conds = (p.reparcelamento && Array.isArray(p.reparcelamento.paymentConditions)) ? p.reparcelamento.paymentConditions : [];
+    const a1 = conds.find(function(c) { return c && c.conditionTypeId === "A1"; });
+    const forma = p.cenario === "somar" ? "somadas às próximas parcelas" : (p.cenario === "diluir" ? "diluídas nas parcelas que vão vencer" : "em acordo separado");
+    const desde = a1 && a1.firstPayment ? " a partir de " + renegIsoBr(a1.firstPayment) : "";
+    const cada = a1 && a1.installmentsNumber ? " (" + a1.installmentsNumber + "× de " + fmtR(Number(a1.totalValue) / Number(a1.installmentsNumber)) + " com a parcela original)" : "";
+    box.innerHTML = "<strong>&#10003; Proposta de " + renegIsoBr(String(p.createdAt || "").slice(0, 10)) + " restaurada · sinal de " + valor + " pago.</strong> "
+      + "Saldo do acordo: " + (Number(p.instQty) || 0) + "× de " + fmtR(p.installmentValue) + " " + forma + desde + cada + ". "
+      + "O termo de confissão segue o que foi combinado com o cliente.";
+  } else {
+    box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
+  }
 };
 
 window.renegChecarPropostaAtiva = async function() {
@@ -24192,7 +24219,10 @@ window.renegChecarPropostaAtiva = async function() {
   const p = renegPropostaAtual();
   const achado = renegDescobrirSinalPago();
   const aberta = !!(p && p.status !== "concluida" && p.status !== "expirada" && (p.sinalPago || window.renegPropostaEstaAtiva(p)));
-  const propostaDoSinal = !!(aberta && achado && Math.abs((Number(p.sinalValue) || 0) - achado.valor) < 0.05 && (p.cenario === "diluir" || !p.cenario));
+  // 01/12/2026: se o sinal pago é o da proposta (ou a proposta já consta paga), vale a proposta, em qualquer forma
+  // (somar, diluir, deslocar). Antes só valia para "diluir": a proposta "somar" da Sabrina (14837) virou diluição
+  // e o termo saiu com outro parcelamento.
+  const propostaDoSinal = !!(aberta && p.cenario !== "cartao" && (p.sinalPago || (achado && Math.abs((Number(p.sinalValue) || 0) - achado.valor) < 0.05)));
   if (achado && !propostaDoSinal && renegAplicarSinalDescoberto()) {
     window._renegChecandoProposta = false;
     window.atualizarBotaoReneg();
