@@ -2187,6 +2187,10 @@ const OrcamentoDfcApp = {
     }
     if (document.getElementById("orc-dfc-body")) this.paintBody();
     const forecastP = this.lerForecastsSalvos(app);
+    // A visão DFC usada para somar o realizado vem do Supabase (01/12/2026).
+    if (typeof window.garantirVisoesDaNuvem === "function") {
+      try { await window.garantirVisoesDaNuvem(!!forcar); } catch (e) {}
+    }
     try {
       await this.buscarCaixa2026(!!forcar);
     } catch (e) {

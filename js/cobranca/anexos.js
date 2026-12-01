@@ -484,6 +484,48 @@ async function anexosMultipartBody(fileBlob, filename) {
   return { body, contentType: `multipart/form-data; boundary=${boundary}`, fileName: safeName };
 }
 
+function anexosExtrairMensagemErroCorpo(corpo) {
+  if (corpo == null) return "";
+  if (typeof corpo === "string") {
+    const texto = corpo.trim();
+    if (!texto) return "";
+    try {
+      return anexosExtrairMensagemErroCorpo(JSON.parse(texto)) || texto.slice(0, 400);
+    } catch (e) {
+      return texto.slice(0, 400);
+    }
+  }
+  if (typeof corpo !== "object") return String(corpo).slice(0, 400);
+  const direto = corpo.error || corpo.clientMessage || corpo.developerMessage || corpo.message || corpo.detail || corpo.title;
+  if (direto) return String(direto).trim().slice(0, 400);
+  if (Array.isArray(corpo.errors) && corpo.errors.length) {
+    return corpo.errors.map((item) => {
+      if (item == null) return "";
+      if (typeof item === "string") return item;
+      return item.message || item.clientMessage || item.developerMessage || item.error || "";
+    }).filter(Boolean).join("; ").slice(0, 400);
+  }
+  return "";
+}
+
+async function anexosMensagemErroHttp(res) {
+  const status = res && res.status != null ? res.status : "?";
+  let msg = "";
+  try {
+    const texto = await res.text();
+    msg = anexosExtrairMensagemErroCorpo(texto);
+  } catch (e) {
+    msg = "";
+  }
+  return msg ? ("HTTP " + status + " - " + msg) : ("HTTP " + status);
+}
+
+function anexosMensagemErroXhr(xhr) {
+  const status = xhr && xhr.status != null ? xhr.status : "?";
+  const msg = anexosExtrairMensagemErroCorpo(xhr && xhr.responseText);
+  return msg ? ("HTTP " + status + " - " + msg) : ("HTTP " + status);
+}
+
 // A Vercel recusa requisições acima de ~4,5 MB (HTTP 413). Acima deste tamanho o arquivo
 // vai primeiro para o Firebase Storage e o servidor (/api/sienge-upload) leva ao Sienge.
 const ANEXOS_LIMITE_PROXY = 4 * 1024 * 1024;
@@ -5339,7 +5381,7 @@ const AnexosApp = {
               }
               resolve();
             } else {
-              reject(new Error(`HTTP ${xhr.status}`));
+              reject(new Error(anexosMensagemErroXhr(xhr)));
             }
           };
 
@@ -5603,17 +5645,18 @@ window.anexosUploadCustomerAttachment = async function(customerId, file, tagLabe
       body: multipart.body
     });
   if (!res.ok) {
+    const erroHttp = await anexosMensagemErroHttp(res);
     if (typeof window.logCrmAudit === "function") {
       window.logCrmAudit({
         action: "ANEXO_ERRO",
         module: "GED / Anexos",
         status: "erro",
         customerId: id,
-        summary: "Falha no anexo de distrato · HTTP " + res.status,
-        details: { tag: tag, fileName: nomeFinalArquivo, destino: "Cliente", context: "distrato", httpStatus: res.status }
+        summary: "Falha no anexo de distrato · " + erroHttp,
+        details: { tag: tag, fileName: nomeFinalArquivo, destino: "Cliente", context: "distrato", httpStatus: res.status, apiMessage: erroHttp }
       });
     }
-    throw new Error("HTTP " + res.status);
+    throw new Error(erroHttp);
   }
   if (typeof window.logCrmAudit === "function") {
     window.logCrmAudit({
@@ -5755,6 +5798,7 @@ window.anexosUploadUnitAttachment = async function(opts) {
   const o = opts || {};
   const file = o.file;
   if (!file) throw new Error("Arquivo não informado.");
+  const context = o.context || "unidade";
   const tag = String(o.tagLabel || "DOC").replace(/[\\/]+/g, " ").trim();
   const dateIso = String(o.dateIso || "").trim();
   let cc = String(o.costCenterId || "").trim();
@@ -5789,7 +5833,9 @@ window.anexosUploadUnitAttachment = async function(opts) {
   const extRaw = (file.name && file.name.includes(".")) ? file.name.split(".").pop() : (file.type === "application/pdf" ? "pdf" : "pdf");
   const extFinal = String(extRaw || "pdf").toLowerCase() === "jpeg" ? "jpg" : String(extRaw || "pdf").toLowerCase();
   const unitNameStr = String(unitName).replace(/-/g, " ");
-  const nomeFinalArquivo = anexosSafeFileName(`${cc} ${unitNameStr} - ${tag}${dataSuffix}.${extFinal}`);
+  const nomeOriginal = context === "financiamento" ? String(file.name || "").replace(/\.[^.]+$/, "").trim() : "";
+  const tagArquivo = nomeOriginal ? `${tag} - ${nomeOriginal}` : tag;
+  const nomeFinalArquivo = anexosSafeFileName(`${cc} ${unitNameStr} - ${tagArquivo}${dataSuffix}.${extFinal}`);
   const descricaoSienge = `${dataIsoDot} - ${tag}`.replace(/\s+/g, " ").trim();
   const apiUrl = anexosApiUrl(`/sienge-proxy/units/${encodeURIComponent(siengeUnitId)}/attachments?description=${encodeURIComponent(descricaoSienge)}`);
   const reserva = await anexosReservarEnvioUnidade(siengeUnitId, nomeFinalArquivo, {
@@ -5819,9 +5865,9 @@ window.anexosUploadUnitAttachment = async function(opts) {
     anexosSoltarEnvioUnidade(siengeUnitId, nomeFinalArquivo);
     throw eRede;
   }
-  const context = o.context || "unidade";
   if (!res.ok) {
     anexosSoltarEnvioUnidade(siengeUnitId, nomeFinalArquivo);
+    const erroHttp = await anexosMensagemErroHttp(res);
     if (typeof window.logCrmAudit === "function") {
       window.logCrmAudit({
         action: "ANEXO_ERRO",
@@ -5831,11 +5877,11 @@ window.anexosUploadUnitAttachment = async function(opts) {
         enterpriseId: cc,
         unitId: siengeUnitId,
         unitName: unitName,
-        summary: "Falha no anexo da unidade · HTTP " + res.status,
-        details: { tag: tag, fileName: nomeFinalArquivo, destino: "Unidade", context: context, httpStatus: res.status }
+        summary: "Falha no anexo da unidade · " + erroHttp,
+        details: { tag: tag, fileName: nomeFinalArquivo, destino: "Unidade", context: context, httpStatus: res.status, apiMessage: erroHttp }
       });
     }
-    throw new Error("HTTP " + res.status);
+    throw new Error(erroHttp);
   }
   if (typeof window.logCrmAudit === "function") {
     const rotuloCliente = (window.AuditService && typeof AuditService.customerLabel === "function" && sale.customerId)

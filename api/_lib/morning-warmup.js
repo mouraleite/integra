@@ -1454,65 +1454,85 @@ async function dispararAntecipacoes(req) {
   }
 }
 
-/* 01/12/2026: toda segunda-feira, o último Relatório de início de contratos salvo no Integra (PDF + texto-resumo)
-   sai pela financeiro@ para os destinatários de Configurações > Régua de Cobrança. */
-const RIC_ID = "relatorio_inicio_contratos";
+/* 01/12/2026: envio de relatórios da cobrança (Configurações > Envio de relatórios). No dia da semana escolhido,
+   o último arquivo salvo de cada relatório ligado sai pela financeiro@ para os destinatários, com o template
+   (assunto e mensagem) configurado. Sem a financeiro@ liberada, sai pela caixa padrão com ela em cópia. */
 const RIC_CAIXA = "financeiro@mouraleite.com.br";
+const RELATORIOS_ENVIO = [
+  { doc: "relatorio_inicio_contratos", nome: "Relatório de início de contratos" },
+  { doc: "relatorio_envio_honorarios", nome: "Relatório de honorários" },
+  { doc: "relatorio_envio_titulos_incompletos", nome: "Títulos incompletos" }
+];
 
-function ricHtml(texto, arq) {
+function ricHtml(cfg, rel, hoje) {
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const negrito = (s) => esc(s).replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
-  const corpo = String(texto || "").split("\n").map((l) => l.trim() ? `<div>${negrito(l)}</div>` : "<div>&nbsp;</div>").join("");
-  const quando = arq && arq.geradoEm ? new Date(arq.geradoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "";
-  return `<div style="font-family:Arial,sans-serif;font-size:13px;color:#1c2e24;line-height:1.5;">
-    <p>Bom dia,</p>
-    <p>Segue o Relatório de início de contratos (0% pago e entrada Webro)${quando ? ", gerado em " + esc(quando) : ""}.</p>
-    <div style="border-left:4px solid #105436;background:#f7faf8;padding:10px 14px;margin:12px 0;">${corpo}</div>
-    <p style="color:#64748b;font-size:11px;">Envio automático do Integra · Moura Leite.</p>
-  </div>`;
+  const arq = cfg.arquivo || {};
+  const quando = arq.geradoEm ? new Date(arq.geradoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "";
+  const modelo = String(cfg.mensagem || "Bom dia,\n\nSegue o {relatorio}, gerado em {gerado_em}.\n\n{resumo}");
+  const linhas = [];
+  modelo.split("\n").forEach((l) => {
+    if (l.indexOf("{resumo}") >= 0) {
+      const resumo = String(cfg.texto || "").trim();
+      if (resumo) linhas.push('<div style="border-left:4px solid #105436;background:#f7faf8;padding:10px 14px;margin:8px 0;">' + resumo.split("\n").map((x) => x.trim() ? "<div>" + negrito(x) + "</div>" : "<div>&nbsp;</div>").join("") + "</div>");
+      return;
+    }
+    const t = l.replace(/\{relatorio\}/g, rel.nome).replace(/\{data\}/g, hoje.split("-").reverse().join("/")).replace(/\{gerado_em\}/g, quando || "—");
+    linhas.push(t.trim() ? "<div>" + negrito(t) + "</div>" : "<div>&nbsp;</div>");
+  });
+  return '<div style="font-family:Arial,sans-serif;font-size:13px;color:#1c2e24;line-height:1.5;">' + linhas.join("")
+    + '<p style="color:#64748b;font-size:11px;margin-top:14px;">Envio automático do Integra · Moura Leite.</p></div>';
 }
 
-async function runRelatorioInicioSemanal(force) {
+async function enviarRelatorio(rel, force, hoje, diaSemana) {
   const N = dados().DadosNucleo;
-  const hoje = todayIsoSP();
-  const diaSemana = new Date(hoje + "T12:00:00Z").getUTCDay(); // 1 = segunda
-  if (!force && diaSemana !== 1) return { ok: true, pulou: "não é segunda-feira", hoje };
-  const snap = await N.lerConfig(RIC_ID, "config", { fresco: true });
+  const snap = await N.lerConfig(rel.doc, "config", { fresco: true });
   const cfg = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists) ? (snap.data() || {}) : {};
-  if (!cfg.ativo && !force) return { ok: true, pulou: "envio semanal desligado" };
+  if (!cfg.ativo && !force) return { relatorio: rel.nome, pulou: "desligado" };
+  const dia = cfg.diaSemana != null ? Number(cfg.diaSemana) : 1;
+  if (!force && dia !== diaSemana) return { relatorio: rel.nome, pulou: "não é o dia do envio" };
   const para = (Array.isArray(cfg.destinatarios) ? cfg.destinatarios : []).filter(Boolean);
-  if (!para.length) return { ok: true, pulou: "sem destinatários" };
-  if (!force && cfg.ultimoEnvio === hoje) return { ok: true, pulou: "já enviado hoje" };
+  if (!para.length) return { relatorio: rel.nome, pulou: "sem destinatários" };
+  if (!force && cfg.ultimoEnvio === hoje) return { relatorio: rel.nome, pulou: "já enviado hoje" };
   const arq = cfg.arquivo || null;
-  if (!arq || !arq.chave) return { ok: true, pulou: "nenhum relatório salvo" };
+  if (!arq || !arq.chave) return { relatorio: rel.nome, pulou: "nenhum arquivo salvo" };
   try {
     const baixado = await sbAdmin().storage.from("arquivos").download(arq.chave);
-    if (baixado.error || !baixado.data) throw new Error("PDF não encontrado no armazenamento (" + ((baixado.error && baixado.error.message) || "vazio") + ").");
+    if (baixado.error || !baixado.data) throw new Error("Arquivo não encontrado no armazenamento (" + ((baixado.error && baixado.error.message) || "vazio") + ").");
     const bytes = Buffer.from(await baixado.data.arrayBuffer());
     const { sendMail } = require("../../lib/graph-mail");
     const dataBr = hoje.split("-").reverse().join("/");
+    const assunto = String(cfg.assunto || "{relatorio} · {data}").replace(/\{relatorio\}/g, rel.nome).replace(/\{data\}/g, dataBr);
     const msg = {
       to: para.join(","),
-      subject: "Relatório de início de contratos · " + dataBr,
-      html: ricHtml(cfg.texto, arq),
-      attachments: [{ name: arq.nome || "Relatorio_Inicio_Contratos.pdf", contentType: "application/pdf", contentBytes: bytes.toString("base64") }]
+      subject: assunto,
+      html: ricHtml(cfg, rel, hoje),
+      attachments: [{ name: arq.nome || "relatorio", contentType: arq.contentType || (/\.pdf$/i.test(arq.nome || "") ? "application/pdf" : "application/octet-stream"), contentBytes: bytes.toString("base64") }]
     };
     try {
       await sendMail(Object.assign({ from: RIC_CAIXA }, msg));
     } catch (e) {
-      // 01/12/2026: a financeiro@ só envia se estiver liberada (escopo do Exchange + GRAPH_MAILBOXES_EXTRAS).
+      // A financeiro@ só envia se estiver liberada (escopo do Exchange + GRAPH_MAILBOXES_EXTRAS).
       // Sem isso, sai pela caixa padrão do Integra com a financeiro@ em cópia (como o envio do Rydoo).
       if (Number(e && e.status) !== 403) throw e;
       const cc = para.indexOf(RIC_CAIXA) >= 0 ? "" : RIC_CAIXA;
       await sendMail(Object.assign({}, msg, { cc }));
     }
-    await N.gravarConfig(RIC_ID, { ultimoEnvio: hoje, ultimoEnvioEm: new Date().toISOString(), ultimoEnvioPara: para.join(", "), ultimoErro: "" }, { merge: true }, "config");
-    return { ok: true, enviado: para, arquivo: arq.nome };
+    await N.gravarConfig(rel.doc, { ultimoEnvio: hoje, ultimoEnvioEm: new Date().toISOString(), ultimoEnvioPara: para.join(", "), ultimoErro: "" }, { merge: true }, "config");
+    return { relatorio: rel.nome, enviado: para, arquivo: arq.nome };
   } catch (e) {
-    const msg = String((e && e.message) || e).slice(0, 300);
-    try { await N.gravarConfig(RIC_ID, { ultimoErro: "Falha no envio de " + hoje + ": " + msg }, { merge: true }, "config"); } catch (e2) {}
-    throw e;
+    const m = String((e && e.message) || e).slice(0, 300);
+    try { await N.gravarConfig(rel.doc, { ultimoErro: "Falha no envio de " + hoje + ": " + m }, { merge: true }, "config"); } catch (e2) {}
+    return { relatorio: rel.nome, erro: m };
   }
+}
+
+async function runRelatorioInicioSemanal(force) {
+  const hoje = todayIsoSP();
+  const diaSemana = new Date(hoje + "T12:00:00Z").getUTCDay();
+  const resultados = [];
+  for (const rel of RELATORIOS_ENVIO) resultados.push(await enviarRelatorio(rel, force, hoje, diaSemana));
+  return { ok: true, hoje, resultados };
 }
 
 async function relatorioInicioSemanalHandler(req, res) {

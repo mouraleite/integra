@@ -8258,7 +8258,8 @@ window.switchRegrasTab = function(tabId) {
     window.EscalaHomeOffice.render();
   }
   if (tabId === "regra-envio-relatorios" && window.RelatorioInicioSemanal && typeof window.RelatorioInicioSemanal.pintarConfig === "function") {
-    window.RelatorioInicioSemanal.cfg = null;
+    window.RelatorioInicioSemanal.cfgs = {};
+    window.RelatorioInicioSemanal.rascunho = {};
     window.RelatorioInicioSemanal.pintarConfig();
   }
   window.applyRulesModulePermissions();
@@ -11891,6 +11892,10 @@ window.escolherEtapasFinanciamento = function(localRaw, localAt, cloudRaw, cloud
     if (localPadrao && cloud.length && !window.etapasFinanciamentoSaoPadrao(cloud)) chosen = pack(cloud, 0, "cloud");
     else chosen = pack(local, 0, "local");
   }
+  const migrada = typeof window.migrarEtapasFinanciamentoPadrao === "function"
+    ? window.migrarEtapasFinanciamentoPadrao(chosen.list)
+    : null;
+  if (migrada) chosen = pack(migrada, Date.now(), "local");
   if (cloudCheia.length !== cloud.length) {
     chosen.list = window.finEtapasSemExcluidas(chosen.list, tomb);
     chosen.at = Date.now();
@@ -15563,7 +15568,14 @@ function syncCobrancaJudicialTabs(originIsSubjudice, isAdvogado, saleObj) {
   );
   const passedJuridico = hasPassedJuridicoHistory(AppState.selectedCustomerId);
   const integra = typeof window.fichaSubjudiceIntegraAtivo === "function" && window.fichaSubjudiceIntegraAtivo();
-  const show = !!(originIsSubjudice || isAdvogado || clientSub || passedJuridico || integra);
+  const acesso = (typeof window.crmUsuarioEfetivo === "function" && window.crmUsuarioEfetivo()) || AppState.currentUser;
+  const perfil = (typeof window.crmPerfilCadastrado === "function" && window.crmPerfilCadastrado(acesso))
+    || (acesso && (acesso.profile_name || acesso.profile))
+    || "";
+  const perms = perfil && typeof window.readCrmProfilePerms === "function" ? window.readCrmProfilePerms(perfil) : {};
+  const acessoJuridico = (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin())
+    || (typeof window.permCoversMenuKey === "function" && window.permCoversMenuKey(perms, "mod_juridico"));
+  const show = !!(originIsSubjudice || isAdvogado || clientSub || passedJuridico || integra || acessoJuridico);
   const cobrancaJudicialBtn = document.getElementById("btn-tab-cobranca-judicial");
   if (cobrancaJudicialBtn) cobrancaJudicialBtn.style.display = show ? "" : "none";
   const anexosJuridicoBtn = document.getElementById("btn-anexos-juridico");
@@ -21676,6 +21688,7 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
     return;
   }
   window._renegSinalJaPago = false;
+  window._renegPropostaCongelada = null;
   g_renegCustomer = customer;
   g_renegSale = sale;
   
@@ -21880,7 +21893,7 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
   
   if (typeof renegLerPropostasLocais === "function") renegLerPropostasLocais();
   const previaReneg = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
-  const previaAberta = !!(previaReneg && previaReneg.status !== "concluida" && previaReneg.status !== "expirada" && (previaReneg.sinalPago || (typeof window.renegPropostaEstaAtiva === "function" && window.renegPropostaEstaAtiva(previaReneg))));
+  const previaAberta = typeof window.renegPropostaVale === "function" && window.renegPropostaVale(previaReneg);
   window._renegChecandoProposta = !previaAberta;
   if (previaAberta && typeof renegAplicarPropostaNaTela === "function") renegAplicarPropostaNaTela(previaReneg, { silencioso: true, semCalculo: true });
   calculateRenegotiation();
@@ -22071,6 +22084,11 @@ window.montarSeletorModalidade = function() {
     btn.setAttribute("aria-expanded", "false");
   };
   const escolher = (v) => {
+    if (v === "__proposta") {
+      const liP = lista.querySelector('li[data-value="__proposta"]');
+      if (liP) liP.click();
+      return;
+    }
     const opt = Array.from(sel.options).find((o) => o.value === v);
     const bloqueada = !!(opt && opt.disabled);
     window._renegSimularModalidade = bloqueada ? v : "";
@@ -22138,18 +22156,54 @@ window.sincronizarSeletorModalidade = function() {
   if (!wrap) return;
   const btn = wrap.querySelector(".rmod-btn");
   const opt = sel.options[sel.selectedIndex];
+  // 01/12/2026: proposta salva (sinal pago) vira a 1ª opção da lista: "Proposta restaurada". Escolher outra forma
+  // simula livremente; voltar nela restaura exatamente o combinado com o cliente.
+  const prop = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
+  const temProp = !!(prop && prop.cenario !== "cartao" && window.renegPropostaVale && window.renegPropostaVale(prop)
+    && window.renegPropostaProntaParaConfessao(prop));
+  const cong = window._renegPropostaCongelada;
+  const qtdAtual = Number(document.getElementById("reneg-installments-qty")?.value || 0);
+  const naProposta = !!(temProp && cong && cong.cenario === sel.value && (!qtdAtual || Number(cong.instQty) === qtdAtual));
+  const fmtR = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const rotuloProp = temProp ? "Proposta restaurada · " + renegIsoBr(String(prop.createdAt || "").slice(0, 10)) : "";
   if (btn) {
-    btn.textContent = opt ? opt.textContent : "";
-    btn.title = RENEG_MODALIDADES[sel.value] || "";
+    btn.textContent = naProposta ? rotuloProp : (opt ? opt.textContent : "");
+    btn.title = naProposta
+      ? "Proposta de " + renegIsoBr(String(prop.createdAt || "").slice(0, 10)) + ": sinal de " + fmtR(prop.sinalValue) + " pago e " + (Number(prop.instQty) || 0) + "× de " + fmtR(prop.installmentValue) + " (" + (opt ? opt.textContent : prop.cenario) + ")."
+      : (RENEG_MODALIDADES[sel.value] || "");
   }
   const lista = document.querySelector(".rmod-lista");
   if (lista) {
-    lista.querySelectorAll("li").forEach((li) => {
+    let liProp = lista.querySelector('li[data-value="__proposta"]');
+    if (temProp && !liProp) {
+      liProp = document.createElement("li");
+      liProp.setAttribute("role", "option");
+      liProp.dataset.value = "__proposta";
+      liProp.className = "rmod-proposta";
+      liProp.addEventListener("mousedown", (e) => e.preventDefault());
+      liProp.addEventListener("click", () => {
+        lista.hidden = true;
+        const dica = document.querySelector(".rmod-dica");
+        if (dica) dica.hidden = true;
+        const p = renegPropostaAtual();
+        if (p) renegAplicarPropostaNaTela(p, { silencioso: true });
+        window.sincronizarSeletorModalidade();
+      });
+      lista.insertBefore(liProp, lista.firstChild);
+    } else if (!temProp && liProp) {
+      liProp.remove();
+      liProp = null;
+    }
+    if (liProp) {
+      liProp.textContent = rotuloProp + " (" + (Number(prop.instQty) || 0) + "× de " + fmtR(prop.installmentValue) + ")";
+      liProp.classList.toggle("is-sel", naProposta);
+    }
+    lista.querySelectorAll("li:not(.rmod-proposta)").forEach((li) => {
       const opt = Array.from(sel.options).find((o) => o.value === li.dataset.value);
       const off = !!(opt && opt.disabled);
       li.classList.toggle("is-off", off);
       li.title = off ? (opt.title || "Esta modalidade não se aplica a este cliente.") : "";
-      const on = li.dataset.value === sel.value;
+      const on = li.dataset.value === sel.value && !naProposta;
       li.classList.toggle("is-sel", on);
       li.setAttribute("aria-selected", on ? "true" : "false");
     });
@@ -23005,6 +23059,8 @@ function renegDepoisDoAbatimento(bill, corte) {
 }
 
 function calculateRenegotiation() {
+  // Rótulo "Proposta restaurada" acompanha a forma e o número de parcelas escolhidos.
+  if (typeof window.sincronizarSeletorModalidade === "function") setTimeout(window.sincronizarSeletorModalidade, 0);
   const checkboxes = document.querySelectorAll('.reneg-bill-check:not([disabled])');
   const selectedIds = Array.from(checkboxes).filter(c => c.checked).map(c => c.value);
   
@@ -23142,7 +23198,20 @@ function calculateRenegotiation() {
   const instQty = cenario === "diluir" ? futurasDestino.length : (Number(qtySelect.value) || 1);
 
   const debtBills = selectedBills;
-  const sinalValue = isCartao ? 0 : sinalValorInformado;
+  // 01/12/2026: com a proposta restaurada, o sinal é o da proposta, já pago (não um sinal novo pela alçada de hoje).
+  const congPrev = window._renegPropostaCongelada;
+  const congAtiva = !!(congPrev && !isCartao && congPrev.cenario === cenario && Number(congPrev.instQty) === Number(instQty)
+    && Number(congPrev.installmentValue) > 0 && Number(congPrev.sinalValue) > 0);
+  const sinalValue = isCartao ? 0 : (congAtiva ? Math.round(Number(congPrev.sinalValue) * 100) / 100 : sinalValorInformado);
+  const sinalPagoAchado = congAtiva ? renegDescobrirSinalPago() : null;
+  if (congAtiva) {
+    const faixaSinal = document.getElementById("reneg-sinal-faixa");
+    if (faixaSinal) {
+      faixaSinal.textContent = "Sinal da proposta de " + renegIsoBr(String(congPrev.createdAt || "").slice(0, 10)) + ", já pago"
+        + (sinalPagoAchado ? " em " + renegIsoBr(sinalPagoAchado.data) : "") + ". Não há sinal novo.";
+      faixaSinal.style.color = "#105436";
+    }
+  }
   const abatimentoSinal = isCartao ? null : renegExplicarAbatimentoSinal(sinalValue);
   let principal = 0;
   let updatedTotal = 0;
@@ -23162,8 +23231,13 @@ function calculateRenegotiation() {
   const adjustedCharges = charges - discountValue;
   const grossDebt = principal + adjustedCharges;
   
-  // O sinal já pago foi abatido nas parcelas (antes do recebimento). Não entra de novo na diluição.
-  const remainingAfterSinal = abatimentoSinal ? grossDebt : (grossDebt - sinalValue);
+  // Proposta paga e restaurada (01/12/2026): vale enquanto a forma e a quantidade forem as combinadas.
+  const congeladaBase = window._renegPropostaCongelada;
+  const congelada = congeladaBase && !isCartao && congeladaBase.cenario === cenario
+    && Number(congeladaBase.instQty) === Number(instQty) && Number(congeladaBase.installmentValue) > 0 ? congeladaBase : null;
+  // O sinal já pago foi abatido nas parcelas (antes do recebimento) ou já saiu como recebimento da parcela
+  // (proposta paga). Não entra de novo na conta.
+  const remainingAfterSinal = (abatimentoSinal || congelada) ? grossDebt : (grossDebt - sinalValue);
 
   // Taxa de cartão (repasse embutido na divisão, se configurado)
   let cardFee = {
@@ -23193,7 +23267,10 @@ function calculateRenegotiation() {
   }
   
   // Price: diluir, somar e deslocar usam a taxa do contrato (0,9489% a.m. quando o contrato é sem juros).
-  const installmentValue = instQty > 0 ? renegPricePmt(amountToFinance, interestRate, instQty) : 0;
+  // Com a proposta paga, a parcela é a combinada com o cliente (não o recálculo de hoje).
+  const installmentValue = congelada
+    ? Math.round(Number(congelada.installmentValue) * 100) / 100
+    : (instQty > 0 ? renegPricePmt(amountToFinance, interestRate, instQty) : 0);
 
   // Preencher resumo
   if (chargesEl) chargesEl.textContent = fmt(charges);
@@ -23224,6 +23301,8 @@ function calculateRenegotiation() {
   if (sinalRotuloEl) {
     if (abatimentoSinal) {
       sinalRotuloEl.innerHTML = "Sinal já abatido em " + abatimentoSinal.dataBr;
+    } else if (congelada) {
+      sinalRotuloEl.innerHTML = "&#10003; Sinal já pago (proposta de " + renegIsoBr(String(congelada.createdAt || "").slice(0, 10)) + ")";
     } else {
       sinalRotuloEl.innerHTML = "&minus; Sinal (<span id=\"reneg-header-sinal-pct\">" + renegFmtPct(sinalPct) + "</span>%)";
     }
@@ -23399,7 +23478,10 @@ function calculateRenegotiation() {
       rowNum++;
       const sinalDateDisplay = abatimentoSinal
         ? abatimentoSinal.dataBr
-        : (sinalDueStr ? new Date(sinalDueStr + 'T12:00:00').toLocaleDateString('pt-BR') : '–');
+        : (congAtiva && sinalPagoAchado
+          ? renegIsoBr(sinalPagoAchado.data)
+          : (sinalDueStr ? new Date(sinalDueStr + 'T12:00:00').toLocaleDateString('pt-BR') : '–'));
+      const sinalTag = (abatimentoSinal || congAtiva) ? "SINAL PAGO" : "SINAL";
       greenTotalParcelas++;
       greenTotalPagar += sinalValue;
       greenLastDate = sinalDateDisplay;
@@ -23408,7 +23490,7 @@ function calculateRenegotiation() {
       tr.innerHTML = diluirCols
         ? `
         <td style="padding:5px 8px; font-weight:700;">${rowNum}</td>
-        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">SINAL</span></td>
+        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">${sinalTag}</span></td>
         <td style="padding:5px 8px;">${sinalDateDisplay}</td>
         <td style="padding:5px 8px; text-align:right; color:var(--color-text-muted);">—</td>
         <td style="padding:5px 8px; text-align:right; color:var(--color-text-muted);">—</td>
@@ -23416,7 +23498,7 @@ function calculateRenegotiation() {
       `
         : `
         <td style="padding:5px 8px; font-weight:700;">${rowNum}</td>
-        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">SINAL</span></td>
+        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">${sinalTag}</span></td>
         <td style="padding:5px 8px;">${sinalDateDisplay}</td>
         <td style="padding:5px 8px; text-align:right; font-weight:700; color:var(--color-primary);">${fmt(sinalValue)}</td>
       `;
@@ -23624,7 +23706,9 @@ function calculateRenegotiation() {
     if (greenSinalLabelEl && sinalPct > 0 && sinalValue > 0 && (abatimentoSinal || sinalDueStr)) {
       greenSinalLabelEl.textContent = abatimentoSinal
         ? `1 Sinal pago em ${abatimentoSinal.dataBr}`
-        : `1 Sinal em ${new Date(sinalDueStr + "T12:00:00").toLocaleDateString("pt-BR")}`;
+        : (congelada
+          ? `1 Sinal pago${sinalPagoAchado ? " em " + renegIsoBr(sinalPagoAchado.data) : ""} (proposta de ${renegIsoBr(String(congelada.createdAt || "").slice(0, 10))})`
+          : `1 Sinal em ${new Date(sinalDueStr + "T12:00:00").toLocaleDateString("pt-BR")}`);
     }
     if (greenAcordoLabelEl) greenAcordoLabelEl.textContent = periodo(diluidasResumo, nome);
     if (greenAcordoValEl) greenAcordoValEl.textContent = valorCada(diluidasResumo.map((d) => d.total));
@@ -23647,7 +23731,9 @@ function calculateRenegotiation() {
     grossDebt,
     sinalValue,
     sinalPct,
-    sinalDueStr,
+    // Proposta restaurada: a data do sinal é a do pagamento (não um vencimento novo).
+    sinalDueStr: (congAtiva && sinalPagoAchado) ? sinalPagoAchado.data : sinalDueStr,
+    sinalJaPago: !!(abatimentoSinal || congAtiva),
     newDebtBalance: grossDebt,
     instQty,
     installmentValue,
@@ -23880,10 +23966,28 @@ window.clientTemPropostaAguardandoSinal = function(client) {
 window.clientTemPropostaParaConfessao = function(client) {
   if (!window.RENEG_MOSTRA_NA_FILA) return false;
   const p = window.renegPropostaDeCliente(client);
-  return window.renegPropostaProntaParaConfessao(p) && !!p.sinalPago;
+  return !!p && p.status !== "concluida" && window.renegPropostaProntaParaConfessao(p) && !!p.sinalPago;
+};
+
+/* 01/12/2026: proposta já concluída (termo gerado) com sinal pago continua valendo por 30 dias, para o termo
+   poder ser gerado de novo igual ao combinado. Antes, depois de concluída, a tela recalculava pelo sinal achado
+   e montava outro parcelamento (Sabrina, 14837: proposta 3× R$ 239,47 a partir de 20/12 virou 3× R$ 472,10). */
+window.renegPropostaConcluidaRecente = function(p) {
+  if (!p || p.status !== "concluida" || !p.sinalPago || p.cenario === "cartao") return false;
+  const quando = Date.parse(p.concluidaEm || p.concluida_em || "");
+  if (!Number.isFinite(quando)) return false;
+  return Date.now() - quando <= 30 * 86400000;
+};
+
+/** Proposta que vale na tela: ativa aguardando sinal, com sinal pago ou concluída há pouco (termo regerável). */
+window.renegPropostaVale = function(p) {
+  if (!p) return false;
+  if (window.renegPropostaConcluidaRecente(p)) return true;
+  return p.status !== "concluida" && p.status !== "expirada" && (!!p.sinalPago || window.renegPropostaEstaAtiva(p));
 };
 
 window.renegPropostaProntaParaConfessao = function(p) {
+  if (window.renegPropostaConcluidaRecente(p)) return true;
   if (!p || p.status === "concluida") return false;
   if (p.sinalPago) return true;
   if (p.status === "expirada") return false;
@@ -23940,6 +24044,8 @@ function renegAplicarPropostaNaTela(p, opts) {
   opts = opts || {};
   if (!p) return false;
   const pago = window.renegPropostaProntaParaConfessao(p);
+  // Proposta com sinal pago: o termo segue o combinado (sinal já recebido, mesma forma, mesmas parcelas e valor).
+  window._renegPropostaCongelada = pago && p.cenario !== "cartao" ? p : null;
   window._renegRestaurando = true;
   const sel = document.getElementById("reneg-payment-method");
   if (sel && p.cenario) {
@@ -24225,7 +24331,7 @@ window.atualizarBotaoReneg = function() {
 function renegMontarAvisoProposta(p, pago) {
   const box = document.getElementById("reneg-proposta-aviso");
   if (!box) return;
-  const aberta = p && p.status !== "concluida" && p.status !== "expirada" && (p.sinalPago || window.renegPropostaEstaAtiva(p));
+  const aberta = window.renegPropostaVale(p);
   if (!aberta) {
     box.hidden = true;
     box.textContent = "";
@@ -24233,18 +24339,30 @@ function renegMontarAvisoProposta(p, pago) {
   }
   const prazo = renegIsoBr(p.sinalDue);
   const expira = renegIsoBr(p.expiraEm || renegIsoMaisDias(p.sinalDue, 2));
-  const valor = (Number(p.sinalValue) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const fmtR = function(v) { return (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); };
+  const valor = fmtR(p.sinalValue);
   box.hidden = false;
-  box.textContent = pago
-    ? ("Proposta ativa restaurada. O sinal de " + valor + " já aparece como pago. Pode gerar o termo de confissão de dívida.")
-    : ("Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".");
+  if (pago) {
+    // 01/12/2026: mostra a proposta, o sinal pago e como ficam as parcelas (o termo segue o combinado).
+    const conds = (p.reparcelamento && Array.isArray(p.reparcelamento.paymentConditions)) ? p.reparcelamento.paymentConditions : [];
+    const a1 = conds.find(function(c) { return c && c.conditionTypeId === "A1"; });
+    const forma = p.cenario === "somar" ? "somadas às próximas parcelas" : (p.cenario === "diluir" ? "diluídas nas parcelas que vão vencer" : "em acordo separado");
+    const desde = a1 && a1.firstPayment ? " a partir de " + renegIsoBr(a1.firstPayment) : "";
+    const cada = a1 && a1.installmentsNumber ? " (" + a1.installmentsNumber + "× de " + fmtR(Number(a1.totalValue) / Number(a1.installmentsNumber)) + " com a parcela original)" : "";
+    box.innerHTML = "<strong>&#10003; Proposta de " + renegIsoBr(String(p.createdAt || "").slice(0, 10)) + " restaurada · sinal de " + valor + " pago.</strong> "
+      + "Saldo do acordo: " + (Number(p.instQty) || 0) + "× de " + fmtR(p.installmentValue) + " " + forma + desde + cada + ". "
+      + "O termo de confissão segue o que foi combinado com o cliente."
+      + (p.status === "concluida" && p.concluidaEm ? " Termo já gerado em " + renegIsoBr(String(p.concluidaEm).slice(0, 10)) + "; se gerar de novo, sai igual." : "");
+  } else {
+    box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
+  }
 };
 
 window.renegChecarPropostaAtiva = async function() {
   const seq = (window._renegChecagemSeq = (window._renegChecagemSeq || 0) + 1);
   renegLerPropostasLocais();
   const previa = renegPropostaAtual();
-  const previaAberta = !!(previa && previa.status !== "concluida" && previa.status !== "expirada" && (previa.sinalPago || window.renegPropostaEstaAtiva(previa)));
+  const previaAberta = window.renegPropostaVale(previa);
   window._renegChecandoProposta = !previaAberta;
   if (previaAberta) renegAplicarPropostaNaTela(previa, { silencioso: true });
   else if (typeof window.atualizarBotaoReneg === "function") window.atualizarBotaoReneg();
@@ -24252,8 +24370,11 @@ window.renegChecarPropostaAtiva = async function() {
   if (seq !== window._renegChecagemSeq) return;
   const p = renegPropostaAtual();
   const achado = renegDescobrirSinalPago();
-  const aberta = !!(p && p.status !== "concluida" && p.status !== "expirada" && (p.sinalPago || window.renegPropostaEstaAtiva(p)));
-  const propostaDoSinal = !!(aberta && achado && Math.abs((Number(p.sinalValue) || 0) - achado.valor) < 0.05 && (p.cenario === "diluir" || !p.cenario));
+  const aberta = window.renegPropostaVale(p);
+  // 01/12/2026: se o sinal pago é o da proposta (ou a proposta já consta paga), vale a proposta, em qualquer forma
+  // (somar, diluir, deslocar). Antes só valia para "diluir": a proposta "somar" da Sabrina (14837) virou diluição
+  // e o termo saiu com outro parcelamento.
+  const propostaDoSinal = !!(aberta && p.cenario !== "cartao" && (p.sinalPago || (achado && Math.abs((Number(p.sinalValue) || 0) - achado.valor) < 0.05)));
   if (achado && !propostaDoSinal && renegAplicarSinalDescoberto()) {
     window._renegChecandoProposta = false;
     window.atualizarBotaoReneg();
@@ -25669,26 +25790,45 @@ async function renegTermoPdfSelecionavel(titulo, texto, testemunhas) {
     pdf.text(doc.data, 105, y, { align: "center" });
     y += 12;
   }
+  // 01/12/2026: nomes lado a lado só quando cabem na faixa de cada um; senão, um embaixo do outro, cada um com
+  // a sua linha (antes os nomes longos dos credores se sobrepunham).
   grupos.forEach(function(g) {
-    cabe(22);
-    const varios = g.nomes.length > 1;
-    const linhaW = varios ? 150 : 92;
-    const x0 = (210 - linhaW) / 2;
     pdf.setDrawColor(17, 17, 17);
     pdf.setLineWidth(0.25);
-    pdf.line(x0, y, x0 + linhaW, y);
-    y += 5;
     pdf.setFont("times", "bold");
     pdf.setFontSize(11);
-    if (varios) {
-      const faixa = linhaW / g.nomes.length;
+    const n = g.nomes.length;
+    const larguraLado = 150;
+    const faixa = larguraLado / Math.max(1, n);
+    const ladoALado = n > 1 && g.nomes.every(function(nome) { return pdf.getTextWidth(nome) <= faixa - 6; });
+    if (ladoALado) {
+      cabe(22);
+      const x0 = (210 - larguraLado) / 2;
+      g.nomes.forEach(function(nome, i) {
+        pdf.line(x0 + faixa * i + 3, y, x0 + faixa * (i + 1) - 3, y);
+      });
+      y += 5;
       g.nomes.forEach(function(nome, i) {
         pdf.text(nome, x0 + faixa * i + faixa / 2, y, { align: "center" });
       });
+      y += 5;
     } else {
-      pdf.text(g.nomes[0], 105, y, { align: "center" });
+      g.nomes.forEach(function(nome, i) {
+        const linhasNome = pdf.splitTextToSize(String(nome || ""), largura);
+        cabe(12 + linhasNome.length * 5 + (i === n - 1 ? 5 : 0));
+        const maior = linhasNome.reduce(function(m, l) { return Math.max(m, pdf.getTextWidth(l)); }, 0);
+        const linhaW = Math.min(largura, Math.max(92, maior + 10));
+        const x0 = (210 - linhaW) / 2;
+        pdf.line(x0, y, x0 + linhaW, y);
+        y += 5;
+        pdf.setFont("times", "bold");
+        linhasNome.forEach(function(l) {
+          pdf.text(l, 105, y, { align: "center" });
+          y += 5;
+        });
+        if (i < n - 1) y += 9;
+      });
     }
-    y += 5;
     pdf.setFont("times", "italic");
     pdf.text(g.role, 105, y, { align: "center" });
     y += 14;
@@ -46109,7 +46249,7 @@ window.removerEtapaJudicial = function(id) {
   }
 };
 
-window.ETAPAS_FINANCIAMENTO_PADRAO = [
+window.ETAPAS_FINANCIAMENTO_PADRAO_ANTERIOR = [
   { id: "fin-01", nome: "Enviar Termo de Simulação para financiamento", dias: 1, descricao: "Envio ao cliente do termo contendo as condições preliminares e simulação do financiamento para análise." },
   { id: "fin-02", nome: "Aguardar retorno do cliente", dias: 15, descricao: "Período destinado à manifestação do cliente quanto ao interesse e aceitação das condições apresentadas." },
   { id: "fin-03", nome: "Validar projeto aprovado", dias: 3, descricao: "Conferência da aprovação do projeto e dos documentos necessários para prosseguimento do financiamento." },
@@ -46121,6 +46261,38 @@ window.ETAPAS_FINANCIAMENTO_PADRAO = [
   { id: "fin-11", nome: "Realizar quitação do contrato", dias: 1, descricao: "Baixa financeira e quitação do contrato do cliente após o recebimento dos recursos do financiamento." },
   { id: "fin-12", nome: "Emitir Termo de Quitação para Financiamento", dias: 2, descricao: "Emissão do documento formal que comprove a quitação das obrigações contratuais pela operação de financiamento." }
 ];
+
+window.ETAPAS_FINANCIAMENTO_PADRAO = [
+  { id: "fin-01", nome: "Termo de simulação do saldo devedor para efeito de Interveniente Quitante", dias: 1, descricao: "Envio ao cliente do termo contendo as condições preliminares e a simulação do financiamento para análise. Termo enviado pelo time de relacionamento." },
+  { id: "fin-02", nome: "Aguardar retorno do cliente", dias: 15, descricao: "Período destinado à manifestação do cliente quanto ao interesse e aceitação das condições apresentadas." },
+  { id: "fin-03", nome: "Validar projeto aprovado", dias: 3, descricao: "Conferência da aprovação do projeto e dos documentos necessários para prosseguimento do financiamento." },
+  { id: "fin-05", nome: "Declaração do Saldo Devedor para efeitos de Interveniente Quitante", dias: 3, descricao: "Emissão da declaração do saldo devedor para efeitos de interveniente quitante e envio ao cliente e à instituição financeira." },
+  { id: "fin-06", nome: "Aguardar análise", dias: 30, descricao: "Período destinado à análise da documentação pela instituição financeira." },
+  { id: "fin-07", nome: "Análise da Minuta de Financiamento", dias: 2, descricao: "Análise e conferência da minuta recebida, verificando informações, valores e condições contratuais." },
+  { id: "fin-08", nome: "Assinatura de Contrato (Diretoria/Procuradores)", dias: 1, descricao: "Coleta das assinaturas do contrato pela diretoria e pelos procuradores responsáveis." },
+  { id: "fin-10", nome: "Acompanhar desbloqueio do crédito", dias: 20, descricao: "Monitoramento da liberação dos recursos financeiros pela instituição financiadora." },
+  { id: "fin-11", nome: "Realizar quitação do contrato", dias: 1, descricao: "Baixa financeira e quitação do contrato do cliente após o recebimento dos recursos do financiamento." },
+  { id: "fin-12", nome: "Emitir Termo de quitação por financiamento bancário", dias: 2, descricao: "Emissão do documento formal que comprove a quitação das obrigações contratuais pela operação de financiamento bancário." }
+];
+
+window.migrarEtapasFinanciamentoPadrao = function(lista) {
+  const anterior = window.ETAPAS_FINANCIAMENTO_PADRAO_ANTERIOR || [];
+  if (!Array.isArray(lista) || lista.length !== anterior.length) return null;
+  const corresponde = anterior.every((padrao, i) => {
+    const etapa = lista[i];
+    return !!(etapa
+      && String(etapa.id) === String(padrao.id)
+      && String(etapa.nome || "") === String(padrao.nome)
+      && (parseInt(etapa.dias, 10) || 0) === (parseInt(padrao.dias, 10) || 0)
+      && String(etapa.descricao || "") === String(padrao.descricao)
+      && (etapa.parentId == null || etapa.parentId === ""));
+  });
+  if (!corresponde) return null;
+  return window.ETAPAS_FINANCIAMENTO_PADRAO.map((etapa, i) => Object.assign({}, etapa, {
+    parentId: null,
+    order: typeof lista[i].order === "number" ? lista[i].order : (i + 1) * 10
+  }));
+};
 
 window.ensureEtapasFinanciamento = function() {
   if (!Array.isArray(window.EtapasFinanciamentoState)) window.EtapasFinanciamentoState = [];
@@ -61778,9 +61950,13 @@ window.gerarMapaZeropaidPDF = async function() {
             const map = {};
             const add = (list, side) => list.forEach(c => {
                 const k = keyFn(c);
-                if (!map[k]) map[k] = { key: k, ...labelFn(c), z: { cl: new Set(), t: 0 }, w: { cl: new Set(), t: 0 } };
+                if (!map[k]) map[k] = { key: k, ...labelFn(c), z: { cl: new Set(), t: 0 }, w: { cl: new Set(), t: 0 }, ds: 0, dn: 0 };
                 map[k][side].cl.add(String(c.customerId));
-                map[k][side].t += titleCount(c);
+                const nt = titleCount(c);
+                map[k][side].t += nt;
+                // Atraso médio em dias, ponderado pelo número de títulos.
+                map[k].ds += Math.max(0, Number(c.maxDaysDelay) || 0) * nt;
+                map[k].dn += nt;
             });
             add(zeroList, "z");
             add(webroList, "w");
@@ -61791,7 +61967,7 @@ window.gerarMapaZeropaidPDF = async function() {
             if (rows.length <= max) return rows;
             const rest = rows.slice(max - 1);
             const sum = (k) => rest.reduce((s, r) => s + r[k], 0);
-            return rows.slice(0, max - 1).concat([{ id: "", name: `${otherLabel} (${rest.length})`, isOther: true, zc: sum("zc"), zt: sum("zt"), wc: sum("wc"), wt: sum("wt") }]);
+            return rows.slice(0, max - 1).concat([{ id: "", name: `${otherLabel} (${rest.length})`, isOther: true, zc: sum("zc"), zt: sum("zt"), wc: sum("wc"), wt: sum("wt"), ds: sum("ds"), dn: sum("dn") }]);
         };
         const ccIdOf = (c) => (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "N/D";
         const empRows = capRows(combine(ccIdOf, c => ({ id: ccIdOf(c), name: empLabel(c.costCenterId) })), 10, "OUTROS EMPREENDIMENTOS");
@@ -61807,14 +61983,19 @@ window.gerarMapaZeropaidPDF = async function() {
 
         const zt = sz.titles, wt = sw.titles;
         // Só títulos: 0% pago, entrada e total.
-        const splitTable = (rows, firstCols, firstHeads, emptyMsg) => `
+        // comAtraso: coluna "Atraso médio" (dias, ponderado pelos títulos) — 01/12/2026, quadro Por empreendimento.
+        const mediaDias = (ds, dn) => dn ? Math.round(ds / dn) + "d" : "-";
+        const splitTable = (rows, firstCols, firstHeads, emptyMsg, comAtraso) => {
+            const wNum = comAtraso ? 12 : 14;
+            const tds = rows.reduce((s, r) => s + (r.ds || 0), 0), tdn = rows.reduce((s, r) => s + (r.dn || 0), 0);
+            return `
             <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;">
-                <colgroup>${firstCols}<col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup>
+                <colgroup>${firstCols}<col style="width:${wNum}%"><col style="width:${wNum}%"><col style="width:${wNum}%">${comAtraso ? `<col style="width:${wNum}%">` : ""}</colgroup>
                 <thead>
                     <tr style="${trHead}">${firstHeads.map(h => th(h[0], h[1])).join("")}
                         ${th(`${dot("#fdba74")}0% pago`, "center")}
                         ${th(`${dot("#bbf7d0")}Entrada`, "center")}
-                        ${th("Total", "center")}</tr>
+                        ${th("Total", "center")}${comAtraso ? th("Atraso médio", "center") : ""}</tr>
                 </thead>
                 <tbody>
                     ${rows.map((r, i) => `<tr style="background:${zebra(i)};">
@@ -61822,21 +62003,24 @@ window.gerarMapaZeropaidPDF = async function() {
                         ${celZero(r.zt, i)}
                         ${celWeb(r.wt, i)}
                         <td style="padding:5px 7px;text-align:center;font-weight:800;color:#0f172a;">${(r.zt + r.wt) || "-"}</td>
-                    </tr>`).join("") || `<tr><td colspan="${firstHeads.length + 3}" style="padding:12px;text-align:center;color:#94a3b8;">${emptyMsg}</td></tr>`}
+                        ${comAtraso ? `<td style="padding:5px 7px;text-align:center;font-weight:700;color:#334155;white-space:nowrap;">${mediaDias(r.ds, r.dn)}</td>` : ""}
+                    </tr>`).join("") || `<tr><td colspan="${firstHeads.length + (comAtraso ? 4 : 3)}" style="padding:12px;text-align:center;color:#94a3b8;">${emptyMsg}</td></tr>`}
                     <tr style="background:#e7f6ee;">
                         <td colspan="${firstHeads.length}" style="padding:6px 7px;border-top:2px solid ${C_HEAD};font-weight:800;color:${C_HEAD};">Total de títulos</td>
-                        ${totalTd(zt, "center", `color:${C_ZERO};`)}${totalTd(wt, "center", `color:${C_WEB};`)}${totalTd(zt + wt)}
+                        ${totalTd(zt, "center", `color:${C_ZERO};`)}${totalTd(wt, "center", `color:${C_WEB};`)}${totalTd(zt + wt)}${comAtraso ? totalTd(mediaDias(tds, tdn)) : ""}
                     </tr>
                 </tbody>
             </table>`;
+        };
 
         const empTable = splitTable(
             empRows.map(r => ({ ...r, cells: `
                 <td style="padding:4px 6px;text-align:center;color:#64748b;">${esc(r.id)}</td>
                 <td style="padding:4px 6px;${ellipsisTd}font-weight:700;color:${r.isOther ? "#64748b" : "#1e293b"};" title="${esc(r.name)}">${esc(r.name)}</td>` })),
-            `<col style="width:12%"><col style="width:44%">`,
+            `<col style="width:11%"><col style="width:41%">`,
             [["ID", "center"], ["Empreendimento"]],
-            "Sem dados"
+            "Sem dados",
+            true
         );
         const brokerTable = splitTable(
             brokerRows.map(r => ({ ...r, cells: `
@@ -62187,7 +62371,7 @@ window.gerarMapaZeropaidPDF = async function() {
                 </div>`;
             };
             // 01/12/2026: texto-resumo (estilo do sprint diário) com os principais números e o que pode ser cancelado
-            // no mês corrente. Abre num pop-up para copiar e vai no corpo do e-mail semanal.
+            // no mês corrente. Vai para a área de transferência (Ctrl+V) e no corpo do e-mail semanal.
             try {
                 const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
                 const mesAtual = hoje.slice(0, 7);
@@ -62197,33 +62381,39 @@ window.gerarMapaZeropaidPDF = async function() {
                 const vivos = gT.titulos.filter(t => !t.subj && t.dias != null);
                 const noMes = vivos.filter(t => t.dias <= 0 || String(t.cancela).slice(0, 7) === mesAtual)
                     .sort((a, b) => (a.dias || 0) - (b.dias || 0));
+                // 01/12/2026: resumo simples, por empreendimento, sem listar título a título.
+                // Distrato = com NEX e prazo correndo; suspensão = pela cláusula do contrato.
+                const comNex = (t) => !t.susp && (t.nex === "entregue" || t.nex === "enviada");
+                const semNex = (t) => !t.susp && !comNex(t);
+                const nMesNex = noMes.filter(comNex).length;
                 const nMesSusp = noMes.filter(t => t.susp).length;
+                const nMesSemNex = noMes.filter(semNex).length;
                 const linhasTxt = [];
-                linhasTxt.push("📊 *Relatório de início de contratos · " + now.toLocaleDateString("pt-BR") + "*");
-                linhasTxt.push("Títulos em atraso: *" + gT.titulos.length + "* (" + sz.titles + " com 0% pago · " + sw.titles + " com entrada Webro) · " + brlT(sz.value + sw.value));
-                linhasTxt.push("Previsão de cancelamento: *" + gT.nDist + "* por distrato (NEX) · *" + gT.nSusp + "* por suspensão (cláusula)");
-                linhasTxt.push("NEX: " + gT.nEntregue + " entregue(s) · " + gT.nEnviada + " enviada(s) · " + gT.nSemNex + " ainda sem NEX");
-                linhasTxt.push("Já com prazo vencido: *" + gT.nVencido + "* · em até 30 dias: *" + (gT.nVencido + gT.n15 + gT.n30) + "*");
+                linhasTxt.push("📊 *Início de contratos · " + now.toLocaleDateString("pt-BR") + "*");
+                linhasTxt.push("Títulos em atraso: *" + gT.titulos.length + "* · " + brlT(sz.value + sw.value));
                 linhasTxt.push("");
-                linhasTxt.push("🗓️ *Podem ser cancelados em " + mesNome + ": " + noMes.length + "* (" + (noMes.length - nMesSusp) + " por distrato · " + nMesSusp + " por suspensão)");
+                linhasTxt.push("🗓️ *Podem ser cancelados em " + mesNome + ": " + noMes.length + "*");
+                linhasTxt.push("Distrato (NEX com prazo correndo): *" + nMesNex + "*");
+                linhasTxt.push("Suspensão por cláusula: *" + nMesSusp + "*");
+                if (nMesSemNex) linhasTxt.push("Distrato ainda sem NEX: *" + nMesSemNex + "*");
                 const porEmpMes = new Map();
                 noMes.forEach(t => {
                     const k = ccIdOf(t.c);
                     if (!porEmpMes.has(k)) porEmpMes.set(k, []);
                     porEmpMes.get(k).push(t);
                 });
-                let listados = 0;
-                const LIM_TXT = 40;
-                [...porEmpMes.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([k, lista]) => {
-                    linhasTxt.push("*" + empLabel(lista[0].c.costCenterId) + " (" + k + ")* · " + lista.length);
-                    lista.forEach(t => {
-                        if (listados >= LIM_TXT) return;
-                        listados += 1;
-                        const quando = t.dias <= 0 ? (t.susp ? "suspender já" : "prazo vencido") : (t.susp ? "susp. " + fmtDm(t.cancela) : "distrato ≈" + fmtDm(t.cancela));
-                        linhasTxt.push("• " + nomeCurto(t.c.customerName) + " · título " + String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0] + " · " + (t.c.unitName || "") + " · " + quando);
+                if (porEmpMes.size) {
+                    linhasTxt.push("");
+                    linhasTxt.push("🏘️ *Por empreendimento*");
+                    [...porEmpMes.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([k, lista]) => {
+                        const partes = [];
+                        const a = lista.filter(comNex).length, b = lista.filter(t => t.susp).length, c = lista.filter(semNex).length;
+                        if (a) partes.push(a + " distrato");
+                        if (b) partes.push(b + " suspensão");
+                        if (c) partes.push(c + " sem NEX");
+                        linhasTxt.push("• " + empLabel(lista[0].c.costCenterId) + ": *" + lista.length + "* (" + partes.join(" · ") + ")");
                     });
-                });
-                if (noMes.length > listados) linhasTxt.push("+ " + (noMes.length - listados) + " título(s) no PDF");
+                }
                 textoResumo = linhasTxt.join("\n");
             } catch (e) { console.warn("Relatório de início de contratos: texto-resumo", e); }
 
@@ -62356,7 +62546,8 @@ window.gerarMapaZeropaidPDF = async function() {
         if (typeof window.salvarRelatorioInicioContratos === "function") {
             window.salvarRelatorioInicioContratos(pdf.output("blob"), nomeArq, textoResumo, now.toISOString()).catch((e) => console.warn("Relatório de início de contratos: não salvou para o envio semanal", e));
         }
-        if (textoResumo && typeof window.mostrarTextoInicioContratos === "function") window.mostrarTextoInicioContratos(textoResumo);
+        // Igual ao Sprint diário: o resumo vai direto para a área de transferência (Ctrl+V no Teams), sem pop-up.
+        if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
     } catch (e) {
         console.error("Erro ao gerar o relatório de início de contratos:", e);
         alert("Ocorreu um erro ao gerar o PDF. " + ((e && e.message) || ""));
