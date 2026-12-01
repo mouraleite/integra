@@ -1283,9 +1283,26 @@ const PlanoFinanceiroApp = {
 
   async pushVisoesToCloud() {
     if (!window.DadosNucleo) return;
-    const local = localStorage.getItem(this.STORAGE_KEY) || "[]";
-    // Após arraste/edição do operador, o local é a fonte da verdade (chave crm_plano_visoes_v2 de configuracoes).
-    await window.DadosNucleo.gravarConfiguracoes({ crm_plano_visoes_v2: local });
+    // 01/12/2026: envia as visões da tela (memória). Com o armazenamento do navegador cheio, gravar no disco falhava
+    // sem aviso e o envio mandava a cópia antiga do disco: nós e contas novos sumiam no Ctrl+F5.
+    const atual = (Array.isArray(this.visoes) && this.visoes.length)
+      ? JSON.stringify(this.visoes)
+      : (localStorage.getItem(this.STORAGE_KEY) || "[]");
+    await window.DadosNucleo.gravarConfiguracoes({ crm_plano_visoes_v2: atual });
+    // Confere: a nuvem tem que ter a mesma versão (updatedAt) da visão editada.
+    try {
+      const lido = await window.DadosNucleo.lerConfiguracao("crm_plano_visoes_v2");
+      const nuvem = typeof lido === "string" ? JSON.parse(lido) : (lido || []);
+      const marca = (lista) => (lista || []).map((v) => v.id + ":" + (v.updatedAt || 0)).sort().join("|");
+      if (marca(nuvem) !== marca(this.visoes)) throw new Error("versão diferente");
+      this._avisoNuvem = false;
+    } catch (e) {
+      if (!this._avisoNuvem && window.showToast) {
+        this._avisoNuvem = true;
+        window.showToast("A alteração no DFC não foi confirmada na nuvem. Não recarregue a página; tente de novo em alguns segundos.", "error");
+      }
+      throw e;
+    }
   },
 
   async syncVisoesWithCloud() {
@@ -1295,7 +1312,8 @@ const PlanoFinanceiroApp = {
       // Só a chave crm_plano_visoes_v2 (texto JSON, como no config/global).
       const valorNuvem = await D.lerConfiguracao("crm_plano_visoes_v2");
       const cloud = valorNuvem !== undefined ? { crm_plano_visoes_v2: valorNuvem } : {};
-      const local = localStorage.getItem(this.STORAGE_KEY) || "[]";
+      // Visões da tela (memória); o disco pode estar desatualizado se o armazenamento do navegador encheu.
+      const local = (Array.isArray(this.visoes) && this.visoes.length) ? JSON.stringify(this.visoes) : (localStorage.getItem(this.STORAGE_KEY) || "[]");
       const merged = (typeof window.mergePlanoVisoes === "function")
         ? window.mergePlanoVisoes(local, cloud.crm_plano_visoes_v2)
         : (cloud.crm_plano_visoes_v2 || local);

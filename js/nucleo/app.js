@@ -57488,6 +57488,10 @@ window.forceUploadLocalConfig = async function(silent = true) {
             const mergedProc = window.crmFinanciamentosMesclar(payload.crm_moura_financiamentos_proc || "{}", cloud.crm_moura_financiamentos_proc || "{}");
             if (mergedProc && mergedProc !== "{}") payload.crm_moura_financiamentos_proc = mergedProc;
           }
+          if (typeof window.visoesAtuaisTexto === "function") {
+            const vm = window.visoesAtuaisTexto();
+            if (vm) payload.crm_plano_visoes_v2 = vm;
+          }
           if (payload.crm_plano_visoes_v2 && cloud.crm_plano_visoes_v2) {
             payload.crm_plano_visoes_v2 = window.mergePlanoVisoes(payload.crm_plano_visoes_v2, cloud.crm_plano_visoes_v2);
           } else if (!payload.crm_plano_visoes_v2 && cloud.crm_plano_visoes_v2) {
@@ -57797,6 +57801,15 @@ window.regrasAtuaisTexto = function() {
     } catch (e) {}
     try { return localStorage.getItem("crm_moura_rules") || ""; } catch (e) { return ""; }
 };
+
+/* Mesmo cuidado para as visões do DFC (Plano Financeiro e Visões): vale a memória da tela quando ela existe. */
+window.visoesAtuaisTexto = function() {
+    try {
+        const PF = typeof PlanoFinanceiroApp !== "undefined" ? PlanoFinanceiroApp : null;
+        if (PF && Array.isArray(PF.visoes) && PF.visoes.length) return JSON.stringify(PF.visoes);
+    } catch (e) {}
+    try { return localStorage.getItem("crm_plano_visoes_v2") || ""; } catch (e) { return ""; }
+};
 localStorage.setItem = function(key, value) {
     if (!_originalSetItem(key, value)) return;
     
@@ -57888,6 +57901,10 @@ localStorage.setItem = function(key, value) {
                       if (typeof window.crmFinanciamentosMesclar === "function") {
                         const mergedProc = window.crmFinanciamentosMesclar(payload.crm_moura_financiamentos_proc || "{}", cloud.crm_moura_financiamentos_proc || "{}");
                         if (mergedProc && mergedProc !== "{}") payload.crm_moura_financiamentos_proc = mergedProc;
+                      }
+                      if (typeof window.visoesAtuaisTexto === "function") {
+                        const vm = window.visoesAtuaisTexto();
+                        if (vm) payload.crm_plano_visoes_v2 = vm;
                       }
                       if (payload.crm_plano_visoes_v2 && cloud.crm_plano_visoes_v2) {
                         payload.crm_plano_visoes_v2 = window.mergePlanoVisoes(payload.crm_plano_visoes_v2, cloud.crm_plano_visoes_v2);
