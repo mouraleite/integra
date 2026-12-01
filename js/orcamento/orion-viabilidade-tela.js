@@ -442,35 +442,69 @@
       const cont = document.getElementById("ovt-lista-cont");
       if (cont) cont.textContent = vis + " projeto(s)";
     },
-    /** Tabela no padrão do Integra (cc-table): um projeto por linha e os cenários logo abaixo, recuados. */
+    /** Ícones de ação no padrão do Integra (skill botoes-acao-padrao: .tvig-ico, Excluir em vermelho). */
+    acoesLinhaOrion(v) {
+      const e = (s) => this.esc(s);
+      if (this.leitura()) return "";
+      return `<span onclick="event.stopPropagation()" style="display:inline-flex;gap:2px">
+        <button type="button" class="tvig-ico" title="Duplicar viabilidade" onclick="OrionViabilidadesApp.duplicarDaLista('${e(v._id)}')"><i data-lucide="copy" style="width:15px;height:15px;"></i></button>
+        <button type="button" class="tvig-ico is-danger" title="Excluir viabilidade" onclick="OrionViabilidadesApp.excluirViabilidade('${e(v._id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button></span>`;
+    },
+    /** Abre o projeto; se tiver mais de uma versão (cenários), pergunta qual abrir. */
+    abrirProjetoOrion(id) {
+      const e = (s) => this.esc(s);
+      const vivos = (this.lista || []).filter((x) => !x.excluido);
+      const base = vivos.find((x) => x._id === id);
+      if (!base) return;
+      const versoes = [base].concat(vivos.filter((x) => x.versao_de === id));
+      if (versoes.length === 1) return this.abrir(id);
+      const dt = (x) => { const v = x.created_at || x.criado_em || x.importado_em; const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleDateString("pt-BR") : "—"; };
+      const antigo = document.getElementById("ovt-versoes-pop");
+      if (antigo) antigo.remove();
+      const pop = document.createElement("div");
+      pop.id = "ovt-versoes-pop";
+      pop.setAttribute("role", "dialog");
+      pop.style.cssText = "position:fixed;inset:0;z-index:2147482900;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+      pop.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:760px;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.22)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 6px">
+            <div><h2 style="margin:0;font-size:1.05rem;color:#105436">${e(base.project_name)}</h2>
+              <p style="margin:4px 0 0;color:#64748b;font-size:0.8rem">Este projeto tem ${versoes.length} versões. Escolha qual abrir.</p></div>
+            <button type="button" class="btn btn-fechar" onclick="document.getElementById('ovt-versoes-pop').remove()">Fechar</button>
+          </div>
+          <div class="cc-scroll" style="margin:10px 18px 18px">
+            <table class="cc-table" style="font-size:0.8rem">
+              <colgroup><col><col style="width:130px"><col style="width:110px"><col style="width:90px"></colgroup>
+              <thead><tr><th>Versão</th><th class="is-center">Status</th><th class="is-center">Criado em</th><th class="is-right"></th></tr></thead>
+              <tbody>${versoes.map((v, i) => `<tr style="cursor:pointer" onclick="document.getElementById('ovt-versoes-pop').remove();OrionViabilidadesApp.abrir('${e(v._id)}')">
+                <td title="${e(v.project_name)}">${i === 0 ? "<strong>Base</strong> · " : ""}${e(v.project_name)}</td>
+                <td class="is-center">${e(v.status || "Rascunho")}</td>
+                <td class="is-center">${dt(v)}</td>
+                <td class="is-right"><button type="button" class="btn btn-primary" style="height:30px;padding:0 12px">Abrir</button></td></tr>`).join("")}</tbody>
+            </table></div></div>`;
+      pop.addEventListener("click", (ev) => { if (ev.target === pop) pop.remove(); });
+      document.body.appendChild(pop);
+    },
+    /** Tabela no padrão do Integra (cc-table): uma linha por projeto. Com mais de uma versão, escolhe ao abrir. */
     htmlTabelaOrion(raizes, vivos, pill, dt) {
-      const e = (s) => this.esc(s), ro = this.leitura();
+      const e = (s) => this.esc(s);
       const ordenadas = raizes.slice().sort((a, b) => String(a.project_name || "").localeCompare(String(b.project_name || ""), "pt-BR", { sensitivity: "base" }));
-      const acoes = (v) => ro ? "" : `<span onclick="event.stopPropagation()" style="display:inline-flex;gap:2px"><button type="button" title="Duplicar viabilidade" style="border:none;background:none;color:#6b8474;cursor:pointer;padding:2px 6px" onclick="OrionViabilidadesApp.duplicarDaLista('${e(v._id)}')">⧉</button><button type="button" title="Excluir viabilidade" style="border:none;background:none;color:#6b8474;cursor:pointer;padding:2px 6px" onclick="OrionViabilidadesApp.excluirViabilidade('${e(v._id)}')">🗑</button></span>`;
       const linhas = ordenadas.map((v) => {
         const cens = vivos.filter((x) => x.versao_de === v._id);
         const busca = [v.project_name, v.city].concat(cens.map((c) => c.project_name)).join(" ");
-        const pai = `<tr data-raiz="${e(v._id)}" data-status="${e(v.status || "")}" data-busca="${e(busca)}" style="cursor:pointer" onclick="OrionViabilidadesApp.abrir('${e(v._id)}')">
+        return `<tr data-raiz="${e(v._id)}" data-status="${e(v.status || "")}" data-busca="${e(busca)}" style="cursor:pointer" onclick="OrionViabilidadesApp.abrirProjetoOrion('${e(v._id)}')">
             <td style="font-weight:700;color:#105436" title="${e(v.project_name)}">📁 ${e(v.project_name)}</td>
             <td>${e(v.city || "—")}</td>
             <td class="is-center">${pill(v.status || "Rascunho")}</td>
-            <td class="is-center">${1 + cens.length}</td>
+            <td class="is-center">${cens.length ? `<span title="Ao abrir, escolha a versão" style="display:inline-block;padding:1px 8px;border-radius:999px;background:#e7f6ee;color:#105436;font-weight:700">${1 + cens.length} versões</span>` : "1"}</td>
             <td class="is-center">${dt(v)}</td>
-            <td class="is-right">${acoes(v)}</td></tr>`;
-        const filhos = cens.map((c) => `<tr data-pai="${e(v._id)}" style="cursor:pointer" onclick="OrionViabilidadesApp.abrir('${e(c._id)}')">
-            <td style="padding-left:28px;color:#4a6355" title="${e(c.project_name)}">↳ ${e(c.project_name)}</td>
-            <td>${e(c.city || "")}</td>
-            <td class="is-center">${pill(c.status || "Rascunho")}</td>
-            <td></td>
-            <td class="is-center">${dt(c)}</td>
-            <td class="is-right">${acoes(c)}</td></tr>`).join("");
-        return pai + filhos;
+            <td class="is-right tvig-acoes">${this.acoesLinhaOrion(v)}</td></tr>`;
       }).join("");
+      setTimeout(() => { if (window.lucide) window.lucide.createIcons(); }, 0);
       const html = `<div style="font-size:0.8rem;color:#6b8474;margin-bottom:6px" id="ovt-lista-cont">${ordenadas.length} projeto(s)</div>
         <div class="cc-scroll" style="max-height:none">
           <table class="cc-table" style="font-size:0.8rem">
-            <colgroup><col><col style="width:16%"><col style="width:130px"><col style="width:90px"><col style="width:110px"><col style="width:90px"></colgroup>
-            <thead><tr><th>Projeto / cenário</th><th>Cidade</th><th class="is-center">Status</th><th class="is-center">Cenários</th><th class="is-center">Criado em</th><th class="is-right">Ações</th></tr></thead>
+            <colgroup><col><col style="width:16%"><col style="width:130px"><col style="width:100px"><col style="width:110px"><col style="width:90px"></colgroup>
+            <thead><tr><th>Projeto</th><th>Cidade</th><th class="is-center">Status</th><th class="is-center">Versões</th><th class="is-center">Criado em</th><th class="is-right">Ações</th></tr></thead>
             <tbody id="ovt-lista-corpo">${linhas}
               <tr id="ovt-lista-vazio" style="display:none"><td colspan="6" style="text-align:center;padding:30px;">Nenhum projeto para exibir.</td></tr></tbody>
           </table></div>`;
