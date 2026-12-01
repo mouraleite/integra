@@ -185,6 +185,16 @@ const AlertasPopupApp = {
       corpo: `<p>O documento Cessão de direitos de ELISABETE FALCI, título 6526, foi emitido em 15/10/2026 e não foi concluído no Sienge ainda.</p>`
     },
     {
+      id: "cidade-sem-operador",
+      nome: "Cidade com carteira em atraso sem operador",
+      quando: "Depois do login, assim que a base de inadimplentes carrega, e de novo a cada 30 minutos. Fechar dispensa no dia; se aparecer outra cidade, abre de novo.",
+      logica: "Cruza os títulos em atraso com a Atribuição por Cidades (cidade tirada do centro de custo). Entra a cidade que não tem parametrização de cobrança ou que está sem operador. Esses títulos não caem na fila de nenhum operador.",
+      quem: "Administrador.",
+      titulo: "Cidade com carteira em atraso sem operador",
+      corpo: `<div class="apa-item"><strong>ITU</strong><span>Cidade sem operador responsável</span><span>35 título(s) em atraso · R$ 906.382,84</span><span>15300 - ITU - RESERVA ALTAVISTA I</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Abrir Atribuição de Operadores.</p>`
+    },
+    {
       id: "baixa-documentos",
       nome: "Pedido de baixa de documento",
       quando: "No login e a cada 5 minutos, enquanto houver pedido de baixa aguardando. Fechar esconde os pedidos mostrados até a próxima entrada no Integra; pedido novo abre o aviso de novo.",

@@ -10988,7 +10988,8 @@ window.KNOWN_COST_CENTER_NAMES = {
   "12300": "CERQUEIRA CESAR - BELA VISTA 2",
   "13100": "BOITUVA - RESERVA DNA",
   "15200": "AVARÉ - QUINTA DO LAGO",
-  "15300": "AVARÉ - VILLA DO LAGO",
+  // 01/12/2026: 15300 é Itu (Terras de Itu). O nome antigo "AVARÉ - VILLA DO LAGO" jogava os títulos de Itu em Avaré.
+  "15300": "ITU - RESERVA ALTAVISTA I",
   "16100": "PARDINHO - NONA INES",
   "16200": "PARDINHO - NONA INES 2",
   "16103": "ITATINGA - NOVO HORIZONTE",
@@ -11116,12 +11117,14 @@ window.resolveCityRuleId = function(idCCusto, ccNameHint) {
     const ops = rule && typeof window.mergeCityOperatorValues === "function"
       ? window.mergeCityOperatorValues(rule.operator)
       : [];
-    return { city: city, ruleId: ruleId, hasOps: ops.length > 0 };
+    return { city: city, ruleId: ruleId, hasOps: ops.length > 0, hasRule: !!rule };
   };
   let chosen = pick(liveName || knownName);
   if (!chosen.hasOps && knownName && knownName !== liveName) {
     const alt = pick(knownName);
-    if (alt.hasOps || (!chosen.city && alt.city)) chosen = alt;
+    // O nome do Sienge manda: o nome fixo só entra quando o do Sienge não aponta para cidade cadastrada
+    // (01/12/2026: Itu sem operador caía em Avaré pelo nome fixo antigo do 15300).
+    if ((!chosen.city && alt.city) || (alt.hasOps && !chosen.hasRule)) chosen = alt;
   }
   if (!chosen.city) return { city: "", ruleId: null };
   return { city: chosen.city, ruleId: chosen.ruleId };
@@ -48143,7 +48146,7 @@ window.gerarTermoSuspensaoPdf = async function(customerId, saleId, opts) {
           "12300": "CERQUEIRA CESAR - BELA VISTA 2",
           "13100": "BOITUVA - RESERVA DNA",
           "15200": "AVARÉ - QUINTA DO LAGO",
-          "15300": "AVARÉ - VILLA DO LAGO",
+          "15300": "ITU - RESERVA ALTAVISTA I",
           "16100": "PARDINHO - NONA INES",
           "16200": "PARDINHO - NONA INES 2",
           "16103": "ITATINGA - NOVO HORIZONTE",
