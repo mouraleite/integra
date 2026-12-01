@@ -25729,26 +25729,45 @@ async function renegTermoPdfSelecionavel(titulo, texto, testemunhas) {
     pdf.text(doc.data, 105, y, { align: "center" });
     y += 12;
   }
+  // 01/12/2026: nomes lado a lado só quando cabem na faixa de cada um; senão, um embaixo do outro, cada um com
+  // a sua linha (antes os nomes longos dos credores se sobrepunham).
   grupos.forEach(function(g) {
-    cabe(22);
-    const varios = g.nomes.length > 1;
-    const linhaW = varios ? 150 : 92;
-    const x0 = (210 - linhaW) / 2;
     pdf.setDrawColor(17, 17, 17);
     pdf.setLineWidth(0.25);
-    pdf.line(x0, y, x0 + linhaW, y);
-    y += 5;
     pdf.setFont("times", "bold");
     pdf.setFontSize(11);
-    if (varios) {
-      const faixa = linhaW / g.nomes.length;
+    const n = g.nomes.length;
+    const larguraLado = 150;
+    const faixa = larguraLado / Math.max(1, n);
+    const ladoALado = n > 1 && g.nomes.every(function(nome) { return pdf.getTextWidth(nome) <= faixa - 6; });
+    if (ladoALado) {
+      cabe(22);
+      const x0 = (210 - larguraLado) / 2;
+      g.nomes.forEach(function(nome, i) {
+        pdf.line(x0 + faixa * i + 3, y, x0 + faixa * (i + 1) - 3, y);
+      });
+      y += 5;
       g.nomes.forEach(function(nome, i) {
         pdf.text(nome, x0 + faixa * i + faixa / 2, y, { align: "center" });
       });
+      y += 5;
     } else {
-      pdf.text(g.nomes[0], 105, y, { align: "center" });
+      g.nomes.forEach(function(nome, i) {
+        const linhasNome = pdf.splitTextToSize(String(nome || ""), largura);
+        cabe(12 + linhasNome.length * 5 + (i === n - 1 ? 5 : 0));
+        const maior = linhasNome.reduce(function(m, l) { return Math.max(m, pdf.getTextWidth(l)); }, 0);
+        const linhaW = Math.min(largura, Math.max(92, maior + 10));
+        const x0 = (210 - linhaW) / 2;
+        pdf.line(x0, y, x0 + linhaW, y);
+        y += 5;
+        pdf.setFont("times", "bold");
+        linhasNome.forEach(function(l) {
+          pdf.text(l, 105, y, { align: "center" });
+          y += 5;
+        });
+        if (i < n - 1) y += 9;
+      });
     }
-    y += 5;
     pdf.setFont("times", "italic");
     pdf.text(g.role, 105, y, { align: "center" });
     y += 14;
