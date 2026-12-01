@@ -125,7 +125,7 @@ const RelatorioInicioSemanal = {
         <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;">
           <div>
             <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);display:flex;align-items:center;gap:6px;"><i data-lucide="mail" style="width:16px;height:16px;"></i> Envio semanal do Relatório de início de contratos</h3>
-            <p style="margin:0;font-size:0.78rem;color:#64748b;line-height:1.45;">Toda segunda-feira, às 7h, o último relatório gerado (PDF e texto-resumo) sai pela caixa <b>financeiro@mouraleite.com.br</b> para os e-mails abaixo. O relatório é salvo sempre que alguém clica em Relatório de início de contratos.</p>
+            <p style="margin:0;font-size:0.78rem;color:#64748b;line-height:1.45;">Toda segunda-feira, às 7h, o último relatório gerado (PDF e texto-resumo) sai pela caixa <b>financeiro@mouraleite.com.br</b> para os e-mails abaixo (enquanto a financeiro@ não estiver liberada para o Integra enviar, sai pela caixa padrão do Integra com a financeiro@ em cópia). O relatório é salvo sempre que alguém clica em Relatório de início de contratos.</p>
           </div>
           <label class="moura-switch" style="flex-shrink:0;">
             <input type="checkbox" ${ativo ? "checked" : ""} onchange="RelatorioInicioSemanal.alternar(this.checked)" aria-label="Ligar envio semanal">

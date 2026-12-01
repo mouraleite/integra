@@ -8196,6 +8196,10 @@ window.switchRegrasTab = function(tabId) {
   if (tabId === "regra-home-office" && window.EscalaHomeOffice && typeof window.EscalaHomeOffice.render === "function") {
     window.EscalaHomeOffice.render();
   }
+  if (tabId === "regra-envio-relatorios" && window.RelatorioInicioSemanal && typeof window.RelatorioInicioSemanal.pintarConfig === "function") {
+    window.RelatorioInicioSemanal.cfg = null;
+    window.RelatorioInicioSemanal.pintarConfig();
+  }
   window.applyRulesModulePermissions();
   if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
 };
