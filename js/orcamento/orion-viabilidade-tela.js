@@ -398,16 +398,20 @@
       const ids = new Set(vivos.map((x) => x._id));
       const raizes = vivos.filter((x) => !x.versao_de || !ids.has(x.versao_de));
       const dt = (x) => { const v = x.created_at || x.criado_em || x.importado_em; const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleDateString("pt-BR") : "—"; };
-      const cab = `<div style="margin-bottom:16px">
-          <div style="font-size:1.6rem;font-weight:800;color:#105436;letter-spacing:-0.01em">Projetos de Viabilidade</div><div style="color:#6b8474;margin-top:4px">Gerencie e consolide os cálculos de seus empreendimentos.</div></div>`;
+      // O título "Projetos de Viabilidade" fica no cabeçalho da página (switchTab); aqui não repete.
+      const cab = "";
       const pill = (s) => `<span style="padding:4px 10px;border-radius:4px;font-size:0.75rem;font-weight:600;${s === "Aprovado" ? "background:#dcfce7;color:#166534;border:1px solid #bbf7d0" : s === "Em Aprovação" ? "background:#fef3c7;color:#92400e;border:1px solid #fde68a" : "background:#eef4f0;color:#1c2e24;border:1px solid #dfe9e3"}">${e(s)}</span>`;
       // 01/12/2026: só a visão em lista. Uma barra com busca e status à esquerda; Atualizar e Nova viabilidade à direita,
       // todos com a mesma altura.
-      const barra = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px">
-          <input type="search" id="ovt-lista-busca" placeholder="Buscar projeto, cenário ou cidade…" value="${e(this.buscaListaOrion || "")}" oninput="OrionViabilidadesApp.filtrarListaOrion(this.value)" style="height:40px;box-sizing:border-box;min-width:280px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font:inherit">
-          <select id="ovt-lista-status" onchange="OrionViabilidadesApp.filtrarStatusOrion(this.value)" style="height:40px;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font:inherit">
+      // Painel branco com rótulos sobre os campos (como os filtros das outras telas) e os botões alinhados embaixo.
+      const rot = "display:block;font-size:0.72rem;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px";
+      const barra = `<div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:0 0 14px;padding:14px 16px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 1px 2px rgba(15,23,42,0.04)">
+          <div><label for="ovt-lista-busca" style="${rot}">Buscar</label>
+          <input type="search" id="ovt-lista-busca" placeholder="Projeto, cenário ou cidade…" value="${e(this.buscaListaOrion || "")}" oninput="OrionViabilidadesApp.filtrarListaOrion(this.value)" style="height:40px;box-sizing:border-box;min-width:300px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font:inherit;background:#fff"></div>
+          <div><label for="ovt-lista-status" style="${rot}">Status</label>
+          <select id="ovt-lista-status" onchange="OrionViabilidadesApp.filtrarStatusOrion(this.value)" style="height:40px;box-sizing:border-box;min-width:180px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font:inherit;background:#fff">
             <option value="">Todos os status</option>${Array.from(new Set(vivos.map((x) => x.status).filter(Boolean))).sort().map((s) => `<option value="${e(s)}"${s === this.statusListaOrion ? " selected" : ""}>${e(s)}</option>`).join("")}
-          </select>
+          </select></div>
           <div style="margin-left:auto;display:flex;gap:8px">
             <button type="button" class="btn btn-outline" style="height:40px" title="Recarrega os projetos, cenários e taxas gravados no banco" ${this.carregando ? "disabled" : ""} onclick="OrionViabilidadesApp.carregar()">${this.carregando ? "Atualizando…" : "↻ Atualizar"}</button>
             ${ro ? "" : `<button type="button" class="btn btn-primary" style="height:40px" onclick="OrionViabilidadesApp.novaViabilidadeOrion()">＋ Nova viabilidade</button>`}
