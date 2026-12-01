@@ -61665,6 +61665,9 @@ window.resolveBrokerCreditorNames = async function(ids) {
 };
 
 window.gerarMapaZeropaidPDF = async function() {
+    // 01/12/2026: reserva a área de transferência ainda no clique (o navegador só deixa copiar logo após o clique);
+    // o texto-resumo entra nela quando o relatório termina. Sem isso, a cópia falhava e abria o pop-up.
+    if (typeof window.reservarCopiaInicioContratos === "function") window.reservarCopiaInicioContratos();
     // A entrada Webro vem da lista da Fila de Cobrança (rawClientList). Quem abre o 0% pago direto não passou pela
     // Fila e a lista ficava vazia: o relatório saía com "Entrada Webro 0" (30/11/2026). Monta a Fila por baixo antes.
     if (!(Array.isArray(window.rawClientList) && window.rawClientList.length) && typeof loadDashboardData === "function") {
@@ -62563,7 +62566,9 @@ window.gerarMapaZeropaidPDF = async function() {
         }
         // Igual ao Sprint diário: o resumo vai direto para a área de transferência (Ctrl+V no Teams), sem pop-up.
         if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
+        else if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
     } catch (e) {
+        if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
         console.error("Erro ao gerar o relatório de início de contratos:", e);
         alert("Ocorreu um erro ao gerar o PDF. " + ((e && e.message) || ""));
     } finally {

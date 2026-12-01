@@ -73,10 +73,33 @@ const RelatorioInicioSemanal = {
     this.pintarConfig();
   },
 
-  /** Copia o texto-resumo para a área de transferência (como o Sprint diário). Só abre o pop-up se o navegador não deixar copiar. */
+  /** Chamado no clique de gerar: pede a área de transferência na hora (com o texto "a caminho"). */
+  reservarCopia() {
+    this._copia = null;
+    try {
+      if (!(navigator.clipboard && typeof navigator.clipboard.write === "function" && typeof window.ClipboardItem === "function")) return;
+      let resolver, rejeitar;
+      const conteudo = new Promise((res, rej) => { resolver = res; rejeitar = rej; });
+      const escrita = navigator.clipboard.write([new ClipboardItem({ "text/plain": conteudo })]);
+      this._copia = { resolver, rejeitar, escrita };
+      escrita.catch(() => {});
+    } catch (e) { this._copia = null; }
+  },
+
+  cancelarCopia() {
+    if (this._copia) { try { this._copia.rejeitar(new Error("cancelado")); } catch (e) {} }
+    this._copia = null;
+  },
+
+  /** Copia o texto-resumo para a área de transferência (como o Sprint diário), sem pop-up. */
   async copiarTexto(texto) {
     let ok = false;
-    try { await navigator.clipboard.writeText(texto); ok = true; } catch (e) {}
+    const reserva = this._copia;
+    this._copia = null;
+    if (reserva) {
+      try { reserva.resolver(new Blob([texto], { type: "text/plain" })); await reserva.escrita; ok = true; } catch (e) {}
+    }
+    if (!ok) { try { await navigator.clipboard.writeText(texto); ok = true; } catch (e) {} }
     if (!ok) {
       const t = document.createElement("textarea");
       t.value = texto;
@@ -86,8 +109,26 @@ const RelatorioInicioSemanal = {
       try { ok = document.execCommand("copy"); } catch (e) {}
       t.remove();
     }
-    if (!ok) return this.mostrarTexto(texto);
+    if (!ok) return this.avisoCopiar(texto);
     if (window.showToast) window.showToast("Resumo copiado. Cole no Teams com Ctrl+V.", "success");
+  },
+
+  /** Último recurso (navegador recusou copiar sozinho): um aviso pequeno no canto com o botão Copiar, sem pop-up. */
+  avisoCopiar(texto) {
+    const antigo = document.getElementById("ric-copiar-aviso");
+    if (antigo) antigo.remove();
+    const el = document.createElement("div");
+    el.id = "ric-copiar-aviso";
+    el.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:2147482975;background:#105436;color:#fff;border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:10px;box-shadow:0 10px 24px rgba(0,0,0,.2);font-size:.85rem;";
+    el.innerHTML = '<span>Relatório gerado. Clique para copiar o resumo.</span><button type="button" class="btn" style="height:32px;background:#fff;color:#105436;font-weight:700;">Copiar resumo</button>';
+    document.body.appendChild(el);
+    el.querySelector("button").addEventListener("click", async () => {
+      let ok = false;
+      try { await navigator.clipboard.writeText(texto); ok = true; } catch (e) {}
+      el.remove();
+      if (window.showToast) window.showToast(ok ? "Resumo copiado. Cole no Teams com Ctrl+V." : "Não consegui copiar.", ok ? "success" : "error");
+    });
+    setTimeout(() => { if (el.parentNode) el.remove(); }, 60000);
   },
 
   /** Pop-up com o texto-resumo e o botão Copiar (reserva, quando não dá para copiar direto). */
@@ -335,3 +376,5 @@ window.salvarRelatorioParaEnvio = (id, blob, nome, texto, geradoEm) => Relatorio
 window.salvarRelatorioInicioContratos = (blob, nome, texto, geradoEm) => RelatorioInicioSemanal.salvarArquivo("inicio_contratos", blob, nome, texto, geradoEm);
 window.mostrarTextoInicioContratos = (texto) => RelatorioInicioSemanal.mostrarTexto(texto);
 window.copiarTextoInicioContratos = (texto) => RelatorioInicioSemanal.copiarTexto(texto);
+window.reservarCopiaInicioContratos = () => RelatorioInicioSemanal.reservarCopia();
+window.cancelarCopiaInicioContratos = () => RelatorioInicioSemanal.cancelarCopia();
