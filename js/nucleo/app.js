@@ -44356,7 +44356,31 @@ window.saveRulesConfig = function(scope) {
   }
   
   if (window.forceUploadLocalConfig) {
-      window.forceUploadLocalConfig(true).then(() => {
+      // 01/12/2026: com outro envio em andamento, o forceUpload só marcava "enviar de novo" e voltava na hora;
+      // o aviso de sucesso aparecia sem nada ter subido. Agora espera o envio em andamento terminar e envia.
+      const esperarLivre = async () => {
+          const t0 = Date.now();
+          while (window._forceUploadBusy && Date.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 300));
+      };
+      // Confere na nuvem se cada cidade com operador escolhido aqui ficou gravada igual.
+      const conferirNuvem = async () => {
+          if (!window.DadosNucleo || typeof window.DadosNucleo.lerConfiguracao !== "function") return [];
+          const r = await window.DadosNucleo.lerConfiguracao("crm_moura_rules");
+          let nuvem = r && r.valor;
+          if (typeof nuvem === "string") { try { nuvem = JSON.parse(nuvem); } catch (e) { nuvem = {}; } }
+          nuvem = nuvem || {};
+          const local = AppState.rules || {};
+          const norm = (v) => JSON.stringify((Array.isArray(v) ? v : (v ? [v] : [])).slice().sort());
+          return Object.keys(local).filter((k) => String(k).startsWith("CID_") && local[k] && local[k].manual)
+            .filter((k) => !nuvem[k] || norm(nuvem[k].operator) !== norm(local[k].operator))
+            .map((k) => local[k].desc || k.replace(/^CID_/, ""));
+      };
+      esperarLivre().then(() => window.forceUploadLocalConfig(true)).then(conferirNuvem).then((faltando) => {
+          if (faltando && faltando.length) {
+              alert("Atenção: a nuvem ainda não confirmou o operador de: " + faltando.join(", ") + ". Clique em Salvar de novo em alguns segundos.");
+              loadPreamblesConfigTab();
+              return;
+          }
           alert("Configurações do Motor de Regras salvas com sucesso na Nuvem!");
           loadPreamblesConfigTab();
       }).catch(err => {
@@ -57526,6 +57550,12 @@ window.forceUploadLocalConfig = async function(silent = true) {
               payload.crm_moura_rules || "{}",
               cloud.crm_moura_rules || "{}"
             );
+            // 01/12/2026: o envio leu as regras no início; se o operador foi trocado enquanto lia a nuvem, a cópia
+            // antiga sobrescrevia a escolha (Itu voltava sem operador). Junta de novo com o que está no navegador agora.
+            try {
+              const agora = localStorage.getItem("crm_moura_rules");
+              if (agora) payload.crm_moura_rules = window.mergeCityAssignmentRules(agora, payload.crm_moura_rules);
+            } catch (e) {}
             try { _originalSetItem.call(localStorage, "crm_moura_rules", payload.crm_moura_rules); } catch (e) {}
             try { AppState.rules = JSON.parse(payload.crm_moura_rules); } catch (e) {}
           }
