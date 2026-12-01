@@ -61419,13 +61419,22 @@ window.gerarMapaZeropaidPDF = async function() {
         all.forEach(c => mergeSaleIntoClient(c, window.matchZeroPaidSale(c)));
 
         const needFetch = all.filter(c => c && c.customerId && (!c.saleDate || (!c.brokerId && !c.brokerName)));
-        const fetchIds = [...new Set(needFetch.map(c => c.customerId))];
+        // 01/12/2026: os de entrada Webro vinham depois de todos os 0% pago e ficavam de fora quando o tempo acabava
+        // (62 "contrato não lido" e "S/ data"). Intercala as duas listas e lê mais clientes ao mesmo tempo.
+        const idsZero = [...new Set(needFetch.filter(c => zeroList.includes(c)).map(c => c.customerId))];
+        const idsWeb = [...new Set(needFetch.filter(c => !zeroList.includes(c)).map(c => c.customerId))];
+        const intercalados = [];
+        for (let i = 0; i < Math.max(idsZero.length, idsWeb.length); i++) {
+            if (i < idsZero.length) intercalados.push(idsZero[i]);
+            if (i < idsWeb.length) intercalados.push(idsWeb[i]);
+        }
+        const fetchIds = [...new Set(intercalados)];
         // Antes o limite era 25 s: com a entrada Webro (~100 clientes) metade ficava sem contrato lido e aparecia como
         // "sem corretor" e "S/ data" (30/11/2026). Agora lê todos (até 3 min), mostrando o andamento no botão.
-        const limiteBusca = Date.now() + 180000;
+        const limiteBusca = Date.now() + 300000;
         const lidos = new Set();
         if (fetchIds.length && typeof SiengeApiService !== "undefined" && typeof SiengeApiService.getSales === "function") {
-            const batchSize = 8;
+            const batchSize = 14;
             for (let i = 0; i < fetchIds.length; i += batchSize) {
                 if (Date.now() > limiteBusca) break;
                 if (btn) btn.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> Contratos ${Math.min(i + batchSize, fetchIds.length)}/${fetchIds.length}`;
@@ -61676,19 +61685,19 @@ window.gerarMapaZeropaidPDF = async function() {
                 <td style="padding:4px 6px;text-align:center;color:#64748b;">${esc(r.id || "-")}</td>
                 <td style="padding:4px 6px;${ellipsisTd}font-weight:700;color:${r.isOther ? "#64748b" : "#1e293b"};" title="${esc(r.name)}">${esc(r.name)}</td>` })),
             `<col style="width:12%"><col style="width:44%">`,
-            [["ID credor", "center"], ["Corretor"]],
+            [["ID", "center"], ["Corretor"]],
             "Sem corretores no contrato"
         );
 
         const kpi = (label, value, color) => `
-            <div style="flex:1;min-width:0;padding:8px 12px;border-left:1px solid rgba(15,23,42,0.08);">
-                <div style="font-size:9px;font-weight:800;color:#475569;letter-spacing:0.4px;text-transform:uppercase;white-space:nowrap;">${label}</div>
-                <div style="font-size:20px;font-weight:800;color:${color || "#0f172a"};margin-top:2px;white-space:nowrap;">${value}</div>
+            <div style="flex:1;min-width:0;padding:8px 10px;border-left:1px solid #e2e8f0;overflow:hidden;">
+                <div style="font-size:8.5px;font-weight:800;color:${C_SUB};letter-spacing:0.3px;text-transform:uppercase;white-space:nowrap;">${label}</div>
+                <div style="font-size:16px;font-weight:800;color:${color || "#0f172a"};margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${value}</div>
             </div>`;
         // Cartões no padrão do Relatório de Antecipações: fundo branco, borda fina, título colorido e número grande.
         const kpiGroup = (color, bg, title, sub, s, extra) => `
             <div style="flex:1;min-width:0;display:flex;align-items:stretch;background:#fff;border:1px solid #e2e8f0;border-radius:6px;">
-                <div style="width:190px;flex-shrink:0;padding:8px 12px;display:flex;flex-direction:column;justify-content:center;">
+                <div style="width:150px;flex-shrink:0;padding:8px 12px;display:flex;flex-direction:column;justify-content:center;overflow:hidden;">
                     <div style="font-size:13px;font-weight:800;color:${color === C_ZERO ? "#c2410c" : C_HEAD};">${title}</div>
                     <div style="font-size:9px;color:${C_SUB};margin-top:2px;line-height:1.35;">${sub}</div>
                     <div style="height:4px;border-radius:2px;background:${color};margin-top:6px;width:60%;"></div>
