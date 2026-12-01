@@ -527,7 +527,8 @@
       const S = (c) => d.reduce((s, r) => s + (r[c] || 0), 0);
       let tirM = irr(cf), tirA = null;
       if (tirM === null || !isFinite(tirM) || tirM <= -1) tirM = null; else tirA = (Math.pow(1 + tirM, 12) - 1) * 100;
-      const vpl = cf.length ? npv(tmaMensal, cf) : 0;
+      // opcional (Integra): VPL como a função VPL do Excel, que desconta também o 1º mês (o Órion não desconta o 1º mês)
+      const vpl = cf.length ? npv(tmaMensal, cf) / (viab && ga(viab, "vpl_desconta_mes1", false) ? 1 + tmaMensal : 1) : 0;
       let mtirM = 0, mtirA = 0;
       const mv = mirr(cf, tmaMensal, tmaMensal);
       if (mv && !isNaN(mv)) { mtirA = (Math.pow(1 + mv, 12) - 1) * 100; mtirM = mv * 100; }

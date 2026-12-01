@@ -102,3 +102,12 @@ test("repasse ao proprietário só com caixa positivo: lucro igual, parte paga i
   rb.monthly_cashflow.forEach((m, i) => { proj += m.Fluxo_de_Caixa; pago += rb.monthly_cashflow_empreendedor[i].Repasse_Parceiro; assert.ok(pago <= Math.max(0, proj) + 0.01); });
   assert.ok(Math.abs(rb.indicators_empreendedor.exposicao_maxima - rb.indicators.exposicao_maxima) < 0.01);
 });
+
+test("VPL como no Excel: desconta também o 1º mês (opção da viabilidade)", () => {
+  const f = faseFicticia(null);
+  const a = V.calcular(Object.assign({ viability: { taxa_desconto_vpl: 12 } }, f), null, {});
+  const b = V.calcular(Object.assign({ viability: { taxa_desconto_vpl: 12, vpl_desconta_mes1: true } }, f), null, {});
+  const tm = Math.pow(1.12, 1 / 12) - 1;
+  assert.ok(Math.abs(b.indicators.vpl - a.indicators.vpl / (1 + tm)) < 0.01);
+  assert.strictEqual(b.indicators.tir_aa, a.indicators.tir_aa);
+});
