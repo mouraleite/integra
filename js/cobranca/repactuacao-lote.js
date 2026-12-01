@@ -1442,6 +1442,8 @@ const RepactuacaoLoteApp = {
   statusDe(r) {
     if (r.baseOk === false) return "database";
     if (r.idxOk === false) return "indexador";
+    // 01/12/2026: parcela em 0 - REAL não tem correção por indexador, então não se aplica repactuação.
+    if (this.ehReal(this.indexerById(r.indexerId), r.indexerId)) return "naoaplica";
     if (r.valorOk === false) return "divergente";
     if (r.valorOk === true) return "conferido";
     if (r.siengeConsultado && !r.siengeAchou) return "sem";
@@ -1450,7 +1452,10 @@ const RepactuacaoLoteApp = {
   },
 
   statusGrupo(parcelas) {
-    const lista = parcelas || [];
+    const todas = parcelas || [];
+    // Parcelas em 0 - REAL não entram na conferência; título só com REAL fica "Não se aplica".
+    const lista = todas.filter((r) => this.statusDe(r) !== "naoaplica");
+    if (todas.length && !lista.length) return "naoaplica";
     if (lista.some((r) => this.statusDe(r) === "database")) return "database";
     if (lista.some((r) => this.statusDe(r) === "indexador")) return "indexador";
     if (lista.some((r) => this.statusDe(r) === "divergente")) return "divergente";
@@ -1460,15 +1465,50 @@ const RepactuacaoLoteApp = {
     return "pendente";
   },
 
-  statusChip(kind, title) {
+  statusChip(kind, title, motivo) {
     const dica = title ? ` title="${this.esc(title)}"` : "";
+    // Motivo do erro escrito logo abaixo do status (01/12/2026).
+    const mot = motivo ? `<small class="repac-motivo" title="${this.esc(motivo)}">${this.esc(motivo)}</small>` : "";
     if (kind === "conferido") return `<span class="est-fin-chip est-fin-Adimplente">Valor conferido ✓</span>`;
-    if (kind === "database") return `<span class="est-fin-chip est-fin-Inadimplente">Data base</span>`;
-    if (kind === "indexador") return `<span class="est-fin-chip est-fin-Inadimplente"${dica}>Indexador</span>`;
-    if (kind === "divergente") return `<span class="est-fin-chip est-fin-Inadimplente">Divergente</span>`;
+    if (kind === "database") return `<span class="est-fin-chip est-fin-Inadimplente"${dica}>Data base</span>${mot}`;
+    if (kind === "indexador") return `<span class="est-fin-chip est-fin-Inadimplente"${dica}>Checar Indexador Padrão</span>${mot}`;
+    if (kind === "divergente") return `<span class="est-fin-chip est-fin-Inadimplente"${dica}>Divergente</span>${mot}`;
+    if (kind === "naoaplica") return `<span class="est-fin-chip" style="background:#f1f5f9;color:#475569;" title="Não se aplica correção por indexador 0 - REAL.">Não se aplica</span>`;
     if (kind === "sem") return `<span class="est-fin-chip est-fin-Inadimplente">Sem Sienge</span>`;
     if (kind === "conferindo") return `<span class="est-fin-chip est-fin-apurar">Conferindo</span>`;
     return `<span class="est-fin-chip est-fin-apurar">Pendente</span>`;
+  },
+
+  /** Motivo do erro da parcela, em uma frase. Vazio quando não há erro. */
+  motivoDe(r) {
+    const s = this.statusDe(r);
+    if (s === "database") {
+      const esp = this.fmtDate(r.dataBaseEsperada);
+      const lanc = this.fmtDate(r.siengeBase || r.excelBase);
+      return lanc && lanc !== "—" ? `Data base lançada ${lanc}; o esperado é ${esp}.` : `Data base esperada ${esp}.`;
+    }
+    if (s === "indexador") {
+      return `Indexador ${this.rotuloIdx(r)} fora do padrão do empreendimento${r.idxPadrao ? " (" + r.idxPadrao + ")" : ""}. Conferir no cadastro de centro de custo.`;
+    }
+    if (s === "divergente") {
+      const dif = Number(r.excelValor) - Number(r.crmProjetado);
+      let txt = `Excel ${this.money(r.excelValor)} × projetado ${this.money(r.crmProjetado)} (${dif > 0 ? "+" : ""}${this.money(dif)}).`;
+      const sienge = Number(r.siengeValor);
+      if (Number.isFinite(sienge) && sienge > 0 && r.accPct != null) {
+        const aplicado = (Number(r.excelValor) / sienge - 1) * 100;
+        txt += ` O Excel aplicou ${this.pct(aplicado)} sobre o Sienge; o acumulado de ${r.indexerName || "indexador"} é ${this.pct(r.accPct)}.`;
+      }
+      return txt;
+    }
+    return "";
+  },
+
+  /** Motivo do título: o da primeira parcela com o pior status, com a quantidade de parcelas afetadas. */
+  motivoGrupo(g, situacao) {
+    const com = (g.parcelas || []).filter((r) => this.statusDe(r) === situacao);
+    if (!com.length) return "";
+    const m = this.motivoDe(com[0]);
+    return m && com.length > 1 ? `${m} (${com.length} parcelas)` : m;
   },
 
   gruposMontados() {
@@ -1572,8 +1612,8 @@ const RepactuacaoLoteApp = {
     let title = rotulos.length > 1 ? `Mais de um indexador: ${rotulos.join(", ")}` : texto;
     if (ruim) {
       title = padrao
-        ? `Padrão do empreendimento: ${padrao}. Neste contrato: ${rotulos.join(", ")}. REAL também é aceito.`
-        : "Indexador diferente do padrão do empreendimento. REAL também é aceito.";
+        ? `Padrão do empreendimento: ${padrao}. Neste contrato: ${rotulos.join(", ")}. Conferir o indexador padrão no cadastro de centro de custo. REAL também é aceito.`
+        : "Indexador diferente do padrão do empreendimento. Conferir o indexador padrão no cadastro de centro de custo. REAL também é aceito.";
     }
     return { texto, title, ruim };
   },
@@ -1623,8 +1663,9 @@ const RepactuacaoLoteApp = {
       const base = this.textoDataBaseParcela(r);
       const baseStyle = base.ruim ? "color:#b91c1c;font-weight:700;" : "";
       const idxRuim = r.idxOk === false;
-      const idxTitle = idxRuim && r.idxPadrao ? `Padrão do empreendimento: ${r.idxPadrao}. REAL também é aceito.` : "";
+      const idxTitle = idxRuim && r.idxPadrao ? `Padrão do empreendimento: ${r.idxPadrao}. Conferir o indexador padrão no cadastro de centro de custo. REAL também é aceito.` : "";
       const sit = this.statusDe(r);
+      const motivo = this.motivoDe(r);
       return `<tr>
         <td>${this.esc(r.parcela)}</td>
         <td>${this.esc(this.fmtDate(r.vencimento))}</td>
@@ -1633,7 +1674,7 @@ const RepactuacaoLoteApp = {
         <td>${this.esc(this.money(r.siengeValor))}</td>
         <td style="${valClass}">${this.esc(this.money(r.crmProjetado))}</td>
         <td style="${valClass}">${this.esc(this.money(r.excelValor))}</td>
-        <td>${this.statusChip(sit, sit === "indexador" ? idxTitle : "")}</td>
+        <td class="repac-status-parc">${this.statusChip(sit, sit === "indexador" ? idxTitle : motivo, motivo)}</td>
       </tr>`;
     }).join("");
     return `<tr class="repac-det">
@@ -2044,6 +2085,14 @@ const RepactuacaoLoteApp = {
     if (!this.state.rows.length) {
       return `<p style="color:#64748b;padding:24px;text-align:center;">Com o mês escolhido acima, envie a planilha <strong>Títulos para Repactuação</strong> para conferir o valor projetado de cada parcela.</p>`;
     }
+    if (!document.getElementById("repac-motivo-css")) {
+      const st = document.createElement("style");
+      st.id = "repac-motivo-css";
+      st.textContent = ".repac-motivo{display:block;margin-top:3px;white-space:normal;font-size:.66rem;line-height:1.3;color:#b91c1c;font-weight:600;text-align:left;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;}"
+        + ".repac-parcelas td.repac-status-parc{white-space:normal;max-width:320px;}"
+        + ".repac-parcelas td.repac-status-parc .repac-motivo{text-align:center;}";
+      document.head.appendChild(st);
+    }
     const grupos = this.gruposTabela();
     const visiveis = grupos.slice(0, 800);
     const body = visiveis.map((g) => {
@@ -2071,7 +2120,7 @@ const RepactuacaoLoteApp = {
         <td class="repac-elipse" style="${baseClass}" title="${this.esc(base.title)}">${this.esc(base.texto)}</td>
         <td>${this.esc(this.textoAcum(g))}</td>
         <td class="repac-parc" title="${this.esc(parcTitle)}">${this.esc(parcTxt)}</td>
-        <td class="repac-status">${this.statusChip(situacao, situacao === "indexador" ? idx.title : "")}</td>
+        <td class="repac-status">${(() => { const mot = this.motivoGrupo(g, situacao); return this.statusChip(situacao, situacao === "indexador" ? idx.title : mot, mot); })()}</td>
       </tr>${aberto ? this.parcelasHtml(g) : ""}`;
     }).join("");
     return `
