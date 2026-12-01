@@ -1,5 +1,6 @@
 /* Configurações gerais › Premissas da viabilidade — vindas do ML Órion (Apoio).
- * Abas: Cenários, Curvas padrão, Regimes tributários, Planos de pagamento, Índices projetados e Taxas de funding.
+ * Abas: Cenários, Curvas padrão, Regimes tributários, Planos de pagamento, Índices projetados, Taxas de funding e
+ * Critérios de avaliação (Land Bank: limites da aba CRITÉRIOS do PAINEL_LANDBANK, usados na Ficha do Acompanhamento).
  * Grava em orion_config/<cadastro> (coleção nova, ver orion-store.js). Nada do que já existia no Integra é alterado.
  * Editar exige a permissão sub_cfg_apoio_premissas_viabilidade_editar (administrador sempre pode). */
 const OrionPremissasApp = {
@@ -19,7 +20,8 @@ const OrionPremissasApp = {
     { id: "regimes", rotulo: "Regimes tributários" },
     { id: "planos_pagamento", rotulo: "Planos de pagamento" },
     { id: "indices_projetados", rotulo: "Índices projetados" },
-    { id: "taxas_funding", rotulo: "Taxas de funding" }
+    { id: "taxas_funding", rotulo: "Taxas de funding" },
+    { id: "criterios_landbank", rotulo: "Critérios de avaliação" }
   ],
 
   /* Valores iniciais de funding iguais aos que o Órion mostra antes de alguém salvar. */
@@ -90,6 +92,7 @@ const OrionPremissasApp = {
   /* ---------- dados ---------- */
 
   padraoDe(chave) {
+    if (chave === "criterios_landbank") return window.OrionLandbankCalc ? JSON.parse(JSON.stringify(window.OrionLandbankCalc.CRITERIOS_PADRAO)) : {};
     return chave === "taxas_funding" ? JSON.parse(JSON.stringify(this.FUNDING_PADRAO)) : [];
   },
 
@@ -134,6 +137,13 @@ const OrionPremissasApp = {
     if (!itens) return;
     const partes = String(caminho).split(".");
     if (this.aba === "taxas_funding") return this.setFunding(partes, valor);
+    if (this.aba === "criterios_landbank") {
+      const v = P.num(valor);
+      if (partes.length === 2 && itens[partes[0]]) itens[partes[0]][partes[1]] = v;
+      else if (partes.length === 1) itens[partes[0]] = v;
+      this.marcar();
+      return this.renderMantendoFoco();
+    }
     const i = Number(partes[0]);
     const campo = partes[1];
     const it = itens[i];
@@ -277,6 +287,7 @@ const OrionPremissasApp = {
       case "regimes": return P.validarRegimes(itens);
       case "planos_pagamento": return P.validarPlanos(itens);
       case "indices_projetados": return P.validarIndicesProjetados(itens);
+      case "criterios_landbank": return this.validarCriterios(itens);
       default: return [];
     }
   },
@@ -582,6 +593,39 @@ const OrionPremissasApp = {
       <div class="op-rodape">Taxas usadas no cálculo do custo de funding (CRI) da viabilidade, como no Órion.</div>`;
   },
 
+  /* ---------- Critérios de avaliação (Land Bank) ---------- */
+  CRITERIOS_LINHAS: ["tir", "lucro_vgv", "exposicao_vgv", "payback"],
+  validarCriterios(c) {
+    const erros = [];
+    const ok = (v) => typeof v === "number" && isFinite(v);
+    this.CRITERIOS_LINHAS.forEach((k) => {
+      const x = c && c[k];
+      if (!x || !ok(x.vermelho) || !ok(x.amarelo)) { erros.push(`${(x && x.rotulo) || k}: preencha os dois limites.`); return; }
+      if (x.sentido === "menor" && x.amarelo < x.vermelho) erros.push(`${x.rotulo}: o limite amarelo deve ser maior ou igual ao vermelho (fica vermelho abaixo de ${x.vermelho}).`);
+      if (x.sentido === "maior" && x.amarelo > x.vermelho) erros.push(`${x.rotulo}: o limite amarelo deve ser menor ou igual ao vermelho (fica vermelho acima de ${x.vermelho}).`);
+    });
+    if (!ok(c.pontos_ruim) || !ok(c.pontos_atencao)) erros.push("Avaliação final: preencha os pontos de Ruim e de Atenção.");
+    else if (c.pontos_atencao > c.pontos_ruim) erros.push("Avaliação final: os pontos de Atenção devem ser menores ou iguais aos de Ruim.");
+    return erros;
+  },
+  htmlCriterios(c) {
+    const P = this.P();
+    const un = { tir: "%", lucro_vgv: "%", exposicao_vgv: "%", payback: "meses" };
+    const linhas = this.CRITERIOS_LINHAS.map((k) => {
+      const x = (c && c[k]) || {};
+      const s = x.sentido === "menor" ? "menor que" : "maior que";
+      return `<tr><td>${this.esc(x.rotulo || k)}</td><td>${s}</td><td>${this.inp(k + ".vermelho", P.fmt(x.vermelho, 2), { num: 1 })}</td><td>${s}</td><td>${this.inp(k + ".amarelo", P.fmt(x.amarelo, 2), { num: 1 })}</td><td>${un[k]}</td></tr>`;
+    });
+    return `
+      <div class="op-sub">Indicadores (2 pontos no vermelho, 1 no amarelo)</div>
+      ${this.tabela([{ t: "Indicador" }, { t: "Vermelho", w: "110px" }, { t: "Limite", r: 1, w: "120px" }, { t: "Amarelo", w: "110px" }, { t: "Limite", r: 1, w: "120px" }, { t: "Unidade", w: "90px" }], linhas, "")}
+      <div class="op-sub">Avaliação final</div>
+      ${this.tabela([{ t: "Regra" }, { t: "Pontos", r: 1, w: "120px" }], [
+        `<tr><td>Ruim quando os pontos somam pelo menos</td><td>${this.inp("pontos_ruim", P.fmt(c.pontos_ruim, 0), { num: 1 })}</td></tr>`,
+        `<tr><td>Atenção quando os pontos somam pelo menos</td><td>${this.inp("pontos_atencao", P.fmt(c.pontos_atencao, 0), { num: 1 })}</td></tr>`], "")}
+      <div class="op-rodape">Os valores iniciais são os da aba CRITÉRIOS do 26_11_26_PAINEL_LANDBANK_v3. TIR, lucro líquido / VGV e payback usam a visão dos sócios; a exposição usa o empreendimento. Valem para a Ficha do Land Bank em Acompanhamento de empreendimentos (Órion).</div>`;
+  },
+
   render() {
     const root = this.root();
     if (!root) return;
@@ -604,14 +648,15 @@ const OrionPremissasApp = {
         regimes: () => this.htmlRegimes(it),
         planos_pagamento: () => this.htmlPlanos(it),
         indices_projetados: () => this.htmlIndices(it),
-        taxas_funding: () => this.htmlFunding(it)
+        taxas_funding: () => this.htmlFunding(it),
+        criterios_landbank: () => this.htmlCriterios(it)
       }[this.aba]();
       const quando = s.atualizadoEm ? s.atualizadoEm.toLocaleString("pt-BR") : "";
       corpo += `<div class="op-rodape">${s.versao ? `Última alteração: ${this.esc(quando)}${s.atualizadoPor ? " por " + this.esc(s.atualizadoPor) : ""}.` : "Ainda não salvo no Integra."}${ed ? "" : " Você pode consultar; para alterar, peça a permissão de edição."}</div>`;
     }
 
     const acoes = [];
-    if (ed && s && this.aba !== "taxas_funding") acoes.push(`<button type="button" class="btn btn-secondary" onclick="OrionPremissasApp.adicionar()"><i data-lucide="plus"></i> Incluir</button>`);
+    if (ed && s && this.aba !== "taxas_funding" && this.aba !== "criterios_landbank") acoes.push(`<button type="button" class="btn btn-secondary" onclick="OrionPremissasApp.adicionar()"><i data-lucide="plus"></i> Incluir</button>`);
     if (ed && s && s.alterado) acoes.push(`<button type="button" class="btn btn-secondary" onclick="OrionPremissasApp.descartar()">Descartar</button>`);
     if (ed && s) acoes.push(`<button type="button" class="btn btn-primary" ${this.salvando || !s.alterado ? "disabled" : ""} onclick="OrionPremissasApp.salvar()"><i data-lucide="save"></i> ${this.salvando ? "Salvando..." : "Salvar"}</button>`);
     if (this.ehAdmin()) acoes.push(`<button type="button" class="btn btn-secondary" title="Carga inicial: escolha os arquivos .json exportados do Órion" onclick="OrionPremissasApp.escolherArquivos()"><i data-lucide="upload"></i> Importar do Órion</button><input type="file" id="op-arquivos" accept=".json,application/json" multiple style="display:none" onchange="OrionPremissasApp.lerArquivos(this.files)">`);
