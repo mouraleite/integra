@@ -3032,17 +3032,18 @@ const ParticipacoesApp = {
       properties: { showGridLines: false, outlineProperties: { summaryBelow: false, summaryRight: false } },
       views: [{ state: "frozen", ySplit: 6, xSplit: 1 }]
     });
-    const nCol = 1 + spes.length + 1 + 2;
-    const colAcum = 1 + spes.length + 1;
+    // 01/12/2026: sem uma coluna por SPE (as SPEs já aparecem nas linhas, abaixo de cada credor). Fica só o valor.
+    const nCol = 1 + 1 + 2;
+    const colAcum = 2;
     const colSocio = colAcum + 2;
-    ws.columns = [{ width: 50 }].concat(spes.map(() => ({ width: 22 })), [{ width: 16 }, { width: 70 }, { width: 55 }]);
+    ws.columns = [{ width: 55 }, { width: 16 }, { width: 80 }, { width: 55 }];
     ws.getCell("A1").value = "Prestação de contas Ellenco · Painel do sócio";
     ws.getCell("A1").font = { name: "Arial", bold: true, size: 14, color: { argb: VERDE } };
     ws.getCell("A2").value = "Empresa(s): " + spes.map((e) => nomeCompleto(e)).join(" · ");
     ws.getCell("A3").value = "Conta(s): " + contasSel.join(" · ") + "   ·   Gerado em " + hoje;
     ws.getCell("A4").value = "Cada credor abre por empresa e por mês (botões + / − à esquerda). O detalhe é o texto do relatório da Ellenco. Preencha a coluna amarela \"Considerações do sócio\".";
     ["A2", "A3", "A4"].forEach((c) => { ws.getCell(c).font = { name: "Arial", size: 9, color: { argb: c === "A4" ? "FF9A3412" : "FF475569" }, italic: c === "A4" }; });
-    const cab = ["Credor / Empresa / Mês"].concat(spes.map((e) => nomeCompleto(e)), ["Acumulado", "Detalhe (relatório Ellenco)", "Considerações do sócio"]);
+    const cab = ["Credor / Empresa / Mês", "Valor", "Detalhe (relatório Ellenco)", "Considerações do sócio"];
     const hRow = ws.getRow(6);
     cab.forEach((t, i) => {
       const c = hRow.getCell(i + 1);
@@ -3053,8 +3054,7 @@ const ParticipacoesApp = {
       c.alignment = { vertical: "middle", horizontal: i >= 1 && i + 1 <= colAcum ? "right" : "left", wrapText: true };
       c.border = bordas;
     });
-    // Nome completo da empresa pode ocupar 2-3 linhas: altura conforme o maior nome.
-    hRow.height = Math.max(32, 12 * Math.max(1, ...spes.map((e) => Math.ceil(nomeCompleto(e).length / 22))) + 8);
+    hRow.height = 26;
     const mesRot = (m) => { const t = this.periodLabel(m, m || "Sem período"); return t.charAt(0).toUpperCase() + t.slice(1); };
     const fmtBr = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -3065,7 +3065,7 @@ const ParticipacoesApp = {
     // nivel 0 = credor, 1 = SPE, 2 = mês. valores = { emp: valor }.
     const linha = (nivel, rotulo, valores, total, detalhe) => {
       const row = ws.getRow(r++);
-      const vals = [rotulo].concat(spes.map((e) => (valores[e] ? r2(valores[e]) : null)), [r2(total), detalhe || "", null]);
+      const vals = [rotulo, r2(total), detalhe || "", null];
       vals.forEach((v, i) => {
         const c = row.getCell(i + 1);
         c.value = v;
@@ -3107,7 +3107,7 @@ const ParticipacoesApp = {
       });
     });
     const tRow = ws.getRow(r);
-    const tVals = ["Total"].concat(totSpe.map(r2), [r2(totGeral)]);
+    const tVals = ["Total", r2(totGeral)];
     for (let i = 1; i <= nCol; i++) {
       const c = tRow.getCell(i);
       c.value = i <= tVals.length ? tVals[i - 1] : null;
