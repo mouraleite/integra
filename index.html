@@ -948,68 +948,42 @@
       </div>
 
       <ul class="nav-links">
-        <!-- 1 - HOME -->
+        <!-- HOME -->
         <li class="nav-item" data-tab="construcao-home">
           <a onclick="switchTab('construcao-home', 'Home')" title="Home">
             <i data-lucide="home"></i>
             <span>Home</span>
           </a>
         </li>
-        <!-- 2 - ENGENHARIA -->
-        <li class="nav-item nav-group" data-module="mod_eng">
-          <a onclick="toggleNavMenu(event, 'submenu-engenharia')" title="Engenharia">
-            <i data-lucide="hard-hat"></i>
-            <span>Engenharia</span>
+        <!-- COMERCIAL -->
+        <li class="nav-item nav-group" data-module="mod_comercial">
+          <a onclick="toggleNavMenu(event, 'submenu-comercial')" title="Comercial">
+            <i data-lucide="store"></i>
+            <span>Comercial</span>
             <i data-lucide="chevron-down" class="nav-chevron"></i>
           </a>
-          <ul class="nav-submenu" id="submenu-engenharia" style="display: none;">
-            <li data-tab="engenharia-caucao" data-module="sub_eng_geral_caucao_acessar">
-              <a onclick="switchTab('engenharia-caucao', 'Gestão de caução')">Gestão de caução</a>
+          <ul class="nav-submenu" id="submenu-comercial" style="display: none;">
+            <li data-tab="dashboard-comercial" data-module="sub_com_geral_dashboard_acessar">
+              <a onclick="switchTab('dashboard-comercial', 'Dashboard Comercial')">Dashboard Comercial</a>
             </li>
-            <li data-tab="engenharia-custo-obra" data-module="sub_eng_geral_custo_obra_acessar">
-              <a onclick="switchTab('engenharia-custo-obra', 'Custo obra')">Custo obra</a>
+            <li data-tab="anexos" data-module="sub_com_geral_assistente_anexos_acessar">
+              <a onclick="switchTab('anexos', 'Assistente de Anexos')">Assistente de Anexos</a>
             </li>
-            <li data-tab="engenharia-acompanhamento" data-module="sub_eng_geral_acompanhamento_acessar">
-              <a onclick="switchTab('engenharia-acompanhamento', 'Acompanhamento de obra')">Acompanhamento de obra</a>
+            <li data-tab="condicoes-pagamento" data-module="sub_com_geral_condicoes_pagamento_acessar">
+              <a onclick="switchTab('condicoes-pagamento', 'Condições de Pagamento')">Condições de Pagamento</a>
             </li>
-            <li data-tab="engenharia-config" data-module="sub_eng_geral_config_acessar">
-              <a onclick="switchTab('engenharia-config', 'Configurações')">Configurações</a>
+            <li data-tab="controle-comissao" data-module="sub_com_geral_controle_comissao_acessar">
+              <a onclick="switchTab('controle-comissao', 'Controle de comissão')">Controle de comissão</a>
+            </li>
+            <li data-tab="estoque-comercial" data-module="sub_com_geral_estoque_acessar">
+              <a onclick="switchTab('estoque-comercial', 'Posição de estoque')">Posição de estoque</a>
+            </li>
+            <li data-tab="tabelas-vigentes" data-module="sub_com_geral_tabelas_vigentes_acessar">
+              <a onclick="switchTab('tabelas-vigentes', 'Tabelas vigentes')">Tabelas vigentes</a>
             </li>
           </ul>
         </li>
-        <li class="nav-item nav-group" data-module="mod_projetos">
-          <a onclick="toggleNavMenu(event, 'submenu-projetos')" title="Projetos">
-            <i data-lucide="folder"></i>
-            <span>Projetos</span>
-            <i data-lucide="chevron-down" class="nav-chevron"></i>
-          </a>
-          <ul class="nav-submenu" id="submenu-projetos" style="display: none;">
-            <li data-tab="projetos-landbank" data-module="mod_projetos">
-              <a onclick="switchTab('projetos-landbank', 'Landbank')">Landbank</a>
-            </li>
-            <li data-tab="orion-viabilidades" data-module="mod_projetos">
-              <a onclick="switchTab('orion-viabilidades', 'Viabilidade')">Viabilidade</a>
-            </li>
-          </ul>
-        </li>
-
-        <!-- 3 - VISTORIA -->
-        <li class="nav-item nav-group" data-module="mod_vistoria">
-          <a onclick="toggleNavMenu(event, 'submenu-vistoria')" title="Vistoria">
-            <i data-lucide="camera"></i>
-            <span>Vistoria</span>
-            <i data-lucide="chevron-down" class="nav-chevron"></i>
-          </a>
-          <ul class="nav-submenu" id="submenu-vistoria" style="display: none;">
-            <li data-tab="vistoria" data-module="mod_vistoria">
-              <a onclick="switchTab('vistoria', 'Vistoria (link)')">Vistoria (link)</a>
-            </li>
-            <li data-tab="vistoria-app" data-module="mod_vistoria">
-              <a onclick="switchTab('vistoria-app', 'Vistoria (app)')">Vistoria (app)</a>
-            </li>
-          </ul>
-        </li>
-        <!-- 4 - COMPRAS -->
+        <!-- COMPRAS -->
         <li class="nav-item nav-group" data-module="mod_compras">
           <a onclick="toggleNavMenu(event, 'submenu-compras')" title="Compras">
             <i data-lucide="shopping-cart"></i>
@@ -1031,7 +1005,63 @@
             </li>
           </ul>
         </li>
-        <!-- 4 - FINANCEIRO -->
+        <!-- COMPROMISSÁRIO -->
+        <li class="nav-item nav-group" data-module="mod_compromissario">
+          <a onclick="toggleNavMenu(event, 'submenu-compromissario')" title="Compromissário">
+            <i data-lucide="building"></i>
+            <span>Compromissário</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
+          </a>
+          <ul class="nav-submenu" id="submenu-compromissario" style="display: none;">
+            <li data-tab="compromissario_prefeitura" data-module="sub_compromissario_geral_prefeitura_acessar">
+              <a onclick="switchTab('compromissario_prefeitura', 'Prefeitura')">Prefeitura</a>
+            </li>
+            <li data-tab="compromissario_associacoes" data-module="sub_compromissario_geral_associacoes_acessar">
+              <a onclick="switchTab('compromissario_associacoes', 'Associações')">Associações</a>
+            </li>
+          </ul>
+        </li>
+        <li class="nav-item nav-group" data-module="mod_contabil">
+          <a onclick="toggleNavMenu(event, 'submenu-contabil')" title="Contábil">
+            <i data-lucide="book-open"></i>
+            <span>Contábil</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
+          </a>
+          <ul class="nav-submenu" id="submenu-contabil" style="display: none;">
+            <li data-tab="contabil" data-module="sub_contabil_geral_demonstracoes_acessar">
+              <a onclick="switchTab('contabil', 'Contábil')">DRE e Balanço</a>
+            </li>
+            <li data-tab="estrutura-societaria" data-module="sub_contabil_geral_organograma_acessar">
+              <a onclick="switchTab('estrutura-societaria', 'Organograma Societário')">Organograma Societário</a>
+            </li>
+            <li data-tab="contabil-config" data-module="sub_contabil_geral_config_acessar">
+              <a onclick="switchTab('contabil-config', 'Configurações')">Configurações</a>
+            </li>
+          </ul>
+        </li>
+        <!-- ENGENHARIA -->
+        <li class="nav-item nav-group" data-module="mod_eng">
+          <a onclick="toggleNavMenu(event, 'submenu-engenharia')" title="Engenharia">
+            <i data-lucide="hard-hat"></i>
+            <span>Engenharia</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
+          </a>
+          <ul class="nav-submenu" id="submenu-engenharia" style="display: none;">
+            <li data-tab="engenharia-caucao" data-module="sub_eng_geral_caucao_acessar">
+              <a onclick="switchTab('engenharia-caucao', 'Gestão de caução')">Gestão de caução</a>
+            </li>
+            <li data-tab="engenharia-custo-obra" data-module="sub_eng_geral_custo_obra_acessar">
+              <a onclick="switchTab('engenharia-custo-obra', 'Custo obra')">Custo obra</a>
+            </li>
+            <li data-tab="engenharia-acompanhamento" data-module="sub_eng_geral_acompanhamento_acessar">
+              <a onclick="switchTab('engenharia-acompanhamento', 'Acompanhamento de obra')">Acompanhamento de obra</a>
+            </li>
+            <li data-tab="engenharia-config" data-module="sub_eng_geral_config_acessar">
+              <a onclick="switchTab('engenharia-config', 'Configurações')">Configurações</a>
+            </li>
+          </ul>
+        </li>
+        <!-- FINANCEIRO -->
         <li class="nav-item nav-group" data-module="mod_fin">
           <a onclick="toggleNavMenu(event, 'submenu-financeiro')" title="Financeiro">
             <i data-lucide="dollar-sign"></i>
@@ -1068,7 +1098,6 @@
                 <li data-tab="zeropaid" data-module="sub_fin_cr_zero_paid_acessar">
                   <a onclick="switchTab('zeropaid', 'Clientes 0% Pago')">Clientes 0% Pago</a>
                 </li>
-
                 <li data-tab="wesend" data-module="sub_fin_cr_notificacoes_acessar">
                   <a onclick="switchTab('wesend', 'Notificações')">Notificações</a>
                 </li>
@@ -1186,70 +1215,7 @@
             </li>
           </ul>
         </li>
-        <li class="nav-item nav-group" data-module="mod_contabil">
-          <a onclick="toggleNavMenu(event, 'submenu-contabil')" title="Contábil">
-            <i data-lucide="book-open"></i>
-            <span>Contábil</span>
-            <i data-lucide="chevron-down" class="nav-chevron"></i>
-          </a>
-          <ul class="nav-submenu" id="submenu-contabil" style="display: none;">
-            <li data-tab="contabil" data-module="sub_contabil_geral_demonstracoes_acessar">
-              <a onclick="switchTab('contabil', 'Contábil')">DRE e Balanço</a>
-            </li>
-            <li data-tab="estrutura-societaria" data-module="sub_contabil_geral_organograma_acessar">
-              <a onclick="switchTab('estrutura-societaria', 'Organograma Societário')">Organograma Societário</a>
-            </li>
-            <li data-tab="contabil-config" data-module="sub_contabil_geral_config_acessar">
-              <a onclick="switchTab('contabil-config', 'Configurações')">Configurações</a>
-            </li>
-          </ul>
-        </li>
-        <li class="nav-item nav-group" data-module="mod_juridico">
-          <a onclick="toggleNavMenu(event, 'submenu-juridico')" title="Jurídico">
-            <i data-lucide="scale"></i>
-            <span>Jurídico</span>
-            <i data-lucide="chevron-down" class="nav-chevron"></i>
-          </a>
-          <ul class="nav-submenu" id="submenu-juridico" style="display: none;">
-            <li data-tab="subjudice" data-module="sub_fin_cr_sub_judice_acessar">
-              <a onclick="switchTab('subjudice', 'Cobrança Sub judice')">Cobrança Sub judice</a>
-            </li>
-            <li data-tab="mapa-juridico" data-module="sub_jur_geral_mapa_juridico_acessar">
-              <a onclick="switchTab('mapa-juridico', 'Mapa Jurídico')">Mapa Jurídico</a>
-            </li>
-            <li data-tab="processo-contra" data-module="sub_jur_geral_processo_contra_acessar">
-              <a onclick="switchTab('processo-contra', 'Novo processo')">Novo processo</a>
-            </li>
-            <li data-tab="pagar-reembolso" data-module="sub_fin_cr_pagar_reembolso_acessar">
-              <a onclick="switchTab('pagar-reembolso', 'Pagar reembolso')">Pagar reembolso</a>
-            </li>
-            <li data-tab="reintegracao-posse" data-module="sub_jur_geral_reintegracao_posse_acessar">
-              <a onclick="switchTab('reintegracao-posse', 'Reintegração de posse')">Reintegração de posse</a>
-            </li>
-            <li data-tab="juridico-config" data-module="sub_jur_geral_configuracoes_acessar">
-              <a onclick="switchTab('juridico-config', 'Configurações')">Configurações</a>
-            </li>
-          </ul>
-        </li>
-        <li class="nav-item nav-group" data-module="mod_orc">
-          <a onclick="toggleNavMenu(event, 'submenu-orcamento-mod')" title="Orçamento">
-            <i data-lucide="calculator"></i>
-            <span>Orçamento</span>
-            <i data-lucide="chevron-down" class="nav-chevron"></i>
-          </a>
-          <ul class="nav-submenu" id="submenu-orcamento-mod" style="display: none;">
-            <li data-tab="orcamento-novo" data-module="sub_orc_geral_novo_orcamento_acessar">
-              <a onclick="switchTab('orcamento-novo', 'Novo orçamento')">Novo orçamento</a>
-            </li>
-            <li data-tab="orcamento-forecast" data-module="sub_orc_geral_novo_forecast_acessar">
-              <a onclick="switchTab('orcamento-forecast', 'Novo forecast')">Novo forecast</a>
-            </li>
-            <li data-tab="orcamento" data-module="sub_fin_orc_orcamento_acessar">
-              <a onclick="switchTab('orcamento', 'Acompanhamento')">Acompanhamento</a>
-            </li>
-          </ul>
-        </li>
-        <!-- 5 - FISCAL / CONTABIL -->
+        <!-- FISCAL / CONTABIL -->
         <li class="nav-item nav-group" data-module="mod_fiscal">
           <a onclick="toggleNavMenu(event, 'submenu-fiscal')" title="Fiscal">
             <svg class="lucide" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1288,35 +1254,34 @@
             </li>
           </ul>
         </li>
-        <!-- 6 - COMERCIAL -->
-        <li class="nav-item nav-group" data-module="mod_comercial">
-          <a onclick="toggleNavMenu(event, 'submenu-comercial')" title="Comercial">
-            <i data-lucide="store"></i>
-            <span>Comercial</span>
+        <li class="nav-item nav-group" data-module="mod_juridico">
+          <a onclick="toggleNavMenu(event, 'submenu-juridico')" title="Jurídico">
+            <i data-lucide="scale"></i>
+            <span>Jurídico</span>
             <i data-lucide="chevron-down" class="nav-chevron"></i>
           </a>
-          <ul class="nav-submenu" id="submenu-comercial" style="display: none;">
-            <li data-tab="dashboard-comercial" data-module="sub_com_geral_dashboard_acessar">
-              <a onclick="switchTab('dashboard-comercial', 'Dashboard Comercial')">Dashboard Comercial</a>
+          <ul class="nav-submenu" id="submenu-juridico" style="display: none;">
+            <li data-tab="subjudice" data-module="sub_fin_cr_sub_judice_acessar">
+              <a onclick="switchTab('subjudice', 'Cobrança Sub judice')">Cobrança Sub judice</a>
             </li>
-            <li data-tab="anexos" data-module="sub_com_geral_assistente_anexos_acessar">
-              <a onclick="switchTab('anexos', 'Assistente de Anexos')">Assistente de Anexos</a>
+            <li data-tab="mapa-juridico" data-module="sub_jur_geral_mapa_juridico_acessar">
+              <a onclick="switchTab('mapa-juridico', 'Mapa Jurídico')">Mapa Jurídico</a>
             </li>
-            <li data-tab="condicoes-pagamento" data-module="sub_com_geral_condicoes_pagamento_acessar">
-              <a onclick="switchTab('condicoes-pagamento', 'Condições de Pagamento')">Condições de Pagamento</a>
+            <li data-tab="processo-contra" data-module="sub_jur_geral_processo_contra_acessar">
+              <a onclick="switchTab('processo-contra', 'Novo processo')">Novo processo</a>
             </li>
-            <li data-tab="controle-comissao" data-module="sub_com_geral_controle_comissao_acessar">
-              <a onclick="switchTab('controle-comissao', 'Controle de comissão')">Controle de comissão</a>
+            <li data-tab="pagar-reembolso" data-module="sub_fin_cr_pagar_reembolso_acessar">
+              <a onclick="switchTab('pagar-reembolso', 'Pagar reembolso')">Pagar reembolso</a>
             </li>
-            <li data-tab="estoque-comercial" data-module="sub_com_geral_estoque_acessar">
-              <a onclick="switchTab('estoque-comercial', 'Posição de estoque')">Posição de estoque</a>
+            <li data-tab="reintegracao-posse" data-module="sub_jur_geral_reintegracao_posse_acessar">
+              <a onclick="switchTab('reintegracao-posse', 'Reintegração de posse')">Reintegração de posse</a>
             </li>
-            <li data-tab="tabelas-vigentes" data-module="sub_com_geral_tabelas_vigentes_acessar">
-              <a onclick="switchTab('tabelas-vigentes', 'Tabelas vigentes')">Tabelas vigentes</a>
+            <li data-tab="juridico-config" data-module="sub_jur_geral_configuracoes_acessar">
+              <a onclick="switchTab('juridico-config', 'Configurações')">Configurações</a>
             </li>
           </ul>
         </li>
-        <!-- 7 - MARKETING -->
+        <!-- MARKETING -->
         <li class="nav-item nav-group" data-module="mod_mkt">
           <a onclick="toggleNavMenu(event, 'submenu-marketing')" title="Marketing">
             <i data-lucide="megaphone"></i>
@@ -1329,6 +1294,39 @@
             </li>
             <li data-tab="marketing-config" data-module="sub_mkt_geral_config_acessar">
               <a onclick="switchTab('marketing-config', 'Configurações')">Configurações</a>
+            </li>
+          </ul>
+        </li>
+        <li class="nav-item nav-group" data-module="mod_orc">
+          <a onclick="toggleNavMenu(event, 'submenu-orcamento-mod')" title="Orçamento">
+            <i data-lucide="calculator"></i>
+            <span>Orçamento</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
+          </a>
+          <ul class="nav-submenu" id="submenu-orcamento-mod" style="display: none;">
+            <li data-tab="orcamento-novo" data-module="sub_orc_geral_novo_orcamento_acessar">
+              <a onclick="switchTab('orcamento-novo', 'Novo orçamento')">Novo orçamento</a>
+            </li>
+            <li data-tab="orcamento-forecast" data-module="sub_orc_geral_novo_forecast_acessar">
+              <a onclick="switchTab('orcamento-forecast', 'Novo forecast')">Novo forecast</a>
+            </li>
+            <li data-tab="orcamento" data-module="sub_fin_orc_orcamento_acessar">
+              <a onclick="switchTab('orcamento', 'Acompanhamento')">Acompanhamento</a>
+            </li>
+          </ul>
+        </li>
+        <li class="nav-item nav-group" data-module="mod_projetos">
+          <a onclick="toggleNavMenu(event, 'submenu-projetos')" title="Projetos">
+            <i data-lucide="folder"></i>
+            <span>Projetos</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
+          </a>
+          <ul class="nav-submenu" id="submenu-projetos" style="display: none;">
+            <li data-tab="projetos-landbank" data-module="mod_projetos">
+              <a onclick="switchTab('projetos-landbank', 'Landbank')">Landbank</a>
+            </li>
+            <li data-tab="orion-viabilidades" data-module="mod_projetos">
+              <a onclick="switchTab('orion-viabilidades', 'Viabilidade')">Viabilidade</a>
             </li>
           </ul>
         </li>
@@ -1357,23 +1355,23 @@
             </li>
           </ul>
         </li>
-        <!-- COMPROMISSÁRIO -->
-        <li class="nav-item nav-group" data-module="mod_compromissario">
-          <a onclick="toggleNavMenu(event, 'submenu-compromissario')" title="Compromissário">
-            <i data-lucide="building"></i>
-            <span>Compromissário</span>
+        <!-- VISTORIA -->
+        <li class="nav-item nav-group" data-module="mod_vistoria">
+          <a onclick="toggleNavMenu(event, 'submenu-vistoria')" title="Vistoria">
+            <i data-lucide="camera"></i>
+            <span>Vistoria</span>
             <i data-lucide="chevron-down" class="nav-chevron"></i>
           </a>
-          <ul class="nav-submenu" id="submenu-compromissario" style="display: none;">
-            <li data-tab="compromissario_prefeitura" data-module="sub_compromissario_geral_prefeitura_acessar">
-              <a onclick="switchTab('compromissario_prefeitura', 'Prefeitura')">Prefeitura</a>
+          <ul class="nav-submenu" id="submenu-vistoria" style="display: none;">
+            <li data-tab="vistoria" data-module="mod_vistoria">
+              <a onclick="switchTab('vistoria', 'Vistoria (link)')">Vistoria (link)</a>
             </li>
-            <li data-tab="compromissario_associacoes" data-module="sub_compromissario_geral_associacoes_acessar">
-              <a onclick="switchTab('compromissario_associacoes', 'Associações')">Associações</a>
+            <li data-tab="vistoria-app" data-module="mod_vistoria">
+              <a onclick="switchTab('vistoria-app', 'Vistoria (app)')">Vistoria (app)</a>
             </li>
           </ul>
         </li>
-        <!-- 8 - SEGURANÇA -->
+        <!-- SEGURANÇA -->
         <li class="nav-item nav-group" data-module="mod_seg">
           <a onclick="toggleNavMenu(event, 'submenu-seguranca')" title="Segurança">
             <i data-lucide="shield"></i>
@@ -1404,7 +1402,7 @@
             <span>Suporte</span>
           </a>
         </li>
-        <!-- 9 - CONFIGURAÇÕES GERAIS -->
+        <!-- CONFIGURAÇÕES GERAIS -->
         <li class="nav-item nav-group" data-module="mod_cfg">
           <a onclick="toggleNavMenu(event, 'submenu-configuracoes')" title="Configurações gerais">
             <i data-lucide="settings-2"></i>
