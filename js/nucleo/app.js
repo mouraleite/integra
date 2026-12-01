@@ -5500,6 +5500,9 @@ async function processSuccessfulLogin(loggedUser) {
       if (window.RemessaAvulsaApp && typeof RemessaAvulsaApp.avisar === "function") {
         RemessaAvulsaApp.avisar();
       }
+      if (window.LembretesRelatorios && typeof LembretesRelatorios.avisar === "function") {
+        LembretesRelatorios.avisar();
+      }
       if (typeof window.checkDistratoPrazoMes === "function") {
         window.checkDistratoPrazoMes();
       }
@@ -62567,6 +62570,7 @@ window.gerarMapaZeropaidPDF = async function() {
         // Igual ao Sprint diário: o resumo vai direto para a área de transferência (Ctrl+V no Teams), sem pop-up.
         if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
         else if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
+        return true; // terminou (o lembrete de segunda usa para marcar como gerado)
     } catch (e) {
         if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
         console.error("Erro ao gerar o relatório de início de contratos:", e);
