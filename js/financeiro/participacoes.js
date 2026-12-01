@@ -3028,21 +3028,35 @@ const ParticipacoesApp = {
 
     // Aba 1: credor › SPE › mês (grupos do Excel, + / − à esquerda), com o detalhe do relatório da Ellenco em cada mês
     // e a coluna amarela para o sócio. Saíram (30/11/2026): Conta Moura Leite, Escopo, Avaliação e Justifica a cobrança.
+    // 01/12/2026: sem linhas de grade (showGridLines vai na vista, que é o que o Excel lê).
     const ws = wb.addWorksheet("Considerações do sócio", {
       properties: { showGridLines: false, outlineProperties: { summaryBelow: false, summaryRight: false } },
-      views: [{ state: "frozen", ySplit: 6, xSplit: 1 }]
+      views: [{ state: "frozen", ySplit: 6, xSplit: 1, showGridLines: false }]
     });
     // 01/12/2026: sem uma coluna por SPE (as SPEs já aparecem nas linhas, abaixo de cada credor). Fica só o valor.
     const nCol = 1 + 1 + 2;
     const colAcum = 2;
     const colSocio = colAcum + 2;
     ws.columns = [{ width: 55 }, { width: 16 }, { width: 80 }, { width: 55 }];
+    // 01/12/2026: logo da Moura Leite no canto; o texto do cabeçalho anda para a direita do logo. Saiu a linha
+    // "Conta(s) · Gerado em".
+    try {
+      const logo = window.InvestimentoApp && typeof InvestimentoApp.logoDataUrl === "function" ? await InvestimentoApp.logoDataUrl() : null;
+      if (logo && logo.dataUrl) {
+        const imgId = wb.addImage({ base64: logo.dataUrl, extension: logo.extension || "png" });
+        ws.addImage(imgId, { tl: { col: 0.08, row: 0.15 }, ext: { width: 58, height: 58 }, editAs: "oneCell" });
+      }
+    } catch (e) { console.warn("[Painel do sócio] logo", e); }
+    ws.getRow(1).height = 26;
+    ws.getRow(2).height = 16;
+    ws.getRow(3).height = 16;
     ws.getCell("A1").value = "Prestação de contas Ellenco · Painel do sócio";
     ws.getCell("A1").font = { name: "Arial", bold: true, size: 14, color: { argb: VERDE } };
     ws.getCell("A2").value = "Empresa(s): " + spes.map((e) => nomeCompleto(e)).join(" · ");
-    ws.getCell("A3").value = "Conta(s): " + contasSel.join(" · ") + "   ·   Gerado em " + hoje;
-    ws.getCell("A4").value = "Cada credor abre por empresa e por mês (botões + / − à esquerda). O detalhe é o texto do relatório da Ellenco. Preencha a coluna amarela \"Considerações do sócio\".";
-    ["A2", "A3", "A4"].forEach((c) => { ws.getCell(c).font = { name: "Arial", size: 9, color: { argb: c === "A4" ? "FF9A3412" : "FF475569" }, italic: c === "A4" }; });
+    ws.getCell("A3").value = "Cada credor abre por empresa e por mês (botões + / − à esquerda). O detalhe é o texto do relatório da Ellenco. Preencha a coluna amarela \"Considerações do sócio\".";
+    ws.getCell("A2").font = { name: "Arial", size: 9, color: { argb: "FF475569" } };
+    ws.getCell("A3").font = { name: "Arial", size: 9, color: { argb: "FF9A3412" }, italic: true };
+    ["A1", "A2", "A3"].forEach((c) => { ws.getCell(c).alignment = { vertical: "middle", indent: 4 }; });
     const cab = ["Credor / Empresa / Mês", "Valor", "Detalhe (relatório Ellenco)", "Considerações do sócio"];
     const hRow = ws.getRow(6);
     cab.forEach((t, i) => {
@@ -3081,6 +3095,8 @@ const ParticipacoesApp = {
         c.border = bordas;
       });
       if (nivel) row.outlineLevel = nivel;
+      // Abre fechado no nível 2 (credor e SPE à vista; os meses ficam recolhidos no botão +).
+      if (nivel === 2) row.hidden = true;
       return row;
     };
     d.credores.forEach((cr) => {
@@ -3119,7 +3135,7 @@ const ParticipacoesApp = {
     }
 
     // Aba 2: lançamentos da seleção, para o sócio conferir cada valor.
-    const wl = wb.addWorksheet("Lançamentos", { properties: { showGridLines: false }, views: [{ state: "frozen", ySplit: 3 }] });
+    const wl = wb.addWorksheet("Lançamentos", { properties: { showGridLines: false }, views: [{ state: "frozen", ySplit: 3, showGridLines: false }] });
     wl.columns = [{ width: 12 }, { width: 14 }, { width: 40 }, { width: 30 }, { width: 28 }, { width: 50 }, { width: 16 }, { width: 12 }];
     wl.getCell("A1").value = "Lançamentos da seleção";
     wl.getCell("A1").font = { name: "Arial", bold: true, size: 12, color: { argb: VERDE } };
