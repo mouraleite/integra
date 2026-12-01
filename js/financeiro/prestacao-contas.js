@@ -1313,6 +1313,7 @@ const PrestacaoContasApp = {
     this.rastreio = null;
     this.selectedAccount = null;
     this.saldoCc = null;
+    this.retencaoSaldo = null;
     const gen = ++this.dashGen;
     this.render();
     const { start, end } = this.periodBounds();
@@ -1351,6 +1352,12 @@ const PrestacaoContasApp = {
       } catch (e) {
         console.warn("[Prestação de Contas] Retenção da conta de distribuição:", e);
       }
+      try {
+        this.loadMsg = "Calculando a retenção de saldo…";
+        await this.carregarRetencaoSaldo(gen);
+      } catch (e) {
+        console.warn("[Prestação de Contas] Retenção de saldo:", e);
+      }
       await saldoP;
     } catch (err) {
       if (gen !== this.dashGen) return;
@@ -1377,6 +1384,7 @@ const PrestacaoContasApp = {
     const comp = this.competenciaPadrao();
     this.dashGen++;
     this.loading = false;
+    this.retencaoSaldo = null;
     this.year = comp.year;
     this.month = comp.month;
     this.companyId = "";
@@ -1440,6 +1448,8 @@ const PrestacaoContasApp = {
     const nFora = (rows) => (rows || []).filter(r => r.status === "fora").length;
     const pad = n => String(n).padStart(2, "0");
     const abas = { obra: 1, repasse: 1, saldo: 1, vendas: 1, estoque: 1, carteira: 1, inad: 1 };
+    const temRetencao = !!this.retencaoCfg();
+    if (temRetencao) abas.retencao = 1;
     const aba = abas[this.aba] ? this.aba : "obra";
     const tab = (id, icon, txt, count) => `<button type="button" role="tab" aria-selected="${aba === id}" class="ml-tab${aba === id ? " is-active" : ""}" onclick="PrestacaoContasApp.setAba('${id}')"><i data-lucide="${icon}"></i> ${txt}${count ? ` <span class="ml-tab-count">${count}</span>` : ""}</button>`;
     const ccs = this.costCenters();
@@ -1506,9 +1516,10 @@ const PrestacaoContasApp = {
           ${tab("inad", "alert-circle", "Inadimplência")}
           ${tab("repasse", "split", "Repasse anterior", nFora(conf.repasses))}
           ${tab("saldo", "landmark", "Saldo")}
+          ${temRetencao ? tab("retencao", "piggy-bank", "Retenção de saldo") : ""}
         </div>
 
-        ${this.loading ? this.loadHtml() : (aba === "saldo" ? this.saldoParceriaHtml() : (aba === "obra" || aba === "repasse" ? this.conferirHtml(aba) : this.painelHtml(aba)))}
+        ${this.loading ? this.loadHtml() : (aba === "retencao" ? this.retencaoSaldoAbaHtml() : aba === "saldo" ? this.saldoParceriaHtml() : (aba === "obra" || aba === "repasse" ? this.conferirHtml(aba) : this.painelHtml(aba)))}
       </div>
     `;
     if (window.lucide) lucide.createIcons();
@@ -1761,6 +1772,251 @@ const PrestacaoContasApp = {
         <tbody>${corpo}</tbody>
       </table></div>` : ""}
     </section>`;
+  },
+
+  /* ---------- Retenção de saldo para o fluxo de caixa do mês seguinte (01/12/2026) ----------
+     Ligada na parametrização da parceria (aba Geral). Impostos são a retenção padrão: PIS/COFINS estimados sobre a
+     receita do mês e, em mar/jun/set/dez, IRPJ/CSLL do trimestre pelo lucro presumido (alíquotas do cadastro fiscal).
+     Além deles, despesas administrativas a pagar no mês seguinte (sem PIS/COFINS/CSLL/IRPJ) ou um valor fixo. */
+  retencaoCfg() {
+    const PP = window.ParametrizacaoParceiroApp;
+    const part = this.activePartnership();
+    if (!part || !PP || typeof PP.retencaoSaldoCfg !== "function") return null;
+    const cfg = PP.retencaoSaldoCfg(part);
+    return cfg.ativo ? cfg : null;
+  },
+
+  aliquotasFiscais() {
+    const f = window.FiscalApp;
+    if (f && typeof f.aliquotas === "function") {
+      try { return f.aliquotas(); } catch (e) {}
+    }
+    return { pis: 0.65, cofins: 3, irpj: 15, adicional: 10, limiteMensal: 20000, csll: 9, vendasIrpj: 8, vendasCsll: 12, financIrpj: 100, financCsll: 100, financNoPis: false };
+  },
+
+  /** Receita do mês pelas linhas de receita da prestação: vendas (já com as redutoras) e aplicações financeiras. */
+  baseReceita(conf) {
+    const out = { vendas: 0, financeiras: 0 };
+    ((conf && conf.receitas) || []).forEach((r) => {
+      (r.contas || []).forEach((c) => {
+        const v = Number(c.valor) || 0;
+        if (!v) return;
+        const redutora = String(c.codigo || "").replace(/\D/g, "").charAt(0) === "2";
+        const nome = String(c.nome || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+        const fin = /APLICAC|RENDIMENT|RECEITA FINANCEIRA|RECEITAS FINANCEIRAS|JUROS SOBRE APLIC/.test(nome);
+        if (fin) out.financeiras += redutora ? -v : v;
+        else out.vendas += redutora ? -v : v;
+      });
+    });
+    return out;
+  },
+
+  /** Conferência montada com outros movimentos (meses anteriores do trimestre), sem mexer na tela atual. */
+  conferenciaDe(movs) {
+    const guardado = this.movements;
+    try {
+      this.movements = movs || [];
+      return this.montarConferencia();
+    } finally {
+      this.movements = guardado;
+    }
+  },
+
+  retencaoMarcadasKey() {
+    return "crm_pc_retencao_marcadas_" + String(this.partnershipId || "");
+  },
+
+  retencaoMarcadas() {
+    if (this._retMarc && this._retMarc.k === this.retencaoMarcadasKey()) return this._retMarc.v;
+    let v = {};
+    try { v = JSON.parse(localStorage.getItem(this.retencaoMarcadasKey()) || "{}") || {}; } catch (e) { v = {}; }
+    this._retMarc = { k: this.retencaoMarcadasKey(), v };
+    return v;
+  },
+
+  retencaoMarcada(id) {
+    const v = this.retencaoMarcadas();
+    return v[id] !== false;
+  },
+
+  marcarRetencao(id, on) {
+    const v = Object.assign({}, this.retencaoMarcadas(), { [id]: !!on });
+    this._retMarc = { k: this.retencaoMarcadasKey(), v };
+    try { localStorage.setItem(this.retencaoMarcadasKey(), JSON.stringify(v)); } catch (e) {}
+    this.render();
+  },
+
+  async carregarRetencaoSaldo(gen) {
+    const cfg = this.retencaoCfg();
+    if (!cfg) { this.retencaoSaldo = null; return; }
+    const ali = this.aliquotasFiscais();
+    const pad = (n) => String(n).padStart(2, "0");
+    const y = Number(this.year);
+    const m = Number(this.month);
+    const pack = { cfg, ali, mes: this.baseReceita(this.conferencias), tri: null, triErro: "", despesas: null, despErro: "" };
+    // PIS/COFINS do mês (aplicações só entram se o cadastro fiscal mandar).
+    const basePis = pack.mes.vendas + (ali.financNoPis ? pack.mes.financeiras : 0);
+    pack.basePis = basePis;
+    pack.pis = basePis > 0 ? basePis * (Number(ali.pis) || 0) / 100 : 0;
+    pack.cofins = basePis > 0 ? basePis * (Number(ali.cofins) || 0) / 100 : 0;
+    // IRPJ/CSLL no mês que fecha o trimestre.
+    if (m % 3 === 0) {
+      const ini = y + "-" + pad(m - 2) + "-01";
+      const fimAnt = this.isoMaisDias(y + "-" + pad(m) + "-01", -1);
+      try {
+        let ant = [];
+        if (window.SiengeApiService && typeof SiengeApiService.getBankMovements === "function") {
+          ant = await SiengeApiService.getBankMovements(ini, fimAnt, { selectionType: "M", companyId: this.companyId, costCentersId: this.costCenterIds });
+        }
+        if (gen != null && gen !== this.dashGen) return;
+        const b = this.baseReceita(this.conferenciaDe(ant));
+        const v = b.vendas + pack.mes.vendas;
+        const f = b.financeiras + pack.mes.financeiras;
+        const lucroI = v * (Number(ali.vendasIrpj) || 0) / 100 + f * (Number(ali.financIrpj) || 0) / 100;
+        const lucroC = v * (Number(ali.vendasCsll) || 0) / 100 + f * (Number(ali.financCsll) || 0) / 100;
+        const limite = (Number(ali.limiteMensal) || 0) * 3;
+        const ir = lucroI > 0 ? lucroI * (Number(ali.irpj) || 0) / 100 : 0;
+        const ad = lucroI > limite ? (lucroI - limite) * (Number(ali.adicional) || 0) / 100 : 0;
+        const csll = lucroC > 0 ? lucroC * (Number(ali.csll) || 0) / 100 : 0;
+        pack.tri = { vendas: v, financeiras: f, lucroI, lucroC, irpj: ir + ad, adicional: ad, csll, rotulo: pad(m - 2) + " a " + pad(m) + "/" + y };
+      } catch (e) {
+        pack.triErro = "Não foi possível ler a receita dos meses anteriores do trimestre.";
+      }
+    }
+    // Despesas administrativas do mês seguinte (títulos a pagar), ou valor fixo.
+    if (cfg.despesaModo === "titulos") {
+      const prox = new Date(y, m, 1);
+      const ini = prox.getFullYear() + "-" + pad(prox.getMonth() + 1) + "-01";
+      const fim = this.isoMaisDias(new Date(prox.getFullYear(), prox.getMonth() + 1, 1).getFullYear() + "-" + pad(new Date(prox.getFullYear(), prox.getMonth() + 1, 1).getMonth() + 1) + "-01", -1);
+      try {
+        const bills = await this.outcomeFaixa(ini, fim, this.companyId, 0);
+        if (gen != null && gen !== this.dashGen) return;
+        const itens = [];
+        let total = 0;
+        (bills || []).forEach((bill) => {
+          if (!bill) return;
+          if (this.companyId && String(bill.companyId || "") && String(bill.companyId) !== String(this.companyId)) return;
+          if (String(bill.documentIdentificationId || "").toUpperCase() === "DIST") return;
+          const saldo = bill.balanceAmount != null ? Number(bill.balanceAmount) : (Number(bill.originalAmount) || 0);
+          if (!(saldo > 0.009)) return;
+          const cats = Array.isArray(bill.paymentsCategories) ? bill.paymentsCategories : [];
+          if (!cats.length) return;
+          const rates = cats.map((c) => Number(c && c.financialCategoryRate));
+          const soma = rates.reduce((s, n) => s + (Number.isFinite(n) ? n : 0), 0);
+          let parte = 0;
+          cats.forEach((c, i) => {
+            // tipoRetencao devolve "imposto" para PIS/COFINS/CSLL/IRPJ: ficam de fora para não duplicar.
+            if (this.tipoRetencao(c && c.financialCategoryId, c && c.financialCategoryName) !== "despesa") return;
+            const rate = soma > 0 ? ((Number.isFinite(rates[i]) ? rates[i] : 0) / soma) : (1 / cats.length);
+            parte += saldo * rate;
+          });
+          if (!(parte > 0.009)) return;
+          total += parte;
+          itens.push({
+            credor: String(bill.creditorName || (bill.creditor && bill.creditor.name) || "—"),
+            doc: [bill.documentIdentificationId, bill.documentNumber].filter(Boolean).join(" "),
+            venc: String(bill.dueDate || (bill.installments && bill.installments[0] && bill.installments[0].dueDate) || "").slice(0, 10),
+            valor: parte
+          });
+        });
+        itens.sort((a, b) => b.valor - a.valor);
+        pack.despesas = { total, itens, ini, fim };
+      } catch (e) {
+        pack.despErro = "Não foi possível ler os títulos a pagar do mês seguinte.";
+      }
+    }
+    this.retencaoSaldo = pack;
+  },
+
+  /** Itens da retenção com valor e se o operador marcou para apresentar. */
+  itensRetencao() {
+    const pack = this.retencaoSaldo;
+    if (!pack) return [];
+    const cfg = pack.cfg;
+    const meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+    const mesNome = meses[(Number(this.month) || 1) - 1];
+    const aliTxt = (n) => String(Number(n) || 0).replace(".", ",") + "%";
+    const itens = [{
+      id: "impostos", titulo: "PIS e COFINS", grupo: "Impostos",
+      valor: (pack.pis || 0) + (pack.cofins || 0),
+      memoria: "Receita de " + mesNome + " " + this.fmt(pack.basePis) + " × PIS " + aliTxt(pack.ali.pis) + " (" + this.fmt(pack.pis) + ") + COFINS " + aliTxt(pack.ali.cofins) + " (" + this.fmt(pack.cofins) + ")"
+    }];
+    if (Number(this.month) % 3 === 0) {
+      itens.push(pack.tri ? {
+        id: "trimestral", titulo: "IRPJ e CSLL do trimestre", grupo: "Impostos",
+        valor: pack.tri.irpj + pack.tri.csll,
+        memoria: "Receita de " + pack.tri.rotulo + " " + this.fmt(pack.tri.vendas + pack.tri.financeiras) + " · lucro presumido IRPJ " + this.fmt(pack.tri.lucroI) + " → IRPJ " + this.fmt(pack.tri.irpj) + (pack.tri.adicional > 0.004 ? " (com adicional " + this.fmt(pack.tri.adicional) + ")" : "") + " · CSLL " + this.fmt(pack.tri.csll)
+      } : { id: "trimestral", titulo: "IRPJ e CSLL do trimestre", grupo: "Impostos", valor: 0, erro: pack.triErro || "Sem receita no trimestre.", memoria: "" });
+    }
+    if (cfg.despesaModo === "fixo") {
+      itens.push({ id: "fixo", titulo: cfg.descricaoFixo || "Valor fixo", grupo: "Despesas", valor: cfg.valorFixo, memoria: "Valor fixo informado na parametrização da parceria." });
+    } else {
+      const d = pack.despesas;
+      itens.push({
+        id: "despesas", titulo: "Despesas administrativas do mês seguinte", grupo: "Despesas",
+        valor: d ? d.total : 0,
+        erro: pack.despErro,
+        memoria: d ? (d.itens.length + " título(s) a pagar de " + this.dataBr(d.ini) + " a " + this.dataBr(d.fim) + ", sem PIS, COFINS, CSLL e IRPJ") : "",
+        titulos: d ? d.itens : []
+      });
+    }
+    return itens.map((it) => Object.assign(it, { marcado: this.retencaoMarcada(it.id) }));
+  },
+
+  saldoAtualParceria() {
+    const s = this.saldoCc;
+    if (!s || !s.contas || !s.contas.length) return null;
+    const vals = s.contas.map((c) => c.atual).filter((v) => v != null);
+    return vals.length ? vals.reduce((a, b) => a + b, 0) : null;
+  },
+
+  retencaoSaldoAbaHtml() {
+    const cfg = this.retencaoCfg();
+    if (!cfg) return `<p class="pcx-ajuda">A retenção de saldo está desligada para esta parceria. Ligue em Configurações da prestação de contas, aba Geral.</p>`;
+    if (!this.retencaoSaldo) return `<p class="pcx-ajuda">Clique em Carregar para calcular a retenção de saldo desta competência.</p>`;
+    const itens = this.itensRetencao();
+    const total = itens.filter((i) => i.marcado).reduce((s, i) => s + (Number(i.valor) || 0), 0);
+    const saldo = this.saldoAtualParceria();
+    const linha = (it) => `<tr>
+        <td class="is-center"><input type="checkbox" ${it.marcado ? "checked" : ""} onchange="PrestacaoContasApp.marcarRetencao('${it.id}', this.checked)" aria-label="Apresentar ${this.esc(it.titulo)}"></td>
+        <td><strong>${this.esc(it.titulo)}</strong><div class="pcx-dist-sub">${this.esc(it.grupo)}${it.erro ? " · " + this.esc(it.erro) : ""}</div></td>
+        <td class="pcx-dist-obs" style="white-space:normal;">${this.esc(it.memoria || "—")}</td>
+        <td class="is-right pcx-valor" style="${it.marcado ? "" : "color:#94a3b8;text-decoration:line-through;"}">${this.fmt(it.valor)}</td>
+      </tr>`;
+    const desp = itens.find((i) => i.id === "despesas");
+    const titulos = desp && desp.titulos && desp.titulos.length ? `<details style="margin-top:10px;"><summary style="cursor:pointer;font-weight:700;color:#105436;font-size:0.82rem;">Títulos das despesas administrativas (${desp.titulos.length})</summary>
+        <div class="cc-scroll" style="margin-top:6px;"><table class="cc-table pcx-table">
+          <thead><tr><th>Credor</th><th>Documento</th><th>Vencimento</th><th class="is-right">Valor retido</th></tr></thead>
+          <tbody>${desp.titulos.map((t) => `<tr><td title="${this.esc(t.credor)}">${this.esc(t.credor)}</td><td>${this.esc(t.doc || "—")}</td><td>${this.esc(t.venc ? this.dataBr(t.venc) : "—")}</td><td class="is-right">${this.fmt(t.valor)}</td></tr>`).join("")}</tbody>
+        </table></div></details>` : "";
+    return `<section class="pcx-dist">
+      <h3>Retenção de saldo para o fluxo de caixa do mês seguinte</h3>
+      <p>Marque as retenções que vão aparecer na prestação. Impostos são a retenção padrão; ${cfg.despesaModo === "fixo" ? "o valor fixo vem da parametrização da parceria" : "as despesas administrativas vêm dos títulos a pagar do mês seguinte, sem os impostos para não duplicar"}.</p>
+      <div class="cc-scroll"><table class="cc-table pcx-table">
+        <colgroup><col style="width:48px"><col style="width:26%"><col><col style="width:150px"></colgroup>
+        <thead><tr><th class="is-center">Apresentar</th><th>Retenção</th><th>Como foi calculada</th><th class="is-right">Valor</th></tr></thead>
+        <tbody>${itens.map(linha).join("")}
+          <tr style="background:#105436;color:#fff;font-weight:700;"><td></td><td style="color:#fff;">Total retido</td><td></td><td class="is-right" style="color:#fff;">${this.fmt(total)}</td></tr>
+        </tbody>
+      </table></div>
+      ${saldo != null ? `<div class="pcx-alert pcx-dist-alerta" style="margin-top:10px;"><div><strong>Saldo da conta da parceria ${this.fmt(saldo)}</strong> − retenção ${this.fmt(total)} = <strong>${this.fmt(saldo - total)}</strong> disponível para distribuição.</div></div>` : `<p class="pcx-dist-sub" style="margin-top:8px;">O saldo da conta da parceria aparece aqui quando a conta está cadastrada no centro de custo (aba Saldo).</p>`}
+      ${titulos}
+    </section>`;
+  },
+
+  pdfPaginaRetencao() {
+    const itens = this.itensRetencao().filter((i) => i.marcado);
+    if (!itens.length) return "";
+    const total = itens.reduce((s, i) => s + (Number(i.valor) || 0), 0);
+    const saldo = this.saldoAtualParceria();
+    const linhas = itens.map((i) => [{ v: i.titulo }, { v: i.memoria || "—" }, { v: this.pdfMoeda(i.valor) }]);
+    linhas.push([{ v: "Total retido", bold: true }, { v: "" }, { v: this.pdfMoeda(total), bold: true }]);
+    const kpis = [{ rot: "Retenção", val: this.pdfMoeda(total), cor: "#9a3412", nota: "Para o fluxo de caixa do mês seguinte" }];
+    if (saldo != null) {
+      kpis.unshift({ rot: "Saldo da conta", val: this.pdfMoeda(saldo), cor: "#105436", nota: "Conta da parceria" });
+      kpis.push({ rot: "Disponível", val: this.pdfMoeda(saldo - total), cor: "#0f766e", nota: "Saldo menos a retenção" });
+    }
+    return this.pdfTitulo("Retenção de saldo") + this.pdfKpis(kpis) + this.pdfTabela(["Retenção", "Como foi calculada", "Valor"], linhas);
   },
 
   numeroConta(v) {
@@ -3652,6 +3908,11 @@ const PrestacaoContasApp = {
       this.pdfPaginaEstoque(),
       this.pdfPaginaCarteira()
     ];
+    // Retenção de saldo: só quando ligada na parceria e com algum item marcado.
+    if (this.retencaoCfg()) {
+      const ret = this.pdfPaginaRetencao();
+      if (ret) blocos.push(ret);
+    }
     const total = blocos.length;
     const W = 794;
     const H = 1123;
