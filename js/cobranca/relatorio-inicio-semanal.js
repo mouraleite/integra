@@ -8,11 +8,7 @@ const RelatorioInicioSemanal = {
   PASTA: "relatorios/",
   CATALOGO: [
     { id: "inicio_contratos", doc: "relatorio_inicio_contratos", nome: "Relatório de início de contratos", tipo: "PDF",
-      origem: "salvo sempre que alguém gera o Relatório de início de contratos (0% pago e entrada Webro)", resumo: true },
-    { id: "honorarios", doc: "relatorio_envio_honorarios", nome: "Relatório de honorários", tipo: "Excel",
-      origem: "salvo sempre que alguém exporta o Excel na aba Honorários dos relatórios da cobrança" },
-    { id: "titulos_incompletos", doc: "relatorio_envio_titulos_incompletos", nome: "Títulos incompletos", tipo: "Excel",
-      origem: "salvo sempre que alguém exporta o Excel de Títulos incompletos" }
+      origem: "salvo sempre que alguém gera o Relatório de início de contratos (0% pago e entrada Webro)", resumo: true }
   ],
   DIAS: ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"],
   ASSUNTO_PADRAO: "{relatorio} · {data}",
@@ -194,6 +190,51 @@ const RelatorioInicioSemanal = {
     this.pintarConfig();
   },
 
+  /** Variáveis que o assunto e a mensagem aceitam (trocadas no envio). */
+  variaveis(it) {
+    const v = [
+      { chave: "{relatorio}", desc: "nome do relatório" },
+      { chave: "{data}", desc: "data do envio (dd/mm/aaaa)" },
+      { chave: "{gerado_em}", desc: "data e hora em que o PDF foi gerado" }
+    ];
+    if (it.resumo) v.push({ chave: "{resumo}", desc: "texto-resumo do relatório (o mesmo copiado para o Teams)" });
+    return v;
+  },
+
+  inserirVariavel(id, chave) {
+    const alvoId = this._alvo && document.getElementById(this._alvo) ? this._alvo : "renv-mensagem-" + id;
+    const el = document.getElementById(alvoId);
+    if (!el) return;
+    const ini = el.selectionStart != null ? el.selectionStart : el.value.length;
+    const fim = el.selectionEnd != null ? el.selectionEnd : ini;
+    el.value = el.value.slice(0, ini) + chave + el.value.slice(fim);
+    el.focus();
+    el.selectionStart = el.selectionEnd = ini + chave.length;
+    this.campo(id, alvoId.indexOf("assunto") >= 0 ? "assunto" : "mensagem", el.value);
+  },
+
+  /** Envia o último arquivo só para quem está logado; mostra se saiu pela financeiro@ ou pela caixa padrão. */
+  async enviarTeste(id) {
+    const btn = document.getElementById("renv-teste-" + id);
+    if (btn) { btn.disabled = true; btn.textContent = "Enviando…"; }
+    this.testeMsg = this.testeMsg || {};
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      const res = await fetch("/api/relatorio-envio-teste", { method: "POST", headers, body: "{}" });
+      const j = await res.json().catch(() => ({}));
+      if (j.pulou) this.testeMsg[id] = `<span style="color:#b45309;">Teste não enviado: ${this.esc(j.pulou)}. Gere o relatório antes.</span>`;
+      else if (!res.ok || j.erro || j.error) this.testeMsg[id] = `<span style="color:#b91c1c;">Teste falhou: ${this.esc(j.erro || j.error || ("HTTP " + res.status))}</span>`;
+      else if (j.financeiroLiberada) this.testeMsg[id] = `<span style="color:#105436;font-weight:700;">✓ Teste enviado para ${this.esc((j.enviado || []).join(", "))} pela financeiro@mouraleite.com.br — a caixa está liberada.</span>`;
+      else this.testeMsg[id] = `<span style="color:#b45309;font-weight:700;">Teste enviado para ${this.esc((j.enviado || []).join(", "))}, mas pela caixa padrão (${this.esc(j.remetente || "")}): a financeiro@ ainda não está liberada para o Integra.</span>`;
+    } catch (e) {
+      this.testeMsg[id] = `<span style="color:#b91c1c;">Teste falhou: ${this.esc((e && e.message) || e)}</span>`;
+    }
+    this.pintarConfig();
+  },
+
   cartaoHtml(it) {
     const cfg = this.cfgs[it.id] || {};
     const r = this.rasc(it.id);
@@ -227,18 +268,26 @@ const RelatorioInicioSemanal = {
           </div>
           <div class="renv-col">
             <label class="renv-rot">Assunto do e-mail</label>
-            <input type="text" value="${this.esc(r.assunto)}" oninput="RelatorioInicioSemanal.campo('${it.id}','assunto',this.value)">
+            <input type="text" id="renv-assunto-${it.id}" value="${this.esc(r.assunto)}" onfocus="RelatorioInicioSemanal._alvo='renv-assunto-${it.id}'" oninput="RelatorioInicioSemanal.campo('${it.id}','assunto',this.value)">
             <label class="renv-rot" style="margin-top:10px;">Mensagem</label>
-            <textarea rows="5" oninput="RelatorioInicioSemanal.campo('${it.id}','mensagem',this.value)">${this.esc(r.mensagem)}</textarea>
-            <small class="renv-ajuda">Campos: {relatorio} nome do relatório · {data} data do envio · {gerado_em} quando o arquivo foi gerado${it.resumo ? " · {resumo} texto-resumo do relatório" : ""}. O arquivo vai anexo.</small>
+            <textarea rows="6" id="renv-mensagem-${it.id}" onfocus="RelatorioInicioSemanal._alvo='renv-mensagem-${it.id}'" oninput="RelatorioInicioSemanal.campo('${it.id}','mensagem',this.value)">${this.esc(r.mensagem)}</textarea>
+            <div class="renv-vars">
+              <div class="renv-rot" style="margin:8px 0 4px;">Variáveis para o texto <span style="text-transform:none;font-weight:500;color:#64748b;">(clique para inserir onde está o cursor)</span></div>
+              ${this.variaveis(it).map((v) => `<button type="button" class="renv-var" title="${this.esc(v.desc)}" onmousedown="event.preventDefault()" onclick="RelatorioInicioSemanal.inserirVariavel('${it.id}','${v.chave}')"><code>${v.chave}</code> <span>${this.esc(v.desc)}</span></button>`).join("")}
+              <small class="renv-ajuda">O PDF do relatório vai anexo. Use *texto* para negrito.</small>
+            </div>
           </div>
         </div>
         <div class="renv-rodape">
           <div>
             <div>Último arquivo salvo: ${arq ? `<b>${this.esc(arq.nome)}</b> · ${this.esc(this.dataHora(arq.geradoEm))}${arq.geradoPor ? " · " + this.esc(arq.geradoPor) : ""}` : "nenhum ainda"}</div>
-            <div>Último envio: ${cfg.ultimoEnvio ? this.esc(this.dataHora(cfg.ultimoEnvioEm || cfg.ultimoEnvio)) + (cfg.ultimoEnvioPara ? " · para " + this.esc(cfg.ultimoEnvioPara) : "") : "nenhum ainda"}${cfg.ultimoErro ? ` · <span style="color:#b91c1c;">${this.esc(cfg.ultimoErro)}</span>` : ""}</div>
+            <div>Último envio: ${cfg.ultimoEnvio ? this.esc(this.dataHora(cfg.ultimoEnvioEm || cfg.ultimoEnvio)) + (cfg.ultimoEnvioPara ? " · para " + this.esc(cfg.ultimoEnvioPara) : "") + (cfg.ultimoRemetente ? " · saiu pela " + this.esc(cfg.ultimoRemetente) : "") : "nenhum ainda"}${cfg.ultimoErro ? ` · <span style="color:#b91c1c;">${this.esc(cfg.ultimoErro)}</span>` : ""}</div>
+            ${this.testeMsg && this.testeMsg[it.id] ? `<div style="margin-top:2px;">${this.testeMsg[it.id]}</div>` : ""}
           </div>
-          <button type="button" class="btn btn-primary" id="renv-salvar-${it.id}" onclick="RelatorioInicioSemanal.salvar('${it.id}')" style="height:38px;">Salvar envio</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-outline" id="renv-teste-${it.id}" onclick="RelatorioInicioSemanal.enviarTeste('${it.id}')" style="height:38px;" title="Envia o último arquivo salvo só para o seu e-mail e mostra por qual caixa saiu">Enviar teste para mim</button>
+            <button type="button" class="btn btn-primary" id="renv-salvar-${it.id}" onclick="RelatorioInicioSemanal.salvar('${it.id}')" style="height:38px;">Salvar envio</button>
+          </div>
         </div>
       </div>`;
   },
@@ -266,6 +315,12 @@ const RelatorioInicioSemanal = {
       .renv-add{display:flex;gap:8px;}
       .renv-add .btn{height:38px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;}
       .renv-ajuda{margin-top:6px;font-size:0.72rem;color:#64748b;line-height:1.4;}
+      .renv-vars{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+      .renv-vars .renv-rot,.renv-vars .renv-ajuda{flex-basis:100%;}
+      .renv-var{display:inline-flex;align-items:center;gap:6px;border:1px solid #cfe0d6;background:#f6fbf8;color:#105436;border-radius:8px;padding:4px 8px;font:inherit;font-size:0.76rem;cursor:pointer;}
+      .renv-var:hover{background:#e7f6ee;}
+      .renv-var code{font-weight:800;font-family:inherit;}
+      .renv-var span{color:#475569;}
       .renv-rodape{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid #eef2f0;font-size:0.78rem;color:#475569;line-height:1.5;flex-wrap:wrap;}
       @media (max-width:900px){.renv-grade{grid-template-columns:1fr;}}
     </style>`;
