@@ -42976,6 +42976,16 @@ window.renderOperatorSummary = function(summaryObj) {
   const summaryContainer = document.getElementById("operator-assignment-summary");
   if (!summaryContainer) return;
   
+  // 01/12/2026: com a Fila de Cobrança carregada, o resumo vira uma tabela de aging por operador
+  // (até 30, até 60, até 90, até 120 e acima de 120 dias), para ver o tipo de problema de cada carteira.
+  const agingHtml = typeof window.operatorAgingSummaryHtml === "function" ? window.operatorAgingSummaryHtml() : "";
+  if (agingHtml) {
+    summaryContainer.style.display = "block";
+    summaryContainer.innerHTML = agingHtml;
+    if (window.lucide) lucide.createIcons();
+    return;
+  }
+  summaryContainer.style.display = "flex";
   let summaryHtml = '<div style="width: 100%; font-weight: bold; color: var(--color-primary); margin-bottom: 5px;"><i data-lucide="users" style="width: 16px; height: 16px; margin-right: 5px; vertical-align: middle;"></i> Títulos Atribuídos por Operador</div>';
   if (Object.keys(summaryObj).length === 0) {
      summaryHtml += '<span>Nenhum título atribuído</span>';
@@ -42988,6 +42998,65 @@ window.renderOperatorSummary = function(summaryObj) {
   }
   summaryContainer.innerHTML = summaryHtml;
   lucide.createIcons();
+};
+
+/** Tabela de aging por operador, a partir da Fila de Cobrança (um título por cliente + venda). Vazio sem fila. */
+window.operatorAgingSummaryHtml = function() {
+  const lista = Array.isArray(window.rawClientList) ? window.rawClientList : [];
+  if (!lista.length) return "";
+  const faixas = [
+    { rot: "Até 30 dias", max: 30 },
+    { rot: "Até 60 dias", max: 60 },
+    { rot: "Até 90 dias", max: 90 },
+    { rot: "Até 120 dias", max: 120 },
+    { rot: "Acima 120 dias", max: Infinity }
+  ];
+  const ops = {};
+  const vistos = new Set();
+  lista.forEach((c) => {
+    if (!c) return;
+    const k = c.customerId + "-" + String(c.saleId || "").replace(/^B-/i, "").split("-")[0];
+    if (vistos.has(k)) return;
+    vistos.add(k);
+    let op = Array.isArray(c.assignedOperator) ? c.assignedOperator.join(", ") : String(c.assignedOperator || "").trim();
+    if (!op || op === "OUTROS") op = "NÃO ATRIBUÍDO";
+    op = op.toUpperCase();
+    const o = ops[op] = ops[op] || { op, n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })) };
+    const dias = Math.max(0, Number(c.maxDaysDelay) || 0);
+    const val = (Number(c.overdueValue) || 0) + (Number(c.overdueCharges) || 0);
+    const i = faixas.findIndex((f) => dias <= f.max);
+    o.n += 1; o.v += val;
+    o.f[i].n += 1; o.f[i].v += val;
+  });
+  const linhas = Object.values(ops).sort((a, b) => (a.op === "NÃO ATRIBUÍDO") - (b.op === "NÃO ATRIBUÍDO") || b.n - a.n);
+  if (!linhas.length) return "";
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const cel = (x, tot) => x.n
+    ? `<td class="is-right"><strong>${x.n}</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(x.v)} · ${tot ? Math.round((x.n / tot) * 100) : 0}%</small></td>`
+    : `<td class="is-right" style="color:#cbd5e1;">—</td>`;
+  const total = { n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })) };
+  linhas.forEach((o) => { total.n += o.n; total.v += o.v; o.f.forEach((x, i) => { total.f[i].n += x.n; total.f[i].v += x.v; }); });
+  return `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px;">
+      <div style="font-weight:bold;color:var(--color-primary);"><i data-lucide="users" style="width:16px;height:16px;margin-right:5px;vertical-align:middle;"></i> Títulos atribuídos por operador · aging</div>
+      <span style="font-size:.72rem;color:#64748b;">Posição da Fila de Cobrança · títulos por dias de atraso (maior atraso do título)</span>
+    </div>
+    <div class="cc-scroll" style="max-height:none;">
+      <table class="cc-table">
+        <colgroup><col style="width:24%"><col style="width:11%"><col><col><col><col><col></colgroup>
+        <thead><tr><th>Operador</th><th class="is-right">Títulos</th>${faixas.map((f) => `<th class="is-right">${f.rot}</th>`).join("")}</tr></thead>
+        <tbody>${linhas.map((o) => `<tr>
+          <td title="${esc(o.op)}" style="font-weight:700;${o.op === "NÃO ATRIBUÍDO" ? "color:#b91c1c;" : ""}">${esc(o.op)}</td>
+          <td class="is-right"><strong>${o.n}</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(o.v)}</small></td>
+          ${o.f.map((x) => cel(x, o.n)).join("")}
+        </tr>`).join("")}
+        <tr style="background:#105436;color:#fff;font-weight:700;">
+          <td style="color:#fff;">Total</td>
+          <td class="is-right" style="color:#fff;">${total.n}<small style="display:block;font-size:.66rem;opacity:.85;">R$ ${brl(total.v)}</small></td>
+          ${total.f.map((x) => `<td class="is-right" style="color:#fff;">${x.n || "—"}${x.n ? `<small style="display:block;font-size:.66rem;opacity:.85;">R$ ${brl(x.v)} · ${total.n ? Math.round((x.n / total.n) * 100) : 0}%</small>` : ""}</td>`).join("")}
+        </tr></tbody>
+      </table>
+    </div>`;
 };
 
 window.updateOperatorSummary = function() {
