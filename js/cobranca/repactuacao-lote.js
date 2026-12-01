@@ -51,7 +51,7 @@ const RepactuacaoLoteApp = {
     semBoletoLido: false,
     sbTitulos: "",
     sbMotivo: "",
-    sbSolicitante: "",
+    sbMotivosExtra: [],
     sbVerLiberados: false
   },
 
@@ -86,14 +86,14 @@ const RepactuacaoLoteApp = {
     const titulos = Array.from(new Set(String(this.state.sbTitulos || "").split(/[^0-9]+/).filter(Boolean)));
     if (!titulos.length) { alert("Informe o número do título (pode colar vários, separados por vírgula, espaço ou linha)."); return; }
     const motivo = String(this.state.sbMotivo || "").trim();
-    if (!motivo) { alert("Informe o motivo (ex.: cessão de direitos / aditamento)."); return; }
+    if (!motivo) { alert("Escolha o motivo na lista."); return; }
     if (!window.DadosNucleo) { alert("Banco indisponível. Recarregue a página."); return; }
     const agora = new Date().toISOString();
+    // Quem incluiu fica no registro (por/em); não há mais o campo "Solicitado por".
     const por = this.usuarioAtual();
-    const solicitante = String(this.state.sbSolicitante || "").trim();
     try {
       for (const t of titulos) {
-        const doc = { titulo: t, motivo, solicitante, ativo: true, por, em: agora, liberadoPor: "", liberadoEm: "" };
+        const doc = { titulo: t, motivo, ativo: true, por, em: agora, liberadoPor: "", liberadoEm: "" };
         await window.DadosNucleo.gravarConfig(t, doc, { merge: true }, this.SEM_BOLETO_COL);
         this.state.semBoleto[t] = doc;
       }
@@ -103,7 +103,47 @@ const RepactuacaoLoteApp = {
     }
     this.state.sbTitulos = "";
     this.state.sbMotivo = "";
-    this.state.sbSolicitante = "";
+    this.render();
+  },
+
+  /* Motivos da lista suspensa (01/12/2026): três padrão + os adicionados pela equipe (coleção própria). */
+  MOTIVOS_PADRAO: ["Cessão de direitos", "Aditamento", "Processo judicial"],
+  MOTIVOS_COL: "repactuacao_sem_boleto_motivos",
+
+  motivosSemBoleto() {
+    const vistos = new Set();
+    return this.MOTIVOS_PADRAO.concat((this.state.sbMotivosExtra || []).slice().sort((a, b) => a.localeCompare(b, "pt-BR")))
+      .filter((m) => { const k = m.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; });
+  },
+
+  async carregarMotivosSemBoleto() {
+    if (!window.DadosNucleo || typeof window.DadosNucleo.listarDocs !== "function") return;
+    try {
+      const snap = await window.DadosNucleo.listarDocs(this.MOTIVOS_COL);
+      const lista = [];
+      snap.forEach((d) => { const v = d.data() || {}; if (v.nome && v.ativo !== false) lista.push(String(v.nome)); });
+      this.state.sbMotivosExtra = lista;
+    } catch (e) {
+      console.warn("[Repactuação] motivos Não gerar boleto:", e);
+    }
+    if (this.state.aba === "semboleto" && document.getElementById("repactuacao-lote-root")) this.render();
+  },
+
+  async novoMotivoSemBoleto() {
+    const resp = typeof window.mouraPrompt === "function" ? await window.mouraPrompt("Novo motivo para a lista:", "") : window.prompt("Novo motivo para a lista:");
+    const nome = String(resp || "").replace(/\s+/g, " ").trim();
+    if (!nome) return;
+    const existe = this.motivosSemBoleto().find((m) => m.toLowerCase() === nome.toLowerCase());
+    if (existe) { this.state.sbMotivo = existe; this.render(); return; }
+    const id = nome.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || String(Date.now());
+    try {
+      await window.DadosNucleo.gravarConfig(id, { nome, ativo: true, por: this.usuarioAtual(), em: new Date().toISOString() }, { merge: true }, this.MOTIVOS_COL);
+    } catch (e) {
+      alert("Não consegui gravar o motivo: " + ((e && e.message) || e));
+      return;
+    }
+    this.state.sbMotivosExtra = (this.state.sbMotivosExtra || []).concat([nome]);
+    this.state.sbMotivo = nome;
     this.render();
   },
 
@@ -140,7 +180,6 @@ const RepactuacaoLoteApp = {
         <td><strong>${this.esc(v.titulo)}</strong></td>
         <td class="repac-elipse" title="${this.esc(r.cliente || "")}">${this.esc(r.cliente || "—")}</td>
         <td class="repac-elipse" title="${this.esc(v.motivo || "")}">${this.esc(v.motivo || "—")}</td>
-        <td class="repac-elipse">${this.esc(v.solicitante || "—")}</td>
         <td class="repac-elipse" title="${this.esc(v.por || "")}">${this.esc(v.por || "—")} · ${this.esc(dt(v.em))}</td>
         ${ativo
           ? `<td class="is-center"><button type="button" class="btn btn-outline repac-sb-liberar" onclick="RepactuacaoLoteApp.liberarSemBoleto('${this.esc(v.titulo)}')">Liberar</button></td>`
@@ -149,15 +188,21 @@ const RepactuacaoLoteApp = {
     };
     const tabela = (itens, ativo) => `<div class="cc-scroll" style="max-height:calc(100vh - 360px);">
       <table class="cc-table repac-sb-tab">
-        <colgroup><col style="width:90px"><col style="width:22%"><col><col style="width:14%"><col style="width:20%"><col style="width:${ativo ? "110px" : "20%"}"></colgroup>
-        <thead><tr><th>Título</th><th>Cliente</th><th>Motivo</th><th>Solicitado por</th><th>Incluído por</th><th class="${ativo ? "is-center" : ""}">${ativo ? "" : "Liberado por"}</th></tr></thead>
-        <tbody>${itens.map((v) => linha(v, ativo)).join("") || `<tr><td colspan="6" style="text-align:center;padding:30px;">${ativo ? "Nenhum título bloqueado para boleto." : "Nenhum título liberado."}</td></tr>`}</tbody>
+        <colgroup><col style="width:90px"><col style="width:26%"><col><col style="width:22%"><col style="width:${ativo ? "110px" : "20%"}"></colgroup>
+        <thead><tr><th>Título</th><th>Cliente</th><th>Motivo</th><th>Incluído por</th><th class="${ativo ? "is-center" : ""}">${ativo ? "" : "Liberado por"}</th></tr></thead>
+        <tbody>${itens.map((v) => linha(v, ativo)).join("") || `<tr><td colspan="5"style="text-align:center;padding:30px;">${ativo ? "Nenhum título bloqueado para boleto." : "Nenhum título liberado."}</td></tr>`}</tbody>
       </table></div>`;
+    const motivos = this.motivosSemBoleto();
+    const motivoSel = window.MlSelectUnico
+      ? MlSelectUnico.html({ id: "repac-sb-motivo", label: "", items: motivos.map((m) => ({ id: m, label: m })), selectedId: this.state.sbMotivo || "", semId: true, placeholder: "Escolha o motivo..." })
+      : `<select id="repac-sb-motivo" onchange="RepactuacaoLoteApp.state.sbMotivo=this.value"><option value="">Escolha o motivo...</option>${motivos.map((m) => `<option${m === this.state.sbMotivo ? " selected" : ""}>${this.esc(m)}</option>`).join("")}</select>`;
     return `<style>
-        .repac-sb-form{display:grid;grid-template-columns:minmax(180px,1.2fr) minmax(220px,2fr) minmax(160px,1fr) auto;gap:10px;align-items:end;margin:4px 0 12px;padding:12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;}
-        .repac-sb-form label{display:flex;flex-direction:column;gap:4px;font-size:.7rem;font-weight:800;color:#6d8c7c;letter-spacing:.03em;text-transform:uppercase;}
-        .repac-sb-form input{height:38px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;font-size:.85rem;text-transform:none;font-weight:500;color:#1c2e24;}
-        .repac-sb-form .btn{height:38px;white-space:nowrap;}
+        .repac-sb-form{display:grid;grid-template-columns:minmax(180px,1fr) minmax(320px,2fr) auto;gap:10px;align-items:end;margin:4px 0 12px;padding:12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;}
+        .repac-sb-form label,.repac-sb-campo{display:flex;flex-direction:column;gap:4px;font-size:.7rem;font-weight:800;color:#6d8c7c;letter-spacing:.03em;text-transform:uppercase;min-width:0;}
+        .repac-sb-form input,.repac-sb-form select{height:40px;box-sizing:border-box;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;font-size:.85rem;text-transform:none;font-weight:500;color:#1c2e24;}
+        .repac-sb-motivo-linha{display:flex;gap:8px;align-items:stretch;text-transform:none;letter-spacing:0;}
+        .repac-sb-motivo-linha .ml-sel{flex:1;}
+        .repac-sb-form .btn{height:40px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;}
         .repac-sb-tit{display:flex;align-items:center;justify-content:space-between;margin:14px 0 6px;font-size:.78rem;font-weight:800;color:#105436;text-transform:uppercase;letter-spacing:.03em;}
         .repac-sb-tit button{border:0;background:none;color:#1b8253;font-weight:700;cursor:pointer;font-size:.74rem;text-transform:none;}
         .repac-sb-liberar{height:28px;padding:0 12px;font-size:.74rem;}
@@ -165,8 +210,7 @@ const RepactuacaoLoteApp = {
       <p style="margin:2px 0 8px;color:#64748b;font-size:.8rem;">Títulos que <strong>não devem ter boleto gerado nem remessa enviada</strong> (ex.: cessão de direitos, aditamento). Pode colar vários números de uma vez. Eles aparecem marcados na Prévia de Repactuação.</p>
       <div class="repac-sb-form">
         <label>Título(s)<input type="text" id="repac-sb-titulos" placeholder="Ex.: 6902, 18501, 18231" value="${this.esc(this.state.sbTitulos)}" oninput="RepactuacaoLoteApp.state.sbTitulos=this.value" onkeydown="if(event.key==='Enter')RepactuacaoLoteApp.incluirSemBoleto()"></label>
-        <label>Motivo<input type="text" id="repac-sb-motivo" placeholder="Ex.: cessão de direitos / aditamento" value="${this.esc(this.state.sbMotivo)}" oninput="RepactuacaoLoteApp.state.sbMotivo=this.value" onkeydown="if(event.key==='Enter')RepactuacaoLoteApp.incluirSemBoleto()"></label>
-        <label>Solicitado por<input type="text" id="repac-sb-solic" placeholder="Ex.: Susana" value="${this.esc(this.state.sbSolicitante)}" oninput="RepactuacaoLoteApp.state.sbSolicitante=this.value" onkeydown="if(event.key==='Enter')RepactuacaoLoteApp.incluirSemBoleto()"></label>
+        <div class="repac-sb-campo"><span>Motivo</span><div class="repac-sb-motivo-linha">${motivoSel}<button type="button" class="btn btn-outline repac-sb-novo" title="Adicionar novo motivo à lista" onclick="RepactuacaoLoteApp.novoMotivoSemBoleto()"><i data-lucide="plus" style="width:16px;height:16px;"></i> Novo motivo</button></div></div>
         <button type="button" class="btn btn-primary" onclick="RepactuacaoLoteApp.incluirSemBoleto()"><i data-lucide="plus" style="width:16px;height:16px;"></i> Incluir</button>
       </div>
       <div class="repac-sb-tit"><span>Não gerar boleto · ${ativos.length} título(s)</span></div>
@@ -367,6 +411,7 @@ const RepactuacaoLoteApp = {
       this.loadIndexerPreview();
       this.carregarSalva();
       this.carregarSemBoleto();
+      this.carregarMotivosSemBoleto();
     } catch (e) {
       console.error("[Repactuação lote] init", e);
       const root = document.getElementById("repactuacao-lote-root");
@@ -2093,6 +2138,9 @@ const RepactuacaoLoteApp = {
     `;
     this.bindUpload();
     this.bindFiltros();
+    if (aba === "semboleto" && window.MlSelectUnico && document.getElementById("repac-sb-motivo")) {
+      MlSelectUnico.bind("repac-sb-motivo", { onSelect: (v) => { this.state.sbMotivo = v; } });
+    }
     if (window.lucide) window.lucide.createIcons();
   }
 };
