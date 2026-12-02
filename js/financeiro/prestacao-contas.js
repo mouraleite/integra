@@ -5328,13 +5328,9 @@ const PrestacaoContasApp = {
     }));
     yRes = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yRes + 20;
 
-    const obrasRosca = co.filter((o) => (Number(o.contratos) || 0) > 0);
-    if (obrasRosca.length) {
-      const linhasRosca = Math.ceil(obrasRosca.length / Math.min(3, obrasRosca.length));
-      yRes = espaco(yRes, 12 + linhasRosca * 45, TIT_P4);
-      subtituloSecao("Situação dos contratos por empreendimento", yRes);
-      yRes = this.pdfDesenharRoscasCarteira(doc, T, T.M, yRes + 3, T.W - 2 * T.M, obrasRosca);
-    }
+    yRes = espaco(yRes, 58, TIT_P4);
+    subtituloSecao("Situação dos contratos na carteira", yRes);
+    yRes = this.pdfDesenharSituacaoCarteira(doc, T, T.M, yRes + 3, T.W - 2 * T.M, d.situacaoCart);
     // 12 meses + cabeçalho + total, inteiros na mesma página (senão começava numa página e seguia na outra)
     const altMeses = 6 + (ct.meses.length + 2) * 6.2;
     const y4Top = espaco(yRes, Math.max(altMeses, 85), TIT_P4) + 3;
@@ -5388,9 +5384,7 @@ const PrestacaoContasApp = {
       if (hG >= 50) yDir = this.pdfDesenharCarteiraTempo(doc, T, colDirX, yG, colDirW, hG, ct.porAno, ct.obras);
     }
 
-    let yCart = espaco(Math.max(yEsq, yDir), 58, TIT_P4);
-    subtituloSecao("Situação dos contratos na carteira", yCart);
-    yCart = this.pdfDesenharSituacaoCarteira(doc, T, T.M, yCart + 3, T.W - 2 * T.M, d.situacaoCart);
+    let yCart = Math.max(yEsq, yDir);
 
     const listaCtCart = d.cartObras.lista || [];
     if (listaCtCart.length && listaCtCart.length <= 80) {
