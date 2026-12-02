@@ -5942,7 +5942,20 @@ const PrestacaoContasApp = {
   },
 
   async criarTituloDistribuicao(it, st, pdf) {
-    const existente = await this.tituloDistribuicaoNoSienge(it.credorId, st.docNumber);
+    // Cada etapa diz o que o Sienge recusou (busca ou criação), com o código do erro.
+    const etapa = (nome, e) => {
+      const err = new Error(nome + " (Sienge " + ((e && e.status) || "?") + "): " + ((e && e.message) || e));
+      err.status = e && e.status;
+      return err;
+    };
+    let existente = null;
+    try {
+      existente = await this.tituloDistribuicaoNoSienge(it.credorId, st.docNumber);
+    } catch (e) {
+      // Sem permissão para consultar: segue para a criação (o registro do Integra já evita duplicar).
+      if (!(e && e.status === 403)) throw etapa("Consulta de títulos existentes", e);
+      console.warn("[Prestação de Contas] Consulta de títulos negada pelo Sienge:", e);
+    }
     if (existente) return { ok: true, billId: String(existente.id), avisos: ["Já existia no Sienge com o documento " + st.docNumber + "; não criei outro."] };
     const hoje = typeof window.localDateStr === "function" ? window.localDateStr(new Date()) : new Date().toISOString().slice(0, 10);
     const notas = "Distribuição · " + (st.d.parceiro || st.d.empresaSemNum || "") + " · competência " + st.d.per.label
@@ -5968,7 +5981,12 @@ const PrestacaoContasApp = {
       taxes: [],
       units: []
     };
-    const criado = await this.siengeReq("/bills", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    let criado;
+    try {
+      criado = await this.siengeReq("/bills", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    } catch (e) {
+      throw etapa("Criação do título", e);
+    }
     let billId = criado.body && (criado.body.id || criado.body.billId);
     if (!billId) {
       const loc = criado.res.headers.get("Location") || criado.res.headers.get("location") || "";
