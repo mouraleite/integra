@@ -5479,22 +5479,36 @@ const PrestacaoContasApp = {
       String(totAtivosRosca), "contratos", (v) => String(v));
     yRes += hRosca;
     // 12 meses + cabeçalho + total, inteiros na mesma página (senão começava numa página e seguia na outra)
-    const altMeses = 6 + (ct.meses.length + 2) * 6.2;
+    const altMeses = 12 + (ct.meses.length + 2) * 6.2;
     const y4Top = espaco(yRes, Math.max(altMeses, 85), TIT_P4) + 3;
     const colEsqW = 112;
     const colDirX = T.M + colEsqW + 6;
     const colDirW = T.W - T.M - colDirX;
 
     subtituloSecao("Recebimentos previstos · próximos 12 meses", y4Top);
-    const headMes = ct.parceria ? [["Mês", "Empreendimento (R$)", "Parceiro (R$)", "% Parc."]] : [["Mês", "A receber (R$)"]];
-    const bodyMes = ct.meses.map((m) => ct.parceria
-      ? [m.nome, brl(m.empresa), brl(m.parceiro), pc(m.parceiro, m.empresa)]
-      : [m.nome, brl(m.empresa)]);
-    const sumEmp12 = ct.meses.reduce((s, m) => s + (Number(m.empresa) || 0), 0);
-    const sumParc12 = ct.meses.reduce((s, m) => s + (Number(m.parceiro) || 0), 0);
-    const footMes = ct.parceria
-      ? [["Total 12 meses", brl(sumEmp12), brl(sumParc12), pc(sumParc12, sumEmp12)]]
-      : [["Total 12 meses", brl(sumEmp12)]];
+    // Mês, total a receber (da parceria, quando houver) e o valor de cada sócio pelo seu % de participação.
+    const valorMes = (m) => Number(ct.parceria ? m.parceiro : m.empresa) || 0;
+    const sociosMes = (d.sociosInfo || []).filter((sc) => (Number(sc.pct) || 0) > 0);
+    const cabSocio = (sc, larg) => {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.2);
+      const pal = this.pdfTextoSeguro(String(sc.nome || "-").trim()).split(/s+/);
+      let nome = pal[0] || "-";
+      for (let i = 1; i < pal.length && i < 3; i++) {
+        if (doc.getTextWidth(pal[i]) > larg - 3) break;
+        nome += " " + pal[i];
+      }
+      return nome + " (" + (Number(sc.pct) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%)";
+    };
+    const colMesW = 30;
+    const colValW = sociosMes.length ? (colEsqW - colMesW) / (sociosMes.length + 1) : colEsqW - colMesW;
+    const headMes = [["Mês", "Total (R$)"].concat(sociosMes.map((sc) => cabSocio(sc, colValW)))];
+    const bodyMes = ct.meses.map((m) => [m.nome, brl(valorMes(m))].concat(sociosMes.map((sc) => brl((valorMes(m) * (Number(sc.pct) || 0)) / 100))));
+    const sumMes12 = ct.meses.reduce((acc, m) => acc + valorMes(m), 0);
+    const footMes = [["Total 12 meses", brl(sumMes12)].concat(sociosMes.map((sc) => brl(ct.meses.reduce((acc, m) => acc + (valorMes(m) * (Number(sc.pct) || 0)) / 100, 0))))];
+    const colsMes = { 0: { halign: "left", cellWidth: colMesW } };
+    for (let i = 1; i <= sociosMes.length + 1; i++) colsMes[i] = { cellWidth: colValW };
+    colsMes[1].fontStyle = "bold";
     doc.autoTable(tabelaOpts(TIT_P4, {
       startY: y4Top + 2,
       tableWidth: colEsqW,
@@ -5503,7 +5517,7 @@ const PrestacaoContasApp = {
       head: headMes,
       body: bodyMes,
       foot: footMes,
-      columnStyles: ct.parceria ? { 0: { halign: "left", cellWidth: 34 }, 1: { cellWidth: 31 }, 2: { cellWidth: 31 }, 3: { cellWidth: 16 } } : { 0: { halign: "left", cellWidth: 62 } }
+      columnStyles: colsMes
     }));
     const yEsq = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y4Top + 40;
 
@@ -5512,17 +5526,25 @@ const PrestacaoContasApp = {
     doc.setFontSize(8.8);
     doc.setTextColor(...T.VERDE);
     doc.text("Até a última parcela do parceiro", colDirX, yDir);
-    const bodyUlt = ct.obras.map((o) => [o.nome, o.ultima ? this.dataBr(o.ultima) : "-", brl(o.ateUltima)]);
+    const colObraW = 46;
+    const colUltW = 19;
+    const colUltValW = (colDirW - colObraW - colUltW) / (sociosMes.length + 1);
+    const pctSoc = (v, sc) => ((Number(v) || 0) * (Number(sc.pct) || 0)) / 100;
+    const bodyUlt = ct.obras.map((o) => [this.pdfNomeCurtoObra(o.nome), o.ultima ? this.dataBr(o.ultima) : "-", brl(o.ateUltima)]
+      .concat(sociosMes.map((sc) => brl(pctSoc(o.ateUltima, sc)))));
     const totUlt = ct.obras.reduce((s, o) => s + (Number(o.ateUltima) || 0), 0);
+    const colsUlt = { 0: { halign: "left", cellWidth: colObraW }, 1: { halign: "center", cellWidth: colUltW } };
+    for (let i = 2; i <= sociosMes.length + 2; i++) colsUlt[i] = { cellWidth: colUltValW };
+    colsUlt[2].fontStyle = "bold";
     doc.autoTable(tabelaOpts(TIT_P4, {
       startY: yDir + 2,
       tableWidth: colDirW,
       margin: { top: 24.5, left: colDirX, right: T.M, bottom: 13 },
       styles: { font: "helvetica", fontSize: 7.2, cellPadding: 1.25, textColor: T.TXT, halign: "right", valign: "middle" },
-      head: [["Empreendimento", "Última", "A receber (R$)"]],
-      body: bodyUlt.length ? bodyUlt : [["Sem parcelas futuras.", "-", "0,00"]],
-      foot: [["Total", "-", brl(totUlt)]],
-      columnStyles: { 0: { halign: "left", cellWidth: 65 }, 1: { halign: "center", cellWidth: 24 } }
+      head: [["Empreendimento", "Última", "Total (R$)"].concat(sociosMes.map((sc) => cabSocio(sc, colUltValW)))],
+      body: bodyUlt.length ? bodyUlt : [["Sem parcelas futuras.", "-", "0,00"].concat(sociosMes.map(() => "0,00"))],
+      foot: [["Total", "-", brl(totUlt)].concat(sociosMes.map((sc) => brl(pctSoc(totUlt, sc))))],
+      columnStyles: colsUlt
     }));
     yDir = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yDir + 24;
     if (ct.porAno && ct.porAno.length) {
