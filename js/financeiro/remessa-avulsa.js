@@ -387,7 +387,7 @@ const RemessaAvulsaApp = {
   pintarKpis() {
     const box = document.getElementById("remav-kpis");
     if (!box) return;
-    if (!this.state.analisou) {
+    if (!this.state.analisou || this.state.conferindo) {
       box.innerHTML = "";
       return;
     }
@@ -440,12 +440,19 @@ const RemessaAvulsaApp = {
     const head = document.getElementById("remav-head");
     const body = document.getElementById("remav-body");
     if (!head || !body) return;
-    const visiveis = this.state.loading || !this.state.analisou ? [] : this.visiveis();
+    const visiveis = this.state.loading || this.state.conferindo || !this.state.analisou ? [] : this.visiveis();
     const marcaveis = visiveis.filter((r) => !this.enviado(r));
     const todasMarcadas = marcaveis.length > 0 && marcaveis.every((r) => this.state.sel.has(this.chave(r)));
     head.innerHTML = `<th class="is-center"><input type="checkbox" title="Marcar todas as parcelas ainda não enviadas" ${todasMarcadas ? "checked" : ""} ${marcaveis.length ? "" : "disabled"} onchange="RemessaAvulsaApp.marcarTodas(this.checked)"></th>`
       + this.COLS.map((c) => this.th(c)).join("") + `<th class="is-center">E-mail do boleto</th>`;
-    if (this.state.loading) {
+    if (this.state.conferindo) {
+      // 02/12/2026: enquanto confere o batimento das 7h com o Sienge, a lista antiga não aparece.
+      body.innerHTML = `<tr><td colspan="11" class="remav-vazio">
+        <div class="ml-load" style="margin:8px auto;">
+          <div class="loading-spinner" aria-hidden="true"></div>
+          <div class="loading-status-text">Atualizando com o Sienge: conferindo o batimento das 7h…</div>
+        </div></td></tr>`;
+    } else if (this.state.loading) {
       const w = Math.max(8, Math.min(100, this.state.progresso || 8));
       body.innerHTML = `<tr><td colspan="11" class="remav-vazio">
         <div class="ml-load" style="margin:8px auto;">
@@ -743,6 +750,8 @@ const RemessaAvulsaApp = {
     if (conferir) {
       this.state.conferindo = true;
       this.pintarStatus();
+      this.pintarKpis();
+      this.pintarTabela();
       try { await this._lerParaConferir(de, ate); } catch (e) { this.state.conferenciaErro = (e && e.message) || "Não foi possível conferir com o Sienge."; }
       this.state.conferindo = false;
       this.pintarStatus();
