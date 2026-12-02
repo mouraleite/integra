@@ -5097,7 +5097,7 @@ const PrestacaoContasApp = {
     doc.addPage();
     cab(TIT_P2);
     let y2 = 28;
-    secao(3, "Movimentação por centro de custo (" + d.per.label + ")", y2);
+    secao(3, "Movimentação por centro de custo", y2);
     const linhasObraCx = cx.obras.map((o) => {
       const s = o.recebidos - o.pagos;
       return [o.nome, brl(o.recebidos), brl(o.pagos), brl(s)];
