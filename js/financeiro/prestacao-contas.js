@@ -4986,13 +4986,20 @@ const PrestacaoContasApp = {
       dir.push(["Participação", `Parceiro ${fmtPctCurto(d.terrPct)}% · Empreendedor ${fmtPctCurto(100 - d.terrPct)}%`]);
     }
     if (d.sociosInfo.length || d.dataRepasse) {
-      dir.push(["Data do repasse", d.dataRepasse ? this.dataBr(d.dataRepasse) : "-"]);
+      // Data do repasse em destaque (fundo creme, texto laranja e em negrito)
+      const realce = d.dataRepasse ? { fillColor: T.CREME, textColor: T.LARANJA } : {};
+      dir.push([
+        { content: "Data do repasse", styles: realce },
+        { content: d.dataRepasse ? this.dataBr(d.dataRepasse) : "-", styles: d.dataRepasse ? Object.assign({ fontStyle: "bold", fontSize: 8.6 }, realce) : {} }
+      ]);
     }
     const nLinhas = Math.max(esq.length, dir.length);
     const celulas = (lista, i) => {
       if (i >= lista.length) return [];
       const sobra = i === lista.length - 1 ? nLinhas - i : 1;
-      return sobra > 1 ? lista[i].map((v) => ({ content: v, rowSpan: sobra })) : lista[i];
+      return sobra > 1
+        ? lista[i].map((v) => (v && typeof v === "object" ? Object.assign({}, v, { rowSpan: sobra }) : { content: v, rowSpan: sobra }))
+        : lista[i];
     };
     const idLinhas = [];
     for (let i = 0; i < nLinhas; i++) idLinhas.push(celulas(esq, i).concat(celulas(dir, i)));
