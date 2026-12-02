@@ -2006,7 +2006,7 @@ const PrestacaoContasApp = {
       } : { id: "trimestral", titulo: "IRPJ e CSLL do trimestre", grupo: "Impostos", valor: 0, erro: pack.triErro || "Sem receita no trimestre.", memoria: "" });
     }
     if (cfg.despesaModo === "fixo") {
-      itens.push({ id: "fixo", titulo: cfg.descricaoFixo || "Valor fixo", grupo: "Despesas", valor: cfg.valorFixo, memoria: "Valor fixo informado na parametrização da parceria." });
+      itens.push({ id: "fixo", titulo: cfg.descricaoFixo || "Valor fixo", grupo: "Despesas", valor: cfg.valorFixo, memoria: "Reserva de Caixa" });
     } else {
       const d = pack.despesas;
       itens.push({
@@ -4197,6 +4197,160 @@ const PrestacaoContasApp = {
   // Quadro "Resumo do Período": linhas de indicadores (título, valor grande e uma linha de apoio).
   // Cada linha ocupa a largura toda; com `ops`, desenha os sinais da conta (ex.: - e =) entre os quadros.
   // Devolve a altura total desenhada.
+  // Resumo do Período numa linha só: rótulos de grupo em cima, cartões altos com valor grande e os sinais
+  // da conta (+ - =) entre eles. Cartão com `det` lista as parcelas (ex.: retenção). Devolve a altura usada.
+  pdfDesenharResumoLinha(doc, T, y, itens, ops, grupos) {
+    const larg = T.W - 2 * T.M;
+    const gap = 8;
+    const n = itens.length;
+    const w = (larg - gap * (n - 1)) / n;
+    const h = 30;
+    const xDe = (i) => T.M + i * (w + gap);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.6);
+    doc.setTextColor(...T.ARDOSIA);
+    (grupos || []).forEach((g) => {
+      const x0 = xDe(g.de);
+      const x1 = xDe(g.ate) + w;
+      const txt = String(g.rot || "").toUpperCase();
+      doc.text(this.pdfTextoAjustado(doc, txt, x1 - x0), g.de === 0 ? x0 : (x0 + x1) / 2, y + 2, { align: g.de === 0 ? "left" : "center", charSpace: 0.3 });
+    });
+    const yy = y + 4;
+    itens.forEach((it, i) => {
+      const x = xDe(i);
+      doc.setDrawColor(...T.BORDA);
+      doc.setLineWidth(0.25);
+      doc.setFillColor(...(it.destaque ? T.VERDE_SUAVE : [255, 255, 255]));
+      doc.roundedRect(x, yy, w, h, 1.4, 1.4, "FD");
+      doc.setFillColor(...(it.destaque ? T.VERDE : (it.borda || T.LARANJA)));
+      doc.rect(x, yy + 0.6, 1.2, h - 1.2, "F");
+      const tx = x + 5;
+      const tw = w - 8;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.4);
+      doc.setTextColor(...T.CINZA);
+      doc.text(this.pdfTextoAjustado(doc, String(it.tit || "").toUpperCase(), tw), tx, yy + 7);
+      let fs = 15;
+      doc.setFontSize(fs);
+      while (fs > 10 && doc.getTextWidth(it.val) > tw) {
+        fs -= 0.5;
+        doc.setFontSize(fs);
+      }
+      doc.setTextColor(...(it.cor || T.TXT));
+      doc.text(it.val, tx, yy + 15);
+      if (it.det && it.det.length) {
+        doc.setDrawColor(254, 215, 170);
+        doc.setLineDashPattern([0.8, 0.6], 0);
+        doc.line(tx, yy + 18, x + w - 3, yy + 18);
+        doc.setLineDashPattern([], 0);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(6.6);
+        doc.setTextColor(...T.TXT);
+        it.det.forEach((dt, k) => {
+          const yl = yy + 21.6 + k * 3.2;
+          doc.setFont("helvetica", "bold");
+          const wVal = doc.getTextWidth(dt.val);
+          doc.setFont("helvetica", "normal");
+          doc.text(this.pdfTextoAjustado(doc, this.pdfTextoSeguro(dt.rot), x + w - 3 - wVal - 2 - tx), tx, yl);
+          doc.setFont("helvetica", "bold");
+          doc.text(dt.val, x + w - 3, yl, { align: "right" });
+          doc.setFont("helvetica", "normal");
+        });
+      } else if (it.sub) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7);
+        doc.setTextColor(...T.CINZA);
+        const ls = doc.splitTextToSize(this.pdfTextoSeguro(it.sub), tw).slice(0, 2);
+        doc.text(ls, tx, yy + 20.5);
+      }
+      if (ops && ops[i] && i < n - 1) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(17);
+        doc.setTextColor(...T.CINZA);
+        doc.text(ops[i], x + w + gap / 2, yy + h / 2 + 2, { align: "center" });
+      }
+    });
+    doc.setLineWidth(0.2);
+    return 4 + h;
+  },
+
+  // Sócios: rosca à esquerda (fatias pela participação no valor, total no meio) e legenda à direita com
+  // cor, nome, percentual e valor de cada um, fechando numa faixa verde de total.
+  pdfDesenharSociosRosca(doc, T, y, socios, totVal, totPct, fmtPctCurto) {
+    const CORES = [T.VERDE, [47, 138, 95], T.LARANJA, [253, 186, 116], [15, 118, 110], [180, 83, 9], [20, 83, 45], [154, 52, 18], [100, 116, 139], [134, 239, 172]];
+    const disponivel = T.H - 14 - y;
+    const r = Math.max(18, Math.min(31, (disponivel - 6) / 2));
+    const cx = T.M + 4 + r;
+    const cy = y + 4 + r;
+    let ang = -Math.PI / 2;
+    socios.forEach((s, i) => {
+      const frac = (Number(s.valor) || 0) / totVal;
+      if (frac <= 0) return;
+      const passos = Math.max(4, Math.ceil(frac * 120));
+      const pts = [[cx, cy]];
+      for (let k = 0; k <= passos; k++) {
+        const a = ang + (2 * Math.PI * frac * k) / passos;
+        pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+      }
+      const rel = [];
+      for (let k = 1; k < pts.length; k++) rel.push([pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]]);
+      const cor = CORES[i % CORES.length];
+      doc.setFillColor(...cor);
+      doc.setDrawColor(...cor);
+      doc.lines(rel, cx, cy, [1, 1], "FD", true);
+      ang += 2 * Math.PI * frac;
+    });
+    doc.setFillColor(255, 255, 255);
+    doc.circle(cx, cy, r * 0.63, "F");
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    doc.setTextColor(...T.ARDOSIA);
+    doc.text("A DISTRIBUIR", cx, cy - 2, { align: "center", charSpace: 0.3 });
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.setTextColor(...T.VERDE);
+    doc.text(this.pdfMoeda(totVal), cx, cy + 4, { align: "center" });
+
+    const lx = cx + r + 22;
+    const lw = T.W - T.M - lx;
+    const linhas = socios.length + 1;
+    const passo = Math.max(7, Math.min(12, (2 * r + 4) / linhas));
+    let yl = cy - (linhas * passo) / 2 + passo / 2;
+    socios.forEach((s, i) => {
+      const cor = CORES[i % CORES.length];
+      doc.setFillColor(...cor);
+      doc.roundedRect(lx, yl - 3.2, 4, 4, 0.8, 0.8, "F");
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(...T.TXT);
+      doc.text(this.pdfTextoAjustado(doc, this.pdfTextoSeguro(s.nome), lw - 70), lx + 7, yl);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8.4);
+      doc.setTextColor(...T.CINZA);
+      doc.text(fmtPctCurto(s.pct) + "%", lx + lw - 44, yl, { align: "right" });
+      doc.setFontSize(12.5);
+      doc.setTextColor(...T.VERDE);
+      doc.text(this.pdfMoeda(s.valor), lx + lw - 2, yl + 0.4, { align: "right" });
+      doc.setDrawColor(238, 242, 239);
+      doc.setLineWidth(0.3);
+      doc.line(lx, yl + passo / 2, lx + lw, yl + passo / 2);
+      yl += passo;
+    });
+    const hT = Math.min(9, passo);
+    doc.setFillColor(...T.VERDE2);
+    doc.roundedRect(lx, yl - hT / 2 - 1, lw, hT, 1.4, 1.4, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(255, 255, 255);
+    doc.text("Total", lx + 5, yl + 0.6);
+    doc.setFontSize(8.4);
+    doc.text(fmtPctCurto(totPct) + "%", lx + lw - 44, yl + 0.6, { align: "right" });
+    doc.setFontSize(12.5);
+    doc.text(this.pdfMoeda(totVal), lx + lw - 2, yl + 1, { align: "right" });
+    doc.setLineWidth(0.2);
+    return 2 * r + 8;
+  },
+
   pdfDesenharResumoPeriodo(doc, T, y, linhas) {
     const h = 18.5;
     const gapV = 3;
@@ -4936,6 +5090,10 @@ const PrestacaoContasApp = {
     const saldoCcAtual = saldoCc && saldoCc.contas.length
       ? saldoCc.contas.reduce((s, c) => s + (Number(c.atual) || 0), 0)
       : null;
+    // Saldo inicial: soma das contas da parceria no último dia do mês anterior (null se alguma não tiver posição).
+    const saldoCcAnterior = saldoCc && saldoCc.contas.length && saldoCc.contas.every((c) => c.anterior != null)
+      ? saldoCc.contas.reduce((s, c) => s + (Number(c.anterior) || 0), 0)
+      : null;
 
     // Distribuição Mista
     let mista = null;
@@ -5104,7 +5262,10 @@ const PrestacaoContasApp = {
         receitasDet,
         despesasDet,
         saldoCc,
-        saldoCcAtual
+        saldoCcAtual,
+        saldoCcAnterior,
+        dataSaldoAnterior: saldoCc ? saldoCc.dataAnterior : "",
+        dataSaldoAtual: saldoCc ? saldoCc.dataAtual : ""
       },
       mista,
       retencao,
@@ -5290,73 +5451,98 @@ const PrestacaoContasApp = {
     const ehMista = dist.ehMista;
     const saldoDist = dist.saldoDist;
     const saldoDistSub = dist.saldoDistSub;
-    const kRet = { tit: "Retenção de saldo", val: d.retencao ? this.pdfMoeda(ret) : "-", cor: d.retencao ? T.LARANJA : T.TXT, sub: d.retencao ? "Reservado para o mês seguinte" : "Sem retenção neste mês" };
+    // Uma linha de indicadores que fecha a conta: saldo inicial + receita - despesas = saldo em conta
+    // - retenção = saldo a distribuir. Sem saldo da conta (ou parceria mista) mostra só o que existe.
+    const dataCurta = (iso) => (iso ? this.dataBr(iso) : "");
+    const itensRet = d.retencao && d.retencao.itens ? d.retencao.itens : [];
+    const kRet = {
+      tit: "Retenção de saldo",
+      val: d.retencao ? this.pdfMoeda(ret) : "-",
+      cor: d.retencao ? T.LARANJA : T.TXT,
+      sub: d.retencao ? "" : "Sem retenção neste mês",
+      det: itensRet.slice(0, 3).map((i) => ({ rot: i.titulo, val: brl(i.valor) }))
+    };
     const kDist = { tit: "Saldo a distribuir", val: this.pdfMoeda(saldoDist), cor: saldoDist < -0.004 ? T.VERMELHO : T.VERDE, sub: saldoDistSub, destaque: true };
-    const linhaSaldo = !ehMista && saldoConta != null
-      ? {
-        itens: [{ tit: "Saldo em conta", val: this.pdfMoeda(saldoConta), cor: saldoConta < -0.004 ? T.VERMELHO : T.TXT, sub: "Conta da parceria · posição atual" }, kRet, kDist],
-        ops: ["-", "="]
+    const kRec = { tit: "Receita do mês", val: this.pdfMoeda(cx.entrada), cor: T.VERDE2, sub: qtd(cx.nRec, "recebimento", "recebimentos") };
+    const kDesp = { tit: "Despesas do mês", val: this.pdfMoeda(cx.saida), cor: cx.saida > 0.004 ? T.VERMELHO : T.TXT, sub: qtd(cx.nDesp, "pagamento", "pagamentos") };
+    const saldoIni = cx.saldoCcAnterior;
+    let indicadores;
+    let ops;
+    let grupos;
+    if (!ehMista && saldoConta != null) {
+      const kSaldo = { tit: "Saldo em conta", val: this.pdfMoeda(saldoConta), cor: saldoConta < -0.004 ? T.VERMELHO : T.TXT, sub: "Conta da parceria em " + (dataCurta(cx.dataSaldoAtual) || "fim do período"), borda: T.VERDE };
+      if (saldoIni != null) {
+        const kIni = { tit: "Saldo inicial", val: this.pdfMoeda(saldoIni), cor: saldoIni < -0.004 ? T.VERMELHO : T.TXT, sub: "Conta da parceria em " + dataCurta(cx.dataSaldoAnterior) };
+        indicadores = [kIni, kRec, kDesp, kSaldo, kRet, kDist];
+        ops = ["+", "-", "=", "-", "="];
+        grupos = [{ rot: "Movimento da conta no mês", de: 0, ate: 3 }, { rot: "Apuração do saldo a distribuir", de: 4, ate: 5 }];
+      } else {
+        indicadores = [kRec, kDesp, kSaldo, kRet, kDist];
+        ops = ["", "", "-", "="];
+        grupos = [{ rot: "Movimento do mês", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 4 }];
       }
-      : { itens: [kRet, kDist] };
-    const resumo = [
-      {
-        itens: [
-          { tit: "Receita do mês", val: this.pdfMoeda(cx.entrada), cor: T.VERDE2, sub: qtd(cx.nRec, "recebimento", "recebimentos") },
-          { tit: "Despesas do mês", val: this.pdfMoeda(cx.saida), cor: cx.saida > 0.004 ? T.VERMELHO : T.TXT, sub: qtd(cx.nDesp, "pagamento", "pagamentos") }
-        ]
-      },
-      linhaSaldo
-    ];
-    const ch = this.pdfDesenharResumoPeriodo(doc, T, yCards, resumo);
-
-    // Valor a distribuir por sócio / parceiro, conforme o percentual de cada um no negócio.
-    // Parceria mista: usa a distribuição já apurada (cota menos impostos e despesas de cada empreendedor).
-    const distSocios = dist.socios;
-    let yAposResumo = yCards + ch;
-    if (d.retencao && d.retencao.itens.length) {
-      const ret = d.retencao;
-      const yRetT = espaco(yAposResumo, 9 + (ret.itens.length + 2) * 5.6, TIT_P1);
-      subtituloSecao("Detalhamento das retenções consideradas", yRetT);
-      doc.autoTable(tabelaOpts(TIT_P1, {
-        startY: yRetT + 2.5,
-        head: [["Retenção", "Grupo", "Como foi calculada", "Valor retido (R$)"]],
-        body: ret.itens.map((i) => [
-          this.pdfTextoSeguro(i.titulo),
-          this.pdfTextoSeguro(i.grupo || "-"),
-          this.pdfTextoSeguro(i.memoria || "-"),
-          brl(i.valor)
-        ]),
-        foot: [[{ content: "Total retido", colSpan: 3, styles: { halign: "left" } }, brl(ret.total)]],
-        pageBreak: "avoid",
-        styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.2, textColor: T.TXT, halign: "right", valign: "middle" },
-        columnStyles: {
-          0: { halign: "left", cellWidth: 62 },
-          1: { halign: "left", cellWidth: 30 },
-          2: { halign: "left", cellWidth: 141 },
-          3: { fontStyle: "bold", cellWidth: 40 }
-        }
-      }));
-      yAposResumo = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yRetT + 24;
+    } else {
+      indicadores = [kRec, kDesp, kRet, kDist];
+      ops = ["", "", "="];
+      grupos = [{ rot: "Movimento do mês", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 3 }];
     }
+    const ch = this.pdfDesenharResumoLinha(doc, T, yCards, indicadores, ops, grupos);
+    let yAposResumo = yCards + ch + 4;
+
+    // Nota: como cada retenção foi calculada e, quando a conta não fecha, a diferença.
+    const notas = itensRet
+      .filter((i) => i.memoria && String(i.memoria).trim() && String(i.memoria).trim().toLowerCase() !== String(i.titulo || "").trim().toLowerCase())
+      .map((i) => `${i.titulo}: ${i.memoria}`);
+    if (!ehMista && saldoConta != null && saldoIni != null) {
+      const dif = Math.round((saldoIni + cx.entrada - cx.saida - saldoConta) * 100) / 100;
+      if (Math.abs(dif) >= 0.01) {
+        notas.push(`Diferença de ${this.pdfMoeda(Math.abs(dif))} entre o movimento do mês e o saldo da conta (transferências ou lançamentos fora dos centros de custo da parceria).`);
+      }
+    }
+    if (notas.length) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.4);
+      const linhasNota = notas.reduce((acc, n) => acc.concat(doc.splitTextToSize(this.pdfTextoSeguro(n), T.W - 2 * T.M - 8)), []).slice(0, 4);
+      const hN = 4 + linhasNota.length * 3.4;
+      doc.setFillColor(...T.CREME);
+      doc.setDrawColor(254, 215, 170);
+      doc.setLineWidth(0.25);
+      doc.roundedRect(T.M, yAposResumo, T.W - 2 * T.M, hN, 1.2, 1.2, "FD");
+      doc.setTextColor(...T.CINZA);
+      doc.text(linhasNota, T.M + 4, yAposResumo + 4.6);
+      yAposResumo += hN;
+      doc.setLineWidth(0.2);
+    }
+
+    // Valor a distribuir por sócio / parceiro: rosca com o total no meio e a legenda (sócio, %, valor) ao lado.
+    // Valor negativo ou sem total positivo não cabe numa rosca: volta para a tabela.
+    const distSocios = dist.socios;
     if (distSocios.length) {
-      let yDist = espaco(yAposResumo, 9 + (distSocios.length + 2) * 5.6, TIT_P1);
-      subtituloSecao("Valor a distribuir por sócio / parceiro", yDist);
       const totPct = distSocios.reduce((a2, r) => a2 + r.pct, 0);
       const totVal = distSocios.reduce((a2, r) => a2 + r.valor, 0);
-      doc.autoTable(tabelaOpts(TIT_P1, {
-        startY: yDist + 2.5,
-        head: [["Sócio / parceiro", "Participação", "Valor a distribuir"]],
-        body: distSocios.map((r) => [r.nome, fmtPctCurto(r.pct) + "%", brlNeg(r.valor)]),
-        foot: [["Total", fmtPctCurto(totPct) + "%", brlNeg(totVal)]],
-        pageBreak: "avoid",
-        styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.2, textColor: T.TXT, halign: "right", valign: "middle" },
-        columnStyles: { 0: { halign: "left" }, 1: { cellWidth: 40 }, 2: { cellWidth: 60, fontStyle: "bold" } },
-        headStyles: { fillColor: T.VERDE, textColor: 255, fontStyle: "bold", halign: "right" },
-        didParseCell: (data) => {
-          if (data.column.index === 0 && data.section !== "body") data.cell.styles.halign = "left";
-          if (data.section === "body" && data.column.index === 2 && String(data.cell.raw || "").startsWith("(")) data.cell.styles.textColor = T.VERMELHO;
-        }
-      }));
+      const cabeRosca = totVal > 0.004 && distSocios.every((r) => r.valor >= 0) && distSocios.length <= 10;
+      if (cabeRosca) {
+        const yS = yAposResumo + 9;
+        subtituloSecao("Valor a distribuir por sócio / parceiro", yS);
+        this.pdfDesenharSociosRosca(doc, T, yS + 4, distSocios, totVal, totPct, fmtPctCurto);
+      } else {
+        const yDist = espaco(yAposResumo, 9 + (distSocios.length + 2) * 5.6, TIT_P1);
+        subtituloSecao("Valor a distribuir por sócio / parceiro", yDist);
+        doc.autoTable(tabelaOpts(TIT_P1, {
+          startY: yDist + 2.5,
+          head: [["Sócio / parceiro", "Participação", "Valor a distribuir"]],
+          body: distSocios.map((r) => [r.nome, fmtPctCurto(r.pct) + "%", brlNeg(r.valor)]),
+          foot: [["Total", fmtPctCurto(totPct) + "%", brlNeg(totVal)]],
+          pageBreak: "avoid",
+          styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.2, textColor: T.TXT, halign: "right", valign: "middle" },
+          columnStyles: { 0: { halign: "left" }, 1: { cellWidth: 40 }, 2: { cellWidth: 60, fontStyle: "bold" } },
+          headStyles: { fillColor: T.VERDE, textColor: 255, fontStyle: "bold", halign: "right" },
+          didParseCell: (data) => {
+            if (data.column.index === 0 && data.section !== "body") data.cell.styles.halign = "left";
+            if (data.section === "body" && data.column.index === 2 && String(data.cell.raw || "").startsWith("(")) data.cell.styles.textColor = T.VERMELHO;
+          }
+        }));
+      }
     }
 
     // ---- Página 2: 03 Movimentação por centro de custo (e a distribuição da parceria mista, quando houver) ----
