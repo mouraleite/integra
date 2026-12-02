@@ -5475,16 +5475,10 @@ const PrestacaoContasApp = {
     // Mês, total a receber (da parceria, quando houver) e o valor de cada sócio pelo seu % de participação.
     const valorMes = (m) => Number(ct.parceria ? m.parceiro : m.empresa) || 0;
     const sociosMes = (d.sociosInfo || []).filter((sc) => (Number(sc.pct) || 0) > 0);
-    const cabSocio = (sc, larg) => {
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.2);
-      const pal = this.pdfTextoSeguro(String(sc.nome || "-").trim()).split(/s+/);
-      let nome = pal[0] || "-";
-      for (let i = 1; i < pal.length && i < 3; i++) {
-        if (doc.getTextWidth(pal[i]) > larg - 3) break;
-        nome += " " + pal[i];
-      }
-      return nome + " (" + (Number(sc.pct) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%)";
+    // Cabeçalho do sócio: só o primeiro nome (SOMA, TADEU, OCA…) e o % de participação.
+    const cabSocio = (sc) => {
+      const primeiro = this.pdfTextoSeguro(String(sc.nome || "-").trim()).split(/s+/)[0] || "-";
+      return primeiro + " (" + (Number(sc.pct) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%)";
     };
     const colMesW = 30;
     const colValW = sociosMes.length ? (colEsqW - colMesW) / (sociosMes.length + 1) : colEsqW - colMesW;
