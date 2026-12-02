@@ -5472,13 +5472,19 @@ const PrestacaoContasApp = {
     // Cor fixa de cada empreendimento nos gráficos da carteira e da inadimplência
     const corObra = this.pdfCoresObras(T, ct.obras);
     // 12 meses + cabeçalho + total, inteiros na mesma página (senão começava numa página e seguia na outra)
-    const altMeses = 12 + (ct.meses.length + 2) * 6.2;
+    const altMeses = 19 + (ct.meses.length + 2) * 6.2;
     const y4Top = espaco(yRes, Math.max(altMeses, 85), TIT_P4) + 3;
     const colEsqW = 112;
     const colDirX = T.M + colEsqW + 6;
     const colDirW = T.W - T.M - colDirX;
 
-    subtituloSecao("Recebimentos previstos · próximos 12 meses", y4Top);
+    subtituloSecao("Recebimentos previstos", y4Top);
+    // títulos menores de cada tabela, um espaço abaixo do título "Recebimentos previstos"
+    const yTabs = y4Top + 7.5;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...T.VERDE);
+    doc.text("Próximos 12 meses", T.M, yTabs);
     // Mês, total a receber (da parceria, quando houver) e o valor de cada sócio pelo seu % de participação.
     const valorMes = (m) => Number(ct.parceria ? m.parceiro : m.empresa) || 0;
     const sociosMes = (d.sociosInfo || []).filter((sc) => (Number(sc.pct) || 0) > 0);
@@ -5498,7 +5504,7 @@ const PrestacaoContasApp = {
     for (let i = 1; i <= sociosMes.length + 1; i++) colsMes[i] = { cellWidth: colValW };
     colsMes[1].fontStyle = "bold";
     doc.autoTable(tabelaOpts(TIT_P4, {
-      startY: y4Top + 2,
+      startY: yTabs + 2,
       tableWidth: colEsqW,
       margin: { top: 24.5, left: T.M, right: T.W - T.M - colEsqW, bottom: 13 },
       styles: { font: "helvetica", fontSize: 7.2, cellPadding: 1.25, textColor: T.TXT, halign: "right", valign: "middle" },
@@ -5509,11 +5515,11 @@ const PrestacaoContasApp = {
     }));
     const yEsq = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y4Top + 40;
 
-    let yDir = y4Top;
+    let yDir = yTabs;
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.8);
+    doc.setFontSize(8);
     doc.setTextColor(...T.VERDE);
-    doc.text("Até a última parcela do parceiro", colDirX, yDir);
+    doc.text("Até a última parcela", colDirX, yDir);
     const colObraW = 46;
     const colUltW = 19;
     const colUltValW = (colDirW - colObraW - colUltW) / (sociosMes.length + 1);
