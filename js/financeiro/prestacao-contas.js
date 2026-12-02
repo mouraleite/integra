@@ -4485,7 +4485,7 @@ const PrestacaoContasApp = {
     // ---- Página 1: Capa Executiva (01 Identificação + 02 Resumo Executivo + Gráfico 12m) ----
     const TIT_P1 = "Prestação de Contas · " + (d.empresaSemNum || d.parceiroCurto || d.empresa);
     cab(TIT_P1);
-    let y1 = 25;
+    let y1 = 28;
     secao(1, d.temPart ? "Identificação da parceria" : "Identificação do empreendimento", y1);
     // Coluna da esquerda: empresa, empreendimentos (um por linha), terrenista e quadro societário.
     // Coluna da direita: datas e números. A última célula da coluna mais curta ocupa as linhas que sobram.
@@ -4519,7 +4519,7 @@ const PrestacaoContasApp = {
     const idLinhas = [];
     for (let i = 0; i < nLinhas; i++) idLinhas.push(celulas(esq, i).concat(celulas(dir, i)));
     doc.autoTable(tabelaOpts(TIT_P1, {
-      startY: y1 + 2.6,
+      startY: y1 + 4.5,
       theme: "grid",
       styles: { font: "helvetica", fontSize: 7.0, cellPadding: 1.15, textColor: T.TXT, halign: "left", valign: "middle", lineColor: T.BORDA, lineWidth: 0.2 },
       alternateRowStyles: { fillColor: [255, 255, 255] },
@@ -4532,10 +4532,10 @@ const PrestacaoContasApp = {
       },
       showHead: "never"
     }));
-    y1 = ((doc.lastAutoTable && doc.lastAutoTable.finalY) || y1 + 18) + 5;
+    y1 = ((doc.lastAutoTable && doc.lastAutoTable.finalY) || y1 + 18) + 11;
 
     secao(2, "Resumo do Período", y1);
-    const yCards = y1 + 3;
+    const yCards = y1 + 4.5;
     const vsoTxt = cm.vsoPct != null ? cm.vsoPct.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%" : "-";
     const qtd = (n, um, varios) => `${(Number(n) || 0).toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
     const ret = d.retencao ? d.retencao.total : 0;
