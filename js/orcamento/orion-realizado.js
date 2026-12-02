@@ -103,7 +103,7 @@ OrionRealizado.assinaturaVisao = function () {
 OrionRealizado.buscarResumo = async function (ano, empresa, forcar) {
   const emp = String(empresa || "").replace(/\D/g, ""), a = Number(ano);
   if (!emp) throw new Error("Empresa não informada para o realizado gravado.");
-  if (!(a < new Date().getFullYear())) { const r = await this.buscar(a, this.ateMes(a), [emp], forcar); return Object.assign({}, r, { gravado: false }); }
+  if (!(a < new Date().getFullYear())) { const r = await this.buscarRapido(a, this.ateMes(a), [emp], forcar); return Object.assign({}, r, { gravado: false }); } // ano atual: meses fechados gravados
   const id = `e${emp}_${a}`, ass = this.assinaturaVisao();
   const mem = this._resumos[id];
   if (mem && mem.ass === ass && (!forcar || this._forcados[id])) return mem.res;
