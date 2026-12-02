@@ -489,6 +489,27 @@ const PrestacaoContasApp = {
     if (!m) return;
     this.year = Number(m[1]);
     this.month = Number(m[2]);
+    const campo = document.getElementById("pc-repasse");
+    if (campo) campo.value = this.dataRepasse();
+  },
+
+  /* Data do repasse / distribuição informada na barra de filtros. Fica guardada por parceria e mês
+     (neste navegador) e aparece no PDF em "Data do repasse". */
+  dataRepasseKey() {
+    const pad = (n) => String(n).padStart(2, "0");
+    return "crm_pc_data_repasse_" + String(this.partnershipId || "") + "_" + this.year + "-" + pad(this.month);
+  },
+
+  dataRepasse() {
+    try { return localStorage.getItem(this.dataRepasseKey()) || ""; } catch (e) { return ""; }
+  },
+
+  setDataRepasse(v) {
+    const val = /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "";
+    try {
+      if (val) localStorage.setItem(this.dataRepasseKey(), val);
+      else localStorage.removeItem(this.dataRepasseKey());
+    } catch (e) {}
   },
 
   esc(s) {
@@ -1475,6 +1496,10 @@ const PrestacaoContasApp = {
           <div class="tvig-filter-slot tvig-comp-slot">
             <label class="tvig-comp-label" for="pc-comp">Mês de referência</label>
             <input type="month" id="pc-comp" class="tvig-comp-input" title="Consulta pela data de pagamento" value="${this.year}-${pad(this.month)}" onchange="PrestacaoContasApp.setCompetencia(this.value)">
+          </div>
+          <div class="tvig-filter-slot tvig-comp-slot pcx-repasse-slot">
+            <label class="tvig-comp-label" for="pc-repasse">Data do repasse</label>
+            <input type="date" id="pc-repasse" class="tvig-comp-input" title="Data do repasse / distribuição dos valores. Aparece no PDF." value="${this.esc(this.dataRepasse())}" onchange="PrestacaoContasApp.setDataRepasse(this.value)">
           </div>
           <div class="cc-toolbar-actions">
             <button type="button" id="pcx-pdf-btn" class="btn btn-primary" onclick="PrestacaoContasApp.exportar()" ${this.loading ? "disabled" : ""} title="Gerar relatório executivo da prestação em PDF">
@@ -4385,6 +4410,7 @@ const PrestacaoContasApp = {
       ccsTxt,
       subtituloCab,
       filtroLinha: "",
+      dataRepasse: this.dataRepasse() || (mista && mista.data) || "",
       caixa: {
         obras: obrasCaixa,
         entrada,
@@ -4518,8 +4544,8 @@ const PrestacaoContasApp = {
     if (d.temPart && d.terrPct > 0) {
       dir.push(["Participação", `Parceiro ${fmtPctCurto(d.terrPct)}% · Empreendedor ${fmtPctCurto(100 - d.terrPct)}%`]);
     }
-    if (d.sociosInfo.length) {
-      dir.push(["Previsão repasse", d.mista && d.mista.data ? this.dataBr(d.mista.data) : "-"]);
+    if (d.sociosInfo.length || d.dataRepasse) {
+      dir.push(["Data do repasse", d.dataRepasse ? this.dataBr(d.dataRepasse) : "-"]);
     }
     const nLinhas = Math.max(esq.length, dir.length);
     const celulas = (lista, i) => {
@@ -4556,7 +4582,7 @@ const PrestacaoContasApp = {
     let saldoDistSub;
     if (ehMista) {
       saldoDist = d.mista.linhas.reduce((a, r) => a + (Number(r.liquido) || 0), 0);
-      saldoDistSub = "Aos empreendedores" + (d.mista.data ? " · repasse " + this.dataBr(d.mista.data) : "");
+      saldoDistSub = "Aos empreendedores" + (d.dataRepasse ? " · repasse " + this.dataBr(d.dataRepasse) : "");
     } else if (saldoConta != null) {
       saldoDist = saldoConta - ret;
       saldoDistSub = d.retencao ? "Saldo em conta - retenção" : "Saldo em conta";
@@ -4694,7 +4720,7 @@ const PrestacaoContasApp = {
       doc.text("Base da distribuição: " + this.pdfMoeda(d.mista.base), T.M + 4, y2 + 6.3);
       doc.setFont("helvetica", "normal");
       doc.setTextColor(...T.TXT);
-      const infoRep = `Data prevista: ${d.mista.data ? this.dataBr(d.mista.data) : "-"}  ·  Transferência: ${d.mista.origem} -> ${d.mista.destino}`;
+      const infoRep = `Data do repasse: ${d.dataRepasse ? this.dataBr(d.dataRepasse) : "-"}  ·  Transferência: ${d.mista.origem} -> ${d.mista.destino}`;
       doc.text(this.pdfTextoAjustado(doc, infoRep, T.W - 2 * T.M - 76), T.W - T.M - 4, y2 + 6.3, { align: "right" });
       y2 += 12;
     }

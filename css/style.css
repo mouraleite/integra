@@ -11305,6 +11305,7 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .pcx-head .pcx-field-emp { max-width: none; }
 .pcx-head .pcx-field-parc { flex: 0 1 300px; max-width: 300px; min-width: 0; }
 .pcx-head .tvig-comp-slot { flex: 0 0 170px; }
+.pcx-head .pcx-repasse-slot { flex: 0 0 160px; }
 .pcx-toolbar { margin-bottom: 10px; }
 .pcx-field { display: flex; flex-direction: column; gap: 4px; min-width: 180px; }
 .pcx-field-parc { flex: 0 1 300px; max-width: 300px; }
