@@ -5535,10 +5535,10 @@ const PrestacaoContasApp = {
     }));
     yDir = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yDir + 24;
     if (ct.porAno && ct.porAno.length) {
-      const yG = yDir + 6;
+      const yG = yDir + 5;
       // o gráfico termina junto com a tabela dos 12 meses (sem sobrar espaço em branco embaixo dela)
-      const hG = Math.min(T.H - 14 - yG, Math.max(50, yEsq - yG));
-      if (hG >= 50) yDir = this.pdfDesenharCarteiraTempo(doc, T, colDirX, yG, colDirW, hG, ct.porAno, ct.obras);
+      const hG = Math.min(T.H - 14 - yG, Math.max(40, yEsq - yG));
+      if (hG >= 40) yDir = this.pdfDesenharCarteiraTempo(doc, T, colDirX, yG, colDirW, hG, ct.porAno, ct.obras);
     }
 
     let yCart = Math.max(yEsq, yDir);
