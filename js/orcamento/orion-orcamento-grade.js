@@ -378,13 +378,20 @@ Object.assign(window.OrionOrcamentosApp, {
         const cc = fila.shift();
         try {
           let n = 0, tot = 0;
+          const porSt = {}, outras = [];
           for (let off = 0; off < 40000; off += 200) {
             const r = await window.siengeFetchWithRetry("/units?enterpriseId=" + encodeURIComponent(cc) + "&additionalData=NONE&limit=200&offset=" + off);
             const l = (r && r.results) || [];
             tot += l.length;
-            n += l.filter((u) => String(u.commercialStock || "").toUpperCase() === "D").length;
+            l.forEach((u) => {
+              const st = String(u.commercialStock || "").trim().toUpperCase() || "?";
+              porSt[st] = (porSt[st] || 0) + 1;
+              if (st === "D") n++;
+              else if (["V", "O"].indexOf(st) < 0) outras.push({ nome: String(u.name || u.id || ""), st });
+            });
             if (l.length < 200) break;
           }
+          (this.situacaoVendas = this.situacaoVendas || {})[cc] = { porSt, outras: outras.sort((a, b) => a.st.localeCompare(b.st) || a.nome.localeCompare(b.nome, "pt-BR", { numeric: true })) };
           this.estoqueVendas[cc] = n;
           (this.unidadesVendas = this.unidadesVendas || {})[cc] = tot;
         } catch (err) {
@@ -469,6 +476,9 @@ Object.assign(window.OrionOrcamentosApp, {
       this.render();
     } catch (err) { e.erros = ["Não consegui ler a previsão de distratos: " + (err.message || err)]; this.render(); }
   },
+  /** Situação comercial das unidades no Sienge (mesmos nomes da tela Estoque comercial do Integra). */
+  SITUACAO_UNIDADE: { D: "Disponível", C: "Reservada", R: "Reserva técnica", E: "Permuta", M: "Mútuo", P: "Proposta", V: "Vendida", L: "Locado", T: "Transferida", G: "Terceiros", O: "Vendida em pré-contrato" },
+  alternarSituacao(cc) { const e = this.edicao; if (!e) return; e.kxAbertos = e.kxAbertos || {}; e.kxAbertos[cc] = !e.kxAbertos[cc]; this.render(); },
   /** Kardex por empreendimento: estoque inicial, vendas e distratos orçados (unidades), vendas líquidas, estoque final e VSO. */
   kardexVendas(casa) {
     const e = this.edicao, por = new Map();
@@ -556,7 +566,12 @@ Object.assign(window.OrionOrcamentosApp, {
         const tot = (a) => a.reduce((s2, v) => s2 + v, 0);
         kx.forEach((p) => {
           const st = p.erro ? `<span style="color:#b45309">não consegui ler as unidades no Sienge</span>` : p.carregando ? `<span style="color:#64748b">lendo o estoque no Sienge…</span>` : p.semUnidades ? `<span style="color:#b45309">sem unidades cadastradas no Sienge (ou empreendimento ainda não criado lá): estoque não conferido</span>` : `estoque disponível hoje no Sienge: <b>${p.e0}</b>`;
+          const sit = (this.situacaoVendas || {})[p.cc], SN = this.SITUACAO_UNIDADE, ab = !!(e.kxAbertos && e.kxAbertos[p.cc]);
+          const ordem = ["D", "C", "R", "P", "E", "M", "L", "T", "G", "O", "V"];
+          const resumo = sit ? Object.keys(sit.porSt).sort((a, b) => (ordem.indexOf(a) < 0 ? 99 : ordem.indexOf(a)) - (ordem.indexOf(b) < 0 ? 99 : ordem.indexOf(b))).map((k) => `${this.esc(SN[k] || k)} <b>${sit.porSt[k]}</b>`).join(" · ") : "";
           corpo += `<tr class="og-grupo"><td>${this.esc(p.cc)} ${this.esc(p.nome)} <span style="font-weight:500;font-size:0.7rem;margin-left:6px">${st}</span></td>${MES.map(() => "<td></td>").join("")}<td></td></tr>
+            ${sit ? `<tr><td colspan="14" style="padding-left:18px;font-size:0.72rem;color:#475569;white-space:normal">Unidades no Sienge: ${resumo}${sit.outras.length ? ` <button type="button" class="btn btn-secondary" style="height:24px;padding:0 8px;font-size:0.68rem;margin-left:6px" onclick="OrionOrcamentosApp.alternarSituacao('${this.esc(p.cc)}')">${ab ? "▾ esconder" : "▸ ver"} as ${sit.outras.length} unidade(s) fora do disponível e não vendidas</button>` : ""}
+              ${ab ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${sit.outras.map((u) => `<span style="border:1px solid #e2e8f0;border-radius:10px;padding:1px 8px;background:#f8fafc">${this.esc(u.nome)} · <b>${this.esc(SN[u.st] || u.st)}</b></span>`).join("")}</div>` : ""}</td></tr>` : ""}
             <tr><td style="padding-left:18px">Estoque inicial</td>${p.ini.map((v) => n(v, "color:#475569")).join("")}${n(p.ini[0], "color:#475569")}</tr>
             <tr><td style="padding-left:18px">Orçamento de vendas (un.)</td>${p.v.map((v) => n(v || null)).join("")}${n(tot(p.v))}</tr>
             <tr><td style="padding-left:18px">Orçamento de distratos (un.)</td>${p.d.map((v) => n(v || null, "color:#b91c1c")).join("")}${n(tot(p.d), "color:#b91c1c")}</tr>
@@ -619,7 +634,7 @@ Object.assign(window.OrionOrcamentosApp, {
           <button type="button" class="btn btn-primary" style="height:36px" onclick="OrionOrcamentosApp.ipcaAplicar()">Aplicar</button></div>` : ""}
       <div style="display:flex;gap:6px;margin-bottom:8px">${tab("vendas", "Orçamento de vendas")}${tab("distratos", "Orçamento de distratos")}${tab("liquidas", "Vendas líquidas")}${tab("kardex", "Kardex")}</div>
       ${avisoEstoque}
-      ${aba === "kardex" ? `<div style="font-size:0.72rem;color:#64748b;margin-bottom:6px">Kardex em unidades. Estoque inicial de janeiro = unidades disponíveis hoje no Sienge (as vendas dos meses que ainda faltam neste ano não estão nesta grade). Estoque final = inicial − vendas + distratos. VSO do mês = vendas líquidas ÷ estoque inicial do mês; VSO acumulado = vendas líquidas de janeiro até o mês ÷ estoque inicial de janeiro. Estoque final negativo (vermelho) = vendas orçadas acima do estoque: ao salvar, o estoque é conferido de novo no Sienge e, se ficar negativo, o orçamento não é salvo. Meses travados (já realizados) ficam fora, porque o disponível de hoje já desconta essas vendas. Empreendimento sem unidades cadastradas no Sienge não é conferido.</div>` : ""}
+      ${aba === "kardex" ? `<div style="font-size:0.72rem;color:#64748b;margin-bottom:6px">Kardex em unidades. Estoque inicial de janeiro = unidades disponíveis hoje no Sienge (as vendas dos meses que ainda faltam neste ano não estão nesta grade). Estoque final = inicial − vendas + distratos. VSO do mês = vendas líquidas ÷ estoque inicial do mês; VSO acumulado = vendas líquidas de janeiro até o mês ÷ estoque inicial de janeiro. Estoque final negativo (vermelho) = vendas orçadas acima do estoque: ao salvar, o estoque é conferido de novo no Sienge e, se ficar negativo, o orçamento não é salvo. Meses travados (já realizados) ficam fora, porque o disponível de hoje já desconta essas vendas. Empreendimento sem unidades cadastradas no Sienge não é conferido. Só conta como estoque a unidade disponível (D); a linha "Unidades no Sienge" mostra quantas estão em cada situação e o botão lista as que estão reservadas, em proposta, permuta e outras situações (fora do disponível e não vendidas).</div>` : ""}
       <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:0.72rem;color:#64748b">Meses na tela:
         ${C.MESES.map((m, i) => `<button type="button" class="btn ${oc[i] ? "btn-secondary" : "btn-primary"}" style="height:26px;padding:0 8px;font-size:0.68rem" onclick="OrionOrcamentosApp.alternarMesGrade(${i})">${m}</button>`).join("")}
         <button type="button" class="btn btn-secondary" style="height:26px;padding:0 8px;font-size:0.68rem" onclick="OrionOrcamentosApp.alternarMesGrade('todos')">Todos</button></div>
