@@ -4547,7 +4547,6 @@ const PrestacaoContasApp = {
 
     secao(2, "Resumo do Período", y1);
     const yCards = y1 + 4.5;
-    const vsoTxt = cm.vsoPct != null ? cm.vsoPct.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%" : "-";
     const qtd = (n, um, varios) => `${(Number(n) || 0).toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
     const ret = d.retencao ? d.retencao.total : 0;
     // Saldo em conta: o mesmo do quadro 11 (conta da parceria); sem ele, a posição dos bancos do centro de custo.
@@ -4565,8 +4564,6 @@ const PrestacaoContasApp = {
       saldoDist = cx.saldo - ret;
       saldoDistSub = d.retencao ? "Resultado do mês - retenção" : "Resultado do mês";
     }
-    const naoVendidos = Math.max(0, (et.total || 0) - (et.vendidos || 0));
-    const inadPct = ct.empresa > 0.004 ? (ct.atraso / ct.empresa) * 100 : 0;
     const kRet = { tit: "Retenção de saldo", val: d.retencao ? this.pdfMoeda(ret) : "-", cor: d.retencao ? T.LARANJA : T.TXT, sub: d.retencao ? "Reservado para o mês seguinte" : "Sem retenção neste mês" };
     const kDist = { tit: "Saldo a distribuir", val: this.pdfMoeda(saldoDist), cor: saldoDist < -0.004 ? T.VERMELHO : T.VERDE, sub: saldoDistSub, destaque: true };
     const linhaSaldo = !ehMista && saldoConta != null
@@ -4579,29 +4576,43 @@ const PrestacaoContasApp = {
       {
         itens: [
           { tit: "Receita do mês", val: this.pdfMoeda(cx.entrada), cor: T.VERDE2, sub: qtd(cx.nRec, "recebimento", "recebimentos") },
-          { tit: "Despesas do mês", val: this.pdfMoeda(cx.saida), cor: cx.saida > 0.004 ? T.VERMELHO : T.TXT, sub: qtd(cx.nDesp, "pagamento", "pagamentos") },
-          { tit: "Carteira a receber", val: this.pdfMoeda(ct.empresa), sub: qtd(ct.ativos, "contrato ativo", "contratos ativos") },
-          { tit: "Inadimplência", val: pc(ct.atraso, ct.empresa), cor: inadPct > 0.05 ? T.VERMELHO : T.TXT, sub: this.pdfMoeda(ct.atraso) + " em atraso" }
-        ]
-      },
-      {
-        itens: [
-          { tit: "Vendas do mês", val: qtd(cm.vendas.length, "lote", "lotes"), sub: cm.vendas.length ? "VGV " + this.pdfMoeda(cm.vgv) : "Nenhuma venda no mês" },
-          { tit: "Distratos do mês", val: qtd(cm.distratos.length, "lote", "lotes"), cor: cm.distratos.length ? T.VERMELHO : T.TXT, sub: cm.distratos.length ? "VGV " + this.pdfMoeda(cm.vgvD) : "Nenhum distrato no mês" },
-          { tit: "Lotes em estoque", val: qtd(naoVendidos, "lote", "lotes"), sub: `${(et.disponiveis || 0).toLocaleString("pt-BR")} disponíveis · VSO ${vsoTxt}` }
+          { tit: "Despesas do mês", val: this.pdfMoeda(cx.saida), cor: cx.saida > 0.004 ? T.VERMELHO : T.TXT, sub: qtd(cx.nDesp, "pagamento", "pagamentos") }
         ]
       },
       linhaSaldo
     ];
     const ch = this.pdfDesenharResumoPeriodo(doc, T, yCards, resumo);
 
-    const yGraf = yCards + ch + 5;
-    if (yGraf + 38 > T.H - 12) {
-      doc.addPage();
-      cab(TIT_P1);
-      this.pdfDesenharGraficoMensal(doc, T, d, 31);
-    } else {
-      this.pdfDesenharGraficoMensal(doc, T, d, yGraf);
+    // Valor a distribuir por sócio / parceiro, conforme o percentual de cada um no negócio.
+    // Parceria mista: usa a distribuição já apurada (cota menos impostos e despesas de cada empreendedor).
+    let distSocios = [];
+    if (ehMista) {
+      distSocios = d.mista.linhas.map((r) => ({
+        nome: (r.socio && r.socio.name) || "-",
+        pct: Number(r.share) || 0,
+        valor: Number(r.liquido) || 0
+      }));
+    } else if (d.sociosInfo.length) {
+      distSocios = d.sociosInfo.map((sc) => ({ nome: sc.nome, pct: sc.pct, valor: (saldoDist * (Number(sc.pct) || 0)) / 100 }));
+    }
+    if (distSocios.length) {
+      let yDist = yCards + ch + 7;
+      subtituloSecao("Valor a distribuir por sócio / parceiro", yDist);
+      const totPct = distSocios.reduce((a2, r) => a2 + r.pct, 0);
+      const totVal = distSocios.reduce((a2, r) => a2 + r.valor, 0);
+      doc.autoTable(tabelaOpts(TIT_P1, {
+        startY: yDist + 2.5,
+        head: [["Sócio / parceiro", "Participação", "Valor a distribuir"]],
+        body: distSocios.map((r) => [r.nome, fmtPctCurto(r.pct) + "%", brlNeg(r.valor)]),
+        foot: [["Total", fmtPctCurto(totPct) + "%", brlNeg(totVal)]],
+        styles: { font: "helvetica", fontSize: 8, cellPadding: 1.8, textColor: T.TXT, halign: "right", valign: "middle" },
+        columnStyles: { 0: { halign: "left" }, 1: { cellWidth: 40 }, 2: { cellWidth: 60, fontStyle: "bold" } },
+        headStyles: { fillColor: T.VERDE, textColor: 255, fontStyle: "bold", halign: "right" },
+        didParseCell: (data) => {
+          if (data.column.index === 0 && data.section !== "body") data.cell.styles.halign = "left";
+          if (data.section === "body" && data.column.index === 2 && String(data.cell.raw || "").startsWith("(")) data.cell.styles.textColor = T.VERMELHO;
+        }
+      }));
     }
 
     // ---- Página 2: 03 Demonstrativo de Resultado, Saldos e Distribuição ----
