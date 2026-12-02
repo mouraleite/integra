@@ -22195,9 +22195,11 @@ window.atualizarAlertaModalidadeReneg = function() {
   const pedidos = window._renegPedidos || [];
   const pendente = pedidos.some((p) => p && p.status === "pendente" && String(p.titulo) === titulo && p.modalidade === sel.value);
   const recusada = pedidos.some((p) => p && p.status === "recusada" && String(p.titulo) === titulo && p.modalidade === sel.value);
-  let extra = "Os valores abaixo são uma simulação: confira como ficariam. A proposta só é gerada depois que o administrador liberar esta modalidade.";
-  if (pendente) extra = "O pedido desta modalidade já está com o administrador. Os valores abaixo continuam como simulação.";
-  else if (recusada) extra = "O administrador recusou a liberação deste título. Os valores abaixo continuam como simulação.";
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const quemLibera = gestor.nome ? "o gestor (" + gestor.nome + ")" : "o administrador";
+  let extra = "Os valores abaixo são uma simulação: confira como ficariam. A proposta só é gerada depois que " + quemLibera + " liberar esta modalidade.";
+  if (pendente) extra = "O pedido desta modalidade já está com " + quemLibera + ". Os valores abaixo continuam como simulação.";
+  else if (recusada) extra = "A liberação deste título foi recusada. Os valores abaixo continuam como simulação.";
   if (txt) txt.textContent = opt.textContent + " não está liberada para este cliente. " + motivo + extra;
 };
 
@@ -22256,8 +22258,31 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
     aVencerQtd: sit.qtdAVencer,
     aVencerValor: sit.valorAVencer,
     justificativa: justificativa,
-    operador: user.name || user.email || ""
+    operador: user.name || user.email || "",
+    operadorEmail: String(user.email || "").toLowerCase(),
+    // 02/12/2026: o pedido vai para o gestor imediato do cadastro de quem pediu (Configurações > Usuários).
+    gestorNome: window.renegGestorDe(user).nome,
+    gestorEmail: window.renegGestorDe(user).email
   };
+};
+
+/** Gestor imediato do cadastro do usuário (manager_name / manager_email). */
+window.renegGestorDe = function(user) {
+  const rec = (typeof window.findCrmRegisteredUser === "function" && window.findCrmRegisteredUser(user)) || user || {};
+  return {
+    nome: String(rec.manager_name || (user && user.manager_name) || "").trim(),
+    email: String(rec.manager_email || (user && user.manager_email) || "").trim().toLowerCase()
+  };
+};
+
+/** Quem decide o pedido: o gestor indicado nele; sem gestor, o administrador. O administrador vê todos. */
+window.renegPedidoEhMeu = function(p) {
+  if (!p) return false;
+  const admin = (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
+  if (admin) return true;
+  const u = (window.AppState && AppState.currentUser) || {};
+  const meu = String(u.email || "").trim().toLowerCase();
+  return !!(meu && p.gestorEmail && String(p.gestorEmail).toLowerCase() === meu);
 };
 
 window._renegPedidos = [];
@@ -22269,8 +22294,8 @@ window.gravarPedidosLiberacaoLocal = function() {
 window.pintarPedidosLiberacaoReneg = function() {
   const fab = document.getElementById("reneg-pedido-fab");
   const painel = document.getElementById("reneg-pedido-painel");
-  const admin = (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
-  const pendentes = (window._renegPedidos || []).filter((p) => p && p.status === "pendente").sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+  const pendentes = (window._renegPedidos || []).filter((p) => p && p.status === "pendente" && window.renegPedidoEhMeu(p)).sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+  const admin = pendentes.length > 0 || (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
   if (fab) {
     fab.hidden = !(admin && pendentes.length);
     fab.classList.toggle("is-pisca", !!(admin && pendentes.length));
@@ -22284,7 +22309,7 @@ window.pintarPedidosLiberacaoReneg = function() {
     const id = String(p.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
     return `<article class="reneg-pedido-card">
       <p><strong>${esc(p.cliente || "Cliente")}</strong> · título ${esc(p.titulo || "—")}</p>
-      <p>${esc(p.modalidadeNome || p.modalidade || "")} · pedido de ${esc(p.operador || "operador")}</p>
+      <p>${esc(p.modalidadeNome || p.modalidade || "")} · pedido de ${esc(p.operador || "operador")}${p.gestorNome || p.gestorEmail ? " · para o gestor " + esc(p.gestorNome || p.gestorEmail) : ""}</p>
       <p>PMP: ${Number(p.pmp) || 0} dias</p>
       <p>Contratos (${(p.contratos || []).length || 1}):<br>${contratos || "—"}</p>
       <p>Já pagou: ${renegDinheiro(p.pago)}${p.pctPago != null ? " (" + (Number(p.pctPago) || 0) + "% do contrato)" : ""} · Saldo devedor: ${renegDinheiro(p.saldoDevedor)}</p>
@@ -22347,7 +22372,7 @@ window.abrirPedidoLiberacaoReneg = function() {
     caixa.className = "reneg-pedido-justificativa";
     caixa.innerHTML = `<div style="background:#fff;width:min(480px,100%);border-radius:10px;padding:16px;">
       <h3 style="margin:0 0 8px;color:#105436;font-size:1rem;">Pedir liberação desta modalidade</h3>
-      <p style="margin:0 0 8px;color:#64748b;font-size:0.84rem;">Escreva por que este título precisa da modalidade que não está liberada. O administrador recebe o resumo do cliente.</p>
+      <p style="margin:0 0 8px;color:#64748b;font-size:0.84rem;">Escreva por que este título precisa da modalidade que não está liberada. O seu gestor imediato (do cadastro de usuário) recebe o resumo do cliente por e-mail e no Integra.</p>
       <textarea id="reneg-pedido-texto" rows="4" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;"></textarea>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
         <button type="button" class="btn btn-fechar" id="reneg-pedido-fechar">Fechar</button>
@@ -22381,8 +22406,19 @@ window.abrirPedidoLiberacaoReneg = function() {
     } catch (e) {
       console.warn("Pedido gravado só neste navegador:", e);
     }
+    const destino = pedido.gestorNome ? "ao gestor " + pedido.gestorNome : "ao administrador";
     const aviso = document.querySelector("#reneg-mod-alerta [data-reneg-alerta-txt]");
-    if (aviso) aviso.textContent = "Pedido enviado ao administrador, com o resumo deste cliente e a sua justificativa. Os valores continuam na tela para conferência.";
+    if (aviso) aviso.textContent = "Pedido enviado " + destino + ", com o resumo deste cliente e a sua justificativa. Os valores continuam na tela para conferência.";
+    // Aviso por e-mail ao gestor (o servidor lê o pedido no banco e manda para o gestor indicado nele).
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      fetch("/api/reneg-liberacao-email", { method: "POST", headers, body: JSON.stringify({ id: pedido.id }) })
+        .then((r) => r.json().catch(() => ({}))).then((j) => { if (j && j.error) console.warn("[Liberação] e-mail ao gestor", j.error); })
+        .catch((e) => console.warn("[Liberação] e-mail ao gestor", e));
+    } catch (e) {}
   };
 };
 
