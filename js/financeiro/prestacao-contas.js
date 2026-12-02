@@ -5086,8 +5086,8 @@ const PrestacaoContasApp = {
     }));
     const yEsq = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y4Top + 40;
 
-    let yDir = this.pdfDesenharAging(doc, T, colDirX, y4Top + 2, colDirW, ct.aging, ct.ref);
-    yDir += 6;
+    // O aging do atraso fica na seção 10 (Inadimplência), ao lado do quadro por faixa.
+    let yDir = y4Top;
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.8);
     doc.setTextColor(...T.VERDE);
@@ -5178,17 +5178,23 @@ const PrestacaoContasApp = {
       yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
     }
 
-    yCart = espaco(yCart, 30, TIT_P4);
+    const hAging = 11 + ct.aging.length * 6.5 + 3;
+    yCart = espaco(yCart, Math.max(30, hAging + 12), TIT_P4);
     secao(10, "Inadimplência", yCart);
     const totalAgingCt = ct.aging.reduce((s, f) => s + (Number(f.contratos) || 0), 0);
+    const inadTabW = 150;
+    const inadDirX = T.M + inadTabW + 6;
+    const yAgingFim = this.pdfDesenharAging(doc, T, inadDirX, yCart + 5, T.W - T.M - inadDirX, ct.aging, ct.ref);
     doc.autoTable(tabelaOpts(TIT_P4, {
-      startY: yCart + 3,
+      startY: yCart + 5,
+      tableWidth: inadTabW,
+      margin: { top: 24.5, left: T.M, right: T.W - T.M - inadTabW, bottom: 13 },
       head: [["Faixa de atraso", "Contratos", "Valor em atraso (R$)", "% da carteira"]],
       body: ct.aging.map((f) => [f.rot, String(f.contratos || 0), brl(f.valor), ct.empresa > 0.5 ? pc(f.valor, ct.empresa) : "0,0%"]),
       foot: [["Total vencido", String(totalAgingCt), brl(ct.atraso), ct.empresa > 0.5 ? pc(ct.atraso, ct.empresa) : "0,0%"]],
-      columnStyles: { 0: { halign: "left", cellWidth: 105 }, 1: { cellWidth: 42 }, 2: { cellWidth: 70 }, 3: { cellWidth: 56 } }
+      columnStyles: { 0: { halign: "left", cellWidth: 52 }, 1: { cellWidth: 26 }, 2: { cellWidth: 42 }, 3: { cellWidth: 30 } }
     }));
-    yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
+    yCart = Math.max((doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20, yAgingFim);
 
 
     // Rodapé institucional em todas as páginas
