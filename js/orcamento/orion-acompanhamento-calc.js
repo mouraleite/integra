@@ -75,7 +75,8 @@
     const cf = serieMensal(cfDict || {});
     const out = { tir_anual: null, tir_mensal: null, mtir_anual: null, mtir_mensal: null, payback: null, exposicao_maxima: 0, periodo_exposicao: 0, vida: cf.length };
     if (!cf.length) return out;
-    const tm = metodo === "newton" ? irrNewton(cf) : V.irr(cf);
+    // sem mês negativo e positivo ao mesmo tempo a TIR não existe (N/A), em qualquer método
+    const tm = !cf.some((c) => c < 0) || !cf.some((c) => c > 0) ? null : metodo === "newton" ? irrNewton(cf) : V.irr(cf);
     if (tm != null && !isNaN(tm) && tm > -1) { out.tir_mensal = tm * 100; out.tir_anual = (Math.pow(1 + tm, 12) - 1) * 100; }
     const tma = tmaAnual || TMA_PADRAO, tmaM = Math.pow(1 + tma, 1 / 12) - 1;
     const mt = V.mirr(cf, tmaM, tmaM);

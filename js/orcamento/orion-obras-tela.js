@@ -96,7 +96,8 @@
       const g = (this.grupos || []).find((x) => x.id === r.id) || r, cache = this.cache[g.chave];
       const C = this.C(), LB = window.OrionLandbankCalc, V = window.OrionViabilidadeCalc;
       if (!cache || !LB || !C) return null;
-      const key = `${g.chave}|${cache.em}|${this.hoje()}`;
+      const PP = window.ParametrizacaoParceiroApp, np = PP && Array.isArray(PP.items) ? PP.items.length : 0;
+      const key = `${g.chave}|${cache.em}|${this.hoje()}|${np}`; // a Parametrização de Parceiro pode chegar depois da 1ª pintura
       this._fichasObra = this._fichasObra || {};
       if (key in this._fichasObra) return this._fichasObra[key];
       let f = null;
