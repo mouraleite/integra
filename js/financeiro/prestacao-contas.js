@@ -3830,8 +3830,10 @@ const PrestacaoContasApp = {
     doc.setTextColor(...T.CINZA);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.3);
-    const filtro = doc.splitTextToSize(this.pdfTextoSeguro(ctx.filtroLinha), T.W - 2 * T.M);
-    doc.text(filtro.slice(0, 2), T.M, 22.4);
+    if (ctx.filtroLinha) {
+      const filtro = doc.splitTextToSize(this.pdfTextoSeguro(ctx.filtroLinha), T.W - 2 * T.M);
+      doc.text(filtro.slice(0, 2), T.M, 22.4);
+    }
   },
 
   pdfSecao(doc, T, num, titulo, y) {
@@ -4318,10 +4320,7 @@ const PrestacaoContasApp = {
       .filter((u) => !u.vendida)
       .sort((a, b) => String(a.obraNome).localeCompare(String(b.obraNome), "pt-BR", { numeric: true }) || String(a.nome).localeCompare(String(b.nome), "pt-BR", { numeric: true }));
 
-    const partesFiltro = [];
-    if (temPart) partesFiltro.push(`${tipoPart}: ${parceiro}`);
-    partesFiltro.push(`Empresa: ${empresaSemNum}`, `Competência: ${per.label}`, `Centros de Custo: ${ccsTxt}`);
-    const subtituloCab = (temPart ? `${tipoPart}: ${parceiro}  ·  ` : "") + `Competência: ${per.label}`;
+    const subtituloCab = "";
     return {
       per,
       parceiro,
@@ -4339,7 +4338,7 @@ const PrestacaoContasApp = {
       hojeBr,
       ccsTxt,
       subtituloCab,
-      filtroLinha: partesFiltro.join("  ·  "),
+      filtroLinha: "",
       caixa: {
         obras: obrasCaixa,
         entrada,
@@ -4428,12 +4427,12 @@ const PrestacaoContasApp = {
       if (yAtual + minAltura > T.H - 14) {
         doc.addPage();
         cab(tituloPag);
-        return 29.5;
+        return 25;
       }
       return yAtual + 6.5;
     };
     const tabelaOpts = (tituloPag, extra) => Object.assign({
-      margin: { top: 29, left: T.M, right: T.M, bottom: 13 },
+      margin: { top: 24.5, left: T.M, right: T.M, bottom: 13 },
       styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.4, textColor: T.TXT, halign: "right", valign: "middle" },
       columnStyles: { 0: { halign: "left" } },
       headStyles: { fillColor: T.VERDE, textColor: 255, fontStyle: "bold", halign: "right" },
@@ -4451,48 +4450,39 @@ const PrestacaoContasApp = {
     // ---- Página 1: Capa Executiva (01 Identificação + 02 Resumo Executivo + Gráfico 12m) ----
     const TIT_P1 = "Prestação de Contas · " + (d.empresaSemNum || d.parceiroCurto || d.empresa);
     cab(TIT_P1);
-    let y1 = 29;
+    let y1 = 25;
     secao(1, d.temPart ? "Identificação da parceria" : "Identificação do empreendimento", y1);
-    const idLinhas = [
-      [
-        "Empresa",
-        d.empresaSemNum + (d.empresaCnpj ? " · CNPJ " + d.empresaCnpj : ""),
-        "Competência",
-        d.per.label
-      ],
-      [
-        "Centros de Custo",
-        d.ccsTxt,
-        "Período apurado",
-        `${this.dataBr(d.per.start)} a ${this.dataBr(d.per.end)}`
-      ],
-      [
-        d.temPart ? `${d.tipoPart || "Parceria"}` : "Empreendimento(s)",
-        d.temPart ? d.parceiro : (d.obrasNomes.join(", ") || "-"),
-        "Total de lotes",
-        et.total ? `${et.total.toLocaleString("pt-BR")} unidade(s)` : "-"
-      ]
+    // Coluna da esquerda: empresa, empreendimentos (um por linha), terrenista e quadro societário.
+    // Coluna da direita: datas e números. A última célula da coluna mais curta ocupa as linhas que sobram.
+    const esq = [
+      ["Empresa", d.empresaSemNum + (d.empresaCnpj ? " · CNPJ " + d.empresaCnpj : "")],
+      ["Empreendimento(s)", d.obrasNomes.join("\n") || "-"]
     ];
-    if (d.temPart && (d.terrPct > 0 || d.creditorInfo || d.sociosInfo.length)) {
-      const partTxt = d.terrPct > 0
-        ? `Parceiro ${fmtPctCurto(d.terrPct)}% · Empreendedor ${fmtPctCurto(100 - d.terrPct)}%`
-        : `${d.sociosInfo.length} sócio(s) / participante(s)`;
-      const credTxt = d.creditorInfo
-        ? d.creditorInfo.nome + (d.creditorInfo.doc ? " · " + d.creditorInfo.doc : "")
-        : (d.obrasNomes.join(", ") || "-");
-      idLinhas.push([
-        d.creditorInfo ? "Terrenista / Credor" : "Empreendimento(s)",
-        credTxt,
-        "Participação",
-        partTxt
-      ]);
+    if (d.creditorInfo) {
+      esq.push(["Terrenista / Credor", d.creditorInfo.nome + (d.creditorInfo.doc ? " · " + d.creditorInfo.doc : "")]);
     }
     if (d.sociosInfo.length) {
-      const socResumo = d.sociosInfo
-        .map((s) => `${s.nome} (${s.papel}${s.doc ? " · " + s.doc : ""}: ${fmtPctCurto(s.pct)}%)`)
-        .join("  |  ");
-      idLinhas.push(["Quadro societário", socResumo, "Previsão repasse", d.mista && d.mista.data ? this.dataBr(d.mista.data) : "-"]);
+      esq.push(["Quadro societário", d.sociosInfo.map((s) => `${s.nome}  ${fmtPctCurto(s.pct)}%`).join("\n")]);
     }
+    const dir = [
+      ["Competência", d.per.label],
+      ["Período apurado", `${this.dataBr(d.per.start)} a ${this.dataBr(d.per.end)}`],
+      ["Total de lotes", et.total ? `${et.total.toLocaleString("pt-BR")} unidade(s)` : "-"]
+    ];
+    if (d.temPart && d.terrPct > 0) {
+      dir.push(["Participação", `Parceiro ${fmtPctCurto(d.terrPct)}% · Empreendedor ${fmtPctCurto(100 - d.terrPct)}%`]);
+    }
+    if (d.sociosInfo.length) {
+      dir.push(["Previsão repasse", d.mista && d.mista.data ? this.dataBr(d.mista.data) : "-"]);
+    }
+    const nLinhas = Math.max(esq.length, dir.length);
+    const celulas = (lista, i) => {
+      if (i >= lista.length) return [];
+      const sobra = i === lista.length - 1 ? nLinhas - i : 1;
+      return sobra > 1 ? lista[i].map((v) => ({ content: v, rowSpan: sobra })) : lista[i];
+    };
+    const idLinhas = [];
+    for (let i = 0; i < nLinhas; i++) idLinhas.push(celulas(esq, i).concat(celulas(dir, i)));
     doc.autoTable(tabelaOpts(TIT_P1, {
       startY: y1 + 2.6,
       theme: "grid",
@@ -4591,7 +4581,7 @@ const PrestacaoContasApp = {
     const TIT_P2 = "Demonstrativo de Resultado, Saldos e Distribuição";
     doc.addPage();
     cab(TIT_P2);
-    let y2 = 29.5;
+    let y2 = 25;
     secao(3, "Demonstrativo de resultado do período", y2);
     const demoRows = [
       ["(+) Receita bruta recebida no período", "Quadro 04", brlNeg(cx.entrada)],
@@ -4717,7 +4707,7 @@ const PrestacaoContasApp = {
     const TIT_P3 = "Receitas Recebidas e Despesas do Período";
     doc.addPage();
     cab(TIT_P3);
-    let y3 = 29.5;
+    let y3 = 25;
     secao(4, "Receitas recebidas no período", y3);
     const bodyEntPlan = cx.entradasPlanos.map((p) => [
       (p.codigo && p.codigo !== "—" ? p.codigo + "  " : "") + p.nome,
@@ -4823,7 +4813,7 @@ const PrestacaoContasApp = {
     const TIT_P4 = "Carteira de Recebíveis e Inadimplência";
     doc.addPage();
     cab(TIT_P4);
-    let y4 = 29.5;
+    let y4 = 25;
     secao(6, "Carteira de recebíveis", y4);
     const y4Top = y4 + 4;
     const colEsqW = 136;
@@ -4843,7 +4833,7 @@ const PrestacaoContasApp = {
     doc.autoTable(tabelaOpts(TIT_P4, {
       startY: y4Top + 2,
       tableWidth: colEsqW,
-      margin: { top: 29, left: T.M, right: T.W - T.M - colEsqW, bottom: 13 },
+      margin: { top: 24.5, left: T.M, right: T.W - T.M - colEsqW, bottom: 13 },
       styles: { font: "helvetica", fontSize: 7.2, cellPadding: 1.25, textColor: T.TXT, halign: "right", valign: "middle" },
       head: headMes,
       body: bodyMes,
@@ -4863,7 +4853,7 @@ const PrestacaoContasApp = {
     doc.autoTable(tabelaOpts(TIT_P4, {
       startY: yDir + 2,
       tableWidth: colDirW,
-      margin: { top: 29, left: colDirX, right: T.M, bottom: 13 },
+      margin: { top: 24.5, left: colDirX, right: T.M, bottom: 13 },
       styles: { font: "helvetica", fontSize: 7.2, cellPadding: 1.25, textColor: T.TXT, halign: "right", valign: "middle" },
       head: [["Empreendimento", "Última", "A receber (R$)"]],
       body: bodyUlt.length ? bodyUlt : [["Sem parcelas futuras.", "-", "0,00"]],
@@ -4998,7 +4988,7 @@ const PrestacaoContasApp = {
     const TIT_P5 = "Vendas, Distratos e Posição de Estoque";
     doc.addPage();
     cab(TIT_P5);
-    let y5 = 29.5;
+    let y5 = 25;
     secao(8, "Vendas do período (" + d.per.label + ")", y5);
     const bodyVendas = cm.porObra.map((o) => [
       o.nome,
@@ -5157,7 +5147,7 @@ const PrestacaoContasApp = {
       TIT_FINAL = "Retenção de Saldo e Encerramento";
       doc.addPage();
       cab(TIT_FINAL);
-      let yRet = 29.5;
+      let yRet = 25;
       secao(11, "Retenção de saldo para o fluxo de caixa do mês seguinte", yRet);
       yRet += 4;
       const kpisRet = [{ rot: "Retenção para o mês seguinte", val: this.pdfMoeda(ret.total), cor: T.LARANJA, sub: `${ret.itens.length} item(ns) marcado(s)` }];
