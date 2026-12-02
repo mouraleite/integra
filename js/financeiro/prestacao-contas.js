@@ -553,6 +553,15 @@ const PrestacaoContasApp = {
     return id + " - " + (semId || bruto);
   },
 
+  // Nome do grupo da visão DFC (ex.: Marketing) a que pertence a conta do plano financeiro.
+  nomeGrupoDfc(conta) {
+    if (!conta) return "";
+    const gid = this.noDfc(conta.codigo, conta.nome);
+    if (!gid) return "";
+    const g = ((this.visao().groups) || []).find((x) => x && x.id === gid);
+    return g && g.name ? String(g.name).trim() : "";
+  },
+
   noDfc(codigo, nome) {
     const plano = typeof PlanoFinanceiroApp !== "undefined" ? PlanoFinanceiroApp : null;
     if (!plano) return "";
@@ -3641,6 +3650,7 @@ const PrestacaoContasApp = {
         historico: r.historico || "-",
         plano: planosSet.slice(0, 2).join(" · ") || "-",
         obraNome: r.grupo ? this.nomeObra(r.grupo) : "-",
+        grupoDfc: this.nomeGrupoDfc((r.contas || [])[0]),
         valor: (Number(r.total) || 0) * sinal
       };
     });
@@ -3894,6 +3904,278 @@ const PrestacaoContasApp = {
       const filtro = doc.splitTextToSize(this.pdfTextoSeguro(ctx.filtroLinha), T.W - 2 * T.M);
       doc.text(filtro.slice(0, 2), T.M, 22.4);
     }
+  },
+
+  // Logo branco (para fundo verde) com a proporção real da imagem; null se não carregar.
+  async pdfLogoBranco() {
+    try {
+      const res = await fetch("assets/marca/logo%20branca.png");
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      const dataUrl = await new Promise((ok, erro) => {
+        const r = new FileReader();
+        r.onload = () => ok(r.result);
+        r.onerror = erro;
+        r.readAsDataURL(blob);
+      });
+      // O arquivo original tem 2560 px; reduzido a 640 px de largura para não inchar o PDF.
+      return await new Promise((ok) => {
+        const img = new Image();
+        img.onload = () => {
+          const w = Math.min(640, img.naturalWidth);
+          const h = Math.round(img.naturalHeight * (w / img.naturalWidth));
+          const c = document.createElement("canvas");
+          c.width = w;
+          c.height = h;
+          c.getContext("2d").drawImage(img, 0, 0, w, h);
+          ok(w && h ? { dataUrl: c.toDataURL("image/png"), w, h } : null);
+        };
+        img.onerror = () => ok(null);
+        img.src = dataUrl;
+      });
+    } catch (e) {
+      return null;
+    }
+  },
+
+  // Anel de percentual (fundo claro, arco verde no sentido horário a partir do topo, miolo branco e o número).
+  pdfAnelPercentual(doc, T, cx, cy, r, pct, rotulo) {
+    doc.setFillColor(231, 246, 238);
+    doc.circle(cx, cy, r, "F");
+    const frac = Math.max(0, Math.min(1, (Number(pct) || 0) / 100));
+    if (frac >= 0.999) {
+      doc.setFillColor(...T.VERDE);
+      doc.circle(cx, cy, r, "F");
+    } else if (frac > 0.001) {
+      const passos = Math.max(6, Math.ceil(frac * 72));
+      const pts = [[cx, cy]];
+      for (let i = 0; i <= passos; i++) {
+        const a = -Math.PI / 2 + (2 * Math.PI * frac * i) / passos;
+        pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+      }
+      const rel = [];
+      for (let i = 1; i < pts.length; i++) rel.push([pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]]);
+      doc.setFillColor(...T.VERDE);
+      doc.lines(rel, cx, cy, [1, 1], "F", true);
+    }
+    doc.setFillColor(255, 255, 255);
+    doc.circle(cx, cy, r * 0.74, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(rotulo.length > 4 ? 6.2 : 7.4);
+    doc.setTextColor(...T.VERDE);
+    doc.text(rotulo, cx, cy + 0.9, { align: "center" });
+  },
+
+  // Capa do arquivo (01 Identificação): página em retrato com coluna verde à esquerda (competência,
+  // período e data do repasse) e, à direita, empresa, empreendimentos, total de lotes e quadro societário.
+  // É desenhada por último e movida para a página 1.
+  async pdfDesenharCapa(doc, T, d, fmtPctCurto) {
+    const W = 210;
+    const H = 297;
+    const ESCURO = [12, 61, 40];
+    const seguro = (t) => this.pdfTextoSeguro(t);
+    // Nomes do Sienge vêm em maiúsculas: na capa ficam com iniciais maiúsculas (siglas como LTDA viram Ltda).
+    const MINUSC = new Set(["de", "da", "do", "das", "dos", "e", "em", "a", "o"]);
+    // Numerais romanos (III) e siglas curtas (PRF, OCA, S/A) continuam em maiúsculas.
+    const titulo1 = (t) => String(t || "").toLowerCase().split(/(\s+)/).map((p, i) => {
+      if (/^\s*$/.test(p)) return p;
+      if (i > 0 && MINUSC.has(p)) return p;
+      if (/^[ivx]+$/.test(p) || (p.replace(/[^\p{L}]/gu, "").length <= 3 && /\p{L}/u.test(p))) return p.toUpperCase();
+      return p.replace(/^(\p{L})/u, (m) => m.toUpperCase());
+    }).join("");
+    doc.addPage("a4", "portrait");
+    const pagCapa = doc.getNumberOfPages();
+
+    // Coluna lateral
+    const LW = 66;
+    doc.setFillColor(...ESCURO);
+    doc.rect(0, 0, LW, H, "F");
+    doc.setFillColor(...T.LARANJA);
+    doc.rect(LW, 0, 1.4, H, "F");
+
+    const logo = await this.pdfLogoBranco();
+    if (logo) {
+      // Cabe numa caixa de 40 x 16 mm, mantendo a proporção.
+      const esc = Math.min(40 / logo.w, 16 / logo.h);
+      try { doc.addImage(logo.dataUrl, "PNG", 9, 14, logo.w * esc, logo.h * esc, "logo-branco-capa", "FAST"); } catch (e) {}
+    } else {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.setTextColor(255, 255, 255);
+      doc.text("MOURA LEITE", 9, 22);
+    }
+
+    const LX = 9;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.8);
+    doc.setTextColor(134, 239, 172);
+    doc.text("COMPETÊNCIA", LX, 58, { charSpace: 0.6 });
+    const ini = String(d.per.start || "");
+    const fim = String(d.per.end || "");
+    const MESES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+    let yLado;
+    if (/^\d{4}-\d{2}/.test(ini) && ini.slice(0, 7) === fim.slice(0, 7)) {
+      doc.setFontSize(36);
+      doc.setTextColor(255, 255, 255);
+      doc.text(MESES[Number(ini.slice(5, 7)) - 1] || "", LX, 72.5);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(15);
+      doc.setTextColor(187, 247, 208);
+      doc.text(ini.slice(0, 4), LX, 81, { charSpace: 2.2 });
+      yLado = 91;
+    } else {
+      doc.setFontSize(15);
+      doc.setTextColor(255, 255, 255);
+      const ls = doc.splitTextToSize(seguro(d.per.label), LW - 2 * LX);
+      doc.text(ls, LX, 67);
+      yLado = 67 + ls.length * 6.5 + 4;
+    }
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(209, 250, 229);
+    doc.text("Período apurado", LX, yLado);
+    doc.setFont("helvetica", "bold");
+    doc.text(`${this.dataBr(d.per.start)} a ${this.dataBr(d.per.end)}`, LX, yLado + 4.4);
+
+    if (d.dataRepasse) {
+      const bx = LX;
+      const bw = LW - 2 * LX;
+      const bh = 22;
+      const by = H - 22 - bh;
+      doc.setFillColor(...T.LARANJA);
+      doc.roundedRect(bx, by, bw, bh, 2.5, 2.5, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.6);
+      doc.setTextColor(255, 247, 237);
+      doc.text("DATA DO REPASSE", bx + 4, by + 7.5, { charSpace: 0.5 });
+      doc.setFontSize(18);
+      doc.setTextColor(255, 255, 255);
+      doc.text(this.dataBr(d.dataRepasse), bx + 4, by + 16.8);
+    }
+
+    // Lado direito
+    const X = LW + 14;
+    const RW = W - X - 14;
+    let y = 26;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(...T.LARANJA);
+    doc.text(d.temPart ? "FECHAMENTO DA PARCERIA" : "PRESTAÇÃO DE CONTAS", X, y, { charSpace: 1 });
+    y += 11;
+    doc.setFontSize(20);
+    doc.setTextColor(...ESCURO);
+    const nome = doc.splitTextToSize(seguro(titulo1(d.empresaSemNum || d.empresa || d.parceiro || "-")), RW).slice(0, 3);
+    doc.text(nome, X, y, { lineHeightFactor: 1.2 });
+    y += (nome.length - 1) * 8.5 + 6.5;
+    if (d.empresaCnpj) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139);
+      doc.text("CNPJ " + d.empresaCnpj, X, y);
+    }
+    y += 4;
+
+    const titulo = (txt) => {
+      y += 12;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.4);
+      doc.setTextColor(...T.VERDE);
+      doc.text(txt, X, y, { charSpace: 1 });
+      const fimTxt = X + doc.getTextWidth(txt) + txt.length * 1 + 3;
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.3);
+      doc.line(fimTxt, y - 1.1, X + RW, y - 1.1);
+      y += 6;
+    };
+
+    // Empreendimentos (cidade em cima, nome embaixo), em duas colunas
+    const obras = (d.obrasNomes || []).slice(0, 12);
+    if (obras.length) {
+      titulo("EMPREENDIMENTOS");
+      const colW = (RW - 6) / 2;
+      obras.forEach((o, i) => {
+        const partes = String(o).split(/\s+-\s+/);
+        const cidade = partes.length > 1 ? partes[0] : "";
+        const nomeObra = partes.length > 1 ? partes.slice(1).join(" - ") : String(o);
+        const cx = X + (i % 2) * (colW + 6);
+        const cy = y + Math.floor(i / 2) * 11;
+        doc.setFillColor(...T.VERDE);
+        doc.rect(cx, cy, 0.8, 8.4, "F");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(6.3);
+        doc.setTextColor(148, 163, 184);
+        if (cidade) doc.text(this.pdfTextoAjustado(doc, cidade, colW - 4), cx + 3, cy + 3, { charSpace: 0.4 });
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.6);
+        doc.setTextColor(...T.TXT);
+        doc.text(this.pdfTextoAjustado(doc, titulo1(nomeObra), colW - 4), cx + 3, cy + (cidade ? 7.2 : 5.2));
+      });
+      y += Math.ceil(obras.length / 2) * 11 - 3;
+    }
+
+    // Total de lotes (e a divisão da parceria, quando houver)
+    const lotes = d.est && d.est.tot ? Number(d.est.tot.total) || 0 : 0;
+    if (lotes) {
+      titulo("TOTAL DE LOTES");
+      y += 7;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(30);
+      doc.setTextColor(...T.VERDE);
+      const n = lotes.toLocaleString("pt-BR");
+      doc.text(n, X, y);
+      const nw = doc.getTextWidth(n);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139);
+      doc.text("unidades na parceria", X + nw + 3, y);
+      y += 1;
+    }
+    if (d.temPart && d.terrPct > 0) {
+      y += 6;
+      doc.setFontSize(8.4);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`Participação: parceiro ${fmtPctCurto(d.terrPct)}% · empreendedor ${fmtPctCurto(100 - d.terrPct)}%`, X, y);
+    }
+    if (d.creditorInfo) {
+      titulo("TERRENISTA / CREDOR");
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(...T.TXT);
+      doc.text(this.pdfTextoAjustado(doc, titulo1(d.creditorInfo.nome) + (d.creditorInfo.doc ? " · " + d.creditorInfo.doc : ""), RW), X, y);
+      y += 1;
+    }
+
+    // Quadro societário com anel de percentual por sócio
+    const socios = d.sociosInfo || [];
+    if (socios.length) {
+      titulo("QUADRO SOCIETÁRIO");
+      const limite = H - 30;
+      const passo = Math.max(8, Math.min(13, (limite - y) / socios.length));
+      const r = Math.min(5.6, passo * 0.43);
+      socios.forEach((s, i) => {
+        const cy = y + i * passo + passo / 2 - 1;
+        if (cy + r > limite + 4) return;
+        this.pdfAnelPercentual(doc, T, X + r, cy, r, s.pct, fmtPctCurto(s.pct) + "%");
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.8);
+        doc.setTextColor(...T.TXT);
+        doc.text(this.pdfTextoAjustado(doc, titulo1(s.nome), RW - 2 * r - 6), X + 2 * r + 5, cy + 1.2);
+        if (i < socios.length - 1) {
+          doc.setDrawColor(241, 245, 249);
+          doc.setLineWidth(0.3);
+          doc.line(X, cy + passo / 2, X + RW, cy + passo / 2);
+        }
+      });
+    }
+
+    // Rodapé da capa
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.4);
+    doc.setTextColor(148, 163, 184);
+    doc.text("Moura Leite · Relatório de fechamento mensal", X, H - 14);
+    doc.text("Emitido em " + d.hojeBr, X + RW, H - 14, { align: "right" });
+
+    doc.movePage(pagCapa, 1);
   },
 
   pdfSecao(doc, T, num, titulo, y) {
@@ -4955,69 +5237,47 @@ const PrestacaoContasApp = {
       return out;
     };
 
+    // Agrupa em dois níveis: primeiro o grupo (centro de custo nas receitas, grupo da DFC nas despesas),
+    // com total e quantidade; dentro dele os planos financeiros e, em cada plano, os lançamentos. Do maior para o menor.
+    const linhasPorGrupoEPlano = (lista, nCols, linhaDe, chaveDe, rotulo, semGrupo) => {
+      const centros = new Map();
+      lista.forEach((r) => {
+        const v = chaveDe(r);
+        const chave = String(v && v !== "-" ? v : semGrupo).trim() || semGrupo;
+        if (!centros.has(chave)) centros.set(chave, { nome: chave, total: 0, itens: [] });
+        const c = centros.get(chave);
+        c.total += Number(r.valor) || 0;
+        c.itens.push(r);
+      });
+      const estiloCentro = { fontStyle: "bold", fillColor: [214, 234, 223], textColor: T.VERDE, fontSize: 7.4 };
+      const out = [];
+      Array.from(centros.values())
+        .sort((a, b) => Math.abs(b.total) - Math.abs(a.total) || a.nome.localeCompare(b.nome, "pt-BR"))
+        .forEach((c) => {
+          const qtdTxt = c.itens.length === 1 ? "1 lançamento" : c.itens.length + " lançamentos";
+          out.push([
+            { content: rotulo + this.pdfTextoSeguro(c.nome) + "  ·  " + qtdTxt, colSpan: nCols - 1, styles: Object.assign({ halign: "left" }, estiloCentro) },
+            { content: brl(c.total), styles: Object.assign({ halign: "right" }, estiloCentro) }
+          ]);
+          linhasPorPlano(c.itens, nCols, linhaDe).forEach((ln) => {
+            if (Array.isArray(ln) && ln[0] && typeof ln[0] === "object" && ln[0].colSpan) {
+              ln[0] = Object.assign({}, ln[0], { content: "   " + ln[0].content });
+            }
+            out.push(ln);
+          });
+        });
+      return out;
+    };
     const cx = d.caixa;
     const cm = d.com;
     const et = d.est.tot;
     const ct = d.cart;
 
-    // ---- Página 1: Capa Executiva (01 Identificação + 02 Resumo Executivo + Gráfico 12m) ----
+    // ---- Página 1 (depois da capa): 02 Resumo do Período ----
     const TIT_P1 = "Prestação de Contas · " + (d.empresaSemNum || d.parceiroCurto || d.empresa);
     cab(TIT_P1);
     let y1 = 28;
-    secao(1, d.temPart ? "Identificação da parceria" : "Identificação do empreendimento", y1);
-    // Coluna da esquerda: empresa, empreendimentos (um por linha), terrenista e quadro societário.
-    // Coluna da direita: datas e números. A última célula da coluna mais curta ocupa as linhas que sobram.
-    const esq = [
-      ["Empresa", d.empresaSemNum + (d.empresaCnpj ? " · CNPJ " + d.empresaCnpj : "")],
-      ["Empreendimento(s)", d.obrasNomes.join("\n") || "-"]
-    ];
-    if (d.creditorInfo) {
-      esq.push(["Terrenista / Credor", d.creditorInfo.nome + (d.creditorInfo.doc ? " · " + d.creditorInfo.doc : "")]);
-    }
-    if (d.sociosInfo.length) {
-      esq.push(["Quadro societário", d.sociosInfo.map((s) => `${s.nome}  ${fmtPctCurto(s.pct)}%`).join("\n")]);
-    }
-    const dir = [
-      ["Competência", d.per.label],
-      ["Período apurado", `${this.dataBr(d.per.start)} a ${this.dataBr(d.per.end)}`],
-      ["Total de lotes", et.total ? `${et.total.toLocaleString("pt-BR")} unidade(s)` : "-"]
-    ];
-    if (d.temPart && d.terrPct > 0) {
-      dir.push(["Participação", `Parceiro ${fmtPctCurto(d.terrPct)}% · Empreendedor ${fmtPctCurto(100 - d.terrPct)}%`]);
-    }
-    if (d.sociosInfo.length || d.dataRepasse) {
-      // Data do repasse em destaque (fundo creme, texto laranja e em negrito)
-      const realce = d.dataRepasse ? { fillColor: T.CREME, textColor: T.LARANJA } : {};
-      dir.push([
-        { content: "Data do repasse", styles: realce },
-        { content: d.dataRepasse ? this.dataBr(d.dataRepasse) : "-", styles: d.dataRepasse ? Object.assign({ fontStyle: "bold", fontSize: 8.6 }, realce) : {} }
-      ]);
-    }
-    const nLinhas = Math.max(esq.length, dir.length);
-    const celulas = (lista, i) => {
-      if (i >= lista.length) return [];
-      const sobra = i === lista.length - 1 ? nLinhas - i : 1;
-      return sobra > 1
-        ? lista[i].map((v) => (v && typeof v === "object" ? Object.assign({}, v, { rowSpan: sobra }) : { content: v, rowSpan: sobra }))
-        : lista[i];
-    };
-    const idLinhas = [];
-    for (let i = 0; i < nLinhas; i++) idLinhas.push(celulas(esq, i).concat(celulas(dir, i)));
-    doc.autoTable(tabelaOpts(TIT_P1, {
-      startY: y1 + 4.5,
-      theme: "grid",
-      styles: { font: "helvetica", fontSize: 7.0, cellPadding: 1.15, textColor: T.TXT, halign: "left", valign: "middle", lineColor: T.BORDA, lineWidth: 0.2 },
-      alternateRowStyles: { fillColor: [255, 255, 255] },
-      body: idLinhas,
-      columnStyles: {
-        0: { cellWidth: 34, fontStyle: "bold", fillColor: T.FUNDO, textColor: T.VERDE },
-        1: { cellWidth: 112 },
-        2: { cellWidth: 34, fontStyle: "bold", fillColor: T.FUNDO, textColor: T.VERDE },
-        3: { cellWidth: 93 }
-      },
-      showHead: "never"
-    }));
-    y1 = ((doc.lastAutoTable && doc.lastAutoTable.finalY) || y1 + 18) + 11;
+    // 01 Identificação: vai para a capa (pdfDesenharCapa), primeira página do arquivo.
 
     secao(2, "Resumo do Período", y1);
     const yCards = y1 + 4.5;
@@ -5213,13 +5473,13 @@ const PrestacaoContasApp = {
         startY: y3 + 2,
         styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.15, textColor: T.TXT, halign: "right", valign: "middle" },
         head: [["Data", "Cliente / Pagador", "Título", "Histórico / Documento", "Valor (R$)"]],
-        body: linhasPorPlano(listaRec, 5, (r) => [
+        body: linhasPorGrupoEPlano(listaRec, 5, (r) => [
           r.data ? this.dataBr(r.data) : "-",
           this.pdfTextoSeguro(r.pessoa || "-"),
           this.pdfTextoSeguro(r.titulo),
           this.pdfTextoSeguro(r.historico),
           brl(r.valor)
-        ]),
+        ], (r) => r.obraNome, "Centro de custo: ", "Sem centro de custo"),
         foot: [[{ content: "Total do período", colSpan: 4, styles: { halign: "left" } }, brl(cx.entrada)]],
         columnStyles: {
           0: { halign: "center", cellWidth: 20 },
@@ -5267,13 +5527,13 @@ const PrestacaoContasApp = {
       styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.15, textColor: T.TXT, halign: "right", valign: "middle" },
       head: [["Data", "Credor", "Documento", "Empreendimento", "Valor (R$)"]],
       body: listaDesp.length
-        ? linhasPorPlano(listaDesp, 5, (r) => [
+        ? linhasPorGrupoEPlano(listaDesp, 5, (r) => [
           r.data ? this.dataBr(r.data) : "-",
           this.pdfTextoSeguro(r.pessoa || r.historico || "-"),
           this.pdfTextoSeguro(r.documento),
           this.pdfTextoSeguro(r.obraNome),
           brl(r.valor)
-        ])
+        ], (r) => r.grupoDfc, "", "Outras despesas")
         : [["-", "Nenhuma saída lançada neste recorte.", "-", "-", "0,00"]],
       foot: [[{ content: "Total das despesas", colSpan: 3, styles: { halign: "left" } }, cx.despesasDet.length > LIM_DESP ? `${LIM_DESP} maiores de ${cx.despesasDet.length}` : "", brl(cx.saida)]],
       columnStyles: {
@@ -5606,6 +5866,10 @@ const PrestacaoContasApp = {
       doc.text("Documento confidencial · uso exclusivo dos parceiros do empreendimento · Fonte: Integra (Sienge).", T.M, T.H - 5);
       doc.text(`Emitido em ${d.hojeBr}  |  Página ${p} de ${totalPaginas}`, T.W - T.M, T.H - 5, { align: "right" });
     }
+
+    // Capa (01 Identificação) em retrato, desenhada por último e movida para a primeira página:
+    // assim o rodapé e a numeração acima ficam só nas páginas do relatório.
+    await this.pdfDesenharCapa(doc, T, d, fmtPctCurto);
 
     const slug = String(d.empresaSemNum || d.parceiroCurto || this.companyId || "parceria")
       .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
