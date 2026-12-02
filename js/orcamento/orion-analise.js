@@ -69,15 +69,17 @@ const OrionAnaliseApp = {
   set(campo, v) { this[campo] = v; if (["ano"].indexOf(campo) >= 0) { this.versao = ""; this.corte = null; } if (campo === "diretoria") this.dept = "TODOS"; if (campo === "tipo") { this.versao = ""; this.grupo = ""; this.grupos = []; this.cc = ""; } if (["tipo", "ano", "dept", "diretoria", "versao", "base", "corte"].indexOf(campo) >= 0) this.limpar(); else this.render(); },
   alternarSerie(k) { this.series[k] = !this.series[k]; this.render(); },
   alternar(id) { this.abertos[id] = !this.abertos[id]; this.render(); },
-  /** Expandir / Recolher de uma tabela só: qual = "empresa" (Por empresa) ou "empreendimento" (Por empreendimento). */
+  /** Expandir / Recolher de uma tabela só: qual = "produto" (Por produto) ou "centro" (Por centro de custo); as duas usam ids "E|". */
   expandir(abrir, qual) {
-    const daTabela = (id) => (qual === "empreendimento" ? String(id).indexOf("E|") === 0 : String(id).indexOf("E|") !== 0);
-    Object.keys(this.abertos).forEach((k) => { if (!qual || daTabela(k)) delete this.abertos[k]; });
-    if (abrir && this.dados) {
+    const m = this.dados ? this.montar() : null;
+    const lista = m ? (qual === "produto" ? m.produtos : qual === "centro" ? m.centros : (m.empreendimentos || []).concat(m.empresas)) || [] : [];
+    const ids = new Set();
+    const junta = (l) => l.forEach((x) => { ids.add(x.id); junta(x.filhos || []); });
+    junta(lista);
+    Object.keys(this.abertos).forEach((k) => { if (!qual || ids.has(k)) delete this.abertos[k]; });
+    if (abrir && m) {
       const marca = (l) => l.forEach((x) => { if (x.filhos && x.filhos.length) { this.abertos[x.id] = true; marca(x.filhos); } });
-      const m = this.montar();
-      if (!qual || qual === "empresa") marca(m.empresas);
-      if (!qual || qual === "empreendimento") marca(m.empreendimentos || []);
+      marca(lista);
     }
     this.render();
   },
@@ -166,8 +168,21 @@ const OrionAnaliseApp = {
       n_fc: nfc, ref: refL, n_real: al, corte: d.corte, sinal: d.tipo === "RECEITAS" ? 1 : -1, manterGrupo, mostrarSemGrupo: true,
       grupoDe: (p) => { const gid = R.grupoDe(p); if (!gid) return null; const g = grupos[gid] || {}; return { id: gid, nome: g.name || g.nome || gid, codigo: g.code || g.codigo || "" }; },
       nomeCc: (cc) => this.nomeCc(cc),
+      ehProduto: (cc) => /loteamento/i.test(this.tipoCc(cc)),
       empresaDe: (cc) => { const id = mapa[cc] || "_sem"; return { id, nome: id === "_sem" ? "SEM EMPRESA NO CADASTRO" : String(F.nomeEmpresa(id) || "Empresa " + id).toUpperCase(), fator: this.fatorMldu(id) }; }
     });
+  },
+
+  /** Tipo do centro de custo no cadastro de Centros de Custo do Integra (Loteamento Aberto, Loteamento Fechado, Corporativo…). */
+  tipoCc(cc) {
+    const k = String(cc || "").replace(/\D/g, "");
+    try {
+      if (typeof window.nexCcConfig === "function") { const c = window.nexCcConfig(k, ""); if (c && c.tipo_cc) return String(c.tipo_cc); }
+      const mem = window.CentrosCustoState && CentrosCustoState.customFields;
+      if (mem && mem[k] && mem[k].tipo_cc) return String(mem[k].tipo_cc);
+      const map = JSON.parse(localStorage.getItem("crm_centros_custo_custom") || "{}") || {};
+      return String((map[k] || {}).tipo_cc || "");
+    } catch (e) { return ""; }
   },
 
   /** Nome do centro de custo: cadastro de Departamentos do Órion ou cadastro de Centros de Custo do Integra. */
@@ -243,14 +258,27 @@ const OrionAnaliseApp = {
         <span style="margin-left:10px;font-size:0.7rem;color:#64748b">SÉRIES</span>${btnS("n", this.ano + " cheio")}${btnS("ref", refT + " cheio")}${btnS("n_mldu", this.ano + " MLDU")}${btnS("ref_mldu", refT + " MLDU")}</div>`;
     const tit = (titulo, sub, qual) => `<div class="oan-nav" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 0 6px"><b>${titulo}</b><span style="font-size:0.7rem;color:#64748b">${sub}</span>
         <span style="margin-left:auto"></span>${qual ? `<button type="button" class="btn btn-secondary" style="height:28px;font-size:0.7rem" onclick="OrionAnaliseApp.expandir(true, '${qual}')">Expandir</button><button type="button" class="btn btn-secondary" style="height:28px;font-size:0.7rem" onclick="OrionAnaliseApp.expandir(false, '${qual}')">Recolher</button>` : ""}</div>`;
-    const tabela = (itens, cab, soRaiz) => `<div class="cc-scroll" style="max-height:68vh"><table class="cc-table oan-tab or-larga">
+    const tabela = (itens, cab, soRaiz, total) => `<div class="cc-scroll" style="max-height:68vh"><table class="cc-table oan-tab or-larga">
         <thead><tr><th rowspan="2" style="position:sticky;left:0;z-index:3;min-width:300px">${cab}</th>${cab1}</tr><tr>${cab2}</tr></thead>
         <tbody>${itens.map((e) => linha(e, 0, soRaiz)).join("") || `<tr><td colspan="99" style="text-align:center;padding:30px">Sem ${d.tipo === "RECEITAS" ? "receitas" : "despesas"} para os filtros.</td></tr>`}
-          <tr class="oan-total"><td style="position:sticky;left:0;background:#105436">TOTAL</td>${celulas(a.total)}</tr></tbody></table></div>`;
+          <tr class="oan-total"><td style="position:sticky;left:0;background:#105436">TOTAL</td>${celulas(total || a.total)}</tr></tbody></table></div>`;
     // Por empresa: só o total de cada empresa (o detalhe por grupo e plano fica na tabela Por empreendimento)
     return exib + tit("Por empresa", "total de cada empresa", "") + tabela(a.empresas, "EMPRESA", true)
-      + tit("Por empreendimento", "EMPREENDIMENTO › GRUPO › PLANO · mesmo total da tabela acima", "empreendimento")
-      + tabela(a.empreendimentos || [], "EMPREENDIMENTO / GRUPO");
+      + tit("Por produto", "centros de custo do tipo Loteamento no cadastro de Centros de Custo · PRODUTO › GRUPO › PLANO", "produto")
+      + tabela(a.produtos || [], "PRODUTO / GRUPO", false, a.total_produtos)
+      + tit("Por centro de custo", "demais centros de custo (Corporativo, Sócios, Frota…) · CENTRO › GRUPO › PLANO", "centro")
+      + tabela(a.centros || [], "CENTRO DE CUSTO / GRUPO", false, a.total_centros)
+      + this.htmlConferencia(a);
+  },
+
+  /** Produto + centro de custo = total de cada empresa (ano inteiro), para o usuário ver que nada ficou de fora. */
+  htmlConferencia(a) {
+    const l = a.conferencia || [];
+    if (!l.length) return "";
+    const ruins = l.filter((x) => !x.ok);
+    const lin = (x) => `<tr><td>${this.esc(x.nome)}</td><td class="is-right">${this.R$(x.produto_n)}</td><td class="is-right">${this.R$(x.centro_n)}</td><td class="is-right"><b>${this.R$(x.produto_n + x.centro_n)}</b></td><td class="is-right">${this.R$(x.empresa_n)}</td><td class="is-center">${x.ok ? "✓" : "✗"}</td></tr>`;
+    return `<details style="margin:12px 0 4px"><summary style="cursor:pointer;font-size:0.78rem;color:${ruins.length ? "#b91c1c" : "#105436"};font-weight:700">${ruins.length ? `Conferência: ${ruins.length} empresa(s) sem bater — abrir` : "Conferência: produto + centro de custo = total de cada empresa ✓ (abrir)"}</summary>
+      <div class="cc-scroll" style="margin-top:6px"><table class="cc-table" style="font-size:0.78rem"><thead><tr><th>Empresa</th><th class="is-right">Por produto (${this.esc(this.ano)} FY)</th><th class="is-right">Por centro de custo</th><th class="is-right">Soma</th><th class="is-right">Por empresa</th><th class="is-center">Bate</th></tr></thead><tbody>${l.map(lin).join("")}</tbody></table></div></details>`;
   },
 
   render() {

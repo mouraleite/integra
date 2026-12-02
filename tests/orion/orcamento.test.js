@@ -457,3 +457,24 @@ test("vendas: IPCA em cascata e Excel de vendas com as regras do Órion", () => 
   const ruim = C.validarPlanilhaVendas([["produto", "plano_venda", "mes", "numero_vendas", "ticket_medio", "vgv"], ["10100", "Neutro - ABERTO", 13, 1, 1, 1], ["99", "X", 1, -1, 1, 1], ["10100", "Neutro - ABERTO", 1, 1, 1, 1], ["10100", "Neutro - ABERTO", 1, 2, 1, 1]], { ccs, planosVenda });
   assert.deepStrictEqual(ruim.erros.map((e) => [e.linha, e.codigo]), [[2, "V05"], [3, "V02"], [3, "V03"], [3, "V06"], [5, "V07"]]);
 });
+
+test("análise de orçamento: por produto (Loteamento) + por centro de custo = total de cada empresa", () => {
+  const C = require("../../js/orcamento/orion-orcamento-calc.js");
+  const m = (v) => new Array(12).fill(v);
+  const r = C.analiseOrcamentoAnual({
+    n_fc: [{ cc: "100", cc_nome: "Loteamento A", plano: "2001", m: m(1000) }, { cc: "900", cc_nome: "Corporativo", plano: "2001", m: m(300) }, { cc: "200", cc_nome: "Loteamento B", plano: "2002", m: m(50) }],
+    ref: [{ cc: "100", plano: "2001", m: m(1500) }, { cc: "900", plano: "2001", m: m(200) }],
+    n_real: [], corte: 0,
+    grupoDe: () => ({ id: "g_05", codigo: "05.03", nome: "ADMINISTRATIVAS" }),
+    empresaDe: (cc) => (cc === "200" ? { id: "7", nome: "OUTRA SPE", fator: 1 } : { id: "6", nome: "ARAÇARI SPE", fator: 0.4 }),
+    ehProduto: (cc) => cc !== "900"
+  });
+  assert.deepStrictEqual(r.produtos.map((x) => x.codigo), ["100", "200"]);
+  assert.deepStrictEqual(r.centros.map((x) => x.codigo), ["900"]);
+  assert.strictEqual(r.total_produtos.per.fy.n + r.total_centros.per.fy.n, r.total.per.fy.n);
+  assert.ok(r.conferencia.every((x) => x.ok));
+  const ar = r.conferencia.find((x) => x.id === "6");
+  assert.strictEqual(ar.produto_n, 12000);
+  assert.strictEqual(ar.centro_n, 3600);
+  assert.strictEqual(ar.empresa_n, 15600);
+});
