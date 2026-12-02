@@ -4528,6 +4528,34 @@ const PrestacaoContasApp = {
       };
       return o;
     };
+    // Linhas de uma tabela de lançamentos agrupada por plano financeiro: primeiro a linha do plano
+    // (nome, quantidade e total), depois os lançamentos dele por data. Planos do maior para o menor valor.
+    const linhasPorPlano = (lista, nCols, linhaDe) => {
+      const grupos = new Map();
+      lista.forEach((r) => {
+        const chave = String(r.plano || "Sem plano financeiro").trim() || "Sem plano financeiro";
+        if (!grupos.has(chave)) grupos.set(chave, { nome: chave, total: 0, itens: [] });
+        const g = grupos.get(chave);
+        g.total += Number(r.valor) || 0;
+        g.itens.push(r);
+      });
+      const estiloPlano = { fontStyle: "bold", fillColor: T.VERDE_SUAVE, textColor: T.VERDE };
+      const out = [];
+      Array.from(grupos.values())
+        .sort((a, b) => Math.abs(b.total) - Math.abs(a.total) || a.nome.localeCompare(b.nome, "pt-BR"))
+        .forEach((g) => {
+          const qtdTxt = g.itens.length === 1 ? "1 lançamento" : g.itens.length + " lançamentos";
+          out.push([
+            { content: this.pdfTextoSeguro(g.nome) + "  ·  " + qtdTxt, colSpan: nCols - 1, styles: Object.assign({ halign: "left" }, estiloPlano) },
+            { content: brl(g.total), styles: Object.assign({ halign: "right" }, estiloPlano) }
+          ]);
+          g.itens
+            .slice()
+            .sort((a, b) => String(a.data || "").localeCompare(String(b.data || "")) || Math.abs(b.valor) - Math.abs(a.valor))
+            .forEach((r) => out.push(linhaDe(r)));
+        });
+      return out;
+    };
 
     const cx = d.caixa;
     const cm = d.com;
@@ -4739,7 +4767,7 @@ const PrestacaoContasApp = {
       y3 = 28;
     }
     secao(4, "Receitas recebidas no período", y3);
-    const bodyEntPlan = cx.entradasPlanos.map((p) => [
+    const bodyEntPlan = cx.entradasPlanos.slice().sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)).map((p) => [
       (p.codigo && p.codigo !== "—" ? p.codigo + "  " : "") + p.nome,
       String(p.qtd),
       brl(p.valor),
@@ -4769,23 +4797,21 @@ const PrestacaoContasApp = {
       doc.autoTable(tabelaOpts(TIT_P3, {
         startY: y3 + 2,
         styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.15, textColor: T.TXT, halign: "right", valign: "middle" },
-        head: [["Data", "Cliente / Pagador", "Título", "Plano financeiro", "Histórico / Documento", "Valor (R$)"]],
-        body: listaRec.map((r) => [
+        head: [["Data", "Cliente / Pagador", "Título", "Histórico / Documento", "Valor (R$)"]],
+        body: linhasPorPlano(listaRec, 5, (r) => [
           r.data ? this.dataBr(r.data) : "-",
           this.pdfTextoSeguro(r.pessoa || "-"),
           this.pdfTextoSeguro(r.titulo),
-          this.pdfTextoSeguro(r.plano),
           this.pdfTextoSeguro(r.historico),
           brl(r.valor)
         ]),
-        foot: [[{ content: "Total do período", colSpan: 5, styles: { halign: "left" } }, brl(cx.entrada)]],
+        foot: [[{ content: "Total do período", colSpan: 4, styles: { halign: "left" } }, brl(cx.entrada)]],
         columnStyles: {
           0: { halign: "center", cellWidth: 20 },
-          1: { halign: "left", cellWidth: 68 },
-          2: { halign: "left", cellWidth: 30 },
-          3: { halign: "left", cellWidth: 62 },
-          4: { halign: "left", cellWidth: 63 },
-          5: { cellWidth: 30, fontStyle: "bold" }
+          1: { halign: "left", cellWidth: 95 },
+          2: { halign: "left", cellWidth: 40 },
+          3: { halign: "left", cellWidth: 88 },
+          4: { cellWidth: 30 }
         }
       }));
       y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y3 + 20;
@@ -4800,32 +4826,30 @@ const PrestacaoContasApp = {
     doc.autoTable(tabelaOpts(TIT_P3, {
       startY: y3 + 3,
       styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.15, textColor: T.TXT, halign: "right", valign: "middle" },
-      head: [["Data", "Descrição / Plano financeiro", "Credor", "Documento", "Empreendimento", "Valor (R$)"]],
+      head: [["Data", "Credor", "Documento", "Empreendimento", "Valor (R$)"]],
       body: listaDesp.length
-        ? listaDesp.map((r) => [
+        ? linhasPorPlano(listaDesp, 5, (r) => [
           r.data ? this.dataBr(r.data) : "-",
-          this.pdfTextoSeguro(r.plano),
           this.pdfTextoSeguro(r.pessoa || r.historico || "-"),
           this.pdfTextoSeguro(r.documento),
           this.pdfTextoSeguro(r.obraNome),
           brl(r.valor)
         ])
-        : [["-", "Nenhuma saída lançada neste recorte.", "-", "-", "-", "0,00"]],
-      foot: [[{ content: "Total das despesas", colSpan: 4, styles: { halign: "left" } }, cx.despesasDet.length > LIM_DESP ? `${LIM_DESP} maiores de ${cx.despesasDet.length}` : "", brl(cx.saida)]],
+        : [["-", "Nenhuma saída lançada neste recorte.", "-", "-", "0,00"]],
+      foot: [[{ content: "Total das despesas", colSpan: 3, styles: { halign: "left" } }, cx.despesasDet.length > LIM_DESP ? `${LIM_DESP} maiores de ${cx.despesasDet.length}` : "", brl(cx.saida)]],
       columnStyles: {
         0: { halign: "center", cellWidth: 20 },
-        1: { halign: "left", cellWidth: 72 },
-        2: { halign: "left", cellWidth: 56 },
-        3: { halign: "left", cellWidth: 30 },
-        4: { halign: "left", cellWidth: 65 },
-        5: { cellWidth: 30, fontStyle: "bold" }
+        1: { halign: "left", cellWidth: 95 },
+        2: { halign: "left", cellWidth: 40 },
+        3: { halign: "left", cellWidth: 88 },
+        4: { cellWidth: 30 }
       }
     }));
     y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y3 + 20;
 
     y3 = espaco(y3, 28, TIT_P3);
     subtituloSecao("Composição das despesas por plano financeiro", y3);
-    const linhasPlano = cx.planos.map((p) => [
+    const linhasPlano = cx.planos.slice().sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)).map((p) => [
       (p.codigo && p.codigo !== "—" ? p.codigo + "  " : "") + p.nome,
       String(p.qtd),
       brl(p.valor),
