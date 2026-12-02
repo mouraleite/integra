@@ -184,6 +184,28 @@
       const anosT = anos.map((y) => { const v = porAnoV[y] || 0, a = porAnoA[y] || 0; acV += v; acA += a; return `<tr><td style="font-weight:700">${y}</td><td class="is-right">${N0(v)}</td><td class="is-right">${N0(a)}</td><td class="is-right" style="${a - v < -0.5 ? "color:#b91c1c" : ""}">${N0(a - v)}</td><td class="is-right">${N0(acV)}</td><td class="is-right">${N0(acA)}</td></tr>`; }).join("");
       const ind = prev.ind || {}, d = ac.det;
       const P = (v) => (v == null || isNaN(v) ? "n/d" : this.P(v));
+      // indicadores lado a lado (os mesmos do topo do empreendimento); a diferença em pontos percentuais, R$ ou meses
+      const fN = (v) => (v == null || isNaN(v) ? null : Number(v));
+      const rentV = Math.abs(prev.cat.receita || 0) > 0.5 ? (prev.cat.lucro / prev.cat.receita) * 100 : null;
+      const indL = [
+        ["TIR mensal", ind.tir_am, d.tir_mensal, "%", 1], ["TIR anual", ind.tir_aa, d.tir_anual, "%", 1],
+        ["MTIR mensal", ind.mtir_am, d.mtir_mensal, "%", 1], ["MTIR anual", ind.mtir_aa, d.mtir_anual, "%", 1],
+        ["Rentabilidade do investimento (lucro / receita)", rentV, d.rent_inv, "%", 1],
+        ["Exposição máxima de caixa", ind.exposicao_maxima, d.exposicao_maxima, "R$", 1],
+        ["Período de exposição (meses)", ind.periodo_exposicao, d.periodo_exposicao, "m", -1],
+        ["Payback (mês do fluxo)", ind.payback, d.payback, "m", -1],
+        ["Vida (meses)", ind.vida, d.vida, "m", 0],
+        ["Exposição de caixa / VGV", ind.expo_vgv, d.exposicao_caixa_vgv, "%", -1]
+      ];
+      const fmtI = (v, u) => (v == null ? "n/d" : u === "%" ? this.P(v) : u === "R$" ? R(v) : Math.round(v).toLocaleString("pt-BR"));
+      const difI = (v, a, u) => { if (v == null || a == null) return "—"; const x = a - v; return u === "%" ? (x >= 0 ? "+" : "") + x.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " p.p." : u === "R$" ? R(x) : (x > 0 ? "+" : "") + Math.round(x).toLocaleString("pt-BR"); };
+      const indT = indL.map(([nome, v0, a0, u, bom]) => {
+        const v = fN(v0), a = fN(a0);
+        const pior = v != null && a != null && bom !== 0 && (bom > 0 ? a < v - 1e-9 : a > v + 1e-9);
+        const melhor = v != null && a != null && bom !== 0 && (bom > 0 ? a > v + 1e-9 : a < v - 1e-9);
+        const cor = pior ? "#ef4444" : melhor ? "#10b981" : "#cbd5e1";
+        return `<tr><td>${this.esc(nome)}</td><td class="is-right">${fmtI(v, u)}</td><td class="is-right">${fmtI(a, u)}</td><td class="is-right" style="${pior ? "color:#b91c1c" : ""}"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${cor};margin-right:6px;vertical-align:middle" title="${pior ? "Pior que a viabilidade" : melhor ? "Melhor que a viabilidade" : "Igual ou sem comparação"}"></span>${difI(v, a, u)}</td></tr>`;
+      }).join("");
       const kp = (t, v, a) => `<div style="border:1px solid #dfe9e3;border-radius:8px;padding:8px 10px;background:#fff"><div style="font-size:0.64rem;color:#64748b;font-weight:700;text-transform:uppercase">${t}</div><div style="font-size:0.85rem;font-weight:800;color:#1c2e24">${v} <span style="color:#94a3b8;font-weight:600">→</span> ${a}</div><div style="font-size:0.64rem;color:#64748b">viabilidade → acompanhamento</div></div>`;
       return `<div id="oob-vv" class="oac-card" style="overflow:visible;margin-top:16px;scroll-margin-top:16px">${titulo}
         <div style="display:flex;gap:12px;align-items:flex-start;padding:0 16px 6px">        <div style="flex:1;font-size:0.72rem;color:#6b8474">Viabilidade <b>${this.esc(doc.project_name)}</b> (aprovada${doc.versao_de ? ", cenário" : ""}) · ${this.vvFases(doc).length} fase(s) · mês 1 = ${ini ? this.esc(ini.split("-").reverse().join("/")) : "sem data (o por ano fica vazio)"} · ligada ao centro ${this.esc(doc.obra_cc)}. Acompanhamento na visão consolidada, com a projeção do estoque. Semáforo: custo acima do previsto ou receita/lucro abaixo ficam em vermelho.</div>
@@ -197,7 +219,11 @@
             <thead><tr><th>Categoria</th><th class="is-right">Viabilidade</th><th class="is-right">Acompanhamento</th><th class="is-right">Diferença</th><th class="is-right">%</th></tr></thead><tbody>${corpo}</tbody></table></div></div>
           <div><div style="font-size:0.72rem;font-weight:800;color:#105436;text-transform:uppercase;margin-bottom:4px">Fluxo de caixa por ano <span style="font-weight:600;color:#6b8474;text-transform:none">(R$)</span></div>
             <div class="cc-scroll" style="max-height:420px"><table class="cc-table" style="font-size:0.78rem"><thead><tr><th>Ano</th><th class="is-right">Viabilidade</th><th class="is-right">Acompanh.</th><th class="is-right">Diferença</th><th class="is-right">Acum. viab.</th><th class="is-right">Acum. acomp.</th></tr></thead>
-            <tbody>${anosT || `<tr><td colspan="6" style="text-align:center;padding:14px">Sem mês 1 na viabilidade.</td></tr>`}${anos.length ? `<tr class="oob-total"><td>Total</td><td class="is-right">${N0(acV)}</td><td class="is-right">${N0(acA)}</td><td class="is-right">${N0(acA - acV)}</td><td></td><td></td></tr>` : ""}</tbody></table></div></div></div></div>`;
+            <tbody>${anosT || `<tr><td colspan="6" style="text-align:center;padding:14px">Sem mês 1 na viabilidade.</td></tr>`}${anos.length ? `<tr class="oob-total"><td>Total</td><td class="is-right">${N0(acV)}</td><td class="is-right">${N0(acA)}</td><td class="is-right">${N0(acA - acV)}</td><td></td><td></td></tr>` : ""}</tbody></table></div></div></div>
+        <div style="padding:0 16px 16px"><div style="font-size:0.72rem;font-weight:800;color:#105436;text-transform:uppercase;margin-bottom:4px">Indicadores <span style="font-weight:600;color:#6b8474;text-transform:none">(viabilidade aprovada × acompanhamento consolidado com projeção; verde melhor, vermelho pior que a viabilidade)</span></div>
+          <div class="cc-scroll"><table class="cc-table" style="font-size:0.78rem"><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:160px"></colgroup>
+          <thead><tr><th>Indicador</th><th class="is-right">Viabilidade</th><th class="is-right">Acompanhamento</th><th class="is-right">Diferença</th></tr></thead><tbody>${indT}</tbody></table></div>
+          <div style="font-size:0.68rem;color:#6b8474;margin-top:4px">Payback, período de exposição e vida contam meses a partir do mês 1 de cada fluxo (viabilidade: mês 1 = ${ini ? this.esc(ini.split("-").reverse().join("/")) : "sem data"}; acompanhamento: primeiro mês com movimento — realizado, em aberto ou projeção).</div></div></div>`;
     }
   });
 
