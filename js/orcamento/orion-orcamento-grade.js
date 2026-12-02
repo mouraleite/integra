@@ -365,6 +365,56 @@ Object.assign(window.OrionOrcamentosApp, {
  * A gravação continua em salvarEdicao() (mesmas validações e conferência de versão). */
 Object.assign(window.OrionOrcamentosApp, {
   setAbaVendas(v) { if (this.edicao) { this.edicao.abaVendas = v; this.render(); } },
+  /** Unidades disponíveis hoje no Sienge (situação comercial D) de cada empreendimento da grade: estoque inicial do Kardex. */
+  async carregarEstoqueVendas() {
+    const e = this.edicao; if (!e || typeof window.siengeFetchWithRetry !== "function") return;
+    this.estoqueVendas = this.estoqueVendas || {};
+    const falta = [...new Set(e.grade.map((l) => String(l.cc)))].filter((cc) => this.estoqueVendas[cc] === undefined);
+    if (!falta.length) return;
+    falta.forEach((cc) => { this.estoqueVendas[cc] = null; });
+    const fila = falta.slice();
+    await Promise.all([0, 1, 2, 3].map(async () => {
+      while (fila.length) {
+        const cc = fila.shift();
+        try {
+          let n = 0;
+          for (let off = 0; off < 40000; off += 200) {
+            const r = await window.siengeFetchWithRetry("/units?enterpriseId=" + encodeURIComponent(cc) + "&additionalData=NONE&limit=200&offset=" + off);
+            const l = (r && r.results) || [];
+            n += l.filter((u) => String(u.commercialStock || "").toUpperCase() === "D").length;
+            if (l.length < 200) break;
+          }
+          this.estoqueVendas[cc] = n;
+        } catch (err) { this.estoqueVendas[cc] = "erro"; }
+      }
+    }));
+    if (this.edicao && ["kardex", "vendas", undefined].indexOf(this.edicao.abaVendas) >= 0) this.render();
+  },
+  /** Kardex por empreendimento: estoque inicial, vendas e distratos orçados (unidades), vendas líquidas, estoque final e VSO. */
+  kardexVendas(casa) {
+    const e = this.edicao, por = new Map();
+    e.grade.forEach((l) => {
+      if (!casa(l)) return;
+      if (!por.has(l.cc)) por.set(l.cc, { cc: l.cc, nome: l.cc_nome, v: new Array(12).fill(0), d: new Array(12).fill(0) });
+      const p = por.get(l.cc);
+      l.meses.forEach((m, i) => { const n = Math.abs(Number(m.vendas) || 0); if (l.distrato) p.d[i] += n; else p.v[i] += n; });
+    });
+    const est = this.estoqueVendas || {};
+    return [...por.values()].sort((x, y) => String(x.cc).localeCompare(String(y.cc), "pt-BR", { numeric: true })).map((p) => {
+      const e0 = est[p.cc], ok = typeof e0 === "number";
+      const ini = [], fim = [];
+      let sd = ok ? e0 : null, primeiroNeg = -1;
+      for (let m = 0; m < 12; m++) {
+        ini.push(sd);
+        if (sd != null) { sd = sd - p.v[m] + p.d[m]; if (sd < 0 && primeiroNeg < 0) primeiroNeg = m; }
+        fim.push(sd);
+      }
+      const liq = p.v.map((v, m) => v - p.d[m]);
+      let ac = 0;
+      const vsoM = liq.map((x, m) => (ini[m] > 0 ? x / ini[m] : null)), vsoA = liq.map((x) => { ac += x; return ok && e0 > 0 ? ac / e0 : null; });
+      return Object.assign(p, { e0, carregando: e0 === null || e0 === undefined, erro: e0 === "erro", ini, fim, liq, vsoM, vsoA, primeiroNeg });
+    });
+  },
   setBuscaVendas(v) {
     const e = this.edicao; if (!e) return;
     e.buscaVendas = v; this.render();
@@ -409,8 +459,32 @@ Object.assign(window.OrionOrcamentosApp, {
     const q = String(e.buscaVendas || "").trim().toLowerCase();
     const casa = (l) => (!q || `${l.cc} ${l.cc_nome} ${l.plano_venda}`.toLowerCase().indexOf(q) >= 0) && (!this.passaFiltro || this.passaFiltro(l));
     const f = (c) => C.fmtReais(c, true);
-    let corpo = "";
-    if (aba === "liquidas") {
+    let corpo = "", avisoEstoque = "";
+    const MES = C.MESES;
+    if (aba === "kardex" || aba === "vendas") {
+      const kx = this.kardexVendas(casa), neg = kx.filter((p) => p.primeiroNeg >= 0);
+      if (neg.length) avisoEstoque = `<div style="padding:8px 12px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:8px;font-size:0.8rem"><b>Sem estoque para orçar:</b> ${neg.map((p) => `${this.esc(p.cc)} ${this.esc(p.nome)} (a partir de ${MES[p.primeiroNeg]}: vendas orçadas acima do estoque disponível)`).join("; ")}. Confira na aba Kardex.</div>`;
+      if (!this.estoqueVendas || kx.some((p) => p.e0 === undefined)) setTimeout(() => this.carregarEstoqueVendas(), 0);
+      if (aba === "kardex") {
+        const pc = (v) => (v == null ? "" : (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
+        const n = (v, cls) => `<td class="is-right" style="${cls || ""}">${v == null ? "" : v.toLocaleString("pt-BR")}</td>`;
+        const tot = (a) => a.reduce((s2, v) => s2 + v, 0);
+        kx.forEach((p) => {
+          const st = p.erro ? `<span style="color:#b45309">não consegui ler as unidades no Sienge</span>` : p.carregando ? `<span style="color:#64748b">lendo o estoque no Sienge…</span>` : `estoque disponível hoje: <b>${p.e0}</b>`;
+          corpo += `<tr class="og-grupo"><td>${this.esc(p.cc)} ${this.esc(p.nome)} <span style="font-weight:500;font-size:0.7rem;margin-left:6px">${st}</span></td>${MES.map(() => "<td></td>").join("")}<td></td></tr>
+            <tr><td style="padding-left:18px">Estoque inicial</td>${p.ini.map((v) => n(v, "color:#475569")).join("")}${n(p.ini[0], "color:#475569")}</tr>
+            <tr><td style="padding-left:18px">Orçamento de vendas (un.)</td>${p.v.map((v) => n(v || null)).join("")}${n(tot(p.v))}</tr>
+            <tr><td style="padding-left:18px">Orçamento de distratos (un.)</td>${p.d.map((v) => n(v || null, "color:#b91c1c")).join("")}${n(tot(p.d), "color:#b91c1c")}</tr>
+            <tr><td style="padding-left:18px;font-weight:700">Vendas líquidas (un.)</td>${p.liq.map((v) => n(v || null, "font-weight:700")).join("")}${n(tot(p.liq), "font-weight:700")}</tr>
+            <tr><td style="padding-left:18px;font-weight:700">Estoque final</td>${p.fim.map((v) => n(v, v != null && v < 0 ? "color:#b91c1c;font-weight:700;background:#fef2f2" : "font-weight:700")).join("")}${n(p.fim[11], p.fim[11] != null && p.fim[11] < 0 ? "color:#b91c1c;font-weight:700" : "font-weight:700")}</tr>
+            <tr><td style="padding-left:18px;color:#0284c7">VSO do mês</td>${p.vsoM.map((v) => `<td class="is-right" style="color:#0284c7">${pc(v)}</td>`).join("")}<td></td></tr>
+            <tr><td style="padding-left:18px;color:#0284c7">VSO acumulado</td>${p.vsoA.map((v) => `<td class="is-right" style="color:#0284c7">${pc(v)}</td>`).join("")}<td class="is-right" style="color:#0284c7">${pc(p.vsoA[11])}</td></tr>`;
+        });
+      }
+    }
+    if (aba === "kardex") {
+      /* já montado acima */
+    } else if (aba === "liquidas") {
       const por = new Map();
       e.grade.forEach((l) => { if (!casa(l)) return; if (!por.has(l.cc)) por.set(l.cc, { cc: l.cc, nome: l.cc_nome, un: new Array(12).fill(0), vgv: new Array(12).fill(0) }); const p = por.get(l.cc); l.meses.forEach((m, i) => { const n = Number(m.vendas) || 0, sg = l.distrato ? -1 : 1; p.un[i] += sg * Math.abs(n); p.vgv[i] += sg * Math.abs(n) * (Number(m.ticket) || 0); }); });
       [...por.values()].sort((x, y) => String(x.cc).localeCompare(String(y.cc), "pt-BR", { numeric: true })).forEach((p) => {
@@ -457,7 +531,9 @@ Object.assign(window.OrionOrcamentosApp, {
           <span id="og-ipca-prev" style="font-size:0.75rem;color:#92400e;padding-bottom:10px">${this.esc(this.ipcaPrevia())}</span>
           <button type="button" class="btn btn-secondary" style="height:36px" onclick="OrionOrcamentosApp.edicao.ipca=null;OrionOrcamentosApp.render()">Cancelar</button>
           <button type="button" class="btn btn-primary" style="height:36px" onclick="OrionOrcamentosApp.ipcaAplicar()">Aplicar</button></div>` : ""}
-      <div style="display:flex;gap:6px;margin-bottom:8px">${tab("vendas", "Orçamento de vendas")}${tab("distratos", "Orçamento de distratos")}${tab("liquidas", "Vendas líquidas")}</div>
+      <div style="display:flex;gap:6px;margin-bottom:8px">${tab("vendas", "Orçamento de vendas")}${tab("distratos", "Orçamento de distratos")}${tab("liquidas", "Vendas líquidas")}${tab("kardex", "Kardex")}</div>
+      ${avisoEstoque}
+      ${aba === "kardex" ? `<div style="font-size:0.72rem;color:#64748b;margin-bottom:6px">Kardex em unidades. Estoque inicial de janeiro = unidades disponíveis hoje no Sienge (as vendas dos meses que ainda faltam neste ano não estão nesta grade). Estoque final = inicial − vendas + distratos. VSO do mês = vendas líquidas ÷ estoque inicial do mês; VSO acumulado = vendas líquidas de janeiro até o mês ÷ estoque inicial de janeiro. Estoque final negativo (vermelho) = vendas orçadas acima do estoque.</div>` : ""}
       <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:0.72rem;color:#64748b">Meses na tela:
         ${C.MESES.map((m, i) => `<button type="button" class="btn ${oc[i] ? "btn-secondary" : "btn-primary"}" style="height:26px;padding:0 8px;font-size:0.68rem" onclick="OrionOrcamentosApp.alternarMesGrade(${i})">${m}</button>`).join("")}
         <button type="button" class="btn btn-secondary" style="height:26px;padding:0 8px;font-size:0.68rem" onclick="OrionOrcamentosApp.alternarMesGrade('todos')">Todos</button></div>
@@ -465,7 +541,7 @@ Object.assign(window.OrionOrcamentosApp, {
       <div style="font-size:0.72rem;color:#64748b;margin-bottom:6px">VGV = ticket médio × unidades, como no Órion. Distrato: unidades negativas. Passe o mouse num mês: → repete o valor nos meses seguintes; % aplica IPCA em cascata no ticket.${trav.length ? ` Meses travados: ${trav.map((m) => C.MESES[m - 1]).join(", ")}.` : ""}${aba === "liquidas" ? " Vendas líquidas = vendas − distratos (só leitura)." : ""}</div>
       <div class="cc-scroll" style="max-height:66vh"><table class="cc-table" id="og-grade-v" style="min-width:1440px">
         <colgroup><col style="width:300px">${C.MESES.map((m, i) => `<col class="og-cm${i}" style="width:92px">`).join("")}<col style="width:120px"></colgroup>
-        <thead><tr><th>${aba === "liquidas" ? "Empreendimento" : "Empreendimento / plano de venda"}</th>${C.MESES.map((m) => `<th class="is-right">${m}</th>`).join("")}<th class="is-right">Total</th></tr></thead>
+        <thead><tr><th>${aba === "liquidas" || aba === "kardex" ? "Empreendimento" : "Empreendimento / plano de venda"}</th>${C.MESES.map((m) => `<th class="is-right">${m}</th>`).join("")}<th class="is-right">Total</th></tr></thead>
         <tbody>${corpo || `<tr><td colspan="14" style="text-align:center;padding:30px">${aba === "distratos" ? "Sem distratos. Marque \"distrato\" e inclua acima." : "Sem linhas. Inclua acima."}</td></tr>`}</tbody>
       </table></div>`;
   }
