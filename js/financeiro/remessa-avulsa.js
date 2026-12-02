@@ -127,7 +127,9 @@ const RemessaAvulsaApp = {
     this.state.inited = true;
     this.render();
     this.carregarEmpresas();
-    this.carregarBatimento();
+    // 02/12/2026: ao entrar, já analisa no Sienge naquele instante (o mesmo do botão Analisar), em vez de mostrar o
+    // batimento das 7h e depois conferir: a lista que aparece já é a atual, sem precisar clicar em Analisar de novo.
+    if (!this.state.loading) this.analisar();
     if (!this.state.cfg) this.carregarConfig();
   },
 
