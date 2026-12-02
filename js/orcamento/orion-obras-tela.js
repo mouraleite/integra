@@ -147,7 +147,8 @@
             `<div class="ofg-f">${filtro("oob-emp", "Empreendimentos", uniq((r) => r.nome), this.filtroEmp, this.filtroEmpAberto, this.filtroEmpBusca)}</div>`,
             `<div class="ofg-f">${filtro("oob-cat", "Categorias", uniq((r) => r.categoria), this.filtroCats, this.filtroCatAberto, this.filtroCatBusca)}</div>`,
             `<div class="ofg-f">${filtro("oob-st", "Status", uniq((r) => r.status), this.filtroSts, this.filtroStAberto, this.filtroStBusca)}</div>`] }],
-            `${this.podeEditar() ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrirEditor()">Obras acompanhadas</button>` : ""}
+            `<button type="button" class="btn oac-out" title="Pedir aos administradores a atualização dos dados urbanísticos de uma viabilidade, com o arquivo novo" onclick="OrionObrasApp.urbAbrir()">Atualizar dados urbanísticos</button>
+            ${this.podeEditar() ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrirEditor()">Obras acompanhadas</button>` : ""}
             <button type="button" class="btn btn-primary" ${this.carregando ? "disabled" : ""} onclick="OrionObrasApp.atualizar()">Atualizar todos com o Sienge</button>`,
             { cls: "ofg-plano", acaoCls: "ofg-acao3", rodape: `<div class="ofg-full" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
               <span class="oac-selo" style="border:1px solid #dfe9e3;color:#4a6355" title="Mesmo recorte de caixa efetivo do orçamento: caixa e bancos do Integra (visão DFC) e contas a pagar / receber em aberto do Sienge.">Caixa realizado: <b>contas a pagar / receber</b></span>

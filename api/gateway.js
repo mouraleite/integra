@@ -37,6 +37,7 @@ const rotas = {
   // Login Microsoft -> token do Supabase. Confere o login dentro da própria rota (sempre bloqueia).
   "supabase-token": require("./_lib/supabase-token"),
   "orion-parecer": require("./_lib/orion-parecer"),
+  "orion-urbanistico-email": require("./_lib/orion-urbanistico-email"),
   // Publicar na produção: confere login + perfil ADMINISTRADOR dentro da própria rota.
   "publicar": require("./_lib/publicar"),
   // Link público da vistoria (cliente sem login): fica FORA do ROTAS_COM_LOGIN de propósito.
@@ -55,7 +56,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "remessa-avulsa-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email"
 ]);
 
 module.exports.config = {

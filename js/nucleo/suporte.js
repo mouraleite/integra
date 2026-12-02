@@ -237,7 +237,8 @@
   const TIPO_LABEL = {
     problema: "Problema",
     melhoria: "Melhoria",
-    interno: "Interno"
+    interno: "Interno",
+    urbanistico: "Atualização de dados urbanísticos"
   };
 
   let draftFiles = [];
