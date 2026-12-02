@@ -3493,8 +3493,11 @@ const PrestacaoContasApp = {
     const map = {};
     lista.forEach((b) => {
       const id = b.obra || "—";
-      const g = map[id] || (map[id] = { id, nome: b.obraNome || this.rotuloObra(id), contratos: 0, ativos: 0, recebidoMes: 0, aberto: 0, vencido: 0 });
+      const g = map[id] || (map[id] = { id, nome: b.obraNome || this.rotuloObra(id), contratos: 0, ativos: 0, recebidoMes: 0, aberto: 0, vencido: 0, adimplentes: 0, inadimplentes: 0, quitados: 0 });
       g.contratos += 1;
+      if (b.status !== "Ativo") g.quitados += 1;
+      else if ((Number(b.vencido) || 0) > 0.009) g.inadimplentes += 1;
+      else g.adimplentes += 1;
       if (b.status === "Ativo") g.ativos += 1;
       g.recebidoMes += Number(b.recebidoMes) || 0;
       g.aberto += (Number(b.aVencer) || 0) + (Number(b.vencido) || 0);
@@ -4190,6 +4193,87 @@ const PrestacaoContasApp = {
       yy += 6.5;
     });
     return y + h;
+  },
+
+  /** Roscas da situação dos contratos (adimplente / inadimplente / quitado), uma por empreendimento. */
+  pdfDesenharRoscasCarteira(doc, T, x, y, w, obras) {
+    const lista = (obras || []).filter((o) => (Number(o.contratos) || 0) > 0);
+    if (!lista.length) return y;
+    const fatias = [
+      ["Adimplentes", "adimplentes", T.VERDE2],
+      ["Inadimplentes", "inadimplentes", T.VERMELHO],
+      ["Quitados", "quitados", T.ARDOSIA]
+    ];
+    const porLinha = Math.min(3, lista.length);
+    const gap = 5;
+    const cardW = (w - gap * (porLinha - 1)) / porLinha;
+    const cardH = 40;
+    const R = 13;
+    const r = 8;
+    lista.forEach((o, i) => {
+      const cx0 = x + (i % porLinha) * (cardW + gap);
+      const cy0 = y + Math.floor(i / porLinha) * (cardH + gap);
+      doc.setDrawColor(...T.BORDA);
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(cx0, cy0, cardW, cardH, 2, 2, "FD");
+      const ccx = cx0 + 4 + R;
+      const ccy = cy0 + cardH / 2;
+      const tot = Number(o.contratos) || 0;
+      let ang = -Math.PI / 2;
+      fatias.forEach(([, k, cor]) => {
+        const q = Number(o[k]) || 0;
+        if (q <= 0) return;
+        const fim = ang + (q / tot) * Math.PI * 2;
+        doc.setFillColor(...cor);
+        // fatia como um polígono só (centro + arco), sem emendas visíveis
+        const passos = Math.max(2, Math.ceil((fim - ang) / (Math.PI / 90)));
+        const pts = [];
+        for (let j = 0; j <= passos; j++) {
+          const a1 = ang + ((fim - ang) * j) / passos;
+          pts.push([ccx + R * Math.cos(a1), ccy + R * Math.sin(a1)]);
+        }
+        const seg = [];
+        let px = ccx;
+        let py = ccy;
+        pts.forEach(([qx, qy]) => { seg.push([qx - px, qy - py]); px = qx; py = qy; });
+        doc.lines(seg, ccx, ccy, [1, 1], "F", true);
+        ang = fim;
+      });
+      doc.setFillColor(255, 255, 255);
+      doc.circle(ccx, ccy, r, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(...T.TXT);
+      doc.text(String(tot), ccx, ccy + 0.6, { align: "center" });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(5.6);
+      doc.setTextColor(...T.CINZA);
+      doc.text("contratos", ccx, ccy + 3.4, { align: "center" });
+
+      const tx = ccx + R + 5;
+      const tw = cx0 + cardW - 4 - tx;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.4);
+      doc.setTextColor(...T.VERDE);
+      const nomeLin = doc.splitTextToSize(this.pdfTextoSeguro(o.nome), tw).slice(0, 2);
+      doc.text(nomeLin, tx, cy0 + 7);
+      let ly = cy0 + 7 + nomeLin.length * 3.4 + 2.5;
+      fatias.forEach(([rot, k, cor]) => {
+        const q = Number(o[k]) || 0;
+        const pct = tot ? ((q * 100) / tot).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%" : "0,0%";
+        doc.setFillColor(...cor);
+        doc.rect(tx, ly - 2.2, 2.4, 2.4, "F");
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7);
+        doc.setTextColor(...T.TXT);
+        doc.text(rot, tx + 3.8, ly);
+        doc.setFont("helvetica", "bold");
+        doc.text(q + " (" + pct + ")", cx0 + cardW - 4, ly, { align: "right" });
+        ly += 4.6;
+      });
+    });
+    const linhas = Math.ceil(lista.length / porLinha);
+    return y + linhas * cardH + (linhas - 1) * gap;
   },
 
   pdfDesenharGraficoEstoque(doc, T, x, y, w, obras, contratos) {
@@ -5059,7 +5143,42 @@ const PrestacaoContasApp = {
     cab(TIT_P4);
     let y4 = 25;
     secao(9, "Carteira de recebíveis", y4);
-    const y4Top = y4 + 9;
+    let yRes = y4 + 9;
+    const co = d.cartObras.obras || [];
+    subtituloSecao("Resumo da carteira por empreendimento", yRes);
+    const sumCo = co.reduce((a, o) => ({
+      ct: a.ct + o.contratos,
+      at: a.at + o.ativos,
+      rec: a.rec + o.recebidoMes,
+      ab: a.ab + o.aberto,
+      ve: a.ve + o.vencido
+    }), { ct: 0, at: 0, rec: 0, ab: 0, ve: 0 });
+    const bodyCo = co.map((o) => [
+      o.nome,
+      String(o.contratos),
+      String(o.ativos),
+      brl(o.recebidoMes),
+      brl(o.aberto),
+      brl(o.vencido),
+      o.aberto > 0.5 ? pc(o.vencido, o.aberto) : "0,0%"
+    ]);
+    doc.autoTable(tabelaOpts(TIT_P4, {
+      startY: yRes + 2,
+      head: [["Empreendimento", "Contratos", "Ativos", "Recebido mês (R$)", "Em aberto (R$)", "Vencido (R$)", "Inadimplência"]],
+      body: bodyCo.length ? bodyCo : [["Nenhum título na carteira.", "0", "0", "0,00", "0,00", "0,00", "-"]],
+      foot: [["Total", String(sumCo.ct), String(sumCo.at), brl(sumCo.rec), brl(sumCo.ab), brl(sumCo.ve), sumCo.ab > 0.5 ? pc(sumCo.ve, sumCo.ab) : "0,0%"]],
+      columnStyles: { 0: { halign: "left", cellWidth: 92 } }
+    }));
+    yRes = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yRes + 20;
+
+    const obrasRosca = co.filter((o) => (Number(o.contratos) || 0) > 0);
+    if (obrasRosca.length) {
+      const linhasRosca = Math.ceil(obrasRosca.length / Math.min(3, obrasRosca.length));
+      yRes = espaco(yRes, 12 + linhasRosca * 45, TIT_P4);
+      subtituloSecao("Situação dos contratos por empreendimento", yRes);
+      yRes = this.pdfDesenharRoscasCarteira(doc, T, T.M, yRes + 3, T.W - 2 * T.M, obrasRosca);
+    }
+    const y4Top = espaco(yRes, 85, TIT_P4) + 3;
     const colEsqW = 112;
     const colDirX = T.M + colEsqW + 6;
     const colDirW = T.W - T.M - colDirX;
@@ -5115,34 +5234,6 @@ const PrestacaoContasApp = {
       body: d.situacaoCart.map((g) => [g.rotulo, String(g.contratos), brl(g.saldo), pc(g.saldo, totalSitSal)]),
       foot: [["Total", String(totalSitCt), brl(totalSitSal), totalSitSal > 0.5 ? "100,0%" : "-"]],
       columnStyles: { 0: { halign: "left", cellWidth: 135 }, 1: { cellWidth: 40 }, 2: { cellWidth: 58 }, 3: { cellWidth: 40 } }
-    }));
-    yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
-
-    yCart = espaco(yCart, 28, TIT_P4);
-    const co = d.cartObras.obras || [];
-    subtituloSecao("Resumo da carteira por empreendimento", yCart);
-    const sumCo = co.reduce((a, o) => ({
-      ct: a.ct + o.contratos,
-      at: a.at + o.ativos,
-      rec: a.rec + o.recebidoMes,
-      ab: a.ab + o.aberto,
-      ve: a.ve + o.vencido
-    }), { ct: 0, at: 0, rec: 0, ab: 0, ve: 0 });
-    const bodyCo = co.map((o) => [
-      o.nome,
-      String(o.contratos),
-      String(o.ativos),
-      brl(o.recebidoMes),
-      brl(o.aberto),
-      brl(o.vencido),
-      o.aberto > 0.5 ? pc(o.vencido, o.aberto) : "0,0%"
-    ]);
-    doc.autoTable(tabelaOpts(TIT_P4, {
-      startY: yCart + 2,
-      head: [["Empreendimento", "Contratos", "Ativos", "Recebido mês (R$)", "Em aberto (R$)", "Vencido (R$)", "Inadimplência"]],
-      body: bodyCo.length ? bodyCo : [["Nenhum título na carteira.", "0", "0", "0,00", "0,00", "0,00", "-"]],
-      foot: [["Total", String(sumCo.ct), String(sumCo.at), brl(sumCo.rec), brl(sumCo.ab), brl(sumCo.ve), sumCo.ab > 0.5 ? pc(sumCo.ve, sumCo.ab) : "0,0%"]],
-      columnStyles: { 0: { halign: "left", cellWidth: 92 } }
     }));
     yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
 
