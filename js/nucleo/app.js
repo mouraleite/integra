@@ -15117,8 +15117,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }, 1500);
 
-  // Atualizar a cada 1 hora (3600000 ms)
+  // Atualizar a cada 1 hora (3600000 ms). De madrugada (antes do batimento das 7h) não atualiza:
+  // o notebook ligado à noite montava a fila do dia à meia-noite (02/12/2026).
   setInterval(async () => {
+    if (typeof window.filaAntesDoBatimento === "function" && window.filaAntesDoBatimento()) return;
     if (getSiengeApiMode() === 'real') {
        try {
          const bills = await SiengeApiService.getDefaulters();
