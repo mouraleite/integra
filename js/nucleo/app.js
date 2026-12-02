@@ -22600,6 +22600,30 @@ window.iniciarPedidosLiberacaoReneg = function() {
     let n = 0;
     const t = setInterval(() => { n += 1; if (ligar() || n > 20) clearInterval(t); }, 1500);
   }
+  // 02/12/2026: a 1ª leitura e a pintura do botão acontecem antes do login (sem usuário, ninguém é gestor nem
+  // administrador e o botão some; a leitura pode voltar vazia pela segurança do banco). O tempo real só relê quando
+  // um pedido muda. Quando o usuário logado aparece ou troca, relê os pedidos e repinta o botão.
+  let ultimoUsuario = "";
+  const reler = async () => {
+    if (!window.DadosCobranca) return;
+    try {
+      const nuvem = await window.DadosCobranca.tabela("reneg_liberacao").listar();
+      const ids = new Set(nuvem.map((p) => p.id));
+      const locais = (window._renegPedidos || []).filter((p) => p && p.status === "pendente" && !ids.has(p.id) && Date.now() - (p.criadoEm || 0) < 120000);
+      window._renegPedidos = nuvem.concat(locais);
+      window.gravarPedidosLiberacaoLocal();
+    } catch (e) {
+      console.warn("Pedidos de liberação (releitura):", e);
+    }
+    window.pintarPedidosLiberacaoReneg();
+  };
+  setInterval(() => {
+    const u = (window.AppState && AppState.currentUser) || {};
+    const chave = String(u.email || "").toLowerCase() + "|" + ((typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) ? "a" : "");
+    if (!u.email || chave === ultimoUsuario) return;
+    ultimoUsuario = chave;
+    reler();
+  }, 2000);
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => window.iniciarPedidosLiberacaoReneg());
 else window.iniciarPedidosLiberacaoReneg();
