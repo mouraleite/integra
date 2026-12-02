@@ -5035,12 +5035,6 @@ const PrestacaoContasApp = {
     }));
     y5 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y5 + 22;
 
-    if (d.est.obras.length) {
-      const neededH = 14 + d.est.obras.length * 7.5 + 4;
-      y5 = espaco(y5, neededH, TIT_P5);
-      y5 = this.pdfDesenharGraficoEstoque(doc, T, T.M, y5, T.W - 2 * T.M, d.est.obras, d.est.contratos);
-    }
-
     if (d.est.unidades.length && d.est.unidades.length <= 120) {
       y5 = espaco(y5, 28, TIT_P5);
       subtituloSecao(`Lotes não vendidos em estoque (${d.est.unidades.length})`, y5);
