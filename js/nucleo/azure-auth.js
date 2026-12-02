@@ -132,6 +132,7 @@ function mensagemLoginMicrosoft(error) {
 
 function initializeMsal() {
   if (msalInstance) return;
+  abrirEspacoParaLogin();
   if (g_authConfig.enabled && g_authConfig.clientId && g_authConfig.tenantId && window.msal) {
     const msalConfig = {
       auth: {
@@ -238,6 +239,7 @@ async function login() {
     throw new Error("Login já em andamento. Feche o popup da Microsoft ou atualize a página.");
   }
   loginInFlight = true;
+  abrirEspacoParaLogin();
   try {
     if (g_authConfig.enabled && msalInstance) {
       if (msalReady) await msalReady;
@@ -324,9 +326,37 @@ function getIntegraTokenSync() {
   return tokenIntegra.valor && tokenIntegra.exp - Date.now() > 60 * 1000 ? tokenIntegra.valor : "";
 }
 
-/** Abre espaço no armazenamento do navegador para o MSAL gravar a sessão (com ele cheio, o login não renova). */
+/** Abre espaço no armazenamento do navegador para o MSAL gravar a sessão (com ele cheio, o login não renova).
+ *  02/12/2026: não depende do app.js (roda antes dele, na abertura e antes do login). Testa se cabem 64 KB;
+ *  se não, apaga do maior para o menor o que é cache ou cópia (tudo está na nuvem ou é refeito), nunca a sessão
+ *  da Microsoft (msal.*) nem o login do Integra. */
 function abrirEspacoParaLogin() {
-  try { if (typeof window.ensureCrmStorageRoom === "function") window.ensureCrmStorageRoom(64 * 1024); } catch (e) {}
+  const ls = window.localStorage;
+  if (!ls) return;
+  const setNativo = Storage.prototype.setItem;
+  const probe = "__integra_login_probe__";
+  const amostra = "x".repeat(64 * 1024);
+  const cabe = () => {
+    try { setNativo.call(ls, probe, amostra); ls.removeItem(probe); return true; } catch (e) { return false; }
+  };
+  if (cabe()) return;
+  const protegida = (k) => k === USER_SESSION_KEY || k === AZURE_CONFIG_KEY
+    || /msal|crm_session|crm_auth|login|crm_users$|crm_moura_rules$|crm_plano_visoes_v2$/i.test(k);
+  const lista = [];
+  try {
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i);
+      if (!k || protegida(k)) continue;
+      lista.push({ k, n: (ls.getItem(k) || "").length });
+    }
+  } catch (e) {}
+  lista.sort((a, b) => b.n - a.n);
+  let apagadas = 0;
+  for (const it of lista) {
+    try { ls.removeItem(it.k); apagadas++; } catch (e) {}
+    if (cabe()) break;
+  }
+  try { console.warn("[Integra] Armazenamento do navegador cheio: " + apagadas + " item(ns) de cache apagado(s) para o login da Microsoft funcionar."); } catch (e) {}
 }
 
 async function buscarTokenIntegra() {
