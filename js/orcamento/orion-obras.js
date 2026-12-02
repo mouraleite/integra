@@ -185,7 +185,7 @@ const OrionObrasApp = {
     if (empresas.length) for (let a = anoLer; a <= ay; a++) {
       aviso(`Centro ${cc}: realizado de ${a} (caixa e bancos)…`);
       const alocs = [];
-      for (const e of empresas) alocs.push(...(await R.buscar(a, a === ay ? am : 12, [e])).alocacoes);
+      for (const e of empresas) { const l = (await R.buscar(a, a === ay ? am : 12, [e])).alocacoes; for (let i = 0; i < l.length; i++) if (l[i].cc === String(cc)) alocs.push(l[i]); }
       alocs.forEach((x) => { if (x.cc !== String(cc)) return; real.push({ tipo: x.valor > 0 ? "INCOME" : "OUTCOME", categoria: x.nome || x.plano, plano: x.plano || "", grupo: grupos[x.gid] || "", gid: x.gid || null, mes: `${a}-${String(x.mes).padStart(2, "0")}`, valor: Math.abs(x.valor) }); });
     }
     // 3. a realizar: contas a receber e a pagar em aberto (vencidas desde 2016 + 15 anos à frente), em faixas de 5 anos
