@@ -47,7 +47,8 @@ const RemessaAvulsaApp = {
     { token: "<nmCliente>", label: "Nome do cliente" },
     { token: "<dtCobranca>", label: "Vencimento da parcela" },
     { token: "<nmEmpreend>", label: "Empreendimento" },
-    { token: "<nuUnidade>", label: "Quadra/Lote" }
+    { token: "<nuUnidade>", label: "Quadra/Lote" },
+    { token: "<nmEmpresa>", label: "Empresa do título" }
   ],
 
   CAIXAS: [
@@ -1293,7 +1294,7 @@ const RemessaAvulsaApp = {
         // Lote menor: gerar o boleto no Sienge e esperar a 2ª via leva alguns segundos por parcela.
         const lote = rows.slice(i, i + 3);
         // empresa e conta: o servidor gera o boleto no Sienge quando ele ainda não existe (02/12/2026).
-        const itens = lote.map((r) => ({ titulo: r.titulo, parcela: r.parcela, clienteId: r.clienteId, cliente: r.cliente, empreendimento: r.empreendimento, unidade: r.unidade || "", vencimento: r.vencimento, empresaId: r.empresaId || "", conta: r.conta || "" }));
+        const itens = lote.map((r) => ({ titulo: r.titulo, parcela: r.parcela, clienteId: r.clienteId, cliente: r.cliente, empreendimento: r.empreendimento, unidade: r.unidade || "", vencimento: r.vencimento, empresaId: r.empresaId || "", empresa: r.empresa || "", conta: r.conta || "" }));
         let body = {};
         try {
           const res = await fetch("/api/remessa-avulsa-email", { method: "POST", headers, body: JSON.stringify({ itens, reenviar: !!reenviar }) });
@@ -1383,9 +1384,9 @@ const RemessaAvulsaApp = {
   previaConfig() {
     const box = document.getElementById("remav-cfg-previa");
     if (!box) return;
-    const r = this.state.linhas[0] || { cliente: "MARIA JOSE DE OLIVEIRA", vencimento: "2026-12-10", empreendimento: "ITU - TERRAS DE ITU", unidade: "Q 12 L 08" };
+    const r = this.state.linhas[0] || { cliente: "MARIA JOSE DE OLIVEIRA", vencimento: "2026-12-10", empreendimento: "ITU - TERRAS DE ITU", unidade: "Q 12 L 08", empresa: "MOURA LEITE DESENVOLVIMENTO E URBANIZAÇÃO LTDA" };
     const nome = String(r.cliente || "").toLowerCase().split(/\s+/).map((p, i) => (i > 0 && /^(de|da|do|das|dos|e)$/.test(p) ? p : p.charAt(0).toUpperCase() + p.slice(1))).join(" ");
-    const v = { "<nmCliente>": nome, "<dtCobranca>": this.fmtData(r.vencimento), "<nmEmpreend>": r.empreendimento || "—", "<nuUnidade>": r.unidade || "—" };
+    const v = { "<nmCliente>": nome, "<dtCobranca>": this.fmtData(r.vencimento), "<nmEmpreend>": r.empreendimento || "—", "<nuUnidade>": r.unidade || "—", "<nmEmpresa>": r.empresa || "—" };
     const aplicar = (s) => { let t = String(s || ""); Object.keys(v).forEach((k) => { t = t.split(k).join(v[k]); }); return t; };
     const assunto = aplicar((document.getElementById("remav-cfg-assunto") || {}).value);
     const corpo = aplicar((document.getElementById("remav-cfg-corpo") || {}).value);

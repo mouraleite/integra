@@ -3,7 +3,7 @@
    - busca a 2ª via no Sienge (/payment-slip-notification, a mesma do botão Boleto da Fila) e baixa o PDF;
    - pega o e-mail do cliente no cadastro do Sienge;
    - monta título e texto com a configuração da aba Configurações (config/remessa_avulsa_email), com as
-     variáveis do Sienge (<nmCliente>, <dtCobranca>, <nmEmpreend>, <nuUnidade>);
+     variáveis do Sienge (<nmCliente>, <dtCobranca>, <nmEmpreend>, <nuUnidade>, <nmEmpresa>);
    - envia pela caixa configurada (padrão recebimentos@mouraleite.com.br), com o boleto em anexo;
    - grava o envio em remessa_avulsa_envios/<título>_<parcela>. A mesma parcela não sai duas vezes (02/12/2026: sem reenvio). */
 
@@ -200,7 +200,9 @@ function aplicar(texto, it) {
       : "cliente",
     "<dtCobranca>": dataBr(it.vencimento) || String(it.vencimento || ""),
     "<nmEmpreend>": String(it.empreendimento || "").trim() || "—",
-    "<nuUnidade>": String(it.unidade || "").trim() || "—"
+    "<nuUnidade>": String(it.unidade || "").trim() || "—",
+    // 02/12/2026: nome da empresa do título (beneficiário do boleto).
+    "<nmEmpresa>": String(it.empresa || "").trim() || "—"
   };
   let s = String(texto || "");
   Object.keys(v).forEach((k) => { s = s.split(k).join(v[k]); });
@@ -254,6 +256,7 @@ module.exports = async function handler(req, res) {
       unidade: String((bruto && bruto.unidade) || "").slice(0, 120),
       vencimento: String((bruto && bruto.vencimento) || "").slice(0, 10),
       empresaId: String((bruto && bruto.empresaId) || "").replace(/\D/g, ""),
+      empresa: String((bruto && bruto.empresa) || "").slice(0, 200),
       conta: String((bruto && bruto.conta) || "").slice(0, 80)
     };
     const r = { titulo: it.titulo, parcela: it.parcela };
