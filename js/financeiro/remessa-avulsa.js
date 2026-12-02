@@ -1206,12 +1206,35 @@ const RemessaAvulsaApp = {
       </div>`;
   },
 
+  /** Resume a mensagem de devolução do servidor de e-mail (caixa cheia, endereço inexistente…). */
+  motivoNaoEntregue(texto) {
+    const t = String(texto || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    if (!t.trim()) return "Motivo não informado";
+    const regras = [
+      [/caixa de correio .*cheia|mailbox (is )?full|quota|over ?quota|storage/, "Caixa do cliente cheia"],
+      [/nao (foi possivel )?encontr|nao existe|does not exist|unknown (user|recipient)|user unknown|no such user|recipient not found|address rejected|invalid recipient|endereco .*invalid/, "Endereço de e-mail não existe"],
+      [/dominio|domain .*(not found|does not exist)|host .*not found|dns/, "Domínio do e-mail inválido"],
+      [/spam|bloquead|blocked|blacklist|rejected .*policy|politica/, "Bloqueado pelo servidor do cliente (spam/política)"],
+      [/desativad|disabled|inactive|suspens/, "Caixa do cliente desativada"],
+      [/tamanho|too large|size/, "Mensagem grande demais para a caixa do cliente"],
+      [/tempo|timeout|tentativa|retry|temporar/, "Falha temporária: o servidor do cliente não respondeu"]
+    ];
+    for (const [re, rot] of regras) if (re.test(t)) return rot;
+    const limpo = String(texto).replace(/^.*?destinat[áa]rios ou grupos:\s*(<e-mail>\s*\(<e-mail>\)\s*)?/i, "").trim();
+    return limpo.split(/(?<=\.)\s/)[0].slice(0, 120) || "Motivo não informado";
+  },
+
   /** Entrega, leitura e abertura do e-mail do boleto (mesmas regras do Acompanhamento da Central de e-mail). */
   celulasConfirmacao(e, quando) {
     const tag = (txt, cls, dica) => `<span class="remav-env${cls ? " is-" + cls : ""}" title="${this.esc(dica || txt)}">${this.esc(txt)}</span>`;
     if (e.status !== "enviado") return `<td class="is-center">—</td><td class="is-center">—</td><td class="is-center">—</td>`;
     let entrega = tag("Aguardando", "", "Ainda sem confirmação de entrega do servidor do cliente.");
-    if (e.naoEntregueEm) entrega = tag("Não entregue", "vencido", (e.naoEntregueMotivo || "") + " " + quando(e.naoEntregueEm));
+    if (e.naoEntregueEm) {
+      // 02/12/2026: motivo da devolução visível na linha (o texto completo do servidor fica no título).
+      const motivo = this.motivoNaoEntregue(e.naoEntregueMotivo);
+      entrega = tag("Não entregue", "vencido", (e.naoEntregueMotivo || "") + " " + quando(e.naoEntregueEm))
+        + `<div style="font-size:0.62rem;color:#991b1b;font-weight:700;white-space:normal;line-height:1.2;margin-top:2px;" title="${this.esc(e.naoEntregueMotivo || "")}">${this.esc(motivo)}</div>`;
+    }
     else if (e.entregaEm) entrega = tag(e.entregaTipo === "retransmitido" ? "No servidor" : "Entregue", "ok", quando(e.entregaEm));
     let leitura = tag("Sem confirmação", "", "O cliente ainda não confirmou a leitura (muitos leitores não enviam).");
     if (e.leituraConfirmadaEm) leitura = tag("Lido", "ok", "Leitura confirmada " + quando(e.leituraConfirmadaEm));
