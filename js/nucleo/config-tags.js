@@ -554,6 +554,7 @@ const CrmTagSolicitacoes = {
     if (!this.tab()) return;
     if (!(window.AppState && AppState.currentUser)) return;
     this.ouvirMinhas();
+    if (this.podeAprovar()) this.reenviarAvisosPendentes();
     if (this._unsub || !this.podeAprovar()) return;
     this._unsub = this.tab().ouvir(({ docs }) => {
       const lista = docs.slice();
@@ -745,6 +746,23 @@ const CrmTagSolicitacoes = {
       this.avisarSolicitante(id, nome, p);
     } catch (e) {
       this.msg(id, "Não foi possível aprovar: " + (e && e.message ? e.message : e), "erro");
+    }
+  },
+
+  /** 02/12/2026: TAG aprovada nos últimos 7 dias sem o e-mail de aviso (ex.: o envio estava desligado) é avisada
+   *  quando quem aprova entra no Integra. Uma vez por sessão; o servidor não repete o que já foi enviado. */
+  async reenviarAvisosPendentes() {
+    if (this._reenvioFeito) return;
+    this._reenvioFeito = true;
+    try {
+      const desde = new Date(Date.now() - 7 * 86400000).toISOString();
+      const lista = await this.tab().listar({ filtros: [["status", "eq", "Aprovada"], ["decidido_em", "gte", desde]] });
+      for (const s of (lista || [])) {
+        if (!s || s.email_aprovacao_em) continue;
+        await this.avisarSolicitante(s.id, s.tag_criada || s.tag_name || "", s);
+      }
+    } catch (e) {
+      console.warn("[Tags] reenvio dos avisos", e);
     }
   },
 
