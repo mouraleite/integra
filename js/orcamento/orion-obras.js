@@ -347,21 +347,94 @@ const OrionObrasApp = {
   actsDe(g, visao, kpisOnly) {
     const C = this.C(), cache = this.cache[g.chave];
     if (!cache) return null;
-    const tma = this.tmaDe(g.membros.map((m) => m.cc)), hoje = this.hoje(), aliq = this.aliquotas();
-    const extras = this.cronogramaLinhas(g, cache);
+    const tma = this.tmaDe(g.membros.map((m) => m.cc)), hoje = this.hoje();
+    const extras = this.cronogramaLinhas(g, cache), imp = this.impostosProjetados(!!kpisOnly);
+    // impostos futuros: linhas do Lucro Presumido calculadas por empresa (impostosProjetados), não mais dentro do centro
     const calc = (c, mais) => {
       const obra = (this.obras || []).find((o) => o.cc === c.cc) || {};
       const entrada = Object.assign({}, c.entrada, { previsto: ((c.entrada && c.entrada.previsto) || []).concat(mais || []) });
-      const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: aliq, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: true }, this.optsVisao(c.cc, visao)));
+      const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: null, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: false }, this.optsVisao(c.cc, visao)));
       r._entrada = entrada;
       return r;
     };
-    let acts = cache.centros.map((c) => calc(c, extras[c.cc]));
+    const base = (c) => (extras[c.cc] || []).concat(imp[c.cc] || []);
+    let acts = cache.centros.map((c) => calc(c, base(c)));
     if (visao === "consolidado") {
       const rep = this.repasseLinhas(g, cache, acts);
-      if (rep) acts = cache.centros.map((c, i) => (rep[c.cc] ? calc(c, (extras[c.cc] || []).concat(rep[c.cc])) : acts[i]));
+      if (rep) acts = cache.centros.map((c, i) => (rep[c.cc] ? calc(c, base(c).concat(rep[c.cc])) : acts[i]));
     }
     return acts;
+  },
+  /** Alíquotas do Lucro Presumido da tela Fiscal do Integra (as mesmas da tela Estimativas). */
+  aliquotasFiscal() {
+    try { if (window.FiscalApp && typeof FiscalApp.aliquotas === "function") return FiscalApp.aliquotas(); } catch (e) { /* padrão */ }
+    return { pis: 0.65, cofins: 3, irpj: 15, adicional: 10, limiteMensal: 20000, csll: 9, vendasIrpj: 8, vendasCsll: 12, servicosIrpj: 32, servicosCsll: 32, financIrpj: 100, financCsll: 100, financNoPis: false };
+  },
+  /** O centro entra na base de imposto da empresa? Mesma regra da tela Estimativas (OrcEst.entraNoImposto). */
+  entraNoImposto(cc, nome, empresa) {
+    try { if (window.OrcEst && typeof OrcEst.entraNoImposto === "function") return OrcEst.entraNoImposto(cc, nome, empresa); } catch (e) { /* regra abaixo */ }
+    if (String(empresa || "").replace(/\D/g, "") === "36") return true;
+    const custom = (window.FiscalApp && typeof FiscalApp.customCc === "function" ? FiscalApp.customCc(cc) : null) || {};
+    const tipo = String(custom.tipo_cc || "");
+    if (tipo === "Corporativo") return true;
+    if (/parce(ir|ri)/i.test(String(nome || ""))) return false;
+    if (Object.prototype.hasOwnProperty.call(custom, "imposto_pago_empresa")) return custom.imposto_pago_empresa === true;
+    return true;
+  },
+  /**
+   * Impostos futuros do Lucro Presumido de todas as obras acompanhadas, pela regra da tela Estimativas, calculados por EMPRESA
+   * (o adicional de 10% do IRPJ é da empresa: soma as bases de todas as obras dela no trimestre e divide o adicional entre os
+   * centros na proporção da base de cada um; receita da empresa fora das obras não entra). Base: as contas a receber em aberto
+   * (vencidas entram no mês corrente), a venda projetada do estoque (só no detalhe) e, para fechar o mês e o trimestre correntes,
+   * o já recebido neles (PIS/COFINS: o mês corrente; IRPJ/CSLL: os meses do trimestre corrente). Centro de parceiro ou com
+   * "imposto pago pela empresa" desmarcado fica fora. Devolve { cc: [linhas a pagar projetadas] }.
+   */
+  impostosProjetados(kpisOnly) {
+    const C = this.C(), hoje = this.hoje();
+    const PP = window.ParametrizacaoParceiroApp, np = PP && Array.isArray(PP.items) ? PP.items.length : 0;
+    const chaveMemo = [kpisOnly ? 1 : 0, hoje, np, (this.grupos || []).map((g) => (this.cache[g.chave] || {}).em || "").join(",")].join("|");
+    this._impMemo = this._impMemo || {};
+    if (this._impMemo[chaveMemo]) return this._impMemo[chaveMemo];
+    const [ah, mh] = hoje.split("-").map(Number), triIni = `${ah}-${String(Math.floor((mh - 1) / 3) * 3 + 1).padStart(2, "0")}`;
+    const bases = {}, nomes = {};
+    const somar = (alvo, m, b, v) => { const x = (alvo[m] = alvo[m] || { vendas: 0, servicos: 0, financeiras: 0 }); x[b] += v; };
+    (this.grupos || []).forEach((g) => {
+      const cache = this.cache[g.chave];
+      if (!cache) return;
+      const extras = this.cronogramaLinhas(g, cache);
+      cache.centros.forEach((c) => {
+        const e = c.entrada || {}, empresa = e.empresa || this.empresaDoCc(c.cc) || "?";
+        if (!this.entraNoImposto(c.cc, c.nome, empresa)) return;
+        const b = ((bases[empresa] = bases[empresa] || {})[c.cc] = { pis: {}, tri: {} });
+        nomes[c.cc] = c.nome;
+        const ler = (r, realizado) => {
+          const tp = C.baseFiscal(r);
+          if (!tp) return;
+          let m = String(r.mes || ""), v = (String(r.categoria || "").trim().indexOf("(-)") === 0 ? -1 : 1) * Math.abs(Number(r.valor) || 0);
+          if (!/^\d{4}-\d{2}$/.test(m)) return;
+          if (realizado) { if (m < triIni || m > hoje) return; if (m === hoje) somar(b.pis, m, tp, v); somar(b.tri, m, tp, v); return; }
+          if (m < hoje) m = hoje;
+          somar(b.pis, m, tp, v); somar(b.tri, m, tp, v);
+        };
+        (e.real || []).forEach((r) => ler(r, true));
+        (e.previsto || []).forEach((r) => ler(r, false));
+        if (!kpisOnly) {
+          const obra = (this.obras || []).find((o) => o.cc === c.cc) || {};
+          const r1 = C.calcularCentro(Object.assign({}, e, { previsto: (e.previsto || []).concat(extras[c.cc] || []), aliquotas: null, hoje, terrenoManual: obra.terreno || null, semAportes: true }));
+          Object.entries((r1.projecao && r1.projecao.receitas) || {}).forEach(([m, v]) => { somar(b.pis, m, "vendas", v); somar(b.tri, m, "vendas", v); });
+        }
+      });
+    });
+    const imp = C.impostosPresumido(bases, this.aliquotasFiscal()), out = {};
+    Object.entries(imp).forEach(([cc, x]) => {
+      const l = [];
+      Object.entries(x.pc).forEach(([m, v]) => { if (v > 0.005) l.push({ tipo: "OUTCOME", categoria: "Impostos projetados: PIS/COFINS (Lucro Presumido)", plano: "", grupo: "IMPOSTOS SOBRE VENDAS", gid: "g_02_01", mes: m, valor: Math.round(v * 100) / 100, projetado: "imposto" }); });
+      Object.entries(x.ic).forEach(([m, v]) => { if (v > 0.005) l.push({ tipo: "OUTCOME", categoria: "Impostos projetados: IRPJ/CSLL do trimestre (Lucro Presumido, adicional por empresa)", plano: "", grupo: "IMPOSTOS TRIMESTRAIS", gid: "g_02_02", mes: m, valor: Math.round(v * 100) / 100, projetado: "imposto" }); });
+      if (l.length) out[cc] = l;
+    });
+    if (Object.keys(this._impMemo).length > 6) this._impMemo = {};
+    this._impMemo[chaveMemo] = out;
+    return out;
   },
   /** Centro que recebe as linhas projetadas da obra: o " - OBRAS" (menor código), senão o do orçamento, senão o de nome mais curto. */
   centroAlvo(g, preferido) {

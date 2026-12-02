@@ -599,7 +599,67 @@
         lucro_lista_antigo: ll } };
   }
 
-  const api = { foraDoFluxo, gidDe, grupoDoSheet, alocarCronograma, repasseFuturo, dfcVida, lerLinha, grupoOrion, codigoGrupo, GRUPO_ORION, calcularCentro, indicadores, kpisGrupo, detalheGrupo, classificarSaida, projetarEstoque, tributosPresumido, irrNewton, serieMensal, nomeProjeto, mesmaObra, faixaParcelas, planosDasVendas, ESTOQUE, TMA_PADRAO };
+  /**
+   * Base fiscal de uma linha de receita (regra da tela Estimativas do Integra, OrcEst.classe): venda de imóveis e
+   * cancelamentos → "vendas"; receita de serviços → "servicos"; receitas financeiras (e juros/rendimentos em receitas não
+   * operacionais) → "financeiras"; lucro recebido, dividendo e aporte ficam fora. Devolve null quando a linha não é base.
+   */
+  function baseFiscal(r) {
+    if (!r || r.tipo !== "INCOME") return null;
+    const nome = String((r.categoria || "") + " " + (r.grupo || "")).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+    if (/LUCRO RECEB|DIVIDEND|APORTE/.test(nome) || foraDoFluxo(r)) return null;
+    const gid = String(r.gid || ""), g = String(r.grupo || "").toUpperCase();
+    if (gid === "g_01_01" || gid === "g_01_04" || g === "VENDA DE IMÓVEIS") return "vendas";
+    if (gid === "g_01_02" || g === "RECEITA DE SERVIÇOS") return "servicos";
+    if (gid === "g_09_01" || g === "RECEITAS FINANCEIRAS") return "financeiras";
+    if ((gid === "g_01_03" || g === "RECEITAS NÃO OPERACIONAIS") && /JUROS|RENDIMENTO|APLICAC/.test(nome)) return "financeiras";
+    return null;
+  }
+
+  /**
+   * Impostos do Lucro Presumido como na tela Estimativas do Integra, por empresa, divididos entre os centros:
+   *  - PIS e COFINS sobre vendas + serviços (+ financeiras se "financNoPis") do mês, pagos no mês seguinte;
+   *  - IRPJ 15% e CSLL 9% sobre a base presumida do trimestre (vendas × vendasIrpj/vendasCsll, serviços × servicos…,
+   *    financeiras × financ…), pagos no mês seguinte ao fim do trimestre;
+   *  - adicional de 10% do IRPJ sobre o lucro presumido da EMPRESA acima de limiteMensal × 3 no trimestre, dividido
+   *    entre os centros na proporção da base presumida de cada um.
+   * bases: { empresa: { centro: { pis: { "AAAA-MM": {vendas, servicos, financeiras} }, tri: { idem } } } }
+   * Devolve { centro: { pc: { "AAAA-MM" (pagamento): R$ }, ic: { "AAAA-MM": R$ } } }.
+   */
+  function impostosPresumido(bases, ali) {
+    const A = Object.assign({ pis: 0.65, cofins: 3, irpj: 15, adicional: 10, limiteMensal: 20000, csll: 9, vendasIrpj: 8, vendasCsll: 12, servicosIrpj: 32, servicosCsll: 32, financIrpj: 100, financCsll: 100, financNoPis: false }, ali || {});
+    const out = {}, n = (v) => Number(v) || 0;
+    Object.values(bases || {}).forEach((centros) => {
+      const tri = {}; // trimestre -> centro -> {li, lc}
+      Object.entries(centros).forEach(([cc, b]) => {
+        const o = out[cc] || (out[cc] = { pc: {}, ic: {} });
+        Object.entries(b.pis || {}).forEach(([m, x]) => {
+          const base = n(x.vendas) + n(x.servicos) + (A.financNoPis ? n(x.financeiras) : 0);
+          if (!(base > 0)) return;
+          const [a, mm] = m.split("-").map(Number), [a2, m2] = proxMes(a, mm), k = chave(a2, m2);
+          o.pc[k] = (o.pc[k] || 0) + (base * (n(A.pis) + n(A.cofins))) / 100;
+        });
+        Object.entries(b.tri || {}).forEach(([m, x]) => {
+          const [a, mm] = m.split("-").map(Number), q = `${a}-${Math.floor((mm - 1) / 3)}`;
+          const t = (tri[q] = tri[q] || {}), c = (t[cc] = t[cc] || { li: 0, lc: 0 });
+          c.li += (n(x.vendas) * n(A.vendasIrpj) + n(x.servicos) * n(A.servicosIrpj) + n(x.financeiras) * n(A.financIrpj)) / 100;
+          c.lc += (n(x.vendas) * n(A.vendasCsll) + n(x.servicos) * n(A.servicosCsll) + n(x.financeiras) * n(A.financCsll)) / 100;
+        });
+      });
+      Object.entries(tri).forEach(([q, cs]) => {
+        const [a, qi] = q.split("-").map(Number), [ap, mp] = qi === 3 ? [a + 1, 1] : [a, qi * 3 + 4], k = chave(ap, mp);
+        const L = Object.values(cs).reduce((s2, c) => s2 + Math.max(0, c.li), 0), lim = n(A.limiteMensal) * 3;
+        const ad = L > lim ? ((L - lim) * n(A.adicional)) / 100 : 0;
+        Object.entries(cs).forEach(([cc, c]) => {
+          const v = (c.li > 0 ? (c.li * n(A.irpj)) / 100 + (L > 0 ? (ad * c.li) / L : 0) : 0) + (c.lc > 0 ? (c.lc * n(A.csll)) / 100 : 0);
+          if (v > 0) out[cc].ic[k] = (out[cc].ic[k] || 0) + v;
+        });
+      });
+    });
+    return out;
+  }
+
+  const api = { baseFiscal, impostosPresumido, foraDoFluxo, gidDe, grupoDoSheet, alocarCronograma, repasseFuturo, dfcVida, lerLinha, grupoOrion, codigoGrupo, GRUPO_ORION, calcularCentro, indicadores, kpisGrupo, detalheGrupo, classificarSaida, projetarEstoque, tributosPresumido, irrNewton, serieMensal, nomeProjeto, mesmaObra, faixaParcelas, planosDasVendas, ESTOQUE, TMA_PADRAO };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   raiz.OrionAcompanhamentoCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);

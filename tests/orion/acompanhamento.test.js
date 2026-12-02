@@ -104,3 +104,17 @@ test("acompanhamento: sem aportes e dividendos, tributos da carteira, cronograma
   assert.strictEqual(A.grupoDoSheet("Infraestrutura"), "04.03");
   assert.strictEqual(A.grupoDoSheet("Despesas com Marketing"), "05.02");
 });
+
+test("acompanhamento: impostos do Lucro Presumido como na tela Estimativas, adicional do IRPJ por empresa", () => {
+  // empresa com dois centros: 1,5 mi e 0,5 mi de vendas no 1º trimestre → lucro presumido 120 mil + 40 mil; adicional 10% sobre 100 mil
+  const r = A.impostosPresumido({ "1": { a: { pis: { "2027-01": { vendas: 1000000 } }, tri: { "2027-01": { vendas: 1000000 }, "2027-02": { vendas: 500000 } } }, b: { tri: { "2027-03": { vendas: 500000 } } } } }, {});
+  assert.ok(Math.abs(r.a.pc["2027-02"] - 36500) < 1e-6); // PIS + COFINS no mês seguinte
+  assert.ok(Math.abs(r.a.ic["2027-04"] - (18000 + 7500 + 16200)) < 1e-6); // IRPJ 15% + 3/4 do adicional + CSLL 9% de 180 mil
+  assert.ok(Math.abs(r.b.ic["2027-04"] - (6000 + 2500 + 5400)) < 1e-6);
+  // 4º trimestre paga em janeiro do ano seguinte; abaixo do limite não há adicional
+  const q4 = A.impostosPresumido({ "2": { c: { tri: { "2027-11": { vendas: 100000 } } } } }, {});
+  assert.ok(Math.abs(q4.c.ic["2028-01"] - (8000 * 0.15 + 12000 * 0.09)) < 1e-6);
+  assert.strictEqual(A.baseFiscal({ tipo: "INCOME", gid: "g_01_01", categoria: "Receita de Venda de Lotes" }), "vendas");
+  assert.strictEqual(A.baseFiscal({ tipo: "INCOME", gid: "g_09_01", categoria: "Rendimentos" }), "financeiras");
+  assert.strictEqual(A.baseFiscal({ tipo: "INCOME", gid: "g_11_03", grupo: "APORTES", categoria: "Aporte de Capital (Recebido)" }), null);
+});
