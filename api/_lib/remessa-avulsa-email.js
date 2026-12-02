@@ -5,7 +5,7 @@
    - monta título e texto com a configuração da aba Configurações (config/remessa_avulsa_email), com as
      variáveis do Sienge (<nmCliente>, <dtCobranca>, <nmEmpreend>, <nuUnidade>);
    - envia pela caixa configurada (padrão recebimentos@mouraleite.com.br), com o boleto em anexo;
-   - grava o envio em remessa_avulsa_envios/<título>_<parcela>. A mesma parcela não sai duas vezes, salvo "reenviar". */
+   - grava o envio em remessa_avulsa_envios/<título>_<parcela>. A mesma parcela não sai duas vezes (02/12/2026: sem reenvio). */
 
 const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
 const { dados } = require("../../lib/dados-servidor");
@@ -228,7 +228,8 @@ module.exports = async function handler(req, res) {
   try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
   const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, MAX_ITENS) : [];
   if (!itens.length) return responder(res, 400, { error: "Nada para enviar." });
-  const reenviar = corpo.reenviar === true;
+  // 02/12/2026: boleto já enviado por aqui não sai de novo pela remessa avulsa (o pedido "reenviar" é ignorado).
+  const reenviar = false;
 
   const salvo = (await lerDoc("config/remessa_avulsa_email")) || {};
   const cfg = {
