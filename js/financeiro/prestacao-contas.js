@@ -3852,6 +3852,41 @@ const PrestacaoContasApp = {
     doc.line(T.M, y + 1.6, T.W - T.M, y + 1.6);
   },
 
+  // Quadro "Resumo do Período": indicadores em 3 colunas, cada um com título, valor grande e uma linha de apoio.
+  // Devolve a altura total desenhada.
+  pdfDesenharResumoPeriodo(doc, T, y, itens) {
+    const cols = 3;
+    const gap = 3;
+    const w = (T.W - 2 * T.M - gap * (cols - 1)) / cols;
+    const h = 18.5;
+    const linhas = Math.ceil(itens.length / cols);
+    itens.forEach((it, i) => {
+      const x = T.M + (i % cols) * (w + gap);
+      const yy = y + Math.floor(i / cols) * (h + gap);
+      doc.setDrawColor(...T.BORDA);
+      doc.setLineWidth(0.25);
+      doc.setFillColor(...(it.destaque ? T.VERDE_SUAVE : [255, 255, 255]));
+      doc.roundedRect(x, yy, w, h, 1.2, 1.2, "FD");
+      doc.setFillColor(...(it.destaque ? T.VERDE : T.LARANJA));
+      doc.rect(x, yy + 0.6, 1.1, h - 1.2, "F");
+      const tx = x + 5;
+      const tw = w - 8;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7);
+      doc.setTextColor(...T.CINZA);
+      doc.text(this.pdfTextoAjustado(doc, String(it.tit || "").toUpperCase(), tw), tx, yy + 5);
+      doc.setFontSize(13);
+      doc.setTextColor(...(it.cor || T.TXT));
+      doc.text(this.pdfTextoAjustado(doc, it.val, tw), tx, yy + 11.4);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.2);
+      doc.setTextColor(...T.CINZA);
+      doc.text(this.pdfTextoAjustado(doc, it.sub || "", tw), tx, yy + 15.8);
+    });
+    doc.setLineWidth(0.2);
+    return linhas * h + (linhas - 1) * gap;
+  },
+
   pdfDesenharCartao(doc, T, x, y, cw, ch, c) {
     doc.setDrawColor(...T.BORDA);
     doc.setFillColor(...(c.highlight ? T.CREME : [255, 255, 255]));
@@ -4499,74 +4534,37 @@ const PrestacaoContasApp = {
     }));
     y1 = ((doc.lastAutoTable && doc.lastAutoTable.finalY) || y1 + 18) + 5;
 
-    secao(2, "Resumo executivo do período", y1);
+    secao(2, "Resumo do Período", y1);
     const yCards = y1 + 3;
-    const cw = (T.W - 2 * T.M - 12) / 3;
-    const ch = 76;
-    this.pdfDesenharCartao(doc, T, T.M, yCards, cw, ch, {
-      tit: "Movimentação · realizado",
-      sub: "competência " + d.per.label,
-      hero: this.pdfMoeda(cx.saldo),
-      heroCor: cx.saldo < -0.004 ? T.VERMELHO : T.TXT,
-      heroSub: "Saldo operacional do mês (entradas - saídas)",
-      linhas: [
-        ["(+) Entradas recebidas no mês", brl(cx.entrada), false, T.VERDE],
-        ["(-) Saídas pagas no mês", brl(-cx.saida), false, T.VERMELHO],
-        ["(=) Saldo do período", brl(cx.saldo), true, cx.saldo < -0.004 ? T.VERMELHO : T.VERDE],
-        [
-          d.retencao ? "(-) Retenção p/ mês seguinte" : (cx.repasses > 0.004 ? "(-) Repasses anteriores pagos" : (cx.saldoCcAtual != null ? "Saldo atual em conta parceria" : "Empreendimentos no mês")),
-          d.retencao ? brl(-d.retencao.total) : (cx.repasses > 0.004 ? brl(-cx.repasses) : (cx.saldoCcAtual != null ? brl(cx.saldoCcAtual) : String(cx.obras.length))),
-          false
-        ]
-      ],
-      barraTit: "Composição do movimento",
-      barra: [
-        { val: Math.max(0, cx.entrada), cor: T.VERDE2, label: "Entradas" },
-        { val: Math.max(0, cx.saida), cor: T.LARANJA, label: "Saídas" }
-      ],
-      rodape: `${cx.nRec} entrada(s) · ${cx.nDesp} saída(s) · ${cx.obras.length} empreendimento(s)`
-    });
-
     const vsoTxt = cm.vsoPct != null ? cm.vsoPct.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%" : "-";
-    this.pdfDesenharCartao(doc, T, T.M + cw + 6, yCards, cw, ch, {
-      tit: "Comercial e estoque",
-      sub: `${cm.vendasLiq} venda(s) líquida(s) · VSO ${vsoTxt}`,
-      hero: this.pdfMoeda(cm.vgv),
-      heroSub: `${cm.vendas.length} venda(s) emitida(s) no mês`,
-      linhas: [
-        ["(+) VGV de vendas (" + cm.vendas.length + ")", brl(cm.vgv), false],
-        ["(-) VGV de distratos (" + cm.distratos.length + ")", brl(-cm.vgvD), false, cm.vgvD > 0.004 ? T.VERMELHO : T.TXT],
-        ["(=) VGV líquido no mês", brl(cm.vgv - cm.vgvD), true],
-        ["Ticket médio das vendas", cm.vendas.length ? brl(cm.ticket) : "-", false]
-      ],
-      barraTit: `Posição de estoque (${et.total.toLocaleString("pt-BR")} lotes)`,
-      barra: [
-        { val: et.vendidos, cor: T.VERDE2, label: "Vendidos", txtVal: et.vendidos.toLocaleString("pt-BR") + " lote(s)" },
-        { val: et.disponiveis, cor: T.ARDOSIA, label: "Disponíveis", txtVal: et.disponiveis.toLocaleString("pt-BR") + " lote(s)" }
-      ],
-      rodape: `VSO ${vsoTxt} · ${et.reserva} reserva téc. · tempo distrato ${cm.tempo}`
-    });
-
-    const parcDestaque = ct.parceria ? ct.parceiro : Math.max(0, ct.empresa - ct.atraso);
-    this.pdfDesenharCartao(doc, T, T.M + 2 * (cw + 6), yCards, cw, ch, {
-      highlight: true,
-      tit: ct.parceria ? "Carteira · parceiro e obra" : "Posição de carteira",
-      sub: "posição em " + this.dataBr(ct.ref),
-      hero: this.pdfMoeda(ct.parceria ? ct.parceiro : ct.empresa),
-      heroSub: ct.parceria ? "Saldo a receber do parceiro" : "Saldo total a receber da carteira",
-      linhas: [
-        ["Saldo total dos empreendimentos", brl(ct.empresa), false],
-        ["Em atraso (vencido)", brl(ct.atraso), false, ct.atraso > 0.004 ? T.VERMELHO : T.TXT],
-        ["No jurídico (" + ct.juridicoN + " título(s))", brl(ct.juridico), false],
-        [ct.parceria ? "(=) Saldo do parceiro" : "(=) Carteira a vencer", brl(parcDestaque), true]
-      ],
-      barraTit: "Saúde da carteira",
-      barra: [
-        { val: Math.max(0, ct.empresa - ct.atraso), cor: T.VERDE2, label: "A vencer" },
-        { val: Math.max(0, ct.atraso), cor: T.VERMELHO, label: "Em atraso" }
-      ],
-      rodape: `Inadimplência: ${pc(ct.atraso, ct.empresa)} · ${ct.ativos} ativo(s) / ${ct.quitados} quitado(s)`
-    });
+    const qtd = (n, um, varios) => `${(Number(n) || 0).toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
+    const ret = d.retencao ? d.retencao.total : 0;
+    let saldoDist;
+    let saldoDistSub;
+    if (d.mista && d.mista.linhas.length) {
+      saldoDist = d.mista.linhas.reduce((a, r) => a + (Number(r.liquido) || 0), 0);
+      saldoDistSub = "Aos empreendedores" + (d.mista.data ? " · repasse " + this.dataBr(d.mista.data) : "");
+    } else if (cx.saldoCcAtual != null) {
+      saldoDist = cx.saldoCcAtual - ret;
+      saldoDistSub = d.retencao ? "Saldo em conta - retenção" : "Saldo atual em conta";
+    } else {
+      saldoDist = cx.saldo - ret;
+      saldoDistSub = d.retencao ? "Resultado do mês - retenção" : "Resultado do mês";
+    }
+    const naoVendidos = Math.max(0, (et.total || 0) - (et.vendidos || 0));
+    const inadPct = ct.empresa > 0.004 ? (ct.atraso / ct.empresa) * 100 : 0;
+    const resumo = [
+      { tit: "Receita do mês", val: this.pdfMoeda(cx.entrada), cor: T.VERDE2, sub: qtd(cx.nRec, "recebimento", "recebimentos") },
+      { tit: "Despesas do mês", val: this.pdfMoeda(cx.saida), cor: cx.saida > 0.004 ? T.VERMELHO : T.TXT, sub: qtd(cx.nDesp, "pagamento", "pagamentos") },
+      { tit: "Retenção de saldo", val: d.retencao ? this.pdfMoeda(ret) : "-", sub: d.retencao ? "Reservado para o mês seguinte" : "Sem retenção neste mês" },
+      { tit: "Vendas do mês", val: qtd(cm.vendas.length, "lote", "lotes"), sub: cm.vendas.length ? "VGV " + this.pdfMoeda(cm.vgv) : "Nenhuma venda no mês" },
+      { tit: "Distratos do mês", val: qtd(cm.distratos.length, "lote", "lotes"), cor: cm.distratos.length ? T.VERMELHO : T.TXT, sub: cm.distratos.length ? "VGV " + this.pdfMoeda(cm.vgvD) : "Nenhum distrato no mês" },
+      { tit: "Lotes em estoque", val: qtd(naoVendidos, "lote", "lotes"), sub: `${(et.disponiveis || 0).toLocaleString("pt-BR")} disponíveis · VSO ${vsoTxt}` },
+      { tit: "Carteira a receber", val: this.pdfMoeda(ct.empresa), sub: qtd(ct.ativos, "contrato ativo", "contratos ativos") },
+      { tit: "Inadimplência", val: pc(ct.atraso, ct.empresa), cor: inadPct > 0.05 ? T.VERMELHO : T.TXT, sub: this.pdfMoeda(ct.atraso) + " em atraso" },
+      { tit: "Saldo a distribuir", val: this.pdfMoeda(saldoDist), cor: saldoDist < -0.004 ? T.VERMELHO : T.VERDE, sub: saldoDistSub, destaque: true }
+    ];
+    const ch = this.pdfDesenharResumoPeriodo(doc, T, yCards, resumo);
 
     const yGraf = yCards + ch + 5;
     if (yGraf + 38 > T.H - 12) {
