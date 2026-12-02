@@ -87,7 +87,19 @@ function siengeAuth() {
 async function siengeJson(caminho) {
   const r = await fetch(SIENGE + caminho, { headers: { Authorization: siengeAuth(), Accept: "application/json" } });
   if (r.status === 404) return null;
-  if (!r.ok) throw new Error("Sienge respondeu " + r.status + " em " + caminho.split("?")[0]);
+  if (!r.ok) {
+    // Leva o motivo que o Sienge devolve (ex.: 422 = parcela sem boleto gerado).
+    let motivo = "";
+    try {
+      const b = await r.text();
+      const j = b ? JSON.parse(b) : null;
+      motivo = String((j && (j.clientMessage || j.developerMessage || j.message || (Array.isArray(j.errors) && j.errors.join("; ")))) || b || "").slice(0, 200);
+    } catch (e) {}
+    const err = new Error("Sienge respondeu " + r.status + " em " + caminho.split("?")[0] + (motivo ? ": " + motivo : ""));
+    err.status = r.status;
+    err.motivo = motivo;
+    throw err;
+  }
   const t = await r.text();
   return t ? JSON.parse(t) : null;
 }
@@ -99,7 +111,16 @@ async function emailsDoCliente(customerId) {
 
 /** 2ª via do boleto no Sienge. Sem boleto gerado o Sienge não devolve o link. */
 async function boletoPdf(titulo, parcela) {
-  const j = await siengeJson("/payment-slip-notification?billReceivableId=" + encodeURIComponent(titulo) + "&installmentId=" + encodeURIComponent(parcela));
+  let j;
+  try {
+    j = await siengeJson("/payment-slip-notification?billReceivableId=" + encodeURIComponent(titulo) + "&installmentId=" + encodeURIComponent(parcela));
+  } catch (e) {
+    if (e && e.status === 422) {
+      throw new Error("O Sienge não tem boleto em aberto para esta parcela (título " + titulo + ", parcela " + parcela + "): o boleto ainda não foi gerado ou a parcela já foi paga. Nada foi enviado. Se faltar o boleto, gere no Sienge e clique em Tentar de novo."
+        + (e.motivo ? " Sienge: " + e.motivo : ""));
+    }
+    throw e;
+  }
   const item = j && Array.isArray(j.results) && j.results[0];
   const url = item && (item.urlReport || item.url);
   if (!url) throw new Error("O boleto desta parcela ainda não foi gerado no Sienge.");
