@@ -477,9 +477,26 @@ const RemessaAvulsaApp = {
       if (!rows.length) {
         body.innerHTML = `<tr><td colspan="11" class="remav-vazio">Nenhuma parcela elegível nesse período.</td></tr>`;
       } else {
-        body.innerHTML = rows.map((r) => `<tr>
-          <td class="is-center">${this.enviado(r) || this.vencida(r) || this.bloqueadaConferencia(r) ? "" : `<input type="checkbox" ${this.state.sel.has(this.chave(r)) ? "checked" : ""} onchange="RemessaAvulsaApp.marcar('${this.esc(this.chave(r))}', this.checked)">`}</td>
-          <td title="${this.esc(r.conta || "")}">${this.esc(r.conta || "—")}</td>
+        // 02/12/2026: agrupado por conta (o boleto sai na conta da linha); dentro do grupo vale a ordenação escolhida.
+        const grupos = new Map();
+        rows.forEach((r) => {
+          const n = this.numeroConta(r.conta) || "";
+          if (!grupos.has(n)) grupos.set(n, []);
+          grupos.get(n).push(r);
+        });
+        const chavesGrupo = Array.from(grupos.keys()).sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || a.localeCompare(b, "pt-BR", { numeric: true }));
+        const linhaGrupo = (n, lista) => {
+          const marc = lista.filter((r) => this.marcavel(r));
+          const todas = marc.length > 0 && marc.every((r) => this.state.sel.has(this.chave(r)));
+          const empresas = Array.from(new Set(lista.map((r) => r.empresa).filter(Boolean)));
+          return `<tr class="remav-grupo" style="background:#e7f6ee;color:#105436;font-weight:800;">
+            <td class="is-center" style="background:#e7f6ee;">${marc.length ? `<input type="checkbox" title="Marcar as parcelas desta conta" ${todas ? "checked" : ""} onchange="RemessaAvulsaApp.marcarConta('${this.esc(n)}', this.checked)">` : ""}</td>
+            <td colspan="10" style="background:#e7f6ee;color:#105436;">${n ? "Conta " + this.esc(n) : "Sem conta cadastrada"} · ${lista.length} parcela(s)${empresas.length ? " · " + this.esc(empresas.join(" / ")) : ""}</td>
+          </tr>`;
+        };
+        body.innerHTML = chavesGrupo.map((n) => linhaGrupo(n, grupos.get(n)) + grupos.get(n).map((r) => `<tr>
+          <td class="is-center">${this.marcavel(r) ? `<input type="checkbox" ${this.state.sel.has(this.chave(r)) ? "checked" : ""} onchange="RemessaAvulsaApp.marcar('${this.esc(this.chave(r))}', this.checked)">` : ""}</td>
+          <td title="${this.esc(r.conta || "")}">${this.esc(this.numeroConta(r.conta) || "—")}</td>
           <td title="${this.esc(r.empresa)}">${this.esc(r.empresa)}</td>
           <td class="is-center">${this.esc(r.cc)}</td>
           <td title="${this.esc(r.empreendimento)}">${this.esc(r.empreendimento)}</td>
@@ -489,7 +506,7 @@ const RemessaAvulsaApp = {
           <td title="${this.esc(r.cliente)}">${this.esc(r.cliente)}${this.conferenciaTag(r)}</td>
           <td class="is-center">${this.esc(this.fmtData(r.vencimento))}</td>
           <td class="is-center remav-email-cel">${this.celulaEnvio(r)}</td>
-        </tr>`).join("");
+        </tr>`).join("")).join("");
       }
     }
     this.pintarBotaoEnviar();
@@ -1051,6 +1068,25 @@ const RemessaAvulsaApp = {
     this.pintarTabela();
   },
 
+  /** Só o número da conta corrente ("Agencia: 000223 C/C: 99370-0" → "99370-0"). */
+  numeroConta(conta) {
+    const m = String(conta || "").match(/C\/C:\s*([\dXx-]+)/i);
+    return m ? m[1].trim() : String(conta || "").trim();
+  },
+
+  marcavel(r) {
+    return !(this.enviado(r) || this.vencida(r) || this.bloqueadaConferencia(r));
+  },
+
+  marcarConta(n, on) {
+    this.visiveis().forEach((r) => {
+      if ((this.numeroConta(r.conta) || "") !== String(n || "") || !this.marcavel(r)) return;
+      if (on) this.state.sel.add(this.chave(r));
+      else this.state.sel.delete(this.chave(r));
+    });
+    this.pintarTabela();
+  },
+
   marcarTodas(on) {
     this.visiveis().forEach((r) => {
       if (this.enviado(r) || this.vencida(r)) return;
@@ -1518,7 +1554,7 @@ const RemessaAvulsaApp = {
       });
       lista.forEach((r) => {
         const line = ws.addRow([
-          r.conta || "",
+          this.numeroConta(r.conta) || "",
           r.empresa,
           r.cc,
           r.empreendimento,
