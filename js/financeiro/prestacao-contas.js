@@ -4649,15 +4649,17 @@ const PrestacaoContasApp = {
     secao(3, "Movimentação por centro de custo (" + d.per.label + ")", y2);
     const linhasObraCx = cx.obras.map((o) => {
       const s = o.recebidos - o.pagos;
-      return [o.nome, brl(o.recebidos), brl(o.pagos), brl(s), pc(o.pagos, o.recebidos)];
+      return [o.nome, brl(o.recebidos), brl(o.pagos), brl(s)];
     });
     doc.autoTable(tabelaOpts(TIT_P2, {
       startY: y2 + 4.5,
-      head: [["Centro de custo", "Entrada (R$)", "Saída (R$)", "Saldo (R$)", "% Saída / Ent."]],
-      body: linhasObraCx.length ? linhasObraCx : [["Nenhum lançamento neste recorte.", "-", "-", "-", "-"]],
-      foot: [["Total", brl(cx.entrada), brl(cx.saida), brl(cx.saldo), pc(cx.saida, cx.entrada)]],
-      columnStyles: { 0: { halign: "left", cellWidth: 115 }, 3: { fontStyle: "bold" } },
+      head: [["Centro de custo", "Entrada (R$)", "Saída (R$)", "Saldo (R$)"]],
+      body: linhasObraCx.length ? linhasObraCx : [["Nenhum lançamento neste recorte.", "-", "-", "-"]],
+      foot: [["Total", brl(cx.entrada), brl(cx.saida), brl(cx.saldo)]],
+      columnStyles: { 0: { halign: "left", cellWidth: 133 }, 3: { fontStyle: "bold" } },
       didParseCell: (data) => {
+        // título e total da 1ª coluna alinhados à esquerda, como os centros de custo
+        if (data.section !== "body" && data.column.index === 0) data.cell.styles.halign = "left";
         if (data.section === "body" && data.column.index === 3 && String(data.cell.raw).startsWith("-")) {
           data.cell.styles.textColor = T.VERMELHO;
         }
