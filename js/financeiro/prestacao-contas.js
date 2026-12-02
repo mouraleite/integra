@@ -5059,8 +5059,8 @@ const PrestacaoContasApp = {
     cab(TIT_P4);
     let y4 = 25;
     secao(9, "Carteira de recebíveis", y4);
-    const y4Top = y4 + 4;
-    const colEsqW = 136;
+    const y4Top = y4 + 9;
+    const colEsqW = 112;
     const colDirX = T.M + colEsqW + 6;
     const colDirW = T.W - T.M - colDirX;
 
@@ -5082,7 +5082,7 @@ const PrestacaoContasApp = {
       head: headMes,
       body: bodyMes,
       foot: footMes,
-      columnStyles: { 0: { halign: "left", cellWidth: ct.parceria ? 46 : 75 } }
+      columnStyles: ct.parceria ? { 0: { halign: "left", cellWidth: 34 }, 1: { cellWidth: 31 }, 2: { cellWidth: 31 }, 3: { cellWidth: 16 } } : { 0: { halign: "left", cellWidth: 62 } }
     }));
     const yEsq = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y4Top + 40;
 
