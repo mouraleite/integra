@@ -6,6 +6,8 @@ const rotas = {
   "github-leitura": require("./_lib/github-leitura"),
   "central-email-enviar": require("./_lib/central-email-enviar"),
   "remessa-avulsa-email": require("./_lib/remessa-avulsa-email"),
+  "tag-aprovada-email": require("./_lib/tag-aprovada-email"),
+  "reneg-liberacao-email": require("./_lib/reneg-liberacao-email"),
   "central-email-confirmacoes": require("./_lib/central-email-confirmacoes"),
   // Imagem de rastreio de abertura: pública (leitor de e-mail do cliente), protegida pela assinatura do id.
   "email-aberto": require("./_lib/email-aberto"),
@@ -53,7 +55,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "remessa-avulsa-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "orion-parecer"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer"
 ]);
 
 module.exports.config = {

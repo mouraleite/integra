@@ -154,7 +154,14 @@ window.persistLargeCacheIfRoom = function(key, value) {
     }
     try { crmStampApiProfile(args); } catch (e) {}
     try { await crmStampIntegraToken(args); } catch (e) {}
-    return _origFetch.apply(this, args);
+    const resp = await _origFetch.apply(this, args);
+    // 02/12/2026: API do Integra respondeu 401 (login Microsoft vencido) → aviso "Entrar de novo".
+    try {
+      if (resp && resp.status === 401 && crmIsOwnApiUrl(crmRequestUrl(args[0])) && window.MouraAuth && typeof window.MouraAuth.avisoLoginExpirado === "function") {
+        window.MouraAuth.avisoLoginExpirado(true);
+      }
+    } catch (e) {}
+    return resp;
   };
 
   if (typeof XMLHttpRequest !== "undefined") {
@@ -6751,17 +6758,20 @@ window.freeCrmLocalStorage = function() {
   } catch (e) {}
 };
 
-window.ensureCrmStorageRoom = function() {
-  const native = window._nativeLocalStorageSetItem;
+// 02/12/2026: folga opcional (bytes). O login da Microsoft (MSAL) grava a sessão no mesmo armazenamento; com ele
+// cheio, a renovação do login falhava e a janela da Microsoft ficava em branco. Antes do login, pede ~64 KB livres.
+window.ensureCrmStorageRoom = function(folgaBytes) {
+  const native = window._nativeLocalStorageSetItem || Storage.prototype.setItem;
   try {
     const uso = localStorage.getItem("crm_api_consumo_v1");
     if (uso && uso.length > 80000) localStorage.removeItem("crm_api_consumo_v1");
   } catch (e) {}
   if (typeof native !== "function") return;
   const probe = "__crm_quota_probe__";
+  const amostra = folgaBytes && folgaBytes > 1 ? "x".repeat(Math.min(Number(folgaBytes), 512 * 1024)) : "1";
   const cabe = function() {
     try {
-      native.call(localStorage, probe, "1");
+      native.call(localStorage, probe, amostra);
       localStorage.removeItem(probe);
       window._storageQuotaFull = false;
       return true;
@@ -6775,6 +6785,23 @@ window.ensureCrmStorageRoom = function() {
   ["crm_moura_notes", "crm_moura_jud_notes"].forEach(function(k) {
     try { localStorage.removeItem(k); } catch (e) {}
   });
+  if (cabe()) return;
+  // Ainda sem espaço: tira os caches (tudo que tem cópia na nuvem ou é refeito), do maior para o menor,
+  // sem tocar na sessão da Microsoft (msal.*) nem no login do Integra.
+  try {
+    const candidatos = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || /^msal\.|login|session|crm_users$/i.test(k)) continue;
+      if (!/cache|snapshot|historico|_bak|fila|defaulters|sienge/i.test(k)) continue;
+      candidatos.push({ k: k, n: (localStorage.getItem(k) || "").length });
+    }
+    candidatos.sort(function(a, b) { return b.n - a.n; });
+    for (const c of candidatos) {
+      try { localStorage.removeItem(c.k); } catch (e) {}
+      if (cabe()) return;
+    }
+  } catch (e) {}
   if (!cabe()) window._storageQuotaFull = true;
 };
 
@@ -22256,9 +22283,11 @@ window.atualizarAlertaModalidadeReneg = function() {
   const pedidos = window._renegPedidos || [];
   const pendente = pedidos.some((p) => p && p.status === "pendente" && String(p.titulo) === titulo && p.modalidade === sel.value);
   const recusada = pedidos.some((p) => p && p.status === "recusada" && String(p.titulo) === titulo && p.modalidade === sel.value);
-  let extra = "Os valores abaixo são uma simulação: confira como ficariam. A proposta só é gerada depois que o administrador liberar esta modalidade.";
-  if (pendente) extra = "O pedido desta modalidade já está com o administrador. Os valores abaixo continuam como simulação.";
-  else if (recusada) extra = "O administrador recusou a liberação deste título. Os valores abaixo continuam como simulação.";
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const quemLibera = gestor.nome ? "o gestor (" + gestor.nome + ")" : "o administrador";
+  let extra = "Os valores abaixo são uma simulação: confira como ficariam. A proposta só é gerada depois que " + quemLibera + " liberar esta modalidade.";
+  if (pendente) extra = "O pedido desta modalidade já está com " + quemLibera + ". Os valores abaixo continuam como simulação.";
+  else if (recusada) extra = "A liberação deste título foi recusada. Os valores abaixo continuam como simulação.";
   if (txt) txt.textContent = opt.textContent + " não está liberada para este cliente. " + motivo + extra;
 };
 
@@ -22291,6 +22320,46 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
       if (info && info.texto) construcao = info.texto;
     }
   } catch (e) {}
+  // 02/12/2026: fotos da construção (até 6), a proposta simulada e as renegociações anteriores vão no pedido,
+  // para o gestor decidir sem abrir a ficha.
+  let fotos = [];
+  try {
+    const sig = typeof window.filaLookupSignals === "function"
+      ? window.filaLookupSignals({ customerId: customerId, saleId: sale.receivableBillId || sale.id, costCenterId: sale.costCenterId || sale.enterpriseId, unitName: sale.unitName })
+      : null;
+    const docs = sig ? [sig.construction, sig.vazio, sig.pending].filter(Boolean) : [];
+    docs.forEach((d) => {
+      const lista = typeof window.relFotoEntries === "function" ? window.relFotoEntries(d) : [];
+      (lista || []).forEach((f) => { if (fotos.length < 6 && f && f.url) fotos.push({ url: f.url, label: f.label || "" }); });
+      const unica = typeof window.filaDocPhoto === "function" ? window.filaDocPhoto(d) : "";
+      if (unica && fotos.length < 6 && !fotos.some((f) => f.url === unica)) fotos.push({ url: unica, label: "" });
+    });
+  } catch (e) {}
+  const r = (window.AppState && AppState.currentRenegResult) || null;
+  const proposta = r ? {
+    cenario: r.cenario || modalidade,
+    sinal: Number(r.sinalValue) || 0,
+    sinalData: r.sinalDueStr || "",
+    totalRenegociar: Number(r.grossDebt) || 0,
+    parcelas: Number(r.instQty) || 0,
+    valorParcela: Number(r.installmentValue) || 0,
+    totalAcordo: Number(r.totalAcordo) || 0,
+    primeiraData: r.firstDueDate || "",
+    somadas: Array.isArray(r.somadas) ? r.somadas.slice(0, 12) : []
+  } : null;
+  const historico = [];
+  try {
+    const mapa = window._renegPropostasMap;
+    if (mapa && typeof mapa.forEach === "function") {
+      mapa.forEach((pp) => {
+        if (!pp || String(pp.customerId) !== String(customerId)) return;
+        historico.push({
+          data: String(pp.createdAt || "").slice(0, 10), titulo: pp.saleId || "", cenario: pp.cenario || "",
+          status: pp.status || "", parcelas: Number(pp.instQty) || 0, valorParcela: Number(pp.installmentValue) || 0, sinal: Number(pp.sinalValue) || 0
+        });
+      });
+    }
+  } catch (e) {}
   const user = (window.AppState && AppState.currentUser) || {};
   const nomes = { diluir: "Acordo interno - diluir", somar: "Acordo interno - somar", deslocar: "Acordo interno - deslocar", cartao: "Cartão de crédito" };
   return {
@@ -22317,8 +22386,34 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
     aVencerQtd: sit.qtdAVencer,
     aVencerValor: sit.valorAVencer,
     justificativa: justificativa,
-    operador: user.name || user.email || ""
+    fotos: fotos,
+    proposta: proposta,
+    historicoReneg: historico,
+    operador: user.name || user.email || "",
+    operadorEmail: String(user.email || "").toLowerCase(),
+    // 02/12/2026: o pedido vai para o gestor imediato do cadastro de quem pediu (Configurações > Usuários).
+    gestorNome: window.renegGestorDe(user).nome,
+    gestorEmail: window.renegGestorDe(user).email
   };
+};
+
+/** Gestor imediato do cadastro do usuário (manager_name / manager_email). */
+window.renegGestorDe = function(user) {
+  const rec = (typeof window.findCrmRegisteredUser === "function" && window.findCrmRegisteredUser(user)) || user || {};
+  return {
+    nome: String(rec.manager_name || (user && user.manager_name) || "").trim(),
+    email: String(rec.manager_email || (user && user.manager_email) || "").trim().toLowerCase()
+  };
+};
+
+/** Quem decide o pedido: o gestor indicado nele; sem gestor, o administrador. O administrador vê todos. */
+window.renegPedidoEhMeu = function(p) {
+  if (!p) return false;
+  const admin = (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
+  if (admin) return true;
+  const u = (window.AppState && AppState.currentUser) || {};
+  const meu = String(u.email || "").trim().toLowerCase();
+  return !!(meu && p.gestorEmail && String(p.gestorEmail).toLowerCase() === meu);
 };
 
 window._renegPedidos = [];
@@ -22330,8 +22425,8 @@ window.gravarPedidosLiberacaoLocal = function() {
 window.pintarPedidosLiberacaoReneg = function() {
   const fab = document.getElementById("reneg-pedido-fab");
   const painel = document.getElementById("reneg-pedido-painel");
-  const admin = (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
-  const pendentes = (window._renegPedidos || []).filter((p) => p && p.status === "pendente").sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+  const pendentes = (window._renegPedidos || []).filter((p) => p && p.status === "pendente" && window.renegPedidoEhMeu(p)).sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+  const admin = pendentes.length > 0 || (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
   if (fab) {
     fab.hidden = !(admin && pendentes.length);
     fab.classList.toggle("is-pisca", !!(admin && pendentes.length));
@@ -22340,26 +22435,109 @@ window.pintarPedidosLiberacaoReneg = function() {
   if (!painel || painel.hidden) return;
   if (!admin) { painel.hidden = true; return; }
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // 02/12/2026: janela larga com a situação de hoje, a proposta simulada, as renegociações anteriores,
+  // as fotos da construção e o extrato.
+  const dataBr = (iso) => { const s = String(iso || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.split("-").reverse().join("/") : (s || "—"); };
+  const nomesMod = { diluir: "diluir", somar: "somar", deslocar: "deslocar", cartao: "cartão" };
+  const tab = (linhas) => `<table class="cc-table" style="font-size:0.78rem;"><colgroup><col style="width:46%"><col></colgroup><tbody>${linhas.map((l) => `<tr><td>${l[0]}</td><td class="is-right" style="white-space:normal;"><b>${l[1]}</b></td></tr>`).join("")}</tbody></table>`;
   const cards = pendentes.map((p) => {
-    const contratos = (p.contratos || []).map((c) => esc((c.titulo || "Contrato") + (c.unidade ? " · " + c.unidade : "") + " · " + (c.situacao || "Em aberto"))).join("<br>");
     const id = String(p.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
-    return `<article class="reneg-pedido-card">
-      <p><strong>${esc(p.cliente || "Cliente")}</strong> · título ${esc(p.titulo || "—")}</p>
-      <p>${esc(p.modalidadeNome || p.modalidade || "")} · pedido de ${esc(p.operador || "operador")}</p>
-      <p>PMP: ${Number(p.pmp) || 0} dias</p>
-      <p>Contratos (${(p.contratos || []).length || 1}):<br>${contratos || "—"}</p>
-      <p>Já pagou: ${renegDinheiro(p.pago)}${p.pctPago != null ? " (" + (Number(p.pctPago) || 0) + "% do contrato)" : ""} · Saldo devedor: ${renegDinheiro(p.saldoDevedor)}</p>
-      <p>Construção: ${esc(p.construcao || "—")}</p>
-      <p>Acordos já feitos: ${Number(p.acordos) || 0}</p>
-      <p>Pagas: ${Number(p.pagasQtd) || 0} · ${renegDinheiro(p.pagasValor)}<br>Vencidas: ${Number(p.vencidasQtd) || 0} · ${renegDinheiro(p.vencidasValor)}<br>A vencer: ${Number(p.aVencerQtd) || 0} · ${renegDinheiro(p.aVencerValor)}</p>
-      <div class="reneg-pedido-just"><strong>Justificativa</strong><br>${esc(p.justificativa || "")}</div>
-      <div style="display:flex;gap:8px;margin-top:8px;">
-        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
+    const contratos = (p.contratos || []).map((c) => esc((c.titulo || "Contrato") + (c.unidade ? " · " + c.unidade : "") + " · " + (c.situacao || "Em aberto"))).join("<br>");
+    const hoje = tab([
+      ["Já pagou", renegDinheiro(p.pago) + (p.pctPago != null ? " (" + (Number(p.pctPago) || 0) + "%)" : "")],
+      ["Pagas", (Number(p.pagasQtd) || 0) + " parc. · " + renegDinheiro(p.pagasValor)],
+      ["Vencidas", (Number(p.vencidasQtd) || 0) + " parc. · " + renegDinheiro(p.vencidasValor)],
+      ["A vencer", (Number(p.aVencerQtd) || 0) + " parc. · " + renegDinheiro(p.aVencerValor)],
+      ["Saldo devedor", renegDinheiro(p.saldoDevedor)],
+      ["PMP", (Number(p.pmp) || 0) + " dias"],
+      ["Contratos", contratos || "—"]
+    ]);
+    const pr = p.proposta;
+    const somadas = pr && Array.isArray(pr.somadas) && pr.somadas.length
+      ? pr.somadas.map((s) => esc(s.data) + ": " + renegDinheiro(s.original) + " → " + renegDinheiro(s.total)).join("<br>") : "";
+    const proposta = pr ? tab([
+      ["Forma", "Acordo interno - " + esc(nomesMod[pr.cenario] || pr.cenario || p.modalidade)],
+      ["Total a renegociar", renegDinheiro(pr.totalRenegociar)],
+      ["Sinal", renegDinheiro(pr.sinal) + (pr.sinalData ? " até " + dataBr(pr.sinalData) : "")],
+      ["Parcelas do acordo", (pr.parcelas || 0) + "× de " + renegDinheiro(pr.valorParcela)],
+      ["Total do acordo", pr.totalAcordo ? renegDinheiro(pr.totalAcordo) : "—"]
+    ].concat(somadas ? [["Como ficam as parcelas", somadas]] : []))
+      : `<p style="margin:0;color:#64748b;font-size:0.8rem;">A simulação não foi gravada neste pedido (pedido feito antes de 02/12/2026). Abra a ficha para simular.</p>`;
+    const hist = Array.isArray(p.historicoReneg) ? p.historicoReneg : [];
+    const reneg = `<p style="margin:0 0 6px;font-size:0.8rem;"><b>${Number(p.acordos) || 0}</b> acordo(s) no contrato (Sienge).</p>`
+      + (hist.length ? `<table class="cc-table" style="font-size:0.74rem;"><thead><tr><th>Data</th><th>Título</th><th>Forma</th><th class="is-right">Acordo</th><th>Situação</th></tr></thead><tbody>${hist.map((h) => `<tr><td>${dataBr(h.data)}</td><td>${esc(h.titulo)}</td><td>${esc(nomesMod[h.cenario] || h.cenario)}</td><td class="is-right">${h.parcelas}× ${renegDinheiro(h.valorParcela)}</td><td>${esc(h.status)}</td></tr>`).join("")}</tbody></table>`
+        : `<p style="margin:0;color:#64748b;font-size:0.78rem;">Nenhuma proposta de acordo anterior no Integra.</p>`);
+    const fotos = Array.isArray(p.fotos) && p.fotos.length
+      ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">${p.fotos.map((f) => `<a href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(f.label || "Foto")}"><img src="${esc(f.url)}" alt="${esc(f.label || "Foto")}" loading="lazy" style="width:120px;height:90px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;"></a>`).join("")}</div>`
+      : `<p style="margin:6px 0 0;color:#64748b;font-size:0.78rem;">Sem fotos registradas.</p>`;
+    const sec = (t, html) => `<section style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;background:#fff;min-width:0;"><h4 style="margin:0 0 8px;font-size:0.78rem;text-transform:uppercase;letter-spacing:.03em;color:#105436;">${t}</h4>${html}</section>`;
+    return `<article style="border:1px solid #cfe0d6;border-radius:12px;padding:14px;background:#f8fbf9;margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;margin-bottom:10px;">
+        <div>
+          <div style="font-size:1rem;font-weight:800;color:#105436;">${esc(p.cliente || "Cliente")} · título ${esc(p.titulo || "—")}</div>
+          <div style="font-size:0.82rem;color:#475569;margin-top:2px;">${esc(p.modalidadeNome || p.modalidade || "")} · pedido de ${esc(p.operador || "operador")}${p.criadoEm ? " em " + new Date(p.criadoEm).toLocaleString("pt-BR") : ""}${p.gestorNome || p.gestorEmail ? " · gestor " + esc(p.gestorNome || p.gestorEmail) : ""}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline" onclick="window.extratoPedidoLiberacao('${id}', this)"><i data-lucide="file-text" style="width:14px;height:14px;"></i> Visualizar Extrato</button>
+          <button type="button" class="btn btn-outline" onclick="window.fichaPedidoLiberacao('${id}')"><i data-lucide="user" style="width:14px;height:14px;"></i> Abrir ficha</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
+        ${sec("Como está hoje", hoje)}
+        ${sec("Como fica a proposta", proposta)}
+        ${sec("Renegociações anteriores", reneg)}
+        ${sec("Construção", `<div style="font-size:0.8rem;">${esc(p.construcao || "—")}</div>${fotos}`)}
+      </div>
+      <div style="margin-top:12px;background:#fff;border-left:4px solid #105436;border-radius:6px;padding:10px 12px;font-size:0.84rem;line-height:1.45;white-space:pre-wrap;"><b>Justificativa</b><br>${esc(p.justificativa || "")}</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
         <button type="button" class="btn btn-cancel" onclick="window.decidirLiberacaoReneg('${id}','recusada')">Recusar</button>
+        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
       </div>
     </article>`;
   }).join("");
-  painel.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;"><strong>Pedidos de liberação</strong><button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-pedido-painel').hidden=true">Fechar</button></div>${cards || "<p>Nenhum pedido pendente.</p>"}`;
+  painel.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;border-radius:14px;width:min(1180px,100%);max-height:92vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.25);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid #e2e8f0;">
+        <strong style="font-size:1.05rem;color:#105436;">Pedidos de liberação de acordo (${pendentes.length})</strong>
+        <button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-pedido-painel').hidden=true">Fechar</button>
+      </div>
+      <div style="overflow:auto;padding:14px 18px;">${cards || "<p>Nenhum pedido pendente.</p>"}</div>
+    </div>`;
+  if (window.lucide) lucide.createIcons();
+};
+
+window.extratoPedidoLiberacao = async function(id, btn) {
+  const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
+  if (!p || !window.SiengeApiService || typeof SiengeApiService.getCustomerFinancialStatementsPdf !== "function") return;
+  const janela = window.open("", "_blank");
+  const rot = btn ? btn.innerHTML : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Gerando extrato…"; }
+  try {
+    const res = await SiengeApiService.getCustomerFinancialStatementsPdf(p.customerId, p.titulo);
+    let url = null;
+    if (res && res.results && res.results.length) url = res.results[0].urlReport || res.results[0].value;
+    else if (Array.isArray(res) && res.length) url = res[0].urlReport || res[0].value || (typeof res[0] === "string" ? res[0] : null);
+    else if (res && (res.urlReport || res.value)) url = res.urlReport || res.value;
+    else if (typeof res === "string" && res.startsWith("http")) url = res;
+    if (!url) { if (janela) janela.close(); alert("Extrato em PDF não disponível para este título."); return; }
+    const nome = typeof window.buildFichaPdfFilename === "function"
+      ? window.buildFichaPdfFilename("Extrato", { contrato: p.unidade || "", titulo: p.titulo, nome: p.cliente || "Cliente" })
+      : "Extrato " + p.titulo + ".pdf";
+    if (typeof window.openNamedSiengePdf === "function") window.openNamedSiengePdf(url, nome, janela);
+    else if (janela) janela.location.href = url;
+  } catch (e) {
+    if (janela) janela.close();
+    alert("Ocorreu um erro ao gerar o extrato.");
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = rot; }
+  }
+};
+
+window.fichaPedidoLiberacao = function(id) {
+  const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
+  if (!p || typeof window.viewCustomerCard !== "function") return;
+  const painel = document.getElementById("reneg-pedido-painel");
+  if (painel) painel.hidden = true;
+  window.viewCustomerCard(p.customerId, p.titulo);
 };
 
 window.abrirPainelLiberacaoReneg = function() {
@@ -22408,7 +22586,7 @@ window.abrirPedidoLiberacaoReneg = function() {
     caixa.className = "reneg-pedido-justificativa";
     caixa.innerHTML = `<div style="background:#fff;width:min(480px,100%);border-radius:10px;padding:16px;">
       <h3 style="margin:0 0 8px;color:#105436;font-size:1rem;">Pedir liberação desta modalidade</h3>
-      <p style="margin:0 0 8px;color:#64748b;font-size:0.84rem;">Escreva por que este título precisa da modalidade que não está liberada. O administrador recebe o resumo do cliente.</p>
+      <p style="margin:0 0 8px;color:#64748b;font-size:0.84rem;">Escreva por que este título precisa da modalidade que não está liberada. O seu gestor imediato (do cadastro de usuário) recebe o resumo do cliente por e-mail e no Integra.</p>
       <textarea id="reneg-pedido-texto" rows="4" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;"></textarea>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
         <button type="button" class="btn btn-fechar" id="reneg-pedido-fechar">Fechar</button>
@@ -22442,8 +22620,19 @@ window.abrirPedidoLiberacaoReneg = function() {
     } catch (e) {
       console.warn("Pedido gravado só neste navegador:", e);
     }
+    const destino = pedido.gestorNome ? "ao gestor " + pedido.gestorNome : "ao administrador";
     const aviso = document.querySelector("#reneg-mod-alerta [data-reneg-alerta-txt]");
-    if (aviso) aviso.textContent = "Pedido enviado ao administrador, com o resumo deste cliente e a sua justificativa. Os valores continuam na tela para conferência.";
+    if (aviso) aviso.textContent = "Pedido enviado " + destino + ", com o resumo deste cliente e a sua justificativa. Os valores continuam na tela para conferência.";
+    // Aviso por e-mail ao gestor (o servidor lê o pedido no banco e manda para o gestor indicado nele).
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      fetch("/api/reneg-liberacao-email", { method: "POST", headers, body: JSON.stringify({ id: pedido.id }) })
+        .then((r) => r.json().catch(() => ({}))).then((j) => { if (j && j.error) console.warn("[Liberação] e-mail ao gestor", j.error); })
+        .catch((e) => console.warn("[Liberação] e-mail ao gestor", e));
+    } catch (e) {}
   };
 };
 
@@ -44684,6 +44873,24 @@ window.saveRulesConfig = function(scope) {
       window.saveNegotiationRules();
   }
   
+  // 02/12/2026: o acesso ao banco vence a cada hora. Se não estiver valendo, pede o login Microsoft já no clique
+  // (depois do clique o navegador bloqueia a janela) e renova o acesso antes de gravar. Sem isso a gravação saía
+  // sem login e o banco respondia "permission denied for table configuracoes".
+  let loginNoClique = Promise.resolve();
+  try {
+    const auth = window.MouraAuth;
+    if (typeof window.sbTokenValido === "function" && !window.sbTokenValido() && auth && typeof auth.getIntegraTokenInterativo === "function") {
+      loginNoClique = Promise.resolve(auth.getIntegraTokenInterativo()).catch(() => null);
+    }
+  } catch (e) {}
+  const garantirAcesso = async () => {
+    await loginNoClique;
+    if (typeof window.sbToken === "function") {
+      const t = await window.sbToken();
+      if (!t) throw new Error("SEM_ACESSO");
+    }
+  };
+
   if (window.forceUploadLocalConfig) {
       // 01/12/2026: com outro envio em andamento, o forceUpload só marcava "enviar de novo" e voltava na hora;
       // o aviso de sucesso aparecia sem nada ter subido. Agora espera o envio em andamento terminar e envia.
@@ -44726,7 +44933,14 @@ window.saveRulesConfig = function(scope) {
           b.innerHTML = btnHtml;
           if (window.lucide) lucide.createIcons();
       };
-      esperarLivre().then(() => window.forceUploadLocalConfig(true)).then(conferirNuvem).then((faltando) => {
+      const semPermissao = (err) => /permission denied|SEM_ACESSO|JWT|401/i.test(String((err && err.message) || err || ""));
+      const enviar = () => garantirAcesso().then(esperarLivre).then(() => window.forceUploadLocalConfig(true, { lancarErro: true }));
+      enviar().catch((err) => {
+          // Acesso vencido no meio: renova uma vez e tenta de novo.
+          if (!semPermissao(err)) throw err;
+          if (typeof window.sbLimparToken === "function") window.sbLimparToken();
+          return enviar();
+      }).then(conferirNuvem).then((faltando) => {
           soltarBtn();
           if (faltando && faltando.length) {
               alert("Atenção: a nuvem não confirmou o operador de: " + faltando.join(", ") + ". Clique em Salvar de novo.");
@@ -44737,7 +44951,11 @@ window.saveRulesConfig = function(scope) {
           loadPreamblesConfigTab();
       }).catch(err => {
           soltarBtn();
-          alert("Erro ao salvar na nuvem: " + err.message);
+          if (semPermissao(err)) {
+              alert("Seu acesso ao Integra venceu e não renovou sozinho. As escolhas continuam na tela: saia e entre de novo no Integra (ou libere a janela de login da Microsoft) e clique em Salvar outra vez.");
+          } else {
+              alert("Erro ao salvar na nuvem: " + err.message);
+          }
           loadPreamblesConfigTab();
       });
   } else {
@@ -57070,8 +57288,10 @@ window.storeEmpresasCustomMerged = function(merged) {
 };
 
 window.mergePlanoVisoes = function(localStr, cloudStr) {
-  const local = localStr || "";
-  const cloud = cloudStr || "";
+  // 02/12/2026: a nuvem pode vir como lista (jsonb), não texto; vira texto antes de comparar.
+  const texto = (v) => (v && typeof v === "object") ? JSON.stringify(v) : (v || "");
+  const local = texto(localStr);
+  const cloud = texto(cloudStr);
   if (!cloud) return local || "[]";
   if (!local) return cloud;
   const lN = window.planoVisoesAccountCount(local);
@@ -57099,10 +57319,14 @@ window.cityOpsLooksForcedDefault = function(op) {
 };
 
 window.mergeCityAssignmentRules = function(localStr, cloudStr) {
-  let local = {};
-  let cloud = {};
-  try { local = JSON.parse(localStr || "{}") || {}; } catch (e) { local = {}; }
-  try { cloud = JSON.parse(cloudStr || "{}") || {}; } catch (e) { cloud = {}; }
+  // 02/12/2026: no Supabase as regras ficam como objeto (jsonb), não texto. JSON.parse(objeto) falhava em silêncio,
+  // a nuvem era ignorada e a tela ficava com a cópia antiga do navegador (Itu voltava sem operador).
+  const ler = (v) => {
+    if (v && typeof v === "object") return v;
+    try { return JSON.parse(v || "{}") || {}; } catch (e) { return {}; }
+  };
+  const local = ler(localStr);
+  const cloud = ler(cloudStr);
   const merged = {};
   const cityBucket = {};
   const addCity = function(key, rule, source) {
@@ -57789,7 +58013,8 @@ window.syncGlobalConfigFromFirebase = async function() {
     }
 };
 
-window.forceUploadLocalConfig = async function(silent = true) {
+window.forceUploadLocalConfig = async function(silent = true, opcoes) {
+    const lancarErro = !!(opcoes && opcoes.lancarErro);
     if (window._forceUploadBusy) {
         window._forceUploadAgain = true;
         return;
@@ -57994,6 +58219,7 @@ window.forceUploadLocalConfig = async function(silent = true) {
             console.log("Configurações locais enviadas para nuvem com sucesso.");
         }
     } catch(e) {
+        if (lancarErro) { window._forceUploadBusy = false; throw e; }
         if (!silent) alert("Erro ao enviar: " + e.message);
         else console.error("Erro ao enviar (forceUploadLocalConfig):", e);
     } finally {
@@ -62266,6 +62492,7 @@ window.gerarMapaZeropaidPDF = async function() {
         // empreendimento com mais títulos em atraso, três por página.
         const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 6);
         let textoResumo = "";
+        let resumoCopiado = false;
         if (top3.length) {
             const hoje = window.nexTodayIso ? window.nexTodayIso() : now.toISOString().slice(0, 10);
             // Prazos da previsão sem cláusula suspensiva: NEX aos 31 dias de atraso, 15 dias de Correios e 30 dias de mora.
@@ -62514,6 +62741,12 @@ window.gerarMapaZeropaidPDF = async function() {
                 }
                 textoResumo = linhasTxt.join("\n");
             } catch (e) { console.warn("Relatório de início de contratos: texto-resumo", e); }
+            // 02/12/2026: copia o resumo assim que ele fica pronto, antes de montar as páginas do PDF (com a espera
+            // longa e o download, o navegador deixava de aceitar a cópia e o texto não ia para o Ctrl+C).
+            if (textoResumo && typeof window.copiarTextoInicioContratos === "function") {
+                window.copiarTextoInicioContratos(textoResumo);
+                resumoCopiado = true;
+            }
 
             const legendaRodape = `<div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:12px;font-size:7.5px;color:#475569;line-height:1.3;background:#f8faf9;border:1px solid #e3ebe6;border-radius:8px;padding:5px 10px;">
                     <div style="display:flex;flex-direction:column;gap:3px;flex-shrink:0;padding-right:12px;border-right:1px solid #e3ebe6;">
@@ -62645,8 +62878,10 @@ window.gerarMapaZeropaidPDF = async function() {
             window.salvarRelatorioInicioContratos(pdf.output("blob"), nomeArq, textoResumo, now.toISOString()).catch((e) => console.warn("Relatório de início de contratos: não salvou para o envio semanal", e));
         }
         // Igual ao Sprint diário: o resumo vai direto para a área de transferência (Ctrl+V no Teams), sem pop-up.
-        if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
-        else if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
+        if (!resumoCopiado) {
+            if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
+            else if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
+        }
         return true; // terminou (o lembrete de segunda usa para marcar como gerado)
     } catch (e) {
         if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
