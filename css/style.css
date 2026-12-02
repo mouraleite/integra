@@ -10890,20 +10890,18 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
   50% { background: #105436; }
 }
 .reneg-pedido-fab[hidden] { display: none; }
+/* 02/12/2026: pedidos de liberação numa janela larga (fundo escurecido), não mais num painel estreito. */
 .reneg-pedido-painel {
   position: fixed;
-  top: 64px;
-  right: 16px;
+  inset: 0;
   z-index: 100020;
-  width: min(440px, calc(100vw - 24px));
-  max-height: calc(100vh - 80px);
-  overflow: auto;
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 12px;
+  background: rgba(12, 41, 29, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
 }
-.reneg-pedido-painel[hidden] { display: none; }
+.reneg-pedido-painel[hidden] { display: none !important; }
 .reneg-pedido-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
 .reneg-pedido-card p { margin: 0 0 4px; font-size: 0.8rem; color: #334155; }
 .reneg-pedido-just { background: #f8fafc; border-radius: 6px; padding: 8px; margin-top: 6px; }
