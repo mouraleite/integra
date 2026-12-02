@@ -137,7 +137,7 @@ function criarOrionAnalise(cfg) {
       let real = { alocacoes: [], movimentos: 0 };
       if (corte >= 1 && empresas.length) {
         this.passo = `Lendo o realizado de jan a ${this.MESES[corte - 1].toLowerCase()}/${ano} (${empresas.length} empresa(s))…`; this.render();
-        real = await R.buscar(ano, corte, empresas);
+        real = typeof R.buscarRapido === "function" ? await R.buscarRapido(ano, corte, empresas) : await R.buscar(ano, corte, empresas); // meses fechados gravados
       }
       this.dados = { base, tipo, nfc, refL, real, corte, empresas, versao: fcN.versao, refDesc, anoRef, avisos };
     } catch (e) { this.erro = e.message || String(e); }

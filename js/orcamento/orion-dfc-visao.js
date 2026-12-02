@@ -151,7 +151,7 @@
           let real = { alocacoes: [], movimentos: 0 }, realN1 = { alocacoes: [], movimentos: 0 };
           if (empresas.length) {
             const ate = this.ateMes(this.ano);
-            if (ate >= 1) { this.passo = `Lendo o realizado de ${this.ano} (${empresas.length} empresa(s))…`; this.render(); real = await R.buscar(Number(this.ano), ate, empresas); }
+            if (ate >= 1) { this.passo = `Lendo o realizado de ${this.ano} (${empresas.length} empresa(s))…`; this.render(); real = typeof R.buscarRapido === "function" ? await R.buscarRapido(Number(this.ano), ate, empresas) : await R.buscar(Number(this.ano), ate, empresas); }
             this.passo = `Lendo o realizado de ${Number(this.ano) - 1}…`; this.render();
             realN1 = typeof R.buscarResumoEmpresas === "function" ? await R.buscarResumoEmpresas(Number(this.ano) - 1, empresas) : await R.buscar(Number(this.ano) - 1, 12, empresas); // ano anterior: resumo gravado
           }

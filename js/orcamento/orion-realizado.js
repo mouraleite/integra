@@ -143,6 +143,106 @@ OrionRealizado.buscarResumo = async function (ano, empresa, forcar) {
   if (forcar) this._forcados[id] = true;
   return res;
 };
+/**
+ * Alocações de um intervalo de meses (de..ate) do ano, pela mesma regra de buscar() — para ler só os meses que faltam.
+ * Devolve { alocacoes (com i apontando para lista), lista, movimentos }.
+ */
+OrionRealizado.buscarPeriodo = async function (ano, de, ate, empresas) {
+  const { fluxo, dfc } = this.modulos();
+  const emp = [...new Set((empresas || []).map(String).filter(Boolean))].sort();
+  if (!emp.length || !(ate >= de) || !(de >= 1)) return { alocacoes: [], lista: [], movimentos: 0 };
+  if (typeof fluxo.ensureCategories === "function") await fluxo.ensureCategories();
+  const byId = {};
+  this.grupos().forEach((g) => { if (g && g.id) byId[g.id] = g; });
+  const ultimo = new Date(Number(ano), ate, 0).getDate();
+  const movs = await fluxo.buscarMovimentos(`${ano}-${String(de).padStart(2, "0")}-01`, `${ano}-${String(ate).padStart(2, "0")}-${String(ultimo).padStart(2, "0")}`, emp);
+  const alocacoes = [];
+  for (let n = 0; n < (movs || []).length; n++) {
+    const mov = movs[n];
+    (fluxo.allocate(mov, 1) || []).forEach((x) => {
+      if (!x) return;
+      const gid = dfc.grupoDaConta(x.categoryId, x.categoryName);
+      const node = gid && byId[gid];
+      if (!node) return;
+      const valor = fluxo.signedAmount(node, x.categoryId, x.categoryName, x.amount, x.reducer, x.categoryType, x.mov);
+      if (!valor) return;
+      const mes = Number(String(x.month || "").slice(5, 7));
+      if (!(mes >= de && mes <= ate)) return;
+      alocacoes.push({ cc: String(typeof fluxo.ccIdOf === "function" ? fluxo.ccIdOf(x.costCenterId) : x.costCenterId || "").replace(/\D/g, ""), plano: String(x.categoryId || "").replace(/\D/g, ""), gid, mes, valor, empresa: String(mov.companyId || ""), i: n, nome: String(x.categoryName || "") });
+    });
+    if (n && n % 250 === 0) await new Promise((r) => setTimeout(r, 0));
+  }
+  return { alocacoes, lista: movs || [], movimentos: (movs || []).length };
+};
+
+/** Soma alocações (sem detalhe) por centro, plano, grupo, mês e nome, em linhas compactas [cc, plano, gid, mes, centavos, nome]. */
+OrionRealizado.compactar = function (alocs, nomes, idxNome) {
+  const m = new Map();
+  (alocs || []).forEach((x) => { const k = x.cc + "|" + x.plano + "|" + (x.gid || "") + "|" + x.mes + "|" + (x.nome || ""); m.set(k, (m.get(k) || 0) + (Number(x.valor) || 0)); });
+  const linhas = [];
+  m.forEach((v, k) => {
+    const p = k.split("|"), nome = p.slice(4).join("|");
+    if (!idxNome.has(nome)) { idxNome.set(nome, nomes.length); nomes.push(nome); }
+    const c = Math.round(v * 100);
+    if (c) linhas.push([p[0], p[1], p[2], Number(p[3]), c, idxNome.get(nome)]);
+  });
+  return linhas;
+};
+
+/**
+ * Realizado rápido (02/12/2026): ano fechado = resumo gravado; ano atual = os meses fechados até o penúltimo ficam gravados por
+ * empresa (orion_realizado_resumo/e<empresa>_<ano>_corrente, só os meses que faltam são lidos e acrescentados) e o último mês
+ * fechado é lido na hora (lançamentos atrasados ainda entram). As somas são as mesmas de buscar(). O detalhe de cada movimento
+ * só existe no mês lido na hora; res.carregarDetalhe() lê o período inteiro no Sienge e completa res (para quem abre o detalhe).
+ */
+OrionRealizado.buscarRapido = async function (ano, ate, empresas, forcar) {
+  const a = Number(ano), atual = new Date().getFullYear();
+  const emp = [...new Set((empresas || []).map(String).filter(Boolean))].sort();
+  if (!emp.length || !(ate >= 1)) return { alocacoes: [], movimentos: 0, empresas: emp, ate: 0, lista: [] };
+  if (a < atual) {
+    const r = await this.buscarResumoEmpresas(a, emp, forcar);
+    const alocacoes = ate >= 12 ? r.alocacoes : r.alocacoes.filter((x) => x.mes <= ate);
+    const res = Object.assign({}, r, { alocacoes, ate, empresas: emp, parcial: true, lista: [] });
+    res.carregarDetalhe = () => this.completarDetalhe(res, a, ate, emp);
+    return res;
+  }
+  if (a > atual) return { alocacoes: [], movimentos: 0, empresas: emp, ate: 0, lista: [] };
+  const k = Math.max(0, ate - 1), B = window.OrionBanco, ass = this.assinaturaVisao();
+  const todas = [], movTot = { n: 0 };
+  for (const e of emp) {
+    const id = `e${e}_${a}_corrente`;
+    let d = null;
+    if (!forcar && B && B.db && k >= 1) { try { const s = await B.getDoc(B.doc(B.db, "orion_realizado_resumo", id)); d = s && s.exists() ? s.data() : null; } catch (err) { d = null; } }
+    if (d && (d.assinatura !== ass || Number(d.ano) !== a || !(Number(d.ate) <= k))) d = null;
+    let nomes = d ? d.nomes || [] : [], linhas = [];
+    if (d) { try { linhas = JSON.parse(d.linhas || "[]"); } catch (err) { linhas = []; } }
+    const feito = d ? Number(d.ate) || 0 : 0;
+    if (k > feito) {
+      const novo = await this.buscarPeriodo(a, feito + 1, k, [e]);
+      const idx = new Map(nomes.map((n, i) => [n, i]));
+      linhas = linhas.concat(this.compactar(novo.alocacoes, nomes, idx));
+      movTot.n += novo.movimentos;
+      const doc = { empresa: e, ano: a, ate: k, assinatura: ass, n: linhas.length, nomes, linhas: JSON.stringify(linhas), movimentos: (d ? Number(d.movimentos) || 0 : 0) + novo.movimentos, em: new Date().toISOString(), por: (window.OrionStore && OrionStore.usuario && OrionStore.usuario()) || "" };
+      if (B && B.db) { try { await B.setDoc(B.doc(B.db, "orion_realizado_resumo", id), doc); } catch (err) { console.warn("[OrionRealizado] não gravei", id, err); } }
+    } else if (d) movTot.n += Number(d.movimentos) || 0;
+    linhas.forEach((l) => { if (Number(l[3]) <= k) todas.push({ cc: String(l[0]), plano: String(l[1]), gid: l[2] || null, mes: Number(l[3]), valor: Number(l[4]) / 100, empresa: e, nome: nomes[l[5]] || "" }); });
+  }
+  // último mês fechado: na hora, com o detalhe
+  const ult = await this.buscarPeriodo(a, k + 1, ate, emp);
+  const base = todas.length;
+  ult.alocacoes.forEach((x) => todas.push(x));
+  const res = { alocacoes: todas, lista: ult.lista, movimentos: movTot.n + ult.movimentos, empresas: emp, ate, gravado: true, parcial: k >= 1, primeiroComDetalhe: base };
+  res.carregarDetalhe = () => this.completarDetalhe(res, a, ate, emp);
+  return res;
+};
+/** Troca o resumo pelo realizado completo do Sienge (com o detalhe de cada movimento), no mesmo objeto. */
+OrionRealizado.completarDetalhe = async function (res, ano, ate, emp) {
+  if (res.detalheCompleto) return res;
+  const r = await this.buscar(ano, ate, emp);
+  res.alocacoes = r.alocacoes; res.lista = r.lista; res.movimentos = r.movimentos; res.parcial = false; res.detalheCompleto = true;
+  return res;
+};
+
 /** Resumo de várias empresas no mesmo ano (soma as listas). */
 OrionRealizado.buscarResumoEmpresas = async function (ano, empresas, forcar) {
   const out = { alocacoes: [], movimentos: 0, empresas: [], ate: 12, gravado: true };

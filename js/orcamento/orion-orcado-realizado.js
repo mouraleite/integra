@@ -250,7 +250,7 @@
         let real = { alocacoes: [], movimentos: 0 };
         if (empresas.length && ate >= 1) {
           this.passo = `Lendo o realizado de ${this.ano} (${empresas.length} empresa(s))…`; this.render();
-          real = await R.buscar(Number(this.ano), ate, empresas);
+          real = typeof R.buscarRapido === "function" ? await R.buscarRapido(Number(this.ano), ate, empresas) : await R.buscar(Number(this.ano), ate, empresas); // meses fechados gravados
         }
         this.calc = { orc, real, ate, empresas, movimentos: real.movimentos || 0, docs: orcDocs.length };
         this.memo = {};

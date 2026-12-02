@@ -95,6 +95,13 @@
       });
       return out;
     },
+    async lerDetalheOrigem() {
+      const real = this.calc && this.calc.real;
+      if (!real || typeof real.carregarDetalhe !== "function" || this._lendoDetalhe) return;
+      this._lendoDetalhe = true; this.render();
+      try { await real.carregarDetalhe(); this.memo = {}; } catch (e) { console.warn("[Receita por origem]", e); }
+      this._lendoDetalhe = false; this.render();
+    },
     htmlReceitaOrigem() {
       if (!this.calc) return "";
       if (!this._antecipacoes || this._antecipacoes.ano !== this.ano) setTimeout(() => this.carregarAntecipacoes(), 0);
@@ -110,9 +117,11 @@
         return `<tr><td rowspan="2" class="oxr-sticky" style="font-weight:700;background:#fff">${nome}</td><td style="color:#64748b">${rot}</td>${cols.map((c) => `<td class="is-right" style="${c === "T" ? "font-weight:700;border-left:1px solid #e2e8f0" : ""}">${this.rs(val(r, c))}</td>`).join("")}</tr>
           <tr><td style="color:#64748b">Real.</td>${cols.map((c) => `<td class="is-right" style="${c === "T" ? "font-weight:700;border-left:1px solid #e2e8f0" : ""}">${this.rs(val(re, c))}</td>`).join("")}</tr>`;
       }).join("");
-      const A2 = this._antecipacoes;
+      const A2 = this._antecipacoes, real = this.calc.real || {};
+      const det = real.parcial && typeof real.carregarDetalhe === "function"
+        ? `<div style="font-size:0.75rem;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;margin-bottom:6px">Os meses já gravados do realizado não têm o título de cada recebimento, então aparecem como "sem detalhe". <button type="button" class="btn btn-secondary" style="height:28px;padding:0 10px;font-size:0.72rem;margin-left:6px" ${this._lendoDetalhe ? "disabled" : ""} onclick="${N}.lerDetalheOrigem()">${this._lendoDetalhe ? "Lendo o Sienge…" : "Ler o detalhe no Sienge"}</button></div>` : "";
       const nota = `Orçado e forecast: origem da base de receitas ${this.esc(this.ano)} do Integra${Number(this.ano) === 2027 ? "" : " (só existe para 2027; nos outros anos a origem sai da conta)"}. Realizado pela regra do Integra: antecipação = parcela da tela Antecipações${A2 && !A2.meses ? " (a tabela está sem dados neste ano: nenhuma antecipação marcada)" : ""}; recebimento de contrato com título emitido no próprio ano = novas vendas, antes = carteira; serviço, lucros e aportes pela conta.`;
-      return `<div class="oxr-card" style="margin-bottom:10px">${cab}<div class="cc-scroll"><table class="cc-table oxr-mat" style="min-width:${300 + cols.length * 110}px"><colgroup><col style="width:220px"><col style="width:80px">${cols.map(() => `<col style="width:110px">`).join("")}</colgroup>
+      return `<div class="oxr-card" style="margin-bottom:10px">${cab}${det}<div class="cc-scroll"><table class="cc-table oxr-mat" style="min-width:${300 + cols.length * 110}px"><colgroup><col style="width:220px"><col style="width:80px">${cols.map(() => `<col style="width:110px">`).join("")}</colgroup>
         <thead><tr><th class="oxr-sticky">Origem</th><th>Métrica</th>${cols.map((c) => `<th class="is-right">${c === "T" ? "Total" : MES[c]}</th>`).join("")}</tr></thead><tbody>${linhas || `<tr><td colspan="99" style="text-align:center;color:#94a3b8;padding:14px">Sem receitas neste filtro.</td></tr>`}</tbody></table></div>
         <div style="font-size:0.7rem;color:#94a3b8;margin-top:6px">${nota}</div></div>`;
     }

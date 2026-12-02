@@ -598,7 +598,7 @@ const OrionOrcamentosApp = {
       const ccs = new Set(a.itens.map((l) => String(l.cc).replace(/\D/g, "")));
       const empresas = R.empresasDosCcs([...ccs]);
       if (!empresas.length) throw new Error("Não achei a empresa dos centros de custo deste orçamento no cadastro do Integra (Centros de Custo).");
-      const res = await R.buscar(a.cab.ano, ate, empresas);
+      const res = typeof R.buscarRapido === "function" ? await R.buscarRapido(a.cab.ano, ate, empresas) : await R.buscar(a.cab.ano, ate, empresas); // meses fechados gravados
       const sinal = String(a.cab.tipo).toUpperCase() === "RECEITAS" ? 1 : -1;
       const linhas = a.itens.map((l) => Object.assign({}, l, { cc: String(l.cc).replace(/\D/g, ""), plano: String(l.plano).replace(/\D/g, "") }));
       const r = C.orcadoRealizado(linhas, C.agregarRealizado(res.alocacoes, sinal), ate);

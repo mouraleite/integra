@@ -122,7 +122,7 @@ const OrionResumoApp = {
       if (!empresas.length) throw new Error("Não achei as empresas dos centros de custo do orçamento no cadastro de Centros de Custo do Integra.");
       this.passo = `Lendo o realizado de ${this.ano} (${empresas.length} empresa(s))…`;
       this.render();
-      const real = await R.buscar(Number(this.ano), ate, empresas);
+      const real = typeof R.buscarRapido === "function" ? await R.buscarRapido(Number(this.ano), ate, empresas) : await R.buscar(Number(this.ano), ate, empresas); // meses fechados gravados
       this.resultado = { desp, rec, vendas, real, ate, empresas, docs: docs.length, movimentos: real.movimentos, outro };
       this.abertos = {};
     } catch (e) { this.erro = e.message || String(e); }
