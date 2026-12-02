@@ -256,7 +256,7 @@ const RemessaAvulsaApp = {
         </div>
         <details class="remav-regra">
           <summary><i data-lucide="info" style="width:13px;height:13px;"></i> Quais parcelas entram?</summary>
-          <p>Parcelas do período que ainda não têm boleto nem recebimento, com situação Normal e condição Parcelas Mensais ou Parcela Acordo. Entrada, sinal e parcela única não entram. Cliente com financiamento em aberto também fica de fora. O batimento do mês corrente roda todo dia às 7h. A conta é a cadastrada no centro de custo.</p>
+          <p>Parcelas do período que ainda não têm boleto nem recebimento, com situação Normal e condição Parcelas Mensais ou Parcela Acordo. Entrada, sinal e parcela única não entram. Cliente com financiamento em aberto também fica de fora. O batimento do mês corrente roda todo dia às 7h. A conta é a do centro de custo de parceria da obra (ex.: 13701 para o 13700), quando ele existe e tem conta cadastrada; senão, a conta do próprio centro de custo do título.</p>
         </details>
       </div>
       <div class="remav-resumo">
@@ -575,7 +575,37 @@ const RemessaAvulsaApp = {
         mapa[String(id)] = "Agencia: " + ag + " C/C: " + String(c.numero).trim();
       });
     } catch (e) {}
-    return mapa;
+    return this.contasComParceria(mapa);
+  },
+
+  /**
+   * 02/12/2026: obra com parceria (ex.: 13700 e 13701 - PARCERIA) gera o boleto na conta do parceiro.
+   * O CC de parceria é o da mesma obra (mesmo id sem os 2 últimos dígitos), da mesma empresa, com
+   * "parceiro/parceria" no nome e com conta cadastrada; sem ele, fica a conta do próprio CC do título.
+   */
+  contasComParceria(mapa) {
+    const lista = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+    const ccs = lista.filter((c) => c && typeof c === "object" && c.id != null);
+    if (!ccs.length) return mapa;
+    const app = window.CentrosCustoApp;
+    const ehParceiro = (c) => {
+      if (app && typeof app.isParceiro === "function") {
+        try { return app.isParceiro(c); } catch (e) {}
+      }
+      return /parce(ir|ri)/i.test(String(c.name || ""));
+    };
+    const empresa = (c) => String(c.idCompany || c.companyId || "");
+    const parceiros = ccs.filter(ehParceiro).sort((a, b) => Number(a.id) - Number(b.id));
+    const saida = Object.assign({}, mapa);
+    ccs.forEach((cc) => {
+      const id = String(cc.id);
+      if (ehParceiro(cc) || id.length < 3) return;
+      const obra = id.slice(0, -2);
+      const par = parceiros.find((p) => String(p.id).slice(0, -2) === obra && String(p.id) !== id
+        && (!empresa(cc) || !empresa(p) || empresa(cc) === empresa(p)) && mapa[String(p.id)]);
+      if (par) saida[id] = mapa[String(par.id)];
+    });
+    return saida;
   },
 
   obj(v) {
