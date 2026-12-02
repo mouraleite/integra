@@ -5291,7 +5291,7 @@ const PrestacaoContasApp = {
     doc.addPage();
     cab(TIT_P5);
     let y5 = 25;
-    secao(6, "Vendas do período (" + d.per.label + ")", y5);
+    secao(6, "Vendas do período", y5);
     const bodyVendas = cm.porObra.map((o) => [
       o.nome,
       String(o.vendas),
@@ -5419,7 +5419,7 @@ const PrestacaoContasApp = {
 
     if (d.est.unidades.length && d.est.unidades.length <= 120) {
       y5 = espaco(y5, 28, TIT_P5);
-      subtituloSecao(`Lotes não vendidos em estoque (${d.est.unidades.length})`, y5);
+      subtituloSecao("Lotes não vendidos em estoque", y5);
       doc.autoTable(tabelaOpts(TIT_P5, {
         startY: y5 + 2,
         styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.1, textColor: T.TXT, halign: "right", valign: "middle" },
