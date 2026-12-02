@@ -134,14 +134,23 @@ const TabelasVigentesApp = {
     return id.charAt(0) === "1" || id.charAt(0) === "2";
   },
 
-  ccHasUnits(cc) {
+  // withUnits: empreendimentos com unidade no estoque deste navegador (null = estoque parcial, não filtra).
+  ccHasUnits(cc, withUnits) {
     const id = String((cc && cc.id) || "").trim();
     if (!id) return false;
     const empty = this.readIdSet("crm_cc_ids_sem_unidade");
     if (empty.has(id)) return false;
-    const withUnits = this.unitsByEnterprise();
-    if (withUnits.size) return withUnits.has(id);
+    if (withUnits && withUnits.size) return withUnits.has(id);
     return true;
+  },
+
+  // Tipo do CC (Loteamento Aberto/Fechado ou Incorporação), gravado no Supabase e igual para todos os usuários.
+  tipoEmpreendimento(cc) {
+    let custom = {};
+    try { custom = JSON.parse(localStorage.getItem("crm_centros_custo_custom") || "{}") || {}; } catch (e) { custom = {}; }
+    const campos = custom[cc.id] || custom[String(cc.id)] || {};
+    const tipo = campos.tipo_cc || "";
+    return tipo === "Loteamento Aberto" || tipo === "Loteamento Fechado" || tipo === "Incorporação";
   },
 
   async loadCatalog() {
@@ -149,10 +158,16 @@ const TabelasVigentesApp = {
     if ((!list || !list.length) && window.SiengeApiService && typeof SiengeApiService.getCostCenters === "function") {
       try { list = await SiengeApiService.getCostCenters(false); } catch (e) { list = []; }
     }
-    if (window.EstoqueComercialApp && typeof EstoqueComercialApp.filterEmpreendimentosLikeRelacionamento === "function") {
-      try { list = EstoqueComercialApp.filterEmpreendimentosLikeRelacionamento(list || []); } catch (e) {}
-    }
-    const catalog = (list || []).filter((cc) => this.isEmpCc(cc) && this.ccHasUnits(cc)).map((cc) => {
+    // O estoque carregado no navegador pode estar parcial (carga interrompida, cache local cortado por falta de
+    // espaço): filtrar por ele escondia cidades e empreendimentos (ex.: Letícia via só Avaré). A base é o tipo do
+    // CC, que vem do banco; o filtro por unidades só entra quando o estoque local cobre ao menos metade da base.
+    let base = (list || []).filter((cc) => cc && this.isEmpCc(cc));
+    const tipados = base.filter((cc) => this.tipoEmpreendimento(cc));
+    if (tipados.length) base = tipados;
+    const comUnidade = this.unitsByEnterprise();
+    const cobertos = base.filter((cc) => comUnidade.has(String(cc.id))).length;
+    const usarUnidades = comUnidade.size && cobertos >= base.length * 0.5 ? comUnidade : null;
+    const catalog = base.filter((cc) => this.ccHasUnits(cc, usarUnidades)).map((cc) => {
       const city = this.cityOfCc(cc);
       return {
         id: String(cc.id),
