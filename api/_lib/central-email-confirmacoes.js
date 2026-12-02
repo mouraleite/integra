@@ -71,6 +71,17 @@ module.exports = async function handler(req, res) {
     return responder(res, 502, { error: String((e && e.message) || e) });
   }
 
+  // 02/12/2026: os boletos da remessa avulsa também pedem confirmação; entram na mesma conferência.
+  const ra = require("./remessa-avulsa-email");
+  try {
+    const dosBoletos = (await ra.listarEnvios())
+      .filter((x) => x.status === "enviado" && x.assunto && ms(x.em) >= inicio.getTime())
+      .map((x) => Object.assign(x, { _ra: true, caixa: String(x.caixa || x.de || process.env.GRAPH_MAILBOX || "").toLowerCase() }));
+    envios = envios.concat(dosBoletos);
+  } catch (e) {
+    console.warn("[central-email-confirmacoes] remessa avulsa: " + String((e && e.message) || e).slice(0, 160));
+  }
+
   const resumo = { leitura: 0, nao_lida: 0, entregue: 0, retransmitido: 0, nao_entregue: 0, semPar: 0 };
   const erros = [];
   for (const caixa of caixasPermitidas()) {
@@ -116,7 +127,8 @@ module.exports = async function handler(req, res) {
         campos.naoEntregueMotivo = String(m.bodyPreview || "").replace(/[\w.+-]+@[\w.-]+/g, "<e-mail>").replace(/\s+/g, " ").slice(0, 300);
       }
       if (!Object.keys(campos).length) continue;
-      await gravarCampos("central_email_envios/" + alvo.id, campos);
+      if (alvo._ra) await ra.gravarCamposEnvio(alvo.id, campos);
+      else await gravarCampos("central_email_envios/" + alvo.id, campos);
       Object.assign(alvo, campos);
       resumo[c.tipo]++;
     }
