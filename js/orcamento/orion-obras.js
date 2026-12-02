@@ -173,9 +173,10 @@ const OrionObrasApp = {
       }
     });
     const estoque = unidades.filter((u) => C.ESTOQUE.indexOf(String(u.commercialStock || "").toUpperCase()) >= 0).map((u) => ({ area: Number(u.privateArea) || 0 }));
-    // 2. realizado (caixa e bancos), desde 2016, nas empresas da obra (o centro pode ter pagamento em outra empresa)
+    // 2. realizado (caixa e bancos), desde 2016, na empresa do centro (centro sem empresa no cadastro: nas empresas da obra).
+    // A leitura é por empresa e por ano: a mesma empresa lida para um centro serve para os outros centros e obras na sessão.
     const empresa = this.empresaDoCc(cc);
-    const empresas = [...new Set([empresa].concat(ctx.empresas || []).filter(Boolean))];
+    const empresas = empresa ? [empresa] : [...new Set((ctx.empresas || []).filter(Boolean))];
     const grupos = {}; ((R && R.grupos()) || []).forEach((g) => { if (g && g.id) grupos[g.id] = C.grupoOrion(g.name || g.nome || ""); });
     const ant = ctx.anterior || null;
     const incremental = !ctx.completo && ant && Number(ant.realDesde) === this.ANO_SIENGE && Array.isArray(ant.real) && String((ant.empresas || []).slice().sort()) === String(empresas.slice().sort());
@@ -183,8 +184,9 @@ const OrionObrasApp = {
     const real = incremental ? ant.real.filter((r) => String(r.mes || "") < `${anoLer}-01`) : [];
     if (empresas.length) for (let a = anoLer; a <= ay; a++) {
       aviso(`Centro ${cc}: realizado de ${a} (caixa e bancos)…`);
-      const res = await R.buscar(a, a === ay ? am : 12, empresas);
-      res.alocacoes.forEach((x) => { if (x.cc !== String(cc)) return; real.push({ tipo: x.valor > 0 ? "INCOME" : "OUTCOME", categoria: x.nome || x.plano, plano: x.plano || "", grupo: grupos[x.gid] || "", gid: x.gid || null, mes: `${a}-${String(x.mes).padStart(2, "0")}`, valor: Math.abs(x.valor) }); });
+      const alocs = [];
+      for (const e of empresas) alocs.push(...(await R.buscar(a, a === ay ? am : 12, [e])).alocacoes);
+      alocs.forEach((x) => { if (x.cc !== String(cc)) return; real.push({ tipo: x.valor > 0 ? "INCOME" : "OUTCOME", categoria: x.nome || x.plano, plano: x.plano || "", grupo: grupos[x.gid] || "", gid: x.gid || null, mes: `${a}-${String(x.mes).padStart(2, "0")}`, valor: Math.abs(x.valor) }); });
     }
     // 3. a realizar: contas a receber e a pagar em aberto (vencidas desde 2016 + 15 anos à frente), em faixas de 5 anos
     const previsto = [];
