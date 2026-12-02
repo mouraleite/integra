@@ -4641,42 +4641,29 @@ const PrestacaoContasApp = {
       }));
     }
 
-    // ---- Página 2: 03 Demonstrativo de Resultado, Saldos e Distribuição ----
-    const TIT_P2 = "Demonstrativo de Resultado, Saldos e Distribuição";
+    // ---- Página 2: 03 Movimentação por centro de custo (e a distribuição da parceria mista, quando houver) ----
+    const TIT_P2 = "Demonstrativo de Resultados";
     doc.addPage();
     cab(TIT_P2);
-    let y2 = 25;
-    secao(3, "Demonstrativo de resultado do período", y2);
-    const demoRows = [
-      ["(+) Receita bruta recebida no período", "Quadro 04", brlNeg(cx.entrada)],
-      ["(-) Saídas e despesas pagas no período", "Quadro 05", brlNeg(-cx.saida)],
-      ["(=) Resultado operacional do período", "Regime de caixa", brlNeg(cx.saldo)]
-    ];
-    if (cx.repasses > 0.004) demoRows.push(["(-) Repasses anteriores pagos", "Mov. financeiro", brlNeg(-cx.repasses)]);
-    if (d.retencao) demoRows.push(["(-) Retenção de saldo para o mês seguinte", "Quadro 11", brlNeg(-d.retencao.total)]);
-    if (cx.saldoCcAtual != null) {
-      demoRows.push(["Saldo atual em conta corrente da parceria", "Bancos", brlNeg(cx.saldoCcAtual)]);
-      if (d.retencao) {
-        demoRows.push(["(=) Saldo disponível após retenção", "Conta - retenção", brlNeg(cx.saldoCcAtual - d.retencao.total)]);
-      }
-    }
+    let y2 = 28;
+    secao(3, "Movimentação por centro de custo (" + d.per.label + ")", y2);
+    const linhasObraCx = cx.obras.map((o) => {
+      const s = o.recebidos - o.pagos;
+      return [o.nome, brl(o.recebidos), brl(o.pagos), brl(s), pc(o.pagos, o.recebidos)];
+    });
     doc.autoTable(tabelaOpts(TIT_P2, {
-      startY: y2 + 3,
-      head: [["Descrição", "Referência", "Valor"]],
-      body: demoRows,
-      columnStyles: { 0: { halign: "left", cellWidth: 175 }, 1: { halign: "left", cellWidth: 52 }, 2: { cellWidth: 46, fontStyle: "bold" } },
+      startY: y2 + 4.5,
+      head: [["Centro de custo", "Entrada (R$)", "Saída (R$)", "Saldo (R$)", "% Saída / Ent."]],
+      body: linhasObraCx.length ? linhasObraCx : [["Nenhum lançamento neste recorte.", "-", "-", "-", "-"]],
+      foot: [["Total", brl(cx.entrada), brl(cx.saida), brl(cx.saldo), pc(cx.saida, cx.entrada)]],
+      columnStyles: { 0: { halign: "left", cellWidth: 115 }, 3: { fontStyle: "bold" } },
       didParseCell: (data) => {
-        if (data.section !== "body") return;
-        const desc = String((data.row && data.row.raw && data.row.raw[0]) || "");
-        const val = String((data.row && data.row.raw && data.row.raw[2]) || "");
-        if (desc.startsWith("(=)")) {
-          data.cell.styles.fillColor = T.FUNDO;
-          data.cell.styles.fontStyle = "bold";
+        if (data.section === "body" && data.column.index === 3 && String(data.cell.raw).startsWith("-")) {
+          data.cell.styles.textColor = T.VERMELHO;
         }
-        if (data.column.index === 2 && val.startsWith("(")) data.cell.styles.textColor = T.VERMELHO;
       }
     }));
-    y2 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y2 + 24;
+    y2 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y2 + 20;
 
     if (d.mista && d.mista.linhas.length) {
       y2 = espaco(y2, 34, TIT_P2);
@@ -4723,48 +4710,6 @@ const PrestacaoContasApp = {
       const infoRep = `Data do repasse: ${d.dataRepasse ? this.dataBr(d.dataRepasse) : "-"}  ·  Transferência: ${d.mista.origem} -> ${d.mista.destino}`;
       doc.text(this.pdfTextoAjustado(doc, infoRep, T.W - 2 * T.M - 76), T.W - T.M - 4, y2 + 6.3, { align: "right" });
       y2 += 12;
-    }
-
-    y2 = espaco(y2, 26, TIT_P2);
-    subtituloSecao("Movimentação por empreendimento (" + d.per.label + ")", y2);
-    const linhasObraCx = cx.obras.map((o) => {
-      const s = o.recebidos - o.pagos;
-      return [o.nome, brl(o.recebidos), brl(o.pagos), brl(s), pc(o.pagos, o.recebidos)];
-    });
-    doc.autoTable(tabelaOpts(TIT_P2, {
-      startY: y2 + 2,
-      head: [["Empreendimento", "Entrada (R$)", "Saída (R$)", "Saldo (R$)", "% Saída / Ent."]],
-      body: linhasObraCx.length ? linhasObraCx : [["Nenhum lançamento neste recorte.", "-", "-", "-", "-"]],
-      foot: [["Total", brl(cx.entrada), brl(cx.saida), brl(cx.saldo), pc(cx.saida, cx.entrada)]],
-      columnStyles: { 0: { halign: "left", cellWidth: 115 }, 3: { fontStyle: "bold" } },
-      didParseCell: (data) => {
-        if (data.section === "body" && data.column.index === 3 && String(data.cell.raw).startsWith("-")) {
-          data.cell.styles.textColor = T.VERMELHO;
-        }
-      }
-    }));
-    y2 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y2 + 20;
-
-    if (cx.saldoCc && cx.saldoCc.contas.length) {
-      y2 = espaco(y2, 26, TIT_P2);
-      const rotAtual = cx.saldoCc.atualEhHoje ? "Saldo atual" : "Saldo no fim do mês";
-      subtituloSecao("Saldo em conta corrente da parceria", y2);
-      doc.autoTable(tabelaOpts(TIT_P2, {
-        startY: y2 + 2,
-        head: [[
-          "Conta corrente",
-          "Centros de custo",
-          "Último fechamento (" + this.fmtData(cx.saldoCc.dataAnterior) + ")",
-          rotAtual + " (" + this.fmtData(cx.saldoCc.dataAtual) + ")"
-        ]],
-        body: cx.saldoCc.contas.map((c) => [
-          c.rotulo,
-          c.centros.join(", "),
-          c.anterior == null ? "-" : brl(c.anterior),
-          c.atual == null ? "-" : brl(c.atual)
-        ]),
-        columnStyles: { 0: { halign: "left", cellWidth: 105 }, 1: { halign: "left", cellWidth: 58 } }
-      }));
     }
 
     // ---- Quadro 04 & Quadro 05: Receitas Recebidas e Despesas do Período ----
