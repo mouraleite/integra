@@ -39,13 +39,22 @@
       const api = window.SiengeApiService;
       if (!api || typeof api.getAccountBalances !== "function") throw new Error("A consulta do saldo das contas do Sienge não está disponível nesta página.");
       const lista = await api.getAccountBalances(data, { showLast: true, rethrow: true, companyId: String(emp) });
+      // nome de cada conta pelo cadastro de contas correntes (o saldo vem só com o número), como o DFC 2027 faz antes de escolher
+      this._nomesContas = this._nomesContas || {};
+      if (!this._nomesContas[emp] && typeof api.getCheckingAccounts === "function") {
+        const mapa = {};
+        try { const r = await api.getCheckingAccounts(String(emp), { allStatuses: true }); ((r && r.results) || []).forEach((x) => { const n = String(x.accountNumber || x.number || "").trim(); if (n) mapa[n] = String(x.accountName || x.name || x.description || "").trim(); }); } catch (e) { /* sem nomes */ }
+        this._nomesContas[emp] = mapa;
+      }
+      const nomes = this._nomesContas[emp] || {};
       const D = window.OrcamentoDfcApp, contas = [];
       (lista || []).forEach((b) => {
         const l = D && typeof D.linhaConta === "function" ? D.linhaConta(b) : { codigo: String(b.accountNumber || b.number || ""), nome: String(b.accountName || b.name || ""), valor: Number(b.amount != null ? b.amount : b.balance), empresa: String(b.companyId || "") };
         if (l.empresa && String(l.empresa) !== String(emp)) return;
         if (!l.codigo || l.valor == null || !isFinite(l.valor)) return;
-        if (!this.contaDeCaixa(l.codigo, l.nome)) return;
-        contas.push({ numero: l.codigo, nome: l.nome, valor: Math.round(Number(l.valor) * 100) });
+        const nome = (l.nome && l.nome !== l.codigo ? l.nome : "") || nomes[l.codigo] || "";
+        if (!this.contaDeCaixa(l.codigo, nome)) return;
+        contas.push({ numero: l.codigo, nome, valor: Math.round(Number(l.valor) * 100) });
       });
       const doc = { empresa: String(emp), data, valor: contas.reduce((s, c) => s + c.valor, 0), contas, em: new Date().toISOString(), por: (window.OrionStore && OrionStore.usuario && OrionStore.usuario()) || "" };
       if (passado && B && B.db) { try { await B.setDoc(B.doc(B.db, "orion_saldo_caixa", id), doc); } catch (e) { console.warn("[Saldo de caixa] não gravei", id, e); } }
