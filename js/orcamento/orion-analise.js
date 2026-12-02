@@ -168,10 +168,13 @@ const OrionAnaliseApp = {
       n_fc: nfc, ref: refL, n_real: al, corte: d.corte, sinal: d.tipo === "RECEITAS" ? 1 : -1, manterGrupo, mostrarSemGrupo: true,
       grupoDe: (p) => { const gid = R.grupoDe(p); if (!gid) return null; const g = grupos[gid] || {}; return { id: gid, nome: g.name || g.nome || gid, codigo: g.code || g.codigo || "" }; },
       nomeCc: (cc) => this.nomeCc(cc),
-      ehProduto: (cc) => /loteamento/i.test(this.tipoCc(cc)),
+      ehProduto: (cc) => this.ehProduto(cc),
       empresaDe: (cc) => { const id = mapa[cc] || "_sem"; return { id, nome: id === "_sem" ? "SEM EMPRESA NO CADASTRO" : String(F.nomeEmpresa(id) || "Empresa " + id).toUpperCase(), fator: this.fatorMldu(id) }; }
     });
   },
+
+  /** Produto = centro de custo do tipo Loteamento (Aberto ou Fechado) ou Incorporação no cadastro de Centros de Custo. */
+  ehProduto(cc) { return /loteamento|incorpora/i.test(this.tipoCc(cc)); },
 
   /** Tipo do centro de custo no cadastro de Centros de Custo do Integra (Loteamento Aberto, Loteamento Fechado, Corporativo…). */
   tipoCc(cc) {
@@ -264,9 +267,9 @@ const OrionAnaliseApp = {
           <tr class="oan-total"><td style="position:sticky;left:0;background:#105436">TOTAL</td>${celulas(total || a.total)}</tr></tbody></table></div>`;
     // Por empresa: só o total de cada empresa (o detalhe por grupo e plano fica na tabela Por empreendimento)
     return exib + tit("Por empresa", "total de cada empresa", "") + tabela(a.empresas, "EMPRESA", true)
-      + tit("Por produto", "centros de custo do tipo Loteamento no cadastro de Centros de Custo · PRODUTO › GRUPO › PLANO", "produto")
+      + tit("Por produto", "centros de custo do tipo Loteamento ou Incorporação no cadastro de Centros de Custo · PRODUTO › GRUPO › PLANO", "produto")
       + tabela(a.produtos || [], "PRODUTO / GRUPO", false, a.total_produtos)
-      + tit("Por centro de custo", "demais centros de custo (Corporativo, Sócios, Frota…) · CENTRO › GRUPO › PLANO", "centro")
+      + tit("Por centro de custo", "demais centros de custo (Corporativo, Sócios, Frota, Diretoria…) · CENTRO › GRUPO › PLANO", "centro")
       + tabela(a.centros || [], "CENTRO DE CUSTO / GRUPO", false, a.total_centros)
       + this.htmlConferencia(a);
   },
