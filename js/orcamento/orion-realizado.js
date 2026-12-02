@@ -81,6 +81,79 @@ const OrionRealizado = {
   }
 };
 
+/**
+ * Realizado GRAVADO dos anos fechados (02/12/2026): ler o caixa de um ano inteiro de uma empresa no Sienge leva até 1–2 minutos
+ * (a empresa 1 tem ~100 mil movimentos por ano). Ano fechado quase não muda, então o resumo (soma por centro, plano, grupo e mês,
+ * pela mesma regra de buscar) fica gravado no banco do Integra, em orion_realizado_resumo/e<empresa>_<ano>, e as telas leem dali.
+ * - Só anos anteriores ao atual. O ano atual continua lido na hora.
+ * - O resumo não tem o detalhe de cada movimento: serve para as somas (Acompanhamento de empreendimentos, ano anterior da DFC,
+ *   Viabilidade × realizado). Quem precisa abrir o movimento continua usando buscar().
+ * - Se a visão DFC mudar (grupos ou contas), a assinatura muda e o resumo é refeito na próxima leitura.
+ * - forcar = true relê no Sienge e regrava (uma vez por sessão para cada empresa e ano).
+ * Devolve { alocacoes: [{ cc, plano, gid, mes, valor, empresa, nome }], movimentos, empresas, ate: 12, gravado, em }.
+ */
+OrionRealizado.VERSAO_RESUMO = 1;
+OrionRealizado._resumos = {};
+OrionRealizado._forcados = {};
+OrionRealizado.assinaturaVisao = function () {
+  const g = (this.grupos() || []).map((x) => [x.id, x.parentId || "", x.type || "", (x.accounts || []).map(String).sort().join(","), x.sign || x.sinal || ""].join(":")).sort().join("|");
+  let h = 0; for (let i = 0; i < g.length; i++) { h = (h * 31 + g.charCodeAt(i)) | 0; }
+  return this.VERSAO_RESUMO + "-" + (h >>> 0).toString(36) + "-" + g.length;
+};
+OrionRealizado.buscarResumo = async function (ano, empresa, forcar) {
+  const emp = String(empresa || "").replace(/\D/g, ""), a = Number(ano);
+  if (!emp) throw new Error("Empresa não informada para o realizado gravado.");
+  if (!(a < new Date().getFullYear())) { const r = await this.buscar(a, this.ateMes(a), [emp], forcar); return Object.assign({}, r, { gravado: false }); }
+  const id = `e${emp}_${a}`, ass = this.assinaturaVisao();
+  const mem = this._resumos[id];
+  if (mem && mem.ass === ass && (!forcar || this._forcados[id])) return mem.res;
+  const B = window.OrionBanco;
+  const montar = (d) => {
+    const nomes = d.nomes || [];
+    let linhas = [];
+    try { linhas = JSON.parse(d.linhas || "[]"); } catch (e) { linhas = []; }
+    return { alocacoes: linhas.map((l) => ({ cc: String(l[0]), plano: String(l[1]), gid: l[2] || null, mes: Number(l[3]), valor: Number(l[4]) / 100, empresa: emp, nome: nomes[l[5]] || "" })), movimentos: Number(d.movimentos) || 0, empresas: [emp], ate: 12, gravado: true, em: d.em || "" };
+  };
+  if (!forcar && B && B.db) {
+    try {
+      const s = await B.getDoc(B.doc(B.db, "orion_realizado_resumo", id));
+      const d = s && s.exists() ? s.data() : null;
+      if (d && d.assinatura === ass && Number(d.ano) === a) { const res = montar(d); this._resumos[id] = { ass, res }; return res; }
+    } catch (e) { /* lê do Sienge */ }
+  }
+  const r = await this.buscar(a, 12, [emp], true);
+  const m = new Map(), nomes = [], idxNome = new Map();
+  (r.alocacoes || []).forEach((x) => {
+    const k = x.cc + "|" + x.plano + "|" + (x.gid || "") + "|" + x.mes + "|" + (x.nome || "");
+    m.set(k, (m.get(k) || 0) + (Number(x.valor) || 0));
+  });
+  const linhas = [];
+  m.forEach((v, k) => {
+    const p = k.split("|"), nome = p.slice(4).join("|");
+    if (!idxNome.has(nome)) { idxNome.set(nome, nomes.length); nomes.push(nome); }
+    const c = Math.round(v * 100);
+    if (c) linhas.push([p[0], p[1], p[2], Number(p[3]), c, idxNome.get(nome)]);
+  });
+  // o detalhe de cada movimento não fica na memória (um ano da empresa 1 tem ~100 mil): só o resumo
+  Object.keys(this._cache).forEach((k) => { if (k.indexOf(`${a}|12|`) === 0 && k.split("|")[2] === emp) delete this._cache[k]; });
+  const doc = { empresa: emp, ano: a, assinatura: ass, movimentos: r.movimentos || 0, n: linhas.length, nomes, linhas: JSON.stringify(linhas), em: new Date().toISOString(), por: (window.OrionStore && OrionStore.usuario && OrionStore.usuario()) || "" };
+  if (B && B.db) { try { await B.setDoc(B.doc(B.db, "orion_realizado_resumo", id), doc); } catch (e) { console.warn("[OrionRealizado] não gravei o resumo", id, e); } }
+  const res = montar(doc);
+  this._resumos[id] = { ass, res };
+  if (forcar) this._forcados[id] = true;
+  return res;
+};
+/** Resumo de várias empresas no mesmo ano (soma as listas). */
+OrionRealizado.buscarResumoEmpresas = async function (ano, empresas, forcar) {
+  const out = { alocacoes: [], movimentos: 0, empresas: [], ate: 12, gravado: true };
+  for (const e of [...new Set((empresas || []).map(String).filter(Boolean))]) {
+    const r = await this.buscarResumo(ano, e, forcar);
+    for (let i = 0; i < r.alocacoes.length; i++) out.alocacoes.push(r.alocacoes[i]);
+    out.movimentos += r.movimentos || 0; out.empresas.push(e); if (!r.gravado) out.gravado = false;
+  }
+  return out;
+};
+
 /** Linhas do realizado (pagamentos e recebimentos do caixa) de um resultado de buscar(), para o detalhe das telas.
  * filtro(alocacao) escolhe as alocações; sinal -1 mostra saídas como positivas. Só lê o que já está em memória. */
 OrionRealizado.detalhe = function (res, filtro, sinal) {

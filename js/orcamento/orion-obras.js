@@ -213,7 +213,11 @@ const OrionObrasApp = {
     if (empresas.length) for (let a = anoLer; a <= ay; a++) {
       aviso(`Centro ${cc}: realizado de ${a} (caixa e bancos)…`);
       const alocs = [];
-      for (const e of empresas) { const l = (await R.buscar(a, a === ay ? am : 12, [e])).alocacoes; for (let i = 0; i < l.length; i++) if (l[i].cc === String(cc)) alocs.push(l[i]); }
+      // ano fechado: resumo gravado no banco (orion_realizado_resumo); ano atual: lido na hora
+      for (const e of empresas) {
+        const l = a < ay && typeof R.buscarResumo === "function" ? (await R.buscarResumo(a, e, !!ctx.completo)).alocacoes : (await R.buscar(a, a === ay ? am : 12, [e])).alocacoes;
+        for (let i = 0; i < l.length; i++) if (l[i].cc === String(cc)) alocs.push(l[i]);
+      }
       alocs.forEach((x) => { if (x.cc !== String(cc)) return; real.push({ tipo: x.valor > 0 ? "INCOME" : "OUTCOME", categoria: x.nome || x.plano, plano: x.plano || "", grupo: grupos[x.gid] || "", gid: x.gid || null, mes: `${a}-${String(x.mes).padStart(2, "0")}`, valor: Math.abs(x.valor) }); });
     }
     const areaTotal = unidades.reduce((s2, u) => s2 + (Number(u.privateArea) || 0), 0);

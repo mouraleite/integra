@@ -153,7 +153,7 @@
             const ate = this.ateMes(this.ano);
             if (ate >= 1) { this.passo = `Lendo o realizado de ${this.ano} (${empresas.length} empresa(s))…`; this.render(); real = await R.buscar(Number(this.ano), ate, empresas); }
             this.passo = `Lendo o realizado de ${Number(this.ano) - 1}…`; this.render();
-            realN1 = await R.buscar(Number(this.ano) - 1, 12, empresas);
+            realN1 = typeof R.buscarResumoEmpresas === "function" ? await R.buscarResumoEmpresas(Number(this.ano) - 1, empresas) : await R.buscar(Number(this.ano) - 1, 12, empresas); // ano anterior: resumo gravado
           }
           this.calc = { orc, real, realN1, empresas, docs: docs.length };
           this.abertos = this.abertosIniciais ? this.abertosIniciais() : {};

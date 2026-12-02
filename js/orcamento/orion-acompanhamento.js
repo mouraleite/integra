@@ -109,7 +109,7 @@ const OrionAcompanhamentoApp = {
       let movimentos = 0;
       for (let ano = Math.min(ai, aa); ano <= aa; ano++) {
         a.passo = `Lendo o realizado de ${ano}…`; this.render();
-        const r = await R.buscar(ano, ano < aa ? 12 : ma, empresas);
+        const r = ano < new Date().getFullYear() && typeof R.buscarResumoEmpresas === "function" ? await R.buscarResumoEmpresas(ano, empresas) : await R.buscar(ano, ano < aa ? 12 : ma, empresas); // ano fechado: resumo gravado
         movimentos += r.movimentos;
         r.alocacoes.forEach((x) => { if (x.cc === a.cc) realizado.push({ ano, mes: x.mes, valor: x.valor }); });
       }
