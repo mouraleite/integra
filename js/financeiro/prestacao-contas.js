@@ -4714,9 +4714,13 @@ const PrestacaoContasApp = {
 
     // ---- Quadro 04 & Quadro 05: Receitas Recebidas e Despesas do Período ----
     const TIT_P3 = "Receitas Recebidas e Despesas do Período";
-    doc.addPage();
-    cab(TIT_P3);
-    let y3 = 25;
+    // Continua na página do Demonstrativo de Resultados; só abre página nova se não couber.
+    let y3 = y2 + 11;
+    if (y3 + 30 > T.H - 14) {
+      doc.addPage();
+      cab(TIT_P3);
+      y3 = 28;
+    }
     secao(4, "Receitas recebidas no período", y3);
     const bodyEntPlan = cx.entradasPlanos.map((p) => [
       (p.codigo && p.codigo !== "—" ? p.codigo + "  " : "") + p.nome,
