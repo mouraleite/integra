@@ -11387,11 +11387,11 @@ window.webroAgingTagHtml = function(client) {
     ? window.countBusinessDaysElapsedIso(baixa, today)
     : 0;
   const overdue = status === "PENDENTE";
-  const label = overdue ? "Pendente Repasse Webro" : "Aguardando Webro";
+  const label = typeof window.webroBaixaRotulo === "function" ? window.webroBaixaRotulo(client) : (overdue ? "Pendente Repasse Webro" : "Aguardando Webro");
   const days = Number(client && client.maxDaysDelay) || 0;
   const daysLabel = `${days} dia${days === 1 ? "" : "s"}`;
   const prazoIso = typeof window.addBusinessDaysIso === "function"
-    ? window.addBusinessDaysIso(baixa, 3)
+    ? window.addBusinessDaysIso(baixa, occ.webroRepassado ? 1 : 3)
     : baixa;
   const baixaBr = typeof window.formatIsoDateBr === "function"
     ? window.formatIsoDateBr(baixa)
@@ -11408,7 +11408,7 @@ window.webroAgingTagHtml = function(client) {
   const tipElapsed = String(elapsed);
   return `
     <div class="delay-badge" style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid ${border}; background-color: ${bg}; color: ${color}; font-weight: 600; cursor: help; white-space: nowrap;"
-      onmouseenter="if(window.showWebroAgingTooltip) window.showWebroAgingTooltip(event, '${tipBaixa}', '${tipPrazo}', ${tipElapsed}, ${overdue ? "true" : "false"})"
+      onmouseenter="if(window.showWebroAgingTooltip) window.showWebroAgingTooltip(event, '${tipBaixa}', '${tipPrazo}', ${tipElapsed}, ${overdue ? "true" : "false"}, ${occ.webroRepassado ? 1 : 3})"
       onmouseleave="if(window.hideWebroAgingTooltip) window.hideWebroAgingTooltip()">
       <i data-lucide="${icon}" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
       <span>${label} · ${daysLabel}</span>
@@ -11429,7 +11429,19 @@ window.getWebroBaixaStatus = function(client) {
   const elapsed = typeof window.countBusinessDaysElapsedIso === "function"
     ? window.countBusinessDaysElapsedIso(baixa, today)
     : 0;
-  return elapsed > 3 ? "PENDENTE" : "AGUARDANDO";
+  // 02/12/2026: comissão já repassada pela Webro (status "pago" no relatório) = o financeiro tem 1 dia útil para
+  // baixar a parcela. Comissão só disponível na Webro (ainda não repassada) = 3 dias úteis para o repasse.
+  const prazo = occ.webroRepassado ? 1 : 3;
+  return elapsed > prazo ? "PENDENTE" : "AGUARDANDO";
+};
+
+/** Rótulo da tag Webro: repasse da Webro (disponível) ou baixa do financeiro (Webro já pagou). */
+window.webroBaixaRotulo = function(client) {
+  const status = window.getWebroBaixaStatus(client);
+  if (!status) return "";
+  const occ = window.getActiveWebroBaixaOccurrence(client);
+  if (occ && occ.webroRepassado) return status === "PENDENTE" ? "Pendente Baixa Financeiro" : "Aguardando Baixa Financeiro";
+  return status === "PENDENTE" ? "Pendente Repasse Webro" : "Aguardando Webro";
 };
 
 /* ---------- Aguardando Pix Colenci ----------
@@ -11613,7 +11625,9 @@ window.filterOutHiddenWebro = function(list, context) {
   return list.filter(c => !window.getWebroBaixaStatus(c));
 };
 
-window.showWebroAgingTooltip = function(event, baixaBr, prazoBr, elapsedBiz, overdue) {
+window.showWebroAgingTooltip = function(event, baixaBr, prazoBr, elapsedBiz, overdue, prazoDias) {
+  const pd = Number(prazoDias) || 3;
+  const pdTxt = pd === 1 ? "1 dia útil" : pd + " dias úteis";
   let tooltip = document.getElementById("webro-aging-tooltip");
   if (!tooltip) {
     tooltip = document.createElement("div");
@@ -11622,8 +11636,8 @@ window.showWebroAgingTooltip = function(event, baixaBr, prazoBr, elapsedBiz, ove
     document.body.appendChild(tooltip);
   }
   const statusLine = overdue
-    ? `<div style="margin-top:8px;font-size:0.72rem;font-weight:700;color:#92400e;">Prazo de 3 dias úteis ultrapassado (${elapsedBiz} dia(s) útil(eis) desde a baixa).</div>`
-    : `<div style="margin-top:8px;font-size:0.72rem;color:#166534;">Dentro do prazo de 3 dias úteis (${elapsedBiz} decorrido(s)).</div>`;
+    ? `<div style="margin-top:8px;font-size:0.72rem;font-weight:700;color:#92400e;">Prazo de ${pdTxt} ultrapassado (${elapsedBiz} dia(s) útil(eis) desde a baixa).</div>`
+    : `<div style="margin-top:8px;font-size:0.72rem;color:#166534;">Dentro do prazo de ${pdTxt} (${elapsedBiz} decorrido(s)).</div>`;
   tooltip.innerHTML = `
     <div style="border-left:4px solid #f59e0b;padding:12px;background:#fff;border-radius:8px;">
       <div style="font-size:0.72rem;font-weight:700;color:#92400e;text-transform:uppercase;letter-spacing:0.03em;margin-bottom:8px;">Baixa Webro</div>
@@ -15117,8 +15131,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }, 1500);
 
-  // Atualizar a cada 1 hora (3600000 ms)
+  // Atualizar a cada 1 hora (3600000 ms). De madrugada (antes do batimento das 7h) não atualiza:
+  // o notebook ligado à noite montava a fila do dia à meia-noite (02/12/2026).
   setInterval(async () => {
+    if (typeof window.filaAntesDoBatimento === "function" && window.filaAntesDoBatimento()) return;
     if (getSiengeApiMode() === 'real') {
        try {
          const bills = await SiengeApiService.getDefaulters();

@@ -862,13 +862,32 @@ function fotoFilaPronta(c) {
   return row;
 }
 
+/* 02/12/2026: o batimento da fila é às 7h. Um navegador que fica aberto à noite (atualização de hora em hora)
+   montava a fila do dia às 00h e gravava para todos. Antes das 7h a fila não é gravada, e uma fila gravada
+   antes das 7h é ignorada depois das 7h (o primeiro que entrar remonta com a base nova). */
+window.FILA_HORA_BATIMENTO = 7;
+window.filaAntesDoBatimento = function() { return new Date().getHours() < window.FILA_HORA_BATIMENTO; };
+function filaHoraGravada(atFull) {
+  const m = String(atFull || "").match(/(\d{1,2}):(\d{2})/);
+  return m ? Number(m[1]) : null;
+}
+function filaProntaDeMadrugada(atFull) {
+  if (window.filaAntesDoBatimento()) return false;
+  const h = filaHoraGravada(atFull);
+  return h != null && h < window.FILA_HORA_BATIMENTO;
+}
+
 window.salvarFilaProntaDoDia = function(rawList) {
+  if (window.filaAntesDoBatimento()) {
+    console.log("[Fila] Antes das 7h: a fila do dia não é gravada (o batimento é às 7h).");
+    return;
+  }
   const today = filaLocalTodayStr();
   const rows = (rawList || []).map(fotoFilaPronta).filter(Boolean);
   if (!rows.length) return;
   const atFull = new Date().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const payload = { date: today, rev: window.FILA_PRONTA_REV, count: rows.length, atFull: atFull, rows: rows };
-  window._filaProntaCache = { date: today, rows: rows };
+  window._filaProntaCache = { date: today, rows: rows, atFull: atFull };
   IdbDefaultersCache.set("fila_pronta_" + today, payload).catch(() => {});
   if (!window.DadosCobranca) return;
   const CHUNK = 400;
@@ -943,11 +962,12 @@ window.filaAplicarPagamentosRecentes = function(rows) {
 window.carregarFilaProntaDoDia = async function() {
   const today = filaLocalTodayStr();
   const mem = window._filaProntaCache;
-  if (mem && mem.date === today && Array.isArray(mem.rows) && mem.rows.length) return mem.rows;
+  if (mem && mem.date === today && Array.isArray(mem.rows) && mem.rows.length && !filaProntaDeMadrugada(mem.atFull)) return mem.rows;
   const serve = (payload) => {
     if (!payload || payload.date !== today || Number(payload.rev) !== window.FILA_PRONTA_REV) return null;
+    if (filaProntaDeMadrugada(payload.atFull)) return null;
     if (!Array.isArray(payload.rows) || !payload.rows.length) return null;
-    window._filaProntaCache = { date: today, rows: payload.rows };
+    window._filaProntaCache = { date: today, rows: payload.rows, atFull: payload.atFull || "" };
     if (payload.atFull) {
       window._siengeLastFetchTime = window._siengeLastFetchTime || {
         elapsed: "0.1",
@@ -971,6 +991,7 @@ window.carregarFilaProntaDoDia = async function() {
     if (!lido) return null;
     const meta = lido.ficha || {};
     if (Number(meta.rev) !== window.FILA_PRONTA_REV || meta.date !== today) return null;
+    if (filaProntaDeMadrugada(meta.atFull)) return null;
     const rows = lido.lista;
     if (meta.count && rows.length < meta.count) return null;
     const prontas = serve({ date: today, rev: meta.rev, rows: rows, atFull: meta.atFull });
