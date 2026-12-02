@@ -880,10 +880,14 @@ const DashboardInadimplencia = (function() {
 
   function aggregateFromLive(clients, f) {
     let base = Array.isArray(clients) ? clients : [];
-    if (typeof window.filterOutHiddenWebro === 'function') {
+    // 02/12/2026: sem filtro, o card usa a mesma base do Sprint (a fila inteira), para fechar com o ponto do
+    // gráfico (o Sprint gravado). Antes ele tirava os Webro ocultos e os centros de custo fora da lista de
+    // empreendimentos, e o "Valor Total" não batia com o Fechamento.
+    const semFiltro = !hasAnyFilter(f);
+    if (!semFiltro && typeof window.filterOutHiddenWebro === 'function') {
       base = window.filterOutHiddenWebro(base, 'fila') || base;
     }
-    const filtered = base.filter(c => clientMatches(c, f));
+    const filtered = semFiltro ? base : base.filter(c => clientMatches(c, f));
     const aging = emptyAging();
     const agingCust = {
       d0_30: new Set(), d31_60: new Set(), d61_90: new Set(), d91_120: new Set(), d120p: new Set()
@@ -1400,11 +1404,12 @@ const DashboardInadimplencia = (function() {
     });
     const rawValues = recentSnaps.map(s => filteredSnapshotMetric(s, f));
     const liveMetrics = getCurrentMetrics();
-    if (recentSnaps.length && liveMetrics) {
+    // Sem filtro, o último ponto é o gravado (valor e títulos do mesmo registro); com filtro, o ao vivo.
+    if (recentSnaps.length && liveMetrics && hasAnyFilter(f)) {
       if (isChartCount()) {
         const n = metricsQuantity(liveMetrics);
         if (n > 0) rawValues[rawValues.length - 1] = n;
-      } else if (hasAnyFilter(f) && liveMetrics.total_value > 0.01) {
+      } else if (liveMetrics.total_value > 0.01) {
         rawValues[rawValues.length - 1] = liveMetrics.total_value;
       }
     }
@@ -1499,9 +1504,9 @@ const DashboardInadimplencia = (function() {
                 if (snap && snap.is_month_close) label += ' (Fechamento)';
                 if (hasAnyFilter(f)) label += ' · filtrado';
                 else if (!isChartCount()) {
-                  const isLast = i === rawValues.length - 1;
-                  const liveN = (isLast && liveMetrics) ? Number(liveMetrics.total_count) || 0 : 0;
-                  const n = liveN > 0 ? liveN : Number(snap && snap.total_count) || 0;
+                  // Títulos do mesmo registro do valor (antes vinha a contagem ao vivo no último ponto).
+                  const base = sprintBaseline(snap);
+                  const n = Number(base && base.titles) || Number(snap && snap.total_count) || 0;
                   if (n > 0) label += ` · ${n.toLocaleString('pt-BR')} títulos`;
                 }
                 return label;
