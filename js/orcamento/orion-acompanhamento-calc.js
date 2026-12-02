@@ -116,10 +116,17 @@
   function grupoDoSheet(descricao) {
     const t = String(descricao || "").toLowerCase();
     if (t.indexOf("cancelamento") >= 0 || t.indexOf("devoluç") >= 0) return null;
+    // calculados à parte no Acompanhamento (repasse ao parceiro, impostos) ou fora do fluxo do empreendimento: não entram
+    if (/repasse|imposto|dividendo|investimento|desativado|hist[oó]rico de lan[cç]amento/.test(t)) return null;
+    if (t.indexOf("stand") >= 0 || t.indexOf("comiss") >= 0 || t.indexOf("comerc") >= 0) return "05.01";
+    if (t.indexOf("pessoal") >= 0) return "05.04";
+    if (t.indexOf("donativ") >= 0) return "05.07";
+    if (t.indexOf("pós obra") >= 0 || t.indexOf("pos obra") >= 0 || t.indexOf("assistência técnica") >= 0) return "05.11";
     if (t.indexOf("marketing") >= 0) return "05.02";
     if (t.indexOf("comiss") >= 0 || t.indexOf("comerc") >= 0 || t.indexOf("stand") >= 0) return "05.01";
     if (t.indexOf("projeto") >= 0) return "04.02";
-    if (t.indexOf("área bruta") >= 0 || t.indexOf("areas brutas") >= 0 || t.indexOf("terreno") >= 0) return "04.05";
+    if (/[aá]reas? brutas?|terreno/.test(t)) return "04.05";
+    if (t.indexOf("licen") >= 0) return "04.02";
     if (t.indexOf("captação") >= 0 || t.indexOf("captacao") >= 0 || t.indexOf("estruturação") >= 0 || t.indexOf("estruturacao") >= 0) return "09.02";
     if (t.indexOf("administrativ") >= 0 || t.indexOf("estoque") >= 0) return "05.03";
     return "04.03";

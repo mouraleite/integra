@@ -448,7 +448,7 @@ const OrionObrasApp = {
     const C = this.C(), cr = cache && cache.cronograma;
     if (!cr || !cr.meses || !Object.keys(cr.meses).length) return {};
     const codigos = new Set(); Object.values(cr.meses).forEach((cats) => Object.keys(cats || {}).forEach((k) => codigos.add(k)));
-    const CAMPOS = { "04.03": ["obras", "adm_obra", "custo_extra_obra"], "05.02": ["marketing"], "05.01": ["comercial"], "04.02": ["projetos"], "04.05": ["terreno"], "09.02": ["funding"], "05.03": ["administrativas", "despesas_extras"] };
+    const CAMPOS = { "04.03": ["obras", "adm_obra", "custo_extra_obra"], "05.11": ["obras"], "05.02": ["marketing"], "05.01": ["comercial"], "04.02": ["projetos"], "04.05": ["terreno"], "09.02": ["funding"], "05.03": ["administrativas", "despesas_extras"], "05.04": ["administrativas"], "05.07": ["administrativas"] };
     const campos = new Set(); codigos.forEach((k) => (CAMPOS[k] || []).forEach((x) => campos.add(x)));
     // comprometido = pago + em aberto nas mesmas naturezas do orçamento (obra com obra, marketing com marketing…)
     let comprometido = 0;
@@ -462,7 +462,7 @@ const OrionObrasApp = {
     const alvo = this.centroAlvo(g, cr.building), linhas = [];
     Object.entries(al).forEach(([mes, cats]) => Object.entries(cats).forEach(([cod, v]) => {
       if (!(v > 0.005)) return;
-      linhas.push({ tipo: "OUTCOME", categoria: "Cronograma de desembolso da obra (orçamento no Sienge)", plano: "", grupo: cod === "09.02" ? "FUNDING" : C.GRUPO_ORION[cod] || "OBRAS", gid: C.gidDe(cod), mes, valor: Math.round(v * 100) / 100, projetado: "cronograma" });
+      linhas.push({ tipo: "OUTCOME", categoria: "Cronograma de desembolso da obra (orçamento no Sienge)", plano: "", grupo: cod === "09.02" ? "FUNDING" : cod === "05.07" ? "ADMINISTRATIVAS" : C.GRUPO_ORION[cod] || "OBRAS", gid: C.gidDe(cod), mes, valor: Math.round(v * 100) / 100, projetado: "cronograma" });
     }));
     return linhas.length ? { [alvo]: linhas } : {};
   },
