@@ -4503,7 +4503,7 @@ const PrestacaoContasApp = {
       }
       return yAtual + 6.5;
     };
-    const tabelaOpts = (tituloPag, extra) => Object.assign({
+    const tabelaOpts = (tituloPag, extra) => tabelaComAlinhamento(Object.assign({
       margin: { top: 24.5, left: T.M, right: T.M, bottom: 13 },
       styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.4, textColor: T.TXT, halign: "right", valign: "middle" },
       columnStyles: { 0: { halign: "left" } },
@@ -4512,7 +4512,20 @@ const PrestacaoContasApp = {
       alternateRowStyles: { fillColor: T.ZEBRA },
       showFoot: "lastPage",
       didDrawPage: () => cab(tituloPag)
-    }, extra || {});
+    }, extra || {}));
+    // Cabeçalho e rodapé seguem o alinhamento da coluna (ex.: título de coluna de texto à esquerda, como o conteúdo).
+    const tabelaComAlinhamento = (o) => {
+      const cols = o.columnStyles || {};
+      const doUsuario = o.didParseCell;
+      o.didParseCell = (data) => {
+        if (data.section !== "body") {
+          const cs = cols[data.column.index] || cols[data.column.dataKey];
+          if (cs && cs.halign) data.cell.styles.halign = cs.halign;
+        }
+        if (typeof doUsuario === "function") doUsuario(data);
+      };
+      return o;
+    };
 
     const cx = d.caixa;
     const cm = d.com;
@@ -4748,7 +4761,7 @@ const PrestacaoContasApp = {
       subtituloSecao(
         cx.receitasDet.length > LIM_REC
           ? `Principais lançamentos de receita (${LIM_REC} maiores de ${cx.receitasDet.length} no período)`
-          : `Lançamentos de receita do período (${listaRec.length})`,
+          : "Lançamentos de receita do período",
         y3
       );
       doc.autoTable(tabelaOpts(TIT_P3, {
