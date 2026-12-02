@@ -4283,6 +4283,96 @@ const PrestacaoContasApp = {
     return y + h;
   },
 
+  /** Rosca: fatias [{v, cor}] a partir do topo, sentido horário; miolo branco de raio r. */
+  pdfRosca(doc, ccx, ccy, R, r, fatias) {
+    const tot = fatias.reduce((a, f) => a + Math.max(0, Number(f.v) || 0), 0);
+    if (tot <= 0) {
+      doc.setFillColor(226, 232, 240);
+      doc.circle(ccx, ccy, R, "F");
+    }
+    let ang = -Math.PI / 2;
+    fatias.forEach((f) => {
+      const q = Math.max(0, Number(f.v) || 0);
+      if (q <= 0 || tot <= 0) return;
+      const fim = ang + (q / tot) * Math.PI * 2;
+      doc.setFillColor(...f.cor);
+      // fatia como um polígono só (centro + arco), sem emendas visíveis
+      const passos = Math.max(2, Math.ceil((fim - ang) / (Math.PI / 90)));
+      const seg = [];
+      let px = ccx;
+      let py = ccy;
+      for (let j = 0; j <= passos; j++) {
+        const a1 = ang + ((fim - ang) * j) / passos;
+        const qx = ccx + R * Math.cos(a1);
+        const qy = ccy + R * Math.sin(a1);
+        seg.push([qx - px, qy - py]);
+        px = qx;
+        py = qy;
+      }
+      doc.lines(seg, ccx, ccy, [1, 1], "F", true);
+      ang = fim;
+    });
+    doc.setFillColor(255, 255, 255);
+    doc.circle(ccx, ccy, r, "F");
+  },
+
+  /** Situação dos contratos da carteira toda: rosca dos contratos e rosca do saldo a receber, com legenda. */
+  pdfDesenharSituacaoCarteira(doc, T, x, y, w, grupos) {
+    const cores = { adimplente: T.VERDE2, inadimplente: T.VERMELHO, quitado: T.ARDOSIA };
+    const totCt = grupos.reduce((a, g) => a + (Number(g.contratos) || 0), 0);
+    const totSal = grupos.reduce((a, g) => a + (Number(g.saldo) || 0), 0);
+    const h = 46;
+    const R = 15;
+    const r = 9.5;
+    doc.setDrawColor(...T.BORDA);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(x, y, w, h, 2, 2, "FD");
+    const pctTxt = (v, t) => (t > 0 ? ((v * 100) / t).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "0,0") + "%";
+    const blocos = [
+      { tit: "Contratos", campo: "contratos", total: totCt, centro: String(totCt), sub: "contratos", grupos, fmtV: (v) => String(v) },
+      { tit: "Saldo a receber", campo: "saldo", total: totSal, centro: this.fmt(totSal).replace(/,\d\d$/, ""), sub: "R$ a receber", grupos: grupos.filter((g) => g.key !== "quitado"), fmtV: (v) => "R$ " + this.fmt(v) }
+    ];
+    const metade = w / 2;
+    blocos.forEach((b, i) => {
+      const bx = x + i * metade;
+      if (i) {
+        doc.setDrawColor(...T.BORDA);
+        doc.line(bx, y + 5, bx, y + h - 5);
+      }
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8);
+      doc.setTextColor(...T.VERDE);
+      doc.text(b.tit, bx + 5, y + 6.5);
+      const ccx = bx + 6 + R;
+      const ccy = y + 8 + (h - 8) / 2;
+      this.pdfRosca(doc, ccx, ccy, R, r, b.grupos.map((g) => ({ v: Number(g[b.campo]) || 0, cor: cores[g.key] || T.ARDOSIA })));
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(b.centro.length > 9 ? 7.4 : 9.5);
+      doc.setTextColor(...T.TXT);
+      doc.text(b.centro, ccx, ccy + 0.8, { align: "center" });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(5.8);
+      doc.setTextColor(...T.CINZA);
+      doc.text(b.sub, ccx, ccy + 3.8, { align: "center" });
+      const lx = ccx + R + 7;
+      const rx = bx + metade - 6;
+      let ly = ccy - ((b.grupos.length - 1) * 6) / 2 + 1;
+      b.grupos.forEach((g) => {
+        const v = Number(g[b.campo]) || 0;
+        doc.setFillColor(...(cores[g.key] || T.ARDOSIA));
+        doc.rect(lx, ly - 2.4, 2.6, 2.6, "F");
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.4);
+        doc.setTextColor(...T.TXT);
+        doc.text(g.rotulo, lx + 4.2, ly);
+        doc.setFont("helvetica", "bold");
+        doc.text(b.fmtV(v) + "  (" + pctTxt(v, b.total) + ")", rx, ly, { align: "right" });
+        ly += 6;
+      });
+    });
+    return y + h;
+  },
+
   /** Roscas da situação dos contratos (adimplente / inadimplente / quitado), uma por empreendimento. */
   pdfDesenharRoscasCarteira(doc, T, x, y, w, obras) {
     const lista = (obras || []).filter((o) => (Number(o.contratos) || 0) > 0);
@@ -4307,28 +4397,7 @@ const PrestacaoContasApp = {
       const ccx = cx0 + 4 + R;
       const ccy = cy0 + cardH / 2;
       const tot = Number(o.contratos) || 0;
-      let ang = -Math.PI / 2;
-      fatias.forEach(([, k, cor]) => {
-        const q = Number(o[k]) || 0;
-        if (q <= 0) return;
-        const fim = ang + (q / tot) * Math.PI * 2;
-        doc.setFillColor(...cor);
-        // fatia como um polígono só (centro + arco), sem emendas visíveis
-        const passos = Math.max(2, Math.ceil((fim - ang) / (Math.PI / 90)));
-        const pts = [];
-        for (let j = 0; j <= passos; j++) {
-          const a1 = ang + ((fim - ang) * j) / passos;
-          pts.push([ccx + R * Math.cos(a1), ccy + R * Math.sin(a1)]);
-        }
-        const seg = [];
-        let px = ccx;
-        let py = ccy;
-        pts.forEach(([qx, qy]) => { seg.push([qx - px, qy - py]); px = qx; py = qy; });
-        doc.lines(seg, ccx, ccy, [1, 1], "F", true);
-        ang = fim;
-      });
-      doc.setFillColor(255, 255, 255);
-      doc.circle(ccx, ccy, r, "F");
+      this.pdfRosca(doc, ccx, ccy, R, r, fatias.map(([, k, cor]) => ({ v: Number(o[k]) || 0, cor })));
       doc.setFont("helvetica", "bold");
       doc.setFontSize(9);
       doc.setTextColor(...T.TXT);
@@ -5319,18 +5388,9 @@ const PrestacaoContasApp = {
       if (hG >= 50) yDir = this.pdfDesenharCarteiraTempo(doc, T, colDirX, yG, colDirW, hG, ct.porAno, ct.obras);
     }
 
-    let yCart = espaco(Math.max(yEsq, yDir), 28, TIT_P4);
+    let yCart = espaco(Math.max(yEsq, yDir), 58, TIT_P4);
     subtituloSecao("Situação dos contratos na carteira", yCart);
-    const totalSitCt = d.situacaoCart.reduce((s, g) => s + g.contratos, 0);
-    const totalSitSal = d.situacaoCart.reduce((s, g) => s + g.saldo, 0);
-    doc.autoTable(tabelaOpts(TIT_P4, {
-      startY: yCart + 2,
-      head: [["Situação", "Contratos", "Saldo a receber (R$)", "% da carteira"]],
-      body: d.situacaoCart.map((g) => [g.rotulo, String(g.contratos), brl(g.saldo), pc(g.saldo, totalSitSal)]),
-      foot: [["Total", String(totalSitCt), brl(totalSitSal), totalSitSal > 0.5 ? "100,0%" : "-"]],
-      columnStyles: { 0: { halign: "left", cellWidth: 135 }, 1: { cellWidth: 40 }, 2: { cellWidth: 58 }, 3: { cellWidth: 40 } }
-    }));
-    yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
+    yCart = this.pdfDesenharSituacaoCarteira(doc, T, T.M, yCart + 3, T.W - 2 * T.M, d.situacaoCart);
 
     const listaCtCart = d.cartObras.lista || [];
     if (listaCtCart.length && listaCtCart.length <= 80) {
