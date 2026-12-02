@@ -232,7 +232,13 @@ const RemessaAvulsaApp = {
     const st = this.state;
     // Abas: Parcelas (a remessa e o envio do boleto) e Configurações (título, caixa e texto do e-mail).
     const aba = (id, ico, rot) => `<button type="button" role="tab" aria-selected="${st.aba === id}" class="ml-tab ${st.aba === id ? "is-active" : ""}" onclick="RemessaAvulsaApp.setAba('${id}')"><i data-lucide="${ico}"></i> ${rot}</button>`;
-    const abas = `<div class="ml-tabs remav-abas" role="tablist">${aba("parcelas", "list", "Parcelas")}${aba("config", "settings", "Configurações")}</div>`;
+    const abas = `<div class="ml-tabs remav-abas" role="tablist">${aba("parcelas", "list", "Parcelas")}${aba("gerados", "file-check", "Boletos gerados")}${aba("config", "settings", "Configurações")}</div>`;
+    if (st.aba === "gerados") {
+      root.innerHTML = abas + this.geradosHtml();
+      this.pintarGerados();
+      if (window.lucide) window.lucide.createIcons();
+      return;
+    }
     if (st.aba === "config") {
       root.innerHTML = abas + this.configHtml();
       this.ligarConfig();
@@ -988,8 +994,9 @@ const RemessaAvulsaApp = {
      O back office gera o boleto avulso no Sienge; aqui o Integra busca a 2ª via (PDF) e manda para o e-mail do
      cliente pela caixa configurada, com o texto da aba Configurações. Envios ficam em remessa_avulsa_envios. */
   setAba(id) {
-    this.state.aba = id === "config" ? "config" : "parcelas";
+    this.state.aba = ["config", "gerados"].indexOf(id) >= 0 ? id : "parcelas";
     if (this.state.aba === "config" && !this.state.cfg) this.carregarConfig();
+    if (this.state.aba === "gerados") this.carregarGerados();
     this.render();
   },
 
@@ -1059,6 +1066,146 @@ const RemessaAvulsaApp = {
     const n = this.visiveis().filter((r) => this.state.sel.has(this.chave(r)) && !this.enviado(r) && !this.vencida(r)).length;
     btn.disabled = !n || this.state.enviando || this.state.loading;
     if (rot) rot.textContent = this.state.enviando ? "Enviando…" : (n ? "Enviar por e-mail (" + n + ")" : "Enviar por e-mail");
+  },
+
+  /* ---------- Aba Boletos gerados (02/12/2026) ----------
+     Registro de cada boleto que a remessa avulsa gerou e/ou enviou por e-mail (remessa_avulsa_envios), no mesmo
+     espírito do Acompanhamento da Central de e-mail: período pela data do envio, busca e situação. */
+  gerados() {
+    if (!this.state.ger) {
+      const d = new Date();
+      const iso = (x) => x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
+      const ini = new Date(d.getFullYear(), d.getMonth(), 1);
+      this.state.ger = { de: iso(ini), ate: iso(d), busca: "", situacao: "", lista: [], carregando: false, erro: "" };
+    }
+    return this.state.ger;
+  },
+
+  async carregarGerados() {
+    const g = this.gerados();
+    if (!window.DadosNucleo || typeof window.DadosNucleo.listarDocs !== "function") return;
+    g.carregando = true;
+    g.erro = "";
+    this.pintarGerados();
+    try {
+      const snap = await window.DadosNucleo.listarDocs("remessa_avulsa_envios");
+      const lista = [];
+      snap.forEach((d) => { const v = d.data() || {}; lista.push(Object.assign({ id: d.id }, v)); });
+      g.lista = lista;
+    } catch (e) {
+      g.erro = (e && e.message) || "Não foi possível ler os boletos gerados.";
+    }
+    g.carregando = false;
+    if (this.state.aba === "gerados") this.pintarGerados();
+  },
+
+  filtroGerados(campo, valor) {
+    const g = this.gerados();
+    g[campo] = String(valor || "");
+    this.pintarGerados();
+  },
+
+  diaDoEnvio(e) {
+    if (e.dia) return String(e.dia).slice(0, 10);
+    const t = e.em ? new Date(e.em) : null;
+    if (!t || isNaN(t)) return "";
+    return t.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  },
+
+  listaGerados() {
+    const g = this.gerados();
+    const q = String(g.busca || "").trim().toLowerCase();
+    return g.lista.filter((e) => {
+      const dia = this.diaDoEnvio(e);
+      if (g.de && dia && dia < g.de) return false;
+      if (g.ate && dia && dia > g.ate) return false;
+      if (g.situacao === "enviado" && e.status !== "enviado") return false;
+      if (g.situacao === "erro" && e.status === "enviado") return false;
+      if (q) {
+        const blob = [e.titulo, e.parcela, e.cliente, e.clienteId, e.para, e.por].join(" ").toLowerCase();
+        if (blob.indexOf(q) < 0) return false;
+      }
+      return true;
+    }).sort((a, b) => String(b.em || "").localeCompare(String(a.em || "")));
+  },
+
+  geradosHtml() {
+    const g = this.gerados();
+    return `
+      <div class="remav-painel">
+        <div class="remav-filtros">
+          <label class="remav-campo">De<input type="date" value="${this.esc(g.de)}" onchange="RemessaAvulsaApp.filtroGerados('de', this.value)"></label>
+          <label class="remav-campo">Até<input type="date" value="${this.esc(g.ate)}" onchange="RemessaAvulsaApp.filtroGerados('ate', this.value)"></label>
+          <label class="remav-campo">Situação<select onchange="RemessaAvulsaApp.filtroGerados('situacao', this.value)">
+            <option value=""${g.situacao === "" ? " selected" : ""}>Todas</option>
+            <option value="enviado"${g.situacao === "enviado" ? " selected" : ""}>Enviado</option>
+            <option value="erro"${g.situacao === "erro" ? " selected" : ""}>Com erro</option>
+          </select></label>
+          <label class="remav-campo remav-busca">Buscar<input type="search" placeholder="Título, cliente, e-mail ou operador" value="${this.esc(g.busca)}" oninput="RemessaAvulsaApp.filtroGerados('busca', this.value)"></label>
+          <div class="remav-acoes">
+            <button type="button" class="btn btn-primary cc-atualizar" onclick="RemessaAvulsaApp.carregarGerados()"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Atualizar</button>
+          </div>
+        </div>
+      </div>
+      <div class="remav-resumo"><div id="remav-ger-kpis" class="remav-kpis"></div></div>
+      <div class="cc-scroll remav-scroll">
+        <table class="cc-table remav-tabela">
+          <colgroup><col style="width:11%"><col style="width:6%"><col style="width:5%"><col><col style="width:8%"><col style="width:11%"><col style="width:17%"><col style="width:13%"><col style="width:10%"></colgroup>
+          <thead><tr><th>Enviado em</th><th class="is-center">Título</th><th class="is-center">Parcela</th><th>Cliente</th><th class="is-center">Vencimento</th><th>Boleto</th><th>Para</th><th>Enviado por</th><th class="is-center">Situação</th></tr></thead>
+          <tbody id="remav-ger-body"></tbody>
+        </table>
+      </div>`;
+  },
+
+  pintarGerados() {
+    const body = document.getElementById("remav-ger-body");
+    if (!body) return;
+    const g = this.gerados();
+    const kpis = document.getElementById("remav-ger-kpis");
+    if (g.carregando) {
+      body.innerHTML = `<tr><td colspan="9" class="remav-vazio">Carregando os boletos gerados…</td></tr>`;
+      if (kpis) kpis.innerHTML = "";
+      return;
+    }
+    if (g.erro) {
+      body.innerHTML = `<tr><td colspan="9" class="remav-vazio">${this.esc(g.erro)}</td></tr>`;
+      return;
+    }
+    const rows = this.listaGerados();
+    const quando = (iso) => {
+      if (!iso) return "—";
+      const t = new Date(iso);
+      return isNaN(t) ? "—" : t.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", "");
+    };
+    const dataBr = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || "")); return m ? m[3] + "/" + m[2] + "/" + m[1] : "—"; };
+    if (kpis) {
+      const card = (rotulo, valor, ico) => `<div class="remav-kpi"><span class="remav-kpi-ico"><i data-lucide="${ico}"></i></span><div><label>${rotulo}</label><strong>${Number(valor || 0).toLocaleString("pt-BR")}</strong></div></div>`;
+      kpis.innerHTML = card("Envios", rows.length, "mail") + card("Boletos gerados pelo Integra", rows.filter((e) => e.boletoGeradoEm).length, "file-check")
+        + card("Com erro", rows.filter((e) => e.status !== "enviado").length, "alert-triangle");
+    }
+    if (!rows.length) {
+      body.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:30px;">Nenhum boleto gerado ou enviado nesse período.</td></tr>`;
+    } else {
+      body.innerHTML = rows.map((e) => {
+        const ok = e.status === "enviado";
+        const boleto = e.boletoGeradoEm ? "Gerado pelo Integra · " + quando(e.boletoGeradoEm) : "Já existia no Sienge";
+        const sit = ok
+          ? `<span class="remav-env is-ok">Enviado</span>`
+          : `<span class="remav-env is-vencido" title="${this.esc(e.erro || "")}">${this.esc(e.status === "enviando" ? "Enviando" : "Erro")}</span>`;
+        return `<tr>
+          <td>${this.esc(quando(e.em))}</td>
+          <td class="is-center">${this.esc(e.titulo || "")}</td>
+          <td class="is-center">${this.esc(e.parcela || "")}</td>
+          <td title="${this.esc(e.cliente || "")}">${this.esc(String(e.cliente || "").toUpperCase() || "—")}</td>
+          <td class="is-center">${this.esc(dataBr(e.vencimento))}</td>
+          <td title="${this.esc(boleto)}">${this.esc(boleto)}</td>
+          <td title="${this.esc(e.para || "")}">${this.esc(e.para || "—")}</td>
+          <td title="${this.esc(e.por || "")}">${this.esc(e.por || "—")}</td>
+          <td class="is-center">${sit}${!ok && e.erro ? `<div style="font-size:0.62rem;color:#991b1b;white-space:normal;">${this.esc(e.erro)}</div>` : ""}</td>
+        </tr>`;
+      }).join("");
+    }
+    if (window.lucide) window.lucide.createIcons();
   },
 
   async carregarEnvios() {

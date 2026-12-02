@@ -309,9 +309,29 @@ const CentralEmailApp = {
       if (typeof window.getFilaQueueGroup !== "function") return false;
       if (Number(window.getFilaQueueGroup(c)) !== tag) return false;
       const dias = this.diasAtraso(c, tag);
-      if (dias === alvo) return true;
-      return hoje41 && dias === 41;
+      if (!(dias === alvo || (hoje41 && dias === 41))) return false;
+      // 02/12/2026: template com "Não enviar para a terceirizada" pula os clientes da carteira dela.
+      if (t.semTerceirizada && this.clienteNaTerceirizada(c)) return false;
+      return true;
     });
+  },
+
+  /** Cliente da fila cujo operador é um usuário com perfil OPERADOR COBRANÇA TERCEIRIZADO. */
+  clienteNaTerceirizada(c) {
+    const op = String((c && c.assignedOperator) || "").trim();
+    if (!op) return false;
+    const lista = typeof window.getCrmUsersList === "function" ? window.getCrmUsersList() : [];
+    const ehTerc = (u) => typeof window.isOperadorCobrancaTerceirizadoProfile === "function"
+      && window.isOperadorCobrancaTerceirizadoProfile(u && u.profile_name);
+    const tercs = (lista || []).filter((u) => u && ehTerc(u));
+    if (!tercs.length) return false;
+    const ops = op.split(/\s*[\/,;]\s*/).filter(Boolean);
+    return ops.some((o) => tercs.some((u) => {
+      if (typeof window.crmOperadorDaReguaEhUsuario === "function") {
+        try { if (window.crmOperadorDaReguaEhUsuario(o, u)) return true; } catch (e) {}
+      }
+      return this.norm(o) === this.norm(u.name || u.nome) || this.norm(o) === this.norm(u.email);
+    }));
   },
 
   normalizar(lista) {
@@ -339,7 +359,8 @@ const CentralEmailApp = {
         criadoPorEmail: String((t && t.criadoPorEmail) || "").trim().toLowerCase(),
         criadoPorNome: String((t && t.criadoPorNome) || "").trim(),
         aprovadoEm: String((t && t.aprovadoEm) || ""),
-        avisoCriador: !!(t && t.avisoCriador)
+        avisoCriador: !!(t && t.avisoCriador),
+        semTerceirizada: !!(t && t.semTerceirizada)
       };
     }).filter((t) => t.id && t.nome);
   },
@@ -894,6 +915,9 @@ const CentralEmailApp = {
                 <label>Cópia (CC)<input id="cem-cc" class="cem-campo" placeholder="Separe por vírgula" value="${this.esc(atual ? atual.cc : "")}"></label>
                 <label>Enviar de<select id="cem-de" class="cem-campo">${this.CAIXAS_ENVIO.map((c) => `<option value="${this.esc(c.valor)}"${this.caixaValida(atual && atual.remetente) === c.valor ? " selected" : ""}>${this.esc(c.rotulo)}</option>`).join("")}</select></label>
               </div>
+              <label class="cem-radio" style="margin-top:8px;" title="Clientes cujo operador na fila é da cobrança terceirizada não recebem este e-mail.">
+                <input type="checkbox" id="cem-sem-terc"${atual && atual.semTerceirizada ? " checked" : ""}> Não enviar para clientes da carteira da terceirizada
+              </label>
             </section>
             <section class="cem2-bloco">
               <div class="cem2-tit-linha">
@@ -1400,7 +1424,8 @@ const CentralEmailApp = {
       status: "pendente",
       ativo: false,
       aprovadoEm: "",
-      avisoCriador: false
+      avisoCriador: false,
+      semTerceirizada: !!(document.getElementById("cem-sem-terc") || {}).checked
     };
     if (anterior && this.assinatura(anterior) === this.assinatura(item)) {
       item.status = anterior.status || "pendente";

@@ -62431,6 +62431,7 @@ window.gerarMapaZeropaidPDF = async function() {
         // empreendimento com mais títulos em atraso, três por página.
         const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 6);
         let textoResumo = "";
+        let resumoCopiado = false;
         if (top3.length) {
             const hoje = window.nexTodayIso ? window.nexTodayIso() : now.toISOString().slice(0, 10);
             // Prazos da previsão sem cláusula suspensiva: NEX aos 31 dias de atraso, 15 dias de Correios e 30 dias de mora.
@@ -62679,6 +62680,12 @@ window.gerarMapaZeropaidPDF = async function() {
                 }
                 textoResumo = linhasTxt.join("\n");
             } catch (e) { console.warn("Relatório de início de contratos: texto-resumo", e); }
+            // 02/12/2026: copia o resumo assim que ele fica pronto, antes de montar as páginas do PDF (com a espera
+            // longa e o download, o navegador deixava de aceitar a cópia e o texto não ia para o Ctrl+C).
+            if (textoResumo && typeof window.copiarTextoInicioContratos === "function") {
+                window.copiarTextoInicioContratos(textoResumo);
+                resumoCopiado = true;
+            }
 
             const legendaRodape = `<div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:12px;font-size:7.5px;color:#475569;line-height:1.3;background:#f8faf9;border:1px solid #e3ebe6;border-radius:8px;padding:5px 10px;">
                     <div style="display:flex;flex-direction:column;gap:3px;flex-shrink:0;padding-right:12px;border-right:1px solid #e3ebe6;">
@@ -62810,8 +62817,10 @@ window.gerarMapaZeropaidPDF = async function() {
             window.salvarRelatorioInicioContratos(pdf.output("blob"), nomeArq, textoResumo, now.toISOString()).catch((e) => console.warn("Relatório de início de contratos: não salvou para o envio semanal", e));
         }
         // Igual ao Sprint diário: o resumo vai direto para a área de transferência (Ctrl+V no Teams), sem pop-up.
-        if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
-        else if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
+        if (!resumoCopiado) {
+            if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
+            else if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
+        }
         return true; // terminou (o lembrete de segunda usa para marcar como gerado)
     } catch (e) {
         if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
