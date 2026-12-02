@@ -3715,17 +3715,17 @@ const PrestacaoContasApp = {
     const meses = {};
     this.mesesSeguintes(12).forEach((m) => { meses[m.chave] = { chave: m.chave, rotulo: m.rotulo, nome: m.nome, empresa: 0, parceiro: 0 }; });
     const aging = [
-      { rot: "Até 30 dias", ate: 30, valor: 0, _cts: new Set() },
-      { rot: "31 a 60 dias", ate: 60, valor: 0, _cts: new Set() },
-      { rot: "61 a 90 dias", ate: 90, valor: 0, _cts: new Set() },
-      { rot: "91 a 120 dias", ate: 120, valor: 0, _cts: new Set() },
-      { rot: "Acima de 120 dias", ate: 99999, valor: 0, _cts: new Set() }
+      { rot: "Até 30 dias", ate: 30, valor: 0, _cts: new Set(), porObra: {} },
+      { rot: "31 a 60 dias", ate: 60, valor: 0, _cts: new Set(), porObra: {} },
+      { rot: "61 a 90 dias", ate: 90, valor: 0, _cts: new Set(), porObra: {} },
+      { rot: "91 a 120 dias", ate: 120, valor: 0, _cts: new Set(), porObra: {} },
+      { rot: "Acima de 120 dias", ate: 99999, valor: 0, _cts: new Set(), porObra: {} }
     ];
     let atraso = 0;
     const anos = {};
     const garantir = (cc) => {
       const id = this.chaveObra(cc);
-      return porObra[id] || (porObra[id] = { id, nome: this.rotuloObra(id), empresa: 0, parceiro: 0, ultima: "", ateUltima: 0 });
+      return porObra[id] || (porObra[id] = { id, nome: this.rotuloObra(id), empresa: 0, parceiro: 0, ultima: "", ateUltima: 0, aVencer: 0, vencido: 0 });
     };
     this.visitarSaldos((item) => {
       const g = garantir(item.cc);
@@ -3743,15 +3743,18 @@ const PrestacaoContasApp = {
         meses[item.due.slice(0, 7)].empresa += item.saldo;
         if (doParc) meses[item.due.slice(0, 7)].parceiro += item.saldo;
       }
+      if (item.due && item.due < ref) g.vencido += item.saldo;
+      else g.aVencer += item.saldo;
       if (item.due && item.due < ref) {
         atraso += item.saldo;
         const dias = Math.round((new Date(ref + "T12:00:00") - new Date(item.due + "T12:00:00")) / 86400000);
         const faixa = aging.find((f) => dias <= f.ate) || aging[aging.length - 1];
         faixa.valor += item.saldo;
+        faixa.porObra[g.id] = (faixa.porObra[g.id] || 0) + item.saldo;
         if (item.b && item.b.id != null) faixa._cts.add(String(item.b.id));
       }
     });
-    const agingOut = aging.map((f) => ({ rot: f.rot, ate: f.ate, valor: f.valor, contratos: f._cts.size }));
+    const agingOut = aging.map((f) => ({ rot: f.rot, ate: f.ate, valor: f.valor, contratos: f._cts.size, porObra: f.porObra }));
     Object.values(porObra).forEach((g) => {
       if (!g.ultima) { g.ateUltima = g.empresa; return; }
       g.ateUltima = 0;
@@ -4201,10 +4204,141 @@ const PrestacaoContasApp = {
     return y + h;
   },
 
+  /** Uma cor fixa por empreendimento (mesma em todos os gráficos da carteira). */
+  pdfCoresObras(T, obras) {
+    const paleta = [T.VERDE2, T.LARANJA, T.VERDE, [250, 176, 110], T.ARDOSIA, [110, 178, 140], [200, 80, 20], [70, 90, 80]];
+    const mapa = {};
+    (obras || []).forEach((o, i) => {
+      const cor = paleta[i % paleta.length];
+      mapa["id:" + this.chaveObra(o.id)] = cor;
+      mapa["nome:" + this.pdfNomeCurtoObra(o.nome)] = cor;
+    });
+    return (o) => mapa["id:" + this.chaveObra(o && o.id)] || mapa["nome:" + this.pdfNomeCurtoObra(o && o.nome)] || T.ARDOSIA;
+  },
+
+  pdfNomeCurtoObra(nome) {
+    const partes = String(nome || "").split(" - ").map((t) => t.trim()).filter(Boolean);
+    return partes.length ? partes[partes.length - 1] : String(nome || "-");
+  },
+
+  /** Valor curto para gráficos: 1,444 Mi / 36,2 mil. */
+  pdfValorCurto(v) {
+    const n = Number(v) || 0;
+    if (Math.abs(n) >= 1e6) return (n / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " Mi";
+    return (n / 1e3).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " mil";
+  },
+
+  /** Cartão com título, rosca por empreendimento (total no miolo) e legenda com valor e %. */
+  pdfCartaoRosca(doc, T, x, y, w, h, titulo, itens, centro, sub, fmtV) {
+    doc.setDrawColor(...T.BORDA);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(x, y, w, h, 2, 2, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.2);
+    doc.setTextColor(...T.VERDE);
+    doc.text(titulo, x + 4, y + 6);
+    const R = Math.min(16, (h - 14) / 2);
+    const r = R * 0.64;
+    const ccx = x + 6 + R;
+    const ccy = y + 9 + (h - 9) / 2;
+    this.pdfRosca(doc, ccx, ccy, R, r, itens.map((it) => ({ v: it.v, cor: it.cor })));
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(centro.length > 9 ? 7.6 : 9.5);
+    doc.setTextColor(...T.TXT);
+    doc.text(centro, ccx, ccy + 0.8, { align: "center" });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(5.8);
+    doc.setTextColor(...T.CINZA);
+    doc.text(sub, ccx, ccy + 3.8, { align: "center" });
+    const tot = itens.reduce((a, it) => a + (Number(it.v) || 0), 0);
+    const lx = ccx + R + 6;
+    const rx = x + w - 4;
+    const passo = 5.4;
+    let ly = ccy - ((itens.length - 1) * passo) / 2 + 1;
+    itens.forEach((it) => {
+      const pct = tot > 0 ? Math.round(((Number(it.v) || 0) * 100) / tot) + "%" : "0%";
+      const val = fmtV(it.v) + " (" + pct + ")";
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7);
+      const wVal = doc.getTextWidth(val);
+      doc.setFillColor(...it.cor);
+      doc.rect(lx, ly - 2.3, 2.5, 2.5, "F");
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(...T.TXT);
+      doc.text(this.pdfTextoAjustado(doc, it.rot, Math.max(10, rx - wVal - 3 - (lx + 3.8))), lx + 3.8, ly);
+      doc.setFont("helvetica", "bold");
+      doc.text(val, rx, ly, { align: "right" });
+      ly += passo;
+    });
+    return y + h;
+  },
+
+  /** Cartão de barras horizontais empilhadas por empreendimento (uma barra por faixa). */
+  pdfCartaoBarrasFaixa(doc, T, x, y, w, h, titulo, faixas, obras, corDe) {
+    doc.setDrawColor(...T.BORDA);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(x, y, w, h, 2, 2, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.2);
+    doc.setTextColor(...T.VERDE);
+    doc.text(titulo, x + 4, y + 6);
+    const lista = faixas.filter((f) => (Number(f.valor) || 0) > 0.009);
+    const max = Math.max(1, ...lista.map((f) => Number(f.valor) || 0));
+    const lblW = 28;
+    const valW = 34;
+    const barMax = Math.max(20, w - 8 - lblW - valW - 3);
+    // legenda no rodapé
+    const usadas = obras.filter((o) => lista.some((f) => (f.porObra[o.id] || 0) > 0.009));
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.6);
+    let xl = x + 4;
+    const yl = y + h - 3.5;
+    usadas.forEach((o) => {
+      const rot = this.pdfTextoSeguro(this.pdfNomeCurtoObra(o.nome));
+      doc.setFillColor(...corDe(o));
+      doc.rect(xl, yl - 2.2, 2.4, 2.4, "F");
+      doc.setTextColor(...T.TXT);
+      doc.text(rot, xl + 3.4, yl);
+      xl += 3.4 + doc.getTextWidth(rot) + 5;
+    });
+    if (!lista.length) {
+      doc.setFontSize(7.2);
+      doc.setTextColor(...T.CINZA);
+      doc.text("Sem parcelas em atraso.", x + 4, y + 14);
+      return y + h;
+    }
+    const area = h - 9 - 8;
+    const passo = Math.min(8, area / lista.length);
+    const bh = Math.min(5, passo * 0.68);
+    let yy = y + 10 + (area - passo * lista.length) / 2;
+    lista.forEach((f) => {
+      const cy = yy + passo / 2;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7);
+      doc.setTextColor(...T.TXT);
+      doc.text(f.rot, x + 4 + lblW - 2, cy + 1, { align: "right" });
+      let bx = x + 4 + lblW;
+      usadas.forEach((o) => {
+        const v = f.porObra[o.id] || 0;
+        if (v <= 0.009) return;
+        const bw = (v / max) * barMax;
+        doc.setFillColor(...corDe(o));
+        doc.rect(bx, cy - bh / 2, bw, bh, "F");
+        bx += bw;
+      });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.8);
+      doc.setTextColor(...T.CINZA);
+      doc.text(this.pdfValorCurto(f.valor) + " · " + (f.contratos || 0) + " ct.", bx + 1.8, cy + 1);
+      yy += passo;
+    });
+    return y + h;
+  },
+
   /** Barras empilhadas: saldo a receber por ano de vencimento, uma cor por empreendimento. */
   pdfDesenharCarteiraTempo(doc, T, x, y, w, h, porAno, obras) {
     if (!porAno || !porAno.length) return y;
-    const cores = [T.VERDE2, T.LARANJA, T.VERDE, [250, 176, 110], T.ARDOSIA, [110, 178, 140], [200, 80, 20], [70, 90, 80]];
+    const corDe = this.pdfCoresObras(T, obras);
     const lista = (obras || []).filter((o) => porAno.some((a) => (a.porObra[o.id] || 0) > 0.009));
     const curto = (nome) => {
       const partes = String(nome || "").split(" - ").map((t) => t.trim()).filter(Boolean);
@@ -4227,7 +4361,7 @@ const PrestacaoContasApp = {
     // legenda (pode quebrar em mais de uma linha)
     doc.setFont("helvetica", "normal");
     doc.setFontSize(6.6);
-    const itens = lista.map((o, i) => ({ rot: this.pdfTextoSeguro(curto(o.nome)), cor: cores[i % cores.length] }));
+    const itens = lista.map((o) => ({ rot: this.pdfTextoSeguro(curto(o.nome)), cor: corDe(o) }));
     const linhasLeg = [[]];
     let larg = 0;
     itens.forEach((it) => {
@@ -4261,11 +4395,11 @@ const PrestacaoContasApp = {
     porAno.forEach((a, i) => {
       const bx = x + 4 + passo * i + (passo - bw) / 2;
       let yTopo = base;
-      lista.forEach((o, k) => {
+      lista.forEach((o) => {
         const v = a.porObra[o.id] || 0;
         if (v <= 0.009) return;
         const hh = (v / max) * alt;
-        doc.setFillColor(...cores[k % cores.length]);
+        doc.setFillColor(...corDe(o));
         doc.rect(bx, yTopo - hh, bw, hh, "F");
         yTopo -= hh;
       });
@@ -5328,9 +5462,22 @@ const PrestacaoContasApp = {
     }));
     yRes = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yRes + 20;
 
-    yRes = espaco(yRes, 58, TIT_P4);
-    subtituloSecao("Situação dos contratos na carteira", yRes);
-    yRes = this.pdfDesenharSituacaoCarteira(doc, T, T.M, yRes + 3, T.W - 2 * T.M, d.situacaoCart);
+    // Roscas por empreendimento: carteira a vencer (valor futuro) e contratos ativos
+    const corObra = this.pdfCoresObras(T, ct.obras);
+    const hRosca = 46;
+    yRes = espaco(yRes, hRosca + 4, TIT_P4);
+    const wRosca = (T.W - 2 * T.M - 6) / 2;
+    const itensVencer = ct.obras.filter((o) => o.aVencer > 0.009)
+      .map((o) => ({ rot: this.pdfTextoSeguro(this.pdfNomeCurtoObra(o.nome)), v: o.aVencer, cor: corObra(o) }));
+    const totVencer = itensVencer.reduce((a, it) => a + it.v, 0);
+    this.pdfCartaoRosca(doc, T, T.M, yRes, wRosca, hRosca, "Carteira a valor futuro · a vencer", itensVencer,
+      this.pdfValorCurto(totVencer), "total a vencer", (v) => this.pdfValorCurto(v));
+    const itensAtivos = co.filter((o) => (Number(o.ativos) || 0) > 0)
+      .map((o) => ({ rot: this.pdfTextoSeguro(this.pdfNomeCurtoObra(o.nome)), v: Number(o.ativos) || 0, cor: corObra(o) }));
+    const totAtivosRosca = itensAtivos.reduce((a, it) => a + it.v, 0);
+    this.pdfCartaoRosca(doc, T, T.M + wRosca + 6, yRes, wRosca, hRosca, "Contratos ativos", itensAtivos,
+      String(totAtivosRosca), "contratos", (v) => String(v));
+    yRes += hRosca;
     // 12 meses + cabeçalho + total, inteiros na mesma página (senão começava numa página e seguia na outra)
     const altMeses = 6 + (ct.meses.length + 2) * 6.2;
     const y4Top = espaco(yRes, Math.max(altMeses, 85), TIT_P4) + 3;
@@ -5417,17 +5564,17 @@ const PrestacaoContasApp = {
       yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
     }
 
-    yCart = espaco(yCart, 30, TIT_P4);
+    const hInad = 50;
+    yCart = espaco(yCart, hInad + 8, TIT_P4);
     secao(10, "Inadimplência", yCart);
-    const totalAgingCt = ct.aging.reduce((s, f) => s + (Number(f.contratos) || 0), 0);
-    doc.autoTable(tabelaOpts(TIT_P4, {
-      startY: yCart + 5,
-      head: [["Faixa de atraso", "Contratos", "Valor em atraso (R$)", "% da carteira"]],
-      body: ct.aging.map((f) => [f.rot, String(f.contratos || 0), brl(f.valor), ct.empresa > 0.5 ? pc(f.valor, ct.empresa) : "0,0%"]),
-      foot: [["Total vencido", String(totalAgingCt), brl(ct.atraso), ct.empresa > 0.5 ? pc(ct.atraso, ct.empresa) : "0,0%"]],
-      columnStyles: { 0: { halign: "left", cellWidth: 105 }, 1: { cellWidth: 42 }, 2: { cellWidth: 70 }, 3: { cellWidth: 56 } }
-    }));
-    yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
+    const yInad = yCart + 5;
+    const wVenc = 104;
+    const itensVenc = ct.obras.filter((o) => o.vencido > 0.009)
+      .map((o) => ({ rot: this.pdfTextoSeguro(this.pdfNomeCurtoObra(o.nome)), v: o.vencido, cor: corObra(o) }));
+    this.pdfCartaoRosca(doc, T, T.M, yInad, wVenc, hInad, "Total em atraso · vencido", itensVenc,
+      this.pdfValorCurto(ct.atraso), ct.empresa > 0.5 ? pc(ct.atraso, ct.empresa) + " da carteira" : "vencido", (v) => this.pdfValorCurto(v));
+    this.pdfCartaoBarrasFaixa(doc, T, T.M + wVenc + 6, yInad, T.W - 2 * T.M - wVenc - 6, hInad, "Classificação do atraso", ct.aging, ct.obras, corObra);
+    yCart = yInad + hInad;
 
 
     // Rodapé institucional em todas as páginas
