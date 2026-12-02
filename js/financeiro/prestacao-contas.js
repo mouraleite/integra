@@ -4664,8 +4664,34 @@ const PrestacaoContasApp = {
     } else if (d.sociosInfo.length) {
       distSocios = d.sociosInfo.map((sc) => ({ nome: sc.nome, pct: sc.pct, valor: (saldoDist * (Number(sc.pct) || 0)) / 100 }));
     }
+    let yAposResumo = yCards + ch;
+    if (d.retencao && d.retencao.itens.length) {
+      const ret = d.retencao;
+      const yRetT = espaco(yAposResumo, 9 + (ret.itens.length + 2) * 5.6, TIT_P1);
+      subtituloSecao("Detalhamento das retenções consideradas", yRetT);
+      doc.autoTable(tabelaOpts(TIT_P1, {
+        startY: yRetT + 2.5,
+        head: [["Retenção", "Grupo", "Como foi calculada", "Valor retido (R$)"]],
+        body: ret.itens.map((i) => [
+          this.pdfTextoSeguro(i.titulo),
+          this.pdfTextoSeguro(i.grupo || "-"),
+          this.pdfTextoSeguro(i.memoria || "-"),
+          brl(i.valor)
+        ]),
+        foot: [[{ content: "Total retido", colSpan: 3, styles: { halign: "left" } }, brl(ret.total)]],
+        pageBreak: "avoid",
+        styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.2, textColor: T.TXT, halign: "right", valign: "middle" },
+        columnStyles: {
+          0: { halign: "left", cellWidth: 62 },
+          1: { halign: "left", cellWidth: 30 },
+          2: { halign: "left", cellWidth: 141 },
+          3: { fontStyle: "bold", cellWidth: 40 }
+        }
+      }));
+      yAposResumo = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yRetT + 24;
+    }
     if (distSocios.length) {
-      let yDist = yCards + ch + 7;
+      let yDist = espaco(yAposResumo, 9 + (distSocios.length + 2) * 5.6, TIT_P1);
       subtituloSecao("Valor a distribuir por sócio / parceiro", yDist);
       const totPct = distSocios.reduce((a2, r) => a2 + r.pct, 0);
       const totVal = distSocios.reduce((a2, r) => a2 + r.valor, 0);
@@ -4674,7 +4700,8 @@ const PrestacaoContasApp = {
         head: [["Sócio / parceiro", "Participação", "Valor a distribuir"]],
         body: distSocios.map((r) => [r.nome, fmtPctCurto(r.pct) + "%", brlNeg(r.valor)]),
         foot: [["Total", fmtPctCurto(totPct) + "%", brlNeg(totVal)]],
-        styles: { font: "helvetica", fontSize: 8, cellPadding: 1.8, textColor: T.TXT, halign: "right", valign: "middle" },
+        pageBreak: "avoid",
+        styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.2, textColor: T.TXT, halign: "right", valign: "middle" },
         columnStyles: { 0: { halign: "left" }, 1: { cellWidth: 40 }, 2: { cellWidth: 60, fontStyle: "bold" } },
         headStyles: { fillColor: T.VERDE, textColor: 255, fontStyle: "bold", halign: "right" },
         didParseCell: (data) => {
@@ -5202,98 +5229,13 @@ const PrestacaoContasApp = {
       yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
     }
 
-    // ---- Quadro 11 (opcional): Retenção de Saldo & Encerramento / Assinaturas ----
-    let TIT_FINAL = TIT_P4;
+    // ---- Encerramento (a retenção de saldo aparece na página 1, abaixo do Resumo do Período) ----
+    const TIT_FINAL = TIT_P4;
     let yFim = yCart;
-    if (d.retencao && d.retencao.itens.length) {
-      const ret = d.retencao;
-      TIT_FINAL = "Retenção de Saldo e Encerramento";
-      doc.addPage();
-      cab(TIT_FINAL);
-      let yRet = 25;
-      secao(11, "Retenção de saldo para o fluxo de caixa do mês seguinte", yRet);
-      yRet += 4;
-      const kpisRet = [{ rot: "Retenção para o mês seguinte", val: this.pdfMoeda(ret.total), cor: T.LARANJA, sub: `${ret.itens.length} item(ns) marcado(s)` }];
-      if (ret.saldoConta != null) {
-        const disp = ret.saldoConta - ret.total;
-        kpisRet.push({ rot: "Saldo disponível após retenção", val: this.pdfMoeda(disp), cor: disp < -0.004 ? T.VERMELHO : T.VERDE2, sub: "Saldo em conta - retenção", highlight: true });
-      }
-      const gapRet = 6;
-      const wKpi = (T.W - 2 * T.M - gapRet * (kpisRet.length - 1)) / kpisRet.length;
-      kpisRet.forEach((k, idx) => {
-        const kx = T.M + idx * (wKpi + gapRet);
-        doc.setDrawColor(...T.BORDA);
-        doc.setFillColor(...(k.highlight ? T.CREME : [255, 255, 255]));
-        doc.roundedRect(kx, yRet, wKpi, 22, 2, 2, "FD");
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(8);
-        doc.setTextColor(...T.CINZA);
-        doc.text(this.pdfTextoAjustado(doc, k.rot, wKpi - 10), kx + 5, yRet + 6.2);
-        let kSize = 14;
-        doc.setFontSize(kSize);
-        while (kSize > 10 && doc.getTextWidth(k.val) > wKpi - 10) {
-          kSize -= 1;
-          doc.setFontSize(kSize);
-        }
-        doc.setTextColor(...k.cor);
-        doc.text(k.val, kx + 5, yRet + 14);
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(7);
-        doc.setTextColor(...T.CINZA);
-        doc.text(this.pdfTextoAjustado(doc, k.sub, wKpi - 10), kx + 5, yRet + 19);
-      });
-
-      yRet += 28;
-      subtituloSecao("Detalhamento das retenções consideradas", yRet);
-      const bodyRet = ret.itens.map((i) => [
-        this.pdfTextoSeguro(i.titulo),
-        this.pdfTextoSeguro(i.grupo || "-"),
-        this.pdfTextoSeguro(i.memoria || "-"),
-        brl(i.valor)
-      ]);
-      doc.autoTable(tabelaOpts(TIT_FINAL, {
-        startY: yRet + 2,
-        head: [["Retenção", "Grupo", "Como foi calculada", "Valor retido (R$)"]],
-        body: bodyRet,
-        foot: [["Total retido", "", "", brl(ret.total)]],
-        columnStyles: {
-          0: { halign: "left", cellWidth: 62 },
-          1: { halign: "left", cellWidth: 26 },
-          2: { halign: "left", cellWidth: 150 },
-          3: { fontStyle: "bold", cellWidth: 35 }
-        }
-      }));
-      yRet = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yRet + 24;
-
-      const despRet = ret.itens.find((i) => i.id === "despesas" && Array.isArray(i.titulos) && i.titulos.length);
-      if (despRet) {
-        yRet = espaco(yRet, 28, TIT_FINAL);
-        subtituloSecao(`Títulos das despesas administrativas retidas (${despRet.titulos.length})`, yRet);
-        doc.autoTable(tabelaOpts(TIT_FINAL, {
-          startY: yRet + 2,
-          head: [["Credor", "Documento", "Vencimento", "Valor retido (R$)"]],
-          body: despRet.titulos.map((t) => [
-            this.pdfTextoSeguro(t.credor || "-"),
-            this.pdfTextoSeguro(t.doc || "-"),
-            t.venc ? this.dataBr(t.venc) : "-",
-            brl(t.valor)
-          ]),
-          foot: [["Total dos títulos", "-", "-", brl(despRet.valor)]],
-          columnStyles: {
-            0: { halign: "left", cellWidth: 145 },
-            1: { halign: "left", cellWidth: 50 },
-            2: { halign: "center", cellWidth: 34 },
-            3: { fontStyle: "bold", cellWidth: 44 }
-          }
-        }));
-        yRet = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yRet + 24;
-      }
-      yFim = yRet;
-    }
 
     // Encerramento, documentos de referência e assinaturas
     yFim = espaco(yFim, 42, TIT_FINAL);
-    secao(d.retencao ? 12 : 11, "Base de dados e conferência", yFim);
+    secao(11, "Base de dados e conferência", yFim);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.8);
     doc.setTextColor(...T.TXT);
