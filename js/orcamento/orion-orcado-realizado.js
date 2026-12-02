@@ -280,7 +280,8 @@
       };
       let feitos = 0;
       const um = async (cc) => {
-        const x = { vu: zeros(), vv: zeros(), du: zeros(), draw: zeros() };
+        const x = { vu: zeros(), vv: zeros(), du: zeros(), draw: zeros(), est: new Array(12).fill(null) };
+        const datasVenda = [], datasDistrato = [];
         try {
           const contratos = new Map();
           for (const s of [2, 3, 4]) (await paginar("/sales-contracts?enterpriseId=" + encodeURIComponent(cc) + "&situation=" + s)).forEach((c) => { if (c && c.id != null) contratos.set(String(c.id), c); });
@@ -289,12 +290,27 @@
             if (!/^\d{4}-\d{2}$/.test(d)) return;
             const valor = this.C().centavos(Math.abs(Number(c.totalSellingValue != null ? c.totalSellingValue : c.value) || 0));
             if (Number(d.slice(0, 4)) === ano) { const m = Number(d.slice(5)) - 1; x.vu[m] += 1; x.vv[m] += valor; }
+            datasVenda.push(d);
             const sit = String(c.situation == null ? "" : c.situation).toUpperCase();
             if (sit === "3" || sit === "CANCELED" || sit === "CANCELADO" || sit === "DISTRATADO") {
               const dc = String(c.cancellationDate || c.cancelDate || c.contractDate || c.issueDate || "").slice(0, 7);
+              if (/^\d{4}-\d{2}$/.test(dc)) datasDistrato.push(dc);
               if (/^\d{4}-\d{2}$/.test(dc) && Number(dc.slice(0, 4)) === ano) { const m = Number(dc.slice(5)) - 1; x.du[m] += 1; x.draw[m] += valor; }
             }
           });
+          // estoque (unidades disponíveis) no início de cada mês do ano, para o VSO: o disponível de hoje no Sienge
+          // mais as vendas líquidas (vendas − distratos) feitas do início daquele mês até hoje. Mês futuro: sem estoque real.
+          try {
+            const un = await paginar("/units?enterpriseId=" + encodeURIComponent(cc) + "&additionalData=NONE");
+            const hojeEst = un.filter((u) => String(u.commercialStock || "").toUpperCase() === "D").length;
+            const d0 = new Date(), hojeM = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, "0")}`;
+            x.estoque_hoje = hojeEst;
+            for (let m = 0; m < 12; m++) {
+              const k = `${ano}-${String(m + 1).padStart(2, "0")}`;
+              if (k > hojeM) break;
+              x.est[m] = hojeEst + datasVenda.filter((dv) => dv >= k).length - datasDistrato.filter((dd) => dd >= k).length;
+            }
+          } catch (e) { /* sem unidades: VSO sem estoque */ }
         } catch (e) { x.erro = true; }
         this.vendasReal[cc] = x;
         feitos++;
@@ -711,15 +727,45 @@
       if (t.sort) { const d = t.sort.dir === "asc" ? 1 : -1; itens = itens.slice().sort((a, b) => d * `${a.cc} ${a.cc_nome}`.localeCompare(`${b.cc} ${b.cc_nome}`, "pt-BR")); }
       const barra = this.barraModo("vendas", `<button type="button" class="btn btn-excel" style="height:32px" onclick="${N}.excelVendas()">⬇ Excel</button>`);
       if (!itens.length) return barra + `<div class="oxr-vazio">Nenhum dado de vendas para ${this.esc(this.ano)}.</div>`;
-      const BL = { vendas: ["Vendas brutas", "#10b981"], distratos: ["Distratos", "#f87171"], liquido: ["VGV líquido", "#f59e0b"] };
+      const BL = { vendas: ["Vendas brutas", "#10b981"], distratos: ["Distratos", "#f87171"], liquido: ["VGV líquido", "#f59e0b"], vso: ["VSO", "#0284c7"] };
       const val = (arr, c) => (c === "T" ? soma(arr, ms) : arr[c] || 0);
+      // VSO (vendas sobre oferta), em unidades: vendas líquidas (vendas − distratos) ÷ estoque no início do mês;
+      // acumulado = vendas líquidas de janeiro até o mês ÷ estoque no início do ano. Estoque real: Sienge; orçado: o real
+      // de janeiro menos as vendas líquidas orçadas dos meses anteriores. Coluna Total = acumulado até o último mês na tela.
+      const ultimoMs = ms.length ? ms[ms.length - 1] : 11;
+      const liqUn = (x, tipo, m) => (x.vendas[tipo].un[m] || 0) - (x.distratos[tipo].un[m] || 0);
+      const estDe = (x, tipo, m) => {
+        const r = this.vendasReal[x.cc], e0 = r && r.est && r.est[0] != null ? r.est[0] : r && r.estoque_hoje != null ? r.estoque_hoje : null; // ano ainda não começou: o disponível de hoje
+        if (tipo === "realizado") return r && r.est ? r.est[m] : null;
+        if (e0 == null) return null;
+        let e = e0; for (let k = 0; k < m; k++) e -= liqUn(x, tipo, k); return e;
+      };
+      const vsoMes = (x, tipo, c) => { const m = c === "T" ? ultimoMs : c, e = estDe(x, tipo, m); if (tipo === "realizado" && e == null) return null; return e > 0 ? liqUn(x, tipo, m) / e : null; };
+      const vsoAcum = (x, tipo, c) => {
+        const m = c === "T" ? ultimoMs : c, e0 = estDe(x, tipo, 0);
+        if (!(e0 > 0) || (tipo === "realizado" && estDe(x, tipo, m) == null)) return null;
+        let n = 0; for (let k = 0; k <= m; k++) n += liqUn(x, tipo, k); return n / e0;
+      };
+      const pcV = (v) => (v == null ? "—" : (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
       const liq = (x, tipo, c) => val(x.vendas[tipo].vgv, c) - val(x.distratos[tipo].vgv, c);
       const pRef = ref === "orcado" ? "Orç." : "Fcst.";
       const linhaM = (rotulo, fn, extra) => `<tr><td class="oxr-sticky"></td><td style="padding-left:22px;color:#64748b;${extra || ""}">${rotulo}</td>${cols.map((c) => `<td class="is-right" style="${c === "T" ? "font-weight:700;border-left:1px solid #e2e8f0" : ""}">${fn(c)}</td>`).join("")}</tr>`;
       const corpo = itens.map((x, idx) => {
         let h = `<tr class="oxr-g" style="cursor:default"><td class="oxr-sticky" style="white-space:normal">${this.esc(x.cc + " " + x.cc_nome)}</td><td style="font-size:0.64rem;text-transform:uppercase;letter-spacing:.04em">VGV líquido</td>${cols.map((c) => { const v = liq(x, "realizado", c); return `<td class="is-right" style="${v < 0 ? "color:#b91c1c !important;" : ""}${c === "T" ? "border-left:1px solid #9fcdb4" : ""}">${this.rs(v)}</td>`; }).join("")}</tr>`;
-        ["vendas", "distratos", "liquido"].forEach((sec) => {
+        ["vendas", "distratos", "liquido", "vso"].forEach((sec) => {
           const k = idx + "-" + sec, ab = !!t.abertos[k];
+          if (sec === "vso") {
+            h += `<tr style="cursor:pointer" onclick="${N}.tabs.vendas.abertos['${k}']=!${N}.tabs.vendas.abertos['${k}'];${N}.render()"><td class="oxr-sticky" style="border-left:3px solid ${BL.vso[1]};font-weight:700">${ab ? "▾" : "▸"} <span style="color:${BL.vso[1]}">●</span> VSO</td><td style="color:#64748b">Real. VSO acum.</td>${cols.map((c) => `<td class="is-right" style="font-weight:700;${c === "T" ? "border-left:1px solid #e2e8f0" : ""}">${pcV(vsoAcum(x, "realizado", c))}</td>`).join("")}</tr>`;
+            if (!ab) return;
+            const est = (tipo) => (c) => { const e = estDe(x, tipo, c === "T" ? 0 : c); return e == null ? "—" : this.un(e); };
+            h += linhaM(`${pRef} estoque início do mês`, est(ref), "background:#f7faf8");
+            h += linhaM("Real. estoque início do mês", est("realizado"), "background:#f7faf8");
+            h += linhaM(`${pRef} VSO do mês`, (c) => pcV(vsoMes(x, ref, c)));
+            h += linhaM("Real. VSO do mês", (c) => pcV(vsoMes(x, "realizado", c)));
+            h += linhaM(`${pRef} VSO acumulado`, (c) => pcV(vsoAcum(x, ref, c)));
+            h += linhaM("Real. VSO acumulado", (c) => pcV(vsoAcum(x, "realizado", c)));
+            return;
+          }
           const head = sec === "liquido" ? (c) => liq(x, "realizado", c) : (c) => val(x[sec].realizado.vgv, c);
           h += `<tr style="cursor:pointer" onclick="${N}.tabs.vendas.abertos['${k}']=!${N}.tabs.vendas.abertos['${k}'];${N}.render()"><td class="oxr-sticky" style="border-left:3px solid ${BL[sec][1]};font-weight:700">${ab ? "▾" : "▸"} <span style="color:${BL[sec][1]}">●</span> ${BL[sec][0]}</td><td style="color:#64748b">${sec === "liquido" ? "Real. VGV líq." : "Real. VGV"}</td>${cols.map((c) => { const v = head(c); return `<td class="is-right" style="font-weight:700;${v < 0 ? "color:#b91c1c;" : ""}${c === "T" ? "border-left:1px solid #e2e8f0" : ""}">${this.rs(v)}</td>`; }).join("")}</tr>`;
           if (!ab) return;
@@ -744,7 +790,9 @@
       return barra + `<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:0.74rem;color:#6b8474;margin-bottom:8px"><b style="text-transform:uppercase;color:#4a6355">Blocos</b>${Object.values(BL).map(([l, c]) => `<span><span style="color:${c}">●</span> ${l}</span>`).join("")}<span style="color:#94a3b8">· Expanda um bloco para unidades e desvios</span></div>
         <div class="cc-scroll" style="max-height:68vh"><table class="cc-table oxr-mat" style="min-width:${380 + cols.length * 110}px"><colgroup><col style="width:240px"><col style="width:140px">${cols.map(() => `<col style="width:110px">`).join("")}</colgroup>
         <thead><tr><th class="oxr-sticky" style="cursor:pointer" onclick="${N}.ordenarVendas()">Produto${seta}</th><th>Métrica</th>${cols.map((c) => `<th class="is-right">${c === "T" ? "Total" : MES[c]}</th>`).join("")}</tr></thead><tbody>${corpo}</tbody></table></div>
-        <div style="font-size:0.7rem;color:#94a3b8;margin-top:6px">Realizado: contratos de venda do Sienge (venda na data do contrato; distrato na data do cancelamento, valorizado pelo ticket médio orçado, como no Órion).</div>`;
+        <div style="font-size:0.7rem;color:#94a3b8;margin-top:6px">Realizado: contratos de venda do Sienge (venda na data do contrato; distrato na data do cancelamento, valorizado pelo ticket médio orçado, como no Órion).
+          VSO em unidades: vendas líquidas (vendas − distratos) do mês ÷ estoque no início do mês; acumulado = vendas líquidas de janeiro até o mês ÷ estoque no início do ano.
+          Estoque real = unidades disponíveis hoje no Sienge + vendas líquidas feitas desde o início do mês; estoque orçado = o real de janeiro (ano que ainda não começou: o disponível de hoje) − vendas líquidas orçadas dos meses anteriores. Na coluna Total, o VSO do mês e o acumulado são os do último mês na tela (o estoque é o de janeiro).</div>`;
     },
     ordenarVendas() { const t = this.tabs.vendas; t.sort = !t.sort ? { dir: "asc" } : t.sort.dir === "asc" ? { dir: "desc" } : null; this.render(); },
     excelVendas() {
