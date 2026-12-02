@@ -77,7 +77,7 @@
       if (r.tipo === "viabilidade") return r.ficha || null;
       const LB = window.OrionLandbankCalc, VA = window.OrionViabilidadesApp;
       const d = LB && VA && typeof this.vvDaObra === "function" ? this.vvDaObra(r) : null;
-      if (!d) return null;
+      if (!d) return r.tipo === "obra" ? this.fichaObra(r) : null;
       const k = d._id + "|" + (d.versao || 0);
       this._fichas = this._fichas || {};
       if (!(k in this._fichas)) {
@@ -85,6 +85,57 @@
         catch (e) { this._fichas[k] = null; }
       }
       return this._fichas[k];
+    },
+    /**
+     * Ficha de uma obra sem viabilidade ligada, só com o que o Sienge e o cadastro têm (nada estimado):
+     * lotes e área (unidades), VGV (vendido + estoque), lançamento (primeira venda), custo de obra (pago + em aberto + cronograma),
+     * participação do empreendedor (Parametrização de Parceiro; sem parceria, 100%), DRE e indicadores da visão do empreendedor
+     * (o mesmo cálculo do detalhe), avaliação pelos critérios. Registro, início de obras e comissão não existem no Sienge: ficam "—".
+     */
+    fichaObra(r) {
+      const g = (this.grupos || []).find((x) => x.id === r.id) || r, cache = this.cache[g.chave];
+      const C = this.C(), LB = window.OrionLandbankCalc, V = window.OrionViabilidadeCalc;
+      if (!cache || !LB || !C) return null;
+      const key = `${g.chave}|${cache.em}|${this.hoje()}`;
+      this._fichasObra = this._fichasObra || {};
+      if (key in this._fichasObra) return this._fichasObra[key];
+      let f = null;
+      try {
+        const ccs = g.membros.map((m) => m.cc), tma = this.tmaDe(ccs);
+        const acts = this.actsDe(g, "consolidado", false), d = C.detalheGrupo(acts, tma);
+        const ents = cache.centros.map((c) => c.entrada || {});
+        const lotes = ents.reduce((s2, e) => s2 + (Number(e.unidades && e.unidades.total) || 0), 0);
+        const temArea = ents.some((e) => e.unidades && e.unidades.area_total != null);
+        const area = temArea ? ents.reduce((s2, e) => s2 + (Number(e.unidades && e.unidades.area_total) || 0), 0) : null;
+        const lanc = ents.flatMap((e) => (e.vendas || []).filter((v) => v.categoria === "VGV Vendido").map((v) => v.mes)).sort()[0] || "";
+        const vgv = d.vgv_total || 0;
+        const custoObra = acts.reduce((s2, a) => s2 + (a.obras || 0) + (a.adm_obra || 0) + (a.custo_extra_obra || 0), 0);
+        const principal = g.membros.slice().sort((x, y) => (x.nome || "").length - (y.nome || "").length)[0].cc;
+        let tipologia = "";
+        try { tipologia = (typeof window.nexCcConfig === "function" && (window.nexCcConfig(principal, "") || {}).tipo_cc) || ""; } catch (e) { tipologia = ""; }
+        const par = g.membros.map((m) => this.parceriaDoCc(m.cc)).find((p) => p && p.pct > 0 && p.kind !== "sociedade");
+        const partMl = par ? 100 - par.pct : 100;
+        const ae = par ? this.actsDe(g, "empreendedor", false) : acts, de = par ? C.detalheGrupo(ae, tma) : d;
+        const L = {}; (de.dre || []).forEach((x) => { if (typeof x.valor === "number") L[x.item] = x.valor; });
+        const cf = {}; ae.forEach((a) => Object.entries(a.final_cf_dict || {}).forEach(([m, v]) => { if (/^\d{4}-\d{2}$/.test(m)) cf[m] = (cf[m] || 0) + v; }));
+        const mes1 = Object.keys(cf).sort()[0] || "";
+        const tm = Math.pow(1 + tma, 1 / 12) - 1, serie = C.serieMensal(cf);
+        const vpl = serie.length && V && V.npv ? V.npv(tm, serie) : null;
+        const dataPb = !de.sem_exposicao && de.payback && mes1 ? LB.somaMeses(mes1, de.payback - 1) : "";
+        const rl = L["RECEITA LÍQUIDA"] || 0, llo = L["LUCRO LÍQUIDO OPERACIONAL"] || 0;
+        const socios = { receita_bruta: L["RECEITA BRUTA"] || 0, receita_liquida: rl, custos: L["CUSTO"] || 0, margem_bruta: L["MARGEM BRUTA"] || 0, despesas: L["DV&A (Despesas Operacionais)"] || 0,
+          lucro_operacional: llo, irpj_csll: null, lucro_liquido: llo, margem_liquida: rl ? (llo / rl) * 100 : null, tir: de.tir_anual, vpl,
+          data_payback: dataPb, payback_apos_lancamento: dataPb && lanc ? LB.difMeses(lanc, dataPb) : null,
+          vpl_vgv: vgv && vpl != null ? (vpl / vgv) * 100 : null, lucro_vgv: vgv ? (llo / vgv) * 100 : null };
+        const expVgv = vgv ? (Math.abs(d.exposicao_maxima || 0) / vgv) * 100 : null;
+        f = { fonte: "sienge", tipologia, codigo: principal, lotes, area_vendavel: area, valor_m2: area ? vgv / area : null, ticket_medio: lotes ? vgv / lotes : null,
+          registro: "", inicio_obras: "", lancamento: lanc, ano_lancamento: lanc ? Number(lanc.slice(0, 4)) : null,
+          vgv_bruto: vgv, vgv_liquido: null, part_ml: partMl, vgv_liquido_ml: null, custo_obra: custoObra, obra_vgv: vgv ? (custoObra / vgv) * 100 : null,
+          exposicao: d.exposicao_maxima || 0, exposicao_vgv: expVgv, rateio: true, socios,
+          avaliacao: LB.avaliar({ tir: socios.tir, lucro_vgv: socios.lucro_vgv, exposicao_vgv: expVgv, payback: socios.payback_apos_lancamento }, this.criterios) };
+      } catch (e) { f = null; }
+      this._fichasObra[key] = f;
+      return f;
     },
     mesAno(s) { const m = /^(\d{4})-(\d{2})/.exec(String(s || "")); return m ? `${m[2]}/${m[1]}` : "—"; },
 
@@ -298,7 +349,7 @@
       const l = this.filtrada();
       let fatos = null;
       if (det) fatos = this.fatosComoLemos(det.item, det.d);
-      else if (l.length === 1) { const k = l[0].kpis || {}; fatos = { nome: l[0].nome, fase: l[0].status, estoqueUnidades: 0, vgvEstoque: 0, terreno: 0, obrasPagas: 0, obrasPrevistas: 0, tirAnual: Number(k.tir_anual) || 0, mtirAnual: Number(k.mtir_anual) || 0, payback: Number(k.payback) || 0, exposicao: Number(k.exposicao_max_caixa) || 0 }; }
+      else if (l.length === 1) { const k = l[0].kpis || {}; fatos = { nome: l[0].nome, fase: l[0].status, estoqueUnidades: 0, vgvEstoque: 0, terreno: 0, obrasPagas: 0, obrasPrevistas: 0, tirAnual: k.tir_anual == null ? null : Number(k.tir_anual), semExposicao: !!k.sem_exposicao, mtirAnual: Number(k.mtir_anual) || 0, payback: Number(k.payback) || 0, exposicao: Number(k.exposicao_max_caixa) || 0 }; }
       return this.htmlComoLemosPara(fatos, "OrionObrasApp.comoLemos=false;OrionObrasApp.render()");
     },
     /** Fatos do painel "Como lemos estes números" a partir do detalhe de um empreendimento (detalheGrupo). */
@@ -307,28 +358,55 @@
       let pagas = 0, prev = 0, ter = 0;
       fc.forEach((r) => { const o = Math.abs(Number(r.Obras) || 0); ter += Math.abs(Number(r.Terreno) || 0); if (r.is_forecast) prev += o; else pagas += o; });
       const terDre = (d.dre || []).find((r) => /terreno|aquisi[cç][aã]o (de )?[aá]rea/i.test(String(r.item || "")));
-      return { nome: item.nome, fase: item.status, estoqueUnidades: d.estoque_unidades || 0, vgvEstoque: d.vgv_estoque || 0, terreno: terDre ? Math.abs(Number(terDre.valor) || 0) : ter, obrasPagas: pagas, obrasPrevistas: prev, tirAnual: Number(d.tir_anual) || 0, mtirAnual: Number(d.mtir_anual) || 0, payback: Number(d.payback) || 0, exposicao: Number(d.exposicao_maxima) || 0 };
+      let cron = 0, rep = 0;
+      try {
+        const cache = this.cache[item.chave];
+        if (cache) {
+          cron = Object.values(this.cronogramaLinhas(item, cache)).reduce((s, l) => s + l.reduce((s2, r) => s2 + r.valor, 0), 0);
+          rep = (this.actsDe(item, "consolidado", false) || []).reduce((s, a) => s + ((a._entrada && a._entrada.previsto) || []).filter((r) => r.projetado === "repasse").reduce((s2, r) => s2 + r.valor, 0), 0);
+        }
+      } catch (e) { /* sem leitura */ }
+      return { nome: item.nome, fase: item.status, estoqueUnidades: d.estoque_unidades || 0, vgvEstoque: d.vgv_estoque || 0, terreno: terDre ? Math.abs(Number(terDre.valor) || 0) : ter, obrasPagas: pagas, obrasPrevistas: prev,
+        cronograma: cron, repasse: rep, tirAnual: d.tir_anual, mtirAnual: Number(d.mtir_anual) || 0, payback: Number(d.payback) || 0, semExposicao: !!d.sem_exposicao, exposicao: Number(d.exposicao_maxima) || 0 };
     },
     /** Painel "Como lemos estes números" (usado no Acompanhamento e na DFC de empreendimentos). extra = html a mais no fim. */
     htmlComoLemosPara(fatos, fecharJs, extra) {
       this.estilosTela();
       const f1 = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-      const tir = fatos ? ((Number(fatos.tirAnual) || 0) === 0 && (Number(fatos.mtirAnual) || 0) > 0.5
-        ? `TIR clássica só existe se o caixa começa com investimento. Neste produto o card pode mostrar 0% — a taxa da vida é a MTIR ${f1(fatos.mtirAnual)}%. Payback ${Math.round(fatos.payback)} meses. Exposição máxima ${this.miPainel(Math.abs(fatos.exposicao))}.`
-        : `TIR clássica ${f1(fatos.tirAnual)}%. MTIR ${f1(fatos.mtirAnual)}% (TMA 12%). Payback ${Math.round(fatos.payback)} meses. Exposição máxima ${this.miPainel(Math.abs(fatos.exposicao))}.`)
-        : "A TIR clássica só existe se o caixa começa com investimento. Se o primeiro mês já é entrada, o card pode mostrar 0% — a taxa da vida é a MTIR (TMA 12%). Payback e exposição leem o mesmo fluxo.";
+      const LB = window.OrionLandbankCalc, cr = LB ? LB.criterios(this.criterios) : null;
+      const pb = fatos ? (fatos.semExposicao ? "Sem exposição (o caixa acumulado nunca fica negativo)" : `Payback no ${Math.round(fatos.payback)}º mês do fluxo`) : "";
+      const tir = fatos
+        ? (fatos.tirAnual == null
+          ? `Neste produto a TIR não existe (N/A): o fluxo não tem mês negativo e positivo ao mesmo tempo. A taxa da vida é a MTIR, ${f1(fatos.mtirAnual)}% a.a. ${pb}. Exposição máxima ${this.miPainel(Math.abs(fatos.exposicao))}.`
+          : `TIR ${f1(fatos.tirAnual)}% a.a. MTIR ${f1(fatos.mtirAnual)}% a.a. ${pb}. Exposição máxima ${this.miPainel(Math.abs(fatos.exposicao))}.`)
+        : "";
       const camada = (cor, t, x) => `<div style="display:flex;gap:10px"><div style="width:6px;border-radius:4px;background:${cor};flex-shrink:0"></div><div><p style="font-weight:700;color:#1c2e24">${t}</p><p>${x}</p></div></div>`;
-      const tile = (r, v) => `<div style="flex:1;border:1px solid #dfe9e3;border-radius:8px;padding:10px;background:#f7faf8"><div style="font-size:0.66rem;font-weight:700;color:#64748b;text-transform:uppercase">${r}</div><div style="font-size:1rem;font-weight:800;color:#105436">${v}</div></div>`;
+      const tile = (r, v) => `<div style="flex:1;min-width:120px;border:1px solid #dfe9e3;border-radius:8px;padding:10px;background:#f7faf8"><div style="font-size:0.66rem;font-weight:700;color:#64748b;text-transform:uppercase">${r}</div><div style="font-size:1rem;font-weight:800;color:#105436">${v}</div></div>`;
+      const sec = (t, x) => `<section><h4>${t}</h4>${x}</section>`;
+      const crit = cr ? `TIR abaixo de ${cr.tir.vermelho}% (vermelho) ou ${cr.tir.amarelo}% (amarelo); lucro líquido / VGV abaixo de ${cr.lucro_vgv.vermelho}% ou ${cr.lucro_vgv.amarelo}%; exposição / VGV acima de ${cr.exposicao_vgv.vermelho}% ou ${cr.exposicao_vgv.amarelo}%; payback após o lançamento acima de ${cr.payback.vermelho} ou ${cr.payback.amarelo} meses. Vermelho vale 2 pontos e amarelo 1: com ${cr.pontos_ruim} pontos ou mais é Ruim, com ${cr.pontos_atencao} ou mais é Atenção, abaixo disso é Bom.` : "";
       return `<div class="oac-painel-fundo" onclick="if(event.target===this){${fecharJs}}"><aside class="oac-painel" role="dialog" aria-modal="true">
         <header><div><div style="font-size:0.66rem;font-weight:800;color:#f37021;text-transform:uppercase;letter-spacing:.06em">Método</div><div style="font-size:1.2rem;font-weight:800;color:#105436">Como lemos estes números</div><div style="font-size:0.8rem;color:#6b8474">${fatos ? this.esc([fatos.nome, fatos.fase].filter(Boolean).join(" · ")) : "O método é o mesmo em todos os produtos. Abra um empreendimento para ver os números desta obra."}</div></div>
           <button type="button" class="btn oac-out" style="height:34px;align-self:flex-start;white-space:nowrap;padding:0 12px" onclick="${fecharJs}">✕ Fechar</button></header>
         <div class="corpo">
-          ${fatos ? `<div style="display:flex;gap:8px">${tile("Pago (obra)", this.miPainel(fatos.obrasPagas))}${tile("Cronograma de obra", this.miPainel(fatos.obrasPrevistas))}${tile("Terreno", this.miPainel(fatos.terreno))}</div>` : ""}
-          <div style="display:flex;flex-direction:column;gap:12px">${camada("#f59e0b", "Cronograma de desembolso de obra", "Olhamos o saldo do orçamento da obra que ainda não foi pago nem comprometido e jogamos no cronograma a partir do mês que vem.")}${camada("#0284c7", "Vendas de lotes em estoque", "Olhamos os últimos 6 meses que tiveram venda e fazemos a média do m².")}${camada("#1b8253", "Comprometido", "Olhamos os títulos em aberto no Sienge: já lançados, ainda sem baixa.")}${camada("#105436", "Pago", "Olhamos as baixas do Sienge: o que já entrou ou saiu do caixa.")}</div>
+          ${fatos ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${tile("Obra paga", this.miPainel(fatos.obrasPagas))}${tile("Obra a pagar (títulos + cronograma)", this.miPainel(fatos.obrasPrevistas))}${tile("Saldo do cronograma de obra", this.miPainel(fatos.cronograma || 0))}${tile("Terreno", this.miPainel(fatos.terreno))}${tile("Repasse projetado ao parceiro", this.miPainel(fatos.repasse || 0))}</div>` : ""}
+          <div style="display:flex;flex-direction:column;gap:12px">
+            ${camada("#105436", "1. Pago", "As baixas do Sienge (caixa e bancos), pela visão DFC do Integra, desde 2016 e em todas as empresas dos centros de custo da obra (um custo pago por outra empresa com o centro da obra também entra).")}
+            ${camada("#1b8253", "2. Comprometido", "Os títulos em aberto no Sienge, a pagar e a receber, inclusive os vencidos: já lançados, ainda sem baixa. Conta só a fatia do título que é do centro de custo.")}
+            ${camada("#f59e0b", "3. Cronograma de desembolso de obra", "O orçamento da obra no Sienge (planilhas e o % previsto de cada tarefa por mês). Entra só o saldo ainda não pago nem comprometido, comparando a mesma natureza (obra com obra, marketing com marketing), do mês que vem em diante e na proporção do cronograma. Obra encerrada não tem cronograma.")}
+            ${camada("#0284c7", "4. Venda do estoque", "As unidades em estoque são vendidas no ritmo médio dos últimos 6 meses que tiveram venda, ao preço médio do m² desses meses, e recebidas nos mesmos planos (número de parcelas) dessas vendas.")}
+            ${camada("#7c3aed", "5. Repasse ao parceiro", "A regra da Prestação de Contas do Integra: em cada mês futuro, o que entra e sai nas contas da parceria vezes o % do parceiro (Parametrização de Parceiro). Despesa bancária e os próprios repasses ficam fora. O resultado é pago no mês seguinte; mês negativo acumula e é abatido dos meses seguintes. Repasses já lançados em aberto no Sienge são descontados para não contar duas vezes. Só na visão consolidada; em sociedade não se aplica.")}
+          </div>
           ${fatos && fatos.estoqueUnidades > 0 ? `<p style="background:#f0f9ff;border-radius:8px;padding:8px 10px">Estoque neste produto: ${fatos.estoqueUnidades} unidades${fatos.vgvEstoque > 0 ? " · " + this.miPainel(fatos.vgvEstoque) : ""}.</p>` : ""}
-          <section><h4>VGV e estoque</h4><p>O VGV vendido soma os contratos. O estoque é a área que ainda não vendeu, vezes a média do m² dos últimos 6 meses com venda.</p></section>
-          <section><h4>DRE</h4><p>O lucro operacional é caixa: entrada menos saída. Não é o VGV dos contratos.</p></section>
-          <section><h4>TIR e MTIR</h4><p>${this.esc(tir)}</p></section>${extra || ""}</div></aside></div>`;
+          ${sec("O que fica fora do fluxo", "<p>Aportes e dividendos (grupo 11 da DFC) são dinheiro de sócio, não resultado do empreendimento. AFAC e contas fora da visão DFC (transferências) também ficam fora. Distratos aparecem à parte, como devolução.</p>")}
+          ${sec("Impostos", "<p>O que já foi pago entra como pago. Para o futuro, entram os impostos presumidos sobre a carteira a receber e sobre a venda do estoque, com as alíquotas do regime Lucro Presumido (Premissas da viabilidade): PIS/COFINS no mês seguinte ao recebimento e IRPJ/CSLL no mês seguinte ao fim do trimestre.</p>")}
+          ${sec("Visão de parceria", "<p>Consolidada: 100% do caixa da obra. Empreendedor e parceiro: cada conta vezes o % da Parametrização de Parceiro; as contas marcadas como \"não se aplica\" ficam 100% do empreendedor.</p>")}
+          ${sec("VGV e estoque", "<p>O VGV vendido soma os contratos de venda, sem os distratos. O estoque é a área que ainda não vendeu vezes o preço médio do m² dos últimos 6 meses com venda. VGV total = vendido + estoque.</p>")}
+          ${sec("DRE", "<p>É caixa, não competência: receita bruta = tudo o que entra; redutor = impostos; custo = terreno, projetos e obras; despesas = marketing, comercial, administrativas e funding; lucro líquido operacional = receita líquida − custo − despesas. Não é o VGV dos contratos.</p>")}
+          ${sec("TIR, MTIR e VPL", `<p>A TIR é a taxa mensal que zera o fluxo mensal, levada ao ano ((1 + taxa)^12 − 1). Só existe quando o fluxo tem meses negativos e positivos; sem investimento, aparece N/A. A MTIR usa a TMA (12% a.a., ou a da viabilidade ligada) para financiar os meses negativos e reinvestir os positivos, e por isso sempre existe. O VPL desconta o fluxo à TMA.</p>${tir ? `<p><b>Neste produto:</b> ${this.esc(tir)}</p>` : ""}`)}
+          ${sec("Exposição e payback", "<p>A exposição máxima é o pior saldo acumulado do caixa. O payback é o primeiro mês, depois desse pior momento, em que o acumulado volta a ficar positivo, contando do primeiro mês do fluxo. Se o acumulado nunca fica negativo, aparece \"Sem exposição\". Na ficha, o payback após o lançamento conta os meses entre o lançamento (primeira venda) e a data do payback.</p>")}
+          ${sec("Ficha e avaliação", `<p>Viabilidades e obras ligadas a uma viabilidade aprovada usam os números da viabilidade. As obras sem viabilidade usam o Sienge: lotes e área das unidades, VGV vendido + estoque, lançamento na primeira venda, custo de obra pago + a pagar + cronograma, e a visão do empreendedor (sem parceria, 100%). Registro, início de obras e comissão não existem no Sienge e ficam "—".</p>${crit ? `<p>${crit} Os critérios ficam em Premissas da viabilidade › Critérios de avaliação.</p>` : ""}`)}
+          ${sec("Atualização com o Sienge", "<p>A primeira leitura de cada obra lê o caixa desde 2016. Depois, \"Atualizar\" relê só o ano passado e o atual; os anos já fechados ficam guardados. As contas em aberto, as vendas, as unidades e o cronograma são lidos inteiros toda vez. Para lançamento retroativo em ano fechado, use \"Reler desde 2016\" no detalhe da obra.</p>")}
+          ${extra || ""}</div></aside></div>`;
     }
   });
 
