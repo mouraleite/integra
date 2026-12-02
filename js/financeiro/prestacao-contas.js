@@ -4819,12 +4819,36 @@ const PrestacaoContasApp = {
 
     y3 = espaco(y3, 30, TIT_P3);
     secao(5, "Despesas do período", y3);
+    y3 += 8;
+    subtituloSecao("Composição das despesas por plano financeiro", y3);
+    const linhasPlano = cx.planos.slice().sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)).map((p) => [
+      (p.codigo && p.codigo !== "—" ? p.codigo + "  " : "") + p.nome,
+      String(p.qtd),
+      brl(p.valor),
+      pc(p.valor, cx.saida)
+    ]);
+    doc.autoTable(tabelaOpts(TIT_P3, {
+      startY: y3 + 2,
+      head: [["Plano financeiro", "Lançamentos", "Saída (R$)", "% das saídas"]],
+      body: linhasPlano.length ? linhasPlano : [["Nenhuma saída lançada neste recorte.", "0", "0,00", "-"]],
+      foot: [["Total das saídas", String(cx.nDesp), brl(cx.saida), cx.saida > 0 ? "100,0%" : "-"]],
+      columnStyles: { 0: { halign: "left", cellWidth: 155 }, 1: { cellWidth: 32 }, 2: { cellWidth: 50 }, 3: { cellWidth: 36 } }
+    }));
+    y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y3 + 20;
+
     const LIM_DESP = 150;
     const listaDesp = cx.despesasDet.length > LIM_DESP
       ? cx.despesasDet.slice().sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)).slice(0, LIM_DESP)
       : cx.despesasDet;
+    y3 = espaco(y3, 28, TIT_P3);
+    subtituloSecao(
+      cx.despesasDet.length > LIM_DESP
+        ? `Principais lançamentos de despesa (${LIM_DESP} maiores de ${cx.despesasDet.length} no período)`
+        : "Lançamentos de despesa do período",
+      y3
+    );
     doc.autoTable(tabelaOpts(TIT_P3, {
-      startY: y3 + 3,
+      startY: y3 + 2,
       styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.15, textColor: T.TXT, halign: "right", valign: "middle" },
       head: [["Data", "Credor", "Documento", "Empreendimento", "Valor (R$)"]],
       body: listaDesp.length
@@ -4846,22 +4870,6 @@ const PrestacaoContasApp = {
       }
     }));
     y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y3 + 20;
-
-    y3 = espaco(y3, 28, TIT_P3);
-    subtituloSecao("Composição das despesas por plano financeiro", y3);
-    const linhasPlano = cx.planos.slice().sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)).map((p) => [
-      (p.codigo && p.codigo !== "—" ? p.codigo + "  " : "") + p.nome,
-      String(p.qtd),
-      brl(p.valor),
-      pc(p.valor, cx.saida)
-    ]);
-    doc.autoTable(tabelaOpts(TIT_P3, {
-      startY: y3 + 2,
-      head: [["Plano financeiro", "Lançamentos", "Saída (R$)", "% das saídas"]],
-      body: linhasPlano.length ? linhasPlano : [["Nenhuma saída lançada neste recorte.", "0", "0,00", "-"]],
-      foot: [["Total das saídas", String(cx.nDesp), brl(cx.saida), cx.saida > 0 ? "100,0%" : "-"]],
-      columnStyles: { 0: { halign: "left", cellWidth: 155 }, 1: { cellWidth: 32 }, 2: { cellWidth: 50 }, 3: { cellWidth: 36 } }
-    }));
 
     // ---- Quadro 06 & Quadro 07: Carteira de Recebíveis e Inadimplência ----
     const TIT_P4 = "Carteira de Recebíveis e Inadimplência";
