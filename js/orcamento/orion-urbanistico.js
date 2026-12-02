@@ -43,7 +43,7 @@
       let el = document.getElementById("oob-urb");
       if (!el) { el = document.createElement("div"); el.id = "oob-urb"; document.body.appendChild(el); }
       const lista = this.urbLista();
-      const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-urb-sel", label: "Viabilidade *", items: lista.map((v) => ({ id: v.id, label: `${v.nome}${v.codigo ? " · " + v.codigo : ""}${v.cidade ? " · " + v.cidade : ""}` })), selectedId: u.id || "", largura: "100%" }) : "";
+      const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-urb-sel", label: "Viabilidade *", items: lista.map((v) => ({ id: v.id, label: `${v.nome}${v.codigo ? " · " + v.codigo : ""}${v.cidade ? " · " + v.cidade : ""}` })), selectedId: u.id || "", largura: "100%", semId: true }) : "";
       const nomeArq = u.arquivo ? `${this.esc(u.arquivo.name)} (${(u.arquivo.size / 1024 / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB)` : "Nenhum arquivo escolhido";
       el.innerHTML = `<div style="position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px;overflow:auto" onclick="if(event.target===this)OrionObrasApp.urbFechar()">
         <div role="dialog" aria-modal="true" aria-labelledby="oob-urb-tit" style="background:#fff;border-radius:12px;width:min(620px,100%);box-shadow:0 20px 50px rgba(0,0,0,.25);overflow:visible">
