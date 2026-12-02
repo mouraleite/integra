@@ -614,6 +614,9 @@ const RecebimentosWebroApp = {
     ["emp", "unidade", "comissao", "status", "corretor", "pagador"].forEach((k) => {
       if (c[k] < 0) throw new Error("O relatório não tem a coluna " + ({ emp: "Empreendimento", unidade: "Unidade", comissao: "Comissão_original", status: "Status_comissão", corretor: "Corretor", pagador: "Pagador" })[k] + ".");
     });
+    // Data em que a Webro pagou a comissão à Moura Leite (coluna de data da comissão; o nome varia no modelo).
+    c.repasse = cab.findIndex((h, idx) => idx !== c.venc && idx !== c.pago && h.indexOf("DATA") >= 0
+      && (h.indexOf("COMISSAO") >= 0 || h.indexOf("REPASSE") >= 0 || h.indexOf("LIBERACAO") >= 0));
     const v = (r, k) => (c[k] >= 0 ? r[c[k]] : "");
     const linhas = [];
     let total = 0;
@@ -621,9 +624,14 @@ const RecebimentosWebroApp = {
       const r = rows[i] || [];
       if (!String(v(r, "pagador")).trim()) continue;
       total += 1;
-      if (this.fold(v(r, "status")) !== "DISPONIVEL") continue;
+      // 02/12/2026: "disponível" = a Webro ainda não repassou; "pago" = a Webro já repassou e o financeiro
+      // precisa baixar a parcela (só entra se a parcela ainda estiver vencida na fila).
+      const st = this.fold(v(r, "status"));
+      if (st !== "DISPONIVEL" && st !== "PAGO") continue;
       if (this.fold(v(r, "corretor")).indexOf("MOURALEITE") < 0) continue;
       linhas.push({
+        repassado: st === "PAGO",
+        dataRepasse: this.dataIso(v(r, "repasse")),
         contrato: String(v(r, "contrato") || "").trim(),
         empreendimento: String(v(r, "emp") || "").trim(),
         unidade: String(v(r, "unidade") || "").trim(),
@@ -675,9 +683,8 @@ const RecebimentosWebroApp = {
   /** Tag da fila que interessa aqui: 0% pago, Boleto WEBRO ou baixa Webro pendente. */
   tagFila(c) {
     const w = window;
-    const webroStatus = typeof w.getWebroBaixaStatus === "function" ? w.getWebroBaixaStatus(c) : null;
-    if (webroStatus === "PENDENTE") return "Pendente Repasse Webro";
-    if (webroStatus === "AGUARDANDO") return "Aguardando Webro";
+    const rotulo = typeof w.webroBaixaRotulo === "function" ? w.webroBaixaRotulo(c) : "";
+    if (rotulo) return rotulo;
     if (c.isZeroPaid || (typeof w.clientIsZeroPercentPaid === "function" && w.clientIsZeroPercentPaid(c))) return "0% Pago";
     if (typeof w.clientHasPagamentoEntradaWebro === "function" && w.clientHasPagamentoEntradaWebro(c)) return "Boleto WEBRO";
     return "";
@@ -699,9 +706,11 @@ const RecebimentosWebroApp = {
     const fila = window.rawClientList || [];
     if (!rep || !fila.length) return null;
     const candidatos = [];
+    // Comissão "pago": vale para qualquer cliente da fila (a Webro já pagou; a parcela segue vencida no Integra).
+    const temPago = rep.linhas.some((w) => w.repassado);
     fila.forEach((c) => {
       const tag = this.tagFila(c);
-      if (!tag) return;
+      if (!tag && !temPago) return;
       const ccNome = (typeof window.knownCostCenterName === "function" && window.knownCostCenterName(c.costCenterId)) || "";
       candidatos.push({ c, tag, ccNome, unidades: this.chavesUnidade(c.unitName), parcelas: this.parcelasVencidas(c) });
     });
@@ -710,12 +719,17 @@ const RecebimentosWebroApp = {
       const unW = this.chavesUnidade(w.unidade);
       const cidW = this.cidade(w.empreendimento);
       candidatos.forEach((k) => {
+        // Disponível: só clientes com a tag de Webro (0% pago, Boleto WEBRO ou baixa Webro), como antes.
+        if (!w.repassado && !k.tag) return;
         if (!this.mesmoNome(w.pagador, k.c.customerName)) return;
         if (![...unW].some((u) => k.unidades.has(u))) return;
         if (k.ccNome && cidW && this.cidade(k.ccNome) !== cidW) return;
         const igual = k.parcelas.find((p) => Math.abs(p.semJuros - w.comissao) <= 0.05);
+        // Pago com parcela já baixada (nenhuma vencida com o mesmo valor) = nada a fazer.
+        if (w.repassado && !igual) return;
         out.push({
           webro: w,
+          cli: k.c,
           cliente: k.c.customerName,
           customerId: k.c.customerId,
           titulo: k.c.saleId,
@@ -730,7 +744,7 @@ const RecebimentosWebroApp = {
       });
     });
     out.sort((a, b) => (b.confere - a.confere) || String(a.cliente).localeCompare(String(b.cliente), "pt-BR"));
-    return { linhas: out, candidatos: candidatos.length };
+    return { linhas: out, candidatos: candidatos.filter((k) => k.tag).length };
   },
 
   filtroRepasse(f) {
@@ -775,6 +789,13 @@ const RecebimentosWebroApp = {
     a.remove();
   },
 
+  /** Mesmo dia, um ano antes (02/12/2026 → 02/12/2025), para o filtro "Data da venda" da Webro. */
+  umAnoAtras() {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() - 1);
+    return this.iso(d);
+  },
+
   repasseHtml() {
     const s = this.state;
     const rep = s.repasse;
@@ -813,7 +834,7 @@ const RecebimentosWebroApp = {
       </style>
       <div class="rweb-passos"${aberto ? "" : " hidden"}>
         ${passo(1, "passo1-gestao-contratos.png", "Abra <strong>Gestão de contratos</strong> na aba <strong>Todos os Contratos</strong>.")}
-        ${passo(2, "passo2-periodo.png?v=2", "Em <strong>Selecionar período</strong>, marque <strong>Data de liberação</strong> e clique em <strong>Últimos 90 dias</strong>.")}
+        ${passo(2, "passo2-periodo.png?v=2", "Em <strong>Selecionar período</strong>, marque <strong>Data da venda</strong> e digite o último ano: de <strong>" + this.fmtDate(this.umAnoAtras()) + "</strong> até <strong>" + this.fmtDate(this.iso(new Date())) + "</strong>.")}
         ${passo(3, "passo3-baixar-excel.png", "<strong>Baixar Excel</strong> &gt; Modelo antigo, por comissão &gt; <strong>Todos os contratos</strong>.")}
       </div>`;
     let corpo = "";
@@ -842,7 +863,7 @@ const RecebimentosWebroApp = {
       corpo = `
         ${avisoLanc}
         <div class="rweb-rep-kpis">
-          <div class="ccom-kpi"><span>Comissões disponíveis</span><strong>${rep.linhas.length}</strong><small>No relatório da Webro, Moura Leite</small></div>
+          <div class="ccom-kpi"><span>Comissões no relatório</span><strong>${rep.linhas.length}</strong><small>${rep.linhas.filter((w) => !w.repassado).length} disponíveis · ${rep.linhas.filter((w) => w.repassado).length} pagas pela Webro</small></div>
           <div class="ccom-kpi"><span>Clientes na fila com a tag</span><strong>${cruz.candidatos}</strong><small>0% Pago, Boleto WEBRO ou baixa Webro</small></div>
           <div class="ccom-kpi rweb-kpi-alerta"><span>Pendentes de repasse</span><strong>${conferem.length}</strong><small>Valor da Webro igual ao do Integra</small></div>
           <div class="ccom-kpi rweb-kpi-alerta"><span>Valor pendente</span><strong>${this.esc(this.money(valor))}</strong><small>Soma das comissões que conferem</small></div>
@@ -875,7 +896,7 @@ const RecebimentosWebroApp = {
                 <td class="is-center">${p ? this.esc(p.numero + (p.tipo ? " (" + p.tipo + ")" : "")) : "—"}</td>
                 <td class="is-center">${p ? this.esc(this.fmtDate(p.vencimento)) : "—"}</td>
                 <td class="is-right"${outras ? ` title="Parcelas vencidas no Integra, sem juros: ${this.esc(outras)}"` : ""}>${p ? this.esc(this.money(p.semJuros)) : "—"}</td>
-                <td><span class="ccom-sit ${l.confere ? "ccom-sit-pago" : "ccom-sit-prog"}">${l.confere ? "Valor confere" : "Valor diferente"}</span></td>
+                <td><span class="ccom-sit ${l.confere ? "ccom-sit-pago" : "ccom-sit-prog"}" title="${l.webro.repassado ? "A Webro já repassou esta comissão" + (l.webro.dataRepasse ? " em " + this.esc(this.fmtDate(l.webro.dataRepasse)) : "") + ". O financeiro tem 1 dia útil para baixar a parcela." : "Comissão disponível na Webro, ainda não repassada."}">${l.webro.repassado ? "Webro pagou · baixar" : (l.confere ? "Valor confere" : "Valor diferente")}</span></td>
               </tr>`;
             }).join("") : `<tr><td colspan="12" style="text-align:center;padding:30px;">Nenhum cliente da fila com essa comissão disponível na Webro.</td></tr>`}</tbody>
           </table>
@@ -888,7 +909,7 @@ const RecebimentosWebroApp = {
           <button type="button" class="btn btn-secondary" style="height:36px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;" aria-expanded="${aberto ? "true" : "false"}" onclick="RecebimentosWebroApp.alternarInstrucoes()">
             <i data-lucide="${aberto ? "chevron-up" : "help-circle"}" style="width:14px;height:14px;"></i> ${aberto ? "Fechar instruções" : "Instruções para atualizar"}
           </button></div></div>
-        ${rep ? `<p class="rweb-note">${this.esc(rep.arquivo)} · ${rep.total} linha(s) no arquivo · ${rep.linhas.length} com comissão disponível da Moura Leite · enviado em ${this.esc(this.fmtDate(String(rep.quando).slice(0, 10)))}</p>` : ""}
+        ${rep ? `<p class="rweb-note">${this.esc(rep.arquivo)} · ${rep.total} linha(s) no arquivo · ${rep.linhas.filter((w) => !w.repassado).length} comissões disponíveis e ${rep.linhas.filter((w) => w.repassado).length} pagas pela Webro (Moura Leite) · enviado em ${this.esc(this.fmtDate(String(rep.quando).slice(0, 10)))}</p>` : ""}
         ${nota}
       </div>
       ${corpo}`;
@@ -946,8 +967,11 @@ const RecebimentosWebroApp = {
   semOcorrenciaWebro(cruz) {
     const porTitulo = new Map();
     ((cruz && cruz.linhas) || []).forEach((l) => {
-      if (!l.confere || !l.customerId || !l.titulo || !l.webro.pagamento) return;
-      if (l.tag === "Aguardando Webro" || l.tag === "Pendente Repasse Webro") return;
+      if (!l.confere || !l.customerId || !l.titulo) return;
+      if (!l.webro.pagamento && !l.webro.repassado) return;
+      const occ = l.cli && typeof window.getActiveWebroBaixaOccurrence === "function" ? window.getActiveWebroBaixaOccurrence(l.cli) : null;
+      // Já tem a tag certa: disponível com qualquer baixa Webro; pago só se a baixa ativa já for "Webro repassou".
+      if (occ && (!l.webro.repassado || occ.webroRepassado)) return;
       const k = String(l.customerId) + "|" + String(l.titulo);
       if (!porTitulo.has(k)) porTitulo.set(k, []);
       porTitulo.get(k).push(l);
@@ -980,10 +1004,13 @@ const RecebimentosWebroApp = {
     if (!w.AppState.notes) w.AppState.notes = {};
     for (const itens of grupos) {
       const l0 = itens[0];
-      const pagamento = itens.map((l) => l.webro.pagamento).sort().pop();
+      // Comissão "pago": a Webro já repassou → prazo de 1 dia útil para o financeiro baixar, contado do repasse.
+      const repassado = itens.some((l) => l.webro.repassado);
+      const pagamento = itens.map((l) => (repassado ? (l.webro.dataRepasse || l.webro.pagamento) : l.webro.pagamento) || "").sort().pop() || hoje;
       const data = pagamento > hoje ? hoje : pagamento;
       const partes = itens.map((l) => "PARCELA " + (l.parcela ? l.parcela.numero + (l.parcela.tipo ? " (" + l.parcela.tipo + ")" : "") : l.webro.parcela)
-        + " PAGA NA WEBRO EM " + this.fmtDate(l.webro.pagamento) + ", COMISSÃO R$ " + this.money(l.webro.comissao));
+        + (l.webro.pagamento ? " PAGA NA WEBRO EM " + this.fmtDate(l.webro.pagamento) : "") + ", COMISSÃO R$ " + this.money(l.webro.comissao)
+        + (l.webro.repassado ? ", JÁ REPASSADA PELA WEBRO" + (l.webro.dataRepasse ? " EM " + this.fmtDate(l.webro.dataRepasse) : "") : ""));
       const occ = {
         id: (w.crypto && typeof w.crypto.randomUUID === "function") ? w.crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2),
         date: new Date().toISOString(),
@@ -992,7 +1019,8 @@ const RecebimentosWebroApp = {
         receivableBillId: String(l0.titulo),
         contractId: null,
         unitId: null,
-        text: ("BAIXA WEBRO PELO RELATÓRIO DETALHADO DA WEBRO: " + partes.join("; ") + ". AGUARDANDO O REPASSE.").toUpperCase(),
+        text: ("BAIXA WEBRO PELO RELATÓRIO DETALHADO DA WEBRO: " + partes.join("; ") + (repassado ? ". AGUARDANDO A BAIXA DO FINANCEIRO (PRAZO DE 1 DIA ÚTIL)." : ". AGUARDANDO O REPASSE.")).toUpperCase(),
+        webroRepassado: repassado,
         promiseDate: data,
         promiseStatus: "Pendente",
         reminder: null,
@@ -1012,7 +1040,7 @@ const RecebimentosWebroApp = {
         const chave = w.normalizeCustomerNotesKey(l0.customerId);
         const atual = w.getCustomerNotesList(w.AppState.notes, chave) || [];
         const repetida = atual.some((n) => n && n.status !== "Cancelada" && typeof w.isWebroBaixaCanal === "function" && w.isWebroBaixaCanal(n.canal)
-          && String(n.saleId || "") === occ.saleId && String(n.promiseDate || "").slice(0, 10) === data);
+          && String(n.saleId || "") === occ.saleId && String(n.promiseDate || "").slice(0, 10) === data && !!n.webroRepassado === repassado);
         if (repetida) continue;
         w.AppState.notes[chave] = w.mergeOccurrenceLists(atual, [occ]);
         await w.saveNotesToFirebase(l0.customerId);
