@@ -3624,6 +3624,63 @@ const PrestacaoContasApp = {
     return Object.values(map).filter((g) => Math.abs(g.valor) > 0.004).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));
   },
 
+  // DFC do mês para o PDF (02/12/2026): estrutura da visão DFC Padrão (Plano Financeiro e Visões), uma coluna por
+  // centro de custo (mesma ordem do item de movimentação) e o total. Entradas positivas (redutora entra negativa),
+  // saídas negativas. Só entram os grupos com movimento. Conta sem grupo na visão vai para "Fora da visão DFC".
+  dfcPorCentro(obras) {
+    const conf = this.conferencias || { receitas: [], despesas: [] };
+    const cols = (obras || []).map((o) => String(o.id));
+    const idx = new Map(cols.map((id, i) => [id, i]));
+    const zero = () => cols.map(() => 0);
+    const grupos = ((this.visao() || {}).groups || []).filter((g) => g && g.type !== "formula");
+    const porId = new Map(grupos.map((g) => [g.id, g]));
+    const contas = new Map(); // gid -> Map(chave -> { codigo, nome, vals })
+    const somar = (rows, sinalBase) => (rows || []).forEach((r) => {
+      const i = idx.get(String(r.grupo || r.obra || "—"));
+      if (i == null) return;
+      const sinal = sinalBase * (sinalBase > 0 && r.redutora ? -1 : 1);
+      const lista = (r.contas && r.contas.length) ? r.contas : [{ codigo: "—", nome: "Sem plano financeiro", valor: Number(r.total) || 0 }];
+      lista.forEach((c) => {
+        const v = (Number(c.valor) || 0) * sinal;
+        if (!v) return;
+        const gidVisao = c.codigo && c.codigo !== "—" ? this.noDfc(c.codigo, c.nome) : "";
+        const gid = gidVisao && porId.has(gidVisao) ? gidVisao : "__fora";
+        if (!contas.has(gid)) contas.set(gid, new Map());
+        const k = (c.codigo || "—") + "|" + (c.nome || "");
+        const m = contas.get(gid);
+        if (!m.has(k)) m.set(k, { codigo: c.codigo && c.codigo !== "—" ? c.codigo : "", nome: c.nome || "Sem nome", vals: zero() });
+        m.get(k).vals[i] += v;
+      });
+    });
+    somar(conf.receitas, 1);
+    somar(conf.despesas, -1);
+    const soma = (lista) => lista.reduce((a, v) => a.map((x, j) => x + v[j]), zero());
+    const temValor = (vals) => vals.some((x) => Math.abs(x) > 0.004);
+    const contasDe = (gid) => Array.from((contas.get(gid) || new Map()).values())
+      .filter((c) => temValor(c.vals))
+      .sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), "pt-BR", { numeric: true }));
+    const linhas = [];
+    const raizes = grupos.filter((g) => !g.parentId || !porId.has(g.parentId));
+    raizes.forEach((n1) => {
+      const filhos = grupos.filter((g) => g.parentId === n1.id);
+      const blocos = (filhos.length ? filhos : [n1]).map((g) => ({ g, contas: contasDe(g.id) })).filter((b) => b.contas.length);
+      if (!blocos.length) return;
+      const valsN1 = soma(blocos.map((b) => soma(b.contas.map((c) => c.vals))));
+      linhas.push({ tipo: "bloco", rot: n1.name, vals: valsN1 });
+      blocos.forEach((b) => {
+        if (filhos.length) linhas.push({ tipo: "grupo", rot: b.g.name, vals: soma(b.contas.map((c) => c.vals)) });
+        b.contas.forEach((c) => linhas.push({ tipo: "conta", rot: (c.codigo ? c.codigo + "   " : "") + c.nome, vals: c.vals }));
+      });
+    });
+    const fora = contasDe("__fora");
+    if (fora.length) {
+      linhas.push({ tipo: "bloco", rot: "FORA DA VISÃO DFC", vals: soma(fora.map((c) => c.vals)) });
+      fora.forEach((c) => linhas.push({ tipo: "conta", rot: (c.codigo ? c.codigo + "   " : "") + c.nome, vals: c.vals }));
+    }
+    const saldo = soma(linhas.filter((l) => l.tipo === "bloco").map((l) => l.vals));
+    return { linhas, saldo };
+  },
+
   entradasPorPlano() {
     const conf = this.conferencias || { receitas: [] };
     return this.planosPorClasse(conf.receitas || [], true);
@@ -5550,26 +5607,70 @@ const PrestacaoContasApp = {
     doc.addPage();
     cab(TIT_P2);
     let y2 = 28;
-    secao(3, "Movimentação por centro de custo", y2);
-    const linhasObraCx = cx.obras.map((o) => {
-      const s = o.recebidos - o.pagos;
-      return [o.nome, brl(o.recebidos), brl(o.pagos), brl(s)];
-    });
+    // 02/12/2026: 03 vira o DFC do mês na estrutura da visão DFC Padrão (grupos e contas), uma coluna por centro de
+    // custo e o total; fecha na faixa laranja "12 VARIACAO DE CAIXA" (= entradas - saídas). Substitui a tabela de
+    // movimentação por centro de custo e a composição das receitas por plano (antigo item 04).
+    secao(3, "Fluxo de caixa do mês (DFC)", y2);
+    const dfc = this.dfcPorCentro(cx.obras);
+    const nCc = cx.obras.length;
+    const valDfc = (v) => (Math.abs(v) < 0.005 ? "-" : brl(v));
+    const nomeCc = (o) => {
+      const partes = String(o.nome || o.id || "").split(/\s+-\s+/);
+      const cod = /^\d+$/.test(partes[0] || "") ? partes[0] : String(o.id || "");
+      const resto = partes.length > 1 ? partes[partes.length - 1] : String(o.nome || "");
+      return cod + "\n" + this.pdfTextoSeguro(resto);
+    };
+    const corpoDfc = dfc.linhas.map((l) => [this.pdfTextoSeguro(l.rot)].concat(l.vals.map(valDfc), [valDfc(l.vals.reduce((a, b) => a + b, 0))]));
+    const larCc = nCc ? Math.min(31, Math.max(20, (T.W - 2 * T.M - 95 - 31) / nCc)) : 31;
+    const colsDfc = { 0: { halign: "left" } };
+    for (let i = 1; i <= nCc; i++) colsDfc[i] = { cellWidth: larCc };
+    colsDfc[nCc + 1] = { cellWidth: 31, fontStyle: "bold" };
+    const fs = nCc > 6 ? 6.4 : 7.3;
     doc.autoTable(tabelaOpts(TIT_P2, {
       startY: y2 + 4.5,
-      head: [["Centro de custo", "Entrada (R$)", "Saída (R$)", "Saldo (R$)"]],
-      body: linhasObraCx.length ? linhasObraCx : [["Nenhum lançamento neste recorte.", "-", "-", "-"]],
-      foot: [["Total", brl(cx.entrada), brl(cx.saida), brl(cx.saldo)]],
-      columnStyles: { 0: { halign: "left", cellWidth: 133 }, 3: { fontStyle: "bold" } },
+      head: [["Fluxo de caixa do mês · visão DFC Padrão"].concat(cx.obras.map(nomeCc), ["Total (R$)"])],
+      body: corpoDfc.length ? corpoDfc : [["Nenhum lançamento neste recorte."].concat(cx.obras.map(() => "-"), ["-"])],
+      foot: [["12 VARIACAO DE CAIXA"].concat(dfc.saldo.map(valDfc), [valDfc(dfc.saldo.reduce((a, b) => a + b, 0))])],
+      styles: { font: "helvetica", fontSize: fs, cellPadding: { top: 1.05, bottom: 1.05, left: 2, right: 2 }, textColor: T.TXT, halign: "right", valign: "middle" },
+      headStyles: { fillColor: T.VERDE, textColor: 255, fontStyle: "bold", halign: "right", valign: "bottom", fontSize: fs },
+      footStyles: { fillColor: T.LARANJA, textColor: 255, fontStyle: "bold", halign: "right", fontSize: fs + 0.6 },
+      alternateRowStyles: { fillColor: [255, 255, 255] },
+      columnStyles: colsDfc,
       didParseCell: (data) => {
-        // título e total da 1ª coluna alinhados à esquerda, como os centros de custo
-        if (data.section !== "body" && data.column.index === 0) data.cell.styles.halign = "left";
-        if (data.section === "body" && data.column.index === 3 && String(data.cell.raw).startsWith("-")) {
-          data.cell.styles.textColor = T.VERMELHO;
+        const ultima = data.column.index === nCc + 1;
+        if (data.column.index === 0) data.cell.styles.halign = "left";
+        if (data.section === "head" && data.column.index > 0) data.cell.styles.halign = "right";
+        if (data.section !== "body") return;
+        const l = dfc.linhas[data.row.index];
+        if (!l) return;
+        const txt = String(data.cell.raw || "");
+        const neg = txt.startsWith("-") && txt !== "-";
+        if (l.tipo === "bloco") {
+          data.cell.styles.fillColor = T.VERDE;
+          data.cell.styles.textColor = neg ? [254, 202, 202] : 255;
+          data.cell.styles.fontStyle = "bold";
+          data.cell.styles.cellPadding = { top: 1.6, bottom: 1.6, left: 2, right: 2 };
+        } else if (l.tipo === "grupo") {
+          data.cell.styles.fillColor = ultima ? [196, 225, 208] : [214, 234, 223];
+          data.cell.styles.textColor = neg ? T.VERMELHO : T.VERDE;
+          data.cell.styles.fontStyle = "bold";
+          if (data.column.index === 0) data.cell.styles.cellPadding = { top: 1.05, bottom: 1.05, left: 4, right: 2 };
+        } else {
+          if (ultima) data.cell.styles.fillColor = [236, 245, 240];
+          if (neg) data.cell.styles.textColor = T.VERMELHO;
+          if (data.column.index === 0) {
+            data.cell.styles.cellPadding = { top: 1.05, bottom: 1.05, left: 8, right: 2 };
+            data.cell.styles.textColor = T.TXT;
+          }
         }
       }
     }));
     y2 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y2 + 20;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.6);
+    doc.setTextColor(...T.CINZA);
+    if (y2 + 5 < T.H - 14) doc.text("Estrutura da visão DFC Padrão (Plano Financeiro e Visões): só aparecem os grupos com movimento no mês. Entradas positivas, saídas negativas.", T.M, y2 + 4);
+    y2 += 4;
 
     if (d.mista && d.mista.linhas.length) {
       y2 = espaco(y2, 34, TIT_P2);
@@ -5627,21 +5728,9 @@ const PrestacaoContasApp = {
       cab(TIT_P3);
       y3 = 28;
     }
+    // A composição das receitas por plano agora está no DFC (item 03); aqui fica só o detalhamento.
     secao(4, "Receitas no período", y3);
-    const bodyEntPlan = cx.entradasPlanos.slice().sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)).map((p) => [
-      (p.codigo && p.codigo !== "—" ? p.codigo + "  " : "") + p.nome,
-      String(p.qtd),
-      brl(p.valor),
-      pc(p.valor, cx.entrada)
-    ]);
-    doc.autoTable(tabelaOpts(TIT_P3, {
-      startY: y3 + 3,
-      head: [["Plano financeiro (Composição)", "Lançamentos", "Valor (R$)", "% do total"]],
-      body: bodyEntPlan.length ? bodyEntPlan : [["Nenhuma entrada lançada neste recorte.", "0", "0,00", "-"]],
-      foot: [["Total das receitas", String(cx.nRec), brl(cx.entrada), cx.entrada > 0 ? "100,0%" : "-"]],
-      columnStyles: { 0: { halign: "left", cellWidth: 155 }, 1: { cellWidth: 32 }, 2: { cellWidth: 50 }, 3: { cellWidth: 36 } }
-    }));
-    y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y3 + 20;
+    y3 += 1;
 
     if (cx.receitasDet.length) {
       const LIM_REC = 120;
