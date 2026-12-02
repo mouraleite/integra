@@ -353,8 +353,36 @@ const PagarReembolsoApp = {
     })));
   },
 
+  /** 02/12/2026: custas gravadas sem empresa ou com centro de custo "0" travavam a seleção; completa pelo título no Sienge. */
+  async completarEmpresaCentro(item, fc) {
+    const vazio = (v) => !String(v == null ? "" : v).replace(/\D/g, "").replace(/^0+$/, "");
+    if (!vazio(item.companyId) && !vazio(item.costCenterId)) return;
+    const sid = String(item.saleId || "").replace(/\D/g, "");
+    if (!sid) return;
+    let bill = null;
+    try { bill = await this.get("/accounts-receivable/receivable-bills/" + encodeURIComponent(sid)); } catch (e) { bill = null; }
+    if (!bill) return;
+    const patch = {};
+    if (vazio(item.companyId)) {
+      const emp = String(bill.companyId || (bill.company && bill.company.id) || "").replace(/\D/g, "");
+      if (emp) patch.companyId = emp;
+    }
+    if (vazio(item.costCenterId)) {
+      const centro = String(bill.enterpriseId || (Array.isArray(bill.costCentersId) ? bill.costCentersId[0] : "") || bill.costCenterId || "").replace(/\D/g, "");
+      if (centro && !/^0+$/.test(centro)) patch.costCenterId = centro;
+    }
+    if (!item.customerId && (bill.customerId || bill.clientId)) patch.customerId = String(bill.customerId || bill.clientId);
+    if (!Object.keys(patch).length) return;
+    Object.assign(item, patch);
+    if (fc && item.id) {
+      try { await fc.gravar(item.id, patch, { merge: true }); } catch (e) {}
+    }
+  },
+
   async completarUnidade(item, CJ, fc) {
+    await this.completarEmpresaCentro(item, fc);
     {
+      if (/^0+$/.test(String(item.costCenterId || "").trim())) item.costCenterId = "";
       const cc = item.costCenterId;
       const gravada = CJ && typeof CJ.limparUnidade === "function" ? CJ.limparUnidade(item.unitName, cc) : String(item.unitName || "").replace(/^carregando\b/i, "").trim();
       let nome = gravada;
@@ -762,10 +790,17 @@ const PagarReembolsoApp = {
   numeroDocumento(grupo) {
     const sid = String(grupo[0].saleId || "");
     const usados = new Set(this.documentosUsados || []);
-    let doc = "custas titulo " + sid;
+    // 02/12/2026: o nº do documento no Sienge aceita no máximo 20 caracteres ("custas titulo 12871 2" tem 21 e dava
+    // "value too long for type character varying(20)"). O 1º continua "custas titulo <título>"; os seguintes viram
+    // "custas tit <título> <n>", sempre cortando o prefixo e nunca o título nem o número.
+    const caber = (prefixo, resto) => {
+      const r = String(resto);
+      return (prefixo.slice(0, Math.max(0, 20 - r.length)) + r).slice(-20);
+    };
+    let doc = caber("custas titulo ", sid);
     let n = 2;
     while (usados.has(doc)) {
-      doc = "custas titulo " + sid + " " + n;
+      doc = caber("custas tit ", sid + " " + n);
       n += 1;
     }
     return doc;
