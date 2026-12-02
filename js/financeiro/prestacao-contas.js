@@ -5196,44 +5196,6 @@ const PrestacaoContasApp = {
     }));
     yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
 
-    if (d.inadDet.length) {
-      const LIM_INAD = 80;
-      const listaInad = d.inadDet.slice(0, LIM_INAD);
-      yCart = espaco(yCart, 28, TIT_P4);
-      subtituloSecao(
-        d.inadDet.length > LIM_INAD
-          ? `Contratos inadimplentes (${LIM_INAD} de ${d.inadDet.length}, ordenados pelo maior atraso)`
-          : `Contratos inadimplentes (${d.inadDet.length})`,
-        yCart
-      );
-      doc.autoTable(tabelaOpts(TIT_P4, {
-        startY: yCart + 2,
-        styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.1, textColor: T.TXT, halign: "right", valign: "middle" },
-        head: [["Cliente", "Unidade", "Empreendimento", "Mais antiga", "Dias", "Situação", "Em aberto (R$)", "Vencido (R$)"]],
-        body: listaInad.map((r) => [
-          this.pdfTextoSeguro(r.cliente),
-          this.pdfTextoSeguro(r.unidade),
-          this.pdfTextoSeguro(r.obraNome),
-          r.antiga ? this.dataBr(r.antiga) : "-",
-          String(r.dias),
-          r.juridico ? "Sub Judice" : r.faixa,
-          brl(r.aberto),
-          brl(r.vencido)
-        ]),
-        foot: [["Total vencido (" + d.inadDet.length + ")", "", "", "", "", "", brl(sumCo.ab), brl(ct.atraso)]],
-        columnStyles: {
-          0: { halign: "left", cellWidth: 68 },
-          1: { halign: "left", cellWidth: 30 },
-          2: { halign: "left", cellWidth: 48 },
-          3: { halign: "center", cellWidth: 24 },
-          4: { cellWidth: 16 },
-          5: { halign: "left", cellWidth: 26 },
-          6: { cellWidth: 31 },
-          7: { cellWidth: 30, fontStyle: "bold" }
-        }
-      }));
-      yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
-    }
 
     // ---- Encerramento (a retenção de saldo aparece na página 1, abaixo do Resumo do Período) ----
     const TIT_FINAL = TIT_P4;
