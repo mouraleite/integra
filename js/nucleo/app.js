@@ -22568,11 +22568,15 @@ window.pintarPedidosLiberacaoReneg = function() {
           <button type="button" class="btn btn-outline" onclick="window.fichaPedidoLiberacao('${id}')"><i data-lucide="user" style="width:14px;height:14px;"></i> Abrir ficha</button>
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
-        ${sec("Como está hoje", hoje)}
-        ${sec("Como fica a proposta", proposta)}
-        ${sec("Renegociações anteriores", reneg)}
-        ${sec("Construção", `<div style="font-size:0.8rem;">${esc(p.construcao || "—")}</div>${fotos}`)}
+      <div class="reneg-lib-grid">
+        <div class="reneg-lib-col">
+          ${sec("Como está hoje", hoje)}
+          ${sec("Construção", `<div style="font-size:0.8rem;">${esc(p.construcao || "—")}</div>${fotos}`)}
+        </div>
+        <div class="reneg-lib-col">
+          ${sec(p.modalidade === window.RENEG_EXCECAO_MOD ? "Por que está bloqueado" : "Como fica a proposta", proposta)}
+          ${sec("Renegociações anteriores", reneg)}
+        </div>
       </div>
       <div style="margin-top:12px;background:#fff;border-left:4px solid #105436;border-radius:6px;padding:10px 12px;font-size:0.84rem;line-height:1.45;white-space:pre-wrap;"><b>Justificativa</b><br>${esc(p.justificativa || "")}</div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
@@ -22629,6 +22633,9 @@ window.fichaPedidoLiberacao = function(id) {
 window.abrirPainelLiberacaoReneg = function() {
   const painel = document.getElementById("reneg-pedido-painel");
   if (!painel) return;
+  // 02/12/2026: o painel nasce dentro do cabeçalho; lá o position:fixed fica preso ao cabeçalho e a janela
+  // aparecia cortada em cima. No body ela cobre a tela e fica centralizada.
+  if (painel.parentElement !== document.body) document.body.appendChild(painel);
   painel.hidden = false;
   window.pintarPedidosLiberacaoReneg();
 };
