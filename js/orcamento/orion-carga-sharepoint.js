@@ -180,7 +180,7 @@ const OrionCargaSharepointApp = {
     try {
       if (W.OrionOrcamentosApp) { W.OrionOrcamentosApp.cab = { orcamentos: null, forecasts: null }; W.OrionOrcamentosApp.aberto = null; }
       ["OrionResumoApp", "OrionAnaliticoApp"].forEach((n) => { if (W[n]) { W[n].cabs = { orcamento: null, forecast: null }; W[n].resultado = null; } });
-      if (W.OrionAnaliseApp) { W.OrionAnaliseApp.cabs = { orcamentos: null, forecasts: null }; }
+      if (W.OrionAnaliseApp) { W.OrionAnaliseApp.cabs = { orcamentos: null, forecasts: null }; } if (W.OrionAnaliseAreaApp) { W.OrionAnaliseAreaApp.cabs = { orcamentos: null, forecasts: null }; }
       ["OrionOxRApp", "OrionDfcApp", "OrionDfcVisaoApp"].forEach((n) => { if (W[n]) { W[n].cabs = { orcamento: null, forecast: null }; W[n].fcLinhas = {}; W[n].calc = null; if (W[n].cmp) { W[n].cmp.res = null; W[n].cmp.dfcRes = null; } if (W[n].vis) { W[n].vis.dados = null; W[n].vis.chave = ""; } } });
     } catch (e) { /* só conveniência */ }
   },

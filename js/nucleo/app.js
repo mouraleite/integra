@@ -3824,7 +3824,7 @@ window.bootEngenhariaCaucao = function () {
     "antecipacoes": "antecipacoes",
     // Órion (transição): usa a Visão DFC e a base 2027 do Orçamento (realizado, DFC, análise, orçamento do Integra)
     "orion-carga": "orcamento", "orion-carga-sharepoint": "orcamento", "orion-orcamentos": "orcamento", "orion-resumo": "orcamento",
-    "orion-oxr": "orcamento", "orion-analise": "orcamento", "orion-dfcv": "orcamento", "orion-dfc": "orcamento",
+    "orion-oxr": "orcamento", "orion-analise": "orcamento", "orion-analise-area": "orcamento", "orion-dfcv": "orcamento", "orion-dfc": "orcamento",
     "orion-viabilidades": "orcamento", "orion-obras": "orcamento", "orion-obras-dfc": "orcamento", "orion-acompanhamento": "orcamento",
     "orion-premissas": "orcamento", "orion-fechamento": "orcamento", "orion-departamentos": "orcamento"
   };
@@ -4148,6 +4148,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "orion-resumo": "Dashboard de orçamento (Órion)",
     "orion-analitico": "Analítico de gastos (Órion)",
     "orion-analise": "Análise de orçamento (Órion)",
+    "orion-analise-area": "Acompanhamento de orçamento por Área (Órion)",
     "orion-oxr": "Orçado × Realizado (Órion)",
     "orion-carga": "Carga do Órion",
     "orion-carga-sharepoint": "Carga SharePoint (Órion)",
@@ -4254,6 +4255,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "orion-resumo": "layout-dashboard",
     "orion-analitico": "table-2",
     "orion-analise": "list-tree",
+    "orion-analise-area": "list-tree",
     "orion-oxr": "scale",
     "orion-carga": "upload",
     "orion-carga-sharepoint": "folder-open",
@@ -4540,6 +4542,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof OrionOxRApp !== "undefined") OrionOxRApp.init();
   } else if (tabId === "orion-analise") {
     if (typeof OrionAnaliseApp !== "undefined") OrionAnaliseApp.init();
+  } else if (tabId === "orion-analise-area") {
+    if (typeof OrionAnaliseAreaApp !== "undefined") OrionAnaliseAreaApp.init();
   } else if (tabId === "orion-analitico") {
     if (typeof OrionAnaliticoApp !== "undefined") OrionAnaliticoApp.init();
   } else if (tabId === "orion-resumo") {
