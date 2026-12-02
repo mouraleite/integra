@@ -363,6 +363,9 @@ const RemessaAvulsaApp = {
     const q = String(this.state.busca || "").trim().toLowerCase();
     const emp = new Set(this.state.empresas.map(String));
     let rows = this.state.linhas.filter((r) => !emp.size || emp.has(String(r.empresaId)));
+    // 02/12/2026: parcela que ganhou boleto no Sienge fora do Integra (depois do batimento) sai da lista;
+    // a que o Integra gerou e enviou continua, marcada como Enviado.
+    rows = rows.filter((r) => !(r.conf === "boleto" && !this.enviado(r)));
     if (q) {
       rows = rows.filter((r) => {
         const blob = [r.conta, r.empresa, r.cc, r.empreendimento, r.titulo, r.parcela, r.clienteId, r.cliente].join(" ").toLowerCase();
@@ -418,7 +421,7 @@ const RemessaAvulsaApp = {
       else if (this.state.conferidaEm) {
         const n = (c) => this.state.linhas.filter((r) => r.conf === c).length;
         const hora = new Date(this.state.conferidaEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-        conf = " · conferido com o Sienge às " + hora + ": " + n("paga") + " paga(s), " + n("boleto") + " com boleto gerado, "
+        conf = " · conferido com o Sienge às " + hora + ": " + n("paga") + " paga(s), " + n("boleto") + " com boleto gerado (fora da lista), "
           + n("pendente") + " ainda sem boleto, " + n("saiu") + " fora do extrato, " + n("nova") + " nova(s)";
       }
       const alerta = !this.state.conferindo && this.state.linhas.some((r) => r.conf === "paga" || r.conf === "saiu");
@@ -1020,8 +1023,8 @@ const RemessaAvulsaApp = {
     }
     if (e && e.status === "enviado") {
       const quando = e.em ? new Date(e.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "";
-      return `<span class="remav-env is-ok" title="Enviado para ${this.esc(e.para || "")}${e.por ? " por " + this.esc(e.por) : ""}">Enviado ${this.esc(quando)}</span>
-        <button type="button" class="remav-env-btn" title="Enviar de novo" onclick="RemessaAvulsaApp.enviarUm('${k}', true)"><i data-lucide="rotate-ccw" style="width:13px;height:13px;"></i></button>`;
+      return `<span class="remav-env is-ok" title="Enviado para ${this.esc(e.para || "")}${e.por ? " por " + this.esc(e.por) : ""}. Não é enviado de novo pela remessa avulsa.">Enviado ${this.esc(quando)}</span>
+`;
     }
     if (e && e.status === "enviando") return `<span class="remav-env">Enviando…</span>`;
     if (this.vencida(r)) {
