@@ -154,7 +154,14 @@ window.persistLargeCacheIfRoom = function(key, value) {
     }
     try { crmStampApiProfile(args); } catch (e) {}
     try { await crmStampIntegraToken(args); } catch (e) {}
-    return _origFetch.apply(this, args);
+    const resp = await _origFetch.apply(this, args);
+    // 02/12/2026: API do Integra respondeu 401 (login Microsoft vencido) → aviso "Entrar de novo".
+    try {
+      if (resp && resp.status === 401 && crmIsOwnApiUrl(crmRequestUrl(args[0])) && window.MouraAuth && typeof window.MouraAuth.avisoLoginExpirado === "function") {
+        window.MouraAuth.avisoLoginExpirado(true);
+      }
+    } catch (e) {}
+    return resp;
   };
 
   if (typeof XMLHttpRequest !== "undefined") {
@@ -44785,6 +44792,24 @@ window.saveRulesConfig = function(scope) {
       window.saveNegotiationRules();
   }
   
+  // 02/12/2026: o acesso ao banco vence a cada hora. Se não estiver valendo, pede o login Microsoft já no clique
+  // (depois do clique o navegador bloqueia a janela) e renova o acesso antes de gravar. Sem isso a gravação saía
+  // sem login e o banco respondia "permission denied for table configuracoes".
+  let loginNoClique = Promise.resolve();
+  try {
+    const auth = window.MouraAuth;
+    if (typeof window.sbTokenValido === "function" && !window.sbTokenValido() && auth && typeof auth.getIntegraTokenInterativo === "function") {
+      loginNoClique = Promise.resolve(auth.getIntegraTokenInterativo()).catch(() => null);
+    }
+  } catch (e) {}
+  const garantirAcesso = async () => {
+    await loginNoClique;
+    if (typeof window.sbToken === "function") {
+      const t = await window.sbToken();
+      if (!t) throw new Error("SEM_ACESSO");
+    }
+  };
+
   if (window.forceUploadLocalConfig) {
       // 01/12/2026: com outro envio em andamento, o forceUpload só marcava "enviar de novo" e voltava na hora;
       // o aviso de sucesso aparecia sem nada ter subido. Agora espera o envio em andamento terminar e envia.
@@ -44827,7 +44852,14 @@ window.saveRulesConfig = function(scope) {
           b.innerHTML = btnHtml;
           if (window.lucide) lucide.createIcons();
       };
-      esperarLivre().then(() => window.forceUploadLocalConfig(true)).then(conferirNuvem).then((faltando) => {
+      const semPermissao = (err) => /permission denied|SEM_ACESSO|JWT|401/i.test(String((err && err.message) || err || ""));
+      const enviar = () => garantirAcesso().then(esperarLivre).then(() => window.forceUploadLocalConfig(true, { lancarErro: true }));
+      enviar().catch((err) => {
+          // Acesso vencido no meio: renova uma vez e tenta de novo.
+          if (!semPermissao(err)) throw err;
+          if (typeof window.sbLimparToken === "function") window.sbLimparToken();
+          return enviar();
+      }).then(conferirNuvem).then((faltando) => {
           soltarBtn();
           if (faltando && faltando.length) {
               alert("Atenção: a nuvem não confirmou o operador de: " + faltando.join(", ") + ". Clique em Salvar de novo.");
@@ -44838,7 +44870,11 @@ window.saveRulesConfig = function(scope) {
           loadPreamblesConfigTab();
       }).catch(err => {
           soltarBtn();
-          alert("Erro ao salvar na nuvem: " + err.message);
+          if (semPermissao(err)) {
+              alert("Seu acesso ao Integra venceu e não renovou sozinho. As escolhas continuam na tela: saia e entre de novo no Integra (ou libere a janela de login da Microsoft) e clique em Salvar outra vez.");
+          } else {
+              alert("Erro ao salvar na nuvem: " + err.message);
+          }
           loadPreamblesConfigTab();
       });
   } else {
@@ -57171,8 +57207,10 @@ window.storeEmpresasCustomMerged = function(merged) {
 };
 
 window.mergePlanoVisoes = function(localStr, cloudStr) {
-  const local = localStr || "";
-  const cloud = cloudStr || "";
+  // 02/12/2026: a nuvem pode vir como lista (jsonb), não texto; vira texto antes de comparar.
+  const texto = (v) => (v && typeof v === "object") ? JSON.stringify(v) : (v || "");
+  const local = texto(localStr);
+  const cloud = texto(cloudStr);
   if (!cloud) return local || "[]";
   if (!local) return cloud;
   const lN = window.planoVisoesAccountCount(local);
@@ -57200,10 +57238,14 @@ window.cityOpsLooksForcedDefault = function(op) {
 };
 
 window.mergeCityAssignmentRules = function(localStr, cloudStr) {
-  let local = {};
-  let cloud = {};
-  try { local = JSON.parse(localStr || "{}") || {}; } catch (e) { local = {}; }
-  try { cloud = JSON.parse(cloudStr || "{}") || {}; } catch (e) { cloud = {}; }
+  // 02/12/2026: no Supabase as regras ficam como objeto (jsonb), não texto. JSON.parse(objeto) falhava em silêncio,
+  // a nuvem era ignorada e a tela ficava com a cópia antiga do navegador (Itu voltava sem operador).
+  const ler = (v) => {
+    if (v && typeof v === "object") return v;
+    try { return JSON.parse(v || "{}") || {}; } catch (e) { return {}; }
+  };
+  const local = ler(localStr);
+  const cloud = ler(cloudStr);
   const merged = {};
   const cityBucket = {};
   const addCity = function(key, rule, source) {
@@ -57890,7 +57932,8 @@ window.syncGlobalConfigFromFirebase = async function() {
     }
 };
 
-window.forceUploadLocalConfig = async function(silent = true) {
+window.forceUploadLocalConfig = async function(silent = true, opcoes) {
+    const lancarErro = !!(opcoes && opcoes.lancarErro);
     if (window._forceUploadBusy) {
         window._forceUploadAgain = true;
         return;
@@ -58095,6 +58138,7 @@ window.forceUploadLocalConfig = async function(silent = true) {
             console.log("Configurações locais enviadas para nuvem com sucesso.");
         }
     } catch(e) {
+        if (lancarErro) { window._forceUploadBusy = false; throw e; }
         if (!silent) alert("Erro ao enviar: " + e.message);
         else console.error("Erro ao enviar (forceUploadLocalConfig):", e);
     } finally {

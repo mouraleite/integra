@@ -349,8 +349,37 @@ async function getIntegraToken() {
       .finally(() => { tokenIntegraBuscando = null; });
   }
   const limite = new Promise((resolve) => setTimeout(() => resolve(""), 3000));
-  const novo = await Promise.race([tokenIntegraBuscando, limite]);
+  const busca = tokenIntegraBuscando;
+  const novo = await Promise.race([busca, limite]);
+  // 02/12/2026: renovação silenciosa falhou e não há token valendo → aviso para entrar de novo (Sienge e banco
+  // respondiam 401 / "permission denied" sem explicar). Só avisa depois que a busca terminou sem token.
+  if (!novo && !pronto && getCurrentUser()) {
+    Promise.resolve(busca).then((t) => { if (!t && !getIntegraTokenSync()) avisoLoginExpirado(true); }).catch(() => avisoLoginExpirado(true));
+  }
   return novo || pronto || "";
+}
+
+/** Faixa fixa "Sua sessão expirou · Entrar de novo". O clique abre a janela da Microsoft (precisa ser no clique). */
+function avisoLoginExpirado(mostrar) {
+  let el = document.getElementById("integra-login-expirado");
+  if (!mostrar) { if (el) el.remove(); return; }
+  if (el || !document.body) return;
+  el = document.createElement("div");
+  el.id = "integra-login-expirado";
+  el.setAttribute("role", "alert");
+  el.style.cssText = "position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483000;background:#7c2d12;color:#fff;border-radius:10px;padding:10px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 10px 24px rgba(0,0,0,.25);font-size:.88rem;max-width:calc(100vw - 24px);";
+  el.innerHTML = '<span>Sua sessão da Microsoft expirou: o Integra não consegue ler o Sienge nem gravar. As telas abertas continuam como estão.</span>'
+    + '<button type="button" style="height:32px;border:0;border-radius:8px;background:#fff;color:#7c2d12;font-weight:800;padding:0 12px;cursor:pointer;white-space:nowrap;">Entrar de novo</button>';
+  el.querySelector("button").addEventListener("click", () => {
+    tokenIntegra = { valor: "", exp: 0 };
+    getIntegraTokenInterativo().then((t) => {
+      if (!t) return;
+      avisoLoginExpirado(false);
+      try { if (typeof window.sbLimparToken === "function") window.sbLimparToken(); } catch (e) {}
+      try { window.dispatchEvent(new Event("integra-login-renovado")); } catch (e) {}
+    });
+  });
+  document.body.appendChild(el);
 }
 
 // Para ações sensíveis (ex.: publicar na produção): se não houver token pronto, abre a janela da
@@ -391,5 +420,6 @@ window.MouraAuth = {
   clearMsalInteractionLock,
   getIntegraToken,
   getIntegraTokenSync,
-  getIntegraTokenInterativo
+  getIntegraTokenInterativo,
+  avisoLoginExpirado
 };
