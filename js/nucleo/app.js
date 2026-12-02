@@ -36556,7 +36556,9 @@ async function loadZeroPaidTab() {
     }
     window._isZeroPaidLoading = true;
     window._zeroPaidLoadingDesde = Date.now();
-    try { await _loadZeroPaidTab_Impl(); }
+    window.travarBotaoRelatorioInicio("Carregando…");
+    let montou = false;
+    try { await _loadZeroPaidTab_Impl(); montou = true; }
     catch (e) {
       console.error("[0% pago] Falha ao montar a tela:", e);
       if (window._siengeZeropaidIv) clearInterval(window._siengeZeropaidIv);
@@ -36569,9 +36571,45 @@ async function loadZeroPaidTab() {
       if (window._zeroSearchPending) {
         window._zeroSearchPending = false;
         loadZeroPaidTab();
+      } else if (montou) {
+        window.prepararRelatorioInicioContratos();
+      } else {
+        window.travarBotaoRelatorioInicio(null);
       }
     }
 }
+
+/* 02/12/2026: o botão de gerar o relatório de início de contratos só libera depois que a tela 0% pago carregou e o
+   relatório foi preparado (fila, contratos, corretores e NEX). Assim o clique vai direto ao PDF e o resumo entra no
+   Ctrl+C (com a espera longa depois do clique, o navegador recusava a cópia). */
+window.travarBotaoRelatorioInicio = function(texto) {
+    const b = document.getElementById("btn-gerar-mapa-zeropaid");
+    if (!b) return;
+    if (!b.dataset.htmlOriginal) b.dataset.htmlOriginal = b.innerHTML;
+    if (texto) {
+        b.disabled = true;
+        b.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> ${texto}`;
+        b.title = "Aguarde: preparando os dados do relatório de início de contratos.";
+    } else {
+        b.disabled = false;
+        b.innerHTML = b.dataset.htmlOriginal;
+        b.title = "Relatório de início de contratos (PDF): 0% pago e entrada Webro, e o risco de distrato nos 3 empreendimentos com mais títulos";
+        if (window.lucide) window.lucide.createIcons();
+    }
+};
+
+window.prepararRelatorioInicioContratos = function() {
+    if (window._prepRelInicio) return window._prepRelInicio;
+    window.travarBotaoRelatorioInicio("Preparando…");
+    window._prepRelInicio = (async () => {
+        try { await window.gerarMapaZeropaidPDF({ soPreparar: true }); }
+        catch (e) { console.warn("Relatório de início de contratos: preparo", e); }
+    })().finally(() => {
+        window._prepRelInicio = null;
+        window.travarBotaoRelatorioInicio(null);
+    });
+    return window._prepRelInicio;
+};
 
 async function _loadZeroPaidTab_Impl() {
   const body = document.getElementById("zeropaid-table-body");
@@ -61909,10 +61947,16 @@ window.resolveBrokerCreditorNames = async function(ids) {
     return cache;
 };
 
-window.gerarMapaZeropaidPDF = async function() {
+window.gerarMapaZeropaidPDF = async function(opts) {
+    // 02/12/2026: { soPreparar: true } = só monta a fila e lê contratos, corretores e NEX (a tela 0% pago faz isso
+    // ao carregar, com o botão travado), para o clique em gerar ir direto ao PDF e o resumo entrar no Ctrl+C.
+    const soPreparar = !!(opts && opts.soPreparar);
+    if (!soPreparar && window._prepRelInicio) {
+        try { await window._prepRelInicio; } catch (e) {}
+    }
     // 01/12/2026: reserva a área de transferência ainda no clique (o navegador só deixa copiar logo após o clique);
     // o texto-resumo entra nela quando o relatório termina. Sem isso, a cópia falhava e abria o pop-up.
-    if (typeof window.reservarCopiaInicioContratos === "function") window.reservarCopiaInicioContratos();
+    if (!soPreparar && typeof window.reservarCopiaInicioContratos === "function") window.reservarCopiaInicioContratos();
     // A entrada Webro vem da lista da Fila de Cobrança (rawClientList). Quem abre o 0% pago direto não passou pela
     // Fila e a lista ficava vazia: o relatório saía com "Entrada Webro 0" (30/11/2026). Monta a Fila por baixo antes.
     if (!(Array.isArray(window.rawClientList) && window.rawClientList.length) && typeof loadDashboardData === "function") {
@@ -61968,6 +62012,8 @@ window.gerarMapaZeropaidPDF = async function() {
         return true;
     }));
     if (!zeroList.length && !webroList.length) {
+        if (soPreparar) return false;
+        if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
         alert("Não há clientes 0% pago nem pagando entrada Webro para gerar o relatório de início de contratos.");
         return;
     }
@@ -62064,6 +62110,12 @@ window.gerarMapaZeropaidPDF = async function() {
         all.forEach(c => {
             if (c.brokerId && brokerNames[c.brokerId]) c.brokerName = brokerNames[c.brokerId];
         });
+        if (soPreparar) {
+            try {
+                if (typeof window.hydrateNexHistoryBag === "function") await comPrazo(window.hydrateNexHistoryBag(), 15000);
+            } catch (e) { console.warn("Relatório de início de contratos: NEX não carregou inteira (preparo)", e); }
+            return true;
+        }
 
         const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, ch => ({
             "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
