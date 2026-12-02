@@ -5462,22 +5462,8 @@ const PrestacaoContasApp = {
     }));
     yRes = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yRes + 20;
 
-    // Roscas por empreendimento: carteira a vencer (valor futuro) e contratos ativos
+    // Cor fixa de cada empreendimento nos gráficos da carteira e da inadimplência
     const corObra = this.pdfCoresObras(T, ct.obras);
-    const hRosca = 46;
-    yRes = espaco(yRes, hRosca + 4, TIT_P4);
-    const wRosca = (T.W - 2 * T.M - 6) / 2;
-    const itensVencer = ct.obras.filter((o) => o.aVencer > 0.009)
-      .map((o) => ({ rot: this.pdfTextoSeguro(this.pdfNomeCurtoObra(o.nome)), v: o.aVencer, cor: corObra(o) }));
-    const totVencer = itensVencer.reduce((a, it) => a + it.v, 0);
-    this.pdfCartaoRosca(doc, T, T.M, yRes, wRosca, hRosca, "Carteira a valor futuro · a vencer", itensVencer,
-      this.pdfValorCurto(totVencer), "total a vencer", (v) => this.pdfValorCurto(v));
-    const itensAtivos = co.filter((o) => (Number(o.ativos) || 0) > 0)
-      .map((o) => ({ rot: this.pdfTextoSeguro(this.pdfNomeCurtoObra(o.nome)), v: Number(o.ativos) || 0, cor: corObra(o) }));
-    const totAtivosRosca = itensAtivos.reduce((a, it) => a + it.v, 0);
-    this.pdfCartaoRosca(doc, T, T.M + wRosca + 6, yRes, wRosca, hRosca, "Contratos ativos", itensAtivos,
-      String(totAtivosRosca), "contratos", (v) => String(v));
-    yRes += hRosca;
     // 12 meses + cabeçalho + total, inteiros na mesma página (senão começava numa página e seguia na outra)
     const altMeses = 12 + (ct.meses.length + 2) * 6.2;
     const y4Top = espaco(yRes, Math.max(altMeses, 85), TIT_P4) + 3;
