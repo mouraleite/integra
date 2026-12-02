@@ -423,16 +423,28 @@ const FinanciamentoApp = {
     }
     const titulo = grupo ? (grupo.nomeCurto || grupo.nome) : detalhe.id;
     const itens = (grupo && grupo.itens) || [];
-    const linhas = itens.length ? itens.map(({ key, proc }) => {
+    // 02/12/2026: lista clicável na tabela padrão do Integra (antes eram cartões).
+    const linhasTab = itens.map(({ key, proc }) => {
       const obra = this.obraDoProc(proc);
       const unidade = this.formatUnidade(proc.unit || proc.unitName || "—");
       const safeKey = String(key).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-      return `<button type="button" class="fin-dash-cliente" onclick="FinanciamentoApp.abrirAberto('${safeKey}')">
-        <strong title="${this.esc(proc.customerName || "")}">${this.esc(proc.customerName || proc.customerId || "—")}</strong>
-        <span>${this.esc(obra.empreendimento)} · ${this.esc(unidade)}</span>
-        <span>Contrato ${this.esc(proc.contractNumber || proc.contractId || "—")} · Título ${this.esc(proc.titulo || "—")} · ${this.esc(this.etapaLabel(proc))}</span>
-      </button>`;
-    }).join("") : `<p class="fin-dash-vazio">Nenhum cliente neste ${rotuloTipo}.</p>`;
+      const etapa = this.etapaLabel(proc);
+      return `<tr style="cursor:pointer" title="Abrir o financiamento" tabindex="0"
+          onclick="FinanciamentoApp.abrirAberto('${safeKey}')" onkeydown="if(event.key==='Enter'){FinanciamentoApp.abrirAberto('${safeKey}')}">
+        <td class="cc-nome" title="${this.esc(proc.customerName || "")}"><strong>${this.esc(proc.customerName || proc.customerId || "—")}</strong></td>
+        <td title="${this.esc(obra.empreendimento)}">${this.esc(obra.empreendimento)}</td>
+        <td>${this.esc(unidade)}</td>
+        <td>${this.esc(proc.contractNumber || proc.contractId || "—")}</td>
+        <td class="is-center">${this.esc(proc.titulo || "—")}</td>
+        <td title="${this.esc(etapa)}">${this.esc(etapa)}</td>
+      </tr>`;
+    }).join("");
+    const linhas = itens.length ? `<div class="cc-scroll">
+        <table class="cc-table">
+          <colgroup><col style="width:24%"><col style="width:22%"><col style="width:10%"><col style="width:13%"><col style="width:8%"><col></colgroup>
+          <thead><tr><th>Cliente</th><th>Empreendimento</th><th>Unidade</th><th>Contrato</th><th class="is-center">Título</th><th>Etapa</th></tr></thead>
+          <tbody>${linhasTab}</tbody>
+        </table></div>` : `<p class="fin-dash-vazio">Nenhum cliente neste ${rotuloTipo}.</p>`;
     return `<section class="fin-dash-detalhe" aria-label="Clientes do ${rotuloTipo} selecionado">
       <div class="fin-dash-detalhe-topo">
         <div>
@@ -441,7 +453,7 @@ const FinanciamentoApp = {
         </div>
         <button type="button" class="btn btn-outline btn-sm" onclick="FinanciamentoApp.fecharDetalheDashboard()">Fechar</button>
       </div>
-      <div class="fin-dash-clientes">${linhas}</div>
+      <div>${linhas}</div>
     </section>`;
   },
 
