@@ -1101,8 +1101,10 @@ const RemessaAvulsaApp = {
     const erros = [];
     try {
       for (let i = 0; i < rows.length; i += 10) {
-        const lote = rows.slice(i, i + 10);
-        const itens = lote.map((r) => ({ titulo: r.titulo, parcela: r.parcela, clienteId: r.clienteId, cliente: r.cliente, empreendimento: r.empreendimento, unidade: r.unidade || "", vencimento: r.vencimento }));
+        // Lote menor: gerar o boleto no Sienge e esperar a 2ª via leva alguns segundos por parcela.
+        const lote = rows.slice(i, i + 3);
+        // empresa e conta: o servidor gera o boleto no Sienge quando ele ainda não existe (02/12/2026).
+        const itens = lote.map((r) => ({ titulo: r.titulo, parcela: r.parcela, clienteId: r.clienteId, cliente: r.cliente, empreendimento: r.empreendimento, unidade: r.unidade || "", vencimento: r.vencimento, empresaId: r.empresaId || "", conta: r.conta || "" }));
         let body = {};
         try {
           const res = await fetch("/api/remessa-avulsa-email", { method: "POST", headers, body: JSON.stringify({ itens, reenviar: !!reenviar }) });

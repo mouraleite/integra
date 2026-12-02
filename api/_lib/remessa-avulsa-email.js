@@ -109,17 +109,67 @@ async function emailsDoCliente(customerId) {
   return String((c && c.email) || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
 }
 
-/** 2ª via do boleto no Sienge. Sem boleto gerado o Sienge não devolve o link. */
-async function boletoPdf(titulo, parcela) {
+/** Conta corrente da linha ("Agencia: 000223 C/C: 99469-0" → "99469-0"). */
+function contaDaLinha(conta) {
+  const m = String(conta || "").match(/C\/C:\s*([\dXx-]+)/i);
+  return m ? m[1].trim() : "";
+}
+
+/**
+ * 02/12/2026: gera o boleto da parcela no Sienge (cobrança registrada no banco) pela API de cobrança de parcelas
+ * (/prepayment-slip-register, conector Recebimentos Instantâneos), igual ao boleto avulso do back office:
+ * um boleto por parcela, no vencimento original, valor cheio (sem valor presente), com a correção anual, pela
+ * conta corrente da linha (cadastrada no centro de custo).
+ */
+async function gerarBoletoSienge(it) {
+  const companyId = Number(it.empresaId);
+  const accountNumber = contaDaLinha(it.conta);
+  const venc = String(it.vencimento || "").slice(0, 10);
+  if (!companyId || !accountNumber) throw new Error("Sem empresa ou conta corrente cadastrada no centro de custo; o Integra não consegue gerar o boleto desta parcela (título " + it.titulo + ", parcela " + it.parcela + ").");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(venc)) throw new Error("Vencimento da parcela inválido para gerar o boleto.");
+  const corpo = {
+    companyId, accountNumber, newDueDate: venc,
+    installments: [{ billId: Number(it.titulo), installmentId: Number(it.parcela) }],
+    groupBy: "INSTALLMENT", matchDueDate: "ALL",
+    calculatePresentValue: false, percentPresentValue: 0, correctAnnualInstallment: true
+  };
+  const r = await fetch(SIENGE + "/prepayment-slip-register/", {
+    method: "POST",
+    headers: { Authorization: siengeAuth(), Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(corpo)
+  });
+  if (!r.ok) {
+    let motivo = "";
+    try { const b = await r.text(); const j = b ? JSON.parse(b) : null; motivo = String((j && (j.clientMessage || j.developerMessage)) || b || "").slice(0, 200); } catch (e) {}
+    throw new Error("O Sienge não gerou o boleto (título " + it.titulo + ", parcela " + it.parcela + ", HTTP " + r.status + ")" + (motivo ? ": " + motivo : "") + ". Nada foi enviado.");
+  }
+  return true;
+}
+
+/** 2ª via do boleto no Sienge. Sem boleto e com os dados da linha, gera o boleto primeiro (02/12/2026). */
+async function boletoPdf(titulo, parcela, it, aoGerar) {
+  const segundaVia = () => siengeJson("/payment-slip-notification?billReceivableId=" + encodeURIComponent(titulo) + "&installmentId=" + encodeURIComponent(parcela));
   let j;
   try {
-    j = await siengeJson("/payment-slip-notification?billReceivableId=" + encodeURIComponent(titulo) + "&installmentId=" + encodeURIComponent(parcela));
+    j = await segundaVia();
   } catch (e) {
-    if (e && e.status === 422) {
-      throw new Error("O Sienge não tem boleto em aberto para esta parcela (título " + titulo + ", parcela " + parcela + "): o boleto ainda não foi gerado ou a parcela já foi paga. Nada foi enviado. Se faltar o boleto, gere no Sienge e clique em Tentar de novo."
+    if (!(e && e.status === 422)) throw e;
+    if (!it) {
+      throw new Error("O boleto desta parcela (título " + titulo + ", parcela " + parcela + ") já foi gerado pelo Integra, mas a 2ª via ainda não está disponível no Sienge, ou a parcela já foi paga. Nada foi enviado; tente de novo em alguns minutos."
         + (e.motivo ? " Sienge: " + e.motivo : ""));
     }
-    throw e;
+    // Sem boleto: gera no Sienge e busca a 2ª via (o registro pode levar alguns segundos).
+    await gerarBoletoSienge(it);
+    if (typeof aoGerar === "function") { try { await aoGerar(); } catch (e3) {} }
+    let ultimo = e;
+    for (let tentativa = 0; tentativa < 5 && !j; tentativa++) {
+      await new Promise((res) => setTimeout(res, 2500));
+      try { j = await segundaVia(); } catch (e2) { ultimo = e2; if (!(e2 && e2.status === 422)) throw e2; }
+    }
+    if (!j) {
+      throw new Error("Boleto gerado no Sienge (título " + titulo + ", parcela " + parcela + "), mas a 2ª via ainda não ficou disponível. Clique em Tentar de novo em alguns minutos: o boleto não será gerado de novo."
+        + (ultimo && ultimo.motivo ? " Sienge: " + ultimo.motivo : ""));
+    }
   }
   const item = j && Array.isArray(j.results) && j.results[0];
   const url = item && (item.urlReport || item.url);
@@ -201,7 +251,9 @@ module.exports = async function handler(req, res) {
       cliente: String((bruto && bruto.cliente) || "").slice(0, 200),
       empreendimento: String((bruto && bruto.empreendimento) || "").slice(0, 200),
       unidade: String((bruto && bruto.unidade) || "").slice(0, 120),
-      vencimento: String((bruto && bruto.vencimento) || "").slice(0, 10)
+      vencimento: String((bruto && bruto.vencimento) || "").slice(0, 10),
+      empresaId: String((bruto && bruto.empresaId) || "").replace(/\D/g, ""),
+      conta: String((bruto && bruto.conta) || "").slice(0, 80)
     };
     const r = { titulo: it.titulo, parcela: it.parcela };
     // Vencimento já passado: não envia (o operador contata o cliente para gerar o boleto em outra data).
@@ -213,6 +265,7 @@ module.exports = async function handler(req, res) {
     }
     const id = it.titulo + "_" + it.parcela;
     let ja = null;
+    let boletoGeradoEm = "";
     try {
       if (!it.titulo || !it.parcela || !it.clienteId) throw new Error("Título, parcela ou cliente faltando.");
       ja = await lerDoc("remessa_avulsa_envios/" + id);
@@ -224,7 +277,14 @@ module.exports = async function handler(req, res) {
       }
       const para = await emailsDoCliente(it.clienteId);
       if (!para.length) throw new Error("Cliente sem e-mail no cadastro do Sienge.");
-      const boleto = await boletoPdf(it.titulo, it.parcela);
+      // O boleto só é gerado uma vez: se já foi gerado por aqui, só busca a 2ª via.
+      boletoGeradoEm = (ja && ja.boletoGeradoEm) || "";
+      const boleto = await boletoPdf(it.titulo, it.parcela, boletoGeradoEm ? null : it, async () => {
+        boletoGeradoEm = new Date().toISOString();
+        await gravarDoc("remessa_avulsa_envios/" + id, {
+          dia, titulo: it.titulo, parcela: it.parcela, status: "gerado", boletoGeradoEm, boletoGeradoPor: por, em: boletoGeradoEm, por
+        });
+      });
       const assunto = aplicar(cfg.assunto, it).replace(/[\r\n]+/g, " ").trim().slice(0, 250);
       const texto = aplicar(cfg.corpo, it);
       await sendMail({
@@ -241,7 +301,8 @@ module.exports = async function handler(req, res) {
       await gravarDoc("remessa_avulsa_envios/" + id, {
         dia, titulo: it.titulo, parcela: it.parcela, clienteId: it.clienteId, cliente: it.cliente,
         vencimento: it.vencimento, status: "enviado", em: new Date().toISOString(), por,
-        de: cfg.remetente, para: para.join(", "), cc: cc.join(", "), assunto, erro: ""
+        de: cfg.remetente, para: para.join(", "), cc: cc.join(", "), assunto, erro: "",
+        boletoGeradoEm: boletoGeradoEm || ""
       });
     } catch (e) {
       r.status = "erro";
@@ -251,7 +312,8 @@ module.exports = async function handler(req, res) {
         // Falha num reenvio não apaga o registro do envio que já tinha dado certo.
         if (it.titulo && it.parcela && !(ja && ja.status === "enviado")) {
           await gravarDoc("remessa_avulsa_envios/" + id, {
-            dia, titulo: it.titulo, parcela: it.parcela, status: "erro", erro: r.erro, em: new Date().toISOString(), por
+            dia, titulo: it.titulo, parcela: it.parcela, status: "erro", erro: r.erro, em: new Date().toISOString(), por,
+            boletoGeradoEm: boletoGeradoEm || ""
           });
         }
       } catch (e2) {}
