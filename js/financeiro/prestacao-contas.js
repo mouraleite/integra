@@ -3722,6 +3722,7 @@ const PrestacaoContasApp = {
       { rot: "Acima de 120 dias", ate: 99999, valor: 0, _cts: new Set() }
     ];
     let atraso = 0;
+    const anos = {};
     const garantir = (cc) => {
       const id = this.chaveObra(cc);
       return porObra[id] || (porObra[id] = { id, nome: this.rotuloObra(id), empresa: 0, parceiro: 0, ultima: "", ateUltima: 0 });
@@ -3730,6 +3731,10 @@ const PrestacaoContasApp = {
       const g = garantir(item.cc);
       const doParc = parceria && parcSet.has(item.cc);
       g.empresa += item.saldo;
+      const ano = (item.due && item.due >= ref ? item.due : ref).slice(0, 4);
+      const ga = anos[ano] || (anos[ano] = { ano, total: 0, porObra: {} });
+      ga.total += item.saldo;
+      ga.porObra[g.id] = (ga.porObra[g.id] || 0) + item.saldo;
       if (doParc) {
         g.parceiro += item.saldo;
         if (item.due && item.due > g.ultima) g.ultima = item.due;
@@ -3769,7 +3774,8 @@ const PrestacaoContasApp = {
     });
     const empresa = obras.reduce((s, o) => s + o.empresa, 0);
     const parceiro = obras.reduce((s, o) => s + o.parceiro, 0);
-    return { ref, parceria, obras, meses: Object.values(meses), aging: agingOut, atraso, juridico, juridicoN, empresa, parceiro };
+    const porAno = Object.values(anos).filter((a) => a.total > 0.009).sort((a, b) => a.ano.localeCompare(b.ano));
+    return { ref, parceria, obras, meses: Object.values(meses), porAno, aging: agingOut, atraso, juridico, juridicoN, empresa, parceiro };
   },
 
   contratosPorObra() {
@@ -4192,6 +4198,88 @@ const PrestacaoContasApp = {
       doc.text(this.fmt(v) + " (" + pct + ")", x + w - 4, yy, { align: "right" });
       yy += 6.5;
     });
+    return y + h;
+  },
+
+  /** Barras empilhadas: saldo a receber por ano de vencimento, uma cor por empreendimento. */
+  pdfDesenharCarteiraTempo(doc, T, x, y, w, h, porAno, obras) {
+    if (!porAno || !porAno.length) return y;
+    const cores = [T.VERDE2, T.LARANJA, T.VERDE, [250, 176, 110], T.ARDOSIA, [110, 178, 140], [200, 80, 20], [70, 90, 80]];
+    const lista = (obras || []).filter((o) => porAno.some((a) => (a.porObra[o.id] || 0) > 0.009));
+    const curto = (nome) => {
+      const partes = String(nome || "").split(" - ").map((t) => t.trim()).filter(Boolean);
+      return partes.length ? partes[partes.length - 1] : String(nome || "-");
+    };
+    const max = Math.max(...porAno.map((a) => a.total), 1);
+    const emMi = max >= 1e6;
+    const rotVal = (v) => emMi
+      ? (v / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " Mi"
+      : (v / 1e3).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " mil";
+
+    doc.setDrawColor(...T.BORDA);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(x, y, w, h, 2, 2, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.2);
+    doc.setTextColor(...T.VERDE);
+    doc.text("Distribuição da carteira no tempo (saldo a receber por ano)", x + 4, y + 6);
+
+    // legenda (pode quebrar em mais de uma linha)
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.6);
+    const itens = lista.map((o, i) => ({ rot: this.pdfTextoSeguro(curto(o.nome)), cor: cores[i % cores.length] }));
+    const linhasLeg = [[]];
+    let larg = 0;
+    itens.forEach((it) => {
+      const wi = 3.4 + doc.getTextWidth(it.rot) + 5;
+      if (larg + wi > w - 8 && linhasLeg[linhasLeg.length - 1].length) { linhasLeg.push([]); larg = 0; }
+      linhasLeg[linhasLeg.length - 1].push(it);
+      larg += wi;
+    });
+    const hLeg = linhasLeg.length * 4;
+    let yl = y + h - 3 - hLeg + 3;
+    linhasLeg.forEach((ln) => {
+      const tot = ln.reduce((a, it) => a + 3.4 + doc.getTextWidth(it.rot) + 5, 0) - 5;
+      let xl = x + (w - tot) / 2;
+      ln.forEach((it) => {
+        doc.setFillColor(...it.cor);
+        doc.rect(xl, yl - 2.2, 2.4, 2.4, "F");
+        doc.setTextColor(...T.TXT);
+        doc.text(it.rot, xl + 3.4, yl);
+        xl += 3.4 + doc.getTextWidth(it.rot) + 5;
+      });
+      yl += 4;
+    });
+
+    // barras
+    const topo = y + 13;
+    const base = y + h - 3 - hLeg - 5;
+    const alt = Math.max(10, base - topo);
+    const n = porAno.length;
+    const passo = (w - 8) / n;
+    const bw = Math.min(14, passo * 0.68);
+    porAno.forEach((a, i) => {
+      const bx = x + 4 + passo * i + (passo - bw) / 2;
+      let yTopo = base;
+      lista.forEach((o, k) => {
+        const v = a.porObra[o.id] || 0;
+        if (v <= 0.009) return;
+        const hh = (v / max) * alt;
+        doc.setFillColor(...cores[k % cores.length]);
+        doc.rect(bx, yTopo - hh, bw, hh, "F");
+        yTopo -= hh;
+      });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(n > 10 ? 5.4 : 6.2);
+      doc.setTextColor(...T.CINZA);
+      doc.text(rotVal(a.total), bx + bw / 2, yTopo - 1.2, { align: "center" });
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.6);
+      doc.setTextColor(...T.TXT);
+      doc.text(a.ano, bx + bw / 2, base + 3.6, { align: "center" });
+    });
+    doc.setDrawColor(...T.BORDA);
+    doc.line(x + 4, base, x + w - 4, base);
     return y + h;
   },
 
@@ -5178,7 +5266,9 @@ const PrestacaoContasApp = {
       subtituloSecao("Situação dos contratos por empreendimento", yRes);
       yRes = this.pdfDesenharRoscasCarteira(doc, T, T.M, yRes + 3, T.W - 2 * T.M, obrasRosca);
     }
-    const y4Top = espaco(yRes, 85, TIT_P4) + 3;
+    // 12 meses + cabeçalho + total, inteiros na mesma página (senão começava numa página e seguia na outra)
+    const altMeses = 6 + (ct.meses.length + 2) * 6.2;
+    const y4Top = espaco(yRes, Math.max(altMeses, 85), TIT_P4) + 3;
     const colEsqW = 112;
     const colDirX = T.M + colEsqW + 6;
     const colDirW = T.W - T.M - colDirX;
@@ -5223,6 +5313,11 @@ const PrestacaoContasApp = {
       columnStyles: { 0: { halign: "left", cellWidth: 65 }, 1: { halign: "center", cellWidth: 24 } }
     }));
     yDir = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yDir + 24;
+    if (ct.porAno && ct.porAno.length) {
+      const yG = yDir + 6;
+      const hG = Math.min(T.H - 14 - yG, Math.max(62, yEsq - yG));
+      if (hG >= 50) yDir = this.pdfDesenharCarteiraTempo(doc, T, colDirX, yG, colDirW, hG, ct.porAno, ct.obras);
+    }
 
     let yCart = espaco(Math.max(yEsq, yDir), 28, TIT_P4);
     subtituloSecao("Situação dos contratos na carteira", yCart);
