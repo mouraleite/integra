@@ -4520,7 +4520,9 @@ const PrestacaoContasApp = {
       o.didParseCell = (data) => {
         if (data.section !== "body") {
           const cs = cols[data.column.index] || cols[data.column.dataKey];
-          if (cs && cs.halign) data.cell.styles.halign = cs.halign;
+          const raw = data.cell.raw;
+          const proprio = raw && typeof raw === "object" && raw.styles && raw.styles.halign;
+          if (cs && cs.halign && !proprio) data.cell.styles.halign = cs.halign;
         }
         if (typeof doUsuario === "function") doUsuario(data);
       };
@@ -4776,7 +4778,7 @@ const PrestacaoContasApp = {
           this.pdfTextoSeguro(r.historico),
           brl(r.valor)
         ]),
-        foot: [["Total do período", "", "", "", "", brl(cx.entrada)]],
+        foot: [[{ content: "Total do período", colSpan: 5, styles: { halign: "left" } }, brl(cx.entrada)]],
         columnStyles: {
           0: { halign: "center", cellWidth: 20 },
           1: { halign: "left", cellWidth: 68 },
@@ -4809,7 +4811,7 @@ const PrestacaoContasApp = {
           brl(r.valor)
         ])
         : [["-", "Nenhuma saída lançada neste recorte.", "-", "-", "-", "0,00"]],
-      foot: [["Total das despesas", "", "", "", cx.despesasDet.length > LIM_DESP ? `${LIM_DESP} maiores de ${cx.despesasDet.length}` : "", brl(cx.saida)]],
+      foot: [[{ content: "Total das despesas", colSpan: 4, styles: { halign: "left" } }, cx.despesasDet.length > LIM_DESP ? `${LIM_DESP} maiores de ${cx.despesasDet.length}` : "", brl(cx.saida)]],
       columnStyles: {
         0: { halign: "center", cellWidth: 20 },
         1: { halign: "left", cellWidth: 72 },
