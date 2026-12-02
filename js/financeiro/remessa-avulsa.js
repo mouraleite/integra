@@ -411,7 +411,18 @@ const RemessaAvulsaApp = {
     } else if (this.state.pulado === "primeiro-dia-util" && !this.state.analisou) {
       box.innerHTML = `<span class="remav-tag"><i data-lucide="calendar" style="width:13px;height:13px;"></i> Hoje é o primeiro dia útil do mês: é o dia da remessa mensal, então o batimento das 7h não roda. Analisar lê o Sienge se precisar.</span>`;
     } else if (this.state.origem === "7h" && this.state.batimentoEm) {
-      box.innerHTML = `<span class="remav-tag"><i data-lucide="clock" style="width:13px;height:13px;"></i> Batimento das 7h · ${this.esc(this.state.batimentoEm)}. Analisar lê o Sienge de novo.</span>`;
+      // Conferência com o Sienge (lista das 7h x agora): o que já foi pago, os boletos gerados e as novas.
+      let conf = "";
+      if (this.state.conferindo) conf = " · conferindo com o Sienge agora…";
+      else if (this.state.conferenciaErro) conf = " · não consegui conferir com o Sienge: " + this.state.conferenciaErro;
+      else if (this.state.conferidaEm) {
+        const n = (c) => this.state.linhas.filter((r) => r.conf === c).length;
+        const hora = new Date(this.state.conferidaEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+        conf = " · conferido com o Sienge às " + hora + ": " + n("paga") + " paga(s), " + n("boleto") + " com boleto gerado, "
+          + n("pendente") + " ainda sem boleto, " + n("saiu") + " fora do extrato, " + n("nova") + " nova(s)";
+      }
+      const alerta = !this.state.conferindo && this.state.linhas.some((r) => r.conf === "paga" || r.conf === "saiu");
+      box.innerHTML = `<span class="remav-tag${alerta ? " is-erro" : " is-info"}"><i data-lucide="${this.state.conferindo ? "loader" : "clock"}" style="width:13px;height:13px;"></i> Batimento das 7h · ${this.esc(this.state.batimentoEm)}${this.esc(conf)}.</span>`;
     } else {
       box.innerHTML = "";
     }
@@ -450,7 +461,7 @@ const RemessaAvulsaApp = {
         body.innerHTML = `<tr><td colspan="11" class="remav-vazio">Nenhuma parcela elegível nesse período.</td></tr>`;
       } else {
         body.innerHTML = rows.map((r) => `<tr>
-          <td class="is-center">${this.enviado(r) || this.vencida(r) ? "" : `<input type="checkbox" ${this.state.sel.has(this.chave(r)) ? "checked" : ""} onchange="RemessaAvulsaApp.marcar('${this.esc(this.chave(r))}', this.checked)">`}</td>
+          <td class="is-center">${this.enviado(r) || this.vencida(r) || this.bloqueadaConferencia(r) ? "" : `<input type="checkbox" ${this.state.sel.has(this.chave(r)) ? "checked" : ""} onchange="RemessaAvulsaApp.marcar('${this.esc(this.chave(r))}', this.checked)">`}</td>
           <td title="${this.esc(r.conta || "")}">${this.esc(r.conta || "—")}</td>
           <td title="${this.esc(r.empresa)}">${this.esc(r.empresa)}</td>
           <td class="is-center">${this.esc(r.cc)}</td>
@@ -458,7 +469,7 @@ const RemessaAvulsaApp = {
           <td class="is-center">${this.esc(r.titulo)}</td>
           <td class="is-center">${this.esc(r.parcela)}</td>
           <td class="is-center">${this.esc(r.clienteId)}</td>
-          <td title="${this.esc(r.cliente)}">${this.esc(r.cliente)}</td>
+          <td title="${this.esc(r.cliente)}">${this.esc(r.cliente)}${this.conferenciaTag(r)}</td>
           <td class="is-center">${this.esc(this.fmtData(r.vencimento))}</td>
           <td class="is-center remav-email-cel">${this.celulaEnvio(r)}</td>
         </tr>`).join("");
@@ -683,12 +694,32 @@ const RemessaAvulsaApp = {
         ? quando.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })
         : this.fmtData(data.date);
       this.render();
+      // 02/12/2026: confere na hora com o Sienge o que mudou desde as 7h (pagas, boletos gerados, novas).
+      this.conferir();
     } catch (e) {}
   },
 
-  async analisar() {
+  /** 02/12/2026: confere a lista do batimento das 7h com o Sienge agora (mesma leitura do Analisar, sem trocar a lista). */
+  conferir() {
+    if (this.state.origem !== "7h" || this.state.conferindo) return Promise.resolve();
+    return this.analisar({ conferir: true });
+  },
+
+  async analisar(opts) {
+    opts = opts || {};
+    const conferir = !!opts.conferir;
     const de = String((document.getElementById("remav-de") || {}).value || this.state.de || "");
     const ate = String((document.getElementById("remav-ate") || {}).value || this.state.ate || "");
+    if (conferir) {
+      this.state.conferindo = true;
+      this.pintarStatus();
+      try { await this._lerParaConferir(de, ate); } catch (e) { this.state.conferenciaErro = (e && e.message) || "Não foi possível conferir com o Sienge."; }
+      this.state.conferindo = false;
+      this.pintarStatus();
+      this.pintarKpis();
+      this.pintarTabela();
+      return;
+    }
     this.state.de = de;
     this.state.ate = ate;
     if (!de || !ate || de > ate) {
@@ -815,6 +846,102 @@ const RemessaAvulsaApp = {
     }
   },
 
+  /**
+   * Lê o Sienge agora e marca cada parcela do batimento das 7h:
+   * pendente (segue sem boleto), boleto (boleto gerado desde as 7h, pode enviar), paga (recebida: não envia),
+   * saiu (não está mais no extrato do mês: renegociada, cancelada ou vencimento mudou) e acrescenta as novas.
+   */
+  async _lerParaConferir(de, ate) {
+    this.state.conferenciaErro = "";
+    const extratoPath = (ini, fim) => "/bulk-data/v1/customer-extract-history?startDueDate=" + encodeURIComponent(ini)
+      + "&endDueDate=" + encodeURIComponent(fim)
+      + "&documentsId=" + encodeURIComponent("CT,TC")
+      + "&includeRemadeInstallments=false&includeCanceledInstallments=false&includeRevokedInstallments=false&includeRenegotiatedDischarge=false";
+    const incomePath = (ini, fim) => "/bulk-data/v1/income?startDate=" + encodeURIComponent(ini) + "&endDate=" + encodeURIComponent(fim) + "&selectionType=D";
+    const condicaoPath = (ini, fim) => incomePath(ini, fim) + "&originsIds=CO";
+    const [extrato, income, condicoes] = await Promise.all([
+      this.bulkPeriodo(extratoPath, de, ate, 0),
+      this.bulkPeriodo(incomePath, de, ate, 0),
+      this.bulkPeriodo(condicaoPath, de, ate, 0)
+    ]);
+    const contas = await this.mapaContas();
+    const situacao = new Map();
+    income.forEach((row) => {
+      const id = String(row && (row.billId || row.receivableBillId || row.billReceivableId) || "");
+      if (!id) return;
+      if (!situacao.has(id)) situacao.set(id, new Set());
+      situacao.get(id).add(String(row.defaulterSituation || ""));
+    });
+    const termos = new Map();
+    condicoes.forEach((row) => {
+      const titulo = String(row && (row.billId || row.receivableBillId) || "");
+      const parcela = String(row && (row.installmentId != null ? row.installmentId : row.installmentNumber) || "");
+      if (!titulo || !parcela) return;
+      const chave = titulo + "|" + parcela;
+      if (!termos.has(chave)) termos.set(chave, []);
+      termos.get(chave).push(this.termoDaLinha(row));
+    });
+    const estado = new Map();
+    const novas = [];
+    extrato.forEach((item) => {
+      this.titulosDoExtrato(item).forEach((bill) => {
+        const titulo = String(bill.billReceivableId || bill.receivableBillId || "");
+        if (!titulo) return;
+        const empresaObj = this.obj(bill.company) || this.obj(item.company);
+        const ccObj = this.obj(bill.costCenter) || this.obj(item.costCenter);
+        const cliObj = this.obj(bill.customer) || this.obj(item.customer);
+        (bill.installments || []).forEach((inst) => {
+          if (!inst) return;
+          const parcela = String(inst.id != null ? inst.id : (inst.installmentId != null ? inst.installmentId : ""));
+          if (!parcela) return;
+          const chave = titulo + "|" + parcela;
+          const pago = !this.semRecebimento(inst);
+          const comBoleto = !this.boletoNaoGerado(inst);
+          estado.set(chave, pago ? "paga" : (comBoleto ? "boleto" : "pendente"));
+          if (pago || comBoleto) return;
+          const venc = String(inst.dueDate || inst.originalDueDate || "").slice(0, 10);
+          if (!venc || venc < de || venc > ate) return;
+          let normal = false;
+          (situacao.get(titulo) || new Set()).forEach((s) => { if (this.situacaoNormal(s)) normal = true; });
+          if (!normal) return;
+          if (!(termos.get(chave) || []).some((t) => this.condicaoElegivel(t.id, t.descricao))) return;
+          const empresaId = String((empresaObj && (empresaObj.id || empresaObj.companyId)) || bill.companyId || item.companyId || "");
+          const ccId = String((ccObj && (ccObj.id || ccObj.costCenterId)) || bill.costCenterId || item.costCenterId || "");
+          novas.push({
+            conta: contas[ccId] || "", empresaId, empresa: this.nomeEmpresa(empresaId, empresaObj && empresaObj.name),
+            cc: ccId, empreendimento: this.nomeCc(ccId, ccObj && ccObj.name), titulo, parcela,
+            clienteId: String((cliObj && cliObj.id) || bill.clientId || bill.customerId || ""),
+            cliente: String((cliObj && (cliObj.name || cliObj.tradeName)) || bill.clientName || "").toUpperCase(),
+            unidade: this.unidadesDe(bill, item), vencimento: venc, conf: "nova"
+          });
+        });
+      });
+    });
+    const atuais = new Set();
+    this.state.linhas.forEach((r) => {
+      const k = String(r.titulo) + "|" + String(r.parcela);
+      atuais.add(k);
+      r.conf = estado.get(k) || "saiu";
+    });
+    const fin = await this.financiamentosAbertos();
+    const acrescentar = this.semFinanciamento(novas.filter((r) => !atuais.has(String(r.titulo) + "|" + String(r.parcela))), fin);
+    this.state.linhas = this.state.linhas.concat(acrescentar);
+    this.state.conferidaEm = Date.now();
+  },
+
+  /** Etiqueta da conferência com o Sienge (lista do batimento das 7h). */
+  conferenciaTag(r) {
+    const t = {
+      pendente: ["Sem boleto", "#475569", "#f1f5f9", "Continua sem boleto no Sienge: gere o boleto antes de enviar."],
+      boleto: ["Boleto gerado", "#166534", "#dcfce7", "Boleto gerado no Sienge depois das 7h: pode enviar."],
+      paga: ["Paga", "#991b1b", "#fee2e2", "Parcela recebida depois das 7h: não envie boleto."],
+      saiu: ["Fora do extrato", "#92400e", "#fef3c7", "Não está mais no extrato do mês (renegociada, cancelada ou vencimento mudou): não envie."],
+      nova: ["Nova", "#1d4ed8", "#dbeafe", "Entrou na lista depois do batimento das 7h."]
+    }[r && r.conf];
+    if (!t) return "";
+    return `<span title="${this.esc(t[3])}" style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:0.62rem;font-weight:800;color:${t[1]};background:${t[2]};white-space:nowrap;">${t[0]}</span>`;
+  },
+
   /* ---------- Envio do boleto por e-mail ----------
      O back office gera o boleto avulso no Sienge; aqui o Integra busca a 2ª via (PDF) e manda para o e-mail do
      cliente pela caixa configurada, com o texto da aba Configurações. Envios ficam em remessa_avulsa_envios. */
@@ -849,6 +976,9 @@ const RemessaAvulsaApp = {
   celulaEnvio(r) {
     const e = this.state.envios[this.chave(r)];
     const k = this.esc(this.chave(r));
+    if (!(e && e.status === "enviado") && this.bloqueadaConferencia(r)) {
+      return `<span class="remav-env is-vencido" title="${r.conf === "paga" ? "Parcela recebida depois do batimento das 7h: não envie boleto." : "Não está mais no extrato do mês (renegociada, cancelada ou vencimento mudou)."}">${r.conf === "paga" ? "Paga · não enviar" : "Fora do extrato"}</span>`;
+    }
     if (e && e.status === "enviado") {
       const quando = e.em ? new Date(e.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "";
       return `<span class="remav-env is-ok" title="Enviado para ${this.esc(e.para || "")}${e.por ? " por " + this.esc(e.por) : ""}">Enviado ${this.esc(quando)}</span>
@@ -922,8 +1052,26 @@ const RemessaAvulsaApp = {
     await this.enviar(rows, false);
   },
 
+  /** Paga ou fora do extrato na conferência com o Sienge: não envia boleto. */
+  bloqueadaConferencia(r) {
+    return !!(r && (r.conf === "paga" || r.conf === "saiu"));
+  },
+
   async enviar(rows, reenviar) {
     if (this.state.enviando) return;
+    // Lista do batimento das 7h: confere com o Sienge antes (de novo se a última conferência tem mais de 30 min).
+    if (this.state.origem === "7h" && (!this.state.conferidaEm || Date.now() - this.state.conferidaEm > 30 * 60000)) {
+      await this.conferir();
+      const chaves = new Set((rows || []).map((r) => this.chave(r)));
+      rows = this.state.linhas.filter((r) => chaves.has(this.chave(r)));
+    }
+    const bloqueadas = (rows || []).filter((r) => this.bloqueadaConferencia(r));
+    if (bloqueadas.length) {
+      alert(bloqueadas.length + " parcela(s) não vão por e-mail: já foram pagas ou saíram do extrato do mês depois do batimento das 7h ("
+        + bloqueadas.map((r) => r.titulo + "/" + r.parcela).join(", ") + ").");
+      rows = rows.filter((r) => !this.bloqueadaConferencia(r));
+      if (!rows.length) return;
+    }
     const vencidas = (rows || []).filter((r) => this.vencida(r));
     if (vencidas.length) {
       alert("Parcela com vencimento já passado não pode ter o boleto enviado por e-mail. Contate o cliente para gerar o boleto em outra data e registre em Ocorrências e Promessas.");
