@@ -14,11 +14,15 @@ const OrionDashOrcamento = {
     { k: "indicadores", t: "Indicadores e Metas", tela: "resumo", modo: "indicadores" },
     { k: "investimentos", t: "Investimentos", tela: "analitico", conteudo: "investimentos", visao: "cc" },
     { k: "recebimento", t: "Recebimento por Grupo", tela: "analitico", conteudo: "receitas", visao: "grupo" },
-    { k: "lotes", t: "Receita de Lotes", tela: "analitico", conteudo: "lotes", visao: "cc" }
+    { k: "lotes", t: "Receita de Lotes", tela: "analitico", conteudo: "lotes", visao: "cc" },
+    // 02/12/2026: o Acompanhamento de orçamento por Área (grupos 04 e 05) saiu do menu e virou aba do Dashboard,
+    // com os filtros dele e a mesma permissão de antes (Análise de orçamento)
+    { k: "area", t: "Acompanhamento por Área", tela: "area" }
   ],
   TELAS: {
     resumo: { tab: "orion-resumo", titulo: "Dashboard de orçamento (Órion)", perm: "sub_orion_geral_resumo_orcamento_acessar", app: () => window.OrionResumoApp },
-    analitico: { tab: "orion-analitico", titulo: "Dashboard de orçamento (Órion)", perm: "sub_orion_geral_analitico_gastos_acessar", app: () => window.OrionAnaliticoApp }
+    analitico: { tab: "orion-analitico", titulo: "Dashboard de orçamento (Órion)", perm: "sub_orion_geral_analitico_gastos_acessar", app: () => window.OrionAnaliticoApp },
+    area: { tab: "orion-analise-area", titulo: "Dashboard de orçamento (Órion)", perm: "sub_orion_geral_analise_orcamento_acessar", app: () => window.OrionAnaliseAreaApp }
   },
 
   pode(tela) {
@@ -27,6 +31,7 @@ const OrionDashOrcamento = {
   },
   /** Qual das 9 opções a tela está mostrando agora (pelo recorte em uso). */
   atual(tela) {
+    if (tela === "area") return "area";
     if (tela === "resumo") { const m = (window.OrionResumoApp && OrionResumoApp.modoDash) || "resumo"; return m === "geracao" ? "geracao" : m === "indicadores" ? "indicadores" : "resumo"; }
     const A = window.OrionAnaliticoApp || {};
     const it = this.ITENS.find((x) => x.tela === "analitico" && x.conteudo === A.conteudo && x.visao === A.visao);
@@ -38,6 +43,7 @@ const OrionDashOrcamento = {
     const T = this.TELAS[it.tela], app = T.app();
     if (!app) return;
     if (it.tela === "resumo") app.modoDash = it.modo;
+    else if (it.tela === "area") { /* tela própria: só abre */ }
     else {
       const C = window.OrionOrcamentoCalc;
       const tipo = (c) => { const r = C && C.RECORTES && C.RECORTES[c]; return r ? r.tipo : c === "receitas" ? "RECEITAS" : "DESPESAS"; };
@@ -51,6 +57,7 @@ const OrionDashOrcamento = {
     window.scrollTo(0, 0);
   },
   barra(tela) {
+    this.ligar();
     const at = this.atual(tela);
     const itens = this.ITENS.filter((x) => this.pode(x.tela));
     return `<div class="odo-barra"><div class="odo-tit">Dashboard de orçamento</div><div class="odo-pills">${itens.map((x) => `<button type="button" class="odo-pill ${x.k === at ? "on" : ""}" onclick="OrionDashOrcamento.ir('${x.k}')">${x.t}</button>`).join("")}</div></div>`;
