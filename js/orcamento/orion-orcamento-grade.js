@@ -387,10 +387,87 @@ Object.assign(window.OrionOrcamentosApp, {
           }
           this.estoqueVendas[cc] = n;
           (this.unidadesVendas = this.unidadesVendas || {})[cc] = tot;
-        } catch (err) { this.estoqueVendas[cc] = "erro"; }
+        } catch (err) {
+          // 400/404: o empreendimento ainda não existe no Sienge (lançamento futuro) — sem unidades, não é conferido
+          const stt = Number(err && err.status);
+          if (stt === 400 || stt === 404) { this.estoqueVendas[cc] = 0; (this.unidadesVendas = this.unidadesVendas || {})[cc] = 0; }
+          else this.estoqueVendas[cc] = "erro";
+        }
       }
     }));
     if (this.edicao && ["kardex", "vendas", undefined].indexOf(this.edicao.abaVendas) >= 0) this.render();
+  },
+  /**
+   * Preenche o orçamento de distratos (unidades) a partir da planilha "Previsão distratos" da Controladoria: na aba da tabela
+   * dinâmica, a linha de cabeçalho com os meses do ano do orçamento (datas) e as linhas "código - empreendimento" com as
+   * unidades previstas. Cada empreendimento fica com uma linha de distrato "sem plano" (unidades negativas, como no Órion),
+   * valorizada pelo ticket médio das vendas orçadas do mesmo empreendimento no mês (sem venda no mês: a média do ano).
+   * Meses travados não mudam. Nada é gravado até clicar em Salvar.
+   */
+  async importarDistratos(input) {
+    const e = this.edicao, f = input && input.files && input.files[0];
+    if (input) input.value = "";
+    if (!e || !f || !e.grade) return;
+    const C = this.C(), ano = Number(this.aberto && this.aberto.cab && this.aberto.cab.ano);
+    const trav = this.mesesTravados(this.aberto.cab);
+    try {
+      if (typeof XLSX === "undefined") throw new Error("O leitor de Excel não carregou. Recarregue a página.");
+      const wb = XLSX.read(await f.arrayBuffer(), { type: "array", cellDates: true });
+      const mesDe = (v) => {
+        if (v instanceof Date && !isNaN(v)) { const d = new Date(v.getTime() + 12 * 3600 * 1000); return d.getFullYear() === ano ? d.getMonth() : -1; }
+        if (typeof v === "number" && v > 20000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 86400 * 1000) + 12 * 3600 * 1000); return d.getUTCFullYear() === ano ? d.getUTCMonth() : -1; }
+        return -1;
+      };
+      let achou = null;
+      wb.SheetNames.forEach((nome) => {
+        if (achou) return;
+        const m = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, raw: true, defval: null });
+        for (let r = 0; r < m.length && !achou; r++) {
+          const cols = {};
+          (m[r] || []).forEach((v, c) => { const mm = mesDe(v); if (mm >= 0 && cols[mm] == null) cols[mm] = c; });
+          if (Object.keys(cols).length >= 6) achou = { m, r, cols, aba: nome };
+        }
+      });
+      if (!achou) throw new Error(`Não achei na planilha a linha com os meses de ${ano} (datas) da previsão de distratos.`);
+      const prev = new Map();
+      for (let r = achou.r + 1; r < achou.m.length; r++) {
+        const row = achou.m[r] || [];
+        let cc = "", nome = "";
+        for (let c = 0; c < 4 && !cc; c++) { const x = /^\s*(\d{4,6})\s*-\s*(.+?)\s*$/.exec(String(row[c] == null ? "" : row[c])); if (x) { cc = x[1]; nome = x[2]; } }
+        if (!cc) continue;
+        const un = new Array(12).fill(0);
+        Object.entries(achou.cols).forEach(([mm, c]) => { const v = Number(row[c]); if (v > 0) un[Number(mm)] = Math.round(v); });
+        if (un.some(Boolean)) prev.set(cc, { nome, un });
+      }
+      if (!prev.size) throw new Error(`A planilha não tem distratos previstos para ${ano}.`);
+      const semTicket = [];
+      let totUn = 0, totVgv = 0;
+      prev.forEach((p, cc) => {
+        const vendas = e.grade.filter((l) => String(l.cc) === cc && !l.distrato);
+        const tkMes = (m) => { let u = 0, v = 0; vendas.forEach((l) => { const n = Math.abs(Number(l.meses[m].vendas) || 0); u += n; v += n * (Number(l.meses[m].ticket) || 0); }); return u ? v / u : 0; };
+        let ua = 0, va = 0; for (let m = 0; m < 12; m++) vendas.forEach((l) => { const n = Math.abs(Number(l.meses[m].vendas) || 0); ua += n; va += n * (Number(l.meses[m].ticket) || 0); });
+        const tkAno = ua ? va / ua : 0;
+        let l = e.grade.find((x) => String(x.cc) === cc && x.distrato && !x.plano_venda);
+        if (!l) {
+          const cad = this.cadDep || {};
+          l = { cc, cc_nome: (cad.nomesCc || {})[cc] || (vendas[0] && vendas[0].cc_nome) || p.nome, plano_venda: "", distrato: true, obs: "Distrato", origem: "previsao_distratos", meses: Array.from({ length: 12 }, () => ({ vendas: 0, ticket: 0 })) };
+          e.grade.push(l);
+        }
+        if (!tkAno) semTicket.push(`${cc} ${p.nome}`);
+        for (let m = 0; m < 12; m++) {
+          if (trav.indexOf(m + 1) >= 0) continue;
+          const n = p.un[m], t = Math.round(tkMes(m) || tkAno);
+          l.meses[m] = { vendas: n ? -n : 0, ticket: n ? t : 0 };
+          totUn += n; totVgv += (n * t) / 100;
+        }
+      });
+      e.abaVendas = "distratos";
+      e.erros = [];
+      e.aviso = `Distratos de ${ano} preenchidos pela planilha "${f.name}" (aba ${achou.aba}): ${prev.size} empreendimento(s), ${totUn} unidade(s), VGV distratado ${C.fmtReais(Math.round(totVgv * 100), true)}.`
+        + (semTicket.length ? ` Sem venda orçada para tirar o ticket médio (VGV zero): ${semTicket.join("; ")} — informe o ticket na linha.` : "")
+        + " Confira e clique em Salvar para gravar (nada foi gravado ainda).";
+      this.render();
+    } catch (err) { e.erros = ["Não consegui ler a previsão de distratos: " + (err.message || err)]; this.render(); }
   },
   /** Kardex por empreendimento: estoque inicial, vendas e distratos orçados (unidades), vendas líquidas, estoque final e VSO. */
   kardexVendas(casa) {
@@ -478,7 +555,7 @@ Object.assign(window.OrionOrcamentosApp, {
         const n = (v, cls) => `<td class="is-right" style="${cls || ""}">${v == null ? "" : v.toLocaleString("pt-BR")}</td>`;
         const tot = (a) => a.reduce((s2, v) => s2 + v, 0);
         kx.forEach((p) => {
-          const st = p.erro ? `<span style="color:#b45309">não consegui ler as unidades no Sienge</span>` : p.carregando ? `<span style="color:#64748b">lendo o estoque no Sienge…</span>` : p.semUnidades ? `<span style="color:#b45309">sem unidades cadastradas no Sienge: estoque não conferido</span>` : `estoque disponível hoje no Sienge: <b>${p.e0}</b>`;
+          const st = p.erro ? `<span style="color:#b45309">não consegui ler as unidades no Sienge</span>` : p.carregando ? `<span style="color:#64748b">lendo o estoque no Sienge…</span>` : p.semUnidades ? `<span style="color:#b45309">sem unidades cadastradas no Sienge (ou empreendimento ainda não criado lá): estoque não conferido</span>` : `estoque disponível hoje no Sienge: <b>${p.e0}</b>`;
           corpo += `<tr class="og-grupo"><td>${this.esc(p.cc)} ${this.esc(p.nome)} <span style="font-weight:500;font-size:0.7rem;margin-left:6px">${st}</span></td>${MES.map(() => "<td></td>").join("")}<td></td></tr>
             <tr><td style="padding-left:18px">Estoque inicial</td>${p.ini.map((v) => n(v, "color:#475569")).join("")}${n(p.ini[0], "color:#475569")}</tr>
             <tr><td style="padding-left:18px">Orçamento de vendas (un.)</td>${p.v.map((v) => n(v || null)).join("")}${n(tot(p.v))}</tr>
@@ -524,6 +601,7 @@ Object.assign(window.OrionOrcamentosApp, {
         <div><label class="ml-emp-filter-label">Plano de venda</label><select id="oo-nv-plano" class="idx-select" style="min-width:220px"><option value="">(sem plano)</option>${opcoes}</select></div>
         <label style="display:flex;gap:6px;align-items:center;height:40px;font-size:0.8rem"><input type="checkbox" id="oo-nv-dist" ${aba === "distratos" ? "checked" : ""}> distrato</label>
         <button type="button" class="btn btn-secondary" onclick="OrionOrcamentosApp.incluirVenda()">Incluir linha</button>
+        ${aba === "distratos" ? `<label class="btn btn-secondary" style="display:inline-flex;align-items:center;height:40px;cursor:pointer" title="Planilha da Controladoria com as unidades de distrato previstas por empreendimento e mês">Preencher pela previsão de distratos<input type="file" accept=".xlsx,.xls,.xlsm" style="display:none" onchange="OrionOrcamentosApp.importarDistratos(this)"></label>` : ""}
         <button type="button" class="btn ${e.excel ? "btn-primary" : "btn-secondary"}" onclick="OrionOrcamentosApp.excelAlternar()">Excel</button>
         <div style="margin-left:auto;display:flex;gap:8px">
           <button type="button" class="btn btn-secondary" onclick="OrionOrcamentosApp.cancelarEdicao()">Cancelar</button>
