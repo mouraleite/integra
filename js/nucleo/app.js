@@ -22232,6 +22232,46 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
       if (info && info.texto) construcao = info.texto;
     }
   } catch (e) {}
+  // 02/12/2026: fotos da construção (até 6), a proposta simulada e as renegociações anteriores vão no pedido,
+  // para o gestor decidir sem abrir a ficha.
+  let fotos = [];
+  try {
+    const sig = typeof window.filaLookupSignals === "function"
+      ? window.filaLookupSignals({ customerId: customerId, saleId: sale.receivableBillId || sale.id, costCenterId: sale.costCenterId || sale.enterpriseId, unitName: sale.unitName })
+      : null;
+    const docs = sig ? [sig.construction, sig.vazio, sig.pending].filter(Boolean) : [];
+    docs.forEach((d) => {
+      const lista = typeof window.relFotoEntries === "function" ? window.relFotoEntries(d) : [];
+      (lista || []).forEach((f) => { if (fotos.length < 6 && f && f.url) fotos.push({ url: f.url, label: f.label || "" }); });
+      const unica = typeof window.filaDocPhoto === "function" ? window.filaDocPhoto(d) : "";
+      if (unica && fotos.length < 6 && !fotos.some((f) => f.url === unica)) fotos.push({ url: unica, label: "" });
+    });
+  } catch (e) {}
+  const r = (window.AppState && AppState.currentRenegResult) || null;
+  const proposta = r ? {
+    cenario: r.cenario || modalidade,
+    sinal: Number(r.sinalValue) || 0,
+    sinalData: r.sinalDueStr || "",
+    totalRenegociar: Number(r.grossDebt) || 0,
+    parcelas: Number(r.instQty) || 0,
+    valorParcela: Number(r.installmentValue) || 0,
+    totalAcordo: Number(r.totalAcordo) || 0,
+    primeiraData: r.firstDueDate || "",
+    somadas: Array.isArray(r.somadas) ? r.somadas.slice(0, 12) : []
+  } : null;
+  const historico = [];
+  try {
+    const mapa = window._renegPropostasMap;
+    if (mapa && typeof mapa.forEach === "function") {
+      mapa.forEach((pp) => {
+        if (!pp || String(pp.customerId) !== String(customerId)) return;
+        historico.push({
+          data: String(pp.createdAt || "").slice(0, 10), titulo: pp.saleId || "", cenario: pp.cenario || "",
+          status: pp.status || "", parcelas: Number(pp.instQty) || 0, valorParcela: Number(pp.installmentValue) || 0, sinal: Number(pp.sinalValue) || 0
+        });
+      });
+    }
+  } catch (e) {}
   const user = (window.AppState && AppState.currentUser) || {};
   const nomes = { diluir: "Acordo interno - diluir", somar: "Acordo interno - somar", deslocar: "Acordo interno - deslocar", cartao: "Cartão de crédito" };
   return {
@@ -22258,6 +22298,9 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
     aVencerQtd: sit.qtdAVencer,
     aVencerValor: sit.valorAVencer,
     justificativa: justificativa,
+    fotos: fotos,
+    proposta: proposta,
+    historicoReneg: historico,
     operador: user.name || user.email || "",
     operadorEmail: String(user.email || "").toLowerCase(),
     // 02/12/2026: o pedido vai para o gestor imediato do cadastro de quem pediu (Configurações > Usuários).
@@ -22304,26 +22347,109 @@ window.pintarPedidosLiberacaoReneg = function() {
   if (!painel || painel.hidden) return;
   if (!admin) { painel.hidden = true; return; }
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // 02/12/2026: janela larga com a situação de hoje, a proposta simulada, as renegociações anteriores,
+  // as fotos da construção e o extrato.
+  const dataBr = (iso) => { const s = String(iso || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.split("-").reverse().join("/") : (s || "—"); };
+  const nomesMod = { diluir: "diluir", somar: "somar", deslocar: "deslocar", cartao: "cartão" };
+  const tab = (linhas) => `<table class="cc-table" style="font-size:0.78rem;"><colgroup><col style="width:46%"><col></colgroup><tbody>${linhas.map((l) => `<tr><td>${l[0]}</td><td class="is-right" style="white-space:normal;"><b>${l[1]}</b></td></tr>`).join("")}</tbody></table>`;
   const cards = pendentes.map((p) => {
-    const contratos = (p.contratos || []).map((c) => esc((c.titulo || "Contrato") + (c.unidade ? " · " + c.unidade : "") + " · " + (c.situacao || "Em aberto"))).join("<br>");
     const id = String(p.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
-    return `<article class="reneg-pedido-card">
-      <p><strong>${esc(p.cliente || "Cliente")}</strong> · título ${esc(p.titulo || "—")}</p>
-      <p>${esc(p.modalidadeNome || p.modalidade || "")} · pedido de ${esc(p.operador || "operador")}${p.gestorNome || p.gestorEmail ? " · para o gestor " + esc(p.gestorNome || p.gestorEmail) : ""}</p>
-      <p>PMP: ${Number(p.pmp) || 0} dias</p>
-      <p>Contratos (${(p.contratos || []).length || 1}):<br>${contratos || "—"}</p>
-      <p>Já pagou: ${renegDinheiro(p.pago)}${p.pctPago != null ? " (" + (Number(p.pctPago) || 0) + "% do contrato)" : ""} · Saldo devedor: ${renegDinheiro(p.saldoDevedor)}</p>
-      <p>Construção: ${esc(p.construcao || "—")}</p>
-      <p>Acordos já feitos: ${Number(p.acordos) || 0}</p>
-      <p>Pagas: ${Number(p.pagasQtd) || 0} · ${renegDinheiro(p.pagasValor)}<br>Vencidas: ${Number(p.vencidasQtd) || 0} · ${renegDinheiro(p.vencidasValor)}<br>A vencer: ${Number(p.aVencerQtd) || 0} · ${renegDinheiro(p.aVencerValor)}</p>
-      <div class="reneg-pedido-just"><strong>Justificativa</strong><br>${esc(p.justificativa || "")}</div>
-      <div style="display:flex;gap:8px;margin-top:8px;">
-        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
+    const contratos = (p.contratos || []).map((c) => esc((c.titulo || "Contrato") + (c.unidade ? " · " + c.unidade : "") + " · " + (c.situacao || "Em aberto"))).join("<br>");
+    const hoje = tab([
+      ["Já pagou", renegDinheiro(p.pago) + (p.pctPago != null ? " (" + (Number(p.pctPago) || 0) + "%)" : "")],
+      ["Pagas", (Number(p.pagasQtd) || 0) + " parc. · " + renegDinheiro(p.pagasValor)],
+      ["Vencidas", (Number(p.vencidasQtd) || 0) + " parc. · " + renegDinheiro(p.vencidasValor)],
+      ["A vencer", (Number(p.aVencerQtd) || 0) + " parc. · " + renegDinheiro(p.aVencerValor)],
+      ["Saldo devedor", renegDinheiro(p.saldoDevedor)],
+      ["PMP", (Number(p.pmp) || 0) + " dias"],
+      ["Contratos", contratos || "—"]
+    ]);
+    const pr = p.proposta;
+    const somadas = pr && Array.isArray(pr.somadas) && pr.somadas.length
+      ? pr.somadas.map((s) => esc(s.data) + ": " + renegDinheiro(s.original) + " → " + renegDinheiro(s.total)).join("<br>") : "";
+    const proposta = pr ? tab([
+      ["Forma", "Acordo interno - " + esc(nomesMod[pr.cenario] || pr.cenario || p.modalidade)],
+      ["Total a renegociar", renegDinheiro(pr.totalRenegociar)],
+      ["Sinal", renegDinheiro(pr.sinal) + (pr.sinalData ? " até " + dataBr(pr.sinalData) : "")],
+      ["Parcelas do acordo", (pr.parcelas || 0) + "× de " + renegDinheiro(pr.valorParcela)],
+      ["Total do acordo", pr.totalAcordo ? renegDinheiro(pr.totalAcordo) : "—"]
+    ].concat(somadas ? [["Como ficam as parcelas", somadas]] : []))
+      : `<p style="margin:0;color:#64748b;font-size:0.8rem;">A simulação não foi gravada neste pedido (pedido feito antes de 02/12/2026). Abra a ficha para simular.</p>`;
+    const hist = Array.isArray(p.historicoReneg) ? p.historicoReneg : [];
+    const reneg = `<p style="margin:0 0 6px;font-size:0.8rem;"><b>${Number(p.acordos) || 0}</b> acordo(s) no contrato (Sienge).</p>`
+      + (hist.length ? `<table class="cc-table" style="font-size:0.74rem;"><thead><tr><th>Data</th><th>Título</th><th>Forma</th><th class="is-right">Acordo</th><th>Situação</th></tr></thead><tbody>${hist.map((h) => `<tr><td>${dataBr(h.data)}</td><td>${esc(h.titulo)}</td><td>${esc(nomesMod[h.cenario] || h.cenario)}</td><td class="is-right">${h.parcelas}× ${renegDinheiro(h.valorParcela)}</td><td>${esc(h.status)}</td></tr>`).join("")}</tbody></table>`
+        : `<p style="margin:0;color:#64748b;font-size:0.78rem;">Nenhuma proposta de acordo anterior no Integra.</p>`);
+    const fotos = Array.isArray(p.fotos) && p.fotos.length
+      ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">${p.fotos.map((f) => `<a href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(f.label || "Foto")}"><img src="${esc(f.url)}" alt="${esc(f.label || "Foto")}" loading="lazy" style="width:120px;height:90px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;"></a>`).join("")}</div>`
+      : `<p style="margin:6px 0 0;color:#64748b;font-size:0.78rem;">Sem fotos registradas.</p>`;
+    const sec = (t, html) => `<section style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;background:#fff;min-width:0;"><h4 style="margin:0 0 8px;font-size:0.78rem;text-transform:uppercase;letter-spacing:.03em;color:#105436;">${t}</h4>${html}</section>`;
+    return `<article style="border:1px solid #cfe0d6;border-radius:12px;padding:14px;background:#f8fbf9;margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;margin-bottom:10px;">
+        <div>
+          <div style="font-size:1rem;font-weight:800;color:#105436;">${esc(p.cliente || "Cliente")} · título ${esc(p.titulo || "—")}</div>
+          <div style="font-size:0.82rem;color:#475569;margin-top:2px;">${esc(p.modalidadeNome || p.modalidade || "")} · pedido de ${esc(p.operador || "operador")}${p.criadoEm ? " em " + new Date(p.criadoEm).toLocaleString("pt-BR") : ""}${p.gestorNome || p.gestorEmail ? " · gestor " + esc(p.gestorNome || p.gestorEmail) : ""}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline" onclick="window.extratoPedidoLiberacao('${id}', this)"><i data-lucide="file-text" style="width:14px;height:14px;"></i> Visualizar Extrato</button>
+          <button type="button" class="btn btn-outline" onclick="window.fichaPedidoLiberacao('${id}')"><i data-lucide="user" style="width:14px;height:14px;"></i> Abrir ficha</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
+        ${sec("Como está hoje", hoje)}
+        ${sec("Como fica a proposta", proposta)}
+        ${sec("Renegociações anteriores", reneg)}
+        ${sec("Construção", `<div style="font-size:0.8rem;">${esc(p.construcao || "—")}</div>${fotos}`)}
+      </div>
+      <div style="margin-top:12px;background:#fff;border-left:4px solid #105436;border-radius:6px;padding:10px 12px;font-size:0.84rem;line-height:1.45;white-space:pre-wrap;"><b>Justificativa</b><br>${esc(p.justificativa || "")}</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
         <button type="button" class="btn btn-cancel" onclick="window.decidirLiberacaoReneg('${id}','recusada')">Recusar</button>
+        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
       </div>
     </article>`;
   }).join("");
-  painel.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;"><strong>Pedidos de liberação</strong><button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-pedido-painel').hidden=true">Fechar</button></div>${cards || "<p>Nenhum pedido pendente.</p>"}`;
+  painel.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;border-radius:14px;width:min(1180px,100%);max-height:92vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.25);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid #e2e8f0;">
+        <strong style="font-size:1.05rem;color:#105436;">Pedidos de liberação de acordo (${pendentes.length})</strong>
+        <button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-pedido-painel').hidden=true">Fechar</button>
+      </div>
+      <div style="overflow:auto;padding:14px 18px;">${cards || "<p>Nenhum pedido pendente.</p>"}</div>
+    </div>`;
+  if (window.lucide) lucide.createIcons();
+};
+
+window.extratoPedidoLiberacao = async function(id, btn) {
+  const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
+  if (!p || !window.SiengeApiService || typeof SiengeApiService.getCustomerFinancialStatementsPdf !== "function") return;
+  const janela = window.open("", "_blank");
+  const rot = btn ? btn.innerHTML : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Gerando extrato…"; }
+  try {
+    const res = await SiengeApiService.getCustomerFinancialStatementsPdf(p.customerId, p.titulo);
+    let url = null;
+    if (res && res.results && res.results.length) url = res.results[0].urlReport || res.results[0].value;
+    else if (Array.isArray(res) && res.length) url = res[0].urlReport || res[0].value || (typeof res[0] === "string" ? res[0] : null);
+    else if (res && (res.urlReport || res.value)) url = res.urlReport || res.value;
+    else if (typeof res === "string" && res.startsWith("http")) url = res;
+    if (!url) { if (janela) janela.close(); alert("Extrato em PDF não disponível para este título."); return; }
+    const nome = typeof window.buildFichaPdfFilename === "function"
+      ? window.buildFichaPdfFilename("Extrato", { contrato: p.unidade || "", titulo: p.titulo, nome: p.cliente || "Cliente" })
+      : "Extrato " + p.titulo + ".pdf";
+    if (typeof window.openNamedSiengePdf === "function") window.openNamedSiengePdf(url, nome, janela);
+    else if (janela) janela.location.href = url;
+  } catch (e) {
+    if (janela) janela.close();
+    alert("Ocorreu um erro ao gerar o extrato.");
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = rot; }
+  }
+};
+
+window.fichaPedidoLiberacao = function(id) {
+  const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
+  if (!p || typeof window.viewCustomerCard !== "function") return;
+  const painel = document.getElementById("reneg-pedido-painel");
+  if (painel) painel.hidden = true;
+  window.viewCustomerCard(p.customerId, p.titulo);
 };
 
 window.abrirPainelLiberacaoReneg = function() {
