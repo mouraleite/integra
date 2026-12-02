@@ -173,23 +173,9 @@ const OrionObrasApp = {
       }
     });
     const estoque = unidades.filter((u) => C.ESTOQUE.indexOf(String(u.commercialStock || "").toUpperCase()) >= 0).map((u) => ({ area: Number(u.privateArea) || 0 }));
-    // 2. realizado (caixa e bancos), desde 2016, na empresa do centro (centro sem empresa no cadastro: nas empresas da obra).
-    // A leitura é por empresa e por ano: a mesma empresa lida para um centro serve para os outros centros e obras na sessão.
-    const empresa = this.empresaDoCc(cc);
-    const empresas = empresa ? [empresa] : [...new Set((ctx.empresas || []).filter(Boolean))];
-    const grupos = {}; ((R && R.grupos()) || []).forEach((g) => { if (g && g.id) grupos[g.id] = C.grupoOrion(g.name || g.nome || ""); });
-    const ant = ctx.anterior || null;
-    const incremental = !ctx.completo && ant && Number(ant.realDesde) === this.ANO_SIENGE && Array.isArray(ant.real) && String((ant.empresas || []).slice().sort()) === String(empresas.slice().sort());
-    const anoLer = incremental ? Math.max(this.ANO_SIENGE, ay - 1) : this.ANO_SIENGE;
-    const real = incremental ? ant.real.filter((r) => String(r.mes || "") < `${anoLer}-01`) : [];
-    if (empresas.length) for (let a = anoLer; a <= ay; a++) {
-      aviso(`Centro ${cc}: realizado de ${a} (caixa e bancos)…`);
-      const alocs = [];
-      for (const e of empresas) { const l = (await R.buscar(a, a === ay ? am : 12, [e])).alocacoes; for (let i = 0; i < l.length; i++) if (l[i].cc === String(cc)) alocs.push(l[i]); }
-      alocs.forEach((x) => { if (x.cc !== String(cc)) return; real.push({ tipo: x.valor > 0 ? "INCOME" : "OUTCOME", categoria: x.nome || x.plano, plano: x.plano || "", grupo: grupos[x.gid] || "", gid: x.gid || null, mes: `${a}-${String(x.mes).padStart(2, "0")}`, valor: Math.abs(x.valor) }); });
-    }
-    // 3. a realizar: contas a receber e a pagar em aberto (vencidas desde 2016 + 15 anos à frente), em faixas de 5 anos
+    // 2. a realizar: contas a receber e a pagar em aberto (vencidas desde 2016 + 15 anos à frente), em faixas de 5 anos
     const previsto = [];
+    let primeiroTitulo = null; // ano do primeiro título (pago ou não) do centro: antes dele não há caixa a ler
     const caminho = (tipo) => (ini, fim) => `/bulk-data/v1/${tipo}?startDate=${ini}&endDate=${fim}&selectionType=D&correctionIndexerId=0&correctionDate=2019-01-01&costCentersId=${encodeURIComponent(cc)}${tipo === "outcome" ? "&withAuthorizations=false&withBankMovements=false" : ""}`;
     for (let a = this.ANO_SIENGE; a <= ay + 14; a += 5) {
       const b = Math.min(a + 4, ay + 14), ini = `${a}-01-01`, fim = `${b}-12-31`;
@@ -200,6 +186,7 @@ const OrionObrasApp = {
         itens.forEach((it) => {
           const due = String(it.dueDate || it.installmentBaseDate || "").slice(0, 10);
           if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return;
+          if (this.fatia(it.receiptsCategories || it.paymentsCategories || it.financialCategories, cc, "")) { const an = Number(due.slice(0, 4)); if (!primeiroTitulo || an < primeiroTitulo) primeiroTitulo = an; }
           const bal = it.balanceAmount, cor = it.correctedBalanceAmount;
           let v = bal != null ? Math.max(Number(bal) || 0, Number(cor) || 0) : tipo === "outcome" ? Math.max(Number(it.openValue) || 0, Number(it.correctedAmount) || 0) || Number(it.originalAmount) || 0 : Number(it.originalAmount) || 0;
           if (!(v > 0)) return;
@@ -209,6 +196,25 @@ const OrionObrasApp = {
           previsto.push({ tipo: tipo === "income" ? "INCOME" : "OUTCOME", categoria: f.nome, plano: String(f.id || "").replace(/\D/g, ""), grupo: gd.nome, gid: gd.gid, mes: due.slice(0, 7), valor: v * f.ratio, vencido: due < hojeIso });
         });
       }
+    }
+    // 3. realizado (caixa e bancos), desde 2016, na empresa do centro (centro sem empresa no cadastro: nas empresas da obra).
+    // A leitura é por empresa e por ano: a mesma empresa lida para um centro serve para os outros centros e obras na sessão.
+    const empresa = this.empresaDoCc(cc);
+    const empresas = empresa ? [empresa] : [...new Set((ctx.empresas || []).filter(Boolean))];
+    const grupos = {}; ((R && R.grupos()) || []).forEach((g) => { if (g && g.id) grupos[g.id] = C.grupoOrion(g.name || g.nome || ""); });
+    const ant = ctx.anterior || null;
+    const incremental = !ctx.completo && ant && Number(ant.realDesde) === this.ANO_SIENGE && Array.isArray(ant.real) && String((ant.empresas || []).slice().sort()) === String(empresas.slice().sort());
+    // sem leitura guardada: começa um ano antes do primeiro título ou da primeira venda do centro (nunca antes de 2016);
+    // centro sem título nem venda lê só o ano passado e o atual. Com leitura guardada: só o ano passado e o atual.
+    const primeiraVenda = vendas.map((v) => Number(v.mes.slice(0, 4))).filter((a) => a > 1990).sort()[0] || null;
+    const inicio = [primeiroTitulo, primeiraVenda].filter(Boolean).sort()[0] || null;
+    const anoLer = incremental ? Math.max(this.ANO_SIENGE, ay - 1) : Math.max(this.ANO_SIENGE, inicio ? Math.min(inicio - 1, ay - 1) : ay - 1);
+    const real = incremental ? ant.real.filter((r) => String(r.mes || "") < `${anoLer}-01`) : [];
+    if (empresas.length) for (let a = anoLer; a <= ay; a++) {
+      aviso(`Centro ${cc}: realizado de ${a} (caixa e bancos)…`);
+      const alocs = [];
+      for (const e of empresas) { const l = (await R.buscar(a, a === ay ? am : 12, [e])).alocacoes; for (let i = 0; i < l.length; i++) if (l[i].cc === String(cc)) alocs.push(l[i]); }
+      alocs.forEach((x) => { if (x.cc !== String(cc)) return; real.push({ tipo: x.valor > 0 ? "INCOME" : "OUTCOME", categoria: x.nome || x.plano, plano: x.plano || "", grupo: grupos[x.gid] || "", gid: x.gid || null, mes: `${a}-${String(x.mes).padStart(2, "0")}`, valor: Math.abs(x.valor) }); });
     }
     const areaTotal = unidades.reduce((s2, u) => s2 + (Number(u.privateArea) || 0), 0);
     return { vendas, unidades: { total: unidades.length, estoque, area_total: areaTotal }, real: this.somar(real), previsto: this.somar(previsto.map(({ vencido, ...r }) => r)), lidoEm: new Date().toISOString(), empresa,
