@@ -510,6 +510,21 @@ const PrestacaoContasApp = {
       if (val) localStorage.setItem(this.dataRepasseKey(), val);
       else localStorage.removeItem(this.dataRepasseKey());
     } catch (e) {}
+    // Guarda também no banco do Integra, para quem gerar a prestação em outro computador.
+    if (this.partnershipId) {
+      this.gravarRegistroTitulos({ dataRepasse: val }).catch((e) => console.warn("[Prestação de Contas] Data do repasse:", e));
+    }
+  },
+
+  /** Ao carregar: traz a data do repasse gravada no banco (quando houver). */
+  async lerDataRepasseBanco() {
+    if (!this.partnershipId) return;
+    const reg = await this.lerRegistroTitulos();
+    if (reg && reg.dataRepasse) {
+      try { localStorage.setItem(this.dataRepasseKey(), reg.dataRepasse); } catch (e) {}
+      const campo = document.getElementById("pc-repasse");
+      if (campo) campo.value = reg.dataRepasse;
+    }
   },
 
   esc(s) {
@@ -1379,6 +1394,11 @@ const PrestacaoContasApp = {
       } catch (e) {
         console.warn("[Prestação de Contas] Retenção de saldo:", e);
       }
+      try {
+        await this.lerDataRepasseBanco();
+      } catch (e) {
+        console.warn("[Prestação de Contas] Data do repasse no banco:", e);
+      }
       await saldoP;
     } catch (err) {
       if (gen !== this.dashGen) return;
@@ -1505,6 +1525,9 @@ const PrestacaoContasApp = {
             <button type="button" id="pcx-pdf-btn" class="btn btn-primary" onclick="PrestacaoContasApp.exportar()" ${this.loading ? "disabled" : ""} title="Gerar relatório executivo da prestação em PDF">
               <i data-lucide="download" style="width:14px;height:14px;"></i> PDF
             </button>
+            ${this.podeGerarTitulos() && this.partnershipId ? `<button type="button" class="btn btn-primary" onclick="PrestacaoContasApp.abrirTitulos()" ${this.loading ? "disabled" : ""} title="Criar no Sienge os títulos a pagar do valor a distribuir de cada sócio">
+              <i data-lucide="file-plus-2" style="width:14px;height:14px;"></i> Títulos
+            </button>` : ""}
             <button type="button" class="btn btn-cancel pcx-limpar" onclick="PrestacaoContasApp.limpar()" ${this.loading ? "disabled" : ""}>Limpar</button>
             <button type="button" class="btn btn-primary cc-atualizar" onclick="PrestacaoContasApp.load()" ${this.loading ? "disabled" : ""}>
               <i data-lucide="refresh-cw"></i> Carregar
@@ -4437,7 +4460,7 @@ const PrestacaoContasApp = {
     };
   },
 
-  async baixarPdf() {
+  async baixarPdf(opcoes) {
     const J = window.jspdf && window.jspdf.jsPDF;
     if (!J) throw new Error("Gerador de PDF indisponível nesta página. Atualize (Ctrl+F5).");
     if (typeof window.loadSubjudiceIntegra === "function") {
@@ -4618,21 +4641,13 @@ const PrestacaoContasApp = {
     const yCards = y1 + 4.5;
     const qtd = (n, um, varios) => `${(Number(n) || 0).toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
     const ret = d.retencao ? d.retencao.total : 0;
-    // Saldo em conta: o mesmo do quadro 11 (conta da parceria); sem ele, a posição dos bancos do centro de custo.
-    const saldoConta = d.retencao && d.retencao.saldoConta != null ? d.retencao.saldoConta : cx.saldoCcAtual;
-    const ehMista = !!(d.mista && d.mista.linhas.length);
-    let saldoDist;
-    let saldoDistSub;
-    if (ehMista) {
-      saldoDist = d.mista.linhas.reduce((a, r) => a + (Number(r.liquido) || 0), 0);
-      saldoDistSub = "Aos empreendedores" + (d.dataRepasse ? " · repasse " + this.dataBr(d.dataRepasse) : "");
-    } else if (saldoConta != null) {
-      saldoDist = saldoConta - ret;
-      saldoDistSub = d.retencao ? "Saldo em conta - retenção" : "Saldo em conta";
-    } else {
-      saldoDist = cx.saldo - ret;
-      saldoDistSub = d.retencao ? "Resultado do mês - retenção" : "Resultado do mês";
-    }
+    // Saldo em conta (conta da parceria; sem ela, a posição dos bancos do centro de custo), saldo a distribuir e
+    // o valor de cada sócio: a mesma conta usada para gerar os títulos no Sienge.
+    const dist = this.distribuicaoApurada(d);
+    const saldoConta = dist.saldoConta;
+    const ehMista = dist.ehMista;
+    const saldoDist = dist.saldoDist;
+    const saldoDistSub = dist.saldoDistSub;
     const kRet = { tit: "Retenção de saldo", val: d.retencao ? this.pdfMoeda(ret) : "-", cor: d.retencao ? T.LARANJA : T.TXT, sub: d.retencao ? "Reservado para o mês seguinte" : "Sem retenção neste mês" };
     const kDist = { tit: "Saldo a distribuir", val: this.pdfMoeda(saldoDist), cor: saldoDist < -0.004 ? T.VERMELHO : T.VERDE, sub: saldoDistSub, destaque: true };
     const linhaSaldo = !ehMista && saldoConta != null
@@ -4654,16 +4669,7 @@ const PrestacaoContasApp = {
 
     // Valor a distribuir por sócio / parceiro, conforme o percentual de cada um no negócio.
     // Parceria mista: usa a distribuição já apurada (cota menos impostos e despesas de cada empreendedor).
-    let distSocios = [];
-    if (ehMista) {
-      distSocios = d.mista.linhas.map((r) => ({
-        nome: (r.socio && r.socio.name) || "-",
-        pct: Number(r.share) || 0,
-        valor: Number(r.liquido) || 0
-      }));
-    } else if (d.sociosInfo.length) {
-      distSocios = d.sociosInfo.map((sc) => ({ nome: sc.nome, pct: sc.pct, valor: (saldoDist * (Number(sc.pct) || 0)) / 100 }));
-    }
+    const distSocios = dist.socios;
     let yAposResumo = yCards + ch;
     if (d.retencao && d.retencao.itens.length) {
       const ret = d.retencao;
@@ -5285,7 +5291,451 @@ const PrestacaoContasApp = {
 
     const slug = String(d.empresaSemNum || d.parceiroCurto || this.companyId || "parceria")
       .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
-    doc.save(`prestacao-contas-${slug || "empresa"}-${d.per.start.slice(0, 7)}.pdf`);
+    const nomePdf = `prestacao-contas-${slug || "empresa"}-${d.per.start.slice(0, 7)}.pdf`;
+    if (opcoes && opcoes.retornar) return { bytes: doc.output("arraybuffer"), nome: nomePdf };
+    doc.save(nomePdf);
+  },
+
+  /* ---------- Títulos de distribuição no Sienge ----------
+     Um título a pagar por sócio/parceiro com o valor a distribuir (o mesmo do PDF), vencimento na data do
+     repasse e os dados da Parametrização da Parceria (credor, CC do título, plano financeiro, tipo de documento
+     e conta bancária). O que já foi criado fica registrado no banco do Integra (configuracoes,
+     "prestacao_titulos/<parceria>/<AAAA-MM>") para não criar de novo, e também é conferido no Sienge. */
+  TITULO_DEPARTAMENTO: 31, // Tesouraria (o mesmo do Mútuo)
+  PERM_TITULOS: "sub_fin_cp_prestacao_titulos_editar",
+
+  podeGerarTitulos() {
+    return typeof window.hasCrmPerm === "function" && window.hasCrmPerm(this.PERM_TITULOS) === true;
+  },
+
+  /** Saldo a distribuir e o valor de cada sócio/parceiro (mesma conta do PDF). */
+  distribuicaoApurada(d) {
+    const cx = d.caixa;
+    const ret = d.retencao ? d.retencao.total : 0;
+    const saldoConta = d.retencao && d.retencao.saldoConta != null ? d.retencao.saldoConta : cx.saldoCcAtual;
+    const ehMista = !!(d.mista && d.mista.linhas.length);
+    let saldoDist;
+    let saldoDistSub;
+    if (ehMista) {
+      saldoDist = d.mista.linhas.reduce((a, r) => a + (Number(r.liquido) || 0), 0);
+      saldoDistSub = "Aos empreendedores" + (d.dataRepasse ? " · repasse " + this.dataBr(d.dataRepasse) : "");
+    } else if (saldoConta != null) {
+      saldoDist = saldoConta - ret;
+      saldoDistSub = d.retencao ? "Saldo em conta - retenção" : "Saldo em conta";
+    } else {
+      saldoDist = cx.saldo - ret;
+      saldoDistSub = d.retencao ? "Resultado do mês - retenção" : "Resultado do mês";
+    }
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+    let socios = [];
+    if (ehMista) {
+      socios = d.mista.linhas.map((r) => ({
+        socio: r.socio || {},
+        nome: (r.socio && r.socio.name) || "-",
+        pct: Number(r.share) || 0,
+        valor: r2(r.liquido)
+      }));
+    } else {
+      const part = this.activePartnership();
+      const brutos = (part && Array.isArray(part.socios) ? part.socios : []).filter((s) => s && (s.name || s.id));
+      socios = d.sociosInfo.map((sc, i) => ({
+        socio: brutos[i] || {},
+        nome: sc.nome,
+        pct: sc.pct,
+        valor: r2((saldoDist * (Number(sc.pct) || 0)) / 100)
+      }));
+    }
+    return { saldoConta, ehMista, saldoDist, saldoDistSub, socios };
+  },
+
+  chaveRegistroTitulos() {
+    const pad = (n) => String(n).padStart(2, "0");
+    return "prestacao_titulos/" + String(this.partnershipId || "") + "/" + this.year + "-" + pad(this.month);
+  },
+
+  async lerRegistroTitulos() {
+    const DN = window.DadosNucleo;
+    if (!DN || typeof DN.lerConfiguracao !== "function" || !this.partnershipId) return {};
+    let v = await DN.lerConfiguracao(this.chaveRegistroTitulos());
+    if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+    return v && typeof v === "object" ? v : {};
+  },
+
+  /** Funde "parte" no registro do mês desta parceria, sem perder o que outra pessoa gravou. */
+  async gravarRegistroTitulos(parte) {
+    const DN = window.DadosNucleo;
+    if (!DN || typeof DN.trocarConfiguracao !== "function") throw new Error("O banco do Integra não está disponível.");
+    return DN.trocarConfiguracao(this.chaveRegistroTitulos(), (atual) => {
+      let o = atual;
+      if (typeof o === "string") { try { o = JSON.parse(o); } catch (e) { o = null; } }
+      o = o && typeof o === "object" ? o : {};
+      const titulos = Object.assign({}, o.titulos || {}, (parte && parte.titulos) || {});
+      return Object.assign({}, o, parte || {}, { titulos });
+    });
+  },
+
+  // ---------- Sienge (mesmo caminho da tela Mútuo) ----------
+  siengeBase() {
+    const base = (window.SIENGE_CONFIG && window.SIENGE_CONFIG.baseUrl) || "/api/sienge-proxy";
+    return String(base).replace(/\/$/, "");
+  },
+  siengeAuth() {
+    const c = window.SIENGE_CONFIG;
+    if (!c || !c.user) return "";
+    return "Basic " + btoa(c.user + ":" + c.pass);
+  },
+  async siengeReq(path, options) {
+    const opts = Object.assign({}, options || {});
+    opts.headers = Object.assign({ Authorization: this.siengeAuth(), Accept: "application/json" }, opts.headers || {});
+    const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+    let ultimo = null;
+    for (let t = 0; t < 3; t++) {
+      const res = await fetch(this.siengeBase() + path, opts);
+      const text = await res.text();
+      let body = null;
+      try { body = text ? JSON.parse(text) : null; } catch (e) { body = text; }
+      if (res.ok) return { res, body, status: res.status };
+      if (res.status === 404) return { res, body: null, status: 404 };
+      const msg = (body && (body.clientMessage || body.message || body.developerMessage)) || (typeof body === "string" && body) || ("Sienge " + res.status);
+      ultimo = new Error(msg);
+      ultimo.status = res.status;
+      // POST só repete quando o Sienge nem recebeu (limite de uso); nos demais erros, para para não duplicar.
+      if (res.status !== 429 && (String(opts.method || "GET").toUpperCase() !== "GET" || res.status < 500)) break;
+      await espera([2000, 5000, 10000][t]);
+    }
+    throw ultimo;
+  },
+  listaSienge(body) {
+    return (body && (body.results || body.data)) || (Array.isArray(body) ? body : []);
+  },
+
+  /** Número do documento do título: mês/ano da competência (ex.: 11/2026). */
+  numeroDocTitulo() {
+    return String(this.month).padStart(2, "0") + "/" + this.year;
+  },
+
+  async tituloDistribuicaoNoSienge(credorId, docNumber) {
+    const per = this.periodBounds();
+    const hoje = typeof window.localDateStr === "function" ? window.localDateStr(new Date()) : new Date().toISOString().slice(0, 10);
+    const faixas = [[hoje, hoje], [per.start, per.end]];
+    for (const f of faixas) {
+      const r = await this.siengeReq("/bills?startDate=" + f[0] + "&endDate=" + f[1] + "&debtorId=" + encodeURIComponent(this.companyId)
+        + "&creditorId=" + encodeURIComponent(credorId) + "&limit=200");
+      const achado = this.listaSienge(r.body).find((b) => String(b.documentNumber || "").trim().toUpperCase() === String(docNumber).toUpperCase());
+      if (achado) return achado;
+    }
+    return null;
+  },
+
+  /** Linhas da conferência: o que vai virar título e o que falta em cada sócio. */
+  async montarTitulos() {
+    const d = this.pdfColetarDados();
+    const dist = this.distribuicaoApurada(d);
+    const reg = await this.lerRegistroTitulos();
+    const feitos = reg.titulos || {};
+    const PP = window.ParametrizacaoParceiroApp;
+    const hoje = typeof window.localDateStr === "function" ? window.localDateStr(new Date()) : new Date().toISOString().slice(0, 10);
+    const venc = d.dataRepasse || "";
+    const itens = dist.socios.map((x) => {
+      const s = x.socio || {};
+      const chave = String(s.id || x.nome || "");
+      const planos = (PP && typeof PP.normalizarPlanos === "function" ? PP.normalizarPlanos(s) : (s.planos || [])).filter((pl) => pl && pl.id);
+      const somaPct = planos.reduce((a, pl) => a + (Number(pl.pct) || 0), 0);
+      const rateio = planos.length === 1
+        ? [{ id: planos[0].id, nome: planos[0].nome, pct: 100 }]
+        : planos.map((pl) => ({ id: pl.id, nome: pl.nome, pct: Number(pl.pct) || 0 }));
+      const falta = [];
+      if (!s.id) falta.push("credor no Sienge");
+      if (!(x.valor > 0.004)) falta.push("valor a distribuir maior que zero");
+      if (!String(s.ccTitulo || "").trim()) falta.push("CC do título");
+      if (!planos.length) falta.push("plano financeiro");
+      else if (planos.length > 1 && Math.abs(somaPct - 100) > 0.01) falta.push("percentuais dos planos somando 100%");
+      if (!String(s.docTipo || "").trim()) falta.push("tipo de documento");
+      if (!venc) falta.push("data do repasse");
+      else if (venc < hoje) falta.push("data do repasse a partir de hoje");
+      const feito = feitos[chave] && feitos[chave].billId ? feitos[chave] : null;
+      return {
+        chave,
+        nome: x.nome,
+        pct: x.pct,
+        valor: x.valor,
+        credorId: String(s.id || ""),
+        cc: String(s.ccTitulo || ""),
+        ccNome: String(s.ccTituloNome || ""),
+        rateio,
+        docTipo: String(s.docTipo || ""),
+        banco: s.bankInfo || null,
+        feito,
+        falta,
+        pronto: !feito && !falta.length
+      };
+    });
+    return { d, dist, itens, venc, docNumber: this.numeroDocTitulo(), registro: reg };
+  },
+
+  async abrirTitulos() {
+    if (!this.podeGerarTitulos()) {
+      if (window.showToast) window.showToast("Seu perfil não tem permissão para gerar títulos (Prestação de contas → Gerar títulos de distribuição).", "warning");
+      return;
+    }
+    if (this.loading) return;
+    if (!this.partnershipId) {
+      if (window.showToast) window.showToast("Selecione a parceria.", "warning");
+      return;
+    }
+    if (!this.conferencias || !(this.movements || []).length) {
+      if (window.showToast) window.showToast("Clique em Carregar antes de gerar os títulos.", "warning");
+      return;
+    }
+    this.titulosEstado = { carregando: true, itens: [], erro: "", executando: false, log: [] };
+    this.desenharTitulos();
+    try {
+      const m = await this.montarTitulos();
+      this.titulosEstado = Object.assign(this.titulosEstado, m, { carregando: false });
+    } catch (e) {
+      this.titulosEstado.carregando = false;
+      this.titulosEstado.erro = (e && e.message) || String(e);
+    }
+    this.desenharTitulos();
+  },
+
+  fecharTitulos() {
+    if (this.titulosEstado && this.titulosEstado.executando) return;
+    const el = document.getElementById("pcx-titulos-modal");
+    if (el) el.remove();
+    this.titulosEstado = null;
+  },
+
+  desenharTitulos() {
+    const st = this.titulosEstado;
+    if (!st) return;
+    let el = document.getElementById("pcx-titulos-modal");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "pcx-titulos-modal";
+      el.className = "modal-overlay active";
+      document.body.appendChild(el);
+    }
+    const contaTxt = (b) => {
+      if (!b) return "Padrão do credor no Sienge";
+      const forma = String(b.paymentForm || "").toUpperCase();
+      if (forma.indexOf("PIX") >= 0) return "PIX do credor";
+      return [b.bank ? "Banco " + b.bank : "", b.agency ? "Ag. " + b.agency : "", b.accountNumber ? "C/C " + b.accountNumber + (b.checkDigit ? "-" + b.checkDigit : "") : ""].filter(Boolean).join(" · ") || "Padrão do credor no Sienge";
+    };
+    const pct = (v) => (Number(v) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 }) + "%";
+    const situacao = (it) => {
+      if (it.resultado) return it.resultado.ok
+        ? `<span class="pcx-tit-ok">Criado: título ${this.esc(it.resultado.billId)}</span>${it.resultado.avisos && it.resultado.avisos.length ? `<br><small>${this.esc(it.resultado.avisos.join(" "))}</small>` : ""}`
+        : `<span class="pcx-tit-erro">Erro: ${this.esc(it.resultado.erro)}</span>`;
+      if (it.feito) return `<span class="pcx-tit-ok">Já criado: título ${this.esc(it.feito.billId)}</span>`;
+      if (it.falta.length) return `<span class="pcx-tit-erro">Falta: ${this.esc(it.falta.join(", "))}</span>`;
+      return `<span class="pcx-tit-pronto">Pronto para criar</span>`;
+    };
+    const prontos = (st.itens || []).filter((it) => it.pronto && !it.resultado);
+    const total = prontos.reduce((a, it) => a + it.valor, 0);
+    let corpo;
+    if (st.carregando) corpo = `<p class="pcx-ajuda">Conferindo os dados dos sócios…</p>`;
+    else if (st.erro) corpo = `<div class="pcx-alert"><div>${this.esc(st.erro)}</div></div>`;
+    else if (!(st.itens || []).length) corpo = `<p class="pcx-ajuda">Esta parceria não tem sócios/parceiros com percentual cadastrado na Parametrização.</p>`;
+    else {
+      corpo = `
+        <p class="pcx-ajuda">Um título a pagar por sócio, com o valor a distribuir do PDF. Empresa pagadora: <strong>${this.esc(st.d.empresaSemNum || "")}</strong> ·
+          Documento nº <strong>${this.esc(st.docNumber)}</strong> · Vencimento <strong>${st.venc ? this.dataBr(st.venc) : "—"}</strong> ·
+          Saldo a distribuir <strong>${this.fmt(st.dist.saldoDist)}</strong>.</p>
+        <div class="cc-scroll pcx-tit-scroll"><table class="cc-table pcx-table">
+          <colgroup><col><col style="width:70px"><col style="width:120px"><col style="width:150px"><col style="width:170px"><col style="width:60px"><col style="width:170px"><col style="width:200px"></colgroup>
+          <thead><tr><th>Sócio / parceiro</th><th class="is-right">%</th><th class="is-right">Valor</th><th>CC do título</th><th>Plano financeiro</th><th>Doc.</th><th>Conta</th><th>Situação</th></tr></thead>
+          <tbody>${st.itens.map((it) => `<tr>
+            <td title="${this.esc(it.nome)}">${this.esc(it.nome)}</td>
+            <td class="is-right">${pct(it.pct)}</td>
+            <td class="is-right pcx-valor">${this.fmt(it.valor)}</td>
+            <td title="${this.esc(it.ccNome)}">${this.esc(it.cc || "—")}</td>
+            <td title="${this.esc(it.rateio.map((r) => r.id + " " + r.nome + " (" + r.pct + "%)").join(" · "))}">${this.esc(it.rateio.map((r) => r.id + (it.rateio.length > 1 ? " (" + r.pct + "%)" : "")).join(" · ") || "—")}</td>
+            <td>${this.esc(it.docTipo || "—")}</td>
+            <td title="${this.esc(contaTxt(it.banco))}">${this.esc(contaTxt(it.banco))}</td>
+            <td class="pcx-tit-sit">${situacao(it)}</td>
+          </tr>`).join("")}</tbody>
+        </table></div>
+        ${st.itens.some((it) => it.falta.length) ? `<p class="pcx-ajuda">O que falta se completa em <strong>Prestação de contas → Configurações</strong> (Parametrização da Parceria) ou no campo Data do repasse.</p>` : ""}
+        ${st.log.length ? `<div class="pcx-tit-log">${st.log.map((l) => `<div>${this.esc(l)}</div>`).join("")}</div>` : ""}`;
+    }
+    el.innerHTML = `
+      <div class="modal-box pcx-tit-box" role="dialog" aria-modal="true" aria-labelledby="pcx-tit-titulo">
+        <div class="modal-header">
+          <h3 id="pcx-tit-titulo">Títulos de distribuição no Sienge · ${this.esc((st.d && st.d.per && st.d.per.label) || "")}</h3>
+          <button type="button" class="modal-close" onclick="PrestacaoContasApp.fecharTitulos()" ${st.executando ? "disabled" : ""} aria-label="Fechar"><i data-lucide="x"></i></button>
+        </div>
+        ${corpo}
+        <div class="pcx-tit-acoes">
+          <button type="button" class="btn btn-cancel" onclick="PrestacaoContasApp.fecharTitulos()" ${st.executando ? "disabled" : ""}>Fechar</button>
+          <button type="button" class="btn btn-primary" onclick="PrestacaoContasApp.executarTitulos()" ${st.executando || st.carregando || !prontos.length ? "disabled" : ""}>
+            ${st.executando ? "Criando títulos…" : `Criar ${prontos.length} título(s) no Sienge${prontos.length ? " · " + this.fmt(total) : ""}`}
+          </button>
+        </div>
+      </div>`;
+    if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
+  },
+
+  async executarTitulos() {
+    const st = this.titulosEstado;
+    if (!st || st.executando || !this.podeGerarTitulos()) return;
+    const alvos = st.itens.filter((it) => it.pronto && !it.resultado);
+    if (!alvos.length) return;
+    const lista = alvos.map((it) => "• " + it.nome + ": " + this.fmt(it.valor)).join("\n");
+    if (!confirm("Vai CRIAR " + alvos.length + " título(s) a pagar no Sienge (dados reais), com vencimento em "
+      + this.dataBr(st.venc) + " e documento nº " + st.docNumber + ":\n\n" + lista + "\n\nConfirma?")) return;
+    st.executando = true;
+    st.log = ["Gerando o PDF da prestação para anexar…"];
+    this.desenharTitulos();
+    let pdf = null;
+    try {
+      pdf = await this.baixarPdf({ retornar: true });
+    } catch (e) {
+      st.log.push("PDF não gerado (" + ((e && e.message) || e) + "); os títulos seguem sem anexo.");
+    }
+    try {
+      await this.gravarRegistroTitulos({ dataRepasse: st.venc, docNumber: st.docNumber });
+    } catch (e) {
+      st.log.push("Atenção: não consegui gravar a data do repasse no banco do Integra (" + ((e && e.message) || e) + ").");
+    }
+    for (const it of alvos) {
+      st.log.push("Criando o título de " + it.nome + "…");
+      this.desenharTitulos();
+      try {
+        it.resultado = await this.criarTituloDistribuicao(it, st, pdf);
+      } catch (e) {
+        it.resultado = { ok: false, erro: (e && e.message) || String(e) };
+      }
+      if (it.resultado.ok) {
+        try {
+          const quem = (window.currentUserEmail || (window.crmUsuarioAtual && window.crmUsuarioAtual.email) || "");
+          await this.gravarRegistroTitulos({ titulos: { [it.chave]: { billId: String(it.resultado.billId), valor: it.valor, credorId: it.credorId, nome: it.nome, docNumber: st.docNumber, vencimento: st.venc, criadoEm: new Date().toISOString(), criadoPor: quem } } });
+        } catch (e) {
+          it.resultado.avisos = (it.resultado.avisos || []).concat("Não registrei no Integra (" + ((e && e.message) || e) + "); o Sienge ainda impede duplicar pelo número do documento.");
+        }
+      }
+      this.desenharTitulos();
+    }
+    st.executando = false;
+    const ok = alvos.filter((it) => it.resultado && it.resultado.ok).length;
+    st.log.push(ok + " de " + alvos.length + " título(s) criado(s).");
+    this.desenharTitulos();
+    if (window.showToast) window.showToast(ok + " de " + alvos.length + " título(s) criado(s) no Sienge.", ok === alvos.length ? "success" : "warning");
+  },
+
+  async criarTituloDistribuicao(it, st, pdf) {
+    const existente = await this.tituloDistribuicaoNoSienge(it.credorId, st.docNumber);
+    if (existente) return { ok: true, billId: String(existente.id), avisos: ["Já existia no Sienge com o documento " + st.docNumber + "; não criei outro."] };
+    const hoje = typeof window.localDateStr === "function" ? window.localDateStr(new Date()) : new Date().toISOString().slice(0, 10);
+    const notas = "Distribuição · " + (st.d.parceiro || st.d.empresaSemNum || "") + " · competência " + st.d.per.label
+      + " · " + (Number(it.pct) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 }) + "% de " + this.fmt(st.dist.saldoDist)
+      + " · gerado pela Prestação de Contas do Integra";
+    const payload = {
+      debtorId: Number(this.companyId),
+      creditorId: Number(it.credorId),
+      documentIdentificationId: it.docTipo,
+      documentNumber: st.docNumber,
+      issueDate: hoje,
+      installmentsNumber: 1,
+      indexId: 0,
+      baseDate: hoje,
+      dueDate: st.venc,
+      billDate: hoje,
+      totalInvoiceAmount: it.valor,
+      notes: notas.slice(0, 500),
+      discount: 0,
+      budgetCategories: it.rateio.map((r) => ({ costCenterId: Number(it.cc), paymentCategoriesId: r.id, percentage: r.pct })),
+      departmentsCost: [{ departmentId: this.TITULO_DEPARTAMENTO, percentage: 100 }],
+      buildingsCost: [],
+      taxes: [],
+      units: []
+    };
+    const criado = await this.siengeReq("/bills", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    let billId = criado.body && (criado.body.id || criado.body.billId);
+    if (!billId) {
+      const loc = criado.res.headers.get("Location") || criado.res.headers.get("location") || "";
+      const ult = loc.split("/").filter(Boolean).pop();
+      if (ult && /^\d+$/.test(ult)) billId = ult;
+    }
+    if (!billId) {
+      const achado = await this.tituloDistribuicaoNoSienge(it.credorId, st.docNumber);
+      if (achado) billId = achado.id;
+    }
+    if (!billId) throw new Error("O Sienge aceitou, mas não devolveu o número do título. Confira no Sienge antes de tentar de novo.");
+    billId = String(billId);
+    const avisos = [];
+    if (pdf && pdf.bytes) {
+      try { await this.anexarPdfTitulo(billId, pdf); avisos.push("PDF anexado."); } catch (e) { avisos.push("PDF não anexado (" + e.message + ")."); }
+    }
+    try { avisos.push(await this.formaPagamentoTitulo(billId, it)); } catch (e) { avisos.push("Forma de pagamento não vinculada (" + e.message + ")."); }
+    return { ok: true, billId, avisos };
+  },
+
+  async anexarPdfTitulo(billId, pdf) {
+    const form = new FormData();
+    form.append("file", new Blob([pdf.bytes], { type: "application/pdf" }), pdf.nome);
+    const res = await fetch(this.siengeBase() + "/bills/" + encodeURIComponent(billId) + "/attachments?description=" + encodeURIComponent(pdf.nome), {
+      method: "POST",
+      headers: { Authorization: this.siengeAuth() },
+      body: form
+    });
+    if (!res.ok) {
+      let t = "";
+      try { t = await res.text(); } catch (e) {}
+      throw new Error(res.status + " " + t.slice(0, 160));
+    }
+  },
+
+  /** Forma de pagamento da parcela: a conta escolhida na parametrização (ou a padrão do credor no Sienge). */
+  async formaPagamentoTitulo(billId, it) {
+    let bank = it.banco;
+    if (!bank) {
+      const r = await this.siengeReq("/creditors/" + encodeURIComponent(it.credorId) + "/bank-informations?limit=100&offset=0");
+      const lista = this.listaSienge(r.body);
+      if (!lista.length) return "Credor sem dados bancários no Sienge: forma de pagamento não vinculada.";
+      bank = lista.find((b) => String(b.defaultFlag || "").trim().toUpperCase() === "S") || lista[0];
+    }
+    const espera = (ms) => new Promise((res) => setTimeout(res, ms));
+    let parcelas = [];
+    for (let t = 1; t <= 6 && !parcelas.length; t++) {
+      try {
+        const p = await this.siengeReq("/bills/" + encodeURIComponent(billId) + "/installments");
+        parcelas = this.listaSienge(p.body);
+      } catch (e) {}
+      if (!parcelas.length && t < 6) await espera(1500 * t);
+    }
+    const parcela = parcelas.length ? (parcelas[0].installmentNumber || parcelas[0].id || 1) : 1;
+    const headers = { "Content-Type": "application/json" };
+    const forma = String(bank.paymentForm || "").trim().toUpperCase();
+    if (forma.indexOf("PIX") >= 0) {
+      await this.siengeReq("/bills/" + encodeURIComponent(billId) + "/installments/" + encodeURIComponent(parcela) + "/payment-information/pix", {
+        method: "PATCH", headers,
+        body: JSON.stringify({ paymentTypeId: 17, isUsingCreditorData: "S", notes: "Pagamento via PIX (chave do credor)" })
+      });
+      return "Forma de pagamento: PIX.";
+    }
+    const ag = String(bank.agency || "").trim();
+    const [agNum, agDig] = ag.indexOf("-") >= 0 ? ag.split("-", 2) : [ag, ""];
+    const banco = String(bank.bank || "").trim();
+    const conta = String(bank.accountNumber || "").trim();
+    const digito = String(bank.checkDigit || "").trim();
+    const tipoConta = String(bank.accountType || "C").trim().toUpperCase().slice(0, 1);
+    const tipoPg = banco === "341" ? 3 : 5;
+    await this.siengeReq("/bills/" + encodeURIComponent(billId) + "/installments/" + encodeURIComponent(parcela) + "/payment-information/bank-transfer", {
+      method: "PATCH", headers,
+      body: JSON.stringify({
+        paymentTypeId: tipoPg,
+        beneficiaryAccountType: tipoConta === "P" ? "P" : "C",
+        beneficiaryBankCode: banco,
+        beneficiaryBankBranchNumber: agNum,
+        beneficiaryBankBranchDigit: agDig || "",
+        beneficiaryAccountNumber: conta,
+        beneficiaryAccountDigit: digito,
+        beneficiaryName: it.nome,
+        notes: "Banco: " + banco + "\nAgência: " + ag + "\nConta: " + conta + (digito ? "-" + digito : "") + "\nFavorecido: " + it.nome
+      })
+    });
+    return tipoPg === 3 ? "Forma de pagamento: depósito Itaú." : "Forma de pagamento: TED.";
   },
 
   async exportar() {
