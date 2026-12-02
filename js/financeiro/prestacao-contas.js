@@ -5197,47 +5197,6 @@ const PrestacaoContasApp = {
     yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
 
 
-    // ---- Encerramento (a retenção de saldo aparece na página 1, abaixo do Resumo do Período) ----
-    const TIT_FINAL = TIT_P4;
-    let yFim = yCart;
-
-    // Encerramento, documentos de referência e assinaturas
-    yFim = espaco(yFim, 42, TIT_FINAL);
-    secao(11, "Base de dados e conferência", yFim);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.8);
-    doc.setTextColor(...T.TXT);
-    const fontesTxt = "Fontes apuradas diretamente no Sienge via Integra: extratos e baixas DFC · títulos a receber e recebidos · contratos de venda e distrato · posição comercial do estoque · saldos em conta corrente" + (d.retencao ? " · cálculo de retenções tributárias e despesas" : "") + ".";
-    const fontesLin = doc.splitTextToSize(this.pdfTextoSeguro(fontesTxt), T.W - 2 * T.M);
-    doc.text(fontesLin, T.M, yFim + 5.5);
-
-    const yAssin = yFim + 5.5 + fontesLin.length * 4 + 14;
-    const wAssin = 105;
-    doc.setDrawColor(...T.VERDE);
-    doc.line(T.M, yAssin, T.M + wAssin, yAssin);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
-    doc.setTextColor(...T.TXT);
-    doc.text(this.pdfTextoAjustado(doc, d.empresaSemNum, wAssin), T.M, yAssin + 4.2);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.2);
-    doc.setTextColor(...T.CINZA);
-    doc.text("Empreendedora / Responsável financeiro", T.M, yAssin + 8);
-
-    const xDirA = T.W - T.M - wAssin;
-    doc.setDrawColor(...T.VERDE);
-    doc.line(xDirA, yAssin, xDirA + wAssin, yAssin);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
-    doc.setTextColor(...T.TXT);
-    const assDirNom = d.creditorInfo ? d.creditorInfo.nome : (d.temPart ? d.parceiro : "Conferência / Aprovação");
-    const assDirSub = d.temPart ? `${d.tipoPart || "Parceiro"} · ciente e de acordo` : `Emitido em ${d.hojeBr}`;
-    doc.text(this.pdfTextoAjustado(doc, assDirNom, wAssin), xDirA, yAssin + 4.2);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.2);
-    doc.setTextColor(...T.CINZA);
-    doc.text(this.pdfTextoSeguro(assDirSub), xDirA, yAssin + 8);
-
     // Rodapé institucional em todas as páginas
     const totalPaginas = doc.getNumberOfPages();
     for (let p = 1; p <= totalPaginas; p++) {
