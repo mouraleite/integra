@@ -742,8 +742,25 @@ const CrmTagSolicitacoes = {
       const telaTags = document.getElementById("tab-config-tags");
       if (telaTags && telaTags.classList.contains("active") && window.ConfigTagsApp) ConfigTagsApp.loadTags();
       this.avisoRapido(`TAG "${nome}" criada.`);
+      this.avisarSolicitante(id, nome, p);
     } catch (e) {
       this.msg(id, "Não foi possível aprovar: " + (e && e.message ? e.message : e), "erro");
+    }
+  },
+
+  /** 02/12/2026: e-mail do Integra para quem pediu a TAG, avisando que foi aprovada e já está disponível. */
+  async avisarSolicitante(id, nome, p) {
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      const res = await fetch("/api/tag-aprovada-email", { method: "POST", headers, body: JSON.stringify({ id }) });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && j.ok && j.para) this.avisoRapido(`TAG "${nome}" criada. E-mail enviado para ${j.para}.`);
+      else if (!res.ok || j.error) console.warn("[Tags] e-mail ao solicitante", j.error || res.status);
+    } catch (e) {
+      console.warn("[Tags] e-mail ao solicitante", e);
     }
   },
 
