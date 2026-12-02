@@ -582,7 +582,9 @@ Object.assign(window.OrionOrcamentosApp, {
         });
       }
     }
-    if (aba === "kardex") {
+    let avisoReceita = "";
+    if (aba === "receita" && typeof this.htmlReceitaVendas === "function") { const rr = this.htmlReceitaVendas(casa); corpo = rr.corpo; avisoReceita = rr.aviso; }
+    if (aba === "kardex" || aba === "receita") {
       /* já montado acima */
     } else if (aba === "liquidas") {
       const por = new Map();
@@ -632,8 +634,9 @@ Object.assign(window.OrionOrcamentosApp, {
           <span id="og-ipca-prev" style="font-size:0.75rem;color:#92400e;padding-bottom:10px">${this.esc(this.ipcaPrevia())}</span>
           <button type="button" class="btn btn-secondary" style="height:36px" onclick="OrionOrcamentosApp.edicao.ipca=null;OrionOrcamentosApp.render()">Cancelar</button>
           <button type="button" class="btn btn-primary" style="height:36px" onclick="OrionOrcamentosApp.ipcaAplicar()">Aplicar</button></div>` : ""}
-      <div style="display:flex;gap:6px;margin-bottom:8px">${tab("vendas", "Orçamento de vendas")}${tab("distratos", "Orçamento de distratos")}${tab("liquidas", "Vendas líquidas")}${tab("kardex", "Kardex")}</div>
-      ${avisoEstoque}
+      <div style="display:flex;gap:6px;margin-bottom:8px">${tab("vendas", "Orçamento de vendas")}${tab("distratos", "Orçamento de distratos")}${tab("liquidas", "Vendas líquidas")}${tab("kardex", "Kardex")}${typeof this.htmlReceitaVendas === "function" ? tab("receita", "Receita das vendas") : ""}</div>
+      ${avisoEstoque}${avisoReceita}
+      ${aba === "receita" ? `<div style="font-size:0.72rem;color:#64748b;margin-bottom:6px">Receita de caixa das vendas orçadas, pela regra do Orçamento de empreendimento do Integra: a entrada entra no mês da venda e o saldo (ticket − entrada) vira parcelas pela tabela Price a partir do mês seguinte; cada distrato orçado tira uma parcela média dos meses seguintes. Condições de cada plano, nesta ordem: tabela vigente do empreendimento no mesmo prazo → contratos do Sienge dos últimos 12 meses (entrada e juros médios) → viabilidade aprovada ligada ao centro de custo → sem condição (aviso). Parcelas pelo nome do plano ("120x"); "À vista" recebe no mês da venda. Em azul, o orçamento de receitas 2027 do Integra na origem "Novas vendas", para comparar. Só mostra: não grava nada.</div>` : ""}
       ${aba === "kardex" ? `<div style="font-size:0.72rem;color:#64748b;margin-bottom:6px">Kardex em unidades. Estoque inicial de janeiro = unidades disponíveis hoje no Sienge (as vendas dos meses que ainda faltam neste ano não estão nesta grade). Estoque final = inicial − vendas + distratos. VSO do mês = vendas líquidas ÷ estoque inicial do mês; VSO acumulado = vendas líquidas de janeiro até o mês ÷ estoque inicial de janeiro. Estoque final negativo (vermelho) = vendas orçadas acima do estoque: ao salvar, o estoque é conferido de novo no Sienge e, se ficar negativo, o orçamento não é salvo. Meses travados (já realizados) ficam fora, porque o disponível de hoje já desconta essas vendas. Empreendimento sem unidades cadastradas no Sienge não é conferido. Só conta como estoque a unidade disponível (D); a linha "Unidades no Sienge" mostra quantas estão em cada situação e o botão lista as que estão reservadas, em proposta, permuta e outras situações (fora do disponível e não vendidas).</div>` : ""}
       <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:0.72rem;color:#64748b">Meses na tela:
         ${C.MESES.map((m, i) => `<button type="button" class="btn ${oc[i] ? "btn-secondary" : "btn-primary"}" style="height:26px;padding:0 8px;font-size:0.68rem" onclick="OrionOrcamentosApp.alternarMesGrade(${i})">${m}</button>`).join("")}
@@ -642,7 +645,7 @@ Object.assign(window.OrionOrcamentosApp, {
       <div style="font-size:0.72rem;color:#64748b;margin-bottom:6px">VGV = ticket médio × unidades, como no Órion. Distrato: unidades negativas. Passe o mouse num mês: → repete o valor nos meses seguintes; % aplica IPCA em cascata no ticket.${trav.length ? ` Meses travados: ${trav.map((m) => C.MESES[m - 1]).join(", ")}.` : ""}${aba === "liquidas" ? " Vendas líquidas = vendas − distratos (só leitura)." : ""}</div>
       <div class="cc-scroll" style="max-height:66vh"><table class="cc-table" id="og-grade-v" style="min-width:1440px">
         <colgroup><col style="width:300px">${C.MESES.map((m, i) => `<col class="og-cm${i}" style="width:92px">`).join("")}<col style="width:120px"></colgroup>
-        <thead><tr><th>${aba === "liquidas" || aba === "kardex" ? "Empreendimento" : "Empreendimento / plano de venda"}</th>${C.MESES.map((m) => `<th class="is-right">${m}</th>`).join("")}<th class="is-right">Total</th></tr></thead>
+        <thead><tr><th>${aba === "liquidas" || aba === "kardex" || aba === "receita" ? "Empreendimento" : "Empreendimento / plano de venda"}</th>${C.MESES.map((m) => `<th class="is-right">${m}</th>`).join("")}<th class="is-right">Total</th></tr></thead>
         <tbody>${corpo || `<tr><td colspan="14" style="text-align:center;padding:30px">${aba === "distratos" ? "Sem distratos. Marque \"distrato\" e inclua acima." : "Sem linhas. Inclua acima."}</td></tr>`}</tbody>
       </table></div>`;
   }
