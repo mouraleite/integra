@@ -42,6 +42,13 @@
         #orion-obras-root .btn.oac-out:hover { background:rgba(16,84,54,.05); }
         #orion-obras-root .cc-table tr.oac-prev td { background:#eef6ff !important; }
         #orion-obras-root .cc-table tr.oac-ano td { background:#f7faf8; font-weight:700; cursor:pointer; }
+        /* Ficha: a coluna "Indicadores" fica parada e cobre o que passa por baixo ao rolar para o lado */
+        #orion-obras-root .oac-ficha th:first-child, #orion-obras-root .oac-ficha td:first-child { position:sticky; left:0; min-width:230px; max-width:260px; white-space:normal; box-shadow:2px 0 0 #dfe9e3; }
+        #orion-obras-root .oac-ficha td:first-child { z-index:2; background:#ffffff; }
+        #orion-obras-root .oac-ficha tbody tr:nth-child(even) td:first-child { background:#f7faf8; }
+        #orion-obras-root .oac-ficha tbody tr:hover td:first-child { background:#eef6f1; }
+        #orion-obras-root .oac-ficha thead th:first-child { z-index:4; }
+        #orion-obras-root .oac-ficha tr.oac-sec td:first-child { z-index:2; }
         #orion-obras-root .cc-table tr.oac-sec td { background:#e7f0ea !important; color:var(--color-primary); font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; padding-top:8px; padding-bottom:8px; }
         .oac-painel-fundo { position:fixed; inset:0; z-index:9000; background:rgba(12,41,29,.35); display:flex; justify-content:flex-end; }
         .oac-painel { width:min(480px,100%); height:100%; background:#fff; box-shadow:-8px 0 24px rgba(0,0,0,.15); display:flex; flex-direction:column; font-family:var(--font-family); }
@@ -93,8 +100,8 @@
       const filtro = (id, label, lista, sel, aberto, busca) => window.MlEmpresaFilter ? MlEmpresaFilter.html({ id, label, items: lista.map((n) => ({ id: n, label: n })), selectedIds: sel, open: aberto, query: busca, emptyMeansAll: true }) : "";
       const ult = this.ultimaLeitura();
       const n = f.length;
-      const sec = (t, nota) => `<tr class="oac-sec"><td style="position:sticky;left:0;z-index:1">${t}${nota ? `<span style="font-weight:500;text-transform:none;letter-spacing:0;color:#4a6355;margin-left:8px">${nota}</span>` : ""}</td>${f.map(() => "<td></td>").join("")}</tr>`;
-      const linha = (rot, fn, cls) => `<tr><td style="font-weight:700;position:sticky;left:0;background:inherit;z-index:1">${rot}</td>${f.map((r) => `<td class="${cls || "is-center"}">${fn(r)}</td>`).join("")}</tr>`;
+      const sec = (t, nota) => `<tr class="oac-sec"><td>${t}${nota ? `<span style="font-weight:500;text-transform:none;letter-spacing:0;color:#4a6355;margin-left:8px">${nota}</span>` : ""}</td>${f.map(() => "<td></td>").join("")}</tr>`;
+      const linha = (rot, fn, cls) => `<tr><td style="font-weight:700">${rot}</td>${f.map((r) => `<td class="${cls || "is-center"}">${fn(r)}</td>`).join("")}</tr>`;
       const semCalc = (r) => (r.tipo === "obra" && !r.kpis ? `<span style="color:#b45309">clique em Atualizar</span>` : null);
       const traco = `<span style="color:#94a3b8">—</span>`;
       const semFicha = (r) => (fi(r) ? null : `<span style="color:#94a3b8" title="${r.tipo === "obra" ? "Obra sem viabilidade aprovada ligada" : r.varias_fases ? "Viabilidade com várias fases" : "Sem cálculo"}">—</span>`);
@@ -106,7 +113,7 @@
       const corAv = { Bom: "background:#dcfce7;color:#166534", "Atenção": "background:#fef3c7;color:#92400e", Ruim: "background:#fee2e2;color:#b91c1c" };
       const pontoCor = (p) => (p === 2 ? "color:#b91c1c;font-weight:700" : p === 1 ? "color:#b45309;font-weight:700" : "");
       const av = (r) => { const x = fi(r); if (!x) return semFicha(r); if (!x.avaliacao) return semRateio; return x.avaliacao; };
-      const tab = n ? `<div class="cc-scroll" style="max-height:72vh"><table class="cc-table or-larga"><thead><tr><th style="min-width:230px">Indicadores</th>${f.map((r) => `<th class="is-center" style="min-width:170px;white-space:normal;cursor:pointer" title="Abrir ${this.esc(r.nome)}" onclick="OrionObrasApp.abrir('${this.esc(r.id)}')">${this.esc(String(r.nome).toUpperCase())}</th>`).join("")}</tr></thead><tbody>
+      const tab = n ? `<div class="cc-scroll" style="max-height:72vh"><table class="cc-table or-larga oac-ficha"><thead><tr><th style="min-width:230px">Indicadores</th>${f.map((r) => `<th class="is-center" style="min-width:170px;white-space:normal;cursor:pointer" title="Abrir ${this.esc(r.nome)}" onclick="OrionObrasApp.abrir('${this.esc(r.id)}')">${this.esc(String(r.nome).toUpperCase())}</th>`).join("")}</tr></thead><tbody>
           ${sec("Operacionais")}
           ${linha("Categoria", (r) => this.badge(r.categoria))}${linha("Status", (r) => this.esc(r.status))}${linha("Status no Land Bank", (r) => (r.status_landbank ? this.esc(r.status_landbank) : traco))}${linha("Cidade", (r) => this.esc(r.cidade))}
           ${linha("Tipologia", F((x) => (x.tipologia ? this.esc(x.tipologia) : traco)))}${linha("Código", F((x) => (x.codigo ? this.esc(x.codigo) : traco)))}${linha("Lotes", F((x) => Nu(x.lotes)))}
