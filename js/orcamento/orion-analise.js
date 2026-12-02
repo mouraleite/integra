@@ -229,12 +229,12 @@ const OrionAnaliseApp = {
       }
       return h;
     };
-    const linha = (x, nivel) => {
-      const tem = x.filhos && x.filhos.length;
+    const linha = (x, nivel, soRaiz) => {
+      const tem = !soRaiz && x.filhos && x.filhos.length;
       const ab = !!this.abertos[x.id];
       const cls = nivel === 0 && x.tipo !== "total" ? "oan-empresa" : ({ empresa: "oan-empresa", grupo: "oan-grupo", centro: "oan-centro" }[x.tipo] || "");
       let out = `<tr class="${cls}" ${tem ? `onclick="OrionAnaliseApp.alternar('${this.esc(x.id)}')"` : ""}><td style="position:sticky;left:0;background:inherit;z-index:1;padding-left:${8 + nivel * 16}px">${tem ? (ab ? "▾ " : "▸ ") : ""}<span class="oan-cod">${this.esc(x.codigo)}</span>${this.esc(x.nome)}</td>${celulas(x)}</tr>`;
-      if (tem && ab) x.filhos.forEach((y) => { out += linha(y, nivel + 1); });
+      if (tem && ab) x.filhos.forEach((y) => { out += linha(y, nivel + 1, soRaiz); });
       return out;
     };
     const btnS = (k, t) => `<button type="button" class="btn ${S[k] ? "btn-primary" : "btn-secondary"}" style="height:28px;padding:0 10px;font-size:0.7rem" onclick="OrionAnaliseApp.alternarSerie('${k}')">${t}</button>`;
@@ -242,12 +242,13 @@ const OrionAnaliseApp = {
         <span style="margin-left:auto"></span><span style="font-size:0.7rem;color:#64748b">COLUNAS</span><button type="button" class="btn ${this.colunas === "mensal" ? "btn-primary" : "btn-secondary"}" style="height:28px;padding:0 10px;font-size:0.7rem" onclick="OrionAnaliseApp.set('colunas', 'mensal')">Mês a mês</button><button type="button" class="btn ${this.colunas === "acumulado" ? "btn-primary" : "btn-secondary"}" style="height:28px;padding:0 10px;font-size:0.7rem" onclick="OrionAnaliseApp.set('colunas', 'acumulado')">YTD · YTG · FY</button>
         <span style="margin-left:10px;font-size:0.7rem;color:#64748b">SÉRIES</span>${btnS("n", this.ano + " cheio")}${btnS("ref", refT + " cheio")}${btnS("n_mldu", this.ano + " MLDU")}${btnS("ref_mldu", refT + " MLDU")}</div>`;
     const tit = (titulo, sub, qual) => `<div class="oan-nav" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 0 6px"><b>${titulo}</b><span style="font-size:0.7rem;color:#64748b">${sub}</span>
-        <span style="margin-left:auto"></span><button type="button" class="btn btn-secondary" style="height:28px;font-size:0.7rem" onclick="OrionAnaliseApp.expandir(true, '${qual}')">Expandir</button><button type="button" class="btn btn-secondary" style="height:28px;font-size:0.7rem" onclick="OrionAnaliseApp.expandir(false, '${qual}')">Recolher</button></div>`;
-    const tabela = (itens, cab) => `<div class="cc-scroll" style="max-height:68vh"><table class="cc-table oan-tab or-larga">
+        <span style="margin-left:auto"></span>${qual ? `<button type="button" class="btn btn-secondary" style="height:28px;font-size:0.7rem" onclick="OrionAnaliseApp.expandir(true, '${qual}')">Expandir</button><button type="button" class="btn btn-secondary" style="height:28px;font-size:0.7rem" onclick="OrionAnaliseApp.expandir(false, '${qual}')">Recolher</button>` : ""}</div>`;
+    const tabela = (itens, cab, soRaiz) => `<div class="cc-scroll" style="max-height:68vh"><table class="cc-table oan-tab or-larga">
         <thead><tr><th rowspan="2" style="position:sticky;left:0;z-index:3;min-width:300px">${cab}</th>${cab1}</tr><tr>${cab2}</tr></thead>
-        <tbody>${itens.map((e) => linha(e, 0)).join("") || `<tr><td colspan="99" style="text-align:center;padding:30px">Sem ${d.tipo === "RECEITAS" ? "receitas" : "despesas"} para os filtros.</td></tr>`}
+        <tbody>${itens.map((e) => linha(e, 0, soRaiz)).join("") || `<tr><td colspan="99" style="text-align:center;padding:30px">Sem ${d.tipo === "RECEITAS" ? "receitas" : "despesas"} para os filtros.</td></tr>`}
           <tr class="oan-total"><td style="position:sticky;left:0;background:#105436">TOTAL</td>${celulas(a.total)}</tr></tbody></table></div>`;
-    return exib + tit("Por empresa", "EMPRESA › GRUPO › EMPREENDIMENTO › PLANO", "empresa") + tabela(a.empresas, "EMPRESA / GRUPO / EMPREENDIMENTO")
+    // Por empresa: só o total de cada empresa (o detalhe por grupo e plano fica na tabela Por empreendimento)
+    return exib + tit("Por empresa", "total de cada empresa", "") + tabela(a.empresas, "EMPRESA", true)
       + tit("Por empreendimento", "EMPREENDIMENTO › GRUPO › PLANO · mesmo total da tabela acima", "empreendimento")
       + tabela(a.empreendimentos || [], "EMPREENDIMENTO / GRUPO");
   },
