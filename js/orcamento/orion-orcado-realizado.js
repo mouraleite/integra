@@ -477,9 +477,11 @@
       const add = (l, campo) => {
         const m = Number(l.mes) - 1;
         if (!(m >= 0 && m < 12) || !passaPlano(l)) return;
-        const x = pega(l.cc, l.cc_nome).vendas[campo];
-        x.un[m] += Number(l.vendas) || 0;
-        x.vgv[m] += Number(l.vgv) || 0;
+        // distrato orçado (unidades negativas ou observação "Distrato", como no Órion) vai para o bloco Distratos, em positivo
+        const dist = (Number(l.vendas) || 0) < 0 || /distrato/i.test(String(l.obs || ""));
+        const x = pega(l.cc, l.cc_nome)[dist ? "distratos" : "vendas"][campo];
+        x.un[m] += dist ? Math.abs(Number(l.vendas) || 0) : Number(l.vendas) || 0;
+        x.vgv[m] += dist ? Math.abs(Number(l.vgv) || 0) : Number(l.vgv) || 0;
       };
       this.calc.orc.vendas.forEach((l) => add(l, "orcado"));
       ((this.fcLinhas[versao] || {}).vendas || []).forEach((l) => add(l, "forecast"));
