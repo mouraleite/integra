@@ -324,10 +324,16 @@ function getIntegraTokenSync() {
   return tokenIntegra.valor && tokenIntegra.exp - Date.now() > 60 * 1000 ? tokenIntegra.valor : "";
 }
 
+/** Abre espaço no armazenamento do navegador para o MSAL gravar a sessão (com ele cheio, o login não renova). */
+function abrirEspacoParaLogin() {
+  try { if (typeof window.ensureCrmStorageRoom === "function") window.ensureCrmStorageRoom(64 * 1024); } catch (e) {}
+}
+
 async function buscarTokenIntegra() {
   if (msalReady) {
     try { await msalReady; } catch (e) {}
   }
+  abrirEspacoParaLogin();
   const conta = contaMicrosoftAtual();
   if (!conta || typeof msalInstance.acquireTokenSilent !== "function") return "";
   const pedir = async (renovar) => {
@@ -389,6 +395,9 @@ function getIntegraTokenInterativo() {
   const pronto = getIntegraTokenSync();
   if (pronto) return Promise.resolve(pronto);
   if (!msalInstance || typeof msalInstance.acquireTokenPopup !== "function") return Promise.resolve("");
+  // Espaço para o MSAL gravar o estado da janela e uma trava de interação antiga presa não deixam a janela em branco.
+  abrirEspacoParaLogin();
+  try { clearMsalInteractionLock(); } catch (e) {}
   const sessao = getCurrentUser();
   const pedido = { scopes: ["user.read"] };
   const conta = contaMicrosoftAtual();

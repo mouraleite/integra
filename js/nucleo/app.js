@@ -6697,17 +6697,20 @@ window.freeCrmLocalStorage = function() {
   } catch (e) {}
 };
 
-window.ensureCrmStorageRoom = function() {
-  const native = window._nativeLocalStorageSetItem;
+// 02/12/2026: folga opcional (bytes). O login da Microsoft (MSAL) grava a sessão no mesmo armazenamento; com ele
+// cheio, a renovação do login falhava e a janela da Microsoft ficava em branco. Antes do login, pede ~64 KB livres.
+window.ensureCrmStorageRoom = function(folgaBytes) {
+  const native = window._nativeLocalStorageSetItem || Storage.prototype.setItem;
   try {
     const uso = localStorage.getItem("crm_api_consumo_v1");
     if (uso && uso.length > 80000) localStorage.removeItem("crm_api_consumo_v1");
   } catch (e) {}
   if (typeof native !== "function") return;
   const probe = "__crm_quota_probe__";
+  const amostra = folgaBytes && folgaBytes > 1 ? "x".repeat(Math.min(Number(folgaBytes), 512 * 1024)) : "1";
   const cabe = function() {
     try {
-      native.call(localStorage, probe, "1");
+      native.call(localStorage, probe, amostra);
       localStorage.removeItem(probe);
       window._storageQuotaFull = false;
       return true;
@@ -6721,6 +6724,23 @@ window.ensureCrmStorageRoom = function() {
   ["crm_moura_notes", "crm_moura_jud_notes"].forEach(function(k) {
     try { localStorage.removeItem(k); } catch (e) {}
   });
+  if (cabe()) return;
+  // Ainda sem espaço: tira os caches (tudo que tem cópia na nuvem ou é refeito), do maior para o menor,
+  // sem tocar na sessão da Microsoft (msal.*) nem no login do Integra.
+  try {
+    const candidatos = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || /^msal\.|login|session|crm_users$/i.test(k)) continue;
+      if (!/cache|snapshot|historico|_bak|fila|defaulters|sienge/i.test(k)) continue;
+      candidatos.push({ k: k, n: (localStorage.getItem(k) || "").length });
+    }
+    candidatos.sort(function(a, b) { return b.n - a.n; });
+    for (const c of candidatos) {
+      try { localStorage.removeItem(c.k); } catch (e) {}
+      if (cabe()) return;
+    }
+  } catch (e) {}
   if (!cabe()) window._storageQuotaFull = true;
 };
 
