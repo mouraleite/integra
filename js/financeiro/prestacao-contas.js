@@ -446,7 +446,7 @@ const PrestacaoContasApp = {
   },
 
   setAba(id) {
-    const ok = { obra: 1, tipos: 1, repasse: 1, saldo: 1, vendas: 1, estoque: 1, carteira: 1, inad: 1 };
+    const ok = { obra: 1, repasse: 1, saldo: 1, vendas: 1, estoque: 1, carteira: 1, inad: 1 };
     this.aba = ok[id] ? id : "obra";
     this.confFiltro = "";
     this.confAberta = "";
@@ -1335,7 +1335,6 @@ const PrestacaoContasApp = {
     this.selectedAccount = null;
     this.saldoCc = null;
     this.retencaoSaldo = null;
-    this.tiposReceita = null;
     const gen = ++this.dashGen;
     this.render();
     const { start, end } = this.periodBounds();
@@ -1379,13 +1378,6 @@ const PrestacaoContasApp = {
         await this.carregarRetencaoSaldo(gen);
       } catch (e) {
         console.warn("[Prestação de Contas] Retenção de saldo:", e);
-      }
-      try {
-        this.loadMsg = "Lendo o tipo das parcelas recebidas…";
-        await this.carregarTiposReceita(gen);
-      } catch (e) {
-        console.warn("[Prestação de Contas] Tipo das parcelas recebidas:", e);
-        if (gen === this.dashGen) this.tiposReceita = { mapa: {}, porTitulo: {}, erro: (e && e.message) || String(e) };
       }
       await saldoP;
     } catch (err) {
@@ -1476,7 +1468,7 @@ const PrestacaoContasApp = {
     const conf = this.conferencias || { receitas: [], despesas: [], repasses: [] };
     const nFora = (rows) => (rows || []).filter(r => r.status === "fora").length;
     const pad = n => String(n).padStart(2, "0");
-    const abas = { obra: 1, tipos: 1, repasse: 1, saldo: 1, vendas: 1, estoque: 1, carteira: 1, inad: 1 };
+    const abas = { obra: 1, repasse: 1, saldo: 1, vendas: 1, estoque: 1, carteira: 1, inad: 1 };
     const temRetencao = !!this.retencaoCfg();
     if (temRetencao) abas.retencao = 1;
     const aba = abas[this.aba] ? this.aba : "obra";
@@ -1543,7 +1535,6 @@ const PrestacaoContasApp = {
 
         <div class="ml-tabs pcx-tabs" role="tablist">
           ${tab("obra", "clipboard-check", "Validação", nFora(conf.receitas) + nFora(conf.despesas))}
-          ${tab("tipos", "pie-chart", "Receitas por tipo")}
           ${tab("vendas", "handshake", "Vendas e distratos")}
           ${tab("estoque", "warehouse", "Estoque")}
           ${tab("carteira", "wallet", "Carteira")}
@@ -1553,7 +1544,7 @@ const PrestacaoContasApp = {
           ${temRetencao ? tab("retencao", "piggy-bank", "Retenção de saldo") : ""}
         </div>
 
-        ${this.loading ? this.loadHtml() : (aba === "tipos" ? this.tiposReceitaHtml() : aba === "retencao" ? this.retencaoSaldoAbaHtml() : aba === "saldo" ? this.saldoParceriaHtml() : (aba === "obra" || aba === "repasse" ? this.conferirHtml(aba) : this.painelHtml(aba)))}
+        ${this.loading ? this.loadHtml() : (aba === "retencao" ? this.retencaoSaldoAbaHtml() : aba === "saldo" ? this.saldoParceriaHtml() : (aba === "obra" || aba === "repasse" ? this.conferirHtml(aba) : this.painelHtml(aba)))}
       </div>
     `;
     if (window.lucide) lucide.createIcons();
@@ -1878,147 +1869,6 @@ const PrestacaoContasApp = {
     this._retMarc = { k: this.retencaoMarcadasKey(), v };
     try { localStorage.setItem(this.retencaoMarcadasKey(), JSON.stringify(v)); } catch (e) {}
     this.render();
-  },
-
-  /* ---------- Receitas por tipo (Entrada, Parcela, Quitação antecipada, Renegociação) ----------
-     O extrato bancário diz o título e a parcela de cada recebimento, mas não o tipo da parcela.
-     Aqui lemos no Sienge (bulk-data /income, pela data do pagamento) o vencimento e a condição de
-     cada parcela recebida no mês, para classificar as receitas da prestação. */
-  async carregarTiposReceita(gen) {
-    if (typeof window.siengeFetchWithRetry !== "function") {
-      this.tiposReceita = { mapa: {}, porTitulo: {}, erro: "Consulta ao Sienge indisponível nesta página." };
-      return;
-    }
-    const { start, end } = this.periodBounds();
-    const empresa = encodeURIComponent(this.companyId || "");
-    const caminho = (ini, fim) => "/bulk-data/v1/income?startDate=" + encodeURIComponent(ini)
-      + "&endDate=" + encodeURIComponent(fim) + "&selectionType=P" + (empresa ? "&companyId=" + empresa : "");
-    const dias = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
-    // O Sienge recusa períodos grandes demais (507): divide ao meio e tenta de novo.
-    const ler = async (ini, fim, nivel) => {
-      try {
-        const r = await window.siengeFetchWithRetry(caminho(ini, fim), 2);
-        return (r && r.data) || (Array.isArray(r) ? r : []);
-      } catch (err) {
-        const n = dias(ini, fim);
-        if (Number(err && err.status) !== 507 || nivel > 6 || n < 1) throw err;
-        const meio = this.isoMaisDias(ini, Math.floor(n / 2));
-        const a = await ler(ini, meio, nivel + 1);
-        const b = await ler(this.isoMaisDias(meio, 1), fim, nivel + 1);
-        return a.concat(b);
-      }
-    };
-    const linhas = await ler(start, end, 0);
-    if (gen != null && gen !== this.dashGen) return;
-    const mapa = {};
-    const porTitulo = {};
-    (linhas || []).forEach((x) => {
-      if (!x || x.billId == null) return;
-      const info = {
-        venc: String(x.dueDate || "").slice(0, 10),
-        termo: x.paymentTerm || null,
-        pagamentos: (x.receipts || []).map((rc) => String((rc && rc.paymentDate) || "").slice(0, 10)).filter(Boolean)
-      };
-      [x.installmentId, x.installmentNumber].forEach((n) => {
-        if (n != null && n !== "") mapa[x.billId + "|" + n] = info;
-      });
-      (porTitulo[x.billId] = porTitulo[x.billId] || []).push(info);
-    });
-    this.tiposReceita = { mapa, porTitulo, erro: "" };
-  },
-
-  /** Tipo de uma receita da conferência (linha de conf.receitas). */
-  tipoReceitaDe(r) {
-    const TR = this.tiposReceita;
-    if (!r || !r.titulo) return { k: "outros", rot: "Outros recebimentos" };
-    let info = TR && TR.mapa ? TR.mapa[String(r.titulo) + "|" + String(r.parcela || "")] : null;
-    if (!info && TR && TR.porTitulo) {
-      // Sem a parcela exata: a do mesmo título paga no mesmo dia.
-      const data = String(r.data || "").slice(0, 10);
-      info = (TR.porTitulo[r.titulo] || []).find((i) => i.pagamentos.indexOf(data) >= 0) || null;
-    }
-    if (!info) return { k: "semparcela", rot: "Título sem parcela identificada" };
-    const termo = info.termo || {};
-    const desc = String(termo.description || termo.name || "").trim();
-    const inst = { paymentTerm: termo, conditionType: termo.id || "", description: desc };
-    const codigo = typeof window.installmentConditionKey === "function"
-      ? String(window.installmentConditionKey(inst) || "").trim()
-      : String(termo.id || "").trim();
-    const txt = (codigo + " " + desc).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if (/RENEG|REPACT|REPARC|ACORDO|ADITAM/.test(txt)) return { k: "renegociacao", rot: "Renegociação" };
-    const data = String(r.data || "").slice(0, 10);
-    if (info.venc && data && info.venc.slice(0, 7) > data.slice(0, 7)) return { k: "antecipada", rot: "Quitação antecipada" };
-    const sinal = typeof window.installmentIsSinalSI === "function" && window.installmentIsSinalSI(inst);
-    if (sinal || (typeof window.parcelaEhEntrada === "function" && window.parcelaEhEntrada(inst))) return { k: "entrada", rot: "Entrada" };
-    if (typeof window.parcelaEhMensal === "function" && window.parcelaEhMensal(inst)) return { k: "parcela", rot: "Parcela" };
-    if (!codigo && !desc) return { k: "parcela", rot: "Parcela" };
-    const rotCond = [codigo, desc && desc.toUpperCase() !== codigo.toUpperCase() ? desc : ""].filter(Boolean).join(" - ");
-    return { k: "cond_" + (codigo || desc), rot: "Outras condições (" + rotCond + ")" };
-  },
-
-  /** Receitas do mês agrupadas por tipo, do maior para o menor valor. */
-  resumoTiposReceita() {
-    const rows = (this.conferencias && this.conferencias.receitas) || [];
-    const grupos = new Map();
-    rows.forEach((r) => {
-      const t = this.tipoReceitaDe(r);
-      const valor = (Number(r.total) || 0) * (r.redutora ? -1 : 1);
-      if (!grupos.has(t.k)) grupos.set(t.k, { k: t.k, rot: t.rot, qtd: 0, valor: 0, itens: [] });
-      const g = grupos.get(t.k);
-      g.qtd += 1;
-      g.valor += valor;
-      const info = this.tiposReceita && this.tiposReceita.mapa ? this.tiposReceita.mapa[String(r.titulo) + "|" + String(r.parcela || "")] : null;
-      const planos = [];
-      (r.contas || []).forEach((c) => {
-        const rot = c && c.nome ? c.nome : (c && c.codigo) || "";
-        if (rot && planos.indexOf(rot) < 0) planos.push(rot);
-      });
-      g.itens.push({
-        data: String(r.data || "").slice(0, 10),
-        pessoa: r.pessoa || "",
-        titulo: r.titulo ? r.titulo + (r.parcela ? " / " + r.parcela : "") : "-",
-        venc: info ? info.venc : "",
-        plano: planos.slice(0, 2).join(" · ") || "-",
-        valor
-      });
-    });
-    const lista = Array.from(grupos.values()).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));
-    lista.forEach((g) => g.itens.sort((a, b) => String(a.data).localeCompare(String(b.data)) || Math.abs(b.valor) - Math.abs(a.valor)));
-    const total = lista.reduce((acc, g) => acc + g.valor, 0);
-    lista.forEach((g) => { g.pct = Math.abs(total) > 0.004 ? (g.valor / total) * 100 : 0; });
-    return { lista, total, qtd: rows.length };
-  },
-
-  tiposReceitaHtml() {
-    const TR = this.tiposReceita;
-    if (!TR) {
-      return `<p class="pcx-ajuda">Clique em <strong>Carregar</strong> para ver as receitas do mês separadas por tipo.</p>`;
-    }
-    const res = this.resumoTiposReceita();
-    const pct = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
-    const aviso = TR.erro
-      ? `<div class="pcx-alert"><div>Não consegui ler o tipo das parcelas no Sienge (${this.esc(TR.erro)}). As receitas aparecem como "Título sem parcela identificada".</div></div>`
-      : "";
-    const resumo = `<div class="cc-scroll pcx-dash-scroll"><table class="cc-table pcx-table">
-        <colgroup><col><col style="width:110px"><col style="width:150px"><col style="width:110px"></colgroup>
-        <thead><tr><th>Composição por tipo</th><th class="is-right">Lançamentos</th><th class="is-right">Valor</th><th class="is-right">% do total</th></tr></thead>
-        <tbody>${res.lista.map((g) => `<tr><td>${this.esc(g.rot)}</td><td class="is-right">${g.qtd}</td><td class="is-right pcx-valor">${this.fmt(g.valor)}</td><td class="is-right">${pct(g.pct)}</td></tr>`).join("")
-          || `<tr><td colspan="4" style="text-align:center;padding:30px;white-space:normal;">Nenhuma receita no mês.</td></tr>`}
-          ${res.lista.length ? `<tr style="background:#105436;color:#fff;font-weight:700;"><td style="color:#fff;">Total</td><td class="is-right" style="color:#fff;">${res.qtd}</td><td class="is-right" style="color:#fff;">${this.fmt(res.total)}</td><td class="is-right" style="color:#fff;">100,0%</td></tr>` : ""}
-        </tbody></table></div>`;
-    const detalhe = `<div class="cc-scroll pcx-dash-scroll"><table class="cc-table pcx-table">
-        <colgroup><col style="width:95px"><col><col style="width:130px"><col style="width:95px"><col style="width:24%"><col style="width:130px"></colgroup>
-        <thead><tr><th class="is-center">Data</th><th>Cliente / Pagador</th><th>Título / parcela</th><th class="is-center">Vencimento</th><th>Plano financeiro</th><th class="is-right">Valor</th></tr></thead>
-        <tbody>${res.lista.map((g) => `<tr class="docs-obra"><td colspan="5">${this.esc(g.rot)} · ${g.qtd} lançamento(s)</td><td class="is-right">${this.fmt(g.valor)}</td></tr>`
-          + g.itens.map((i) => `<tr><td class="is-center">${this.dataBr(i.data)}</td><td title="${this.esc(i.pessoa)}">${this.esc(i.pessoa || "—")}</td><td>${this.esc(i.titulo)}</td><td class="is-center">${i.venc ? this.dataBr(i.venc) : "—"}</td><td title="${this.esc(i.plano)}">${this.esc(i.plano)}</td><td class="is-right pcx-valor">${this.fmt(i.valor)}</td></tr>`).join("")).join("")
-          || `<tr><td colspan="6" style="text-align:center;padding:30px;white-space:normal;">Nenhuma receita no mês.</td></tr>`}
-        </tbody></table></div>`;
-    return `
-      ${aviso}
-      <p class="pcx-ajuda">Receitas do mês (as mesmas da Validação) separadas pelo tipo da parcela no Sienge. Quitação antecipada = parcela paga antes do mês do vencimento. Recebimentos sem título (ex.: rendimento de aplicação) ficam em "Outros recebimentos".</p>
-      ${this.blocoHtml("Composição por tipo", res.lista.length + " tipo(s)", resumo)}
-      ${this.blocoHtml("Recebimentos por tipo", res.qtd + " lançamento(s)", detalhe)}
-    `;
   },
 
   async carregarRetencaoSaldo(gen) {
@@ -4561,7 +4411,6 @@ const PrestacaoContasApp = {
       subtituloCab,
       filtroLinha: "",
       dataRepasse: this.dataRepasse() || (mista && mista.data) || "",
-      tiposReceita: this.tiposReceita ? this.resumoTiposReceita() : null,
       caixa: {
         obras: obrasCaixa,
         entrada,
@@ -4932,20 +4781,6 @@ const PrestacaoContasApp = {
       columnStyles: { 0: { halign: "left", cellWidth: 155 }, 1: { cellWidth: 32 }, 2: { cellWidth: 50 }, 3: { cellWidth: 36 } }
     }));
     y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y3 + 20;
-
-    if (d.tiposReceita && d.tiposReceita.lista.length) {
-      const tr = d.tiposReceita;
-      y3 = espaco(y3, 24, TIT_P3);
-      subtituloSecao("Composição por tipo", y3);
-      doc.autoTable(tabelaOpts(TIT_P3, {
-        startY: y3 + 2,
-        head: [["Tipo", "Lançamentos", "Valor (R$)", "% do total"]],
-        body: tr.lista.map((g) => [this.pdfTextoSeguro(g.rot), String(g.qtd), brl(g.valor), pc(g.valor, tr.total)]),
-        foot: [["Total", String(tr.qtd), brl(tr.total), Math.abs(tr.total) > 0.004 ? "100,0%" : "-"]],
-        columnStyles: { 0: { halign: "left", cellWidth: 155 }, 1: { cellWidth: 32 }, 2: { cellWidth: 50 }, 3: { cellWidth: 36 } }
-      }));
-      y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y3 + 20;
-    }
 
     if (cx.receitasDet.length) {
       const LIM_REC = 120;
