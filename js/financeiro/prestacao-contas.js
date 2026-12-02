@@ -5198,8 +5198,8 @@ const PrestacaoContasApp = {
       y3 = espaco(y3, 28, TIT_P3);
       subtituloSecao(
         cx.receitasDet.length > LIM_REC
-          ? `Principais lançamentos de receita (${LIM_REC} maiores de ${cx.receitasDet.length} no período)`
-          : "Lançamentos de receita do período",
+          ? `Detalhamento de receita no período (${LIM_REC} maiores de ${cx.receitasDet.length})`
+          : "Detalhamento de receita no período",
         y3
       );
       doc.autoTable(tabelaOpts(TIT_P3, {
@@ -5251,8 +5251,8 @@ const PrestacaoContasApp = {
     y3 = espaco(y3, 28, TIT_P3);
     subtituloSecao(
       cx.despesasDet.length > LIM_DESP
-        ? `Principais lançamentos de despesa (${LIM_DESP} maiores de ${cx.despesasDet.length} no período)`
-        : "Lançamentos de despesa do período",
+        ? `Detalhamento de despesa no período (${LIM_DESP} maiores de ${cx.despesasDet.length})`
+        : "Detalhamento de despesa no período",
       y3
     );
     doc.autoTable(tabelaOpts(TIT_P3, {
