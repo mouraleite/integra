@@ -24,6 +24,35 @@ async function gravarDoc(caminho, obj) {
   return true;
 }
 
+/* Rastreio de abertura: a mesma assinatura da Central de e-mail (HMAC com o CRON_SECRET), com o id "ra-...". */
+function tokenAbertura(id) {
+  const segredo = process.env.CRON_SECRET || "";
+  if (!segredo) return "";
+  return require("crypto").createHmac("sha256", segredo).update("abertura:" + id).digest("hex").slice(0, 24);
+}
+
+function baseUrl(req) {
+  const h = (req && req.headers) || {};
+  const host = String(h["x-forwarded-host"] || h.host || "").split(",")[0].trim();
+  return /^[a-z0-9.-]+(:\d+)?$/i.test(host) ? "https://" + host : "";
+}
+
+/** Lista os envios da remessa avulsa (para casar as confirmações de entrega e leitura). */
+async function listarEnvios() {
+  const snap = await dados().DadosNucleo.listarDocs("remessa_avulsa_envios");
+  const lista = [];
+  snap.forEach((d) => lista.push(Object.assign({ id: d.id }, d.data() || {})));
+  return lista;
+}
+
+/** Junta campos ao envio já gravado (o gravarConfig substitui o documento inteiro). */
+async function gravarCamposEnvio(id, campos) {
+  const atual = await lerDoc("remessa_avulsa_envios/" + id);
+  if (!atual) return false;
+  await gravarDoc("remessa_avulsa_envios/" + id, Object.assign({}, atual, campos));
+  return true;
+}
+
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_ITENS = 25;
@@ -291,22 +320,31 @@ module.exports = async function handler(req, res) {
       });
       const assunto = aplicar(cfg.assunto, it).replace(/[\r\n]+/g, " ").trim().slice(0, 250);
       const texto = aplicar(cfg.corpo, it);
+      // 02/12/2026: igual à Central de e-mail, pede confirmação de entrega e de leitura e põe a imagem de rastreio
+      // de abertura (id "ra-<título>_<parcela>", lido por /api/email-aberto).
+      const tok = tokenAbertura("ra-" + id);
+      const base = baseUrl(req);
+      const pixel = tok && base
+        ? "<img src=\"" + base + "/api/email-aberto?e=" + encodeURIComponent("ra-" + id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">"
+        : "";
       await sendMail({
         from: cfg.remetente,
         to: para.join(","),
         cc: cc.join(","),
         subject: assunto,
-        html: htmlDe(texto),
+        html: htmlDe(texto) + pixel,
         attachments: [{ name: "Boleto " + it.titulo + "-" + it.parcela + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") }],
-        confirmarEntrega: true
+        confirmarEntrega: true,
+        confirmarLeitura: true
       });
       r.status = "enviado";
       r.para = para.join(", ");
       await gravarDoc("remessa_avulsa_envios/" + id, {
         dia, titulo: it.titulo, parcela: it.parcela, clienteId: it.clienteId, cliente: it.cliente,
         vencimento: it.vencimento, status: "enviado", em: new Date().toISOString(), por,
-        de: cfg.remetente, para: para.join(", "), cc: cc.join(", "), assunto, erro: "",
-        boletoGeradoEm: boletoGeradoEm || ""
+        de: cfg.remetente, caixa: String(cfg.remetente || process.env.GRAPH_MAILBOX || "").trim().toLowerCase(),
+        para: para.join(", "), cc: cc.join(", "), assunto, erro: "",
+        boletoGeradoEm: boletoGeradoEm || "", confirmacoesPedidas: true, rastreio: !!pixel
       });
     } catch (e) {
       r.status = "erro";
@@ -330,3 +368,6 @@ module.exports = async function handler(req, res) {
 module.exports.PADRAO = PADRAO;
 module.exports.aplicar = aplicar;
 module.exports.htmlDe = htmlDe;
+module.exports.lerDoc = lerDoc;
+module.exports.listarEnvios = listarEnvios;
+module.exports.gravarCamposEnvio = gravarCamposEnvio;

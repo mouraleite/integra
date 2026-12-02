@@ -29,7 +29,18 @@ module.exports = async function handler(req, res) {
     const u = new URL(String(req.url || ""), "https://x");
     const id = String(u.searchParams.get("e") || "").slice(0, 300);
     const t = String(u.searchParams.get("t") || "");
-    if (id && /^[\w-]+$/.test(id) && igual(t, tokenAbertura(id))) {
+    if (id && /^ra-[\w-]+$/.test(id) && igual(t, tokenAbertura(id))) {
+      // 02/12/2026: boleto da remessa avulsa (remessa_avulsa_envios/<título>_<parcela>).
+      const ra = require("./remessa-avulsa-email");
+      const chave = id.slice(3);
+      const doc = await ra.lerDoc("remessa_avulsa_envios/" + chave);
+      if (doc && doc.status === "enviado") {
+        const agora = new Date().toISOString();
+        const campos = { aberturas: (Number(doc.aberturas) || 0) + 1, ultimaAbertura: agora };
+        if (!doc.primeiraAbertura) campos.primeiraAbertura = agora;
+        await ra.gravarCamposEnvio(chave, campos);
+      }
+    } else if (id && /^[\w-]+$/.test(id) && igual(t, tokenAbertura(id))) {
       const doc = await lerDoc("central_email_envios/" + id);
       if (doc && doc.status === "enviado") {
         const agora = new Date().toISOString();

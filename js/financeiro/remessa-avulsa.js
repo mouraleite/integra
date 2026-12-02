@@ -1124,6 +1124,18 @@ const RemessaAvulsaApp = {
     g.carregando = true;
     g.erro = "";
     this.pintarGerados();
+    // Entrega e leitura: lê as confirmações na caixa de envio (a mesma rota da Central de e-mail), no máximo a cada 5 min.
+    try {
+      const ult = Number(sessionStorage.getItem("crm_remav_conf_em") || 0);
+      if (Date.now() - ult > 5 * 60000) {
+        const auth = window.MouraAuth;
+        const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+        const headers = { "Content-Type": "application/json" };
+        if (token) headers["X-Integra-Token"] = token;
+        await fetch("/api/central-email-confirmacoes", { method: "POST", headers, body: JSON.stringify({ dias: 30 }) });
+        sessionStorage.setItem("crm_remav_conf_em", String(Date.now()));
+      }
+    } catch (e) { console.warn("[Remessa avulsa] confirmações", e); }
     try {
       const snap = await window.DadosNucleo.listarDocs("remessa_avulsa_envios");
       const lista = [];
@@ -1187,11 +1199,26 @@ const RemessaAvulsaApp = {
       <div class="remav-resumo"><div id="remav-ger-kpis" class="remav-kpis"></div></div>
       <div class="cc-scroll remav-scroll">
         <table class="cc-table remav-tabela">
-          <colgroup><col style="width:11%"><col style="width:6%"><col style="width:5%"><col><col style="width:8%"><col style="width:11%"><col style="width:17%"><col style="width:13%"><col style="width:10%"></colgroup>
-          <thead><tr><th>Enviado em</th><th class="is-center">Título</th><th class="is-center">Parcela</th><th>Cliente</th><th class="is-center">Vencimento</th><th>Boleto</th><th>Para</th><th>Enviado por</th><th class="is-center">Situação</th></tr></thead>
+          <colgroup><col style="width:9%"><col style="width:5%"><col style="width:4%"><col><col style="width:7%"><col style="width:10%"><col style="width:13%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:10%"><col style="width:7%"></colgroup>
+          <thead><tr><th>Enviado em</th><th class="is-center">Título</th><th class="is-center">Parcela</th><th>Cliente</th><th class="is-center">Vencimento</th><th>Boleto</th><th>Para</th><th class="is-center" title="Confirmação de entrega devolvida pelo servidor do cliente">Entrega</th><th class="is-center" title="Confirmação de leitura enviada pelo leitor de e-mail do cliente (quando ele aceita enviar)">Leitura</th><th class="is-center" title="Imagem de rastreio carregada ao abrir o e-mail">Abertura</th><th>Enviado por</th><th class="is-center">Situação</th></tr></thead>
           <tbody id="remav-ger-body"></tbody>
         </table>
       </div>`;
+  },
+
+  /** Entrega, leitura e abertura do e-mail do boleto (mesmas regras do Acompanhamento da Central de e-mail). */
+  celulasConfirmacao(e, quando) {
+    const tag = (txt, cls, dica) => `<span class="remav-env${cls ? " is-" + cls : ""}" title="${this.esc(dica || txt)}">${this.esc(txt)}</span>`;
+    if (e.status !== "enviado") return `<td class="is-center">—</td><td class="is-center">—</td><td class="is-center">—</td>`;
+    let entrega = tag("Aguardando", "", "Ainda sem confirmação de entrega do servidor do cliente.");
+    if (e.naoEntregueEm) entrega = tag("Não entregue", "vencido", (e.naoEntregueMotivo || "") + " " + quando(e.naoEntregueEm));
+    else if (e.entregaEm) entrega = tag(e.entregaTipo === "retransmitido" ? "No servidor" : "Entregue", "ok", quando(e.entregaEm));
+    let leitura = tag("Sem confirmação", "", "O cliente ainda não confirmou a leitura (muitos leitores não enviam).");
+    if (e.leituraConfirmadaEm) leitura = tag("Lido", "ok", "Leitura confirmada " + quando(e.leituraConfirmadaEm));
+    else if (e.naoLidaEm) leitura = tag("Excluído sem ler", "vencido", quando(e.naoLidaEm));
+    let abertura = tag(e.rastreio ? "Não aberto" : "Sem rastreio", "", e.rastreio ? "A imagem de rastreio ainda não foi carregada." : "Enviado antes do rastreio de abertura.");
+    if (e.primeiraAbertura) abertura = tag("Aberto" + (Number(e.aberturas) > 1 ? " " + e.aberturas + "×" : ""), "ok", "Primeira abertura " + quando(e.primeiraAbertura));
+    return `<td class="is-center">${entrega}</td><td class="is-center">${leitura}</td><td class="is-center">${abertura}</td>`;
   },
 
   pintarGerados() {
@@ -1200,12 +1227,12 @@ const RemessaAvulsaApp = {
     const g = this.gerados();
     const kpis = document.getElementById("remav-ger-kpis");
     if (g.carregando) {
-      body.innerHTML = `<tr><td colspan="9" class="remav-vazio">Carregando os boletos gerados…</td></tr>`;
+      body.innerHTML = `<tr><td colspan="12" class="remav-vazio">Carregando os boletos gerados…</td></tr>`;
       if (kpis) kpis.innerHTML = "";
       return;
     }
     if (g.erro) {
-      body.innerHTML = `<tr><td colspan="9" class="remav-vazio">${this.esc(g.erro)}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="12" class="remav-vazio">${this.esc(g.erro)}</td></tr>`;
       return;
     }
     const rows = this.listaGerados();
@@ -1221,7 +1248,7 @@ const RemessaAvulsaApp = {
         + card("Com erro", rows.filter((e) => e.status !== "enviado").length, "alert-triangle");
     }
     if (!rows.length) {
-      body.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:30px;">Nenhum boleto gerado ou enviado nesse período.</td></tr>`;
+      body.innerHTML = `<tr><td colspan="12" style="text-align:center;padding:30px;">Nenhum boleto gerado ou enviado nesse período.</td></tr>`;
     } else {
       body.innerHTML = rows.map((e) => {
         const ok = e.status === "enviado";
@@ -1237,6 +1264,7 @@ const RemessaAvulsaApp = {
           <td class="is-center">${this.esc(dataBr(e.vencimento))}</td>
           <td title="${this.esc(boleto)}">${this.esc(boleto)}</td>
           <td title="${this.esc(e.para || "")}">${this.esc(e.para || "—")}</td>
+          ${this.celulasConfirmacao(e, quando)}
           <td title="${this.esc(e.por || "")}">${this.esc(e.por || "—")}</td>
           <td class="is-center">${sit}${!ok && e.erro ? `<div style="font-size:0.62rem;color:#991b1b;white-space:normal;">${this.esc(e.erro)}</div>` : ""}</td>
         </tr>`;
@@ -1264,6 +1292,30 @@ const RemessaAvulsaApp = {
     } catch (e) {
       console.warn("[Remessa avulsa] envios", e);
     }
+  },
+
+  /** 02/12/2026: painel fixo com o andamento da geração e do envio dos boletos (lote a lote). */
+  pintarProgressoEnvio() {
+    const p = this.state.envioProg;
+    let el = document.getElementById("remav-prog-envio");
+    if (!p) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "remav-prog-envio";
+      el.setAttribute("role", "status");
+      el.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:2147482980;width:340px;max-width:calc(100vw - 32px);background:#fff;border:1px solid #cfe3d7;border-left:5px solid #105436;border-radius:12px;box-shadow:0 14px 32px rgba(0,0,0,.18);padding:14px 16px;font-family:inherit;";
+      document.body.appendChild(el);
+    }
+    const pct = p.total ? Math.round((p.feitos / p.total) * 100) : 0;
+    el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;">
+        <div class="loading-spinner" aria-hidden="true" style="width:22px;height:22px;flex-shrink:0;"></div>
+        <div style="min-width:0;">
+          <div style="font-weight:800;color:#105436;font-size:0.9rem;">Gerando e enviando boletos</div>
+          <div style="font-size:0.78rem;color:#475569;">${p.feitos} de ${p.total} parcela(s) · não feche esta tela</div>
+        </div>
+      </div>
+      <div style="margin-top:10px;height:8px;background:#e7f6ee;border-radius:999px;overflow:hidden;"><div style="height:100%;width:${Math.max(4, pct)}%;background:#1b8253;transition:width .4s;"></div></div>
+      ${p.atual ? `<div style="margin-top:6px;font-size:0.72rem;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Agora: título/parcela ${this.esc(p.atual)}</div>` : ""}`;
   },
 
   async enviarUm(k, reenviar) {
@@ -1326,9 +1378,15 @@ const RemessaAvulsaApp = {
     let enviados = 0;
     const erros = [];
     try {
-      for (let i = 0; i < rows.length; i += 10) {
+      // 02/12/2026: o passo era 10 com lote de 3, e as parcelas 4 a 10 de cada dezena ficavam sem enviar.
+      const LOTE = 3;
+      this.state.envioProg = { feitos: 0, total: rows.length };
+      this.pintarProgressoEnvio();
+      for (let i = 0; i < rows.length; i += LOTE) {
         // Lote menor: gerar o boleto no Sienge e esperar a 2ª via leva alguns segundos por parcela.
-        const lote = rows.slice(i, i + 3);
+        const lote = rows.slice(i, i + LOTE);
+        this.state.envioProg.atual = lote.map((r) => r.titulo + "/" + r.parcela).join(", ");
+        this.pintarProgressoEnvio();
         // empresa e conta: o servidor gera o boleto no Sienge quando ele ainda não existe (02/12/2026).
         const itens = lote.map((r) => ({ titulo: r.titulo, parcela: r.parcela, clienteId: r.clienteId, cliente: r.cliente, empreendimento: r.empreendimento, unidade: r.unidade || "", vencimento: r.vencimento, empresaId: r.empresaId || "", empresa: r.empresa || "", conta: r.conta || "" }));
         let body = {};
@@ -1339,6 +1397,9 @@ const RemessaAvulsaApp = {
         } catch (e) {
           lote.forEach((r) => { this.state.envios[this.chave(r)] = { status: "erro", erro: (e && e.message) || String(e) }; });
           erros.push((e && e.message) || String(e));
+          this.state.envioProg.feitos += lote.length;
+          this.pintarTabela();
+          this.pintarProgressoEnvio();
           continue;
         }
         (body.resultados || []).forEach((x) => {
@@ -1352,9 +1413,19 @@ const RemessaAvulsaApp = {
             erros.push(x.erro || "Erro no envio.");
           }
         });
+        // Parcela que o servidor não devolveu não fica presa em "Enviando…".
+        lote.forEach((r) => {
+          const e = this.state.envios[this.chave(r)];
+          if (e && e.status === "enviando") this.state.envios[this.chave(r)] = { status: "erro", erro: "Sem resposta do servidor para esta parcela. Tente de novo." };
+        });
+        this.state.envioProg.feitos += lote.length;
+        this.pintarTabela();
+        this.pintarProgressoEnvio();
       }
     } finally {
       this.state.enviando = false;
+      this.state.envioProg = null;
+      this.pintarProgressoEnvio();
       this.pintarTabela();
     }
     const msg = enviados + " boleto(s) enviado(s)." + (erros.length ? " " + erros.length + " com erro: " + Array.from(new Set(erros)).slice(0, 3).join(" | ") : "");
