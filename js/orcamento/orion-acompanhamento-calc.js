@@ -87,7 +87,8 @@
     out.periodo_exposicao = idx >= 0 ? idx + 1 : 0;
     for (let i = Math.max(0, out.periodo_exposicao - 1); i < ac.length; i++) if (ac[i] >= 0) { out.payback = i + 1; break; }
     // caixa acumulado nunca negativo: não há investimento a recuperar (no Integra a tela mostra "Sem exposição", não "1º mês")
-    if (!(out.exposicao_maxima < 0)) { out.payback = null; out.sem_exposicao = true; }
+    // sem investimento a recuperar a TIR não tem leitura (o caixa acumulado nunca fica negativo): N/A, como o payback
+    if (!(out.exposicao_maxima < 0)) { out.payback = null; out.sem_exposicao = true; out.tir_anual = null; out.tir_mensal = null; }
     return out;
   }
 
