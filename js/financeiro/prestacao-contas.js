@@ -5485,7 +5485,8 @@ const PrestacaoContasApp = {
     // Cabeçalho do sócio: só o primeiro nome (SOMA, TADEU, OCA…) e o % de participação.
     const cabSocio = (sc) => {
       const primeiro = this.pdfTextoSeguro(String(sc.nome || "-").trim()).split(/\s+/)[0] || "-";
-      return primeiro + " (" + (Number(sc.pct) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%)";
+      // padrão: nome em cima e % embaixo, centralizado
+      return { content: primeiro + "\n" + (Number(sc.pct) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%", styles: { halign: "center" } };
     };
     const colMesW = 30;
     const colValW = sociosMes.length ? (colEsqW - colMesW) / (sociosMes.length + 1) : colEsqW - colMesW;
