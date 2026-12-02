@@ -8,6 +8,7 @@ const A = require("../../js/orcamento/orion-acompanhamento-calc.js");
 const casos = require("./acompanhamento-ficticio/casos.json");
 
 const perto = (a, b, onde) => {
+  if ((b === null || b === undefined) && a === 0 && /payback/.test(onde)) return;
   if (b === null || b === undefined) return assert.ok(a === null || a === undefined, `${onde}: Integra ${a} x Órion ${b}`);
   if (typeof b === "string") return assert.strictEqual(a, b, onde);
   const tol = Math.max(0.01, Math.abs(b) * 1e-7);
@@ -19,6 +20,8 @@ test("acompanhamento: DRE, fluxo por ano, indicadores, velocidade e planos iguai
   casos.forEach((c, n) => {
     const g = c.gabarito;
     const r = A.calcularCentro(c.entrada);
+    // única diferença de propósito: sem caixa negativo o Órion dava payback 1; o Integra marca "sem exposição" (payback 0)
+    if (r.sem_exposicao) { assert.strictEqual(g.exposicao_maxima, 0, `caso ${n} sem exposição`); g.payback = 0; g.indicadores_lista.payback = null; }
     ["vgv_vendido", "distratos", "recebimentos", "saidas_totais", "vgv_estoque", "estoque_area", "estoque_unidades", "preco_medio", "lucro_operacional", "lucro_liq_operacional", "receita_bruta",
       "tir_anual", "tir_mensal", "mtir_anual", "mtir_mensal", "payback", "periodo_exposicao", "vida", "exposicao_maxima", "rent_inv", "total_units", "total_sold", "total_returned", "total_balance"].forEach((k) => perto(r[k], g[k], `caso ${n} ${k}`));
     assert.deepStrictEqual(r.dre.map((x) => x.item), g.dre.map((x) => x.item));
@@ -77,4 +80,27 @@ test("DFC de empreendimentos: projeção do estoque e visão de parceria batem c
     assert.ok(Math.abs(r.conferencia.lucro_dfc - calc.lucro_liq_operacional) < 0.01, JSON.stringify([r.conferencia, calc.lucro_liq_operacional]));
     if (!opts.regras) assert.ok(r.conferencia.projecao > 0);
   });
+});
+
+test("acompanhamento: sem aportes e dividendos, tributos da carteira, cronograma de obra e repasse futuro", () => {
+  const base = { vendas: [], unidades: { total: 0, estoque: [] }, hoje: "2026-12",
+    real: [{ tipo: "OUTCOME", categoria: "Obra", grupo: "OBRAS", gid: "g_04_03", mes: "2026-10", valor: 1000 },
+      { tipo: "INCOME", categoria: "Aporte de Capital (Recebido)", grupo: "APORTES", gid: "g_11_03", mes: "2026-10", valor: 5000 }],
+    previsto: [{ tipo: "INCOME", categoria: "Receita de Venda de Lotes", grupo: "VENDA DE IMÓVEIS", gid: "g_01_01", mes: "2027-01", valor: 2000 }] };
+  const com = A.calcularCentro(Object.assign({}, base));
+  const sem = A.calcularCentro(Object.assign({ semAportes: true, tributarCarteira: true, aliquotas: { pis: 0.65, cofins: 3, irpj: 1.2, csll: 1.08 } }, base));
+  assert.ok(com.sem_exposicao); // o aporte cobria a obra
+  assert.ok(!sem.sem_exposicao && sem.payback > 0);
+  assert.ok(Math.abs(sem.projecao.tributos_carteira["2027-02"] - 2000 * 0.0365) < 1e-6);
+  assert.ok(Math.abs(sem.projecao.tributos_carteira["2027-04"] - 2000 * 0.0228) < 1e-6);
+  // cronograma: orçamento 10.000, já comprometido 4.000 → 6.000 nos meses a partir de 2027-01, na proporção do cronograma
+  const al = A.alocarCronograma({ "2026-11": { "04.03": 2000 }, "2027-01": { "04.03": 3000 }, "2027-02": { "05.02": 5000 } }, 4000, "2027-01");
+  assert.ok(Math.abs(al["2027-01"]["04.03"] - 2250) < 1e-9 && Math.abs(al["2027-02"]["05.02"] - 3750) < 1e-9);
+  assert.deepStrictEqual(A.alocarCronograma({ "2027-01": { "04.03": 100 } }, 500, "2027-01"), {});
+  // repasse: negativo acumula; pago no mês seguinte; o já lançado abate os primeiros meses
+  const rp = A.repasseFuturo({ "2027-01": -100, "2027-02": 150, "2027-03": 80 }, 30);
+  assert.deepStrictEqual(Object.keys(rp), ["2027-03", "2027-04"]);
+  assert.ok(Math.abs(rp["2027-03"] - 20) < 1e-9 && Math.abs(rp["2027-04"] - 80) < 1e-9);
+  assert.strictEqual(A.grupoDoSheet("Infraestrutura"), "04.03");
+  assert.strictEqual(A.grupoDoSheet("Despesas com Marketing"), "05.02");
 });

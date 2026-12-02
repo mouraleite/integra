@@ -133,7 +133,7 @@
           ${linha("Exposição / VGV bruto", (r) => semCalc(r) || Pc(fi(r) ? fi(r).exposicao_vgv : k(r).exposicao_caixa_vgv))}
           ${sec("Empreendimento 100%")}
           ${linha("Lucro líquido", (r) => semCalc(r) || `<b style="${(k(r).lucro || 0) < 0 ? "color:#b91c1c" : ""}">${this.R$(k(r).lucro)}</b>`)}${linha("TIR (a.a.)", (r) => semCalc(r) || this.P(k(r).tir_anual))}${linha("MTIR (a.a.)", (r) => semCalc(r) || this.P(k(r).mtir_anual))}
-          ${linha("Payback (mês do fluxo)", (r) => semCalc(r) || this.N(k(r).payback))}
+          ${linha("Payback (mês do fluxo)", (r) => semCalc(r) || (k(r).sem_exposicao ? "Sem exposição" : this.N(k(r).payback)))}
           ${sec("Avaliação", "critérios em Premissas da viabilidade › Critérios de avaliação")}
           ${linha("Pontos de atenção", (r) => { const a = av(r); return typeof a === "string" ? a : `<b>${a.pontos}</b> <span style="font-size:0.7rem;color:#64748b">(TIR <span style="${pontoCor(a.por_indicador.tir)}">${a.por_indicador.tir}</span> · Lucro <span style="${pontoCor(a.por_indicador.lucro_vgv)}">${a.por_indicador.lucro_vgv}</span> · Exp. <span style="${pontoCor(a.por_indicador.exposicao_vgv)}">${a.por_indicador.exposicao_vgv}</span> · Payback <span style="${pontoCor(a.por_indicador.payback)}">${a.por_indicador.payback}</span>)</span>`; })}
           ${linha("Avaliação", (r) => { const a = av(r); return typeof a === "string" ? a : `<span class="oac-badge" style="${corAv[a.avaliacao]}">${a.avaliacao}</span>`; })}
@@ -231,8 +231,9 @@
           window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" ${ehObra ? "" : "disabled title=\"Viabilidade sem obra: só a visão consolidada\""} onchange="OrionObrasApp.setVisao(this.value)">${[["consolidado", "Consolidada"], ["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([k, t]) => `<option value="${k}" ${this.visao === k ? "selected" : ""}>${t}</option>`).join("")}</select>`)] }],
           `<button type="button" class="btn oac-out" onclick="OrionObrasApp.comoLemos=true;OrionObrasApp.render()">Como lemos estes números</button>
             ${ehObra ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.irViab()">Viabilidade × realizado ↓</button>` : ""}
-            ${ehObra ? `<button type="button" class="btn oac-out" ${this.carregando ? "disabled" : ""} onclick="OrionObrasApp.atualizar('${this.esc(item.id)}')">⟳ Atualizar com o Sienge</button>` : ""}
-            <button type="button" class="btn btn-primary" onclick="window.print()">⬇ Exportar</button>`, { acaoCls: ehObra ? "ofg-acao-linha" : "ofg-acao3" })}</div>`;
+            ${ehObra ? `<button type="button" class="btn oac-out" ${this.carregando ? "disabled" : ""} title="Relê só o ano passado e o atual; os anos já fechados ficam como estavam" onclick="OrionObrasApp.atualizar('${this.esc(item.id)}')">⟳ Atualizar com o Sienge</button>` : ""}
+            ${ehObra ? `<button type="button" class="btn oac-out" ${this.carregando ? "disabled" : ""} title="Relê o caixa inteiro desde ${this.ANO_SIENGE} (mais demorado). Use quando houver lançamento retroativo em ano já fechado." onclick="OrionObrasApp.atualizar('${this.esc(item.id)}', true)">⟳ Reler desde ${this.ANO_SIENGE}</button>` : ""}
+            <button type="button" class="btn btn-primary" onclick="window.print()">⬇ Exportar</button>`, { acaoCls: ehObra ? "ofg-acao-linha" : "ofg-acao3" })}${ehObra ? this.htmlNotaLeitura(item) : ""}</div>`;
       let d;
       if (ehObra) {
         const acts = this.actsDe(item, this.visao, false);
@@ -245,7 +246,7 @@
       const P = (v) => (v == null ? "n/d" : this.P(v));
       const kpis = `<div class="oac-kpis" style="grid-template-columns:repeat(5,minmax(0,1fr))">
           ${this.kpi("TIR Mensal", P(d.tir_mensal))}${this.kpi("TIR Anual", P(d.tir_anual))}${this.kpi("MTIR Mensal", this.P(d.mtir_mensal || 0))}${this.kpi("MTIR Anual", this.P(d.mtir_anual || 0))}${this.kpi("Rentabilidade do Investimento", d.rent_inv == null ? "—" : this.P(d.rent_inv))}
-          ${this.kpi("Exposição Máxima de Caixa", this.R$(d.exposicao_maxima || 0), "neg")}${this.kpi("Período (Exposição)", this.N(d.periodo_exposicao || 0))}${this.kpi("Payback", this.N(d.payback || 0))}${this.kpi("Vida", this.N(d.vida || 0))}${this.kpi("Exposição de Caixa / VGV", this.P(d.exposicao_caixa_vgv || 0))}</div>`;
+          ${this.kpi("Exposição Máxima de Caixa", this.R$(d.exposicao_maxima || 0), "neg")}${this.kpi("Período (Exposição)", this.N(d.periodo_exposicao || 0))}${this.kpi("Payback", d.sem_exposicao ? "Sem exposição" : this.N(d.payback || 0))}${this.kpi("Vida", this.N(d.vida || 0))}${this.kpi("Exposição de Caixa / VGV", this.P(d.exposicao_caixa_vgv || 0))}</div>`;
       const nomeDre = (t) => { const s = String(t || ""); return s === s.toUpperCase() && /[A-Z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase() : s; };
       const dre = `<div class="oac-card"><h3>DRE</h3><table class="cc-table" style="font-size:0.8rem"><colgroup><col><col style="width:170px"></colgroup><tbody>${d.dre.map((r) => `<tr><td style="${r.indent ? "padding-left:22px;color:#4a6355" : ""}${r.bold ? "font-weight:800;color:#1c2e24" : ""}">${this.esc(nomeDre(r.item))}</td><td class="is-right" style="${r.bold ? "font-weight:800;" : ""}${typeof r.valor === "number" && r.valor < 0 ? "color:#b91c1c" : ""}">${r.is_percentage ? this.esc(String(r.valor).replace(".", ",")) : this.R$(r.valor)}</td></tr>`).join("")}</tbody></table></div>`;
       const pv = d.planos_vendas || { curto_longo: [], distribuicao: [] };
@@ -273,6 +274,24 @@
         + (ehObra && typeof this.htmlViabRealizado === "function" ? this.htmlViabRealizado(item) : "");
     },
 
+    /** Como a obra foi lida: caixa desde quando, cronograma de obra (orçamento no Sienge) e repasse projetado. */
+    htmlNotaLeitura(item) {
+      const cache = this.cache[item.chave];
+      if (!cache) return "";
+      const c0 = (cache.centros || [])[0], e = (c0 && c0.entrada) || {};
+      const cr = cache.cronograma || null;
+      const ex = this.cronogramaLinhas(item, cache), proj = Object.values(ex).reduce((s, l) => s + l.reduce((s2, r) => s2 + r.valor, 0), 0);
+      const partes = [];
+      partes.push(e.realDesde ? `Caixa realizado desde ${e.realDesde}${e.leitura ? " · última leitura " + this.esc(e.leitura) : ""}` : `<span style="color:#b45309">Leitura antiga (caixa só a partir da primeira venda): clique em Atualizar com o Sienge</span>`);
+      if (!cr) partes.push("Cronograma de obra: ainda não lido");
+      else if (cr.erro) partes.push(`<span style="color:#b45309">Cronograma de obra: ${this.esc(cr.erro)}</span>`);
+      else if (cr.nota) partes.push("Cronograma de obra: " + this.esc(cr.nota));
+      else partes.push(`Cronograma de obra (orçamento ${this.esc(cr.building)} no Sienge): ${this.R$(cr.total)}; a desembolsar projetado ${this.R$(proj)}`);
+      const acts = this.actsDe(item, "consolidado", false) || [];
+      const rep = acts.reduce((s, a) => s + ((a._entrada && a._entrada.previsto) || []).filter((r) => r.projetado === "repasse").reduce((s2, r) => s2 + r.valor, 0), 0);
+      if (rep > 0) partes.push(`Repasse projetado ao parceiro: ${this.R$(rep)}`);
+      return `<div style="font-size:0.72rem;color:#64748b;margin-top:6px">${partes.join(" · ")}</div>`;
+    },
     /* ---------- Como lemos estes números ---------- */
     htmlComoLemos() {
       const det = this.aberto && this._detalheAtual && this._detalheAtual.item.id === this.aberto ? this._detalheAtual : null;

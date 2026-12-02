@@ -37,9 +37,11 @@ const OrionObrasDfcApp = {
     const lista = O.actsDe(g, visao, true);
     const tma = O.tmaDe(g.membros.map((m) => m.cc));
     const det = C.detalheGrupo(acts, tma);
-    const centros = cache.centros.map((c, i) => ({ entrada: c.entrada, calc: acts[i], opts: O.optsVisao(c.cc, visao) }));
+    const centros = cache.centros.map((c, i) => ({ entrada: acts[i]._entrada || c.entrada, calc: acts[i], opts: Object.assign({ semAportes: true }, O.optsVisao(c.cc, visao)) }));
     const grupos = (window.OrionRealizado && window.OrionRealizado.grupos && window.OrionRealizado.grupos()) || [];
-    return Object.assign({ g, cache, det, visao }, C.dfcVida({ centros, grupos, hoje: O.hoje(), lucroAcomp: det.lucro_liq_operacional, lucroLista: lista.reduce((s2, a) => s2 + (a.lucro_liq_operacional || 0), 0) }));
+    // conferência com a lista: sem as projeções (estoque, cronograma de obra e repasse projetado), os dois cálculos leem o mesmo Sienge
+    const projLista = lista.reduce((s2, a) => s2 + ((a._entrada && a._entrada.previsto) || []).filter((r) => r.projetado && r.tipo === "OUTCOME").reduce((s3, r) => s3 + (Number(r.valor) || 0), 0), 0);
+    return Object.assign({ g, cache, det, visao }, C.dfcVida({ centros, grupos, hoje: O.hoje(), lucroAcomp: det.lucro_liq_operacional, lucroLista: lista.reduce((s2, a) => s2 + (a.lucro_liq_operacional || 0), 0) + projLista }));
   },
 
   exportar() {
@@ -93,7 +95,7 @@ const OrionObrasDfcApp = {
           ${card("Diferença", "R$ " + this.R$(cf.desvio), cf.projecao ? `sem a projeção do estoque: DFC R$ ${this.R$(cf.lucro_dfc_sem_proj)} · Visão Geral R$ ${this.R$(cf.lucro_lista)}` : "Visão Geral: R$ " + this.R$(cf.lucro_lista))}
           <div style="border:1px solid ${cf.ok ? "#bbf7d0" : "#fde68a"};background:${cf.ok ? "#f0fdf4" : "#fffbeb"};border-radius:10px;padding:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;color:${cf.ok ? "#105436" : "#92400e"}">${cf.ok ? "Confere" : "Diverge"}<span style="font-size:0.66rem;font-weight:600;color:#64748b">${cf.ok ? "mesmo cálculo do Acompanhamento" : "avise o time: os dois deveriam bater"}</span></div></div>
         <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:10px">
-          ${card("TIR (a.a.)", this.P(dt.tir_anual))}${card("MTIR (a.a.)", this.P(dt.mtir_anual))}${card("Payback", (dt.payback || 0) + "º mês")}
+          ${card("TIR (a.a.)", this.P(dt.tir_anual))}${card("MTIR (a.a.)", this.P(dt.mtir_anual))}${card("Payback", dt.sem_exposicao ? "Sem exposição" : (dt.payback || 0) + "º mês")}
           ${card("Exposição máxima", "R$ " + this.R$(dt.exposicao_maxima))}${card("VGV em estoque", "R$ " + this.R$(dt.vgv_estoque), (dt.estoque_unidades || 0) + " un. · entra como projeção")}${card("Vida", (dt.vida || 0) + " meses")}</div>`;
       let rows = "";
       d.linhas.forEach((l) => {

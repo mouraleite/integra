@@ -193,7 +193,7 @@
         ["Rentabilidade do investimento (lucro / receita)", rentV, d.rent_inv, "%", 1],
         ["Exposição máxima de caixa", ind.exposicao_maxima, d.exposicao_maxima, "R$", 1],
         ["Período de exposição (meses)", ind.periodo_exposicao, d.periodo_exposicao, "m", -1],
-        ["Payback (mês do fluxo)", ind.payback, d.payback, "m", -1],
+        ["Payback (mês do fluxo)", ind.payback, d.sem_exposicao ? null : d.payback, "m", -1],
         ["Vida (meses)", ind.vida, d.vida, "m", 0],
         ["Exposição de caixa / VGV", ind.expo_vgv, d.exposicao_caixa_vgv, "%", -1]
       ];

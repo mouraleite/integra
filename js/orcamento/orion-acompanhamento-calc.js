@@ -85,6 +85,8 @@
     const idx = ac.indexOf(out.exposicao_maxima);
     out.periodo_exposicao = idx >= 0 ? idx + 1 : 0;
     for (let i = Math.max(0, out.periodo_exposicao - 1); i < ac.length; i++) if (ac[i] >= 0) { out.payback = i + 1; break; }
+    // caixa acumulado nunca negativo: não há investimento a recuperar (no Integra a tela mostra "Sem exposição", não "1º mês")
+    if (!(out.exposicao_maxima < 0)) { out.payback = null; out.sem_exposicao = true; }
     return out;
   }
 
@@ -97,6 +99,71 @@
     "05.11": "DESPESAS COM MANUTENÇÃO DE EMPREENDIMENTO", "07": "CAPEX", "09": "RESULTADO FINANCEIRO", "09.01": "RECEITAS FINANCEIRAS", "09.02": "DESPESAS FINANCEIRAS", "09.03": "FUNDO DE INVESTIMENTO",
     "09.05": "AMORTIZAÇÕES", "11": "DIVIDENDOS E APORTES", "11.01": "(-) DIVIDENDOS", "11.02": "(+) DIVIDENDOS", "11.03": "APORTES" };
   function codigoGrupo(nome) { const m = /^\s*(\d{2}(?:\.\d{2})*)\s+/.exec(String(nome || "")); return m ? m[1] : ""; }
+
+  /** Grupo 11 da DFC (dividendos e aportes): dinheiro de sócio, não é resultado do empreendimento (Integra, 02/12/2026). */
+  const GRUPOS_SOCIO = new Set(["DIVIDENDOS E APORTES", "(-) DIVIDENDOS", "(+) DIVIDENDOS", "APORTES"]);
+  function foraDoFluxo(r) {
+    if (/^g_11(_|$)/.test(String((r && r.gid) || ""))) return true;
+    return GRUPOS_SOCIO.has(String((r && r.grupo) || "").toUpperCase().trim());
+  }
+
+  /** Código da DFC → gid do grupo na visão DFC do Integra ("04.03" → "g_04_03"). */
+  const gidDe = (codigo) => "g_" + String(codigo).replace(/\./g, "_");
+
+  /** Categoria da planilha do orçamento da obra (Órion: tracking_engineering.categoria_do_sheet) → grupo da DFC. */
+  function grupoDoSheet(descricao) {
+    const t = String(descricao || "").toLowerCase();
+    if (t.indexOf("cancelamento") >= 0 || t.indexOf("devoluç") >= 0) return null;
+    if (t.indexOf("marketing") >= 0) return "05.02";
+    if (t.indexOf("comiss") >= 0 || t.indexOf("comerc") >= 0 || t.indexOf("stand") >= 0) return "05.01";
+    if (t.indexOf("projeto") >= 0) return "04.02";
+    if (t.indexOf("área bruta") >= 0 || t.indexOf("areas brutas") >= 0 || t.indexOf("terreno") >= 0) return "04.05";
+    if (t.indexOf("captação") >= 0 || t.indexOf("captacao") >= 0 || t.indexOf("estruturação") >= 0 || t.indexOf("estruturacao") >= 0) return "09.02";
+    if (t.indexOf("administrativ") >= 0 || t.indexOf("estoque") >= 0) return "05.03";
+    return "04.03";
+  }
+
+  /**
+   * Cronograma de desembolso de obra (Órion: alocar_cronograma_nao_comprometido): do orçamento da obra no Sienge
+   * (planilhas × % previsto por mês) entra só o saldo ainda não pago nem comprometido, a partir de "aPartirDe",
+   * nos meses do cronograma (escala proporcional). Sem mês futuro no cronograma, o saldo vai todo em "aPartirDe".
+   * cron: { "AAAA-MM": { "04.03": R$, ... } }; devolve no mesmo formato.
+   */
+  function alocarCronograma(cron, comprometido, aPartirDe) {
+    let total = 0;
+    Object.values(cron || {}).forEach((cats) => Object.values(cats || {}).forEach((v) => { total += Number(v) || 0; }));
+    const restante = Math.max(0, total - Math.max(0, Number(comprometido) || 0));
+    if (!(restante > 0)) return {};
+    const futuro = {};
+    let peso = 0;
+    Object.entries(cron || {}).forEach(([m, cats]) => {
+      if (m < aPartirDe) return;
+      Object.entries(cats || {}).forEach(([c, v]) => { v = Number(v) || 0; if (!v) return; (futuro[m] = futuro[m] || {})[c] = v; peso += v; });
+    });
+    if (!(peso > 0)) return { [aPartirDe]: { "04.03": restante } };
+    const f = restante / peso, out = {};
+    Object.entries(futuro).forEach(([m, cats]) => { out[m] = {}; Object.entries(cats).forEach(([c, v]) => { out[m][c] = v * f; }); });
+    return out;
+  }
+
+  /**
+   * Repasse futuro ao parceiro pela regra da Prestação de Contas do Integra: o resultado de cada mês (contas que entram
+   * na parceria × % do parceiro) é pago no mês seguinte; resultado negativo acumula e é abatido dos meses seguintes.
+   * base: { "AAAA-MM": R$ do parceiro no mês (com sinal) }; jaLancado: R$ de repasses já lançados no Sienge em aberto,
+   * abatidos dos primeiros meses projetados (para não contar duas vezes). Devolve { "AAAA-MM" (mês do pagamento): R$ }.
+   */
+  function repasseFuturo(base, jaLancado) {
+    const out = {};
+    let saldo = 0, abater = Math.max(0, Number(jaLancado) || 0);
+    Object.keys(base || {}).filter((k) => /^\d{4}-\d{2}$/.test(k)).sort().forEach((m) => {
+      saldo += Number(base[m]) || 0;
+      if (!(saldo > 0.005)) return;
+      let v = saldo; saldo = 0;
+      const ab = Math.min(abater, v); abater -= ab; v -= ab;
+      if (v > 0.005) { const [a, mm] = m.split("-").map(Number); const [a2, m2] = proxMes(a, mm); const k = chave(a2, m2); out[k] = (out[k] || 0) + v; }
+    });
+    return out;
+  }
   function grupoOrion(nome) {
     const c = codigoGrupo(nome);
     if (c && GRUPO_ORION[c]) return GRUPO_ORION[c];
@@ -228,9 +295,15 @@
       if (v.categoria === "VGV Vendido") { t.vgv_vendido += val; (vendasMes[mes] = vendasMes[mes] || []).push(v); }
       else if (v.categoria === "Distrato") { t.distratos += Math.abs(val); if (mes !== "N/A") (distratosMes[mes] = distratosMes[mes] || []).push(v); }
     });
+    const carteira = {}, tribCart = {};
+    const val0 = (v) => (v > 0 ? v : 0);
     const linha = (r, anual, cf, rev) => {
+      if (o.semAportes && foraDoFluxo(r)) return;
       const x = lerLinha(r, o);
       if (!x) return;
+      if (o.tributarCarteira && rev === revFc && x.tipo === "INCOME" && x.mes !== "N/A" && (r.gid === "g_01_01" || String(r.grupo || "").toUpperCase() === "VENDA DE IMÓVEIS")) {
+        const mc = o.hoje && x.mes < o.hoje ? o.hoje : x.mes; carteira[mc] = (carteira[mc] || 0) + val0(x.val);
+      }
       const { mes, ano, val } = x;
       if (x.tipo === "INCOME") {
         t.recebimentos += val;
@@ -250,6 +323,11 @@
     };
     (o.real || []).forEach((r) => linha(r, anualReal, cfReal, revReal));
     (o.previsto || []).forEach((r) => linha(r, anualFc, cfFc, revFc));
+    // tributos presumidos sobre a carteira a receber (títulos em aberto ainda sem imposto lançado), no mês da DARF
+    if (o.tributarCarteira) {
+      const trib = tributosPresumido(carteira, o.aliquotas);
+      Object.entries(trib).forEach(([k, v]) => { if (v <= 0) return; t.impostos += v; cfFc.add(k, -v); const l = anualFc.get(k.slice(0, 4)); l.Tributos += v; l.Saidas += v; tribCart[k] = (tribCart[k] || 0) + v; });
+    }
 
     // preço médio (R$/m²) das vendas dos 6 meses mais recentes; VGV do estoque
     const mesesVenda = Object.keys(vendasMes).sort().reverse();
@@ -350,7 +428,7 @@
     const base = Object.assign({}, t, { vgv_estoque: vgvEstoque, estoque_area: areaDisp, estoque_unidades: nEst, preco_medio: precoMedio, lucro_operacional: lucroOperacional, lucro_liq_operacional: llo,
       receita_bruta: vgvLiq, dre, fluxo_caixa, final_cf_dict: final, monthly_net_cf_real: cfReal.o, monthly_net_cf_fcst: cfFc.o, monthly_revenues_real: revReal.o, monthly_revenues_fcst: revFc.o,
       tir_anual: ind.tir_anual, tir_mensal: ind.tir_mensal, mtir_anual: ind.mtir_anual || 0, mtir_mensal: ind.mtir_mensal || 0, payback: ind.payback || 0, periodo_exposicao: ind.periodo_exposicao, vida: ind.vida, exposicao_maxima: ind.exposicao_maxima, rent_inv: rent,
-      lanc_terreno: lancTerreno, terreno_informado: tmValor, projecao: { receitas: projRec, tributos: projTrib },
+      lanc_terreno: lancTerreno, terreno_informado: tmValor, projecao: { receitas: projRec, tributos: projTrib, tributos_carteira: tribCart }, sem_exposicao: !!ind.sem_exposicao,
       saidas_totais: t.impostos + t.terreno + t.projetos + t.obras + t.adm_obra + t.custo_extra_obra + t.marketing + t.comercial + t.administrativas + t.despesas_extras + t.funding });
     if (o.kpisOnly) return base;
 
@@ -380,7 +458,7 @@
     acts.forEach((a) => { vv += a.vgv_vendido || 0; ve += a.vgv_estoque || 0; dis += a.distratos || 0; lucro += a.lucro_liq_operacional || 0; Object.entries(a.final_cf_dict || {}).forEach(([m, v]) => { cf[m] = (cf[m] || 0) + v; }); });
     const ind = indicadores(Object.keys(cf).length ? cf : {}, tmaAnual, "newton");
     const ativas = vv - dis, tot = ativas + ve, ex = ind.exposicao_maxima || 0;
-    return { vgv_total: tot, vendas_acumuladas: ativas, perc_vendido: tot > 0 ? (ativas / tot) * 100 : 0, lucro, tir_anual: ind.tir_anual, mtir_anual: ind.mtir_anual || 0, payback: ind.payback || 0,
+    return { vgv_total: tot, vendas_acumuladas: ativas, perc_vendido: tot > 0 ? (ativas / tot) * 100 : 0, lucro, tir_anual: ind.tir_anual, mtir_anual: ind.mtir_anual || 0, payback: ind.payback || 0, sem_exposicao: !!ind.sem_exposicao,
       exposicao_max_caixa: ex, exposicao_caixa_vgv: tot > 0 ? (Math.abs(ex) / tot) * 100 : 0, vso: 0, distrato_venda: vv > 0 ? (dis / vv) * 100 : 0 };
   }
 
@@ -418,7 +496,7 @@
     const vv = s("vgv_vendido"), dis = s("distratos"), ativas = vv - dis, tot = ativas + s("vgv_estoque"), ex = ind.exposicao_maxima || 0, rb = s("receita_bruta"), llo = s("lucro_liq_operacional");
     return { vgv_vendido: vv, distratos: dis, vgv_estoque: s("vgv_estoque"), estoque_unidades: s("estoque_unidades"), lucro_operacional: s("lucro_operacional"), lucro_liq_operacional: llo, receita_bruta: rb,
       vgv_total: tot, vendas_acumuladas: ativas, perc_vendido: tot > 0 ? (ativas / tot) * 100 : 0, distrato_venda: vv > 0 ? (dis / vv) * 100 : 0, exposicao_caixa_vgv: tot > 0 ? (Math.abs(ex) / tot) * 100 : 0,
-      tir_anual: ind.tir_anual, tir_mensal: ind.tir_mensal, mtir_anual: ind.mtir_anual || 0, mtir_mensal: ind.mtir_mensal || 0, payback: ind.payback || 0, periodo_exposicao: ind.periodo_exposicao, vida: ind.vida, exposicao_maxima: ex,
+      tir_anual: ind.tir_anual, tir_mensal: ind.tir_mensal, mtir_anual: ind.mtir_anual || 0, mtir_mensal: ind.mtir_mensal || 0, payback: ind.payback || 0, sem_exposicao: !!ind.sem_exposicao, periodo_exposicao: ind.periodo_exposicao, vida: ind.vida, exposicao_maxima: ex,
       rent_inv: rb < RECEITA_MINIMA_RENTABILIDADE ? null : (llo / rb) * 100, dre, fluxo_caixa, velocidade_vendas, planos_vendas: planosDasVendas(bins),
       total_units: total, total_sold: s("total_sold"), total_returned: s("total_returned"), total_balance: saldoT };
   }
@@ -471,13 +549,15 @@
         const x = lerLinha(r, opts);
         if (!x) return;
         const v = x.tipo === "INCOME" ? x.val : -x.val;
-        if (!/^\d{4}-\d{2}$/.test(String(x.mes || ""))) { if (x.tipo !== "DISTRATO") { semMes.n++; semMes.valor += v; lucro += v; } return; }
+        // dividendos e aportes aparecem na DFC (grupo 11), mas ficam fora do lucro, como no Acompanhamento
+        const conta = !(opts.semAportes && foraDoFluxo(r));
+        if (!/^\d{4}-\d{2}$/.test(String(x.mes || ""))) { if (x.tipo !== "DISTRATO" && conta) { semMes.n++; semMes.valor += v; lucro += v; } return; }
         let nid;
         if (x.tipo === "DISTRATO") nid = cancel || (r.gid && ids.has(r.gid) ? r.gid : null);
         else nid = r.gid && ids.has(r.gid) && r.gid !== cancel ? r.gid : x.tipo === "INCOME" ? venda : admin;
         if (!nid) return;
         lancar(nid, String(r.categoria || "").trim() || "Sem plano", x.mes, v);
-        if (x.tipo !== "DISTRATO") lucro += v;
+        if (x.tipo !== "DISTRATO" && conta) { lucro += v; if (r.projetado) lucroProj += v; }
       };
       ((c.entrada && c.entrada.real) || []).forEach(ler);
       ((c.entrada && c.entrada.previsto) || []).forEach(ler);
@@ -486,6 +566,7 @@
       const pr = k.projecao || {};
       Object.entries(pr.receitas || {}).forEach(([m, v]) => { if (!venda) return; lancar(venda, "Projeção: venda do estoque", m, v); lucro += v; lucroProj += v; });
       Object.entries(pr.tributos || {}).forEach(([m, v]) => { if (!tribNo) return; lancar(tribNo, "Projeção: tributos presumidos sobre a venda do estoque", m, -v); lucro -= v; lucroProj -= v; });
+      Object.entries(pr.tributos_carteira || {}).forEach(([m, v]) => { if (!tribNo) return; lancar(tribNo, "Projeção: tributos presumidos sobre a carteira a receber", m, -v); lucro -= v; });
       // terreno: no cálculo do Acompanhamento a 2ª parte entra no custo mesmo sem curva lançada (ex.: só a lista)
       const tm = k.terreno_informado || 0, lan = (k.lanc_terreno || []).filter((x) => x.parte === "curva").reduce((s2, x) => s2 + x.valor, 0);
       if (tm && Math.abs(tm - lan) > 0.5 && terrenoNo) { const m = String(o.hoje || ""); lancar(terrenoNo, "Terreno informado na obra (ajuste da curva)", m, -(tm - lan)); lucro -= tm - lan; }
@@ -517,7 +598,7 @@
         lucro_lista_antigo: ll } };
   }
 
-  const api = { dfcVida, lerLinha, grupoOrion, codigoGrupo, GRUPO_ORION, calcularCentro, indicadores, kpisGrupo, detalheGrupo, classificarSaida, projetarEstoque, tributosPresumido, irrNewton, serieMensal, nomeProjeto, mesmaObra, faixaParcelas, planosDasVendas, ESTOQUE, TMA_PADRAO };
+  const api = { foraDoFluxo, gidDe, grupoDoSheet, alocarCronograma, repasseFuturo, dfcVida, lerLinha, grupoOrion, codigoGrupo, GRUPO_ORION, calcularCentro, indicadores, kpisGrupo, detalheGrupo, classificarSaida, projetarEstoque, tributosPresumido, irrNewton, serieMensal, nomeProjeto, mesmaObra, faixaParcelas, planosDasVendas, ESTOQUE, TMA_PADRAO };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   raiz.OrionAcompanhamentoCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);

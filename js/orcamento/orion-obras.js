@@ -81,6 +81,8 @@ const OrionObrasApp = {
       this.passo = "Lendo o último cálculo guardado…"; this.render();
       const snap = await fc.getDocs(fc.collection(window.OrionBanco.db, "orion_acompanhamento_cache"));
       snap.forEach((x) => { const d = x.data(); if (d && d.chave) this.cache[d.chave] = d; });
+      this.passo = "Lendo a Parametrização de Parceiro…"; this.render();
+      await this.garantirParcerias();
     } catch (e) { this.erro = e.message || String(e); }
     this.carregando = false; this.passo = "";
     this.render();
@@ -136,7 +138,17 @@ const OrionObrasApp = {
     return [...m.values()].map((r) => Object.assign(r, { valor: Math.round(r.valor * 100) / 100 }));
   },
 
-  async lerCentro(cc, aviso) {
+  /** Primeiro ano com Sienge na Moura Leite: o realizado de cada obra é lido desde aqui (pré-lançamento: terreno, infraestrutura). */
+  ANO_SIENGE: 2016,
+
+  /**
+   * ctx: { empresas (todas as empresas dos centros da obra: um custo pode ser pago por outra empresa com este centro),
+   *        anterior (leitura guardada deste centro), completo (true = relê o histórico desde 2016) }.
+   * Leitura rápida: com uma leitura anterior desde 2016, os anos já fechados (até o ano retrasado) ficam como estavam
+   * e só o ano passado e o atual são lidos de novo. As contas em aberto são sempre lidas inteiras (mudam todo dia).
+   */
+  async lerCentro(cc, aviso, ctx) {
+    ctx = ctx || {};
     const C = this.C(), R = window.OrionRealizado;
     const hoje = this.hoje(), [ay, am] = hoje.split("-").map(Number), hojeIso = new Date().toISOString().slice(0, 10);
     // 1. vendas, distratos e unidades
@@ -161,22 +173,25 @@ const OrionObrasApp = {
       }
     });
     const estoque = unidades.filter((u) => C.ESTOQUE.indexOf(String(u.commercialStock || "").toUpperCase()) >= 0).map((u) => ({ area: Number(u.privateArea) || 0 }));
-    // 2. realizado (caixa), do primeiro ano com venda até hoje
+    // 2. realizado (caixa e bancos), desde 2016, nas empresas da obra (o centro pode ter pagamento em outra empresa)
     const empresa = this.empresaDoCc(cc);
-    const anoIni = Math.min(ay - 1, ...vendas.map((v) => Number(v.mes.slice(0, 4))).filter((a) => a > 1990));
+    const empresas = [...new Set([empresa].concat(ctx.empresas || []).filter(Boolean))];
     const grupos = {}; ((R && R.grupos()) || []).forEach((g) => { if (g && g.id) grupos[g.id] = C.grupoOrion(g.name || g.nome || ""); });
-    const real = [];
-    if (empresa) for (let a = anoIni; a <= ay; a++) {
+    const ant = ctx.anterior || null;
+    const incremental = !ctx.completo && ant && Number(ant.realDesde) === this.ANO_SIENGE && Array.isArray(ant.real) && String((ant.empresas || []).slice().sort()) === String(empresas.slice().sort());
+    const anoLer = incremental ? Math.max(this.ANO_SIENGE, ay - 1) : this.ANO_SIENGE;
+    const real = incremental ? ant.real.filter((r) => String(r.mes || "") < `${anoLer}-01`) : [];
+    if (empresas.length) for (let a = anoLer; a <= ay; a++) {
       aviso(`Centro ${cc}: realizado de ${a} (caixa e bancos)…`);
-      const res = await R.buscar(a, a === ay ? am : 12, [empresa]);
+      const res = await R.buscar(a, a === ay ? am : 12, empresas);
       res.alocacoes.forEach((x) => { if (x.cc !== String(cc)) return; real.push({ tipo: x.valor > 0 ? "INCOME" : "OUTCOME", categoria: x.nome || x.plano, plano: x.plano || "", grupo: grupos[x.gid] || "", gid: x.gid || null, mes: `${a}-${String(x.mes).padStart(2, "0")}`, valor: Math.abs(x.valor) }); });
     }
-    // 3. a realizar: contas a receber e a pagar em aberto (vencidas desde o primeiro ano + 15 anos à frente)
+    // 3. a realizar: contas a receber e a pagar em aberto (vencidas desde 2016 + 15 anos à frente), em faixas de 5 anos
     const previsto = [];
     const caminho = (tipo) => (ini, fim) => `/bulk-data/v1/${tipo}?startDate=${ini}&endDate=${fim}&selectionType=D&correctionIndexerId=0&correctionDate=2019-01-01&costCentersId=${encodeURIComponent(cc)}${tipo === "outcome" ? "&withAuthorizations=false&withBankMovements=false" : ""}`;
-    for (let a = anoIni; a <= ay + 14; a++) {
-      const ini = `${a}-01-01`, fim = `${a}-12-31`;
-      aviso(`Centro ${cc}: contas a receber e a pagar em aberto de ${a}…`);
+    for (let a = this.ANO_SIENGE; a <= ay + 14; a += 5) {
+      const b = Math.min(a + 4, ay + 14), ini = `${a}-01-01`, fim = `${b}-12-31`;
+      aviso(`Centro ${cc}: contas a receber e a pagar em aberto de ${a} a ${b}…`);
       for (const tipo of ["income", "outcome"]) {
         let itens = [];
         try { itens = await this.bulk(caminho(tipo), ini, fim); } catch (e) { if (a > ay) continue; throw e; }
@@ -193,27 +208,81 @@ const OrionObrasApp = {
         });
       }
     }
-    return { vendas, unidades: { total: unidades.length, estoque }, real: this.somar(real), previsto: this.somar(previsto.map(({ vencido, ...r }) => r)), lidoEm: new Date().toISOString(), empresa };
+    const areaTotal = unidades.reduce((s2, u) => s2 + (Number(u.privateArea) || 0), 0);
+    return { vendas, unidades: { total: unidades.length, estoque, area_total: areaTotal }, real: this.somar(real), previsto: this.somar(previsto.map(({ vencido, ...r }) => r)), lidoEm: new Date().toISOString(), empresa,
+      empresas, realDesde: this.ANO_SIENGE, leitura: incremental ? `rápida (relidos ${anoLer} a ${ay})` : `completa (desde ${this.ANO_SIENGE})` };
   },
 
   /** Lê de novo os centros de uma obra e guarda o resultado. */
-  async atualizarGrupo(g) {
+  async atualizarGrupo(g, completo) {
     const fc = this.fc();
     const centros = [];
+    const antes = this.cache[g.chave] || null;
+    const empresas = [...new Set(g.membros.map((m) => this.empresaDoCc(m.cc)).filter(Boolean))];
     for (const m of g.membros) {
-      const e = await this.lerCentro(m.cc, (t) => { this.passo = `${g.nome}: ${t}`; this.render(); });
+      const anterior = antes && (antes.centros || []).find((c) => c.cc === m.cc);
+      const e = await this.lerCentro(m.cc, (t) => { this.passo = `${g.nome}: ${t}`; this.render(); }, { empresas, anterior: anterior && anterior.entrada, completo });
       centros.push({ cc: m.cc, nome: m.nome, entrada: e });
     }
-    const doc = { chave: g.chave, nome: g.nome, em: new Date().toISOString(), por: (window.OrionStore && OrionStore.usuario()) || "", centros };
+    this.passo = `${g.nome}: cronograma de desembolso da obra (orçamento no Sienge)…`; this.render();
+    const cronograma = await this.lerCronograma(g);
+    const doc = { chave: g.chave, nome: g.nome, em: new Date().toISOString(), por: (window.OrionStore && OrionStore.usuario()) || "", centros, cronograma };
     await fc.setDoc(fc.doc(window.OrionBanco.db, "orion_acompanhamento_cache", this.chaveDoc(g.chave)), JSON.parse(JSON.stringify(doc)));
     this.cache[g.chave] = doc;
   },
-  async atualizar(id) {
+  /**
+   * Cronograma de desembolso da obra (Órion: tracking_engineering): orçamento da obra no Sienge (building-cost-estimations),
+   * planilha a planilha, com o % previsto de cada tarefa por mês (building-projects/…/tasks). Um orçamento por obra:
+   * tenta o código da obra + "00" e depois os centros. Obra encerrada não tem cronograma. Só leitura.
+   * Devolve { building, meses: { "AAAA-MM": { "04.03": R$ } }, total, lidoEm } ou { erro }.
+   */
+  async lerCronograma(g) {
+    const C = this.C();
+    if (g.categoria === "Encerrado") return { meses: {}, total: 0, lidoEm: new Date().toISOString(), nota: "Obra encerrada: sem cronograma." };
+    const cand = [...new Set(g.membros.map((m) => m.cc.slice(0, -2) + "00").concat(g.membros.map((m) => m.cc)))];
+    let semPermissao = false;
+    for (const b of cand) {
+      let sheets;
+      try { sheets = await window.siengeFetchWithRetry(`/building-cost-estimations/${encodeURIComponent(b)}/sheets?limit=50&offset=0`, 1); }
+      catch (e) { if (Number(e && e.status) === 403) semPermissao = true; continue; }
+      const lista = (sheets && sheets.results) || [];
+      if (!lista.length) continue;
+      const meses = {};
+      let total = 0;
+      for (const sh of lista) {
+        if (sh.id == null) continue;
+        const cod = C.grupoDoSheet(sh.description);
+        if (!cod) continue;
+        for (let off = 0; off < 20000; off += 200) {
+          const r = await window.siengeFetchWithRetry(`/building-projects/${encodeURIComponent(b)}/sheets/${encodeURIComponent(sh.id)}/tasks?limit=200&offset=${off}`, 1).catch(() => null);
+          const ts = (r && r.results) || [];
+          ts.forEach((t) => {
+            if (t.summary) return;
+            const preco = Number(t.totalPrice) || 0;
+            if (!preco) return;
+            (t.plannedExecutions || []).forEach((pe) => {
+              const pct = (Number(pe.plannedPercentage) || 0) / 100, a = Number(pe.year) || 0, m = Number(pe.month) || 0;
+              if (!pct || !a || m < 1 || m > 12) return;
+              const k = `${a}-${String(m).padStart(2, "0")}`;
+              (meses[k] = meses[k] || {})[cod] = (meses[k][cod] || 0) + preco * pct; total += preco * pct;
+            });
+          });
+          const meta = (r && r.resultSetMetadata) || {};
+          if (ts.length < 200 || off + ts.length >= Number(meta.count || 0)) break;
+        }
+      }
+      return { building: b, meses, total, lidoEm: new Date().toISOString() };
+    }
+    return semPermissao
+      ? { erro: "O usuário de API do Integra no Sienge não tem permissão para ler o orçamento de obras (building-cost-estimations). Sem isso, a obra futura conta só com os títulos já lançados.", lidoEm: new Date().toISOString() }
+      : { meses: {}, total: 0, lidoEm: new Date().toISOString(), nota: "Sem orçamento de obra cadastrado no Sienge." };
+  },
+  async atualizar(id, completo) {
     const alvo = id ? (this.grupos || []).filter((g) => g.id === id) : (this.grupos || []);
     if (!alvo.length) return;
     this.carregando = true; this.erro = ""; this.aviso = ""; this.render();
     const falhas = [];
-    for (const g of alvo) { try { await this.atualizarGrupo(g); } catch (e) { falhas.push(`${g.nome}: ${e.message || e}`); } }
+    for (const g of alvo) { try { await this.atualizarGrupo(g, !!completo); } catch (e) { falhas.push(`${g.nome}: ${e.message || e}`); } }
     this.carregando = false; this.passo = "";
     if (falhas.length) this.erro = "Não consegui ler do Sienge: " + falhas.join(" · ");
     else this.aviso = alvo.length === 1 ? `${alvo[0].nome} atualizado com o Sienge.` : `${alvo.length} empreendimentos atualizados com o Sienge.`;
@@ -252,7 +321,7 @@ const OrionObrasApp = {
         return !!(obra.naAccounts && acc && obra.naAccounts[acc]);
       };
       const vendaNo = (grupos.find((x) => /^01\.01\b/.test(String(x.name || ""))) || {}).id || null;
-      return { pct, rateada: (r) => !na(r), vendasRateadas: !(vendaNo && ancestrais(vendaNo).some((a) => obra.naNodes && obra.naNodes[a])), nome: p.name || p.nome || "" };
+      return { pct, kind: typeof PP.kindOf === "function" ? PP.kindOf(p) : "parceria", rateada: (r) => !na(r), vendasRateadas: !(vendaNo && ancestrais(vendaNo).some((a) => obra.naNodes && obra.naNodes[a])), nome: p.name || p.nome || "" };
     }
     return null;
   },
@@ -260,14 +329,95 @@ const OrionObrasApp = {
     const PP = window.ParametrizacaoParceiroApp;
     if (PP && (!Array.isArray(PP.items) || !PP.items.length) && typeof PP.loadItems === "function") { try { await PP.loadItems(); } catch (e) { /* sem parametrização */ } }
   },
+  /**
+   * Cálculo de cada centro da obra. Além do que vem do Sienge (realizado e contas em aberto), entram:
+   *  - o saldo do cronograma de desembolso da obra ainda não comprometido (orçamento no Sienge), no centro da obra;
+   *  - na visão consolidada, o repasse futuro ao parceiro pela regra da Prestação de Contas (negativo acumula);
+   *  - tributos presumidos sobre a carteira a receber; dividendos e aportes ficam fora do fluxo.
+   * Cada resultado leva _entrada (as linhas usadas), que a DFC de empreendimentos mostra.
+   */
   actsDe(g, visao, kpisOnly) {
     const C = this.C(), cache = this.cache[g.chave];
     if (!cache) return null;
-    const tma = this.tmaDe(g.membros.map((m) => m.cc));
-    return cache.centros.map((c) => {
+    const tma = this.tmaDe(g.membros.map((m) => m.cc)), hoje = this.hoje(), aliq = this.aliquotas();
+    const extras = this.cronogramaLinhas(g, cache);
+    const calc = (c, mais) => {
       const obra = (this.obras || []).find((o) => o.cc === c.cc) || {};
-      return C.calcularCentro(Object.assign({}, c.entrada, { aliquotas: this.aliquotas(), tmaAnual: tma, hoje: this.hoje(), terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly }, this.optsVisao(c.cc, visao)));
+      const entrada = Object.assign({}, c.entrada, { previsto: ((c.entrada && c.entrada.previsto) || []).concat(mais || []) });
+      const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: aliq, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: true }, this.optsVisao(c.cc, visao)));
+      r._entrada = entrada;
+      return r;
+    };
+    let acts = cache.centros.map((c) => calc(c, extras[c.cc]));
+    if (visao === "consolidado") {
+      const rep = this.repasseLinhas(g, cache, acts);
+      if (rep) acts = cache.centros.map((c, i) => (rep[c.cc] ? calc(c, (extras[c.cc] || []).concat(rep[c.cc])) : acts[i]));
+    }
+    return acts;
+  },
+  /** Centro que recebe as linhas projetadas da obra: o " - OBRAS" (menor código), senão o do orçamento, senão o de nome mais curto. */
+  centroAlvo(g, preferido) {
+    const ob = g.membros.filter((m) => / - OBRAS/i.test(m.nome || "")).sort((a, b) => a.cc.localeCompare(b.cc));
+    if (ob.length) return ob[0].cc;
+    if (preferido && g.membros.some((m) => m.cc === preferido)) return preferido;
+    return g.membros.slice().sort((a, b) => (a.nome || "").length - (b.nome || "").length)[0].cc;
+  },
+  /** Linhas do cronograma de desembolso ainda não comprometido: { cc: [linhas a pagar projetadas] }. */
+  cronogramaLinhas(g, cache) {
+    const C = this.C(), cr = cache && cache.cronograma;
+    if (!cr || !cr.meses || !Object.keys(cr.meses).length) return {};
+    const codigos = new Set(); Object.values(cr.meses).forEach((cats) => Object.keys(cats || {}).forEach((k) => codigos.add(k)));
+    const CAMPOS = { "04.03": ["obras", "adm_obra", "custo_extra_obra"], "05.02": ["marketing"], "05.01": ["comercial"], "04.02": ["projetos"], "04.05": ["terreno"], "09.02": ["funding"], "05.03": ["administrativas", "despesas_extras"] };
+    const campos = new Set(); codigos.forEach((k) => (CAMPOS[k] || []).forEach((x) => campos.add(x)));
+    // comprometido = pago + em aberto nas mesmas naturezas do orçamento (obra com obra, marketing com marketing…)
+    let comprometido = 0;
+    cache.centros.forEach((c) => ["real", "previsto"].forEach((k) => ((c.entrada && c.entrada[k]) || []).forEach((r) => {
+      if (r.tipo !== "OUTCOME" || C.foraDoFluxo(r)) return;
+      const x = C.lerLinha(r, {});
+      if (x && x.tipo === "SAIDA" && campos.has(x.campo)) comprometido += x.val;
+    })));
+    const [a, m] = this.hoje().split("-").map(Number), prox = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, "0")}`;
+    const al = C.alocarCronograma(cr.meses, comprometido, prox);
+    const alvo = this.centroAlvo(g, cr.building), linhas = [];
+    Object.entries(al).forEach(([mes, cats]) => Object.entries(cats).forEach(([cod, v]) => {
+      if (!(v > 0.005)) return;
+      linhas.push({ tipo: "OUTCOME", categoria: "Cronograma de desembolso da obra (orçamento no Sienge)", plano: "", grupo: cod === "09.02" ? "FUNDING" : C.GRUPO_ORION[cod] || "OBRAS", gid: C.gidDe(cod), mes, valor: Math.round(v * 100) / 100, projetado: "cronograma" });
+    }));
+    return linhas.length ? { [alvo]: linhas } : {};
+  },
+  /**
+   * Repasse futuro ao parceiro (terrenista), regra da Prestação de Contas do Integra: em cada mês, o que entra e sai nas contas
+   * da parceria × % do parceiro (Parametrização de Parceiro); despesa bancária e os próprios repasses ficam fora; pago no mês
+   * seguinte; mês negativo acumula para os seguintes. Repasses já lançados em aberto no Sienge são abatidos. Sociedade: não se aplica.
+   */
+  repasseLinhas(g, cache, acts) {
+    const C = this.C(), hoje = this.hoje();
+    const par = g.membros.map((mb) => this.parceriaDoCc(mb.cc)).find((p) => p && p.pct > 0 && p.kind !== "sociedade");
+    if (!par) return null;
+    const p = par.pct / 100, base = {};
+    let jaLancado = 0;
+    const somar = (r, v) => {
+      if (C.foraDoFluxo(r)) return;
+      const gr = String(r.grupo || "").toUpperCase();
+      if (gr === "REPASSES TERRENISTAS" || r.gid === "g_04_01") { if (r.tipo === "OUTCOME" && !r.projetado) jaLancado += Number(r.valor) || 0; return; }
+      if (String(r.plano || "").indexOf("2050105") === 0) return; // despesa bancária: do empreendedor
+      if (!par.rateada(r)) return;
+      const mes = String(r.mes || "") < hoje ? hoje : String(r.mes || "");
+      if (!/^\d{4}-\d{2}$/.test(mes)) return;
+      base[mes] = (base[mes] || 0) + v * p;
+    };
+    acts.forEach((a) => {
+      ((a._entrada && a._entrada.previsto) || []).forEach((r) => somar(r, (r.tipo === "INCOME" ? 1 : -1) * (Number(r.valor) || 0)));
+      const pr = a.projecao || {};
+      Object.entries(pr.receitas || {}).forEach(([m, v]) => somar({ tipo: "INCOME", grupo: "VENDA DE IMÓVEIS", gid: "g_01_01", plano: "", mes: m }, v));
+      [pr.tributos, pr.tributos_carteira].forEach((t) => Object.entries(t || {}).forEach(([m, v]) => somar({ tipo: "OUTCOME", grupo: "IMPOSTOS SOBRE VENDAS", gid: "g_02_01", plano: "", mes: m }, -v)));
     });
+    const rp = C.repasseFuturo(base, jaLancado);
+    if (!Object.keys(rp).length) return null;
+    const PP = window.ParametrizacaoParceiroApp;
+    const parc = g.membros.find((mb) => !/00$/.test(mb.cc) && PP && typeof PP.customCc === "function" && Number(PP.customCc(mb.cc).perc_terrenista) > 0);
+    const alvo = parc ? parc.cc : this.centroAlvo(g);
+    return { [alvo]: Object.entries(rp).map(([mes, v]) => ({ tipo: "OUTCOME", categoria: `Repasse projetado ao parceiro (${String(par.pct).replace(".", ",")}%, regra da Prestação de Contas)`, plano: "", grupo: "REPASSES TERRENISTAS", gid: "g_04_01", mes, valor: Math.round(v * 100) / 100, projetado: "repasse" })) };
   },
   /** Regras da visão de parceria de um centro (as mesmas no Acompanhamento e na DFC de empreendimentos). */
   optsVisao(cc, visao) {
@@ -313,7 +463,7 @@ const OrionObrasApp = {
         ${linha("Categoria", (r) => this.esc(r.categoria), "is-center")}${linha("Status", (r) => this.esc(r.status), "is-center")}${linha("Cidade", (r) => this.esc(r.cidade), "is-center")}
         ${linha("VGV Total", (r) => semCalc(r) || this.R$(k(r).vgv_total))}${linha("Vendas Acumuladas", (r) => semCalc(r) || `${this.R$(k(r).vendas_acumuladas)}<div style="font-size:0.65rem;color:#64748b">${this.P(k(r).perc_vendido)} vendido</div>`)}
         ${linha("Lucro Operacional", (r) => semCalc(r) || this.R$(k(r).lucro))}${linha("TIR (a.a.)", (r) => semCalc(r) || this.P(k(r).tir_anual))}${linha("MTIR (a.a.)", (r) => semCalc(r) || this.P(k(r).mtir_anual))}
-        ${linha("Payback (Meses)", (r) => semCalc(r) || this.N(k(r).payback))}${linha("Exp. Máx de Caixa", (r) => semCalc(r) || this.R$(k(r).exposicao_max_caixa))}${linha("Exposição / VGV", (r) => semCalc(r) || this.P(k(r).exposicao_caixa_vgv))}
+        ${linha("Payback (Meses)", (r) => semCalc(r) || (k(r).sem_exposicao ? "Sem exposição" : this.N(k(r).payback)))}${linha("Exp. Máx de Caixa", (r) => semCalc(r) || this.R$(k(r).exposicao_max_caixa))}${linha("Exposição / VGV", (r) => semCalc(r) || this.P(k(r).exposicao_caixa_vgv))}
         </tbody></table></div>` : `<div style="padding:30px;text-align:center;color:#64748b">${(this.obras || []).length ? "Nenhum empreendimento neste filtro." : "Nenhuma obra acompanhada. Faça a carga do Órion (parte 5: obras do acompanhamento)."}</div>`;
     return `<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;margin-bottom:12px">
         ${card("Empreendimentos", f.length)}${card("VGV Total", this.R$(vgv))}${card("Vendas (Acum.)", this.R$(vend), this.P(vgv > 0 ? (vend / vgv) * 100 : 0) + " vendido")}${card("Lucro (Acum.)", this.R$(lucro))}
@@ -346,7 +496,7 @@ const OrionObrasApp = {
         ${card("VGV Total", this.R$(d.vgv_total))}${card("Vendas acumuladas", this.R$(d.vendas_acumuladas) + ` <span style="font-size:0.7rem;color:#64748b">(${this.P(d.perc_vendido)})</span>`)}${card("VGV em estoque", this.R$(d.vgv_estoque) + ` <span style="font-size:0.7rem;color:#64748b">(${d.estoque_unidades} un.)</span>`)}${card("Lucro líq. operacional", this.R$(d.lucro_liq_operacional))}${card("Distrato / venda", this.P(d.distrato_venda))}</div>
       <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px">
         ${card("TIR Mensal", this.P(d.tir_mensal))}${card("TIR Anual", this.P(d.tir_anual))}${card("MTIR Mensal", this.P(d.mtir_mensal))}${card("MTIR Anual", this.P(d.mtir_anual))}${card("Rentabilidade do Investimento", d.rent_inv == null ? "—" : this.P(d.rent_inv))}
-        ${card("Exposição Máxima de Caixa", this.R$(d.exposicao_maxima))}${card("Período (Exposição)", d.periodo_exposicao + "º mês")}${card("Payback", (d.payback || 0) + "º mês")}${card("Vida", d.vida + " meses")}${card("Exposição de Caixa / VGV", this.P(d.exposicao_caixa_vgv))}</div>`;
+        ${card("Exposição Máxima de Caixa", this.R$(d.exposicao_maxima))}${card("Período (Exposição)", d.periodo_exposicao + "º mês")}${card("Payback", d.sem_exposicao ? "Sem exposição" : (d.payback || 0) + "º mês")}${card("Vida", d.vida + " meses")}${card("Exposição de Caixa / VGV", this.P(d.exposicao_caixa_vgv))}</div>`;
     const dre = `<div class="cc-scroll"><table class="cc-table"><colgroup><col><col style="width:170px"></colgroup><thead><tr><th>DRE</th><th class="is-right">R$</th></tr></thead><tbody>${d.dre.map((r) => `<tr><td style="${r.indent ? "padding-left:22px;color:#475569" : ""}${r.bold ? "font-weight:800" : ""}">${this.esc(r.item)}</td><td class="is-right" style="${r.bold ? "font-weight:800;" : ""}${typeof r.valor === "number" && r.valor < 0 ? "color:#b91c1c" : ""}">${r.is_percentage ? this.esc(String(r.valor).replace(".", ",")) : this.R$(r.valor)}</td></tr>`).join("")}</tbody></table></div>`;
     const pv = d.planos_vendas || { curto_longo: [], distribuicao: [] };
     const planos = `<div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px">
