@@ -856,11 +856,13 @@ const RemessaAvulsaApp = {
     }
     if (e && e.status === "enviando") return `<span class="remav-env">Enviando…</span>`;
     if (this.vencida(r)) {
-      return `<span class="remav-env is-vencido" title="Vencimento já passou: o boleto não pode ir por e-mail. Contate o cliente para gerar o boleto em outra data e registre em Ocorrências e Promessas.">Vencido</span>
-        <button type="button" class="remav-env-btn is-texto is-contato" title="Abrir a ficha do cliente para contatar e registrar em Ocorrências e Promessas" onclick="RemessaAvulsaApp.contatarCliente('${k}')"><i data-lucide="phone" style="width:13px;height:13px;"></i> Contatar cliente</button>`;
+      // 02/12/2026: um botão só por célula (cabe na coluna, sem rolagem horizontal); o motivo fica no título.
+      return `<button type="button" class="remav-env-btn is-texto is-contato" title="Vencimento já passou: o boleto não pode ir por e-mail. Abre a ficha para contatar o cliente e registrar em Ocorrências e Promessas." onclick="RemessaAvulsaApp.contatarCliente('${k}')"><i data-lucide="phone" style="width:13px;height:13px;"></i> Vencido · contatar</button>`;
     }
-    const erro = e && e.status === "erro" ? `<span class="remav-env is-erro" title="${this.esc(e.erro || "")}">Erro</span>` : "";
-    return `${erro}<button type="button" class="remav-env-btn is-texto" title="Enviar o boleto desta parcela por e-mail" onclick="RemessaAvulsaApp.enviarUm('${k}', false)" ${this.state.enviando ? "disabled" : ""}><i data-lucide="mail" style="width:13px;height:13px;"></i> ${e && e.status === "erro" ? "Tentar de novo" : "Enviar"}</button>`;
+    if (e && e.status === "erro") {
+      return `<button type="button" class="remav-env-btn is-texto is-erro" title="Erro no envio: ${this.esc(e.erro || "")} Clique para tentar de novo." onclick="RemessaAvulsaApp.enviarUm('${k}', false)" ${this.state.enviando ? "disabled" : ""}><i data-lucide="alert-triangle" style="width:13px;height:13px;"></i> Tentar de novo</button>`;
+    }
+    return `<button type="button" class="remav-env-btn is-texto" title="Enviar o boleto desta parcela por e-mail" onclick="RemessaAvulsaApp.enviarUm('${k}', false)" ${this.state.enviando ? "disabled" : ""}><i data-lucide="mail" style="width:13px;height:13px;"></i> Enviar</button>`;
   },
 
   marcar(k, on) {

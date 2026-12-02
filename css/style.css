@@ -12928,7 +12928,10 @@ div.cem-previa { white-space: normal; }
 .remav-abas { margin-bottom: 0; }
 .remav-acoes .remav-enviar { color: #105436; border-color: #b7dcc8; }
 .remav-acoes .remav-enviar:not(:disabled):hover { background: #f0fdf4; }
-.cc-table.remav-tabela td.remav-email-cel { overflow: visible; white-space: nowrap; }
+.cc-table.remav-tabela td.remav-email-cel { overflow: hidden; white-space: nowrap; text-overflow: clip; }
+.remav-scroll { overflow-x: hidden; }
+.remav-env-btn.is-erro { color: #991b1b; border-color: #fecaca; background: #fef2f2; }
+.remav-env-btn.is-erro:hover:not(:disabled) { background: #fee2e2; border-color: #f87171; }
 .remav-env { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: 0.66rem; font-weight: 700; }
 .remav-env.is-ok { background: #dcfce7; color: #166534; }
 .remav-env.is-erro { background: #fee2e2; color: #991b1b; cursor: help; margin-right: 4px; }
