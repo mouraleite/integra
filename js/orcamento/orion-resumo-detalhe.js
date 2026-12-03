@@ -35,7 +35,10 @@
         const soma = (t, c) => e.planos.filter((x) => x.tipo === t).reduce((s, x) => s + (x[c] || 0), 0);
         const rO = soma("RECEITAS", "orcado"), rR = soma("RECEITAS", "realizado"), dO = soma("DESPESAS", "orcado"), dR = soma("DESPESAS", "realizado");
         const ccs = [...e.ccs.keys()].sort((a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true }));
-        const principal = ccs[0], nome = e.ccs.get(principal) || e.prod;
+        const principal = ccs[0], nomeP = e.ccs.get(principal) || e.prod;
+        // vários centros: mostra o nome do empreendimento sem o sufixo do centro principal (MLDU, PARCERIA…)
+        let nome = nomeP;
+        if (ccs.length > 1 && AC && AC.nomeProjeto) { const np = AC.nomeProjeto(nomeP); nome = np.cidade && np.cidade !== "Centro de Custo" ? np.cidade + " - " + np.produto : np.produto; }
         return Object.assign(e, { ccsLista: ccs, principal, nome, rO, rR, dO, dR, resO: rO - dO, resR: rR - dR });
       });
     },
@@ -110,7 +113,7 @@
           <button type="button" class="btn ${this.rdSoDesvio ? "btn-primary" : "btn-secondary"}" style="height:40px;padding:0 12px;font-size:0.78rem" onclick="${N}.rdSoDesvio=!${N}.rdSoDesvio;${N}.render()">Só com desvio (atenção ou acima do limite)</button></div>`;
       const rotDif = this.rdTipo === "receitas" ? "receitas" : this.rdTipo === "despesas" ? "despesas" : "resultado";
       return `<div class="or-sec">Detalhe por empreendimento <span style="font-weight:400;color:#64748b;font-size:0.72rem">(clique no empreendimento para ver os planos; clique no plano para ver os meses)</span></div>${barra}
-        <div class="cc-scroll" style="max-height:72vh"><table class="cc-table" style="min-width:1240px">
+        <style>#or-rd-tab td:first-child{white-space:normal;overflow:visible;text-overflow:clip;max-width:none}</style><div class="cc-scroll" style="max-height:72vh"><table id="or-rd-tab" class="cc-table" style="min-width:1240px">
         <colgroup><col style="min-width:320px"><col span="6" style="width:118px"><col style="width:118px"><col style="width:70px"><col style="width:140px"></colgroup>
         <thead><tr><th rowspan="2">Empreendimento / plano</th><th colspan="2" class="is-center">Receitas</th><th colspan="2" class="is-center">Despesas</th><th colspan="2" class="is-center">Resultado</th><th colspan="2" class="is-center">Desvio (${rotDif})</th><th rowspan="2">Semáforo</th></tr>
         <tr><th class="is-right">${ref}</th><th class="is-right">Realizado</th><th class="is-right">${ref}</th><th class="is-right">Realizado</th><th class="is-right">${ref}</th><th class="is-right">Realizado</th><th class="is-right">R$</th><th class="is-right">%</th></tr></thead>
