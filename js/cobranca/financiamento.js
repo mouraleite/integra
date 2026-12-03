@@ -3020,23 +3020,32 @@ const FinanciamentoApp = {
         eventos.push({ data: data, horario: Date.parse(data) || 0, etapa: nomeEtapa, tipo: "Documento anexado", texto: texto });
       });
     });
-    const linhas = eventos.sort((a, b) => b.horario - a.horario).map((evento) => `
-      <article class="fin-historico-item">
-        <div class="fin-historico-data">${this.esc(evento.data ? this.fmtDate(evento.data) : "Data não informada")}</div>
-        <div>
-          <div class="fin-historico-meta">${this.esc(evento.etapa)} · ${this.esc(evento.tipo)}</div>
+    // 03/12/2026: linha do tempo — data, etapa e uma etiqueta por tipo (Nota / Documento), do mais novo ao mais antigo.
+    const ordenados = eventos.sort((a, b) => b.horario - a.horario);
+    const linhas = ordenados.map((evento) => {
+      const doc = evento.tipo === "Documento anexado";
+      return `
+      <article class="fin-historico-item${doc ? " is-doc" : ""}">
+        <div class="fin-historico-data">${this.esc(evento.data ? this.fmtDate(evento.data) : "Sem data")}</div>
+        <div class="fin-historico-ponto" aria-hidden="true"></div>
+        <div class="fin-historico-corpo">
+          <div class="fin-historico-meta"><span class="fin-historico-tipo">${doc ? "Documento" : "Nota"}</span>${this.esc(evento.etapa)}</div>
           <p>${this.esc(evento.texto)}</p>
         </div>
-      </article>`).join("");
+      </article>`;
+    }).join("");
     const termos = (folhas || []).filter((etapa) => String(etapa.id) !== String(etapaAtualId || ""))
       .map((etapa) => this.termosEtapaHtml(proc, etapa.id))
       .filter(Boolean)
       .map((html) => `<div class="fin-historico-termos">${html}</div>`)
       .join("");
     if (!linhas && !termos) return "";
+    const nNotas = ordenados.filter((e) => e.tipo !== "Documento anexado").length;
+    const nDocs = ordenados.length - nNotas;
     return `<section class="fin-historico" aria-label="Histórico do financiamento">
-      <h4>Histórico</h4>
-      ${linhas}
+      <div class="fin-historico-cab"><h4>Histórico do processo</h4>
+        <span>${nNotas} ${nNotas === 1 ? "nota" : "notas"} · ${nDocs} ${nDocs === 1 ? "documento" : "documentos"}</span></div>
+      <div class="fin-historico-lista">${linhas}</div>
       ${termos}
     </section>`;
   },
@@ -4920,17 +4929,17 @@ const FinanciamentoApp = {
       ? `<button type="button" class="btn btn-primary btn-sm" id="fin-concluir-${sid}" onclick="FinanciamentoApp.concluirEtapa('${sid}')">Concluir etapa</button>`
       : (encerrada ? "" : `<button type="button" class="btn btn-primary btn-sm" onclick="FinanciamentoApp.iniciarEtapa('${sid}')">Iniciar etapa</button>`);
     const classe = encerrada ? "is-feita" : (atual ? "is-atual" : "is-espera");
+    // 03/12/2026: nome e situação juntos à esquerda, ações à direita.
     const cabecalho = `<div class="fin-etapa-linha">
       <div class="fin-etapa-titulo">
         <span class="fin-etapa-sinal" aria-label="Etapa ${this.esc(numero)}">${this.esc(numero)}</span>
         <div>
-          <div class="fin-etapa-nome">${this.esc(nome)}</div>
+          <div class="fin-etapa-nome">${this.esc(nome)} <span class="fin-etapa-status ${statusClasse}">${status}</span></div>
           <div class="fin-etapa-meta">${encerrada
             ? this.esc(dataConclusao ? "Concluída em " + this.fmtDate(dataConclusao) : "Etapa concluída")
-            : this.esc((etapa.dias || 0) + " dias" + desde)}</div>
+            : this.esc("Prazo de " + (etapa.dias || 0) + " dias" + desde)}</div>
         </div>
       </div>
-      <span class="fin-etapa-status ${statusClasse}">${status}</span>
       <div class="fin-etapa-acoes">${desfazer}${acao}</div>
     </div>`;
     if (!atual) {
@@ -4960,28 +4969,32 @@ const FinanciamentoApp = {
         ${termoGerar}
         ${termoGerado}
         ${docBtn}
-        <div class="fin-nota">
-          <label for="fin-nota-${sid}">Nota interna</label>
-          <textarea id="fin-nota-${sid}" rows="2" placeholder="Registre a informação desta etapa">${this.esc(rascunho.texto || "")}</textarea>
-          <div class="fin-nota-linha">
-            <div>
-              <label for="fin-nota-data-${sid}">Data</label>
-              <input type="date" id="fin-nota-data-${sid}" value="${this.esc(String(rascunho.data || "").slice(0, 10))}">
+        <!-- 03/12/2026: nota e documentos em dois blocos lado a lado, com campos e botões alinhados. -->
+        <div class="fin-etapa-trabalho">
+          <div class="fin-nota fin-bloco">
+            <div class="fin-bloco-titulo">Nota interna</div>
+            <textarea id="fin-nota-${sid}" rows="3" placeholder="Registre a informação desta etapa" aria-label="Nota interna">${this.esc(rascunho.texto || "")}</textarea>
+            <div class="fin-nota-linha">
+              <label class="fin-campo" for="fin-nota-data-${sid}"><span>Data</span>
+                <input type="date" id="fin-nota-data-${sid}" value="${this.esc(String(rascunho.data || "").slice(0, 10))}"></label>
+              <button type="button" class="btn btn-primary btn-sm" onclick="FinanciamentoApp.salvarNota('${sid}')">Salvar nota</button>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" onclick="FinanciamentoApp.salvarNota('${sid}')">Salvar nota</button>
             <p id="fin-nota-st-${sid}" class="fin-nota-st"></p>
+            ${historicoNotas}
           </div>
-          ${historicoNotas}
-        </div>
-        <div class="fin-anexo">
-          <div class="fin-anexo-arquivo">
-            <label class="fin-anexo-label" for="fin-arq-${sid}">Anexar arquivo</label>
-            <input type="file" id="fin-arq-${sid}" multiple>
+          <div class="fin-anexo fin-bloco">
+            <div class="fin-bloco-titulo">Documentos da etapa</div>
+            <div class="fin-anexo-arquivo">
+              <label class="fin-anexo-label" for="fin-arq-${sid}">Arquivos</label>
+              <input type="file" id="fin-arq-${sid}" multiple>
+            </div>
+            <div class="fin-anexo-linha">
+              <div id="fin-tag-box-${sid}" class="fin-tag-box"></div>
+              <button type="button" class="btn btn-primary btn-sm" id="fin-env-${sid}" onclick="FinanciamentoApp.enviarAnexo('${sid}')">Enviar para a unidade</button>
+            </div>
+            <p class="fin-anexo-ajuda">É possível anexar vários documentos nesta etapa. Escolha os arquivos ou cole com Ctrl+V.</p>
+            <p id="fin-st-${sid}" class="fin-anexo-st"></p>
           </div>
-          <div id="fin-tag-box-${sid}" class="fin-tag-box"></div>
-          <button type="button" class="btn btn-primary btn-sm" id="fin-env-${sid}" onclick="FinanciamentoApp.enviarAnexo('${sid}')">Enviar para a unidade</button>
-          <p style="margin:0;flex-basis:100%;color:#64748b;font-size:0.75rem;">É possível anexar vários documentos nesta etapa. Escolha os arquivos ou cole com Ctrl+V.</p>
-          <p id="fin-st-${sid}" style="margin:0;flex-basis:100%;color:#b45309;font-size:0.78rem;"></p>
         </div>
       </div>
     </div>`;
@@ -5278,6 +5291,43 @@ const FinanciamentoApp = {
             #financiamento-root .fin-termo-enviado { color:#166534 !important; font-weight:700; }
             #financiamento-root .fin-termo-excluir { color:#b91c1c; border-color:#fecaca; }
             #financiamento-root .fin-termo-excluir:hover { color:#991b1b; border-color:#fca5a5; background:#fef2f2; }
+            /* 03/12/2026: etapa atual organizada — nota e documentos em blocos alinhados; histórico em linha do tempo. */
+            #financiamento-root .fin-etapa.is-atual .fin-etapa-linha { padding: 12px 14px; }
+            #financiamento-root .fin-etapa-nome { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+            #financiamento-root .fin-etapa-corpo { padding: 0 14px 14px; }
+            #financiamento-root .fin-etapa-trabalho { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: stretch; margin-top: 4px; }
+            #financiamento-root .fin-bloco { background: #fff; border: 1px solid #f3e2b3; border-radius: 10px; padding: 12px 14px; margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+            #financiamento-root .fin-bloco-titulo { font-size: 0.74rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #105436; }
+            #financiamento-root .fin-nota textarea { min-height: 84px; margin: 0; }
+            #financiamento-root .fin-nota-linha { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin: 0; }
+            #financiamento-root .fin-campo,
+            #financiamento-root .fin-nota label.fin-campo { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 0.7rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+            #financiamento-root .fin-campo input[type="date"] { width: 170px; }
+            #financiamento-root .fin-nota-st:empty, #financiamento-root .fin-anexo-st:empty { display: none; }
+            #financiamento-root .fin-anexo.fin-bloco { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; margin: 0; }
+            #financiamento-root .fin-anexo-arquivo { flex: none; max-width: none; min-width: 0; }
+            #financiamento-root .fin-anexo-arquivo input[type="file"] { height: auto; padding: 9px 10px; border: 1px dashed #cbd5e1; border-radius: 8px; background: #f8fafc; }
+            #financiamento-root .fin-anexo-linha { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+            #financiamento-root .fin-anexo-linha .fin-tag-box { flex: 1 1 220px; min-width: 200px; max-width: none; }
+            #financiamento-root .fin-anexo-linha > .btn { display: inline-flex; align-items: center; height: 40px; padding: 0 14px; margin: 0; white-space: nowrap; }
+            #financiamento-root .fin-anexo-ajuda { margin: 0; color: #64748b; font-size: 0.74rem; }
+            #financiamento-root .fin-anexo-st { margin: 0; color: #b45309; font-size: 0.78rem; }
+            #financiamento-root .fin-historico { margin-top: 16px; padding: 16px 18px; }
+            #financiamento-root .fin-historico-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; }
+            #financiamento-root .fin-historico-cab h4 { margin: 0; }
+            #financiamento-root .fin-historico-cab span { color: #64748b; font-size: 0.75rem; font-weight: 700; }
+            #financiamento-root .fin-historico-lista { position: relative; }
+            #financiamento-root .fin-historico-item { grid-template-columns: 96px 18px minmax(0, 1fr); gap: 0 10px; padding: 10px 0; border-bottom: 0; position: relative; }
+            #financiamento-root .fin-historico-lista::before { content: ""; position: absolute; left: 114px; top: 14px; bottom: 14px; width: 2px; background: #e2e8f0; }
+            #financiamento-root .fin-historico-data { padding-top: 2px; font-variant-numeric: tabular-nums; }
+            #financiamento-root .fin-historico-ponto { width: 12px; height: 12px; margin: 4px 0 0 1px; border-radius: 50%; background: #105436; box-shadow: 0 0 0 3px #fff; position: relative; z-index: 1; }
+            #financiamento-root .fin-historico-item.is-doc .fin-historico-ponto { background: #f37021; }
+            #financiamento-root .fin-historico-corpo { background: #f8fafc; border: 1px solid #eef2f7; border-radius: 8px; padding: 8px 12px; min-width: 0; }
+            #financiamento-root .fin-historico-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: #334155; font-size: 0.76rem; font-weight: 700; }
+            #financiamento-root .fin-historico-tipo { border-radius: 999px; padding: 2px 8px; font-size: 0.64rem; font-weight: 800; text-transform: uppercase; background: #dcfce7; color: #166534; }
+            #financiamento-root .fin-historico-item.is-doc .fin-historico-tipo { background: #ffedd5; color: #9a3412; }
+            #financiamento-root .fin-historico-item p { margin: 4px 0 0; }
+            @media (max-width: 900px) { #financiamento-root .fin-etapa-trabalho { grid-template-columns: 1fr; } }
             @media (max-width: 900px) { #financiamento-root .fin-visao-valores { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
             @media (max-width: 560px) {
               #financiamento-root .fin-visao-geral { padding: 10px; }
