@@ -71,7 +71,15 @@ const OrionAnaliticoApp = {
   setAte(v) { this.ate = Number(v) || null; this.limpar(); },
   setBase(v) { this.base = v; this.versao = ""; this.dados = null; this.meses = null; this.init(); },
   setVisao(v) { this.visao = v; this.abertos = {}; this.render(); },
-  alternar(k) { this.abertos[k] = !this.abertos[k]; this.render(); },
+  alternar(k) { this.abertos[k] = !this.abertos[k]; if (this.abertos[k]) this.garantirDetalhe(); this.render(); },
+  /** O realizado rápido não traz cada pagamento dos meses gravados: lê o detalhe no Sienge uma vez, quando a tela precisa. */
+  garantirDetalhe() {
+    const real = this.dados && this.dados.real;
+    if (!real || !real.parcial || real.detalheCompleto || typeof real.carregarDetalhe !== "function" || this._lendoDet) return false;
+    this._lendoDet = true;
+    Promise.resolve(real.carregarDetalhe()).catch((e) => { this.erro = "Não consegui ler o detalhe dos pagamentos: " + (e.message || e); }).then(() => { this._lendoDet = false; this.render(); });
+    return true;
+  },
 
   async calcular() {
     const R = this.R();
@@ -94,7 +102,8 @@ const OrionAnaliticoApp = {
       if (!empresas.length) throw new Error("Não achei as empresas dos centros de custo do orçamento no cadastro de Centros de Custo do Integra.");
       this.passo = `Lendo o realizado de ${this.ano} (${empresas.length} empresa(s))…`;
       this.render();
-      const real = await R.buscar(Number(this.ano), ate, empresas);
+      // meses fechados gravados no banco (rápido); o detalhe de cada pagamento é lido só quando alguém abre (garantirDetalhe)
+      const real = typeof R.buscarRapido === "function" ? await R.buscarRapido(Number(this.ano), ate, empresas) : await R.buscar(Number(this.ano), ate, empresas);
       this.dados = { desp, real, ate, empresas, docs: docs.length, tipo: this.tipoAtual() };
       this.abertos = {};
     } catch (e) { this.erro = e.message || String(e); }
@@ -158,7 +167,11 @@ const OrionAnaliticoApp = {
         <tfoot><tr><td colspan="${comCc ? 5 : 4}" style="${td};font-weight:800;background:#f7faf8">${lin.length} linha(s)${lin.length > MAX ? ` (mostrando ${MAX}; veja todas no Realizado CP)` : ""} · ${rows.length} pagamento(s), valores rateados pelo plano e centro de custo</td>${ms.map((m) => `<td style="${td};text-align:right;font-weight:800;background:#f7faf8">${f(totM[m])}</td>`).join("")}<td style="${td};text-align:right;font-weight:800;background:#f7faf8;border-left:1px solid #eef4f0">${f(tot)}</td></tr></tfoot></table></div></td></tr>`;
   },
 
+  /** Enquanto o detalhe dos pagamentos não chegou do Sienge: aviso no lugar das linhas. */
+  semDetalhe() { const r = this.dados && this.dados.real; return !!(r && r.parcial && !r.detalheCompleto && typeof r.carregarDetalhe === "function"); },
+  avisoDetalhe(colspan) { this.garantirDetalhe(); return `<tr class="oa-det"><td colspan="${colspan}" style="padding-left:30px;color:#64748b">Lendo o detalhe dos pagamentos no Sienge… (os totais já estão certos; só a lista de cada pagamento é lida agora)</td></tr>`; },
   linhasDetalhe(x, ms, colspan) {
+    if (this.semDetalhe()) return this.avisoDetalhe(colspan);
     const R = this.R();
     const set = new Set(ms);
     const emp = this.empresas && this.empresas.length ? new Set(this.empresas.map(String)) : null;
@@ -242,6 +255,7 @@ const OrionAnaliticoApp = {
 
   /** Pagamentos do realizado de um plano em todos os centros de custo da linha (Analítico II). */
   linhasPagPlano(x, ms, ncol) {
+    if (this.semDetalhe()) return this.avisoDetalhe(ncol);
     const R = this.R();
     const set = new Set(ms), ccs = new Set((x.filhos || []).map((y) => y.cc));
     const nomes = new Map((x.filhos || []).map((y) => [y.cc, y.cc_nome]));
@@ -252,7 +266,7 @@ const OrionAnaliticoApp = {
   },
 
   htmlResultado() {
-    if (this.visao === "pagamentos") return this.htmlPagamentos();
+    if (this.visao === "pagamentos") { if (this.semDetalhe()) { this.garantirDetalhe(); return `<div style="padding:30px;text-align:center;color:#64748b"><div class="spinner" style="margin:0 auto 10px"></div>Lendo cada pagamento e recebimento no Sienge… Os outros quadros já abrem na hora; esta lista precisa do detalhe completo.</div>`; } return this.htmlPagamentos(); }
     const C = this.C();
     const d = this.dados, F = window.OrionFiltros;
     const ms = F.mesesAtivos(this, d.ate);

@@ -195,7 +195,19 @@ OrionRealizado.compactar = function (alocs, nomes, idxNome) {
  * fechado é lido na hora (lançamentos atrasados ainda entram). As somas são as mesmas de buscar(). O detalhe de cada movimento
  * só existe no mês lido na hora; res.carregarDetalhe() lê o período inteiro no Sienge e completa res (para quem abre o detalhe).
  */
-OrionRealizado.buscarRapido = async function (ano, ate, empresas, forcar) {
+OrionRealizado.buscarRapido = function (ano, ate, empresas, forcar) {
+  // em memória por 10 minutos (o Dashboard calcula várias telas seguidas com os mesmos filtros: lê o Sienge uma vez só)
+  const emp0 = [...new Set((empresas || []).map(String).filter(Boolean))].sort();
+  const chave = `${ano}|${ate}|${emp0.join(",")}`;
+  this._rapido = this._rapido || {};
+  const m = this._rapido[chave];
+  if (!forcar && m && Date.now() - m.em < 10 * 60000) return m.p;
+  const p = this._buscarRapido(ano, ate, empresas, forcar);
+  this._rapido[chave] = { em: Date.now(), p };
+  p.catch(() => { if (this._rapido[chave] && this._rapido[chave].p === p) delete this._rapido[chave]; });
+  return p;
+};
+OrionRealizado._buscarRapido = async function (ano, ate, empresas, forcar) {
   const a = Number(ano), atual = new Date().getFullYear();
   const emp = [...new Set((empresas || []).map(String).filter(Boolean))].sort();
   if (!emp.length || !(ate >= 1)) return { alocacoes: [], movimentos: 0, empresas: emp, ate: 0, lista: [] };
