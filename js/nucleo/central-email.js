@@ -455,9 +455,22 @@ const CentralEmailApp = {
         criadoPorNome: String((t && t.criadoPorNome) || "").trim(),
         aprovadoEm: String((t && t.aprovadoEm) || ""),
         avisoCriador: !!(t && t.avisoCriador),
-        semTerceirizada: !!(t && t.semTerceirizada)
+        semTerceirizada: !!(t && t.semTerceirizada),
+        // Modelo HTML escolhido, textos trocados no "Editar textos" e dias após o pagamento (tag 11):
+        // ficam no "extra" do banco e precisam voltar ao recarregar a página.
+        layout: String((t && t.layout) || "").trim(),
+        layoutTextos: this.textosValidos(t && t.layoutTextos),
+        diasPagamento: Math.min(30, Math.max(0, Math.round(Number(t && t.diasPagamento) || 0)))
       };
     }).filter((t) => t.id && t.nome);
+  },
+
+  /** Só pares texto original → texto novo (strings), como o "Editar textos" grava. */
+  textosValidos(obj) {
+    const saida = {};
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return saida;
+    Object.keys(obj).forEach((k) => { if (typeof obj[k] === "string") saida[k] = obj[k]; });
+    return saida;
   },
 
   /** Template antigo sem o campo: usa o {{retorno:N}} do texto, como o servidor; sem nenhum, 5 dias. */
