@@ -757,6 +757,27 @@ const FinanciamentoApp = {
         </div>
       </div>
 
+      <!-- 03/12/2026: o resultado da busca vem logo abaixo dos campos; a lista de financiamentos em aberto fica depois. -->
+      <div class="crm-card" id="fin-results-card" style="display:none;margin-bottom:24px;">
+        <div class="crm-card-header" style="background-color:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;margin-bottom:0;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <h3 style="margin:0;font-size:1.1rem;color:var(--color-primary);">Contratos do cliente</h3>
+          <span id="fin-results-cliente" style="font-size:0.85rem;color:#105436;font-weight:800;"></span>
+        </div>
+        <div class="crm-card-content" style="padding:0;">
+          <div class="cc-scroll" style="max-height:480px;border:0;border-radius:0 0 8px 8px;">
+            <table class="cc-table is-confortavel fin-results-table">
+              <colgroup><col style="width:14%"><col style="width:80px"><col><col style="width:110px"><col style="width:110px"><col style="width:120px"><col style="width:200px"></colgroup>
+              <thead>
+                <tr><th>Contrato</th><th class="is-center">Título</th><th>Empreendimento</th><th>Unidade</th><th class="is-center">Data venda</th><th class="is-center">Status</th><th class="is-center">Ações</th></tr>
+              </thead>
+              <tbody id="fin-results-tbody">
+                <tr><td colspan="7" style="text-align:center;padding:28px;color:#94a3b8;">Faça uma busca para encontrar clientes.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div class="crm-card" id="fin-abertos-card" style="margin-bottom:24px;">
         <div class="crm-card-header" style="background-color:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;margin-bottom:0;display:flex;justify-content:space-between;align-items:center;">
           <h3 style="margin:0;font-size:1.1rem;color:var(--color-primary);">Financiamentos em aberto</h3>
@@ -770,32 +791,6 @@ const FinanciamentoApp = {
                 <tr><th>Cliente</th><th>Contrato</th><th class="is-center">Título</th><th>Unidade</th><th>Etapa</th><th class="is-center">Atualizado</th></tr>
               </thead>
               <tbody id="fin-abertos-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <div class="crm-card" id="fin-results-card" style="display:none;">
-        <div class="crm-card-header" style="background-color:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;margin-bottom:20px;">
-          <h3 style="margin:0;font-size:1.1rem;color:var(--color-primary);">Contratos do cliente</h3>
-        </div>
-        <div class="crm-card-content" style="padding:0;">
-          <div style="overflow:auto;max-height:480px;border-bottom-left-radius:8px;border-bottom-right-radius:8px;">
-            <table class="crm-table" style="width:100%;border-collapse:separate;border-spacing:0;">
-              <thead style="position:sticky;top:0;background:#f3f4f6;z-index:10;">
-                <tr>
-                  <th style="text-align:left;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Contrato</th>
-                  <th style="text-align:left;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Título</th>
-                  <th style="text-align:left;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Empreendimento</th>
-                  <th style="text-align:left;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Unidade</th>
-                  <th style="text-align:left;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Data Venda</th>
-                  <th style="text-align:center;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Status</th>
-                  <th style="text-align:center;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Ações</th>
-                </tr>
-              </thead>
-              <tbody id="fin-results-tbody">
-                <tr><td colspan="7" style="text-align:center;padding:28px;color:#94a3b8;">Faça uma busca para encontrar clientes.</td></tr>
-              </tbody>
             </table>
           </div>
         </div>
@@ -1144,6 +1139,8 @@ const FinanciamentoApp = {
     const ccMap = {};
     ccs.forEach((cc) => { ccMap[String(cc.id)] = cc.name; });
     const customer = FinanciamentoState.customer || {};
+    const nomeCli = document.getElementById("fin-results-cliente");
+    if (nomeCli) nomeCli.textContent = customer.name || "";
     tbody.innerHTML = contracts.map((c) => {
       const cid = c.id || c.contractId || "";
       const num = c.contractNumber || c.number || cid;
@@ -1156,13 +1153,13 @@ const FinanciamentoApp = {
       // 03/12/2026: financiamento cancelado (ex.: teste excluído da esteira) não conta como aberto: começa do zero.
       const btnLabel = proc && !this.procCancelado(proc) ? "Continuar financiamento" : "Iniciar financiamento";
       return `<tr>
-        <td style="padding:10px;font-weight:700;font-size:0.75rem;">${this.esc(num)}</td>
-        <td style="padding:10px;font-weight:800;font-size:0.75rem;">${this.esc(titulo)}</td>
-        <td style="padding:10px;font-size:0.75rem;">${this.esc(empName)}</td>
-        <td style="padding:10px;font-size:0.75rem;">${this.esc(unitLabel)}</td>
-        <td style="padding:10px;font-size:0.75rem;">${this.esc(dataVenda)}</td>
-        <td style="padding:10px;text-align:center;">${this.statusPill(c.status)}</td>
-        <td style="padding:10px;text-align:center;white-space:nowrap;">
+        <td style="font-weight:700;">${this.esc(num)}</td>
+        <td class="is-center" style="font-weight:800;">${this.esc(titulo)}</td>
+        <td class="cc-nome" title="${this.esc(empName)}">${this.esc(empName)}</td>
+        <td>${this.esc(unitLabel)}</td>
+        <td class="is-center">${this.esc(dataVenda)}</td>
+        <td class="is-center">${this.statusPill(c.status)}</td>
+        <td class="is-center" style="white-space:nowrap;">
           <button type="button" class="btn btn-primary btn-sm"
             onclick="FinanciamentoApp.iniciar('${String(customer.id).replace(/'/g, "")}','${String(cid).replace(/'/g, "")}','${String(titulo).replace(/'/g, "")}','${String(num).replace(/'/g, "")}')"
             style="padding:6px 12px;font-size:0.75rem;font-weight:700;">
