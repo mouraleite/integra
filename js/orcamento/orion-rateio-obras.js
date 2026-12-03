@@ -6,6 +6,8 @@
  * No acompanhamento, cada empreendimento que tem um desses produtos passa a ter TODOS os centros da obra compartilhada, cada um
  * com o % do produto (o realizado e as contas em aberto do centro são multiplicados pelo %). Nada muda no Sienge nem no cadastro
  * de Centros de Custo do Integra: a regra fica guardada só no Órion (configuração "rateio_obras").
+ * A regra pode ter também valores gastos fora do Sienge (lancamentos: { mes "AAAA-MM", valor em reais, descricao }), como os
+ * gastos iniciais da Ellenco: entram como obra (04.03) já paga no mês informado, no 1º centro da regra, com o % do produto.
  * Centro incluído por uma regra nova só entra no cálculo depois de "Atualizar com o Sienge" daquele empreendimento. */
 (function () {
   const A = window.OrionObrasApp;
@@ -45,8 +47,9 @@
             }
             m.fator = num(prod.pct) / 100;
             m.rateioProduto = dig(prod.cc);
+            m.rateioLancamentos = cc === dig((regra.centros || [])[0]) ? (regra.lancamentos || []) : [];
           });
-          g.rateioObra = { centros: (regra.centros || []).map(dig), produto: dig(prod.cc), pct: num(prod.pct) };
+          g.rateioObra = { centros: (regra.centros || []).map(dig), produto: dig(prod.cc), pct: num(prod.pct), lancamentos: regra.lancamentos || [] };
         });
       });
     },
@@ -60,7 +63,10 @@
       const memo = this._rateioMemo.get(e);
       if (memo && memo.f === f) return memo.v;
       const esc = (l) => (l || []).map((r) => Object.assign({}, r, { valor: Math.round((Number(r.valor) || 0) * f * 100) / 100 }));
-      const v = Object.assign({}, e, { real: esc(e.real), previsto: esc(e.previsto), fatorRateioObra: f });
+      // valores gastos fora do Sienge: obra já paga no mês informado
+      const fora = ((m && m.rateioLancamentos) || []).filter((x) => /^\d{4}-\d{2}$/.test(String(x.mes || "")) && Number(x.valor) > 0).map((x) => ({
+        tipo: "OUTCOME", gid: "g_04_03", grupo: "OBRAS", plano: "", categoria: x.descricao || "Gasto fora do Sienge (rateio de obra)", mes: x.mes, valor: Number(x.valor), foraDoSienge: true }));
+      const v = Object.assign({}, e, { real: esc(e.real).concat(esc(fora)), previsto: esc(e.previsto), fatorRateioObra: f });
       this._rateioMemo.set(e, { f, v });
       return v;
     },
@@ -74,7 +80,8 @@
       if (!g || !g.rateioObra) return "";
       const falta = this.rateioFaltaLer(g);
       const ccs = g.membros.filter((m) => typeof m.fator === "number").map((m) => `${this.esc(m.cc)} ${this.esc(m.nome || "")}`).join("; ");
-      return `<div style="font-size:0.75rem;color:#105436;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:6px 10px;margin-bottom:8px">Rateio de obra entre produtos: a obra é compartilhada. Este empreendimento (centro ${this.esc(g.rateioObra.produto)}) fica com <b>${fmtPct(g.rateioObra.pct)}%</b> do realizado e das contas em aberto de: ${ccs}.${falta.length ? ` <b style="color:#b45309">Falta ler ${this.esc(falta.join(", "))}: clique em Atualizar com o Sienge.</b>` : ""}</div>`;
+      const fora = (g.rateioObra.lancamentos || []).filter((x) => Number(x.valor) > 0).map((x) => `${this.esc(x.descricao || "gasto fora do Sienge")} (${this.esc(String(x.mes || "").split("-").reverse().join("/"))}: R$ ${Number(x.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2 })})`).join("; ");
+      return `<div style="font-size:0.75rem;color:#105436;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:6px 10px;margin-bottom:8px">Rateio de obra entre produtos: a obra é compartilhada. Este empreendimento (centro ${this.esc(g.rateioObra.produto)}) fica com <b>${fmtPct(g.rateioObra.pct)}%</b> do realizado e das contas em aberto de: ${ccs}.${fora ? ` Também com o mesmo % do que foi gasto fora do Sienge: ${fora}.` : ""}${falta.length ? ` <b style="color:#b45309">Falta ler ${this.esc(falta.join(", "))}: clique em Atualizar com o Sienge.</b>` : ""}</div>`;
     }
   });
 
@@ -96,13 +103,14 @@
     if (this.editor) this.editor.rateio = (this.rateioObras || []).map((r) => ({
       centros: (r.centros || []).join(", "),
       produtos: (r.produtos || []).map((p) => `${p.cc} = ${String(p.pct).replace(".", ",")}`).join("; "),
+      lancamentos: (r.lancamentos || []).map((x) => `${x.mes} = ${Number(x.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}${x.descricao ? " " + x.descricao : ""}`).join("; "),
       obs: r.obs || ""
     }));
     this.render();
   };
   Object.assign(A, {
     edRateio(i, campo, v) { const e = this.editor; if (!e || !e.rateio[i]) return; e.rateio[i][campo] = v; },
-    edRateioNovo() { const e = this.editor; if (!e) return; e.rateio.push({ centros: "", produtos: "", obs: "" }); this.render(); },
+    edRateioNovo() { const e = this.editor; if (!e) return; e.rateio.push({ centros: "", produtos: "", lancamentos: "", obs: "" }); this.render(); },
     edRateioTirar(i) { const e = this.editor; if (!e) return; e.rateio.splice(i, 1); this.render(); },
     /** Converte as linhas do editor em regras; erro em texto quando algo não fecha. */
     rateioDoEditor() {
@@ -117,7 +125,15 @@
           const soma = produtos.reduce((s, p) => s + p.pct, 0);
           if (Math.abs(soma - 100) > 0.01) erros.push(`Regra ${i + 1}: os % dos produtos somam ${fmtPct(soma)}%; precisam somar 100%.`);
         }
-        regras.push({ centros, produtos: produtos.filter(Boolean), obs: String(r.obs || "").trim() });
+        const lancamentos = [];
+        String(r.lancamentos || "").split(/[;\n]+/).map((t) => t.trim()).filter(Boolean).forEach((t) => {
+          const x = /^(\d{4}-\d{2})\s*=\s*([\d.]+(?:,\d+)?)\s*(.*)$/.exec(t);
+          if (!x) { erros.push(`Regra ${i + 1}: escreva os valores fora do Sienge como "2021-03 = 1.184.948,82 gastos iniciais".`); return; }
+          lancamentos.push({ mes: x[1], valor: Number(x[2].replace(/\./g, "").replace(",", ".")), descricao: x[3].trim() });
+        });
+        const regra = { centros, produtos: produtos.filter(Boolean), obs: String(r.obs || "").trim() };
+        if (lancamentos.length) regra.lancamentos = lancamentos;
+        regras.push(regra);
       });
       return { regras, erros };
     },
@@ -126,13 +142,14 @@
       const linhas = (e.rateio || []).map((r, i) => `<tr>
         <td><input class="idx-select" style="height:30px;width:100%" value="${this.esc(r.centros)}" placeholder="14301, 14302" onchange="${N}.edRateio(${i}, 'centros', this.value)"></td>
         <td><input class="idx-select" style="height:30px;width:100%" value="${this.esc(r.produtos)}" placeholder="14304 = 42,57; 14305 = 57,43" onchange="${N}.edRateio(${i}, 'produtos', this.value)"></td>
+        <td><input class="idx-select" style="height:30px;width:100%" value="${this.esc(r.lancamentos || "")}" placeholder="2021-03 = 1.184.948,82 gastos iniciais" onchange="${N}.edRateio(${i}, 'lancamentos', this.value)"></td>
         <td><input class="idx-select" style="height:30px;width:100%" value="${this.esc(r.obs)}" placeholder="de onde vem o rateio" onchange="${N}.edRateio(${i}, 'obs', this.value)"></td>
         <td class="is-center"><button type="button" class="btn btn-secondary" style="height:30px;padding:0 10px" onclick="${N}.edRateioTirar(${i})">Tirar</button></td></tr>`).join("");
       return `<div style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:flex-end;gap:8px;margin-bottom:6px"><div><div style="font-weight:800;color:#105436">Rateio de obra entre produtos</div><div style="font-size:0.72rem;color:#64748b">Quando a mesma obra atende mais de um produto: os centros da obra (obra e projetos) entram em cada empreendimento com o % do produto. Os % precisam somar 100%.</div></div>
         <button type="button" class="btn btn-secondary" style="height:40px" onclick="${N}.edRateioNovo()">Nova regra</button></div>
-        <div class="cc-scroll"><table class="cc-table"><colgroup><col style="width:220px"><col style="width:360px"><col><col style="width:90px"></colgroup>
-        <thead><tr><th>Centros da obra</th><th>Produtos (centro de venda = %)</th><th>Observação</th><th></th></tr></thead>
-        <tbody>${linhas || `<tr><td colspan="4" style="text-align:center;padding:12px;color:#94a3b8">Nenhuma obra compartilhada.</td></tr>`}</tbody></table></div></div>`;
+        <div class="cc-scroll"><table class="cc-table"><colgroup><col style="width:200px"><col style="width:300px"><col style="width:300px"><col><col style="width:90px"></colgroup>
+        <thead><tr><th>Centros da obra</th><th>Produtos (centro de venda = %)</th><th>Gastos fora do Sienge (mês = R$)</th><th>Observação</th><th></th></tr></thead>
+        <tbody>${linhas || `<tr><td colspan="5" style="text-align:center;padding:12px;color:#94a3b8">Nenhuma obra compartilhada.</td></tr>`}</tbody></table></div></div>`;
     }
   });
   const edHtmlOrig = A.htmlEditor;
@@ -146,7 +163,7 @@
     if (!e || !e.rateio) return edSalvarOrig.apply(this, arguments);
     const { regras, erros } = this.rateioDoEditor();
     if (erros.length) { e.erro = erros.join(" "); return this.render(); }
-    const antes = JSON.stringify((this.rateioObras || []).map((r) => ({ centros: r.centros, produtos: r.produtos, obs: r.obs || "" })));
+    const antes = JSON.stringify((this.rateioObras || []).map((r) => Object.assign({ centros: r.centros, produtos: r.produtos, obs: r.obs || "" }, r.lancamentos && r.lancamentos.length ? { lancamentos: r.lancamentos } : {})));
     if (JSON.stringify(regras) !== antes) {
       try { await window.OrionStore.gravar("rateio_obras", regras, this.rateioVersao); }
       catch (err) { e.erro = err.conflito ? "Outra pessoa alterou o rateio agora há pouco. Feche e abra de novo." : (err.message || String(err)); return this.render(); }
