@@ -124,7 +124,10 @@ const OrionRecebGrupoApp = {
   htmlResultado() {
     const d = this.dados, MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
     const soma = (ms) => ms.reduce((a, x) => ({ ant: a.ant + x.ant, pre: a.pre + x.pre, sin: a.sin + x.sin }), { ant: 0, pre: 0, sin: 0 });
-    const itens = d.itens.map((it) => Object.assign({}, it, soma(it.m))).map((it) => Object.assign(it, { tot: it.ant + it.pre + it.sin })).filter((it) => it.tot);
+    // consolidado (topo do Dashboard): só a parte da Moura Leite, pelo mesmo fator das outras abas
+    const X = window.OrionDashExtras, cons = X && X.consolidado();
+    const base = cons ? d.itens.map((it) => { const f = X.fatorCc(it.cc); return Object.assign({}, it, { m: it.m.map((q) => ({ ant: Math.round(q.ant * f), pre: Math.round(q.pre * f), sin: Math.round(q.sin * f) })) }); }) : d.itens;
+    const itens = base.map((it) => Object.assign({}, it, soma(it.m))).map((it) => Object.assign(it, { tot: it.ant + it.pre + it.sin })).filter((it) => it.tot);
     const tot = soma(itens), T = tot.ant + tot.pre + tot.sin;
     const meses = []; for (let i = 0; i < this.ate; i++) { const s = soma(itens.map((it) => it.m[i])); meses.push(Object.assign(s, { rot: MES[i], tot: s.ant + s.pre + s.sin })); }
     const grupos = new Map();

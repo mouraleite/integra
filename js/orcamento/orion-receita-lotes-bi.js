@@ -33,7 +33,8 @@
       const limpa = (nome) => String(nome || "").replace(/\s*-\s*PARCERIA\b.*$/i, "").replace(/\s*-\s*MLDU\b.*$/i, "").trim();
       const produto = (nome) => { try { return AC && AC.nomeProjeto ? AC.nomeProjeto(limpa(nome)) : { cidade: "", produto: limpa(nome) }; } catch (e) { return { cidade: "", produto: limpa(nome) }; } };
       const mesma = (a, b) => a === b || (AC && AC.mesmaObra ? AC.mesmaObra(a, b) || AC.mesmaObra(b, a) : false);
-      const cons = this.lbTipo === "consolidado", semPct = new Set();
+      // 03/12/2026: o consolidado agora vale para todas as abas (OrionDashExtras, no filtro de empresas): aqui não multiplica de novo
+      const cons = false, semPct = new Set();
       const emps = new Map();
       itens.forEach((x) => {
         const emp = mapa[String(x.cc)] || "—";
@@ -79,7 +80,7 @@
       let corpo = "";
       grupos.forEach((g) => {
         const k = lado + "|" + g.E.emp, fechado = !!this.lbAbertos[k];
-        corpo += `<tr style="cursor:pointer;background:#e7f6ee" onclick="OrionAnaliticoApp.lbAlternar('${this.esc(k)}')"><td style="font-weight:800;color:#105436">${fechado ? "▸" : "▾"} ${this.esc(g.E.nome)}${this.lbTipo === "consolidado" && g.E.fat != null && g.E.fat < 1 ? ` <span style="font-weight:600;font-size:0.66rem;color:#475569">(${(g.E.fat * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}% ML)</span>` : ""}</td>${cels(g, true)}</tr>`;
+        corpo += `<tr style="cursor:pointer;background:#e7f6ee" onclick="OrionAnaliticoApp.lbAlternar('${this.esc(k)}')"><td style="font-weight:800;color:#105436">${fechado ? "▸" : "▾"} ${this.esc(g.E.nome)}${window.OrionDashExtras && OrionDashExtras.consolidado() && OrionDashExtras.fatorEmpresa(g.E.emp) < 1 ? ` <span style="font-weight:600;font-size:0.66rem;color:#475569">(${(OrionDashExtras.fatorEmpresa(g.E.emp) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}% ML)</span>` : ""}</td>${cels(g, true)}</tr>`;
         if (!fechado) g.prods.forEach((x, i) => {
           corpo += `<tr style="${i % 2 ? "background:#f8fafc" : ""}"><td style="padding-left:24px" title="${this.esc(x.P.ccsLista.join(", "))}">${this.esc(x.P.nome)}${x.P.ccsLista.length > 1 ? ` <span style="font-size:0.64rem;background:#e2e8f0;color:#475569;border-radius:99px;padding:0 6px">${x.P.ccsLista.length} centros</span>` : ""}</td>${cels(x, false)}</tr>`;
         });
@@ -102,13 +103,8 @@
       const arv = this.lbArvore(a.linhas);
       const MES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
       const per = ms.length === todos.length ? `janeiro até ${MES[d.ate - 1]}` : ms.map((m) => C.MESES[m - 1]).join(", ");
-      const btn = (v, t) => `<button type="button" class="btn ${this.lbTipo === v ? "btn-primary" : "btn-secondary"}" style="height:40px;padding:0 14px" onclick="OrionAnaliticoApp.lbSetTipo('${v}')">${t}</button>`;
-      const aviso = this.lbTipo === "consolidado" && arv.semPct.length ? `<div style="padding:8px 12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;margin-bottom:10px;font-size:0.78rem">Sem "% MLDU" no cadastro de Empresas, ficaram zeradas no consolidado: ${arv.semPct.map((e) => this.esc(e + " - " + (F.nomeEmpresa(e) || ""))).join("; ")}.</div>` : "";
       return `<style>.lb-tab td,.lb-tab th{font-size:0.74rem}.lb-tab td:first-child{white-space:normal}</style>
-        <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
-          <div><div style="font-size:0.7rem;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:4px">Tipo de análise</div><div style="display:flex;gap:4px">${btn("individual", "Individual")}${btn("consolidado", "Consolidado")}</div></div>
-          <div style="font-size:0.72rem;color:#64748b;max-width:720px;padding-bottom:4px">${this.lbTipo === "consolidado" ? `Consolidado: só a parte da Moura Leite (valores × % Moura Leite da empresa, pelo cadastro de Empresas; centros de PARCERIA ficam fora).` : `Individual: valores de cada empresa, inteiros.`} Realizado pela regra do Integra (caixa e bancos, visão DFC), só planos de receita de lotes e só dos centros de custo do orçamento. Peso = realizado ÷ realizado total do quadro.</div></div>
-        ${aviso}
+        <div style="font-size:0.72rem;color:#64748b;margin-bottom:10px">Realizado pela regra do Integra (caixa e bancos, visão DFC), só planos de receita de lotes e só dos centros de custo do orçamento. Peso = realizado ÷ realizado total do quadro.</div>
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">
           ${this.lbQuadro(arv, ms, "Orçado × Realizado", "Período analisado: " + per + "/" + this.esc(this.ano), "peso", "e")}
           ${this.lbQuadro(arv, todos, "Orçado × Realizado", `janeiro até ${MES[d.ate - 1]}/${this.esc(this.ano)}`, "variacao", "d")}
