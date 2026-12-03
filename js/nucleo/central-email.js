@@ -296,7 +296,9 @@ const CentralEmailApp = {
     const lista = typeof window.listInstallmentsForSiCheck === "function" ? window.listInstallmentsForSiCheck(client) : [];
     return (lista || []).map((i) => {
       const sem = Number(i.correctedValueWithoutAdditions != null ? i.correctedValueWithoutAdditions : (i.currentBalance || i.originalValue));
-      const cor = Number(i.correctedValueWithAdditions != null ? i.correctedValueWithAdditions : sem);
+      // Condição gerada pela Webro não tem juros nem multa: o valor corrigido é o próprio valor sem juros.
+      const webro = typeof window.installmentIsParcelaWebro === "function" && window.installmentIsParcelaWebro(i);
+      const cor = webro ? sem : Number(i.correctedValueWithAdditions != null ? i.correctedValueWithAdditions : sem);
       return {
         numero: String(i.installmentNumber || i.number || i.installmentId || ""),
         tipo: String(i.conditionType || ""),
