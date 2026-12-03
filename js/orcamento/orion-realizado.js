@@ -232,7 +232,9 @@ OrionRealizado._buscarRapido = async function (ano, ate, empresas, forcar) {
     const id = `e${e}_${a}_corrente`;
     let d = null;
     if (!forcar && B && B.db && k >= 1) { try { const s = await B.getDoc(B.doc(B.db, "orion_realizado_resumo", id)); d = s && s.exists() ? s.data() : null; } catch (err) { d = null; } }
-    if (d && (d.assinatura !== ass || Number(d.ano) !== a || !(Number(d.ate) <= k))) d = null;
+    // 03/12/2026: o gravado pode ter mais meses do que esta tela pede (outra tela usa o mês corrente como fechado): usa só os
+    // meses que servem (filtro mes <= k abaixo) e não relê nem regrava. Antes isso descartava o gravado e relia o ano inteiro.
+    if (d && (d.assinatura !== ass || Number(d.ano) !== a || !(Number(d.ate) >= 1))) d = null;
     let nomes = d ? d.nomes || [] : [], linhas = [];
     if (d) { try { linhas = JSON.parse(d.linhas || "[]"); } catch (err) { linhas = []; } }
     const feito = d ? Number(d.ate) || 0 : 0;
@@ -265,6 +267,12 @@ OrionRealizado.completarDetalhe = async function (res, ano, ate, emp) {
 /** Resumo de várias empresas no mesmo ano (soma as listas). */
 OrionRealizado.buscarResumoEmpresas = async function (ano, empresas, forcar) {
   const out = { alocacoes: [], movimentos: 0, empresas: [], ate: 12, gravado: true };
+  // 03/12/2026: ano atual (o "ano anterior" de quem olha o ano seguinte): todas as empresas numa leitura só, em vez de uma por uma
+  if (!(Number(ano) < new Date().getFullYear())) {
+    const emp = [...new Set((empresas || []).map(String).filter(Boolean))];
+    const r = await this.buscarRapido(Number(ano), this.ateMes(ano), emp, forcar);
+    return Object.assign({}, r, { gravado: false });
+  }
   for (const e of [...new Set((empresas || []).map(String).filter(Boolean))]) {
     const r = await this.buscarResumo(ano, e, forcar);
     for (let i = 0; i < r.alocacoes.length; i++) out.alocacoes.push(r.alocacoes[i]);
