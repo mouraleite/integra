@@ -1153,7 +1153,8 @@ const FinanciamentoApp = {
       const unitLabel = this.formatUnidade(c.unitName || c.unityName || c.unitId || "—");
       const dataVenda = this.fmtDate(c.saleDate || c.contractDate || c.issueDate);
       const proc = this.getProcess(customer.id, cid);
-      const btnLabel = proc ? "Continuar financiamento" : "Iniciar financiamento";
+      // 03/12/2026: financiamento cancelado (ex.: teste excluído da esteira) não conta como aberto: começa do zero.
+      const btnLabel = proc && !this.procCancelado(proc) ? "Continuar financiamento" : "Iniciar financiamento";
       return `<tr>
         <td style="padding:10px;font-weight:700;font-size:0.75rem;">${this.esc(num)}</td>
         <td style="padding:10px;font-weight:800;font-size:0.75rem;">${this.esc(titulo)}</td>
@@ -1567,12 +1568,24 @@ const FinanciamentoApp = {
     if (FinanciamentoState.view === "busca") this.renderAbertos();
   },
 
+  /** Cancelado ou descartado (excluído da esteira). Concluído não entra: esse continua para consulta. */
+  procCancelado(proc) {
+    if (!proc) return false;
+    const st = String(proc.status || "").toLowerCase();
+    return st === "cancelado" || st === "cancelada" || !!proc.descartadoComoDuplicata;
+  },
+
   iniciar(customerId, contractId, titulo, contractNumber) {
     const customer = FinanciamentoState.customer || {};
     const contract = (FinanciamentoState.contracts || []).find((c) => String(c.id || c.contractId) === String(contractId)) || {};
     let proc = this.getProcess(customerId, contractId);
-    if (!proc) {
+    // 03/12/2026: sobre um financiamento cancelado (teste excluído da esteira) começa um processo novo, do zero.
+    // reiniciadoEm faz a junção com a nuvem descartar a cópia antiga (etapas, anexos e notas do teste).
+    const reiniciar = !!proc && this.procCancelado(proc);
+    if (!proc || reiniciar) {
+      const agora = new Date().toISOString();
       proc = {
+        reiniciadoEm: reiniciar ? agora : undefined,
         id: "fin-" + Date.now(),
         customerId: String(customerId),
         contractId: String(contractId),
@@ -5370,6 +5383,14 @@ window.mergeFinanciamentosProc = function(localRaw, cloudRaw) {
     const tb = Date.parse(b.updatedAt || b.startedAt || 0) || 0;
     const recente = tb > ta ? b : a;
     const antigo = recente === a ? b : a;
+    // 03/12/2026: financiamento cancelado e reiniciado do zero (ex.: teste) — a cópia de antes do reinício é descartada
+    // inteira, sem misturar etapas, anexos e notas no processo novo.
+    const reinicio = Date.parse(recente.reiniciadoEm || 0) || 0;
+    if (reinicio && (Date.parse(antigo.updatedAt || antigo.startedAt || 0) || 0) <= reinicio
+      && String(antigo.reiniciadoEm || "") !== String(recente.reiniciadoEm)) {
+      out[k] = recente;
+      return;
+    }
     const junto = Object.assign({}, antigo, recente);
     junto.done = unirMapa(antigo.done, recente.done, true);
     junto.concluidas = unirMapa(antigo.concluidas, recente.concluidas, true);

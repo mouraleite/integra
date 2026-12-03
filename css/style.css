@@ -10903,6 +10903,18 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 }
 .reneg-pedido-painel[hidden] { display: none !important; }
 .reneg-pedido-painel { z-index: 2147482900; }
+/* 03/12/2026: botões da ficha do cliente com mesma altura e formato; o selo "Acordo quebrado" segue o padrão. */
+.ficha-acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.ficha-acoes > .btn,
+.ficha-acoes > .renegotiation-warning-badge {
+  height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px !important;
+  border-radius: 8px !important; font-size: 0.78rem !important; font-weight: 700 !important; white-space: nowrap; box-sizing: border-box; line-height: 1;
+}
+.ficha-acoes > .renegotiation-warning-badge { margin-right: 0 !important; animation: none !important; background: #fef2f2 !important; border: 1px solid #fca5a5 !important; color: #b91c1c !important; }
+.ficha-acoes > .renegotiation-warning-badge:hover { background: #fee2e2 !important; }
+.ficha-acoes-sep { width: 1px; height: 24px; background: #dbe5df; margin: 0 4px; }
+.ficha-acoes > #btn-renegotiate-page.is-bloqueado { background: #fff7ed !important; color: #9a3412 !important; border: 1px solid #fdba74 !important; }
+.ficha-acoes > #btn-renegotiate-page.is-bloqueado:hover { background: #ffedd5 !important; }
 .reneg-lib-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 .reneg-lib-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 @media (max-width: 860px) { .reneg-lib-grid { grid-template-columns: 1fr; } }
