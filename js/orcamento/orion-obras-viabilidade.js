@@ -141,6 +141,37 @@
       if (!item) return barra + `<div class="oac-card" style="padding:24px;text-align:center;color:#64748b">Escolha um empreendimento.</div>`;
       return barra + this.htmlViabRealizado(item);
     },
+    /**
+     * Unidades vendidas por mês na viabilidade (índice 0 = mês 1), somando as fases: cada condição de pagamento do plano ativo
+     * tem a sua curva (em lotes quando is_raw_lots; senão em % dos lotes da condição); sem curva própria, usa a velocidade de
+     * vendas da fase. A curva da condição começa no mês de início da velocidade de vendas (mesma regra do cálculo).
+     */
+    vvUnidadesViab(doc) {
+      const out = {};
+      const js = (x) => { try { return typeof x === "string" ? JSON.parse(x) : x; } catch (e) { return null; } };
+      this.vvFases(doc).forEach((f) => {
+        const rv = f.revenue || {}, pd = f.physical_data || {};
+        const lotes = (Number(pd.qtde_lotes_residenciais) || 0) + (Number(pd.qtde_lotes_comerciais) || 0) + (Number(pd.qtde_lotes_mistos) || 0);
+        const vel = js(rv.velocidade_vendas_json) || {}, velOff = Math.max(1, Number(vel.mes_inicio) || 1);
+        const cj = js(rv.condicoes_pagamento_json);
+        const pl = Array.isArray(cj) ? (cj.find((x) => x && x.nome === rv.plano_ativo) || cj[0]) : null;
+        const conds = (pl && pl.condicoes) || [];
+        const somaPerc = conds.reduce((s2, c) => s2 + (Number(c.perc) || 0), 0) || 100;
+        const por = (curva, off, mult) => (curva.meses || []).forEach((v, i) => { const m = off - 1 + i; out[m] = (out[m] || 0) + (Number(v) || 0) * mult; });
+        if (!conds.length && Array.isArray(vel.meses)) { const tv = vel.meses.reduce((s2, v) => s2 + (Number(v) || 0), 0) || 1; por(vel, velOff, vel.is_raw_lots ? 1 : lotes / tv); return; }
+        conds.forEach((c) => {
+          const cv = js(c.curve_json), lotesCond = lotes * ((Number(c.perc) || 0) / somaPerc);
+          if (cv && Array.isArray(cv.meses) && cv.meses.some((v) => Number(v) > 0)) {
+            const off = velOff + Math.max(0, (Number(cv.mes_inicio) || 1) - 1), tv = cv.meses.reduce((s2, v) => s2 + (Number(v) || 0), 0) || 1;
+            por(cv, off, cv.is_raw_lots ? 1 : lotesCond / tv);
+          } else if (Array.isArray(vel.meses)) {
+            const tv = vel.meses.reduce((s2, v) => s2 + (Number(v) || 0), 0) || 1;
+            por(vel, velOff, lotesCond / tv);
+          }
+        });
+      });
+      return out;
+    },
     /** Gráfico de linhas simples em SVG: rótulos no eixo x, séries { nome, cor, tracejada, vals }, fmt para o eixo y e a dica. */
     vvLinhas(rotulos, series, fmt, passoRot) {
       if (rotulos.length < 2) return "";
@@ -164,7 +195,7 @@
       const xm = (i) => pl + larg * (i + 0.5), yP = (v) => pt + ((100 - Math.min(100, Math.max(0, v))) * (H - pt - pb)) / 100;
       const maxU = Math.max(1, ...unV, ...unA.map((v) => v || 0)), yU = (v) => H - pb - (v * (H - pt - pb) * 0.55) / maxU; // barras na parte de baixo
       const bw = Math.max(3, Math.min(14, larg * 0.36));
-      const fmtU = (v) => (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString("pt-BR");
+      const fmtU = (v) => Math.round(v).toLocaleString("pt-BR");
       const passo = Math.max(1, Math.ceil(n / 12)), mostraPct = (i, arr) => i === 0 || i === n - 1 || i % Math.max(2, passo * 2) === 0 || (arr[i] != null && (i === n - 1 || arr[i + 1] == null));
       let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:320px" role="img" aria-label="Curva de vendas">`;
       [0, 25, 50, 75, 100].forEach((t) => { svg += `<line x1="${pl}" x2="${W - pr}" y1="${yP(t).toFixed(1)}" y2="${yP(t).toFixed(1)}" stroke="#eef2f0"/><text x="${pl - 5}" y="${(yP(t) + 3).toFixed(1)}" font-size="9" text-anchor="end" fill="#94a3b8">${t}%</text>`; });
@@ -177,13 +208,13 @@
       }
       const linha = (arr, cor, tr) => { const pts = arr.map((v, i) => (v == null ? null : `${xm(i).toFixed(1)},${yP(v).toFixed(1)}`)).filter(Boolean); return pts.length > 1 ? `<polyline fill="none" stroke="${cor}" stroke-width="2.5" ${tr ? 'stroke-dasharray="6 4"' : ""} points="${pts.join(" ")}"/>` : ""; };
       svg += linha(pctV, "#f37021", true) + linha(pctA, "#105436", false);
-      const rotulos = (arr, cor, acima) => arr.map((v, i) => (v == null ? "" : `<circle cx="${xm(i).toFixed(1)}" cy="${yP(v).toFixed(1)}" r="2.5" fill="${cor}"><title>${rot[i]}: ${Math.round(v)}% do VGV vendido</title></circle>` + (mostraPct(i, arr) ? `<text x="${xm(i).toFixed(1)}" y="${(yP(v) + (acima ? -7 : 13)).toFixed(1)}" font-size="9.5" font-weight="700" text-anchor="middle" fill="${cor}">${Math.round(v)}%</text>` : ""))).join("");
+      const rotulos = (arr, cor, acima) => arr.map((v, i) => (v == null ? "" : `<circle cx="${xm(i).toFixed(1)}" cy="${yP(v).toFixed(1)}" r="2.5" fill="${cor}"><title>${rot[i]}: ${Math.round(v)}% das unidades vendidas</title></circle>` + (mostraPct(i, arr) ? `<text x="${xm(i).toFixed(1)}" y="${(yP(v) + (acima ? -7 : 13)).toFixed(1)}" font-size="9.5" font-weight="700" text-anchor="middle" fill="${cor}">${Math.round(v)}%</text>` : ""))).join("");
       // Sienge acima da linha, viabilidade abaixo, para os números não se sobreporem
       svg += rotulos(pctV, "#c2410c", false) + rotulos(pctA, "#105436", true) + "</svg>";
       return svg + `<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:0.72rem;color:#475569;margin-top:2px">
-        <span><span style="display:inline-block;width:18px;border-top:2.5px dashed #f37021;vertical-align:middle;margin-right:6px"></span>Viabilidade: % do VGV vendido acumulado</span>
-        <span><span style="display:inline-block;width:18px;border-top:2.5px solid #105436;vertical-align:middle;margin-right:6px"></span>Sienge: % do VGV vendido acumulado</span>
-        <span><span style="display:inline-block;width:10px;height:10px;background:#fdba74;vertical-align:middle;margin-right:6px"></span>Viabilidade: unidades no mês (VGV ÷ preço médio)</span>
+        <span><span style="display:inline-block;width:18px;border-top:2.5px dashed #f37021;vertical-align:middle;margin-right:6px"></span>Viabilidade: % das unidades vendidas (acumulado)</span>
+        <span><span style="display:inline-block;width:18px;border-top:2.5px solid #105436;vertical-align:middle;margin-right:6px"></span>Sienge: % das unidades vendidas (acumulado)</span>
+        <span><span style="display:inline-block;width:10px;height:10px;background:#fdba74;vertical-align:middle;margin-right:6px"></span>Viabilidade: unidades no mês (curva de vendas)</span>
         <span><span style="display:inline-block;width:10px;height:10px;background:#1b8253;vertical-align:middle;margin-right:6px"></span>Sienge: unidades no mês (vendas − distratos)</span></div>`;
     },
     /** Gráfico das duas curvas de caixa acumulado por ano (viabilidade × acompanhamento), em SVG simples. */
@@ -367,27 +398,27 @@
         + lin("VGV já vendido (líquido de distratos)", null, d.vgv_vendido != null ? d.vgv_vendido - (d.distratos || 0) : null, R, 0)
         + lin("Unidades vendidas / distratadas", null, null, nF, 0).replace("<td class=\"is-right\">n/d</td><td class=\"is-right\">n/d</td>", `<td class="is-right">—</td><td class="is-right">${nF(d.total_sold || 0)} / ${nF(d.total_returned || 0)}</td>`)
         + lin("Planos curtos (até 48x), % das vendas", prev.planos ? prev.planos.curto : null, curA ? curA.value : null, P1, 0) + lin("Planos longos, % das vendas", prev.planos ? prev.planos.longo : null, lonA ? lonA.value : null, P1, 0);
-      // curva de vendas: % do VGV vendido acumulado, mês a mês (viabilidade pela curva a partir do mês 1; Sienge pelos contratos)
+      // curva de vendas em UNIDADES: viabilidade pelas curvas de lotes de cada condição de pagamento (a partir do mês 1),
+      // Sienge pelos contratos (cada contrato = 1 unidade; distrato tira 1). Linhas = % das unidades vendidas acumulado.
       let curva = "";
       try {
-        const vM = {}, aM = {}, aU = {};
-        if (/^\d{4}-\d{2}$/.test(ini)) { const [ai, mi] = ini.split("-").map(Number); (prev.vgvVend || []).forEach((v, i) => { if (!v) return; const t = ai * 12 + (mi - 1) + i, k = `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; vM[k] = (vM[k] || 0) + v; }); }
-        ac.det && (this.actsDe(item, "consolidado", false, { semRepasse: true }) || []).forEach((a2) => ((a2._entrada || {}).vendas || []).forEach((v) => { const k = String(v.mes || ""); if (/^\d{4}-\d{2}$/.test(k)) { aM[k] = (aM[k] || 0) + (Number(v.valor) || 0); aU[k] = (aU[k] || 0) + (v.categoria === "Distrato" ? -1 : 1); } }));
-        const ks = Object.keys(vM).concat(Object.keys(aM)).sort();
+        const vU = {}, aU = {};
+        const unPorMes = this.vvUnidadesViab(doc); // { índice do mês (0 = mês 1): unidades }
+        if (/^\d{4}-\d{2}$/.test(ini)) { const [ai, mi] = ini.split("-").map(Number); Object.entries(unPorMes).forEach(([i2, v]) => { if (!v) return; const t = ai * 12 + (mi - 1) + Number(i2), k = `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; vU[k] = (vU[k] || 0) + v; }); }
+        (this.actsDe(item, "consolidado", false, { semRepasse: true }) || []).forEach((a2) => ((a2._entrada || {}).vendas || []).forEach((v) => { const k = String(v.mes || ""); if (/^\d{4}-\d{2}$/.test(k)) aU[k] = (aU[k] || 0) + (v.categoria === "Distrato" ? -1 : 1); }));
+        const ks = Object.keys(vU).concat(Object.keys(aU)).sort();
         if (ks.length) {
           const hojeK = new Date().toISOString().slice(0, 7);
           let [y0, m0] = ks[0].split("-").map(Number); const fimK = ks[ks.length - 1] > hojeK ? ks[ks.length - 1] : hojeK;
           const meses = []; let k = ks[0];
           while (k <= fimK && meses.length < 400) { meses.push(k); m0++; if (m0 > 12) { m0 = 1; y0++; } k = `${y0}-${String(m0).padStart(2, "0")}`; }
+          const totV = prev.lotes || Object.values(vU).reduce((s2, v) => s2 + v, 0), totA = Number(d.total_units) || 0;
           let sv = 0, sa = 0; const serV = [], serA = [];
-          meses.forEach((mm) => { sv += vM[mm] || 0; sa += aM[mm] || 0; serV.push(vgvV ? (sv / vgvV) * 100 : 0); serA.push(mm <= hojeK && vgvA ? (sa / vgvA) * 100 : null); });
-          const ultA = serA.reduce((s2, v, i) => (v != null ? i : s2), -1);
+          meses.forEach((mm) => { sv += vU[mm] || 0; sa += aU[mm] || 0; serV.push(totV ? (sv / totV) * 100 : 0); serA.push(mm <= hojeK && totA ? (sa / totA) * 100 : null); });
           const rot = meses.map((mm) => mm.slice(5) + "/" + mm.slice(2, 4));
-          const pctF = (v) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 }) + "%";
-          const pm = prev.lotes ? vgvV / prev.lotes : 0;
-          const unV = meses.map((mm) => (pm ? (vM[mm] || 0) / pm : 0)), unA = meses.map((mm) => (mm <= hojeK ? aU[mm] || 0 : null));
+          const unV = meses.map((mm) => vU[mm] || 0), unA = meses.map((mm) => (mm <= hojeK ? aU[mm] || 0 : null));
           const g = this.vvCurvaVendas(rot, unV, unA, serV, serA);
-          curva = `<div style="padding:0 16px 14px"><div style="font-size:0.72rem;font-weight:800;color:#105436;text-transform:uppercase;margin-bottom:4px">Curva de vendas <span style="font-weight:600;color:#6b8474;text-transform:none">(barras: unidades vendidas no mês; linhas: % do VGV vendido acumulado; o Sienge vai até o mês atual)</span></div>${g}</div>`;
+          curva = `<div style="padding:0 16px 14px"><div style="font-size:0.72rem;font-weight:800;color:#105436;text-transform:uppercase;margin-bottom:4px">Curva de vendas <span style="font-weight:600;color:#6b8474;text-transform:none">(em unidades: barras = vendidas no mês; linhas = % das ${Math.round(totA || totV).toLocaleString("pt-BR")} unidades vendidas acumulado; o Sienge vai até o mês atual)</span></div>${g}</div>`;
         }
       } catch (e) { curva = ""; }
       const vendas = `<div class="oac-card" style="overflow:visible;margin-top:16px"><h3>Vendas <span style="font-size:0.7rem;font-weight:600;color:#6b8474;text-transform:none;letter-spacing:0">viabilidade × contratos do Sienge (VGV pelo valor de venda)</span></h3>
