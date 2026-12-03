@@ -13030,3 +13030,14 @@ div.cem-previa { white-space: normal; }
 .cc-table.or-larga thead tr:first-child th:first-child { position: sticky; left: 0; z-index: 5; }
 .cc-table.or-larga tbody tr:nth-child(even) td:first-child { background: #f7faf8; }
 .cc-table.or-larga tbody tr:hover td:first-child { background: #e7f6ee; }
+
+/* 03/12/2026: aging por empresa — ver em valores ou em quantidade de títulos */
+.aging-modo { display: inline-flex; align-items: center; gap: 4px; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 10px; padding: 3px; }
+.aging-modo-rotulo { font-size: 0.72rem; font-weight: 600; color: #64748b; padding: 0 6px 0 8px; }
+.aging-modo-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #475569; font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.aging-modo-btn i, .aging-modo-btn svg { width: 14px; height: 14px; }
+.aging-modo-btn:hover { color: var(--color-primary); }
+.aging-modo-btn.is-ativo { background: #fff; color: var(--color-primary); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
+.aging-tabela .aging-q { display: none; }
+.aging-tabela.is-titulos .aging-v { display: none; }
+.aging-tabela.is-titulos .aging-q { display: block; }

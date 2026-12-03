@@ -4477,15 +4477,21 @@ Promitente comprador(a)</textarea>
 
           <!-- Resumo Consolidado (Empresa) -->
           <div class="crm-card" style="margin-top: 1.5rem; padding: 1.2rem;">
-            <div class="crm-header" style="border: none; padding: 0; margin-bottom: 1rem;">
+            <div class="crm-header" style="border: none; padding: 0; margin-bottom: 1rem; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
               <h3
                 style="font-size: 0.95rem; font-weight: 700; color: var(--color-primary); display: flex; align-items: center; gap: 8px;">
                 <i data-lucide="building-2" style="width: 16px;"></i> Inadimplência por Empresa | Empreendimento
               </h3>
+              <!-- 03/12/2026: aging em valores ou em quantidade de títulos -->
+              <div class="aging-modo" role="group" aria-label="Ver aging em">
+                <span class="aging-modo-rotulo">Ver em</span>
+                <button type="button" class="aging-modo-btn is-ativo" data-aging-modo="valor" onclick="trocarModoAgingEmpresa('valor')"><i data-lucide="banknote"></i> Valores</button>
+                <button type="button" class="aging-modo-btn" data-aging-modo="titulos" onclick="trocarModoAgingEmpresa('titulos')"><i data-lucide="file-text"></i> Nº de títulos</button>
+              </div>
             </div>
             <div class="table-container"
               style="box-shadow: none; border: 1px solid rgba(16, 84, 54, 0.08); overflow-x: auto;">
-              <table class="custom-table" style="font-size: 0.8rem; min-width: 900px;">
+              <table id="dashboard-company-summary-table" class="custom-table aging-tabela is-valor" style="font-size: 0.8rem; min-width: 900px;">
                 <thead>
                   <tr style="background-color: #fff7ed; border-bottom: 2px solid #f97316;">
                     <th style="text-align: center; width: 60px;">ID</th>

@@ -13571,6 +13571,9 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
     consolidated[key].overdueCharges += (interestVal + fineVal);
     consolidated[key].billCount += billCount;
     consolidated[key].billIds.push(bill.id || bill.receivableBillId);
+    // 03/12/2026: atraso de cada título, para o aging por quantidade de títulos no painel.
+    if (!consolidated[key].billDelays) consolidated[key].billDelays = {};
+    consolidated[key].billDelays[String(bill.id || bill.receivableBillId)] = Number(maxDelay) || 0;
     if (maxDelay > consolidated[key].maxDaysDelay) {
       consolidated[key].maxDaysDelay = maxDelay;
     }
@@ -14429,12 +14432,20 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
     ccSummary.clientIds.add(c.customerId);
     
     if (c.billIds) {
+      if (!summary.billAging) summary.billAging = {};
+      if (!ccSummary.billAging) ccSummary.billAging = {};
       c.billIds.forEach(id => {
         summary.billIds.add(id);
         ccSummary.billIds.add(id);
+        // 03/12/2026: cada título vai para a faixa do seu próprio atraso (sub judice segue o cliente).
+        const dias = c.billDelays && c.billDelays[String(id)] != null ? c.billDelays[String(id)] : (c.maxDaysDelay || 0);
+        const faixa = c.subjudice === "S" ? "subjudice"
+          : dias <= 30 ? "b30" : dias <= 60 ? "b60" : dias <= 90 ? "b90" : dias <= 120 ? "b120" : "bAcima";
+        summary.billAging[id] = faixa;
+        ccSummary.billAging[id] = faixa;
       });
     }
-    
+
     const value = c.overdueValue + c.overdueCharges;
     summary.totalOverdue += value;
     ccSummary.totalOverdue += value;
@@ -14463,6 +14474,17 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
   });
 
   const compSummaryBody = document.getElementById("dashboard-company-summary-body");
+  // 03/12/2026: botão "Ver em" do aging — valores (como era) ou quantidade de títulos por faixa.
+  if (typeof window.trocarModoAgingEmpresa !== "function") {
+    window.trocarModoAgingEmpresa = function (modo) {
+      const m = modo === "titulos" ? "titulos" : "valor";
+      try { localStorage.setItem("integra_aging_empresa_modo", m); } catch (_) {}
+      const tab = document.getElementById("dashboard-company-summary-table");
+      if (tab) { tab.classList.toggle("is-titulos", m === "titulos"); tab.classList.toggle("is-valor", m !== "titulos"); }
+      document.querySelectorAll(".aging-modo-btn").forEach((b) => b.classList.toggle("is-ativo", b.getAttribute("data-aging-modo") === m));
+    };
+  }
+  try { window.trocarModoAgingEmpresa(localStorage.getItem("integra_aging_empresa_modo") || "valor"); } catch (_) {}
   if (compSummaryBody) {
     compSummaryBody.innerHTML = "";
     
@@ -14475,9 +14497,39 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
     let sumBracket120 = 0;
     let sumBracketAbove120 = 0;
 
+    // 03/12/2026: aging em valores (padrão) ou em quantidade de títulos — os dois vão na célula
+    // e o botão "Ver em" do cabeçalho troca a classe da tabela.
+    const FAIXAS_AGING = ["b30", "b60", "b90", "b120", "bAcima", "subjudice"];
+    const qtdAgingTotal = { b30: 0, b60: 0, b90: 0, b120: 0, bAcima: 0, subjudice: 0 };
+    const contarAging = (s) => {
+      const q = { b30: 0, b60: 0, b90: 0, b120: 0, bAcima: 0, subjudice: 0 };
+      const mapa = s.billAging || {};
+      Object.keys(mapa).forEach((id) => { if (q[mapa[id]] != null) q[mapa[id]]++; });
+      return q;
+    };
+    const agingQtdHtml = (n, total, color, nivel) => {
+      if (!n) return `<div style="text-align: center; color: #cbd5e1; font-weight: 500; font-size: 0.9rem;">-</div>`;
+      const pct = total > 0 ? (n / total * 100).toFixed(1) : 0;
+      const tam = nivel === "total" ? "0.9rem" : (nivel === "cc" ? "0.85rem" : "0.85rem");
+      const cor = nivel === "total" ? "#0f172a" : (nivel === "cc" ? "#64748b" : "#334155");
+      const peso = nivel === "total" ? 700 : 600;
+      return `
+        <div style="text-align: center; display: flex; flex-direction: column; align-items: center;">
+          <div style="font-weight: ${peso}; color: ${cor}; font-size: ${tam}; margin-bottom: 3px;">${n.toLocaleString('pt-BR')} ${n === 1 ? 'título' : 'títulos'}</div>
+          ${nivel === "cc" ? "" : `<div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
+            <div style="width: 8px; height: 8px; border-radius: 50%; background-color: ${color}; opacity: 0.8;"></div>
+            <span style="font-size: ${nivel === "total" ? "0.75rem" : "0.7rem"}; color: ${nivel === "total" ? "#475569" : "#64748b"}; font-weight: ${nivel === "total" ? 600 : 500};">${pct}%</span>
+          </div>`}
+        </div>`;
+    };
+    const agingDuplo = (valorHtml, qtdHtml) => `<div class="aging-v">${valorHtml}</div><div class="aging-q">${qtdHtml}</div>`;
+    const CORES_AGING = { b30: '#10b981', b60: '#f59e0b', b90: '#f97316', b120: '#ef4444', bAcima: '#b91c1c', subjudice: '#6b7280' };
+
     Object.values(companySummary).forEach(summary => {
       const clientCount = summary.clientIds.size;
       if (clientCount === 0) return; // focar apenas nas com inadimplentes
+      const qtdEmp = contarAging(summary);
+      FAIXAS_AGING.forEach((f) => { qtdAgingTotal[f] += qtdEmp[f]; });
 
       sumTitles += summary.billIds.size;
       sumTotalOverdue += summary.totalOverdue;
@@ -14540,12 +14592,12 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
         <td style="text-align: center;">
             <strong style="font-size: 0.9rem; color: #0f172a;">R$ ${summary.totalOverdue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
         </td>
-        <td style="padding: 10px 4px;">${renderCell(summary.bracket30, pct30, '#10b981')}</td>
-        <td style="padding: 10px 4px;">${renderCell(summary.bracket60, pct60, '#f59e0b')}</td>
-        <td style="padding: 10px 4px;">${renderCell(summary.bracket90, pct90, '#f97316')}</td>
-        <td style="padding: 10px 4px;">${renderCell(summary.bracket120, pct120, '#ef4444')}</td>
-        <td style="padding: 10px 4px;">${renderCell(summary.bracketAbove120, pctAbove120, '#b91c1c')}</td>
-        <td style="padding: 10px 4px;">${renderCell(summary.subjudiceTotal, pctSubjudice, '#6b7280')}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.bracket30, pct30, '#10b981'), agingQtdHtml(qtdEmp.b30, summary.billIds.size, CORES_AGING.b30))}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.bracket60, pct60, '#f59e0b'), agingQtdHtml(qtdEmp.b60, summary.billIds.size, CORES_AGING.b60))}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.bracket90, pct90, '#f97316'), agingQtdHtml(qtdEmp.b90, summary.billIds.size, CORES_AGING.b90))}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.bracket120, pct120, '#ef4444'), agingQtdHtml(qtdEmp.b120, summary.billIds.size, CORES_AGING.b120))}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.bracketAbove120, pctAbove120, '#b91c1c'), agingQtdHtml(qtdEmp.bAcima, summary.billIds.size, CORES_AGING.bAcima))}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.subjudiceTotal, pctSubjudice, '#6b7280'), agingQtdHtml(qtdEmp.subjudice, summary.billIds.size, CORES_AGING.subjudice))}</td>
       `;
       compSummaryBody.appendChild(row);
 
@@ -14559,6 +14611,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
             const ccPct120 = calcPct(cc.bracket120, cc.totalOverdue);
             const ccPctAbove120 = calcPct(cc.bracketAbove120, cc.totalOverdue);
             const ccPctSubjudice = calcPct(cc.subjudiceTotal, cc.totalOverdue);
+            const qtdCc = contarAging(cc);
 
             const ccRow = document.createElement("tr");
             ccRow.className = `cost-center-row cc-rows-${summary.id}`;
@@ -14574,12 +14627,12 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
               <td style="text-align: center;">
                   <strong style="color: #334155;">R$ ${cc.totalOverdue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               </td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.bracket30)}</td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.bracket60)}</td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.bracket90)}</td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.bracket120)}</td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.bracketAbove120)}</td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.subjudiceTotal)}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.bracket30), agingQtdHtml(qtdCc.b30, cc.billIds.size, '', 'cc'))}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.bracket60), agingQtdHtml(qtdCc.b60, cc.billIds.size, '', 'cc'))}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.bracket90), agingQtdHtml(qtdCc.b90, cc.billIds.size, '', 'cc'))}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.bracket120), agingQtdHtml(qtdCc.b120, cc.billIds.size, '', 'cc'))}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.bracketAbove120), agingQtdHtml(qtdCc.bAcima, cc.billIds.size, '', 'cc'))}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.subjudiceTotal), agingQtdHtml(qtdCc.subjudice, cc.billIds.size, '', 'cc'))}</td>
             `;
             compSummaryBody.appendChild(ccRow);
         });
@@ -14625,12 +14678,12 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
         <td style="text-align: center; border-top: 2px solid #f97316;">
             <strong style="font-size: 1rem; color: #c2410c;">R$ ${sumTotalOverdue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
         </td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumBracket30, totalPct30, '#10b981')}</td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumBracket60, totalPct60, '#f59e0b')}</td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumBracket90, totalPct90, '#f97316')}</td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumBracket120, totalPct120, '#ef4444')}</td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumBracketAbove120, totalPctAbove120, '#b91c1c')}</td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumSubjudice, totalPctSubjudice, '#6b7280')}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumBracket30, totalPct30, '#10b981'), agingQtdHtml(qtdAgingTotal.b30, sumTitles, CORES_AGING.b30, 'total'))}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumBracket60, totalPct60, '#f59e0b'), agingQtdHtml(qtdAgingTotal.b60, sumTitles, CORES_AGING.b60, 'total'))}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumBracket90, totalPct90, '#f97316'), agingQtdHtml(qtdAgingTotal.b90, sumTitles, CORES_AGING.b90, 'total'))}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumBracket120, totalPct120, '#ef4444'), agingQtdHtml(qtdAgingTotal.b120, sumTitles, CORES_AGING.b120, 'total'))}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumBracketAbove120, totalPctAbove120, '#b91c1c'), agingQtdHtml(qtdAgingTotal.bAcima, sumTitles, CORES_AGING.bAcima, 'total'))}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumSubjudice, totalPctSubjudice, '#6b7280'), agingQtdHtml(qtdAgingTotal.subjudice, sumTitles, CORES_AGING.subjudice, 'total'))}</td>
       `;
       compSummaryBody.appendChild(totalRow);
     }
