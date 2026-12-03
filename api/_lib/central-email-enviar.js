@@ -14,6 +14,10 @@ const { dados, tabela } = require("../../lib/dados-servidor");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 // Modelo visual (HTML) escolhido no template: o mesmo arquivo monta a prévia no navegador.
 const modelos = require("../../js/nucleo/central-email-modelos.js");
+// Janela de envio (dias úteis e horário): o mesmo arquivo decide no navegador.
+const janela = require("../../js/nucleo/central-email-janela.js");
+// WeSend (CTD Digital): template marcado "Enviar pela WeSend" sai por ela, com carimbo do tempo.
+const wesend = require("../../lib/wesend");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const MAX_ITENS = 8;
@@ -38,7 +42,8 @@ function lerCorpo(req) {
     let total = 0;
     req.on("data", (c) => {
       total += c.length;
-      if (total > 400 * 1024) { reject(new Error("Pedido grande demais.")); req.destroy(); return; }
+      // Com a NEX em PDF (base64) o pedido cresce; a Vercel aceita até 4,5 MB.
+      if (total > 4 * 1024 * 1024) { reject(new Error("Pedido grande demais.")); req.destroy(); return; }
       partes.push(c);
     });
     req.on("end", () => {
@@ -130,9 +135,11 @@ async function gravarOcorrenciaEnvio(o) {
     customer_id: String(o.customerId),
     date: o.em,
     author: "Central de e-mail (automático)",
-    text: ("E-MAIL AUTOMÁTICO DA RÉGUA \"" + o.templateNome + "\" ENVIADO PARA " + o.para + ". ASSUNTO: " + o.assunto
+    text: ("E-MAIL AUTOMÁTICO DA RÉGUA \"" + o.templateNome + "\" ENVIADO" + (o.wesend ? " PELA WESEND (COM CARIMBO DO TEMPO)" : "")
+      + " PARA " + o.para + ". ASSUNTO: " + o.assunto
+      + (o.nex ? ". NOTIFICAÇÃO EXTRAJUDICIAL (NEX) ANEXADA EM PDF" : "")
       + ". RETORNO EM " + dataBr(o.retorno) + (o.operador ? " PARA " + String(o.operador).toUpperCase() : "") + ".").slice(0, 1500),
-    canal: "E-mail automático",
+    canal: o.wesend ? (o.nex ? "E-mail WeSend (NEX)" : "E-mail WeSend") : "E-mail automático",
     iniciativa: null,
     reminder: "",
     promise_status: "Pendente",
@@ -316,23 +323,46 @@ function idEnvio(dia, templateId, customerId, titulo) {
   return (dia + "_" + templateId + "_" + customerId + "_" + titulo).replace(/[^\w-]/g, "_").slice(0, 300);
 }
 
+// Administrador? (conferido pelo cadastro do login, não pelo navegador)
+async function souAdminDe(req) {
+  try {
+    const { cadastrosAtivos } = require("../../lib/integra-auth");
+    const cad = await cadastrosAtivos(req.integraEmail || "");
+    return Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim() === "ADMINISTRADOR");
+  } catch (e) { return false; }
+}
+
 /* ---------- rota ---------- */
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });
-  if (!graphMailConfigured()) return responder(res, 503, { error: "O envio de e-mail do Microsoft 365 não está configurado na Vercel." });
-  if (!process.env.SIENGE_API_USER || !process.env.SIENGE_API_PASSWORD) return responder(res, 503, { error: "Credenciais do Sienge não configuradas." });
 
   let corpo;
   try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
 
-  // Administrador? (conferido pelo cadastro do login, não pelo navegador)
-  const souAdmin = async () => {
+  // WeSend: teste de conexão (editor do template) e laudo dos carimbos (Ver e-mail). Não dependem do Microsoft 365.
+  if (corpo.wesend === "testar") {
     try {
-      const { cadastrosAtivos } = require("../../lib/integra-auth");
-      const cad = await cadastrosAtivos(req.integraEmail || "");
-      return Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim() === "ADMINISTRADOR");
-    } catch (e) { return false; }
-  };
+      const t = await wesend.testar();
+      // O retorno do login (dados da conta, sem senha nem token) só aparece para o administrador.
+      if (!(await souAdminDe(req))) delete t.usuario;
+      return responder(res, 200, t);
+    } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  if (typeof corpo.laudo === "string" && corpo.laudo) {
+    try {
+      const envio = await lerEnvio(String(corpo.laudo).slice(0, 300));
+      if (!envio || envio.canal !== "wesend") return responder(res, 404, { error: "Envio da WeSend não encontrado." });
+      if (!envio.wesendEmailId) return responder(res, 409, { error: "A WeSend ainda não confirmou este e-mail. Tente depois de Atualizar confirmações." });
+      const l = await wesend.laudo(envio.wesendEmailId);
+      return responder(res, 200, { nome: l.nome, tipo: l.tipo, base64: l.buffer.toString("base64") });
+    } catch (e) {
+      return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) });
+    }
+  }
+
+  if (!process.env.SIENGE_API_USER || !process.env.SIENGE_API_PASSWORD) return responder(res, 503, { error: "Credenciais do Sienge não configuradas." });
+
+  const souAdmin = () => souAdminDe(req);
 
   // Excluir envio (botão da lixeira no Acompanhamento, ex.: e-mail de teste): só administrador. Apaga o registro do
   // envio e a ocorrência automática ligada a ele (id "central-email-<id do envio>"), que tirava o título da Agenda.
@@ -380,6 +410,24 @@ module.exports = async function handler(req, res) {
       if (!templateId || !customerId || !titulo) throw new Error("Dados do cliente incompletos.");
       const t = templates.find((x) => x && String(x.id) === templateId);
       if (!t || t.status !== "aprovado" || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
+      // Régua automática só na janela do template (padrão: dias úteis, 8h às 18h). O envio forçado sai a qualquer hora.
+      if (!forcado) {
+        const jan = janela.podeEnviar(t);
+        if (!jan.ok) {
+          r.status = "fora-janela";
+          r.motivo = jan.motivo;
+          resultados.push(r);
+          continue;
+        }
+      }
+      if (!t.wesend && !graphMailConfigured()) throw new Error("O envio de e-mail do Microsoft 365 não está configurado na Vercel.");
+      if (t.wesend && !wesend.configurada()) throw new Error("WeSend não configurada na Vercel (e-mail e senha).");
+      // NEX anexa: o navegador gera o PDF (mesmo da Central de Notificações) e manda em base64.
+      const nexB64 = t.wesend && t.anexarNex ? String((it && it.nexPdf) || "") : "";
+      if (t.wesend && t.anexarNex) {
+        if (!nexB64.startsWith("JVBER")) throw new Error(String((it && it.nexErro) || "A notificação extrajudicial não foi gerada para este cliente.").slice(0, 200));
+        if (nexB64.length > 5 * 1024 * 1024) throw new Error("O PDF da notificação passa do tamanho permitido.");
+      }
       const idBase = idEnvio(dia, templateId, customerId, titulo);
       const jaBase = reenviar ? await lerEnvio(idBase) : null;
       // Reenvio: se o registro do dia já é um envio feito, o novo ganha sufixo com a hora (não sobrescreve o anterior).
@@ -418,24 +466,41 @@ module.exports = async function handler(req, res) {
       // Remetente do template (vazio = caixa padrão); o graph-mail só aceita caixas liberadas na Vercel.
       const de = String(t.remetente || "").trim().toLowerCase();
       const caixa = de || String(process.env.GRAPH_MAILBOX || "").trim().toLowerCase();
-      // Imagem de rastreio de abertura (não vai no registro: o PDF mostra o e-mail como o cliente leu).
-      const tok = tokenAbertura(id);
-      const base = baseUrl(req);
-      const pixel = tok && base
-        ? "<img src=\"" + base + "/api/email-aberto?e=" + encodeURIComponent(id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">"
-        : "";
-      await sendMail({
-        from: de, to: para.join(","), cc: cc.join(","), subject: assunto, html: html + pixel, attachments: anexos,
-        confirmarEntrega: true, confirmarLeitura: true
-      });
+      const nomeNex = "Notificação extrajudicial " + titulo + ".pdf";
+      let pixel = "";
+      if (t.wesend) {
+        // WeSend: a NEX vai como documento principal; o extrato como anexo. A WeSend tem o próprio rastreio
+        // (entrega e abertura com carimbo do tempo), então não vai o pixel do Integra.
+        const anexosW = [];
+        if (nexB64) anexosW.push({ nome: nomeNex, base64: nexB64 });
+        anexos.forEach((a) => anexosW.push({ nome: a.name, base64: a.contentBytes }));
+        await wesend.emitir({
+          id, de: caixa, nomeDe: "Moura Leite", replyTo: caixa, para: para.concat(cc), nomePara: String(v.nome || ""),
+          assunto, html, anexos: anexosW
+        });
+      } else {
+        // Imagem de rastreio de abertura (não vai no registro: o PDF mostra o e-mail como o cliente leu).
+        const tok = tokenAbertura(id);
+        const base = baseUrl(req);
+        pixel = tok && base
+          ? "<img src=\"" + base + "/api/email-aberto?e=" + encodeURIComponent(id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">"
+          : "";
+        await sendMail({
+          from: de, to: para.join(","), cc: cc.join(","), subject: assunto, html: html + pixel, attachments: anexos,
+          confirmarEntrega: true, confirmarLeitura: true
+        });
+      }
       r.status = "enviado";
+      r.envioId = id;
+      r.canal = t.wesend ? "wesend" : "outlook";
+      r.nex = !!nexB64;
       r.para = para.length;
       // O e-mail já saiu: falha ao gravar a ocorrência não muda o status do envio, só fica registrada.
       const retorno = isoMais(dia, diasRetornoDo(t));
       const emEnvio = new Date().toISOString();
       let ocorrencia = "";
       try {
-        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120) });
+        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120), wesend: !!t.wesend, nex: !!nexB64 });
         ocorrencia = "ok";
       } catch (e) {
         ocorrencia = String((e && e.message) || e).slice(0, 200);
@@ -446,7 +511,8 @@ module.exports = async function handler(req, res) {
         dia, templateId, customerId, titulo, status: "enviado", em: new Date().toISOString(),
         de: de || "padrao", caixa, para: para.join(", "), cc: cc.join(", "), extrato: anexos.length > 0,
         assunto, html: html.slice(0, 200000), clienteNome: String(v.nome || "").slice(0, 200), templateNome: String(t.nome || "").slice(0, 200),
-        confirmacoesPedidas: true, rastreio: !!pixel, retorno, ocorrencia
+        confirmacoesPedidas: !t.wesend, rastreio: !!pixel, retorno, ocorrencia,
+        canal: t.wesend ? "wesend" : "outlook", nex: !!nexB64, anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name))
       });
       if (Number(t.tag) === TAG_REENVIAR_JURIDICO) {
         await gravarAcordoTag(customerId, titulo);

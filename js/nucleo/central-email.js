@@ -181,7 +181,8 @@ const CentralEmailApp = {
 
   assinatura(t) {
     return [t && t.nome, t && t.assunto, t && t.corpo, t && t.tag, t && t.diasVencido,
-      (t && t.destino) || "contrato", (t && t.para) || "", (t && t.cc) || "", (t && t.remetente) || "", (t && t.layout) || "", JSON.stringify((t && t.layoutTextos) || {}), Number(t && t.diasPagamento) || 0].join("\u0001");
+      (t && t.destino) || "contrato", (t && t.para) || "", (t && t.cc) || "", (t && t.remetente) || "", (t && t.layout) || "", JSON.stringify((t && t.layoutTextos) || {}), Number(t && t.diasPagamento) || 0,
+      !!(t && t.wesend), !!(t && t.wesend && t.anexarNex)].join("\u0001");
   },
 
   // Lista de e-mails válidos, sem repetição, a partir de texto separado por vírgula, ponto e vírgula ou espaço.
@@ -405,11 +406,14 @@ const CentralEmailApp = {
     if (!Number.isFinite(tag) || !Number.isFinite(alvo)) return [];
     const reenviar = this.tagReenviar();
     const hoje41 = tag === reenviar && this.excecao41Hoje();
+    // Prazo que caiu em sábado, domingo ou feriado vai no próximo dia útil (segunda pega N, N+1 e N+2).
+    const J = window.CentralEmailJanela;
+    const folga = J ? J.folgaHoje(t) : 0;
     return lista.filter((c) => {
       if (typeof window.getFilaQueueGroup !== "function") return false;
       if (Number(window.getFilaQueueGroup(c)) !== tag) return false;
       const dias = this.diasAtraso(c, tag);
-      if (aPartir ? !(dias >= alvo) : !(dias === alvo || (hoje41 && dias === 41))) return false;
+      if (aPartir ? !(dias >= alvo) : !((dias >= alvo && dias <= alvo + folga) || (hoje41 && dias === 41))) return false;
       // Tag "com pagamento": só depois de N dias do último pagamento (03/12/2026).
       const espera = Number(t.diasPagamento);
       if (espera > 0 && this.ehTagComPagto(tag)) {
@@ -471,9 +475,165 @@ const CentralEmailApp = {
         // ficam no "extra" do banco e precisam voltar ao recarregar a página.
         layout: String((t && t.layout) || "").trim(),
         layoutTextos: this.textosValidos(t && t.layoutTextos),
-        diasPagamento: Math.min(30, Math.max(0, Math.round(Number(t && t.diasPagamento) || 0)))
+        diasPagamento: Math.min(30, Math.max(0, Math.round(Number(t && t.diasPagamento) || 0))),
+        // Janela de envio (dias úteis e horário) e canal WeSend com a NEX anexa: também no "extra".
+        janela: window.CentralEmailJanela ? CentralEmailJanela.janelaDe(t) : { ativa: true, de: "08:00", ate: "18:00" },
+        wesend: !!(t && t.wesend),
+        anexarNex: !!(t && t.wesend && t.anexarNex)
       };
     }).filter((t) => t.id && t.nome);
+  },
+
+  /* ---------- editor: lateral de variáveis, janela de envio e WeSend ---------- */
+  varsOcultas() {
+    try { return localStorage.getItem("crm_cem_vars_off") === "1"; } catch (e) { return false; }
+  },
+
+  alternarVars() {
+    const ed = document.getElementById("cem-editor");
+    if (!ed) return;
+    const off = !ed.classList.contains("vars-off");
+    ed.classList.toggle("vars-off", off);
+    try { localStorage.setItem("crm_cem_vars_off", off ? "1" : "0"); } catch (e) {}
+  },
+
+  janelaDoForm() {
+    const ativa = !!(document.getElementById("cem-janela") || {}).checked;
+    const hora = (id, padrao) => { const v = String((document.getElementById(id) || {}).value || ""); return /^\d{2}:\d{2}$/.test(v) ? v : padrao; };
+    return { ativa, de: hora("cem-janela-de", "08:00"), ate: hora("cem-janela-ate", "18:00") };
+  },
+
+  trocarJanela() {
+    const on = !!(document.getElementById("cem-janela") || {}).checked;
+    const h = document.getElementById("cem-janela-horas");
+    if (h) h.hidden = !on;
+  },
+
+  trocarWesend() {
+    const on = !!(document.getElementById("cem-wesend") || {}).checked;
+    const w = document.getElementById("cem-nex-wrap");
+    if (w) w.hidden = !on;
+    if (on) this.conferirWesend();
+    this.atualizarPreview();
+  },
+
+  // Mostra no editor se a WeSend está configurada na Vercel (login e códigos), sem expor nada sensível.
+  async conferirWesend(mostrarTudo) {
+    const el = document.getElementById("cem-wesend-status");
+    if (el) el.textContent = "Conferindo a WeSend…";
+    let j = null;
+    try {
+      const r = await this.chamarApi({ wesend: "testar" });
+      j = r.body;
+      if (!r.ok) throw new Error((j && j.error) || ("HTTP " + r.status));
+    } catch (e) {
+      if (el) el.innerHTML = `<span style="color:#b91c1c;">WeSend: ${this.esc((e && e.message) || e)}</span>`;
+      return null;
+    }
+    if (el) {
+      el.innerHTML = j.pronto
+        ? `<span style="color:#15803d;">WeSend conectada${j.remetente ? " · remetente " + this.esc(j.remetente) : ""}.</span>`
+        : `<span style="color:#b45309;">${this.esc(j.falta || "WeSend ainda não está pronta.")}</span>`;
+    }
+    if (mostrarTudo) {
+      const linhas = ["Login: " + (j.login ? "OK" : "falhou"), "Código do cliente: " + (j.codigoCliente || "não encontrado"),
+        "Código do serviço: " + (j.codigoServico || "não encontrado")];
+      if (j.usuario) linhas.push("", "O que a CTD devolveu no login:", JSON.stringify(j.usuario, null, 2).slice(0, 1500));
+      if (j.falta) linhas.push("", j.falta);
+      const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+      avisar(linhas.join("\n"));
+    }
+    return j;
+  },
+
+  /* ---------- NEX anexa (templates WeSend com "Anexar a notificação extrajudicial") ----------
+     Gera a mesma NEX da Central de Notificações (HTML → PDF) e devolve em base64 para ir no item do envio.
+     Respeita as travas da NEX: sub judice e NEX válida nos últimos 90 dias ficam de fora. */
+  async prepararNex(c) {
+    const cid = String(c.customerId || "");
+    const sid = String(c.saleId || "");
+    try {
+      if (typeof window.generateSingleNEXHtml !== "function" || typeof window.nexHtmlToPdfFile !== "function") {
+        return { erro: "Gerador da NEX indisponível. Abra a Central de Notificações uma vez e tente de novo." };
+      }
+      if (typeof window.nexClienteSubJudice === "function" && window.nexClienteSubJudice(cid, sid)) return { erro: "Cliente sub judice: não recebe NEX." };
+      const existentes = typeof window.loadNexHistory === "function" ? (await window.loadNexHistory(cid, sid)) || [] : [];
+      const bloqueio = typeof window.nexValidInLast90Days === "function" ? window.nexValidInLast90Days(existentes) : null;
+      if (bloqueio) return { erro: "Já tem NEX válida nos últimos 90 dias." };
+      const html = await window.generateSingleNEXHtml(cid, sid, "nex");
+      if (!html) return { erro: "A NEX não foi gerada." };
+      const arq = await window.nexHtmlToPdfFile(html, "Notificação extrajudicial " + sid + ".pdf");
+      const b64 = await new Promise((ok, falha) => {
+        const fr = new FileReader();
+        fr.onload = () => ok(String(fr.result || "").split(",")[1] || "");
+        fr.onerror = () => falha(fr.error);
+        fr.readAsDataURL(arq);
+      });
+      return { b64, html, existentes };
+    } catch (e) {
+      return { erro: "NEX não gerada: " + String((e && e.message) || e).slice(0, 160) };
+    }
+  },
+
+  // Depois do envio pela WeSend: a NEX entra no histórico do cliente (nex_letters) e na ocorrência travada (canal NEX).
+  async registrarNex(c, nex, envioId) {
+    if (!nex || !nex.html || typeof window.saveNexHistory !== "function") return;
+    const cid = String(c.customerId || "");
+    const sid = String(c.saleId || "");
+    try {
+      const agora = new Date();
+      const rec = {
+        id: "nex_" + Date.now() + "_" + sid,
+        date: typeof window.nexParseIso === "function" ? window.nexParseIso(agora.toISOString()) : agora.toISOString().slice(0, 10),
+        createdAt: agora.toISOString(),
+        author: typeof window.nexCurrentUserName === "function" ? window.nexCurrentUserName() : "Central de e-mail",
+        letterType: "Notificação Extrajudicial",
+        tracking: "",
+        status: "",
+        canal: "E-mail WeSend",
+        centralEmailEnvioId: String(envioId || ""),
+        html: nex.html,
+        titulo: sid,
+        customerId: cid,
+        zeroPaid: typeof window.nexClientIsZeroPaid === "function" ? window.nexClientIsZeroPaid(cid, sid) : false
+      };
+      if (typeof window.nexStampLetterMeta === "function") window.nexStampLetterMeta(rec, cid, sid);
+      await window.saveNexHistory(cid, sid, (nex.existentes || []).concat(rec));
+      if (typeof window.syncNexOccurrenceNote === "function") window.syncNexOccurrenceNote(cid, rec);
+    } catch (e) {
+      console.warn("[Central e-mail] histórico da NEX", e);
+    }
+  },
+
+  // Monta os itens de um lote; para template com NEX anexa, gera o PDF de cada cliente (aviso na barra de progresso).
+  async itensComNex(pares, aoGerar) {
+    const itens = [];
+    const nexDe = {};
+    for (let i = 0; i < pares.length; i++) {
+      const [t, c] = pares[i];
+      const ctx = this.contextoCliente(c);
+      delete ctx.titulo;
+      const it = { templateId: t.id, customerId: String(c.customerId), titulo: String(c.saleId), ctx, parcelas: this.parcelasDe(c), operador: String(c.assignedOperator || "") };
+      if (t.wesend && t.anexarNex) {
+        if (aoGerar) aoGerar(i, pares.length);
+        const nex = await this.prepararNex(c);
+        if (nex.b64) { it.nexPdf = nex.b64; nexDe[t.id + "|" + it.customerId + "|" + it.titulo] = { c, nex }; }
+        else it.nexErro = nex.erro;
+      }
+      itens.push(it);
+    }
+    return { itens, nexDe };
+  },
+
+  // POST autenticado em /api/central-email-enviar. Devolve { ok, status, body }.
+  async chamarApi(corpo) {
+    const auth = window.MouraAuth;
+    const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["X-Integra-Token"] = token;
+    const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify(corpo) });
+    const body = await res.json().catch(() => null);
+    return { ok: res.ok, status: res.status, body };
   },
 
   /** Só pares texto original → texto novo (strings), como o "Editar textos" grava. */
@@ -902,10 +1062,55 @@ const CentralEmailApp = {
       ${linha("Confirmação de leitura", this.esc(s.leitura.txt))}
       ${linha("Abertura (rastreio)", this.esc(s.abertura.txt) + (e.ultimaAbertura && Number(e.aberturas) > 1 ? " · última " + this.esc(this.dataHora(e.ultimaAbertura)) : ""))}
       ${linha("Extrato anexado", e.extrato ? "Sim" : "Não")}
+      ${e.canal === "wesend" ? linha("Canal", "WeSend (carimbo do tempo no envio, na entrega e na abertura)" + (e.wesendErro ? " · <span style=\"color:#b91c1c;\">" + this.esc(e.wesendErro) + "</span>" : "")) : ""}
+      ${e.nex ? linha("Notificação extrajudicial", "Anexada em PDF") : ""}
       ${e.respostaEm ? linha("Resposta do cliente", "<strong>" + this.esc(this.dataHora(e.respostaUltimaEm || e.respostaEm)) + "</strong>"
         + (Number(e.respostas) > 1 ? " · " + this.esc(e.respostas) + " respostas" : "") + (e.respostaDe ? " · de " + this.esc(e.respostaDe) : "")
         + "<br><span style=\"white-space:pre-wrap;\">" + this.esc(e.respostaTexto || "") + "</span>") : ""}
     </table>`;
+  },
+
+  // Laudo da WeSend (zip com os carimbos) do envio.
+  async baixarLaudo(id, btn) {
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    const antes = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Baixando…"; }
+    try {
+      const r = await this.chamarApi({ laudo: String(id) });
+      if (!r.ok || !r.body || !r.body.base64) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+      const bin = atob(r.body.base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: r.body.tipo || "application/zip" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = r.body.nome || "laudo-wesend.zip";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) {
+      avisar("Não foi possível baixar o laudo: " + ((e && e.message) || e));
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = antes; if (window.lucide && lucide.createIcons) lucide.createIcons(); }
+    }
+  },
+
+  // Prévia: abre a NEX que seria anexada para o cliente escolhido.
+  async verNexPrevia() {
+    const dp = this.dadosPrevia();
+    const c = dp && dp.cliente;
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    if (!c || typeof window.generateSingleNEXHtml !== "function") return avisar("Escolha um cliente da prévia para ver a NEX.");
+    try {
+      const html = await window.generateSingleNEXHtml(String(c.customerId), String(c.saleId), "nex");
+      const w = window.open("", "_blank");
+      if (!w) return avisar("O navegador bloqueou a janela da NEX.");
+      w.document.write("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>NEX " + this.esc(c.saleId) + "</title></head><body style=\"max-width:794px;margin:20px auto;padding:40px 48px;font-family:Arial,sans-serif;\">" + html + "</body></html>");
+      w.document.close();
+    } catch (e) {
+      avisar("Não foi possível gerar a NEX: " + ((e && e.message) || e));
+    }
   },
 
   verEnvio(id) {
@@ -917,7 +1122,7 @@ const CentralEmailApp = {
     pop.className = "cem-modal";
     pop.innerHTML = `<div class="cem-card" role="dialog" aria-labelledby="cem-titulo">
       <div class="cem-head"><h3 id="cem-titulo">E-mail enviado</h3>
-        <div style="display:flex;gap:8px;"><button type="button" class="btn btn-excel" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down"></i> PDF</button>
+        <div style="display:flex;gap:8px;">${e.canal === "wesend" ? `<button type="button" class="btn btn-outline" title="Laudo da WeSend com os carimbos do tempo (envio, entrega e abertura)" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="stamp"></i> Laudo WeSend</button>` : ""}<button type="button" class="btn btn-excel" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down"></i> PDF</button>
         <button type="button" class="btn btn-fechar" onclick="CentralEmailApp.fecharModal()">Fechar</button></div></div>
       <div class="cem-body">${this.resumoEnvioHtml(e)}
         <div class="cem-previa"><p style="margin:0 0 8px;"><strong>Assunto:</strong> ${this.esc(e.assunto || "—")}</p>
@@ -1023,7 +1228,7 @@ const CentralEmailApp = {
     const linhas = this.state.templates.map((t) => `<tr class="${t.status === "aprovado" && !t.ativo ? "cem-desligada" : ""}">
       <td title="${this.esc(t.nome)}" class="cem-quebra"><strong class="cem-nome">${this.esc(t.nome)}</strong>${t.criadoPorNome ? `<small class="cem-cc cem-criado">Criado por ${this.esc(t.criadoPorNome)}</small>` : ""}</td>
       <td class="cem-quebra"><div class="cem-quando"><span class="cem-dias">${this.esc(t.diasVencido)} ${Number(t.diasVencido) === 1 ? "dia" : "dias"}</span><span class="cem-quando-txt">após vencer</span></div>
-        <div class="cem-tag" title="${this.esc(this.rotuloTag(t.tag))}">${this.esc(this.rotuloTag(t.tag))}</div>${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}</td>
+        <div class="cem-tag" title="${this.esc(this.rotuloTag(t.tag))}">${this.esc(this.rotuloTag(t.tag))}</div>${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}${t.wesend ? `<span class="cem-chip-wesend" title="Sai pela WeSend com carimbo do tempo">WeSend</span>` : ""}${t.anexarNex ? `<span class="cem-chip-wesend nex" title="Leva a notificação extrajudicial em PDF">NEX anexa</span>` : ""}</td>
       <td class="cem-para">${dest("Para", t.destino === "fixo" ? (t.para || "—") : "E-mails do contrato")}${t.cc ? dest("Cópia", t.cc) : ""}${dest("De", this.rotuloCaixa(t.remetente))}</td>
       <td class="is-center cem-regua">${aprovacao(t)}</td>
       <td class="is-center cem-regua">${regua(t)}</td>
@@ -1061,7 +1266,7 @@ const CentralEmailApp = {
       </tr>`).join("");
       return `<section class="cem-bloco">
         <h4>${this.esc(t.nome)}</h4>
-        <p>${this.esc(this.rotuloTag(t.tag))} · ${this.esc(t.diasVencido)} dia(s) depois de vencido · ${gente.length} cliente(s) na fila${enviados ? ` · <a href="#" class="cem-link-acomp" onclick="event.preventDefault(); CentralEmailApp.verEnviadosHoje('${this.esc(t.id)}')">${enviados} já enviado(s) hoje: ver no Acompanhamento</a>` : ""}${t.cc ? " · Cópia: " + this.esc(t.cc) : ""}</p>
+        <p>${this.esc(this.rotuloTag(t.tag))} · ${this.esc(t.diasVencido)} dia(s) depois de vencido · ${gente.length} cliente(s) na fila${enviados ? ` · <a href="#" class="cem-link-acomp" onclick="event.preventDefault(); CentralEmailApp.verEnviadosHoje('${this.esc(t.id)}')">${enviados} já enviado(s) hoje: ver no Acompanhamento</a>` : ""}${t.cc ? " · Cópia: " + this.esc(t.cc) : ""}${t.wesend ? " · <strong>WeSend</strong>" + (t.anexarNex ? " com NEX anexa" : "") : ""}${(() => { const J = window.CentralEmailJanela; if (!J) return ""; const p = J.podeEnviar(t); const f = J.folgaHoje(t); return (p.ok ? "" : ` · <span style="color:#b45309;font-weight:700;">Aguardando a janela de envio (${this.esc(J.texto(t))})</span>`) + (f ? ` · inclui ${t.diasVencido} a ${Number(t.diasVencido) + f} dias (prazo que caiu em dia não útil)` : ""); })()}</p>
         <div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela">
           <colgroup><col style="width:28%"><col style="width:110px"><col><col style="width:120px"><col style="width:70px"></colgroup>
           <thead><tr><th>Cliente</th><th>Unidade</th><th>E-mail</th><th>Envio de hoje</th><th class="is-right">Ações</th></tr></thead>
@@ -1116,6 +1321,7 @@ const CentralEmailApp = {
     const atual = id ? this.achar(id) : null;
     const podeLigar = !!(atual && atual.status === "aprovado" && this.souAdmin());
     const destino = atual && atual.destino === "fixo" ? "fixo" : "contrato";
+    const janela = window.CentralEmailJanela ? CentralEmailJanela.janelaDe(atual) : { ativa: true, de: "08:00", ate: "18:00" };
     this.fecharModal();
     this.iaReset();
     const tags = this.tags().map((t) => `<option value="${t.id}"${atual && Number(atual.tag) === t.id ? " selected" : ""}>${this.esc(t.label)}</option>`).join("");
@@ -1143,8 +1349,8 @@ const CentralEmailApp = {
         <button type="button" class="btn btn-fechar" onclick="CentralEmailApp.fecharModal()">Fechar</button>
       </div>
       <div class="cem-body cem2">
-        <div class="cem-editor">
-          <div class="cem-escrever">
+        <div class="cem-editor${this.varsOcultas() ? " vars-off" : ""}" id="cem-editor">
+          <div class="cem-escrever cem-config">
             <section class="cem2-bloco">
               <h4 class="cem2-tit"><span>1</span> Identificação</h4>
               <div class="cem2-grade">
@@ -1168,7 +1374,11 @@ const CentralEmailApp = {
                   </label>
                 </div>
               </div>
-              <p class="cem2-nota">O envio registra a ocorrência na ficha do cliente com a data de retorno; até lá ele não entra na fila nova da Agenda.</p>
+              <div class="cem2-janela" title="Prazo que cair em sábado, domingo ou feriado vai no próximo dia útil.">
+                <label class="cem-radio"><input type="checkbox" id="cem-janela"${janela.ativa ? " checked" : ""} onchange="CentralEmailApp.trocarJanela()"> Enviar só em dias úteis</label>
+                <span class="cem2-janela-horas" id="cem-janela-horas"${janela.ativa ? "" : " hidden"}>das <input id="cem-janela-de" class="cem-campo" type="time" value="${this.esc(janela.de)}"> às <input id="cem-janela-ate" class="cem-campo" type="time" value="${this.esc(janela.ate)}"></span>
+              </div>
+              <p class="cem2-nota">Prazo que cai em sábado, domingo ou feriado vai no próximo dia útil. O envio registra a ocorrência na ficha do cliente com a data de retorno; até lá ele não entra na fila nova da Agenda.</p>
             </section>
             <section class="cem2-bloco">
               <h4 class="cem2-tit"><span>3</span> Para quem</h4>
@@ -1184,7 +1394,19 @@ const CentralEmailApp = {
               <label class="cem-radio" style="margin-top:8px;" title="Clientes cujo operador na fila é da cobrança terceirizada não recebem este e-mail.">
                 <input type="checkbox" id="cem-sem-terc"${atual && atual.semTerceirizada ? " checked" : ""}> Não enviar para clientes da carteira da terceirizada
               </label>
+              <div class="cem2-wesend">
+                <label class="cem-radio" title="O e-mail sai pela WeSend (CTD Digital), com carimbo do tempo no envio, na entrega e na abertura. Desmarcado, sai pelo Integra (Microsoft 365).">
+                  <input type="checkbox" id="cem-wesend"${atual && atual.wesend ? " checked" : ""} onchange="CentralEmailApp.trocarWesend()"> Enviar pela WeSend (com carimbo do tempo)
+                </label>
+                <label class="cem-radio" id="cem-nex-wrap"${atual && atual.wesend ? "" : " hidden"} title="Gera a notificação extrajudicial do cliente (a mesma da Central de Notificações) e anexa em PDF. A NEX entra no histórico do cliente.">
+                  <input type="checkbox" id="cem-nex"${atual && atual.anexarNex ? " checked" : ""} onchange="CentralEmailApp.atualizarPreview()"> Anexar a notificação extrajudicial (NEX) em PDF
+                </label>
+                <span class="cem2-nota" id="cem-wesend-status"></span>
+                ${this.souAdmin() ? `<button type="button" class="btn btn-outline" style="height:30px;align-self:flex-start;font-size:0.76rem;" onclick="CentralEmailApp.conferirWesend(true)"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão WeSend</button>` : ""}
+              </div>
             </section>
+          </div>
+          <div class="cem-escrever cem-texto">
             <section class="cem2-bloco">
               <div class="cem2-tit-linha">
                 <h4 class="cem2-tit"><span>4</span> Texto</h4>
@@ -1227,8 +1449,8 @@ const CentralEmailApp = {
               <div id="cem-ia" class="cem2-sug" hidden></div>
             </section>
           </div>
-          <aside class="cem-vars-lado">
-            <h4>Variáveis</h4>
+          <aside class="cem-vars-lado" id="cem-vars-lado">
+            <button type="button" class="cem-vars-toggle" onclick="CentralEmailApp.alternarVars()" title="Mostrar ou ocultar as variáveis"><i data-lucide="panel-right-close" style="width:15px;height:15px;"></i><span>Variáveis</span></button>
             <p class="cem2-nota">Clique para inserir no texto, arraste até ele ou use <i data-lucide="copy" style="width:11px;height:11px;vertical-align:-1px;"></i> para copiar e colar onde quiser.</p>
             ${botoes}
             <section class="cem-var-grupo">
@@ -1242,6 +1464,7 @@ const CentralEmailApp = {
     </div>`;
     document.body.appendChild(pop);
     if (window.lucide && lucide.createIcons) lucide.createIcons();
+    if (atual && atual.wesend) this.conferirWesend();
     const chave = document.getElementById("cem-ativo");
     if (chave) chave.addEventListener("change", () => {
       const txt = chave.parentElement && chave.parentElement.querySelector(".moura-switch-text");
@@ -1706,7 +1929,11 @@ const CentralEmailApp = {
       ? `<div class="cem2-sug-cru">${this.esc(s.texto)}</div>`
       : this.htmlEmail(s.texto, dp.ctx, dp.parcelas);
     const sugerido = S.tomSugerido ? S.tomSugerido(this.ia.tag) : "";
-    return `<div class="cem2-tons" role="tablist">${S.TONS.map((t) => `<button type="button" class="cem2-tom${t.id === tom ? " is-on" : ""}"${t.id === sugerido ? ' title="Tom sugerido para esta tag"' : ""} onclick="CentralEmailApp.iaTom('${t.id}')">${this.esc(t.nome)}${t.id === sugerido ? ' <span class="cem2-tom-sug">sugerido</span>' : ""}</button>`).join("")}</div>
+    const botaoTom = (t) => `<button type="button" class="cem2-tom${t.id === tom ? " is-on" : ""}" title="${this.esc(t.dica || (t.id === sugerido ? "Tom sugerido para esta tag" : t.nome))}" onclick="CentralEmailApp.iaTom('${t.id}')">${this.esc(t.nome)}${t.id === sugerido ? ' <span class="cem2-tom-sug">sugerido</span>' : ""}</button>`;
+    // Tons gerais numa linha; os 10 jurídicos (notificação, mora, NEX…) em outra, com o rótulo do grupo.
+    const juridicos = S.TONS.filter((t) => t.grupo === "juridico");
+    return `<div class="cem2-tons" role="tablist">${S.TONS.filter((t) => t.grupo !== "juridico").map(botaoTom).join("")}</div>
+      ${juridicos.length ? `<div class="cem2-tons cem2-tons-jur" role="tablist"><span class="cem2-tons-rot">Jurídicos</span>${juridicos.map(botaoTom).join("")}</div>` : ""}
       <div class="cem2-sug-card">
         <div class="cem2-sug-topo">
           <span class="cem2-sug-tag">Tag: ${this.esc(this.rotuloTag(Number(this.ia.tag)))}</span>
@@ -1827,7 +2054,10 @@ const CentralEmailApp = {
     const anexo = /\{\{extrato\}\}/.test(String((corpo && corpo.value) || "") + String((assunto && assunto.value) || ""));
     const modelo = this.pintarFormato();
     const textoHtml = this.htmlEmail(corpo && corpo.value, dp.ctx, dp.parcelas);
-    const rodapeAnexo = anexo ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(dp.ctx.titulo)}.pdf (anexado no envio)</span>` : "";
+    const comNex = !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked;
+    const rodapeAnexo = (anexo ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(dp.ctx.titulo)}.pdf (anexado no envio)</span>` : "")
+      + (comNex ? `<br>${anexo ? "" : "<br>"}<span style="color:#c2410c;font-weight:700;">📎 Notificação extrajudicial ${this.esc(dp.ctx.titulo)}.pdf (gerada e anexada no envio pela WeSend)</span>`
+        + (dp.cliente ? ` <button type="button" class="btn btn-outline" style="height:28px;padding:0 10px;font-size:0.74rem;" onclick="CentralEmailApp.verNexPrevia()">Ver NEX</button>` : "") : "");
     if (!modelo) {
       previa.classList.remove("is-html");
       previa.innerHTML = (titulo ? `<strong>Título:</strong> ${this.esc(titulo)}<br><br>` : "") + textoHtml + rodapeAnexo;
@@ -1910,8 +2140,15 @@ const CentralEmailApp = {
       ativo: false,
       aprovadoEm: "",
       avisoCriador: false,
-      semTerceirizada: !!(document.getElementById("cem-sem-terc") || {}).checked
+      semTerceirizada: !!(document.getElementById("cem-sem-terc") || {}).checked,
+      janela: this.janelaDoForm(),
+      wesend: !!(document.getElementById("cem-wesend") || {}).checked,
+      anexarNex: !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked
     };
+    if (item.janela.ativa && item.janela.de >= item.janela.ate) {
+      this.aviso("O horário de início do envio precisa ser antes do horário final.");
+      return;
+    }
     if (anterior && this.assinatura(anterior) === this.assinatura(item)) {
       item.status = anterior.status || "pendente";
       item.ativo = item.status === "aprovado" && !!anterior.ativo;
@@ -2126,7 +2363,9 @@ const CentralEmailApp = {
     try {
       if (!this.state.pronto) await this.carregar();
       await this.sincronizarTags();
-      const ligados = this.state.templates.filter((t) => t.status === "aprovado" && t.ativo);
+      // Janela de envio do template (padrão: dias úteis, 8h às 18h). Fora dela, a régua espera.
+      const J = window.CentralEmailJanela;
+      const ligados = this.state.templates.filter((t) => t.status === "aprovado" && t.ativo && (!J || J.podeEnviar(t).ok));
       if (!ligados.length) return;
       const feitos = await this.lerEnviosDoDia();
       const itens = [];
@@ -2142,25 +2381,30 @@ const CentralEmailApp = {
       // {{ultimo_pagamento}} com a data real também para quem pagou há mais de 30 dias (só templates que usam a variável).
       const usaUltPag = (t) => /\{\{ultimo_pagamento\}\}/.test(String(t.corpo || "") + String(t.assunto || ""));
       try { await this.garantirUltimoPagamento(pares.filter((p) => usaUltPag(p[0])).map((p) => p[1])); } catch (e) {}
-      pares.forEach(([t, c]) => {
-        const ctx = this.contextoCliente(c);
-        delete ctx.titulo;
-        // operador: dono da carteira do título; a ocorrência do envio fica na agenda dele com a data de retorno.
-        itens.push({ templateId: t.id, customerId: String(c.customerId), titulo: String(c.saleId), ctx, parcelas: this.parcelasDe(c), operador: String(c.assignedOperator || "") });
-      });
+      // operador: dono da carteira do título; a ocorrência do envio fica na agenda dele com a data de retorno.
+      // Template WeSend com NEX anexa: o PDF da notificação de cada cliente é gerado aqui.
       try { localStorage.setItem(chave, String(Date.now())); } catch (e) {}
+      const montados = await this.itensComNex(pares);
+      montados.itens.forEach((x) => itens.push(x));
+      const nexDe = montados.nexDe;
+      // Com PDF da NEX o pedido fica grande: lotes de 2.
+      const lote = itens.some((x) => x.nexPdf) ? 2 : 8;
       let mudouTag = false;
       let enviou41 = false;
       const auth = window.MouraAuth;
       const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
       const headers = { "Content-Type": "application/json" };
       if (token) headers["X-Integra-Token"] = token;
-      for (let i = 0; i < itens.length; i += 8) {
+      for (let i = 0; i < itens.length; i += lote) {
         try {
-          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + 8) }) });
+          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + lote) }) });
           if (res.status === 503) break;
           const body = await res.json().catch(() => null);
           const resultados = (body && body.resultados) || [];
+          for (const r of resultados) {
+            const n = r && r.status === "enviado" && r.nex ? nexDe[r.templateId + "|" + r.customerId + "|" + r.titulo] : null;
+            if (n) await this.registrarNex(n.c, n.nex, r.envioId);
+          }
           for (const r of resultados) {
             if (!r || (r.status !== "enviado" && r.status !== "ja-enviado") || !this.templateEhReenviar(r.templateId)) continue;
             await this.marcarAlterarSubjudice(r.customerId, r.titulo);
@@ -2229,28 +2473,27 @@ const CentralEmailApp = {
     try {
       const usaUltPag = /\{\{ultimo_pagamento\}\}/.test(String(t.corpo || "") + String(t.assunto || ""));
       if (usaUltPag) { try { await this.garantirUltimoPagamento(pares.map((p) => p[1])); } catch (e) {} }
-      const itens = pares.map(([tp, c]) => {
-        const ctx = this.contextoCliente(c);
-        delete ctx.titulo;
-        return { templateId: tp.id, customerId: String(c.customerId), titulo: String(c.saleId), ctx, parcelas: this.parcelasDe(c), operador: String(c.assignedOperator || "") };
-      });
+      const { itens, nexDe } = await this.itensComNex(pares, (i, n) => this.progresso("atualizar", { feitos: 0, total: n, sub: "Gerando a notificação extrajudicial " + (i + 1) + " de " + n + "…", cont }));
+      const lote = itens.some((x) => x.nexPdf) ? 2 : 8;
       const auth = window.MouraAuth;
       const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
       const headers = { "Content-Type": "application/json" };
       if (token) headers["X-Integra-Token"] = token;
       let mudouTag = false;
-      for (let i = 0; i < itens.length; i += 8) {
-        this.progresso("atualizar", { feitos: i, total: itens.length, sub: "Enviando " + Math.min(i + 8, itens.length) + " de " + itens.length + "… não feche esta tela.", cont });
+      for (let i = 0; i < itens.length; i += lote) {
+        this.progresso("atualizar", { feitos: i, total: itens.length, sub: "Enviando " + Math.min(i + lote, itens.length) + " de " + itens.length + "… não feche esta tela.", cont });
         try {
-          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + 8), forcar: true, reenviar: !!soCliente }) });
+          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + lote), forcar: true, reenviar: !!soCliente }) });
           const body = await res.json().catch(() => null);
           if (!res.ok) {
-            cont.erro += itens.slice(i, i + 8).length;
+            cont.erro += itens.slice(i, i + lote).length;
             cont.erros.push((body && body.error) || ("HTTP " + res.status));
             if (res.status === 503) break;
             continue;
           }
           for (const r of (body && body.resultados) || []) {
+            const n = r.status === "enviado" && r.nex ? nexDe[r.templateId + "|" + r.customerId + "|" + r.titulo] : null;
+            if (n) await this.registrarNex(n.c, n.nex, r.envioId);
             if (r.status === "enviado") cont.enviado++;
             else if (r.status === "ja-enviado" || r.status === "enviado-antes") cont.ja++;
             else { cont.erro++; if (r.erro || r.error) cont.erros.push(r.erro || r.error); }
@@ -2260,10 +2503,10 @@ const CentralEmailApp = {
             }
           }
         } catch (e) {
-          cont.erro += itens.slice(i, i + 8).length;
+          cont.erro += itens.slice(i, i + lote).length;
           cont.erros.push((e && e.message) || String(e));
         }
-        this.progresso("atualizar", { feitos: Math.min(i + 8, itens.length), total: itens.length, cont });
+        this.progresso("atualizar", { feitos: Math.min(i + lote, itens.length), total: itens.length, cont });
       }
       this.progresso("atualizar", { feitos: itens.length, total: itens.length, sub: "Atualizando o acompanhamento…", cont });
       await this.lerEnviosDoDia();

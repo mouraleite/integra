@@ -252,5 +252,35 @@ module.exports = async function handler(req, res) {
       resumo[c.tipo]++;
     }
   }
+
+  // WeSend: entrega, abertura e devolução vêm da própria CTD (com carimbo do tempo), pelo id do envio.
+  // Só os que ainda não têm situação final (aberto ou não entregue) e no máximo 150 por rodada.
+  const daWesend = envios.filter((x) => !x._ra && x.canal === "wesend" && !x.primeiraAbertura && !x.naoEntregueEm).slice(0, 150);
+  if (daWesend.length) {
+    const wesend = require("../../lib/wesend");
+    resumo.wesend = 0;
+    for (const x of daWesend) {
+      try {
+        const s = wesend.resumirEventos(await wesend.situacao(x.id, x.ultimoLogId || 0));
+        const campos = {};
+        if (s.wesendEmailId && !x.wesendEmailId) campos.wesendEmailId = s.wesendEmailId;
+        if (s.ultimoLogId && s.ultimoLogId > (Number(x.ultimoLogId) || 0)) campos.ultimoLogId = s.ultimoLogId;
+        if (s.entregaEm && !x.entregaEm) { campos.entregaEm = s.entregaEm; campos.entregaTipo = "entregue"; }
+        if (s.primeiraAbertura && !x.primeiraAbertura) campos.primeiraAbertura = s.primeiraAbertura;
+        if (s.naoEntregueEm && !x.naoEntregueEm) { campos.naoEntregueEm = s.naoEntregueEm; campos.naoEntregueMotivo = s.motivo; }
+        if (s.erro && !x.wesendErro) campos.wesendErro = s.erro;
+        if (s.eventos.length) campos.carimbos = (Array.isArray(x.carimbos) ? x.carimbos : []).concat(s.eventos).slice(-40);
+        if (Object.keys(campos).length) {
+          await gravarCampos("central_email_envios/" + x.id, campos);
+          resumo.wesend++;
+          if (campos.entregaEm) resumo.entregue++;
+          if (campos.naoEntregueEm) resumo.nao_entregue++;
+        }
+      } catch (e) {
+        erros.push("WeSend: " + String((e && e.message) || e).slice(0, 200));
+        if (/401|login|configurada/i.test(String(e && e.message))) break;
+      }
+    }
+  }
   return responder(res, 200, { ok: !erros.length, dias, resumo, erros });
 };

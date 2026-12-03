@@ -12818,6 +12818,35 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem2-tom-sug { font-size: 0.6rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 6px; border-radius: 999px; background: #e7f6ee; color: #105436; }
 .cem2-tom.is-on .cem2-tom-sug { background: rgba(255, 255, 255, 0.2); color: #fff; }
 @media (max-width: 1100px) { .cem2 .cem-editor { grid-template-columns: 1fr; } .cem2 .cem-vars-lado { position: static; max-height: none; } .cem2-vars { grid-template-columns: 1fr 1fr; } }
+/* 03/12/2026: template em tela cheia, 3 colunas — configuração (1 a 3) | texto e prévia | variáveis (recolhível). */
+.cem-card:has(.cem2) { width: 99vw; max-width: none; height: 97vh; max-height: 97vh; display: flex; flex-direction: column; overflow: hidden; }
+.cem-card:has(.cem2) > .cem-body { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.cem2 .cem-editor { grid-template-columns: 400px minmax(0, 1fr) 280px; height: 100%; gap: 14px; transition: grid-template-columns 0.18s; }
+.cem2 .cem-editor.vars-off { grid-template-columns: 400px minmax(0, 1fr) 46px; }
+.cem2 .cem-config, .cem2 .cem-texto { height: 100%; overflow: auto; padding-right: 4px; }
+.cem2 .cem-config .cem2-grade, .cem2 .cem-config .cem2-grade.cem2-g3 { grid-template-columns: 1fr 1fr; }
+.cem2 .cem-config .cem-ativo { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 10px; }
+.cem2 .cem-texto .cem2-bloco { min-height: 100%; box-sizing: border-box; }
+.cem2 .cem-texto .cem-previa { max-height: none; }
+.cem2 .cem-vars-lado { position: static; height: 100%; max-height: none; box-sizing: border-box; overflow: auto; gap: 10px; }
+.cem-vars-toggle { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border: 1px solid #c9e8d6; border-radius: 8px; background: #fff; color: #105436; font-size: 0.82rem; font-weight: 800; cursor: pointer; }
+.cem-vars-toggle:hover { background: #f0fdf4; }
+.cem2 .vars-off .cem-vars-lado { padding: 8px 6px; overflow: hidden; }
+.cem2 .vars-off .cem-vars-lado > :not(.cem-vars-toggle) { display: none; }
+.cem2 .vars-off .cem-vars-toggle { flex-direction: column; height: auto; padding: 8px 0; justify-content: flex-start; }
+.cem2 .vars-off .cem-vars-toggle span { writing-mode: vertical-rl; transform: rotate(180deg); }
+.cem2 .vars-off .cem-vars-toggle svg { transform: scaleX(-1); }
+.cem2-janela { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.cem2-janela-horas { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; color: #475569; }
+.cem2-janela-horas[hidden] { display: none; }
+.cem2 .cem2-janela-horas .cem-campo { width: 96px; height: 34px; }
+.cem2-wesend { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding: 8px 10px; border: 1px dashed #c9e8d6; border-radius: 10px; background: #f8fcfa; }
+.cem2-wesend .cem-radio[hidden] { display: none; }
+.cem2-wesend .cem2-nota { margin: 0; }
+.cem-chip-wesend { display: inline-block; margin-top: 4px; margin-right: 4px; font-size: 0.64rem; font-weight: 800; padding: 1px 8px; border-radius: 999px; background: #e0ecff; color: #1d4ed8; }
+.cem-chip-wesend.nex { background: #fff4ec; color: #c2410c; }
+@media (max-width: 1300px) { .cem2 .cem-editor { grid-template-columns: 340px minmax(0, 1fr) 250px; } .cem2 .cem-editor.vars-off { grid-template-columns: 340px minmax(0, 1fr) 46px; } }
+@media (max-width: 1100px) { .cem-card:has(.cem2) { height: auto; overflow: auto; } .cem-card:has(.cem2) > .cem-body { overflow: visible; } .cem2 .cem-editor, .cem2 .cem-editor.vars-off { grid-template-columns: 1fr; height: auto; } .cem2 .cem-config, .cem2 .cem-texto, .cem2 .cem-vars-lado { height: auto; overflow: visible; } }
 .cem2-foot { align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #e2e8f0; padding-top: 12px; }
 .cem2-foot .cem2-nota { margin: 0; }
 @media (max-width: 900px) { .cem2-grade, .cem2-grade.cem2-g3 { grid-template-columns: 1fr; } }
@@ -13142,3 +13171,7 @@ div.cem-previa { white-space: normal; }
 .cem-env.ok.resp small { color: #d6eadf; }
 /* Fila do dia: link para os envios de hoje no Acompanhamento. */
 .cem-link-acomp { color: #105436; font-weight: 700; text-decoration: underline; }
+/* 03/12/2026: tons jurídicos das sugestões numa linha própria. */
+.cem2-tons-jur { align-items: center; padding-top: 8px; border-top: 1px dashed #e2e8f0; }
+.cem2-tons-rot { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #105436; margin-right: 4px; }
+.cem2-tons-jur .cem2-tom { height: 30px; padding: 0 12px; font-size: 0.74rem; }
