@@ -110,7 +110,9 @@
     if (!comFc) return fol;
     try {
       const bo = baseImposto(fol, "orc"), bf = baseImposto(fol, "fc");
-      const mudou = Object.keys(Object.assign({}, bo, bf)).filter((emp) => { const a = bo[emp] || z(), b = bf[emp] || z(); return a.some((v, i) => Math.abs(v - b[i]) >= 100); });
+      // só empresa que tem forecast lido (alguma linha com valor no forecast); sem forecast não há o que recalcular
+      const comFcEmp = new Set(fol.filter((x) => x.fc.some((v) => v)).map((x) => x.emp));
+      const mudou = Object.keys(Object.assign({}, bo, bf)).filter((emp) => { if (!comFcEmp.has(emp)) return false; const a = bo[emp] || z(), b = bf[emp] || z(); return a.some((v, i) => Math.abs(v - b[i]) >= 100); });
       if (!mudou.length) return fol;
       const por = this.impostosPelaRegra(fol, "fc");
       const planoDe = {};
