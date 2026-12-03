@@ -310,6 +310,20 @@ module.exports = async function handler(req, res) {
   const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, MAX_ITENS) : [];
   if (!itens.length) return responder(res, 400, { error: "Nada para enviar." });
 
+  // Envio forçado (botões "Forçar envio" e "Enviar agora para este cliente"): só administrador, conferido aqui
+  // pelo cadastro do login. Com ele, template aprovado sai mesmo com a régua desligada.
+  let forcado = false;
+  if (corpo.forcar === true) {
+    let ehAdmin = false;
+    try {
+      const { cadastrosAtivos } = require("../../lib/integra-auth");
+      const cad = await cadastrosAtivos(req.integraEmail || "");
+      ehAdmin = Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim() === "ADMINISTRADOR");
+    } catch (e) { ehAdmin = false; }
+    if (!ehAdmin) return responder(res, 403, { error: "Só o administrador pode forçar o envio." });
+    forcado = true;
+  }
+
   let templates;
   try { templates = await lerTemplates(); } catch (e) { return responder(res, 502, { error: "Não consegui ler os templates no banco." }); }
   const { dia, hora } = agoraBrasil();
@@ -323,7 +337,7 @@ module.exports = async function handler(req, res) {
     try {
       if (!templateId || !customerId || !titulo) throw new Error("Dados do cliente incompletos.");
       const t = templates.find((x) => x && String(x.id) === templateId);
-      if (!t || t.status !== "aprovado" || !t.ativo) throw new Error("Template não aprovado ou régua desligada.");
+      if (!t || t.status !== "aprovado" || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
       const id = idEnvio(dia, templateId, customerId, titulo);
       const ja = await lerEnvio(id);
       if (ja && ja.status === "enviado") {

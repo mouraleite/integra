@@ -1842,7 +1842,7 @@ const CentralEmailApp = {
     const t = this.achar(id);
     if (!t) return;
     const p = await this.previaTemplate(t);
-    this.abrirLeitura(p.titulo, p.html, this.botaoExtrato(p.cliente));
+    this.abrirLeitura(p.titulo, p.html, this.botaoExtrato(p.cliente) + this.botaoEnviarUm(t, p.cliente));
   },
 
   /** Prévia do e-mail do template com um cliente real: primeiro quem recebe hoje por ele; senão, alguém da mesma
@@ -1869,7 +1869,13 @@ const CentralEmailApp = {
   },
 
   async verClienteObj(t, c) {
-    this.abrirLeitura(c.customerName || t.nome, await this.previaCliente(t, c), this.botaoExtrato(c));
+    this.abrirLeitura(c.customerName || t.nome, await this.previaCliente(t, c), this.botaoExtrato(c) + this.botaoEnviarUm(t, c));
+  },
+
+  /** Administrador: manda o e-mail deste template agora só para este cliente (no e-mail do Sienge). */
+  botaoEnviarUm(t, c) {
+    if (!t || !c || !this.souAdmin() || t.status !== "aprovado") return "";
+    return `<button type="button" class="btn btn-secondary" title="Enviar este e-mail agora só para este cliente, no e-mail cadastrado no Sienge" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}', { customerId: '${this.esc(c.customerId)}', saleId: '${this.esc(c.saleId)}' })"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar agora para este cliente</button>`;
   },
 
   async previaCliente(t, c) {
@@ -2015,23 +2021,34 @@ const CentralEmailApp = {
   /* Forçar envio (administrador): manda agora o e-mail do template para todos os clientes da tag com atraso igual
      ou maior que os dias do template (ex.: 61 dias ou mais), e não só para quem completa os dias hoje.
      O servidor não reenvia para quem já recebeu este template, então clicar de novo não duplica. */
-  async forcarEnvio(id) {
+  // soCliente: { customerId, saleId } = envia só para esse cliente da fila (botão da prévia do cliente).
+  async forcarEnvio(id, soCliente) {
     if (!this.souAdmin()) return;
     const t = this.achar(id);
     if (!t) return;
     const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
     if (t.status !== "aprovado") return avisar("Aprove o template antes de enviar.");
-    if (!t.ativo) return avisar("Ligue a régua deste template (coluna 2. Régua) para poder forçar o envio.");
     if (!(window.rawClientList || []).length) return avisar("A fila de cobrança ainda não carregou. Abra a Fila e tente de novo.");
     if (this._disparando || this._forcando) return avisar("Já existe um envio em andamento. Aguarde terminar.");
     const feitos = await this.lerEnviosDoDia();
-    const pares = this.clientesDoTemplate(t, true)
+    const base = soCliente
+      ? (window.rawClientList || []).filter((c) => c && String(c.customerId) === String(soCliente.customerId) && String(c.saleId) === String(soCliente.saleId)).slice(0, 1)
+      : this.clientesDoTemplate(t, true);
+    const pares = base
       .filter((c) => c && c.customerId && c.saleId)
       .filter((c) => { const v = feitos[t.id + "|" + String(c.customerId) + "|" + String(c.saleId)]; return !(v && v.status === "enviado"); })
       .map((c) => [t, c]);
-    if (!pares.length) return avisar("Nenhum cliente da tag " + this.rotuloTag(t.tag) + " com " + t.diasVencido + " dias ou mais de atraso para receber agora.");
-    const pergunta = "Enviar agora o e-mail \"" + t.nome + "\" para " + pares.length + " cliente(s) da tag " + this.rotuloTag(t.tag)
-      + " com " + t.diasVencido + " dias ou mais de atraso?\n\nQuem já recebeu este template antes não recebe de novo.";
+    if (!pares.length) {
+      return avisar(soCliente
+        ? "Este cliente já recebeu este e-mail hoje ou não está mais na fila."
+        : "Nenhum cliente da tag " + this.rotuloTag(t.tag) + " com " + t.diasVencido + " dias ou mais de atraso para receber agora.");
+    }
+    const regua = t.ativo ? "" : "\n\nA régua deste template está desligada: este envio sai mesmo assim, só desta vez.";
+    const pergunta = (soCliente
+      ? "Enviar agora o e-mail \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + "), no e-mail cadastrado no Sienge?"
+      : "Enviar agora o e-mail \"" + t.nome + "\" para " + pares.length + " cliente(s) da tag " + this.rotuloTag(t.tag)
+        + " com " + t.diasVencido + " dias ou mais de atraso?")
+      + "\n\nQuem já recebeu este template antes não recebe de novo." + regua;
     const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
     if (!ok) return;
     this._forcando = true;
@@ -2052,7 +2069,7 @@ const CentralEmailApp = {
       for (let i = 0; i < itens.length; i += 8) {
         if (typeof window.showToast === "function") window.showToast("Enviando " + Math.min(i + 8, itens.length) + " de " + itens.length + "…", "info");
         try {
-          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + 8) }) });
+          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + 8), forcar: true }) });
           const body = await res.json().catch(() => null);
           if (!res.ok) {
             cont.erro += itens.slice(i, i + 8).length;
