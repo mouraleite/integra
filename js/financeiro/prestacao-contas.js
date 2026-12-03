@@ -1673,6 +1673,10 @@ const PrestacaoContasApp = {
         if (!obra || !PP.accountEntersPartnership(part, obra, categoryId)) return;
         const factor = PP.partnershipAmountFactor(part, obra, categoryId, nome);
         if (!(factor > 0)) return;
+        // Redutora da receita (plano 2.x tratado como receita, ex.: Desconto de Juros Contratuais) sempre diminui.
+        const redutoraReceita = this.classeConta(categoryId, nome, sinal) === "receita"
+          && String(categoryId).replace(/\D/g, "").charAt(0) === "2";
+        if (redutoraReceita) { valor -= parte * factor; return; }
         valor += this.signedAmount(null, categoryId, nome, parte * factor, fc.financialCategoryReducer, fc.financialCategoryType, mov);
       });
     });
