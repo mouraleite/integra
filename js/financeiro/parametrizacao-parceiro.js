@@ -430,7 +430,8 @@ const ParametrizacaoParceiroApp = {
   },
 
   /* valorTerrenista é o que o terrenista tem a receber (a parte dele, já com o % da parceria). */
-  distribuicaoEmpreendedores(p, valorTerrenista, impostos, despesas) {
+  /* bancarias: despesas bancárias do mês, por conta dos empreendedores (cada um na sua fatia). */
+  distribuicaoEmpreendedores(p, valorTerrenista, impostos, despesas, bancarias) {
     const terr = this.pctTerrenista(p);
     const cents = (n) => Math.round((Number(n) || 0) * 100) / 100;
     const linhas = this.sociosPorPapel(p, "empreendedor")
@@ -444,15 +445,19 @@ const ParametrizacaoParceiroApp = {
       .sort((a, b) => b.share - a.share || String(a.socio.name || "").localeCompare(String(b.socio.name || ""), "pt-BR"));
     let restoImp = cents(impostos);
     let restoDesp = cents(despesas);
+    let restoBanc = cents(bancarias);
     linhas.forEach((row, i) => {
       const ultima = i === linhas.length - 1;
       const imp = ultima ? restoImp : cents(Number(impostos) * row.share / 100);
       const desp = ultima ? restoDesp : cents(Number(despesas) * row.share / 100);
+      const banc = ultima ? restoBanc : cents(Number(bancarias || 0) * row.share / 100);
       restoImp = cents(restoImp - imp);
       restoDesp = cents(restoDesp - desp);
+      restoBanc = cents(restoBanc - banc);
       row.impostos = imp;
       row.despesas = desp;
-      row.liquido = cents(row.bruto - imp - desp);
+      row.bancarias = banc;
+      row.liquido = cents(row.bruto - banc - imp - desp);
     });
     return { terrPct: terr, fatiaEmp: Math.round((100 - terr) * 1000) / 1000, linhas };
   },

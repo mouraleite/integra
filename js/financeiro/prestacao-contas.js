@@ -1797,6 +1797,18 @@ const PrestacaoContasApp = {
     this.retencaoMista = pack;
   },
 
+  /** Impostos e despesas que saem dos empreendedores na mista: da "retenção de saldo" (itens marcados) quando ela
+      está ligada na parceria; senão, dos títulos a pagar dos 30 dias após o pagamento do terrenista. */
+  valoresRetencaoMista() {
+    const pack = this.retencaoMista;
+    if (this.retencaoCfg() && this.retencaoSaldo) {
+      const itens = this.itensRetencao().filter((i) => i.marcado);
+      const soma = (g) => itens.filter((i) => i.grupo === g).reduce((s, i) => s + (Number(i.valor) || 0), 0);
+      return { impostos: soma("Impostos"), despesas: soma("Despesas"), fonte: "retencao" };
+    }
+    return { impostos: pack ? Number(pack.impostos) || 0 : 0, despesas: pack ? Number(pack.despesas) || 0 : 0, fonte: "titulos" };
+  },
+
   distribuicaoMistaHtml() {
     const PP = window.ParametrizacaoParceiroApp;
     const part = this.activePartnership();
@@ -1805,7 +1817,8 @@ const PrestacaoContasApp = {
     const mesNome = meses[(Number(this.month) || 1) - 1] || "";
     const pack = this.retencaoMista;
     const base = (pack && pack.base) || this.baseMista() || { valor: 0, bancarias: 0 };
-    const dist = PP.distribuicaoEmpreendedores(part, base.valor, pack ? pack.impostos : 0, pack ? pack.despesas : 0);
+    const vr = this.valoresRetencaoMista();
+    const dist = PP.distribuicaoEmpreendedores(part, base.valor, vr.impostos, vr.despesas, base.bancarias);
     const origem = part.contaTerrenista || "conta do terrenista";
     const destino = part.contaDistribuicao || "conta de distribuição";
     const data = (pack && pack.data) || PP.dataPagamentoMista(part, this.year, this.month);
@@ -1821,20 +1834,23 @@ const PrestacaoContasApp = {
           : `<div class="pcx-alert pcx-dist-alerta"><div><strong>Transferência no dia do terrenista.</strong> Em ${this.esc(quando)}, ao pagar o terrenista na conta ${this.esc(origem)}, transferir para a conta ${this.esc(destino)}, um lançamento para cada empreendedor:${linhas.map((row) => `<div>${this.esc(row.socio.name)} · R$ ${this.esc(PP.dinheiro(row.bruto))}</div>`).join("")}</div></div>`));
     const corpo = linhas.map((row) => {
       const s = row.socio;
-      const texto = PP.textoObservacaoDistribuicao(mesNome, this.year, row.bruto, row.impostos, row.despesas, row.liquido);
+      const texto = PP.textoObservacaoDistribuicao(mesNome, this.year, row.bruto, row.impostos, (row.despesas || 0) + (row.bancarias || 0), row.liquido);
       const plano = [s.planoId, s.planoNome].filter(Boolean).join(" — ");
       return `<tr>
         <td>${this.esc(s.name)}<div class="pcx-dist-sub">ID ${this.esc(s.id)} · ${this.esc(PP.fmtPctCurto(row.share))}% da fatia · efetivo ${this.esc(PP.fmtPctCurto(row.efetivo))}%</div></td>
         <td>${this.esc(s.ccTitulo || "—")}${s.ccTituloNome ? `<div class="pcx-dist-sub">${this.esc(s.ccTituloNome)}</div>` : ""}</td>
         <td>${this.esc(plano || "—")}<div class="pcx-dist-sub">${this.esc(s.docTipo || "DIST")} ${this.esc(docNum)}</div></td>
         <td class="is-right">${this.fmt(row.bruto)}</td>
+        <td class="is-right">${this.fmt(row.bancarias || 0)}</td>
         <td class="is-right">${this.fmt(row.impostos)}</td>
         <td class="is-right">${this.fmt(row.despesas)}</td>
         <td class="is-right pcx-valor">${this.fmt(row.liquido)}</td>
         <td class="pcx-dist-obs">${this.esc(texto)}</td>
       </tr>`;
     }).join("");
-    const avisoRet = !data
+    const avisoRet = vr.fonte === "retencao"
+      ? "Impostos e despesas operacionais da Retenção de saldo (itens marcados)."
+      : !data
       ? "Defina o dia do pagamento do terrenista para calcular os 30 dias de caixa."
       : (pack && pack.erro
         ? pack.erro
@@ -1847,7 +1863,7 @@ const PrestacaoContasApp = {
       ${alerta}
       <p class="pcx-dist-sub">${this.esc(avisoRet)} O líquido é o que a empresa paga a cada sócio, já com a parte dele do imposto e da despesa.</p>
       ${corpo ? `<div class="cc-scroll"><table class="cc-table pcx-table pcx-dist-table">
-        <thead><tr><th>Empreendedor</th><th>Centro de custo</th><th>Plano / documento</th><th class="is-right">Apurado</th><th class="is-right">PIS/COFINS/IR</th><th class="is-right">Despesas</th><th class="is-right">A pagar</th><th>Observação do título</th></tr></thead>
+        <thead><tr><th>Empreendedor</th><th>Centro de custo</th><th>Plano / documento</th><th class="is-right">Apurado</th><th class="is-right">Desp. bancárias</th><th class="is-right">PIS/COFINS/IR</th><th class="is-right">Despesas</th><th class="is-right">A pagar</th><th>Observação do título</th></tr></thead>
         <tbody>${corpo}</tbody>
       </table></div>` : ""}
     </section>`;
@@ -1875,7 +1891,7 @@ const PrestacaoContasApp = {
 
   /** Receita do mês pelas linhas de receita da prestação: vendas (já com as redutoras) e aplicações financeiras. */
   baseReceita(conf) {
-    const out = { vendas: 0, financeiras: 0 };
+    const out = { vendas: 0, financeiras: 0, distratos: 0 };
     ((conf && conf.receitas) || []).forEach((r) => {
       (r.contas || []).forEach((c) => {
         const v = Number(c.valor) || 0;
@@ -1890,7 +1906,9 @@ const PrestacaoContasApp = {
     // Distratos ficam nas despesas da prestação, mas continuam reduzindo a receita de vendas (base dos impostos).
     ((conf && conf.despesas) || []).forEach((r) => {
       (r.contas || []).forEach((c) => {
-        if (/distrat/i.test(String(c.nome || "") + " " + String(c.codigo || ""))) out.vendas -= Number(c.valor) || 0;
+        if (!/distrat/i.test(String(c.nome || "") + " " + String(c.codigo || ""))) return;
+        out.vendas -= Number(c.valor) || 0;
+        out.distratos += Number(c.valor) || 0;
       });
     });
     return out;
@@ -1940,6 +1958,18 @@ const PrestacaoContasApp = {
     const m = Number(this.month);
     const pack = { cfg, ali, mes: this.baseReceita(this.conferencias), tri: null, triErro: "", despesas: null, despErro: "" };
     // PIS/COFINS do mês (aplicações só entram se o cadastro fiscal mandar).
+    // Mista: o imposto é da SPE (parte dos empreendedores, 100% - terrenista), sobre a receita antes dos distratos,
+    // como no modelo antigo (Araçari: 3,65% de 56% da receita).
+    const PPm = window.ParametrizacaoParceiroApp;
+    const partM = this.activePartnership();
+    const ehMistaRet = !!(PPm && partM && PPm.isMista(partM));
+    const fatiaSpe = ehMistaRet ? Math.max(0, 100 - (Number(PPm.pctTerrenista(partM)) || 0)) / 100 : 1;
+    if (ehMistaRet) {
+      pack.mes = Object.assign({}, pack.mes, {
+        vendas: (pack.mes.vendas + pack.mes.distratos) * fatiaSpe,
+        financeiras: pack.mes.financeiras * fatiaSpe
+      });
+    }
     const basePis = pack.mes.vendas + (ali.financNoPis ? pack.mes.financeiras : 0);
     pack.basePis = basePis;
     pack.pis = basePis > 0 ? basePis * (Number(ali.pis) || 0) / 100 : 0;
@@ -1955,8 +1985,8 @@ const PrestacaoContasApp = {
         }
         if (gen != null && gen !== this.dashGen) return;
         const b = this.baseReceita(this.conferenciaDe(ant));
-        const v = b.vendas + pack.mes.vendas;
-        const f = b.financeiras + pack.mes.financeiras;
+        const v = (ehMistaRet ? (b.vendas + b.distratos) * fatiaSpe : b.vendas) + pack.mes.vendas;
+        const f = (ehMistaRet ? b.financeiras * fatiaSpe : b.financeiras) + pack.mes.financeiras;
         const lucroI = v * (Number(ali.vendasIrpj) || 0) / 100 + f * (Number(ali.financIrpj) || 0) / 100;
         const lucroC = v * (Number(ali.vendasCsll) || 0) / 100 + f * (Number(ali.financCsll) || 0) / 100;
         const limite = (Number(ali.limiteMensal) || 0) * 3;
@@ -5185,7 +5215,8 @@ const PrestacaoContasApp = {
     if (part && PP && typeof PP.isMista === "function" && PP.isMista(part)) {
       const pack = this.retencaoMista;
       const base = (pack && pack.base) || this.baseMista() || { valor: 0, bancarias: 0 };
-      const dist = PP.distribuicaoEmpreendedores(part, base.valor, pack ? pack.impostos : 0, pack ? pack.despesas : 0);
+      const vr = this.valoresRetencaoMista();
+      const dist = PP.distribuicaoEmpreendedores(part, base.valor, vr.impostos, vr.despesas, base.bancarias);
       const dataPg = (pack && pack.data) || PP.dataPagamentoMista(part, this.year, this.month);
       if (dist && Array.isArray(dist.linhas) && dist.linhas.length) {
         // Receita e despesa na parte do terrenista (ex.: GAP 44%); a base guardada antes pode não trazer os dois.
@@ -5197,7 +5228,9 @@ const PrestacaoContasApp = {
           recTerr: Number(bm.rec) || 0,
           despTerr: Number(bm.desp) || 0,
           terrenista,
-          bancarias: base.bancarias,
+          impostos: vr.impostos,
+          despesas: vr.despesas,
+          bancarias: Number(base.bancarias) || 0,
           origem: part.contaTerrenista || "conta do terrenista",
           destino: part.contaDistribuicao || "conta de distribuição",
           data: dataPg,
@@ -5569,16 +5602,19 @@ const PrestacaoContasApp = {
       ops = ["-", "-", "="];
       grupos = [{ rot: "Parte do parceiro no mês (% de cada empreendimento)", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 3 }];
     } else if (ehMista) {
-      // Mista: receita e despesa só na parte do terrenista (ex.: GAP 44%); o saldo dele é a base da distribuição.
+      // Mista: 100% da receita e da despesa do mês; as despesas bancárias e a retenção (impostos e despesas
+      // operacionais) saem dos empreendedores. Fecha no saldo distribuído (terrenista + empreendedores).
       const m = d.mista;
-      const tNome = String((m.terrenista && m.terrenista.name) || "terrenista").replace(/\s+(EMPREENDIMENTOS|SPE|LTDA).*$/i, "").trim() || "terrenista";
-      const pctT = fmtPctCurto(m.terrPct) + "%";
-      const kRecT = { tit: "Receita " + tNome + " (" + pctT + ")", val: this.pdfMoeda(m.recTerr), cor: T.VERDE2, sub: "de " + this.pdfMoeda(cx.entrada) + " recebidos no mês" };
-      const kDespT = { tit: "Despesas " + tNome + " (" + pctT + ")", val: this.pdfMoeda(m.despTerr), cor: m.despTerr > 0.004 ? T.VERMELHO : T.TXT, sub: "de " + this.pdfMoeda(cx.saida) + " pagos no mês" };
-      const kSaldoT = { tit: "Saldo " + tNome, val: this.pdfMoeda(m.base), cor: m.base < -0.004 ? T.VERMELHO : T.TXT, sub: "Base da distribuição", borda: T.VERDE };
-      indicadores = [kRecT, kDespT, kSaldoT, kDist];
-      ops = ["-", "=", ""];
-      grupos = [{ rot: "Parte do " + tNome + " no mês (" + pctT + ")", de: 0, ate: 2 }, { rot: "Distribuição", de: 3, ate: 3 }];
+      const banc = Number(m.bancarias) || 0;
+      const retM = (Number(m.impostos) || 0) + (Number(m.despesas) || 0);
+      const despSemBanc = cx.saida - banc;
+      const kDespM = { tit: "Despesas do mês", val: this.pdfMoeda(despSemBanc), cor: despSemBanc > 0.004 ? T.VERMELHO : T.TXT, sub: "sem as despesas bancárias" };
+      const kBanc = { tit: "Despesas bancárias", val: this.pdfMoeda(banc), cor: banc > 0.004 ? T.VERMELHO : T.TXT, sub: "por conta dos empreendedores" };
+      const kRetM = { tit: "Retenção", val: retM > 0.004 ? this.pdfMoeda(retM) : "-", cor: retM > 0.004 ? T.LARANJA : T.TXT, sub: retM > 0.004 ? "", det: [{ rot: "Impostos", val: brl(m.impostos || 0) }, { rot: "Desp. operacionais", val: brl(m.despesas || 0) }] };
+      if (!(retM > 0.004)) { kRetM.sub = "Sem retenção neste mês"; kRetM.det = []; }
+      indicadores = [kRec, kDespM, kBanc, kRetM, kDist];
+      ops = ["-", "-", "-", "="];
+      grupos = [{ rot: "Movimento do mês (100%)", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 4 }];
     } else if (saldoConta != null) {
       const kSaldo = { tit: "Saldo em conta", val: this.pdfMoeda(saldoConta), cor: saldoConta < -0.004 ? T.VERMELHO : T.TXT, sub: "Conta da parceria em " + (dataCurta(cx.dataSaldoAtual) || "fim do período"), borda: T.VERDE };
       if (saldoIni != null) {
@@ -5643,7 +5679,41 @@ const PrestacaoContasApp = {
     // Valor a distribuir por sócio / parceiro: rosca com o total no meio e a legenda (sócio, %, valor) ao lado.
     // Valor negativo ou sem total positivo não cabe numa rosca: volta para a tabela.
     const distSocios = dist.socios;
-    if (distSocios.length) {
+    if (ehMista && d.mista && distSocios.length) {
+      // Demonstrativo de repasse da mista (como no modelo antigo): uma coluna por sócio e o total.
+      const m = d.mista;
+      const curto = (nome) => {
+        const n = this.pdfTextoSeguro(String(nome || "-").trim());
+        if (/^MOURA LEITE DESENVOLVIMENTO/i.test(n)) return "MLDU";
+        return n.split(/\s+/)[0] || "-";
+      };
+      const cols = [{ nome: curto(m.terrenista && m.terrenista.name), pct: m.terrPct, res: m.base, banc: 0, imp: 0, desp: 0, liq: m.base }]
+        .concat(m.linhas.map((r) => ({ nome: curto(r.socio && r.socio.name), pct: r.efetivo, res: r.bruto, banc: r.bancarias || 0, imp: r.impostos || 0, desp: r.despesas || 0, liq: r.liquido })));
+      const tot = (k) => cols.reduce((s, c) => s + (Number(c[k]) || 0), 0);
+      const linha = (rot, k, neg) => [rot].concat(cols.map((c) => (neg && c[k] ? brlNeg(-c[k]) : brlNeg(c[k])))).concat([neg && tot(k) ? brlNeg(-tot(k)) : brlNeg(tot(k))]);
+      const yDem = espaco(yAposResumo + 6.5, 9 + 9 * 5.6, TIT_P1);
+      subtituloSecao("Demonstrativo de repasse", yDem);
+      doc.autoTable(tabelaOpts(TIT_P1, {
+        startY: yDem + 2.5,
+        head: [[""].concat(cols.map((c) => ({ content: c.nome + "\n" + fmtPctCurto(c.pct) + "%", styles: { halign: "center" } }))).concat([{ content: "Total", styles: { halign: "center" } }])],
+        body: [
+          linha("Resultado", "res"),
+          linha("Desp. bancárias", "banc", true),
+          linha("PIS/COFINS/IR/CSLL", "imp", true),
+          linha("Desp. operacionais", "desp", true)
+        ],
+        foot: [linha("Saldo distribuído", "liq")],
+        pageBreak: "avoid",
+        styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.2, textColor: T.TXT, halign: "right", valign: "middle" },
+        columnStyles: { 0: { halign: "left", cellWidth: 42 } },
+        headStyles: { fillColor: T.VERDE, textColor: 255, fontStyle: "bold", halign: "center" },
+        didParseCell: (data) => {
+          if (data.column.index === 0) data.cell.styles.halign = "left";
+          if (data.section === "body" && data.column.index > 0 && String(data.cell.raw || "").startsWith("(")) data.cell.styles.textColor = T.VERMELHO;
+        }
+      }));
+      yAposResumo = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yDem + 40;
+    } else if (distSocios.length) {
       const totPct = distSocios.reduce((a2, r) => a2 + r.pct, 0);
       const totVal = distSocios.reduce((a2, r) => a2 + r.valor, 0);
       const cabeRosca = totVal > 0.004 && distSocios.every((r) => r.valor >= 0) && distSocios.length <= 10;
