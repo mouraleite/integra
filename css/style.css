@@ -11314,6 +11314,7 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .pcx-tit-pronto { color: #1b8253; font-weight: 600; }
 .pcx-tit-log { margin-top: 10px; font-size: 0.75rem; color: #475569; max-height: 120px; overflow: auto; }
 .pcx-tit-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.pcx-tit-liberar { margin-top: 3px; padding: 0; border: 0; background: none; color: #f37021; font-size: 0.72rem; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .pcx-toolbar { margin-bottom: 10px; }
 .pcx-field { display: flex; flex-direction: column; gap: 4px; min-width: 180px; }
 .pcx-field-parc { flex: 0 1 300px; max-width: 300px; }
