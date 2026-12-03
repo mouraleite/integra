@@ -48077,12 +48077,17 @@ window.ajustarFraseAreaEscritura = function(texto) {
 
 /* Troca a frase fixa do cartório pela variável do centro de custo. */
 window.ajustarRegistroEscritura = function(texto) {
-  let s = String(texto || "");
+  // Todos os empreendimentos ficam em SP: o município sai com o estado ("BOITUVA/SP"),
+  // a não ser que o modelo já traga o estado logo depois da variável.
+  let s = String(texto || "").replace(
+    /\{\{\s*CIDADE_LOTEAMENTO\s*\}\}(?!\s*(?:\/|-|–)\s*SP\b|\s*\(SP\)|\s*,?\s*(?:Estado de )?S[ãa]o Paulo)/gi,
+    "{{CIDADE_LOTEAMENTO}}/SP"
+  );
   if (/\{\{\s*REGISTRO_IMOVEL\s*\}\}/.test(s)) return s;
   const longo = /(situado no Município de (?:\{\{CIDADE_LOTEAMENTO\}\}|[^,\n]+)),\s*registrado no [\s\S]*?,\s*(?=com as seguintes confrontações)/i;
   if (longo.test(s)) return s.replace(longo, "$1, {{REGISTRO_IMOVEL}}, ");
   return s.replace(
-    /(situado no Município de \{\{CIDADE_LOTEAMENTO\}\}),\s*(com as seguintes confrontações)/i,
+    /(situado no Município de \{\{CIDADE_LOTEAMENTO\}\}(?:\/SP)?),\s*(com as seguintes confrontações)/i,
     "$1, {{REGISTRO_IMOVEL}}, $2"
   );
 };
