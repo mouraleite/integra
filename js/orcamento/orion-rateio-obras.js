@@ -96,6 +96,31 @@
     } catch (e) { return h; }
   };
 
+  // "Como lemos estes números": seção do rateio de obra e dos gastos fora do Sienge (Acompanhamento e DFC de empreendimentos)
+  const fatosOrig = A.fatosComoLemos;
+  if (typeof fatosOrig === "function") A.fatosComoLemos = function (item) {
+    const f = fatosOrig.apply(this, arguments);
+    try {
+      const r = item && item.rateioObra;
+      if (f && r) {
+        const ccs = (item.membros || []).filter((m) => typeof m.fator === "number").map((m) => this.esc(m.cc)).join(", ");
+        const fora = (r.lancamentos || []).filter((x) => Number(x.valor) > 0);
+        const totFora = fora.reduce((s, x) => s + Number(x.valor), 0);
+        const mes = (m) => String(m || "").split("-").reverse().join("/");
+        const notas = [...new Set(fora.map((x) => x.nota).filter(Boolean))];
+        f.rateioHtml = `<section><h4>Rateio de obra entre produtos</h4><p>A obra deste empreendimento foi feita junto com outro produto. Os centros da obra (${ccs}) entram aqui com <b>${fmtPct(r.pct)}%</b> (centro de venda ${this.esc(r.produto)}): o pago, o que está em aberto no Sienge e o que foi gasto fora do Sienge são multiplicados por esse %. A regra é da Controladoria e fica em Obras acompanhadas › Rateio de obra entre produtos.</p>`
+          + (fora.length ? `<p><b>Gastos fora do Sienge:</b> R$ ${totFora.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} no total da obra, lançados como obra já paga de ${mes(fora[0].mes)} a ${mes(fora[fora.length - 1].mes)} (${fora.length} parcela(s)); aqui entra ${fmtPct(r.pct)}% disso.${notas.length ? " " + notas.map((n) => this.esc(n)).join(" ") : ""}</p>` : "")
+          + `</section>`;
+      }
+    } catch (e) { /* sem nota */ }
+    return f;
+  };
+  const comoOrig = A.htmlComoLemosPara;
+  if (typeof comoOrig === "function") A.htmlComoLemosPara = function (fatos, fecharJs, extra) {
+    if (fatos && fatos.rateioHtml) extra = fatos.rateioHtml + (extra || "");
+    return comoOrig.call(this, fatos, fecharJs, extra);
+  };
+
   /* ---------- edição (junto das obras acompanhadas) ---------- */
   const abrirOrig = A.abrirEditor;
   A.abrirEditor = function () {
@@ -129,7 +154,8 @@
         String(r.lancamentos || "").split(/[;\n]+/).map((t) => t.trim()).filter(Boolean).forEach((t) => {
           const x = /^(\d{4}-\d{2})\s*=\s*([\d.]+(?:,\d+)?)\s*(.*)$/.exec(t);
           if (!x) { erros.push(`Regra ${i + 1}: escreva os valores fora do Sienge como "2021-03 = 1.184.948,82 gastos iniciais".`); return; }
-          lancamentos.push({ mes: x[1], valor: Number(x[2].replace(/\./g, "").replace(",", ".")), descricao: x[3].trim() });
+          const antigo = ((this.rateioObras[i] || {}).lancamentos || []).find((y) => y.mes === x[1]);
+          lancamentos.push(Object.assign({ mes: x[1], valor: Number(x[2].replace(/\./g, "").replace(",", ".")), descricao: x[3].trim() }, antigo && antigo.nota ? { nota: antigo.nota } : {}));
         });
         const regra = { centros, produtos: produtos.filter(Boolean), obs: String(r.obs || "").trim() };
         if (lancamentos.length) regra.lancamentos = lancamentos;
