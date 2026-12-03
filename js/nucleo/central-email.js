@@ -2077,11 +2077,14 @@ const CentralEmailApp = {
       : this.clientesDoTemplate(t, true);
     const pares = base
       .filter((c) => c && c.customerId && c.saleId)
-      .filter((c) => { const v = feitos[t.id + "|" + String(c.customerId) + "|" + String(c.saleId)]; return !(v && v.status === "enviado"); })
+      // Um cliente só (botão da prévia): pode reenviar quantas vezes quiser (testes); em lote, quem já recebeu fica de fora.
+      .filter((c) => { if (soCliente) return true; const v = feitos[t.id + "|" + String(c.customerId) + "|" + String(c.saleId)]; return !(v && v.status === "enviado"); })
       .map((c) => [t, c]);
+    const jaRecebeu = soCliente && pares.length
+      ? !!((feitos[t.id + "|" + String(pares[0][1].customerId) + "|" + String(pares[0][1].saleId)] || {}).status === "enviado") : false;
     if (!pares.length) {
       return avisar(soCliente
-        ? "Este cliente já recebeu este e-mail hoje ou não está mais na fila."
+        ? "Este cliente não está mais na fila."
         : "Nenhum cliente da tag " + this.rotuloTag(t.tag) + " com " + t.diasVencido + " dias ou mais de atraso para receber agora.");
     }
     const regua = t.ativo ? "" : "\n\nA régua deste template está desligada: este envio sai mesmo assim, só desta vez.";
@@ -2089,7 +2092,9 @@ const CentralEmailApp = {
       ? "Enviar agora o e-mail \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + "), no e-mail cadastrado no Sienge?"
       : "Enviar agora o e-mail \"" + t.nome + "\" para " + pares.length + " cliente(s) da tag " + this.rotuloTag(t.tag)
         + " com " + t.diasVencido + " dias ou mais de atraso?")
-      + "\n\nQuem já recebeu este template antes não recebe de novo." + regua;
+      + (soCliente
+        ? (jaRecebeu ? "\n\nEste cliente já recebeu este e-mail hoje: vai receber de novo (novo registro no Acompanhamento)." : "")
+        : "\n\nQuem já recebeu este template antes não recebe de novo.") + regua;
     const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
     if (!ok) return;
     this._forcando = true;
@@ -2110,7 +2115,7 @@ const CentralEmailApp = {
       for (let i = 0; i < itens.length; i += 8) {
         if (typeof window.showToast === "function") window.showToast("Enviando " + Math.min(i + 8, itens.length) + " de " + itens.length + "…", "info");
         try {
-          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + 8), forcar: true }) });
+          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + 8), forcar: true, reenviar: !!soCliente }) });
           const body = await res.json().catch(() => null);
           if (!res.ok) {
             cont.erro += itens.slice(i, i + 8).length;

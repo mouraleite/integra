@@ -323,6 +323,9 @@ module.exports = async function handler(req, res) {
     if (!ehAdmin) return responder(res, 403, { error: "Só o administrador pode forçar o envio." });
     forcado = true;
   }
+  // Reenvio (botão "Enviar agora para este cliente", só administrador): manda de novo mesmo se o cliente já recebeu
+  // o template; cada reenvio vira um registro próprio no Acompanhamento. A régua automática continua sem repetir.
+  const reenviar = forcado && corpo.reenviar === true;
 
   let templates;
   try { templates = await lerTemplates(); } catch (e) { return responder(res, 502, { error: "Não consegui ler os templates no banco." }); }
@@ -338,8 +341,11 @@ module.exports = async function handler(req, res) {
       if (!templateId || !customerId || !titulo) throw new Error("Dados do cliente incompletos.");
       const t = templates.find((x) => x && String(x.id) === templateId);
       if (!t || t.status !== "aprovado" || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
-      const id = idEnvio(dia, templateId, customerId, titulo);
-      const ja = await lerEnvio(id);
+      const idBase = idEnvio(dia, templateId, customerId, titulo);
+      const jaBase = reenviar ? await lerEnvio(idBase) : null;
+      // Reenvio: se o registro do dia já é um envio feito, o novo ganha sufixo com a hora (não sobrescreve o anterior).
+      const id = reenviar && jaBase && jaBase.status === "enviado" ? (idBase + "_r" + Date.now()).slice(0, 300) : idBase;
+      const ja = reenviar ? null : await lerEnvio(id);
       if (ja && ja.status === "enviado") {
         if (Number(t.tag) === TAG_REENVIAR_JURIDICO) {
           await gravarAcordoTag(customerId, titulo, ja.em);
@@ -348,7 +354,7 @@ module.exports = async function handler(req, res) {
         resultados.push(r);
         continue;
       }
-      const anterior = await enviadoAntes(templateId, customerId, titulo, dia);
+      const anterior = reenviar ? null : await enviadoAntes(templateId, customerId, titulo, dia);
       if (anterior) {
         r.status = "enviado-antes";
         r.diaAnterior = anterior.dia;
