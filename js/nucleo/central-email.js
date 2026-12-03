@@ -64,31 +64,69 @@ const CentralEmailApp = {
       const d = typeof window.clientLastPaymentDays === "function" ? window.clientLastPaymentDays(c) : Infinity;
       if (Number.isFinite(d) && d >= 0) return;
       vistos[id] = true;
-      faltam.push(id);
+      faltam.push({ id: id, customerId: String((c && c.customerId) || "").replace(/\D/g, "") });
     });
-    const conta = (r) => {
-      if (!r) return false;
-      const op = String(r.operationTypeId != null ? r.operationTypeId : (r.typeId != null ? r.typeId : ""));
-      const nome = String(r.operationTypeName || r.operationName || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
-      if (nome.indexOf("DISTRAT") >= 0 || nome.indexOf("CANCEL") >= 0) return false;
-      return op === "2" || (!op && nome.indexOf("RECEB") >= 0);
+    // Recebimento de verdade: tira baixa por acordo/write-off, distrato, cancelamento, substituição e estorno.
+    const ignorar = (r) => {
+      if (!r) return true;
+      if (typeof window.isWriteOffReceipt === "function" && window.isWriteOffReceipt(r)) return true;
+      const nome = String(r.operationTypeName || r.operationName || r.typeName || r.receiptTypeName || "")
+        .normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+      if (/DISTRAT|CANCEL|SUBSTITUI|ESTORN/.test(nome)) return true;
+      const valor = Number(r.receiptValue != null ? r.receiptValue : (r.netAmount != null ? r.netAmount : (r.grossAmount != null ? r.grossAmount : (r.value != null ? r.value : 1))));
+      return !(valor > 0);
+    };
+    const dataDe = (r) => {
+      const v = String((r && (r.paymentDate || r.receiptDate || r.date)) || "");
+      if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+      const m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      return m ? m[3] + "-" + m[2] + "-" + m[1] : "";
+    };
+    const maisRecente = (parcelas) => {
+      let ultima = "";
+      (Array.isArray(parcelas) ? parcelas : []).forEach((p) => {
+        const recibos = [].concat((p && p.receipts) || []);
+        ((p && p.receiptsCategories) || []).forEach((cat) => (cat.receipts || []).forEach((r) => recibos.push(r)));
+        recibos.forEach((r) => {
+          if (ignorar(r)) return;
+          const dt = dataDe(r);
+          if (dt && dt > ultima) ultima = dt;
+        });
+      });
+      return ultima;
+    };
+    // 03/12/2026: as parcelas do título (/installments) não trazem os recebimentos, então a data saía sempre
+    // "nenhum pagamento registrado". A fonte certa é o extrato do cliente (o mesmo do "Ver extrato"), um por cliente.
+    const extratos = {};
+    const extratoDo = (customerId) => {
+      if (!extratos[customerId]) {
+        extratos[customerId] = typeof api.getCustomerFinancialStatements === "function"
+          ? api.getCustomerFinancialStatements(customerId)
+          : Promise.reject(new Error("sem extrato"));
+      }
+      return extratos[customerId];
     };
     let i = 0;
     const trabalhar = async () => {
       while (i < faltam.length) {
-        const id = faltam[i++];
+        const item = faltam[i++];
+        const id = item.id;
         try {
-          const parcelas = await api.getBillInstallments(id);
           let ultima = "";
-          (Array.isArray(parcelas) ? parcelas : []).forEach((p) => {
-            const recibos = [].concat((p && p.receipts) || []);
-            ((p && p.receiptsCategories) || []).forEach((cat) => (cat.receipts || []).forEach((r) => recibos.push(r)));
-            recibos.forEach((r) => {
-              if (!conta(r)) return;
-              const dt = String(r.paymentDate || r.receiptDate || "").slice(0, 10);
-              if (/^\d{4}-\d{2}-\d{2}$/.test(dt) && dt > ultima) ultima = dt;
-            });
-          });
+          let leu = false;
+          if (item.customerId) {
+            const fs = await extratoDo(item.customerId);
+            const bills = ((fs && fs.results) || []).flatMap((it) => it.billsReceivable || it.billReceivable || it.bills || []);
+            const bill = bills.find((b) => String(b.billReceivableId || b.receivableBillId || b.id || "").replace(/^B-/, "").split("-")[0] === id);
+            if (bill) {
+              leu = true;
+              const lista = Array.isArray(bill.installments) && bill.installments.length
+                ? bill.installments
+                : [].concat(bill.paidInstallments || [], bill.dueInstallments || []);
+              ultima = maisRecente(lista);
+            }
+          }
+          if (!leu) ultima = maisRecente(await api.getBillInstallments(id));
           this._ultPag[id] = ultima ? ultima.split("-").reverse().join("/") : "nenhum pagamento registrado";
         } catch (e) {
           // Sienge fora: fica o texto de antes ("sem pagamento recente") e tenta de novo na próxima vez.
