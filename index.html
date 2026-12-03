@@ -2891,31 +2891,45 @@ Promitente vendedora</textarea>
                     <button type="button" class="doc-fmt-btn" onclick="wrapDocPadraoBold('doc-deciq-corpo')" title="Negrito (Ctrl+B)"><b>N</b> Negrito</button>
                     <span class="doc-fmt-hint">Usado no Financiamento, etapa 4 (Emitir carta de quitação para financiamento). Declara o saldo para a instituição financeira. A quitação só se aperfeiçoa com o recebimento e o termo da etapa 10.</span>
                   </div>
-                  <textarea class="form-control" id="doc-deciq-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.45; resize: vertical;">{{PREAMBULO}}, doravante denominada **PROMITENTE VENDEDORA**, declara, para os fins de financiamento imobiliário e na condição de **interveniente quitante**, o saldo devedor do compromisso particular de compra e venda abaixo.
+                  <textarea class="form-control" id="doc-deciq-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.45; resize: vertical;">{{PREAMBULO}}, neste ato representada na forma de seus atos constitutivos, declara, para fins de apresentação à instituição financeira responsável pelo financiamento, o seguinte:
 
-**Promitente comprador(a):** {{NOME_CLIENTE}}, {{NACIONALIDADE_CLIENTE}}, {{PROFISSAO_CLIENTE}}, {{ESTADO_CIVIL}}, portador(a) da cédula de identidade RG nº {{RG_CLIENTE}}, inscrito(a) no CPF/CNPJ sob o nº {{CPF_CNPJ}}, residente e domiciliado(a) em {{ENDERECO_CLIENTE}}.
+**IDENTIFICAÇÃO DO CONTRATO**
+**Empreendimento:** {{EMPREENDIMENTO}}
+**Unidade:** {{UNIDADE_NOME}}
+**Titular(es) do contrato:** {{TITULARES_CONTRATO}}
 
-{{#SE_CONJUGE}}
-**Cônjuge:** {{NOME_CONJUGE}}, {{NACIONALIDADE_CONJUGE}}, {{PROFISSAO_CONJUGE}}, {{ESTADO_CIVIL_CONJUGE}}, portador(a) do RG nº {{RG_CONJUGE}} e inscrito(a) no CPF sob o nº {{CPF_CONJUGE}}.
-{{/SE_CONJUGE}}
+**VALORES DE REFERÊNCIA**
+**Valor comercial de compra e venda do lote:** R$ {{VALOR_COMERCIAL}}
+**Saldo devedor para efeitos de interveniente quitante:** R$ {{SALDO_DEVEDOR_PRESENTE}}
 
-**Imóvel:** lote {{LOTE}}, da quadra {{QUADRA}}, unidade {{UNIDADE_NOME}}, com área de {{AREA_LOTE}}, matrícula {{MATRICULA}}, situado no loteamento {{EMPREENDIMENTO}}, município de {{CIDADE_LOTEAMENTO}}/SP, {{REGISTRO_IMOVEL}}.
+**Validade deste demonstrativo:** (90 DIAS A CONTAR DA DATA DA EMISSÃO DESTA DECLARAÇÃO)
+Se o financiamento não for concluído dentro desse prazo, o titular deverá solicitar nova análise e nova declaração, cuja emissão dependerá da atualização do saldo e da aprovação da empresa.
 
-**Contrato:** título {{TITULO}}, contrato nº {{NUM_CONTRATO}}, firmado em {{DATA_CONTRATO}}, no valor de {{VALOR_CONTRATO}} ({{VALOR_CONTRATO_EXTENSO}}). Valor já recebido até {{DATA_BASE_SALDO}}: {{VALOR_PAGO}} ({{VALOR_PAGO_EXTENSO}}).
+**FINALIDADE DA DECLARAÇÃO**
+A presente declaração destina-se exclusivamente à apresentação perante a instituição financeira ou o correspondente bancário responsável pela análise e formalização do financiamento destinado à quitação do saldo perante a empresa.
 
-O saldo devedor apurado em {{DATA_BASE_SALDO}}, em valor presente, para quitação pela instituição financeira, é de **{{SALDO_DEVEDOR}}** ({{SALDO_DEVEDOR_EXTENSO}}). O saldo corrigido, sem o deságio do valor presente, é de {{SALDO_CORRIGIDO}} ({{SALDO_CORRIGIDO_EXTENSO}}).
+**CONGELAMENTO TEMPORÁRIO DAS PARCELAS**
+Desde que o titular cumpra as obrigações previstas nesta declaração e forneça tempestivamente os documentos necessários à operação, ficam abrangidas pelo congelamento temporário as parcelas com vencimento entre {{PERIODO_CONGELAMENTO_INICIO}} e {{PERIODO_CONGELAMENTO_FIM}}, correspondente a {{QTD_PARCELAS_CONGELADAS}} parcelas.
 
-{{TABELA_PARCELAS}}
+Durante o período indicado na cláusula acima, não serão aplicados novos encargos sobre as parcelas expressamente abrangidas pelo congelamento, ressalvadas as hipóteses de descumprimento das condições desta declaração ou de alteração formalmente aprovada pela empresa.
 
-Recebido integralmente o valor presente acima, a promitente vendedora compromete-se a emitir o termo de quitação do preço e a intervir no financiamento na qualidade de interveniente quitante, nada mais havendo a reclamar do promitente comprador a título do preço do lote, ressalvados tributos, taxas e encargos que não componham esse preço.
+O congelamento não implica quitação, remissão, novação, alteração definitiva do contrato ou renúncia a direitos. Também não alcança parcelas, encargos ou obrigações não expressamente identificados nesta declaração.
 
-A presente declaração **não importa, por si, em quitação**. A quitação somente se aperfeiçoa com o recebimento integral do valor declarado e a emissão do termo de quitação por financiamento.
+**QUITAÇÃO E REPASSE**
+A quitação somente ocorrerá após: (i) assinatura e registro do contrato de financiamento, quando exigido; (ii) efetivo repasse dos recursos à empresa; (iii) conferência e conciliação financeira dos valores. Diferenças apuradas deverão ser regularizadas antes da emissão do termo de quitação.
 
-{{CIDADE_ATUAL}}, {{DATA_HOJE_EXTENSO}}
+**RELAÇÃO COM A INSTITUIÇÃO FINANCEIRA**
+Esta declaração não representa quitação do financiamento bancário, nem autoriza baixa ou cancelamento de eventual alienação fiduciária registrada em favor da instituição financeira.
+
+**Canais de Atendimento**
+Em caso de dúvidas, entre em contato com o time da Moura Leite Loteamentos:
+Telefone / WhatsApp: 4020-2109
+E-mail: recebimentos@mouraleite.com.br
+
+Botucatu, {{DATA_EMISSAO_EXTENSO}}
 
 ____________________________________________
-{{EMPRESA_NOME}}
-Promitente vendedora</textarea>
+MOURA LEITE LOTEAMENTOS</textarea>
                 </div>
                 <div style="display: flex; gap: 12px; margin-top: 16px;">
                   <button class="btn btn-primary" onclick="saveDocPadrao('deciq')">
@@ -8938,7 +8952,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=64ea2336ab"></script>
+  <script defer src="js/nucleo/app.js?v=20261203deciq1"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=b7d9177e41"></script>
@@ -9055,7 +9069,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/fiscal/fiscal-rastrear-pedido.js?v=faee274af1"></script>
   <script defer src="js/nucleo/indexadores.js?v=c875968a7a"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=8983d0de9a"></script>
-  <script defer src="js/cobranca/financiamento.js?v=7530b2859a"></script>
+  <script defer src="js/cobranca/financiamento.js?v=20261203deciq1"></script>
   <script defer src="js/cobranca/financiamento-docs.js?v=e9d1459aaa"></script>
   <script src="js/cobranca/repactuacoes.js?v=e5e3956b42"></script>
   <script type="text/x-sob-demanda" data-grupo="repactuacao-lote" data-src="js/cobranca/repactuacao-lote.js?v=df73e6b823"></script>

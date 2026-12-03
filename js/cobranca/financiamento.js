@@ -3748,11 +3748,10 @@ const FinanciamentoApp = {
       validade.setDate(validade.getDate() + 90);
       dados.validade = validade.getFullYear() + "-" + String(validade.getMonth() + 1).padStart(2, "0") + "-" + String(validade.getDate()).padStart(2, "0");
       if (status) status.textContent = "Gerando o PDF da declaração…";
-      const docxBuffer = await this.montarDocxDeclaracaoSaldo(dados);
-      const arquivoPdf = await this.converterDocxTermoParaPdf(docxBuffer);
-      if (status) status.textContent = "Salvando a declaração nesta etapa…";
       const numero = String(proc.contractNumber || proc.contractId).replace(/[^\w.-]+/g, "-");
       const nome = "declaracao-saldo-devedor-interveniente-quitante-" + numero + "-" + dados.emissao + ".pdf";
+      const arquivoPdf = await this.gerarPdfDeclaracaoPadrao(proc, dados, nome);
+      if (status) status.textContent = "Salvando a declaração nesta etapa…";
       await this.guardarTermoSaldo(proc, state.stageId, arquivoPdf.blob, dados, {
         tipo: "declaracao-saldo-devedor",
         fileName: nome,
@@ -4218,6 +4217,132 @@ const FinanciamentoApp = {
     });
   },
 
+  obterModeloDeclaracaoPadrao() {
+    let salvo = {};
+    try { salvo = JSON.parse(localStorage.getItem("crm_docpadrao_deciq") || "{}"); } catch (e) { salvo = {}; }
+    const titleEl = document.getElementById("doc-deciq-title");
+    const corpoEl = document.getElementById("doc-deciq-corpo");
+    const titulo = String((titleEl && titleEl.value) || salvo["doc-deciq-title"] || "DECLARAÇÃO DE SALDO DEVEDOR PARA EFEITOS DE INTERVENIENTE QUITANTE").trim();
+    const corpoPadrao = [
+      "{{PREAMBULO}}, neste ato representada na forma de seus atos constitutivos, declara, para fins de apresentação à instituição financeira responsável pelo financiamento, o seguinte:",
+      "",
+      "**IDENTIFICAÇÃO DO CONTRATO**",
+      "**Empreendimento:** {{EMPREENDIMENTO}}",
+      "**Unidade:** {{UNIDADE_NOME}}",
+      "**Titular(es) do contrato:** {{TITULARES_CONTRATO}}",
+      "",
+      "**VALORES DE REFERÊNCIA**",
+      "**Valor comercial de compra e venda do lote:** R$ {{VALOR_COMERCIAL}}",
+      "**Saldo devedor para efeitos de interveniente quitante:** R$ {{SALDO_DEVEDOR_PRESENTE}}",
+      "",
+      "**Validade deste demonstrativo:** (90 DIAS A CONTAR DA DATA DA EMISSÃO DESTA DECLARAÇÃO)",
+      "Se o financiamento não for concluído dentro desse prazo, o titular deverá solicitar nova análise e nova declaração, cuja emissão dependerá da atualização do saldo e da aprovação da empresa.",
+      "",
+      "**FINALIDADE DA DECLARAÇÃO**",
+      "A presente declaração destina-se exclusivamente à apresentação perante a instituição financeira ou o correspondente bancário responsável pela análise e formalização do financiamento destinado à quitação do saldo perante a empresa.",
+      "",
+      "**CONGELAMENTO TEMPORÁRIO DAS PARCELAS**",
+      "Desde que o titular cumpra as obrigações previstas nesta declaração e forneça tempestivamente os documentos necessários à operação, ficam abrangidas pelo congelamento temporário as parcelas com vencimento entre {{PERIODO_CONGELAMENTO_INICIO}} e {{PERIODO_CONGELAMENTO_FIM}}, correspondente a {{QTD_PARCELAS_CONGELADAS}} parcelas.",
+      "",
+      "Durante o período indicado na cláusula acima, não serão aplicados novos encargos sobre as parcelas expressamente abrangidas pelo congelamento, ressalvadas as hipóteses de descumprimento das condições desta declaração ou de alteração formalmente aprovada pela empresa.",
+      "",
+      "O congelamento não implica quitação, remissão, novação, alteração definitiva do contrato ou renúncia a direitos. Também não alcança parcelas, encargos ou obrigações não expressamente identificados nesta declaração.",
+      "",
+      "**QUITAÇÃO E REPASSE**",
+      "A quitação somente ocorrerá após: (i) assinatura e registro do contrato de financiamento, quando exigido; (ii) efetivo repasse dos recursos à empresa; (iii) conferência e conciliação financeira dos valores. Diferenças apuradas deverão ser regularizadas antes da emissão do termo de quitação.",
+      "",
+      "**RELAÇÃO COM A INSTITUIÇÃO FINANCEIRA**",
+      "Esta declaração não representa quitação do financiamento bancário, nem autoriza baixa ou cancelamento de eventual alienação fiduciária registrada em favor da instituição financeira.",
+      "",
+      "**Canais de Atendimento**",
+      "Em caso de dúvidas, entre em contato com o time da Moura Leite Loteamentos:",
+      "Telefone / WhatsApp: 4020-2109",
+      "E-mail: recebimentos@mouraleite.com.br",
+      "",
+      "Botucatu, {{DATA_EMISSAO_EXTENSO}}",
+      "",
+      "____________________________________________",
+      "MOURA LEITE LOTEAMENTOS"
+    ].join("\n");
+    const corpoDom = (corpoEl && String(corpoEl.value || "").trim()) || salvo["doc-deciq-corpo"] || (corpoEl && corpoEl.defaultValue) || "";
+    const corpo = String(corpoDom || corpoPadrao);
+    return { titulo: titulo, corpo: corpo };
+  },
+
+  async gerarPdfDeclaracaoPadrao(proc, dados, fileName) {
+    const rel = window.RelacionamentoApp;
+    if (!rel || typeof rel._paginarDoc !== "function" || typeof rel._baixarPaginasPdf !== "function") {
+      throw new Error("Gerador de PDF padrão (Documentos Padrões) não está disponível. Atualize a página e tente novamente.");
+    }
+    const modelo = this.obterModeloDeclaracaoPadrao();
+    const holders = Array.isArray(dados.titulares) ? dados.titulares : [];
+    if (!holders.length) throw new Error("Não encontrei titulares para preencher a declaração.");
+    const titularesTexto = holders.length === 1
+      ? (holders[0].nome + " – CPF/CNPJ: " + holders[0].documento)
+      : holders.map((p, idx) => (idx + 1) + "º TITULAR: " + p.nome + " – CPF/CNPJ: " + p.documento).join("\n");
+    const meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+    const [ano, mes, dia] = String(dados.emissao || "").split("-").map(Number);
+    if (!ano || !mes || !dia) throw new Error("A data de emissão da declaração é inválida.");
+    const dataExtenso = dia + " de " + meses[mes - 1] + " de " + ano;
+    const periodo = dados.periodoCongelamento || {};
+    const saldoFmt = this.fmtMoney(dados.saldoPresente);
+    const saldoExtenso = typeof window.valorPorExtensoBRL === "function" ? window.valorPorExtensoBRL(dados.saldoPresente) : "";
+    const valorComercialFmt = this.fmtMoney(dados.valorComercial);
+    const valorComercialExtenso = typeof window.valorPorExtensoBRL === "function" ? window.valorPorExtensoBRL(dados.valorComercial) : "";
+    const codEmp = String(proc.costCenterId || proc.empId || "").trim();
+    const unidadeRotulo = [codEmp, dados.unidade].filter(Boolean).join(" - ") || dados.unidade || "—";
+    const tituloNum = String(proc.titulo || proc.receivableBillId || "—");
+    const extras = {
+      PREAMBULO: String(dados.preambulo || "").trim(),
+      EMPREENDIMENTO: String(dados.empreendimento || proc.emp || "—"),
+      UNIDADE_NOME: String(dados.unidade || proc.unit || "—"),
+      TITULARES_CONTRATO: titularesTexto,
+      NOME_CLIENTE: holders[0].nome,
+      CPF_CNPJ: holders[0].documento,
+      VALOR_COMERCIAL: String(dados.valorComercialTexto || (valorComercialFmt.replace(/^R\$\s*/, "") + (valorComercialExtenso ? " (" + valorComercialExtenso + ")" : ""))),
+      VALOR_COMERCIAL_FORMATADO: valorComercialFmt,
+      VALOR_COMERCIAL_EXTENSO: valorComercialExtenso,
+      SALDO_DEVEDOR_PRESENTE: String(dados.saldoPresenteTexto || (saldoFmt.replace(/^R\$\s*/, "") + (saldoExtenso ? " (" + saldoExtenso + ")" : ""))),
+      SALDO_DEVEDOR: saldoFmt,
+      SALDO_DEVEDOR_EXTENSO: saldoExtenso,
+      SALDO_CORRIGIDO: saldoFmt,
+      SALDO_CORRIGIDO_EXTENSO: saldoExtenso,
+      PERIODO_CONGELAMENTO_INICIO: this.fmtDate(periodo.inicio) || "—",
+      PERIODO_CONGELAMENTO_FIM: this.fmtDate(periodo.fim) || "—",
+      QTD_PARCELAS_CONGELADAS: String(periodo.quantidade || 0),
+      DATA_EMISSAO_EXTENSO: dataExtenso,
+      DATA_HOJE_EXTENSO: dataExtenso,
+      DATA_ATUAL_EXTENSO: dataExtenso,
+      DATA_BASE_SALDO: this.fmtDate(dados.emissao) || new Date().toLocaleDateString("pt-BR"),
+      CIDADE_ATUAL: "Botucatu",
+      TITULO: tituloNum,
+      NUM_CONTRATO: String(proc.contractNumber || proc.contractId || "—"),
+      NUMERO_CONTRATO: String(proc.contractNumber || proc.contractId || "—"),
+      EMPRESA_NOME: "MOURA LEITE LOTEAMENTOS"
+    };
+    const markup = typeof window.formatDocPadraoMarkup === "function" ? window.formatDocPadraoMarkup(modelo.corpo) : modelo.corpo;
+    const preenchido = typeof rel._fillDocVars === "function"
+      ? rel._fillDocVars(markup, extras)
+      : (typeof window.applyDistratoTemplateVars === "function" ? window.applyDistratoTemplateVars(markup, extras) : markup);
+    let filled = String(preenchido || "");
+    if (typeof window.centerSimpleDocSignature === "function") filled = window.centerSimpleDocSignature(filled);
+    const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 28px;">Título: ${this.esc(tituloNum)} | Unidade: ${this.esc(unidadeRotulo)}</div>
+      <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.02em;margin:0 0 22px;">${this.esc(modelo.titulo)}</h2>`;
+    const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;white-space:pre-wrap;color:#111;";
+    const visivel = (s) => String(s || "").replace(/<[^>]+>/g, "").trim();
+    const blocos = [];
+    filled.split(/\n[ \t]*\n/).map((b) => b.replace(/^\n+|\s+$/g, "")).filter((b) => visivel(b) || /<table/i.test(b)).forEach((b) => {
+      const txt = visivel(b);
+      if (blocos.length && /^_{5,}/.test(txt)) blocos[blocos.length - 1] += "\n\n" + b;
+      else blocos.push(b);
+    });
+    const paginas = rel._paginarDoc(topo, blocos.length ? blocos : [filled], corpoCss);
+    const pdf = await rel._baixarPaginasPdf(paginas, fileName || "declaracao-saldo-devedor.pdf", { retornar: true });
+    const blob = pdf && typeof pdf.output === "function" ? pdf.output("blob") : null;
+    if (!blob || !blob.size) throw new Error("O PDF da declaração ficou vazio.");
+    return { pdf: pdf, blob: blob };
+  },
+
   limparEstilosDocxPreviewGlobais() {
     Array.from(document.head.querySelectorAll("style")).forEach((st) => {
       if (!st || st.getAttribute("data-fin-keep") === "1") return;
@@ -4241,7 +4366,7 @@ const FinanciamentoApp = {
     this.limparEstilosDocxPreviewGlobais();
     const container = document.createElement("div");
     container.setAttribute("data-fin-docx-temp", "1");
-    container.style.cssText = "position:fixed;left:-12000px;top:0;width:816px;z-index:-1;background:#fff;visibility:hidden;pointer-events:none;";
+    container.style.cssText = "position:fixed;left:-12000px;top:0;width:816px;z-index:-1;background:#fff;pointer-events:none;";
     const styleHost = document.createElement("div");
     styleHost.setAttribute("data-fin-docx-styles", "1");
     container.appendChild(styleHost);

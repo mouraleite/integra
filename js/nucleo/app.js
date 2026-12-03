@@ -47571,6 +47571,15 @@ async function previewDocPadrao(tipo) {
     if (typeof applyDistratoConditionals === 'function') corpo = applyDistratoConditionals(corpo, { hasConjuge: true });
     let filled = await fillLegalPreview(corpo);
     const exemplosFin = {
+      EMPREENDIMENTO: 'JARDIM DOS IPÊS II',
+      UNIDADE_NOME: 'I-271',
+      TITULARES_CONTRATO: 'JOÃO DA SILVA – CPF/CNPJ: 123.456.789-00',
+      VALOR_COMERCIAL: '72.000,00 (setenta e dois mil reais)',
+      SALDO_DEVEDOR_PRESENTE: '48.320,15 (quarenta e oito mil, trezentos e vinte reais e quinze centavos)',
+      PERIODO_CONGELAMENTO_INICIO: '10/12/2026',
+      PERIODO_CONGELAMENTO_FIM: '10/02/2027',
+      QTD_PARCELAS_CONGELADAS: '3',
+      DATA_EMISSAO_EXTENSO: new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }),
       SALDO_DEVEDOR: 'R$ 48.320,15',
       SALDO_DEVEDOR_EXTENSO: 'quarenta e oito mil, trezentos e vinte reais e quinze centavos',
       SALDO_CORRIGIDO: 'R$ 51.040,00',
