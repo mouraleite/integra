@@ -179,7 +179,7 @@ const CentralEmailApp = {
 
   assinatura(t) {
     return [t && t.nome, t && t.assunto, t && t.corpo, t && t.tag, t && t.diasVencido,
-      (t && t.destino) || "contrato", (t && t.para) || "", (t && t.cc) || "", (t && t.remetente) || "", (t && t.layout) || "", (t && t.layoutHtml) || ""].join("\u0001");
+      (t && t.destino) || "contrato", (t && t.para) || "", (t && t.cc) || "", (t && t.remetente) || "", (t && t.layout) || "", JSON.stringify((t && t.layoutTextos) || {}), Number(t && t.diasPagamento) || 0].join("\u0001");
   },
 
   // Lista de e-mails válidos, sem repetição, a partir de texto separado por vírgula, ponto e vírgula ou espaço.
@@ -398,6 +398,12 @@ const CentralEmailApp = {
       if (Number(window.getFilaQueueGroup(c)) !== tag) return false;
       const dias = this.diasAtraso(c, tag);
       if (!(dias === alvo || (hoje41 && dias === 41))) return false;
+      // Tag "com pagamento": só depois de N dias do último pagamento (03/12/2026).
+      const espera = Number(t.diasPagamento);
+      if (espera > 0 && this.ehTagComPagto(tag)) {
+        const desde = typeof window.clientLastPaymentDays === "function" ? Number(window.clientLastPaymentDays(c)) : NaN;
+        if (!Number.isFinite(desde) || desde < espera) return false;
+      }
       // 02/12/2026: template com "Não enviar para a terceirizada" pula os clientes da carteira dela.
       if (t.semTerceirizada && this.clienteNaTerceirizada(c)) return false;
       return true;
@@ -875,7 +881,7 @@ const CentralEmailApp = {
     const linhas = this.state.templates.map((t) => `<tr class="${t.status === "aprovado" && !t.ativo ? "cem-desligada" : ""}">
       <td title="${this.esc(t.nome)}" class="cem-quebra"><strong class="cem-nome">${this.esc(t.nome)}</strong>${t.criadoPorNome ? `<small class="cem-cc cem-criado">Criado por ${this.esc(t.criadoPorNome)}</small>` : ""}</td>
       <td class="cem-quebra"><div class="cem-quando"><span class="cem-dias">${this.esc(t.diasVencido)} ${Number(t.diasVencido) === 1 ? "dia" : "dias"}</span><span class="cem-quando-txt">após vencer</span></div>
-        <div class="cem-tag" title="${this.esc(this.rotuloTag(t.tag))}">${this.esc(this.rotuloTag(t.tag))}</div></td>
+        <div class="cem-tag" title="${this.esc(this.rotuloTag(t.tag))}">${this.esc(this.rotuloTag(t.tag))}</div>${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}</td>
       <td class="cem-para">${dest("Para", t.destino === "fixo" ? (t.para || "—") : "E-mails do contrato")}${t.cc ? dest("Cópia", t.cc) : ""}${dest("De", this.rotuloCaixa(t.remetente))}</td>
       <td class="is-center cem-regua">${aprovacao(t)}</td>
       <td class="is-center cem-regua">${regua(t)}</td>
@@ -1006,6 +1012,7 @@ const CentralEmailApp = {
               <div class="cem2-grade cem2-g3">
                 <label>Dias depois de vencido<input id="cem-dias" class="cem-campo" type="number" min="0" step="1" value="${atual ? atual.diasVencido : 5}"></label>
                 <label title="No envio, a régua grava a ocorrência em Ocorrências e Promessas com esta data de retorno. Até lá o título não entra na fila nova da Agenda do operador.">Dias para retorno<input id="cem-retorno" class="cem-campo" type="number" min="0" max="90" step="1" value="${atual ? atual.diasRetorno : 5}"></label>
+                <label id="cem-diaspag-wrap" title="Só envia quando o último pagamento do cliente tiver pelo menos esta quantidade de dias. Vazio ou 0: envia sem olhar a data do pagamento." style="${atual && this.ehTagComPagto(atual.tag) ? "" : "display:none;"}">Dias depois do pagamento<input id="cem-dias-pag" class="cem-campo" type="number" min="0" max="30" step="1" placeholder="Ex.: 10" value="${atual && Number(atual.diasPagamento) > 0 ? Number(atual.diasPagamento) : ""}"></label>
                 <div class="cem-ativo">
                   <span class="cem-rotulo">Régua</span>
                   <label class="moura-switch"${podeLigar ? "" : ` title="${atual && atual.status === "aprovado" ? "Só o administrador liga ou desliga a régua." : "A régua só pode ser ligada depois que o administrador aprovar o template."}"`}>
@@ -1060,13 +1067,13 @@ const CentralEmailApp = {
                     <button type="button" class="btn btn-secondary" onclick="CentralEmailApp.trocarModelo(-1)">Anterior</button>
                     <select id="cem-fmt-nome" class="cem2-formato-nome" title="Escolha o modelo HTML" onchange="CentralEmailApp.escolherModelo(this.value)"></select>
                     <button type="button" class="btn btn-primary" onclick="CentralEmailApp.trocarModelo(1)">Próximo</button>
-                    <button type="button" id="cem-fmt-codigo" class="btn btn-outline" title="Abrir o código-fonte do HTML para trocar textos, cores ou links" onclick="CentralEmailApp.abrirCodigo()"><i data-lucide="code" style="width:14px;height:14px;"></i> Editar código</button>
+                    <button type="button" id="cem-fmt-textos" class="btn btn-outline" title="Mudar ou apagar textos fixos do modelo (botão, títulos, contatos, aviso)" onclick="CentralEmailApp.abrirTextos()"><i data-lucide="type" style="width:14px;height:14px;"></i> Editar textos</button>
                   </span>
                 </div>
-                <div id="cem-codigo" class="cem2-codigo" hidden>
-                  <p class="cem2-nota"><strong>Código-fonte do e-mail.</strong> <code>{{corpo}}</code> é onde entra o texto escrito acima; <code>{{nome}}</code>, <code>{{titulo}}</code>, <code>{{empreendimento}}</code> e as outras variáveis viram os dados do cliente no envio. Troque textos, cores ou links aqui: a prévia atualiza enquanto você digita.</p>
-                  <textarea id="cem-codigo-txt" class="cem-campo cem2-codigo-txt" spellcheck="false" oninput="CentralEmailApp.digitouCodigo()"></textarea>
-                  <div class="cem2-codigo-acoes"><button type="button" class="btn btn-secondary" onclick="CentralEmailApp.descartarCodigo()">Voltar ao modelo original</button></div>
+                <div id="cem-textos" class="cem2-codigo" hidden>
+                  <p class="cem2-nota"><strong>Textos do modelo.</strong> Mude ou apague o que quiser (deixe vazio para tirar). O texto do e-mail continua no campo acima. O que está entre <code>{{ }}</code> vira o dado do cliente. A prévia atualiza enquanto você digita.</p>
+                  <div id="cem-textos-lista" class="cem2-textos-lista"></div>
+                  <div class="cem2-codigo-acoes"><button type="button" class="btn btn-secondary" onclick="CentralEmailApp.restaurarTextos()">Restaurar textos originais</button></div>
                 </div>
                 <p class="cem2-nota" id="cem-previa-nota"></p>
                 <div id="cem-previa" class="cem-previa"></div>
@@ -1114,9 +1121,11 @@ const CentralEmailApp = {
     if (S && S.tomSugerido) this.ia.tom = S.tomSugerido(this.iaCampos().tag);
     this.previa = { indice: -1, lista: [] };
     this.layoutEdit = (atual && atual.layout && this.modelos().achar(atual.layout)) ? atual.layout : "";
-    this.codigoEdit = (atual && atual.layoutHtml) || "";
-    if (this.layoutEdit === "codigo" && !this.codigoEdit) this.layoutEdit = "";
-    this.codigoBase = "";
+    // Textos mudados por modelo (trocar de modelo e voltar não perde o que foi editado).
+    this.textosPorModelo = {};
+    if (this.layoutEdit && atual && atual.layoutTextos && typeof atual.layoutTextos === "object") {
+      this.textosPorModelo[this.layoutEdit] = Object.assign({}, atual.layoutTextos);
+    }
     this.montarClientesPrevia();
     this.atualizarPreview();
   },
@@ -1131,43 +1140,74 @@ const CentralEmailApp = {
 
   usarTextoSimples() {
     this.layoutEdit = "";
-    const box = document.getElementById("cem-codigo");
+    const box = document.getElementById("cem-textos");
     if (box) box.hidden = true;
     this.atualizarPreview();
   },
 
-  /* Código editado: o textarea mostra o código-fonte do modelo escolhido (ou o código já editado do template).
-     Ao digitar, o template passa a usar o modelo "codigo" com esse HTML (campo layoutHtml). */
-  preencherCodigo() {
-    const txt = document.getElementById("cem-codigo-txt");
-    if (!txt) return;
-    txt.value = this.layoutEdit === "codigo" ? (this.codigoEdit || "") : this.modelos().fonte(this.layoutEdit);
+  /* Textos do modelo: cada texto fixo do modelo escolhido vira um campo. O que muda vai para
+     textosPorModelo[modelo] = { textoOriginal: textoNovo }, salvo no template como layoutTextos. */
+  textosAtuais() {
+    const t = (this.textosPorModelo || {})[this.layoutEdit];
+    return t && Object.keys(t).length ? t : null;
   },
 
-  abrirCodigo() {
-    const box = document.getElementById("cem-codigo");
+  // Texto do HTML do modelo (com &amp; etc.) como a pessoa lê.
+  semEntidades(s) {
+    const ta = document.createElement("textarea");
+    ta.innerHTML = String(s || "");
+    return ta.value;
+  },
+
+  montarTextos() {
+    const el = document.getElementById("cem-textos-lista");
+    if (!el) return;
+    const M = this.modelos();
+    const lista = typeof M.textos === "function" ? M.textos(this.layoutEdit) : [];
+    this._textosLista = lista;
+    const mudados = (this.textosPorModelo || {})[this.layoutEdit] || {};
+    el.innerHTML = lista.length ? lista.map((k, i) => {
+      const original = this.semEntidades(k);
+      const atual = Object.prototype.hasOwnProperty.call(mudados, k) ? String(mudados[k]) : original;
+      const campo = original.length > 70
+        ? `<textarea class="cem-campo" rows="2" oninput="CentralEmailApp.digitouTexto(${i}, this.value)">${this.esc(atual)}</textarea>`
+        : `<input class="cem-campo" value="${this.esc(atual)}" oninput="CentralEmailApp.digitouTexto(${i}, this.value)">`;
+      return `<div class="cem2-texto-item${atual !== original ? " is-mudado" : ""}" title="Original: ${this.esc(original)}">${campo}<button type="button" class="btn btn-outline" title="Apagar este texto do e-mail" onclick="CentralEmailApp.apagarTexto(${i}, this)"><i data-lucide="eraser" style="width:14px;height:14px;"></i></button></div>`;
+    }).join("") : `<p class="cem2-nota">Este modelo não tem textos fixos para editar.</p>`;
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+  },
+
+  abrirTextos() {
+    const box = document.getElementById("cem-textos");
     if (!box) return;
-    if (typeof this.modelos().fonte !== "function") return this.aviso("O editor de código não carregou. Atualize a página (Ctrl+F5).");
+    if (typeof this.modelos().textos !== "function") return this.aviso("A edição de textos não carregou. Atualize a página (Ctrl+F5).");
     box.hidden = !box.hidden;
-    if (!box.hidden) this.preencherCodigo();
+    if (!box.hidden) this.montarTextos();
     this.pintarFormato();
   },
 
-  digitouCodigo() {
-    const txt = document.getElementById("cem-codigo-txt");
-    if (!txt) return;
-    if (this.layoutEdit !== "codigo") this.codigoBase = this.layoutEdit;
-    this.codigoEdit = txt.value;
-    this.layoutEdit = "codigo";
-    clearTimeout(this._codigoT);
-    this._codigoT = setTimeout(() => this.atualizarPreview(), 300);
+  digitouTexto(i, valor) {
+    const k = (this._textosLista || [])[i];
+    if (k == null || !this.layoutEdit) return;
+    this.textosPorModelo = this.textosPorModelo || {};
+    const mapa = this.textosPorModelo[this.layoutEdit] = this.textosPorModelo[this.layoutEdit] || {};
+    if (String(valor) === this.semEntidades(k)) delete mapa[k];
+    else mapa[k] = String(valor);
+    const item = document.querySelectorAll("#cem-textos-lista .cem2-texto-item")[i];
+    if (item) item.classList.toggle("is-mudado", Object.prototype.hasOwnProperty.call(mapa, k));
+    clearTimeout(this._textosT);
+    this._textosT = setTimeout(() => this.atualizarPreview(), 250);
   },
 
-  descartarCodigo() {
-    const lista = this.modelos().MODELOS;
-    this.codigoEdit = "";
-    if (this.layoutEdit === "codigo") this.layoutEdit = (this.codigoBase && this.modelos().achar(this.codigoBase)) ? this.codigoBase : (lista[0] ? lista[0].id : "");
-    this.preencherCodigo();
+  apagarTexto(i, bt) {
+    const campo = bt && bt.parentElement && bt.parentElement.querySelector(".cem-campo");
+    if (campo) campo.value = "";
+    this.digitouTexto(i, "");
+  },
+
+  restaurarTextos() {
+    if (this.textosPorModelo) delete this.textosPorModelo[this.layoutEdit];
+    this.montarTextos();
     this.atualizarPreview();
   },
 
@@ -1188,14 +1228,13 @@ const CentralEmailApp = {
 
   escolherModelo(id) {
     if (!this.modelos().achar(id)) return;
-    if (id === "codigo" && !this.codigoEdit) return;
     this.layoutEdit = id;
     this.aposTrocarModelo();
   },
 
   aposTrocarModelo() {
-    const box = document.getElementById("cem-codigo");
-    if (box && !box.hidden) this.preencherCodigo();
+    const box = document.getElementById("cem-textos");
+    if (box && !box.hidden) this.montarTextos();
     this.atualizarPreview();
   },
 
@@ -1210,14 +1249,14 @@ const CentralEmailApp = {
     if (bh) bh.classList.toggle("is-on", !!m);
     if (nav) nav.hidden = !m;
     if (nome && m) {
-      nome.innerHTML = lista.map((x, i) => `<option value="${this.esc(x.id)}">Modelo ${i + 1} de ${lista.length}: ${this.esc(x.nome)}</option>`).join("")
-        + (this.codigoEdit ? `<option value="codigo">Código editado${this.codigoBase && this.modelos().achar(this.codigoBase) ? " (a partir de " + this.esc(this.modelos().achar(this.codigoBase).nome) + ")" : ""}</option>` : "");
+      const mud = this.textosPorModelo || {};
+      nome.innerHTML = lista.map((x, i) => `<option value="${this.esc(x.id)}">Modelo ${i + 1} de ${lista.length}: ${this.esc(x.nome)}${mud[x.id] && Object.keys(mud[x.id]).length ? " (textos editados)" : ""}</option>`).join("");
       nome.value = m.id;
       nome.title = m.descricao;
     }
-    const box = document.getElementById("cem-codigo");
+    const box = document.getElementById("cem-textos");
     if (box && !m) box.hidden = true;
-    const bc = document.getElementById("cem-fmt-codigo");
+    const bc = document.getElementById("cem-fmt-textos");
     if (bc) bc.classList.toggle("is-on", !!(box && !box.hidden));
     return m;
   },
@@ -1588,7 +1627,15 @@ const CentralEmailApp = {
     this.iaPintar();
   },
 
+  /** Tag "Com pagamento nos últimos 30 dias": o template pode esperar N dias depois do último pagamento. */
+  ehTagComPagto(tag) {
+    const G = window.FILA_QUEUE_GROUPS || {};
+    return G.SEM_CATEGORIA_COM_PAGTO != null && Number(tag) === Number(G.SEM_CATEGORIA_COM_PAGTO);
+  },
+
   iaTrocouTag() {
+    const wrap = document.getElementById("cem-diaspag-wrap");
+    if (wrap) wrap.style.display = this.ehTagComPagto(this.iaCampos().tag) ? "" : "none";
     // Tag nova: o tom acompanha o racional dela (se o operador ainda não escolheu outro) e a lista de clientes muda.
     const S = window.CentralEmailSugestoes;
     if (S && S.tomSugerido && !this.ia.tomManual) this.ia.tom = S.tomSugerido(this.iaCampos().tag);
@@ -1637,9 +1684,8 @@ const CentralEmailApp = {
     // Modelo HTML: a prévia vai num iframe para os estilos do e-mail não se misturarem com os do Integra.
     if (nota) nota.textContent += " Modelo " + modelo.nome + ": " + modelo.descricao;
     const doc = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body style=\"margin:0;\">"
-      + this.modelos().envolver(modelo.id, `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;">${textoHtml}</div>`, dp.ctx, this.codigoEdit)
+      + this.modelos().envolver(modelo.id, `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;">${textoHtml}</div>`, dp.ctx, this.textosAtuais())
       + "</body></html>";
-    if (nota && modelo.id === "codigo" && !/\{\{\s*corpo\s*\}\}/.test(this.codigoEdit || "")) nota.textContent += " Atenção: o código não tem {{corpo}}, então o texto escrito acima não aparece no e-mail.";
     previa.classList.add("is-html");
     previa.innerHTML = (titulo ? `<p style="margin:0 0 8px;"><strong>Título:</strong> ${this.esc(titulo)}</p>` : "")
       + `<iframe class="cem-previa-html" title="Prévia do e-mail em HTML"></iframe>` + rodapeAnexo;
@@ -1704,7 +1750,8 @@ const CentralEmailApp = {
       cc: this.listaEmails(ccTxt).join(", "),
       remetente: this.caixaValida((document.getElementById("cem-de") || {}).value),
       layout: this.layoutEdit && this.modelos().achar(this.layoutEdit) ? this.layoutEdit : "",
-      layoutHtml: this.layoutEdit === "codigo" ? String(this.codigoEdit || "") : "",
+      layoutTextos: this.layoutEdit && this.textosAtuais() ? Object.assign({}, this.textosAtuais()) : {},
+      diasPagamento: this.ehTagComPagto(tag) ? Math.min(30, Math.max(0, Math.round(Number((document.getElementById("cem-dias-pag") || {}).value) || 0))) : 0,
       criadoPorEmail: (anterior && anterior.criadoPorEmail) || quem.email,
       criadoPorNome: (anterior && anterior.criadoPorNome) || quem.nome,
       status: "pendente",
@@ -1724,10 +1771,6 @@ const CentralEmailApp = {
         item.ativo = !!chave.checked;
         if (item.ativo) item.avisoCriador = false;
       }
-    }
-    if (item.layout === "codigo" && !/\{\{\s*corpo\s*\}\}/.test(item.layoutHtml)) {
-      this.aviso("O código editado precisa ter {{corpo}} no lugar onde entra o texto do e-mail.");
-      return;
     }
     const antes = this.state.templates;
     this.state.templates = antes.filter((t) => t.id !== item.id).concat([item]);
@@ -1786,11 +1829,14 @@ const CentralEmailApp = {
     if (caixa) caixa.innerHTML = texto;
   },
 
-  verTemplate(id) {
+  async verTemplate(id) {
     const t = this.achar(id);
     if (!t) return;
+    // Prévia com um cliente real: primeiro quem recebe hoje por este template; senão, alguém da mesma tag na fila.
+    const c = this.clientesDoTemplate(t)[0] || this.clientesDaTag(t.tag)[0];
+    if (c) return this.verClienteObj(t, c);
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), this.EXEMPLO));
-    this.abrirLeitura(t.nome, (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "") + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, this.EXEMPLO, this.PARCELAS_EXEMPLO), this.EXEMPLO, t.layoutHtml)
+    this.abrirLeitura(t.nome, (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "") + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, this.EXEMPLO, this.PARCELAS_EXEMPLO), this.EXEMPLO, t.layoutTextos)
       + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato em PDF anexado no envio</span>` : ""));
   },
 
@@ -1799,6 +1845,10 @@ const CentralEmailApp = {
     if (!t) return;
     const c = this.clientesDoTemplate(t)[indice];
     if (!c) return;
+    return this.verClienteObj(t, c);
+  },
+
+  async verClienteObj(t, c) {
     try { await this.garantirUltimoPagamento([c]); } catch (e) {}
     const ctx = this.contextoCliente(c);
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), ctx));
@@ -1807,7 +1857,7 @@ const CentralEmailApp = {
       + (dest.para.length ? "Para: " + this.esc(dest.para.join(", ")) + "<br>" : (t.destino === "fixo" ? "" : "Para: e-mail do cliente no Sienge<br>"))
       + (dest.cc.length ? "Cópia: " + this.esc(dest.cc.join(", ")) + "<br>" : "");
     this.abrirLeitura(c.customerName || t.nome, `<span style="color:#64748b;">${cab}</span><br>` + (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "")
-      + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, ctx, this.parcelasDe(c)), ctx, t.layoutHtml)
+      + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, ctx, this.parcelasDe(c)), ctx, t.layoutTextos)
       + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(ctx.titulo)}.pdf</span>` : ""));
   },
 
@@ -1897,7 +1947,8 @@ const CentralEmailApp = {
       pares.forEach(([t, c]) => {
         const ctx = this.contextoCliente(c);
         delete ctx.titulo;
-        itens.push({ templateId: t.id, customerId: String(c.customerId), titulo: String(c.saleId), ctx, parcelas: this.parcelasDe(c) });
+        // operador: dono da carteira do título; a ocorrência do envio fica na agenda dele com a data de retorno.
+        itens.push({ templateId: t.id, customerId: String(c.customerId), titulo: String(c.saleId), ctx, parcelas: this.parcelasDe(c), operador: String(c.assignedOperator || "") });
       });
       try { localStorage.setItem(chave, String(Date.now())); } catch (e) {}
       let mudouTag = false;

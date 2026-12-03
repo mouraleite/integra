@@ -8463,6 +8463,14 @@ async function initializeApplication() {
       });
   };
 
+  // Ocorrência na agenda do operador: escrita por ele ou, no e-mail automático da Central, com o retorno
+  // marcado para ele (operadorRetorno = dono da carteira no envio). Só para Ocorrências e Promessas, não para
+  // contagem de contatos do operador.
+  window.occurrenceDoOperador = function(occ, operatorName) {
+    if (!occ) return false;
+    if (window.occurrenceAuthorMatchesOperator(occ.author, operatorName)) return true;
+    return !!occ.operadorRetorno && window.occurrenceAuthorMatchesOperator(occ.operadorRetorno, operatorName);
+  };
   window.occurrenceAuthorMatchesOperator = function(author, operatorName) {
       const normalize = str => String(str || "")
           .normalize("NFD")
@@ -33716,8 +33724,8 @@ async function loadAgendaTab(showLoader = false) {
   if (selectedOperator !== "Todos") {
       agendaCustomerIds = agendaCustomerIds.filter(id => {
           const occList = AppState.notes[id] || AppState.notes[String(id)] || [];
-          return occList.some(occ => window.occurrenceAuthorMatchesOperator
-            ? window.occurrenceAuthorMatchesOperator(occ.author, selectedOperator)
+          return occList.some(occ => window.occurrenceDoOperador
+            ? window.occurrenceDoOperador(occ, selectedOperator)
             : normalizeStr(occ.author || "OUTROS") === selOp);
       });
   }
@@ -33818,7 +33826,7 @@ async function loadAgendaTab(showLoader = false) {
     const customer = customers[custId] || customers[custIdStr] || { name: 'Cliente ' + custIdStr };
     
     occList.forEach(occ => {
-      if (selectedOperator !== "Todos" && !window.occurrenceAuthorMatchesOperator(occ.author, selectedOperator)) return;
+      if (selectedOperator !== "Todos" && !window.occurrenceDoOperador(occ, selectedOperator)) return;
 
       // 1. Process Pending Promises for KPIs
       if (occ.promiseDate && occ.promiseStatus === "Pendente" && occ.status !== "Cancelada") {
@@ -34326,8 +34334,8 @@ window.collectAgendaDueItems = function(dateStr, opts) {
             if (!baseSale || !c.sale || c.sale === baseSale) { handledLater = true; break; }
           }
         }
-        if (selectedOperator !== 'Todos' && typeof window.occurrenceAuthorMatchesOperator === 'function'
-            && !window.occurrenceAuthorMatchesOperator(occ.author, selectedOperator)) return;
+        if (selectedOperator !== 'Todos' && typeof window.occurrenceDoOperador === 'function'
+            && !window.occurrenceDoOperador(occ, selectedOperator)) return;
         if (typeFilter !== 'todas') {
           if (typeFilter === 'promessa' && !occ.promiseDate && !occ.checkPaymentDate) return;
           if (typeFilter !== 'promessa' && String(occ.canal || '').toLowerCase() !== typeFilter) return;

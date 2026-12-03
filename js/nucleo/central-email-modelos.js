@@ -124,6 +124,55 @@
     const t = val(v, "titulo");
     return t ? "Título " + esc(t) : "";
   }
+  /* Peças usadas pelos modelos 21 a 50. */
+  function mk(id, nome, descricao, montar) { return { id, nome, descricao, montar }; }
+  function cabecalhoCentro(fundo, logo, sub) {
+    return `<tr><td align="center" style="background:${fundo};padding:22px 28px;${FONTE}"><img src="${logo}" alt="Moura Leite" height="40" style="display:inline-block;height:40px;border:0;">${sub ? `<br><span style="color:${fundo === "#ffffff" ? "#5b6b62" : "#d6eadf"};font-size:12px;">${sub}</span>` : ""}</td></tr>`;
+  }
+  function botaoCor(rotulo, cor, href) {
+    return `<tr><td align="center" style="padding:18px 28px 6px;"><a href="${href || WHATS}" target="_blank" style="display:inline-block;background:${cor};color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;padding:13px 30px;border-radius:6px;${FONTE}">${esc(rotulo)}</a></td></tr>`;
+  }
+  function botaoDuplo() {
+    const b = (rot, cor, href) => `<td align="center" width="50%" style="padding:0 6px;"><a href="${href}" target="_blank" style="display:block;background:${cor};color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px;padding:13px 8px;border-radius:6px;${FONTE}">${rot}</a></td>`;
+    return `<tr><td style="padding:16px 22px 6px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>`
+      + b("Chamar no WhatsApp", LARANJA, WHATS) + b("Ligar " + FONE, VERDE, "tel:" + FONE.replace(/\D/g, "")) + `</tr></table></td></tr>`;
+  }
+  function destaques(itens) {
+    const it = itens.filter((x) => x[1]);
+    if (!it.length) return "";
+    const w = Math.floor(100 / it.length);
+    return `<tr><td style="padding:20px 22px 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>`
+      + it.map((x) => `<td width="${w}%" style="padding:0 6px;vertical-align:top;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f7f5;border:1px solid #d6eadf;border-radius:8px;"><tr><td align="center" style="padding:12px 6px;${FONTE}"><span style="color:#8a978f;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">${esc(x[0])}</span><br><strong style="color:${VERDE};font-size:15px;">${esc(x[1])}</strong></td></tr></table></td>`).join("")
+      + `</tr></table></td></tr>`;
+  }
+  function faixaTitulo(v) {
+    const partes = [tituloDe(v), val(v, "unidade") ? "Unidade " + esc(val(v, "unidade")) : "", esc(val(v, "empreendimento"))].filter(Boolean);
+    return partes.length ? `<tr><td align="center" style="background:#e7f6ee;padding:12px 28px;color:${VERDE};font-size:14px;font-weight:bold;${FONTE}">${partes.join(" · ")}</td></tr>` : "";
+  }
+  function qrRodape() {
+    return `<tr><td style="padding:14px 28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f7f5;border-radius:8px;"><tr>`
+      + `<td width="96" style="padding:12px;"><img src="${QR}" alt="QR Code da Central de Atendimento" width="80" height="80" style="display:block;width:80px;height:80px;border:0;"></td>`
+      + `<td style="padding:12px 12px 12px 0;color:#1f2937;font-size:13px;line-height:1.5;${FONTE}"><strong style="color:${VERDE};">Prefere pelo celular?</strong><br>Aponte a câmera para o QR Code e fale com a Central de Atendimento pelo WhatsApp.</td>`
+      + `</tr></table></td></tr>`;
+  }
+  function destaqueData(rotulo, valor, sub) {
+    return valor ? `<tr><td align="center" style="padding:22px 28px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border:2px solid ${LARANJA};border-radius:10px;"><tr><td align="center" style="padding:12px 28px;${FONTE}"><span style="color:#9a4a12;font-size:12px;text-transform:uppercase;letter-spacing:.5px;">${rotulo}</span><br><strong style="color:${VERDE};font-size:24px;">${esc(valor)}</strong>${sub ? `<br><span style="color:#5b6b62;font-size:12px;">${sub}</span>` : ""}</td></tr></table></td></tr>` : "";
+  }
+  function paginaBorda(fundo, borda, miolo) {
+    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${fundo};${FONTE}"><tr><td align="center" style="padding:24px 12px;">`
+      + `<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background:#ffffff;border:3px solid ${borda};border-radius:12px;overflow:hidden;">${miolo}</table>`
+      + `</td></tr></table>`;
+  }
+  function compacto(miolo) {
+    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#e9efeb;${FONTE}"><tr><td align="center" style="padding:16px 8px;">`
+      + `<table role="presentation" width="440" cellpadding="0" cellspacing="0" border="0" style="width:440px;max-width:100%;background:#ffffff;border-radius:10px;overflow:hidden;">${miolo}</table></td></tr></table>`;
+  }
+  function textoEstreito(corpo) {
+    return `<tr><td style="padding:20px 20px 6px;color:#1f2937;font-size:15px;line-height:1.6;${FONTE}">${corpo}</td></tr>`;
+  }
+  function situacaoDe(v) {
+    return [["Situação", val(v, "texto_abertas")], ["Em aberto desde", val(v, "vencimento")], ["Último pagamento", val(v, "ultimo_pagamento")]];
+  }
 
   const MODELOS = [
     {
@@ -293,13 +342,91 @@
         const topo = `<tr><td align="center" style="padding:26px 28px 0;${FONTE}"><span style="color:${VERDE};font-size:20px;font-weight:bold;">${nome ? esc(nome) + ", obrigado" : "Obrigado"} por fazer parte da Moura Leite</span>${val(v, "empreendimento") ? `<br><span style="color:#5b6b62;font-size:13px;">Cliente ${esc(val(v, "empreendimento"))}</span>` : ""}</td></tr>`;
         return pagina("#eef6f1", cabecalho(v) + topo + texto(corpo) + botao("Conversar com a Central") + assinatura("Conte com a gente,") + aviso() + rodape());
       }
-    }
+    },
+    mk("centralizado", "Centralizado", "Logo centralizado no cabeçalho verde, texto e botão da Central.",
+      (c, v) => pagina("#e9efeb", cabecalhoCentro(VERDE, LOGO, tituloDe(v)) + faixa(LARANJA, 5) + texto(c) + botao() + aviso() + rodape())),
+    mk("centralizado-resumo", "Centralizado com resumo", "Logo centralizado, texto, resumo do título e contatos.",
+      (c, v) => pagina("#e9efeb", cabecalhoCentro(VERDE, LOGO, tituloDe(v)) + faixa(LARANJA, 5) + texto(c) + resumo(v) + botao() + contatos(false) + aviso() + rodape())),
+    mk("topo-branco", "Topo branco", "Cabeçalho branco com logo colorido e linha laranja, resumo e botão verde.",
+      (c, v) => pagina("#f3f4f2", topoCor("#ffffff", LOGO_COR, tituloDe(v), "#5b6b62") + faixa(LARANJA, 3) + texto(c) + resumo(v) + botaoCor("Falar com a Central de Atendimento", VERDE) + aviso() + rodapeClaro())),
+    mk("faixa-dupla", "Faixa dupla", "Faixas verde e laranja no topo, logo colorido centralizado e texto.",
+      (c, v) => pagina("#e9efeb", faixa(VERDE, 10) + faixa(LARANJA, 4) + cabecalhoCentro("#ffffff", LOGO_COR, tituloDe(v)) + divisor() + texto(c) + botao() + contatos(false) + aviso() + rodape())),
+    mk("mensagem-para", "Mensagem para o cliente", "Título grande \"Mensagem para (primeiro nome)\" antes do texto.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + tituloGrande(val(v, "primeiro_nome") ? "Mensagem para " + esc(val(v, "primeiro_nome")) : "Mensagem da Moura Leite", VERDE) + texto(c) + botao() + contatos(false) + aviso() + rodape())),
+    mk("aviso-vencimento", "Aviso de vencimento", "Quadro laranja com a data da parcela mais antiga em aberto.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + destaqueData("Parcela em aberto desde", val(v, "vencimento"), val(v, "texto_abertas") ? esc(val(v, "texto_abertas")) : "") + texto(c) + botao() + contatos(false) + aviso() + rodape())),
+    mk("proxima-parcela", "Próxima parcela", "Destaque para a próxima parcela e o vencimento dela.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + destaqueData("Próxima parcela" + (val(v, "ordinal_proxima") ? " (" + esc(val(v, "ordinal_proxima")) + ")" : ""), val(v, "vencimento_proxima"), "") + texto(c) + botao() + contatos(false) + aviso() + rodape())),
+    mk("ultimo-pagamento", "Último pagamento", "Destaque para a data do último pagamento registrado.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + destaqueData("Seu último pagamento", val(v, "ultimo_pagamento"), "") + texto(c) + resumo(v) + botao() + aviso() + rodape())),
+    mk("tempo-qr", "Linha do tempo com QR Code", "Linha do tempo das datas do título e QR Code para falar pelo celular.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + texto(c) + linhaTempo(v) + qrRodape() + botao() + aviso() + rodape())),
+    mk("passos-canais", "Passos e canais", "Três passos para regularizar e os botões de WhatsApp, telefone e e-mail.",
+      (c, v) => {
+        const passos = [["1", "Fale com a Central"], ["2", "Escolha a melhor forma"], ["3", "Título em dia"]];
+        const linha = `<tr><td style="padding:12px 22px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` + passos.map((p) => `<td align="center" width="33%" style="padding:0 4px;${FONTE}"><div style="width:34px;height:34px;line-height:34px;border-radius:17px;background:${LARANJA};color:#ffffff;font-weight:bold;font-size:15px;margin:0 auto;">${p[0]}</div><span style="color:${VERDE};font-size:13px;font-weight:bold;">${p[1]}</span></td>`).join("") + `</tr></table></td></tr>`;
+        return pagina("#e9efeb", cabecalho(v) + texto(c) + linha + canais() + aviso() + rodape());
+      }),
+    mk("opcoes-resumo", "Formas de regularizar com resumo", "Resumo do título e as três formas de regularizar.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + texto(c) + resumo(v) + opcoes() + botao("Escolher com a Central") + aviso() + rodape())),
+    mk("atencao-canais", "Atenção com canais", "Faixa vermelha de pendência e botões de WhatsApp, telefone e e-mail.",
+      (c, v) => pagina("#f6eceb", cabecalho(v) + faixaAviso("#fdecea", "#c0392b", "#a12a1f", "Atenção: pendência no " + (tituloDe(v) ? tituloDe(v).toLowerCase() : "título"), "#a12a1f", esc(val(v, "texto_abertas")), "") + texto(c) + canais() + aviso() + rodape())),
+    mk("lembrete-qr", "Lembrete com QR Code", "Faixa \"Lembrete\" em tom leve e QR Code da Central.",
+      (c, v) => pagina("#eef6f1", cabecalho(v) + faixaAviso("#eaf6ef", VERDE, VERDE, "Lembrete", VERDE, esc(val(v, "texto_abertas")), "") + texto(c) + contatos(true) + aviso() + rodape())),
+    mk("escuro-ficha", "Verde escuro com ficha", "Fundo verde-escuro, ficha do imóvel e botão laranja.",
+      (c, v) => pagina(VERDE_ESC, topoCor(VERDE, LOGO, tituloDe(v), "#d6eadf") + faixa(LARANJA, 5) + texto(c) + fichaImovel(v) + botao() + aviso() + rodape())),
+    mk("laranja-passos", "Laranja com passo a passo", "Cabeçalho laranja, texto e três passos numerados.",
+      (c, v) => {
+        const passos = [["1", "Fale com a Central", "WhatsApp ou telefone " + FONE + "."], ["2", "Escolha a melhor forma", "Boleto atualizado, Pix ou acordo."], ["3", "Pronto", "Seu título volta a ficar em dia."]];
+        const bloco = `<tr><td style="padding:10px 28px;">` + passos.map((p) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px;"><tr><td width="40" style="vertical-align:top;"><div style="width:30px;height:30px;line-height:30px;border-radius:15px;background:${LARANJA};color:#ffffff;text-align:center;font-weight:bold;font-size:14px;${FONTE}">${p[0]}</div></td><td style="vertical-align:top;color:#1f2937;font-size:14px;line-height:1.5;${FONTE}"><strong style="color:${VERDE};">${esc(p[1])}</strong><br><span style="color:#5b6b62;">${esc(p[2])}</span></td></tr></table>`).join("") + `</td></tr>`;
+        return pagina("#fbf1ea", topoCor(LARANJA, LOGO, tituloDe(v)) + faixa(VERDE, 5) + texto(c) + bloco + botaoCor("Falar com a Central", VERDE) + aviso() + rodape());
+      }),
+    mk("minimalista-resumo", "Minimalista com resumo", "Fundo branco, logo colorido, texto e resumo do título, sem cabeçalho de cor.",
+      (c, v) => pagina("#ffffff", topoCor("#ffffff", LOGO_COR, tituloDe(v), "#5b6b62") + divisor() + texto(c) + resumo(v)
+        + `<tr><td style="padding:6px 28px 18px;${FONTE}font-size:14px;"><a href="${WHATS}" target="_blank" style="color:${LARANJA};font-weight:bold;text-decoration:none;">Falar com a Central de Atendimento &rarr;</a></td></tr>` + aviso() + rodapeClaro())),
+    mk("carta-qr", "Carta com QR Code", "Visual de carta, assinatura da Central e QR Code para o celular.",
+      (c, v) => pagina("#f3f4f2", faixa(VERDE, 6) + topoCor("#ffffff", LOGO_COR, esc([val(v, "empreendimento"), val(v, "unidade")].filter(Boolean).join(" · ")), "#5b6b62") + texto(c) + assinatura() + qrRodape() + aviso() + rodapeClaro())),
+    mk("carta-resumo", "Carta com resumo", "Visual de carta com o resumo do título antes da assinatura.",
+      (c, v) => pagina("#f3f4f2", faixa(VERDE, 6) + topoCor("#ffffff", LOGO_COR, tituloDe(v), "#5b6b62") + texto(c) + resumo(v) + assinatura() + aviso() + rodapeClaro())),
+    mk("compacto-resumo", "Compacto com resumo", "Versão estreita para celular, com o resumo do título.",
+      (c, v) => compacto(`<tr><td align="center" style="background:${VERDE};padding:14px;"><img src="${LOGO}" alt="Moura Leite" height="30" style="display:inline-block;height:30px;border:0;"></td></tr>` + faixa(LARANJA, 4)
+        + textoEstreito(c) + resumo(v).replace("padding:14px 28px;", "padding:10px 20px;")
+        + `<tr><td align="center" style="padding:14px 20px 18px;"><a href="${WHATS}" target="_blank" style="display:block;background:${LARANJA};color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;padding:13px 10px;border-radius:6px;${FONTE}">Falar com a Central · ${FONE}</a></td></tr>` + rodapeClaro())),
+    mk("compacto-verde", "Compacto verde", "Versão estreita para celular, com botão verde e topo branco.",
+      (c, v) => compacto(`<tr><td align="center" style="padding:16px;"><img src="${LOGO_COR}" alt="Moura Leite" height="34" style="display:inline-block;height:34px;border:0;"></td></tr>` + faixa(VERDE, 4)
+        + textoEstreito(c)
+        + `<tr><td align="center" style="padding:14px 20px 18px;"><a href="${WHATS}" target="_blank" style="display:block;background:${VERDE};color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;padding:13px 10px;border-radius:6px;${FONTE}">Falar com a Central · ${FONE}</a></td></tr>` + rodapeClaro())),
+    mk("cartoes-situacao", "Cartões de situação", "Três cartões: situação, em aberto desde e último pagamento.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + destaques(situacaoDe(v)) + texto(c) + botao() + contatos(false) + aviso() + rodape())),
+    mk("tres-destaques", "Três destaques do imóvel", "Cartões com unidade, título e situação logo abaixo do cabeçalho.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + destaques([["Unidade", val(v, "unidade")], ["Título", val(v, "titulo")], ["Situação", val(v, "texto_abertas")]]) + texto(c) + botao() + aviso() + rodape())),
+    mk("faixa-titulo", "Faixa do título", "Faixa verde-clara com título, unidade e empreendimento sob o cabeçalho.",
+      (c, v) => pagina("#e9efeb", cabecalho(v, " ") + faixaTitulo(v) + texto(c) + botao() + contatos(false) + aviso() + rodape())),
+    mk("rodape-qr", "QR Code no rodapé", "Texto, botão e um bloco de QR Code discreto antes do rodapé.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + texto(c) + botao() + qrRodape() + aviso() + rodape())),
+    mk("botao-duplo", "Dois botões", "Botões lado a lado: chamar no WhatsApp e ligar para a Central.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + texto(c) + resumo(v) + botaoDuplo() + aviso() + rodape())),
+    mk("selo-30", "Selo 30 anos", "Cabeçalho com \"Moura Leite · 30 anos\", texto e assinatura da Central.",
+      (c, v) => pagina("#e9efeb", cabecalho(v, "Moura Leite · 30 anos realizando sonhos") + texto(c) + resumo(v) + botao() + assinatura("Conte com a gente,") + aviso() + rodape())),
+    mk("sobrio", "Sóbrio cinza", "Tons de cinza com detalhes verdes, para um visual mais discreto.",
+      (c, v) => pagina("#eef0f2", topoCor("#374151", LOGO, tituloDe(v), "#e5e7eb") + faixa(VERDE, 4) + texto(c) + resumo(v) + botaoCor("Falar com a Central de Atendimento", "#374151") + contatos(false) + aviso() + rodapeClaro())),
+    mk("borda-verde", "Borda verde", "Cartão com borda verde grossa, logo colorido e texto limpo.",
+      (c, v) => paginaBorda("#f3f4f2", VERDE, topoCor("#ffffff", LOGO_COR, tituloDe(v), "#5b6b62") + faixa(LARANJA, 3) + texto(c) + resumo(v) + botao() + aviso() + rodapeClaro())),
+    mk("empreendimento-tempo", "Empreendimento e linha do tempo", "Nome do empreendimento em destaque e as datas do título em linha do tempo.",
+      (c, v) => {
+        const emp = val(v, "empreendimento");
+        const hero = emp ? `<tr><td align="center" style="background:${VERDE_ESC};padding:22px 28px;${FONTE}"><span style="color:#9fd1b6;font-size:12px;letter-spacing:1px;text-transform:uppercase;">Seu imóvel</span><br><span style="color:#ffffff;font-size:22px;font-weight:bold;">${esc(emp)}</span>${val(v, "unidade") ? `<br><span style="color:#d6eadf;font-size:14px;">Unidade ${esc(val(v, "unidade"))}</span>` : ""}</td></tr>` : "";
+        return pagina("#e9efeb", cabecalho(v) + hero + faixa(LARANJA, 3) + texto(c) + linhaTempo(v) + botao() + aviso() + rodape());
+      }),
+    mk("completo", "Completo", "Tudo junto: situação, texto, resumo, linha do tempo, formas de regularizar, canais e QR Code.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + destaques(situacaoDe(v)) + texto(c) + resumo(v) + linhaTempo(v) + opcoes() + canais() + qrRodape() + aviso() + rodape()))
   ];
 
-  /* Código editado: o operador abre o código-fonte de um modelo e muda textos, cores etc. O código guarda
-     {{corpo}} no lugar do texto do template e {{variavel}} no lugar dos dados do título; no envio, cada um
-     é trocado pelo valor do cliente. Não entra na lista MODELOS (é sempre do próprio template). */
-  const CODIGO = { id: "codigo", nome: "Código editado", descricao: "HTML editado à mão a partir de um modelo." };
+  /* Textos editados: o operador gosta do modelo, mas quer mudar ou tirar algum texto fixo dele (botão, título,
+     aviso...). O template guarda { textoOriginal: textoNovo } (campo layoutTextos). O texto original é o trecho
+     do HTML do modelo com {{variavel}} no lugar dos dados; o novo é texto puro (vazio = some) e também aceita
+     {{variavel}}. A troca vale só para o trecho inteiro igual ao original e nunca mexe no texto do template. */
+  const MARCA = "\u0001CORPO\u0001";
   const CHAVES = ["saudacao", "primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas",
     "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo"];
 
@@ -308,38 +435,57 @@
   }
 
   function achar(id) {
-    if (id === CODIGO.id) return CODIGO;
     return MODELOS.find((m) => m.id === id) || null;
   }
 
-  /** Código-fonte de um modelo, com {{corpo}} e {{variáveis}} no lugar dos dados (ponto de partida da edição). */
-  function fonte(id) {
-    const m = MODELOS.find((x) => x.id === id);
-    if (!m) return "";
-    const v = { __fonte: true };
-    CHAVES.forEach((k) => { v[k] = "{{" + k + "}}"; });
-    // Uma linha por bloco (<tr>) para ficar legível no editor; a quebra entre tags não muda o e-mail.
-    return m.montar("{{corpo}}", v).replace(/(<tr[ >]|<\/table>)/g, "\n$1").trim();
+  const TEXTO_NO = />([^<>]+)</g;
+  // Trecho que não vale editar: espaço, separador, só uma variável ou o lugar do texto do template.
+  function textoIgnorado(t) {
+    return !t || t.indexOf(MARCA) >= 0 || /^(?:&nbsp;|\s|·|&rarr;)*$/.test(t) || /^\{\{[a-z_]+\}\}$/.test(t);
   }
 
-  /** Monta o código editado: {{corpo}} recebe o texto; {{variavel}} recebe o dado do cliente (com escape). */
-  function montarCodigo(codigo, corpoHtml, v) {
-    return String(codigo || "").replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (tudo, k) => {
-      if (k === "corpo") return String(corpoHtml || "");
+  /** Textos fixos do modelo (HTML, com {{variavel}} no lugar dos dados), na ordem em que aparecem. */
+  function textos(id) {
+    const m = achar(id);
+    if (!m) return [];
+    const v = { __fonte: true };
+    CHAVES.forEach((k) => { v[k] = "{{" + k + "}}"; });
+    const lista = [];
+    String(m.montar(MARCA, v)).replace(TEXTO_NO, (tudo, t) => {
+      const x = t.trim();
+      if (!textoIgnorado(x) && lista.indexOf(x) < 0) lista.push(x);
+      return tudo;
+    });
+    return lista;
+  }
+
+  function preencher(s, v, escapar) {
+    return (escapar ? esc(s) : String(s)).replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (tudo, k) => {
       if (k === "data_hoje") return hojeBr();
       return CHAVES.indexOf(k) >= 0 ? esc(val(v, k)) : tudo;
     });
   }
 
-  /** Veste o texto (HTML já com variáveis e quadro) com o modelo escolhido. Sem modelo, devolve o texto como veio.
-      codigo: HTML do modelo "Código editado" (campo layoutHtml do template). */
-  function envolver(id, corpoHtml, v, codigo) {
-    if (id === CODIGO.id) return codigo ? montarCodigo(codigo, corpoHtml, v || {}) : String(corpoHtml || "");
-    const m = achar(String(id || ""));
-    return m ? m.montar(String(corpoHtml || ""), v || {}) : String(corpoHtml || "");
+  function aplicarTextos(html, trocas, v) {
+    const pares = Object.keys(trocas).map((k) => [preencher(k, v, false), preencher(String(trocas[k] == null ? "" : trocas[k]), v, true)]);
+    return html.replace(TEXTO_NO, (tudo, t) => {
+      const x = t.trim();
+      const par = x && pares.find((p) => p[0] === x);
+      return par ? ">" + t.replace(x, () => par[1]) + "<" : tudo;
+    });
   }
 
-  const api = { MODELOS, CODIGO, achar, envolver, fonte };
+  /** Veste o texto (HTML já com variáveis e quadro) com o modelo escolhido. Sem modelo, devolve o texto como veio.
+      trocas: textos do modelo mudados no template (campo layoutTextos). */
+  function envolver(id, corpoHtml, v, trocas) {
+    const m = achar(String(id || ""));
+    if (!m) return String(corpoHtml || "");
+    const dados = v || {};
+    if (!trocas || typeof trocas !== "object" || !Object.keys(trocas).length) return m.montar(String(corpoHtml || ""), dados);
+    return aplicarTextos(m.montar(MARCA, dados), trocas, dados).split(MARCA).join(String(corpoHtml || ""));
+  }
+
+  const api = { MODELOS, achar, envolver, textos };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (raiz) raiz.CentralEmailModelos = api;
 })(typeof window !== "undefined" ? window : null);

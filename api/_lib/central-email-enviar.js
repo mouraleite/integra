@@ -110,7 +110,7 @@ const DIAS_RETORNO_PADRAO = 5;
 function diasRetornoDo(t) {
   const n = Number(t && t.diasRetorno);
   if (Number.isFinite(n) && n >= 0) return Math.min(90, Math.round(n));
-  const m = /{{retorno:(d+)}}/.exec(String((t && t.corpo) || "") + String((t && t.assunto) || ""));
+  const m = /\{\{retorno:(\d+)\}\}/.exec(String((t && t.corpo) || "") + String((t && t.assunto) || ""));
   return m ? Math.min(90, Number(m[1])) : DIAS_RETORNO_PADRAO;
 }
 
@@ -131,7 +131,7 @@ async function gravarOcorrenciaEnvio(o) {
     date: o.em,
     author: "Central de e-mail (automático)",
     text: ("E-MAIL AUTOMÁTICO DA RÉGUA \"" + o.templateNome + "\" ENVIADO PARA " + o.para + ". ASSUNTO: " + o.assunto
-      + ". RETORNO EM " + dataBr(o.retorno) + ".").slice(0, 1500),
+      + ". RETORNO EM " + dataBr(o.retorno) + (o.operador ? " PARA " + String(o.operador).toUpperCase() : "") + ".").slice(0, 1500),
     canal: "E-mail automático",
     iniciativa: null,
     reminder: "",
@@ -142,7 +142,9 @@ async function gravarOcorrenciaEnvio(o) {
     pinned: false,
     origem: "central-email",
     updated_at: o.em,
-    extra: { centralEmailEnvioId: o.envioId }
+    // operadorRetorno: dono da carteira; Ocorrências e Promessas mostra o retorno na agenda dele (o autor segue automático,
+    // para não contar como contato do operador).
+    extra: Object.assign({ centralEmailEnvioId: o.envioId }, o.operador ? { operadorRetorno: String(o.operador) } : {})
   };
   const r = await supabaseAdmin().from("customer_notes").upsert(linha, { onConflict: "id", ignoreDuplicates: true });
   if (r && r.error) throw new Error("Banco não gravou a ocorrência: " + r.error.message);
@@ -348,7 +350,7 @@ module.exports = async function handler(req, res) {
 
       const v = valores(Object.assign({}, it.ctx || {}, { titulo }), hora);
       const assunto = montarAssunto(t.assunto, v);
-      const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutHtml);
+      const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutTextos);
       const anexos = [];
       if (/\{\{extrato\}\}/.test(String(t.corpo || "") + String(t.assunto || ""))) {
         const pdf = await extratoPdf(customerId, titulo);
@@ -374,7 +376,7 @@ module.exports = async function handler(req, res) {
       const emEnvio = new Date().toISOString();
       let ocorrencia = "";
       try {
-        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio });
+        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120) });
         ocorrencia = "ok";
       } catch (e) {
         ocorrencia = String((e && e.message) || e).slice(0, 200);
