@@ -5610,7 +5610,7 @@ const PrestacaoContasApp = {
       const despSemBanc = cx.saida - banc;
       const kDespM = { tit: "Despesas do mês", val: this.pdfMoeda(despSemBanc), cor: despSemBanc > 0.004 ? T.VERMELHO : T.TXT, sub: "sem as despesas bancárias" };
       const kBanc = { tit: "Despesas bancárias", val: this.pdfMoeda(banc), cor: banc > 0.004 ? T.VERMELHO : T.TXT, sub: "por conta dos empreendedores" };
-      const kRetM = { tit: "Retenção", val: retM > 0.004 ? this.pdfMoeda(retM) : "-", cor: retM > 0.004 ? T.LARANJA : T.TXT, sub: retM > 0.004 ? "", det: [{ rot: "Impostos", val: brl(m.impostos || 0) }, { rot: "Desp. operacionais", val: brl(m.despesas || 0) }] };
+      const kRetM = { tit: "Retenção", val: retM > 0.004 ? this.pdfMoeda(retM) : "-", cor: retM > 0.004 ? T.LARANJA : T.TXT, sub: "", det: [{ rot: "Impostos", val: brl(m.impostos || 0) }, { rot: "Desp. operacionais", val: brl(m.despesas || 0) }] };
       if (!(retM > 0.004)) { kRetM.sub = "Sem retenção neste mês"; kRetM.det = []; }
       indicadores = [kRec, kDespM, kBanc, kRetM, kDist];
       ops = ["-", "-", "-", "="];
