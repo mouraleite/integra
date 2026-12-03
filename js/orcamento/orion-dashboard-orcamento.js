@@ -48,7 +48,15 @@ const OrionDashOrcamento = {
       const C = window.OrionOrcamentoCalc;
       const tipo = (c) => { const r = C && C.RECORTES && C.RECORTES[c]; return r ? r.tipo : c === "receitas" ? "RECEITAS" : "DESPESAS"; };
       // mesmo tipo (despesas × despesas, receitas × receitas): troca o recorte sem precisar calcular de novo
-      if (app.conteudo !== it.conteudo) { if (tipo(app.conteudo) === tipo(it.conteudo)) { app.conteudo = it.conteudo; app.abertos = {}; } else { app.conteudo = it.conteudo; app.versao = ""; app.abertos = {}; app.dados = null; app.meses = null; } }
+      if (app.conteudo !== it.conteudo) {
+        if (tipo(app.conteudo) === tipo(it.conteudo)) { app.conteudo = it.conteudo; app.abertos = {}; }
+        else {
+          // despesas × receitas: usa o cálculo que o "Calcular" já deixou pronto para o outro tipo (mesmos filtros)
+          const pronto = this.prontoAnalitico(app, tipo(it.conteudo));
+          app.conteudo = it.conteudo; app.abertos = {}; app.meses = null;
+          if (pronto) app.dados = pronto; else { app.versao = ""; app.dados = null; }
+        }
+      }
       app.visao = it.visao;
     }
     const visivel = document.getElementById("tab-" + T.tab) && document.getElementById("tab-" + T.tab).style.display !== "none";
@@ -60,7 +68,78 @@ const OrionDashOrcamento = {
     this.ligar();
     const at = this.atual(tela);
     const itens = this.ITENS.filter((x) => this.pode(x.tela));
-    return `<div class="odo-barra"><div class="odo-tit">Dashboard de orçamento</div><div class="odo-pills">${itens.map((x) => `<button type="button" class="odo-pill ${x.k === at ? "on" : ""}" onclick="OrionDashOrcamento.ir('${x.k}')">${x.t}</button>`).join("")}</div></div>`;
+    const pre = this._pre ? `<span style="font-size:0.75rem;font-weight:600;color:#6b8474;margin-left:10px">carregando as outras abas: ${this.esc(this._pre)}…</span>` : "";
+    return `<div class="odo-barra"><div class="odo-tit">Dashboard de orçamento${pre}</div><div class="odo-pills">${itens.map((x) => `<button type="button" class="odo-pill ${x.k === at ? "on" : ""}" onclick="OrionDashOrcamento.ir('${x.k}')">${x.t}</button>`).join("")}</div></div>`;
+  },
+  esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); },
+  /** Filtros que a análise usou (para reaproveitar o cálculo só com os mesmos filtros). */
+  chaveFiltros(app) { return [app.ano, app.dept, app.ate || "", app.base, app.versao || "", (app.empresas || []).join(",")].join("|"); },
+  prontoAnalitico(app, tipo) {
+    const x = app._porTipo && app._porTipo[tipo];
+    return x && x.chave === this.chaveFiltros(app) ? x.dados : null;
+  },
+  /**
+   * "Calcular" carrega todas as abas: depois que a aba aberta calcula, as outras telas do Dashboard recebem o mesmo ano,
+   * departamento, base, versão, mês e empresas e calculam em seguida (uma de cada vez). O realizado do Sienge é lido uma vez
+   * só (OrionRealizado guarda em memória) e os meses fechados vêm do banco. Só lê: nada é gravado além do resumo do realizado.
+   */
+  async preCarregar(origem) {
+    if (this._pre) return;
+    const apps = { resumo: window.OrionResumoApp, analitico: window.OrionAnaliticoApp, area: window.OrionAnaliseAreaApp };
+    const copiar = (de, para, campos) => campos.forEach((c) => { if (de[c] !== undefined && para[c] !== undefined) para[c] = Array.isArray(de[c]) ? de[c].slice() : de[c]; });
+    const orig = (app) => this._origCalc.get(app) || app.calcular;
+    const fila = [];
+    const T = (app) => Object.keys(apps).find((k) => apps[k] === app);
+    const tOrig = T(origem);
+    if (tOrig !== "resumo" && apps.resumo && this.pode("resumo")) fila.push(["resumo", "Resumo, Geração de Caixa e Indicadores"]);
+    if (apps.analitico && this.pode("analitico")) {
+      const tipoAtual = tOrig === "analitico" ? origem.tipoAtual() : null;
+      if (tipoAtual !== "DESPESAS") fila.push(["analitico:despesas", "Analíticos e Investimentos"]);
+      if (tipoAtual !== "RECEITAS") fila.push(["analitico:receitas", "Recebimento e Receita de Lotes"]);
+    }
+    if (tOrig !== "area" && apps.area && this.pode("area")) fila.push(["area", "Acompanhamento por Área"]);
+    if (!fila.length) return;
+    try {
+      for (const [k, rot] of fila) {
+        this._pre = rot; this.redesenhar(origem);
+        const [nome, tipo] = k.split(":"), app = apps[nome];
+        if (!app) continue;
+        if (nome === "area") copiar(origem, app, ["ano", "dept", "empresas"]);
+        else copiar(origem, app, ["ano", "dept", "ate", "base", "versao", "empresas"]);
+        if (nome === "area" ? !(app.cabs && app.cabs.orcamentos) : !(app.cabs && app.cabs[app.base])) { try { await app.lerCabecalhos(); } catch (e) { continue; } }
+        if (nome === "analitico") {
+          // calcula numa cópia sem tela, para não mexer no que a aba aberta está mostrando
+          const copia = Object.assign({}, app, { render() {}, conteudo: tipo === "receitas" ? "receitas" : "despesas", visao: "cc", dados: null, carregando: false, erro: "" });
+          await orig(app, "calcular").call(copia);
+          if (copia.dados && !copia.erro) {
+            (app._porTipo = app._porTipo || {})[copia.tipoAtual()] = { chave: this.chaveFiltros(app), dados: copia.dados };
+            if (!app.dados && app.tipoAtual() === copia.tipoAtual()) { app.dados = copia.dados; app.meses = null; }
+          }
+        } else await app.calcular();
+      }
+    } catch (e) { console.warn("[Dashboard de orçamento] pré-carga", e); }
+    this._pre = "";
+    this.redesenhar(origem);
+  },
+  // o calcular de antes do gancho (a cópia não pode disparar outra pré-carga)
+  _origCalc: new WeakMap(),
+  redesenhar(app) { try { if (app && typeof app.render === "function") app.render(); } catch (e) { /* tela */ } },
+  /** Liga o "Calcular" de cada tela do Dashboard: guarda o cálculo por tipo e dispara a pré-carga das outras abas. */
+  ligarCalcular() {
+    Object.keys(this.TELAS).forEach((tela) => {
+      const app = this.TELAS[tela].app();
+      if (!app || app._dashCalc || typeof app.calcular !== "function") return;
+      const orig = app.calcular;
+      OrionDashOrcamento._origCalc.set(app, orig);
+      app.calcular = async function () {
+        const r = await orig.apply(this, arguments);
+        if (this !== app) return r;
+        if (tela === "analitico" && this.dados) (this._porTipo = this._porTipo || {})[this.tipoAtual()] = { chave: OrionDashOrcamento.chaveFiltros(this), dados: this.dados };
+        if (!OrionDashOrcamento._pre && !this.erro && this.dados) setTimeout(() => OrionDashOrcamento.preCarregar(this), 0);
+        return r;
+      };
+      app._dashCalc = true;
+    });
   },
   estilos() {
     if (document.getElementById("odo-estilos")) return;
@@ -90,6 +169,7 @@ const OrionDashOrcamento = {
       };
       app._dashLigado = true;
     });
+    this.ligarCalcular();
   }
 };
 window.OrionDashOrcamento = OrionDashOrcamento;
