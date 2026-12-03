@@ -3081,8 +3081,40 @@ const ParametrizacaoParceiroApp = {
           </div>
         </div>
       </div>
+      ${this.isSociedade(p) ? this.baseDistribuicaoHtml(p) : ""}
       ${this.retencaoSaldoHtml(p)}
     `;
+  },
+
+  /* Sociedade: o valor a distribuir sai do saldo em conta (padrão) ou só do resultado do mês
+     (receita - despesas, sem saldo anterior), como na Vercellino. Parceria e mista já usam o resultado. */
+  baseDistribuicao(p) {
+    return p && p.baseDistribuicao === "resultado" ? "resultado" : "saldo";
+  },
+
+  setBaseDistribuicao(valor) {
+    const p = this.current();
+    if (!p) return;
+    p.baseDistribuicao = valor === "resultado" ? "resultado" : "saldo";
+    this.persist();
+    this.renderKeepScroll();
+  },
+
+  baseDistribuicaoHtml(p) {
+    const atual = this.baseDistribuicao(p);
+    const opcao = (modo, titulo, texto) => `<label style="flex:1 1 260px;display:flex;gap:8px;align-items:flex-start;border:1px solid ${atual === modo ? "#105436" : "#e2e8f0"};background:${atual === modo ? "#e8f5ee" : "#fff"};border-radius:8px;padding:10px 12px;cursor:pointer;">
+        <input type="radio" name="pp-base-dist" ${atual === modo ? "checked" : ""} onchange="ParametrizacaoParceiroApp.setBaseDistribuicao('${modo}')" style="margin-top:2px;">
+        <span><strong style="font-size:0.82rem;color:#1e293b;">${titulo}</strong><span style="display:block;font-size:0.76rem;color:#64748b;line-height:1.35;margin-top:2px;">${texto}</span></span>
+      </label>`;
+    return `
+      <div class="crm-card" style="padding:16px;overflow:hidden;margin-top:12px;">
+        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Valor a distribuir</h3>
+        <p style="margin:0 0 10px;font-size:0.78rem;color:#64748b;line-height:1.4;">De onde sai o saldo a distribuir na prestação de contas.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${opcao("saldo", "Saldo em conta", "Saldo inicial + receita - despesas = saldo da conta da parceria no fim do mês.")}
+          ${opcao("resultado", "Resultado do mês", "Só receita - despesas do mês, sem considerar o saldo anterior.")}
+        </div>
+      </div>`;
   },
 
   /* ---------- Retenção de saldo para o fluxo de caixa do mês seguinte (01/12/2026) ----------

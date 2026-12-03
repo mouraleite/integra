@@ -1797,6 +1797,13 @@ const PrestacaoContasApp = {
     this.retencaoMista = pack;
   },
 
+  /** Sociedade configurada para distribuir só o resultado do mês (receita - despesas, sem saldo anterior). */
+  distribuiResultadoMes() {
+    const PP = window.ParametrizacaoParceiroApp;
+    const part = this.activePartnership();
+    return !!(part && PP && typeof PP.baseDistribuicao === "function" && PP.isSociedade(part) && PP.baseDistribuicao(part) === "resultado");
+  },
+
   /** Impostos e despesas que saem dos empreendedores na mista: da "retenção de saldo" (itens marcados) quando ela
       está ligada na parceria; senão, dos títulos a pagar dos 30 dias após o pagamento do terrenista. */
   valoresRetencaoMista() {
@@ -5615,6 +5622,11 @@ const PrestacaoContasApp = {
       indicadores = [kRec, kDespM, kBanc, kRetM, kDist];
       ops = ["-", "-", "-", "="];
       grupos = [{ rot: "Movimento do mês (100%)", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 4 }];
+    } else if (dist.resultadoMes) {
+      // Receita - despesas do mês, sem saldo anterior nem saldo em conta.
+      indicadores = [kRec, kDesp, kRet, kDist];
+      ops = ["-", "-", "="];
+      grupos = [{ rot: "Movimento do mês", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 3 }];
     } else if (saldoConta != null) {
       const kSaldo = { tit: "Saldo em conta", val: this.pdfMoeda(saldoConta), cor: saldoConta < -0.004 ? T.VERMELHO : T.TXT, sub: "Conta da parceria em " + (dataCurta(cx.dataSaldoAtual) || "fim do período"), borda: T.VERDE };
       if (saldoIni != null) {
@@ -5639,7 +5651,7 @@ const PrestacaoContasApp = {
     const notas = itensRet
       .filter((i) => i.memoria && String(i.memoria).trim() && String(i.memoria).trim().toLowerCase() !== String(i.titulo || "").trim().toLowerCase())
       .map((i) => `${i.titulo}: ${i.memoria}`);
-    if (!parc && !ehMista && saldoConta != null && saldoIni != null) {
+    if (!parc && !ehMista && !dist.resultadoMes && saldoConta != null && saldoIni != null) {
       const dif = Math.round((saldoIni + cx.entrada - cx.saida - saldoConta) * 100) / 100;
       if (Math.abs(dif) >= 0.01) {
         notas.push(`Diferença de ${this.pdfMoeda(Math.abs(dif))} entre o movimento do mês e o saldo da conta (transferências ou lançamentos fora dos centros de custo da parceria).`);
@@ -6385,6 +6397,7 @@ const PrestacaoContasApp = {
     const parceria = !ehMista ? (d.parceria || null) : null;
     let saldoDist;
     let saldoDistSub;
+    const resultadoMes = !ehMista && !parceria && this.distribuiResultadoMes();
     if (ehMista) {
       // Terrenista (receita - despesa na parte dele) + empreendedores
       saldoDist = (Number(d.mista.base) || 0) + d.mista.linhas.reduce((a, r) => a + (Number(r.liquido) || 0), 0);
@@ -6393,6 +6406,10 @@ const PrestacaoContasApp = {
       // Parceria: receita - despesas do mês na parte do parceiro (sem saldo anterior nem saldo em conta)
       saldoDist = parceria.total - ret;
       saldoDistSub = d.retencao ? "Parte do parceiro - retenção" : "Receitas - despesas na parte do parceiro";
+    } else if (resultadoMes) {
+      // Sociedade com "Resultado do mês" na configuração: receita - despesas, sem saldo anterior.
+      saldoDist = cx.saldo - ret;
+      saldoDistSub = d.retencao ? "Receita - despesas - retenção" : "Receita - despesas do mês";
     } else if (saldoConta != null) {
       saldoDist = saldoConta - ret;
       saldoDistSub = d.retencao ? "Saldo em conta - retenção" : "Saldo em conta";
@@ -6424,7 +6441,7 @@ const PrestacaoContasApp = {
         valor: r2((saldoDist * (Number(sc.pct) || 0)) / 100)
       }));
     }
-    return { saldoConta, ehMista, parceria, saldoDist, saldoDistSub, socios };
+    return { saldoConta, ehMista, parceria, resultadoMes, saldoDist, saldoDistSub, socios };
   },
 
   chaveRegistroTitulos() {
