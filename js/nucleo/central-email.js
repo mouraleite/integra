@@ -619,6 +619,37 @@ const CentralEmailApp = {
     }
   },
 
+  /** Administrador: apaga o envio (ex.: e-mail de teste) e a ocorrência automática dele, pelo servidor. */
+  async excluirEnvio(id) {
+    if (!this.souAdmin()) return;
+    const a = this.acomp();
+    const e = (a.lista || []).find((x) => x.id === id);
+    if (!e) return;
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    const pergunta = "Excluir o envio de " + this.dataHora(e.em) + " para " + (this.nomeClienteEnvio(e) || "este cliente")
+      + (e.titulo ? " (título " + e.titulo + ")" : "") + "?\n\nApaga também a ocorrência automática gravada na ficha do cliente"
+      + " (e a data de retorno dela). O e-mail que já saiu não é recolhido da caixa do cliente.";
+    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
+    if (!ok) return;
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ excluir: id }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) return avisar("Não foi possível excluir: " + (body.error || ("HTTP " + res.status)));
+      a.lista = (a.lista || []).filter((x) => x.id !== id);
+      this.render();
+      if (typeof window.showToast === "function") {
+        window.showToast("Envio excluído" + (body.ocorrencia ? " com a ocorrência da ficha." : " (não havia ocorrência gravada)."), "success");
+      }
+      try { await this.lerEnviosDoDia(); } catch (e2) {}
+    } catch (err) {
+      avisar("Não foi possível excluir agora: " + ((err && err.message) || err));
+    }
+  },
+
   filtroAcomp(campo, valor) {
     const a = this.acomp();
     a[campo] = String(valor || "");
@@ -743,6 +774,7 @@ const CentralEmailApp = {
         <td class="is-right cem-acoes">
           <button type="button" class="tvig-ico" title="Ver o e-mail enviado" onclick="CentralEmailApp.verEnvio('${this.esc(e.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
           <button type="button" class="tvig-ico" title="Baixar PDF com o e-mail e as confirmações" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down" style="width:15px;height:15px;"></i></button>
+          ${this.souAdmin() ? `<button type="button" class="tvig-ico" title="Excluir este envio (ex.: teste) e a ocorrência automática gravada na ficha do cliente" onclick="CentralEmailApp.excluirEnvio('${this.esc(e.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;color:#b91c1c;"></i></button>` : ""}
         </td>
       </tr>`;
     }).join("");
@@ -757,7 +789,7 @@ const CentralEmailApp = {
       </div>
       <p class="cem-ac-info">${a.carregando ? "Carregando…" : `${lista.length} de ${total} envio(s) no período.`} Entrega e leitura chegam por e-mail na caixa de envio e dependem do servidor e do leitor do cliente; a abertura vem da imagem de rastreio e não aparece se o cliente bloquear imagens.${a.msg ? ` <strong>${this.esc(a.msg)}</strong>` : ""}</p>
       <div class="cc-scroll cem-ac-scroll"><table class="cc-table cem-tabela cem-tabela-ac">
-        <colgroup><col style="width:104px"><col style="width:19%"><col style="width:64px"><col style="width:13%"><col><col style="width:108px"><col style="width:108px"><col style="width:120px"><col style="width:108px"><col style="width:70px"></colgroup>
+        <colgroup><col style="width:104px"><col style="width:19%"><col style="width:64px"><col style="width:13%"><col><col style="width:108px"><col style="width:108px"><col style="width:120px"><col style="width:108px"><col style="width:${this.souAdmin() ? 98 : 70}px"></colgroup>
         <thead><tr><th>Envio</th><th>Cliente</th><th class="is-center">Título</th><th>Template</th><th>Para</th><th>Situação</th><th>Entrega</th><th title="Confirmada = recibo de leitura do Outlook; Lido = o e-mail foi aberto (imagem de rastreio)">Leitura</th><th>Abertura</th><th class="is-right">Ações</th></tr></thead>
         <tbody>${linhas || `<tr><td colspan="10" style="text-align:center;padding:30px;white-space:normal;">${a.carregando ? "Carregando…" : "Nenhum e-mail encontrado com esses filtros."}</td></tr>`}</tbody>
       </table></div>`;

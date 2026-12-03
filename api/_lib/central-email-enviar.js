@@ -321,6 +321,34 @@ module.exports = async function handler(req, res) {
 
   let corpo;
   try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
+
+  // Administrador? (conferido pelo cadastro do login, não pelo navegador)
+  const souAdmin = async () => {
+    try {
+      const { cadastrosAtivos } = require("../../lib/integra-auth");
+      const cad = await cadastrosAtivos(req.integraEmail || "");
+      return Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim() === "ADMINISTRADOR");
+    } catch (e) { return false; }
+  };
+
+  // Excluir envio (botão da lixeira no Acompanhamento, ex.: e-mail de teste): só administrador. Apaga o registro do
+  // envio e a ocorrência automática ligada a ele (id "central-email-<id do envio>"), que tirava o título da Agenda.
+  if (typeof corpo.excluir === "string" && corpo.excluir) {
+    if (!(await souAdmin())) return responder(res, 403, { error: "Só o administrador pode excluir envios." });
+    const envioId = String(corpo.excluir).slice(0, 300);
+    try {
+      const sb = supabaseAdmin();
+      const oc = await sb.from("customer_notes").delete().eq("id", "central-email-" + envioId).eq("origem", "central-email").select("id");
+      if (oc && oc.error) throw new Error("Banco não apagou a ocorrência: " + oc.error.message);
+      const en = await sb.from("central_email_envios").delete().eq("id", envioId).select("id");
+      if (en && en.error) throw new Error("Banco não apagou o envio: " + en.error.message);
+      console.log("[central-email-enviar] envio excluído " + JSON.stringify({ envioId, por: req.integraEmail || "", ocorrencia: (oc.data || []).length }));
+      return responder(res, 200, { ok: true, envio: (en.data || []).length, ocorrencia: (oc.data || []).length });
+    } catch (e) {
+      return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) });
+    }
+  }
+
   const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, MAX_ITENS) : [];
   if (!itens.length) return responder(res, 400, { error: "Nada para enviar." });
 
@@ -328,13 +356,7 @@ module.exports = async function handler(req, res) {
   // pelo cadastro do login. Com ele, template aprovado sai mesmo com a régua desligada.
   let forcado = false;
   if (corpo.forcar === true) {
-    let ehAdmin = false;
-    try {
-      const { cadastrosAtivos } = require("../../lib/integra-auth");
-      const cad = await cadastrosAtivos(req.integraEmail || "");
-      ehAdmin = Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim() === "ADMINISTRADOR");
-    } catch (e) { ehAdmin = false; }
-    if (!ehAdmin) return responder(res, 403, { error: "Só o administrador pode forçar o envio." });
+    if (!(await souAdmin())) return responder(res, 403, { error: "Só o administrador pode forçar o envio." });
     forcado = true;
   }
   // Reenvio (botão "Enviar agora para este cliente", só administrador): manda de novo mesmo se o cliente já recebeu
