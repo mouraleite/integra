@@ -12711,6 +12711,11 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem-var-grupo h4 { margin: 0; color: #64748b; font-size: 0.68rem; letter-spacing: 0.04em; text-transform: uppercase; }
 .cem-var { display: block; width: 100%; text-align: left; border: 1px solid #bbf7d0; background: #f0fdf4; color: #105436; border-radius: 8px; padding: 7px 10px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
 .cem-card-aviso { width: min(640px, 100%); }
+.cem-card-aprova { width: min(900px, 100%); }
+.cem-aprova-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.cem-aprova-topo h4, .cem-aprova-topo p { margin: 0 0 4px; }
+.cem-aprova-topo .btn { flex-shrink: 0; }
+.cem-aprova-previa { max-height: 60vh; overflow-y: auto; }
 .cem-aprova-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
 .cem-retorno input { width: 100%; }
 .cem-legenda { margin: 8px 0; color: #64748b; font-size: 0.75rem; }

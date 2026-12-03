@@ -1832,12 +1832,23 @@ const CentralEmailApp = {
   async verTemplate(id) {
     const t = this.achar(id);
     if (!t) return;
-    // Prévia com um cliente real: primeiro quem recebe hoje por este template; senão, alguém da mesma tag na fila.
+    const p = await this.previaTemplate(t);
+    this.abrirLeitura(p.titulo, p.html);
+  },
+
+  /** Prévia do e-mail do template com um cliente real: primeiro quem recebe hoje por ele; senão, alguém da mesma
+      tag na fila; sem ninguém, o cliente de exemplo. Usada no olhinho e na aprovação. */
+  async previaTemplate(t) {
     const c = this.clientesDoTemplate(t)[0] || this.clientesDaTag(t.tag)[0];
-    if (c) return this.verClienteObj(t, c);
+    if (c) return { titulo: c.customerName || t.nome, html: await this.previaCliente(t, c) };
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), this.EXEMPLO));
-    this.abrirLeitura(t.nome, (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "") + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, this.EXEMPLO, this.PARCELAS_EXEMPLO), this.EXEMPLO, t.layoutTextos)
-      + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato em PDF anexado no envio</span>` : ""));
+    return {
+      titulo: t.nome,
+      html: `<span style="color:#64748b;">Nenhum cliente desta tag na fila de hoje: prévia com o cliente de exemplo.</span><br><br>`
+        + (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "")
+        + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, this.EXEMPLO, this.PARCELAS_EXEMPLO), this.EXEMPLO, t.layoutTextos)
+        + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato em PDF anexado no envio</span>` : "")
+    };
   },
 
   async verCliente(id, indice) {
@@ -1849,16 +1860,21 @@ const CentralEmailApp = {
   },
 
   async verClienteObj(t, c) {
+    this.abrirLeitura(c.customerName || t.nome, await this.previaCliente(t, c));
+  },
+
+  async previaCliente(t, c) {
     try { await this.garantirUltimoPagamento([c]); } catch (e) {}
     const ctx = this.contextoCliente(c);
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), ctx));
     const dest = this.destinatarios(t, c);
-    const cab = "De: " + this.esc(this.rotuloCaixa(t.remetente)) + "<br>"
+    const cab = "Cliente: " + this.esc(c.customerName || "") + (c.saleId ? " · título " + this.esc(c.saleId) : "") + "<br>"
+      + "De: " + this.esc(this.rotuloCaixa(t.remetente)) + "<br>"
       + (dest.para.length ? "Para: " + this.esc(dest.para.join(", ")) + "<br>" : (t.destino === "fixo" ? "" : "Para: e-mail do cliente no Sienge<br>"))
       + (dest.cc.length ? "Cópia: " + this.esc(dest.cc.join(", ")) + "<br>" : "");
-    this.abrirLeitura(c.customerName || t.nome, `<span style="color:#64748b;">${cab}</span><br>` + (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "")
+    return `<span style="color:#64748b;">${cab}</span><br>` + (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "")
       + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, ctx, this.parcelasDe(c)), ctx, t.layoutTextos)
-      + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(ctx.titulo)}.pdf</span>` : ""));
+      + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(ctx.titulo)}.pdf</span>` : "");
   },
 
   async copiar() {
@@ -2035,18 +2051,21 @@ const CentralEmailApp = {
     const lista = id ? this.pendentes().filter((t) => t.id === id) : this.pendentes();
     if (!lista.length) return;
     this.fecharModal();
-    const blocos = lista.map((t) => `<section class="cem-bloco">
-      <h4>${this.esc(t.nome)}</h4>
-      <p>${this.esc(this.rotuloTag(t.tag))} · ${this.esc(t.diasVencido)} dia(s) depois de vencido${t.criadoPorNome ? " · " + this.esc(t.criadoPorNome) : ""}</p>
-      <p>${this.esc(t.assunto)}</p>
-      <div class="cem-aprova-linha">
-        <button type="button" class="btn btn-primary btn-sm" onclick="CentralEmailApp.aprovar('${this.esc(t.id)}')"><i data-lucide="check" style="width:14px;height:14px;"></i> Aprovar texto</button>
+    // Cada template pendente com a prévia do e-mail (cliente real da tag) e o botão de aprovar logo acima.
+    const blocos = lista.map((t, i) => `<section class="cem-bloco">
+      <div class="cem-aprova-topo">
+        <div>
+          <h4>${this.esc(t.nome)}</h4>
+          <p>${this.esc(this.rotuloTag(t.tag))} · ${this.esc(t.diasVencido)} dia(s) depois de vencido${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? " · " + Number(t.diasPagamento) + " dia(s) depois do pagamento" : ""}${t.criadoPorNome ? " · " + this.esc(t.criadoPorNome) : ""}</p>
+        </div>
+        <button type="button" class="btn btn-primary" onclick="CentralEmailApp.aprovar('${this.esc(t.id)}')"><i data-lucide="check" style="width:14px;height:14px;"></i> Aprovar texto</button>
       </div>
+      <div id="cem-aprova-previa-${i}" class="cem-previa cem-aprova-previa">Carregando a prévia com um cliente da fila…</div>
     </section>`).join("");
     const pop = document.createElement("div");
     pop.id = "cem-modal";
     pop.className = "cem-modal";
-    pop.innerHTML = `<div class="cem-card cem-card-aviso" role="dialog" aria-modal="true" aria-labelledby="cem-titulo">
+    pop.innerHTML = `<div class="cem-card cem-card-aviso cem-card-aprova" role="dialog" aria-modal="true" aria-labelledby="cem-titulo">
       <div class="cem-head">
         <h3 id="cem-titulo">Aprovar template</h3>
         <button type="button" class="btn btn-fechar" id="cem-aprov-fechar">Fechar</button>
@@ -2060,6 +2079,14 @@ const CentralEmailApp = {
     pop.querySelector("#cem-aprov-fechar").addEventListener("click", () => {
       try { sessionStorage.setItem("crm_cem_aprov_sessao", "1"); } catch (e) {}
       this.fecharModal();
+    });
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+    lista.forEach(async (t, i) => {
+      let html;
+      try { html = (await this.previaTemplate(t)).html; } catch (e) { html = "Não foi possível montar a prévia agora."; }
+      // Só no pop-up desta abertura (aprovar um fecha e reabre o pop-up com a lista nova).
+      const caixa = pop.isConnected ? pop.querySelector("#cem-aprova-previa-" + i) : null;
+      if (caixa) caixa.innerHTML = html;
     });
   },
 
