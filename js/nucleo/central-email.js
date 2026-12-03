@@ -540,6 +540,14 @@ const CentralEmailApp = {
     this.render();
   },
 
+  /** Link da Fila do dia: abre o Acompanhamento só com os envios de hoje deste template. */
+  verEnviadosHoje(templateId) {
+    const a = this.acomp();
+    const hoje = this.hojeIso();
+    Object.assign(a, { de: hoje, ate: hoje, template: String(templateId || ""), situacao: "", busca: "" });
+    this.setAba("acompanhamento");
+  },
+
   setAba(id) {
     this.state.aba = ["fila", "acompanhamento"].indexOf(id) >= 0 ? id : "templates";
     this.render();
@@ -1040,8 +1048,11 @@ const CentralEmailApp = {
       return `<p class="cem-vazio">A fila de cobrança ainda não foi carregada nesta sessão. Abra a Fila de Cobrança para a central localizar quem completa os dias de atraso hoje.</p>`;
     }
     return ativos.map((t) => {
-      const gente = this.clientesDoTemplate(t);
-      const linhas = gente.map((c, i) => `<tr>
+      const todos = this.clientesDoTemplate(t);
+      // Quem já recebeu hoje sai da fila (fica só no Acompanhamento); o índice original segue para o "Ver e-mail".
+      const gente = todos.map((c, i) => ({ c, i })).filter((x) => { const e = this.envioDe(t, x.c); return !(e && e.status === "enviado"); });
+      const enviados = todos.length - gente.length;
+      const linhas = gente.map(({ c, i }) => `<tr>
         <td title="${this.esc(c.customerName || "")}">${this.esc(c.customerName || "—")}</td>
         <td>${this.esc(c.unitName || "—")}</td>
         <td class="cem-para">${this.esc(this.destinatarios(t, c).para.join(", ") || (t.destino === "fixo" ? "—" : "E-mail do cliente no Sienge"))}</td>
@@ -1050,11 +1061,11 @@ const CentralEmailApp = {
       </tr>`).join("");
       return `<section class="cem-bloco">
         <h4>${this.esc(t.nome)}</h4>
-        <p>${this.esc(this.rotuloTag(t.tag))} · ${this.esc(t.diasVencido)} dia(s) depois de vencido · ${gente.length} cliente(s) hoje${t.cc ? " · Cópia: " + this.esc(t.cc) : ""}</p>
+        <p>${this.esc(this.rotuloTag(t.tag))} · ${this.esc(t.diasVencido)} dia(s) depois de vencido · ${gente.length} cliente(s) na fila${enviados ? ` · <a href="#" class="cem-link-acomp" onclick="event.preventDefault(); CentralEmailApp.verEnviadosHoje('${this.esc(t.id)}')">${enviados} já enviado(s) hoje: ver no Acompanhamento</a>` : ""}${t.cc ? " · Cópia: " + this.esc(t.cc) : ""}</p>
         <div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela">
           <colgroup><col style="width:28%"><col style="width:110px"><col><col style="width:120px"><col style="width:70px"></colgroup>
           <thead><tr><th>Cliente</th><th>Unidade</th><th>E-mail</th><th>Envio de hoje</th><th class="is-right">Ações</th></tr></thead>
-          <tbody>${linhas || `<tr><td colspan="5" style="text-align:center;padding:30px;">Ninguém completa esse atraso hoje.</td></tr>`}</tbody>
+          <tbody>${linhas || `<tr><td colspan="5" style="text-align:center;padding:30px;">${enviados ? "Todos os e-mails de hoje já foram enviados." : "Ninguém completa esse atraso hoje."}</td></tr>`}</tbody>
         </table></div>
       </section>`;
     }).join("");

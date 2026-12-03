@@ -13140,3 +13140,5 @@ div.cem-previa { white-space: normal; }
 /* Cliente respondeu o e-mail (Acompanhamento > Situação). */
 .cem-env.ok.resp { background: #105436; color: #ffffff; }
 .cem-env.ok.resp small { color: #d6eadf; }
+/* Fila do dia: link para os envios de hoje no Acompanhamento. */
+.cem-link-acomp { color: #105436; font-weight: 700; text-decoration: underline; }
