@@ -365,9 +365,42 @@ Object.assign(window.OrionOrcamentosApp, {
  * A gravação continua em salvarEdicao() (mesmas validações e conferência de versão). */
 Object.assign(window.OrionOrcamentosApp, {
   setAbaVendas(v) { if (this.edicao) { this.edicao.abaVendas = v; this.render(); } },
+  /**
+   * Ponte até o ano do orçamento: no orçamento de um ano futuro, o estoque de partida é o disponível hoje no Sienge mais os
+   * distratos e menos as vendas que o forecast de vendas mais recente do ano anterior ("N+M" com o maior N, fora Substituído e
+   * Rascunho) ainda prevê do mês atual até dezembro. Guarda { ano, versao, desde, porCc: { cc: { v, d } } } ou null.
+   */
+  async carregarPonteVendas() {
+    const cab = this.aberto && this.aberto.cab;
+    const hoje = new Date(), ay = hoje.getFullYear(), am = hoje.getMonth() + 1;
+    if (!cab || Number(cab.ano) !== ay + 1) { this.ponteVendas = null; return; }
+    if (this.ponteVendas && this.ponteVendas.ano === ay && this.ponteVendas.lidoEm > Date.now() - 10 * 60000) return;
+    const fx = window.OrionBanco;
+    try {
+      const snap = await fx.getDocs(fx.collection(fx.db, "orion_forecasts"));
+      const docs = [];
+      snap.forEach((d) => { const c = d.data() || {}; if (c.tipo === "VENDAS" && Number(c.ano) === ay && ["Substituído", "Rascunho", "Reprovado"].indexOf(c.status) < 0) docs.push(Object.assign({ _id: d.id }, c)); });
+      const nDe = (c) => { const m = /(\d+)\s*\+\s*(\d+)/.exec(String(c.descricao || "")); return m ? Number(m[1]) : -1; };
+      const maior = docs.reduce((s2, c) => Math.max(s2, nDe(c)), -1);
+      const usados = docs.filter((c) => nDe(c) === maior && maior >= 0);
+      const porCc = {};
+      for (const c of usados) {
+        for (let b = 0; b < (Number(c.blocos) || 1); b++) {
+          const s2 = await fx.getDoc(fx.doc(fx.db, "orion_forecast_itens", `${c._id}_${b}`));
+          ((s2 && s2.exists() ? s2.data() : {}).vendas || []).forEach((x) => {
+            if (Number(x.ano || c.ano) !== ay || Number(x.mes) < am) return;
+            const n = Number(x.vendas) || 0, o = (porCc[String(x.cc)] = porCc[String(x.cc)] || { v: 0, d: 0 });
+            if (n < 0) o.d += -n; else o.v += n;
+          });
+        }
+      }
+      this.ponteVendas = usados.length ? { ano: ay, versao: usados[0].descricao, docs: usados.map((c) => c._id), desde: am, porCc, lidoEm: Date.now() } : { ano: ay, versao: "", docs: [], desde: am, porCc: {}, lidoEm: Date.now() };
+    } catch (err) { this.ponteVendas = null; }
+  },
   /** Unidades disponíveis hoje no Sienge (situação comercial D) de cada empreendimento da grade: estoque inicial do Kardex. */
   async carregarEstoqueVendas() {
     const e = this.edicao; if (!e || typeof window.siengeFetchWithRetry !== "function") return;
+    await this.carregarPonteVendas();
     this.estoqueVendas = this.estoqueVendas || {};
     const falta = [...new Set(e.grade.map((l) => String(l.cc)))].filter((cc) => this.estoqueVendas[cc] === undefined);
     if (!falta.length) return;
@@ -527,12 +560,15 @@ Object.assign(window.OrionOrcamentosApp, {
       l.meses.forEach((m, i) => { const n = Math.abs(Number(m.vendas) || 0); if (l.distrato) p.d[i] += n; else p.v[i] += n; });
     });
     const est = this.estoqueVendas || {}, tot = this.unidadesVendas || {};
+    const ponte = this.ponteVendas && this.aberto && this.aberto.cab && Number(this.ponteVendas.ano) === Number(this.aberto.cab.ano) - 1 ? this.ponteVendas : null;
     // meses travados (já realizados no forecast) ficam fora: o disponível de hoje no Sienge já desconta essas vendas
     const trav = this.aberto && this.aberto.cab ? this.mesesTravados(this.aberto.cab) : [];
     return [...por.values()].sort((x, y) => String(x.cc).localeCompare(String(y.cc), "pt-BR", { numeric: true })).map((p) => {
       const e0 = est[p.cc], semUnidades = typeof e0 === "number" && tot[p.cc] === 0, ok = typeof e0 === "number" && !semUnidades;
+      // estoque de partida: disponível hoje no Sienge + distratos − vendas que o forecast do ano anterior ainda prevê até dezembro
+      const pt = ponte ? ponte.porCc[String(p.cc)] || { v: 0, d: 0 } : null;
       const ini = [], fim = [];
-      let sd = ok ? e0 : null, primeiroNeg = -1;
+      let sd = ok ? e0 + (pt ? pt.d - pt.v : 0) : null, primeiroNeg = -1;
       for (let m = 0; m < 12; m++) {
         if (trav.indexOf(m + 1) >= 0) { ini.push(null); fim.push(null); continue; }
         ini.push(sd);
@@ -545,8 +581,47 @@ Object.assign(window.OrionOrcamentosApp, {
       const prim = ini.findIndex((v) => v != null), base = prim >= 0 ? ini[prim] : null;
       ac = 0;
       const vsoA2 = liq.map((x, m) => { if (ini[m] == null) return null; ac += x; return base > 0 ? ac / base : null; });
-      return Object.assign(p, { e0, semUnidades, carregando: e0 === null || e0 === undefined, erro: e0 === "erro", ini, fim, liq, vsoM, vsoA: vsoA2, primeiroNeg });
+      return Object.assign(p, { e0, ponte: pt, ponteInfo: ponte, partida: ok ? e0 + (pt ? pt.d - pt.v : 0) : null, semUnidades, carregando: e0 === null || e0 === undefined, erro: e0 === "erro", ini, fim, liq, vsoM, vsoA: vsoA2, primeiroNeg });
     });
+  },
+  /**
+   * Ajusta as vendas ao estoque: para cada empreendimento, anda de janeiro a dezembro com o estoque de partida; quando um mês
+   * fica negativo, tira as vendas que faltam do próprio mês e, se não bastar, dos meses anteriores (do mais tarde para o mais
+   * cedo), sempre da linha (plano) com mais unidades no mês. Distratos não mudam. aplicar=false só simula.
+   * Devolve [{ cc, nome, cortes: [{ mes, un }], total }].
+   */
+  ajustarVendasAoEstoque(aplicar) {
+    const e = this.edicao; if (!e) return [];
+    const kx = this.kardexVendas(() => true), trav = this.aberto && this.aberto.cab ? this.mesesTravados(this.aberto.cab) : [];
+    const out = [];
+    kx.forEach((p) => {
+      if (p.partida == null || p.primeiroNeg < 0) return;
+      const linhas = e.grade.filter((l) => String(l.cc) === String(p.cc) && !l.distrato);
+      const v = p.v.slice(), cortes = new Array(12).fill(0);
+      let sd = p.partida;
+      for (let m = 0; m < 12; m++) {
+        if (trav.indexOf(m + 1) >= 0) continue;
+        sd = sd - v[m] + p.d[m];
+        let falta = sd < 0 ? -sd : 0;
+        for (let j = m; j >= 0 && falta > 0; j--) {
+          if (trav.indexOf(j + 1) >= 0) continue;
+          const k = Math.min(falta, v[j]);
+          if (k > 0) { v[j] -= k; cortes[j] += k; falta -= k; sd += k; }
+        }
+      }
+      if (aplicar) cortes.forEach((k, m) => {
+        for (let x = 0; x < k; x++) {
+          const l = linhas.filter((y) => (Number(y.meses[m].vendas) || 0) > 0).sort((a1, b1) => (Number(b1.meses[m].vendas) || 0) - (Number(a1.meses[m].vendas) || 0))[0];
+          if (!l) break;
+          l.meses[m].vendas = (Number(l.meses[m].vendas) || 0) - 1;
+          if (!l.meses[m].vendas) l.meses[m].ticket = 0;
+        }
+      });
+      const lista = cortes.map((un, mes) => ({ mes, un })).filter((x) => x.un > 0);
+      if (lista.length) out.push({ cc: p.cc, nome: p.nome, cortes: lista, total: lista.reduce((s2, x) => s2 + x.un, 0) });
+    });
+    if (aplicar) { e.aviso = out.length ? "Vendas ajustadas ao estoque (nada foi gravado ainda): " + out.map((x) => `${x.cc} −${x.total} (${x.cortes.map((c) => this.C().MESES[c.mes] + " " + c.un).join(", ")})`).join("; ") + ". Confira e clique em Salvar." : "Nenhum empreendimento fica com estoque negativo."; e.erros = []; e.estoqueBloq = false; this.render(); }
+    return out;
   },
   setBuscaVendas(v) {
     const e = this.edicao; if (!e) return;
@@ -610,6 +685,7 @@ Object.assign(window.OrionOrcamentosApp, {
           corpo += `<tr class="og-grupo"><td>${this.esc(p.cc)} ${this.esc(p.nome)} <span style="font-weight:500;font-size:0.7rem;margin-left:6px">${st}</span></td>${MES.map(() => "<td></td>").join("")}<td></td></tr>
             ${sit ? `<tr><td colspan="14" style="padding-left:18px;font-size:0.72rem;color:#475569;white-space:normal">Unidades no Sienge: ${resumo}${sit.outras.length ? ` <button type="button" class="btn btn-secondary" style="height:24px;padding:0 8px;font-size:0.68rem;margin-left:6px" onclick="OrionOrcamentosApp.alternarSituacao('${this.esc(p.cc)}')">${ab ? "▾ esconder" : "▸ ver"} as ${sit.outras.length} unidade(s) fora do disponível e não vendidas</button>` : ""}
               ${ab ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${sit.outras.map((u) => `<span style="border:1px solid #e2e8f0;border-radius:10px;padding:1px 8px;background:#f8fafc">${this.esc(u.nome)} · <b>${this.esc(SN[u.st] || u.st)}</b></span>`).join("")}</div>` : ""}</td></tr>` : ""}
+            ${p.ponteInfo && typeof p.e0 === "number" ? `<tr><td colspan="14" style="padding-left:18px;font-size:0.72rem;color:#475569;white-space:normal">Estoque de partida em janeiro: disponível hoje no Sienge <b>${p.e0}</b>${p.ponteInfo.versao ? ` − vendas <b>${(p.ponte || {}).v || 0}</b> + distratos <b>${(p.ponte || {}).d || 0}</b> previstos de ${MES[p.ponteInfo.desde - 1]} a dez/${p.ponteInfo.ano} no ${this.esc(p.ponteInfo.versao)}` : ` (não há forecast de vendas de ${p.ponteInfo.ano} para somar o fim do ano)`} = <b>${p.partida}</b>.${sit && sit.porSt && sit.porSt.R ? ` Reserva técnica no Sienge: <b>${sit.porSt.R}</b> unidade(s), fora do estoque para venda.` : ""}</td></tr>` : (sit && sit.porSt && sit.porSt.R ? `<tr><td colspan="14" style="padding-left:18px;font-size:0.72rem;color:#475569">Reserva técnica no Sienge: <b>${sit.porSt.R}</b> unidade(s), fora do estoque para venda.</td></tr>` : "")}
             <tr><td style="padding-left:18px">Estoque inicial</td>${p.ini.map((v) => n(v, "color:#475569")).join("")}${n(p.ini[0], "color:#475569")}</tr>
             <tr><td style="padding-left:18px">Orçamento de vendas (un.)</td>${p.v.map((v) => n(v || null)).join("")}${n(tot(p.v))}</tr>
             <tr><td style="padding-left:18px">Orçamento de distratos (un.)</td>${p.d.map((v) => n(v || null, "color:#b91c1c")).join("")}${n(tot(p.d), "color:#b91c1c")}</tr>
@@ -665,6 +741,7 @@ Object.assign(window.OrionOrcamentosApp, {
       </div>
       ${this.htmlExcel()}
       ${e.estoqueBloq && this.ehAdmin() ? `<div style="padding:8px 12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;margin-bottom:8px;font-size:0.8rem;display:flex;gap:10px;align-items:center;flex-wrap:wrap">A trava de estoque não deixou salvar (veja os empreendimentos acima). Como administrador, você pode gravar assim mesmo: o orçamento fica marcado com os empreendimentos que passaram do estoque, quem liberou e quando. <button type="button" class="btn btn-secondary" style="height:32px" ${e.salvando ? "disabled" : ""} onclick="OrionOrcamentosApp.salvarIgnorandoEstoque()">Salvar mesmo assim</button></div>` : ""}
+      ${e.estoqueBloq ? `<div style="padding:8px 12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:8px;font-size:0.8rem;display:flex;gap:10px;align-items:center;flex-wrap:wrap">Para não ficar negativo, o sistema pode tirar só as vendas que faltam: no mês em que o estoque fica negativo e, se não bastar, nos meses anteriores. <button type="button" class="btn btn-secondary" style="height:32px" onclick="OrionOrcamentosApp.ajustarVendasAoEstoque(true)">Ajustar vendas ao estoque</button></div>` : ""}
       ${e.aviso ? `<div style="padding:8px 12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:8px;font-size:0.8rem">${this.esc(e.aviso)}</div>` : ""}
       ${ip ? `<div style="border:1px solid #fde68a;background:#fffbeb;border-radius:8px;padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
           <div style="font-size:0.8rem"><b>IPCA em cascata</b> no ticket médio de ${this.esc(e.grade[ip.i].cc)} · ${this.esc(e.grade[ip.i].plano_venda || "sem plano")}, a partir de ${C.MESES[ip.mi]}</div>
@@ -711,7 +788,7 @@ Object.assign(window.OrionOrcamentosApp, {
     const erros = [];
     kx.forEach((p) => {
       if (p.erro || p.e0 == null) erros.push(`Não consegui conferir o estoque de ${p.cc} ${p.nome} no Sienge. Tente salvar de novo em instantes.`);
-      else if (p.primeiroNeg >= 0) erros.push(`Sem estoque para orçar: ${p.cc} ${p.nome} — em ${C.MESES[p.primeiroNeg]} o estoque fica ${p.fim[p.primeiroNeg]} (disponível hoje no Sienge: ${p.e0}). Reduza as vendas ou inclua distratos.`);
+      else if (p.primeiroNeg >= 0) erros.push(`Sem estoque para orçar: ${p.cc} ${p.nome} — em ${C.MESES[p.primeiroNeg]} o estoque fica ${p.fim[p.primeiroNeg]} (disponível hoje no Sienge: ${p.e0}${p.ponte && (p.ponte.v || p.ponte.d) ? `; até dezembro de ${p.ponteInfo.ano} o ${p.ponteInfo.versao} prevê ${p.ponte.v} venda(s) e ${p.ponte.d} distrato(s), partida ${p.partida}` : ""}). Reduza as vendas ou inclua distratos.`);
     });
     e.aviso = ""; e.conferindo = false;
     const soEstoque = erros.length > 0 && erros.every((x) => x.indexOf("Sem estoque para orçar") === 0);
