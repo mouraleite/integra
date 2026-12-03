@@ -29,7 +29,9 @@
     lbArvore(itens) {
       const F = window.OrionFiltros, AC = window.OrionAcompanhamentoCalc;
       const mapa = F.mapaCcEmpresa();
-      const produto = (nome) => { try { return AC && AC.nomeProjeto ? AC.nomeProjeto(nome) : { cidade: "", produto: String(nome || "") }; } catch (e) { return { cidade: "", produto: String(nome || "") }; } };
+      // parceria com nome do parceiro ("... - PARCERIA ALEXANDRE", "... - PARCERIA TADEU") também é o mesmo empreendimento
+      const limpa = (nome) => String(nome || "").replace(/\s*-\s*PARCERIA\b.*$/i, "").replace(/\s*-\s*MLDU\b.*$/i, "").trim();
+      const produto = (nome) => { try { return AC && AC.nomeProjeto ? AC.nomeProjeto(limpa(nome)) : { cidade: "", produto: limpa(nome) }; } catch (e) { return { cidade: "", produto: limpa(nome) }; } };
       const mesma = (a, b) => a === b || (AC && AC.mesmaObra ? AC.mesmaObra(a, b) || AC.mesmaObra(b, a) : false);
       const cons = this.lbTipo === "consolidado", semPct = new Set();
       const emps = new Map();
