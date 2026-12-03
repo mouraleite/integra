@@ -12580,7 +12580,30 @@ tr.pr-liberado td { background: #f7faf8; }
 
 .cem-intro { margin: 0 0 14px; max-width: 820px; color: #64748b; font-size: 0.85rem; line-height: 1.45; }
 .cem-tabs { margin-bottom: 16px; }
-.cem-topo { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.cem-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+/* 03/12/2026: aba Templates organizada — passos do fluxo, resumo e colunas com rótulos. */
+.cem-passos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.cem-passo { display: flex; gap: 10px; align-items: flex-start; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+.cem-passo > span { flex: 0 0 26px; height: 26px; border-radius: 50%; background: #105436; color: #fff; font-weight: 800; font-size: 0.8rem; display: grid; place-items: center; }
+.cem-passo b { display: block; color: #105436; font-size: 0.85rem; }
+.cem-passo small { display: block; color: #64748b; font-size: 0.74rem; line-height: 1.35; margin-top: 2px; }
+.cem-resumo { display: flex; gap: 8px; flex-wrap: wrap; }
+.cem-resumo > span { background: #fff; border: 1px solid #e2e8f0; border-radius: 999px; padding: 6px 12px; font-size: 0.78rem; color: #475569; }
+.cem-resumo > span b { color: #1c2e24; margin-right: 2px; }
+.cem-resumo > span.is-on { border-color: #bbf7d0; background: #f0fdf4; color: #166534; }
+.cem-resumo > span.is-pend { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+.cem-novo { height: 38px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px; font-size: 0.85rem; }
+.cem-novo svg { width: 16px; height: 16px; }
+.cem-nome { display: block; color: #0f172a; }
+.cem-criado { display: block; margin-top: 2px; }
+.cem-quando { display: flex; align-items: center; gap: 6px; }
+.cem-quando-txt { color: #64748b; font-size: 0.74rem; font-weight: 700; }
+.cem-tag { margin-top: 4px; color: #334155; font-size: 0.76rem; line-height: 1.3; }
+.cem-dest { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 6px; align-items: baseline; line-height: 1.45; }
+.cem-dest > span { color: #94a3b8; font-size: 0.68rem; font-weight: 800; text-transform: uppercase; }
+.cem-dest > b { font-weight: 600; color: #1c2e24; font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cem-tabela td.cem-acoes { text-align: center; }
+@media (max-width: 860px) { .cem-passos { grid-template-columns: 1fr; } }
 /* Tabelas da Central de e-mail seguem o padrão .cc-table (Centros de Custo); aqui só os ajustes da tela. */
 .cem-painel .cc-scroll { margin-bottom: 16px; overflow-x: hidden; }
 .cem-tabela td.cem-para { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; overflow-wrap: anywhere; }
