@@ -627,7 +627,7 @@ const ParametrizacaoParceiroApp = {
 
   chipsSocioHtml(p, s) {
     const chips = [];
-    if (this.isSociedade(p) || this.isMista(p)) {
+    if (this.isSociedade(p) || this.isMista(p) || this.kindOf(p) === "parceria") {
       chips.push(s.ccTitulo
         ? `<span class="pp-chip">CC ${this.esc(s.ccTitulo)}</span>`
         : `<span class="pp-chip is-falta">Sem centro</span>`);
@@ -2081,7 +2081,8 @@ const ParametrizacaoParceiroApp = {
   vinculoTituloHtml(p, s) {
     const F = window.MlEmpresaFilter;
     const sociedade = this.isSociedade(p);
-    const comCentro = sociedade || this.isMista(p);
+    // CC do título: sociedade, mista e parceria (o título de distribuição no Sienge precisa do centro de custo)
+    const comCentro = sociedade || this.isMista(p) || this.kindOf(p) === "parceria";
     const plano = !sociedade && F ? F.html(this.opcoesVinculo("plano", s)) : "";
     const doc = F ? F.html(this.opcoesVinculo("doc", s)) : "";
     const avisoPlano = this.loadingCats ? "Carregando o plano financeiro…" : (this.planosSaida().length ? "" : "Nenhuma conta de resultado de saída carregada.");
@@ -2146,7 +2147,7 @@ const ParametrizacaoParceiroApp = {
     const s = this.socioVinculoAberto();
     const p = this.current();
     const varios = !!(s && p && this.isSociedade(p));
-    const comCentro = !!(s && p && (this.isSociedade(p) || this.isMista(p)));
+    const comCentro = !!(s && p && (this.isSociedade(p) || this.isMista(p) || this.kindOf(p) === "parceria"));
     const campos = varios
       ? [{ campo: "cc", idx: null }].concat(this.normalizarPlanos(s).map((_, idx) => ({ campo: "plano", idx })))
       : [{ campo: "plano", idx: null }];
