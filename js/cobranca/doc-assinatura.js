@@ -69,6 +69,37 @@ const DocAssinaturaApp = {
 
   /** Distrato em aberto do título (o mais recente), lido da lista compartilhada. null quando não há. */
   async distratoAbertoDoTitulo(titulo) {
+    return this.documentoAbertoDoTitulo(titulo, "distrato");
+  },
+
+  /* 03/12/2026: um documento em aberto por título e tipo (ex.: cessão). Até 24h depois de emitido, quem gerou
+     exclui o anterior direto pela lixeira; depois disso, só com baixa aprovada pelo administrador. */
+  HORAS_EXCLUIR: 24,
+
+  dentroDoPrazoExcluir(row) {
+    const t = Date.parse(row && row.createdAt);
+    return Number.isFinite(t) && Date.now() - t <= this.HORAS_EXCLUIR * 3600 * 1000;
+  },
+
+  podeExcluirDireto(row) {
+    if (!row || !this.emAberto(row) || (row.baixa && row.baixa.status === "pendente")) return false;
+    if (!this.dentroDoPrazoExcluir(row)) return false;
+    return this.souAdmin() || this.podePedirBaixa(row);
+  },
+
+  /** Aviso de documento repetido: diz quem gerou, quando, e o que fazer (excluir até 24h ou pedir baixa). */
+  avisoDocumentoAberto(aberto, tipoNome, titulo) {
+    const quando = this.quando(aberto.createdAt);
+    const pedida = aberto.baixa && aberto.baixa.status === "pendente";
+    let passo;
+    if (pedida) passo = "A baixa dele já foi pedida e aguarda o administrador. Depois da aprovação, gere o novo.";
+    else if (this.podeExcluirDireto(aberto)) passo = "Como ele foi emitido há menos de " + this.HORAS_EXCLUIR + " horas, exclua o anterior em Relacionamento > Documentos para assinar (lixeira da linha) e gere de novo.";
+    else if (this.dentroDoPrazoExcluir(aberto)) passo = "Só quem gerou (" + (aberto.userName || "—") + ") pode excluir o anterior nas primeiras " + this.HORAS_EXCLUIR + " horas.";
+    else passo = "Ele foi emitido há mais de " + this.HORAS_EXCLUIR + " horas: peça a baixa do anterior em Relacionamento > Documentos para assinar (lixeira da linha), com a justificativa. O administrador precisa aprovar.";
+    return "Já existe " + tipoNome + " em aberto para o título " + titulo + ", gerada em " + quando + " por " + (aberto.userName || "—") + ".\n\n" + passo;
+  },
+
+  async documentoAbertoDoTitulo(titulo, tipo) {
     const t = this.tituloNum(titulo);
     if (!t) return null;
     let lista = null;
@@ -82,7 +113,7 @@ const DocAssinaturaApp = {
     }
     const locais = (this.lerLocal() || []).concat(this.itens || []);
     const todos = (lista || []).concat(locais.filter((r) => r && (!lista || String(r.id || "").indexOf("local-") === 0)));
-    const abertos = todos.filter((r) => r && r.tipo === "distrato" && this.tituloNum(r.titulo) === t && this.emAberto(r));
+    const abertos = todos.filter((r) => r && r.tipo === tipo && this.tituloNum(r.titulo) === t && this.emAberto(r));
     abertos.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
     return abertos[0] || null;
   },
@@ -451,6 +482,10 @@ const DocAssinaturaApp = {
     const chave = encodeURIComponent(String(r.id));
     if (this.emAberto(r)) {
       const pendente = r.baixa && r.baixa.status === "pendente";
+      // Até 24h depois de emitido: quem gerou exclui direto, sem pedir baixa.
+      if (this.podeExcluirDireto(r)) {
+        return `<button type="button" class="tvig-ico is-danger" title="Excluir (emitido há menos de ${this.HORAS_EXCLUIR} horas, sem precisar pedir baixa)" onclick="DocAssinaturaApp.remover('${chave}')"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>`;
+      }
       // 01/12/2026: só quem gerou o documento (ou o administrador) pede a baixa.
       if (!pendente && !this.souAdmin() && !this.podePedirBaixa(r)) {
         return `<button type="button" class="tvig-ico is-danger" title="${this.esc("Só quem gerou o documento (" + (r.userName || "—") + ") pode pedir a baixa")}" disabled style="opacity:.35;cursor:not-allowed;"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>`;
@@ -824,12 +859,14 @@ const DocAssinaturaApp = {
     const chave = decodeURIComponent(String(id || ""));
     const row = (this.itens || []).find((r) => String(r.id) === chave);
     if (!row) return;
-    // Distrato em aberto não some pela lixeira: só com baixa aprovada pelo administrador.
-    if (row.tipo === "distrato" && this.emAberto(row) && !this.souAdmin()) {
-      alert("Distrato em aberto não pode ser removido. Use Pedir baixa: o administrador aprova a baixa com a justificativa.");
+    // Documento em aberto só sai direto até 24h depois de emitido (quem gerou); depois, só com baixa aprovada.
+    if (this.emAberto(row) && !this.podeExcluirDireto(row) && !this.souAdmin()) {
+      alert("Este documento foi emitido há mais de " + this.HORAS_EXCLUIR + " horas e não pode ser excluído direto. Use Pedir baixa: o administrador aprova a baixa com a justificativa.");
       return;
     }
-    const msg = "Remover " + this.tipoLabel(row.tipo) + " de " + (row.cliente || "este cliente") + " da lista?";
+    const msg = this.emAberto(row)
+      ? "Excluir " + this.tipoLabel(row.tipo) + " de " + (row.cliente || "este cliente") + " (título " + (row.titulo || "—") + ")? Depois disso dá para gerar um novo."
+      : "Remover " + this.tipoLabel(row.tipo) + " de " + (row.cliente || "este cliente") + " da lista?";
     const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
     if (!ok) return;
     this.itens = this.itens.filter((r) => String(r.id) !== chave);
