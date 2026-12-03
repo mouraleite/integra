@@ -481,8 +481,31 @@
     const m = achar(String(id || ""));
     if (!m) return String(corpoHtml || "");
     const dados = v || {};
-    if (!trocas || typeof trocas !== "object" || !Object.keys(trocas).length) return m.montar(String(corpoHtml || ""), dados);
-    return aplicarTextos(m.montar(MARCA, dados), trocas, dados).split(MARCA).join(String(corpoHtml || ""));
+    if (!trocas || typeof trocas !== "object" || !Object.keys(trocas).length) return paraOutlook(m.montar(String(corpoHtml || ""), dados));
+    return paraOutlook(aplicarTextos(m.montar(MARCA, dados), trocas, dados).split(MARCA).join(String(corpoHtml || "")));
+  }
+
+  /** Ajustes para o Outlook do Windows (motor do Word), sem mudar o visual no Gmail/celular/prévia:
+      - botão (<a> com fundo e padding) vira tabela: o Outlook ignora padding e fundo em link, só respeita na célula;
+      - cor de fundo também como atributo bgcolor (o Outlook às vezes perde o background do style e deixa frestas brancas);
+      - altura de linha sem unidade (1.6) vira porcentagem, que o Outlook entende;
+      - faixas finas (laranja) com altura exata. */
+  function paraOutlook(html) {
+    let s = String(html || "");
+    s = s.replace(/<a href="([^"]*)" target="_blank" style="display:(inline-block|block);background:([^;"]+);([^"]*)">([\s\S]*?)<\/a>/g,
+      (tudo, href, disp, cor, resto, rotulo) => {
+        const pad = (/padding:([^;"]+);?/.exec(resto) || [])[1] || "12px 24px";
+        const raio = (/border-radius:([^;"]+);?/.exec(resto) || [])[1] || "6px";
+        const estiloA = resto.replace(/padding:[^;"]+;?/g, "").replace(/border-radius:[^;"]+;?/g, "");
+        const larg = disp === "block" ? ` width="100%"` : ` align="center"`;
+        return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"${larg} style="border-collapse:separate;"><tr>`
+          + `<td align="center" bgcolor="${cor}" style="background:${cor};border-radius:${raio};padding:${pad};mso-padding-alt:${pad};">`
+          + `<a href="${href}" target="_blank" style="display:block;${estiloA}">${rotulo}</a></td></tr></table>`;
+      });
+    s = s.replace(/<(td|table)((?:(?!bgcolor)[^>])*?) style="background:(#[0-9a-fA-F]{3,6});/g, `<$1$2 bgcolor="$3" style="background:$3;`);
+    s = s.replace(/line-height:1\.([0-9]);/g, (t, d) => `line-height:1${d}0%;`);
+    s = s.replace(/height:(\d+)px;line-height:(\d+)px;font-size:0;">&nbsp;/g, `height:$1px;line-height:$2px;font-size:1px;mso-line-height-rule:exactly;">&nbsp;`);
+    return s;
   }
 
   const api = { MODELOS, achar, envolver, textos };
