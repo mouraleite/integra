@@ -12712,6 +12712,21 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem-var { display: block; width: 100%; text-align: left; border: 1px solid #bbf7d0; background: #f0fdf4; color: #105436; border-radius: 8px; padding: 7px 10px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
 .cem-card-aviso { width: min(640px, 100%); }
 .cem-card-aprova { width: min(900px, 100%); }
+.cem-ok-bloco { border: 1px solid #d6eadf; border-radius: 12px; padding: 14px 16px; background: #fbfdfc; margin-bottom: 12px; }
+.cem-ok-topo { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.cem-ok-topo h4 { margin: 0; }
+.cem-ok-selo { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: #e7f6ee; color: #105436; flex-shrink: 0; }
+.cem-ok-sub { margin: 2px 0 0; color: #5b6b62; font-size: 0.78rem; }
+.cem-ok-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.cem-ok-chip { font-size: 0.74rem; color: #1c2e24; background: #ffffff; border: 1px solid #d6eadf; border-radius: 999px; padding: 3px 10px; }
+.cem-ok-chip b { color: #105436; margin-right: 4px; }
+.cem-ok-passos { display: grid; gap: 6px; margin-bottom: 10px; }
+.cem-ok-passos div { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: #334155; }
+.cem-ok-passos span { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-weight: 700; font-size: 0.72rem; flex-shrink: 0; }
+.cem-ok-passos .is-feito span { background: #105436; color: #ffffff; }
+.cem-ok-passos .is-agora span { background: #fff4ec; color: #c2410c; border: 1px solid #f37021; }
+.cem-ok-pergunta { margin: 0 0 10px; font-size: 0.8rem; color: #5b6b62; }
+.cem-ok-acoes { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .cem-aprova-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .cem-aprova-topo h4, .cem-aprova-topo p { margin: 0 0 4px; }
 .cem-aprova-topo .btn { flex-shrink: 0; }

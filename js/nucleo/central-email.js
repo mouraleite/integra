@@ -2188,26 +2188,74 @@ const CentralEmailApp = {
     const itens = lista || [];
     if (!itens.length) return;
     this.fecharModal();
-    const blocos = itens.map((t) => `<section class="cem-bloco">
-      <h4>${this.esc(t.nome)}</h4>
-      <p>O template foi aprovado, mas a régua continua desligada. Deseja fazer alguma modificação antes de ligar?</p>
-      <button type="button" class="btn btn-primary btn-sm" onclick="CentralEmailApp.modificarAprovado('${this.esc(t.id)}')">Modificar</button>
-    </section>`).join("");
+    const chip = (rot, val) => val ? `<span class="cem-ok-chip"><b>${this.esc(rot)}</b> ${this.esc(val)}</span>` : "";
+    const blocos = itens.map((t, i) => {
+      const quando = t.aprovadoEm ? this.dataHora(t.aprovadoEm) : "";
+      const modelo = t.layout && this.modelos().achar(t.layout) ? this.modelos().achar(t.layout).nome : "Texto simples";
+      return `<section class="cem-bloco cem-ok-bloco" data-cem-ok="${i}">
+        <div class="cem-ok-topo">
+          <span class="cem-ok-selo"><i data-lucide="badge-check" style="width:18px;height:18px;"></i></span>
+          <div>
+            <h4>${this.esc(t.nome)}</h4>
+            <p class="cem-ok-sub">Aprovado pelo administrador${quando ? " em " + this.esc(quando) : ""}.</p>
+          </div>
+        </div>
+        <div class="cem-ok-chips">
+          ${chip("Tag", this.rotuloTag(t.tag))}
+          ${chip("Quando", t.diasVencido + " dia(s) após vencer" + (Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? " · " + Number(t.diasPagamento) + " após o pagamento" : ""))}
+          ${chip("Para", t.destino === "fixo" ? (t.para || "—") : "E-mails do contrato")}
+          ${chip("Modelo", modelo)}
+        </div>
+        <div class="cem-ok-passos">
+          <div class="is-feito"><span>1</span> Texto aprovado</div>
+          <div class="is-agora"><span>2</span> Régua desligada: o administrador liga quando for a hora de começar a enviar</div>
+        </div>
+        <p class="cem-ok-pergunta">Confira o e-mail. Se quiser ajustar algo, modifique agora: depois de salvo, o template volta para aprovação.</p>
+        <div id="cem-ok-previa-${i}" class="cem-previa cem-aprova-previa" hidden></div>
+        <div class="cem-ok-acoes">
+          <button type="button" class="btn btn-outline" onclick="CentralEmailApp.previaNoAviso('${this.esc(t.id)}', ${i}, this)"><i data-lucide="eye" style="width:14px;height:14px;"></i> Ver o e-mail</button>
+          <button type="button" class="btn btn-secondary" onclick="CentralEmailApp.modificarAprovado('${this.esc(t.id)}')"><i data-lucide="pencil" style="width:14px;height:14px;"></i> Modificar</button>
+          <button type="button" class="btn btn-primary" onclick="CentralEmailApp.okAprovado('${this.esc(t.id)}', ${i})"><i data-lucide="check" style="width:14px;height:14px;"></i> Está tudo certo</button>
+        </div>
+      </section>`;
+    }).join("");
     const pop = document.createElement("div");
     pop.id = "cem-modal";
     pop.className = "cem-modal";
-    pop.innerHTML = `<div class="cem-card cem-card-aviso" role="dialog" aria-modal="true" aria-labelledby="cem-titulo">
+    pop.innerHTML = `<div class="cem-card cem-card-aviso cem-card-aprova" role="dialog" aria-modal="true" aria-labelledby="cem-titulo">
       <div class="cem-head">
-        <h3 id="cem-titulo">Template aprovado</h3>
+        <h3 id="cem-titulo">${itens.length > 1 ? itens.length + " templates aprovados" : "Template aprovado"}</h3>
         <button type="button" class="btn btn-fechar" id="cem-criador-fechar">Fechar</button>
       </div>
       <div class="cem-body">${blocos}</div>
     </div>`;
     document.body.appendChild(pop);
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
     pop.querySelector("#cem-criador-fechar").addEventListener("click", () => {
       itens.forEach((t) => this.marcarVisto(t));
       this.fecharModal();
     });
+  },
+
+  async previaNoAviso(id, i, bt) {
+    const t = this.achar(id);
+    const caixa = document.getElementById("cem-ok-previa-" + i);
+    if (!t || !caixa) return;
+    if (!caixa.hidden) { caixa.hidden = true; return; }
+    caixa.hidden = false;
+    if (caixa.dataset.pronto) return;
+    caixa.textContent = "Carregando a prévia com um cliente da fila…";
+    try { caixa.innerHTML = (await this.previaTemplate(t)).html; caixa.dataset.pronto = "1"; } catch (e) { caixa.textContent = "Não foi possível montar a prévia agora."; }
+    if (bt) bt.blur();
+  },
+
+  // "Está tudo certo": não mostra mais este aviso; fecha o pop-up quando não sobra nenhum.
+  okAprovado(id, i) {
+    const t = this.achar(id);
+    if (t) this.marcarVisto(t);
+    const bloco = document.querySelector(`#cem-modal [data-cem-ok="${i}"]`);
+    if (bloco) bloco.remove();
+    if (!document.querySelector("#cem-modal [data-cem-ok]")) this.fecharModal();
   },
 
   modificarAprovado(id) {
