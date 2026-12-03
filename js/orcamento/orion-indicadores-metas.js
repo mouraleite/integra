@@ -86,7 +86,7 @@
       const caixa = (tit, corpo) => `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px"><div style="font-weight:800;color:${VERDE};font-size:0.9rem;margin-bottom:8px">${tit}</div>${corpo}</div>`;
       const f = (c) => C.fmtReais(c, true);
       const corV = (v) => (v < 0 ? VERM : v > 0 ? "#047857" : "#475569");
-      const linhas = meses.map((m, i) => { const d = m.r - m.o; return `<tr style="${i % 2 ? "background:#f8fafc" : ""}"><td>${m.rot}</td><td class="is-right">${f(m.o)}</td><td class="is-right"><b>${f(m.r)}</b></td><td class="is-right" style="color:${corV(d)};font-weight:700">${f(d)}</td><td class="is-right">${this.imPct(m.o ? m.r / m.o : null)}</td></tr>`; }).join("");
+      const linhas = meses.map((m, i) => { const d = m.r - m.o; return `<tr style="${i % 2 ? "background:#f8fafc" : ""}"><td>${m.rot}</td><td class="is-right">${f(m.o)}</td><td class="is-right"><b>${f(m.r)}</b></td><td class="is-right" style="color:${corV(d)};font-weight:700">${f(d)}</td><td class="is-right">${this.imPct(m.o > 0 ? m.r / m.o : null)}</td></tr>`; }).join("");
       const dTot = k.realizado - k.orcado;
       return `<div style="display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 14px">
           ${card(`Saldo ${refL} (meta)`, this.imMi(k.orcado), `Receitas − despesas ${refL} no período`, "#64748b")}
@@ -107,7 +107,7 @@
         <div class="cc-scroll"><table class="cc-table"><colgroup><col style="width:80px"><col span="3" style="width:160px"><col style="width:90px"></colgroup>
           <thead><tr><th>Mês</th><th class="is-right">${ref}</th><th class="is-right">Realizado</th><th class="is-right">Diferença</th><th class="is-right">%</th></tr></thead>
           <tbody>${linhas}<tr class="or-total"><td>Total</td><td class="is-right">${f(k.orcado)}</td><td class="is-right">${f(k.realizado)}</td><td class="is-right">${f(dTot)}</td><td class="is-right">${this.imPct(pReal)}</td></tr></tbody></table></div>
-        <div style="font-size:0.72rem;color:#64748b;margin-top:6px">Saldo = receitas − despesas (a mesma conta do Resumo Geral). Meta = ${refL} do período. % = realizado ÷ ${refL}.
+        <div style="font-size:0.72rem;color:#64748b;margin-top:6px">Saldo = receitas − despesas (a mesma conta do Resumo Geral). Meta = ${refL} do período. % = realizado ÷ ${refL} (só quando o ${refL} do mês é positivo).
           <a style="font-weight:700;color:${VERDE};cursor:pointer" onclick="OrionDashOrcamento.ir('analitico1')">Abrir Analítico I →</a></div>`;
     }
   });
