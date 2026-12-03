@@ -22304,9 +22304,9 @@ window.pedirLiberacaoRenegociar = function() {
         <button type="button" class="btn btn-fechar" data-exc-fechar>Fechar</button>
       </div>
       <div style="overflow:auto;padding:14px 18px;background:#f8fbf9;">
+        <div data-exc-hoje style="margin-bottom:12px;"></div>
         <div class="reneg-lib-grid">
           <div class="reneg-lib-col">
-            ${sec("Como está hoje", `<div data-exc-hoje></div>`)}
             ${sec("Por que está bloqueado", `<p data-exc-msg style="margin:0;color:#b91c1c;font-size:0.84rem;font-weight:600;"></p>`)}
           </div>
           <div class="reneg-lib-col">
@@ -22339,18 +22339,9 @@ window.pedirLiberacaoRenegociar = function() {
   const cli = (typeof getCustomerFromState === "function" && getCustomerFromState(ctx.customerId)) || {};
   caixa.querySelector("[data-exc-cab]").innerHTML = escE(cli.name || cli.customerName || "Cliente") + " · título " + escE(ctx.saleId)
     + " · decide: <b>" + escE(gestor.nome || "administrador") + "</b>";
-  const kx = window.AppState && AppState.currentContractKpis;
-  const temK = kx && String(kx._customerId || "") === String(ctx.customerId);
-  const nn = (x) => Number(x) || 0;
-  const linhaH = (r, v, cor) => `<tr><td style="padding:4px 0;color:${cor || "#475569"};">${r}</td><td style="padding:4px 0;text-align:right;font-weight:700;color:${cor || "#1c2e24"};">${v}</td></tr>`;
-  caixa.querySelector("[data-exc-hoje]").innerHTML = temK
-    ? `<table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
-        ${linhaH("Pagas", nn(kx.kpiQtdPagas) + " parc. · " + renegDinheiro(nn(kx.kpiLiquido) || nn(kx.kpiPago)))}
-        ${linhaH("Vencidas", nn(kx.kpiQtdVencidas) + " parc. · " + renegDinheiro(kx.kpiVencidas), "#c2410c")}
-        ${linhaH("A vencer", nn(kx.kpiQtdAVencer) + " parc. · " + renegDinheiro(kx.kpiAVencer))}
-        ${linhaH("Total do contrato", nn(kx.kpiTotalQtd) + " parc. · " + renegDinheiro(kx.kpiTotalContrato))}
-        ${linhaH("Saldo devedor", renegDinheiro(nn(kx.kpiVencidas) + nn(kx.kpiAVencer)), "#105436")}
-      </table>`
+  const kvE = window.renegKpisDoPedido({ customerId: ctx.customerId });
+  caixa.querySelector("[data-exc-hoje]").innerHTML = kvE.vivo
+    ? window.renegKpisHtml(kvE)
     : `<p style="margin:0;color:#64748b;font-size:0.8rem;">Os números do contrato aparecem aqui com a ficha do cliente aberta.</p>`;
   const totalEl = caixa.querySelector("[data-exc-total]");
   const atualizarTotal = () => {
@@ -22483,6 +22474,11 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
     sit.valorAVencer = Number(kpis.kpiAVencer) || 0;
     sit.totalContrato = Number(kpis.kpiTotalContrato) || 0;
     sit.qtdTotal = Number(kpis.kpiTotalQtd) || 0;
+    sit.kpiPago = Number(kpis.kpiPago) || 0;
+    sit.kpiAcrescimo = Number(kpis.kpiAcrescimo) || 0;
+    sit.kpiDesconto = Number(kpis.kpiDesconto) || 0;
+    sit.kpiVencidasOriginal = Number(kpis.kpiVencidasOriginal) || 0;
+    if (sit.totalContrato > 0.009) sit.pct = Math.round((sit.kpiPago / sit.totalContrato) * 100);
   }
   const sales = ((window.AppState && AppState.sales) || []).filter((s) => window.saleBelongsToCustomer && window.saleBelongsToCustomer(s, customerId));
   const contratos = (sales.length ? sales : [sale]).filter(Boolean).map((s) => ({
@@ -22571,6 +22567,10 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
     aVencerValor: sit.valorAVencer,
     totalContrato: sit.totalContrato || 0,
     totalQtd: sit.qtdTotal || 0,
+    kpiPago: sit.kpiPago || 0,
+    kpiAcrescimo: sit.kpiAcrescimo || 0,
+    kpiDesconto: sit.kpiDesconto || 0,
+    kpiVencidasOriginal: sit.kpiVencidasOriginal || 0,
     justificativa: justificativa,
     fotos: fotos,
     proposta: proposta,
@@ -22608,6 +22608,54 @@ window.gravarPedidosLiberacaoLocal = function() {
   try { localStorage.setItem("crm_reneg_liberacao_pedidos", JSON.stringify(window._renegPedidos || [])); } catch (e) {}
 };
 
+// 03/12/2026: os 4 cartões da ficha (pagos, vencidos, a vencer, total) e o velocímetro "Pago do Contrato",
+// para os pop-ups de liberação. v: { pagasQtd, pagasValor, pagosOrig, pagosAcresc, pagosDesc, vencQtd, vencValor,
+// vencOrig, aVenQtd, aVenValor, totQtd, totValor, pct }.
+window.renegKpisHtml = function(v) {
+  const f = renegDinheiro;
+  const q = (n) => (Number(n) === 1 ? "1 parc." : (Number(n) || 0) + " parc.");
+  const pct = Math.max(0, Math.min(100, Math.round(Number(v.pct) || 0)));
+  const card = (cor, fundo, rot, qtd, valor, sub, corValor) => `<div style="flex:1 1 150px;min-width:0;border:1px solid #e2e8f0;border-left:4px solid ${cor};border-radius:8px;background:${fundo};padding:9px 11px;">
+      <div style="font-size:0.66rem;font-weight:800;text-transform:uppercase;color:${cor};letter-spacing:.02em;">${rot}</div>
+      <div style="font-size:0.95rem;font-weight:800;color:#1c2e24;margin-top:3px;white-space:nowrap;">${q(qtd)} <span style="color:${corValor || cor};">${f(valor)}</span></div>
+      ${sub ? `<div style="font-size:0.66rem;color:${cor === "#ea580c" ? "#c2410c" : "#64748b"};margin-top:2px;line-height:1.3;">${sub}</div>` : ""}
+    </div>`;
+  // Velocímetro: meia-lua cinza, arco colorido até o percentual pago (vermelho → laranja → verde).
+  const raio = 34, cx = 44, cy = 42, ang = Math.PI * (1 - pct / 100);
+  const px = (cx + raio * Math.cos(ang)).toFixed(1), py = (cy - raio * Math.sin(ang)).toFixed(1);
+  const corArco = pct < 30 ? "#ef4444" : (pct < 60 ? "#f59e0b" : "#16a34a");
+  const arco = pct > 0 ? `<path d="M ${cx - raio} ${cy} A ${raio} ${raio} 0 0 1 ${px} ${py}" fill="none" stroke="${corArco}" stroke-width="8" stroke-linecap="round"/>` : "";
+  const gauge = `<div style="flex:0 0 108px;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <svg width="88" height="50" viewBox="0 0 88 50" aria-hidden="true"><path d="M ${cx - raio} ${cy} A ${raio} ${raio} 0 0 1 ${cx + raio} ${cy}" fill="none" stroke="#e5ece8" stroke-width="8" stroke-linecap="round"/>${arco}
+        <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="15" font-weight="800" fill="#1c2e24">${pct}%</text></svg>
+      <div style="font-size:0.68rem;font-weight:700;color:#475569;">Pago do Contrato</div>
+    </div>`;
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;">
+    ${card("#16a34a", "#fff", "Valores pagos", v.pagasQtd, v.pagasValor, v.pagosOrig ? "Orig. " + f(v.pagosOrig) + " + Acrésc. " + f(v.pagosAcresc) + " - Desc. " + f(v.pagosDesc) : "")}
+    ${card("#ea580c", "#fff7ed", "Valores vencidos", v.vencQtd, v.vencValor, v.vencOrig ? "Orig. " + f(v.vencOrig) + " + Acrésc. " + f(Math.max(0, (Number(v.vencValor) || 0) - (Number(v.vencOrig) || 0))) : "")}
+    ${card("#2563eb", "#fff", "Valores a vencer", v.aVenQtd, v.aVenValor, "")}
+    ${card("#105436", "#fff", "Total contrato", v.totQtd, v.totValor, "", "#105436")}
+    ${gauge}
+  </div>`;
+};
+
+/** Números dos cartões para um pedido: da ficha aberta do mesmo cliente (na hora) ou os gravados no pedido. */
+window.renegKpisDoPedido = function(p) {
+  const k = window.AppState && AppState.currentContractKpis;
+  const n = (x) => Number(x) || 0;
+  if (k && String(k._customerId || "") === String(p.customerId || "")) {
+    const tot = n(k.kpiTotalContrato);
+    return { vivo: true, pagasQtd: n(k.kpiQtdPagas), pagasValor: n(k.kpiLiquido) || n(k.kpiPago), pagosOrig: n(k.kpiPago), pagosAcresc: n(k.kpiAcrescimo), pagosDesc: n(k.kpiDesconto),
+      vencQtd: n(k.kpiQtdVencidas), vencValor: n(k.kpiVencidas), vencOrig: n(k.kpiVencidasOriginal), aVenQtd: n(k.kpiQtdAVencer), aVenValor: n(k.kpiAVencer),
+      totQtd: n(k.kpiTotalQtd), totValor: tot, pct: tot > 0.009 ? (n(k.kpiPago) / tot) * 100 : n(p.pctPago) };
+  }
+  const pq = n(p.pagasQtd), vq = n(p.vencidasQtd), aq = n(p.aVencerQtd);
+  const pv = n(p.pagasValor), vv = n(p.vencidasValor), av = n(p.aVencerValor);
+  return { vivo: false, pagasQtd: pq, pagasValor: pv, pagosOrig: n(p.kpiPago), pagosAcresc: n(p.kpiAcrescimo), pagosDesc: n(p.kpiDesconto),
+    vencQtd: vq, vencValor: vv, vencOrig: n(p.kpiVencidasOriginal), aVenQtd: aq, aVenValor: av,
+    totQtd: n(p.totalQtd) || pq + vq + aq, totValor: n(p.totalContrato) || pv + vv + av, pct: n(p.pctPago) };
+};
+
 window.pintarPedidosLiberacaoReneg = function() {
   // Pedido de exceção decidido com a ficha aberta: destrava (ou mantém) o botão Renegociar na hora.
   if (typeof window.renegAplicarBloqueioBotao === "function") { try { window.renegAplicarBloqueioBotao(); } catch (e) {} }
@@ -22633,27 +22681,15 @@ window.pintarPedidosLiberacaoReneg = function() {
     const contratos = (p.contratos || []).map((c) => esc((c.titulo || "Contrato") + (c.unidade ? " · " + c.unidade : "") + " · " + (c.situacao || "Em aberto"))).join("<br>");
     // 03/12/2026: mesmos números dos cartões da ficha (pagas, vencidas, a vencer, total). Com a ficha deste cliente
     // aberta, lê dela na hora (corrige pedidos gravados antes, que usavam outra conta).
-    const k = window.AppState && AppState.currentContractKpis;
-    const vivo = k && String(k._customerId || "") === String(p.customerId || "");
-    const n = (x) => Number(x) || 0;
-    const pagasQ = vivo ? n(k.kpiQtdPagas) : n(p.pagasQtd);
-    const pagasV = vivo ? (n(k.kpiLiquido) || n(k.kpiPago)) : n(p.pagasValor);
-    const vencQ = vivo ? n(k.kpiQtdVencidas) : n(p.vencidasQtd);
-    const vencV = vivo ? n(k.kpiVencidas) : n(p.vencidasValor);
-    const aVenQ = vivo ? n(k.kpiQtdAVencer) : n(p.aVencerQtd);
-    const aVenV = vivo ? n(k.kpiAVencer) : n(p.aVencerValor);
-    const totQ = vivo ? n(k.kpiTotalQtd) : (n(p.totalQtd) || pagasQ + vencQ + aVenQ);
-    const totV = vivo ? n(k.kpiTotalContrato) : (n(p.totalContrato) || pagasV + vencV + aVenV);
+    // 03/12/2026: cartões e velocímetro iguais aos da ficha, numa faixa acima das colunas.
+    const kv = window.renegKpisDoPedido(p);
+    const kpisHtml = window.renegKpisHtml(kv)
+      + (kv.vivo ? "" : `<p style="margin:6px 0 0;font-size:0.72rem;color:#94a3b8;">Números gravados no pedido. Com a ficha deste cliente aberta, aparecem os de agora.</p>`);
     const hoje = tab([
-      ["Pagas", pagasQ + " parc. · " + renegDinheiro(pagasV)],
-      ["<span style=\"color:#c2410c;\">Vencidas</span>", "<span style=\"color:#c2410c;\">" + vencQ + " parc. · " + renegDinheiro(vencV) + "</span>"],
-      ["A vencer", aVenQ + " parc. · " + renegDinheiro(aVenV)],
-      ["Total do contrato", totQ + " parc. · " + renegDinheiro(totV)],
-      ["Saldo devedor (vencidas + a vencer)", renegDinheiro(vencV + aVenV)],
-      ["Pago do contrato", (Number(p.pctPago) || 0) + "%"],
+      ["Saldo devedor (vencidas + a vencer)", renegDinheiro(kv.vencValor + kv.aVenValor)],
       ["PMP", (Number(p.pmp) || 0) + " dias"],
       ["Contratos", contratos || "—"]
-    ]) + (vivo ? "" : `<p style="margin:6px 0 0;font-size:0.72rem;color:#94a3b8;">Números gravados no pedido. Abra a ficha do cliente para conferir os atuais.</p>`);
+    ]);
     const pr = p.proposta;
     const somadas = pr && Array.isArray(pr.somadas) && pr.somadas.length
       ? pr.somadas.map((s) => esc(s.data) + ": " + renegDinheiro(s.original) + " → " + renegDinheiro(s.total)).join("<br>") : "";
@@ -22688,9 +22724,10 @@ window.pintarPedidosLiberacaoReneg = function() {
           <button type="button" class="btn btn-outline" onclick="window.fichaPedidoLiberacao('${id}')"><i data-lucide="user" style="width:14px;height:14px;"></i> Abrir ficha</button>
         </div>
       </div>
+      <div style="margin-bottom:12px;">${kpisHtml}</div>
       <div class="reneg-lib-grid">
         <div class="reneg-lib-col">
-          ${sec("Como está hoje", hoje)}
+          ${sec("Contrato", hoje)}
           ${sec("Construção", `<div style="font-size:0.8rem;">${esc(p.construcao || "—")}</div>${fotos}`)}
         </div>
         <div class="reneg-lib-col">
