@@ -386,7 +386,8 @@ const CentralEmailApp = {
     return this.hojeIso() === "2026-11-23";
   },
 
-  clientesDoTemplate(t) {
+  // aPartir: true = atraso igual ou maior que o do template (Forçar envio); padrão = exatamente os dias do template.
+  clientesDoTemplate(t, aPartir) {
     const lista = window.rawClientList || [];
     const tag = Number(t.tag);
     const alvo = Number(t.diasVencido);
@@ -397,7 +398,7 @@ const CentralEmailApp = {
       if (typeof window.getFilaQueueGroup !== "function") return false;
       if (Number(window.getFilaQueueGroup(c)) !== tag) return false;
       const dias = this.diasAtraso(c, tag);
-      if (!(dias === alvo || (hoje41 && dias === 41))) return false;
+      if (aPartir ? !(dias >= alvo) : !(dias === alvo || (hoje41 && dias === 41))) return false;
       // Tag "com pagamento": só depois de N dias do último pagamento (03/12/2026).
       const espera = Number(t.diasPagamento);
       if (espera > 0 && this.ehTagComPagto(tag)) {
@@ -887,6 +888,7 @@ const CentralEmailApp = {
       <td class="is-center cem-regua">${regua(t)}</td>
       <td class="is-center cem-acoes">
         <button type="button" class="tvig-ico" title="Ver" onclick="CentralEmailApp.verTemplate('${this.esc(t.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
+        ${this.souAdmin() && t.status === "aprovado" ? `<button type="button" class="tvig-ico" title="Forçar envio agora: manda para os clientes da tag com ${this.esc(t.diasVencido)} dias ou mais de atraso que ainda não receberam este e-mail" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
         ${pode ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralEmailApp.editar('${this.esc(t.id)}')"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>
         <button type="button" class="tvig-ico is-danger" title="Excluir" onclick="CentralEmailApp.excluir('${this.esc(t.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>` : ""}
       </td>
@@ -1924,7 +1926,7 @@ const CentralEmailApp = {
   },
 
   async dispararDoDia() {
-    if (this._disparando || !this.naProducao()) return;
+    if (this._disparando || this._forcando || !this.naProducao()) return;
     if (!(window.rawClientList || []).length) return;
     // A carteira na memória tem o atraso do dia em que foi carregada. Com o navegador aberto na virada do dia, ela
     // ainda é a de ontem (cliente com X dias ontem continua com X): não dispara até a carteira ser carregada de novo.
@@ -2001,6 +2003,82 @@ const CentralEmailApp = {
     } finally {
       this._disparando = false;
     }
+  },
+
+  /* Forçar envio (administrador): manda agora o e-mail do template para todos os clientes da tag com atraso igual
+     ou maior que os dias do template (ex.: 61 dias ou mais), e não só para quem completa os dias hoje.
+     O servidor não reenvia para quem já recebeu este template, então clicar de novo não duplica. */
+  async forcarEnvio(id) {
+    if (!this.souAdmin()) return;
+    const t = this.achar(id);
+    if (!t) return;
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    if (t.status !== "aprovado") return avisar("Aprove o template antes de enviar.");
+    if (!t.ativo) return avisar("Ligue a régua deste template (coluna 2. Régua) para poder forçar o envio.");
+    if (!(window.rawClientList || []).length) return avisar("A fila de cobrança ainda não carregou. Abra a Fila e tente de novo.");
+    if (this._disparando || this._forcando) return avisar("Já existe um envio em andamento. Aguarde terminar.");
+    const feitos = await this.lerEnviosDoDia();
+    const pares = this.clientesDoTemplate(t, true)
+      .filter((c) => c && c.customerId && c.saleId)
+      .filter((c) => { const v = feitos[t.id + "|" + String(c.customerId) + "|" + String(c.saleId)]; return !(v && v.status === "enviado"); })
+      .map((c) => [t, c]);
+    if (!pares.length) return avisar("Nenhum cliente da tag " + this.rotuloTag(t.tag) + " com " + t.diasVencido + " dias ou mais de atraso para receber agora.");
+    const pergunta = "Enviar agora o e-mail \"" + t.nome + "\" para " + pares.length + " cliente(s) da tag " + this.rotuloTag(t.tag)
+      + " com " + t.diasVencido + " dias ou mais de atraso?\n\nQuem já recebeu este template antes não recebe de novo.";
+    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
+    if (!ok) return;
+    this._forcando = true;
+    const cont = { enviado: 0, ja: 0, erro: 0, erros: [] };
+    try {
+      const usaUltPag = /\{\{ultimo_pagamento\}\}/.test(String(t.corpo || "") + String(t.assunto || ""));
+      if (usaUltPag) { try { await this.garantirUltimoPagamento(pares.map((p) => p[1])); } catch (e) {} }
+      const itens = pares.map(([tp, c]) => {
+        const ctx = this.contextoCliente(c);
+        delete ctx.titulo;
+        return { templateId: tp.id, customerId: String(c.customerId), titulo: String(c.saleId), ctx, parcelas: this.parcelasDe(c), operador: String(c.assignedOperator || "") };
+      });
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      let mudouTag = false;
+      for (let i = 0; i < itens.length; i += 8) {
+        if (typeof window.showToast === "function") window.showToast("Enviando " + Math.min(i + 8, itens.length) + " de " + itens.length + "…", "info");
+        try {
+          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + 8) }) });
+          const body = await res.json().catch(() => null);
+          if (!res.ok) {
+            cont.erro += itens.slice(i, i + 8).length;
+            cont.erros.push((body && body.error) || ("HTTP " + res.status));
+            if (res.status === 503) break;
+            continue;
+          }
+          for (const r of (body && body.resultados) || []) {
+            if (r.status === "enviado") cont.enviado++;
+            else if (r.status === "ja-enviado" || r.status === "enviado-antes") cont.ja++;
+            else { cont.erro++; if (r.erro || r.error) cont.erros.push(r.erro || r.error); }
+            if ((r.status === "enviado" || r.status === "ja-enviado") && this.templateEhReenviar(r.templateId)) {
+              await this.marcarAlterarSubjudice(r.customerId, r.titulo);
+              mudouTag = true;
+            }
+          }
+        } catch (e) {
+          cont.erro += itens.slice(i, i + 8).length;
+          cont.erros.push((e && e.message) || String(e));
+        }
+      }
+      await this.lerEnviosDoDia();
+      if (mudouTag && typeof loadDashboardData === "function" && window.AppState && AppState.defaultersLoaded && !window._isDefaultersLoading) {
+        try { loadDashboardData(false); } catch (e) {}
+      }
+    } finally {
+      this._forcando = false;
+    }
+    const unicos = cont.erros.filter((e, i, a) => e && a.indexOf(e) === i).slice(0, 3);
+    avisar("Envio forçado de \"" + t.nome + "\": " + cont.enviado + " enviado(s)"
+      + (cont.ja ? ", " + cont.ja + " já tinham recebido" : "") + (cont.erro ? ", " + cont.erro + " com erro" : "") + "."
+      + (unicos.length ? "\n\nErros: " + unicos.join(" | ") : "") + "\n\nO acompanhamento mostra cada envio.");
+    if (document.getElementById("central-email-root")) this.render();
   },
 
   pendentes() {
