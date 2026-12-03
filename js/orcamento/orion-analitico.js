@@ -329,7 +329,10 @@ const OrionAnaliticoApp = {
     const conteudos = [["despesas", "Despesas"], ["receitas", "Receitas"], ["investimentos", "Investimentos e participações"], ["lotes", "Receita de lotes"]];
     const F = window.OrionFiltros;
     const opV = [["cc", "I · Centro de custo e plano"], ["plano", "II · Por plano"], ["pagamentos", "Lançamentos (cada pagamento ou recebimento)"]].concat(this.tipoAtual() === "RECEITAS" ? [["grupo", "III · Por grupo de recebimento"]] : []).concat(this.conteudo === "lotes" ? [["bi", "Por empresa"]] : []).concat(this.tipoAtual() === "RECEITAS" ? [["bruta", "Receita bruta (empresa › produto › centro › plano)"]] : [["dfc", "Por grupo da DFC (grupo › produto › plano)"]]);
-    const visoes = [
+    // 03/12/2026: dentro do Dashboard cada aba já define o conteúdo; o "Agrupar por" mostra só as opções da aba, em botões
+    const OPC = this.abaDash && window.OrionDashOrcamento && OrionDashOrcamento.VISOES ? OrionDashOrcamento.VISOES[this.abaDash] : null;
+    const atualV = OPC ? OPC.find((o) => o[0] === this.visao) || OPC[0] : null;
+    const visoes = OPC ? (OPC.length > 1 ? [F.campo("Agrupar por", `<div style="display:flex;gap:4px;flex-wrap:wrap">${OPC.map(([v, t]) => `<button type="button" class="btn ${v === this.visao ? "btn-primary" : "btn-secondary"}" style="height:40px;padding:0 14px;white-space:nowrap" onclick="OrionAnaliticoApp.setVisao('${v}')">${t}</button>`).join("")}</div><div style="font-size:0.72rem;color:#64748b;margin-top:4px">${atualV[2]}</div>`, "ofg-span2")] : []) : [
       F.campo("Conteúdo", `<select class="idx-select" onchange="OrionAnaliticoApp.setConteudo(this.value)">${conteudos.map(([v, t]) => `<option value="${v}" ${v === this.conteudo ? "selected" : ""}>${t}</option>`).join("")}</select>`),
       F.campo("Visão", `<select class="idx-select" onchange="OrionAnaliticoApp.setVisao(this.value)">${opV.map(([v, t]) => `<option value="${v}" ${v === this.visao ? "selected" : ""}>${t}</option>`).join("")}</select>`, "ofg-span2")
     ];

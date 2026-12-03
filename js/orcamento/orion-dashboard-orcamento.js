@@ -35,10 +35,21 @@ const OrionDashOrcamento = {
   atual(tela) {
     if (tela === "area") return "area";
     if (tela === "analitico" && window.OrionRecebGrupoApp && OrionRecebGrupoApp.ativo) return "recebimento";
+    if (tela === "analitico" && window.OrionAnaliticoApp && OrionAnaliticoApp.abaDash) return OrionAnaliticoApp.abaDash;
     if (tela === "resumo") { const m = (window.OrionResumoApp && OrionResumoApp.modoDash) || "resumo"; return m === "geracao" ? "geracao" : m === "indicadores" ? "indicadores" : "resumo"; }
     const A = window.OrionAnaliticoApp || {};
     const it = this.ITENS.find((x) => x.tela === "analitico" && x.conteudo === A.conteudo && x.visao === A.visao) || (A.conteudo === "lotes" ? this.ITENS.find((x) => x.k === "lotes") : A.conteudo === "despesas" && A.visao === "dfc" ? this.ITENS.find((x) => x.k === "analitico1") : null);
     return it ? it.k : null;
+  },
+  /** "Agrupar por" de cada aba do Analítico (03/12/2026): só as opções que fazem sentido na aba, com nome simples e uma frase
+   *  dizendo o que a tabela mostra. Aba com uma opção só não mostra o campo. */
+  VISOES: {
+    analitico1: [["cc", "Centro de custo", "Cada centro de custo com os seus planos, orçado × realizado mês a mês."], ["dfc", "Grupo da DFC", "Grupo da visão DFC › produto › plano, o mesmo agrupamento das linhas do DFC."]],
+    analitico2: [["plano", "Plano financeiro", "Cada plano financeiro somando todos os centros de custo, mês a mês."]],
+    realizado: [["pagamentos", "Lançamentos", "Cada pagamento do caixa que forma o realizado."]],
+    investimentos: [["cc", "Centro de custo", "Cada centro de custo com os seus planos, orçado × realizado mês a mês."], ["plano", "Plano financeiro", "Cada plano financeiro somando todos os centros de custo, mês a mês."], ["dfc", "Grupo da DFC", "Grupo da visão DFC › produto › plano, o mesmo agrupamento das linhas do DFC."]],
+    bruta: [["bruta", "Empresa › produto", "Empresa › produto › centro de custo › plano, com cartões e gráfico do mês."], ["cc", "Centro de custo", "Cada centro de custo com os seus planos, orçado × realizado mês a mês."]],
+    lotes: [["bi", "Por empresa", "Empresa › empreendimento, período analisado e acumulado do ano lado a lado."], ["cc", "Centro de custo › mês", "Cada centro de custo com os seus planos, orçado × realizado mês a mês."]]
   },
   ir(k) {
     const it = this.ITENS.find((x) => x.k === k);
@@ -63,6 +74,7 @@ const OrionDashOrcamento = {
         }
       }
       app.visao = it.visao;
+      app.abaDash = it.k; // 03/12/2026: a aba do Dashboard fica marcada mesmo trocando o "Agrupar por"
     }
     const visivel = document.getElementById("tab-" + T.tab) && document.getElementById("tab-" + T.tab).style.display !== "none";
     if (!visivel && typeof window.switchTab === "function") window.switchTab(T.tab, T.titulo);
