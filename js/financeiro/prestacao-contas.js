@@ -6327,7 +6327,55 @@ const PrestacaoContasApp = {
         pronto: !feito && !falta.length
       };
     });
+    // Título registrado que foi excluído no Sienge: libera para gerar de novo.
+    for (const it of itens) {
+      if (!it.feito) continue;
+      try {
+        const r = await this.siengeReq("/bills/" + encodeURIComponent(it.feito.billId));
+        if (r.status === 404) {
+          it.excluidoNoSienge = it.feito.billId;
+          it.feito = null;
+          it.pronto = !it.falta.length;
+        }
+      } catch (e) {
+        // Sem permissão ou Sienge fora: fica como "Já criado"; dá para liberar à mão no botão da linha.
+        console.warn("[Prestação de Contas] Conferência do título " + it.feito.billId + " no Sienge:", e);
+      }
+    }
     return { d, dist, itens, venc, docNumber: this.numeroDocTitulo(), registro: reg };
+  },
+
+  /** Tira do registro do Integra o título de um sócio (quando ele foi excluído no Sienge), para gerar de novo. */
+  async liberarTitulo(i) {
+    const st = this.titulosEstado;
+    const it = st && st.itens && st.itens[i];
+    if (!it || !it.feito || st.executando || !this.podeGerarTitulos()) return;
+    if (!confirm("O título " + it.feito.billId + " de " + it.nome + " está registrado como criado.\n\n"
+      + "Só libere se ele foi EXCLUÍDO no Sienge; senão o sócio fica com dois títulos.\n\nLiberar para gerar de novo?")) return;
+    const DN = window.DadosNucleo;
+    try {
+      await DN.trocarConfiguracao(this.chaveRegistroTitulos(), (atual) => {
+        let o = atual;
+        if (typeof o === "string") { try { o = JSON.parse(o); } catch (e) { o = null; } }
+        o = o && typeof o === "object" ? o : {};
+        const titulos = Object.assign({}, o.titulos || {});
+        const antigo = titulos[it.chave];
+        delete titulos[it.chave];
+        const liberados = (Array.isArray(o.liberados) ? o.liberados : []).concat(antigo ? [Object.assign({}, antigo, {
+          chave: it.chave,
+          liberadoEm: new Date().toISOString(),
+          liberadoPor: window.currentUserEmail || (window.crmUsuarioAtual && window.crmUsuarioAtual.email) || ""
+        })] : []);
+        return Object.assign({}, o, { titulos, liberados });
+      });
+    } catch (e) {
+      if (window.showToast) window.showToast("Não consegui liberar: " + ((e && e.message) || e), "error");
+      return;
+    }
+    it.excluidoNoSienge = it.feito.billId;
+    it.feito = null;
+    it.pronto = !it.falta.length;
+    this.desenharTitulos();
   },
 
   async abrirTitulos() {
@@ -6380,13 +6428,15 @@ const PrestacaoContasApp = {
       return [b.bank ? "Banco " + b.bank : "", b.agency ? "Ag. " + b.agency : "", b.accountNumber ? "C/C " + b.accountNumber + (b.checkDigit ? "-" + b.checkDigit : "") : ""].filter(Boolean).join(" · ") || "Padrão do credor no Sienge";
     };
     const pct = (v) => (Number(v) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 }) + "%";
-    const situacao = (it) => {
+    const situacao = (it, i) => {
       if (it.resultado) return it.resultado.ok
         ? `<span class="pcx-tit-ok">Criado: título ${this.esc(it.resultado.billId)}</span>${it.resultado.avisos && it.resultado.avisos.length ? `<br><small>${this.esc(it.resultado.avisos.join(" "))}</small>` : ""}`
         : `<span class="pcx-tit-erro">Erro: ${this.esc(it.resultado.erro)}</span>`;
-      if (it.feito) return `<span class="pcx-tit-ok">Já criado: título ${this.esc(it.feito.billId)}</span>`;
-      if (it.falta.length) return `<span class="pcx-tit-erro">Falta: ${this.esc(it.falta.join(", "))}</span>`;
-      return `<span class="pcx-tit-pronto">Pronto para criar</span>`;
+      if (it.feito) return `<span class="pcx-tit-ok">Já criado: título ${this.esc(it.feito.billId)}</span>
+        ${st.executando ? "" : `<br><button type="button" class="pcx-tit-liberar" onclick="PrestacaoContasApp.liberarTitulo(${i})" title="Use só se o título foi excluído no Sienge">Excluído no Sienge? Liberar</button>`}`;
+      const exc = it.excluidoNoSienge ? `<br><small>O título ${this.esc(it.excluidoNoSienge)} foi excluído no Sienge.</small>` : "";
+      if (it.falta.length) return `<span class="pcx-tit-erro">Falta: ${this.esc(it.falta.join(", "))}</span>${exc}`;
+      return `<span class="pcx-tit-pronto">Pronto para criar</span>${exc}`;
     };
     const prontos = (st.itens || []).filter((it) => it.pronto && !it.resultado);
     const total = prontos.reduce((a, it) => a + it.valor, 0);
@@ -6402,7 +6452,7 @@ const PrestacaoContasApp = {
         <div class="cc-scroll pcx-tit-scroll"><table class="cc-table pcx-table">
           <colgroup><col><col style="width:70px"><col style="width:120px"><col style="width:150px"><col style="width:170px"><col style="width:60px"><col style="width:170px"><col style="width:200px"></colgroup>
           <thead><tr><th>Sócio / parceiro</th><th class="is-right">%</th><th class="is-right">Valor</th><th>CC do título</th><th>Plano financeiro</th><th>Doc.</th><th>Conta</th><th>Situação</th></tr></thead>
-          <tbody>${st.itens.map((it) => `<tr>
+          <tbody>${st.itens.map((it, i) => `<tr>
             <td title="${this.esc(it.nome)}">${this.esc(it.nome)}</td>
             <td class="is-right">${pct(it.pct)}</td>
             <td class="is-right pcx-valor">${this.fmt(it.valor)}</td>
@@ -6410,7 +6460,7 @@ const PrestacaoContasApp = {
             <td title="${this.esc(it.rateio.map((r) => r.id + " " + r.nome + " (" + r.pct + "%)").join(" · "))}">${this.esc(it.rateio.map((r) => r.id + (it.rateio.length > 1 ? " (" + r.pct + "%)" : "")).join(" · ") || "—")}</td>
             <td>${this.esc(it.docTipo || "—")}</td>
             <td title="${this.esc(contaTxt(it.banco))}">${this.esc(contaTxt(it.banco))}</td>
-            <td class="pcx-tit-sit">${situacao(it)}</td>
+            <td class="pcx-tit-sit">${situacao(it, i)}</td>
           </tr>`).join("")}</tbody>
         </table></div>
         ${st.itens.some((it) => it.falta.length) ? `<p class="pcx-ajuda">O que falta se completa em <strong>Prestação de contas → Configurações</strong> (Parametrização da Parceria) ou no campo Data do repasse.</p>` : ""}
