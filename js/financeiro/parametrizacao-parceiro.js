@@ -530,6 +530,10 @@ const ParametrizacaoParceiroApp = {
       bankLoaded: !!s.bankLoaded,
       ccTitulo: String(s.ccTitulo || ""),
       ccTituloNome: String(s.ccTituloNome || ""),
+      // Parceria: vários centros no título (o valor é rateado pelo saldo do parceiro em cada empreendimento)
+      ccTitulos: Array.isArray(s.ccTitulos)
+        ? s.ccTitulos.filter((c) => c && c.id).map((c) => ({ id: String(c.id), nome: String(c.nome || "") }))
+        : (s.ccTitulo ? [{ id: String(s.ccTitulo), nome: String(s.ccTituloNome || "") }] : []),
       planoId: String(primeiro.id || ""),
       planoNome: String(primeiro.nome || ""),
       planos,
@@ -628,8 +632,9 @@ const ParametrizacaoParceiroApp = {
   chipsSocioHtml(p, s) {
     const chips = [];
     if (this.isSociedade(p) || this.isMista(p) || this.kindOf(p) === "parceria") {
-      chips.push(s.ccTitulo
-        ? `<span class="pp-chip">CC ${this.esc(s.ccTitulo)}</span>`
+      const ccs = this.ccsTitulo(s);
+      chips.push(ccs.length
+        ? `<span class="pp-chip">CC ${this.esc(ccs.map((c) => c.id).join(", "))}</span>`
         : `<span class="pp-chip is-falta">Sem centro</span>`);
     }
     const nHold = (s.holdings || []).length;
@@ -1780,6 +1785,26 @@ const ParametrizacaoParceiroApp = {
     this.renderKeepScroll();
   },
 
+  /** Parceria: marca ou desmarca um centro de custo do título do parceiro (pode ter vários). */
+  marcarCcTitulo(id, ccId, on) {
+    const p = this.current();
+    if (!p || !ccId) return;
+    const row = (p.socios || []).find((s) => String(s.id) === String(id));
+    if (!row) return;
+    let lista = this.ccsTitulo(row).filter((c) => String(c.id) !== String(ccId));
+    if (on) {
+      const cc = this.centrosDaEmpresa(p.companyId).find((c) => String(c.id) === String(ccId));
+      lista = lista.concat([{ id: String(ccId), nome: String((cc && (cc.name || cc.nome)) || "") }]);
+    }
+    lista.sort((a, b) => String(a.id).localeCompare(String(b.id), "pt-BR", { numeric: true }));
+    row.ccTitulos = lista;
+    row.ccTitulo = lista[0] ? lista[0].id : "";
+    row.ccTituloNome = lista[0] ? lista[0].nome : "";
+    this.persist();
+    if (document.getElementById("pp-vinculo-cc-slot")) this.pintarVinculo("cc");
+    else this.renderKeepScroll();
+  },
+
   /* Cada centro do parceiro (13301, 13401) paga no centro da obra (13300, 13400). A conta é a do próprio 13301 ou 13401. */
   paresRepasse(p) {
     const pares = [];
@@ -1977,21 +2002,30 @@ const ParametrizacaoParceiroApp = {
       id: String(c.id),
       name: String(c.name || c.nome || "")
     }));
-    const id = String((s && s.ccTitulo) || "");
-    if (id && !items.some((i) => i.id === id)) items.unshift({ id, name: String((s && s.ccTituloNome) || "") });
+    this.ccsTitulo(s).forEach((c) => {
+      if (!items.some((i) => i.id === String(c.id))) items.unshift({ id: String(c.id), name: String(c.nome || "") });
+    });
     return items;
+  },
+
+  /** Centros do título do credor: lista (parceria) ou o centro único (sociedade/mista). */
+  ccsTitulo(s) {
+    if (!s) return [];
+    if (Array.isArray(s.ccTitulos) && s.ccTitulos.length) return s.ccTitulos.filter((c) => c && c.id);
+    return s.ccTitulo ? [{ id: String(s.ccTitulo), nome: String(s.ccTituloNome || "") }] : [];
   },
 
   opcoesCentro(p, s) {
     const ui = this.uiVinculo();
+    const varios = this.kindOf(p) === "parceria";
     return {
       id: "pp-vinculo-cc",
-      label: "Centro de custo",
+      label: varios ? "Centros de custo" : "Centro de custo",
       items: this.itensCentro(p, s),
-      selectedIds: s && s.ccTitulo ? [String(s.ccTitulo)] : [],
+      selectedIds: varios ? this.ccsTitulo(s).map((c) => String(c.id)) : (s && s.ccTitulo ? [String(s.ccTitulo)] : []),
       open: !!ui.ccOpen,
       query: ui.ccQuery || "",
-      single: true,
+      single: !varios,
       emptyMeansAll: false,
       emptyLabel: "Escolha o centro de custo",
       extraClass: "pp-vinculo-filtro",
@@ -2216,6 +2250,10 @@ const ParametrizacaoParceiroApp = {
           self.pintarVinculoLista("plano", idx);
         },
         toggleId(itemId, on) {
+          if (campo === "cc" && p && self.kindOf(p) === "parceria") {
+            self.marcarCcTitulo(self.socioAberto, String(itemId || ""), !!on);
+            return;
+          }
           if (!on) return;
           self.fecharPlanosUi();
           if (campo === "plano" && idx != null) self.setPlanoSocio(self.socioAberto, idx, String(itemId || ""));

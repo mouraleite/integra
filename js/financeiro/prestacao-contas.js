@@ -6405,10 +6405,36 @@ const PrestacaoContasApp = {
       const rateio = planos.length === 1
         ? [{ id: planos[0].id, nome: planos[0].nome, pct: 100 }]
         : planos.map((pl) => ({ id: pl.id, nome: pl.nome, pct: Number(pl.pct) || 0 }));
+      // Centros do título: na parceria podem ser vários; o valor se divide pelo saldo do parceiro de cada
+      // empreendimento (a variação do 13301 é paga no 13300, a do 13401 no 13400...).
+      const ccsTit = PP && typeof PP.ccsTitulo === "function" ? PP.ccsTitulo(s) : (s.ccTitulo ? [{ id: String(s.ccTitulo), nome: String(s.ccTituloNome || "") }] : []);
+      let ccRateio = ccsTit.length === 1 ? [{ id: String(ccsTit[0].id), nome: ccsTit[0].nome, pct: 100 }] : [];
+      let ccErro = "";
+      if (ccsTit.length > 1) {
+        const parc = dist.parceria;
+        const obrasP = parc ? parc.obras : [];
+        const doCc = (cc) => obrasP.find((o) => String(o.code) === String(this.obraDe(cc)));
+        const bases = ccsTit.map((c) => ({ c, o: doCc(c.id) }));
+        const semObra = bases.filter((b) => !b.o).map((b) => b.c.id);
+        const negativos = bases.filter((b) => b.o && !(b.o.saldoP > 0.004)).map((b) => b.c.id);
+        if (!parc) ccErro = "um centro só no título (vários centros valem para parceria)";
+        else if (semObra.length) ccErro = "centro " + semObra.join(", ") + " sem empreendimento na parceria";
+        else if (negativos.length) ccErro = "saldo do parceiro zerado ou negativo no centro " + negativos.join(", ");
+        else {
+          const soma = bases.reduce((a, b) => a + b.o.saldoP, 0);
+          let acum = 0;
+          ccRateio = bases.map((b, i) => {
+            const pct = i === bases.length - 1 ? Math.round((100 - acum) * 10000) / 10000 : Math.round((b.o.saldoP * 100 / soma) * 10000) / 10000;
+            acum += pct;
+            return { id: String(b.c.id), nome: b.c.nome, pct };
+          });
+        }
+      }
       const falta = [];
       if (!s.id) falta.push("credor no Sienge");
       if (!(x.valor > 0.004)) falta.push("valor a distribuir maior que zero");
-      if (!String(s.ccTitulo || "").trim()) falta.push("CC do título");
+      if (!ccsTit.length) falta.push("CC do título");
+      else if (ccErro) falta.push(ccErro);
       if (!planos.length) falta.push("plano financeiro");
       else if (planos.length > 1 && Math.abs(somaPct - 100) > 0.01) falta.push("percentuais dos planos somando 100%");
       if (!String(s.docTipo || "").trim()) falta.push("tipo de documento");
@@ -6421,8 +6447,9 @@ const PrestacaoContasApp = {
         pct: x.pct,
         valor: x.valor,
         credorId: String(s.id || ""),
-        cc: String(s.ccTitulo || ""),
-        ccNome: String(s.ccTituloNome || ""),
+        cc: ccRateio.map((c) => c.id).join(", ") || String(s.ccTitulo || ""),
+        ccNome: ccRateio.map((c) => c.id + " " + c.nome + (ccRateio.length > 1 ? " (" + c.pct + "%)" : "")).join(" · ") || String(s.ccTituloNome || ""),
+        ccRateio,
         rateio,
         docTipo: String(s.docTipo || ""),
         banco: s.bankInfo || null,
@@ -6668,7 +6695,8 @@ const PrestacaoContasApp = {
       totalInvoiceAmount: it.valor,
       notes: notas.slice(0, 500),
       discount: 0,
-      budgetCategories: it.rateio.map((r) => ({ costCenterId: Number(it.cc), paymentCategoriesId: r.id, percentage: r.pct })),
+      // centro x plano: cada combinação leva % do centro x % do plano (somando 100%)
+      budgetCategories: this.rateioCentroPlano(it.ccRateio, it.rateio),
       departmentsCost: [{ departmentId: this.TITULO_DEPARTAMENTO, percentage: 100 }],
       buildingsCost: [],
       taxes: [],
@@ -6698,6 +6726,19 @@ const PrestacaoContasApp = {
     }
     try { avisos.push(await this.formaPagamentoTitulo(billId, it)); } catch (e) { avisos.push("Forma de pagamento não vinculada (" + e.message + ")."); }
     return { ok: true, billId, avisos };
+  },
+
+  /** Combina o rateio dos centros com o dos planos; o último item fecha 100% (arredondamento). */
+  rateioCentroPlano(ccs, planos) {
+    const out = [];
+    (ccs || []).forEach((c) => (planos || []).forEach((pl) => {
+      out.push({ costCenterId: Number(c.id), paymentCategoriesId: pl.id, percentage: Math.round(c.pct * pl.pct / 100 * 10000) / 10000 });
+    }));
+    if (out.length) {
+      const soma = out.slice(0, -1).reduce((a, r) => a + r.percentage, 0);
+      out[out.length - 1].percentage = Math.round((100 - soma) * 10000) / 10000;
+    }
+    return out;
   },
 
   async anexarPdfTitulo(billId, pdf) {
