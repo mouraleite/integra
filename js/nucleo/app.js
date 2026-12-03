@@ -22285,6 +22285,14 @@ window.pedirLiberacaoRenegociar = function() {
       <h3 style="margin:0 0 8px;color:#105436;font-size:1rem;">Pedir liberação para renegociar</h3>
       <p data-exc-msg style="margin:0 0 6px;color:#b91c1c;font-size:0.84rem;font-weight:600;"></p>
       <p data-exc-ajuda style="margin:0 0 8px;color:#64748b;font-size:0.84rem;"></p>
+      <div style="font-size:0.78rem;font-weight:800;color:#105436;text-transform:uppercase;margin:4px 0 6px;">Proposta que o cliente quer pagar</div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px;">
+        <label style="font-size:0.78rem;color:#475569;">Entrada (R$)<input data-exc-entrada inputmode="decimal" placeholder="0,00" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:7px;margin-top:2px;"></label>
+        <label style="font-size:0.78rem;color:#475569;">Data da entrada<input data-exc-data type="date" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:6px;margin-top:2px;"></label>
+        <label style="font-size:0.78rem;color:#475569;">Nº de parcelas<input data-exc-parcelas inputmode="numeric" placeholder="ex.: 24" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:7px;margin-top:2px;"></label>
+        <label style="font-size:0.78rem;color:#475569;">Valor da parcela (R$)<input data-exc-valor inputmode="decimal" placeholder="0,00" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:7px;margin-top:2px;"></label>
+      </div>
+      <div style="font-size:0.78rem;font-weight:800;color:#105436;text-transform:uppercase;margin:0 0 6px;">Justificativa</div>
       <textarea data-exc-texto rows="4" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;"></textarea>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
         <button type="button" class="btn btn-fechar" data-exc-fechar>Fechar</button>
@@ -22301,11 +22309,28 @@ window.pedirLiberacaoRenegociar = function() {
   caixa.querySelector("[data-exc-msg]").textContent = ctx.msg;
   ajuda.textContent = textoAjuda;
   area.value = "";
+  ["[data-exc-entrada]", "[data-exc-data]", "[data-exc-parcelas]", "[data-exc-valor]"].forEach((s) => { const el = caixa.querySelector(s); if (el) el.value = ""; });
   caixa.hidden = false;
   const enviar = caixa.querySelector("[data-exc-enviar]");
   enviar.disabled = false;
+  const numBr = (s) => {
+    const t = String(s || "").trim().replace(/[^\d,.-]/g, "");
+    if (!t) return 0;
+    const v = t.indexOf(",") >= 0 ? Number(t.replace(/\./g, "").replace(",", ".")) : Number(t);
+    return Number.isFinite(v) ? v : 0;
+  };
   enviar.onclick = async () => {
     const texto = String(area.value || "").trim();
+    const entrada = numBr(caixa.querySelector("[data-exc-entrada]").value);
+    const dataEntrada = String(caixa.querySelector("[data-exc-data]").value || "");
+    const nParc = Math.round(numBr(caixa.querySelector("[data-exc-parcelas]").value));
+    const vParc = numBr(caixa.querySelector("[data-exc-valor]").value);
+    // 03/12/2026: o gestor decide olhando a proposta; parcelas e valor são obrigatórios (entrada pode ser zero).
+    if (!(nParc > 0) || !(vParc > 0)) {
+      ajuda.textContent = "Informe a proposta que o cliente quer pagar: número de parcelas e valor da parcela (a entrada pode ficar em branco).";
+      caixa.querySelector(nParc > 0 ? "[data-exc-valor]" : "[data-exc-parcelas]").focus();
+      return;
+    }
     if (texto.length < 8) {
       area.focus();
       ajuda.textContent = "Escreva a justificativa deste título, com pelo menos uma frase, para o gestor avaliar.";
@@ -22338,7 +22363,18 @@ window.pedirLiberacaoRenegociar = function() {
     pedido.modalidadeNome = "Renegociação como exceção (acordo quebrado)";
     pedido.motivoBloqueio = ctx.msg;
     pedido.titulo = ctx.saleId;
-    pedido.proposta = null;
+    const ab = window.AppState && AppState.currentContractKpis;
+    const saldoAtual = ab && String(ab._customerId || "") === String(ctx.customerId) ? (Number(ab.kpiVencidas) || 0) + (Number(ab.kpiAVencer) || 0) : 0;
+    pedido.proposta = {
+      cenario: "cliente",
+      informadaPeloOperador: true,
+      sinal: entrada,
+      sinalData: dataEntrada ? dataEntrada.split("-").reverse().join("/") : "",
+      parcelas: nParc,
+      valorParcela: vParc,
+      totalAcordo: entrada + nParc * vParc,
+      totalRenegociar: saldoAtual
+    };
     caixa.hidden = true;
     try {
       await window.salvarPedidoLiberacaoReneg(pedido);
@@ -22382,6 +22418,19 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
   const customer = g_renegCustomer || {};
   const sit = renegSituacaoContrato(sale);
   const customerId = customer.id || customer.customerId || (window.AppState && AppState.selectedCustomerId) || "";
+  // 03/12/2026: pagas, vencidas e a vencer vêm dos cartões da ficha do cliente (AppState.currentContractKpis), os mesmos
+  // que o operador vê; a conta própria do resumo somava parcelas que a ficha não considera e não fechava com ela.
+  const kpis = window.AppState && AppState.currentContractKpis;
+  if (kpis && String(kpis._customerId || "") === String(customerId)) {
+    sit.pago = Number(kpis.kpiLiquido) || Number(kpis.kpiPago) || 0;
+    sit.qtdParcelasPagas = Number(kpis.kpiQtdPagas) || 0;
+    sit.qtdVencidas = Number(kpis.kpiQtdVencidas) || 0;
+    sit.valorVencidas = Number(kpis.kpiVencidas) || 0;
+    sit.qtdAVencer = Number(kpis.kpiQtdAVencer) || 0;
+    sit.valorAVencer = Number(kpis.kpiAVencer) || 0;
+    sit.totalContrato = Number(kpis.kpiTotalContrato) || 0;
+    sit.qtdTotal = Number(kpis.kpiTotalQtd) || 0;
+  }
   const sales = ((window.AppState && AppState.sales) || []).filter((s) => window.saleBelongsToCustomer && window.saleBelongsToCustomer(s, customerId));
   const contratos = (sales.length ? sales : [sale]).filter(Boolean).map((s) => ({
     titulo: String(s.receivableBillId || s.id || ""),
@@ -22467,6 +22516,8 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
     vencidasValor: sit.valorVencidas,
     aVencerQtd: sit.qtdAVencer,
     aVencerValor: sit.valorAVencer,
+    totalContrato: sit.totalContrato || 0,
+    totalQtd: sit.qtdTotal || 0,
     justificativa: justificativa,
     fotos: fotos,
     proposta: proposta,
@@ -22527,21 +22578,37 @@ window.pintarPedidosLiberacaoReneg = function() {
   const cards = pendentes.map((p) => {
     const id = String(p.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
     const contratos = (p.contratos || []).map((c) => esc((c.titulo || "Contrato") + (c.unidade ? " · " + c.unidade : "") + " · " + (c.situacao || "Em aberto"))).join("<br>");
+    // 03/12/2026: mesmos números dos cartões da ficha (pagas, vencidas, a vencer, total). Com a ficha deste cliente
+    // aberta, lê dela na hora (corrige pedidos gravados antes, que usavam outra conta).
+    const k = window.AppState && AppState.currentContractKpis;
+    const vivo = k && String(k._customerId || "") === String(p.customerId || "");
+    const n = (x) => Number(x) || 0;
+    const pagasQ = vivo ? n(k.kpiQtdPagas) : n(p.pagasQtd);
+    const pagasV = vivo ? (n(k.kpiLiquido) || n(k.kpiPago)) : n(p.pagasValor);
+    const vencQ = vivo ? n(k.kpiQtdVencidas) : n(p.vencidasQtd);
+    const vencV = vivo ? n(k.kpiVencidas) : n(p.vencidasValor);
+    const aVenQ = vivo ? n(k.kpiQtdAVencer) : n(p.aVencerQtd);
+    const aVenV = vivo ? n(k.kpiAVencer) : n(p.aVencerValor);
+    const totQ = vivo ? n(k.kpiTotalQtd) : (n(p.totalQtd) || pagasQ + vencQ + aVenQ);
+    const totV = vivo ? n(k.kpiTotalContrato) : (n(p.totalContrato) || pagasV + vencV + aVenV);
     const hoje = tab([
-      ["Já pagou", renegDinheiro(p.pago) + (p.pctPago != null ? " (" + (Number(p.pctPago) || 0) + "%)" : "")],
-      ["Pagas", (Number(p.pagasQtd) || 0) + " parc. · " + renegDinheiro(p.pagasValor)],
-      ["Vencidas", (Number(p.vencidasQtd) || 0) + " parc. · " + renegDinheiro(p.vencidasValor)],
-      ["A vencer", (Number(p.aVencerQtd) || 0) + " parc. · " + renegDinheiro(p.aVencerValor)],
-      ["Saldo devedor", renegDinheiro(p.saldoDevedor)],
+      ["Pagas", pagasQ + " parc. · " + renegDinheiro(pagasV)],
+      ["<span style=\"color:#c2410c;\">Vencidas</span>", "<span style=\"color:#c2410c;\">" + vencQ + " parc. · " + renegDinheiro(vencV) + "</span>"],
+      ["A vencer", aVenQ + " parc. · " + renegDinheiro(aVenV)],
+      ["Total do contrato", totQ + " parc. · " + renegDinheiro(totV)],
+      ["Saldo devedor (vencidas + a vencer)", renegDinheiro(vencV + aVenV)],
+      ["Pago do contrato", (Number(p.pctPago) || 0) + "%"],
       ["PMP", (Number(p.pmp) || 0) + " dias"],
       ["Contratos", contratos || "—"]
-    ]);
+    ]) + (vivo ? "" : `<p style="margin:6px 0 0;font-size:0.72rem;color:#94a3b8;">Números gravados no pedido. Abra a ficha do cliente para conferir os atuais.</p>`);
     const pr = p.proposta;
     const somadas = pr && Array.isArray(pr.somadas) && pr.somadas.length
       ? pr.somadas.map((s) => esc(s.data) + ": " + renegDinheiro(s.original) + " → " + renegDinheiro(s.total)).join("<br>") : "";
-    const proposta = pr ? tab([
-      ["Forma", "Acordo interno - " + esc(nomesMod[pr.cenario] || pr.cenario || p.modalidade)],
-      ["Total a renegociar", renegDinheiro(pr.totalRenegociar)],
+    const motivoBloq = p.modalidade === window.RENEG_EXCECAO_MOD
+      ? `<p style="margin:0 0 8px;font-size:0.8rem;color:#b91c1c;font-weight:600;">${esc(p.motivoBloqueio || "Renegociação bloqueada pela regra de acordo quebrado.")}</p>` : "";
+    const proposta = pr ? motivoBloq + tab([
+      ["Forma", pr.informadaPeloOperador ? "Proposta do cliente (informada pelo operador)" : "Acordo interno - " + esc(nomesMod[pr.cenario] || pr.cenario || p.modalidade)],
+      ["Total a renegociar", pr.totalRenegociar ? renegDinheiro(pr.totalRenegociar) : "—"],
       ["Sinal", renegDinheiro(pr.sinal) + (pr.sinalData ? " até " + dataBr(pr.sinalData) : "")],
       ["Parcelas do acordo", (pr.parcelas || 0) + "× de " + renegDinheiro(pr.valorParcela)],
       ["Total do acordo", pr.totalAcordo ? renegDinheiro(pr.totalAcordo) : "—"]
@@ -22574,7 +22641,7 @@ window.pintarPedidosLiberacaoReneg = function() {
           ${sec("Construção", `<div style="font-size:0.8rem;">${esc(p.construcao || "—")}</div>${fotos}`)}
         </div>
         <div class="reneg-lib-col">
-          ${sec(p.modalidade === window.RENEG_EXCECAO_MOD ? "Por que está bloqueado" : "Como fica a proposta", proposta)}
+          ${sec(p.modalidade === window.RENEG_EXCECAO_MOD ? (pr ? "Proposta do cliente" : "Por que está bloqueado") : "Como fica a proposta", proposta)}
           ${sec("Renegociações anteriores", reneg)}
         </div>
       </div>
@@ -22698,6 +22765,13 @@ window.abrirPedidoLiberacaoReneg = function() {
       area.focus();
       const ajuda = caixa.querySelector("p");
       if (ajuda) ajuda.textContent = "Escreva a justificativa deste título, com pelo menos uma frase, para o administrador avaliar.";
+      return;
+    }
+    // 03/12/2026: o gestor decide olhando a proposta; sem simulação na tela, o pedido não sai.
+    const simul = window.AppState && AppState.currentRenegResult;
+    if (!simul || !(Number(simul.instQty) > 0)) {
+      const ajuda = caixa.querySelector("p");
+      if (ajuda) ajuda.textContent = "Simule a proposta nesta tela (entrada, parcelas e valor) antes de pedir a liberação: o gestor recebe a simulação junto com o pedido.";
       return;
     }
     const ja = (window._renegPedidos || []).find((p) => p.status === "pendente" && String(p.titulo) === window.renegTituloAtual() && p.modalidade === sel.value);
