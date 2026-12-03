@@ -22273,6 +22273,149 @@ window.renegModalidadeFoiLiberada = function(mod) {
   return (window._renegPedidos || []).some((p) => p && p.status === "liberada" && String(p.titulo) === titulo && p.modalidade === mod);
 };
 
+// ---- Exceção ao bloqueio de renegociação (acordo quebrado há menos meses que o mínimo) — 02/12/2026 ----
+// O operador pede, com justificativa; o pedido vai para o gestor do cadastro dele (mesma fila, botão e e-mail da
+// liberação de modalidade, com modalidade "renegociar"). Liberado, o botão Renegociar destrava só para o título.
+window.RENEG_EXCECAO_MOD = "renegociar";
+
+window.renegExcecaoBloqueio = function(saleId) {
+  const t = String(saleId || "");
+  if (!t) return null;
+  const lista = (window._renegPedidos || []).filter((p) => p && p.modalidade === window.RENEG_EXCECAO_MOD && String(p.titulo) === t);
+  lista.sort((a, b) => (Number(b.criadoEm) || 0) - (Number(a.criadoEm) || 0));
+  return lista[0] || null;
+};
+
+window.renegAplicarBloqueioBotao = function() {
+  const ctx = window._renegBloqueioCtx;
+  const btn = document.getElementById("btn-renegotiate-page");
+  if (!ctx || !btn) return;
+  const ped = window.renegExcecaoBloqueio(ctx.saleId);
+  const liberado = !!(ped && ped.status === "liberada");
+  if (!ctx.bloqueado || liberado) {
+    window._renegotiationBlockedMsg = "";
+    btn.disabled = false;
+    btn.style.opacity = "1";
+    btn.style.cursor = "pointer";
+    btn.title = ctx.bloqueado && liberado ? "Renegociação liberada como exceção" + (ped.decididoPor ? " por " + ped.decididoPor : "") + "." : "";
+    if (btn._renegExcecaoFn && btn.onclick === btn._renegExcecaoFn) btn.onclick = btn._renegOnclickOriginal || null;
+    return;
+  }
+  window._renegotiationBlockedMsg = ctx.msg;
+  btn.disabled = false;
+  btn.style.opacity = "0.6";
+  btn.style.cursor = "pointer";
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const quem = gestor.nome ? "o gestor " + gestor.nome : "o administrador";
+  btn.title = ctx.msg + (ped && ped.status === "pendente" ? " Pedido de liberação com " + quem + "." : " Clique para pedir liberação a " + quem + ".");
+  if (!btn._renegExcecaoFn) {
+    btn._renegExcecaoFn = (e) => { if (e) { e.preventDefault(); e.stopPropagation(); } window.pedirLiberacaoRenegociar(); return false; };
+  }
+  if (btn.onclick !== btn._renegExcecaoFn) {
+    btn._renegOnclickOriginal = btn.onclick;
+    btn.onclick = btn._renegExcecaoFn;
+  }
+};
+
+window.avisarGestorLiberacaoReneg = async function(id) {
+  try {
+    const auth = window.MouraAuth;
+    const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["X-Integra-Token"] = token;
+    const r = await fetch("/api/reneg-liberacao-email", { method: "POST", headers, body: JSON.stringify({ id }) });
+    const j = await r.json().catch(() => ({}));
+    if (j && j.error) console.warn("[Liberação] e-mail ao gestor", j.error);
+  } catch (e) {
+    console.warn("[Liberação] e-mail ao gestor", e);
+  }
+};
+
+window.pedirLiberacaoRenegociar = function() {
+  const ctx = window._renegBloqueioCtx;
+  if (!ctx || !ctx.saleId) return;
+  const ped = window.renegExcecaoBloqueio(ctx.saleId);
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const quem = gestor.nome ? "o gestor " + gestor.nome : "o administrador";
+  if (ped && ped.status === "pendente") {
+    alert(ctx.msg + "\n\nO pedido de liberação deste título já está com " + quem + ". Quando ele liberar, o botão Renegociar destrava.");
+    return;
+  }
+  let caixa = document.getElementById("reneg-excecao-justificativa");
+  if (!caixa) {
+    caixa = document.createElement("div");
+    caixa.id = "reneg-excecao-justificativa";
+    caixa.className = "reneg-pedido-justificativa";
+    caixa.innerHTML = `<div style="background:#fff;width:min(520px,100%);border-radius:10px;padding:16px;">
+      <h3 style="margin:0 0 8px;color:#105436;font-size:1rem;">Pedir liberação para renegociar</h3>
+      <p data-exc-msg style="margin:0 0 6px;color:#b91c1c;font-size:0.84rem;font-weight:600;"></p>
+      <p data-exc-ajuda style="margin:0 0 8px;color:#64748b;font-size:0.84rem;"></p>
+      <textarea data-exc-texto rows="4" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;"></textarea>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+        <button type="button" class="btn btn-fechar" data-exc-fechar>Fechar</button>
+        <button type="button" class="btn btn-primary" data-exc-enviar>Enviar pedido</button>
+      </div>
+    </div>`;
+    document.body.appendChild(caixa);
+    caixa.querySelector("[data-exc-fechar]").onclick = () => { caixa.hidden = true; };
+  }
+  const area = caixa.querySelector("[data-exc-texto]");
+  const ajuda = caixa.querySelector("[data-exc-ajuda]");
+  const textoAjuda = (ped && ped.status === "recusada" ? "O pedido anterior deste título foi recusado" + (ped.decididoPor ? " por " + ped.decididoPor : "") + ". " : "")
+    + "Escreva por que este cliente deve renegociar como exceção. " + (gestor.nome ? "O gestor " + gestor.nome : "O administrador") + " recebe o resumo do cliente por e-mail e no Integra e decide se libera.";
+  caixa.querySelector("[data-exc-msg]").textContent = ctx.msg;
+  ajuda.textContent = textoAjuda;
+  area.value = "";
+  caixa.hidden = false;
+  const enviar = caixa.querySelector("[data-exc-enviar]");
+  enviar.disabled = false;
+  enviar.onclick = async () => {
+    const texto = String(area.value || "").trim();
+    if (texto.length < 8) {
+      area.focus();
+      ajuda.textContent = "Escreva a justificativa deste título, com pelo menos uma frase, para o gestor avaliar.";
+      return;
+    }
+    enviar.disabled = true;
+    const sale = ((window.AppState && AppState.sales) || []).find((s) => String(s.receivableBillId || s.id) === ctx.saleId) || { receivableBillId: ctx.saleId };
+    const customer = (typeof getCustomerFromState === "function" && getCustomerFromState(ctx.customerId)) || { id: ctx.customerId };
+    const antesSale = g_renegSale;
+    const antesCustomer = g_renegCustomer;
+    let pedido;
+    try {
+      g_renegSale = sale;
+      g_renegCustomer = customer;
+      pedido = await window.montarResumoLiberacaoReneg(window.RENEG_EXCECAO_MOD, texto);
+    } catch (e) {
+      console.warn("[Exceção renegociação] resumo:", e);
+      const u = (window.AppState && AppState.currentUser) || {};
+      const g = window.renegGestorDe(u);
+      pedido = {
+        id: "p" + Date.now(), status: "pendente", criadoEm: Date.now(), customerId: ctx.customerId,
+        cliente: customer.name || customer.customerName || "", titulo: ctx.saleId, justificativa: texto,
+        operador: u.name || u.email || "", operadorEmail: String(u.email || "").toLowerCase(), gestorNome: g.nome, gestorEmail: g.email
+      };
+    } finally {
+      g_renegSale = antesSale;
+      g_renegCustomer = antesCustomer;
+    }
+    pedido.modalidade = window.RENEG_EXCECAO_MOD;
+    pedido.modalidadeNome = "Renegociação como exceção (acordo quebrado)";
+    pedido.motivoBloqueio = ctx.msg;
+    pedido.titulo = ctx.saleId;
+    pedido.proposta = null;
+    caixa.hidden = true;
+    try {
+      await window.salvarPedidoLiberacaoReneg(pedido);
+    } catch (e) {
+      console.warn("Pedido gravado só neste navegador:", e);
+    }
+    window.avisarGestorLiberacaoReneg(pedido.id);
+    window.renegAplicarBloqueioBotao();
+    alert("Pedido enviado " + (pedido.gestorNome ? "ao gestor " + pedido.gestorNome : "ao administrador") + ". Quando ele liberar, o botão Renegociar deste título destrava.");
+  };
+};
+
 window.atualizarAlertaModalidadeReneg = function() {
   const box = document.getElementById("reneg-mod-alerta");
   const sel = document.getElementById("reneg-payment-method");
@@ -22427,6 +22570,8 @@ window.gravarPedidosLiberacaoLocal = function() {
 };
 
 window.pintarPedidosLiberacaoReneg = function() {
+  // Pedido de exceção decidido com a ficha aberta: destrava (ou mantém) o botão Renegociar na hora.
+  if (typeof window.renegAplicarBloqueioBotao === "function") { try { window.renegAplicarBloqueioBotao(); } catch (e) {} }
   const fab = document.getElementById("reneg-pedido-fab");
   const painel = document.getElementById("reneg-pedido-painel");
   const pendentes = (window._renegPedidos || []).filter((p) => p && p.status === "pendente" && window.renegPedidoEhMeu(p)).sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
@@ -22466,7 +22611,9 @@ window.pintarPedidosLiberacaoReneg = function() {
       ["Parcelas do acordo", (pr.parcelas || 0) + "× de " + renegDinheiro(pr.valorParcela)],
       ["Total do acordo", pr.totalAcordo ? renegDinheiro(pr.totalAcordo) : "—"]
     ].concat(somadas ? [["Como ficam as parcelas", somadas]] : []))
-      : `<p style="margin:0;color:#64748b;font-size:0.8rem;">A simulação não foi gravada neste pedido (pedido feito antes de 02/12/2026). Abra a ficha para simular.</p>`;
+      : (p.modalidade === window.RENEG_EXCECAO_MOD
+        ? `<p style="margin:0 0 6px;font-size:0.82rem;color:#b91c1c;font-weight:600;">${esc(p.motivoBloqueio || "Renegociação bloqueada pela regra de acordo quebrado.")}</p><p style="margin:0;color:#475569;font-size:0.8rem;">O operador pede para renegociar este título como exceção. Liberado, o botão Renegociar destrava só para este título e a proposta é montada na ficha.</p>`
+        : `<p style="margin:0;color:#64748b;font-size:0.8rem;">A simulação não foi gravada neste pedido (pedido feito antes de 02/12/2026). Abra a ficha para simular.</p>`);
     const hist = Array.isArray(p.historicoReneg) ? p.historicoReneg : [];
     const reneg = `<p style="margin:0 0 6px;font-size:0.8rem;"><b>${Number(p.acordos) || 0}</b> acordo(s) no contrato (Sienge).</p>`
       + (hist.length ? `<table class="cc-table" style="font-size:0.74rem;"><thead><tr><th>Data</th><th>Título</th><th>Forma</th><th class="is-right">Acordo</th><th>Situação</th></tr></thead><tbody>${hist.map((h) => `<tr><td>${dataBr(h.data)}</td><td>${esc(h.titulo)}</td><td>${esc(nomesMod[h.cenario] || h.cenario)}</td><td class="is-right">${h.parcelas}× ${renegDinheiro(h.valorParcela)}</td><td>${esc(h.status)}</td></tr>`).join("")}</tbody></table>`
@@ -22486,11 +22633,15 @@ window.pintarPedidosLiberacaoReneg = function() {
           <button type="button" class="btn btn-outline" onclick="window.fichaPedidoLiberacao('${id}')"><i data-lucide="user" style="width:14px;height:14px;"></i> Abrir ficha</button>
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
-        ${sec("Como está hoje", hoje)}
-        ${sec("Como fica a proposta", proposta)}
-        ${sec("Renegociações anteriores", reneg)}
-        ${sec("Construção", `<div style="font-size:0.8rem;">${esc(p.construcao || "—")}</div>${fotos}`)}
+      <div class="reneg-lib-grid">
+        <div class="reneg-lib-col">
+          ${sec("Como está hoje", hoje)}
+          ${sec("Construção", `<div style="font-size:0.8rem;">${esc(p.construcao || "—")}</div>${fotos}`)}
+        </div>
+        <div class="reneg-lib-col">
+          ${sec(p.modalidade === window.RENEG_EXCECAO_MOD ? "Por que está bloqueado" : "Como fica a proposta", proposta)}
+          ${sec("Renegociações anteriores", reneg)}
+        </div>
       </div>
       <div style="margin-top:12px;background:#fff;border-left:4px solid #105436;border-radius:6px;padding:10px 12px;font-size:0.84rem;line-height:1.45;white-space:pre-wrap;"><b>Justificativa</b><br>${esc(p.justificativa || "")}</div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
@@ -22547,6 +22698,9 @@ window.fichaPedidoLiberacao = function(id) {
 window.abrirPainelLiberacaoReneg = function() {
   const painel = document.getElementById("reneg-pedido-painel");
   if (!painel) return;
+  // 02/12/2026: o painel nasce dentro do cabeçalho; lá o position:fixed fica preso ao cabeçalho e a janela
+  // aparecia cortada em cima. No body ela cobre a tela e fica centralizada.
+  if (painel.parentElement !== document.body) document.body.appendChild(painel);
   painel.hidden = false;
   window.pintarPedidosLiberacaoReneg();
 };
@@ -22665,6 +22819,30 @@ window.iniciarPedidosLiberacaoReneg = function() {
     let n = 0;
     const t = setInterval(() => { n += 1; if (ligar() || n > 20) clearInterval(t); }, 1500);
   }
+  // 02/12/2026: a 1ª leitura e a pintura do botão acontecem antes do login (sem usuário, ninguém é gestor nem
+  // administrador e o botão some; a leitura pode voltar vazia pela segurança do banco). O tempo real só relê quando
+  // um pedido muda. Quando o usuário logado aparece ou troca, relê os pedidos e repinta o botão.
+  let ultimoUsuario = "";
+  const reler = async () => {
+    if (!window.DadosCobranca) return;
+    try {
+      const nuvem = await window.DadosCobranca.tabela("reneg_liberacao").listar();
+      const ids = new Set(nuvem.map((p) => p.id));
+      const locais = (window._renegPedidos || []).filter((p) => p && p.status === "pendente" && !ids.has(p.id) && Date.now() - (p.criadoEm || 0) < 120000);
+      window._renegPedidos = nuvem.concat(locais);
+      window.gravarPedidosLiberacaoLocal();
+    } catch (e) {
+      console.warn("Pedidos de liberação (releitura):", e);
+    }
+    window.pintarPedidosLiberacaoReneg();
+  };
+  setInterval(() => {
+    const u = (window.AppState && AppState.currentUser) || {};
+    const chave = String(u.email || "").toLowerCase() + "|" + ((typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) ? "a" : "");
+    if (!u.email || chave === ultimoUsuario) return;
+    ultimoUsuario = chave;
+    reler();
+  }, 2000);
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => window.iniciarPedidosLiberacaoReneg());
 else window.iniciarPedidosLiberacaoReneg();
@@ -51178,6 +51356,9 @@ async function loadRenegotiationHistory(customerId, saleId) {
 
     // Limpar badges pendentes
     document.querySelectorAll(".renegotiation-warning-badge").forEach(el => el.remove());
+    // Começa desbloqueado; o trecho do acordo quebrado abaixo bloqueia quando for o caso (não herda o bloqueio do cliente anterior).
+    window._renegBloqueioCtx = { customerId: String(customerId || ""), saleId: String(saleId || ""), msg: "", bloqueado: false };
+    if (typeof window.renegAplicarBloqueioBotao === "function") window.renegAplicarBloqueioBotao();
 
     if (events.length > 0) {
         // Filtrar apenas eventos reais (api ou lacunas não-carência) para a data da "última renegociação"
@@ -51216,22 +51397,10 @@ async function loadRenegotiationHistory(customerId, saleId) {
                 let canBypass = profile === 'Supervisor' || profile === 'Gerente';
                 const blockMsg = `Nova renegociação bloqueada: acordo anterior quebrado há ${monthsAgo} ${monthsAgo === 1 ? "mês" : "meses"} (mínimo: ${blockMonths} meses).`;
 
-                if (btnRenegotiate) {
-                    if (monthsAgo < blockMonths && !canBypass) {
-                        window._renegotiationBlockedMsg = blockMsg;
-                        btnRenegotiate.disabled = true;
-                        btnRenegotiate.style.opacity = '0.5';
-                        btnRenegotiate.style.cursor = 'not-allowed';
-                        btnRenegotiate.title = blockMsg;
-                        btnRenegotiate.onclick = (e) => { e.preventDefault(); e.stopPropagation(); alert(blockMsg); return false; };
-                    } else {
-                        window._renegotiationBlockedMsg = "";
-                        btnRenegotiate.disabled = false;
-                        btnRenegotiate.style.opacity = '1';
-                        btnRenegotiate.style.cursor = 'pointer';
-                        btnRenegotiate.title = '';
-                    }
-                }
+                // 02/12/2026: bloqueado, o botão pede liberação ao gestor do cadastro do operador (exceção por título).
+                // Liberado pelo gestor, destrava só este título (renegAplicarBloqueioBotao).
+                window._renegBloqueioCtx = { customerId: String(customerId || ""), saleId: String(saleId || ""), msg: blockMsg, bloqueado: monthsAgo < blockMonths && !canBypass };
+                if (btnRenegotiate) window.renegAplicarBloqueioBotao();
 
                 const createBadge = () => {
                     const badge = document.createElement("button");

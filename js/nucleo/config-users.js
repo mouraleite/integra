@@ -465,6 +465,7 @@ const ConfigUsersApp = {
           name: "Prestação de contas", key: "sub_fin_pc",
           actions: [
             { id: "nova_prestacao", label: "Nova prestação", permBase: "sub_fin_cp_prestacao_contas" },
+            { id: "gerar_titulos", label: "Gerar títulos de distribuição no Sienge", permBase: "sub_fin_cp_prestacao_titulos" },
             { id: "config", label: "Configurações", permBase: "sub_fin_cp_parametrizacao_parceiro" }
           ]
         },

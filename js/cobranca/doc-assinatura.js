@@ -267,11 +267,10 @@ const DocAssinaturaApp = {
       motivo = String((el && el.value) || "").trim();
       if (!motivo) { alert("Escreva o motivo da recusa."); if (el) el.focus(); return; }
       this.fecharModalBaixa();
-    } else {
-      const msg = "Aprovar a baixa do " + this.tipoLabel(row.tipo).toLowerCase() + " de " + this.nomeExibido(row) + " (título " + row.titulo + ")?\n\nJustificativa: " + row.baixa.justificativa;
-      const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
-      if (!ok) return;
     }
+    // 02/12/2026: "Aprovar baixa" aprova direto; o cartão já mostra documento, cliente e justificativa (sem segunda pergunta).
+    if (this._decidindoBaixa === chave) return;
+    this._decidindoBaixa = chave;
     const eu = this.eu();
     const baixa = Object.assign({}, row.baixa, {
       status: aprovar ? "aprovada" : "recusada",
@@ -287,6 +286,8 @@ const DocAssinaturaApp = {
       console.error("[Assinatura] decisão da baixa", e);
       alert("Não foi possível gravar a decisão. Tente de novo.");
       return;
+    } finally {
+      this._decidindoBaixa = null;
     }
     Object.assign(row, patch);
     this.gravarLocal(this.lerLocal().map((x) => (String(x.id) === chave ? row : x)));
@@ -330,15 +331,24 @@ const DocAssinaturaApp = {
   itemPopupBaixaHtml(r, previa) {
     const b = r.baixa || {};
     const chave = encodeURIComponent(String(r.id));
-    const botoes = previa ? "" : `<div class="dbp-acoes">
-        <button type="button" class="btn btn-outline docs-btn" onclick="DocAssinaturaApp.recusarBaixa('${chave}')">Recusar</button>
-        <button type="button" class="btn btn-primary docs-btn" onclick="DocAssinaturaApp.decidirBaixa('${chave}', true)">Aprovar baixa</button>
-      </div>`;
+    // 02/12/2026: cartão organizado — tipo e cliente no topo, quem gerou / quem pediu em colunas,
+    // justificativa em caixa própria e as ações no rodapé (com o PDF, quando houver).
+    const pdf = r.pdfUrl && /^https?:\/\//i.test(String(r.pdfUrl))
+      ? `<a class="dbp-pdf" href="${this.esc(r.pdfUrl)}" target="_blank" rel="noopener">Ver documento</a>` : "";
+    const botoes = previa ? "" : `<button type="button" class="btn btn-outline docs-btn" onclick="DocAssinaturaApp.recusarBaixa('${chave}')">Recusar</button>
+        <button type="button" class="btn btn-primary docs-btn" onclick="DocAssinaturaApp.decidirBaixa('${chave}', true)">Aprovar baixa</button>`;
+    const unidade = r.unidade ? " · " + this.esc(r.unidade) : "";
     return `<div class="dbp-item">
-      <strong>${this.esc(this.tipoLabel(r.tipo))} · ${this.esc(this.nomeExibido(r))} · título ${this.esc(r.titulo || "—")}</strong>
-      <span>Gerado por ${this.esc(r.userName || "—")} em ${this.esc(this.quando(r.createdAt))} · baixa pedida por ${this.esc(b.pedidoPor || "—")} em ${this.esc(this.quando(b.pedidoEm))}</span>
-      <span class="dbp-just"><b>Justificativa:</b> ${this.esc(b.justificativa || "—")}</span>
-      ${botoes}
+      <div class="dbp-topo">
+        <span class="dbp-tipo">${this.esc(this.tipoLabel(r.tipo))}</span>
+        <div class="dbp-cli"><strong>${this.esc(this.nomeExibido(r))}</strong><span>Título ${this.esc(r.titulo || "—")}${unidade}</span></div>
+      </div>
+      <div class="dbp-quem">
+        <div><small>Documento gerado</small><b>${this.esc(r.userName || "—")}</b><span>${this.esc(this.quando(r.createdAt))}</span></div>
+        <div><small>Baixa pedida</small><b>${this.esc(b.pedidoPor || "—")}</b><span>${this.esc(this.quando(b.pedidoEm))}</span></div>
+      </div>
+      <div class="dbp-just"><small>Justificativa</small>${this.esc(b.justificativa || "—")}</div>
+      ${pdf || botoes ? `<div class="dbp-acoes">${pdf}<span class="dbp-esp"></span>${botoes}</div>` : ""}
     </div>`;
   },
 
@@ -352,18 +362,31 @@ const DocAssinaturaApp = {
     pop.setAttribute("role", "dialog");
     pop.style.cssText = "position:fixed;inset:0;z-index:2147482990;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
     pop.innerHTML = `<style>
-        #docs-baixa-pop .dbp-item{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border:1px solid #fde68a;border-left:4px solid #d97706;background:#fffbeb;border-radius:10px;font-size:0.84rem;color:#334155;}
-        #docs-baixa-pop .dbp-item strong{color:#1e293b;font-size:0.9rem;}
-        #docs-baixa-pop .dbp-just{color:#1e293b;}
-        #docs-baixa-pop .dbp-acoes{display:flex;justify-content:flex-end;gap:8px;margin-top:6px;}
+        #docs-baixa-pop .dbp-item{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid #dbe5df;border-left:4px solid #d97706;background:#fff;border-radius:10px;font-size:0.84rem;color:#334155;box-shadow:0 1px 2px rgba(15,23,42,0.05);}
+        #docs-baixa-pop .dbp-topo{display:flex;align-items:center;gap:10px;}
+        #docs-baixa-pop .dbp-tipo{flex:none;background:#fef3c7;color:#92400e;border-radius:999px;padding:3px 10px;font-size:0.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;}
+        #docs-baixa-pop .dbp-cli{display:flex;flex-direction:column;min-width:0;}
+        #docs-baixa-pop .dbp-cli strong{color:#0f172a;font-size:0.95rem;line-height:1.25;}
+        #docs-baixa-pop .dbp-cli span{color:#64748b;font-size:0.78rem;}
+        #docs-baixa-pop .dbp-quem{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+        #docs-baixa-pop .dbp-quem>div{background:#f4f7f5;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;min-width:0;}
+        #docs-baixa-pop small{font-size:0.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#105436;}
+        #docs-baixa-pop .dbp-quem b{color:#1e293b;font-size:0.82rem;line-height:1.3;margin-top:2px;}
+        #docs-baixa-pop .dbp-quem span{color:#64748b;font-size:0.76rem;}
+        #docs-baixa-pop .dbp-just{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;color:#1e293b;line-height:1.45;display:flex;flex-direction:column;gap:2px;}
+        #docs-baixa-pop .dbp-just small{color:#92400e;}
+        #docs-baixa-pop .dbp-acoes{display:flex;align-items:center;gap:8px;border-top:1px solid #eef2ef;padding-top:10px;}
+        #docs-baixa-pop .dbp-esp{flex:1;}
+        #docs-baixa-pop .dbp-pdf{color:#105436;font-weight:700;font-size:0.8rem;text-decoration:underline;}
+        @media (max-width:520px){#docs-baixa-pop .dbp-quem{grid-template-columns:1fr;}}
       </style>
       <div style="background:#fff;border-radius:12px;width:100%;max-width:640px;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.22);">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 0;">
           <h2 style="margin:0;font-size:1.05rem;color:#105436;">Pedidos de baixa de documento <span id="docs-baixa-pop-qtd" style="color:#92400e;">(${lista.length})</span></h2>
           <button type="button" class="btn btn-fechar" id="docs-baixa-pop-fechar">Fechar</button>
         </div>
-        <p style="margin:6px 18px 0;color:#64748b;font-size:0.82rem;">Aprovada, o documento fica como Baixado na lista. A recusa pede o motivo e o documento continua aguardando.</p>
-        <div id="docs-baixa-pop-lista" style="padding:12px 18px 18px;overflow:auto;display:flex;flex-direction:column;gap:8px;">${lista.map((r) => this.itemPopupBaixaHtml(r, previa)).join("")}</div>
+        <p style="margin:6px 18px 12px;color:#64748b;font-size:0.82rem;">Aprovada, o documento fica como Baixado na lista. A recusa pede o motivo e o documento continua aguardando.</p>
+        <div id="docs-baixa-pop-lista" style="padding:14px 18px 18px;overflow:auto;display:flex;flex-direction:column;gap:10px;background:#f6f8f7;border-top:1px solid #e2e8f0;border-radius:0 0 12px 12px;">${lista.map((r) => this.itemPopupBaixaHtml(r, previa)).join("")}</div>
       </div>`;
     document.body.appendChild(pop);
     pop.querySelector("#docs-baixa-pop-fechar").addEventListener("click", () => {

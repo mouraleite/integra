@@ -10902,6 +10902,10 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
   padding: 16px;
 }
 .reneg-pedido-painel[hidden] { display: none !important; }
+.reneg-pedido-painel { z-index: 2147482900; }
+.reneg-lib-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.reneg-lib-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@media (max-width: 860px) { .reneg-lib-grid { grid-template-columns: 1fr; } }
 .reneg-pedido-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
 .reneg-pedido-card p { margin: 0 0 4px; font-size: 0.8rem; color: #334155; }
 .reneg-pedido-just { background: #f8fafc; border-radius: 6px; padding: 8px; margin-top: 6px; }
@@ -11303,6 +11307,15 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .pcx-head .pcx-field-emp { max-width: none; }
 .pcx-head .pcx-field-parc { flex: 0 1 300px; max-width: 300px; min-width: 0; }
 .pcx-head .tvig-comp-slot { flex: 0 0 170px; }
+.pcx-head .pcx-repasse-slot { flex: 0 0 160px; }
+.modal-box.pcx-tit-box { width: min(1280px, 96vw); max-width: 96vw; max-height: 90vh; overflow: auto; padding: 1.25rem 1.5rem; }
+.pcx-tit-scroll { max-height: 50vh; }
+.pcx-tit-box td.pcx-tit-sit { white-space: normal; overflow: visible; text-overflow: clip; }
+.pcx-tit-ok { color: #105436; font-weight: 700; }
+.pcx-tit-erro { color: #b91c1c; font-weight: 600; }
+.pcx-tit-pronto { color: #1b8253; font-weight: 600; }
+.pcx-tit-log { margin-top: 10px; font-size: 0.75rem; color: #475569; max-height: 120px; overflow: auto; }
+.pcx-tit-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .pcx-toolbar { margin-bottom: 10px; }
 .pcx-field { display: flex; flex-direction: column; gap: 4px; min-width: 180px; }
 .pcx-field-parc { flex: 0 1 300px; max-width: 300px; }
