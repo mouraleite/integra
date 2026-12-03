@@ -141,6 +141,19 @@
       if (!item) return barra + `<div class="oac-card" style="padding:24px;text-align:center;color:#64748b">Escolha um empreendimento.</div>`;
       return barra + this.htmlViabRealizado(item);
     },
+    /** Gráfico de linhas simples em SVG: rótulos no eixo x, séries { nome, cor, tracejada, vals }, fmt para o eixo y e a dica. */
+    vvLinhas(rotulos, series, fmt, passoRot) {
+      if (rotulos.length < 2) return "";
+      const W = 720, H = 220, pl = 56, pr = 12, pt = 12, pb = 28;
+      const todos = [].concat(...series.map((x) => x.vals), [0]), mn = Math.min(...todos), mx = Math.max(...todos), amp = mx - mn || 1;
+      const x = (i) => pl + (i * (W - pl - pr)) / (rotulos.length - 1), y = (v) => pt + ((mx - v) * (H - pt - pb)) / amp;
+      const passo = passoRot || Math.max(1, Math.ceil(rotulos.length / 12));
+      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:260px" role="img">
+        ${[mn, (mn + mx) / 2, mx].map((t) => `<line x1="${pl}" x2="${W - pr}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="#e2e8f0"/><text x="${pl - 6}" y="${(y(t) + 4).toFixed(1)}" font-size="10" text-anchor="end" fill="#64748b">${fmt(t)}</text>`).join("")}
+        ${rotulos.map((a, i) => (i % passo === 0 ? `<text x="${x(i).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="#64748b">${a}</text>` : "")).join("")}
+        ${series.map((sr) => `<polyline fill="none" stroke="${sr.cor}" stroke-width="2.5" ${sr.tracejada ? 'stroke-dasharray="6 4"' : ""} points="${sr.vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}"/>` + sr.vals.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.5" fill="${sr.cor}"><title>${rotulos[i]} · ${sr.nome}: ${fmt(v)}</title></circle>`).join("")).join("")}</svg>
+        <div style="display:flex;gap:16px;font-size:0.72rem;color:#475569;margin-top:2px">${series.map((sr) => `<span><span style="display:inline-block;width:18px;border-top:2.5px ${sr.tracejada ? "dashed" : "solid"} ${sr.cor};vertical-align:middle;margin-right:6px"></span>${sr.nome}</span>`).join("")}</div>`;
+    },
     /** Gráfico das duas curvas de caixa acumulado por ano (viabilidade × acompanhamento), em SVG simples. */
     vvGrafico(anos, acV, acA) {
       if (anos.length < 2) return "";
@@ -322,10 +335,35 @@
         + lin("VGV já vendido (líquido de distratos)", null, d.vgv_vendido != null ? d.vgv_vendido - (d.distratos || 0) : null, R, 0)
         + lin("Unidades vendidas / distratadas", null, null, nF, 0).replace("<td class=\"is-right\">n/d</td><td class=\"is-right\">n/d</td>", `<td class="is-right">—</td><td class="is-right">${nF(d.total_sold || 0)} / ${nF(d.total_returned || 0)}</td>`)
         + lin("Planos curtos (até 48x), % das vendas", prev.planos ? prev.planos.curto : null, curA ? curA.value : null, P1, 0) + lin("Planos longos, % das vendas", prev.planos ? prev.planos.longo : null, lonA ? lonA.value : null, P1, 0);
+      // curva de vendas: % do VGV vendido acumulado, mês a mês (viabilidade pela curva a partir do mês 1; Sienge pelos contratos)
+      let curva = "";
+      try {
+        const vM = {}, aM = {};
+        if (/^\d{4}-\d{2}$/.test(ini)) { const [ai, mi] = ini.split("-").map(Number); (prev.vgvVend || []).forEach((v, i) => { if (!v) return; const t = ai * 12 + (mi - 1) + i, k = `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; vM[k] = (vM[k] || 0) + v; }); }
+        ac.det && (this.actsDe(item, "consolidado", false, { semRepasse: true }) || []).forEach((a2) => ((a2._entrada || {}).vendas || []).forEach((v) => { const k = String(v.mes || ""); if (/^\d{4}-\d{2}$/.test(k)) aM[k] = (aM[k] || 0) + (Number(v.valor) || 0); }));
+        const ks = Object.keys(vM).concat(Object.keys(aM)).sort();
+        if (ks.length) {
+          const hojeK = new Date().toISOString().slice(0, 7);
+          let [y0, m0] = ks[0].split("-").map(Number); const fimK = ks[ks.length - 1] > hojeK ? ks[ks.length - 1] : hojeK;
+          const meses = []; let k = ks[0];
+          while (k <= fimK && meses.length < 400) { meses.push(k); m0++; if (m0 > 12) { m0 = 1; y0++; } k = `${y0}-${String(m0).padStart(2, "0")}`; }
+          let sv = 0, sa = 0; const serV = [], serA = [];
+          meses.forEach((mm) => { sv += vM[mm] || 0; sa += aM[mm] || 0; serV.push(vgvV ? (sv / vgvV) * 100 : 0); serA.push(mm <= hojeK && vgvA ? (sa / vgvA) * 100 : null); });
+          const ultA = serA.reduce((s2, v, i) => (v != null ? i : s2), -1);
+          const rot = meses.map((mm) => mm.slice(5) + "/" + mm.slice(2, 4));
+          const pctF = (v) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 }) + "%";
+          const g1 = this.vvLinhas(rot, [{ nome: "Viabilidade (% do VGV vendido)", cor: "#f37021", tracejada: true, vals: serV }], pctF);
+          // a série do Sienge vai só até hoje: desenha à parte, no mesmo eixo, cortando no último mês realizado
+          const serA2 = serA.map((v, i) => (v == null ? serA[ultA] : v));
+          const g = ultA >= 0 ? this.vvLinhas(rot, [{ nome: "Viabilidade (% do VGV vendido)", cor: "#f37021", tracejada: true, vals: serV }, { nome: "Sienge (% do VGV vendido, até " + rot[ultA] + ")", cor: "#105436", vals: serA2 }], pctF) : g1;
+          curva = `<div style="padding:0 16px 14px"><div style="font-size:0.72rem;font-weight:800;color:#105436;text-transform:uppercase;margin-bottom:4px">Curva de vendas <span style="font-weight:600;color:#6b8474;text-transform:none">(% do VGV vendido acumulado, mês a mês; depois de hoje a linha do Sienge fica parada)</span></div>${g}</div>`;
+        }
+      } catch (e) { curva = ""; }
       const vendas = `<div class="oac-card" style="overflow:visible;margin-top:16px"><h3>Vendas <span style="font-size:0.7rem;font-weight:600;color:#6b8474;text-transform:none;letter-spacing:0">viabilidade × contratos do Sienge (VGV pelo valor de venda)</span></h3>
         <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:16px;padding:0 16px 14px;align-items:start">
           <div class="cc-scroll"><table class="cc-table" style="font-size:0.78rem"><thead><tr><th>Item</th><th class="is-right">Viabilidade</th><th class="is-right">Acompanhamento</th><th class="is-right">Diferença</th></tr></thead><tbody>${resumo}</tbody></table></div>
           <div class="cc-scroll" style="max-height:360px"><table class="cc-table" style="font-size:0.78rem"><thead><tr><th>Ano</th><th class="is-right">VGV vendido viab.</th><th class="is-right">VGV vendido acomp.</th><th class="is-right">Diferença</th><th class="is-right">% vendido viab.</th><th class="is-right">% vendido acomp.</th></tr></thead><tbody>${linhasAno || `<tr><td colspan="6" style="text-align:center;padding:12px">Sem vendas.</td></tr>`}</tbody></table></div></div>
+        ${curva}
         <div style="padding:0 16px 12px;font-size:0.68rem;color:#6b8474">% vendido = VGV vendido acumulado ÷ VGV total de cada lado. A viabilidade vende pela curva de velocidade de vendas a partir do mês 1; o acompanhamento usa os contratos do Sienge (vendas − distratos no mês do contrato e do distrato).</div></div>`;
       // caixa acumulado por ano
       const fV = {}, fA = {};
