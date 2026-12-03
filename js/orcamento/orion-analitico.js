@@ -62,7 +62,7 @@ const OrionAnaliticoApp = {
   lerCabecalhos() { return window.OrionResumoApp.lerCabecalhos.call(this); },
   tipoAtual() { const r = this.C().RECORTES[this.conteudo]; return r ? r.tipo : (this.conteudo === "receitas" ? "RECEITAS" : "DESPESAS"); },
   vigentes() { return window.OrionResumoApp.vigentes.call(this, [this.tipoAtual()]); },
-  setConteudo(v) { this.conteudo = v; this.versao = ""; this.abertos = {}; if (this.visao === "grupo" && this.tipoAtual() !== "RECEITAS") this.visao = "cc"; this.limpar(); },
+  setConteudo(v) { this.conteudo = v; this.versao = ""; this.abertos = {}; if (this.visao === "grupo" && this.tipoAtual() !== "RECEITAS") this.visao = "cc"; if (this.visao === "bi" && v !== "lotes") this.visao = "cc"; this.limpar(); },
   lerLinhas(cab) { return window.OrionResumoApp.lerLinhas.call(this, cab); },
 
   limpar() { this.dados = null; this.meses = null; this.render(); },
@@ -266,6 +266,7 @@ const OrionAnaliticoApp = {
   },
 
   htmlResultado() {
+    if (this.visao === "bi" && this.conteudo === "lotes" && typeof this.htmlLotesBI === "function") return this.htmlLotesBI();
     if (this.visao === "pagamentos") { if (this.semDetalhe()) { this.garantirDetalhe(); return `<div style="padding:30px;text-align:center;color:#64748b"><div class="spinner" style="margin:0 auto 10px"></div>Lendo cada pagamento e recebimento no Sienge… Os outros quadros já abrem na hora; esta lista precisa do detalhe completo.</div>`; } return this.htmlPagamentos(); }
     const C = this.C();
     const d = this.dados, F = window.OrionFiltros;
@@ -327,7 +328,7 @@ const OrionAnaliticoApp = {
     const ate = this.ate || (this.R() && this.R().ateMes(this.ano)) || 12;
     const conteudos = [["despesas", "Despesas"], ["receitas", "Receitas"], ["investimentos", "Investimentos e participações"], ["lotes", "Receita de lotes"]];
     const F = window.OrionFiltros;
-    const opV = [["cc", "I · Centro de custo e plano"], ["plano", "II · Por plano"], ["pagamentos", "Lançamentos (cada pagamento ou recebimento)"]].concat(this.tipoAtual() === "RECEITAS" ? [["grupo", "III · Por grupo de recebimento"]] : []);
+    const opV = [["cc", "I · Centro de custo e plano"], ["plano", "II · Por plano"], ["pagamentos", "Lançamentos (cada pagamento ou recebimento)"]].concat(this.tipoAtual() === "RECEITAS" ? [["grupo", "III · Por grupo de recebimento"]] : []).concat(this.conteudo === "lotes" ? [["bi", "Por empresa (como no BI)"]] : []);
     const visoes = [
       F.campo("Conteúdo", `<select class="idx-select" onchange="OrionAnaliticoApp.setConteudo(this.value)">${conteudos.map(([v, t]) => `<option value="${v}" ${v === this.conteudo ? "selected" : ""}>${t}</option>`).join("")}</select>`),
       F.campo("Visão", `<select class="idx-select" onchange="OrionAnaliticoApp.setVisao(this.value)">${opV.map(([v, t]) => `<option value="${v}" ${v === this.visao ? "selected" : ""}>${t}</option>`).join("")}</select>`, "ofg-span2")

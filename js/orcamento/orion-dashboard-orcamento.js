@@ -15,7 +15,7 @@ const OrionDashOrcamento = {
     { k: "investimentos", t: "Investimentos", tela: "analitico", conteudo: "investimentos", visao: "cc" },
     // 03/12/2026: Recebimento por Grupo tem tela própria (orion-recebimento-grupo.js), com a regra do BI, na área do Analítico
     { k: "recebimento", t: "Recebimento por Grupo", tela: "analitico", receb: true },
-    { k: "lotes", t: "Receita de Lotes", tela: "analitico", conteudo: "lotes", visao: "cc" },
+    { k: "lotes", t: "Receita de Lotes", tela: "analitico", conteudo: "lotes", visao: "bi" },
     // 02/12/2026: o Acompanhamento de orçamento por Área (grupos 04 e 05) saiu do menu e virou aba do Dashboard,
     // com os filtros dele e a mesma permissão de antes (Análise de orçamento)
     { k: "area", t: "Acompanhamento por Área", tela: "area" }
@@ -36,7 +36,7 @@ const OrionDashOrcamento = {
     if (tela === "analitico" && window.OrionRecebGrupoApp && OrionRecebGrupoApp.ativo) return "recebimento";
     if (tela === "resumo") { const m = (window.OrionResumoApp && OrionResumoApp.modoDash) || "resumo"; return m === "geracao" ? "geracao" : m === "indicadores" ? "indicadores" : "resumo"; }
     const A = window.OrionAnaliticoApp || {};
-    const it = this.ITENS.find((x) => x.tela === "analitico" && x.conteudo === A.conteudo && x.visao === A.visao);
+    const it = this.ITENS.find((x) => x.tela === "analitico" && x.conteudo === A.conteudo && x.visao === A.visao) || (A.conteudo === "lotes" ? this.ITENS.find((x) => x.k === "lotes") : null);
     return it ? it.k : null;
   },
   ir(k) {
