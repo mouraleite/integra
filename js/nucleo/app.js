@@ -22227,21 +22227,34 @@ window.renegAplicarBloqueioBotao = function() {
   if (!ctx || !btn) return;
   const ped = window.renegExcecaoBloqueio(ctx.saleId);
   const liberado = !!(ped && ped.status === "liberada");
+  // 03/12/2026: bloqueado, a própria etiqueta do botão diz o que fazer (antes só aparecia ao passar o mouse).
+  if (btn._renegHtmlOriginal == null) btn._renegHtmlOriginal = btn.innerHTML;
+  const etiqueta = (icone, texto) => {
+    btn.innerHTML = `<i data-lucide="${icone}" style="width: 14px;"></i> ${texto}`;
+    if (window.lucide) { try { lucide.createIcons(); } catch (e) {} }
+  };
   if (!ctx.bloqueado || liberado) {
     window._renegotiationBlockedMsg = "";
     btn.disabled = false;
     btn.style.opacity = "1";
     btn.style.cursor = "pointer";
+    btn.classList.remove("is-bloqueado");
+    btn.innerHTML = btn._renegHtmlOriginal;
+    if (window.lucide) { try { lucide.createIcons(); } catch (e) {} }
     btn.title = ctx.bloqueado && liberado ? "Renegociação liberada como exceção" + (ped.decididoPor ? " por " + ped.decididoPor : "") + "." : "";
     if (btn._renegExcecaoFn && btn.onclick === btn._renegExcecaoFn) btn.onclick = btn._renegOnclickOriginal || null;
     return;
   }
   window._renegotiationBlockedMsg = ctx.msg;
   btn.disabled = false;
-  btn.style.opacity = "0.6";
+  btn.style.opacity = "1";
   btn.style.cursor = "pointer";
+  btn.classList.add("is-bloqueado");
   const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
   const quem = gestor.nome ? "o gestor " + gestor.nome : "o administrador";
+  if (ped && ped.status === "pendente") etiqueta("clock", "Liberação pedida ao gestor");
+  else if (ped && ped.status === "recusada") etiqueta("lock", "Recusada · pedir de novo");
+  else etiqueta("lock", "Pedir liberação p/ renegociar");
   btn.title = ctx.msg + (ped && ped.status === "pendente" ? " Pedido de liberação com " + quem + "." : " Clique para pedir liberação a " + quem + ".");
   if (!btn._renegExcecaoFn) {
     btn._renegExcecaoFn = (e) => { if (e) { e.preventDefault(); e.stopPropagation(); } window.pedirLiberacaoRenegociar(); return false; };
@@ -22281,22 +22294,35 @@ window.pedirLiberacaoRenegociar = function() {
     caixa = document.createElement("div");
     caixa.id = "reneg-excecao-justificativa";
     caixa.className = "reneg-pedido-justificativa";
-    caixa.innerHTML = `<div style="background:#fff;width:min(520px,100%);border-radius:10px;padding:16px;">
-      <h3 style="margin:0 0 8px;color:#105436;font-size:1rem;">Pedir liberação para renegociar</h3>
-      <p data-exc-msg style="margin:0 0 6px;color:#b91c1c;font-size:0.84rem;font-weight:600;"></p>
-      <p data-exc-ajuda style="margin:0 0 8px;color:#64748b;font-size:0.84rem;"></p>
-      <div style="font-size:0.78rem;font-weight:800;color:#105436;text-transform:uppercase;margin:4px 0 6px;">Proposta que o cliente quer pagar</div>
-      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px;">
-        <label style="font-size:0.78rem;color:#475569;">Entrada (R$)<input data-exc-entrada inputmode="decimal" placeholder="0,00" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:7px;margin-top:2px;"></label>
-        <label style="font-size:0.78rem;color:#475569;">Data da entrada<input data-exc-data type="date" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:6px;margin-top:2px;"></label>
-        <label style="font-size:0.78rem;color:#475569;">Nº de parcelas<input data-exc-parcelas inputmode="numeric" placeholder="ex.: 24" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:7px;margin-top:2px;"></label>
-        <label style="font-size:0.78rem;color:#475569;">Valor da parcela (R$)<input data-exc-valor inputmode="decimal" placeholder="0,00" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:7px;margin-top:2px;"></label>
-      </div>
-      <div style="font-size:0.78rem;font-weight:800;color:#105436;text-transform:uppercase;margin:0 0 6px;">Justificativa</div>
-      <textarea data-exc-texto rows="4" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;"></textarea>
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+    // 03/12/2026: mesmo formato da janela do gestor — situação do cliente à esquerda, proposta e justificativa à direita.
+    const cpo = "width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;margin-top:3px;font-size:0.85rem;";
+    const sec = (t, corpo) => `<section style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;background:#fff;min-width:0;"><h4 style="margin:0 0 8px;font-size:0.76rem;text-transform:uppercase;letter-spacing:.03em;color:#105436;">${t}</h4>${corpo}</section>`;
+    caixa.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;width:min(980px,100%);max-height:92vh;display:flex;flex-direction:column;border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,0.25);">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:14px 18px;border-bottom:1px solid #e2e8f0;">
+        <div><strong style="font-size:1.05rem;color:#105436;">Pedir liberação para renegociar</strong>
+          <div data-exc-cab style="font-size:0.82rem;color:#475569;margin-top:2px;"></div></div>
         <button type="button" class="btn btn-fechar" data-exc-fechar>Fechar</button>
-        <button type="button" class="btn btn-primary" data-exc-enviar>Enviar pedido</button>
+      </div>
+      <div style="overflow:auto;padding:14px 18px;background:#f8fbf9;">
+        <div class="reneg-lib-grid">
+          <div class="reneg-lib-col">
+            ${sec("Como está hoje", `<div data-exc-hoje></div>`)}
+            ${sec("Por que está bloqueado", `<p data-exc-msg style="margin:0;color:#b91c1c;font-size:0.84rem;font-weight:600;"></p>`)}
+          </div>
+          <div class="reneg-lib-col">
+            ${sec("Proposta que o cliente quer pagar", `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+              <label style="font-size:0.78rem;color:#475569;">Entrada (R$)<input data-exc-entrada inputmode="decimal" placeholder="0,00" style="${cpo}"></label>
+              <label style="font-size:0.78rem;color:#475569;">Data da entrada<input data-exc-data type="date" style="${cpo}"></label>
+              <label style="font-size:0.78rem;color:#475569;">Nº de parcelas<input data-exc-parcelas inputmode="numeric" placeholder="ex.: 24" style="${cpo}"></label>
+              <label style="font-size:0.78rem;color:#475569;">Valor da parcela (R$)<input data-exc-valor inputmode="decimal" placeholder="0,00" style="${cpo}"></label>
+            </div><div data-exc-total style="margin-top:8px;font-size:0.82rem;color:#105436;font-weight:700;"></div>`)}
+            ${sec("O que o cliente quer e por quê", `<textarea data-exc-texto rows="5" placeholder="Ex.: perdeu o emprego, recebeu um trabalho novo e consegue pagar a entrada em 10/12; pede 24 parcelas..." style="${cpo}"></textarea>`)}
+          </div>
+        </div>
+        <p data-exc-ajuda style="margin:12px 0 0;color:#64748b;font-size:0.82rem;"></p>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #e2e8f0;">
+        <button type="button" class="btn btn-primary" data-exc-enviar>Enviar pedido ao gestor</button>
       </div>
     </div>`;
     document.body.appendChild(caixa);
@@ -22308,6 +22334,33 @@ window.pedirLiberacaoRenegociar = function() {
     + "Escreva por que este cliente deve renegociar como exceção. " + (gestor.nome ? "O gestor " + gestor.nome : "O administrador") + " recebe o resumo do cliente por e-mail e no Integra e decide se libera.";
   caixa.querySelector("[data-exc-msg]").textContent = ctx.msg;
   ajuda.textContent = textoAjuda;
+  // Cabeçalho e "Como está hoje" com os números dos cartões da ficha do cliente.
+  const escE = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const cli = (typeof getCustomerFromState === "function" && getCustomerFromState(ctx.customerId)) || {};
+  caixa.querySelector("[data-exc-cab]").innerHTML = escE(cli.name || cli.customerName || "Cliente") + " · título " + escE(ctx.saleId)
+    + " · decide: <b>" + escE(gestor.nome || "administrador") + "</b>";
+  const kx = window.AppState && AppState.currentContractKpis;
+  const temK = kx && String(kx._customerId || "") === String(ctx.customerId);
+  const nn = (x) => Number(x) || 0;
+  const linhaH = (r, v, cor) => `<tr><td style="padding:4px 0;color:${cor || "#475569"};">${r}</td><td style="padding:4px 0;text-align:right;font-weight:700;color:${cor || "#1c2e24"};">${v}</td></tr>`;
+  caixa.querySelector("[data-exc-hoje]").innerHTML = temK
+    ? `<table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
+        ${linhaH("Pagas", nn(kx.kpiQtdPagas) + " parc. · " + renegDinheiro(nn(kx.kpiLiquido) || nn(kx.kpiPago)))}
+        ${linhaH("Vencidas", nn(kx.kpiQtdVencidas) + " parc. · " + renegDinheiro(kx.kpiVencidas), "#c2410c")}
+        ${linhaH("A vencer", nn(kx.kpiQtdAVencer) + " parc. · " + renegDinheiro(kx.kpiAVencer))}
+        ${linhaH("Total do contrato", nn(kx.kpiTotalQtd) + " parc. · " + renegDinheiro(kx.kpiTotalContrato))}
+        ${linhaH("Saldo devedor", renegDinheiro(nn(kx.kpiVencidas) + nn(kx.kpiAVencer)), "#105436")}
+      </table>`
+    : `<p style="margin:0;color:#64748b;font-size:0.8rem;">Os números do contrato aparecem aqui com a ficha do cliente aberta.</p>`;
+  const totalEl = caixa.querySelector("[data-exc-total]");
+  const atualizarTotal = () => {
+    const ent = numBr(caixa.querySelector("[data-exc-entrada]").value);
+    const np = Math.round(numBr(caixa.querySelector("[data-exc-parcelas]").value));
+    const vp = numBr(caixa.querySelector("[data-exc-valor]").value);
+    totalEl.textContent = np > 0 && vp > 0 ? "Total do acordo: " + renegDinheiro(ent + np * vp) + (ent > 0 ? " (entrada " + renegDinheiro(ent) + " + " + np + "× " + renegDinheiro(vp) + ")" : " (" + np + "× " + renegDinheiro(vp) + ")") : "";
+  };
+  ["[data-exc-entrada]", "[data-exc-parcelas]", "[data-exc-valor]"].forEach((s) => { caixa.querySelector(s).oninput = atualizarTotal; });
+  totalEl.textContent = "";
   area.value = "";
   ["[data-exc-entrada]", "[data-exc-data]", "[data-exc-parcelas]", "[data-exc-valor]"].forEach((s) => { const el = caixa.querySelector(s); if (el) el.value = ""; });
   caixa.hidden = false;
@@ -51430,8 +51483,9 @@ async function loadRenegotiationHistory(customerId, saleId) {
 
                 if (btnRenegotiate) {
                     const b1 = createBadge();
-                    b1.style.marginRight = "15px";
-                    btnRenegotiate.parentNode.insertBefore(b1, btnRenegotiate);
+                    // 03/12/2026: fica junto dos botões de informação, antes do separador das ações (Renegociar / Distrato).
+                    const sep = btnRenegotiate.parentNode.querySelector(".ficha-acoes-sep");
+                    btnRenegotiate.parentNode.insertBefore(b1, sep || btnRenegotiate);
                 }
                 if (btnBack) {
                     const b2 = createBadge();

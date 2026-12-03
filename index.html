@@ -6107,7 +6107,7 @@ Promitente comprador(a)</textarea>
                 <i data-lucide="scale" style="width: 14px; height: 14px;"></i> Enviar para Jurídico
               </button>
             </div>
-            <div style="display: flex; gap: 8px;">
+            <div class="ficha-acoes">
               <button class="btn btn-sm" id="btn-toggle-subjudice-integra" style="display: none; background-color: #fdf4ff; color: #86198f; border: 1px solid #e9d5ff; font-weight: 600;" onclick="toggleSubjudiceIntegra()" title="Marca este título como sub judice só no Integra. No Sienge ele continua fora do sub judice, segue na fila de cobrança e também aparece no menu Cobrança Sub judice.">
                 <i data-lucide="scale" style="width: 14px;" id="icon-subjudice-integra"></i> <span id="text-subjudice-integra">Sub judice no Integra</span>
               </button>
@@ -6117,6 +6117,7 @@ Promitente comprador(a)</textarea>
               <button class="btn btn-sm" id="btn-followup-gestor" style="display: none; background-color: #fdf4ff; color: #86198f; border: 1px solid #f0abfc; font-weight: 600;" onclick="window.FollowupGestor && window.FollowupGestor.abrirPedido()" title="Só administrador. Manda ao operador responsável um pop-up pedindo atualização detalhada do caso, com o resumo do contrato.">
                 <i data-lucide="clipboard-list" style="width: 14px;"></i> Pedir atualização
               </button>
+              <span class="ficha-acoes-sep" aria-hidden="true"></span>
               <button class="btn btn-primary btn-sm" id="btn-renegotiate-page">
                 <i data-lucide="handshake" style="width: 14px;"></i> Renegociar Dívida
               </button>
