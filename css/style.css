@@ -12730,6 +12730,8 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem-aprova-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .cem-aprova-topo h4, .cem-aprova-topo p { margin: 0 0 4px; }
 .cem-aprova-topo .btn { flex-shrink: 0; }
+.cem-aprova-botoes { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.cem-foot-acoes { gap: 8px; align-items: center; }
 .cem-aprova-previa { max-height: 60vh; overflow-y: auto; }
 .cem-aprova-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
 .cem-retorno input { width: 100%; }

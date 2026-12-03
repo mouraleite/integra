@@ -1395,8 +1395,14 @@ const CentralEmailApp = {
       if (window.lucide && lucide.createIcons) lucide.createIcons();
       return;
     }
-    box.innerHTML = `<button type="button" class="btn btn-outline cem2-extrato" title="Abrir o extrato do Sienge deste cliente para conferir se as variáveis trazem os mesmos dados" data-customer-id="${this.esc(c.customerId)}" data-title="${this.esc(c.saleId || "")}" data-name="${this.esc(c.customerName || "")}" data-unit="${this.esc(c.unitName || "")}" data-cc="${this.esc(c.costCenterId || "")}" onclick="window.visualizarExtratoDireto(this)"><i data-lucide="file-text" style="width:14px;height:14px;"></i> Ver extrato</button>`;
+    box.innerHTML = this.botaoExtrato(c);
     if (window.lucide && lucide.createIcons) lucide.createIcons();
+  },
+
+  /** Botão "Ver extrato" do Sienge do cliente da prévia (editor, olhinho, aprovação e aviso de aprovado). */
+  botaoExtrato(c) {
+    if (!c || typeof window.visualizarExtratoDireto !== "function") return "";
+    return `<button type="button" class="btn btn-outline cem2-extrato" title="Abrir o extrato do Sienge deste cliente para conferir se as variáveis trazem os mesmos dados" data-customer-id="${this.esc(c.customerId)}" data-title="${this.esc(c.saleId || "")}" data-name="${this.esc(c.customerName || "")}" data-unit="${this.esc(c.unitName || "")}" data-cc="${this.esc(c.costCenterId || "")}" onclick="window.visualizarExtratoDireto(this)"><i data-lucide="file-text" style="width:14px;height:14px;"></i> Ver extrato</button>`;
   },
 
   /** Coloca **asteriscos** em volta do trecho selecionado no texto (ou tira, se já estiver em negrito). */
@@ -1813,7 +1819,7 @@ const CentralEmailApp = {
     this.render();
   },
 
-  abrirLeitura(titulo, texto) {
+  abrirLeitura(titulo, texto, extraRodape) {
     this.fecharModal();
     const pop = document.createElement("div");
     pop.id = "cem-modal";
@@ -1824,25 +1830,26 @@ const CentralEmailApp = {
         <button type="button" class="btn btn-fechar" onclick="CentralEmailApp.fecharModal()">Fechar</button>
       </div>
       <div class="cem-body"><div id="cem-leitura" class="cem-previa"></div></div>
-      <div class="cem-foot"><button type="button" class="btn btn-primary" onclick="CentralEmailApp.copiar()">Copiar</button></div>
+      <div class="cem-foot cem-foot-acoes">${extraRodape || ""}<button type="button" class="btn btn-primary" onclick="CentralEmailApp.copiar()">Copiar</button></div>
     </div>`;
     document.body.appendChild(pop);
     const caixa = document.getElementById("cem-leitura");
     if (caixa) caixa.innerHTML = texto;
+    if (extraRodape && window.lucide && lucide.createIcons) lucide.createIcons();
   },
 
   async verTemplate(id) {
     const t = this.achar(id);
     if (!t) return;
     const p = await this.previaTemplate(t);
-    this.abrirLeitura(p.titulo, p.html);
+    this.abrirLeitura(p.titulo, p.html, this.botaoExtrato(p.cliente));
   },
 
   /** Prévia do e-mail do template com um cliente real: primeiro quem recebe hoje por ele; senão, alguém da mesma
       tag na fila; sem ninguém, o cliente de exemplo. Usada no olhinho e na aprovação. */
   async previaTemplate(t) {
     const c = this.clientesDoTemplate(t)[0] || this.clientesDaTag(t.tag)[0];
-    if (c) return { titulo: c.customerName || t.nome, html: await this.previaCliente(t, c) };
+    if (c) return { titulo: c.customerName || t.nome, html: await this.previaCliente(t, c), cliente: c };
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), this.EXEMPLO));
     return {
       titulo: t.nome,
@@ -1862,7 +1869,7 @@ const CentralEmailApp = {
   },
 
   async verClienteObj(t, c) {
-    this.abrirLeitura(c.customerName || t.nome, await this.previaCliente(t, c));
+    this.abrirLeitura(c.customerName || t.nome, await this.previaCliente(t, c), this.botaoExtrato(c));
   },
 
   async previaCliente(t, c) {
@@ -2136,7 +2143,10 @@ const CentralEmailApp = {
           <h4>${this.esc(t.nome)}</h4>
           <p>${this.esc(this.rotuloTag(t.tag))} · ${this.esc(t.diasVencido)} dia(s) depois de vencido${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? " · " + Number(t.diasPagamento) + " dia(s) depois do pagamento" : ""}${t.criadoPorNome ? " · " + this.esc(t.criadoPorNome) : ""}</p>
         </div>
-        <button type="button" class="btn btn-primary" onclick="CentralEmailApp.aprovar('${this.esc(t.id)}')"><i data-lucide="check" style="width:14px;height:14px;"></i> Aprovar texto</button>
+        <div class="cem-aprova-botoes">
+          <span id="cem-aprova-extrato-${i}"></span>
+          <button type="button" class="btn btn-primary" onclick="CentralEmailApp.aprovar('${this.esc(t.id)}')"><i data-lucide="check" style="width:14px;height:14px;"></i> Aprovar texto</button>
+        </div>
       </div>
       <div id="cem-aprova-previa-${i}" class="cem-previa cem-aprova-previa">Carregando a prévia com um cliente da fila…</div>
     </section>`).join("");
@@ -2161,10 +2171,16 @@ const CentralEmailApp = {
     if (window.lucide && lucide.createIcons) lucide.createIcons();
     lista.forEach(async (t, i) => {
       let html;
-      try { html = (await this.previaTemplate(t)).html; } catch (e) { html = "Não foi possível montar a prévia agora."; }
+      let cliente = null;
+      try { const p = await this.previaTemplate(t); html = p.html; cliente = p.cliente; } catch (e) { html = "Não foi possível montar a prévia agora."; }
       // Só no pop-up desta abertura (aprovar um fecha e reabre o pop-up com a lista nova).
       const caixa = pop.isConnected ? pop.querySelector("#cem-aprova-previa-" + i) : null;
       if (caixa) caixa.innerHTML = html;
+      const ext = pop.isConnected ? pop.querySelector("#cem-aprova-extrato-" + i) : null;
+      if (ext && cliente) {
+        ext.innerHTML = this.botaoExtrato(cliente);
+        if (window.lucide && lucide.createIcons) lucide.createIcons();
+      }
     });
   },
 
@@ -2245,7 +2261,16 @@ const CentralEmailApp = {
     caixa.hidden = false;
     if (caixa.dataset.pronto) return;
     caixa.textContent = "Carregando a prévia com um cliente da fila…";
-    try { caixa.innerHTML = (await this.previaTemplate(t)).html; caixa.dataset.pronto = "1"; } catch (e) { caixa.textContent = "Não foi possível montar a prévia agora."; }
+    try {
+      const p = await this.previaTemplate(t);
+      caixa.innerHTML = p.html;
+      caixa.dataset.pronto = "1";
+      const acoes = bt && bt.parentElement;
+      if (acoes && p.cliente && !acoes.querySelector(".cem2-extrato")) {
+        acoes.insertAdjacentHTML("afterbegin", this.botaoExtrato(p.cliente));
+        if (window.lucide && lucide.createIcons) lucide.createIcons();
+      }
+    } catch (e) { caixa.textContent = "Não foi possível montar a prévia agora."; }
     if (bt) bt.blur();
   },
 
