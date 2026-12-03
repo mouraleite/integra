@@ -328,7 +328,7 @@ const OrionAnaliticoApp = {
     const ate = this.ate || (this.R() && this.R().ateMes(this.ano)) || 12;
     const conteudos = [["despesas", "Despesas"], ["receitas", "Receitas"], ["investimentos", "Investimentos e participações"], ["lotes", "Receita de lotes"]];
     const F = window.OrionFiltros;
-    const opV = [["cc", "I · Centro de custo e plano"], ["plano", "II · Por plano"], ["pagamentos", "Lançamentos (cada pagamento ou recebimento)"]].concat(this.tipoAtual() === "RECEITAS" ? [["grupo", "III · Por grupo de recebimento"]] : []).concat(this.conteudo === "lotes" ? [["bi", "Por empresa (como no BI)"]] : []);
+    const opV = [["cc", "I · Centro de custo e plano"], ["plano", "II · Por plano"], ["pagamentos", "Lançamentos (cada pagamento ou recebimento)"]].concat(this.tipoAtual() === "RECEITAS" ? [["grupo", "III · Por grupo de recebimento"]] : []).concat(this.conteudo === "lotes" ? [["bi", "Por empresa"]] : []);
     const visoes = [
       F.campo("Conteúdo", `<select class="idx-select" onchange="OrionAnaliticoApp.setConteudo(this.value)">${conteudos.map(([v, t]) => `<option value="${v}" ${v === this.conteudo ? "selected" : ""}>${t}</option>`).join("")}</select>`),
       F.campo("Visão", `<select class="idx-select" onchange="OrionAnaliticoApp.setVisao(this.value)">${opV.map(([v, t]) => `<option value="${v}" ${v === this.visao ? "selected" : ""}>${t}</option>`).join("")}</select>`, "ofg-span2")

@@ -147,8 +147,8 @@ const OrionRecebGrupoApp = {
       <div class="cc-scroll" style="max-height:70vh"><table class="cc-table" style="min-width:860px"><colgroup><col><col span="4" style="width:140px"><col style="width:80px"></colgroup>
         <thead><tr><th>Grupo / produto</th><th class="is-right">Antecipação</th><th class="is-right">Prestamista</th><th class="is-right">Sinal</th><th class="is-right">Total</th><th class="is-right">%</th></tr></thead>
         <tbody>${corpo || `<tr><td colspan="6" style="text-align:center;padding:20px">Nenhum recebimento no período.</td></tr>`}<tr class="or-total" style="font-weight:800;background:#e7f6ee"><td>Total</td>${cel(Object.assign({ tot: T }, tot))}</tr></tbody></table></div>
-      <div style="font-size:0.7rem;color:#64748b;margin-top:6px;line-height:1.5">Regra (igual ao BI): Sinal = baixa até 30 dias depois da emissão do contrato; Antecipação = valor líquido de R$ 10 mil ou mais, ou baixa 31 dias ou mais antes do vencimento; Prestamista = o restante.
-        O BI lê o relatório 4929 exportado do Sienge; aqui a leitura é direta no Sienge, então recebimentos que faltarem no arquivo exportado aparecem aqui.</div>`;
+      <div style="font-size:0.7rem;color:#64748b;margin-top:6px;line-height:1.5">Regra: Sinal = baixa até 30 dias depois da emissão do contrato; Antecipação = valor líquido de R$ 10 mil ou mais, ou baixa 31 dias ou mais antes do vencimento; Prestamista = o restante.
+        Os recebimentos são lidos direto no Sienge.</div>`;
   },
 
   render() {
