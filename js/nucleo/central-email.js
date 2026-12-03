@@ -324,9 +324,9 @@ const CentralEmailApp = {
     const linhas = lista.map((p) => {
       tSem += Number(p.semJuros) || 0;
       tCor += Number(p.corrigido) || 0;
-      return `<tr><td style="${td}">${this.esc(p.numero + (p.tipo ? " (" + p.tipo + ")" : ""))}</td><td style="${td}">${this.esc(this.dataBr(p.vencimento))}</td><td style="${td}text-align:right;">${this.esc(p.dias)}</td><td style="${td}text-align:right;">${this.esc(this.money(p.semJuros))}</td><td style="${td}text-align:right;">${this.esc(this.money(p.corrigido))}</td></tr>`;
+      return `<tr><td style="${td}">${this.esc(this.dataBr(p.vencimento))}</td><td style="${td}text-align:right;">${this.esc(p.dias)}</td><td style="${td}text-align:right;">${this.esc(this.money(p.semJuros))}</td><td style="${td}text-align:right;">${this.esc(this.money(p.corrigido))}</td></tr>`;
     }).join("");
-    return `<table style="border-collapse:collapse;margin:8px 0;"><thead><tr><th style="${th}">Parcela</th><th style="${th}">Vencimento</th><th style="${th}">Dias em atraso</th><th style="${th}">Valor sem juros</th><th style="${th}">Valor corrigido</th></tr></thead><tbody>${linhas}<tr><td colspan="3" style="${td}font-weight:bold;">Total</td><td style="${td}text-align:right;font-weight:bold;">${this.esc(this.money(tSem))}</td><td style="${td}text-align:right;font-weight:bold;">${this.esc(this.money(tCor))}</td></tr></tbody></table>`;
+    return `<table style="border-collapse:collapse;margin:8px 0;"><thead><tr><th style="${th}">Vencimento</th><th style="${th}">Dias em atraso</th><th style="${th}">Valor sem juros</th><th style="${th}">Valor corrigido</th></tr></thead><tbody>${linhas}<tr><td colspan="2" style="${td}font-weight:bold;">Total</td><td style="${td}text-align:right;font-weight:bold;">${this.esc(this.money(tSem))}</td><td style="${td}text-align:right;font-weight:bold;">${this.esc(this.money(tCor))}</td></tr></tbody></table>`;
   },
 
   /** Texto do e-mail em HTML (o mesmo que o servidor monta): escapa o texto e coloca quadro e extrato. */

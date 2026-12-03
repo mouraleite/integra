@@ -267,16 +267,17 @@ function quadroHtml(parcelas) {
     const cor = Number(p.corrigido) || sem;
     tSem += sem;
     tCor += cor;
-    return "<tr><td style=\"" + td + "\">" + esc(String(p.numero || "") + (p.tipo ? " (" + p.tipo + ")" : "")) + "</td>"
+    // Sem a coluna Parcela (número e tipo): o cliente vê vencimento, atraso e valores.
+    return "<tr>"
       + "<td style=\"" + td + "\">" + esc(dataBr(p.vencimento)) + "</td>"
       + "<td style=\"" + td + "text-align:right;\">" + esc(String(Math.max(0, Math.round(Number(p.dias) || 0)))) + "</td>"
       + "<td style=\"" + td + "text-align:right;\">" + esc(money(sem)) + "</td>"
       + "<td style=\"" + td + "text-align:right;\">" + esc(money(cor)) + "</td></tr>";
   }).join("");
   return "<table style=\"border-collapse:collapse;margin:8px 0;\"><thead><tr>"
-    + "<th style=\"" + th + "\">Parcela</th><th style=\"" + th + "\">Vencimento</th><th style=\"" + th + "\">Dias em atraso</th>"
+    + "<th style=\"" + th + "\">Vencimento</th><th style=\"" + th + "\">Dias em atraso</th>"
     + "<th style=\"" + th + "\">Valor sem juros</th><th style=\"" + th + "\">Valor corrigido</th></tr></thead><tbody>" + linhas
-    + "<tr><td colspan=\"3\" style=\"" + td + "font-weight:bold;\">Total</td><td style=\"" + td + "text-align:right;font-weight:bold;\">" + esc(money(tSem))
+    + "<tr><td colspan=\"2\" style=\"" + td + "font-weight:bold;\">Total</td><td style=\"" + td + "text-align:right;font-weight:bold;\">" + esc(money(tSem))
     + "</td><td style=\"" + td + "text-align:right;font-weight:bold;\">" + esc(money(tCor)) + "</td></tr></tbody></table>";
 }
 
