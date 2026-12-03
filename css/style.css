@@ -12813,6 +12813,13 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem-ia-acoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
 .cem-previa { margin: 0; white-space: pre-wrap; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; color: #1e293b; font-family: inherit; font-size: 0.85rem; line-height: 1.45; }
 .cem-aviso { margin: 0 0 10px; color: #b45309; font-size: 0.8rem; }
+.cem-foot .cem-aviso { margin: 0 0 0 auto; color: #b91c1c; font-weight: 700; text-align: right; }
+.cem2-codigo { margin: 0 0 10px; padding: 10px; border: 1px solid #c9e8d6; border-radius: 10px; background: #f8fcfa; }
+.cem2-codigo .cem2-nota { margin: 0 0 8px; }
+.cem2-codigo code { background: #e7f6ee; color: #105436; padding: 0 4px; border-radius: 4px; font-size: 0.72rem; }
+.cem2-codigo-txt { width: 100%; min-height: 260px; font-family: Consolas, "Courier New", monospace; font-size: 0.72rem; line-height: 1.45; white-space: pre; resize: vertical; }
+.cem2-codigo-acoes { display: flex; justify-content: flex-end; margin-top: 8px; }
+#cem-fmt-codigo.is-on { background: #e7f6ee; border-color: #105436; color: #105436; }
 .cem-env { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 0.72rem; font-weight: 700; background: #f1f5f9; color: #475569; white-space: nowrap; }
 .cem-env.ok { background: #dcfce7; color: #166534; }
 .cem-env.erro { background: #fee2e2; color: #991b1b; }

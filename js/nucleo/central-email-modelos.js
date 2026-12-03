@@ -270,8 +270,7 @@
       nome: "Carta formal",
       descricao: "Carta com logo colorido, cidade e data no topo, referência do título e assinatura.",
       montar: (corpo, v) => {
-        let data;
-        try { data = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }); } catch (e) { data = new Date().toLocaleDateString("pt-BR"); }
+        const data = v.__fonte ? "{{data_hoje}}" : hojeBr();
         const ref = [val(v, "empreendimento"), val(v, "unidade") ? "Unidade " + val(v, "unidade") : "", tituloDe(v)].filter(Boolean).join(" · ");
         const topo = `<tr><td style="padding:26px 28px 12px;"><img src="${LOGO_COR}" alt="Moura Leite" height="40" style="display:block;height:40px;border:0;"></td></tr>`
           + `<tr><td align="right" style="padding:0 28px;color:#5b6b62;font-size:13px;${FONTE}">${esc(data)}</td></tr>`
@@ -297,17 +296,50 @@
     }
   ];
 
+  /* Código editado: o operador abre o código-fonte de um modelo e muda textos, cores etc. O código guarda
+     {{corpo}} no lugar do texto do template e {{variavel}} no lugar dos dados do título; no envio, cada um
+     é trocado pelo valor do cliente. Não entra na lista MODELOS (é sempre do próprio template). */
+  const CODIGO = { id: "codigo", nome: "Código editado", descricao: "HTML editado à mão a partir de um modelo." };
+  const CHAVES = ["saudacao", "primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas",
+    "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo"];
+
+  function hojeBr() {
+    try { return new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }); } catch (e) { return new Date().toLocaleDateString("pt-BR"); }
+  }
+
   function achar(id) {
+    if (id === CODIGO.id) return CODIGO;
     return MODELOS.find((m) => m.id === id) || null;
   }
 
-  /** Veste o texto (HTML já com variáveis e quadro) com o modelo escolhido. Sem modelo, devolve o texto como veio. */
-  function envolver(id, corpoHtml, v) {
+  /** Código-fonte de um modelo, com {{corpo}} e {{variáveis}} no lugar dos dados (ponto de partida da edição). */
+  function fonte(id) {
+    const m = MODELOS.find((x) => x.id === id);
+    if (!m) return "";
+    const v = { __fonte: true };
+    CHAVES.forEach((k) => { v[k] = "{{" + k + "}}"; });
+    // Uma linha por bloco (<tr>) para ficar legível no editor; a quebra entre tags não muda o e-mail.
+    return m.montar("{{corpo}}", v).replace(/(<tr[ >]|<\/table>)/g, "\n$1").trim();
+  }
+
+  /** Monta o código editado: {{corpo}} recebe o texto; {{variavel}} recebe o dado do cliente (com escape). */
+  function montarCodigo(codigo, corpoHtml, v) {
+    return String(codigo || "").replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (tudo, k) => {
+      if (k === "corpo") return String(corpoHtml || "");
+      if (k === "data_hoje") return hojeBr();
+      return CHAVES.indexOf(k) >= 0 ? esc(val(v, k)) : tudo;
+    });
+  }
+
+  /** Veste o texto (HTML já com variáveis e quadro) com o modelo escolhido. Sem modelo, devolve o texto como veio.
+      codigo: HTML do modelo "Código editado" (campo layoutHtml do template). */
+  function envolver(id, corpoHtml, v, codigo) {
+    if (id === CODIGO.id) return codigo ? montarCodigo(codigo, corpoHtml, v || {}) : String(corpoHtml || "");
     const m = achar(String(id || ""));
     return m ? m.montar(String(corpoHtml || ""), v || {}) : String(corpoHtml || "");
   }
 
-  const api = { MODELOS, achar, envolver };
+  const api = { MODELOS, CODIGO, achar, envolver, fonte };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (raiz) raiz.CentralEmailModelos = api;
 })(typeof window !== "undefined" ? window : null);
