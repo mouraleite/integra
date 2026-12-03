@@ -12778,7 +12778,7 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem2-formato-nav { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .cem2-formato-nav[hidden] { display: none; }
 .cem2-formato-nav .btn { height: 32px; padding: 0 14px; font-size: 0.78rem; }
-.cem2-formato-nome { font-size: 0.78rem; font-weight: 700; color: #1c2e24; white-space: nowrap; }
+.cem2-formato-nome { font-size: 0.78rem; font-weight: 700; color: #1c2e24; white-space: nowrap; height: 32px; padding: 0 8px; border: 1px solid #c9e8d6; border-radius: 8px; background: #ffffff; cursor: pointer; max-width: 300px; }
 .cem2-sug-texto { max-height: 460px; }
 .cem2-cliente { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border: 1px dashed #c9e8d6; border-radius: 10px; background: #f8fcfa; flex-wrap: wrap; }
 .cem2-cliente label { font-size: 0.72rem; font-weight: 800; color: #105436; white-space: nowrap; }

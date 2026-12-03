@@ -1055,7 +1055,7 @@ const CentralEmailApp = {
                   <button type="button" id="cem-fmt-html" class="cem2-aba" onclick="CentralEmailApp.criarHtml()"><i data-lucide="layout-template" style="width:14px;height:14px;"></i> Criar HTML</button>
                   <span id="cem-fmt-nav" class="cem2-formato-nav" hidden>
                     <button type="button" class="btn btn-secondary" onclick="CentralEmailApp.trocarModelo(-1)">Anterior</button>
-                    <span id="cem-fmt-nome" class="cem2-formato-nome"></span>
+                    <select id="cem-fmt-nome" class="cem2-formato-nome" title="Escolha o modelo HTML" onchange="CentralEmailApp.escolherModelo(this.value)"></select>
                     <button type="button" class="btn btn-primary" onclick="CentralEmailApp.trocarModelo(1)">Próximo</button>
                   </span>
                 </div>
@@ -1137,6 +1137,12 @@ const CentralEmailApp = {
     this.atualizarPreview();
   },
 
+  escolherModelo(id) {
+    if (!this.modelos().achar(id)) return;
+    this.layoutEdit = id;
+    this.atualizarPreview();
+  },
+
   pintarFormato() {
     const lista = this.modelos().MODELOS;
     const m = this.layoutEdit ? this.modelos().achar(this.layoutEdit) : null;
@@ -1148,7 +1154,10 @@ const CentralEmailApp = {
     if (bh) bh.classList.toggle("is-on", !!m);
     if (nav) nav.hidden = !m;
     if (nome && m) {
-      nome.textContent = "Modelo " + (lista.indexOf(m) + 1) + " de " + lista.length + ": " + m.nome;
+      if (nome.options.length !== lista.length) {
+        nome.innerHTML = lista.map((x, i) => `<option value="${this.esc(x.id)}">Modelo ${i + 1} de ${lista.length}: ${this.esc(x.nome)}</option>`).join("");
+      }
+      nome.value = m.id;
       nome.title = m.descricao;
     }
     return m;
