@@ -80,7 +80,9 @@
       if (!g || !g.rateioObra) return "";
       const falta = this.rateioFaltaLer(g);
       const ccs = g.membros.filter((m) => typeof m.fator === "number").map((m) => `${this.esc(m.cc)} ${this.esc(m.nome || "")}`).join("; ");
-      const fora = (g.rateioObra.lancamentos || []).filter((x) => Number(x.valor) > 0).map((x) => `${this.esc(x.descricao || "gasto fora do Sienge")} (${this.esc(String(x.mes || "").split("-").reverse().join("/"))}: R$ ${Number(x.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2 })})`).join("; ");
+      const lf = (g.rateioObra.lancamentos || []).filter((x) => Number(x.valor) > 0).sort((x, y) => String(x.mes).localeCompare(String(y.mes)));
+      const mesBr = (m) => String(m || "").split("-").reverse().join("/");
+      const fora = lf.length ? `R$ ${lf.reduce((s2, x) => s2 + Number(x.valor), 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} de ${mesBr(lf[0].mes)} a ${mesBr(lf[lf.length - 1].mes)} (${this.esc(lf[0].descricao || "gasto fora do Sienge")}; veja "Como lemos estes números")` : "";
       return `<div style="font-size:0.75rem;color:#105436;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:6px 10px;margin-bottom:8px">Rateio de obra entre produtos: a obra é compartilhada. Este empreendimento (centro ${this.esc(g.rateioObra.produto)}) fica com <b>${fmtPct(g.rateioObra.pct)}%</b> do realizado e das contas em aberto de: ${ccs}.${fora ? ` Também com o mesmo % do que foi gasto fora do Sienge: ${fora}.` : ""}${falta.length ? ` <b style="color:#b45309">Falta ler ${this.esc(falta.join(", "))}: clique em Atualizar com o Sienge.</b>` : ""}</div>`;
     }
   });
