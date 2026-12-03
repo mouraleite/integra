@@ -1065,6 +1065,7 @@ const PrestacaoContasApp = {
           grupo: g.grupo,
           classe: g.classe,
           redutora: g.classe === "receita" && g.contas.every((c) => String(c.codigo || "").replace(/\D/g, "").charAt(0) === "2"),
+          entrada: sinal > 0,
           total: totalGeral,
           totalRateio: total,
           foraTotal: g.foraTotal,
@@ -6227,7 +6228,9 @@ const PrestacaoContasApp = {
       return (Number(PP.pctObra(o)) || 0) / 100;
     };
     const somar = (rows, despesa) => (rows || []).forEach((r) => {
-      const sinal = despesa ? 1 : (r.redutora ? -1 : 1);
+      // Despesa que entra no banco (ex.: "(-) Retenção de IR/PIS" da nota, estorno) diminui a despesa:
+      // a nota já está no plano dela pelo valor bruto.
+      const sinal = despesa ? (r.entrada ? -1 : 1) : (r.redutora ? -1 : 1);
       (r.contas || []).forEach((c) => {
         const o = obraDe(c.cc);
         if (!o) return;
