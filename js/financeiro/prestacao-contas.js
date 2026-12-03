@@ -6405,9 +6405,9 @@ const PrestacaoContasApp = {
     if (parceria) {
       socios = parceria.parceiros.map((x) => ({ socio: x.socio, nome: x.nome, pct: x.fatia, valor: r2((saldoDist * x.fatia) / 100) }));
     } else if (ehMista) {
-      // Terrenista primeiro (só informativo: o título dele não sai daqui), depois os empreendedores no % efetivo.
+      // Terrenista primeiro (também gera título), depois os empreendedores no % efetivo.
       const t = d.mista.terrenista;
-      socios = (t ? [{ socio: t, nome: t.name || "Terrenista", pct: Number(d.mista.terrPct) || 0, valor: r2(d.mista.base), soInforme: true }] : [])
+      socios = (t ? [{ socio: t, nome: t.name || "Terrenista", pct: Number(d.mista.terrPct) || 0, valor: r2(d.mista.base) }] : [])
         .concat(d.mista.linhas.map((r) => ({
           socio: r.socio || {},
           nome: (r.socio && r.socio.name) || "-",
@@ -6515,7 +6515,7 @@ const PrestacaoContasApp = {
     const PP = window.ParametrizacaoParceiroApp;
     const hoje = typeof window.localDateStr === "function" ? window.localDateStr(new Date()) : new Date().toISOString().slice(0, 10);
     const venc = d.dataRepasse || "";
-    const itens = dist.socios.filter((x) => !x.soInforme).map((x) => {
+    const itens = dist.socios.map((x) => {
       const s = x.socio || {};
       const chave = String(s.id || x.nome || "");
       const planos = (PP && typeof PP.normalizarPlanos === "function" ? PP.normalizarPlanos(s) : (s.planos || [])).filter((pl) => pl && pl.id);
