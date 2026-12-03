@@ -1648,6 +1648,8 @@ const PrestacaoContasApp = {
     const fcApp = this.fc();
     let valor = 0;
     let bancarias = 0;
+    let rec = 0;   // receita na parte do terrenista (com as redutoras)
+    let desp = 0;  // despesa na parte do terrenista (distrato, cobrança... menos a retenção da nota)
     (this.movements || []).forEach((mov) => {
       const amount = Number(mov.bankMovementAmount) || 0;
       if (!amount) return;
@@ -1676,11 +1678,14 @@ const PrestacaoContasApp = {
         // Redutora da receita (plano 2.x tratado como receita, ex.: Desconto de Juros Contratuais) sempre diminui.
         const redutoraReceita = this.classeConta(categoryId, nome, sinal) === "receita"
           && String(categoryId).replace(/\D/g, "").charAt(0) === "2";
-        if (redutoraReceita) { valor -= parte * factor; return; }
-        valor += this.signedAmount(null, categoryId, nome, parte * factor, fc.financialCategoryReducer, fc.financialCategoryType, mov);
+        if (redutoraReceita) { valor -= parte * factor; rec -= parte * factor; return; }
+        const v = this.signedAmount(null, categoryId, nome, parte * factor, fc.financialCategoryReducer, fc.financialCategoryType, mov);
+        valor += v;
+        if (String(categoryId).replace(/\D/g, "").charAt(0) === "1") rec += v;
+        else desp -= v;
       });
     });
-    return { valor, bancarias };
+    return { valor, bancarias, rec, desp };
   },
 
   tipoRetencao(id, nome) {
@@ -5183,9 +5188,15 @@ const PrestacaoContasApp = {
       const dist = PP.distribuicaoEmpreendedores(part, base.valor, pack ? pack.impostos : 0, pack ? pack.despesas : 0);
       const dataPg = (pack && pack.data) || PP.dataPagamentoMista(part, this.year, this.month);
       if (dist && Array.isArray(dist.linhas) && dist.linhas.length) {
+        // Receita e despesa na parte do terrenista (ex.: GAP 44%); a base guardada antes pode não trazer os dois.
+        const bm = base.rec != null ? base : (this.baseMista() || {});
+        const terrenista = (PP.sociosPorPapel(part, "terrenista") || [])[0] || null;
         mista = {
           terrPct: dist.terrPct,
           base: base.valor,
+          recTerr: Number(bm.rec) || 0,
+          despTerr: Number(bm.desp) || 0,
+          terrenista,
           bancarias: base.bancarias,
           origem: part.contaTerrenista || "conta do terrenista",
           destino: part.contaDistribuicao || "conta de distribuição",
@@ -5557,7 +5568,18 @@ const PrestacaoContasApp = {
       indicadores = [kRecP, kDespP, kRet, kDist];
       ops = ["-", "-", "="];
       grupos = [{ rot: "Parte do parceiro no mês (% de cada empreendimento)", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 3 }];
-    } else if (!ehMista && saldoConta != null) {
+    } else if (ehMista) {
+      // Mista: receita e despesa só na parte do terrenista (ex.: GAP 44%); o saldo dele é a base da distribuição.
+      const m = d.mista;
+      const tNome = String((m.terrenista && m.terrenista.name) || "terrenista").replace(/\s+(EMPREENDIMENTOS|SPE|LTDA).*$/i, "").trim() || "terrenista";
+      const pctT = fmtPctCurto(m.terrPct) + "%";
+      const kRecT = { tit: "Receita " + tNome + " (" + pctT + ")", val: this.pdfMoeda(m.recTerr), cor: T.VERDE2, sub: "de " + this.pdfMoeda(cx.entrada) + " recebidos no mês" };
+      const kDespT = { tit: "Despesas " + tNome + " (" + pctT + ")", val: this.pdfMoeda(m.despTerr), cor: m.despTerr > 0.004 ? T.VERMELHO : T.TXT, sub: "de " + this.pdfMoeda(cx.saida) + " pagos no mês" };
+      const kSaldoT = { tit: "Saldo " + tNome, val: this.pdfMoeda(m.base), cor: m.base < -0.004 ? T.VERMELHO : T.TXT, sub: "Base da distribuição", borda: T.VERDE };
+      indicadores = [kRecT, kDespT, kSaldoT, kDist];
+      ops = ["-", "=", ""];
+      grupos = [{ rot: "Parte do " + tNome + " no mês (" + pctT + ")", de: 0, ate: 2 }, { rot: "Distribuição", de: 3, ate: 3 }];
+    } else if (saldoConta != null) {
       const kSaldo = { tit: "Saldo em conta", val: this.pdfMoeda(saldoConta), cor: saldoConta < -0.004 ? T.VERMELHO : T.TXT, sub: "Conta da parceria em " + (dataCurta(cx.dataSaldoAtual) || "fim do período"), borda: T.VERDE };
       if (saldoIni != null) {
         const kIni = { tit: "Saldo inicial", val: this.pdfMoeda(saldoIni), cor: saldoIni < -0.004 ? T.VERMELHO : T.TXT, sub: "Conta da parceria em " + dataCurta(cx.dataSaldoAnterior) };
@@ -6294,8 +6316,9 @@ const PrestacaoContasApp = {
     let saldoDist;
     let saldoDistSub;
     if (ehMista) {
-      saldoDist = d.mista.linhas.reduce((a, r) => a + (Number(r.liquido) || 0), 0);
-      saldoDistSub = "Aos empreendedores" + (d.dataRepasse ? " · repasse " + this.dataBr(d.dataRepasse) : "");
+      // Terrenista (receita - despesa na parte dele) + empreendedores
+      saldoDist = (Number(d.mista.base) || 0) + d.mista.linhas.reduce((a, r) => a + (Number(r.liquido) || 0), 0);
+      saldoDistSub = "Terrenista e empreendedores" + (d.dataRepasse ? " · repasse " + this.dataBr(d.dataRepasse) : "");
     } else if (parceria) {
       // Parceria: receita - despesas do mês na parte do parceiro (sem saldo anterior nem saldo em conta)
       saldoDist = parceria.total - ret;
@@ -6312,12 +6335,15 @@ const PrestacaoContasApp = {
     if (parceria) {
       socios = parceria.parceiros.map((x) => ({ socio: x.socio, nome: x.nome, pct: x.fatia, valor: r2((saldoDist * x.fatia) / 100) }));
     } else if (ehMista) {
-      socios = d.mista.linhas.map((r) => ({
-        socio: r.socio || {},
-        nome: (r.socio && r.socio.name) || "-",
-        pct: Number(r.share) || 0,
-        valor: r2(r.liquido)
-      }));
+      // Terrenista primeiro (só informativo: o título dele não sai daqui), depois os empreendedores no % efetivo.
+      const t = d.mista.terrenista;
+      socios = (t ? [{ socio: t, nome: t.name || "Terrenista", pct: Number(d.mista.terrPct) || 0, valor: r2(d.mista.base), soInforme: true }] : [])
+        .concat(d.mista.linhas.map((r) => ({
+          socio: r.socio || {},
+          nome: (r.socio && r.socio.name) || "-",
+          pct: Number(r.efetivo) || Number(r.share) || 0,
+          valor: r2(r.liquido)
+        })));
     } else {
       const part = this.activePartnership();
       const brutos = (part && Array.isArray(part.socios) ? part.socios : []).filter((s) => s && (s.name || s.id));
@@ -6419,7 +6445,7 @@ const PrestacaoContasApp = {
     const PP = window.ParametrizacaoParceiroApp;
     const hoje = typeof window.localDateStr === "function" ? window.localDateStr(new Date()) : new Date().toISOString().slice(0, 10);
     const venc = d.dataRepasse || "";
-    const itens = dist.socios.map((x) => {
+    const itens = dist.socios.filter((x) => !x.soInforme).map((x) => {
       const s = x.socio || {};
       const chave = String(s.id || x.nome || "");
       const planos = (PP && typeof PP.normalizarPlanos === "function" ? PP.normalizarPlanos(s) : (s.planos || [])).filter((pl) => pl && pl.id);
