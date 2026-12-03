@@ -508,7 +508,31 @@
     return s;
   }
 
-  const api = { MODELOS, achar, envolver, textos };
+  /* Blocos que o operador coloca no meio do texto pelas variáveis {{botao_whatsapp}} e {{qr_code}}.
+     Já no formato que o Outlook do Windows respeita (cor e espaçamento na célula da tabela). */
+  function blocoWhats() {
+    return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0;border-collapse:separate;"><tr>`
+      + `<td align="center" bgcolor="${LARANJA}" style="background:${LARANJA};border-radius:6px;padding:12px 26px;mso-padding-alt:12px 26px;">`
+      + `<a href="${WHATS}" target="_blank" style="display:block;color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;${FONTE}">Fale com a Moura Leite</a>`
+      + `</td></tr></table>`;
+  }
+  function blocoQr() {
+    return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0;border:1px solid #e5ece8;border-radius:8px;border-collapse:separate;"><tr>`
+      + `<td style="padding:12px;vertical-align:middle;"><a href="${WHATS}" target="_blank"><img src="${QR}" alt="QR Code da Central de Atendimento" width="110" height="110" style="display:block;width:110px;height:110px;border:0;"></a></td>`
+      + `<td style="padding:12px 16px 12px 4px;vertical-align:middle;color:#1f2937;font-size:13px;line-height:150%;${FONTE}"><strong style="color:${VERDE};font-size:14px;">Central de Atendimento</strong><br>`
+      + `Aponte a câmera do celular para o QR Code e fale conosco pelo WhatsApp.<br>Telefone e WhatsApp: <strong>${FONE}</strong></td>`
+      + `</tr></table>`;
+  }
+  /** Troca {{botao_whatsapp}} e {{qr_code}} no HTML do texto (já escapado) pelos blocos. */
+  function blocosContato(html) {
+    return String(html || "").split("{{botao_whatsapp}}").join(blocoWhats()).split("{{qr_code}}").join(blocoQr());
+  }
+  /** No título do e-mail esses blocos não cabem: saem. */
+  function semBlocos(texto) {
+    return String(texto || "").split("{{botao_whatsapp}}").join("").split("{{qr_code}}").join("");
+  }
+
+  const api = { MODELOS, achar, envolver, textos, blocosContato, semBlocos };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (raiz) raiz.CentralEmailModelos = api;
 })(typeof window !== "undefined" ? window : null);

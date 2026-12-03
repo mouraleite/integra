@@ -290,7 +290,7 @@ function valores(ctx, hora) {
 
 function montarAssunto(texto, v) {
   let s = String(texto || "").replace(/\{\{retorno:(\d+)\}\}/g, (_, n) => dataMais(n));
-  s = s.split("{{quadro_parcelas}}").join("").split("{{extrato}}").join("");
+  s = modelos.semBlocos(s.split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""));
   Object.keys(v).forEach((k) => { s = s.split("{{" + k + "}}").join(v[k]); });
   // Título não tem negrito: tira os asteriscos de **trecho**.
   s = s.replace(/\*\*([^*\r\n]+?)\*\*/g, "$1");
@@ -307,6 +307,8 @@ function montarHtml(texto, v, parcelas) {
   s = s.split("{{quadro_parcelas}}").join("\u0000Q\u0000");
   s = s.replace(/\r?\n/g, "<br>");
   s = s.split("\u0000Q\u0000").join(quadro);
+  // Botão "Fale com a Moura Leite" e QR Code da Central, colocados pelo operador no meio do texto.
+  s = modelos.blocosContato(s);
   return "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;\">" + s + "</div>";
 }
 

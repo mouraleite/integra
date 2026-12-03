@@ -17,7 +17,9 @@ const CentralEmailApp = {
     { token: "{{vencimento_proxima}}", label: "Vencimento da próxima", grupo: "Parcelas" },
     { token: "{{ultimo_pagamento}}", label: "Data do último pagamento", grupo: "Parcelas" },
     { token: "{{quadro_parcelas}}", label: "Quadro de parcelas vencidas", grupo: "Parcelas" },
-    { token: "{{extrato}}", label: "Extrato em anexo (PDF)", grupo: "Anexo" }
+    { token: "{{extrato}}", label: "Extrato em anexo (PDF)", grupo: "Anexo" },
+    { token: "{{botao_whatsapp}}", label: "Botão Fale com a Moura Leite", grupo: "Fale com a Moura Leite" },
+    { token: "{{qr_code}}", label: "QR Code da Central (WhatsApp)", grupo: "Fale com a Moura Leite" }
   ],
 
   TEXTO_EXTRATO: "Segue em anexo o extrato financeiro atualizado.",
@@ -333,9 +335,14 @@ const CentralEmailApp = {
 
   /** Texto do e-mail em HTML (o mesmo que o servidor monta): escapa o texto e coloca quadro e extrato. */
   htmlEmail(texto, ctx, parcelas) {
-    let t = this.aplicar(String(texto || "").split("{{quadro_parcelas}}").join("\u0000Q\u0000").split("{{extrato}}").join("\u0000E\u0000"), ctx);
+    let t = this.aplicar(String(texto || "").split("{{quadro_parcelas}}").join("\u0000Q\u0000").split("{{extrato}}").join("\u0000E\u0000")
+      .split("{{botao_whatsapp}}").join("\u0000W\u0000").split("{{qr_code}}").join("\u0000R\u0000"), ctx)
+      .split("\u0000W\u0000").join("{{botao_whatsapp}}").split("\u0000R\u0000").join("{{qr_code}}");
     t = this.negrito(this.esc(t)).replace(/\r?\n/g, "<br>");
-    return t.split("\u0000Q\u0000").join(this.quadroHtml(parcelas)).split("\u0000E\u0000").join(this.esc(this.TEXTO_EXTRATO));
+    t = t.split("\u0000Q\u0000").join(this.quadroHtml(parcelas)).split("\u0000E\u0000").join(this.esc(this.TEXTO_EXTRATO));
+    // Botão "Fale com a Moura Leite" e QR Code (mesmos blocos que o servidor coloca no envio).
+    const m = this.modelos();
+    return m && typeof m.blocosContato === "function" ? m.blocosContato(t) : t;
   },
 
   /** Trecho entre **asteriscos** sai em negrito (o servidor faz o mesmo no envio). Recebe o texto já escapado. */
@@ -362,6 +369,8 @@ const CentralEmailApp = {
     let s = String(texto || "");
     if (ctx === "assunto") ctx = null;
     s = s.split("{{saudacao}}").join(this.saudacao());
+    // No título não cabem o botão e o QR Code (no corpo, htmlEmail troca antes; aqui só sobram no título).
+    s = s.split("{{botao_whatsapp}}").join("").split("{{qr_code}}").join("");
     s = s.replace(/\{\{retorno:(\d+)\}\}/g, (_, n) => this.dataMais(Number(n)));
     const dados = ctx || this.EXEMPLO;
     Object.keys(dados).forEach((k) => {
