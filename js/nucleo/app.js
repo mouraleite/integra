@@ -4356,6 +4356,13 @@ function switchTab(tabId, titleOverride, showLoader = false) {
       window.updateFilaCacheStatusIndicator();
     }
   } else if (tabId === "mapa-juridico") {
+    // O mapa é uma tela como as outras: se já foi montado, só aparece de novo (filtros mantidos).
+    const montado = document.querySelector("#tab-mapa-juridico #mapa-juridico-overlay");
+    const mesmaLista = window._mapaJuridicoCache && window._mapaJuridicoCache.generalList === window._subjudiceList;
+    if (montado && mesmaLista) {
+      montado.style.display = "flex";
+      return;
+    }
     window._abrirMapaJuridicoAoCarregar = true;
     if (window._subjudiceList && window._subjudiceList.length) {
       window._abrirMapaJuridicoAoCarregar = false;
@@ -14028,7 +14035,11 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
   window._subjudiceList = filteredSubjudice;
   if (window._abrirMapaJuridicoAoCarregar) {
     window._abrirMapaJuridicoAoCarregar = false;
-    setTimeout(() => { if (typeof window.openMapaJuridico === "function") window.openMapaJuridico(); }, 0);
+    // Só monta se o operador ainda está na tela do mapa (pode ter mudado de tela enquanto a fila carregava).
+    const abaMapa = document.getElementById("tab-mapa-juridico");
+    if (abaMapa && abaMapa.style.display !== "none") {
+      setTimeout(() => { if (typeof window.mapaJuridicoAbrirTela === "function") window.mapaJuridicoAbrirTela(); }, 0);
+    }
   }
 
   // --- SUB JUDICE KPIs ---
@@ -19730,7 +19741,12 @@ function goBackToDashboard() {
     const overlay = document.getElementById("mapa-juridico-overlay");
     if (overlay) {
       overlay.style.display = "flex";
-      window.activeAppTab = "subjudice";
+      // O mapa agora é a tela do menu: volta para ela (a tela já montada reaparece com os filtros).
+      if (overlay.closest("#tab-mapa-juridico") && typeof switchTab === "function") {
+        switchTab("mapa-juridico", "Mapa Jurídico");
+      } else {
+        window.activeAppTab = "subjudice";
+      }
       return;
     }
   }
@@ -62138,14 +62154,20 @@ window.exportMapaJuridicoPDF = async function() {
 
 
 window.showMapaJuridicoOverlay = function(ui) {
-  window.closeMapaJuridico();
+  const anterior = document.getElementById("mapa-juridico-overlay");
+  if (anterior && anterior.parentNode) anterior.parentNode.removeChild(anterior);
+  // Dentro da aba do menu (tela normal, sem Fechar); sem a aba, cai no modo janela antigo.
+  const aba = document.getElementById("tab-mapa-juridico");
+  const naTela = !!aba;
   window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
   window._mapaJuridicoEmpOpen = false;
   window._mapaJuridicoEmpQuery = "";
   window._mapaJuridicoCompanyOptions = ui.companyOptions || [];
   const overlay = document.createElement("div");
   overlay.id = "mapa-juridico-overlay";
-  overlay.style.cssText = "position:fixed;inset:0;z-index:12000;background:#f8fafc;display:flex;flex-direction:column;font-family:Inter,Segoe UI,sans-serif;";
+  overlay.style.cssText = naTela
+    ? "position:relative;display:flex;flex-direction:column;background:#f8fafc;border-radius:12px;overflow:visible;font-family:Inter,Segoe UI,sans-serif;"
+    : "position:fixed;inset:0;z-index:12000;background:#f8fafc;display:flex;flex-direction:column;font-family:Inter,Segoe UI,sans-serif;";
   overlay.innerHTML = `
     <style>
       #mapa-juridico-overlay .mapa-legenda-item { position: relative; }
@@ -62197,7 +62219,7 @@ window.showMapaJuridicoOverlay = function(ui) {
     </style>
     <div class="mapa-header" style="flex-shrink:0;background:linear-gradient(135deg,#0d4630 0%,#105436 48%,#1a7a50 100%);box-shadow:0 4px 16px rgba(16,84,54,0.28);overflow:visible;">
       <div style="display:flex;align-items:center;gap:12px;padding:14px 18px 12px;">
-        <button type="button" class="btn btn-fechar" onclick="closeMapaJuridico()">Fechar</button>
+        ${naTela ? "" : `<button type="button" class="btn btn-fechar" onclick="closeMapaJuridico()">Fechar</button>`}
         <div style="flex:1;">
           <div style="font-size:1.08rem;font-weight:800;color:#fff;letter-spacing:0.01em;">Mapa Jurídico — Fases processuais</div>
           <div style="font-size:0.75rem;color:rgba(255,255,255,0.82);">${ui.nowLabel || ""}</div>
@@ -62240,7 +62262,7 @@ window.showMapaJuridicoOverlay = function(ui) {
         </div>
       </div>
     </div>
-    <div style="flex:1;overflow:auto;padding:16px 16px 28px;">
+    <div style="flex:1;overflow:${naTela ? "visible" : "auto"};padding:16px 16px 28px;">
       <div id="mapa-juridico-view-map">
         <div id="mapa-juridico-stages-root"></div>
       </div>
@@ -62263,7 +62285,12 @@ window.showMapaJuridicoOverlay = function(ui) {
         </div>
       </div>
     </div>`;
-  document.body.appendChild(overlay);
+  if (naTela) {
+    aba.innerHTML = "";
+    aba.appendChild(overlay);
+  } else {
+    document.body.appendChild(overlay);
+  }
   if (typeof window.mapaJuridicoMountEmpresaFilter === "function") window.mapaJuridicoMountEmpresaFilter();
   if (window.lucide) lucide.createIcons();
   window.mapaJuridicoFillEmpSelect();
@@ -62443,7 +62470,13 @@ window.mapaJuridicoQtdTitulos = function(client) {
   return n > 0 ? n : 1;
 };
 
+// 03/12/2026: o mapa é uma tela do menu, não janela. Chamado de fora (ex.: botão do Sub judice), muda para a tela.
 window.openMapaJuridico = function() {
+  const aba = document.getElementById("tab-mapa-juridico");
+  if (aba && aba.style.display === "none" && typeof switchTab === "function") {
+    switchTab("mapa-juridico", "Mapa Jurídico");
+    return;
+  }
   return window.gerarMapaJuridicoPDF();
 };
 
