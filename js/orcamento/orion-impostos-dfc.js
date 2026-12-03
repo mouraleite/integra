@@ -82,7 +82,7 @@
         <thead><tr><th class="odv-nome">Impostos (saída)</th>${MES.map((m) => `<th class="is-right">${m}</th>`).join("")}<th class="is-right">Total</th></tr></thead><tbody>${corpo}</tbody></table></div>`;
       return `<div class="odv-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div style="font-weight:800;color:#1c2e24">Impostos: orçamento × regra do Integra <span class="odv-lbl" style="margin-left:6px">Lucro Presumido</span></div>
         <button type="button" class="odv-link" onclick="${N}.impostosAbertos=!${N}.impostosAbertos;${N}.render()">${this.impostosAbertos ? "Esconder" : "Ver"} por empresa (diferença)</button></div>${tab}
-        ${this.series.fc && Object.keys(this._fcImpRecalc || {}).length ? `<div style="font-size:0.75rem;color:#105436;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:6px 10px;margin-top:8px">Forecast recalculado sozinho, como na tela Forecast do Integra: nas empresas ${Object.keys(this._fcImpRecalc).map((e) => this.esc(e)).join(", ")} a receita do forecast mudou em relação ao orçado, então as linhas de impostos do forecast (02.01 e 02.02) do DFC passaram a ser o cálculo pela regra. Nas outras empresas fica o imposto lançado. Nada é gravado no documento do forecast.</div>` : ""}
+        ${this.series.fc && Object.keys(this._fcImpRecalc || {}).length ? `<div style="font-size:0.75rem;color:#105436;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:6px 10px;margin-top:8px">Forecast recalculado sozinho, como na tela Forecast do Integra: nas empresas ${Object.keys(this._fcImpRecalc).map((e) => this.esc(e)).join(", ")} a receita do forecast mudou em relação ao orçado, então as linhas de impostos do forecast (02.01 e 02.02) do DFC passaram a ser o cálculo pela regra${this._fcImpIni ? ` a partir de ${MES[this._fcImpIni]} (os meses anteriores do forecast já são realizado e ficam como estão)` : ""}. Nas outras empresas fica o imposto lançado. Nada é gravado no documento do forecast.</div>` : ""}
         <div style="font-size:0.7rem;color:#94a3b8;margin-top:6px">Impostos recalculados a partir das receitas desta tela pela regra da tela Estimativas do Integra (alíquotas da tela Fiscal): PIS 0,65% e COFINS 3% no mês seguinte; IRPJ 15% + adicional de 10% acima de R$ 60 mil no trimestre (por empresa) e CSLL 9% sobre a base presumida (vendas 8%/12%, serviços 32%, financeiras 100%), no mês seguinte ao fim do trimestre. Janeiro a abril usam o realizado do ano anterior. Centro de parceiro ou com "imposto pago pela empresa" desmarcado fica fora. Só mostra: não grava no orçamento. Os repasses a parceiros seguem na tela Estimativas do Integra.</div></div>`;
     }
   });
@@ -106,13 +106,15 @@
   const folhasOrig = A.folhas;
   A.folhas = function (comFc) {
     const fol = folhasOrig.apply(this, arguments);
-    this._fcImpRecalc = {};
+    this._fcImpRecalc = {}; this._fcImpIni = 0;
     if (!comFc) return fol;
     try {
       const bo = baseImposto(fol, "orc"), bf = baseImposto(fol, "fc");
+      // forecast "N+M": os N primeiros meses já são realizado (imposto pago fica); só os meses projetados são recalculados
+      const mv = String(this.versaoAtual() || "").match(/(\d+)\s*\+\s*(\d+)/), ini = mv && Number(mv[1]) + Number(mv[2]) === 12 ? Number(mv[1]) : 0;
       // só empresa que tem forecast lido (alguma linha com valor no forecast); sem forecast não há o que recalcular
       const comFcEmp = new Set(fol.filter((x) => x.fc.some((v) => v)).map((x) => x.emp));
-      const mudou = Object.keys(Object.assign({}, bo, bf)).filter((emp) => { if (!comFcEmp.has(emp)) return false; const a = bo[emp] || z(), b = bf[emp] || z(); return a.some((v, i) => Math.abs(v - b[i]) >= 100); });
+      const mudou = Object.keys(Object.assign({}, bo, bf)).filter((emp) => { if (!comFcEmp.has(emp)) return false; const a = bo[emp] || z(), b = bf[emp] || z(); return a.some((v, i) => i >= ini && Math.abs(v - b[i]) >= 100); });
       if (!mudou.length) return fol;
       const por = this.impostosPelaRegra(fol, "fc");
       const planoDe = {};
@@ -130,9 +132,9 @@
           }
           const pesos = alvo.map((x) => Math.abs(x.orc.reduce((s, v) => s + v, 0)) || Math.abs(x.fc.reduce((s, v) => s + v, 0)));
           const totP = pesos.reduce((s, v) => s + v, 0);
-          alvo.forEach((x, j) => { const f = totP > 0 ? pesos[j] / totP : 1 / alvo.length; x.fcLancado = x.fc.slice(); for (let i = 0; i < 12; i++) x.fc[i] = -Math.round(serie[i] * f); });
+          alvo.forEach((x, j) => { const f = totP > 0 ? pesos[j] / totP : 1 / alvo.length; x.fcLancado = x.fc.slice(); for (let i = ini; i < 12; i++) x.fc[i] = -Math.round(serie[i] * f); });
         });
-        this._fcImpRecalc[emp] = true;
+        this._fcImpRecalc[emp] = true; this._fcImpIni = ini;
       });
     } catch (e) { console.warn("[Impostos DFC] recálculo do forecast", e); }
     return fol;
