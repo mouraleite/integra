@@ -14515,7 +14515,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
       const peso = nivel === "total" ? 700 : 600;
       return `
         <div style="text-align: center; display: flex; flex-direction: column; align-items: center;">
-          <div style="font-weight: ${peso}; color: ${cor}; font-size: ${tam}; margin-bottom: 3px;">${n.toLocaleString('pt-BR')} ${n === 1 ? 'título' : 'títulos'}</div>
+          <div style="font-weight: ${peso}; color: ${cor}; font-size: ${tam}; margin-bottom: 3px;">${n.toLocaleString('pt-BR')}</div>
           ${nivel === "cc" ? "" : `<div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
             <div style="width: 8px; height: 8px; border-radius: 50%; background-color: ${color}; opacity: 0.8;"></div>
             <span style="font-size: ${nivel === "total" ? "0.75rem" : "0.7rem"}; color: ${nivel === "total" ? "#475569" : "#64748b"}; font-weight: ${nivel === "total" ? 600 : 500};">${pct}%</span>
@@ -22850,32 +22850,102 @@ window.abrirPainelLiberacaoReneg = function() {
   window.pintarPedidosLiberacaoReneg();
 };
 
+/* 03/12/2026: pedido de liberação e decisão do gestor ficam no registro de ocorrências do cliente (histórico).
+   Id fixo por pedido e etapa: gravar de novo não duplica. */
+window.registrarOcorrenciaLiberacaoReneg = function(pedido, etapa) {
+  try {
+    if (!pedido || !pedido.customerId || !window.AppState) return;
+    const cid = String(pedido.customerId);
+    if (!AppState.notes) AppState.notes = {};
+    const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+    const id = "reneg-lib-" + pedido.id + "-" + etapa;
+    if (lista.some((n) => n && n.id === id)) return;
+    const user = AppState.currentUser || {};
+    const brl = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const modalidade = pedido.modalidadeNome || pedido.modalidade || "";
+    let texto;
+    if (etapa === "pedido") {
+      const prop = pedido.proposta || {};
+      const linhas = ["Pedido de liberação de acordo - título " + (pedido.titulo || "—") + (modalidade ? " (" + modalidade + ")" : "")];
+      if (pedido.gestorNome) linhas.push("Enviado ao gestor " + pedido.gestorNome + ".");
+      if (prop.instQty || prop.parcelas) {
+        const qtd = prop.parcelas || prop.instQty;
+        const valor = prop.valorParcela || prop.installmentValue || prop.instValue;
+        const entrada = prop.sinal || prop.sinalValue || prop.entrada;
+        linhas.push("Proposta: " + (entrada ? "entrada de " + brl(entrada) + " + " : "") + qtd + "x" + (valor ? " de " + brl(valor) : "") + ".");
+      }
+      if (pedido.justificativa) linhas.push("Justificativa: " + pedido.justificativa);
+      texto = linhas.join("\n");
+    } else {
+      const quem = pedido.decididoPor || user.name || user.email || "";
+      texto = (etapa === "liberada" ? "Liberação de acordo APROVADA" : "Liberação de acordo RECUSADA")
+        + " - título " + (pedido.titulo || "—") + (modalidade ? " (" + modalidade + ")" : "")
+        + (quem ? "\nDecidido por " + quem + "." : "")
+        + (pedido.operador ? "\nPedido de " + pedido.operador + "." : "");
+    }
+    lista.unshift({
+      id: id,
+      date: new Date().toISOString(),
+      author: etapa === "pedido" ? (pedido.operador || user.name || user.email || "") : (pedido.decididoPor || user.name || user.email || ""),
+      canal: "Integra",
+      iniciativa: "Ativo",
+      text: texto,
+      saleId: pedido.titulo || "",
+      promiseStatus: null
+    });
+    if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+    if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+  } catch (e) {
+    console.warn("[Liberação] ocorrência", e);
+  }
+};
+
 window.salvarPedidoLiberacaoReneg = async function(pedido) {
   window._renegPedidos = (window._renegPedidos || []).filter((p) => p.id !== pedido.id).concat([pedido]);
   window.gravarPedidosLiberacaoLocal();
   window.pintarPedidosLiberacaoReneg();
   if (!window.DadosCobranca) return false;
   await window.DadosCobranca.tabela("reneg_liberacao").gravar(pedido.id, pedido);
+  if (pedido.status === "pendente") window.registrarOcorrenciaLiberacaoReneg(pedido, "pedido");
   return true;
 };
 
 window.decidirLiberacaoReneg = async function(id, status) {
   const pedido = (window._renegPedidos || []).find((p) => p.id === id);
   if (!pedido) return;
+  if (window._decidindoLiberacao) return;
+  window._decidindoLiberacao = true;
+  const antes = { status: pedido.status, decididoEm: pedido.decididoEm, decididoPor: pedido.decididoPor };
   const user = (window.AppState && AppState.currentUser) || {};
   pedido.status = status;
   pedido.decididoEm = Date.now();
   pedido.decididoPor = user.name || user.email || "";
   window.gravarPedidosLiberacaoLocal();
   window.pintarPedidosLiberacaoReneg();
+  let gravou = false;
   try {
     if (window.DadosCobranca) {
       // updateDoc -> gravar com merge (lê a linha e troca só estes campos).
       await window.DadosCobranca.tabela("reneg_liberacao").gravar(id, { status: status, decididoEm: pedido.decididoEm, decididoPor: pedido.decididoPor }, { merge: true });
+      // 03/12/2026: a gravação pode "passar" sem trocar a linha (o banco recusa a quem não pode decidir). Confere.
+      const lidos = await window.DadosCobranca.tabela("reneg_liberacao").listar();
+      const noBanco = (lidos || []).find((p) => p && p.id === id);
+      gravou = !!(noBanco && noBanco.status === status);
     }
   } catch (e) {
     console.warn("Falha ao atualizar a liberação:", e);
   }
+  window._decidindoLiberacao = false;
+  if (!gravou) {
+    // Volta como estava: sem isso a tela mostrava recusado/liberado e o Ctrl+F5 trazia o pedido de volta.
+    Object.assign(pedido, antes);
+    window.gravarPedidosLiberacaoLocal();
+    window.pintarPedidosLiberacaoReneg();
+    const msg = "Não foi possível gravar a decisão no banco: o seu usuário não tem permissão para decidir este pedido. Peça a um administrador.";
+    if (window.showToast) window.showToast(msg, "error"); else alert(msg);
+    return;
+  }
+  window.registrarOcorrenciaLiberacaoReneg(pedido, status);
   if (typeof renegAplicarFaixaModalidade === "function" && document.getElementById("reneg-payment-method")) renegAplicarFaixaModalidade();
 };
 

@@ -1685,6 +1685,8 @@ const OrcamentoRepassesApp = {
     const app = this.appPar();
     if (app && typeof app.isDfcHiddenForParceria === "function" && app.isDfcHiddenForParceria(part, node)) return true;
     const id = String((node && node.id) || "");
+    // 03/12/2026: 02 IMPOSTOS agora aparece no rateio da parceria; no repasse do orçamento continua fora, como antes.
+    if (/^g_02($|_)/.test(id) && !(app && typeof app.isSociedade === "function" && app.isSociedade(part))) return true;
     const sociedade = app && typeof app.isSociedade === "function" && app.isSociedade(part);
     if (sociedade && (id === "g_04_01" || /^g_11($|_)/.test(id))) return true;
     return false;
