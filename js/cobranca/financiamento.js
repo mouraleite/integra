@@ -1034,7 +1034,8 @@ const FinanciamentoApp = {
     return match ? String(match.id) : null;
   },
 
-  customerCardHtml(c) {
+  customerCardHtml(c, opcoes) {
+    const semNome = !!(opcoes && opcoes.semNome);
     const doc = c.cpfCnpj || c.cpf || c.cnpj || "";
     const docLabel = String(doc).replace(/\D/g, "").length > 11 ? "CNPJ" : "CPF";
     let age = "Não informado";
@@ -1066,7 +1067,7 @@ const FinanciamentoApp = {
     const fmtDoc = typeof formatCpfCnpj === "function" ? formatCpfCnpj(doc) : doc;
     return `
       <div class="cessao-customer-grid">
-        <div class="cessao-customer-field cessao-customer-field--wide"><span class="cessao-lbl">Nome</span><span class="cessao-val">${this.esc(c.name || "—")}</span></div>
+        ${semNome ? "" : `<div class="cessao-customer-field cessao-customer-field--wide"><span class="cessao-lbl">Nome</span><span class="cessao-val">${this.esc(c.name || "—")}</span></div>`}
         <div class="cessao-customer-field"><span class="cessao-lbl">${docLabel}</span><span class="cessao-val">${this.esc(fmtDoc || "—")}</span></div>
         <div class="cessao-customer-field"><span class="cessao-lbl">Idade</span><span class="cessao-val">${this.esc(age)}</span></div>
         <div class="cessao-customer-field"><span class="cessao-lbl">Profissão</span><span class="cessao-val">${this.esc(prof)}</span></div>
@@ -5061,13 +5062,23 @@ const FinanciamentoApp = {
         </button>
       </div>
       <section class="fin-visao-geral" aria-label="Resumo do financiamento">
+        <!-- 03/12/2026: identificação numa linha só (antes repetida nos "dados completos"). -->
         <div class="fin-visao-identificacao">
-          <div>
+          <div style="min-width:0;">
             <h2>${this.esc(clienteNome)}</h2>
-            <p>${this.esc(obra.empreendimento)} · Unidade ${this.esc(unidade)}</p>
-            <span class="fin-visao-contrato">Título ${this.esc(proc.titulo || "—")}</span>
+            <div class="fin-visao-meta">
+              <span><small>Título</small>${this.esc(proc.titulo || "—")}</span>
+              <span><small>Contrato</small>${this.esc(proc.contractNumber || "—")}</span>
+              <span><small>Empreendimento</small>${this.esc(obra.empreendimento)}</span>
+              <span><small>Unidade</small>${this.esc(unidade)}</span>
+              <span title="${this.esc(metragemTitulo)}"><small>Metragem</small>${this.esc(metragemTexto)}</span>
+              <span title="${this.esc(obra.empresa)}"><small>Empresa</small>${this.esc(obra.empresa)}</span>
+            </div>
           </div>
-          <span class="fin-visao-status ${this.isProcessoConcluido(proc) ? "is-concluido" : "is-andamento"}">${this.isProcessoConcluido(proc) ? "Concluído" : "Em andamento"}</span>
+          <div class="fin-visao-lado">
+            <span class="fin-visao-status ${this.isProcessoConcluido(proc) ? "is-concluido" : "is-andamento"}">${this.isProcessoConcluido(proc) ? "Concluído" : "Em andamento"}</span>
+            <small>Responsável: <b>${this.esc(responsavel)}</b></small>
+          </div>
         </div>
         <div class="fin-visao-valores">
           <article class="fin-visao-kpi">
@@ -5086,42 +5097,15 @@ const FinanciamentoApp = {
             <strong>${credito == null ? "Aguardando Carta SIOPI" : this.esc(this.fmtMoney(credito))}</strong>
             <small>${credito != null ? "Identificado na Carta SIOPI" : this.esc(proc.valorLiberadoCaixaErro || "Será preenchido ao anexar a Carta SIOPI")}</small>
           </article>
-          <article class="fin-visao-kpi fin-visao-etapa">
-            <span>Etapa atual</span>
-            <strong>${this.esc(etapaAtual)}</strong>
-            <small>Responsável: ${this.esc(responsavel)}</small>
-          </article>
         </div>
         <div class="fin-visao-fluxo">
-          <div class="fin-visao-fluxo-titulo"><strong>Progresso das etapas</strong><span>${concluidas} de ${folhas.length} concluídas</span></div>
+          <div class="fin-visao-fluxo-titulo"><strong>Progresso das etapas</strong><span>${concluidas} de ${folhas.length} concluídas · atual: <b>${this.esc(etapaAtual)}</b></span></div>
           <div class="fin-stage-chips">${progresso || '<span class="fin-stage-chip is-espera">Etapas não cadastradas</span>'}</div>
         </div>
       </section>
       <details class="fin-dados-completos">
-        <summary>Ver dados completos do contrato e do cliente</summary>
-        <div class="fin-dados-completos-conteudo">
-          <div class="crm-card" style="margin-bottom:16px;">
-            <div class="crm-card-header" style="background:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;">
-              <h3 style="margin:0;font-size:1.1rem;color:var(--color-primary);">Dados do contrato</h3>
-            </div>
-            <div class="crm-card-content">
-              <div class="cessao-customer-grid">
-                <div class="cessao-customer-field cessao-customer-field--wide" title="${this.esc(obra.empresa)}"><span class="cessao-lbl">Empresa</span><span class="cessao-val">${this.esc(obra.empresa)}</span></div>
-                <div class="cessao-customer-field cessao-customer-field--wide" title="${this.esc(obra.empreendimento)}"><span class="cessao-lbl">Empreendimento</span><span class="cessao-val">${this.esc(obra.empreendimento)}</span></div>
-                <div class="cessao-customer-field" title="${this.esc(proc.contractNumber || "—")}"><span class="cessao-lbl">Contrato</span><span class="cessao-val">${this.esc(proc.contractNumber || "—")}</span></div>
-                <div class="cessao-customer-field" title="${this.esc(proc.titulo || "—")}"><span class="cessao-lbl">Título</span><span class="cessao-val">${this.esc(proc.titulo || "—")}</span></div>
-                <div class="cessao-customer-field" title="${this.esc(unidade)}"><span class="cessao-lbl">Unidade</span><span class="cessao-val">${this.esc(unidade)}</span></div>
-                <div class="cessao-customer-field" title="${this.esc(metragemTitulo)}"><span class="cessao-lbl">Metragem do lote</span><span class="cessao-val">${this.esc(metragemTexto)}</span></div>
-              </div>
-            </div>
-          </div>
-          <div class="crm-card">
-            <div class="crm-card-header" style="background:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;">
-              <h3 style="margin:0;font-size:1.1rem;color:var(--color-primary);">Dados do cliente</h3>
-            </div>
-            <div class="crm-card-content">${this.customerCardHtml(customer)}</div>
-          </div>
-        </div>
+        <summary>Ver dados do cliente (CPF, telefone, e-mail e endereço)</summary>
+        <div class="fin-dados-completos-conteudo">${this.customerCardHtml(customer, { semNome: true })}</div>
       </details>
       <div class="crm-card">
         <div class="crm-card-header" style="background:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;">
@@ -5137,7 +5121,14 @@ const FinanciamentoApp = {
             #financiamento-root .fin-visao-status { flex: 0 0 auto; border-radius: 999px; padding: 5px 10px; font-size: 0.72rem; font-weight: 800; }
             #financiamento-root .fin-visao-status.is-andamento { background: #fef3c7; color: #92400e; }
             #financiamento-root .fin-visao-status.is-concluido { background: #dcfce7; color: #166534; }
-            #financiamento-root .fin-visao-valores { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+            #financiamento-root .fin-visao-valores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+            #financiamento-root .fin-visao-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; }
+            #financiamento-root .fin-visao-meta > span { display: flex; flex-direction: column; min-width: 0; max-width: 360px; color: #1c2e24; font-size: 0.84rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            #financiamento-root .fin-visao-meta small { color: #94a3b8; font-size: 0.64rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+            #financiamento-root .fin-visao-lado { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: 0 0 auto; }
+            #financiamento-root .fin-visao-lado small { color: #64748b; font-size: 0.74rem; }
+            #financiamento-root .fin-visao-lado small b { color: #1c2e24; }
+            #financiamento-root .fin-dados-completos-conteudo { padding: 4px 14px 14px; }
             #financiamento-root .fin-visao-kpi { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; min-height: 88px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
             #financiamento-root .fin-visao-kpi > span { color: #64748b; font-size: 0.72rem; font-weight: 700; }
             #financiamento-root .fin-visao-kpi > strong { color: #0f172a; font-size: 1rem; line-height: 1.25; overflow-wrap: anywhere; }
@@ -5147,6 +5138,7 @@ const FinanciamentoApp = {
             #financiamento-root .fin-visao-fluxo { margin-top: 12px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
             #financiamento-root .fin-visao-fluxo-titulo { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 10px; color: #334155; font-size: 0.75rem; }
             #financiamento-root .fin-visao-fluxo-titulo span { color: #64748b; }
+            #financiamento-root .fin-visao-fluxo-titulo span b { color: #92400e; }
             #financiamento-root .fin-stage-chips { display: flex; flex-wrap: wrap; gap: 7px; }
             #financiamento-root .fin-stage-chip { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 5px 9px 5px 6px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; line-height: 1.2; }
             #financiamento-root .fin-stage-chip-num { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; min-width: 22px; height: 22px; padding: 0 4px; box-sizing: border-box; border-radius: 999px; background: rgba(255,255,255,.82); font-size: 0.68rem; font-variant-numeric: tabular-nums; }
