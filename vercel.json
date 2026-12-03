@@ -62,6 +62,10 @@
     {
       "path": "/api/estoque-batimento",
       "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/central-email-respostas",
+      "schedule": "*/30 * * * *"
     }
   ]
 }

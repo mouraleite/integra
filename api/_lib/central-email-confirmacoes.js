@@ -6,8 +6,97 @@
    enviado antes) e grava no registro do envio. Só grava a primeira de cada tipo.
    Precisa da permissão "Application Mail.Read" no escopo das caixas (Exchange, RBAC para aplicativos).
    POST { dias } (padrão 30, máximo 60). Rota com login (está em ROTAS_COM_LOGIN do gateway). */
-const { graphMailConfigured, caixasPermitidas, listarMensagens } = require("../../lib/graph-mail");
+/* 03/12/2026: também captura a RESPOSTA do cliente ("Re: <assunto do envio>", vinda do e-mail para onde mandamos):
+   guarda no envio (respostaEm, respostaTexto, respostas) e grava uma ocorrência Receptivo na ficha do cliente,
+   com retorno no dia para o operador da carteira. A rotina automática (/api/central-email-respostas, cron da
+   Vercel a cada 30 min, protegida pelo CRON_SECRET) faz a mesma leitura sem ninguém abrir a Central. */
+const crypto = require("crypto");
+const { graphMailConfigured, caixasPermitidas, listarMensagens, lerTextoMensagem } = require("../../lib/graph-mail");
 const { gravarCampos, enviosDoPeriodo } = require("./central-email-enviar");
+const { supabaseAdmin } = require("../../lib/supabase-admin");
+
+// "Re:", "RES:", "Resposta:", "AW:"... (pode vir repetido: "RES: Re: ...").
+const RESPOSTA = /^\s*(re|res|resp|resposta|aw|sv|antw)\s*:\s*/i;
+
+function tirarPrefixos(assunto) {
+  let s = String(assunto || "");
+  let achou = false;
+  while (RESPOSTA.test(s)) { s = s.replace(RESPOSTA, ""); achou = true; }
+  return achou ? s : null;
+}
+
+// Só o que o cliente escreveu: corta assinatura de celular e o e-mail citado (quando o uniqueBody não veio limpo).
+function limparResposta(texto) {
+  let s = String(texto || "").replace(/\r/g, "");
+  const cortes = [/\n\s*(De|From)\s*:\s*.+\n/i, /\n-{2,}\s*Mensagem original/i, /\n-{2,}\s*Original Message/i, /\nEm .{6,80} escreveu:/i,
+    /\nOn .{6,80} wrote:/i, /\n_{8,}/, /Obter o Outlook para (iOS|Android)/i, /Get Outlook for (iOS|Android)/i,
+    /Enviado do meu (iPhone|Android|celular|smartphone)/i, /Sent from my (iPhone|Android)/i];
+  cortes.forEach((re) => { const m = re.exec(s); if (m) s = s.slice(0, m.index); });
+  return s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1500);
+}
+
+function hojeIso() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+/** Grava a resposta no envio e a ocorrência Receptivo na ficha (uma por mensagem: id fixo, não duplica). */
+async function registrarResposta(envio, m, caixa) {
+  const msgId = String(m.id || "");
+  const ja = Array.isArray(envio.respostasIds) ? envio.respostasIds : [];
+  const chave = crypto.createHash("sha1").update(msgId).digest("hex").slice(0, 16);
+  if (ja.indexOf(chave) >= 0) return false;
+  let texto = "";
+  try { texto = await lerTextoMensagem(caixa, msgId); } catch (e) { texto = String(m.bodyPreview || ""); }
+  texto = limparResposta(texto) || limparResposta(m.bodyPreview) || "(resposta sem texto)";
+  const recebida = String(m.receivedDateTime || new Date().toISOString());
+  const de = String((m.from && m.from.emailAddress && m.from.emailAddress.address) || "").toLowerCase();
+
+  // Operador da carteira: o mesmo que recebeu o retorno da ocorrência do envio.
+  let operador = "";
+  try {
+    const r = await supabaseAdmin().from("customer_notes").select("extra").eq("id", "central-email-" + envio.id).maybeSingle();
+    operador = String((r && r.data && r.data.extra && r.data.extra.operadorRetorno) || "");
+  } catch (e) {}
+
+  const linha = {
+    id: "central-email-resp-" + chave,
+    customer_id: String(envio.customerId || ""),
+    date: recebida,
+    author: "Cliente (resposta por e-mail)",
+    text: ("RESPOSTA DO CLIENTE POR E-MAIL (" + de + ") AO E-MAIL \"" + String(envio.assunto || "") + "\": " + texto).slice(0, 1800),
+    canal: "E-mail",
+    iniciativa: "Receptivo",
+    reminder: "",
+    promise_status: "Pendente",
+    promise_date: hojeIso(),
+    sale_id: String(envio.titulo || ""),
+    receivable_bill_id: String(envio.titulo || ""),
+    pinned: false,
+    origem: "central-email-resposta",
+    updated_at: recebida,
+    extra: Object.assign({ centralEmailEnvioId: envio.id, respostaDe: de }, operador ? { operadorRetorno: operador } : {})
+  };
+  if (linha.customer_id) {
+    const r = await supabaseAdmin().from("customer_notes").upsert(linha, { onConflict: "id", ignoreDuplicates: true });
+    if (r && r.error) throw new Error("Banco não gravou a resposta: " + r.error.message);
+  }
+  const campos = {
+    respostasIds: ja.concat([chave]).slice(-30),
+    respostas: (Number(envio.respostas) || 0) + 1,
+    respostaUltimaEm: recebida,
+    respostaTexto: texto.slice(0, 1500),
+    respostaDe: de
+  };
+  if (!envio.respostaEm) campos.respostaEm = recebida;
+  return campos;
+}
+
+// Rotina automática (cron da Vercel): Authorization: Bearer CRON_SECRET.
+function cronAutorizado(req) {
+  const segredo = process.env.CRON_SECRET || process.env.WARMUP_SECRET || "";
+  if (!segredo) return false;
+  return String((req.headers && req.headers.authorization) || "") === "Bearer " + segredo;
+}
 
 const TIPOS = [
   { tipo: "leitura", re: /^\s*(lida|lido|read)\s*:\s*/i },
@@ -52,15 +141,22 @@ function emails(texto) {
 }
 
 module.exports = async function handler(req, res) {
-  if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });
+  const pelaRotina = /^\/api\/central-email-respostas/.test(String(req.url || ""));
+  if (pelaRotina) {
+    if (!cronAutorizado(req)) return responder(res, 401, { error: "Rotina não autorizada." });
+  } else if (String(req.method || "").toUpperCase() !== "POST") {
+    return responder(res, 405, { error: "Use POST." });
+  }
   if (!graphMailConfigured()) return responder(res, 503, { error: "O e-mail do Microsoft 365 não está configurado na Vercel." });
-  let dias = 30;
-  try {
-    const partes = [];
-    for await (const c of req) partes.push(c);
-    const corpo = JSON.parse(Buffer.concat(partes).toString("utf8") || "{}");
-    if (Number(corpo.dias) > 0) dias = Math.min(60, Math.round(Number(corpo.dias)));
-  } catch (e) {}
+  let dias = pelaRotina ? 15 : 30;
+  if (!pelaRotina) {
+    try {
+      const partes = [];
+      for await (const c of req) partes.push(c);
+      const corpo = JSON.parse(Buffer.concat(partes).toString("utf8") || "{}");
+      if (Number(corpo.dias) > 0) dias = Math.min(60, Math.round(Number(corpo.dias)));
+    } catch (e) {}
+  }
 
   const agora = new Date();
   const inicio = new Date(agora.getTime() - dias * 86400000);
@@ -82,7 +178,7 @@ module.exports = async function handler(req, res) {
     console.warn("[central-email-confirmacoes] remessa avulsa: " + String((e && e.message) || e).slice(0, 160));
   }
 
-  const resumo = { leitura: 0, nao_lida: 0, entregue: 0, retransmitido: 0, nao_entregue: 0, semPar: 0 };
+  const resumo = { leitura: 0, nao_lida: 0, entregue: 0, retransmitido: 0, nao_entregue: 0, resposta: 0, semPar: 0 };
   const erros = [];
   for (const caixa of caixasPermitidas()) {
     let msgs = [];
@@ -97,6 +193,29 @@ module.exports = async function handler(req, res) {
     // envio que ainda não tem aquele tipo, em vez de cair sempre no mesmo e ser descartada.
     msgs.sort((a, b) => ms(a && a.receivedDateTime) - ms(b && b.receivedDateTime));
     for (const m of msgs) {
+      // Resposta do cliente ("Re: <assunto do envio>") vinda de um dos e-mails para onde mandamos.
+      const original = tirarPrefixos(m && m.subject);
+      if (original != null) {
+        const de = String((m.from && m.from.emailAddress && m.from.emailAddress.address) || "").toLowerCase();
+        const recebidaR = String(m.receivedDateTime || "");
+        const doCliente = daCaixa.filter((x) => !x._ra && norm(x.assunto) === norm(original) && ms(x.em) <= ms(recebidaR)
+          && emails(x.para + "," + (x.cc || "")).indexOf(de) >= 0);
+        if (doCliente.length) {
+          doCliente.sort((a, b) => ms(b.em) - ms(a.em));
+          const alvo = doCliente[0];
+          try {
+            const campos = await registrarResposta(alvo, m, caixa);
+            if (campos) {
+              await gravarCampos("central_email_envios/" + alvo.id, campos);
+              Object.assign(alvo, campos);
+              resumo.resposta++;
+            }
+          } catch (e) {
+            erros.push(String((e && e.message) || e).slice(0, 240));
+          }
+        }
+        continue;
+      }
       const c = classificar(m && m.subject);
       if (!c) continue;
       const recebida = String(m.receivedDateTime || "");

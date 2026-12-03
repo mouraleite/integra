@@ -13137,3 +13137,6 @@ div.cem-previa { white-space: normal; }
 .cem-occ-ver { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; font-size: .7rem; font-weight: 700;
   color: #105436; background: #ffffff; border: 1px solid #bfe3cf; border-radius: 4px; cursor: pointer; }
 .cem-occ-ver:hover { background: #e7f6ee; }
+/* Cliente respondeu o e-mail (Acompanhamento > Situação). */
+.cem-env.ok.resp { background: #105436; color: #ffffff; }
+.cem-env.ok.resp small { color: #d6eadf; }

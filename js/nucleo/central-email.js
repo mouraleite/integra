@@ -619,7 +619,10 @@ const CentralEmailApp = {
       } else {
         const r = body.resumo || {};
         const novas = (r.leitura || 0) + (r.entregue || 0) + (r.retransmitido || 0) + (r.nao_entregue || 0) + (r.nao_lida || 0);
-        a.msg = silencioso ? "" : (novas ? novas + " confirmação(ões) nova(s) registrada(s)." : "Nenhuma confirmação nova.");
+        const resp = r.resposta || 0;
+        a.msg = silencioso ? "" : ((novas || resp)
+          ? [novas ? novas + " confirmação(ões) nova(s)" : "", resp ? resp + " resposta(s) de cliente registrada(s) na ficha" : ""].filter(Boolean).join(" e ") + "."
+          : "Nenhuma confirmação ou resposta nova.");
       }
       await this.carregarAcompanhamento();
     } catch (e) {
@@ -698,6 +701,11 @@ const CentralEmailApp = {
     const curta = (iso) => this.dataHoraCurta(iso);
     envio.rot = e.status === "enviado" ? "Enviado" : "Erro no envio";
     envio.qdo = e.status === "enviado" ? curta(e.em) : "";
+    // Cliente respondeu: a Situação mostra a resposta (o texto aparece ao passar o mouse e no Ver e-mail).
+    if (e.status === "enviado" && e.respostaEm) {
+      Object.assign(envio, { cls: "ok resp", rot: "Respondeu", qdo: curta(e.respostaUltimaEm || e.respostaEm),
+        txt: "Respondeu " + this.dataHora(e.respostaUltimaEm || e.respostaEm), dica: String(e.respostaTexto || "").slice(0, 300) });
+    }
     if (e.naoEntregueEm) { entrega.rot = "Não entregue"; entrega.qdo = curta(e.naoEntregueEm); }
     else if (e.entregaEm) { entrega.rot = e.entregaTipo === "retransmitido" ? "No servidor" : "Entregue"; entrega.qdo = curta(e.entregaEm); }
     if (e.leituraConfirmadaEm) { leitura.rot = "Confirmada"; leitura.qdo = curta(e.leituraConfirmadaEm); }
@@ -738,6 +746,7 @@ const CentralEmailApp = {
         case "nao_entregue": return !!e.naoEntregueEm;
         case "lido": return !!(e.leituraConfirmadaEm || e.primeiraAbertura);
         case "aberto": return !!e.primeiraAbertura;
+        case "resposta": return !!e.respostaEm;
         case "sem_abertura": return e.status === "enviado" && !e.primeiraAbertura && !e.leituraConfirmadaEm;
         default: return true;
       }
@@ -768,7 +777,7 @@ const CentralEmailApp = {
     const etq = (x) => `<span class="cem-env cem-env2 ${x.cls}" title="${this.esc(x.txt + (x.dica ? " · " + x.dica : ""))}"><b>${this.esc(x.rot || x.txt)}</b>${x.qdo ? `<small>${this.esc(x.qdo)}</small>` : ""}</span>`;
     const nomeTemplate = (e) => e.templateNome || ((this.achar(e.templateId) || {}).nome) || e.templateId || "—";
     const opcoesTemplate = this.state.templates.map((t) => `<option value="${this.esc(t.id)}"${a.template === t.id ? " selected" : ""}>${this.esc(t.nome)}</option>`).join("");
-    const sit = [["", "Todas as situações"], ["lido", "Lidos (recibo ou abertura)"], ["aberto", "Abertos"], ["sem_abertura", "Sem abertura nem leitura"], ["nao_entregue", "Não entregues"], ["erro", "Erro no envio"]]
+    const sit = [["", "Todas as situações"], ["resposta", "Com resposta do cliente"], ["lido", "Lidos (recibo ou abertura)"], ["aberto", "Abertos"], ["sem_abertura", "Sem abertura nem leitura"], ["nao_entregue", "Não entregues"], ["erro", "Erro no envio"]]
       .map(([v, r]) => `<option value="${v}"${a.situacao === v ? " selected" : ""}>${r}</option>`).join("");
     const linhas = lista.map((e) => {
       const s = this.etapasEnvio(e);
@@ -842,6 +851,7 @@ const CentralEmailApp = {
     if (!e) return { cls: "", txt: "E-mail não encontrado", dica: "O registro deste envio foi excluído." };
     if (e.status !== "enviado") return { cls: "erro", txt: "Erro no envio", dica: e.erro || "" };
     if (e.naoEntregueEm) return { cls: "erro", txt: "Não entregue", qdo: e.naoEntregueEm, dica: e.naoEntregueMotivo || "" };
+    if (e.respostaEm) return { cls: "ok", txt: "Respondeu", qdo: e.respostaUltimaEm || e.respostaEm, dica: "Resposta do cliente: " + String(e.respostaTexto || "").slice(0, 300) };
     if (e.leituraConfirmadaEm) return { cls: "ok", txt: "Lido", qdo: e.leituraConfirmadaEm, dica: "Recibo de leitura do Outlook." };
     if (e.primeiraAbertura) return { cls: "ok", txt: "Lido", qdo: e.primeiraAbertura, dica: "O cliente abriu o e-mail" + (Number(e.aberturas) > 1 ? " (" + e.aberturas + " vezes)" : "") + "." };
     if (e.naoLidaEm) return { cls: "erro", txt: "Excluído sem ler", qdo: e.naoLidaEm };
@@ -884,6 +894,9 @@ const CentralEmailApp = {
       ${linha("Confirmação de leitura", this.esc(s.leitura.txt))}
       ${linha("Abertura (rastreio)", this.esc(s.abertura.txt) + (e.ultimaAbertura && Number(e.aberturas) > 1 ? " · última " + this.esc(this.dataHora(e.ultimaAbertura)) : ""))}
       ${linha("Extrato anexado", e.extrato ? "Sim" : "Não")}
+      ${e.respostaEm ? linha("Resposta do cliente", "<strong>" + this.esc(this.dataHora(e.respostaUltimaEm || e.respostaEm)) + "</strong>"
+        + (Number(e.respostas) > 1 ? " · " + this.esc(e.respostas) + " respostas" : "") + (e.respostaDe ? " · de " + this.esc(e.respostaDe) : "")
+        + "<br><span style=\"white-space:pre-wrap;\">" + this.esc(e.respostaTexto || "") + "</span>") : ""}
     </table>`;
   },
 

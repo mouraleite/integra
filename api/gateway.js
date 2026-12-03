@@ -9,6 +9,9 @@ const rotas = {
   "tag-aprovada-email": require("./_lib/tag-aprovada-email"),
   "reneg-liberacao-email": require("./_lib/reneg-liberacao-email"),
   "central-email-confirmacoes": require("./_lib/central-email-confirmacoes"),
+  // Rotina automática (cron a cada 30 min): lê confirmações e respostas dos clientes. Fora do ROTAS_COM_LOGIN:
+  // protegida pelo CRON_SECRET dentro da própria rota.
+  "central-email-respostas": require("./_lib/central-email-confirmacoes"),
   // Imagem de rastreio de abertura: pública (leitor de e-mail do cliente), protegida pela assinatura do id.
   "email-aberto": require("./_lib/email-aberto"),
   "sienge-builder-proxy": require("./_lib/sienge-builder-proxy"),
