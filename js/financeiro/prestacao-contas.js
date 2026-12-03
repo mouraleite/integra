@@ -936,6 +936,12 @@ const PrestacaoContasApp = {
     this.rastreio = null;
   },
 
+  ehReapropriacao(mov) {
+    const conta = String((mov && mov.accountNumber) || "").trim().toUpperCase();
+    const hist = String((mov && mov.bankMovementHistoricName) || "").toUpperCase();
+    return conta === "REAPROPFIN" || /REAPROP|ABATIMENTO\s+(DE\s+)?ADIANT/.test(hist);
+  },
+
   montarConferencia() {
     const vazio = { receitas: [], despesas: [], repasses: [] };
     const wanted = new Set((this.costCenterIds || []).map(String));
@@ -952,6 +958,9 @@ const PrestacaoContasApp = {
     (this.movements || []).forEach((mov, idx) => {
       const amount = Number(mov.bankMovementAmount) || 0;
       if (!amount) return;
+      // Reapropriação no abatimento de adiantamento (conta REAPROPFIN) não é caixa: o dinheiro saiu
+      // no adiantamento. Sem este filtro a mesma despesa entra duas vezes (adiantamento + plano da nota).
+      if (this.ehReapropriacao(mov)) return;
       const cats = Array.isArray(mov.financialCategories) ? mov.financialCategories : [];
       if (!cats.length) return;
       const entries = (fcApp && typeof fcApp.categoryShareEntries === "function")
