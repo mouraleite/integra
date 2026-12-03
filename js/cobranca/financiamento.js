@@ -5531,6 +5531,20 @@ window.mergeFinanciamentosProc = function(localRaw, cloudRaw) {
     const corte = Date.parse((p && p.reiniciadoEm) || 0) || 0;
     if (!corte) return p;
     const antes = (v) => { const t = Date.parse(v || 0) || 0; return !!t && t < corte; };
+    // 03/12/2026: cancelamento/descarte anterior ao reinício é do processo antigo — não pode voltar a tirar o
+    // processo novo da esteira (uma cópia antiga em outro navegador trazia status, closedAt e duplicata de volta).
+    const tDescarte = Math.max(Date.parse(p.descartadoEm || 0) || 0, Date.parse(p.closedAt || 0) || 0);
+    const cancelado = String(p.status || "").toLowerCase() === "cancelado" || p.descartadoComoDuplicata;
+    if (cancelado && tDescarte < corte) {
+      p.status = "";
+      p.closedAt = "";
+      p.descartadoComoDuplicata = false;
+      p.descartadoEm = "";
+      p.descartadoMotivo = "";
+      delete p.canceladoMotivo;
+    } else if (!cancelado && p.closedAt && antes(p.closedAt)) {
+      p.closedAt = "";
+    }
     ["done", "concluidas"].forEach((campo) => {
       if (!p[campo] || typeof p[campo] !== "object") return;
       const novo = {};
@@ -5551,8 +5565,8 @@ window.mergeFinanciamentosProc = function(localRaw, cloudRaw) {
   Object.keys(chaves).sort().forEach((k) => {
     const a = local[k];
     const b = cloud[k];
-    if (!a || typeof a !== "object") { if (b) out[k] = b; return; }
-    if (!b || typeof b !== "object") { out[k] = a; return; }
+    if (!a || typeof a !== "object") { if (b) out[k] = (b && typeof b === "object") ? limparAntesDoReinicio(Object.assign({}, b)) : b; return; }
+    if (!b || typeof b !== "object") { out[k] = limparAntesDoReinicio(Object.assign({}, a)); return; }
     // 03/12/2026: financiamento cancelado e reiniciado do zero (ex.: teste). Vale a "geração": a cópia com o reinício
     // mais novo ganha inteira e a de antes dele é descartada — mesmo que tenha sido mexida depois (antes só a data da
     // última alteração decidia, e etapas, notas e o status "cancelado" do teste voltavam para o processo novo).

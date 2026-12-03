@@ -744,7 +744,9 @@ const ParametrizacaoParceiroApp = {
   },
 
   /** Grupos DFC que não entram no rateio de parceria (nem os nós internos). */
-  PARCERIA_HIDDEN_DFC_ITEMS: [2, 6, 7, 8, 10, 11, 12],
+  // 03/12/2026: 02 IMPOSTOS passou a aparecer no rateio (e na prestação) para marcar se entra na parceria.
+  // Antes ficava escondido, mas as contas de imposto já entravam no cálculo pelo percentual padrão da obra.
+  PARCERIA_HIDDEN_DFC_ITEMS: [6, 7, 8, 10, 11, 12],
 
   dfcItemNumber(node) {
     const s = String((node && (node.code || node.codigo || node.name || node.nome)) || "").trim();

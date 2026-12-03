@@ -12147,6 +12147,30 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 #pc-popup .pc-busca-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 #pc-popup .pc-busca-linha .btn { height: 38px; }
 #pc-popup .pc-terc { grid-template-columns: minmax(0, 1fr) 220px; }
+/* Novo processo em 3 blocos numerados (Autor, Réu, Dados do processo), todos no mesmo cartão branco. */
+#pc-popup .pc-partes.is-stack { gap: 14px; }
+#pc-popup .pc-parte { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px 16px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
+#pc-popup .pc-sec { display: flex; align-items: baseline; gap: 10px; margin: 0 0 12px; }
+#pc-popup .pc-sec h4 { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 0.82rem; letter-spacing: 0.04em; text-transform: uppercase; color: #105436; }
+#pc-popup .pc-sec h4 span { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: #105436; color: #fff; font-size: 0.72rem; letter-spacing: 0; }
+#pc-popup .pc-sec small { color: #64748b; font-size: 0.75rem; font-weight: 500; }
+#pc-popup .pc-autor-linha { display: flex; align-items: center; gap: 16px; }
+#pc-popup .pc-autor-linha .pc-tipos { margin: 0; flex: none; }
+#pc-popup .pc-autor-linha.is-cliente { margin-bottom: 12px; }
+#pc-popup .pc-autor-slot { flex: 1; min-width: 0; }
+#pc-popup .pc-autor-slot .ml-emp-filter { width: 100%; max-width: none; }
+/* Pesquisa dentro do bloco: sem cartão dentro de cartão, com o Limpar no cabeçalho. */
+#pc-popup .pc-pesq { border: 0; box-shadow: none; background: transparent; margin: 0 0 8px; }
+#pc-popup .pc-pesq .crm-card-content { padding: 0; }
+#pc-popup .pc-pesq-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 8px 6px 12px; margin: 0 0 10px; }
+#pc-popup .pc-pesq-head h3 { font-size: 0.82rem; }
+#pc-popup .pc-pesq-head .pc-limpar { height: 30px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; }
+#pc-popup .pc-pesq-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#pc-popup .pc-form { border-top: 0; padding: 0; }
+@media (max-width: 860px) {
+  #pc-popup .pc-autor-linha { flex-direction: column; align-items: stretch; }
+  #pc-popup .pc-pesq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 860px) {
   .pc-partes { grid-template-columns: minmax(0, 1fr); }
   #pc-popup .pc-form, #pc-popup .pc-terc, #pc-popup .pc-busca-linha { grid-template-columns: minmax(0, 1fr); }
@@ -12741,6 +12765,14 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem-var-copiar.is-erro { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
 .cem2 #cem-corpo { min-height: 260px; }
 .cem2 .cem-previa { max-height: 420px; overflow: auto; }
+.cem2 .cem-previa.is-html { max-height: 680px; background: #e9efeb; }
+.cem-previa-html { display: block; width: 100%; min-height: 480px; border: 0; background: #e9efeb; }
+.cem2-formato { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; padding: 6px 8px; background: #f1f5f9; border-radius: 10px; }
+.cem2-formato-rot { font-size: 0.72rem; font-weight: 800; color: #105436; margin-right: 4px; white-space: nowrap; }
+.cem2-formato-nav { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.cem2-formato-nav[hidden] { display: none; }
+.cem2-formato-nav .btn { height: 32px; padding: 0 14px; font-size: 0.78rem; }
+.cem2-formato-nome { font-size: 0.78rem; font-weight: 700; color: #1c2e24; white-space: nowrap; }
 .cem2-sug-texto { max-height: 460px; }
 .cem2-cliente { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border: 1px dashed #c9e8d6; border-radius: 10px; background: #f8fcfa; flex-wrap: wrap; }
 .cem2-cliente label { font-size: 0.72rem; font-weight: 800; color: #105436; white-space: nowrap; }

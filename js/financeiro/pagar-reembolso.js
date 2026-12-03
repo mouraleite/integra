@@ -336,6 +336,11 @@ const PagarReembolsoApp = {
     }
     if (!sale && contratos.length === 1) sale = contratos[0];
     if (sale && !item.customerName) item.customerName = sale.customerName || "";
+    // 03/12/2026: título sem centro de custo no Sienge (custas gravadas com centro "0"): usa o do contrato de venda.
+    if (sale && !String(item.costCenterId || "").replace(/\D/g, "").replace(/^0+$/, "")) {
+      const doContrato = centroDe(sale);
+      if (doContrato && !/^0+$/.test(doContrato)) item.costCenterId = doContrato;
+    }
     const achada = this.extrairUnidade(sale, centro);
     if (achada && (achada.name || achada.id)) return achada;
     const CJ = window.CustasJudiciaisApp;
@@ -386,10 +391,15 @@ const PagarReembolsoApp = {
       const cc = item.costCenterId;
       const gravada = CJ && typeof CJ.limparUnidade === "function" ? CJ.limparUnidade(item.unitName, cc) : String(item.unitName || "").replace(/^carregando\b/i, "").trim();
       let nome = gravada;
+      const semCentro = !String(item.costCenterId || "").replace(/\D/g, "");
       if (!nome && CJ && typeof CJ.unidadeConhecida === "function") nome = CJ.unidadeConhecida(item.customerId, item.saleId, cc);
-      if (!nome) {
+      if (!nome || semCentro) {
         const remota = await this.unidadeRemota(item);
-        if (remota && remota.name) nome = remota.name;
+        if (!nome && remota && remota.name) nome = remota.name;
+      }
+      // Centro achado pelo contrato: grava, para o reembolso poder ser liberado.
+      if (semCentro && item.costCenterId && fc && item.id) {
+        try { await fc.gravar(item.id, { costCenterId: item.costCenterId }, { merge: true }); } catch (e) {}
       }
       const cliente = await this.nomeCliente(item);
       if (cliente) item.customerName = cliente;

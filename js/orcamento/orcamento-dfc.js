@@ -3085,9 +3085,8 @@ const OrcamentoDfcApp = {
     if ((id === "2" || id === "12") && !temV2) return;
     this.versao = id === "12" ? "12" : (id === "2" ? "2" : "1");
     this._versaoEscolhida = true;
-    this.selectedCcIds = [];
-    this.selectedPlanIds = [];
-    this.selectedGrupoIds = [];
+    // 03/12/2026: trocar de versão mantém os filtros de empreendimento, plano e grupo (antes zerava tudo).
+    // Não poda: se o centro não tiver valores na outra versão, a tabela mostra zerado em vez de voltar a "Todos".
     const lead = document.getElementById("orc-dfc-lead");
     if (lead) lead.textContent = this.textoLead();
     this.paintVersao();
@@ -3215,6 +3214,13 @@ const OrcamentoDfcApp = {
     const box = document.getElementById("orc-dfc-cc-box");
     if (!box || !window.MlEmpresaFilter) return;
     const items = this.empreendimentos();
+    // 03/12/2026: empreendimento marcado que não tem lançamento nesta versão continua na lista (e no filtro).
+    this._ccNomes = this._ccNomes || {};
+    items.forEach((c) => { this._ccNomes[String(c.id)] = c.name; });
+    const naLista = new Set(items.map((c) => String(c.id)));
+    this.selectedCcIds.forEach((id) => {
+      if (!naLista.has(String(id))) items.push({ id: String(id), name: this._ccNomes[String(id)] || String(id) });
+    });
     box.innerHTML = MlEmpresaFilter.html({
       id: "orc-dfc-cc",
       label: "Empreendimentos",

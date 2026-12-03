@@ -12,6 +12,8 @@ const https = require("https");
 const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
 const { dados, tabela } = require("../../lib/dados-servidor");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
+// Modelo visual (HTML) escolhido no template: o mesmo arquivo monta a prévia no navegador.
+const modelos = require("../../js/nucleo/central-email-modelos.js");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const MAX_ITENS = 8;
@@ -346,7 +348,7 @@ module.exports = async function handler(req, res) {
 
       const v = valores(Object.assign({}, it.ctx || {}, { titulo }), hora);
       const assunto = montarAssunto(t.assunto, v);
-      const html = montarHtml(t.corpo, v, it.parcelas);
+      const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v);
       const anexos = [];
       if (/\{\{extrato\}\}/.test(String(t.corpo || "") + String(t.assunto || ""))) {
         const pdf = await extratoPdf(customerId, titulo);
