@@ -7,6 +7,7 @@
 const OrionDashOrcamento = {
   ITENS: [
     { k: "resumo", t: "Resumo Geral", tela: "resumo", modo: "resumo" },
+    { k: "bruta", t: "Receita Bruta", tela: "analitico", conteudo: "receitas", visao: "bruta" },
     { k: "analitico1", t: "Analítico de Gastos I", tela: "analitico", conteudo: "despesas", visao: "cc" },
     { k: "realizado", t: "Realizado CP (detalhe)", tela: "analitico", conteudo: "despesas", visao: "pagamentos" },
     { k: "analitico2", t: "Analítico dos Gastos II", tela: "analitico", conteudo: "despesas", visao: "plano" },
@@ -36,7 +37,7 @@ const OrionDashOrcamento = {
     if (tela === "analitico" && window.OrionRecebGrupoApp && OrionRecebGrupoApp.ativo) return "recebimento";
     if (tela === "resumo") { const m = (window.OrionResumoApp && OrionResumoApp.modoDash) || "resumo"; return m === "geracao" ? "geracao" : m === "indicadores" ? "indicadores" : "resumo"; }
     const A = window.OrionAnaliticoApp || {};
-    const it = this.ITENS.find((x) => x.tela === "analitico" && x.conteudo === A.conteudo && x.visao === A.visao) || (A.conteudo === "lotes" ? this.ITENS.find((x) => x.k === "lotes") : null);
+    const it = this.ITENS.find((x) => x.tela === "analitico" && x.conteudo === A.conteudo && x.visao === A.visao) || (A.conteudo === "lotes" ? this.ITENS.find((x) => x.k === "lotes") : A.conteudo === "despesas" && A.visao === "dfc" ? this.ITENS.find((x) => x.k === "analitico1") : null);
     return it ? it.k : null;
   },
   ir(k) {

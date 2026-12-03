@@ -3,7 +3,7 @@
  *     Consolidado = só a parte da Moura Leite: valores × % de consolidação da empresa (cadastro de Empresas, o mesmo % do DFC
  *     gerencial) e centros de PARCERIA zerados (a parte do parceiro). Aplicado no filtro de empresas (OrionFiltros.filtrarEmpresas)
  *     das telas do Dashboard, então todos os quadros da aba mudam juntos. O Acompanhamento por Área já mostra Cheio e MLDU lado a lado.
- *  2) Tabela "Resultado por empresa" (orçado, realizado, diferença, %) nas abas; na Geração de Caixa, por empresa e por produto.
+ *  2) Tabela "Resultado por empresa" (orçado, realizado, diferença, %) nas abas (a Receita Bruta já abre por empresa); na Geração de Caixa, por empresa e por produto.
  *  3) Última atualização (quando a aba foi calculada) no topo.
  * Os números são os mesmos de cada aba; nada é gravado. */
 const OrionDashExtras = {
@@ -195,7 +195,7 @@ window.OrionDashExtras = OrionDashExtras;
     const orig = A.htmlResultado;
     A.htmlResultado = function () {
       const h = orig.apply(this, arguments);
-      if (this !== A || !this.dados || this.visao === "bi" || this.visao === "pagamentos") return h;
+      if (this !== A || !this.dados || this.visao === "bi" || this.visao === "pagamentos" || this.visao === "bruta") return h;
       try {
         const C = this.C(), F2 = window.OrionFiltros, d = this.dados;
         const ms = F2.mesesAtivos(this, d.ate);
