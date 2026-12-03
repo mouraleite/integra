@@ -135,7 +135,7 @@ const OrionDashOrcamento = {
         const r = await orig.apply(this, arguments);
         if (this !== app) return r;
         if (tela === "analitico" && this.dados) (this._porTipo = this._porTipo || {})[this.tipoAtual()] = { chave: OrionDashOrcamento.chaveFiltros(this), dados: this.dados };
-        if (!OrionDashOrcamento._pre && !this.erro && this.dados) setTimeout(() => OrionDashOrcamento.preCarregar(this), 0);
+        if (!OrionDashOrcamento._pre && !this.erro && (this.dados || this.resultado)) setTimeout(() => OrionDashOrcamento.preCarregar(this), 0);
         return r;
       };
       app._dashCalc = true;
