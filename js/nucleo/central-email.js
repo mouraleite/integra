@@ -660,6 +660,11 @@ const CentralEmailApp = {
     else if (e.entregaEm) { entrega.rot = e.entregaTipo === "retransmitido" ? "No servidor" : "Entregue"; entrega.qdo = curta(e.entregaEm); }
     if (e.leituraConfirmadaEm) { leitura.rot = "Confirmada"; leitura.qdo = curta(e.leituraConfirmadaEm); }
     else if (e.naoLidaEm) { leitura.rot = "Excluído sem ler"; leitura.qdo = curta(e.naoLidaEm); }
+    else if (e.primeiraAbertura) {
+      // Sem recibo do Outlook (o cliente recusou ou o leitor não envia), mas a imagem do e-mail foi carregada: foi lido.
+      leitura = { cls: "ok", txt: "Lido (abertura) " + this.dataHora(e.primeiraAbertura), rot: "Lido", qdo: curta(e.primeiraAbertura),
+        dica: "Lido: o e-mail foi aberto (imagem de rastreio). O recibo de leitura do Outlook não veio: ele só chega quando o cliente aceita enviar." };
+    }
     if (e.primeiraAbertura) { abertura.rot = "Aberto" + (Number(e.aberturas) > 1 ? " " + e.aberturas + "×" : ""); abertura.qdo = curta(e.primeiraAbertura); }
     return { envio, entrega, leitura, abertura };
   },
@@ -689,7 +694,7 @@ const CentralEmailApp = {
       switch (a.situacao) {
         case "erro": return e.status !== "enviado";
         case "nao_entregue": return !!e.naoEntregueEm;
-        case "lido": return !!e.leituraConfirmadaEm;
+        case "lido": return !!(e.leituraConfirmadaEm || e.primeiraAbertura);
         case "aberto": return !!e.primeiraAbertura;
         case "sem_abertura": return e.status === "enviado" && !e.primeiraAbertura && !e.leituraConfirmadaEm;
         default: return true;
@@ -721,7 +726,7 @@ const CentralEmailApp = {
     const etq = (x) => `<span class="cem-env cem-env2 ${x.cls}" title="${this.esc(x.txt + (x.dica ? " · " + x.dica : ""))}"><b>${this.esc(x.rot || x.txt)}</b>${x.qdo ? `<small>${this.esc(x.qdo)}</small>` : ""}</span>`;
     const nomeTemplate = (e) => e.templateNome || ((this.achar(e.templateId) || {}).nome) || e.templateId || "—";
     const opcoesTemplate = this.state.templates.map((t) => `<option value="${this.esc(t.id)}"${a.template === t.id ? " selected" : ""}>${this.esc(t.nome)}</option>`).join("");
-    const sit = [["", "Todas as situações"], ["lido", "Leitura confirmada"], ["aberto", "Abertos"], ["sem_abertura", "Sem abertura nem leitura"], ["nao_entregue", "Não entregues"], ["erro", "Erro no envio"]]
+    const sit = [["", "Todas as situações"], ["lido", "Lidos (recibo ou abertura)"], ["aberto", "Abertos"], ["sem_abertura", "Sem abertura nem leitura"], ["nao_entregue", "Não entregues"], ["erro", "Erro no envio"]]
       .map(([v, r]) => `<option value="${v}"${a.situacao === v ? " selected" : ""}>${r}</option>`).join("");
     const linhas = lista.map((e) => {
       const s = this.etapasEnvio(e);
@@ -753,7 +758,7 @@ const CentralEmailApp = {
       <p class="cem-ac-info">${a.carregando ? "Carregando…" : `${lista.length} de ${total} envio(s) no período.`} Entrega e leitura chegam por e-mail na caixa de envio e dependem do servidor e do leitor do cliente; a abertura vem da imagem de rastreio e não aparece se o cliente bloquear imagens.${a.msg ? ` <strong>${this.esc(a.msg)}</strong>` : ""}</p>
       <div class="cc-scroll cem-ac-scroll"><table class="cc-table cem-tabela cem-tabela-ac">
         <colgroup><col style="width:104px"><col style="width:19%"><col style="width:64px"><col style="width:13%"><col><col style="width:108px"><col style="width:108px"><col style="width:120px"><col style="width:108px"><col style="width:70px"></colgroup>
-        <thead><tr><th>Envio</th><th>Cliente</th><th class="is-center">Título</th><th>Template</th><th>Para</th><th>Situação</th><th>Entrega</th><th>Leitura (Outlook)</th><th>Abertura</th><th class="is-right">Ações</th></tr></thead>
+        <thead><tr><th>Envio</th><th>Cliente</th><th class="is-center">Título</th><th>Template</th><th>Para</th><th>Situação</th><th>Entrega</th><th title="Confirmada = recibo de leitura do Outlook; Lido = o e-mail foi aberto (imagem de rastreio)">Leitura</th><th>Abertura</th><th class="is-right">Ações</th></tr></thead>
         <tbody>${linhas || `<tr><td colspan="10" style="text-align:center;padding:30px;white-space:normal;">${a.carregando ? "Carregando…" : "Nenhum e-mail encontrado com esses filtros."}</td></tr>`}</tbody>
       </table></div>`;
   },
