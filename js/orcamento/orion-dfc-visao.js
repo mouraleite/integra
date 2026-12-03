@@ -151,7 +151,7 @@
           let real = { alocacoes: [], movimentos: 0 }, realN1 = { alocacoes: [], movimentos: 0 };
           if (empresas.length) {
             const ate = this.ateMes(this.ano);
-            if (ate >= 1) { this.passo = `Lendo o realizado de ${this.ano} (${empresas.length} empresa(s))…`; this.render(); real = typeof R.buscarRapido === "function" ? await R.buscarRapido(Number(this.ano), ate, empresas) : await R.buscar(Number(this.ano), ate, empresas); }
+            if (ate >= 1) { this.passo = `Lendo o realizado de ${this.ano} (${empresas.length} empresa(s))…`; this.render(); real = typeof R.buscarRapido === "function" ? await R.buscarRapido(Number(this.ano), ate, empresas, false, { guardarMes: true }) : await R.buscar(Number(this.ano), ate, empresas); }
             this.passo = `Lendo o realizado de ${Number(this.ano) - 1}…`; this.render();
             realN1 = typeof R.buscarResumoEmpresas === "function" ? await R.buscarResumoEmpresas(Number(this.ano) - 1, empresas) : await R.buscar(Number(this.ano) - 1, 12, empresas); // ano anterior: resumo gravado
           }
@@ -368,8 +368,17 @@
         if (this.carregando) return `<div style="text-align:center;padding:40px;color:#64748b;"><div class="spinner" style="margin:0 auto 15px;"></div><p>${this.esc(this.passo || "Calculando…")}</p></div>`;
         if (!this.calc) return `<div class="odv-card" style="text-align:center;color:#6b8474;padding:30px">Escolha o ano e o departamento e clique em <b>Calcular</b>. O realizado é lido do Sienge na hora (este ano e o anterior) e pode levar alguns minutos.</div>`;
         if (!this.grupos().gs.length) return `<div class="odv-card" style="color:#92400e">A Visão DFC do Integra ainda não carregou (Configurações gerais › Plano Financeiro e Visões). Recarregue a página e tente de novo.</div>`;
-        return conteudo();
-      }
+        return this.linhaVivo() + conteudo();
+      },
+      /** Quando o mês corrente foi lido do Sienge e o botão para ler de novo (03/12/2026). */
+      linhaVivo() {
+        const r = this.calc && this.calc.real;
+        if (!r || !r.vivoEm || !(r.ate >= r.vivoDe)) return "";
+        const d = new Date(r.vivoEm), hora = isNaN(d) ? "" : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+        return `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:0.75rem;color:#64748b;margin:0 0 10px">Mês corrente (${MES[r.vivoDe - 1]}) lido do Sienge em ${this.esc(hora)}; os meses fechados vêm guardados no Integra.
+          <button type="button" class="btn btn-secondary" style="height:32px;padding:0 12px;font-size:0.75rem" ${this.carregando ? "disabled" : ""} onclick="${N}.atualizarMes()">Atualizar mês corrente</button></div>`;
+      },
+      atualizarMes() { const R = this.R(); if (R && typeof R.atualizarMesCorrente === "function") R.atualizarMesCorrente(); this.calcular(); }
     };
   }
 
