@@ -44,8 +44,58 @@ const CentralEmailApp = {
       na janela de pagamentos recentes). Fora dela a Fila mostra "Sem Pagto"; aqui sai "sem pagamento recente". */
   ultimoPagamentoDe(client) {
     const d = typeof window.clientLastPaymentDays === "function" ? window.clientLastPaymentDays(client) : Infinity;
-    if (!Number.isFinite(d) || d < 0) return "sem pagamento recente";
-    return this.dataMais(-Math.round(d));
+    if (Number.isFinite(d) && d >= 0) return this.dataMais(-Math.round(d));
+    // 03/12/2026: a Fila só olha os últimos 30 dias. Fora disso vale a data buscada nas parcelas do título no Sienge.
+    const doTitulo = client && this._ultPag && this._ultPag[String(client.saleId || "").replace(/\D/g, "")];
+    return doTitulo || "sem pagamento recente";
+  },
+
+  /** Último pagamento de verdade (qualquer data) para quem não pagou nos últimos 30 dias: lê as parcelas do título
+      no Sienge e pega a data mais recente de recebimento (distrato e cancelamento não contam). Guarda por título. */
+  async garantirUltimoPagamento(clientes) {
+    const api = window.SiengeApiService;
+    if (!api || typeof api.getBillInstallments !== "function") return;
+    this._ultPag = this._ultPag || {};
+    const faltam = [];
+    const vistos = {};
+    (clientes || []).forEach((c) => {
+      const id = String((c && c.saleId) || "").replace(/\D/g, "");
+      if (!id || vistos[id] || this._ultPag[id]) return;
+      const d = typeof window.clientLastPaymentDays === "function" ? window.clientLastPaymentDays(c) : Infinity;
+      if (Number.isFinite(d) && d >= 0) return;
+      vistos[id] = true;
+      faltam.push(id);
+    });
+    const conta = (r) => {
+      if (!r) return false;
+      const op = String(r.operationTypeId != null ? r.operationTypeId : (r.typeId != null ? r.typeId : ""));
+      const nome = String(r.operationTypeName || r.operationName || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+      if (nome.indexOf("DISTRAT") >= 0 || nome.indexOf("CANCEL") >= 0) return false;
+      return op === "2" || (!op && nome.indexOf("RECEB") >= 0);
+    };
+    let i = 0;
+    const trabalhar = async () => {
+      while (i < faltam.length) {
+        const id = faltam[i++];
+        try {
+          const parcelas = await api.getBillInstallments(id);
+          let ultima = "";
+          (Array.isArray(parcelas) ? parcelas : []).forEach((p) => {
+            const recibos = [].concat((p && p.receipts) || []);
+            ((p && p.receiptsCategories) || []).forEach((cat) => (cat.receipts || []).forEach((r) => recibos.push(r)));
+            recibos.forEach((r) => {
+              if (!conta(r)) return;
+              const dt = String(r.paymentDate || r.receiptDate || "").slice(0, 10);
+              if (/^\d{4}-\d{2}-\d{2}$/.test(dt) && dt > ultima) ultima = dt;
+            });
+          });
+          this._ultPag[id] = ultima ? ultima.split("-").reverse().join("/") : "nenhum pagamento registrado";
+        } catch (e) {
+          // Sienge fora: fica o texto de antes ("sem pagamento recente") e tenta de novo na próxima vez.
+        }
+      }
+    };
+    await Promise.all([trabalhar(), trabalhar(), trabalhar(), trabalhar()]);
   },
 
   esc(v) {
@@ -1092,6 +1142,12 @@ const CentralEmailApp = {
     let idx = anterior ? lista.findIndex((c) => c.customerId === anterior.customerId && String(c.saleId) === String(anterior.saleId)) : -1;
     if (idx < 0 && lista.length) idx = 0;
     this.previa.indice = idx;
+    const escolhido = lista[idx];
+    if (escolhido) {
+      this.garantirUltimoPagamento([escolhido]).then(() => {
+        if (this.clientePrevia() === escolhido && document.getElementById("cem-cli-previa")) this.repintarPrevia();
+      });
+    }
     const semFila = !(window.rawClientList || []).length;
     // Sem a Fila montada nesta sessão, a Central monta sozinha (não precisa abrir a tela da Fila).
     if (semFila) this.carregarFilaParaPrevia();
@@ -1137,6 +1193,13 @@ const CentralEmailApp = {
   escolherClientePrevia(valor) {
     const i = Number(valor);
     this.previa.indice = Number.isFinite(i) && i >= 0 && i < this.previa.lista.length ? i : -1;
+    this.repintarPrevia();
+    // Último pagamento fora dos 30 dias da Fila: busca no Sienge e repinta quando chegar.
+    const c = this.clientePrevia();
+    if (c) this.garantirUltimoPagamento([c]).then(() => { if (this.clientePrevia() === c) this.repintarPrevia(); });
+  },
+
+  repintarPrevia() {
     this.pintarBotaoExtrato();
     if (this.ia.aba === "sugestoes") this.iaPintar();
     else this.atualizarPreview();
@@ -1595,11 +1658,12 @@ const CentralEmailApp = {
       + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato em PDF anexado no envio</span>` : ""));
   },
 
-  verCliente(id, indice) {
+  async verCliente(id, indice) {
     const t = this.achar(id);
     if (!t) return;
     const c = this.clientesDoTemplate(t)[indice];
     if (!c) return;
+    try { await this.garantirUltimoPagamento([c]); } catch (e) {}
     const ctx = this.contextoCliente(c);
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), ctx));
     const dest = this.destinatarios(t, c);
@@ -1682,15 +1746,22 @@ const CentralEmailApp = {
       if (!ligados.length) return;
       const feitos = await this.lerEnviosDoDia();
       const itens = [];
+      const pares = [];
       ligados.forEach((t) => {
         this.clientesDoTemplate(t).forEach((c) => {
           if (!c || !c.customerId || !c.saleId) return;
           const v = feitos[t.id + "|" + String(c.customerId) + "|" + String(c.saleId)];
           if (v && v.status === "enviado") return;
-          const ctx = this.contextoCliente(c);
-          delete ctx.titulo;
-          itens.push({ templateId: t.id, customerId: String(c.customerId), titulo: String(c.saleId), ctx, parcelas: this.parcelasDe(c) });
+          pares.push([t, c]);
         });
+      });
+      // {{ultimo_pagamento}} com a data real também para quem pagou há mais de 30 dias (só templates que usam a variável).
+      const usaUltPag = (t) => /\{\{ultimo_pagamento\}\}/.test(String(t.corpo || "") + String(t.assunto || ""));
+      try { await this.garantirUltimoPagamento(pares.filter((p) => usaUltPag(p[0])).map((p) => p[1])); } catch (e) {}
+      pares.forEach(([t, c]) => {
+        const ctx = this.contextoCliente(c);
+        delete ctx.titulo;
+        itens.push({ templateId: t.id, customerId: String(c.customerId), titulo: String(c.saleId), ctx, parcelas: this.parcelasDe(c) });
       });
       try { localStorage.setItem(chave, String(Date.now())); } catch (e) {}
       let mudouTag = false;
