@@ -45,7 +45,8 @@
     },
 
     carregar(orig) {
-      if (!this._p) this._p = this._ler(orig).catch((e) => { console.warn("Orçamento do Integra:", e); this._p = null; return []; });
+      // resultado vazio não fica guardado: o arquivo embutido (grupo "orcamento", carregado sob demanda) pode chegar depois
+      if (!this._p) this._p = this._ler(orig).then((c) => { if (!c.length) this._p = null; return c; }, (e) => { console.warn("Orçamento do Integra:", e); this._p = null; return []; });
       return this._p;
     },
     async _ler(orig) {
@@ -89,6 +90,12 @@
       this.blocos = blocos;
       this.fontes = versoes.map(([n, p]) => ({ versao: n, arquivo: p.fileName, gravado_em: p.savedAt, embutido: !!p.embutido }));
       return cabs;
+    },
+
+    /** Aviso quando a base do banco não pôde ser lida (perfil sem a permissão Orçamento › Novo orçamento) e entrou o arquivo embutido. */
+    avisoHtml() {
+      if (!this.fontes.length || !this.fontes.every((f) => f.embutido)) return "";
+      return `<div style="font-size:0.78rem;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;margin-bottom:10px">O orçamento 2027 do Integra gravado no banco não foi lido: o seu perfil não tem a permissão <b>Orçamento › Novo orçamento</b> (acessar ou visualizar). Esta tela está usando o arquivo que vem junto com o sistema (${this.fontes.map((f) => "V" + f.versao).join(", ")}), que pode estar desatualizado em relação à versão vigente. Peça ao administrador para liberar essa permissão no seu perfil.</div>`;
     },
 
     /* ---------- ligação com o Firebase ---------- */

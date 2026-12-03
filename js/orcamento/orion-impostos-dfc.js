@@ -91,5 +91,6 @@
     const root = this.root();
     if (!root || !this.calc || this.carregando || !this.grupos().gs.length) return;
     try { root.insertAdjacentHTML("beforeend", this.htmlImpostosDfc(this.montar())); } catch (e) { console.warn("[Impostos DFC]", e); }
+    try { const av = window.OrionBaseIntegra && OrionBaseIntegra.avisoHtml ? OrionBaseIntegra.avisoHtml() : ""; if (av) root.insertAdjacentHTML("afterbegin", av); } catch (e) { /* sem aviso */ }
   };
 })();

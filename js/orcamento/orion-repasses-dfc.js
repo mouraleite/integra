@@ -17,6 +17,13 @@
     cartoesRepasse() {
       const R = typeof OrcamentoRepassesApp !== "undefined" ? OrcamentoRepassesApp : window.OrcamentoRepassesApp;
       if (!R || typeof R.calcular !== "function") return null;
+      const PP = window.ParametrizacaoParceiroApp;
+      if (PP && (!Array.isArray(PP.items) || !PP.items.length) && typeof PP.loadItems === "function" && !this._ppLendo) {
+        // a Parametrização de Parceiro só carrega quando a tela dela abre: lê aqui e redesenha
+        this._ppLendo = true;
+        Promise.resolve().then(() => PP.loadItems()).catch(() => null).then(() => { if (PP.items && PP.items.length) this.render(); });
+        return null;
+      }
       const chave = (typeof OrcEst !== "undefined" && OrcEst.marcaLinhas ? OrcEst.marcaLinhas() : "") + "|" + ((window.ParametrizacaoParceiroApp && ParametrizacaoParceiroApp.items) || []).length;
       if (this._repMemo && this._repMemo.chave === chave) return this._repMemo.cards;
       const antes = R.selectedCompanyIds;
