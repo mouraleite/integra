@@ -5133,48 +5133,52 @@ const FinanciamentoApp = {
         </button>
       </div>
       <section class="fin-visao-geral" aria-label="Resumo do financiamento">
-        <!-- 03/12/2026: cliente (iniciais, nome e contatos) e, numa faixa, os dados do contrato; nada se repete abaixo. -->
-        <div class="fin-visao-identificacao">
-          <div class="fin-visao-cliente">
-            <span class="fin-visao-avatar" aria-hidden="true">${this.esc(String(clienteNome).trim().split(/\s+/).filter(Boolean).slice(0, 1).concat(String(clienteNome).trim().split(/\s+/).filter(Boolean).slice(-1)).map((w) => w.charAt(0)).join("").toUpperCase().slice(0, 2) || "?")}</span>
-            <div style="min-width:0;">
-              <h2>${this.esc(clienteNome)}</h2>
-              <div class="fin-visao-contatos">${(() => {
-                const ct = this.contatoCliente(customer);
-                return [ct.doc, ct.phone, ct.email].filter(Boolean).map((x) => `<span>${this.esc(x)}</span>`).join("") || "<span>Contatos do cliente não carregados</span>";
-              })()}</div>
+        <!-- 03/12/2026: um cartão só, em três colunas — cliente, contrato e valores (nada se repete abaixo). -->
+        <div class="fin-cab">
+          <div class="fin-cab-col fin-cab-cliente">
+            <div class="fin-cab-quem">
+              <span class="fin-visao-avatar" aria-hidden="true">${this.esc(String(clienteNome).trim().split(/\s+/).filter(Boolean).slice(0, 1).concat(String(clienteNome).trim().split(/\s+/).filter(Boolean).slice(-1)).map((w) => w.charAt(0)).join("").toUpperCase().slice(0, 2) || "?")}</span>
+              <div style="min-width:0;">
+                <h2>${this.esc(clienteNome)}</h2>
+                <span class="fin-visao-status ${this.isProcessoConcluido(proc) ? "is-concluido" : "is-andamento"}">${this.isProcessoConcluido(proc) ? "Concluído" : "Em andamento"}</span>
+              </div>
+            </div>
+            <ul class="fin-cab-contatos">${(() => {
+              const ct = this.contatoCliente(customer);
+              const item = (icone, valor) => `<li><i data-lucide="${icone}"></i><span>${this.esc(valor)}</span></li>`;
+              return (ct.doc ? item("id-card", ct.doc) : "") + (ct.phone ? item("phone", ct.phone) : "") + (ct.email ? item("mail", ct.email) : "")
+                || `<li><span>Contatos do cliente não carregados</span></li>`;
+            })()}
+              <li><i data-lucide="user-check"></i><span>Responsável: <b>${this.esc(responsavel)}</b></span></li>
+            </ul>
+          </div>
+          <div class="fin-cab-col fin-cab-contrato">
+            <div class="fin-cab-titulo">Contrato</div>
+            <dl>
+              <div><dt>Título</dt><dd>${this.esc(proc.titulo || "—")}</dd></div>
+              <div><dt>Contrato</dt><dd>${this.esc(proc.contractNumber || "—")}</dd></div>
+              <div class="is-largo"><dt>Empreendimento</dt><dd title="${this.esc(obra.empreendimento)}">${this.esc(obra.empreendimento)}</dd></div>
+              <div><dt>Unidade</dt><dd>${this.esc(unidade)}</dd></div>
+              <div><dt>Metragem</dt><dd title="${this.esc(metragemTitulo)}">${this.esc(metragemTexto)}</dd></div>
+              <div class="is-largo"><dt>Empresa</dt><dd title="${this.esc(obra.empresa)}">${this.esc(obra.empresa)}</dd></div>
+            </dl>
+          </div>
+          <div class="fin-cab-col fin-cab-valores">
+            <div class="fin-cab-titulo">Valores</div>
+            <div class="fin-cab-valor">
+              <div><span>Saldo de quitação</span><small>${saldo != null ? "Consultado no Sienge" : this.esc(proc.saldoQuitacaoErro || "Valor presente do título")}</small></div>
+              <strong>${saldo == null ? (proc.saldoQuitacaoCarregando ? "Consultando…" : "—") : this.esc(this.fmtMoney(saldo))}</strong>
+            </div>
+            ${proc.saldoQuitacaoErro ? '<button type="button" class="btn btn-outline btn-sm" onclick="FinanciamentoApp.atualizarSaldoQuitacao()">Tentar novamente</button>' : ""}
+            <div class="fin-cab-valor">
+              <div><span>Valor comercial</span><small>${this.esc(detalheValorComercial)}</small></div>
+              <strong>${valorComercial == null ? "—" : this.esc(this.fmtMoney(valorComercial))}</strong>
+            </div>
+            <div class="fin-cab-valor">
+              <div><span>Crédito liberado pela CAIXA</span><small>${credito != null ? "Identificado na Carta SIOPI" : this.esc(proc.valorLiberadoCaixaErro || "Será preenchido ao anexar a Carta SIOPI")}</small></div>
+              <strong class="${credito == null ? "is-aguardando" : ""}">${credito == null ? "Aguardando" : this.esc(this.fmtMoney(credito))}</strong>
             </div>
           </div>
-          <div class="fin-visao-lado">
-            <span class="fin-visao-status ${this.isProcessoConcluido(proc) ? "is-concluido" : "is-andamento"}">${this.isProcessoConcluido(proc) ? "Concluído" : "Em andamento"}</span>
-            <small>Responsável: <b>${this.esc(responsavel)}</b></small>
-          </div>
-        </div>
-        <div class="fin-visao-faixa">
-          <div><small>Título</small><b>${this.esc(proc.titulo || "—")}</b></div>
-          <div><small>Contrato</small><b>${this.esc(proc.contractNumber || "—")}</b></div>
-          <div class="is-largo" title="${this.esc(obra.empreendimento)}"><small>Empreendimento</small><b>${this.esc(obra.empreendimento)}</b></div>
-          <div><small>Unidade</small><b>${this.esc(unidade)}</b></div>
-          <div title="${this.esc(metragemTitulo)}"><small>Metragem</small><b>${this.esc(metragemTexto)}</b></div>
-          <div class="is-largo" title="${this.esc(obra.empresa)}"><small>Empresa</small><b>${this.esc(obra.empresa)}</b></div>
-        </div>
-        <div class="fin-visao-valores">
-          <article class="fin-visao-kpi">
-            <span>Saldo de quitação</span>
-            <strong>${saldo == null ? (proc.saldoQuitacaoCarregando ? "Consultando…" : "—") : this.esc(this.fmtMoney(saldo))}</strong>
-            <small>${saldo != null ? "Consultado no Sienge" : this.esc(proc.saldoQuitacaoErro || "Valor presente do título")}</small>
-            ${proc.saldoQuitacaoErro ? '<button type="button" class="btn btn-outline btn-sm" onclick="FinanciamentoApp.atualizarSaldoQuitacao()">Tentar novamente</button>' : ""}
-          </article>
-          <article class="fin-visao-kpi">
-            <span>Valor comercial</span>
-            <strong>${valorComercial == null ? "—" : this.esc(this.fmtMoney(valorComercial))}</strong>
-            <small>${this.esc(detalheValorComercial)}</small>
-          </article>
-          <article class="fin-visao-kpi">
-            <span>Crédito liberado pela CAIXA</span>
-            <strong>${credito == null ? "Aguardando Carta SIOPI" : this.esc(this.fmtMoney(credito))}</strong>
-            <small>${credito != null ? "Identificado na Carta SIOPI" : this.esc(proc.valorLiberadoCaixaErro || "Será preenchido ao anexar a Carta SIOPI")}</small>
-          </article>
         </div>
         <div class="fin-visao-fluxo">
           <div class="fin-visao-fluxo-titulo"><strong>Progresso das etapas</strong><span>${concluidas} de ${folhas.length} concluídas · atual: <b>${this.esc(etapaAtual)}</b></span></div>
@@ -5200,6 +5204,29 @@ const FinanciamentoApp = {
             #financiamento-root .fin-visao-status.is-andamento { background: #fef3c7; color: #92400e; }
             #financiamento-root .fin-visao-status.is-concluido { background: #dcfce7; color: #166534; }
             #financiamento-root .fin-visao-valores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+            #financiamento-root .fin-cab { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr) minmax(0, 1fr); background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; margin-bottom: 12px; overflow: hidden; }
+            #financiamento-root .fin-cab-col { padding: 16px 18px; min-width: 0; }
+            #financiamento-root .fin-cab-col + .fin-cab-col { border-left: 1px solid #eef2f7; }
+            #financiamento-root .fin-cab-quem { display: flex; align-items: center; gap: 12px; }
+            #financiamento-root .fin-cab-quem h2 { margin: 0 0 4px; color: #0f172a; font-size: 1.08rem; line-height: 1.2; }
+            #financiamento-root .fin-cab-contatos { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+            #financiamento-root .fin-cab-contatos li { display: flex; align-items: center; gap: 8px; color: #334155; font-size: 0.82rem; min-width: 0; }
+            #financiamento-root .fin-cab-contatos li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            #financiamento-root .fin-cab-contatos svg { width: 15px; height: 15px; color: #105436; flex: 0 0 15px; }
+            #financiamento-root .fin-cab-titulo { font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: #105436; margin-bottom: 10px; }
+            #financiamento-root .fin-cab-contrato dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+            #financiamento-root .fin-cab-contrato dl > div.is-largo { grid-column: 1 / -1; }
+            #financiamento-root .fin-cab-contrato dt { color: #94a3b8; font-size: 0.64rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+            #financiamento-root .fin-cab-contrato dd { margin: 1px 0 0; color: #1c2e24; font-size: 0.86rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            #financiamento-root .fin-cab-valores { background: #f8fbf9; display: flex; flex-direction: column; gap: 4px; }
+            #financiamento-root .fin-cab-valor { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px dashed #dbe5df; }
+            #financiamento-root .fin-cab-valor:last-child { border-bottom: 0; }
+            #financiamento-root .fin-cab-valor span { display: block; color: #334155; font-size: 0.8rem; font-weight: 700; }
+            #financiamento-root .fin-cab-valor small { display: block; color: #94a3b8; font-size: 0.68rem; line-height: 1.3; margin-top: 1px; }
+            #financiamento-root .fin-cab-valor strong { color: #105436; font-size: 1.02rem; white-space: nowrap; }
+            #financiamento-root .fin-cab-valor strong.is-aguardando { color: #b45309; font-size: 0.84rem; background: #fffbeb; border: 1px solid #fde68a; border-radius: 999px; padding: 2px 10px; }
+            @media (max-width: 1100px) { #financiamento-root .fin-cab { grid-template-columns: 1fr 1fr; } #financiamento-root .fin-cab-valores { grid-column: 1 / -1; border-left: 0 !important; border-top: 1px solid #eef2f7; } }
+            @media (max-width: 700px) { #financiamento-root .fin-cab { grid-template-columns: 1fr; } #financiamento-root .fin-cab-col + .fin-cab-col { border-left: 0; border-top: 1px solid #eef2f7; } }
             #financiamento-root .fin-visao-cliente { display: flex; align-items: center; gap: 12px; min-width: 0; }
             #financiamento-root .fin-visao-avatar { flex: 0 0 46px; height: 46px; border-radius: 50%; background: #105436; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 1rem; box-shadow: 0 0 0 3px #e7f6ee; }
             #financiamento-root .fin-visao-contatos { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 3px; }
