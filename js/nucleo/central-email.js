@@ -2131,6 +2131,7 @@ const CentralEmailApp = {
     if (!ok) return;
     this._forcando = true;
     const cont = { enviado: 0, ja: 0, erro: 0, erros: [] };
+    this.progresso("abrir", { titulo: "Enviando os e-mails de \"" + t.nome + "\"", total: pares.length, sub: "Preparando os dados dos clientes…" });
     try {
       const usaUltPag = /\{\{ultimo_pagamento\}\}/.test(String(t.corpo || "") + String(t.assunto || ""));
       if (usaUltPag) { try { await this.garantirUltimoPagamento(pares.map((p) => p[1])); } catch (e) {} }
@@ -2145,7 +2146,7 @@ const CentralEmailApp = {
       if (token) headers["X-Integra-Token"] = token;
       let mudouTag = false;
       for (let i = 0; i < itens.length; i += 8) {
-        if (typeof window.showToast === "function") window.showToast("Enviando " + Math.min(i + 8, itens.length) + " de " + itens.length + "…", "info");
+        this.progresso("atualizar", { feitos: i, total: itens.length, sub: "Enviando " + Math.min(i + 8, itens.length) + " de " + itens.length + "… não feche esta tela.", cont });
         try {
           const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + 8), forcar: true, reenviar: !!soCliente }) });
           const body = await res.json().catch(() => null);
@@ -2168,19 +2169,52 @@ const CentralEmailApp = {
           cont.erro += itens.slice(i, i + 8).length;
           cont.erros.push((e && e.message) || String(e));
         }
+        this.progresso("atualizar", { feitos: Math.min(i + 8, itens.length), total: itens.length, cont });
       }
+      this.progresso("atualizar", { feitos: itens.length, total: itens.length, sub: "Atualizando o acompanhamento…", cont });
       await this.lerEnviosDoDia();
       if (mudouTag && typeof loadDashboardData === "function" && window.AppState && AppState.defaultersLoaded && !window._isDefaultersLoading) {
         try { loadDashboardData(false); } catch (e) {}
       }
     } finally {
       this._forcando = false;
+      this.progresso("fechar");
     }
     const unicos = cont.erros.filter((e, i, a) => e && a.indexOf(e) === i).slice(0, 3);
     avisar("Envio forçado de \"" + t.nome + "\": " + cont.enviado + " enviado(s)"
       + (cont.ja ? ", " + cont.ja + " já tinham recebido" : "") + (cont.erro ? ", " + cont.erro + " com erro" : "") + "."
       + (unicos.length ? "\n\nErros: " + unicos.join(" | ") : "") + "\n\nO acompanhamento mostra cada envio.");
     if (document.getElementById("central-email-root")) this.render();
+  },
+
+  /** Barra fixa de progresso do envio forçado: círculo girando, "X de N" e a barra enchendo.
+      acao: "abrir" { titulo, total, sub } · "atualizar" { feitos, total, sub, cont } · "fechar". */
+  progresso(acao, o) {
+    let el = document.getElementById("cem-prog");
+    if (acao === "fechar") { if (el) el.remove(); return; }
+    o = o || {};
+    if (acao === "abrir" || !el) {
+      if (el) el.remove();
+      el = document.createElement("div");
+      el.id = "cem-prog";
+      el.className = "cem-prog";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      el.innerHTML = `<div class="cem-prog-topo"><span class="cem-prog-roda" aria-hidden="true"></span>`
+        + `<div class="cem-prog-txt"><strong>${this.esc(o.titulo || "Enviando os e-mails")}</strong><small id="cem-prog-sub"></small></div>`
+        + `<span class="cem-prog-num" id="cem-prog-num"></span></div><div class="cem-prog-barra"><span id="cem-prog-barra"></span></div>`;
+      document.body.appendChild(el);
+    }
+    const total = Math.max(0, Number(o.total) || 0);
+    const feitos = Math.min(total, Math.max(0, Number(o.feitos) || 0));
+    const num = document.getElementById("cem-prog-num");
+    if (num) num.textContent = total ? feitos + " de " + total : "";
+    const barra = document.getElementById("cem-prog-barra");
+    if (barra) barra.style.width = (total ? Math.round((feitos / total) * 100) : 0) + "%";
+    const c = o.cont;
+    const sub = o.sub || (c ? c.enviado + " enviado(s)" + (c.ja ? " · " + c.ja + " já tinham recebido" : "") + (c.erro ? " · " + c.erro + " com erro" : "") : "");
+    const subEl = document.getElementById("cem-prog-sub");
+    if (subEl && sub) subEl.textContent = sub;
   },
 
   pendentes() {

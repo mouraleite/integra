@@ -13113,3 +13113,16 @@ div.cem-previa { white-space: normal; }
 .aging-tabela .aging-q { display: none; }
 .aging-tabela.is-titulos .aging-v { display: none; }
 .aging-tabela.is-titulos .aging-q { display: block; }
+
+/* Central de e-mail: barra de progresso do envio forçado (círculo girando + "Enviando X de N"). */
+.cem-prog { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 10050; width: min(520px, calc(100vw - 32px));
+  background: #ffffff; border: 1px solid #d6eadf; border-radius: 12px; box-shadow: 0 10px 30px rgba(16, 84, 54, .18); padding: 14px 16px; }
+.cem-prog-topo { display: flex; align-items: center; gap: 12px; }
+.cem-prog-roda { width: 22px; height: 22px; flex: 0 0 22px; border: 3px solid #d6eadf; border-top-color: #105436; border-radius: 50%; animation: spin .8s linear infinite; }
+.cem-prog-txt { flex: 1; min-width: 0; }
+.cem-prog-txt strong { display: block; color: #105436; font-size: .9rem; }
+.cem-prog-txt small { display: block; color: #5b6b62; font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cem-prog-num { color: #105436; font-weight: 700; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.cem-prog-barra { margin-top: 10px; height: 8px; background: #e7f6ee; border-radius: 999px; overflow: hidden; }
+.cem-prog-barra span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #105436, #1b8253); border-radius: 999px; transition: width .4s ease; }
+.cem-prog.is-fim .cem-prog-roda { animation: none; border-color: #1b8253; background: #1b8253; }
