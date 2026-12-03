@@ -6200,13 +6200,19 @@ const PrestacaoContasApp = {
     if (!PP || !part || typeof PP.kindOf !== "function" || PP.kindOf(part) !== "parceria") return null;
     const conf = this.conferencias || { receitas: [], despesas: [] };
     const porObra = {};
-    const obraDe = (cc) => (typeof PP.obraForCostCenter === "function" ? PP.obraForCostCenter(part, cc) : null);
+    // Obra do centro de custo; se o centro não estiver na lista da obra (ex.: distrato lançado só no CC da obra),
+    // acha pela obra do código (13600 -> 136).
+    const obraDe = (cc) => (typeof PP.obraForCostCenter === "function" ? PP.obraForCostCenter(part, cc) : null)
+      || (part.obras || []).find((o) => String(o.code || "") === String(this.obraDe(cc)))
+      || null;
+    // Plano financeiro de distrato: sempre despesa, no % da parceria da obra, mesmo sem o rateio aplicado no Sienge.
+    const ehDistrato = (c) => /distrat/i.test(String(c.nome || "") + " " + String(c.codigo || ""));
     const garantir = (o) => {
       const k = String(o.code || "");
       if (!porObra[k]) {
         const cc0 = (o.costCenters || [])[0];
         const nome = this.rotuloObra(this.chaveObra(cc0 ? cc0.id : k + "00"));
-        porObra[k] = { code: k, nome, pct: Number(PP.pctObra(o)) || 0, rec: 0, desp: 0, recP: 0, despP: 0 };
+        porObra[k] = { code: k, nome, pct: Number(PP.pctObra(o)) || 0, rec: 0, desp: 0, recP: 0, despP: 0, distrato: 0 };
       }
       return porObra[k];
     };
@@ -6226,6 +6232,13 @@ const PrestacaoContasApp = {
         const o = obraDe(c.cc);
         if (!o) return;
         const g = garantir(o);
+        if (ehDistrato(c)) {
+          const vd = Math.abs(Number(c.valor) || 0);
+          g.desp += vd;
+          g.despP += vd * (Number(PP.pctObra(o)) || 0) / 100;
+          g.distrato += vd;
+          return;
+        }
         const v = (Number(c.valor) || 0) * sinal;
         const vp = v * fator(o, c);
         if (despesa) { g.desp += v; g.despP += vp; } else { g.rec += v; g.recP += vp; }
@@ -6233,9 +6246,13 @@ const PrestacaoContasApp = {
     });
     somar(conf.receitas, false);
     somar(conf.despesas, true);
+    // Distratos que caíram em "repasses" (nome do plano) também entram como despesa da obra.
+    (conf.repasses || []).forEach((r) => {
+      if ((r.contas || []).some(ehDistrato)) somar([{ contas: (r.contas || []).filter(ehDistrato) }], true);
+    });
     const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
     const obras = Object.values(porObra)
-      .map((g) => Object.assign(g, { rec: r2(g.rec), desp: r2(g.desp), recP: r2(g.recP), despP: r2(g.despP), saldoP: r2(g.recP - g.despP) }))
+      .map((g) => Object.assign(g, { rec: r2(g.rec), desp: r2(g.desp), recP: r2(g.recP), despP: r2(g.despP), distrato: r2(g.distrato), saldoP: r2(g.recP - g.despP) }))
       .sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR", { numeric: true }));
     const soma = (k) => r2(obras.reduce((a, g) => a + g[k], 0));
     // Parceiros: com dois ou mais, cada um tem a sua fatia (% do cadastro); com um só, fica com 100% da parte.
