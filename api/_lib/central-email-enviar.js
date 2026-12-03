@@ -348,7 +348,7 @@ module.exports = async function handler(req, res) {
 
       const v = valores(Object.assign({}, it.ctx || {}, { titulo }), hora);
       const assunto = montarAssunto(t.assunto, v);
-      const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v);
+      const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutHtml);
       const anexos = [];
       if (/\{\{extrato\}\}/.test(String(t.corpo || "") + String(t.assunto || ""))) {
         const pdf = await extratoPdf(customerId, titulo);

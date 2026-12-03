@@ -64,31 +64,69 @@ const CentralEmailApp = {
       const d = typeof window.clientLastPaymentDays === "function" ? window.clientLastPaymentDays(c) : Infinity;
       if (Number.isFinite(d) && d >= 0) return;
       vistos[id] = true;
-      faltam.push(id);
+      faltam.push({ id: id, customerId: String((c && c.customerId) || "").replace(/\D/g, "") });
     });
-    const conta = (r) => {
-      if (!r) return false;
-      const op = String(r.operationTypeId != null ? r.operationTypeId : (r.typeId != null ? r.typeId : ""));
-      const nome = String(r.operationTypeName || r.operationName || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
-      if (nome.indexOf("DISTRAT") >= 0 || nome.indexOf("CANCEL") >= 0) return false;
-      return op === "2" || (!op && nome.indexOf("RECEB") >= 0);
+    // Recebimento de verdade: tira baixa por acordo/write-off, distrato, cancelamento, substituição e estorno.
+    const ignorar = (r) => {
+      if (!r) return true;
+      if (typeof window.isWriteOffReceipt === "function" && window.isWriteOffReceipt(r)) return true;
+      const nome = String(r.operationTypeName || r.operationName || r.typeName || r.receiptTypeName || "")
+        .normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+      if (/DISTRAT|CANCEL|SUBSTITUI|ESTORN/.test(nome)) return true;
+      const valor = Number(r.receiptValue != null ? r.receiptValue : (r.netAmount != null ? r.netAmount : (r.grossAmount != null ? r.grossAmount : (r.value != null ? r.value : 1))));
+      return !(valor > 0);
+    };
+    const dataDe = (r) => {
+      const v = String((r && (r.paymentDate || r.receiptDate || r.date)) || "");
+      if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+      const m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      return m ? m[3] + "-" + m[2] + "-" + m[1] : "";
+    };
+    const maisRecente = (parcelas) => {
+      let ultima = "";
+      (Array.isArray(parcelas) ? parcelas : []).forEach((p) => {
+        const recibos = [].concat((p && p.receipts) || []);
+        ((p && p.receiptsCategories) || []).forEach((cat) => (cat.receipts || []).forEach((r) => recibos.push(r)));
+        recibos.forEach((r) => {
+          if (ignorar(r)) return;
+          const dt = dataDe(r);
+          if (dt && dt > ultima) ultima = dt;
+        });
+      });
+      return ultima;
+    };
+    // 03/12/2026: as parcelas do título (/installments) não trazem os recebimentos, então a data saía sempre
+    // "nenhum pagamento registrado". A fonte certa é o extrato do cliente (o mesmo do "Ver extrato"), um por cliente.
+    const extratos = {};
+    const extratoDo = (customerId) => {
+      if (!extratos[customerId]) {
+        extratos[customerId] = typeof api.getCustomerFinancialStatements === "function"
+          ? api.getCustomerFinancialStatements(customerId)
+          : Promise.reject(new Error("sem extrato"));
+      }
+      return extratos[customerId];
     };
     let i = 0;
     const trabalhar = async () => {
       while (i < faltam.length) {
-        const id = faltam[i++];
+        const item = faltam[i++];
+        const id = item.id;
         try {
-          const parcelas = await api.getBillInstallments(id);
           let ultima = "";
-          (Array.isArray(parcelas) ? parcelas : []).forEach((p) => {
-            const recibos = [].concat((p && p.receipts) || []);
-            ((p && p.receiptsCategories) || []).forEach((cat) => (cat.receipts || []).forEach((r) => recibos.push(r)));
-            recibos.forEach((r) => {
-              if (!conta(r)) return;
-              const dt = String(r.paymentDate || r.receiptDate || "").slice(0, 10);
-              if (/^\d{4}-\d{2}-\d{2}$/.test(dt) && dt > ultima) ultima = dt;
-            });
-          });
+          let leu = false;
+          if (item.customerId) {
+            const fs = await extratoDo(item.customerId);
+            const bills = ((fs && fs.results) || []).flatMap((it) => it.billsReceivable || it.billReceivable || it.bills || []);
+            const bill = bills.find((b) => String(b.billReceivableId || b.receivableBillId || b.id || "").replace(/^B-/, "").split("-")[0] === id);
+            if (bill) {
+              leu = true;
+              const lista = Array.isArray(bill.installments) && bill.installments.length
+                ? bill.installments
+                : [].concat(bill.paidInstallments || [], bill.dueInstallments || []);
+              ultima = maisRecente(lista);
+            }
+          }
+          if (!leu) ultima = maisRecente(await api.getBillInstallments(id));
           this._ultPag[id] = ultima ? ultima.split("-").reverse().join("/") : "nenhum pagamento registrado";
         } catch (e) {
           // Sienge fora: fica o texto de antes ("sem pagamento recente") e tenta de novo na próxima vez.
@@ -141,7 +179,7 @@ const CentralEmailApp = {
 
   assinatura(t) {
     return [t && t.nome, t && t.assunto, t && t.corpo, t && t.tag, t && t.diasVencido,
-      (t && t.destino) || "contrato", (t && t.para) || "", (t && t.cc) || "", (t && t.remetente) || "", (t && t.layout) || ""].join("\u0001");
+      (t && t.destino) || "contrato", (t && t.para) || "", (t && t.cc) || "", (t && t.remetente) || "", (t && t.layout) || "", (t && t.layoutHtml) || ""].join("\u0001");
   },
 
   // Lista de e-mails válidos, sem repetição, a partir de texto separado por vírgula, ponto e vírgula ou espaço.
@@ -453,13 +491,16 @@ const CentralEmailApp = {
   },
 
   async gravar() {
+    // Devolve "" quando gravou; senão, o motivo (para a tela mostrar ao usuário).
     const dados = { templates: this.state.templates };
     try { localStorage.setItem("crm_central_email", JSON.stringify(dados)); } catch (e) {}
-    if (!window.DadosNucleo) return;
+    if (!window.DadosNucleo) return "o banco de dados não carregou (atualize a página com Ctrl+F5)";
     try {
       await window.DadosNucleo.gravarConfig("central_email", dados, { merge: true });
+      return "";
     } catch (e) {
       console.warn("[Central e-mail] gravação", e);
+      return (e && (e.message || e.details)) || String(e);
     }
   },
 
@@ -1017,9 +1058,15 @@ const CentralEmailApp = {
                   <button type="button" id="cem-fmt-html" class="cem2-aba" onclick="CentralEmailApp.criarHtml()"><i data-lucide="layout-template" style="width:14px;height:14px;"></i> Criar HTML</button>
                   <span id="cem-fmt-nav" class="cem2-formato-nav" hidden>
                     <button type="button" class="btn btn-secondary" onclick="CentralEmailApp.trocarModelo(-1)">Anterior</button>
-                    <span id="cem-fmt-nome" class="cem2-formato-nome"></span>
+                    <select id="cem-fmt-nome" class="cem2-formato-nome" title="Escolha o modelo HTML" onchange="CentralEmailApp.escolherModelo(this.value)"></select>
                     <button type="button" class="btn btn-primary" onclick="CentralEmailApp.trocarModelo(1)">Próximo</button>
+                    <button type="button" id="cem-fmt-codigo" class="btn btn-outline" title="Abrir o código-fonte do HTML para trocar textos, cores ou links" onclick="CentralEmailApp.abrirCodigo()"><i data-lucide="code" style="width:14px;height:14px;"></i> Editar código</button>
                   </span>
+                </div>
+                <div id="cem-codigo" class="cem2-codigo" hidden>
+                  <p class="cem2-nota"><strong>Código-fonte do e-mail.</strong> <code>{{corpo}}</code> é onde entra o texto escrito acima; <code>{{nome}}</code>, <code>{{titulo}}</code>, <code>{{empreendimento}}</code> e as outras variáveis viram os dados do cliente no envio. Troque textos, cores ou links aqui: a prévia atualiza enquanto você digita.</p>
+                  <textarea id="cem-codigo-txt" class="cem-campo cem2-codigo-txt" spellcheck="false" oninput="CentralEmailApp.digitouCodigo()"></textarea>
+                  <div class="cem2-codigo-acoes"><button type="button" class="btn btn-secondary" onclick="CentralEmailApp.descartarCodigo()">Voltar ao modelo original</button></div>
                 </div>
                 <p class="cem2-nota" id="cem-previa-nota"></p>
                 <div id="cem-previa" class="cem-previa"></div>
@@ -1067,6 +1114,9 @@ const CentralEmailApp = {
     if (S && S.tomSugerido) this.ia.tom = S.tomSugerido(this.iaCampos().tag);
     this.previa = { indice: -1, lista: [] };
     this.layoutEdit = (atual && atual.layout && this.modelos().achar(atual.layout)) ? atual.layout : "";
+    this.codigoEdit = (atual && atual.layoutHtml) || "";
+    if (this.layoutEdit === "codigo" && !this.codigoEdit) this.layoutEdit = "";
+    this.codigoBase = "";
     this.montarClientesPrevia();
     this.atualizarPreview();
   },
@@ -1081,6 +1131,43 @@ const CentralEmailApp = {
 
   usarTextoSimples() {
     this.layoutEdit = "";
+    const box = document.getElementById("cem-codigo");
+    if (box) box.hidden = true;
+    this.atualizarPreview();
+  },
+
+  /* Código editado: o textarea mostra o código-fonte do modelo escolhido (ou o código já editado do template).
+     Ao digitar, o template passa a usar o modelo "codigo" com esse HTML (campo layoutHtml). */
+  preencherCodigo() {
+    const txt = document.getElementById("cem-codigo-txt");
+    if (!txt) return;
+    txt.value = this.layoutEdit === "codigo" ? (this.codigoEdit || "") : this.modelos().fonte(this.layoutEdit);
+  },
+
+  abrirCodigo() {
+    const box = document.getElementById("cem-codigo");
+    if (!box) return;
+    if (typeof this.modelos().fonte !== "function") return this.aviso("O editor de código não carregou. Atualize a página (Ctrl+F5).");
+    box.hidden = !box.hidden;
+    if (!box.hidden) this.preencherCodigo();
+    this.pintarFormato();
+  },
+
+  digitouCodigo() {
+    const txt = document.getElementById("cem-codigo-txt");
+    if (!txt) return;
+    if (this.layoutEdit !== "codigo") this.codigoBase = this.layoutEdit;
+    this.codigoEdit = txt.value;
+    this.layoutEdit = "codigo";
+    clearTimeout(this._codigoT);
+    this._codigoT = setTimeout(() => this.atualizarPreview(), 300);
+  },
+
+  descartarCodigo() {
+    const lista = this.modelos().MODELOS;
+    this.codigoEdit = "";
+    if (this.layoutEdit === "codigo") this.layoutEdit = (this.codigoBase && this.modelos().achar(this.codigoBase)) ? this.codigoBase : (lista[0] ? lista[0].id : "");
+    this.preencherCodigo();
     this.atualizarPreview();
   },
 
@@ -1096,6 +1183,19 @@ const CentralEmailApp = {
     if (!lista.length) return;
     const i = Math.max(0, lista.findIndex((m) => m.id === this.layoutEdit));
     this.layoutEdit = lista[(i + passo + lista.length) % lista.length].id;
+    this.aposTrocarModelo();
+  },
+
+  escolherModelo(id) {
+    if (!this.modelos().achar(id)) return;
+    if (id === "codigo" && !this.codigoEdit) return;
+    this.layoutEdit = id;
+    this.aposTrocarModelo();
+  },
+
+  aposTrocarModelo() {
+    const box = document.getElementById("cem-codigo");
+    if (box && !box.hidden) this.preencherCodigo();
     this.atualizarPreview();
   },
 
@@ -1110,9 +1210,15 @@ const CentralEmailApp = {
     if (bh) bh.classList.toggle("is-on", !!m);
     if (nav) nav.hidden = !m;
     if (nome && m) {
-      nome.textContent = "Modelo " + (lista.indexOf(m) + 1) + " de " + lista.length + ": " + m.nome;
+      nome.innerHTML = lista.map((x, i) => `<option value="${this.esc(x.id)}">Modelo ${i + 1} de ${lista.length}: ${this.esc(x.nome)}</option>`).join("")
+        + (this.codigoEdit ? `<option value="codigo">Código editado${this.codigoBase && this.modelos().achar(this.codigoBase) ? " (a partir de " + this.esc(this.modelos().achar(this.codigoBase).nome) + ")" : ""}</option>` : "");
+      nome.value = m.id;
       nome.title = m.descricao;
     }
+    const box = document.getElementById("cem-codigo");
+    if (box && !m) box.hidden = true;
+    const bc = document.getElementById("cem-fmt-codigo");
+    if (bc) bc.classList.toggle("is-on", !!(box && !box.hidden));
     return m;
   },
 
@@ -1531,8 +1637,9 @@ const CentralEmailApp = {
     // Modelo HTML: a prévia vai num iframe para os estilos do e-mail não se misturarem com os do Integra.
     if (nota) nota.textContent += " Modelo " + modelo.nome + ": " + modelo.descricao;
     const doc = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body style=\"margin:0;\">"
-      + this.modelos().envolver(modelo.id, `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;">${textoHtml}</div>`, dp.ctx)
+      + this.modelos().envolver(modelo.id, `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;">${textoHtml}</div>`, dp.ctx, this.codigoEdit)
       + "</body></html>";
+    if (nota && modelo.id === "codigo" && !/\{\{\s*corpo\s*\}\}/.test(this.codigoEdit || "")) nota.textContent += " Atenção: o código não tem {{corpo}}, então o texto escrito acima não aparece no e-mail.";
     previa.classList.add("is-html");
     previa.innerHTML = (titulo ? `<p style="margin:0 0 8px;"><strong>Título:</strong> ${this.esc(titulo)}</p>` : "")
       + `<iframe class="cem-previa-html" title="Prévia do e-mail em HTML"></iframe>` + rodapeAnexo;
@@ -1546,7 +1653,23 @@ const CentralEmailApp = {
   },
 
   async salvar(id) {
-    if (!this.podeEditar()) return;
+    if (this._salvando) return;
+    this._salvando = true;
+    try {
+      await this.salvarAgora(id);
+    } catch (e) {
+      console.error("[Central e-mail] salvar", e);
+      this.aviso("Não foi possível salvar: " + ((e && e.message) || e) + ".");
+    } finally {
+      this._salvando = false;
+    }
+  },
+
+  async salvarAgora(id) {
+    if (!this.podeEditar()) {
+      this.aviso("Seu usuário não tem permissão para editar templates da Central de e-mail.");
+      return;
+    }
     const nome = String((document.getElementById("cem-nome") || {}).value || "").trim();
     const assunto = String((document.getElementById("cem-assunto") || {}).value || "").trim();
     const corpo = String((document.getElementById("cem-corpo") || {}).value || "");
@@ -1581,6 +1704,7 @@ const CentralEmailApp = {
       cc: this.listaEmails(ccTxt).join(", "),
       remetente: this.caixaValida((document.getElementById("cem-de") || {}).value),
       layout: this.layoutEdit && this.modelos().achar(this.layoutEdit) ? this.layoutEdit : "",
+      layoutHtml: this.layoutEdit === "codigo" ? String(this.codigoEdit || "") : "",
       criadoPorEmail: (anterior && anterior.criadoPorEmail) || quem.email,
       criadoPorNome: (anterior && anterior.criadoPorNome) || quem.nome,
       status: "pendente",
@@ -1601,9 +1725,18 @@ const CentralEmailApp = {
         if (item.ativo) item.avisoCriador = false;
       }
     }
-    const resto = this.state.templates.filter((t) => t.id !== item.id);
-    this.state.templates = resto.concat([item]);
-    await this.gravar();
+    if (item.layout === "codigo" && !/\{\{\s*corpo\s*\}\}/.test(item.layoutHtml)) {
+      this.aviso("O código editado precisa ter {{corpo}} no lugar onde entra o texto do e-mail.");
+      return;
+    }
+    const antes = this.state.templates;
+    this.state.templates = antes.filter((t) => t.id !== item.id).concat([item]);
+    const erro = await this.gravar();
+    if (erro) {
+      this.state.templates = antes;
+      this.aviso("Não foi possível gravar o template: " + erro + ". Nada foi alterado; tente de novo.");
+      return;
+    }
     this.fecharModal();
     this.render();
   },
@@ -1614,8 +1747,11 @@ const CentralEmailApp = {
       el = document.createElement("p");
       el.id = "cem-aviso";
       el.className = "cem-aviso";
+      // No rodapé, ao lado do Salvar: no topo do pop-up o aviso ficava fora da vista quando a tela estava rolada.
+      const foot = document.querySelector("#cem-modal .cem-foot");
       const body = document.querySelector("#cem-modal .cem-body");
-      if (body) body.prepend(el);
+      if (foot) foot.insertBefore(el, foot.lastElementChild);
+      else if (body) body.prepend(el);
     }
     el.textContent = texto;
   },
@@ -1654,7 +1790,7 @@ const CentralEmailApp = {
     const t = this.achar(id);
     if (!t) return;
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), this.EXEMPLO));
-    this.abrirLeitura(t.nome, (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "") + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, this.EXEMPLO, this.PARCELAS_EXEMPLO), this.EXEMPLO)
+    this.abrirLeitura(t.nome, (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "") + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, this.EXEMPLO, this.PARCELAS_EXEMPLO), this.EXEMPLO, t.layoutHtml)
       + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato em PDF anexado no envio</span>` : ""));
   },
 
@@ -1671,7 +1807,7 @@ const CentralEmailApp = {
       + (dest.para.length ? "Para: " + this.esc(dest.para.join(", ")) + "<br>" : (t.destino === "fixo" ? "" : "Para: e-mail do cliente no Sienge<br>"))
       + (dest.cc.length ? "Cópia: " + this.esc(dest.cc.join(", ")) + "<br>" : "");
     this.abrirLeitura(c.customerName || t.nome, `<span style="color:#64748b;">${cab}</span><br>` + (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "")
-      + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, ctx, this.parcelasDe(c)), ctx)
+      + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, ctx, this.parcelasDe(c)), ctx, t.layoutHtml)
       + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(ctx.titulo)}.pdf</span>` : ""));
   },
 

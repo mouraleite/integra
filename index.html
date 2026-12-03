@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=abcf9812f4">
+  <link rel="stylesheet" href="css/style.css?v=ca94eb92f7">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -3685,6 +3685,7 @@ Promitente comprador(a)</textarea>
               <div id="home-op-preview-bar" style="display: none; margin-top: 16px; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <span style="font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em; opacity: 0.9;">Visualizando como operadora:</span>
                 <select id="home-op-preview-select" onchange="window.setHomePreviewOperator(this.value)" style="border: none; border-radius: 8px; padding: 6px 10px; font-size: 0.85rem; font-weight: 600; color: #105436; background: #fff; cursor: pointer; max-width: 320px;"></select>
+                <button type="button" id="home-op-diagnostico-btn" onclick="window.abrirDiagnosticoOperador()" title="Resultado dos últimos 30 dias, o que fazer e clientes para olhar (3 páginas)" style="display: none; align-items: center; gap: 6px; border: none; border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; font-weight: 700; color: #105436; background: #fff; cursor: pointer;"><i data-lucide="clipboard-list" style="width: 15px; height: 15px;"></i>Rodar diagnóstico</button>
               </div>
             </div>
             <i data-lucide="sparkles" style="position: absolute; right: 20px; top: 20px; width: 80px; height: 80px; opacity: 0.1; transform: rotate(15deg);"></i>
@@ -9053,8 +9054,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/fiscal/followup-cnd.js?v=b7eea7aa35"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=5b0f885197"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=dde8cf89ea"></script>
-  <script defer src="js/nucleo/central-email-modelos.js?v=861533bac3"></script>
-  <script defer src="js/nucleo/central-email.js?v=c691082d49"></script>
+  <script defer src="js/nucleo/central-email-modelos.js?v=bfb2ce85fd"></script>
+  <script defer src="js/nucleo/central-email.js?v=431d82fd4a"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=f8352ff36a"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=6a65b293cc"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=6c1555991a"></script>
@@ -9088,6 +9089,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="previsao-obras" data-src="js/relacionamento/previsao-obras.js?v=f9fc21b3d2"></script>
   <script type="text/x-sob-demanda" data-grupo="consultar-titulo" data-src="js/financeiro/consultar-titulo.js?v=560507d4f3"></script>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=653157014d"></script>
+  <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1"></script>
   <script defer src="js/nucleo/config-tags.js?v=2737414adb"></script>
   <script defer src="js/nucleo/config-users.js?v=86181dab49"></script>
   <script defer src="js/nucleo/suporte.js?v=178d4a2f3c"></script>
