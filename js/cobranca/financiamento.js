@@ -1646,6 +1646,14 @@ const FinanciamentoApp = {
       const agora = new Date().toISOString();
       proc = {
         reiniciadoEm: reiniciar ? agora : undefined,
+        // 03/12/2026: campos de encerramento zerados de propósito — numa junção com a cópia antiga (cancelada),
+        // o processo novo herdava status "cancelado", closedAt e descartado e sumia da esteira.
+        status: "",
+        closedAt: "",
+        finishedAt: "",
+        descartadoComoDuplicata: false,
+        descartadoEm: "",
+        descartadoMotivo: "",
         id: "fin-" + Date.now(),
         customerId: String(customerId),
         contractId: String(contractId),
@@ -5491,23 +5499,50 @@ window.mergeFinanciamentosProc = function(localRaw, cloudRaw) {
   Object.keys(local).forEach((k) => { chaves[k] = true; });
   Object.keys(cloud).forEach((k) => { chaves[k] = true; });
   const out = {};
+  // Processo reiniciado: etapas, conclusões, notas e anexos com data anterior ao reinício são do processo cancelado.
+  const limparAntesDoReinicio = (p) => {
+    const corte = Date.parse((p && p.reiniciadoEm) || 0) || 0;
+    if (!corte) return p;
+    const antes = (v) => { const t = Date.parse(v || 0) || 0; return !!t && t < corte; };
+    ["done", "concluidas"].forEach((campo) => {
+      if (!p[campo] || typeof p[campo] !== "object") return;
+      const novo = {};
+      Object.keys(p[campo]).forEach((id) => { const v = p[campo][id]; if (!antes(typeof v === "object" && v ? v.em : v)) novo[id] = v; });
+      p[campo] = novo;
+    });
+    ["notas", "anexos"].forEach((campo) => {
+      if (!p[campo] || typeof p[campo] !== "object") return;
+      const novo = {};
+      Object.keys(p[campo]).forEach((id) => {
+        const lista = (Array.isArray(p[campo][id]) ? p[campo][id] : [p[campo][id]]).filter((x) => x && !antes(x.em));
+        if (lista.length) novo[id] = lista;
+      });
+      p[campo] = novo;
+    });
+    return p;
+  };
   Object.keys(chaves).sort().forEach((k) => {
     const a = local[k];
     const b = cloud[k];
     if (!a || typeof a !== "object") { if (b) out[k] = b; return; }
     if (!b || typeof b !== "object") { out[k] = a; return; }
+    // 03/12/2026: financiamento cancelado e reiniciado do zero (ex.: teste). Vale a "geração": a cópia com o reinício
+    // mais novo ganha inteira e a de antes dele é descartada — mesmo que tenha sido mexida depois (antes só a data da
+    // última alteração decidia, e etapas, notas e o status "cancelado" do teste voltavam para o processo novo).
+    const ra = Date.parse(a.reiniciadoEm || 0) || 0;
+    const rb = Date.parse(b.reiniciadoEm || 0) || 0;
+    if (ra !== rb) {
+      const nova = ra > rb ? a : b;
+      const velha = nova === a ? b : a;
+      if ((Date.parse(velha.startedAt || 0) || 0) < Math.max(ra, rb)) {
+        out[k] = limparAntesDoReinicio(Object.assign({}, nova));
+        return;
+      }
+    }
     const ta = Date.parse(a.updatedAt || a.startedAt || 0) || 0;
     const tb = Date.parse(b.updatedAt || b.startedAt || 0) || 0;
     const recente = tb > ta ? b : a;
     const antigo = recente === a ? b : a;
-    // 03/12/2026: financiamento cancelado e reiniciado do zero (ex.: teste) — a cópia de antes do reinício é descartada
-    // inteira, sem misturar etapas, anexos e notas no processo novo.
-    const reinicio = Date.parse(recente.reiniciadoEm || 0) || 0;
-    if (reinicio && (Date.parse(antigo.updatedAt || antigo.startedAt || 0) || 0) <= reinicio
-      && String(antigo.reiniciadoEm || "") !== String(recente.reiniciadoEm)) {
-      out[k] = recente;
-      return;
-    }
     const junto = Object.assign({}, antigo, recente);
     junto.done = unirMapa(antigo.done, recente.done, true);
     junto.concluidas = unirMapa(antigo.concluidas, recente.concluidas, true);
@@ -5585,7 +5620,14 @@ window.mergeFinanciamentosProc = function(localRaw, cloudRaw) {
     } else {
       delete junto.finishedAt;
     }
-    const descartadoDe = (p) => !!(p && (p.descartadoComoDuplicata || (String(p.status || "").toLowerCase() === "cancelado" && p.closedAt)));
+    // 03/12/2026: processo reiniciado só volta a "cancelado" se o descarte for posterior ao reinício (o descarte do
+    // teste antigo, em qualquer cópia, não derruba mais o processo novo).
+    const corteReinicio = Date.parse(junto.reiniciadoEm || 0) || 0;
+    const descartadoDe = (p) => {
+      if (!(p && (p.descartadoComoDuplicata || (String(p.status || "").toLowerCase() === "cancelado" && p.closedAt)))) return false;
+      if (!corteReinicio) return true;
+      return (Date.parse(p.descartadoEm || p.closedAt || 0) || 0) >= corteReinicio;
+    };
     if (descartadoDe(recente) || descartadoDe(antigo)) {
       const origem = descartadoDe(recente) && (!descartadoDe(antigo)
         || (Date.parse(recente.descartadoEm || recente.updatedAt || 0) || 0)
@@ -5602,7 +5644,7 @@ window.mergeFinanciamentosProc = function(localRaw, cloudRaw) {
     if (!junto.customerName) junto.customerName = antigo.customerName || recente.customerName || "";
     if (!junto.titulo) junto.titulo = antigo.titulo || recente.titulo || "";
     if (!junto.contractNumber) junto.contractNumber = antigo.contractNumber || recente.contractNumber || "";
-    out[k] = junto;
+    out[k] = limparAntesDoReinicio(junto);
   });
   return JSON.stringify(out);
 };
