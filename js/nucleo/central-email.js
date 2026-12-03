@@ -807,7 +807,66 @@ const CentralEmailApp = {
   },
 
   acharEnvio(id) {
-    return ((this.acomp().lista) || []).find((e) => e.id === id) || null;
+    return ((this.acomp().lista) || []).find((e) => e.id === id) || (this._enviosOcc && this._enviosOcc[id]) || null;
+  },
+
+  /* ---------- Situação do e-mail na ocorrência (ficha do cliente) ----------
+     A ocorrência gravada pelo envio automático mostra, em vez de Pendente/Cumprido/Quebrado, a situação do e-mail
+     (Enviado, Entregue, Lido, Não entregue) e o botão "Ver e-mail". Os dados vêm de central_email_envios. */
+  statusOcorrenciaHtml(envioId) {
+    const id = String(envioId || "");
+    clearTimeout(this._pintarOccTimer);
+    this._pintarOccTimer = setTimeout(() => this.pintarStatusOcorrencias(), 30);
+    return `<span class="cem-occ-status" data-envio-id="${this.esc(id)}"><span class="cem-occ-chip">Carregando…</span></span>`
+      + `<button type="button" class="cem-occ-ver" onclick="event.stopPropagation(); CentralEmailApp.verEnvioPorId('${this.esc(id)}')"><i data-lucide="mail" style="width:12px;height:12px;"></i> Ver e-mail</button>`;
+  },
+
+  async buscarEnvio(id) {
+    this._enviosOcc = this._enviosOcc || {};
+    if (this._enviosOcc[id]) return this._enviosOcc[id];
+    const naLista = ((this.acomp().lista) || []).find((e) => e.id === id);
+    if (naLista) return naLista;
+    if (!window.DadosNucleo) return null;
+    try {
+      const e = await window.DadosNucleo.tabela("central_email_envios").obter(id);
+      if (e) { if (!e.id) e.id = id; this._enviosOcc[id] = e; }
+      return e || null;
+    } catch (err) {
+      console.warn("[Central e-mail] envio da ocorrência", err);
+      return null;
+    }
+  },
+
+  /** Situação curta do e-mail para a ocorrência: a mais avançada que já chegou. */
+  situacaoEnvio(e) {
+    if (!e) return { cls: "", txt: "E-mail não encontrado", dica: "O registro deste envio foi excluído." };
+    if (e.status !== "enviado") return { cls: "erro", txt: "Erro no envio", dica: e.erro || "" };
+    if (e.naoEntregueEm) return { cls: "erro", txt: "Não entregue", qdo: e.naoEntregueEm, dica: e.naoEntregueMotivo || "" };
+    if (e.leituraConfirmadaEm) return { cls: "ok", txt: "Lido", qdo: e.leituraConfirmadaEm, dica: "Recibo de leitura do Outlook." };
+    if (e.primeiraAbertura) return { cls: "ok", txt: "Lido", qdo: e.primeiraAbertura, dica: "O cliente abriu o e-mail" + (Number(e.aberturas) > 1 ? " (" + e.aberturas + " vezes)" : "") + "." };
+    if (e.naoLidaEm) return { cls: "erro", txt: "Excluído sem ler", qdo: e.naoLidaEm };
+    if (e.entregaEm) return { cls: "ok", txt: e.entregaTipo === "retransmitido" ? "Entregue ao servidor" : "Entregue", qdo: e.entregaEm, dica: "Ainda sem abertura registrada." };
+    return { cls: "", txt: "Enviado", qdo: e.em, dica: "Aguardando a confirmação de entrega." };
+  },
+
+  async pintarStatusOcorrencias() {
+    const alvos = Array.from(document.querySelectorAll(".cem-occ-status[data-envio-id]"));
+    for (const el of alvos) {
+      const id = el.getAttribute("data-envio-id");
+      const e = await this.buscarEnvio(id);
+      const s = this.situacaoEnvio(e);
+      const quando = s.qdo ? this.dataHoraCurta(s.qdo) : "";
+      el.innerHTML = `<span class="cem-occ-chip ${s.cls}" title="${this.esc(s.txt + (quando ? " em " + this.dataHora(s.qdo) : "") + (s.dica ? " · " + s.dica : ""))}">${this.esc(s.txt)}${quando ? ` <small>${this.esc(quando)}</small>` : ""}</span>`;
+      el.removeAttribute("data-envio-id");
+      if (!e) { const b = el.nextElementSibling; if (b && b.classList.contains("cem-occ-ver")) b.remove(); }
+    }
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+  },
+
+  async verEnvioPorId(id) {
+    const e = await this.buscarEnvio(String(id || ""));
+    if (!e) { const msg = "O registro deste e-mail não foi encontrado (pode ter sido excluído)."; return typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg); }
+    this.verEnvio(e.id);
   },
 
   resumoEnvioHtml(e) {

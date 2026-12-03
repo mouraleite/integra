@@ -13126,3 +13126,14 @@ div.cem-previa { white-space: normal; }
 .cem-prog-barra { margin-top: 10px; height: 8px; background: #e7f6ee; border-radius: 999px; overflow: hidden; }
 .cem-prog-barra span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #105436, #1b8253); border-radius: 999px; transition: width .4s ease; }
 .cem-prog.is-fim .cem-prog-roda { animation: none; border-color: #1b8253; background: #1b8253; }
+
+/* Ocorrência do e-mail automático (ficha do cliente): situação do e-mail e botão Ver e-mail. */
+.cem-occ-status { display: inline-flex; align-items: center; }
+.cem-occ-chip { display: inline-flex; align-items: center; gap: 4px; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 4px;
+  color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0; white-space: nowrap; }
+.cem-occ-chip small { font-weight: 600; opacity: .8; }
+.cem-occ-chip.ok { color: #105436; background: #e7f6ee; border-color: #bfe3cf; }
+.cem-occ-chip.erro { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+.cem-occ-ver { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; font-size: .7rem; font-weight: 700;
+  color: #105436; background: #ffffff; border: 1px solid #bfe3cf; border-radius: 4px; cursor: pointer; }
+.cem-occ-ver:hover { background: #e7f6ee; }

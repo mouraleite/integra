@@ -19870,7 +19870,14 @@ function renderCustomerOccurrences() {
       const pdStr = new Date(occ.promiseDate + 'T12:00:00').toLocaleDateString('pt-BR');
       
       let statusHtml = '';
-      if (occ.systemUpdatedStatus) {
+      // Ocorrência do e-mail automático da Central: em vez de Pendente/Cumprido/Quebrado, mostra a situação do
+      // e-mail (enviado, entregue, lido, não entregue) e o botão para ver o e-mail que o cliente recebeu.
+      const envioEmailId = String(occ.origem || "") === "central-email"
+        ? String(occ.centralEmailEnvioId || (String(occ.id || "").indexOf("central-email-") === 0 ? String(occ.id).slice(14) : ""))
+        : "";
+      if (envioEmailId && window.CentralEmailApp && typeof window.CentralEmailApp.statusOcorrenciaHtml === "function") {
+        statusHtml = window.CentralEmailApp.statusOcorrenciaHtml(envioEmailId);
+      } else if (occ.systemUpdatedStatus) {
         const color = occ.promiseStatus === "Cumprido" ? "var(--color-success)" : "var(--color-danger)";
         statusHtml = `
           <span style="font-size: 0.75rem; font-weight: 700; color: ${color}; background: ${color}15; padding: 2px 8px; border-radius: 4px; border: 1px solid ${color}30;">
@@ -19890,7 +19897,7 @@ function renderCustomerOccurrences() {
         `;
       }
       
-      const promiseLabel = isCheckPay ? "Checar pagamento" : (isWebroBaixa ? "Baixa Webro" : "Promessa");
+      const promiseLabel = envioEmailId ? "Retorno" : (isCheckPay ? "Checar pagamento" : (isWebroBaixa ? "Baixa Webro" : "Promessa"));
       promiseInlineHtml = `
         <div style="display: flex; align-items: center; gap: 6px;">
           <span style="font-size:0.75rem; font-weight:700;">${promiseLabel}: ${pdStr}</span>
