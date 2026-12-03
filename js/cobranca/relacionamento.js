@@ -2299,7 +2299,7 @@ const RelacionamentoApp = {
       const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
       const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
       const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 32px;">Título: ${this._escDoc(titulo)} | Unidade: ${this._escDoc(unidade || "____")}</div>
-        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.04em;margin:0 0 30px;">${docTitle}</h2>`;
+        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 30px;">${docTitle}</h2>`;
       const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;white-space:pre-wrap;color:#111;";
       const customerId = (ctx.customer && ctx.customer.id) || ctx.sale.customerId;
       const billId = String(ctx.sale.receivableBillId || titulo || "").replace(/\D/g, "");
@@ -2407,6 +2407,10 @@ const RelacionamentoApp = {
           UNIDADE: unitNumericId || quadraLote
         }, extraMap || {})
       });
+      // O modelo já coloca "/SP" depois do município: tira o estado que venha junto do nome para não repetir.
+      if (legalBase.CIDADE_LOTEAMENTO) {
+        legalBase.CIDADE_LOTEAMENTO = String(legalBase.CIDADE_LOTEAMENTO).replace(/\s*(?:\/|-|–)\s*SP\s*$|\s*\(SP\)\s*$/i, "").trim();
+      }
       return { legalBase, quadraLote, unitNumericId, titulo, preambleText };
   },
 
@@ -2590,7 +2594,7 @@ const RelacionamentoApp = {
       const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
       const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
       const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 32px;">Título: ${this._escDoc(titulo)} | Unidade: ${this._escDoc(unidade || "____")}</div>
-        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.04em;margin:0 0 30px;">${docTitle}</h2>`;
+        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 30px;">${docTitle}</h2>`;
       // Cláusulas 1 a 3 na primeira página; a 4 e a assinatura na segunda.
       const corte = filled.search(/(^|\n)\s*(<(strong|b)[^>]*>\s*)?4\.\s/);
       const parte1 = corte > 0 ? filled.slice(0, corte) : filled;
@@ -3643,7 +3647,7 @@ const RelacionamentoApp = {
       filled = this._ensureDocHeaderTopo(filled, legalBase);
       const lineHeight = kind === "vencimento" ? "1.85" : "1.75";
       const docHtml = `
-        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.04em;margin:0 0 1.4rem;">${docTitle}</h2>
+        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 1.4rem;">${docTitle}</h2>
         <div style="font-family:'Times New Roman',serif;font-size:11pt;line-height:${lineHeight};text-align:justify;white-space:pre-wrap;">${filled}</div>`;
       document.getElementById("pdf-modal-title").textContent = cfg.title;
       document.getElementById("pdf-document-content").innerHTML = docHtml;
@@ -3676,7 +3680,7 @@ const RelacionamentoApp = {
       });
       const iAss = blocos.findIndex((b) => /_{5,}/.test(visivel(b)));
       if (iAss >= 0 && typeof window.centerSimpleDocSignature === "function") blocos[iAss] = window.centerSimpleDocSignature(blocos[iAss]);
-      const topo = `<h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.04em;margin:0 0 30px;font-family:'Times New Roman',serif;">${docTitle}</h2>`;
+      const topo = `<h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 30px;font-family:'Times New Roman',serif;">${docTitle}</h2>`;
       const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:" + (kind === "vencimento" ? "1.85" : "1.75") + ";text-align:justify;white-space:pre-wrap;color:#111;";
       const paginas = this._paginarDoc(topo, blocos, corpoCss);
       const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
