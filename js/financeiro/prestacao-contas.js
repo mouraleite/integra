@@ -581,6 +581,8 @@ const PrestacaoContasApp = {
     const gid = this.noDfc(cod, nome);
     const sob = (raiz) => gid === raiz || gid.indexOf(raiz + "_") === 0;
     if (sob("g_04_01") || /REPASSE|DISTRIBUICAO DE LUCRO|DISTRIBUIÇÃO DE LUCRO/i.test(nome || "")) return "repasse";
+    // Distrato (plano 2.x) é despesa na prestação, como no modelo das parcerias, e não redutora da receita.
+    if (/distrat/i.test((nome || "") + " " + cod) && cod.replace(/\D/g, "").charAt(0) === "2") return "despesa";
     if (sob("g_01") || cod === "2.05.01.03" || /DESCONTO DE JUROS CONTRAT/i.test(nome || "")) return "receita";
     return this.naturezaConta(conta, sinal);
   },
@@ -1076,6 +1078,14 @@ const PrestacaoContasApp = {
           distratoNota,
           status
         };
+        // Despesa que entra no banco (ex.: "(-) Retenção de IR/PIS" da nota, estorno) diminui a despesa:
+        // a nota já está no plano dela pelo valor bruto. Fica negativa em todos os totais.
+        if (g.classe === "despesa" && sinal > 0) {
+          row.total = -row.total;
+          row.totalRateio = -row.totalRateio;
+          row.foraTotal = -row.foraTotal;
+          row.contas = row.contas.map((c) => Object.assign({}, c, { valor: -c.valor }));
+        }
         (g.classe === "repasse" ? repasses : g.classe === "despesa" ? despesas : receitas).push(row);
       });
     });
@@ -1866,6 +1876,12 @@ const PrestacaoContasApp = {
         const fin = /APLICAC|RENDIMENT|RECEITA FINANCEIRA|RECEITAS FINANCEIRAS|JUROS SOBRE APLIC/.test(nome);
         if (fin) out.financeiras += redutora ? -v : v;
         else out.vendas += redutora ? -v : v;
+      });
+    });
+    // Distratos ficam nas despesas da prestação, mas continuam reduzindo a receita de vendas (base dos impostos).
+    ((conf && conf.despesas) || []).forEach((r) => {
+      (r.contas || []).forEach((c) => {
+        if (/distrat/i.test(String(c.nome || "") + " " + String(c.codigo || ""))) out.vendas -= Number(c.valor) || 0;
       });
     });
     return out;
@@ -6228,9 +6244,8 @@ const PrestacaoContasApp = {
       return (Number(PP.pctObra(o)) || 0) / 100;
     };
     const somar = (rows, despesa) => (rows || []).forEach((r) => {
-      // Despesa que entra no banco (ex.: "(-) Retenção de IR/PIS" da nota, estorno) diminui a despesa:
-      // a nota já está no plano dela pelo valor bruto.
-      const sinal = despesa ? (r.entrada ? -1 : 1) : (r.redutora ? -1 : 1);
+      // (despesa que entra no banco, como a retenção da nota, já vem negativa da conferência)
+      const sinal = despesa ? 1 : (r.redutora ? -1 : 1);
       (r.contas || []).forEach((c) => {
         const o = obraDe(c.cc);
         if (!o) return;
