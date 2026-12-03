@@ -782,7 +782,7 @@ const CentralEmailApp = {
     return `<div class="cem-ac-filtros">
         <label>De<input type="date" class="cem-campo" value="${this.esc(a.de)}" onchange="CentralEmailApp.filtroAcomp('de', this.value)"></label>
         <label>Até<input type="date" class="cem-campo" value="${this.esc(a.ate)}" onchange="CentralEmailApp.filtroAcomp('ate', this.value)"></label>
-        <label class="cem-ac-busca">Título ou cliente<input type="search" id="cem-ac-busca" class="cem-campo" placeholder="Ex.: 13928 ou Glenda" value="${this.esc(a.busca)}" oninput="CentralEmailApp.filtroAcomp('busca', this.value)"></label>
+        <label class="cem-ac-busca">Título ou cliente<input type="search" id="cem-ac-busca" class="cem-campo" value="${this.esc(a.busca)}" oninput="CentralEmailApp.filtroAcomp('busca', this.value)"></label>
         <label>Template<select class="cem-campo" onchange="CentralEmailApp.filtroAcomp('template', this.value)"><option value="">Todos</option>${opcoesTemplate}</select></label>
         <label>Situação<select class="cem-campo" onchange="CentralEmailApp.filtroAcomp('situacao', this.value)">${sit}</select></label>
         <button type="button" class="btn btn-primary cc-atualizar" onclick="CentralEmailApp.atualizarConfirmacoes(false)"${a.atualizando ? " disabled" : ""}><i data-lucide="refresh-cw"></i> ${a.atualizando ? "Lendo…" : "Atualizar confirmações"}</button>
