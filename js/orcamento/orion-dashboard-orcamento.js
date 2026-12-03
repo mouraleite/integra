@@ -13,7 +13,8 @@ const OrionDashOrcamento = {
     { k: "geracao", t: "Geração de Caixa", tela: "resumo", modo: "geracao" },
     { k: "indicadores", t: "Indicadores e Metas", tela: "resumo", modo: "indicadores" },
     { k: "investimentos", t: "Investimentos", tela: "analitico", conteudo: "investimentos", visao: "cc" },
-    { k: "recebimento", t: "Recebimento por Grupo", tela: "analitico", conteudo: "receitas", visao: "grupo" },
+    // 03/12/2026: Recebimento por Grupo tem tela própria (orion-recebimento-grupo.js), com a regra do BI, na área do Analítico
+    { k: "recebimento", t: "Recebimento por Grupo", tela: "analitico", receb: true },
     { k: "lotes", t: "Receita de Lotes", tela: "analitico", conteudo: "lotes", visao: "cc" },
     // 02/12/2026: o Acompanhamento de orçamento por Área (grupos 04 e 05) saiu do menu e virou aba do Dashboard,
     // com os filtros dele e a mesma permissão de antes (Análise de orçamento)
@@ -32,6 +33,7 @@ const OrionDashOrcamento = {
   /** Qual das 9 opções a tela está mostrando agora (pelo recorte em uso). */
   atual(tela) {
     if (tela === "area") return "area";
+    if (tela === "analitico" && window.OrionRecebGrupoApp && OrionRecebGrupoApp.ativo) return "recebimento";
     if (tela === "resumo") { const m = (window.OrionResumoApp && OrionResumoApp.modoDash) || "resumo"; return m === "geracao" ? "geracao" : m === "indicadores" ? "indicadores" : "resumo"; }
     const A = window.OrionAnaliticoApp || {};
     const it = this.ITENS.find((x) => x.tela === "analitico" && x.conteudo === A.conteudo && x.visao === A.visao);
@@ -42,7 +44,9 @@ const OrionDashOrcamento = {
     if (!it) return;
     const T = this.TELAS[it.tela], app = T.app();
     if (!app) return;
+    if (window.OrionRecebGrupoApp) OrionRecebGrupoApp.ativo = !!it.receb;
     if (it.tela === "resumo") app.modoDash = it.modo;
+    else if (it.receb) { /* tela própria na área do Analítico */ }
     else if (it.tela === "area") { /* tela própria: só abre */ }
     else {
       const C = window.OrionOrcamentoCalc;
@@ -98,10 +102,12 @@ const OrionDashOrcamento = {
       if (tipoAtual !== "RECEITAS") fila.push(["analitico:receitas", "Recebimento e Receita de Lotes"]);
     }
     if (tOrig !== "area" && apps.area && this.pode("area")) fila.push(["area", "Acompanhamento por Área"]);
+    if (window.OrionRecebGrupoApp && this.pode("analitico") && !OrionRecebGrupoApp.dados) fila.push(["receb", "Recebimento por Grupo"]);
     if (!fila.length) return;
     try {
       for (const [k, rot] of fila) {
         this._pre = rot; this.redesenhar(origem);
+        if (k === "receb") { try { await window.OrionRecebGrupoApp.preCarregar(); } catch (e) { /* aba própria */ } continue; }
         const [nome, tipo] = k.split(":"), app = apps[nome];
         if (!app) continue;
         if (nome === "area") copiar(origem, app, ["ano", "dept", "empresas"]);
