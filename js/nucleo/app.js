@@ -3824,7 +3824,7 @@ window.bootEngenhariaCaucao = function () {
     "antecipacoes": "antecipacoes",
     // Órion (transição): usa a Visão DFC e a base 2027 do Orçamento (realizado, DFC, análise, orçamento do Integra)
     "orion-carga": "orcamento", "orion-carga-sharepoint": "orcamento", "orion-orcamentos": "orcamento", "orion-resumo": "orcamento",
-    "orion-oxr": "orcamento", "orion-analise": "orcamento", "orion-analise-area": "orcamento", "orion-dfcv": "orcamento", "orion-dfc": "orcamento",
+    "orion-oxr": "orcamento", "orion-analitico": "orcamento", "orion-analise": "orcamento", "orion-analise-area": "orcamento", "orion-dfcv": "orcamento", "orion-dfc": "orcamento",
     "orion-viabilidades": "orcamento", "orion-obras": "orcamento", "orion-obras-dfc": "orcamento", "orion-acompanhamento": "orcamento",
     "orion-premissas": "orcamento", "orion-fechamento": "orcamento", "orion-departamentos": "orcamento"
   };

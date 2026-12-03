@@ -45,7 +45,13 @@ const OrionRealizado = {
    * Alocações do realizado de jan até "ate" do ano: [{ cc, plano, gid, mes, valor (R$ com o sinal da DFC), empresa }].
    * Guarda em memória por (ano, ate, empresas) durante a sessão; forcar = true busca de novo.
    */
+  /** A Visão DFC do Integra (OrcamentoDfcApp) é carregada sob demanda com as telas de Orçamento: garante que está na página. */
+  async garantirModulos() {
+    if ((typeof OrcamentoDfcApp !== "undefined" || window.OrcamentoDfcApp) && (window.FluxoCaixaApp || typeof FluxoCaixaApp !== "undefined")) return;
+    if (typeof window.crmCarregarGrupoSobDemanda === "function") { try { await window.crmCarregarGrupoSobDemanda("orcamento"); } catch (e) { /* segue e o erro aparece abaixo */ } }
+  },
   async buscar(ano, ate, empresas, forcar) {
+    await this.garantirModulos();
     const { fluxo, dfc } = this.modulos();
     const emp = [...new Set((empresas || []).map(String).filter(Boolean))].sort();
     if (!emp.length) throw new Error("Nenhuma empresa para consultar o realizado.");
@@ -208,6 +214,7 @@ OrionRealizado.buscarRapido = function (ano, ate, empresas, forcar) {
   return p;
 };
 OrionRealizado._buscarRapido = async function (ano, ate, empresas, forcar) {
+  await this.garantirModulos();
   const a = Number(ano), atual = new Date().getFullYear();
   const emp = [...new Set((empresas || []).map(String).filter(Boolean))].sort();
   if (!emp.length || !(ate >= 1)) return { alocacoes: [], movimentos: 0, empresas: emp, ate: 0, lista: [] };
