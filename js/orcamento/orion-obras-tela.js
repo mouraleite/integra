@@ -282,7 +282,7 @@
           `<div class="ofg-f ofg-span2">${sel}</div>`,
           window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" ${ehObra ? "" : "disabled title=\"Viabilidade sem obra: só a visão consolidada\""} onchange="OrionObrasApp.setVisao(this.value)">${[["consolidado", "Consolidada"], ["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([k, t]) => `<option value="${k}" ${this.visao === k ? "selected" : ""}>${t}</option>`).join("")}</select>`)] }],
           `<button type="button" class="btn oac-out" onclick="OrionObrasApp.comoLemos=true;OrionObrasApp.render()">Como lemos estes números</button>
-            ${ehObra ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.irViab()">Viabilidade × realizado ↓</button>` : ""}
+            ${ehObra ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrirTelaVV('${this.esc(item.id)}')">Viabilidade × realizado</button>` : ""}
             ${ehObra ? `<button type="button" class="btn oac-out" ${this.carregando ? "disabled" : ""} title="Relê só o ano passado e o atual; os anos já fechados ficam como estavam" onclick="OrionObrasApp.atualizar('${this.esc(item.id)}')">⟳ Atualizar com o Sienge</button>` : ""}
             ${ehObra ? `<button type="button" class="btn oac-out" ${this.carregando ? "disabled" : ""} title="Relê o caixa inteiro desde ${this.ANO_SIENGE} (mais demorado). Use quando houver lançamento retroativo em ano já fechado." onclick="OrionObrasApp.atualizar('${this.esc(item.id)}', true)">⟳ Reler desde ${this.ANO_SIENGE}</button>` : ""}
             <button type="button" class="btn btn-primary" onclick="window.print()">⬇ Exportar</button>`, { acaoCls: ehObra ? "ofg-acao-linha" : "ofg-acao3" })}${ehObra ? this.htmlNotaLeitura(item) : ""}</div>`;
@@ -290,7 +290,7 @@
       if (ehObra) {
         const acts = this.actsDe(item, this.visao, false);
         if (!acts) return barra + `<div class="oac-card" style="padding:28px;text-align:center;color:#64748b">Este empreendimento ainda não foi lido do Sienge. Clique em <b>Atualizar com o Sienge</b> (lê vendas, realizado e contas em aberto de ${item.membros.map((m) => m.cc).join(", ")}).</div>`
-          + (typeof this.htmlViabRealizado === "function" ? this.htmlViabRealizado(item) : "");
+          ;
         d = C.detalheGrupo(acts, this.tmaDe(item.membros.map((m) => m.cc)));
       } else d = this.detalheViab(item);
       if (!d) return barra + `<div class="oac-card" style="padding:28px;text-align:center;color:#64748b">Não encontrei a viabilidade deste item. Abra Órion (transição) › Viabilidades e clique em Atualizar.</div>`;
@@ -323,7 +323,7 @@
       const cache = ehObra ? this.cache[item.chave] : null;
       const info = `<div style="font-size:0.72rem;color:#6b8474;margin:-6px 0 12px">${this.esc(item.nome)} · ${this.esc(item.cidade)} · ${this.esc(item.status)} · ${this.badge(item.categoria)}${ehObra ? ` · centros ${item.membros.map((m) => this.esc(m.cc)).join(", ")}${cache ? ` · lido do Sienge em ${new Date(cache.em).toLocaleString("pt-BR")}${cache.por ? " por " + this.esc(cache.por) : ""}` : ""}` : " · números da viabilidade aprovada"}${ehObra && this.visao !== "consolidado" ? " · visão " + this.visao + ": " + this.esc(item.membros.map((m) => { const par = this.parceriaDoCc(m.cc); return par ? `${m.cc} parceiro ${String(par.pct).replace(".", ",")}% (Parametrização de Parceiro${par.nome ? " " + par.nome : ""})` : null; }).filter(Boolean).join("; ") || "sem Parametrização de Parceiro para estes centros (usa a participação do Órion)") : ""}</div>`;
       return barra + info + kpis + `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start"><div>${dre}</div><div>${planos}${velT}</div></div>` + fluxo
-        + (ehObra && typeof this.htmlViabRealizado === "function" ? this.htmlViabRealizado(item) : "");
+;
     },
 
     /** Como a obra foi lida: caixa desde quando, cronograma de obra (orçamento no Sienge) e repasse projetado. */
@@ -420,14 +420,15 @@
     this.estilosTela();
     if (!document.getElementById("oob-estilos")) { const st = document.createElement("style"); st.id = "oob-estilos"; st.textContent = ".cc-table tr.oob-total td { background:#105436 !important; color:#fff !important; font-weight:800; }"; document.head.appendChild(st); }
     const cab = this.editor ? "" : `<div class="oac-cab"><h2 class="oac-titulo">Acompanhamento de empreendimentos</h2>${this.aberto ? "" : `<button type="button" class="btn oac-out oac-nao-imprime" style="height:40px" onclick="OrionObrasApp.comoLemos=true;OrionObrasApp.render()">Como lemos estes números</button>`}</div>
-      <div class="oac-abas oac-nao-imprime"><button type="button" class="oac-aba ${this.aberto ? "" : "on"}" onclick="OrionObrasApp.voltar()">Visão Geral</button><button type="button" class="oac-aba ${this.aberto ? "on" : ""}" onclick="OrionObrasApp.irEmpreendimentos()">Empreendimentos</button><button type="button" class="oac-aba" title="Abre o empreendimento e vai direto ao bloco Viabilidade × realizado" onclick="OrionObrasApp.irViab()">Viabilidade × realizado</button></div>`;
+      <div class="oac-abas oac-nao-imprime"><button type="button" class="oac-aba ${this.aberto || this.telaVV ? "" : "on"}" onclick="OrionObrasApp.voltar()">Visão Geral</button><button type="button" class="oac-aba ${this.aberto && !this.telaVV ? "on" : ""}" onclick="OrionObrasApp.irEmpreendimentos()">Empreendimentos</button><button type="button" class="oac-aba ${this.telaVV ? "on" : ""}" title="A viabilidade aprovada × o acompanhamento, empreendimento a empreendimento" onclick="OrionObrasApp.abrirTelaVV()">Viabilidade × realizado</button></div>`;
     root.innerHTML = `${cab}${this.erro ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:12px">${this.esc(this.erro)}</div>` : ""}
       ${this.aviso ? `<div style="padding:10px 14px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:12px">${this.esc(this.aviso)}</div>` : ""}
       ${this.carregando ? `<div style="text-align:center;padding:16px;color:#64748b;"><div class="spinner" style="margin:0 auto 10px;"></div>${this.esc(this.passo || "Aguarde…")}</div>` : ""}
-      ${this.editor ? this.htmlEditor() : this.grupos ? (this.aberto ? this.htmlDetalhe() : this.htmlLista()) : ""}
+      ${this.editor ? this.htmlEditor() : this.grupos ? (this.telaVV && typeof this.htmlTelaVV === "function" ? this.htmlTelaVV() : this.aberto ? this.htmlDetalhe() : this.htmlLista()) : ""}
       ${this.comoLemos && !this.editor ? this.htmlComoLemos() : ""}`;
     if (window.lucide && window.lucide.createIcons) { try { window.lucide.createIcons(); } catch (e) { /* ícones */ } }
     if (this.editor || !this.grupos) return;
+    if (this.telaVV) return; // os seletores da aba são ligados em orion-obras-viabilidade.js
     if (this.aberto) {
       if (window.MlSelectUnico && document.getElementById("oob-sel")) MlSelectUnico.bind("oob-sel", { onSelect: (id) => this.abrir(id) });
       return;

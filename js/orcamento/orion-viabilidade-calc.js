@@ -343,7 +343,7 @@
     extraObr.forEach((d) => { d.dist = aplicarOffset(d.raw, d.off, prazo); });
 
     const z = () => new Array(prazo).fill(0);
-    const rec = z(), recV = z(), recE = z(), recP = z(), recJ = z();
+    const rec = z(), recV = z(), recE = z(), recP = z(), recJ = z(), vgvV = z(); // vgvV: VGV vendido no mês (só informativo)
     const imp = z(), impPis = z(), impCof = z(), impIr = z(), impOut = z();
     const obr = [], obrC = [], obrP = [], obrA = [], obrAd = [], obrX = extraObr.map(() => []);
     const desp = [], dMkt = [], dCom = [], dAdm = [], dX = extraMkt.map(() => []);
@@ -364,6 +364,7 @@
       for (let i = 0; i < cd.length; i++) {
         if (!(cd[i] > 0)) continue;
         const valCond = valPlano * (cd[i] / 100), impCond = impPlano * (cd[i] / 100);
+        if (i < prazo) vgvV[i] += valCond;
         let comFalta = comRetida ? valCond * percCom : 0; // comissão desta venda, tirada do que entra primeiro
         const reter = (v) => { if (comFalta <= 0 || v <= 0) return v; const r = Math.min(v, comFalta); comFalta -= r; return v - r; };
         if (incid === "Venda" && i < prazo) addImp(i, impCond);
@@ -462,7 +463,7 @@
       const lp = prazo - 1;
       for (let i = 0; i < lp; i++) {
         const rv = vgvTotal / lp, iv = totalImpostos / lp;
-        rec[i] = rv; recV[i] = rv; recE[i] = rv; recP[i] = 0; recJ[i] = 0;
+        rec[i] = rv; recV[i] = rv; recE[i] = rv; vgvV[i] = rv; recP[i] = 0; recJ[i] = 0;
         imp[i] = iv; impPis[i] = iv * pPis; impCof[i] = iv * pCof; impIr[i] = iv * pIr; impOut[i] = iv * pOut;
         desp[i] = totalDespesas / lp;
         dMkt[i] = marketing / lp; dCom[i] = comercial / lp; dAdm[i] = adm / lp;
@@ -482,7 +483,7 @@
     /* Tabela mês a mês (as mesmas colunas do Órion) */
     let df = [];
     for (let i = 0; i < prazo; i++) {
-      const row = { Mes: i + 1, Receitas: rec[i], Receitas_Vendas: recV[i], Receitas_Entrada: recE[i], Receitas_Parcelas: recP[i], Receitas_Juros: recJ[i],
+      const row = { Mes: i + 1, VGV_Vendido: vgvV[i], Receitas: rec[i], Receitas_Vendas: recV[i], Receitas_Entrada: recE[i], Receitas_Parcelas: recP[i], Receitas_Juros: recJ[i],
         Obras: obr[i], Obras_Custo: obrC[i], Obras_Proj: obrP[i], Obras_Aq: obrA[i], Obras_Adm: obrAd[i],
         Despesas: desp[i], Despesas_Mkt: dMkt[i], Despesas_Com: dCom[i], Despesas_Adm: dAdm[i],
         Impostos: imp[i], Impostos_PIS: impPis[i], Impostos_COFINS: impCof[i], Impostos_IRPJ_CSLL: impIr[i], Impostos_Outros: impOut[i],

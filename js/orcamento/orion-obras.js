@@ -349,7 +349,10 @@ const OrionObrasApp = {
    *  - tributos presumidos sobre a carteira a receber; dividendos e aportes ficam fora do fluxo.
    * Cada resultado leva _entrada (as linhas usadas), que a DFC de empreendimentos mostra.
    */
-  actsDe(g, visao, kpisOnly) {
+  /** opts.semRepasse: sem os repasses ao parceiro/terrenista (04.01, pagos e projetados), para comparar com a viabilidade (100% do empreendimento). */
+  actsDe(g, visao, kpisOnly, opts) {
+    opts = opts || {};
+    const ehRepasse = (r) => r && r.tipo === "OUTCOME" && (r.gid === "g_04_01" || String(r.grupo || "").toUpperCase() === "REPASSES TERRENISTAS");
     const C = this.C(), cache = this.cache[g.chave];
     if (!cache) return null;
     const tma = this.tmaDe(g.membros.map((m) => m.cc)), hoje = this.hoje();
@@ -357,15 +360,16 @@ const OrionObrasApp = {
     // impostos futuros: linhas do Lucro Presumido calculadas por empresa (impostosProjetados), não mais dentro do centro
     const calc = (c, mais) => {
       const obra = (this.obras || []).find((o) => o.cc === c.cc) || {};
-      const ent = this.entradaDe(g, c); // rateio de obra entre produtos: parte deste empreendimento
-      const entrada = Object.assign({}, ent, { previsto: ((ent && ent.previsto) || []).concat(mais || []) });
+      let ent = this.entradaDe(g, c); // rateio de obra entre produtos: parte deste empreendimento
+      if (opts.semRepasse && ent) ent = Object.assign({}, ent, { real: (ent.real || []).filter((r) => !ehRepasse(r)), previsto: (ent.previsto || []).filter((r) => !ehRepasse(r)) });
+      const entrada = Object.assign({}, ent, { previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
       const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: null, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: false }, this.optsVisao(c.cc, visao)));
       r._entrada = entrada;
       return r;
     };
     const base = (c) => (extras[c.cc] || []).concat(imp[c.cc] || []);
     let acts = cache.centros.map((c) => calc(c, base(c)));
-    if (visao === "consolidado") {
+    if (visao === "consolidado" && !opts.semRepasse) {
       const rep = this.repasseLinhas(g, cache, acts);
       if (rep) acts = cache.centros.map((c, i) => (rep[c.cc] ? calc(c, base(c).concat(rep[c.cc])) : acts[i]));
     }
@@ -526,8 +530,8 @@ const OrionObrasApp = {
   },
 
   /* ---------- tela ---------- */
-  abrir(id) { this.aberto = id; this.visao = "consolidado"; this.velAbertos = {}; this.render(); window.scrollTo(0, 0); },
-  voltar() { this.aberto = null; this.render(); },
+  abrir(id) { this.telaVV = false; this.aberto = id; this.visao = "consolidado"; this.velAbertos = {}; this.render(); window.scrollTo(0, 0); },
+  voltar() { this.telaVV = false; this.aberto = null; this.render(); },
   async setVisao(v) { this.visao = v; if (v !== "consolidado") await this.garantirParcerias(); this.render(); },
   setFiltro(c, v) { this[c] = v; this.render(); },
   alternarAno(a) { this.velAbertos[a] = !this.velAbertos[a]; this.render(); },

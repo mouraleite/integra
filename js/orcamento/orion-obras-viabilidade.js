@@ -1,5 +1,6 @@
-/* Órion (transição) › Acompanhamento de empreendimentos › bloco "Viabilidade × realizado" no detalhe de cada obra.
- * Antes era uma tela à parte (Viabilidade × realizado). Agora a comparação vive no detalhe do empreendimento e usa o mesmo caixa
+/* Órion (transição) › Acompanhamento de empreendimentos › aba "Viabilidade × realizado" (03/12/2026: aba própria, com seletor de
+ * empreendimento, indicadores, categorias, fluxo por ano, vendas e gráfico do caixa acumulado; o acompanhamento entra sem os
+ * repasses ao parceiro, porque a viabilidade é o empreendimento 100%). A comparação usa o mesmo caixa
  * do Acompanhamento (realizado + contas em aberto + cronograma de obra + terreno informado + projeção do estoque), na visão
  * consolidada, contra a viabilidade aprovada ligada à obra (campo "obra_cc" da viabilidade, o mesmo da tela Viabilidades):
  *  - por categoria, na mesma separação do DRE do Acompanhamento (receita, impostos, terreno, projetos, obras, adm. da obra, extras,
@@ -62,16 +63,37 @@
       const fluxo = [];
       for (let i = 0; i < n; i++) fluxo.push(rs.reduce((s, r) => s + (((r.monthly_cashflow || [])[i] || {}).Fluxo_de_Caixa || 0), 0));
       const ind = rs.length === 1 ? rs[0].indicators : V.consolidar(rs, (doc.taxa_desconto_vpl || 12) / 100);
-      return (this.vvMemo[k] = { cat, fluxo, ind });
+      const vgvVend = [];
+      for (let i = 0; i < n; i++) vgvVend.push(rs.reduce((s2, r) => s2 + ((((r.monthly_cashflow || [])[i] || {}).VGV_Vendido) || 0), 0));
+      const pd = fases.map((f) => f.physical_data || {});
+      const lotes = pd.reduce((s2, x) => s2 + (Number(x.qtde_lotes_residenciais) || 0) + (Number(x.qtde_lotes_comerciais) || 0) + (Number(x.qtde_lotes_mistos) || 0), 0);
+      // planos: % do VGV em curto (até 48x) e longo, pelas condições de pagamento da viabilidade
+      let curto = 0, longo = 0;
+      fases.forEach((f) => {
+        let cj = (f.revenue || {}).condicoes_pagamento_json;
+        try { if (typeof cj === "string") cj = JSON.parse(cj); } catch (e) { cj = null; }
+        const ativo = (f.revenue || {}).plano_ativo;
+        const pl = Array.isArray(cj) ? (cj.find((x) => x && x.nome === ativo) || cj[0]) : null;
+        ((pl && pl.condicoes) || []).forEach((c) => { const nParc = /vista/i.test(String(c.nome || "")) ? 0 : Number(String(c.nome || "").replace(/\D/g, "")) || 0; if (nParc <= 48) curto += Number(c.perc) || 0; else longo += Number(c.perc) || 0; });
+      });
+      return (this.vvMemo[k] = { cat, fluxo, ind, vgvVend, lotes, planos: curto + longo > 0 ? { curto: (curto / (curto + longo)) * 100, longo: (longo / (curto + longo)) * 100 } : null });
     },
     /** Acompanhamento (visão consolidada, com projeção): os mesmos totais por categoria. */
     vvAcomp(item) {
-      const acts = this.actsDe(item, "consolidado", false);
+      // a viabilidade é 100% do empreendimento (a parte do parceiro é divisão de lucro): compara sem os repasses ao parceiro
+      const acts = this.actsDe(item, "consolidado", false, { semRepasse: true });
       if (!acts) return null;
+      const comRep = this.actsDe(item, "consolidado", false) || [];
+      const ehRep = (r) => r && r.tipo === "OUTCOME" && (r.gid === "g_04_01" || String(r.grupo || "").toUpperCase() === "REPASSES TERRENISTAS");
+      let repPago = 0, repProj = 0;
+      comRep.forEach((a) => { const e = a._entrada || {}; (e.real || []).forEach((r) => { if (ehRep(r)) repPago += Math.abs(Number(r.valor) || 0); }); (e.previsto || []).forEach((r) => { if (ehRep(r)) repProj += Math.abs(Number(r.valor) || 0); }); });
+      const vendAno = {};
+      acts.forEach((a) => ((a._entrada || {}).vendas || []).forEach((v) => { const ano = String(v.mes || "").slice(0, 4); if (/^\d{4}$/.test(ano)) vendAno[ano] = (vendAno[ano] || 0) + (Number(v.valor) || 0); }));
       const s = (k) => acts.reduce((x, a) => x + (Number(a[k]) || 0), 0);
       const det = this.C().detalheGrupo(acts, this.tmaDe(item.membros.map((m) => m.cc)));
       return { det, cat: { receita: s("receita_bruta"), impostos: s("impostos"), terreno: s("terreno"), projetos: s("projetos"), obras: s("obras"), adm_obra: s("adm_obra"), custo_extra_obra: s("custo_extra_obra"),
-        marketing: s("marketing"), comercial: s("comercial"), administrativas: s("administrativas"), despesas_extras: s("despesas_extras"), funding: s("funding"), lucro: s("lucro_liq_operacional") } };
+        marketing: s("marketing"), comercial: s("comercial"), administrativas: s("administrativas"), despesas_extras: s("despesas_extras"), funding: s("funding"), lucro: s("lucro_liq_operacional") },
+        repasse: { pago: repPago, projetado: repProj }, vendAno };
     },
     vvFarol(n, ref, tipo) {
       const C = window.OrionOrcamentoCalc;
@@ -84,11 +106,40 @@
     /* ---------- vínculo ---------- */
     vvEscolher(id) { this.vvEscolha = id; this.vvMsg = ""; },
     /** Vai ao bloco: abre o empreendimento (o atual ou o primeiro da lista) e rola até "Viabilidade × realizado". */
-    irViab() {
-      this.vvAberto = true;
-      if (!this.aberto) { const l = this.filtrada().filter((r) => r.tipo === "obra"); if (!l.length) return; this.abrir(l[0].id); }
-      else this.render();
-      setTimeout(() => { const el = document.getElementById("oob-vv"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 80);
+    irViab() { this.abrirTelaVV(); },
+    /** Aba Viabilidade × realizado: o empreendimento aberto (ou o último escolhido; senão o primeiro com viabilidade ligada). */
+    abrirTelaVV(id) {
+      const l = this.linhasLista().filter((r) => r.tipo === "obra");
+      const alvo = id || (this.aberto && l.some((r) => r.id === this.aberto) ? this.aberto : null) || (this.vvItem && l.some((r) => r.id === this.vvItem) ? this.vvItem : null)
+        || ((l.find((r) => this.vvDaObra(r)) || l[0] || {}).id);
+      this.telaVV = true; this.vvItem = alvo || null; this.vvAberto = true; this.aberto = null; this.comoLemos = false;
+      this.render(); window.scrollTo(0, 0);
+    },
+    htmlTelaVV() {
+      const l = this.linhasLista().filter((r) => r.tipo === "obra").sort((x, y) => String(x.nome || "").localeCompare(String(y.nome || ""), "pt-BR", { sensitivity: "base" }));
+      const item = l.find((r) => r.id === this.vvItem);
+      const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-vv-emp", label: "Selecione o empreendimento", items: l.map((r) => ({ id: r.id, label: `${r.nome}${this.vvDaObra(r) ? "" : " (sem viabilidade ligada)"}` })), selectedId: this.vvItem || "", largura: "520px" }) : "";
+      const barra = `<div class="oac-card oac-nao-imprime" style="overflow:visible;padding:14px 16px;margin-bottom:14px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">${sel}
+        ${item ? `<button type="button" class="btn oac-out" style="height:40px" onclick="OrionObrasApp.abrir('${this.esc(item.id)}')">Abrir em Empreendimentos</button>` : ""}
+        <button type="button" class="btn btn-primary" style="height:40px;margin-left:auto" onclick="window.print()">⬇ Exportar</button></div>`;
+      if (!item) return barra + `<div class="oac-card" style="padding:24px;text-align:center;color:#64748b">Escolha um empreendimento.</div>`;
+      return barra + this.htmlViabRealizado(item);
+    },
+    /** Gráfico das duas curvas de caixa acumulado por ano (viabilidade × acompanhamento), em SVG simples. */
+    vvGrafico(anos, acV, acA) {
+      if (anos.length < 2) return "";
+      const W = 720, H = 220, pl = 70, pr = 12, pt = 12, pb = 28;
+      const todos = acV.concat(acA, [0]), mn = Math.min(...todos), mx = Math.max(...todos), amp = mx - mn || 1;
+      const x = (i) => pl + (i * (W - pl - pr)) / (anos.length - 1), y = (v) => pt + ((mx - v) * (H - pt - pb)) / amp;
+      const linha = (arr, cor, tr) => `<polyline fill="none" stroke="${cor}" stroke-width="2.5" ${tr ? 'stroke-dasharray="6 4"' : ""} points="${arr.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}"/>` + arr.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3" fill="${cor}"><title>${anos[i]}: ${this.R$(v)}</title></circle>`).join("");
+      const mi = (v) => (Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi" : Math.round(v / 1e3).toLocaleString("pt-BR") + " mil");
+      const ticks = [mn, (mn + mx) / 2, mx];
+      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:260px" role="img" aria-label="Caixa acumulado por ano">
+        ${ticks.map((t) => `<line x1="${pl}" x2="${W - pr}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="#e2e8f0"/><text x="${pl - 6}" y="${(y(t) + 4).toFixed(1)}" font-size="10" text-anchor="end" fill="#64748b">${mi(t)}</text>`).join("")}
+        <line x1="${pl}" x2="${W - pr}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="#94a3b8"/>
+        ${anos.map((a, i) => (anos.length <= 16 || i % 2 === 0 ? `<text x="${x(i).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="#64748b">${a}</text>` : "")).join("")}
+        ${linha(acV, "#f37021", true)}${linha(acA, "#105436", false)}</svg>
+        <div style="display:flex;gap:16px;font-size:0.72rem;color:#475569;margin-top:2px"><span><span style="display:inline-block;width:18px;border-top:2.5px dashed #f37021;vertical-align:middle;margin-right:6px"></span>Viabilidade (acumulado)</span><span><span style="display:inline-block;width:18px;border-top:2.5px solid #105436;vertical-align:middle;margin-right:6px"></span>Acompanhamento (acumulado)</span></div>`;
     },
     /** Tira o vínculo: apaga o centro de custo da obra na viabilidade (obra_cc e obra_cc_nome ficam vazios, como "Nenhuma" na tela Viabilidades). */
     async vvDesvincular(id) {
@@ -147,7 +198,7 @@
         const sel = window.MlSelectUnico && lista.length ? MlSelectUnico.html({ id: "oob-vv-sel", label: "Viabilidade aprovada", items: lista.map((d) => ({ id: d._id, label: `${d.project_name}${d.city ? " · " + d.city : ""}${d.obra_cc ? " (ligada ao centro " + d.obra_cc + ")" : ""}` })), selectedId: this.vvEscolha, semId: true, placeholder: "Digite o nome da viabilidade..." }) : "";
         return `<div id="oob-vv" class="oac-card" style="overflow:visible;margin-top:16px;scroll-margin-top:16px">${titulo}<div style="padding:14px 16px;font-size:0.82rem;color:#4a6355">
             <p style="margin:0 0 10px">Nenhuma viabilidade <b>aprovada</b> está ligada aos centros desta obra (${item.membros.map((m) => this.esc(m.cc)).join(", ")}). ${lista.length ? "Escolha a viabilidade desta obra para comparar:" : "Não há viabilidade aprovada no Integra. Aprove a viabilidade em Órion (transição) › Viabilidades para comparar aqui."}</p>
-            ${lista.length && this.vvPodeVincular() ? window.OrionFiltros.grade([{ campos: [`<div class="ofg-f ofg-span3">${sel}</div>`] }], `<button type="button" class="btn btn-primary" ${this.vvGravando ? "disabled" : ""} onclick="OrionObrasApp.vvVincular(OrionObrasApp.linhasLista().find((r) => r.id === OrionObrasApp.aberto))">${this.vvGravando ? "Gravando…" : "Vincular à obra"}</button>`, { cls: "ofg-plano" }) : lista.length ? `<p style="margin:0;color:#92400e">Só quem edita viabilidades pode fazer o vínculo.</p>` : ""}
+            ${lista.length && this.vvPodeVincular() ? window.OrionFiltros.grade([{ campos: [`<div class="ofg-f ofg-span3">${sel}</div>`] }], `<button type="button" class="btn btn-primary" ${this.vvGravando ? "disabled" : ""} onclick="OrionObrasApp.vvVincular(OrionObrasApp.linhasLista().find((r) => r.id === (OrionObrasApp.aberto || OrionObrasApp.vvItem)))">${this.vvGravando ? "Gravando…" : "Vincular à obra"}</button>`, { cls: "ofg-plano" }) : lista.length ? `<p style="margin:0;color:#92400e">Só quem edita viabilidades pode fazer o vínculo.</p>` : ""}
             ${this.vvMsg ? `<p style="margin:8px 0 0;color:#105436">${this.esc(this.vvMsg)}</p>` : ""}</div></div>`;
       }
       const prev = this.vvPrevisto(doc);
@@ -227,10 +278,57 @@
     }
   });
 
+  // aba própria: nota dos repasses no topo; depois do bloco, Vendas (viabilidade × Sienge) e o gráfico do caixa acumulado
+  const vvOrig = A.htmlViabRealizado;
+  A.htmlViabRealizado = function (item) {
+    const h = vvOrig.call(this, item);
+    try {
+      const doc = this.vvDaObra(item), prev = doc && this.vvPrevisto(doc), ac = doc && this.vvAcomp(item);
+      if (!doc || !prev || !ac) return h;
+      const R = (v) => this.R$(Math.abs(v || 0) < 0.5 ? 0 : v);
+      const P1 = (v) => (v == null || isNaN(v) ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
+      const rep = ac.repasse || { pago: 0, projetado: 0 };
+      const notaRep = rep.pago + rep.projetado > 0.5 ? `<div class="oac-card" style="padding:10px 16px;margin-bottom:12px;font-size:0.78rem;color:#4a6355;background:#f7faf8">A viabilidade é o empreendimento 100% (a parte do parceiro é divisão do lucro). Por isso o acompanhamento aqui fica <b>sem os repasses ao parceiro/terrenista</b>: ${R(rep.pago)} já pagos e ${R(rep.projetado)} projetados pela regra da Prestação de Contas. Na tela Empreendimentos, visão consolidada, eles entram como custo de terreno.</div>` : "";
+      // vendas por ano
+      const ini = this.vvInicio(doc), vAno = {};
+      if (/^\d{4}-\d{2}$/.test(ini)) { const [ai, mi] = ini.split("-").map(Number); (prev.vgvVend || []).forEach((v, i) => { const ano = ai + Math.floor((mi - 1 + i) / 12); vAno[ano] = (vAno[ano] || 0) + v; }); }
+      const aAno = ac.vendAno || {};
+      const anos = [...new Set(Object.keys(vAno).filter((k) => Math.abs(vAno[k]) > 0.5).concat(Object.keys(aAno)))].sort();
+      const vgvV = prev.ind && prev.ind.vgv_total ? prev.ind.vgv_total : Object.values(vAno).reduce((s2, v) => s2 + v, 0);
+      const d = ac.det, vgvA = d.vgv_total || 0;
+      let cV = 0, cA = 0;
+      const linhasAno = anos.map((y) => { const v = vAno[y] || 0, a = aAno[y] || 0; cV += v; cA += a; return `<tr><td style="font-weight:700">${y}</td><td class="is-right">${R(v)}</td><td class="is-right">${R(a)}</td><td class="is-right" style="${a - v < -0.5 ? "color:#b91c1c" : ""}">${R(a - v)}</td><td class="is-right">${P1(vgvV ? (cV / vgvV) * 100 : null)}</td><td class="is-right">${P1(vgvA ? (cA / vgvA) * 100 : null)}</td></tr>`; }).join("");
+      const lotA = Number(d.total_units) || 0, pmV = prev.lotes ? vgvV / prev.lotes : null, pmA = lotA ? vgvA / lotA : null;
+      const curA = ((d.planos_vendas || {}).curto_longo || []).find((x) => /curto/i.test(x.name)), lonA = ((d.planos_vendas || {}).curto_longo || []).find((x) => /longo/i.test(x.name));
+      const lin = (nome, v, a, fmt, bom) => { const dif = v != null && a != null ? a - v : null; const pior = dif != null && bom && (bom > 0 ? dif < -1e-9 : dif > 1e-9); return `<tr><td>${nome}</td><td class="is-right">${v == null ? "n/d" : fmt(v)}</td><td class="is-right">${a == null ? "n/d" : fmt(a)}</td><td class="is-right" style="${pior ? "color:#b91c1c" : ""}">${dif == null ? "—" : fmt(dif)}</td></tr>`; };
+      const nF = (v) => Math.round(v).toLocaleString("pt-BR");
+      const resumo = lin("Lotes / unidades", prev.lotes || null, lotA || null, nF, 0) + lin("VGV total (vendido + estoque)", vgvV, vgvA, R, 1) + lin("Preço médio por unidade", pmV, pmA, R, 1)
+        + lin("VGV já vendido (líquido de distratos)", null, d.vgv_vendido != null ? d.vgv_vendido - (d.distratos || 0) : null, R, 0)
+        + lin("Unidades vendidas / distratadas", null, null, nF, 0).replace("<td class=\"is-right\">n/d</td><td class=\"is-right\">n/d</td>", `<td class="is-right">—</td><td class="is-right">${nF(d.total_sold || 0)} / ${nF(d.total_returned || 0)}</td>`)
+        + lin("Planos curtos (até 48x), % das vendas", prev.planos ? prev.planos.curto : null, curA ? curA.value : null, P1, 0) + lin("Planos longos, % das vendas", prev.planos ? prev.planos.longo : null, lonA ? lonA.value : null, P1, 0);
+      const vendas = `<div class="oac-card" style="overflow:visible;margin-top:16px"><h3>Vendas <span style="font-size:0.7rem;font-weight:600;color:#6b8474;text-transform:none;letter-spacing:0">viabilidade × contratos do Sienge (VGV pelo valor de venda)</span></h3>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:16px;padding:0 16px 14px;align-items:start">
+          <div class="cc-scroll"><table class="cc-table" style="font-size:0.78rem"><thead><tr><th>Item</th><th class="is-right">Viabilidade</th><th class="is-right">Acompanhamento</th><th class="is-right">Diferença</th></tr></thead><tbody>${resumo}</tbody></table></div>
+          <div class="cc-scroll" style="max-height:360px"><table class="cc-table" style="font-size:0.78rem"><thead><tr><th>Ano</th><th class="is-right">VGV vendido viab.</th><th class="is-right">VGV vendido acomp.</th><th class="is-right">Diferença</th><th class="is-right">% vendido viab.</th><th class="is-right">% vendido acomp.</th></tr></thead><tbody>${linhasAno || `<tr><td colspan="6" style="text-align:center;padding:12px">Sem vendas.</td></tr>`}</tbody></table></div></div>
+        <div style="padding:0 16px 12px;font-size:0.68rem;color:#6b8474">% vendido = VGV vendido acumulado ÷ VGV total de cada lado. A viabilidade vende pela curva de velocidade de vendas a partir do mês 1; o acompanhamento usa os contratos do Sienge (vendas − distratos no mês do contrato e do distrato).</div></div>`;
+      // caixa acumulado por ano
+      const fV = {}, fA = {};
+      if (/^\d{4}-\d{2}$/.test(ini)) { const [ai, mi] = ini.split("-").map(Number); prev.fluxo.forEach((v, i) => { const ano = ai + Math.floor((mi - 1 + i) / 12); fV[ano] = (fV[ano] || 0) + v; }); }
+      (d.fluxo_caixa || []).forEach((r) => { fA[r.Ano] = (fA[r.Ano] || 0) + (r.Saldo_Mes || 0); });
+      const anosF = [...new Set(Object.keys(fV).concat(Object.keys(fA)))].sort();
+      let sV = 0, sA = 0; const serV = [], serA = [];
+      anosF.forEach((y) => { sV += fV[y] || 0; sA += fA[y] || 0; serV.push(sV); serA.push(sA); });
+      const graf = this.vvGrafico(anosF, serV, serA);
+      const grafico = graf ? `<div class="oac-card" style="overflow:visible;margin-top:16px"><h3>Caixa acumulado <span style="font-size:0.7rem;font-weight:600;color:#6b8474;text-transform:none;letter-spacing:0">quando o dinheiro sai e volta, nos dois fluxos</span></h3><div style="padding:0 16px 14px">${graf}</div></div>` : "";
+      return notaRep + h + vendas + grafico;
+    } catch (e) { console.warn("[Viabilidade × realizado]", e); return h; }
+  };
+
   // liga o seletor de viabilidade depois de cada render do detalhe
   const renderAntes = A.render;
   A.render = function () {
     renderAntes.apply(this, arguments);
-    if (this.aberto && window.MlSelectUnico && document.getElementById("oob-vv-sel")) MlSelectUnico.bind("oob-vv-sel", { onSelect: (id) => this.vvEscolher(id) });
+    if ((this.aberto || this.telaVV) && window.MlSelectUnico && document.getElementById("oob-vv-sel")) MlSelectUnico.bind("oob-vv-sel", { onSelect: (id) => this.vvEscolher(id) });
+    if (this.telaVV && window.MlSelectUnico && document.getElementById("oob-vv-emp")) MlSelectUnico.bind("oob-vv-emp", { onSelect: (id) => { this.vvItem = id; this.vvMsg = ""; this.vvEscolha = ""; this.render(); } });
   };
 })();
