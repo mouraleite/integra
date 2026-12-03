@@ -3365,6 +3365,12 @@ circle.donut-segment {
 .repac-page .repac-filtros .ml-emp-filter { flex: 1 1 0; width: auto; max-width: none; min-width: 0; }
 .repac-page .ml-emp-filter-panel { width: max-content; min-width: 100%; max-width: min(560px, 72vw); }
 .repac-page .ml-emp-filter-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* DFC do orçamento: a lista abre na largura do nome mais comprido (empresa em uma linha só). */
+[id^="orc-dfc-"][id$="-box"] .ml-emp-filter-panel { width: max-content; min-width: 100%; max-width: min(680px, 92vw); }
+#orc-dfc-cd-box .ml-emp-filter-panel { left: auto; right: 0; }
+[id^="orc-dfc-"][id$="-box"] .ml-emp-filter-item { align-items: center; }
+[id^="orc-dfc-"][id$="-box"] .ml-emp-filter-item input { margin-top: 0; }
+[id^="orc-dfc-"][id$="-box"] .ml-emp-filter-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .repac-kpi {
   width: 100%;
   text-align: left;
