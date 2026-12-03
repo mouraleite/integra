@@ -794,7 +794,7 @@ Object.assign(window.OrionOrcamentosApp, {
     const soEstoque = erros.length > 0 && erros.every((x) => x.indexOf("Sem estoque para orçar") === 0);
     if (erros.length && !(soEstoque && e.ignorarEstoque)) { e.erros = erros; e.estoqueBloq = soEstoque; e.ignorarEstoque = false; return this.render(); }
     // administrador liberou: grava com a marca de quem liberou e quais empreendimentos passaram do estoque (campo novo no cabeçalho)
-    e.marcaCab = erros.length ? { trava_estoque_liberada: { por: this.usuarioEmail(), em: new Date().toISOString(), empreendimentos: kx.filter((p) => p.primeiroNeg >= 0).map((p) => p.cc) } } : null;
+    e.marcaCab = erros.length ? { trava_estoque_liberada: { por: this.usuarioEmail(), em: new Date().toISOString(), empreendimentos: kx.filter((p) => p.primeiroNeg >= 0).map((p) => p.cc) } } : { trava_estoque_liberada: null }; // salvo sem passar do estoque: tira a marca antiga
     e.estoqueBloq = false; e.ignorarEstoque = false; e.erros = [];
     return salvar.apply(this, arguments);
   };
