@@ -573,6 +573,19 @@
       return id;
     }
 
+    // Só troca uma linha que já existe (UPDATE, sem upsert). O upsert também passa pela regra de INSERT do banco,
+    // e há tabelas em que quem pode alterar não pode inserir (ex.: o gestor decide o pedido de liberação).
+    // Devolve true se o banco trocou a linha; false se ela não existe ou a regra do banco não deixou.
+    async function atualizar(id, dados) {
+      const atual = await obter(id);
+      if (!atual) return false;
+      delete atual.id;
+      const linha = B.paraLinha(mapa, fundir(atual, dados || {}), id);
+      delete linha[chave];
+      const r = await sb().from(mapa.tabela).update(linha).eq(chave, String(id)).select(chave);
+      return (checar(r) || []).length > 0;
+    }
+
     async function criar(dados) {
       const id = B.novoId();
       await gravar(id, dados);
@@ -622,7 +635,7 @@
 
     return {
       mapa, ouvir,
-      listar: aposPronto(listar), obter: aposPronto(obter), gravar: aposPronto(gravar),
+      listar: aposPronto(listar), obter: aposPronto(obter), gravar: aposPronto(gravar), atualizar: aposPronto(atualizar),
       criar: aposPronto(criar), excluir: aposPronto(excluir),
       paraLinha: (o, id) => B.paraLinha(mapa, o, id), paraObjeto: obj,
     };

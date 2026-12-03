@@ -22992,8 +22992,12 @@ window.decidirLiberacaoReneg = async function(id, status) {
   let gravou = false;
   try {
     if (window.DadosCobranca) {
-      // updateDoc -> gravar com merge (lê a linha e troca só estes campos).
-      await window.DadosCobranca.tabela("reneg_liberacao").gravar(id, { status: status, decididoEm: pedido.decididoEm, decididoPor: pedido.decididoPor }, { merge: true });
+      // UPDATE da linha (não upsert): o upsert passava pela regra de INSERT, que só aceita pedido pendente,
+      // e o gestor do pedido não conseguia decidir. Só o administrador passava.
+      const tab = window.DadosCobranca.tabela("reneg_liberacao");
+      const campos = { status: status, decididoEm: pedido.decididoEm, decididoPor: pedido.decididoPor };
+      if (typeof tab.atualizar === "function") await tab.atualizar(id, campos);
+      else await tab.gravar(id, campos, { merge: true });
       // 03/12/2026: a gravação pode "passar" sem trocar a linha (o banco recusa a quem não pode decidir). Confere.
       const lidos = await window.DadosCobranca.tabela("reneg_liberacao").listar();
       const noBanco = (lidos || []).find((p) => p && p.id === id);
