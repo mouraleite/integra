@@ -14515,7 +14515,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
       const peso = nivel === "total" ? 700 : 600;
       return `
         <div style="text-align: center; display: flex; flex-direction: column; align-items: center;">
-          <div style="font-weight: ${peso}; color: ${cor}; font-size: ${tam}; margin-bottom: 3px;">${n.toLocaleString('pt-BR')} ${n === 1 ? 'título' : 'títulos'}</div>
+          <div style="font-weight: ${peso}; color: ${cor}; font-size: ${tam}; margin-bottom: 3px;">${n.toLocaleString('pt-BR')}</div>
           ${nivel === "cc" ? "" : `<div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
             <div style="width: 8px; height: 8px; border-radius: 50%; background-color: ${color}; opacity: 0.8;"></div>
             <span style="font-size: ${nivel === "total" ? "0.75rem" : "0.7rem"}; color: ${nivel === "total" ? "#475569" : "#64748b"}; font-weight: ${nivel === "total" ? 600 : 500};">${pct}%</span>
