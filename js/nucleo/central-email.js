@@ -1854,19 +1854,42 @@ const CentralEmailApp = {
   async verTemplate(id) {
     const t = this.achar(id);
     if (!t) return;
+    // Fila ainda não montada nesta sessão: abre já com o aviso e troca pela prévia do cliente real quando chegar.
+    if (!(window.rawClientList || []).length) {
+      this.abrirLeitura(t.nome, `<span style="color:#64748b;">Carregando os clientes da Fila para a prévia com um título real desta tag…</span>`, "");
+    }
     const p = await this.previaTemplate(t);
     this.abrirLeitura(p.titulo, p.html, this.botaoExtrato(p.cliente) + this.botaoEnviarUm(t, p.cliente));
   },
 
+  /** Monta a Fila se ainda não estiver na memória e espera (até 2 min) os clientes chegarem. */
+  esperarFila(limiteMs) {
+    if ((window.rawClientList || []).length) return Promise.resolve(true);
+    this.carregarFilaParaPrevia();
+    const inicio = Date.now();
+    const limite = Number(limiteMs) || 120000;
+    return new Promise((ok) => {
+      const ver = () => {
+        if ((window.rawClientList || []).length) return ok(true);
+        if (Date.now() - inicio > limite) return ok(false);
+        setTimeout(ver, 1000);
+      };
+      ver();
+    });
+  },
+
   /** Prévia do e-mail do template com um cliente real: primeiro quem recebe hoje por ele; senão, alguém da mesma
-      tag na fila; sem ninguém, o cliente de exemplo. Usada no olhinho e na aprovação. */
+      tag na fila (maior atraso primeiro); sem ninguém na tag, o cliente de exemplo. Usada no olhinho e na aprovação. */
   async previaTemplate(t) {
+    try { await this.esperarFila(); } catch (e) {}
     const c = this.clientesDoTemplate(t)[0] || this.clientesDaTag(t.tag)[0];
     if (c) return { titulo: c.customerName || t.nome, html: await this.previaCliente(t, c), cliente: c };
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), this.EXEMPLO));
     return {
       titulo: t.nome,
-      html: `<span style="color:#64748b;">Nenhum cliente desta tag na fila de hoje: prévia com o cliente de exemplo.</span><br><br>`
+      html: `<span style="color:#b45309;font-weight:600;">${(window.rawClientList || []).length
+          ? "Nenhum cliente nesta tag na Fila de hoje"
+          : "A Fila não carregou (tente de novo em instantes)"}: prévia com dados de EXEMPLO, não use para conferir valores.</span><br><br>`
         + (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "")
         + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, this.EXEMPLO, this.PARCELAS_EXEMPLO), this.EXEMPLO, t.layoutTextos)
         + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato em PDF anexado no envio</span>` : "")
