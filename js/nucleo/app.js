@@ -3899,6 +3899,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     titleOverride = "Home";
   }
   window._crmAbaPedida = tabId;
+  // 03/12/2026: última tela fora do mapa jurídico, para o Fechar do mapa voltar a ela.
+  if (tabId !== "mapa-juridico") window._crmAbaAntesMapa = [tabId, titleOverride];
   if (typeof window.crmGrupoSobDemandaPendente === "function") {
     const grupoSobDemanda = window.crmGrupoSobDemandaPendente(tabId);
     if (grupoSobDemanda) {
@@ -60448,6 +60450,12 @@ window.closeMapaJuridico = function() {
   window._mapaJuridicoReturn = false;
   const overlay = document.getElementById("mapa-juridico-overlay");
   if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+  // 03/12/2026: aberto pelo menu, a aba do mapa só tem o "Abrindo o mapa jurídico…"; ao fechar, volta à tela anterior.
+  const aba = document.getElementById("tab-mapa-juridico");
+  if (aba && aba.style.display !== "none" && typeof switchTab === "function") {
+    const antes = window._crmAbaAntesMapa || ["construcao-home", "Home"];
+    switchTab(antes[0] || "construcao-home", antes[1] || undefined);
+  }
 };
 
 window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
