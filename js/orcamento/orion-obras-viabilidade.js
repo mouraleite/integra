@@ -27,7 +27,22 @@
     vvFases(doc) { if (Array.isArray(doc.fases)) return doc.fases; try { return JSON.parse(doc.fases_json || "[]"); } catch (e) { return []; } },
     vvInicio(doc) {
       if (doc.mes1_acompanhamento) return doc.mes1_acompanhamento;
-      const dt = (this.vvFases(doc)[0] || {}).dates || {};
+      const f0 = this.vvFases(doc)[0] || {}, dt = f0.dates || {};
+      // mês 1 do fluxo da viabilidade = a data de cada etapa menos o "mês de início" da curva dela (aquisição, projetos, obras,
+      // marketing, comercial, vendas); vale a data que mais se repete (antes usava a data de lançamento, que é o mês da 1ª venda)
+      const mi = (j) => { try { const o = typeof j === "string" ? JSON.parse(j) : j; return o && Number(o.mes_inicio) > 0 ? Number(o.mes_inicio) : null; } catch (e) { return null; } };
+      const c = f0.construction || {}, ex = f0.expenses || {}, rv = f0.revenue || {};
+      const pares = [[dt.data_inicio_aquisicao, mi(c.curva_aquisicao_json)], [dt.data_inicio_projetos, mi(c.curva_projetos_json)], [dt.data_inicio_obras, mi(c.curva_obras_json)],
+        [dt.data_inicio_mkt, mi(ex.curva_marketing_json)], [dt.data_inicio_comercial, mi(ex.curva_comercial_json)], [dt.data_lancamento, mi(rv.velocidade_vendas_json)]];
+      const conta = {};
+      pares.forEach(([d, m]) => {
+        if (!/^\d{4}-\d{2}/.test(String(d || "")) || !m) return;
+        const [a, mm] = String(d).slice(0, 7).split("-").map(Number), t = a * 12 + (mm - 1) - (m - 1);
+        const k = `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+        conta[k] = (conta[k] || 0) + 1;
+      });
+      const melhor = Object.entries(conta).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0];
+      if (melhor) return melhor[0];
       const d = dt.data_base_fluxo || dt.data_lancamento || dt.data_inicio_obras || dt.data_registro || dt.data_inicio_comercial || "";
       return /^\d{4}-\d{2}/.test(String(d)) ? String(d).slice(0, 7) : "";
     },
