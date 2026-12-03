@@ -447,13 +447,19 @@ Object.assign(window.OrionOrcamentosApp, {
         if (un.some(Boolean)) prev.set(cc, { nome, un });
       }
       if (!prev.size) throw new Error(`A planilha não tem distratos previstos para ${ano}.`);
-      const semTicket = [];
+      const semTicket = [], doSienge = [];
       let totUn = 0, totVgv = 0;
-      prev.forEach((p, cc) => {
+      for (const [cc, p] of prev) {
         const vendas = e.grade.filter((l) => String(l.cc) === cc && !l.distrato);
         const tkMes = (m) => { let u = 0, v = 0; vendas.forEach((l) => { const n = Math.abs(Number(l.meses[m].vendas) || 0); u += n; v += n * (Number(l.meses[m].ticket) || 0); }); return u ? v / u : 0; };
         let ua = 0, va = 0; for (let m = 0; m < 12; m++) vendas.forEach((l) => { const n = Math.abs(Number(l.meses[m].vendas) || 0); ua += n; va += n * (Number(l.meses[m].ticket) || 0); });
-        const tkAno = ua ? va / ua : 0;
+        let tkAno = ua ? va / ua : 0;
+        if (!tkAno) {
+          // sem venda orçada: ticket médio das vendas dos últimos 6 meses em que houve venda no Sienge
+          e.aviso = `Buscando no Sienge o ticket médio das últimas vendas de ${cc} ${p.nome}…`; this.render();
+          const tk = await this.ticketUltimasVendas(cc);
+          if (tk) { tkAno = tk.ticket; doSienge.push(`${cc} ${p.nome}: ${C.fmtReais(Math.round(tk.ticket), true)} (${tk.contratos} venda(s) de ${tk.de} a ${tk.ate})`); }
+        }
         let l = e.grade.find((x) => String(x.cc) === cc && x.distrato && !x.plano_venda);
         if (!l) {
           const cad = this.cadDep || {};
@@ -467,14 +473,46 @@ Object.assign(window.OrionOrcamentosApp, {
           l.meses[m] = { vendas: n ? -n : 0, ticket: n ? t : 0 };
           totUn += n; totVgv += (n * t) / 100;
         }
-      });
+      }
       e.abaVendas = "distratos";
       e.erros = [];
       e.aviso = `Distratos de ${ano} preenchidos pela planilha "${f.name}" (aba ${achou.aba}): ${prev.size} empreendimento(s), ${totUn} unidade(s), VGV distratado ${C.fmtReais(Math.round(totVgv * 100), true)}.`
-        + (semTicket.length ? ` Sem venda orçada para tirar o ticket médio (VGV zero): ${semTicket.join("; ")} — informe o ticket na linha.` : "")
+        + (doSienge.length ? ` Sem venda orçada no ano: ticket médio das vendas dos últimos 6 meses com venda no Sienge — ${doSienge.join("; ")}.` : "")
+        + (semTicket.length ? ` Sem venda orçada e sem venda no Sienge para tirar o ticket médio (VGV zero): ${semTicket.join("; ")} — informe o ticket na linha.` : "")
         + " Confira e clique em Salvar para gravar (nada foi gravado ainda).";
       this.render();
     } catch (err) { e.erros = ["Não consegui ler a previsão de distratos: " + (err.message || err)]; this.render(); }
+  },
+  /**
+   * Ticket médio (centavos) das vendas do empreendimento nos últimos 6 meses em que houve venda no Sienge: contratos emitidos,
+   * cancelados e distratados (todos foram venda), valor de venda ÷ unidades do contrato. { ticket, contratos, de, ate } ou null.
+   */
+  async ticketUltimasVendas(cc) {
+    this._ticketSienge = this._ticketSienge || {};
+    if (this._ticketSienge[cc] !== undefined) return this._ticketSienge[cc];
+    const porMes = {};
+    try {
+      for (const sit of [2, 3, 4]) {
+        for (let off = 0; off < 20000; off += 200) {
+          const r = await window.siengeFetchWithRetry(`/sales-contracts?enterpriseId=${encodeURIComponent(cc)}&situation=${sit}&limit=200&offset=${off}`);
+          const l = (r && r.results) || [];
+          l.forEach((c) => {
+            const mes = String(c.contractDate || c.issueDate || "").slice(0, 7);
+            const valor = Math.abs(Number(c.totalSellingValue != null ? c.totalSellingValue : c.value) || 0);
+            if (!/^\d{4}-\d{2}$/.test(mes) || !(valor > 0)) return;
+            const un = Math.max(1, ((c.salesContractUnits || c.units || []).length) || 1);
+            const x = (porMes[mes] = porMes[mes] || { valor: 0, un: 0, n: 0 });
+            x.valor += valor; x.un += un; x.n += 1;
+          });
+          if (l.length < 200) break;
+        }
+      }
+    } catch (err) { return (this._ticketSienge[cc] = null); }
+    const meses = Object.keys(porMes).sort().slice(-6);
+    if (!meses.length) return (this._ticketSienge[cc] = null);
+    const v = meses.reduce((s, m) => s + porMes[m].valor, 0), u = meses.reduce((s, m) => s + porMes[m].un, 0);
+    const fmt = (m) => m.slice(5) + "/" + m.slice(0, 4);
+    return (this._ticketSienge[cc] = { ticket: Math.round((v / u) * 100), contratos: meses.reduce((s, m) => s + porMes[m].n, 0), de: fmt(meses[0]), ate: fmt(meses[meses.length - 1]) });
   },
   /** Situação comercial das unidades no Sienge (mesmos nomes da tela Estoque comercial do Integra). */
   SITUACAO_UNIDADE: { D: "Disponível", C: "Reservada", R: "Reserva técnica", E: "Permuta", M: "Mútuo", P: "Proposta", V: "Vendida", L: "Locado", T: "Transferida", G: "Terceiros", O: "Vendida em pré-contrato" },
@@ -626,6 +664,7 @@ Object.assign(window.OrionOrcamentosApp, {
         </div>
       </div>
       ${this.htmlExcel()}
+      ${e.estoqueBloq && this.ehAdmin() ? `<div style="padding:8px 12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;margin-bottom:8px;font-size:0.8rem;display:flex;gap:10px;align-items:center;flex-wrap:wrap">A trava de estoque não deixou salvar (veja os empreendimentos acima). Como administrador, você pode gravar assim mesmo: o orçamento fica marcado com os empreendimentos que passaram do estoque, quem liberou e quando. <button type="button" class="btn btn-secondary" style="height:32px" ${e.salvando ? "disabled" : ""} onclick="OrionOrcamentosApp.salvarIgnorandoEstoque()">Salvar mesmo assim</button></div>` : ""}
       ${e.aviso ? `<div style="padding:8px 12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:8px;font-size:0.8rem">${this.esc(e.aviso)}</div>` : ""}
       ${ip ? `<div style="border:1px solid #fde68a;background:#fffbeb;border-radius:8px;padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
           <div style="font-size:0.8rem"><b>IPCA em cascata</b> no ticket médio de ${this.esc(e.grade[ip.i].cc)} · ${this.esc(e.grade[ip.i].plano_venda || "sem plano")}, a partir de ${C.MESES[ip.mi]}</div>
@@ -675,8 +714,19 @@ Object.assign(window.OrionOrcamentosApp, {
       else if (p.primeiroNeg >= 0) erros.push(`Sem estoque para orçar: ${p.cc} ${p.nome} — em ${C.MESES[p.primeiroNeg]} o estoque fica ${p.fim[p.primeiroNeg]} (disponível hoje no Sienge: ${p.e0}). Reduza as vendas ou inclua distratos.`);
     });
     e.aviso = ""; e.conferindo = false;
-    if (erros.length) { e.erros = erros; return this.render(); }
+    const soEstoque = erros.length > 0 && erros.every((x) => x.indexOf("Sem estoque para orçar") === 0);
+    if (erros.length && !(soEstoque && e.ignorarEstoque)) { e.erros = erros; e.estoqueBloq = soEstoque; e.ignorarEstoque = false; return this.render(); }
+    // administrador liberou: grava com a marca de quem liberou e quais empreendimentos passaram do estoque (campo novo no cabeçalho)
+    e.marcaCab = erros.length ? { trava_estoque_liberada: { por: this.usuarioEmail(), em: new Date().toISOString(), empreendimentos: kx.filter((p) => p.primeiroNeg >= 0).map((p) => p.cc) } } : null;
+    e.estoqueBloq = false; e.ignorarEstoque = false; e.erros = [];
     return salvar.apply(this, arguments);
+  };
+  /** Só administrador: grava mesmo com empreendimento passando do estoque (a leitura do Sienge tem de ter dado certo). */
+  A.salvarIgnorandoEstoque = function () {
+    const e = this.edicao;
+    if (!e || !this.ehAdmin()) return;
+    e.ignorarEstoque = true;
+    return this.salvarEdicao();
   };
 })();
 

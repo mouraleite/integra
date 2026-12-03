@@ -449,7 +449,7 @@ const OrionOrcamentosApp = {
         if (!C.editavel(atual.status)) throw new Error(`O orçamento está "${atual.status}" e não pode ser editado.`);
         for (const b of novos) { const { _id, ...dados } = b; tx.set(fc.doc(window.OrionBanco.db, col.itens, _id), dados); }
         for (let b = novos.length; b < (Number(atual.blocos) || 1); b++) tx.delete(fc.doc(window.OrionBanco.db, col.itens, `${id}_${b}`));
-        const n = Object.assign({}, atual, {
+        const n = Object.assign({}, atual, e.marcaCab || {}, {
           totais: C.somarLinhas(e.linhas), linhas: e.linhas.length, blocos: novos.length,
           linhas_venda: (vendasNovas || []).length, vgv: (vendasNovas || []).reduce((s, v) => s + (Number(v.vgv) || 0), 0),
           rev: (Number(atual.rev) || 0) + 1, alterado_por: quem, alterado_em: new Date().toISOString()
