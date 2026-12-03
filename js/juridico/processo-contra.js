@@ -340,22 +340,29 @@ const ProcessoContraApp = {
   },
 
   htmlPopup() {
-    const autorBusca = this.papelAutor === "cliente" ? `${this.htmlPesquisa()}${this.htmlFichaBloco()}` : `<div id="pc-autor-slot"></div>`;
-    const largo = true;
+    // Três blocos numerados, na ordem em que se preenche: quem processa, contra quem e os dados do processo.
+    const autorCliente = this.papelAutor === "cliente";
+    const sec = (n, titulo, dica) => `<div class="pc-sec"><h4><span>${n}</span> ${titulo}</h4>${dica ? `<small>${dica}</small>` : ""}</div>`;
     return `<div class="pc-tela pc-folha" id="pc-popup">
       <div class="pc-popup-corpo">
-        <div class="pc-partes${largo ? " is-stack" : ""}">
+        <div class="pc-partes is-stack">
           <section class="pc-parte">
-            <h4>Autor</h4>
-            ${this.htmlAbasAutor()}
-            ${autorBusca}
+            ${sec(1, "Autor", "Quem abre o processo")}
+            <div class="pc-autor-linha${autorCliente ? " is-cliente" : ""}">
+              ${this.htmlAbasAutor()}
+              ${autorCliente ? "" : `<div id="pc-autor-slot" class="pc-autor-slot"></div>`}
+            </div>
+            ${autorCliente ? `${this.htmlPesquisa()}${this.htmlFichaBloco()}` : ""}
           </section>
           <section class="pc-parte">
-            <h4>Réu</h4>
+            ${sec(2, "Réu", "Contra quem o processo é aberto")}
             ${this.htmlReu()}
           </section>
+          <section class="pc-parte">
+            ${sec(3, "Dados do processo", "Número, valor, motivo e o PDF")}
+            ${this.htmlDadosProcesso()}
+          </section>
         </div>
-        ${this.htmlDadosProcesso()}
       </div>
     </div>`;
   },
@@ -806,7 +813,8 @@ const ProcessoContraApp = {
       return `<option value="${this.esc(u.id)}"${sel}>${this.esc(u.name || u.id)}</option>`;
     }).join("");
     return `<div class="crm-card pc-pesq">
-      <div class="crm-card-header pc-pesq-head"><h3>Pesquisar</h3></div>
+      <div class="crm-card-header pc-pesq-head"><h3>Pesquisar cliente</h3>
+        <button type="button" class="btn btn-secondary pc-limpar" id="pcf-limpar" title="Nova busca / limpar"><i data-lucide="eraser" style="width:14px;"></i> Limpar</button></div>
       <div class="crm-card-content" style="padding-bottom:0;">
         <div class="pc-pesq-grid">
           <div class="form-group"><label>Título (Contas a Receber)</label>
@@ -819,9 +827,7 @@ const ProcessoContraApp = {
             <select class="form-control" id="pcf-filter-emp" style="display:none;"><option value="">Selecione...</option>${optsEmp}</select>
             <div id="pcf-emp-slot"></div></div>
           <div class="form-group"><label>Unidade</label>
-            <select class="form-control" id="pcf-filter-unidade"><option value="">Selecione o emp...</option>${optsUni}</select></div>
-          <div class="form-group" style="display:flex;align-items:flex-end;">
-            <button type="button" class="btn btn-primary" id="pcf-limpar" style="height:38px;width:100%;" title="Nova Busca / Limpar"><i data-lucide="eraser" style="width:14px;margin-right:6px;"></i> Limpar</button></div>
+            <select class="form-control" id="pcf-filter-unidade"><option value="">Escolha o empreendimento</option>${optsUni}</select></div>
           <div class="form-group" style="grid-column:1 / 2;"><label>Nome do Cliente</label>
             <div class="pc-drop"><input type="text" class="form-control" id="pcf-filter-nome" placeholder="Digite para buscar..." value="${this.esc(this.fNome)}" autocomplete="off"></div></div>
           <div class="form-group" style="grid-column:2 / 3;"><label>Telefone</label>
@@ -1187,7 +1193,7 @@ const ProcessoContraApp = {
     if (!cc) {
       this.unidades = [];
       if (sel) {
-        sel.innerHTML = `<option value="">Selecione o emp...</option>`;
+        sel.innerHTML = `<option value="">Escolha o empreendimento</option>`;
         sel.disabled = true;
       }
       this.travarFiltros();

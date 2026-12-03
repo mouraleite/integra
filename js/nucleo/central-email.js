@@ -91,7 +91,7 @@ const CentralEmailApp = {
 
   assinatura(t) {
     return [t && t.nome, t && t.assunto, t && t.corpo, t && t.tag, t && t.diasVencido,
-      (t && t.destino) || "contrato", (t && t.para) || "", (t && t.cc) || "", (t && t.remetente) || ""].join("\u0001");
+      (t && t.destino) || "contrato", (t && t.para) || "", (t && t.cc) || "", (t && t.remetente) || "", (t && t.layout) || ""].join("\u0001");
   },
 
   // Lista de e-mails válidos, sem repetição, a partir de texto separado por vírgula, ponto e vírgula ou espaço.
@@ -961,6 +961,16 @@ const CentralEmailApp = {
                   <span class="cem2-ferr-nota">Selecione um trecho e clique em Negrito (ou Ctrl+B). No texto ele fica entre **asteriscos**; no e-mail sai em negrito.</span>
                 </div>
                 <textarea id="cem-corpo" class="cem-campo" placeholder="Escreva o e-mail ou use a aba Sugestões. Clique, arraste ou copie as variáveis ao lado.">${this.esc(atual ? atual.corpo : "")}</textarea>
+                <div class="cem2-formato">
+                  <span class="cem2-formato-rot">Formato do e-mail</span>
+                  <button type="button" id="cem-fmt-texto" class="cem2-aba" onclick="CentralEmailApp.usarTextoSimples()"><i data-lucide="align-left" style="width:14px;height:14px;"></i> Texto simples</button>
+                  <button type="button" id="cem-fmt-html" class="cem2-aba" onclick="CentralEmailApp.criarHtml()"><i data-lucide="layout-template" style="width:14px;height:14px;"></i> Criar HTML</button>
+                  <span id="cem-fmt-nav" class="cem2-formato-nav" hidden>
+                    <button type="button" class="btn btn-secondary" onclick="CentralEmailApp.trocarModelo(-1)">Anterior</button>
+                    <span id="cem-fmt-nome" class="cem2-formato-nome"></span>
+                    <button type="button" class="btn btn-primary" onclick="CentralEmailApp.trocarModelo(1)">Próximo</button>
+                  </span>
+                </div>
                 <p class="cem2-nota" id="cem-previa-nota"></p>
                 <div id="cem-previa" class="cem-previa"></div>
               </div>
@@ -1006,8 +1016,54 @@ const CentralEmailApp = {
     const S = window.CentralEmailSugestoes;
     if (S && S.tomSugerido) this.ia.tom = S.tomSugerido(this.iaCampos().tag);
     this.previa = { indice: -1, lista: [] };
+    this.layoutEdit = (atual && atual.layout && this.modelos().achar(atual.layout)) ? atual.layout : "";
     this.montarClientesPrevia();
     this.atualizarPreview();
+  },
+
+  /* ---------- Formato do e-mail ----------
+     Texto simples: o e-mail sai só com o texto escrito. Criar HTML: o mesmo texto (com as variáveis) vestido
+     num modelo visual da Moura Leite (js/nucleo/central-email-modelos.js); Próximo e Anterior trocam o modelo.
+     O modelo escolhido fica no template (campo layout) e o servidor monta o e-mail com ele. */
+  modelos() {
+    return window.CentralEmailModelos || { MODELOS: [], achar: () => null, envolver: (id, h) => h };
+  },
+
+  usarTextoSimples() {
+    this.layoutEdit = "";
+    this.atualizarPreview();
+  },
+
+  criarHtml() {
+    const lista = this.modelos().MODELOS;
+    if (!lista.length) return this.aviso("Os modelos HTML não carregaram. Atualize a página (Ctrl+F5).");
+    if (!this.layoutEdit) this.layoutEdit = lista[0].id;
+    this.atualizarPreview();
+  },
+
+  trocarModelo(passo) {
+    const lista = this.modelos().MODELOS;
+    if (!lista.length) return;
+    const i = Math.max(0, lista.findIndex((m) => m.id === this.layoutEdit));
+    this.layoutEdit = lista[(i + passo + lista.length) % lista.length].id;
+    this.atualizarPreview();
+  },
+
+  pintarFormato() {
+    const lista = this.modelos().MODELOS;
+    const m = this.layoutEdit ? this.modelos().achar(this.layoutEdit) : null;
+    const bt = document.getElementById("cem-fmt-texto");
+    const bh = document.getElementById("cem-fmt-html");
+    const nav = document.getElementById("cem-fmt-nav");
+    const nome = document.getElementById("cem-fmt-nome");
+    if (bt) bt.classList.toggle("is-on", !m);
+    if (bh) bh.classList.toggle("is-on", !!m);
+    if (nav) nav.hidden = !m;
+    if (nome && m) {
+      nome.textContent = "Modelo " + (lista.indexOf(m) + 1) + " de " + lista.length + ": " + m.nome;
+      nome.title = m.descricao;
+    }
+    return m;
   },
 
   /* ---------- Cliente da prévia ----------
@@ -1401,9 +1457,29 @@ const CentralEmailApp = {
       : "Prévia com um cliente de exemplo. No envio, nome, unidade, empreendimento, cidade e vencimento saem do contrato.";
     const titulo = this.semNegrito(this.aplicar(String((assunto && assunto.value) || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), dp.ctx));
     const anexo = /\{\{extrato\}\}/.test(String((corpo && corpo.value) || "") + String((assunto && assunto.value) || ""));
-    previa.innerHTML = (titulo ? `<strong>Título:</strong> ${this.esc(titulo)}<br><br>` : "")
-      + this.htmlEmail(corpo && corpo.value, dp.ctx, dp.parcelas)
-      + (anexo ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(dp.ctx.titulo)}.pdf (anexado no envio)</span>` : "");
+    const modelo = this.pintarFormato();
+    const textoHtml = this.htmlEmail(corpo && corpo.value, dp.ctx, dp.parcelas);
+    const rodapeAnexo = anexo ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(dp.ctx.titulo)}.pdf (anexado no envio)</span>` : "";
+    if (!modelo) {
+      previa.classList.remove("is-html");
+      previa.innerHTML = (titulo ? `<strong>Título:</strong> ${this.esc(titulo)}<br><br>` : "") + textoHtml + rodapeAnexo;
+      return;
+    }
+    // Modelo HTML: a prévia vai num iframe para os estilos do e-mail não se misturarem com os do Integra.
+    if (nota) nota.textContent += " Modelo " + modelo.nome + ": " + modelo.descricao;
+    const doc = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body style=\"margin:0;\">"
+      + this.modelos().envolver(modelo.id, `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;">${textoHtml}</div>`, dp.ctx)
+      + "</body></html>";
+    previa.classList.add("is-html");
+    previa.innerHTML = (titulo ? `<p style="margin:0 0 8px;"><strong>Título:</strong> ${this.esc(titulo)}</p>` : "")
+      + `<iframe class="cem-previa-html" title="Prévia do e-mail em HTML"></iframe>` + rodapeAnexo;
+    const fr = previa.querySelector("iframe");
+    if (fr) {
+      fr.srcdoc = doc;
+      fr.addEventListener("load", () => {
+        try { fr.style.height = (fr.contentDocument.body.scrollHeight + 10) + "px"; } catch (e) { /* prévia segue com a altura padrão */ }
+      });
+    }
   },
 
   async salvar(id) {
@@ -1441,6 +1517,7 @@ const CentralEmailApp = {
       para: destino === "fixo" ? this.listaEmails(paraTxt).join(", ") : "",
       cc: this.listaEmails(ccTxt).join(", "),
       remetente: this.caixaValida((document.getElementById("cem-de") || {}).value),
+      layout: this.layoutEdit && this.modelos().achar(this.layoutEdit) ? this.layoutEdit : "",
       criadoPorEmail: (anterior && anterior.criadoPorEmail) || quem.email,
       criadoPorNome: (anterior && anterior.criadoPorNome) || quem.nome,
       status: "pendente",
@@ -1514,7 +1591,7 @@ const CentralEmailApp = {
     const t = this.achar(id);
     if (!t) return;
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), this.EXEMPLO));
-    this.abrirLeitura(t.nome, (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "") + this.htmlEmail(t.corpo, this.EXEMPLO, this.PARCELAS_EXEMPLO)
+    this.abrirLeitura(t.nome, (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "") + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, this.EXEMPLO, this.PARCELAS_EXEMPLO), this.EXEMPLO)
       + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato em PDF anexado no envio</span>` : ""));
   },
 
@@ -1530,7 +1607,7 @@ const CentralEmailApp = {
       + (dest.para.length ? "Para: " + this.esc(dest.para.join(", ")) + "<br>" : (t.destino === "fixo" ? "" : "Para: e-mail do cliente no Sienge<br>"))
       + (dest.cc.length ? "Cópia: " + this.esc(dest.cc.join(", ")) + "<br>" : "");
     this.abrirLeitura(c.customerName || t.nome, `<span style="color:#64748b;">${cab}</span><br>` + (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "")
-      + this.htmlEmail(t.corpo, ctx, this.parcelasDe(c))
+      + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, ctx, this.parcelasDe(c)), ctx)
       + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(ctx.titulo)}.pdf</span>` : ""));
   },
 
