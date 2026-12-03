@@ -1583,8 +1583,25 @@ const FinanciamentoApp = {
       contract: { unitName: proc.unit, enterpriseId: proc.empId },
       customer: FinanciamentoState.customer
     };
+    this.garantirPrimeiraEtapa(proc);
     FinanciamentoState.view = "fluxo";
     this.render();
+  },
+
+  /** 03/12/2026: iniciar o financiamento já inicia a 1ª etapa (não precisa do botão "Iniciar etapa").
+   *  Vale também para processo aberto que ficou sem etapa. A data de entrada é a do início do financiamento. */
+  garantirPrimeiraEtapa(proc) {
+    if (!proc || proc.currentStageId || !this.isProcessoAberto(proc)) return false;
+    const folhas = this.folhasEtapa(this.catalogoEtapas());
+    const primeira = folhas[0];
+    if (!primeira) return false;
+    const agora = new Date().toISOString();
+    proc.currentStageId = primeira.id;
+    proc.done = proc.done || {};
+    if (!proc.done[primeira.id]) proc.done[primeira.id] = proc.startedAt || agora;
+    proc.updatedAt = agora;
+    this.saveProcess(proc);
+    return true;
   },
 
   procKey(customerId, contractId) {
@@ -1652,6 +1669,7 @@ const FinanciamentoApp = {
       this.saveProcess(proc);
     }
     FinanciamentoState.selected = { customerId, contractId, titulo, contractNumber, contract, customer };
+    this.garantirPrimeiraEtapa(proc);
     FinanciamentoState.process = proc;
     FinanciamentoState.view = "fluxo";
     this.render();
