@@ -1644,6 +1644,14 @@ button.btn-fechar:hover,
   color: #000;
 }
 
+/* Botões do rodapé da janela de documento (NEX, termos do Financiamento): mesma altura, alinhados */
+#pdf-view-overlay .print-hidden-buttons { align-items: center; }
+#pdf-view-overlay .print-hidden-buttons .btn,
+#pdf-view-overlay .modal-header .btn-fechar {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 40px; box-sizing: border-box; padding: 0 16px; margin: 0; line-height: 1; white-space: nowrap;
+}
+
 /* Responsividade B?sica */
 /* Responsividade B?sica */
 @media (max-width: 1024px) {

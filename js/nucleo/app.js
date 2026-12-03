@@ -26032,9 +26032,25 @@ function setPdfPrintLogo(enabled) {
 function closePdfModal() {
   const overlay = document.getElementById("pdf-view-overlay");
   if (!overlay) return;
+  if (window._pdfOverlayBloqueado) return;
   overlay.classList.remove("active");
   overlay.classList.remove("no-print-logo");
+  // Ações extras (ex.: salvar documento do Financiamento) só valem enquanto a janela está aberta.
+  window._pdfOverlayAcao = null;
+  const aviso = document.getElementById("pdf-overlay-status");
+  if (aviso) aviso.textContent = "";
+  const imprimir = document.getElementById("pdf-overlay-imprimir");
+  if (imprimir) imprimir.disabled = false;
+  if (window.FinanciamentoApp && typeof window.FinanciamentoApp.aoFecharPrevia === "function") {
+    window.FinanciamentoApp.aoFecharPrevia();
+  }
 }
+
+function pdfOverlayImprimir() {
+  if (typeof window._pdfOverlayAcao === "function") return window._pdfOverlayAcao();
+  return window.print();
+}
+window.pdfOverlayImprimir = pdfOverlayImprimir;
 
 window.nomeArquivoDemonstrativoDistrato = function() {
   const sale = (typeof g_distSale !== "undefined" && g_distSale) || {};
@@ -47578,6 +47594,7 @@ async function previewDocPadrao(tipo) {
       SALDO_DEVEDOR_PRESENTE: '48.320,15 (quarenta e oito mil, trezentos e vinte reais e quinze centavos)',
       PERIODO_CONGELAMENTO_INICIO: '10/12/2026',
       PERIODO_CONGELAMENTO_FIM: '10/02/2027',
+      VALIDADE: (function() { const d = new Date(); const u = new Date(d.getFullYear(), d.getMonth() + 1, 0); return u.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }) + ' - ' + u.toLocaleDateString('pt-BR'); })(),
       QTD_PARCELAS_CONGELADAS: '3',
       DATA_EMISSAO_EXTENSO: new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }),
       SALDO_DEVEDOR: 'R$ 48.320,15',

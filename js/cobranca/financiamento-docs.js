@@ -2,7 +2,9 @@
    Etapa 1: termo de simulação do saldo devedor.
    Etapa 4: declaração de saldo devedor.
    Etapa 10: termo de quitação por financiamento.
-   Os textos ficam em Configurações gerais → Documentos padrões. */
+   Os textos ficam em Configurações gerais → Documentos padrões.
+   Ao gerar, abre a janela de visualização (mesma da NEX). "Imprimir / Salvar PDF" grava o PDF na etapa
+   e envia à unidade no Sienge com o nome e a tag no padrão do Assistente de Anexos. */
 (function () {
   const CFG = {
     simiq: {
@@ -10,29 +12,31 @@
       corpoId: "doc-simiq-corpo",
       storage: "crm_docpadrao_simiq",
       defaultTitle: "TERMO DE SIMULAÇÃO DO SALDO DEVEDOR PARA EFEITOS DE INTERVENIENTE QUITANTE",
-      arquivo: "Termo de simulação do saldo devedor",
-      botao: "Gerar termo de simulação",
-      dica: "Etapa 1. O saldo e as parcelas saem do Sienge. O PDF baixa aqui e fica pronto para enviar à unidade."
+      janela: "Termo de simulação do saldo devedor",
+      tipoTermo: "simulacao-saldo-devedor",
+      tag: "TERMO DE SIMULAÇÃO DO SALDO DEVEDOR (IQ)"
     },
     deciq: {
       titleId: "doc-deciq-title",
       corpoId: "doc-deciq-corpo",
       storage: "crm_docpadrao_deciq",
       defaultTitle: "DECLARAÇÃO DE SALDO DEVEDOR PARA EFEITOS DE INTERVENIENTE QUITANTE",
-      arquivo: "Declaração de saldo devedor",
-      botao: "Gerar declaração de saldo devedor",
-      dica: "Etapa 4. Declara o saldo para a instituição financeira. A quitação sai na etapa 10."
+      janela: "Declaração de saldo devedor",
+      tipoTermo: "declaracao-saldo-devedor",
+      tag: "DECLARAÇÃO DE SALDO DEVEDOR (IQ)"
     },
     quifin: {
       titleId: "doc-quifin-title",
       corpoId: "doc-quifin-corpo",
       storage: "crm_docpadrao_quifin",
       defaultTitle: "TERMO DE QUITAÇÃO POR FINANCIAMENTO",
-      arquivo: "Termo de quitação por financiamento",
-      botao: "Gerar termo de quitação por financiamento",
-      dica: "Etapa 10. Usa o saldo declarado neste financiamento, ou o total recebido no título se o saldo já estiver zerado."
+      janela: "Termo de quitação por financiamento",
+      tipoTermo: "quitacao-financiamento",
+      tag: "TERMO DE QUITAÇÃO POR FINANCIAMENTO"
     }
   };
+
+  const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 
   function dinheiro(n) {
     const v = Number(n);
@@ -55,6 +59,17 @@
     return s || "—";
   }
 
+  function dataExtensoDeIso(iso) {
+    const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return "";
+    return Number(m[3]) + " de " + MESES[Number(m[2]) - 1] + " de " + m[1];
+  }
+
+  function hojeIso() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
   function numero(row, campo) {
     if (!row || row[campo] == null || row[campo] === "") return NaN;
     return Number(row[campo]);
@@ -75,32 +90,6 @@
     return (Number.isFinite(saldo) && saldo > 0.009) || (Number.isFinite(vp) && vp > 0.009);
   }
 
-  function tabelaParcelas(linhas) {
-    if (!linhas.length) return "Não há parcelas em aberto neste título na data da consulta.";
-    const cel = "border:1px solid #cbd5e1;padding:4px 6px;";
-    const cab = "<tr>"
-      + "<th style=\"" + cel + "text-align:left;\">Parcela</th>"
-      + "<th style=\"" + cel + "text-align:left;\">Vencimento</th>"
-      + "<th style=\"" + cel + "text-align:right;\">Valor original</th>"
-      + "<th style=\"" + cel + "text-align:right;\">Saldo corrigido</th>"
-      + "<th style=\"" + cel + "text-align:right;\">Valor presente</th>"
-      + "</tr>";
-    const corpo = linhas.map((row) => {
-      const parc = row.installmentNumber || row.installmentId || "—";
-      const orig = numero(row, "originalValue");
-      const atual = numero(row, "currentBalance");
-      const vp = numero(row, "presentValue");
-      return "<tr>"
-        + "<td style=\"" + cel + "\">" + parc + "</td>"
-        + "<td style=\"" + cel + "\">" + dataBr(row.dueDate) + "</td>"
-        + "<td style=\"" + cel + "text-align:right;\">" + (Number.isFinite(orig) ? dinheiro(orig) : "—") + "</td>"
-        + "<td style=\"" + cel + "text-align:right;\">" + (Number.isFinite(atual) ? dinheiro(atual) : "—") + "</td>"
-        + "<td style=\"" + cel + "text-align:right;\">" + (Number.isFinite(vp) ? dinheiro(vp) : "—") + "</td>"
-        + "</tr>";
-    }).join("");
-    return "<table style=\"width:100%;border-collapse:collapse;font-size:10pt;margin:8px 0 12px;\">" + cab + corpo + "</table>";
-  }
-
   function modelo(kind) {
     const cfg = CFG[kind];
     let salvo = {};
@@ -109,6 +98,10 @@
     const corpoEl = document.getElementById(cfg.corpoId);
     const titulo = (titleEl && titleEl.value) || salvo[cfg.titleId] || cfg.defaultTitle;
     let corpo = (corpoEl && String(corpoEl.value || "").trim()) || salvo[cfg.corpoId] || (corpoEl && corpoEl.defaultValue) || "";
+    // Modelo salvo antes do padrão Word (sem as variáveis novas): volta ao texto de fábrica.
+    if ((kind === "simiq" || kind === "deciq") && corpoEl && !/\{\{\s*SALDO_DEVEDOR_PRESENTE\s*\}\}/.test(corpo)) {
+      corpo = String(corpoEl.defaultValue || corpo);
+    }
     return { cfg: cfg, titulo: titulo, corpo: String(corpo || "") };
   }
 
@@ -129,14 +122,236 @@
       return "";
     },
 
-    botaoDocumentoEtapa(stageId, kind) {
+    ehEtapaQuitacao(stageId, index) {
+      const folhas = this.folhasEtapa(this.catalogoEtapas());
+      const idx = Number.isInteger(index) ? index : folhas.findIndex((f) => String(f.id) === String(stageId));
+      if (idx < 0 || !folhas[idx]) return false;
+      return this.docDaEtapa(folhas[idx], idx) === "quifin";
+    },
+
+    /* Tag da etapa: usa a tag cadastrada no Assistente de Anexos quando existir com esse nome; senão o nome padrão. */
+    tagDaEtapa(kind) {
       const cfg = CFG[kind];
       if (!cfg) return "";
-      const sid = String(stageId).replace(/'/g, "");
-      return `<div class="fin-doc">
-        <button type="button" class="btn btn-primary btn-sm" id="fin-doc-${sid}" onclick="FinanciamentoApp.gerarDocumentoEtapa('${sid}')">${this.esc(cfg.botao)}</button>
-        <p id="fin-doc-st-${sid}">${this.esc(cfg.dica)}</p>
-      </div>`;
+      const fold = typeof anexosFoldTag === "function"
+        ? anexosFoldTag
+        : (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+      const alvo = fold(cfg.tag);
+      const achada = (this._tagsUnidade || []).find((t) => fold(t && t.name) === alvo);
+      return achada && achada.name ? String(achada.name) : cfg.tag;
+    },
+
+    nomeArquivoPadrao(cc, unitName, tag, dateIso) {
+      const m = String(dateIso || hojeIso()).match(/^(\d{4})-(\d{2})-(\d{2})/);
+      const sufixo = m ? (" " + m[3] + "." + m[2] + "." + m[1]) : "";
+      const unidade = String(unitName || "").replace(/^Quadra-Lote:\s*/i, "").replace(/-/g, " ").trim();
+      const bruto = String(cc || "").trim() + " " + unidade + " - " + String(tag || "").replace(/[\\/]+/g, " ").trim() + sufixo + ".pdf";
+      return typeof anexosSafeFileName === "function"
+        ? anexosSafeFileName(bruto)
+        : bruto.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+    },
+
+    /* Variáveis do termo de simulação (etapa 1) e da declaração (etapa 4), a partir dos dados do contrato. */
+    variaveisTermoSaldo(kind, proc, dados) {
+      const holders = Array.isArray(dados.titulares) ? dados.titulares : [];
+      if (!holders.length) throw new Error("Não encontrei titulares para preencher o documento.");
+      const titularesTexto = holders.length === 1
+        ? (holders[0].nome + " – CPF/CNPJ: " + holders[0].documento)
+        : holders.map((p, idx) => (idx + 1) + "º TITULAR: " + p.nome + " – CPF/CNPJ: " + p.documento).join("\n");
+      const dataExtenso = dataExtensoDeIso(dados.emissao);
+      if (!dataExtenso) throw new Error("A data de emissão do documento é inválida.");
+      const periodo = dados.periodoCongelamento || {};
+      const saldoFmt = this.fmtMoney(dados.saldoPresente);
+      const saldoExt = extenso(dados.saldoPresente);
+      const comercialFmt = this.fmtMoney(dados.valorComercial);
+      const comercialExt = extenso(dados.valorComercial);
+      const validade = kind === "simiq" && dados.validadeExtenso
+        ? (dados.validadeExtenso + " - " + (dados.validadeNumerica || dataBr(dados.validade)))
+        : (dataExtensoDeIso(dados.validade) + " - " + dataBr(dados.validade));
+      const numContrato = String(proc.contractNumber || proc.contractId || "—");
+      return {
+        PREAMBULO: String(dados.preambulo || "").trim(),
+        EMPREENDIMENTO: String(dados.empreendimento || proc.emp || "—"),
+        UNIDADE_NOME: String(dados.unidade || proc.unit || "—"),
+        TITULARES_CONTRATO: titularesTexto,
+        NOME_CLIENTE: holders[0].nome,
+        CPF_CNPJ: holders[0].documento,
+        VALOR_COMERCIAL: String(dados.valorComercialTexto || (comercialFmt.replace(/^R\$\s*/, "") + (comercialExt ? " (" + comercialExt + ")" : ""))),
+        VALOR_COMERCIAL_FORMATADO: comercialFmt,
+        VALOR_COMERCIAL_EXTENSO: comercialExt,
+        SALDO_DEVEDOR_PRESENTE: String(dados.saldoPresenteTexto || (saldoFmt.replace(/^R\$\s*/, "") + (saldoExt ? " (" + saldoExt + ")" : ""))),
+        SALDO_DEVEDOR: saldoFmt,
+        SALDO_DEVEDOR_EXTENSO: saldoExt,
+        SALDO_CORRIGIDO: saldoFmt,
+        SALDO_CORRIGIDO_EXTENSO: saldoExt,
+        PERIODO_CONGELAMENTO_INICIO: periodo.inicio ? dataBr(periodo.inicio) : "—",
+        PERIODO_CONGELAMENTO_FIM: periodo.fim ? dataBr(periodo.fim) : "—",
+        QTD_PARCELAS_CONGELADAS: String(periodo.quantidade || 0),
+        VALIDADE: validade,
+        DATA_EMISSAO_EXTENSO: dataExtenso,
+        DATA_HOJE_EXTENSO: dataExtenso,
+        DATA_ATUAL_EXTENSO: dataExtenso,
+        DATA_BASE_SALDO: dataBr(dados.emissao),
+        CIDADE_ATUAL: "Botucatu",
+        TITULO: String(proc.titulo || proc.receivableBillId || "—"),
+        NUM_CONTRATO: numContrato,
+        NUMERO_CONTRATO: numContrato,
+        EMPRESA_NOME: "MOURA LEITE LOTEAMENTOS"
+      };
+    },
+
+    /* Preenche o modelo de Documentos padrões e devolve o que a janela e o PDF precisam. */
+    montarDocumento(kind, map, info) {
+      const doc = modelo(kind);
+      if (!doc.corpo.trim()) {
+        throw new Error("O modelo não está preenchido. Abra Configurações gerais → Documentos padrões e salve o texto.");
+      }
+      let corpo = doc.corpo;
+      if (typeof applyDistratoConditionals === "function") {
+        corpo = applyDistratoConditionals(corpo, { hasConjuge: !!map._HAS_CONJUGE });
+      }
+      const markup = typeof window.formatDocPadraoMarkup === "function" ? window.formatDocPadraoMarkup(corpo) : corpo;
+      const rel = window.RelacionamentoApp;
+      const preencher = rel && typeof rel._fillDocVars === "function"
+        ? rel._fillDocVars(markup, map)
+        : (typeof window.applyDistratoTemplateVars === "function" ? window.applyDistratoTemplateVars(markup, map) : markup);
+      let filled = String(preencher || "");
+      if (typeof window.centerSimpleDocSignature === "function") filled = window.centerSimpleDocSignature(filled);
+      const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 28px;">Título: ${this.esc(info.tituloNum || "—")} | Unidade: ${this.esc(info.unidadeRotulo || "—")}</div>
+      <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.02em;margin:0 0 22px;">${this.esc(doc.titulo)}</h2>`;
+      const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;white-space:pre-wrap;color:#111;";
+      const visivel = (s) => String(s || "").replace(/<[^>]+>/g, "").trim();
+      const blocos = [];
+      filled.split(/\n[ \t]*\n/).map((b) => b.replace(/^\n+|\s+$/g, "")).filter((b) => visivel(b) || /<table/i.test(b)).forEach((b) => {
+        const txt = visivel(b);
+        if (blocos.length && /^_{5,}/.test(txt)) blocos[blocos.length - 1] += "\n\n" + b;
+        else blocos.push(b);
+      });
+      return {
+        titulo: doc.titulo,
+        topo: topo,
+        corpoCss: corpoCss,
+        blocos: blocos.length ? blocos : [filled],
+        filled: filled
+      };
+    },
+
+    previaHtml(doc) {
+      return doc.topo + `<div style="${doc.corpoCss}">${doc.filled}</div>`;
+    },
+
+    /* Etapas 1 e 4: monta o documento e abre a janela de visualização. */
+    prepararPreviaTermoSaldo(kind, stageId, proc, dados, opcoes) {
+      const map = this.variaveisTermoSaldo(kind, proc, dados);
+      const codEmp = String(proc.costCenterId || proc.empId || "").trim();
+      const unidadeRotulo = [codEmp, dados.unidade].filter(Boolean).join(" - ") || dados.unidade || "—";
+      const doc = this.montarDocumento(kind, map, {
+        tituloNum: String(proc.titulo || proc.receivableBillId || "—"),
+        unidadeRotulo: unidadeRotulo
+      });
+      this.abrirPreviaDocumento(stageId, kind, { doc: doc, dados: dados, opcoes: opcoes || {} });
+      return true;
+    },
+
+    abrirPreviaDocumento(stageId, kind, ctx) {
+      const cfg = CFG[kind];
+      const overlay = document.getElementById("pdf-view-overlay");
+      const conteudo = document.getElementById("pdf-document-content");
+      const titulo = document.getElementById("pdf-modal-title");
+      const rel = window.RelacionamentoApp;
+      if (!cfg) throw new Error("Documento da etapa não reconhecido.");
+      if (!overlay || !conteudo) throw new Error("A janela de visualização do documento não está disponível. Atualize a página.");
+      if (!rel || typeof rel._paginarDoc !== "function" || typeof rel._baixarPaginasPdf !== "function") {
+        throw new Error("Gerador de PDF padrão (Documentos Padrões) não está disponível. Atualize a página e tente novamente.");
+      }
+      const tag = this.tagDaEtapa(kind);
+      this._previa = Object.assign({ stageId: String(stageId), kind: kind, tag: tag, salvando: false }, ctx);
+      if (titulo) titulo.textContent = cfg.janela;
+      conteudo.innerHTML = this.previaHtml(ctx.doc);
+      conteudo.scrollTop = 0;
+      const aviso = document.getElementById("pdf-overlay-status");
+      if (aviso) aviso.textContent = "Ao salvar, o PDF fica na etapa e vai para a unidade no Sienge com a tag “" + tag + "”.";
+      const botao = document.getElementById("pdf-overlay-imprimir");
+      if (botao) botao.disabled = false;
+      window._pdfOverlayBloqueado = false;
+      window._pdfOverlayAcao = () => this.salvarPreviaDocumento();
+      overlay.classList.remove("no-print-logo");
+      overlay.classList.add("active");
+      if (window.lucide) lucide.createIcons();
+    },
+
+    aoFecharPrevia() {
+      if (this._previa && !this._previa.salvando) this._previa = null;
+    },
+
+    async salvarPreviaDocumento() {
+      const previa = this._previa;
+      const proc = FinanciamentoState.process;
+      if (!previa || previa.salvando || !proc) return false;
+      const cfg = CFG[previa.kind];
+      const botao = document.getElementById("pdf-overlay-imprimir");
+      const aviso = document.getElementById("pdf-overlay-status");
+      const dizer = (texto) => { if (aviso) aviso.textContent = texto; };
+      previa.salvando = true;
+      window._pdfOverlayBloqueado = true;
+      if (botao) botao.disabled = true;
+      let erroSienge = "";
+      let jaEstava = false;
+      try {
+        const rel = window.RelacionamentoApp;
+        const unit = (previa.dados && previa.dados.unit) || {};
+        const nome = this.nomeArquivoPadrao(unit.costCenterId || proc.costCenterId || proc.empId, unit.name || proc.unitName || proc.unit, previa.tag, previa.dados.emissao);
+        dizer("Gerando o PDF…");
+        const paginas = rel._paginarDoc(previa.doc.topo, previa.doc.blocos, previa.doc.corpoCss);
+        const pdf = await rel._baixarPaginasPdf(paginas, nome, { retornar: true });
+        const blob = pdf && typeof pdf.output === "function" ? pdf.output("blob") : null;
+        if (!blob || !blob.size) throw new Error("O PDF ficou vazio.");
+        dizer("Salvando o documento nesta etapa…");
+        const termo = await this.guardarTermoSaldo(proc, previa.stageId, blob, previa.dados, Object.assign({}, previa.opcoes, {
+          tipo: cfg.tipoTermo,
+          fileName: nome,
+          siengeTag: previa.tag
+        }));
+        dizer("Enviando para a unidade no Sienge…");
+        this._erroEnvioTermo = "";
+        const enviado = await this.enviarTermoSienge(previa.stageId, termo.id, { blob: blob, semRender: true });
+        if (!enviado) erroSienge = this._erroEnvioTermo || "Não foi possível enviar ao Sienge.";
+        jaEstava = !!(termo && termo.siengeJaExistia);
+        try {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = nome;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+        } catch (eDownload) {
+          console.warn("[Financiamento] cópia do PDF", eDownload);
+        }
+      } catch (e) {
+        console.error("[Financiamento] salvar documento", e);
+        dizer((e && e.message) || "Não foi possível salvar o documento.");
+        previa.salvando = false;
+        window._pdfOverlayBloqueado = false;
+        if (botao) botao.disabled = false;
+        return false;
+      }
+      const stageId = previa.stageId;
+      previa.salvando = false;
+      window._pdfOverlayBloqueado = false;
+      if (typeof window.closePdfModal === "function") window.closePdfModal();
+      this._previa = null;
+      this.render();
+      const st = document.getElementById("fin-termo-st-" + stageId);
+      if (st) {
+        st.textContent = erroSienge
+          ? ("Documento salvo na etapa e baixado, mas não foi para o Sienge: " + erroSienge + " Use “Enviar para o Sienge” no bloco de documentos.")
+          : (jaEstava
+            ? "Documento salvo na etapa. O arquivo já estava na unidade."
+            : "Documento salvo na etapa, enviado à unidade no Sienge e baixado.");
+      }
+      return true;
     },
 
     async contratoDoProc(proc) {
@@ -289,47 +504,29 @@
       return { emp: emp, nome: nome, block: block, lot: lot, area: area, areaLabel: areaLabel || "____", matricula: String(matricula || "").trim() || "____", unitId: unitId };
     },
 
-    async gerarDocumentoEtapa(stageId) {
+    /* Etapa 10: termo de quitação por financiamento. Abre a janela de visualização. */
+    async gerarTermoQuitacao(stageId) {
       const proc = FinanciamentoState.process;
-      if (!proc) return;
-      const folhas = this.folhasEtapa(this.catalogoEtapas());
-      const idx = folhas.findIndex((f) => String(f.id) === String(stageId));
-      const etapa = idx >= 0 ? folhas[idx] : null;
-      const kind = this.docDaEtapa(etapa, idx);
-      const cfg = CFG[kind];
-      const st = document.getElementById("fin-doc-st-" + stageId);
-      const btn = document.getElementById("fin-doc-" + stageId);
-      if (!cfg) return;
-      if (this._docBusy) return;
+      const btn = document.getElementById("fin-termo-gerar-" + stageId);
+      const st = document.getElementById("fin-termo-st-" + stageId);
+      if (!proc || String(proc.currentStageId || "") !== String(stageId) || !this.ehEtapaQuitacao(stageId)) return false;
+      if (this._docBusy || this._previa) return false;
       this._docBusy = true;
-      const btnHtml = btn ? btn.innerHTML : "";
-      if (btn) { btn.disabled = true; btn.textContent = "Gerando…"; }
-      if (st) st.textContent = "Consultando o saldo no Sienge…";
+      if (btn) { btn.disabled = true; btn.textContent = "Carregando…"; }
+      const dizer = (texto) => { if (st) st.textContent = texto; };
+      dizer("Consultando o título no Sienge…");
       try {
-        const doc = modelo(kind);
-        if (!doc.corpo.trim()) {
-          alert("O modelo não está preenchido. Abra Configurações gerais → Documentos padrões e salve o texto.");
-          return;
-        }
         const customer = await this.clienteDoProc(proc);
         const sale = await this.contratoDoProc(proc) || {};
         const saldo = await this.saldoDoTitulo(proc, sale, customer);
         const pago = await this.valorPago(customer, sale);
         const saldoUsado = saldo.presente > 0 ? saldo.presente : saldo.corrigido;
-        let valorQuitacao = saldoUsado;
-        if (kind === "quifin") {
-          if (!(valorQuitacao > 0) && proc.saldoIq && Number(proc.saldoIq.valor) > 0) valorQuitacao = Number(proc.saldoIq.valor);
-          if (!(valorQuitacao > 0)) valorQuitacao = pago;
-        }
-        if (kind !== "quifin" && !(saldoUsado > 0)) {
-          alert("Não há saldo em aberto neste título no Sienge. A simulação e a declaração não foram geradas.");
-          if (st) st.textContent = "Sem saldo em aberto para este título.";
-          return;
-        }
-        if (kind === "quifin" && !(valorQuitacao > 0)) {
-          alert("Não foi possível apurar o valor da quitação. Gere antes a declaração na etapa 4 ou confira o título no Sienge.");
-          if (st) st.textContent = "Sem valor de quitação para este título.";
-          return;
+        let valorQuitacao = Number(proc.saldoDevedorDeclarado) > 0 ? Number(proc.saldoDevedorDeclarado) : saldoUsado;
+        if (!(valorQuitacao > 0) && proc.saldoIq && Number(proc.saldoIq.valor) > 0) valorQuitacao = Number(proc.saldoIq.valor);
+        if (!(valorQuitacao > 0)) valorQuitacao = pago;
+        if (!(valorQuitacao > 0)) {
+          dizer("Sem valor de quitação para este título. Gere antes a declaração na etapa 4 ou confira o título no Sienge.");
+          return false;
         }
         const un = await this.unidadeDoContrato(proc, sale);
         const unit = {
@@ -356,12 +553,11 @@
           try { preamble = window.getPreambleForContract(unit, saleDoc) || ""; } catch (e) { preamble = ""; }
         }
         if (!preamble || /NÃO CADASTRADO/i.test(String(preamble))) {
-          alert("Preâmbulo não cadastrado para o centro de custo deste contrato. Cadastre-o antes de gerar o documento.");
-          if (st) st.textContent = "Falta o preâmbulo deste centro de custo.";
-          return;
+          dizer("Falta o preâmbulo deste centro de custo. Cadastre-o antes de gerar o documento.");
+          return false;
         }
         const valorContrato = Number(sale.totalSellingValue || sale.value || sale.contractValue || sale.updatedContractValue || 0);
-        const hoje = new Date().toLocaleDateString("pt-BR");
+        const emissao = hojeIso();
         const extras = {
           SALDO_DEVEDOR: dinheiro(saldoUsado),
           SALDO_DEVEDOR_EXTENSO: extenso(saldoUsado),
@@ -374,8 +570,7 @@
           VALOR_CONTRATO: valorContrato > 0 ? dinheiro(valorContrato) : "____",
           VALOR_CONTRATO_EXTENSO: valorContrato > 0 ? extenso(valorContrato) : "",
           QTD_PARCELAS_ABERTAS: String(saldo.linhas.length || 0),
-          TABELA_PARCELAS: tabelaParcelas(saldo.linhas),
-          DATA_BASE_SALDO: hoje,
+          DATA_BASE_SALDO: dataBr(emissao),
           MATRICULA: un.matricula,
           AREA_LOTE: un.areaLabel,
           NUM_CONTRATO: String(saleDoc.contractNumber || proc.contractNumber || "____"),
@@ -385,64 +580,30 @@
           ? window.buildLegalDocVarMap(customer, saleDoc, unit, { preambleText: preamble, map: extras, titulo: saldo.billId || proc.titulo })
           : Object.assign({ PREAMBULO: preamble, NOME_CLIENTE: customer.name || "" }, extras);
         Object.keys(extras).forEach((k) => { map[k] = extras[k]; });
-        let corpo = doc.corpo;
-        if (typeof applyDistratoConditionals === "function") {
-          corpo = applyDistratoConditionals(corpo, { hasConjuge: !!map._HAS_CONJUGE });
-        }
-        const markup = typeof window.formatDocPadraoMarkup === "function" ? window.formatDocPadraoMarkup(corpo) : corpo;
-        const rel = window.RelacionamentoApp;
-        const preencher = rel && typeof rel._fillDocVars === "function"
-          ? rel._fillDocVars(markup, map)
-          : (typeof window.applyDistratoTemplateVars === "function" ? window.applyDistratoTemplateVars(markup, map) : markup);
-        let filled = String(preencher || "");
-        if (typeof window.centerSimpleDocSignature === "function") filled = window.centerSimpleDocSignature(filled);
         const codEmp = map.CODIGO_EMPREENDIMENTO && map.CODIGO_EMPREENDIMENTO !== "____" ? map.CODIGO_EMPREENDIMENTO : (un.emp || "");
         const quadraLote = [un.block, un.lot].filter(Boolean).join(" - ");
-        const unidade = [codEmp, quadraLote || un.nome].filter(Boolean).join(" - ");
-        const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 28px;">Título: ${this.esc(saldo.billId || proc.titulo || "—")} | Unidade: ${this.esc(unidade || "—")}</div>
-          <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.02em;margin:0 0 22px;">${this.esc(doc.titulo)}</h2>`;
-        const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;white-space:pre-wrap;color:#111;";
-        const visivel = (s) => String(s || "").replace(/<[^>]+>/g, "").trim();
-        const blocos = [];
-        filled.split(/\n[ \t]*\n/).map((b) => b.replace(/^\n+|\s+$/g, "")).filter((b) => visivel(b) || /<table/i.test(b)).forEach((b) => {
-          const txt = visivel(b);
-          if (blocos.length && /^_{5,}/.test(txt)) blocos[blocos.length - 1] += "\n\n" + b;
-          else blocos.push(b);
+        const unidadeRotulo = [codEmp, quadraLote || un.nome].filter(Boolean).join(" - ");
+        const doc = this.montarDocumento("quifin", map, {
+          tituloNum: saldo.billId || proc.titulo || "—",
+          unidadeRotulo: unidadeRotulo
         });
-        if (!rel || typeof rel._paginarDoc !== "function" || typeof rel._baixarPaginasPdf !== "function") {
-          throw new Error("Gerador de PDF indisponível.");
-        }
-        const paginas = rel._paginarDoc(topo, blocos.length ? blocos : [filled], corpoCss);
-        const nomeCli = customer.name || proc.customerName || "";
-        const fileName = typeof window.buildFichaPdfFilename === "function"
-          ? window.buildFichaPdfFilename(cfg.arquivo, { contrato: unidade, costCenterId: codEmp, titulo: saldo.billId || proc.titulo, nome: nomeCli })
-          : cfg.arquivo + " | Título " + (saldo.billId || proc.titulo || "") + ".pdf";
-        const pdf = await rel._baixarPaginasPdf(paginas, fileName, { retornar: true });
-        if (pdf && typeof pdf.save === "function") pdf.save(fileName);
-        if (kind !== "quifin" && saldoUsado > 0) {
-          proc.saldoIq = { valor: saldoUsado, em: new Date().toISOString(), origem: kind, titulo: saldo.billId || "" };
-          proc.updatedAt = new Date().toISOString();
-          this.saveProcess(proc);
-        }
-        try {
-          const bytes = pdf && pdf.output ? pdf.output("arraybuffer") : null;
-          if (bytes) {
-            const arquivo = new File([bytes], fileName, { type: "application/pdf" });
-            this.guardarPendentes(stageId, [arquivo]);
-          }
-        } catch (e) {}
-        if (st) st.textContent = "PDF gerado. Escolha a tag e clique em Enviar para a unidade, se quiser arquivar.";
+        const dados = {
+          emissao: emissao,
+          validade: "",
+          unit: { id: un.unitId, name: un.nome, unitName: un.nome, costCenterId: un.emp, enterpriseId: un.emp, companyId: proc.companyId || sale.companyId || "" },
+          saldoPresente: valorQuitacao
+        };
+        this.abrirPreviaDocumento(stageId, "quifin", { doc: doc, dados: dados, opcoes: {} });
+        dizer("Confira o termo na janela aberta e use Imprimir / Salvar PDF.");
+        return true;
       } catch (err) {
-        console.error("[Financiamento] documento", err);
-        alert((err && err.message) || "Não foi possível gerar o documento. Confira o modelo em Documentos padrões.");
-        if (st) st.textContent = "Não foi possível gerar o documento.";
+        console.error("[Financiamento] termo de quitação", err);
+        dizer((err && err.message) || "Não foi possível gerar o termo de quitação. Confira o modelo em Documentos padrões.");
+        return false;
       } finally {
         this._docBusy = false;
-        if (btn) {
-          btn.disabled = false;
-          btn.innerHTML = btnHtml;
-        }
-        if (window.lucide) lucide.createIcons();
+        const atual = document.getElementById("fin-termo-gerar-" + stageId);
+        if (atual) { atual.disabled = false; atual.textContent = "Gerar termo de quitação"; }
       }
     }
   };
