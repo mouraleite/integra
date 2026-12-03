@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=7592cccaca">
+  <link rel="stylesheet" href="css/style.css?v=23d652a91b">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1532,7 +1532,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2347 &nbsp;&middot;&nbsp; 02/12/2026
+            v1.0.2357 &nbsp;&middot;&nbsp; 03/12/2026
           </span>
         </div>
       </div>
@@ -4581,15 +4581,21 @@ Promitente comprador(a)</textarea>
 
           <!-- Resumo Consolidado (Empresa) -->
           <div class="crm-card" style="margin-top: 1.5rem; padding: 1.2rem;">
-            <div class="crm-header" style="border: none; padding: 0; margin-bottom: 1rem;">
+            <div class="crm-header" style="border: none; padding: 0; margin-bottom: 1rem; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
               <h3
                 style="font-size: 0.95rem; font-weight: 700; color: var(--color-primary); display: flex; align-items: center; gap: 8px;">
                 <i data-lucide="building-2" style="width: 16px;"></i> Inadimplência por Empresa | Empreendimento
               </h3>
+              <!-- 03/12/2026: aging em valores ou em quantidade de títulos -->
+              <div class="aging-modo" role="group" aria-label="Ver aging em">
+                <span class="aging-modo-rotulo">Ver em</span>
+                <button type="button" class="aging-modo-btn is-ativo" data-aging-modo="valor" onclick="trocarModoAgingEmpresa('valor')"><i data-lucide="banknote"></i> Valores</button>
+                <button type="button" class="aging-modo-btn" data-aging-modo="titulos" onclick="trocarModoAgingEmpresa('titulos')"><i data-lucide="file-text"></i> Nº de títulos</button>
+              </div>
             </div>
             <div class="table-container"
               style="box-shadow: none; border: 1px solid rgba(16, 84, 54, 0.08); overflow-x: auto;">
-              <table class="custom-table" style="font-size: 0.8rem; min-width: 900px;">
+              <table id="dashboard-company-summary-table" class="custom-table aging-tabela is-valor" style="font-size: 0.8rem; min-width: 900px;">
                 <thead>
                   <tr style="background-color: #fff7ed; border-bottom: 2px solid #f97316;">
                     <th style="text-align: center; width: 60px;">ID</th>
@@ -6211,7 +6217,7 @@ Promitente comprador(a)</textarea>
                 <i data-lucide="scale" style="width: 14px; height: 14px;"></i> Enviar para Jurídico
               </button>
             </div>
-            <div style="display: flex; gap: 8px;">
+            <div class="ficha-acoes">
               <button class="btn btn-sm" id="btn-toggle-subjudice-integra" style="display: none; background-color: #fdf4ff; color: #86198f; border: 1px solid #e9d5ff; font-weight: 600;" onclick="toggleSubjudiceIntegra()" title="Marca este título como sub judice só no Integra. No Sienge ele continua fora do sub judice, segue na fila de cobrança e também aparece no menu Cobrança Sub judice.">
                 <i data-lucide="scale" style="width: 14px;" id="icon-subjudice-integra"></i> <span id="text-subjudice-integra">Sub judice no Integra</span>
               </button>
@@ -6221,6 +6227,7 @@ Promitente comprador(a)</textarea>
               <button class="btn btn-sm" id="btn-followup-gestor" style="display: none; background-color: #fdf4ff; color: #86198f; border: 1px solid #f0abfc; font-weight: 600;" onclick="window.FollowupGestor && window.FollowupGestor.abrirPedido()" title="Só administrador. Manda ao operador responsável um pop-up pedindo atualização detalhada do caso, com o resumo do contrato.">
                 <i data-lucide="clipboard-list" style="width: 14px;"></i> Pedir atualização
               </button>
+              <span class="ficha-acoes-sep" aria-hidden="true"></span>
               <button class="btn btn-primary btn-sm" id="btn-renegotiate-page">
                 <i data-lucide="handshake" style="width: 14px;"></i> Renegociar Dívida
               </button>
@@ -9033,7 +9040,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2347"></script>
+  <script defer src="js/nucleo/data.js?v=2357"></script>
   <script defer src="js/nucleo/sienge-api.js?v=92b2e2221d"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=9ee10218c7"></script>
@@ -9042,11 +9049,11 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=b18dedc412"></script>
+  <script defer src="js/nucleo/app.js?v=d65eadf633"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=b7d9177e41"></script>
-  <script defer src="js/nucleo/central-email.js?v=f60a7c1c64"></script>
+  <script defer src="js/nucleo/central-email.js?v=aecb085054"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=2b368b7f04"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=bc3370e4df"></script>
@@ -9056,7 +9063,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/cartao-taxas.js?v=d66cfab366"></script>
   <script defer src="js/cobranca/alcada-desconto.js?v=e8826f2636"></script>
   <script defer src="js/cobranca/alcada-distrato.js?v=a2fe56e2c6"></script>
-  <script defer src="js/nucleo/home-dashboard.js?v=2347"></script>
+  <script defer src="js/nucleo/home-dashboard.js?v=2357"></script>
   <script defer src="js/cobranca/anexos.js?v=0ea7b9541a"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=a3bba8c442"></script>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=3f6d4ddbf5"></script>
@@ -9090,7 +9097,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=cbcd11aadb"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2347"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2357"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=d187c4d606"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
   <script defer src="js/cobranca/doc-assinatura.js?v=7fa506478b"></script>
@@ -9119,7 +9126,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-2026.js?v=ebc6b252b1"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento.js?v=e68228ab84"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-modulo.js?v=f60e7e6138"></script>
-  <script defer src="js/financeiro/prestacao-contas.js?v=8b1ca0775b"></script>
+  <script defer src="js/financeiro/prestacao-contas.js?v=7e6cc8f02a"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script defer src="js/financeiro/fluxo-caixa.js?v=44f77ad16f"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-2027.js?v=eceb14cc8f"></script>
@@ -9160,7 +9167,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/fiscal/fiscal-rastrear-pedido.js?v=faee274af1"></script>
   <script defer src="js/nucleo/indexadores.js?v=c875968a7a"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=8983d0de9a"></script>
-  <script defer src="js/cobranca/financiamento.js?v=90b83921c6"></script>
+  <script defer src="js/cobranca/financiamento.js?v=02a90a49c6"></script>
   <script defer src="js/cobranca/financiamento-docs.js?v=e9d1459aaa"></script>
   <script src="js/cobranca/repactuacoes.js?v=e5e3956b42"></script>
   <script type="text/x-sob-demanda" data-grupo="repactuacao-lote" data-src="js/cobranca/repactuacao-lote.js?v=df73e6b823"></script>
