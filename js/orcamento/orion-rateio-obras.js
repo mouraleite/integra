@@ -52,6 +52,26 @@
           g.rateioObra = { centros: (regra.centros || []).map(dig), produto: dig(prod.cc), pct: num(prod.pct), lancamentos: regra.lancamentos || [] };
         });
       });
+      // centros unidos: tudo o que está lançado nos centros "de" entra no empreendimento dos centros "para", no centro de mesmo final
+      try {
+        const r2 = await window.OrionStore.ler("centros_unidos", []);
+        this.centrosUnidos = Array.isArray(r2.itens) ? r2.itens : [];
+      } catch (e) { this.centrosUnidos = []; }
+      const todosCcs = ((window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || []).map((c) => ({ cc: dig(c.id), nome: c.name || c.nome || "" }));
+      (this.grupos || []).forEach((g) => {
+        this.centrosUnidos.forEach((u) => {
+          const de = dig(u.de), para = dig(u.para);
+          if (!de || !para || !g.membros.some((m) => m.cc.indexOf(para) === 0 && m.cc.length === para.length + 2)) return;
+          const origem = todosCcs.filter((c) => c.cc.indexOf(de) === 0 && c.cc.length === de.length + 2);
+          g.membros = g.membros.map((m) => Object.assign({}, m));
+          origem.forEach((c) => {
+            if (g.membros.some((m) => m.cc === c.cc)) return;
+            const base = (this.obras || []).find((o) => o.cc === c.cc);
+            g.membros.push(Object.assign({ fase: g.status, cidade: "", participacao: 0, rateio: [] }, base || {}, { cc: c.cc, nome: c.nome, acompanhar: true, incluidoPeloRateio: true, contaComo: para + c.cc.slice(de.length) }));
+          });
+          g.centrosUnidos = { de, para, centros: origem.map((c) => c.cc), obs: u.obs || "" };
+        });
+      });
     },
     /** Entrada do centro já com o % do rateio de obra deste empreendimento (sem rateio: a própria entrada). */
     entradaDe(g, c) {
@@ -73,11 +93,16 @@
     /** Centros do rateio que ainda não foram lidos para este empreendimento. */
     rateioFaltaLer(g) {
       const cache = this.cache && this.cache[g.chave];
-      if (!g.rateioObra || !cache) return [];
+      if (!(g.rateioObra || g.centrosUnidos) || !cache) return [];
       return g.membros.filter((m) => m.incluidoPeloRateio && !(cache.centros || []).some((c) => c.cc === m.cc)).map((m) => m.cc);
     },
+    htmlUniaoNota(g) {
+      if (!g || !g.centrosUnidos) return "";
+      const u = g.centrosUnidos, falta = this.rateioFaltaLer(g);
+      return `<div style="font-size:0.75rem;color:#105436;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:6px 10px;margin-bottom:8px">Centros unidos: tudo o que está lançado nos centros ${this.esc(u.de)}xx entra neste empreendimento, no centro ${this.esc(u.para)}xx de mesmo final (${u.centros.map((c) => `${this.esc(c)} → ${this.esc(u.para + c.slice(u.de.length))}`).join(", ")}).${falta.length ? ` <b style="color:#b45309">Falta ler ${this.esc(falta.join(", "))}: clique em Atualizar com o Sienge.</b>` : ""}</div>`;
+    },
     htmlRateioNota(g) {
-      if (!g || !g.rateioObra) return "";
+      if (!g || !g.rateioObra) return this.htmlUniaoNota(g);
       const falta = this.rateioFaltaLer(g);
       const ccs = g.membros.filter((m) => typeof m.fator === "number").map((m) => `${this.esc(m.cc)} ${this.esc(m.nome || "")}`).join("; ");
       const lf = (g.rateioObra.lancamentos || []).filter((x) => Number(x.valor) > 0).sort((x, y) => String(x.mes).localeCompare(String(y.mes)));
@@ -103,6 +128,8 @@
   if (typeof fatosOrig === "function") A.fatosComoLemos = function (item) {
     const f = fatosOrig.apply(this, arguments);
     try {
+      const u = item && item.centrosUnidos;
+      if (f && u) f.rateioHtml = (f.rateioHtml || "") + `<section><h4>Centros unidos</h4><p>Neste produto, tudo o que foi lançado nos centros ${this.esc(u.de)}xx entra no empreendimento, no centro ${this.esc(u.para)}xx de mesmo final (${u.centros.map((c) => `${this.esc(c)} → ${this.esc(u.para + c.slice(u.de.length))}`).join(", ")}): o pago, o que está em aberto e as vendas. Regra da Controladoria${u.obs ? ": " + this.esc(u.obs) : ""}.</p></section>`;
       const r = item && item.rateioObra;
       if (f && r) {
         const ccs = (item.membros || []).filter((m) => typeof m.fator === "number").map((m) => this.esc(m.cc)).join(", ");
@@ -110,7 +137,7 @@
         const totFora = fora.reduce((s, x) => s + Number(x.valor), 0);
         const mes = (m) => String(m || "").split("-").reverse().join("/");
         const notas = [...new Set(fora.map((x) => x.nota).filter(Boolean))];
-        f.rateioHtml = `<section><h4>Rateio de obra entre produtos</h4><p>A obra deste empreendimento foi feita junto com outro produto. Os centros da obra (${ccs}) entram aqui com <b>${fmtPct(r.pct)}%</b> (centro de venda ${this.esc(r.produto)}): o pago, o que está em aberto no Sienge e o que foi gasto fora do Sienge são multiplicados por esse %. A regra é da Controladoria e fica em Obras acompanhadas › Rateio de obra entre produtos.</p>`
+        f.rateioHtml = (f.rateioHtml || "") + `<section><h4>Rateio de obra entre produtos</h4><p>A obra deste empreendimento foi feita junto com outro produto. Os centros da obra (${ccs}) entram aqui com <b>${fmtPct(r.pct)}%</b> (centro de venda ${this.esc(r.produto)}): o pago, o que está em aberto no Sienge e o que foi gasto fora do Sienge são multiplicados por esse %. A regra é da Controladoria e fica em Obras acompanhadas › Rateio de obra entre produtos.</p>`
           + (fora.length ? `<p><b>Gastos fora do Sienge:</b> R$ ${totFora.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} no total da obra, lançados como obra já paga de ${mes(fora[0].mes)} a ${mes(fora[fora.length - 1].mes)} (${fora.length} parcela(s)); aqui entra ${fmtPct(r.pct)}% disso.${notas.length ? " " + notas.map((n) => this.esc(n)).join(" ") : ""}</p>` : "")
           + `</section>`;
       }
