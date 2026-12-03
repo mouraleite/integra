@@ -81,6 +81,7 @@
       const vgvVend = [];
       for (let i = 0; i < n; i++) vgvVend.push(rs.reduce((s2, r) => s2 + ((((r.monthly_cashflow || [])[i] || {}).VGV_Vendido) || 0), 0));
       const pd = fases.map((f) => f.physical_data || {});
+      const vgvTotal = fases.reduce((s2, f) => s2 + (Number((f.revenue || {}).vgv_total) || 0), 0);
       const lotes = pd.reduce((s2, x) => s2 + (Number(x.qtde_lotes_residenciais) || 0) + (Number(x.qtde_lotes_comerciais) || 0) + (Number(x.qtde_lotes_mistos) || 0), 0);
       // planos: % do VGV em curto (até 48x) e longo, pelas condições de pagamento da viabilidade
       let curto = 0, longo = 0;
@@ -91,7 +92,7 @@
         const pl = Array.isArray(cj) ? (cj.find((x) => x && x.nome === ativo) || cj[0]) : null;
         ((pl && pl.condicoes) || []).forEach((c) => { const nParc = /vista/i.test(String(c.nome || "")) ? 0 : Number(String(c.nome || "").replace(/\D/g, "")) || 0; if (nParc <= 48) curto += Number(c.perc) || 0; else longo += Number(c.perc) || 0; });
       });
-      return (this.vvMemo[k] = { cat, fluxo, ind, vgvVend, lotes, planos: curto + longo > 0 ? { curto: (curto / (curto + longo)) * 100, longo: (longo / (curto + longo)) * 100 } : null });
+      return (this.vvMemo[k] = { cat, fluxo, ind, vgvVend, vgvTotal, lotes, planos: curto + longo > 0 ? { curto: (curto / (curto + longo)) * 100, longo: (longo / (curto + longo)) * 100 } : null });
     },
     /** Acompanhamento (visão consolidada, com projeção): os mesmos totais por categoria. */
     vvAcomp(item) {
@@ -309,7 +310,7 @@
       if (/^\d{4}-\d{2}$/.test(ini)) { const [ai, mi] = ini.split("-").map(Number); (prev.vgvVend || []).forEach((v, i) => { const ano = ai + Math.floor((mi - 1 + i) / 12); vAno[ano] = (vAno[ano] || 0) + v; }); }
       const aAno = ac.vendAno || {};
       const anos = [...new Set(Object.keys(vAno).filter((k) => Math.abs(vAno[k]) > 0.5).concat(Object.keys(aAno)))].sort();
-      const vgvV = prev.ind && prev.ind.vgv_total ? prev.ind.vgv_total : Object.values(vAno).reduce((s2, v) => s2 + v, 0);
+      const vgvV = prev.vgvTotal || Object.values(vAno).reduce((s2, v) => s2 + v, 0); // VGV de tabela da viabilidade (sem juros)
       const d = ac.det, vgvA = d.vgv_total || 0;
       let cV = 0, cA = 0;
       const linhasAno = anos.map((y) => { const v = vAno[y] || 0, a = aAno[y] || 0; cV += v; cA += a; return `<tr><td style="font-weight:700">${y}</td><td class="is-right">${R(v)}</td><td class="is-right">${R(a)}</td><td class="is-right" style="${a - v < -0.5 ? "color:#b91c1c" : ""}">${R(a - v)}</td><td class="is-right">${P1(vgvV ? (cV / vgvV) * 100 : null)}</td><td class="is-right">${P1(vgvA ? (cA / vgvA) * 100 : null)}</td></tr>`; }).join("");
