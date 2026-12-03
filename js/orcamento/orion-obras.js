@@ -48,6 +48,7 @@ const OrionObrasApp = {
           categoria: ["Encerrado", "Concluído"].indexOf(main.fase) >= 0 ? "Encerrado" : "Em Andamento", status: main.fase || "Em Andamento" });
       });
       this.grupos = [...vistos.values()];
+      await this.aplicarRateioObras();
       // viabilidades do Land Bank: de cada família (viabilidade + cenários), o cenário aprovado; família sem aprovado
       // segue a regra do Órion (a original, fora "Em Andamento" e "Em Aprovação"). Obras acompanhadas ficam de fora.
       this.passo = "Lendo as viabilidades…"; this.render();
@@ -356,7 +357,8 @@ const OrionObrasApp = {
     // impostos futuros: linhas do Lucro Presumido calculadas por empresa (impostosProjetados), não mais dentro do centro
     const calc = (c, mais) => {
       const obra = (this.obras || []).find((o) => o.cc === c.cc) || {};
-      const entrada = Object.assign({}, c.entrada, { previsto: ((c.entrada && c.entrada.previsto) || []).concat(mais || []) });
+      const ent = this.entradaDe(g, c); // rateio de obra entre produtos: parte deste empreendimento
+      const entrada = Object.assign({}, ent, { previsto: ((ent && ent.previsto) || []).concat(mais || []) });
       const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: null, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: false }, this.optsVisao(c.cc, visao)));
       r._entrada = entrada;
       return r;
@@ -407,7 +409,7 @@ const OrionObrasApp = {
       if (!cache) return;
       const extras = this.cronogramaLinhas(g, cache);
       cache.centros.forEach((c) => {
-        const e = c.entrada || {}, empresa = e.empresa || this.empresaDoCc(c.cc) || "?";
+        const e = this.entradaDe(g, c) || {}, empresa = e.empresa || this.empresaDoCc(c.cc) || "?";
         if (!this.entraNoImposto(c.cc, c.nome, empresa)) return;
         const b = ((bases[empresa] = bases[empresa] || {})[c.cc] = { pis: {}, tri: {} });
         nomes[c.cc] = c.nome;
@@ -456,11 +458,11 @@ const OrionObrasApp = {
     const campos = new Set(); codigos.forEach((k) => (CAMPOS[k] || []).forEach((x) => campos.add(x)));
     // comprometido = pago + em aberto nas mesmas naturezas do orçamento (obra com obra, marketing com marketing…)
     let comprometido = 0;
-    cache.centros.forEach((c) => ["real", "previsto"].forEach((k) => ((c.entrada && c.entrada[k]) || []).forEach((r) => {
+    cache.centros.forEach((c) => { const ent = this.entradaDe(g, c); ["real", "previsto"].forEach((k) => ((ent && ent[k]) || []).forEach((r) => {
       if (r.tipo !== "OUTCOME" || C.foraDoFluxo(r)) return;
       const x = C.lerLinha(r, {});
       if (x && x.tipo === "SAIDA" && campos.has(x.campo)) comprometido += x.val;
-    })));
+    })); });
     const [a, m] = this.hoje().split("-").map(Number), prox = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, "0")}`;
     const al = C.alocarCronograma(cr.meses, comprometido, prox);
     const alvo = this.centroAlvo(g, cr.building), linhas = [];
