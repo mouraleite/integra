@@ -41,6 +41,8 @@ const rotas = {
   "supabase-token": require("./_lib/supabase-token"),
   // Publicar na produção: confere login + perfil ADMINISTRADOR dentro da própria rota.
   "publicar": require("./_lib/publicar"),
+  // Blocos interligados do pedido de envio: confere o login dentro da própria rota (e responde ao CORS das bolhas).
+  "envio-blocos": require("./_lib/envio-blocos"),
   // Link público da vistoria (cliente sem login): fica FORA do ROTAS_COM_LOGIN de propósito.
   // Protegido pelo id da vistoria + conferências na própria rota (status, caminho das fotos, limite por IP).
   "vistoria-publica": require("./_lib/vistoria-publica"),
