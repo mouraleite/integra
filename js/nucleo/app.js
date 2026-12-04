@@ -47230,6 +47230,8 @@ window.aplicarModoConfigFinanciamento = function() {
   if (!root || typeof window.hasCrmPerm !== "function") return;
   const canEdit = window.hasCrmPerm("sub_financiamento_geral_config_editar");
   root.querySelectorAll("input, select, textarea, button").forEach((el) => {
+    // As abas e a aba Bancos (js/cobranca/financiamento-bancos.js) cuidam da própria permissão.
+    if (el.hasAttribute("data-fin-cfg-aba") || el.closest("#fin-config-bancos")) return;
     el.disabled = !canEdit;
     el.style.pointerEvents = canEdit ? "" : "none";
   });

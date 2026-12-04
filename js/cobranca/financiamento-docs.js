@@ -217,6 +217,8 @@
         : (typeof window.applyDistratoTemplateVars === "function" ? window.applyDistratoTemplateVars(markup, map) : markup);
       let filled = String(preencher || "");
       if (typeof window.centerSimpleDocSignature === "function") filled = window.centerSimpleDocSignature(filled);
+      // Canais de Atendimento à esquerda, para não esticar o texto (justificado) nem afastar o telefone do rótulo.
+      filled = filled.replace(/(<strong>\s*Canais de Atendimento\s*<\/strong>[\s\S]*?)(?=\n[ \t]*\n|$)/i, (m) => '<div style="text-align:left;white-space:pre-wrap;">' + m + "</div>");
       const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 28px;">Título: ${this.esc(info.tituloNum || "—")} | Unidade: ${this.esc(info.unidadeRotulo || "—")}</div>
       <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.02em;margin:0 0 22px;">${this.esc(doc.titulo)}</h2>`;
       const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;white-space:pre-wrap;color:#111;";
@@ -270,7 +272,11 @@
       conteudo.innerHTML = this.previaHtml(ctx.doc);
       conteudo.scrollTop = 0;
       const aviso = document.getElementById("pdf-overlay-status");
-      if (aviso) aviso.textContent = "Ao salvar, o PDF fica na etapa e vai para a unidade no Sienge com a tag “" + tag + "”.";
+      if (aviso) {
+        aviso.textContent = this.ambienteDeTeste()
+          ? "Ambiente de teste: ao salvar, o PDF fica só na etapa e não vai para o Sienge."
+          : "Ao salvar, o PDF fica na etapa e vai para a unidade no Sienge com a tag “" + tag + "”.";
+      }
       const botao = document.getElementById("pdf-overlay-imprimir");
       if (botao) botao.disabled = false;
       window._pdfOverlayBloqueado = false;
@@ -297,6 +303,7 @@
       if (botao) botao.disabled = true;
       let erroSienge = "";
       let jaEstava = false;
+      let soTeste = false;
       try {
         const rel = window.RelacionamentoApp;
         const unit = (previa.dados && previa.dados.unit) || {};
@@ -312,11 +319,16 @@
           fileName: nome,
           siengeTag: previa.tag
         }));
-        dizer("Enviando para a unidade no Sienge…");
-        this._erroEnvioTermo = "";
-        const enviado = await this.enviarTermoSienge(previa.stageId, termo.id, { blob: blob, semRender: true });
-        if (!enviado) erroSienge = this._erroEnvioTermo || "Não foi possível enviar ao Sienge.";
-        jaEstava = !!(termo && termo.siengeJaExistia);
+        if (this.ambienteDeTeste()) {
+          // Teste: o documento fica só no Integra; o envio ao Sienge vale apenas em produção.
+          soTeste = true;
+        } else {
+          dizer("Enviando para a unidade no Sienge…");
+          this._erroEnvioTermo = "";
+          const enviado = await this.enviarTermoSienge(previa.stageId, termo.id, { blob: blob, semRender: true });
+          if (!enviado) erroSienge = this._erroEnvioTermo || "Não foi possível enviar ao Sienge.";
+          jaEstava = !!(termo && termo.siengeJaExistia);
+        }
         try {
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
@@ -345,7 +357,9 @@
       this.render();
       const st = document.getElementById("fin-termo-st-" + stageId);
       if (st) {
-        st.textContent = erroSienge
+        st.textContent = soTeste
+          ? "Documento salvo na etapa e baixado. Ambiente de teste: não foi enviado ao Sienge."
+          : erroSienge
           ? ("Documento salvo na etapa e baixado, mas não foi para o Sienge: " + erroSienge + " Use “Enviar para o Sienge” no bloco de documentos.")
           : (jaEstava
             ? "Documento salvo na etapa. O arquivo já estava na unidade."

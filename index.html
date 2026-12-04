@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=20261204reemb3">
+  <link rel="stylesheet" href="css/style.css?v=20261204bancos1">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1673,6 +1673,11 @@
         <div id="financiamento-root"></div>
       </section>
       <section id="tab-financiamento-config" class="tab-pane" style="display: none;">
+        <div class="ml-tabs fin-cfg-abas" role="tablist" style="margin-bottom: 12px;">
+          <button type="button" role="tab" aria-selected="true" class="ml-tab is-active" data-fin-cfg-aba="etapas" onclick="FinanciamentoBancosApp.abrirAba('etapas')"><i data-lucide="list-ordered"></i> Etapas</button>
+          <button type="button" role="tab" aria-selected="false" class="ml-tab" data-fin-cfg-aba="bancos" onclick="FinanciamentoBancosApp.abrirAba('bancos')"><i data-lucide="landmark"></i> Bancos</button>
+        </div>
+        <div id="fin-config-etapas">
         <div class="crm-card" style="margin-top: 0; padding: 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; gap: 12px;">
             <p style="font-size: 0.85rem; color: #64748b; margin: 0;">Defina os prazos médios esperados (em dias) para cada etapa quando o contrato entra em financiamento.</p>
@@ -1681,6 +1686,10 @@
             </button>
           </div>
           <div id="financiamento-tree-container" style="border: 1px solid #e2e8f0; border-radius: 8px; background: white; padding: 15px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); min-height: 200px;" ondragover="window.onDragOverFin(event)" ondrop="window.onDropFinRoot(event)"></div>
+        </div>
+        </div>
+        <div id="fin-config-bancos" style="display: none;">
+          <div id="fin-bancos-root"></div>
         </div>
       </section>
       <section id="tab-repactuacao-lote" class="tab-pane" style="display: none;">
@@ -8969,7 +8978,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=20261203docs2"></script>
+  <script defer src="js/nucleo/app.js?v=20261204bancos1"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=b7d9177e41"></script>
@@ -9086,8 +9095,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/fiscal/fiscal-rastrear-pedido.js?v=faee274af1"></script>
   <script defer src="js/nucleo/indexadores.js?v=c875968a7a"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=8983d0de9a"></script>
-  <script defer src="js/cobranca/financiamento.js?v=20261203docs2"></script>
-  <script defer src="js/cobranca/financiamento-docs.js?v=20261203docs2"></script>
+  <script defer src="js/cobranca/financiamento.js?v=20261204teste1"></script>
+  <script defer src="js/cobranca/financiamento-docs.js?v=20261204teste1"></script>
+  <script defer src="js/cobranca/financiamento-bancos.js?v=20261204bancos1"></script>
   <script src="js/cobranca/repactuacoes.js?v=e5e3956b42"></script>
   <script type="text/x-sob-demanda" data-grupo="repactuacao-lote" data-src="js/cobranca/repactuacao-lote.js?v=df73e6b823"></script>
   <script defer src="js/cobranca/registro.js?v=fa1bbaf626"></script>

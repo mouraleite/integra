@@ -333,6 +333,7 @@ const FinanciamentoApp = {
         cidade = partes.length >= 2 ? partes[0].trim() : "Sem cidade";
       }
       item.cidade = cidade || "Sem cidade";
+      item.centroCusto = amostra ? this.obraDoProc(amostra).centroCusto : "";
     });
     porEmpreendimento.sort((a, b) =>
       String(a.cidade || "").localeCompare(String(b.cidade || ""), "pt-BR", { sensitivity: "base" })
@@ -403,7 +404,7 @@ const FinanciamentoApp = {
       const ativo = detalhe && detalhe.tipo === "empreendimento" && String(detalhe.id) === id;
       const enc = encodeURIComponent(id);
       return `<button type="button" class="fin-dash-emp-item${ativo ? " is-aberto" : ""}" onclick="FinanciamentoApp.abrirDetalheDashboard('empreendimento','${enc}')" title="Ver clientes">
-        <span>${this.esc(item.nome)}</span>
+        <span title="${this.esc((item.centroCusto ? item.centroCusto + " - " : "") + item.nome)}">${item.centroCusto ? '<i class="fin-cc-id">' + this.esc(item.centroCusto) + "</i> " : ""}${this.esc(item.nome)}</span>
         <b>${item.quantidade || 0}</b>
       </button>`;
     }).join("")}</div>`;
@@ -435,7 +436,7 @@ const FinanciamentoApp = {
       return `<tr style="cursor:pointer" title="Abrir o financiamento" tabindex="0"
           onclick="FinanciamentoApp.abrirAberto('${safeKey}')" onkeydown="if(event.key==='Enter'){FinanciamentoApp.abrirAberto('${safeKey}')}">
         <td class="cc-nome" title="${this.esc(proc.customerName || "")}"><strong>${this.esc(proc.customerName || proc.customerId || "—")}</strong></td>
-        <td title="${this.esc(obra.empreendimento)}">${this.esc(obra.empreendimento)}</td>
+        <td title="${this.esc(this.empreendimentoCcTexto(obra))}">${this.empreendimentoCcHtml(obra)}</td>
         <td>${this.esc(unidade)}</td>
         <td>${this.esc(proc.contractNumber || proc.contractId || "—")}</td>
         <td class="is-center">${this.esc(proc.titulo || "—")}</td>
@@ -621,6 +622,16 @@ const FinanciamentoApp = {
         #financiamento-root .fin-dash-emp-lista { display:flex; flex-direction:column; gap:2px; }
         #financiamento-root .fin-dash-emp-item { display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; padding:10px 4px; border:0; border-bottom:1px solid #f1f5f9; background:transparent; text-align:left; font:inherit; cursor:pointer; }
         #financiamento-root .fin-dash-emp-item:last-child { border-bottom:0; }
+  #financiamento-root .fin-req { margin:10px 0; padding:10px 12px; border:1px solid #e2e8f0; border-radius:8px; background:#fff; }
+  #financiamento-root .fin-req strong { display:block; font-size:0.72rem; font-weight:800; color:#105436; text-transform:uppercase; letter-spacing:.04em; }
+  #financiamento-root .fin-req ul { list-style:none; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; }
+  #financiamento-root .fin-req li { font-size:0.8rem; font-weight:600; display:flex; gap:8px; align-items:baseline; }
+  #financiamento-root .fin-req li.is-ok { color:#105436; }
+  #financiamento-root .fin-req li.is-falta { color:#b45309; }
+  #financiamento-root .fin-req.is-erro { border-color:#f59e0b; background:#fffbeb; }
+  #financiamento-root .fin-req-msg { margin:6px 0 0; font-size:0.8rem; font-weight:700; color:#b45309; }
+  #financiamento-root .fin-req-msg:empty { display:none; }
+  #financiamento-root .fin-cc-id { font-style:normal; font-weight:800; color:#105436; font-variant-numeric:tabular-nums; }
         #financiamento-root .fin-dash-emp-item:hover, #financiamento-root .fin-dash-emp-item.is-aberto { background:#f8fafc; }
         #financiamento-root .fin-dash-emp-item span { color:#334155; font-size:0.8rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         #financiamento-root .fin-dash-emp-item b { color:#0f172a; font-size:0.82rem; font-variant-numeric:tabular-nums; }
@@ -1866,7 +1877,17 @@ const FinanciamentoApp = {
     const companyId = (cc && (cc.idCompany != null ? cc.idCompany : cc.companyId)) || (proc && proc.companyId) || "";
     let empresa = String((proc && proc.companyName) || "").trim();
     if (!empresa && companyId && typeof window.getCompanyName === "function") empresa = String(window.getCompanyName(companyId, true) || "").trim();
-    return { empresa: empresa || "—", empreendimento: empreendimento || "—" };
+    return { empresa: empresa || "—", empreendimento: empreendimento || "—", centroCusto: id.replace(/\D/g, "") };
+  },
+
+  /* Centro de custo ao lado do nome do empreendimento (esteira, ficha e dashboard). */
+  empreendimentoCcHtml(obra) {
+    const cc = obra && obra.centroCusto ? '<i class="fin-cc-id">' + this.esc(obra.centroCusto) + "</i> " : "";
+    return cc + this.esc(obra ? obra.empreendimento : "—");
+  },
+
+  empreendimentoCcTexto(obra) {
+    return (obra && obra.centroCusto ? obra.centroCusto + " - " : "") + (obra ? obra.empreendimento : "—");
   },
 
   cardEsteiraHtml(row, etapa) {
@@ -1895,7 +1916,7 @@ const FinanciamentoApp = {
     return `<button type="button" class="fin-card ${cls}" onclick="FinanciamentoApp.abrirAberto('${safeKey}')">
       <div class="fin-card-nome" title="${this.esc(proc.customerName || "")}">${this.esc(proc.customerName || proc.customerId || "—")}</div>
       <div class="fin-card-linha" title="${this.esc(obra.empresa)}"><span>Empresa</span><b>${this.esc(obra.empresa)}</b></div>
-      <div class="fin-card-linha" title="${this.esc(obra.empreendimento)}"><span>Empreendimento</span><b>${this.esc(obra.empreendimento)}</b></div>
+      <div class="fin-card-linha" title="${this.esc(this.empreendimentoCcTexto(obra))}"><span>Empreendimento</span><b>${this.empreendimentoCcHtml(obra)}</b></div>
       <div class="fin-card-meta" title="${this.esc("Contrato " + (proc.contractNumber || proc.contractId || "—") + " · Título " + (proc.titulo || "—"))}">Contrato ${this.esc(proc.contractNumber || proc.contractId || "—")} · Título ${this.esc(proc.titulo || "—")}</div>
       <div class="fin-card-meta">${this.esc(this.formatUnidade(proc.unit || "—"))}</div>
       <div class="fin-card-meta" title="${this.esc(quando + limite)}">${this.esc(quando + limite)}</div>
@@ -2626,11 +2647,20 @@ const FinanciamentoApp = {
       if (st) st.textContent = "O envio de anexos da unidade não está disponível.";
       return false;
     }
+    // Etapa 6: o contrato de financiamento ainda não está assinado e não pode ir para o Sienge.
+    if (this.regrasEtapa(stageId).contrato) {
+      const ehContrato = (texto) => /contrato/i.test(String(texto || "")) && !/siopi/i.test(String(texto || ""));
+      if (ehContrato(tag) || files.some((f) => ehContrato(f && f.name))) {
+        if (st) st.textContent = "O contrato de financiamento não vai para o Sienge (ainda não está assinado). Salve-o no bloco “Contrato de financiamento”.";
+        return false;
+      }
+    }
     this._enviosAnexo.add(stageKey);
     if (btn) { btn.disabled = true; btn.textContent = "Enviando…"; }
     if (st) st.textContent = "";
     const restam = [];
     let falha = "";
+    const teste = this.ambienteDeTeste();
     const pdfs = files.filter((file) => file && (file.type === "application/pdf" || /\.pdf$/i.test(String(file.name || ""))));
     const cartaSiopi = files.find((file) => /siopi/i.test(String(file && file.name || "")))
       || pdfs.find((file) => this.ehCartaSiopi(file, tag, pdfs.length));
@@ -2651,22 +2681,25 @@ const FinanciamentoApp = {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         try {
-          const resp = await window.anexosUploadUnitAttachment({
-            file: file,
-            tagLabel: tag,
-            costCenterId: proc.costCenterId || proc.empId,
-            unitName: proc.unitName || proc.unit,
-            sale: {
-              customerId: proc.customerId,
-              id: proc.contractId,
-              contractId: proc.contractId,
-              contractNumber: proc.contractNumber,
-              receivableBillId: proc.titulo,
+          // Ambiente de teste: o arquivo fica só no Integra e não sobe para a unidade no Sienge.
+          const resp = teste
+            ? Object.assign(await this.guardarArquivoNoIntegra(proc, stageId, file, "anexo"), { soIntegra: true })
+            : await window.anexosUploadUnitAttachment({
+              file: file,
+              tagLabel: tag,
               costCenterId: proc.costCenterId || proc.empId,
-              unitName: proc.unitName || proc.unit
-            },
-            context: "financiamento"
-          });
+              unitName: proc.unitName || proc.unit,
+              sale: {
+                customerId: proc.customerId,
+                id: proc.contractId,
+                contractId: proc.contractId,
+                contractNumber: proc.contractNumber,
+                receivableBillId: proc.titulo,
+                costCenterId: proc.costCenterId || proc.empId,
+                unitName: proc.unitName || proc.unit
+              },
+              context: "financiamento"
+            });
           // Arquivo que já estava na unidade não vai de novo nem entra outra vez na lista.
           if (resp && resp.already) {
             repetidos++;
@@ -2674,13 +2707,13 @@ const FinanciamentoApp = {
             enviados++;
             proc.anexos = proc.anexos || {};
             const lista = Array.isArray(proc.anexos[stageId]) ? proc.anexos[stageId] : [];
-            lista.push({
+            lista.push(Object.assign({
               id: "a-" + Date.now() + "-" + i,
               tag: tag,
               fileName: resp.fileName || file.name,
               em: new Date().toISOString(),
               unitId: resp.unitId || ""
-            });
+            }, resp.soIntegra ? { semSienge: true, testeSemSienge: true, storagePath: resp.storagePath, url: resp.url } : {}));
             proc.anexos[stageId] = lista;
           }
           if (file === cartaSiopi) {
@@ -2714,6 +2747,7 @@ const FinanciamentoApp = {
       } else if (falha && st2) st2.textContent = falha;
       else if (st2 && repetidos && enviados) st2.textContent = "Enviei " + enviados + ". " + repetidos + " cópia(s) não foram de novo: o arquivo já estava na unidade.";
       else if (st2 && repetidos) st2.textContent = "O arquivo já está na unidade. Não enviei outra cópia.";
+      if (teste && enviados && !falha && st2) st2.textContent = (st2.textContent ? st2.textContent + " " : "") + "Ambiente de teste: o arquivo ficou só no Integra e não foi para o Sienge.";
       if (btn2 && restam.length) { btn2.disabled = false; btn2.textContent = "Enviar para a unidade"; }
       return !restam.length;
     } finally {
@@ -2921,6 +2955,222 @@ const FinanciamentoApp = {
     return true;
   },
 
+  /* ---- Regras para concluir cada etapa (04/12/2026) ----
+     Todas: nota interna ou anexo. Etapas 1, 3, 4, 7 e 10: documento da etapa.
+     Etapa 6: contrato de financiamento (só no Integra, sem Sienge) e Carta SIOPI (unidade no Sienge). */
+  numeroDaEtapa(stageId) {
+    const folhas = this.folhasEtapa(this.catalogoEtapas());
+    const idx = folhas.findIndex((s) => String(s.id) === String(stageId));
+    if (idx < 0) return 0;
+    const m = String(folhas[idx].label || "").match(/^(\d+)\.\s+(\S)/);
+    if (m && !/^\d/.test(m[2])) return parseInt(m[1], 10);
+    return idx + 1;
+  },
+
+  regrasEtapa(stageId) {
+    const n = this.numeroDaEtapa(stageId);
+    const gerados = {
+      1: "Termo de simulação do saldo devedor (gerado ou anexado)",
+      4: "Declaração de saldo devedor (gerada ou anexada)",
+      10: "Termo de quitação por financiamento (gerado ou anexado)"
+    };
+    const anexados = {
+      3: "Documento do projeto aprovado (anexado)",
+      7: "Contrato assinado (anexado)"
+    };
+    if (n === 6) return { numero: n, contrato: true, siopi: true };
+    if (gerados[n]) return { numero: n, documento: "gerado", rotulo: gerados[n] };
+    if (anexados[n]) return { numero: n, documento: "anexo", rotulo: anexados[n] };
+    return { numero: n };
+  },
+
+  registrosEtapa(proc, stageId) {
+    const sid = String(stageId);
+    const pega = (mapa) => {
+      const v = mapa && (mapa[stageId] || mapa[sid]);
+      return Array.isArray(v) ? v : [];
+    };
+    const notas = this.listaNotas(proc, stageId).filter((n) => !n.rascunho && String(n.texto || "").trim());
+    const anexos = pega(proc && proc.anexos).filter((a) => a && String(a.fileName || "").trim());
+    const termos = pega(proc && proc.termos).filter((t) => t && String(t.fileName || "").trim());
+    const contratos = anexos.filter((a) => a.tipo === "contrato-financiamento");
+    const siopi = anexos.filter((a) => a.tipo !== "contrato-financiamento" && /siopi/i.test(String(a.tag || "") + " " + String(a.fileName || "")));
+    return { notas: notas, anexos: anexos, termos: termos, contratos: contratos, siopi: siopi };
+  },
+
+  requisitosEtapa(proc, stageId) {
+    const r = this.regrasEtapa(stageId);
+    const reg = this.registrosEtapa(proc, stageId);
+    const itens = [];
+    if (r.contrato) {
+      itens.push({ ok: reg.contratos.length > 0, texto: "Contrato de financiamento (fica só no Integra, não vai para o Sienge)" });
+      itens.push({ ok: reg.siopi.length > 0, texto: "Carta SIOPI (vai para a unidade no Sienge)" });
+    } else if (r.documento === "gerado") {
+      itens.push({ ok: reg.termos.length > 0 || reg.anexos.length > 0, texto: r.rotulo });
+    } else if (r.documento === "anexo") {
+      itens.push({ ok: reg.anexos.length > 0, texto: r.rotulo });
+    } else {
+      itens.push({ ok: reg.notas.length > 0 || reg.anexos.length > 0 || reg.termos.length > 0, texto: "Nota interna salva ou documento anexado" });
+    }
+    return itens;
+  },
+
+  /* Texto do que falta para concluir; vazio quando a etapa já pode ser concluída. */
+  faltaParaConcluir(proc, stageId) {
+    const r = this.regrasEtapa(stageId);
+    const falta = this.requisitosEtapa(proc, stageId).filter((i) => !i.ok);
+    if (!falta.length) return "";
+    if (!r.contrato && !r.documento) return "Registre uma nota interna ou anexe um documento antes de concluir esta etapa.";
+    return "Para concluir esta etapa falta: " + falta.map((i) => i.texto.replace(/ \(.*\)$/, "")).join(" e ") + ".";
+  },
+
+  requisitosEtapaHtml(proc, stageId, sid) {
+    const itens = this.requisitosEtapa(proc, stageId);
+    return `<div class="fin-req" id="fin-req-${sid}" aria-label="O que é obrigatório para concluir a etapa">
+      <strong>Para concluir esta etapa</strong>
+      <ul>${itens.map((i) => `<li class="${i.ok ? "is-ok" : "is-falta"}"><span aria-hidden="true">${i.ok ? "✓" : "○"}</span> ${this.esc(i.texto)}</li>`).join("")}</ul>
+      <p class="fin-req-msg" id="fin-req-msg-${sid}" role="alert"></p>
+    </div>`;
+  },
+
+  contratoEtapaHtml(sid) {
+    return `<section class="fin-bloco" aria-label="Contrato de financiamento">
+      <h5 class="fin-bloco-titulo">Contrato de financiamento</h5>
+      <div class="fin-anexo">
+        <div class="fin-anexo-arquivo">
+          <label class="fin-anexo-label" for="fin-contrato-arq-${sid}">Arquivo do contrato</label>
+          <input type="file" id="fin-contrato-arq-${sid}">
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="fin-contrato-env-${sid}" onclick="FinanciamentoApp.salvarContratoFinanciamento('${sid}')">Salvar contrato</button>
+        <p style="margin:0;flex-basis:100%;color:#64748b;font-size:0.75rem;">O contrato ainda não está assinado: fica salvo só no Integra e não é enviado para o Sienge.</p>
+        <p id="fin-contrato-st-${sid}" style="margin:0;flex-basis:100%;color:#b45309;font-size:0.78rem;"></p>
+      </div>
+    </section>`;
+  },
+
+  /* Ambiente de teste (bolha da Vercel ou máquina local): documentos NÃO sobem para a unidade no Sienge.
+     Em produção (integra-mouraleite.vercel.app ou domínio próprio) o envio acontece normalmente. */
+  ambienteDeTeste() {
+    const host = String((window.location && window.location.hostname) || "").toLowerCase();
+    if (!host) return false;
+    if (host === "localhost" || host === "127.0.0.1" || host === "[::1]") return true;
+    return /\.vercel\.app$/.test(host) && host !== "integra-mouraleite.vercel.app";
+  },
+
+  /* Guarda o arquivo só no Integra (Storage), sem enviar ao Sienge. */
+  async guardarArquivoNoIntegra(proc, stageId, file, prefixo) {
+    const fc = window.firebaseCollections;
+    if (!window.firebaseStorage || !fc || !fc.ref || !fc.uploadBytes || !fc.getDownloadURL) {
+      throw new Error("O armazenamento do arquivo não está disponível.");
+    }
+    const ext = ((String(file.name || "").match(/\.([A-Za-z0-9]{1,8})$/) || [])[1] || "pdf").toLowerCase();
+    const id = prefixo + "-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+    const path = "financiamentos/" + encodeURIComponent(String(proc.customerId))
+      + "/" + encodeURIComponent(String(proc.contractId))
+      + "/etapas/" + encodeURIComponent(String(stageId)) + "/" + id + "." + ext;
+    const storageRef = fc.ref(window.firebaseStorage, path);
+    await fc.uploadBytes(storageRef, file, { contentType: file.type || "application/octet-stream" });
+    try {
+      const url = await fc.getDownloadURL(storageRef);
+      return { id: id, storagePath: path, url: url, storageRef: storageRef, fileName: file.name };
+    } catch (e) {
+      if (fc.deleteObject) { try { await fc.deleteObject(storageRef); } catch (e2) {} }
+      throw e;
+    }
+  },
+
+  async salvarContratoFinanciamento(stageId) {
+    const proc = FinanciamentoState.process;
+    const input = document.getElementById("fin-contrato-arq-" + stageId);
+    const btn = document.getElementById("fin-contrato-env-" + stageId);
+    const dizer = (texto) => {
+      const st = document.getElementById("fin-contrato-st-" + stageId);
+      if (st) st.textContent = texto;
+    };
+    if (!proc || String(proc.currentStageId || "") !== String(stageId)) return false;
+    const file = input && input.files && input.files[0];
+    if (!file) { dizer("Escolha o arquivo do contrato de financiamento."); return false; }
+    if (this._salvandoContrato) return false;
+    this._salvandoContrato = true;
+    if (btn) { btn.disabled = true; btn.textContent = "Salvando…"; }
+    dizer("");
+    try {
+      const guardado = await this.guardarArquivoNoIntegra(proc, stageId, file, "contrato");
+      proc.anexos = proc.anexos || {};
+      const lista = Array.isArray(proc.anexos[stageId]) ? proc.anexos[stageId] : [];
+      lista.push({
+        id: guardado.id,
+        tag: "Contrato de financiamento",
+        tipo: "contrato-financiamento",
+        semSienge: true,
+        fileName: file.name,
+        storagePath: guardado.storagePath,
+        url: guardado.url,
+        em: new Date().toISOString()
+      });
+      proc.anexos[stageId] = lista;
+      proc.updatedAt = new Date().toISOString();
+      this.saveProcess(proc);
+      FinanciamentoState.process = proc;
+      this.render();
+      dizer("Contrato salvo no Integra. Ele não foi enviado ao Sienge.");
+      return true;
+    } catch (e) {
+      dizer((e && e.message) || "Não foi possível salvar o contrato.");
+      return false;
+    } finally {
+      this._salvandoContrato = false;
+      const atual = document.getElementById("fin-contrato-env-" + stageId);
+      if (atual) { atual.disabled = false; atual.textContent = "Salvar contrato"; }
+    }
+  },
+
+  async abrirContratoFinanciamento(stageId, anexoId) {
+    const proc = FinanciamentoState.process;
+    const lista = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[String(stageId)]);
+    const item = Array.isArray(lista) ? lista.find((a) => String(a && a.id) === String(anexoId)) : null;
+    if (!item) return false;
+    try {
+      const fc = window.firebaseCollections;
+      let url = this.urlStorageTermo(item.url);
+      if (!url && item.storagePath && fc && fc.ref && fc.getDownloadURL) {
+        url = this.urlStorageTermo(await fc.getDownloadURL(fc.ref(window.firebaseStorage, item.storagePath)));
+      }
+      if (!url) throw new Error("Não encontrei o arquivo salvo.");
+      window.open(url, "_blank", "noopener,noreferrer");
+      return true;
+    } catch (e) {
+      alert((e && e.message) || "Não foi possível abrir o arquivo.");
+      return false;
+    }
+  },
+
+  async removerContratoFinanciamento(stageId, anexoId) {
+    const proc = FinanciamentoState.process;
+    const lista = proc && proc.anexos && proc.anexos[stageId];
+    const item = Array.isArray(lista) ? lista.find((a) => String(a && a.id) === String(anexoId)) : null;
+    if (!proc || !item || String(proc.currentStageId || "") !== String(stageId)) return false;
+    const msg = "Excluir este arquivo e apagar a cópia salva no Integra? Esta ação não pode ser desfeita.";
+    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : window.confirm(msg);
+    if (!ok) return false;
+    try {
+      const fc = window.firebaseCollections;
+      if (item.storagePath && window.firebaseStorage && fc && fc.ref && fc.deleteObject) {
+        await fc.deleteObject(fc.ref(window.firebaseStorage, item.storagePath));
+      }
+      proc.anexos[stageId] = lista.filter((a) => String(a && a.id) !== String(anexoId));
+      if (!proc.anexos[stageId].length) delete proc.anexos[stageId];
+      proc.updatedAt = new Date().toISOString();
+      this.saveProcess(proc);
+      FinanciamentoState.process = proc;
+      this.render();
+      return true;
+    } catch (e) {
+      alert((e && e.message) || "Não foi possível excluir o arquivo.");
+      return false;
+    }
+  },
+
   async concluirEtapa(stageId) {
     let proc = FinanciamentoState.process;
     if (!proc || String(proc.currentStageId || "") !== String(stageId)) return;
@@ -2935,6 +3185,18 @@ const FinanciamentoApp = {
     if (this.pendentesDe(stageId).length) {
       const st = document.getElementById("fin-st-" + stageId);
       if (st) st.textContent = "Clique em Enviar para a unidade antes de concluir a etapa.";
+      if (btn) btn.disabled = false;
+      return;
+    }
+    const falta = this.faltaParaConcluir(proc, stageId);
+    if (falta) {
+      const aviso = document.getElementById("fin-req-msg-" + stageId);
+      const caixa = document.getElementById("fin-req-" + stageId);
+      if (aviso) aviso.textContent = falta;
+      if (caixa) {
+        caixa.classList.add("is-erro");
+        if (typeof caixa.scrollIntoView === "function") caixa.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
       if (btn) btn.disabled = false;
       return;
     }
@@ -3157,6 +3419,8 @@ const FinanciamentoApp = {
       (Array.isArray(anexos) ? anexos : []).forEach((anexo) => {
         const nome = String(anexo && anexo.fileName || "").trim();
         if (!nome) return;
+        const soIntegra = anexo.tipo === "contrato-financiamento" || anexo.semSienge === true;
+        const idAnexo = /^[a-zA-Z0-9_-]+$/.test(String(anexo.id || "")) ? this.esc(anexo.id) : "";
         linhas.push({
           etapa: rotuloEtapa,
           nome: nome,
@@ -3164,8 +3428,13 @@ const FinanciamentoApp = {
           origem: "Anexado",
           origemClasse: "is-anexado",
           data: anexo.em || "",
-          situacao: `<span class="fin-termo-enviado">Na unidade (Sienge)</span>`,
-          acoes: ""
+          situacao: soIntegra
+            ? `<span class="fin-docs-pendente">${anexo.tipo === "contrato-financiamento" ? "Só no Integra (não vai ao Sienge)" : "Só no Integra (ambiente de teste)"}</span>`
+            : `<span class="fin-termo-enviado">Na unidade (Sienge)</span>`,
+          acoes: soIntegra && idAnexo ? botoesAcaoHtml([
+            { tipo: "ver", title: "Abrir arquivo", onclick: `FinanciamentoApp.abrirContratoFinanciamento('${sid}','${idAnexo}')` },
+            String(proc.currentStageId || "") === stageId ? { tipo: "excluir", title: "Excluir arquivo", onclick: `FinanciamentoApp.removerContratoFinanciamento('${sid}','${idAnexo}')` } : null
+          ]) : ""
         });
       });
     });
@@ -3234,8 +3503,10 @@ const FinanciamentoApp = {
     const tag = typeof this.tagDaEtapa === "function" ? this.tagDaEtapa(modo.kind) : "";
     const ajuda = (tipo === "declaracao"
       ? "Informe o valor comercial e as parcelas do congelamento. "
-      : "") + "O documento abre para conferência. Ao salvar, o PDF fica nesta etapa e vai para a unidade no Sienge"
-      + (tag ? " com a tag “" + tag + "”." : ".");
+      : "") + (this.ambienteDeTeste()
+      ? "O documento abre para conferência. Ambiente de teste: ao salvar, o PDF fica só nesta etapa e não vai para o Sienge."
+      : "O documento abre para conferência. Ao salvar, o PDF fica nesta etapa e vai para a unidade no Sienge"
+        + (tag ? " com a tag “" + tag + "”." : "."));
     return `<section class="fin-bloco" aria-label="${this.esc(modo.titulo)}">
       <h5 class="fin-bloco-titulo">${this.esc(modo.titulo)}</h5>
       <div class="fin-termo-gerar">
@@ -4944,6 +5215,13 @@ const FinanciamentoApp = {
     this._enviosTermo = this._enviosTermo || new Set();
     if (this._enviosTermo.has(String(termoId))) return false;
     this._erroEnvioTermo = "";
+    // Ambiente de teste: não sobe para a unidade no Sienge. Em produção segue normalmente.
+    if (this.ambienteDeTeste()) {
+      const status = document.getElementById("fin-termo-send-st-" + termoId);
+      this._erroEnvioTermo = "Ambiente de teste: o documento não é enviado ao Sienge. Fica só no Integra.";
+      if (status) status.textContent = this._erroEnvioTermo;
+      return false;
+    }
     if (typeof window.anexosUploadUnitAttachment !== "function") {
       const status = document.getElementById("fin-termo-send-st-" + termoId);
       this._erroEnvioTermo = "O envio de anexos para o Sienge não está disponível.";
@@ -5085,13 +5363,22 @@ const FinanciamentoApp = {
     else if (this.ehEtapaTermoSaldo(stageId, indice)) tipoGerador = "termo";
     else if (typeof this.ehEtapaQuitacao === "function" && this.ehEtapaQuitacao(stageId, indice)) tipoGerador = "quitacao";
     const termoGerar = tipoGerador ? this.termoGerarHtml(sid, tipoGerador) : "";
+    const regras = this.regrasEtapa(stageId);
+    const contratoBloco = regras.contrato ? this.contratoEtapaHtml(sid) : "";
+    const emTeste = this.ambienteDeTeste();
+    let ajudaAnexo = regras.siopi
+      ? "Anexe aqui a Carta SIOPI: ela vai para a unidade no Sienge. O contrato de financiamento é salvo no bloco acima e não vai para o Sienge."
+      : "É possível anexar vários documentos nesta etapa. Escolha os arquivos ou cole com Ctrl+V.";
+    if (emTeste) ajudaAnexo = "Ambiente de teste: os arquivos ficam só no Integra e não sobem para a unidade no Sienge. " + (regras.siopi ? "Anexe aqui a Carta SIOPI; o contrato é salvo no bloco acima." : "Escolha os arquivos ou cole com Ctrl+V.");
     return `<div class="fin-etapa ${classe}">
       ${cabecalho}
       <div class="fin-etapa-corpo">
         ${orientacao}
+        ${this.requisitosEtapaHtml(proc, stageId, sid)}
         <div class="fin-etapa-grid">
           <div class="fin-etapa-principal">
             ${termoGerar}
+            ${contratoBloco}
             <section class="fin-bloco" aria-label="Nota interna">
               <h5 class="fin-bloco-titulo">Nota interna</h5>
               <div class="fin-nota">
@@ -5115,7 +5402,7 @@ const FinanciamentoApp = {
                 </div>
                 <div id="fin-tag-box-${sid}" class="fin-tag-box"></div>
                 <button type="button" class="btn btn-primary btn-sm" id="fin-env-${sid}" onclick="FinanciamentoApp.enviarAnexo('${sid}')">Enviar para a unidade</button>
-                <p style="margin:0;flex-basis:100%;color:#64748b;font-size:0.75rem;">É possível anexar vários documentos nesta etapa. Escolha os arquivos ou cole com Ctrl+V.</p>
+                <p style="margin:0;flex-basis:100%;color:#64748b;font-size:0.75rem;">${this.esc(ajudaAnexo)}</p>
                 <p id="fin-st-${sid}" style="margin:0;flex-basis:100%;color:#b45309;font-size:0.78rem;"></p>
               </div>
             </section>
@@ -5214,7 +5501,7 @@ const FinanciamentoApp = {
             <dl>
               <div><dt>Título</dt><dd>${this.esc(proc.titulo || "—")}</dd></div>
               <div><dt>Contrato</dt><dd>${this.esc(proc.contractNumber || "—")}</dd></div>
-              <div class="is-largo"><dt>Empreendimento</dt><dd title="${this.esc(obra.empreendimento)}">${this.esc(obra.empreendimento)}</dd></div>
+              <div class="is-largo"><dt>Empreendimento</dt><dd title="${this.esc(this.empreendimentoCcTexto(obra))}">${this.empreendimentoCcHtml(obra)}</dd></div>
               <div><dt>Unidade</dt><dd>${this.esc(unidade)}</dd></div>
               <div><dt>Metragem</dt><dd title="${this.esc(metragemTitulo)}">${this.esc(metragemTexto)}</dd></div>
               <div class="is-largo"><dt>Empresa</dt><dd title="${this.esc(obra.empresa)}">${this.esc(obra.empresa)}</dd></div>
