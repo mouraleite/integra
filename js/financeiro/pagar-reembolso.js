@@ -167,9 +167,14 @@ const PagarReembolsoApp = {
             <label>De <input type="date" id="pr-col-ini" value="${this.esc(this.colIni)}"></label>
             <label>Até <input type="date" id="pr-col-fim" value="${this.esc(this.colFim)}"></label>
           </div>
-          <button type="button" class="btn btn-excel pr-excel" id="pr-excel" title="Exportar tabela atual para Excel">
-            <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
-          </button>
+          <div class="pr-acoes">
+            <button type="button" class="btn btn-primary" id="pr-limpar" title="Limpar busca e datas">
+              <i data-lucide="eraser" style="width:14px;height:14px;"></i> Limpar
+            </button>
+            <button type="button" class="btn btn-excel pr-excel" id="pr-excel" title="Exportar tabela atual para Excel">
+              <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
+            </button>
+          </div>
         </div>
       </div>
       <div id="pr-abas-box"></div>
@@ -191,7 +196,23 @@ const PagarReembolsoApp = {
     });
     const excel = document.getElementById("pr-excel");
     if (excel) excel.addEventListener("click", () => this.exportExcel());
+    const limpar = document.getElementById("pr-limpar");
+    if (limpar) limpar.addEventListener("click", () => this.limparFiltros());
     if (window.lucide && lucide.createIcons) lucide.createIcons();
+  },
+
+  /* Limpa busca e datas (não mexe na aba nem nas marcações). */
+  limparFiltros() {
+    this.busca = "";
+    this.mlIni = ""; this.mlFim = "";
+    this.colIni = ""; this.colFim = "";
+    const busca = document.getElementById("pr-busca");
+    if (busca) busca.value = "";
+    [["pr-ml-ini"], ["pr-ml-fim"], ["pr-col-ini"], ["pr-col-fim"]].forEach(([id]) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    this.pintar();
   },
 
   carga(texto, pct) {

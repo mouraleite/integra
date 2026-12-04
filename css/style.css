@@ -11996,6 +11996,8 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .pr-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .pr-filtros .pr-excel { height: 36px; }
 .pr-abas { margin-bottom: 12px; }
+.pr-acoes { display: flex; gap: 10px; align-items: center; }
+.pr-acoes .btn { height: 36px; white-space: nowrap; }
 .pr-busca-fila .search-input,
 .pr-busca-fila .search-input:focus { background-color: #fff; }
 .pr-busca-fila .search-input:-webkit-autofill { -webkit-box-shadow: 0 0 0 1000px #fff inset; }
