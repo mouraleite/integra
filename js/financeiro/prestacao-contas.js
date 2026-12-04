@@ -6468,6 +6468,9 @@ const PrestacaoContasApp = {
             cnpj: c ? String(c.cnpj || "") : "",
             ccTitulo: String(h.ccTitulo || ""),
             ccTituloNome: String(h.ccTituloNome || ""),
+            planoId: String(h.planoId || ""),
+            planoNome: String(h.planoNome || ""),
+            docTipo: String(h.docTipo || ""),
             socio: {},
             nome: c ? String(c.name || "") : String(h.name || h.companyId),
             pct: Number(h.sharePct),
@@ -6621,7 +6624,10 @@ const PrestacaoContasApp = {
         const emp = PP && typeof PP.empresaDoParceiro === "function" ? PP.empresaDoParceiro(s) : null;
         const cred = credHold[String(x.cnpj || "").replace(/\D/g, "")] || null;
         const planosH = (PP && typeof PP.normalizarPlanos === "function" ? PP.normalizarPlanos(s) : (s.planos || [])).filter((pl) => pl && pl.id);
-        const rateioH = planosH.length === 1
+        // Plano e documento da própria holding; em branco, os do parceiro.
+        const rateioH = x.planoId
+          ? [{ id: x.planoId, nome: x.planoNome, pct: 100 }]
+          : planosH.length === 1
           ? [{ id: planosH[0].id, nome: planosH[0].nome, pct: 100 }]
           : planosH.map((pl) => ({ id: pl.id, nome: pl.nome, pct: Number(pl.pct) || 0 }));
         const ccH = x.ccTitulo ? [{ id: String(x.ccTitulo), nome: String(x.ccTituloNome || ""), pct: 100 }] : [];
@@ -6631,8 +6637,10 @@ const PrestacaoContasApp = {
         if (!cred) faltaH.push("credor da holding no Sienge (CNPJ " + (x.cnpj || "?") + ")");
         if (!(x.valor > 0.004)) faltaH.push("valor a distribuir maior que zero");
         if (!ccH.length) faltaH.push("CC do título desta holding");
-        if (!planosH.length) faltaH.push("plano financeiro do parceiro");
-        if (!String(s.docTipo || "").trim()) faltaH.push("tipo de documento do parceiro");
+        const docH = String(x.docTipo || s.docTipo || "").trim();
+        if (!rateioH.length) faltaH.push("plano financeiro");
+        else if (rateioH.length > 1 && Math.abs(rateioH.reduce((a, r) => a + r.pct, 0) - 100) > 0.01) faltaH.push("percentuais dos planos somando 100%");
+        if (!docH) faltaH.push("tipo de documento");
         if (!venc) faltaH.push("data do repasse");
         else if (venc < hoje) faltaH.push("data do repasse a partir de hoje");
         const feitoH = feitos[chaveH] && feitos[chaveH].billId ? feitos[chaveH] : null;
@@ -6648,7 +6656,7 @@ const PrestacaoContasApp = {
           ccNome: ccH.map((c) => c.id + " " + c.nome).join(" · "),
           ccRateio: ccH,
           rateio: rateioH,
-          docTipo: String(s.docTipo || ""),
+          docTipo: docH,
           banco: null,
           feito: feitoH,
           falta: faltaH,

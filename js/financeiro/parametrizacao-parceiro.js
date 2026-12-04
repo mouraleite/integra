@@ -556,8 +556,8 @@ const ParametrizacaoParceiroApp = {
     return this.companies().find((c) => String(c.cnpj || "").replace(/\D/g, "") === doc) || null;
   },
 
-  /** Centro de custo do título de uma holding: um por holding, nos centros da empresa do parceiro. */
-  setCcTituloHolding(socioId, companyId, ccId) {
+  /** Título de uma holding: centro de custo (empresa do parceiro), plano financeiro e documento, um por holding. */
+  setCampoHolding(socioId, companyId, campo, valor) {
     const p = this.current();
     if (!p) return;
     const row = (p.socios || []).find((s) => String(s.id) === String(socioId));
@@ -565,13 +565,25 @@ const ParametrizacaoParceiroApp = {
     row.holdings = this.normalizarHoldings(row);
     const h = row.holdings.find((x) => String(x.companyId) === String(companyId));
     if (!h) return;
-    const emp = this.empresaDoParceiro(row);
-    const cc = emp ? this.centrosDaEmpresa(emp.id).find((c) => String(c.id) === String(ccId)) : null;
-    h.ccTitulo = cc ? String(cc.id) : "";
-    h.ccTituloNome = cc ? String(cc.name || cc.nome || "") : "";
+    const v = String(valor || "");
+    if (campo === "cc") {
+      const emp = this.empresaDoParceiro(row);
+      const cc = emp && v ? this.centrosDaEmpresa(emp.id).find((c) => String(c.id) === v) : null;
+      h.ccTitulo = cc ? String(cc.id) : "";
+      h.ccTituloNome = cc ? String(cc.name || cc.nome || "") : "";
+    } else if (campo === "plano") {
+      const c = v ? this.planosSaida().find((x) => String(x._id) === v) : null;
+      h.planoId = c ? String(c._id) : "";
+      h.planoNome = c ? String(c._name || "") : "";
+    } else if (campo === "doc") {
+      const d = v ? this.documentosTitulo().find((x) => String(x.id) === v) : null;
+      h.docTipo = d ? String(d.id) : "";
+      h.docNome = d ? String(d.nome || d.id) : "";
+    } else return;
     this.persist();
     this.renderKeepScroll();
   },
+
 
   normalizarHoldings(s) {
     return (Array.isArray(s && s.holdings) ? s.holdings : []).map((h) => {
@@ -583,7 +595,12 @@ const ParametrizacaoParceiroApp = {
         sharePct: n === "" || !Number.isFinite(n) ? "" : Math.max(0, Math.min(100, n)),
         // Centro de custo do título desta holding (na empresa do parceiro, que paga)
         ccTitulo: String((h && h.ccTitulo) || ""),
-        ccTituloNome: String((h && h.ccTituloNome) || "")
+        ccTituloNome: String((h && h.ccTituloNome) || ""),
+        // Plano financeiro (apropriação) e tipo de documento do título desta holding; vazio = os do parceiro
+        planoId: String((h && h.planoId) || ""),
+        planoNome: String((h && h.planoNome) || ""),
+        docTipo: String((h && h.docTipo) || ""),
+        docNome: String((h && h.docNome) || "")
       };
     }).filter((h) => h.companyId);
   },
@@ -1659,6 +1676,10 @@ const ParametrizacaoParceiroApp = {
     const lista = this.normalizarHoldings(s);
     const empPag = this.empresaDoParceiro(s);
     const ccsPag = empPag ? this.centrosDaEmpresa(empPag.id) : [];
+    const planosOpc = this.planosSaida().map((c) => ({ id: String(c._id), name: String(c._name || "") }));
+    const docsOpc = this.documentosTitulo().map((d) => ({ id: String(d.id), nome: String(d.nome || "") }));
+    const planoParc = this.normalizarPlanos(s).find((pl) => pl && pl.id) || { id: "" };
+    const estiloSel = (ok) => `display:block;width:100%;height:34px;border:1px solid ${ok ? "#e2e8f0" : "#f59e0b"};border-radius:6px;padding:0 8px;background:#fff;font-size:0.78rem;color:#0f172a;`;
     const usadas = new Set(lista.map((h) => String(h.companyId)));
     const livres = this.empresasHolding().filter((c) => !usadas.has(String(c.id)));
     const total = lista.reduce((sum, h) => sum + (Number(h.sharePct) || 0), 0);
@@ -1678,12 +1699,26 @@ const ParametrizacaoParceiroApp = {
         <div style="min-width:0;">
           <div style="font-size:0.82rem;font-weight:700;color:#0f172a;">${this.esc(nome)}</div>
           <div style="font-size:0.72rem;color:#64748b;line-height:1.35;">${this.esc(efetivo)}</div>
-          ${empPag ? `<select title="Centro de custo do título desta holding (empresa ${this.esc(empPag.id)})"
-            onchange="ParametrizacaoParceiroApp.setCcTituloHolding('${this.esc(s.id)}','${this.esc(h.companyId)}', this.value)"
-            style="display:block;width:100%;margin-top:6px;height:34px;border:1px solid ${h.ccTitulo ? "#e2e8f0" : "#f59e0b"};border-radius:6px;padding:0 10px;background:#fff;font-size:0.8rem;color:#0f172a;">
-            <option value="">Centro de custo do título (empresa ${this.esc(empPag.id)})</option>
-            ${ccsPag.map((c) => `<option value="${this.esc(c.id)}" ${String(c.id) === String(h.ccTitulo || "") ? "selected" : ""}>${this.esc(c.id + " - " + (c.name || c.nome || ""))}</option>`).join("")}
-          </select>` : ""}
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px;margin-top:6px;">
+            ${empPag ? `<select title="Centro de custo do título desta holding (empresa ${this.esc(empPag.id)})"
+              onchange="ParametrizacaoParceiroApp.setCampoHolding('${this.esc(s.id)}','${this.esc(h.companyId)}','cc', this.value)"
+              style="${estiloSel(h.ccTitulo)}">
+              <option value="">Centro de custo (empresa ${this.esc(empPag.id)})</option>
+              ${ccsPag.map((c) => `<option value="${this.esc(c.id)}" ${String(c.id) === String(h.ccTitulo || "") ? "selected" : ""}>${this.esc(c.id + " - " + (c.name || c.nome || ""))}</option>`).join("")}
+            </select>` : ""}
+            <select title="Plano financeiro (apropriação) do título desta holding"
+              onchange="ParametrizacaoParceiroApp.setCampoHolding('${this.esc(s.id)}','${this.esc(h.companyId)}','plano', this.value)"
+              style="${estiloSel(h.planoId || planoParc.id)}">
+              <option value="">${this.esc(planoParc.id ? "Plano: o do parceiro (" + planoParc.id + ")" : "Plano financeiro")}</option>
+              ${planosOpc.concat(h.planoId && !planosOpc.some((x) => x.id === h.planoId) ? [{ id: h.planoId, name: h.planoNome }] : []).map((c) => `<option value="${this.esc(c.id)}" ${c.id === String(h.planoId || "") ? "selected" : ""}>${this.esc(c.id + " - " + c.name)}</option>`).join("")}
+            </select>
+            <select title="Tipo de documento do título desta holding"
+              onchange="ParametrizacaoParceiroApp.setCampoHolding('${this.esc(s.id)}','${this.esc(h.companyId)}','doc', this.value)"
+              style="${estiloSel(h.docTipo || s.docTipo)}">
+              <option value="">${this.esc(s.docTipo ? "Documento: o do parceiro (" + s.docTipo + ")" : "Tipo de documento")}</option>
+              ${docsOpc.concat(h.docTipo && !docsOpc.some((x) => x.id === h.docTipo) ? [{ id: h.docTipo, nome: h.docNome }] : []).map((d) => `<option value="${this.esc(d.id)}" ${String(d.id) === String(h.docTipo || "") ? "selected" : ""}>${this.esc(d.id + (d.nome && String(d.nome) !== String(d.id) ? " - " + d.nome : ""))}</option>`).join("")}
+            </select>
+          </div>
         </div>
         <input type="number" min="0" max="100" step="0.001" value="${h.sharePct === "" ? "" : h.sharePct}" placeholder="%"
           onchange="ParametrizacaoParceiroApp.setHoldingPct('${this.esc(s.id)}','${this.esc(h.companyId)}', this.value)"
@@ -1702,7 +1737,7 @@ const ParametrizacaoParceiroApp = {
         </div>`
       : `<p style="margin:8px 0 0;font-size:0.78rem;color:#64748b;">${lista.length ? "Todas as holdings internas já estão nesta divisão." : "Nenhuma empresa com Holding interna ligada. Ligue a coluna em Empresas e volte aqui."}</p>`;
     const ccHold = empPag
-      ? `<p style="margin:10px 0 0;font-size:0.72rem;color:#64748b;">Cada holding tem o seu centro de custo, da empresa ${this.esc(empPag.id)}. O plano financeiro e o tipo de documento são os mesmos do título do parceiro (abaixo). O credor de cada holding é achado no Sienge pelo CNPJ.</p>`
+      ? `<p style="margin:10px 0 0;font-size:0.72rem;color:#64748b;">Cada holding tem o seu centro de custo (da empresa ${this.esc(empPag.id)}), plano financeiro e tipo de documento. Plano ou documento em branco usa o do título do parceiro (abaixo). O credor de cada holding é achado no Sienge pelo CNPJ.</p>`
       : `<p style="margin:12px 0 0;font-size:0.78rem;color:#b45309;">Não achei a empresa com o CNPJ deste parceiro: sem ela não dá para gerar os títulos das holdings.</p>`;
     return `<section class="pp-bloco">
       <h4>Holdings internas</h4>
