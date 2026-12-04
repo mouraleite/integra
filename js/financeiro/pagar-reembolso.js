@@ -6,6 +6,7 @@ const PagarReembolsoApp = {
   retornos: [],
   busca: "",
   aba: "liberar",
+  ocultarLiberados: false,
   mlIni: "",
   mlFim: "",
   colIni: "",
@@ -89,6 +90,7 @@ const PagarReembolsoApp = {
   filtrados() {
     const q = this.fold(this.busca);
     return this.itens.filter((item) => {
+      if (this.ocultarLiberados && !this.pendente(item)) return false;
       // Reembolso pago pela Moura Leite: data do título a pagar (a coluna "Reembolso").
       if (!this.noPeriodo(this.dataReembolso(item), this.mlIni, this.mlFim)) return false;
       // Custas pagas pela Colenci: "Data de pagamento das custas", digitada no lançamento.
@@ -154,18 +156,27 @@ const PagarReembolsoApp = {
             <input type="text" id="pr-busca" class="search-input" placeholder="Pesquise pelo título ou nome do cliente..." style="font-style: italic;" autocomplete="off" value="${this.esc(this.busca)}">
             <i data-lucide="search" class="search-icon"></i>
           </div>
+          <label class="moura-switch">
+            <input type="checkbox" id="pr-ocultar" ${this.ocultarLiberados ? "checked" : ""}>
+            <span class="moura-switch-track" aria-hidden="true"></span>
+            <span class="moura-switch-text">Ocultar liberados</span>
+          </label>
           ${edita ? `<button type="button" class="btn btn-primary" id="pr-liberar">Liberar</button>` : ""}
         </div>
         <div class="pr-filtros">
           <div class="pr-periodo" title="Data do reembolso: dia em que a Moura Leite pagou o título a pagar (ou o vencimento, se ainda programado)">
             <span>Reembolso pago pela Moura Leite</span>
-            <label>De <input type="date" id="pr-ml-ini" value="${this.esc(this.mlIni)}"></label>
-            <label>Até <input type="date" id="pr-ml-fim" value="${this.esc(this.mlFim)}"></label>
+            <div class="pr-datas">
+              <label>De <input type="date" id="pr-ml-ini" value="${this.esc(this.mlIni)}"></label>
+              <label>Até <input type="date" id="pr-ml-fim" value="${this.esc(this.mlFim)}"></label>
+            </div>
           </div>
           <div class="pr-periodo" title="Data de pagamento das custas informada no lançamento das custas judiciais">
             <span>Custas pagas pela Colenci</span>
-            <label>De <input type="date" id="pr-col-ini" value="${this.esc(this.colIni)}"></label>
-            <label>Até <input type="date" id="pr-col-fim" value="${this.esc(this.colFim)}"></label>
+            <div class="pr-datas">
+              <label>De <input type="date" id="pr-col-ini" value="${this.esc(this.colIni)}"></label>
+              <label>Até <input type="date" id="pr-col-fim" value="${this.esc(this.colFim)}"></label>
+            </div>
           </div>
           <div class="pr-acoes">
             <button type="button" class="btn btn-primary" id="pr-limpar" title="Limpar busca e datas">
@@ -183,6 +194,11 @@ const PagarReembolsoApp = {
     const liberar = document.getElementById("pr-liberar");
     if (busca) busca.addEventListener("input", () => {
       this.busca = busca.value || "";
+      this.pintar();
+    });
+    const ocultar = document.getElementById("pr-ocultar");
+    if (ocultar) ocultar.addEventListener("change", () => {
+      this.ocultarLiberados = ocultar.checked;
       this.pintar();
     });
     if (liberar) liberar.addEventListener("click", () => this.liberar());
@@ -477,7 +493,7 @@ const PagarReembolsoApp = {
     const todosOn = prontos.length > 0 && prontos.every((item) => this.marcados[item.id]);
     if (!visiveis.length) {
       const vazios = { liberar: "Nenhuma custa aguardando liberação.", programados: "Nenhum reembolso programado.", pagos: "Nenhum reembolso pago." };
-      const vazio = !this.itens.length ? "Não há reembolso." : (this.filtrados().length ? vazios[this.aba] : "Nenhum reembolso encontrado com a busca e as datas escolhidas.");
+      const vazio = !this.itens.length ? "Não há reembolso." : (this.filtrados().length ? vazios[this.aba] : "Nenhum reembolso encontrado com os filtros aplicados.");
       lista.innerHTML = avisos + `<div class="cc-scroll cj-scroll"><table class="cc-table cj-cc"><tbody><tr><td class="cj-vazio">${vazio}</td></tr></tbody></table></div>`;
       return;
     }
