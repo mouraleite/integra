@@ -41685,6 +41685,49 @@ window.baixarTodasFotosConstrucao = async function() {
   }
 };
 
+// Foto da construção ampliada (clique na foto do pop-up Construção). Fecha com clique, Esc ou o X; as setas trocam de foto.
+window.ampliarFotoConstrucao = function(i) {
+  const list = window._relAlbumPhotos || [];
+  if (!list.length) return;
+  let atual = Math.max(0, Math.min(list.length - 1, Number(i) || 0));
+  const antigo = document.getElementById("rel-foto-zoom");
+  if (antigo) antigo.remove();
+  const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  const box = document.createElement("div");
+  box.id = "rel-foto-zoom";
+  box.style.cssText = "position:fixed;inset:0;z-index:100001;background:rgba(15,23,42,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;cursor:zoom-out;";
+  const seta = (lado, txt) => list.length > 1
+    ? `<button type="button" data-ir="${lado}" aria-label="${lado < 0 ? "Foto anterior" : "Próxima foto"}" style="position:absolute;top:50%;${lado < 0 ? "left" : "right"}:18px;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.9);color:#105436;font-size:1.4rem;font-weight:800;cursor:pointer;">${txt}</button>`
+    : "";
+  const pintar = () => {
+    const p = list[atual];
+    box.innerHTML = `<button type="button" data-fechar="1" aria-label="Fechar a foto ampliada" title="Fechar (Esc)" style="position:absolute;top:14px;right:18px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.9);color:#0f172a;font-size:1.2rem;font-weight:800;cursor:pointer;">✕</button>
+      ${seta(-1, "‹")}${seta(1, "›")}
+      <img src="${esc(p.url)}" alt="${esc(p.label)}" style="max-width:96vw;max-height:86vh;object-fit:contain;border-radius:8px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.4);">
+      <div style="display:flex;align-items:center;gap:12px;color:#fff;font-size:0.85rem;font-weight:700;">
+        <span>${esc(p.label)}${list.length > 1 ? " · " + (atual + 1) + " de " + list.length : ""}</span>
+        <button type="button" class="btn btn-outline btn-sm" data-baixar="1" style="background:#fff;">Baixar</button>
+      </div>`;
+  };
+  const fechar = () => { box.remove(); document.removeEventListener("keydown", tecla, true); };
+  const ir = (d) => { atual = (atual + d + list.length) % list.length; pintar(); };
+  const tecla = (ev) => {
+    if (ev.key === "Escape") { ev.stopPropagation(); fechar(); }
+    else if (ev.key === "ArrowLeft" && list.length > 1) ir(-1);
+    else if (ev.key === "ArrowRight" && list.length > 1) ir(1);
+  };
+  box.addEventListener("click", (ev) => {
+    const b = ev.target.closest ? ev.target.closest("button") : null;
+    if (b && b.dataset.ir) { ir(Number(b.dataset.ir)); return; }
+    if (b && b.dataset.baixar) { window.baixarFotoConstrucao(atual); return; }
+    if (ev.target.tagName === "IMG") return;
+    fechar();
+  });
+  document.addEventListener("keydown", tecla, true);
+  pintar();
+  document.body.appendChild(box);
+};
+
 window.openRelConstrucaoAlbum = function(el) {
   const td = el && el.closest ? el.closest("td") : null;
   const client = td ? window.filaClientFromKey(td.getAttribute("data-fila-key")) : null;
@@ -41711,7 +41754,7 @@ window.openRelConstrucaoAlbum = function(el) {
   const photosHtml = album.photos.length
     ? album.photos.map((p, i) => `
         <figure style="margin:0;display:flex;flex-direction:column;gap:8px;">
-          <img src="${p.url.replace(/"/g, "&quot;")}" alt="${esc(p.label)}" style="width:100%;height:220px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;">
+          <img src="${p.url.replace(/"/g, "&quot;")}" alt="${esc(p.label)}" title="Clique para ampliar" onclick="window.ampliarFotoConstrucao(${i})" style="width:100%;height:220px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;cursor:zoom-in;">
           <figcaption style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span style="font-size:0.82rem;font-weight:700;color:#334155;">${esc(p.label)}</span>
             <button type="button" class="btn btn-outline btn-sm" onclick="window.baixarFotoConstrucao(${i})">Baixar</button>
