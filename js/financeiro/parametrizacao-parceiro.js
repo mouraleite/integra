@@ -545,10 +545,7 @@ const ParametrizacaoParceiroApp = {
       docTipo: String(s.docTipo || ""),
       docNome: String(s.docNome || ""),
       papel: s.papel === "terrenista" ? "terrenista" : (s.papel === "empreendedor" ? "empreendedor" : ""),
-      holdings: this.normalizarHoldings(s),
-      // Centro de custo dos títulos das holdings, na empresa do parceiro (quem paga as holdings)
-      ccTituloHoldings: String(s.ccTituloHoldings || ""),
-      ccTituloHoldingsNome: String(s.ccTituloHoldingsNome || "")
+      holdings: this.normalizarHoldings(s)
     };
   },
 
@@ -559,15 +556,19 @@ const ParametrizacaoParceiroApp = {
     return this.companies().find((c) => String(c.cnpj || "").replace(/\D/g, "") === doc) || null;
   },
 
-  setCcTituloHoldings(socioId, ccId) {
+  /** Centro de custo do título de uma holding: um por holding, nos centros da empresa do parceiro. */
+  setCcTituloHolding(socioId, companyId, ccId) {
     const p = this.current();
     if (!p) return;
     const row = (p.socios || []).find((s) => String(s.id) === String(socioId));
     if (!row) return;
+    row.holdings = this.normalizarHoldings(row);
+    const h = row.holdings.find((x) => String(x.companyId) === String(companyId));
+    if (!h) return;
     const emp = this.empresaDoParceiro(row);
     const cc = emp ? this.centrosDaEmpresa(emp.id).find((c) => String(c.id) === String(ccId)) : null;
-    row.ccTituloHoldings = cc ? String(cc.id) : "";
-    row.ccTituloHoldingsNome = cc ? String(cc.name || cc.nome || "") : "";
+    h.ccTitulo = cc ? String(cc.id) : "";
+    h.ccTituloNome = cc ? String(cc.name || cc.nome || "") : "";
     this.persist();
     this.renderKeepScroll();
   },
@@ -579,7 +580,10 @@ const ParametrizacaoParceiroApp = {
       return {
         companyId: String((h && h.companyId) || ""),
         name: String((h && h.name) || ""),
-        sharePct: n === "" || !Number.isFinite(n) ? "" : Math.max(0, Math.min(100, n))
+        sharePct: n === "" || !Number.isFinite(n) ? "" : Math.max(0, Math.min(100, n)),
+        // Centro de custo do título desta holding (na empresa do parceiro, que paga)
+        ccTitulo: String((h && h.ccTitulo) || ""),
+        ccTituloNome: String((h && h.ccTituloNome) || "")
       };
     }).filter((h) => h.companyId);
   },
@@ -1654,6 +1658,7 @@ const ParametrizacaoParceiroApp = {
   holdingsHtml(p, s) {
     const lista = this.normalizarHoldings(s);
     const empPag = this.empresaDoParceiro(s);
+    const ccsPag = empPag ? this.centrosDaEmpresa(empPag.id) : [];
     const usadas = new Set(lista.map((h) => String(h.companyId)));
     const livres = this.empresasHolding().filter((c) => !usadas.has(String(c.id)));
     const total = lista.reduce((sum, h) => sum + (Number(h.sharePct) || 0), 0);
@@ -1673,6 +1678,12 @@ const ParametrizacaoParceiroApp = {
         <div style="min-width:0;">
           <div style="font-size:0.82rem;font-weight:700;color:#0f172a;">${this.esc(nome)}</div>
           <div style="font-size:0.72rem;color:#64748b;line-height:1.35;">${this.esc(efetivo)}</div>
+          ${empPag ? `<select title="Centro de custo do título desta holding (empresa ${this.esc(empPag.id)})"
+            onchange="ParametrizacaoParceiroApp.setCcTituloHolding('${this.esc(s.id)}','${this.esc(h.companyId)}', this.value)"
+            style="display:block;width:100%;margin-top:6px;height:34px;border:1px solid ${h.ccTitulo ? "#e2e8f0" : "#f59e0b"};border-radius:6px;padding:0 10px;background:#fff;font-size:0.8rem;color:#0f172a;">
+            <option value="">Centro de custo do título (empresa ${this.esc(empPag.id)})</option>
+            ${ccsPag.map((c) => `<option value="${this.esc(c.id)}" ${String(c.id) === String(h.ccTitulo || "") ? "selected" : ""}>${this.esc(c.id + " - " + (c.name || c.nome || ""))}</option>`).join("")}
+          </select>` : ""}
         </div>
         <input type="number" min="0" max="100" step="0.001" value="${h.sharePct === "" ? "" : h.sharePct}" placeholder="%"
           onchange="ParametrizacaoParceiroApp.setHoldingPct('${this.esc(s.id)}','${this.esc(h.companyId)}', this.value)"
@@ -1690,22 +1701,14 @@ const ParametrizacaoParceiroApp = {
           <button type="button" class="btn btn-primary" style="height:36px;" onclick="ParametrizacaoParceiroApp.incluirHolding('${this.esc(s.id)}')">Incluir holding</button>
         </div>`
       : `<p style="margin:8px 0 0;font-size:0.78rem;color:#64748b;">${lista.length ? "Todas as holdings internas já estão nesta divisão." : "Nenhuma empresa com Holding interna ligada. Ligue a coluna em Empresas e volte aqui."}</p>`;
-    const ccsPag = empPag ? this.centrosDaEmpresa(empPag.id) : [];
     const ccHold = empPag
-      ? `<label style="display:block;margin-top:12px;font-size:0.72rem;font-weight:700;color:#64748b;text-transform:uppercase;">Centro de custo do título das holdings (empresa ${this.esc(empPag.id)})
-          <select onchange="ParametrizacaoParceiroApp.setCcTituloHoldings('${this.esc(s.id)}', this.value)"
-            style="display:block;width:100%;margin-top:4px;height:36px;border:1px solid #e2e8f0;border-radius:6px;padding:0 10px;background:#fff;text-transform:none;font-weight:600;color:#0f172a;">
-            <option value="">Escolha o centro de custo</option>
-            ${ccsPag.map((c) => `<option value="${this.esc(c.id)}" ${String(c.id) === String(s.ccTituloHoldings || "") ? "selected" : ""}>${this.esc(c.id + " - " + (c.name || c.nome || ""))}</option>`).join("")}
-          </select>
-        </label>
-        <p style="margin:4px 0 0;font-size:0.72rem;color:#64748b;">O plano financeiro e o tipo de documento são os mesmos do título do parceiro (abaixo). O credor de cada holding é achado no Sienge pelo CNPJ.</p>`
+      ? `<p style="margin:10px 0 0;font-size:0.72rem;color:#64748b;">Cada holding tem o seu centro de custo, da empresa ${this.esc(empPag.id)}. O plano financeiro e o tipo de documento são os mesmos do título do parceiro (abaixo). O credor de cada holding é achado no Sienge pelo CNPJ.</p>`
       : `<p style="margin:12px 0 0;font-size:0.78rem;color:#b45309;">Não achei a empresa com o CNPJ deste parceiro: sem ela não dá para gerar os títulos das holdings.</p>`;
     return `<section class="pp-bloco">
       <h4>Holdings internas</h4>
       <p>Parte da fatia deste parceiro que vai para as holdings. Cada percentual vale sobre 100% do empreendimento
         (como no modelo antigo) e sai da fatia do parceiro; o restante fica com ele. O título de cada holding é pago
-        pela empresa do parceiro${empPag ? ` (<strong>${this.esc(empPag.id + " — " + (empPag.name || ""))}</strong>)` : ""}, no centro de custo escolhido abaixo.</p>
+        pela empresa do parceiro${empPag ? ` (<strong>${this.esc(empPag.id + " — " + (empPag.name || ""))}</strong>)` : ""}, no centro de custo escolhido em cada holding.</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0;">
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;min-width:120px;">
           <div style="font-size:0.68rem;font-weight:700;color:#64748b;text-transform:uppercase;">Holdings</div>

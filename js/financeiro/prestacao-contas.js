@@ -6466,6 +6466,8 @@ const PrestacaoContasApp = {
             holdingDe: x.socio,
             companyId: String(h.companyId),
             cnpj: c ? String(c.cnpj || "") : "",
+            ccTitulo: String(h.ccTitulo || ""),
+            ccTituloNome: String(h.ccTituloNome || ""),
             socio: {},
             nome: c ? String(c.name || "") : String(h.name || h.companyId),
             pct: Number(h.sharePct),
@@ -6622,13 +6624,13 @@ const PrestacaoContasApp = {
         const rateioH = planosH.length === 1
           ? [{ id: planosH[0].id, nome: planosH[0].nome, pct: 100 }]
           : planosH.map((pl) => ({ id: pl.id, nome: pl.nome, pct: Number(pl.pct) || 0 }));
-        const ccH = s.ccTituloHoldings ? [{ id: String(s.ccTituloHoldings), nome: String(s.ccTituloHoldingsNome || ""), pct: 100 }] : [];
+        const ccH = x.ccTitulo ? [{ id: String(x.ccTitulo), nome: String(x.ccTituloNome || ""), pct: 100 }] : [];
         const chaveH = "holding:" + x.companyId + ":" + String(s.id || "");
         const faltaH = [];
         if (!emp) faltaH.push("empresa do parceiro (pagadora)");
         if (!cred) faltaH.push("credor da holding no Sienge (CNPJ " + (x.cnpj || "?") + ")");
         if (!(x.valor > 0.004)) faltaH.push("valor a distribuir maior que zero");
-        if (!ccH.length) faltaH.push("CC do título das holdings");
+        if (!ccH.length) faltaH.push("CC do título desta holding");
         if (!planosH.length) faltaH.push("plano financeiro do parceiro");
         if (!String(s.docTipo || "").trim()) faltaH.push("tipo de documento do parceiro");
         if (!venc) faltaH.push("data do repasse");
