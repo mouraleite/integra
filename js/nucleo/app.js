@@ -154,7 +154,14 @@ window.persistLargeCacheIfRoom = function(key, value) {
     }
     try { crmStampApiProfile(args); } catch (e) {}
     try { await crmStampIntegraToken(args); } catch (e) {}
-    return _origFetch.apply(this, args);
+    const resp = await _origFetch.apply(this, args);
+    // 02/12/2026: API do Integra respondeu 401 (login Microsoft vencido) → aviso "Entrar de novo".
+    try {
+      if (resp && resp.status === 401 && crmIsOwnApiUrl(crmRequestUrl(args[0])) && window.MouraAuth && typeof window.MouraAuth.avisoLoginExpirado === "function") {
+        window.MouraAuth.avisoLoginExpirado(true);
+      }
+    } catch (e) {}
+    return resp;
   };
 
   if (typeof XMLHttpRequest !== "undefined") {
@@ -6690,17 +6697,20 @@ window.freeCrmLocalStorage = function() {
   } catch (e) {}
 };
 
-window.ensureCrmStorageRoom = function() {
-  const native = window._nativeLocalStorageSetItem;
+// 02/12/2026: folga opcional (bytes). O login da Microsoft (MSAL) grava a sessão no mesmo armazenamento; com ele
+// cheio, a renovação do login falhava e a janela da Microsoft ficava em branco. Antes do login, pede ~64 KB livres.
+window.ensureCrmStorageRoom = function(folgaBytes) {
+  const native = window._nativeLocalStorageSetItem || Storage.prototype.setItem;
   try {
     const uso = localStorage.getItem("crm_api_consumo_v1");
     if (uso && uso.length > 80000) localStorage.removeItem("crm_api_consumo_v1");
   } catch (e) {}
   if (typeof native !== "function") return;
   const probe = "__crm_quota_probe__";
+  const amostra = folgaBytes && folgaBytes > 1 ? "x".repeat(Math.min(Number(folgaBytes), 512 * 1024)) : "1";
   const cabe = function() {
     try {
-      native.call(localStorage, probe, "1");
+      native.call(localStorage, probe, amostra);
       localStorage.removeItem(probe);
       window._storageQuotaFull = false;
       return true;
@@ -6714,6 +6724,23 @@ window.ensureCrmStorageRoom = function() {
   ["crm_moura_notes", "crm_moura_jud_notes"].forEach(function(k) {
     try { localStorage.removeItem(k); } catch (e) {}
   });
+  if (cabe()) return;
+  // Ainda sem espaço: tira os caches (tudo que tem cópia na nuvem ou é refeito), do maior para o menor,
+  // sem tocar na sessão da Microsoft (msal.*) nem no login do Integra.
+  try {
+    const candidatos = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || /^msal\.|login|session|crm_users$/i.test(k)) continue;
+      if (!/cache|snapshot|historico|_bak|fila|defaulters|sienge/i.test(k)) continue;
+      candidatos.push({ k: k, n: (localStorage.getItem(k) || "").length });
+    }
+    candidatos.sort(function(a, b) { return b.n - a.n; });
+    for (const c of candidatos) {
+      try { localStorage.removeItem(c.k); } catch (e) {}
+      if (cabe()) return;
+    }
+  } catch (e) {}
   if (!cabe()) window._storageQuotaFull = true;
 };
 
@@ -11387,11 +11414,11 @@ window.webroAgingTagHtml = function(client) {
     ? window.countBusinessDaysElapsedIso(baixa, today)
     : 0;
   const overdue = status === "PENDENTE";
-  const label = overdue ? "Pendente Repasse Webro" : "Aguardando Webro";
+  const label = typeof window.webroBaixaRotulo === "function" ? window.webroBaixaRotulo(client) : (overdue ? "Pendente Repasse Webro" : "Aguardando Webro");
   const days = Number(client && client.maxDaysDelay) || 0;
   const daysLabel = `${days} dia${days === 1 ? "" : "s"}`;
   const prazoIso = typeof window.addBusinessDaysIso === "function"
-    ? window.addBusinessDaysIso(baixa, 3)
+    ? window.addBusinessDaysIso(baixa, occ.webroRepassado ? 1 : 3)
     : baixa;
   const baixaBr = typeof window.formatIsoDateBr === "function"
     ? window.formatIsoDateBr(baixa)
@@ -11408,7 +11435,7 @@ window.webroAgingTagHtml = function(client) {
   const tipElapsed = String(elapsed);
   return `
     <div class="delay-badge" style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid ${border}; background-color: ${bg}; color: ${color}; font-weight: 600; cursor: help; white-space: nowrap;"
-      onmouseenter="if(window.showWebroAgingTooltip) window.showWebroAgingTooltip(event, '${tipBaixa}', '${tipPrazo}', ${tipElapsed}, ${overdue ? "true" : "false"})"
+      onmouseenter="if(window.showWebroAgingTooltip) window.showWebroAgingTooltip(event, '${tipBaixa}', '${tipPrazo}', ${tipElapsed}, ${overdue ? "true" : "false"}, ${occ.webroRepassado ? 1 : 3})"
       onmouseleave="if(window.hideWebroAgingTooltip) window.hideWebroAgingTooltip()">
       <i data-lucide="${icon}" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
       <span>${label} · ${daysLabel}</span>
@@ -11429,7 +11456,19 @@ window.getWebroBaixaStatus = function(client) {
   const elapsed = typeof window.countBusinessDaysElapsedIso === "function"
     ? window.countBusinessDaysElapsedIso(baixa, today)
     : 0;
-  return elapsed > 3 ? "PENDENTE" : "AGUARDANDO";
+  // 02/12/2026: comissão já repassada pela Webro (status "pago" no relatório) = o financeiro tem 1 dia útil para
+  // baixar a parcela. Comissão só disponível na Webro (ainda não repassada) = 3 dias úteis para o repasse.
+  const prazo = occ.webroRepassado ? 1 : 3;
+  return elapsed > prazo ? "PENDENTE" : "AGUARDANDO";
+};
+
+/** Rótulo da tag Webro: repasse da Webro (disponível) ou baixa do financeiro (Webro já pagou). */
+window.webroBaixaRotulo = function(client) {
+  const status = window.getWebroBaixaStatus(client);
+  if (!status) return "";
+  const occ = window.getActiveWebroBaixaOccurrence(client);
+  if (occ && occ.webroRepassado) return status === "PENDENTE" ? "Pendente Baixa Financeiro" : "Aguardando Baixa Financeiro";
+  return status === "PENDENTE" ? "Pendente Repasse Webro" : "Aguardando Webro";
 };
 
 /* ---------- Aguardando Pix Colenci ----------
@@ -11613,7 +11652,9 @@ window.filterOutHiddenWebro = function(list, context) {
   return list.filter(c => !window.getWebroBaixaStatus(c));
 };
 
-window.showWebroAgingTooltip = function(event, baixaBr, prazoBr, elapsedBiz, overdue) {
+window.showWebroAgingTooltip = function(event, baixaBr, prazoBr, elapsedBiz, overdue, prazoDias) {
+  const pd = Number(prazoDias) || 3;
+  const pdTxt = pd === 1 ? "1 dia útil" : pd + " dias úteis";
   let tooltip = document.getElementById("webro-aging-tooltip");
   if (!tooltip) {
     tooltip = document.createElement("div");
@@ -11622,8 +11663,8 @@ window.showWebroAgingTooltip = function(event, baixaBr, prazoBr, elapsedBiz, ove
     document.body.appendChild(tooltip);
   }
   const statusLine = overdue
-    ? `<div style="margin-top:8px;font-size:0.72rem;font-weight:700;color:#92400e;">Prazo de 3 dias úteis ultrapassado (${elapsedBiz} dia(s) útil(eis) desde a baixa).</div>`
-    : `<div style="margin-top:8px;font-size:0.72rem;color:#166534;">Dentro do prazo de 3 dias úteis (${elapsedBiz} decorrido(s)).</div>`;
+    ? `<div style="margin-top:8px;font-size:0.72rem;font-weight:700;color:#92400e;">Prazo de ${pdTxt} ultrapassado (${elapsedBiz} dia(s) útil(eis) desde a baixa).</div>`
+    : `<div style="margin-top:8px;font-size:0.72rem;color:#166534;">Dentro do prazo de ${pdTxt} (${elapsedBiz} decorrido(s)).</div>`;
   tooltip.innerHTML = `
     <div style="border-left:4px solid #f59e0b;padding:12px;background:#fff;border-radius:8px;">
       <div style="font-size:0.72rem;font-weight:700;color:#92400e;text-transform:uppercase;letter-spacing:0.03em;margin-bottom:8px;">Baixa Webro</div>
@@ -15117,8 +15158,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }, 1500);
 
-  // Atualizar a cada 1 hora (3600000 ms)
+  // Atualizar a cada 1 hora (3600000 ms). De madrugada (antes do batimento das 7h) não atualiza:
+  // o notebook ligado à noite montava a fila do dia à meia-noite (02/12/2026).
   setInterval(async () => {
+    if (typeof window.filaAntesDoBatimento === "function" && window.filaAntesDoBatimento()) return;
     if (getSiengeApiMode() === 'real') {
        try {
          const bills = await SiengeApiService.getDefaulters();
@@ -22165,6 +22208,229 @@ window.renegModalidadeFoiLiberada = function(mod) {
   return (window._renegPedidos || []).some((p) => p && p.status === "liberada" && String(p.titulo) === titulo && p.modalidade === mod);
 };
 
+// ---- Exceção ao bloqueio de renegociação (acordo quebrado há menos meses que o mínimo) — 02/12/2026 ----
+// O operador pede, com justificativa; o pedido vai para o gestor do cadastro dele (mesma fila, botão e e-mail da
+// liberação de modalidade, com modalidade "renegociar"). Liberado, o botão Renegociar destrava só para o título.
+window.RENEG_EXCECAO_MOD = "renegociar";
+
+window.renegExcecaoBloqueio = function(saleId) {
+  const t = String(saleId || "");
+  if (!t) return null;
+  const lista = (window._renegPedidos || []).filter((p) => p && p.modalidade === window.RENEG_EXCECAO_MOD && String(p.titulo) === t);
+  lista.sort((a, b) => (Number(b.criadoEm) || 0) - (Number(a.criadoEm) || 0));
+  return lista[0] || null;
+};
+
+window.renegAplicarBloqueioBotao = function() {
+  const ctx = window._renegBloqueioCtx;
+  const btn = document.getElementById("btn-renegotiate-page");
+  if (!ctx || !btn) return;
+  const ped = window.renegExcecaoBloqueio(ctx.saleId);
+  const liberado = !!(ped && ped.status === "liberada");
+  // 03/12/2026: bloqueado, a própria etiqueta do botão diz o que fazer (antes só aparecia ao passar o mouse).
+  if (btn._renegHtmlOriginal == null) btn._renegHtmlOriginal = btn.innerHTML;
+  const etiqueta = (icone, texto) => {
+    btn.innerHTML = `<i data-lucide="${icone}" style="width: 14px;"></i> ${texto}`;
+    if (window.lucide) { try { lucide.createIcons(); } catch (e) {} }
+  };
+  if (!ctx.bloqueado || liberado) {
+    window._renegotiationBlockedMsg = "";
+    btn.disabled = false;
+    btn.style.opacity = "1";
+    btn.style.cursor = "pointer";
+    btn.classList.remove("is-bloqueado");
+    btn.innerHTML = btn._renegHtmlOriginal;
+    if (window.lucide) { try { lucide.createIcons(); } catch (e) {} }
+    btn.title = ctx.bloqueado && liberado ? "Renegociação liberada como exceção" + (ped.decididoPor ? " por " + ped.decididoPor : "") + "." : "";
+    if (btn._renegExcecaoFn && btn.onclick === btn._renegExcecaoFn) btn.onclick = btn._renegOnclickOriginal || null;
+    return;
+  }
+  window._renegotiationBlockedMsg = ctx.msg;
+  btn.disabled = false;
+  btn.style.opacity = "1";
+  btn.style.cursor = "pointer";
+  btn.classList.add("is-bloqueado");
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const quem = gestor.nome ? "o gestor " + gestor.nome : "o administrador";
+  if (ped && ped.status === "pendente") etiqueta("clock", "Liberação pedida ao gestor");
+  else if (ped && ped.status === "recusada") etiqueta("lock", "Recusada · pedir de novo");
+  else etiqueta("lock", "Pedir liberação p/ renegociar");
+  btn.title = ctx.msg + (ped && ped.status === "pendente" ? " Pedido de liberação com " + quem + "." : " Clique para pedir liberação a " + quem + ".");
+  if (!btn._renegExcecaoFn) {
+    btn._renegExcecaoFn = (e) => { if (e) { e.preventDefault(); e.stopPropagation(); } window.pedirLiberacaoRenegociar(); return false; };
+  }
+  if (btn.onclick !== btn._renegExcecaoFn) {
+    btn._renegOnclickOriginal = btn.onclick;
+    btn.onclick = btn._renegExcecaoFn;
+  }
+};
+
+window.avisarGestorLiberacaoReneg = async function(id) {
+  try {
+    const auth = window.MouraAuth;
+    const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["X-Integra-Token"] = token;
+    const r = await fetch("/api/reneg-liberacao-email", { method: "POST", headers, body: JSON.stringify({ id }) });
+    const j = await r.json().catch(() => ({}));
+    if (j && j.error) console.warn("[Liberação] e-mail ao gestor", j.error);
+  } catch (e) {
+    console.warn("[Liberação] e-mail ao gestor", e);
+  }
+};
+
+window.pedirLiberacaoRenegociar = function() {
+  const ctx = window._renegBloqueioCtx;
+  if (!ctx || !ctx.saleId) return;
+  const ped = window.renegExcecaoBloqueio(ctx.saleId);
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const quem = gestor.nome ? "o gestor " + gestor.nome : "o administrador";
+  if (ped && ped.status === "pendente") {
+    alert(ctx.msg + "\n\nO pedido de liberação deste título já está com " + quem + ". Quando ele liberar, o botão Renegociar destrava.");
+    return;
+  }
+  let caixa = document.getElementById("reneg-excecao-justificativa");
+  if (!caixa) {
+    caixa = document.createElement("div");
+    caixa.id = "reneg-excecao-justificativa";
+    caixa.className = "reneg-pedido-justificativa";
+    // 03/12/2026: mesmo formato da janela do gestor — situação do cliente à esquerda, proposta e justificativa à direita.
+    const cpo = "width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;margin-top:3px;font-size:0.85rem;";
+    const sec = (t, corpo) => `<section style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;background:#fff;min-width:0;"><h4 style="margin:0 0 8px;font-size:0.76rem;text-transform:uppercase;letter-spacing:.03em;color:#105436;">${t}</h4>${corpo}</section>`;
+    caixa.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;width:min(980px,100%);max-height:92vh;display:flex;flex-direction:column;border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,0.25);">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:14px 18px;border-bottom:1px solid #e2e8f0;">
+        <div><strong style="font-size:1.05rem;color:#105436;">Pedir liberação para renegociar</strong>
+          <div data-exc-cab style="font-size:0.82rem;color:#475569;margin-top:2px;"></div></div>
+        <button type="button" class="btn btn-fechar" data-exc-fechar>Fechar</button>
+      </div>
+      <div style="overflow:auto;padding:14px 18px;background:#f8fbf9;">
+        <div data-exc-hoje style="margin-bottom:12px;"></div>
+        <div class="reneg-lib-grid">
+          <div class="reneg-lib-col">
+            ${sec("Por que está bloqueado", `<p data-exc-msg style="margin:0;color:#b91c1c;font-size:0.84rem;font-weight:600;"></p>`)}
+          </div>
+          <div class="reneg-lib-col">
+            ${sec("Proposta que o cliente quer pagar", `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+              <label style="font-size:0.78rem;color:#475569;">Entrada (R$)<input data-exc-entrada inputmode="decimal" placeholder="0,00" style="${cpo}"></label>
+              <label style="font-size:0.78rem;color:#475569;">Data da entrada<input data-exc-data type="date" style="${cpo}"></label>
+              <label style="font-size:0.78rem;color:#475569;">Nº de parcelas<input data-exc-parcelas inputmode="numeric" placeholder="ex.: 24" style="${cpo}"></label>
+              <label style="font-size:0.78rem;color:#475569;">Valor da parcela (R$)<input data-exc-valor inputmode="decimal" placeholder="0,00" style="${cpo}"></label>
+            </div><div data-exc-total style="margin-top:8px;font-size:0.82rem;color:#105436;font-weight:700;"></div>`)}
+            ${sec("O que o cliente quer e por quê", `<textarea data-exc-texto rows="5" placeholder="Ex.: perdeu o emprego, recebeu um trabalho novo e consegue pagar a entrada em 10/12; pede 24 parcelas..." style="${cpo}"></textarea>`)}
+          </div>
+        </div>
+        <p data-exc-ajuda style="margin:12px 0 0;color:#64748b;font-size:0.82rem;"></p>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #e2e8f0;">
+        <button type="button" class="btn btn-primary" data-exc-enviar>Enviar pedido ao gestor</button>
+      </div>
+    </div>`;
+    document.body.appendChild(caixa);
+    caixa.querySelector("[data-exc-fechar]").onclick = () => { caixa.hidden = true; };
+  }
+  const area = caixa.querySelector("[data-exc-texto]");
+  const ajuda = caixa.querySelector("[data-exc-ajuda]");
+  const textoAjuda = (ped && ped.status === "recusada" ? "O pedido anterior deste título foi recusado" + (ped.decididoPor ? " por " + ped.decididoPor : "") + ". " : "")
+    + "Escreva por que este cliente deve renegociar como exceção. " + (gestor.nome ? "O gestor " + gestor.nome : "O administrador") + " recebe o resumo do cliente por e-mail e no Integra e decide se libera.";
+  caixa.querySelector("[data-exc-msg]").textContent = ctx.msg;
+  ajuda.textContent = textoAjuda;
+  // Cabeçalho e "Como está hoje" com os números dos cartões da ficha do cliente.
+  const escE = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const cli = (typeof getCustomerFromState === "function" && getCustomerFromState(ctx.customerId)) || {};
+  caixa.querySelector("[data-exc-cab]").innerHTML = escE(cli.name || cli.customerName || "Cliente") + " · título " + escE(ctx.saleId)
+    + " · decide: <b>" + escE(gestor.nome || "administrador") + "</b>";
+  const kvE = window.renegKpisDoPedido({ customerId: ctx.customerId });
+  caixa.querySelector("[data-exc-hoje]").innerHTML = kvE.vivo
+    ? window.renegKpisHtml(kvE)
+    : `<p style="margin:0;color:#64748b;font-size:0.8rem;">Os números do contrato aparecem aqui com a ficha do cliente aberta.</p>`;
+  const totalEl = caixa.querySelector("[data-exc-total]");
+  const atualizarTotal = () => {
+    const ent = numBr(caixa.querySelector("[data-exc-entrada]").value);
+    const np = Math.round(numBr(caixa.querySelector("[data-exc-parcelas]").value));
+    const vp = numBr(caixa.querySelector("[data-exc-valor]").value);
+    totalEl.textContent = np > 0 && vp > 0 ? "Total do acordo: " + renegDinheiro(ent + np * vp) + (ent > 0 ? " (entrada " + renegDinheiro(ent) + " + " + np + "× " + renegDinheiro(vp) + ")" : " (" + np + "× " + renegDinheiro(vp) + ")") : "";
+  };
+  ["[data-exc-entrada]", "[data-exc-parcelas]", "[data-exc-valor]"].forEach((s) => { caixa.querySelector(s).oninput = atualizarTotal; });
+  totalEl.textContent = "";
+  area.value = "";
+  ["[data-exc-entrada]", "[data-exc-data]", "[data-exc-parcelas]", "[data-exc-valor]"].forEach((s) => { const el = caixa.querySelector(s); if (el) el.value = ""; });
+  caixa.hidden = false;
+  const enviar = caixa.querySelector("[data-exc-enviar]");
+  enviar.disabled = false;
+  const numBr = (s) => {
+    const t = String(s || "").trim().replace(/[^\d,.-]/g, "");
+    if (!t) return 0;
+    const v = t.indexOf(",") >= 0 ? Number(t.replace(/\./g, "").replace(",", ".")) : Number(t);
+    return Number.isFinite(v) ? v : 0;
+  };
+  enviar.onclick = async () => {
+    const texto = String(area.value || "").trim();
+    const entrada = numBr(caixa.querySelector("[data-exc-entrada]").value);
+    const dataEntrada = String(caixa.querySelector("[data-exc-data]").value || "");
+    const nParc = Math.round(numBr(caixa.querySelector("[data-exc-parcelas]").value));
+    const vParc = numBr(caixa.querySelector("[data-exc-valor]").value);
+    // 03/12/2026: o gestor decide olhando a proposta; parcelas e valor são obrigatórios (entrada pode ser zero).
+    if (!(nParc > 0) || !(vParc > 0)) {
+      ajuda.textContent = "Informe a proposta que o cliente quer pagar: número de parcelas e valor da parcela (a entrada pode ficar em branco).";
+      caixa.querySelector(nParc > 0 ? "[data-exc-valor]" : "[data-exc-parcelas]").focus();
+      return;
+    }
+    if (texto.length < 8) {
+      area.focus();
+      ajuda.textContent = "Escreva a justificativa deste título, com pelo menos uma frase, para o gestor avaliar.";
+      return;
+    }
+    enviar.disabled = true;
+    const sale = ((window.AppState && AppState.sales) || []).find((s) => String(s.receivableBillId || s.id) === ctx.saleId) || { receivableBillId: ctx.saleId };
+    const customer = (typeof getCustomerFromState === "function" && getCustomerFromState(ctx.customerId)) || { id: ctx.customerId };
+    const antesSale = g_renegSale;
+    const antesCustomer = g_renegCustomer;
+    let pedido;
+    try {
+      g_renegSale = sale;
+      g_renegCustomer = customer;
+      pedido = await window.montarResumoLiberacaoReneg(window.RENEG_EXCECAO_MOD, texto);
+    } catch (e) {
+      console.warn("[Exceção renegociação] resumo:", e);
+      const u = (window.AppState && AppState.currentUser) || {};
+      const g = window.renegGestorDe(u);
+      pedido = {
+        id: "p" + Date.now(), status: "pendente", criadoEm: Date.now(), customerId: ctx.customerId,
+        cliente: customer.name || customer.customerName || "", titulo: ctx.saleId, justificativa: texto,
+        operador: u.name || u.email || "", operadorEmail: String(u.email || "").toLowerCase(), gestorNome: g.nome, gestorEmail: g.email
+      };
+    } finally {
+      g_renegSale = antesSale;
+      g_renegCustomer = antesCustomer;
+    }
+    pedido.modalidade = window.RENEG_EXCECAO_MOD;
+    pedido.modalidadeNome = "Renegociação como exceção (acordo quebrado)";
+    pedido.motivoBloqueio = ctx.msg;
+    pedido.titulo = ctx.saleId;
+    const ab = window.AppState && AppState.currentContractKpis;
+    const saldoAtual = ab && String(ab._customerId || "") === String(ctx.customerId) ? (Number(ab.kpiVencidas) || 0) + (Number(ab.kpiAVencer) || 0) : 0;
+    pedido.proposta = {
+      cenario: "cliente",
+      informadaPeloOperador: true,
+      sinal: entrada,
+      sinalData: dataEntrada ? dataEntrada.split("-").reverse().join("/") : "",
+      parcelas: nParc,
+      valorParcela: vParc,
+      totalAcordo: entrada + nParc * vParc,
+      totalRenegociar: saldoAtual
+    };
+    caixa.hidden = true;
+    try {
+      await window.salvarPedidoLiberacaoReneg(pedido);
+    } catch (e) {
+      console.warn("Pedido gravado só neste navegador:", e);
+    }
+    window.avisarGestorLiberacaoReneg(pedido.id);
+    window.renegAplicarBloqueioBotao();
+    alert("Pedido enviado " + (pedido.gestorNome ? "ao gestor " + pedido.gestorNome : "ao administrador") + ". Quando ele liberar, o botão Renegociar deste título destrava.");
+  };
+};
+
 window.atualizarAlertaModalidadeReneg = function() {
   const box = document.getElementById("reneg-mod-alerta");
   const sel = document.getElementById("reneg-payment-method");
@@ -22179,9 +22445,11 @@ window.atualizarAlertaModalidadeReneg = function() {
   const pedidos = window._renegPedidos || [];
   const pendente = pedidos.some((p) => p && p.status === "pendente" && String(p.titulo) === titulo && p.modalidade === sel.value);
   const recusada = pedidos.some((p) => p && p.status === "recusada" && String(p.titulo) === titulo && p.modalidade === sel.value);
-  let extra = "Os valores abaixo são uma simulação: confira como ficariam. A proposta só é gerada depois que o administrador liberar esta modalidade.";
-  if (pendente) extra = "O pedido desta modalidade já está com o administrador. Os valores abaixo continuam como simulação.";
-  else if (recusada) extra = "O administrador recusou a liberação deste título. Os valores abaixo continuam como simulação.";
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const quemLibera = gestor.nome ? "o gestor (" + gestor.nome + ")" : "o administrador";
+  let extra = "Os valores abaixo são uma simulação: confira como ficariam. A proposta só é gerada depois que " + quemLibera + " liberar esta modalidade.";
+  if (pendente) extra = "O pedido desta modalidade já está com " + quemLibera + ". Os valores abaixo continuam como simulação.";
+  else if (recusada) extra = "A liberação deste título foi recusada. Os valores abaixo continuam como simulação.";
   if (txt) txt.textContent = opt.textContent + " não está liberada para este cliente. " + motivo + extra;
 };
 
@@ -22194,6 +22462,24 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
   const customer = g_renegCustomer || {};
   const sit = renegSituacaoContrato(sale);
   const customerId = customer.id || customer.customerId || (window.AppState && AppState.selectedCustomerId) || "";
+  // 03/12/2026: pagas, vencidas e a vencer vêm dos cartões da ficha do cliente (AppState.currentContractKpis), os mesmos
+  // que o operador vê; a conta própria do resumo somava parcelas que a ficha não considera e não fechava com ela.
+  const kpis = window.AppState && AppState.currentContractKpis;
+  if (kpis && String(kpis._customerId || "") === String(customerId)) {
+    sit.pago = Number(kpis.kpiLiquido) || Number(kpis.kpiPago) || 0;
+    sit.qtdParcelasPagas = Number(kpis.kpiQtdPagas) || 0;
+    sit.qtdVencidas = Number(kpis.kpiQtdVencidas) || 0;
+    sit.valorVencidas = Number(kpis.kpiVencidas) || 0;
+    sit.qtdAVencer = Number(kpis.kpiQtdAVencer) || 0;
+    sit.valorAVencer = Number(kpis.kpiAVencer) || 0;
+    sit.totalContrato = Number(kpis.kpiTotalContrato) || 0;
+    sit.qtdTotal = Number(kpis.kpiTotalQtd) || 0;
+    sit.kpiPago = Number(kpis.kpiPago) || 0;
+    sit.kpiAcrescimo = Number(kpis.kpiAcrescimo) || 0;
+    sit.kpiDesconto = Number(kpis.kpiDesconto) || 0;
+    sit.kpiVencidasOriginal = Number(kpis.kpiVencidasOriginal) || 0;
+    if (sit.totalContrato > 0.009) sit.pct = Math.round((sit.kpiPago / sit.totalContrato) * 100);
+  }
   const sales = ((window.AppState && AppState.sales) || []).filter((s) => window.saleBelongsToCustomer && window.saleBelongsToCustomer(s, customerId));
   const contratos = (sales.length ? sales : [sale]).filter(Boolean).map((s) => ({
     titulo: String(s.receivableBillId || s.id || ""),
@@ -22212,6 +22498,46 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
         unitName: sale.unitName
       });
       if (info && info.texto) construcao = info.texto;
+    }
+  } catch (e) {}
+  // 02/12/2026: fotos da construção (até 6), a proposta simulada e as renegociações anteriores vão no pedido,
+  // para o gestor decidir sem abrir a ficha.
+  let fotos = [];
+  try {
+    const sig = typeof window.filaLookupSignals === "function"
+      ? window.filaLookupSignals({ customerId: customerId, saleId: sale.receivableBillId || sale.id, costCenterId: sale.costCenterId || sale.enterpriseId, unitName: sale.unitName })
+      : null;
+    const docs = sig ? [sig.construction, sig.vazio, sig.pending].filter(Boolean) : [];
+    docs.forEach((d) => {
+      const lista = typeof window.relFotoEntries === "function" ? window.relFotoEntries(d) : [];
+      (lista || []).forEach((f) => { if (fotos.length < 6 && f && f.url) fotos.push({ url: f.url, label: f.label || "" }); });
+      const unica = typeof window.filaDocPhoto === "function" ? window.filaDocPhoto(d) : "";
+      if (unica && fotos.length < 6 && !fotos.some((f) => f.url === unica)) fotos.push({ url: unica, label: "" });
+    });
+  } catch (e) {}
+  const r = (window.AppState && AppState.currentRenegResult) || null;
+  const proposta = r ? {
+    cenario: r.cenario || modalidade,
+    sinal: Number(r.sinalValue) || 0,
+    sinalData: r.sinalDueStr || "",
+    totalRenegociar: Number(r.grossDebt) || 0,
+    parcelas: Number(r.instQty) || 0,
+    valorParcela: Number(r.installmentValue) || 0,
+    totalAcordo: Number(r.totalAcordo) || 0,
+    primeiraData: r.firstDueDate || "",
+    somadas: Array.isArray(r.somadas) ? r.somadas.slice(0, 12) : []
+  } : null;
+  const historico = [];
+  try {
+    const mapa = window._renegPropostasMap;
+    if (mapa && typeof mapa.forEach === "function") {
+      mapa.forEach((pp) => {
+        if (!pp || String(pp.customerId) !== String(customerId)) return;
+        historico.push({
+          data: String(pp.createdAt || "").slice(0, 10), titulo: pp.saleId || "", cenario: pp.cenario || "",
+          status: pp.status || "", parcelas: Number(pp.instQty) || 0, valorParcela: Number(pp.installmentValue) || 0, sinal: Number(pp.sinalValue) || 0
+        });
+      });
     }
   } catch (e) {}
   const user = (window.AppState && AppState.currentUser) || {};
@@ -22239,9 +22565,41 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
     vencidasValor: sit.valorVencidas,
     aVencerQtd: sit.qtdAVencer,
     aVencerValor: sit.valorAVencer,
+    totalContrato: sit.totalContrato || 0,
+    totalQtd: sit.qtdTotal || 0,
+    kpiPago: sit.kpiPago || 0,
+    kpiAcrescimo: sit.kpiAcrescimo || 0,
+    kpiDesconto: sit.kpiDesconto || 0,
+    kpiVencidasOriginal: sit.kpiVencidasOriginal || 0,
     justificativa: justificativa,
-    operador: user.name || user.email || ""
+    fotos: fotos,
+    proposta: proposta,
+    historicoReneg: historico,
+    operador: user.name || user.email || "",
+    operadorEmail: String(user.email || "").toLowerCase(),
+    // 02/12/2026: o pedido vai para o gestor imediato do cadastro de quem pediu (Configurações > Usuários).
+    gestorNome: window.renegGestorDe(user).nome,
+    gestorEmail: window.renegGestorDe(user).email
   };
+};
+
+/** Gestor imediato do cadastro do usuário (manager_name / manager_email). */
+window.renegGestorDe = function(user) {
+  const rec = (typeof window.findCrmRegisteredUser === "function" && window.findCrmRegisteredUser(user)) || user || {};
+  return {
+    nome: String(rec.manager_name || (user && user.manager_name) || "").trim(),
+    email: String(rec.manager_email || (user && user.manager_email) || "").trim().toLowerCase()
+  };
+};
+
+/** Quem decide o pedido: o gestor indicado nele; sem gestor, o administrador. O administrador vê todos. */
+window.renegPedidoEhMeu = function(p) {
+  if (!p) return false;
+  const admin = (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
+  if (admin) return true;
+  const u = (window.AppState && AppState.currentUser) || {};
+  const meu = String(u.email || "").trim().toLowerCase();
+  return !!(meu && p.gestorEmail && String(p.gestorEmail).toLowerCase() === meu);
 };
 
 window._renegPedidos = [];
@@ -22250,11 +22608,61 @@ window.gravarPedidosLiberacaoLocal = function() {
   try { localStorage.setItem("crm_reneg_liberacao_pedidos", JSON.stringify(window._renegPedidos || [])); } catch (e) {}
 };
 
+// 03/12/2026: os 4 cartões da ficha (pagos, vencidos, a vencer, total) e o velocímetro "Pago do Contrato",
+// para os pop-ups de liberação. v: { pagasQtd, pagasValor, pagosOrig, pagosAcresc, pagosDesc, vencQtd, vencValor,
+// vencOrig, aVenQtd, aVenValor, totQtd, totValor, pct }.
+window.renegKpisHtml = function(v) {
+  const f = renegDinheiro;
+  const q = (n) => (Number(n) === 1 ? "1 parc." : (Number(n) || 0) + " parc.");
+  const pct = Math.max(0, Math.min(100, Math.round(Number(v.pct) || 0)));
+  const card = (cor, fundo, rot, qtd, valor, sub, corValor) => `<div style="flex:1 1 150px;min-width:0;border:1px solid #e2e8f0;border-left:4px solid ${cor};border-radius:8px;background:${fundo};padding:9px 11px;">
+      <div style="font-size:0.66rem;font-weight:800;text-transform:uppercase;color:${cor};letter-spacing:.02em;">${rot}</div>
+      <div style="font-size:0.95rem;font-weight:800;color:#1c2e24;margin-top:3px;white-space:nowrap;">${q(qtd)} <span style="color:${corValor || cor};">${f(valor)}</span></div>
+      ${sub ? `<div style="font-size:0.66rem;color:${cor === "#ea580c" ? "#c2410c" : "#64748b"};margin-top:2px;line-height:1.3;">${sub}</div>` : ""}
+    </div>`;
+  // Velocímetro: meia-lua cinza, arco colorido até o percentual pago (vermelho → laranja → verde).
+  const raio = 34, cx = 44, cy = 42, ang = Math.PI * (1 - pct / 100);
+  const px = (cx + raio * Math.cos(ang)).toFixed(1), py = (cy - raio * Math.sin(ang)).toFixed(1);
+  const corArco = pct < 30 ? "#ef4444" : (pct < 60 ? "#f59e0b" : "#16a34a");
+  const arco = pct > 0 ? `<path d="M ${cx - raio} ${cy} A ${raio} ${raio} 0 0 1 ${px} ${py}" fill="none" stroke="${corArco}" stroke-width="8" stroke-linecap="round"/>` : "";
+  const gauge = `<div style="flex:0 0 108px;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <svg width="88" height="50" viewBox="0 0 88 50" aria-hidden="true"><path d="M ${cx - raio} ${cy} A ${raio} ${raio} 0 0 1 ${cx + raio} ${cy}" fill="none" stroke="#e5ece8" stroke-width="8" stroke-linecap="round"/>${arco}
+        <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="15" font-weight="800" fill="#1c2e24">${pct}%</text></svg>
+      <div style="font-size:0.68rem;font-weight:700;color:#475569;">Pago do Contrato</div>
+    </div>`;
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;">
+    ${card("#16a34a", "#fff", "Valores pagos", v.pagasQtd, v.pagasValor, v.pagosOrig ? "Orig. " + f(v.pagosOrig) + " + Acrésc. " + f(v.pagosAcresc) + " - Desc. " + f(v.pagosDesc) : "")}
+    ${card("#ea580c", "#fff7ed", "Valores vencidos", v.vencQtd, v.vencValor, v.vencOrig ? "Orig. " + f(v.vencOrig) + " + Acrésc. " + f(Math.max(0, (Number(v.vencValor) || 0) - (Number(v.vencOrig) || 0))) : "")}
+    ${card("#2563eb", "#fff", "Valores a vencer", v.aVenQtd, v.aVenValor, "")}
+    ${card("#105436", "#fff", "Total contrato", v.totQtd, v.totValor, "", "#105436")}
+    ${gauge}
+  </div>`;
+};
+
+/** Números dos cartões para um pedido: da ficha aberta do mesmo cliente (na hora) ou os gravados no pedido. */
+window.renegKpisDoPedido = function(p) {
+  const k = window.AppState && AppState.currentContractKpis;
+  const n = (x) => Number(x) || 0;
+  if (k && String(k._customerId || "") === String(p.customerId || "")) {
+    const tot = n(k.kpiTotalContrato);
+    return { vivo: true, pagasQtd: n(k.kpiQtdPagas), pagasValor: n(k.kpiLiquido) || n(k.kpiPago), pagosOrig: n(k.kpiPago), pagosAcresc: n(k.kpiAcrescimo), pagosDesc: n(k.kpiDesconto),
+      vencQtd: n(k.kpiQtdVencidas), vencValor: n(k.kpiVencidas), vencOrig: n(k.kpiVencidasOriginal), aVenQtd: n(k.kpiQtdAVencer), aVenValor: n(k.kpiAVencer),
+      totQtd: n(k.kpiTotalQtd), totValor: tot, pct: tot > 0.009 ? (n(k.kpiPago) / tot) * 100 : n(p.pctPago) };
+  }
+  const pq = n(p.pagasQtd), vq = n(p.vencidasQtd), aq = n(p.aVencerQtd);
+  const pv = n(p.pagasValor), vv = n(p.vencidasValor), av = n(p.aVencerValor);
+  return { vivo: false, pagasQtd: pq, pagasValor: pv, pagosOrig: n(p.kpiPago), pagosAcresc: n(p.kpiAcrescimo), pagosDesc: n(p.kpiDesconto),
+    vencQtd: vq, vencValor: vv, vencOrig: n(p.kpiVencidasOriginal), aVenQtd: aq, aVenValor: av,
+    totQtd: n(p.totalQtd) || pq + vq + aq, totValor: n(p.totalContrato) || pv + vv + av, pct: n(p.pctPago) };
+};
+
 window.pintarPedidosLiberacaoReneg = function() {
+  // Pedido de exceção decidido com a ficha aberta: destrava (ou mantém) o botão Renegociar na hora.
+  if (typeof window.renegAplicarBloqueioBotao === "function") { try { window.renegAplicarBloqueioBotao(); } catch (e) {} }
   const fab = document.getElementById("reneg-pedido-fab");
   const painel = document.getElementById("reneg-pedido-painel");
-  const admin = (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
-  const pendentes = (window._renegPedidos || []).filter((p) => p && p.status === "pendente").sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+  const pendentes = (window._renegPedidos || []).filter((p) => p && p.status === "pendente" && window.renegPedidoEhMeu(p)).sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+  const admin = pendentes.length > 0 || (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
   if (fab) {
     fab.hidden = !(admin && pendentes.length);
     fab.classList.toggle("is-pisca", !!(admin && pendentes.length));
@@ -22263,31 +22671,128 @@ window.pintarPedidosLiberacaoReneg = function() {
   if (!painel || painel.hidden) return;
   if (!admin) { painel.hidden = true; return; }
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // 02/12/2026: janela larga com a situação de hoje, a proposta simulada, as renegociações anteriores,
+  // as fotos da construção e o extrato.
+  const dataBr = (iso) => { const s = String(iso || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.split("-").reverse().join("/") : (s || "—"); };
+  const nomesMod = { diluir: "diluir", somar: "somar", deslocar: "deslocar", cartao: "cartão" };
+  const tab = (linhas) => `<table class="cc-table" style="font-size:0.78rem;"><colgroup><col style="width:46%"><col></colgroup><tbody>${linhas.map((l) => `<tr><td>${l[0]}</td><td class="is-right" style="white-space:normal;"><b>${l[1]}</b></td></tr>`).join("")}</tbody></table>`;
   const cards = pendentes.map((p) => {
-    const contratos = (p.contratos || []).map((c) => esc((c.titulo || "Contrato") + (c.unidade ? " · " + c.unidade : "") + " · " + (c.situacao || "Em aberto"))).join("<br>");
     const id = String(p.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
-    return `<article class="reneg-pedido-card">
-      <p><strong>${esc(p.cliente || "Cliente")}</strong> · título ${esc(p.titulo || "—")}</p>
-      <p>${esc(p.modalidadeNome || p.modalidade || "")} · pedido de ${esc(p.operador || "operador")}</p>
-      <p>PMP: ${Number(p.pmp) || 0} dias</p>
-      <p>Contratos (${(p.contratos || []).length || 1}):<br>${contratos || "—"}</p>
-      <p>Já pagou: ${renegDinheiro(p.pago)}${p.pctPago != null ? " (" + (Number(p.pctPago) || 0) + "% do contrato)" : ""} · Saldo devedor: ${renegDinheiro(p.saldoDevedor)}</p>
-      <p>Construção: ${esc(p.construcao || "—")}</p>
-      <p>Acordos já feitos: ${Number(p.acordos) || 0}</p>
-      <p>Pagas: ${Number(p.pagasQtd) || 0} · ${renegDinheiro(p.pagasValor)}<br>Vencidas: ${Number(p.vencidasQtd) || 0} · ${renegDinheiro(p.vencidasValor)}<br>A vencer: ${Number(p.aVencerQtd) || 0} · ${renegDinheiro(p.aVencerValor)}</p>
-      <div class="reneg-pedido-just"><strong>Justificativa</strong><br>${esc(p.justificativa || "")}</div>
-      <div style="display:flex;gap:8px;margin-top:8px;">
-        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
+    const contratos = (p.contratos || []).map((c) => esc((c.titulo || "Contrato") + (c.unidade ? " · " + c.unidade : "") + " · " + (c.situacao || "Em aberto"))).join("<br>");
+    // 03/12/2026: mesmos números dos cartões da ficha (pagas, vencidas, a vencer, total). Com a ficha deste cliente
+    // aberta, lê dela na hora (corrige pedidos gravados antes, que usavam outra conta).
+    // 03/12/2026: cartões e velocímetro iguais aos da ficha, numa faixa acima das colunas.
+    const kv = window.renegKpisDoPedido(p);
+    const kpisHtml = window.renegKpisHtml(kv)
+      + (kv.vivo ? "" : `<p style="margin:6px 0 0;font-size:0.72rem;color:#94a3b8;">Números gravados no pedido. Com a ficha deste cliente aberta, aparecem os de agora.</p>`);
+    const hoje = tab([
+      ["Saldo devedor (vencidas + a vencer)", renegDinheiro(kv.vencValor + kv.aVenValor)],
+      ["PMP", (Number(p.pmp) || 0) + " dias"],
+      ["Contratos", contratos || "—"]
+    ]);
+    const pr = p.proposta;
+    const somadas = pr && Array.isArray(pr.somadas) && pr.somadas.length
+      ? pr.somadas.map((s) => esc(s.data) + ": " + renegDinheiro(s.original) + " → " + renegDinheiro(s.total)).join("<br>") : "";
+    const motivoBloq = p.modalidade === window.RENEG_EXCECAO_MOD
+      ? `<p style="margin:0 0 8px;font-size:0.8rem;color:#b91c1c;font-weight:600;">${esc(p.motivoBloqueio || "Renegociação bloqueada pela regra de acordo quebrado.")}</p>` : "";
+    const proposta = pr ? motivoBloq + tab([
+      ["Forma", pr.informadaPeloOperador ? "Proposta do cliente (informada pelo operador)" : "Acordo interno - " + esc(nomesMod[pr.cenario] || pr.cenario || p.modalidade)],
+      ["Total a renegociar", pr.totalRenegociar ? renegDinheiro(pr.totalRenegociar) : "—"],
+      ["Sinal", renegDinheiro(pr.sinal) + (pr.sinalData ? " até " + dataBr(pr.sinalData) : "")],
+      ["Parcelas do acordo", (pr.parcelas || 0) + "× de " + renegDinheiro(pr.valorParcela)],
+      ["Total do acordo", pr.totalAcordo ? renegDinheiro(pr.totalAcordo) : "—"]
+    ].concat(somadas ? [["Como ficam as parcelas", somadas]] : []))
+      : (p.modalidade === window.RENEG_EXCECAO_MOD
+        ? `<p style="margin:0 0 6px;font-size:0.82rem;color:#b91c1c;font-weight:600;">${esc(p.motivoBloqueio || "Renegociação bloqueada pela regra de acordo quebrado.")}</p><p style="margin:0;color:#475569;font-size:0.8rem;">O operador pede para renegociar este título como exceção. Liberado, o botão Renegociar destrava só para este título e a proposta é montada na ficha.</p>`
+        : `<p style="margin:0;color:#64748b;font-size:0.8rem;">A simulação não foi gravada neste pedido (pedido feito antes de 02/12/2026). Abra a ficha para simular.</p>`);
+    const hist = Array.isArray(p.historicoReneg) ? p.historicoReneg : [];
+    const reneg = `<p style="margin:0 0 6px;font-size:0.8rem;"><b>${Number(p.acordos) || 0}</b> acordo(s) no contrato (Sienge).</p>`
+      + (hist.length ? `<table class="cc-table" style="font-size:0.74rem;"><thead><tr><th>Data</th><th>Título</th><th>Forma</th><th class="is-right">Acordo</th><th>Situação</th></tr></thead><tbody>${hist.map((h) => `<tr><td>${dataBr(h.data)}</td><td>${esc(h.titulo)}</td><td>${esc(nomesMod[h.cenario] || h.cenario)}</td><td class="is-right">${h.parcelas}× ${renegDinheiro(h.valorParcela)}</td><td>${esc(h.status)}</td></tr>`).join("")}</tbody></table>`
+        : `<p style="margin:0;color:#64748b;font-size:0.78rem;">Nenhuma proposta de acordo anterior no Integra.</p>`);
+    const fotos = Array.isArray(p.fotos) && p.fotos.length
+      ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">${p.fotos.map((f) => `<a href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(f.label || "Foto")}"><img src="${esc(f.url)}" alt="${esc(f.label || "Foto")}" loading="lazy" style="width:120px;height:90px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;"></a>`).join("")}</div>`
+      : `<p style="margin:6px 0 0;color:#64748b;font-size:0.78rem;">Sem fotos registradas.</p>`;
+    const sec = (t, html) => `<section style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;background:#fff;min-width:0;"><h4 style="margin:0 0 8px;font-size:0.78rem;text-transform:uppercase;letter-spacing:.03em;color:#105436;">${t}</h4>${html}</section>`;
+    return `<article style="border:1px solid #cfe0d6;border-radius:12px;padding:14px;background:#f8fbf9;margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;margin-bottom:10px;">
+        <div>
+          <div style="font-size:1rem;font-weight:800;color:#105436;">${esc(p.cliente || "Cliente")} · título ${esc(p.titulo || "—")}</div>
+          <div style="font-size:0.82rem;color:#475569;margin-top:2px;">${esc(p.modalidadeNome || p.modalidade || "")} · pedido de ${esc(p.operador || "operador")}${p.criadoEm ? " em " + new Date(p.criadoEm).toLocaleString("pt-BR") : ""}${p.gestorNome || p.gestorEmail ? " · gestor " + esc(p.gestorNome || p.gestorEmail) : ""}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline" onclick="window.extratoPedidoLiberacao('${id}', this)"><i data-lucide="file-text" style="width:14px;height:14px;"></i> Visualizar Extrato</button>
+          <button type="button" class="btn btn-outline" onclick="window.fichaPedidoLiberacao('${id}')"><i data-lucide="user" style="width:14px;height:14px;"></i> Abrir ficha</button>
+        </div>
+      </div>
+      <div style="margin-bottom:12px;">${kpisHtml}</div>
+      <div class="reneg-lib-grid">
+        <div class="reneg-lib-col">
+          ${sec("Contrato", hoje)}
+          ${sec("Construção", `<div style="font-size:0.8rem;">${esc(p.construcao || "—")}</div>${fotos}`)}
+        </div>
+        <div class="reneg-lib-col">
+          ${sec(p.modalidade === window.RENEG_EXCECAO_MOD ? (pr ? "Proposta do cliente" : "Por que está bloqueado") : "Como fica a proposta", proposta)}
+          ${sec("Renegociações anteriores", reneg)}
+        </div>
+      </div>
+      <div style="margin-top:12px;background:#fff;border-left:4px solid #105436;border-radius:6px;padding:10px 12px;font-size:0.84rem;line-height:1.45;white-space:pre-wrap;"><b>Justificativa</b><br>${esc(p.justificativa || "")}</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
         <button type="button" class="btn btn-cancel" onclick="window.decidirLiberacaoReneg('${id}','recusada')">Recusar</button>
+        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
       </div>
     </article>`;
   }).join("");
-  painel.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;"><strong>Pedidos de liberação</strong><button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-pedido-painel').hidden=true">Fechar</button></div>${cards || "<p>Nenhum pedido pendente.</p>"}`;
+  painel.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;border-radius:14px;width:min(1180px,100%);max-height:92vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.25);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid #e2e8f0;">
+        <strong style="font-size:1.05rem;color:#105436;">Pedidos de liberação de acordo (${pendentes.length})</strong>
+        <button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-pedido-painel').hidden=true">Fechar</button>
+      </div>
+      <div style="overflow:auto;padding:14px 18px;">${cards || "<p>Nenhum pedido pendente.</p>"}</div>
+    </div>`;
+  if (window.lucide) lucide.createIcons();
+};
+
+window.extratoPedidoLiberacao = async function(id, btn) {
+  const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
+  if (!p || !window.SiengeApiService || typeof SiengeApiService.getCustomerFinancialStatementsPdf !== "function") return;
+  const janela = window.open("", "_blank");
+  const rot = btn ? btn.innerHTML : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Gerando extrato…"; }
+  try {
+    const res = await SiengeApiService.getCustomerFinancialStatementsPdf(p.customerId, p.titulo);
+    let url = null;
+    if (res && res.results && res.results.length) url = res.results[0].urlReport || res.results[0].value;
+    else if (Array.isArray(res) && res.length) url = res[0].urlReport || res[0].value || (typeof res[0] === "string" ? res[0] : null);
+    else if (res && (res.urlReport || res.value)) url = res.urlReport || res.value;
+    else if (typeof res === "string" && res.startsWith("http")) url = res;
+    if (!url) { if (janela) janela.close(); alert("Extrato em PDF não disponível para este título."); return; }
+    const nome = typeof window.buildFichaPdfFilename === "function"
+      ? window.buildFichaPdfFilename("Extrato", { contrato: p.unidade || "", titulo: p.titulo, nome: p.cliente || "Cliente" })
+      : "Extrato " + p.titulo + ".pdf";
+    if (typeof window.openNamedSiengePdf === "function") window.openNamedSiengePdf(url, nome, janela);
+    else if (janela) janela.location.href = url;
+  } catch (e) {
+    if (janela) janela.close();
+    alert("Ocorreu um erro ao gerar o extrato.");
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = rot; }
+  }
+};
+
+window.fichaPedidoLiberacao = function(id) {
+  const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
+  if (!p || typeof window.viewCustomerCard !== "function") return;
+  const painel = document.getElementById("reneg-pedido-painel");
+  if (painel) painel.hidden = true;
+  window.viewCustomerCard(p.customerId, p.titulo);
 };
 
 window.abrirPainelLiberacaoReneg = function() {
   const painel = document.getElementById("reneg-pedido-painel");
   if (!painel) return;
+  // 02/12/2026: o painel nasce dentro do cabeçalho; lá o position:fixed fica preso ao cabeçalho e a janela
+  // aparecia cortada em cima. No body ela cobre a tela e fica centralizada.
+  if (painel.parentElement !== document.body) document.body.appendChild(painel);
   painel.hidden = false;
   window.pintarPedidosLiberacaoReneg();
 };
@@ -22331,7 +22836,7 @@ window.abrirPedidoLiberacaoReneg = function() {
     caixa.className = "reneg-pedido-justificativa";
     caixa.innerHTML = `<div style="background:#fff;width:min(480px,100%);border-radius:10px;padding:16px;">
       <h3 style="margin:0 0 8px;color:#105436;font-size:1rem;">Pedir liberação desta modalidade</h3>
-      <p style="margin:0 0 8px;color:#64748b;font-size:0.84rem;">Escreva por que este título precisa da modalidade que não está liberada. O administrador recebe o resumo do cliente.</p>
+      <p style="margin:0 0 8px;color:#64748b;font-size:0.84rem;">Escreva por que este título precisa da modalidade que não está liberada. O seu gestor imediato (do cadastro de usuário) recebe o resumo do cliente por e-mail e no Integra.</p>
       <textarea id="reneg-pedido-texto" rows="4" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;"></textarea>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
         <button type="button" class="btn btn-fechar" id="reneg-pedido-fechar">Fechar</button>
@@ -22352,6 +22857,13 @@ window.abrirPedidoLiberacaoReneg = function() {
       if (ajuda) ajuda.textContent = "Escreva a justificativa deste título, com pelo menos uma frase, para o administrador avaliar.";
       return;
     }
+    // 03/12/2026: o gestor decide olhando a proposta; sem simulação na tela, o pedido não sai.
+    const simul = window.AppState && AppState.currentRenegResult;
+    if (!simul || !(Number(simul.instQty) > 0)) {
+      const ajuda = caixa.querySelector("p");
+      if (ajuda) ajuda.textContent = "Simule a proposta nesta tela (entrada, parcelas e valor) antes de pedir a liberação: o gestor recebe a simulação junto com o pedido.";
+      return;
+    }
     const ja = (window._renegPedidos || []).find((p) => p.status === "pendente" && String(p.titulo) === window.renegTituloAtual() && p.modalidade === sel.value);
     if (ja) {
       caixa.hidden = true;
@@ -22365,8 +22877,19 @@ window.abrirPedidoLiberacaoReneg = function() {
     } catch (e) {
       console.warn("Pedido gravado só neste navegador:", e);
     }
+    const destino = pedido.gestorNome ? "ao gestor " + pedido.gestorNome : "ao administrador";
     const aviso = document.querySelector("#reneg-mod-alerta [data-reneg-alerta-txt]");
-    if (aviso) aviso.textContent = "Pedido enviado ao administrador, com o resumo deste cliente e a sua justificativa. Os valores continuam na tela para conferência.";
+    if (aviso) aviso.textContent = "Pedido enviado " + destino + ", com o resumo deste cliente e a sua justificativa. Os valores continuam na tela para conferência.";
+    // Aviso por e-mail ao gestor (o servidor lê o pedido no banco e manda para o gestor indicado nele).
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      fetch("/api/reneg-liberacao-email", { method: "POST", headers, body: JSON.stringify({ id: pedido.id }) })
+        .then((r) => r.json().catch(() => ({}))).then((j) => { if (j && j.error) console.warn("[Liberação] e-mail ao gestor", j.error); })
+        .catch((e) => console.warn("[Liberação] e-mail ao gestor", e));
+    } catch (e) {}
   };
 };
 
@@ -22395,6 +22918,30 @@ window.iniciarPedidosLiberacaoReneg = function() {
     let n = 0;
     const t = setInterval(() => { n += 1; if (ligar() || n > 20) clearInterval(t); }, 1500);
   }
+  // 02/12/2026: a 1ª leitura e a pintura do botão acontecem antes do login (sem usuário, ninguém é gestor nem
+  // administrador e o botão some; a leitura pode voltar vazia pela segurança do banco). O tempo real só relê quando
+  // um pedido muda. Quando o usuário logado aparece ou troca, relê os pedidos e repinta o botão.
+  let ultimoUsuario = "";
+  const reler = async () => {
+    if (!window.DadosCobranca) return;
+    try {
+      const nuvem = await window.DadosCobranca.tabela("reneg_liberacao").listar();
+      const ids = new Set(nuvem.map((p) => p.id));
+      const locais = (window._renegPedidos || []).filter((p) => p && p.status === "pendente" && !ids.has(p.id) && Date.now() - (p.criadoEm || 0) < 120000);
+      window._renegPedidos = nuvem.concat(locais);
+      window.gravarPedidosLiberacaoLocal();
+    } catch (e) {
+      console.warn("Pedidos de liberação (releitura):", e);
+    }
+    window.pintarPedidosLiberacaoReneg();
+  };
+  setInterval(() => {
+    const u = (window.AppState && AppState.currentUser) || {};
+    const chave = String(u.email || "").toLowerCase() + "|" + ((typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) ? "a" : "");
+    if (!u.email || chave === ultimoUsuario) return;
+    ultimoUsuario = chave;
+    reler();
+  }, 2000);
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => window.iniciarPedidosLiberacaoReneg());
 else window.iniciarPedidosLiberacaoReneg();
@@ -36367,7 +36914,9 @@ async function loadZeroPaidTab() {
     }
     window._isZeroPaidLoading = true;
     window._zeroPaidLoadingDesde = Date.now();
-    try { await _loadZeroPaidTab_Impl(); }
+    window.travarBotaoRelatorioInicio("Carregando…");
+    let montou = false;
+    try { await _loadZeroPaidTab_Impl(); montou = true; }
     catch (e) {
       console.error("[0% pago] Falha ao montar a tela:", e);
       if (window._siengeZeropaidIv) clearInterval(window._siengeZeropaidIv);
@@ -36380,9 +36929,45 @@ async function loadZeroPaidTab() {
       if (window._zeroSearchPending) {
         window._zeroSearchPending = false;
         loadZeroPaidTab();
+      } else if (montou) {
+        window.prepararRelatorioInicioContratos();
+      } else {
+        window.travarBotaoRelatorioInicio(null);
       }
     }
 }
+
+/* 02/12/2026: o botão de gerar o relatório de início de contratos só libera depois que a tela 0% pago carregou e o
+   relatório foi preparado (fila, contratos, corretores e NEX). Assim o clique vai direto ao PDF e o resumo entra no
+   Ctrl+C (com a espera longa depois do clique, o navegador recusava a cópia). */
+window.travarBotaoRelatorioInicio = function(texto) {
+    const b = document.getElementById("btn-gerar-mapa-zeropaid");
+    if (!b) return;
+    if (!b.dataset.htmlOriginal) b.dataset.htmlOriginal = b.innerHTML;
+    if (texto) {
+        b.disabled = true;
+        b.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> ${texto}`;
+        b.title = "Aguarde: preparando os dados do relatório de início de contratos.";
+    } else {
+        b.disabled = false;
+        b.innerHTML = b.dataset.htmlOriginal;
+        b.title = "Relatório de início de contratos (PDF): 0% pago e entrada Webro, e o risco de distrato nos 3 empreendimentos com mais títulos";
+        if (window.lucide) window.lucide.createIcons();
+    }
+};
+
+window.prepararRelatorioInicioContratos = function() {
+    if (window._prepRelInicio) return window._prepRelInicio;
+    window.travarBotaoRelatorioInicio("Preparando…");
+    window._prepRelInicio = (async () => {
+        try { await window.gerarMapaZeropaidPDF({ soPreparar: true }); }
+        catch (e) { console.warn("Relatório de início de contratos: preparo", e); }
+    })().finally(() => {
+        window._prepRelInicio = null;
+        window.travarBotaoRelatorioInicio(null);
+    });
+    return window._prepRelInicio;
+};
 
 async function _loadZeroPaidTab_Impl() {
   const body = document.getElementById("zeropaid-table-body");
@@ -44623,6 +45208,24 @@ window.saveRulesConfig = function(scope) {
       window.saveNegotiationRules();
   }
   
+  // 02/12/2026: o acesso ao banco vence a cada hora. Se não estiver valendo, pede o login Microsoft já no clique
+  // (depois do clique o navegador bloqueia a janela) e renova o acesso antes de gravar. Sem isso a gravação saía
+  // sem login e o banco respondia "permission denied for table configuracoes".
+  let loginNoClique = Promise.resolve();
+  try {
+    const auth = window.MouraAuth;
+    if (typeof window.sbTokenValido === "function" && !window.sbTokenValido() && auth && typeof auth.getIntegraTokenInterativo === "function") {
+      loginNoClique = Promise.resolve(auth.getIntegraTokenInterativo()).catch(() => null);
+    }
+  } catch (e) {}
+  const garantirAcesso = async () => {
+    await loginNoClique;
+    if (typeof window.sbToken === "function") {
+      const t = await window.sbToken();
+      if (!t) throw new Error("SEM_ACESSO");
+    }
+  };
+
   if (window.forceUploadLocalConfig) {
       // 01/12/2026: com outro envio em andamento, o forceUpload só marcava "enviar de novo" e voltava na hora;
       // o aviso de sucesso aparecia sem nada ter subido. Agora espera o envio em andamento terminar e envia.
@@ -44665,7 +45268,14 @@ window.saveRulesConfig = function(scope) {
           b.innerHTML = btnHtml;
           if (window.lucide) lucide.createIcons();
       };
-      esperarLivre().then(() => window.forceUploadLocalConfig(true)).then(conferirNuvem).then((faltando) => {
+      const semPermissao = (err) => /permission denied|SEM_ACESSO|JWT|401/i.test(String((err && err.message) || err || ""));
+      const enviar = () => garantirAcesso().then(esperarLivre).then(() => window.forceUploadLocalConfig(true, { lancarErro: true }));
+      enviar().catch((err) => {
+          // Acesso vencido no meio: renova uma vez e tenta de novo.
+          if (!semPermissao(err)) throw err;
+          if (typeof window.sbLimparToken === "function") window.sbLimparToken();
+          return enviar();
+      }).then(conferirNuvem).then((faltando) => {
           soltarBtn();
           if (faltando && faltando.length) {
               alert("Atenção: a nuvem não confirmou o operador de: " + faltando.join(", ") + ". Clique em Salvar de novo.");
@@ -44676,7 +45286,11 @@ window.saveRulesConfig = function(scope) {
           loadPreamblesConfigTab();
       }).catch(err => {
           soltarBtn();
-          alert("Erro ao salvar na nuvem: " + err.message);
+          if (semPermissao(err)) {
+              alert("Seu acesso ao Integra venceu e não renovou sozinho. As escolhas continuam na tela: saia e entre de novo no Integra (ou libere a janela de login da Microsoft) e clique em Salvar outra vez.");
+          } else {
+              alert("Erro ao salvar na nuvem: " + err.message);
+          }
           loadPreamblesConfigTab();
       });
   } else {
@@ -50867,6 +51481,9 @@ async function loadRenegotiationHistory(customerId, saleId) {
 
     // Limpar badges pendentes
     document.querySelectorAll(".renegotiation-warning-badge").forEach(el => el.remove());
+    // Começa desbloqueado; o trecho do acordo quebrado abaixo bloqueia quando for o caso (não herda o bloqueio do cliente anterior).
+    window._renegBloqueioCtx = { customerId: String(customerId || ""), saleId: String(saleId || ""), msg: "", bloqueado: false };
+    if (typeof window.renegAplicarBloqueioBotao === "function") window.renegAplicarBloqueioBotao();
 
     if (events.length > 0) {
         // Filtrar apenas eventos reais (api ou lacunas não-carência) para a data da "última renegociação"
@@ -50905,22 +51522,10 @@ async function loadRenegotiationHistory(customerId, saleId) {
                 let canBypass = profile === 'Supervisor' || profile === 'Gerente';
                 const blockMsg = `Nova renegociação bloqueada: acordo anterior quebrado há ${monthsAgo} ${monthsAgo === 1 ? "mês" : "meses"} (mínimo: ${blockMonths} meses).`;
 
-                if (btnRenegotiate) {
-                    if (monthsAgo < blockMonths && !canBypass) {
-                        window._renegotiationBlockedMsg = blockMsg;
-                        btnRenegotiate.disabled = true;
-                        btnRenegotiate.style.opacity = '0.5';
-                        btnRenegotiate.style.cursor = 'not-allowed';
-                        btnRenegotiate.title = blockMsg;
-                        btnRenegotiate.onclick = (e) => { e.preventDefault(); e.stopPropagation(); alert(blockMsg); return false; };
-                    } else {
-                        window._renegotiationBlockedMsg = "";
-                        btnRenegotiate.disabled = false;
-                        btnRenegotiate.style.opacity = '1';
-                        btnRenegotiate.style.cursor = 'pointer';
-                        btnRenegotiate.title = '';
-                    }
-                }
+                // 02/12/2026: bloqueado, o botão pede liberação ao gestor do cadastro do operador (exceção por título).
+                // Liberado pelo gestor, destrava só este título (renegAplicarBloqueioBotao).
+                window._renegBloqueioCtx = { customerId: String(customerId || ""), saleId: String(saleId || ""), msg: blockMsg, bloqueado: monthsAgo < blockMonths && !canBypass };
+                if (btnRenegotiate) window.renegAplicarBloqueioBotao();
 
                 const createBadge = () => {
                     const badge = document.createElement("button");
@@ -50941,8 +51546,9 @@ async function loadRenegotiationHistory(customerId, saleId) {
 
                 if (btnRenegotiate) {
                     const b1 = createBadge();
-                    b1.style.marginRight = "15px";
-                    btnRenegotiate.parentNode.insertBefore(b1, btnRenegotiate);
+                    // 03/12/2026: fica junto dos botões de informação, antes do separador das ações (Renegociar / Distrato).
+                    const sep = btnRenegotiate.parentNode.querySelector(".ficha-acoes-sep");
+                    btnRenegotiate.parentNode.insertBefore(b1, sep || btnRenegotiate);
                 }
                 if (btnBack) {
                     const b2 = createBadge();
@@ -57019,8 +57625,10 @@ window.storeEmpresasCustomMerged = function(merged) {
 };
 
 window.mergePlanoVisoes = function(localStr, cloudStr) {
-  const local = localStr || "";
-  const cloud = cloudStr || "";
+  // 02/12/2026: a nuvem pode vir como lista (jsonb), não texto; vira texto antes de comparar.
+  const texto = (v) => (v && typeof v === "object") ? JSON.stringify(v) : (v || "");
+  const local = texto(localStr);
+  const cloud = texto(cloudStr);
   if (!cloud) return local || "[]";
   if (!local) return cloud;
   const lN = window.planoVisoesAccountCount(local);
@@ -57048,10 +57656,14 @@ window.cityOpsLooksForcedDefault = function(op) {
 };
 
 window.mergeCityAssignmentRules = function(localStr, cloudStr) {
-  let local = {};
-  let cloud = {};
-  try { local = JSON.parse(localStr || "{}") || {}; } catch (e) { local = {}; }
-  try { cloud = JSON.parse(cloudStr || "{}") || {}; } catch (e) { cloud = {}; }
+  // 02/12/2026: no Supabase as regras ficam como objeto (jsonb), não texto. JSON.parse(objeto) falhava em silêncio,
+  // a nuvem era ignorada e a tela ficava com a cópia antiga do navegador (Itu voltava sem operador).
+  const ler = (v) => {
+    if (v && typeof v === "object") return v;
+    try { return JSON.parse(v || "{}") || {}; } catch (e) { return {}; }
+  };
+  const local = ler(localStr);
+  const cloud = ler(cloudStr);
   const merged = {};
   const cityBucket = {};
   const addCity = function(key, rule, source) {
@@ -57738,7 +58350,8 @@ window.syncGlobalConfigFromFirebase = async function() {
     }
 };
 
-window.forceUploadLocalConfig = async function(silent = true) {
+window.forceUploadLocalConfig = async function(silent = true, opcoes) {
+    const lancarErro = !!(opcoes && opcoes.lancarErro);
     if (window._forceUploadBusy) {
         window._forceUploadAgain = true;
         return;
@@ -57943,6 +58556,7 @@ window.forceUploadLocalConfig = async function(silent = true) {
             console.log("Configurações locais enviadas para nuvem com sucesso.");
         }
     } catch(e) {
+        if (lancarErro) { window._forceUploadBusy = false; throw e; }
         if (!silent) alert("Erro ao enviar: " + e.message);
         else console.error("Erro ao enviar (forceUploadLocalConfig):", e);
     } finally {
@@ -61693,10 +62307,16 @@ window.resolveBrokerCreditorNames = async function(ids) {
     return cache;
 };
 
-window.gerarMapaZeropaidPDF = async function() {
+window.gerarMapaZeropaidPDF = async function(opts) {
+    // 02/12/2026: { soPreparar: true } = só monta a fila e lê contratos, corretores e NEX (a tela 0% pago faz isso
+    // ao carregar, com o botão travado), para o clique em gerar ir direto ao PDF e o resumo entrar no Ctrl+C.
+    const soPreparar = !!(opts && opts.soPreparar);
+    if (!soPreparar && window._prepRelInicio) {
+        try { await window._prepRelInicio; } catch (e) {}
+    }
     // 01/12/2026: reserva a área de transferência ainda no clique (o navegador só deixa copiar logo após o clique);
     // o texto-resumo entra nela quando o relatório termina. Sem isso, a cópia falhava e abria o pop-up.
-    if (typeof window.reservarCopiaInicioContratos === "function") window.reservarCopiaInicioContratos();
+    if (!soPreparar && typeof window.reservarCopiaInicioContratos === "function") window.reservarCopiaInicioContratos();
     // A entrada Webro vem da lista da Fila de Cobrança (rawClientList). Quem abre o 0% pago direto não passou pela
     // Fila e a lista ficava vazia: o relatório saía com "Entrada Webro 0" (30/11/2026). Monta a Fila por baixo antes.
     if (!(Array.isArray(window.rawClientList) && window.rawClientList.length) && typeof loadDashboardData === "function") {
@@ -61752,6 +62372,8 @@ window.gerarMapaZeropaidPDF = async function() {
         return true;
     }));
     if (!zeroList.length && !webroList.length) {
+        if (soPreparar) return false;
+        if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
         alert("Não há clientes 0% pago nem pagando entrada Webro para gerar o relatório de início de contratos.");
         return;
     }
@@ -61848,6 +62470,12 @@ window.gerarMapaZeropaidPDF = async function() {
         all.forEach(c => {
             if (c.brokerId && brokerNames[c.brokerId]) c.brokerName = brokerNames[c.brokerId];
         });
+        if (soPreparar) {
+            try {
+                if (typeof window.hydrateNexHistoryBag === "function") await comPrazo(window.hydrateNexHistoryBag(), 15000);
+            } catch (e) { console.warn("Relatório de início de contratos: NEX não carregou inteira (preparo)", e); }
+            return true;
+        }
 
         const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, ch => ({
             "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -62215,6 +62843,7 @@ window.gerarMapaZeropaidPDF = async function() {
         // empreendimento com mais títulos em atraso, três por página.
         const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 6);
         let textoResumo = "";
+        let resumoCopiado = false;
         if (top3.length) {
             const hoje = window.nexTodayIso ? window.nexTodayIso() : now.toISOString().slice(0, 10);
             // Prazos da previsão sem cláusula suspensiva: NEX aos 31 dias de atraso, 15 dias de Correios e 30 dias de mora.
@@ -62463,6 +63092,12 @@ window.gerarMapaZeropaidPDF = async function() {
                 }
                 textoResumo = linhasTxt.join("\n");
             } catch (e) { console.warn("Relatório de início de contratos: texto-resumo", e); }
+            // 02/12/2026: copia o resumo assim que ele fica pronto, antes de montar as páginas do PDF (com a espera
+            // longa e o download, o navegador deixava de aceitar a cópia e o texto não ia para o Ctrl+C).
+            if (textoResumo && typeof window.copiarTextoInicioContratos === "function") {
+                window.copiarTextoInicioContratos(textoResumo);
+                resumoCopiado = true;
+            }
 
             const legendaRodape = `<div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:12px;font-size:7.5px;color:#475569;line-height:1.3;background:#f8faf9;border:1px solid #e3ebe6;border-radius:8px;padding:5px 10px;">
                     <div style="display:flex;flex-direction:column;gap:3px;flex-shrink:0;padding-right:12px;border-right:1px solid #e3ebe6;">
@@ -62594,8 +63229,10 @@ window.gerarMapaZeropaidPDF = async function() {
             window.salvarRelatorioInicioContratos(pdf.output("blob"), nomeArq, textoResumo, now.toISOString()).catch((e) => console.warn("Relatório de início de contratos: não salvou para o envio semanal", e));
         }
         // Igual ao Sprint diário: o resumo vai direto para a área de transferência (Ctrl+V no Teams), sem pop-up.
-        if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
-        else if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
+        if (!resumoCopiado) {
+            if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
+            else if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
+        }
         return true; // terminou (o lembrete de segunda usa para marcar como gerado)
     } catch (e) {
         if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();

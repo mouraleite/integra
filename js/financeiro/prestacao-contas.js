@@ -489,6 +489,42 @@ const PrestacaoContasApp = {
     if (!m) return;
     this.year = Number(m[1]);
     this.month = Number(m[2]);
+    const campo = document.getElementById("pc-repasse");
+    if (campo) campo.value = this.dataRepasse();
+  },
+
+  /* Data do repasse / distribuição informada na barra de filtros. Fica guardada por parceria e mês
+     (neste navegador) e aparece no PDF em "Data do repasse". */
+  dataRepasseKey() {
+    const pad = (n) => String(n).padStart(2, "0");
+    return "crm_pc_data_repasse_" + String(this.partnershipId || "") + "_" + this.year + "-" + pad(this.month);
+  },
+
+  dataRepasse() {
+    try { return localStorage.getItem(this.dataRepasseKey()) || ""; } catch (e) { return ""; }
+  },
+
+  setDataRepasse(v) {
+    const val = /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "";
+    try {
+      if (val) localStorage.setItem(this.dataRepasseKey(), val);
+      else localStorage.removeItem(this.dataRepasseKey());
+    } catch (e) {}
+    // Guarda também no banco do Integra, para quem gerar a prestação em outro computador.
+    if (this.partnershipId) {
+      this.gravarRegistroTitulos({ dataRepasse: val }).catch((e) => console.warn("[Prestação de Contas] Data do repasse:", e));
+    }
+  },
+
+  /** Ao carregar: traz a data do repasse gravada no banco (quando houver). */
+  async lerDataRepasseBanco() {
+    if (!this.partnershipId) return;
+    const reg = await this.lerRegistroTitulos();
+    if (reg && reg.dataRepasse) {
+      try { localStorage.setItem(this.dataRepasseKey(), reg.dataRepasse); } catch (e) {}
+      const campo = document.getElementById("pc-repasse");
+      if (campo) campo.value = reg.dataRepasse;
+    }
   },
 
   esc(s) {
@@ -515,6 +551,15 @@ const PrestacaoContasApp = {
     if (!bruto) return String(id);
     const semId = bruto.replace(new RegExp("^" + id + "\\s*[-–]\\s*"), "").trim();
     return id + " - " + (semId || bruto);
+  },
+
+  // Nome do grupo da visão DFC (ex.: Marketing) a que pertence a conta do plano financeiro.
+  nomeGrupoDfc(conta) {
+    if (!conta) return "";
+    const gid = this.noDfc(conta.codigo, conta.nome);
+    if (!gid) return "";
+    const g = ((this.visao().groups) || []).find((x) => x && x.id === gid);
+    return g && g.name ? String(g.name).trim() : "";
   },
 
   noDfc(codigo, nome) {
@@ -1358,6 +1403,11 @@ const PrestacaoContasApp = {
       } catch (e) {
         console.warn("[Prestação de Contas] Retenção de saldo:", e);
       }
+      try {
+        await this.lerDataRepasseBanco();
+      } catch (e) {
+        console.warn("[Prestação de Contas] Data do repasse no banco:", e);
+      }
       await saldoP;
     } catch (err) {
       if (gen !== this.dashGen) return;
@@ -1476,10 +1526,17 @@ const PrestacaoContasApp = {
             <label class="tvig-comp-label" for="pc-comp">Mês de referência</label>
             <input type="month" id="pc-comp" class="tvig-comp-input" title="Consulta pela data de pagamento" value="${this.year}-${pad(this.month)}" onchange="PrestacaoContasApp.setCompetencia(this.value)">
           </div>
+          <div class="tvig-filter-slot tvig-comp-slot pcx-repasse-slot">
+            <label class="tvig-comp-label" for="pc-repasse">Data do repasse</label>
+            <input type="date" id="pc-repasse" class="tvig-comp-input" title="Data do repasse / distribuição dos valores. Aparece no PDF." value="${this.esc(this.dataRepasse())}" onchange="PrestacaoContasApp.setDataRepasse(this.value)">
+          </div>
           <div class="cc-toolbar-actions">
-            <button type="button" class="btn btn-primary" onclick="PrestacaoContasApp.exportar()" ${this.loading ? "disabled" : ""} title="Gerar a prestação em PDF, retrato">
+            <button type="button" id="pcx-pdf-btn" class="btn btn-primary" onclick="PrestacaoContasApp.exportar()" ${this.loading ? "disabled" : ""} title="Gerar relatório executivo da prestação em PDF">
               <i data-lucide="download" style="width:14px;height:14px;"></i> PDF
             </button>
+            ${this.podeGerarTitulos() && this.partnershipId ? `<button type="button" class="btn btn-primary" onclick="PrestacaoContasApp.abrirTitulos()" ${this.loading ? "disabled" : ""} title="Criar no Sienge os títulos a pagar do valor a distribuir de cada sócio">
+              <i data-lucide="file-plus-2" style="width:14px;height:14px;"></i> Títulos
+            </button>` : ""}
             <button type="button" class="btn btn-cancel pcx-limpar" onclick="PrestacaoContasApp.limpar()" ${this.loading ? "disabled" : ""}>Limpar</button>
             <button type="button" class="btn btn-primary cc-atualizar" onclick="PrestacaoContasApp.load()" ${this.loading ? "disabled" : ""}>
               <i data-lucide="refresh-cw"></i> Carregar
@@ -1949,7 +2006,7 @@ const PrestacaoContasApp = {
       } : { id: "trimestral", titulo: "IRPJ e CSLL do trimestre", grupo: "Impostos", valor: 0, erro: pack.triErro || "Sem receita no trimestre.", memoria: "" });
     }
     if (cfg.despesaModo === "fixo") {
-      itens.push({ id: "fixo", titulo: cfg.descricaoFixo || "Valor fixo", grupo: "Despesas", valor: cfg.valorFixo, memoria: "Valor fixo informado na parametrização da parceria." });
+      itens.push({ id: "fixo", titulo: cfg.descricaoFixo || "Valor fixo", grupo: "Despesas", valor: cfg.valorFixo, memoria: "Reserva de Caixa" });
     } else {
       const d = pack.despesas;
       itens.push({
@@ -3440,13 +3497,16 @@ const PrestacaoContasApp = {
   },
 
   carteiraPorObra() {
-    const bills = (this.dash && this.dash.carteira) || [];
-    const lista = (Array.isArray(bills) ? bills : []).map((b) => Object.assign({}, b, this.medirTitulo(b)));
+    const bills = this.listaCarteira();
+    const lista = bills.map((b) => Object.assign({}, b, this.medirTitulo(b)));
     const map = {};
     lista.forEach((b) => {
       const id = b.obra || "—";
-      const g = map[id] || (map[id] = { id, nome: b.obraNome || this.rotuloObra(id), contratos: 0, ativos: 0, recebidoMes: 0, aberto: 0, vencido: 0 });
+      const g = map[id] || (map[id] = { id, nome: b.obraNome || this.rotuloObra(id), contratos: 0, ativos: 0, recebidoMes: 0, aberto: 0, vencido: 0, adimplentes: 0, inadimplentes: 0, quitados: 0 });
       g.contratos += 1;
+      if (b.status !== "Ativo") g.quitados += 1;
+      else if ((Number(b.vencido) || 0) > 0.009) g.inadimplentes += 1;
+      else g.adimplentes += 1;
       if (b.status === "Ativo") g.ativos += 1;
       g.recebidoMes += Number(b.recebidoMes) || 0;
       g.aberto += (Number(b.aVencer) || 0) + (Number(b.vencido) || 0);
@@ -3457,14 +3517,18 @@ const PrestacaoContasApp = {
     return { obras, atrasados, lista };
   },
 
-  nomeParceiroRelatorio() {
+  parceriaRelatorio() {
     const p = this.activePartnership();
-    if (p && String(p.partnerName || "").trim()) return String(p.partnerName).trim();
+    if (p) return p;
     const ids = new Set((this.costCenterIds || []).map(String));
     const lista = typeof this.parceriasVisiveis === "function" ? (this.parceriasVisiveis() || []) : [];
-    const hit = lista.find((item) => (item.obras || []).some((o) => (o.costCenters || []).some((c) => ids.has(String(c.id)))));
-    if (hit && String(hit.partnerName || "").trim()) return String(hit.partnerName).trim();
-    return this.rotuloEmpresa();
+    return lista.find((item) => (item.obras || []).some((o) => (o.costCenters || []).some((c) => ids.has(String(c.id))))) || null;
+  },
+
+  nomeParceiroRelatorio() {
+    const p = this.parceriaRelatorio();
+    if (p && String(p.partnerName || "").trim()) return String(p.partnerName).trim();
+    return this.nomeEmpresaSemNumero();
   },
 
   temParceriaRelatorio() {
@@ -3536,25 +3600,163 @@ const PrestacaoContasApp = {
     return "";
   },
 
-  saidasPorPlano() {
-    const conf = this.conferencias || { despesas: [] };
+  planosPorClasse(rows, contarRedutora) {
     const map = {};
-    (conf.despesas || []).forEach((r) => {
+    (rows || []).forEach((r) => {
+      const sinal = contarRedutora && r.redutora ? -1 : 1;
       const contas = r.contas || [];
       if (!contas.length) {
-        const g = map["—"] || (map["—"] = { codigo: "—", nome: "Sem plano financeiro", valor: 0 });
-        g.valor += Number(r.total) || 0;
+        const g = map["—"] || (map["—"] = { codigo: "—", nome: "Sem plano financeiro", qtd: 0, valor: 0 });
+        g.qtd += 1;
+        g.valor += (Number(r.total) || 0) * sinal;
         return;
       }
+      const vistosNoMov = new Set();
       contas.forEach((c) => {
         const codigo = c.codigo || "—";
         const nome = c.nome || "Sem nome";
         const k = codigo + "|" + nome;
-        const g = map[k] || (map[k] = { codigo, nome, valor: 0 });
-        g.valor += Number(c.valor) || 0;
+        const g = map[k] || (map[k] = { codigo, nome, qtd: 0, valor: 0 });
+        if (!vistosNoMov.has(k)) { g.qtd += 1; vistosNoMov.add(k); }
+        g.valor += (Number(c.valor) || 0) * sinal;
       });
     });
-    return Object.values(map).filter((g) => g.valor > 0.004).sort((a, b) => b.valor - a.valor);
+    return Object.values(map).filter((g) => Math.abs(g.valor) > 0.004).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));
+  },
+
+  // DFC do mês para o PDF (02/12/2026): estrutura da visão DFC Padrão (Plano Financeiro e Visões), uma coluna por
+  // centro de custo (mesma ordem do item de movimentação) e o total. Entradas positivas (redutora entra negativa),
+  // saídas negativas. Só entram os grupos com movimento. Conta sem grupo na visão vai para "Fora da visão DFC".
+  dfcPorCentro(obras) {
+    const conf = this.conferencias || { receitas: [], despesas: [] };
+    const cols = (obras || []).map((o) => String(o.id));
+    const idx = new Map(cols.map((id, i) => [id, i]));
+    const zero = () => cols.map(() => 0);
+    const grupos = ((this.visao() || {}).groups || []).filter((g) => g && g.type !== "formula");
+    const porId = new Map(grupos.map((g) => [g.id, g]));
+    const contas = new Map(); // gid -> Map(chave -> { codigo, nome, vals })
+    const somar = (rows, sinalBase) => (rows || []).forEach((r) => {
+      const i = idx.get(String(r.grupo || r.obra || "—"));
+      if (i == null) return;
+      const sinal = sinalBase * (sinalBase > 0 && r.redutora ? -1 : 1);
+      const lista = (r.contas && r.contas.length) ? r.contas : [{ codigo: "—", nome: "Sem plano financeiro", valor: Number(r.total) || 0 }];
+      lista.forEach((c) => {
+        const v = (Number(c.valor) || 0) * sinal;
+        if (!v) return;
+        const gidVisao = c.codigo && c.codigo !== "—" ? this.noDfc(c.codigo, c.nome) : "";
+        const gid = gidVisao && porId.has(gidVisao) ? gidVisao : "__fora";
+        if (!contas.has(gid)) contas.set(gid, new Map());
+        const k = (c.codigo || "—") + "|" + (c.nome || "");
+        const m = contas.get(gid);
+        if (!m.has(k)) m.set(k, { codigo: c.codigo && c.codigo !== "—" ? c.codigo : "", nome: c.nome || "Sem nome", vals: zero() });
+        m.get(k).vals[i] += v;
+      });
+    });
+    somar(conf.receitas, 1);
+    somar(conf.despesas, -1);
+    const soma = (lista) => lista.reduce((a, v) => a.map((x, j) => x + v[j]), zero());
+    const temValor = (vals) => vals.some((x) => Math.abs(x) > 0.004);
+    const contasDe = (gid) => Array.from((contas.get(gid) || new Map()).values())
+      .filter((c) => temValor(c.vals))
+      .sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), "pt-BR", { numeric: true }));
+    const linhas = [];
+    const raizes = grupos.filter((g) => !g.parentId || !porId.has(g.parentId));
+    raizes.forEach((n1) => {
+      const filhos = grupos.filter((g) => g.parentId === n1.id);
+      const blocos = (filhos.length ? filhos : [n1]).map((g) => ({ g, contas: contasDe(g.id) })).filter((b) => b.contas.length);
+      if (!blocos.length) return;
+      const valsN1 = soma(blocos.map((b) => soma(b.contas.map((c) => c.vals))));
+      linhas.push({ tipo: "bloco", rot: n1.name, vals: valsN1 });
+      blocos.forEach((b) => {
+        if (filhos.length) linhas.push({ tipo: "grupo", rot: b.g.name, vals: soma(b.contas.map((c) => c.vals)) });
+        b.contas.forEach((c) => linhas.push({ tipo: "conta", rot: (c.codigo ? c.codigo + "   " : "") + c.nome, vals: c.vals }));
+      });
+    });
+    const fora = contasDe("__fora");
+    if (fora.length) {
+      linhas.push({ tipo: "bloco", rot: "FORA DA VISÃO DFC", vals: soma(fora.map((c) => c.vals)) });
+      fora.forEach((c) => linhas.push({ tipo: "conta", rot: (c.codigo ? c.codigo + "   " : "") + c.nome, vals: c.vals }));
+    }
+    const saldo = soma(linhas.filter((l) => l.tipo === "bloco").map((l) => l.vals));
+    return { linhas, saldo };
+  },
+
+  entradasPorPlano() {
+    const conf = this.conferencias || { receitas: [] };
+    return this.planosPorClasse(conf.receitas || [], true);
+  },
+
+  saidasPorPlano() {
+    const conf = this.conferencias || { despesas: [] };
+    return this.planosPorClasse(conf.despesas || [], false);
+  },
+
+  movimentosDetalhados(rows, isReceita) {
+    const lista = (rows || []).map((r) => {
+      const planosSet = [];
+      (r.contas || []).forEach((c) => {
+        const rot = c && c.nome ? c.nome : (c && c.codigo) || "";
+        if (rot && !planosSet.includes(rot)) planosSet.push(rot);
+      });
+      const sinal = isReceita && r.redutora ? -1 : 1;
+      return {
+        data: String(r.data || "").slice(0, 10),
+        pessoa: r.pessoa || "",
+        titulo: r.titulo ? (r.titulo + (r.parcela ? " / " + r.parcela : "")) : (r.documento || "-"),
+        documento: r.documento || r.titulo || "-",
+        historico: r.historico || "-",
+        plano: planosSet.slice(0, 2).join(" · ") || "-",
+        obraNome: r.grupo ? this.nomeObra(r.grupo) : "-",
+        grupoDfc: this.nomeGrupoDfc((r.contas || [])[0]),
+        valor: (Number(r.total) || 0) * sinal
+      };
+    });
+    return lista.sort((a, b) => String(a.data).localeCompare(String(b.data)) || Math.abs(b.valor) - Math.abs(a.valor));
+  },
+
+  situacaoCarteiraResumo(lista, totalEmpresa) {
+    const grupos = [
+      { key: "adimplente", rotulo: "Adimplente", contratos: 0, saldo: 0 },
+      { key: "inadimplente", rotulo: "Inadimplente", contratos: 0, saldo: 0 },
+      { key: "quitado", rotulo: "Quitado", contratos: 0, saldo: 0 }
+    ];
+    const porKey = { adimplente: grupos[0], inadimplente: grupos[1], quitado: grupos[2] };
+    (lista || []).forEach((b) => {
+      const k = b.status !== "Ativo" ? "quitado" : ((Number(b.vencido) || 0) > 0.009 ? "inadimplente" : "adimplente");
+      porKey[k].contratos += 1;
+      porKey[k].saldo += Number(b.aberto) || 0;
+    });
+    const base = totalEmpresa > 0.009 ? totalEmpresa : grupos.reduce((s, g) => s + g.saldo, 0);
+    return grupos.map((g) => Object.assign({}, g, { pct: base > 0 ? (g.saldo / base) * 100 : 0 }));
+  },
+
+  inadimplentesDetalhados(atrasados, ref) {
+    const refStr = String(ref || this.dataRefCarteira()).slice(0, 10);
+    const rotFaixa = (dias) => {
+      if (dias <= 30) return "Até 30 dias";
+      if (dias <= 60) return "31 a 60 dias";
+      if (dias <= 90) return "61 a 90 dias";
+      if (dias <= 120) return "91 a 120 dias";
+      return "Acima de 120 dias";
+    };
+    return (atrasados || []).map((b) => {
+      const antiga = ((b.abertas || []).find((p) => p.overdue) || {}).due || "";
+      const dias = antiga && refStr
+        ? Math.max(0, Math.round((new Date(refStr + "T12:00:00") - new Date(antiga + "T12:00:00")) / 86400000))
+        : 0;
+      const cli = (b.cliente && (b.cliente.name || b.cliente.id)) || "-";
+      return {
+        cliente: cli,
+        unidade: b.unidade || "-",
+        obraNome: b.obraNome || "-",
+        antiga,
+        dias,
+        faixa: antiga ? rotFaixa(dias) : "-",
+        aberto: Number(b.aberto) || 0,
+        vencido: Number(b.vencido) || 0,
+        juridico: this.tituloNoJuridico(b)
+      };
+    }).sort((a, b) => b.dias - a.dias || b.vencido - a.vencido);
   },
 
   mesesSeguintes(qtd) {
@@ -3580,21 +3782,26 @@ const PrestacaoContasApp = {
     const meses = {};
     this.mesesSeguintes(12).forEach((m) => { meses[m.chave] = { chave: m.chave, rotulo: m.rotulo, nome: m.nome, empresa: 0, parceiro: 0 }; });
     const aging = [
-      { rot: "Até 30 dias", ate: 30, valor: 0 },
-      { rot: "Até 60 dias", ate: 60, valor: 0 },
-      { rot: "Até 90 dias", ate: 90, valor: 0 },
-      { rot: "Até 120 dias", ate: 120, valor: 0 },
-      { rot: "Acima de 120 dias", ate: 99999, valor: 0 }
+      { rot: "Até 30 dias", ate: 30, valor: 0, _cts: new Set(), porObra: {} },
+      { rot: "31 a 60 dias", ate: 60, valor: 0, _cts: new Set(), porObra: {} },
+      { rot: "61 a 90 dias", ate: 90, valor: 0, _cts: new Set(), porObra: {} },
+      { rot: "91 a 120 dias", ate: 120, valor: 0, _cts: new Set(), porObra: {} },
+      { rot: "Acima de 120 dias", ate: 99999, valor: 0, _cts: new Set(), porObra: {} }
     ];
     let atraso = 0;
+    const anos = {};
     const garantir = (cc) => {
       const id = this.chaveObra(cc);
-      return porObra[id] || (porObra[id] = { id, nome: this.rotuloObra(id), empresa: 0, parceiro: 0, ultima: "", ateUltima: 0 });
+      return porObra[id] || (porObra[id] = { id, nome: this.rotuloObra(id), empresa: 0, parceiro: 0, ultima: "", ateUltima: 0, aVencer: 0, vencido: 0 });
     };
     this.visitarSaldos((item) => {
       const g = garantir(item.cc);
       const doParc = parceria && parcSet.has(item.cc);
       g.empresa += item.saldo;
+      const ano = (item.due && item.due >= ref ? item.due : ref).slice(0, 4);
+      const ga = anos[ano] || (anos[ano] = { ano, total: 0, porObra: {} });
+      ga.total += item.saldo;
+      ga.porObra[g.id] = (ga.porObra[g.id] || 0) + item.saldo;
       if (doParc) {
         g.parceiro += item.saldo;
         if (item.due && item.due > g.ultima) g.ultima = item.due;
@@ -3603,13 +3810,18 @@ const PrestacaoContasApp = {
         meses[item.due.slice(0, 7)].empresa += item.saldo;
         if (doParc) meses[item.due.slice(0, 7)].parceiro += item.saldo;
       }
+      if (item.due && item.due < ref) g.vencido += item.saldo;
+      else g.aVencer += item.saldo;
       if (item.due && item.due < ref) {
         atraso += item.saldo;
         const dias = Math.round((new Date(ref + "T12:00:00") - new Date(item.due + "T12:00:00")) / 86400000);
         const faixa = aging.find((f) => dias <= f.ate) || aging[aging.length - 1];
         faixa.valor += item.saldo;
+        faixa.porObra[g.id] = (faixa.porObra[g.id] || 0) + item.saldo;
+        if (item.b && item.b.id != null) faixa._cts.add(String(item.b.id));
       }
     });
+    const agingOut = aging.map((f) => ({ rot: f.rot, ate: f.ate, valor: f.valor, contratos: f._cts.size, porObra: f.porObra }));
     Object.values(porObra).forEach((g) => {
       if (!g.ultima) { g.ateUltima = g.empresa; return; }
       g.ateUltima = 0;
@@ -3632,7 +3844,8 @@ const PrestacaoContasApp = {
     });
     const empresa = obras.reduce((s, o) => s + o.empresa, 0);
     const parceiro = obras.reduce((s, o) => s + o.parceiro, 0);
-    return { ref, parceria, obras, meses: Object.values(meses), aging, atraso, juridico, juridicoN, empresa, parceiro };
+    const porAno = Object.values(anos).filter((a) => a.total > 0.009).sort((a, b) => a.ano.localeCompare(b.ano));
+    return { ref, parceria, obras, meses: Object.values(meses), porAno, aging: agingOut, atraso, juridico, juridicoN, empresa, parceiro };
   },
 
   contratosPorObra() {
@@ -3650,111 +3863,1321 @@ const PrestacaoContasApp = {
   pdfMoeda(v) {
     const n = Number(v) || 0;
     const neg = n < -0.004;
-    return (neg ? "−" : "") + "R$ " + this.fmt(Math.abs(n));
+    return (neg ? "-" : "") + "R$ " + this.fmt(Math.abs(n));
   },
 
-  pdfCasca(miolo, pagina, total, capa) {
-    const per = this.periodBounds();
-    const parceiro = this.nomeParceiroRelatorio();
-    const rodape = `<div style="position:absolute;left:0;right:0;bottom:0;height:42px;background:#fff;border-top:1px solid #e5e7eb;color:#64748b;display:flex;align-items:center;justify-content:space-between;padding:0 36px;box-sizing:border-box;font-size:11px;">
-        <span style="color:#105436;font-weight:700;letter-spacing:0.02em;">${this.esc(parceiro)}</span>
-        <span>${pagina} / ${total}</span>
-      </div>`;
-    if (capa) {
-      return `<div style="position:relative;width:794px;height:1123px;background:#fff;overflow:hidden;font-family:'Segoe UI',Calibri,sans-serif;color:#0f172a;">
-        <div class="pcx-pdf-miolo" style="height:1081px;box-sizing:border-box;overflow:hidden;">${miolo}</div>
-        ${rodape}
-      </div>`;
+  pdfTema() {
+    return {
+      W: 297,
+      H: 210,
+      M: 12,
+      VERDE: [16, 84, 54],         // #105436 Verde Moura Escuro
+      VERDE2: [27, 130, 83],       // #1b8253 Verde Moura Claro
+      VERDE_SUAVE: [236, 245, 240],
+      LARANJA: [243, 112, 33],     // #f37021 Laranja Moura Sol
+      CREME: [255, 247, 237],
+      VERMELHO: [185, 28, 28],
+      CINZA: [95, 114, 103],
+      ARDOSIA: [148, 163, 184],
+      BORDA: [218, 228, 222],
+      FUNDO: [244, 247, 245],      // #f4f7f5 Fundo Suave
+      ZEBRA: [247, 250, 248],
+      TXT: [28, 46, 36]            // #1c2e24 Texto Legível
+    };
+  },
+
+  pdfTextoSeguro(texto) {
+    return String(texto == null ? "" : texto)
+      .replace(/\u2192/g, "->")
+      .replace(/\u2212/g, "-")
+      .replace(/[\u2013\u2014]/g, "-")
+      .replace(/\u2022/g, "·");
+  },
+
+  pdfTextoAjustado(doc, texto, maxW) {
+    const t = this.pdfTextoSeguro(texto);
+    if (doc.getTextWidth(t) <= maxW) return t;
+    let s = t;
+    while (s.length > 1 && doc.getTextWidth(s + "…") > maxW) s = s.slice(0, -1);
+    return s + "…";
+  },
+
+  pdfDesenharCabecalho(doc, T, ctx, titulo) {
+    const pg = doc.internal.getCurrentPageInfo().pageNumber;
+    if (ctx.paginasComCab.has(pg)) return;
+    ctx.paginasComCab.add(pg);
+    doc.setFillColor(...T.VERDE);
+    doc.rect(0, 0, T.W, 17, "F");
+    doc.setFillColor(...T.LARANJA);
+    doc.rect(0, 17, T.W, 1.1, "F");
+
+    let leftX = T.M;
+    if (ctx.logo && ctx.logo.dataUrl && typeof doc.addImage === "function") {
+      try {
+        const ext = String(ctx.logo.extension || "png").toUpperCase();
+        doc.addImage(ctx.logo.dataUrl, ext === "JPG" ? "JPEG" : ext, T.M, 2.5, 12, 12);
+        leftX = T.M + 15.5;
+      } catch (e) {}
     }
-    return `<div style="position:relative;width:794px;height:1123px;background:#fff;overflow:hidden;font-family:'Segoe UI',Calibri,sans-serif;color:#0f172a;">
-      <div style="height:62px;background:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 36px;box-sizing:border-box;">
-        <img src="assets/marca/logo%20moura%20leite%20loteamentos.png" alt="" style="height:34px;object-fit:contain;">
-        <div style="text-align:right;">
-          <div style="font-size:12px;font-weight:700;color:#105436;letter-spacing:0.04em;">Prestação de contas</div>
-          <div style="font-size:11px;color:#64748b;margin-top:2px;">${this.esc(per.label)}</div>
-        </div>
-      </div>
-      <div style="height:3px;background:linear-gradient(90deg,#105436 0%,#105436 78%,#f37021 78%,#f37021 100%);"></div>
-      <div class="pcx-pdf-miolo" style="height:1016px;padding:22px 36px 16px;box-sizing:border-box;overflow:hidden;background:#fff;">${miolo}</div>
-      ${rodape}
-    </div>`;
+
+    const rightW = 74;
+    const maxTitW = Math.max(80, T.W - leftX - T.M - rightW);
+    const titSafe = this.pdfTextoSeguro(titulo);
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    let titSize = 12.5;
+    doc.setFontSize(titSize);
+    while (titSize > 9.5 && doc.getTextWidth(titSafe) > maxTitW) {
+      titSize -= 0.5;
+      doc.setFontSize(titSize);
+    }
+    doc.text(this.pdfTextoAjustado(doc, titSafe, maxTitW), leftX, ctx.subtituloCab ? 8.2 : 10.6);
+    if (ctx.subtituloCab) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.6);
+      doc.setTextColor(214, 234, 223);
+      doc.text(this.pdfTextoAjustado(doc, ctx.subtituloCab, maxTitW), leftX, 13.4);
+    }
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.6);
+    doc.text(this.pdfTextoAjustado(doc, ctx.empresaTopo || "Moura Leite", rightW - 2), T.W - T.M, 6.8, { align: "right" });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.2);
+    doc.setTextColor(226, 240, 232);
+    if (ctx.empresaCnpj) {
+      doc.text("CNPJ " + ctx.empresaCnpj, T.W - T.M, 10.9, { align: "right" });
+      doc.setFontSize(6.8);
+      doc.text("Moura Leite · gerado em " + ctx.hojeBr, T.W - T.M, 14.6, { align: "right" });
+    } else {
+      doc.text("Moura Leite · gerado em " + ctx.hojeBr, T.W - T.M, 12.2, { align: "right" });
+    }
+
+    doc.setTextColor(...T.CINZA);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.3);
+    if (ctx.filtroLinha) {
+      const filtro = doc.splitTextToSize(this.pdfTextoSeguro(ctx.filtroLinha), T.W - 2 * T.M);
+      doc.text(filtro.slice(0, 2), T.M, 22.4);
+    }
   },
 
-  pdfKpis(itens) {
-    return `<div style="display:flex;gap:10px;margin:0 0 14px;">${itens.map((k) => `<div style="flex:1;background:#fff;border:1px solid #e7e5e4;border-top:3px solid ${k.cor};border-radius:8px;padding:10px 12px;">
-      <div style="font-size:10px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#78716c;">${this.esc(k.rot)}</div>
-      <div style="font-size:18px;font-weight:800;color:${k.cor};margin-top:4px;">${k.val}</div>
-      ${k.nota ? `<div style="font-size:10px;color:#78716c;margin-top:2px;">${this.esc(k.nota)}</div>` : ""}
-    </div>`).join("")}</div>`;
+  // Logo branco (para fundo verde) com a proporção real da imagem; null se não carregar.
+  async pdfLogoBranco() {
+    try {
+      const res = await fetch("assets/marca/logo%20branca.png");
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      const dataUrl = await new Promise((ok, erro) => {
+        const r = new FileReader();
+        r.onload = () => ok(r.result);
+        r.onerror = erro;
+        r.readAsDataURL(blob);
+      });
+      // O arquivo original tem 2560 px; reduzido a 640 px de largura para não inchar o PDF.
+      return await new Promise((ok) => {
+        const img = new Image();
+        img.onload = () => {
+          const w = Math.min(640, img.naturalWidth);
+          const h = Math.round(img.naturalHeight * (w / img.naturalWidth));
+          const c = document.createElement("canvas");
+          c.width = w;
+          c.height = h;
+          c.getContext("2d").drawImage(img, 0, 0, w, h);
+          ok(w && h ? { dataUrl: c.toDataURL("image/png"), w, h } : null);
+        };
+        img.onerror = () => ok(null);
+        img.src = dataUrl;
+      });
+    } catch (e) {
+      return null;
+    }
   },
 
-  pdfTabela(colunas, linhas) {
-    const th = colunas.map((c, i) => `<th style="text-align:${i ? "right" : "left"};padding:6px 8px;font-size:10px;font-weight:700;">${this.esc(c)}</th>`).join("");
-    const body = linhas.length ? linhas.map((ln, ri) => `<tr style="background:${ri % 2 ? "#f8fafc" : "#fff"};">${ln.map((c, i) => `<td style="text-align:${i ? "right" : "left"};padding:5px 8px;font-size:11px;border-top:1px solid #e2e8f0;color:${c.cor || "#0f172a"};font-weight:${c.bold ? "700" : "500"};">${c.html != null ? c.html : this.esc(c.v)}</td>`).join("")}</tr>`).join("")
-      : `<tr><td colspan="${colunas.length}" style="padding:8px;font-size:11px;color:#78716c;">Nenhum lançamento neste recorte.</td></tr>`;
-    return `<table style="width:100%;border-collapse:collapse;background:#fff;border-radius:8px;overflow:hidden;">
-      <thead><tr style="background:#105436;color:#fff;">${th}</tr></thead><tbody>${body}</tbody></table>`;
+  // Anel de percentual (fundo claro, arco verde no sentido horário a partir do topo, miolo branco e o número).
+  pdfAnelPercentual(doc, T, cx, cy, r, pct, rotulo) {
+    doc.setFillColor(231, 246, 238);
+    doc.circle(cx, cy, r, "F");
+    const frac = Math.max(0, Math.min(1, (Number(pct) || 0) / 100));
+    if (frac >= 0.999) {
+      doc.setFillColor(...T.VERDE);
+      doc.circle(cx, cy, r, "F");
+    } else if (frac > 0.001) {
+      const passos = Math.max(6, Math.ceil(frac * 72));
+      const pts = [[cx, cy]];
+      for (let i = 0; i <= passos; i++) {
+        const a = -Math.PI / 2 + (2 * Math.PI * frac * i) / passos;
+        pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+      }
+      const rel = [];
+      for (let i = 1; i < pts.length; i++) rel.push([pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]]);
+      doc.setFillColor(...T.VERDE);
+      doc.lines(rel, cx, cy, [1, 1], "F", true);
+    }
+    doc.setFillColor(255, 255, 255);
+    doc.circle(cx, cy, r * 0.74, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(rotulo.length > 4 ? 6.2 : 7.4);
+    doc.setTextColor(...T.VERDE);
+    doc.text(rotulo, cx, cy + 0.9, { align: "center" });
   },
 
-  pdfTitulo(txt) {
-    return `<h2 style="margin:0 0 12px;font-size:20px;color:#0c3d28;font-weight:800;">${this.esc(txt)}</h2>`;
+  // Capa do arquivo (01 Identificação): página em retrato com coluna verde à esquerda (competência,
+  // período e data do repasse) e, à direita, empresa, empreendimentos, total de lotes e quadro societário.
+  // É desenhada por último e movida para a página 1.
+  async pdfDesenharCapa(doc, T, d, fmtPctCurto) {
+    const W = 210;
+    const H = 297;
+    const ESCURO = [12, 61, 40];
+    const seguro = (t) => this.pdfTextoSeguro(t);
+    // Nomes do Sienge vêm em maiúsculas: na capa ficam com iniciais maiúsculas (siglas como LTDA viram Ltda).
+    const MINUSC = new Set(["de", "da", "do", "das", "dos", "e", "em", "a", "o"]);
+    // Numerais romanos (III) e siglas curtas (PRF, OCA, S/A) continuam em maiúsculas.
+    const titulo1 = (t) => String(t || "").toLowerCase().split(/(\s+)/).map((p, i) => {
+      if (/^\s*$/.test(p)) return p;
+      if (i > 0 && MINUSC.has(p)) return p;
+      if (/^[ivx]+$/.test(p) || (p.replace(/[^\p{L}]/gu, "").length <= 3 && /\p{L}/u.test(p))) return p.toUpperCase();
+      return p.replace(/^(\p{L})/u, (m) => m.toUpperCase());
+    }).join("");
+    doc.addPage("a4", "portrait");
+    const pagCapa = doc.getNumberOfPages();
+
+    // Coluna lateral
+    const LW = 66;
+    doc.setFillColor(...ESCURO);
+    doc.rect(0, 0, LW, H, "F");
+    doc.setFillColor(...T.LARANJA);
+    doc.rect(LW, 0, 1.4, H, "F");
+
+    const logo = await this.pdfLogoBranco();
+    if (logo) {
+      // Cabe numa caixa de 40 x 16 mm, mantendo a proporção.
+      const esc = Math.min(40 / logo.w, 16 / logo.h);
+      try { doc.addImage(logo.dataUrl, "PNG", 9, 14, logo.w * esc, logo.h * esc, "logo-branco-capa", "FAST"); } catch (e) {}
+    } else {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.setTextColor(255, 255, 255);
+      doc.text("MOURA LEITE", 9, 22);
+    }
+
+    const LX = 9;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.8);
+    doc.setTextColor(134, 239, 172);
+    doc.text("COMPETÊNCIA", LX, 58, { charSpace: 0.6 });
+    const ini = String(d.per.start || "");
+    const fim = String(d.per.end || "");
+    const MESES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+    let yLado;
+    if (/^\d{4}-\d{2}/.test(ini) && ini.slice(0, 7) === fim.slice(0, 7)) {
+      doc.setFontSize(36);
+      doc.setTextColor(255, 255, 255);
+      doc.text(MESES[Number(ini.slice(5, 7)) - 1] || "", LX, 72.5);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(15);
+      doc.setTextColor(187, 247, 208);
+      doc.text(ini.slice(0, 4), LX, 81, { charSpace: 2.2 });
+      yLado = 91;
+    } else {
+      doc.setFontSize(15);
+      doc.setTextColor(255, 255, 255);
+      const ls = doc.splitTextToSize(seguro(d.per.label), LW - 2 * LX);
+      doc.text(ls, LX, 67);
+      yLado = 67 + ls.length * 6.5 + 4;
+    }
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(209, 250, 229);
+    doc.text("Período apurado", LX, yLado);
+    doc.setFont("helvetica", "bold");
+    doc.text(`${this.dataBr(d.per.start)} a ${this.dataBr(d.per.end)}`, LX, yLado + 4.4);
+
+    if (d.dataRepasse) {
+      const bx = LX;
+      const bw = LW - 2 * LX;
+      const bh = 22;
+      const by = H - 22 - bh;
+      doc.setFillColor(...T.LARANJA);
+      doc.roundedRect(bx, by, bw, bh, 2.5, 2.5, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.6);
+      doc.setTextColor(255, 247, 237);
+      doc.text("DATA DO REPASSE", bx + 4, by + 7.5, { charSpace: 0.5 });
+      doc.setFontSize(18);
+      doc.setTextColor(255, 255, 255);
+      doc.text(this.dataBr(d.dataRepasse), bx + 4, by + 16.8);
+    }
+
+    // Lado direito
+    const X = LW + 14;
+    const RW = W - X - 14;
+    let y = 26;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(...T.LARANJA);
+    doc.text(d.temPart ? "FECHAMENTO DA PARCERIA" : "PRESTAÇÃO DE CONTAS", X, y, { charSpace: 1 });
+    y += 11;
+    doc.setFontSize(20);
+    doc.setTextColor(...ESCURO);
+    const nome = doc.splitTextToSize(seguro(titulo1(d.empresaSemNum || d.empresa || d.parceiro || "-")), RW).slice(0, 3);
+    doc.text(nome, X, y, { lineHeightFactor: 1.2 });
+    y += (nome.length - 1) * 8.5 + 6.5;
+    if (d.empresaCnpj) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139);
+      doc.text("CNPJ " + d.empresaCnpj, X, y);
+    }
+    y += 4;
+
+    const titulo = (txt) => {
+      y += 12;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.4);
+      doc.setTextColor(...T.VERDE);
+      doc.text(txt, X, y, { charSpace: 1 });
+      const fimTxt = X + doc.getTextWidth(txt) + txt.length * 1 + 3;
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.3);
+      doc.line(fimTxt, y - 1.1, X + RW, y - 1.1);
+      y += 6;
+    };
+
+    // Empreendimentos (cidade em cima, nome embaixo), em duas colunas
+    const obras = (d.obrasNomes || []).slice(0, 12);
+    if (obras.length) {
+      titulo("EMPREENDIMENTOS");
+      const colW = (RW - 6) / 2;
+      obras.forEach((o, i) => {
+        const partes = String(o).split(/\s+-\s+/);
+        const cidade = partes.length > 1 ? partes[0] : "";
+        const nomeObra = partes.length > 1 ? partes.slice(1).join(" - ") : String(o);
+        const cx = X + (i % 2) * (colW + 6);
+        const cy = y + Math.floor(i / 2) * 11;
+        doc.setFillColor(...T.VERDE);
+        doc.rect(cx, cy, 0.8, 8.4, "F");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(6.3);
+        doc.setTextColor(148, 163, 184);
+        if (cidade) doc.text(this.pdfTextoAjustado(doc, cidade, colW - 4), cx + 3, cy + 3, { charSpace: 0.4 });
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.6);
+        doc.setTextColor(...T.TXT);
+        doc.text(this.pdfTextoAjustado(doc, titulo1(nomeObra), colW - 4), cx + 3, cy + (cidade ? 7.2 : 5.2));
+      });
+      y += Math.ceil(obras.length / 2) * 11 - 3;
+    }
+
+    // Total de lotes (e a divisão da parceria, quando houver)
+    const lotes = d.est && d.est.tot ? Number(d.est.tot.total) || 0 : 0;
+    if (lotes) {
+      titulo("TOTAL DE LOTES");
+      y += 7;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(30);
+      doc.setTextColor(...T.VERDE);
+      const n = lotes.toLocaleString("pt-BR");
+      doc.text(n, X, y);
+      const nw = doc.getTextWidth(n);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139);
+      doc.text("unidades na parceria", X + nw + 3, y);
+      y += 1;
+    }
+    if (d.temPart && d.terrPct > 0) {
+      y += 6;
+      doc.setFontSize(8.4);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`Participação: parceiro ${fmtPctCurto(d.terrPct)}% · empreendedor ${fmtPctCurto(100 - d.terrPct)}%`, X, y);
+    }
+    if (d.creditorInfo) {
+      titulo("TERRENISTA / CREDOR");
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(...T.TXT);
+      doc.text(this.pdfTextoAjustado(doc, titulo1(d.creditorInfo.nome) + (d.creditorInfo.doc ? " · " + d.creditorInfo.doc : ""), RW), X, y);
+      y += 1;
+    }
+
+    // Quadro societário com anel de percentual por sócio
+    const socios = d.sociosInfo || [];
+    if (socios.length) {
+      titulo("QUADRO SOCIETÁRIO");
+      const limite = H - 30;
+      const passo = Math.max(8, Math.min(13, (limite - y) / socios.length));
+      const r = Math.min(5.6, passo * 0.43);
+      socios.forEach((s, i) => {
+        const cy = y + i * passo + passo / 2 - 1;
+        if (cy + r > limite + 4) return;
+        this.pdfAnelPercentual(doc, T, X + r, cy, r, s.pct, fmtPctCurto(s.pct) + "%");
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.8);
+        doc.setTextColor(...T.TXT);
+        doc.text(this.pdfTextoAjustado(doc, titulo1(s.nome), RW - 2 * r - 6), X + 2 * r + 5, cy + 1.2);
+        if (i < socios.length - 1) {
+          doc.setDrawColor(241, 245, 249);
+          doc.setLineWidth(0.3);
+          doc.line(X, cy + passo / 2, X + RW, cy + passo / 2);
+        }
+      });
+    }
+
+    // Rodapé da capa
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.4);
+    doc.setTextColor(148, 163, 184);
+    doc.text("Moura Leite · Relatório de fechamento mensal", X, H - 14);
+    doc.text("Emitido em " + d.hojeBr, X + RW, H - 14, { align: "right" });
+
+    doc.movePage(pagCapa, 1);
   },
 
-  pdfPaginaCapa() {
+  pdfSecao(doc, T, num, titulo, y) {
+    const nStr = num ? String(num).padStart(2, "0") + " " : "";
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.2);
+    let x = T.M;
+    if (nStr) {
+      doc.setTextColor(...T.LARANJA);
+      doc.text(nStr, x, y);
+      x += doc.getTextWidth(nStr);
+    }
+    doc.setTextColor(...T.VERDE);
+    doc.text(this.pdfTextoAjustado(doc, titulo, T.W - x - T.M), x, y);
+    doc.setDrawColor(...T.BORDA);
+    doc.line(T.M, y + 1.6, T.W - T.M, y + 1.6);
+  },
+
+  // Quadro "Resumo do Período": linhas de indicadores (título, valor grande e uma linha de apoio).
+  // Cada linha ocupa a largura toda; com `ops`, desenha os sinais da conta (ex.: - e =) entre os quadros.
+  // Devolve a altura total desenhada.
+  // Resumo do Período numa linha só: rótulos de grupo em cima, cartões altos com valor grande e os sinais
+  // da conta (+ - =) entre eles. Cartão com `det` lista as parcelas (ex.: retenção). Devolve a altura usada.
+  pdfDesenharResumoLinha(doc, T, y, itens, ops, grupos) {
+    const larg = T.W - 2 * T.M;
+    const gap = 8;
+    const n = itens.length;
+    const w = (larg - gap * (n - 1)) / n;
+    const h = 30;
+    const xDe = (i) => T.M + i * (w + gap);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.6);
+    doc.setTextColor(...T.ARDOSIA);
+    (grupos || []).forEach((g) => {
+      const x0 = xDe(g.de);
+      const x1 = xDe(g.ate) + w;
+      const txt = String(g.rot || "").toUpperCase();
+      doc.text(this.pdfTextoAjustado(doc, txt, x1 - x0), g.de === 0 ? x0 : (x0 + x1) / 2, y + 2, { align: g.de === 0 ? "left" : "center", charSpace: 0.3 });
+    });
+    const yy = y + 4;
+    itens.forEach((it, i) => {
+      const x = xDe(i);
+      doc.setDrawColor(...T.BORDA);
+      doc.setLineWidth(0.25);
+      doc.setFillColor(...(it.destaque ? T.VERDE_SUAVE : [255, 255, 255]));
+      doc.roundedRect(x, yy, w, h, 1.4, 1.4, "FD");
+      doc.setFillColor(...(it.destaque ? T.VERDE : (it.borda || T.LARANJA)));
+      doc.rect(x, yy + 0.6, 1.2, h - 1.2, "F");
+      const tx = x + 5;
+      const tw = w - 8;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.4);
+      doc.setTextColor(...T.CINZA);
+      doc.text(this.pdfTextoAjustado(doc, String(it.tit || "").toUpperCase(), tw), tx, yy + 7);
+      let fs = 15;
+      doc.setFontSize(fs);
+      while (fs > 10 && doc.getTextWidth(it.val) > tw) {
+        fs -= 0.5;
+        doc.setFontSize(fs);
+      }
+      doc.setTextColor(...(it.cor || T.TXT));
+      doc.text(it.val, tx, yy + 15);
+      if (it.det && it.det.length) {
+        doc.setDrawColor(254, 215, 170);
+        doc.setLineDashPattern([0.8, 0.6], 0);
+        doc.line(tx, yy + 18, x + w - 3, yy + 18);
+        doc.setLineDashPattern([], 0);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(6.6);
+        doc.setTextColor(...T.TXT);
+        it.det.forEach((dt, k) => {
+          const yl = yy + 21.6 + k * 3.2;
+          doc.setFont("helvetica", "bold");
+          const wVal = doc.getTextWidth(dt.val);
+          doc.setFont("helvetica", "normal");
+          doc.text(this.pdfTextoAjustado(doc, this.pdfTextoSeguro(dt.rot), x + w - 3 - wVal - 2 - tx), tx, yl);
+          doc.setFont("helvetica", "bold");
+          doc.text(dt.val, x + w - 3, yl, { align: "right" });
+          doc.setFont("helvetica", "normal");
+        });
+      } else if (it.sub) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7);
+        doc.setTextColor(...T.CINZA);
+        const ls = doc.splitTextToSize(this.pdfTextoSeguro(it.sub), tw).slice(0, 2);
+        doc.text(ls, tx, yy + 20.5);
+      }
+      if (ops && ops[i] && i < n - 1) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(17);
+        doc.setTextColor(...T.CINZA);
+        doc.text(ops[i], x + w + gap / 2, yy + h / 2 + 2, { align: "center" });
+      }
+    });
+    doc.setLineWidth(0.2);
+    return 4 + h;
+  },
+
+  // Sócios: rosca à esquerda (fatias pela participação no valor, total no meio) e legenda à direita com
+  // cor, nome, percentual e valor de cada um, fechando numa faixa verde de total.
+  pdfDesenharSociosRosca(doc, T, y, socios, totVal, totPct, fmtPctCurto) {
+    const CORES = [T.VERDE, [47, 138, 95], T.LARANJA, [253, 186, 116], [15, 118, 110], [180, 83, 9], [20, 83, 45], [154, 52, 18], [100, 116, 139], [134, 239, 172]];
+    const disponivel = T.H - 14 - y;
+    const r = Math.max(18, Math.min(31, (disponivel - 6) / 2));
+    const cx = T.M + 4 + r;
+    const cy = y + 4 + r;
+    let ang = -Math.PI / 2;
+    socios.forEach((s, i) => {
+      const frac = (Number(s.valor) || 0) / totVal;
+      if (frac <= 0) return;
+      const passos = Math.max(4, Math.ceil(frac * 120));
+      const pts = [[cx, cy]];
+      for (let k = 0; k <= passos; k++) {
+        const a = ang + (2 * Math.PI * frac * k) / passos;
+        pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+      }
+      const rel = [];
+      for (let k = 1; k < pts.length; k++) rel.push([pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]]);
+      const cor = CORES[i % CORES.length];
+      doc.setFillColor(...cor);
+      doc.setDrawColor(...cor);
+      doc.lines(rel, cx, cy, [1, 1], "FD", true);
+      ang += 2 * Math.PI * frac;
+    });
+    doc.setFillColor(255, 255, 255);
+    doc.circle(cx, cy, r * 0.63, "F");
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    doc.setTextColor(...T.ARDOSIA);
+    doc.text("A DISTRIBUIR", cx, cy - 2, { align: "center", charSpace: 0.3 });
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.setTextColor(...T.VERDE);
+    doc.text(this.pdfMoeda(totVal), cx, cy + 4, { align: "center" });
+
+    const lx = cx + r + 22;
+    const lw = T.W - T.M - lx;
+    const linhas = socios.length + 1;
+    const passo = Math.max(7, Math.min(12, (2 * r + 4) / linhas));
+    let yl = cy - (linhas * passo) / 2 + passo / 2;
+    socios.forEach((s, i) => {
+      const cor = CORES[i % CORES.length];
+      doc.setFillColor(...cor);
+      doc.roundedRect(lx, yl - 3.2, 4, 4, 0.8, 0.8, "F");
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(...T.TXT);
+      doc.text(this.pdfTextoAjustado(doc, this.pdfTextoSeguro(s.nome), lw - 70), lx + 7, yl);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8.4);
+      doc.setTextColor(...T.CINZA);
+      doc.text(fmtPctCurto(s.pct) + "%", lx + lw - 44, yl, { align: "right" });
+      doc.setFontSize(12.5);
+      doc.setTextColor(...T.VERDE);
+      doc.text(this.pdfMoeda(s.valor), lx + lw - 2, yl + 0.4, { align: "right" });
+      doc.setDrawColor(238, 242, 239);
+      doc.setLineWidth(0.3);
+      doc.line(lx, yl + passo / 2, lx + lw, yl + passo / 2);
+      yl += passo;
+    });
+    const hT = Math.min(9, passo);
+    doc.setFillColor(...T.VERDE2);
+    doc.roundedRect(lx, yl - hT / 2 - 1, lw, hT, 1.4, 1.4, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(255, 255, 255);
+    doc.text("Total", lx + 5, yl + 0.6);
+    doc.setFontSize(8.4);
+    doc.text(fmtPctCurto(totPct) + "%", lx + lw - 44, yl + 0.6, { align: "right" });
+    doc.setFontSize(12.5);
+    doc.text(this.pdfMoeda(totVal), lx + lw - 2, yl + 1, { align: "right" });
+    doc.setLineWidth(0.2);
+    return 2 * r + 8;
+  },
+
+  pdfDesenharResumoPeriodo(doc, T, y, linhas) {
+    const h = 18.5;
+    const gapV = 3;
+    const larg = T.W - 2 * T.M;
+    linhas.forEach((linha, li) => {
+      const itens = linha.itens || [];
+      const ops = linha.ops || [];
+      const gap = ops.length ? 9 : 3;
+      const w = (larg - gap * (itens.length - 1)) / itens.length;
+      const yy = y + li * (h + gapV);
+      itens.forEach((it, i) => {
+        const x = T.M + i * (w + gap);
+        doc.setDrawColor(...T.BORDA);
+        doc.setLineWidth(0.25);
+        doc.setFillColor(...(it.destaque ? T.VERDE_SUAVE : [255, 255, 255]));
+        doc.roundedRect(x, yy, w, h, 1.2, 1.2, "FD");
+        doc.setFillColor(...(it.destaque ? T.VERDE : T.LARANJA));
+        doc.rect(x, yy + 0.6, 1.1, h - 1.2, "F");
+        const tx = x + 5;
+        const tw = w - 8;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7);
+        doc.setTextColor(...T.CINZA);
+        doc.text(this.pdfTextoAjustado(doc, String(it.tit || "").toUpperCase(), tw), tx, yy + 5);
+        doc.setFontSize(13);
+        doc.setTextColor(...(it.cor || T.TXT));
+        doc.text(this.pdfTextoAjustado(doc, it.val, tw), tx, yy + 11.4);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.2);
+        doc.setTextColor(...T.CINZA);
+        doc.text(this.pdfTextoAjustado(doc, it.sub || "", tw), tx, yy + 15.8);
+        if (ops[i] && i < itens.length - 1) {
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(15);
+          doc.setTextColor(...T.CINZA);
+          doc.text(ops[i], x + w + gap / 2, yy + h / 2 + 1.8, { align: "center" });
+        }
+      });
+    });
+    doc.setLineWidth(0.2);
+    return linhas.length * h + (linhas.length - 1) * gapV;
+  },
+
+  pdfDesenharCartao(doc, T, x, y, cw, ch, c) {
+    doc.setDrawColor(...T.BORDA);
+    doc.setFillColor(...(c.highlight ? T.CREME : [255, 255, 255]));
+    doc.roundedRect(x, y, cw, ch, 2, 2, "FD");
+    doc.setFillColor(...(c.highlight ? T.LARANJA : T.VERDE));
+    doc.rect(x, y, cw, 1.4, "F");
+
+    doc.setTextColor(...(c.highlight ? T.LARANJA : T.VERDE));
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.2);
+    doc.text(this.pdfTextoAjustado(doc, c.tit, cw - 10), x + 5, y + 7.2);
+
+    doc.setTextColor(...T.CINZA);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.8);
+    doc.text(this.pdfTextoAjustado(doc, c.sub, cw - 10), x + 5, y + 11.4);
+
+    let heroSize = 16.5;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(heroSize);
+    while (heroSize > 11 && doc.getTextWidth(c.hero) > cw - 10) {
+      heroSize -= 1;
+      doc.setFontSize(heroSize);
+    }
+    doc.setTextColor(...(c.heroCor || T.TXT));
+    doc.text(c.hero, x + 5, y + 20.4);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.2);
+    doc.setTextColor(...T.CINZA);
+    doc.text(this.pdfTextoAjustado(doc, c.heroSub, cw - 10), x + 5, y + 24.8);
+
+    let yy = y + 31.8;
+    (c.linhas || []).forEach(([rot, val, forte, corVal]) => {
+      doc.setFont("helvetica", forte ? "bold" : "normal");
+      doc.setFontSize(7.6);
+      const valStr = String(val);
+      const valW = doc.getTextWidth(valStr);
+      doc.setTextColor(...T.TXT);
+      doc.text(this.pdfTextoAjustado(doc, rot, cw - 13 - valW), x + 5, yy);
+      doc.setTextColor(...(corVal || T.TXT));
+      doc.text(valStr, x + cw - 5, yy, { align: "right" });
+      if (forte) {
+        doc.setDrawColor(...T.BORDA);
+        doc.line(x + 5, yy - 3.3, x + cw - 5, yy - 3.3);
+      }
+      yy += 4.7;
+    });
+
+    yy += 1.0;
+    const segs = (c.barra || []).filter((s) => (Number(s.val) || 0) >= 0);
+    const tot = segs.reduce((s, item) => s + (Number(item.val) || 0), 0);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.6);
+    doc.setTextColor(...T.TXT);
+    doc.text(c.barraTit || "", x + 5, yy);
+    yy += 2.2;
+
+    const bw = cw - 10;
+    let bx = x + 5;
+    if (tot > 0) {
+      segs.forEach((s) => {
+        const w = (s.val / tot) * bw;
+        if (w > 0.2) {
+          doc.setFillColor(...s.cor);
+          doc.rect(bx, yy, w, 3.6, "F");
+          bx += w;
+        }
+      });
+    } else {
+      doc.setFillColor(241, 245, 249);
+      doc.rect(x + 5, yy, bw, 3.6, "F");
+    }
+    yy += 7.4;
+
+    const pc = (v) => (tot ? ((v / tot) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%" : "0,0%");
+    segs.slice(0, 2).forEach((s) => {
+      doc.setFillColor(...s.cor);
+      doc.rect(x + 5, yy - 2.3, 2.3, 2.3, "F");
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.3);
+      doc.setTextColor(...T.TXT);
+      doc.text(s.label + "  " + pc(s.val), x + 9, yy);
+      doc.text(s.txtVal || this.fmt(s.val), x + cw - 5, yy, { align: "right" });
+      yy += 4.2;
+    });
+
+    doc.setTextColor(...T.CINZA);
+    doc.setFontSize(6.7);
+    doc.text(this.pdfTextoAjustado(doc, c.rodape || "", cw - 10), x + 5, y + ch - 3.2);
+  },
+
+  pdfDesenharGraficoMensal(doc, T, dados, gyOpt) {
+    const gx = T.M;
+    const gy = gyOpt != null ? gyOpt : 138;
+    const gw = T.W - 2 * T.M;
+    const gh = Math.max(26, T.H - gy - 15);
+    const base = gy + gh;
+    const meses = (dados.cart.meses || []);
+    const temCarteira = meses.some((m) => (Number(m.empresa) || 0) > 0.009);
+    const parceria = dados.cart.parceria;
+
+    if (temCarteira) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(...T.VERDE);
+      doc.text("Recebimentos previstos · próximos 12 meses", gx, gy);
+
+      const maxV = Math.max(1, ...meses.map((m) => Number(m.empresa) || 0));
+      const emMi = maxV >= 1e6;
+      const div = emMi ? 1e6 : 1e3;
+      const casas = emMi ? 2 : 1;
+      const slot = gw / Math.max(1, meses.length);
+
+      meses.forEach((m, i) => {
+        const total = Number(m.empresa) || 0;
+        const parc = parceria ? Math.min(total, Number(m.parceiro) || 0) : 0;
+        const emp = Math.max(0, total - parc);
+        const bx = gx + i * slot + slot * 0.18;
+        const bw = slot * 0.64;
+        let topo = base;
+        const segmentos = parceria ? [[parc, T.LARANJA], [emp, T.VERDE2]] : [[total, T.VERDE2]];
+        segmentos.forEach(([v, cor]) => {
+          const h = (v / maxV) * (gh - 9);
+          if (h > 0.1) {
+            doc.setFillColor(...cor);
+            doc.rect(bx, topo - h, bw, h, "F");
+            topo -= h;
+          }
+        });
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(6.2);
+        doc.setTextColor(...T.TXT);
+        if (total > 0.009) {
+          const lbl = (total / div).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+          doc.text(lbl, bx + bw / 2, topo - 1.2, { align: "center" });
+        }
+        doc.setTextColor(...T.CINZA);
+        doc.text(m.rotulo || "", bx + bw / 2, base + 3.6, { align: "center" });
+      });
+
+      doc.setDrawColor(203, 213, 225);
+      doc.line(gx, base, gx + gw, base);
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      doc.setTextColor(...T.TXT);
+      let xr = gx + gw;
+      const itemLeg = (rot, cor) => {
+        xr -= doc.getTextWidth(rot);
+        doc.text(rot, xr, gy);
+        xr -= 3.4;
+        doc.setFillColor(...cor);
+        doc.rect(xr, gy - 2.4, 2.5, 2.5, "F");
+        xr -= 5;
+      };
+      if (parceria) {
+        itemLeg("Demais (empreendimento)", T.VERDE2);
+        itemLeg("Parcela do parceiro", T.LARANJA);
+      } else {
+        itemLeg("A receber previsto", T.VERDE2);
+      }
+      doc.setFontSize(6.5);
+      doc.setTextColor(...T.CINZA);
+      doc.text(emMi ? "valores em R$ milhões" : "valores em R$ mil", xr, gy, { align: "right" });
+      return;
+    }
+
+    // Fallback quando não há parcelas futuras na carteira: Entradas × Saídas por empreendimento
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(...T.VERDE);
+    doc.text("Movimentação no mês por empreendimento", gx, gy);
+
+    const obras = (dados.caixa.obras || []).slice(0, 10);
+    if (!obras.length) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(...T.CINZA);
+      doc.text("Sem movimentações ou parcelas futuras para exibir no gráfico.", gx, gy + 12);
+      return;
+    }
+    const maxO = Math.max(1, ...obras.flatMap((o) => [Math.max(0, o.recebidos), Math.max(0, o.pagos)]));
+    const emMi = maxO >= 1e6;
+    const div = emMi ? 1e6 : 1e3;
+    const slot = gw / Math.max(1, obras.length);
+    obras.forEach((o, i) => {
+      const cx = gx + i * slot + slot * 0.16;
+      const bw = Math.min(18, slot * 0.3);
+      const hIn = (Math.max(0, o.recebidos) / maxO) * (gh - 9);
+      const hOut = (Math.max(0, o.pagos) / maxO) * (gh - 9);
+      if (hIn > 0.1) { doc.setFillColor(...T.VERDE2); doc.rect(cx, base - hIn, bw, hIn, "F"); }
+      if (hOut > 0.1) { doc.setFillColor(...T.LARANJA); doc.rect(cx + bw + 1.5, base - hOut, bw, hOut, "F"); }
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6);
+      doc.setTextColor(...T.TXT);
+      if (o.recebidos > 0.5) doc.text((o.recebidos / div).toLocaleString("pt-BR", { maximumFractionDigits: 1 }), cx + bw / 2, base - hIn - 1, { align: "center" });
+      if (o.pagos > 0.5) doc.text((o.pagos / div).toLocaleString("pt-BR", { maximumFractionDigits: 1 }), cx + bw * 1.5 + 1.5, base - hOut - 1, { align: "center" });
+      doc.setTextColor(...T.CINZA);
+      doc.text(this.pdfTextoAjustado(doc, o.nome, slot - 2), cx + bw, base + 3.6, { align: "center" });
+    });
+    doc.setDrawColor(203, 213, 225);
+    doc.line(gx, base, gx + gw, base);
+  },
+
+  pdfDesenharAging(doc, T, x, y, w, aging, ref) {
+    const total = aging.reduce((s, f) => s + (Number(f.valor) || 0), 0);
+    const max = Math.max(1, ...aging.map((f) => Number(f.valor) || 0));
+    const h = 11 + aging.length * 6.5 + 3;
+    doc.setDrawColor(...T.BORDA);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(x, y, w, h, 2, 2, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.2);
+    doc.setTextColor(...T.VERDE);
+    doc.text("Aging do atraso (posição " + this.dataBr(ref) + ")", x + 4, y + 6);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    doc.setTextColor(...T.CINZA);
+    doc.text("Total vencido: " + this.pdfMoeda(total), x + w - 4, y + 6, { align: "right" });
+
+    let yy = y + 12.5;
+    const lblW = 28;
+    const valW = 36;
+    const barMax = Math.max(20, w - 8 - lblW - valW - 4);
+    aging.forEach((f) => {
+      const v = Number(f.valor) || 0;
+      const pct = total > 0 ? ((v / total) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%" : "0,0%";
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.2);
+      doc.setTextColor(...T.TXT);
+      doc.text(f.rot, x + 4, yy);
+      doc.setFillColor(241, 245, 249);
+      doc.roundedRect(x + 4 + lblW, yy - 2.7, barMax, 3.2, 0.8, 0.8, "F");
+      const bw = v > 0 ? Math.max(1.2, (v / max) * barMax) : 0;
+      if (bw > 0) {
+        doc.setFillColor(...T.VERMELHO);
+        doc.roundedRect(x + 4 + lblW, yy - 2.7, bw, 3.2, 0.8, 0.8, "F");
+      }
+      doc.setFont("helvetica", "bold");
+      doc.text(this.fmt(v) + " (" + pct + ")", x + w - 4, yy, { align: "right" });
+      yy += 6.5;
+    });
+    return y + h;
+  },
+
+  /** Uma cor fixa por empreendimento (mesma em todos os gráficos da carteira). */
+  pdfCoresObras(T, obras) {
+    const paleta = [T.VERDE2, T.LARANJA, T.VERDE, [250, 176, 110], T.ARDOSIA, [110, 178, 140], [200, 80, 20], [70, 90, 80]];
+    const mapa = {};
+    (obras || []).forEach((o, i) => {
+      const cor = paleta[i % paleta.length];
+      mapa["id:" + this.chaveObra(o.id)] = cor;
+      mapa["nome:" + this.pdfNomeCurtoObra(o.nome)] = cor;
+    });
+    return (o) => mapa["id:" + this.chaveObra(o && o.id)] || mapa["nome:" + this.pdfNomeCurtoObra(o && o.nome)] || T.ARDOSIA;
+  },
+
+  pdfNomeCurtoObra(nome) {
+    const partes = String(nome || "").split(" - ").map((t) => t.trim()).filter(Boolean);
+    return partes.length ? partes[partes.length - 1] : String(nome || "-");
+  },
+
+  /** Valor curto para gráficos: 1,444 Mi / 36,2 mil. */
+  pdfValorCurto(v) {
+    const n = Number(v) || 0;
+    if (Math.abs(n) >= 1e6) return (n / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " Mi";
+    return (n / 1e3).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " mil";
+  },
+
+  /** Cartão com título, rosca por empreendimento (total no miolo) e legenda com valor e %. */
+  pdfCartaoRosca(doc, T, x, y, w, h, titulo, itens, centro, sub, fmtV) {
+    doc.setDrawColor(...T.BORDA);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(x, y, w, h, 2, 2, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.2);
+    doc.setTextColor(...T.VERDE);
+    doc.text(titulo, x + 4, y + 6);
+    const R = Math.min(16, (h - 14) / 2);
+    const r = R * 0.64;
+    const ccx = x + 6 + R;
+    const ccy = y + 9 + (h - 9) / 2;
+    this.pdfRosca(doc, ccx, ccy, R, r, itens.map((it) => ({ v: it.v, cor: it.cor })));
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(centro.length > 9 ? 7.6 : 9.5);
+    doc.setTextColor(...T.TXT);
+    doc.text(centro, ccx, ccy + 0.8, { align: "center" });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(5.8);
+    doc.setTextColor(...T.CINZA);
+    doc.text(sub, ccx, ccy + 3.8, { align: "center" });
+    const tot = itens.reduce((a, it) => a + (Number(it.v) || 0), 0);
+    const lx = ccx + R + 6;
+    const rx = x + w - 4;
+    const passo = 5.4;
+    let ly = ccy - ((itens.length - 1) * passo) / 2 + 1;
+    itens.forEach((it) => {
+      const pct = tot > 0 ? Math.round(((Number(it.v) || 0) * 100) / tot) + "%" : "0%";
+      const val = fmtV(it.v) + " (" + pct + ")";
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7);
+      const wVal = doc.getTextWidth(val);
+      doc.setFillColor(...it.cor);
+      doc.rect(lx, ly - 2.3, 2.5, 2.5, "F");
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(...T.TXT);
+      doc.text(this.pdfTextoAjustado(doc, it.rot, Math.max(10, rx - wVal - 3 - (lx + 3.8))), lx + 3.8, ly);
+      doc.setFont("helvetica", "bold");
+      doc.text(val, rx, ly, { align: "right" });
+      ly += passo;
+    });
+    return y + h;
+  },
+
+  /** Cartão de barras horizontais empilhadas por empreendimento (uma barra por faixa). */
+  pdfCartaoBarrasFaixa(doc, T, x, y, w, h, titulo, faixas, obras, corDe) {
+    doc.setDrawColor(...T.BORDA);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(x, y, w, h, 2, 2, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.2);
+    doc.setTextColor(...T.VERDE);
+    doc.text(titulo, x + 4, y + 6);
+    const lista = faixas.filter((f) => (Number(f.valor) || 0) > 0.009);
+    const max = Math.max(1, ...lista.map((f) => Number(f.valor) || 0));
+    const lblW = 28;
+    const valW = 34;
+    const barMax = Math.max(20, w - 8 - lblW - valW - 3);
+    // legenda no rodapé
+    const usadas = obras.filter((o) => lista.some((f) => (f.porObra[o.id] || 0) > 0.009));
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.6);
+    let xl = x + 4;
+    const yl = y + h - 3.5;
+    usadas.forEach((o) => {
+      const rot = this.pdfTextoSeguro(this.pdfNomeCurtoObra(o.nome));
+      doc.setFillColor(...corDe(o));
+      doc.rect(xl, yl - 2.2, 2.4, 2.4, "F");
+      doc.setTextColor(...T.TXT);
+      doc.text(rot, xl + 3.4, yl);
+      xl += 3.4 + doc.getTextWidth(rot) + 5;
+    });
+    if (!lista.length) {
+      doc.setFontSize(7.2);
+      doc.setTextColor(...T.CINZA);
+      doc.text("Sem parcelas em atraso.", x + 4, y + 14);
+      return y + h;
+    }
+    const area = h - 9 - 8;
+    const passo = Math.min(8, area / lista.length);
+    const bh = Math.min(5, passo * 0.68);
+    let yy = y + 10 + (area - passo * lista.length) / 2;
+    lista.forEach((f) => {
+      const cy = yy + passo / 2;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7);
+      doc.setTextColor(...T.TXT);
+      doc.text(f.rot, x + 4 + lblW - 2, cy + 1, { align: "right" });
+      let bx = x + 4 + lblW;
+      usadas.forEach((o) => {
+        const v = f.porObra[o.id] || 0;
+        if (v <= 0.009) return;
+        const bw = (v / max) * barMax;
+        doc.setFillColor(...corDe(o));
+        doc.rect(bx, cy - bh / 2, bw, bh, "F");
+        bx += bw;
+      });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.8);
+      doc.setTextColor(...T.CINZA);
+      doc.text(this.pdfValorCurto(f.valor) + " · " + (f.contratos || 0) + " ct.", bx + 1.8, cy + 1);
+      yy += passo;
+    });
+    return y + h;
+  },
+
+  /** Barras empilhadas: saldo a receber por ano de vencimento, uma cor por empreendimento. */
+  pdfDesenharCarteiraTempo(doc, T, x, y, w, h, porAno, obras) {
+    if (!porAno || !porAno.length) return y;
+    const corDe = this.pdfCoresObras(T, obras);
+    const lista = (obras || []).filter((o) => porAno.some((a) => (a.porObra[o.id] || 0) > 0.009));
+    const curto = (nome) => {
+      const partes = String(nome || "").split(" - ").map((t) => t.trim()).filter(Boolean);
+      return partes.length ? partes[partes.length - 1] : String(nome || "-");
+    };
+    const max = Math.max(...porAno.map((a) => a.total), 1);
+    const emMi = max >= 1e6;
+    const rotVal = (v) => emMi
+      ? (v / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " Mi"
+      : (v / 1e3).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " mil";
+
+    doc.setDrawColor(...T.BORDA);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(x, y, w, h, 2, 2, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.2);
+    doc.setTextColor(...T.VERDE);
+    doc.text("Distribuição da carteira no tempo (saldo a receber por ano)", x + 4, y + 6);
+
+    // legenda (pode quebrar em mais de uma linha)
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.6);
+    const itens = lista.map((o) => ({ rot: this.pdfTextoSeguro(curto(o.nome)), cor: corDe(o) }));
+    const linhasLeg = [[]];
+    let larg = 0;
+    itens.forEach((it) => {
+      const wi = 3.4 + doc.getTextWidth(it.rot) + 5;
+      if (larg + wi > w - 8 && linhasLeg[linhasLeg.length - 1].length) { linhasLeg.push([]); larg = 0; }
+      linhasLeg[linhasLeg.length - 1].push(it);
+      larg += wi;
+    });
+    const hLeg = linhasLeg.length * 4;
+    let yl = y + h - 3 - hLeg + 3;
+    linhasLeg.forEach((ln) => {
+      const tot = ln.reduce((a, it) => a + 3.4 + doc.getTextWidth(it.rot) + 5, 0) - 5;
+      let xl = x + (w - tot) / 2;
+      ln.forEach((it) => {
+        doc.setFillColor(...it.cor);
+        doc.rect(xl, yl - 2.2, 2.4, 2.4, "F");
+        doc.setTextColor(...T.TXT);
+        doc.text(it.rot, xl + 3.4, yl);
+        xl += 3.4 + doc.getTextWidth(it.rot) + 5;
+      });
+      yl += 4;
+    });
+
+    // barras
+    const topo = y + 13;
+    const base = y + h - 3 - hLeg - 5;
+    const alt = Math.max(10, base - topo);
+    const n = porAno.length;
+    const passo = (w - 8) / n;
+    const bw = Math.min(14, passo * 0.68);
+    porAno.forEach((a, i) => {
+      const bx = x + 4 + passo * i + (passo - bw) / 2;
+      let yTopo = base;
+      lista.forEach((o) => {
+        const v = a.porObra[o.id] || 0;
+        if (v <= 0.009) return;
+        const hh = (v / max) * alt;
+        doc.setFillColor(...corDe(o));
+        doc.rect(bx, yTopo - hh, bw, hh, "F");
+        yTopo -= hh;
+      });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(n > 10 ? 5.4 : 6.2);
+      doc.setTextColor(...T.CINZA);
+      doc.text(rotVal(a.total), bx + bw / 2, yTopo - 1.2, { align: "center" });
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.6);
+      doc.setTextColor(...T.TXT);
+      doc.text(a.ano, bx + bw / 2, base + 3.6, { align: "center" });
+    });
+    doc.setDrawColor(...T.BORDA);
+    doc.line(x + 4, base, x + w - 4, base);
+    return y + h;
+  },
+
+  /** Rosca: fatias [{v, cor}] a partir do topo, sentido horário; miolo branco de raio r. */
+  pdfRosca(doc, ccx, ccy, R, r, fatias) {
+    const tot = fatias.reduce((a, f) => a + Math.max(0, Number(f.v) || 0), 0);
+    if (tot <= 0) {
+      doc.setFillColor(226, 232, 240);
+      doc.circle(ccx, ccy, R, "F");
+    }
+    let ang = -Math.PI / 2;
+    fatias.forEach((f) => {
+      const q = Math.max(0, Number(f.v) || 0);
+      if (q <= 0 || tot <= 0) return;
+      const fim = ang + (q / tot) * Math.PI * 2;
+      doc.setFillColor(...f.cor);
+      // fatia como um polígono só (centro + arco), sem emendas visíveis
+      const passos = Math.max(2, Math.ceil((fim - ang) / (Math.PI / 90)));
+      const seg = [];
+      let px = ccx;
+      let py = ccy;
+      for (let j = 0; j <= passos; j++) {
+        const a1 = ang + ((fim - ang) * j) / passos;
+        const qx = ccx + R * Math.cos(a1);
+        const qy = ccy + R * Math.sin(a1);
+        seg.push([qx - px, qy - py]);
+        px = qx;
+        py = qy;
+      }
+      doc.lines(seg, ccx, ccy, [1, 1], "F", true);
+      ang = fim;
+    });
+    doc.setFillColor(255, 255, 255);
+    doc.circle(ccx, ccy, r, "F");
+  },
+
+  /** Situação dos contratos da carteira toda: rosca dos contratos e rosca do saldo a receber, com legenda. */
+  pdfDesenharSituacaoCarteira(doc, T, x, y, w, grupos) {
+    const cores = { adimplente: T.VERDE2, inadimplente: T.VERMELHO, quitado: T.ARDOSIA };
+    const totCt = grupos.reduce((a, g) => a + (Number(g.contratos) || 0), 0);
+    const totSal = grupos.reduce((a, g) => a + (Number(g.saldo) || 0), 0);
+    const h = 46;
+    const R = 15;
+    const r = 9.5;
+    doc.setDrawColor(...T.BORDA);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(x, y, w, h, 2, 2, "FD");
+    const pctTxt = (v, t) => (t > 0 ? ((v * 100) / t).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "0,0") + "%";
+    const blocos = [
+      { tit: "Contratos", campo: "contratos", total: totCt, centro: String(totCt), sub: "contratos", grupos, fmtV: (v) => String(v) },
+      { tit: "Saldo a receber", campo: "saldo", total: totSal, centro: this.fmt(totSal).replace(/,\d\d$/, ""), sub: "R$ a receber", grupos: grupos.filter((g) => g.key !== "quitado"), fmtV: (v) => "R$ " + this.fmt(v) }
+    ];
+    const metade = w / 2;
+    blocos.forEach((b, i) => {
+      const bx = x + i * metade;
+      if (i) {
+        doc.setDrawColor(...T.BORDA);
+        doc.line(bx, y + 5, bx, y + h - 5);
+      }
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8);
+      doc.setTextColor(...T.VERDE);
+      doc.text(b.tit, bx + 5, y + 6.5);
+      const ccx = bx + 6 + R;
+      const ccy = y + 8 + (h - 8) / 2;
+      this.pdfRosca(doc, ccx, ccy, R, r, b.grupos.map((g) => ({ v: Number(g[b.campo]) || 0, cor: cores[g.key] || T.ARDOSIA })));
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(b.centro.length > 9 ? 7.4 : 9.5);
+      doc.setTextColor(...T.TXT);
+      doc.text(b.centro, ccx, ccy + 0.8, { align: "center" });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(5.8);
+      doc.setTextColor(...T.CINZA);
+      doc.text(b.sub, ccx, ccy + 3.8, { align: "center" });
+      const lx = ccx + R + 7;
+      const rx = bx + metade - 6;
+      let ly = ccy - ((b.grupos.length - 1) * 6) / 2 + 1;
+      b.grupos.forEach((g) => {
+        const v = Number(g[b.campo]) || 0;
+        doc.setFillColor(...(cores[g.key] || T.ARDOSIA));
+        doc.rect(lx, ly - 2.4, 2.6, 2.6, "F");
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.4);
+        doc.setTextColor(...T.TXT);
+        doc.text(g.rotulo, lx + 4.2, ly);
+        doc.setFont("helvetica", "bold");
+        doc.text(b.fmtV(v) + "  (" + pctTxt(v, b.total) + ")", rx, ly, { align: "right" });
+        ly += 6;
+      });
+    });
+    return y + h;
+  },
+
+  /** Roscas da situação dos contratos (adimplente / inadimplente / quitado), uma por empreendimento. */
+  pdfDesenharRoscasCarteira(doc, T, x, y, w, obras) {
+    const lista = (obras || []).filter((o) => (Number(o.contratos) || 0) > 0);
+    if (!lista.length) return y;
+    const fatias = [
+      ["Adimplentes", "adimplentes", T.VERDE2],
+      ["Inadimplentes", "inadimplentes", T.VERMELHO],
+      ["Quitados", "quitados", T.ARDOSIA]
+    ];
+    const porLinha = Math.min(3, lista.length);
+    const gap = 5;
+    const cardW = (w - gap * (porLinha - 1)) / porLinha;
+    const cardH = 40;
+    const R = 13;
+    const r = 8;
+    lista.forEach((o, i) => {
+      const cx0 = x + (i % porLinha) * (cardW + gap);
+      const cy0 = y + Math.floor(i / porLinha) * (cardH + gap);
+      doc.setDrawColor(...T.BORDA);
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(cx0, cy0, cardW, cardH, 2, 2, "FD");
+      const ccx = cx0 + 4 + R;
+      const ccy = cy0 + cardH / 2;
+      const tot = Number(o.contratos) || 0;
+      this.pdfRosca(doc, ccx, ccy, R, r, fatias.map(([, k, cor]) => ({ v: Number(o[k]) || 0, cor })));
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(...T.TXT);
+      doc.text(String(tot), ccx, ccy + 0.6, { align: "center" });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(5.6);
+      doc.setTextColor(...T.CINZA);
+      doc.text("contratos", ccx, ccy + 3.4, { align: "center" });
+
+      const tx = ccx + R + 5;
+      const tw = cx0 + cardW - 4 - tx;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.4);
+      doc.setTextColor(...T.VERDE);
+      const nomeLin = doc.splitTextToSize(this.pdfTextoSeguro(o.nome), tw).slice(0, 2);
+      doc.text(nomeLin, tx, cy0 + 7);
+      let ly = cy0 + 7 + nomeLin.length * 3.4 + 2.5;
+      fatias.forEach(([rot, k, cor]) => {
+        const q = Number(o[k]) || 0;
+        const pct = tot ? ((q * 100) / tot).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%" : "0,0%";
+        doc.setFillColor(...cor);
+        doc.rect(tx, ly - 2.2, 2.4, 2.4, "F");
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7);
+        doc.setTextColor(...T.TXT);
+        doc.text(rot, tx + 3.8, ly);
+        doc.setFont("helvetica", "bold");
+        doc.text(q + " (" + pct + ")", cx0 + cardW - 4, ly, { align: "right" });
+        ly += 4.6;
+      });
+    });
+    const linhas = Math.ceil(lista.length / porLinha);
+    return y + linhas * cardH + (linhas - 1) * gap;
+  },
+
+  pdfDesenharGraficoEstoque(doc, T, x, y, w, obras, contratos) {
+    if (!obras.length) return y;
+    const mapaC = {};
+    (contratos || []).forEach((c) => { mapaC[String(c.id || c.nome)] = c; mapaC[String(c.nome)] = c; });
+    const h = 14 + obras.length * 7.5 + 3;
+    doc.setDrawColor(...T.BORDA);
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(x, y, w, h, 2, 2, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...T.VERDE);
+    doc.text("Composição dos lotes e contratos por empreendimento", x + 4, y + 6.5);
+
+    let xr = x + w - 4;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.8);
+    doc.setTextColor(...T.TXT);
+    [["Reserva téc.", T.LARANJA], ["Disponíveis", T.ARDOSIA], ["Vendidos", T.VERDE2]].forEach(([rot, cor]) => {
+      xr -= doc.getTextWidth(rot);
+      doc.text(rot, xr, y + 6.5);
+      xr -= 3.2;
+      doc.setFillColor(...cor);
+      doc.rect(xr, y + 4.3, 2.3, 2.3, "F");
+      xr -= 4.5;
+    });
+
+    const lblW = 74;
+    const rightW = 54;
+    const barW = Math.max(40, w - 8 - lblW - rightW - 6);
+    let yy = y + 13.5;
+    obras.forEach((o) => {
+      const tot = Math.max(1, Number(o.total) || 0);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.2);
+      doc.setTextColor(...T.TXT);
+      doc.text(this.pdfTextoAjustado(doc, o.nome, lblW - 2), x + 4, yy);
+
+      let bx = x + 4 + lblW;
+      doc.setFillColor(241, 245, 249);
+      doc.rect(bx, yy - 3, barW, 3.8, "F");
+      [[o.vendidos, T.VERDE2], [o.disponiveis, T.ARDOSIA], [o.reserva, T.LARANJA]].forEach(([q, cor]) => {
+        const sw = ((Number(q) || 0) / tot) * barW;
+        if (sw > 0.2) {
+          doc.setFillColor(...cor);
+          doc.rect(bx, yy - 3, sw, 3.8, "F");
+          bx += sw;
+        }
+      });
+
+      const ct = mapaC[String(o.id)] || mapaC[String(o.nome)] || { ativos: 0, quitados: 0 };
+      const pctV = o.total ? Math.round((o.vendidos * 100) / o.total) : 0;
+      const resumo = `${pctV}% vend. · ${ct.ativos} ativ. / ${ct.quitados} quit.`;
+      doc.setFontSize(7);
+      doc.setTextColor(...T.CINZA);
+      doc.text(resumo, x + w - 4, yy, { align: "right" });
+      yy += 7.5;
+    });
+    return y + h;
+  },
+
+  pdfColetarDados() {
+    if (!this.conferencias && this.movements.length) this.rebuildFromMovements();
+    const conf = this.conferencias || { receitas: [], despesas: [], repasses: [] };
     const per = this.periodBounds();
+    const PP = window.ParametrizacaoParceiroApp;
+    const part = this.parceriaRelatorio();
     const parceiro = this.nomeParceiroRelatorio();
     const empresa = this.rotuloEmpresa();
-    return `<div style="height:100%;background:#fff;display:flex;flex-direction:column;padding:78px 68px 72px;box-sizing:border-box;">
-      <img src="assets/marca/logo%20moura%20leite%20loteamentos.png" alt="" style="height:46px;object-fit:contain;align-self:flex-start;">
-      <div style="margin-top:auto;max-width:620px;">
-        <div style="width:56px;height:4px;background:#f37021;border-radius:2px;"></div>
-        <div style="margin-top:22px;font-size:13px;letter-spacing:0.22em;text-transform:uppercase;color:#105436;font-weight:700;">Prestação de contas</div>
-        <div style="margin-top:14px;font-size:40px;line-height:1.12;font-weight:700;color:#0f172a;">${this.esc(parceiro)}</div>
-        <div style="margin-top:36px;display:flex;gap:48px;">
-          <div>
-            <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#94a3b8;font-weight:700;">Competência</div>
-            <div style="margin-top:6px;font-size:22px;font-weight:700;color:#105436;">${this.esc(per.label)}</div>
-          </div>
-          <div>
-            <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#94a3b8;font-weight:700;">Empresa</div>
-            <div style="margin-top:6px;font-size:16px;font-weight:600;color:#334155;max-width:280px;">${this.esc(empresa)}</div>
-          </div>
-        </div>
-      </div>
-      <div style="margin-top:auto;font-size:12px;color:#94a3b8;">Moura Leite · documento de acompanhamento</div>
-    </div>`;
-  },
+    const empresaSemNum = this.nomeEmpresaSemNumero();
+    const empresaCnpj = this.empresaCnpj();
+    const hoje = new Date().toISOString().slice(0, 10);
+    const hojeBr = this.dataBr(hoje);
 
-  pdfPaginaCaixa() {
-    if (!this.conferencias && this.movements.length) this.rebuildFromMovements();
-    const obras = this.resumoObras();
-    const entrada = obras.reduce((s, o) => s + o.recebidos, 0);
-    const saida = obras.reduce((s, o) => s + o.pagos, 0);
+    // Caixa
+    const obrasCaixa = this.resumoObras();
+    const entrada = obrasCaixa.reduce((s, o) => s + o.recebidos, 0);
+    const saida = obrasCaixa.reduce((s, o) => s + o.pagos, 0);
     const saldo = entrada - saida;
-    const linhas = obras.map((o) => {
-      const s = o.recebidos - o.pagos;
-      return [{ v: o.nome }, { v: this.pdfMoeda(o.recebidos) }, { v: this.pdfMoeda(o.pagos) }, { v: this.pdfMoeda(s), cor: s < -0.004 ? "#b91c1c" : "#105436", bold: true }];
-    });
-    linhas.push([{ v: "Total", bold: true }, { v: this.pdfMoeda(entrada), bold: true }, { v: this.pdfMoeda(saida), bold: true }, { v: this.pdfMoeda(saldo), cor: saldo < -0.004 ? "#b91c1c" : "#105436", bold: true }]);
+    const repasses = this.somaLado(conf.repasses || [], true);
+    const entradasPlanos = this.entradasPorPlano();
     const planos = this.saidasPorPlano();
-    const linhasPlano = planos.map((p) => [{ v: (p.codigo && p.codigo !== "—" ? p.codigo + "  " : "") + p.nome }, { v: this.pdfMoeda(p.valor) }]);
-    return this.pdfTitulo("Entradas e saídas")
-      + this.pdfKpis([
-        { rot: "Entrada", val: this.pdfMoeda(entrada), cor: "#105436", nota: "Recebido no mês" },
-        { rot: "Saída", val: this.pdfMoeda(saida), cor: "#b91c1c", nota: "Pago no mês" },
-        { rot: "Saldo", val: this.pdfMoeda(saldo), cor: saldo < -0.004 ? "#b91c1c" : "#105436", nota: "Entrada menos saída" }
-      ])
-      + `<div style="font-size:13px;font-weight:800;color:#0c3d28;margin:0 0 6px;">Por empreendimento</div>`
-      + this.pdfTabela(["Empreendimento", "Entrada", "Saída", "Saldo"], linhas)
-      + `<div style="font-size:13px;font-weight:800;color:#0c3d28;margin:14px 0 6px;">Saídas por plano financeiro</div>`
-      + this.pdfTabela(["Plano financeiro", "Saída"], linhasPlano);
-  },
+    const receitasDet = this.movimentosDetalhados(conf.receitas || [], true);
+    const despesasDet = this.movimentosDetalhados(conf.despesas || [], false);
+    const saldoCc = this.saldoCc && Array.isArray(this.saldoCc.contas) ? this.saldoCc : null;
+    const saldoCcAtual = saldoCc && saldoCc.contas.length
+      ? saldoCc.contas.reduce((s, c) => s + (Number(c.atual) || 0), 0)
+      : null;
+    // Saldo inicial: soma das contas da parceria no último dia do mês anterior (null se alguma não tiver posição).
+    const saldoCcAnterior = saldoCc && saldoCc.contas.length && saldoCc.contas.every((c) => c.anterior != null)
+      ? saldoCc.contas.reduce((s, c) => s + (Number(c.anterior) || 0), 0)
+      : null;
 
-  pdfPaginaVendas() {
-    const pack = (this.dash && this.dash.vendas) || { vendas: [], distratos: [] };
-    const vendas = pack.vendas || [];
-    const distratos = pack.distratos || [];
+    // Distribuição Mista
+    let mista = null;
+    if (part && PP && typeof PP.isMista === "function" && PP.isMista(part)) {
+      const pack = this.retencaoMista;
+      const base = (pack && pack.base) || this.baseMista() || { valor: 0, bancarias: 0 };
+      const dist = PP.distribuicaoEmpreendedores(part, base.valor, pack ? pack.impostos : 0, pack ? pack.despesas : 0);
+      const dataPg = (pack && pack.data) || PP.dataPagamentoMista(part, this.year, this.month);
+      if (dist && Array.isArray(dist.linhas) && dist.linhas.length) {
+        mista = {
+          terrPct: dist.terrPct,
+          base: base.valor,
+          bancarias: base.bancarias,
+          origem: part.contaTerrenista || "conta do terrenista",
+          destino: part.contaDistribuicao || "conta de distribuição",
+          data: dataPg,
+          linhas: dist.linhas
+        };
+      }
+    }
+
+    // Vendas e distratos
+    const packV = (this.dash && this.dash.vendas) || { vendas: [], distratos: [] };
+    const vendas = packV.vendas || [];
+    const distratos = packV.distratos || [];
     const vgv = vendas.reduce((s, v) => s + (Number(v.valor) || 0), 0);
+    const vgvD = distratos.reduce((s, v) => s + (Number(v.valor) || 0), 0);
     const ticket = vendas.length ? vgv / vendas.length : 0;
     const dias = distratos.map((v) => {
       const a = String(v.data || "").slice(0, 10);
@@ -3764,190 +5187,1484 @@ const PrestacaoContasApp = {
       return n >= 0 ? n : null;
     }).filter((n) => n != null);
     const mediaDias = dias.length ? dias.reduce((s, n) => s + n, 0) / dias.length : 0;
-    const tempo = dias.length ? (mediaDias / 30.4375).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " meses" : "—";
-    const grupos = { "1": { qtd: 0, vgv: 0 }, "2": { qtd: 0, vgv: 0 }, "": { qtd: 0, vgv: 0 } };
+    const tempo = dias.length ? (mediaDias / 30.4375).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " meses" : "-";
+    const gruposInic = { "1": { qtd: 0, vgv: 0 }, "2": { qtd: 0, vgv: 0 }, "": { qtd: 0, vgv: 0 } };
     distratos.forEach((v) => {
       const k = this.classificarIniciativa(v.motivo);
-      const g = grupos[k] || grupos[""];
+      const g = gruposInic[k] || gruposInic[""];
       g.qtd += 1;
       g.vgv += Number(v.valor) || 0;
     });
-    const motivos = this.motivosDistrato(distratos).map((m) => [{ v: m.motivo }, { v: String(m.qtd) }, { v: this.pdfMoeda(m.vgv) }]);
-    return this.pdfTitulo("Vendas e distratos")
-      + this.pdfKpis([
-        { rot: "Vendas", val: String(vendas.length), cor: "#105436", nota: "Emitidas na competência" },
-        { rot: "Distratos", val: String(distratos.length), cor: "#b91c1c", nota: "Cancelados na competência" },
-        { rot: "Ticket médio", val: this.pdfMoeda(ticket), cor: "#0c3d28", nota: "VGV das vendas" },
-        { rot: "Tempo médio", val: tempo, cor: "#0c3d28", nota: dias.length ? "Da emissão ao distrato" : "Sem data de cancelamento" }
-      ])
-      + `<div style="display:flex;gap:10px;margin:0 0 14px;">
-        <div style="flex:1;background:#fff;border:1px solid #e7e5e4;border-radius:8px;padding:10px 12px;">
-          <div style="font-size:11px;font-weight:800;color:#105436;">Iniciativa do cliente · prefixo 1</div>
-          <div style="font-size:16px;font-weight:800;margin-top:4px;">${grupos["1"].qtd} distrato(s)</div>
-          <div style="font-size:12px;color:#57534e;">${this.pdfMoeda(grupos["1"].vgv)}</div>
-        </div>
-        <div style="flex:1;background:#fff;border:1px solid #e7e5e4;border-radius:8px;padding:10px 12px;">
-          <div style="font-size:11px;font-weight:800;color:#b45309;">Iniciativa da empresa · prefixo 2</div>
-          <div style="font-size:16px;font-weight:800;margin-top:4px;">${grupos["2"].qtd} distrato(s)</div>
-          <div style="font-size:12px;color:#57534e;">${this.pdfMoeda(grupos["2"].vgv)}</div>
-        </div>
-      </div>`
-      + (grupos[""].qtd ? `<p style="margin:-6px 0 10px;font-size:11px;color:#78716c;">${grupos[""].qtd} distrato(s) sem o prefixo 1 ou 2 no motivo.</p>` : "")
-      + `<div style="font-size:13px;font-weight:800;color:#0c3d28;margin:0 0 6px;">Motivos de cancelamento</div>`
-      + this.pdfTabela(["Motivo", "Contratos", "VGV"], motivos);
+    const porObraVMap = {};
+    const getVo = (cc) => {
+      const id = this.chaveObra(cc) || "-";
+      return porObraVMap[id] || (porObraVMap[id] = { id, nome: this.rotuloObra(id), vendas: 0, vgv: 0, distratos: 0, vgvD: 0 });
+    };
+    vendas.forEach((v) => { const o = getVo(v.cc); o.vendas += 1; o.vgv += Number(v.valor) || 0; });
+    distratos.forEach((v) => { const o = getVo(v.cc); o.distratos += 1; o.vgvD += Number(v.valor) || 0; });
+    const vendasObras = Object.values(porObraVMap).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR", { numeric: true }));
+
+    // Estoque
+    const estObras = this.estoquePorObra((this.dash && this.dash.estoque) || []);
+    const estTot = estObras.reduce((s, o) => ({
+      total: s.total + o.total,
+      vendidos: s.vendidos + o.vendidos,
+      disponiveis: s.disponiveis + o.disponiveis,
+      reserva: s.reserva + o.reserva
+    }), { total: 0, vendidos: 0, disponiveis: 0, reserva: 0 });
+    const contratosObra = this.contratosPorObra();
+
+    // Carteira
+    const cart = this.montarCarteiraPdf();
+    const cartObras = this.carteiraPorObra();
+    const ativos = (cartObras.obras || []).reduce((s, o) => s + (Number(o.ativos) || 0), 0);
+    const totalCt = (cartObras.obras || []).reduce((s, o) => s + (Number(o.contratos) || 0), 0);
+    cart.ativos = ativos;
+    cart.quitados = Math.max(0, totalCt - ativos);
+
+    let retencao = null;
+    if (typeof this.retencaoCfg === "function" && this.retencaoCfg()) {
+      const itensRet = (typeof this.itensRetencao === "function" ? this.itensRetencao() : []).filter((i) => i.marcado);
+      if (itensRet.length) {
+        retencao = {
+          itens: itensRet,
+          total: itensRet.reduce((s, i) => s + (Number(i.valor) || 0), 0),
+          saldoConta: typeof this.saldoAtualParceria === "function" ? this.saldoAtualParceria() : null
+        };
+      }
+    }
+
+    const ccsTxt = (this.costCenterIds || []).length ? this.costCenterIds.join(", ") : "Todos";
+    const parceiroCurto = String(parceiro || "").replace(/\s+(SPE\s+)?LTDA\.?\s*$/i, "").trim();
+    const temPart = !!(part && String(part.partnerName || "").trim());
+    const tipoPart = temPart && PP && typeof PP.kindLabel === "function" ? PP.kindLabel(part) : "";
+    const terrPct = part && PP && typeof PP.pctTerrenista === "function" ? PP.pctTerrenista(part) : 0;
+    const sociosInfo = (part && Array.isArray(part.socios) ? part.socios : [])
+      .filter((s) => s && (s.name || s.id))
+      .map((s) => ({
+        nome: String(s.name || ("Credor " + s.id)).trim(),
+        doc: this.formatarCnpj(s.cpfCnpj || ""),
+        papel: s.papel === "terrenista" ? "Terrenista" : "Empreendedor",
+        pct: Number(s.sharePct) || 0
+      }));
+    const cred = part && part.creditor && (part.creditor.name || part.creditor.id)
+      ? {
+        nome: String(part.creditor.name || ("Credor " + part.creditor.id)).trim(),
+        doc: this.formatarCnpj(part.creditor.cpfCnpj || ""),
+        paymentDay: part.creditor.paymentDay || "",
+        paymentDayMode: part.creditor.paymentDayMode || "monthDay",
+        paymentBusinessDays: part.creditor.paymentBusinessDays || ""
+      }
+      : null;
+    const obrasNomes = (this.costCenterIds || [])
+      .map((id) => this.chaveObra(id))
+      .filter((v, i, arr) => v && arr.indexOf(v) === i)
+      .map((id) => this.nomeObra(id))
+      .filter(Boolean);
+    const vendasLiq = vendas.length - distratos.length;
+    const estNaoVendido = Math.max(0, estTot.total - estTot.vendidos);
+    const vsoDenom = estNaoVendido + Math.max(0, vendasLiq);
+    const vsoPct = vsoDenom > 0 ? (vendasLiq / vsoDenom) * 100 : null;
+    const situacaoCart = this.situacaoCarteiraResumo(cartObras.lista || [], cart.empresa);
+    const inadDet = this.inadimplentesDetalhados(cartObras.atrasados || [], cart.ref);
+    const estoqueUnidades = ((this.dash && this.dash.estoque) || [])
+      .filter((u) => u && !this.loteTransferido(u))
+      .map((u) => {
+        const st = String(u.commercialStock || "").trim().toUpperCase();
+        const estApp = window.EstoqueComercialApp;
+        const sit = estApp && typeof estApp.mapStock === "function"
+          ? estApp.mapStock(st)
+          : (st === "D" ? "Disponível" : (st === "R" ? "Reserva téc." : (st === "V" || st === "O" ? "Vendida" : (st || "-"))));
+        return {
+          nome: u.name || String(u.id || "-"),
+          obraNome: this.nomeObra(this.chaveObra(u.enterpriseId)),
+          area: Number(u.area) || 0,
+          sit,
+          vendida: st === "V" || st === "O" || /^vendid/i.test(sit)
+        };
+      })
+      .filter((u) => !u.vendida)
+      .sort((a, b) => String(a.obraNome).localeCompare(String(b.obraNome), "pt-BR", { numeric: true }) || String(a.nome).localeCompare(String(b.nome), "pt-BR", { numeric: true }));
+
+    const subtituloCab = "";
+    return {
+      per,
+      parceiro,
+      parceiroCurto,
+      temPart,
+      tipoPart,
+      terrPct,
+      sociosInfo,
+      creditorInfo: cred,
+      obrasNomes,
+      empresa,
+      empresaSemNum,
+      empresaCnpj,
+      hoje,
+      hojeBr,
+      ccsTxt,
+      subtituloCab,
+      filtroLinha: "",
+      dataRepasse: this.dataRepasse() || (mista && mista.data) || "",
+      caixa: {
+        obras: obrasCaixa,
+        entrada,
+        saida,
+        saldo,
+        repasses,
+        nRec: (conf.receitas || []).length,
+        nDesp: (conf.despesas || []).length,
+        entradasPlanos,
+        planos,
+        receitasDet,
+        despesasDet,
+        saldoCc,
+        saldoCcAtual,
+        saldoCcAnterior,
+        dataSaldoAnterior: saldoCc ? saldoCc.dataAnterior : "",
+        dataSaldoAtual: saldoCc ? saldoCc.dataAtual : ""
+      },
+      mista,
+      retencao,
+      com: { vendas, distratos, vgv, vgvD, ticket, tempo, vendasLiq, vsoPct, gruposInic, motivos: this.motivosDistrato(distratos), porObra: vendasObras },
+      est: { obras: estObras, contratos: contratosObra, tot: estTot, unidades: estoqueUnidades },
+      cart,
+      cartObras,
+      situacaoCart,
+      inadDet
+    };
   },
 
-  pdfAnel(ativos, quitados, cor) {
-    const total = ativos + quitados;
-    const r = 38;
-    const c = 2 * Math.PI * r;
-    const frac = total ? ativos / total : 0;
-    const dash = (frac * c).toFixed(2);
-    const resto = (c - frac * c).toFixed(2);
-    const pctA = total ? Math.round(ativos * 100 / total) : 0;
-    const pctQ = total ? 100 - pctA : 0;
-    return `<div style="width:148px;text-align:center;">
-      <svg width="110" height="110" viewBox="0 0 110 110">
-        <circle cx="55" cy="55" r="${r}" fill="none" stroke="#d6d3d1" stroke-width="14"></circle>
-        <circle cx="55" cy="55" r="${r}" fill="none" stroke="${cor}" stroke-width="14" stroke-dasharray="${dash} ${resto}" transform="rotate(-90 55 55)"></circle>
-        <text x="55" y="52" text-anchor="middle" font-size="18" font-weight="700" fill="#1c1917">${total}</text>
-        <text x="55" y="66" text-anchor="middle" font-size="9" fill="#78716c">contratos</text>
-      </svg>
-      <div style="font-size:10px;color:#44403c;line-height:1.35;">
-        <span style="color:${cor};font-weight:700;">●</span> ${ativos} ativos (${pctA}%)<br>
-        <span style="color:#a8a29e;font-weight:700;">●</span> ${quitados} quitados (${pctQ}%)
-      </div>
-    </div>`;
-  },
-
-  pdfBarras(obras) {
-    const max = Math.max(1, ...obras.map((o) => o.vendidos));
-    if (!obras.length) return `<p style="font-size:12px;color:#78716c;">Nenhum lote vendido neste recorte.</p>`;
-    return `<div>${obras.map((o) => {
-      const w = Math.max(4, Math.round(o.vendidos * 280 / max));
-      return `<div style="display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:11px;">
-        <div style="width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(o.nome)}</div>
-        <div style="width:${w}px;height:14px;background:#105436;border-radius:3px;"></div>
-        <strong>${o.vendidos}</strong>
-      </div>`;
-    }).join("")}</div>`;
-  },
-
-  pdfPaginaEstoque() {
-    const obras = this.estoquePorObra((this.dash && this.dash.estoque) || []);
-    const linhas = obras.map((o) => [{ v: o.nome }, { v: String(o.total) }, { v: String(o.vendidos) }, { v: String(o.disponiveis) }, { v: String(o.reserva) }]);
-    const tot = obras.reduce((s, o) => ({ total: s.total + o.total, vendidos: s.vendidos + o.vendidos, disponiveis: s.disponiveis + o.disponiveis, reserva: s.reserva + o.reserva }), { total: 0, vendidos: 0, disponiveis: 0, reserva: 0 });
-    linhas.push([{ v: "Total", bold: true }, { v: String(tot.total), bold: true }, { v: String(tot.vendidos), bold: true }, { v: String(tot.disponiveis), bold: true }, { v: String(tot.reserva), bold: true }]);
-    const contratos = this.contratosPorObra();
-    const cores = ["#105436", "#f37021", "#0f766e", "#b45309", "#14532d", "#9a3412"];
-    const aneis = contratos.map((c, i) => `<div style="width:160px;margin:0 8px 10px;text-align:center;">
-      <div style="font-size:11px;font-weight:800;color:#0c3d28;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(c.nome)}</div>
-      ${this.pdfAnel(c.ativos, c.quitados, cores[i % cores.length])}
-    </div>`).join("");
-    return this.pdfTitulo("Posição de estoque")
-      + this.pdfTabela(["Empreendimento", "Lotes", "Vendidos", "Disponíveis", "Reserva técnica"], linhas)
-      + `<div style="font-size:13px;font-weight:800;color:#0c3d28;margin:14px 0 8px;">Total vendido</div>`
-      + this.pdfBarras(obras)
-      + `<div style="font-size:13px;font-weight:800;color:#0c3d28;margin:14px 0 8px;">Contratos ativos e quitados</div>`
-      + `<div style="display:flex;flex-wrap:wrap;">${aneis || `<p style="font-size:12px;color:#78716c;">Nenhum contrato na carteira destes centros.</p>`}</div>`;
-  },
-
-  pdfPaginaCarteira() {
-    const c = this.montarCarteiraPdf();
-    const kpis = [
-      { rot: "A receber", val: this.pdfMoeda(c.empresa), cor: "#105436", nota: "Saldo dos empreendimentos" },
-      { rot: "Em atraso", val: this.pdfMoeda(c.atraso), cor: "#b91c1c", nota: "Posição " + this.dataBr(c.ref) },
-      { rot: "No jurídico", val: this.pdfMoeda(c.juridico), cor: "#9a3412", nota: c.juridicoN + " título(s)" }
-    ];
-    if (c.parceria) kpis.splice(1, 0, { rot: "Parceiro", val: this.pdfMoeda(c.parceiro), cor: "#f37021", nota: "Centro de custo do parceiro" });
-    const colMes = c.parceria ? ["Mês", "Empreendimento", "Parceiro"] : ["Mês", "A receber"];
-    const linhasMes = c.meses.map((m) => {
-      const ln = [{ v: m.nome }, { v: this.pdfMoeda(m.empresa) }];
-      if (c.parceria) ln.push({ v: this.pdfMoeda(m.parceiro) });
-      return ln;
-    });
-    const linhasObra = c.obras.map((o) => [
-      { v: o.nome },
-      { v: o.ultima ? this.dataBr(o.ultima) : "—" },
-      { v: this.pdfMoeda(o.ateUltima) }
-    ]);
-    const maxAge = Math.max(1, ...c.aging.map((f) => f.valor));
-    const aging = c.aging.map((f) => {
-      const w = Math.max(4, Math.round(f.valor * 220 / maxAge));
-      return `<div style="display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:11px;">
-        <div style="width:118px;">${this.esc(f.rot)}</div>
-        <div style="width:${w}px;height:12px;background:#b91c1c;border-radius:3px;"></div>
-        <span>${this.pdfMoeda(f.valor)}</span>
-      </div>`;
-    }).join("");
-    return this.pdfTitulo("Posição de carteira")
-      + this.pdfKpis(kpis)
-      + `<div style="display:flex;gap:16px;align-items:flex-start;">
-        <div style="flex:1.15;">
-          <div style="font-size:13px;font-weight:800;color:#0c3d28;margin:0 0 6px;">Próximos 12 meses</div>
-          ${this.pdfTabela(colMes, linhasMes)}
-        </div>
-        <div style="flex:0.85;">
-          <div style="font-size:13px;font-weight:800;color:#0c3d28;margin:0 0 6px;">Aging do atraso</div>
-          <div style="background:#fff;border:1px solid #e7e5e4;border-radius:8px;padding:10px 12px;margin:0 0 12px;">${aging}</div>
-          <div style="font-size:13px;font-weight:800;color:#0c3d28;margin:0 0 6px;">Até a última parcela do parceiro</div>
-          ${this.pdfTabela(["Empreendimento", "Última", "A receber"], linhasObra)}
-        </div>
-      </div>`;
-  },
-
-  async baixarPdf() {
-    if (typeof html2canvas !== "function" || !window.jspdf) throw new Error("Gerador de PDF indisponível.");
+  async baixarPdf(opcoes) {
+    const J = window.jspdf && window.jspdf.jsPDF;
+    if (!J) throw new Error("Gerador de PDF indisponível nesta página. Atualize (Ctrl+F5).");
     if (typeof window.loadSubjudiceIntegra === "function") {
       try { await window.loadSubjudiceIntegra(); } catch (e) {}
     }
-    const blocos = [
-      this.pdfPaginaCapa(),
-      this.pdfPaginaCaixa(),
-      this.pdfPaginaVendas(),
-      this.pdfPaginaEstoque(),
-      this.pdfPaginaCarteira()
-    ];
-    // Retenção de saldo: só quando ligada na parceria e com algum item marcado.
-    if (this.retencaoCfg()) {
-      const ret = this.pdfPaginaRetencao();
-      if (ret) blocos.push(ret);
+    const T = this.pdfTema();
+    const d = this.pdfColetarDados();
+    const doc = new J({ orientation: "landscape", unit: "mm", format: "a4" });
+    if (typeof doc.autoTable !== "function") {
+      throw new Error("Biblioteca de tabelas de PDF não carregou. Atualize (Ctrl+F5).");
     }
-    const total = blocos.length;
-    const W = 794;
-    const H = 1123;
-    const { jsPDF } = window.jspdf;
-    const pdf = new jsPDF("p", "mm", "a4");
-    const pageW = pdf.internal.pageSize.getWidth();
-    const pageH = pdf.internal.pageSize.getHeight();
-    for (let i = 0; i < blocos.length; i++) {
-      const page = document.createElement("div");
-      page.style.cssText = "position:fixed;left:-14000px;top:0;width:" + W + "px;height:" + H + "px;z-index:0;";
-      page.innerHTML = this.pdfCasca(blocos[i], i + 1, total, i === 0);
-      document.body.appendChild(page);
+
+    let logo = null;
+    const Inv = window.InvestimentoApp;
+    if (Inv && typeof Inv.logoDataUrl === "function") {
       try {
-        await Promise.all(Array.from(page.querySelectorAll("img")).map((img) => img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; })));
-        const miolo = page.querySelector(".pcx-pdf-miolo");
-        if (miolo && miolo.scrollHeight > miolo.clientHeight + 4) {
-          const s = miolo.clientHeight / miolo.scrollHeight;
-          miolo.style.transformOrigin = "top left";
-          miolo.style.transform = "scale(" + s + ")";
-          miolo.style.width = (100 / s) + "%";
-          miolo.style.height = miolo.scrollHeight + "px";
+        logo = await Promise.race([
+          Inv.logoDataUrl(),
+          new Promise((res) => setTimeout(() => res(null), 1500))
+        ]);
+      } catch (e) { logo = null; }
+    }
+    if (!logo && Inv && typeof Inv.drawLogoDataUrl === "function") {
+      try { logo = { dataUrl: Inv.drawLogoDataUrl(), extension: "png" }; } catch (e) { logo = null; }
+    }
+
+    const ctx = {
+      hojeBr: d.hojeBr,
+      filtroLinha: d.filtroLinha,
+      subtituloCab: d.subtituloCab,
+      empresaTopo: d.empresaSemNum,
+      empresaCnpj: d.empresaCnpj,
+      logo,
+      paginasComCab: new Set()
+    };
+    const cab = (tit) => this.pdfDesenharCabecalho(doc, T, ctx, tit);
+    const secao = (num, tit, y) => this.pdfSecao(doc, T, num, tit, y);
+    const subtituloSecao = (txt, y) => {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8.8);
+      doc.setTextColor(...T.VERDE);
+      doc.text(this.pdfTextoSeguro(txt), T.M, y);
+    };
+    const brl = (v) => {
+      const n = Number(v) || 0;
+      return (n < -0.004 ? "-" : "") + this.fmt(Math.abs(n));
+    };
+    const brlNeg = (v) => {
+      const n = Number(v) || 0;
+      if (n < -0.004) return "(R$ " + this.fmt(Math.abs(n)) + ")";
+      return "R$ " + this.fmt(Math.abs(n));
+    };
+    const pc = (a, b) => (b ? ((a / b) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%" : "-");
+    const PP = window.ParametrizacaoParceiroApp;
+    const fmtPctCurto = (v) => (PP && typeof PP.fmtPctCurto === "function"
+      ? PP.fmtPctCurto(v)
+      : (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    const espaco = (yAtual, minAltura, tituloPag) => {
+      if (yAtual + minAltura > T.H - 14) {
+        doc.addPage();
+        cab(tituloPag);
+        return 25;
+      }
+      return yAtual + 6.5;
+    };
+    const tabelaOpts = (tituloPag, extra) => tabelaComAlinhamento(Object.assign({
+      margin: { top: 24.5, left: T.M, right: T.M, bottom: 13 },
+      styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.4, textColor: T.TXT, halign: "right", valign: "middle" },
+      columnStyles: { 0: { halign: "left" } },
+      headStyles: { fillColor: T.VERDE, textColor: 255, fontStyle: "bold", halign: "right" },
+      footStyles: { fillColor: T.VERDE2, textColor: 255, fontStyle: "bold", halign: "right" },
+      alternateRowStyles: { fillColor: T.ZEBRA },
+      showFoot: "lastPage",
+      didDrawPage: () => cab(tituloPag)
+    }, extra || {}));
+    // Cabeçalho e rodapé seguem o alinhamento da coluna (ex.: título de coluna de texto à esquerda, como o conteúdo).
+    const tabelaComAlinhamento = (o) => {
+      const cols = o.columnStyles || {};
+      const doUsuario = o.didParseCell;
+      o.didParseCell = (data) => {
+        if (data.section !== "body") {
+          const cs = cols[data.column.index] || cols[data.column.dataKey];
+          const raw = data.cell.raw;
+          const proprio = raw && typeof raw === "object" && raw.styles && raw.styles.halign;
+          if (cs && cs.halign && !proprio) data.cell.styles.halign = cs.halign;
         }
-        const canvas = await html2canvas(page, { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false, width: W, height: H });
-        if (i > 0) pdf.addPage();
-        pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, pageW, pageH);
-      } finally {
-        page.remove();
+        if (typeof doUsuario === "function") doUsuario(data);
+      };
+      return o;
+    };
+    // Linhas de uma tabela de lançamentos agrupada por plano financeiro: primeiro a linha do plano
+    // (nome, quantidade e total), depois os lançamentos dele por data. Planos do maior para o menor valor.
+    const linhasPorPlano = (lista, nCols, linhaDe) => {
+      const grupos = new Map();
+      lista.forEach((r) => {
+        const chave = String(r.plano || "Sem plano financeiro").trim() || "Sem plano financeiro";
+        if (!grupos.has(chave)) grupos.set(chave, { nome: chave, total: 0, itens: [] });
+        const g = grupos.get(chave);
+        g.total += Number(r.valor) || 0;
+        g.itens.push(r);
+      });
+      const estiloPlano = { fontStyle: "bold", fillColor: T.VERDE_SUAVE, textColor: T.VERDE };
+      const out = [];
+      Array.from(grupos.values())
+        .sort((a, b) => Math.abs(b.total) - Math.abs(a.total) || a.nome.localeCompare(b.nome, "pt-BR"))
+        .forEach((g) => {
+          const qtdTxt = g.itens.length === 1 ? "1 lançamento" : g.itens.length + " lançamentos";
+          out.push([
+            { content: this.pdfTextoSeguro(g.nome) + "  ·  " + qtdTxt, colSpan: nCols - 1, styles: Object.assign({ halign: "left" }, estiloPlano) },
+            { content: brl(g.total), styles: Object.assign({ halign: "right" }, estiloPlano) }
+          ]);
+          g.itens
+            .slice()
+            .sort((a, b) => String(a.data || "").localeCompare(String(b.data || "")) || Math.abs(b.valor) - Math.abs(a.valor))
+            .forEach((r) => out.push(linhaDe(r)));
+        });
+      return out;
+    };
+
+    // Agrupa em dois níveis: primeiro o grupo (centro de custo nas receitas, grupo da DFC nas despesas),
+    // com total e quantidade; dentro dele os planos financeiros e, em cada plano, os lançamentos. Do maior para o menor.
+    const linhasPorGrupoEPlano = (lista, nCols, linhaDe, chaveDe, rotulo, semGrupo) => {
+      const centros = new Map();
+      lista.forEach((r) => {
+        const v = chaveDe(r);
+        const chave = String(v && v !== "-" ? v : semGrupo).trim() || semGrupo;
+        if (!centros.has(chave)) centros.set(chave, { nome: chave, total: 0, itens: [] });
+        const c = centros.get(chave);
+        c.total += Number(r.valor) || 0;
+        c.itens.push(r);
+      });
+      const estiloCentro = { fontStyle: "bold", fillColor: [214, 234, 223], textColor: T.VERDE, fontSize: 7.4 };
+      const out = [];
+      Array.from(centros.values())
+        .sort((a, b) => Math.abs(b.total) - Math.abs(a.total) || a.nome.localeCompare(b.nome, "pt-BR"))
+        .forEach((c) => {
+          const qtdTxt = c.itens.length === 1 ? "1 lançamento" : c.itens.length + " lançamentos";
+          out.push([
+            { content: rotulo + this.pdfTextoSeguro(c.nome) + "  ·  " + qtdTxt, colSpan: nCols - 1, styles: Object.assign({ halign: "left" }, estiloCentro) },
+            { content: brl(c.total), styles: Object.assign({ halign: "right" }, estiloCentro) }
+          ]);
+          linhasPorPlano(c.itens, nCols, linhaDe).forEach((ln) => {
+            if (Array.isArray(ln) && ln[0] && typeof ln[0] === "object" && ln[0].colSpan) {
+              ln[0] = Object.assign({}, ln[0], { content: "   " + ln[0].content });
+            }
+            out.push(ln);
+          });
+        });
+      return out;
+    };
+    const cx = d.caixa;
+    const cm = d.com;
+    const et = d.est.tot;
+    const ct = d.cart;
+
+    // ---- Página 1 (depois da capa): 02 Resumo do Período ----
+    const TIT_P1 = "Prestação de Contas · " + (d.empresaSemNum || d.parceiroCurto || d.empresa);
+    cab(TIT_P1);
+    let y1 = 28;
+    // 01 Identificação: vai para a capa (pdfDesenharCapa), primeira página do arquivo.
+
+    secao(2, "Resumo do Período", y1);
+    const yCards = y1 + 4.5;
+    const qtd = (n, um, varios) => `${(Number(n) || 0).toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
+    const ret = d.retencao ? d.retencao.total : 0;
+    // Saldo em conta (conta da parceria; sem ela, a posição dos bancos do centro de custo), saldo a distribuir e
+    // o valor de cada sócio: a mesma conta usada para gerar os títulos no Sienge.
+    const dist = this.distribuicaoApurada(d);
+    const saldoConta = dist.saldoConta;
+    const ehMista = dist.ehMista;
+    const saldoDist = dist.saldoDist;
+    const saldoDistSub = dist.saldoDistSub;
+    // Uma linha de indicadores que fecha a conta: saldo inicial + receita - despesas = saldo em conta
+    // - retenção = saldo a distribuir. Sem saldo da conta (ou parceria mista) mostra só o que existe.
+    const dataCurta = (iso) => (iso ? this.dataBr(iso) : "");
+    const itensRet = d.retencao && d.retencao.itens ? d.retencao.itens : [];
+    const kRet = {
+      tit: "Retenção de saldo",
+      val: d.retencao ? this.pdfMoeda(ret) : "-",
+      cor: d.retencao ? T.LARANJA : T.TXT,
+      sub: d.retencao ? "" : "Sem retenção neste mês",
+      det: itensRet.slice(0, 3).map((i) => ({ rot: i.titulo, val: brl(i.valor) }))
+    };
+    const kDist = { tit: "Saldo a distribuir", val: this.pdfMoeda(saldoDist), cor: saldoDist < -0.004 ? T.VERMELHO : T.VERDE, sub: saldoDistSub, destaque: true };
+    const kRec = { tit: "Receita do mês", val: this.pdfMoeda(cx.entrada), cor: T.VERDE2, sub: qtd(cx.nRec, "recebimento", "recebimentos") };
+    const kDesp = { tit: "Despesas do mês", val: this.pdfMoeda(cx.saida), cor: cx.saida > 0.004 ? T.VERMELHO : T.TXT, sub: qtd(cx.nDesp, "pagamento", "pagamentos") };
+    const saldoIni = cx.saldoCcAnterior;
+    let indicadores;
+    let ops;
+    let grupos;
+    if (!ehMista && saldoConta != null) {
+      const kSaldo = { tit: "Saldo em conta", val: this.pdfMoeda(saldoConta), cor: saldoConta < -0.004 ? T.VERMELHO : T.TXT, sub: "Conta da parceria em " + (dataCurta(cx.dataSaldoAtual) || "fim do período"), borda: T.VERDE };
+      if (saldoIni != null) {
+        const kIni = { tit: "Saldo inicial", val: this.pdfMoeda(saldoIni), cor: saldoIni < -0.004 ? T.VERMELHO : T.TXT, sub: "Conta da parceria em " + dataCurta(cx.dataSaldoAnterior) };
+        indicadores = [kIni, kRec, kDesp, kSaldo, kRet, kDist];
+        ops = ["+", "-", "=", "-", "="];
+        grupos = [{ rot: "Movimento da conta no mês", de: 0, ate: 3 }, { rot: "Apuração do saldo a distribuir", de: 4, ate: 5 }];
+      } else {
+        indicadores = [kRec, kDesp, kSaldo, kRet, kDist];
+        ops = ["", "", "-", "="];
+        grupos = [{ rot: "Movimento do mês", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 4 }];
+      }
+    } else {
+      indicadores = [kRec, kDesp, kRet, kDist];
+      ops = ["", "", "="];
+      grupos = [{ rot: "Movimento do mês", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 3 }];
+    }
+    const ch = this.pdfDesenharResumoLinha(doc, T, yCards, indicadores, ops, grupos);
+    let yAposResumo = yCards + ch + 4;
+
+    // Nota: como cada retenção foi calculada e, quando a conta não fecha, a diferença.
+    const notas = itensRet
+      .filter((i) => i.memoria && String(i.memoria).trim() && String(i.memoria).trim().toLowerCase() !== String(i.titulo || "").trim().toLowerCase())
+      .map((i) => `${i.titulo}: ${i.memoria}`);
+    if (!ehMista && saldoConta != null && saldoIni != null) {
+      const dif = Math.round((saldoIni + cx.entrada - cx.saida - saldoConta) * 100) / 100;
+      if (Math.abs(dif) >= 0.01) {
+        notas.push(`Diferença de ${this.pdfMoeda(Math.abs(dif))} entre o movimento do mês e o saldo da conta (transferências ou lançamentos fora dos centros de custo da parceria).`);
       }
     }
+    if (notas.length) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.4);
+      const linhasNota = notas.reduce((acc, n) => acc.concat(doc.splitTextToSize(this.pdfTextoSeguro(n), T.W - 2 * T.M - 8)), []).slice(0, 4);
+      const hN = 4 + linhasNota.length * 3.4;
+      doc.setFillColor(...T.CREME);
+      doc.setDrawColor(254, 215, 170);
+      doc.setLineWidth(0.25);
+      doc.roundedRect(T.M, yAposResumo, T.W - 2 * T.M, hN, 1.2, 1.2, "FD");
+      doc.setTextColor(...T.CINZA);
+      doc.text(linhasNota, T.M + 4, yAposResumo + 4.6);
+      yAposResumo += hN;
+      doc.setLineWidth(0.2);
+    }
+
+    // Valor a distribuir por sócio / parceiro: rosca com o total no meio e a legenda (sócio, %, valor) ao lado.
+    // Valor negativo ou sem total positivo não cabe numa rosca: volta para a tabela.
+    const distSocios = dist.socios;
+    if (distSocios.length) {
+      const totPct = distSocios.reduce((a2, r) => a2 + r.pct, 0);
+      const totVal = distSocios.reduce((a2, r) => a2 + r.valor, 0);
+      const cabeRosca = totVal > 0.004 && distSocios.every((r) => r.valor >= 0) && distSocios.length <= 10;
+      if (cabeRosca) {
+        const yS = yAposResumo + 9;
+        subtituloSecao("Valor a distribuir por sócio / parceiro", yS);
+        this.pdfDesenharSociosRosca(doc, T, yS + 4, distSocios, totVal, totPct, fmtPctCurto);
+      } else {
+        const yDist = espaco(yAposResumo, 9 + (distSocios.length + 2) * 5.6, TIT_P1);
+        subtituloSecao("Valor a distribuir por sócio / parceiro", yDist);
+        doc.autoTable(tabelaOpts(TIT_P1, {
+          startY: yDist + 2.5,
+          head: [["Sócio / parceiro", "Participação", "Valor a distribuir"]],
+          body: distSocios.map((r) => [r.nome, fmtPctCurto(r.pct) + "%", brlNeg(r.valor)]),
+          foot: [["Total", fmtPctCurto(totPct) + "%", brlNeg(totVal)]],
+          pageBreak: "avoid",
+          styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.2, textColor: T.TXT, halign: "right", valign: "middle" },
+          columnStyles: { 0: { halign: "left" }, 1: { cellWidth: 40 }, 2: { cellWidth: 60, fontStyle: "bold" } },
+          headStyles: { fillColor: T.VERDE, textColor: 255, fontStyle: "bold", halign: "right" },
+          didParseCell: (data) => {
+            if (data.column.index === 0 && data.section !== "body") data.cell.styles.halign = "left";
+            if (data.section === "body" && data.column.index === 2 && String(data.cell.raw || "").startsWith("(")) data.cell.styles.textColor = T.VERMELHO;
+          }
+        }));
+      }
+    }
+
+    // ---- Página 2: 03 Movimentação por centro de custo (e a distribuição da parceria mista, quando houver) ----
+    const TIT_P2 = "Demonstrativo de Resultados";
+    doc.addPage();
+    cab(TIT_P2);
+    let y2 = 28;
+    // 02/12/2026: 03 vira o DFC do mês na estrutura da visão DFC Padrão (grupos e contas), uma coluna por centro de
+    // custo e o total; fecha na faixa laranja "12 VARIACAO DE CAIXA" (= entradas - saídas). Substitui a tabela de
+    // movimentação por centro de custo e a composição das receitas por plano (antigo item 04).
+    secao(3, "Fluxo de caixa do mês (DFC)", y2);
+    const dfc = this.dfcPorCentro(cx.obras);
+    const nCc = cx.obras.length;
+    const valDfc = (v) => (Math.abs(v) < 0.005 ? "-" : brl(v));
+    const nomeCc = (o) => {
+      const partes = String(o.nome || o.id || "").split(/\s+-\s+/);
+      const cod = /^\d+$/.test(partes[0] || "") ? partes[0] : String(o.id || "");
+      const resto = partes.length > 1 ? partes[partes.length - 1] : String(o.nome || "");
+      return cod + "\n" + this.pdfTextoSeguro(resto);
+    };
+    const corpoDfc = dfc.linhas.map((l) => [this.pdfTextoSeguro(l.rot)].concat(l.vals.map(valDfc), [valDfc(l.vals.reduce((a, b) => a + b, 0))]));
+    const larCc = nCc ? Math.min(31, Math.max(20, (T.W - 2 * T.M - 95 - 31) / nCc)) : 31;
+    const colsDfc = { 0: { halign: "left" } };
+    for (let i = 1; i <= nCc; i++) colsDfc[i] = { cellWidth: larCc };
+    colsDfc[nCc + 1] = { cellWidth: 31, fontStyle: "bold" };
+    const fs = nCc > 6 ? 6.4 : 7.3;
+    doc.autoTable(tabelaOpts(TIT_P2, {
+      startY: y2 + 4.5,
+      head: [["Fluxo de caixa do mês · visão DFC Padrão"].concat(cx.obras.map(nomeCc), ["Total (R$)"])],
+      body: corpoDfc.length ? corpoDfc : [["Nenhum lançamento neste recorte."].concat(cx.obras.map(() => "-"), ["-"])],
+      foot: [["12 VARIACAO DE CAIXA"].concat(dfc.saldo.map(valDfc), [valDfc(dfc.saldo.reduce((a, b) => a + b, 0))])],
+      styles: { font: "helvetica", fontSize: fs, cellPadding: { top: 1.05, bottom: 1.05, left: 2, right: 2 }, textColor: T.TXT, halign: "right", valign: "middle" },
+      headStyles: { fillColor: T.VERDE, textColor: 255, fontStyle: "bold", halign: "right", valign: "bottom", fontSize: fs },
+      footStyles: { fillColor: T.LARANJA, textColor: 255, fontStyle: "bold", halign: "right", fontSize: fs + 0.6 },
+      alternateRowStyles: { fillColor: [255, 255, 255] },
+      columnStyles: colsDfc,
+      didParseCell: (data) => {
+        const ultima = data.column.index === nCc + 1;
+        if (data.column.index === 0) data.cell.styles.halign = "left";
+        if (data.section === "head" && data.column.index > 0) data.cell.styles.halign = "right";
+        if (data.section !== "body") return;
+        const l = dfc.linhas[data.row.index];
+        if (!l) return;
+        const txt = String(data.cell.raw || "");
+        const neg = txt.startsWith("-") && txt !== "-";
+        if (l.tipo === "bloco") {
+          data.cell.styles.fillColor = T.VERDE;
+          data.cell.styles.textColor = neg ? [254, 202, 202] : 255;
+          data.cell.styles.fontStyle = "bold";
+          data.cell.styles.cellPadding = { top: 1.6, bottom: 1.6, left: 2, right: 2 };
+        } else if (l.tipo === "grupo") {
+          data.cell.styles.fillColor = ultima ? [196, 225, 208] : [214, 234, 223];
+          data.cell.styles.textColor = neg ? T.VERMELHO : T.VERDE;
+          data.cell.styles.fontStyle = "bold";
+          if (data.column.index === 0) data.cell.styles.cellPadding = { top: 1.05, bottom: 1.05, left: 4, right: 2 };
+        } else {
+          if (ultima) data.cell.styles.fillColor = [236, 245, 240];
+          if (neg) data.cell.styles.textColor = T.VERMELHO;
+          if (data.column.index === 0) {
+            data.cell.styles.cellPadding = { top: 1.05, bottom: 1.05, left: 8, right: 2 };
+            data.cell.styles.textColor = T.TXT;
+          }
+        }
+      }
+    }));
+    y2 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y2 + 20;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.6);
+    doc.setTextColor(...T.CINZA);
+    if (y2 + 5 < T.H - 14) doc.text("Estrutura da visão DFC Padrão (Plano Financeiro e Visões): só aparecem os grupos com movimento no mês. Entradas positivas, saídas negativas.", T.M, y2 + 4);
+    y2 += 4;
+
+    if (d.mista && d.mista.linhas.length) {
+      y2 = espaco(y2, 34, TIT_P2);
+      subtituloSecao("Distribuição entre os parceiros e empreendedores (Parceria Mista)", y2);
+      const bodyMista = d.mista.linhas.map((row) => {
+        const s = row.socio;
+        const plano = [s.planoId, s.planoNome].filter(Boolean).join(" - ") || "-";
+        return [
+          s.name || "-",
+          `${fmtPctCurto(row.share)}% (efet. ${fmtPctCurto(row.efetivo)}%)`,
+          [s.ccTitulo || "-", plano].join(" · "),
+          brl(row.bruto),
+          brl(row.impostos),
+          brl(row.despesas),
+          brl(row.liquido)
+        ];
+      });
+      const totM = d.mista.linhas.reduce((a, r) => ({
+        b: a.b + (r.bruto || 0),
+        i: a.i + (r.impostos || 0),
+        d: a.d + (r.despesas || 0),
+        l: a.l + (r.liquido || 0)
+      }), { b: 0, i: 0, d: 0, l: 0 });
+      doc.autoTable(tabelaOpts(TIT_P2, {
+        startY: y2 + 2,
+        head: [["Empreendedor", "Participação", "Centro / Plano", "Cota apurada (R$)", "Impostos (R$)", "Despesas (R$)", "Saldo a distribuir (R$)"]],
+        body: bodyMista,
+        foot: [["Total", "-", "-", brl(totM.b), brl(totM.i), brl(totM.d), brl(totM.l)]],
+        columnStyles: { 0: { halign: "left", cellWidth: 62 }, 1: { halign: "left", cellWidth: 32 }, 2: { halign: "left", cellWidth: 59 }, 6: { fontStyle: "bold" } }
+      }));
+      y2 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y2 + 20;
+
+      // Faixa verde de destaque no padrão do modelo para o repasse / transferência
+      y2 = espaco(y2, 12, TIT_P2) - 2;
+      doc.setDrawColor(...T.VERDE2);
+      doc.setFillColor(...T.VERDE_SUAVE);
+      doc.roundedRect(T.M, y2, T.W - 2 * T.M, 10, 1.5, 1.5, "FD");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8);
+      doc.setTextColor(...T.VERDE);
+      doc.text("Base da distribuição: " + this.pdfMoeda(d.mista.base), T.M + 4, y2 + 6.3);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(...T.TXT);
+      const infoRep = `Data do repasse: ${d.dataRepasse ? this.dataBr(d.dataRepasse) : "-"}  ·  Transferência: ${d.mista.origem} -> ${d.mista.destino}`;
+      doc.text(this.pdfTextoAjustado(doc, infoRep, T.W - 2 * T.M - 76), T.W - T.M - 4, y2 + 6.3, { align: "right" });
+      y2 += 12;
+    }
+
+    // ---- Quadro 04 & Quadro 05: Receitas Recebidas e Despesas do Período ----
+    const TIT_P3 = "Receitas Recebidas e Despesas do Período";
+    // Continua na página do Demonstrativo de Resultados; só abre página nova se não couber.
+    let y3 = y2 + 11;
+    if (y3 + 30 > T.H - 14) {
+      doc.addPage();
+      cab(TIT_P3);
+      y3 = 28;
+    }
+    // A composição das receitas por plano agora está no DFC (item 03); aqui fica só o detalhamento.
+    secao(4, "Receitas no período", y3);
+    y3 += 1;
+
+    if (cx.receitasDet.length) {
+      const LIM_REC = 120;
+      const listaRec = cx.receitasDet.length > LIM_REC
+        ? cx.receitasDet.slice().sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)).slice(0, LIM_REC)
+        : cx.receitasDet;
+      y3 = espaco(y3, 28, TIT_P3);
+      subtituloSecao(
+        cx.receitasDet.length > LIM_REC
+          ? `Detalhamento de receita no período (${LIM_REC} maiores de ${cx.receitasDet.length})`
+          : "Detalhamento de receita no período",
+        y3
+      );
+      doc.autoTable(tabelaOpts(TIT_P3, {
+        startY: y3 + 2,
+        styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.15, textColor: T.TXT, halign: "right", valign: "middle" },
+        head: [["Data", "Cliente / Pagador", "Título", "Histórico / Documento", "Valor (R$)"]],
+        body: linhasPorGrupoEPlano(listaRec, 5, (r) => [
+          r.data ? this.dataBr(r.data) : "-",
+          this.pdfTextoSeguro(r.pessoa || "-"),
+          this.pdfTextoSeguro(r.titulo),
+          this.pdfTextoSeguro(r.historico),
+          brl(r.valor)
+        ], (r) => r.obraNome, "Centro de custo: ", "Sem centro de custo"),
+        foot: [[{ content: "Total do período", colSpan: 4, styles: { halign: "left" } }, brl(cx.entrada)]],
+        columnStyles: {
+          0: { halign: "center", cellWidth: 20 },
+          1: { halign: "left", cellWidth: 95 },
+          2: { halign: "left", cellWidth: 40 },
+          3: { halign: "left", cellWidth: 88 },
+          4: { cellWidth: 30 }
+        }
+      }));
+      y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y3 + 20;
+    }
+
+    y3 = espaco(y3, 30, TIT_P3);
+    secao(5, "Despesas do período", y3);
+    y3 += 8;
+    subtituloSecao("Composição das despesas por plano financeiro", y3);
+    const linhasPlano = cx.planos.slice().sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)).map((p) => [
+      (p.codigo && p.codigo !== "—" ? p.codigo + "  " : "") + p.nome,
+      String(p.qtd),
+      brl(p.valor),
+      pc(p.valor, cx.saida)
+    ]);
+    doc.autoTable(tabelaOpts(TIT_P3, {
+      startY: y3 + 2,
+      head: [["Plano financeiro", "Lançamentos", "Saída (R$)", "% das saídas"]],
+      body: linhasPlano.length ? linhasPlano : [["Nenhuma saída lançada neste recorte.", "0", "0,00", "-"]],
+      foot: [["Total das saídas", String(cx.nDesp), brl(cx.saida), cx.saida > 0 ? "100,0%" : "-"]],
+      columnStyles: { 0: { halign: "left", cellWidth: 155 }, 1: { cellWidth: 32 }, 2: { cellWidth: 50 }, 3: { cellWidth: 36 } }
+    }));
+    y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y3 + 20;
+
+    const LIM_DESP = 150;
+    const listaDesp = cx.despesasDet.length > LIM_DESP
+      ? cx.despesasDet.slice().sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)).slice(0, LIM_DESP)
+      : cx.despesasDet;
+    y3 = espaco(y3, 28, TIT_P3);
+    subtituloSecao(
+      cx.despesasDet.length > LIM_DESP
+        ? `Detalhamento de despesa no período (${LIM_DESP} maiores de ${cx.despesasDet.length})`
+        : "Detalhamento de despesa no período",
+      y3
+    );
+    doc.autoTable(tabelaOpts(TIT_P3, {
+      startY: y3 + 2,
+      styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.15, textColor: T.TXT, halign: "right", valign: "middle" },
+      head: [["Data", "Credor", "Documento", "Empreendimento", "Valor (R$)"]],
+      body: listaDesp.length
+        ? linhasPorGrupoEPlano(listaDesp, 5, (r) => [
+          r.data ? this.dataBr(r.data) : "-",
+          this.pdfTextoSeguro(r.pessoa || r.historico || "-"),
+          this.pdfTextoSeguro(r.documento),
+          this.pdfTextoSeguro(r.obraNome),
+          brl(r.valor)
+        ], (r) => r.grupoDfc, "", "Outras despesas")
+        : [["-", "Nenhuma saída lançada neste recorte.", "-", "-", "0,00"]],
+      foot: [[{ content: "Total das despesas", colSpan: 3, styles: { halign: "left" } }, cx.despesasDet.length > LIM_DESP ? `${LIM_DESP} maiores de ${cx.despesasDet.length}` : "", brl(cx.saida)]],
+      columnStyles: {
+        0: { halign: "center", cellWidth: 20 },
+        1: { halign: "left", cellWidth: 95 },
+        2: { halign: "left", cellWidth: 40 },
+        3: { halign: "left", cellWidth: 88 },
+        4: { cellWidth: 30 }
+      }
+    }));
+    y3 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y3 + 20;
+
+    // ---- Quadros 06, 07 e 08: Vendas, Distratos e Posição de Estoque ----
+    const TIT_P5 = "Vendas, Distratos e Posição de Estoque";
+    doc.addPage();
+    cab(TIT_P5);
+    let y5 = 25;
+    secao(6, "Vendas do período", y5);
+    const bodyVendas = cm.porObra.map((o) => [
+      o.nome,
+      String(o.vendas),
+      brl(o.vgv),
+      o.vendas ? brl(o.vgv / o.vendas) : "-",
+      String(o.distratos),
+      brl(o.vgvD),
+      brl(o.vgv - o.vgvD)
+    ]);
+    doc.autoTable(tabelaOpts(TIT_P5, {
+      startY: y5 + 3,
+      head: [["Empreendimento", "Vendas", "VGV vendas (R$)", "Ticket médio", "Distratos", "VGV distratos (R$)", "VGV líquido (R$)"]],
+      body: bodyVendas.length ? bodyVendas : [["Nenhuma venda ou distrato no período.", "0", "0,00", "-", "0", "0,00", "0,00"]],
+      foot: [["Total", String(cm.vendas.length), brl(cm.vgv), cm.vendas.length ? brl(cm.ticket) : "-", String(cm.distratos.length), brl(cm.vgvD), brl(cm.vgv - cm.vgvD)]],
+      columnStyles: { 0: { halign: "left", cellWidth: 85 }, 6: { fontStyle: "bold" } }
+    }));
+    y5 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y5 + 20;
+
+    if (cm.vendas.length) {
+      const listaV = cm.vendas.slice().sort((a, b) => String(a.data || "").localeCompare(String(b.data || "")));
+      y5 = espaco(y5, 28, TIT_P5);
+      subtituloSecao(`Contratos vendidos no período (${listaV.length})`, y5);
+      doc.autoTable(tabelaOpts(TIT_P5, {
+        startY: y5 + 2,
+        head: [["Data", "Cliente", "Unidade", "Parcelas", "Situação", "Valor de venda (R$)"]],
+        body: listaV.map((v) => [
+          v.data ? this.dataBr(v.data) : "-",
+          this.pdfTextoSeguro(v.cliente || "-"),
+          this.pdfTextoSeguro(v.unidadeNomes || "-"),
+          v.parcelas ? String(v.parcelas) : "-",
+          this.pdfTextoSeguro(v.situacao || "-"),
+          brl(v.valor)
+        ]),
+        foot: [[`Total (${listaV.length} contrato(s))`, "", "", "", "", brl(cm.vgv)]],
+        columnStyles: {
+          0: { halign: "center", cellWidth: 22 },
+          1: { halign: "left", cellWidth: 88 },
+          2: { halign: "left", cellWidth: 56 },
+          3: { cellWidth: 22 },
+          4: { halign: "left", cellWidth: 35 },
+          5: { cellWidth: 50, fontStyle: "bold" }
+        }
+      }));
+      y5 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y5 + 20;
+    }
+
+    if (cm.distratos.length) {
+      y5 = espaco(y5, 34, TIT_P5);
+      secao(7, "Distratos do período", y5);
+      y5 += 3;
+      const gi = cm.gruposInic;
+      const bwInic = (T.W - 2 * T.M - 6) / 2;
+      [
+        { tit: "Iniciativa do cliente · prefixo 1", qtd: gi["1"].qtd, vgv: gi["1"].vgv, cor: T.VERDE },
+        { tit: "Iniciativa da empresa · prefixo 2", qtd: gi["2"].qtd, vgv: gi["2"].vgv, cor: T.LARANJA }
+      ].forEach((b, idx) => {
+        const bx = T.M + idx * (bwInic + 6);
+        doc.setDrawColor(...T.BORDA);
+        doc.setFillColor(255, 255, 255);
+        doc.roundedRect(bx, y5, bwInic, 12, 1.5, 1.5, "FD");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7.5);
+        doc.setTextColor(...b.cor);
+        doc.text(b.tit, bx + 4, y5 + 4.8);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8.5);
+        doc.setTextColor(...T.TXT);
+        doc.text(`${b.qtd} distrato(s) · ${this.pdfMoeda(b.vgv)}`, bx + bwInic - 4, y5 + 9.2, { align: "right" });
+      });
+      y5 += 15;
+      const bodyMot = cm.motivos.map((m) => [this.pdfTextoSeguro(m.motivo), String(m.qtd), brl(m.vgv), pc(m.vgv, cm.vgvD)]);
+      doc.autoTable(tabelaOpts(TIT_P5, {
+        startY: y5,
+        head: [["Motivo de cancelamento", "Contratos", "VGV (R$)", "% VGV"]],
+        body: bodyMot,
+        columnStyles: { 0: { halign: "left", cellWidth: 165 } }
+      }));
+      y5 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y5 + 18;
+
+      y5 = espaco(y5, 26, TIT_P5);
+      subtituloSecao(`Contratos distratados no período (${cm.distratos.length})`, y5);
+      doc.autoTable(tabelaOpts(TIT_P5, {
+        startY: y5 + 2,
+        head: [["Cancelamento", "Cliente", "Unidade", "Valor contrato (R$)", "Motivo"]],
+        body: cm.distratos.map((v) => [
+          v.dataCancel ? this.dataBr(v.dataCancel) : (v.data ? this.dataBr(v.data) : "-"),
+          this.pdfTextoSeguro(v.cliente || "-"),
+          this.pdfTextoSeguro(v.unidadeNomes || "-"),
+          brl(v.valor),
+          this.pdfTextoSeguro(v.motivo || "Não informado")
+        ]),
+        foot: [[`Total (${cm.distratos.length})`, "", "", brl(cm.vgvD), ""]],
+        columnStyles: { 0: { halign: "center", cellWidth: 24 }, 1: { halign: "left", cellWidth: 74 }, 2: { halign: "left", cellWidth: 46 }, 3: { cellWidth: 38, fontStyle: "bold" }, 4: { halign: "left", cellWidth: 91 } }
+      }));
+      y5 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y5 + 20;
+    }
+
+    y5 = espaco(y5, 32, TIT_P5);
+    secao(8, "Posição de estoque e lotes", y5);
+    const mapaCt = {};
+    d.est.contratos.forEach((c) => { mapaCt[String(c.id || c.nome)] = c; mapaCt[String(c.nome)] = c; });
+    const bodyEst = d.est.obras.map((o) => {
+      const c = mapaCt[String(o.id)] || mapaCt[String(o.nome)] || { ativos: 0, quitados: 0 };
+      return [
+        o.nome,
+        String(o.total),
+        String(o.vendidos),
+        String(o.disponiveis),
+        String(o.reserva),
+        pc(o.vendidos, o.total),
+        String(c.ativos),
+        String(c.quitados)
+      ];
+    });
+    const totAtivos = d.est.contratos.reduce((s, c) => s + (Number(c.ativos) || 0), 0);
+    const totQuit = d.est.contratos.reduce((s, c) => s + (Number(c.quitados) || 0), 0);
+    doc.autoTable(tabelaOpts(TIT_P5, {
+      startY: y5 + 3,
+      head: [["Empreendimento", "Lotes", "Vendidos", "Disponíveis", "Reserva téc.", "% Vendido", "Ativos", "Quitados"]],
+      body: bodyEst.length ? bodyEst : [["Nenhuma unidade encontrada.", "0", "0", "0", "0", "-", "0", "0"]],
+      foot: [["Total", String(et.total), String(et.vendidos), String(et.disponiveis), String(et.reserva), pc(et.vendidos, et.total), String(totAtivos), String(totQuit)]],
+      columnStyles: { 0: { halign: "left", cellWidth: 95 } }
+    }));
+    y5 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y5 + 22;
+
+    if (d.est.unidades.length && d.est.unidades.length <= 120) {
+      y5 = espaco(y5, 28, TIT_P5);
+      subtituloSecao("Lotes não vendidos em estoque", y5);
+      doc.autoTable(tabelaOpts(TIT_P5, {
+        startY: y5 + 2,
+        styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.1, textColor: T.TXT, halign: "right", valign: "middle" },
+        head: [["Unidade", "Empreendimento", "Área (m2)", "Situação"]],
+        body: d.est.unidades.map((u) => [
+          this.pdfTextoSeguro(u.nome),
+          this.pdfTextoSeguro(u.obraNome),
+          u.area > 0 ? u.area.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "-",
+          this.pdfTextoSeguro(u.sit)
+        ]),
+        columnStyles: { 0: { halign: "left", cellWidth: 55 }, 1: { halign: "left", cellWidth: 115 }, 2: { cellWidth: 43 }, 3: { halign: "left", cellWidth: 60 } }
+      }));
+      y5 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y5 + 20;
+    }
+
+    // ---- Quadro 09 & Quadro 10: Carteira de Recebíveis e Inadimplência ----
+    const TIT_P4 = "Carteira de Recebíveis e Inadimplência";
+    doc.addPage();
+    cab(TIT_P4);
+    let y4 = 25;
+    secao(9, "Carteira de recebíveis", y4);
+    let yRes = y4 + 9;
+    const co = d.cartObras.obras || [];
+    subtituloSecao("Resumo da carteira por empreendimento", yRes);
+    const sumCo = co.reduce((a, o) => ({
+      ct: a.ct + o.contratos,
+      at: a.at + o.ativos,
+      rec: a.rec + o.recebidoMes,
+      ab: a.ab + o.aberto,
+      ve: a.ve + o.vencido
+    }), { ct: 0, at: 0, rec: 0, ab: 0, ve: 0 });
+    const bodyCo = co.map((o) => [
+      o.nome,
+      String(o.contratos),
+      String(o.ativos),
+      brl(o.recebidoMes),
+      brl(o.aberto),
+      brl(o.vencido),
+      o.aberto > 0.5 ? pc(o.vencido, o.aberto) : "0,0%"
+    ]);
+    doc.autoTable(tabelaOpts(TIT_P4, {
+      startY: yRes + 2,
+      head: [["Empreendimento", "Contratos", "Ativos", "Recebido mês (R$)", "Em aberto (R$)", "Vencido (R$)", "Inadimplência"]],
+      body: bodyCo.length ? bodyCo : [["Nenhum título na carteira.", "0", "0", "0,00", "0,00", "0,00", "-"]],
+      foot: [["Total", String(sumCo.ct), String(sumCo.at), brl(sumCo.rec), brl(sumCo.ab), brl(sumCo.ve), sumCo.ab > 0.5 ? pc(sumCo.ve, sumCo.ab) : "0,0%"]],
+      columnStyles: { 0: { halign: "left", cellWidth: 92 } }
+    }));
+    yRes = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yRes + 20;
+
+    // Cor fixa de cada empreendimento nos gráficos da carteira e da inadimplência
+    const corObra = this.pdfCoresObras(T, ct.obras);
+    // 12 meses + cabeçalho + total, inteiros na mesma página (senão começava numa página e seguia na outra)
+    const altMeses = 19 + (ct.meses.length + 2) * 6.2;
+    const y4Top = espaco(yRes, Math.max(altMeses, 85), TIT_P4) + 3;
+    const colEsqW = 112;
+    const colDirX = T.M + colEsqW + 6;
+    const colDirW = T.W - T.M - colDirX;
+
+    subtituloSecao("Recebimentos previstos", y4Top);
+    // títulos menores de cada tabela, um espaço abaixo do título "Recebimentos previstos"
+    const yTabs = y4Top + 7.5;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...T.VERDE);
+    doc.text("Próximos 12 meses", T.M, yTabs);
+    // Mês, total a receber (da parceria, quando houver) e o valor de cada sócio pelo seu % de participação.
+    const valorMes = (m) => Number(ct.parceria ? m.parceiro : m.empresa) || 0;
+    const sociosMes = (d.sociosInfo || []).filter((sc) => (Number(sc.pct) || 0) > 0);
+    // Cabeçalho do sócio: só o primeiro nome (SOMA, TADEU, OCA…) e o % de participação.
+    const cabSocio = (sc) => {
+      const primeiro = this.pdfTextoSeguro(String(sc.nome || "-").trim()).split(/\s+/)[0] || "-";
+      // padrão: nome em cima e % embaixo, centralizado
+      return { content: primeiro + "\n" + (Number(sc.pct) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%", styles: { halign: "center" } };
+    };
+    const colMesW = 30;
+    const colValW = sociosMes.length ? (colEsqW - colMesW) / (sociosMes.length + 1) : colEsqW - colMesW;
+    const headMes = [["Mês", "Total (R$)"].concat(sociosMes.map((sc) => cabSocio(sc, colValW)))];
+    const bodyMes = ct.meses.map((m) => [m.nome, brl(valorMes(m))].concat(sociosMes.map((sc) => brl((valorMes(m) * (Number(sc.pct) || 0)) / 100))));
+    const sumMes12 = ct.meses.reduce((acc, m) => acc + valorMes(m), 0);
+    const footMes = [["Total 12 meses", brl(sumMes12)].concat(sociosMes.map((sc) => brl(ct.meses.reduce((acc, m) => acc + (valorMes(m) * (Number(sc.pct) || 0)) / 100, 0))))];
+    const colsMes = { 0: { halign: "left", cellWidth: colMesW } };
+    for (let i = 1; i <= sociosMes.length + 1; i++) colsMes[i] = { cellWidth: colValW };
+    colsMes[1].fontStyle = "bold";
+    doc.autoTable(tabelaOpts(TIT_P4, {
+      startY: yTabs + 2,
+      tableWidth: colEsqW,
+      margin: { top: 24.5, left: T.M, right: T.W - T.M - colEsqW, bottom: 13 },
+      styles: { font: "helvetica", fontSize: 7.2, cellPadding: 1.25, textColor: T.TXT, halign: "right", valign: "middle" },
+      head: headMes,
+      body: bodyMes,
+      foot: footMes,
+      columnStyles: colsMes
+    }));
+    const yEsq = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y4Top + 40;
+
+    let yDir = yTabs;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...T.VERDE);
+    doc.text("Até a última parcela", colDirX, yDir);
+    const colObraW = 46;
+    const colUltW = 19;
+    const colUltValW = (colDirW - colObraW - colUltW) / (sociosMes.length + 1);
+    const pctSoc = (v, sc) => ((Number(v) || 0) * (Number(sc.pct) || 0)) / 100;
+    const bodyUlt = ct.obras.map((o) => [this.pdfNomeCurtoObra(o.nome), o.ultima ? this.dataBr(o.ultima) : "-", brl(o.ateUltima)]
+      .concat(sociosMes.map((sc) => brl(pctSoc(o.ateUltima, sc)))));
+    const totUlt = ct.obras.reduce((s, o) => s + (Number(o.ateUltima) || 0), 0);
+    const colsUlt = { 0: { halign: "left", cellWidth: colObraW }, 1: { halign: "center", cellWidth: colUltW } };
+    for (let i = 2; i <= sociosMes.length + 2; i++) colsUlt[i] = { cellWidth: colUltValW };
+    colsUlt[2].fontStyle = "bold";
+    doc.autoTable(tabelaOpts(TIT_P4, {
+      startY: yDir + 2,
+      tableWidth: colDirW,
+      margin: { top: 24.5, left: colDirX, right: T.M, bottom: 13 },
+      styles: { font: "helvetica", fontSize: 7.2, cellPadding: 1.25, textColor: T.TXT, halign: "right", valign: "middle" },
+      head: [["Empreendimento", "Última", "Total (R$)"].concat(sociosMes.map((sc) => cabSocio(sc, colUltValW)))],
+      body: bodyUlt.length ? bodyUlt : [["Sem parcelas futuras.", "-", "0,00"].concat(sociosMes.map(() => "0,00"))],
+      foot: [["Total", "-", brl(totUlt)].concat(sociosMes.map((sc) => brl(pctSoc(totUlt, sc))))],
+      columnStyles: colsUlt
+    }));
+    yDir = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yDir + 24;
+    if (ct.porAno && ct.porAno.length) {
+      const yG = yDir + 5;
+      // o gráfico termina junto com a tabela dos 12 meses (sem sobrar espaço em branco embaixo dela)
+      const hG = Math.min(T.H - 14 - yG, Math.max(40, yEsq - yG));
+      if (hG >= 40) yDir = this.pdfDesenharCarteiraTempo(doc, T, colDirX, yG, colDirW, hG, ct.porAno, ct.obras);
+    }
+
+    let yCart = Math.max(yEsq, yDir);
+
+    const listaCtCart = d.cartObras.lista || [];
+    if (listaCtCart.length && listaCtCart.length <= 80) {
+      yCart = espaco(yCart, 28, TIT_P4);
+      subtituloSecao(`Relação de contratos da carteira (${listaCtCart.length})`, yCart);
+      const ordCt = listaCtCart.slice().sort((a, b) => String(a.unidade || "").localeCompare(String(b.unidade || ""), "pt-BR", { numeric: true }));
+      doc.autoTable(tabelaOpts(TIT_P4, {
+        startY: yCart + 2,
+        styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.1, textColor: T.TXT, halign: "right", valign: "middle" },
+        head: [["Unidade", "Cliente", "Título", "Recebido mês (R$)", "Em aberto (R$)", "Vencido (R$)", "Situação"]],
+        body: ordCt.map((b) => {
+          const sit = b.status !== "Ativo" ? "Quitado" : ((Number(b.vencido) || 0) > 0.009 ? "Inadimplente" : "Adimplente");
+          return [
+            this.pdfTextoSeguro(b.unidade || "-"),
+            this.pdfTextoSeguro((b.cliente && (b.cliente.name || b.cliente.id)) || "-"),
+            this.pdfTextoSeguro(String(b.id || "-")),
+            brl(b.recebidoMes),
+            brl((Number(b.aVencer) || 0) + (Number(b.vencido) || 0)),
+            brl(b.vencido),
+            sit
+          ];
+        }),
+        columnStyles: {
+          0: { halign: "left", cellWidth: 34 },
+          1: { halign: "left", cellWidth: 78 },
+          2: { halign: "left", cellWidth: 25 },
+          6: { halign: "left", cellWidth: 30 }
+        }
+      }));
+      yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
+    }
+
+    const hInad = 50;
+    yCart = espaco(yCart, hInad + 8, TIT_P4);
+    secao(10, "Inadimplência", yCart);
+    const yInad = yCart + 5;
+    const wVenc = 104;
+    const itensVenc = ct.obras.filter((o) => o.vencido > 0.009)
+      .map((o) => ({ rot: this.pdfTextoSeguro(this.pdfNomeCurtoObra(o.nome)), v: o.vencido, cor: corObra(o) }));
+    this.pdfCartaoRosca(doc, T, T.M, yInad, wVenc, hInad, "Total em atraso · vencido", itensVenc,
+      this.pdfValorCurto(ct.atraso), ct.empresa > 0.5 ? pc(ct.atraso, ct.empresa) + " da carteira" : "vencido", (v) => this.pdfValorCurto(v));
+    this.pdfCartaoBarrasFaixa(doc, T, T.M + wVenc + 6, yInad, T.W - 2 * T.M - wVenc - 6, hInad, "Classificação do atraso", ct.aging, ct.obras, corObra);
+    yCart = yInad + hInad;
+
+
+    // Rodapé institucional em todas as páginas
+    const totalPaginas = doc.getNumberOfPages();
+    for (let p = 1; p <= totalPaginas; p++) {
+      doc.setPage(p);
+      doc.setDrawColor(...T.BORDA);
+      doc.line(T.M, T.H - 9, T.W - T.M, T.H - 9);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      doc.setTextColor(...T.CINZA);
+      doc.text("Documento confidencial · uso exclusivo dos parceiros do empreendimento · Fonte: Integra (Sienge).", T.M, T.H - 5);
+      doc.text(`Emitido em ${d.hojeBr}  |  Página ${p} de ${totalPaginas}`, T.W - T.M, T.H - 5, { align: "right" });
+    }
+
+    // Capa (01 Identificação) em retrato, desenhada por último e movida para a primeira página:
+    // assim o rodapé e a numeração acima ficam só nas páginas do relatório.
+    await this.pdfDesenharCapa(doc, T, d, fmtPctCurto);
+
+    const slug = String(d.empresaSemNum || d.parceiroCurto || this.companyId || "parceria")
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
+    const nomePdf = `prestacao-contas-${slug || "empresa"}-${d.per.start.slice(0, 7)}.pdf`;
+    if (opcoes && opcoes.retornar) return { bytes: doc.output("arraybuffer"), nome: nomePdf };
+    doc.save(nomePdf);
+  },
+
+  /* ---------- Títulos de distribuição no Sienge ----------
+     Um título a pagar por sócio/parceiro com o valor a distribuir (o mesmo do PDF), vencimento na data do
+     repasse e os dados da Parametrização da Parceria (credor, CC do título, plano financeiro, tipo de documento
+     e conta bancária). O que já foi criado fica registrado no banco do Integra (configuracoes,
+     "prestacao_titulos/<parceria>/<AAAA-MM>") para não criar de novo, e também é conferido no Sienge. */
+  TITULO_DEPARTAMENTO: 31, // Tesouraria (o mesmo do Mútuo)
+  PERM_TITULOS: "sub_fin_cp_prestacao_titulos_editar",
+
+  podeGerarTitulos() {
+    return typeof window.hasCrmPerm === "function" && window.hasCrmPerm(this.PERM_TITULOS) === true;
+  },
+
+  /** Saldo a distribuir e o valor de cada sócio/parceiro (mesma conta do PDF). */
+  distribuicaoApurada(d) {
+    const cx = d.caixa;
+    const ret = d.retencao ? d.retencao.total : 0;
+    const saldoConta = d.retencao && d.retencao.saldoConta != null ? d.retencao.saldoConta : cx.saldoCcAtual;
+    const ehMista = !!(d.mista && d.mista.linhas.length);
+    let saldoDist;
+    let saldoDistSub;
+    if (ehMista) {
+      saldoDist = d.mista.linhas.reduce((a, r) => a + (Number(r.liquido) || 0), 0);
+      saldoDistSub = "Aos empreendedores" + (d.dataRepasse ? " · repasse " + this.dataBr(d.dataRepasse) : "");
+    } else if (saldoConta != null) {
+      saldoDist = saldoConta - ret;
+      saldoDistSub = d.retencao ? "Saldo em conta - retenção" : "Saldo em conta";
+    } else {
+      saldoDist = cx.saldo - ret;
+      saldoDistSub = d.retencao ? "Resultado do mês - retenção" : "Resultado do mês";
+    }
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+    let socios = [];
+    if (ehMista) {
+      socios = d.mista.linhas.map((r) => ({
+        socio: r.socio || {},
+        nome: (r.socio && r.socio.name) || "-",
+        pct: Number(r.share) || 0,
+        valor: r2(r.liquido)
+      }));
+    } else {
+      const part = this.activePartnership();
+      const brutos = (part && Array.isArray(part.socios) ? part.socios : []).filter((s) => s && (s.name || s.id));
+      socios = d.sociosInfo.map((sc, i) => ({
+        socio: brutos[i] || {},
+        nome: sc.nome,
+        pct: sc.pct,
+        valor: r2((saldoDist * (Number(sc.pct) || 0)) / 100)
+      }));
+    }
+    return { saldoConta, ehMista, saldoDist, saldoDistSub, socios };
+  },
+
+  chaveRegistroTitulos() {
+    const pad = (n) => String(n).padStart(2, "0");
+    return "prestacao_titulos/" + String(this.partnershipId || "") + "/" + this.year + "-" + pad(this.month);
+  },
+
+  async lerRegistroTitulos() {
+    const DN = window.DadosNucleo;
+    if (!DN || typeof DN.lerConfiguracao !== "function" || !this.partnershipId) return {};
+    let v = await DN.lerConfiguracao(this.chaveRegistroTitulos());
+    if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+    return v && typeof v === "object" ? v : {};
+  },
+
+  /** Funde "parte" no registro do mês desta parceria, sem perder o que outra pessoa gravou. */
+  async gravarRegistroTitulos(parte) {
+    const DN = window.DadosNucleo;
+    if (!DN || typeof DN.trocarConfiguracao !== "function") throw new Error("O banco do Integra não está disponível.");
+    return DN.trocarConfiguracao(this.chaveRegistroTitulos(), (atual) => {
+      let o = atual;
+      if (typeof o === "string") { try { o = JSON.parse(o); } catch (e) { o = null; } }
+      o = o && typeof o === "object" ? o : {};
+      const titulos = Object.assign({}, o.titulos || {}, (parte && parte.titulos) || {});
+      return Object.assign({}, o, parte || {}, { titulos });
+    });
+  },
+
+  // ---------- Sienge (mesmo caminho da tela Mútuo) ----------
+  siengeBase() {
+    const base = (window.SIENGE_CONFIG && window.SIENGE_CONFIG.baseUrl) || "/api/sienge-proxy";
+    return String(base).replace(/\/$/, "");
+  },
+  siengeAuth() {
+    const c = window.SIENGE_CONFIG;
+    if (!c || !c.user) return "";
+    return "Basic " + btoa(c.user + ":" + c.pass);
+  },
+  async siengeReq(path, options) {
+    const opts = Object.assign({}, options || {});
+    opts.headers = Object.assign({ Authorization: this.siengeAuth(), Accept: "application/json" }, opts.headers || {});
+    const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+    let ultimo = null;
+    for (let t = 0; t < 3; t++) {
+      const res = await fetch(this.siengeBase() + path, opts);
+      const text = await res.text();
+      let body = null;
+      try { body = text ? JSON.parse(text) : null; } catch (e) { body = text; }
+      if (res.ok) return { res, body, status: res.status };
+      if (res.status === 404) return { res, body: null, status: 404 };
+      const msg = (body && (body.clientMessage || body.message || body.developerMessage)) || (typeof body === "string" && body) || ("Sienge " + res.status);
+      ultimo = new Error(msg);
+      ultimo.status = res.status;
+      // POST só repete quando o Sienge nem recebeu (limite de uso); nos demais erros, para para não duplicar.
+      if (res.status !== 429 && (String(opts.method || "GET").toUpperCase() !== "GET" || res.status < 500)) break;
+      await espera([2000, 5000, 10000][t]);
+    }
+    throw ultimo;
+  },
+  listaSienge(body) {
+    return (body && (body.results || body.data)) || (Array.isArray(body) ? body : []);
+  },
+
+  /** Número do documento do título: mês/ano da competência (ex.: 11/2026). */
+  numeroDocTitulo() {
+    return String(this.month).padStart(2, "0") + "/" + this.year;
+  },
+
+  async tituloDistribuicaoNoSienge(credorId, docNumber) {
     const per = this.periodBounds();
-    pdf.save("prestacao-contas-" + String(this.companyId || "empresa") + "-" + per.start.slice(0, 7) + ".pdf");
+    const hoje = typeof window.localDateStr === "function" ? window.localDateStr(new Date()) : new Date().toISOString().slice(0, 10);
+    const faixas = [[hoje, hoje], [per.start, per.end]];
+    for (const f of faixas) {
+      const r = await this.siengeReq("/bills?startDate=" + f[0] + "&endDate=" + f[1] + "&debtorId=" + encodeURIComponent(this.companyId)
+        + "&creditorId=" + encodeURIComponent(credorId) + "&limit=200");
+      const achado = this.listaSienge(r.body).find((b) => String(b.documentNumber || "").trim().toUpperCase() === String(docNumber).toUpperCase());
+      if (achado) return achado;
+    }
+    return null;
+  },
+
+  /** Linhas da conferência: o que vai virar título e o que falta em cada sócio. */
+  async montarTitulos() {
+    const d = this.pdfColetarDados();
+    const dist = this.distribuicaoApurada(d);
+    const reg = await this.lerRegistroTitulos();
+    const feitos = reg.titulos || {};
+    const PP = window.ParametrizacaoParceiroApp;
+    const hoje = typeof window.localDateStr === "function" ? window.localDateStr(new Date()) : new Date().toISOString().slice(0, 10);
+    const venc = d.dataRepasse || "";
+    const itens = dist.socios.map((x) => {
+      const s = x.socio || {};
+      const chave = String(s.id || x.nome || "");
+      const planos = (PP && typeof PP.normalizarPlanos === "function" ? PP.normalizarPlanos(s) : (s.planos || [])).filter((pl) => pl && pl.id);
+      const somaPct = planos.reduce((a, pl) => a + (Number(pl.pct) || 0), 0);
+      const rateio = planos.length === 1
+        ? [{ id: planos[0].id, nome: planos[0].nome, pct: 100 }]
+        : planos.map((pl) => ({ id: pl.id, nome: pl.nome, pct: Number(pl.pct) || 0 }));
+      const falta = [];
+      if (!s.id) falta.push("credor no Sienge");
+      if (!(x.valor > 0.004)) falta.push("valor a distribuir maior que zero");
+      if (!String(s.ccTitulo || "").trim()) falta.push("CC do título");
+      if (!planos.length) falta.push("plano financeiro");
+      else if (planos.length > 1 && Math.abs(somaPct - 100) > 0.01) falta.push("percentuais dos planos somando 100%");
+      if (!String(s.docTipo || "").trim()) falta.push("tipo de documento");
+      if (!venc) falta.push("data do repasse");
+      else if (venc < hoje) falta.push("data do repasse a partir de hoje");
+      const feito = feitos[chave] && feitos[chave].billId ? feitos[chave] : null;
+      return {
+        chave,
+        nome: x.nome,
+        pct: x.pct,
+        valor: x.valor,
+        credorId: String(s.id || ""),
+        cc: String(s.ccTitulo || ""),
+        ccNome: String(s.ccTituloNome || ""),
+        rateio,
+        docTipo: String(s.docTipo || ""),
+        banco: s.bankInfo || null,
+        feito,
+        falta,
+        pronto: !feito && !falta.length
+      };
+    });
+    // Título registrado que foi excluído no Sienge: libera para gerar de novo.
+    for (const it of itens) {
+      if (!it.feito) continue;
+      try {
+        const r = await this.siengeReq("/bills/" + encodeURIComponent(it.feito.billId));
+        if (r.status === 404) {
+          it.excluidoNoSienge = it.feito.billId;
+          it.feito = null;
+          it.pronto = !it.falta.length;
+        }
+      } catch (e) {
+        // Sem permissão ou Sienge fora: fica como "Já criado"; dá para liberar à mão no botão da linha.
+        console.warn("[Prestação de Contas] Conferência do título " + it.feito.billId + " no Sienge:", e);
+      }
+    }
+    return { d, dist, itens, venc, docNumber: this.numeroDocTitulo(), registro: reg };
+  },
+
+  /** Tira do registro do Integra o título de um sócio (quando ele foi excluído no Sienge), para gerar de novo. */
+  async liberarTitulo(i) {
+    const st = this.titulosEstado;
+    const it = st && st.itens && st.itens[i];
+    if (!it || !it.feito || st.executando || !this.podeGerarTitulos()) return;
+    if (!confirm("O título " + it.feito.billId + " de " + it.nome + " está registrado como criado.\n\n"
+      + "Só libere se ele foi EXCLUÍDO no Sienge; senão o sócio fica com dois títulos.\n\nLiberar para gerar de novo?")) return;
+    const DN = window.DadosNucleo;
+    try {
+      await DN.trocarConfiguracao(this.chaveRegistroTitulos(), (atual) => {
+        let o = atual;
+        if (typeof o === "string") { try { o = JSON.parse(o); } catch (e) { o = null; } }
+        o = o && typeof o === "object" ? o : {};
+        const titulos = Object.assign({}, o.titulos || {});
+        const antigo = titulos[it.chave];
+        delete titulos[it.chave];
+        const liberados = (Array.isArray(o.liberados) ? o.liberados : []).concat(antigo ? [Object.assign({}, antigo, {
+          chave: it.chave,
+          liberadoEm: new Date().toISOString(),
+          liberadoPor: window.currentUserEmail || (window.crmUsuarioAtual && window.crmUsuarioAtual.email) || ""
+        })] : []);
+        return Object.assign({}, o, { titulos, liberados });
+      });
+    } catch (e) {
+      if (window.showToast) window.showToast("Não consegui liberar: " + ((e && e.message) || e), "error");
+      return;
+    }
+    it.excluidoNoSienge = it.feito.billId;
+    it.feito = null;
+    it.pronto = !it.falta.length;
+    this.desenharTitulos();
+  },
+
+  async abrirTitulos() {
+    if (!this.podeGerarTitulos()) {
+      if (window.showToast) window.showToast("Seu perfil não tem permissão para gerar títulos (Prestação de contas → Gerar títulos de distribuição).", "warning");
+      return;
+    }
+    if (this.loading) return;
+    if (!this.partnershipId) {
+      if (window.showToast) window.showToast("Selecione a parceria.", "warning");
+      return;
+    }
+    if (!this.conferencias || !(this.movements || []).length) {
+      if (window.showToast) window.showToast("Clique em Carregar antes de gerar os títulos.", "warning");
+      return;
+    }
+    this.titulosEstado = { carregando: true, itens: [], erro: "", executando: false, log: [] };
+    this.desenharTitulos();
+    try {
+      const m = await this.montarTitulos();
+      this.titulosEstado = Object.assign(this.titulosEstado, m, { carregando: false });
+    } catch (e) {
+      this.titulosEstado.carregando = false;
+      this.titulosEstado.erro = (e && e.message) || String(e);
+    }
+    this.desenharTitulos();
+  },
+
+  fecharTitulos() {
+    if (this.titulosEstado && this.titulosEstado.executando) return;
+    const el = document.getElementById("pcx-titulos-modal");
+    if (el) el.remove();
+    this.titulosEstado = null;
+  },
+
+  desenharTitulos() {
+    const st = this.titulosEstado;
+    if (!st) return;
+    let el = document.getElementById("pcx-titulos-modal");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "pcx-titulos-modal";
+      el.className = "modal-overlay active";
+      document.body.appendChild(el);
+    }
+    const contaTxt = (b) => {
+      if (!b) return "Padrão do credor no Sienge";
+      const forma = String(b.paymentForm || "").toUpperCase();
+      if (forma.indexOf("PIX") >= 0) return "PIX do credor";
+      return [b.bank ? "Banco " + b.bank : "", b.agency ? "Ag. " + b.agency : "", b.accountNumber ? "C/C " + b.accountNumber + (b.checkDigit ? "-" + b.checkDigit : "") : ""].filter(Boolean).join(" · ") || "Padrão do credor no Sienge";
+    };
+    const pct = (v) => (Number(v) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 }) + "%";
+    const situacao = (it, i) => {
+      if (it.resultado) return it.resultado.ok
+        ? `<span class="pcx-tit-ok">Criado: título ${this.esc(it.resultado.billId)}</span>${it.resultado.avisos && it.resultado.avisos.length ? `<br><small>${this.esc(it.resultado.avisos.join(" "))}</small>` : ""}`
+        : `<span class="pcx-tit-erro">Erro: ${this.esc(it.resultado.erro)}</span>`;
+      if (it.feito) return `<span class="pcx-tit-ok">Já criado: título ${this.esc(it.feito.billId)}</span>
+        ${st.executando ? "" : `<br><button type="button" class="pcx-tit-liberar" onclick="PrestacaoContasApp.liberarTitulo(${i})" title="Use só se o título foi excluído no Sienge">Excluído no Sienge? Liberar</button>`}`;
+      const exc = it.excluidoNoSienge ? `<br><small>O título ${this.esc(it.excluidoNoSienge)} foi excluído no Sienge.</small>` : "";
+      if (it.falta.length) return `<span class="pcx-tit-erro">Falta: ${this.esc(it.falta.join(", "))}</span>${exc}`;
+      return `<span class="pcx-tit-pronto">Pronto para criar</span>${exc}`;
+    };
+    const prontos = (st.itens || []).filter((it) => it.pronto && !it.resultado);
+    const total = prontos.reduce((a, it) => a + it.valor, 0);
+    let corpo;
+    if (st.carregando) corpo = `<p class="pcx-ajuda">Conferindo os dados dos sócios…</p>`;
+    else if (st.erro) corpo = `<div class="pcx-alert"><div>${this.esc(st.erro)}</div></div>`;
+    else if (!(st.itens || []).length) corpo = `<p class="pcx-ajuda">Esta parceria não tem sócios/parceiros com percentual cadastrado na Parametrização.</p>`;
+    else {
+      corpo = `
+        <p class="pcx-ajuda">Um título a pagar por sócio, com o valor a distribuir do PDF. Empresa pagadora: <strong>${this.esc(st.d.empresaSemNum || "")}</strong> ·
+          Documento nº <strong>${this.esc(st.docNumber)}</strong> · Vencimento <strong>${st.venc ? this.dataBr(st.venc) : "—"}</strong> ·
+          Saldo a distribuir <strong>${this.fmt(st.dist.saldoDist)}</strong>.</p>
+        <div class="cc-scroll pcx-tit-scroll"><table class="cc-table pcx-table">
+          <colgroup><col><col style="width:70px"><col style="width:120px"><col style="width:150px"><col style="width:170px"><col style="width:60px"><col style="width:170px"><col style="width:200px"></colgroup>
+          <thead><tr><th>Sócio / parceiro</th><th class="is-right">%</th><th class="is-right">Valor</th><th>CC do título</th><th>Plano financeiro</th><th>Doc.</th><th>Conta</th><th>Situação</th></tr></thead>
+          <tbody>${st.itens.map((it, i) => `<tr>
+            <td title="${this.esc(it.nome)}">${this.esc(it.nome)}</td>
+            <td class="is-right">${pct(it.pct)}</td>
+            <td class="is-right pcx-valor">${this.fmt(it.valor)}</td>
+            <td title="${this.esc(it.ccNome)}">${this.esc(it.cc || "—")}</td>
+            <td title="${this.esc(it.rateio.map((r) => r.id + " " + r.nome + " (" + r.pct + "%)").join(" · "))}">${this.esc(it.rateio.map((r) => r.id + (it.rateio.length > 1 ? " (" + r.pct + "%)" : "")).join(" · ") || "—")}</td>
+            <td>${this.esc(it.docTipo || "—")}</td>
+            <td title="${this.esc(contaTxt(it.banco))}">${this.esc(contaTxt(it.banco))}</td>
+            <td class="pcx-tit-sit">${situacao(it, i)}</td>
+          </tr>`).join("")}</tbody>
+        </table></div>
+        ${st.itens.some((it) => it.falta.length) ? `<p class="pcx-ajuda">O que falta se completa em <strong>Prestação de contas → Configurações</strong> (Parametrização da Parceria) ou no campo Data do repasse.</p>` : ""}
+        ${st.log.length ? `<div class="pcx-tit-log">${st.log.map((l) => `<div>${this.esc(l)}</div>`).join("")}</div>` : ""}`;
+    }
+    el.innerHTML = `
+      <div class="modal-box pcx-tit-box" role="dialog" aria-modal="true" aria-labelledby="pcx-tit-titulo">
+        <div class="modal-header">
+          <h3 id="pcx-tit-titulo">Títulos de distribuição no Sienge · ${this.esc((st.d && st.d.per && st.d.per.label) || "")}</h3>
+          <button type="button" class="modal-close" onclick="PrestacaoContasApp.fecharTitulos()" ${st.executando ? "disabled" : ""} aria-label="Fechar"><i data-lucide="x"></i></button>
+        </div>
+        ${corpo}
+        <div class="pcx-tit-acoes">
+          <button type="button" class="btn btn-cancel" onclick="PrestacaoContasApp.fecharTitulos()" ${st.executando ? "disabled" : ""}>Fechar</button>
+          <button type="button" class="btn btn-primary" onclick="PrestacaoContasApp.executarTitulos()" ${st.executando || st.carregando || !prontos.length ? "disabled" : ""}>
+            ${st.executando ? "Criando títulos…" : `Criar ${prontos.length} título(s) no Sienge${prontos.length ? " · " + this.fmt(total) : ""}`}
+          </button>
+        </div>
+      </div>`;
+    if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
+  },
+
+  async executarTitulos() {
+    const st = this.titulosEstado;
+    if (!st || st.executando || !this.podeGerarTitulos()) return;
+    const alvos = st.itens.filter((it) => it.pronto && !it.resultado);
+    if (!alvos.length) return;
+    const lista = alvos.map((it) => "• " + it.nome + ": " + this.fmt(it.valor)).join("\n");
+    if (!confirm("Vai CRIAR " + alvos.length + " título(s) a pagar no Sienge (dados reais), com vencimento em "
+      + this.dataBr(st.venc) + " e documento nº " + st.docNumber + ":\n\n" + lista + "\n\nConfirma?")) return;
+    st.executando = true;
+    st.log = ["Gerando o PDF da prestação para anexar…"];
+    this.desenharTitulos();
+    let pdf = null;
+    try {
+      pdf = await this.baixarPdf({ retornar: true });
+    } catch (e) {
+      st.log.push("PDF não gerado (" + ((e && e.message) || e) + "); os títulos seguem sem anexo.");
+    }
+    try {
+      await this.gravarRegistroTitulos({ dataRepasse: st.venc, docNumber: st.docNumber });
+    } catch (e) {
+      st.log.push("Atenção: não consegui gravar a data do repasse no banco do Integra (" + ((e && e.message) || e) + ").");
+    }
+    for (const it of alvos) {
+      st.log.push("Criando o título de " + it.nome + "…");
+      this.desenharTitulos();
+      try {
+        it.resultado = await this.criarTituloDistribuicao(it, st, pdf);
+      } catch (e) {
+        it.resultado = { ok: false, erro: (e && e.message) || String(e) };
+      }
+      if (it.resultado.ok) {
+        try {
+          const quem = (window.currentUserEmail || (window.crmUsuarioAtual && window.crmUsuarioAtual.email) || "");
+          await this.gravarRegistroTitulos({ titulos: { [it.chave]: { billId: String(it.resultado.billId), valor: it.valor, credorId: it.credorId, nome: it.nome, docNumber: st.docNumber, vencimento: st.venc, criadoEm: new Date().toISOString(), criadoPor: quem } } });
+        } catch (e) {
+          it.resultado.avisos = (it.resultado.avisos || []).concat("Não registrei no Integra (" + ((e && e.message) || e) + "); o Sienge ainda impede duplicar pelo número do documento.");
+        }
+      }
+      this.desenharTitulos();
+    }
+    st.executando = false;
+    const ok = alvos.filter((it) => it.resultado && it.resultado.ok).length;
+    st.log.push(ok + " de " + alvos.length + " título(s) criado(s).");
+    this.desenharTitulos();
+    if (window.showToast) window.showToast(ok + " de " + alvos.length + " título(s) criado(s) no Sienge.", ok === alvos.length ? "success" : "warning");
+  },
+
+  async criarTituloDistribuicao(it, st, pdf) {
+    // Cada etapa diz o que o Sienge recusou (busca ou criação), com o código do erro.
+    const etapa = (nome, e) => {
+      const err = new Error(nome + " (Sienge " + ((e && e.status) || "?") + "): " + ((e && e.message) || e));
+      err.status = e && e.status;
+      return err;
+    };
+    let existente = null;
+    try {
+      existente = await this.tituloDistribuicaoNoSienge(it.credorId, st.docNumber);
+    } catch (e) {
+      // Sem permissão para consultar: segue para a criação (o registro do Integra já evita duplicar).
+      if (!(e && e.status === 403)) throw etapa("Consulta de títulos existentes", e);
+      console.warn("[Prestação de Contas] Consulta de títulos negada pelo Sienge:", e);
+    }
+    if (existente) return { ok: true, billId: String(existente.id), avisos: ["Já existia no Sienge com o documento " + st.docNumber + "; não criei outro."] };
+    const hoje = typeof window.localDateStr === "function" ? window.localDateStr(new Date()) : new Date().toISOString().slice(0, 10);
+    const notas = "Distribuição · " + (st.d.parceiro || st.d.empresaSemNum || "") + " · competência " + st.d.per.label
+      + " · " + (Number(it.pct) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 }) + "% de " + this.fmt(st.dist.saldoDist)
+      + " · gerado pela Prestação de Contas do Integra";
+    const payload = {
+      debtorId: Number(this.companyId),
+      creditorId: Number(it.credorId),
+      documentIdentificationId: it.docTipo,
+      documentNumber: st.docNumber,
+      issueDate: hoje,
+      installmentsNumber: 1,
+      indexId: 0,
+      baseDate: hoje,
+      dueDate: st.venc,
+      billDate: hoje,
+      totalInvoiceAmount: it.valor,
+      notes: notas.slice(0, 500),
+      discount: 0,
+      budgetCategories: it.rateio.map((r) => ({ costCenterId: Number(it.cc), paymentCategoriesId: r.id, percentage: r.pct })),
+      departmentsCost: [{ departmentId: this.TITULO_DEPARTAMENTO, percentage: 100 }],
+      buildingsCost: [],
+      taxes: [],
+      units: []
+    };
+    let criado;
+    try {
+      criado = await this.siengeReq("/bills", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    } catch (e) {
+      throw etapa("Criação do título", e);
+    }
+    let billId = criado.body && (criado.body.id || criado.body.billId);
+    if (!billId) {
+      const loc = criado.res.headers.get("Location") || criado.res.headers.get("location") || "";
+      const ult = loc.split("/").filter(Boolean).pop();
+      if (ult && /^\d+$/.test(ult)) billId = ult;
+    }
+    if (!billId) {
+      const achado = await this.tituloDistribuicaoNoSienge(it.credorId, st.docNumber);
+      if (achado) billId = achado.id;
+    }
+    if (!billId) throw new Error("O Sienge aceitou, mas não devolveu o número do título. Confira no Sienge antes de tentar de novo.");
+    billId = String(billId);
+    const avisos = [];
+    if (pdf && pdf.bytes) {
+      try { await this.anexarPdfTitulo(billId, pdf); avisos.push("PDF anexado."); } catch (e) { avisos.push("PDF não anexado (" + e.message + ")."); }
+    }
+    try { avisos.push(await this.formaPagamentoTitulo(billId, it)); } catch (e) { avisos.push("Forma de pagamento não vinculada (" + e.message + ")."); }
+    return { ok: true, billId, avisos };
+  },
+
+  async anexarPdfTitulo(billId, pdf) {
+    const form = new FormData();
+    form.append("file", new Blob([pdf.bytes], { type: "application/pdf" }), pdf.nome);
+    const res = await fetch(this.siengeBase() + "/bills/" + encodeURIComponent(billId) + "/attachments?description=" + encodeURIComponent(pdf.nome), {
+      method: "POST",
+      headers: { Authorization: this.siengeAuth() },
+      body: form
+    });
+    if (!res.ok) {
+      let t = "";
+      try { t = await res.text(); } catch (e) {}
+      throw new Error(res.status + " " + t.slice(0, 160));
+    }
+  },
+
+  /** Forma de pagamento da parcela: a conta escolhida na parametrização (ou a padrão do credor no Sienge). */
+  async formaPagamentoTitulo(billId, it) {
+    let bank = it.banco;
+    if (!bank) {
+      const r = await this.siengeReq("/creditors/" + encodeURIComponent(it.credorId) + "/bank-informations?limit=100&offset=0");
+      const lista = this.listaSienge(r.body);
+      if (!lista.length) return "Credor sem dados bancários no Sienge: forma de pagamento não vinculada.";
+      bank = lista.find((b) => String(b.defaultFlag || "").trim().toUpperCase() === "S") || lista[0];
+    }
+    const espera = (ms) => new Promise((res) => setTimeout(res, ms));
+    let parcelas = [];
+    for (let t = 1; t <= 6 && !parcelas.length; t++) {
+      try {
+        const p = await this.siengeReq("/bills/" + encodeURIComponent(billId) + "/installments");
+        parcelas = this.listaSienge(p.body);
+      } catch (e) {}
+      if (!parcelas.length && t < 6) await espera(1500 * t);
+    }
+    const parcela = parcelas.length ? (parcelas[0].installmentNumber || parcelas[0].id || 1) : 1;
+    const headers = { "Content-Type": "application/json" };
+    const forma = String(bank.paymentForm || "").trim().toUpperCase();
+    if (forma.indexOf("PIX") >= 0) {
+      await this.siengeReq("/bills/" + encodeURIComponent(billId) + "/installments/" + encodeURIComponent(parcela) + "/payment-information/pix", {
+        method: "PATCH", headers,
+        body: JSON.stringify({ paymentTypeId: 17, isUsingCreditorData: "S", notes: "Pagamento via PIX (chave do credor)" })
+      });
+      return "Forma de pagamento: PIX.";
+    }
+    const ag = String(bank.agency || "").trim();
+    const [agNum, agDig] = ag.indexOf("-") >= 0 ? ag.split("-", 2) : [ag, ""];
+    const banco = String(bank.bank || "").trim();
+    const conta = String(bank.accountNumber || "").trim();
+    const digito = String(bank.checkDigit || "").trim();
+    const tipoConta = String(bank.accountType || "C").trim().toUpperCase().slice(0, 1);
+    const tipoPg = banco === "341" ? 3 : 5;
+    await this.siengeReq("/bills/" + encodeURIComponent(billId) + "/installments/" + encodeURIComponent(parcela) + "/payment-information/bank-transfer", {
+      method: "PATCH", headers,
+      body: JSON.stringify({
+        paymentTypeId: tipoPg,
+        beneficiaryAccountType: tipoConta === "P" ? "P" : "C",
+        beneficiaryBankCode: banco,
+        beneficiaryBankBranchNumber: agNum,
+        beneficiaryBankBranchDigit: agDig || "",
+        beneficiaryAccountNumber: conta,
+        beneficiaryAccountDigit: digito,
+        beneficiaryName: it.nome,
+        notes: "Banco: " + banco + "\nAgência: " + ag + "\nConta: " + conta + (digito ? "-" + digito : "") + "\nFavorecido: " + it.nome
+      })
+    });
+    return tipoPg === 3 ? "Forma de pagamento: depósito Itaú." : "Forma de pagamento: TED.";
   },
 
   async exportar() {
-    if (this.loading) return;
+    if (this.loading || this._gerandoPdf) return;
     if (!this.costCenterIds.length) {
       if (window.showToast) window.showToast("Selecione ao menos um centro de custo.", "warning");
       return;
@@ -3956,16 +6673,32 @@ const PrestacaoContasApp = {
       if (window.showToast) window.showToast("Selecione uma empresa.", "warning");
       return;
     }
-    const d = this.dash;
-    const chave = this.chaveDash();
-    const pronto = this.movements.length && d && d.chave === chave && d.vendas && d.estoque && d.carteira && !d.loading;
-    if (!pronto) await this.load();
-    if (this.loading) return;
+    const btn = document.getElementById("pcx-pdf-btn");
+    const rotBtn = btn ? btn.innerHTML : "";
+    this._gerandoPdf = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Gerando PDF…";
+    }
     try {
+      const d = this.dash;
+      const chave = this.chaveDash();
+      const pronto = d && d.chave === chave && d.vendas && d.estoque && d.carteira && !d.loading && (this.movements.length || this.conferencias);
+      if (!pronto) await this.load();
+      if (this.loading) return;
       await this.baixarPdf();
-      if (window.showToast) window.showToast("Prestação gerada em PDF.", "success");
+      if (window.showToast) window.showToast("Relatório executivo gerado em PDF.", "success");
     } catch (e) {
-      if (window.showToast) window.showToast((e && e.message) || "Não consegui gerar a prestação.", "error");
+      console.error("[Prestação de Contas] PDF:", e);
+      if (window.showToast) window.showToast((e && e.message) || "Não consegui gerar o relatório em PDF.", "error");
+    } finally {
+      this._gerandoPdf = false;
+      const btnNow = document.getElementById("pcx-pdf-btn");
+      if (btnNow) {
+        btnNow.disabled = !!this.loading;
+        btnNow.innerHTML = rotBtn || '<i data-lucide="download" style="width:14px;height:14px;"></i> PDF';
+      }
+      if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
     }
   },
 
@@ -3996,12 +6729,72 @@ const PrestacaoContasApp = {
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   },
 
+  empresaObjeto() {
+    const id = String(this.companyId || "");
+    if (!id) return null;
+    const app = window.AppState;
+    const fontes = [
+      (app && app.companies) || [],
+      (app && app.cachedCompanies) || [],
+      typeof this.empresasPermitidas === "function" ? this.empresasPermitidas() : []
+    ];
+    let melhor = null;
+    for (const lista of fontes) {
+      const c = (lista || []).find((x) => String(x && x.id) === id);
+      if (!c) continue;
+      const raw = String(c.name || c.tradeName || "").trim();
+      const temCnpj = !!(c.cnpj || c.cpfCnpj || c.document);
+      if (!melhor) melhor = c;
+      if (raw && raw !== "Empresa " + id && (temCnpj || !(melhor.cnpj || melhor.cpfCnpj))) {
+        melhor = c;
+        if (temCnpj) return melhor;
+      }
+    }
+    return melhor;
+  },
+
+  formatarCnpj(doc) {
+    const raw = String(doc || "").trim();
+    if (!raw) return "";
+    if (typeof window.formatCpfCnpj === "function") return window.formatCpfCnpj(raw);
+    const d = raw.replace(/\D/g, "");
+    if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+    if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
+    return raw;
+  },
+
+  empresaCnpj() {
+    const c = this.empresaObjeto();
+    return c ? this.formatarCnpj(c.cnpj || c.cpfCnpj || c.document || "") : "";
+  },
+
+  nomeEmpresaCatalogo() {
+    const id = String(this.companyId || "");
+    if (!id) return "";
+    const c = this.empresaObjeto();
+    const raw = c ? String(c.name || c.tradeName || "").trim() : "";
+    if (raw && raw !== "Empresa " + id) return raw;
+    const part = typeof this.parceriaRelatorio === "function" ? this.parceriaRelatorio() : null;
+    if (part && (!part.companyId || String(part.companyId) === id || this.empresaDaParceria(part) === id)) {
+      const pNome = String(part.companyName || "").trim();
+      if (pNome) return pNome;
+    }
+    return "";
+  },
+
+  nomeEmpresaSemNumero() {
+    const raw = this.nomeEmpresaCatalogo();
+    const semNum = raw.replace(/^\d+\s*[-–]\s*/, "").trim();
+    if (semNum) return semNum;
+    const part = typeof this.parceriaRelatorio === "function" ? this.parceriaRelatorio() : null;
+    return (part && String(part.partnerName || "").trim()) || "Empresa";
+  },
+
   rotuloEmpresa() {
     const id = String(this.companyId || "");
-    const lista = (window.AppState && AppState.cachedCompanies) || [];
-    const c = lista.find((x) => String(x.id) === id);
-    const nome = c ? String(c.name || c.tradeName || "").trim() : "";
-    return nome ? id + " - " + nome : (id || "Empresa");
+    const raw = this.nomeEmpresaCatalogo();
+    const semNum = raw.replace(/^\d+\s*[-–]\s*/, "").trim();
+    return semNum ? (id ? id + " - " + semNum : semNum) : (id || "Empresa");
   },
 
   abrirFolha(wb, nome, colunas) {

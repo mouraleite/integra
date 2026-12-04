@@ -293,9 +293,11 @@ const FinanciamentoApp = {
     const concluidos = concluidosRows.map((row) => row.proc);
     const processos = abertos.concat(concluidos);
     const etapas = this.folhasEtapa(this.catalogoEtapas());
-    const etapasComContagem = etapas.map((etapa) => {
+    const etapasComContagem = etapas.map((etapa, idx) => {
       const itens = abertosRows.filter(({ proc }) => String(proc.currentStageId || "") === String(etapa.id));
       return {
+        // 03/12/2026: número da etapa no fluxo (1, 2, 3...), para o painel mostrar "5 - Aguardar análise".
+        numero: String(etapa.prefix || idx + 1).replace(/\.$/, ""),
         id: String(etapa.id),
         nome: etapa.label || etapa.nome || String(etapa.id),
         nomeCurto: this.nomeCurtoEtapaDash(etapa.label || etapa.nome || String(etapa.id)),
@@ -373,7 +375,8 @@ const FinanciamentoApp = {
       const percentual = totalAbertos ? Math.round(qtd / totalAbertos * 1000) / 10 : 0;
       const largura = Math.max(qtd ? 8 : 0, Math.round((qtd / maxQtd) * 100));
       const enc = encodeURIComponent(id);
-      const rotulo = opt.usarCurto ? (item.nomeCurto || this.nomeCurtoEtapaDash(item.nome)) : item.nome;
+      const rotuloBase = opt.usarCurto ? (item.nomeCurto || this.nomeCurtoEtapaDash(item.nome)) : item.nome;
+      const rotulo = opt.numerar && item.numero ? item.numero + " - " + rotuloBase : rotuloBase;
       const meta = opt.mostrarPercentual
         ? (`${qtd} · ${percentual.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`)
         : String(qtd);
@@ -423,16 +426,28 @@ const FinanciamentoApp = {
     }
     const titulo = grupo ? (grupo.nomeCurto || grupo.nome) : detalhe.id;
     const itens = (grupo && grupo.itens) || [];
-    const linhas = itens.length ? itens.map(({ key, proc }) => {
+    // 02/12/2026: lista clicável na tabela padrão do Integra (antes eram cartões).
+    const linhasTab = itens.map(({ key, proc }) => {
       const obra = this.obraDoProc(proc);
       const unidade = this.formatUnidade(proc.unit || proc.unitName || "—");
       const safeKey = String(key).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-      return `<button type="button" class="fin-dash-cliente" onclick="FinanciamentoApp.abrirAberto('${safeKey}')">
-        <strong title="${this.esc(proc.customerName || "")}">${this.esc(proc.customerName || proc.customerId || "—")}</strong>
-        <span>${this.esc(obra.empreendimento)} · ${this.esc(unidade)}</span>
-        <span>Contrato ${this.esc(proc.contractNumber || proc.contractId || "—")} · Título ${this.esc(proc.titulo || "—")} · ${this.esc(this.etapaLabel(proc))}</span>
-      </button>`;
-    }).join("") : `<p class="fin-dash-vazio">Nenhum cliente neste ${rotuloTipo}.</p>`;
+      const etapa = this.etapaLabel(proc);
+      return `<tr style="cursor:pointer" title="Abrir o financiamento" tabindex="0"
+          onclick="FinanciamentoApp.abrirAberto('${safeKey}')" onkeydown="if(event.key==='Enter'){FinanciamentoApp.abrirAberto('${safeKey}')}">
+        <td class="cc-nome" title="${this.esc(proc.customerName || "")}"><strong>${this.esc(proc.customerName || proc.customerId || "—")}</strong></td>
+        <td title="${this.esc(obra.empreendimento)}">${this.esc(obra.empreendimento)}</td>
+        <td>${this.esc(unidade)}</td>
+        <td>${this.esc(proc.contractNumber || proc.contractId || "—")}</td>
+        <td class="is-center">${this.esc(proc.titulo || "—")}</td>
+        <td title="${this.esc(etapa)}">${this.esc(etapa)}</td>
+      </tr>`;
+    }).join("");
+    const linhas = itens.length ? `<div class="cc-scroll">
+        <table class="cc-table">
+          <colgroup><col style="width:24%"><col style="width:22%"><col style="width:10%"><col style="width:13%"><col style="width:8%"><col></colgroup>
+          <thead><tr><th>Cliente</th><th>Empreendimento</th><th>Unidade</th><th>Contrato</th><th class="is-center">Título</th><th>Etapa</th></tr></thead>
+          <tbody>${linhasTab}</tbody>
+        </table></div>` : `<p class="fin-dash-vazio">Nenhum cliente neste ${rotuloTipo}.</p>`;
     return `<section class="fin-dash-detalhe" aria-label="Clientes do ${rotuloTipo} selecionado">
       <div class="fin-dash-detalhe-topo">
         <div>
@@ -441,7 +456,7 @@ const FinanciamentoApp = {
         </div>
         <button type="button" class="btn btn-outline btn-sm" onclick="FinanciamentoApp.fecharDetalheDashboard()">Fechar</button>
       </div>
-      <div class="fin-dash-clientes">${linhas}</div>
+      <div>${linhas}</div>
     </section>`;
   },
 
@@ -458,8 +473,23 @@ const FinanciamentoApp = {
       : (dados.etapas || []).filter((item) => (item.quantidade || 0) > 0);
     const estagios = this.barraDashboardHtml(etapasVisiveis, "etapa", totalAbertos, {
       usarCurto: true,
-      marcarMaior: true
+      marcarMaior: true,
+      numerar: true
     });
+    // 03/12/2026: linha com uma bolinha por etapa do fluxo (todas, inclusive sem contratos) e a quantidade em cada uma.
+    const etapasFluxo = (dados.etapas || []).filter((e) => e.numero);
+    const detalheAtual = FinanciamentoState.dashboardDetalhe;
+    const trilhaEtapas = etapasFluxo.length ? `<div class="fin-dash-trilha" role="list" aria-label="Contratos por etapa">
+        ${etapasFluxo.map((e) => {
+          const q = e.quantidade || 0;
+          const ativo = detalheAtual && detalheAtual.tipo === "etapa" && String(detalheAtual.id) === String(e.id);
+          return `<button type="button" role="listitem" class="fin-dash-ponto${q ? " tem" : ""}${ativo ? " is-aberto" : ""}"
+            title="${this.esc(e.numero + " - " + (e.nomeCurto || e.nome))}: ${q} contrato${q === 1 ? "" : "s"}"
+            ${q ? `onclick="FinanciamentoApp.abrirDetalheDashboard('etapa','${encodeURIComponent(String(e.id))}')"` : "disabled"}>
+            <span class="fin-dash-ponto-bola">${q}</span><small>${this.esc(e.numero)}</small></button>`;
+        }).join("")}
+      </div>
+      <p class="fin-dash-trilha-leg">${etapasFluxo.length} etapas no fluxo · número da etapa embaixo, contratos dentro da bolinha</p>` : "";
     const cidades = this.barraDashboardHtml(dados.porCidade, "cidade", totalAbertos, {
       mostrarPercentual: true
     });
@@ -515,6 +545,7 @@ const FinanciamentoApp = {
               <h3>Por etapa</h3>
               <button type="button" class="fin-dash-link" onclick="FinanciamentoApp.setPainel('esteira')">Ver todos os contratos →</button>
             </div>
+            ${trilhaEtapas}
             <div class="fin-dash-barras fin-dash-barras-etapa">${estagios || '<p class="fin-dash-vazio">Nenhuma etapa com contratos no período.</p>'}</div>
             <label class="fin-dash-toggle">
               <input type="checkbox" ${mostrarVazias ? "checked" : ""} onchange="FinanciamentoApp.alternarEtapasVaziasDashboard(this.checked)">
@@ -574,6 +605,16 @@ const FinanciamentoApp = {
         #financiamento-root .fin-dash-barras-cidade .fin-dash-barra-item:hover { border-color:#fdba74; background:#fff7ed; }
         #financiamento-root .fin-dash-barras-cidade .fin-dash-barra-item.is-aberto { border-color:#fb923c; background:#ffedd5; box-shadow:inset 3px 0 0 #ea580c; }
         #financiamento-root .fin-dash-barras-cidade .fin-dash-barra i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--fin-dash-laranja),var(--fin-dash-laranja-2)); }
+        #financiamento-root .fin-dash-trilha { position:relative; display:flex; justify-content:space-between; gap:4px; margin:2px 0 6px; padding:0 2px; }
+        #financiamento-root .fin-dash-trilha::before { content:""; position:absolute; left:16px; right:16px; top:15px; height:3px; border-radius:2px; background:#e2e8f0; }
+        #financiamento-root .fin-dash-ponto { position:relative; z-index:1; display:flex; flex-direction:column; align-items:center; gap:4px; border:0; background:none; padding:0; cursor:pointer; font:inherit; min-width:28px; }
+        #financiamento-root .fin-dash-ponto:disabled { cursor:default; }
+        #financiamento-root .fin-dash-ponto-bola { width:32px; height:32px; border-radius:50%; display:grid; place-items:center; background:#fff; border:2px solid #cbd5e1; color:#94a3b8; font-size:0.8rem; font-weight:800; box-sizing:border-box; transition:transform .12s; }
+        #financiamento-root .fin-dash-ponto.tem .fin-dash-ponto-bola { background:#105436; border-color:#105436; color:#fff; }
+        #financiamento-root .fin-dash-ponto.tem:hover .fin-dash-ponto-bola { transform:scale(1.1); }
+        #financiamento-root .fin-dash-ponto.is-aberto .fin-dash-ponto-bola { background:#f37021; border-color:#f37021; }
+        #financiamento-root .fin-dash-ponto small { color:#64748b; font-size:0.68rem; font-weight:800; }
+        #financiamento-root .fin-dash-trilha-leg { margin:0 0 12px; color:#94a3b8; font-size:0.7rem; }
         #financiamento-root .fin-dash-toggle { display:inline-flex; align-items:center; gap:8px; margin-top:14px; color:#64748b; font-size:0.76rem; cursor:pointer; user-select:none; }
         #financiamento-root .fin-dash-toggle input { accent-color:var(--fin-dash-verde); }
         #financiamento-root .fin-dash-aviso { margin:12px 0 0; padding:10px 12px; border:1px solid #fde68a; border-radius:10px; background:#fffbeb; color:#92400e; font-size:0.74rem; line-height:1.4; }
@@ -745,6 +786,27 @@ const FinanciamentoApp = {
         </div>
       </div>
 
+      <!-- 03/12/2026: o resultado da busca vem logo abaixo dos campos; a lista de financiamentos em aberto fica depois. -->
+      <div class="crm-card" id="fin-results-card" style="display:none;margin-bottom:24px;">
+        <div class="crm-card-header" style="background-color:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;margin-bottom:0;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <h3 style="margin:0;font-size:1.1rem;color:var(--color-primary);">Contratos do cliente</h3>
+          <span id="fin-results-cliente" style="font-size:0.85rem;color:#105436;font-weight:800;"></span>
+        </div>
+        <div class="crm-card-content" style="padding:0;">
+          <div class="cc-scroll" style="max-height:480px;border:0;border-radius:0 0 8px 8px;">
+            <table class="cc-table is-confortavel fin-results-table">
+              <colgroup><col style="width:14%"><col style="width:80px"><col><col style="width:110px"><col style="width:110px"><col style="width:120px"><col style="width:200px"></colgroup>
+              <thead>
+                <tr><th>Contrato</th><th class="is-center">Título</th><th>Empreendimento</th><th>Unidade</th><th class="is-center">Data venda</th><th class="is-center">Status</th><th class="is-center">Ações</th></tr>
+              </thead>
+              <tbody id="fin-results-tbody">
+                <tr><td colspan="7" style="text-align:center;padding:28px;color:#94a3b8;">Faça uma busca para encontrar clientes.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div class="crm-card" id="fin-abertos-card" style="margin-bottom:24px;">
         <div class="crm-card-header" style="background-color:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;margin-bottom:0;display:flex;justify-content:space-between;align-items:center;">
           <h3 style="margin:0;font-size:1.1rem;color:var(--color-primary);">Financiamentos em aberto</h3>
@@ -758,32 +820,6 @@ const FinanciamentoApp = {
                 <tr><th>Cliente</th><th>Contrato</th><th class="is-center">Título</th><th>Unidade</th><th>Etapa</th><th class="is-center">Atualizado</th></tr>
               </thead>
               <tbody id="fin-abertos-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <div class="crm-card" id="fin-results-card" style="display:none;">
-        <div class="crm-card-header" style="background-color:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;margin-bottom:20px;">
-          <h3 style="margin:0;font-size:1.1rem;color:var(--color-primary);">Contratos do cliente</h3>
-        </div>
-        <div class="crm-card-content" style="padding:0;">
-          <div style="overflow:auto;max-height:480px;border-bottom-left-radius:8px;border-bottom-right-radius:8px;">
-            <table class="crm-table" style="width:100%;border-collapse:separate;border-spacing:0;">
-              <thead style="position:sticky;top:0;background:#f3f4f6;z-index:10;">
-                <tr>
-                  <th style="text-align:left;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Contrato</th>
-                  <th style="text-align:left;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Título</th>
-                  <th style="text-align:left;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Empreendimento</th>
-                  <th style="text-align:left;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Unidade</th>
-                  <th style="text-align:left;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Data Venda</th>
-                  <th style="text-align:center;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Status</th>
-                  <th style="text-align:center;padding:10px;font-size:0.6rem;color:#64748b;text-transform:uppercase;">Ações</th>
-                </tr>
-              </thead>
-              <tbody id="fin-results-tbody">
-                <tr><td colspan="7" style="text-align:center;padding:28px;color:#94a3b8;">Faça uma busca para encontrar clientes.</td></tr>
-              </tbody>
             </table>
           </div>
         </div>
@@ -1027,7 +1063,24 @@ const FinanciamentoApp = {
     return match ? String(match.id) : null;
   },
 
-  customerCardHtml(c) {
+  /** CPF/CNPJ, primeiro telefone e e-mail do cliente, já formatados (cabeçalho do processo). */
+  contatoCliente(c) {
+    c = c || {};
+    const doc = c.cpfCnpj || c.cpf || c.cnpj || "";
+    const docLabel = String(doc).replace(/\D/g, "").length > 11 ? "CNPJ" : "CPF";
+    const fmtDoc = typeof formatCpfCnpj === "function" ? formatCpfCnpj(doc) : doc;
+    let phone = "";
+    const p = (c.phones || [])[0];
+    if (p) {
+      const d = (String(p.areaCode || "") + String(p.number || p.phoneNumber || "")).replace(/\D/g, "");
+      phone = d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : (d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d);
+    }
+    return { doc: fmtDoc ? docLabel + " " + fmtDoc : "", phone: phone, email: c.email || "" };
+  },
+
+  customerCardHtml(c, opcoes) {
+    const semNome = !!(opcoes && opcoes.semNome);
+    const semContato = !!(opcoes && opcoes.semContato);
     const doc = c.cpfCnpj || c.cpf || c.cnpj || "";
     const docLabel = String(doc).replace(/\D/g, "").length > 11 ? "CNPJ" : "CPF";
     let age = "Não informado";
@@ -1059,12 +1112,12 @@ const FinanciamentoApp = {
     const fmtDoc = typeof formatCpfCnpj === "function" ? formatCpfCnpj(doc) : doc;
     return `
       <div class="cessao-customer-grid">
-        <div class="cessao-customer-field cessao-customer-field--wide"><span class="cessao-lbl">Nome</span><span class="cessao-val">${this.esc(c.name || "—")}</span></div>
-        <div class="cessao-customer-field"><span class="cessao-lbl">${docLabel}</span><span class="cessao-val">${this.esc(fmtDoc || "—")}</span></div>
+        ${semNome ? "" : `<div class="cessao-customer-field cessao-customer-field--wide"><span class="cessao-lbl">Nome</span><span class="cessao-val">${this.esc(c.name || "—")}</span></div>`}
+        ${semContato ? "" : `<div class="cessao-customer-field"><span class="cessao-lbl">${docLabel}</span><span class="cessao-val">${this.esc(fmtDoc || "—")}</span></div>`}
         <div class="cessao-customer-field"><span class="cessao-lbl">Idade</span><span class="cessao-val">${this.esc(age)}</span></div>
         <div class="cessao-customer-field"><span class="cessao-lbl">Profissão</span><span class="cessao-val">${this.esc(prof)}</span></div>
-        <div class="cessao-customer-field"><span class="cessao-lbl">Telefones</span><span class="cessao-val">${this.esc(phone)}</span></div>
-        <div class="cessao-customer-field"><span class="cessao-lbl">E-mail</span><span class="cessao-val">${this.esc(email)}</span></div>
+        ${semContato ? "" : `<div class="cessao-customer-field"><span class="cessao-lbl">Telefones</span><span class="cessao-val">${this.esc(phone)}</span></div>
+        <div class="cessao-customer-field"><span class="cessao-lbl">E-mail</span><span class="cessao-val">${this.esc(email)}</span></div>`}
         <div class="cessao-customer-field cessao-customer-field--full"><span class="cessao-lbl">Endereço</span><span class="cessao-val">${this.esc(addr)}</span></div>
       </div>`;
   },
@@ -1132,6 +1185,8 @@ const FinanciamentoApp = {
     const ccMap = {};
     ccs.forEach((cc) => { ccMap[String(cc.id)] = cc.name; });
     const customer = FinanciamentoState.customer || {};
+    const nomeCli = document.getElementById("fin-results-cliente");
+    if (nomeCli) nomeCli.textContent = customer.name || "";
     tbody.innerHTML = contracts.map((c) => {
       const cid = c.id || c.contractId || "";
       const num = c.contractNumber || c.number || cid;
@@ -1141,15 +1196,16 @@ const FinanciamentoApp = {
       const unitLabel = this.formatUnidade(c.unitName || c.unityName || c.unitId || "—");
       const dataVenda = this.fmtDate(c.saleDate || c.contractDate || c.issueDate);
       const proc = this.getProcess(customer.id, cid);
-      const btnLabel = proc ? "Continuar financiamento" : "Iniciar financiamento";
+      // 03/12/2026: financiamento cancelado (ex.: teste excluído da esteira) não conta como aberto: começa do zero.
+      const btnLabel = proc && !this.procCancelado(proc) ? "Continuar financiamento" : "Iniciar financiamento";
       return `<tr>
-        <td style="padding:10px;font-weight:700;font-size:0.75rem;">${this.esc(num)}</td>
-        <td style="padding:10px;font-weight:800;font-size:0.75rem;">${this.esc(titulo)}</td>
-        <td style="padding:10px;font-size:0.75rem;">${this.esc(empName)}</td>
-        <td style="padding:10px;font-size:0.75rem;">${this.esc(unitLabel)}</td>
-        <td style="padding:10px;font-size:0.75rem;">${this.esc(dataVenda)}</td>
-        <td style="padding:10px;text-align:center;">${this.statusPill(c.status)}</td>
-        <td style="padding:10px;text-align:center;white-space:nowrap;">
+        <td style="font-weight:700;">${this.esc(num)}</td>
+        <td class="is-center" style="font-weight:800;">${this.esc(titulo)}</td>
+        <td class="cc-nome" title="${this.esc(empName)}">${this.esc(empName)}</td>
+        <td>${this.esc(unitLabel)}</td>
+        <td class="is-center">${this.esc(dataVenda)}</td>
+        <td class="is-center">${this.statusPill(c.status)}</td>
+        <td class="is-center" style="white-space:nowrap;">
           <button type="button" class="btn btn-primary btn-sm"
             onclick="FinanciamentoApp.iniciar('${String(customer.id).replace(/'/g, "")}','${String(cid).replace(/'/g, "")}','${String(titulo).replace(/'/g, "")}','${String(num).replace(/'/g, "")}')"
             style="padding:6px 12px;font-size:0.75rem;font-weight:700;">
@@ -1527,8 +1583,25 @@ const FinanciamentoApp = {
       contract: { unitName: proc.unit, enterpriseId: proc.empId },
       customer: FinanciamentoState.customer
     };
+    this.garantirPrimeiraEtapa(proc);
     FinanciamentoState.view = "fluxo";
     this.render();
+  },
+
+  /** 03/12/2026: iniciar o financiamento já inicia a 1ª etapa (não precisa do botão "Iniciar etapa").
+   *  Vale também para processo aberto que ficou sem etapa. A data de entrada é a do início do financiamento. */
+  garantirPrimeiraEtapa(proc) {
+    if (!proc || proc.currentStageId || !this.isProcessoAberto(proc)) return false;
+    const folhas = this.folhasEtapa(this.catalogoEtapas());
+    const primeira = folhas[0];
+    if (!primeira) return false;
+    const agora = new Date().toISOString();
+    proc.currentStageId = primeira.id;
+    proc.done = proc.done || {};
+    if (!proc.done[primeira.id]) proc.done[primeira.id] = proc.startedAt || agora;
+    proc.updatedAt = agora;
+    this.saveProcess(proc);
+    return true;
   },
 
   procKey(customerId, contractId) {
@@ -1555,12 +1628,32 @@ const FinanciamentoApp = {
     if (FinanciamentoState.view === "busca") this.renderAbertos();
   },
 
+  /** Cancelado ou descartado (excluído da esteira). Concluído não entra: esse continua para consulta. */
+  procCancelado(proc) {
+    if (!proc) return false;
+    const st = String(proc.status || "").toLowerCase();
+    return st === "cancelado" || st === "cancelada" || !!proc.descartadoComoDuplicata;
+  },
+
   iniciar(customerId, contractId, titulo, contractNumber) {
     const customer = FinanciamentoState.customer || {};
     const contract = (FinanciamentoState.contracts || []).find((c) => String(c.id || c.contractId) === String(contractId)) || {};
     let proc = this.getProcess(customerId, contractId);
-    if (!proc) {
+    // 03/12/2026: sobre um financiamento cancelado (teste excluído da esteira) começa um processo novo, do zero.
+    // reiniciadoEm faz a junção com a nuvem descartar a cópia antiga (etapas, anexos e notas do teste).
+    const reiniciar = !!proc && this.procCancelado(proc);
+    if (!proc || reiniciar) {
+      const agora = new Date().toISOString();
       proc = {
+        reiniciadoEm: reiniciar ? agora : undefined,
+        // 03/12/2026: campos de encerramento zerados de propósito — numa junção com a cópia antiga (cancelada),
+        // o processo novo herdava status "cancelado", closedAt e descartado e sumia da esteira.
+        status: "",
+        closedAt: "",
+        finishedAt: "",
+        descartadoComoDuplicata: false,
+        descartadoEm: "",
+        descartadoMotivo: "",
         id: "fin-" + Date.now(),
         customerId: String(customerId),
         contractId: String(contractId),
@@ -1584,6 +1677,7 @@ const FinanciamentoApp = {
       this.saveProcess(proc);
     }
     FinanciamentoState.selected = { customerId, contractId, titulo, contractNumber, contract, customer };
+    this.garantirPrimeiraEtapa(proc);
     FinanciamentoState.process = proc;
     FinanciamentoState.view = "fluxo";
     this.render();
@@ -3005,18 +3099,26 @@ const FinanciamentoApp = {
           eventos.push({ data: data, horario: Date.parse(data) || 0, etapa: nomeEtapa, tipo: "Nota", texto: texto });
         });
     });
-    const linhas = eventos.sort((a, b) => b.horario - a.horario).map((evento) => `
-      <article class="fin-historico-item">
-        <div class="fin-historico-data">${this.esc(evento.data ? this.fmtDate(evento.data) : "Data não informada")}</div>
-        <div>
-          <div class="fin-historico-meta">${this.esc(evento.etapa)} · ${this.esc(evento.tipo)}</div>
+    // 03/12/2026: linha do tempo — data, etapa e uma etiqueta por tipo (Nota / Documento), do mais novo ao mais antigo.
+    const ordenados = eventos.sort((a, b) => b.horario - a.horario);
+    const linhas = ordenados.map((evento) => {
+      const doc = evento.tipo === "Documento anexado";
+      return `
+      <article class="fin-historico-item${doc ? " is-doc" : ""}">
+        <div class="fin-historico-data">${this.esc(evento.data ? this.fmtDate(evento.data) : "Sem data")}</div>
+        <div class="fin-historico-ponto" aria-hidden="true"></div>
+        <div class="fin-historico-corpo">
+          <div class="fin-historico-meta"><span class="fin-historico-tipo">${doc ? "Documento" : "Nota"}</span>${this.esc(evento.etapa)}</div>
           <p>${this.esc(evento.texto)}</p>
         </div>
-      </article>`).join("");
+      </article>`;
+    }).join("");
     if (!linhas) return "";
+    const nNotas = ordenados.length;
     return `<section class="fin-historico" aria-label="Notas das outras etapas">
-      <h4>Notas das outras etapas</h4>
-      ${linhas}
+      <div class="fin-historico-cab"><h4>Notas das outras etapas</h4>
+        <span>${nNotas} ${nNotas === 1 ? "nota" : "notas"}</span></div>
+      <div class="fin-historico-lista">${linhas}</div>
     </section>`;
   },
 
@@ -4951,17 +5053,17 @@ const FinanciamentoApp = {
       ? `<button type="button" class="btn btn-primary btn-sm" id="fin-concluir-${sid}" onclick="FinanciamentoApp.concluirEtapa('${sid}')">Concluir etapa</button>`
       : (encerrada ? "" : `<button type="button" class="btn btn-primary btn-sm" onclick="FinanciamentoApp.iniciarEtapa('${sid}')">Iniciar etapa</button>`);
     const classe = encerrada ? "is-feita" : (atual ? "is-atual" : "is-espera");
+    // 03/12/2026: nome e situação juntos à esquerda, ações à direita.
     const cabecalho = `<div class="fin-etapa-linha">
       <div class="fin-etapa-titulo">
         <span class="fin-etapa-sinal" aria-label="Etapa ${this.esc(numero)}">${this.esc(numero)}</span>
         <div>
-          <div class="fin-etapa-nome">${this.esc(nome)}</div>
+          <div class="fin-etapa-nome">${this.esc(nome)} <span class="fin-etapa-status ${statusClasse}">${status}</span></div>
           <div class="fin-etapa-meta">${encerrada
             ? this.esc(dataConclusao ? "Concluída em " + this.fmtDate(dataConclusao) : "Etapa concluída")
-            : this.esc((etapa.dias || 0) + " dias" + desde)}</div>
+            : this.esc("Prazo de " + (etapa.dias || 0) + " dias" + desde)}</div>
         </div>
       </div>
-      <span class="fin-etapa-status ${statusClasse}">${status}</span>
       <div class="fin-etapa-acoes">${desfazer}${acao}</div>
     </div>`;
     if (!atual) {
@@ -5088,67 +5190,61 @@ const FinanciamentoApp = {
         </button>
       </div>
       <section class="fin-visao-geral" aria-label="Resumo do financiamento">
-        <div class="fin-visao-identificacao">
-          <div>
-            <h2>${this.esc(clienteNome)}</h2>
-            <p>${this.esc(obra.empreendimento)} · Unidade ${this.esc(unidade)}</p>
-            <span class="fin-visao-contrato">Título ${this.esc(proc.titulo || "—")}</span>
+        <!-- 03/12/2026: um cartão só, em três colunas — cliente, contrato e valores (nada se repete abaixo). -->
+        <div class="fin-cab">
+          <div class="fin-cab-col fin-cab-cliente">
+            <div class="fin-cab-quem">
+              <span class="fin-visao-avatar" aria-hidden="true">${this.esc(String(clienteNome).trim().split(/\s+/).filter(Boolean).slice(0, 1).concat(String(clienteNome).trim().split(/\s+/).filter(Boolean).slice(-1)).map((w) => w.charAt(0)).join("").toUpperCase().slice(0, 2) || "?")}</span>
+              <div style="min-width:0;">
+                <h2>${this.esc(clienteNome)}</h2>
+                <span class="fin-visao-status ${this.isProcessoConcluido(proc) ? "is-concluido" : "is-andamento"}">${this.isProcessoConcluido(proc) ? "Concluído" : "Em andamento"}</span>
+              </div>
+            </div>
+            <ul class="fin-cab-contatos">${(() => {
+              const ct = this.contatoCliente(customer);
+              const item = (icone, valor) => `<li><i data-lucide="${icone}"></i><span>${this.esc(valor)}</span></li>`;
+              return (ct.doc ? item("id-card", ct.doc) : "") + (ct.phone ? item("phone", ct.phone) : "") + (ct.email ? item("mail", ct.email) : "")
+                || `<li><span>Contatos do cliente não carregados</span></li>`;
+            })()}
+              <li><i data-lucide="user-check"></i><span>Responsável: <b>${this.esc(responsavel)}</b></span></li>
+            </ul>
           </div>
-          <span class="fin-visao-status ${this.isProcessoConcluido(proc) ? "is-concluido" : "is-andamento"}">${this.isProcessoConcluido(proc) ? "Concluído" : "Em andamento"}</span>
-        </div>
-        <div class="fin-visao-valores">
-          <article class="fin-visao-kpi">
-            <span>Saldo de quitação</span>
-            <strong>${saldo == null ? (proc.saldoQuitacaoCarregando ? "Consultando…" : "—") : this.esc(this.fmtMoney(saldo))}</strong>
-            <small>${saldo != null ? "Consultado no Sienge" : this.esc(proc.saldoQuitacaoErro || "Valor presente do título")}</small>
+          <div class="fin-cab-col fin-cab-contrato">
+            <div class="fin-cab-titulo">Contrato</div>
+            <dl>
+              <div><dt>Título</dt><dd>${this.esc(proc.titulo || "—")}</dd></div>
+              <div><dt>Contrato</dt><dd>${this.esc(proc.contractNumber || "—")}</dd></div>
+              <div class="is-largo"><dt>Empreendimento</dt><dd title="${this.esc(obra.empreendimento)}">${this.esc(obra.empreendimento)}</dd></div>
+              <div><dt>Unidade</dt><dd>${this.esc(unidade)}</dd></div>
+              <div><dt>Metragem</dt><dd title="${this.esc(metragemTitulo)}">${this.esc(metragemTexto)}</dd></div>
+              <div class="is-largo"><dt>Empresa</dt><dd title="${this.esc(obra.empresa)}">${this.esc(obra.empresa)}</dd></div>
+            </dl>
+          </div>
+          <div class="fin-cab-col fin-cab-valores">
+            <div class="fin-cab-titulo">Valores</div>
+            <div class="fin-cab-valor">
+              <div><span>Saldo de quitação</span><small>${saldo != null ? "Consultado no Sienge" : this.esc(proc.saldoQuitacaoErro || "Valor presente do título")}</small></div>
+              <strong>${saldo == null ? (proc.saldoQuitacaoCarregando ? "Consultando…" : "—") : this.esc(this.fmtMoney(saldo))}</strong>
+            </div>
             ${proc.saldoQuitacaoErro ? '<button type="button" class="btn btn-outline btn-sm" onclick="FinanciamentoApp.atualizarSaldoQuitacao()">Tentar novamente</button>' : ""}
-          </article>
-          <article class="fin-visao-kpi">
-            <span>Valor comercial</span>
-            <strong>${valorComercial == null ? "—" : this.esc(this.fmtMoney(valorComercial))}</strong>
-            <small>${this.esc(detalheValorComercial)}</small>
-          </article>
-          <article class="fin-visao-kpi">
-            <span>Crédito liberado pela CAIXA</span>
-            <strong>${credito == null ? "Aguardando Carta SIOPI" : this.esc(this.fmtMoney(credito))}</strong>
-            <small>${credito != null ? "Identificado na Carta SIOPI" : this.esc(proc.valorLiberadoCaixaErro || "Será preenchido ao anexar a Carta SIOPI")}</small>
-          </article>
-          <article class="fin-visao-kpi fin-visao-etapa">
-            <span>Etapa atual</span>
-            <strong>${this.esc(etapaAtual)}</strong>
-            <small>Responsável: ${this.esc(responsavel)}</small>
-          </article>
+            <div class="fin-cab-valor">
+              <div><span>Valor comercial</span><small>${this.esc(detalheValorComercial)}</small></div>
+              <strong>${valorComercial == null ? "—" : this.esc(this.fmtMoney(valorComercial))}</strong>
+            </div>
+            <div class="fin-cab-valor">
+              <div><span>Crédito liberado pela CAIXA</span><small>${credito != null ? "Identificado na Carta SIOPI" : this.esc(proc.valorLiberadoCaixaErro || "Será preenchido ao anexar a Carta SIOPI")}</small></div>
+              <strong class="${credito == null ? "is-aguardando" : ""}">${credito == null ? "Aguardando" : this.esc(this.fmtMoney(credito))}</strong>
+            </div>
+          </div>
         </div>
         <div class="fin-visao-fluxo">
-          <div class="fin-visao-fluxo-titulo"><strong>Progresso das etapas</strong><span>${concluidas} de ${folhas.length} concluídas</span></div>
+          <div class="fin-visao-fluxo-titulo"><strong>Progresso das etapas</strong><span>${concluidas} de ${folhas.length} concluídas · atual: <b>${this.esc(etapaAtual)}</b></span></div>
           <div class="fin-stage-chips">${progresso || '<span class="fin-stage-chip is-espera">Etapas não cadastradas</span>'}</div>
         </div>
       </section>
       <details class="fin-dados-completos">
-        <summary>Ver dados completos do contrato e do cliente</summary>
-        <div class="fin-dados-completos-conteudo">
-          <div class="crm-card" style="margin-bottom:16px;">
-            <div class="crm-card-header" style="background:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;">
-              <h3 style="margin:0;font-size:1.1rem;color:var(--color-primary);">Dados do contrato</h3>
-            </div>
-            <div class="crm-card-content">
-              <div class="cessao-customer-grid">
-                <div class="cessao-customer-field cessao-customer-field--wide" title="${this.esc(obra.empresa)}"><span class="cessao-lbl">Empresa</span><span class="cessao-val">${this.esc(obra.empresa)}</span></div>
-                <div class="cessao-customer-field cessao-customer-field--wide" title="${this.esc(obra.empreendimento)}"><span class="cessao-lbl">Empreendimento</span><span class="cessao-val">${this.esc(obra.empreendimento)}</span></div>
-                <div class="cessao-customer-field" title="${this.esc(proc.contractNumber || "—")}"><span class="cessao-lbl">Contrato</span><span class="cessao-val">${this.esc(proc.contractNumber || "—")}</span></div>
-                <div class="cessao-customer-field" title="${this.esc(proc.titulo || "—")}"><span class="cessao-lbl">Título</span><span class="cessao-val">${this.esc(proc.titulo || "—")}</span></div>
-                <div class="cessao-customer-field" title="${this.esc(unidade)}"><span class="cessao-lbl">Unidade</span><span class="cessao-val">${this.esc(unidade)}</span></div>
-                <div class="cessao-customer-field" title="${this.esc(metragemTitulo)}"><span class="cessao-lbl">Metragem do lote</span><span class="cessao-val">${this.esc(metragemTexto)}</span></div>
-              </div>
-            </div>
-          </div>
-          <div class="crm-card">
-            <div class="crm-card-header" style="background:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;">
-              <h3 style="margin:0;font-size:1.1rem;color:var(--color-primary);">Dados do cliente</h3>
-            </div>
-            <div class="crm-card-content">${this.customerCardHtml(customer)}</div>
-          </div>
-        </div>
+        <summary>Mais dados do cliente (idade, profissão e endereço)</summary>
+        <div class="fin-dados-completos-conteudo">${this.customerCardHtml(customer, { semNome: true, semContato: true })}</div>
       </details>
       <div class="crm-card">
         <div class="crm-card-header" style="background:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;">
@@ -5164,7 +5260,45 @@ const FinanciamentoApp = {
             #financiamento-root .fin-visao-status { flex: 0 0 auto; border-radius: 999px; padding: 5px 10px; font-size: 0.72rem; font-weight: 800; }
             #financiamento-root .fin-visao-status.is-andamento { background: #fef3c7; color: #92400e; }
             #financiamento-root .fin-visao-status.is-concluido { background: #dcfce7; color: #166534; }
-            #financiamento-root .fin-visao-valores { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+            #financiamento-root .fin-visao-valores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+            #financiamento-root .fin-cab { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr) minmax(0, 1fr); background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; margin-bottom: 12px; overflow: hidden; }
+            #financiamento-root .fin-cab-col { padding: 16px 18px; min-width: 0; }
+            #financiamento-root .fin-cab-col + .fin-cab-col { border-left: 1px solid #eef2f7; }
+            #financiamento-root .fin-cab-quem { display: flex; align-items: center; gap: 12px; }
+            #financiamento-root .fin-cab-quem h2 { margin: 0 0 4px; color: #0f172a; font-size: 1.08rem; line-height: 1.2; }
+            #financiamento-root .fin-cab-contatos { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+            #financiamento-root .fin-cab-contatos li { display: flex; align-items: center; gap: 8px; color: #334155; font-size: 0.82rem; min-width: 0; }
+            #financiamento-root .fin-cab-contatos li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            #financiamento-root .fin-cab-contatos svg { width: 15px; height: 15px; color: #105436; flex: 0 0 15px; }
+            #financiamento-root .fin-cab-titulo { font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: #105436; margin-bottom: 10px; }
+            #financiamento-root .fin-cab-contrato dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+            #financiamento-root .fin-cab-contrato dl > div.is-largo { grid-column: 1 / -1; }
+            #financiamento-root .fin-cab-contrato dt { color: #94a3b8; font-size: 0.64rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+            #financiamento-root .fin-cab-contrato dd { margin: 1px 0 0; color: #1c2e24; font-size: 0.86rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            #financiamento-root .fin-cab-valores { background: #f8fbf9; display: flex; flex-direction: column; gap: 4px; }
+            #financiamento-root .fin-cab-valor { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px dashed #dbe5df; }
+            #financiamento-root .fin-cab-valor:last-child { border-bottom: 0; }
+            #financiamento-root .fin-cab-valor span { display: block; color: #334155; font-size: 0.8rem; font-weight: 700; }
+            #financiamento-root .fin-cab-valor small { display: block; color: #94a3b8; font-size: 0.68rem; line-height: 1.3; margin-top: 1px; }
+            #financiamento-root .fin-cab-valor strong { color: #105436; font-size: 1.02rem; white-space: nowrap; }
+            #financiamento-root .fin-cab-valor strong.is-aguardando { color: #b45309; font-size: 0.84rem; background: #fffbeb; border: 1px solid #fde68a; border-radius: 999px; padding: 2px 10px; }
+            @media (max-width: 1100px) { #financiamento-root .fin-cab { grid-template-columns: 1fr 1fr; } #financiamento-root .fin-cab-valores { grid-column: 1 / -1; border-left: 0 !important; border-top: 1px solid #eef2f7; } }
+            @media (max-width: 700px) { #financiamento-root .fin-cab { grid-template-columns: 1fr; } #financiamento-root .fin-cab-col + .fin-cab-col { border-left: 0; border-top: 1px solid #eef2f7; } }
+            #financiamento-root .fin-visao-cliente { display: flex; align-items: center; gap: 12px; min-width: 0; }
+            #financiamento-root .fin-visao-avatar { flex: 0 0 46px; height: 46px; border-radius: 50%; background: #105436; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 1rem; box-shadow: 0 0 0 3px #e7f6ee; }
+            #financiamento-root .fin-visao-contatos { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 3px; }
+            #financiamento-root .fin-visao-contatos span { color: #475569; font-size: 0.8rem; font-weight: 600; }
+            #financiamento-root .fin-visao-contatos span + span::before { content: "·"; margin-right: 14px; color: #cbd5e1; }
+            #financiamento-root .fin-visao-faixa { display: flex; flex-wrap: wrap; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; margin: 0 0 12px; overflow: hidden; }
+            #financiamento-root .fin-visao-faixa > div { flex: 1 1 110px; min-width: 0; padding: 9px 14px; border-right: 1px solid #eef2f7; display: flex; flex-direction: column; gap: 2px; }
+            #financiamento-root .fin-visao-faixa > div.is-largo { flex: 2 1 200px; }
+            #financiamento-root .fin-visao-faixa > div:last-child { border-right: 0; }
+            #financiamento-root .fin-visao-faixa small { color: #94a3b8; font-size: 0.64rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+            #financiamento-root .fin-visao-faixa b { color: #1c2e24; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            #financiamento-root .fin-visao-lado { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: 0 0 auto; }
+            #financiamento-root .fin-visao-lado small { color: #64748b; font-size: 0.74rem; }
+            #financiamento-root .fin-visao-lado small b { color: #1c2e24; }
+            #financiamento-root .fin-dados-completos-conteudo { padding: 4px 14px 14px; }
             #financiamento-root .fin-visao-kpi { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; min-height: 88px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
             #financiamento-root .fin-visao-kpi > span { color: #64748b; font-size: 0.72rem; font-weight: 700; }
             #financiamento-root .fin-visao-kpi > strong { color: #0f172a; font-size: 1rem; line-height: 1.25; overflow-wrap: anywhere; }
@@ -5174,6 +5308,7 @@ const FinanciamentoApp = {
             #financiamento-root .fin-visao-fluxo { margin-top: 12px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
             #financiamento-root .fin-visao-fluxo-titulo { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 10px; color: #334155; font-size: 0.75rem; }
             #financiamento-root .fin-visao-fluxo-titulo span { color: #64748b; }
+            #financiamento-root .fin-visao-fluxo-titulo span b { color: #92400e; }
             #financiamento-root .fin-stage-chips { display: flex; flex-wrap: wrap; gap: 7px; }
             #financiamento-root .fin-stage-chip { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 5px 9px 5px 6px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; line-height: 1.2; }
             #financiamento-root .fin-stage-chip-num { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; min-width: 22px; height: 22px; padding: 0 4px; box-sizing: border-box; border-radius: 999px; background: rgba(255,255,255,.82); font-size: 0.68rem; font-variant-numeric: tabular-nums; }
@@ -5297,8 +5432,6 @@ const FinanciamentoApp = {
             #financiamento-root .fin-etapa-grid { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr); gap:12px; align-items:start; }
             #financiamento-root .fin-etapa-principal { display:flex; flex-direction:column; gap:12px; min-width:0; }
             #financiamento-root .fin-etapa-lateral { min-width:0; }
-            #financiamento-root .fin-bloco { min-width:0; padding:12px 14px; border:1px solid #e2e8f0; border-radius:10px; background:#fff; }
-            #financiamento-root .fin-bloco-titulo { margin:0 0 10px; color:var(--color-primary); font-size:0.85rem; font-weight:800; }
             #financiamento-root .fin-bloco .fin-termo-gerar { margin:0; }
             #financiamento-root .fin-bloco .fin-anexo { margin-top:0; }
             #financiamento-root .fin-termo-gerar .btn { display:inline-flex; align-items:center; justify-content:center; height:40px; box-sizing:border-box; padding:0 14px; margin:0; line-height:1; white-space:nowrap; }
@@ -5322,6 +5455,44 @@ const FinanciamentoApp = {
             #financiamento-root .fin-docs-pendente { color:#b45309; font-weight:700; }
             #financiamento-root .fin-docs-sit .fin-termo-st { display:block; }
             @media (max-width: 900px) { #financiamento-root .fin-etapa-grid { grid-template-columns:1fr; } }
+            #financiamento-root h5.fin-bloco-titulo { margin: 0; }
+            /* 03/12/2026: etapa atual organizada — nota e documentos em blocos alinhados; histórico em linha do tempo. */
+            #financiamento-root .fin-etapa.is-atual .fin-etapa-linha { padding: 12px 14px; }
+            #financiamento-root .fin-etapa-nome { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+            #financiamento-root .fin-etapa-corpo { padding: 0 14px 14px; }
+            #financiamento-root .fin-etapa-trabalho { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: stretch; margin-top: 4px; }
+            #financiamento-root .fin-bloco { background: #fff; border: 1px solid #f3e2b3; border-radius: 10px; padding: 12px 14px; margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+            #financiamento-root .fin-bloco-titulo { font-size: 0.74rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #105436; }
+            #financiamento-root .fin-nota textarea { min-height: 84px; margin: 0; }
+            #financiamento-root .fin-nota-linha { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin: 0; }
+            #financiamento-root .fin-campo,
+            #financiamento-root .fin-nota label.fin-campo { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 0.7rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+            #financiamento-root .fin-campo input[type="date"] { width: 170px; }
+            #financiamento-root .fin-nota-st:empty, #financiamento-root .fin-anexo-st:empty { display: none; }
+            #financiamento-root .fin-anexo.fin-bloco { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; margin: 0; }
+            #financiamento-root .fin-anexo-arquivo { flex: none; max-width: none; min-width: 0; }
+            #financiamento-root .fin-anexo-arquivo input[type="file"] { height: auto; padding: 9px 10px; border: 1px dashed #cbd5e1; border-radius: 8px; background: #f8fafc; }
+            #financiamento-root .fin-anexo-linha { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+            #financiamento-root .fin-anexo-linha .fin-tag-box { flex: 1 1 220px; min-width: 200px; max-width: none; }
+            #financiamento-root .fin-anexo-linha > .btn { display: inline-flex; align-items: center; height: 40px; padding: 0 14px; margin: 0; white-space: nowrap; }
+            #financiamento-root .fin-anexo-ajuda { margin: 0; color: #64748b; font-size: 0.74rem; }
+            #financiamento-root .fin-anexo-st { margin: 0; color: #b45309; font-size: 0.78rem; }
+            #financiamento-root .fin-historico { margin-top: 16px; padding: 16px 18px; }
+            #financiamento-root .fin-historico-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; }
+            #financiamento-root .fin-historico-cab h4 { margin: 0; }
+            #financiamento-root .fin-historico-cab span { color: #64748b; font-size: 0.75rem; font-weight: 700; }
+            #financiamento-root .fin-historico-lista { position: relative; }
+            #financiamento-root .fin-historico-item { grid-template-columns: 96px 18px minmax(0, 1fr); gap: 0 10px; padding: 10px 0; border-bottom: 0; position: relative; }
+            #financiamento-root .fin-historico-lista::before { content: ""; position: absolute; left: 114px; top: 14px; bottom: 14px; width: 2px; background: #e2e8f0; }
+            #financiamento-root .fin-historico-data { padding-top: 2px; font-variant-numeric: tabular-nums; }
+            #financiamento-root .fin-historico-ponto { width: 12px; height: 12px; margin: 4px 0 0 1px; border-radius: 50%; background: #105436; box-shadow: 0 0 0 3px #fff; position: relative; z-index: 1; }
+            #financiamento-root .fin-historico-item.is-doc .fin-historico-ponto { background: #f37021; }
+            #financiamento-root .fin-historico-corpo { background: #f8fafc; border: 1px solid #eef2f7; border-radius: 8px; padding: 8px 12px; min-width: 0; }
+            #financiamento-root .fin-historico-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: #334155; font-size: 0.76rem; font-weight: 700; }
+            #financiamento-root .fin-historico-tipo { border-radius: 999px; padding: 2px 8px; font-size: 0.64rem; font-weight: 800; text-transform: uppercase; background: #dcfce7; color: #166534; }
+            #financiamento-root .fin-historico-item.is-doc .fin-historico-tipo { background: #ffedd5; color: #9a3412; }
+            #financiamento-root .fin-historico-item p { margin: 4px 0 0; }
+            @media (max-width: 900px) { #financiamento-root .fin-etapa-trabalho { grid-template-columns: 1fr; } }
             @media (max-width: 900px) { #financiamento-root .fin-visao-valores { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
             @media (max-width: 560px) {
               #financiamento-root .fin-visao-geral { padding: 10px; }
@@ -5416,11 +5587,46 @@ window.mergeFinanciamentosProc = function(localRaw, cloudRaw) {
   Object.keys(local).forEach((k) => { chaves[k] = true; });
   Object.keys(cloud).forEach((k) => { chaves[k] = true; });
   const out = {};
+  // Processo reiniciado: etapas, conclusões, notas e anexos com data anterior ao reinício são do processo cancelado.
+  const limparAntesDoReinicio = (p) => {
+    const corte = Date.parse((p && p.reiniciadoEm) || 0) || 0;
+    if (!corte) return p;
+    const antes = (v) => { const t = Date.parse(v || 0) || 0; return !!t && t < corte; };
+    ["done", "concluidas"].forEach((campo) => {
+      if (!p[campo] || typeof p[campo] !== "object") return;
+      const novo = {};
+      Object.keys(p[campo]).forEach((id) => { const v = p[campo][id]; if (!antes(typeof v === "object" && v ? v.em : v)) novo[id] = v; });
+      p[campo] = novo;
+    });
+    ["notas", "anexos"].forEach((campo) => {
+      if (!p[campo] || typeof p[campo] !== "object") return;
+      const novo = {};
+      Object.keys(p[campo]).forEach((id) => {
+        const lista = (Array.isArray(p[campo][id]) ? p[campo][id] : [p[campo][id]]).filter((x) => x && !antes(x.em));
+        if (lista.length) novo[id] = lista;
+      });
+      p[campo] = novo;
+    });
+    return p;
+  };
   Object.keys(chaves).sort().forEach((k) => {
     const a = local[k];
     const b = cloud[k];
     if (!a || typeof a !== "object") { if (b) out[k] = b; return; }
     if (!b || typeof b !== "object") { out[k] = a; return; }
+    // 03/12/2026: financiamento cancelado e reiniciado do zero (ex.: teste). Vale a "geração": a cópia com o reinício
+    // mais novo ganha inteira e a de antes dele é descartada — mesmo que tenha sido mexida depois (antes só a data da
+    // última alteração decidia, e etapas, notas e o status "cancelado" do teste voltavam para o processo novo).
+    const ra = Date.parse(a.reiniciadoEm || 0) || 0;
+    const rb = Date.parse(b.reiniciadoEm || 0) || 0;
+    if (ra !== rb) {
+      const nova = ra > rb ? a : b;
+      const velha = nova === a ? b : a;
+      if ((Date.parse(velha.startedAt || 0) || 0) < Math.max(ra, rb)) {
+        out[k] = limparAntesDoReinicio(Object.assign({}, nova));
+        return;
+      }
+    }
     const ta = Date.parse(a.updatedAt || a.startedAt || 0) || 0;
     const tb = Date.parse(b.updatedAt || b.startedAt || 0) || 0;
     const recente = tb > ta ? b : a;
@@ -5502,7 +5708,14 @@ window.mergeFinanciamentosProc = function(localRaw, cloudRaw) {
     } else {
       delete junto.finishedAt;
     }
-    const descartadoDe = (p) => !!(p && (p.descartadoComoDuplicata || (String(p.status || "").toLowerCase() === "cancelado" && p.closedAt)));
+    // 03/12/2026: processo reiniciado só volta a "cancelado" se o descarte for posterior ao reinício (o descarte do
+    // teste antigo, em qualquer cópia, não derruba mais o processo novo).
+    const corteReinicio = Date.parse(junto.reiniciadoEm || 0) || 0;
+    const descartadoDe = (p) => {
+      if (!(p && (p.descartadoComoDuplicata || (String(p.status || "").toLowerCase() === "cancelado" && p.closedAt)))) return false;
+      if (!corteReinicio) return true;
+      return (Date.parse(p.descartadoEm || p.closedAt || 0) || 0) >= corteReinicio;
+    };
     if (descartadoDe(recente) || descartadoDe(antigo)) {
       const origem = descartadoDe(recente) && (!descartadoDe(antigo)
         || (Date.parse(recente.descartadoEm || recente.updatedAt || 0) || 0)
@@ -5519,7 +5732,7 @@ window.mergeFinanciamentosProc = function(localRaw, cloudRaw) {
     if (!junto.customerName) junto.customerName = antigo.customerName || recente.customerName || "";
     if (!junto.titulo) junto.titulo = antigo.titulo || recente.titulo || "";
     if (!junto.contractNumber) junto.contractNumber = antigo.contractNumber || recente.contractNumber || "";
-    out[k] = junto;
+    out[k] = limparAntesDoReinicio(junto);
   });
   return JSON.stringify(out);
 };

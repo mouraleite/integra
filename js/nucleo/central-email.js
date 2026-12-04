@@ -309,9 +309,29 @@ const CentralEmailApp = {
       if (typeof window.getFilaQueueGroup !== "function") return false;
       if (Number(window.getFilaQueueGroup(c)) !== tag) return false;
       const dias = this.diasAtraso(c, tag);
-      if (dias === alvo) return true;
-      return hoje41 && dias === 41;
+      if (!(dias === alvo || (hoje41 && dias === 41))) return false;
+      // 02/12/2026: template com "Não enviar para a terceirizada" pula os clientes da carteira dela.
+      if (t.semTerceirizada && this.clienteNaTerceirizada(c)) return false;
+      return true;
     });
+  },
+
+  /** Cliente da fila cujo operador é um usuário com perfil OPERADOR COBRANÇA TERCEIRIZADO. */
+  clienteNaTerceirizada(c) {
+    const op = String((c && c.assignedOperator) || "").trim();
+    if (!op) return false;
+    const lista = typeof window.getCrmUsersList === "function" ? window.getCrmUsersList() : [];
+    const ehTerc = (u) => typeof window.isOperadorCobrancaTerceirizadoProfile === "function"
+      && window.isOperadorCobrancaTerceirizadoProfile(u && u.profile_name);
+    const tercs = (lista || []).filter((u) => u && ehTerc(u));
+    if (!tercs.length) return false;
+    const ops = op.split(/\s*[\/,;]\s*/).filter(Boolean);
+    return ops.some((o) => tercs.some((u) => {
+      if (typeof window.crmOperadorDaReguaEhUsuario === "function") {
+        try { if (window.crmOperadorDaReguaEhUsuario(o, u)) return true; } catch (e) {}
+      }
+      return this.norm(o) === this.norm(u.name || u.nome) || this.norm(o) === this.norm(u.email);
+    }));
   },
 
   normalizar(lista) {
@@ -339,7 +359,8 @@ const CentralEmailApp = {
         criadoPorEmail: String((t && t.criadoPorEmail) || "").trim().toLowerCase(),
         criadoPorNome: String((t && t.criadoPorNome) || "").trim(),
         aprovadoEm: String((t && t.aprovadoEm) || ""),
-        avisoCriador: !!(t && t.avisoCriador)
+        avisoCriador: !!(t && t.avisoCriador),
+        semTerceirizada: !!(t && t.semTerceirizada)
       };
     }).filter((t) => t.id && t.nome);
   },
@@ -758,23 +779,25 @@ const CentralEmailApp = {
         title="${t.ativo ? "Clique para desligar a régua" : "Clique para ligar a régua"}" onclick="CentralEmailApp.alternarAtivo('${this.esc(t.id)}')">
         <span class="cem-switch-trilho"><span class="cem-switch-bola"></span></span><span class="cem-switch-txt">${t.ativo ? "Ligada" : "Desligada"}</span></button>`;
     };
+    // 03/12/2026: tag e dias numa coluna "Quando envia"; destinatários com rótulos alinhados (Para / Cópia / De).
+    const dest = (rot, valor) => `<div class="cem-dest"><span>${rot}</span><b title="${this.esc(valor)}">${this.esc(valor)}</b></div>`;
     const linhas = this.state.templates.map((t) => `<tr class="${t.status === "aprovado" && !t.ativo ? "cem-desligada" : ""}">
-      <td title="${this.esc(t.nome)}"><strong>${this.esc(t.nome)}</strong>${t.criadoPorNome ? `<br><small class="cem-cc">Criado por ${this.esc(t.criadoPorNome)}</small>` : ""}</td>
-      <td title="${this.esc(this.rotuloTag(t.tag))}" class="cem-quebra">${this.esc(this.rotuloTag(t.tag))}</td>
-      <td class="is-center"><span class="cem-dias">${this.esc(t.diasVencido)}</span></td>
-      <td class="cem-para">${this.esc(t.destino === "fixo" ? (t.para || "—") : "E-mails do contrato")}${t.cc ? `<br><small class="cem-cc">Cópia: ${this.esc(t.cc)}</small>` : ""}<br><small class="cem-cc">De: ${this.esc(this.rotuloCaixa(t.remetente))}</small></td>
+      <td title="${this.esc(t.nome)}" class="cem-quebra"><strong class="cem-nome">${this.esc(t.nome)}</strong>${t.criadoPorNome ? `<small class="cem-cc cem-criado">Criado por ${this.esc(t.criadoPorNome)}</small>` : ""}</td>
+      <td class="cem-quebra"><div class="cem-quando"><span class="cem-dias">${this.esc(t.diasVencido)} ${Number(t.diasVencido) === 1 ? "dia" : "dias"}</span><span class="cem-quando-txt">após vencer</span></div>
+        <div class="cem-tag" title="${this.esc(this.rotuloTag(t.tag))}">${this.esc(this.rotuloTag(t.tag))}</div></td>
+      <td class="cem-para">${dest("Para", t.destino === "fixo" ? (t.para || "—") : "E-mails do contrato")}${t.cc ? dest("Cópia", t.cc) : ""}${dest("De", this.rotuloCaixa(t.remetente))}</td>
       <td class="is-center cem-regua">${aprovacao(t)}</td>
       <td class="is-center cem-regua">${regua(t)}</td>
-      <td class="is-right cem-acoes">
+      <td class="is-center cem-acoes">
         <button type="button" class="tvig-ico" title="Ver" onclick="CentralEmailApp.verTemplate('${this.esc(t.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
         ${pode ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralEmailApp.editar('${this.esc(t.id)}')"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>
         <button type="button" class="tvig-ico is-danger" title="Excluir" onclick="CentralEmailApp.excluir('${this.esc(t.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>` : ""}
       </td>
     </tr>`).join("");
     return `<div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela">
-      <colgroup><col style="width:21%"><col style="width:20%"><col style="width:82px"><col><col style="width:130px"><col style="width:150px"><col style="width:110px"></colgroup>
-      <thead><tr><th>Template</th><th>Tag</th><th class="is-center">Dias vencido</th><th>Para</th><th class="is-center">1. Aprovação</th><th class="is-center">2. Régua</th><th class="is-right">Ações</th></tr></thead>
-      <tbody>${linhas || `<tr><td colspan="7" style="text-align:center;padding:30px;">Nenhum template. Crie o texto, escolha a tag e quantos dias depois do vencimento.</td></tr>`}</tbody>
+      <colgroup><col style="width:24%"><col style="width:22%"><col><col style="width:140px"><col style="width:150px"><col style="width:112px"></colgroup>
+      <thead><tr><th>Template</th><th>Quando envia</th><th>Destinatários</th><th class="is-center">1. Aprovação</th><th class="is-center">2. Régua</th><th class="is-center">Ações</th></tr></thead>
+      <tbody>${linhas || `<tr><td colspan="6" style="text-align:center;padding:30px;">Nenhum template. Crie o texto, escolha a tag e quantos dias depois do vencimento.</td></tr>`}</tbody>
     </table></div>`;
   },
 
@@ -805,6 +828,27 @@ const CentralEmailApp = {
     }).join("");
   },
 
+  // 03/12/2026: topo da aba Templates — os 3 passos do fluxo, o resumo (total / ligadas / aguardando) e o botão Novo.
+  topoTemplatesHtml(pode) {
+    const lista = this.state.templates || [];
+    const ligadas = lista.filter((t) => t.status === "aprovado" && t.ativo).length;
+    const aguardando = lista.filter((t) => t.status !== "aprovado").length;
+    const passo = (n, titulo, txt) => `<div class="cem-passo"><span>${n}</span><div><b>${titulo}</b><small>${txt}</small></div></div>`;
+    return `<div class="cem-passos">
+        ${passo(1, "Escrever", "O operador escreve o e-mail com variáveis, escolhe a tag e os dias após o vencimento.")}
+        ${passo(2, "Aprovar", "O administrador confere e aprova o texto. Até lá a régua fica desligada.")}
+        ${passo(3, "Ligar a régua", "Ligada, os títulos que completam os dias entram na fila do dia e recebem o e-mail.")}
+      </div>
+      <div class="cem-topo">
+        <div class="cem-resumo">
+          <span><b>${lista.length}</b> ${lista.length === 1 ? "template" : "templates"}</span>
+          <span class="is-on"><b>${ligadas}</b> ${ligadas === 1 ? "régua ligada" : "réguas ligadas"}</span>
+          <span class="${aguardando ? "is-pend" : ""}"><b>${aguardando}</b> aguardando aprovação</span>
+        </div>
+        ${pode ? `<button type="button" class="btn btn-primary cem-novo" onclick="CentralEmailApp.editar('')"><i data-lucide="plus"></i> Novo template</button>` : ""}
+      </div>`;
+  },
+
   render() {
     const root = document.getElementById("central-email-root");
     if (!root) return;
@@ -813,9 +857,8 @@ const CentralEmailApp = {
       ? this.filaHtml()
       : (this.state.aba === "acompanhamento"
         ? this.acompanhamentoHtml()
-        : `<div class="cem-topo">${pode ? `<button type="button" class="btn btn-primary" onclick="CentralEmailApp.editar('')"><i data-lucide="plus"></i> Novo template</button>` : ""}</div>${this.tabelaHtml()}`);
+        : this.topoTemplatesHtml(pode) + this.tabelaHtml());
     root.innerHTML = `
-      <p class="cem-intro">O operador escreve o e-mail com variáveis. Ao salvar, a régua fica desligada até o administrador aprovar. A tag define o grupo da fila, e os dias dizem quando o título vencido entra na fila do dia.</p>
       ${this.abasHtml()}
       <div class="cem-painel">${corpo}</div>`;
     if (window.lucide) window.lucide.createIcons({ root: root });
@@ -894,6 +937,9 @@ const CentralEmailApp = {
                 <label>Cópia (CC)<input id="cem-cc" class="cem-campo" placeholder="Separe por vírgula" value="${this.esc(atual ? atual.cc : "")}"></label>
                 <label>Enviar de<select id="cem-de" class="cem-campo">${this.CAIXAS_ENVIO.map((c) => `<option value="${this.esc(c.valor)}"${this.caixaValida(atual && atual.remetente) === c.valor ? " selected" : ""}>${this.esc(c.rotulo)}</option>`).join("")}</select></label>
               </div>
+              <label class="cem-radio" style="margin-top:8px;" title="Clientes cujo operador na fila é da cobrança terceirizada não recebem este e-mail.">
+                <input type="checkbox" id="cem-sem-terc"${atual && atual.semTerceirizada ? " checked" : ""}> Não enviar para clientes da carteira da terceirizada
+              </label>
             </section>
             <section class="cem2-bloco">
               <div class="cem2-tit-linha">
@@ -1400,7 +1446,8 @@ const CentralEmailApp = {
       status: "pendente",
       ativo: false,
       aprovadoEm: "",
-      avisoCriador: false
+      avisoCriador: false,
+      semTerceirizada: !!(document.getElementById("cem-sem-terc") || {}).checked
     };
     if (anterior && this.assinatura(anterior) === this.assinatura(item)) {
       item.status = anterior.status || "pendente";

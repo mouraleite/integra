@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=20261203docs1">
+  <link rel="stylesheet" href="css/style.css?v=20261203docs2">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1489,7 +1489,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2321 &nbsp;&middot;&nbsp; 01/12/2026
+            v1.0.2356 &nbsp;&middot;&nbsp; 02/12/2026
           </span>
         </div>
       </div>
@@ -6136,7 +6136,7 @@ Promitente comprador(a)</textarea>
                 <i data-lucide="scale" style="width: 14px; height: 14px;"></i> Enviar para Jurídico
               </button>
             </div>
-            <div style="display: flex; gap: 8px;">
+            <div class="ficha-acoes">
               <button class="btn btn-sm" id="btn-toggle-subjudice-integra" style="display: none; background-color: #fdf4ff; color: #86198f; border: 1px solid #e9d5ff; font-weight: 600;" onclick="toggleSubjudiceIntegra()" title="Marca este título como sub judice só no Integra. No Sienge ele continua fora do sub judice, segue na fila de cobrança e também aparece no menu Cobrança Sub judice.">
                 <i data-lucide="scale" style="width: 14px;" id="icon-subjudice-integra"></i> <span id="text-subjudice-integra">Sub judice no Integra</span>
               </button>
@@ -6146,6 +6146,7 @@ Promitente comprador(a)</textarea>
               <button class="btn btn-sm" id="btn-followup-gestor" style="display: none; background-color: #fdf4ff; color: #86198f; border: 1px solid #f0abfc; font-weight: 600;" onclick="window.FollowupGestor && window.FollowupGestor.abrirPedido()" title="Só administrador. Manda ao operador responsável um pop-up pedindo atualização detalhada do caso, com o resumo do contrato.">
                 <i data-lucide="clipboard-list" style="width: 14px;"></i> Pedir atualização
               </button>
+              <span class="ficha-acoes-sep" aria-hidden="true"></span>
               <button class="btn btn-primary btn-sm" id="btn-renegotiate-page">
                 <i data-lucide="handshake" style="width: 14px;"></i> Renegociar Dívida
               </button>
@@ -8943,7 +8944,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/gh/digidem/leaflet-side-by-side@2.0.0/leaflet-side-by-side.min.js"></script>
   <!-- Scripts de Negócio -->
-  <script type="module" src="js/nucleo/supabase-client.js?v=699409ed00"></script>
+  <script type="module" src="js/nucleo/supabase-client.js?v=d74879c493"></script>
   <script defer src="js/nucleo/dados-base.js?v=c65d085bec"></script>
   <script defer src="js/nucleo/storage-supabase.js?v=8ae298e127"></script>
   <script defer src="js/nucleo/mapas-nucleo.js?v=f51f560b07"></script>
@@ -8959,30 +8960,30 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2321"></script>
-  <script defer src="js/nucleo/sienge-api.js?v=ec02dff0e3"></script>
+  <script defer src="js/nucleo/data.js?v=2356"></script>
+  <script defer src="js/nucleo/sienge-api.js?v=92b2e2221d"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
-  <script defer src="js/nucleo/azure-auth.js?v=ac46bd82d7"></script>
+  <script defer src="js/nucleo/azure-auth.js?v=9ee10218c7"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=080c404cd3"></script>
   <script defer src="js/nucleo/alertas-popup.js?v=2ec6a410a0"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=20261203docs1"></script>
+  <script defer src="js/nucleo/app.js?v=20261203docs2"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=b7d9177e41"></script>
-  <script defer src="js/nucleo/central-email.js?v=639a6b7006"></script>
+  <script defer src="js/nucleo/central-email.js?v=aecb085054"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=2b368b7f04"></script>
-  <script defer src="js/financeiro/pagar-reembolso.js?v=67993a7cad"></script>
+  <script defer src="js/financeiro/pagar-reembolso.js?v=bc3370e4df"></script>
   <script defer src="js/juridico/processo-contra.js?v=6e88397d0f"></script>
   <script defer src="js/juridico/reintegracao-posse.js?v=1dfc1df51c"></script>
   <script defer src="js/nucleo/empresa-filter.js?v=24fd609a86"></script>
   <script defer src="js/nucleo/cartao-taxas.js?v=d66cfab366"></script>
   <script defer src="js/cobranca/alcada-desconto.js?v=e8826f2636"></script>
   <script defer src="js/cobranca/alcada-distrato.js?v=a2fe56e2c6"></script>
-  <script defer src="js/nucleo/home-dashboard.js?v=2321"></script>
+  <script defer src="js/nucleo/home-dashboard.js?v=2356"></script>
   <script defer src="js/cobranca/anexos.js?v=0ea7b9541a"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=a3bba8c442"></script>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=3f6d4ddbf5"></script>
@@ -9006,8 +9007,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="previsao-obras" data-src="js/relacionamento/previsao-obras.js?v=f0ab12c0e1"></script>
   <script type="text/x-sob-demanda" data-grupo="consultar-titulo" data-src="js/financeiro/consultar-titulo.js?v=4f7f885504"></script>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
-  <script defer src="js/nucleo/config-tags.js?v=0b63735268"></script>
-  <script defer src="js/nucleo/config-users.js?v=270b79daf0"></script>
+  <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
+  <script defer src="js/nucleo/config-users.js?v=d71b4dffbc"></script>
   <script defer src="js/nucleo/suporte.js?v=35b2238c5d"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=7f21347e9f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=4f7efa8871"></script>
@@ -9016,10 +9017,10 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=cbcd11aadb"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2321"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2356"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=d187c4d606"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
-  <script defer src="js/cobranca/doc-assinatura.js?v=c60dd1d17a"></script>
+  <script defer src="js/cobranca/doc-assinatura.js?v=7fa506478b"></script>
   <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=6ae89f5bd1"></script>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=64beaffc53"></script>
@@ -9029,10 +9030,10 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/comercial/estoque-comercial.js?v=a03ba0339f"></script>
   <script defer src="js/nucleo/condicoes-pagamento.js?v=7209ba4d8d"></script>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=6e355ff828"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=57daf9dffd"></script>
   <script defer src="js/comercial/controle-comissao.js?v=1a559ba01b"></script>
-  <script defer src="js/comercial/recebimentos-webro.js?v=88353cf7a4"></script>
-  <script defer src="js/financeiro/remessa-avulsa.js?v=f8e2bc896b"></script>
+  <script defer src="js/comercial/recebimentos-webro.js?v=accbf6ba70"></script>
+  <script defer src="js/financeiro/remessa-avulsa.js?v=ee6d30518b"></script>
   <script defer src="js/cobranca/scod.js?v=d1771ffac5"></script>
   <script defer src="js/cobranca/importar-acionamentos.js?v=44382f1307"></script>
   <script defer src="js/financeiro/centros-custo.js?v=2d9dd83bc8"></script>
@@ -9045,7 +9046,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-2026.js?v=ebc6b252b1"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento.js?v=e68228ab84"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-modulo.js?v=f60e7e6138"></script>
-  <script defer src="js/financeiro/prestacao-contas.js?v=9be3dd7cc8"></script>
+  <script defer src="js/financeiro/prestacao-contas.js?v=7e6cc8f02a"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script defer src="js/financeiro/fluxo-caixa.js?v=44f77ad16f"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-2027.js?v=eceb14cc8f"></script>
@@ -9085,15 +9086,15 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/fiscal/fiscal-rastrear-pedido.js?v=faee274af1"></script>
   <script defer src="js/nucleo/indexadores.js?v=c875968a7a"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=8983d0de9a"></script>
-  <script defer src="js/cobranca/financiamento.js?v=20261203docs1"></script>
-  <script defer src="js/cobranca/financiamento-docs.js?v=20261203docs1"></script>
+  <script defer src="js/cobranca/financiamento.js?v=20261203docs2"></script>
+  <script defer src="js/cobranca/financiamento-docs.js?v=20261203docs2"></script>
   <script src="js/cobranca/repactuacoes.js?v=e5e3956b42"></script>
   <script type="text/x-sob-demanda" data-grupo="repactuacao-lote" data-src="js/cobranca/repactuacao-lote.js?v=df73e6b823"></script>
   <script defer src="js/cobranca/registro.js?v=fa1bbaf626"></script>
   
   <!-- Dashboard de Inadimplência -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script defer src="js/cobranca/dashboard-inadimplencia.js?v=b41611af70"></script>
+  <script defer src="js/cobranca/dashboard-inadimplencia.js?v=9c2d98e410"></script>
 
   <!-- Modal Compartilhar Lembrete -->
   <div id="share-agenda-modal" class="modal-overlay" style="display: none; z-index: 999999;">
