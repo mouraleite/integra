@@ -516,7 +516,7 @@ const ParametrizacaoParceiroApp = {
     { id: "2052", name: "LUIS GUSTAVO VERCELLINO RODRIGUES", sharePct: 1.545 },
     { id: "2053", name: "PEDRO ADEMIR PRESTES", sharePct: 1.25 },
     { id: "2054", name: "CARLOS EDUARDO VERCELLINO RODRIGUES", sharePct: 0.772 },
-    { id: "2055", name: "MAISA MAGORDO VERCELLINOS", sharePct: 0.772 }
+    { id: "2055", name: "MAISA MAGORDO RODRIGUES", sharePct: 0.772 }
   ],
 
   blankSocio(src) {
@@ -545,8 +545,31 @@ const ParametrizacaoParceiroApp = {
       docTipo: String(s.docTipo || ""),
       docNome: String(s.docNome || ""),
       papel: s.papel === "terrenista" ? "terrenista" : (s.papel === "empreendedor" ? "empreendedor" : ""),
-      holdings: this.normalizarHoldings(s)
+      holdings: this.normalizarHoldings(s),
+      // Centro de custo dos títulos das holdings, na empresa do parceiro (quem paga as holdings)
+      ccTituloHoldings: String(s.ccTituloHoldings || ""),
+      ccTituloHoldingsNome: String(s.ccTituloHoldingsNome || "")
     };
+  },
+
+  /** Empresa do Sienge com o mesmo CNPJ do parceiro: é ela quem paga as holdings internas dele. */
+  empresaDoParceiro(s) {
+    const doc = String((s && s.cpfCnpj) || "").replace(/\D/g, "");
+    if (doc.length !== 14) return null;
+    return this.companies().find((c) => String(c.cnpj || "").replace(/\D/g, "") === doc) || null;
+  },
+
+  setCcTituloHoldings(socioId, ccId) {
+    const p = this.current();
+    if (!p) return;
+    const row = (p.socios || []).find((s) => String(s.id) === String(socioId));
+    if (!row) return;
+    const emp = this.empresaDoParceiro(row);
+    const cc = emp ? this.centrosDaEmpresa(emp.id).find((c) => String(c.id) === String(ccId)) : null;
+    row.ccTituloHoldings = cc ? String(cc.id) : "";
+    row.ccTituloHoldingsNome = cc ? String(cc.name || cc.nome || "") : "";
+    this.persist();
+    this.renderKeepScroll();
   },
 
   normalizarHoldings(s) {
@@ -592,14 +615,15 @@ const ParametrizacaoParceiroApp = {
     return this.kindOf(p) === "parceria" || papel === "terrenista";
   },
 
-  /* A holding divide a fatia do parceiro. Com um parceiro só, essa fatia é o percentual da obra. */
+  /* 04/12/2026: o percentual da holding vale sobre 100% do empreendimento (como no modelo antigo da Taguaí:
+     OCA 7,3716% do total) e sai da fatia do parceiro. O que sobra da fatia fica com o parceiro. */
   fatiaHolding(p, s, holdingPct) {
     const parteH = Number(holdingPct);
     if (!(parteH > 0)) return [];
     const parteP = this.pedeFatiaCredor(p) ? (Number(s && s.sharePct) || 0) : 100;
     return (p.obras || []).filter((o) => o && o.code).map((o) => {
-      const doParceiro = Math.round(this.pctObra(o) * parteP / 100 * 1000) / 1000;
-      const efetivo = Math.round(doParceiro * parteH / 100 * 1000) / 1000;
+      const doParceiro = Math.round(this.pctObra(o) * parteP / 100 * 10000) / 10000;
+      const efetivo = Math.min(parteH, doParceiro);
       return { code: String(o.code), base: doParceiro, efetivo };
     });
   },
@@ -1629,17 +1653,22 @@ const ParametrizacaoParceiroApp = {
 
   holdingsHtml(p, s) {
     const lista = this.normalizarHoldings(s);
+    const empPag = this.empresaDoParceiro(s);
     const usadas = new Set(lista.map((h) => String(h.companyId)));
     const livres = this.empresasHolding().filter((c) => !usadas.has(String(c.id)));
     const total = lista.reduce((sum, h) => sum + (Number(h.sharePct) || 0), 0);
-    const resto = Math.round((100 - total) * 1000) / 1000;
+    // Fatia do parceiro na obra (a primeira; com várias obras de % diferente, vale a de cada uma no cálculo)
+    const parteP = this.pedeFatiaCredor(p) ? (Number(s && s.sharePct) || 0) : 100;
+    const obra0 = (p.obras || []).find((o) => o && o.code);
+    const fatiaParc = obra0 ? Math.round(this.pctObra(obra0) * parteP / 100 * 10000) / 10000 : 0;
+    const resto = Math.round((fatiaParc - total) * 10000) / 10000;
     const linhas = lista.map((h) => {
       const emp = this.companies().find((c) => String(c.id) === String(h.companyId));
       const nome = emp ? this.rotuloHolding(emp) : (h.name || h.companyId);
       const fatias = this.fatiaHolding(p, s, h.sharePct);
       const efetivo = fatias.length
-        ? fatias.map((f) => "obra " + f.code + ": " + this.fmtPctCurto(h.sharePct) + "% de " + this.fmtPctCurto(f.base) + "% = " + this.fmtPctCurto(f.efetivo) + "%").join(" · ")
-        : "Informe o percentual desta holding na fatia do parceiro.";
+        ? fatias.map((f) => "obra " + f.code + ": " + this.fmtPctCurto(f.efetivo) + "% do empreendimento, saindo dos " + this.fmtPctCurto(f.base) + "% do parceiro").join(" · ")
+        : "Informe o percentual desta holding sobre 100% do empreendimento.";
       return `<div style="display:grid;grid-template-columns:minmax(0,1fr) 120px 36px;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #f1f5f9;">
         <div style="min-width:0;">
           <div style="font-size:0.82rem;font-weight:700;color:#0f172a;">${this.esc(nome)}</div>
@@ -1661,9 +1690,22 @@ const ParametrizacaoParceiroApp = {
           <button type="button" class="btn btn-primary" style="height:36px;" onclick="ParametrizacaoParceiroApp.incluirHolding('${this.esc(s.id)}')">Incluir holding</button>
         </div>`
       : `<p style="margin:8px 0 0;font-size:0.78rem;color:#64748b;">${lista.length ? "Todas as holdings internas já estão nesta divisão." : "Nenhuma empresa com Holding interna ligada. Ligue a coluna em Empresas e volte aqui."}</p>`;
+    const ccsPag = empPag ? this.centrosDaEmpresa(empPag.id) : [];
+    const ccHold = empPag
+      ? `<label style="display:block;margin-top:12px;font-size:0.72rem;font-weight:700;color:#64748b;text-transform:uppercase;">Centro de custo do título das holdings (empresa ${this.esc(empPag.id)})
+          <select onchange="ParametrizacaoParceiroApp.setCcTituloHoldings('${this.esc(s.id)}', this.value)"
+            style="display:block;width:100%;margin-top:4px;height:36px;border:1px solid #e2e8f0;border-radius:6px;padding:0 10px;background:#fff;text-transform:none;font-weight:600;color:#0f172a;">
+            <option value="">Escolha o centro de custo</option>
+            ${ccsPag.map((c) => `<option value="${this.esc(c.id)}" ${String(c.id) === String(s.ccTituloHoldings || "") ? "selected" : ""}>${this.esc(c.id + " - " + (c.name || c.nome || ""))}</option>`).join("")}
+          </select>
+        </label>
+        <p style="margin:4px 0 0;font-size:0.72rem;color:#64748b;">O plano financeiro e o tipo de documento são os mesmos do título do parceiro (abaixo). O credor de cada holding é achado no Sienge pelo CNPJ.</p>`
+      : `<p style="margin:12px 0 0;font-size:0.78rem;color:#b45309;">Não achei a empresa com o CNPJ deste parceiro: sem ela não dá para gerar os títulos das holdings.</p>`;
     return `<section class="pp-bloco">
       <h4>Holdings internas</h4>
-      <p>Novo nível da fatia deste parceiro. Cada percentual vale sobre a parte dele. A soma das holdings fecha em 100%.</p>
+      <p>Parte da fatia deste parceiro que vai para as holdings. Cada percentual vale sobre 100% do empreendimento
+        (como no modelo antigo) e sai da fatia do parceiro; o restante fica com ele. O título de cada holding é pago
+        pela empresa do parceiro${empPag ? ` (<strong>${this.esc(empPag.id + " — " + (empPag.name || ""))}</strong>)` : ""}, no centro de custo escolhido abaixo.</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0;">
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;min-width:120px;">
           <div style="font-size:0.68rem;font-weight:700;color:#64748b;text-transform:uppercase;">Holdings</div>
@@ -1674,12 +1716,13 @@ const ParametrizacaoParceiroApp = {
           <strong style="color:#105436;">${this.fmtPct(total)}%</strong>
         </div>
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;min-width:120px;">
-          <div style="font-size:0.68rem;font-weight:700;color:#64748b;text-transform:uppercase;">Restante</div>
-          <strong style="color:${Math.abs(resto) < 0.001 ? "#105436" : "#b45309"};">${this.fmtPct(resto)}%</strong>
+          <div style="font-size:0.68rem;font-weight:700;color:#64748b;text-transform:uppercase;">Fica com o parceiro</div>
+          <strong style="color:${resto < -0.0001 ? "#b91c1c" : "#105436"};">${this.fmtPct(resto)}%</strong>
         </div>
       </div>
       ${linhas}
       ${escolha}
+      ${lista.length ? ccHold : ""}
     </section>`;
   },
 
@@ -3082,8 +3125,37 @@ const ParametrizacaoParceiroApp = {
         </div>
       </div>
       ${this.isSociedade(p) ? this.baseDistribuicaoHtml(p) : ""}
+      ${this.kindOf(p) === "parceria" ? this.parteEmpresaHtml(p) : ""}
       ${this.retencaoSaldoHtml(p)}
     `;
+  },
+
+  /* Parceria em SPE própria (ex.: Taguaí): a parte da empresa (o que não é do parceiro) também aparece na
+     distribuição, paga por transferência, sem título. */
+  parteEmpresaTransferencia(p) {
+    return !!(p && p.parteEmpresaTransferencia);
+  },
+
+  setParteEmpresaTransferencia(on) {
+    const p = this.current();
+    if (!p) return;
+    p.parteEmpresaTransferencia = !!on;
+    this.persist();
+    this.renderKeepScroll();
+  },
+
+  parteEmpresaHtml(p) {
+    const on = this.parteEmpresaTransferencia(p);
+    return `
+      <div class="crm-card" style="padding:16px;overflow:hidden;margin-top:12px;">
+        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Parte da empresa na distribuição</h3>
+        <p style="margin:0 0 10px;font-size:0.78rem;color:#64748b;line-height:1.4;">Para parceria em empresa própria (SPE), como a Taguaí.</p>
+        <label style="display:flex;gap:8px;align-items:flex-start;border:1px solid ${on ? "#105436" : "#e2e8f0"};background:${on ? "#e8f5ee" : "#fff"};border-radius:8px;padding:10px 12px;cursor:pointer;">
+          <input type="checkbox" ${on ? "checked" : ""} onchange="ParametrizacaoParceiroApp.setParteEmpresaTransferencia(this.checked)" style="margin-top:2px;">
+          <span><strong style="font-size:0.82rem;color:#1e293b;">Mostrar a parte da empresa, paga por transferência</strong>
+            <span style="display:block;font-size:0.76rem;color:#64748b;line-height:1.35;margin-top:2px;">A distribuição mostra 100% do resultado: a parte da empresa (ex.: 75%) entra com o aviso de transferência e não gera título; a parte do parceiro segue com título.</span></span>
+        </label>
+      </div>`;
   },
 
   /* Sociedade: o valor a distribuir sai do saldo em conta (padrão) ou só do resultado do mês
