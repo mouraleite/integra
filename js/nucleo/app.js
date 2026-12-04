@@ -21688,6 +21688,13 @@ function renegIsoLocal(d) {
   return dt.getFullYear() + "-" + m + "-" + day;
 }
 
+/* 04/12/2026: com proposta gravada aguardando o aceite, multa e juros ficam na data em que ela foi gravada
+   (não mudam nos 2 dias do aceite). Sem proposta gravada, a data é hoje. */
+function renegDataRefEncargos() {
+  const iso = String(window._renegDataBaseIso || "");
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(iso + "T12:00:00") : new Date();
+}
+
 function renegLimiteDataSinal() {
   let regras = {};
   try { regras = JSON.parse(localStorage.getItem("crm_moura_regras_negociacao") || "{}") || {}; } catch (e) { regras = {}; }
@@ -21699,7 +21706,11 @@ function renegLimiteDataSinal() {
   max.setDate(max.getDate() + dias);
   if (max.getDay() === 6) max.setDate(max.getDate() + 2);
   else if (max.getDay() === 0) max.setDate(max.getDate() + 1);
-  return { min: renegIsoLocal(min), max: renegIsoLocal(max) };
+  // 04/12/2026: a proposta vale só até o fim do mês; o sinal não passa do último dia do mês.
+  let maxIso = renegIsoLocal(max);
+  const fim = renegFimDoMes(renegIsoLocal(min));
+  if (fim && maxIso > fim) maxIso = fim;
+  return { min: renegIsoLocal(min), max: maxIso };
 }
 
 function renegAplicarLimiteDataSinal(preferido) {
@@ -21762,18 +21773,26 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
   window._renegPropostaCongelada = null;
   g_renegCustomer = customer;
   g_renegSale = sale;
-  
+  window._renegBillsOrig = allUnpaidBills;
+  // Proposta gravada aguardando o aceite: encargos na data em que foi gravada.
+  window._renegDataBaseIso = "";
+  try {
+    renegLerPropostasLocais();
+    window._renegDataBaseIso = window.renegDataBaseDaProposta(renegPropostaAtual());
+  } catch (e) {}
+  const refEncargos = renegDataRefEncargos();
+
   // Calculate Multa and Juros manually as requested
   g_renegBills = allUnpaidBills.map(b => {
     let corrected = b.value || 0;
     let multa = 0;
     let juros = 0;
     let isOverdue = false;
-    
+
     if (b.dueDate) {
        const diffDays = typeof window.daysOverdueUntilTarget === "function"
-         ? window.daysOverdueUntilTarget(b, new Date())
-         : Math.floor((new Date() - new Date(b.dueDate + 'T12:00:00')) / (1000 * 60 * 60 * 24));
+         ? window.daysOverdueUntilTarget(b, refEncargos)
+         : Math.floor((refEncargos - new Date(b.dueDate + 'T12:00:00')) / (1000 * 60 * 60 * 24));
        
        if (diffDays > 0) {
          isOverdue = true;
@@ -23725,7 +23744,7 @@ function renegDepoisDoAbatimento(bill, corte) {
   if (corte.integral) return { principal: 0, corrigido: 0 };
   const principalDepois = renegCentavos(Math.max(0, principalCheio - Math.min(corte.valor, principalCheio)));
   if (!(principalDepois > 0.009)) return { principal: 0, corrigido: 0 };
-  const dias = typeof window.daysOverdueUntilTarget === "function" ? window.daysOverdueUntilTarget(bill, new Date()) : 0;
+  const dias = typeof window.daysOverdueUntilTarget === "function" ? window.daysOverdueUntilTarget(bill, renegDataRefEncargos()) : 0;
   const ch = window.computeLateCharges(principalDepois, dias, 1);
   return { principal: principalDepois, corrigido: renegCentavos(principalDepois + (ch.multa || 0) + (ch.juros || 0)) };
 }
@@ -24626,8 +24645,67 @@ function renegPropostaId(customerId, saleId) {
   return String(customerId || "0") + "_" + String(saleId || "0").replace(/[^\w.-]+/g, "-");
 }
 
+/* 04/12/2026: proposta gravada aguardando o aceite do cliente.
+   - "Gravar proposta" congela a proposta (valores, juros e multa do dia) e dá 2 dias úteis para o aceite.
+   - Aceita, aí sim sai a proposta com o QR Code (status "ativa", aguardando o sinal).
+   - Vale só até o fim do mês (a virada pode trazer repactuação) e só pode ser gravada a partir do 2º dia útil. */
+function renegEhDiaUtil(iso) {
+  const J = window.CentralEmailJanela;
+  if (J && typeof J.diaUtil === "function") return J.diaUtil(iso);
+  const d = new Date(String(iso).slice(0, 10) + "T12:00:00");
+  return d.getDay() !== 0 && d.getDay() !== 6;
+}
+
+function renegMaisDiasUteis(iso, n) {
+  let d = String(iso || "").slice(0, 10);
+  let conta = 0;
+  for (let guarda = 0; conta < n && guarda < 40; guarda++) {
+    d = renegIsoMaisDias(d, 1);
+    if (renegEhDiaUtil(d)) conta++;
+  }
+  return d;
+}
+
+function renegFimDoMes(iso) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})/);
+  if (!m) return "";
+  const d = new Date(Number(m[1]), Number(m[2]), 0, 12);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function renegSegundoDiaUtil(iso) {
+  let d = String(iso || "").slice(0, 7) + "-01";
+  let conta = renegEhDiaUtil(d) ? 1 : 0;
+  for (let guarda = 0; conta < 2 && guarda < 15; guarda++) {
+    d = renegIsoMaisDias(d, 1);
+    if (renegEhDiaUtil(d)) conta++;
+  }
+  return d;
+}
+
+window.renegJanelaProposta = function(hojeIso) {
+  const hoje = String(hojeIso || renegIsoHoje()).slice(0, 10);
+  const seg = renegSegundoDiaUtil(hoje);
+  return { ok: hoje >= seg, segundoDiaUtil: seg, fimDoMes: renegFimDoMes(hoje) };
+};
+
+window.renegPropostaGravadaVale = function(p) {
+  if (!p || p.status !== "aguardando_aceite" || p.sinalPago) return false;
+  const hoje = renegIsoHoje();
+  const ate = String(p.aceiteAte || p.expiraEm || "");
+  if (!ate || hoje > ate) return false;
+  return !p.validaAte || hoje <= String(p.validaAte);
+};
+
+/** Data dos encargos da proposta gravada (vale enquanto aguarda o aceite e, aceita, enquanto aguarda o sinal). */
+window.renegDataBaseDaProposta = function(p) {
+  if (!p || !p.dataBase) return "";
+  if (!window.renegPropostaGravadaVale(p) && !window.renegPropostaEstaAtiva(p)) return "";
+  return String(p.dataBase).slice(0, 10);
+};
+
 window.renegPropostaEstaAtiva = function(p) {
-  if (!p || p.sinalPago || p.status === "concluida" || p.status === "expirada") return false;
+  if (!p || p.sinalPago || p.status === "concluida" || p.status === "expirada" || p.status === "aguardando_aceite") return false;
   const limite = String(p.expiraEm || renegIsoMaisDias(p.sinalDue, 2) || "");
   return !!limite && renegIsoHoje() <= limite;
 };
@@ -24666,12 +24744,13 @@ window.renegPropostaConcluidaRecente = function(p) {
 window.renegPropostaVale = function(p) {
   if (!p) return false;
   if (window.renegPropostaConcluidaRecente(p)) return true;
+  if (p.status === "aguardando_aceite") return window.renegPropostaGravadaVale(p);
   return p.status !== "concluida" && p.status !== "expirada" && (!!p.sinalPago || window.renegPropostaEstaAtiva(p));
 };
 
 window.renegPropostaProntaParaConfessao = function(p) {
   if (window.renegPropostaConcluidaRecente(p)) return true;
-  if (!p || p.status === "concluida") return false;
+  if (!p || p.status === "concluida" || p.status === "aguardando_aceite") return false;
   if (p.sinalPago) return true;
   if (p.status === "expirada") return false;
   if (!window.renegPropostaEstaAtiva(p)) return false;
@@ -24738,6 +24817,8 @@ function renegAplicarPropostaNaTela(p, opts) {
     if (typeof window.sincronizarSeletorModalidade === "function") window.sincronizarSeletorModalidade();
     if (typeof onRenegPaymentMethodChange === "function") onRenegPaymentMethodChange();
   }
+  const descontoEl = document.getElementById("reneg-discount-pct");
+  if (descontoEl && p.discountPct != null && p.discountPct !== "") descontoEl.value = String(p.discountPct);
   const sinalDue = document.getElementById("reneg-sinal-due");
   if (sinalDue && p.sinalDue) sinalDue.value = p.sinalDue;
   const firstDue = document.getElementById("reneg-first-due-date");
@@ -24774,7 +24855,9 @@ function renegAplicarPropostaNaTela(p, opts) {
     window._renegPropostaAvisada = p.id;
     alert(pago
       ? "Este contrato tem uma proposta ativa e o sinal já consta como pago. Os dados foram restaurados para gerar o termo de confissão de dívida."
-      : "Este contrato tem uma proposta ativa aguardando o sinal até " + renegIsoBr(p.sinalDue) + ". Os dados foram restaurados. O termo de confissão só sai depois do pagamento.");
+      : (p.status === "aguardando_aceite"
+        ? "Este contrato tem uma proposta gravada em " + renegIsoBr(p.dataBase) + " aguardando o aceite do cliente até " + renegIsoBr(p.aceiteAte) + ". Os valores foram restaurados como gravados. Se o cliente aceitou, clique em \"Cliente aceitou: gerar proposta\"."
+        : "Este contrato tem uma proposta ativa aguardando o sinal até " + renegIsoBr(p.sinalDue) + ". Os dados foram restaurados. O termo de confissão só sai depois do pagamento."));
   }
   return true;
 }
@@ -24910,7 +24993,7 @@ window.renegMarcarSinaisPagos = async function(map) {
   const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
   const abertas = [];
   map.forEach(function(p) {
-    if (!p || p.sinalPago || p.status === "concluida") return;
+    if (!p || p.sinalPago || p.status === "concluida" || p.status === "aguardando_aceite") return;
     abertas.push(p);
   });
   for (let i = 0; i < abertas.length; i++) {
@@ -25008,8 +25091,116 @@ window.atualizarBotaoReneg = function() {
     label.textContent = "Verificando proposta…";
     return;
   }
-  label.textContent = pago ? "Gerar termo de confissão de dívida" : "Gerar proposta de acordo";
+  if (pago) label.textContent = "Gerar termo de confissão de dívida";
+  else if (window.renegPropostaGravadaVale(p)) label.textContent = "Cliente aceitou: gerar proposta com QR Code";
+  else if (window.renegPropostaEstaAtiva(p)) label.textContent = "Gerar proposta de acordo";
+  else label.textContent = "Gravar proposta";
 };
+
+/* 04/12/2026: descarta a proposta gravada (cliente recusou ou o operador quer gravar outra). */
+window.renegDescartarPropostaGravada = async function() {
+  const p = renegPropostaAtual();
+  if (!p || p.status !== "aguardando_aceite") return;
+  const ok = typeof window.mouraConfirm === "function"
+    ? await window.mouraConfirm("Descartar a proposta gravada em " + renegIsoBr(p.dataBase) + "? A tela volta a calcular com os valores de hoje.")
+    : confirm("Descartar a proposta gravada em " + renegIsoBr(p.dataBase) + "?");
+  if (!ok) return;
+  p.status = "expirada";
+  p.expiradaEm = new Date().toISOString();
+  p.descartadaEm = p.expiradaEm;
+  const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
+  if (tabReneg) {
+    try { await tabReneg.gravar(p.id, { status: "expirada", expiradaEm: p.expiradaEm, descartadaEm: p.descartadaEm }, { merge: true }); }
+    catch (e) { alert("Não consegui descartar a proposta: " + ((e && e.message) || e)); return; }
+  }
+  renegRegistrarOcorrenciaProposta(p, "descartada");
+  window._renegPropostaAvisada = null;
+  if (g_renegCustomer && g_renegSale && window._renegBillsOrig) showRenegotiationView(g_renegCustomer, g_renegSale, window._renegBillsOrig);
+};
+
+function renegRegistrarOcorrenciaProposta(p, etapa) {
+  try {
+    if (!p || !p.customerId || !window.AppState) return;
+    const cid = String(p.customerId);
+    if (!AppState.notes) AppState.notes = {};
+    const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+    const id = "reneg-prop-" + p.id + "-" + etapa + "-" + String(p.dataBase || renegIsoHoje()).replace(/-/g, "");
+    if (lista.some((n) => n && n.id === id)) return;
+    const user = AppState.currentUser || {};
+    const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const forma = p.cenario === "somar" ? "somadas às próximas parcelas" : (p.cenario === "diluir" ? "diluídas nas parcelas a vencer" : "em acordo separado");
+    const titulo = String(p.saleId || "").replace(/^B-/i, "").split("-")[0];
+    let texto;
+    if (etapa === "gravada") {
+      const res = p.resultados || {};
+      texto = "Proposta de acordo gravada - título " + (titulo || "—") + ".\n"
+        + "Sinal de " + brl(p.sinalValue) + " até " + renegIsoBr(p.sinalDue) + " + " + (Number(p.instQty) || 0) + "× de " + brl(p.installmentValue) + " " + forma + ".\n"
+        + (res.grossDebt ? "Total a renegociar " + brl(res.grossDebt) + " (multa e juros calculados em " + renegIsoBr(p.dataBase) + ", congelados na proposta).\n" : "")
+        + "Prazo para o cliente dar o aceite: até " + renegIsoBr(p.aceiteAte) + " (2 dias úteis). Proposta válida até " + renegIsoBr(p.validaAte) + ".";
+    } else if (etapa === "aceita") {
+      texto = "Cliente aceitou a proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " - título " + (titulo || "—") + ". Proposta com QR Code gerada; sinal de " + brl(p.sinalValue) + " até " + renegIsoBr(p.sinalDue) + ".";
+    } else {
+      texto = "Proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " descartada - título " + (titulo || "—") + ".";
+    }
+    lista.unshift({
+      id: id,
+      date: new Date().toISOString(),
+      author: user.name || user.nome || user.email || "",
+      canal: "Integra",
+      iniciativa: "Ativo",
+      text: texto,
+      saleId: titulo || "",
+      prazoAceite: etapa === "gravada" ? (p.aceiteAte || "") : "",
+      promiseStatus: null
+    });
+    if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+    if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+  } catch (e) {
+    console.warn("[Renegociação] ocorrência da proposta", e);
+  }
+}
+
+async function renegGravarPropostaAceite(results) {
+  const hoje = renegIsoHoje();
+  const jan = window.renegJanelaProposta(hoje);
+  if (!jan.ok) {
+    alert("A proposta de acordo só pode ser gravada a partir do 2º dia útil do mês (" + renegIsoBr(jan.segundoDiaUtil) + "), para já incluir a repactuação da virada do mês.");
+    return null;
+  }
+  let aceiteAte = renegMaisDiasUteis(hoje, 2);
+  if (aceiteAte > jan.fimDoMes) aceiteAte = jan.fimDoMes;
+  const fmtR = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const msg = "Gravar a proposta: sinal de " + fmtR(results.sinalValue) + " + " + (Number(results.instQty) || 0) + "× de " + fmtR(results.installmentValue) + "?\n\n"
+    + "Os valores (inclusive multa e juros de hoje) ficam congelados. O cliente tem até " + renegIsoBr(aceiteAte) + " para dar o aceite; "
+    + "a proposta vale até " + renegIsoBr(jan.fimDoMes) + ". Com o aceite, gere a proposta com o QR Code.";
+  const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+  if (!ok) return null;
+  let salva;
+  try {
+    salva = await renegSalvarProposta(results, { gravada: true, aceiteAte: aceiteAte, validaAte: jan.fimDoMes, dataBase: hoje });
+  } catch (e) {
+    alert("Não consegui gravar a proposta: " + ((e && e.message) || e));
+    return null;
+  }
+  window._renegDataBaseIso = hoje;
+  window._renegPropostaAvisada = salva.id;
+  renegRegistrarOcorrenciaProposta(salva, "gravada");
+  renegMontarAvisoProposta(salva, false);
+  window.atualizarBotaoReneg();
+  alert("Proposta gravada e registrada nas ocorrências. Prazo para o aceite do cliente: " + renegIsoBr(aceiteAte) + ".");
+  return salva;
+}
+
+/** Compara a tela com a proposta gravada (forma, sinal, parcelas e valor). Devolve a lista de diferenças. */
+function renegDiferencasDaGravada(results, p) {
+  const difs = [];
+  const fmtR = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  if (String(results.cenario || "") !== String(p.cenario || "")) difs.push("forma de pagamento");
+  if (Math.abs((Number(results.sinalValue) || 0) - (Number(p.sinalValue) || 0)) > 0.05) difs.push("sinal (" + fmtR(results.sinalValue) + " na tela, " + fmtR(p.sinalValue) + " gravado)");
+  if (Number(results.instQty) !== Number(p.instQty)) difs.push("quantidade de parcelas (" + results.instQty + " na tela, " + p.instQty + " gravada)");
+  if (Math.abs((Number(results.installmentValue) || 0) - (Number(p.installmentValue) || 0)) > 0.05) difs.push("valor da parcela (" + fmtR(results.installmentValue) + " na tela, " + fmtR(p.installmentValue) + " gravado)");
+  return difs;
+}
 
 function renegMontarAvisoProposta(p, pago) {
   const box = document.getElementById("reneg-proposta-aviso");
@@ -25045,6 +25236,12 @@ function renegMontarAvisoProposta(p, pago) {
         + (conf.ok ? "Termo conferido com a proposta" : "Termo diferente da proposta") + " em " + renegIsoBr(String(conf.em || "").slice(0, 10))
         + ":</strong> " + linhas + "</div>";
     }
+  } else if (p.status === "aguardando_aceite") {
+    box.innerHTML = "<strong>Proposta gravada em " + renegIsoBr(p.dataBase) + " aguardando o aceite do cliente até " + renegIsoBr(p.aceiteAte) + ".</strong> "
+      + "Sinal de " + valor + " até " + prazo + " + " + (Number(p.instQty) || 0) + "× de " + fmtR(p.installmentValue) + ". "
+      + "Multa e juros estão congelados na data da gravação. A proposta vale até " + renegIsoBr(p.validaAte) + ". "
+      + "Com o aceite, clique em \"Cliente aceitou: gerar proposta com QR Code\". "
+      + '<button type="button" class="btn btn-secondary" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;" onclick="renegDescartarPropostaGravada()">Descartar proposta gravada</button>';
   } else {
     box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
   }
@@ -25073,6 +25270,14 @@ window.renegChecarPropostaAtiva = async function() {
     return;
   }
   window._renegChecandoProposta = false;
+  // 04/12/2026: a data dos encargos acompanha a proposta gravada; se mudou (achou agora ou ela venceu), refaz a tela.
+  const baseCerta = window.renegDataBaseDaProposta(p);
+  if (baseCerta !== String(window._renegDataBaseIso || "") && g_renegCustomer && g_renegSale && window._renegBillsOrig && !window._renegRefazendo) {
+    window._renegRefazendo = true;
+    try { showRenegotiationView(g_renegCustomer, g_renegSale, window._renegBillsOrig); }
+    finally { window._renegRefazendo = false; }
+    return;
+  }
   if (!aberta) {
     renegMontarAvisoProposta(null, false);
     window.atualizarBotaoReneg();
@@ -25104,26 +25309,49 @@ async function renegSalvarProposta(results, extra) {
     .filter(function(c) { return c.checked; })
     .map(function(c) { return String(c.value); });
   const sinalDue = String(results.sinalDueStr || document.getElementById("reneg-sinal-due")?.value || "").slice(0, 10);
+  const gravada = !!(extra && extra.gravada);
+  // 04/12/2026: proposta aceita herda a data-base e a validade (fim do mês) da proposta gravada.
+  const anteriorProp = window._renegPropostasMap && window._renegPropostasMap.get(id);
+  const deGravada = !gravada && anteriorProp && anteriorProp.status === "aguardando_aceite" ? anteriorProp : null;
+  const validaAte = gravada ? extra.validaAte : ((deGravada && deGravada.validaAte) || renegFimDoMes(renegIsoHoje()));
+  let expiraEm = gravada ? extra.aceiteAte : renegIsoMaisDias(sinalDue, 2);
+  if (validaAte && expiraEm > validaAte) expiraEm = validaAte;
   const dados = {
     customerId: customerId,
     saleId: saleId,
     customerName: customer.name || "",
-    status: "ativa",
+    status: gravada ? "aguardando_aceite" : "ativa",
     sinalPago: false,
     cenario: results.cenario || results.paymentMethod,
     paymentMethod: results.paymentMethod,
     sinalPct: results.sinalPct,
     sinalValue: Number(results.sinalValue) || 0,
     sinalDue: sinalDue,
-    expiraEm: renegIsoMaisDias(sinalDue, 2),
+    expiraEm: expiraEm,
+    validaAte: validaAte,
     instQty: results.instQty,
     installmentValue: Number(results.installmentValue) || 0,
+    discountPct: Number(results.discountPct) || 0,
     firstDueDate: String(results.firstDueDate || "").slice(0, 10),
     selectedBillIds: selected,
     createdAt: new Date().toISOString(),
     createdBy: u.name || u.nome || "",
     createdByEmail: u.email || ""
   };
+  if (gravada) {
+    dados.dataBase = extra.dataBase;
+    dados.aceiteAte = extra.aceiteAte;
+    dados.gravadaEm = dados.createdAt;
+    dados.aceitaEm = null;
+    // Foto da proposta no dia: totais (com multa e juros) e o cronograma da tela.
+    try { dados.resultados = JSON.parse(JSON.stringify(results)); } catch (e) { dados.resultados = null; }
+    try { dados.cronograma = renegLerAgenda(); } catch (e) { dados.cronograma = null; }
+  } else if (deGravada) {
+    dados.dataBase = deGravada.dataBase || "";
+    dados.aceiteAte = deGravada.aceiteAte || "";
+    dados.gravadaEm = deGravada.gravadaEm || deGravada.createdAt || "";
+    dados.aceitaEm = dados.createdAt;
+  }
   await tabReneg.gravar(id, dados, { merge: true });
   dados.id = id;
   if (extra && extra.codigo) {
@@ -26629,6 +26857,21 @@ function generateAgreementPDF() {
   const pago = window.renegPropostaProntaParaConfessao(proposta) || !!(results && results.abatimentoSinal);
   const modo = pago ? "confissao" : "proposta";
   if (modo === "proposta") {
+    // 04/12/2026: sem proposta gravada, o botão grava a proposta (aguardando o aceite). Com o aceite, gera o PDF.
+    const gravadaVale = window.renegPropostaGravadaVale(proposta);
+    if (!gravadaVale && !window.renegPropostaEstaAtiva(proposta)) {
+      await renegGravarPropostaAceite(results);
+      return;
+    }
+    if (gravadaVale) {
+      const difs = renegDiferencasDaGravada(results, proposta);
+      if (difs.length) {
+        alert("A tela está diferente da proposta gravada em " + renegIsoBr(proposta.dataBase) + ": " + difs.join("; ") + ".\n\n"
+          + "Os valores gravados foram restaurados. Confira e clique de novo. Para propor outra condição, descarte a proposta gravada.");
+        renegAplicarPropostaNaTela(proposta, { silencioso: true });
+        return;
+      }
+    }
     const pix = await renegPedirPdfPix();
     if (!pix) return;
     const unitProp = (g_renegSale && AppState.units && AppState.units[g_renegSale.unitId]) || {};
@@ -26647,6 +26890,7 @@ function generateAgreementPDF() {
     let salva = null;
     try { salva = await renegSalvarProposta(results, { codigo: pack.codigo, reparcelamento: pack.reparcelamento }); }
     catch (e) { alert("O PDF da proposta foi baixado, mas não consegui gravar no banco: " + ((e && e.message) || e)); return; }
+    if (gravadaVale) renegRegistrarOcorrenciaProposta(salva, "aceita");
     renegMontarAvisoProposta(salva, false);
     window.atualizarBotaoReneg();
     return;
@@ -51749,13 +51993,16 @@ async function loadRenegotiationHistory(customerId, saleId) {
                     return badge;
                 };
 
-                if (btnRenegotiate) {
+                // 04/12/2026: passado o prazo mínimo entre acordos (hoje 24 meses), o acordo quebrado não trava mais
+                // nada e o aviso some da ficha e da renegociação.
+                const avisoQuebrado = monthsAgo < blockMonths;
+                if (btnRenegotiate && avisoQuebrado) {
                     const b1 = createBadge();
                     // 03/12/2026: fica junto dos botões de informação, antes do separador das ações (Renegociar / Distrato).
                     const sep = btnRenegotiate.parentNode.querySelector(".ficha-acoes-sep");
                     btnRenegotiate.parentNode.insertBefore(b1, sep || btnRenegotiate);
                 }
-                if (btnBack) {
+                if (btnBack && avisoQuebrado) {
                     const b2 = createBadge();
                     btnBack.parentNode.insertBefore(b2, btnBack.nextSibling);
                 }
