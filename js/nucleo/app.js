@@ -21917,8 +21917,6 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
     const indexerDisplay = indexerCode ? `<span style="font-weight:700;color:#5d4037;">${indexerCode}</span>` : '—';
     const indexerNameDisplay = indexerName || '—';
 
-    const disabledAttr = selectable ? '' : 'disabled';
-    const checkedAttr = selectable ? 'checked' : '';
     const dueLabel = bill.dueDate
       ? new Date(bill.dueDate + 'T12:00:00').toLocaleDateString('pt-BR')
       : 'N/D';
@@ -21928,7 +21926,11 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
 
     row.innerHTML = `
       <td style="text-align: center; padding: 6px;">
-        <input type="checkbox" class="reneg-bill-check" value="${instId}" ${checkedAttr} ${disabledAttr} onclick="return false;" style="width: 15px; height: 15px; margin: 0; cursor: not-allowed;">
+        ${bill.isOverdue
+          ? `<input type="checkbox" class="reneg-bill-check" data-vencida="1" value="${instId}" checked onclick="return false;" title="Parcela vencida: entra obrigatoriamente no acordo" style="width: 15px; height: 15px; margin: 0; cursor: not-allowed;">`
+          : (selectable
+            ? `<input type="checkbox" class="reneg-bill-check" value="${instId}" checked onchange="calculateRenegotiation()" title="Parcela a vencer sugerida para o acordo: desmarque para deixar de fora" style="width: 15px; height: 15px; margin: 0; cursor: pointer;">`
+            : `<input type="checkbox" class="reneg-bill-check" value="${instId}" disabled onclick="return false;" style="width: 15px; height: 15px; margin: 0; cursor: not-allowed;">`)}
       </td>
       <td style="padding:6px;"><strong>${parcNum}</strong></td>
       <td style="padding:6px;">${dueLabel}${overdueBadge}</td>
@@ -21973,7 +21975,8 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
 
 function toggleAllRenegBills(checked) {
   const checkboxes = document.querySelectorAll('.reneg-bill-check:not([disabled])');
-  checkboxes.forEach(c => c.checked = checked);
+  // 04/12/2026: vencidas entram sempre no acordo; só as a vencer sugeridas podem ser desmarcadas.
+  checkboxes.forEach(c => { c.checked = c.dataset.vencida === "1" ? true : checked; });
   calculateRenegotiation();
 }
 
@@ -24760,7 +24763,7 @@ function renegAplicarPropostaNaTela(p, opts) {
     const wanted = new Set(p.selectedBillIds.map(String));
     document.querySelectorAll(".reneg-bill-check").forEach(function(c) {
       if (c.disabled) return;
-      c.checked = wanted.has(String(c.value));
+      c.checked = c.dataset.vencida === "1" || wanted.has(String(c.value));
     });
   }
   window._renegRestaurando = false;
