@@ -23429,15 +23429,28 @@ function renegParcelasParaSinal() {
 }
 
 /** Data em que os recebimentos do contrato fecham o valor do sinal. */
+// 04/12/2026: a partir de quando um pagamento pode ser o sinal. Com proposta salva, desde o dia da proposta;
+// sem proposta, só os últimos 30 dias (pagamento antigo do contrato não é sinal de renegociação).
+function renegInicioJanelaSinal() {
+  const porDias = renegIsoLocal(new Date(Date.now() - RENEG_SINAL_DESCOBERTO_DIAS * 86400000));
+  try {
+    const p = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
+    const criada = p && String(p.createdAt || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(criada || "")) return criada < porDias ? criada : porDias;
+  } catch (e) {}
+  return porDias;
+}
+
 function renegDataPagamentoSinal(sinal, parcelas) {
   const alvo = Math.round((Number(sinal) || 0) * 100);
   if (!(alvo > 0)) return "";
+  const inicio = renegInicioJanelaSinal();
   const porData = new Map();
   (parcelas || []).forEach((inst) => {
     (inst.receipts || []).forEach((r) => {
       const v = renegValorRecibo(r);
       const d = renegIsoRecibo(r);
-      if (!(v > 0.009) || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+      if (!(v > 0.009) || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d < inicio) return;
       if (!porData.has(d)) porData.set(d, []);
       porData.get(d).push(Math.round(v * 100));
     });
@@ -23650,15 +23663,22 @@ function renegExplicarAbatimentoSinal(sinalValor) {
   return { sinal: sinal, data: data, dataBr: dataBr, linhas: linhas, porId: porId, texto: renegTextoAbatimento(sinal, dataBr, linhas) };
 }
 
-/** Sinal já pago no Sienge: no mesmo dia quitou uma parcela inteira e abateu a seguinte. */
+// Janela (em dias) em que um pagamento ainda pode ser o sinal de uma renegociação.
+const RENEG_SINAL_DESCOBERTO_DIAS = 30;
+
+/** Sinal já pago no Sienge: no mesmo dia quitou uma parcela inteira e abateu a seguinte (só nos últimos 30 dias). */
 function renegDescobrirSinalPago() {
   const parcelas = renegParcelasParaSinal();
   if (!parcelas.length) return null;
+  // 04/12/2026: só pagamentos recentes contam como sinal de renegociação (o sinal vence em poucos dias e a proposta
+  // expira logo depois). Antes olhava o contrato inteiro e um pagamento comum de 2023 (quitou uma parcela e abateu a
+  // seguinte) virava "sinal pago" na renegociação de hoje.
+  const limite = renegIsoLocal(new Date(Date.now() - RENEG_SINAL_DESCOBERTO_DIAS * 86400000));
   const datas = new Set();
   parcelas.forEach(function(inst) {
     (inst.receipts || []).forEach(function(r) {
       const d = renegIsoRecibo(r);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && renegValorRecibo(r) > 0.009) datas.add(d);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d >= limite && renegValorRecibo(r) > 0.009) datas.add(d);
     });
   });
   let melhor = null;
