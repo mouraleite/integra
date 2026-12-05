@@ -267,10 +267,82 @@ async function abrirDireto(page, emp, unidade, log) {
   return f;
 }
 
+// Consulta de Unidades nova do Sienge (visto em 04/12/2026): #/comercial/gestao-de-unidades/unidades.
+// Caixas de escolha "Empreendimento" e "Unidade" (digita e escolhe a opção), CONSULTAR, e o lápis da linha
+// abre o Cadastro (página 598) da unidade.
+const TELA_CONSULTA = "#/comercial/gestao-de-unidades/unidades";
+
+async function escolherOpcao(page, frame, rotulo, digitar, testeOpcao, log) {
+  const campo = frame.getByLabel(rotulo, { exact: true }).first();
+  await campo.waitFor({ state: "visible", timeout: 20000 });
+  await campo.click();
+  await campo.fill("");
+  await campo.pressSequentially(String(digitar), { delay: 60 });
+  const fim = Date.now() + 15000;
+  while (Date.now() < fim) {
+    await page.waitForTimeout(700);
+    const ops = frame.getByRole("option");
+    const n = await ops.count().catch(() => 0);
+    for (let i = 0; i < n; i++) {
+      const t = String(await ops.nth(i).innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+      if (testeOpcao(t)) {
+        await ops.nth(i).click();
+        await page.waitForTimeout(500);
+        return t;
+      }
+    }
+  }
+  throw new Error(`Na Consulta de Unidades, "${rotulo}" não ofereceu ${digitar}.`);
+}
+
+async function abrirPelaConsultaNova(page, emp, unidade, log) {
+  await irHash(page, TELA_CONSULTA);
+  log("Abrindo a Consulta de Unidades");
+  let frame = null;
+  const fim = Date.now() + 25000;
+  while (!frame && Date.now() < fim) {
+    for (const f of page.frames()) {
+      if (await f.getByLabel("Empreendimento", { exact: true }).first().isVisible().catch(() => false)) { frame = f; break; }
+    }
+    if (!frame) await page.waitForTimeout(700);
+  }
+  if (!frame) throw new Error("A Consulta de Unidades do Sienge não abriu (não achei o filtro Empreendimento).");
+  await escolherOpcao(page, frame, "Empreendimento", emp.id, (t) => t.indexOf(emp.id + " ") === 0 || t.indexOf(emp.id + "-") === 0, log);
+  await page.waitForTimeout(800);
+  await escolherOpcao(page, frame, "Unidade", unidade.nome, (t) => mesmo(t.replace(/^\d+\s*-\s*/, ""), unidade.nome), log);
+  await frame.getByRole("button", { name: /consultar/i }).first().click();
+  // Linha com a unidade; o primeiro botão da coluna Ações é o lápis (editar).
+  const fimL = Date.now() + 30000;
+  let linha = null;
+  while (!linha && Date.now() < fimL) {
+    await page.waitForTimeout(800);
+    const linhas = frame.getByRole("row");
+    const n = await linhas.count().catch(() => 0);
+    for (let i = 1; i < n; i++) {
+      const cels = await linhas.nth(i).getByRole("cell").allInnerTexts().catch(() => []);
+      if (cels.some((c) => mesmo(c, unidade.nome))) { linha = linhas.nth(i); break; }
+    }
+  }
+  if (!linha) throw new Error(`A unidade ${unidade.nome} não apareceu na Consulta de Unidades.`);
+  for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
+  const editar = linha.locator('[aria-label*="dit" i], [title*="dit" i], [aria-label*="lter" i], [title*="lter" i]').first();
+  if (await editar.count().catch(() => 0)) await editar.click();
+  else await linha.getByRole("button").first().click();
+  const f = await quadroDaUnidade(page, emp, unidade, 30000);
+  if (!f) throw new Error(`Cliquei no lápis da unidade ${unidade.nome}, mas o cadastro dela não abriu.`);
+  return f;
+}
+
 async function abrirUnidade(page, emp, unidade, log, avisos) {
   const direto = await abrirDireto(page, emp, unidade, log);
   if (direto) return direto;
-  const f = await abrirPelaLista(page, emp, unidade, log, avisos);
+  let f;
+  try {
+    f = await abrirPelaConsultaNova(page, emp, unidade, log);
+  } catch (e) {
+    log(`${unidade.nome}: ${e.message} Tentando pela aba antiga.`);
+    f = await abrirPelaLista(page, emp, unidade, log, avisos);
+  }
   aprenderModelo(page, emp, unidade, log);
   return f;
 }
@@ -401,4 +473,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, VERSAO: 4, copiarInscricoes, retrato, guardarRetrato };
+module.exports = { PRONTO: true, VERSAO: 5, copiarInscricoes, retrato, guardarRetrato };

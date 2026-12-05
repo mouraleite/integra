@@ -10,7 +10,7 @@ window.InscricaoUnidades = {
     return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   },
 
-  VERSAO_ROBO: 4,
+  VERSAO_ROBO: 5,
 
   podeUsar() {
     return typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin();
@@ -169,7 +169,7 @@ window.InscricaoUnidades = {
       this.pintar();
       return false;
     }
-    // Versão 4: unidade aberta pela Consulta de Unidades e endereço aprendido (05/12/2026).
+    // Versão 5: unidade aberta pela Consulta de Unidades nova (lápis) e endereço aprendido (05/12/2026).
     if (!status.unidades || Number(status.versaoUnidades || 0) < this.VERSAO_ROBO) {
       gp.baixarInstaladorRobo();
       this.st.msg = "O robô deste computador ainda não sabe mexer nas unidades. A atualização foi baixada: abra o arquivo \"Ligar robo do Sienge\" (barra de downloads), espere aparecer LIGADO e clique de novo.";
