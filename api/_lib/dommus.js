@@ -359,10 +359,18 @@ async function handler(req, res) {
     if (acao === "config") return responder(res, 200, { configurada: dommus.configurada(), config: await lerConfig() });
     if (acao === "templates") {
       const cfg = await lerConfig();
-      const ref = await atendimentoReferencia(cfg);
+      // Cada etapa diz o que o Dommus recusou (o 401 "Usuário não possui acesso" é permissão do usuário da API no Conecta).
+      const etapa = async (nome, fn) => {
+        try { return await fn(); } catch (e) {
+          const acesso = e && (e.status === 401 || e.status === 403);
+          throw new Error(nome + ": " + e.message + (acesso ? " — o login funcionou, mas o usuário da API (DOMMUS_USUARIO) não tem permissão para este recurso no Conecta. Peça ao Dommus para liberar no perfil dele." : ""));
+        }
+      };
+      const ref = cfg.atendimentoRef ? String(cfg.atendimentoRef) : await etapa("Listar atendimentos (GET /atendimento)", () => atendimentoReferencia(cfg));
       if (!ref) throw new Error("Nenhum atendimento do número da empresa nos últimos 30 dias para ler os templates. Faça um primeiro envio ou informe o número na configuração.");
+      const lista = await etapa("Templates do WhatsApp (GET /atendimento/" + ref + "/whatsapp/templates)", () => dommus.templates(ref));
       if (!cfg.atendimentoRef) await gravarConfig({ atendimentoRef: ref }).catch(() => {});
-      return responder(res, 200, { templates: (await dommus.templates(ref)).map((t) => ({ id: t.id, nome: t.nome })) });
+      return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })) });
     }
     if (acao === "enviar") {
       const quem = String(req.integraEmail || "").toLowerCase();
