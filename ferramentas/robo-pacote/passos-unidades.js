@@ -176,6 +176,13 @@ function vigiar(page) {
     avisos.push(d.message().replace(/\s+/g, " ").trim());
     d.accept().catch(() => {});
   });
+  // O lápis pode abrir o cadastro numa aba nova: os avisos dela entram na mesma lista.
+  page.context().on("page", (nova) => {
+    nova.on("dialog", (d) => {
+      avisos.push(d.message().replace(/\s+/g, " ").trim());
+      d.accept().catch(() => {});
+    });
+  });
   page.__roboAvisos = avisos;
   return avisos;
 }
@@ -325,7 +332,10 @@ async function quadroDaUnidade(page, emp, unidade, ms) {
   const fim = Date.now() + ms;
   while (Date.now() < fim) {
     const diag = [];
-    for (const f of page.frames()) {
+    // Todas as abas do navegador do robô: o lápis pode abrir o cadastro numa aba nova.
+    const quadros = [];
+    for (const pg of page.context().pages()) for (const f of pg.frames()) quadros.push(f);
+    for (const f of quadros) {
       const insc = await acharCampo(f, ["inscricao imobiliaria", "inscrição imobiliária"]);
       if (!insc) continue;
       const un = await acharCampo(f, ["unidade"]);
@@ -338,9 +348,25 @@ async function quadroDaUnidade(page, emp, unidade, ms) {
       const nomeOk = un && mesmo(un.valor, unidade.nome);
       const empOk = em && mesmo(em.valor, emp.id);
       const codOk = cod && unidade.id && String(cod.valor).trim() === String(unidade.id).trim();
-      if ((nomeOk && empOk) || (codOk && (nomeOk || !un))) return f;
+      if ((nomeOk && empOk) || (codOk && (nomeOk || !un))) {
+        if (f.page() !== page) await f.page().bringToFront().catch(() => {});
+        return f;
+      }
     }
-    ultimoDiagnostico = diag.join(" | ") || "nenhum quadro com o campo Inscrição imobiliária";
+    if (!diag.length) {
+      // Nada achado: diz que abas e quadros existem e quantos campos cada um tem (sem valores).
+      const abas = [];
+      for (const pg of page.context().pages()) {
+        const partes = [];
+        for (const f of pg.frames()) {
+          const n = await f.locator("input:visible, textarea:visible").count().catch(() => -1);
+          const u = f.url().replace(/^https?:\/\/[^/]+/, "").split("?")[0].slice(0, 70);
+          partes.push(`${u || "(vazio)"}: ${n} campos`);
+        }
+        abas.push(partes.join(", "));
+      }
+      ultimoDiagnostico = `nenhum quadro com o campo Inscrição imobiliária; ${abas.length} aba(s): ` + abas.map((a, i) => `[${i + 1}] ${a}`).join(" ");
+    } else ultimoDiagnostico = diag.join(" | ");
     await page.waitForTimeout(600);
   }
   return null;
@@ -528,6 +554,11 @@ async function abrirPelaLista(page, emp, unidade, log, avisos) {
 }
 
 async function voltarParaLista(page) {
+  // Fecha abas extras que o lápis tenha aberto, para a próxima unidade começar limpa.
+  for (const pg of page.context().pages()) {
+    if (pg !== page) await pg.close().catch(() => {});
+  }
+  await page.bringToFront().catch(() => {});
   await page.waitForTimeout(400);
 }
 
@@ -605,4 +636,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, VERSAO: 10, copiarInscricoes, retrato, guardarRetrato };
+module.exports = { PRONTO: true, VERSAO: 11, copiarInscricoes, retrato, guardarRetrato };
