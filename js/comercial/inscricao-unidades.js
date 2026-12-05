@@ -299,14 +299,15 @@ window.InscricaoUnidades = {
         ${s.rodando ? `<button type="button" class="btn btn-cancel btn-sm" onclick="InscricaoUnidades.parar()">Parar</button>` : ""}
         <button type="button" class="btn btn-excel btn-sm" ${s.unidades.length ? "" : "disabled"} onclick="InscricaoUnidades.exportar()">Excel</button>
       </div>
-      <p class="cxr-sub" style="margin:0 0 8px">Comece por <b>Ler 1 unidade</b> e <b>Testar gravação em 1</b> e confira no Sienge. Na primeira vez, se o robô pedir, abra na janela dele: Comercial &gt; Gestão de Unidades &gt; Unidades &gt; Cadastro de Unidades (ele guarda o caminho). A Localização não é alterada; inscrição já preenchida com outro valor fica como conflito.</p>
+      <p class="cxr-sub" style="margin:0 0 8px">Comece por <b>Ler 1 unidade</b> e <b>Testar gravação em 1</b> e confira no Sienge. O robô entra no Sienge com o seu usuário (se a Microsoft pedir a senha, digite na janela do robô) e abre cada unidade direto no Cadastro. A Localização não é alterada; inscrição já preenchida com outro valor fica como conflito.</p>
       ${s.msg ? `<div style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:6px;padding:6px 10px;font-size:.8rem;margin-bottom:8px">${this.esc(s.msg)}</div>` : ""}
       ${s.rodando || (a && a.fim) ? `<div class="ml-load" style="padding:8px 0">
           ${s.rodando ? '<div class="loading-spinner"></div>' : ""}
           <div class="loading-status-text">${this.esc((a && a.msg) || "")}</div>
           <div class="ml-load-track"><div class="loading-progress-bar" style="width:${pct}%"></div></div>
           <div class="loading-time-text">${feitos} de ${(a && a.total) || 0} · ${pct}%</div>
-        </div>` : ""}
+        </div>
+        ${a && a.log && a.log.length ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 10px;margin-bottom:8px;font:12px/1.45 Consolas,monospace;color:#334155;max-height:120px;overflow:auto">${a.log.slice(-8).map((l) => this.esc(l)).join("<br>")}</div>` : ""}` : ""}
       ${Object.keys(cont).length ? `<div class="cxr-sub" style="margin:4px 0 8px">${Object.entries(cont).map(([k, n]) => `${this.esc((this.STATUS[k] || [k])[0])}: <b>${n}</b>`).join(" · ")}</div>` : ""}
       ${s.retrato ? `<div class="cxr-sub" style="margin-bottom:8px">O robô guardou um retrato da tela do Sienge onde travou (${this.esc(s.retrato.arquivo || "")}). <button type="button" class="btn btn-secondary btn-sm" onclick="InscricaoUnidades.baixarRetrato()">Baixar retrato</button> e mande para ajustar o passo.</div>` : ""}
       ${s.unidades.length ? `<input type="search" class="cem-campo" placeholder="Filtrar unidade ou inscrição" value="${this.esc(s.filtro)}" oninput="InscricaoUnidades.filtrar(this.value)" style="margin-bottom:6px;width:280px">

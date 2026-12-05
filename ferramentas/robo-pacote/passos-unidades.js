@@ -199,8 +199,47 @@ async function preencher(page, campo, valor) {
   await page.waitForTimeout(700);
 }
 
-// Na lista: filtra o empreendimento e a unidade e abre a edição da unidade.
+// Cadastro de Unidades > Cadastro abre direto pelo endereço (visto em 04/12/2026):
+// #/common/page/598/<base64 de "entity.unidadePK.nuUnidade=01-01&entity.unidadePK.cdEmpreendimento=10100">
+const PAGINA_CADASTRO = "#/common/page/598/";
+function hashDaUnidade(emp, unidade) {
+  const p = "entity.unidadePK.nuUnidade=" + encodeURIComponent(unidade.nome) + "&entity.unidadePK.cdEmpreendimento=" + encodeURIComponent(emp.id);
+  return PAGINA_CADASTRO + Buffer.from(p, "utf8").toString("base64");
+}
+
+// Quadro do cadastro já com a unidade e o empreendimento certos (não aceita a tela da unidade anterior).
+async function quadroDaUnidade(page, emp, unidade, ms) {
+  const fim = Date.now() + ms;
+  while (Date.now() < fim) {
+    for (const f of page.frames()) {
+      if (await f.evaluate(() => !!window.__roboVelho).catch(() => true)) continue;
+      const insc = await acharCampo(f, ["inscricao imobiliaria", "inscrição imobiliária"]);
+      if (!insc) continue;
+      const un = await acharCampo(f, ["unidade"]);
+      const em = await acharCampo(f, ["empreendimento"]);
+      if (un && mesmo(un.valor, unidade.nome) && (!em || mesmo(em.valor, emp.id))) return f;
+    }
+    await page.waitForTimeout(600);
+  }
+  return null;
+}
+
+async function abrirDireto(page, emp, unidade) {
+  for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
+  const h = hashDaUnidade(emp, unidade);
+  await page.evaluate((x) => { window.location.hash = "#/"; setTimeout(() => { window.location.hash = x; }, 300); }, h);
+  return quadroDaUnidade(page, emp, unidade, 25000);
+}
+
 async function abrirUnidade(page, emp, unidade, log, avisos) {
+  const direto = await abrirDireto(page, emp, unidade);
+  if (direto) return direto;
+  log(`${unidade.nome}: não abriu direto pelo endereço; tentando pela consulta de unidades`);
+  return abrirPelaLista(page, emp, unidade, log, avisos);
+}
+
+// Na lista: filtra o empreendimento e a unidade e abre a edição da unidade.
+async function abrirPelaLista(page, emp, unidade, log, avisos) {
   const tela = await abrirTelaUnidades(page, log, log);
   const frame = tela.frame;
   await preencher(page, tela.campo, emp.id);
@@ -299,7 +338,13 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
         const texto = await frame.evaluate(() => String(document.body ? document.body.innerText : "")).catch(() => "");
         if (novos && !/sucesso/i.test(novos) && /erro|nao|não|inválid|invalid|obrigat/i.test(novos)) throw new Error("O Sienge avisou: " + novos);
         if (/erro ao|não foi possível|nao foi possivel/i.test(texto) && !/sucesso/i.test(texto)) throw new Error("O Sienge não confirmou a gravação: " + texto.replace(/\s+/g, " ").slice(0, 200));
-        item.inscricaoDepois = item.localizacao;
+        // Confere: abre a unidade de novo e lê a inscrição gravada.
+        await voltarParaLista(page);
+        const conf = await abrirUnidade(page, emp, u, log, avisos);
+        const depois = await acharCampo(conf, ["inscricao imobiliaria", "inscrição imobiliária"]);
+        const gravado = depois ? depois.valor.trim() : "";
+        if (!mesmo(gravado, item.localizacao)) throw new Error(`Salvei, mas ao abrir de novo a Inscrição imobiliária está "${gravado}". ` + (novos ? "Aviso do Sienge: " + novos : ""));
+        item.inscricaoDepois = gravado;
         item.status = "alterada";
         log(`${u.nome}: Inscrição imobiliária = ${item.localizacao}`);
       }
