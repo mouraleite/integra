@@ -147,7 +147,8 @@ module.exports = async function handler(req, res) {
   } else if (String(req.method || "").toUpperCase() !== "POST") {
     return responder(res, 405, { error: "Use POST." });
   }
-  if (!graphMailConfigured()) return responder(res, 503, { error: "O e-mail do Microsoft 365 não está configurado na Vercel." });
+  // Sem o Microsoft 365 configurado, a WeSend continua sendo conferida (ela não depende do Graph).
+  const comGraph = graphMailConfigured();
   let dias = pelaRotina ? 15 : 30;
   if (!pelaRotina) {
     try {
@@ -180,7 +181,8 @@ module.exports = async function handler(req, res) {
 
   const resumo = { leitura: 0, nao_lida: 0, entregue: 0, retransmitido: 0, nao_entregue: 0, resposta: 0, semPar: 0 };
   const erros = [];
-  for (const caixa of caixasPermitidas()) {
+  if (!comGraph) erros.push("O e-mail do Microsoft 365 não está configurado na Vercel: só a WeSend foi conferida.");
+  for (const caixa of (comGraph ? caixasPermitidas() : [])) {
     let msgs = [];
     try {
       msgs = await listarMensagens(caixa, inicio.toISOString(), 1500);

@@ -949,6 +949,18 @@ const CentralEmailApp = {
     if (mostrarTudo) {
       const linhas = ["Login: " + (j.login ? "OK" : "falhou"), "Código do cliente: " + (j.codigoCliente || "não encontrado"),
         "Código do serviço: " + (j.codigoServico || "não encontrado")];
+      // Relatório de entrega com os selos do último envio (consulta à WeSend; não consome cota).
+      const u = j.ultimoEnvio;
+      if (u) {
+        linhas.push("", "Último envio pela WeSend: " + (u.cliente || "cliente") + " · título " + (u.titulo || "—") + " · " + this.dataBr(u.dia),
+          "Entregue: " + (u.entregaEm ? this.dataHora(u.entregaEm) : "ainda não") + " · Aberto: " + (u.primeiraAbertura ? this.dataHora(u.primeiraAbertura) : "ainda não")
+            + (u.naoEntregueEm ? " · Devolvido: " + this.dataHora(u.naoEntregueEm) : ""),
+          "Eventos com carimbo do tempo (selos): " + (u.selos || 0) + (u.wesendEmailId ? " · laudo disponível" : ""));
+        (u.eventos || []).slice(-8).forEach((ev) => linhas.push("  • " + (ev.data ? this.dataHora(ev.data) : "") + " " + (ev.descricao || ("evento " + ev.tipo)) + (ev.carimbo ? " (selo)" : "")));
+      } else if (j.login) {
+        linhas.push("", j.ultimoEnvioErro ? "Não consegui consultar o último envio: " + j.ultimoEnvioErro : "Ainda não há envio pela WeSend para conferir os selos.");
+      }
+      if (j.cota && j.cota.email) linhas.push("", "Cota do mês: e-mail " + j.cota.email.usados + " de " + j.cota.email.limiteMensal + (j.cota.whatsapp ? " · WhatsApp " + j.cota.whatsapp.usados + " de " + j.cota.whatsapp.limiteMensal : ""));
       if (j.usuario) linhas.push("", "O que a CTD devolveu no login:", JSON.stringify(j.usuario, null, 2).slice(0, 1500));
       if (j.falta) linhas.push("", j.falta);
       const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
@@ -1109,6 +1121,8 @@ const CentralEmailApp = {
   async abrir() {
     if (!this.state.pronto) await this.carregar();
     this.render();
+    // Medidor da cota da WeSend no topo (só aparece quando algum template usa a WeSend ou a cota já tem uso).
+    if (!this.state.cota) this.lerCota().then(() => { if (document.getElementById("central-email-root")) this.render(); });
   },
 
   /** Link da Fila do dia: abre o Acompanhamento só com os envios de hoje deste template. */
@@ -1120,8 +1134,12 @@ const CentralEmailApp = {
   },
 
   setAba(id) {
-    this.state.aba = ["fila", "acompanhamento"].indexOf(id) >= 0 ? id : "templates";
+    this.state.aba = ["fila", "acompanhamento", "wesend"].indexOf(id) >= 0 ? id : "templates";
     this.render();
+    if (this.state.aba === "wesend") {
+      this.carregarAcompanhamento();
+      this.lerCota().then(() => { if (this.state.aba === "wesend") this.render(); });
+    }
     if (this.state.aba === "fila") this.lerEnviosDoDia().then(() => { if (this.state.aba === "fila") this.render(); });
     if (this.state.aba === "acompanhamento") this.abrirAcompanhamento();
   },
@@ -1129,7 +1147,7 @@ const CentralEmailApp = {
   abasHtml() {
     const atual = this.state.aba;
     const item = (id, icon, label) => `<button type="button" role="tab" aria-selected="${atual === id}" class="ml-tab ${atual === id ? "is-active" : ""}" onclick="CentralEmailApp.setAba('${id}')"><i data-lucide="${icon}"></i> ${label}</button>`;
-    return `<div class="ml-tabs cem-tabs" role="tablist">${item("templates", "file-text", "Templates")}${item("fila", "send", "Fila do dia")}${item("acompanhamento", "list-checks", "Acompanhamento")}</div>`;
+    return `<div class="ml-tabs cem-tabs" role="tablist">${item("templates", "file-text", "Templates")}${item("fila", "send", "Fila do dia")}${item("acompanhamento", "list-checks", "Acompanhamento")}${item("wesend", "stamp", "WeSend")}</div>`;
   },
 
   /* ---------- Acompanhamento dos e-mails enviados ----------
@@ -1173,7 +1191,7 @@ const CentralEmailApp = {
       a.msg = "Não foi possível carregar os envios.";
     } finally {
       a.carregando = false;
-      if (this.state.aba === "acompanhamento") this.render();
+      if (this.state.aba === "acompanhamento" || this.state.aba === "wesend") this.render();
     }
   },
 
@@ -1482,6 +1500,170 @@ const CentralEmailApp = {
   },
 
   // Laudo da WeSend (zip com os carimbos) do envio.
+  /* ---------- Aba WeSend (05/12/2026): cota mensal, relatório de entrega com selos, Excel e laudos em lote ----------
+     O relatório usa os envios do período do Acompanhamento com canal WeSend. A cota vem do servidor
+     (lib/wesend-cota.js): cada envio conta 1 (com quantos CCs tiver); e-mail e WhatsApp têm cota própria. */
+  async lerCota() {
+    try {
+      const r = await this.chamarApi({ wesendCota: "ler" });
+      if (r.ok && r.body) this.state.cota = r.body;
+    } catch (e) {}
+    return this.state.cota || null;
+  },
+
+  cotaBarraHtml(compacta) {
+    const c = this.state.cota;
+    if (!c || !c.email) return "";
+    const barra = (rot, x) => {
+      if (!x) return "";
+      const lim = Number(x.limiteMensal) || 0;
+      const pct = lim > 0 ? Math.min(100, Math.round((Number(x.usados) || 0) * 100 / lim)) : 0;
+      const cor = x.nivel === "esgotada" ? "#dc2626" : (x.nivel === "alerta" ? "#d97706" : "#15803d");
+      return `<div class="cem-cota" title="${this.esc(rot)}: ${x.usados} de ${lim} neste mês (alerta em ${x.alertaPct}%)">
+        <span class="cem-cota-rot">${this.esc(rot)}</span>
+        <span class="cem-cota-trilho"><span style="width:${pct}%;background:${cor};"></span></span>
+        <b style="color:${cor};">${x.usados} de ${lim}</b>${x.nivel === "esgotada" ? `<span class="cem-cota-aviso">esgotada: envios parados até a virada do mês</span>` : (x.nivel === "alerta" ? `<span class="cem-cota-aviso is-alerta">perto do limite</span>` : "")}
+      </div>`;
+    };
+    return `<div class="cem-cotas${compacta ? " is-compacta" : ""}">${barra("WeSend e-mail", c.email)}${barra("WeSend WhatsApp", c.whatsapp)}</div>`;
+  },
+
+  enviosWesend() {
+    const a = this.acomp();
+    const q = this.norm(a.busca || "");
+    return (a.lista || []).filter((e) => e && (e.canal === "wesend" || (e.whats && e.whats.enviadoEm)))
+      .filter((e) => !q || this.norm([e.clienteNome, e.titulo, e.templateNome, e.para].join(" ")).indexOf(q) >= 0);
+  },
+
+  wesendHtml() {
+    const a = this.acomp();
+    const lista = this.enviosWesend();
+    const c = this.state.cota || {};
+    const admin = this.souAdmin();
+    const dt = (v) => (v ? this.dataHora(v) : "—");
+    const linhas = lista.map((e) => {
+      const selos = (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo).length;
+      const w = e.whats || null;
+      return `<tr>
+        <td class="cem-quebra" title="${this.esc(e.clienteNome || "")}">${this.esc(e.clienteNome || "—")}<small class="cem-cc" style="display:block;">${this.esc(e.templateNome || "")}</small></td>
+        <td>${this.esc(e.titulo || "—")}</td>
+        <td>${this.esc(dt(e.em))}</td>
+        <td>${this.esc(dt(e.entregaEm))}</td>
+        <td>${this.esc(dt(e.primeiraAbertura))}</td>
+        <td title="${this.esc(e.naoEntregueMotivo || e.wesendErro || "")}">${e.naoEntregueEm ? `<span class="cem-env erro">${this.esc(dt(e.naoEntregueEm))}</span>` : (e.wesendErro ? `<span class="cem-env erro">Erro</span>` : "—")}</td>
+        <td class="is-center">${selos || "—"}</td>
+        <td class="cem-quebra">${w ? this.esc([w.lidoEm ? "Lido " + dt(w.lidoEm) : "", !w.lidoEm && w.entregueEm ? "Entregue " + dt(w.entregueEm) : "", !w.lidoEm && !w.entregueEm && w.enviadoEm ? "Enviado " + dt(w.enviadoEm) : "", w.erro ? "Erro: " + w.erro : ""].filter(Boolean).join(" · ") || "—") : "—"}</td>
+        <td class="is-right cem-acoes">${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;"></i></button>` : ""}</td>
+      </tr>`;
+    }).join("");
+    const cfg = admin && c.email ? `<details class="cem-cota-cfg"${this.state.cotaCfgAberta ? " open" : ""} ontoggle="CentralEmailApp.state.cotaCfgAberta=this.open">
+        <summary>Configurar a cota (administrador)</summary>
+        <div class="cem2-grade cem2-g3">
+          <label>Limite mensal do e-mail<input id="cem-cota-email" class="cem-campo" type="number" min="0" step="1" value="${Number(c.email.limiteMensal)}"></label>
+          <label>Alerta do e-mail (%)<input id="cem-cota-email-pct" class="cem-campo" type="number" min="1" max="100" step="1" value="${Number(c.email.alertaPct)}"></label>
+          <span></span>
+          <label>Limite mensal do WhatsApp<input id="cem-cota-whats" class="cem-campo" type="number" min="0" step="1" value="${Number((c.whatsapp || {}).limiteMensal || 400)}"></label>
+          <label>Alerta do WhatsApp (%)<input id="cem-cota-whats-pct" class="cem-campo" type="number" min="1" max="100" step="1" value="${Number((c.whatsapp || {}).alertaPct || 80)}"></label>
+          <span></span>
+          <label class="cem2-span">E-mails que recebem o aviso (alerta e cota esgotada)<input id="cem-cota-avisos" class="cem-campo" placeholder="Separe por vírgula" value="${this.esc((c.emailsAlerta || []).join(", "))}"></label>
+        </div>
+        <p class="cem2-nota">Cada envio conta 1, com quantos destinatários e CCs tiver. Ao chegar no limite, os envios pela WeSend param até a virada do mês ou até o limite subir. Limite 0 = sem limite.</p>
+        <button type="button" class="btn btn-primary" onclick="CentralEmailApp.gravarCota()">Salvar cota</button>
+      </details>` : "";
+    return `<div class="cem-wesend-topo">
+        ${this.cotaBarraHtml(false) || `<p class="cem-vazio">Lendo a cota da WeSend…</p>`}
+        ${cfg}
+      </div>
+      <div class="cem-acomp-filtros cem3-barra">
+        <label>De<input type="date" class="cem-campo" value="${this.esc(a.de)}" onchange="CentralEmailApp.acomp().de=this.value; CentralEmailApp.carregarAcompanhamento()"></label>
+        <label>Até<input type="date" class="cem-campo" value="${this.esc(a.ate)}" onchange="CentralEmailApp.acomp().ate=this.value; CentralEmailApp.carregarAcompanhamento()"></label>
+        <label>Busca<input class="cem-campo" placeholder="Cliente, título ou template" value="${this.esc(a.busca || "")}" onchange="CentralEmailApp.acomp().busca=this.value; CentralEmailApp.render()"></label>
+        <button type="button" class="btn btn-outline" onclick="CentralEmailApp.atualizarConfirmacoes()"${a.atualizando ? " disabled" : ""}><i data-lucide="refresh-cw"></i> Atualizar selos</button>
+        <button type="button" class="btn btn-outline" onclick="CentralEmailApp.exportarWesend()"${lista.length ? "" : " disabled"}><i data-lucide="file-spreadsheet"></i> Exportar Excel</button>
+        <button type="button" class="btn btn-primary" onclick="CentralEmailApp.laudosEmLote(this)"${lista.some((e) => e.wesendEmailId) ? "" : " disabled"}><i data-lucide="archive"></i> Baixar laudos</button>
+      </div>
+      ${a.msg ? `<p class="cem2-nota">${this.esc(a.msg)}</p>` : ""}
+      <div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela">
+        <colgroup><col style="width:22%"><col style="width:80px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:60px"><col><col style="width:60px"></colgroup>
+        <thead><tr><th>Cliente</th><th>Título</th><th>Enviado</th><th>Entregue</th><th>Aberto</th><th>Devolução</th><th class="is-center">Selos</th><th>WhatsApp</th><th class="is-right">Laudo</th></tr></thead>
+        <tbody>${a.carregando ? `<tr><td colspan="9" style="text-align:center;padding:30px;">Carregando…</td></tr>` : (linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;">Nenhum envio pela WeSend no período.</td></tr>`)}</tbody>
+      </table></div>`;
+  },
+
+  async gravarCota() {
+    if (!this.souAdmin()) return;
+    const n = (id) => Math.round(Number((document.getElementById(id) || {}).value));
+    const corpo = {
+      wesendCota: "gravar",
+      email: { limiteMensal: n("cem-cota-email"), alertaPct: n("cem-cota-email-pct") },
+      whatsapp: { limiteMensal: n("cem-cota-whats"), alertaPct: n("cem-cota-whats-pct") },
+      emailsAlerta: this.listaEmails((document.getElementById("cem-cota-avisos") || {}).value)
+    };
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    const r = await this.chamarApi(corpo);
+    if (!r.ok) return avisar("Não foi possível salvar a cota: " + ((r.body && r.body.error) || ("HTTP " + r.status)));
+    this.state.cota = r.body;
+    if (typeof window.showToast === "function") window.showToast("Cota da WeSend salva.", "success");
+    this.render();
+  },
+
+  exportarWesend() {
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    if (typeof XLSX === "undefined") return avisar("A biblioteca do Excel não carregou. Atualize a página.");
+    const dt = (v) => (v ? this.dataHora(v) : "");
+    const aoa = [["Cliente", "Título", "Template", "Para", "Enviado", "Entregue", "Aberto", "Devolução", "Motivo", "Selos", "Id WeSend", "WhatsApp enviado", "WhatsApp entregue", "WhatsApp lido", "WhatsApp erro"]];
+    this.enviosWesend().forEach((e) => {
+      const w = e.whats || {};
+      aoa.push([e.clienteNome || "", e.titulo || "", e.templateNome || "", e.para || "", dt(e.em), dt(e.entregaEm), dt(e.primeiraAbertura), dt(e.naoEntregueEm),
+        e.naoEntregueMotivo || e.wesendErro || "", (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo).length, e.wesendEmailId || "",
+        dt(w.enviadoEm), dt(w.entregueEm), dt(w.lidoEm), w.erro || ""]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Envios WeSend");
+    const a = this.acomp();
+    XLSX.writeFile(wb, "envios-wesend-" + a.de + "-a-" + a.ate + ".xlsx");
+  },
+
+  // Baixa os laudos um por um (a WeSend limita as consultas) e junta num zip só.
+  async laudosEmLote(btn) {
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    if (typeof JSZip === "undefined") return avisar("A biblioteca de zip não carregou. Atualize a página.");
+    const lista = this.enviosWesend().filter((e) => e.wesendEmailId);
+    if (!lista.length) return;
+    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Baixar os laudos de " + lista.length + " envio(s)? Pode levar alguns minutos.") : confirm("Baixar " + lista.length + " laudos?");
+    if (!ok) return;
+    const zip = new JSZip();
+    const falhas = [];
+    const antes = btn ? btn.innerHTML : "";
+    try {
+      for (let i = 0; i < lista.length; i++) {
+        const e = lista[i];
+        if (btn) { btn.disabled = true; btn.textContent = "Laudo " + (i + 1) + " de " + lista.length + "…"; }
+        try {
+          const r = await this.chamarApi({ laudo: String(e.id) });
+          if (!r.ok || !r.body || !r.body.base64) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+          const nome = (String(e.titulo || "") + " " + String(e.clienteNome || "")).trim().replace(/[\\/:*?"<>|]+/g, "").slice(0, 80) || e.id;
+          zip.file(nome + " - " + (r.body.nome || "laudo.zip"), r.body.base64, { base64: true });
+        } catch (er) {
+          falhas.push((e.titulo || e.id) + ": " + ((er && er.message) || er));
+        }
+      }
+      const blob = await zip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "laudos-wesend-" + this.hojeIso() + ".zip";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      if (falhas.length) avisar(falhas.length + " laudo(s) não vieram:\n" + falhas.slice(0, 5).join("\n"));
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = antes; if (window.lucide && lucide.createIcons) lucide.createIcons(); }
+    }
+  },
+
   async baixarLaudo(id, btn) {
     const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
     const antes = btn ? btn.innerHTML : "";
@@ -1729,7 +1911,7 @@ const CentralEmailApp = {
       ? this.filaHtml()
       : (this.state.aba === "acompanhamento"
         ? this.acompanhamentoHtml()
-        : this.topoTemplatesHtml(pode) + this.tabelaHtml());
+        : (this.state.aba === "wesend" ? this.wesendHtml() : this.topoTemplatesHtml(pode) + this.cotaBarraHtml(true) + this.tabelaHtml()));
     root.innerHTML = `
       ${this.abasHtml()}
       <div class="cem-painel">${corpo}</div>`;

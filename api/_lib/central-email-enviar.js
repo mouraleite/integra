@@ -22,6 +22,8 @@ const wesend = require("../../lib/wesend");
 const publicoEstoque = require("./central-email-publico");
 // Boleto da cobrança (só inadimplentes): 2ª via válida (28 dias) ou gerado da parcela vencida mais antiga.
 const boletoCobranca = require("../../lib/boleto-cobranca");
+// Cota mensal da WeSend (e-mail e WhatsApp): medidor, alerta e bloqueio.
+const wesendCota = require("../../lib/wesend-cota");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const MAX_ITENS = 8;
@@ -381,7 +383,42 @@ module.exports = async function handler(req, res) {
       const t = await wesend.testar();
       // O retorno do login (dados da conta, sem senha nem token) só aparece para o administrador.
       if (!(await souAdminDe(req))) delete t.usuario;
+      // Relatório de entrega com os selos: eventos do último e-mail enviado pela WeSend (não consome cota).
+      if (t.login) {
+        try {
+          const ult = await supabaseAdmin().from("central_email_envios").select("id, dia, customer_id, titulo, extra")
+            .eq("status", "enviado").eq("extra->>canal", "wesend").order("em", { ascending: false }).limit(1);
+          const e = ult && !ult.error && ult.data && ult.data[0];
+          if (e) {
+            const s = wesend.resumirEventos(await wesend.situacao(e.id, 0));
+            t.ultimoEnvio = {
+              id: e.id, dia: e.dia, titulo: e.titulo, cliente: String((e.extra && e.extra.clienteNome) || "").slice(0, 120),
+              wesendEmailId: s.wesendEmailId, entregaEm: s.entregaEm, primeiraAbertura: s.primeiraAbertura, naoEntregueEm: s.naoEntregueEm,
+              eventos: s.eventos.slice(-20), selos: s.eventos.filter((x) => x.carimbo).length
+            };
+          } else t.ultimoEnvio = null;
+        } catch (e2) { t.ultimoEnvioErro = String((e2 && e2.message) || e2).slice(0, 200); }
+      }
+      try { t.cota = await wesendCota.estado(); } catch (e3) {}
       return responder(res, 200, t);
+    } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  // Cota mensal da WeSend: ler (qualquer usuário da Central) e gravar (só administrador).
+  if (corpo.wesendCota === "ler") {
+    try { return responder(res, 200, await wesendCota.estado()); } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  if (corpo.wesendCota === "gravar") {
+    if (!(await souAdminDe(req))) return responder(res, 403, { error: "Só o administrador muda a cota da WeSend." });
+    try {
+      const atual = await wesendCota.lerConfig();
+      const novo = Object.assign({}, atual, {
+        email: Object.assign({}, atual.email, corpo.email || {}),
+        whatsapp: Object.assign({}, atual.whatsapp, corpo.whatsapp || {}),
+        emailsAlerta: Array.isArray(corpo.emailsAlerta) ? corpo.emailsAlerta : atual.emailsAlerta
+      });
+      await wesendCota.gravarConfig(novo);
+      console.log("[central-email-enviar] cota WeSend alterada " + JSON.stringify({ por: req.integraEmail || "", email: novo.email, whatsapp: novo.whatsapp }));
+      return responder(res, 200, await wesendCota.estado());
     } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }
   if (typeof corpo.laudo === "string" && corpo.laudo) {
@@ -457,12 +494,15 @@ module.exports = async function handler(req, res) {
   try { templates = await lerTemplates(); } catch (e) { return responder(res, 502, { error: "Não consegui ler os templates no banco." }); }
   const { dia, hora } = agoraBrasil();
   const resultados = [];
+  // Cota da WeSend: lida uma vez por pedido e somada a cada disparo (o lote não passa do limite).
+  let cota = null;
 
   for (const it of itens) {
     const templateId = String((it && it.templateId) || "");
     const customerId = String((it && it.customerId) || "").replace(/\D/g, "");
     const titulo = String((it && it.titulo) || "").replace(/\D/g, "");
     const r = { templateId, customerId, titulo };
+    let reservouWesend = false;
     try {
       if (!templateId || !customerId || !titulo) throw new Error("Dados do cliente incompletos.");
       const t = templates.find((x) => x && String(x.id) === templateId);
@@ -524,6 +564,21 @@ module.exports = async function handler(req, res) {
       if (!para.length) throw new Error("Cliente sem e-mail no Sienge.");
       const cc = String(t.cc || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
 
+      // Cota da WeSend antes de qualquer trabalho (boleto, extrato): esgotada, nem prepara o envio.
+      let vaga = null;
+      if (t.wesend) {
+        if (!cota) cota = await wesendCota.contador();
+        vaga = await cota.reservar("email");
+        if (!vaga.ok) {
+          // Não grava o envio do dia: amanhã (ou no mês seguinte) entra de novo se o gatilho ainda valer.
+          r.status = "cota-wesend-esgotada";
+          r.erro = "Não enviado: cota WeSend esgotada (" + vaga.usados + " de " + vaga.limite + " neste mês).";
+          wesendCota.avisar("email", "esgotada", vaga.usados, vaga.limite).catch(() => {});
+          resultados.push(r);
+          continue;
+        }
+        reservouWesend = true;
+      }
       // Boleto: antes de montar o texto ({{boleto}} leva o vencimento e a linha digitável).
       let boleto = null;
       if (situacao === "inadimplentes" && (t.anexarBoletoValido || t.gerarBoleto)) {
@@ -559,6 +614,9 @@ module.exports = async function handler(req, res) {
           id, de: caixa, nomeDe: "Moura Leite", replyTo: caixa, para: para.concat(cc), nomePara: String(v.nome || ""),
           assunto, html, anexos: anexosW
         });
+        reservouWesend = false;
+        if (vaga.cruzouAlerta) wesendCota.avisar("email", "alerta", vaga.usados, vaga.limite).catch(() => {});
+        r.cotaWesend = { usados: vaga.usados, limite: vaga.limite };
       } else {
         // Imagem de rastreio de abertura (não vai no registro: o PDF mostra o e-mail como o cliente leu).
         const tok = tokenAbertura(id);
@@ -602,6 +660,8 @@ module.exports = async function handler(req, res) {
         await gravarAcordoTag(customerId, titulo);
       }
     } catch (e) {
+      // Reservou a cota e o disparo não saiu: devolve.
+      if (reservouWesend && cota) cota.devolver("email");
       r.status = "erro";
       r.erro = String((e && e.message) || e).slice(0, 240);
       console.warn("[central-email-enviar] " + JSON.stringify({ templateId, titulo, erro: r.erro }));

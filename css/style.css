@@ -13193,3 +13193,19 @@ div.cem-previa { white-space: normal; }
 .cem2-tons-rot { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #105436; margin-right: 4px; }
 .cem2-tons-jur .cem2-tom { height: 30px; padding: 0 12px; font-size: 0.74rem; }
 .cem3-boleto { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; padding: 8px 10px; border: 1px dashed #cbd5e1; border-radius: 8px; }
+/* 05/12/2026: cota mensal da WeSend (medidor) e aba WeSend. */
+.cem-cotas { display: flex; flex-wrap: wrap; gap: 10px 24px; padding: 10px 12px; margin: 8px 0 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.cem-cotas.is-compacta { padding: 6px 10px; }
+.cem-cota { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; }
+.cem-cota-rot { font-weight: 700; color: #334155; }
+.cem-cota-trilho { width: 160px; height: 8px; border-radius: 6px; background: #e2e8f0; overflow: hidden; }
+.cem-cota-trilho span { display: block; height: 100%; }
+.cem-cota-aviso { color: #b91c1c; font-weight: 700; }
+.cem-cota-aviso.is-alerta { color: #b45309; }
+.cem-cota-cfg { margin: 0 0 12px; padding: 8px 12px; border: 1px dashed #cbd5e1; border-radius: 10px; }
+.cem-cota-cfg summary { cursor: pointer; font-weight: 700; color: #105436; font-size: 0.82rem; }
+.cem3-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 10px; }
+.cem3-barra label { display: flex; flex-direction: column; font-size: 0.75rem; font-weight: 700; color: #475569; }
+.cem3-barra input, .cem3-barra .btn { height: 40px; box-sizing: border-box; }
+.cem3-barra .btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; }
+.cem3-barra .btn svg { width: 16px; height: 16px; }
