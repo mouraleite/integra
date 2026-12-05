@@ -705,6 +705,8 @@ const CentralEmailApp = {
 
   abaEditor(aba) {
     this.abaEd = this.ABAS_EDITOR.some((a) => a.id === aba) ? aba : "ident";
+    if (!this.visitadas) this.visitadas = {};
+    this.visitadas[this.abaEd] = true;
     document.querySelectorAll("#cem-modal [data-cem-aba]").forEach((el) => { el.hidden = el.getAttribute("data-cem-aba") !== this.abaEd; });
     document.querySelectorAll("#cem-modal .cem3-aba").forEach((b) => {
       const on = b.getAttribute("data-aba") === this.abaEd;
@@ -725,8 +727,13 @@ const CentralEmailApp = {
     if (prox) {
       prox.hidden = i >= this.ABAS_EDITOR.length - 1;
       const seg = this.ABAS_EDITOR[i + 1];
-      if (seg) prox.textContent = "Próxima: " + seg.rotulo;
+      if (seg) prox.textContent = "Próxima: " + seg.rotulo + " →";
     }
+    const cont = document.getElementById("cem-etapa-cont");
+    if (cont) cont.textContent = `Etapa ${i + 1} de ${this.ABAS_EDITOR.length}`;
+    const corpo = document.querySelector("#cem-modal .cem-escrever.cem-config");
+    if (corpo) corpo.scrollTop = 0;
+    this.pintarPendencias();
     if (noTexto && typeof this.atualizarPreview === "function" && document.getElementById("cem-previa")) this.atualizarPreview();
   },
 
@@ -761,9 +768,65 @@ const CentralEmailApp = {
 
   pintarPendencias() {
     const p = this.pendenciasEditor();
+    const vis = this.visitadas || {};
     document.querySelectorAll("#cem-modal .cem3-aba").forEach((b) => {
-      b.classList.toggle("tem-pend", !!p[b.getAttribute("data-aba")]);
+      const id = b.getAttribute("data-aba");
+      const atual = id === this.abaEd;
+      const pend = !!p[id];
+      const pronto = !pend && !!vis[id] && !atual;
+      b.classList.toggle("tem-pend", pend);
+      b.classList.toggle("is-pronto", pronto);
+      const est = b.querySelector(".cem3-aba-est");
+      if (est) est.textContent = pend ? "Falta preencher" : atual ? "Etapa atual" : pronto ? "Pronto" : "A configurar";
+      const n = b.querySelector(".cem3-aba-n");
+      if (n) n.textContent = pronto ? "✓" : b.getAttribute("data-n");
     });
+    this.pintarResumo();
+  },
+
+  // Resumo do template em frases, ao lado das etapas 1 a 4. Cada linha leva à etapa onde se altera.
+  pintarResumo() {
+    const box = document.getElementById("cem-resumo");
+    if (!box) return;
+    const val = (id) => String((document.getElementById(id) || {}).value || "").trim();
+    const marcado = (id) => !!(document.getElementById(id) || {}).checked;
+    const textoOpcao = (id) => { const el = document.getElementById(id); const o = el && el.options && el.options[el.selectedIndex]; return o && o.value !== "" ? String(o.textContent || "").trim() : ""; };
+    const sit = this.situacaoForm();
+    const inad = sit === "inadimplentes";
+    const manual = this.gatilhoForm() === "manual";
+    const linhas = [];
+    const add = (rot, txt, aba, falta) => linhas.push({ rot, txt, aba, falta });
+    add("Nome", val("cem-nome"), "ident", !val("cem-nome"));
+    let pub = "";
+    try { pub = this.resumoPublico({ publico: this.publicoForm() }); } catch (e) { pub = this.rotuloSituacao ? this.rotuloSituacao(sit) : sit; }
+    add("Público", pub, "ident");
+    if (inad) add("Tag da fila", textoOpcao("cem-tag"), "ident", !val("cem-tag"));
+    if (manual) add("Quando", "Disparo manual (pela Central)", "quando");
+    else {
+      const pag = val("cem-dias-pag");
+      add("Quando", `${val("cem-dias") || "?"} dia(s) depois de vencido · retorno em ${val("cem-retorno") || "0"} dia(s)` + (pag && Number(pag) > 0 && (document.getElementById("cem-diaspag-wrap") || {}).style && document.getElementById("cem-diaspag-wrap").style.display !== "none" ? ` · ${pag} dia(s) depois do pagamento` : ""), "quando", val("cem-dias") === "");
+    }
+    add("Frequência", this.frequenciaForm() === "unico" ? "Disparo único (uma vez por título)" : `Recorrente, no mínimo ${val("cem-intervalo") || "?"} dia(s) entre envios`, "quando");
+    add("Régua", marcado("cem-ativo") ? "Ligada" : "Desligada (liga depois da aprovação)", "quando");
+    add("Horário", marcado("cem-janela") ? `Dias úteis, das ${val("cem-janela-de") || "?"} às ${val("cem-janela-ate") || "?"}` : "Qualquer dia e horário", "quando");
+    const dest = document.querySelector('input[name="cem-destino"]:checked');
+    const fixo = dest && dest.value === "fixo";
+    const partesPara = [fixo ? (val("cem-para") || "e-mail fixo não informado") : "E-mails do contrato"];
+    if (val("cem-cc")) partesPara.push("cópia: " + val("cem-cc"));
+    if (textoOpcao("cem-de")) partesPara.push("sai de " + textoOpcao("cem-de"));
+    if (marcado("cem-sem-terc")) partesPara.push("sem a carteira terceirizada");
+    add("Para", partesPara.join(" · "), "dest", fixo && !val("cem-para"));
+    const canal = [];
+    if (inad && marcado("cem-wesend")) {
+      canal.push("WeSend com carimbo do tempo");
+      if (marcado("cem-nex")) canal.push("NEX em PDF");
+      if (marcado("cem-whats")) canal.push("WhatsApp WeSend");
+    } else canal.push("E-mail comum (Microsoft 365)");
+    if (inad && marcado("cem-bol-valido")) canal.push("boleto válido anexo");
+    if (inad && marcado("cem-bol-gerar")) canal.push("gera boleto para quem não tem");
+    add("Canal", canal.join(" · "), "canal");
+    add("Título do e-mail", val("cem-assunto"), "texto", !val("cem-assunto"));
+    box.innerHTML = linhas.map((l) => `<div class="cem5-res-linha${l.falta ? " falta" : ""}"><dt>${this.esc(l.rot)}<button type="button" onclick="CentralEmailApp.abaEditor('${l.aba}')">Alterar</button></dt><dd>${l.falta ? "Falta preencher" : this.esc(l.txt || "—")}</dd></div>`).join("");
   },
 
   situacaoForm() {
@@ -787,24 +850,30 @@ const CentralEmailApp = {
     return this.publicoDe({ publico: { situacao: this.situacaoForm(), empresas: e.empresas, empreendimentos: e.empreendimentos, cidades: e.cidades, tagsExcluidas: e.tagsExcluidas } });
   },
 
+  // Cabeçalho dos cartões do editor: ícone, título e para que serve.
+  cabCartao(icone, titulo, dica) {
+    return `<div class="cem5-cab"><span class="cem5-ico"><i data-lucide="${icone}" style="width:17px;height:17px;"></i></span><div><h5>${titulo}</h5>${dica ? `<p>${dica}</p>` : ""}</div></div>`;
+  },
+
   publicoHtml(atual) {
     const pub = this.publicoDe(atual);
     const radios = this.SITUACOES_PUBLICO.map((s) => `<label class="cem-radio" title="${this.esc(s.dica)}"><input type="radio" name="cem-situacao" value="${s.id}"${pub.situacao === s.id ? " checked" : ""} onchange="CentralEmailApp.trocarSituacao()"> ${this.esc(s.rotulo)}</label>`).join("");
     const tagsOpc = `<option value="todas"${atual && atual.tag === "todas" ? " selected" : ""}>Todas as tags (menos as marcadas abaixo)</option>`
       + this.tags().map((t) => `<option value="${t.id}"${atual && atual.tag !== "todas" && atual.tag !== "" && Number(atual.tag) === t.id ? " selected" : ""}>${this.esc(t.label)}</option>`).join("");
     return `<div class="cem4-card">
-        <h5 class="cem4-sub">Público: situação do cliente</h5>
-        <div class="cem-dest-opcoes cem3-situacoes" role="radiogroup">${radios}</div>
-        <div id="cem-pub-inad">
-          <label class="cem4-campo">Tag da fila<select id="cem-tag" class="cem-campo" onchange="CentralEmailApp.iaTrocouTag()">${atual ? "" : `<option value="" selected disabled>Escolha a tag</option>`}${tagsOpc}</select></label>
-          <div id="cem-pub-tags"></div>
-        </div>
+        ${this.cabCartao("users", "Situação do cliente *", "Quais clientes podem receber este e-mail.")}
+        <div class="cem-dest-opcoes cem3-situacoes cem5-seg" role="radiogroup">${radios}</div>
         <p class="cem2-nota" id="cem-pub-estoque" hidden>Adimplentes, quitados e ativos saem da <strong>Posição de Estoque</strong> do Comercial. O disparo só libera quando o batimento de hoje fechou. Vão só por e-mail comum (sem WeSend, NEX ou boleto).</p>
       </div>
+      <div class="cem4-card cem4-largo" id="cem-pub-inad">
+        ${this.cabCartao("list-filter", "Tag da fila de cobrança *", "Só os títulos com esta tag na fila do dia entram no envio.")}
+        <label class="cem4-campo"><span class="cem5-rot">Tag</span><select id="cem-tag" class="cem-campo" onchange="CentralEmailApp.iaTrocouTag()">${atual ? "" : `<option value="" selected disabled>Escolha a tag</option>`}${tagsOpc}</select></label>
+        <div id="cem-pub-tags"></div>
+      </div>
       <div class="cem4-card cem4-largo">
-        <h5 class="cem4-sub">Onde aplicar <small>(vazio = todos)</small></h5>
+        ${this.cabCartao("map-pin", "Onde aplicar", "Recorte por empresa, empreendimento e cidade. Deixe em Todos para não limitar.")}
         <div class="cem3-filtros cem4-filtros" id="cem-pub-filtros"></div>
-        <p class="cem2-nota" id="cem-pub-resumo"></p>
+        <p class="cem2-nota cem5-contagem" id="cem-pub-resumo"></p>
       </div>`;
   },
 
@@ -880,6 +949,7 @@ const CentralEmailApp = {
     if (!lista.length) { el.textContent = this.resumoPublico({ publico: pub }) + ". A fila de cobrança ainda não carregou nesta sessão."; return; }
     const n = lista.filter((c) => this.clienteNoPublico(pub, c)).length;
     el.textContent = this.resumoPublico({ publico: pub }) + ": " + n + " título(s) da fila de hoje no recorte (antes da tag e dos dias).";
+    if (document.getElementById("cem-resumo")) this.pintarResumo();
   },
 
   // Adimplentes/quitados/ativos: esconde tag, dias e gatilho por dias, e as opções WeSend/NEX.
@@ -2233,6 +2303,7 @@ const CentralEmailApp = {
     // Estado do público enquanto o modal está aberto (as listas de empresa/empreendimento/cidade repintam sozinhas).
     this.pubEd = Object.assign({ aberto: "", busca: {} }, pubAtual);
     this.abaEd = "ident";
+    this.visitadas = {};
     this.whatsEd = {
       templates: null, templateId: String((atual && atual.wesendWhatsTemplate) || ""), templateNome: String((atual && atual.wesendWhatsTemplateNome) || ""),
       vars: Object.assign({}, (atual && atual.wesendWhatsVars) || {})
@@ -2266,28 +2337,28 @@ const CentralEmailApp = {
       </div>
       <div class="cem-body cem2">
         <div class="cem3-abas" role="tablist" aria-label="Etapas do template">
-          ${this.ABAS_EDITOR.map((a, i) => `<button type="button" role="tab" class="cem3-aba${i === 0 ? " is-on" : ""}" data-aba="${a.id}" aria-selected="${i === 0 ? "true" : "false"}" onclick="CentralEmailApp.abaEditor('${a.id}')"><span class="cem3-aba-n">${i + 1}</span> ${this.esc(a.rotulo)}<i class="cem3-pend" title="Falta preencher"></i></button>`).join("")}
+          ${this.ABAS_EDITOR.map((a, i) => `<button type="button" role="tab" class="cem3-aba${i === 0 ? " is-on" : ""}" data-aba="${a.id}" data-n="${i + 1}" aria-selected="${i === 0 ? "true" : "false"}" onclick="CentralEmailApp.abaEditor('${a.id}')"><span class="cem3-aba-n">${i + 1}</span><span class="cem3-aba-txt"><b>${this.esc(a.rotulo)}</b><small class="cem3-aba-est"></small></span></button>`).join("")}
         </div>
         <div class="cem-editor etapa-config${this.varsOcultas() ? " vars-off" : ""}" id="cem-editor">
           <div class="cem-escrever cem-config">
+            <div class="cem5-layout">
+            <div class="cem5-etapas">
             <section class="cem2-bloco cem4-etapa" data-cem-aba="ident">
-              <h4 class="cem2-tit"><span>1</span> Identificação e público</h4>
+              <p class="cem5-guia">Dê um nome ao template e escolha quais clientes entram nesta régua.</p>
               <div class="cem4-cols">
                 <div class="cem4-card">
-                  <h5 class="cem4-sub">Identificação</h5>
-                  <label class="cem4-campo">Nome do template<input id="cem-nome" class="cem-campo" value="${this.esc(atual ? atual.nome : "")}" placeholder="Ex.: 3 vencidas, com pagamento recente"></label>
-                  <p class="cem2-nota">O título e o texto do e-mail ficam na etapa 5, Título e texto.</p>
+                  ${this.cabCartao("tag", "Nome do template *", "Só a equipe vê, na lista de templates. O título que o cliente vê fica na etapa 5.")}
+                  <label class="cem4-campo"><span class="cem5-rot">Nome</span><input id="cem-nome" class="cem-campo" value="${this.esc(atual ? atual.nome : "")}" placeholder="Ex.: 3 vencidas, com pagamento recente"></label>
                 </div>
                 ${this.publicoHtml(atual)}
               </div>
             </section>
             <section class="cem2-bloco cem4-etapa" data-cem-aba="quando" hidden>
-              <h4 class="cem2-tit"><span>2</span> Quando enviar</h4>
+              <p class="cem5-guia">Defina o que dispara o envio, quantas vezes o cliente pode receber e o horário permitido.</p>
               <div class="cem4-cols">
               <div class="cem4-card">
-              <h5 class="cem4-sub">Gatilho e prazos</h5>
+              ${this.cabCartao("zap", "Gatilho e prazos *", "O que faz o título entrar na fila de envio.")}
               <div id="cem-gatilho-wrap"${pubAtual.situacao === "inadimplentes" ? "" : " hidden"}>
-                <span class="cem-rotulo">Gatilho</span>
                 <div class="cem-dest-opcoes" role="radiogroup">
                   <label class="cem-radio"><input type="radio" name="cem-gatilho" value="dias_vencido"${gatilho === "dias_vencido" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Dias de atraso (régua do dia)</label>
                   <label class="cem-radio"><input type="radio" name="cem-gatilho" value="manual"${gatilho === "manual" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Disparo manual</label>
@@ -2301,14 +2372,18 @@ const CentralEmailApp = {
               </div>
               </div>
               <div class="cem4-card">
-              <h5 class="cem4-sub">Frequência e horário</h5>
+              ${this.cabCartao("repeat", "Frequência *", "Quantas vezes o mesmo cliente pode receber este e-mail.")}
               <div class="cem-dest-opcoes" role="radiogroup">
                 <label class="cem-radio" title="O cliente recebe este template uma vez só, por título."><input type="radio" name="cem-freq" value="unico"${frequencia === "unico" ? " checked" : ""} onchange="CentralEmailApp.trocarFrequencia()"> Disparo único</label>
                 <label class="cem-radio" title="Sempre que o gatilho acontecer, respeitando o intervalo mínimo entre dois envios para o mesmo cliente e título."><input type="radio" name="cem-freq" value="recorrente"${frequencia === "recorrente" ? " checked" : ""} onchange="CentralEmailApp.trocarFrequencia()"> Recorrente</label>
               </div>
               <label id="cem-intervalo-wrap" class="cem3-inline"${frequencia === "recorrente" ? "" : " hidden"}>Intervalo mínimo entre envios ao mesmo cliente: <input id="cem-intervalo" class="cem-campo" type="number" min="1" max="365" step="1" value="${atual ? this.intervaloDe(atual) : 30}"> dia(s)</label>
-              <div class="cem-ativo" id="cem-regua-wrap" style="margin-top:10px;">
-                <span class="cem-rotulo">Régua</span>
+              </div>
+              <div class="cem4-card cem4-largo">
+              ${this.cabCartao("clock", "Régua e horário", "A régua só liga depois que o administrador aprova o template.")}
+              <div class="cem5-linha">
+              <div class="cem-ativo" id="cem-regua-wrap">
+                <span class="cem-rotulo">Régua automática</span>
                 <label class="moura-switch"${podeLigar ? "" : ` title="${atual && atual.status === "aprovado" ? "Só o administrador liga ou desliga a régua." : "A régua só pode ser ligada depois que o administrador aprovar o template."}"`}>
                   <input type="checkbox" id="cem-ativo"${atual && atual.ativo ? " checked" : ""}${podeLigar ? "" : " disabled"}>
                   <span class="moura-switch-track" aria-hidden="true"></span>
@@ -2319,38 +2394,42 @@ const CentralEmailApp = {
                 <label class="cem-radio"><input type="checkbox" id="cem-janela"${janela.ativa ? " checked" : ""} onchange="CentralEmailApp.trocarJanela()"> Enviar só em dias úteis</label>
                 <span class="cem2-janela-horas" id="cem-janela-horas"${janela.ativa ? "" : " hidden"}>das <input id="cem-janela-de" class="cem-campo" type="time" value="${this.esc(janela.de)}"> às <input id="cem-janela-ate" class="cem-campo" type="time" value="${this.esc(janela.ate)}"></span>
               </div>
+              </div>
               <p class="cem2-nota">Prazo que cai em sábado, domingo ou feriado vai no próximo dia útil. O envio registra a ocorrência na ficha do cliente com a data de retorno; até lá ele não entra na fila nova da Agenda.</p>
               </div>
               </div>
             </section>
             <section class="cem2-bloco cem4-etapa" data-cem-aba="dest" hidden>
-              <h4 class="cem2-tit"><span>3</span> Destinatários</h4>
+              <p class="cem5-guia">Para quem o e-mail vai, quem recebe cópia e de qual caixa ele sai.</p>
               <div class="cem4-cols">
               <div class="cem4-card">
-              <h5 class="cem4-sub">Para quem vai</h5>
+              ${this.cabCartao("mail", "Para quem vai *", "Os e-mails cadastrados no contrato do cliente ou um endereço fixo.")}
               <div class="cem-dest-opcoes" role="radiogroup">
                 <label class="cem-radio"><input type="radio" name="cem-destino" value="contrato"${destino === "contrato" ? " checked" : ""} onchange="CentralEmailApp.trocarDestino()"> E-mails do contrato</label>
                 <label class="cem-radio"><input type="radio" name="cem-destino" value="fixo"${destino === "fixo" ? " checked" : ""} onchange="CentralEmailApp.trocarDestino()"> E-mail selecionado</label>
               </div>
               <label id="cem-para-wrap" class="cem4-campo"${destino === "fixo" ? "" : " hidden"}>E-mail de destino<input id="cem-para" class="cem-campo" placeholder="nome@empresa.com.br" value="${this.esc(atual ? atual.para : "")}"></label>
-              <label class="cem-radio" style="margin-top:8px;" title="Clientes cujo operador na fila é da cobrança terceirizada não recebem este e-mail.">
-                <input type="checkbox" id="cem-sem-terc"${atual && atual.semTerceirizada ? " checked" : ""}> Não enviar para clientes da carteira da terceirizada
-              </label>
               </div>
               <div class="cem4-card">
-              <h5 class="cem4-sub">Cópia e remetente</h5>
+              ${this.cabCartao("send", "Cópia e remetente", "Quem recebe cópia de cada envio e de qual caixa o e-mail sai.")}
               <div class="cem2-grade">
                 <label class="cem2-span">Cópia (CC)<input id="cem-cc" class="cem-campo" placeholder="Separe por vírgula" value="${this.esc(atual ? atual.cc : "")}"></label>
                 <label class="cem2-span">Enviar de<select id="cem-de" class="cem-campo">${this.CAIXAS_ENVIO.map((c) => `<option value="${this.esc(c.valor)}"${this.caixaValida(atual && atual.remetente) === c.valor ? " selected" : ""}>${this.esc(c.rotulo)}</option>`).join("")}</select></label>
               </div>
               </div>
+              <div class="cem4-card cem4-largo">
+              ${this.cabCartao("shield", "Restrições", "Clientes que ficam fora deste envio.")}
+              <label class="cem-radio" title="Clientes cujo operador na fila é da cobrança terceirizada não recebem este e-mail.">
+                <input type="checkbox" id="cem-sem-terc"${atual && atual.semTerceirizada ? " checked" : ""}> Não enviar para clientes da carteira da terceirizada
+              </label>
+              </div>
               </div>
             </section>
             <section class="cem2-bloco cem4-etapa" data-cem-aba="canal" hidden>
-              <h4 class="cem2-tit"><span>4</span> Anexos e canal</h4>
+              <p class="cem5-guia">Por onde o e-mail sai e o que vai anexado. Sem marcar nada, sai pelo e-mail comum do Integra (Microsoft 365).</p>
               <div class="cem4-cols">
               <div class="cem4-card">
-              <h5 class="cem4-sub">E-mail, WeSend e anexos</h5>
+              ${this.cabCartao("send", "Canal de envio e anexos", "WeSend registra envio, entrega e abertura com carimbo do tempo.")}
               <p class="cem2-nota">Extrato: use a variável <code>{{extrato}}</code> no texto e o PDF do Sienge vai anexo.</p>
               <p class="cem2-nota" id="cem-canal-estoque"${pubAtual.situacao === "inadimplentes" ? " hidden" : ""}>Adimplentes, quitados e ativos recebem só pelo e-mail comum (Microsoft 365). WeSend, NEX e boleto ficam só para inadimplentes.</p>
               <div class="cem2-wesend" id="cem-canal-inad"${pubAtual.situacao === "inadimplentes" ? "" : " hidden"}>
@@ -2371,6 +2450,7 @@ const CentralEmailApp = {
                     ${this.souAdmin() ? `<button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.testarWhats()"><i data-lucide="message-circle" style="width:14px;height:14px;"></i> Testar WhatsApp WeSend</button>` : ""}
                   </div>
                 </div>
+                <h6 class="cem5-subtit"><i data-lucide="receipt" style="width:14px;height:14px;"></i> Boleto</h6>
                 <div class="cem3-boleto">
                   <label class="cem-radio" title="Procura, nas parcelas vencidas, um boleto já emitido que ainda está dentro dos 28 dias depois do vencimento dele, e anexa a 2ª via.">
                     <input type="checkbox" id="cem-bol-valido"${atual && atual.anexarBoletoValido ? " checked" : ""} onchange="CentralEmailApp.trocarBoleto()"> Anexar o boleto já gerado que ainda está válido (28 dias)
@@ -2386,7 +2466,7 @@ const CentralEmailApp = {
               </div>
               </div>
               <div class="cem4-card">
-              <h5 class="cem4-sub">WhatsApp oficial</h5>
+              ${this.cabCartao("message-circle", "WhatsApp oficial", "Envio pelo WhatsApp oficial da Moura Leite (Conecta Dommus).")}
               <div class="cem3-whats cem3-dommus">
                 <label class="cem-radio" style="opacity:.6;cursor:not-allowed;" title="Aguardando a Dommus liberar o acesso da API.">
                   <input type="checkbox" id="cem-dommus" disabled> WhatsApp oficial (Conecta Dommus) · <b>em breve</b>
@@ -2396,11 +2476,17 @@ const CentralEmailApp = {
               </div>
               </div>
             </section>
+            </div>
+            <aside class="cem5-resumo" aria-label="Resumo do template">
+              <h5><i data-lucide="clipboard-list" style="width:16px;height:16px;"></i> Resumo do template</h5>
+              <dl id="cem-resumo"></dl>
+            </aside>
+            </div>
           </div>
           <div class="cem-escrever cem-texto">
             <section class="cem2-bloco">
               <div class="cem2-tit-linha">
-                <h4 class="cem2-tit"><span>5</span> Título e texto</h4>
+                <p class="cem5-guia cem5-guia-texto">O título que o cliente vê na caixa de entrada e o texto do e-mail, com a prévia ao vivo.</p>
                 <div class="cem2-abas" role="tablist">
                   <button type="button" role="tab" id="cem2-aba-escrever" class="cem2-aba is-on" onclick="CentralEmailApp.iaAba('escrever')"><i data-lucide="pencil" style="width:14px;height:14px;"></i> Escrever</button>
                   <button type="button" role="tab" id="cem2-aba-sugestoes" class="cem2-aba" onclick="CentralEmailApp.iaAba('sugestoes')"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Sugestões</button>
@@ -2453,7 +2539,7 @@ const CentralEmailApp = {
           </aside>
         </div>
       </div>
-      <div class="cem-foot cem2-foot"><span class="cem2-nota">${aviso}</span><span class="cem2-foot-acoes"><button type="button" id="cem-etapa-ant" class="btn btn-secondary" onclick="CentralEmailApp.andarEtapa(-1)" hidden>Etapa anterior</button><button type="button" id="cem-etapa-prox" class="btn btn-outline" onclick="CentralEmailApp.andarEtapa(1)">Próxima etapa</button><button type="button" class="btn btn-primary" onclick="CentralEmailApp.salvar('${this.esc(atual ? atual.id : "")}')">Salvar</button></span></div>
+      <div class="cem-foot cem2-foot"><span class="cem5-rodape"><b id="cem-etapa-cont">Etapa 1 de ${this.ABAS_EDITOR.length}</b><span class="cem2-nota">${aviso}</span></span><span class="cem2-foot-acoes"><button type="button" id="cem-etapa-ant" class="btn cem5-btn-ant" onclick="CentralEmailApp.andarEtapa(-1)" hidden>← Anterior</button><button type="button" id="cem-etapa-prox" class="btn cem5-btn-prox" onclick="CentralEmailApp.andarEtapa(1)">Próxima etapa</button><button type="button" class="btn btn-primary" onclick="CentralEmailApp.salvar('${this.esc(atual ? atual.id : "")}')">Salvar</button></span></div>
     </div>`;
     document.body.appendChild(pop);
     if (window.lucide && lucide.createIcons) lucide.createIcons();

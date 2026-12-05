@@ -13347,3 +13347,59 @@ div.cem-previa { white-space: normal; }
 .cem4-filtros { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .cem4-card .cem-dest-opcoes { flex-wrap: wrap; }
 @media (max-width: 1000px) { .cem4-cols, .cem4-filtros { grid-template-columns: minmax(0, 1fr); } .cem2 .cem3-abas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 05/12/2026 (3): editor de template com cara de parametrização séria. Trilha com estado de cada etapa,
+   uma frase do que se decide (sem repetir o nome da etapa), cartões com ícone e explicação, e o resumo do
+   template sempre à vista ao lado das etapas 1 a 4. */
+.cem2 .etapa-config .cem-config { background: #f6f8fa; padding: 16px 18px; border-radius: 12px; }
+.cem5-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; width: 100%; max-width: 1520px; margin: 0 auto; align-items: start; box-sizing: border-box; }
+.cem5-etapas { min-width: 0; }
+.cem2 .etapa-config .cem-config .cem5-etapas > .cem4-etapa { max-width: none; margin: 0; padding: 0; border: 0; background: transparent; }
+.cem5-guia { margin: 0 0 14px; padding: 10px 14px; border-left: 4px solid #105436; background: #fff; border-radius: 0 10px 10px 0; color: #1e293b; font-size: 0.9rem; font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); }
+.cem4-cols { gap: 16px; margin-top: 0; }
+.cem4-card { gap: 12px; padding: 16px 18px 18px; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06); }
+.cem4-card[hidden] { display: none; }
+.cem5-cab { display: flex; gap: 12px; align-items: flex-start; padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid #eef2f6; }
+.cem5-ico { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 9px; background: #e8f3ed; color: #105436; }
+.cem5-cab h5 { margin: 0; font-size: 0.95rem; font-weight: 800; color: #0f172a; }
+.cem5-cab p { margin: 2px 0 0; font-size: 0.78rem; color: #64748b; line-height: 1.35; }
+.cem5-rot, .cem4-campo { font-size: 0.8rem; font-weight: 700; color: #334155; }
+.cem4-card .cem-campo { min-height: 40px; border-radius: 10px; }
+.cem4-card .cem-rotulo { font-size: 0.8rem; font-weight: 700; color: #334155; }
+.cem5-seg { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.cem5-seg .cem-radio { justify-content: center; min-height: 42px; font-size: 0.85rem; }
+.cem5-subtit { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 0.82rem; font-weight: 800; color: #105436; }
+.cem5-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 28px; }
+.cem5-linha .cem-ativo, .cem5-linha .cem2-janela { margin: 0 !important; }
+.cem5-contagem { padding: 8px 10px; background: #f8fafc; border-radius: 8px; }
+/* Trilha de etapas com estado */
+.cem2 .cem3-aba { height: 62px; align-items: center; }
+.cem2 .cem3-aba-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cem2 .cem3-aba-txt b { font-size: 0.88rem; font-weight: 800; color: inherit; overflow: hidden; text-overflow: ellipsis; }
+.cem2 .cem3-aba-est { font-size: 0.7rem; font-weight: 700; color: #94a3b8; }
+.cem2 .cem3-aba.is-on .cem3-aba-est { color: #105436; }
+.cem2 .cem3-aba.tem-pend .cem3-aba-est { color: #dc2626; }
+.cem2 .cem3-aba.is-pronto .cem3-aba-n { background: #16a34a; color: #fff; }
+.cem2 .cem3-aba.is-pronto .cem3-aba-est { color: #16a34a; }
+.cem2 .cem3-aba.tem-pend .cem3-aba-n { box-shadow: 0 0 0 2px #fecaca; }
+.cem2 .cem3-aba .cem3-pend { display: none !important; }
+.cem2 .cem3-aba.is-on { background: #e8f3ed; border-bottom-color: #105436; }
+/* Resumo */
+.cem5-resumo { position: sticky; top: 0; padding: 16px; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06); }
+.cem5-resumo h5 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 0.92rem; font-weight: 800; color: #105436; }
+.cem5-resumo dl { margin: 0; }
+.cem5-res-linha { padding: 8px 0; border-top: 1px solid #eef2f6; }
+.cem5-res-linha dt { display: flex; justify-content: space-between; align-items: center; font-size: 0.7rem; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; color: #64748b; }
+.cem5-res-linha dt button { border: 0; background: none; padding: 0; color: #105436; font-size: 0.72rem; font-weight: 700; text-transform: none; letter-spacing: 0; cursor: pointer; }
+.cem5-res-linha dt button:hover { text-decoration: underline; }
+.cem5-res-linha dd { margin: 3px 0 0; font-size: 0.82rem; color: #0f172a; line-height: 1.35; word-break: break-word; }
+.cem5-res-linha.falta dd { color: #dc2626; font-weight: 700; }
+/* Rodapé */
+.cem5-rodape { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.cem5-rodape b { flex: 0 0 auto; padding: 4px 10px; border-radius: 999px; background: #e8f3ed; color: #105436; font-size: 0.78rem; }
+.cem5-btn-ant { background: #fff; color: #334155; border: 1px solid #cbd5e1; }
+.cem5-btn-ant:hover { background: #f1f5f9; }
+.cem5-btn-prox { background: #2e864d; color: #fff; border: 1px solid #2e864d; }
+.cem5-btn-prox:hover { background: #255742; }
+@media (max-width: 1100px) { .cem5-layout { grid-template-columns: minmax(0, 1fr); } .cem5-resumo { position: static; } }
+.cem5-guia-texto { flex: 1 1 auto; margin: 0 12px 0 0; background: #f6f8fa; box-shadow: none; }
