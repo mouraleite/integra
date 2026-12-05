@@ -280,6 +280,17 @@ async function quadroCom(page, rotulos, ms, soNovos) {
   return null;
 }
 
+// Clique que não trava em dica (tooltip) do Sienge por cima do botão: tira o mouse, fecha a dica com Escape,
+// tenta o clique normal; se algo continuar na frente, clica pelo próprio botão.
+async function clicarSeguro(loc) {
+  const page = loc.page();
+  await page.mouse.move(2, 2).catch(() => {});
+  await page.keyboard.press("Escape").catch(() => {});
+  try { await loc.click({ timeout: 6000 }); return; } catch (e) {}
+  // Algo continua na frente: clica pelo próprio botão (o clique forçado na posição iria para a dica).
+  await loc.evaluate((el) => el.click());
+}
+
 async function clicarTexto(frame, textos) {
   const marca = await frame.evaluate((lista) => {
     const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -299,14 +310,14 @@ async function clicarTexto(frame, textos) {
     for (const t of textos) {
       const b = frame.getByRole("button", { name: regexRotulo(t) }).first();
       if (await b.isVisible().catch(() => false)) {
-        await b.click();
+        await clicarSeguro(b);
         return true;
       }
     }
     return false;
   }
   await frame.evaluate(() => { window.__roboAntes = 1; }).catch(() => {});
-  await frame.locator(`[data-robo-botao="${marca}"]`).first().click();
+  await clicarSeguro(frame.locator(`[data-robo-botao="${marca}"]`).first());
   return true;
 }
 
@@ -544,7 +555,7 @@ async function abrirPelaConsultaNova(page, emp, unidade, log) {
     if (!m) return mesmo(t, unidade.nome);
     return mesmo(m[2], unidade.nome) && (!codigo || m[1] === codigo);
   });
-  await frame.getByRole("button", { name: /consultar/i }).first().click();
+  await clicarSeguro(frame.getByRole("button", { name: /consultar/i }).first());
   // Linha com a unidade (tabela do Sienge usa role=row e role=gridcell). Clica no lápis da coluna Ações,
   // nunca na lixeira: marca o botão certo dentro da página.
   const fimL = Date.now() + 30000;
@@ -731,4 +742,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, VERSAO: 12, copiarInscricoes, retrato, guardarRetrato };
+module.exports = { PRONTO: true, VERSAO: 13, copiarInscricoes, retrato, guardarRetrato, clicarSeguro };

@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Force -Path $dest | Out-Null
 
 $arquivos = @(
   'package.json', 'package-lock.json', 'config.js', 'robo.js', 'entrar.js', 'sessao.js',
-  'passos-lote.js', 'passos-unidades.js', 'gravar.js', 'inspecionar.js', 'robo-servico.ps1', 'robo-oculto.vbs',
+  'passos-lote.js', 'passos-unidades.js', 'gravar-unidades.js', 'gravar.js', 'inspecionar.js', 'robo-servico.ps1', 'robo-oculto.vbs',
   'robo-protocolo.vbs', 'instalar-automatico.ps1'
 )
 Write-Host 'Baixando o robô do Sienge…'

@@ -4,13 +4,13 @@
    A Localização não é alterada. Inscrição já preenchida com outro valor não é mexida (fica como conflito).
    Usa o mesmo robô, pareamento e instalador de Gerar Pagamento (GerarPagamentoApp). */
 window.InscricaoUnidades = {
-  st: { emps: [], emp: "", unidades: [], filtro: "", rodando: false, andamento: null, msg: "", res: {}, retrato: null },
+  st: { emps: [], emp: "", unidades: [], filtro: "", rodando: false, andamento: null, msg: "", res: {}, retrato: null, gravando: false, gravacao: null, gravMsg: "" },
 
   esc(v) {
     return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   },
 
-  VERSAO_ROBO: 12,
+  VERSAO_ROBO: 13,
 
   podeUsar() {
     return typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin();
@@ -215,6 +215,105 @@ window.InscricaoUnidades = {
     }
   },
 
+  /* ---------- Gravar como fazer: a pessoa faz à mão no navegador do robô e cada passo é anotado ---------- */
+  CHAVE_GRAVACAO: "robo/gravacao_unidades",
+
+  async gravarComoFazer() {
+    const gp = this.gp();
+    if (!gp) return alert("O robô do Sienge não está disponível nesta tela.");
+    if (this.st.rodando || this.st.gravando) return;
+    if (!confirm("Gravar como fazer\n\nO robô abre o Sienge numa janela própria, já com o seu usuário, e grava a tela e cada passo.\n\n1. Abra a unidade (ex.: 10100 / 01-01) pelo lápis.\n2. Copie a Localização (Ctrl+C) e cole na Inscrição imobiliária (Ctrl+V).\n3. Clique em Salvar.\n4. Feche a janela do robô.\n\nTudo o que fizer é real no Sienge. Não digite senha durante a gravação.")) return;
+    this.st.gravMsg = "Chamando o robô do Sienge deste computador…";
+    this.st.gravacao = null;
+    this.pintar();
+    if (!(await this.roboPronto())) { this.st.gravMsg = ""; this.pintar(); return; }
+    const r = await gp.roboChamar("/gravacao/iniciar", {});
+    if (!r || !r.ok) {
+      this.st.gravMsg = "";
+      this.st.msg = (r && r.erro) || "O robô não abriu a gravação.";
+      this.pintar();
+      return;
+    }
+    this.st.gravando = true;
+    this.st.gravMsg = "Gravando… faça o processo na janela do robô e feche a janela ao terminar.";
+    this.pintar();
+    this.acompanharGravacao();
+  },
+
+  async acompanharGravacao() {
+    const gp = this.gp();
+    let token = "";
+    try { token = localStorage.getItem(gp.ROBO_TOKEN_KEY) || ""; } catch (e) {}
+    let falhas = 0;
+    while (this.st.gravando) {
+      await new Promise((r) => setTimeout(r, 2000));
+      try {
+        const resp = await fetch(gp.ROBO_URL + "/gravacao", { headers: { "X-Robo-Token": token } });
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        const g = await resp.json();
+        falhas = 0;
+        this.st.gravacao = g;
+        const n = (g.passos || []).length;
+        if (g.erro) this.st.gravMsg = "Erro ao abrir a gravação: " + g.erro;
+        else if (g.aberta) this.st.gravMsg = `Gravando… ${n} passo(s) anotado(s). Feche a janela do robô ao terminar.`;
+        if (!g.aberta) {
+          this.st.gravando = false;
+          this.st.gravMsg = `Gravação terminada: ${n} passo(s). Salvando para o ajuste do robô…`;
+          this.pintar();
+          await this.salvarGravacao(g);
+        }
+      } catch (e) {
+        falhas += 1;
+        if (falhas >= 30) {
+          this.st.gravando = false;
+          this.st.gravMsg = "Perdi o contato com o robô do Sienge durante a gravação.";
+        }
+      }
+      this.pintar();
+    }
+  },
+
+  async salvarGravacao(g) {
+    const gp = this.gp();
+    const dados = {
+      gravadoEm: new Date().toISOString(),
+      gravadoPor: (gp && gp.emailAtual && gp.emailAtual()) || "",
+      empreendimento: this.st.emp,
+      unidadeTeste: (document.getElementById("insu-teste") || {}).value || "",
+      arquivoNoComputador: g.arquivo || "",
+      videoNoComputador: g.video || "",
+      passos: (g.passos || []).slice(0, 800)
+    };
+    try {
+      if (!window.DadosNucleo || !window.DadosNucleo.trocarConfiguracao) throw new Error("banco indisponível");
+      await window.DadosNucleo.trocarConfiguracao(this.CHAVE_GRAVACAO, () => dados);
+      this.st.gravMsg = `Gravação salva (${dados.passos.length} passo(s)). Avise no chat: "gravei" e eu ajusto o robô a partir dela.` + (g.video ? ` O vídeo ficou neste computador: ${g.video}` : "");
+    } catch (e) {
+      this.st.gravMsg = "A gravação terminou, mas não consegui salvar no banco (" + ((e && e.message) || e) + "). Use Baixar gravação e mande o arquivo.";
+    }
+  },
+
+  baixarGravacao() {
+    const g = this.st.gravacao;
+    if (!g) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(g, null, 2)], { type: "application/json" }));
+    a.download = "gravacao-unidades.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
+
+  // Resumo legível de cada passo: "clique em SALVAR", "colou (Ctrl+V) em Inscrição imobiliária: 15-01-01-00".
+  passoTexto(p) {
+    const a = p.alvo || {};
+    const nome = a.rotulo || a.texto || a.ariaLabel || a.title || a.name || a.id || a.tag || "";
+    let t = `${p.acao} em ${nome}`;
+    if (p.texto) t += `: ${p.texto}`;
+    else if (a.valor && /mudou|entrou|colou/.test(p.acao)) t += ` (${a.valor})`;
+    return t;
+  },
+
   async parar() {
     const gp = this.gp();
     if (gp) await gp.roboChamar("/unidades/parar", {});
@@ -301,6 +400,7 @@ window.InscricaoUnidades = {
         <label class="dmw-rot" style="width:120px">Unidade teste<input id="insu-teste" class="cem-campo" value="${this.esc(s.teste || (s.unidades[0] && s.unidades[0].nome) || "")}"></label>
         <button type="button" class="btn btn-secondary btn-sm" ${dis} onclick="InscricaoUnidades.rodar('ler1')" title="Abre a unidade no Sienge e só lê a Localização e a Inscrição">Ler 1 unidade</button>
         <button type="button" class="btn btn-secondary btn-sm" ${dis} onclick="InscricaoUnidades.rodar('gravar1')">Testar gravação em 1</button>
+        <button type="button" class="btn btn-sm" style="background:#dc2626;color:#fff;border-color:#dc2626" ${s.rodando || s.gravando ? "disabled" : ""} onclick="InscricaoUnidades.gravarComoFazer()" title="Você faz o processo à mão na janela do robô e ele grava a tela e cada passo, para o robô repetir igual">● Gravar como fazer</button>
         <button type="button" class="btn btn-secondary btn-sm" ${dis} onclick="InscricaoUnidades.rodar('ler')" title="Só lê todas, sem gravar">Ler todas</button>
         <button type="button" class="btn btn-primary btn-sm" ${dis} onclick="InscricaoUnidades.rodar('copiar')">Copiar nas ${semInsc} sem inscrição</button>
         ${s.rodando ? `<button type="button" class="btn btn-cancel btn-sm" onclick="InscricaoUnidades.parar()">Parar</button>` : ""}
@@ -316,6 +416,11 @@ window.InscricaoUnidades = {
         </div>
         ${a && a.log && a.log.length ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 10px;margin-bottom:8px;font:12px/1.45 Consolas,monospace;color:#334155;max-height:120px;overflow:auto">${a.log.slice(-8).map((l) => this.esc(l)).join("<br>")}</div>` : ""}` : ""}
       ${Object.keys(cont).length ? `<div class="cxr-sub" style="margin:4px 0 8px">${Object.entries(cont).map(([k, n]) => `${this.esc((this.STATUS[k] || [k])[0])}: <b>${n}</b>`).join(" · ")}</div>` : ""}
+      ${s.gravMsg || s.gravacao ? `<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:.8rem;color:#7c2d12">
+          ${s.gravando ? '<span style="color:#dc2626;font-weight:800">● </span>' : ""}${this.esc(s.gravMsg || "")}
+          ${s.gravacao && (s.gravacao.passos || []).length ? `${s.gravando ? "" : ` <button type="button" class="btn btn-secondary btn-sm" onclick="InscricaoUnidades.baixarGravacao()">Baixar gravação</button>`}
+            <ol style="margin:6px 0 0 18px;max-height:160px;overflow:auto;font:12px/1.45 Consolas,monospace;color:#334155">${s.gravacao.passos.slice(-40).map((p) => `<li>${this.esc(this.passoTexto(p))}</li>`).join("")}</ol>` : ""}
+        </div>` : ""}
       ${s.retrato ? `<div class="cxr-sub" style="margin-bottom:8px">O robô guardou um retrato da tela do Sienge onde travou (${this.esc(s.retrato.arquivo || "")}). <button type="button" class="btn btn-secondary btn-sm" onclick="InscricaoUnidades.baixarRetrato()">Baixar retrato</button> e mande para ajustar o passo.</div>` : ""}
       ${s.unidades.length ? `<input type="search" class="cem-campo" placeholder="Filtrar unidade ou inscrição" value="${this.esc(s.filtro)}" oninput="InscricaoUnidades.filtrar(this.value)" style="margin-bottom:6px;width:280px">
         <div class="cxr-sub" style="margin-bottom:4px">${s.unidades.length} unidade(s) · ${semInsc} sem inscrição imobiliária na API</div>

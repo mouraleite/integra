@@ -7,6 +7,7 @@ const cfg = require("./config");
 const passos = require("./passos-lote");
 const passosUnidades = require("./passos-unidades");
 const sessao = require("./sessao");
+const gravarUnidades = require("./gravar-unidades");
 
 fs.mkdirSync(cfg.LOGS_DIR, { recursive: true });
 
@@ -213,6 +214,31 @@ async function executarFila(lotes, usuario, email) {
   }
 }
 
+/** "Gravar como fazer": a pessoa faz o processo à mão e o robô anota cada passo (gravar-unidades.js). */
+let gravacao = null;
+async function iniciarGravacao(usuario, email) {
+  if (janela && janela.ctx) {
+    if (janela.timer) clearTimeout(janela.timer);
+    await janela.ctx.close().catch(() => {});
+    janela = null;
+  }
+  ocupado = { tipo: "gravacao", loteId: "gravação do processo", email, desde: new Date().toISOString() };
+  const log = (m) => console.log("  [gravação] " + m);
+  console.log(`\nGravação do processo (pedida por ${usuario} · ${email})`);
+  try {
+    const r = await gravarUnidades.iniciar(email, log, (estado) => {
+      ocupado = null;
+      registrar({ tipo: "gravacao", usuario, email, passos: estado.passos.length, arquivo: estado.arquivo, video: estado.video });
+    });
+    gravacao = r.estado;
+    gravacao.usuario = usuario;
+    return { ok: true };
+  } catch (e) {
+    ocupado = null;
+    return { ok: false, erro: "Não consegui abrir o navegador do robô para gravar. Feche as janelas do Sienge abertas pelo robô e tente de novo. (" + e.message + ")" };
+  }
+}
+
 /** Localização -> Inscrição imobiliária. Roda em segundo plano: o Integra acompanha por /andamento. */
 let pararUnidades = false;
 async function executarUnidades(dados, usuario, email) {
@@ -332,6 +358,10 @@ const server = http.createServer(async (req, res) => {
     if (!tokenOk(req)) return responder(res, 401, { ok: false, erro: "Código do robô inválido." }, origem);
     return responder(res, 200, andamento, origem);
   }
+  if (req.method === "GET" && url.pathname === "/gravacao") {
+    if (!tokenOk(req)) return responder(res, 401, { ok: false, erro: "Código do robô inválido." }, origem);
+    return responder(res, 200, gravacao || { aberta: false, passos: [] }, origem);
+  }
   if (req.method === "GET" && url.pathname === "/parear") {
     if (!origem || !cfg.ORIGENS_PAREAMENTO.some((re) => re.test(origem))) {
       return responder(res, 403, { ok: false, erro: "Pareamento automático só pelo endereço oficial do Integra." }, origem);
@@ -344,7 +374,7 @@ const server = http.createServer(async (req, res) => {
     pararUnidades = true;
     return responder(res, 200, { ok: true }, origem);
   }
-  if (req.method !== "POST" || !["/lotes/gerar", "/lotes/aprovar", "/lotes/fila", "/unidades/inscricao"].includes(url.pathname)) {
+  if (req.method !== "POST" || !["/lotes/gerar", "/lotes/aprovar", "/lotes/fila", "/unidades/inscricao", "/gravacao/iniciar"].includes(url.pathname)) {
     return responder(res, 404, { ok: false, erro: "Caminho desconhecido." }, origem);
   }
   if (!tokenOk(req)) return responder(res, 401, { ok: false, erro: "Código do robô inválido." }, origem);
@@ -364,6 +394,9 @@ const server = http.createServer(async (req, res) => {
   const email = String(corpo.usuarioEmail || "").trim().toLowerCase();
   if (!cfg.EMAIL_OK.test(email)) {
     return responder(res, 400, { ok: false, erro: "Entre no Integra com sua conta Microsoft da Moura Leite: o robô usa o mesmo usuário no Sienge." }, origem);
+  }
+  if (url.pathname === "/gravacao/iniciar") {
+    return responder(res, 200, await iniciarGravacao(usuario, email), origem);
   }
   if (url.pathname === "/unidades/inscricao") {
     const ruim = unidadesValidas(corpo);
