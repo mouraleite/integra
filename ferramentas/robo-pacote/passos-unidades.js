@@ -204,12 +204,14 @@ async function preencher(page, campo, valor) {
 const PAGINA_CADASTRO = "#/common/page/598";
 function modeloSalvo() {
   const t = lerTelaSalva();
-  return t && /\{U\}/.test(String(t.modelo || "")) && /\{E\}/.test(String(t.modelo || "")) ? t.modelo : "";
+  const m = String((t && t.modelo) || "");
+  return /\{E\}/.test(m) && /\{[UC]\}/.test(m) ? m : "";
 }
 function hashDaUnidade(emp, unidade) {
   const m = modeloSalvo();
   if (!m) return "";
-  const p = m.split("{U}").join(unidade.nome).split("{E}").join(emp.id);
+  if (m.indexOf("{C}") !== -1 && !/^\d+$/.test(String(unidade.id || ""))) return "";
+  const p = m.split("{U}").join(unidade.nome).split("{C}").join(String(unidade.id || "")).split("{E}").join(emp.id);
   return PAGINA_CADASTRO + "/" + Buffer.from(p, "utf8").toString("base64");
 }
 // Depois de abrir a unidade pela consulta: guarda o formato do endereço trocando unidade e empreendimento por {U} e {E}.
@@ -222,8 +224,14 @@ function aprenderModelo(page, emp, unidade, log) {
   const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const reU = new RegExp("=" + esc(unidade.nome) + "(?=&|$)");
   const reE = new RegExp("=" + esc(emp.id) + "(?=&|$)");
-  if (!reU.test(txt) || !reE.test(txt)) return;
-  const modelo = txt.replace(reU, "={U}").replace(reE, "={E}");
+  const reC = /^\d+$/.test(String(unidade.id || "")) ? new RegExp("=" + esc(unidade.id) + "(?=&|$)") : null;
+  if (!reE.test(txt) || !(reU.test(txt) || (reC && reC.test(txt)))) {
+    log("Não consegui aprender o endereço da unidade (cada unidade vai pela Consulta, mais devagar).");
+    return;
+  }
+  let modelo = txt.replace(reE, "={E}");
+  if (reU.test(modelo)) modelo = modelo.replace(reU, "={U}");
+  if (reC && reC.test(modelo)) modelo = modelo.replace(reC, "={C}");
   salvarTela({ hash: PAGINA_CADASTRO, modelo, gravadoEm: new Date().toISOString() });
   log("Endereço das unidades aprendido: " + modelo);
 }
@@ -272,27 +280,36 @@ async function abrirDireto(page, emp, unidade, log) {
 // abre o Cadastro (página 598) da unidade.
 const TELA_CONSULTA = "#/comercial/gestao-de-unidades/unidades";
 
-async function escolherOpcao(page, frame, rotulo, digitar, testeOpcao, log) {
+// Digita numa caixa de escolha do Sienge e clica na opção que passa no teste. Tenta cada texto da lista
+// (ex.: o código da unidade e depois o nome). Se nenhuma servir, o erro mostra as opções vistas.
+async function escolherOpcao(page, frame, rotulo, digitaveis, testeOpcao) {
   const campo = frame.getByLabel(rotulo, { exact: true }).first();
   await campo.waitFor({ state: "visible", timeout: 20000 });
-  await campo.click();
-  await campo.fill("");
-  await campo.pressSequentially(String(digitar), { delay: 60 });
-  const fim = Date.now() + 15000;
-  while (Date.now() < fim) {
-    await page.waitForTimeout(700);
-    const ops = frame.getByRole("option");
-    const n = await ops.count().catch(() => 0);
-    for (let i = 0; i < n; i++) {
-      const t = String(await ops.nth(i).innerText().catch(() => "")).replace(/\s+/g, " ").trim();
-      if (testeOpcao(t)) {
-        await ops.nth(i).click();
-        await page.waitForTimeout(500);
-        return t;
+  let vistas = [];
+  for (const digitar of digitaveis.filter(Boolean)) {
+    await campo.click();
+    await campo.press("Control+A").catch(() => {});
+    await campo.press("Backspace").catch(() => {});
+    await campo.pressSequentially(String(digitar), { delay: 80 });
+    const fim = Date.now() + 12000;
+    while (Date.now() < fim) {
+      await page.waitForTimeout(800);
+      const ops = frame.getByRole("option");
+      const n = Math.min(await ops.count().catch(() => 0), 200);
+      const textos = [];
+      for (let i = 0; i < n; i++) {
+        const t = String(await ops.nth(i).innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+        textos.push(t);
+        if (testeOpcao(t)) {
+          await ops.nth(i).click();
+          await page.waitForTimeout(600);
+          return t;
+        }
       }
+      if (textos.length) vistas = textos;
     }
   }
-  throw new Error(`Na Consulta de Unidades, "${rotulo}" não ofereceu ${digitar}.`);
+  throw new Error(`Na Consulta de Unidades, "${rotulo}" não ofereceu ${digitaveis.filter(Boolean).join(" / ")}` + (vistas.length ? ` (opções vistas: ${vistas.slice(0, 6).join("; ")})` : " (nenhuma opção apareceu)") + ".");
 }
 
 async function abrirPelaConsultaNova(page, emp, unidade, log) {
@@ -307,9 +324,15 @@ async function abrirPelaConsultaNova(page, emp, unidade, log) {
     if (!frame) await page.waitForTimeout(700);
   }
   if (!frame) throw new Error("A Consulta de Unidades do Sienge não abriu (não achei o filtro Empreendimento).");
-  await escolherOpcao(page, frame, "Empreendimento", emp.id, (t) => t.indexOf(emp.id + " ") === 0 || t.indexOf(emp.id + "-") === 0, log);
-  await page.waitForTimeout(800);
-  await escolherOpcao(page, frame, "Unidade", unidade.nome, (t) => mesmo(t.replace(/^\d+\s*-\s*/, ""), unidade.nome), log);
+  await escolherOpcao(page, frame, "Empreendimento", [emp.id], (t) => t.indexOf(emp.id + " ") === 0 || t.indexOf(emp.id + "-") === 0);
+  await page.waitForTimeout(1000);
+  // Opções da Unidade vêm como "4540 - 01-01" (código Sienge + nome): digita o código e confere o nome.
+  const codigo = /^\d+$/.test(String(unidade.id || "")) ? String(unidade.id) : "";
+  await escolherOpcao(page, frame, "Unidade", [codigo, unidade.nome], (t) => {
+    const m = t.match(/^(\d+)\s*-\s*(.+)$/);
+    if (!m) return mesmo(t, unidade.nome);
+    return mesmo(m[2], unidade.nome) && (!codigo || m[1] === codigo);
+  });
   await frame.getByRole("button", { name: /consultar/i }).first().click();
   // Linha com a unidade (tabela do Sienge usa role=row e role=gridcell). Clica no lápis da coluna Ações,
   // nunca na lixeira: marca o botão certo dentro da página.
@@ -488,4 +511,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, VERSAO: 6, copiarInscricoes, retrato, guardarRetrato };
+module.exports = { PRONTO: true, VERSAO: 7, copiarInscricoes, retrato, guardarRetrato };
