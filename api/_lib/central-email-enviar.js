@@ -24,6 +24,8 @@ const publicoEstoque = require("./central-email-publico");
 const boletoCobranca = require("../../lib/boleto-cobranca");
 // Cota mensal da WeSend (e-mail e WhatsApp): medidor, alerta e bloqueio.
 const wesendCota = require("../../lib/wesend-cota");
+// WeSend WhatsApp: a NEX também por WhatsApp (template aprovado na plataforma), com os 3 selos de tempo.
+const wesendWhats = require("../../lib/wesend-whats");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const MAX_ITENS = 8;
@@ -370,6 +372,83 @@ async function souAdminDe(req) {
   } catch (e) { return false; }
 }
 
+/* ---------- WhatsApp da WeSend ---------- */
+async function celularDoCliente(customerId) {
+  const r = await supabaseAdmin().from("sienge_customers").select("phones").eq("id", String(customerId)).maybeSingle();
+  if (r && r.error) throw new Error("Não consegui ler o telefone do cliente: " + r.error.message);
+  let phones = r && r.data ? r.data.phones : null;
+  if (typeof phones === "string") { try { phones = JSON.parse(phones); } catch (e) { phones = []; } }
+  return wesendWhats.celularDe(phones);
+}
+
+function telefoneMascarado(t) {
+  const n = String(t || "");
+  return n.length >= 13 ? "(" + n.slice(2, 4) + ") " + n.slice(4, 9) + "-" + n.slice(9) : n;
+}
+
+// Ocorrência do WhatsApp (enviado ou não) na ficha, separada da do e-mail. Sem promessa: a do e-mail já tem o retorno.
+async function gravarOcorrenciaWhats(o) {
+  const em = new Date().toISOString();
+  const linha = {
+    id: "central-email-wa-" + o.envioId,
+    customer_id: String(o.customerId),
+    date: em,
+    author: "Central de e-mail (automático)",
+    text: (o.ok
+      ? "NOTIFICAÇÃO EXTRAJUDICIAL (NEX) ENVIADA POR WHATSAPP PELA WESEND (COM CARIMBO DO TEMPO) PARA " + telefoneMascarado(o.telefone) + ". TEMPLATE: " + o.template
+      : "WHATSAPP DA NEX NÃO ENVIADO: " + o.motivo).slice(0, 1500),
+    canal: "WhatsApp WeSend (NEX)",
+    iniciativa: null,
+    reminder: "",
+    promise_status: null,
+    promise_date: null,
+    sale_id: String(o.titulo),
+    receivable_bill_id: String(o.titulo),
+    pinned: false,
+    origem: "central-email",
+    updated_at: em,
+    extra: { centralEmailEnvioId: o.envioId, whatsapp: true }
+  };
+  const r = await supabaseAdmin().from("customer_notes").upsert(linha, { onConflict: "id", ignoreDuplicates: true });
+  if (r && r.error) throw new Error("Banco não gravou a ocorrência do WhatsApp: " + r.error.message);
+}
+
+/* Depois do e-mail da WeSend com a NEX: o mesmo PDF vai por WhatsApp. Nunca derruba o e-mail (que já saiu):
+   devolve o objeto "whats" do registro do envio, com status enviado | sem-celular | cota | erro. */
+async function enviarWhatsNex(o) {
+  const t = o.t;
+  const w = { id: o.envioId + "_wa", templateId: String(t.wesendWhatsTemplate || ""), status: "", emitidoEm: "", telefone: "" };
+  try {
+    if (!wesendWhats.configurada()) throw new Error("WeSend WhatsApp não configurada na Vercel.");
+    if (!w.templateId) throw new Error("Escolha o template de WhatsApp no template da Central.");
+    w.telefone = await celularDoCliente(o.customerId);
+    if (!w.telefone) { w.status = "sem-celular"; w.erro = "Cliente sem celular válido no cadastro."; return w; }
+    const vaga = await o.cota.reservar("whatsapp");
+    if (!vaga.ok) {
+      w.status = "cota";
+      w.erro = "Não enviado: cota do WhatsApp esgotada (" + vaga.usados + " de " + vaga.limite + ").";
+      wesendCota.avisar("whatsapp", "esgotada", vaga.usados, vaga.limite).catch(() => {});
+      return w;
+    }
+    const mapa = t.wesendWhatsVars && typeof t.wesendWhatsVars === "object" ? t.wesendWhatsVars : {};
+    const variaveis = {};
+    Object.keys(mapa).forEach((codigo) => { variaveis[codigo] = o.v[mapa[codigo]] != null ? o.v[mapa[codigo]] : ""; });
+    try {
+      await wesendWhats.emitir({ id: w.id, telefone: w.telefone, templateId: w.templateId, variaveis, pdfBase64: o.nexB64, nomeArquivo: o.nomeNex });
+    } catch (e) {
+      o.cota.devolver("whatsapp");
+      throw e;
+    }
+    if (vaga.cruzouAlerta) wesendCota.avisar("whatsapp", "alerta", vaga.usados, vaga.limite).catch(() => {});
+    w.status = "enviado";
+    w.emitidoEm = new Date().toISOString();
+  } catch (e) {
+    w.status = "erro";
+    w.erro = String((e && e.message) || e).slice(0, 200);
+  }
+  return w;
+}
+
 /* ---------- rota ---------- */
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });
@@ -401,6 +480,36 @@ module.exports = async function handler(req, res) {
       }
       try { t.cota = await wesendCota.estado(); } catch (e3) {}
       return responder(res, 200, t);
+    } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  // WeSend WhatsApp: templates aprovados (editor do template) e teste de conexão (administrador).
+  if (corpo.wesendWhats === "templates") {
+    try { return responder(res, 200, { templates: (await wesendWhats.templates()).filter((x) => x.temAnexo) }); }
+    catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  if (corpo.wesendWhats === "testar") {
+    if (!(await souAdminDe(req))) return responder(res, 403, { error: "Só o administrador testa a conexão." });
+    try {
+      const ult = await supabaseAdmin().from("central_email_envios").select("id").not("extra->whats->>emitidoEm", "is", null).order("em", { ascending: false }).limit(1);
+      const id = ult && !ult.error && ult.data && ult.data[0] ? ult.data[0].id + "_wa" : "";
+      return responder(res, 200, await wesendWhats.testar(id));
+    } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  // Carimbos do WhatsApp de um envio (zip de cada selo, guardados no Storage pelas confirmações).
+  if (typeof corpo.carimbosWhats === "string" && corpo.carimbosWhats) {
+    try {
+      const envioId = String(corpo.carimbosWhats).replace(/[^\w-]/g, "_").slice(0, 300);
+      const sb = supabaseAdmin();
+      const lst = await sb.storage.from("arquivos").list("wesend-carimbos/" + envioId, { limit: 20 });
+      if (lst.error) throw new Error(lst.error.message);
+      const arquivos = [];
+      for (const f of (lst.data || [])) {
+        const d = await sb.storage.from("arquivos").download("wesend-carimbos/" + envioId + "/" + f.name);
+        if (d.error) continue;
+        arquivos.push({ nome: f.name, base64: Buffer.from(await d.data.arrayBuffer()).toString("base64") });
+      }
+      if (!arquivos.length) return responder(res, 404, { error: "Ainda não há carimbos do WhatsApp para este envio." });
+      return responder(res, 200, { arquivos });
     } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }
   // Cota mensal da WeSend: ler (qualquer usuário da Central) e gravar (só administrador).
@@ -604,6 +713,7 @@ module.exports = async function handler(req, res) {
       const caixa = de || String(process.env.GRAPH_MAILBOX || "").trim().toLowerCase();
       const nomeNex = "Notificação extrajudicial " + titulo + ".pdf";
       let pixel = "";
+      let whats = null;
       if (t.wesend) {
         // WeSend: a NEX vai como documento principal; o extrato como anexo. A WeSend tem o próprio rastreio
         // (entrega e abertura com carimbo do tempo), então não vai o pixel do Integra.
@@ -617,6 +727,14 @@ module.exports = async function handler(req, res) {
         reservouWesend = false;
         if (vaga.cruzouAlerta) wesendCota.avisar("email", "alerta", vaga.usados, vaga.limite).catch(() => {});
         r.cotaWesend = { usados: vaga.usados, limite: vaga.limite };
+        // NEX também por WhatsApp (template aprovado na WeSend), com a mesma NEX em PDF.
+        if (t.wesendWhats && nexB64) {
+          whats = await enviarWhatsNex({ t, envioId: id, customerId, v, nexB64, nomeNex, cota });
+          r.whats = whats.status;
+          try {
+            await gravarOcorrenciaWhats({ envioId: id, customerId, titulo, ok: whats.status === "enviado", telefone: whats.telefone, template: String(t.wesendWhatsTemplateNome || t.wesendWhatsTemplate || ""), motivo: whats.erro || whats.status });
+          } catch (eO) { console.warn("[central-email-enviar] ocorrência whats " + String((eO && eO.message) || eO).slice(0, 160)); }
+        }
       } else {
         // Imagem de rastreio de abertura (não vai no registro: o PDF mostra o e-mail como o cliente leu).
         const tok = tokenAbertura(id);
@@ -654,6 +772,7 @@ module.exports = async function handler(req, res) {
         canal: t.wesend ? "wesend" : "outlook", nex: !!nexB64, anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
         publico: situacao, frequencia: frequenciaDe(t), forcado, semBatimento: situacao !== "inadimplentes" && semBatimento && !_bat,
         disparadoPor: forcado ? String(req.integraEmail || "").slice(0, 120) : "",
+        whats: whats ? Object.assign({}, whats) : null,
         boleto: boleto ? { linha: boleto.linha, vencimento: boleto.vencimento, gerado: !!boleto.gerado, installmentId: String(boleto.installmentId || "") } : null
       });
       if (Number(t.tag) === TAG_REENVIAR_JURIDICO) {

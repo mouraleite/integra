@@ -284,5 +284,37 @@ module.exports = async function handler(req, res) {
       }
     }
   }
+  // WeSend WhatsApp (NEX): enviado, entregue e lido, cada um com o carimbo do tempo (zip guardado no Storage, não no registro).
+  // Só os que ainda não foram lidos nem deram erro; no máximo 100 por rodada (a CTD limita as consultas: 429 com Retry-After).
+  const daWhats = envios.filter((x) => !x._ra && x.whats && x.whats.emitidoEm && !x.whats.lidoEm && x.whats.status === "enviado").slice(0, 100);
+  if (daWhats.length) {
+    const ww = require("../../lib/wesend-whats");
+    const { supabaseAdmin } = require("../../lib/supabase-admin");
+    resumo.whatsapp = 0;
+    for (const x of daWhats) {
+      try {
+        const w = Object.assign({}, x.whats);
+        const s = ww.resumir(await ww.eventos(w.id || (x.id + "_wa"), w.ultimoLogId || 0));
+        if (!s.eventos.length) continue;
+        for (const c of s.carimbos) {
+          const caminho = "wesend-carimbos/" + String(x.id).replace(/[^\w-]/g, "_") + "/" + c.id + "-" + c.tipo + ".zip";
+          const up = await supabaseAdmin().storage.from("arquivos").upload(caminho, Buffer.from(c.base64, "base64"), { contentType: "application/zip", upsert: true });
+          if (up && up.error) erros.push("Carimbo do WhatsApp: " + up.error.message);
+        }
+        w.ultimoLogId = Math.max(Number(w.ultimoLogId) || 0, s.ultimoLogId);
+        if (s.enviadoEm && !w.enviadoEm) w.enviadoEm = s.enviadoEm;
+        if (s.entregueEm && !w.entregueEm) w.entregueEm = s.entregueEm;
+        if (s.lidoEm && !w.lidoEm) w.lidoEm = s.lidoEm;
+        if (s.erro && !w.erro) { w.erro = s.erro; w.status = "erro"; }
+        w.selos = (Number(w.selos) || 0) + s.carimbos.length;
+        w.eventos = (Array.isArray(w.eventos) ? w.eventos : []).concat(s.eventos).slice(-20);
+        await gravarCampos("central_email_envios/" + x.id, { whats: w });
+        resumo.whatsapp++;
+      } catch (e) {
+        erros.push("WhatsApp WeSend: " + String((e && e.message) || e).slice(0, 200));
+        if (/401|login|configurada/i.test(String(e && e.message))) break;
+      }
+    }
+  }
   return responder(res, 200, { ok: !erros.length, dias, resumo, erros });
 };

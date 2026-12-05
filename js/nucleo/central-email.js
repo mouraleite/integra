@@ -187,7 +187,8 @@ const CentralEmailApp = {
       !!(t && t.wesend), !!(t && t.wesend && t.anexarNex),
       // Público, gatilho e frequência também pedem nova aprovação quando mudam.
       JSON.stringify(this.publicoDe(t)), this.gatilhoDe(t), this.frequenciaDe(t), this.intervaloDe(t),
-      !!(t && t.anexarBoletoValido), !!(t && t.gerarBoleto), this.boletoDiasDe(t)].join("\u0001");
+      !!(t && t.anexarBoletoValido), !!(t && t.gerarBoleto), this.boletoDiasDe(t),
+      !!(t && t.wesendWhats), (t && t.wesendWhatsTemplate) || "", JSON.stringify((t && t.wesendWhatsVars) || {})].join("\u0001");
   },
 
   // Lista de e-mails válidos, sem repetição, a partir de texto separado por vírgula, ponto e vírgula ou espaço.
@@ -514,6 +515,10 @@ const CentralEmailApp = {
         anexarBoletoValido: !!(t && t.anexarBoletoValido) && this.publicoDe(t).situacao === "inadimplentes",
         gerarBoleto: !!(t && t.gerarBoleto) && this.publicoDe(t).situacao === "inadimplentes",
         boletoDiasUteis: this.boletoDiasDe(t),
+        wesendWhats: !!(t && t.wesend && t.anexarNex && t.wesendWhats) && this.publicoDe(t).situacao === "inadimplentes",
+        wesendWhatsTemplate: String((t && t.wesendWhatsTemplate) || ""),
+        wesendWhatsTemplateNome: String((t && t.wesendWhatsTemplateNome) || ""),
+        wesendWhatsVars: (t && t.wesendWhatsVars && typeof t.wesendWhatsVars === "object") ? t.wesendWhatsVars : {},
         gatilho: this.gatilhoDe(t),
         frequencia: this.frequenciaDe(t),
         intervaloDias: this.intervaloDe(t)
@@ -713,7 +718,10 @@ const CentralEmailApp = {
     const dest = document.querySelector('input[name="cem-destino"]:checked');
     p.dest = !!(dest && dest.value === "fixo" && !this.listaEmails(val("cem-para")).length);
     const bd = Number(val("cem-bol-dias"));
-    p.canal = sit === "inadimplentes" && !!(document.getElementById("cem-bol-gerar") || {}).checked && !(bd >= 1 && bd <= 7);
+    const comWhats = sit === "inadimplentes" && !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked
+      && !!(document.getElementById("cem-whats") || {}).checked;
+    p.canal = (sit === "inadimplentes" && !!(document.getElementById("cem-bol-gerar") || {}).checked && !(bd >= 1 && bd <= 7))
+      || (comWhats && !(this.whatsEd && this.whatsEd.templateId));
     return p;
   },
 
@@ -851,7 +859,7 @@ const CentralEmailApp = {
     mostra("cem-canal-inad", inad);
     mostra("cem-canal-estoque", !inad);
     if (!inad) {
-      ["cem-wesend", "cem-nex", "cem-bol-valido", "cem-bol-gerar"].forEach((id) => { const el = document.getElementById(id); if (el) el.checked = false; });
+      ["cem-wesend", "cem-nex", "cem-bol-valido", "cem-bol-gerar", "cem-whats"].forEach((id) => { const el = document.getElementById(id); if (el) el.checked = false; });
       const w = document.getElementById("cem-nex-wrap");
       if (w) w.hidden = true;
     }
@@ -920,10 +928,92 @@ const CentralEmailApp = {
     if (h) h.hidden = !on;
   },
 
+  /* ---------- WhatsApp da WeSend no editor ---------- */
+  CAMPOS_WHATS: [
+    ["primeiro_nome", "Primeiro nome"], ["nome", "Nome completo"], ["unidade", "Unidade"], ["empreendimento", "Empreendimento"],
+    ["cidade", "Cidade"], ["titulo", "Título"], ["vencimento", "Vencimento"], ["texto_abertas", "Parcelas em aberto"], ["saudacao", "Bom dia / Boa tarde"]
+  ],
+
+  trocarWhats() {
+    const nex = !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked;
+    const wrap = document.getElementById("cem-whats-wrap");
+    if (wrap) wrap.hidden = !nex;
+    const on = nex && !!(document.getElementById("cem-whats") || {}).checked;
+    const cfg = document.getElementById("cem-whats-cfg");
+    if (cfg) cfg.hidden = !on;
+    if (on) this.carregarTemplatesWhats();
+    this.pintarPendencias();
+  },
+
+  async carregarTemplatesWhats() {
+    const sel = document.getElementById("cem-whats-tpl");
+    if (!sel) return;
+    if (!this.whatsEd.templates) {
+      try {
+        const r = await this.chamarApi({ wesendWhats: "templates" });
+        if (!r.ok) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+        this.whatsEd.templates = (r.body && r.body.templates) || [];
+      } catch (e) {
+        sel.innerHTML = `<option value="${this.esc(this.whatsEd.templateId || "")}">${this.esc(this.whatsEd.templateNome || "Não consegui ler os templates")}</option>`;
+        const box = document.getElementById("cem-whats-vars");
+        if (box) box.innerHTML = `<p class="cem2-nota" style="color:#b91c1c;">WeSend WhatsApp: ${this.esc((e && e.message) || e)}</p>`;
+        return;
+      }
+    }
+    const lista = this.whatsEd.templates;
+    const atualT = lista.find((t) => String(t.templateId) === String(this.whatsEd.templateId));
+    if (atualT) this.whatsEd.templateNome = atualT.template;
+    sel.innerHTML = `<option value="">Escolha o template</option>` + lista.map((t) => `<option value="${this.esc(t.templateId)}"${String(t.templateId) === String(this.whatsEd.templateId) ? " selected" : ""}>${this.esc(t.template)}</option>`).join("");
+    this.pintarVarsWhats();
+  },
+
+  escolherTemplateWhats(id) {
+    this.whatsEd.templateId = String(id || "");
+    const t = (this.whatsEd.templates || []).find((x) => String(x.templateId) === this.whatsEd.templateId);
+    this.whatsEd.templateNome = t ? t.template : "";
+    this.pintarVarsWhats();
+    this.pintarPendencias();
+  },
+
+  // Cada variável do template da WeSend recebe um dado do Integra (padrão: o de nome parecido).
+  pintarVarsWhats() {
+    const box = document.getElementById("cem-whats-vars");
+    if (!box) return;
+    const t = (this.whatsEd.templates || []).find((x) => String(x.templateId) === String(this.whatsEd.templateId));
+    if (!t) { box.innerHTML = ""; return; }
+    const vars = this.whatsEd.vars;
+    const palpite = (cod) => {
+      const n = this.norm(cod);
+      const achou = this.CAMPOS_WHATS.find(([k, rot]) => n.indexOf(this.norm(k).replace(/_/g, "")) >= 0 || n === this.norm(rot));
+      return achou ? achou[0] : (/nome/.test(n) ? "nome" : "");
+    };
+    (t.variaveis || []).forEach((cod) => { if (!vars[cod]) vars[cod] = palpite(cod); });
+    box.innerHTML = (t.layout ? `<pre class="cem3-whats-layout">${this.esc(t.layout)}</pre>` : "")
+      + (t.variaveis || []).map((cod) => `<label class="cem3-inline">${this.esc(cod)} ←
+        <select class="cem-campo" onchange="CentralEmailApp.whatsEd.vars['${this.esc(cod).replace(/'/g, "")}']=this.value">
+          <option value="">(vazio)</option>${this.CAMPOS_WHATS.map(([k, rot]) => `<option value="${k}"${vars[cod] === k ? " selected" : ""}>${this.esc(rot)}</option>`).join("")}
+        </select></label>`).join("");
+  },
+
+  async testarWhats() {
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    const r = await this.chamarApi({ wesendWhats: "testar" });
+    if (!r.ok) return avisar("WeSend WhatsApp: " + ((r.body && r.body.error) || ("HTTP " + r.status)));
+    const j = r.body || {};
+    const linhas = ["Login: " + (j.login ? "OK" : "falhou"), "Templates aprovados: " + (j.templates || []).length];
+    (j.templates || []).forEach((t) => linhas.push("  • " + t.template + (t.temAnexo ? " (com anexo)" : " (sem anexo)") + (t.variaveis && t.variaveis.length ? " · variáveis: " + t.variaveis.join(", ") : "")));
+    if (j.ultimo) linhas.push("", "Último WhatsApp: enviado " + (j.ultimo.enviadoEm ? this.dataHora(j.ultimo.enviadoEm) : "—") + " · entregue " + (j.ultimo.entregueEm ? this.dataHora(j.ultimo.entregueEm) : "—")
+      + " · lido " + (j.ultimo.lidoEm ? this.dataHora(j.ultimo.lidoEm) : "—") + " · selos " + (j.ultimo.eventos || []).filter((e) => e.carimbo).length);
+    if (j.ultimoErro) linhas.push("", "Último WhatsApp: " + j.ultimoErro);
+    if (j.falta) linhas.push("", j.falta);
+    avisar(linhas.join("\n"));
+  },
+
   trocarWesend() {
     const on = !!(document.getElementById("cem-wesend") || {}).checked;
     const w = document.getElementById("cem-nex-wrap");
     if (w) w.hidden = !on;
+    this.trocarWhats();
     if (on) this.conferirWesend();
     this.atualizarPreview();
   },
@@ -1553,7 +1643,7 @@ const CentralEmailApp = {
         <td title="${this.esc(e.naoEntregueMotivo || e.wesendErro || "")}">${e.naoEntregueEm ? `<span class="cem-env erro">${this.esc(dt(e.naoEntregueEm))}</span>` : (e.wesendErro ? `<span class="cem-env erro">Erro</span>` : "—")}</td>
         <td class="is-center">${selos || "—"}</td>
         <td class="cem-quebra">${w ? this.esc([w.lidoEm ? "Lido " + dt(w.lidoEm) : "", !w.lidoEm && w.entregueEm ? "Entregue " + dt(w.entregueEm) : "", !w.lidoEm && !w.entregueEm && w.enviadoEm ? "Enviado " + dt(w.enviadoEm) : "", w.erro ? "Erro: " + w.erro : ""].filter(Boolean).join(" · ") || "—") : "—"}</td>
-        <td class="is-right cem-acoes">${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;"></i></button>` : ""}</td>
+        <td class="is-right cem-acoes">${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;"></i></button>` : ""}${w && Number(w.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;"></i></button>` : ""}</td>
       </tr>`;
     }).join("");
     const cfg = admin && c.email ? `<details class="cem-cota-cfg"${this.state.cotaCfgAberta ? " open" : ""} ontoggle="CentralEmailApp.state.cotaCfgAberta=this.open">
@@ -1625,11 +1715,36 @@ const CentralEmailApp = {
     XLSX.writeFile(wb, "envios-wesend-" + a.de + "-a-" + a.ate + ".xlsx");
   },
 
+  // Carimbos do WhatsApp de um envio (um zip por selo), juntos num zip.
+  async baixarCarimbosWhats(id, btn) {
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    if (typeof JSZip === "undefined") return avisar("A biblioteca de zip não carregou. Atualize a página.");
+    if (btn) btn.disabled = true;
+    try {
+      const r = await this.chamarApi({ carimbosWhats: String(id) });
+      if (!r.ok) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+      const zip = new JSZip();
+      (r.body.arquivos || []).forEach((f) => zip.file(f.nome, f.base64, { base64: true }));
+      const url = URL.createObjectURL(await zip.generateAsync({ type: "blob" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "carimbos-whatsapp-" + id + ".zip";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) {
+      avisar("Não foi possível baixar os carimbos do WhatsApp: " + ((e && e.message) || e));
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+
   // Baixa os laudos um por um (a WeSend limita as consultas) e junta num zip só.
   async laudosEmLote(btn) {
     const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
     if (typeof JSZip === "undefined") return avisar("A biblioteca de zip não carregou. Atualize a página.");
-    const lista = this.enviosWesend().filter((e) => e.wesendEmailId);
+    const lista = this.enviosWesend().filter((e) => e.wesendEmailId || (e.whats && Number(e.whats.selos) > 0));
     if (!lista.length) return;
     const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Baixar os laudos de " + lista.length + " envio(s)? Pode levar alguns minutos.") : confirm("Baixar " + lista.length + " laudos?");
     if (!ok) return;
@@ -1640,11 +1755,17 @@ const CentralEmailApp = {
       for (let i = 0; i < lista.length; i++) {
         const e = lista[i];
         if (btn) { btn.disabled = true; btn.textContent = "Laudo " + (i + 1) + " de " + lista.length + "…"; }
+        const nome = (String(e.titulo || "") + " " + String(e.clienteNome || "")).trim().replace(/[\\/:*?"<>|]+/g, "").slice(0, 80) || e.id;
         try {
-          const r = await this.chamarApi({ laudo: String(e.id) });
-          if (!r.ok || !r.body || !r.body.base64) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
-          const nome = (String(e.titulo || "") + " " + String(e.clienteNome || "")).trim().replace(/[\\/:*?"<>|]+/g, "").slice(0, 80) || e.id;
-          zip.file(nome + " - " + (r.body.nome || "laudo.zip"), r.body.base64, { base64: true });
+          if (e.wesendEmailId) {
+            const r = await this.chamarApi({ laudo: String(e.id) });
+            if (!r.ok || !r.body || !r.body.base64) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+            zip.file(nome + " - " + (r.body.nome || "laudo.zip"), r.body.base64, { base64: true });
+          }
+          if (e.whats && Number(e.whats.selos) > 0) {
+            const rw = await this.chamarApi({ carimbosWhats: String(e.id) });
+            if (rw.ok && rw.body) (rw.body.arquivos || []).forEach((f) => zip.file(nome + " - WhatsApp/" + f.nome, f.base64, { base64: true }));
+          }
         } catch (er) {
           falhas.push((e.titulo || e.id) + ": " + ((er && er.message) || er));
         }
@@ -1820,7 +1941,7 @@ const CentralEmailApp = {
     const dest = (rot, valor) => `<div class="cem-dest"><span>${rot}</span><b title="${this.esc(valor)}">${this.esc(valor)}</b></div>`;
     const linhas = this.state.templates.map((t) => `<tr class="${t.status === "aprovado" && !t.ativo ? "cem-desligada" : ""}">
       <td title="${this.esc(t.nome)}" class="cem-quebra"><strong class="cem-nome">${this.esc(t.nome)}</strong>${t.criadoPorNome ? `<small class="cem-cc cem-criado">Criado por ${this.esc(t.criadoPorNome)}</small>` : ""}</td>
-      <td class="cem-quebra">${this.quandoHtml(t)}${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}${t.wesend ? `<span class="cem-chip-wesend" title="Sai pela WeSend com carimbo do tempo">WeSend</span>` : ""}${t.anexarNex ? `<span class="cem-chip-wesend nex" title="Leva a notificação extrajudicial em PDF">NEX anexa</span>` : ""}${this.temBoleto(t) ? `<span class="cem-chip-wesend" title="${t.gerarBoleto ? "Gera o boleto da parcela mais antiga em " + this.boletoDiasDe(t) + " dia(s) útil(eis)" : "Anexa o boleto válido"}">Boleto</span>` : ""}</td>
+      <td class="cem-quebra">${this.quandoHtml(t)}${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}${t.wesend ? `<span class="cem-chip-wesend" title="Sai pela WeSend com carimbo do tempo">WeSend</span>` : ""}${t.anexarNex ? `<span class="cem-chip-wesend nex" title="Leva a notificação extrajudicial em PDF">NEX anexa</span>` : ""}${t.wesendWhats ? `<span class="cem-chip-wesend nex" title="NEX também por WhatsApp (WeSend): ${this.esc(t.wesendWhatsTemplateNome || "")}">WhatsApp</span>` : ""}${this.temBoleto(t) ? `<span class="cem-chip-wesend" title="${t.gerarBoleto ? "Gera o boleto da parcela mais antiga em " + this.boletoDiasDe(t) + " dia(s) útil(eis)" : "Anexa o boleto válido"}">Boleto</span>` : ""}</td>
       <td class="cem-para">${dest("Para", t.destino === "fixo" ? (t.para || "—") : "E-mails do contrato")}${t.cc ? dest("Cópia", t.cc) : ""}${dest("De", this.rotuloCaixa(t.remetente))}</td>
       <td class="is-center cem-regua">${aprovacao(t)}</td>
       <td class="is-center cem-regua">${regua(t)}</td>
@@ -1936,6 +2057,10 @@ const CentralEmailApp = {
     // Estado do público enquanto o modal está aberto (as listas de empresa/empreendimento/cidade repintam sozinhas).
     this.pubEd = Object.assign({ aberto: "", busca: {} }, pubAtual);
     this.abaEd = "ident";
+    this.whatsEd = {
+      templates: null, templateId: String((atual && atual.wesendWhatsTemplate) || ""), templateNome: String((atual && atual.wesendWhatsTemplateNome) || ""),
+      vars: Object.assign({}, (atual && atual.wesendWhatsVars) || {})
+    };
     const grupos = [];
     this.VARIAVEIS.forEach((v) => {
       let g = grupos.find((x) => x.nome === v.grupo);
@@ -2033,8 +2158,19 @@ const CentralEmailApp = {
                   <input type="checkbox" id="cem-wesend"${atual && atual.wesend ? " checked" : ""} onchange="CentralEmailApp.trocarWesend()"> Enviar pela WeSend (com carimbo do tempo)
                 </label>
                 <label class="cem-radio" id="cem-nex-wrap"${atual && atual.wesend ? "" : " hidden"} title="Gera a notificação extrajudicial do cliente (a mesma da Central de Notificações) e anexa em PDF. A NEX entra no histórico do cliente.">
-                  <input type="checkbox" id="cem-nex"${atual && atual.anexarNex ? " checked" : ""} onchange="CentralEmailApp.atualizarPreview()"> Anexar a notificação extrajudicial (NEX) em PDF
+                  <input type="checkbox" id="cem-nex"${atual && atual.anexarNex ? " checked" : ""} onchange="CentralEmailApp.trocarWhats(); CentralEmailApp.atualizarPreview()"> Anexar a notificação extrajudicial (NEX) em PDF
                 </label>
+                <div class="cem3-whats" id="cem-whats-wrap"${atual && atual.wesend && atual.anexarNex ? "" : " hidden"}>
+                  <label class="cem-radio" title="A mesma NEX vai também por WhatsApp, pelo template aprovado na plataforma da WeSend, com os selos de envio, entrega e leitura. Cota própria de WhatsApp.">
+                    <input type="checkbox" id="cem-whats"${atual && atual.wesendWhats ? " checked" : ""} onchange="CentralEmailApp.trocarWhats()"> Enviar também por WhatsApp (WeSend), com a NEX anexa
+                  </label>
+                  <div id="cem-whats-cfg"${atual && atual.wesendWhats ? "" : " hidden"}>
+                    <label class="cem2-span">Template aprovado na WeSend<select id="cem-whats-tpl" class="cem-campo" onchange="CentralEmailApp.escolherTemplateWhats(this.value)"><option value="">Carregando…</option></select></label>
+                    <div id="cem-whats-vars"></div>
+                    <p class="cem2-nota">Celular: o primeiro celular válido do cadastro do cliente no Sienge. Sem celular, o WhatsApp fica de fora e o e-mail segue.</p>
+                    ${this.souAdmin() ? `<button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.testarWhats()"><i data-lucide="message-circle" style="width:14px;height:14px;"></i> Testar WhatsApp WeSend</button>` : ""}
+                  </div>
+                </div>
                 <div class="cem3-boleto">
                   <label class="cem-radio" title="Procura, nas parcelas vencidas, um boleto já emitido que ainda está dentro dos 28 dias depois do vencimento dele, e anexa a 2ª via.">
                     <input type="checkbox" id="cem-bol-valido"${atual && atual.anexarBoletoValido ? " checked" : ""} onchange="CentralEmailApp.trocarBoleto()"> Anexar o boleto já gerado que ainda está válido (28 dias)
@@ -2119,6 +2255,7 @@ const CentralEmailApp = {
     this.pintarTagsExcluidas();
     this.pintarResumoPublico();
     this.trocarGatilho();
+    this.trocarWhats();
     this.abaEditor("ident");
     const chave = document.getElementById("cem-ativo");
     if (chave) chave.addEventListener("change", () => {
@@ -2847,8 +2984,20 @@ const CentralEmailApp = {
       intervaloDias: frequencia === "recorrente" ? Math.min(365, intervaloN) : 1,
       anexarBoletoValido: inad && !!(document.getElementById("cem-bol-valido") || {}).checked,
       gerarBoleto: inad && !!(document.getElementById("cem-bol-gerar") || {}).checked,
-      boletoDiasUteis: Math.round(Number((document.getElementById("cem-bol-dias") || {}).value)) || 3
+      boletoDiasUteis: Math.round(Number((document.getElementById("cem-bol-dias") || {}).value)) || 3,
+      // WhatsApp da WeSend (só com WeSend + NEX).
+      wesendWhats: inad && !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked
+        && !!(document.getElementById("cem-whats") || {}).checked,
+      wesendWhatsTemplate: String((this.whatsEd && this.whatsEd.templateId) || ""),
+      wesendWhatsTemplateNome: String((this.whatsEd && this.whatsEd.templateNome) || ""),
+      wesendWhatsVars: Object.assign({}, (this.whatsEd && this.whatsEd.vars) || {})
     };
+    if (!item.wesendWhats) { item.wesendWhatsTemplate = ""; item.wesendWhatsTemplateNome = ""; item.wesendWhatsVars = {}; }
+    if (item.wesendWhats && !item.wesendWhatsTemplate) {
+      this.abaEditor("canal");
+      this.aviso("Escolha o template de WhatsApp aprovado na WeSend (aba Anexos e canal).");
+      return;
+    }
     if (item.gerarBoleto && !(item.boletoDiasUteis >= 1 && item.boletoDiasUteis <= 7)) {
       this.abaEditor("canal");
       this.aviso("O vencimento do boleto gerado precisa ser de 1 a 7 dias úteis.");
