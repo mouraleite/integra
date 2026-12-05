@@ -85,7 +85,7 @@ async function gravarConfig(novo) {
     situacao: String(novo && novo.situacao != null ? novo.situacao : atual.situacao).replace(/\D/g, ""),
     deParaAtendentes: deParaLimpo,
     anotarNoConecta: novo && novo.anotarNoConecta != null ? !!novo.anotarNoConecta : atual.anotarNoConecta,
-    atendimentoRef: (novo && novo.atendimentoRef) || atual.atendimentoRef || null
+    atendimentoRef: digitos((novo && novo.atendimentoRef) || atual.atendimentoRef || "").slice(0, 20) || null
   };
   const r = await sb().from("configuracoes").upsert({ chave: "dommus_config", valor }, { onConflict: "chave" });
   if (r && r.error) throw new Error(r.error.message);
@@ -366,7 +366,15 @@ async function handler(req, res) {
           throw new Error(nome + ": " + e.message + (acesso ? " — o login funcionou, mas o usuário da API (DOMMUS_USUARIO) não tem permissão para este recurso no Conecta. Peça ao Dommus para liberar no perfil dele." : ""));
         }
       };
-      const ref = cfg.atendimentoRef ? String(cfg.atendimentoRef) : await etapa("Listar atendimentos (GET /atendimento)", () => atendimentoReferencia(cfg));
+      let ref = cfg.atendimentoRef ? String(cfg.atendimentoRef) : "";
+      if (!ref) {
+        try { ref = await atendimentoReferencia(cfg); } catch (e) {
+          if (e && (e.status === 401 || e.status === 403)) {
+            throw new Error("O usuário da API do Dommus não pode listar atendimentos (" + e.message + "). Para ler os templates, um administrador informa o número de um atendimento qualquer do Conecta em Central de E-mail > Configurar Dommus. Ou peça ao Dommus para liberar a listagem de atendimentos para esse usuário.");
+          }
+          throw new Error("Listar atendimentos (GET /atendimento): " + e.message);
+        }
+      }
       if (!ref) throw new Error("Nenhum atendimento do número da empresa nos últimos 30 dias para ler os templates. Faça um primeiro envio ou informe o número na configuração.");
       const lista = await etapa("Templates do WhatsApp (GET /atendimento/" + ref + "/whatsapp/templates)", () => dommus.templates(ref));
       if (!cfg.atendimentoRef) await gravarConfig({ atendimentoRef: ref }).catch(() => {});
