@@ -13403,3 +13403,4 @@ div.cem-previa { white-space: normal; }
 .cem5-btn-prox:hover { background: #255742; }
 @media (max-width: 1100px) { .cem5-layout { grid-template-columns: minmax(0, 1fr); } .cem5-resumo { position: static; } }
 .cem5-guia-texto { flex: 1 1 auto; margin: 0 12px 0 0; background: #f6f8fa; box-shadow: none; }
+.cem2 .etapa-config .cem-config > .cem4-etapa { max-width: 1280px; margin: 0 auto; padding: 0; border: 0; background: transparent; box-shadow: none; }

@@ -705,8 +705,6 @@ const CentralEmailApp = {
 
   abaEditor(aba) {
     this.abaEd = this.ABAS_EDITOR.some((a) => a.id === aba) ? aba : "ident";
-    if (!this.visitadas) this.visitadas = {};
-    this.visitadas[this.abaEd] = true;
     document.querySelectorAll("#cem-modal [data-cem-aba]").forEach((el) => { el.hidden = el.getAttribute("data-cem-aba") !== this.abaEd; });
     document.querySelectorAll("#cem-modal .cem3-aba").forEach((b) => {
       const on = b.getAttribute("data-aba") === this.abaEd;
@@ -726,9 +724,11 @@ const CentralEmailApp = {
     if (ant) ant.hidden = i <= 0;
     if (prox) {
       prox.hidden = i >= this.ABAS_EDITOR.length - 1;
-      const seg = this.ABAS_EDITOR[i + 1];
-      if (seg) prox.textContent = "Próxima: " + seg.rotulo + " →";
+      prox.textContent = "Avançar";
     }
+    // Salvar só na última etapa.
+    const salvarBtn = document.getElementById("cem-salvar");
+    if (salvarBtn) salvarBtn.hidden = i < this.ABAS_EDITOR.length - 1;
     const cont = document.getElementById("cem-etapa-cont");
     if (cont) cont.textContent = `Etapa ${i + 1} de ${this.ABAS_EDITOR.length}`;
     const corpo = document.querySelector("#cem-modal .cem-escrever.cem-config");
@@ -739,6 +739,11 @@ const CentralEmailApp = {
 
   andarEtapa(passo) {
     const i = this.ABAS_EDITOR.findIndex((a) => a.id === this.abaEd);
+    // Só fica "Pronto" a etapa de onde a pessoa clicou em Avançar.
+    if (passo > 0) {
+      if (!this.concluidas) this.concluidas = {};
+      this.concluidas[this.abaEd] = true;
+    }
     const novo = this.ABAS_EDITOR[Math.min(this.ABAS_EDITOR.length - 1, Math.max(0, i + passo))];
     if (novo) this.abaEditor(novo.id);
   },
@@ -768,66 +773,22 @@ const CentralEmailApp = {
 
   pintarPendencias() {
     const p = this.pendenciasEditor();
-    const vis = this.visitadas || {};
+    const vis = this.concluidas || {};
     document.querySelectorAll("#cem-modal .cem3-aba").forEach((b) => {
       const id = b.getAttribute("data-aba");
       const atual = id === this.abaEd;
       const pend = !!p[id];
-      const pronto = !pend && !!vis[id] && !atual;
+      const pronto = !pend && !!vis[id];
       b.classList.toggle("tem-pend", pend);
       b.classList.toggle("is-pronto", pronto);
       const est = b.querySelector(".cem3-aba-est");
-      if (est) est.textContent = pend ? "Falta preencher" : atual ? "Etapa atual" : pronto ? "Pronto" : "A configurar";
+      if (est) est.textContent = pend ? "Falta preencher" : pronto ? "Pronto" : atual ? "Etapa atual" : "A configurar";
       const n = b.querySelector(".cem3-aba-n");
       if (n) n.textContent = pronto ? "✓" : b.getAttribute("data-n");
     });
-    this.pintarResumo();
   },
 
-  // Resumo do template em frases, ao lado das etapas 1 a 4. Cada linha leva à etapa onde se altera.
-  pintarResumo() {
-    const box = document.getElementById("cem-resumo");
-    if (!box) return;
-    const val = (id) => String((document.getElementById(id) || {}).value || "").trim();
-    const marcado = (id) => !!(document.getElementById(id) || {}).checked;
-    const textoOpcao = (id) => { const el = document.getElementById(id); const o = el && el.options && el.options[el.selectedIndex]; return o && o.value !== "" ? String(o.textContent || "").trim() : ""; };
-    const sit = this.situacaoForm();
-    const inad = sit === "inadimplentes";
-    const manual = this.gatilhoForm() === "manual";
-    const linhas = [];
-    const add = (rot, txt, aba, falta) => linhas.push({ rot, txt, aba, falta });
-    add("Nome", val("cem-nome"), "ident", !val("cem-nome"));
-    let pub = "";
-    try { pub = this.resumoPublico({ publico: this.publicoForm() }); } catch (e) { pub = this.rotuloSituacao ? this.rotuloSituacao(sit) : sit; }
-    add("Público", pub, "ident");
-    if (inad) add("Tag da fila", textoOpcao("cem-tag"), "ident", !val("cem-tag"));
-    if (manual) add("Quando", "Disparo manual (pela Central)", "quando");
-    else {
-      const pag = val("cem-dias-pag");
-      add("Quando", `${val("cem-dias") || "?"} dia(s) depois de vencido · retorno em ${val("cem-retorno") || "0"} dia(s)` + (pag && Number(pag) > 0 && (document.getElementById("cem-diaspag-wrap") || {}).style && document.getElementById("cem-diaspag-wrap").style.display !== "none" ? ` · ${pag} dia(s) depois do pagamento` : ""), "quando", val("cem-dias") === "");
-    }
-    add("Frequência", this.frequenciaForm() === "unico" ? "Disparo único (uma vez por título)" : `Recorrente, no mínimo ${val("cem-intervalo") || "?"} dia(s) entre envios`, "quando");
-    add("Régua", marcado("cem-ativo") ? "Ligada" : "Desligada (liga depois da aprovação)", "quando");
-    add("Horário", marcado("cem-janela") ? `Dias úteis, das ${val("cem-janela-de") || "?"} às ${val("cem-janela-ate") || "?"}` : "Qualquer dia e horário", "quando");
-    const dest = document.querySelector('input[name="cem-destino"]:checked');
-    const fixo = dest && dest.value === "fixo";
-    const partesPara = [fixo ? (val("cem-para") || "e-mail fixo não informado") : "E-mails do contrato"];
-    if (val("cem-cc")) partesPara.push("cópia: " + val("cem-cc"));
-    if (textoOpcao("cem-de")) partesPara.push("sai de " + textoOpcao("cem-de"));
-    if (marcado("cem-sem-terc")) partesPara.push("sem a carteira terceirizada");
-    add("Para", partesPara.join(" · "), "dest", fixo && !val("cem-para"));
-    const canal = [];
-    if (inad && marcado("cem-wesend")) {
-      canal.push("WeSend com carimbo do tempo");
-      if (marcado("cem-nex")) canal.push("NEX em PDF");
-      if (marcado("cem-whats")) canal.push("WhatsApp WeSend");
-    } else canal.push("E-mail comum (Microsoft 365)");
-    if (inad && marcado("cem-bol-valido")) canal.push("boleto válido anexo");
-    if (inad && marcado("cem-bol-gerar")) canal.push("gera boleto para quem não tem");
-    add("Canal", canal.join(" · "), "canal");
-    add("Título do e-mail", val("cem-assunto"), "texto", !val("cem-assunto"));
-    box.innerHTML = linhas.map((l) => `<div class="cem5-res-linha${l.falta ? " falta" : ""}"><dt>${this.esc(l.rot)}<button type="button" onclick="CentralEmailApp.abaEditor('${l.aba}')">Alterar</button></dt><dd>${l.falta ? "Falta preencher" : this.esc(l.txt || "—")}</dd></div>`).join("");
-  },
+
 
   situacaoForm() {
     const m = document.querySelector('input[name="cem-situacao"]:checked');
@@ -949,7 +910,6 @@ const CentralEmailApp = {
     if (!lista.length) { el.textContent = this.resumoPublico({ publico: pub }) + ". A fila de cobrança ainda não carregou nesta sessão."; return; }
     const n = lista.filter((c) => this.clienteNoPublico(pub, c)).length;
     el.textContent = this.resumoPublico({ publico: pub }) + ": " + n + " título(s) da fila de hoje no recorte (antes da tag e dos dias).";
-    if (document.getElementById("cem-resumo")) this.pintarResumo();
   },
 
   // Adimplentes/quitados/ativos: esconde tag, dias e gatilho por dias, e as opções WeSend/NEX.
@@ -2303,7 +2263,7 @@ const CentralEmailApp = {
     // Estado do público enquanto o modal está aberto (as listas de empresa/empreendimento/cidade repintam sozinhas).
     this.pubEd = Object.assign({ aberto: "", busca: {} }, pubAtual);
     this.abaEd = "ident";
-    this.visitadas = {};
+    this.concluidas = {};
     this.whatsEd = {
       templates: null, templateId: String((atual && atual.wesendWhatsTemplate) || ""), templateNome: String((atual && atual.wesendWhatsTemplateNome) || ""),
       vars: Object.assign({}, (atual && atual.wesendWhatsVars) || {})
@@ -2341,8 +2301,6 @@ const CentralEmailApp = {
         </div>
         <div class="cem-editor etapa-config${this.varsOcultas() ? " vars-off" : ""}" id="cem-editor">
           <div class="cem-escrever cem-config">
-            <div class="cem5-layout">
-            <div class="cem5-etapas">
             <section class="cem2-bloco cem4-etapa" data-cem-aba="ident">
               <p class="cem5-guia">Dê um nome ao template e escolha quais clientes entram nesta régua.</p>
               <div class="cem4-cols">
@@ -2476,12 +2434,6 @@ const CentralEmailApp = {
               </div>
               </div>
             </section>
-            </div>
-            <aside class="cem5-resumo" aria-label="Resumo do template">
-              <h5><i data-lucide="clipboard-list" style="width:16px;height:16px;"></i> Resumo do template</h5>
-              <dl id="cem-resumo"></dl>
-            </aside>
-            </div>
           </div>
           <div class="cem-escrever cem-texto">
             <section class="cem2-bloco">
@@ -2539,7 +2491,7 @@ const CentralEmailApp = {
           </aside>
         </div>
       </div>
-      <div class="cem-foot cem2-foot"><span class="cem5-rodape"><b id="cem-etapa-cont">Etapa 1 de ${this.ABAS_EDITOR.length}</b><span class="cem2-nota">${aviso}</span></span><span class="cem2-foot-acoes"><button type="button" id="cem-etapa-ant" class="btn cem5-btn-ant" onclick="CentralEmailApp.andarEtapa(-1)" hidden>← Anterior</button><button type="button" id="cem-etapa-prox" class="btn cem5-btn-prox" onclick="CentralEmailApp.andarEtapa(1)">Próxima etapa</button><button type="button" class="btn btn-primary" onclick="CentralEmailApp.salvar('${this.esc(atual ? atual.id : "")}')">Salvar</button></span></div>
+      <div class="cem-foot cem2-foot"><span class="cem5-rodape"><b id="cem-etapa-cont">Etapa 1 de ${this.ABAS_EDITOR.length}</b><span class="cem2-nota">${aviso}</span></span><span class="cem2-foot-acoes"><button type="button" id="cem-etapa-ant" class="btn cem5-btn-ant" onclick="CentralEmailApp.andarEtapa(-1)" hidden>← Anterior</button><button type="button" id="cem-etapa-prox" class="btn cem5-btn-prox" onclick="CentralEmailApp.andarEtapa(1)">Avançar</button><button type="button" id="cem-salvar" class="btn btn-primary" hidden onclick="CentralEmailApp.salvar('${this.esc(atual ? atual.id : "")}')">Salvar</button></span></div>
     </div>`;
     document.body.appendChild(pop);
     if (window.lucide && lucide.createIcons) lucide.createIcons();
