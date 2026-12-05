@@ -326,7 +326,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${cfg.HOST}`);
 
   if (req.method === "GET" && url.pathname === "/status") {
-    return responder(res, 200, { online: true, pronto: !!passos.PRONTO, fila: true, unidades: !!passosUnidades.PRONTO, ocupado, pareado: tokenOk(req) }, origem);
+    return responder(res, 200, { online: true, pronto: !!passos.PRONTO, fila: true, unidades: !!passosUnidades.PRONTO, versaoUnidades: passosUnidades.VERSAO || 1, ocupado, pareado: tokenOk(req) }, origem);
   }
   if (req.method === "GET" && url.pathname === "/andamento") {
     if (!tokenOk(req)) return responder(res, 401, { ok: false, erro: "Código do robô inválido." }, origem);

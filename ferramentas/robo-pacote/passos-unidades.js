@@ -224,18 +224,29 @@ async function quadroDaUnidade(page, emp, unidade, ms) {
   return null;
 }
 
-async function abrirDireto(page, emp, unidade) {
+// Troca só o hash, como o robô de pagamentos (recarregar o Sienge inteiro derruba o acesso).
+// Se o hash já é o da unidade (reabrir para conferir), passa antes pela página inicial.
+async function abrirDireto(page, emp, unidade, log) {
   for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
   const h = hashDaUnidade(emp, unidade);
-  await page.evaluate((x) => { window.location.hash = "#/"; setTimeout(() => { window.location.hash = x; }, 300); }, h);
-  return quadroDaUnidade(page, emp, unidade, 25000);
+  for (let tentativa = 1; tentativa <= 2; tentativa++) {
+    const atual = page.url();
+    if (atual.indexOf(h) !== -1) {
+      await page.evaluate(() => { window.location.hash = "#/common/home"; }).catch(() => {});
+      await page.waitForTimeout(1500);
+    }
+    await page.evaluate((x) => { window.location.hash = x; }, h);
+    const f = await quadroDaUnidade(page, emp, unidade, 25000);
+    if (f) return f;
+    log(`${unidade.nome}: a tela da unidade não abriu (tentativa ${tentativa}); endereço atual ${page.url().split("#")[1] || "(sem rota)"}`);
+  }
+  return null;
 }
 
-async function abrirUnidade(page, emp, unidade, log, avisos) {
-  const direto = await abrirDireto(page, emp, unidade);
+async function abrirUnidade(page, emp, unidade, log) {
+  const direto = await abrirDireto(page, emp, unidade, log);
   if (direto) return direto;
-  log(`${unidade.nome}: não abriu direto pelo endereço; tentando pela consulta de unidades`);
-  return abrirPelaLista(page, emp, unidade, log, avisos);
+  throw new Error(`A unidade ${unidade.nome} do empreendimento ${emp.id} não abriu no Cadastro de Unidades do Sienge (confira se o nome da unidade é igual ao do Sienge e se o usuário tem acesso à tela).`);
 }
 
 // Na lista: filtra o empreendimento e a unidade e abre a edição da unidade.
@@ -289,9 +300,7 @@ async function abrirPelaLista(page, emp, unidade, log, avisos) {
 }
 
 async function voltarParaLista(page) {
-  // Troca o hash para recarregar a tela de unidades limpa na próxima unidade (sem recarregar o Sienge inteiro).
-  await page.evaluate(() => { window.location.hash = "#/"; }).catch(() => {});
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(400);
 }
 
 /**
@@ -316,7 +325,7 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
     const item = { id: u.id, nome: u.nome, status: "", localizacao: "", inscricaoAntes: "", inscricaoDepois: "", erro: "" };
     aviso(`Unidade ${u.nome} (${i + 1} de ${dados.unidades.length})`);
     try {
-      const frame = await abrirUnidade(page, emp, u, log, avisos);
+      const frame = await abrirUnidade(page, emp, u, log);
       const loc = await acharCampo(frame, ["localizacao", "localização"]);
       const insc = await acharCampo(frame, ["inscricao imobiliaria", "inscrição imobiliária"]);
       if (!loc) throw new Error("Não achei o campo Localização na unidade.");
@@ -332,15 +341,15 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
         await insc.loc.fill(item.localizacao);
         await insc.loc.press("Tab").catch(() => {});
         const antes = avisos.length;
+        for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
         if (!(await clicarTexto(frame, ["salvar", "gravar", "confirmar"]))) throw new Error("Não achei o botão Salvar na unidade.");
         await esperarResposta(page, frame, avisos, antes, 60000);
         const novos = avisos.slice(antes).join(" | ");
         const texto = await frame.evaluate(() => String(document.body ? document.body.innerText : "")).catch(() => "");
         if (novos && !/sucesso/i.test(novos) && /erro|nao|não|inválid|invalid|obrigat/i.test(novos)) throw new Error("O Sienge avisou: " + novos);
         if (/erro ao|não foi possível|nao foi possivel/i.test(texto) && !/sucesso/i.test(texto)) throw new Error("O Sienge não confirmou a gravação: " + texto.replace(/\s+/g, " ").slice(0, 200));
-        // Confere: abre a unidade de novo e lê a inscrição gravada.
-        await voltarParaLista(page);
-        const conf = await abrirUnidade(page, emp, u, log, avisos);
+        // Confere: a tela que o Sienge devolve depois de salvar (ou a unidade aberta de novo) com a inscrição gravada.
+        const conf = (await quadroDaUnidade(page, emp, u, 15000)) || (await abrirUnidade(page, emp, u, log));
         const depois = await acharCampo(conf, ["inscricao imobiliaria", "inscrição imobiliária"]);
         const gravado = depois ? depois.valor.trim() : "";
         if (!mesmo(gravado, item.localizacao)) throw new Error(`Salvei, mas ao abrir de novo a Inscrição imobiliária está "${gravado}". ` + (novos ? "Aviso do Sienge: " + novos : ""));
@@ -367,4 +376,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, copiarInscricoes, retrato, guardarRetrato };
+module.exports = { PRONTO: true, VERSAO: 3, copiarInscricoes, retrato, guardarRetrato };
