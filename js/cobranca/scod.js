@@ -175,9 +175,30 @@ const ScodApp = {
       if (el) el.textContent = this.tempoDecorrido();
     }, 1000);
     try {
-      const donos = await this.fetchAll("/imovel/listar/proprietarios", "proprietarios", ["qtdTotalPaginas", "qnt_total_paginas"], "proprietários", [2, 40]);
+      // A lista de proprietários da SCOD às vezes falha sozinha (500 "Server Error" até com página de 25):
+      // segue só com os imóveis e monta os proprietários a partir deles (sem o CPF/CNPJ).
+      let donos = [];
+      this.state.avisoDonos = "";
+      try {
+        donos = await this.fetchAll("/imovel/listar/proprietarios", "proprietarios", ["qtdTotalPaginas", "qnt_total_paginas"], "proprietários", [2, 40]);
+      } catch (e) {
+        if (!(e.status >= 500)) throw e;
+        console.warn("[Scod] proprietários", e);
+        this.state.avisoDonos = "A SCOD está com erro na lista de proprietários (" + (e.status || 500) + "). Os imóveis foram carregados; os proprietários foram montados a partir deles, sem CPF/CNPJ.";
+      }
       const lista = await this.fetchAll("/imovel/listar/imoveis", "imoveis", ["qnt_total_paginas", "qtdTotalPaginas"], "imóveis", [40, 98]);
       const docDono = new Map(donos.map((p) => [String(p.id), p.documento || ""]));
+      if (!donos.length) {
+        const vistos = new Map();
+        lista.forEach((im) => {
+          const k = String(im.id_proprietario || "");
+          if (k && !vistos.has(k)) vistos.set(k, { id: im.id_proprietario, nome: im.proprietario || "", documento: "" });
+        });
+        donos = [...vistos.values()];
+      }
+      // Base do Relatório de Unidades do Sienge (Excel): cruza a inscrição da SCOD com a unidade do Sienge.
+      const IU = window.InscricaoUnidades;
+      if (IU) { try { await IU.carregarBase(); } catch (e) {} }
       this.state.imoveis = lista.map((im) => {
         const dono = this.splitNome(im.proprietario);
         const comp = this.splitNome(im.compromissario);
@@ -200,7 +221,8 @@ const ScodApp = {
           total: Number(im.valor_total) || 0,
           venal: Number(im.valor_venal) || 0,
           atualizado: im.ultima_atualizacao || "",
-          crm: this.crmStatus(codigo, comp.codigo ? "" : docDono.get(String(im.id_proprietario)))
+          crm: this.crmStatus(codigo, comp.codigo ? "" : docDono.get(String(im.id_proprietario))),
+          sienge: IU && typeof IU.cruzarScod === "function" ? IU.cruzarScod(im) : null
         };
       });
       const byDono = new Map();
@@ -245,7 +267,7 @@ const ScodApp = {
     return s.imoveis.filter((i) => {
       if (s.emp && i.emp !== s.emp) return false;
       if (!q) return true;
-      const blob = this.fold(`${i.emp} ${i.quadraLote} ${i.inscricao} ${i.identificador} ${i.dono.nome} ${i.dono.codigo} ${i.comp.nome} ${i.comp.codigo} ${i.cidade}`);
+      const blob = this.fold(`${i.emp} ${i.quadraLote} ${i.inscricao} ${i.identificador} ${i.dono.nome} ${i.dono.codigo} ${i.comp.nome} ${i.comp.codigo} ${i.cidade} ${this.siengeTexto(i)}`);
       if (blob.includes(q)) return true;
       return !!(qd && qd.length >= 4 && this.digits(i.documento).includes(qd));
     });
@@ -389,6 +411,9 @@ const ScodApp = {
       "Empreendimento": i.emp,
       "Quadra/Lote": i.quadraLote,
       "Inscrição": i.inscricao,
+      "Empreendimento Sienge": i.sienge ? `${i.sienge.empId} - ${i.sienge.empNome}` : "",
+      "Unidade Sienge": i.sienge ? i.sienge.unidade : "",
+      "Cruzado por": i.sienge ? i.sienge.por : "",
       "Identificador": i.identificador,
       "Proprietário": i.dono.nome,
       "Cód. Sienge proprietário": i.dono.codigo,
@@ -485,6 +510,37 @@ const ScodApp = {
       </div>`;
   },
 
+  // Empreendimento e unidade do Sienge achados pela base do Excel (inscrição ou quadra/lote).
+  siengeTexto(i) {
+    const g = i && i.sienge;
+    return g ? `${g.empId} ${g.empNome} ${g.unidade}` : "";
+  },
+
+  siengeHtml(i) {
+    const g = i && i.sienge;
+    if (!g) return "";
+    const dica = `Sienge: ${g.empNome || g.empId} · unidade ${g.unidade} (achado pela ${g.por}${g.ambiguo ? "; a inscrição aparece em mais de uma unidade" : ""})`;
+    return `<div class="scod-sienge" title="${this.esc(dica)}"><span class="scod-tag scod-tag-${g.por === "inscrição" ? "ok" : "diverge"}">Sienge ${this.esc(g.empId)} · ${this.esc(g.unidade)}</span></div>`;
+  },
+
+  resumoSiengeHtml() {
+    const ims = this.state.imoveis;
+    if (!ims.length || !window.InscricaoUnidades) return "";
+    if (!window.InscricaoUnidades.st.base) return `<div class="scod-aviso">A base de inscrição do Sienge (Excel) ainda não foi carregada: suba o Relatório de Unidades em "Inscrição imobiliária (Excel)" para cruzar os imóveis da SCOD com o empreendimento e a unidade do Sienge.</div>`;
+    const porInsc = ims.filter((i) => i.sienge && i.sienge.por === "inscrição").length;
+    const porQL = ims.filter((i) => i.sienge && i.sienge.por === "quadra/lote").length;
+    const sem = ims.length - porInsc - porQL;
+    return `<div class="scod-aviso scod-aviso-info">Cruzamento com o Sienge: <strong>${porInsc}</strong> imóvel(is) pela inscrição, <strong>${porQL}</strong> por empreendimento + quadra/lote e <strong>${sem}</strong> sem unidade encontrada (de ${ims.length}).</div>`;
+  },
+
+  // Chamado depois de salvar a base do Excel: refaz o cruzamento sem consultar a SCOD de novo.
+  recruzarSienge() {
+    const IU = window.InscricaoUnidades;
+    if (!IU || !this.state.imoveis.length) return;
+    this.state.imoveis.forEach((i) => { i.sienge = IU.cruzarScod(i.raw); });
+    this.render();
+  },
+
   imoveisTable() {
     const rows = this.filteredImoveis();
     if (!rows.length) return '<div class="tvig-empty">Nenhum imóvel com esse filtro.</div>';
@@ -503,7 +559,7 @@ const ScodApp = {
           const open = !!this.state.open[i.id];
           return `<tr class="scod-row" onclick="ScodApp.toggleImovel(${Number(i.id)})">
             <td><i data-lucide="${open ? "chevron-down" : "chevron-right"}" style="width:14px;height:14px;"></i></td>
-            <td>${this.esc(i.emp || "—")}<div class="scod-muted">${this.esc(i.cidade)}</div></td>
+            <td>${this.esc(i.emp || "—")}<div class="scod-muted">${this.esc(i.cidade)}</div>${this.siengeHtml(i)}</td>
             <td><strong>${this.esc(i.quadraLote || "—")}</strong></td>
             <td class="ccom-td-id">${this.esc(i.inscricao || "—")}</td>
             <td>${this.pessoa(i.dono)}</td>
@@ -548,7 +604,7 @@ const ScodApp = {
           </tr>${open ? `<tr class="scod-detail"><td></td><td colspan="7">${c.imoveis.length ? `<table class="custom-table scod-sub"><thead><tr>
               <th>Empreendimento</th><th>Quadra/Lote</th><th>Inscrição</th><th>Compromissário</th><th>Situação</th><th class="ccom-num">Total</th><th>CND</th>
             </tr></thead><tbody>${c.imoveis.map((i) => `<tr>
-              <td>${this.esc(i.emp || "—")}</td><td>${this.esc(i.quadraLote || "—")}</td><td class="ccom-td-id">${this.esc(i.inscricao || "—")}</td>
+              <td>${this.esc(i.emp || "—")}${this.siengeHtml(i)}</td><td>${this.esc(i.quadraLote || "—")}</td><td class="ccom-td-id">${this.esc(i.inscricao || "—")}</td>
               <td>${this.pessoa(i.comp)}</td><td>${this.sitTag(i.sit)}</td>
               <td class="ccom-num">${this.esc(this.money(i.total))}</td><td>${this.cndBtn(i)}</td>
             </tr>`).join("")}</tbody></table>` : '<div class="scod-sub-empty">Nenhum imóvel vinculado a este proprietário.</div>'}</td></tr>` : ""}`;
@@ -606,6 +662,9 @@ const ScodApp = {
         #scod-root .scod-sub-empty { color: #64748b; font-size: 0.8rem; padding: 6px 0; }
         #scod-root .scod-alert { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 6px; padding: 6px 10px; font-size: 0.8rem; margin-bottom: 8px; }
         #scod-root .scod-muted { color: #64748b; font-size: 0.72rem; }
+        #scod-root .scod-sienge { margin-top: 4px; }
+        #scod-root .scod-aviso { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; font-size: 0.82rem; }
+        #scod-root .scod-aviso-info { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
         #scod-root .scod-neg { color: #b91c1c; }
         #scod-root .scod-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
         #scod-root .scod-tag-ok, #scod-root .scod-sit-ok { background: #dcfce7; color: #166534; }
@@ -653,6 +712,8 @@ const ScodApp = {
         ${s.error ? `<div class="tvig-empty">${this.esc(s.error)}<div style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" onclick="ScodApp.consultar()"><i data-lucide="refresh-cw" style="width:14px;"></i> Tentar de novo</button></div></div>` : ""}
         ${s.loading ? `<div class="tvig-empty">${this.carregandoHtml(s.status || "Consultando a SCOD…", s.prog)}</div>` : ""}
         ${!s.loading && !s.error && !s.consulted ? `<div class="tvig-empty">Clique em Consultar SCOD para trazer os imóveis e débitos de IPTU.</div>` : ""}
+        ${!s.loading && s.consulted && s.avisoDonos ? `<div class="scod-aviso">${this.esc(s.avisoDonos)}</div>` : ""}
+        ${!s.loading && s.consulted ? this.resumoSiengeHtml() : ""}
         ${!s.loading && s.consulted ? '<div id="scod-body"></div>' : ""}
       </div>`;
     if (!s.loading && s.consulted) this.renderBody();

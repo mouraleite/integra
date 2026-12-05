@@ -54,6 +54,60 @@ window.InscricaoUnidades = {
     return String(emp.unidades[this.chaveUnidade(unidade)] || "").replace(/[^\w.\-\/ ]/g, "").trim();
   },
 
+  /* ---------- Cruzamento com a SCOD (inscrição → empreendimento e unidade do Sienge) ---------- */
+  // Compara sem pontuação, espaços e zeros à esquerda: "02516" = "2516", "27-L0-10-00" = "27L01000".
+  normInscricao(v) {
+    return String(v == null ? "" : v).toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^0+/, "");
+  },
+
+  // Índices montados uma vez por base: inscrição → [{ empId, empNome, unidade }] e unidades por empreendimento.
+  indice() {
+    const base = this.st.base;
+    if (!base) return null;
+    if (this._idx && this._idx.base === base) return this._idx;
+    const porInscricao = new Map();
+    Object.entries(base.empreendimentos || {}).forEach(([empId, emp]) => {
+      Object.entries((emp && emp.unidades) || {}).forEach(([unidade, insc]) => {
+        const k = this.normInscricao(insc);
+        if (!k) return;
+        if (!porInscricao.has(k)) porInscricao.set(k, []);
+        porInscricao.get(k).push({ empId, empNome: emp.nome || "", unidade });
+      });
+    });
+    this._idx = { base, porInscricao };
+    return this._idx;
+  },
+
+  // Nome do empreendimento sem o código e sem acento, para comparar com o grupo da SCOD.
+  dobrar(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/^\s*\d+\s*-\s*/, "").replace(/[^A-Z0-9]+/g, " ").trim();
+  },
+
+  /* Acha a unidade do Sienge de um imóvel da SCOD. Primeiro pela inscrição; se não achar, pelo
+     empreendimento (nome parecido com o grupo/centro de custo) + quadra e lote ("A" + "1" → "A-01").
+     Devolve { empId, empNome, unidade, por: "inscrição" | "quadra/lote", ambiguo } ou null. */
+  cruzarScod(im) {
+    const idx = this.indice();
+    if (!idx) return null;
+    const k = this.normInscricao(im && im.inscricao);
+    const achados = k ? idx.porInscricao.get(k) : null;
+    if (achados && achados.length) return Object.assign({ por: "inscrição", ambiguo: achados.length > 1 }, achados[0]);
+    const grupo = this.dobrar((im && (im.grupo || im.centro_de_custo)) || "");
+    const q = String((im && im.quadra) || "").trim().toUpperCase();
+    const l = String((im && im.lote) || "").trim().toUpperCase();
+    if (!grupo || !l) return null;
+    const emps = Object.entries(idx.base.empreendimentos || {}).filter(([, e]) => {
+      const n = this.dobrar(e && e.nome);
+      return n && (n === grupo || n.includes(grupo) || grupo.includes(n));
+    });
+    if (emps.length !== 1) return null;
+    const [empId, emp] = emps[0];
+    const pad = (x) => (/^\d+$/.test(x) ? x.padStart(2, "0") : x);
+    const tentativas = q ? [q + "-" + pad(l), pad(q) + "-" + pad(l), q + "-" + l, q + l] : [pad(l), l];
+    const unidade = tentativas.map((t) => this.chaveUnidade(t)).find((t) => emp.unidades && emp.unidades[t] != null);
+    return unidade ? { empId, empNome: emp.nome || "", unidade, por: "quadra/lote", ambiguo: false } : null;
+  },
+
   /* ---------- Leitura do Excel do Relatório de Unidades ---------- */
   // Blocos: linha "Empreendimento" (col. A) com "10400 - NOME" mais à direita; linha de cabeçalho com "Unidade"
   // e "Localização"; linhas das unidades até "Totais do Empreendimento".
@@ -138,6 +192,7 @@ window.InscricaoUnidades = {
       });
       this.st.base = novo;
       this._prom = Promise.resolve(novo);
+      if (window.ScodApp && typeof window.ScodApp.recruzarSienge === "function") { try { window.ScodApp.recruzarSienge(); } catch (e) {} }
       this.st.previa = null;
       this.st.msg = `Base salva: ${p.total} unidade(s) de ${Object.keys(p.empreendimentos).length} empreendimento(s) do arquivo. A ficha do cliente já usa a base onde a API não tem a inscrição.`;
     } catch (e) {
