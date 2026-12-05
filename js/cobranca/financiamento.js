@@ -15,8 +15,8 @@ const FIN_TERMO_STAGE_ID = "fin-01";
 const FIN_DECLARACAO_STAGE_ID = "fin-05";
 const FIN_TERMO_TEMPLATE_URL = "assets/termos/termo-simulacao-saldo-devedor.docx?v=2176";
 const FIN_DECLARACAO_TEMPLATE_URL = "assets/termos/declaracao-saldo-devedor-interveniente-quitante.docx?v=2183";
-const FIN_TERMO_SIENGE_TAG = "TERMO DE SIMULAÇÃO DO SALDO DEVEDOR";
-const FIN_DECLARACAO_SIENGE_TAG = "DECLARAÇÃO DE SALDO DEVEDOR PARA EFEITOS DE INTERVENIENTE QUITANTE";
+const FIN_TERMO_SIENGE_TAG = "TERMO DE SIMULAÇÃO DO SALDO DEVEDOR (IQ)";
+const FIN_DECLARACAO_SIENGE_TAG = "DECLARAÇÃO DE SALDO DEVEDOR (IQ)";
 
 const FinanciamentoApp = {
   esc(s) {
@@ -333,6 +333,7 @@ const FinanciamentoApp = {
         cidade = partes.length >= 2 ? partes[0].trim() : "Sem cidade";
       }
       item.cidade = cidade || "Sem cidade";
+      item.centroCusto = amostra ? this.obraDoProc(amostra).centroCusto : "";
     });
     porEmpreendimento.sort((a, b) =>
       String(a.cidade || "").localeCompare(String(b.cidade || ""), "pt-BR", { sensitivity: "base" })
@@ -403,7 +404,7 @@ const FinanciamentoApp = {
       const ativo = detalhe && detalhe.tipo === "empreendimento" && String(detalhe.id) === id;
       const enc = encodeURIComponent(id);
       return `<button type="button" class="fin-dash-emp-item${ativo ? " is-aberto" : ""}" onclick="FinanciamentoApp.abrirDetalheDashboard('empreendimento','${enc}')" title="Ver clientes">
-        <span>${this.esc(item.nome)}</span>
+        <span title="${this.esc((item.centroCusto ? item.centroCusto + " - " : "") + item.nome)}">${item.centroCusto ? '<i class="fin-cc-id">' + this.esc(item.centroCusto) + "</i> " : ""}${this.esc(item.nome)}</span>
         <b>${item.quantidade || 0}</b>
       </button>`;
     }).join("")}</div>`;
@@ -435,7 +436,7 @@ const FinanciamentoApp = {
       return `<tr style="cursor:pointer" title="Abrir o financiamento" tabindex="0"
           onclick="FinanciamentoApp.abrirAberto('${safeKey}')" onkeydown="if(event.key==='Enter'){FinanciamentoApp.abrirAberto('${safeKey}')}">
         <td class="cc-nome" title="${this.esc(proc.customerName || "")}"><strong>${this.esc(proc.customerName || proc.customerId || "—")}</strong></td>
-        <td title="${this.esc(obra.empreendimento)}">${this.esc(obra.empreendimento)}</td>
+        <td title="${this.esc(this.empreendimentoCcTexto(obra))}">${this.empreendimentoCcHtml(obra)}</td>
         <td>${this.esc(unidade)}</td>
         <td>${this.esc(proc.contractNumber || proc.contractId || "—")}</td>
         <td class="is-center">${this.esc(proc.titulo || "—")}</td>
@@ -621,6 +622,16 @@ const FinanciamentoApp = {
         #financiamento-root .fin-dash-emp-lista { display:flex; flex-direction:column; gap:2px; }
         #financiamento-root .fin-dash-emp-item { display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; padding:10px 4px; border:0; border-bottom:1px solid #f1f5f9; background:transparent; text-align:left; font:inherit; cursor:pointer; }
         #financiamento-root .fin-dash-emp-item:last-child { border-bottom:0; }
+  #financiamento-root .fin-req { margin:10px 0; padding:10px 12px; border:1px solid #e2e8f0; border-radius:8px; background:#fff; }
+  #financiamento-root .fin-req strong { display:block; font-size:0.72rem; font-weight:800; color:#105436; text-transform:uppercase; letter-spacing:.04em; }
+  #financiamento-root .fin-req ul { list-style:none; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; }
+  #financiamento-root .fin-req li { font-size:0.8rem; font-weight:600; display:flex; gap:8px; align-items:baseline; }
+  #financiamento-root .fin-req li.is-ok { color:#105436; }
+  #financiamento-root .fin-req li.is-falta { color:#b45309; }
+  #financiamento-root .fin-req.is-erro { border-color:#f59e0b; background:#fffbeb; }
+  #financiamento-root .fin-req-msg { margin:6px 0 0; font-size:0.8rem; font-weight:700; color:#b45309; }
+  #financiamento-root .fin-req-msg:empty { display:none; }
+  #financiamento-root .fin-cc-id { font-style:normal; font-weight:800; color:#105436; font-variant-numeric:tabular-nums; }
         #financiamento-root .fin-dash-emp-item:hover, #financiamento-root .fin-dash-emp-item.is-aberto { background:#f8fafc; }
         #financiamento-root .fin-dash-emp-item span { color:#334155; font-size:0.8rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         #financiamento-root .fin-dash-emp-item b { color:#0f172a; font-size:0.82rem; font-variant-numeric:tabular-nums; }
@@ -1866,7 +1877,17 @@ const FinanciamentoApp = {
     const companyId = (cc && (cc.idCompany != null ? cc.idCompany : cc.companyId)) || (proc && proc.companyId) || "";
     let empresa = String((proc && proc.companyName) || "").trim();
     if (!empresa && companyId && typeof window.getCompanyName === "function") empresa = String(window.getCompanyName(companyId, true) || "").trim();
-    return { empresa: empresa || "—", empreendimento: empreendimento || "—" };
+    return { empresa: empresa || "—", empreendimento: empreendimento || "—", centroCusto: id.replace(/\D/g, "") };
+  },
+
+  /* Centro de custo ao lado do nome do empreendimento (esteira, ficha e dashboard). */
+  empreendimentoCcHtml(obra) {
+    const cc = obra && obra.centroCusto ? '<i class="fin-cc-id">' + this.esc(obra.centroCusto) + "</i> " : "";
+    return cc + this.esc(obra ? obra.empreendimento : "—");
+  },
+
+  empreendimentoCcTexto(obra) {
+    return (obra && obra.centroCusto ? obra.centroCusto + " - " : "") + (obra ? obra.empreendimento : "—");
   },
 
   cardEsteiraHtml(row, etapa) {
@@ -1895,7 +1916,7 @@ const FinanciamentoApp = {
     return `<button type="button" class="fin-card ${cls}" onclick="FinanciamentoApp.abrirAberto('${safeKey}')">
       <div class="fin-card-nome" title="${this.esc(proc.customerName || "")}">${this.esc(proc.customerName || proc.customerId || "—")}</div>
       <div class="fin-card-linha" title="${this.esc(obra.empresa)}"><span>Empresa</span><b>${this.esc(obra.empresa)}</b></div>
-      <div class="fin-card-linha" title="${this.esc(obra.empreendimento)}"><span>Empreendimento</span><b>${this.esc(obra.empreendimento)}</b></div>
+      <div class="fin-card-linha" title="${this.esc(this.empreendimentoCcTexto(obra))}"><span>Empreendimento</span><b>${this.empreendimentoCcHtml(obra)}</b></div>
       <div class="fin-card-meta" title="${this.esc("Contrato " + (proc.contractNumber || proc.contractId || "—") + " · Título " + (proc.titulo || "—"))}">Contrato ${this.esc(proc.contractNumber || proc.contractId || "—")} · Título ${this.esc(proc.titulo || "—")}</div>
       <div class="fin-card-meta">${this.esc(this.formatUnidade(proc.unit || "—"))}</div>
       <div class="fin-card-meta" title="${this.esc(quando + limite)}">${this.esc(quando + limite)}</div>
@@ -2626,11 +2647,20 @@ const FinanciamentoApp = {
       if (st) st.textContent = "O envio de anexos da unidade não está disponível.";
       return false;
     }
+    // Etapa 6: o contrato de financiamento ainda não está assinado e não pode ir para o Sienge.
+    if (this.regrasEtapa(stageId).contrato) {
+      const ehContrato = (texto) => /contrato/i.test(String(texto || "")) && !/siopi/i.test(String(texto || ""));
+      if (ehContrato(tag) || files.some((f) => ehContrato(f && f.name))) {
+        if (st) st.textContent = "O contrato de financiamento não vai para o Sienge (ainda não está assinado). Salve-o no bloco “Contrato de financiamento”.";
+        return false;
+      }
+    }
     this._enviosAnexo.add(stageKey);
     if (btn) { btn.disabled = true; btn.textContent = "Enviando…"; }
     if (st) st.textContent = "";
     const restam = [];
     let falha = "";
+    const teste = this.ambienteDeTeste();
     const pdfs = files.filter((file) => file && (file.type === "application/pdf" || /\.pdf$/i.test(String(file.name || ""))));
     const cartaSiopi = files.find((file) => /siopi/i.test(String(file && file.name || "")))
       || pdfs.find((file) => this.ehCartaSiopi(file, tag, pdfs.length));
@@ -2651,22 +2681,25 @@ const FinanciamentoApp = {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         try {
-          const resp = await window.anexosUploadUnitAttachment({
-            file: file,
-            tagLabel: tag,
-            costCenterId: proc.costCenterId || proc.empId,
-            unitName: proc.unitName || proc.unit,
-            sale: {
-              customerId: proc.customerId,
-              id: proc.contractId,
-              contractId: proc.contractId,
-              contractNumber: proc.contractNumber,
-              receivableBillId: proc.titulo,
+          // Ambiente de teste: o arquivo fica só no Integra e não sobe para a unidade no Sienge.
+          const resp = teste
+            ? Object.assign(await this.guardarArquivoNoIntegra(proc, stageId, file, "anexo"), { soIntegra: true })
+            : await window.anexosUploadUnitAttachment({
+              file: file,
+              tagLabel: tag,
               costCenterId: proc.costCenterId || proc.empId,
-              unitName: proc.unitName || proc.unit
-            },
-            context: "financiamento"
-          });
+              unitName: proc.unitName || proc.unit,
+              sale: {
+                customerId: proc.customerId,
+                id: proc.contractId,
+                contractId: proc.contractId,
+                contractNumber: proc.contractNumber,
+                receivableBillId: proc.titulo,
+                costCenterId: proc.costCenterId || proc.empId,
+                unitName: proc.unitName || proc.unit
+              },
+              context: "financiamento"
+            });
           // Arquivo que já estava na unidade não vai de novo nem entra outra vez na lista.
           if (resp && resp.already) {
             repetidos++;
@@ -2674,13 +2707,13 @@ const FinanciamentoApp = {
             enviados++;
             proc.anexos = proc.anexos || {};
             const lista = Array.isArray(proc.anexos[stageId]) ? proc.anexos[stageId] : [];
-            lista.push({
+            lista.push(Object.assign({
               id: "a-" + Date.now() + "-" + i,
               tag: tag,
               fileName: resp.fileName || file.name,
               em: new Date().toISOString(),
               unitId: resp.unitId || ""
-            });
+            }, resp.soIntegra ? { semSienge: true, testeSemSienge: true, storagePath: resp.storagePath, url: resp.url } : {}));
             proc.anexos[stageId] = lista;
           }
           if (file === cartaSiopi) {
@@ -2714,6 +2747,7 @@ const FinanciamentoApp = {
       } else if (falha && st2) st2.textContent = falha;
       else if (st2 && repetidos && enviados) st2.textContent = "Enviei " + enviados + ". " + repetidos + " cópia(s) não foram de novo: o arquivo já estava na unidade.";
       else if (st2 && repetidos) st2.textContent = "O arquivo já está na unidade. Não enviei outra cópia.";
+      if (teste && enviados && !falha && st2) st2.textContent = (st2.textContent ? st2.textContent + " " : "") + "Ambiente de teste: o arquivo ficou só no Integra e não foi para o Sienge.";
       if (btn2 && restam.length) { btn2.disabled = false; btn2.textContent = "Enviar para a unidade"; }
       return !restam.length;
     } finally {
@@ -2921,6 +2955,222 @@ const FinanciamentoApp = {
     return true;
   },
 
+  /* ---- Regras para concluir cada etapa (04/12/2026) ----
+     Todas: nota interna ou anexo. Etapas 1, 3, 4, 7 e 10: documento da etapa.
+     Etapa 6: contrato de financiamento (só no Integra, sem Sienge) e Carta SIOPI (unidade no Sienge). */
+  numeroDaEtapa(stageId) {
+    const folhas = this.folhasEtapa(this.catalogoEtapas());
+    const idx = folhas.findIndex((s) => String(s.id) === String(stageId));
+    if (idx < 0) return 0;
+    const m = String(folhas[idx].label || "").match(/^(\d+)\.\s+(\S)/);
+    if (m && !/^\d/.test(m[2])) return parseInt(m[1], 10);
+    return idx + 1;
+  },
+
+  regrasEtapa(stageId) {
+    const n = this.numeroDaEtapa(stageId);
+    const gerados = {
+      1: "Termo de simulação do saldo devedor (gerado ou anexado)",
+      4: "Declaração de saldo devedor (gerada ou anexada)",
+      10: "Termo de quitação por financiamento (gerado ou anexado)"
+    };
+    const anexados = {
+      3: "Documento do projeto aprovado (anexado)",
+      7: "Contrato assinado (anexado)"
+    };
+    if (n === 6) return { numero: n, contrato: true, siopi: true };
+    if (gerados[n]) return { numero: n, documento: "gerado", rotulo: gerados[n] };
+    if (anexados[n]) return { numero: n, documento: "anexo", rotulo: anexados[n] };
+    return { numero: n };
+  },
+
+  registrosEtapa(proc, stageId) {
+    const sid = String(stageId);
+    const pega = (mapa) => {
+      const v = mapa && (mapa[stageId] || mapa[sid]);
+      return Array.isArray(v) ? v : [];
+    };
+    const notas = this.listaNotas(proc, stageId).filter((n) => !n.rascunho && String(n.texto || "").trim());
+    const anexos = pega(proc && proc.anexos).filter((a) => a && String(a.fileName || "").trim());
+    const termos = pega(proc && proc.termos).filter((t) => t && String(t.fileName || "").trim());
+    const contratos = anexos.filter((a) => a.tipo === "contrato-financiamento");
+    const siopi = anexos.filter((a) => a.tipo !== "contrato-financiamento" && /siopi/i.test(String(a.tag || "") + " " + String(a.fileName || "")));
+    return { notas: notas, anexos: anexos, termos: termos, contratos: contratos, siopi: siopi };
+  },
+
+  requisitosEtapa(proc, stageId) {
+    const r = this.regrasEtapa(stageId);
+    const reg = this.registrosEtapa(proc, stageId);
+    const itens = [];
+    if (r.contrato) {
+      itens.push({ ok: reg.contratos.length > 0, texto: "Contrato de financiamento (fica só no Integra, não vai para o Sienge)" });
+      itens.push({ ok: reg.siopi.length > 0, texto: "Carta SIOPI (vai para a unidade no Sienge)" });
+    } else if (r.documento === "gerado") {
+      itens.push({ ok: reg.termos.length > 0 || reg.anexos.length > 0, texto: r.rotulo });
+    } else if (r.documento === "anexo") {
+      itens.push({ ok: reg.anexos.length > 0, texto: r.rotulo });
+    } else {
+      itens.push({ ok: reg.notas.length > 0 || reg.anexos.length > 0 || reg.termos.length > 0, texto: "Nota interna salva ou documento anexado" });
+    }
+    return itens;
+  },
+
+  /* Texto do que falta para concluir; vazio quando a etapa já pode ser concluída. */
+  faltaParaConcluir(proc, stageId) {
+    const r = this.regrasEtapa(stageId);
+    const falta = this.requisitosEtapa(proc, stageId).filter((i) => !i.ok);
+    if (!falta.length) return "";
+    if (!r.contrato && !r.documento) return "Registre uma nota interna ou anexe um documento antes de concluir esta etapa.";
+    return "Para concluir esta etapa falta: " + falta.map((i) => i.texto.replace(/ \(.*\)$/, "")).join(" e ") + ".";
+  },
+
+  requisitosEtapaHtml(proc, stageId, sid) {
+    const itens = this.requisitosEtapa(proc, stageId);
+    return `<div class="fin-req" id="fin-req-${sid}" aria-label="O que é obrigatório para concluir a etapa">
+      <strong>Para concluir esta etapa</strong>
+      <ul>${itens.map((i) => `<li class="${i.ok ? "is-ok" : "is-falta"}"><span aria-hidden="true">${i.ok ? "✓" : "○"}</span> ${this.esc(i.texto)}</li>`).join("")}</ul>
+      <p class="fin-req-msg" id="fin-req-msg-${sid}" role="alert"></p>
+    </div>`;
+  },
+
+  contratoEtapaHtml(sid) {
+    return `<section class="fin-bloco" aria-label="Contrato de financiamento">
+      <h5 class="fin-bloco-titulo">Contrato de financiamento</h5>
+      <div class="fin-anexo">
+        <div class="fin-anexo-arquivo">
+          <label class="fin-anexo-label" for="fin-contrato-arq-${sid}">Arquivo do contrato</label>
+          <input type="file" id="fin-contrato-arq-${sid}">
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="fin-contrato-env-${sid}" onclick="FinanciamentoApp.salvarContratoFinanciamento('${sid}')">Salvar contrato</button>
+        <p style="margin:0;flex-basis:100%;color:#64748b;font-size:0.75rem;">O contrato ainda não está assinado: fica salvo só no Integra e não é enviado para o Sienge.</p>
+        <p id="fin-contrato-st-${sid}" style="margin:0;flex-basis:100%;color:#b45309;font-size:0.78rem;"></p>
+      </div>
+    </section>`;
+  },
+
+  /* Ambiente de teste (bolha da Vercel ou máquina local): documentos NÃO sobem para a unidade no Sienge.
+     Em produção (integra-mouraleite.vercel.app ou domínio próprio) o envio acontece normalmente. */
+  ambienteDeTeste() {
+    const host = String((window.location && window.location.hostname) || "").toLowerCase();
+    if (!host) return false;
+    if (host === "localhost" || host === "127.0.0.1" || host === "[::1]") return true;
+    return /\.vercel\.app$/.test(host) && host !== "integra-mouraleite.vercel.app";
+  },
+
+  /* Guarda o arquivo só no Integra (Storage), sem enviar ao Sienge. */
+  async guardarArquivoNoIntegra(proc, stageId, file, prefixo) {
+    const fc = window.firebaseCollections;
+    if (!window.firebaseStorage || !fc || !fc.ref || !fc.uploadBytes || !fc.getDownloadURL) {
+      throw new Error("O armazenamento do arquivo não está disponível.");
+    }
+    const ext = ((String(file.name || "").match(/\.([A-Za-z0-9]{1,8})$/) || [])[1] || "pdf").toLowerCase();
+    const id = prefixo + "-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+    const path = "financiamentos/" + encodeURIComponent(String(proc.customerId))
+      + "/" + encodeURIComponent(String(proc.contractId))
+      + "/etapas/" + encodeURIComponent(String(stageId)) + "/" + id + "." + ext;
+    const storageRef = fc.ref(window.firebaseStorage, path);
+    await fc.uploadBytes(storageRef, file, { contentType: file.type || "application/octet-stream" });
+    try {
+      const url = await fc.getDownloadURL(storageRef);
+      return { id: id, storagePath: path, url: url, storageRef: storageRef, fileName: file.name };
+    } catch (e) {
+      if (fc.deleteObject) { try { await fc.deleteObject(storageRef); } catch (e2) {} }
+      throw e;
+    }
+  },
+
+  async salvarContratoFinanciamento(stageId) {
+    const proc = FinanciamentoState.process;
+    const input = document.getElementById("fin-contrato-arq-" + stageId);
+    const btn = document.getElementById("fin-contrato-env-" + stageId);
+    const dizer = (texto) => {
+      const st = document.getElementById("fin-contrato-st-" + stageId);
+      if (st) st.textContent = texto;
+    };
+    if (!proc || String(proc.currentStageId || "") !== String(stageId)) return false;
+    const file = input && input.files && input.files[0];
+    if (!file) { dizer("Escolha o arquivo do contrato de financiamento."); return false; }
+    if (this._salvandoContrato) return false;
+    this._salvandoContrato = true;
+    if (btn) { btn.disabled = true; btn.textContent = "Salvando…"; }
+    dizer("");
+    try {
+      const guardado = await this.guardarArquivoNoIntegra(proc, stageId, file, "contrato");
+      proc.anexos = proc.anexos || {};
+      const lista = Array.isArray(proc.anexos[stageId]) ? proc.anexos[stageId] : [];
+      lista.push({
+        id: guardado.id,
+        tag: "Contrato de financiamento",
+        tipo: "contrato-financiamento",
+        semSienge: true,
+        fileName: file.name,
+        storagePath: guardado.storagePath,
+        url: guardado.url,
+        em: new Date().toISOString()
+      });
+      proc.anexos[stageId] = lista;
+      proc.updatedAt = new Date().toISOString();
+      this.saveProcess(proc);
+      FinanciamentoState.process = proc;
+      this.render();
+      dizer("Contrato salvo no Integra. Ele não foi enviado ao Sienge.");
+      return true;
+    } catch (e) {
+      dizer((e && e.message) || "Não foi possível salvar o contrato.");
+      return false;
+    } finally {
+      this._salvandoContrato = false;
+      const atual = document.getElementById("fin-contrato-env-" + stageId);
+      if (atual) { atual.disabled = false; atual.textContent = "Salvar contrato"; }
+    }
+  },
+
+  async abrirContratoFinanciamento(stageId, anexoId) {
+    const proc = FinanciamentoState.process;
+    const lista = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[String(stageId)]);
+    const item = Array.isArray(lista) ? lista.find((a) => String(a && a.id) === String(anexoId)) : null;
+    if (!item) return false;
+    try {
+      const fc = window.firebaseCollections;
+      let url = this.urlStorageTermo(item.url);
+      if (!url && item.storagePath && fc && fc.ref && fc.getDownloadURL) {
+        url = this.urlStorageTermo(await fc.getDownloadURL(fc.ref(window.firebaseStorage, item.storagePath)));
+      }
+      if (!url) throw new Error("Não encontrei o arquivo salvo.");
+      window.open(url, "_blank", "noopener,noreferrer");
+      return true;
+    } catch (e) {
+      alert((e && e.message) || "Não foi possível abrir o arquivo.");
+      return false;
+    }
+  },
+
+  async removerContratoFinanciamento(stageId, anexoId) {
+    const proc = FinanciamentoState.process;
+    const lista = proc && proc.anexos && proc.anexos[stageId];
+    const item = Array.isArray(lista) ? lista.find((a) => String(a && a.id) === String(anexoId)) : null;
+    if (!proc || !item || String(proc.currentStageId || "") !== String(stageId)) return false;
+    const msg = "Excluir este arquivo e apagar a cópia salva no Integra? Esta ação não pode ser desfeita.";
+    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : window.confirm(msg);
+    if (!ok) return false;
+    try {
+      const fc = window.firebaseCollections;
+      if (item.storagePath && window.firebaseStorage && fc && fc.ref && fc.deleteObject) {
+        await fc.deleteObject(fc.ref(window.firebaseStorage, item.storagePath));
+      }
+      proc.anexos[stageId] = lista.filter((a) => String(a && a.id) !== String(anexoId));
+      if (!proc.anexos[stageId].length) delete proc.anexos[stageId];
+      proc.updatedAt = new Date().toISOString();
+      this.saveProcess(proc);
+      FinanciamentoState.process = proc;
+      this.render();
+      return true;
+    } catch (e) {
+      alert((e && e.message) || "Não foi possível excluir o arquivo.");
+      return false;
+    }
+  },
+
   async concluirEtapa(stageId) {
     let proc = FinanciamentoState.process;
     if (!proc || String(proc.currentStageId || "") !== String(stageId)) return;
@@ -2935,6 +3185,18 @@ const FinanciamentoApp = {
     if (this.pendentesDe(stageId).length) {
       const st = document.getElementById("fin-st-" + stageId);
       if (st) st.textContent = "Clique em Enviar para a unidade antes de concluir a etapa.";
+      if (btn) btn.disabled = false;
+      return;
+    }
+    const falta = this.faltaParaConcluir(proc, stageId);
+    if (falta) {
+      const aviso = document.getElementById("fin-req-msg-" + stageId);
+      const caixa = document.getElementById("fin-req-" + stageId);
+      if (aviso) aviso.textContent = falta;
+      if (caixa) {
+        caixa.classList.add("is-erro");
+        if (typeof caixa.scrollIntoView === "function") caixa.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
       if (btn) btn.disabled = false;
       return;
     }
@@ -3042,32 +3304,45 @@ const FinanciamentoApp = {
     return `<div class="fin-card-nota">${this.esc(linha)}</div>`;
   },
 
-  linhaHistorico(data, texto) {
-    const quando = data ? this.fmtDate(String(data).slice(0, 10)) : "";
-    const corpo = String(texto || "").trim();
-    const linha = quando && corpo ? (quando + " · " + corpo) : (quando || corpo);
-    if (!linha) return "";
-    return `<p class="fin-etapa-nota">${this.esc(linha)}</p>`;
+  eventosEtapa(proc, stageId) {
+    const eventos = [];
+    this.listaNotas(proc, stageId).filter((nota) => !nota.rascunho).forEach((nota) => {
+      const texto = String(nota.texto || "").trim();
+      const data = nota.data || nota.em || "";
+      if (!texto && !data) return;
+      eventos.push({ data: data, horario: Date.parse(nota.em || nota.data || 0) || 0, tipo: "Nota interna", texto: texto || "Anotação sem texto.", detalhe: "" });
+    });
+    const anexos = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[String(stageId)]);
+    (Array.isArray(anexos) ? anexos : []).forEach((anexo) => {
+      const texto = String(anexo && anexo.fileName || "").trim();
+      if (!texto) return;
+      eventos.push({ data: anexo.em || "", horario: Date.parse(anexo.em || 0) || 0, tipo: "Documento anexado", texto: texto, detalhe: anexo.tag || "" });
+    });
+    const termos = proc && proc.termos && (proc.termos[stageId] || proc.termos[String(stageId)]);
+    (Array.isArray(termos) ? termos : []).forEach((termo) => {
+      const texto = String(termo && termo.fileName || "").trim();
+      if (!texto) return;
+      const data = termo.documentDate || termo.generatedAt || "";
+      eventos.push({ data: data, horario: Date.parse(termo.generatedAt || data || 0) || 0, tipo: "Documento gerado", texto: texto, detalhe: termo.siengeTag || "" });
+    });
+    return eventos.sort((a, b) => b.horario - a.horario);
   },
 
-  historicoHtml(proc, stageId) {
-    const notas = this.listaNotas(proc, stageId).filter((n) => !n.rascunho);
-    const anexos = (proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[String(stageId)])) || [];
-    const linhas = notas.map((n) => this.linhaHistorico(n.data || n.em, n.texto)).join("");
-    const arquivos = (Array.isArray(anexos) ? anexos : []).map((a) => this.linhaHistorico(a.em, a.fileName)).join("");
-    return linhas + arquivos;
+  historicoEtapaHtml(proc, stageId, textoVazio) {
+    const eventos = this.eventosEtapa(proc, stageId);
+    if (!eventos.length) return `<p class="fin-hist-vazio">${this.esc(textoVazio || "Nenhum registro nesta etapa ainda.")}</p>`;
+    return `<div class="fin-hist-lista">${eventos.map((evento) => `
+      <article class="fin-hist-item">
+        <div class="fin-hist-topo"><time>${this.esc(evento.data ? this.fmtDate(evento.data) : "Sem data")}</time><span class="fin-hist-tipo">${this.esc(evento.tipo)}</span></div>
+        <p>${this.esc(evento.texto)}</p>
+        ${evento.detalhe ? `<small>${this.esc(evento.detalhe)}</small>` : ""}
+      </article>`).join("")}</div>`;
   },
 
-  notasEtapaHtml(proc, stageId) {
-    const notas = this.listaNotas(proc, stageId).filter((nota) => !nota.rascunho).slice().reverse();
-    if (!notas.length) return "";
-    const itens = notas.map((nota) => `
-      <article class="fin-nota-historico-item">
-        <time>${this.esc(nota.data ? this.fmtDate(nota.data) : this.fmtDate(nota.em))}</time>
-        <p>${this.esc(nota.texto || "Anotação sem texto.")}</p>
-      </article>`).join("");
-    return `<section class="fin-nota-historico" aria-label="Histórico das anotações desta etapa">
-      <strong>Histórico das anotações</strong>${itens}
+  blocoHistoricoHtml(proc, stageId, textoVazio) {
+    return `<section class="fin-bloco fin-bloco-historico" aria-label="Histórico desta etapa">
+      <h5 class="fin-bloco-titulo">Histórico</h5>
+      ${this.historicoEtapaHtml(proc, stageId, textoVazio)}
     </section>`;
   },
 
@@ -3075,22 +3350,16 @@ const FinanciamentoApp = {
     const eventos = [];
     (folhas || []).forEach((etapa) => {
       const stageId = String(etapa.id);
+      if (stageId === String(etapaAtualId || "")) return;
       const nomeEtapa = etapa.label || etapa.nome || stageId;
       this.listaNotas(proc, stageId)
-        .filter((nota) => !nota.rascunho && String(stageId) !== String(etapaAtualId || ""))
+        .filter((nota) => !nota.rascunho)
         .forEach((nota) => {
           const texto = String(nota.texto || "").trim();
           if (!texto && !nota.data) return;
           const data = nota.data || nota.em || "";
           eventos.push({ data: data, horario: Date.parse(data) || 0, etapa: nomeEtapa, tipo: "Nota", texto: texto });
         });
-      const anexos = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[String(stageId)]);
-      (Array.isArray(anexos) ? anexos : []).forEach((anexo) => {
-        const texto = String(anexo && anexo.fileName || "").trim();
-        if (!texto) return;
-        const data = anexo.em || "";
-        eventos.push({ data: data, horario: Date.parse(data) || 0, etapa: nomeEtapa, tipo: "Documento anexado", texto: texto });
-      });
     });
     // 03/12/2026: linha do tempo — data, etapa e uma etiqueta por tipo (Nota / Documento), do mais novo ao mais antigo.
     const ordenados = eventos.sort((a, b) => b.horario - a.horario);
@@ -3106,20 +3375,114 @@ const FinanciamentoApp = {
         </div>
       </article>`;
     }).join("");
-    const termos = (folhas || []).filter((etapa) => String(etapa.id) !== String(etapaAtualId || ""))
-      .map((etapa) => this.termosEtapaHtml(proc, etapa.id))
-      .filter(Boolean)
-      .map((html) => `<div class="fin-historico-termos">${html}</div>`)
-      .join("");
-    if (!linhas && !termos) return "";
-    const nNotas = ordenados.filter((e) => e.tipo !== "Documento anexado").length;
-    const nDocs = ordenados.length - nNotas;
-    return `<section class="fin-historico" aria-label="Histórico do financiamento">
-      <div class="fin-historico-cab"><h4>Histórico do processo</h4>
-        <span>${nNotas} ${nNotas === 1 ? "nota" : "notas"} · ${nDocs} ${nDocs === 1 ? "documento" : "documentos"}</span></div>
+    if (!linhas) return "";
+    const nNotas = ordenados.length;
+    return `<section class="fin-historico" aria-label="Notas das outras etapas">
+      <div class="fin-historico-cab"><h4>Notas das outras etapas</h4>
+        <span>${nNotas} ${nNotas === 1 ? "nota" : "notas"}</span></div>
       <div class="fin-historico-lista">${linhas}</div>
-      ${termos}
     </section>`;
+  },
+
+  /* Bloco fixo no pé da tela: documentos gerados e anexados em todas as etapas. */
+  documentosProcessoHtml(proc, folhas) {
+    const limpa = (v) => String(v).replace(/[^a-zA-Z0-9_-]/g, "");
+    const linhas = [];
+    (folhas || []).forEach((etapa, idx) => {
+      const stageId = String(etapa.id);
+      const sid = limpa(stageId);
+      const rotuloEtapa = etapa.label || ((etapa.prefix || String(idx + 1)) + ". " + (etapa.nome || "Etapa"));
+      const termos = proc && proc.termos && (proc.termos[stageId] || proc.termos[sid]);
+      (Array.isArray(termos) ? termos : []).forEach((termo) => {
+        if (!termo || !/^[a-zA-Z0-9_-]+$/.test(String(termo.id || ""))) return;
+        const id = this.esc(termo.id);
+        const situacao = termo.siengeSentAt
+          ? `<span class="fin-termo-enviado">Enviado ao Sienge em ${this.esc(this.fmtDate(termo.siengeSentAt))}</span>`
+          : `<span class="fin-docs-pendente">Só no Integra. Falta enviar ao Sienge.</span>`;
+        const acoes = botoesAcaoHtml([
+          { tipo: "ver", title: "Abrir PDF", onclick: `FinanciamentoApp.abrirTermoPdf('${sid}','${id}')` },
+          termo.siengeSentAt ? null : { tipo: "enviar", title: "Enviar para o Sienge", id: "fin-termo-env-" + termo.id, onclick: `FinanciamentoApp.enviarTermoSienge('${sid}','${id}')` },
+          { tipo: "excluir", title: "Excluir documento", id: "fin-termo-del-" + termo.id, onclick: `FinanciamentoApp.removerTermoSaldo('${sid}','${id}')` }
+        ]);
+        linhas.push({
+          etapa: rotuloEtapa,
+          nome: termo.fileName || "Documento de financiamento.pdf",
+          tag: termo.siengeTag || "",
+          origem: "Gerado",
+          origemClasse: "is-gerado",
+          data: termo.documentDate || termo.generatedAt || "",
+          situacao: situacao + `<span id="fin-termo-send-st-${id}" class="fin-termo-st" role="status"></span>`,
+          acoes: acoes
+        });
+      });
+      const anexos = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[sid]);
+      (Array.isArray(anexos) ? anexos : []).forEach((anexo) => {
+        const nome = String(anexo && anexo.fileName || "").trim();
+        if (!nome) return;
+        const soIntegra = anexo.tipo === "contrato-financiamento" || anexo.semSienge === true;
+        const idAnexo = /^[a-zA-Z0-9_-]+$/.test(String(anexo.id || "")) ? this.esc(anexo.id) : "";
+        linhas.push({
+          etapa: rotuloEtapa,
+          nome: nome,
+          tag: anexo.tag || "",
+          origem: "Anexado",
+          origemClasse: "is-anexado",
+          data: anexo.em || "",
+          situacao: soIntegra
+            ? `<span class="fin-docs-pendente">${anexo.tipo === "contrato-financiamento" ? "Só no Integra (não vai ao Sienge)" : "Só no Integra (ambiente de teste)"}</span>`
+            : `<span class="fin-termo-enviado">Na unidade (Sienge)</span>`,
+          acoes: soIntegra && idAnexo ? botoesAcaoHtml([
+            { tipo: "ver", title: "Abrir arquivo", onclick: `FinanciamentoApp.abrirContratoFinanciamento('${sid}','${idAnexo}')` },
+            String(proc.currentStageId || "") === stageId ? { tipo: "excluir", title: "Excluir arquivo", onclick: `FinanciamentoApp.removerContratoFinanciamento('${sid}','${idAnexo}')` } : null
+          ]) : ""
+        });
+      });
+    });
+    const corpo = linhas.length
+      ? linhas.map((l) => `<tr>
+          <td title="${this.esc(l.etapa)}">${this.esc(l.etapa)}</td>
+          <td title="${this.esc(l.nome)}">${this.esc(l.nome)}</td>
+          <td title="${this.esc(l.tag)}">${this.esc(l.tag || "—")}</td>
+          <td class="is-center"><span class="fin-docs-origem ${l.origemClasse}">${l.origem}</span></td>
+          <td class="is-center">${this.esc(l.data ? this.fmtDate(l.data) : "—")}</td>
+          <td class="fin-docs-sit">${l.situacao}</td>
+          <td class="is-right tvig-acoes">${l.acoes}</td>
+        </tr>`).join("")
+      : `<tr><td colspan="7" style="text-align:center;padding:30px;white-space:normal;">Nenhum documento gerado ou anexado neste financiamento.</td></tr>`;
+    return `<section class="fin-docs" aria-label="Documentos gerados e anexados">
+      <h4>Documentos gerados e anexados</h4>
+      <p class="fin-docs-ajuda">Reúne os documentos de todas as etapas. Os gerados aqui seguem o nome e a tag do Assistente de Anexos.</p>
+      <div class="cc-scroll">
+        <table class="cc-table is-confortavel fin-docs-table">
+          <colgroup>
+            <col style="width:17%"><col><col style="width:19%"><col style="width:84px"><col style="width:84px"><col style="width:19%"><col style="width:116px">
+          </colgroup>
+          <thead><tr><th>Etapa</th><th>Documento</th><th>Tag</th><th class="is-center">Origem</th><th class="is-center">Data</th><th>Situação</th><th class="is-right">Ações</th></tr></thead>
+          <tbody>${corpo}</tbody>
+        </table>
+      </div>
+    </section>`;
+  },
+
+  async abrirTermoPdf(stageId, termoId) {
+    const proc = FinanciamentoState.process;
+    const lista = proc && proc.termos && (proc.termos[stageId] || proc.termos[String(stageId)]);
+    const termo = Array.isArray(lista) ? lista.find((item) => String(item && item.id) === String(termoId)) : null;
+    if (!termo) return false;
+    const status = document.getElementById("fin-termo-send-st-" + termoId);
+    try {
+      const fc = window.firebaseCollections;
+      let url = this.urlStorageTermo(termo.url);
+      if (!url && termo.storagePath && fc && fc.ref && fc.getDownloadURL) {
+        url = this.urlStorageTermo(await fc.getDownloadURL(fc.ref(window.firebaseStorage, termo.storagePath)));
+      }
+      if (!url) throw new Error("Não encontrei o PDF salvo.");
+      window.open(url, "_blank", "noopener,noreferrer");
+      return true;
+    } catch (e) {
+      if (status) status.textContent = (e && e.message) || "Não foi possível abrir o PDF.";
+      return false;
+    }
   },
 
   ehEtapaTermoSaldo(stageId, index) {
@@ -3131,16 +3494,26 @@ const FinanciamentoApp = {
 
   termoGerarHtml(stageId, tipo) {
     const sid = String(stageId).replace(/[^a-zA-Z0-9_-]/g, "");
-    const declaracao = tipo === "declaracao";
-    const botao = declaracao ? "Gerar declaração" : "Gerar termo";
-    const acao = declaracao ? "gerarDeclaracaoSaldo" : "gerarTermoSaldoDevedor";
-    const ajuda = declaracao
-      ? "Selecione as parcelas que ficarão abrangidas pelo congelamento temporário."
-      : "O PDF será salvo nesta etapa e poderá ser aberto sem sair da tela.";
-    return `<div class="fin-termo-gerar">
-      <button type="button" class="btn btn-outline btn-sm" id="fin-termo-gerar-${sid}" onclick="FinanciamentoApp.${acao}('${sid}')">${botao}</button>
-      <span id="fin-termo-st-${sid}" class="fin-termo-st" role="status">${ajuda}</span>
-    </div>`;
+    const modos = {
+      termo: { botao: "Gerar termo", acao: "gerarTermoSaldoDevedor", kind: "simiq", titulo: "Termo de simulação do saldo devedor" },
+      declaracao: { botao: "Gerar declaração", acao: "gerarDeclaracaoSaldo", kind: "deciq", titulo: "Declaração de saldo devedor" },
+      quitacao: { botao: "Gerar termo de quitação", acao: "gerarTermoQuitacao", kind: "quifin", titulo: "Termo de quitação por financiamento" }
+    };
+    const modo = modos[tipo] || modos.termo;
+    const tag = typeof this.tagDaEtapa === "function" ? this.tagDaEtapa(modo.kind) : "";
+    const ajuda = (tipo === "declaracao"
+      ? "Informe o valor comercial e as parcelas do congelamento. "
+      : "") + (this.ambienteDeTeste()
+      ? "O documento abre para conferência. Ambiente de teste: ao salvar, o PDF fica só nesta etapa e não vai para o Sienge."
+      : "O documento abre para conferência. Ao salvar, o PDF fica nesta etapa e vai para a unidade no Sienge"
+        + (tag ? " com a tag “" + tag + "”." : "."));
+    return `<section class="fin-bloco" aria-label="${this.esc(modo.titulo)}">
+      <h5 class="fin-bloco-titulo">${this.esc(modo.titulo)}</h5>
+      <div class="fin-termo-gerar">
+        <button type="button" class="btn btn-primary btn-sm" id="fin-termo-gerar-${sid}" onclick="FinanciamentoApp.${modo.acao}('${sid}')">${modo.botao}</button>
+        <span id="fin-termo-st-${sid}" class="fin-termo-st" role="status">${this.esc(ajuda)}</span>
+      </div>
+    </section>`;
   },
 
   ehEtapaDeclaracaoSaldo(stageId, index) {
@@ -3151,7 +3524,8 @@ const FinanciamentoApp = {
   },
 
   ehEtapaGeradoraDocumento(stageId) {
-    return this.ehEtapaTermoSaldo(stageId) || this.ehEtapaDeclaracaoSaldo(stageId);
+    return this.ehEtapaTermoSaldo(stageId) || this.ehEtapaDeclaracaoSaldo(stageId)
+      || (typeof this.ehEtapaQuitacao === "function" && this.ehEtapaQuitacao(stageId));
   },
 
   foldTextoFin(s) {
@@ -3752,7 +4126,7 @@ const FinanciamentoApp = {
     const btn = document.getElementById("fin-termo-gerar-" + stageId);
     const status = document.getElementById("fin-termo-st-" + stageId);
     if (!proc || String(proc.currentStageId || "") !== String(stageId) || !this.ehEtapaDeclaracaoSaldo(stageId)) return false;
-    if (this._gerandoDeclaracao || this._declaracaoModal || this._boituvaModal) return false;
+    if (this._gerandoDeclaracao || this._declaracaoModal || this._boituvaModal || this._previa) return false;
     this._gerandoDeclaracao = true;
     if (btn) { btn.disabled = true; btn.textContent = "Carregando…"; }
     if (status) status.textContent = "Buscando contrato, metragem, valor m² e próximas parcelas…";
@@ -3850,31 +4224,21 @@ const FinanciamentoApp = {
       const validade = new Date(dados.emissao + "T12:00:00");
       validade.setDate(validade.getDate() + 90);
       dados.validade = validade.getFullYear() + "-" + String(validade.getMonth() + 1).padStart(2, "0") + "-" + String(validade.getDate()).padStart(2, "0");
-      if (status) status.textContent = "Gerando o PDF da declaração…";
-      const docxBuffer = await this.montarDocxDeclaracaoSaldo(dados);
-      const arquivoPdf = await this.converterDocxTermoParaPdf(docxBuffer);
-      if (status) status.textContent = "Salvando a declaração nesta etapa…";
-      const numero = String(proc.contractNumber || proc.contractId).replace(/[^\w.-]+/g, "-");
-      const nome = "declaracao-saldo-devedor-interveniente-quitante-" + numero + "-" + dados.emissao + ".pdf";
-      await this.guardarTermoSaldo(proc, state.stageId, arquivoPdf.blob, dados, {
-        tipo: "declaracao-saldo-devedor",
-        fileName: nome,
-        siengeTag: FIN_DECLARACAO_SIENGE_TAG,
+      if (status) status.textContent = "Montando a declaração…";
+      this.prepararPreviaTermoSaldo("deciq", state.stageId, proc, dados, {
         saldoDevedorDeclarado: dados.saldoPresente,
         parcelasCongeladas: dados.parcelasCongeladas,
         periodoCongelamento: dados.periodoCongelamento
       });
+      const stageId = state.stageId;
       state.gerando = false;
       this.fecharModalDeclaracaoSaldo();
-      this.limparEstilosDocxPreviewGlobais();
-      this.render();
-      const stageStatus = document.getElementById("fin-termo-st-" + state.stageId);
-      if (stageStatus) stageStatus.textContent = "Declaração salva nesta etapa. Você pode abrir o PDF abaixo.";
+      const stageStatus = document.getElementById("fin-termo-st-" + stageId);
+      if (stageStatus) stageStatus.textContent = "Confira a declaração na janela aberta e use Imprimir / Salvar PDF.";
       return true;
     } catch (e) {
       console.error("[Financiamento] geração da declaração", e);
-      this.limparEstilosDocxPreviewGlobais();
-      if (status) status.textContent = (e && e.message) || "Não foi possível gerar e salvar a declaração.";
+      if (status) status.textContent = (e && e.message) || "Não foi possível montar a declaração.";
       state.gerando = false;
       if (botao) { botao.disabled = false; botao.textContent = "Gerar declaração"; }
       this.atualizarSelecaoDeclaracao();
@@ -4025,48 +4389,10 @@ const FinanciamentoApp = {
     });
   },
 
-  termosEtapaHtml(proc, stageId) {
-    if (!this.ehEtapaGeradoraDocumento(stageId)) return "";
-    const lista = proc && proc.termos && proc.termos[stageId];
-    if (!Array.isArray(lista) || !lista.length) return "";
-    const itens = lista.slice().reverse().map((termo) => {
-      if (!termo || !/^[a-zA-Z0-9_-]+$/.test(String(termo.id || ""))) return "";
-      const url = this.urlStorageTermo(termo.url);
-      const baixar = url
-        ? `<a class="btn btn-outline btn-sm fin-termo-btn" href="${this.esc(url)}" target="_blank" rel="noopener noreferrer">Abrir PDF</a>`
-        : `<span class="fin-termo-st">PDF salvo no armazenamento.</span>`;
-      const envio = termo.siengeSentAt
-        ? `<span class="fin-termo-enviado">Enviado ao Sienge em ${this.esc(this.fmtDate(termo.siengeSentAt))}</span>`
-        : `<button type="button" class="btn btn-primary btn-sm fin-termo-btn" id="fin-termo-env-${this.esc(termo.id)}" onclick="FinanciamentoApp.enviarTermoSienge('${String(stageId).replace(/[^a-zA-Z0-9_-]/g, "")}','${this.esc(termo.id)}')">Enviar para o Sienge</button>`;
-      const excluir = `<button type="button" class="btn btn-outline btn-sm fin-termo-excluir fin-termo-btn" id="fin-termo-del-${this.esc(termo.id)}" title="Excluir termo" aria-label="Excluir termo ${this.esc(termo.fileName || "")}" onclick="FinanciamentoApp.removerTermoSaldo('${String(stageId).replace(/[^a-zA-Z0-9_-]/g, "")}','${this.esc(termo.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>`;
-      return `<div class="fin-termo-item">
-        <div><strong>${this.esc(termo.fileName || "Documento de financiamento.pdf")}</strong><span>Gerado em ${this.esc(this.fmtDate(termo.documentDate || termo.generatedAt))} · validade até ${this.esc(this.fmtDate(termo.validUntil))}</span></div>
-        <div class="fin-termo-acoes">${baixar}${envio}${excluir}<span id="fin-termo-send-st-${this.esc(termo.id)}" class="fin-termo-st" role="status"></span></div>
-      </div>`;
-    }).join("");
-    const sid = String(stageId).replace(/[^a-zA-Z0-9_-]/g, "");
-    return itens ? `<div class="fin-termos-lista" id="fin-termos-lista-${sid}"><strong>Documentos gerados nesta etapa</strong>${itens}</div>` : "";
-  },
-
   atualizarTermosEtapa(stageId) {
-    const proc = FinanciamentoState.process;
-    const sid = String(stageId).replace(/[^a-zA-Z0-9_-]/g, "");
-    const listaAtual = document.getElementById("fin-termos-lista-" + sid);
-    const html = this.termosEtapaHtml(proc, stageId);
-    if (listaAtual) {
-      listaAtual.outerHTML = html;
-      if (window.lucide) window.lucide.createIcons();
-    } else {
-      const botaoGerar = document.getElementById("fin-termo-gerar-" + sid);
-      const gerador = botaoGerar && botaoGerar.closest(".fin-termo-gerar");
-      if (gerador && html) {
-        gerador.insertAdjacentHTML("afterend", html);
-        if (window.lucide) window.lucide.createIcons();
-      }
-    }
     const ui = this._tagUi && this._tagUi[stageId];
     if (ui) ui.open = false;
-    this.pintarTag(stageId);
+    this.render();
   },
 
   async removerTermoSaldo(stageId, termoId) {
@@ -4344,7 +4670,7 @@ const FinanciamentoApp = {
     this.limparEstilosDocxPreviewGlobais();
     const container = document.createElement("div");
     container.setAttribute("data-fin-docx-temp", "1");
-    container.style.cssText = "position:fixed;left:-12000px;top:0;width:816px;z-index:-1;background:#fff;visibility:hidden;pointer-events:none;";
+    container.style.cssText = "position:fixed;left:-12000px;top:0;width:816px;z-index:-1;background:#fff;pointer-events:none;";
     const styleHost = document.createElement("div");
     styleHost.setAttribute("data-fin-docx-styles", "1");
     container.appendChild(styleHost);
@@ -4834,7 +5160,7 @@ const FinanciamentoApp = {
     const btn = document.getElementById("fin-termo-gerar-" + stageId);
     const status = document.getElementById("fin-termo-st-" + stageId);
     if (!proc || String(proc.currentStageId || "") !== String(stageId) || !this.ehEtapaTermoSaldo(stageId)) return false;
-    if (this._gerandoTermo || this._boituvaModal) return false;
+    if (this._gerandoTermo || this._boituvaModal || this._previa) return false;
     this._gerandoTermo = true;
     if (btn) { btn.disabled = true; btn.textContent = "Gerando…"; }
     if (status) status.textContent = "Buscando os dados do contrato…";
@@ -4862,21 +5188,14 @@ const FinanciamentoApp = {
       if (status) {
         status.textContent = "Valor comercial: metragem " + this.fmtMetragemFin(resolucao.metragem)
           + " m² × R$ " + Number(resolucao.valorM2).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-          + "/m² (tabela 2026). Preenchendo o modelo Word…";
+          + "/m² (tabela 2026). Montando o termo…";
       }
-      const docxBuffer = await this.montarDocxTermoSaldo(dados);
-      if (status) status.textContent = "Gerando o PDF…";
-      const arquivoPdf = await this.converterDocxTermoParaPdf(docxBuffer);
-      if (status) status.textContent = "Salvando o PDF nesta etapa…";
-      await this.guardarTermoSaldo(proc, stageId, arquivoPdf.blob, dados);
-      this.limparEstilosDocxPreviewGlobais();
-      this.render();
+      this.prepararPreviaTermoSaldo("simiq", stageId, proc, dados, {});
       const statusAtual = document.getElementById("fin-termo-st-" + stageId);
-      if (statusAtual) statusAtual.textContent = "Termo salvo nesta etapa. Você pode continuar o processo ou abrir o PDF abaixo.";
+      if (statusAtual) statusAtual.textContent = "Confira o termo na janela aberta e use Imprimir / Salvar PDF.";
       return true;
     } catch (e) {
-      this.limparEstilosDocxPreviewGlobais();
-      if (status) status.textContent = (e && e.message) || "Não foi possível gerar e salvar o termo.";
+      if (status) status.textContent = (e && e.message) || "Não foi possível montar o termo.";
       console.error("[Financiamento] geração do termo", e);
       return false;
     } finally {
@@ -4886,7 +5205,8 @@ const FinanciamentoApp = {
     }
   },
 
-  async enviarTermoSienge(stageId, termoId) {
+  async enviarTermoSienge(stageId, termoId, opcoes) {
+    const opt = opcoes || {};
     const proc = FinanciamentoState.process;
     const lista = proc && proc.termos && proc.termos[stageId];
     const termo = Array.isArray(lista) ? lista.find((item) => String(item && item.id) === String(termoId)) : null;
@@ -4894,23 +5214,35 @@ const FinanciamentoApp = {
     if (!proc || !termo || termo.siengeSentAt) return false;
     this._enviosTermo = this._enviosTermo || new Set();
     if (this._enviosTermo.has(String(termoId))) return false;
+    this._erroEnvioTermo = "";
+    // Ambiente de teste: não sobe para a unidade no Sienge. Em produção segue normalmente.
+    if (this.ambienteDeTeste()) {
+      const status = document.getElementById("fin-termo-send-st-" + termoId);
+      this._erroEnvioTermo = "Ambiente de teste: o documento não é enviado ao Sienge. Fica só no Integra.";
+      if (status) status.textContent = this._erroEnvioTermo;
+      return false;
+    }
     if (typeof window.anexosUploadUnitAttachment !== "function") {
       const status = document.getElementById("fin-termo-send-st-" + termoId);
-      if (status) status.textContent = "O envio de anexos para o Sienge não está disponível.";
+      this._erroEnvioTermo = "O envio de anexos para o Sienge não está disponível.";
+      if (status) status.textContent = this._erroEnvioTermo;
       return false;
     }
     this._enviosTermo.add(String(termoId));
-    if (btn) { btn.disabled = true; btn.textContent = "Enviando…"; }
+    if (btn) { btn.disabled = true; btn.setAttribute("title", "Enviando…"); }
     try {
-      const fc = window.firebaseCollections;
-      let url = this.urlStorageTermo(termo.url);
-      if (!url && termo.storagePath && fc && fc.ref && fc.getDownloadURL) {
-        url = this.urlStorageTermo(await fc.getDownloadURL(fc.ref(window.firebaseStorage, termo.storagePath)));
+      let blob = opt.blob || null;
+      if (!blob) {
+        const fc = window.firebaseCollections;
+        let url = this.urlStorageTermo(termo.url);
+        if (!url && termo.storagePath && fc && fc.ref && fc.getDownloadURL) {
+          url = this.urlStorageTermo(await fc.getDownloadURL(fc.ref(window.firebaseStorage, termo.storagePath)));
+        }
+        if (!url) throw new Error("Não encontrei o PDF salvo para enviar ao Sienge.");
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("Não foi possível ler o PDF salvo (HTTP " + response.status + ").");
+        blob = await response.blob();
       }
-      if (!url) throw new Error("Não encontrei o PDF salvo para enviar ao Sienge.");
-      const response = await fetch(url);
-      if (!response.ok) throw new Error("Não foi possível ler o PDF salvo (HTTP " + response.status + ").");
-      const blob = await response.blob();
       if (!blob.size) throw new Error("O PDF salvo está vazio.");
       const file = new File([blob], termo.fileName, { type: "application/pdf", lastModified: Date.now() });
       const costCenterId = termo.costCenterId || proc.costCenterId || proc.empId;
@@ -4934,8 +5266,9 @@ const FinanciamentoApp = {
         costCenterId: costCenterId,
         unitName: unitName,
         sale: sale,
-        context: "financiamento"
+        context: "financiamento-documento"
       });
+      if (resultado && resultado.already) termo.siengeJaExistia = true;
       termo.siengeSentAt = new Date().toISOString();
       termo.siengeFileName = resultado.fileName || file.name;
       termo.siengeUnitId = resultado.unitId || "";
@@ -4943,17 +5276,18 @@ const FinanciamentoApp = {
       proc.updatedAt = termo.siengeSentAt;
       this.saveProcess(proc);
       FinanciamentoState.process = proc;
-      this.render();
+      if (!opt.semRender) this.render();
       return true;
     } catch (e) {
       const status = document.getElementById("fin-termo-send-st-" + termoId);
-      if (status) status.textContent = (e && e.message) || "Não foi possível enviar o termo ao Sienge.";
+      this._erroEnvioTermo = (e && e.message) || "Não foi possível enviar o termo ao Sienge.";
+      if (status) status.textContent = this._erroEnvioTermo;
       console.error("[Financiamento] envio do termo ao Sienge", e);
       return false;
     } finally {
       this._enviosTermo.delete(String(termoId));
       const atual = document.getElementById("fin-termo-env-" + termoId);
-      if (atual && atual.textContent === "Enviando…") { atual.disabled = false; atual.textContent = "Enviar para o Sienge"; }
+      if (atual) { atual.disabled = false; atual.setAttribute("title", "Enviar para o Sienge"); }
     }
   },
 
@@ -4978,10 +5312,6 @@ const FinanciamentoApp = {
     const stageId = String(etapa.id);
     const sid = stageId.replace(/[^a-zA-Z0-9_-]/g, "");
     const atual = !encerrada && String(proc.currentStageId || "") === stageId;
-    // Documento da etapa (financiamento-docs.js): nas etapas 1 e 4 vale o gerador desta tela; nas outras entra o botão.
-    const temGeradorProprio = this.ehEtapaDeclaracaoSaldo(stageId, indice) || this.ehEtapaTermoSaldo(stageId, indice);
-    const docKind = (!temGeradorProprio && typeof this.docDaEtapa === "function") ? this.docDaEtapa(etapa, indice) : "";
-    const docBtn = (docKind && typeof this.botaoDocumentoEtapa === "function") ? this.botaoDocumentoEtapa(sid, docKind) : "";
     const numero = etapa.prefix || String(indice + 1);
     const nome = etapa.nome || etapa.label || "Etapa";
     const config = (window.EtapasFinanciamentoState || []).find((item) => String(item.id) === stageId) || {};
@@ -5015,58 +5345,71 @@ const FinanciamentoApp = {
       <div class="fin-etapa-acoes">${desfazer}${acao}</div>
     </div>`;
     if (!atual) {
-      const historico = this.historicoHtml(proc, stageId);
+      const temRegistros = this.eventosEtapa(proc, stageId).length > 0;
       return `<div class="fin-etapa ${classe}">
         ${cabecalho}
         <div class="fin-etapa-corpo">
           ${orientacao}
-          ${dataConclusao || encerrada ? docBtn : ""}
-          ${historico
-            ? `<section class="fin-nota-historico" aria-label="Histórico desta etapa (somente leitura)"><strong>Histórico desta etapa</strong>${historico}</section>`
+          ${temRegistros
+            ? this.blocoHistoricoHtml(proc, stageId)
             : (encerrada ? "" : '<p class="fin-etapa-aguardando">Inicie esta etapa para registrar notas e anexar documentos.</p>')}
         </div>
       </div>`;
     }
     const notasEtapa = this.listaNotas(proc, stageId);
     const rascunho = notasEtapa.filter((nota) => nota.rascunho).pop() || {};
-    const historicoNotas = this.notasEtapaHtml(proc, stageId);
-    const tipoGerador = this.ehEtapaDeclaracaoSaldo(stageId, indice) ? "declaracao"
-      : (this.ehEtapaTermoSaldo(stageId, indice) ? "termo" : "");
+    let tipoGerador = "";
+    if (this.ehEtapaDeclaracaoSaldo(stageId, indice)) tipoGerador = "declaracao";
+    else if (this.ehEtapaTermoSaldo(stageId, indice)) tipoGerador = "termo";
+    else if (typeof this.ehEtapaQuitacao === "function" && this.ehEtapaQuitacao(stageId, indice)) tipoGerador = "quitacao";
     const termoGerar = tipoGerador ? this.termoGerarHtml(sid, tipoGerador) : "";
-    const termoGerado = this.termosEtapaHtml(proc, stageId);
+    const regras = this.regrasEtapa(stageId);
+    const contratoBloco = regras.contrato ? this.contratoEtapaHtml(sid) : "";
+    const emTeste = this.ambienteDeTeste();
+    let ajudaAnexo = regras.siopi
+      ? "Anexe aqui a Carta SIOPI: ela vai para a unidade no Sienge. O contrato de financiamento é salvo no bloco acima e não vai para o Sienge."
+      : "É possível anexar vários documentos nesta etapa. Escolha os arquivos ou cole com Ctrl+V.";
+    if (emTeste) ajudaAnexo = "Ambiente de teste: os arquivos ficam só no Integra e não sobem para a unidade no Sienge. " + (regras.siopi ? "Anexe aqui a Carta SIOPI; o contrato é salvo no bloco acima." : "Escolha os arquivos ou cole com Ctrl+V.");
     return `<div class="fin-etapa ${classe}">
       ${cabecalho}
       <div class="fin-etapa-corpo">
         ${orientacao}
-        ${termoGerar}
-        ${termoGerado}
-        ${docBtn}
-        <!-- 03/12/2026: nota e documentos em dois blocos lado a lado, com campos e botões alinhados. -->
-        <div class="fin-etapa-trabalho">
-          <div class="fin-nota fin-bloco">
-            <div class="fin-bloco-titulo">Nota interna</div>
-            <textarea id="fin-nota-${sid}" rows="3" placeholder="Registre a informação desta etapa" aria-label="Nota interna">${this.esc(rascunho.texto || "")}</textarea>
-            <div class="fin-nota-linha">
-              <label class="fin-campo" for="fin-nota-data-${sid}"><span>Data</span>
-                <input type="date" id="fin-nota-data-${sid}" value="${this.esc(String(rascunho.data || "").slice(0, 10))}"></label>
-              <button type="button" class="btn btn-primary btn-sm" onclick="FinanciamentoApp.salvarNota('${sid}')">Salvar nota</button>
-            </div>
-            <p id="fin-nota-st-${sid}" class="fin-nota-st"></p>
-            ${historicoNotas}
+        ${this.requisitosEtapaHtml(proc, stageId, sid)}
+        <div class="fin-etapa-grid">
+          <div class="fin-etapa-principal">
+            ${termoGerar}
+            ${contratoBloco}
+            <section class="fin-bloco" aria-label="Nota interna">
+              <h5 class="fin-bloco-titulo">Nota interna</h5>
+              <div class="fin-nota">
+                <textarea id="fin-nota-${sid}" rows="3" aria-label="Nota interna" placeholder="Registre a informação desta etapa">${this.esc(rascunho.texto || "")}</textarea>
+                <div class="fin-nota-linha">
+                  <div>
+                    <label for="fin-nota-data-${sid}">Data</label>
+                    <input type="date" id="fin-nota-data-${sid}" value="${this.esc(String(rascunho.data || "").slice(0, 10))}">
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="FinanciamentoApp.salvarNota('${sid}')">Salvar nota</button>
+                  <p id="fin-nota-st-${sid}" class="fin-nota-st"></p>
+                </div>
+              </div>
+            </section>
+            <section class="fin-bloco" aria-label="Anexar arquivo">
+              <h5 class="fin-bloco-titulo">Anexar arquivo à unidade</h5>
+              <div class="fin-anexo">
+                <div class="fin-anexo-arquivo">
+                  <label class="fin-anexo-label" for="fin-arq-${sid}">Arquivo</label>
+                  <input type="file" id="fin-arq-${sid}" multiple>
+                </div>
+                <div id="fin-tag-box-${sid}" class="fin-tag-box"></div>
+                <button type="button" class="btn btn-primary btn-sm" id="fin-env-${sid}" onclick="FinanciamentoApp.enviarAnexo('${sid}')">Enviar para a unidade</button>
+                <p style="margin:0;flex-basis:100%;color:#64748b;font-size:0.75rem;">${this.esc(ajudaAnexo)}</p>
+                <p id="fin-st-${sid}" style="margin:0;flex-basis:100%;color:#b45309;font-size:0.78rem;"></p>
+              </div>
+            </section>
           </div>
-          <div class="fin-anexo fin-bloco">
-            <div class="fin-bloco-titulo">Documentos da etapa</div>
-            <div class="fin-anexo-arquivo">
-              <label class="fin-anexo-label" for="fin-arq-${sid}">Arquivos</label>
-              <input type="file" id="fin-arq-${sid}" multiple>
-            </div>
-            <div class="fin-anexo-linha">
-              <div id="fin-tag-box-${sid}" class="fin-tag-box"></div>
-              <button type="button" class="btn btn-primary btn-sm" id="fin-env-${sid}" onclick="FinanciamentoApp.enviarAnexo('${sid}')">Enviar para a unidade</button>
-            </div>
-            <p class="fin-anexo-ajuda">É possível anexar vários documentos nesta etapa. Escolha os arquivos ou cole com Ctrl+V.</p>
-            <p id="fin-st-${sid}" class="fin-anexo-st"></p>
-          </div>
+          <aside class="fin-etapa-lateral">
+            ${this.blocoHistoricoHtml(proc, stageId, "Nada registrado nesta etapa ainda. Notas, documentos gerados e anexos aparecem aqui.")}
+          </aside>
         </div>
       </div>
     </div>`;
@@ -5114,6 +5457,7 @@ const FinanciamentoApp = {
       && String(proc.currentStageId || "") === String(etapaExibida.id) ? etapaExibida.id : "";
     const etapaHtml = this.etapaFluxoHtml(proc, etapaExibida, etapaExibidaIdx, ativoIdx < 0);
     const historicoProcesso = this.historicoProcessoHtml(proc, folhas, etapaAtualId);
+    const documentosHtml = this.documentosProcessoHtml(proc, folhas);
     const progresso = folhas.map((etapa, idx) => {
       const estado = ativoIdx < 0 || idx < ativoIdx ? "is-feita" : (idx === ativoIdx ? "is-atual" : "is-espera");
       const numero = etapa.prefix || String(idx + 1);
@@ -5157,7 +5501,7 @@ const FinanciamentoApp = {
             <dl>
               <div><dt>Título</dt><dd>${this.esc(proc.titulo || "—")}</dd></div>
               <div><dt>Contrato</dt><dd>${this.esc(proc.contractNumber || "—")}</dd></div>
-              <div class="is-largo"><dt>Empreendimento</dt><dd title="${this.esc(obra.empreendimento)}">${this.esc(obra.empreendimento)}</dd></div>
+              <div class="is-largo"><dt>Empreendimento</dt><dd title="${this.esc(this.empreendimentoCcTexto(obra))}">${this.empreendimentoCcHtml(obra)}</dd></div>
               <div><dt>Unidade</dt><dd>${this.esc(unidade)}</dd></div>
               <div><dt>Metragem</dt><dd title="${this.esc(metragemTitulo)}">${this.esc(metragemTexto)}</dd></div>
               <div class="is-largo"><dt>Empresa</dt><dd title="${this.esc(obra.empresa)}">${this.esc(obra.empresa)}</dd></div>
@@ -5269,7 +5613,6 @@ const FinanciamentoApp = {
             #financiamento-root .fin-historico-data { color: #0f172a; font-size: 0.8rem; font-weight: 800; }
             #financiamento-root .fin-historico-meta { color: #64748b; font-size: 0.72rem; font-weight: 700; }
             #financiamento-root .fin-historico-item p { margin: 4px 0 0; color: #334155; font-size: 0.8rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-            #financiamento-root .fin-historico-termos { padding-top: 10px; border-top: 1px solid #eef2f7; }
             #financiamento-root .fin-dados-completos { margin-bottom: 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
             #financiamento-root .fin-dados-completos > summary { padding: 11px 14px; color: #334155; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
             #financiamento-root .fin-dados-completos-conteudo { padding: 0 12px 12px; }
@@ -5369,33 +5712,37 @@ const FinanciamentoApp = {
               line-height: 1.3;
             }
             #financiamento-root .fin-nota input[type="date"] { height: 40px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 8px; background: #fff; font: inherit; }
-            #financiamento-root .fin-doc { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; }
-            #financiamento-root .fin-doc p { margin: 0; color: #166534; font-size: 0.75rem; flex: 1 1 220px; }
             #financiamento-root .fin-nota-st { margin: 0; color: #105436; font-size: 0.78rem; font-weight: 700; }
-            #financiamento-root .fin-nota-historico { display:flex; flex-direction:column; gap:8px; margin-top:12px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:8px; background:#fff; }
-            #financiamento-root .fin-nota-historico > strong { color:#334155; font-size:0.78rem; }
-            #financiamento-root .fin-nota-historico-item { display:grid; grid-template-columns:minmax(90px,120px) minmax(0,1fr); gap:8px; padding:8px 0; border-top:1px solid #eef2f7; }
-            #financiamento-root .fin-nota-historico-item time { color:#64748b; font-size:0.75rem; font-weight:700; }
-            #financiamento-root .fin-nota-historico-item p { margin:0; color:#334155; font-size:0.8rem; line-height:1.4; white-space:pre-wrap; overflow-wrap:anywhere; }
             #financiamento-root .fin-termo-gerar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:10px 0; }
             #financiamento-root .fin-termo-st { color:#64748b; font-size:0.78rem; }
-            #financiamento-root .fin-termos-lista { display:flex; flex-direction:column; gap:8px; margin:10px 0; }
-            #financiamento-root .fin-termos-lista > strong { color:#334155; font-size:0.78rem; }
-            #financiamento-root .fin-termo-item { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:9px 10px; border:1px solid #e2e8f0; border-radius:8px; background:#fff; }
-            #financiamento-root .fin-termo-item > div:first-child { display:flex; flex-direction:column; gap:3px; min-width:180px; }
-            #financiamento-root .fin-termo-item strong { color:#0f172a; font-size:0.8rem; }
-            #financiamento-root .fin-termo-item span { color:#64748b; font-size:0.73rem; }
-            #financiamento-root .fin-termo-acoes { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-            #financiamento-root .fin-termo-acoes .fin-termo-btn,
-            #financiamento-root .fin-termo-acoes a.btn,
-            #financiamento-root .fin-termo-acoes button.btn {
-              display:inline-flex; align-items:center; justify-content:center; gap:6px;
-              height:40px; box-sizing:border-box; padding:0 12px; margin:0; line-height:1; white-space:nowrap;
-              text-decoration:none; background-image:none;
-            }
             #financiamento-root .fin-termo-enviado { color:#166534 !important; font-weight:700; }
-            #financiamento-root .fin-termo-excluir { color:#b91c1c; border-color:#fecaca; }
-            #financiamento-root .fin-termo-excluir:hover { color:#991b1b; border-color:#fca5a5; background:#fef2f2; }
+            #financiamento-root .fin-etapa-grid { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr); gap:12px; align-items:start; }
+            #financiamento-root .fin-etapa-principal { display:flex; flex-direction:column; gap:12px; min-width:0; }
+            #financiamento-root .fin-etapa-lateral { min-width:0; }
+            #financiamento-root .fin-bloco .fin-termo-gerar { margin:0; }
+            #financiamento-root .fin-bloco .fin-anexo { margin-top:0; }
+            #financiamento-root .fin-termo-gerar .btn { display:inline-flex; align-items:center; justify-content:center; height:40px; box-sizing:border-box; padding:0 14px; margin:0; line-height:1; white-space:nowrap; }
+            #financiamento-root .fin-hist-lista { display:flex; flex-direction:column; max-height:440px; overflow-y:auto; }
+            #financiamento-root .fin-hist-item { padding:9px 0; border-top:1px solid #eef2f7; }
+            #financiamento-root .fin-hist-item:first-child { padding-top:0; border-top:0; }
+            #financiamento-root .fin-hist-topo { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+            #financiamento-root .fin-hist-topo time { color:#0f172a; font-size:0.78rem; font-weight:800; }
+            #financiamento-root .fin-hist-tipo { color:#64748b; font-size:0.68rem; font-weight:700; }
+            #financiamento-root .fin-hist-item p { margin:4px 0 0; color:#334155; font-size:0.8rem; line-height:1.4; white-space:pre-wrap; overflow-wrap:anywhere; }
+            #financiamento-root .fin-hist-item small { display:block; margin-top:2px; color:#64748b; font-size:0.7rem; overflow-wrap:anywhere; }
+            #financiamento-root .fin-hist-vazio { margin:0; color:#64748b; font-size:0.8rem; line-height:1.45; }
+            #financiamento-root .fin-docs { margin-top:14px; padding:14px 16px; border:1px solid #e2e8f0; border-radius:10px; background:#fff; }
+            #financiamento-root .fin-docs h4 { margin:0 0 4px; color:var(--color-primary); font-size:0.95rem; }
+            #financiamento-root .fin-docs-ajuda { margin:0 0 10px; color:#64748b; font-size:0.75rem; }
+            #financiamento-root .fin-docs-table td.fin-docs-sit { white-space:normal; overflow:visible; text-overflow:clip; }
+            #financiamento-root .fin-docs-table td.tvig-acoes { overflow:visible; white-space:nowrap; }
+            #financiamento-root .fin-docs-origem { display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.68rem; font-weight:800; }
+            #financiamento-root .fin-docs-origem.is-gerado { background:#dcfce7; color:#166534; }
+            #financiamento-root .fin-docs-origem.is-anexado { background:#e0f2fe; color:#075985; }
+            #financiamento-root .fin-docs-pendente { color:#b45309; font-weight:700; }
+            #financiamento-root .fin-docs-sit .fin-termo-st { display:block; }
+            @media (max-width: 900px) { #financiamento-root .fin-etapa-grid { grid-template-columns:1fr; } }
+            #financiamento-root h5.fin-bloco-titulo { margin: 0; }
             /* 03/12/2026: etapa atual organizada — nota e documentos em blocos alinhados; histórico em linha do tempo. */
             #financiamento-root .fin-etapa.is-atual .fin-etapa-linha { padding: 12px 14px; }
             #financiamento-root .fin-etapa-nome { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -5443,9 +5790,10 @@ const FinanciamentoApp = {
               #financiamento-root .fin-historico-item { grid-template-columns: 1fr; gap: 3px; }
             }
           </style>
-          <p style="margin:0 0 12px;color:#64748b;font-size:0.82rem;">Somente a etapa atual fica aberta para edição. Etapas concluídas ficam em somente leitura, com o histórico de notas e anexos. Quem concluiu pode desfazer o avanço no mesmo dia. O histórico do processo aparece abaixo, quando houver registros.</p>
+          <p style="margin:0 0 12px;color:#64748b;font-size:0.82rem;">Somente a etapa atual fica aberta para edição. Etapas concluídas ficam em somente leitura. Quem concluiu pode desfazer o avanço no mesmo dia. Os documentos gerados e anexados em todas as etapas ficam no bloco no fim da página.</p>
           ${etapaHtml}
           ${historicoProcesso}
+          ${documentosHtml}
         </div>
       </div>`;
   }

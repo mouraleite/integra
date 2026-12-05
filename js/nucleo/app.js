@@ -27035,9 +27035,25 @@ function setPdfPrintLogo(enabled) {
 function closePdfModal() {
   const overlay = document.getElementById("pdf-view-overlay");
   if (!overlay) return;
+  if (window._pdfOverlayBloqueado) return;
   overlay.classList.remove("active");
   overlay.classList.remove("no-print-logo");
+  // Ações extras (ex.: salvar documento do Financiamento) só valem enquanto a janela está aberta.
+  window._pdfOverlayAcao = null;
+  const aviso = document.getElementById("pdf-overlay-status");
+  if (aviso) aviso.textContent = "";
+  const imprimir = document.getElementById("pdf-overlay-imprimir");
+  if (imprimir) imprimir.disabled = false;
+  if (window.FinanciamentoApp && typeof window.FinanciamentoApp.aoFecharPrevia === "function") {
+    window.FinanciamentoApp.aoFecharPrevia();
+  }
 }
+
+function pdfOverlayImprimir() {
+  if (typeof window._pdfOverlayAcao === "function") return window._pdfOverlayAcao();
+  return window.print();
+}
+window.pdfOverlayImprimir = pdfOverlayImprimir;
 
 window.nomeArquivoDemonstrativoDistrato = function() {
   const sale = (typeof g_distSale !== "undefined" && g_distSale) || {};
@@ -47716,6 +47732,8 @@ window.aplicarModoConfigFinanciamento = function() {
   if (!root || typeof window.hasCrmPerm !== "function") return;
   const canEdit = window.hasCrmPerm("sub_financiamento_geral_config_editar");
   root.querySelectorAll("input, select, textarea, button").forEach((el) => {
+    // As abas e a aba Bancos (js/cobranca/financiamento-bancos.js) cuidam da própria permissão.
+    if (el.hasAttribute("data-fin-cfg-aba") || el.closest("#fin-config-bancos")) return;
     el.disabled = !canEdit;
     el.style.pointerEvents = canEdit ? "" : "none";
   });
@@ -48692,6 +48710,16 @@ async function previewDocPadrao(tipo) {
     if (typeof applyDistratoConditionals === 'function') corpo = applyDistratoConditionals(corpo, { hasConjuge: true });
     let filled = await fillLegalPreview(corpo);
     const exemplosFin = {
+      EMPREENDIMENTO: 'JARDIM DOS IPÊS II',
+      UNIDADE_NOME: 'I-271',
+      TITULARES_CONTRATO: 'JOÃO DA SILVA – CPF/CNPJ: 123.456.789-00',
+      VALOR_COMERCIAL: '72.000,00 (setenta e dois mil reais)',
+      SALDO_DEVEDOR_PRESENTE: '48.320,15 (quarenta e oito mil, trezentos e vinte reais e quinze centavos)',
+      PERIODO_CONGELAMENTO_INICIO: '10/12/2026',
+      PERIODO_CONGELAMENTO_FIM: '10/02/2027',
+      VALIDADE: (function() { const d = new Date(); const u = new Date(d.getFullYear(), d.getMonth() + 1, 0); return u.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }) + ' - ' + u.toLocaleDateString('pt-BR'); })(),
+      QTD_PARCELAS_CONGELADAS: '3',
+      DATA_EMISSAO_EXTENSO: new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }),
       SALDO_DEVEDOR: 'R$ 48.320,15',
       SALDO_DEVEDOR_EXTENSO: 'quarenta e oito mil, trezentos e vinte reais e quinze centavos',
       SALDO_CORRIGIDO: 'R$ 51.040,00',
