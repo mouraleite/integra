@@ -742,4 +742,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, VERSAO: 13, copiarInscricoes, retrato, guardarRetrato, clicarSeguro };
+module.exports = { PRONTO: true, VERSAO: 14, copiarInscricoes, retrato, guardarRetrato, clicarSeguro };

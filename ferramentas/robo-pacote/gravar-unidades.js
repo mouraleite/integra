@@ -142,12 +142,17 @@ async function iniciar(email, log, aoFechar) {
   const d = new Date();
   const base = `unidades-${d.getFullYear()}${dois(d.getMonth() + 1)}${dois(d.getDate())}-${dois(d.getHours())}${dois(d.getMinutes())}${dois(d.getSeconds())}`;
   const estado = { aberta: true, ligado: false, passos: [], inicio: d.toISOString(), email, arquivo: path.join(cfg.GRAVACOES_DIR, base + ".json"), video: "", erro: "" };
-  const ctx = await chromium.launchPersistentContext(cfg.perfilDoUsuario(email), {
-    channel: cfg.CANAL,
-    headless: false,
-    viewport: { width: 1600, height: 900 },
-    recordVideo: { dir: cfg.GRAVACOES_DIR, size: { width: 1600, height: 900 } },
-  });
+  const opcoes = { channel: cfg.CANAL, headless: false, viewport: { width: 1600, height: 900 } };
+  let ctx;
+  try {
+    ctx = await chromium.launchPersistentContext(cfg.perfilDoUsuario(email), { ...opcoes, recordVideo: { dir: cfg.GRAVACOES_DIR, size: { width: 1600, height: 900 } } });
+  } catch (e) {
+    // Sem o gravador de vídeo (ffmpeg) neste computador: grava só os passos, que é o que o ajuste do robô usa.
+    if (!/ffmpeg/i.test(String(e && e.message))) throw e;
+    log("Vídeo indisponível neste computador (falta o ffmpeg); gravando só os passos.");
+    estado.semVideo = true;
+    ctx = await chromium.launchPersistentContext(cfg.perfilDoUsuario(email), opcoes);
+  }
   let n = 0;
   await ctx.exposeBinding("__roboGravar", (fonte, ev) => {
     if (!estado.aberta || !estado.ligado || estado.passos.length >= MAX_PASSOS) return;
