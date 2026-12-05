@@ -64,6 +64,10 @@
       "schedule": "0 10 * * *"
     },
     {
+      "path": "/api/estoque-batimento?retomar=1",
+      "schedule": "15,45 10-23 * * *"
+    },
+    {
       "path": "/api/central-email-respostas",
       "schedule": "*/30 * * * *"
     }

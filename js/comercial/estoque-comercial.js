@@ -713,7 +713,8 @@ const EstoqueComercialApp = {
         batimentoAt: meta.batimentoAt || meta.snapshotAt || meta.fetchedAt || null,
         batimentoDone: meta.batimentoDone === true || meta.batimentoDone === "true",
         obrasLeft: Number(meta.obrasLeft) || 0,
-        unitsSavedDate: meta.unitsSavedDate || null
+        unitsSavedDate: meta.unitsSavedDate || null,
+        ...this.lerPendenciasMeta(meta)
       };
     } catch (e) {
       console.error("[Estoque] leitura Firebase", e);
@@ -1070,6 +1071,7 @@ const EstoqueComercialApp = {
       const batimentoAt = meta.batimentoAt || meta.snapshotAt || meta.fetchedAt || null;
       const batimentoDone = meta.batimentoDone === true || meta.batimentoDone === "true";
       const unitsSavedDate = meta.unitsSavedDate || null;
+      this.lerPendenciasMeta(meta);
       this.state.batimentoDate = batimentoDate;
       this.state.batimentoAt = this.state.batimentoAt || batimentoAt;
       this.state.batimentoDone = batimentoDone;
@@ -1077,6 +1079,21 @@ const EstoqueComercialApp = {
     } catch (e) {
       return null;
     }
+  },
+
+  /** Pendências e fechamento gravados pelo batimento em _meta (o dia só fecha sem nada para trás). */
+  lerPendenciasMeta(meta) {
+    const m = meta || {};
+    this.state.batimentoFechadoEm = m.fechadoEm || null;
+    this.state.batimentoPendentes = Array.isArray(m.pendentes) ? m.pendentes : [];
+    this.state.batimentoPendentesN = Number(m.pendentesN) || this.state.batimentoPendentes.length;
+    return {};
+  },
+
+  textoPendencias() {
+    const nomes = { censo: "cliente (censo)", saldo: "cliente (saldo)", obra: "empreendimento (conferência)", contratos: "empreendimento (contratos)" };
+    return (this.state.batimentoPendentes || []).map((p) =>
+      `${nomes[p.tipo] || p.tipo} ${p.id} · ${p.tentativas} tentativa(s)${p.ultimoErro ? " · " + p.ultimoErro : ""}`).join("\n");
   },
 
   hideManualFinanceButtons() {},
@@ -1537,8 +1554,19 @@ const EstoqueComercialApp = {
     const day = this.state.batimentoDate ? String(this.state.batimentoDate).split("-").reverse().join("/") : "";
     const incompleta = (this.state.complete || this.inventarioCarregado()) ? "" : " · carga dos empreendimentos ainda incompleta";
     const erro = this.state.fbSaveError ? " · a última gravação não concluiu" : "";
+    const hoje = this.todayStr();
+    const pend = Number(this.state.batimentoPendentesN) || 0;
+    let fech = "";
+    el.title = "";
+    if (this.state.batimentoDate === hoje && this.state.batimentoDone && this.state.batimentoFechadoEm) {
+      const d = new Date(this.state.batimentoFechadoEm);
+      fech = " · batimento fechado às " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    } else if (this.state.batimentoDate === hoje && pend > 0) {
+      fech = ` · ${pend} pendência(s) no batimento (passe o mouse para ver)`;
+      el.title = "O dia só fecha quando estas pendências passarem. Elas voltam a ser tentadas sozinhas:\n" + this.textoPendencias();
+    }
     el.textContent = day
-      ? `${n} unidades · situação de ${day}${incompleta}${erro}`
+      ? `${n} unidades · situação de ${day}${fech}${incompleta}${erro}`
       : `${n} unidades · atualizando a situação financeira${incompleta}${erro}`;
     this.paintForcarBotao();
   },
