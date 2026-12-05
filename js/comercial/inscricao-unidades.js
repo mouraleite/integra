@@ -10,7 +10,7 @@ window.InscricaoUnidades = {
     return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   },
 
-  VERSAO_ROBO: 8,
+  VERSAO_ROBO: 9,
 
   podeUsar() {
     return typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin();

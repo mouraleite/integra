@@ -68,7 +68,7 @@ function acharCampoNoQuadro(rotulos) {
   for (const el of achado ? [achado] : []) {
     {
       if (!el.dataset.roboCampo) el.dataset.roboCampo = "c" + Math.random().toString(36).slice(2, 9);
-      return { marca: el.dataset.roboCampo, valor: String(el.value || ""), soLeitura: !!(el.readOnly || el.disabled) };
+      return { marca: el.dataset.roboCampo, valor: String(el.value || ""), soLeitura: !!(el.readOnly || el.disabled), velho: el.dataset.roboVelho === "1" };
     }
   }
   return null;
@@ -241,20 +241,39 @@ function aprenderModelo(page, emp, unidade, log) {
 }
 
 // Quadro do cadastro já com a unidade e o empreendimento certos (não aceita a tela da unidade anterior).
+// Marca a tela atual como antiga: a janela (telas em quadro próprio) e cada campo (o Sienge novo troca a
+// tela dentro do mesmo quadro, sem recarregar a janela).
+async function marcarVelhos(page) {
+  for (const f of page.frames()) {
+    await f.evaluate(() => {
+      window.__roboVelho = 1;
+      document.querySelectorAll("input, textarea, select").forEach((e) => { e.dataset.roboVelho = "1"; });
+    }).catch(() => {});
+  }
+}
+
+let ultimoDiagnostico = "";
+let retratoLapis = null;
 async function quadroDaUnidade(page, emp, unidade, ms) {
   const fim = Date.now() + ms;
   while (Date.now() < fim) {
+    const diag = [];
     for (const f of page.frames()) {
-      if (await f.evaluate(() => !!window.__roboVelho).catch(() => true)) continue;
       const insc = await acharCampo(f, ["inscricao imobiliaria", "inscrição imobiliária"]);
       if (!insc) continue;
       const un = await acharCampo(f, ["unidade"]);
       const em = await acharCampo(f, ["empreendimento"]);
-      // Só a unidade certa e já carregada: empreendimento preenchido e igual, sem "Exceção" do Sienge.
-      if (!un || !em || !mesmo(un.valor, unidade.nome) || !mesmo(em.valor, emp.id)) continue;
+      const cod = await acharCampo(f, ["codigo", "código"]);
       const excecao = await f.evaluate(() => /exce[cç][aã]o|ocorreram erros/i.test(String(document.body ? document.body.innerText : "").slice(0, 3000))).catch(() => false);
-      if (!excecao) return f;
+      diag.push(`inscrição${insc.velho ? " (tela antiga)" : ""}; unidade="${un ? un.valor : "?"}"; empreendimento="${em ? em.valor : "?"}"; código="${cod ? cod.valor : "?"}"${excecao ? "; Exceção na tela" : ""}`);
+      if (insc.velho || excecao) continue;
+      // Só a unidade certa: o nome da unidade e o empreendimento, ou o código do Sienge, iguais aos pedidos.
+      const nomeOk = un && mesmo(un.valor, unidade.nome);
+      const empOk = em && mesmo(em.valor, emp.id);
+      const codOk = cod && unidade.id && String(cod.valor).trim() === String(unidade.id).trim();
+      if ((nomeOk && empOk) || (codOk && (nomeOk || !un))) return f;
     }
+    ultimoDiagnostico = diag.join(" | ") || "nenhum quadro com o campo Inscrição imobiliária";
     await page.waitForTimeout(600);
   }
   return null;
@@ -272,10 +291,10 @@ async function irHash(page, h) {
 async function abrirDireto(page, emp, unidade, log) {
   const h = hashDaUnidade(emp, unidade);
   if (!h) return null;
-  for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
+  await marcarVelhos(page);
   await irHash(page, h);
   const f = await quadroDaUnidade(page, emp, unidade, 25000);
-  if (!f) log(`${unidade.nome}: não abriu pelo endereço aprendido; indo pela Consulta de Unidades`);
+  if (!f) log(`${unidade.nome}: não abriu pelo endereço aprendido (${ultimoDiagnostico}); indo pela Consulta de Unidades`);
   return f;
 }
 
@@ -368,10 +387,13 @@ async function abrirPelaConsultaNova(page, emp, unidade, log) {
     if (marca && marca.semBotao) throw new Error(`Achei a unidade ${unidade.nome} na consulta, mas não o lápis de editar.`);
   }
   if (!marca) throw new Error(`A unidade ${unidade.nome} não apareceu na Consulta de Unidades.`);
-  for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
+  await marcarVelhos(page);
   await frame.locator('[data-robo-lapis="1"]').first().click();
   const f = await quadroDaUnidade(page, emp, unidade, 30000);
-  if (!f) throw new Error(`Cliquei no lápis da unidade ${unidade.nome}, mas o cadastro dela não abriu.`);
+  if (!f) {
+    retratoLapis = retratoLapis || (await guardarRetrato(page, `lápis de ${unidade.nome}: ${ultimoDiagnostico}`));
+    throw new Error(`Cliquei no lápis da unidade ${unidade.nome}, mas não reconheci o cadastro dela (o que vi: ${ultimoDiagnostico}).`);
+  }
   return f;
 }
 
@@ -456,6 +478,7 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   }
   const avisos = vigiar(page);
   const resultados = [];
+  retratoLapis = null;
   let retratoErro = null;
   let errosSeguidos = 0;
   for (let i = 0; i < dados.unidades.length; i++) {
@@ -480,7 +503,7 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
         await insc.loc.fill(item.localizacao);
         await insc.loc.press("Tab").catch(() => {});
         const antes = avisos.length;
-        for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
+        await marcarVelhos(page);
         if (!(await clicarTexto(frame, ["salvar", "gravar", "confirmar"]))) throw new Error("Não achei o botão Salvar na unidade.");
         await esperarResposta(page, frame, avisos, antes, 60000);
         const novos = avisos.slice(antes).join(" | ");
@@ -501,7 +524,7 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
       item.status = "erro";
       item.erro = e.message;
       log(`${u.nome}: ERRO ${e.message}`);
-      if (!retratoErro) retratoErro = await guardarRetrato(page, `${u.nome}: ${e.message}`);
+      if (!retratoErro) retratoErro = retratoLapis || (await guardarRetrato(page, `${u.nome}: ${e.message}`));
       errosSeguidos += 1;
     }
     resultados.push(item);
@@ -515,4 +538,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, VERSAO: 8, copiarInscricoes, retrato, guardarRetrato };
+module.exports = { PRONTO: true, VERSAO: 9, copiarInscricoes, retrato, guardarRetrato };
