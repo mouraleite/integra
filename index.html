@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=c7cx01">
+  <link rel="stylesheet" href="css/style.css?v=c8dm01">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -6700,10 +6700,15 @@ Promitente comprador(a)</textarea>
                           <span style="font-size: 0.85rem; color: var(--color-primary); font-weight: 700; text-transform: uppercase;">Registrar Nova Ocorrência</span>
                           <p style="margin: 0; font-size: 0.75rem; color: var(--color-text-muted);">Preencha os campos para salvar um registro</p>
                         </div>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                        <button type="button" class="btn btn-sm btn-primary" onclick="window.DommusWhats && window.DommusWhats.abrirDaFicha()" title="Enviar template do WhatsApp oficial (Conecta Dommus) e registrar a ocorrência" style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;font-size:0.75rem;">
+                          <i data-lucide="message-circle" style="width:14px;"></i> WhatsApp
+                        </button>
                         <button class="btn btn-sm" id="btn-ocorrencia-back-agenda" onclick="goToAgendaFromDetails()" style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; font-size: 0.75rem; background-color: #f97316; color: white; border: none; font-weight: 600; border-radius: 4px; cursor: pointer; transition: background-color 0.2s;" onmouseover="this.style.backgroundColor='#ea580c'" onmouseout="this.style.backgroundColor='#f97316'">
                           <i data-lucide="calendar" id="btn-ocorrencia-back-agenda-icon" style="width: 14px;"></i> 
                           <span id="btn-ocorrencia-back-agenda-text">Ir para Agenda</span>
                         </button>
+                        </div>
                       </div>
 
                       <div class="notes-form" style="flex: 1; overflow-y: auto; padding-right: 5px; min-height: 0;">
@@ -8948,13 +8953,13 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=bf0ee94b57"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=d52a5ccfa3"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f0e609b58a"></script>
-  <script defer src="js/nucleo/app.js?v=c7mapa01"></script>
+  <script defer src="js/nucleo/app.js?v=c8dm01"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=b7eea7aa35"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=5b0f885197"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=4562665fc1"></script>
   <script defer src="js/nucleo/central-email-janela.js?v=8c42ad36c0"></script>
   <script defer src="js/nucleo/central-email-modelos.js?v=425b783b43"></script>
-  <script defer src="js/nucleo/central-email.js?v=c7cx01"></script>
+  <script defer src="js/nucleo/central-email.js?v=c8dm01"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=f8352ff36a"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=6a65b293cc"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=6c1555991a"></script>
@@ -8964,7 +8969,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/cartao-taxas.js?v=89b2d0abfa"></script>
   <script defer src="js/cobranca/alcada-desconto.js?v=c1dcc637cd"></script>
   <script defer src="js/cobranca/alcada-distrato.js?v=bb02bd7bd7"></script>
-  <script defer src="js/nucleo/caixa-respostas.js?v=c7cx01"></script>
+  <script defer src="js/nucleo/caixa-respostas.js?v=c8dm01"></script>
+  <script defer src="js/nucleo/dommus-whats.js?v=c8dm01"></script>
   <script defer src="js/nucleo/home-dashboard.js?v=c7cx01"></script>
   <script defer src="js/cobranca/anexos.js?v=c5caa27ed8"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=ac8a141a1c"></script>

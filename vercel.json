@@ -74,6 +74,10 @@
     {
       "path": "/api/caixa-recebimentos-rotina",
       "schedule": "10,40 * * * *"
+    },
+    {
+      "path": "/api/dommus-rotina",
+      "schedule": "20,50 * * * *"
     }
   ]
 }

@@ -1,0 +1,144 @@
+/* WhatsApp oficial (Conecta Dommus) pela Agenda do operador e pela ficha do cliente (05/12/2026).
+   Abre um modal com os templates aprovados, as variáveis já preenchidas com os dados do cliente, a data de retorno
+   e um PDF opcional. O envio sai em nome do operador logado (atendente no Conecta) e o servidor grava a ocorrência
+   em Ocorrências e Promessas (canal WhatsApp Dommus, iniciativa Ativo, retorno na data escolhida). */
+window.DommusWhats = {
+  templates: null,
+
+  esc(v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  },
+
+  async chamar(corpo) {
+    const auth = window.MouraAuth;
+    const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["X-Integra-Token"] = token;
+    const res = await fetch("/api/dommus", { method: "POST", headers, body: JSON.stringify(corpo || {}) });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new Error((body && body.error) || ("HTTP " + res.status));
+    return body || {};
+  },
+
+  titulo(s) {
+    return String(s || "").toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
+  },
+
+  // Dados do cliente para as variáveis: fila carregada (rawClientList) ou o que veio no botão.
+  dadosCliente(o) {
+    const lista = Array.isArray(window.rawClientList) ? window.rawClientList : [];
+    const c = lista.find((x) => String(x.customerId) === String(o.customerId) && (!o.saleId || String(x.saleId) === String(o.saleId)))
+      || lista.find((x) => String(x.customerId) === String(o.customerId)) || {};
+    const nome = String(o.nome || c.customerName || "").trim();
+    return {
+      primeiro_nome: this.titulo(nome.split(/\s+/)[0] || ""),
+      nome: this.titulo(nome),
+      unidade: String(o.unidade || c.unitName || c.unitId || "").trim(),
+      empreendimento: String(c.enterpriseName || c.costCenterName || "").trim(),
+      cidade: String(c.city || "").trim(),
+      titulo: String(o.saleId || c.saleId || "").trim()
+    };
+  },
+
+  abrirDe(el) {
+    const d = el && el.dataset ? el.dataset : {};
+    this.abrir({ customerId: d.dmCid, saleId: d.dmTitulo, nome: d.dmNome, unidade: d.dmUnidade });
+  },
+
+  abrirDaFicha() {
+    const st = window.AppState || {};
+    if (!st.selectedCustomerId) return;
+    this.abrir({ customerId: st.selectedCustomerId, saleId: st.selectedSaleId || st.selectedTitulo || "" });
+  },
+
+  isoMais(dias) {
+    const d = new Date();
+    d.setDate(d.getDate() + dias);
+    return typeof window.crmIsoLocal === "function" ? window.crmIsoLocal(d) : d.toISOString().slice(0, 10);
+  },
+
+  async abrir(o) {
+    if (!o || !o.customerId) return;
+    const dados = this.dadosCliente(o);
+    const antigo = document.getElementById("dmw-modal");
+    if (antigo) antigo.remove();
+    const ov = document.createElement("div");
+    ov.id = "dmw-modal";
+    ov.className = "cxr-overlay";
+    const retornoPadrao = typeof window.addBusinessDaysIso === "function" ? window.addBusinessDaysIso(this.isoMais(0), 2) : this.isoMais(2);
+    ov.innerHTML = `<div class="cxr-modal">
+      <div class="cxr-head"><b>WhatsApp oficial (Conecta Dommus)</b><span class="cxr-sub">${this.esc(dados.nome || ("Cliente " + o.customerId))}${dados.titulo ? " · título " + this.esc(dados.titulo) : ""}</span>
+        <button type="button" class="tvig-ico" style="margin-left:auto" data-x>✕</button></div>
+      <div class="cxr-mcorpo dmw-corpo">
+        <label class="dmw-rot">Template aprovado<select id="dmw-tpl" class="cem-campo"><option value="">Carregando…</option></select></label>
+        <div id="dmw-vars"></div>
+        <label class="dmw-rot">Retorno na agenda<input id="dmw-retorno" class="cem-campo" type="date" value="${this.esc(retornoPadrao)}"></label>
+        <label class="dmw-rot">PDF para mandar depois do template (opcional)<input id="dmw-pdf" type="file" accept="application/pdf"></label>
+        <p class="cxr-sub" style="margin:4px 0 0">Vai para o primeiro celular válido do cadastro. O atendimento abre no Conecta em seu nome. Fora da janela de 24h da Meta o PDF fica pendente e vai sozinho quando o cliente responder. Tudo fica registrado em Ocorrências e Promessas.</p>
+        <p id="dmw-msg" class="cxr-sub" style="color:#b91c1c"></p>
+      </div>
+      <div class="cxr-acoes" style="justify-content:flex-end"><button type="button" class="btn btn-secondary btn-sm" data-x>Cancelar</button><button type="button" class="btn btn-primary btn-sm" id="dmw-ok">Enviar WhatsApp</button></div>
+    </div>`;
+    document.body.appendChild(ov);
+    ov.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", () => ov.remove()));
+    const msg = ov.querySelector("#dmw-msg");
+    const sel = ov.querySelector("#dmw-tpl");
+    const vars = { nome: dados.primeiro_nome, empreendimento: dados.empreendimento, unidade: dados.unidade };
+    const pintarVars = () => {
+      const box = ov.querySelector("#dmw-vars");
+      box.innerHTML = `<div class="cxr-sub" style="margin:6px 0 4px">Variáveis do template (como estão entre colchetes no Conecta):</div>`
+        + Object.entries(vars).map(([k, v]) => `<div class="dmw-var">[<input class="cem-campo" data-k value="${this.esc(k)}" style="width:130px">] = <input class="cem-campo" data-v value="${this.esc(v)}" style="flex:1"></div>`).join("")
+        + `<button type="button" class="btn btn-secondary btn-sm" data-mais style="margin-top:4px">+ variável</button>`;
+      box.querySelector("[data-mais]").onclick = () => { lerVars(); vars[""] = ""; pintarVars(); };
+    };
+    const lerVars = () => {
+      Object.keys(vars).forEach((k) => delete vars[k]);
+      ov.querySelectorAll(".dmw-var").forEach((d) => {
+        const k = String(d.querySelector("[data-k]").value || "").replace(/[[\]\s]/g, "");
+        if (k || d.querySelector("[data-v]").value) vars[k] = d.querySelector("[data-v]").value;
+      });
+    };
+    pintarVars();
+    try {
+      if (!this.templates) this.templates = (await this.chamar({ acao: "templates" })).templates || [];
+      sel.innerHTML = `<option value="">Escolha o template</option>` + this.templates.map((t) => `<option value="${this.esc(t.id)}">${this.esc(t.nome)}</option>`).join("");
+    } catch (e) {
+      sel.innerHTML = `<option value="">—</option>`;
+      msg.textContent = "Não consegui ler os templates: " + ((e && e.message) || e);
+    }
+    ov.querySelector("#dmw-ok").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
+      msg.textContent = "";
+      if (!sel.value) { msg.textContent = "Escolha o template."; return; }
+      lerVars();
+      const tags = {};
+      Object.entries(vars).forEach(([k, v]) => { if (k) tags[k] = v; });
+      let anexo = null;
+      const f = ov.querySelector("#dmw-pdf").files[0];
+      if (f) {
+        if (f.size > 8 * 1024 * 1024) { msg.textContent = "PDF grande demais (máximo 8 MB)."; return; }
+        const b64 = await new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = erro; r.readAsDataURL(f); });
+        anexo = { base64: b64, nome: f.name };
+      }
+      const user = (typeof window.crmUsuarioEfetivo === "function" && window.crmUsuarioEfetivo()) || (window.AppState && window.AppState.currentUser) || {};
+      btn.disabled = true;
+      btn.textContent = "Enviando…";
+      try {
+        const r = await this.chamar({
+          acao: "enviar", origem: "agenda", customerId: o.customerId, titulo: dados.titulo, templateId: sel.value,
+          templateNome: sel.options[sel.selectedIndex].text, tags, anexo, promiseDate: ov.querySelector("#dmw-retorno").value,
+          autor: String(user.name || "").replace(/ no usuário .+$/i, "")
+        });
+        ov.remove();
+        const txt = "WhatsApp enviado para " + (r.telefone || "o cliente") + (r.anexo ? " · PDF " + (r.anexo.status === "enviado" ? "enviado" : "pendente até o cliente responder") : "")
+          + ((r.avisos || []).length ? "\n" + r.avisos.join("\n") : "");
+        if (typeof window.showToast === "function") window.showToast(txt, "success");
+        else alert(txt);
+      } catch (e) {
+        msg.textContent = (e && e.message) || String(e);
+        btn.disabled = false;
+        btn.textContent = "Enviar WhatsApp";
+      }
+    });
+  }
+};

@@ -236,7 +236,7 @@ async function listar(o) {
   const dias = Math.min(60, Math.max(1, Number(o && o.dias) || 15));
   const desde = new Date(Date.now() - dias * 86400000).toISOString();
   const classes = o && o.outros ? ["cliente", "a_identificar", "outros"] : ["cliente", "a_identificar"];
-  const r = await sb().from(TABELA).select("id, conversation_id, pasta, de, de_nome, assunto, recebido_em, preview, customer_id, customer_ids, classificacao, status, operador, respondido_em, respondido_por, extra")
+  const r = await sb().from(TABELA).select("id, conversation_id, caixa, pasta, de, de_nome, assunto, recebido_em, preview, customer_id, customer_ids, classificacao, status, operador, respondido_em, respondido_por, extra")
     .in("classificacao", classes).or("status.eq.pendente,recebido_em.gte." + desde).order("recebido_em", { ascending: false }).limit(400);
   if (r.error) throw new Error(r.error.message + (/does not exist|relation/i.test(r.error.message) ? " (aplique a migração 202612051200_caixa_recebimentos.sql)" : ""));
   const lista = r.data || [];
@@ -262,11 +262,12 @@ function esc(v) {
 }
 
 async function responderCliente(o, quem) {
-  const cx = conferirCaixa();
   const texto = String((o && o.texto) || "").trim();
   if (!texto) throw new Error("Escreva a resposta.");
   if (texto.length > 8000) throw new Error("Resposta grande demais.");
   const m = await lerMensagem(o.id);
+  if (m.caixa === "whatsapp-dommus") return responderWhatsDommus(m, texto, quem);
+  const cx = conferirCaixa();
   await responderMensagem(cx, m.graph_id, "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;\">" + esc(texto).replace(/\r?\n/g, "<br>") + "</div>");
   const em = new Date().toISOString();
   await sb().from(TABELA).update({ status: "respondida", respondido_em: em, respondido_por: quem }).eq("id", m.id);
@@ -278,6 +279,27 @@ async function responderCliente(o, quem) {
       canal: "E-mail", iniciativa: "Ativo", reminder: "", promise_status: null, promise_date: null,
       sale_id: null, receivable_bill_id: null, pinned: false, origem: "caixa-recebimentos", updated_at: em,
       extra: { caixaMensagemId: m.id }
+    }, { onConflict: "id", ignoreDuplicates: true });
+  }
+  return { ok: true };
+}
+
+// Resposta no WhatsApp do Conecta (o cliente acabou de escrever: a janela de 24h da Meta está aberta para texto livre).
+async function responderWhatsDommus(m, texto, quem) {
+  const dommus = require("../../lib/dommus");
+  const atId = m.extra && m.extra.dommusAtendimentoId;
+  if (!atId) throw new Error("Atendimento do Conecta não encontrado nesta mensagem.");
+  const r = await dommus.enviarTexto(atId, texto);
+  const em = new Date().toISOString();
+  await sb().from(TABELA).update({ status: "respondida", respondido_em: em, respondido_por: quem }).eq("id", m.id);
+  if (m.customer_id) {
+    await sb().from("customer_notes").upsert({
+      id: "dommus-" + String((r && r.id) || ("txt-" + m.id + "-" + Date.now().toString(36))),
+      customer_id: m.customer_id, date: em, author: quem,
+      text: ("RESPOSTA ENVIADA PELO INTEGRA NO WHATSAPP (CONECTA DOMMUS): " + texto).slice(0, 1800),
+      canal: "WhatsApp Dommus", iniciativa: "Ativo", reminder: "", promise_status: null, promise_date: null,
+      sale_id: null, receivable_bill_id: null, pinned: false, origem: "dommus-resposta", updated_at: em,
+      extra: { dommusAtendimentoId: atId, caixaMensagemId: m.id }
     }, { onConflict: "id", ignoreDuplicates: true });
   }
   return { ok: true };

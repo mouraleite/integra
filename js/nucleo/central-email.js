@@ -188,7 +188,8 @@ const CentralEmailApp = {
       // Público, gatilho e frequência também pedem nova aprovação quando mudam.
       JSON.stringify(this.publicoDe(t)), this.gatilhoDe(t), this.frequenciaDe(t), this.intervaloDe(t),
       !!(t && t.anexarBoletoValido), !!(t && t.gerarBoleto), this.boletoDiasDe(t),
-      !!(t && t.wesendWhats), (t && t.wesendWhatsTemplate) || "", JSON.stringify((t && t.wesendWhatsVars) || {})].join("\u0001");
+      !!(t && t.wesendWhats), (t && t.wesendWhatsTemplate) || "", JSON.stringify((t && t.wesendWhatsVars) || {}),
+      !!(t && t.dommus), (t && t.dommusTemplate) || "", JSON.stringify((t && t.dommusVars) || {}), !!(t && t.dommusAnexo)].join("\u0001");
   },
 
   // Lista de e-mails válidos, sem repetição, a partir de texto separado por vírgula, ponto e vírgula ou espaço.
@@ -519,6 +520,12 @@ const CentralEmailApp = {
         wesendWhatsTemplate: String((t && t.wesendWhatsTemplate) || ""),
         wesendWhatsTemplateNome: String((t && t.wesendWhatsTemplateNome) || ""),
         wesendWhatsVars: (t && t.wesendWhatsVars && typeof t.wesendWhatsVars === "object") ? t.wesendWhatsVars : {},
+        // WhatsApp oficial pelo Conecta Dommus (qualquer público).
+        dommus: !!(t && t.dommus && t.dommusTemplate),
+        dommusTemplate: String((t && t.dommusTemplate) || ""),
+        dommusTemplateNome: String((t && t.dommusTemplateNome) || ""),
+        dommusVars: (t && t.dommusVars && typeof t.dommusVars === "object") ? t.dommusVars : {},
+        dommusAnexo: !!(t && t.dommusAnexo),
         gatilho: this.gatilhoDe(t),
         frequencia: this.frequenciaDe(t),
         intervaloDias: this.intervaloDe(t)
@@ -721,7 +728,8 @@ const CentralEmailApp = {
     const comWhats = sit === "inadimplentes" && !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked
       && !!(document.getElementById("cem-whats") || {}).checked;
     p.canal = (sit === "inadimplentes" && !!(document.getElementById("cem-bol-gerar") || {}).checked && !(bd >= 1 && bd <= 7))
-      || (comWhats && !(this.whatsEd && this.whatsEd.templateId));
+      || (comWhats && !(this.whatsEd && this.whatsEd.templateId))
+      || (!!(document.getElementById("cem-dommus") || {}).checked && !(this.dommusEd && this.dommusEd.templateId));
     return p;
   },
 
@@ -1007,6 +1015,126 @@ const CentralEmailApp = {
     if (j.ultimoErro) linhas.push("", "Último WhatsApp: " + j.ultimoErro);
     if (j.falta) linhas.push("", j.falta);
     avisar(linhas.join("\n"));
+  },
+
+  /* ---------- WhatsApp oficial (Conecta Dommus) no editor ---------- */
+  async chamarDommus(corpo) {
+    const r = await this.chamarRota("/api/dommus", corpo);
+    if (!r.ok) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+    return r.body || {};
+  },
+
+  trocarDommus() {
+    const on = !!(document.getElementById("cem-dommus") || {}).checked;
+    const cfg = document.getElementById("cem-dommus-cfg");
+    if (cfg) cfg.hidden = !on;
+    if (on && !document.querySelector("#cem-dommus-vars .cem3-dommus-var")) this.pintarVarsDommus();
+    if (on) this.carregarTemplatesDommus();
+    this.pintarPendencias();
+  },
+
+  async carregarTemplatesDommus() {
+    const sel = document.getElementById("cem-dommus-tpl");
+    if (!sel) return;
+    if (!this.dommusEd.templates) {
+      try {
+        this.dommusEd.templates = (await this.chamarDommus({ acao: "templates" })).templates || [];
+      } catch (e) {
+        sel.innerHTML = `<option value="${this.esc(this.dommusEd.templateId || "")}">${this.esc(this.dommusEd.templateNome || "Não consegui ler os templates")}</option>`;
+        const er = document.getElementById("cem-dommus-erro");
+        if (er) { er.hidden = false; er.textContent = "Dommus: " + ((e && e.message) || e); }
+        return;
+      }
+    }
+    const lista = this.dommusEd.templates;
+    sel.innerHTML = `<option value="">Escolha o template</option>` + lista.map((t) => `<option value="${this.esc(t.id)}"${String(t.id) === String(this.dommusEd.templateId) ? " selected" : ""}>${this.esc(t.nome)}</option>`).join("");
+  },
+
+  escolherTemplateDommus(id) {
+    this.dommusEd.templateId = String(id || "");
+    const t = (this.dommusEd.templates || []).find((x) => String(x.id) === this.dommusEd.templateId);
+    this.dommusEd.templateNome = t ? t.nome : "";
+    this.pintarPendencias();
+  },
+
+  // As variáveis do template do Conecta ([nome], [empreendimento]...) não vêm na API: o usuário escreve o nome de cada uma.
+  pintarVarsDommus() {
+    const box = document.getElementById("cem-dommus-vars");
+    if (!box) return;
+    const linhas = Object.entries(this.dommusEd.vars);
+    const linha = ([tag, v], i) => `<div class="cem3-inline cem3-dommus-var" data-i="${i}">
+        [<input class="cem-campo" data-dommus-tag value="${this.esc(tag)}" placeholder="variável" style="width:130px">] ←
+        <select class="cem-campo" data-dommus-val><option value="">(vazio)</option>${this.CAMPOS_WHATS.map(([k, rot]) => `<option value="${k}"${v === k ? " selected" : ""}>${this.esc(rot)}</option>`).join("")}</select>
+        <button type="button" class="tvig-ico" title="Remover" onclick="this.parentNode.remove()"><i data-lucide="x" style="width:14px;height:14px;"></i></button></div>`;
+    box.innerHTML = `<p class="cem2-nota">Variáveis do template (como estão entre colchetes no Conecta) e o dado do Integra que vai em cada uma:</p>`
+      + linhas.map(linha).join("")
+      + `<button type="button" class="btn btn-outline" style="height:28px;font-size:0.74rem;" onclick="CentralEmailApp.dommusEd.vars=CentralEmailApp.varsDommusDaTela();CentralEmailApp.dommusEd.vars['']='';CentralEmailApp.pintarVarsDommus()">+ variável</button>`;
+    if (window.lucide) window.lucide.createIcons({ root: box });
+  },
+
+  varsDommusDaTela() {
+    const out = {};
+    document.querySelectorAll("#cem-dommus-vars .cem3-dommus-var").forEach((d) => {
+      const tag = String((d.querySelector("[data-dommus-tag]") || {}).value || "").replace(/[\[\]\s]/g, "");
+      const val = String((d.querySelector("[data-dommus-val]") || {}).value || "");
+      if (tag) out[tag] = val;
+    });
+    return out;
+  },
+
+  async testarDommus() {
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    let j;
+    try { j = await this.chamarDommus({ acao: "testar" }); } catch (e) { return avisar("Dommus: " + ((e && e.message) || e)); }
+    const l = ["Login no Conecta (cliente " + j.slug + "): " + (j.login || "—")];
+    if (j.login === "OK") {
+      l.push("Situações: " + (j.situacoes || []).map((x) => x.id + " " + x.nome).join(", "));
+      l.push("Tipos de atendimento: " + (j.tipos || []).map((x) => x.id + " " + x.nome).join(", "));
+      l.push("Atendimentos nos últimos 7 dias: " + (j.atendimentosSemana || 0));
+      if ((j.contatosOrigem || []).length) l.push("Números da empresa (como o Conecta grava): " + j.contatosOrigem.map((c) => c.numero + " (" + c.atendimentos + ")").join(", "));
+      l.push("Templates aprovados: " + ((j.templates || []).length ? j.templates.map((t) => t.nome).join(", ") : "nenhum lido (falta um atendimento do número)"));
+      const c = j.config || {};
+      l.push("", "Configuração: número " + (c.contatoOrigem || "não informado") + " · tipo " + (c.tipoAtendimento || "—") + " · situação " + (c.situacao || "—"));
+    }
+    if (j.erro) l.push("", j.erro);
+    this._dommusTeste = j;
+    avisar(l.join("\n"));
+  },
+
+  async configurarDommus() {
+    let atual = {};
+    try { atual = (await this.chamarDommus({ acao: "config" })).config || {}; } catch (e) {}
+    const t = this._dommusTeste || {};
+    const opc = (lista, sel) => `<option value="">—</option>` + (lista || []).map((x) => `<option value="${this.esc(x.id)}"${String(x.id) === String(sel) ? " selected" : ""}>${this.esc(x.id + " · " + x.nome)}</option>`).join("");
+    const campoLista = (id, lista, sel) => (lista && lista.length) ? `<select id="${id}" class="cem-campo">${opc(lista, sel)}</select>` : `<input id="${id}" class="cem-campo" type="number" value="${this.esc(sel || "")}" placeholder="id (rode o Testar conexão para ver a lista)">`;
+    const html = `<div class="cem2-grade" style="gap:10px;">
+      <label class="cem2-span">Número da empresa no Conecta (como aparece no Testar conexão)<input id="dm-origem" class="cem-campo" value="${this.esc(atual.contatoOrigem || "")}" placeholder="ex.: 4020-2109 com DDD/código, como o Conecta grava"></label>
+      <label>Tipo de atendimento${campoLista("dm-tipo", t.tipos, atual.tipoAtendimento)}</label>
+      <label>Situação inicial${campoLista("dm-sit", t.situacoes, atual.situacao)}</label>
+      <label class="cem2-span">De-para de atendentes (um por linha: e-mail do Integra = e-mail ou id no Conecta)<textarea id="dm-depara" class="cem-campo" rows="3">${this.esc(Object.entries(atual.deParaAtendentes || {}).map(([k, v]) => k + " = " + v).join("\n"))}</textarea></label>
+      <label class="cem-radio cem2-span"><input type="checkbox" id="dm-anotar"${atual.anotarNoConecta ? " checked" : ""}> Anotar no atendimento do Conecta o título de cada envio do Integra</label>
+    </div>`;
+    const ov = document.createElement("div");
+    ov.className = "cxr-overlay";
+    ov.innerHTML = `<div class="cxr-modal"><div class="cxr-head"><b>Configurar Dommus Conecta</b></div><div class="cxr-mcorpo">${html}</div>
+      <div class="cxr-acoes" style="justify-content:flex-end"><button type="button" class="btn btn-secondary btn-sm" data-x>Cancelar</button><button type="button" class="btn btn-primary btn-sm" data-ok>Salvar</button></div></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector("[data-x]").onclick = () => ov.remove();
+    ov.querySelector("[data-ok]").onclick = async () => {
+      const deParaAtendentes = {};
+      String(ov.querySelector("#dm-depara").value || "").split(/\n+/).forEach((l) => {
+        const [k, v] = l.split("=").map((x) => String(x || "").trim());
+        if (k && v) deParaAtendentes[k.toLowerCase()] = v;
+      });
+      try {
+        await this.chamarDommus({ acao: "gravarConfig", config: {
+          contatoOrigem: ov.querySelector("#dm-origem").value, tipoAtendimento: ov.querySelector("#dm-tipo").value,
+          situacao: ov.querySelector("#dm-sit").value, deParaAtendentes, anotarNoConecta: ov.querySelector("#dm-anotar").checked
+        } });
+        ov.remove();
+        this.aviso("Configuração do Dommus salva.");
+      } catch (e) { alert("Não salvei: " + ((e && e.message) || e)); }
+    };
   },
 
   trocarWesend() {
@@ -1960,7 +2088,7 @@ const CentralEmailApp = {
     const dest = (rot, valor) => `<div class="cem-dest"><span>${rot}</span><b title="${this.esc(valor)}">${this.esc(valor)}</b></div>`;
     const linhas = this.state.templates.map((t) => `<tr class="${t.status === "aprovado" && !t.ativo ? "cem-desligada" : ""}">
       <td title="${this.esc(t.nome)}" class="cem-quebra"><strong class="cem-nome">${this.esc(t.nome)}</strong>${t.criadoPorNome ? `<small class="cem-cc cem-criado">Criado por ${this.esc(t.criadoPorNome)}</small>` : ""}</td>
-      <td class="cem-quebra">${this.quandoHtml(t)}${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}${t.wesend ? `<span class="cem-chip-wesend" title="Sai pela WeSend com carimbo do tempo">WeSend</span>` : ""}${t.anexarNex ? `<span class="cem-chip-wesend nex" title="Leva a notificação extrajudicial em PDF">NEX anexa</span>` : ""}${t.wesendWhats ? `<span class="cem-chip-wesend nex" title="NEX também por WhatsApp (WeSend): ${this.esc(t.wesendWhatsTemplateNome || "")}">WhatsApp</span>` : ""}${this.temBoleto(t) ? `<span class="cem-chip-wesend" title="${t.gerarBoleto ? "Gera o boleto da parcela mais antiga em " + this.boletoDiasDe(t) + " dia(s) útil(eis)" : "Anexa o boleto válido"}">Boleto</span>` : ""}</td>
+      <td class="cem-quebra">${this.quandoHtml(t)}${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}${t.wesend ? `<span class="cem-chip-wesend" title="Sai pela WeSend com carimbo do tempo">WeSend</span>` : ""}${t.anexarNex ? `<span class="cem-chip-wesend nex" title="Leva a notificação extrajudicial em PDF">NEX anexa</span>` : ""}${t.wesendWhats ? `<span class="cem-chip-wesend nex" title="NEX também por WhatsApp (WeSend): ${this.esc(t.wesendWhatsTemplateNome || "")}">WhatsApp</span>` : ""}${t.dommus ? `<span class="cem-chip-wesend nex" title="WhatsApp oficial (Conecta Dommus): ${this.esc(t.dommusTemplateNome || "")}">WhatsApp Dommus</span>` : ""}${this.temBoleto(t) ? `<span class="cem-chip-wesend" title="${t.gerarBoleto ? "Gera o boleto da parcela mais antiga em " + this.boletoDiasDe(t) + " dia(s) útil(eis)" : "Anexa o boleto válido"}">Boleto</span>` : ""}</td>
       <td class="cem-para">${dest("Para", t.destino === "fixo" ? (t.para || "—") : "E-mails do contrato")}${t.cc ? dest("Cópia", t.cc) : ""}${dest("De", this.rotuloCaixa(t.remetente))}</td>
       <td class="is-center cem-regua">${aprovacao(t)}</td>
       <td class="is-center cem-regua">${regua(t)}</td>
@@ -2079,6 +2207,10 @@ const CentralEmailApp = {
     this.whatsEd = {
       templates: null, templateId: String((atual && atual.wesendWhatsTemplate) || ""), templateNome: String((atual && atual.wesendWhatsTemplateNome) || ""),
       vars: Object.assign({}, (atual && atual.wesendWhatsVars) || {})
+    };
+    this.dommusEd = {
+      templates: null, templateId: String((atual && atual.dommusTemplate) || ""), templateNome: String((atual && atual.dommusTemplateNome) || ""),
+      vars: Object.assign({}, (atual && atual.dommusVars && Object.keys(atual.dommusVars).length) ? atual.dommusVars : { nome: "primeiro_nome", empreendimento: "empreendimento", unidade: "unidade" })
     };
     const grupos = [];
     this.VARIAVEIS.forEach((v) => {
@@ -2203,6 +2335,21 @@ const CentralEmailApp = {
                 <span class="cem2-nota" id="cem-wesend-status"></span>
                 ${this.souAdmin() ? `<button type="button" class="btn btn-outline" style="height:30px;align-self:flex-start;font-size:0.76rem;" onclick="CentralEmailApp.conferirWesend(true)"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão WeSend</button>` : ""}
               </div>
+              <div class="cem3-whats cem3-dommus">
+                <label class="cem-radio" title="WhatsApp oficial da empresa (Meta) pelo Conecta Dommus, número 4020-2109. Vale para qualquer público. O envio fica registrado em Ocorrências e Promessas e a resposta do cliente vira ocorrência Receptivo.">
+                  <input type="checkbox" id="cem-dommus"${atual && atual.dommus ? " checked" : ""} onchange="CentralEmailApp.trocarDommus()"> Enviar também pelo WhatsApp oficial (Conecta Dommus)
+                </label>
+                <div id="cem-dommus-cfg"${atual && atual.dommus ? "" : " hidden"}>
+                  <label class="cem2-span">Template aprovado no Conecta<select id="cem-dommus-tpl" class="cem-campo" onchange="CentralEmailApp.escolherTemplateDommus(this.value)"><option value="">Carregando…</option></select></label>
+                  <p id="cem-dommus-erro" class="cem2-nota" style="color:#b91c1c;" hidden></p>
+                  <div id="cem-dommus-vars"></div>
+                  <label class="cem-radio" title="A Meta só deixa a empresa mandar arquivo fora de um template quando o cliente escreveu nas últimas 24h. Se for recusado, o arquivo fica pendente e vai sozinho quando o cliente responder.">
+                    <input type="checkbox" id="cem-dommus-anexo"${atual && atual.dommusAnexo ? " checked" : ""}> Mandar o anexo do e-mail (NEX, boleto ou extrato) logo depois do template
+                  </label>
+                  <p class="cem2-nota">Celular: o primeiro celular válido do cadastro. O atendimento abre no Conecta em nome do operador da carteira (se ele não existir lá, o Conecta distribui).</p>
+                </div>
+                ${this.souAdmin() ? `<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.testarDommus()"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão Dommus</button><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.configurarDommus()"><i data-lucide="settings" style="width:14px;height:14px;"></i> Configurar Dommus</button></div>` : ""}
+              </div>
             </section>
           </div>
           <div class="cem-escrever cem-texto">
@@ -2275,6 +2422,7 @@ const CentralEmailApp = {
     this.pintarResumoPublico();
     this.trocarGatilho();
     this.trocarWhats();
+    this.trocarDommus();
     this.abaEditor("ident");
     const chave = document.getElementById("cem-ativo");
     if (chave) chave.addEventListener("change", () => {
@@ -3012,6 +3160,16 @@ const CentralEmailApp = {
       wesendWhatsVars: Object.assign({}, (this.whatsEd && this.whatsEd.vars) || {})
     };
     if (!item.wesendWhats) { item.wesendWhatsTemplate = ""; item.wesendWhatsTemplateNome = ""; item.wesendWhatsVars = {}; }
+    item.dommus = !!(document.getElementById("cem-dommus") || {}).checked;
+    item.dommusTemplate = item.dommus ? String((this.dommusEd && this.dommusEd.templateId) || "") : "";
+    item.dommusTemplateNome = item.dommus ? String((this.dommusEd && this.dommusEd.templateNome) || "") : "";
+    item.dommusVars = item.dommus ? this.varsDommusDaTela() : {};
+    item.dommusAnexo = item.dommus && !!(document.getElementById("cem-dommus-anexo") || {}).checked;
+    if (item.dommus && !item.dommusTemplate) {
+      this.abaEditor("canal");
+      this.aviso("Escolha o template do WhatsApp Dommus (aba Anexos e canal).");
+      return;
+    }
     if (item.wesendWhats && !item.wesendWhatsTemplate) {
       this.abaEditor("canal");
       this.aviso("Escolha o template de WhatsApp aprovado na WeSend (aba Anexos e canal).");

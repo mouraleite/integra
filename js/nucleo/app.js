@@ -35945,6 +35945,9 @@ window.fireConfetti = function() {
         <div style="color:var(--color-text-muted); font-size: 0.75rem;">
           Título: ${item.saleId} | Unidade: ${unidadeLinha}
         </div>
+        <button type="button" class="dmw-btn-agenda" title="Enviar template do WhatsApp oficial (Conecta Dommus) e registrar a ocorrência"
+          data-dm-cid="${item.customerId}" data-dm-titulo="${item.saleId}" data-dm-nome="${String(nomeLinha == null ? "" : nomeLinha).replace(/[&<>"']/g, (ch) => "&#" + ch.charCodeAt(0) + ";")}" data-dm-unidade="${String(unidadeLinha == null ? "" : unidadeLinha).replace(/[&<>"']/g, (ch) => "&#" + ch.charCodeAt(0) + ";")}"
+          onclick="window.DommusWhats && window.DommusWhats.abrirDe(this)"><i data-lucide="message-circle" style="width:13px;height:13px;"></i> WhatsApp</button>
       </td>
       <td style="font-size: 0.8rem; vertical-align: middle; padding-top: 8px; padding-bottom: 8px;">
         ${filaBadge}

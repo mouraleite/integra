@@ -13247,3 +13247,14 @@ div.cem-previa { white-space: normal; }
 .cxr-modal{background:var(--color-surface,#fff);border-radius:12px;padding:16px;width:min(640px,100%);max-height:88vh;overflow:auto;}
 .cxr-mcorpo{margin-top:10px;}
 .cxr-texto{white-space:pre-wrap;font-family:inherit;font-size:0.82rem;background:var(--color-bg,#f8fafc);border-radius:8px;padding:10px;max-height:55vh;overflow:auto;}
+
+/* WhatsApp oficial (Conecta Dommus): botão da Agenda e modal de envio */
+.dmw-btn-agenda{margin-top:4px;display:inline-flex;align-items:center;gap:4px;border:1px solid #16a34a;color:#15803d;background:#f0fdf4;border-radius:999px;padding:1px 8px;font-size:0.68rem;font-weight:700;cursor:pointer;}
+.dmw-btn-agenda:hover{background:#dcfce7;}
+.dmw-corpo{display:flex;flex-direction:column;gap:8px;}
+.dmw-rot{display:flex;flex-direction:column;gap:4px;font-size:0.74rem;font-weight:700;color:#64748b;}
+.dmw-var{display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:0.8rem;}
+.cem3-dommus{margin-top:12px;padding-top:10px;border-top:1px dashed #e2e8f0;}
+.cem3-dommus-var{display:flex!important;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:nowrap;}
+.cem3-dommus-var select{flex:1;min-width:0;}
+#cem-dommus-cfg>label.cem2-span{display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:700;color:#334155;}

@@ -17,6 +17,9 @@ const rotas = {
   // Caixa recebimentos@: respostas de clientes na home do operador (login) e rotina de leitura (cron, CRON_SECRET).
   "caixa-recebimentos": require("./_lib/caixa-recebimentos"),
   "caixa-recebimentos-rotina": require("./_lib/caixa-recebimentos"),
+  // Dommus Conecta (WhatsApp oficial): envio pela Central e pela Agenda (login) e rotina das respostas (cron).
+  "dommus": require("./_lib/dommus"),
+  "dommus-rotina": require("./_lib/dommus"),
   // Imagem de rastreio de abertura: pública (leitor de e-mail do cliente), protegida pela assinatura do id.
   "email-aberto": require("./_lib/email-aberto"),
   "sienge-builder-proxy": require("./_lib/sienge-builder-proxy"),
@@ -62,7 +65,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 // proxy-download fica fora: o boleto/extrato abre numa aba nova, que não leva o login. Ele só aceita
 // links do próprio Sienge (que já trazem a chave do relatório), então não serve de passagem para outros sites.
 const ROTAS_COM_LOGIN = new Set([
-  "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "remessa-avulsa-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
+  "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
   "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "tag-aprovada-email", "reneg-liberacao-email"
 ]);

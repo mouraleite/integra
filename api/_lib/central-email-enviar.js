@@ -764,6 +764,27 @@ module.exports = async function handler(req, res) {
         console.warn("[central-email-enviar] ocorrência " + JSON.stringify({ titulo, erro: ocorrencia }));
       }
       r.retorno = retorno;
+      // WhatsApp oficial pelo Conecta Dommus (template aprovado na Meta), para qualquer público. Grava a própria ocorrência.
+      let dommusRes = null;
+      if (t.dommus && t.dommusTemplate) {
+        try {
+          const dommusApi = require("./dommus");
+          const tags = {};
+          Object.entries(t.dommusVars && typeof t.dommusVars === "object" ? t.dommusVars : {}).forEach(([tag, varIntegra]) => {
+            if (tag && varIntegra) tags[tag] = String(v[varIntegra] == null ? "" : v[varIntegra]);
+          });
+          const anexoD = t.dommusAnexo ? (nexB64 ? { base64: nexB64, nome: nomeNex } : (anexos[0] ? { base64: anexos[0].contentBytes, nome: anexos[0].name } : null)) : null;
+          const operador = String((it && it.operador) || "");
+          dommusRes = await dommusApi.enviarParaCliente({
+            customerId, titulo, templateId: t.dommusTemplate, templateNome: String(t.dommusTemplateNome || ""), tags, anexo: anexoD,
+            origem: "central", autor: "Conecta Dommus (automático)", atendenteEmail: await dommusApi.emailDoOperador(operador).catch(() => ""),
+            operadorRetorno: operador, envioId: id
+          });
+        } catch (eD) {
+          dommusRes = { ok: false, erro: String((eD && eD.message) || eD).slice(0, 240) };
+        }
+        r.dommus = dommusRes.ok ? "enviado" : "erro";
+      }
       await gravarEnvio(id, {
         dia, templateId, customerId, titulo, status: "enviado", em: new Date().toISOString(),
         de: de || "padrao", caixa, para: para.join(", "), cc: cc.join(", "), extrato: anexos.length > 0,
@@ -773,6 +794,7 @@ module.exports = async function handler(req, res) {
         publico: situacao, frequencia: frequenciaDe(t), forcado, semBatimento: situacao !== "inadimplentes" && semBatimento && !_bat,
         disparadoPor: forcado ? String(req.integraEmail || "").slice(0, 120) : "",
         whats: whats ? Object.assign({}, whats) : null,
+        dommus: dommusRes ? { ok: !!dommusRes.ok, atendimentoId: dommusRes.atendimentoId || null, mensagemId: dommusRes.mensagemId || null, anexo: dommusRes.anexo ? dommusRes.anexo.status : null, erro: dommusRes.erro || "" } : null,
         boleto: boleto ? { linha: boleto.linha, vencimento: boleto.vencimento, gerado: !!boleto.gerado, installmentId: String(boleto.installmentId || "") } : null
       });
       if (Number(t.tag) === TAG_REENVIAR_JURIDICO) {
