@@ -99,13 +99,45 @@ window.DommusWhats = {
       });
     };
     pintarVars();
-    try {
-      if (!this.templates) this.templates = (await this.chamar({ acao: "templates" })).templates || [];
-      sel.innerHTML = `<option value="">Escolha o template</option>` + this.templates.map((t) => `<option value="${this.esc(t.id)}">${this.esc(t.nome)}</option>`).join("");
-    } catch (e) {
-      sel.innerHTML = `<option value="">—</option>`;
-      msg.textContent = "Não consegui ler os templates: " + ((e && e.message) || e);
-    }
+    const carregar = async () => {
+      try {
+        if (!this.templates) this.templates = (await this.chamar({ acao: "templates" })).templates || [];
+        sel.innerHTML = `<option value="">Escolha o template</option>` + this.templates.map((t) => `<option value="${this.esc(t.id)}">${this.esc(t.nome)}</option>`).join("");
+        msg.textContent = "";
+        const box = ov.querySelector("#dmw-ref");
+        if (box) box.remove();
+      } catch (e) {
+        sel.innerHTML = `<option value="">—</option>`;
+        const texto = (e && e.message) || String(e);
+        msg.textContent = "Não consegui ler os templates: " + texto;
+        // Sem permissão para listar atendimentos: o administrador informa aqui um atendimento do Conecta.
+        const admin = typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin();
+        if (admin && /listar atendimentos/i.test(texto) && !ov.querySelector("#dmw-ref")) {
+          const box = document.createElement("div");
+          box.id = "dmw-ref";
+          box.style.cssText = "background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin-top:6px";
+          box.innerHTML = `<div class="cxr-sub" style="margin-bottom:6px">No Conecta, abra qualquer atendimento de WhatsApp do número da empresa e copie o número dele. Basta fazer uma vez.</div>
+            <div style="display:flex;gap:6px"><input class="cem-campo" inputmode="numeric" placeholder="Número do atendimento no Conecta" style="flex:1">
+            <button type="button" class="btn btn-primary btn-sm">Salvar e carregar templates</button></div>`;
+          msg.after(box);
+          box.querySelector("button").addEventListener("click", async (ev) => {
+            const btnRef = ev.currentTarget;
+            const num = String(box.querySelector("input").value || "").replace(/\D/g, "");
+            if (!num) { box.querySelector("input").focus(); return; }
+            btnRef.disabled = true;
+            try {
+              await this.chamar({ acao: "gravarConfig", config: { atendimentoRef: num } });
+              msg.textContent = "Carregando os templates…";
+              await carregar();
+            } catch (x) {
+              msg.textContent = "Não salvei: " + ((x && x.message) || x);
+            }
+            btnRef.disabled = false;
+          });
+        }
+      }
+    };
+    await carregar();
     ov.querySelector("#dmw-ok").addEventListener("click", async (ev) => {
       const btn = ev.currentTarget;
       msg.textContent = "";
