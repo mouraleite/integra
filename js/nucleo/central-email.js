@@ -18,6 +18,7 @@ const CentralEmailApp = {
     { token: "{{ultimo_pagamento}}", label: "Data do último pagamento", grupo: "Parcelas" },
     { token: "{{quadro_parcelas}}", label: "Quadro de parcelas vencidas", grupo: "Parcelas" },
     { token: "{{extrato}}", label: "Extrato em anexo (PDF)", grupo: "Anexo" },
+    { token: "{{boleto}}", label: "Boleto em anexo (vencimento e linha)", grupo: "Anexo" },
     { token: "{{botao_whatsapp}}", label: "Botão Fale com a Moura Leite", grupo: "Fale com a Moura Leite" },
     { token: "{{qr_code}}", label: "QR Code da Central (WhatsApp)", grupo: "Fale com a Moura Leite" }
   ],
@@ -39,7 +40,8 @@ const CentralEmailApp = {
     ordinal_proxima: "2ª",
     vencimento_proxima: "10/11",
     ultimo_pagamento: "03/11/2026",
-    titulo: "16752"
+    titulo: "16752",
+    boleto: "Segue em anexo o boleto com vencimento em 10/12/2026. Linha digitável: 34191.09008 01234.567890 12345.678901 1 12340000035687"
   },
 
   /** Data do último pagamento do título, pela mesma conta da coluna "Últ. Pagto" da Fila (dias desde o pagamento,
@@ -184,7 +186,8 @@ const CentralEmailApp = {
       (t && t.destino) || "contrato", (t && t.para) || "", (t && t.cc) || "", (t && t.remetente) || "", (t && t.layout) || "", JSON.stringify((t && t.layoutTextos) || {}), Number(t && t.diasPagamento) || 0,
       !!(t && t.wesend), !!(t && t.wesend && t.anexarNex),
       // Público, gatilho e frequência também pedem nova aprovação quando mudam.
-      JSON.stringify(this.publicoDe(t)), this.gatilhoDe(t), this.frequenciaDe(t), this.intervaloDe(t)].join("\u0001");
+      JSON.stringify(this.publicoDe(t)), this.gatilhoDe(t), this.frequenciaDe(t), this.intervaloDe(t),
+      !!(t && t.anexarBoletoValido), !!(t && t.gerarBoleto), this.boletoDiasDe(t)].join("\u0001");
   },
 
   // Lista de e-mails válidos, sem repetição, a partir de texto separado por vírgula, ponto e vírgula ou espaço.
@@ -294,7 +297,9 @@ const CentralEmailApp = {
       ordinal_proxima: this.ordinal(qtd + 1),
       vencimento_proxima: "—",
       ultimo_pagamento: this.ultimoPagamentoDe(client),
-      titulo: String((client && client.saleId) || "").trim() || "—"
+      titulo: String((client && client.saleId) || "").trim() || "—",
+      // O boleto (válido ou gerado) só existe no envio: na prévia aparece o aviso.
+      boleto: "Segue em anexo o boleto (anexado no envio, com vencimento e linha digitável)."
     };
   },
 
@@ -505,6 +510,10 @@ const CentralEmailApp = {
         anexarNex: !!(t && t.wesend && t.anexarNex) && this.publicoDe(t).situacao === "inadimplentes",
         // Público (empresa, empreendimento, cidade, situação e tags fora), gatilho e frequência: no "extra".
         publico: this.publicoDe(t),
+        // Boleto (só inadimplentes): 2ª via ainda válida e/ou gerar o da parcela mais antiga em N dias úteis.
+        anexarBoletoValido: !!(t && t.anexarBoletoValido) && this.publicoDe(t).situacao === "inadimplentes",
+        gerarBoleto: !!(t && t.gerarBoleto) && this.publicoDe(t).situacao === "inadimplentes",
+        boletoDiasUteis: this.boletoDiasDe(t),
         gatilho: this.gatilhoDe(t),
         frequencia: this.frequenciaDe(t),
         intervaloDias: this.intervaloDe(t)
@@ -534,6 +543,15 @@ const CentralEmailApp = {
       cidades: lista(p.cidades).map((c) => c.toUpperCase()),
       tagsExcluidas: situacao === "inadimplentes" ? lista(p.tagsExcluidas) : []
     };
+  },
+
+  boletoDiasDe(t) {
+    const n = Math.round(Number(t && t.boletoDiasUteis));
+    return Number.isFinite(n) && n >= 1 ? Math.min(7, n) : 3;
+  },
+
+  temBoleto(t) {
+    return !!(t && (t.anexarBoletoValido || t.gerarBoleto));
   },
 
   soManual(t) {
@@ -657,7 +675,8 @@ const CentralEmailApp = {
       unidade: String((c && c.unitName) || "").trim() || "—",
       empreendimento: String((c && c.enterpriseName) || "").trim() || "—",
       cidade: this.titulo(this.cidadeDoCc(c && c.enterpriseId)) || "—",
-      titulo: String((c && c.titulo) || "").trim() || "—"
+      titulo: String((c && c.titulo) || "").trim() || "—",
+      boleto: ""
     };
   },
 
@@ -693,7 +712,8 @@ const CentralEmailApp = {
       || (this.frequenciaForm() === "recorrente" && !(Number(val("cem-intervalo")) >= 1));
     const dest = document.querySelector('input[name="cem-destino"]:checked');
     p.dest = !!(dest && dest.value === "fixo" && !this.listaEmails(val("cem-para")).length);
-    p.canal = false;
+    const bd = Number(val("cem-bol-dias"));
+    p.canal = sit === "inadimplentes" && !!(document.getElementById("cem-bol-gerar") || {}).checked && !(bd >= 1 && bd <= 7);
     return p;
   },
 
@@ -831,7 +851,7 @@ const CentralEmailApp = {
     mostra("cem-canal-inad", inad);
     mostra("cem-canal-estoque", !inad);
     if (!inad) {
-      ["cem-wesend", "cem-nex"].forEach((id) => { const el = document.getElementById(id); if (el) el.checked = false; });
+      ["cem-wesend", "cem-nex", "cem-bol-valido", "cem-bol-gerar"].forEach((id) => { const el = document.getElementById(id); if (el) el.checked = false; });
       const w = document.getElementById("cem-nex-wrap");
       if (w) w.hidden = true;
     }
@@ -859,6 +879,13 @@ const CentralEmailApp = {
       ? "Disparo manual: o administrador clica em \"Disparar agora\" na lista de templates. A régua do dia não envia este template."
       : "Pela régua: entra na fila do dia quando o título completa os dias de atraso.";
     this.pintarPendencias();
+  },
+
+  trocarBoleto() {
+    const w = document.getElementById("cem-bol-dias-wrap");
+    if (w) w.hidden = !(document.getElementById("cem-bol-gerar") || {}).checked;
+    this.pintarPendencias();
+    this.atualizarPreview();
   },
 
   trocarFrequencia() {
@@ -997,7 +1024,7 @@ const CentralEmailApp = {
       const [t, c] = pares[i];
       const ctx = this.contextoCliente(c);
       delete ctx.titulo;
-      const it = { templateId: t.id, customerId: String(c.customerId), titulo: String(c.saleId), ctx, parcelas: this.parcelasDe(c), operador: String(c.assignedOperator || "") };
+      const it = { templateId: t.id, customerId: String(c.customerId), titulo: String(c.saleId), ctx, parcelas: this.parcelasDe(c), operador: String(c.assignedOperator || ""), costCenterId: String(c.costCenterId || "") };
       if (t.wesend && t.anexarNex) {
         if (aoGerar) aoGerar(i, pares.length);
         const nex = await this.prepararNex(c);
@@ -1611,7 +1638,7 @@ const CentralEmailApp = {
     const dest = (rot, valor) => `<div class="cem-dest"><span>${rot}</span><b title="${this.esc(valor)}">${this.esc(valor)}</b></div>`;
     const linhas = this.state.templates.map((t) => `<tr class="${t.status === "aprovado" && !t.ativo ? "cem-desligada" : ""}">
       <td title="${this.esc(t.nome)}" class="cem-quebra"><strong class="cem-nome">${this.esc(t.nome)}</strong>${t.criadoPorNome ? `<small class="cem-cc cem-criado">Criado por ${this.esc(t.criadoPorNome)}</small>` : ""}</td>
-      <td class="cem-quebra">${this.quandoHtml(t)}${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}${t.wesend ? `<span class="cem-chip-wesend" title="Sai pela WeSend com carimbo do tempo">WeSend</span>` : ""}${t.anexarNex ? `<span class="cem-chip-wesend nex" title="Leva a notificação extrajudicial em PDF">NEX anexa</span>` : ""}</td>
+      <td class="cem-quebra">${this.quandoHtml(t)}${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}${t.wesend ? `<span class="cem-chip-wesend" title="Sai pela WeSend com carimbo do tempo">WeSend</span>` : ""}${t.anexarNex ? `<span class="cem-chip-wesend nex" title="Leva a notificação extrajudicial em PDF">NEX anexa</span>` : ""}${this.temBoleto(t) ? `<span class="cem-chip-wesend" title="${t.gerarBoleto ? "Gera o boleto da parcela mais antiga em " + this.boletoDiasDe(t) + " dia(s) útil(eis)" : "Anexa o boleto válido"}">Boleto</span>` : ""}</td>
       <td class="cem-para">${dest("Para", t.destino === "fixo" ? (t.para || "—") : "E-mails do contrato")}${t.cc ? dest("Cópia", t.cc) : ""}${dest("De", this.rotuloCaixa(t.remetente))}</td>
       <td class="is-center cem-regua">${aprovacao(t)}</td>
       <td class="is-center cem-regua">${regua(t)}</td>
@@ -1826,6 +1853,16 @@ const CentralEmailApp = {
                 <label class="cem-radio" id="cem-nex-wrap"${atual && atual.wesend ? "" : " hidden"} title="Gera a notificação extrajudicial do cliente (a mesma da Central de Notificações) e anexa em PDF. A NEX entra no histórico do cliente.">
                   <input type="checkbox" id="cem-nex"${atual && atual.anexarNex ? " checked" : ""} onchange="CentralEmailApp.atualizarPreview()"> Anexar a notificação extrajudicial (NEX) em PDF
                 </label>
+                <div class="cem3-boleto">
+                  <label class="cem-radio" title="Procura, nas parcelas vencidas, um boleto já emitido que ainda está dentro dos 28 dias depois do vencimento dele, e anexa a 2ª via.">
+                    <input type="checkbox" id="cem-bol-valido"${atual && atual.anexarBoletoValido ? " checked" : ""} onchange="CentralEmailApp.trocarBoleto()"> Anexar o boleto já gerado que ainda está válido (28 dias)
+                  </label>
+                  <label class="cem-radio" title="Sem boleto válido, gera no Sienge o boleto da parcela vencida mais antiga (igual ao Reprocessar da ficha) e anexa.">
+                    <input type="checkbox" id="cem-bol-gerar"${atual && atual.gerarBoleto ? " checked" : ""} onchange="CentralEmailApp.trocarBoleto()"> Gerar boleto da parcela vencida mais antiga para quem não tem
+                  </label>
+                  <label id="cem-bol-dias-wrap" class="cem3-inline"${atual && atual.gerarBoleto ? "" : " hidden"}>Vencimento do boleto gerado em <input id="cem-bol-dias" class="cem-campo" type="number" min="1" max="7" step="1" value="${atual ? this.boletoDiasDe(atual) : 3}"> dia(s) útil(eis) (máximo 7)</label>
+                  <p class="cem2-nota">Use <code>{{boleto}}</code> no texto para mostrar o vencimento e a linha digitável.</p>
+                </div>
                 <span class="cem2-nota" id="cem-wesend-status"></span>
                 ${this.souAdmin() ? `<button type="button" class="btn btn-outline" style="height:30px;align-self:flex-start;font-size:0.76rem;" onclick="CentralEmailApp.conferirWesend(true)"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão WeSend</button>` : ""}
               </div>
@@ -2507,7 +2544,8 @@ const CentralEmailApp = {
     const modelo = this.pintarFormato();
     const textoHtml = this.htmlEmail(corpo && corpo.value, dp.ctx, dp.parcelas);
     const comNex = !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked;
-    const rodapeAnexo = (anexo ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(dp.ctx.titulo)}.pdf (anexado no envio)</span>` : "")
+    const comBoleto = !!(document.getElementById("cem-bol-valido") || {}).checked || !!(document.getElementById("cem-bol-gerar") || {}).checked;
+    const rodapeAnexo = (comBoleto && this.situacaoForm() === "inadimplentes" ? `<br><br><span style="color:#1d4ed8;font-weight:700;">📎 Boleto ${this.esc(dp.ctx.titulo)}.pdf (${(document.getElementById("cem-bol-valido") || {}).checked ? "2ª via válida" : ""}${(document.getElementById("cem-bol-valido") || {}).checked && (document.getElementById("cem-bol-gerar") || {}).checked ? " ou " : ""}${(document.getElementById("cem-bol-gerar") || {}).checked ? "gerado no envio" : ""})</span>` : "") + (anexo ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(dp.ctx.titulo)}.pdf (anexado no envio)</span>` : "")
       + (comNex ? `<br>${anexo ? "" : "<br>"}<span style="color:#c2410c;font-weight:700;">📎 Notificação extrajudicial ${this.esc(dp.ctx.titulo)}.pdf (gerada e anexada no envio pela WeSend)</span>`
         + (dp.cliente ? ` <button type="button" class="btn btn-outline" style="height:28px;padding:0 10px;font-size:0.74rem;" onclick="CentralEmailApp.verNexPrevia()">Ver NEX</button>` : "") : "");
     if (!modelo) {
@@ -2624,8 +2662,16 @@ const CentralEmailApp = {
       publico,
       gatilho,
       frequencia,
-      intervaloDias: frequencia === "recorrente" ? Math.min(365, intervaloN) : 1
+      intervaloDias: frequencia === "recorrente" ? Math.min(365, intervaloN) : 1,
+      anexarBoletoValido: inad && !!(document.getElementById("cem-bol-valido") || {}).checked,
+      gerarBoleto: inad && !!(document.getElementById("cem-bol-gerar") || {}).checked,
+      boletoDiasUteis: Math.round(Number((document.getElementById("cem-bol-dias") || {}).value)) || 3
     };
+    if (item.gerarBoleto && !(item.boletoDiasUteis >= 1 && item.boletoDiasUteis <= 7)) {
+      this.abaEditor("canal");
+      this.aviso("O vencimento do boleto gerado precisa ser de 1 a 7 dias úteis.");
+      return;
+    }
     if (item.janela.ativa && item.janela.de >= item.janela.ate) {
       this.aviso("O horário de início do envio precisa ser antes do horário final.");
       return;
@@ -2870,7 +2916,9 @@ const CentralEmailApp = {
       montados.itens.forEach((x) => itens.push(x));
       const nexDe = montados.nexDe;
       // Com PDF da NEX o pedido fica grande: lotes de 2.
-      const lote = itens.some((x) => x.nexPdf) ? 2 : 8;
+      // Com NEX ou boleto (o Sienge gera e registra o boleto) o pedido demora: lotes de 2.
+      const comBoleto = new Set(ligados.filter((t) => this.temBoleto(t)).map((t) => t.id));
+      const lote = itens.some((x) => x.nexPdf || comBoleto.has(x.templateId)) ? 2 : 8;
       let mudouTag = false;
       let enviou41 = false;
       const auth = window.MouraAuth;
@@ -3037,7 +3085,7 @@ const CentralEmailApp = {
       const usaUltPag = /\{\{ultimo_pagamento\}\}/.test(String(t.corpo || "") + String(t.assunto || ""));
       if (usaUltPag) { try { await this.garantirUltimoPagamento(pares.map((p) => p[1])); } catch (e) {} }
       const { itens, nexDe } = await this.itensComNex(pares, (i, n) => this.progresso("atualizar", { feitos: 0, total: n, sub: "Gerando a notificação extrajudicial " + (i + 1) + " de " + n + "…", cont }));
-      const lote = itens.some((x) => x.nexPdf) ? 2 : 8;
+      const lote = itens.some((x) => x.nexPdf) || this.temBoleto(t) ? 2 : 8;
       const auth = window.MouraAuth;
       const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
       const headers = { "Content-Type": "application/json" };

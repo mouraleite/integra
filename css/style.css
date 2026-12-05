@@ -13192,3 +13192,4 @@ div.cem-previa { white-space: normal; }
 .cem2-tons-jur { align-items: center; padding-top: 8px; border-top: 1px dashed #e2e8f0; }
 .cem2-tons-rot { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #105436; margin-right: 4px; }
 .cem2-tons-jur .cem2-tom { height: 30px; padding: 0 12px; font-size: 0.74rem; }
+.cem3-boleto { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; padding: 8px 10px; border: 1px dashed #cbd5e1; border-radius: 8px; }

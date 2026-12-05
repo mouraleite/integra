@@ -20,6 +20,8 @@ const janela = require("../../js/nucleo/central-email-janela.js");
 const wesend = require("../../lib/wesend");
 // Público adimplentes/quitados/ativos: Posição de Estoque (batimento fechado e classe do cliente).
 const publicoEstoque = require("./central-email-publico");
+// Boleto da cobrança (só inadimplentes): 2ª via válida (28 dias) ou gerado da parcela vencida mais antiga.
+const boletoCobranca = require("../../lib/boleto-cobranca");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const MAX_ITENS = 8;
@@ -140,6 +142,8 @@ async function gravarOcorrenciaEnvio(o) {
     text: ("E-MAIL AUTOMÁTICO DA RÉGUA \"" + o.templateNome + "\" ENVIADO" + (o.wesend ? " PELA WESEND (COM CARIMBO DO TEMPO)" : "")
       + " PARA " + o.para + ". ASSUNTO: " + o.assunto
       + (o.nex ? ". NOTIFICAÇÃO EXTRAJUDICIAL (NEX) ANEXADA EM PDF" : "")
+      + (o.boleto ? (o.boleto.gerado ? ". BOLETO GERADO PELO INTEGRA" : ". BOLETO VÁLIDO ANEXADO") + " COM VENCIMENTO EM " + dataBr(o.boleto.vencimento)
+        + (o.boleto.linha ? " (LINHA " + o.boleto.linha + ")" : "") : "")
       + ". RETORNO EM " + dataBr(o.retorno) + (o.operador ? " PARA " + String(o.operador).toUpperCase() : "") + ".").slice(0, 1500),
     canal: o.wesend ? (o.nex ? "E-mail WeSend (NEX)" : "E-mail WeSend") : "E-mail automático",
     iniciativa: null,
@@ -153,7 +157,8 @@ async function gravarOcorrenciaEnvio(o) {
     updated_at: o.em,
     // operadorRetorno: dono da carteira; Ocorrências e Promessas mostra o retorno na agenda dele (o autor segue automático,
     // para não contar como contato do operador).
-    extra: Object.assign({ centralEmailEnvioId: o.envioId }, o.operador ? { operadorRetorno: String(o.operador) } : {})
+    extra: Object.assign({ centralEmailEnvioId: o.envioId }, o.operador ? { operadorRetorno: String(o.operador) } : {},
+      o.boleto ? { boleto: { linha: o.boleto.linha, vencimento: o.boleto.vencimento, gerado: !!o.boleto.gerado } } : {})
   };
   const r = await supabaseAdmin().from("customer_notes").upsert(linha, { onConflict: "id", ignoreDuplicates: true });
   if (r && r.error) throw new Error("Banco não gravou a ocorrência: " + r.error.message);
@@ -277,6 +282,13 @@ function dataBr(iso) {
 function dataMais(dias) {
   const d = new Date(Date.now() + (Number(dias) || 0) * 86400000);
   return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(d);
+}
+
+// Linha digitável com os pontos e espaços de costume (47 dígitos).
+function linhaFormatada(l) {
+  const n = String(l || "").replace(/\D/g, "");
+  if (n.length !== 47) return n;
+  return n.slice(0, 5) + "." + n.slice(5, 10) + " " + n.slice(10, 15) + "." + n.slice(15, 21) + " " + n.slice(21, 26) + "." + n.slice(26, 32) + " " + n.slice(32, 33) + " " + n.slice(33);
 }
 
 function money(n) {
@@ -512,10 +524,22 @@ module.exports = async function handler(req, res) {
       if (!para.length) throw new Error("Cliente sem e-mail no Sienge.");
       const cc = String(t.cc || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
 
+      // Boleto: antes de montar o texto ({{boleto}} leva o vencimento e a linha digitável).
+      let boleto = null;
+      if (situacao === "inadimplentes" && (t.anexarBoletoValido || t.gerarBoleto)) {
+        boleto = await boletoCobranca.boletoParaEnvio({
+          billId: titulo, costCenterId: String((it && it.costCenterId) || ""), hojeIso: dia,
+          anexarValido: !!t.anexarBoletoValido, gerar: !!t.gerarBoleto, diasUteis: Number(t.boletoDiasUteis) || 3
+        });
+      }
       const v = valores(Object.assign({}, it.ctx || {}, { titulo }), hora);
+      v.boleto = boleto
+        ? "Segue em anexo o boleto com vencimento em " + dataBr(boleto.vencimento) + (boleto.linha ? ". Linha digitável: " + linhaFormatada(boleto.linha) : "") + "."
+        : "";
       const assunto = montarAssunto(t.assunto, v);
       const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutTextos);
       const anexos = [];
+      if (boleto) anexos.push({ name: "Boleto " + titulo + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") });
       if (/\{\{extrato\}\}/.test(String(t.corpo || "") + String(t.assunto || ""))) {
         const pdf = await extratoPdf(customerId, titulo);
         anexos.push({ name: "Extrato " + titulo + ".pdf", contentType: "application/pdf", contentBytes: pdf.toString("base64") });
@@ -557,7 +581,7 @@ module.exports = async function handler(req, res) {
       const emEnvio = new Date().toISOString();
       let ocorrencia = "";
       try {
-        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120), wesend: !!t.wesend, nex: !!nexB64 });
+        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120), wesend: !!t.wesend, nex: !!nexB64, boleto });
         ocorrencia = "ok";
       } catch (e) {
         ocorrencia = String((e && e.message) || e).slice(0, 200);
@@ -571,7 +595,8 @@ module.exports = async function handler(req, res) {
         confirmacoesPedidas: !t.wesend, rastreio: !!pixel, retorno, ocorrencia,
         canal: t.wesend ? "wesend" : "outlook", nex: !!nexB64, anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
         publico: situacao, frequencia: frequenciaDe(t), forcado, semBatimento: situacao !== "inadimplentes" && semBatimento && !_bat,
-        disparadoPor: forcado ? String(req.integraEmail || "").slice(0, 120) : ""
+        disparadoPor: forcado ? String(req.integraEmail || "").slice(0, 120) : "",
+        boleto: boleto ? { linha: boleto.linha, vencimento: boleto.vencimento, gerado: !!boleto.gerado, installmentId: String(boleto.installmentId || "") } : null
       });
       if (Number(t.tag) === TAG_REENVIAR_JURIDICO) {
         await gravarAcordoTag(customerId, titulo);
