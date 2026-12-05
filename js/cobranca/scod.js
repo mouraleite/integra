@@ -6,7 +6,8 @@
  */
 const ScodApp = {
   BASE: "/api/scod-proxy/v3",
-  PAGE_API: 500,
+  // Tamanhos de página tentados em ordem: a SCOD devolveu "Server Error" (500) com página de 500 itens.
+  PAGE_SIZES: [100, 50, 25],
   PAGE_UI: 100,
   SITUACOES: {
     PARAMETRO_INVALIDO: { label: "Parâmetro inválido", cls: "erro" },
@@ -19,6 +20,8 @@ const ScodApp = {
   state: {
     loading: false,
     status: "",
+    prog: 0,
+    inicio: 0,
     error: "",
     consulted: false,
     view: "imoveis",
@@ -68,12 +71,21 @@ const ScodApp = {
     };
   },
 
-  // A SCOD devolve 429 (Too Many Attempts) quando recebe consultas demais por minuto.
+  // A SCOD devolve 429 (Too Many Attempts) quando recebe consultas demais por minuto
+  // e às vezes 500/502/503/504 passageiro: tenta de novo até 2 vezes com espera.
   async getJson(path) {
+    let erros5xx = 0;
     for (let tentativa = 1; ; tentativa++) {
       const res = await fetch(this.BASE + path, { headers: { Accept: "application/json" } });
       const data = await res.json().catch(() => ({}));
       if (res.ok) return data;
+      if (res.status >= 500 && erros5xx < 2) {
+        erros5xx++;
+        this.state.status = `A SCOD respondeu com erro (${res.status}). Tentando de novo em ${3 * erros5xx}s…`;
+        if (this.state.loading) this.render();
+        await this.sleep(3000 * erros5xx);
+        continue;
+      }
       if (res.status === 429 && tentativa <= 6) {
         const ra = Number(res.headers.get("Retry-After"));
         const espera = Number.isFinite(ra) && ra > 0 ? ra * 1000 : 10000 * tentativa;
@@ -82,27 +94,51 @@ const ScodApp = {
         await this.sleep(espera);
         continue;
       }
-      throw new Error((data && (data.error || data.message)) || ("SCOD " + res.status));
+      const err = new Error((data && (data.error || data.message)) || ("SCOD " + res.status));
+      err.status = res.status;
+      throw err;
     }
   },
 
-  async fetchAll(path, listKey, totalPagesKeys, rotulo) {
+  /* Lê todas as páginas de uma lista. faixa = [de, até] da barra de progresso (0-100) que esta lista ocupa.
+     Se a primeira página falhar com erro do servidor da SCOD, recomeça com página menor (PAGE_SIZES). */
+  async fetchAll(path, listKey, totalPagesKeys, rotulo, faixa) {
     const sep = path.indexOf("?") >= 0 ? "&" : "?";
     const pageList = (data) => (Array.isArray(data[listKey]) ? data[listKey] : []);
-    const load = (page) => this.getJson(`${path}${sep}pagina=${page}&qntporpagina=${this.PAGE_API}`);
-    this.state.status = `Buscando ${rotulo} na SCOD…`;
-    this.render();
-    const first = await load(1);
-    const all = pageList(first).slice();
-    // A SCOD pode limitar o tamanho da página (proprietários vêm de 50 em 50); vale o total que ela devolve.
-    const pages = totalPagesKeys.map((k) => Number(first[k])).find((n) => Number.isFinite(n) && n > 0) || 1;
-    for (let p = 2; p <= pages; p++) {
-      this.state.status = `Buscando ${rotulo} na SCOD (página ${p} de ${pages})…`;
+    const [de, ate] = faixa || [0, 100];
+    const marcar = (feitas, total) => { this.state.prog = Math.round(de + (ate - de) * Math.min(1, feitas / Math.max(1, total))); };
+    let ultimoErro = null;
+    for (const tam of this.PAGE_SIZES) {
+      const load = (page) => this.getJson(`${path}${sep}pagina=${page}&qntporpagina=${tam}`);
+      this.state.status = `Buscando ${rotulo} na SCOD…`;
+      marcar(0, 1);
       this.render();
-      await this.sleep(400);
-      all.push(...pageList(await load(p)));
+      let first;
+      try { first = await load(1); } catch (e) {
+        ultimoErro = e;
+        if (e.status >= 500) continue; // tenta com página menor
+        throw e;
+      }
+      const all = pageList(first).slice();
+      // A SCOD pode limitar o tamanho da página (proprietários vêm de 50 em 50); vale o total que ela devolve.
+      const pages = totalPagesKeys.map((k) => Number(first[k])).find((n) => Number.isFinite(n) && n > 0) || 1;
+      marcar(1, pages);
+      for (let p = 2; p <= pages; p++) {
+        this.state.status = `Buscando ${rotulo} na SCOD (página ${p} de ${pages})…`;
+        this.render();
+        await this.sleep(400);
+        try {
+          all.push(...pageList(await load(p)));
+        } catch (e) {
+          e.message = `${e.message} (${rotulo}, página ${p} de ${pages})`;
+          throw e;
+        }
+        marcar(p, pages);
+      }
+      return all;
     }
-    return all;
+    if (ultimoErro) ultimoErro.message = `${ultimoErro.message} (${rotulo}, primeira página)`;
+    throw ultimoErro || new Error("SCOD sem resposta");
   },
 
   splitNome(raw) {
@@ -131,11 +167,16 @@ const ScodApp = {
 
   async consultar() {
     if (this.state.loading) return;
-    Object.assign(this.state, { loading: true, error: "", status: "Conectando à SCOD…", open: {}, dados: {}, page: 0 });
+    Object.assign(this.state, { loading: true, error: "", status: "Conectando à SCOD…", open: {}, dados: {}, page: 0, prog: 2, inicio: Date.now() });
     this.render();
+    clearInterval(this._relogio);
+    this._relogio = setInterval(() => {
+      const el = document.querySelector("#scod-root .scod-load .loading-time-text");
+      if (el) el.textContent = this.tempoDecorrido();
+    }, 1000);
     try {
-      const donos = await this.fetchAll("/imovel/listar/proprietarios", "proprietarios", ["qtdTotalPaginas", "qnt_total_paginas"], "proprietários");
-      const lista = await this.fetchAll("/imovel/listar/imoveis", "imoveis", ["qnt_total_paginas", "qtdTotalPaginas"], "imóveis");
+      const donos = await this.fetchAll("/imovel/listar/proprietarios", "proprietarios", ["qtdTotalPaginas", "qnt_total_paginas"], "proprietários", [2, 40]);
+      const lista = await this.fetchAll("/imovel/listar/imoveis", "imoveis", ["qnt_total_paginas", "qtdTotalPaginas"], "imóveis", [40, 98]);
       const docDono = new Map(donos.map((p) => [String(p.id), p.documento || ""]));
       this.state.imoveis = lista.map((im) => {
         const dono = this.splitNome(im.proprietario);
@@ -185,8 +226,12 @@ const ScodApp = {
       this.state.consulted = true;
     } catch (e) {
       console.error("[Scod]", e);
-      this.state.error = "Não foi possível consultar a SCOD: " + (e.message || e);
+      const msg = String(e.message || e);
+      this.state.error = /server error/i.test(msg) || e.status >= 500
+        ? "A SCOD respondeu com erro interno do servidor dela (" + (e.status || 500) + ") mesmo depois de tentar de novo com páginas menores: " + msg + ". Tente de novo em alguns minutos; se continuar, o problema está na SCOD."
+        : "Não foi possível consultar a SCOD: " + msg;
     } finally {
+      clearInterval(this._relogio);
       this.state.loading = false;
       this.state.status = "";
       this.render();
@@ -381,7 +426,7 @@ const ScodApp = {
 
   debitosHtml(id) {
     const d = this.state.dados[id];
-    if (!d || d.loading) return '<div class="scod-sub-empty">Buscando débitos na SCOD…</div>';
+    if (!d || d.loading) return this.carregandoHtml("Buscando débitos na SCOD…", null, "scod-load-anim");
     if (d.error) return `<div class="scod-sub-empty" style="color:#b91c1c;">Não foi possível buscar os débitos: ${this.esc(d.error)}</div>`;
     const data = d.data || {};
     const deb = Array.isArray(data.debitos) ? data.debitos : [];
@@ -410,9 +455,25 @@ const ScodApp = {
   },
 
   cndBtn(i) {
-    if (this.state.cnd[i.id]) return '<span class="scod-muted">Gerando…</span>';
+    if (this.state.cnd[i.id]) return '<span class="scod-muted" style="display:inline-flex;align-items:center;gap:6px;"><span class="loading-spinner" style="width:14px;height:14px;border-width:2px;"></span> Gerando…</span>';
     const ident = this.esc(String(i.identificador || i.id).replace(/[^\w-]/g, ""));
     return `<button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();ScodApp.baixarCnd(${Number(i.id)}, '${ident}')"><i data-lucide="file-down" style="width:13px;"></i> CND</button>`;
+  },
+
+  tempoDecorrido() {
+    const seg = Math.max(0, Math.round((Date.now() - (this.state.inicio || Date.now())) / 1000));
+    return "Tempo: " + (seg >= 60 ? Math.floor(seg / 60) + "min " : "") + (seg % 60) + "s";
+  },
+
+  // Círculo girando + barra (progresso real na consulta; animada nos carregamentos sem contagem).
+  carregandoHtml(texto, prog, extraClass) {
+    const largura = prog == null ? "" : ` style="width:${Math.max(2, Math.min(100, prog))}%"`;
+    return `<div class="ml-load scod-load ${extraClass || ""}">
+        <div class="loading-spinner" aria-hidden="true"></div>
+        <span class="loading-status-text">${this.esc(texto)}</span>
+        <div class="ml-load-track"><div class="loading-progress-bar"${largura}></div></div>
+        <span class="loading-time-text">${prog == null ? "" : this.esc(this.tempoDecorrido() + " · " + Math.round(prog) + "%")}</span>
+      </div>`;
   },
 
   pager(total, page, pages, rotulo) {
@@ -561,6 +622,8 @@ const ScodApp = {
         #scod-root .scod-view.active { background: #105436; color: #fff; }
         #scod-root .scod-pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 10px; font-size: 0.82rem; color: #475569; }
         #scod-root .scod-search { height: 38px; min-width: 280px; flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 12px; font-size: 0.88rem; }
+        #scod-root .scod-load { padding: 18px 16px; }
+        #scod-root .scod-load-anim .loading-progress-bar { width: 8%; animation: kmz-carga 6s ease-out forwards; }
         #scod-root .scod-emp { height: 38px; min-width: 220px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 10px; font-size: 0.85rem; background: #fff; }
       </style>
       <div class="ccom-page">
@@ -584,8 +647,8 @@ const ScodApp = {
             </div>
           </div>
         </div>
-        ${s.error ? `<div class="tvig-empty">${this.esc(s.error)}</div>` : ""}
-        ${s.loading ? `<div class="tvig-empty">${this.esc(s.status || "Consultando a SCOD…")}</div>` : ""}
+        ${s.error ? `<div class="tvig-empty">${this.esc(s.error)}<div style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" onclick="ScodApp.consultar()"><i data-lucide="refresh-cw" style="width:14px;"></i> Tentar de novo</button></div></div>` : ""}
+        ${s.loading ? `<div class="tvig-empty">${this.carregandoHtml(s.status || "Consultando a SCOD…", s.prog)}</div>` : ""}
         ${!s.loading && !s.error && !s.consulted ? `<div class="tvig-empty">Clique em Consultar SCOD para trazer os imóveis e débitos de IPTU.</div>` : ""}
         ${!s.loading && s.consulted ? '<div id="scod-body"></div>' : ""}
       </div>`;
