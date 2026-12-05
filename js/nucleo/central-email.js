@@ -696,8 +696,7 @@ const CentralEmailApp = {
 
   /* ---------- Editor em abas ---------- */
   ABAS_EDITOR: [
-    { id: "ident", rotulo: "Identificação" },
-    { id: "publico", rotulo: "Público" },
+    { id: "ident", rotulo: "Identificação e público" },
     { id: "quando", rotulo: "Quando enviar" },
     { id: "dest", rotulo: "Destinatários" },
     { id: "canal", rotulo: "Anexos e canal" },
@@ -745,7 +744,7 @@ const CentralEmailApp = {
     p.texto = !val("cem-assunto") || !val("cem-corpo");
     const sit = this.situacaoForm();
     const manual = sit !== "inadimplentes" || this.gatilhoForm() === "manual";
-    p.publico = sit === "inadimplentes" && val("cem-tag") === "";
+    p.ident = p.ident || (sit === "inadimplentes" && val("cem-tag") === "");
     const dias = Number(val("cem-dias"));
     p.quando = (!manual && (val("cem-dias") === "" || !Number.isFinite(dias) || dias < 0))
       || (this.frequenciaForm() === "recorrente" && !(Number(val("cem-intervalo")) >= 1));
@@ -793,19 +792,20 @@ const CentralEmailApp = {
     const radios = this.SITUACOES_PUBLICO.map((s) => `<label class="cem-radio" title="${this.esc(s.dica)}"><input type="radio" name="cem-situacao" value="${s.id}"${pub.situacao === s.id ? " checked" : ""} onchange="CentralEmailApp.trocarSituacao()"> ${this.esc(s.rotulo)}</label>`).join("");
     const tagsOpc = `<option value="todas"${atual && atual.tag === "todas" ? " selected" : ""}>Todas as tags (menos as marcadas abaixo)</option>`
       + this.tags().map((t) => `<option value="${t.id}"${atual && atual.tag !== "todas" && atual.tag !== "" && Number(atual.tag) === t.id ? " selected" : ""}>${this.esc(t.label)}</option>`).join("");
-    return `<section class="cem2-bloco" data-cem-aba="publico" hidden>
-      <h4 class="cem2-tit"><span>2</span> Público</h4>
-      <span class="cem-rotulo">Situação do cliente</span>
-      <div class="cem-dest-opcoes cem3-situacoes" role="radiogroup">${radios}</div>
-      <div id="cem-pub-inad">
-        <div class="cem2-grade"><label class="cem2-span">Tag da fila<select id="cem-tag" class="cem-campo" onchange="CentralEmailApp.iaTrocouTag()">${atual ? "" : `<option value="" selected disabled>Escolha a tag</option>`}${tagsOpc}</select></label></div>
-        <div id="cem-pub-tags"></div>
+    return `<div class="cem4-card">
+        <h5 class="cem4-sub">Público: situação do cliente</h5>
+        <div class="cem-dest-opcoes cem3-situacoes" role="radiogroup">${radios}</div>
+        <div id="cem-pub-inad">
+          <label class="cem4-campo">Tag da fila<select id="cem-tag" class="cem-campo" onchange="CentralEmailApp.iaTrocouTag()">${atual ? "" : `<option value="" selected disabled>Escolha a tag</option>`}${tagsOpc}</select></label>
+          <div id="cem-pub-tags"></div>
+        </div>
+        <p class="cem2-nota" id="cem-pub-estoque" hidden>Adimplentes, quitados e ativos saem da <strong>Posição de Estoque</strong> do Comercial. O disparo só libera quando o batimento de hoje fechou. Vão só por e-mail comum (sem WeSend, NEX ou boleto).</p>
       </div>
-      <p class="cem2-nota" id="cem-pub-estoque" hidden>Adimplentes, quitados e ativos saem da <strong>Posição de Estoque</strong> do Comercial. O disparo só libera quando o batimento de hoje fechou. Vão só por e-mail comum (sem WeSend, NEX ou boleto).</p>
-      <span class="cem-rotulo" style="margin-top:10px;">Onde aplicar (vazio = todos)</span>
-      <div class="cem3-filtros" id="cem-pub-filtros"></div>
-      <p class="cem2-nota" id="cem-pub-resumo"></p>
-    </section>`;
+      <div class="cem4-card cem4-largo">
+        <h5 class="cem4-sub">Onde aplicar <small>(vazio = todos)</small></h5>
+        <div class="cem3-filtros cem4-filtros" id="cem-pub-filtros"></div>
+        <p class="cem2-nota" id="cem-pub-resumo"></p>
+      </div>`;
   },
 
   pintarFiltrosPublico() {
@@ -2270,16 +2270,22 @@ const CentralEmailApp = {
         </div>
         <div class="cem-editor etapa-config${this.varsOcultas() ? " vars-off" : ""}" id="cem-editor">
           <div class="cem-escrever cem-config">
-            <section class="cem2-bloco" data-cem-aba="ident">
-              <h4 class="cem2-tit"><span>1</span> Identificação</h4>
-              <div class="cem2-grade">
-                <label class="cem2-span">Nome do template<input id="cem-nome" class="cem-campo" value="${this.esc(atual ? atual.nome : "")}" placeholder="Ex.: 3 vencidas, com pagamento recente"></label>
+            <section class="cem2-bloco cem4-etapa" data-cem-aba="ident">
+              <h4 class="cem2-tit"><span>1</span> Identificação e público</h4>
+              <div class="cem4-cols">
+                <div class="cem4-card">
+                  <h5 class="cem4-sub">Identificação</h5>
+                  <label class="cem4-campo">Nome do template<input id="cem-nome" class="cem-campo" value="${this.esc(atual ? atual.nome : "")}" placeholder="Ex.: 3 vencidas, com pagamento recente"></label>
+                  <p class="cem2-nota">O título e o texto do e-mail ficam na etapa 5, Título e texto.</p>
+                </div>
+                ${this.publicoHtml(atual)}
               </div>
-              <p class="cem2-nota">A tag da fila e a situação do cliente ficam na etapa Público. O título e o texto do e-mail ficam na etapa 6, Título e texto.</p>
             </section>
-            ${this.publicoHtml(atual)}
-            <section class="cem2-bloco" data-cem-aba="quando" hidden>
-              <h4 class="cem2-tit"><span>3</span> Quando enviar</h4>
+            <section class="cem2-bloco cem4-etapa" data-cem-aba="quando" hidden>
+              <h4 class="cem2-tit"><span>2</span> Quando enviar</h4>
+              <div class="cem4-cols">
+              <div class="cem4-card">
+              <h5 class="cem4-sub">Gatilho e prazos</h5>
               <div id="cem-gatilho-wrap"${pubAtual.situacao === "inadimplentes" ? "" : " hidden"}>
                 <span class="cem-rotulo">Gatilho</span>
                 <div class="cem-dest-opcoes" role="radiogroup">
@@ -2293,7 +2299,9 @@ const CentralEmailApp = {
                 <label title="No envio, a régua grava a ocorrência em Ocorrências e Promessas com esta data de retorno. Até lá o título não entra na fila nova da Agenda do operador.">Dias para retorno<input id="cem-retorno" class="cem-campo" type="number" min="0" max="90" step="1" value="${atual ? atual.diasRetorno : 5}"></label>
                 <label id="cem-diaspag-wrap" title="Só envia quando o último pagamento do cliente tiver pelo menos esta quantidade de dias. Vazio ou 0: envia sem olhar a data do pagamento." style="${atual && this.ehTagComPagto(atual.tag) && pubAtual.situacao === "inadimplentes" ? "" : "display:none;"}">Dias depois do pagamento<input id="cem-dias-pag" class="cem-campo" type="number" min="0" max="30" step="1" placeholder="Ex.: 10" value="${atual && Number(atual.diasPagamento) > 0 ? Number(atual.diasPagamento) : ""}"></label>
               </div>
-              <span class="cem-rotulo" style="margin-top:10px;">Frequência</span>
+              </div>
+              <div class="cem4-card">
+              <h5 class="cem4-sub">Frequência e horário</h5>
               <div class="cem-dest-opcoes" role="radiogroup">
                 <label class="cem-radio" title="O cliente recebe este template uma vez só, por título."><input type="radio" name="cem-freq" value="unico"${frequencia === "unico" ? " checked" : ""} onchange="CentralEmailApp.trocarFrequencia()"> Disparo único</label>
                 <label class="cem-radio" title="Sempre que o gatilho acontecer, respeitando o intervalo mínimo entre dois envios para o mesmo cliente e título."><input type="radio" name="cem-freq" value="recorrente"${frequencia === "recorrente" ? " checked" : ""} onchange="CentralEmailApp.trocarFrequencia()"> Recorrente</label>
@@ -2312,24 +2320,37 @@ const CentralEmailApp = {
                 <span class="cem2-janela-horas" id="cem-janela-horas"${janela.ativa ? "" : " hidden"}>das <input id="cem-janela-de" class="cem-campo" type="time" value="${this.esc(janela.de)}"> às <input id="cem-janela-ate" class="cem-campo" type="time" value="${this.esc(janela.ate)}"></span>
               </div>
               <p class="cem2-nota">Prazo que cai em sábado, domingo ou feriado vai no próximo dia útil. O envio registra a ocorrência na ficha do cliente com a data de retorno; até lá ele não entra na fila nova da Agenda.</p>
+              </div>
+              </div>
             </section>
-            <section class="cem2-bloco" data-cem-aba="dest" hidden>
-              <h4 class="cem2-tit"><span>4</span> Destinatários</h4>
+            <section class="cem2-bloco cem4-etapa" data-cem-aba="dest" hidden>
+              <h4 class="cem2-tit"><span>3</span> Destinatários</h4>
+              <div class="cem4-cols">
+              <div class="cem4-card">
+              <h5 class="cem4-sub">Para quem vai</h5>
               <div class="cem-dest-opcoes" role="radiogroup">
                 <label class="cem-radio"><input type="radio" name="cem-destino" value="contrato"${destino === "contrato" ? " checked" : ""} onchange="CentralEmailApp.trocarDestino()"> E-mails do contrato</label>
                 <label class="cem-radio"><input type="radio" name="cem-destino" value="fixo"${destino === "fixo" ? " checked" : ""} onchange="CentralEmailApp.trocarDestino()"> E-mail selecionado</label>
               </div>
-              <div class="cem2-grade">
-                <label id="cem-para-wrap" class="cem2-span"${destino === "fixo" ? "" : " hidden"}>E-mail de destino<input id="cem-para" class="cem-campo" placeholder="nome@empresa.com.br" value="${this.esc(atual ? atual.para : "")}"></label>
-                <label class="cem2-span">Cópia (CC)<input id="cem-cc" class="cem-campo" placeholder="Separe por vírgula" value="${this.esc(atual ? atual.cc : "")}"></label>
-                <label class="cem2-span">Enviar de<select id="cem-de" class="cem-campo">${this.CAIXAS_ENVIO.map((c) => `<option value="${this.esc(c.valor)}"${this.caixaValida(atual && atual.remetente) === c.valor ? " selected" : ""}>${this.esc(c.rotulo)}</option>`).join("")}</select></label>
-              </div>
+              <label id="cem-para-wrap" class="cem4-campo"${destino === "fixo" ? "" : " hidden"}>E-mail de destino<input id="cem-para" class="cem-campo" placeholder="nome@empresa.com.br" value="${this.esc(atual ? atual.para : "")}"></label>
               <label class="cem-radio" style="margin-top:8px;" title="Clientes cujo operador na fila é da cobrança terceirizada não recebem este e-mail.">
                 <input type="checkbox" id="cem-sem-terc"${atual && atual.semTerceirizada ? " checked" : ""}> Não enviar para clientes da carteira da terceirizada
               </label>
+              </div>
+              <div class="cem4-card">
+              <h5 class="cem4-sub">Cópia e remetente</h5>
+              <div class="cem2-grade">
+                <label class="cem2-span">Cópia (CC)<input id="cem-cc" class="cem-campo" placeholder="Separe por vírgula" value="${this.esc(atual ? atual.cc : "")}"></label>
+                <label class="cem2-span">Enviar de<select id="cem-de" class="cem-campo">${this.CAIXAS_ENVIO.map((c) => `<option value="${this.esc(c.valor)}"${this.caixaValida(atual && atual.remetente) === c.valor ? " selected" : ""}>${this.esc(c.rotulo)}</option>`).join("")}</select></label>
+              </div>
+              </div>
+              </div>
             </section>
-            <section class="cem2-bloco" data-cem-aba="canal" hidden>
-              <h4 class="cem2-tit"><span>5</span> Anexos e canal</h4>
+            <section class="cem2-bloco cem4-etapa" data-cem-aba="canal" hidden>
+              <h4 class="cem2-tit"><span>4</span> Anexos e canal</h4>
+              <div class="cem4-cols">
+              <div class="cem4-card">
+              <h5 class="cem4-sub">E-mail, WeSend e anexos</h5>
               <p class="cem2-nota">Extrato: use a variável <code>{{extrato}}</code> no texto e o PDF do Sienge vai anexo.</p>
               <p class="cem2-nota" id="cem-canal-estoque"${pubAtual.situacao === "inadimplentes" ? " hidden" : ""}>Adimplentes, quitados e ativos recebem só pelo e-mail comum (Microsoft 365). WeSend, NEX e boleto ficam só para inadimplentes.</p>
               <div class="cem2-wesend" id="cem-canal-inad"${pubAtual.situacao === "inadimplentes" ? "" : " hidden"}>
@@ -2363,18 +2384,23 @@ const CentralEmailApp = {
                 <span class="cem2-nota" id="cem-wesend-status"></span>
                 ${this.souAdmin() ? `<button type="button" class="btn btn-outline" style="height:30px;align-self:flex-start;font-size:0.76rem;" onclick="CentralEmailApp.conferirWesend(true)"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão WeSend</button>` : ""}
               </div>
+              </div>
+              <div class="cem4-card">
+              <h5 class="cem4-sub">WhatsApp oficial</h5>
               <div class="cem3-whats cem3-dommus">
                 <label class="cem-radio" style="opacity:.6;cursor:not-allowed;" title="Aguardando a Dommus liberar o acesso da API.">
                   <input type="checkbox" id="cem-dommus" disabled> WhatsApp oficial (Conecta Dommus) · <b>em breve</b>
                 </label>
                 <p class="cem2-nota">Recurso da Dommus em breve: estamos aguardando a Dommus liberar o acesso da API.</p>
               </div>
+              </div>
+              </div>
             </section>
           </div>
           <div class="cem-escrever cem-texto">
             <section class="cem2-bloco">
               <div class="cem2-tit-linha">
-                <h4 class="cem2-tit"><span>6</span> Título e texto</h4>
+                <h4 class="cem2-tit"><span>5</span> Título e texto</h4>
                 <div class="cem2-abas" role="tablist">
                   <button type="button" role="tab" id="cem2-aba-escrever" class="cem2-aba is-on" onclick="CentralEmailApp.iaAba('escrever')"><i data-lucide="pencil" style="width:14px;height:14px;"></i> Escrever</button>
                   <button type="button" role="tab" id="cem2-aba-sugestoes" class="cem2-aba" onclick="CentralEmailApp.iaAba('sugestoes')"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Sugestões</button>
@@ -3146,8 +3172,8 @@ const CentralEmailApp = {
       return;
     }
     if (inad && (tag === "" || (tag !== "todas" && !Number.isFinite(tag)))) {
-      this.abaEditor("publico");
-      this.aviso("Escolha a tag da fila (ou \"Todas as tags\") na aba Público.");
+      this.abaEditor("ident");
+      this.aviso("Escolha a tag da fila (ou \"Todas as tags\") na etapa Identificação e público.");
       return;
     }
     if (!Number.isFinite(dias) || dias < 0) {

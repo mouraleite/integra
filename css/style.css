@@ -13309,10 +13309,6 @@ div.cem-previa { white-space: normal; }
 .cem2 .etapa-config .cem-config > .cem2-bloco { max-width: 1280px; margin: 0 auto; }
 .cem2 .etapa-config .cem-config .cem2-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cem2 .etapa-config .cem-config .cem2-grade.cem2-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-/* Anexos e canal: os blocos em duas colunas, sem encavalar. */
-.cem2 .etapa-config .cem-config > .cem2-bloco[data-cem-aba="canal"] { columns: 2 420px; column-gap: 18px; }
-.cem2 .etapa-config .cem-config > .cem2-bloco[data-cem-aba="canal"] > * { break-inside: avoid; }
-.cem2 .etapa-config .cem-config > .cem2-bloco[data-cem-aba="canal"] > .cem2-tit { column-span: all; }
 .cem2-assunto { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; font-size: 0.78rem; font-weight: 800; color: #105436; }
 .cem2-assunto .cem-campo { height: 40px; font-size: 0.95rem; font-weight: 600; }
 .cem2-foot-acoes { display: inline-flex; gap: 8px; align-items: center; }
@@ -13327,4 +13323,27 @@ div.cem-previa { white-space: normal; }
 .cem2-cor { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #cbd5e1; background: var(--cor); cursor: pointer; padding: 0; }
 .cem2-cor.is-on { box-shadow: 0 0 0 2px #0f172a; }
 .cem2-cor-padrao { width: auto; height: 24px; border-radius: 999px; padding: 0 10px 0 22px; font-size: 0.7rem; font-weight: 700; color: #334155; background: #fff linear-gradient(var(--cor), var(--cor)) 6px 50% / 10px 10px no-repeat; }
-@media (max-width: 1100px) { .cem2 .cem-editor.etapa-texto, .cem2 .cem-editor.etapa-texto.vars-off { grid-template-columns: 1fr; } .cem2 .etapa-config .cem-config > .cem2-bloco[data-cem-aba="canal"] { columns: 1; } }
+@media (max-width: 1100px) { .cem2 .cem-editor.etapa-texto, .cem2 .cem-editor.etapa-texto.vars-off { grid-template-columns: 1fr; } }
+
+/* 05/12/2026 (2): etapas como trilha de passos ocupando a largura toda, e cada etapa em cartões lado a lado. */
+.cem2 .cem3-abas { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 0; margin: 0 0 14px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
+.cem2 .cem3-aba { height: 54px; justify-content: flex-start; gap: 10px; padding: 0 16px; border-radius: 0; border-bottom: 3px solid transparent; border-right: 1px solid #eef2f6; font-size: 0.86rem; white-space: normal; text-align: left; line-height: 1.15; }
+.cem2 .cem3-aba:last-child { border-right: 0; }
+.cem2 .cem3-aba:hover { background: #f8fafc; }
+.cem2 .cem3-aba.is-on { background: #f0f7f3; box-shadow: none; border-bottom-color: #105436; }
+.cem2 .cem3-aba-n { flex: 0 0 auto; width: 28px; height: 28px; font-size: 0.82rem; }
+.cem2 .cem3-aba .cem3-pend { top: 10px; right: 10px; }
+.cem2 .etapa-config .cem-config > .cem4-etapa { width: 100%; max-width: 1280px; box-sizing: border-box; margin: 0 auto; padding: 16px 18px; }
+.cem4-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; margin-top: 6px; }
+.cem4-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fbfcfd; }
+.cem4-largo { grid-column: 1 / -1; }
+.cem4-sub { margin: 0 0 2px; font-size: 0.82rem; font-weight: 800; color: #105436; }
+.cem4-sub small { font-weight: 500; color: #64748b; }
+.cem4-campo { display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; font-weight: 700; color: #334155; }
+.cem4-campo[hidden] { display: none; }
+.cem4-campo .cem-campo { height: 38px; }
+.cem4-card .cem2-grade { grid-template-columns: minmax(0, 1fr) !important; }
+.cem4-card .cem2-grade.cem2-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.cem4-filtros { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.cem4-card .cem-dest-opcoes { flex-wrap: wrap; }
+@media (max-width: 1000px) { .cem4-cols, .cem4-filtros { grid-template-columns: minmax(0, 1fr); } .cem2 .cem3-abas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
