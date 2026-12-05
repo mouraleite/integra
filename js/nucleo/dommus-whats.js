@@ -4,6 +4,14 @@
    em Ocorrências e Promessas (canal WhatsApp Dommus, iniciativa Ativo, retorno na data escolhida). */
 window.DommusWhats = {
   templates: null,
+  // Desligado até a Dommus liberar o acesso da API pública (hoje toda chamada volta 401). Para religar: false.
+  EM_BREVE: true,
+
+  avisarEmBreve() {
+    const txt = "WhatsApp oficial pelo Conecta Dommus: recurso em breve. Estamos aguardando a Dommus liberar o acesso da API.";
+    if (typeof window.showToast === "function") window.showToast(txt, "info");
+    else alert(txt);
+  },
 
   esc(v) {
     return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -58,6 +66,7 @@ window.DommusWhats = {
   },
 
   async abrir(o) {
+    if (this.EM_BREVE) return this.avisarEmBreve();
     if (!o || !o.customerId) return;
     const dados = this.dadosCliente(o);
     const antigo = document.getElementById("dmw-modal");
