@@ -61022,7 +61022,7 @@ window.mapaJuridicoMountEmpresaFilter = function() {
     open: !!window._mapaJuridicoEmpOpen,
     query: window._mapaJuridicoEmpQuery || "",
     emptyMeansAll: true,
-    extraClass: "ml-emp-filter--on-dark"
+    extraClass: ""
   });
   window.mapaJuridicoBindEmpresaFilterDom();
   if (window.lucide) lucide.createIcons();
@@ -61132,7 +61132,7 @@ window.mapaJuridicoClearFilters = function() {
   if (prazo) prazo.value = "";
   if (busca) busca.value = "";
   if (nDias) nDias.value = 7;
-  if (nWrap) nWrap.style.visibility = "hidden";
+  if (nWrap) nWrap.style.display = "none";
   if (box) box.style.display = "none";
   window.mapaJuridicoFillEmpSelect();
   if (emp2) emp2.value = "";
@@ -61160,7 +61160,7 @@ window.mapaJuridicoSetFilter = function(key, val) {
     window.mapaJuridicoRenderClientList();
   }
   const nWrap = document.getElementById("mapa-juridico-ndias-wrap");
-  if (nWrap) nWrap.style.visibility = window._mapaJuridicoFilters.prazo === "N_DIAS" ? "visible" : "hidden";
+  if (nWrap) nWrap.style.display = window._mapaJuridicoFilters.prazo === "N_DIAS" ? "" : "none";
   const phaseView = document.getElementById("mapa-juridico-view-phase");
   const inPhase = phaseView && phaseView.style.display !== "none";
   window.mapaJuridicoRenderStages();
@@ -62458,7 +62458,7 @@ window.showMapaJuridicoOverlay = function(ui) {
   const overlay = document.createElement("div");
   overlay.id = "mapa-juridico-overlay";
   overlay.style.cssText = naTela
-    ? "position:relative;display:flex;flex-direction:column;background:#f8fafc;border-radius:12px;overflow:visible;font-family:Inter,Segoe UI,sans-serif;"
+    ? "position:relative;display:flex;flex-direction:column;width:100%;box-sizing:border-box;background:#f8fafc;border-radius:12px;overflow:visible;font-family:Inter,Segoe UI,sans-serif;"
     : "position:fixed;inset:0;z-index:12000;background:#f8fafc;display:flex;flex-direction:column;font-family:Inter,Segoe UI,sans-serif;";
   overlay.innerHTML = `
     <style>
@@ -62476,81 +62476,100 @@ window.showMapaJuridicoOverlay = function(ui) {
         z-index: 40;
         overflow: visible;
       }
+      #mapa-juridico-overlay .mapa-filtros-card {
+        background: #fff; border-radius: 8px; border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.05); padding: 18px 20px; overflow: visible;
+      }
       #mapa-juridico-overlay .mapa-filtros {
-        display: grid;
-        grid-template-columns: minmax(240px, 1.2fr) minmax(180px, 1.15fr) 170px 72px minmax(240px, 1.6fr) auto;
-        gap: 10px 12px;
-        align-items: end;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        align-items: flex-start;
         width: 100%;
         box-sizing: border-box;
         overflow: visible;
         position: relative;
         z-index: 41;
       }
+      #mapa-juridico-overlay .mapa-filtros > * { flex: 1 1 200px; min-width: 0; }
+      #mapa-juridico-overlay .mapa-filtros > #mapa-juridico-ndias-wrap { flex: 0 0 90px; }
+      #mapa-juridico-overlay .mapa-filtros > .mapa-filtro-cliente { flex: 1.4 1 260px; }
       #mapa-filtro-empresa-wrap { position: relative; z-index: 42; overflow: visible; }
-      #mapa-juridico-overlay .mapa-filtros label { min-width: 0; }
+      #mapa-filtro-empresa-wrap .ml-emp-filter { width: 100%; max-width: none; min-width: 0; }
+      #mapa-juridico-overlay .mapa-filtro-rot {
+        min-width: 0; display: block; font-size: 0.7rem; font-weight: 700; color: #64748b;
+        text-transform: uppercase; letter-spacing: 0.04em;
+      }
       #mapa-juridico-overlay .mapa-filtros select,
-      #mapa-juridico-overlay .mapa-filtros input[type="search"],
+      #mapa-juridico-overlay .mapa-filtros input[type="number"],
       #mapa-juridico-overlay .mapa-filtros input[type="text"] {
         display: block;
         width: 100%;
-        height: 32px;
+        height: 34px;
+        margin-top: 6px;
         box-sizing: border-box;
         min-width: 0;
-        border: 1px solid #cfe3d6;
+        border: 1px solid #334155;
         border-radius: 6px;
-        padding: 0 8px;
-        font-size: 0.8rem;
+        padding: 0 10px;
+        font-size: 0.85rem;
+        font-weight: 700;
+        color: #0f172a;
         background: #fff;
+        text-transform: none;
+        letter-spacing: normal;
       }
+      #mapa-juridico-overlay .mapa-filtros input[type="text"] { font-weight: 500; }
       #mapa-filtro-clientes button:hover { background: #f8fafc !important; }
       @media (max-width: 900px) {
         #mapa-juridico-overlay .mapa-filtros { grid-template-columns: 1fr 1fr; }
-        #mapa-juridico-overlay .mapa-filtro-clear { grid-column: 1 / -1; justify-self: start; }
       }
     </style>
-    <div class="mapa-header" style="flex-shrink:0;background:linear-gradient(135deg,#0d4630 0%,#105436 48%,#1a7a50 100%);box-shadow:0 4px 16px rgba(16,84,54,0.28);overflow:visible;">
-      <div style="display:flex;align-items:center;gap:12px;padding:14px 18px 12px;">
-        ${naTela ? "" : `<button type="button" class="btn btn-fechar" onclick="closeMapaJuridico()">Fechar</button>`}
-        <div style="flex:1;">
-          <div style="font-size:1.08rem;font-weight:800;color:#fff;letter-spacing:0.01em;">Mapa Jurídico — Fases processuais</div>
-          <div style="font-size:0.75rem;color:rgba(255,255,255,0.82);">${ui.nowLabel || ""}</div>
-        </div>
-        <button type="button" id="btn-mapa-juridico-pdf" onclick="exportMapaJuridicoPDF()" style="display:inline-flex;align-items:center;gap:6px;background:#fff;color:#105436;border:0;border-radius:8px;padding:8px 14px;font-weight:800;font-size:0.82rem;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.12);">
-          <i data-lucide="file-down" style="width:16px;"></i> Gerar PDF
-        </button>
-      </div>
-      <div class="mapa-filtros" style="padding:10px 18px 14px;background:rgba(255,255,255,0.08);">
-        <div id="mapa-filtro-empresa-wrap"></div>
-        <label style="font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);">Empreendimento
-          <select id="mapa-filtro-emp" onchange="mapaJuridicoSetFilter('emp', this.value)">
-            <option value="">Todos</option>
-            ${(ui.empOptions || []).map(o => `<option value="${String(o.id).replace(/"/g, "&quot;")}">${String(o.name).replace(/</g, "&lt;")}</option>`).join("")}
-          </select>
-        </label>
-        <label style="font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);">Prazo da etapa
-          <select id="mapa-filtro-prazo" onchange="mapaJuridicoSetFilter('prazo', this.value)">
-            <option value="">Todos</option>
-            <option value="VENCIDOS">Etapas vencidas</option>
-            <option value="MES">Vencem este mês</option>
-            <option value="N_DIAS">Vencem em N dias</option>
-          </select>
-        </label>
-        <label id="mapa-juridico-ndias-wrap" style="visibility:hidden;font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);">N dias
-          <input type="number" min="1" value="7" onchange="mapaJuridicoSetFilter('nDias', this.value)"
-            style="display:block;height:32px;width:100%;box-sizing:border-box;border:1px solid #cfe3d6;border-radius:6px;padding:0 8px;font-size:0.8rem;">
-        </label>
-        <label style="font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);position:relative;">Cliente sub judice
-          <div id="mapa-client-combo" style="position:relative;">
-            <input type="text" id="mapa-filtro-busca" placeholder="Clique para ver a lista de clientes..."
-              onfocus="mapaJuridicoOpenClientList()" oninput="mapaJuridicoSetSearch(this.value)" autocomplete="off">
-            <div id="mapa-filtro-clientes" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:90;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 12px 28px rgba(15,23,42,0.12);max-height:320px;overflow:auto;"></div>
+    <div class="mapa-header" style="flex-shrink:0;padding:16px 16px 0;overflow:visible;">
+      <div class="mapa-filtros-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            ${naTela ? "" : `<button type="button" class="btn btn-fechar" onclick="closeMapaJuridico()">Fechar</button>`}
+            <h3 style="margin:0;font-size:1rem;color:#1e293b;display:flex;align-items:center;gap:8px;">
+              <i data-lucide="filter" style="width:18px;color:#105436;"></i> Filtros
+            </h3>
+            <span style="font-size:0.75rem;color:#64748b;">Atualizado em ${ui.nowLabel || ""}</span>
           </div>
-        </label>
-        <div class="mapa-filtro-clear" style="padding-bottom:1px;">
-          <button type="button" onclick="mapaJuridicoClearFilters()" style="height:32px;display:inline-flex;align-items:center;gap:6px;background:#fff;color:#105436;border:0;border-radius:8px;padding:0 12px;font-weight:800;font-size:0.75rem;cursor:pointer;white-space:nowrap;">
-            <i data-lucide="eraser" style="width:14px;"></i> Limpar filtros
-          </button>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button type="button" id="btn-mapa-juridico-pdf" class="btn btn-primary" onclick="exportMapaJuridicoPDF()">
+              <i data-lucide="file-down" style="width:16px;"></i> Gerar PDF
+            </button>
+            <button type="button" class="btn btn-cancel" onclick="mapaJuridicoClearFilters()">
+              <i data-lucide="eraser" style="width:16px;"></i> Limpar filtros
+            </button>
+          </div>
+        </div>
+        <div class="mapa-filtros">
+          <div id="mapa-filtro-empresa-wrap"></div>
+          <label class="mapa-filtro-rot">Empreendimento
+            <select id="mapa-filtro-emp" onchange="mapaJuridicoSetFilter('emp', this.value)">
+              <option value="">Todos</option>
+              ${(ui.empOptions || []).map(o => `<option value="${String(o.id).replace(/"/g, "&quot;")}">${String(o.name).replace(/</g, "&lt;")}</option>`).join("")}
+            </select>
+          </label>
+          <label class="mapa-filtro-rot">Prazo da etapa
+            <select id="mapa-filtro-prazo" onchange="mapaJuridicoSetFilter('prazo', this.value)">
+              <option value="">Todos</option>
+              <option value="VENCIDOS">Etapas vencidas</option>
+              <option value="MES">Vencem este mês</option>
+              <option value="N_DIAS">Vencem em N dias</option>
+            </select>
+          </label>
+          <label id="mapa-juridico-ndias-wrap" class="mapa-filtro-rot" style="display:none;">N dias
+            <input type="number" min="1" value="7" onchange="mapaJuridicoSetFilter('nDias', this.value)">
+          </label>
+          <label class="mapa-filtro-rot mapa-filtro-cliente" style="position:relative;">Cliente sub judice
+            <div id="mapa-client-combo" style="position:relative;">
+              <input type="text" id="mapa-filtro-busca" placeholder="Clique para ver a lista de clientes..."
+                onfocus="mapaJuridicoOpenClientList()" oninput="mapaJuridicoSetSearch(this.value)" autocomplete="off">
+              <div id="mapa-filtro-clientes" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:90;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 12px 28px rgba(15,23,42,0.12);max-height:320px;overflow:auto;"></div>
+            </div>
+          </label>
         </div>
       </div>
     </div>
