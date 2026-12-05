@@ -9,6 +9,7 @@
    - envia pela caixa do Microsoft 365 configurada (GRAPH_MAILBOX, a mesma do Rydoo);
    - registra em central_email_envios: no máximo um e-mail por régua, por cliente e título, por dia. */
 const https = require("https");
+const DOMMUS_EM_BREVE = true;
 const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
 const { dados, tabela } = require("../../lib/dados-servidor");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
@@ -766,7 +767,8 @@ module.exports = async function handler(req, res) {
       r.retorno = retorno;
       // WhatsApp oficial pelo Conecta Dommus (template aprovado na Meta), para qualquer público. Grava a própria ocorrência.
       let dommusRes = null;
-      if (t.dommus && t.dommusTemplate) {
+      // Dommus em breve: desligado até a Dommus liberar a API pública (hoje 401). Para religar, tire DOMMUS_EM_BREVE.
+      if (!DOMMUS_EM_BREVE && t.dommus && t.dommusTemplate) {
         try {
           const dommusApi = require("./dommus");
           const tags = {};
