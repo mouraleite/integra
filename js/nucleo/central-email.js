@@ -1019,6 +1019,24 @@ const CentralEmailApp = {
   },
 
   // Mostra no editor se a WeSend está configurada na Vercel (login e códigos), sem expor nada sensível.
+  // Caixa recebimentos@: lê a Entrada, as pastas e os Itens Enviados (rota caixa-recebimentos, administrador).
+  async testarCaixa() {
+    try {
+      const r = await this.chamarRota("/api/caixa-recebimentos", { acao: "testar" });
+      if (!r.ok) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+      const j = r.body || {};
+      const ico = (v) => (/^OK/.test(String(v || "")) ? "✔ " : "✖ ");
+      alert("Caixa " + j.caixa + "\n\n"
+        + (j.liberadaNoIntegra ? "✔ Liberada no Integra (GRAPH_MAILBOX / GRAPH_MAILBOXES_EXTRAS)" : "✖ Não liberada no Integra") + "\n"
+        + (j.entrada ? ico(j.entrada) + "Caixa de Entrada: " + j.entrada + "\n" : "")
+        + (j.pastas ? ico(j.pastas) + "Lista de pastas: " + j.pastas + "\n" : "")
+        + (j.enviados ? ico(j.enviados) + "Itens Enviados: " + j.enviados + "\n" : "")
+        + (j.envio ? "\n" + j.envio : ""));
+    } catch (e) {
+      alert("Não consegui testar a caixa: " + ((e && e.message) || e));
+    }
+  },
+
   async conferirWesend(mostrarTudo) {
     const el = document.getElementById("cem-wesend-status");
     if (el) el.textContent = "Conferindo a WeSend…";
@@ -1669,6 +1687,7 @@ const CentralEmailApp = {
         <label>Até<input type="date" class="cem-campo" value="${this.esc(a.ate)}" onchange="CentralEmailApp.acomp().ate=this.value; CentralEmailApp.carregarAcompanhamento()"></label>
         <label>Busca<input class="cem-campo" placeholder="Cliente, título ou template" value="${this.esc(a.busca || "")}" onchange="CentralEmailApp.acomp().busca=this.value; CentralEmailApp.render()"></label>
         <button type="button" class="btn btn-outline" onclick="CentralEmailApp.atualizarConfirmacoes()"${a.atualizando ? " disabled" : ""}><i data-lucide="refresh-cw"></i> Atualizar selos</button>
+        ${this.souAdmin() ? `<button type="button" class="btn btn-outline" onclick="CentralEmailApp.testarCaixa()" title="Confere se o Integra lê a Entrada, as pastas e os Itens Enviados da caixa recebimentos@"><i data-lucide="inbox"></i> Testar caixa</button>` : ""}
         <button type="button" class="btn btn-outline" onclick="CentralEmailApp.exportarWesend()"${lista.length ? "" : " disabled"}><i data-lucide="file-spreadsheet"></i> Exportar Excel</button>
         <button type="button" class="btn btn-primary" onclick="CentralEmailApp.laudosEmLote(this)"${lista.some((e) => e.wesendEmailId) ? "" : " disabled"}><i data-lucide="archive"></i> Baixar laudos</button>
       </div>
