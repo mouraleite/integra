@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Force -Path $dest | Out-Null
 
 $arquivos = @(
   'package.json', 'package-lock.json', 'config.js', 'robo.js', 'entrar.js', 'sessao.js',
-  'passos-lote.js', 'passos-unidades.js', 'gravar-unidades.js', 'gravar.js', 'inspecionar.js', 'robo-servico.ps1', 'robo-oculto.vbs',
+  'passos-lote.js', 'gravar.js', 'inspecionar.js', 'robo-servico.ps1', 'robo-oculto.vbs',
   'robo-protocolo.vbs', 'instalar-automatico.ps1'
 )
 Write-Host 'Baixando o robô do Sienge…'
@@ -41,8 +41,6 @@ Write-Host 'Preparando o robô…'
 Set-Location $dest
 & npm install --no-fund --no-audit
 if ($LASTEXITCODE -ne 0) { throw 'Não consegui instalar as dependências do robô.' }
-# Gravador de vídeo do "Gravar como fazer" (opcional: sem ele, grava só os passos).
-try { & npx playwright install ffmpeg | Out-Null } catch { Write-Host 'Gravador de vídeo não instalado (a gravação dos passos funciona assim mesmo).' }
 
 & (Join-Path $dest 'instalar-automatico.ps1')
 Write-Host 'Abrindo o Sienge para o login neste computador…'

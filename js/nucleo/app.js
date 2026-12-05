@@ -16886,7 +16886,14 @@ function formatCpfCnpj(val) {
     unitDetails = unitDetailsRes.results[0];
   }
 
-  const municipalReg = unitDetails?.realEstateRegistration || unitDetails?.realestateRegistration || "N/D";
+  let municipalReg = unitDetails?.realEstateRegistration || unitDetails?.realestateRegistration || "N/D";
+  // Sem inscrição na API: usa a base do Relatório de Unidades do Sienge (Localização), subida em SCOD > Inscrição imobiliária.
+  if (municipalReg === "N/D" && window.InscricaoUnidades && enterpriseId && unitName && unitName !== "N/D") {
+    try {
+      const daBase = await window.InscricaoUnidades.buscar(enterpriseId, unitName);
+      if (daBase) municipalReg = daBase;
+    } catch (e) {}
+  }
   const matricula = unitDetails?.legalRegistrationNumber || unitDetails?.legalregistrationnumber || "N/D";
   let privateArea = "N/D";
   if (typeof window.resolveUnitPrivateArea === "function") {
