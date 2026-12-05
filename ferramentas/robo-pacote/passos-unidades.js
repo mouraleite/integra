@@ -164,33 +164,32 @@ async function esperarResposta(page, frame, avisos, antes, ms) {
   }
 }
 
-// Abre a tela de unidades: pelo endereço guardado ou pedindo para a pessoa abrir pelo menu na janela do robô.
-async function abrirTelaUnidades(page, log, aviso) {
-  const salva = lerTelaSalva();
-  if (salva) {
-    await page.evaluate((h) => { window.location.hash = "#/"; setTimeout(() => { window.location.hash = h; }, 300); }, salva.hash);
-    const achou = await quadroCom(page, ["empreendimento", "unidade"], 25000);
-    if (achou) return achou;
-    log("O endereço guardado da tela de unidades não abriu; pedindo para abrir pelo menu");
-  }
-  aviso("Abra no Sienge (janela do robô): Comercial > Gestão de Unidades > Unidades > Cadastro de Unidades. O robô continua sozinho quando a tela abrir.");
-  await page.bringToFront().catch(() => {});
-  const fim = Date.now() + 5 * 60000;
-  while (Date.now() < fim) {
+// Abre Cadastro de Unidades (página 598) e a aba "Consulta de Unidades", onde se filtra empreendimento e unidade.
+async function abrirTelaUnidades(page, log, avisos) {
+  for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
+  await irHash(page, PAGINA_CADASTRO);
+  let aba = null;
+  const fim = Date.now() + 25000;
+  while (!aba && Date.now() < fim) {
     for (const f of page.frames()) {
-      if (!/unidade/i.test(f.url()) && !/unidade/i.test(await f.title().catch(() => ""))) continue;
-      const c = await acharCampo(f, ["empreendimento"]);
-      if (c) {
-        const url = page.url();
-        const hash = url.includes("#") ? url.slice(url.indexOf("#")) : "";
-        if (/^#\//.test(hash)) salvarTela({ hash, quadro: f.url().split("?")[0], gravadoEm: new Date().toISOString() });
-        log("Tela de unidades encontrada" + (hash ? " (" + hash + ")" : ""));
-        return { frame: f, campo: c };
-      }
+      if (await f.evaluate(() => !!window.__roboVelho).catch(() => true)) continue;
+      const tem = await f.evaluate(() => [...document.querySelectorAll("a, span, li, td, div")].some((e) => /^\s*consulta de unidades\s*$/i.test(e.innerText || "") && (e.offsetWidth || e.offsetHeight))).catch(() => false);
+      if (tem) { aba = f; break; }
     }
-    await page.waitForTimeout(1000);
+    if (!aba) await page.waitForTimeout(600);
   }
-  throw new Error("A tela Cadastro de Unidades não foi aberta na janela do robô em 5 minutos.");
+  if (!aba) throw new Error("O Cadastro de Unidades (página 598) não abriu no Sienge ou não mostrou a aba Consulta de Unidades.");
+  log("Abrindo a aba Consulta de Unidades");
+  for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
+  const marca = await aba.evaluate(() => {
+    const el = [...document.querySelectorAll("a, span, li, td, div")].filter((e) => /^\s*consulta de unidades\s*$/i.test(e.innerText || "") && (e.offsetWidth || e.offsetHeight)).pop();
+    el.dataset.roboAba = "a" + Math.random().toString(36).slice(2, 9);
+    return el.dataset.roboAba;
+  });
+  await aba.locator(`[data-robo-aba="${marca}"]`).first().click();
+  const achou = await quadroCom(page, ["empreendimento"], 25000, true) || await quadroCom(page, ["empreendimento"], 5000);
+  if (!achou) throw new Error("A Consulta de Unidades não abriu (não achei o filtro Empreendimento).");
+  return achou;
 }
 
 async function preencher(page, campo, valor) {
@@ -199,12 +198,34 @@ async function preencher(page, campo, valor) {
   await page.waitForTimeout(700);
 }
 
-// Cadastro de Unidades > Cadastro abre direto pelo endereço (visto em 04/12/2026):
-// #/common/page/598/<base64 de "entity.unidadePK.nuUnidade=01-01&entity.unidadePK.cdEmpreendimento=10100">
-const PAGINA_CADASTRO = "#/common/page/598/";
+// Cadastro de Unidades é a página 598 do Sienge. O endereço de cada unidade é #/common/page/598/<base64 de parâmetros>.
+// O formato exato dos parâmetros é aprendido na primeira unidade aberta pela Consulta de Unidades
+// (o palpite montado a partir de um print abriu o cadastro vazio com "Exceção" em 04/12/2026).
+const PAGINA_CADASTRO = "#/common/page/598";
+function modeloSalvo() {
+  const t = lerTelaSalva();
+  return t && /\{U\}/.test(String(t.modelo || "")) && /\{E\}/.test(String(t.modelo || "")) ? t.modelo : "";
+}
 function hashDaUnidade(emp, unidade) {
-  const p = "entity.unidadePK.nuUnidade=" + encodeURIComponent(unidade.nome) + "&entity.unidadePK.cdEmpreendimento=" + encodeURIComponent(emp.id);
-  return PAGINA_CADASTRO + Buffer.from(p, "utf8").toString("base64");
+  const m = modeloSalvo();
+  if (!m) return "";
+  const p = m.split("{U}").join(unidade.nome).split("{E}").join(emp.id);
+  return PAGINA_CADASTRO + "/" + Buffer.from(p, "utf8").toString("base64");
+}
+// Depois de abrir a unidade pela consulta: guarda o formato do endereço trocando unidade e empreendimento por {U} e {E}.
+function aprenderModelo(page, emp, unidade, log) {
+  const url = page.url();
+  const i = url.indexOf(PAGINA_CADASTRO + "/");
+  if (i < 0) return;
+  let txt = "";
+  try { txt = Buffer.from(decodeURIComponent(url.slice(i + PAGINA_CADASTRO.length + 1).split(/[?#]/)[0]), "base64").toString("utf8"); } catch (e) { return; }
+  const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const reU = new RegExp("=" + esc(unidade.nome) + "(?=&|$)");
+  const reE = new RegExp("=" + esc(emp.id) + "(?=&|$)");
+  if (!reU.test(txt) || !reE.test(txt)) return;
+  const modelo = txt.replace(reU, "={U}").replace(reE, "={E}");
+  salvarTela({ hash: PAGINA_CADASTRO, modelo, gravadoEm: new Date().toISOString() });
+  log("Endereço das unidades aprendido: " + modelo);
 }
 
 // Quadro do cadastro já com a unidade e o empreendimento certos (não aceita a tela da unidade anterior).
@@ -217,7 +238,10 @@ async function quadroDaUnidade(page, emp, unidade, ms) {
       if (!insc) continue;
       const un = await acharCampo(f, ["unidade"]);
       const em = await acharCampo(f, ["empreendimento"]);
-      if (un && mesmo(un.valor, unidade.nome) && (!em || mesmo(em.valor, emp.id))) return f;
+      // Só a unidade certa e já carregada: empreendimento preenchido e igual, sem "Exceção" do Sienge.
+      if (!un || !em || !mesmo(un.valor, unidade.nome) || !mesmo(em.valor, emp.id)) continue;
+      const excecao = await f.evaluate(() => /exce[cç][aã]o|ocorreram erros/i.test(String(document.body ? document.body.innerText : "").slice(0, 3000))).catch(() => false);
+      if (!excecao) return f;
     }
     await page.waitForTimeout(600);
   }
@@ -225,33 +249,35 @@ async function quadroDaUnidade(page, emp, unidade, ms) {
 }
 
 // Troca só o hash, como o robô de pagamentos (recarregar o Sienge inteiro derruba o acesso).
-// Se o hash já é o da unidade (reabrir para conferir), passa antes pela página inicial.
-async function abrirDireto(page, emp, unidade, log) {
-  for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
-  const h = hashDaUnidade(emp, unidade);
-  for (let tentativa = 1; tentativa <= 2; tentativa++) {
-    const atual = page.url();
-    if (atual.indexOf(h) !== -1) {
-      await page.evaluate(() => { window.location.hash = "#/common/home"; }).catch(() => {});
-      await page.waitForTimeout(1500);
-    }
-    await page.evaluate((x) => { window.location.hash = x; }, h);
-    const f = await quadroDaUnidade(page, emp, unidade, 25000);
-    if (f) return f;
-    log(`${unidade.nome}: a tela da unidade não abriu (tentativa ${tentativa}); endereço atual ${page.url().split("#")[1] || "(sem rota)"}`);
+async function irHash(page, h) {
+  if (page.url().indexOf(h) !== -1 && page.url().split("#")[1] === h.slice(1)) {
+    await page.evaluate(() => { window.location.hash = "#/common/home"; }).catch(() => {});
+    await page.waitForTimeout(1500);
   }
-  return null;
+  await page.evaluate((x) => { window.location.hash = x; }, h);
 }
 
-async function abrirUnidade(page, emp, unidade, log) {
+async function abrirDireto(page, emp, unidade, log) {
+  const h = hashDaUnidade(emp, unidade);
+  if (!h) return null;
+  for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
+  await irHash(page, h);
+  const f = await quadroDaUnidade(page, emp, unidade, 25000);
+  if (!f) log(`${unidade.nome}: não abriu pelo endereço aprendido; indo pela Consulta de Unidades`);
+  return f;
+}
+
+async function abrirUnidade(page, emp, unidade, log, avisos) {
   const direto = await abrirDireto(page, emp, unidade, log);
   if (direto) return direto;
-  throw new Error(`A unidade ${unidade.nome} do empreendimento ${emp.id} não abriu no Cadastro de Unidades do Sienge (confira se o nome da unidade é igual ao do Sienge e se o usuário tem acesso à tela).`);
+  const f = await abrirPelaLista(page, emp, unidade, log, avisos);
+  aprenderModelo(page, emp, unidade, log);
+  return f;
 }
 
 // Na lista: filtra o empreendimento e a unidade e abre a edição da unidade.
 async function abrirPelaLista(page, emp, unidade, log, avisos) {
-  const tela = await abrirTelaUnidades(page, log, log);
+  const tela = await abrirTelaUnidades(page, log, avisos);
   const frame = tela.frame;
   await preencher(page, tela.campo, emp.id);
   // Campos de busca com descrição: espera o Sienge trazer o nome do empreendimento.
@@ -293,10 +319,9 @@ async function abrirPelaLista(page, emp, unidade, log, avisos) {
   if (achou.editar) await el.click();
   else await el.dblclick().catch(() => el.click());
   // Edição em página nova (quadro recarregado); se abrir na mesma página, aceita o quadro que tiver Localização.
-  const edicao = (await quadroCom(page, ["inscricao imobiliaria", "inscrição imobiliária", "inscricao municipal"], 15000, true))
-    || (await quadroCom(page, ["localizacao", "localização"], 10000));
-  if (!edicao) throw new Error("A edição da unidade não abriu (não achei o campo Inscrição imobiliária).");
-  return edicao.frame;
+  const edicao = await quadroDaUnidade(page, emp, unidade, 25000);
+  if (!edicao) throw new Error(`Cliquei na unidade ${unidade.nome} na consulta, mas o cadastro dela não abriu.`);
+  return edicao;
 }
 
 async function voltarParaLista(page) {
@@ -325,7 +350,7 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
     const item = { id: u.id, nome: u.nome, status: "", localizacao: "", inscricaoAntes: "", inscricaoDepois: "", erro: "" };
     aviso(`Unidade ${u.nome} (${i + 1} de ${dados.unidades.length})`);
     try {
-      const frame = await abrirUnidade(page, emp, u, log);
+      const frame = await abrirUnidade(page, emp, u, log, avisos);
       const loc = await acharCampo(frame, ["localizacao", "localização"]);
       const insc = await acharCampo(frame, ["inscricao imobiliaria", "inscrição imobiliária"]);
       if (!loc) throw new Error("Não achei o campo Localização na unidade.");
@@ -349,7 +374,7 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
         if (novos && !/sucesso/i.test(novos) && /erro|nao|não|inválid|invalid|obrigat/i.test(novos)) throw new Error("O Sienge avisou: " + novos);
         if (/erro ao|não foi possível|nao foi possivel/i.test(texto) && !/sucesso/i.test(texto)) throw new Error("O Sienge não confirmou a gravação: " + texto.replace(/\s+/g, " ").slice(0, 200));
         // Confere: a tela que o Sienge devolve depois de salvar (ou a unidade aberta de novo) com a inscrição gravada.
-        const conf = (await quadroDaUnidade(page, emp, u, 15000)) || (await abrirUnidade(page, emp, u, log));
+        const conf = (await quadroDaUnidade(page, emp, u, 15000)) || (await abrirUnidade(page, emp, u, log, avisos));
         const depois = await acharCampo(conf, ["inscricao imobiliaria", "inscrição imobiliária"]);
         const gravado = depois ? depois.valor.trim() : "";
         if (!mesmo(gravado, item.localizacao)) throw new Error(`Salvei, mas ao abrir de novo a Inscrição imobiliária está "${gravado}". ` + (novos ? "Aviso do Sienge: " + novos : ""));
@@ -376,4 +401,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, VERSAO: 3, copiarInscricoes, retrato, guardarRetrato };
+module.exports = { PRONTO: true, VERSAO: 4, copiarInscricoes, retrato, guardarRetrato };
