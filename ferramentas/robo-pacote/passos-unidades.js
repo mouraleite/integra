@@ -74,8 +74,59 @@ function acharCampoNoQuadro(rotulos) {
   return null;
 }
 
+// Rótulo como expressão: sem diferença de acento e maiúscula, aceitando "*" e ":" no fim ("Unidade*:").
+function regexRotulo(rotulo) {
+  const cls = { a: "[aáàâã]", e: "[eéê]", i: "[ií]", o: "[oóôõ]", u: "[uúü]", c: "[cç]" };
+  const base = String(rotulo).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const corpo = base.split("").map((ch) => (/\s/.test(ch) ? "\\s+" : cls[ch] || ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("");
+  return new RegExp("^\\s*" + corpo + "\\s*\\*?\\s*:?\\s*$", "i");
+}
+
+// Segundo jeito: pelos localizadores do Playwright, que enxergam campos dentro de shadow DOM e não dependem
+// dos scripts da página. Acha o texto do rótulo e o campo logo ao lado (célula seguinte ou próximo campo).
+async function acharCampoPorTexto(frame, rotulos) {
+  const vistos = new Set();
+  for (const rot of rotulos) {
+    const re = regexRotulo(rot);
+    if (vistos.has(String(re))) continue;
+    vistos.add(String(re));
+    const achados = frame.getByText(re);
+    const n = Math.min(await achados.count().catch(() => 0), 6);
+    for (let i = 0; i < n; i++) {
+      const r = await achados.nth(i).evaluate((el) => {
+        const visivel = (x) => !!(x && (x.offsetWidth || x.offsetHeight || x.getClientRects().length));
+        const ehCampo = (x) => x && /^(INPUT|TEXTAREA|SELECT)$/.test(x.tagName) && !/^(hidden|button|submit|image)$/i.test(x.type || "") && visivel(x);
+        const dentro = (box) => box ? [...box.querySelectorAll("input, textarea, select")].find(ehCampo) : null;
+        let campo = null;
+        if (el.tagName === "LABEL" && el.htmlFor) {
+          const raiz = el.getRootNode();
+          campo = raiz.getElementById ? raiz.getElementById(el.htmlFor) : null;
+          if (!ehCampo(campo)) campo = null;
+        }
+        const td = el.closest("td, th");
+        if (!campo && td) {
+          let sib = td.nextElementSibling;
+          for (let k = 0; sib && k < 2 && !campo; k++, sib = sib.nextElementSibling) campo = dentro(sib);
+        }
+        if (!campo) {
+          let p = el.parentElement;
+          for (let k = 0; p && k < 3 && !campo; k++, p = p.parentElement) {
+            campo = [...p.querySelectorAll("input, textarea, select")].find((x) => ehCampo(x) && (el.compareDocumentPosition(x) & 4));
+          }
+        }
+        if (!campo) return null;
+        if (!campo.dataset.roboCampo) campo.dataset.roboCampo = "t" + Math.random().toString(36).slice(2, 9);
+        return { marca: campo.dataset.roboCampo, valor: String(campo.value || ""), soLeitura: !!(campo.readOnly || campo.disabled), velho: campo.dataset.roboVelho === "1" };
+      }).catch(() => null);
+      if (r) return r;
+    }
+  }
+  return null;
+}
+
 async function acharCampo(frame, rotulos) {
-  const r = await frame.evaluate(acharCampoNoQuadro, rotulos).catch(() => null);
+  let r = await frame.evaluate(acharCampoNoQuadro, rotulos).catch(() => null);
+  if (!r) r = await acharCampoPorTexto(frame, rotulos);
   if (!r) return null;
   return { ...r, loc: frame.locator(`[data-robo-campo="${r.marca}"]`).first() };
 }
@@ -97,7 +148,13 @@ async function retrato(page) {
         .filter(visivel).slice(0, 120).map((e) => ({ tag: e.tagName.toLowerCase(), name: e.name || "", id: e.id || "", texto: txt(e), title: e.title || e.alt || "" }));
       return { titulo: document.title, campos, botoes, texto: String(document.body ? document.body.innerText : "").replace(/\s+/g, " ").slice(0, 600) };
     }).catch(() => null);
-    if (d && (d.campos.length || d.botoes.length)) quadros.push({ url: f.url().split("?")[0], ...d });
+    // Também pelos localizadores (enxergam shadow DOM): quantos campos há e os rótulos que interessam.
+    const porLocalizador = { campos: await f.locator("input:visible, textarea:visible, select:visible").count().catch(() => -1) };
+    for (const rot of ["Localização", "Inscrição imobiliária", "Unidade", "Empreendimento", "Código"]) {
+      const c = await acharCampoPorTexto(f, [rot]).catch(() => null);
+      porLocalizador[rot] = c ? c.valor : null;
+    }
+    if ((d && (d.campos.length || d.botoes.length)) || porLocalizador.campos > 0) quadros.push({ url: f.url().split("?")[0], ...(d || { avaliar: "falhou" }), porLocalizador });
   }
   return { url: page.url().split("?")[0], quadros };
 }
@@ -151,7 +208,17 @@ async function clicarTexto(frame, textos) {
     el.dataset.roboBotao = "b" + Math.random().toString(36).slice(2, 9);
     return el.dataset.roboBotao;
   }, textos).catch(() => "");
-  if (!marca) return false;
+  if (!marca) {
+    // Botão dentro de shadow DOM ou de tela que a busca acima não enxerga: pelo papel de botão.
+    for (const t of textos) {
+      const b = frame.getByRole("button", { name: regexRotulo(t) }).first();
+      if (await b.isVisible().catch(() => false)) {
+        await b.click();
+        return true;
+      }
+    }
+    return false;
+  }
   await frame.evaluate(() => { window.__roboAntes = 1; }).catch(() => {});
   await frame.locator(`[data-robo-botao="${marca}"]`).first().click();
   return true;
@@ -538,4 +605,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, VERSAO: 9, copiarInscricoes, retrato, guardarRetrato };
+module.exports = { PRONTO: true, VERSAO: 10, copiarInscricoes, retrato, guardarRetrato };
