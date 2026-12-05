@@ -7563,14 +7563,23 @@ window.getCrmUsersList = function() {
   const live = (window.ConfigUsersApp && Array.isArray(window.ConfigUsersApp.users))
     ? window.ConfigUsersApp.users.filter(Boolean)
     : [];
-  let stored = [];
-  try { stored = JSON.parse(localStorage.getItem("crm_users") || "[]") || []; } catch (e) { stored = []; }
-  if (!Array.isArray(stored)) stored = [];
+  let raw = "";
+  try { raw = localStorage.getItem("crm_users") || "[]"; } catch (e) { raw = "[]"; }
   const nuvem = Array.isArray(window._crmUsersNuvem) ? window._crmUsersNuvem : [];
+  // Cache: a mesma lista é pedida milhares de vezes por render (permissões, "ver como", operador de cada cliente).
+  // Só recalcula quando muda alguma das três fontes (texto do localStorage, lista da nuvem ou a da tela de usuários).
+  const vivo = window.ConfigUsersApp && window.ConfigUsersApp.users;
+  const c = window._crmUsersListCache;
+  if (c && c.raw === raw && c.nuvem === nuvem && c.nuvemN === nuvem.length && c.vivo === vivo && c.vivoN === live.length) {
+    return c.lista.slice();
+  }
+  let stored = [];
+  try { stored = JSON.parse(raw) || []; } catch (e) { stored = []; }
+  if (!Array.isArray(stored)) stored = [];
   const unidos = window.crmUnirListasDeUsuarios([nuvem, stored, live]);
-  if (unidos.length) return unidos;
-  if (live.length) return live.slice();
-  return stored;
+  const lista = unidos.length ? unidos : (live.length ? live.slice() : stored);
+  window._crmUsersListCache = { raw, nuvem, nuvemN: nuvem.length, vivo, vivoN: live.length, lista };
+  return lista.slice();
 };
 
 window.isCrmAdminProfileName = function(name) {
@@ -7719,10 +7728,22 @@ window.crmPodeVerOutrosPerfis = function() {
     || window.crmTerceirizadasAcompanhadas().length > 0;
 };
 
+/* Chamada milhares de vezes por render no "ver como" (filtro da carteira cliente a cliente): o resultado fica em
+   cache por 3 s. Trocar de usuário muda o sessionStorage, o que já invalida o cache. */
+window._crmImpCache = null;
 window.crmImpersonacaoAtual = function() {
   let raw = "";
   try { raw = sessionStorage.getItem(window.CRM_TESTE_CONTA_KEY) || ""; } catch (e) { raw = ""; }
   if (!raw) return null;
+  const meuEmail = String((window.AppState && AppState.currentUser && AppState.currentUser.email) || "").toLowerCase();
+  const c = window._crmImpCache;
+  if (c && c.raw === raw && c.meu === meuEmail && Date.now() - c.t < 3000) return c.alvo;
+  const alvo = window._crmImpersonacaoCalcular(raw);
+  window._crmImpCache = { raw, meu: meuEmail, alvo, t: Date.now() };
+  return alvo;
+};
+
+window._crmImpersonacaoCalcular = function(raw) {
   const admin = window.crmAdministradorReal();
   let salvo = null;
   try { salvo = JSON.parse(raw); } catch (e) { salvo = null; }
@@ -8488,7 +8509,15 @@ async function initializeApplication() {
       const opTokens = o.split(" ").filter(t => t.length > 1);
       if (opTokens.length && opTokens.every(t => a.includes(t))) return true;
       try {
-          const users = JSON.parse(localStorage.getItem('crm_users') || '[]') || [];
+          // Lista lida do localStorage no máximo a cada 3 s (era um JSON.parse por comparação).
+          const cu = window._crmUsersLocalCache;
+          let users;
+          if (cu && Date.now() - cu.t < 3000) users = cu.lista;
+          else {
+            users = JSON.parse(localStorage.getItem('crm_users') || '[]') || [];
+            window._crmUsersLocalCache = { t: Date.now(), lista: users };
+          }
+          if (!Array.isArray(users)) users = [];
           const u = users.find(user => {
               const name = normalize(user.name);
               const sienge = normalize(user.sienge_user);
