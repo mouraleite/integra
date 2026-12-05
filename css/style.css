@@ -12741,6 +12741,23 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem-card:has(.cem2) { width: min(1120px, 100%); }
 .cem2 .cem-escrever { display: flex; flex-direction: column; gap: 12px; }
 .cem2-bloco { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; background: #fff; }
+/* 05/12/2026: editor em abas (Identificação, Público, Quando enviar, Destinatários, Anexos e canal). */
+.cem3-abas { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin-bottom: 10px; background: #f1f5f9; border-radius: 10px; }
+.cem3-aba { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #475569; font-size: 0.76rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.cem3-aba:hover { color: #105436; }
+.cem3-aba.is-on { background: #fff; color: #105436; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
+.cem3-aba-n { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: #e2e8f0; color: #334155; font-size: 0.68rem; }
+.cem3-aba.is-on .cem3-aba-n { background: #105436; color: #fff; }
+.cem3-pend { display: none; width: 7px; height: 7px; border-radius: 50%; background: #dc2626; position: absolute; top: 4px; right: 4px; }
+.cem3-aba.tem-pend .cem3-pend { display: block; }
+.cem2 [data-cem-aba][hidden] { display: none !important; }
+.cem3-situacoes { flex-wrap: wrap; }
+.cem3-filtros { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 6px; }
+.cem3-filtros .ml-emp-filter { width: 100%; }
+.cem3-tags { display: grid; grid-template-columns: 1fr; gap: 4px; max-height: 220px; overflow: auto; padding: 6px 8px; border: 1px solid #e2e8f0; border-radius: 8px; margin-top: 4px; }
+.cem3-inline { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 0.8rem; white-space: nowrap; }
+#cem-regua-wrap[hidden] { display: none !important; }
+.cem3-inline input { width: 70px; }
 .cem2-tit { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 0.82rem; color: #105436; }
 .cem2-tit span { width: 22px; height: 22px; border-radius: 50%; background: #105436; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 0.72rem; }
 .cem2-tit-linha { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; flex-wrap: wrap; }

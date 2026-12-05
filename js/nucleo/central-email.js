@@ -182,7 +182,9 @@ const CentralEmailApp = {
   assinatura(t) {
     return [t && t.nome, t && t.assunto, t && t.corpo, t && t.tag, t && t.diasVencido,
       (t && t.destino) || "contrato", (t && t.para) || "", (t && t.cc) || "", (t && t.remetente) || "", (t && t.layout) || "", JSON.stringify((t && t.layoutTextos) || {}), Number(t && t.diasPagamento) || 0,
-      !!(t && t.wesend), !!(t && t.wesend && t.anexarNex)].join("\u0001");
+      !!(t && t.wesend), !!(t && t.wesend && t.anexarNex),
+      // Público, gatilho e frequência também pedem nova aprovação quando mudam.
+      JSON.stringify(this.publicoDe(t)), this.gatilhoDe(t), this.frequenciaDe(t), this.intervaloDe(t)].join("\u0001");
   },
 
   // Lista de e-mails válidos, sem repetição, a partir de texto separado por vírgula, ponto e vírgula ou espaço.
@@ -249,6 +251,8 @@ const CentralEmailApp = {
   },
 
   rotuloTag(id) {
+    if (id === "todas") return "Todas as tags";
+    if (id === "" || id == null) return "—";
     const n = Number(id);
     const achou = this.tags().find((t) => t.id === n);
     return achou ? achou.label : "Tag";
@@ -400,10 +404,29 @@ const CentralEmailApp = {
 
   // aPartir: true = atraso igual ou maior que o do template (Forçar envio); padrão = exatamente os dias do template.
   clientesDoTemplate(t, aPartir) {
+    // Adimplentes, quitados e ativos vêm da Posição de Estoque (servidor), não da fila de cobrança.
+    const pub = this.publicoDe(t);
+    if (pub.situacao !== "inadimplentes") return [];
     const lista = window.rawClientList || [];
+    const todas = t.tag === "todas";
     const tag = Number(t.tag);
     const alvo = Number(t.diasVencido);
-    if (!Number.isFinite(tag) || !Number.isFinite(alvo)) return [];
+    if ((!todas && !Number.isFinite(tag)) || !Number.isFinite(alvo)) return [];
+    if (todas) {
+      // "Todas as tags, menos as marcadas": cada cliente conta o atraso pela própria tag.
+      if (typeof window.getFilaQueueGroup !== "function") return [];
+      const fora = new Set(pub.tagsExcluidas.map(Number));
+      const J0 = window.CentralEmailJanela;
+      const folga0 = J0 ? J0.folgaHoje(t) : 0;
+      return lista.filter((c) => {
+        const g = Number(window.getFilaQueueGroup(c));
+        if (!Number.isFinite(g) || fora.has(g)) return false;
+        const dias = this.diasAtraso(c, g);
+        if (aPartir ? !(dias >= alvo) : !(dias >= alvo && dias <= alvo + folga0)) return false;
+        if (t.semTerceirizada && this.clienteNaTerceirizada(c)) return false;
+        return this.clienteNoPublico(pub, c);
+      });
+    }
     const reenviar = this.tagReenviar();
     const hoje41 = tag === reenviar && this.excecao41Hoje();
     // Prazo que caiu em sábado, domingo ou feriado vai no próximo dia útil (segunda pega N, N+1 e N+2).
@@ -422,7 +445,7 @@ const CentralEmailApp = {
       }
       // 02/12/2026: template com "Não enviar para a terceirizada" pula os clientes da carteira dela.
       if (t.semTerceirizada && this.clienteNaTerceirizada(c)) return false;
-      return true;
+      return this.clienteNoPublico(pub, c);
     });
   },
 
@@ -455,7 +478,7 @@ const CentralEmailApp = {
         nome: String((t && t.nome) || "").trim(),
         assunto: String((t && t.assunto) || "").trim(),
         corpo: String((t && t.corpo) || ""),
-        tag: tags.has(Number(t && t.tag)) ? Number(t.tag) : "",
+        tag: t && t.tag === "todas" ? "todas" : (t && t.tag !== "" && t.tag != null && tags.has(Number(t.tag)) ? Number(t.tag) : ""),
         diasVencido: Math.max(0, Math.round(Number(t && t.diasVencido) || 0)),
         // Dias até o retorno: a ocorrência do envio tira o título da fila nova da Agenda até essa data.
         diasRetorno: t && t.diasRetorno != null && t.diasRetorno !== "" && Number.isFinite(Number(t.diasRetorno))
@@ -478,10 +501,371 @@ const CentralEmailApp = {
         diasPagamento: Math.min(30, Math.max(0, Math.round(Number(t && t.diasPagamento) || 0))),
         // Janela de envio (dias úteis e horário) e canal WeSend com a NEX anexa: também no "extra".
         janela: window.CentralEmailJanela ? CentralEmailJanela.janelaDe(t) : { ativa: true, de: "08:00", ate: "18:00" },
-        wesend: !!(t && t.wesend),
-        anexarNex: !!(t && t.wesend && t.anexarNex)
+        wesend: !!(t && t.wesend) && this.publicoDe(t).situacao === "inadimplentes",
+        anexarNex: !!(t && t.wesend && t.anexarNex) && this.publicoDe(t).situacao === "inadimplentes",
+        // Público (empresa, empreendimento, cidade, situação e tags fora), gatilho e frequência: no "extra".
+        publico: this.publicoDe(t),
+        gatilho: this.gatilhoDe(t),
+        frequencia: this.frequenciaDe(t),
+        intervaloDias: this.intervaloDe(t)
       };
     }).filter((t) => t.id && t.nome);
+  },
+
+  /* ---------- Público, gatilho e frequência (05/12/2026) ----------
+     publico.situacao: inadimplentes (fila de cobrança) | adimplentes | quitados | ativos (Posição de Estoque).
+     empresas/empreendimentos/cidades vazios = todos. tagsExcluidas só vale para inadimplentes com tag "todas".
+     Adimplentes, quitados e ativos: só disparo manual e só e-mail comum (nada de WeSend, NEX ou boleto). */
+  SITUACOES_PUBLICO: [
+    { id: "inadimplentes", rotulo: "Inadimplentes", dica: "Clientes da fila de cobrança (com parcela vencida)." },
+    { id: "adimplentes", rotulo: "Ativos adimplentes", dica: "Em dia, pela Posição de Estoque do Comercial. Só disparo manual." },
+    { id: "quitados", rotulo: "Quitados", dica: "Contratos quitados, pela Posição de Estoque do Comercial. Só disparo manual." },
+    { id: "ativos", rotulo: "Todos os ativos", dica: "Adimplentes e inadimplentes, pela Posição de Estoque do Comercial. Só disparo manual." }
+  ],
+
+  publicoDe(t) {
+    const p = (t && t.publico && typeof t.publico === "object") ? t.publico : {};
+    const lista = (v) => (Array.isArray(v) ? v : []).map((x) => String(x).trim()).filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).slice(0, 500);
+    const situacao = this.SITUACOES_PUBLICO.some((s) => s.id === p.situacao) ? p.situacao : "inadimplentes";
+    return {
+      situacao,
+      empresas: lista(p.empresas),
+      empreendimentos: lista(p.empreendimentos),
+      cidades: lista(p.cidades).map((c) => c.toUpperCase()),
+      tagsExcluidas: situacao === "inadimplentes" ? lista(p.tagsExcluidas) : []
+    };
+  },
+
+  soManual(t) {
+    return this.publicoDe(t).situacao !== "inadimplentes";
+  },
+
+  gatilhoDe(t) {
+    if (this.soManual(t)) return "manual";
+    return t && t.gatilho === "manual" ? "manual" : "dias_vencido";
+  },
+
+  // Templates antigos (sem o campo) seguem como antes: recorrentes, sem repetir no dia seguinte.
+  frequenciaDe(t) {
+    return t && t.frequencia === "unico" ? "unico" : "recorrente";
+  },
+
+  intervaloDe(t) {
+    const n = Math.round(Number(t && t.intervaloDias));
+    return Number.isFinite(n) && n >= 1 ? Math.min(365, n) : 1;
+  },
+
+  rotuloSituacao(id) {
+    const s = this.SITUACOES_PUBLICO.find((x) => x.id === id);
+    return s ? s.rotulo : "Inadimplentes";
+  },
+
+  /* Opções das listas: empresas e empreendimentos do cadastro de centros de custo; cidades das regras de cidade. */
+  centrosCusto() {
+    const A = window.AppState || {};
+    return (A.cachedCostCenters || A.costCenters || []).filter((cc) => cc && cc.id != null);
+  },
+
+  empresaDoCc(ccId) {
+    const cc = typeof window.findCachedCostCenter === "function" ? window.findCachedCostCenter(ccId) : null;
+    const v = cc && (cc.companyId != null ? cc.companyId : cc.company_id);
+    return v == null ? "" : String(v);
+  },
+
+  cidadeDoCc(ccId) {
+    if (typeof window.resolveCityRuleId !== "function") return "";
+    try { return String((window.resolveCityRuleId(ccId) || {}).city || "").toUpperCase(); } catch (e) { return ""; }
+  },
+
+  opcoesEmpresas() {
+    const A = window.AppState || {};
+    const usadas = new Set(this.centrosCusto().map((cc) => String(cc.companyId != null ? cc.companyId : (cc.company_id != null ? cc.company_id : ""))).filter(Boolean));
+    const comp = (A.companies || []).filter((c) => c && c.id != null && (!usadas.size || usadas.has(String(c.id))));
+    return comp.map((c) => ({ id: String(c.id), label: c.id + " - " + String(c.name || c.tradeName || "").toUpperCase() }));
+  },
+
+  opcoesEmpreendimentos(empresas) {
+    const filtro = new Set((empresas || []).map(String));
+    return this.centrosCusto()
+      .filter((cc) => !filtro.size || filtro.has(String(cc.companyId != null ? cc.companyId : cc.company_id)))
+      .map((cc) => ({ id: String(cc.id), label: cc.id + " - " + String(cc.name || "").toUpperCase() }));
+  },
+
+  opcoesCidades() {
+    const vistas = new Set();
+    this.centrosCusto().forEach((cc) => { const c = this.cidadeDoCc(cc.id); if (c) vistas.add(c); });
+    return [...vistas].sort((a, b) => a.localeCompare(b, "pt-BR")).map((c) => ({ id: c, label: this.titulo(c) }));
+  },
+
+  // Centro de custo dentro do recorte de empresa, empreendimento e cidade do público.
+  ccNoPublico(pub, ccId) {
+    if (!pub) return true;
+    const id = String(ccId == null ? "" : ccId);
+    if (pub.empreendimentos.length && !pub.empreendimentos.includes(id)) return false;
+    if (pub.empresas.length && !pub.empresas.includes(this.empresaDoCc(id))) return false;
+    if (pub.cidades.length && !pub.cidades.includes(this.cidadeDoCc(id))) return false;
+    return true;
+  },
+
+  clienteNoPublico(pub, c) {
+    if (!pub || (!pub.empresas.length && !pub.empreendimentos.length && !pub.cidades.length)) return true;
+    return this.ccNoPublico(pub, c && c.costCenterId);
+  },
+
+  // Empreendimentos que o servidor deve ler na Posição de Estoque (empresa e cidade viram empreendimentos aqui).
+  empreendimentosDoPublico(pub) {
+    if (!pub.empresas.length && !pub.empreendimentos.length && !pub.cidades.length) return [];
+    const ids = this.centrosCusto().map((cc) => String(cc.id)).filter((id) => this.ccNoPublico(pub, id));
+    return ids.length ? ids : ["0"];
+  },
+
+  resumoPublico(t) {
+    const p = this.publicoDe(t);
+    const partes = [this.rotuloSituacao(p.situacao)];
+    if (p.empresas.length) partes.push(p.empresas.length === 1 ? "1 empresa" : p.empresas.length + " empresas");
+    if (p.empreendimentos.length) partes.push(p.empreendimentos.length === 1 ? "1 empreendimento" : p.empreendimentos.length + " empreendimentos");
+    if (p.cidades.length) partes.push(p.cidades.length === 1 ? this.titulo(p.cidades[0]) : p.cidades.length + " cidades");
+    if (p.tagsExcluidas.length) partes.push(p.tagsExcluidas.length + " tag(s) fora");
+    return partes.join(" · ");
+  },
+
+  /* Público do servidor (Posição de Estoque): adimplentes, quitados ou ativos, só com o batimento de hoje fechado. */
+  async publicoDoEstoque(t) {
+    const pub = this.publicoDe(t);
+    const r = await this.chamarRota("/api/central-email-publico", { situacao: pub.situacao, empreendimentos: this.empreendimentosDoPublico(pub) });
+    if (!r.ok) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+    // Empresa e cidade conferidas aqui também (o servidor só recebe os empreendimentos).
+    const clientes = ((r.body && r.body.clientes) || []).filter((c) => this.ccNoPublico(pub, c.enterpriseId));
+    return { batimento: (r.body && r.body.batimento) || {}, clientes };
+  },
+
+  async chamarRota(url, corpo) {
+    const auth = window.MouraAuth;
+    const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["X-Integra-Token"] = token;
+    const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(corpo || {}) });
+    const body = await res.json().catch(() => null);
+    return { ok: res.ok, status: res.status, body };
+  },
+
+  contextoEstoque(c) {
+    const nome = String((c && c.customerName) || "").trim();
+    return {
+      primeiro_nome: this.titulo(nome.split(/\s+/)[0] || "") || "—",
+      nome: nome || "—",
+      unidade: String((c && c.unitName) || "").trim() || "—",
+      empreendimento: String((c && c.enterpriseName) || "").trim() || "—",
+      cidade: this.titulo(this.cidadeDoCc(c && c.enterpriseId)) || "—",
+      titulo: String((c && c.titulo) || "").trim() || "—"
+    };
+  },
+
+  /* ---------- Editor em abas ---------- */
+  ABAS_EDITOR: [
+    { id: "ident", rotulo: "Identificação" },
+    { id: "publico", rotulo: "Público" },
+    { id: "quando", rotulo: "Quando enviar" },
+    { id: "dest", rotulo: "Destinatários" },
+    { id: "canal", rotulo: "Anexos e canal" }
+  ],
+
+  abaEditor(aba) {
+    this.abaEd = this.ABAS_EDITOR.some((a) => a.id === aba) ? aba : "ident";
+    document.querySelectorAll("#cem-modal [data-cem-aba]").forEach((el) => { el.hidden = el.getAttribute("data-cem-aba") !== this.abaEd; });
+    document.querySelectorAll("#cem-modal .cem3-aba").forEach((b) => {
+      const on = b.getAttribute("data-aba") === this.abaEd;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+  },
+
+  // Ponto vermelho na aba que tem campo obrigatório faltando.
+  pendenciasEditor() {
+    const val = (id) => String((document.getElementById(id) || {}).value || "").trim();
+    const p = {};
+    p.ident = !val("cem-nome") || !val("cem-assunto");
+    const sit = this.situacaoForm();
+    const manual = sit !== "inadimplentes" || this.gatilhoForm() === "manual";
+    p.publico = sit === "inadimplentes" && val("cem-tag") === "";
+    const dias = Number(val("cem-dias"));
+    p.quando = (!manual && (val("cem-dias") === "" || !Number.isFinite(dias) || dias < 0))
+      || (this.frequenciaForm() === "recorrente" && !(Number(val("cem-intervalo")) >= 1));
+    const dest = document.querySelector('input[name="cem-destino"]:checked');
+    p.dest = !!(dest && dest.value === "fixo" && !this.listaEmails(val("cem-para")).length);
+    p.canal = false;
+    return p;
+  },
+
+  pintarPendencias() {
+    const p = this.pendenciasEditor();
+    document.querySelectorAll("#cem-modal .cem3-aba").forEach((b) => {
+      b.classList.toggle("tem-pend", !!p[b.getAttribute("data-aba")]);
+    });
+  },
+
+  situacaoForm() {
+    const m = document.querySelector('input[name="cem-situacao"]:checked');
+    return m ? m.value : ((this.pubEd && this.pubEd.situacao) || "inadimplentes");
+  },
+
+  gatilhoForm() {
+    if (this.situacaoForm() !== "inadimplentes") return "manual";
+    const m = document.querySelector('input[name="cem-gatilho"]:checked');
+    return m && m.value === "manual" ? "manual" : "dias_vencido";
+  },
+
+  frequenciaForm() {
+    const m = document.querySelector('input[name="cem-freq"]:checked');
+    return m && m.value === "unico" ? "unico" : "recorrente";
+  },
+
+  publicoForm() {
+    const e = this.pubEd || {};
+    return this.publicoDe({ publico: { situacao: this.situacaoForm(), empresas: e.empresas, empreendimentos: e.empreendimentos, cidades: e.cidades, tagsExcluidas: e.tagsExcluidas } });
+  },
+
+  publicoHtml(atual) {
+    const pub = this.publicoDe(atual);
+    const radios = this.SITUACOES_PUBLICO.map((s) => `<label class="cem-radio" title="${this.esc(s.dica)}"><input type="radio" name="cem-situacao" value="${s.id}"${pub.situacao === s.id ? " checked" : ""} onchange="CentralEmailApp.trocarSituacao()"> ${this.esc(s.rotulo)}</label>`).join("");
+    const tagsOpc = `<option value="todas"${atual && atual.tag === "todas" ? " selected" : ""}>Todas as tags (menos as marcadas abaixo)</option>`
+      + this.tags().map((t) => `<option value="${t.id}"${atual && atual.tag !== "todas" && atual.tag !== "" && Number(atual.tag) === t.id ? " selected" : ""}>${this.esc(t.label)}</option>`).join("");
+    return `<section class="cem2-bloco" data-cem-aba="publico" hidden>
+      <h4 class="cem2-tit"><span>2</span> Público</h4>
+      <span class="cem-rotulo">Situação do cliente</span>
+      <div class="cem-dest-opcoes cem3-situacoes" role="radiogroup">${radios}</div>
+      <div id="cem-pub-inad">
+        <div class="cem2-grade"><label class="cem2-span">Tag da fila<select id="cem-tag" class="cem-campo" onchange="CentralEmailApp.iaTrocouTag()">${atual ? "" : `<option value="" selected disabled>Escolha a tag</option>`}${tagsOpc}</select></label></div>
+        <div id="cem-pub-tags"></div>
+      </div>
+      <p class="cem2-nota" id="cem-pub-estoque" hidden>Adimplentes, quitados e ativos saem da <strong>Posição de Estoque</strong> do Comercial. O disparo só libera quando o batimento de hoje fechou. Vão só por e-mail comum (sem WeSend, NEX ou boleto).</p>
+      <span class="cem-rotulo" style="margin-top:10px;">Onde aplicar (vazio = todos)</span>
+      <div class="cem3-filtros" id="cem-pub-filtros"></div>
+      <p class="cem2-nota" id="cem-pub-resumo"></p>
+    </section>`;
+  },
+
+  pintarFiltrosPublico() {
+    const box = document.getElementById("cem-pub-filtros");
+    if (!box || !window.MlEmpresaFilter) return;
+    const e = this.pubEd;
+    const F = window.MlEmpresaFilter;
+    const conf = [
+      { id: "cem-pub-emp", label: "Empresas", campo: "empresas", items: this.opcoesEmpresas(), nouns: { singular: "empresa", plural: "empresas" } },
+      { id: "cem-pub-cc", label: "Empreendimentos", campo: "empreendimentos", items: this.opcoesEmpreendimentos(e.empresas), nouns: { singular: "empreendimento", plural: "empreendimentos" } },
+      { id: "cem-pub-cid", label: "Cidades", campo: "cidades", items: this.opcoesCidades(), nouns: { singular: "cidade", plural: "cidades" }, keepOrder: true }
+    ];
+    box.innerHTML = conf.map((c) => F.html({
+      id: c.id, label: c.label, items: c.items, selectedIds: e[c.campo], open: e.aberto === c.id, query: (e.busca || {})[c.id] || "",
+      emptyMeansAll: true, nouns: c.nouns, keepOrder: !!c.keepOrder
+    })).join("");
+    conf.forEach((c) => {
+      F.bind(c.id, {
+        toggleOpen: () => { e.aberto = e.aberto === c.id ? "" : c.id; this.pintarFiltrosPublico(); },
+        close: () => { if (e.aberto === c.id) { e.aberto = ""; this.pintarFiltrosPublico(); } },
+        setQuery: (q) => {
+          e.busca = Object.assign({}, e.busca, { [c.id]: q });
+          const list = document.getElementById(c.id + "-list");
+          if (list) list.innerHTML = F.listHtml({ id: c.id, items: c.items, selectedIds: e[c.campo], query: q, nouns: c.nouns, keepOrder: !!c.keepOrder });
+        },
+        toggleId: (id, on) => {
+          const s = new Set(e[c.campo]);
+          if (on) s.add(String(id)); else s.delete(String(id));
+          e[c.campo] = [...s];
+          this.mudouPublico();
+        },
+        selectAll: () => { e[c.campo] = c.items.map((x) => String(x.id)); this.mudouPublico(); },
+        selectNone: () => { e[c.campo] = []; this.mudouPublico(); }
+      });
+    });
+    if (window.lucide && lucide.createIcons) lucide.createIcons({ root: box });
+  },
+
+  pintarTagsExcluidas() {
+    const box = document.getElementById("cem-pub-tags");
+    if (!box) return;
+    const todas = String((document.getElementById("cem-tag") || {}).value || "") === "todas";
+    if (!todas) { box.innerHTML = ""; return; }
+    const fora = new Set((this.pubEd.tagsExcluidas || []).map(String));
+    box.innerHTML = `<span class="cem-rotulo">Tags que ficam de fora</span><div class="cem3-tags">${this.tags().map((t) => `<label class="cem-radio"><input type="checkbox" value="${t.id}"${fora.has(String(t.id)) ? " checked" : ""} onchange="CentralEmailApp.trocarTagExcluida(this.value, this.checked)"> ${this.esc(t.label)}</label>`).join("")}</div>`;
+  },
+
+  trocarTagExcluida(id, on) {
+    const s = new Set((this.pubEd.tagsExcluidas || []).map(String));
+    if (on) s.add(String(id)); else s.delete(String(id));
+    this.pubEd.tagsExcluidas = [...s];
+    this.mudouPublico();
+  },
+
+  mudouPublico() {
+    this.pintarFiltrosPublico();
+    this.pintarResumoPublico();
+    this.montarClientesPrevia();
+    this.atualizarPreview();
+    this.pintarPendencias();
+  },
+
+  pintarResumoPublico() {
+    const el = document.getElementById("cem-pub-resumo");
+    if (!el) return;
+    const pub = this.publicoForm();
+    if (pub.situacao !== "inadimplentes") {
+      el.textContent = this.resumoPublico({ publico: pub }) + ". A contagem e o batimento são conferidos no \"Disparar agora\".";
+      return;
+    }
+    const lista = window.rawClientList || [];
+    if (!lista.length) { el.textContent = this.resumoPublico({ publico: pub }) + ". A fila de cobrança ainda não carregou nesta sessão."; return; }
+    const n = lista.filter((c) => this.clienteNoPublico(pub, c)).length;
+    el.textContent = this.resumoPublico({ publico: pub }) + ": " + n + " título(s) da fila de hoje no recorte (antes da tag e dos dias).";
+  },
+
+  // Adimplentes/quitados/ativos: esconde tag, dias e gatilho por dias, e as opções WeSend/NEX.
+  trocarSituacao() {
+    const sit = this.situacaoForm();
+    if (this.pubEd) this.pubEd.situacao = sit;
+    const inad = sit === "inadimplentes";
+    const mostra = (id, on) => { const el = document.getElementById(id); if (el) el.hidden = !on; };
+    mostra("cem-pub-inad", inad);
+    mostra("cem-pub-estoque", !inad);
+    mostra("cem-gatilho-wrap", inad);
+    mostra("cem-canal-inad", inad);
+    mostra("cem-canal-estoque", !inad);
+    if (!inad) {
+      ["cem-wesend", "cem-nex"].forEach((id) => { const el = document.getElementById(id); if (el) el.checked = false; });
+      const w = document.getElementById("cem-nex-wrap");
+      if (w) w.hidden = true;
+    }
+    this.trocarGatilho();
+    this.pintarTagsExcluidas();
+    this.mudouPublico();
+  },
+
+  trocarGatilho() {
+    const manual = this.gatilhoForm() === "manual";
+    const inad = this.situacaoForm() === "inadimplentes";
+    const dias = document.getElementById("cem-dias-wrap");
+    if (dias) {
+      dias.hidden = !inad;
+      const rot = dias.querySelector(".cem3-rot-dias");
+      if (rot) rot.textContent = manual ? "A partir de quantos dias vencido" : "Dias depois de vencido";
+    }
+    const dp = document.getElementById("cem-diaspag-wrap");
+    if (dp && !inad) dp.style.display = "none";
+    // Disparo manual não usa o interruptor da régua do dia.
+    const rg = document.getElementById("cem-regua-wrap");
+    if (rg) rg.hidden = manual;
+    const nota = document.getElementById("cem-gatilho-nota");
+    if (nota) nota.textContent = manual
+      ? "Disparo manual: o administrador clica em \"Disparar agora\" na lista de templates. A régua do dia não envia este template."
+      : "Pela régua: entra na fila do dia quando o título completa os dias de atraso.";
+    this.pintarPendencias();
+  },
+
+  trocarFrequencia() {
+    const rec = this.frequenciaForm() === "recorrente";
+    const w = document.getElementById("cem-intervalo-wrap");
+    if (w) w.hidden = !rec;
+    this.pintarPendencias();
   },
 
   /* ---------- editor: lateral de variáveis, janela de envio e WeSend ---------- */
@@ -1227,14 +1611,13 @@ const CentralEmailApp = {
     const dest = (rot, valor) => `<div class="cem-dest"><span>${rot}</span><b title="${this.esc(valor)}">${this.esc(valor)}</b></div>`;
     const linhas = this.state.templates.map((t) => `<tr class="${t.status === "aprovado" && !t.ativo ? "cem-desligada" : ""}">
       <td title="${this.esc(t.nome)}" class="cem-quebra"><strong class="cem-nome">${this.esc(t.nome)}</strong>${t.criadoPorNome ? `<small class="cem-cc cem-criado">Criado por ${this.esc(t.criadoPorNome)}</small>` : ""}</td>
-      <td class="cem-quebra"><div class="cem-quando"><span class="cem-dias">${this.esc(t.diasVencido)} ${Number(t.diasVencido) === 1 ? "dia" : "dias"}</span><span class="cem-quando-txt">após vencer</span></div>
-        <div class="cem-tag" title="${this.esc(this.rotuloTag(t.tag))}">${this.esc(this.rotuloTag(t.tag))}</div>${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}${t.wesend ? `<span class="cem-chip-wesend" title="Sai pela WeSend com carimbo do tempo">WeSend</span>` : ""}${t.anexarNex ? `<span class="cem-chip-wesend nex" title="Leva a notificação extrajudicial em PDF">NEX anexa</span>` : ""}</td>
+      <td class="cem-quebra">${this.quandoHtml(t)}${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}${t.wesend ? `<span class="cem-chip-wesend" title="Sai pela WeSend com carimbo do tempo">WeSend</span>` : ""}${t.anexarNex ? `<span class="cem-chip-wesend nex" title="Leva a notificação extrajudicial em PDF">NEX anexa</span>` : ""}</td>
       <td class="cem-para">${dest("Para", t.destino === "fixo" ? (t.para || "—") : "E-mails do contrato")}${t.cc ? dest("Cópia", t.cc) : ""}${dest("De", this.rotuloCaixa(t.remetente))}</td>
       <td class="is-center cem-regua">${aprovacao(t)}</td>
       <td class="is-center cem-regua">${regua(t)}</td>
       <td class="is-center cem-acoes">
         <button type="button" class="tvig-ico" title="Ver" onclick="CentralEmailApp.verTemplate('${this.esc(t.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
-        ${this.souAdmin() && t.status === "aprovado" ? `<button type="button" class="tvig-ico" title="Forçar envio agora: manda para os clientes da tag com ${this.esc(t.diasVencido)} dias ou mais de atraso que ainda não receberam este e-mail" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
+        ${this.souAdmin() && t.status === "aprovado" ? `<button type="button" class="tvig-ico" title="${this.gatilhoDe(t) === "manual" ? "Disparar agora para o público do template" : "Forçar envio agora: manda para os clientes da tag com " + this.esc(t.diasVencido) + " dias ou mais de atraso que ainda não receberam este e-mail"}" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
         ${pode ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralEmailApp.editar('${this.esc(t.id)}')"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>
         <button type="button" class="tvig-ico is-danger" title="Excluir" onclick="CentralEmailApp.excluir('${this.esc(t.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>` : ""}
       </td>
@@ -1246,8 +1629,22 @@ const CentralEmailApp = {
     </table></div>`;
   },
 
+  // Coluna "Quando envia": gatilho (dias ou manual), público e frequência.
+  quandoHtml(t) {
+    const pub = this.publicoDe(t);
+    const manual = this.gatilhoDe(t) === "manual";
+    const freq = this.frequenciaDe(t) === "unico" ? "Disparo único" : (this.intervaloDe(t) > 1 ? "Recorrente, a cada " + this.intervaloDe(t) + " dias" : "Recorrente");
+    const topo = manual
+      ? `<div class="cem-quando"><span class="cem-dias">Manual</span><span class="cem-quando-txt">${pub.situacao === "inadimplentes" && Number(t.diasVencido) > 0 ? "a partir de " + this.esc(t.diasVencido) + " dias" : "Disparar agora"}</span></div>`
+      : `<div class="cem-quando"><span class="cem-dias">${this.esc(t.diasVencido)} ${Number(t.diasVencido) === 1 ? "dia" : "dias"}</span><span class="cem-quando-txt">após vencer</span></div>`;
+    const tag = pub.situacao === "inadimplentes"
+      ? `<div class="cem-tag" title="${this.esc(this.rotuloTag(t.tag))}">${this.esc(this.rotuloTag(t.tag))}${t.tag === "todas" && pub.tagsExcluidas.length ? " (" + pub.tagsExcluidas.length + " fora)" : ""}</div>` : "";
+    return topo + tag + `<div class="cem-tag" title="${this.esc(this.resumoPublico(t))}">${this.esc(this.resumoPublico(t))}</div><div class="cem-tag">${this.esc(freq)}</div>`;
+  },
+
   filaHtml() {
-    const ativos = this.state.templates.filter((t) => t.ativo);
+    // Só a régua do dia (gatilho por dias). Templates de disparo manual ficam fora da fila.
+    const ativos = this.state.templates.filter((t) => t.ativo && this.gatilhoDe(t) !== "manual");
     if (!ativos.length) return `<p class="cem-vazio">Nenhuma régua ligada. O administrador liga a régua ao aprovar o template.</p>`;
     if (!(window.rawClientList || []).length) {
       return `<p class="cem-vazio">A fila de cobrança ainda não foi carregada nesta sessão. Abra a Fila de Cobrança para a central localizar quem completa os dias de atraso hoje.</p>`;
@@ -1324,7 +1721,12 @@ const CentralEmailApp = {
     const janela = window.CentralEmailJanela ? CentralEmailJanela.janelaDe(atual) : { ativa: true, de: "08:00", ate: "18:00" };
     this.fecharModal();
     this.iaReset();
-    const tags = this.tags().map((t) => `<option value="${t.id}"${atual && Number(atual.tag) === t.id ? " selected" : ""}>${this.esc(t.label)}</option>`).join("");
+    const pubAtual = this.publicoDe(atual);
+    const gatilho = atual ? this.gatilhoDe(atual) : "dias_vencido";
+    const frequencia = atual ? this.frequenciaDe(atual) : "recorrente";
+    // Estado do público enquanto o modal está aberto (as listas de empresa/empreendimento/cidade repintam sozinhas).
+    this.pubEd = Object.assign({ aberto: "", busca: {} }, pubAtual);
+    this.abaEd = "ident";
     const grupos = [];
     this.VARIAVEIS.forEach((v) => {
       let g = grupos.find((x) => x.nome === v.grupo);
@@ -1351,28 +1753,46 @@ const CentralEmailApp = {
       <div class="cem-body cem2">
         <div class="cem-editor${this.varsOcultas() ? " vars-off" : ""}" id="cem-editor">
           <div class="cem-escrever cem-config">
-            <section class="cem2-bloco">
+            <div class="cem3-abas" role="tablist" aria-label="Etapas do template">
+              ${this.ABAS_EDITOR.map((a, i) => `<button type="button" role="tab" class="cem3-aba${i === 0 ? " is-on" : ""}" data-aba="${a.id}" aria-selected="${i === 0 ? "true" : "false"}" onclick="CentralEmailApp.abaEditor('${a.id}')"><span class="cem3-aba-n">${i + 1}</span> ${this.esc(a.rotulo)}<i class="cem3-pend" title="Falta preencher"></i></button>`).join("")}
+            </div>
+            <section class="cem2-bloco" data-cem-aba="ident">
               <h4 class="cem2-tit"><span>1</span> Identificação</h4>
               <div class="cem2-grade">
-                <label>Nome do template<input id="cem-nome" class="cem-campo" value="${this.esc(atual ? atual.nome : "")}" placeholder="Ex.: 3 vencidas, com pagamento recente"></label>
-                <label>Tag da fila<select id="cem-tag" class="cem-campo" onchange="CentralEmailApp.iaTrocouTag()">${tags}</select></label>
+                <label class="cem2-span">Nome do template<input id="cem-nome" class="cem-campo" value="${this.esc(atual ? atual.nome : "")}" placeholder="Ex.: 3 vencidas, com pagamento recente"></label>
                 <label class="cem2-span">Título do e-mail<input id="cem-assunto" class="cem-campo" value="${this.esc(atual ? atual.assunto : "")}" placeholder="O que o cliente vê na caixa de entrada"></label>
               </div>
+              <p class="cem2-nota">A tag da fila e a situação do cliente ficam na aba Público. O texto do e-mail fica ao lado, sempre à vista.</p>
             </section>
-            <section class="cem2-bloco">
-              <h4 class="cem2-tit"><span>2</span> Quando enviar</h4>
-              <div class="cem2-grade cem2-g3">
-                <label>Dias depois de vencido<input id="cem-dias" class="cem-campo" type="number" min="0" step="1" value="${atual ? atual.diasVencido : 5}"></label>
-                <label title="No envio, a régua grava a ocorrência em Ocorrências e Promessas com esta data de retorno. Até lá o título não entra na fila nova da Agenda do operador.">Dias para retorno<input id="cem-retorno" class="cem-campo" type="number" min="0" max="90" step="1" value="${atual ? atual.diasRetorno : 5}"></label>
-                <label id="cem-diaspag-wrap" title="Só envia quando o último pagamento do cliente tiver pelo menos esta quantidade de dias. Vazio ou 0: envia sem olhar a data do pagamento." style="${atual && this.ehTagComPagto(atual.tag) ? "" : "display:none;"}">Dias depois do pagamento<input id="cem-dias-pag" class="cem-campo" type="number" min="0" max="30" step="1" placeholder="Ex.: 10" value="${atual && Number(atual.diasPagamento) > 0 ? Number(atual.diasPagamento) : ""}"></label>
-                <div class="cem-ativo">
-                  <span class="cem-rotulo">Régua</span>
-                  <label class="moura-switch"${podeLigar ? "" : ` title="${atual && atual.status === "aprovado" ? "Só o administrador liga ou desliga a régua." : "A régua só pode ser ligada depois que o administrador aprovar o template."}"`}>
-                    <input type="checkbox" id="cem-ativo"${atual && atual.ativo ? " checked" : ""}${podeLigar ? "" : " disabled"}>
-                    <span class="moura-switch-track" aria-hidden="true"></span>
-                    <span class="moura-switch-text">${atual && atual.ativo ? "Ativada" : "Desativada"}</span>
-                  </label>
+            ${this.publicoHtml(atual)}
+            <section class="cem2-bloco" data-cem-aba="quando" hidden>
+              <h4 class="cem2-tit"><span>3</span> Quando enviar</h4>
+              <div id="cem-gatilho-wrap"${pubAtual.situacao === "inadimplentes" ? "" : " hidden"}>
+                <span class="cem-rotulo">Gatilho</span>
+                <div class="cem-dest-opcoes" role="radiogroup">
+                  <label class="cem-radio"><input type="radio" name="cem-gatilho" value="dias_vencido"${gatilho === "dias_vencido" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Dias de atraso (régua do dia)</label>
+                  <label class="cem-radio"><input type="radio" name="cem-gatilho" value="manual"${gatilho === "manual" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Disparo manual</label>
                 </div>
+              </div>
+              <p class="cem2-nota" id="cem-gatilho-nota"></p>
+              <div class="cem2-grade cem2-g3">
+                <label id="cem-dias-wrap"><span class="cem3-rot-dias">Dias depois de vencido</span><input id="cem-dias" class="cem-campo" type="number" min="0" step="1" value="${atual ? atual.diasVencido : 5}"></label>
+                <label title="No envio, a régua grava a ocorrência em Ocorrências e Promessas com esta data de retorno. Até lá o título não entra na fila nova da Agenda do operador.">Dias para retorno<input id="cem-retorno" class="cem-campo" type="number" min="0" max="90" step="1" value="${atual ? atual.diasRetorno : 5}"></label>
+                <label id="cem-diaspag-wrap" title="Só envia quando o último pagamento do cliente tiver pelo menos esta quantidade de dias. Vazio ou 0: envia sem olhar a data do pagamento." style="${atual && this.ehTagComPagto(atual.tag) && pubAtual.situacao === "inadimplentes" ? "" : "display:none;"}">Dias depois do pagamento<input id="cem-dias-pag" class="cem-campo" type="number" min="0" max="30" step="1" placeholder="Ex.: 10" value="${atual && Number(atual.diasPagamento) > 0 ? Number(atual.diasPagamento) : ""}"></label>
+              </div>
+              <span class="cem-rotulo" style="margin-top:10px;">Frequência</span>
+              <div class="cem-dest-opcoes" role="radiogroup">
+                <label class="cem-radio" title="O cliente recebe este template uma vez só, por título."><input type="radio" name="cem-freq" value="unico"${frequencia === "unico" ? " checked" : ""} onchange="CentralEmailApp.trocarFrequencia()"> Disparo único</label>
+                <label class="cem-radio" title="Sempre que o gatilho acontecer, respeitando o intervalo mínimo entre dois envios para o mesmo cliente e título."><input type="radio" name="cem-freq" value="recorrente"${frequencia === "recorrente" ? " checked" : ""} onchange="CentralEmailApp.trocarFrequencia()"> Recorrente</label>
+              </div>
+              <label id="cem-intervalo-wrap" class="cem3-inline"${frequencia === "recorrente" ? "" : " hidden"}>Intervalo mínimo entre envios ao mesmo cliente: <input id="cem-intervalo" class="cem-campo" type="number" min="1" max="365" step="1" value="${atual ? this.intervaloDe(atual) : 30}"> dia(s)</label>
+              <div class="cem-ativo" id="cem-regua-wrap" style="margin-top:10px;">
+                <span class="cem-rotulo">Régua</span>
+                <label class="moura-switch"${podeLigar ? "" : ` title="${atual && atual.status === "aprovado" ? "Só o administrador liga ou desliga a régua." : "A régua só pode ser ligada depois que o administrador aprovar o template."}"`}>
+                  <input type="checkbox" id="cem-ativo"${atual && atual.ativo ? " checked" : ""}${podeLigar ? "" : " disabled"}>
+                  <span class="moura-switch-track" aria-hidden="true"></span>
+                  <span class="moura-switch-text">${atual && atual.ativo ? "Ativada" : "Desativada"}</span>
+                </label>
               </div>
               <div class="cem2-janela" title="Prazo que cair em sábado, domingo ou feriado vai no próximo dia útil.">
                 <label class="cem-radio"><input type="checkbox" id="cem-janela"${janela.ativa ? " checked" : ""} onchange="CentralEmailApp.trocarJanela()"> Enviar só em dias úteis</label>
@@ -1380,21 +1800,26 @@ const CentralEmailApp = {
               </div>
               <p class="cem2-nota">Prazo que cai em sábado, domingo ou feriado vai no próximo dia útil. O envio registra a ocorrência na ficha do cliente com a data de retorno; até lá ele não entra na fila nova da Agenda.</p>
             </section>
-            <section class="cem2-bloco">
-              <h4 class="cem2-tit"><span>3</span> Para quem</h4>
+            <section class="cem2-bloco" data-cem-aba="dest" hidden>
+              <h4 class="cem2-tit"><span>4</span> Destinatários</h4>
               <div class="cem-dest-opcoes" role="radiogroup">
                 <label class="cem-radio"><input type="radio" name="cem-destino" value="contrato"${destino === "contrato" ? " checked" : ""} onchange="CentralEmailApp.trocarDestino()"> E-mails do contrato</label>
                 <label class="cem-radio"><input type="radio" name="cem-destino" value="fixo"${destino === "fixo" ? " checked" : ""} onchange="CentralEmailApp.trocarDestino()"> E-mail selecionado</label>
               </div>
-              <div class="cem2-grade cem2-g3">
-                <label id="cem-para-wrap"${destino === "fixo" ? "" : " hidden"}>E-mail de destino<input id="cem-para" class="cem-campo" placeholder="nome@empresa.com.br" value="${this.esc(atual ? atual.para : "")}"></label>
-                <label>Cópia (CC)<input id="cem-cc" class="cem-campo" placeholder="Separe por vírgula" value="${this.esc(atual ? atual.cc : "")}"></label>
-                <label>Enviar de<select id="cem-de" class="cem-campo">${this.CAIXAS_ENVIO.map((c) => `<option value="${this.esc(c.valor)}"${this.caixaValida(atual && atual.remetente) === c.valor ? " selected" : ""}>${this.esc(c.rotulo)}</option>`).join("")}</select></label>
+              <div class="cem2-grade">
+                <label id="cem-para-wrap" class="cem2-span"${destino === "fixo" ? "" : " hidden"}>E-mail de destino<input id="cem-para" class="cem-campo" placeholder="nome@empresa.com.br" value="${this.esc(atual ? atual.para : "")}"></label>
+                <label class="cem2-span">Cópia (CC)<input id="cem-cc" class="cem-campo" placeholder="Separe por vírgula" value="${this.esc(atual ? atual.cc : "")}"></label>
+                <label class="cem2-span">Enviar de<select id="cem-de" class="cem-campo">${this.CAIXAS_ENVIO.map((c) => `<option value="${this.esc(c.valor)}"${this.caixaValida(atual && atual.remetente) === c.valor ? " selected" : ""}>${this.esc(c.rotulo)}</option>`).join("")}</select></label>
               </div>
               <label class="cem-radio" style="margin-top:8px;" title="Clientes cujo operador na fila é da cobrança terceirizada não recebem este e-mail.">
                 <input type="checkbox" id="cem-sem-terc"${atual && atual.semTerceirizada ? " checked" : ""}> Não enviar para clientes da carteira da terceirizada
               </label>
-              <div class="cem2-wesend">
+            </section>
+            <section class="cem2-bloco" data-cem-aba="canal" hidden>
+              <h4 class="cem2-tit"><span>5</span> Anexos e canal</h4>
+              <p class="cem2-nota">Extrato: use a variável <code>{{extrato}}</code> no texto e o PDF do Sienge vai anexo.</p>
+              <p class="cem2-nota" id="cem-canal-estoque"${pubAtual.situacao === "inadimplentes" ? " hidden" : ""}>Adimplentes, quitados e ativos recebem só pelo e-mail comum (Microsoft 365). WeSend, NEX e boleto ficam só para inadimplentes.</p>
+              <div class="cem2-wesend" id="cem-canal-inad"${pubAtual.situacao === "inadimplentes" ? "" : " hidden"}>
                 <label class="cem-radio" title="O e-mail sai pela WeSend (CTD Digital), com carimbo do tempo no envio, na entrega e na abertura. Desmarcado, sai pelo Integra (Microsoft 365).">
                   <input type="checkbox" id="cem-wesend"${atual && atual.wesend ? " checked" : ""} onchange="CentralEmailApp.trocarWesend()"> Enviar pela WeSend (com carimbo do tempo)
                 </label>
@@ -1409,7 +1834,7 @@ const CentralEmailApp = {
           <div class="cem-escrever cem-texto">
             <section class="cem2-bloco">
               <div class="cem2-tit-linha">
-                <h4 class="cem2-tit"><span>4</span> Texto</h4>
+                <h4 class="cem2-tit"><span>6</span> Texto</h4>
                 <div class="cem2-abas" role="tablist">
                   <button type="button" role="tab" id="cem2-aba-escrever" class="cem2-aba is-on" onclick="CentralEmailApp.iaAba('escrever')"><i data-lucide="pencil" style="width:14px;height:14px;"></i> Escrever</button>
                   <button type="button" role="tab" id="cem2-aba-sugestoes" class="cem2-aba" onclick="CentralEmailApp.iaAba('sugestoes')"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Sugestões</button>
@@ -1465,6 +1890,17 @@ const CentralEmailApp = {
     document.body.appendChild(pop);
     if (window.lucide && lucide.createIcons) lucide.createIcons();
     if (atual && atual.wesend) this.conferirWesend();
+    // Abas: o ponto vermelho acompanha o que se digita em qualquer campo.
+    pop.addEventListener("input", () => this.pintarPendencias());
+    pop.addEventListener("change", (e) => {
+      this.pintarPendencias();
+      if (e.target && e.target.id === "cem-tag") this.pintarTagsExcluidas();
+    });
+    this.pintarFiltrosPublico();
+    this.pintarTagsExcluidas();
+    this.pintarResumoPublico();
+    this.trocarGatilho();
+    this.abaEditor("ident");
     const chave = document.getElementById("cem-ativo");
     if (chave) chave.addEventListener("change", () => {
       const txt = chave.parentElement && chave.parentElement.querySelector(".moura-switch-text");
@@ -1635,13 +2071,29 @@ const CentralEmailApp = {
      parcelas vencidas no quadro e o extrato do Sienge pelo botão. Sem fila carregada, usa o cliente de exemplo. */
   previa: { indice: -1, lista: [] },
 
-  clientesDaTag(tag) {
+  clientesDaTag(tag, filtro) {
     const lista = window.rawClientList || [];
     const n = Number(tag);
     if (!Number.isFinite(n) || typeof window.getFilaQueueGroup !== "function") return [];
     // Mesma ordem da Fila: maior atraso primeiro, depois o nome.
-    return lista.filter((c) => c && Number(window.getFilaQueueGroup(c)) === n)
+    return lista.filter((c) => c && Number(window.getFilaQueueGroup(c)) === n && (!filtro || filtro(c)))
       .sort((a, b) => (this.diasAtraso(b, n) - this.diasAtraso(a, n)) || String(a.customerName || "").localeCompare(String(b.customerName || ""), "pt-BR"))
+      .slice(0, 400);
+  },
+
+  // Clientes da prévia conforme a aba Público (tag, tags fora e recorte de empresa/empreendimento/cidade).
+  // Adimplentes/quitados/ativos usam o cliente de exemplo: a lista deles vem do servidor no "Disparar agora".
+  clientesPreviaForm(tag) {
+    const pub = this.publicoForm();
+    if (pub.situacao !== "inadimplentes") return [];
+    const noRecorte = (c) => this.clienteNoPublico(pub, c);
+    if (String((document.getElementById("cem-tag") || {}).value || "") !== "todas") return this.clientesDaTag(tag, noRecorte);
+    if (typeof window.getFilaQueueGroup !== "function") return [];
+    const fora = new Set(pub.tagsExcluidas.map(Number));
+    return (window.rawClientList || []).filter((c) => {
+      const g = Number(window.getFilaQueueGroup(c));
+      return Number.isFinite(g) && !fora.has(g) && noRecorte(c);
+    }).sort((a, b) => ((Number(b.maxDaysDelay) || 0) - (Number(a.maxDaysDelay) || 0)) || String(a.customerName || "").localeCompare(String(b.customerName || ""), "pt-BR"))
       .slice(0, 400);
   },
 
@@ -1650,7 +2102,7 @@ const CentralEmailApp = {
     if (!sel) return;
     const tag = this.iaCampos().tag;
     const anterior = this.previa.lista[this.previa.indice];
-    const lista = this.clientesDaTag(tag);
+    const lista = this.clientesPreviaForm(tag);
     this.previa.lista = lista;
     // Mantém o cliente escolhido se ele continua na tag; se não, pega o primeiro da lista.
     let idx = anterior ? lista.findIndex((c) => c.customerId === anterior.customerId && String(c.saleId) === String(anterior.saleId)) : -1;
@@ -2101,10 +2553,33 @@ const CentralEmailApp = {
     const nome = String((document.getElementById("cem-nome") || {}).value || "").trim();
     const assunto = String((document.getElementById("cem-assunto") || {}).value || "").trim();
     const corpo = String((document.getElementById("cem-corpo") || {}).value || "");
-    const tag = Number((document.getElementById("cem-tag") || {}).value);
-    const dias = Math.round(Number((document.getElementById("cem-dias") || {}).value));
-    if (!nome || !assunto || !corpo.trim() || !Number.isFinite(tag) || !Number.isFinite(dias) || dias < 0) {
-      this.aviso("Informe o nome, o título do e-mail, o texto, a tag e os dias depois de vencido.");
+    const publico = this.publicoForm();
+    const inad = publico.situacao === "inadimplentes";
+    const tagTxt = String((document.getElementById("cem-tag") || {}).value || "");
+    // "todas" = todas as tags menos as marcadas; adimplentes/quitados/ativos não usam tag.
+    const tag = !inad ? "" : (tagTxt === "todas" ? "todas" : (tagTxt === "" ? NaN : Number(tagTxt)));
+    const gatilho = inad ? this.gatilhoForm() : "manual";
+    const frequencia = this.frequenciaForm();
+    const intervaloN = Math.round(Number((document.getElementById("cem-intervalo") || {}).value));
+    let dias = Math.round(Number((document.getElementById("cem-dias") || {}).value));
+    if (!inad || (gatilho === "manual" && !Number.isFinite(dias))) dias = 0;
+    if (!nome || !assunto || !corpo.trim()) {
+      this.aviso("Informe o nome, o título do e-mail e o texto.");
+      return;
+    }
+    if (inad && (tag === "" || (tag !== "todas" && !Number.isFinite(tag)))) {
+      this.abaEditor("publico");
+      this.aviso("Escolha a tag da fila (ou \"Todas as tags\") na aba Público.");
+      return;
+    }
+    if (!Number.isFinite(dias) || dias < 0) {
+      this.abaEditor("quando");
+      this.aviso("Informe os dias depois de vencido na aba Quando enviar.");
+      return;
+    }
+    if (frequencia === "recorrente" && !(intervaloN >= 1)) {
+      this.abaEditor("quando");
+      this.aviso("Informe o intervalo mínimo (em dias) entre dois envios recorrentes.");
       return;
     }
     const marcado = document.querySelector('input[name="cem-destino"]:checked');
@@ -2117,6 +2592,7 @@ const CentralEmailApp = {
       return;
     }
     if (destino === "fixo" && !this.listaEmails(paraTxt).length) {
+      this.abaEditor("dest");
       this.aviso("Informe o e-mail de destino ou escolha E-mails do contrato.");
       return;
     }
@@ -2133,7 +2609,7 @@ const CentralEmailApp = {
       remetente: this.caixaValida((document.getElementById("cem-de") || {}).value),
       layout: this.layoutEdit && this.modelos().achar(this.layoutEdit) ? this.layoutEdit : "",
       layoutTextos: this.layoutEdit && this.textosAtuais() ? Object.assign({}, this.textosAtuais()) : {},
-      diasPagamento: this.ehTagComPagto(tag) ? Math.min(30, Math.max(0, Math.round(Number((document.getElementById("cem-dias-pag") || {}).value) || 0))) : 0,
+      diasPagamento: inad && this.ehTagComPagto(tag) ? Math.min(30, Math.max(0, Math.round(Number((document.getElementById("cem-dias-pag") || {}).value) || 0))) : 0,
       criadoPorEmail: (anterior && anterior.criadoPorEmail) || quem.email,
       criadoPorNome: (anterior && anterior.criadoPorNome) || quem.nome,
       status: "pendente",
@@ -2142,8 +2618,13 @@ const CentralEmailApp = {
       avisoCriador: false,
       semTerceirizada: !!(document.getElementById("cem-sem-terc") || {}).checked,
       janela: this.janelaDoForm(),
-      wesend: !!(document.getElementById("cem-wesend") || {}).checked,
-      anexarNex: !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked
+      // WeSend e NEX só para inadimplentes (adimplentes/quitados vão só pelo e-mail comum).
+      wesend: inad && !!(document.getElementById("cem-wesend") || {}).checked,
+      anexarNex: inad && !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked,
+      publico,
+      gatilho,
+      frequencia,
+      intervaloDias: frequencia === "recorrente" ? Math.min(365, intervaloN) : 1
     };
     if (item.janela.ativa && item.janela.de >= item.janela.ate) {
       this.aviso("O horário de início do envio precisa ser antes do horário final.");
@@ -2365,7 +2846,8 @@ const CentralEmailApp = {
       await this.sincronizarTags();
       // Janela de envio do template (padrão: dias úteis, 8h às 18h). Fora dela, a régua espera.
       const J = window.CentralEmailJanela;
-      const ligados = this.state.templates.filter((t) => t.status === "aprovado" && t.ativo && (!J || J.podeEnviar(t).ok));
+      // Disparo manual (e adimplentes/quitados/ativos) não entra na régua do dia.
+      const ligados = this.state.templates.filter((t) => t.status === "aprovado" && t.ativo && this.gatilhoDe(t) !== "manual" && (!J || J.podeEnviar(t).ok));
       if (!ligados.length) return;
       const feitos = await this.lerEnviosDoDia();
       const itens = [];
@@ -2429,6 +2911,83 @@ const CentralEmailApp = {
     }
   },
 
+  /* Disparar agora (administrador) para adimplentes, quitados ou ativos: a lista vem da Posição de Estoque
+     (servidor) e só libera com o batimento de hoje fechado. Sem o batimento fechado, o administrador pode
+     disparar mesmo assim, com confirmação (o servidor confere o perfil). Sai só pelo e-mail comum. */
+  async dispararEstoque(t) {
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    const confirmar = async (msg) => (typeof window.mouraConfirm === "function" ? window.mouraConfirm(msg) : confirm(msg));
+    if (this._disparando || this._forcando) return avisar("Já existe um envio em andamento. Aguarde terminar.");
+    this._forcando = true;
+    let lista;
+    try {
+      this.progresso("abrir", { titulo: "Disparar \"" + t.nome + "\"", total: 1, sub: "Lendo a Posição de Estoque…" });
+      lista = await this.publicoDoEstoque(t);
+    } catch (e) {
+      this._forcando = false;
+      this.progresso("fechar");
+      return avisar("Não consegui ler a Posição de Estoque: " + ((e && e.message) || e));
+    }
+    this.progresso("fechar");
+    this._forcando = false;
+    const bat = lista.batimento || {};
+    let semBatimento = false;
+    if (!bat.fechado) {
+      const motivo = bat.data !== bat.hoje
+        ? "O batimento de hoje da Posição de Estoque ainda não rodou."
+        : "O batimento de hoje da Posição de Estoque ainda não fechou" + (bat.pendentesN ? " (" + bat.pendentesN + " pendência(s))" : "") + ".";
+      const ok = await confirmar(motivo + "\n\nAdimplentes e quitados só devem receber com o batimento fechado. Disparar mesmo assim (fica registrado que saiu sem o batimento fechado)?");
+      if (!ok) return;
+      semBatimento = true;
+    }
+    const clientes = lista.clientes || [];
+    if (!clientes.length) return avisar("Nenhum cliente " + this.rotuloSituacao(this.publicoDe(t).situacao).toLowerCase() + " no recorte deste template.");
+    const semEmail = t.destino === "fixo" ? 0 : clientes.filter((c) => !(c.emails || []).length).length;
+    const pergunta = "Disparar agora o e-mail \"" + t.nome + "\" para " + clientes.length + " cliente(s) (" + this.resumoPublico(t) + ")?"
+      + (semEmail ? "\n\n" + semEmail + " sem e-mail no cadastro (vão aparecer como erro)." : "")
+      + (this.frequenciaDe(t) === "unico" ? "\n\nDisparo único: quem já recebeu este template não recebe de novo." : "\n\nRecorrente: quem recebeu há menos de " + this.intervaloDe(t) + " dia(s) fica de fora.");
+    if (!(await confirmar(pergunta))) return;
+    const itens = clientes.map((c) => ({
+      templateId: t.id, customerId: c.customerId, titulo: c.titulo, ctx: this.contextoEstoque(c), parcelas: [], operador: ""
+    }));
+    this._forcando = true;
+    const cont = { enviado: 0, ja: 0, erro: 0, erros: [] };
+    this.progresso("abrir", { titulo: "Enviando \"" + t.nome + "\"", total: itens.length, sub: "Enviando…" });
+    try {
+      const lote = 8;
+      for (let i = 0; i < itens.length; i += lote) {
+        this.progresso("atualizar", { feitos: i, total: itens.length, sub: "Enviando " + Math.min(i + lote, itens.length) + " de " + itens.length + "… não feche esta tela.", cont });
+        try {
+          const r = await this.chamarRota("/api/central-email-enviar", { itens: itens.slice(i, i + lote), forcar: true, semBatimento });
+          if (!r.ok) {
+            cont.erro += itens.slice(i, i + lote).length;
+            cont.erros.push((r.body && r.body.error) || ("HTTP " + r.status));
+            if (r.status === 503 || r.status === 403) break;
+            continue;
+          }
+          for (const x of (r.body && r.body.resultados) || []) {
+            if (x.status === "enviado") cont.enviado++;
+            else if (x.status === "ja-enviado" || x.status === "enviado-antes") cont.ja++;
+            else { cont.erro++; if (x.erro) cont.erros.push(x.erro); }
+          }
+        } catch (e) {
+          cont.erro += itens.slice(i, i + lote).length;
+          cont.erros.push((e && e.message) || String(e));
+        }
+        this.progresso("atualizar", { feitos: Math.min(i + lote, itens.length), total: itens.length, cont });
+      }
+      await this.lerEnviosDoDia();
+    } finally {
+      this._forcando = false;
+      this.progresso("fechar");
+    }
+    const unicos = cont.erros.filter((e, i, a) => e && a.indexOf(e) === i).slice(0, 3);
+    avisar("Disparo de \"" + t.nome + "\": " + cont.enviado + " enviado(s)"
+      + (cont.ja ? ", " + cont.ja + " já tinham recebido" : "") + (cont.erro ? ", " + cont.erro + " com erro" : "") + "."
+      + (unicos.length ? "\n\nErros: " + unicos.join(" | ") : "") + "\n\nO acompanhamento mostra cada envio.");
+    if (document.getElementById("central-email-root")) this.render();
+  },
+
   /* Forçar envio (administrador): manda agora o e-mail do template para todos os clientes da tag com atraso igual
      ou maior que os dias do template (ex.: 61 dias ou mais), e não só para quem completa os dias hoje.
      O servidor não reenvia para quem já recebeu este template, então clicar de novo não duplica. */
@@ -2439,6 +2998,10 @@ const CentralEmailApp = {
     if (!t) return;
     const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
     if (t.status !== "aprovado") return avisar("Aprove o template antes de enviar.");
+    if (this.soManual(t)) {
+      if (soCliente) return avisar("Este template é de adimplentes/quitados: use o Disparar agora.");
+      return this.dispararEstoque(t);
+    }
     if (!(window.rawClientList || []).length) return avisar("A fila de cobrança ainda não carregou. Abra a Fila e tente de novo.");
     if (this._disparando || this._forcando) return avisar("Já existe um envio em andamento. Aguarde terminar.");
     const feitos = await this.lerEnviosDoDia();

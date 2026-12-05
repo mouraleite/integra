@@ -18,6 +18,8 @@ const modelos = require("../../js/nucleo/central-email-modelos.js");
 const janela = require("../../js/nucleo/central-email-janela.js");
 // WeSend (CTD Digital): template marcado "Enviar pela WeSend" sai por ela, com carimbo do tempo.
 const wesend = require("../../lib/wesend");
+// Público adimplentes/quitados/ativos: Posição de Estoque (batimento fechado e classe do cliente).
+const publicoEstoque = require("./central-email-publico");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const MAX_ITENS = 8;
@@ -166,14 +168,36 @@ function enviosDoPeriodo(de, ate, limite) {
   });
 }
 
-// Último envio feito deste template para o cliente/título antes de hoje, dentro da janela (null se não houver).
-async function enviadoAntes(templateId, customerId, titulo, hoje) {
-  const limite = new Date(Date.parse(hoje + "T12:00:00Z") - DIAS_SEM_REPETIR * 86400000).toISOString().slice(0, 10);
-  const lista = await tabela("central_email_envios").listar({
-    filtros: [["template_id", "eq", String(templateId)], ["customer_id", "eq", String(customerId)], ["titulo", "eq", String(titulo)],
-      ["dia", "gte", limite], ["dia", "lt", hoje]],
-    limite: 200
-  });
+// Frequência do template: "unico" = uma vez por cliente/título, em qualquer data; "recorrente" = intervalo mínimo
+// (intervaloDias, padrão 1 = o comportamento antigo de não repetir no dia seguinte).
+function frequenciaDe(t) {
+  return t && t.frequencia === "unico" ? "unico" : "recorrente";
+}
+
+function intervaloDe(t) {
+  const n = Math.round(Number(t && t.intervaloDias));
+  return Number.isFinite(n) && n >= 1 ? Math.min(365, n) : DIAS_SEM_REPETIR;
+}
+
+function publicoDe(t) {
+  const p = (t && t.publico && typeof t.publico === "object") ? t.publico : {};
+  return ["adimplentes", "quitados", "ativos"].includes(p.situacao) ? p.situacao : "inadimplentes";
+}
+
+function gatilhoDe(t) {
+  return publicoDe(t) !== "inadimplentes" || (t && t.gatilho === "manual") ? "manual" : "dias_vencido";
+}
+
+// Último envio feito deste template para o cliente/título antes de hoje que ainda bloqueia um novo (null se não houver).
+async function enviadoAntes(templateId, customerId, titulo, hoje, t) {
+  const unico = frequenciaDe(t) === "unico";
+  const filtros = [["template_id", "eq", String(templateId)], ["customer_id", "eq", String(customerId)], ["titulo", "eq", String(titulo)],
+    ["dia", "lt", hoje], ["status", "eq", "enviado"]];
+  if (!unico) {
+    const limite = new Date(Date.parse(hoje + "T12:00:00Z") - intervaloDe(t) * 86400000).toISOString().slice(0, 10);
+    filtros.push(["dia", "gte", limite]);
+  }
+  const lista = await tabela("central_email_envios").listar({ filtros, limite: unico ? 1 : 200 });
   const antes = lista.filter((x) => x && x.status === "enviado").sort((a, b) => String(b.dia).localeCompare(String(a.dia)));
   return antes[0] || null;
 }
@@ -395,6 +419,27 @@ module.exports = async function handler(req, res) {
   // Reenvio (botão "Enviar agora para este cliente", só administrador): manda de novo mesmo se o cliente já recebeu
   // o template; cada reenvio vira um registro próprio no Acompanhamento. A régua automática continua sem repetir.
   const reenviar = forcado && corpo.reenviar === true;
+  // Adimplentes/quitados sem o batimento fechado: só o administrador, confirmando na tela.
+  const semBatimento = forcado && corpo.semBatimento === true;
+  // Situação do batimento e classe de cada cliente no estoque: lidas uma vez por pedido.
+  let _bat = null;
+  const batimentoOk = async () => {
+    if (_bat == null) {
+      try { _bat = !!(await publicoEstoque.situacaoBatimento()).fechado; } catch (e) { _bat = false; }
+    }
+    return _bat;
+  };
+  const noPublicoDoEstoque = async (situacao, customerId, titulo) => {
+    const r = await supabaseAdmin().from("estoque_comercial")
+      .select("commercial_stock, contract_id, contract_number, rel_fin, quitado, distrato_data")
+      .eq("customer_id", String(customerId)).eq("receivable_bill_id", String(titulo)).limit(5);
+    if (r.error) throw new Error("Não consegui conferir o cliente na Posição de Estoque: " + r.error.message);
+    return (r.data || []).some((l) => {
+      if (l.distrato_data) return false;
+      const c = publicoEstoque.classe({ commercialStock: l.commercial_stock, contractId: l.contract_id, contractNumber: l.contract_number, relFin: l.rel_fin, quitado: l.quitado });
+      return situacao === "ativos" ? (c === "adimplentes" || c === "inadimplentes") : c === situacao;
+    });
+  };
 
   let templates;
   try { templates = await lerTemplates(); } catch (e) { return responder(res, 502, { error: "Não consegui ler os templates no banco." }); }
@@ -410,6 +455,18 @@ module.exports = async function handler(req, res) {
       if (!templateId || !customerId || !titulo) throw new Error("Dados do cliente incompletos.");
       const t = templates.find((x) => x && String(x.id) === templateId);
       if (!t || t.status !== "aprovado" || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
+      // Disparo manual (e adimplentes/quitados/ativos) só sai pelo "Disparar agora" do administrador.
+      if (gatilhoDe(t) === "manual" && !forcado) throw new Error("Template de disparo manual: use o Disparar agora.");
+      const situacao = publicoDe(t);
+      if (situacao !== "inadimplentes") {
+        // Adimplentes, quitados e ativos: nunca pela WeSend; só com o batimento da Posição de Estoque fechado
+        // (ou com a confirmação do administrador) e só se o cliente/título está mesmo nessa situação no estoque.
+        if (t.wesend || t.anexarNex) throw new Error("Adimplentes e quitados só recebem pelo e-mail comum (sem WeSend).");
+        if (!(await batimentoOk())) {
+          if (!semBatimento) throw new Error("O batimento de hoje da Posição de Estoque ainda não fechou.");
+        }
+        if (!(await noPublicoDoEstoque(situacao, customerId, titulo))) throw new Error("Cliente fora do público \"" + situacao + "\" na Posição de Estoque.");
+      }
       // Régua automática só na janela do template (padrão: dias úteis, 8h às 18h). O envio forçado sai a qualquer hora.
       if (!forcado) {
         const jan = janela.podeEnviar(t);
@@ -441,7 +498,7 @@ module.exports = async function handler(req, res) {
         resultados.push(r);
         continue;
       }
-      const anterior = reenviar ? null : await enviadoAntes(templateId, customerId, titulo, dia);
+      const anterior = reenviar ? null : await enviadoAntes(templateId, customerId, titulo, dia, t);
       if (anterior) {
         r.status = "enviado-antes";
         r.diaAnterior = anterior.dia;
@@ -512,7 +569,9 @@ module.exports = async function handler(req, res) {
         de: de || "padrao", caixa, para: para.join(", "), cc: cc.join(", "), extrato: anexos.length > 0,
         assunto, html: html.slice(0, 200000), clienteNome: String(v.nome || "").slice(0, 200), templateNome: String(t.nome || "").slice(0, 200),
         confirmacoesPedidas: !t.wesend, rastreio: !!pixel, retorno, ocorrencia,
-        canal: t.wesend ? "wesend" : "outlook", nex: !!nexB64, anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name))
+        canal: t.wesend ? "wesend" : "outlook", nex: !!nexB64, anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
+        publico: situacao, frequencia: frequenciaDe(t), forcado, semBatimento: situacao !== "inadimplentes" && semBatimento && !_bat,
+        disparadoPor: forcado ? String(req.integraEmail || "").slice(0, 120) : ""
       });
       if (Number(t.tag) === TAG_REENVIAR_JURIDICO) {
         await gravarAcordoTag(customerId, titulo);

@@ -9,6 +9,8 @@ const rotas = {
   "tag-aprovada-email": require("./_lib/tag-aprovada-email"),
   "reneg-liberacao-email": require("./_lib/reneg-liberacao-email"),
   "central-email-confirmacoes": require("./_lib/central-email-confirmacoes"),
+  // Público adimplentes/quitados da Central de e-mail (Posição de Estoque do Comercial).
+  "central-email-publico": require("./_lib/central-email-publico"),
   // Rotina automática (cron a cada 30 min): lê confirmações e respostas dos clientes. Fora do ROTAS_COM_LOGIN:
   // protegida pelo CRON_SECRET dentro da própria rota.
   "central-email-respostas": require("./_lib/central-email-confirmacoes"),
@@ -57,7 +59,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 // proxy-download fica fora: o boleto/extrato abre numa aba nova, que não leva o login. Ele só aceita
 // links do próprio Sienge (que já trazem a chave do relatório), então não serve de passagem para outros sites.
 const ROTAS_COM_LOGIN = new Set([
-  "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "remessa-avulsa-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
+  "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "remessa-avulsa-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
   "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "tag-aprovada-email", "reneg-liberacao-email"
 ]);
