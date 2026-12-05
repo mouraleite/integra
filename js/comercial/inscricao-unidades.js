@@ -47,6 +47,7 @@ window.InscricaoUnidades = {
       ov.remove();
     });
     this.pintar();
+    this.recuperarGravacao();
     if (!this.st.emps.length) {
       try {
         const lista = await window.SiengeApiService.getEnterprises();
@@ -273,6 +274,29 @@ window.InscricaoUnidades = {
     }
   },
 
+  // Ao abrir: se o robô tem uma gravação terminada que ainda não chegou ao banco, envia sozinho.
+  async recuperarGravacao() {
+    const gp = this.gp();
+    if (!gp || this.st.gravando) return;
+    let token = "";
+    try { token = localStorage.getItem(gp.ROBO_TOKEN_KEY) || ""; } catch (e) {}
+    if (!token) return;
+    try {
+      const resp = await fetch(gp.ROBO_URL + "/gravacao", { headers: { "X-Robo-Token": token } });
+      if (!resp.ok) return;
+      const g = await resp.json();
+      if (!g || g.aberta || !(g.passos || []).length) return;
+      let enviada = "";
+      try { enviada = localStorage.getItem("insu-gravacao-enviada") || ""; } catch (e) {}
+      if (enviada && enviada === String(g.inicio || "")) return;
+      this.st.gravacao = g;
+      this.st.gravMsg = `Achei no robô uma gravação de ${(g.passos || []).length} passo(s) que ainda não tinha sido salva. Salvando…`;
+      this.pintar();
+      await this.salvarGravacao(g);
+      this.pintar();
+    } catch (e) {}
+  },
+
   async salvarGravacao(g) {
     const gp = this.gp();
     const dados = {
@@ -282,11 +306,13 @@ window.InscricaoUnidades = {
       unidadeTeste: (document.getElementById("insu-teste") || {}).value || "",
       arquivoNoComputador: g.arquivo || "",
       videoNoComputador: g.video || "",
+      inicio: g.inicio || "",
       passos: (g.passos || []).slice(0, 800)
     };
     try {
       if (!window.DadosNucleo || !window.DadosNucleo.trocarConfiguracao) throw new Error("banco indisponível");
       await window.DadosNucleo.trocarConfiguracao(this.CHAVE_GRAVACAO, () => dados);
+      try { localStorage.setItem("insu-gravacao-enviada", String(g.inicio || "")); } catch (e) {}
       this.st.gravMsg = `Gravação salva (${dados.passos.length} passo(s)). Avise no chat: "gravei" e eu ajusto o robô a partir dela.` + (g.video ? ` O vídeo ficou neste computador: ${g.video}` : "");
     } catch (e) {
       this.st.gravMsg = "A gravação terminou, mas não consegui salvar no banco (" + ((e && e.message) || e) + "). Use Baixar gravação e mande o arquivo.";

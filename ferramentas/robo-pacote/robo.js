@@ -360,7 +360,15 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === "GET" && url.pathname === "/gravacao") {
     if (!tokenOk(req)) return responder(res, 401, { ok: false, erro: "Código do robô inválido." }, origem);
-    return responder(res, 200, gravacao || { aberta: false, passos: [] }, origem);
+    // Sem gravação na memória (o robô reiniciou): devolve a última salva em gravacoes/.
+    let g = gravacao;
+    if (!g) {
+      try {
+        const nomes = fs.readdirSync(cfg.GRAVACOES_DIR).filter((n) => /^unidades-.*\.json$/.test(n)).sort();
+        if (nomes.length) g = JSON.parse(fs.readFileSync(path.join(cfg.GRAVACOES_DIR, nomes[nomes.length - 1]), "utf8"));
+      } catch (e) {}
+    }
+    return responder(res, 200, g || { aberta: false, passos: [] }, origem);
   }
   if (req.method === "GET" && url.pathname === "/parear") {
     if (!origem || !cfg.ORIGENS_PAREAMENTO.some((re) => re.test(origem))) {
