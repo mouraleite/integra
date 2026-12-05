@@ -61,8 +61,12 @@ function acharCampoNoQuadro(rotulos) {
     }
     return out;
   };
-  for (const el of campos) {
-    if (rotuloDe(el).some(bate)) {
+  // 1º: rótulo exatamente igual ("Localização:"), para não confundir com o título "Localização e registro"
+  // nem com "Tipo localização"; 2º: rótulo que começa com o nome procurado.
+  const exato = (t) => { const x = norm(t); return !!x && quer.includes(x); };
+  const achado = campos.find((el) => rotuloDe(el).some(exato)) || campos.find((el) => rotuloDe(el).some(bate));
+  for (const el of achado ? [achado] : []) {
+    {
       if (!el.dataset.roboCampo) el.dataset.roboCampo = "c" + Math.random().toString(36).slice(2, 9);
       return { marca: el.dataset.roboCampo, valor: String(el.value || ""), soLeitura: !!(el.readOnly || el.disabled) };
     }
@@ -511,4 +515,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, VERSAO: 7, copiarInscricoes, retrato, guardarRetrato };
+module.exports = { PRONTO: true, VERSAO: 8, copiarInscricoes, retrato, guardarRetrato };
