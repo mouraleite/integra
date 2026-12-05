@@ -311,23 +311,38 @@ async function abrirPelaConsultaNova(page, emp, unidade, log) {
   await page.waitForTimeout(800);
   await escolherOpcao(page, frame, "Unidade", unidade.nome, (t) => mesmo(t.replace(/^\d+\s*-\s*/, ""), unidade.nome), log);
   await frame.getByRole("button", { name: /consultar/i }).first().click();
-  // Linha com a unidade; o primeiro botão da coluna Ações é o lápis (editar).
+  // Linha com a unidade (tabela do Sienge usa role=row e role=gridcell). Clica no lápis da coluna Ações,
+  // nunca na lixeira: marca o botão certo dentro da página.
   const fimL = Date.now() + 30000;
-  let linha = null;
-  while (!linha && Date.now() < fimL) {
+  let marca = null;
+  while (!marca && Date.now() < fimL) {
     await page.waitForTimeout(800);
-    const linhas = frame.getByRole("row");
-    const n = await linhas.count().catch(() => 0);
-    for (let i = 1; i < n; i++) {
-      const cels = await linhas.nth(i).getByRole("cell").allInnerTexts().catch(() => []);
-      if (cels.some((c) => mesmo(c, unidade.nome))) { linha = linhas.nth(i); break; }
-    }
+    marca = await frame.evaluate((nome) => {
+      const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const quer = norm(nome);
+      const linhas = [...document.querySelectorAll('[role="row"], tr')];
+      const linha = linhas.find((r) => [...r.querySelectorAll('[role="gridcell"], [role="cell"], td')].some((c) => norm(c.innerText) === quer));
+      if (!linha) return null;
+      const botoes = [...linha.querySelectorAll('button, [role="button"], a')].filter((b) => b.offsetWidth || b.offsetHeight);
+      const texto = (b) => [b.getAttribute("aria-label"), b.title, b.getAttribute("data-testid"), b.innerText, ...[...b.querySelectorAll("svg, [data-testid], title")].map((x) => (x.getAttribute && (x.getAttribute("data-testid") || x.getAttribute("aria-label"))) || x.textContent)].join(" ").toLowerCase();
+      const perigo = (b) => /exclu|delet|remov|lixeira|trash/.test(texto(b));
+      let alvo = botoes.find((b) => /edit|alter|lapis|pencil|create/.test(texto(b)) && !perigo(b));
+      if (!alvo) {
+        const seguros = botoes.filter((b) => !perigo(b));
+        // Ações = [lápis, lixeira]: o lápis é o botão antes da lixeira.
+        const lix = botoes.findIndex(perigo);
+        alvo = lix > 0 ? botoes[lix - 1] : (botoes.length >= 2 ? botoes[botoes.length - 2] : seguros[0]);
+        if (alvo && perigo(alvo)) alvo = null;
+      }
+      if (!alvo) return { semBotao: true };
+      alvo.setAttribute("data-robo-lapis", "1");
+      return { ok: true };
+    }, unidade.nome).catch(() => null);
+    if (marca && marca.semBotao) throw new Error(`Achei a unidade ${unidade.nome} na consulta, mas não o lápis de editar.`);
   }
-  if (!linha) throw new Error(`A unidade ${unidade.nome} não apareceu na Consulta de Unidades.`);
+  if (!marca) throw new Error(`A unidade ${unidade.nome} não apareceu na Consulta de Unidades.`);
   for (const f of page.frames()) await f.evaluate(() => { window.__roboVelho = 1; }).catch(() => {});
-  const editar = linha.locator('[aria-label*="dit" i], [title*="dit" i], [aria-label*="lter" i], [title*="lter" i]').first();
-  if (await editar.count().catch(() => 0)) await editar.click();
-  else await linha.getByRole("button").first().click();
+  await frame.locator('[data-robo-lapis="1"]').first().click();
   const f = await quadroDaUnidade(page, emp, unidade, 30000);
   if (!f) throw new Error(`Cliquei no lápis da unidade ${unidade.nome}, mas o cadastro dela não abriu.`);
   return f;
@@ -473,4 +488,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, VERSAO: 5, copiarInscricoes, retrato, guardarRetrato };
+module.exports = { PRONTO: true, VERSAO: 6, copiarInscricoes, retrato, guardarRetrato };
