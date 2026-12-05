@@ -13421,3 +13421,18 @@ div.cem-previa { white-space: normal; }
 .cem2-cli-dados { display: block; }
 .cem2-cli-det > summary { cursor: pointer; color: #105436; font-weight: 700; font-size: 0.74rem; list-style: revert; }
 .cem2-cli-itens { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 6px; }
+
+/* Central de e-mail · revisão de português antes de salvar */
+.cem-rev-ov { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.45); padding: 20px; }
+.cem-rev-box { width: min(760px, 100%); max-height: 86vh; display: flex; flex-direction: column; background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25); overflow: hidden; }
+.cem-rev-cab { display: flex; gap: 12px; align-items: flex-start; padding: 16px 20px; border-bottom: 1px solid #fde2e2; background: #fff5f5; color: #b91c1c; }
+.cem-rev-cab strong { display: block; font-size: 1rem; }
+.cem-rev-cab span { display: block; font-size: 0.8rem; color: #7f1d1d; margin-top: 2px; }
+.cem-rev-lista { overflow: auto; padding: 12px 20px; display: flex; flex-direction: column; gap: 10px; }
+.cem-rev-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+.cem-rev-tipo { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; }
+.cem-rev-ctx { margin: 4px 0; font-size: 0.86rem; color: #1e293b; }
+.cem-rev-ctx mark { background: #fee2e2; color: #b91c1c; font-weight: 700; padding: 0 2px; border-radius: 3px; text-decoration: underline wavy #dc2626; }
+.cem-rev-msg { font-size: 0.78rem; color: #475569; }
+.cem-rev-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cem-rev-rod { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid #e2e8f0; }

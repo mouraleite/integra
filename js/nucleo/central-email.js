@@ -3211,6 +3211,133 @@ const CentralEmailApp = {
     }
   },
 
+  /* ---------- Revisão de português antes de salvar (05/12/2026) ----------
+     Usa o LanguageTool (api.languagetool.org, pt-BR): só ortografia (inclui acento) e gramática (concordância).
+     Variáveis {{...}}, asteriscos de negrito e tags HTML vão como marcação, sem serem revisadas. Só o texto do
+     template é enviado (nunca dados de cliente). Nomes próprios da empresa ficam na lista de exceções. */
+  REVISAO_URL: "https://api.languagetool.org/v2/check",
+  REVISAO_IGNORAR: ["moura", "leite", "wesend", "sienge", "integra", "dommus", "nex", "cnd", "iptu", "ctd", "conecta", "scod", "pix", "whatsapp", "e-mail", "email", "cpf", "cnpj"],
+
+  // Texto do template em pedaços: texto comum é revisado; variáveis, ** e tags HTML entram como marcação.
+  revisaoAnotacao(txt) {
+    const partes = [];
+    const re = /\{\{\s*([\w.:\-]+)\s*\}\}|\*\*|<[^>]+>/g;
+    let ult = 0, m;
+    while ((m = re.exec(txt))) {
+      if (m.index > ult) partes.push({ text: txt.slice(ult, m.index) });
+      let como = "";
+      if (m[1]) {
+        const v = m[1].toLowerCase();
+        como = /quadro|parcelas_vencidas|extrato|boleto/.test(v) ? "\n" : /venc|retorno|data|pagamento/.test(v) ? "10/12/2026" : /abertas|proxima|ordinal/.test(v) ? "duas" : "Fulano";
+      } else if (/^<(br|\/p|p|\/div|div|\/li|li|\/tr|tr)\b/i.test(m[0])) como = "\n";
+      partes.push({ markup: m[0], interpretAs: como });
+      ult = re.lastIndex;
+    }
+    if (ult < txt.length) partes.push({ text: txt.slice(ult) });
+    return partes;
+  },
+
+  async revisarCampo(txt) {
+    if (!String(txt || "").trim()) return [];
+    const corpo = new URLSearchParams();
+    corpo.set("data", JSON.stringify({ annotation: this.revisaoAnotacao(txt) }));
+    corpo.set("language", "pt-BR");
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const t = setTimeout(() => ctrl && ctrl.abort(), 20000);
+    let r;
+    try {
+      r = await fetch(this.REVISAO_URL, { method: "POST", body: corpo, signal: ctrl ? ctrl.signal : undefined });
+    } finally { clearTimeout(t); }
+    if (!r.ok) throw new Error("revisor respondeu " + r.status);
+    const j = await r.json();
+    return (j.matches || []).filter((m) => {
+      const cat = (m.rule && m.rule.category && m.rule.category.id) || "";
+      const tipo = (m.rule && m.rule.issueType) || "";
+      if (!(cat === "TYPOS" || cat === "GRAMMAR" || cat === "CONFUSED_WORDS" || tipo === "misspelling" || tipo === "grammar")) return false;
+      const trecho = txt.substr(m.offset, m.length);
+      if (/\{\{|\}\}|\*\*|[<>]/.test(trecho)) return false;
+      if (tipo === "misspelling" && this.REVISAO_IGNORAR.includes(trecho.toLowerCase())) return false;
+      return true;
+    }).map((m) => ({
+      offset: m.offset, length: m.length, trecho: txt.substr(m.offset, m.length),
+      msg: m.message || m.shortMessage || "Possível erro",
+      tipo: ((m.rule && m.rule.issueType) || "") === "misspelling" ? "Ortografia" : "Concordância/gramática",
+      sugestoes: (m.replacements || []).slice(0, 4).map((x) => x.value),
+      antes: txt.slice(Math.max(0, m.offset - 40), m.offset), depois: txt.slice(m.offset + m.length, m.offset + m.length + 40)
+    }));
+  },
+
+  async revisarAntesDeSalvar(assunto, corpo, id) {
+    this.aviso("Revisando o português do título e do texto…");
+    let erros;
+    try {
+      const [a, c] = await Promise.all([this.revisarCampo(assunto), this.revisarCampo(corpo)]);
+      erros = a.map((e) => Object.assign(e, { campo: "cem-assunto", onde: "Título" })).concat(c.map((e) => Object.assign(e, { campo: "cem-corpo", onde: "Texto" })));
+    } catch (e) {
+      console.warn("[Central e-mail] revisão", e);
+      return confirm("Não consegui revisar o português agora (" + ((e && e.message) || e) + ").\n\nConfira o texto com atenção. Salvar mesmo assim?");
+    }
+    if (!erros.length) return true;
+    this.mostrarRevisao(erros, id);
+    return false;
+  },
+
+  mostrarRevisao(erros, id) {
+    document.getElementById("cem-revisao")?.remove();
+    this._revisao = { erros, id };
+    const ov = document.createElement("div");
+    ov.id = "cem-revisao";
+    ov.className = "cem-rev-ov";
+    ov.innerHTML = `<div class="cem-rev-box" role="dialog" aria-modal="true">
+      <div class="cem-rev-cab"><i data-lucide="spell-check" style="width:18px;height:18px;"></i>
+        <div><strong>Corrija o português antes de salvar</strong><span>${erros.length} ponto(s) com erro de ortografia, acento ou concordância. O template só é salvo sem erros.</span></div></div>
+      <div class="cem-rev-lista">${erros.map((e, i) => `<div class="cem-rev-item">
+        <div class="cem-rev-tipo">${this.esc(e.onde)} · ${this.esc(e.tipo)}</div>
+        <div class="cem-rev-ctx">…${this.esc(e.antes)}<mark>${this.esc(e.trecho)}</mark>${this.esc(e.depois)}…</div>
+        <div class="cem-rev-msg">${this.esc(e.msg)}</div>
+        <div class="cem-rev-sug">${e.sugestoes.length ? e.sugestoes.map((s, k) => `<button type="button" class="btn btn-outline btn-sm" onclick="CentralEmailApp.aplicarRevisao(${i}, ${k})">Trocar por “${this.esc(s)}”</button>`).join("") : '<span class="cem2-nota">Sem sugestão automática: ajuste no texto.</span>'}</div>
+      </div>`).join("")}</div>
+      <div class="cem-rev-rod">
+        <button type="button" class="btn btn-outline" onclick="CentralEmailApp.fecharRevisao()">Corrigir no texto</button>
+        <button type="button" class="btn btn-primary" onclick="CentralEmailApp.revisarDeNovo()"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Revisar de novo e salvar</button>
+      </div></div>`;
+    document.body.appendChild(ov);
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+  },
+
+  // Troca o trecho pela sugestão no campo (confere se o trecho ainda está no lugar; senão procura a 1ª ocorrência).
+  aplicarRevisao(i, k) {
+    const R = this._revisao;
+    const e = R && R.erros[i];
+    const el = e && document.getElementById(e.campo);
+    if (!el) return;
+    const v = String(el.value || "");
+    const nova = e.sugestoes[k];
+    let pos = v.substr(e.offset, e.length) === e.trecho ? e.offset : v.indexOf(e.antes.slice(-15) + e.trecho);
+    if (pos !== e.offset && pos >= 0) pos += e.antes.slice(-15).length;
+    if (pos < 0) pos = v.indexOf(e.trecho);
+    if (pos < 0) { this.aviso("Não achei mais esse trecho no texto: ele já foi alterado."); return; }
+    el.value = v.slice(0, pos) + nova + v.slice(pos + e.trecho.length);
+    const dif = nova.length - e.trecho.length;
+    R.erros.forEach((o, j) => { if (j !== i && o.campo === e.campo && o.offset > pos) o.offset += dif; });
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    R.erros.splice(i, 1);
+    if (R.erros.length) this.mostrarRevisao(R.erros, R.id);
+    else { this.fecharRevisao(); this.aviso("Correções aplicadas. Clique em Salvar para revisar de novo e salvar."); }
+  },
+
+  fecharRevisao() {
+    document.getElementById("cem-revisao")?.remove();
+    if (typeof this.abaEditor === "function") this.abaEditor("texto");
+    if (typeof this.iaAba === "function") this.iaAba("escrever");
+  },
+
+  revisarDeNovo() {
+    const id = this._revisao ? this._revisao.id : "";
+    document.getElementById("cem-revisao")?.remove();
+    this.salvar(id);
+  },
+
   async salvarAgora(id) {
     if (!this.podeEditar()) {
       this.aviso("Seu usuário não tem permissão para editar templates da Central de e-mail.");
@@ -3233,6 +3360,8 @@ const CentralEmailApp = {
       this.aviso("Informe o nome, o título do e-mail e o texto.");
       return;
     }
+    // Revisão de português (ortografia, acentos e concordância): com erro, não salva até a pessoa corrigir.
+    if (!(await this.revisarAntesDeSalvar(assunto, corpo, id))) return;
     if (inad && (tag === "" || (tag !== "todas" && !Number.isFinite(tag)))) {
       this.abaEditor("ident");
       this.aviso("Escolha a tag da fila (ou \"Todas as tags\") na etapa Identificação e público.");
