@@ -1402,6 +1402,12 @@
             <span>Suporte</span>
           </a>
         </li>
+        <li class="nav-item" data-tab="teste" data-module="mod_teste">
+          <a onclick="switchTab('teste', 'Teste')" title="Teste">
+            <i data-lucide="flask-conical"></i>
+            <span>Teste</span>
+          </a>
+        </li>
         <!-- CONFIGURAÇÕES GERAIS -->
         <li class="nav-item nav-group" data-module="mod_cfg">
           <a onclick="toggleNavMenu(event, 'submenu-configuracoes')" title="Configurações gerais">
@@ -1549,6 +1555,11 @@
 
       <section id="tab-suporte" class="tab-pane" style="display: none;">
         <div id="suporte-admin-root" style="padding: 16px;"></div>
+      </section>
+
+      <!-- TAB: TESTE -->
+      <section id="tab-teste" class="tab-pane" style="display: none;">
+        <div id="teste-root" style="padding: 16px;"></div>
       </section>
 
       <!-- TAB: DASHBOARD DE INADIMPLÊNCIA -->
@@ -9011,6 +9022,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/caixa-respostas.js?v=c8dm01"></script>
   <script defer src="js/nucleo/dommus-whats.js?v=c9dm04"></script>
   <script defer src="js/nucleo/home-dashboard.js?v=c7cx01"></script>
+  <script defer src="js/nucleo/teste.js?v=dani1"></script>
   <script defer src="js/cobranca/anexos.js?v=c5caa27ed8"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=ac8a141a1c"></script>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=c66b2545b8"></script>
