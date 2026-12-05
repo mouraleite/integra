@@ -702,7 +702,7 @@ module.exports = async function handler(req, res) {
         ? "Segue em anexo o boleto com vencimento em " + dataBr(boleto.vencimento) + (boleto.linha ? ". Linha digitável: " + linhaFormatada(boleto.linha) : "") + "."
         : "";
       const assunto = montarAssunto(t.assunto, v);
-      const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutTextos);
+      const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutTextos, t.layoutCores);
       const anexos = [];
       if (boleto) anexos.push({ name: "Boleto " + titulo + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") });
       if (/\{\{extrato\}\}/.test(String(t.corpo || "") + String(t.assunto || ""))) {

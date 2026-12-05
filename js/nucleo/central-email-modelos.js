@@ -477,12 +477,51 @@
 
   /** Veste o texto (HTML já com variáveis e quadro) com o modelo escolhido. Sem modelo, devolve o texto como veio.
       trocas: textos do modelo mudados no template (campo layoutTextos). */
-  function envolver(id, corpoHtml, v, trocas) {
+  /* Cores por template, só da paleta oficial da Moura Leite. Os modelos são desenhados com três cores
+     (principal, escura e destaque); o template pode trocar cada uma por uma cor da PALETA. */
+  const PALETA = [
+    { cor: "#F5883A", nome: "Laranja" },
+    { cor: "#2E864D", nome: "Verde" },
+    { cor: "#255742", nome: "Verde escuro" },
+    { cor: "#FF5144", nome: "Vermelho" },
+    { cor: "#F9C094", nome: "Laranja claro" },
+    { cor: "#94BD9B", nome: "Verde claro" },
+    { cor: "#91A89C", nome: "Verde acinzentado" },
+    { cor: "#FFABA4", nome: "Vermelho claro" }
+  ];
+  const PAPEIS = [
+    { id: "principal", nome: "Cor principal", padrao: VERDE, dica: "Títulos, valores e textos em destaque" },
+    { id: "escura", nome: "Cor escura", padrao: VERDE_ESC, dica: "Rodapé" },
+    { id: "destaque", nome: "Cor de destaque", padrao: LARANJA, dica: "Botão, faixas e moldura do valor" }
+  ];
+  // Só cores da PALETA e papéis conhecidos; o resto é ignorado (fica a cor padrão do modelo).
+  function coresValidas(c) {
+    const out = {};
+    if (!c || typeof c !== "object") return out;
+    PAPEIS.forEach((p) => {
+      const x = String(c[p.id] || "").trim().toUpperCase();
+      if (PALETA.some((q) => q.cor === x)) out[p.id] = x;
+    });
+    return out;
+  }
+  function aplicarCores(html, cores) {
+    const c = coresValidas(cores);
+    let s = String(html || "");
+    PAPEIS.forEach((p) => {
+      if (c[p.id]) s = s.replace(new RegExp(p.padrao.replace("#", "#"), "gi"), c[p.id]);
+    });
+    return s;
+  }
+
+  function envolver(id, corpoHtml, v, trocas, cores) {
     const m = achar(String(id || ""));
     if (!m) return String(corpoHtml || "");
     const dados = v || {};
-    if (!trocas || typeof trocas !== "object" || !Object.keys(trocas).length) return paraOutlook(m.montar(String(corpoHtml || ""), dados));
-    return paraOutlook(aplicarTextos(m.montar(MARCA, dados), trocas, dados).split(MARCA).join(String(corpoHtml || "")));
+    // As cores trocam só o que o modelo desenhou: o texto do operador entra depois, sem ser tocado.
+    if (!trocas || typeof trocas !== "object" || !Object.keys(trocas).length) {
+      return paraOutlook(aplicarCores(m.montar(MARCA, dados), cores).split(MARCA).join(String(corpoHtml || "")));
+    }
+    return paraOutlook(aplicarCores(aplicarTextos(m.montar(MARCA, dados), trocas, dados), cores).split(MARCA).join(String(corpoHtml || "")));
   }
 
   /** Ajustes para o Outlook do Windows (motor do Word), sem mudar o visual no Gmail/celular/prévia:
@@ -532,7 +571,7 @@
     return String(texto || "").split("{{botao_whatsapp}}").join("").split("{{qr_code}}").join("");
   }
 
-  const api = { MODELOS, achar, envolver, textos, blocosContato, semBlocos };
+  const api = { MODELOS, achar, envolver, textos, blocosContato, semBlocos, PALETA, PAPEIS, coresValidas };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (raiz) raiz.CentralEmailModelos = api;
 })(typeof window !== "undefined" ? window : null);

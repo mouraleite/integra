@@ -184,6 +184,7 @@ const CentralEmailApp = {
   assinatura(t) {
     return [t && t.nome, t && t.assunto, t && t.corpo, t && t.tag, t && t.diasVencido,
       (t && t.destino) || "contrato", (t && t.para) || "", (t && t.cc) || "", (t && t.remetente) || "", (t && t.layout) || "", JSON.stringify((t && t.layoutTextos) || {}), Number(t && t.diasPagamento) || 0,
+      JSON.stringify(this.coresValidas(t && t.layoutCores)),
       !!(t && t.wesend), !!(t && t.wesend && t.anexarNex),
       // Público, gatilho e frequência também pedem nova aprovação quando mudam.
       JSON.stringify(this.publicoDe(t)), this.gatilhoDe(t), this.frequenciaDe(t), this.intervaloDe(t),
@@ -505,6 +506,7 @@ const CentralEmailApp = {
         // ficam no "extra" do banco e precisam voltar ao recarregar a página.
         layout: String((t && t.layout) || "").trim(),
         layoutTextos: this.textosValidos(t && t.layoutTextos),
+        layoutCores: this.coresValidas(t && t.layoutCores),
         diasPagamento: Math.min(30, Math.max(0, Math.round(Number(t && t.diasPagamento) || 0))),
         // Janela de envio (dias úteis e horário) e canal WeSend com a NEX anexa: também no "extra".
         janela: window.CentralEmailJanela ? CentralEmailJanela.janelaDe(t) : { ativa: true, de: "08:00", ate: "18:00" },
@@ -698,7 +700,8 @@ const CentralEmailApp = {
     { id: "publico", rotulo: "Público" },
     { id: "quando", rotulo: "Quando enviar" },
     { id: "dest", rotulo: "Destinatários" },
-    { id: "canal", rotulo: "Anexos e canal" }
+    { id: "canal", rotulo: "Anexos e canal" },
+    { id: "texto", rotulo: "Título e texto" }
   ],
 
   abaEditor(aba) {
@@ -709,13 +712,37 @@ const CentralEmailApp = {
       b.classList.toggle("is-on", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
     });
+    // Etapas 1 a 5 ocupam o pop-up inteiro; só a etapa do texto mostra o editor e as variáveis.
+    const ed = document.getElementById("cem-editor");
+    const noTexto = this.abaEd === "texto";
+    if (ed) {
+      ed.classList.toggle("etapa-texto", noTexto);
+      ed.classList.toggle("etapa-config", !noTexto);
+    }
+    const i = this.ABAS_EDITOR.findIndex((a) => a.id === this.abaEd);
+    const ant = document.getElementById("cem-etapa-ant");
+    const prox = document.getElementById("cem-etapa-prox");
+    if (ant) ant.hidden = i <= 0;
+    if (prox) {
+      prox.hidden = i >= this.ABAS_EDITOR.length - 1;
+      const seg = this.ABAS_EDITOR[i + 1];
+      if (seg) prox.textContent = "Próxima: " + seg.rotulo;
+    }
+    if (noTexto && typeof this.atualizarPreview === "function" && document.getElementById("cem-previa")) this.atualizarPreview();
+  },
+
+  andarEtapa(passo) {
+    const i = this.ABAS_EDITOR.findIndex((a) => a.id === this.abaEd);
+    const novo = this.ABAS_EDITOR[Math.min(this.ABAS_EDITOR.length - 1, Math.max(0, i + passo))];
+    if (novo) this.abaEditor(novo.id);
   },
 
   // Ponto vermelho na aba que tem campo obrigatório faltando.
   pendenciasEditor() {
     const val = (id) => String((document.getElementById(id) || {}).value || "").trim();
     const p = {};
-    p.ident = !val("cem-nome") || !val("cem-assunto");
+    p.ident = !val("cem-nome");
+    p.texto = !val("cem-assunto") || !val("cem-corpo");
     const sit = this.situacaoForm();
     const manual = sit !== "inadimplentes" || this.gatilhoForm() === "manual";
     p.publico = sit === "inadimplentes" && val("cem-tag") === "";
@@ -2238,18 +2265,17 @@ const CentralEmailApp = {
         <button type="button" class="btn btn-fechar" onclick="CentralEmailApp.fecharModal()">Fechar</button>
       </div>
       <div class="cem-body cem2">
-        <div class="cem-editor${this.varsOcultas() ? " vars-off" : ""}" id="cem-editor">
+        <div class="cem3-abas" role="tablist" aria-label="Etapas do template">
+          ${this.ABAS_EDITOR.map((a, i) => `<button type="button" role="tab" class="cem3-aba${i === 0 ? " is-on" : ""}" data-aba="${a.id}" aria-selected="${i === 0 ? "true" : "false"}" onclick="CentralEmailApp.abaEditor('${a.id}')"><span class="cem3-aba-n">${i + 1}</span> ${this.esc(a.rotulo)}<i class="cem3-pend" title="Falta preencher"></i></button>`).join("")}
+        </div>
+        <div class="cem-editor etapa-config${this.varsOcultas() ? " vars-off" : ""}" id="cem-editor">
           <div class="cem-escrever cem-config">
-            <div class="cem3-abas" role="tablist" aria-label="Etapas do template">
-              ${this.ABAS_EDITOR.map((a, i) => `<button type="button" role="tab" class="cem3-aba${i === 0 ? " is-on" : ""}" data-aba="${a.id}" aria-selected="${i === 0 ? "true" : "false"}" onclick="CentralEmailApp.abaEditor('${a.id}')"><span class="cem3-aba-n">${i + 1}</span> ${this.esc(a.rotulo)}<i class="cem3-pend" title="Falta preencher"></i></button>`).join("")}
-            </div>
             <section class="cem2-bloco" data-cem-aba="ident">
               <h4 class="cem2-tit"><span>1</span> Identificação</h4>
               <div class="cem2-grade">
                 <label class="cem2-span">Nome do template<input id="cem-nome" class="cem-campo" value="${this.esc(atual ? atual.nome : "")}" placeholder="Ex.: 3 vencidas, com pagamento recente"></label>
-                <label class="cem2-span">Título do e-mail<input id="cem-assunto" class="cem-campo" value="${this.esc(atual ? atual.assunto : "")}" placeholder="O que o cliente vê na caixa de entrada"></label>
               </div>
-              <p class="cem2-nota">A tag da fila e a situação do cliente ficam na aba Público. O texto do e-mail fica ao lado, sempre à vista.</p>
+              <p class="cem2-nota">A tag da fila e a situação do cliente ficam na etapa Público. O título e o texto do e-mail ficam na etapa 6, Título e texto.</p>
             </section>
             ${this.publicoHtml(atual)}
             <section class="cem2-bloco" data-cem-aba="quando" hidden>
@@ -2348,12 +2374,13 @@ const CentralEmailApp = {
           <div class="cem-escrever cem-texto">
             <section class="cem2-bloco">
               <div class="cem2-tit-linha">
-                <h4 class="cem2-tit"><span>6</span> Texto</h4>
+                <h4 class="cem2-tit"><span>6</span> Título e texto</h4>
                 <div class="cem2-abas" role="tablist">
                   <button type="button" role="tab" id="cem2-aba-escrever" class="cem2-aba is-on" onclick="CentralEmailApp.iaAba('escrever')"><i data-lucide="pencil" style="width:14px;height:14px;"></i> Escrever</button>
                   <button type="button" role="tab" id="cem2-aba-sugestoes" class="cem2-aba" onclick="CentralEmailApp.iaAba('sugestoes')"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Sugestões</button>
                 </div>
               </div>
+              <label class="cem2-assunto">Título do e-mail<input id="cem-assunto" class="cem-campo" value="${this.esc(atual ? atual.assunto : "")}" placeholder="O que o cliente vê na caixa de entrada"></label>
               <div class="cem2-cliente">
                 <label for="cem-cli-previa">Cliente da prévia</label>
                 <select id="cem-cli-previa" class="cem-campo" onchange="CentralEmailApp.escolherClientePrevia(this.value)"></select>
@@ -2377,6 +2404,7 @@ const CentralEmailApp = {
                     <button type="button" id="cem-fmt-textos" class="btn btn-outline" title="Mudar ou apagar textos fixos do modelo (botão, títulos, contatos, aviso)" onclick="CentralEmailApp.abrirTextos()"><i data-lucide="type" style="width:14px;height:14px;"></i> Editar textos</button>
                   </span>
                 </div>
+                <div id="cem-cores" class="cem2-cores" hidden></div>
                 <div id="cem-textos" class="cem2-codigo" hidden>
                   <p class="cem2-nota"><strong>Textos do modelo.</strong> Mude ou apague o que quiser (deixe vazio para tirar). O texto do e-mail continua no campo acima. O que está entre <code>{{ }}</code> vira o dado do cliente. A prévia atualiza enquanto você digita.</p>
                   <div id="cem-textos-lista" class="cem2-textos-lista"></div>
@@ -2399,7 +2427,7 @@ const CentralEmailApp = {
           </aside>
         </div>
       </div>
-      <div class="cem-foot cem2-foot"><span class="cem2-nota">${aviso}</span><button type="button" class="btn btn-primary" onclick="CentralEmailApp.salvar('${this.esc(atual ? atual.id : "")}')">Salvar</button></div>
+      <div class="cem-foot cem2-foot"><span class="cem2-nota">${aviso}</span><span class="cem2-foot-acoes"><button type="button" id="cem-etapa-ant" class="btn btn-secondary" onclick="CentralEmailApp.andarEtapa(-1)" hidden>Etapa anterior</button><button type="button" id="cem-etapa-prox" class="btn btn-outline" onclick="CentralEmailApp.andarEtapa(1)">Próxima etapa</button><button type="button" class="btn btn-primary" onclick="CentralEmailApp.salvar('${this.esc(atual ? atual.id : "")}')">Salvar</button></span></div>
     </div>`;
     document.body.appendChild(pop);
     if (window.lucide && lucide.createIcons) lucide.createIcons();
@@ -2442,6 +2470,8 @@ const CentralEmailApp = {
     if (S && S.tomSugerido) this.ia.tom = S.tomSugerido(this.iaCampos().tag);
     this.previa = { indice: -1, lista: [] };
     this.layoutEdit = (atual && atual.layout && this.modelos().achar(atual.layout)) ? atual.layout : "";
+    // Cores do modelo (só da paleta oficial); vazio = cores padrão do modelo.
+    this.coresEdit = this.coresValidas(atual && atual.layoutCores);
     // Textos mudados por modelo (trocar de modelo e voltar não perde o que foi editado).
     this.textosPorModelo = {};
     if (this.layoutEdit && atual && atual.layoutTextos && typeof atual.layoutTextos === "object") {
@@ -2559,6 +2589,36 @@ const CentralEmailApp = {
     this.atualizarPreview();
   },
 
+  coresValidas(c) {
+    const M = this.modelos();
+    return typeof M.coresValidas === "function" ? M.coresValidas(c) : {};
+  },
+
+  /* Cores do e-mail HTML: para cada papel do modelo (principal, escura, destaque) as bolinhas da paleta
+     oficial e "Padrão" (a cor original do modelo). Só aparece com um modelo HTML escolhido. */
+  pintarCores(comModelo) {
+    const box = document.getElementById("cem-cores");
+    if (!box) return;
+    const M = this.modelos();
+    const paleta = M.PALETA || [];
+    const papeis = M.PAPEIS || [];
+    box.hidden = !comModelo || !paleta.length;
+    if (box.hidden) return;
+    const c = this.coresEdit || {};
+    box.innerHTML = `<div class="cem2-cores-tit">Cores do e-mail <span class="cem2-nota">(paleta da Moura Leite)</span></div>`
+      + papeis.map((p) => `<div class="cem2-cores-linha"><span class="cem2-cores-rot" title="${this.esc(p.dica)}">${this.esc(p.nome)}</span>`
+        + `<button type="button" class="cem2-cor cem2-cor-padrao${c[p.id] ? "" : " is-on"}" title="Cor padrão do modelo" style="--cor:${p.padrao}" onclick="CentralEmailApp.escolherCor('${p.id}','')">Padrão</button>`
+        + paleta.map((q) => `<button type="button" class="cem2-cor${c[p.id] === q.cor ? " is-on" : ""}" title="${this.esc(q.nome)} ${q.cor}" aria-label="${this.esc(p.nome)}: ${this.esc(q.nome)}" style="--cor:${q.cor}" onclick="CentralEmailApp.escolherCor('${p.id}','${q.cor}')"></button>`).join("")
+        + `</div>`).join("");
+  },
+
+  escolherCor(papel, cor) {
+    const novo = Object.assign({}, this.coresEdit || {});
+    if (cor) novo[papel] = cor; else delete novo[papel];
+    this.coresEdit = this.coresValidas(novo);
+    this.atualizarPreview();
+  },
+
   pintarFormato() {
     const lista = this.modelos().MODELOS;
     const m = this.layoutEdit ? this.modelos().achar(this.layoutEdit) : null;
@@ -2569,6 +2629,7 @@ const CentralEmailApp = {
     if (bt) bt.classList.toggle("is-on", !m);
     if (bh) bh.classList.toggle("is-on", !!m);
     if (nav) nav.hidden = !m;
+    this.pintarCores(!!m);
     if (nome && m) {
       const mud = this.textosPorModelo || {};
       nome.innerHTML = lista.map((x, i) => `<option value="${this.esc(x.id)}">Modelo ${i + 1} de ${lista.length}: ${this.esc(x.nome)}${mud[x.id] && Object.keys(mud[x.id]).length ? " (textos editados)" : ""}</option>`).join("");
@@ -3035,7 +3096,7 @@ const CentralEmailApp = {
     // Modelo HTML: a prévia vai num iframe para os estilos do e-mail não se misturarem com os do Integra.
     if (nota) nota.textContent += " Modelo " + modelo.nome + ": " + modelo.descricao;
     const doc = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body style=\"margin:0;\">"
-      + this.modelos().envolver(modelo.id, `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;">${textoHtml}</div>`, dp.ctx, this.textosAtuais())
+      + this.modelos().envolver(modelo.id, `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;">${textoHtml}</div>`, dp.ctx, this.textosAtuais(), this.coresEdit)
       + "</body></html>";
     previa.classList.add("is-html");
     previa.innerHTML = (titulo ? `<p style="margin:0 0 8px;"><strong>Título:</strong> ${this.esc(titulo)}</p>` : "")
@@ -3126,6 +3187,7 @@ const CentralEmailApp = {
       remetente: this.caixaValida((document.getElementById("cem-de") || {}).value),
       layout: this.layoutEdit && this.modelos().achar(this.layoutEdit) ? this.layoutEdit : "",
       layoutTextos: this.layoutEdit && this.textosAtuais() ? Object.assign({}, this.textosAtuais()) : {},
+      layoutCores: this.layoutEdit ? this.coresValidas(this.coresEdit) : {},
       diasPagamento: inad && this.ehTagComPagto(tag) ? Math.min(30, Math.max(0, Math.round(Number((document.getElementById("cem-dias-pag") || {}).value) || 0))) : 0,
       criadoPorEmail: (anterior && anterior.criadoPorEmail) || quem.email,
       criadoPorNome: (anterior && anterior.criadoPorNome) || quem.nome,
@@ -3287,7 +3349,7 @@ const CentralEmailApp = {
           ? "Nenhum cliente nesta tag na Fila de hoje"
           : "A Fila não carregou (tente de novo em instantes)"}: prévia com dados de EXEMPLO, não use para conferir valores.</span><br><br>`
         + (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "")
-        + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, this.EXEMPLO, this.PARCELAS_EXEMPLO), this.EXEMPLO, t.layoutTextos)
+        + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, this.EXEMPLO, this.PARCELAS_EXEMPLO), this.EXEMPLO, t.layoutTextos, t.layoutCores)
         + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato em PDF anexado no envio</span>` : "")
     };
   },
@@ -3320,7 +3382,7 @@ const CentralEmailApp = {
       + (dest.para.length ? "Para: " + this.esc(dest.para.join(", ")) + "<br>" : (t.destino === "fixo" ? "" : "Para: e-mail do cliente no Sienge<br>"))
       + (dest.cc.length ? "Cópia: " + this.esc(dest.cc.join(", ")) + "<br>" : "");
     return `<span style="color:#64748b;">${cab}</span><br>` + (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "")
-      + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, ctx, this.parcelasDe(c)), ctx, t.layoutTextos)
+      + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, ctx, this.parcelasDe(c)), ctx, t.layoutTextos, t.layoutCores)
       + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(ctx.titulo)}.pdf</span>` : "");
   },
 

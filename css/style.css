@@ -13295,3 +13295,36 @@ div.cem-previa { white-space: normal; }
 .cem3-dommus-var{display:flex!important;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:nowrap;}
 .cem3-dommus-var select{flex:1;min-width:0;}
 #cem-dommus-cfg>label.cem2-span{display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:700;color:#334155;}
+/* 05/12/2026: template por etapas em tela cheia. Etapas 1 a 5 usam o pop-up inteiro; a etapa 6 (título e texto)
+   mostra o editor, a prévia e as variáveis. A barra de etapas fica acima, sempre à vista. */
+.cem-card:has(.cem2) > .cem-body.cem2 { display: flex; flex-direction: column; }
+.cem-body.cem2 > .cem3-abas { flex: 0 0 auto; }
+.cem-body.cem2 > .cem-editor { flex: 1 1 auto; min-height: 0; height: auto; }
+.cem2 .cem-editor.etapa-config, .cem2 .cem-editor.etapa-config.vars-off { grid-template-columns: minmax(0, 1fr); }
+.cem2 .cem-editor.etapa-config > .cem-texto, .cem2 .cem-editor.etapa-config > .cem-vars-lado { display: none; }
+.cem2 .cem-editor.etapa-texto { grid-template-columns: minmax(0, 1fr) 300px; }
+.cem2 .cem-editor.etapa-texto.vars-off { grid-template-columns: minmax(0, 1fr) 46px; }
+.cem2 .cem-editor.etapa-texto > .cem-config { display: none; }
+.cem2 .etapa-config .cem-config { padding: 4px 8px 4px 2px; }
+.cem2 .etapa-config .cem-config > .cem2-bloco { max-width: 1280px; margin: 0 auto; }
+.cem2 .etapa-config .cem-config .cem2-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cem2 .etapa-config .cem-config .cem2-grade.cem2-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Anexos e canal: os blocos em duas colunas, sem encavalar. */
+.cem2 .etapa-config .cem-config > .cem2-bloco[data-cem-aba="canal"] { columns: 2 420px; column-gap: 18px; }
+.cem2 .etapa-config .cem-config > .cem2-bloco[data-cem-aba="canal"] > * { break-inside: avoid; }
+.cem2 .etapa-config .cem-config > .cem2-bloco[data-cem-aba="canal"] > .cem2-tit { column-span: all; }
+.cem2-assunto { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; font-size: 0.78rem; font-weight: 800; color: #105436; }
+.cem2-assunto .cem-campo { height: 40px; font-size: 0.95rem; font-weight: 600; }
+.cem2-foot-acoes { display: inline-flex; gap: 8px; align-items: center; }
+.cem2-foot-acoes [hidden] { display: none; }
+/* Cores do e-mail (paleta oficial). */
+.cem2-cores { margin: 8px 0 4px; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
+.cem2-cores[hidden] { display: none; }
+.cem2-cores-tit { font-size: 0.78rem; font-weight: 800; color: #105436; margin-bottom: 6px; }
+.cem2-cores-tit .cem2-nota { font-weight: 500; }
+.cem2-cores-linha { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+.cem2-cores-rot { width: 118px; font-size: 0.76rem; color: #475569; font-weight: 700; }
+.cem2-cor { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #cbd5e1; background: var(--cor); cursor: pointer; padding: 0; }
+.cem2-cor.is-on { box-shadow: 0 0 0 2px #0f172a; }
+.cem2-cor-padrao { width: auto; height: 24px; border-radius: 999px; padding: 0 10px 0 22px; font-size: 0.7rem; font-weight: 700; color: #334155; background: #fff linear-gradient(var(--cor), var(--cor)) 6px 50% / 10px 10px no-repeat; }
+@media (max-width: 1100px) { .cem2 .cem-editor.etapa-texto, .cem2 .cem-editor.etapa-texto.vars-off { grid-template-columns: 1fr; } .cem2 .etapa-config .cem-config > .cem2-bloco[data-cem-aba="canal"] { columns: 1; } }
