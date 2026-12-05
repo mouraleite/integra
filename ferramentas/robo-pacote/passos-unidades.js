@@ -41,7 +41,8 @@ function acharCampoNoQuadro(rotulos) {
   const rotuloDe = (el) => {
     const out = [];
     if (el.id) {
-      const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      let l = null;
+      try { l = document.querySelector(`label[for="${(window.CSS && CSS.escape) ? CSS.escape(el.id) : el.id}"]`); } catch (e) {}
       if (l) out.push(l.innerText);
     }
     const lab = el.closest("label");
@@ -124,8 +125,86 @@ async function acharCampoPorTexto(frame, rotulos) {
   return null;
 }
 
+// Terceiro jeito, pela posição na tela (como uma pessoa lê o formulário): acha o texto do rótulo
+// ("Inscrição imobiliária:") e o campo que está na mesma linha, logo à direita. Não depende de como o
+// Sienge montou o HTML. Só laços simples: telas antigas do Sienge trocam métodos de Array (Prototype.js).
+function acharCampoPorPosicao(rotulos) {
+  var semAcento = function (s) {
+    s = String(s || "");
+    if (s.normalize) s = s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    return s.toLowerCase().replace(/[:*]/g, " ").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
+  };
+  var quer = [];
+  for (var a = 0; a < rotulos.length; a++) quer.push(semAcento(rotulos[a]));
+  var bate = function (t) {
+    var x = semAcento(t);
+    if (!x) return false;
+    for (var q = 0; q < quer.length; q++) if (x === quer[q]) return true;
+    return false;
+  };
+  var caixa = function (el) { var r = el.getBoundingClientRect(); return (r.width || r.height) ? r : null; };
+  // Rótulos: elementos cujo texto inteiro é o rótulo procurado (td, label, span...).
+  var rot = [];
+  var todos = document.body ? document.body.getElementsByTagName("*") : [];
+  for (var i = 0; i < todos.length; i++) {
+    var el = todos[i];
+    var tg = el.tagName;
+    if (tg === "SCRIPT" || tg === "STYLE" || tg === "INPUT" || tg === "SELECT" || tg === "TEXTAREA" || tg === "OPTION") continue;
+    if (el.getElementsByTagName("input").length || el.getElementsByTagName("select").length || el.getElementsByTagName("textarea").length) continue;
+    var tx = el.innerText != null ? el.innerText : el.textContent;
+    if (!tx || tx.length > 60 || !bate(tx)) continue;
+    var r = caixa(el);
+    if (r) rot.push(r);
+  }
+  if (!rot.length) return null;
+  var campos = [];
+  var lista = document.querySelectorAll("input, textarea, select");
+  for (var j = 0; j < lista.length; j++) {
+    var c = lista[j];
+    var tp = String(c.type || "").toLowerCase();
+    if (tp === "hidden" || tp === "button" || tp === "submit" || tp === "image" || tp === "checkbox" || tp === "radio") continue;
+    var rc = caixa(c);
+    if (rc) campos.push({ el: c, r: rc });
+  }
+  var melhor = null, dist = 1e9;
+  for (var k = 0; k < rot.length; k++) {
+    var R = rot[k], cy = R.top + R.height / 2;
+    for (var m = 0; m < campos.length; m++) {
+      var C = campos[m].r;
+      if (cy < C.top - 4 || cy > C.bottom + 4) continue;
+      var d = C.left - R.right;
+      if (d < -8 || d > 260) continue;
+      if (d < dist) { dist = d; melhor = campos[m].el; }
+    }
+  }
+  if (!melhor) return null;
+  var marca = melhor.getAttribute("data-robo-campo");
+  if (!marca) { marca = "p" + Math.random().toString(36).slice(2, 9); melhor.setAttribute("data-robo-campo", marca); }
+  return { marca: marca, valor: String(melhor.value || ""), soLeitura: !!(melhor.readOnly || melhor.disabled), velho: melhor.getAttribute("data-robo-velho") === "1" };
+}
+
+// Rótulos que o robô enxerga ao lado dos campos de um quadro (para o diagnóstico quando nada bate).
+function rotulosDoQuadro() {
+  var out = [];
+  var lista = document.querySelectorAll("input, textarea, select");
+  for (var j = 0; j < lista.length && out.length < 14; j++) {
+    var c = lista[j];
+    var tp = String(c.type || "").toLowerCase();
+    if (tp === "hidden" || tp === "button" || tp === "submit" || tp === "image") continue;
+    var td = c.parentElement;
+    while (td && td.tagName !== "TD" && td.tagName !== "BODY") td = td.parentElement;
+    var prev = td && td.tagName === "TD" ? td.previousElementSibling : null;
+    var t = prev ? String(prev.innerText || prev.textContent || "") : String(c.name || c.id || "");
+    t = t.replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "").slice(0, 30);
+    if (t) out.push(t);
+  }
+  return out;
+}
+
+const errosQuadro = new Map();
 async function acharCampo(frame, rotulos) {
-  let r = await frame.evaluate(acharCampoNoQuadro, rotulos).catch(() => null);
+  let r = await frame.evaluate(acharCampoNoQuadro, rotulos).catch((e) => { errosQuadro.set(frame, String(e && e.message || e).slice(0, 120)); return null; });
+  if (!r) r = await frame.evaluate(acharCampoPorPosicao, rotulos).catch((e) => { errosQuadro.set(frame, String(e && e.message || e).slice(0, 120)); return null; });
   if (!r) r = await acharCampoPorTexto(frame, rotulos);
   if (!r) return null;
   return { ...r, loc: frame.locator(`[data-robo-campo="${r.marca}"]`).first() };
@@ -361,7 +440,13 @@ async function quadroDaUnidade(page, emp, unidade, ms) {
         for (const f of pg.frames()) {
           const n = await f.locator("input:visible, textarea:visible").count().catch(() => -1);
           const u = f.url().replace(/^https?:\/\/[^/]+/, "").split("?")[0].slice(0, 70);
-          partes.push(`${u || "(vazio)"}: ${n} campos`);
+          let extra = "";
+          if (n > 5) {
+            const rots = await f.evaluate(rotulosDoQuadro).catch((e) => ["(erro: " + String(e && e.message || e).slice(0, 80) + ")"]);
+            extra = ` (rótulos: ${rots.join(" / ")})`;
+            if (errosQuadro.get(f)) extra += ` (erro ao ler: ${errosQuadro.get(f)})`;
+          }
+          partes.push(`${u || "(vazio)"}: ${n} campos${extra}`);
         }
         abas.push(partes.join(", "));
       }
@@ -417,8 +502,18 @@ async function escolherOpcao(page, frame, rotulo, digitaveis, testeOpcao) {
         const t = String(await ops.nth(i).innerText().catch(() => "")).replace(/\s+/g, " ").trim();
         textos.push(t);
         if (testeOpcao(t)) {
-          await ops.nth(i).click();
-          await page.waitForTimeout(600);
+          // Clica pelo texto (a lista muda enquanto digita: pela posição podia pegar outra unidade) e confere.
+          await frame.getByRole("option", { name: t, exact: true }).first().click().catch(() => ops.nth(i).click());
+          await page.waitForTimeout(700);
+          const v = String(await campo.inputValue().catch(() => "")).replace(/\s+/g, " ").trim();
+          if (v && !testeOpcao(v)) {
+            // Escolheu outra: limpa e digita de novo.
+            await campo.click();
+            await campo.press("Control+A").catch(() => {});
+            await campo.press("Backspace").catch(() => {});
+            await campo.pressSequentially(String(digitar), { delay: 80 });
+            break;
+          }
           return t;
         }
       }
@@ -636,4 +731,4 @@ async function copiarInscricoes(ctx, page, email, dados, log, aoAndar, deveParar
   return { resultados, retrato: retratoErro };
 }
 
-module.exports = { PRONTO: true, VERSAO: 11, copiarInscricoes, retrato, guardarRetrato };
+module.exports = { PRONTO: true, VERSAO: 12, copiarInscricoes, retrato, guardarRetrato };
