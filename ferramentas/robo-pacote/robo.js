@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const { chromium } = require("playwright");
 const cfg = require("./config");
 const passos = require("./passos-lote");
+const passosUnidades = require("./passos-unidades");
 const sessao = require("./sessao");
 
 fs.mkdirSync(cfg.LOGS_DIR, { recursive: true });
@@ -212,6 +213,54 @@ async function executarFila(lotes, usuario, email) {
   }
 }
 
+/** Localização -> Inscrição imobiliária. Roda em segundo plano: o Integra acompanha por /andamento. */
+let pararUnidades = false;
+async function executarUnidades(dados, usuario, email) {
+  const total = dados.unidades.length;
+  const rotulo = `${dados.gravar ? "Copiando" : "Lendo"} ${total} unidade(s) de ${dados.empreendimento.id}`;
+  ocupado = { tipo: "unidades", loteId: rotulo, email, desde: new Date().toISOString() };
+  andamento = { tipo: "unidades", total, atual: "", msg: "Abrindo o Sienge…", feitos: [], fim: false, log: [] };
+  pararUnidades = false;
+  console.log(`\n${rotulo} (pedido por ${usuario} · ${email})`);
+  const log = (m) => {
+    andamento.log = andamento.log.concat([m]).slice(-40);
+    console.log("  [unidades] " + m);
+  };
+  try {
+    const j = await abrirJanela(email);
+    log(`Entrando no Sienge como ${email}`);
+    await sessao.entrarComo(j.ctx, j.page, email, log);
+    j.pronta = true;
+    const r = await passosUnidades.copiarInscricoes(j.ctx, j.page, email, dados, log,
+      (item) => { andamento.feitos = andamento.feitos.concat([item]); },
+      () => pararUnidades,
+      (m) => { andamento.msg = m; },
+      { sessaoPronta: true });
+    andamento.retrato = r.retrato ? { arquivo: r.retrato.arquivo, tela: r.retrato.retrato } : null;
+    andamento.msg = pararUnidades ? "Parado." : "Concluído.";
+    registrar({ tipo: "unidades", usuario, email, empreendimento: dados.empreendimento, gravar: dados.gravar, resultados: r.resultados });
+  } catch (e) {
+    andamento.erro = e.message;
+    andamento.msg = "Erro: " + e.message;
+    try { andamento.retrato = await passosUnidades.guardarRetrato(janela.page, e.message).then((x) => ({ arquivo: x.arquivo, tela: x.retrato })); } catch (x) {}
+    registrar({ tipo: "unidades", usuario, email, ok: false, erro: e.message });
+    console.log("  ERRO: " + e.message);
+  } finally {
+    andamento.fim = true;
+    ocupado = null;
+    agendarFecharJanela(60000);
+  }
+}
+
+function unidadesValidas(c) {
+  const emp = c && c.empreendimento;
+  if (!emp || !/^\d{1,10}$/.test(String(emp.id || ""))) return "Empreendimento inválido.";
+  const l = Array.isArray(c.unidades) ? c.unidades : [];
+  if (!l.length || l.length > 3000) return "Informe de 1 a 3000 unidades.";
+  if (l.some((u) => !u || !String(u.nome || "").trim() || String(u.nome).length > 60)) return "Unidade sem nome.";
+  return "";
+}
+
 function loteValido(l) {
   if (!l || typeof l !== "object") return "Lote não informado.";
   if (!/^[\w-]{4,80}$/.test(String(l.id || ""))) return "Identificação do lote inválida.";
@@ -277,7 +326,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${cfg.HOST}`);
 
   if (req.method === "GET" && url.pathname === "/status") {
-    return responder(res, 200, { online: true, pronto: !!passos.PRONTO, fila: true, ocupado, pareado: tokenOk(req) }, origem);
+    return responder(res, 200, { online: true, pronto: !!passos.PRONTO, fila: true, unidades: !!passosUnidades.PRONTO, ocupado, pareado: tokenOk(req) }, origem);
   }
   if (req.method === "GET" && url.pathname === "/andamento") {
     if (!tokenOk(req)) return responder(res, 401, { ok: false, erro: "Código do robô inválido." }, origem);
@@ -290,7 +339,12 @@ const server = http.createServer(async (req, res) => {
     registrar({ tipo: "parear", origem });
     return responder(res, 200, { ok: true, token: TOKEN }, origem);
   }
-  if (req.method !== "POST" || !["/lotes/gerar", "/lotes/aprovar", "/lotes/fila"].includes(url.pathname)) {
+  if (req.method === "POST" && url.pathname === "/unidades/parar") {
+    if (!tokenOk(req)) return responder(res, 401, { ok: false, erro: "Código do robô inválido." }, origem);
+    pararUnidades = true;
+    return responder(res, 200, { ok: true }, origem);
+  }
+  if (req.method !== "POST" || !["/lotes/gerar", "/lotes/aprovar", "/lotes/fila", "/unidades/inscricao"].includes(url.pathname)) {
     return responder(res, 404, { ok: false, erro: "Caminho desconhecido." }, origem);
   }
   if (!tokenOk(req)) return responder(res, 401, { ok: false, erro: "Código do robô inválido." }, origem);
@@ -310,6 +364,17 @@ const server = http.createServer(async (req, res) => {
   const email = String(corpo.usuarioEmail || "").trim().toLowerCase();
   if (!cfg.EMAIL_OK.test(email)) {
     return responder(res, 400, { ok: false, erro: "Entre no Integra com sua conta Microsoft da Moura Leite: o robô usa o mesmo usuário no Sienge." }, origem);
+  }
+  if (url.pathname === "/unidades/inscricao") {
+    const ruim = unidadesValidas(corpo);
+    if (ruim) return responder(res, 400, { ok: false, erro: ruim }, origem);
+    const dados = {
+      empreendimento: { id: String(corpo.empreendimento.id), nome: String(corpo.empreendimento.nome || "").slice(0, 120) },
+      unidades: corpo.unidades.map((u) => ({ id: String(u.id || "").slice(0, 20), nome: String(u.nome).trim() })),
+      gravar: corpo.gravar === true,
+    };
+    executarUnidades(dados, usuario, email);
+    return responder(res, 200, { ok: true, iniciado: true, total: dados.unidades.length }, origem);
   }
   if (url.pathname === "/lotes/fila") {
     const lotes = Array.isArray(corpo.lotes) ? corpo.lotes : [];

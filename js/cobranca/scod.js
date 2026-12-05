@@ -641,6 +641,9 @@ const ScodApp = {
               <button type="button" class="btn btn-excel" onclick="ScodApp.exportExcel()" title="Exportar tabela atual para Excel" ${s.consulted ? "" : "disabled"}>
                 <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
               </button>
+              ${window.InscricaoUnidades && window.InscricaoUnidades.podeUsar() ? `<button type="button" class="btn btn-secondary" onclick="InscricaoUnidades.abrir()" title="Copiar a Localização para a Inscrição imobiliária das unidades no Sienge (robô deste computador)">
+                <i data-lucide="building-2" style="width:14px;height:14px;"></i> Inscrição no Sienge
+              </button>` : ""}
               <button type="button" class="btn btn-primary ccom-consult" ${s.loading ? "disabled" : ""} onclick="ScodApp.consultar()">
                 <i data-lucide="refresh-cw" style="width:14px;"></i> ${s.loading ? "Consultando…" : (s.consulted ? "Atualizar" : "Consultar SCOD")}
               </button>
