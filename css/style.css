@@ -13404,3 +13404,20 @@ div.cem-previa { white-space: normal; }
 @media (max-width: 1100px) { .cem5-layout { grid-template-columns: minmax(0, 1fr); } .cem5-resumo { position: static; } }
 .cem5-guia-texto { flex: 1 1 auto; margin: 0 12px 0 0; background: #f6f8fa; box-shadow: none; }
 .cem2 .etapa-config .cem-config > .cem4-etapa { max-width: 1280px; margin: 0 auto; padding: 0; border: 0; background: transparent; box-shadow: none; }
+
+/* Central de e-mail · etapa Anexos e canal: 4 cartões (E-mail WeSend, WhatsApp WeSend, Boleto, WhatsApp oficial) */
+.cem6-canal { align-items: stretch; }
+.cem6-inad:not([hidden]) { display: contents; }
+.cem6-canal > .cem4-card, .cem6-inad > .cem4-card { height: 100%; }
+.cem6-opcoes { display: flex; flex-direction: column; gap: 8px; }
+.cem6-opcoes .cem3-whats, .cem6-opcoes .cem3-boleto { margin: 0; padding: 0; border: 0; background: transparent; }
+.cem6-rodape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px dashed #e2e8f0; }
+.cem6-rodape .cem2-nota:empty { display: none; }
+.cem6-dica { margin: 0; padding: 10px 12px; border-radius: 8px; background: #f8fafc; border: 1px dashed #cbd5e1; color: #64748b; }
+.cem6-aviso { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; }
+.cem2 [hidden], .cem6-opcoes [hidden] { display: none !important; }
+/* Sugestões: assuntos jurídicos como subgrupo do tom Jurídico */
+.cem2-tons-jur { margin: -2px 0 12px; padding: 10px 12px; border: 1px solid #d6eadf; border-top: 0; border-radius: 0 0 12px 12px; background: #f4faf6; }
+.cem2-cli-dados { display: block; }
+.cem2-cli-det > summary { cursor: pointer; color: #105436; font-weight: 700; font-size: 0.74rem; list-style: revert; }
+.cem2-cli-itens { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 6px; }

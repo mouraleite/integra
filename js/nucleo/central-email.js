@@ -1003,6 +1003,8 @@ const CentralEmailApp = {
     const nex = !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked;
     const wrap = document.getElementById("cem-whats-wrap");
     if (wrap) wrap.hidden = !nex;
+    const dica = document.getElementById("cem-whats-dica");
+    if (dica) dica.hidden = nex;
     const on = nex && !!(document.getElementById("cem-whats") || {}).checked;
     const cfg = document.getElementById("cem-whats-cfg");
     if (cfg) cfg.hidden = !on;
@@ -2384,19 +2386,29 @@ const CentralEmailApp = {
               </div>
             </section>
             <section class="cem2-bloco cem4-etapa" data-cem-aba="canal" hidden>
-              <p class="cem5-guia">Por onde o e-mail sai e o que vai anexado. Sem marcar nada, sai pelo e-mail comum do Integra (Microsoft 365).</p>
-              <div class="cem4-cols">
+              <p class="cem5-guia">Por onde a mensagem sai e o que vai anexado. Sem marcar nada, sai pelo e-mail comum do Integra (Microsoft 365). Extrato: use a variável <code>{{extrato}}</code> no texto e o PDF do Sienge vai anexo.</p>
+              <p class="cem2-nota cem6-aviso" id="cem-canal-estoque"${pubAtual.situacao === "inadimplentes" ? " hidden" : ""}>Adimplentes, quitados e ativos recebem só pelo e-mail comum (Microsoft 365). E-mail e WhatsApp WeSend, NEX e boleto ficam só para inadimplentes.</p>
+              <div class="cem4-cols cem6-canal">
+              <div class="cem6-inad" id="cem-canal-inad"${pubAtual.situacao === "inadimplentes" ? "" : " hidden"}>
               <div class="cem4-card">
-              ${this.cabCartao("send", "Canal de envio e anexos", "WeSend registra envio, entrega e abertura com carimbo do tempo.")}
-              <p class="cem2-nota">Extrato: use a variável <code>{{extrato}}</code> no texto e o PDF do Sienge vai anexo.</p>
-              <p class="cem2-nota" id="cem-canal-estoque"${pubAtual.situacao === "inadimplentes" ? " hidden" : ""}>Adimplentes, quitados e ativos recebem só pelo e-mail comum (Microsoft 365). WeSend, NEX e boleto ficam só para inadimplentes.</p>
-              <div class="cem2-wesend" id="cem-canal-inad"${pubAtual.situacao === "inadimplentes" ? "" : " hidden"}>
+              ${this.cabCartao("mail-check", "E-mail WeSend", "Envio com carimbo do tempo no envio, na entrega e na abertura.")}
+              <div class="cem6-opcoes">
                 <label class="cem-radio" title="O e-mail sai pela WeSend (CTD Digital), com carimbo do tempo no envio, na entrega e na abertura. Desmarcado, sai pelo Integra (Microsoft 365).">
                   <input type="checkbox" id="cem-wesend"${atual && atual.wesend ? " checked" : ""} onchange="CentralEmailApp.trocarWesend()"> Enviar pela WeSend (com carimbo do tempo)
                 </label>
                 <label class="cem-radio" id="cem-nex-wrap"${atual && atual.wesend ? "" : " hidden"} title="Gera a notificação extrajudicial do cliente (a mesma da Central de Notificações) e anexa em PDF. A NEX entra no histórico do cliente.">
                   <input type="checkbox" id="cem-nex"${atual && atual.anexarNex ? " checked" : ""} onchange="CentralEmailApp.trocarWhats(); CentralEmailApp.atualizarPreview()"> Anexar a notificação extrajudicial (NEX) em PDF
                 </label>
+              </div>
+              <div class="cem6-rodape">
+                <span class="cem2-nota" id="cem-wesend-status"></span>
+                ${this.souAdmin() ? `<button type="button" class="btn btn-outline" style="height:30px;align-self:flex-start;font-size:0.76rem;" onclick="CentralEmailApp.conferirWesend(true)"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão WeSend</button>` : ""}
+              </div>
+              </div>
+              <div class="cem4-card">
+              ${this.cabCartao("message-square", "WhatsApp WeSend", "A mesma NEX também por WhatsApp, com selos de envio, entrega e leitura.")}
+              <p class="cem2-nota cem6-dica" id="cem-whats-dica"${atual && atual.wesend && atual.anexarNex ? " hidden" : ""}>Para liberar, marque no card <b>E-mail WeSend</b> o envio pela WeSend e a NEX em PDF.</p>
+              <div class="cem6-opcoes">
                 <div class="cem3-whats" id="cem-whats-wrap"${atual && atual.wesend && atual.anexarNex ? "" : " hidden"}>
                   <label class="cem-radio" title="A mesma NEX vai também por WhatsApp, pelo template aprovado na plataforma da WeSend, com os selos de envio, entrega e leitura. Cota própria de WhatsApp.">
                     <input type="checkbox" id="cem-whats"${atual && atual.wesendWhats ? " checked" : ""} onchange="CentralEmailApp.trocarWhats()"> Enviar também por WhatsApp (WeSend), com a NEX anexa
@@ -2408,7 +2420,11 @@ const CentralEmailApp = {
                     ${this.souAdmin() ? `<button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.testarWhats()"><i data-lucide="message-circle" style="width:14px;height:14px;"></i> Testar WhatsApp WeSend</button>` : ""}
                   </div>
                 </div>
-                <h6 class="cem5-subtit"><i data-lucide="receipt" style="width:14px;height:14px;"></i> Boleto</h6>
+              </div>
+              </div>
+              <div class="cem4-card">
+              ${this.cabCartao("receipt", "Boleto", "2ª via do boleto válido ou um boleto novo da parcela vencida mais antiga.")}
+              <div class="cem6-opcoes">
                 <div class="cem3-boleto">
                   <label class="cem-radio" title="Procura, nas parcelas vencidas, um boleto já emitido que ainda está dentro dos 28 dias depois do vencimento dele, e anexa a 2ª via.">
                     <input type="checkbox" id="cem-bol-valido"${atual && atual.anexarBoletoValido ? " checked" : ""} onchange="CentralEmailApp.trocarBoleto()"> Anexar o boleto já gerado que ainda está válido (28 dias)
@@ -2419,17 +2435,18 @@ const CentralEmailApp = {
                   <label id="cem-bol-dias-wrap" class="cem3-inline"${atual && atual.gerarBoleto ? "" : " hidden"}>Vencimento do boleto gerado em <input id="cem-bol-dias" class="cem-campo" type="number" min="1" max="7" step="1" value="${atual ? this.boletoDiasDe(atual) : 3}"> dia(s) útil(eis) (máximo 7)</label>
                   <p class="cem2-nota">Use <code>{{boleto}}</code> no texto para mostrar o vencimento e a linha digitável.</p>
                 </div>
-                <span class="cem2-nota" id="cem-wesend-status"></span>
-                ${this.souAdmin() ? `<button type="button" class="btn btn-outline" style="height:30px;align-self:flex-start;font-size:0.76rem;" onclick="CentralEmailApp.conferirWesend(true)"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão WeSend</button>` : ""}
+              </div>
               </div>
               </div>
               <div class="cem4-card">
-              ${this.cabCartao("message-circle", "WhatsApp oficial", "Envio pelo WhatsApp oficial da Moura Leite (Conecta Dommus).")}
-              <div class="cem3-whats cem3-dommus">
+              ${this.cabCartao("message-circle", "WhatsApp oficial", "WhatsApp da Moura Leite pelo Conecta Dommus.")}
+              <div class="cem6-opcoes">
+                <div class="cem3-whats cem3-dommus">
                 <label class="cem-radio" style="opacity:.6;cursor:not-allowed;" title="Aguardando a Dommus liberar o acesso da API.">
                   <input type="checkbox" id="cem-dommus" disabled> WhatsApp oficial (Conecta Dommus) · <b>em breve</b>
                 </label>
                 <p class="cem2-nota">Recurso da Dommus em breve: estamos aguardando a Dommus liberar o acesso da API.</p>
+              </div>
               </div>
               </div>
               </div>
@@ -2835,10 +2852,11 @@ const CentralEmailApp = {
         const parc = this.parcelasDe(c);
         const tot = parc.reduce((s, p) => s + (Number(p.corrigido) || 0), 0);
         const item = (rot, v) => `<span><em>${this.esc(rot)}</em> ${this.esc(v == null || v === "" ? "—" : v)}</span>`;
-        dados.innerHTML = item("Nome", ctx.nome) + item("Unidade", ctx.unidade) + item("Empreendimento", ctx.empreendimento) + item("Cidade", ctx.cidade)
+        // Recolhido por padrão (a tela ficava com informação demais); abre para conferir com o extrato.
+        dados.innerHTML = `<details class="cem2-cli-det"${this._cliDadosAberto ? " open" : ""} ontoggle="CentralEmailApp._cliDadosAberto = this.open"><summary>Dados do cliente que entram nas variáveis</summary><div class="cem2-cli-itens">` + item("Nome", ctx.nome) + item("Unidade", ctx.unidade) + item("Empreendimento", ctx.empreendimento) + item("Cidade", ctx.cidade)
           + item("Título", ctx.titulo) + item("Vencimento", ctx.vencimento) + item("Parcelas em aberto", ctx.texto_abertas)
           + item("Próxima parcela", ctx.ordinal_proxima) + item("Último pagamento", ctx.ultimo_pagamento) + item("Vencidas no quadro", parc.length + " · " + this.money(tot) + " corrigido")
-          + item("E-mail do contrato", this.emailDe(c) || "sem e-mail no cadastro");
+          + item("E-mail do contrato", this.emailDe(c) || "sem e-mail no cadastro") + "</div></details>";
         dados.hidden = false;
       } else {
         dados.innerHTML = "";
@@ -3022,11 +3040,17 @@ const CentralEmailApp = {
       ? `<div class="cem2-sug-cru">${this.esc(s.texto)}</div>`
       : this.htmlEmail(s.texto, dp.ctx, dp.parcelas);
     const sugerido = S.tomSugerido ? S.tomSugerido(this.ia.tag) : "";
-    const botaoTom = (t) => `<button type="button" class="cem2-tom${t.id === tom ? " is-on" : ""}" title="${this.esc(t.dica || (t.id === sugerido ? "Tom sugerido para esta tag" : t.nome))}" onclick="CentralEmailApp.iaTom('${t.id}')">${this.esc(t.nome)}${t.id === sugerido ? ' <span class="cem2-tom-sug">sugerido</span>' : ""}</button>`;
-    // Tons gerais numa linha; os 10 jurídicos (notificação, mora, NEX…) em outra, com o rótulo do grupo.
+    const ehJur = (id) => id === "juridico" || /^jur_/.test(String(id || ""));
+    const botaoTom = (t, rotulo) => {
+      const on = t.id === "juridico" && !rotulo ? ehJur(tom) : t.id === tom;
+      const sug = t.id === "juridico" && !rotulo ? ehJur(sugerido) : t.id === sugerido;
+      return `<button type="button" class="cem2-tom${on ? " is-on" : ""}" title="${this.esc(t.dica || (sug ? "Tom sugerido para esta tag" : t.nome))}" onclick="CentralEmailApp.iaTom('${t.id}')">${this.esc(rotulo || t.nome)}${t.id === "juridico" && !rotulo ? ' <i data-lucide="' + (ehJur(tom) ? "chevron-up" : "chevron-down") + '" style="width:13px;height:13px;"></i>' : ""}${sug ? ' <span class="cem2-tom-sug">sugerido</span>' : ""}</button>`;
+    };
+    // Tons gerais numa linha. Os assuntos jurídicos (notificação, mora, NEX…) só abrem, como subgrupo, quando o tom é Jurídico.
     const juridicos = S.TONS.filter((t) => t.grupo === "juridico");
-    return `<div class="cem2-tons" role="tablist">${S.TONS.filter((t) => t.grupo !== "juridico").map(botaoTom).join("")}</div>
-      ${juridicos.length ? `<div class="cem2-tons cem2-tons-jur" role="tablist"><span class="cem2-tons-rot">Jurídicos</span>${juridicos.map(botaoTom).join("")}</div>` : ""}
+    const tomJur = S.TONS.find((t) => t.id === "juridico");
+    return `<div class="cem2-tons" role="tablist">${S.TONS.filter((t) => t.grupo !== "juridico").map((t) => botaoTom(t)).join("")}</div>
+      ${ehJur(tom) && juridicos.length ? `<div class="cem2-tons cem2-tons-jur" role="tablist"><span class="cem2-tons-rot">Assunto jurídico</span>${tomJur ? botaoTom(tomJur, "Geral") : ""}${juridicos.map((t) => botaoTom(t)).join("")}</div>` : ""}
       <div class="cem2-sug-card">
         <div class="cem2-sug-topo">
           <span class="cem2-sug-tag">Tag: ${this.esc(this.rotuloTag(Number(this.ia.tag)))}</span>
