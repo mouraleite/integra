@@ -63,6 +63,7 @@ window.InscricaoUnidades = {
     this.st.emp = id;
     this.st.unidades = [];
     this.st.res = {};
+    this.st.teste = "";
     this.st.retrato = null;
     this.st.msg = id ? "Lendo as unidades no Sienge…" : "";
     this.pintar();
@@ -91,7 +92,10 @@ window.InscricaoUnidades = {
     const el = document.getElementById("insu-teste");
     const nome = String((el && el.value) || "").trim();
     const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
-    return this.st.unidades.find((u) => norm(u.nome) === norm(nome)) || (nome ? { id: "", nome } : null);
+    if (el) this.st.teste = nome;
+    const u = this.st.unidades.find((x) => norm(x.nome) === norm(nome));
+    if (!u && nome) alert(`A unidade ${nome} não existe neste empreendimento. Use um nome da lista (ex.: ${(this.st.unidades[0] || {}).nome || "01-01"}).`);
+    return u || null;
   },
 
   async rodar(modo) {
@@ -104,7 +108,7 @@ window.InscricaoUnidades = {
     let gravar = false;
     if (modo === "ler1" || modo === "gravar1") {
       const u = this.unidadeTeste();
-      if (!u) return alert("Digite a unidade do teste (ex.: A-01).");
+      if (!u) return document.getElementById("insu-teste") && !document.getElementById("insu-teste").value.trim() ? alert("Digite a unidade do teste.") : undefined;
       unidades = [u];
       gravar = modo === "gravar1";
     } else if (modo === "ler") {
@@ -294,7 +298,7 @@ window.InscricaoUnidades = {
             <option value="">${s.emps.length ? "Escolha o empreendimento" : "Carregando…"}</option>
             ${s.emps.map((e) => `<option value="${this.esc(e.id)}"${e.id === s.emp ? " selected" : ""}>${this.esc(e.id)} - ${this.esc(e.nome)}</option>`).join("")}
           </select></label>
-        <label class="dmw-rot" style="width:120px">Unidade teste<input id="insu-teste" class="cem-campo" value="A-01"></label>
+        <label class="dmw-rot" style="width:120px">Unidade teste<input id="insu-teste" class="cem-campo" value="${this.esc(s.teste || (s.unidades[0] && s.unidades[0].nome) || "")}"></label>
         <button type="button" class="btn btn-secondary btn-sm" ${dis} onclick="InscricaoUnidades.rodar('ler1')" title="Abre a unidade no Sienge e só lê a Localização e a Inscrição">Ler 1 unidade</button>
         <button type="button" class="btn btn-secondary btn-sm" ${dis} onclick="InscricaoUnidades.rodar('gravar1')">Testar gravação em 1</button>
         <button type="button" class="btn btn-secondary btn-sm" ${dis} onclick="InscricaoUnidades.rodar('ler')" title="Só lê todas, sem gravar">Ler todas</button>
