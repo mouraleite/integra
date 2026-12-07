@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=c9cob01">
+  <link rel="stylesheet" href="css/style.css?v=c9estab1">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -3562,31 +3562,31 @@ Promitente comprador(a)</textarea>
           <div class="table-container crm-scroll-table est-stock-table-wrap">
             <table class="custom-table est-stock-table">
               <colgroup>
-                <col style="width: 7%;">
-                <col style="width: 19%;">
-                <col style="width: 7%;">
-                <col style="width: 9%;">
-                <col style="width: 6%;">
-                <col style="width: 7%;">
-                <col style="width: 9%;">
-                <col style="width: 9%;">
-                <col style="width: 12%;">
-                <col style="width: 7%;">
                 <col style="width: 8%;">
+                <col style="width: 24%;">
+                <col style="width: 6%;">
+                <col style="width: 5%;">
+                <col style="width: 8%;">
+                <col style="width: 9%;">
+                <col style="width: 9%;">
+                <col style="width: 10%;">
+                <col style="width: 9%;">
+                <col style="width: 8%;">
+                <col style="width: 4%;">
               </colgroup>
               <thead>
                 <tr>
                   <th onclick="EstoqueComercialApp.toggleSort('status')" style="cursor:pointer;user-select:none;">Status <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
                   <th onclick="EstoqueComercialApp.toggleSort('emp')" style="cursor:pointer;user-select:none;">Empreendimento <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
                   <th onclick="EstoqueComercialApp.toggleSort('unit')" style="cursor:pointer;user-select:none;">Unidade <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('legal')" style="cursor:pointer;user-select:none;">Estoque legal <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('area')" style="cursor:pointer;user-select:none;">Área <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('contract')" style="cursor:pointer;user-select:none;">Contrato <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('valor')" style="cursor:pointer;user-select:none;">Valor <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('recebido')" style="cursor:pointer;user-select:none;">Recebido <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('fin')" style="cursor:pointer;user-select:none;">Situação <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('saldo')" style="cursor:pointer;user-select:none;">Saldo <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('quita')" style="cursor:pointer;user-select:none;">Quitação <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('area')" style="cursor:pointer;user-select:none;">Área <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('contract')" style="cursor:pointer;user-select:none;">Contrato <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('valor')" style="cursor:pointer;user-select:none;">Valor <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('recebido')" style="cursor:pointer;user-select:none;">Recebido <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('fin')" style="cursor:pointer;user-select:none;">Situação <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('saldo')" style="cursor:pointer;user-select:none;">Saldo <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('quita')" style="cursor:pointer;user-select:none;">Quitação <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th aria-label="Extrato"></th>
                 </tr>
               </thead>
               <tbody id="est-stock-tbody">
@@ -9065,7 +9065,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/lembretes-relatorios.js?v=dac757a0a1"></script>
   <script defer src="js/cobranca/compromissario.js?v=58c6cdf4dd"></script>
   <script defer src="js/comercial/comercial.js?v=d9b54a415b"></script>
-  <script defer src="js/comercial/estoque-comercial.js?v=c9cc17702"></script>
+  <script defer src="js/comercial/estoque-comercial.js?v=c9estab1"></script>
   <script defer src="js/nucleo/condicoes-pagamento.js?v=7209ba4d8d"></script>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=c908d64b8c"></script>

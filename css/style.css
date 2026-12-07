@@ -3742,23 +3742,31 @@ circle.donut-segment {
 .est-stock-table tbody tr.est-row-extrato:hover td { background: #eef7f1; }
 .est-stock-table tbody tr.est-row-extrato.is-loading { cursor: progress; opacity: 0.6; }
 .est-stock-table .est-num {
-  text-align: right;
+  text-align: center;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   color: #0f172a;
 }
-.est-stock-table .est-emp b { display: block; color: #105436; font-weight: 700; }
-.est-stock-table .est-emp span {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #64748b;
-  font-size: 0.75rem;
-  font-weight: 500;
+/* 07/12/2026: uma linha por unidade, números ao centro, fundo alternado. */
+.est-stock-table th, .est-stock-table td { white-space: nowrap; }
+.est-stock-table td { overflow: hidden; text-overflow: ellipsis; }
+.est-stock-table th.est-th-c, .est-stock-table td.est-c, .est-stock-table td.est-date { text-align: center; }
+.est-stock-table tbody tr:nth-child(even) td { background: #f6faf7; }
+.est-stock-table tbody tr:hover td { background: #eef7f1; }
+.est-stock-table .est-emp { overflow: hidden; text-overflow: ellipsis; }
+.est-stock-table .est-emp b { color: #105436; font-weight: 700; }
+.est-stock-table .est-emp span { color: #64748b; font-size: 0.75rem; font-weight: 500; }
+.est-stock-table td.est-acao { text-align: center; padding-left: 4px; padding-right: 4px; overflow: visible; }
+.est-btn-extrato {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border: 1px solid #d6e6dc; border-radius: 8px;
+  background: #fff; color: #105436; cursor: pointer;
 }
+.est-btn-extrato:hover { background: #105436; color: #fff; }
+.est-btn-extrato svg { width: 15px; height: 15px; }
+.est-status-chip.is-diverge { background: #fff7e6; color: #92400e; }
+.est-status-chip .est-diverge, .est-status-chip svg.est-diverge { width: 12px; height: 12px; vertical-align: -2px; color: #d97706; }
 .est-stock-table .est-unit { font-weight: 700; color: #0f172a; white-space: nowrap; }
 .est-stock-table .est-date { white-space: nowrap; color: #64748b; }
 .est-stock-table .est-empty { text-align: center; color: #94a3b8; padding: 28px 12px; }
