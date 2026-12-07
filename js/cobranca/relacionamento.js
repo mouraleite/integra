@@ -2582,21 +2582,26 @@ const RelacionamentoApp = {
     document.getElementById("averb-carregando")?.remove();
     const sub = [dados.nome, dados.titulo ? "Título " + dados.titulo : "", dados.unidade].filter(Boolean).join(" · ");
     this._averbMontarModal(sub);
+    // Cada abertura tem a sua vez: se a pessoa fecha e abre de novo, a carga anterior (que termina depois)
+    // não mexe no pop-up novo.
+    const vez = (this._averbVez = (this._averbVez || 0) + 1);
+    const atual = () => this._averbVez === vez && !!document.getElementById("averb-modal");
     this._averbSetCarregando(true);
     let ctx = null;
     try {
       await Promise.resolve(this.preencherEBuscarDocSimples("quitacao", dados)).catch(() => null);
       ctx = RelacionamentoState.quitacao;
     } finally {
-      this._averbSetCarregando(false);
+      if (this._averbVez === vez) this._averbSetCarregando(false);
     }
-    if (!document.getElementById("averb-modal")) return;
+    if (!atual()) return;
     const erro = (m) => {
       const el = document.getElementById("averb-erro"); if (el) el.textContent = m;
       const b = document.getElementById("averb-gerar"); if (b) b.disabled = true;
     };
     if (!ctx || !ctx.sale) {
-      const msg = String(document.getElementById("qui-search-results")?.textContent || "").trim();
+      let msg = String(document.getElementById("qui-search-results")?.textContent || "").trim();
+      if (/carregando/i.test(msg)) msg = "";
       erro(msg || "Não foi possível carregar o contrato no Sienge. Feche e tente de novo.");
       return;
     }
@@ -3700,63 +3705,69 @@ const RelacionamentoApp = {
     this._docSetResults(kind, this._docLoadingHtml("Carregando dados do lote e do contrato..."), true);
     try {
       const customerId = sale.customerId;
-      let customer = { id: customerId, name: sale.customerName || sale.name || "" };
-      try {
-        if (window.SiengeApiService && SiengeApiService.getCustomer) {
-          const full = await SiengeApiService.getCustomer(customerId);
-          if (full) customer = full;
-        }
-      } catch (e) {
-        console.warn("[Relacionamento] cliente indisponível, seguindo com dados locais", e);
-      }
-      try {
-        if (typeof window.enrichCustomerForLegalDocs === "function") {
-          customer = await window.enrichCustomerForLegalDocs(customer);
-        }
-        // Título com mais de um cliente: todos qualificados e assinando a autorização.
-        if (typeof window.legalDocAnexarCompradores === "function") {
-          customer = await window.legalDocAnexarCompradores(customer, sale);
-        }
-      } catch (e) {}
+      const t0 = Date.now();
       const unitParts = String(sale.unitId || "").split("-");
       const unitName = unitParts.slice(2).join("-");
       const enterpriseId = sale.enterpriseId || sale.costCenterId || unitParts[1];
-      let unit = (typeof AppState !== "undefined" && AppState.units && AppState.units[sale.unitId]) || null;
-      if (!unit && window.SiengeApiService && SiengeApiService.getUnit) {
-        unit = await SiengeApiService.getUnit(sale.unitId).catch(() => null);
-      }
-      unit = unit || { id: sale.unitId, block: "N/D", lot: "N/D", area: 0 };
-      let unitDetails = await this._localizarUnidadeSienge(sale, enterpriseId, unitName);
-      let bill = null;
-      if (sale.receivableBillId) {
+      // As consultas ao Sienge que não dependem umas das outras rodam juntas (antes iam uma a uma, e o
+      // contrato era buscado duas vezes): cliente (+ qualificação), unidade, título e contrato.
+      const custP = (async () => {
+        let customer = { id: customerId, name: sale.customerName || sale.name || "" };
         try {
-          bill = await this._siengeGet("/accounts-receivable/receivable-bills/" + encodeURIComponent(sale.receivableBillId));
-        } catch (e) { bill = null; }
-      }
-      if (sale.id) {
+          if (window.SiengeApiService && SiengeApiService.getCustomer) {
+            const full = await SiengeApiService.getCustomer(customerId);
+            if (full) customer = full;
+          }
+        } catch (e) {
+          console.warn("[Relacionamento] cliente indisponível, seguindo com dados locais", e);
+        }
         try {
-          const sc = await this._siengeGet("/sales-contracts/" + encodeURIComponent(sale.id));
-          if (sc) {
-            sale = Object.assign({}, sale, {
-              contractNumber: sale.contractNumber || sc.contractNumber || sc.number,
-              number: sale.number || sc.number || sc.contractNumber,
-              salesContractCustomers: sale.salesContractCustomers || sc.salesContractCustomers,
-              customers: sale.customers || sc.salesContractCustomers || sale.customers,
-              receivableBillId: sale.receivableBillId || sc.receivableBillId,
-              saleDate: sale.saleDate || sc.contractDate,
-              contractValue: sale.contractValue || sc.totalSellingValue || sc.value,
-              interestPercentage: sale.interestPercentage != null ? sale.interestPercentage : sc.interestPercentage,
-              paymentConditions: sale.paymentConditions || sc.paymentConditions,
-              situation: sale.situation || sc.situation,
-              cancellationDate: sale.cancellationDate || sc.cancellationDate
-            });
-            const su = (sc.salesContractUnits || []).find((u) => u.main === true) || (sc.salesContractUnits || [])[0] || {};
-            if (su.id && !(unitDetails && unitDetails.id)) {
-              unitDetails = Object.assign({}, unitDetails || {}, { id: su.id, name: su.name });
-            }
+          if (typeof window.enrichCustomerForLegalDocs === "function") {
+            customer = await window.enrichCustomerForLegalDocs(customer);
+          }
+          // Título com mais de um cliente: todos qualificados e assinando a autorização.
+          if (typeof window.legalDocAnexarCompradores === "function") {
+            customer = await window.legalDocAnexarCompradores(customer, sale);
           }
         } catch (e) {}
+        return customer;
+      })();
+      const unitP = (async () => {
+        let u = (typeof AppState !== "undefined" && AppState.units && AppState.units[sale.unitId]) || null;
+        if (!u && window.SiengeApiService && SiengeApiService.getUnit) {
+          u = await SiengeApiService.getUnit(sale.unitId).catch(() => null);
+        }
+        return u;
+      })();
+      const billP = sale.receivableBillId
+        ? this._siengeGet("/accounts-receivable/receivable-bills/" + encodeURIComponent(sale.receivableBillId)).catch(() => null)
+        : Promise.resolve(null);
+      const scP = sale.id ? this._siengeGet("/sales-contracts/" + encodeURIComponent(sale.id)).catch(() => null) : Promise.resolve(null);
+      const [customer, unit0, bill, sc] = await Promise.all([custP, unitP, billP, scP]);
+      const unit = unit0 || { id: sale.unitId, block: "N/D", lot: "N/D", area: 0 };
+      let unitDetails = null;
+      if (sc) {
+        sale = Object.assign({}, sale, {
+          contractNumber: sale.contractNumber || sc.contractNumber || sc.number,
+          number: sale.number || sc.number || sc.contractNumber,
+          salesContractCustomers: sale.salesContractCustomers || sc.salesContractCustomers,
+          customers: sale.customers || sc.salesContractCustomers || sale.customers,
+          receivableBillId: sale.receivableBillId || sc.receivableBillId,
+          saleDate: sale.saleDate || sc.contractDate,
+          contractValue: sale.contractValue || sc.totalSellingValue || sc.value,
+          interestPercentage: sale.interestPercentage != null ? sale.interestPercentage : sc.interestPercentage,
+          paymentConditions: sale.paymentConditions || sc.paymentConditions,
+          situation: sale.situation || sc.situation,
+          cancellationDate: sale.cancellationDate || sc.cancellationDate
+        });
+        const su = (sc.salesContractUnits || []).find((u) => u.main === true) || (sc.salesContractUnits || [])[0] || {};
+        if (su.id) unitDetails = { id: su.id, name: String(sale.unitName || su.name || "").trim() || unitName };
       }
+      if (!unitDetails) {
+        // Sem a unidade no contrato: procura por nome no empreendimento (sem buscar o contrato de novo).
+        unitDetails = await this._localizarUnidadeSienge(Object.assign({}, sale, { id: sc ? null : sale.id }), enterpriseId, unitName);
+      }
+      console.info("[Relacionamento] contrato carregado em " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
       const block = unit.block && unit.block !== "N/D" ? unit.block : (unitName.split("-")[0] || "");
       const lot = unit.lot && unit.lot !== "N/D" ? unit.lot : (unitName.split("-").slice(1).join("-") || unitName);
       const cidadeLote = window.resolveCidadeLoteamento ? window.resolveCidadeLoteamento(unit, sale) : "";
