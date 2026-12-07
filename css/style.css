@@ -13639,3 +13639,35 @@ div.cem-previa { white-space: normal; }
 .com-pot-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 16px; align-items: start; }
 @media (max-width: 1280px) { .com-pot-grid { grid-template-columns: 1fr; } }
 .com-oxr-link { margin: -4px 0 12px; font-size: .78rem; color: #64748b; }
+
+/* 07/12/2026: Órion › Modelagem Financeira */
+.mf { display: flex; flex-direction: column; gap: 12px; }
+.mf-head h2 { margin: 0; color: #105436; font-size: 1.25rem; }
+.mf-head p { margin: 4px 0 0; color: #64748b; font-size: .82rem; }
+.mf-barra { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 16px; }
+.mf-barra label { display: flex; flex-direction: column; gap: 4px; font-size: .72rem; font-weight: 700; color: #64748b; text-transform: uppercase; }
+.mf-barra select { height: 40px; box-sizing: border-box; min-width: 220px; text-transform: none; }
+.mf-gap { flex: 1; }
+.mf-btn { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 6px; height: 40px; box-sizing: border-box; padding: 0 16px; text-transform: none !important; font-size: .85rem !important; cursor: pointer; }
+.mf-btn svg { width: 16px; height: 16px; }
+.mf-aviso { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 10px 16px; font-size: .82rem; color: #7c2d12; }
+.mf-card { background: #fff; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
+.mf-card h3 { margin: 0 0 4px; font-size: .95rem; color: #105436; }
+.mf-card p { margin: 0 0 10px; font-size: .76rem; color: #64748b; }
+.mf-erro { color: #b91c1c; font-size: .85rem; }
+.mf-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.mf-kpi { background: #fff; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(15,23,42,.06); border-top: 4px solid #105436; display: flex; flex-direction: column; gap: 4px; }
+.mf-kpi span { font-size: .72rem; font-weight: 700; text-transform: uppercase; color: #64748b; }
+.mf-kpi strong { font-size: 1.4rem; font-weight: 800; color: #105436; }
+.mf-kpi small { font-size: .74rem; color: #94a3b8; }
+.mf-neg, .mf-kpi strong.mf-neg { color: #b91c1c !important; }
+.mf-scroll { overflow: auto; border: 1px solid #e2e8f0; border-radius: 8px; max-height: 70vh; }
+.cc-table.mf-tab th, .cc-table.mf-tab td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cc-table.mf-tab th.l, .cc-table.mf-tab td.l { text-align: left; }
+.mf-tab td.l { position: sticky; left: 0; background: inherit; }
+.mf-forte td { font-weight: 800; background: #f4faf6; }
+.mf-check td { color: #94a3b8; font-size: .72rem; }
+.mf-tg { display: inline-block; width: 18px; border: 0; background: none; padding: 0; cursor: pointer; color: #105436; font-weight: 800; }
+.mf-abas { margin-bottom: 0; }
+.mf-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; align-items: start; }
+@media (max-width: 1200px) { .mf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mf-grid2 { grid-template-columns: 1fr; } }

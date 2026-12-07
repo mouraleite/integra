@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=09edf06527">
+  <link rel="stylesheet" href="css/style.css?v=a243b40120">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1250,6 +1250,9 @@
             <li data-tab="orion-dfc" data-module="sub_orion_geral_dfc_gerencial_acessar">
               <a onclick="switchTab('orion-dfc', 'DFC gerencial (Órion)')">DFC gerencial</a>
             </li>
+            <li data-tab="orion-modelagem" data-module="sub_orion_geral_dfc_gerencial_acessar">
+              <a onclick="switchTab('orion-modelagem', 'Modelagem Financeira (Órion)')">Modelagem Financeira</a>
+            </li>
             <li data-tab="orion-viabilidades" data-module="sub_orion_geral_viabilidades_acessar">
               <a onclick="switchTab('orion-viabilidades', 'Viabilidades (Órion)')">Viabilidades</a>
             </li>
@@ -1883,6 +1886,9 @@
       </section>
       <section id="tab-orion-dfc" class="tab-pane" style="display: none;">
         <div id="orion-dfc-root" style="padding: 16px;"></div>
+      </section>
+      <section id="tab-orion-modelagem" class="tab-pane" style="display: none;">
+        <div id="orion-modelagem-root" style="padding: 16px;"></div>
       </section>
 
       <!-- TAB: ÓRION (TRANSIÇÃO) - RESUMO DO ORÇAMENTO -->
@@ -9300,6 +9306,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-carga.js?v=d536aeaba6"></script>
   <script defer src="js/orcamento/orion-sharepoint-calc.js?v=346c15aec8"></script>
   <script defer src="js/orcamento/orion-carga-sharepoint.js?v=142dcd2538"></script>
+  <script defer src="js/orcamento/orion-modelagem.js?v=07bcd79734"></script>
   
   <!-- Dashboard de Inadimplência -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>

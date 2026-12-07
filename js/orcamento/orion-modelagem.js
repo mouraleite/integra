@@ -1,0 +1,304 @@
+/* Órion › Modelagem Financeira (Fase 1, 07/12/2026).
+ * Mostra no Integra a modelagem financeira da Controladoria (pasta 9-MODELAGEM\2027\0+12): um arquivo M_ por empresa, com
+ * DFC direto, DRE e Balanço projetados mês a mês até 2055, mais o T_Cadastro (participações).
+ * Nada é recalculado: a tela lê os números das abas Parametros, Resumo_Anual e DFC de cada M_ e os mostra como estão.
+ * Os únicos cálculos são de leitura (menor saldo de caixa mensal, meses com caixa negativo e somas de anos já anuais).
+ * Carga: o administrador escolhe a pasta sincronizada no computador; a tela lê os arquivos e grava uma VERSÃO nova
+ * (orion_config/modelagem_versoes + um documento por empresa em orion_modelagem). Versões anteriores ficam guardadas. */
+(function () {
+  const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const COL = 'orion_modelagem';
+
+  const App = {
+    versoes: null, versoesVer: 0, versaoId: '', dados: {}, ent: '', aba: 'resumo', abertos: {}, unid: 'mil',
+    carga: null, lendo: false, gravando: false, erro: '', passo: '', nomeVersao: '',
+
+    root() { return document.getElementById('orion-modelagem-root'); },
+    esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
+    ehAdmin() { return typeof window.isCrmSuperAdmin === 'function' && window.isCrmSuperAdmin(); },
+    fc() { return window.OrionBanco; },
+
+    /* ---------- formatação ---------- */
+    fv(v) {
+      if (v == null || v === '' || !Number.isFinite(Number(v))) return '';
+      const d = this.unid === 'mi' ? 1e6 : 1e3;
+      const x = Number(v) / d;
+      if (Math.abs(x) < (this.unid === 'mi' ? 0.05 : 0.5)) return '–';
+      return x.toLocaleString('pt-BR', { minimumFractionDigits: this.unid === 'mi' ? 1 : 0, maximumFractionDigits: this.unid === 'mi' ? 1 : 0 });
+    },
+    fMi(v) { return 'R$ ' + (Number(v || 0) / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' mi'; },
+    fData(v) {
+      const d = v instanceof Date ? v : (v ? new Date(v) : null);
+      if (!d || isNaN(d)) return String(v || '—');
+      return MES[d.getUTCMonth()] + '/' + d.getUTCFullYear();
+    },
+    rotMes(k) { return MES[Number(k.slice(5, 7)) - 1] + '/' + k.slice(0, 4); },
+
+    /* ---------- versões gravadas ---------- */
+    async init() {
+      this.render();
+      if (this.versoes) return;
+      try {
+        const r = await window.OrionStore.ler('modelagem_versoes', []);
+        this.versoes = r.itens || []; this.versoesVer = r.versao || 0;
+        if (!this.versaoId && this.versoes.length) this.versaoId = this.versoes[this.versoes.length - 1].id;
+        if (this.versaoId) await this.carregarVersao();
+      } catch (e) { this.erro = e.message || String(e); }
+      this.render();
+    },
+    versaoAtual() { return this.carga || (this.versoes || []).find((v) => v.id === this.versaoId) || null; },
+    async carregarVersao() {
+      const v = (this.versoes || []).find((x) => x.id === this.versaoId);
+      if (!v) return;
+      this.dados = {}; this.passo = 'Lendo a versão gravada…'; this.render();
+      const fc = this.fc();
+      for (const e of v.entidades || []) {
+        try { const s = await fc.getDoc(fc.doc(fc.db, COL, v.id + '__' + e.chave)); if (s.exists()) this.dados[e.chave] = s.data(); } catch (err) { /* mostra o que leu */ }
+      }
+      this.passo = '';
+      if (this.ent && !this.dados[this.ent]) this.ent = '';
+    },
+    async setVersao(id) { this.carga = null; this.versaoId = id; await this.carregarVersao(); this.render(); },
+    setEnt(k) { this.ent = k; this.abertos = {}; this.render(); },
+    setAba(a) { this.aba = a; this.render(); },
+    setUnid(u) { this.unid = u; this.render(); },
+
+    /* ---------- leitura dos arquivos ---------- */
+    async escolherPasta(input) {
+      const arqs = [...(input.files || [])].filter((f) => /\.xlsx$/i.test(f.name) && !/^~\$/.test(f.name));
+      const ms = arqs.filter((f) => /^M_.*\.xlsx$/i.test(f.name) && !/[\\/]Old[\\/]/i.test(f.webkitRelativePath || ''));
+      const cad = arqs.find((f) => /^T_Cadastro\.xlsx$/i.test(f.name));
+      if (!ms.length) { this.erro = 'Não achei arquivos M_*.xlsx na pasta escolhida. Escolha a pasta 0+12.'; this.render(); return; }
+      if (typeof XLSX === 'undefined') { this.erro = 'A biblioteca de planilhas não carregou. Recarregue a página.'; this.render(); return; }
+      this.lendo = true; this.erro = ''; this.render();
+      const carga = { id: 'v' + Date.now(), nome: '', pasta: (ms[0].webkitRelativePath || '').split('/')[0] || '0+12', entidades: [], cadastro: [], lidoEm: new Date().toISOString() };
+      const dados = {};
+      try {
+        if (cad) { this.passo = 'Lendo T_Cadastro…'; this.render(); carga.cadastro = this.lerCadastro(await this.abrir(cad, ['CADASTRO'])); }
+        for (let i = 0; i < ms.length; i++) {
+          this.passo = `Lendo ${ms[i].name} (${i + 1} de ${ms.length})…`; this.render();
+          const wb = await this.abrir(ms[i], ['Parametros', 'Resumo_Anual', 'DFC']);
+          const d = this.lerModelo(wb, ms[i].name);
+          dados[d.chave] = d;
+          carga.entidades.push({ chave: d.chave, nome: d.nome, arquivo: ms[i].name, atualizadoAte: d.params['Atualizado ate (ultimo mes realizado)'] || '', modificado: new Date(ms[i].lastModified).toISOString() });
+        }
+      } catch (e) { this.erro = 'Não foi possível ler a pasta: ' + (e.message || e); }
+      this.lendo = false; this.passo = '';
+      if (carga.entidades.length) {
+        this.carga = carga; this.dados = dados; this.ent = '';
+        const hoje = new Date();
+        this.nomeVersao = `${carga.pasta} – ${String(hoje.getDate()).padStart(2, '0')}/${String(hoje.getMonth() + 1).padStart(2, '0')}/${hoje.getFullYear()}`;
+      }
+      input.value = '';
+      this.render();
+    },
+    abrir(file, abas) {
+      return new Promise((ok, falha) => {
+        const fr = new FileReader();
+        fr.onerror = () => falha(new Error('não abriu ' + file.name));
+        fr.onload = () => { try { ok(XLSX.read(new Uint8Array(fr.result), { type: 'array', sheets: abas, cellDates: true, cellFormula: false, cellStyles: false })); } catch (e) { falha(e); } };
+        fr.readAsArrayBuffer(file);
+      });
+    },
+    linhas(wb, aba) { const ws = wb.Sheets[aba]; return ws ? XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }) : []; },
+    num(v) { const n = Number(v); return v == null || v === '' || !Number.isFinite(n) ? null : Math.round(n); },
+    lerCadastro(wb) {
+      const L = this.linhas(wb, 'CADASTRO');
+      const h = L.findIndex((r) => r && r[0] === 'Nivel');
+      if (h < 0) return [];
+      return L.slice(h + 1).filter((r) => r && r[1]).map((r) => ({ nivel: r[0], entidade: String(r[1]), empresa: r[2] || '', mae: r[5] || '', direto: r[6], efetivo: r[7], status: r[8] || '', atualizado: r[9] instanceof Date ? r[9].toISOString() : r[9] || '', situacao: r[11] || '', obs: r[12] || '' }));
+    },
+    lerModelo(wb, arquivo) {
+      const P = {};
+      this.linhas(wb, 'Parametros').forEach((r) => { if (r && r[1] && typeof r[1] === 'string' && r[2] != null) P[r[1].trim()] = r[2] instanceof Date ? r[2].toISOString() : r[2]; });
+      const nome = String(P.Entidade || arquivo.replace(/^M_|\.xlsx$/gi, ''));
+      const chave = String(P['Chave do modelo'] || arquivo.replace(/^M_|\.xlsx$/gi, '')).toUpperCase();
+      // Resumo_Anual: três quadros (DFC = soma do ano; BP = saldo do último mês; DRE = soma do ano)
+      const R = this.linhas(wb, 'Resumo_Anual');
+      const quadros = {};
+      let atual = null;
+      R.forEach((r) => {
+        const a = r && r[0] != null ? String(r[0]) : '';
+        if (/^FLUXO DE CAIXA/i.test(a)) { atual = quadros.dfc = { anos: [], linhas: [] }; return; }
+        if (/^BALANCO/i.test(a)) { atual = quadros.bp = { anos: [], linhas: [] }; return; }
+        if (/^DRE/i.test(a)) { atual = quadros.dre = { anos: [], linhas: [] }; return; }
+        if (!atual || !a) return;
+        if (a === 'Ano') { atual.anos = r.slice(3).filter((x) => x != null && x !== '').map(Number); return; }
+        if (/^Meses somados|^Saldo do mes/i.test(a)) { if (/^Meses/.test(a)) atual.meses = r.slice(3, 3 + atual.anos.length).map((x) => Number(x) || 0); return; }
+        const niv = (a.match(/^ */) || [''])[0].length;
+        atual.linhas.push({ n: a.trim(), c: r[1] != null ? String(r[1]) : '', niv, v: r.slice(3, 3 + atual.anos.length).map((x) => this.num(x)) });
+      });
+      // DFC mensal: só as linhas de grupo (sem o detalhe por plano) e os saldos de caixa
+      const D = this.linhas(wb, 'DFC');
+      const iMes = D.findIndex((r) => r && r[0] === 'Mes');
+      const mensal = { meses: [], linhas: [] };
+      if (iMes >= 0) {
+        const cab = D[iMes].slice(3);
+        const n = cab.findIndex((x) => !(x instanceof Date || typeof x === 'number'));
+        const datas = cab.slice(0, n < 0 ? cab.length : n);
+        mensal.meses = datas.map((x) => { const d = x instanceof Date ? x : new Date(Math.round((x - 25569) * 864e5)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); });
+        D.slice(iMes + 1).forEach((r) => {
+          const a = r && r[0] != null ? String(r[0]) : '';
+          if (!a) return;
+          const niv = (a.match(/^ */) || [''])[0].length;
+          if (niv >= 6 && !/^Saldo/i.test(a.trim())) return;
+          mensal.linhas.push({ n: a.trim(), c: r[1] != null ? String(r[1]) : '', niv, v: r.slice(3, 3 + mensal.meses.length).map((x) => this.num(x)) });
+        });
+      }
+      return { chave, nome, arquivo, params: P, anual: quadros, mensal };
+    },
+
+    async gravar() {
+      if (!this.carga || this.gravando) return;
+      if (!this.ehAdmin()) { this.erro = 'Só administrador grava versões da modelagem.'; this.render(); return; }
+      this.gravando = true; this.erro = ''; this.render();
+      const fc = this.fc(), v = Object.assign({}, this.carga, { nome: (this.nomeVersao || this.carga.pasta).trim(), gravadoEm: new Date().toISOString(), gravadoPor: window.OrionStore.usuario() });
+      try {
+        for (const e of v.entidades) { this.passo = `Gravando ${e.nome}…`; this.render(); await fc.setDoc(fc.doc(fc.db, COL, v.id + '__' + e.chave), this.dados[e.chave]); }
+        const r = await window.OrionStore.ler('modelagem_versoes', []);
+        const lista = (r.itens || []).concat([v]);
+        this.versoesVer = await window.OrionStore.gravar('modelagem_versoes', lista, r.versao || 0);
+        this.versoes = lista; this.versaoId = v.id; this.carga = null;
+      } catch (e) { this.erro = 'Não foi possível gravar: ' + (e.message || e); }
+      this.gravando = false; this.passo = ''; this.render();
+    },
+    descartarCarga() { this.carga = null; this.dados = {}; if (this.versaoId) this.carregarVersao().then(() => this.render()); else this.render(); },
+
+    /* ---------- leituras dos números ---------- */
+    linha(q, re) { return q ? q.linhas.find((l) => re.test(l.n)) : null; },
+    caixaMensal(d) {
+      const l = d && d.mensal && this.linha(d.mensal, /^Saldo final de caixa/i);
+      return l ? d.mensal.meses.map((k, i) => ({ k, v: l.v[i] })).filter((x) => x.v != null) : [];
+    },
+    indicadores(d) {
+      const cx = this.caixaMensal(d), ini = String((d.params || {})['Atualizado ate (ultimo mes realizado)'] || '').slice(0, 7);
+      const proj = cx.filter((x) => !ini || x.k > ini);
+      let menor = null; proj.forEach((x) => { if (!menor || x.v < menor.v) menor = x; });
+      const neg = proj.filter((x) => x.v < 0);
+      const dre = d.anual && d.anual.dre, ll = this.linha(dre, /^LUCRO LIQUIDO DO ANO/i);
+      const soma = (a, b) => (ll ? dre.anos.reduce((s, ano, i) => s + (ano >= a && ano <= b ? ll.v[i] || 0 : 0), 0) : null);
+      const fim = (ano) => { const x = cx.find((y) => y.k === ano + '-12'); return x ? x.v : null; };
+      return { menor, neg: neg.length, negDe: neg[0] ? neg[0].k : '', negAte: neg.length ? neg[neg.length - 1].k : '', ll2835: soma(2028, 2035), cx27: fim(2027), cx30: fim(2030), cx35: fim(2035), cx };
+    },
+
+    /* ---------- tela ---------- */
+    render() {
+      const el = this.root();
+      if (!el) return;
+      const v = this.versaoAtual();
+      const ents = v ? v.entidades || [] : [];
+      const opV = (this.versoes || []).slice().reverse().map((x) => `<option value="${this.esc(x.id)}" ${x.id === this.versaoId && !this.carga ? 'selected' : ''}>${this.esc(x.nome)}</option>`).join('');
+      const opE = ['<option value="">Visão geral (todas as empresas)</option>'].concat(ents.map((e) => `<option value="${this.esc(e.chave)}" ${e.chave === this.ent ? 'selected' : ''}>${this.esc(e.nome)}</option>`)).join('');
+      const abas = [['resumo', 'Resumo'], ['dfc', 'DFC'], ['dre', 'DRE'], ['bp', 'Balanço'], ['premissas', 'Premissas e checks']];
+      const barra = `<div class="mf-barra">
+        <label>Versão<select class="idx-select" onchange="OrionModelagemApp.setVersao(this.value)" ${this.carga ? 'disabled' : ''}>${this.carga ? '<option>Carga nova (não gravada)</option>' : opV || '<option>Nenhuma versão gravada</option>'}</select></label>
+        <label>Empresa<select class="idx-select" onchange="OrionModelagemApp.setEnt(this.value)" ${ents.length ? '' : 'disabled'}>${opE}</select></label>
+        <label>Valores em<select class="idx-select" onchange="OrionModelagemApp.setUnid(this.value)"><option value="mil" ${this.unid === 'mil' ? 'selected' : ''}>R$ mil</option><option value="mi" ${this.unid === 'mi' ? 'selected' : ''}>R$ milhões</option></select></label>
+        <span class="mf-gap"></span>
+        ${this.ehAdmin() ? `<label class="btn btn-secondary mf-btn"><i data-lucide="folder-open"></i> Carregar pasta 0+12<input type="file" webkitdirectory directory multiple hidden onchange="OrionModelagemApp.escolherPasta(this)"></label>` : ''}
+      </div>`;
+      const aviso = this.carga ? `<div class="mf-aviso"><b>Carga nova lida da pasta "${this.esc(this.carga.pasta)}"</b> (${this.carga.entidades.length} empresas). Confira e grave como versão.
+        <input class="idx-input" style="width:280px;height:36px" value="${this.esc(this.nomeVersao)}" oninput="OrionModelagemApp.nomeVersao=this.value">
+        <button type="button" class="btn btn-primary" ${this.gravando ? 'disabled' : ''} onclick="OrionModelagemApp.gravar()">${this.gravando ? 'Gravando…' : 'Gravar versão'}</button>
+        <button type="button" class="btn btn-secondary" onclick="OrionModelagemApp.descartarCarga()">Descartar</button></div>` : '';
+      const estado = this.lendo || this.passo ? `<div class="mf-card"><p><b>${this.esc(this.passo || 'Lendo…')}</b></p></div>` : this.erro ? `<div class="mf-card mf-erro">${this.esc(this.erro)}</div>` : '';
+      let corpo = '';
+      if (!this.lendo && v && Object.keys(this.dados).length) {
+        const d = this.ent ? this.dados[this.ent] : null;
+        corpo = `<div class="ml-tabs mf-abas">${abas.map(([k, t]) => `<button type="button" class="ml-tab ${this.aba === k ? 'is-active' : ''}" onclick="OrionModelagemApp.setAba('${k}')">${t}</button>`).join('')}</div>`
+          + (!d ? this.htmlGeral(v) : this.aba === 'resumo' ? this.htmlResumo(d) : this.aba === 'premissas' ? this.htmlPremissas(d, v) : this.htmlQuadro(d, this.aba));
+      } else if (!this.lendo && !this.passo && !this.carga && this.versoes && !this.versoes.length) {
+        corpo = `<div class="mf-card"><p>Nenhuma versão da modelagem gravada ainda.${this.ehAdmin() ? ' Clique em <b>Carregar pasta 0+12</b> e escolha a pasta <i>Time Controladoria - Documentos › 9-MODELAGEM › 2027 › 0+12</i> sincronizada no seu computador.' : ' Peça a um administrador para carregar a pasta da modelagem.'}</p></div>`;
+      }
+      el.innerHTML = `<div class="mf">
+        <div class="mf-head"><div><h2>Modelagem Financeira</h2><p>Projeção plurianual por empresa (DFC, DRE e Balanço até 2055), lida dos arquivos da Controladoria. Os números são os dos arquivos; a tela não recalcula.</p></div></div>
+        ${barra}${aviso}${estado}${corpo}</div>`;
+      if (window.lucide) window.lucide.createIcons();
+    },
+
+    htmlGeral(v) {
+      const linhas = (v.entidades || []).map((e) => {
+        const d = this.dados[e.chave]; if (!d) return '';
+        const I = this.indicadores(d), P = d.params || {};
+        const cad = (v.cadastro || []).find((c) => c.entidade === d.nome);
+        return `<tr onclick="OrionModelagemApp.setEnt('${this.esc(e.chave)}')" style="cursor:pointer"><td class="l"><b>${this.esc(d.nome)}</b></td>
+          <td>${this.fData(P['Atualizado ate (ultimo mes realizado)'])}</td><td>${cad && cad.efetivo != null ? (Number(cad.efetivo) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%' : '—'}</td>
+          <td>${this.fv(I.cx27)}</td><td>${this.fv(I.cx30)}</td><td>${this.fv(I.cx35)}</td>
+          <td class="${I.menor && I.menor.v < 0 ? 'mf-neg' : ''}">${I.menor ? this.fv(I.menor.v) + ' <small>' + this.rotMes(I.menor.k) + '</small>' : '—'}</td>
+          <td>${I.neg || '—'}</td><td>${this.fv(I.ll2835)}</td><td>${this.esc(P['Situacao dos checks'] || '—')}</td></tr>`;
+      }).join('');
+      return `<div class="mf-card"><h3>Visão geral das empresas</h3><p>Clique numa empresa para abrir. Caixa = saldo final de caixa no fim do ano; menor caixa e meses negativos só nos meses projetados (depois do realizado). Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}, 100% de cada empresa (sem aplicar a participação).</p>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Empresa</th><th>Realizado até</th><th>% efetivo ML</th><th>Caixa dez/27</th><th>Caixa dez/30</th><th>Caixa dez/35</th><th>Menor caixa</th><th>Meses c/ caixa negativo</th><th>Lucro líquido 2028–35</th><th>Checks</th></tr></thead><tbody>${linhas}</tbody></table></div></div>`;
+    },
+
+    htmlResumo(d) {
+      const I = this.indicadores(d), P = d.params || {};
+      const card = (t, val, nota, neg) => `<div class="mf-kpi"><span>${t}</span><strong class="${neg ? 'mf-neg' : ''}">${val}</strong><small>${nota}</small></div>`;
+      const cards = [
+        card('Realizado até', this.fData(P['Atualizado ate (ultimo mes realizado)']), 'último balancete carregado'),
+        card('Caixa em dez/2027', I.cx27 == null ? '—' : this.fMi(I.cx27), 'saldo final de caixa', I.cx27 < 0),
+        card('Menor caixa projetado', I.menor ? this.fMi(I.menor.v) : '—', I.menor ? 'em ' + this.rotMes(I.menor.k) : '', I.menor && I.menor.v < 0),
+        card('Meses com caixa negativo', String(I.neg), I.neg ? `de ${this.rotMes(I.negDe)} a ${this.rotMes(I.negAte)}` : 'nenhum', I.neg > 0),
+        card('Lucro líquido 2028–2035', I.ll2835 == null ? '—' : this.fMi(I.ll2835), 'soma da DRE projetada')
+      ].join('');
+      const dfc = d.anual.dfc, dre = d.anual.dre, bp = d.anual.bp;
+      const sel = [[dfc, /^01 RECEITAS/], [dfc, /^02 IMPOSTOS/], [dfc, /^03 CUSTOS E DESPESAS/], [dfc, /^06 GCO/], [dfc, /^11 DIVIDENDOS/], [dfc, /^12 VARIACAO/], [dfc, /^Saldo final de caixa/], [dre, /^RECEITA LIQUIDA/], [dre, /^LUCRO LIQUIDO DO ANO/], [bp, /^PATRIMONIO LIQUIDO/]];
+      const anos = dfc ? dfc.anos : [];
+      const corpo = sel.map(([q, re]) => { const l = this.linha(q, re); if (!l) return ''; const ix = (q.anos || []).map((a) => anos.indexOf(a)); return `<tr><td class="l">${this.esc(l.n.replace(/\s*\(.*$/, ''))}</td>${anos.map((a) => { const i = q.anos.indexOf(a); const x = i >= 0 ? l.v[i] : null; return `<td class="${x < 0 ? 'mf-neg' : ''}">${this.fv(x)}</td>`; }).join('')}</tr>`; }).join('');
+      return `<div class="mf-kpis">${cards}</div>
+        <div class="mf-card"><h3>Saldo de caixa no fim de cada mês</h3><p>${this.esc(d.nome)} · R$ milhões · linha vermelha = zero</p>${this.svgCaixa(I.cx, String(P['Atualizado ate (ultimo mes realizado)'] || '').slice(0, 7))}</div>
+        <div class="mf-card"><h3>Resumo por ano</h3><p>Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}. DFC e DRE = soma do ano; patrimônio líquido = saldo de dezembro.</p>
+          <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${anos.map((a) => `<th>${a}</th>`).join('')}</tr></thead><tbody>${corpo}</tbody></table></div></div>`;
+    },
+    svgCaixa(cx, corte) {
+      if (!cx.length) return '<p>Sem saldo de caixa mensal no arquivo.</p>';
+      const W = 1400, H = 260, pl = 48, pr = 12, pt = 12, pb = 26;
+      const vs = cx.map((x) => x.v / 1e6), mn = Math.min(0, ...vs), mx = Math.max(0, ...vs), span = mx - mn || 1;
+      const X = (i) => pl + (i * (W - pl - pr)) / Math.max(1, cx.length - 1), Y = (v) => pt + ((mx - v) * (H - pt - pb)) / span;
+      const path = cx.map((x, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(x.v / 1e6).toFixed(1)}`).join('');
+      const anos = cx.map((x, i) => [x.k, i]).filter(([k]) => k.endsWith('-01') && Number(k.slice(0, 4)) % 2 === 0);
+      const ic = corte ? cx.findIndex((x) => x.k === corte) : -1;
+      const ticks = [mn, mn + span / 2, mx].map((v) => `<text x="${pl - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="#64748b">${v.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}</text>`).join('');
+      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+        ${ticks}<line x1="${pl}" x2="${W - pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="#dc2626" stroke-width="1" stroke-dasharray="4 3"/>
+        ${ic >= 0 ? `<rect x="${pl}" y="${pt}" width="${X(ic) - pl}" height="${H - pt - pb}" fill="#f1f5f9"/><text x="${(pl + X(ic)) / 2}" y="${pt + 14}" text-anchor="middle" font-size="11" fill="#64748b">realizado</text>` : ''}
+        <path d="${path}" fill="none" stroke="#105436" stroke-width="2"/>
+        ${anos.map(([k, i]) => `<text x="${X(i)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#64748b">${k.slice(0, 4)}</text>`).join('')}
+      </svg>`;
+    },
+    toggle(i) { this.abertos[this.aba + i] = !this.abertos[this.aba + i]; this.render(); },
+    htmlQuadro(d, k) {
+      const q = d.anual[k];
+      if (!q) return '<div class="mf-card"><p>Este quadro não está no arquivo.</p></div>';
+      const tit = { dfc: 'Fluxo de caixa direto (soma do ano)', dre: 'DRE (soma do ano)', bp: 'Balanço patrimonial (saldo de dezembro ou do último mês projetado)' }[k];
+      // grupo = linha com recuo menor que a seguinte; detalhe (recuo 6) fica fechado
+      let pai = -1;
+      const rows = q.linhas.map((l, i) => {
+        const prox = q.linhas[i + 1];
+        const temFilho = prox && prox.niv > l.niv && prox.niv >= 6;
+        if (l.niv < 6) pai = i;
+        if (l.niv >= 6 && !this.abertos[k + pai]) return '';
+        const forte = l.niv === 0;
+        const btn = temFilho ? `<button type="button" class="mf-tg" onclick="OrionModelagemApp.toggle(${i})">${this.abertos[k + i] ? '▾' : '▸'}</button>` : '<span class="mf-tg"></span>';
+        return `<tr class="${forte ? 'mf-forte' : ''} ${/^Check|^Conferencia/i.test(l.n) ? 'mf-check' : ''}"><td class="l" style="padding-left:${8 + Math.min(l.niv, 6) * 4}px">${btn}${this.esc(l.n)}</td>${l.v.map((x) => `<td class="${x < 0 ? 'mf-neg' : ''}">${this.fv(x)}</td>`).join('')}</tr>`;
+      }).join('');
+      return `<div class="mf-card"><h3>${tit}</h3><p>${this.esc(d.nome)} · valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'} · ▸ abre o detalhe por plano/conta.</p>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${q.anos.map((a) => `<th>${a}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    },
+    htmlPremissas(d, v) {
+      const P = d.params || {};
+      const fmt = (x) => (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(x) ? this.fData(x) : typeof x === 'number' && Math.abs(x) < 1 && x !== 0 ? (x * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%' : typeof x === 'number' ? x.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : this.esc(x));
+      const lp = Object.keys(P).filter((k) => !/^MODELO DA ENTIDADE/i.test(k)).map((k) => `<tr><td class="l">${this.esc(k)}</td><td class="l">${fmt(P[k])}</td></tr>`).join('');
+      const cad = (v.cadastro || []).filter((c) => c.entidade === d.nome || c.mae === d.nome);
+      const lc = cad.map((c) => `<tr><td class="l">${this.esc(c.entidade)}</td><td class="l">${this.esc(c.mae || '—')}</td><td>${c.direto != null ? fmt(Number(c.direto)) : '—'}</td><td>${c.efetivo != null ? fmt(Number(c.efetivo)) : '—'}</td><td class="l">${this.esc(c.status)}</td><td class="l">${this.esc(c.obs)}</td></tr>`).join('');
+      const e = (v.entidades || []).find((x) => x.chave === d.chave) || {};
+      return `<div class="mf-grid2"><div class="mf-card"><h3>Parâmetros do modelo</h3><p>Aba Parametros do arquivo ${this.esc(e.arquivo || d.arquivo)}${e.modificado ? ' (salvo em ' + new Date(e.modificado).toLocaleDateString('pt-BR') + ')' : ''}.</p>
+        <table class="cc-table mf-tab"><tbody>${lp}</tbody></table></div>
+        <div class="mf-card"><h3>Participação (T_Cadastro)</h3><p>% efetivo da Moura Leite = % direto × % efetivo da empresa-mãe.</p>
+        <table class="cc-table mf-tab"><thead><tr><th class="l">Entidade</th><th class="l">Mãe</th><th>% direto</th><th>% efetivo ML</th><th class="l">Status</th><th class="l">Observações</th></tr></thead><tbody>${lc || '<tr><td colspan="6">Sem linha no cadastro para esta empresa.</td></tr>'}</tbody></table></div></div>`;
+    }
+  };
+
+  window.OrionModelagemApp = App;
+  document.addEventListener('tabChanged', (e) => { if (e.detail === 'orion-modelagem') App.init(); });
+})();
