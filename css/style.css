@@ -13600,3 +13600,4 @@ div.cem-previa { white-space: normal; }
 .cob-detalhes { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 20px; }
 .cob-detalhes summary { cursor: pointer; font-weight: 700; color: var(--color-primary); font-size: 14px; }
 .cob-detalhes[open] summary { margin-bottom: 10px; }
+.est-load-cell { padding: 30px 0 !important; background: #fff; }

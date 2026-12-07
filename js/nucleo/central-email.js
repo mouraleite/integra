@@ -244,7 +244,7 @@ const CentralEmailApp = {
     return Math.max(1, Number(n) || 1) + "ª";
   },
 
-  tags() {
+  tags(semExtras) {
     const G = window.FILA_QUEUE_GROUPS || {};
     const vistos = {};
     return Object.keys(G).map((k) => {
@@ -253,7 +253,31 @@ const CentralEmailApp = {
       vistos[id] = true;
       const meta = typeof window.getFilaQueueGroupMeta === "function" ? window.getFilaQueueGroupMeta(id) : null;
       return { id, label: (meta && meta.label) || k };
-    }).filter(Boolean).sort((a, b) => a.label.localeCompare(b.label, "pt"));
+    }).filter(Boolean).concat(semExtras ? [] : [{ id: this.TAG_ENVIAR_NEX, label: "Enviar Nex (0% pago e entrada Webro)" }])
+      .sort((a, b) => a.label.localeCompare(b.label, "pt"));
+  },
+
+  /* Tag "Enviar Nex" (07/12/2026): não é um grupo da fila, é a etiqueta amarela "N dias - Enviar Nex" que a Fila mostra
+     em clientes de 0% pago e de pagamento de entrada Webro elegíveis à NEX (sem NEX gerada). Número fora dos grupos. */
+  TAG_ENVIAR_NEX: 2.25,
+
+  clienteEnviarNex(c) {
+    if (!c || typeof window.getFilaQueueGroup !== "function") return false;
+    const G = window.FILA_QUEUE_GROUPS || {};
+    const g = Number(window.getFilaQueueGroup(c));
+    let html = "";
+    try {
+      if (g === Number(G.ENTRADA_WEBRO) && typeof window.nexEntradaWebroTagHtml === "function") html = window.nexEntradaWebroTagHtml(c);
+      else if (g === Number(G.ZERO_PAGO) && typeof window.nexAgingSpecialHtml === "function") html = window.nexAgingSpecialHtml(c);
+    } catch (e) { return false; }
+    return /Enviar Nex/.test(String(html || ""));
+  },
+
+  // Cliente está na tag do template? Grupo da fila, ou a etiqueta "Enviar Nex".
+  clienteNaTag(c, tag) {
+    const n = Number(tag);
+    if (n === this.TAG_ENVIAR_NEX) return this.clienteEnviarNex(c);
+    return typeof window.getFilaQueueGroup === "function" && Number(window.getFilaQueueGroup(c)) === n;
   },
 
   rotuloTag(id) {
@@ -441,8 +465,7 @@ const CentralEmailApp = {
     const J = window.CentralEmailJanela;
     const folga = J ? J.folgaHoje(t) : 0;
     return lista.filter((c) => {
-      if (typeof window.getFilaQueueGroup !== "function") return false;
-      if (Number(window.getFilaQueueGroup(c)) !== tag) return false;
+      if (!this.clienteNaTag(c, tag)) return false;
       const dias = this.diasAtraso(c, tag);
       if (aPartir ? !(dias >= alvo) : !((dias >= alvo && dias <= alvo + folga) || (hoje41 && dias === 41))) return false;
       // Tag "com pagamento": só depois de N dias do último pagamento (03/12/2026).
@@ -880,7 +903,7 @@ const CentralEmailApp = {
     const todas = String((document.getElementById("cem-tag") || {}).value || "") === "todas";
     if (!todas) { box.innerHTML = ""; return; }
     const fora = new Set((this.pubEd.tagsExcluidas || []).map(String));
-    box.innerHTML = `<span class="cem-rotulo">Tags que ficam de fora</span><div class="cem3-tags">${this.tags().map((t) => `<label class="cem-radio"><input type="checkbox" value="${t.id}"${fora.has(String(t.id)) ? " checked" : ""} onchange="CentralEmailApp.trocarTagExcluida(this.value, this.checked)"> ${this.esc(t.label)}</label>`).join("")}</div>`;
+    box.innerHTML = `<span class="cem-rotulo">Tags que ficam de fora</span><div class="cem3-tags">${this.tags(true).map((t) => `<label class="cem-radio"><input type="checkbox" value="${t.id}"${fora.has(String(t.id)) ? " checked" : ""} onchange="CentralEmailApp.trocarTagExcluida(this.value, this.checked)"> ${this.esc(t.label)}</label>`).join("")}</div>`;
   },
 
   trocarTagExcluida(id, on) {
@@ -2251,6 +2274,12 @@ const CentralEmailApp = {
     return this.state.templates.find((t) => t.id === id) || null;
   },
 
+  /** "Editar" no pop-up de aprovação: fecha o pop-up (sem reabrir sozinho por cima) e abre o editor do template. */
+  editarDaAprovacao(id) {
+    try { sessionStorage.setItem("crm_cem_aprov_sessao", "1"); } catch (e) {}
+    this.editar(id);
+  },
+
   editar(id) {
     if (!this.podeEditar()) return;
     const atual = id ? this.achar(id) : null;
@@ -2734,7 +2763,7 @@ const CentralEmailApp = {
     const n = Number(tag);
     if (!Number.isFinite(n) || typeof window.getFilaQueueGroup !== "function") return [];
     // Mesma ordem da Fila: maior atraso primeiro, depois o nome.
-    return lista.filter((c) => c && Number(window.getFilaQueueGroup(c)) === n && (!filtro || filtro(c)))
+    return lista.filter((c) => c && this.clienteNaTag(c, n) && (!filtro || filtro(c)))
       .sort((a, b) => (this.diasAtraso(b, n) - this.diasAtraso(a, n)) || String(a.customerName || "").localeCompare(String(b.customerName || ""), "pt-BR"))
       .slice(0, 400);
   },
@@ -4002,6 +4031,7 @@ const CentralEmailApp = {
         </div>
         <div class="cem-aprova-botoes">
           <span id="cem-aprova-extrato-${i}"></span>
+          ${this.podeEditar() ? `<button type="button" class="btn btn-outline" title="Abrir o editor deste template para corrigir o texto antes de aprovar" onclick="CentralEmailApp.editarDaAprovacao('${this.esc(t.id)}')"><i data-lucide="pencil" style="width:14px;height:14px;"></i> Editar</button>` : ""}
           <button type="button" class="btn btn-primary" onclick="CentralEmailApp.aprovar('${this.esc(t.id)}')"><i data-lucide="check" style="width:14px;height:14px;"></i> Aprovar texto</button>
         </div>
       </div>

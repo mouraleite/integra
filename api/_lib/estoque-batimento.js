@@ -162,11 +162,19 @@ let ccCache = { date: "", list: [] };
 async function loadCostCenters(today) {
   if (ccCache.date === today && ccCache.list.length) return ccCache.list;
   const list = [];
-  for (let offset = 0; offset < 10000; offset += 200) {
+  // O Sienge pode devolver menos que o limit por página: segue pelo total (resultSetMetadata.count), como a tela.
+  // Antes parava na primeira página "curta" e os centros dali para frente (ex.: 17701) ficavam sem nome,
+  // e sem nome a conferência não achava o centro da parceria (17702) para somar no título.
+  let total = null;
+  for (let offset = 0; offset < 10000;) {
     const res = await siengeFetchPath(`/cost-centers?limit=200&offset=${offset}`, 3);
     const rows = (res && res.results) || [];
     list.push(...rows);
-    if (rows.length < 200) break;
+    const meta = res && res.resultSetMetadata;
+    if (meta && meta.count != null) total = Number(meta.count);
+    if (!rows.length) break;
+    offset += rows.length;
+    if (total != null ? offset >= total : rows.length < 200) break;
   }
   ccCache = { date: today, list };
   return list;

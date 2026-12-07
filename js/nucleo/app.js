@@ -11396,6 +11396,24 @@ window.nexAgingSpecialHtml = function(client) {
   return "";
 };
 
+/* Cliente pagando entrada Webro (tag Boleto WEBRO): mesma regra da aba "Elegíveis Pgto Entrada" das Notificações
+   (31+ dias de atraso depois do corte, sem NEX gerada). Com NEX já gerada, mostra "NEX enviada". Sub judice nem chega
+   aqui (a Fila trata antes). Fora da regra devolve "" e fica a tag Boleto WEBRO. */
+window.nexEntradaWebroTagHtml = function(client) {
+  if (!client) return "";
+  const days = Number(client.maxDaysDelay) || 0;
+  const entradaDays = 31;
+  const letter = typeof window.nexLetterForClient === "function" ? window.nexLetterForClient(client) : null;
+  const estilo = "margin: 0; padding: 2px 8px; font-size: 0.75rem; font-weight: 600; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;";
+  if (letter) {
+    const quando = (typeof window.nexFmtBr === "function") ? window.nexFmtBr(letter.date || letter.createdAt) : "";
+    return `<button class="btn btn-sm" onclick="event.stopPropagation(); window.openNexFollowup()" style="${estilo} background: #0f766e; color: #fff; border: 1px solid #0d5f58;" title="Pagando entrada Webro · NEX enviada${quando ? " em " + quando : ""}"><i data-lucide="mail-check" style="width: 14px; height: 14px;"></i> ${days} dias - NEX enviada</button>`;
+  }
+  if (days < entradaDays) return "";
+  if (typeof window.nexCrossedZeroAfterCutoff === "function" && !window.nexCrossedZeroAfterCutoff(days, entradaDays)) return "";
+  return `<button class="btn btn-sm" onclick="event.stopPropagation(); window.openNexElegiveisEntrada()" style="${estilo} background: #eab308; color: #fff; border: 1px solid #ca8a04;" title="Pagando entrada Webro com ${days} dias de atraso e sem NEX: abrir Notificações — Elegíveis Pgto Entrada"><i data-lucide="mail" style="width: 14px; height: 14px;"></i> ${days} dias - Enviar Nex</button>`;
+};
+
 window.webroOccurrenceWasReceived = function(occ, client) {
   if (!occ) return false;
   if (occ.promiseStatus === "Cumprido" || occ.webroRecebido || occ.receivedAt) return true;
@@ -14986,6 +15004,11 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
                       if (typeof window.clientIsAnaliseInternaJuridico === "function" && window.clientIsAnaliseInternaJuridico(client, thresholdJuridico)
                         && typeof window.getAnaliseInternaJuridicoAgingHtml === "function") {
                           return window.getAnaliseInternaJuridicoAgingHtml(client, true);
+                      }
+                      // Pagando entrada Webro com 31+ dias e sem NEX: é elegível à NEX (aba "Elegíveis Pgto Entrada").
+                      if (typeof window.nexEntradaWebroTagHtml === "function") {
+                          const nexEntrada = window.nexEntradaWebroTagHtml(client);
+                          if (nexEntrada) return nexEntrada;
                       }
                       return window.getEntradaWebroAgingHtml(client);
                   }
@@ -31200,7 +31223,10 @@ window.enrichCustomerForLegalDocs = async function(customer) {
   const id = c.id || c.customerId;
   const needsRg = !window.pickCustomerRg(c);
   const needsAddr = isBlankLegalField(window.formatLegalCustomerAddress(c));
-  if (id && window.SiengeApiService && typeof SiengeApiService.getCustomer === "function" && (needsRg || needsAddr || isBlankLegalField(c.profession))) {
+  // Cônjuge sem nome válido no objeto da tela: busca o cadastro completo (o nome pode estar só lá).
+  const sp0 = c.spouse && typeof c.spouse === "object" ? c.spouse : null;
+  const needsSpouse = !window.legalSpouseRecord(c) && !!(sp0 || /casad|uni[aã]o/i.test(String(c.maritalStatus || c.civilStatus || "")));
+  if (id && window.SiengeApiService && typeof SiengeApiService.getCustomer === "function" && (needsRg || needsAddr || needsSpouse || isBlankLegalField(c.profession))) {
     try {
       const detail = await SiengeApiService.getCustomer(id);
       if (detail) {
@@ -31515,8 +31541,13 @@ window.buildLegalDocVarMap = function(customer, sale, unit, extras) {
 window.legalSpouseRecord = function(customer) {
   const c = customer || {};
   const sp = c.spouse && typeof c.spouse === "object" ? c.spouse : {};
-  const name = String(sp.name || sp.spouseName || c.spouseName || "").trim();
-  if (!name || name === "-" || name === "- X -" || /^n\/?d$/i.test(name)) return null;
+  // Nome sem letras ("." , "-", "- X -") no cadastro do Sienge não é cônjuge: o termo saía com "." na assinatura.
+  const valido = (v) => {
+    const t = String(v || "").trim();
+    return !!t && !/^n\/?d$/i.test(t) && /[A-Za-zÀ-ú]{2}/.test(t) && !/^-\s*x\s*-$/i.test(t);
+  };
+  const name = [sp.name, sp.spouseName, c.spouseName].map((v) => String(v || "").trim()).find(valido) || "";
+  if (!name) return null;
   return Object.assign({}, sp, { name: name });
 };
 
@@ -39275,6 +39306,18 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         return nexRound2(multa + juros);
     };
     const nexPositive = (v) => (nexHas(v) && nexNum(v) > 0.01 ? nexNum(v) : 0);
+    const nexNoPrazoDiaUtil = (due) => {
+        const iso = parseDueIso(due);
+        if (!iso) return false;
+        const util = (x) => (typeof window.isBusinessDayIso === "function"
+            ? window.isBusinessDayIso(x)
+            : ![0, 6].includes(new Date(x + "T12:00:00").getDay()));
+        const d = new Date(iso + "T12:00:00");
+        for (let i = 0; i < 10 && !util(d.toISOString().slice(0, 10)); i++) d.setDate(d.getDate() + 1);
+        const hoje = new Date();
+        const hojeIso = hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0") + "-" + String(hoje.getDate()).padStart(2, "0");
+        return d.toISOString().slice(0, 10) >= hojeIso;
+    };
     const rowFromInstallment = (inst) => {
         const isPaid = inst.installmentSituation === 2 || inst.isValidReceipt === true
             || inst.status === 'PAID' || inst.status === 'Quitado';
@@ -39317,7 +39360,9 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             }
         });
         return [...byDue.values()].filter(r => nexNum(r.original) > 0.01).map(r => {
-            const correcao = nexCalcMora(r.original, r.days);
+            // Parcela vencida em sábado, domingo ou feriado pode ser paga no dia útil seguinte sem multa e juros
+            // (como no relatório do Sienge): enquanto esse dia não passou, a correção é zero.
+            const correcao = nexNoPrazoDiaUtil(r.due) ? 0 : nexCalcMora(r.original, r.days);
             return { due: r.due, days: r.days, original: r.original, correcao, atualizado: nexRound2(nexNum(r.original) + correcao) };
         });
     };
@@ -42454,6 +42499,12 @@ window.nexInFollowup = function(item) {
 window.openNexElegiveisZero = function() {
   sessionStorage.setItem("wesendActivePanel", "elegiveis-zero");
   sessionStorage.setItem("wesendReturnPanel", "elegiveis-zero");
+  if (typeof switchTab === "function") switchTab("wesend", "Notificações");
+};
+
+window.openNexElegiveisEntrada = function() {
+  sessionStorage.setItem("wesendActivePanel", "elegiveis-entrada");
+  sessionStorage.setItem("wesendReturnPanel", "elegiveis-entrada");
   if (typeof switchTab === "function") switchTab("wesend", "Notificações");
 };
 
