@@ -731,11 +731,45 @@ const CartaoClaraApp = {
     </style>`;
   },
 
+  /** Abas de conciliação: modo → app e elemento da tela. */
+  CONCILIACOES: {
+    conciliacao: { app: "CartaoConciliacaoApp", root: "ccon-root" },
+    itau_ml: { app: "CartaoItauMlApp", root: "citml-root" },
+    itau_terras: { app: "CartaoItauTerrasApp", root: "citte-root" }
+  },
+
+  conciliacaoAtual() {
+    const c = this.CONCILIACOES[this.state.modo || "conciliacao"];
+    return c && window[c.app] ? { app: window[c.app], root: c.root } : null;
+  },
+
+  setModo(modo) {
+    this.state.modo = this.CONCILIACOES[modo] || modo === "auditoria" ? modo : "conciliacao";
+    this.render();
+    const c = this.conciliacaoAtual();
+    if (c) c.app.init();
+  },
+
+  modosHtml() {
+    const m = this.state.modo || "conciliacao";
+    const aba = (id, rot, ic) => `<button type="button" role="tab" class="ml-tab${m === id ? " is-active" : ""}" aria-selected="${m === id}" onclick="CartaoClaraApp.setModo('${id}')"><i data-lucide="${ic}"></i> ${rot}</button>`;
+    return `<div class="ml-tabs" role="tablist" style="margin:0 0 10px;">${aba("conciliacao", "Conciliar fatura Clara", "git-compare")}${window.CartaoItauMlApp ? aba("itau_ml", "Conciliar Itaú Moura Leite", "git-compare") : ""}${window.CartaoItauTerrasApp ? aba("itau_terras", "Conciliar Itaú Terras de Itu", "git-compare") : ""}${aba("auditoria", "Auditoria (JSON da Clara)", "receipt")}</div>`;
+  },
+
   render(soCorpo) {
     const root = document.getElementById("cartao-credito-root");
     if (!root) return;
     const s = this.state;
     const base = s.base;
+    const conc = this.conciliacaoAtual();
+    if (conc) {
+      if (!document.getElementById(conc.root)) {
+        root.innerHTML = `${this.estilos()}<div class="ccom-page">${this.modosHtml()}<div id="${conc.root}"></div></div>`;
+        if (window.lucide) lucide.createIcons();
+      }
+      conc.app.render();
+      return;
+    }
     if (soCorpo && document.getElementById("ccla-corpo") && base) {
       const foco = document.activeElement && document.activeElement.id;
       document.getElementById("ccla-corpo").innerHTML = this.corpoHtml();
@@ -763,6 +797,7 @@ const CartaoClaraApp = {
     else corpo = `<div id="ccla-corpo">${this.corpoHtml()}</div>`;
     root.innerHTML = `${this.estilos()}
       <div class="ccom-page">
+        ${window.CartaoConciliacaoApp ? this.modosHtml() : ""}
         <div class="search-filter-panel tvig-params ccom-params">
           <h3 class="tvig-section-title">Cartão de crédito Clara</h3>
           <div class="ccla-topo">${upload}${exportar}</div>
@@ -817,6 +852,8 @@ const CartaoClaraApp = {
 
   async init() {
     this.render();
+    const conc = this.conciliacaoAtual();
+    if (conc) conc.app.init();
     if (!this.state.carregado) {
       await this.carregar();
       this.render();
