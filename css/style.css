@@ -13624,7 +13624,7 @@ div.cem-previa { white-space: normal; }
 .com-kpi--plano .com-kpi-val { color: #c2410c; }
 .com-vnd-grid { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 2fr); gap: 12px; margin-top: 14px; align-items: stretch; }
 .cc-table.com-vnd-table th, .cc-table.com-vnd-table td { text-align: right; white-space: nowrap; }
-.cc-table.com-vnd-table th:nth-child(2), .cc-table.com-vnd-table td.com-vnd-prod { text-align: left; }
+.cc-table.com-vnd-table th.l, .cc-table.com-vnd-table td.com-vnd-prod { text-align: left; }
 .com-vnd-pos { color: #94a3b8; font-weight: 700; width: 34px; }
 .com-vnd-table td.com-vnd-prod, .com-vnd-table td.com-vnd-prod * { white-space: nowrap; overflow: visible; text-overflow: clip; max-width: none; }
 @media (max-width: 1280px) { .com-dash-kpis--5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .com-vnd-grid { grid-template-columns: 1fr; } }
@@ -13635,3 +13635,4 @@ div.cem-previa { white-space: normal; }
 .com-link { background: none; border: 0; padding: 0; color: #105436; font-weight: 700; text-decoration: underline; cursor: pointer; font-size: inherit; }
 @media (max-width: 1280px) { .com-dis-grid { grid-template-columns: 1fr; } }
 .com-f-lotes { text-transform: none; font-size: .72rem; align-self: flex-start; margin-top: 2px; }
+.com-tag { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:6px; background:#fff3e8; color:#c2410c; font-size:.66rem; font-weight:700; }

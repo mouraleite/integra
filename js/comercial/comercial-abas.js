@@ -162,7 +162,7 @@
             <p>${this.esc(j.rotP)} · ${j.year}. Curto ${this.fmtInt(B.per.curto)} · ${this.fPc(comPlano ? (B.per.curto / comPlano) * 100 : null)}. Longo ${this.fmtInt(B.per.longo)} · ${this.fPc(comPlano ? (B.per.longo / comPlano) * 100 : null)}.</p>
             <div class="com-vel-planos">${barras}</div></div>
           <div class="com-vel-card"><h3>Top 10 produtos</h3><p>${this.esc(j.rotP)} · ${j.year}, pelo nº de vendas.</p>
-            <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th></th><th>Produto</th><th>Vendas</th><th>VGV</th><th>Ticket médio</th><th>R$/m²</th><th>Plano médio</th><th>% curto</th></tr></thead>
+            <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th></th><th class="l">Produto</th><th>Vendas</th><th>VGV</th><th>Ticket médio</th><th>R$/m²</th><th>Plano médio</th><th>% curto</th></tr></thead>
             <tbody>${linhas || '<tr><td colspan="8">Nenhuma venda no período.</td></tr>'}</tbody></table></div></div>
         </div>`;
     },
@@ -386,10 +386,10 @@
           <div class="com-vel-card"><h3>Tempo de contrato e % pago</h3><p>Do contrato ao cancelamento</p><div class="com-vel-planos">${this.barrasHtml(tempo, tot)}</div><p style="margin-top:14px">% pago do contrato (aprox.: pago ÷ total com juros)</p><div class="com-vel-planos">${this.barrasHtml(pago, tot)}</div></div>
         </div>
         <div class="com-vel-card" style="margin-top:12px"><h3>Distratos por produto</h3><p>${this.esc(j.rotP)} · ${j.year}. Taxa = distratos ÷ vendas do produto no período.</p>
-          <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th>Produto</th><th>Distratos</th><th>Vendas</th><th>Taxa</th><th>VGV distratado</th><th>Restituição</th><th>% iniciativa do cliente</th></tr></thead>
+          <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Distratos</th><th>Vendas</th><th>Taxa</th><th>VGV distratado</th><th>Restituição</th><th>% iniciativa do cliente</th></tr></thead>
           <tbody>${linhasP || '<tr><td colspan="7">Nenhum distrato no período.</td></tr>'}</tbody></table></div></div>
         <div class="com-vel-card" style="margin-top:12px"><h3>Contratos distratados</h3><p>${this.esc(j.rotP)} · ${j.year}${A.lista.length > 400 ? ' (os 400 mais recentes)' : ''}. Passe o mouse no motivo para ver o texto do Sienge.</p>
-          <div class="com-vel-scroll com-dis-lista"><table class="cc-table com-vnd-table"><thead><tr><th>Cancelamento</th><th>Produto</th><th>Unidade</th><th>Contrato</th><th>Motivo</th><th>Classificação</th><th>Iniciativa</th><th>Tipo</th><th>Tempo</th><th>% pago</th><th>Restituição</th></tr></thead>
+          <div class="com-vel-scroll com-dis-lista"><table class="cc-table com-vnd-table"><thead><tr><th>Cancelamento</th><th class="l">Produto</th><th>Unidade</th><th>Contrato</th><th class="l">Motivo</th><th>Classificação</th><th>Iniciativa</th><th>Tipo</th><th>Tempo</th><th>% pago</th><th>Restituição</th></tr></thead>
           <tbody>${linhasL || '<tr><td colspan="11">Nenhum distrato no período.</td></tr>'}</tbody></table></div></div>`;
     },
     graficosDistratos() {
@@ -433,6 +433,103 @@
       } catch (e) {
         if (msg) msg.innerHTML = '<span style="color:#b91c1c">Não foi possível salvar: ' + this.esc(e && e.message ? e.message : e) + '</span>';
       }
+    },
+
+    /* ---------- aba Estoque e VSO ---------- */
+    /** Situação comercial do Sienge: D, C e P contam como oferta; R, E, M, L e T ficam fora (mesma regra combinada para o VSO). */
+    SITUACOES: [['D', 'Disponível'], ['C', 'Reservada'], ['P', 'Proposta'], ['V', 'Vendida'], ['R', 'Reserva técnica'], ['E', 'Permuta'], ['M', 'Mútuo'], ['L', 'Locado'], ['T', 'Transferido']],
+    OFERTA: { D: 1, C: 1, P: 1 },
+    aggEstoque() {
+      const j = this.janelas();
+      const st = this.state, porEmp = st.estoquePorEmp || {};
+      const empDe = {};
+      (st.rawMonths || []).forEach((r) => (r.vendas || []).concat(r.distratos || []).forEach((c) => { const e = this.resolveEnterprise(c).enterpriseId; if (!empDe[e]) empDe[e] = this.empresaDe(c).id; }));
+      const passa = (id, nome) => {
+        if (st.fCidade && this.cityFromName(nome) !== st.fCidade) return false;
+        if (st.fEmpresa && empDe[id] && empDe[id] !== st.fEmpresa) return false;
+        if (st.fEmpresa && !empDe[id]) return false;
+        return true;
+      };
+      // vendas e distratos por obra e mês (mesmos filtros do Resumo)
+      const mov = {};
+      this.mesesTratados().forEach((r) => {
+        const k = r.year * 12 + r.month;
+        r.vendas.forEach((c) => { const e = this.resolveEnterprise(c).enterpriseId; const o = mov[e] || (mov[e] = {}); (o[k] || (o[k] = { v: 0, d: 0 })).v += 1; });
+        r.distratos.forEach((c) => { const e = this.resolveEnterprise(c).enterpriseId; const o = mov[e] || (mov[e] = {}); (o[k] || (o[k] = { v: 0, d: 0 })).d += 1; });
+      });
+      const hoje = this.todayParts(), kHoje = hoje.yNow * 12 + hoje.mNow;
+      const k0 = (j.year - 1) * 12 + 1, kFim = j.year * 12 + j.maxMonth;
+      const kIni = Math.min(...Object.values(mov).flatMap((o) => Object.keys(o).map(Number)).concat([k0]));
+      const linhas = [];
+      const serie = this.serieVazia(j, () => ({ oferta: 0, v: 0, d: 0 }));
+      const idx = (k) => k - k0;
+      Object.values(porEmp).forEach((e) => {
+        const ccs = (window.AppState && AppState.cachedCostCenters) || [];
+        const cc = ccs.find((c) => String(c.id) === e.id);
+        const nome = String((cc && cc.name) || e.nome || '').toUpperCase();
+        if (e.units.length < 5 || !passa(e.id, nome)) return;
+        const cont = {};
+        e.units.forEach((u) => { const c = String(u.commercialStock || '').toUpperCase() || '?'; cont[c] = (cont[c] || 0) + 1; });
+        const oferta = (cont.D || 0) + (cont.C || 0) + (cont.P || 0);
+        const m = mov[e.id] || {};
+        const ks = Object.keys(m).map(Number);
+        // lançamento: obra cuja primeira venda é depois do início da leitura entra na oferta só a partir desse mês
+        const primeira = ks.length ? Math.min(...ks) : null;
+        const lancadaNoPeriodo = primeira != null && primeira > kIni;
+        const ofertaFim = (k) => { let x = oferta; for (let q = k + 1; q <= kHoje; q++) if (m[q]) x += m[q].v - m[q].d; return Math.max(0, x); };
+        const ofertaIni = (k) => (lancadaNoPeriodo && k < primeira ? 0 : lancadaNoPeriodo && k === primeira ? ofertaFim(k) + (m[k] ? m[k].v - m[k].d : 0) : ofertaFim(k - 1));
+        for (let k = k0; k <= kFim; k++) { const s = serie[idx(k)]; if (!s) continue; s.oferta += ofertaIni(k); if (m[k]) { s.v += m[k].v; s.d += m[k].d; } }
+        // período selecionado
+        const ksel = j.months.map((mm) => j.year * 12 + mm);
+        let pv = 0, pd = 0; ksel.forEach((k) => { if (m[k]) { pv += m[k].v; pd += m[k].d; } });
+        const ofIni = ksel.length ? ofertaIni(Math.min(...ksel)) : 0;
+        let s4 = 0; for (let q = kFim - 3; q <= kFim; q++) if (m[q]) s4 += m[q].v - m[q].d;
+        const media4 = s4 / 4;
+        linhas.push({ id: e.id, nome, total: e.units.length, cont, oferta, pv, pd, ofIni, media4, lanc: lancadaNoPeriodo ? primeira : null });
+      });
+      return { j, linhas, serie };
+    },
+    duracao(oferta, media) {
+      if (!oferta) return 'sem estoque';
+      if (!(media > 0)) return media < 0 ? 'estoque aumentando' : 'sem vendas recentes';
+      const m = oferta / media;
+      return m <= 1.5 ? '1 mês' : this.fDec(m, 0) + ' meses';
+    },
+    htmlEstoque() {
+      if (!this.state.estoquePorEmp) { this.carregarUnidadesEstoque(); return '<div class="com-vel-card com-vel-load"><p>Lendo a Posição de estoque…</p></div>'; }
+      const { j, linhas } = this.aggEstoque();
+      const T = linhas.reduce((a, x) => { a.total += x.total; a.oferta += x.oferta; a.pv += x.pv; a.pd += x.pd; a.ofIni += x.ofIni; a.media4 += x.media4; this.SITUACOES.forEach(([c]) => { a.cont[c] = (a.cont[c] || 0) + (x.cont[c] || 0); }); return a; }, { total: 0, oferta: 0, pv: 0, pd: 0, ofIni: 0, media4: 0, cont: {} });
+      const vb = (x) => (x.ofIni + x.pd > 0 ? (x.pv / (x.ofIni + x.pd)) * 100 : null), vl = (x) => (x.ofIni > 0 ? ((x.pv - x.pd) / x.ofIni) * 100 : null);
+      const card = (cls, t, v, nota) => `<article class="com-kpi ${cls}"><h4>${t}</h4><div class="com-kpi-val" style="margin-top:10px">${v}</div><div class="com-kpi-avg">${nota}</div></article>`;
+      const dt = String(this.state.estoqueData || '').slice(0, 10).split('-').reverse().join('/');
+      const cards = [
+        card('com-kpi--venda', 'Estoque à venda', this.fmtInt(T.oferta), `disponível ${this.fmtInt(T.cont.D || 0)} · reservada ${this.fmtInt(T.cont.C || 0)} · proposta ${this.fmtInt(T.cont.P || 0)}`),
+        card('com-kpi--var', '% do total em estoque', this.fPc(T.total ? (T.oferta / T.total) * 100 : null), `${this.fmtInt(T.total)} lotes nas obras filtradas`),
+        card('com-kpi--plano', 'Duração do estoque', this.duracao(T.oferta, T.media4), `estoque ÷ média do saldo dos últimos 4 meses (${this.fDec(T.media4, 1)}/mês)`),
+        card('com-kpi--rel', 'VSO bruto', this.fPc(vb(T)), `${this.esc(j.rotP)}: vendas ÷ (estoque inicial + distratos)`),
+        card('com-kpi--m2', 'VSO líquido', this.fPc(vl(T)), `${this.esc(j.rotP)}: (vendas − distratos) ÷ estoque inicial`)
+      ].join('');
+      const fora = ['R', 'E', 'M', 'L', 'T'];
+      const rows = linhas.sort((a, b) => b.oferta - a.oferta || Number(b.id) - Number(a.id)).map((x) => `<tr><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}${x.lanc ? ' <span class="com-tag">lançamento</span>' : ''}</td>
+        <td>${this.fmtInt(x.total)}</td><td>${this.fmtInt(x.cont.V || 0)}</td><td><b>${this.fmtInt(x.oferta)}</b></td><td>${this.fmtInt(x.cont.D || 0)}</td><td>${this.fmtInt(x.cont.C || 0)}</td><td>${this.fmtInt(x.cont.P || 0)}</td>
+        <td>${this.fmtInt(fora.reduce((s, c) => s + (x.cont[c] || 0), 0))}</td><td>${this.fPc(x.total ? (x.oferta / x.total) * 100 : null)}</td>
+        <td>${this.fmtInt(x.pv)}</td><td>${this.fmtInt(x.pd)}</td><td>${this.fPc(vb(x))}</td><td>${this.fPc(vl(x))}</td><td>${this.duracao(x.oferta, x.media4)}</td></tr>`).join('');
+      return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
+        <div class="com-dash-charts"><div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>VSO mensal</h3><span class="com-dash-card-sub">bruto e líquido · % do estoque no início do mês</span></div>
+          <div class="com-dash-chartbox"><canvas id="com-est-vso"></canvas></div></div></div>
+        <div class="com-vel-card" style="margin-top:12px"><h3>Posição do estoque por produto</h3>
+          <p>Posição de estoque gravada no Integra${dt ? ' em ' + dt : ''}. Estoque à venda = disponível + reservada + proposta; reserva técnica, permuta, mútuo, locado e transferido ficam fora. O estoque do início de cada mês é a posição de hoje somando as vendas e tirando os distratos que vieram depois; obra com a primeira venda no período entra como lançamento nesse mês. VSO e vendas: ${this.esc(j.rotP)} · ${j.year}.</p>
+          <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Lotes</th><th>Vendidos</th><th>À venda</th><th>Disponível</th><th>Reservada</th><th>Proposta</th><th>Fora da oferta</th><th>% estoque</th><th>Vendas</th><th>Distratos</th><th>VSO bruto</th><th>VSO líquido</th><th>Duração</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="14">Nenhuma obra com unidades nos filtros.</td></tr>'}</tbody></table></div></div>`;
+    },
+    graficosEstoque() {
+      if (!this.state.estoquePorEmp) return;
+      const { serie } = this.aggEstoque();
+      const pc = (a, b) => (b > 0 ? (a / b) * 100 : 0);
+      this.graficoBarras('com-est-vso', serie, serie.map((s) => MES[s.month - 1]), [
+        { label: 'VSO bruto', data: serie.map((s) => pc(s.v, s.oferta + s.d)), backgroundColor: COR_V },
+        { label: 'VSO líquido', data: serie.map((s) => pc(s.v - s.d, s.oferta)), backgroundColor: COR_OK }
+      ], (v) => (v ? this.fDec(v, 1) : ''));
     },
 
     /* ---------- cadastro de lotes de venda externa (origem da venda) ---------- */
