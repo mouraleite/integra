@@ -999,7 +999,7 @@
     if (s.status === "pendente") return `Solicitação de envio feita em ${esc(quando)}: aguardando o administrador.`;
     const dias = (Date.now() - Number(s.decididoEm || 0)) / 86400000;
     if (dias > 7) return "";
-    if (s.status === "publicado") return `Sua alteração foi publicada na produção (v${esc(s.versao || "")}) em ${esc(fmtData(s.publicadoEm || s.decididoEm))}.`;
+    if (s.status === "publicado") return `Sua alteração foi publicada na produção${s.versao ? " (v" + esc(s.versao) + ")" : ""} em ${esc(fmtData(s.publicadoEm || s.decididoEm))}.`;
     if (s.status === "aprovado") {
       if (s.semAlteracoesCodigo) return `Solicitação manual aprovada por ${esc(s.decididoPor || "administrador")} em ${esc(fmtData(s.decididoEm))}. O atendimento depende de ação fora do fluxo automático de publicação.`;
       return `Envio aprovado por ${esc(s.decididoPor || "administrador")} em ${esc(fmtData(s.decididoEm))}. Entra na produção na próxima publicação.`;
@@ -1149,6 +1149,7 @@
           if (amb && v.ambiente === amb.chave && (!ultima || Number(v.criadoEm) > Number(ultima.criadoEm))) ultima = v;
         });
         if (ultima) { minhaSolic = ultima; pintar(); }
+        if (ultima && ultima.status === "pendente") conferirJuntadas([ultima]).catch(() => {});
         let fechadas = [];
         try { fechadas = JSON.parse(ler(AVISO_FECHADO, sessionStorage) || "[]"); } catch (e) { fechadas = []; }
         const mostrar = novas.filter((v) => fechadas.indexOf(v.id + ":" + v.status) < 0);
@@ -1175,7 +1176,7 @@
       if (s.status === "publicado") {
         return `<div class="avsol-pub ok">
           <div class="avsol-pub-cab"><i data-lucide="party-popper" style="width:22px;height:22px;"></i><div><strong>Sua alteração está na produção!</strong>
-          <span>Versão v${esc(s.versao || "")} • aprovada por ${quem} em ${esc(fmtData(s.publicadoEm || s.decididoEm))}</span></div></div>
+          <span>${s.versao ? "Versão v" + esc(s.versao) + " • " : ""}aprovada por ${quem} em ${esc(fmtData(s.publicadoEm || s.decididoEm))}${s.motivo ? " • " + esc(s.motivo) : ""}</span></div></div>
           ${telas}
           ${s.descricao ? `<div class="avsol-desc">${esc(s.descricao)}</div>` : ""}
           <div class="avsol-acoes"><a class="avdev-btn ok" href="${esc(URL_PRODUCAO + tela1)}" target="_blank" rel="noopener">Ver na produção</a></div>
@@ -1261,6 +1262,7 @@
         lista.sort((a, b) => Number(a.criadoEm) - Number(b.criadoEm));
         solicPendentes = lista;
         pintar();
+        conferirJuntadas(lista).then(() => pintar()).catch(() => {});
         const vistos = vistas();
         const novas = lista.filter((s) => vistos.indexOf(s.id + ":" + s.criadoEm) < 0);
         if (novas.length && adminReal() && !document.getElementById("avsol-admin")) abrirSolicitacoes();
@@ -1564,6 +1566,57 @@
     else if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
   }
 
+  // Pedido que já entrou na main por fora do botão "Aprovar" (ex.: "juntar <branch> na main"):
+  // se o commit do pedido já está contido na main, marca como publicado e o desenvolvedor é avisado.
+  const juntadasVistas = new Set();
+  let conferindoJuntadas = false;
+
+  async function versaoQueLevou(sha, shaMain) {
+    const res = await lerGithub("compare/" + sha + "..." + shaMain, { Accept: "application/vnd.github+json" });
+    if (!res.ok) return "";
+    const j = await res.json();
+    for (const c of (j.commits || [])) {
+      const n = versaoDe(c.commit && c.commit.message);
+      if (n) return "1.0." + n;
+    }
+    return "";
+  }
+
+  async function conferirJuntadas(lista) {
+    const f = fb();
+    const pend = (lista || []).filter((s) => s && s.id && s.status === "pendente" && s.sha && !s.semAlteracoesCodigo && !juntadasVistas.has(s.id + ":" + s.sha));
+    if (conferindoJuntadas || !f || !pend.length) return;
+    conferindoJuntadas = true;
+    try {
+      const branches = await pedir(API + "/branches?per_page=100");
+      const m = Array.isArray(branches) && branches.find((b) => b && b.name === "main");
+      if (!m || !m.commit) return;
+      const quem = usuarioReal();
+      for (const s of pend) {
+        const cmp = await comparar(m.commit.sha, s.sha).catch(() => null);
+        if (!cmp) continue; // GitHub fora do ar ou commit sumiu: tenta no próximo ciclo
+        juntadasVistas.add(s.id + ":" + s.sha);
+        if ((cmp.commits || []).length) continue; // ainda tem coisa fora da main
+        const versao = await versaoQueLevou(s.sha, m.commit.sha).catch(() => "");
+        const agora = Date.now();
+        try {
+          await f.tab.gravar(s.id, {
+            status: "publicado", versao, publicadoEm: agora, decididoEm: agora,
+            decididoPor: adminReal() ? (quem.nome || quem.email) : "administrador",
+            decididoPorEmail: adminReal() ? quem.email : "",
+            motivo: "Juntado na main manualmente", avisoVisto: false
+          }, { merge: true });
+          s.status = "publicado";
+        } catch (e) {
+          console.warn("[Solicitações de envio] Não foi possível marcar como publicado:", e);
+        }
+      }
+      solicPendentes = solicPendentes.filter((s) => s.status === "pendente");
+    } finally {
+      conferindoJuntadas = false;
+    }
+  }
+
   let ultimaConsulta = 0;
 
   async function ciclo() {
@@ -1577,6 +1630,7 @@
       if (ambienteAtual()) await carregarMinha();
       ouvirPendentes();
       ouvirMinhasDecisoes();
+      await conferirJuntadas(adminReal() ? solicPendentes : [minhaSolic]);
     } catch (e) {}
     try { await sincronizarDev(); } catch (e) {}
     pintar();
