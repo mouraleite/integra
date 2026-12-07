@@ -3819,7 +3819,7 @@ window.bootEngenhariaCaucao = function () {
     "marketing-config": "marketing", "prestacao-contas": "marketing",
     "participacoes": "participacoes", "mutuo": "mutuo", "contas-pagar": "contas-pagar",
     "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
-    "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "rao-obra",
+    "engenharia-custo-obra": "custo-obra", "engenharia-custo-obra-api": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "rao-obra",
     "relacionamento_obras": "previsao-obras", "consultar-titulo": "consultar-titulo",
     "antecipacoes": "antecipacoes"
   };
@@ -4160,6 +4160,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "compras-config": "Calendário de vencimento de títulos a pagar",
     "engenharia-caucao": "Gestão de caução",
     "engenharia-custo-obra": "Custo obra",
+    "engenharia-custo-obra-api": "Custo obra API-TESTE",
     "engenharia-acompanhamento": "Acompanhamento de obra",
     "engenharia-rao": "RAO da obra",
     "engenharia-config": "Configurações",
@@ -4255,6 +4256,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "compras-config": "calendar-clock",
     "engenharia-caucao": "shield-check",
     "engenharia-custo-obra": "hard-hat",
+    "engenharia-custo-obra-api": "flask-conical",
     "engenharia-acompanhamento": "building-2",
     "engenharia-rao": "chart-column",
     "engenharia-config": "settings",
@@ -4418,6 +4420,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     }
   } else if (tabId === "engenharia-custo-obra") {
     if (window.CustoObraApp && typeof window.CustoObraApp.init === "function") window.CustoObraApp.init();
+  } else if (tabId === "engenharia-custo-obra-api") {
+    if (window.CustoObraApiApp && typeof window.CustoObraApiApp.init === "function") window.CustoObraApiApp.init();
   } else if (tabId === "engenharia-acompanhamento") {
     if (window.AcompanhamentoObraApp && typeof window.AcompanhamentoObraApp.init === "function") window.AcompanhamentoObraApp.init();
   } else if (tabId === "engenharia-rao") {

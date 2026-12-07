@@ -174,7 +174,7 @@
     },
 
     render: function() {
-      const root = document.getElementById("engenharia-custo-obra-root");
+      const root = document.getElementById(this.rootId || "engenharia-custo-obra-root");
       if (!root) return;
       const d = this.dados();
       const corpo = !d.meses ? '<p class="cob-erro">Os relatórios da obra não carregaram.</p>'
@@ -282,10 +282,11 @@
       const ref = refData === "—" ? "—" : (["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"][Number(refData.slice(3, 5)) - 1] + "/" + refData.slice(8));
       const per = this.periodo();
       const medido = num(total.medidoPct);
+      const semTend = total.tendencia == null;
       const saldo = orc - num(total.tendencia);
       const frase = "A obra está com " + pct(medido, 1) + " medido"
         + (per ? " e " + pct(per.decorrido, 0) + " do prazo corrido" : "")
-        + ". A tendência fecha " + brl(Math.abs(saldo)) + (saldo >= 0 ? " abaixo" : " acima") + " do orçado.";
+        + (semTend ? "." : ". A tendência fecha " + brl(Math.abs(saldo)) + (saldo >= 0 ? " abaixo" : " acima") + " do orçado.");
       const big = function(rot, val, sub, cls) {
         return '<div class="cob-big' + (cls ? " " + cls : "") + '"><span>' + rot + "</span><strong>" + val + "</strong>" + (sub ? "<small>" + sub + "</small>" : "") + "</div>";
       };
@@ -328,13 +329,14 @@
           + '<div class="cob-tempo-leg"><span><i class="l1"></i>Prazo corrido ' + pct(per.decorrido, 0) + '</span><span><i class="l2"></i>Medido ' + pct(medido, 1) + "</span></div></div>" : "")
         + '<div class="cob-bigs">'
         + big("Orçado", brl(orc), "")
-        + big("Tendência", brl(total.tendencia), (saldo >= 0 ? "economia de " : "estouro de ") + brl(Math.abs(saldo)), saldo >= 0 ? "bom" : "ruim")
+        + (semTend ? big("Tendência", "—", "só no relatório (sem API)")
+          : big("Tendência", brl(total.tendencia), (saldo >= 0 ? "economia de " : "estouro de ") + brl(Math.abs(saldo)), saldo >= 0 ? "bom" : "ruim"))
         + big("Verba disponível", brl(total.verba), "orçado menos o já contratado")
         + "</div></div></div>"
         + '<section class="cob-card"><h3 class="cob-sec">Etapas da infraestrutura <small>contratado até ' + esc(mes) + " ÷ orçado</small></h3>"
         + '<div class="cob-etapas">' + etapas + "</div></section>"
-        + '<section class="cob-card"><h3 class="cob-sec">Gasto acumulado: planejado x contratado</h3><div class="cob-canvas"><canvas id="cob-graf-desemb"></canvas></div></section>'
-        + '<div id="cob-rao-box"></div>'
+        + '<section class="cob-card"><h3 class="cob-sec">Gasto acumulado: planejado x contratado</h3><div class="cob-canvas"><canvas id="' + (this.canvasId || "cob-graf-desemb") + '"></canvas></div></section>'
+        + (this.semRao ? "" : '<div id="cob-rao-box"></div>')
         + '<details class="cob-detalhes"><summary>Ver detalhes (IDT e IDD por unidade)</summary>'
         + '<section class="cob-sub"><h3 class="cob-sec">Custo e tendência · IDT até ' + esc(refData) + "</h3>"
         + '<p class="cob-nota cob-nota-p">Tendência é o realizado acumulado mais o custo reprogramado. Verba disponível é o orçado menos o comprometido. O desvio é o valor medido menos o realizado.</p>'
@@ -353,7 +355,7 @@
       this._charts = [];
       if (this.aba !== "resumo" || typeof Chart === "undefined") return;
       const d = this.dados();
-      const el1 = document.getElementById("cob-graf-desemb");
+      const el1 = document.getElementById(this.canvasId || "cob-graf-desemb");
       if (!el1) return;
       const rot = (d.meses || []).map(function(m) {
         const p = String(m).split("/");

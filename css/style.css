@@ -13586,3 +13586,20 @@ div.cem-previa { white-space: normal; }
 .cob-detalhes summary { cursor: pointer; font-weight: 700; color: var(--color-primary); font-size: 14px; }
 .cob-detalhes[open] summary { margin-bottom: 10px; }
 .est-load-cell { padding: 30px 0 !important; background: #fff; }
+/* Custo obra API-TESTE */
+.coa-topo { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 10px 16px; font-size: 13px; color: #7c2d12; }
+.coa-topo > div { flex: 1; min-width: 260px; }
+.coa-obra { display: flex; align-items: center; gap: 6px; font-weight: 700; margin: 0; }
+.coa-obra input { width: 90px; height: 34px; }
+.coa-topo .btn i { width: 15px; height: 15px; }
+.coa-load { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; width: 100%; max-width: none; padding: 40px 16px; }
+.coa-load .ml-load-track { width: min(420px, 100%); }
+.coa-vazio { background: #fff; border: 1px dashed #cbd5e1; border-radius: 14px; padding: 40px; text-align: center; color: #64748b; }
+.coa-erro { color: #b91c1c; font-weight: 600; }
+.coa-sem { color: #94a3b8; font-style: italic; }
+.coa-dif { color: #c2410c; font-weight: 700; } .coa-ok { color: #15803d; }
+.coa-tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+.coa-tag.ok { background: #dcfce7; color: #166534; } .coa-tag.sem { background: #fef3c7; color: #92400e; } .coa-tag.erro { background: #fee2e2; color: #991b1b; }
+.coa-path { color: #64748b; font-family: monospace; font-size: 11px; word-break: break-all; }
+.coa-campos { font-size: 11px; color: #475569; max-width: 520px; word-break: break-word; }
+#engenharia-custo-obra-api-root, #engenharia-custo-obra-api-root .cob-page { width: 100%; box-sizing: border-box; }
