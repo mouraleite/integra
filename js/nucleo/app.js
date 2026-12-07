@@ -158,7 +158,8 @@ window.persistLargeCacheIfRoom = function(key, value) {
     // 02/12/2026: API do Integra respondeu 401 (login Microsoft vencido) → aviso "Entrar de novo".
     try {
       if (resp && resp.status === 401 && crmIsOwnApiUrl(crmRequestUrl(args[0])) && window.MouraAuth && typeof window.MouraAuth.avisoLoginExpirado === "function") {
-        window.MouraAuth.avisoLoginExpirado(true);
+        let motivo = ""; try { motivo = resp.headers.get("X-Integra-Auth") || ""; } catch (e) {}
+        window.MouraAuth.avisoLoginExpirado(true, motivo ? motivo + " (" + String(crmRequestUrl(args[0]) || "").replace(/^https?:\/\/[^/]+/, "").slice(0, 40) + ")" : "");
       }
     } catch (e) {}
     return resp;

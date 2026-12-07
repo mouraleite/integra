@@ -365,7 +365,7 @@ async function buscarTokenIntegra() {
   }
   abrirEspacoParaLogin();
   const conta = contaMicrosoftAtual();
-  if (!conta || typeof msalInstance.acquireTokenSilent !== "function") return "";
+  if (!conta || typeof msalInstance.acquireTokenSilent !== "function") { window._integraLoginErro = conta ? "sem acquireTokenSilent" : "nenhuma conta Microsoft guardada neste navegador"; return ""; }
   const pedir = async (renovar) => {
     const r = await msalInstance.acquireTokenSilent({ scopes: ["user.read"], account: conta, forceRefresh: !!renovar });
     return (r && r.idToken) || "";
@@ -382,7 +382,8 @@ async function buscarTokenIntegra() {
     token = await pedir(false);
     if (!token || expiracaoDoToken(token) - Date.now() < 5 * 60 * 1000) token = await pedir(true);
   } catch (e) {
-    try { token = await sso(); } catch (e2) { token = ""; }
+    window._integraLoginErro = "renovar: " + String((e && (e.errorCode || e.message)) || e).slice(0, 80);
+    try { token = await sso(); } catch (e2) { token = ""; window._integraLoginErro += " · sso: " + String((e2 && (e2.errorCode || e2.message)) || e2).slice(0, 80); }
   }
   if (token) tokenIntegra = { valor: token, exp: expiracaoDoToken(token) };
   return token || "";
@@ -408,15 +409,25 @@ async function getIntegraToken() {
 }
 
 /** Faixa fixa "Sua sessão expirou · Entrar de novo". O clique abre a janela da Microsoft (precisa ser no clique). */
-function avisoLoginExpirado(mostrar) {
+function avisoLoginExpirado(mostrar, motivoServidor) {
   let el = document.getElementById("integra-login-expirado");
   if (!mostrar) { if (el) el.remove(); return; }
-  if (el || !document.body) return;
+  // 07/12/2026: detalhe do motivo (para o suporte), atualizado mesmo com a faixa já aberta
+  if (motivoServidor) window._integraLoginServidor = motivoServidor;
+  const detalhe = () => {
+    const p = [];
+    if (window._integraLoginServidor) p.push("servidor: " + window._integraLoginServidor);
+    if (window._integraLoginErro) p.push("microsoft: " + window._integraLoginErro);
+    p.push("token: " + (getIntegraTokenSync() ? "ok" : "sem token"));
+    return p.join(" · ");
+  };
+  if (el) { const d = el.querySelector(".ile-det"); if (d) d.textContent = detalhe(); return; }
+  if (!document.body) return;
   el = document.createElement("div");
   el.id = "integra-login-expirado";
   el.setAttribute("role", "alert");
   el.style.cssText = "position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483000;background:#7c2d12;color:#fff;border-radius:10px;padding:10px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 10px 24px rgba(0,0,0,.25);font-size:.88rem;max-width:calc(100vw - 24px);";
-  el.innerHTML = '<span>Sua sessão da Microsoft expirou: o Integra não consegue ler o Sienge nem gravar. As telas abertas continuam como estão.</span>'
+  el.innerHTML = '<span>Sua sessão da Microsoft expirou: o Integra não consegue ler o Sienge nem gravar. As telas abertas continuam como estão.<br><small class="ile-det" style="opacity:.8"></small></span>'
     + '<button type="button" style="height:32px;border:0;border-radius:8px;background:#fff;color:#7c2d12;font-weight:800;padding:0 12px;cursor:pointer;white-space:nowrap;">Entrar de novo</button>';
   el.querySelector("button").addEventListener("click", () => {
     tokenIntegra = { valor: "", exp: 0 };
@@ -431,6 +442,7 @@ function avisoLoginExpirado(mostrar) {
     });
   });
   document.body.appendChild(el);
+  const d = el.querySelector(".ile-det"); if (d) d.textContent = detalhe();
 }
 
 /** Renova o login na própria aba (redirecionamento para a Microsoft e volta). Usado quando a janela não serve. */
