@@ -20,25 +20,29 @@
     },
     imPct(v) { return v == null || !isFinite(v) ? "—" : (v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%"; },
 
-    /** Velocímetro (meia-lua) de 0 a 2× a meta; o ponteiro marca o realizado, o traço preto a meta (100%). */
+    /** Velocímetro (meia-lua): de 0 a 200% da meta; se o realizado passar disso, a escala cresce de 100 em 100 (300%, 400%…).
+     *  O ponteiro marca o realizado; o traço preto, a meta (100%), com o valor escrito ao lado (07/12/2026). */
     imGauge(real, meta) {
-      const W = 260, H = 150, cx = W / 2, cy = 130, R = 100, esp = 22;
+      const W = 380, H = 170, cx = W / 2, cy = 140, R = 100, esp = 22;
       const p = meta > 0 ? real / meta : null;
-      const frac = p == null ? 0 : Math.max(0, Math.min(1, p / 2));
+      const esc = p == null ? 2 : Math.max(2, Math.ceil(p)); // fim da escala, em vezes a meta
+      const frac = p == null ? 0 : Math.max(0, Math.min(1, p / esc)), fm = 1 / esc;
       const pt = (f, r) => [cx - r * Math.cos(Math.PI * f), cy - r * Math.sin(Math.PI * f)];
       const arco = (f0, f1, cor) => { const [x0, y0] = pt(f0, R), [x1, y1] = pt(f1, R); return `<path d="M${x0},${y0} A${R},${R} 0 0 1 ${x1},${y1}" fill="none" stroke="${cor}" stroke-width="${esp}"/>`; };
-      const [mx0, my0] = pt(0.5, R - esp / 2 - 4), [mx1, my1] = pt(0.5, R + esp / 2 + 4);
+      const [mx0, my0] = pt(fm, R - esp / 2 - 4), [mx1, my1] = pt(fm, R + esp / 2 + 4), [tx, ty] = pt(fm, R + esp / 2 + 10);
       const [nx, ny] = pt(frac, R - 6);
       const cor = p == null ? CINZA : p >= 1 ? VERDE2 : p >= 0.9 ? "#f59e0b" : VERM;
-      return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:300px;display:block;margin:0 auto">
+      const anc = "middle";
+      return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:340px;display:block;margin:0 auto">
         ${arco(0, 1, "#e2e8f0")}${frac > 0.001 ? arco(0, frac, cor) : ""}
         <line x1="${mx0}" y1="${my0}" x2="${mx1}" y2="${my1}" stroke="#0f172a" stroke-width="3"/>
         <line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#334155" stroke-width="3" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="6" fill="#334155"/>
         <text x="${cx}" y="${cy - 34}" text-anchor="middle" font-size="22" font-weight="800" fill="${cor}">${this.imPct(p)}</text>
         <text x="${cx - R}" y="${cy + 16}" text-anchor="middle" font-size="10" fill="#64748b">0%</text>
-        <text x="${mx1}" y="${my1 - 4}" text-anchor="middle" font-size="10" fill="#0f172a">meta</text>
-        <text x="${cx + R}" y="${cy + 16}" text-anchor="middle" font-size="10" fill="#64748b">200%</text></svg>`;
+        <text x="${tx}" y="${ty - 2}" text-anchor="${anc}" font-size="10" font-weight="700" fill="#0f172a">meta ${meta > 0 ? this.imMi(meta) : ""} (100%)</text>
+        <text x="${cx + R}" y="${cy + 16}" text-anchor="middle" font-size="10" fill="#64748b">${esc * 100}%</text></svg>${esc > 2 ? `<div style="text-align:center;font-size:0.7rem;color:#64748b">Escala ampliada até ${esc * 100}% porque o realizado passou de 200% da meta.</div>` : ""}`;
     },
+
 
     /** Barras agrupadas orçado × realizado por mês, com os valores em cima (aceita negativos). */
     imBarras(meses) {
