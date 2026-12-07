@@ -241,7 +241,7 @@
         svg += `<text x="${W - pr}" y="${t1 - 16}" font-size="12" font-weight="700" text-anchor="end" fill="${dif < 0 ? "#b91c1c" : "#105436"}">${txt}</text>`;
       }
       svg += "</svg>";
-      return svg + `<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:0.72rem;color:#475569;margin-top:4px">
+      return svg + `<div style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-size:0.72rem;color:#475569;margin-top:6px">
         <span><span style="display:inline-block;width:18px;border-top:2.5px dashed #f37021;vertical-align:middle;margin-right:6px"></span>Viabilidade: % das unidades vendidas (acumulado)</span>
         <span><span style="display:inline-block;width:18px;border-top:2.5px solid #105436;vertical-align:middle;margin-right:6px"></span>Sienge: % das unidades vendidas (acumulado)</span>
         <span><span style="display:inline-block;width:10px;height:10px;background:#fdba74;vertical-align:middle;margin-right:6px"></span>Viabilidade: unidades no mês (curva de vendas)</span>
@@ -251,18 +251,18 @@
     /** Gráfico das duas curvas de caixa acumulado por ano (viabilidade × acompanhamento), em SVG simples. */
     vvGrafico(anos, acV, acA) {
       if (anos.length < 2) return "";
-      const W = 720, H = 220, pl = 70, pr = 12, pt = 12, pb = 28;
+      const W = 1400, H = 380, pl = 80, pr = 20, pt = 16, pb = 34; // 07/12/2026: largura toda do cartão e mais altura
       const todos = acV.concat(acA, [0]), mn = Math.min(...todos), mx = Math.max(...todos), amp = mx - mn || 1;
       const x = (i) => pl + (i * (W - pl - pr)) / (anos.length - 1), y = (v) => pt + ((mx - v) * (H - pt - pb)) / amp;
-      const linha = (arr, cor, tr) => `<polyline fill="none" stroke="${cor}" stroke-width="2.5" ${tr ? 'stroke-dasharray="6 4"' : ""} points="${arr.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}"/>` + arr.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3" fill="${cor}"><title>${anos[i]}: ${this.R$(v)}</title></circle>`).join("");
+      const linha = (arr, cor, tr) => `<polyline fill="none" stroke="${cor}" stroke-width="2.5" ${tr ? 'stroke-dasharray="6 4"' : ""} points="${arr.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}"/>` + arr.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="4" fill="${cor}"><title>${anos[i]}: ${this.R$(v)}</title></circle>`).join("");
       const mi = (v) => (Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi" : Math.round(v / 1e3).toLocaleString("pt-BR") + " mil");
       const ticks = [mn, (mn + mx) / 2, mx];
-      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:260px" role="img" aria-label="Caixa acumulado por ano">
-        ${ticks.map((t) => `<line x1="${pl}" x2="${W - pr}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="#e2e8f0"/><text x="${pl - 6}" y="${(y(t) + 4).toFixed(1)}" font-size="10" text-anchor="end" fill="#64748b">${mi(t)}</text>`).join("")}
+      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Caixa acumulado por ano">
+        ${ticks.map((t) => `<line x1="${pl}" x2="${W - pr}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="#e2e8f0"/><text x="${pl - 6}" y="${(y(t) + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="#64748b">${mi(t)}</text>`).join("")}
         <line x1="${pl}" x2="${W - pr}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="#94a3b8"/>
-        ${anos.map((a, i) => (anos.length <= 16 || i % 2 === 0 ? `<text x="${x(i).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="#64748b">${a}</text>` : "")).join("")}
+        ${anos.map((a, i) => (anos.length <= 30 || i % 2 === 0 ? `<text x="${x(i).toFixed(1)}" y="${H - 8}" font-size="12" text-anchor="middle" fill="#64748b">${a}</text>` : "")).join("")}
         ${linha(acV, "#f37021", true)}${linha(acA, "#105436", false)}</svg>
-        <div style="display:flex;gap:16px;font-size:0.72rem;color:#475569;margin-top:2px"><span><span style="display:inline-block;width:18px;border-top:2.5px dashed #f37021;vertical-align:middle;margin-right:6px"></span>Viabilidade (acumulado)</span><span><span style="display:inline-block;width:18px;border-top:2.5px solid #105436;vertical-align:middle;margin-right:6px"></span>Acompanhamento (acumulado)</span></div>`;
+        <div style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-size:0.72rem;color:#475569;margin-top:6px"><span><span style="display:inline-block;width:18px;border-top:2.5px dashed #f37021;vertical-align:middle;margin-right:6px"></span>Viabilidade (acumulado)</span><span><span style="display:inline-block;width:18px;border-top:2.5px solid #105436;vertical-align:middle;margin-right:6px"></span>Acompanhamento (acumulado)</span></div>`;
     },
     /** Tira o vínculo: apaga o centro de custo da obra em todas as versões do projeto que estão ligadas (obra_cc e obra_cc_nome ficam vazios). */
     async vvDesvincular(id) {
