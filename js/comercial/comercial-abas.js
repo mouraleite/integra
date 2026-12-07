@@ -687,8 +687,8 @@
     async carregarUnidadesCV(forcar) {
       const st = this.state, CH = 'com_unidades_cv_v1';
       if (this._lendoUnCV || (st.cvUnidades && !forcar)) return;
-      if (!forcar) { try { const c = JSON.parse(sessionStorage.getItem(CH) || 'null'); if (c && Date.now() - c.em < 60 * 60000) { st.cvUnidades = c.m; st.cvUnidadesEm = new Date(c.em); return; } } catch (e) { /* lê de novo */ } }
-      this._lendoUnCV = true; st.cvUnErro = '';
+      if (!forcar) { try { const c = JSON.parse(localStorage.getItem(CH) || sessionStorage.getItem(CH) || 'null'); if (c && Date.now() - c.em < 12 * 60 * 60000) { st.cvUnidades = c.m; st.cvUnidadesEm = new Date(c.em); return; } } catch (e) { /* lê de novo */ } }
+      this._lendoUnCV = true; st.cvUnErro = ''; st.cvUnProg = '';
       const pag = async (n) => {
         for (let t = 0; t < 8; t++) {
           const r = await fetch('/api/cvcrm-proxy/v1/cvdw/unidades?pagina=' + n + '&registros_por_pagina=500');
@@ -702,13 +702,16 @@
         const m = {};
         const add = (j) => (j.dados || []).forEach((u) => { m[String(u.idempreendimento_int || '') + '|' + String(u.nome || '').trim().toUpperCase()] = [Number(u.valor) || 0, u.situacao_bloqueada_motivo || '']; });
         const p1 = await pag(1); add(p1);
-        const fila = []; for (let n = 2; n <= (Number(p1.total_de_paginas) || 1); n++) fila.push(n);
-        const trab = async () => { while (fila.length) add(await pag(fila.shift())); };
+        const totP = Number(p1.total_de_paginas) || 1; let feitas = 1;
+        const prog = () => { st.cvUnProg = feitas + ' de ' + totP; const el = document.getElementById('com-vgv-real'); if (el) el.textContent = 'lendo o CV (' + st.cvUnProg + ')'; };
+        prog();
+        const fila = []; for (let n = 2; n <= totP; n++) fila.push(n);
+        const trab = async () => { while (fila.length) { add(await pag(fila.shift())); feitas++; prog(); } };
         await Promise.all([trab(), trab()]);
         st.cvUnidades = m; st.cvUnidadesEm = new Date();
-        try { sessionStorage.setItem(CH, JSON.stringify({ em: Date.now(), m })); } catch (e) { /* sem espaço */ }
+        try { localStorage.setItem(CH, JSON.stringify({ em: Date.now(), m })); } catch (e) { try { sessionStorage.setItem(CH, JSON.stringify({ em: Date.now(), m })); } catch (e2) { /* sem espaço */ } }
       } catch (e) { st.cvUnErro = e.message || String(e); }
-      this._lendoUnCV = false;
+      this._lendoUnCV = false; st.cvUnProg = '';
       if (st.aba === 'estoque') this.renderExtra();
     },
     /** Por obra: VGV a realizar (preço de tabela do CV das unidades à venda no Sienge) e unidades divergentes. */
@@ -757,7 +760,7 @@
       const cards = [
         `<article class="com-kpi com-kpi--venda"><h4>Estoque à venda</h4><div class="com-kpi-split">
           <div><span class="com-kpi-split-lbl">Lotes</span><div class="com-kpi-val">${this.fmtInt(T.oferta)}</div></div>
-          <div><span class="com-kpi-split-lbl">VGV a realizar</span><div class="com-kpi-val">${cvOk ? this.fMi(TV.vgv) : this.state.cvUnErro ? '—' : '…'}</div></div>
+          <div><span class="com-kpi-split-lbl">VGV a realizar</span><div class="com-kpi-val">${cvOk ? this.fMi(TV.vgv) : this.state.cvUnErro ? `<small class="mf-neg" title="${this.esc(this.state.cvUnErro)}">CV não respondeu</small> <button type="button" class="com-link" onclick="ComercialApp.state.cvUnErro='';ComercialApp.carregarUnidadesCV(true)">tentar de novo</button>` : `<small id="com-vgv-real" style="font-size:.78rem;color:#64748b">lendo o CV${this.state.cvUnProg ? ' (' + this.state.cvUnProg + ')' : '…'}</small>`}</div></div>
         </div><div class="com-kpi-avg">disponível ${this.fmtInt(T.cont.D || 0)} · reservada ${this.fmtInt(T.cont.C || 0)} · proposta ${this.fmtInt(T.cont.P || 0)}${cvOk && TV.com ? ' · ticket ' + this.fRs(TV.vgv / TV.com) : ''}</div></article>`,
         card('com-kpi--var', '% do total em estoque', this.fPc(T.total ? (T.oferta / T.total) * 100 : null), `${this.fmtInt(T.total)} lotes nas obras filtradas`),
         card('com-kpi--plano', 'Duração do estoque', this.duracao(T.oferta, T.media4), `estoque ÷ média do saldo dos últimos 4 meses (${this.fDec(T.media4, 1)}/mês)`),
