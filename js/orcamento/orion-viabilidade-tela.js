@@ -265,6 +265,17 @@
       } catch (e) { window.alert("Erro ao alterar o status do projeto. " + (e.message || "")); }
       this.render();
     },
+    /** 07/12/2026: "Status do Empreendimento" (antes "Status no Land Bank", que só vinha da carga das planilhas): a fase do
+     *  empreendimento, cadastrada aqui. Não muda a aprovação nem qual versão aparece; guarda quem mudou e quando. */
+    STATUS_EMPREENDIMENTO: ["Viabilidade", "Aprovação", "Standby", "Em Andamento", "Lançamento", "Encerrado"],
+    async mudarStatusEmpreendimento(novo) {
+      if (this.leitura()) return;
+      const quem = window.OrionStore ? window.OrionStore.usuario() : "";
+      try {
+        await this.gravarDoc((fases, atual) => ({ status_landbank: novo, historico_status_empreendimento: (atual.historico_status_empreendimento || []).concat([{ de: atual.status_landbank || "", para: novo, por: quem, em: new Date().toISOString() }]) }));
+      } catch (e) { window.alert("Erro ao alterar o status do empreendimento. " + (e.message || "")); }
+      this.render();
+    },
     familiaToda(doc) {
       const raiz = doc.versao_de || doc._id;
       return (this.lista || []).filter((x) => !x.excluido && (x._id === raiz || x.versao_de === raiz)).sort((a, b) => String(a.created_at || a.criado_em || a.importado_em || "").localeCompare(String(b.created_at || b.criado_em || b.importado_em || "")) || (a._id === raiz ? -1 : 1));
@@ -379,7 +390,8 @@
           <div style="display:flex;align-items:flex-start;gap:14px">
             <button type="button" class="ovt-voltar" title="Voltar" onclick="OrionViabilidadesApp.voltarLista()">←</button>
             <div>${titulo}
-              <div style="display:flex;align-items:center;gap:10px;margin-top:4px"><span style="font-size:0.85rem;color:#6b8474">Status:</span>${status}${d.versao_de ? `<span class="ovt-pill nv">Nova Versão</span>` : ""}</div>
+              <div style="display:flex;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap"><span style="font-size:0.85rem;color:#6b8474">Status:</span>${status}${d.versao_de ? `<span class="ovt-pill nv">Nova Versão</span>` : ""}
+                <span style="font-size:0.85rem;color:#6b8474;margin-left:8px">Status do Empreendimento:</span>${ro ? `<span class="ovt-pill ou">${e(d.status_landbank || "—")}</span>` : `<select class="ovt-in sm" style="width:auto;min-width:150px" title="Fase do empreendimento (Land Bank). Não muda a aprovação da viabilidade." onchange="OrionViabilidadesApp.mudarStatusEmpreendimento(this.value)">${d.status_landbank ? "" : '<option value="" selected>—</option>'}${this.STATUS_EMPREENDIMENTO.concat(d.status_landbank && this.STATUS_EMPREENDIMENTO.indexOf(d.status_landbank) < 0 ? [d.status_landbank] : []).map((x) => `<option ${x === d.status_landbank ? "selected" : ""}>${e(x)}</option>`).join("")}</select>`}</div>
               ${obra}</div></div>
           <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
             ${ro ? "" : `<button type="button" class="ovt-btn outv" onclick="OrionViabilidadesApp.gerarNovoCenario()">⧉ Gerar Novo Cenário</button>${d.versao_de ? `<button type="button" class="ovt-btn red" onclick="OrionViabilidadesApp.excluirCenario()">🗑 Excluir Cenário</button>` : ""}`}
