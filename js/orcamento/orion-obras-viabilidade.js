@@ -194,36 +194,59 @@
         <div style="display:flex;gap:16px;font-size:0.72rem;color:#475569;margin-top:2px">${series.map((sr) => `<span><span style="display:inline-block;width:18px;border-top:2.5px ${sr.tracejada ? "dashed" : "solid"} ${sr.cor};vertical-align:middle;margin-right:6px"></span>${sr.nome}</span>`).join("")}</div>`;
     },
     /**
-     * Curva de vendas: barras com as unidades vendidas no mês (viabilidade × Sienge, eixo da direita) e as linhas do % do VGV vendido
-     * acumulado (eixo da esquerda), com os números escritos no gráfico. unA/pctA = null nos meses depois de hoje.
+     * Curva de vendas (07/12/2026: dois painéis com os mesmos meses): em cima as linhas do % das unidades vendidas acumulado
+     * (régua 0–100%), embaixo as barras com as unidades vendidas no mês (régua própria, em unidades). Linha "hoje" no mês atual,
+     * meses futuros sombreados e o destaque Sienge × viabilidade em hoje. Todos os números ficam escritos no gráfico.
+     * unA/pctA = null nos meses depois de hoje.
      */
     vvCurvaVendas(rot, unV, unA, pctV, pctA) {
       const n = rot.length; if (n < 2) return "";
-      const W = 760, H = 270, pl = 40, pr = 34, pt = 22, pb = 30, larg = (W - pl - pr) / n;
-      const xm = (i) => pl + larg * (i + 0.5), yP = (v) => pt + ((100 - Math.min(100, Math.max(0, v))) * (H - pt - pb)) / 100;
-      const maxU = Math.max(1, ...unV, ...unA.map((v) => v || 0)), yU = (v) => H - pb - (v * (H - pt - pb) * 0.55) / maxU; // barras na parte de baixo
-      const bw = Math.max(3, Math.min(14, larg * 0.36));
-      const fmtU = (v) => Math.round(v).toLocaleString("pt-BR");
-      const passo = Math.max(1, Math.ceil(n / 12)), mostraPct = (i, arr) => i === 0 || i === n - 1 || i % Math.max(2, passo * 2) === 0 || (arr[i] != null && (i === n - 1 || arr[i + 1] == null));
-      let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:320px" role="img" aria-label="Curva de vendas">`;
-      [0, 25, 50, 75, 100].forEach((t) => { svg += `<line x1="${pl}" x2="${W - pr}" y1="${yP(t).toFixed(1)}" y2="${yP(t).toFixed(1)}" stroke="#eef2f0"/><text x="${pl - 5}" y="${(yP(t) + 3).toFixed(1)}" font-size="9" text-anchor="end" fill="#94a3b8">${t}%</text>`; });
-      svg += `<text x="${W - pr + 4}" y="${(H - pb - (H - pt - pb) * 0.55 + 3).toFixed(1)}" font-size="9" fill="#94a3b8">${fmtU(maxU)} un.</text>`;
+      const W = 1400, pl = 48, pr = 20, larg = (W - pl - pr) / n;
+      const t1 = 34, h1 = 200, t2 = t1 + h1 + 34, h2 = 130, H = t2 + h2 + 26; // painel do % e painel das unidades
+      const xm = (i) => pl + larg * (i + 0.5), yP = (v) => t1 + ((100 - Math.min(100, Math.max(0, v))) * h1) / 100;
+      const maxU0 = Math.max(1, ...unV, ...unA.map((v) => v || 0)), pas = maxU0 <= 10 ? 2 : maxU0 <= 50 ? 10 : maxU0 <= 100 ? 25 : maxU0 <= 250 ? 50 : 100;
+      const maxU = Math.ceil(maxU0 / pas) * pas, yU = (v) => t2 + h2 - (Math.max(0, v) * h2) / maxU;
+      const bw = Math.max(4, Math.min(18, larg * 0.36));
+      const fmtU = (v) => Math.round(v).toLocaleString("pt-BR"), fs = n > 40 ? 9 : 11;
+      const hoje = pctA.reduce((u, v, i) => (v != null ? i : u), -1);
+      let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Curva de vendas">`;
+      // meses futuros sombreados e linha "hoje" nos dois painéis
+      if (hoje >= 0 && hoje < n - 1) svg += `<rect x="${(pl + larg * (hoje + 1)).toFixed(1)}" y="${t1 - 6}" width="${(W - pr - pl - larg * (hoje + 1)).toFixed(1)}" height="${t2 + h2 - t1 + 6}" fill="#f8fafc"/>`;
+      // painel 1: % acumulado
+      svg += `<text x="${pl}" y="${t1 - 16}" font-size="12" font-weight="700" fill="#105436">% das unidades vendidas (acumulado)</text>`;
+      [0, 25, 50, 75, 100].forEach((t) => { svg += `<line x1="${pl}" x2="${W - pr}" y1="${yP(t).toFixed(1)}" y2="${yP(t).toFixed(1)}" stroke="#e5ebe8"/><text x="${pl - 6}" y="${(yP(t) + 4).toFixed(1)}" font-size="11" text-anchor="end" fill="#94a3b8">${t}%</text>`; });
+      // painel 2: unidades no mês
+      svg += `<text x="${pl}" y="${t2 - 16}" font-size="12" font-weight="700" fill="#105436">Unidades vendidas no mês</text>`;
+      [0, maxU / 2, maxU].forEach((t) => { svg += `<line x1="${pl}" x2="${W - pr}" y1="${yU(t).toFixed(1)}" y2="${yU(t).toFixed(1)}" stroke="#e5ebe8"/><text x="${pl - 6}" y="${(yU(t) + 4).toFixed(1)}" font-size="11" text-anchor="end" fill="#94a3b8">${fmtU(t)}</text>`; });
+      if (hoje >= 0) {
+        const xh = (pl + larg * (hoje + 1)).toFixed(1);
+        svg += `<line x1="${xh}" x2="${xh}" y1="${t1 - 6}" y2="${t2 + h2}" stroke="#64748b" stroke-dasharray="3 3"/><text x="${(+xh + 4).toFixed(1)}" y="${t1 + 4}" font-size="11" fill="#64748b">hoje</text>`;
+      }
+      const passo = n <= 30 ? 1 : Math.ceil(n / 24);
       for (let i = 0; i < n; i++) {
         const v = unV[i] || 0, a = unA[i];
-        if (v > 0) { const y0 = yU(v); svg += `<rect x="${(xm(i) - bw - 1).toFixed(1)}" y="${y0.toFixed(1)}" width="${bw}" height="${(H - pb - y0).toFixed(1)}" fill="#fdba74"><title>${rot[i]} · viabilidade: ${fmtU(v)} un.</title></rect>`; if (n <= 30 || v >= maxU * 0.15) svg += `<text x="${(xm(i) - bw / 2 - 1).toFixed(1)}" y="${(y0 - 3).toFixed(1)}" font-size="8.5" text-anchor="middle" fill="#c2410c">${fmtU(v)}</text>`; }
-        if (a != null && a !== 0) { const val = Math.max(0, a), y0 = yU(val); svg += `<rect x="${(xm(i) + 1).toFixed(1)}" y="${y0.toFixed(1)}" width="${bw}" height="${(H - pb - y0).toFixed(1)}" fill="#1b8253"><title>${rot[i]} · Sienge: ${a} un. (vendas − distratos)</title></rect><text x="${(xm(i) + bw / 2 + 1).toFixed(1)}" y="${(y0 - 3).toFixed(1)}" font-size="8.5" text-anchor="middle" fill="#105436" font-weight="700">${a}</text>`; }
-        if (i % passo === 0) svg += `<text x="${xm(i).toFixed(1)}" y="${H - 10}" font-size="9" text-anchor="middle" fill="#64748b">${rot[i]}</text>`;
+        if (v > 0) { const y0 = yU(v); svg += `<rect x="${(xm(i) - bw - 1).toFixed(1)}" y="${y0.toFixed(1)}" width="${bw}" height="${(t2 + h2 - y0).toFixed(1)}" fill="#fdba74" rx="1.5"><title>${rot[i]} · viabilidade: ${fmtU(v)} un.</title></rect><text x="${(xm(i) - bw / 2 - 1).toFixed(1)}" y="${(y0 - 4).toFixed(1)}" font-size="${fs - 1}" text-anchor="middle" fill="#c2410c">${fmtU(v)}</text>`; }
+        if (a != null && a !== 0) { const y0 = yU(a); svg += `<rect x="${(xm(i) + 1).toFixed(1)}" y="${y0.toFixed(1)}" width="${bw}" height="${(t2 + h2 - y0).toFixed(1)}" fill="#1b8253" rx="1.5"><title>${rot[i]} · Sienge: ${a} un. (vendas − distratos)</title></rect><text x="${(xm(i) + bw / 2 + 1).toFixed(1)}" y="${(y0 - 4).toFixed(1)}" font-size="${fs - 1}" text-anchor="middle" fill="#105436" font-weight="700">${a}</text>`; }
+        if (i % passo === 0) svg += `<text x="${xm(i).toFixed(1)}" y="${H - 6}" font-size="11" text-anchor="middle" fill="#64748b">${rot[i]}</text>`;
       }
-      const linha = (arr, cor, tr) => { const pts = arr.map((v, i) => (v == null ? null : `${xm(i).toFixed(1)},${yP(v).toFixed(1)}`)).filter(Boolean); return pts.length > 1 ? `<polyline fill="none" stroke="${cor}" stroke-width="2.5" ${tr ? 'stroke-dasharray="6 4"' : ""} points="${pts.join(" ")}"/>` : ""; };
+      const linha = (arr, cor, tr) => { const pts = arr.map((v, i) => (v == null ? null : `${xm(i).toFixed(1)},${yP(v).toFixed(1)}`)).filter(Boolean); return pts.length > 1 ? `<polyline fill="none" stroke="${cor}" stroke-width="2.5" ${tr ? 'stroke-dasharray="7 5"' : ""} points="${pts.join(" ")}"/>` : ""; };
       svg += linha(pctV, "#f37021", true) + linha(pctA, "#105436", false);
-      const rotulos = (arr, cor, acima) => arr.map((v, i) => (v == null ? "" : `<circle cx="${xm(i).toFixed(1)}" cy="${yP(v).toFixed(1)}" r="2.5" fill="${cor}"><title>${rot[i]}: ${Math.round(v)}% das unidades vendidas</title></circle>` + (mostraPct(i, arr) ? `<text x="${xm(i).toFixed(1)}" y="${(yP(v) + (acima ? -7 : 13)).toFixed(1)}" font-size="9.5" font-weight="700" text-anchor="middle" fill="${cor}">${Math.round(v)}%</text>` : ""))).join("");
-      // Sienge acima da linha, viabilidade abaixo, para os números não se sobreporem
-      svg += rotulos(pctV, "#c2410c", false) + rotulos(pctA, "#105436", true) + "</svg>";
-      return svg + `<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:0.72rem;color:#475569;margin-top:2px">
+      // todos os % escritos: Sienge acima da linha, viabilidade abaixo
+      const rotulos = (arr, cor, acima) => arr.map((v, i) => (v == null ? "" : `<circle cx="${xm(i).toFixed(1)}" cy="${yP(v).toFixed(1)}" r="3" fill="${cor}"><title>${rot[i]}: ${Math.round(v)}% das unidades vendidas</title></circle><text x="${xm(i).toFixed(1)}" y="${(yP(v) + (acima ? -8 : 15)).toFixed(1)}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="${cor}">${Math.round(v)}%</text>`)).join("");
+      svg += rotulos(pctV, "#c2410c", false) + rotulos(pctA, "#105436", true);
+      // destaque em hoje
+      if (hoje >= 0 && pctV[hoje] != null) {
+        const dif = Math.round(pctA[hoje]) - Math.round(pctV[hoje]);
+        const txt = `Hoje (${rot[hoje]}): Sienge ${Math.round(pctA[hoje])}% × viabilidade ${Math.round(pctV[hoje])}% · ${dif === 0 ? "em linha" : `${Math.abs(dif)} pontos ${dif > 0 ? "à frente" : "atrás"}`}`;
+        svg += `<text x="${W - pr}" y="${t1 - 16}" font-size="12" font-weight="700" text-anchor="end" fill="${dif < 0 ? "#b91c1c" : "#105436"}">${txt}</text>`;
+      }
+      svg += "</svg>";
+      return svg + `<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:0.72rem;color:#475569;margin-top:4px">
         <span><span style="display:inline-block;width:18px;border-top:2.5px dashed #f37021;vertical-align:middle;margin-right:6px"></span>Viabilidade: % das unidades vendidas (acumulado)</span>
         <span><span style="display:inline-block;width:18px;border-top:2.5px solid #105436;vertical-align:middle;margin-right:6px"></span>Sienge: % das unidades vendidas (acumulado)</span>
         <span><span style="display:inline-block;width:10px;height:10px;background:#fdba74;vertical-align:middle;margin-right:6px"></span>Viabilidade: unidades no mês (curva de vendas)</span>
-        <span><span style="display:inline-block;width:10px;height:10px;background:#1b8253;vertical-align:middle;margin-right:6px"></span>Sienge: unidades no mês (vendas − distratos)</span></div>`;
+        <span><span style="display:inline-block;width:10px;height:10px;background:#1b8253;vertical-align:middle;margin-right:6px"></span>Sienge: unidades no mês (vendas − distratos)</span>
+        <span><span style="display:inline-block;width:14px;height:10px;background:#f1f5f9;border:1px solid #e2e8f0;vertical-align:middle;margin-right:6px"></span>meses futuros (só projeção)</span></div>`;
     },
     /** Gráfico das duas curvas de caixa acumulado por ano (viabilidade × acompanhamento), em SVG simples. */
     vvGrafico(anos, acV, acA) {
@@ -431,7 +454,7 @@
           const rot = meses.map((mm) => mm.slice(5) + "/" + mm.slice(2, 4));
           const unV = meses.map((mm) => vU[mm] || 0), unA = meses.map((mm) => (mm <= hojeK ? aU[mm] || 0 : null));
           const g = this.vvCurvaVendas(rot, unV, unA, serV, serA);
-          curva = `<div style="padding:0 16px 14px"><div style="font-size:0.72rem;font-weight:800;color:#105436;text-transform:uppercase;margin-bottom:4px">Curva de vendas <span style="font-weight:600;color:#6b8474;text-transform:none">(em unidades: barras = vendidas no mês; linhas = % das ${Math.round(totA || totV).toLocaleString("pt-BR")} unidades vendidas acumulado; o Sienge vai até o mês atual)</span></div>${g}</div>`;
+          curva = `<div style="padding:0 16px 14px"><div style="font-size:0.72rem;font-weight:800;color:#105436;text-transform:uppercase;margin-bottom:4px">Curva de vendas <span style="font-weight:600;color:#6b8474;text-transform:none">(em unidades: em cima, % das ${Math.round(totA || totV).toLocaleString("pt-BR")} unidades vendidas acumulado; embaixo, unidades vendidas no mês; o Sienge vai até o mês atual)</span></div>${g}</div>`;
         }
       } catch (e) { curva = ""; }
       const vendas = `<div class="oac-card" style="overflow:visible;margin-top:16px"><h3>Vendas <span style="font-size:0.7rem;font-weight:600;color:#6b8474;text-transform:none;letter-spacing:0">viabilidade × contratos do Sienge (VGV pelo valor de venda)</span></h3>
@@ -439,7 +462,7 @@
           <div class="cc-scroll"><table class="cc-table" style="font-size:0.78rem"><thead><tr><th>Item</th><th class="is-right">Viabilidade</th><th class="is-right">Acompanhamento</th><th class="is-right">Diferença</th></tr></thead><tbody>${resumo}</tbody></table></div>
           <div class="cc-scroll" style="max-height:360px"><table class="cc-table" style="font-size:0.78rem"><thead><tr><th>Ano</th><th class="is-right">VGV vendido viab.</th><th class="is-right">VGV vendido acomp.</th><th class="is-right">Diferença</th><th class="is-right">% vendido viab.</th><th class="is-right">% vendido acomp.</th></tr></thead><tbody>${linhasAno || `<tr><td colspan="6" style="text-align:center;padding:12px">Sem vendas.</td></tr>`}</tbody></table></div></div>
         ${curva}
-        <div style="padding:0 16px 12px;font-size:0.68rem;color:#6b8474">% vendido = VGV vendido acumulado ÷ VGV total de cada lado. A viabilidade vende pela curva de velocidade de vendas a partir do mês 1; o acompanhamento usa os contratos do Sienge (vendas − distratos no mês do contrato e do distrato).</div></div>`;
+        <div style="padding:0 16px 12px;font-size:0.68rem;color:#6b8474">Na tabela, % vendido = VGV vendido acumulado ÷ VGV total de cada lado; no gráfico, % das unidades vendidas = unidades vendidas acumuladas ÷ total de unidades. A viabilidade vende pela curva de velocidade de vendas a partir do mês 1; o acompanhamento usa os contratos do Sienge (vendas − distratos no mês do contrato e do distrato).</div></div>`;
       // caixa acumulado por ano
       const fV = {}, fA = {};
       if (/^\d{4}-\d{2}$/.test(ini)) { const [ai, mi] = ini.split("-").map(Number); prev.fluxo.forEach((v, i) => { const ano = ai + Math.floor((mi - 1 + i) / 12); fV[ano] = (fV[ano] || 0) + v; }); }
