@@ -747,8 +747,8 @@
       }).join("") + (nota ? `<div style="font-size:0.66rem;color:#94a3b8;margin-top:4px">${nota}</div>` : "");
     },
     /** Gráfico mensal: barras referência × realizado (com valores) e, embaixo, o acumulado do ano das duas. Meses sem realizado ficam esmaecidos. */
-    graficoMensal(meses, refLabel, unid, ate, inv, titulo, realLabel) {
-      const rL = realLabel || "Realizado";
+    graficoMensal(meses, refLabel, unid, ate, inv, titulo, realLabel, corReal) {
+      const rL = realLabel || "Realizado", cB = corReal || "#1b8253", cL = corReal || "#105436"; // cor do realizado (distratos: vermelho)
       if (!meses.length) return "";
       const n = meses.length, W = 1400, pl = 70, pr = 20, larg = (W - pl - pr) / n;
       const t1 = 30, h1 = 190, t2 = t1 + h1 + 72, h2 = 150, H = t2 + h2 + 30;
@@ -770,17 +770,17 @@
         const fut = m.i >= ate, op = fut ? 0.35 : 1;
         const barra = (v, x, cor, rot) => { const ya = y1(Math.max(0, v)), yb = y1(Math.min(0, v)); return `<rect x="${x.toFixed(1)}" y="${ya.toFixed(1)}" width="${bw}" height="${Math.max(1, yb - ya).toFixed(1)}" fill="${cor}" opacity="${op}" rx="2"><title>${MES[m.i]} · ${rot}: ${fx(v)}</title></rect><text x="${(x + bw / 2).toFixed(1)}" y="${(v >= 0 ? ya - 5 : yb + 13).toFixed(1)}" font-size="11" text-anchor="middle" fill="${cor === "#94a3b8" ? "#64748b" : cor}" font-weight="700" opacity="${op}" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; };
         svg += barra(m.ref, xm(k) - bw - 2, "#94a3b8", refLabel);
-        if (!fut) svg += barra(m.real, xm(k) + 2, m.real < 0 ? "#f87171" : "#1b8253", rL);
+        if (!fut) svg += barra(m.real, xm(k) + 2, m.real < 0 ? "#f87171" : cB, rL);
         svg += `<text x="${xm(k).toFixed(1)}" y="${t1 + h1 + 18}" font-size="12" text-anchor="middle" fill="#4a6355" font-weight="700">${MES[m.i]}</text>`;
         if (!fut) svg += `<text x="${xm(k).toFixed(1)}" y="${t1 + h1 + 33}" font-size="11" text-anchor="middle" font-weight="700" fill="${m.favoravel ? "#047857" : "#b91c1c"}">Δ ${this.sinal(m.varRs)}${fx(m.varRs)}</text>`;
         svg += `<text x="${xm(k).toFixed(1)}" y="${H - 8}" font-size="12" text-anchor="middle" fill="#4a6355">${MES[m.i]}</text>`;
       });
       const poli = (arr, cor, tr) => { const p = arr.map((v, k) => (v == null ? null : `${xm(k).toFixed(1)},${y2(v).toFixed(1)}`)).filter(Boolean); return p.length > 1 ? `<polyline fill="none" stroke="${cor}" stroke-width="2.5" ${tr ? 'stroke-dasharray="7 5"' : ""} points="${p.join(" ")}"/>` : ""; };
-      svg += poli(acR, "#94a3b8", true) + poli(acRe, "#105436", false);
+      svg += poli(acR, "#94a3b8", true) + poli(acRe, cL, false);
       acR.forEach((v, k) => { const r2 = acRe[k], cima = r2 == null || v >= r2; svg += `<circle cx="${xm(k).toFixed(1)}" cy="${y2(v).toFixed(1)}" r="3" fill="#94a3b8"/><text x="${xm(k).toFixed(1)}" y="${(y2(v) + (cima ? -8 : 16)).toFixed(1)}" font-size="10.5" text-anchor="middle" fill="#64748b" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; });
-      acRe.forEach((v, k) => { if (v == null) return; const cima = v > acR[k]; svg += `<circle cx="${xm(k).toFixed(1)}" cy="${y2(v).toFixed(1)}" r="3.5" fill="#105436"/><text x="${xm(k).toFixed(1)}" y="${(y2(v) + (cima ? -8 : 16)).toFixed(1)}" font-size="10.5" font-weight="700" text-anchor="middle" fill="#105436" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; });
+      acRe.forEach((v, k) => { if (v == null) return; const cima = v > acR[k]; svg += `<circle cx="${xm(k).toFixed(1)}" cy="${y2(v).toFixed(1)}" r="3.5" fill="${cL}"/><text x="${xm(k).toFixed(1)}" y="${(y2(v) + (cima ? -8 : 16)).toFixed(1)}" font-size="10.5" font-weight="700" text-anchor="middle" fill="${cL}" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; });
       svg += "</svg>";
-      return `<div class="oxr-box" style="margin:8px 0"><h5><span>📈 ${titulo || this.esc(refLabel) + " × realizado"}</span><span style="font-weight:700;text-transform:none;letter-spacing:0;display:flex;gap:12px;flex-wrap:wrap"><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#94a3b8"></span> ${this.esc(refLabel)}</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#1b8253"></span> ${this.esc(rL)}</span><span><span style="display:inline-block;width:16px;border-top:2.5px dashed #94a3b8;vertical-align:middle"></span> ${this.esc(refLabel)} acumulado</span><span><span style="display:inline-block;width:16px;border-top:2.5px solid #105436;vertical-align:middle"></span> ${this.esc(rL)} acumulado</span>${realLabel ? "" : `<span style="color:#94a3b8">meses sem realizado esmaecidos</span>`}</span></h5>${svg}</div>`;
+      return `<div class="oxr-box" style="margin:8px 0"><h5><span>📈 ${titulo || this.esc(refLabel) + " × realizado"}</span><span style="font-weight:700;text-transform:none;letter-spacing:0;display:flex;gap:12px;flex-wrap:wrap"><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#94a3b8"></span> ${this.esc(refLabel)}</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${cB}"></span> ${this.esc(rL)}</span><span><span style="display:inline-block;width:16px;border-top:2.5px dashed #94a3b8;vertical-align:middle"></span> ${this.esc(refLabel)} acumulado</span><span><span style="display:inline-block;width:16px;border-top:2.5px solid ${cL};vertical-align:middle"></span> ${this.esc(rL)} acumulado</span>${ate < 12 ? `<span style="color:#94a3b8">meses sem realizado esmaecidos</span>` : ""}</span></h5>${svg}</div>`;
     },
     notaCalculo() {
       const c = this.calc;
@@ -1005,7 +1005,7 @@
         <tbody><tr class="oob-total" style="background:#eef3f0"><td><b>Total</b></td><td class="is-right"><b>${this.un(T("oUn"))}</b></td><td class="is-right"><b>${this.un(T("rUn"))}</b></td><td class="is-right"><b>${this.rs(T("oVgv"))}</b></td><td class="is-right"><b>${this.rs(T("rVgv"))}</b></td><td class="is-right" style="font-weight:800;color:${corV(dVgv)}">${this.sinal(dVgv)}${this.rs(dVgv)}</td><td class="is-right"><b>${this.un(T("rDisUn"))}</b></td><td class="is-right"><b>${pcV(vO)}</b></td><td class="is-right"><b>${pcV(vR)}</b></td></tr>${lin}</tbody></table></div></div>`;
       const notas = t.notas ? `<div class="oxr-box" style="margin:8px 0;font-size:0.76rem;color:#4a6355;line-height:1.5"><b>Como lemos estes números</b><br>Realizado: contratos de venda do Sienge (venda na data do contrato; distrato na data do cancelamento, valorizado pelo ticket médio orçado, como no Órion). Unidades e VGV líquidos = vendas − distratos.<br>
           VSO em unidades: vendas líquidas de janeiro até o último mês do período ÷ estoque no início do ano. Estoque real = unidades disponíveis hoje no Sienge + vendas líquidas feitas desde o início do mês; estoque orçado = o real de janeiro (ano que ainda não começou: o disponível de hoje) − vendas líquidas orçadas dos meses anteriores.<br>Taxa de distrato = unidades distratadas ÷ unidades vendidas (brutas) no período.<br>Gráfico de distratos: no VGV, o distrato realizado é valorizado pelo ticket médio orçado (como no Órion), não pelo valor do contrato cancelado; por isso, para distratos, a leitura em unidades é a mais fiel.</div>` : "";
-      return barra + notas + topo + gChips + this.graficoMensal(mens, refLabel, gUn ? "un" : "", ate, false, tituloV) + this.graficoMensal(mensD, refLabel, gUn ? "un" : "", ate, true, tituloD) + ranks + tabela + `<div style="font-size:0.7rem;color:#94a3b8;margin-top:6px">${this.notaCalculo()}</div>`;
+      return barra + notas + topo + gChips + this.graficoMensal(mens, refLabel, gUn ? "un" : "", ate, false, tituloV) + this.graficoMensal(mensD, refLabel, gUn ? "un" : "", ate, true, tituloD, "Distratos realizados", "#dc2626") + ranks + tabela + `<div style="font-size:0.7rem;color:#94a3b8;margin-top:6px">${this.notaCalculo()}</div>`;
     },
     htmlVendasMes() {
       if (!this.calc) return this.precisaCalcular();
