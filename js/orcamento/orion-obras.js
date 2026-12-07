@@ -153,10 +153,14 @@ const OrionObrasApp = {
     const C = this.C(), R = window.OrionRealizado;
     const hoje = this.hoje(), [ay, am] = hoje.split("-").map(Number), hojeIso = new Date().toISOString().slice(0, 10);
     // 1. vendas, distratos e unidades
-    aviso(`Centro ${cc}: contratos de venda e unidades…`);
-    const unidades = await this.paginar("/units?enterpriseId=" + encodeURIComponent(cc) + "&additionalData=NONE");
+    // (07/12/2026) contratos e unidades não passam pela fila do bulk-data: são lidos ao mesmo tempo que as contas em aberto
+    aviso(`Centro ${cc}: contratos de venda, unidades e contas em aberto…`);
+    const pVendas = Promise.all([this.paginar("/units?enterpriseId=" + encodeURIComponent(cc) + "&additionalData=NONE")]
+      .concat([2, 3, 4].map((s) => this.paginar("/sales-contracts?enterpriseId=" + encodeURIComponent(cc) + "&situation=" + s))));
+    const pAberto = this.lerAberto(cc, ay);
+    const [[unidades, ...porSituacao], aberto] = await Promise.all([pVendas, pAberto]);
     const contratos = new Map();
-    for (const s of [2, 3, 4]) (await this.paginar("/sales-contracts?enterpriseId=" + encodeURIComponent(cc) + "&situation=" + s)).forEach((c) => { if (c && c.id != null) contratos.set(String(c.id), c); });
+    porSituacao.forEach((l) => l.forEach((c) => { if (c && c.id != null) contratos.set(String(c.id), c); }));
     const areaUn = new Map(unidades.map((u) => [String(u.id), Number(u.privateArea) || 0]));
     const vendas = [];
     contratos.forEach((c) => {
@@ -174,30 +178,7 @@ const OrionObrasApp = {
       }
     });
     const estoque = unidades.filter((u) => C.ESTOQUE.indexOf(String(u.commercialStock || "").toUpperCase()) >= 0).map((u) => ({ area: Number(u.privateArea) || 0 }));
-    // 2. a realizar: contas a receber e a pagar em aberto (vencidas desde 2016 + 15 anos à frente), em faixas de 5 anos
-    const previsto = [];
-    let primeiroTitulo = null; // ano do primeiro título (pago ou não) do centro: antes dele não há caixa a ler
-    const caminho = (tipo) => (ini, fim) => `/bulk-data/v1/${tipo}?startDate=${ini}&endDate=${fim}&selectionType=D&correctionIndexerId=0&correctionDate=2019-01-01&costCentersId=${encodeURIComponent(cc)}${tipo === "outcome" ? "&withAuthorizations=false&withBankMovements=false" : ""}`;
-    for (let a = this.ANO_SIENGE; a <= ay + 14; a += 5) {
-      const b = Math.min(a + 4, ay + 14), ini = `${a}-01-01`, fim = `${b}-12-31`;
-      aviso(`Centro ${cc}: contas a receber e a pagar em aberto de ${a} a ${b}…`);
-      for (const tipo of ["income", "outcome"]) {
-        let itens = [];
-        try { itens = await this.bulk(caminho(tipo), ini, fim); } catch (e) { if (a > ay) continue; throw e; }
-        itens.forEach((it) => {
-          const due = String(it.dueDate || it.installmentBaseDate || "").slice(0, 10);
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return;
-          if (this.fatia(it.receiptsCategories || it.paymentsCategories || it.financialCategories, cc, "")) { const an = Number(due.slice(0, 4)); if (!primeiroTitulo || an < primeiroTitulo) primeiroTitulo = an; }
-          const bal = it.balanceAmount, cor = it.correctedBalanceAmount;
-          let v = bal != null ? Math.max(Number(bal) || 0, Number(cor) || 0) : tipo === "outcome" ? Math.max(Number(it.openValue) || 0, Number(it.correctedAmount) || 0) || Number(it.originalAmount) || 0 : Number(it.originalAmount) || 0;
-          if (!(v > 0)) return;
-          const f = this.fatia(tipo === "income" ? it.receiptsCategories || it.financialCategories : it.paymentsCategories || it.financialCategories, cc, tipo === "income" ? "Receita de Venda de Lotes" : "Obras");
-          if (!f) return;
-          const gd = this.grupoDfc(f.id, f.nome);
-          previsto.push({ tipo: tipo === "income" ? "INCOME" : "OUTCOME", categoria: f.nome, plano: String(f.id || "").replace(/\D/g, ""), grupo: gd.nome, gid: gd.gid, mes: due.slice(0, 7), valor: v * f.ratio, vencido: due < hojeIso });
-        });
-      }
-    }
+    const previsto = aberto.previsto, primeiroTitulo = aberto.primeiroTitulo;
     // 3. realizado (caixa e bancos), desde 2016, na empresa do centro (centro sem empresa no cadastro: nas empresas da obra).
     // A leitura é por empresa e por ano: a mesma empresa lida para um centro serve para os outros centros e obras na sessão.
     const empresa = this.empresaDoCc(cc);
@@ -214,9 +195,11 @@ const OrionObrasApp = {
     if (empresas.length) for (let a = anoLer; a <= ay; a++) {
       aviso(`Centro ${cc}: realizado de ${a} (caixa e bancos)…`);
       const alocs = [];
-      // ano fechado: resumo gravado no banco (orion_realizado_resumo); ano atual: lido na hora
+      // ano fechado: resumo gravado no banco (orion_realizado_resumo); ano atual: meses fechados também guardados, só o mês corrente lido na hora
       for (const e of empresas) {
-        const l = a < ay && typeof R.buscarResumo === "function" ? (await R.buscarResumo(a, e, !!ctx.completo)).alocacoes : (await R.buscar(a, a === ay ? am : 12, [e])).alocacoes;
+        const l = a < ay && typeof R.buscarResumo === "function" ? (await R.buscarResumo(a, e, !!ctx.completo)).alocacoes
+          : a === ay && typeof R.buscarRapido === "function" ? (await R.buscarRapido(a, am, [e], !!ctx.completo)).alocacoes
+          : (await R.buscar(a, a === ay ? am : 12, [e])).alocacoes;
         for (let i = 0; i < l.length; i++) if (l[i].cc === String(cc)) alocs.push(l[i]);
       }
       alocs.forEach((x) => { if (x.cc !== String(cc)) return; real.push({ tipo: x.valor > 0 ? "INCOME" : "OUTCOME", categoria: x.nome || x.plano, plano: x.plano || "", grupo: grupos[x.gid] || "", gid: x.gid || null, mes: `${a}-${String(x.mes).padStart(2, "0")}`, valor: Math.abs(x.valor) }); });
@@ -226,19 +209,55 @@ const OrionObrasApp = {
       empresas, realDesde: this.ANO_SIENGE, leitura: incremental ? `rápida (relidos ${anoLer} a ${ay})` : `completa (desde ${this.ANO_SIENGE})` };
   },
 
+  /**
+   * Contas a receber e a pagar em aberto do centro (vencidas desde 2016 + 15 anos à frente), em faixas de 5 anos.
+   * 07/12/2026: as faixas e os dois tipos vão juntos para a fila do bulk-data (que deixa passar 2 por vez); antes iam um a um.
+   * Devolve { previsto, primeiroTitulo }.
+   */
+  async lerAberto(cc, ay) {
+    const hojeIso = new Date().toISOString().slice(0, 10);
+    const previsto = [];
+    let primeiroTitulo = null; // ano do primeiro título (pago ou não) do centro: antes dele não há caixa a ler
+    const caminho = (tipo) => (ini, fim) => `/bulk-data/v1/${tipo}?startDate=${ini}&endDate=${fim}&selectionType=D&correctionIndexerId=0&correctionDate=2019-01-01&costCentersId=${encodeURIComponent(cc)}${tipo === "outcome" ? "&withAuthorizations=false&withBankMovements=false" : ""}`;
+    const tarefas = [];
+    for (let a = this.ANO_SIENGE; a <= ay + 14; a += 5) {
+      const b = Math.min(a + 4, ay + 14), ini = `${a}-01-01`, fim = `${b}-12-31`;
+      for (const tipo of ["income", "outcome"]) tarefas.push(this.bulk(caminho(tipo), ini, fim).then((itens) => ({ tipo, itens }), (e) => { if (a > ay) return { tipo, itens: [] }; throw e; }));
+    }
+    (await Promise.all(tarefas)).forEach(({ tipo, itens }) => {
+      itens.forEach((it) => {
+        const due = String(it.dueDate || it.installmentBaseDate || "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return;
+        if (this.fatia(it.receiptsCategories || it.paymentsCategories || it.financialCategories, cc, "")) { const an = Number(due.slice(0, 4)); if (!primeiroTitulo || an < primeiroTitulo) primeiroTitulo = an; }
+        const bal = it.balanceAmount, cor = it.correctedBalanceAmount;
+        let v = bal != null ? Math.max(Number(bal) || 0, Number(cor) || 0) : tipo === "outcome" ? Math.max(Number(it.openValue) || 0, Number(it.correctedAmount) || 0) || Number(it.originalAmount) || 0 : Number(it.originalAmount) || 0;
+        if (!(v > 0)) return;
+        const f = this.fatia(tipo === "income" ? it.receiptsCategories || it.financialCategories : it.paymentsCategories || it.financialCategories, cc, tipo === "income" ? "Receita de Venda de Lotes" : "Obras");
+        if (!f) return;
+        const gd = this.grupoDfc(f.id, f.nome);
+        previsto.push({ tipo: tipo === "income" ? "INCOME" : "OUTCOME", categoria: f.nome, plano: String(f.id || "").replace(/\D/g, ""), grupo: gd.nome, gid: gd.gid, mes: due.slice(0, 7), valor: v * f.ratio, vencido: due < hojeIso });
+      });
+    });
+    return { previsto, primeiroTitulo };
+  },
   /** Lê de novo os centros de uma obra e guarda o resultado. */
   async atualizarGrupo(g, completo) {
     const fc = this.fc();
     const centros = [];
     const antes = this.cache[g.chave] || null;
     const empresas = [...new Set(g.membros.map((m) => this.empresaDoCc(m.cc)).filter(Boolean))];
+    // cronograma da obra (orçamento no Sienge): quase não muda; reaproveita o lido há menos de 7 dias ("Reler desde 2016" relê)
+    const cronAnt = antes && antes.cronograma;
+    const reusa = !completo && cronAnt && !cronAnt.erro && cronAnt.lidoEm && Date.now() - new Date(cronAnt.lidoEm).getTime() < 7 * 86400000;
+    const pCron = reusa ? Promise.resolve(cronAnt) : this.lerCronograma(g);
+    pCron.catch(() => {});
     for (const m of g.membros) {
       const anterior = antes && (antes.centros || []).find((c) => c.cc === m.cc);
       const e = await this.lerCentro(m.cc, (t) => { this.passo = `${g.nome}: ${t}`; this.render(); }, { empresas, anterior: anterior && anterior.entrada, completo });
       centros.push({ cc: m.cc, nome: m.nome, entrada: e });
     }
     this.passo = `${g.nome}: cronograma de desembolso da obra (orçamento no Sienge)…`; this.render();
-    const cronograma = await this.lerCronograma(g);
+    const cronograma = await pCron;
     const doc = { chave: g.chave, nome: g.nome, em: new Date().toISOString(), por: (window.OrionStore && OrionStore.usuario()) || "", centros, cronograma };
     await fc.setDoc(fc.doc(window.OrionBanco.db, "orion_acompanhamento_cache", this.chaveDoc(g.chave)), JSON.parse(JSON.stringify(doc)));
     this.cache[g.chave] = doc;
@@ -294,6 +313,8 @@ const OrionObrasApp = {
     const alvo = id ? (this.grupos || []).filter((g) => g.id === id) : (this.grupos || []);
     if (!alvo.length) return;
     this.carregando = true; this.erro = ""; this.aviso = ""; this.render();
+    // quem clicou em atualizar quer o mês corrente lido agora (não o guardado na memória há até 10 minutos)
+    if (window.OrionRealizado) window.OrionRealizado._rapido = {};
     const falhas = [];
     for (const g of alvo) { try { await this.atualizarGrupo(g, !!completo); } catch (e) { falhas.push(`${g.nome}: ${e.message || e}`); } }
     this.carregando = false; this.passo = "";
