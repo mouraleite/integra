@@ -47,7 +47,7 @@
 
   const App = {
     ano: String(new Date().getFullYear()), diretoria: "TODAS", dept: "TODOS", aba: "consolidado",
-    mesesOn: false, mesesSel: TODOS_MESES.slice(),
+    mesesOn: true, mesesSel: TODOS_MESES.slice(), periodo: "acumulado", // 07/12/2026: atalhos de período (mes / acumulado / ano / escolher)
     fo: { busca: "", ids: [], prods: [], planos: [], empIds: [], emps: [], aberto: false, open: null, q: {} },
     cabs: { orcamento: null, forecast: null }, cadDep: null, docCache: {}, fcLinhas: {}, vendasReal: {}, memo: {},
     calc: null, carregando: false, passo: "", erro: "", carregandoBase: false,
@@ -78,7 +78,22 @@
       return this.rs(c);
     },
     /** meses visíveis (0..11): todos com o filtro desligado */
-    ms() { return this.mesesOn ? this.mesesSel.slice().sort((a, b) => a - b) : TODOS_MESES.slice(); },
+    /** mês de referência do ano escolhido: ano passado = dezembro, ano atual = mês corrente, ano futuro = janeiro */
+    mesRef() { const h = new Date(), a = Number(this.ano); return a < h.getFullYear() ? 11 : a > h.getFullYear() ? 0 : h.getMonth(); },
+    ms() {
+      const p = this.periodo || "escolher";
+      if (p === "acumulado") { this.mesesOn = true; this.mesesSel = TODOS_MESES.slice(0, this.mesRef() + 1); }
+      else if (p === "mes") { this.mesesOn = true; this.mesesSel = [this.mesRef()]; }
+      else if (p === "ano") this.mesesOn = false;
+      return this.mesesOn ? this.mesesSel.slice().sort((a, b) => a - b) : TODOS_MESES.slice();
+    },
+    /** "Jan–Nov/2026", "Dez/2026" ou "Jan, Mar, Abr/2026" */
+    rotPeriodo(ms) {
+      if (!ms.length) return "—";
+      const cont = ms.every((m, k) => k === 0 || m === ms[k - 1] + 1);
+      return (ms.length === 1 ? MES[ms[0]] : cont ? `${MES[ms[0]]}–${MES[ms[ms.length - 1]]}` : ms.map((i) => MES[i]).join(", ")) + "/" + this.esc(this.ano);
+    },
+    setPeriodo(p) { this.periodo = p; if (p === "escolher") this.mesesOn = true; this.ms(); this.render(); },
 
     init() {
       this.estilos();
@@ -265,6 +280,12 @@
 
     /** Realizado de vendas: contratos de venda do Sienge por empreendimento (vendas na data do contrato, distratos na data do cancelamento). */
     async lerVendasReal(ccs) {
+      // 07/12/2026: as vendas lidas do Sienge ficam guardadas por 30 minutos (nesta aba do navegador): recalcular não relê tudo
+      const chaveC = "oxr_vendas_" + this.ano, TTL = 30 * 60000;
+      let guard = null;
+      try { guard = JSON.parse(sessionStorage.getItem(chaveC) || "null"); } catch (e) { guard = null; }
+      if (guard && guard.dados && Date.now() - guard.em < TTL) (ccs || []).forEach((cc) => { if (!this.vendasReal[cc] && guard.dados[cc] && !guard.dados[cc].erro) this.vendasReal[cc] = guard.dados[cc]; });
+      if (guard && guard.em) this.vendasLidasEm = guard.em;
       const falta = (ccs || []).filter((cc) => cc && !this.vendasReal[cc]);
       if (!falta.length || typeof window.siengeFetchWithRetry !== "function") return;
       const ano = Number(this.ano);
@@ -320,6 +341,11 @@
       this.passo = `Lendo as vendas do Sienge (0 de ${falta.length} empreendimentos)…`; this.render();
       const fila = falta.slice();
       await Promise.all([0, 1, 2, 3].map(async () => { while (fila.length) await um(fila.shift()); }));
+      try {
+        const g2 = guard && guard.dados && Date.now() - guard.em < TTL ? guard : { em: Date.now(), dados: {} };
+        Object.keys(this.vendasReal).forEach((cc) => { if (!this.vendasReal[cc].erro) g2.dados[cc] = this.vendasReal[cc]; });
+        sessionStorage.setItem(chaveC, JSON.stringify(g2)); this.vendasLidasEm = g2.em;
+      } catch (e) { /* sem espaço na sessão: só não guarda */ }
       this.memo = {};
     },
 
@@ -403,8 +429,8 @@
     setAno(v) { this.ano = String(v); this.limparEscopo(); },
     setDiretoria(v) { this.diretoria = v; this.dept = "TODOS"; this.limparEscopo(); },
     setDept(v) { this.dept = v; this.limparEscopo(); },
-    alternarMeses() { this.mesesOn = !this.mesesOn; this.render(); },
-    alternarMes(i) { if (!this.mesesOn) return; const k = this.mesesSel.indexOf(i); if (k >= 0) this.mesesSel.splice(k, 1); else this.mesesSel.push(i); this.render(); },
+    alternarMeses() { this.periodo = "escolher"; this.mesesOn = !this.mesesOn; this.render(); },
+    alternarMes(i) { if (!this.mesesOn || this.periodo !== "escolher") return; const k = this.mesesSel.indexOf(i); if (k >= 0) this.mesesSel.splice(k, 1); else this.mesesSel.push(i); this.render(); },
     setAba(a) { this.aba = a; this.render(); },
     setT(aba, campo, v) {
       const t = this.tabs[aba];
@@ -616,28 +642,135 @@
       const barra = this.barraModo("consolidado", this.seg([["executiva", "▦ Executiva"], ["analitica", "☰ Analítica"]], t.visao, `${N}.setT('consolidado','visao','$')`));
       if (t.visao === "analitica") return barra + this.htmlConsolidadoAnalitica(B, refLabel);
       const tipoSem = t.bloco === "despesas" ? "DESPESAS" : t.bloco === "receitas" ? "RECEITAS" : t.bloco === "vendas" ? "VENDAS" : "RESULTADO";
-      const kpi = `<div class="oxr-kpi"><div><div class="oxr-lbl">${refLabel}</div><div class="v">${fmtI(at.globalRef)}</div><div class="s">${rotBloco[t.bloco]}</div></div>
-          <div style="background:${tom.panel};text-align:center;min-width:170px"><div class="oxr-lbl">Variação</div><div class="v" style="color:${tom.value}">${this.sinal(at.globalVarRs)}${fmtI(at.globalVarRs)}</div><div class="s" style="color:${tom.muted};font-weight:700">${this.pc(at.globalVarPerc)}</div></div>
-          <div style="text-align:right"><div class="oxr-lbl">Realizado</div><div class="v">${fmtI(at.globalReal)}</div>${this.mesesOn ? `<div class="s">Período: ${B.ms.map((i) => MES[i]).join(", ")}</div>` : ""}</div>
-          <div class="oxr-kpi-pe"><div>${this.chips([["resultado", "Resultado"], ["receitas", "Receitas"], ["despesas", "Despesas"], ["vendas", "Vendas"]], t.bloco, `${N}.setT('consolidado','bloco','$')`)}</div>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${t.bloco === "vendas" ? `<span style="border-right:1px solid #dfe9e3;padding-right:6px">${this.chips([["liquido", "Líquido"], ["vendas", "Vendas"], ["distratos", "Distratos"]], t.vCat, `${N}.setT('consolidado','vCat','$')`)}</span>${this.chips([["vgv", "VGV"], ["unidades", "Nº lotes"]], t.vMet, `${N}.setT('consolidado','vMet','$')`)}` : ""}
-              <span class="oxr-badge" style="${tom.badge};text-transform:uppercase;font-size:0.66rem;border-radius:999px;padding:2px 9px">${this.farolDot(at.globalReal, at.globalRef, tipoSem)} ${at.veredito === "favoravel" ? "Favorável" : at.veredito === "desfavoravel" ? "Requer atenção" : "Neutro"}</span></div></div></div>`;
-      const comp = t.bloco === "resultado"
-        ? [["Receitas", B.comp.impactRec, B.comp.pctRec, "#10b981"], ["Despesas", -B.comp.impactDesp, B.comp.pctDesp, "#ef4444"]].map(([l, v, p, c]) => `<div style="margin-bottom:6px"><div style="display:flex;justify-content:space-between;font-size:0.74rem"><span style="color:#4a6355">${l} · ${Math.round(p * 100)}%</span><b style="color:${v === 0 ? "#4a6355" : v > 0 ? "#047857" : "#b91c1c"}">${this.sinal(v)}${this.rs(v)}</b></div><div class="oxr-bar"><div style="width:${Math.min(100, p * 100)}%;background:${c}"></div></div></div>`).join("")
-        : `<div style="font-size:0.78rem;color:#4a6355;line-height:1.6">${refLabel}: <b>${fmtI(at.globalRef)}</b><br>Realizado: <b>${fmtI(at.globalReal)}</b><br>${at.counts.comDesvio} linha(s) com desvio · ${at.counts.favoravel} favoráveis · ${at.counts.desfavoravel} desfavoráveis</div>`;
-      const drivers = at.allItems.slice(0, 5).map((it) => this.driver(it.sublabel ? `${it.label} · ${it.sublabel}` : it.label, it.varRs, it.shareAbs, it.favoravel, fmtI, t.bloco === "despesas" ? `${N}.irAnalitico('analitico1')` : `${N}.tabs.consolidado.visao='analitica';${N}.tabs.consolidado.busca='${this.esc(String(it.label).replace(/['\\]/g, "").slice(0, 24))}';${N}.render()`)).join("") || `<div style="font-size:0.78rem;color:#6b8474">Nenhum desvio neste filtro.</div>`;
-      const cards = [["Resultado", B.resultado, "resultado"], ["Receitas", B.receitas, "receitas"], ["Despesas", B.despesas, "despesas"], ["VGV líq.", B.vendasB, "vendas"]].map(([l, b, k]) => `<button type="button" class="oxr-box" style="text-align:left;cursor:pointer;font-family:var(--font-family);${t.bloco === k ? "border-color:var(--color-primary);background:#f0f8f3" : ""}" onclick="${N}.setT('consolidado','bloco','${k}')"><div class="oxr-lbl">${l}</div><div style="font-size:0.95rem;font-weight:800;color:${b.favoravel ? "#047857" : "#b91c1c"};font-variant-numeric:tabular-nums">${this.sinal(b.globalVarRs)}${k === "vendas" && t.vMet === "unidades" ? this.un(b.globalVarRs) : this.rs(b.globalVarRs)}</div><div style="font-size:0.66rem;color:#94a3b8">${this.pc(b.globalVarPerc)} vs ${refLabel.toLowerCase()}</div></button>`).join("");
-      return barra + kpi + `<div class="oxr-g2"><div class="oxr-box"><h5>Leitura executiva</h5><div style="font-size:0.8rem;color:#334155;line-height:1.5">${this.esc(at.narrative)}</div></div><div class="oxr-box"><h5>${t.bloco === "resultado" ? "Composição do desvio (resultado)" : "Referência × realizado"}</h5>${comp}</div></div>`
-        + this.strip(at.desvioPorMes, fmtI, refLabel, "Realizado", `${N}.setT('consolidado','visao','analitica')`, t.bloco === "vendas" && t.vMet === "unidades" ? "un" : "")
-        + `<div class="oxr-g3"><div class="oxr-box"><h5>🎯 Pontos de atenção</h5>${this.alertas(at.alertas)}</div><div class="oxr-box" style="grid-column:span 2"><h5><span>📈 Top drivers</span><button type="button" class="oxr-link" onclick="${t.bloco === "despesas" ? `${N}.irAnalitico('analitico1')` : `${N}.setT('consolidado','visao','analitica')`}">Ver analítica →</button></h5>${drivers}${t.bloco === "despesas" ? `<div style="border-top:1px solid #eef3f0;margin-top:6px;padding-top:6px">${this.linksDespesas()}</div>` : ""}</div></div>`
-        + `<div class="oxr-g4">${cards}</div>`
+      // 07/12/2026: visão executiva para diretores e gerentes — cartões grandes, leitura em frases, cascata do desvio e gráfico mensal com o acumulado
+      const unid = t.bloco === "vendas" && t.vMet === "unidades" ? "un" : "";
+      const ate = this.calc && this.calc.ate ? this.calc.ate : 12;
+      const periodo = this.rotPeriodo(B.ms);
+      // referência do ano inteiro (para o % de execução), independente do filtro de meses
+      const todos = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], ref = B.ref;
+      const refAno = t.bloco === "resultado" ? soma(B.recRef, todos) - soma(B.despRef, todos) : t.bloco === "receitas" ? soma(B.recRef, todos) : t.bloco === "despesas" ? soma(B.despRef, todos)
+        : B.vendas.reduce((s2, it) => s2 + this.vCat(it, t.vCat, ref, todos, t.vMet), 0);
+      const exec = refAno > 0 && at.globalReal >= 0 ? at.globalReal / refAno : null;
+      const card = (lbl, v, sub, estilo, extra) => `<div class="oxr-box" style="padding:12px 14px;${estilo || ""}"><div class="oxr-lbl">${lbl}</div><div style="font-size:1.45rem;font-weight:800;color:#0f2a1c;font-variant-numeric:tabular-nums;margin-top:2px">${v}</div><div style="font-size:0.72rem;color:#6b8474;margin-top:2px">${sub}</div>${extra || ""}</div>`;
+      const topo = `<div class="oxr-g4" style="margin-top:0">
+          ${card(`${refLabel} · ${rotBloco[t.bloco]}`, fmtI(at.globalRef), periodo)}
+          ${card(`Realizado · ${rotBloco[t.bloco]}`, fmtI(at.globalReal), periodo)}
+          ${card("Variação", `<span style="color:${tom.value}">${this.sinal(at.globalVarRs)}${fmtI(at.globalVarRs)}</span>`, `<b style="color:${tom.muted}">${this.sinal(at.globalVarPerc)}${this.pc(at.globalVarPerc)}</b> · ${at.veredito === "favoravel" ? "favorável" : at.veredito === "desfavoravel" ? "requer atenção" : "neutro"}`, `background:${tom.panel}`)}
+          ${card("Execução do ano", exec == null ? "—" : this.pc(exec, 0), exec == null ? `sem ${refLabel.toLowerCase()} positivo no ano` : `do ${refLabel.toLowerCase()} do ano (${fmtI(refAno)})`, "", exec == null ? "" : `<div class="oxr-bar" style="margin-top:6px;height:6px"><div style="width:${Math.min(100, exec * 100)}%;background:${exec > 1 ? "#f59e0b" : "#1b8253"}"></div></div>`)}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="oxr-lbl" style="margin-right:2px">Ver</span>${this.chips([["resultado", "Resultado"], ["receitas", "Receitas"], ["despesas", "Despesas"], ["vendas", "Vendas"]], t.bloco, `${N}.setT('consolidado','bloco','$')`)}
+            ${t.bloco === "vendas" ? `<span style="border-left:1px solid #dfe9e3;padding-left:6px">${this.chips([["liquido", "Líquido"], ["vendas", "Vendas"], ["distratos", "Distratos"]], t.vCat, `${N}.setT('consolidado','vCat','$')`)}</span><span style="border-left:1px solid #dfe9e3;padding-left:6px">${this.chips([["vgv", "VGV"], ["unidades", "Nº lotes"]], t.vMet, `${N}.setT('consolidado','vMet','$')`)}</span>` : ""}</div>
+          <span class="oxr-badge" style="${tom.badge};text-transform:uppercase;font-size:0.66rem;border-radius:999px;padding:3px 10px">${this.farolDot(at.globalReal, at.globalRef, tipoSem)} ${at.veredito === "favoravel" ? "Favorável" : at.veredito === "desfavoravel" ? "Requer atenção" : "Neutro"}</span></div>`;
+      // os quatro blocos lado a lado (clique troca o bloco)
+      const cards = [["Resultado", B.resultado, "resultado"], ["Receitas", B.receitas, "receitas"], ["Despesas", B.despesas, "despesas"], ["VGV líq.", B.vendasB, "vendas"]].map(([l, b, k]) => {
+        const f2 = (v) => (k === "vendas" && t.vMet === "unidades" ? this.un(v) : this.rs(v));
+        return `<button type="button" class="oxr-box" style="text-align:left;cursor:pointer;font-family:var(--font-family);${t.bloco === k ? "border-color:var(--color-primary);background:#f0f8f3;box-shadow:0 0 0 1px var(--color-primary) inset" : ""}" onclick="${N}.setT('consolidado','bloco','${k}')"><div class="oxr-lbl">${l}</div>
+          <div style="font-size:0.72rem;color:#6b8474;margin-top:2px">${refLabel}: <b style="color:#334155">${f2(b.globalRef)}</b> · Real.: <b style="color:#334155">${f2(b.globalReal)}</b></div>
+          <div style="font-size:1rem;font-weight:800;color:${b.globalVarRs === 0 ? "#4a6355" : b.favoravel ? "#047857" : "#b91c1c"};font-variant-numeric:tabular-nums;margin-top:2px">${this.sinal(b.globalVarRs)}${f2(b.globalVarRs)} <span style="font-size:0.72rem;font-weight:700">(${this.sinal(b.globalVarPerc)}${this.pc(b.globalVarPerc)})</span></div></button>`;
+      }).join("");
+      const leitura = this.leituraExecutiva(B, t, at, refLabel, fmtI, periodo, ate);
+      const cascata = this.cascata(B, t, at, refLabel, fmtI);
+      // E: os 5 desvios que mais ajudaram e os 5 que mais pesaram contra
+      const abrir = (it) => (t.bloco === "despesas" ? `${N}.irAnalitico('analitico1')` : `${N}.tabs.consolidado.visao='analitica';${N}.tabs.consolidado.busca='${this.esc(String(it.label).replace(/['\\]/g, "").slice(0, 24))}';${N}.render()`);
+      const lista5 = (fav) => { const l = at.allItems.filter((it) => it.favoravel === fav && it.varRs !== 0).slice(0, 5), tot = l.reduce((s2, it) => s2 + it.absVarRs, 0) || 1;
+        return l.map((it) => this.driver(it.sublabel ? `${it.label} · ${it.sublabel}` : it.label, it.varRs, it.absVarRs / tot, it.favoravel, fmtI, abrir(it))).join("") || `<div style="font-size:0.78rem;color:#6b8474">Nenhum desvio ${fav ? "favorável" : "desfavorável"} neste filtro.</div>`; };
+      const verAn = `<button type="button" class="oxr-link" onclick="${t.bloco === "despesas" ? `${N}.irAnalitico('analitico1')` : `${N}.setT('consolidado','visao','analitica')`}">Ver analítica →</button>`;
+      return barra + topo + `<div class="oxr-g4">${cards}</div>`
+        + `<div class="oxr-g2"><div class="oxr-box"><h5>Leitura executiva</h5>${leitura}</div><div class="oxr-box"><h5>Do ${refLabel.toLowerCase()} ao realizado · ${rotBloco[t.bloco].toLowerCase()}</h5>${cascata}</div></div>`
+        + this.graficoMensal(at.desvioPorMes, refLabel, unid, ate, inv)
+        + `<div class="oxr-g3"><div class="oxr-box"><h5>🟢 Top 5 que mais ajudaram</h5>${lista5(true)}</div><div class="oxr-box"><h5><span>🔴 Top 5 que mais pesaram contra</span>${verAn}</h5>${lista5(false)}</div><div class="oxr-box"><h5>🎯 Pontos de atenção</h5>${this.alertas(at.alertas)}${t.bloco === "despesas" ? `<div style="border-top:1px solid #eef3f0;margin-top:6px;padding-top:6px">${this.linksDespesas()}</div>` : ""}</div></div>`
         + `<div style="font-size:0.7rem;color:#94a3b8;margin-top:6px">${this.notaCalculo()}</div>`;
+    },
+    /** Leitura executiva em frases curtas, montada com os números da tela (sem IA). */
+    leituraExecutiva(B, t, at, refLabel, fmtI, periodo, ate) {
+      const r = refLabel.toLowerCase(), fR = (v) => this.rs(Math.abs(v));
+      const lado = (v, inv) => (Math.abs(v) < 50 ? "em linha com o " + r : inv ? (v > 0 ? `estouro de <b>${fR(v)}</b>` : `economia de <b>${fR(v)}</b>`) : `<b>${fR(v)}</b> ${v > 0 ? "acima" : "abaixo"} do ${r}`);
+      const pct = (p) => ` (${this.sinal(p)}${this.pc(p)})`;
+      const fr = [];
+      const b = at, nome = { resultado: "Resultado", receitas: "Receitas", despesas: "Despesas", vendas: b === B.vendasB ? (t.vCat === "liquido" ? "VGV líquido" : t.vCat === "distratos" ? "Distratos" : "Vendas") : "Vendas" }[t.bloco];
+      fr.push(`<b>${nome}</b> em ${periodo}: realizado <b>${fmtI(b.globalReal)}</b> contra ${fmtI(b.globalRef)} de ${r} — ${t.bloco === "vendas" ? `${fmtI(Math.abs(b.globalVarRs))} ${b.globalVarRs >= 0 ? "acima" : "abaixo"} do ${r}` : lado(b.globalVarRs, t.bloco === "despesas")}${pct(b.globalVarPerc)}.`);
+      if (t.bloco === "resultado") {
+        fr.push(`Receitas: ${this.rs(B.receitas.globalReal)} realizadas, ${lado(B.receitas.globalVarRs, false)}${pct(B.receitas.globalVarPerc)}.`);
+        fr.push(`Despesas: ${this.rs(B.despesas.globalReal)} realizadas, ${lado(B.despesas.globalVarRs, true)}${pct(B.despesas.globalVarPerc)}.`);
+      }
+      const nomeIt = (it) => { const x = it.sublabel ? `${it.label} · ${it.sublabel}` : it.label; return this.esc(x.length > 60 ? x.slice(0, 58) + "…" : x); };
+      const lista = (arr) => arr.map((it) => `${nomeIt(it)} (<b style="color:${it.favoravel ? "#047857" : "#b91c1c"}">${this.sinal(it.varRs)}${fmtI(it.varRs)}</b>)`).join("; ");
+      const bons = b.allItems.filter((it) => it.favoravel && it.varRs !== 0).slice(0, 2), ruins = b.allItems.filter((it) => !it.favoravel && it.varRs !== 0).slice(0, 2);
+      if (bons.length) fr.push(`O que mais ajudou: ${lista(bons)}.`);
+      if (ruins.length) fr.push(`O que mais pesou contra: ${lista(ruins)}.`);
+      const mesesRuins = b.desvioPorMes.filter((m) => m.i < ate && !m.favoravel && Math.abs(m.varRs) >= 50).map((m) => MES[m.i]);
+      if (mesesRuins.length) fr.push(`Meses ${t.bloco === "despesas" ? "com gasto acima" : "abaixo"} do ${r}: ${mesesRuins.join(", ")}.`);
+      else fr.push(`Nenhum mês ${t.bloco === "despesas" ? "com gasto acima" : "abaixo"} do ${r} até ${MES[Math.max(0, ate - 1)]}.`);
+      return `<ul style="margin:0;padding-left:18px;font-size:0.82rem;color:#334155;line-height:1.55">${fr.map((x) => `<li style="margin-bottom:4px">${x}</li>`).join("")}</ul>`;
+    },
+    /** Cascata horizontal: referência → principais efeitos → realizado (verde ajudou, vermelho piorou). */
+    cascata(B, t, at, refLabel, fmtI) {
+      let passos;
+      if (t.bloco === "resultado") passos = [["Receitas", B.comp.impactRec, B.comp.impactRec >= 0], ["Despesas", -B.comp.impactDesp, B.comp.impactDesp <= 0]];
+      else {
+        const top = at.allItems.slice(0, 4), somaTop = top.reduce((s2, it) => s2 + it.varRs, 0), outros = at.globalVarRs - somaTop;
+        passos = top.map((it) => [it.sublabel ? `${it.label} · ${it.sublabel}` : it.label, it.varRs, it.favoravel]);
+        if (Math.abs(outros) >= 50) passos.push(["Demais itens", outros, t.bloco === "despesas" ? outros <= 0 : outros >= 0]);
+      }
+      const linhas = [[refLabel, at.globalRef, null, "ref"]];
+      let acc = at.globalRef;
+      passos.forEach(([l, v, fav]) => { linhas.push([l, v, fav, "passo", acc]); acc += v; });
+      linhas.push(["Realizado", at.globalReal, null, "real"]);
+      const pts = [0, at.globalRef, at.globalReal]; let a2 = at.globalRef; passos.forEach(([, v]) => { a2 += v; pts.push(a2); });
+      const mn = Math.min(...pts), mx = Math.max(...pts), amp = mx - mn || 1, X = (v) => ((v - mn) / amp) * 100;
+      const html = linhas.map(([l, v, fav, tipo, ini]) => {
+        const a = tipo === "passo" ? ini : 0, bfim = tipo === "passo" ? ini + v : v;
+        const esq = Math.min(X(a), X(bfim)), larg = Math.max(0.6, Math.abs(X(bfim) - X(a)));
+        const cor = tipo === "ref" ? "#94a3b8" : tipo === "real" ? "#105436" : fav ? "#10b981" : "#ef4444";
+        const txt = tipo === "passo" ? `${this.sinal(v)}${fmtI(v)}` : fmtI(v);
+        const nome = String(l).length > 42 ? String(l).slice(0, 40) + "…" : String(l);
+        return `<div style="display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr) auto;gap:8px;align-items:center;margin:3px 0;font-size:0.74rem">
+          <span title="${this.esc(l)}" style="color:#334155;${tipo !== "passo" ? "font-weight:800" : ""};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${this.esc(nome)}</span>
+          <div style="position:relative;height:16px;background:#f7faf8;border-radius:3px"><div style="position:absolute;left:${esq.toFixed(2)}%;width:${larg.toFixed(2)}%;top:2px;bottom:2px;background:${cor};border-radius:3px"></div>${mn < 0 ? `<div style="position:absolute;left:${X(0).toFixed(2)}%;top:0;bottom:0;border-left:1px dashed #94a3b8"></div>` : ""}</div>
+          <b style="color:${tipo === "passo" ? cor : "#0f2a1c"};font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;min-width:110px">${txt}</b></div>`;
+      }).join("");
+      return html + `<div style="font-size:0.66rem;color:#94a3b8;margin-top:4px">Verde: ajudou o ${t.bloco === "despesas" ? "gasto (economia)" : "resultado"} · vermelho: piorou. ${t.bloco === "resultado" ? "" : "Os 4 maiores desvios e o restante somado."}</div>`;
+    },
+    /** Gráfico mensal: barras referência × realizado (com valores) e, embaixo, o acumulado do ano das duas. Meses sem realizado ficam esmaecidos. */
+    graficoMensal(meses, refLabel, unid, ate, inv) {
+      if (!meses.length) return "";
+      const n = meses.length, W = 1400, pl = 70, pr = 20, larg = (W - pl - pr) / n;
+      const t1 = 30, h1 = 190, t2 = t1 + h1 + 50, h2 = 150, H = t2 + h2 + 30;
+      const fx = (v) => this.curto(v, unid);
+      const vals = meses.flatMap((m) => [m.ref, m.real]); const mx1 = Math.max(0, ...vals), mn1 = Math.min(0, ...vals), a1 = mx1 - mn1 || 1;
+      const y1 = (v) => t1 + ((mx1 - v) / a1) * h1;
+      let ar = 0, aR = 0; const acR = [], acRe = [];
+      meses.forEach((m) => { ar += m.ref; aR += m.real; acR.push(ar); acRe.push(m.i < ate ? aR : null); });
+      const v2 = acR.concat(acRe.filter((v) => v != null)); const mx2 = Math.max(0, ...v2), mn2 = Math.min(0, ...v2), a2 = mx2 - mn2 || 1;
+      const y2 = (v) => t2 + ((mx2 - v) / a2) * h2;
+      const xm = (k) => pl + larg * (k + 0.5), bw = Math.min(26, larg * 0.3);
+      let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Referência e realizado por mês">`;
+      svg += `<text x="${pl}" y="${t1 - 12}" font-size="13" font-weight="700" fill="#105436">Por mês</text><text x="${pl}" y="${t2 - 12}" font-size="13" font-weight="700" fill="#105436">Acumulado no ano</text>`;
+      const grade = (mn, mx, y) => [mn, (mn + mx) / 2, mx].map((v) => `<line x1="${pl}" x2="${W - pr}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="#eef3f0"/><text x="${pl - 6}" y="${(y(v) + 4).toFixed(1)}" font-size="11" text-anchor="end" fill="#94a3b8">${fx(v)}</text>`).join("");
+      svg += grade(mn1, mx1, y1) + grade(mn2, mx2, y2);
+      if (mn1 < 0) svg += `<line x1="${pl}" x2="${W - pr}" y1="${y1(0).toFixed(1)}" y2="${y1(0).toFixed(1)}" stroke="#94a3b8"/>`;
+      if (mn2 < 0) svg += `<line x1="${pl}" x2="${W - pr}" y1="${y2(0).toFixed(1)}" y2="${y2(0).toFixed(1)}" stroke="#94a3b8"/>`;
+      meses.forEach((m, k) => {
+        const fut = m.i >= ate, op = fut ? 0.35 : 1;
+        const barra = (v, x, cor, rot) => { const ya = y1(Math.max(0, v)), yb = y1(Math.min(0, v)); return `<rect x="${x.toFixed(1)}" y="${ya.toFixed(1)}" width="${bw}" height="${Math.max(1, yb - ya).toFixed(1)}" fill="${cor}" opacity="${op}" rx="2"><title>${MES[m.i]} · ${rot}: ${fx(v)}</title></rect><text x="${(x + bw / 2).toFixed(1)}" y="${(v >= 0 ? ya - 5 : yb + 13).toFixed(1)}" font-size="11" text-anchor="middle" fill="${cor === "#94a3b8" ? "#64748b" : cor}" font-weight="700" opacity="${op}" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; };
+        svg += barra(m.ref, xm(k) - bw - 2, "#94a3b8", refLabel);
+        if (!fut) svg += barra(m.real, xm(k) + 2, m.real < 0 ? "#f87171" : "#1b8253", "Realizado");
+        svg += `<text x="${xm(k).toFixed(1)}" y="${t1 + h1 + 18}" font-size="12" text-anchor="middle" fill="#4a6355" font-weight="700">${MES[m.i]}</text>`;
+        if (!fut) svg += `<text x="${xm(k).toFixed(1)}" y="${t1 + h1 + 33}" font-size="11" text-anchor="middle" font-weight="700" fill="${m.favoravel ? "#047857" : "#b91c1c"}">Δ ${this.sinal(m.varRs)}${fx(m.varRs)}</text>`;
+        svg += `<text x="${xm(k).toFixed(1)}" y="${H - 8}" font-size="12" text-anchor="middle" fill="#4a6355">${MES[m.i]}</text>`;
+      });
+      const poli = (arr, cor, tr) => { const p = arr.map((v, k) => (v == null ? null : `${xm(k).toFixed(1)},${y2(v).toFixed(1)}`)).filter(Boolean); return p.length > 1 ? `<polyline fill="none" stroke="${cor}" stroke-width="2.5" ${tr ? 'stroke-dasharray="7 5"' : ""} points="${p.join(" ")}"/>` : ""; };
+      svg += poli(acR, "#94a3b8", true) + poli(acRe, "#105436", false);
+      acR.forEach((v, k) => { const r2 = acRe[k], cima = r2 == null || v >= r2; svg += `<circle cx="${xm(k).toFixed(1)}" cy="${y2(v).toFixed(1)}" r="3" fill="#94a3b8"/><text x="${xm(k).toFixed(1)}" y="${(y2(v) + (cima ? -8 : 16)).toFixed(1)}" font-size="10.5" text-anchor="middle" fill="#64748b" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; });
+      acRe.forEach((v, k) => { if (v == null) return; const cima = v > acR[k]; svg += `<circle cx="${xm(k).toFixed(1)}" cy="${y2(v).toFixed(1)}" r="3.5" fill="#105436"/><text x="${xm(k).toFixed(1)}" y="${(y2(v) + (cima ? -8 : 16)).toFixed(1)}" font-size="10.5" font-weight="700" text-anchor="middle" fill="#105436" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; });
+      svg += "</svg>";
+      return `<div class="oxr-box" style="margin:8px 0"><h5><span>📈 ${this.esc(refLabel)} × realizado</span><span style="font-weight:700;text-transform:none;letter-spacing:0;display:flex;gap:12px;flex-wrap:wrap"><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#94a3b8"></span> ${this.esc(refLabel)}</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#1b8253"></span> Realizado</span><span><span style="display:inline-block;width:16px;border-top:2.5px dashed #94a3b8;vertical-align:middle"></span> ${this.esc(refLabel)} acumulado</span><span><span style="display:inline-block;width:16px;border-top:2.5px solid #105436;vertical-align:middle"></span> Realizado acumulado</span><span style="color:#94a3b8">meses sem realizado esmaecidos</span></span></h5>${svg}</div>`;
     },
     notaCalculo() {
       const c = this.calc;
       if (!c) return "";
       const semVendas = Object.values(this.vendasReal).filter((x) => x.erro).length;
-      return `Realizado de despesas e receitas pela regra do Integra (caixa e bancos, até ${MES[Math.max(0, c.ate - 1)]}/${this.esc(this.ano)}; empresas ${this.esc(c.empresas.join(", "))}; ${c.movimentos} movimentos), só dos centros de custo e planos que estão no orçamento ou no forecast. Realizado de vendas pelos contratos de venda do Sienge${semVendas ? ` (${semVendas} empreendimento(s) sem resposta do Sienge)` : ""}.`;
+      return `Realizado de despesas e receitas pela regra do Integra (caixa e bancos, até ${MES[Math.max(0, c.ate - 1)]}/${this.esc(this.ano)}; empresas ${this.esc(c.empresas.join(", "))}; ${c.movimentos} movimentos), só dos centros de custo e planos que estão no orçamento ou no forecast. Realizado de vendas pelos contratos de venda do Sienge${this.vendasLidasEm ? `, lidos às ${new Date(this.vendasLidasEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} (guardados por 30 minutos)` : ""}${semVendas ? ` (${semVendas} empreendimento(s) sem resposta do Sienge)` : ""}.`;
     },
     htmlConsolidadoAnalitica(B, refLabel) {
       const t = this.tabs.consolidado, ms = B.ms, ref = B.ref, cols = ms.concat(["T"]);
@@ -1249,8 +1382,12 @@
       const depts = new Map();
       (this.cabs.orcamento || []).concat(this.cabs.forecast || []).filter((c) => String(c.ano) === String(this.ano) && c.departamento && (this.diretoria === "TODAS" || this.dirDe(c.departamento.id) === this.diretoria)).forEach((c) => depts.set(String(c.departamento.id), c.departamento.nome));
       const F = window.OrionFiltros;
-      const meses = `<div class="ofg-f ofg-full"><div class="ofg-chips"><button type="button" class="oxr-sw ${this.mesesOn ? "on" : ""}" title="Ativar filtro de meses" onclick="${N}.alternarMeses()"></button><span class="ofg-nota" style="margin:0 6px 0 2px">${this.mesesOn ? "filtro ligado" : "todos os meses"}${this.aba === "comparativo" ? " · recalcula KPIs" : ""}</span>
-            ${MES.map((m, i) => `<button type="button" class="oxr-mes ${this.mesesOn && this.mesesSel.indexOf(i) >= 0 ? "on" : ""}" ${this.mesesOn ? "" : "disabled"} onclick="${N}.alternarMes(${i})">${m}</button>`).join("")}</div></div>`;
+      this.ms();
+      const pAtual = this.periodo || "escolher", livre = pAtual === "escolher";
+      const atalhos = [["mes", `Mês atual (${MES[this.mesRef()]})`], ["acumulado", `Acumulado do ano (Jan–${MES[this.mesRef()]})`], ["ano", "Ano todo"], ["escolher", "Escolher meses"]]
+        .map(([k, l]) => `<button type="button" class="oxr-chip ${pAtual === k ? "on" : ""}" onclick="${N}.setPeriodo('${k}')">${l}</button>`).join("");
+      const meses = `<div class="ofg-f ofg-full"><div class="ofg-chips">${atalhos}<span style="width:1px;height:22px;background:#dfe9e3;margin:0 6px"></span>
+            ${MES.map((m, i) => `<button type="button" class="oxr-mes ${this.mesesOn && this.mesesSel.indexOf(i) >= 0 ? "on" : ""}" ${livre ? "" : "disabled"} onclick="${N}.alternarMes(${i})">${m}</button>`).join("")}${this.aba === "comparativo" ? `<span class="ofg-nota" style="margin-left:6px">recalcula KPIs</span>` : ""}</div></div>`;
       const topo = `<h2 class="oxr-tit">Orçado × Realizado</h2>
         ${F.grade([
           { titulo: "O que analisar", campos: [
@@ -1258,9 +1395,11 @@
             F.campo("Departamento", `<select class="idx-select" onchange="${N}.setDept(this.value)"><option value="TODOS">Todos</option>${[...depts.entries()].sort((a, b) => a[1].localeCompare(b[1], "pt-BR")).map(([id, n]) => `<option value="${this.esc(id)}" ${id === String(this.dept) ? "selected" : ""}>${this.esc(n)}</option>`).join("")}</select>`),
             F.campo("Ano", `<select class="idx-select" onchange="${N}.setAno(this.value)">${anos.map((a) => `<option ${String(a) === String(this.ano) ? "selected" : ""}>${a}</option>`).join("")}</select>`),
             `<div class="ofg-acao"><button type="button" class="btn btn-primary" ${this.carregando || !this.cabs.orcamento ? "disabled" : ""} onclick="${N}.calcular()">${this.carregando ? "Calculando..." : "Calcular"}</button></div>`] },
-          { titulo: "📅 Meses", campos: [meses] }
+          { titulo: "📅 Período", campos: [meses] }
         ], "")}${this.htmlFiltros()}`;
-      const abas = [["consolidado", "Consolidado", "bar-chart-2"], ["despesas", "Despesas", "trending-down"], ["receitas", "Receitas", "trending-up"], ["vendas", "Vendas", "dollar-sign"], ["comparativo", "Comparativo de Versões", "git-compare"], ["visualizacao", "Visualização", "eye"]];
+      const abas = [["consolidado", "Consolidado", "bar-chart-2"], ["despesas", "Despesas", "trending-down"], ["receitas", "Receitas", "trending-up"], ["vendas", "Vendas", "dollar-sign"]];
+      // 07/12/2026: Comparativo de versões e Visualização são ferramentas de quem monta o orçamento: ficam à direita, menores
+      const ferramentas = [["comparativo", "Comparativo de versões", "git-compare"], ["visualizacao", "Visualização", "eye"]];
       let corpo = "";
       try {
         corpo = { consolidado: () => this.htmlConsolidado(), despesas: () => this.htmlDR("despesas"), receitas: () => this.htmlDR("receitas"), vendas: () => this.htmlVendas(), comparativo: () => this.htmlComparativo(), visualizacao: () => this.htmlVisualizacao() }[this.aba]();
@@ -1268,7 +1407,8 @@
       const carregandoTopo = this.carregando && this.calc ? `<div style="padding:8px 12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;border-radius:8px;margin-bottom:10px;font-size:0.8rem">⟳ ${this.esc(this.passo || "Atualizando…")}</div>` : "";
       root.innerHTML = topo
         + (this.erro ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:12px">${this.esc(this.erro)}</div>` : "")
-        + `<div class="oxr-card"><div class="oxr-abas">${abas.map(([k, t, ic]) => `<button type="button" class="oxr-aba ${this.aba === k ? "on" : ""}" onclick="${N}.setAba('${k}')"><i data-lucide="${ic}"></i>${t}</button>`).join("")}</div>${carregandoTopo}${corpo}</div>`;
+        + `<div class="oxr-card"><div class="oxr-abas" style="align-items:center">${abas.map(([k, t, ic]) => `<button type="button" class="oxr-aba ${this.aba === k ? "on" : ""}" onclick="${N}.setAba('${k}')"><i data-lucide="${ic}"></i>${t}</button>`).join("")}
+          <span style="margin-left:auto;display:flex;align-items:center;gap:6px"><span class="oxr-lbl" style="margin:0">Ferramentas do orçamento</span>${ferramentas.map(([k, t, ic]) => `<button type="button" class="oxr-aba ${this.aba === k ? "on" : ""}" style="font-size:0.74rem;padding:6px 12px" onclick="${N}.setAba('${k}')"><i data-lucide="${ic}"></i>${t}</button>`).join("")}</span></div>${carregandoTopo}${corpo}</div>`;
       this.ligarFiltros();
       if (window.lucide) window.lucide.createIcons();
     }
