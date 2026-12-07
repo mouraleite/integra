@@ -13664,7 +13664,10 @@ div.cem-previa { white-space: normal; }
 .mf-scroll { overflow: auto; border: 1px solid #e2e8f0; border-radius: 8px; max-height: 70vh; }
 .cc-table.mf-tab th, .cc-table.mf-tab td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cc-table.mf-tab th.l, .cc-table.mf-tab td.l { text-align: left; }
-.mf-tab td.l { position: sticky; left: 0; background: inherit; }
+.mf-tab td.l:first-child { position: sticky; left: 0; background: #fff; z-index: 1; }
+.mf-tab tr.mf-forte td.l:first-child { background: #f4faf6; }
+.mfp-tab td.l:first-child { position: static; }
+.mfp-tab td.mfp-proj-t { min-width: 260px; white-space: nowrap; }
 .mf-forte td { font-weight: 800; background: #f4faf6; }
 .mf-check td { color: #94a3b8; font-size: .72rem; }
 .mf-tg { display: inline-block; width: 18px; border: 0; background: none; padding: 0; cursor: pointer; color: #105436; font-weight: 800; }
