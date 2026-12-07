@@ -80,7 +80,7 @@
         const x = mapa.get(String(u.id));
         if (porEmp[e] && (!x || String(x.commercialStock || '').toUpperCase() === 'D') && !c.cancellationDate) suspeitas.add(e);
       }));
-      if (!suspeitas.size || typeof siengeFetchWithRetry !== 'function') return;
+      if (!suspeitas.size || typeof siengeFetchWithRetry !== 'function') { this.gravarFotoEstoque(); return; }
       this._conferindoEst = true;
       this.state.estoqueAoVivo = this.state.estoqueAoVivo || {};
       for (const e of suspeitas) {
@@ -95,6 +95,24 @@
       }
       this._conferindoEst = false;
       if (this.ABAS_EXTRA.includes(this.state.aba)) this.renderExtra();
+      this.gravarFotoEstoque();
+    },
+    /** 07/12/2026: foto mensal do estoque (comercial_estoque_mensal/AAAA-MM), gravada uma vez por mês na primeira
+     *  abertura do Dashboard com o ano atual carregado (já com as obras conferidas no Sienge). Só cria documento novo;
+     *  nunca altera um mês já gravado. Guarda só contagens por obra e situação (sem cliente). */
+    async gravarFotoEstoque() {
+      const B = window.OrionBanco, st = this.state, h = this.todayParts();
+      if (!B || !B.db || this._fotoFeita || !st.estoquePorEmp || !st.loaded || Number(st.year) !== h.yNow) return;
+      this._fotoFeita = true;
+      const id = h.yNow + '-' + String(h.mNow).padStart(2, '0');
+      try {
+        const ref = B.doc(B.db, 'comercial_estoque_mensal', id);
+        const s = await B.getDoc(ref);
+        if (s && s.exists()) return;
+        const obras = {};
+        Object.values(st.estoquePorEmp).forEach((e) => { const c = {}; e.units.forEach((u) => { const k = String(u.commercialStock || '').toUpperCase() || '?'; c[k] = (c[k] || 0) + 1; }); obras[e.id] = { nome: e.nome || '', total: e.units.length, cont: c, aoVivo: !!(st.estoqueAoVivo || {})[e.id] }; });
+        await B.setDoc(ref, { mes: id, gravadoEm: new Date().toISOString(), gravadoPor: (window.OrionStore && window.OrionStore.usuario && window.OrionStore.usuario()) || '', posicaoGravadaEm: st.estoqueData || '', obras });
+      } catch (e) { this._fotoFeita = false; }
     },
 
     /* ---------- períodos ---------- */
