@@ -484,7 +484,7 @@ const ComercialApp = {
     const sel = (id, label, itens, atual, todos) => window.MlSelectUnico ? MlSelectUnico.html({ id, label, items: itens, selectedId: atual || '__T', todos: { id: '__T', label: todos }, largura: '100%', semId: true }) : '';
     box.innerHTML = `${sel('com-f-cidade', 'Cidade', o.cidades.map((c) => ({ id: c, label: c })), st.fCidade, 'Todas as cidades')}
       ${sel('com-f-empresa', 'Empreendedor', o.empresas.map(([id, n]) => ({ id, label: n })), st.fEmpresa, 'Todos os empreendedores')}
-      <label class="com-f-origem">Origem da venda<select class="idx-select" onchange="ComercialApp.setFiltro('fOrigem', this.value)"><option value="">Todas</option><option value="Interna" ${st.fOrigem === 'Interna' ? 'selected' : ''}>Interna</option><option value="Externa" ${st.fOrigem === 'Externa' ? 'selected' : ''}>Externa</option></select></label>
+      <label class="com-f-origem">Origem da venda<select class="idx-select" onchange="ComercialApp.setFiltro('fOrigem', this.value)"><option value="">Todas</option><option value="Interna" ${st.fOrigem === 'Interna' ? 'selected' : ''}>Interna</option><option value="Externa" ${st.fOrigem === 'Externa' ? 'selected' : ''}>Externa</option></select><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirOrigemLotes()">lotes de venda externa</button></label>
       ${st.fCidade || st.fEmpresa || st.fOrigem ? `<button type="button" class="btn btn-secondary com-f-limpar" onclick="ComercialApp.limparFiltros()">Limpar filtros</button>` : ''}`;
     if (window.MlSelectUnico) {
       MlSelectUnico.bind('com-f-cidade', { onSelect: (id) => this.setFiltro('fCidade', id === '__T' ? '' : id) });

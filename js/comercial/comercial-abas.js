@@ -234,6 +234,254 @@
       });
     },
 
+    /* ---------- aba Distratos ---------- */
+    /** Cadastro de motivos (Id, Descrição, Classificação), o mesmo da lista "Motivo de cancelamentos" do BI. */
+    MOTIVOS_PADRAO: [
+      ['01', 'Desemprego', 'Financeiros'], ['02', 'Motivo de saúde', 'Saúde'], ['03', 'Mudança de cidade', 'Plano Pessoal'], ['04', 'Falecimento', 'Saúde'],
+      ['05', 'Padrão construtivo', 'Produto'], ['06', 'Separação do casal', 'Plano Pessoal'], ['07', 'Prazo entrega', 'Produto'], ['08', 'Redução salarial', 'Financeiros'],
+      ['09', 'Compra por impulso', 'Plano Pessoal'], ['10', 'Permuta', 'Produto'], ['11', 'Não informado', 'Outros'], ['12', 'Sem retorno do cliente', 'Produto'],
+      ['13', 'Não cumpriu acordo', 'Financeiros'], ['14', 'Não aceitou negociação', 'Financeiros'], ['15', 'Reintegração de posse', 'Financeiros'],
+      ['16', 'Contrato Reemitido', 'Financeiros'], ['17', 'Distrato via Judicial', 'Financeiros'], ['18', 'ADM Ellenco', 'ADM Ellenco'],
+      ['20', 'Topografia do Lote', 'Produto'], ['21', 'Divergência na Negociação', 'Financeiros'], ['22', 'Optou por casa pronta', 'Produto'],
+      ['23', 'Lei Arrependimento 7 dias', 'Financeiros'], ['24', 'Contrato Nulo', 'Outros'],
+      ['AN', 'Não especificado', 'Outros'], ['ÃO', 'Não especificado', 'Outros'], ['EC', 'Não especificado', 'Outros'], ['EI', 'Não especificado', 'Outros'],
+      ['ES', 'Não especificado', 'Outros'], ['EU', 'Não especificado', 'Outros'], ['IS', 'Não especificado', 'Outros'], ['LI', 'Não especificado', 'Outros'],
+      ['OR', 'Não especificado', 'Outros'], ['3', 'Não especificado', 'Outros'], ['CA', 'Não especificado', 'Outros']
+    ].map(([id, descricao, classificacao]) => ({ id, descricao, classificacao })),
+    CLASSIFICACOES: ['Financeiros', 'Plano Pessoal', 'Produto', 'Saúde', 'ADM Ellenco', 'Outros'],
+
+    async carregarMotivos() {
+      if (this.state.motivos || this._lendoMotivos) return;
+      this._lendoMotivos = true;
+      let itens = null, versao = 0;
+      try {
+        if (window.OrionStore) { const r = await window.OrionStore.ler('comercial_motivos_distrato', null); itens = r.itens; versao = r.versao || 0; }
+      } catch (e) { itens = null; }
+      this._lendoMotivos = false;
+      this.state.motivos = Array.isArray(itens) && itens.length ? itens : this.MOTIVOS_PADRAO.slice();
+      this.state.motivosVersao = versao;
+      this.state.motivosGravados = Array.isArray(itens) && itens.length > 0;
+      if (this.state.aba === 'distratos') this.renderExtra();
+    },
+    /** Motivo e iniciativa a partir do texto do Sienge, pela mesma regra do Power Query do BI. */
+    motivoDe(c) {
+      const m = String((c && c.cancellationReason) || '').toUpperCase().trim();
+      let id;
+      if (/PERMUTA|AMORTIZ|ABATER|ABATIMENTO/.test(m)) id = '10';
+      else if (m.includes('DESEMPREG')) id = '01';
+      else if (m.includes('FALEC')) id = '04';
+      else if (m.includes('MUDANÇA') || m.includes('CIDADE')) id = '03';
+      else if (m.includes('DOENÇA')) id = '02';
+      else id = (m.charAt(1) === '-' ? m.slice(2, 4) : m.slice(1, 3)).trim();
+      let ini;
+      if (m.includes('INICIATIVA DO CLIENTE') || m.includes('INICIATIVA DA CLIENTE')) ini = 'Cliente';
+      else if (m.includes('INICIATIVA DA EMPRESA')) ini = 'Empresa';
+      else if (m.startsWith('1')) ini = 'Cliente';
+      else if (m.startsWith('2')) ini = 'Empresa';
+      else if (m.includes('CARTA') || m.includes('INICIATIVA DA COBRANÇA')) ini = 'Empresa';
+      else if (m.includes('POR INICIATIVA DA ESPOSA') || m.includes('CLIENTE ADIMPLENTE')) ini = 'Cliente';
+      else ini = 'Não especificado';
+      const cad = (this.state.motivos || this.MOTIVOS_PADRAO).find((x) => String(x.id) === id);
+      if (cad && cad.classificacao === 'ADM Ellenco') ini = 'ADM Ellenco';
+      return { id, texto: m, descricao: cad ? cad.descricao : 'Não especificado', classificacao: cad ? cad.classificacao : 'Outros', iniciativa: ini };
+    },
+    percMl(entId) {
+      if (!this._pmlCache) { try { this._pmlCache = JSON.parse(localStorage.getItem('crm_centros_custo_custom') || '{}') || {}; } catch (e) { this._pmlCache = {}; } }
+      const x = this._pmlCache[entId] || this._pmlCache[String(entId)];
+      const p = x && Number(x.perc_ml);
+      return p > 0 && p <= 100 ? p / 100 : 1;
+    },
+    /** Dados do distrato no padrão do BI: restituição (título de devolução), tempo de contrato e % pago. */
+    infoDistrato(c) {
+      const mot = this.motivoDe(c);
+      const tit = c.cancellationPayableBillId;
+      const dev = Number(c.totalCancellationAmount) || 0;
+      const { enterpriseId } = this.resolveEnterprise(c);
+      // BI: com parceiro, a devolução lançada é só a parte da empresa; soma a do parceiro (exceto títulos a partir de 99189, já cheios)
+      const pml = this.percMl(enterpriseId);
+      const restit = tit ? (Number(tit) >= 99189 || pml >= 1 ? dev : dev / pml) : 0;
+      const ini = String(c.contractDate || c.issueDate || '').slice(0, 10), fim = String(c.cancellationDate || '').slice(0, 10);
+      const dias = ini && fim ? Math.round((new Date(fim + 'T12:00:00') - new Date(ini + 'T12:00:00')) / 864e5) : null;
+      const faixaT = dias == null ? null : dias <= 180 ? 0 : dias <= 365 ? 1 : dias <= 730 ? 2 : dias <= 1095 ? 3 : dias <= 1520 ? 4 : 5;
+      const conds = c.paymentConditions || [];
+      const total = conds.reduce((s, x) => s + (Number(x.totalValueInterest) || Number(x.totalValue) || 0), 0);
+      const pago = conds.reduce((s, x) => s + (Number(x.amountPaid) || 0), 0);
+      const pp = total > 0 ? pago / total : 0;
+      const faixaP = pp <= 0 ? 0 : pp <= 0.05 ? 1 : pp <= 0.15 ? 2 : pp <= 0.3 ? 3 : pp <= 0.5 ? 4 : 5;
+      const tipo = mot.iniciativa === 'ADM Ellenco' ? 'ADM Ellenco' : tit ? 'Com restituição' : 'Sem restituição';
+      return { mot, restit, dias, faixaT, pp, faixaP, tipo, vgv: this.vgvDe(c) };
+    },
+    aggDistratos() {
+      const j = this.janelas();
+      const novo = () => ({ n: 0, vgv: 0, restit: 0, comRest: 0, vendas: 0 });
+      const B = { per: novo(), ant: novo(), ytd: novo(), ytdAnt: novo() };
+      const INI = ['Cliente', 'Empresa', 'Não especificado', 'ADM Ellenco'];
+      const serie = this.serieVazia(j, () => { const o = {}; INI.forEach((k) => { o[k] = 0; }); return o; });
+      const idx = (r) => (r.year === j.year - 1 ? r.month - 1 : 12 + r.month - 1);
+      const motivos = {}, classes = {}, inis = {}, tempo = [0, 0, 0, 0, 0, 0], pago = [0, 0, 0, 0, 0, 0], prod = {}, lista = [];
+      this.mesesTratados().forEach((r) => {
+        const alvos = Object.keys(B).filter((k) => j[k](r)).map((k) => B[k]);
+        alvos.forEach((b) => { b.vendas += r.vendas.length; });
+        const s = j.serie(r) ? serie[idx(r)] : null;
+        r.distratos.forEach((c) => {
+          const x = this.infoDistrato(c);
+          alvos.forEach((b) => { b.n += 1; b.vgv += x.vgv; b.restit += x.restit; if (x.tipo === 'Com restituição') b.comRest += 1; });
+          if (s) s[x.mot.iniciativa] += 1;
+          if (!j.per(r)) return;
+          const km = x.mot.descricao;
+          const mm = motivos[km] || (motivos[km] = { nome: km, classe: x.mot.classificacao, n: 0 }); mm.n += 1;
+          classes[x.mot.classificacao] = (classes[x.mot.classificacao] || 0) + 1;
+          inis[x.mot.iniciativa] = (inis[x.mot.iniciativa] || 0) + 1;
+          if (x.faixaT != null) tempo[x.faixaT] += 1;
+          pago[x.faixaP] += 1;
+          const { name, enterpriseId } = this.resolveEnterprise(c);
+          const p = prod[name] || (prod[name] = { id: enterpriseId, nome: name, n: 0, vgv: 0, restit: 0, cliente: 0, vendas: 0 });
+          p.n += 1; p.vgv += x.vgv; p.restit += x.restit; if (x.mot.iniciativa === 'Cliente') p.cliente += 1;
+          const u = ((c.salesContractUnits || [])[0] || {}).name || '';
+          lista.push({ c, x, prod: name, id: enterpriseId, unidade: u });
+        });
+        if (j.per(r)) r.vendas.forEach((c) => { const { name, enterpriseId } = this.resolveEnterprise(c); if (prod[name]) prod[name].vendas += 1; else prod[name] = { id: enterpriseId, nome: name, n: 0, vgv: 0, restit: 0, cliente: 0, vendas: 1 }; });
+      });
+      return { j, B, serie, INI, motivos: Object.values(motivos), classes, inis, tempo, pago, prod: Object.values(prod), lista };
+    },
+    barrasHtml(itens, total, cor) {
+      return itens.map(([nome, n, c]) => {
+        const p = total ? (n / total) * 100 : 0;
+        return `<div class="com-vel-bar com-dis-bar"><span title="${this.esc(nome)}">${this.esc(nome)}</span><i><b style="width:${p.toFixed(1)}%;background:${c || cor}"></b></i><em>${this.fmtInt(n)} · ${this.fPc(total ? p : null)}</em></div>`;
+      }).join('') || '<p>Nenhum distrato no período.</p>';
+    },
+    htmlDistratos() {
+      if (!this.state.motivos) { this.carregarMotivos(); return '<div class="com-vel-card com-vel-load"><p>Lendo o cadastro de motivos…</p></div>'; }
+      const A = this.aggDistratos(), { j, B } = A;
+      const taxa = (b) => (b.vendas ? (b.n / b.vendas) * 100 : 0), pRest = (b) => (b.n ? (b.comRest / b.n) * 100 : 0);
+      const fN = (v) => this.fmtInt(v), fP = (v) => this.fDec(v, 1) + '%';
+      const cards = [
+        this.kpiCard('com-kpi--distrato', 'Distratos', B.per.n, B.ant.n, B.ytd.n, B.ytdAnt.n, fN, 'contratos cancelados (data do cancelamento)', true, j.rotP, j.rotY),
+        this.kpiCard('com-kpi--distrato', 'Taxa de distrato', taxa(B.per), taxa(B.ant), taxa(B.ytd), taxa(B.ytdAnt), fP, 'distratos ÷ vendas do período', true, j.rotP, j.rotY),
+        this.kpiCard('com-kpi--distrato', 'VGV distratado', B.per.vgv, B.ant.vgv, B.ytd.vgv, B.ytdAnt.vgv, (v) => this.fMi(v), 'preço total da venda dos contratos cancelados', true, j.rotP, j.rotY),
+        this.kpiCard('com-kpi--plano', 'Restituição total', B.per.restit, B.ant.restit, B.ytd.restit, B.ytdAnt.restit, (v) => this.fMi(v), 'título de devolução (com a parte do parceiro)', true, j.rotP, j.rotY),
+        this.kpiCard('com-kpi--rel', '% com restituição', pRest(B.per), pRest(B.ant), pRest(B.ytd), pRest(B.ytdAnt), fP, 'distratos com título de devolução', true, j.rotP, j.rotY)
+      ].join('');
+      const tot = B.per.n;
+      const CORI = { Cliente: '#1e3a8a', Empresa: '#dc2626', 'Não especificado': '#94a3b8', 'ADM Ellenco': '#f37021' };
+      const CORC = { Financeiros: '#dc2626', 'Plano Pessoal': '#1e3a8a', Produto: '#f37021', 'Saúde': '#0e7490', 'ADM Ellenco': '#7c3aed', Outros: '#94a3b8' };
+      const mot = A.motivos.sort((a, b) => b.n - a.n).slice(0, 12).map((m) => [m.nome, m.n, CORC[m.classe] || '#64748b']);
+      const cls = this.CLASSIFICACOES.filter((k) => A.classes[k]).map((k) => [k, A.classes[k], CORC[k]]);
+      const ini = A.INI.filter((k) => A.inis[k]).map((k) => [k, A.inis[k], CORI[k]]);
+      const tempo = ['1 a 6 meses', '7 a 12 meses', '13 a 24 meses', '25 a 36 meses', '37 a 50 meses', 'mais de 50 meses'].map((n, i) => [n, A.tempo[i], '#105436']);
+      const pago = ['0%', 'até 5%', 'até 15%', 'até 30%', 'até 50%', 'mais de 50%'].map((n, i) => [n, A.pago[i], '#0e7490']);
+      const top = A.prod.filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 15);
+      const linhasP = top.map((x) => `<tr><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}</td><td>${fN(x.n)}</td><td>${fN(x.vendas)}</td><td>${this.fPc(x.vendas ? (x.n / x.vendas) * 100 : null)}</td><td>${this.fMi(x.vgv)}</td><td>${x.restit ? this.fRs(x.restit) : '—'}</td><td>${this.fPc(x.n ? (x.cliente / x.n) * 100 : null)}</td></tr>`).join('');
+      const lista = A.lista.sort((a, b) => String(b.c.cancellationDate).localeCompare(String(a.c.cancellationDate))).slice(0, 400);
+      const fD = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
+      const linhasL = lista.map(({ c, x, prod, id, unidade }) => `<tr><td>${fD(c.cancellationDate)}</td><td class="com-vnd-prod">${this.prodLabelHtml(id, prod)}</td><td>${this.esc(unidade)}</td><td>${this.esc(c.number || '')}</td>
+        <td class="com-vnd-prod" title="${this.esc(x.mot.texto)}">${this.esc(x.mot.descricao)}</td><td>${this.esc(x.mot.classificacao)}</td><td>${this.esc(x.mot.iniciativa)}</td><td>${this.esc(x.tipo)}</td>
+        <td>${x.dias != null ? this.fmtInt(Math.round(x.dias / 30.4)) + ' m' : '—'}</td><td>${this.fPc(x.pp * 100)}</td><td>${x.restit ? this.fRs(x.restit) : '—'}</td></tr>`).join('');
+      return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
+        <div class="com-dash-charts"><div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>Distratos por iniciativa</h3><span class="com-dash-card-sub">nº de contratos por mês</span></div>
+          <div class="com-dash-chartbox"><canvas id="com-dis-ini"></canvas></div></div></div>
+        <div class="com-dis-grid">
+          <div class="com-vel-card"><h3>Motivos</h3><p>${this.esc(j.rotP)} · ${j.year}. Cor pela classificação. <button type="button" class="com-link" onclick="ComercialApp.abrirMotivos()">Cadastro de motivos</button></p><div class="com-vel-planos">${this.barrasHtml(mot, tot)}</div></div>
+          <div class="com-vel-card"><h3>Classificação e iniciativa</h3><p>Classificação do motivo</p><div class="com-vel-planos">${this.barrasHtml(cls, tot)}</div><p style="margin-top:14px">Iniciativa do cancelamento</p><div class="com-vel-planos">${this.barrasHtml(ini, tot)}</div></div>
+          <div class="com-vel-card"><h3>Tempo de contrato e % pago</h3><p>Do contrato ao cancelamento</p><div class="com-vel-planos">${this.barrasHtml(tempo, tot)}</div><p style="margin-top:14px">% pago do contrato (aprox.: pago ÷ total com juros)</p><div class="com-vel-planos">${this.barrasHtml(pago, tot)}</div></div>
+        </div>
+        <div class="com-vel-card" style="margin-top:12px"><h3>Distratos por produto</h3><p>${this.esc(j.rotP)} · ${j.year}. Taxa = distratos ÷ vendas do produto no período.</p>
+          <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th>Produto</th><th>Distratos</th><th>Vendas</th><th>Taxa</th><th>VGV distratado</th><th>Restituição</th><th>% iniciativa do cliente</th></tr></thead>
+          <tbody>${linhasP || '<tr><td colspan="7">Nenhum distrato no período.</td></tr>'}</tbody></table></div></div>
+        <div class="com-vel-card" style="margin-top:12px"><h3>Contratos distratados</h3><p>${this.esc(j.rotP)} · ${j.year}${A.lista.length > 400 ? ' (os 400 mais recentes)' : ''}. Passe o mouse no motivo para ver o texto do Sienge.</p>
+          <div class="com-vel-scroll com-dis-lista"><table class="cc-table com-vnd-table"><thead><tr><th>Cancelamento</th><th>Produto</th><th>Unidade</th><th>Contrato</th><th>Motivo</th><th>Classificação</th><th>Iniciativa</th><th>Tipo</th><th>Tempo</th><th>% pago</th><th>Restituição</th></tr></thead>
+          <tbody>${linhasL || '<tr><td colspan="11">Nenhum distrato no período.</td></tr>'}</tbody></table></div></div>`;
+    },
+    graficosDistratos() {
+      if (!this.state.motivos) return;
+      const { serie, INI } = this.aggDistratos();
+      const COR = { Cliente: '#1e3a8a', Empresa: '#dc2626', 'Não especificado': '#94a3b8', 'ADM Ellenco': '#f37021' };
+      this.graficoBarras('com-dis-ini', serie, serie.map((s) => MES[s.month - 1]),
+        INI.filter((k) => serie.some((s) => s[k])).map((k) => ({ label: k, data: serie.map((s) => s[k]), backgroundColor: COR[k], stack: 'i' })),
+        (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), true);
+    },
+
+    /* cadastro de motivos (editável; grava em orion_config/comercial_motivos_distrato) */
+    abrirMotivos() {
+      this.state.motivosEdit = (this.state.motivos || this.MOTIVOS_PADRAO).map((m) => Object.assign({}, m));
+      this.renderMotivos();
+    },
+    renderMotivos() {
+      let el = document.getElementById('com-motivos-modal');
+      if (!el) { el = document.createElement('div'); el.id = 'com-motivos-modal'; el.className = 'modal-overlay'; el.style.zIndex = '99990'; document.body.appendChild(el); }
+      const opts = (sel) => this.CLASSIFICACOES.map((c) => `<option ${c === sel ? 'selected' : ''}>${c}</option>`).join('');
+      const linhas = this.state.motivosEdit.map((m, i) => `<tr><td><input class="idx-input" style="width:64px" value="${this.esc(m.id)}" onchange="ComercialApp.state.motivosEdit[${i}].id=this.value.trim()"></td>
+        <td><input class="idx-input" style="width:100%" value="${this.esc(m.descricao)}" onchange="ComercialApp.state.motivosEdit[${i}].descricao=this.value"></td>
+        <td><select class="idx-select" onchange="ComercialApp.state.motivosEdit[${i}].classificacao=this.value">${opts(m.classificacao)}</select></td></tr>`).join('');
+      el.style.display = 'flex';
+      el.innerHTML = `<div class="modal-box" style="max-width:760px;width:94vw"><div class="modal-header"><h2>Cadastro de motivos de distrato</h2><button type="button" class="btn btn-fechar" onclick="document.getElementById('com-motivos-modal').style.display='none'">Fechar</button></div>
+        <div class="modal-body" style="padding:14px 18px;text-align:left">
+          <p style="font-size:.8rem;color:#64748b;margin:0 0 10px">O Id vem do texto do motivo no Sienge (2º e 3º caracteres, como no Power BI). ${this.state.motivosGravados ? '' : 'Ainda não gravado: a lista abaixo é a do BI.'}</p>
+          <div style="max-height:56vh;overflow:auto;border:1px solid #e2e8f0;border-radius:8px"><table class="cc-table"><thead><tr><th>Id</th><th>Descrição</th><th>Classificação</th></tr></thead><tbody>${linhas}</tbody></table></div>
+          <div style="display:flex;gap:8px;justify-content:space-between;margin-top:12px"><button type="button" class="btn btn-secondary" onclick="ComercialApp.state.motivosEdit.push({id:'',descricao:'',classificacao:'Outros'});ComercialApp.renderMotivos()">+ Incluir motivo</button>
+          <button type="button" class="btn btn-primary" onclick="ComercialApp.gravarMotivos()">Salvar</button></div>
+          <div id="com-motivos-msg" style="font-size:.8rem;margin-top:8px"></div></div></div>`;
+    },
+    async gravarMotivos() {
+      const msg = document.getElementById('com-motivos-msg');
+      const itens = this.state.motivosEdit.filter((m) => String(m.id || '').trim() && String(m.descricao || '').trim());
+      try {
+        const v = await window.OrionStore.gravar('comercial_motivos_distrato', itens, this.state.motivosVersao || 0);
+        this.state.motivos = itens; this.state.motivosVersao = v; this.state.motivosGravados = true;
+        document.getElementById('com-motivos-modal').style.display = 'none';
+        if (this.state.aba === 'distratos') this.renderExtra();
+      } catch (e) {
+        if (msg) msg.innerHTML = '<span style="color:#b91c1c">Não foi possível salvar: ' + this.esc(e && e.message ? e.message : e) + '</span>';
+      }
+    },
+
+    /* ---------- cadastro de lotes de venda externa (origem da venda) ---------- */
+    async abrirOrigemLotes() {
+      let r = { itens: [], versao: 0 };
+      try { r = await window.OrionStore.ler('comercial_origem_lotes', []); } catch (e) { /* mostra vazio */ }
+      this.state.lotesEdit = (r.itens || []).map((x) => Object.assign({}, x));
+      this.state.lotesVersao = r.versao || 0;
+      this.state.lotesFiltro = '';
+      this.renderOrigemLotes();
+    },
+    renderOrigemLotes() {
+      let el = document.getElementById('com-lotes-modal');
+      if (!el) { el = document.createElement('div'); el.id = 'com-lotes-modal'; el.className = 'modal-overlay'; el.style.zIndex = '99990'; document.body.appendChild(el); }
+      const f = String(this.state.lotesFiltro || '').trim().toUpperCase();
+      const itens = this.state.lotesEdit;
+      const porEmp = {};
+      itens.forEach((x) => { porEmp[x.emp] = (porEmp[x.emp] || 0) + 1; });
+      const resumo = Object.keys(porEmp).sort().map((k) => `${this.esc(k)}: ${porEmp[k]}`).join(' · ');
+      const vis = itens.map((x, i) => [x, i]).filter(([x]) => !f || `${x.emp} ${x.quadra}-${x.lote} ${x.origem}`.toUpperCase().includes(f));
+      const inp = (i, k, w) => `<input class="idx-input" style="width:${w}" value="${this.esc(itens[i][k] || '')}" onchange="ComercialApp.state.lotesEdit[${i}].${k}=this.value.trim().toUpperCase()">`;
+      const linhas = vis.slice(0, 600).map(([x, i]) => `<tr><td>${inp(i, 'emp', '90px')}</td><td>${inp(i, 'quadra', '70px')}</td><td>${inp(i, 'lote', '70px')}</td>
+        <td><select class="idx-select" onchange="ComercialApp.state.lotesEdit[${i}].origem=this.value"><option ${x.origem !== 'Interna' ? 'selected' : ''}>Externa</option><option ${x.origem === 'Interna' ? 'selected' : ''}>Interna</option></select></td>
+        <td><button type="button" class="btn btn-secondary" style="height:32px;padding:0 10px" title="Tirar da lista" onclick="ComercialApp.state.lotesEdit.splice(${i},1);ComercialApp.renderOrigemLotes()">Tirar</button></td></tr>`).join('');
+      el.style.display = 'flex';
+      el.innerHTML = `<div class="modal-box" style="max-width:720px;width:94vw"><div class="modal-header"><h2>Lotes de venda externa</h2><button type="button" class="btn btn-fechar" onclick="document.getElementById('com-lotes-modal').style.display='none'">Fechar</button></div>
+        <div class="modal-body" style="padding:14px 18px;text-align:left">
+          <p style="font-size:.8rem;color:#64748b;margin:0 0 6px">Regra do Power BI: o lote que está nesta lista é venda <b>Externa</b>; o que não está é <b>Interna</b>. Empreendimento = código do centro de custo; quadra e lote como no Sienge (ex.: F e 073).</p>
+          <p style="font-size:.8rem;color:#105436;margin:0 0 10px"><b>${itens.length}</b> lotes · ${resumo || '—'}</p>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input class="idx-input" style="flex:1;height:40px" placeholder="Buscar (ex.: 13200 F-073)" value="${this.esc(this.state.lotesFiltro || '')}" oninput="ComercialApp.state.lotesFiltro=this.value;clearTimeout(ComercialApp._tLotes);ComercialApp._tLotes=setTimeout(()=>{ComercialApp.renderOrigemLotes();const q=document.querySelector('#com-lotes-modal input');if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length);}},250)">
+            <button type="button" class="btn btn-secondary" style="height:40px" onclick="ComercialApp.state.lotesEdit.unshift({emp:'',quadra:'',lote:'',origem:'Externa'});ComercialApp.state.lotesFiltro='';ComercialApp.renderOrigemLotes()">+ Incluir lote</button></div>
+          <div style="max-height:52vh;overflow:auto;border:1px solid #e2e8f0;border-radius:8px"><table class="cc-table"><thead><tr><th>Empreendimento</th><th>Quadra</th><th>Lote</th><th>Origem</th><th></th></tr></thead><tbody>${linhas || '<tr><td colspan="5">Nenhum lote.</td></tr>'}</tbody></table></div>
+          ${vis.length > 600 ? `<p style="font-size:.75rem;color:#64748b">Mostrando 600 de ${vis.length}. Use a busca.</p>` : ''}
+          <div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="btn btn-primary" onclick="ComercialApp.gravarOrigemLotes()">Salvar</button></div>
+          <div id="com-lotes-msg" style="font-size:.8rem;margin-top:8px"></div></div></div>`;
+    },
+    async gravarOrigemLotes() {
+      const msg = document.getElementById('com-lotes-msg');
+      const itens = this.state.lotesEdit.filter((x) => x.emp && x.quadra && x.lote).map((x) => ({ emp: String(x.emp), quadra: String(x.quadra), lote: String(x.lote), origem: x.origem === 'Interna' ? 'Interna' : 'Externa' }));
+      try {
+        this.state.lotesVersao = await window.OrionStore.gravar('comercial_origem_lotes', itens, this.state.lotesVersao);
+        this.state.origemLotes = itens; this._mesesTr = null;
+        document.getElementById('com-lotes-modal').style.display = 'none';
+        if (this.state.loaded) this.updateDashboardUI();
+      } catch (e) {
+        if (msg) msg.innerHTML = '<span style="color:#b91c1c">Não foi possível salvar: ' + this.esc(e && e.message ? e.message : e) + '</span>';
+      }
+    },
+
     /* ---------- render das abas extras ---------- */
     renderExtra() {
       const box = document.getElementById('comercial-aba-extra');
