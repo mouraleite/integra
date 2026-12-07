@@ -475,14 +475,20 @@
         const ks = Object.keys(m).map(Number);
         // lançamento: obra cuja primeira venda é depois do início da leitura entra na oferta só a partir desse mês
         const primeira = ks.length ? Math.min(...ks) : null;
-        const lancadaNoPeriodo = primeira != null && primeira > kIni;
-        const ofertaFim = (k) => { let x = oferta; for (let q = k + 1; q <= kHoje; q++) if (m[q]) x += m[q].v - m[q].d; return Math.max(0, x); };
+        const vendasJanela = ks.reduce((t, q) => t + m[q].v, 0);
+        const lancadaNoPeriodo = primeira != null && primeira > kIni + 1 && vendasJanela >= 0.1 * e.units.length;
+        const foraOferta = ['V', 'R', 'E', 'M', 'L', 'T'].reduce((t, c) => t + (c === 'V' ? 0 : cont[c] || 0), 0);
+        const teto = Math.max(oferta, e.units.length - foraOferta);
+        const ofertaFim = (k) => { let x = oferta; for (let q = k + 1; q <= kHoje; q++) if (m[q]) x += m[q].v - m[q].d; return Math.min(teto, Math.max(0, x)); };
         const ofertaIni = (k) => (lancadaNoPeriodo && k < primeira ? 0 : lancadaNoPeriodo && k === primeira ? ofertaFim(k) + (m[k] ? m[k].v - m[k].d : 0) : ofertaFim(k - 1));
         for (let k = k0; k <= kFim; k++) { const s = serie[idx(k)]; if (!s) continue; s.oferta += ofertaIni(k); if (m[k]) { s.v += m[k].v; s.d += m[k].d; } }
         // período selecionado
         const ksel = j.months.map((mm) => j.year * 12 + mm);
         let pv = 0, pd = 0; ksel.forEach((k) => { if (m[k]) { pv += m[k].v; pd += m[k].d; } });
-        const ofIni = ksel.length ? ofertaIni(Math.min(...ksel)) : 0;
+        // estoque inicial do período + lançamento dentro do período (BI: vendas ÷ (inicial + lançamentos))
+        const kp = ksel.length ? Math.min(...ksel) : 0;
+        let ofIni = ksel.length ? ofertaIni(kp) : 0;
+        if (lancadaNoPeriodo && primeira > kp && ksel.includes(primeira)) ofIni += ofertaIni(primeira);
         let s4 = 0; for (let q = kFim - 3; q <= kFim; q++) if (m[q]) s4 += m[q].v - m[q].d;
         const media4 = s4 / 4;
         linhas.push({ id: e.id, nome, total: e.units.length, cont, oferta, pv, pd, ofIni, media4, lanc: lancadaNoPeriodo ? primeira : null });
@@ -506,8 +512,8 @@
         card('com-kpi--venda', 'Estoque à venda', this.fmtInt(T.oferta), `disponível ${this.fmtInt(T.cont.D || 0)} · reservada ${this.fmtInt(T.cont.C || 0)} · proposta ${this.fmtInt(T.cont.P || 0)}`),
         card('com-kpi--var', '% do total em estoque', this.fPc(T.total ? (T.oferta / T.total) * 100 : null), `${this.fmtInt(T.total)} lotes nas obras filtradas`),
         card('com-kpi--plano', 'Duração do estoque', this.duracao(T.oferta, T.media4), `estoque ÷ média do saldo dos últimos 4 meses (${this.fDec(T.media4, 1)}/mês)`),
-        card('com-kpi--rel', 'VSO bruto', this.fPc(vb(T)), `${this.esc(j.rotP)}: vendas ÷ (estoque inicial + distratos)`),
-        card('com-kpi--m2', 'VSO líquido', this.fPc(vl(T)), `${this.esc(j.rotP)}: (vendas − distratos) ÷ estoque inicial`)
+        card('com-kpi--rel', 'VSO bruto', this.fPc(vb(T)), `${this.esc(j.rotP)}: vendas ÷ (estoque inicial + lançamentos + distratos)`),
+        card('com-kpi--m2', 'VSO líquido', this.fPc(vl(T)), `${this.esc(j.rotP)}: (vendas − distratos) ÷ (estoque inicial + lançamentos)`)
       ].join('');
       const fora = ['R', 'E', 'M', 'L', 'T'];
       const rows = linhas.sort((a, b) => b.oferta - a.oferta || Number(b.id) - Number(a.id)).map((x) => `<tr><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}${x.lanc ? ' <span class="com-tag">lançamento</span>' : ''}</td>
