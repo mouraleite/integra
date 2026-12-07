@@ -14,6 +14,8 @@
   const SITE = "https://www.mouraleite.com.br";
   const VERDE = "#105436";
   const VERDE_ESC = "#0c3d28";
+  // Rodapé com código próprio (visualmente igual ao verde escuro) para a troca de cor acertar só a faixa de baixo.
+  const RODAPE = "#0c3d29";
   const LARANJA = "#f37021";
   const FONTE = "font-family:Arial,Helvetica,sans-serif;";
 
@@ -64,7 +66,7 @@
     return `<tr><td style="padding:6px 28px 20px;color:#8a978f;font-size:11px;line-height:1.5;${FONTE}">Se o pagamento já foi feito, desconsidere esta mensagem. A Moura Leite nunca pede pagamento por links de terceiros: confirme sempre pelos canais oficiais acima.</td></tr>`;
   }
   function rodape() {
-    return `<tr><td align="center" style="background:${VERDE_ESC};padding:16px 28px;color:#d6eadf;font-size:12px;${FONTE}">Moura Leite Loteamentos · <a href="${SITE}" target="_blank" style="color:#ffffff;text-decoration:none;">www.mouraleite.com.br</a></td></tr>` + faixa(LARANJA, 4);
+    return `<tr><td align="center" style="background:${RODAPE};padding:16px 28px;color:#d6eadf;font-size:12px;${FONTE}">Moura Leite Loteamentos · <a href="${SITE}" target="_blank" style="color:#ffffff;text-decoration:none;">www.mouraleite.com.br</a></td></tr>` + faixa(LARANJA, 4);
   }
   /* Peças usadas pelos modelos 6 a 20. */
   function topoCor(fundo, logo, direita, corDireita) {
@@ -491,8 +493,9 @@
   ];
   const PAPEIS = [
     { id: "principal", nome: "Cor principal", padrao: VERDE, dica: "Títulos, valores e textos em destaque" },
-    { id: "escura", nome: "Cor escura", padrao: VERDE_ESC, dica: "Rodapé" },
-    { id: "destaque", nome: "Cor de destaque", padrao: LARANJA, dica: "Botão, faixas e moldura do valor" }
+    { id: "escura", nome: "Cor escura", padrao: VERDE_ESC, dica: "Fundos escuros, faixa do imóvel e botão de telefone" },
+    { id: "destaque", nome: "Cor de destaque", padrao: LARANJA, dica: "Botão, faixas e moldura do valor" },
+    { id: "rodape", nome: "Cor do rodapé", padrao: RODAPE, dica: "Faixa de baixo com o site" }
   ];
   // Só cores da PALETA e papéis conhecidos; o resto é ignorado (fica a cor padrão do modelo).
   function coresValidas(c) {
