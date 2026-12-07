@@ -54571,6 +54571,9 @@ window.openGestaoDocumentoMenu = function(ctx) {
           <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('quitacao')">
             <i data-lucide="badge-check"></i> Termo de quitação
           </button>
+          <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('averbacao')">
+            <i data-lucide="stamp"></i> Averbação de quitação em matrícula
+          </button>
         </div>
         <footer>
           <button type="button" class="btn btn-cancel" onclick="closeGestaoDocumentoMenu()">Cancelar</button>
@@ -54580,7 +54583,7 @@ window.openGestaoDocumentoMenu = function(ctx) {
   }
   overlay._ctx = ctx || {};
   const list = overlay.querySelector(".moura-gestao-docs-list");
-  if (list && !list.querySelector("[onclick*=\"escolherGestaoDocumento('permuta')\"]")) {
+  if (list && !list.querySelector("[onclick*=\"escolherGestaoDocumento('averbacao')\"]")) {
     list.innerHTML = `
           <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('aditamento')">
             <i data-lucide="file-plus"></i> Aditamento
@@ -54602,6 +54605,9 @@ window.openGestaoDocumentoMenu = function(ctx) {
           </button>
           <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('quitacao')">
             <i data-lucide="badge-check"></i> Termo de quitação
+          </button>
+          <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('averbacao')">
+            <i data-lucide="stamp"></i> Averbação de quitação em matrícula
           </button>`;
   }
   if (list) {
@@ -54631,6 +54637,9 @@ window._gestaoDocBloqueio = function(tipo, status) {
   if (!s) return "";
   if (tipo === "aditamento" && (quitado || distratado)) {
     return "O aditamento só pode ser feito em contrato ativo (status atual: " + status + ").";
+  }
+  if (tipo === "averbacao" && !quitado) {
+    return "A averbação de quitação só pode ser gerada para título quitado (status atual: " + status + ").";
   }
   if (tipo === "quitacao" && !quitado) {
     return "O termo de quitação só pode ser gerado para título quitado (status atual: " + status + ").";
@@ -54749,6 +54758,19 @@ window.escolherGestaoDocumento = function(tipo) {
 
   if ((tipo === "terceiros" || tipo === "vencimento") && window.RelacionamentoApp && typeof RelacionamentoApp.abrirDocModal === "function") {
     RelacionamentoApp.abrirDocModal(tipo, {
+      titulo: titulo && String(titulo) !== "—" ? (String(titulo).replace(/\D/g, "") || String(titulo)) : "",
+      contrato: contractNumber ? String(contractNumber).trim() : "",
+      nome: customerName ? String(customerName).trim() : "",
+      customerId: customerId,
+      contractId: contractId,
+      unidade: ctx.unidade || "",
+      empreendimento: ctx.empreendimento || "",
+      status: ctx.status || ""
+    });
+    return;
+  }
+  if (tipo === "averbacao" && window.RelacionamentoApp && typeof RelacionamentoApp.abrirAverbacaoDireto === "function") {
+    RelacionamentoApp.abrirAverbacaoDireto({
       titulo: titulo && String(titulo) !== "—" ? (String(titulo).replace(/\D/g, "") || String(titulo)) : "",
       contrato: contractNumber ? String(contractNumber).trim() : "",
       nome: customerName ? String(customerName).trim() : "",
@@ -63742,26 +63764,54 @@ window.gerarMapaZeropaidPDF = async function(opts) {
                 // Distrato = com NEX e prazo correndo; suspensão = pela cláusula do contrato.
                 const comNex = (t) => !t.susp && (t.nex === "entregue" || t.nex === "enviada");
                 const semNex = (t) => !t.susp && !comNex(t);
-                const nMesNex = noMes.filter(comNex).length;
-                const nMesSusp = noMes.filter(t => t.susp).length;
-                const nMesSemNex = noMes.filter(semNex).length;
+                // 07/12/2026: o que já pode ser feito no dia da geração fica em destaque, no topo; o mês mostra
+                // só o que ainda está com prazo correndo.
+                const hojeLista = vivos.filter(t => t.dias <= 0);
+                const hojeDist = hojeLista.filter(t => !t.susp);
+                const hojeSusp = hojeLista.filter(t => t.susp);
+                const correndo = noMes.filter(t => t.dias > 0);
+                const nMesNex = correndo.filter(comNex).length;
+                const nMesSusp = correndo.filter(t => t.susp).length;
+                const nMesSemNex = correndo.filter(semNex).length;
+                const hojeDm = fmtDm(hoje);
+                const MAX_LIN = 10;
+                const linhaTit = (t) => "   • " + nomeCurto(t.c.customerName) + (t.c.unitName ? " · " + t.c.unitName : "")
+                    + " · tít. " + String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0] + " · " + empLabel(t.c.costCenterId);
+                const listar = (lista) => {
+                    lista.slice(0, MAX_LIN).forEach(t => linhasTxt.push(linhaTit(t)));
+                    if (lista.length > MAX_LIN) linhasTxt.push("   … e mais " + (lista.length - MAX_LIN));
+                };
                 const linhasTxt = [];
                 linhasTxt.push("📊 *Início de contratos · " + now.toLocaleDateString("pt-BR") + "*");
                 linhasTxt.push("Títulos em atraso: *" + gT.titulos.length + "* · " + brlT(sz.value + sw.value));
                 linhasTxt.push("");
-                linhasTxt.push("🗓️ *Podem ser cancelados em " + mesNome + ": " + noMes.length + "*");
+                if (hojeLista.length) {
+                    linhasTxt.push("🚨 *HOJE (" + hojeDm + "): " + hojeLista.length + " contrato(s) para agir*");
+                    if (hojeDist.length) {
+                        linhasTxt.push("⚖️ NEX cumpriu o prazo — pode distratar: *" + hojeDist.length + "*");
+                        listar(hojeDist);
+                    }
+                    if (hojeSusp.length) {
+                        linhasTxt.push("⏸️ Cláusula suspensiva — suspender: *" + hojeSusp.length + "*");
+                        listar(hojeSusp);
+                    }
+                } else {
+                    linhasTxt.push("✅ *Hoje (" + hojeDm + "): nenhum contrato para suspender nem distratar*");
+                }
+                linhasTxt.push("");
+                linhasTxt.push("🗓️ *Ainda em " + mesNome + " (prazo correndo): " + correndo.length + "*");
                 linhasTxt.push("Distrato (NEX com prazo correndo): *" + nMesNex + "*");
                 linhasTxt.push("Suspensão por cláusula: *" + nMesSusp + "*");
                 if (nMesSemNex) linhasTxt.push("Distrato ainda sem NEX: *" + nMesSemNex + "*");
                 const porEmpMes = new Map();
-                noMes.forEach(t => {
+                correndo.forEach(t => {
                     const k = ccIdOf(t.c);
                     if (!porEmpMes.has(k)) porEmpMes.set(k, []);
                     porEmpMes.get(k).push(t);
                 });
                 if (porEmpMes.size) {
                     linhasTxt.push("");
-                    linhasTxt.push("🏘️ *Por empreendimento*");
+                    linhasTxt.push("🏘️ *Por empreendimento (prazo correndo em " + mesNome + ")*");
                     [...porEmpMes.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([k, lista]) => {
                         const partes = [];
                         const a = lista.filter(comNex).length, b = lista.filter(t => t.susp).length, c = lista.filter(semNex).length;
@@ -63852,10 +63902,22 @@ window.gerarMapaZeropaidPDF = async function(opts) {
                             <td style="padding:5px 6px;text-align:right;border-top:2px solid ${C_HEAD};">R$ ${fmtInt(valorPrev)}</td>
                         </tr>
                     </tbody></table>`;
+            // 07/12/2026: faixa de destaque com o que pode ser feito no dia em que o relatório foi gerado.
+            const vencHoje = g.titulos.filter(t => !t.subj && t.dias != null && t.dias <= 0);
+            const nHojeDist = vencHoje.filter(t => !t.susp).length, nHojeSusp = vencHoje.filter(t => t.susp).length;
+            const faixaHoje = vencHoje.length
+                ? `<div style="flex-shrink:0;display:flex;align-items:center;gap:14px;background:#fef2f2;border:1.5px solid #dc2626;border-radius:6px;padding:6px 12px;margin-bottom:8px;font-size:12px;color:#7f1d1d;">
+                    <b style="font-size:13px;color:#b91c1c;">🚨 HOJE (${fmtDm(hoje)}): ${vencHoje.length} contrato(s) para agir</b>
+                    <span><b style="font-size:14px;color:#b91c1c;">${nHojeDist}</b> para distratar (NEX cumpriu o prazo)</span>
+                    <span><b style="font-size:14px;color:#c2410c;">${nHojeSusp}</b> para suspender (cláusula suspensiva)</span>
+                    <span style="margin-left:auto;font-size:9px;color:#991b1b;">Na lista: "Prazo vencido" e "Suspender já"</span>
+                </div>`
+                : `<div style="flex-shrink:0;background:#f0fdf4;border:1.5px solid #16a34a;border-radius:6px;padding:6px 12px;margin-bottom:8px;font-size:12px;font-weight:800;color:#166534;">✅ Hoje (${fmtDm(hoje)}): nenhum contrato para suspender nem distratar</div>`;
             const pag2 = document.createElement("div");
             pag2.style.cssText = container.style.cssText;
             pag2.innerHTML = `
                 ${faixaTopo("Expectativa de cancelamento · início de contratos", `${operadorTxt} · Posição em ${nowLabel} · Todos os títulos de 0% pago e entrada Webro · cancelamento por distrato (NEX) ou por suspensão (cláusula suspensiva)`)}
+                ${faixaHoje}
                 <div style="display:flex;gap:10px;flex-shrink:0;margin-bottom:10px;">
                     ${cartao("Títulos em atraso", g.titulos.length, `início de contrato (0% pago e entrada Webro)${g.nSubj ? ` · ${g.nSubj} sub judice fora` : ""}`)}
                     ${cartao("Por distrato (NEX)", g.nDist, `${g.nEntregue} com NEX entregue · ${g.nEnviada} enviada · ${g.nSemNex} ainda sem NEX`, C_HEAD, "#f6fbf8")}

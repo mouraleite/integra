@@ -2013,13 +2013,49 @@ const EstoqueComercialApp = {
     });
     const fila = this.resumoFila(rows);
     const filaAtraso = fila ? fila.total : null;
+    // 07/12/2026: parcela que vence em sábado, domingo ou feriado entra no "Em atraso" (como no relatório do
+    // Sienge), mas só vai para a Fila de cobrança no dia útil seguinte. É a ponte entre os dois números.
+    const fimDeSemana = this.vencidasDiaNaoUtil(rows);
     if (fila) {
       atraso = fila.total;
       inadimplentes = fila.n;
     }
     // Como o relatório Contas a Receber do Sienge (coluna Total): saldo a vencer + vencido com juros e multa.
     const aReceberTotal = aVencer + emAtraso;
-    return { aReceber, aReceberTotal, emAtraso, filaAtraso, atraso, vencido, aVencer, ativos, quitados, distratados, inadimplentes, semSaldo };
+    return { aReceber, aReceberTotal, emAtraso, filaAtraso, fimDeSemana, atraso, vencido, aVencer, ativos, quitados, distratados, inadimplentes, semSaldo };
+  },
+
+  /** Soma das parcelas vencidas em dia não útil depois do último dia útil (ainda fora da Fila de cobrança). */
+  vencidasDiaNaoUtil(rows) {
+    const hoje = this.todayStr();
+    const util = (iso) => typeof window.isBusinessDayIso === "function"
+      ? window.isBusinessDayIso(iso)
+      : ![0, 6].includes(new Date(iso + "T12:00:00").getDay());
+    const desde = [];
+    const d = new Date(hoje + "T12:00:00");
+    for (let i = 0; i < 10; i++) {
+      d.setDate(d.getDate() - 1);
+      const iso = d.toISOString().slice(0, 10);
+      if (util(iso)) break;
+      desde.push(iso);
+    }
+    if (!desde.length) return 0;
+    const dias = new Set(desde);
+    const vistos = new Set();
+    let total = 0;
+    (rows || []).forEach((u) => {
+      if (!u || !Array.isArray(u.openParcelas) || !u.openParcelas.length) return;
+      const fin = this.financialStatus(u);
+      if (fin === "Quitado" || fin === "Distratado") return;
+      const key = this.contractKey(u);
+      if (vistos.has(key)) return;
+      vistos.add(key);
+      u.openParcelas.forEach((p) => {
+        const due = String((p && (p.due || p.dueDate)) || "").slice(0, 10);
+        if (dias.has(due)) total += Number(p.val) || 0;
+      });
+    });
+    return total;
   },
 
   selectedUnits() {
@@ -2040,6 +2076,25 @@ const EstoqueComercialApp = {
     return rows;
   },
 
+  /** Hora da posição do Sienge (conferência geral): um relatório tirado depois pode ter baixas do dia. */
+  horaPosicaoHtml(linha) {
+    let g = null;
+    try { g = this.loadConferenciaGeral(); } catch (e) { g = null; }
+    const at = g && g.at ? new Date(g.at) : null;
+    if (!at || Number.isNaN(at.getTime())) return "";
+    return linha("Posição do Sienge", at.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }));
+  },
+
+  ponteFilaHtml(p, linha) {
+    if (p.filaAtraso == null) return "";
+    const fora = p.emAtraso - p.filaAtraso;
+    const fds = Math.min(Math.max(0, p.fimDeSemana || 0), Math.max(0, fora));
+    const resto = fora - fds;
+    return linha("Na Fila de cobrança", this.money(p.filaAtraso))
+      + (fds > 0.009 ? linha("+ vencidas no fim de semana/feriado (entram na Fila no dia útil)", this.money(fds)) : "")
+      + (Math.abs(resto) >= 1 ? linha((resto > 0 ? "+" : "−") + " outras fora da Fila", this.money(Math.abs(resto))) : "");
+  },
+
   renderKpis(rows) {
     const finEl = document.getElementById("est-stock-finance");
     if (finEl) {
@@ -2051,8 +2106,8 @@ const EstoqueComercialApp = {
       const ico = (n) => `<span class="est-fin-ico"><i data-lucide="${n}"></i></span>`;
       const linha = (rot, val) => `<span><em>${rot}</em> ${val}</span>`;
       finEl.innerHTML = `
-        <div class="est-fin-card is-receber">${ico("wallet")}<div><label>A receber com juros e multa</label><strong>${this.money(p.aReceberTotal)}</strong><small>${linha("Saldo", this.money(p.aReceber))}${linha("Juros e multa", this.money(p.aReceberTotal - p.aReceber))}${p.semSaldo ? `<span class="est-fin-alerta">${p.semSaldo} contrato(s) ativo(s) ainda sem saldo</span>` : ""}</small></div></div>
-        <div class="est-fin-card is-warn">${ico("alert-triangle")}<div><label>Em atraso</label><strong>${this.money(p.emAtraso)}</strong><small>${linha("Principal, juros e multa", "")}${p.filaAtraso != null ? linha("Na Fila de cobrança", this.money(p.filaAtraso)) : ""}</small></div></div>
+        <div class="est-fin-card is-receber">${ico("wallet")}<div><label>A receber com juros e multa</label><strong>${this.money(p.aReceberTotal)}</strong><small>${linha("Saldo", this.money(p.aReceber))}${linha("Juros e multa", this.money(p.aReceberTotal - p.aReceber))}${this.horaPosicaoHtml(linha)}${p.semSaldo ? `<span class="est-fin-alerta">${p.semSaldo} contrato(s) ativo(s) ainda sem saldo</span>` : ""}</small></div></div>
+        <div class="est-fin-card is-warn">${ico("alert-triangle")}<div><label>Em atraso</label><strong>${this.money(p.emAtraso)}</strong><small>${linha("Como o relatório do Sienge (vencidas até hoje)", "")}${this.ponteFilaHtml(p, linha)}</small></div></div>
         <div class="est-fin-card is-vencer">${ico("calendar-clock")}<div><label>A vencer</label><strong>${this.money(p.aVencer)}</strong><small>${linha("Saldo ainda no prazo", "")}</small></div></div>
         <div class="est-fin-card is-ok">${ico("check-circle-2")}<div><label>Quitados</label><strong>${Number(p.quitados || 0).toLocaleString("pt-BR")}</strong><small>${linha("Contratos fora do saldo a receber", "")}</small></div></div>
       `;
@@ -4350,6 +4405,130 @@ const EstoqueComercialApp = {
     return geral;
   },
 
+  /* 07/12/2026: conferência por empresa, na mesma base do relatório "Contas a Receber por Centro de Custo"
+     (extrato filtrado pela empresa, e não pelo centro de custo). Mostra o total de cada empresa para comparar com o
+     relatório e lista título a título o que difere do saldo das unidades no Integra. Só lê; não grava nada. */
+  async conferirPorEmpresa() {
+    if (typeof window.siengeFetchWithRetry !== "function") { alert("Sienge indisponível nesta tela."); return; }
+    const g = this.loadConferenciaGeral() || { ccs: [] };
+    const empresas = new Map();
+    const ccsDe = (ccId) => [String(ccId)].concat(this.ccsDoRateio ? this.ccsDoRateio(ccId).map(String) : []);
+    (g.ccs || []).forEach((c) => ccsDe(c.ccId).forEach((cc) => {
+      const emp = this.companyIdOfCc(cc);
+      if (emp) empresas.set(emp, true);
+    }));
+    (this.state.units || []).forEach((u) => {
+      const emp = u && this.companyIdOfCc(u.enterpriseId);
+      if (emp) empresas.set(emp, true);
+    });
+    const ids = [...empresas.keys()].sort((a, b) => Number(a) - Number(b));
+    if (!ids.length) { alert("Não achei as empresas dos empreendimentos."); return; }
+    const modal = this.modalConfEmpresa(`<p>Lendo o Contas a Receber do Sienge de ${ids.length} empresa(s)…</p><p id="est-confemp-prog"></p>`);
+    const prog = (t) => { const el = document.getElementById("est-confemp-prog"); if (el) el.textContent = t; };
+    const fim = `${new Date().getFullYear() + 30}-12-31`;
+    const caminho = (emp, s, e) => `/bulk-data/v1/customer-extract-history?startDueDate=${s}&endDueDate=${e}&companyId=${encodeURIComponent(emp)}`
+      + "&documentsId=CT&includeRemadeInstallments=false&includeCanceledInstallments=false&includeRevokedInstallments=false&includeRenegotiatedDischarge=false";
+    const ler = async (emp, s, e, depth) => {
+      try {
+        return this.extractRows(await window.siengeFetchWithRetry(caminho(emp, s, e), 2));
+      } catch (err) {
+        if (Number(err && err.status) === 404) return [];
+        const sy = Number(s.slice(0, 4));
+        const ey = Number(e.slice(0, 4));
+        if (Number(err && err.status) !== 507 || depth > 7 || ey - sy < 1) throw err;
+        const mid = Math.floor((sy + ey) / 2);
+        return (await ler(emp, s, `${mid}-12-31`, depth + 1)).concat(await ler(emp, `${mid + 1}-01-01`, e, depth + 1));
+      }
+    };
+    const titulos = new Map();
+    const porEmpresa = [];
+    const falhas = [];
+    for (let i = 0; i < ids.length; i++) {
+      const emp = ids[i];
+      prog(`Empresa ${emp} (${i + 1} de ${ids.length})…`);
+      let rows;
+      try {
+        rows = await ler(emp, "1996-01-01", fim, 0);
+      } catch (e) {
+        falhas.push(emp);
+        continue;
+      }
+      let saldoEmp = 0;
+      const vistas = new Set();
+      rows.forEach((r) => {
+        if (!r || r.billReceivableId == null || !this.ehDocumentoCt(r)) return;
+        const id = String(r.billReceivableId);
+        const cc = String((r.costCenter && r.costCenter.id) || r.costCenterId || "");
+        const t = titulos.get(id) || { id, emp, ccs: new Set(), cliente: (r.customer && r.customer.name) || "", unidades: new Set(), saldo: 0 };
+        if (cc) t.ccs.add(cc);
+        (r.units || []).forEach((x) => x && x.name && t.unidades.add(String(x.name)));
+        (r.installments || []).forEach((p) => {
+          if (!p) return;
+          const k = id + "|" + cc + "|" + String(p.id) + "|" + String(p.dueDate || "");
+          if (vistas.has(k)) return;
+          vistas.add(k);
+          const v = Number(p.currentBalance) || 0;
+          if (v > 0.009) { t.saldo += v; saldoEmp += v; }
+        });
+        titulos.set(id, t);
+      });
+      porEmpresa.push({ emp, saldo: saldoEmp, integra: 0 });
+    }
+    // Integra: saldo da unidade pelo título (uma vez por título).
+    const integra = new Map();
+    (this.state.units || []).forEach((u) => {
+      if (!u || !u.receivableBillId) return;
+      const fin = this.financialStatus(u);
+      if (fin === "Quitado" || fin === "Distratado" || fin === "—") return;
+      const bal = Number(this.unitBalance(u)) || 0;
+      const id = String(u.receivableBillId).replace(/^B-/, "").split("-")[0];
+      const atual = integra.get(id);
+      if (!atual || bal > atual.saldo) integra.set(id, { saldo: bal, cc: String(u.enterpriseId), unidade: u.name || "", cliente: u.customerName || "", emp: this.companyIdOfCc(u.enterpriseId) });
+    });
+    const difs = [];
+    const lidas = new Set(porEmpresa.map((x) => x.emp));
+    const ids2 = new Set([...titulos.keys(), ...integra.keys()]);
+    ids2.forEach((id) => {
+      const s = titulos.get(id);
+      const it = integra.get(id);
+      const emp = (s && s.emp) || (it && it.emp) || "";
+      if (!lidas.has(emp)) return;
+      const vs = s ? s.saldo : 0;
+      const vi = it ? it.saldo : 0;
+      const pe = porEmpresa.find((x) => x.emp === emp);
+      if (pe) pe.integra += vi;
+      if (Math.abs(vs - vi) < 1) return;
+      difs.push({ id, emp, cc: s ? [...s.ccs].join("/") : (it ? it.cc : ""), unidade: (s && [...s.unidades].join(", ")) || (it && it.unidade) || "", cliente: (s && s.cliente) || (it && it.cliente) || "", sienge: vs, integra: vi });
+    });
+    difs.sort((a, b) => Math.abs(b.integra - b.sienge) - Math.abs(a.integra - a.sienge));
+    this.state.confPorEmpresa = { at: new Date().toISOString(), porEmpresa, difs, falhas };
+    const esc = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+    const totS = porEmpresa.reduce((t, x) => t + x.saldo, 0);
+    const totI = porEmpresa.reduce((t, x) => t + x.integra, 0);
+    const linhasEmp = porEmpresa.map((x) => `<tr><td><b>${esc(x.emp)}</b></td><td class="num">${this.money(x.saldo)}</td><td class="num">${this.money(x.integra)}</td><td class="num">${Math.abs(x.integra - x.saldo) < 1 ? "Bate" : this.money(x.integra - x.saldo)}</td></tr>`).join("");
+    const linhasDif = difs.slice(0, 200).map((d) => `<tr><td>${esc(d.emp)}</td><td>${esc(d.cc)}</td><td>${esc(d.id)}</td><td>${esc(d.unidade)}</td><td>${esc(d.cliente)}</td><td class="num">${d.sienge ? this.money(d.sienge) : "—"}</td><td class="num">${d.integra ? this.money(d.integra) : "—"}</td><td class="num">${this.money(d.integra - d.sienge)}</td></tr>`).join("");
+    modal.querySelector(".est-confemp-corpo").innerHTML = `
+      <p style="margin:0 0 8px;color:#475569;font-size:0.82rem;">Saldo em aberto (sem juros e multa) lido do Sienge por empresa, como o relatório "Contas a Receber por Centro de Custo" (coluna Saldo atual). Compare o total de cada empresa com o "Total da empresa" do relatório.</p>
+      ${falhas.length ? `<p style="color:#b91c1c;font-size:0.82rem;">Sem resposta do Sienge: empresa(s) ${falhas.map(esc).join(", ")}.</p>` : ""}
+      <div class="est-conf-tab"><table><thead><tr><th>Empresa</th><th>Sienge (por empresa)</th><th>Integra</th><th>Diferença</th></tr></thead>
+      <tbody>${linhasEmp}<tr><td><b>Total</b></td><td class="num"><b>${this.money(totS)}</b></td><td class="num"><b>${this.money(totI)}</b></td><td class="num"><b>${Math.abs(totI - totS) < 1 ? "Bate" : this.money(totI - totS)}</b></td></tr></tbody></table></div>
+      <h4 style="margin:14px 0 6px;color:#105436;">Títulos com saldo diferente (${difs.length})</h4>
+      ${difs.length ? `<div class="est-conf-tab est-conf-itens"><table><thead><tr><th>Empresa</th><th>Centro de custo</th><th>Título</th><th>Unidade</th><th>Cliente</th><th>Sienge</th><th>Integra</th><th>Diferença</th></tr></thead><tbody>${linhasDif}</tbody></table></div>` : `<p>Nenhum título com diferença.</p>`}`;
+  },
+
+  modalConfEmpresa(html) {
+    document.getElementById("est-confemp-modal")?.remove();
+    const ov = document.createElement("div");
+    ov.id = "est-confemp-modal";
+    ov.style.cssText = "position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+    ov.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:1100px;max-height:calc(100vh - 32px);overflow:auto;padding:20px 22px;box-shadow:0 18px 40px rgba(0,0,0,0.22);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b style="font-size:1.05rem;color:#105436;">Conferência por empresa com o Contas a Receber do Sienge</b>
+      <button type="button" class="btn btn-fechar" onclick="document.getElementById('est-confemp-modal').remove()">Fechar</button></div>
+      <div class="est-confemp-corpo">${html}</div></div>`;
+    document.body.appendChild(ov);
+    return ov;
+  },
+
   conferenciaGeralHtml() {
     const g = this.loadConferenciaGeral();
     if (!g || !(g.ccs || []).length) return "";
@@ -4359,7 +4538,9 @@ const EstoqueComercialApp = {
       sienge: soma((c) => c.sienge.aReceber),
       integra: soma((c) => c.integra.aReceber),
       siengeAtraso: soma((c) => c.sienge.vencidoAdd),
-      integraAtraso: soma((c) => c.integra.atraso),
+      // 07/12/2026: em atraso com juros e multa (mesma conta do card "Em atraso" e do relatório do Sienge).
+      // "atraso" era a Fila por unidade, repetida em cada unidade do cliente: dava 6,7 mi contra 4,4 mi.
+      integraAtraso: soma((c) => c.integra.emAtraso != null ? c.integra.emAtraso : c.integra.atraso),
       // Total com juros e multa (coluna Total do relatório Contas a Receber): saldo + acréscimo das parcelas vencidas.
       siengeTotal: soma((c) => (Number(c.sienge.aReceber) || 0) + Math.max(0, (Number(c.sienge.vencidoAdd) || 0) - (Number(c.sienge.vencido) || 0))),
       integraTotal: soma((c) => c.integra.aReceberTotal != null ? c.integra.aReceberTotal
@@ -4445,7 +4626,7 @@ const EstoqueComercialApp = {
           <td class="num">${this.money(c.integra.aReceber)}</td>
           <td class="num est-conf-dif">${ok ? "Bate" : this.money(d)}</td>
           <td class="num">${c.sienge.titulosVencidos || 0} · ${this.money(c.sienge.vencidoAdd)}</td>
-          <td class="num">${c.integra.inadimplentes || 0} · ${this.money(c.integra.atraso)}</td>
+          <td class="num">${this.money(c.integra.emAtraso != null ? c.integra.emAtraso : c.integra.atraso)}</td>
           <td class="num">${c.semUnidade.n ? `${c.semUnidade.n} · ${this.money(c.semUnidade.valor)}` : "—"}</td>
           <td class="num">${c.semTitulo || "—"}</td>
         </tr>`;
@@ -4455,10 +4636,11 @@ const EstoqueComercialApp = {
         <strong>Conferência de todos os empreendimentos com o Contas a Receber do Sienge</strong>
         <small>${hora} · ${g.ccs.length} empreendimento(s)${g.falhas.length ? ` · <span class="est-conf-falha" style="display:inline">sem resposta do Sienge: ${g.falhas.map(esc).join(", ")}</span>` : ""}${g.rodando ? " · conferindo" : (g.interrompido ? " · interrompida" : "")}</small>
         ${(g.rodando || bate) ? "" : `<button type="button" class="est-forcar-falta" onclick="EstoqueComercialApp.forcarOQueFalta()">Forçar o que falta</button>`}
+        ${g.rodando ? "" : `<button type="button" class="est-forcar-falta" onclick="EstoqueComercialApp.conferirPorEmpresa()" title="Lê o Sienge por empresa, como o relatório Contas a Receber, e lista os títulos com saldo diferente">Conferir por empresa</button>`}
       </div>
       <div class="est-conf-grid">
         <div><label>Sienge · a receber com juros e multa</label><b>${this.money(tot.siengeTotal)}</b><small>Saldo ${this.money(tot.sienge)} · em atraso com juros e multa ${this.money(tot.siengeAtraso)} em ${tot.siengeTitVenc} título(s)</small></div>
-        <div><label>Integra · a receber com juros e multa</label><b>${this.money(tot.integraTotal)}</b><small>Saldo ${this.money(tot.integra)} · em atraso ${this.money(tot.integraAtraso)} em ${tot.integraInad} contrato(s)</small></div>
+        <div><label>Integra · a receber com juros e multa</label><b>${this.money(tot.integraTotal)}</b><small>Saldo ${this.money(tot.integra)} · em atraso com juros e multa ${this.money(tot.integraAtraso)}</small></div>
         <div><label>Diferença</label><b>${g.rodando ? "Conferindo" : (bate ? "Bate" : (g.interrompido ? "Incompleta" : this.money(dif)))}</b><small>${g.rodando ? "A conferência está percorrendo os empreendimentos. O total cresce a cada um que termina." : (g.interrompido ? `Parou em ${g.ccs.length} empreendimento(s). Forçar o que falta continua dos que ainda não entraram.` : (tot.semUnidN ? `${tot.semUnidN} título(s) com saldo no Sienge sem unidade ativa no Integra: ${this.money(tot.semUnidV)}` : "Todo título com saldo tem unidade no Integra"))}${!g.rodando && !g.interrompido && tot.semTitulo ? ` · ${tot.semTitulo} unidade(s) ativa(s) sem título no Sienge` : ""}</small></div>
       </div>
       ${acertarHtml}
