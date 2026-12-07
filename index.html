@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=c9averb05">
+  <link rel="stylesheet" href="css/style.css?v=c9inix01">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -4945,9 +4945,14 @@ Promitente comprador(a)</textarea>
                 <button type="button" class="btn btn-excel fila-align-btn" onclick="exportZeropaidToExcel()" title="Exportar tabela atual para Excel">
                   <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
                 </button>
-                <button id="btn-gerar-mapa-zeropaid" class="btn btn-primary fila-align-btn" onclick="gerarMapaZeropaidPDF()" style="font-weight: 600; border: none; border-radius: 4px; color: white; cursor: pointer; padding: 0 16px; white-space: nowrap;" title="Relatório de início de contratos (PDF): 0% pago e entrada Webro, e o risco de distrato nos 3 empreendimentos com mais títulos">
-                  <i data-lucide="file-text" style="width: 14px; height: 14px; flex-shrink: 0;"></i> Relatório de início de contratos
-                </button>
+                <div class="inicio-rel-dupla">
+                  <button id="btn-gerar-mapa-zeropaid" class="btn btn-primary fila-align-btn" onclick="gerarMapaZeropaidPDF()" style="font-weight: 600; border: none; border-radius: 4px; color: white; cursor: pointer; padding: 0 10px; white-space: nowrap;" title="Relatório de início de contratos (PDF): 0% pago e entrada Webro, e o risco de distrato nos 3 empreendimentos com mais títulos">
+                    <i data-lucide="file-text" style="width: 14px; height: 14px; flex-shrink: 0;"></i> Início · PDF
+                  </button>
+                  <button id="btn-gerar-inicio-excel" class="btn btn-primary fila-align-btn" onclick="gerarMapaZeropaidPDF({ formato: 'excel' })" style="font-weight: 600; border: none; border-radius: 4px; color: white; cursor: pointer; padding: 0 10px; white-space: nowrap;" title="Relatório de início de contratos (Excel): empresa › empreendimento › cliente, com as parcelas vencidas, o corretor e a previsão de cancelamento">
+                    <i data-lucide="sheet" style="width: 14px; height: 14px; flex-shrink: 0;"></i> Início · Excel
+                  </button>
+                </div>
                 <div class="fila-refresh-stack">
                   <button id="btn-refresh-zeropaid" class="btn btn-primary fila-align-btn"
                     style="font-weight: 600; border: none; border-radius: 4px; color: white; cursor: pointer; padding: 0 16px;"
@@ -9006,7 +9011,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=bf0ee94b57"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=d52a5ccfa3"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f0e609b58a"></script>
-  <script defer src="js/nucleo/app.js?v=c9averb03"></script>
+  <script defer src="js/nucleo/app.js?v=c9inix01"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=b7eea7aa35"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=5b0f885197"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=4562665fc1"></script>
