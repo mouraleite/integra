@@ -43533,9 +43533,11 @@ window.nexHtmlToPdfFile = async function(html, fileName) {
   wrap.innerHTML = html;
   document.body.appendChild(wrap);
   try {
-    if (window.RelacionamentoApp && typeof RelacionamentoApp._justificarPagina === "function") {
-      RelacionamentoApp._justificarPagina(wrap);
-    }
+    // 07/12/2026: sem justificar. O PDF em texto esticava as linhas curtas (data, "Ao Ilmo. Sr.", nome) e colava
+    // palavras ("dizerque", "tabelaabaixo"); a NEX sai alinhada à esquerda.
+    Array.from(wrap.querySelectorAll("*")).forEach((el) => {
+      if (String(el.style.textAlign || "").toLowerCase() === "justify") el.style.textAlign = "left";
+    });
     await Promise.all(Array.from(wrap.querySelectorAll("img")).map((img) => img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; })));
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF("p", "mm", "a4");
