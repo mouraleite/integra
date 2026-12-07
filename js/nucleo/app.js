@@ -39210,6 +39210,18 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         return nexRound2(multa + juros);
     };
     const nexPositive = (v) => (nexHas(v) && nexNum(v) > 0.01 ? nexNum(v) : 0);
+    const nexNoPrazoDiaUtil = (due) => {
+        const iso = parseDueIso(due);
+        if (!iso) return false;
+        const util = (x) => (typeof window.isBusinessDayIso === "function"
+            ? window.isBusinessDayIso(x)
+            : ![0, 6].includes(new Date(x + "T12:00:00").getDay()));
+        const d = new Date(iso + "T12:00:00");
+        for (let i = 0; i < 10 && !util(d.toISOString().slice(0, 10)); i++) d.setDate(d.getDate() + 1);
+        const hoje = new Date();
+        const hojeIso = hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0") + "-" + String(hoje.getDate()).padStart(2, "0");
+        return d.toISOString().slice(0, 10) >= hojeIso;
+    };
     const rowFromInstallment = (inst) => {
         const isPaid = inst.installmentSituation === 2 || inst.isValidReceipt === true
             || inst.status === 'PAID' || inst.status === 'Quitado';
@@ -39252,7 +39264,9 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             }
         });
         return [...byDue.values()].filter(r => nexNum(r.original) > 0.01).map(r => {
-            const correcao = nexCalcMora(r.original, r.days);
+            // Parcela vencida em sábado, domingo ou feriado pode ser paga no dia útil seguinte sem multa e juros
+            // (como no relatório do Sienge): enquanto esse dia não passou, a correção é zero.
+            const correcao = nexNoPrazoDiaUtil(r.due) ? 0 : nexCalcMora(r.original, r.days);
             return { due: r.due, days: r.days, original: r.original, correcao, atualizado: nexRound2(nexNum(r.original) + correcao) };
         });
     };
