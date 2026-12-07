@@ -264,9 +264,16 @@
     /* ---------- Fase 2: o DFC do Integra ao lado do DFC do modelo ---------- */
     /** Código da empresa no Sienge para a entidade do modelo (T_Cadastro, coluna "Codigo empresa (sistema)": "36 - SPE ..."). */
     empresaSienge(v, d) {
-      const c = (v.cadastro || []).find((x) => x.entidade === d.nome);
-      const m = c && /^\s*(\d+)\s*-/.exec(String(c.empresa || ''));
-      return m ? m[1] : '';
+      const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+      const cod = (c) => { const m = c && /^\s*(\d+)\s*-/.exec(String(c.empresa || '')); return m ? m[1] : ''; };
+      const cads = (v.cadastro || []).filter((c) => cod(c));
+      const exato = cads.find((x) => x.entidade === d.nome);
+      if (exato) return cod(exato);
+      // sem o mesmo nome: a empresa do Sienge (coluna "Codigo empresa") com mais palavras do nome da entidade do modelo
+      const pal = norm(d.nome).split(' ').filter((w) => w.length > 3 && ['EMPREENDIMENTO', 'EMPREENDIMENTOS', 'IMOBILIARIO', 'IMOBILIARIOS', 'PARTICIPACOES', 'EMPREENDEDORA'].indexOf(w) < 0);
+      let melhor = null, pts = 0;
+      cads.forEach((c) => { const alvo = ' ' + norm(c.empresa) + ' ' + norm(c.entidade) + ' '; const n = pal.reduce((t, w, i) => t + (alvo.indexOf(' ' + w + ' ') >= 0 ? (i === 0 ? 2 : 1) : 0), 0); if (n > pts) { pts = n; melhor = c; } });
+      return melhor && pts >= 2 ? cod(melhor) : ''; // a 1ª palavra do nome vale 2 (MLES, ARACARI…); as outras, 1
     },
     /** DFC do Integra por empresa, grupo e mês (centavos, sinal da DFC), com a mesma leitura do DFC gerencial:
      *  realizado nos meses fechados (Fechamento de meses); depois, o forecast vigente e, sem forecast, o orçamento. */
