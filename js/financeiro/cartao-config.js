@@ -3,8 +3,8 @@
  *
  * Tela própria (menu: abaixo de Cartão de crédito) com o que vale para a conciliação de todos os cartões:
  *  - Empresas de cada cartão: só os títulos dessas empresas entram na busca e nos alertas "pode ser do cartão".
- *  - Departamento de cada colaborador que tem cartão (lista de departamentos do Sienge). Vale para todos os
- *    cartões da pessoa (Clara e Itaú): a compra só casa com título do mesmo departamento.
+ *  - Departamentos de cada colaborador que tem cartão (um ou mais, da lista do Sienge). Vale para todos os
+ *    cartões da pessoa (Clara e Itaú): a compra só casa com título de um desses departamentos.
  * Grava em CONFIG_CARTOES (js/financeiro/cartao-conciliacao.js), o mesmo documento que a conciliação lê.
  */
 const CartaoConfigApp = {
@@ -66,7 +66,12 @@ const CartaoConfigApp = {
   montarRascunho() {
     const b = this.base();
     const dados = CONFIG_CARTOES.dados || {};
-    const colaboradores = JSON.parse(JSON.stringify(dados.colaboradores || {}));
+    // Cada colaborador com a lista de departamentos (o formato antigo tinha um só).
+    const colaboradores = {};
+    Object.keys(dados.colaboradores || {}).forEach((k) => {
+      const c = dados.colaboradores[k] || {};
+      colaboradores[k] = { nome: c.nome || k, departamentos: b.depsDoColaborador(c).map((d) => ({ id: String(d.id), nome: d.nome || "" })) };
+    });
     const empresas = {};
     Object.keys(CARTOES_CONCILIACAO).forEach((k) => {
       empresas[k] = b.cfgDe(k).empresas.slice();
@@ -74,7 +79,10 @@ const CartaoConfigApp = {
       Object.keys(antigos).forEach((ch) => {
         const d = antigos[ch];
         const chave = d && d.portador ? b.chaveColaborador(d.portador) : "";
-        if (chave && d.id && !colaboradores[chave]) colaboradores[chave] = { nome: this.nomeBonito(d.portador), departamento: { id: String(d.id), nome: d.nome || "" } };
+        if (!chave || !d.id) return;
+        if (!colaboradores[chave]) colaboradores[chave] = { nome: this.nomeBonito(d.portador), departamentos: [] };
+        const lista = colaboradores[chave].departamentos;
+        if (!lista.some((x) => x.id === String(d.id))) lista.push({ id: String(d.id), nome: d.nome || "" });
       });
     });
     return { empresas, colaboradores };
@@ -84,7 +92,7 @@ const CartaoConfigApp = {
     const b = this.base();
     const root = document.getElementById(this.ROOT);
     if (!root || !b) return;
-    if (!this.state) this.state = { carregando: true, empresas: {}, colaboradores: {}, aberto: {}, consulta: {}, listaEmp: null, listaDep: null, erro: "", aviso: "", novo: "", alterado: false };
+    if (!this.state) this.state = { carregando: true, empresas: {}, colaboradores: {}, aberto: {}, consulta: {}, depAberto: "", depConsulta: "", listaEmp: null, listaDep: null, erro: "", aviso: "", novo: "", alterado: false };
     if (this.state.alterado) { this.render(); return; }
     this.state.carregando = true;
     this.render();
@@ -119,8 +127,9 @@ const CartaoConfigApp = {
     // Empresas e departamentos já escolhidos continuam aparecendo mesmo se o Sienge não devolver.
     Object.keys(s.empresas).forEach((k) => s.empresas[k].forEach((id) => { if (!emps.some((e) => e.id === id)) emps.push({ id, name: "" }); }));
     Object.keys(s.colaboradores).forEach((k) => {
-      const d = s.colaboradores[k].departamento;
-      if (d && d.id && !deps.some((x) => x.id === String(d.id))) deps.push({ id: String(d.id), nome: d.nome || "" });
+      (s.colaboradores[k].departamentos || []).forEach((d) => {
+        if (d && d.id && !deps.some((x) => x.id === String(d.id))) deps.push({ id: String(d.id), nome: d.nome || "" });
+      });
     });
     s.listaEmp = emps.sort((a, b) => Number(a.id) - Number(b.id));
     s.listaDep = deps.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
@@ -133,6 +142,9 @@ const CartaoConfigApp = {
     return `${window.CartaoClaraApp && typeof CartaoClaraApp.estilos === "function" ? CartaoClaraApp.estilos() : ""}${b ? b.estilos() : ""}
     <style>
       .ccfg-emp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:8px 0 4px;}
+      .ccfg-dep .ml-emp-filter-label{display:none;}
+      .ccfg-dep .ml-emp-filter{max-width:420px;}
+      .ccfg-dep-nomes{margin-top:4px;font-size:.75rem;color:#64748b;}
       .ccfg-novo{display:flex;gap:8px;align-items:flex-end;margin:8px 0;}
       .ccfg-novo input{height:40px;width:100%;box-sizing:border-box;}
       .ccfg-novo .btn{height:40px;margin:0;display:inline-flex;align-items:center;gap:6px;}
@@ -153,13 +165,15 @@ const CartaoConfigApp = {
     }) : ""}</div>`).join("");
     const lista = this.colaboradores();
     const linhas = lista.map((m, i) => {
-      const dep = s.colaboradores[m.chave] && s.colaboradores[m.chave].departamento;
+      const deps = (s.colaboradores[m.chave] && s.colaboradores[m.chave].departamentos) || [];
       return `<tr>
         <td>${this.esc(m.nome)}</td>
-        <td style="overflow:visible;">${window.MlSelectUnico ? MlSelectUnico.html({
-          id: "ccfg-dep-" + i, items: (s.listaDep || []).map((d) => ({ id: d.id, label: d.nome })),
-          selectedId: (dep && dep.id) || "__nenhum", todos: { id: "__nenhum", label: "Sem departamento" }
-        }) : ""}</td>
+        <td class="ccfg-dep" style="overflow:visible;">${window.MlEmpresaFilter ? MlEmpresaFilter.html({
+          id: "ccfg-dep-" + i, label: "Departamentos", items: (s.listaDep || []).map((d) => ({ id: d.id, label: d.id + " - " + d.nome })),
+          selectedIds: deps.map((d) => d.id), open: s.depAberto === m.chave, query: s.depAberto === m.chave ? s.depConsulta : "",
+          emptyMeansAll: true, emptyLabel: "Sem departamento (qualquer um)", literalAll: true,
+          nouns: { singular: "departamento", plural: "departamentos", none: "Carregando departamentos..." }
+        }) : ""}${deps.length > 1 ? `<div class="ccfg-dep-nomes">${this.esc(deps.map((d) => d.nome || d.id).join(" · "))}</div>` : ""}</td>
       </tr>`;
     }).join("");
     root.innerHTML = `${this.estilos()}
@@ -173,7 +187,7 @@ const CartaoConfigApp = {
         </section>
         <section class="search-filter-panel tvig-params ccon-config">
           <h3 class="tvig-section-title">Departamento de cada colaborador</h3>
-          <p class="ccla-nota">Vale para todos os cartões da pessoa (Clara e Itaú). Com o departamento definido, a compra só casa com título do mesmo departamento no Sienge (título sem departamento continua valendo). A lista vem das faturas importadas; para incluir alguém que ainda não apareceu, digite o nome como está no cartão.</p>
+          <p class="ccla-nota">Vale para todos os cartões da pessoa (Clara e Itaú). Pode marcar mais de um. Com departamento marcado, a compra só casa com título de um desses departamentos no Sienge (título sem departamento continua valendo). A lista vem das faturas importadas; para incluir alguém que ainda não apareceu, digite o nome como está no cartão.</p>
           <div class="ccfg-novo">
             <div style="flex:0 1 320px;"><div class="ml-emp-filter-label">Novo colaborador</div><input type="text" id="ccfg-novo" class="ccla-campo" placeholder="Nome como aparece na fatura" value="${this.esc(s.novo)}" oninput="CartaoConfigApp.state.novo=this.value" onkeydown="if(event.key==='Enter')CartaoConfigApp.incluir()"></div>
             <button type="button" class="btn btn-secondary" onclick="CartaoConfigApp.incluir()"><i data-lucide="user-plus"></i> Incluir</button>
@@ -206,7 +220,7 @@ const CartaoConfigApp = {
         if (!document.getElementById(id)) return;
         const mudou = () => { s.alterado = true; this.render(); };
         MlEmpresaFilter.bind(id, {
-          toggleOpen: () => { const ab = !s.aberto[k]; s.aberto = {}; s.aberto[k] = ab; this.render(); },
+          toggleOpen: () => { const ab = !s.aberto[k]; s.aberto = {}; s.aberto[k] = ab; s.depAberto = ""; this.render(); },
           close: () => { if (!s.aberto[k]) return; s.aberto[k] = false; this.render(); },
           setQuery: (q) => { s.consulta[k] = String(q || ""); this.render(); },
           toggleId: (eid, on) => { const set = new Set(s.empresas[k] || []); if (on) set.add(String(eid)); else set.delete(String(eid)); s.empresas[k] = [...set]; mudou(); },
@@ -219,22 +233,29 @@ const CartaoConfigApp = {
         }
       });
     }
-    if (window.MlSelectUnico) {
+    if (window.MlEmpresaFilter) {
       lista.forEach((m, i) => {
         const id = "ccfg-dep-" + i;
         if (!document.getElementById(id)) return;
-        MlSelectUnico.bind(id, {
-          onSelect: (v) => {
-            s.alterado = true;
-            if (!v || v === "__nenhum") {
-              if (s.colaboradores[m.chave]) s.colaboradores[m.chave].departamento = null;
-            } else {
-              const d = (s.listaDep || []).find((x) => x.id === String(v));
-              s.colaboradores[m.chave] = { nome: m.nome, departamento: { id: String(v), nome: d ? d.nome : "" } };
-            }
-            this.render();
-          }
+        const atual = () => (s.colaboradores[m.chave] && s.colaboradores[m.chave].departamentos) || [];
+        const definir = (ids) => {
+          const deps = ids.map((x) => { const d = (s.listaDep || []).find((y) => y.id === String(x)); return { id: String(x), nome: d ? d.nome : "" }; });
+          s.colaboradores[m.chave] = { nome: m.nome, departamentos: deps };
+          s.alterado = true;
+          this.render();
+        };
+        MlEmpresaFilter.bind(id, {
+          toggleOpen: () => { s.depAberto = s.depAberto === m.chave ? "" : m.chave; s.depConsulta = ""; s.aberto = {}; this.render(); },
+          close: () => { if (s.depAberto !== m.chave) return; s.depAberto = ""; this.render(); },
+          setQuery: (q) => { s.depConsulta = String(q || ""); this.render(); },
+          toggleId: (did, on) => { const set = new Set(atual().map((d) => d.id)); if (on) set.add(String(did)); else set.delete(String(did)); definir([...set]); },
+          selectAll: () => definir((s.listaDep || []).map((d) => d.id)),
+          selectNone: () => definir([])
         });
+        if (s.depAberto === m.chave) {
+          const busca = document.getElementById(id + "-search");
+          if (busca && document.activeElement !== busca) { const n = busca.value.length; busca.focus(); busca.setSelectionRange(n, n); }
+        }
       });
     }
   },
@@ -244,7 +265,7 @@ const CartaoConfigApp = {
     const nome = String(s.novo || "").trim();
     const k = this.base().chaveColaborador(nome);
     if (!k) return;
-    if (!s.colaboradores[k]) s.colaboradores[k] = { nome: this.nomeBonito(nome), departamento: null };
+    if (!s.colaboradores[k]) s.colaboradores[k] = { nome: this.nomeBonito(nome), departamentos: [] };
     s.novo = "";
     s.alterado = true;
     this.render();
@@ -272,7 +293,8 @@ const CartaoConfigApp = {
     const colaboradores = {};
     Object.keys(s.colaboradores).forEach((k) => {
       const c = s.colaboradores[k];
-      if (c && c.departamento && c.departamento.id) colaboradores[k] = { nome: c.nome, departamento: c.departamento };
+      const deps = (c && c.departamentos || []).filter((d) => d && d.id);
+      if (deps.length) colaboradores[k] = { nome: c.nome, departamentos: deps };
     });
     dados.colaboradores = colaboradores;
     dados.por = b.usuario();
@@ -280,7 +302,7 @@ const CartaoConfigApp = {
     const nuvem = await b.gravarConfig();
     if (typeof window.logCrmAudit === "function") {
       const emp = Object.keys(CARTOES_CONCILIACAO).map((k) => CARTOES_CONCILIACAO[k].rotulo + ": " + ((s.empresas[k] || []).join(", ") || "todas")).join("; ");
-      const deps = Object.keys(colaboradores).map((k) => colaboradores[k].nome + " = " + (colaboradores[k].departamento.nome || colaboradores[k].departamento.id)).join("; ");
+      const deps = Object.keys(colaboradores).map((k) => colaboradores[k].nome + " = " + colaboradores[k].departamentos.map((d) => d.nome || d.id).join(" e ")).join("; ");
       window.logCrmAudit({ action: "CARTAO_CONFIGURACOES", module: "Cartão de crédito", status: "ok", summary: "Empresas: " + emp + (deps ? " · Departamentos: " + deps : "") });
     }
     // Empresa nova só aparece com uma busca nova no Sienge; departamento e empresa retirada valem na hora.
@@ -289,7 +311,7 @@ const CartaoConfigApp = {
         app.state.aviso = "As empresas deste cartão mudaram nas Configurações. Clique em Buscar no Sienge para atualizar a conciliação.";
       }
     });
-    Object.assign(s, this.montarRascunho(), { alterado: false });
+    Object.assign(s, this.montarRascunho(), { alterado: false, depAberto: "", aberto: {} });
     s.aviso = nuvem ? "Configurações salvas." : "As configurações ficaram salvas só neste navegador. A equipe não vê até a conexão com o banco do Integra voltar.";
     this.render();
   }

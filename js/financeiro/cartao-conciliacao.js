@@ -19,11 +19,13 @@
  */
 /**
  * Cartões conciliados. dia = dia do vencimento da fatura; empresas = códigos no Sienge (vazio = todas);
+ * boleto = a fatura é paga por boleto (Clara): o boleto anexado grava código de barras e beneficiário nos títulos.
+ * Os Itaú estão em débito automático, sem boleto.
  * As empresas de cada cartão e o departamento de cada colaborador são trocados na tela Contas a Pagar ›
  * Cartão de crédito › Configurações (js/financeiro/cartao-config.js), gravados em CONFIG_CARTOES.
  */
 const CARTOES_CONCILIACAO = {
-  clara: { rotulo: "Clara", dia: 9, empresas: ["1", "28", "32", "36"], app: "CartaoConciliacaoApp" },
+  clara: { rotulo: "Clara", dia: 9, empresas: ["1", "28", "32", "36"], app: "CartaoConciliacaoApp", boleto: true },
   itau_ml: { rotulo: "Itaú Moura Leite", banco: "itau", conta: "99391", dia: 17, empresas: ["1"], app: "CartaoItauMlApp" },
   itau_terras: { rotulo: "Itaú Terras de Itu", banco: "itau", conta: "99248", dia: 9, empresas: ["4"], app: "CartaoItauTerrasApp" }
 };
@@ -31,7 +33,8 @@ const CARTOES_CONCILIACAO = {
 /**
  * Configurações gravadas para a equipe:
  *  - cartoes[k].empresas: empresas que podem ter títulos no cartão k;
- *  - colaboradores[chave do nome]: { nome, departamento: { id, nome } }, vale para todos os cartões da pessoa;
+ *  - colaboradores[chave do nome]: { nome, departamentos: [{ id, nome }] }, vale para todos os cartões da pessoa
+ *    (formato antigo, com um só: departamento: { id, nome });
  *  - cartoes[k].departamentos: formato antigo (departamento por cartão físico), usado só se o colaborador não tiver.
  */
 const CONFIG_CARTOES = {
@@ -141,22 +144,30 @@ const CartaoConciliacaoBase = {
     return this.chave(nome);
   },
 
-  /**
-   * Departamento de quem fez a compra (ou null): o do colaborador, em Contas a Pagar › Cartão de crédito ›
-   * Configurações. Sem colaborador cadastrado, vale o departamento antigo gravado por cartão físico.
-   */
-  depDaCompra(l) {
-    const col = (CONFIG_CARTOES.dados.colaboradores || {})[this.chaveColaborador(l.portador)];
-    if (col && col.departamento && col.departamento.id) return col.departamento;
-    const d = this.cfg().departamentos || {};
-    return d[this.chaveCartao(l)] || null;
+  /** Departamentos do colaborador gravados nas Configurações (lista; aceita o formato antigo, com um só). */
+  depsDoColaborador(col) {
+    if (!col) return [];
+    if (Array.isArray(col.departamentos)) return col.departamentos.filter((d) => d && d.id);
+    return col.departamento && col.departamento.id ? [col.departamento] : [];
   },
 
-  /** O título pode ser desta compra pelo departamento? (sem departamento no cartão ou no título, pode) */
+  /**
+   * Departamentos de quem fez a compra: os do colaborador, em Contas a Pagar › Cartão de crédito › Configurações.
+   * Sem colaborador cadastrado, vale o departamento antigo gravado por cartão físico. Lista vazia = qualquer um.
+   */
+  depsDaCompra(l) {
+    const col = (CONFIG_CARTOES.dados.colaboradores || {})[this.chaveColaborador(l.portador)];
+    const deps = this.depsDoColaborador(col);
+    if (deps.length) return deps;
+    const d = (this.cfg().departamentos || {})[this.chaveCartao(l)];
+    return d && d.id ? [d] : [];
+  },
+
+  /** O título pode ser desta compra pelo departamento? (sem departamento no colaborador ou no título, pode) */
   depBate(l, t) {
-    const d = this.depDaCompra(l);
-    if (!d || !d.id || !Array.isArray(t.departamentos) || !t.departamentos.length) return true;
-    return t.departamentos.some((x) => String(x.id) === String(d.id));
+    const deps = this.depsDaCompra(l);
+    if (!deps.length || !Array.isArray(t.departamentos) || !t.departamentos.length) return true;
+    return t.departamentos.some((x) => deps.some((d) => String(d.id) === String(x.id)));
   },
 
   /** Empresa atendida pelo cartão c (Itaú Moura Leite só a 1, Terras de Itu só a 4, Clara todas menos a 4). */
@@ -703,7 +714,8 @@ const CartaoConciliacaoBase = {
           empresa: String(b.companyName || "").trim(),
           tipo: cartao ? "cartao" : (previsao ? "previsao" : "reembolso"),
           reembolso,
-          forma: f ? String(f.nome || "") : ""
+          forma: f ? String(f.nome || "") : "",
+          formaId: f && f.id != null ? String(f.id) : ""
         });
       });
       if (falhas) avisos.unshift(falhas + " título(s) não responderam na consulta da forma de pagamento e ficaram de fora. Atualize para tentar de novo.");
@@ -1282,6 +1294,14 @@ const CartaoConciliacaoBase = {
       .ccon-topo label.ccon-rot{display:block;font-size:.72rem;font-weight:700;color:#475569;text-transform:uppercase;margin:0 0 4px;}
       .ccon-topo .ccla-campo{height:40px;box-sizing:border-box;}
       .ccon-venc{flex:0 0 170px;}
+      .ccon-boleto{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.6fr) minmax(0,1fr);gap:10px;margin-top:10px;}
+      .ccon-boleto .ccla-campo{height:40px;box-sizing:border-box;}
+      .ccon-boleto label.ccon-rot{display:block;font-size:.72rem;font-weight:700;color:#475569;text-transform:uppercase;margin:0 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+      @media (max-width:900px){.ccon-boleto{grid-template-columns:1fr;}}
+      .ccon-codbar-info{margin:6px 0 0;font-size:.78rem;color:#64748b;}
+      .ccon-codbar-info.is-ok{color:#105436;}
+      .ccon-codbar-info.is-alerta{color:#b45309;}
+      .ccon-codbar-info.is-erro{color:#b91c1c;font-weight:600;}
       .ccon-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:0 0 10px;}
       .ccon-kpis .ccom-kpi{padding:10px 12px;border-left:4px solid #1b8253;}
       .ccon-kpis .ccom-kpi strong{font-size:1.1rem;margin-top:4px;}
@@ -1340,6 +1360,9 @@ const CartaoConciliacaoBase = {
     const s = this.state;
     const f = s.fatura;
     const foco = document.activeElement && document.activeElement.id;
+    // Cruzamento feito uma vez por desenho: o topo (código de barras) e o corpo usam o mesmo resultado.
+    this._pre = f && s.sienge.titulos && !s.sienge.buscando && s.carregado && !s.carregando ? this.conciliar() : null;
+    if (this._pre) this._ultimo = this._pre;
     const upload = `<label class="btn btn-primary" style="cursor:pointer;">
         <i data-lucide="${s.lendo ? "loader-2" : "upload"}"></i> ${s.lendo ? "Lendo a fatura..." : "Importar fatura " + this.esc(this.cfg().rotulo) + " (Excel ou CSV)"}
         <input type="file" accept=".xlsx,.xls,.csv,.txt" hidden ${s.lendo ? "disabled" : ""} onchange="${this.NOME}.aoArquivo(this)">
@@ -1348,8 +1371,10 @@ const CartaoConciliacaoBase = {
         ${upload}
         ${f ? `<div class="ccon-venc"><label class="ccon-rot">Vencimento da fatura</label><input type="date" class="ccla-campo" value="${this.esc(f.vencimento)}" onchange="${this.NOME}.setVencimento(this.value)"></div>
         <button type="button" class="btn btn-primary cc-atualizar" ${s.sienge.buscando || !f.vencimento ? "disabled" : ""} onclick="${this.NOME}.buscarSienge()"><i data-lucide="refresh-cw"></i> Buscar no Sienge</button>
-        <button type="button" class="btn btn-excel" ${s.sienge.titulos ? "" : "disabled"} onclick="${this.NOME}.exportarExcel()"><i data-lucide="download"></i> Excel</button>` : ""}
-      </div>`;
+        <button type="button" class="btn btn-excel" ${s.sienge.titulos ? "" : "disabled"} onclick="${this.NOME}.exportarExcel()"><i data-lucide="download"></i> Excel</button>
+        ${this.codigoBarrasTopoHtml()}` : ""}
+      </div>
+      ${f ? this.codigoBarrasInfoHtml() : ""}`;
     let info;
     const c = this.cfg();
     const quais = c.empresas.length ? " das empresas " + c.empresas.join(", ") : "";
@@ -1395,9 +1420,391 @@ const CartaoConciliacaoBase = {
     }
   },
 
+  /* ---------- código de barras da fatura ---------- */
+  /**
+   * Linha digitável (47 números) ou código de barras (44) do boleto da fatura.
+   * Devolve { ok, linha, codigo, valor (centavos), erro }. Confere os dígitos verificadores.
+   */
+  lerCodigoBarras(v) {
+    const d = String(v || "").replace(/\D/g, "");
+    if (!d) return { ok: false, vazio: true };
+    const mod10 = (n) => {
+      let soma = 0;
+      let peso = 2;
+      for (let i = n.length - 1; i >= 0; i--) {
+        let x = Number(n[i]) * peso;
+        if (x > 9) x = Math.floor(x / 10) + (x % 10);
+        soma += x;
+        peso = peso === 2 ? 1 : 2;
+      }
+      return (10 - (soma % 10)) % 10;
+    };
+    const dvCodigo = (c) => {
+      const n = c.slice(0, 4) + c.slice(5);
+      let soma = 0;
+      let peso = 2;
+      for (let i = n.length - 1; i >= 0; i--) { soma += Number(n[i]) * peso; peso = peso === 9 ? 2 : peso + 1; }
+      const dv = 11 - (soma % 11);
+      return dv === 0 || dv === 10 || dv === 11 ? 1 : dv;
+    };
+    let linha;
+    let codigo;
+    if (d.length === 47) {
+      linha = d;
+      codigo = d.slice(0, 4) + d[32] + d.slice(33, 47) + d.slice(4, 9) + d.slice(10, 20) + d.slice(21, 31);
+      const campos = [[0, 9], [10, 20], [21, 31]];
+      const dvs = [9, 20, 31];
+      if (campos.some((c, i) => mod10(d.slice(c[0], c[1])) !== Number(d[dvs[i]]))) {
+        return { ok: false, erro: "A linha digitável não confere (algum número foi digitado errado). Copie de novo do boleto da fatura." };
+      }
+    } else if (d.length === 44) {
+      codigo = d;
+      const c1 = d.slice(0, 4) + d.slice(19, 24);
+      const c2 = d.slice(24, 34);
+      const c3 = d.slice(34, 44);
+      linha = c1 + mod10(c1) + c2 + mod10(c2) + c3 + mod10(c3) + d[4] + d.slice(5, 19);
+    } else if (d.length === 48) {
+      return { ok: false, erro: "Esse código é de conta de consumo ou imposto (48 números). O boleto da fatura do cartão tem 47 números." };
+    } else {
+      return { ok: false, erro: "A linha digitável do boleto tem 47 números (foram colados " + d.length + ")." };
+    }
+    if (dvCodigo(codigo) !== Number(codigo[4])) {
+      return { ok: false, erro: "O código de barras não confere (dígito verificador errado). Copie de novo do boleto da fatura." };
+    }
+    return { ok: true, linha, codigo, valor: Number(codigo.slice(9, 19)) };
+  },
+
+  setCodigoBarras(v) {
+    const f = this.state.fatura;
+    if (!f) return;
+    const atual = f.codigoBarras || { linha: "", gravados: {} };
+    const lido = this.lerCodigoBarras(v);
+    // Guarda os números como foram colados; se ficar válido, guarda a linha digitável.
+    f.codigoBarras = Object.assign({}, atual, { linha: lido.ok ? lido.linha : String(v || "").trim() });
+    if (lido.ok && window.BoletoCheck && BoletoCheck.dataDoFator) f.codigoBarras.vencimentoBoleto = BoletoCheck.dataDoFator(lido.codigo.slice(5, 9), f.vencimento);
+    this.state.codBarMsg = "";
+    this.render();
+    if (lido.ok || lido.vazio) this.gravar();
+  },
+
+  /** Títulos do cartão das compras confirmadas que ainda não receberam este código de barras. */
+  alvosCodigoBarras(u) {
+    const f = this.state.fatura;
+    const cb = (f && f.codigoBarras) || { gravados: {} };
+    const lido = this.lerCodigoBarras(cb.linha);
+    const vistos = new Set();
+    const alvos = [];
+    const jaTem = [];
+    let naoConfirmadas = 0;
+    (u ? u.compras : []).forEach((l) => {
+      const r = u.res[l.id];
+      if (!r) return;
+      if (r.situacao === "ok") { naoConfirmadas += 1; return; }
+      if (r.situacao !== "confirmado") return;
+      r.titulos.forEach((t) => {
+        // Entram os títulos do cartão e o REEM do Alisson (as despesas dele foram pagas com o cartão, a fatura paga o título).
+        if ((t.tipo !== "cartao" && !t.reembolso) || t.pago || vistos.has(t.chave)) return;
+        vistos.add(t.chave);
+        const g = (cb.gravados || {})[t.chave];
+        const cnpj = (cb.beneficiario && cb.beneficiario.cnpj) || "";
+        if (lido.ok && g && g.linha === lido.linha && (g.cnpj || "") === cnpj && g.anexado) jaTem.push(t);
+        else alvos.push(t);
+      });
+    });
+    return { alvos, jaTem, naoConfirmadas };
+  },
+
+  /** CNPJ com dígitos verificadores válidos. */
+  cnpjValido(c) {
+    const d = String(c || "").replace(/\D/g, "");
+    if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false;
+    const calc = (n) => {
+      const pesos = n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+      const r = pesos.reduce((s, p, i) => s + Number(d[i]) * p, 0) % 11;
+      return r < 2 ? 0 : 11 - r;
+    };
+    return calc(12) === Number(d[12]) && calc(13) === Number(d[13]);
+  },
+
+  cnpjFmt(c) {
+    const d = String(c || "").replace(/\D/g, "");
+    return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : String(c || "");
+  },
+
+  /** Texto do PDF (até 3 páginas). PDF só com imagem não tem texto: aí a linha precisa ser colada. */
+  async textoDoPdf(file) {
+    const lib = window["pdfjs-dist/build/pdf"] || window.pdfjsLib;
+    if (!lib) throw new Error("O leitor de PDF não carregou. Atualize a página e tente de novo.");
+    const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+    let texto = "";
+    for (let p = 1; p <= Math.min(pdf.numPages, 3); p++) {
+      const page = await pdf.getPage(p);
+      const tc = await page.getTextContent();
+      texto += tc.items.map((it) => it.str).join(" ") + "\n";
+    }
+    return texto;
+  },
+
+  /**
+   * Lê o boleto: linha digitável (a primeira que confere), beneficiário (nome e CNPJ logo depois da palavra
+   * Beneficiário/Cedente, que não seja o CNPJ do pagador) e vencimento (pelo código de barras).
+   */
+  lerBoleto(texto) {
+    const t = String(texto || "").replace(/\s+/g, " ");
+    let lido = null;
+    // Linha digitável com pontos e espaços (00000.00000 00000.000000 00000.000000 0 00000000000000).
+    const re = /\d{5}\.?\s?\d{5}\s+\d{5}\.?\s?\d{6}\s+\d{5}\.?\s?\d{6}\s+\d\s+\d{14}/g;
+    let m;
+    while (!lido && (m = re.exec(t))) { const r = this.lerCodigoBarras(m[0]); if (r.ok) lido = r; }
+    if (!lido) {
+      // Sem a formatação: qualquer sequência de 47 (ou 44) números que confira.
+      const so = t.replace(/[.\s-]/g, "");
+      const re2 = /\d{44,}/g;
+      while (!lido && (m = re2.exec(so))) {
+        const run = m[0];
+        for (const tam of [47, 44]) {
+          for (let i = 0; !lido && i + tam <= run.length; i++) { const r = this.lerCodigoBarras(run.slice(i, i + tam)); if (r.ok) lido = r; }
+        }
+      }
+    }
+    const cnpjs = (s) => (s.match(/\d{2}\.?\d{3}\.?\d{3}\s?\/?\s?\d{4}\s?-?\s?\d{2}/g) || []).map((x) => x.replace(/\D/g, "")).filter((x) => this.cnpjValido(x));
+    // CNPJ do pagador (a empresa) não pode ser o beneficiário.
+    const pag = t.search(/pagador|sacado/i);
+    const docPagador = pag >= 0 ? cnpjs(t.slice(pag, pag + 250))[0] || "" : "";
+    // Beneficiário: o CNPJ é o primeiro válido depois da palavra Beneficiário/Cedente que não é do pagador;
+    // o nome é a razão social logo depois da palavra, tirando os rótulos do boleto (Agência, Carteira, Endereço...).
+    let cnpj = "";
+    let nome = "";
+    const reB = /benefici[aá]rio(?!\s*final)|cedente/gi;
+    const rotulos = /\b(ag[eê]ncia\s*\/\s*c[oó]digo\s*(do\s*)?(benefici[aá]rio|cedente)|endere[cç]o\s*do\s*(benefici[aá]rio|cedente)|esp[eé]cie(\s*doc\.?)?|quantidade|carteira\s*\/\s*nosso\s*n[uú]mero|nosso\s*n[uú]mero|cpf\s*\/\s*cnpj|cnpj\s*\/\s*cpf|cnpj|cpf|raz[aã]o\s*social|nome|benefici[aá]rio|cedente)\b\s*[:/-]?/gi;
+    const empresa = /([A-ZÀ-Ý0-9][A-ZÀ-Ý0-9&.,'\- ]{2,80}?\b(?:LTDA|S\.?\/?A|EIRELI|EPP|ME)\b\.?)/;
+    const palavras = /([A-ZÀ-Ý][A-ZÀ-Ý&.\-]+(?:\s+[A-ZÀ-Ý&.\-]+){1,8})/;
+    while ((m = reB.exec(t)) && (!cnpj || !nome)) {
+      const trecho = t.slice(m.index + m[0].length, m.index + m[0].length + 220);
+      if (!cnpj) cnpj = cnpjs(trecho).find((c) => c !== docPagador) || "";
+      if (!nome) {
+        const limpo = trecho.replace(rotulos, " ").replace(/\s+/g, " ").trim();
+        const x = limpo.match(empresa) || limpo.match(palavras);
+        if (x && !/^(RUA|AV|AVENIDA|ALAMEDA|PRA[CÇ]A|RODOVIA|ESTRADA)\b/i.test(x[1]) && !/\d{2}\/\d{2}\/\d{4}/.test(x[1])) nome = x[1].replace(/\s+/g, " ").trim();
+      }
+    }
+    const beneficiario = cnpj || nome ? { nome: nome.slice(0, 80), cnpj } : null;
+    const fator = lido ? lido.codigo.slice(5, 9) : "";
+    const vencimento = lido && window.BoletoCheck && BoletoCheck.dataDoFator ? BoletoCheck.dataDoFator(fator, this.state.fatura && this.state.fatura.vencimento) : "";
+    return { lido, beneficiario, vencimento };
+  },
+
+  /** Anexo do boleto da fatura (PDF): lê a linha digitável e o beneficiário e guarda com a fatura. */
+  async aoBoleto(input) {
+    const file = input && input.files && input.files[0];
+    if (input) input.value = "";
+    const s = this.state;
+    const f = s.fatura;
+    if (!file || !f) return;
+    s.lendoBoleto = true;
+    s.codBarMsg = "";
+    this.render();
+    let r = { lido: null, beneficiario: null, vencimento: "" };
+    let erro = "";
+    try {
+      r = this.lerBoleto(await this.textoDoPdf(file));
+    } catch (e) {
+      erro = (e && e.message) || "Não consegui abrir o PDF.";
+    }
+    const atual = f.codigoBarras || { gravados: {} };
+    f.codigoBarras = Object.assign({}, atual, {
+      arquivo: file.name,
+      linha: r.lido ? r.lido.linha : "",
+      vencimentoBoleto: r.vencimento || "",
+      beneficiario: r.beneficiario || (atual.beneficiario && atual.beneficiario.cnpj ? atual.beneficiario : { nome: "", cnpj: "" }),
+      lidoEm: new Date().toISOString()
+    });
+    s.lendoBoleto = false;
+    // O PDF fica só na memória da tela (vai anexado nos títulos ao gravar).
+    s.boletoArquivo = erro ? null : file;
+    if (erro) s.codBarMsg = { erro: true, texto: erro };
+    else if (!r.lido) s.codBarMsg = { erro: true, texto: "Não achei a linha digitável no PDF (pode ser um boleto escaneado). Cole a linha digitável no campo abaixo." };
+    this.render();
+    if (r.lido) this.gravar();
+  },
+
+  setBeneficiario(campo, v) {
+    const f = this.state.fatura;
+    if (!f) return;
+    const cb = f.codigoBarras || { gravados: {} };
+    const b = Object.assign({ nome: "", cnpj: "" }, cb.beneficiario || {});
+    b[campo] = campo === "cnpj" ? String(v || "").replace(/\D/g, "").slice(0, 14) : String(v || "").trim();
+    f.codigoBarras = Object.assign({}, cb, { beneficiario: b });
+    this.render();
+    this.gravar();
+  },
+
+  /** O que falta para gravar (texto) ou "" quando está tudo certo. */
+  faltaBoleto(cb) {
+    const lido = this.lerCodigoBarras(cb && cb.linha);
+    if (!lido.ok) return "a linha digitável";
+    const b = (cb && cb.beneficiario) || {};
+    if (!String(b.nome || "").trim()) return "o nome do beneficiário";
+    if (!this.cnpjValido(b.cnpj)) return "o CNPJ do beneficiário";
+    if (!this.state.boletoArquivo) return cb && cb.arquivo ? "anexar o PDF do boleto de novo (a página foi recarregada)" : "anexar o PDF do boleto";
+    return "";
+  },
+
+  codigoBarrasTopoHtml() {
+    const s = this.state;
+    if (!this.cfg().boleto) return "";
+    const cb = s.fatura.codigoBarras || {};
+    const a = s.sienge.titulos && this._ultimo ? this.alvosCodigoBarras(this._ultimo) : { alvos: [] };
+    const pode = !this.faltaBoleto(cb) && a.alvos.length && !s.gravandoCodBar && !s.lendoBoleto;
+    const txt = s.gravandoCodBar ? "Gravando..." : (a.alvos.length === 1 ? "Gravar no 1 título" : a.alvos.length ? "Gravar nos " + a.alvos.length + " títulos" : "Gravar nos títulos");
+    return `<label class="btn btn-secondary" style="cursor:pointer;" title="PDF do boleto da fatura: o Integra lê a linha digitável e o beneficiário">
+        <i data-lucide="${s.lendoBoleto ? "loader-2" : "paperclip"}"></i> ${s.lendoBoleto ? "Lendo o boleto..." : (cb.arquivo ? "Trocar boleto" : "Anexar boleto da fatura")}
+        <input type="file" accept="application/pdf,.pdf" hidden ${s.lendoBoleto ? "disabled" : ""} onchange="${this.NOME}.aoBoleto(this)">
+      </label>
+      <button type="button" class="btn btn-primary" ${pode ? "" : "disabled"} onclick="${this.NOME}.gravarCodigoBarras()"
+        title="Grava o código de barras e o beneficiário nos títulos das compras confirmadas. A forma de pagamento continua Cartão de crédito."><i data-lucide="${s.gravandoCodBar ? "loader-2" : "barcode"}"></i> ${txt}</button>`;
+  },
+
+  codigoBarrasInfoHtml() {
+    const s = this.state;
+    if (!this.cfg().boleto) return "";
+    const f = s.fatura;
+    const cb = f.codigoBarras || {};
+    const msg = s.codBarMsg ? `<p class="ccon-codbar-info ${s.codBarMsg.erro ? "is-erro" : "is-ok"}">${this.esc(s.codBarMsg.texto)}</p>` : "";
+    if (!cb.arquivo && !cb.linha) return msg;
+    const lido = this.lerCodigoBarras(cb.linha);
+    const b = cb.beneficiario || {};
+    const linhaFmt = lido.ok && window.BoletoCheck && BoletoCheck.formatarLinha ? BoletoCheck.formatarLinha(lido.linha) : (cb.linha || "");
+    const partes = [];
+    let cls = "";
+    if (lido.ok) {
+      // Total a pagar da capa da fatura; sem capa, a soma dos lançamentos (com IOF).
+      const capa = f.capa || {};
+      const total = capa.totalPagar != null ? capa.totalPagar
+        : f.linhas.filter((l) => l.tipo !== "pagamento").reduce((n, l) => n + l.valor + (l.iof || 0), 0);
+      if (lido.valor && Math.abs(lido.valor - total) > 1) { cls = "is-alerta"; partes.push("Boleto de " + this.brl(lido.valor) + ", diferente do total da fatura (" + this.brl(total) + "). Confira se é o boleto desta fatura."); }
+      else if (lido.valor) partes.push("Boleto de " + this.brl(lido.valor) + ".");
+      if (cb.vencimentoBoleto && f.vencimento && cb.vencimentoBoleto !== f.vencimento) { cls = "is-alerta"; partes.push("O boleto vence em " + this.dataBr(cb.vencimentoBoleto) + " e a fatura em " + this.dataBr(f.vencimento) + "."); }
+    } else if (cb.linha) {
+      cls = "is-erro";
+      partes.push(lido.erro || "");
+    }
+    const falta = this.faltaBoleto(cb);
+    if (falta) partes.push("Falta " + falta + " para gravar.");
+    else if (!s.sienge.titulos) partes.push("Busque no Sienge para ver em quais títulos gravar.");
+    else if (this._ultimo) {
+      const a = this.alvosCodigoBarras(this._ultimo);
+      if (a.alvos.length) partes.push(a.alvos.length + " título(s) de compras confirmadas vão receber o código, o beneficiário e o boleto anexado.");
+      if (a.jaTem.length) partes.push(a.jaTem.length + " já estão com este boleto.");
+      if (a.naoConfirmadas) partes.push(a.naoConfirmadas + " compra(s) conciliada(s) ainda não confirmada(s) ficam de fora: confirme antes de gravar.");
+      if (!a.alvos.length && !a.jaTem.length) partes.push("Nenhuma compra confirmada ainda.");
+    }
+    const id = this.ROOT + "-bol";
+    return `<div class="ccon-boleto">
+        <div class="ccon-boleto-campo ccon-boleto-linha"><label class="ccon-rot" for="${id}-linha">Linha digitável${cb.arquivo ? " · " + this.esc(cb.arquivo) : ""}</label>
+          <input type="text" id="${id}-linha" class="ccla-campo" inputmode="numeric" autocomplete="off" placeholder="Cole a linha digitável do boleto" value="${this.esc(linhaFmt)}" onchange="${this.NOME}.setCodigoBarras(this.value)"></div>
+        <div class="ccon-boleto-campo ccon-boleto-nome"><label class="ccon-rot" for="${id}-nome">Beneficiário</label>
+          <input type="text" id="${id}-nome" class="ccla-campo" autocomplete="off" placeholder="Nome do beneficiário" value="${this.esc(b.nome || "")}" onchange="${this.NOME}.setBeneficiario('nome', this.value)"></div>
+        <div class="ccon-boleto-campo ccon-boleto-cnpj"><label class="ccon-rot" for="${id}-cnpj">CNPJ do beneficiário</label>
+          <input type="text" id="${id}-cnpj" class="ccla-campo" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00" value="${this.esc(this.cnpjFmt(b.cnpj))}" onchange="${this.NOME}.setBeneficiario('cnpj', this.value)"></div>
+      </div>
+      ${msg}
+      <p class="ccon-codbar-info ${cls}">${this.esc(partes.join(" "))}</p>`;
+  },
+
+  /** Anexa um arquivo no título do Sienge (POST /bills/{id}/attachments), como na tela Inserir nota fiscal. */
+  async anexarNoTitulo(billId, file, descricao) {
+    const base = ((window.SIENGE_CONFIG && SIENGE_CONFIG.baseUrl) || "/api/sienge-proxy").replace(/\/$/, "");
+    const fd = new FormData();
+    const nome = String(file.name || "boleto.pdf").slice(-100);
+    fd.append("file", file, nome);
+    const q = encodeURIComponent(String(descricao || nome).slice(0, 499));
+    const headers = { Accept: "application/json" };
+    if (typeof window.getBasicAuthHeader === "function") headers.Authorization = window.getBasicAuthHeader();
+    const res = await fetch(base + "/bills/" + encodeURIComponent(billId) + "/attachments?description=" + q, { method: "POST", headers, body: fd });
+    if (!res.ok) {
+      let det = "";
+      try { const j = await res.json(); det = j.clientMessage || j.developerMessage || j.message || ""; } catch (e) {}
+      throw new Error("anexo recusado: " + (det || "HTTP " + res.status));
+    }
+  },
+
+  /**
+   * Grava a linha digitável e o código de barras em cada título (PATCH payment-information/boleto-bancario),
+   * mantendo a forma de pagamento do título (19, Cartão de crédito). Um título por vez, por causa do limite do Sienge.
+   */
+  async gravarCodigoBarras() {
+    const s = this.state;
+    const f = s.fatura;
+    if (!f || s.gravandoCodBar) return;
+    const lido = this.lerCodigoBarras(f.codigoBarras && f.codigoBarras.linha);
+    if (!lido.ok || this.faltaBoleto(f.codigoBarras)) return;
+    const benef = f.codigoBarras.beneficiario;
+    const { alvos } = this.alvosCodigoBarras(this.conciliar());
+    if (!alvos.length) return;
+    if (!window.confirm("Gravar o boleto da fatura em " + alvos.length + " título(s) no Sienge?\n\nCódigo de barras: " + lido.linha
+      + "\nBeneficiário: " + benef.nome + " (" + this.cnpjFmt(benef.cnpj) + ")\nAnexo: " + s.boletoArquivo.name
+      + "\n\nA forma de pagamento dos títulos continua Cartão de crédito.")) return;
+    if (typeof window.siengePatch !== "function") {
+      s.codBarMsg = { erro: true, texto: "Não consegui falar com o Sienge nesta tela. Atualize a página e tente de novo." };
+      this.render();
+      return;
+    }
+    s.gravandoCodBar = true;
+    s.codBarMsg = { texto: "Gravando o código de barras: 0 de " + alvos.length + " títulos…" };
+    this.render();
+    const gravados = Object.assign({}, (f.codigoBarras && f.codigoBarras.gravados) || {});
+    const falhas = [];
+    let ok = 0;
+    for (let i = 0; i < alvos.length; i++) {
+      const t = alvos[i];
+      const ep = "/bills/" + encodeURIComponent(t.titulo) + "/installments/" + encodeURIComponent(t.parcela) + "/payment-information/boleto-bancario";
+      const antes = gravados[t.chave] || {};
+      const mesmoBoleto = antes.linha === lido.linha && (antes.cnpj || "") === benef.cnpj;
+      try {
+        if (!mesmoBoleto) await window.siengePatch(ep, {
+          // Título do cartão mantém a forma dele; o REEM passa a Cartão de crédito (19), como os demais.
+          paymentTypeId: t.tipo === "cartao" ? (Number(t.formaId) || 19) : 19,
+          boletoBancarioManualBarCodeNumber: lido.linha,
+          boletoBancarioBarCodeNumber: lido.codigo,
+          beneficiaryName: benef.nome,
+          beneficiaryCNPJNumber: benef.cnpj
+        });
+        gravados[t.chave] = { linha: lido.linha, cnpj: benef.cnpj, anexado: mesmoBoleto && antes.anexado, em: new Date().toISOString(), por: this.usuario() };
+        if (!gravados[t.chave].anexado) {
+          await this.anexarNoTitulo(t.titulo, s.boletoArquivo, "Boleto fatura Clara venc. " + this.dataBr(f.vencimento));
+          gravados[t.chave].anexado = true;
+        }
+        ok += 1;
+      } catch (e) {
+        const msg = String((e && e.message) || e).replace(/^Erro na requisição Sienge ERP:\s*/, "").slice(0, 200);
+        falhas.push({ t, msg });
+        console.warn("[Conciliação cartão] código de barras", t.titulo, e);
+        // Se o primeiro já foi recusado, os outros também seriam: para e mostra o motivo.
+        if (i === 0) break;
+      }
+      s.codBarMsg = { texto: "Gravando o código de barras: " + (i + 1) + " de " + alvos.length + " títulos…" };
+      const el = document.querySelector("#" + this.ROOT + " .ccon-codbar-info");
+      if (el) el.textContent = s.codBarMsg.texto;
+    }
+    f.codigoBarras = Object.assign({}, f.codigoBarras, { linha: lido.linha, gravados });
+    s.gravandoCodBar = false;
+    await this.gravar();
+    const feitos = alvos.filter((t) => !falhas.some((x) => x.t === t)).map((t) => t.titulo + "/" + t.parcela);
+    this.auditar("CARTAO_CODIGO_BARRAS", "código de barras " + lido.linha + " e beneficiário " + benef.nome + " (" + this.cnpjFmt(benef.cnpj) + "), com o boleto anexado, gravados em " + ok + " título(s)" + (ok ? ": " + feitos.join(", ") : "")
+      + (falhas.length ? " · falharam: " + falhas.map((x) => x.t.titulo + "/" + x.t.parcela + " (" + x.msg + ")").join("; ") : ""));
+    s.codBarMsg = falhas.length && !ok
+      ? { erro: true, texto: "O Sienge recusou a gravação no título " + falhas[0].t.titulo + "/" + falhas[0].t.parcela + ": " + falhas[0].msg + ". Nenhum título foi alterado." }
+      : falhas.length
+      ? { erro: true, texto: "Gravei em " + ok + " de " + alvos.length + " títulos. Não consegui gravar em: " + falhas.map((x) => x.t.titulo + "/" + x.t.parcela + " (" + x.msg + ")").join("; ") + "." }
+      : { texto: "Código de barras, beneficiário e boleto anexado em " + ok + " título(s) no Sienge. A forma de pagamento continua Cartão de crédito." };
+    this.render();
+  },
+
   corpoHtml() {
     const s = this.state;
-    const u = this.conciliar();
+    const u = this._pre || this.conciliar();
+    this._pre = null;
     this._ultimo = u;
     const conta = (pred) => u.compras.filter((l) => pred(u.res[l.id]));
     const soma = (lista) => lista.reduce((n, l) => n + l.valor, 0);
