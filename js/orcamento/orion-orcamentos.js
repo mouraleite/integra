@@ -745,7 +745,6 @@ const OrionOrcamentosApp = {
       ${this.erro ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:12px">${this.esc(this.erro)}</div>` : ""}
       ${this.htmlCarga()}
       ${this.htmlNovo ? this.htmlNovo() : ""}
-      <div style="padding:8px 12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;margin-bottom:12px;font-size:0.75rem">Tela de transição: orçamentos e forecasts trazidos do Órion. Enquanto o Órion estiver em uso, combine com a equipe em qual dos dois sistemas cada orçamento será editado, para não haver duas versões.</div>
       ${this.aviso ? `<div style="padding:10px 14px;border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;border-radius:8px;margin-bottom:12px">${this.esc(this.aviso)}</div>` : ""}
       ${corpo}`;
     if (window.lucide) window.lucide.createIcons();
