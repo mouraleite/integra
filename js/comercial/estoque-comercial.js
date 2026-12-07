@@ -2004,6 +2004,7 @@ const EstoqueComercialApp = {
       slot.kpiAVencer = u.kpiAVencer != null && Number.isFinite(Number(u.kpiAVencer)) ? Number(u.kpiAVencer) : null;
       // Vencido com juros e multa do Contas a Receber (currentBalanceWithAddition), gravado pela conferência.
       slot.kpiVencidas = u.kpiVencidas != null && Number.isFinite(Number(u.kpiVencidas)) ? Number(u.kpiVencidas) : null;
+      slot.parcelas = Array.isArray(u.openParcelas) ? u.openParcelas : null;
     });
     let emAtraso = 0;
     seen.forEach((slot) => {
@@ -2025,7 +2026,12 @@ const EstoqueComercialApp = {
       vencido += vencSaldo;
       // Com a Fila carregada, o atraso com juros e multa é o da Fila (mesma conta do relatório do Sienge).
       // O currentBalanceWithAddition da ficha soma acréscimo diferente e deixava o total ~124 mil acima.
-      const comAcrescimo = this.filaCarregada() ? ov : (slot.kpiVencidas != null ? slot.kpiVencidas : ov);
+      let comAcrescimo = this.filaCarregada() ? ov : (slot.kpiVencidas != null ? slot.kpiVencidas : ov);
+      // 07/12/2026: a Fila e a ficha trazem o título inteiro. Em obra com parceria (ex.: 17701 + 17702) o título é
+      // rateado entre os centros, e o atraso vinha com a parte do outro centro somada como se fosse juros e multa.
+      // Com as parcelas abertas da unidade (só a parte deste centro), aplica a regra do relatório do Sienge.
+      const pelaRegra = this.atrasoPelasParcelas(slot.parcelas, vencSaldo);
+      if (pelaRegra != null) comAcrescimo = pelaRegra;
       if (vencSaldo > 0.009) emAtraso += Math.max(vencSaldo, comAcrescimo);
     });
     const fila = this.resumoFila(rows);
@@ -2040,6 +2046,39 @@ const EstoqueComercialApp = {
     // Como o relatório Contas a Receber do Sienge (coluna Total): saldo a vencer + vencido com juros e multa.
     const aReceberTotal = aVencer + emAtraso;
     return { aReceber, aReceberTotal, emAtraso, filaAtraso, fimDeSemana, atraso, vencido, aVencer, ativos, quitados, distratados, inadimplentes, semSaldo };
+  },
+
+  /**
+   * Vencido com juros e multa pelas parcelas abertas da unidade (regra do relatório Contas a Receber:
+   * multa 2% + juros 1% a.m. pro rata dia). Parcela vencida em sábado, domingo ou feriado ainda pode ser paga
+   * sem acréscimo no dia útil seguinte. Devolve null se as parcelas não fecham com o vencido da unidade.
+   */
+  atrasoPelasParcelas(parcelas, vencSaldo) {
+    if (!Array.isArray(parcelas) || !parcelas.length || !(vencSaldo > 0.009)) return null;
+    const hoje = this.todayStr();
+    const util = (iso) => typeof window.isBusinessDayIso === "function"
+      ? window.isBusinessDayIso(iso)
+      : ![0, 6].includes(new Date(iso + "T12:00:00").getDay());
+    const dia = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
+    const proximoUtil = (iso) => {
+      const d = new Date(iso + "T12:00:00");
+      for (let i = 0; i < 10 && !util(d.toISOString().slice(0, 10)); i++) d.setDate(d.getDate() + 1);
+      return d.toISOString().slice(0, 10);
+    };
+    let principal = 0;
+    let total = 0;
+    parcelas.forEach((p) => {
+      const due = String((p && (p.due || p.dueDate)) || "").slice(0, 10);
+      const val = Number(p && p.val) || 0;
+      if (!due || due >= hoje || !(val > 0.009)) return;
+      principal += val;
+      total += val;
+      if (proximoUtil(due) >= hoje) return;
+      const dias = Math.max(0, Math.round((dia(hoje) - dia(due)) / 86400000));
+      total += Math.round(val * 2) / 100 + Math.round(val * dias / 30) / 100;
+    });
+    if (Math.abs(principal - vencSaldo) > 1) return null;
+    return total;
   },
 
   /** Soma das parcelas vencidas em dia não útil depois do último dia útil (ainda fora da Fila de cobrança). */
@@ -3106,10 +3145,15 @@ const EstoqueComercialApp = {
 
   companyIdOfCc(ccId) {
     const cc = (this.state.enterprises || []).find(c => String(c.id) === String(ccId));
-    if (cc && cc.companyId != null && cc.companyId !== "") return String(cc.companyId);
+    // O /cost-centers do Sienge traz a empresa em idCompany (companyId só em alguns caches).
+    const emp = (c) => {
+      if (!c) return "";
+      const v = c.companyId != null && c.companyId !== "" ? c.companyId : (c.idCompany != null && c.idCompany !== "" ? c.idCompany : (c.company && c.company.id));
+      return v != null && v !== "" ? String(v) : "";
+    };
+    if (emp(cc)) return emp(cc);
     const all = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
-    const found = all.find(x => String(x.id) === String(ccId));
-    return found && found.companyId != null ? String(found.companyId) : "";
+    return emp(all.find(x => String(x.id) === String(ccId)));
   },
 
   extractRows(res) {
