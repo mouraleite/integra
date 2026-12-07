@@ -11323,6 +11323,24 @@ window.nexAgingSpecialHtml = function(client) {
   return "";
 };
 
+/* Cliente pagando entrada Webro (tag Boleto WEBRO): mesma regra da aba "Elegíveis Pgto Entrada" das Notificações
+   (31+ dias de atraso depois do corte, sem NEX gerada). Com NEX já gerada, mostra "NEX enviada". Sub judice nem chega
+   aqui (a Fila trata antes). Fora da regra devolve "" e fica a tag Boleto WEBRO. */
+window.nexEntradaWebroTagHtml = function(client) {
+  if (!client) return "";
+  const days = Number(client.maxDaysDelay) || 0;
+  const entradaDays = 31;
+  const letter = typeof window.nexLetterForClient === "function" ? window.nexLetterForClient(client) : null;
+  const estilo = "margin: 0; padding: 2px 8px; font-size: 0.75rem; font-weight: 600; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;";
+  if (letter) {
+    const quando = (typeof window.nexFmtBr === "function") ? window.nexFmtBr(letter.date || letter.createdAt) : "";
+    return `<button class="btn btn-sm" onclick="event.stopPropagation(); window.openNexFollowup()" style="${estilo} background: #0f766e; color: #fff; border: 1px solid #0d5f58;" title="Pagando entrada Webro · NEX enviada${quando ? " em " + quando : ""}"><i data-lucide="mail-check" style="width: 14px; height: 14px;"></i> ${days} dias - NEX enviada</button>`;
+  }
+  if (days < entradaDays) return "";
+  if (typeof window.nexCrossedZeroAfterCutoff === "function" && !window.nexCrossedZeroAfterCutoff(days, entradaDays)) return "";
+  return `<button class="btn btn-sm" onclick="event.stopPropagation(); window.openNexElegiveisEntrada()" style="${estilo} background: #eab308; color: #fff; border: 1px solid #ca8a04;" title="Pagando entrada Webro com ${days} dias de atraso e sem NEX: abrir Notificações — Elegíveis Pgto Entrada"><i data-lucide="mail" style="width: 14px; height: 14px;"></i> ${days} dias - Enviar Nex</button>`;
+};
+
 window.webroOccurrenceWasReceived = function(occ, client) {
   if (!occ) return false;
   if (occ.promiseStatus === "Cumprido" || occ.webroRecebido || occ.receivedAt) return true;
@@ -14913,6 +14931,11 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
                       if (typeof window.clientIsAnaliseInternaJuridico === "function" && window.clientIsAnaliseInternaJuridico(client, thresholdJuridico)
                         && typeof window.getAnaliseInternaJuridicoAgingHtml === "function") {
                           return window.getAnaliseInternaJuridicoAgingHtml(client, true);
+                      }
+                      // Pagando entrada Webro com 31+ dias e sem NEX: é elegível à NEX (aba "Elegíveis Pgto Entrada").
+                      if (typeof window.nexEntradaWebroTagHtml === "function") {
+                          const nexEntrada = window.nexEntradaWebroTagHtml(client);
+                          if (nexEntrada) return nexEntrada;
                       }
                       return window.getEntradaWebroAgingHtml(client);
                   }
@@ -42403,6 +42426,12 @@ window.nexInFollowup = function(item) {
 window.openNexElegiveisZero = function() {
   sessionStorage.setItem("wesendActivePanel", "elegiveis-zero");
   sessionStorage.setItem("wesendReturnPanel", "elegiveis-zero");
+  if (typeof switchTab === "function") switchTab("wesend", "Notificações");
+};
+
+window.openNexElegiveisEntrada = function() {
+  sessionStorage.setItem("wesendActivePanel", "elegiveis-entrada");
+  sessionStorage.setItem("wesendReturnPanel", "elegiveis-entrada");
   if (typeof switchTab === "function") switchTab("wesend", "Notificações");
 };
 
