@@ -431,7 +431,7 @@
     setDept(v) { this.dept = v; this.limparEscopo(); },
     alternarMeses() { this.periodo = "escolher"; this.mesesOn = !this.mesesOn; this.render(); },
     alternarMes(i) { if (!this.mesesOn || this.periodo !== "escolher") return; const k = this.mesesSel.indexOf(i); if (k >= 0) this.mesesSel.splice(k, 1); else this.mesesSel.push(i); this.render(); },
-    setAba(a) { this.aba = a; this.render(); },
+    setAba(a) { if (a === "comparativo" && this.cmp) this.cmp.dfc = false; this.aba = a; this.render(); }, // clicar em "Comparativo de versões" sai da Visão DFC
     setT(aba, campo, v) {
       const t = this.tabs[aba];
       t[campo] = v;
@@ -1256,7 +1256,11 @@
     },
     /* ----- Visão DFC do comparativo (Órion: DFC › Comparar versões) ----- */
     abrirDfc() { const c = this.cmp; c.dfc = true; c.dfcA = c.a; c.dfcB = c.b; c.dfcRes = null; c.dfcPorMes = false; this.carregarDfc(); },
-    fecharDfc() { this.cmp.dfc = false; this.render(); },
+    fecharDfc() {
+      this.cmp.dfc = false; this.render();
+      // 07/12/2026: volta para o topo do comparativo, para ficar claro que saiu da Visão DFC
+      try { const r = document.querySelector("#orion-oxr-root .oxr-abas"); if (r) r.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { /* sem rolagem */ }
+    },
     setDfc(campo, v) { this.cmp[campo] = v; if (campo === "dfcA" || campo === "dfcB") return this.carregarDfc(); this.render(); },
     async carregarDfc() {
       const c = this.cmp, vs = this.versoesCmp("CONSOLIDADO");
@@ -1324,7 +1328,7 @@
         <div class="oxr-card">${window.OrionFiltros.grade([{ campos: [
           window.OrionFiltros.campo("Versão base", `<select class="idx-select" onchange="${N}.setDfc('dfcA',this.value)">${op(c.dfcA)}</select>`, "ofg-span2"),
           window.OrionFiltros.campo("Versão comparada", `<select class="idx-select" onchange="${N}.setDfc('dfcB',this.value)">${op(c.dfcB)}</select>`, "ofg-span2")] }],
-          `<button type="button" class="btn btn-primary" ${!c.dfcA || !c.dfcB || c.dfcCarregando ? "disabled" : ""} onclick="${N}.carregarDfc()">⇆ Comparar no DFC</button>`, { cls: "ofg-plano" })}
+          `<button type="button" class="btn btn-secondary" onclick="${N}.fecharDfc()">← Voltar</button><button type="button" class="btn btn-primary" ${!c.dfcA || !c.dfcB || c.dfcCarregando ? "disabled" : ""} onclick="${N}.carregarDfc()">⇆ Comparar no DFC</button>`, { cls: "ofg-plano" })}
           <div style="font-size:0.72rem;color:#6b8474;margin-top:8px">Mesma árvore da Visão DFC — colunas Base · Comparada · variação. Saídas negativas.</div></div>`;
       if (!c.dfcA || !c.dfcB) return topo + `<div class="oxr-vazio">Selecione as duas versões para montar o DFC comparativo.</div>`;
       if (c.dfcCarregando) return topo + `<div style="text-align:center;padding:30px;color:#64748b"><div class="spinner" style="margin:0 auto 15px;"></div>Montando o DFC comparativo…</div>`;
