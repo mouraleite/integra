@@ -2580,7 +2580,7 @@ const RelacionamentoApp = {
     ov.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:620px;max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:22px;">
       <div style="font-size:1.05rem;font-weight:800;color:#105436;">Averbação de quitação em matrícula</div>
       <div style="font-size:0.85rem;color:#64748b;margin-top:4px;">Requerimento ao Registro de Imóveis para averbar o Termo de Quitação na matrícula (art. 167, II, 32, da Lei 6.015/1973). Confira os dados abaixo.</div>
-      ${campo("averb-oficial", "Destinatário (Registro de Imóveis)", cfg.oficialPor && cfg.oficialPor[cidade] ? cfg.oficialPor[cidade] : ("Oficial de Registro de Imóveis e Anexos da Comarca de " + (cidade || "____") + "/SP"))}
+      ${campo("averb-oficial", "Destinatário (Registro de Imóveis)", cfg.oficialPor && cfg.oficialPor[cidade] ? cfg.oficialPor[cidade] : ("Oficial do Cartório de Registro de Imóveis de " + (cidade || "____") + "/SP"))}
       <label style="display:flex;gap:8px;align-items:center;font-size:0.85rem;margin:12px 0 4px;"><input type="checkbox" id="averb-cessao" onchange="document.getElementById('averb-cessao-txt').style.display=this.checked?'':'none'"> Houve cessão de direitos e obrigações</label>
       <input id="averb-cessao-txt" class="form-control" style="display:none;width:100%;" placeholder="Opcional: data ou dados da cessão">
       ${campo("averb-rep-nome", "Representante legal (nome)", cfg.repNome || "", "Nome de quem assina pela empresa")}
@@ -2634,6 +2634,8 @@ const RelacionamentoApp = {
       const e = (v) => this._escDoc(v == null ? "" : String(v));
       const preambulo = String(preambleText).trim().replace(/[.;,\s]+$/, "");
       const empresa = (preambulo.split(",")[0] || "MOURA LEITE DESENVOLVIMENTO E URBANIZAÇÃO LTDA").replace(/\*+/g, "").trim().toUpperCase();
+      // CNPJ da empresa: o do preâmbulo do centro de custo.
+      const cnpjEmp = (preambulo.match(/\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/) || [""])[0];
       const matricula = legalBase.MATRICULA || "____";
       const emp = String(legalBase.EMPREENDIMENTO || "____").replace(/^\s*\d+\s*-\s*/, "");
       // Compradores do contrato (nome e CPF/CNPJ) e o endereço do titular.
@@ -2658,9 +2660,14 @@ const RelacionamentoApp = {
       const cpfRep = repCpfDig.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
       const dataExt = new Date().toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" });
       const P = (html) => `<p style="margin:0 0 12px;text-indent:2.5em;">${html}</p>`;
-      const pag1 = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 26px;font-weight:bold;text-transform:uppercase;">Ilustríssimo(a) Senhor(a) ${e(oficial)}</div>
+      const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
+      const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
+      // Mesmo padrão do termo de quitação: "Título | Unidade" no topo e o título centralizado.
+      const pag1 = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 32px;">Título: ${e(titulo)} | Unidade: ${e(unidade || "____")}</div>
+        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 28px;">AVERBAÇÃO DE QUITAÇÃO EM MATRÍCULA</h2>
         <div class="qui-corpo" style="font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;color:#111;">
-        ${P(`${e(preambulo)}, vem, respeitosamente, à presença de Vossa Senhoria, requerer a <strong>averbação do Termo de Quitação</strong> na matrícula nº <strong>${e(matricula)}</strong> desta serventia.`)}
+        <p style="margin:0 0 22px;font-weight:bold;text-transform:uppercase;">Ilustríssimo Senhor ${e(oficial)}</p>
+        ${P(`<strong>${e(empresa)}</strong>${cnpjEmp ? `, inscrita no CNPJ/MF sob nº ${e(cnpjEmp)}` : ""}, vem, respeitosamente, requerer a <strong>AVERBAÇÃO DO TERMO DE QUITAÇÃO</strong> referente ao imóvel objeto da matrícula nº <strong>${e(matricula)}</strong>, dessa serventia.`)}
         ${P(`O imóvel integrou o empreendimento denominado <strong>${e(emp)}</strong>, constituído sob a modalidade de loteamento, tendo sido objeto de instrumento particular de compromisso de compra e venda${cessao}, celebrado com ${compradores}${residente}.`)}
         ${P(`O preço ajustado no instrumento contratual encontra-se integralmente quitado, conforme demonstra o Termo de Quitação ora apresentado, firmado pela requerente.`)}
         ${P(`O imóvel está devidamente identificado na matrícula nº <strong>${e(matricula)}</strong>, com a seguinte descrição:`)}
@@ -2678,13 +2685,14 @@ const RelacionamentoApp = {
         ${P(`A requerente declara, para os devidos fins, que o presente pedido se baseia na quitação integral do preço do imóvel e na documentação contratual apresentada, permanecendo o compromissário comprador responsável pela adoção das providências necessárias à lavratura e ao registro do título translativo de propriedade, bem como pelas obrigações tributárias e demais encargos que lhe sejam atribuídos no instrumento contratual.`)}
         ${P(`Diante do exposto, requer o recebimento e o processamento do presente pedido, com a consequente averbação do Termo de Quitação na matrícula nº <strong>${e(matricula)}</strong>, caso atendidos os requisitos legais e registrais aplicáveis.`)}
         <p style="margin:18px 0 0 2.5em;">Termos em que, pede deferimento.</p>
-        <p style="margin:26px 0 0;text-align:center;">${e(local)}/SP, ${e(dataExt)}.</p>
-        <div style="margin:60px auto 0;width:75%;text-align:center;">
-          <div style="border-top:1px solid #111;padding-top:6px;font-weight:bold;">${e(empresa)}</div>
-          <div>Por seu representante legal: ${e(repNome.toUpperCase())} · CPF nº ${e(cpfRep)}</div>
+        <div class="pdf-sign-keep" style="page-break-inside:avoid;break-inside:avoid;text-align:center;margin-top:2.6em;">
+          <div>${e(local)}/SP, ${e(dataExt)}.</div>
+          <div style="margin:2.6em auto 0;max-width:460px;">
+            <div style="border-top:1px solid #111;padding-top:10px;font-weight:700;">${e(empresa)}</div>
+            <div>Por seu representante legal: ${e(repNome.toUpperCase())}</div>
+            <div>CPF nº ${e(cpfRep)}</div>
+          </div>
         </div></div>`;
-      const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
-      const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
       const nome = (ctx.customer && ctx.customer.name) || ctx.sale.customerName || "";
       const fileName = typeof window.buildFichaPdfFilename === "function"
         ? window.buildFichaPdfFilename("Averbação de quitação em matrícula", { contrato: unidade, costCenterId: codEmp, titulo, nome })
