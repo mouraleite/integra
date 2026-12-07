@@ -13460,3 +13460,59 @@ div.cem-previa { white-space: normal; }
 /* 07/12/2026: relatório de início de contratos em dois botões (PDF e Excel) no espaço do botão antigo. */
 .zeropaid-toolbar-actions .inicio-rel-dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-width: 0; }
 .zeropaid-toolbar-actions .inicio-rel-dupla .fila-align-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+
+/* Engenharia › RAO da obra */
+.rao-page { display: flex; flex-direction: column; gap: 14px; }
+.rao-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 14px; }
+.rao-filtro { display: flex; flex-direction: column; gap: 4px; min-width: 200px; }
+.rao-filtro label { font-size: 11px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: .03em; }
+.rao-seg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
+.rao-seg button { border: 0; background: #fff; padding: 8px 14px; font-size: 13px; cursor: pointer; color: #334155; }
+.rao-seg button.on { background: var(--color-primary); color: #fff; font-weight: 600; }
+.rao-acoes { margin-left: auto; display: flex; gap: 8px; }
+.rao-acoes .btn i { width: 15px; height: 15px; }
+.rao-obras { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: #64748b; }
+.rao-chip { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 3px 11px; font-size: 12px; cursor: pointer; color: #475569; }
+.rao-chip.on { background: #e8f3ed; border-color: var(--color-primary); color: var(--color-primary); font-weight: 600; }
+.rao-chip-limpar, .rao-link { border: 0; background: none; color: var(--color-primary); text-decoration: underline; cursor: pointer; font-size: 12px; padding: 0; }
+.rao-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1100px) { .rao-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rao-card { background: #fff; border: 1px solid #e5e7eb; border-left: 4px solid var(--color-primary); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.rao-card.c2 { border-left-color: #1b8253; } .rao-card.c3 { border-left-color: #ea7a2a; } .rao-card.c4 { border-left-color: #64748b; }
+.rao-card label { font-size: 11px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: .03em; }
+.rao-card strong { font-size: 21px; color: #0f172a; }
+.rao-card small { font-size: 12px; color: #475569; line-height: 1.45; }
+.rao-dif { white-space: nowrap; font-weight: 600; }
+.rao-dif.acima { color: #b45309; } .rao-dif.abaixo { color: #15803d; }
+.rao-box { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 14px; }
+.rao-box h3 { margin: 0 0 10px; font-size: 14px; color: var(--color-primary); }
+.rao-chart { position: relative; height: 340px; }
+.rao-nota { font-size: 11px; color: #64748b; margin: 6px 0 0; }
+.rao-info { font-size: 13px; color: #334155; }
+.rao-t { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rao-t th { text-align: left; font-size: 11px; text-transform: uppercase; color: #64748b; border-bottom: 2px solid #e5e7eb; padding: 6px 8px; }
+.rao-t td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; }
+.rao-t .n { text-align: right; font-variant-numeric: tabular-nums; }
+.rao-t tr.rao-ano td { background: #f1f7f3; font-weight: 700; cursor: pointer; }
+.rao-t tr.rao-ano i { width: 14px; height: 14px; vertical-align: -2px; }
+.rao-t tr.rao-mes td:first-child { padding-left: 28px; }
+.rao-t tr.rao-mes.proj td { font-style: italic; color: #64748b; }
+.rao-t tr.rao-total td { font-weight: 700; border-top: 2px solid #cbd5e1; }
+.rao-t tr.rao-click { cursor: pointer; } .rao-t tr.rao-click:hover td { background: #f8fafc; }
+.rao-tag { font-size: 10px; padding: 1px 7px; border-radius: 999px; font-style: normal; }
+.rao-tag.r { background: #dcfce7; color: #166534; } .rao-tag.p { background: #ffedd5; color: #9a3412; }
+.rao-vazio { background: #fff; border: 1px dashed #cbd5e1; border-radius: 12px; padding: 40px; text-align: center; color: #64748b; }
+.rao-erro { color: #b91c1c; }
+.rao-aviso { color: #b45309; font-style: normal; font-size: 12px; }
+.rao-ov { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.rao-modal { background: #fff; border-radius: 14px; width: min(720px, 100%); max-height: calc(100vh - 32px); overflow: auto; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+.rao-modal-h { padding: 16px 20px; border-bottom: 1px solid #e5e7eb; display: flex; flex-direction: column; gap: 2px; }
+.rao-modal-h small { color: #64748b; }
+.rao-modal-b { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.rao-modal-f { padding: 12px 20px; border-top: 1px solid #e5e7eb; display: flex; justify-content: flex-end; gap: 8px; }
+.rao-prev-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; font-size: 13px; }
+.rao-prev-grid > div, .rao-prev-grid > label { display: flex; flex-direction: column; gap: 3px; }
+.rao-prev-grid span, .rao-prev-grid label { font-size: 11px; color: #64748b; font-weight: 600; }
+.rao-prev-t { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rao-prev-t th, .rao-prev-t td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; text-align: right; }
+.rao-prev-t th:first-child, .rao-prev-t td:first-child { text-align: left; }

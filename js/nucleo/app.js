@@ -3819,7 +3819,7 @@ window.bootEngenhariaCaucao = function () {
     "marketing-config": "marketing", "prestacao-contas": "marketing",
     "participacoes": "participacoes", "mutuo": "mutuo", "contas-pagar": "contas-pagar",
     "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
-    "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra",
+    "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "rao-obra",
     "relacionamento_obras": "previsao-obras", "consultar-titulo": "consultar-titulo",
     "antecipacoes": "antecipacoes"
   };
@@ -4161,6 +4161,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "engenharia-caucao": "Gestão de caução",
     "engenharia-custo-obra": "Custo obra",
     "engenharia-acompanhamento": "Acompanhamento de obra",
+    "engenharia-rao": "RAO da obra",
     "engenharia-config": "Configurações",
     "construcao-engenharia": "Gestão de caução",
     "construcao-compras": "Follow-up de previsões",
@@ -4255,6 +4256,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "engenharia-caucao": "shield-check",
     "engenharia-custo-obra": "hard-hat",
     "engenharia-acompanhamento": "building-2",
+    "engenharia-rao": "chart-column",
     "engenharia-config": "settings",
     "construcao-engenharia": "shield-check",
     "construcao-compras": "clipboard-list",
@@ -4418,6 +4420,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (window.CustoObraApp && typeof window.CustoObraApp.init === "function") window.CustoObraApp.init();
   } else if (tabId === "engenharia-acompanhamento") {
     if (window.AcompanhamentoObraApp && typeof window.AcompanhamentoObraApp.init === "function") window.AcompanhamentoObraApp.init();
+  } else if (tabId === "engenharia-rao") {
+    if (window.RaoObraApp && typeof window.RaoObraApp.init === "function") window.RaoObraApp.init();
   } else if (tabId === "vistoria" || tabId === "vistoria-app") {
     try {
       // Vistoria (link) e Vistoria (app) usam a mesma tela; muda só o botão final (WhatsApp x app).

@@ -419,6 +419,7 @@ const ConfigUsersApp = {
         { id: "caucao", label: "Gestão de caução", permBase: "sub_eng_geral_caucao" },
         { id: "custo_obra", label: "Custo obra", permBase: "sub_eng_geral_custo_obra" },
         { id: "acompanhamento", label: "Acompanhamento de obra", permBase: "sub_eng_geral_acompanhamento" },
+        { id: "rao", label: "RAO da obra", permBase: "sub_eng_geral_rao" },
         { id: "config", label: "Configurações", permBase: "sub_eng_geral_config" }
       ] }]
     },
@@ -599,10 +600,6 @@ const ConfigUsersApp = {
     {
       name: "Suporte", icon: "headphones", key: "mod_suporte",
       submodules: [{ name: "Suporte", key: "sub_suporte_geral", actions: [{ id: "chamados", label: "Suporte" }] }]
-    },
-    {
-      name: "Teste", icon: "flask-conical", key: "mod_teste", direct: true,
-      submodules: []
     },
     {
       name: "Configurações gerais", icon: "settings-2", key: "mod_cfg",
