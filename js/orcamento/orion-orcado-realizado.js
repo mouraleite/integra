@@ -731,8 +731,24 @@
       }).join("");
       return html + `<div style="font-size:0.66rem;color:#94a3b8;margin-top:4px">Verde: ajudou o ${t.bloco === "despesas" ? "gasto (economia)" : "resultado"} · vermelho: piorou. ${t.bloco === "resultado" ? "" : "Os 4 maiores desvios e o restante somado."}</div>`;
     },
+    /** Cascata simples: início → passos [rótulo, valor, favorável] → fim (07/12/2026). */
+    cascataSimples(iniL, iniV, passos, fimL, fimV, fmt, nota) {
+      const pts = [0, iniV, fimV]; let a2 = iniV; passos.forEach(([, v]) => { a2 += v; pts.push(a2); });
+      const mn = Math.min(...pts), mx = Math.max(...pts), amp = mx - mn || 1, X = (v) => ((v - mn) / amp) * 100;
+      const linhas = [[iniL, iniV, null, "ref", 0]]; let acc = iniV;
+      passos.forEach(([l, v, fav]) => { linhas.push([l, v, fav, "passo", acc]); acc += v; });
+      linhas.push([fimL, fimV, null, "real", 0]);
+      return linhas.map(([l, v, fav, tipo, ini]) => {
+        const a = tipo === "passo" ? ini : 0, bfim = tipo === "passo" ? ini + v : v, esq = Math.min(X(a), X(bfim)), larg = Math.max(0.6, Math.abs(X(bfim) - X(a)));
+        const cor = tipo === "ref" ? "#94a3b8" : tipo === "real" ? "#105436" : Math.abs(v) < 0.5 ? "#cbd5e1" : fav ? "#10b981" : "#ef4444";
+        return `<div style="display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr) auto;gap:8px;align-items:center;margin:4px 0;font-size:0.76rem"><span title="${this.esc(l)}" style="color:#334155;${tipo !== "passo" ? "font-weight:800" : ""};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${this.esc(l)}</span>
+          <div style="position:relative;height:16px;background:#f7faf8;border-radius:3px"><div style="position:absolute;left:${esq.toFixed(2)}%;width:${larg.toFixed(2)}%;top:2px;bottom:2px;background:${cor};border-radius:3px"></div>${mn < 0 ? `<div style="position:absolute;left:${X(0).toFixed(2)}%;top:0;bottom:0;border-left:1px dashed #94a3b8"></div>` : ""}</div>
+          <b style="color:${tipo === "passo" ? cor : "#0f2a1c"};font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;min-width:110px">${tipo === "passo" ? this.sinal(v) : ""}${fmt(v)}</b></div>`;
+      }).join("") + (nota ? `<div style="font-size:0.66rem;color:#94a3b8;margin-top:4px">${nota}</div>` : "");
+    },
     /** Gráfico mensal: barras referência × realizado (com valores) e, embaixo, o acumulado do ano das duas. Meses sem realizado ficam esmaecidos. */
-    graficoMensal(meses, refLabel, unid, ate, inv, titulo) {
+    graficoMensal(meses, refLabel, unid, ate, inv, titulo, realLabel) {
+      const rL = realLabel || "Realizado";
       if (!meses.length) return "";
       const n = meses.length, W = 1400, pl = 70, pr = 20, larg = (W - pl - pr) / n;
       const t1 = 30, h1 = 190, t2 = t1 + h1 + 72, h2 = 150, H = t2 + h2 + 30;
@@ -754,7 +770,7 @@
         const fut = m.i >= ate, op = fut ? 0.35 : 1;
         const barra = (v, x, cor, rot) => { const ya = y1(Math.max(0, v)), yb = y1(Math.min(0, v)); return `<rect x="${x.toFixed(1)}" y="${ya.toFixed(1)}" width="${bw}" height="${Math.max(1, yb - ya).toFixed(1)}" fill="${cor}" opacity="${op}" rx="2"><title>${MES[m.i]} · ${rot}: ${fx(v)}</title></rect><text x="${(x + bw / 2).toFixed(1)}" y="${(v >= 0 ? ya - 5 : yb + 13).toFixed(1)}" font-size="11" text-anchor="middle" fill="${cor === "#94a3b8" ? "#64748b" : cor}" font-weight="700" opacity="${op}" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; };
         svg += barra(m.ref, xm(k) - bw - 2, "#94a3b8", refLabel);
-        if (!fut) svg += barra(m.real, xm(k) + 2, m.real < 0 ? "#f87171" : "#1b8253", "Realizado");
+        if (!fut) svg += barra(m.real, xm(k) + 2, m.real < 0 ? "#f87171" : "#1b8253", rL);
         svg += `<text x="${xm(k).toFixed(1)}" y="${t1 + h1 + 18}" font-size="12" text-anchor="middle" fill="#4a6355" font-weight="700">${MES[m.i]}</text>`;
         if (!fut) svg += `<text x="${xm(k).toFixed(1)}" y="${t1 + h1 + 33}" font-size="11" text-anchor="middle" font-weight="700" fill="${m.favoravel ? "#047857" : "#b91c1c"}">Δ ${this.sinal(m.varRs)}${fx(m.varRs)}</text>`;
         svg += `<text x="${xm(k).toFixed(1)}" y="${H - 8}" font-size="12" text-anchor="middle" fill="#4a6355">${MES[m.i]}</text>`;
@@ -764,7 +780,7 @@
       acR.forEach((v, k) => { const r2 = acRe[k], cima = r2 == null || v >= r2; svg += `<circle cx="${xm(k).toFixed(1)}" cy="${y2(v).toFixed(1)}" r="3" fill="#94a3b8"/><text x="${xm(k).toFixed(1)}" y="${(y2(v) + (cima ? -8 : 16)).toFixed(1)}" font-size="10.5" text-anchor="middle" fill="#64748b" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; });
       acRe.forEach((v, k) => { if (v == null) return; const cima = v > acR[k]; svg += `<circle cx="${xm(k).toFixed(1)}" cy="${y2(v).toFixed(1)}" r="3.5" fill="#105436"/><text x="${xm(k).toFixed(1)}" y="${(y2(v) + (cima ? -8 : 16)).toFixed(1)}" font-size="10.5" font-weight="700" text-anchor="middle" fill="#105436" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; });
       svg += "</svg>";
-      return `<div class="oxr-box" style="margin:8px 0"><h5><span>📈 ${titulo || this.esc(refLabel) + " × realizado"}</span><span style="font-weight:700;text-transform:none;letter-spacing:0;display:flex;gap:12px;flex-wrap:wrap"><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#94a3b8"></span> ${this.esc(refLabel)}</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#1b8253"></span> Realizado</span><span><span style="display:inline-block;width:16px;border-top:2.5px dashed #94a3b8;vertical-align:middle"></span> ${this.esc(refLabel)} acumulado</span><span><span style="display:inline-block;width:16px;border-top:2.5px solid #105436;vertical-align:middle"></span> Realizado acumulado</span><span style="color:#94a3b8">meses sem realizado esmaecidos</span></span></h5>${svg}</div>`;
+      return `<div class="oxr-box" style="margin:8px 0"><h5><span>📈 ${titulo || this.esc(refLabel) + " × realizado"}</span><span style="font-weight:700;text-transform:none;letter-spacing:0;display:flex;gap:12px;flex-wrap:wrap"><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#94a3b8"></span> ${this.esc(refLabel)}</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#1b8253"></span> ${this.esc(rL)}</span><span><span style="display:inline-block;width:16px;border-top:2.5px dashed #94a3b8;vertical-align:middle"></span> ${this.esc(refLabel)} acumulado</span><span><span style="display:inline-block;width:16px;border-top:2.5px solid #105436;vertical-align:middle"></span> ${this.esc(rL)} acumulado</span>${realLabel ? "" : `<span style="color:#94a3b8">meses sem realizado esmaecidos</span>`}</span></h5>${svg}</div>`;
     },
     notaCalculo() {
       const c = this.calc;
@@ -1239,20 +1255,42 @@
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${c.tipo === "VENDAS" ? `<span style="border-right:1px solid #dfe9e3;padding-right:6px">${this.chips([["todos", "Todos"], ["vendas", "Vendas"], ["distratos", "Distratos"], ["liquido", "VGV líquido"]], c.vCat, `${N}.setCmp('vCat','$')`)}</span><span style="border-right:1px solid #dfe9e3;padding-right:6px">${this.chips([["vgv", "VGV"], ["unidades", "Nº vendas"]], c.vMet, `${N}.setCmp('vMet','$')`)}</span>` : ""}${this.chips([["executiva", "▦ Executiva"], ["analitica", "☰ Analítica"]], c.visao, `${N}.setCmp('visao','$')`)}</div></div></div>`;
       if (c.visao === "analitica") return config + kpi + this.htmlCmpAnalitica(I, r, fmtE, corV);
       const abrir = (view, busca, modo) => `${N}.abrirCmpAnalitica('${view || ""}','${this.esc(String(busca || "").replace(/['\\]/g, "").slice(0, 24))}','${modo || ""}')`;
-      const comp = [["Alterações", I.impAlt, I.pAlt, "#64748b"], ["Inclusões", I.impInc, I.pInc, "#0ea5e9"], ["Exclusões", I.impExc, I.pExc, "#f59e0b"]].map(([l, v, p, cor]) => `<div style="margin-bottom:6px"><div style="display:flex;justify-content:space-between;font-size:0.74rem"><span style="color:#4a6355">${l} · ${Math.round(p * 100)}%</span><b style="color:${corV(v)}">${this.sinal(v)}${fmtE(v)}</b></div><div class="oxr-bar"><div style="width:${Math.min(100, p * 100)}%;background:${cor}"></div></div></div>`).join("");
-      const tags = [["Linhas", I.counts.totalLinhas, `${I.counts.comDesvio} c/ desvio`], ["Favoráveis", I.counts.favoravel, fmtE(I.saldoFav), "#bbf7d0", "#f0fdf4"], ["Desfavoráveis", I.counts.desfavoravel, fmtE(I.saldoDesf), "#fecaca", "#fef2f2"], ["Inclusões", I.counts.inclusoes, fmtE(I.impInc)], ["Exclusões", I.counts.exclusoes, fmtE(I.impExc)], ["Alterações", I.counts.alteracoes, fmtE(I.impAlt)], ["Top 5", Math.round(I.top5 * 100) + "%", "desvio abs."], ["Top 10", Math.round(I.top10 * 100) + "%", "desvio abs."]]
-        .map(([l, v, h, b, bg]) => `<span class="oxr-tag" title="${this.esc(h)}" style="${b ? `border-color:${b};background:${bg}` : ""}"><span>${l}</span><b>${v}</b></span>`).join("");
-      const desp = c.tipo === "DESPESAS";
-      const drivers = I.all.slice(0, 5).map((i) => this.driver(`${i.cc} ${i.cc_nome} · ${i.plano_rot}`, i.varRs, i.shareAbs || 0, i.favoravel, fmtE, desp ? `${N}.irAnalitico('analitico1')` : abrir("destaques", i.cc_nome))).join("") || `<div style="font-size:0.78rem;color:#6b8474">Nenhum desvio.</div>`;
-      const porProd = I.topProdutos.slice(0, 3).map((p) => this.driver(p.label, p.varRs, p.shareAbs, favTipo(p.varRs, c.tipo), fmtE, desp ? `${N}.irAnalitico('analitico1')` : abrir("", p.label))).join("");
-      const porPlano = I.topPlanos.slice(0, 3).map((p) => this.driver(p.label, p.varRs, p.shareAbs, favTipo(p.varRs, c.tipo), fmtE, desp ? `${N}.irAnalitico('analitico2')` : abrir("", p.label))).join("");
-      return config + kpi + `<div class="oxr-g2" style="margin-top:0"><div class="oxr-box"><h5><span>${fav ? "✓" : "!"} Leitura executiva</span></h5><div style="font-size:0.8rem;color:#334155;line-height:1.5">${this.esc(I.narrative)}</div></div><div class="oxr-box"><h5>Composição do desvio</h5>${comp}</div></div>
-        <div class="oxr-tags">${tags}</div>
-        ${this.strip(I.mensal, fmtE, "Referência", "Realizado", abrir("destaques", "", "mes"), I.un ? "un" : "")}
-        <div class="oxr-g3"><div class="oxr-box"><h5>🎯 Pontos de atenção</h5>${this.alertas(I.alertas)}</div>
-          <div class="oxr-box"><h5><span>📈 Top drivers (linha)</span><button type="button" class="oxr-link" onclick="${desp ? `${N}.irAnalitico('analitico1')` : abrir("destaques")}">Ver todos →</button></h5>${drivers}</div>
-          <div class="oxr-box" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px"><div><h5>▤ Por produto</h5>${porProd}</div><div><h5>Por plano</h5>${porPlano}</div></div></div>
-        <div style="border:1px dashed #cfe0d6;border-radius:10px;background:#fbfdfc;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.76rem;color:#4a6355">${desp ? "Detalhe transacional de Contas a Pagar nos analíticos e ledger CP." : "Precisa do detalhe linha a linha? Use a visão analítica com busca, filtros e exportação."}${desp ? this.linksDespesas() : `<button type="button" class="oxr-link" onclick="${abrir("destaques")}">Abrir analítica ›</button>`}</div>`;
+      // 07/12/2026: visão executiva para diretores — cartões, leitura em frases, cascata, gráfico mensal e top 5 aumentos / reduções
+      const desp = c.tipo === "DESPESAS", nA = r.nomeA, nB = r.nomeB;
+      const oque = { CONSOLIDADO: "o resultado", DESPESAS: "as despesas", RECEITAS: "as receitas", VENDAS: c.vCat === "distratos" ? "os distratos" : c.vCat === "vendas" ? "as vendas" : "o VGV" }[c.tipo] || "o total";
+      const muda = (v) => (Math.abs(v) < 0.5 ? "sem mudança" : v < 0 ? `redução de ${fmtE(Math.abs(v))}` : `aumento de ${fmtE(Math.abs(v))}`);
+      const card = (lbl, val, sub, estilo) => `<div class="oxr-box" style="padding:12px 14px;${estilo || ""}"><div class="oxr-lbl">${lbl}</div><div style="font-size:1.4rem;font-weight:800;color:#0f2a1c;font-variant-numeric:tabular-nums;margin-top:2px">${val}</div><div style="font-size:0.72rem;color:#6b8474;margin-top:2px">${sub}</div></div>`;
+      const nMud = I.counts.alteracoes + I.counts.inclusoes + I.counts.exclusoes;
+      const vendasChips = c.tipo === "VENDAS" ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px">${this.chips([["todos", "Todos"], ["vendas", "Vendas"], ["distratos", "Distratos"], ["liquido", "VGV líquido"]], c.vCat, `${N}.setCmp('vCat','$')`)}<span style="border-left:1px solid #dfe9e3;padding-left:6px">${this.chips([["vgv", "VGV"], ["unidades", "Nº vendas"]], c.vMet, `${N}.setCmp('vMet','$')`)}</span></div>` : "";
+      const topo = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div style="font-size:0.78rem;color:#4a6355"><b>${this.esc(tipoLabel)}</b> · ${this.esc(nA)} × ${this.esc(nB)} · ${this.rotPeriodo(I.ms)}</div>${this.chips([["executiva", "▦ Executiva"], ["analitica", "☰ Analítica"]], c.visao, `${N}.setCmp('visao','$')`)}</div>${vendasChips}
+        <div class="oxr-g4" style="margin-top:0">${card("Versão base", fmtE(I.A), this.esc(nA))}${card("Versão comparada", fmtE(I.B), this.esc(nB))}
+          ${card("Variação", `<span style="color:${tom.value}">${this.sinal(I.gv)}${fmtE(I.gv)}</span>`, `<b style="color:${tom.muted}">${this.sinal(I.gp)}${this.pc(I.gp, 1)}</b> · ${muda(I.gv)}`, `background:${tom.panel}`)}
+          ${card("Itens que mudaram", this.un(nMud), `${I.counts.alteracoes} alterados · ${I.counts.inclusoes} incluídos · ${I.counts.exclusoes} excluídos`)}</div>`;
+      const nomeIt = (it) => { const x = `${it.cc} ${it.cc_nome} · ${it.plano_rot}`; return this.esc(x.length > 70 ? x.slice(0, 68) + "…" : x); };
+      const aum = I.all.filter((it) => it.varRs > 0).sort((a, b) => b.varRs - a.varRs), red = I.all.filter((it) => it.varRs < 0).sort((a, b) => a.varRs - b.varRs);
+      const lst = (arr) => arr.slice(0, 2).map((it) => `${nomeIt(it)} (<b style="color:${corV(it.varRs)}">${this.sinal(it.varRs)}${fmtE(it.varRs)}</b>)`).join("; ");
+      const orig = [["alterações", I.impAlt], ["inclusões", I.impInc], ["exclusões", I.impExc]].filter(([, v]) => Math.abs(v) >= 0.5).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+      const mesesM = I.mensal.slice().filter((m) => Math.abs(m.varRs) >= 0.5).sort((a, b) => Math.abs(b.varRs) - Math.abs(a.varRs)).slice(0, 3);
+      const fr2 = [`<b>${this.esc(nB)}</b> × <b>${this.esc(nA)}</b>: ${oque} ${Math.abs(I.gv) < 0.5 ? "não mudam" : `tem <b>${muda(I.gv)}</b> (${this.sinal(I.gp)}${this.pc(I.gp, 1)})`}.`];
+      if (orig.length) fr2.push(`De onde vem: ${orig.map(([l, v]) => `${l} <b style="color:${corV(v)}">${this.sinal(v)}${fmtE(v)}</b>`).join(", ")}.`);
+      if (aum.length) fr2.push(`Maiores aumentos: ${lst(aum)}.`);
+      if (red.length) fr2.push(`Maiores reduções: ${lst(red)}.`);
+      if (mesesM.length) fr2.push(`Meses que mais mudaram: ${mesesM.map((m) => `${MES[m.i]} (<b style="color:${corV(m.varRs)}">${this.sinal(m.varRs)}${fmtE(m.varRs)}</b>)`).join(", ")}.`);
+      const leitura = `<ul style="margin:0;padding-left:18px;font-size:0.82rem;color:#334155;line-height:1.55">${fr2.map((x) => `<li style="margin-bottom:4px">${x}</li>`).join("")}</ul>`;
+      const cascata = this.cascataSimples(nA, I.A, [["Alterações", I.impAlt, favTipo(I.impAlt, c.tipo)], ["Inclusões", I.impInc, favTipo(I.impInc, c.tipo)], ["Exclusões", I.impExc, favTipo(I.impExc, c.tipo)]], nB, I.B, fmtE,
+        `Verde: ${desp ? "reduz o gasto" : "melhora o número"} · vermelho: ${desp ? "aumenta o gasto" : "piora o número"}.`);
+      // top 5 aumentos e reduções, agrupados por linha, produto ou plano
+      const agr = c.agr || "linha";
+      const base = agr === "produto" ? I.topProdutos.map((p) => ({ nome: p.label, varRs: p.varRs })) : agr === "plano" ? I.topPlanos.map((p) => ({ nome: p.label, varRs: p.varRs })) : I.all.map((it) => ({ nome: `${it.cc} ${it.cc_nome} · ${it.plano_rot}`, varRs: it.varRs, cc: it.cc_nome }));
+      const top = (pos) => { const l = base.filter((o) => (pos ? o.varRs > 0 : o.varRs < 0)).sort((a, b) => Math.abs(b.varRs) - Math.abs(a.varRs)).slice(0, 5), mxA = Math.max(1, ...l.map((o) => Math.abs(o.varRs)));
+        return l.map((o) => this.driver(o.nome, o.varRs, Math.abs(o.varRs) / mxA, favTipo(o.varRs, c.tipo), fmtE, desp ? `${N}.irAnalitico('${agr === "plano" ? "analitico2" : "analitico1"}')` : abrir("destaques", o.cc || o.nome))).join("") || `<div style="font-size:0.78rem;color:#6b8474">Nenhum.</div>`; };
+      const agrChips = `<span style="display:flex;gap:4px;align-items:center;text-transform:none;letter-spacing:0"><span class="oxr-lbl" style="margin:0">Agrupar por</span>${this.chips([["linha", "Linha"], ["produto", "Produto"], ["plano", "Plano"]], agr, `${N}.setCmp('agr','$')`)}</span>`;
+      const tops = `<div style="display:flex;justify-content:flex-end;margin-top:8px">${agrChips}</div><div class="oxr-g2" style="grid-template-columns:1fr 1fr;margin-top:4px"><div class="oxr-box"><h5>⬆️ Top 5 aumentos</h5>${top(true)}</div><div class="oxr-box"><h5><span>⬇️ Top 5 reduções</span><button type="button" class="oxr-link" onclick="${desp ? `${N}.irAnalitico('analitico1')` : abrir("destaques")}">Ver todos →</button></h5>${top(false)}</div></div>`;
+      const atencao = I.alertas && I.alertas.length ? `<div class="oxr-box" style="margin-top:8px"><h5>🎯 Pontos de atenção</h5>${this.alertas(I.alertas)}</div>` : "";
+      return config + topo + `<div class="oxr-g2"><div class="oxr-box"><h5>Leitura executiva</h5>${leitura}</div><div class="oxr-box"><h5>Da versão base à comparada</h5>${cascata}</div></div>`
+        + this.graficoMensal(I.mensal, nA, I.un ? "un" : "", 12, desp, `${this.esc(nA)} × ${this.esc(nB)} por mês`, nB)
+        + tops + atencao
+        + `<div style="border:1px dashed #cfe0d6;border-radius:10px;background:#fbfdfc;padding:8px 12px;margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.76rem;color:#4a6355">${desp ? "Detalhe transacional de Contas a Pagar nos analíticos e ledger CP." : "Precisa do detalhe linha a linha? Use a visão analítica com busca, filtros e exportação."}${desp ? this.linksDespesas() : `<button type="button" class="oxr-link" onclick="${abrir("destaques")}">Abrir analítica ›</button>`}</div>`;
     },
     /* ----- Visão DFC do comparativo (Órion: DFC › Comparar versões) ----- */
     abrirDfc() { const c = this.cmp; c.dfc = true; c.dfcA = c.a; c.dfcB = c.b; c.dfcRes = null; c.dfcPorMes = false; this.carregarDfc(); },
