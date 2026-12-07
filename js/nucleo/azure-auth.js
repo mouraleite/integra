@@ -370,8 +370,20 @@ async function buscarTokenIntegra() {
     const r = await msalInstance.acquireTokenSilent({ scopes: ["user.read"], account: conta, forceRefresh: !!renovar });
     return (r && r.idToken) || "";
   };
-  let token = await pedir(false);
-  if (!token || expiracaoDoToken(token) - Date.now() < 5 * 60 * 1000) token = await pedir(true);
+  // 07/12/2026: a renovação guardada da Microsoft vale 24 h em app de navegador; depois de um fim de semana ela falha.
+  // Antes de pedir para entrar de novo, tenta o login da Microsoft que já está aberto no navegador (ssoSilent).
+  const sso = async () => {
+    if (typeof msalInstance.ssoSilent !== "function") return "";
+    const r = await msalInstance.ssoSilent({ scopes: ["user.read"], loginHint: conta.username });
+    return (r && r.idToken) || "";
+  };
+  let token = "";
+  try {
+    token = await pedir(false);
+    if (!token || expiracaoDoToken(token) - Date.now() < 5 * 60 * 1000) token = await pedir(true);
+  } catch (e) {
+    try { token = await sso(); } catch (e2) { token = ""; }
+  }
   if (token) tokenIntegra = { valor: token, exp: expiracaoDoToken(token) };
   return token || "";
 }
@@ -408,6 +420,9 @@ function avisoLoginExpirado(mostrar) {
     + '<button type="button" style="height:32px;border:0;border-radius:8px;background:#fff;color:#7c2d12;font-weight:800;padding:0 12px;cursor:pointer;white-space:nowrap;">Entrar de novo</button>';
   el.querySelector("button").addEventListener("click", () => {
     tokenIntegra = { valor: "", exp: 0 };
+    // 07/12/2026: nos endereços de teste (*.vercel.app) o login abre na própria aba (a janela da Microsoft não volta
+    // para a tela, igual ao login de entrada); a página recarrega já com o login renovado.
+    if (previewDaVercel()) { entrarDeNovoNaAba(); return; }
     getIntegraTokenInterativo().then((t) => {
       if (!t) return;
       avisoLoginExpirado(false);
@@ -416,6 +431,22 @@ function avisoLoginExpirado(mostrar) {
     });
   });
   document.body.appendChild(el);
+}
+
+/** Renova o login na própria aba (redirecionamento para a Microsoft e volta). Usado quando a janela não serve. */
+function entrarDeNovoNaAba() {
+  if (!msalInstance || typeof msalInstance.acquireTokenRedirect !== "function") { window.location.reload(); return; }
+  abrirEspacoParaLogin();
+  try { clearMsalInteractionLock(); } catch (e) {}
+  const pedido = { scopes: ["user.read"] };
+  const conta = contaMicrosoftAtual();
+  const sessao = getCurrentUser();
+  if (conta) pedido.account = conta;
+  else if (sessao && sessao.email) pedido.loginHint = sessao.email;
+  Promise.resolve(msalReady).catch(() => {}).then(() => msalInstance.acquireTokenRedirect(pedido)).catch((e) => {
+    console.warn("[Integra] Não foi possível abrir o login da Microsoft:", (e && (e.errorCode || e.message)) || e);
+    window.location.reload();
+  });
 }
 
 // Para ações sensíveis (ex.: publicar na produção): se não houver token pronto, abre a janela da
