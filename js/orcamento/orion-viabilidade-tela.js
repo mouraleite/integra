@@ -514,7 +514,7 @@
             <td style="font-weight:700;color:#105436" title="${e(nomeOrd(v))}">📁 ${e(nomeOrd(v))}</td>
             <td>${e(String(v.city || "—").toLocaleUpperCase("pt-BR"))}</td>
             <td class="is-center">${pill(v.status || "Rascunho")}</td>
-            <td class="is-center">${cens.length ? `<span title="Ao abrir, escolha a versão" style="display:inline-block;padding:1px 8px;border-radius:999px;background:#e7f6ee;color:#105436;font-weight:700">${1 + cens.length} versões</span>` : "1"}</td>
+            <td class="is-center"><span ${cens.length ? 'title="Ao abrir, escolha a versão" ' : ""}style="display:inline-block;padding:1px 8px;border-radius:999px;background:#e7f6ee;color:#105436;font-weight:700">${1 + cens.length} ${cens.length ? "versões" : "versão"}</span></td>
             <td class="is-center">${dt(v)}</td>
             <td class="is-right tvig-acoes">${this.acoesLinhaOrion(v)}</td></tr>`;
       }).join("");
