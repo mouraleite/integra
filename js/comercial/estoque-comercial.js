@@ -1381,7 +1381,7 @@ const EstoqueComercialApp = {
     if (!String(g.at || "").startsWith(this.todayStr())) return false;
     const ids = this.ccsParaConferir();
     if (!ids.length) return false;
-    const feitos = new Set((g.ccs || []).map((c) => String(c.ccId)));
+    const feitos = new Set((g.ccs || []).filter((c) => this.conferidoCompleto(c)).map((c) => String(c.ccId)));
     return ids.every((id) => feitos.has(String(id)));
   },
 
@@ -1392,8 +1392,10 @@ const EstoqueComercialApp = {
     if (!forcar && (this.state._autoFinanceRunning || this.state.loading)) return;
     if (!this.state.units.length) return;
     this.fillEnterprisesFromUnits();
-    if (!this.state.enterprises.length) {
-      try { await this.loadEnterprises(); } catch (e) {}
+    // Forçar relê os centros de custo do Sienge: sem o nome do centro e o da parceria (17701/17702) não há rateio.
+    if (forcar || !this.state.enterprises.length || !this.state._enterprisesSienge) {
+      try { await this.loadEnterprises({ forcar }); } catch (e) {}
+      this.fillEnterprisesFromUnits();
     }
     if (!forcar && this.conferenciaGeralDoDiaCompleta()) return;
     if (forcar && this.faltamConferencia() === 0) return;
@@ -1403,7 +1405,7 @@ const EstoqueComercialApp = {
     try {
       const g = this.loadConferenciaGeral();
       const mesmoDia = !!(g && String(g.at || "").startsWith(this.todayStr()));
-      const retomar = !!(g && (g.ccs || []).length && (forcar || (mesmoDia && (g.interrompido || g.rodando))));
+      const retomar = !!(g && (g.ccs || []).length && (forcar || mesmoDia));
       await this.conferirTodos({ retomar });
     } catch (e) {
       console.warn("[Estoque] conferência geral", e);
@@ -1417,15 +1419,17 @@ const EstoqueComercialApp = {
     }
   },
 
-  async loadEnterprises() {
+  async loadEnterprises(opts) {
     let list = [];
     try {
       if (window.SiengeApiService && typeof SiengeApiService.getCostCenters === "function") {
-        list = await SiengeApiService.getCostCenters(false);
+        list = await SiengeApiService.getCostCenters(!!(opts && opts.forcar));
       }
     } catch (e) {
       console.error("[Estoque] centros de custo", e);
     }
+    if (!(list || []).length && (this.state.enterprises || []).length) return;
+    this.state._enterprisesSienge = true;
     this.state.enterprises = (list || [])
       .filter(cc => this.isObraCc(cc.id))
       .sort((a, b) => Number(a.id) - Number(b.id));
@@ -1585,10 +1589,17 @@ const EstoqueComercialApp = {
     this.paintForcarBotao();
   },
 
+  /** Conferido hoje e com todos os centros da parceria que existem agora (antes a lista de centros vinha incompleta). */
+  conferidoCompleto(c) {
+    if (!c) return false;
+    const somados = new Set((c.rateioCcs || []).map(String));
+    return this.ccsDoRateio(c.ccId).every((cc) => somados.has(String(cc.id)));
+  },
+
   faltamConferencia() {
     const ids = this.ccsParaConferir();
     const g = this.loadConferenciaGeral();
-    const feitos = new Set(((g && g.ccs) || []).map((c) => String(c.ccId)));
+    const feitos = new Set(((g && g.ccs) || []).filter((c) => this.conferidoCompleto(c)).map((c) => String(c.ccId)));
     return ids.filter((id) => !feitos.has(String(id))).length;
   },
 
@@ -4416,6 +4427,7 @@ const EstoqueComercialApp = {
     return {
       ccId: c.ccId,
       nome: this.empName(c.ccId),
+      rateioCcs: this.ccsDoRateio(c.ccId).map((cc) => cc.id),
       sienge: c.sienge,
       integra: c.integra,
       semUnidade: { n: c.semUnidade.length, valor: c.semUnidade.reduce((t, b) => t + (Number(b.aberto) || 0), 0) },
@@ -4441,9 +4453,9 @@ const EstoqueComercialApp = {
     if (!ids.length) return this.loadConferenciaGeral();
     const previa = this.loadConferenciaGeral();
     const retomar = !!(opts && opts.retomar && previa);
-    const feitos = new Set(retomar ? (previa.ccs || []).map((c) => String(c.ccId)) : []);
+    const feitos = new Set(retomar ? (previa.ccs || []).filter((c) => this.conferidoCompleto(c)).map((c) => String(c.ccId)) : []);
     const geral = retomar
-      ? { at: new Date().toISOString(), ccs: (previa.ccs || []).slice(), falhas: (previa.falhas || []).filter((id) => !feitos.has(String(id))), interrompido: false, rodando: true }
+      ? { at: new Date().toISOString(), ccs: (previa.ccs || []).filter((c) => feitos.has(String(c.ccId))), falhas: (previa.falhas || []).filter((id) => !feitos.has(String(id))), interrompido: false, rodando: true }
       : { at: new Date().toISOString(), ccs: [], falhas: [], interrompido: false, rodando: true };
     const fila = ids.filter((id) => !feitos.has(String(id)));
     const gravar = () => {

@@ -1686,7 +1686,10 @@ async function siengeFetchAllPages(baseEndpoint, pageSize = 200) {
       totalCount = res.resultSetMetadata?.count ?? results.length;
     }
     allResults.push(...results);
-    offset += pageSize;
+    // O Sienge pode devolver menos que o limit numa página: avança pelo que veio, senão pula registros
+    // (era assim que o 17701 ficava sem nome e o 17702 sumia da lista de centros de custo).
+    if (!results.length) break;
+    offset += results.length;
     if (offset < totalCount) {
       await new Promise(r => setTimeout(r, 600)); // throttle entre páginas
     }
@@ -1850,6 +1853,9 @@ const SiengeApiService = {
     
     const cacheKey = 'crm_cost_centers_data';
     const cacheDateKey = 'crm_cost_centers_date';
+    // Caches gravados antes de 07/12/2026 vieram da paginação que pulava centros (17701 sem nome, 17702 ausente).
+    const versaoKey = 'crm_cost_centers_pag';
+    if (localStorage.getItem(versaoKey) !== '2') forceRefresh = true;
     const todayStr = new Date().toISOString().split('T')[0];
     
     let cachedData = null;
@@ -1873,6 +1879,7 @@ const SiengeApiService = {
           try {
               localStorage.setItem(cacheKey, JSON.stringify(data));
               localStorage.setItem(cacheDateKey, todayStr);
+              localStorage.setItem(versaoKey, '2');
           } catch(e) {
               console.warn("Could not save cost centers to localStorage");
           }
