@@ -7628,14 +7628,23 @@ window.getCrmUsersList = function() {
   const live = (window.ConfigUsersApp && Array.isArray(window.ConfigUsersApp.users))
     ? window.ConfigUsersApp.users.filter(Boolean)
     : [];
-  let stored = [];
-  try { stored = JSON.parse(localStorage.getItem("crm_users") || "[]") || []; } catch (e) { stored = []; }
-  if (!Array.isArray(stored)) stored = [];
+  let raw = "";
+  try { raw = localStorage.getItem("crm_users") || "[]"; } catch (e) { raw = "[]"; }
   const nuvem = Array.isArray(window._crmUsersNuvem) ? window._crmUsersNuvem : [];
+  // Cache: a mesma lista é pedida milhares de vezes por render (permissões, "ver como", operador de cada cliente).
+  // Só recalcula quando muda alguma das três fontes (texto do localStorage, lista da nuvem ou a da tela de usuários).
+  const vivo = window.ConfigUsersApp && window.ConfigUsersApp.users;
+  const c = window._crmUsersListCache;
+  if (c && c.raw === raw && c.nuvem === nuvem && c.nuvemN === nuvem.length && c.vivo === vivo && c.vivoN === live.length) {
+    return c.lista.slice();
+  }
+  let stored = [];
+  try { stored = JSON.parse(raw) || []; } catch (e) { stored = []; }
+  if (!Array.isArray(stored)) stored = [];
   const unidos = window.crmUnirListasDeUsuarios([nuvem, stored, live]);
-  if (unidos.length) return unidos;
-  if (live.length) return live.slice();
-  return stored;
+  const lista = unidos.length ? unidos : (live.length ? live.slice() : stored);
+  window._crmUsersListCache = { raw, nuvem, nuvemN: nuvem.length, vivo, vivoN: live.length, lista };
+  return lista.slice();
 };
 
 window.isCrmAdminProfileName = function(name) {
@@ -7784,10 +7793,22 @@ window.crmPodeVerOutrosPerfis = function() {
     || window.crmTerceirizadasAcompanhadas().length > 0;
 };
 
+/* Chamada milhares de vezes por render no "ver como" (filtro da carteira cliente a cliente): o resultado fica em
+   cache por 3 s. Trocar de usuário muda o sessionStorage, o que já invalida o cache. */
+window._crmImpCache = null;
 window.crmImpersonacaoAtual = function() {
   let raw = "";
   try { raw = sessionStorage.getItem(window.CRM_TESTE_CONTA_KEY) || ""; } catch (e) { raw = ""; }
   if (!raw) return null;
+  const meuEmail = String((window.AppState && AppState.currentUser && AppState.currentUser.email) || "").toLowerCase();
+  const c = window._crmImpCache;
+  if (c && c.raw === raw && c.meu === meuEmail && Date.now() - c.t < 3000) return c.alvo;
+  const alvo = window._crmImpersonacaoCalcular(raw);
+  window._crmImpCache = { raw, meu: meuEmail, alvo, t: Date.now() };
+  return alvo;
+};
+
+window._crmImpersonacaoCalcular = function(raw) {
   const admin = window.crmAdministradorReal();
   let salvo = null;
   try { salvo = JSON.parse(raw); } catch (e) { salvo = null; }
@@ -8528,6 +8549,14 @@ async function initializeApplication() {
       });
   };
 
+  // Ocorrência na agenda do operador: escrita por ele ou, no e-mail automático da Central, com o retorno
+  // marcado para ele (operadorRetorno = dono da carteira no envio). Só para Ocorrências e Promessas, não para
+  // contagem de contatos do operador.
+  window.occurrenceDoOperador = function(occ, operatorName) {
+    if (!occ) return false;
+    if (window.occurrenceAuthorMatchesOperator(occ.author, operatorName)) return true;
+    return !!occ.operadorRetorno && window.occurrenceAuthorMatchesOperator(occ.operadorRetorno, operatorName);
+  };
   window.occurrenceAuthorMatchesOperator = function(author, operatorName) {
       const normalize = str => String(str || "")
           .normalize("NFD")
@@ -8545,7 +8574,15 @@ async function initializeApplication() {
       const opTokens = o.split(" ").filter(t => t.length > 1);
       if (opTokens.length && opTokens.every(t => a.includes(t))) return true;
       try {
-          const users = JSON.parse(localStorage.getItem('crm_users') || '[]') || [];
+          // Lista lida do localStorage no máximo a cada 3 s (era um JSON.parse por comparação).
+          const cu = window._crmUsersLocalCache;
+          let users;
+          if (cu && Date.now() - cu.t < 3000) users = cu.lista;
+          else {
+            users = JSON.parse(localStorage.getItem('crm_users') || '[]') || [];
+            window._crmUsersLocalCache = { t: Date.now(), lista: users };
+          }
+          if (!Array.isArray(users)) users = [];
           const u = users.find(user => {
               const name = normalize(user.name);
               const sienge = normalize(user.sienge_user);
@@ -16914,7 +16951,14 @@ function formatCpfCnpj(val) {
     unitDetails = unitDetailsRes.results[0];
   }
 
-  const municipalReg = unitDetails?.realEstateRegistration || unitDetails?.realestateRegistration || "N/D";
+  let municipalReg = unitDetails?.realEstateRegistration || unitDetails?.realestateRegistration || "N/D";
+  // Sem inscrição na API: usa a base do Relatório de Unidades do Sienge (Localização), subida em SCOD > Inscrição imobiliária.
+  if (municipalReg === "N/D" && window.InscricaoUnidades && enterpriseId && unitName && unitName !== "N/D") {
+    try {
+      const daBase = await window.InscricaoUnidades.buscar(enterpriseId, unitName);
+      if (daBase) municipalReg = daBase;
+    } catch (e) {}
+  }
   const matricula = unitDetails?.legalRegistrationNumber || unitDetails?.legalregistrationnumber || "N/D";
   let privateArea = "N/D";
   if (typeof window.resolveUnitPrivateArea === "function") {
@@ -19927,7 +19971,14 @@ function renderCustomerOccurrences() {
       const pdStr = new Date(occ.promiseDate + 'T12:00:00').toLocaleDateString('pt-BR');
       
       let statusHtml = '';
-      if (occ.systemUpdatedStatus) {
+      // Ocorrência do e-mail automático da Central: em vez de Pendente/Cumprido/Quebrado, mostra a situação do
+      // e-mail (enviado, entregue, lido, não entregue) e o botão para ver o e-mail que o cliente recebeu.
+      const envioEmailId = String(occ.origem || "") === "central-email"
+        ? String(occ.centralEmailEnvioId || (String(occ.id || "").indexOf("central-email-") === 0 ? String(occ.id).slice(14) : ""))
+        : "";
+      if (envioEmailId && window.CentralEmailApp && typeof window.CentralEmailApp.statusOcorrenciaHtml === "function") {
+        statusHtml = window.CentralEmailApp.statusOcorrenciaHtml(envioEmailId);
+      } else if (occ.systemUpdatedStatus) {
         const color = occ.promiseStatus === "Cumprido" ? "var(--color-success)" : "var(--color-danger)";
         statusHtml = `
           <span style="font-size: 0.75rem; font-weight: 700; color: ${color}; background: ${color}15; padding: 2px 8px; border-radius: 4px; border: 1px solid ${color}30;">
@@ -19947,7 +19998,7 @@ function renderCustomerOccurrences() {
         `;
       }
       
-      const promiseLabel = isCheckPay ? "Checar pagamento" : (isWebroBaixa ? "Baixa Webro" : "Promessa");
+      const promiseLabel = envioEmailId ? "Retorno" : (isCheckPay ? "Checar pagamento" : (isWebroBaixa ? "Baixa Webro" : "Promessa"));
       promiseInlineHtml = `
         <div style="display: flex; align-items: center; gap: 6px;">
           <span style="font-size:0.75rem; font-weight:700;">${promiseLabel}: ${pdStr}</span>
@@ -21738,6 +21789,13 @@ function renegIsoLocal(d) {
   return dt.getFullYear() + "-" + m + "-" + day;
 }
 
+/* 04/12/2026: com proposta gravada aguardando o aceite, multa e juros ficam na data em que ela foi gravada
+   (não mudam nos 2 dias do aceite). Sem proposta gravada, a data é hoje. */
+function renegDataRefEncargos() {
+  const iso = String(window._renegDataBaseIso || "");
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(iso + "T12:00:00") : new Date();
+}
+
 function renegLimiteDataSinal() {
   let regras = {};
   try { regras = JSON.parse(localStorage.getItem("crm_moura_regras_negociacao") || "{}") || {}; } catch (e) { regras = {}; }
@@ -21749,7 +21807,11 @@ function renegLimiteDataSinal() {
   max.setDate(max.getDate() + dias);
   if (max.getDay() === 6) max.setDate(max.getDate() + 2);
   else if (max.getDay() === 0) max.setDate(max.getDate() + 1);
-  return { min: renegIsoLocal(min), max: renegIsoLocal(max) };
+  // 04/12/2026: a proposta vale só até o fim do mês; o sinal não passa do último dia do mês.
+  let maxIso = renegIsoLocal(max);
+  const fim = renegFimDoMes(renegIsoLocal(min));
+  if (fim && maxIso > fim) maxIso = fim;
+  return { min: renegIsoLocal(min), max: maxIso };
 }
 
 function renegAplicarLimiteDataSinal(preferido) {
@@ -21812,18 +21874,26 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
   window._renegPropostaCongelada = null;
   g_renegCustomer = customer;
   g_renegSale = sale;
-  
+  window._renegBillsOrig = allUnpaidBills;
+  // Proposta gravada aguardando o aceite: encargos na data em que foi gravada.
+  window._renegDataBaseIso = "";
+  try {
+    renegLerPropostasLocais();
+    window._renegDataBaseIso = window.renegDataBaseDaProposta(renegPropostaAtual());
+  } catch (e) {}
+  const refEncargos = renegDataRefEncargos();
+
   // Calculate Multa and Juros manually as requested
   g_renegBills = allUnpaidBills.map(b => {
     let corrected = b.value || 0;
     let multa = 0;
     let juros = 0;
     let isOverdue = false;
-    
+
     if (b.dueDate) {
        const diffDays = typeof window.daysOverdueUntilTarget === "function"
-         ? window.daysOverdueUntilTarget(b, new Date())
-         : Math.floor((new Date() - new Date(b.dueDate + 'T12:00:00')) / (1000 * 60 * 60 * 24));
+         ? window.daysOverdueUntilTarget(b, refEncargos)
+         : Math.floor((refEncargos - new Date(b.dueDate + 'T12:00:00')) / (1000 * 60 * 60 * 24));
        
        if (diffDays > 0) {
          isOverdue = true;
@@ -21967,8 +22037,6 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
     const indexerDisplay = indexerCode ? `<span style="font-weight:700;color:#5d4037;">${indexerCode}</span>` : '—';
     const indexerNameDisplay = indexerName || '—';
 
-    const disabledAttr = selectable ? '' : 'disabled';
-    const checkedAttr = selectable ? 'checked' : '';
     const dueLabel = bill.dueDate
       ? new Date(bill.dueDate + 'T12:00:00').toLocaleDateString('pt-BR')
       : 'N/D';
@@ -21978,7 +22046,11 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
 
     row.innerHTML = `
       <td style="text-align: center; padding: 6px;">
-        <input type="checkbox" class="reneg-bill-check" value="${instId}" ${checkedAttr} ${disabledAttr} onclick="return false;" style="width: 15px; height: 15px; margin: 0; cursor: not-allowed;">
+        ${bill.isOverdue
+          ? `<input type="checkbox" class="reneg-bill-check" data-vencida="1" value="${instId}" checked onclick="return false;" title="Parcela vencida: entra obrigatoriamente no acordo" style="width: 15px; height: 15px; margin: 0; cursor: not-allowed;">`
+          : (selectable
+            ? `<input type="checkbox" class="reneg-bill-check" value="${instId}" checked onchange="calculateRenegotiation()" title="Parcela a vencer sugerida para o acordo: desmarque para deixar de fora" style="width: 15px; height: 15px; margin: 0; cursor: pointer;">`
+            : `<input type="checkbox" class="reneg-bill-check" value="${instId}" disabled onclick="return false;" style="width: 15px; height: 15px; margin: 0; cursor: not-allowed;">`)}
       </td>
       <td style="padding:6px;"><strong>${parcNum}</strong></td>
       <td style="padding:6px;">${dueLabel}${overdueBadge}</td>
@@ -22023,7 +22095,8 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
 
 function toggleAllRenegBills(checked) {
   const checkboxes = document.querySelectorAll('.reneg-bill-check:not([disabled])');
-  checkboxes.forEach(c => c.checked = checked);
+  // 04/12/2026: vencidas entram sempre no acordo; só as a vencer sugeridas podem ser desmarcadas.
+  checkboxes.forEach(c => { c.checked = c.dataset.vencida === "1" ? true : checked; });
   calculateRenegotiation();
 }
 
@@ -23479,15 +23552,28 @@ function renegParcelasParaSinal() {
 }
 
 /** Data em que os recebimentos do contrato fecham o valor do sinal. */
+// 04/12/2026: a partir de quando um pagamento pode ser o sinal. Com proposta salva, desde o dia da proposta;
+// sem proposta, só os últimos 30 dias (pagamento antigo do contrato não é sinal de renegociação).
+function renegInicioJanelaSinal() {
+  const porDias = renegIsoLocal(new Date(Date.now() - RENEG_SINAL_DESCOBERTO_DIAS * 86400000));
+  try {
+    const p = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
+    const criada = p && String(p.createdAt || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(criada || "")) return criada < porDias ? criada : porDias;
+  } catch (e) {}
+  return porDias;
+}
+
 function renegDataPagamentoSinal(sinal, parcelas) {
   const alvo = Math.round((Number(sinal) || 0) * 100);
   if (!(alvo > 0)) return "";
+  const inicio = renegInicioJanelaSinal();
   const porData = new Map();
   (parcelas || []).forEach((inst) => {
     (inst.receipts || []).forEach((r) => {
       const v = renegValorRecibo(r);
       const d = renegIsoRecibo(r);
-      if (!(v > 0.009) || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+      if (!(v > 0.009) || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d < inicio) return;
       if (!porData.has(d)) porData.set(d, []);
       porData.get(d).push(Math.round(v * 100));
     });
@@ -23700,15 +23786,22 @@ function renegExplicarAbatimentoSinal(sinalValor) {
   return { sinal: sinal, data: data, dataBr: dataBr, linhas: linhas, porId: porId, texto: renegTextoAbatimento(sinal, dataBr, linhas) };
 }
 
-/** Sinal já pago no Sienge: no mesmo dia quitou uma parcela inteira e abateu a seguinte. */
+// Janela (em dias) em que um pagamento ainda pode ser o sinal de uma renegociação.
+const RENEG_SINAL_DESCOBERTO_DIAS = 30;
+
+/** Sinal já pago no Sienge: no mesmo dia quitou uma parcela inteira e abateu a seguinte (só nos últimos 30 dias). */
 function renegDescobrirSinalPago() {
   const parcelas = renegParcelasParaSinal();
   if (!parcelas.length) return null;
+  // 04/12/2026: só pagamentos recentes contam como sinal de renegociação (o sinal vence em poucos dias e a proposta
+  // expira logo depois). Antes olhava o contrato inteiro e um pagamento comum de 2023 (quitou uma parcela e abateu a
+  // seguinte) virava "sinal pago" na renegociação de hoje.
+  const limite = renegIsoLocal(new Date(Date.now() - RENEG_SINAL_DESCOBERTO_DIAS * 86400000));
   const datas = new Set();
   parcelas.forEach(function(inst) {
     (inst.receipts || []).forEach(function(r) {
       const d = renegIsoRecibo(r);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && renegValorRecibo(r) > 0.009) datas.add(d);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d >= limite && renegValorRecibo(r) > 0.009) datas.add(d);
     });
   });
   let melhor = null;
@@ -23752,7 +23845,7 @@ function renegDepoisDoAbatimento(bill, corte) {
   if (corte.integral) return { principal: 0, corrigido: 0 };
   const principalDepois = renegCentavos(Math.max(0, principalCheio - Math.min(corte.valor, principalCheio)));
   if (!(principalDepois > 0.009)) return { principal: 0, corrigido: 0 };
-  const dias = typeof window.daysOverdueUntilTarget === "function" ? window.daysOverdueUntilTarget(bill, new Date()) : 0;
+  const dias = typeof window.daysOverdueUntilTarget === "function" ? window.daysOverdueUntilTarget(bill, renegDataRefEncargos()) : 0;
   const ch = window.computeLateCharges(principalDepois, dias, 1);
   return { principal: principalDepois, corrigido: renegCentavos(principalDepois + (ch.multa || 0) + (ch.juros || 0)) };
 }
@@ -24653,8 +24746,67 @@ function renegPropostaId(customerId, saleId) {
   return String(customerId || "0") + "_" + String(saleId || "0").replace(/[^\w.-]+/g, "-");
 }
 
+/* 04/12/2026: proposta gravada aguardando o aceite do cliente.
+   - "Gravar proposta" congela a proposta (valores, juros e multa do dia) e dá 2 dias úteis para o aceite.
+   - Aceita, aí sim sai a proposta com o QR Code (status "ativa", aguardando o sinal).
+   - Vale só até o fim do mês (a virada pode trazer repactuação) e só pode ser gravada a partir do 2º dia útil. */
+function renegEhDiaUtil(iso) {
+  const J = window.CentralEmailJanela;
+  if (J && typeof J.diaUtil === "function") return J.diaUtil(iso);
+  const d = new Date(String(iso).slice(0, 10) + "T12:00:00");
+  return d.getDay() !== 0 && d.getDay() !== 6;
+}
+
+function renegMaisDiasUteis(iso, n) {
+  let d = String(iso || "").slice(0, 10);
+  let conta = 0;
+  for (let guarda = 0; conta < n && guarda < 40; guarda++) {
+    d = renegIsoMaisDias(d, 1);
+    if (renegEhDiaUtil(d)) conta++;
+  }
+  return d;
+}
+
+function renegFimDoMes(iso) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})/);
+  if (!m) return "";
+  const d = new Date(Number(m[1]), Number(m[2]), 0, 12);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function renegSegundoDiaUtil(iso) {
+  let d = String(iso || "").slice(0, 7) + "-01";
+  let conta = renegEhDiaUtil(d) ? 1 : 0;
+  for (let guarda = 0; conta < 2 && guarda < 15; guarda++) {
+    d = renegIsoMaisDias(d, 1);
+    if (renegEhDiaUtil(d)) conta++;
+  }
+  return d;
+}
+
+window.renegJanelaProposta = function(hojeIso) {
+  const hoje = String(hojeIso || renegIsoHoje()).slice(0, 10);
+  const seg = renegSegundoDiaUtil(hoje);
+  return { ok: hoje >= seg, segundoDiaUtil: seg, fimDoMes: renegFimDoMes(hoje) };
+};
+
+window.renegPropostaGravadaVale = function(p) {
+  if (!p || p.status !== "aguardando_aceite" || p.sinalPago) return false;
+  const hoje = renegIsoHoje();
+  const ate = String(p.aceiteAte || p.expiraEm || "");
+  if (!ate || hoje > ate) return false;
+  return !p.validaAte || hoje <= String(p.validaAte);
+};
+
+/** Data dos encargos da proposta gravada (vale enquanto aguarda o aceite e, aceita, enquanto aguarda o sinal). */
+window.renegDataBaseDaProposta = function(p) {
+  if (!p || !p.dataBase) return "";
+  if (!window.renegPropostaGravadaVale(p) && !window.renegPropostaEstaAtiva(p)) return "";
+  return String(p.dataBase).slice(0, 10);
+};
+
 window.renegPropostaEstaAtiva = function(p) {
-  if (!p || p.sinalPago || p.status === "concluida" || p.status === "expirada") return false;
+  if (!p || p.sinalPago || p.status === "concluida" || p.status === "expirada" || p.status === "aguardando_aceite") return false;
   const limite = String(p.expiraEm || renegIsoMaisDias(p.sinalDue, 2) || "");
   return !!limite && renegIsoHoje() <= limite;
 };
@@ -24693,12 +24845,13 @@ window.renegPropostaConcluidaRecente = function(p) {
 window.renegPropostaVale = function(p) {
   if (!p) return false;
   if (window.renegPropostaConcluidaRecente(p)) return true;
+  if (p.status === "aguardando_aceite") return window.renegPropostaGravadaVale(p);
   return p.status !== "concluida" && p.status !== "expirada" && (!!p.sinalPago || window.renegPropostaEstaAtiva(p));
 };
 
 window.renegPropostaProntaParaConfessao = function(p) {
   if (window.renegPropostaConcluidaRecente(p)) return true;
-  if (!p || p.status === "concluida") return false;
+  if (!p || p.status === "concluida" || p.status === "aguardando_aceite") return false;
   if (p.sinalPago) return true;
   if (p.status === "expirada") return false;
   if (!window.renegPropostaEstaAtiva(p)) return false;
@@ -24765,6 +24918,8 @@ function renegAplicarPropostaNaTela(p, opts) {
     if (typeof window.sincronizarSeletorModalidade === "function") window.sincronizarSeletorModalidade();
     if (typeof onRenegPaymentMethodChange === "function") onRenegPaymentMethodChange();
   }
+  const descontoEl = document.getElementById("reneg-discount-pct");
+  if (descontoEl && p.discountPct != null && p.discountPct !== "") descontoEl.value = String(p.discountPct);
   const sinalDue = document.getElementById("reneg-sinal-due");
   if (sinalDue && p.sinalDue) sinalDue.value = p.sinalDue;
   const firstDue = document.getElementById("reneg-first-due-date");
@@ -24790,7 +24945,7 @@ function renegAplicarPropostaNaTela(p, opts) {
     const wanted = new Set(p.selectedBillIds.map(String));
     document.querySelectorAll(".reneg-bill-check").forEach(function(c) {
       if (c.disabled) return;
-      c.checked = wanted.has(String(c.value));
+      c.checked = c.dataset.vencida === "1" || wanted.has(String(c.value));
     });
   }
   window._renegRestaurando = false;
@@ -24801,7 +24956,9 @@ function renegAplicarPropostaNaTela(p, opts) {
     window._renegPropostaAvisada = p.id;
     alert(pago
       ? "Este contrato tem uma proposta ativa e o sinal já consta como pago. Os dados foram restaurados para gerar o termo de confissão de dívida."
-      : "Este contrato tem uma proposta ativa aguardando o sinal até " + renegIsoBr(p.sinalDue) + ". Os dados foram restaurados. O termo de confissão só sai depois do pagamento.");
+      : (p.status === "aguardando_aceite"
+        ? "Este contrato tem uma proposta gravada em " + renegIsoBr(p.dataBase) + " aguardando o aceite do cliente até " + renegIsoBr(p.aceiteAte) + ". Os valores foram restaurados como gravados. Se o cliente aceitou, clique em \"Cliente aceitou: gerar proposta\"."
+        : "Este contrato tem uma proposta ativa aguardando o sinal até " + renegIsoBr(p.sinalDue) + ". Os dados foram restaurados. O termo de confissão só sai depois do pagamento."));
   }
   return true;
 }
@@ -24937,7 +25094,7 @@ window.renegMarcarSinaisPagos = async function(map) {
   const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
   const abertas = [];
   map.forEach(function(p) {
-    if (!p || p.sinalPago || p.status === "concluida") return;
+    if (!p || p.sinalPago || p.status === "concluida" || p.status === "aguardando_aceite") return;
     abertas.push(p);
   });
   for (let i = 0; i < abertas.length; i++) {
@@ -25035,8 +25192,116 @@ window.atualizarBotaoReneg = function() {
     label.textContent = "Verificando proposta…";
     return;
   }
-  label.textContent = pago ? "Gerar termo de confissão de dívida" : "Gerar proposta de acordo";
+  if (pago) label.textContent = "Gerar termo de confissão de dívida";
+  else if (window.renegPropostaGravadaVale(p)) label.textContent = "Cliente aceitou: gerar proposta com QR Code";
+  else if (window.renegPropostaEstaAtiva(p)) label.textContent = "Gerar proposta de acordo";
+  else label.textContent = "Gravar proposta";
 };
+
+/* 04/12/2026: descarta a proposta gravada (cliente recusou ou o operador quer gravar outra). */
+window.renegDescartarPropostaGravada = async function() {
+  const p = renegPropostaAtual();
+  if (!p || p.status !== "aguardando_aceite") return;
+  const ok = typeof window.mouraConfirm === "function"
+    ? await window.mouraConfirm("Descartar a proposta gravada em " + renegIsoBr(p.dataBase) + "? A tela volta a calcular com os valores de hoje.")
+    : confirm("Descartar a proposta gravada em " + renegIsoBr(p.dataBase) + "?");
+  if (!ok) return;
+  p.status = "expirada";
+  p.expiradaEm = new Date().toISOString();
+  p.descartadaEm = p.expiradaEm;
+  const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
+  if (tabReneg) {
+    try { await tabReneg.gravar(p.id, { status: "expirada", expiradaEm: p.expiradaEm, descartadaEm: p.descartadaEm }, { merge: true }); }
+    catch (e) { alert("Não consegui descartar a proposta: " + ((e && e.message) || e)); return; }
+  }
+  renegRegistrarOcorrenciaProposta(p, "descartada");
+  window._renegPropostaAvisada = null;
+  if (g_renegCustomer && g_renegSale && window._renegBillsOrig) showRenegotiationView(g_renegCustomer, g_renegSale, window._renegBillsOrig);
+};
+
+function renegRegistrarOcorrenciaProposta(p, etapa) {
+  try {
+    if (!p || !p.customerId || !window.AppState) return;
+    const cid = String(p.customerId);
+    if (!AppState.notes) AppState.notes = {};
+    const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+    const id = "reneg-prop-" + p.id + "-" + etapa + "-" + String(p.dataBase || renegIsoHoje()).replace(/-/g, "");
+    if (lista.some((n) => n && n.id === id)) return;
+    const user = AppState.currentUser || {};
+    const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const forma = p.cenario === "somar" ? "somadas às próximas parcelas" : (p.cenario === "diluir" ? "diluídas nas parcelas a vencer" : "em acordo separado");
+    const titulo = String(p.saleId || "").replace(/^B-/i, "").split("-")[0];
+    let texto;
+    if (etapa === "gravada") {
+      const res = p.resultados || {};
+      texto = "Proposta de acordo gravada - título " + (titulo || "—") + ".\n"
+        + "Sinal de " + brl(p.sinalValue) + " até " + renegIsoBr(p.sinalDue) + " + " + (Number(p.instQty) || 0) + "× de " + brl(p.installmentValue) + " " + forma + ".\n"
+        + (res.grossDebt ? "Total a renegociar " + brl(res.grossDebt) + " (multa e juros calculados em " + renegIsoBr(p.dataBase) + ", congelados na proposta).\n" : "")
+        + "Prazo para o cliente dar o aceite: até " + renegIsoBr(p.aceiteAte) + " (2 dias úteis). Proposta válida até " + renegIsoBr(p.validaAte) + ".";
+    } else if (etapa === "aceita") {
+      texto = "Cliente aceitou a proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " - título " + (titulo || "—") + ". Proposta com QR Code gerada; sinal de " + brl(p.sinalValue) + " até " + renegIsoBr(p.sinalDue) + ".";
+    } else {
+      texto = "Proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " descartada - título " + (titulo || "—") + ".";
+    }
+    lista.unshift({
+      id: id,
+      date: new Date().toISOString(),
+      author: user.name || user.nome || user.email || "",
+      canal: "Integra",
+      iniciativa: "Ativo",
+      text: texto,
+      saleId: titulo || "",
+      prazoAceite: etapa === "gravada" ? (p.aceiteAte || "") : "",
+      promiseStatus: null
+    });
+    if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+    if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+  } catch (e) {
+    console.warn("[Renegociação] ocorrência da proposta", e);
+  }
+}
+
+async function renegGravarPropostaAceite(results) {
+  const hoje = renegIsoHoje();
+  const jan = window.renegJanelaProposta(hoje);
+  if (!jan.ok) {
+    alert("A proposta de acordo só pode ser gravada a partir do 2º dia útil do mês (" + renegIsoBr(jan.segundoDiaUtil) + "), para já incluir a repactuação da virada do mês.");
+    return null;
+  }
+  let aceiteAte = renegMaisDiasUteis(hoje, 2);
+  if (aceiteAte > jan.fimDoMes) aceiteAte = jan.fimDoMes;
+  const fmtR = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const msg = "Gravar a proposta: sinal de " + fmtR(results.sinalValue) + " + " + (Number(results.instQty) || 0) + "× de " + fmtR(results.installmentValue) + "?\n\n"
+    + "Os valores (inclusive multa e juros de hoje) ficam congelados. O cliente tem até " + renegIsoBr(aceiteAte) + " para dar o aceite; "
+    + "a proposta vale até " + renegIsoBr(jan.fimDoMes) + ". Com o aceite, gere a proposta com o QR Code.";
+  const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+  if (!ok) return null;
+  let salva;
+  try {
+    salva = await renegSalvarProposta(results, { gravada: true, aceiteAte: aceiteAte, validaAte: jan.fimDoMes, dataBase: hoje });
+  } catch (e) {
+    alert("Não consegui gravar a proposta: " + ((e && e.message) || e));
+    return null;
+  }
+  window._renegDataBaseIso = hoje;
+  window._renegPropostaAvisada = salva.id;
+  renegRegistrarOcorrenciaProposta(salva, "gravada");
+  renegMontarAvisoProposta(salva, false);
+  window.atualizarBotaoReneg();
+  alert("Proposta gravada e registrada nas ocorrências. Prazo para o aceite do cliente: " + renegIsoBr(aceiteAte) + ".");
+  return salva;
+}
+
+/** Compara a tela com a proposta gravada (forma, sinal, parcelas e valor). Devolve a lista de diferenças. */
+function renegDiferencasDaGravada(results, p) {
+  const difs = [];
+  const fmtR = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  if (String(results.cenario || "") !== String(p.cenario || "")) difs.push("forma de pagamento");
+  if (Math.abs((Number(results.sinalValue) || 0) - (Number(p.sinalValue) || 0)) > 0.05) difs.push("sinal (" + fmtR(results.sinalValue) + " na tela, " + fmtR(p.sinalValue) + " gravado)");
+  if (Number(results.instQty) !== Number(p.instQty)) difs.push("quantidade de parcelas (" + results.instQty + " na tela, " + p.instQty + " gravada)");
+  if (Math.abs((Number(results.installmentValue) || 0) - (Number(p.installmentValue) || 0)) > 0.05) difs.push("valor da parcela (" + fmtR(results.installmentValue) + " na tela, " + fmtR(p.installmentValue) + " gravado)");
+  return difs;
+}
 
 function renegMontarAvisoProposta(p, pago) {
   const box = document.getElementById("reneg-proposta-aviso");
@@ -25072,6 +25337,12 @@ function renegMontarAvisoProposta(p, pago) {
         + (conf.ok ? "Termo conferido com a proposta" : "Termo diferente da proposta") + " em " + renegIsoBr(String(conf.em || "").slice(0, 10))
         + ":</strong> " + linhas + "</div>";
     }
+  } else if (p.status === "aguardando_aceite") {
+    box.innerHTML = "<strong>Proposta gravada em " + renegIsoBr(p.dataBase) + " aguardando o aceite do cliente até " + renegIsoBr(p.aceiteAte) + ".</strong> "
+      + "Sinal de " + valor + " até " + prazo + " + " + (Number(p.instQty) || 0) + "× de " + fmtR(p.installmentValue) + ". "
+      + "Multa e juros estão congelados na data da gravação. A proposta vale até " + renegIsoBr(p.validaAte) + ". "
+      + "Com o aceite, clique em \"Cliente aceitou: gerar proposta com QR Code\". "
+      + '<button type="button" class="btn btn-secondary" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;" onclick="renegDescartarPropostaGravada()">Descartar proposta gravada</button>';
   } else {
     box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
   }
@@ -25100,6 +25371,14 @@ window.renegChecarPropostaAtiva = async function() {
     return;
   }
   window._renegChecandoProposta = false;
+  // 04/12/2026: a data dos encargos acompanha a proposta gravada; se mudou (achou agora ou ela venceu), refaz a tela.
+  const baseCerta = window.renegDataBaseDaProposta(p);
+  if (baseCerta !== String(window._renegDataBaseIso || "") && g_renegCustomer && g_renegSale && window._renegBillsOrig && !window._renegRefazendo) {
+    window._renegRefazendo = true;
+    try { showRenegotiationView(g_renegCustomer, g_renegSale, window._renegBillsOrig); }
+    finally { window._renegRefazendo = false; }
+    return;
+  }
   if (!aberta) {
     renegMontarAvisoProposta(null, false);
     window.atualizarBotaoReneg();
@@ -25131,26 +25410,49 @@ async function renegSalvarProposta(results, extra) {
     .filter(function(c) { return c.checked; })
     .map(function(c) { return String(c.value); });
   const sinalDue = String(results.sinalDueStr || document.getElementById("reneg-sinal-due")?.value || "").slice(0, 10);
+  const gravada = !!(extra && extra.gravada);
+  // 04/12/2026: proposta aceita herda a data-base e a validade (fim do mês) da proposta gravada.
+  const anteriorProp = window._renegPropostasMap && window._renegPropostasMap.get(id);
+  const deGravada = !gravada && anteriorProp && anteriorProp.status === "aguardando_aceite" ? anteriorProp : null;
+  const validaAte = gravada ? extra.validaAte : ((deGravada && deGravada.validaAte) || renegFimDoMes(renegIsoHoje()));
+  let expiraEm = gravada ? extra.aceiteAte : renegIsoMaisDias(sinalDue, 2);
+  if (validaAte && expiraEm > validaAte) expiraEm = validaAte;
   const dados = {
     customerId: customerId,
     saleId: saleId,
     customerName: customer.name || "",
-    status: "ativa",
+    status: gravada ? "aguardando_aceite" : "ativa",
     sinalPago: false,
     cenario: results.cenario || results.paymentMethod,
     paymentMethod: results.paymentMethod,
     sinalPct: results.sinalPct,
     sinalValue: Number(results.sinalValue) || 0,
     sinalDue: sinalDue,
-    expiraEm: renegIsoMaisDias(sinalDue, 2),
+    expiraEm: expiraEm,
+    validaAte: validaAte,
     instQty: results.instQty,
     installmentValue: Number(results.installmentValue) || 0,
+    discountPct: Number(results.discountPct) || 0,
     firstDueDate: String(results.firstDueDate || "").slice(0, 10),
     selectedBillIds: selected,
     createdAt: new Date().toISOString(),
     createdBy: u.name || u.nome || "",
     createdByEmail: u.email || ""
   };
+  if (gravada) {
+    dados.dataBase = extra.dataBase;
+    dados.aceiteAte = extra.aceiteAte;
+    dados.gravadaEm = dados.createdAt;
+    dados.aceitaEm = null;
+    // Foto da proposta no dia: totais (com multa e juros) e o cronograma da tela.
+    try { dados.resultados = JSON.parse(JSON.stringify(results)); } catch (e) { dados.resultados = null; }
+    try { dados.cronograma = renegLerAgenda(); } catch (e) { dados.cronograma = null; }
+  } else if (deGravada) {
+    dados.dataBase = deGravada.dataBase || "";
+    dados.aceiteAte = deGravada.aceiteAte || "";
+    dados.gravadaEm = deGravada.gravadaEm || deGravada.createdAt || "";
+    dados.aceitaEm = dados.createdAt;
+  }
   await tabReneg.gravar(id, dados, { merge: true });
   dados.id = id;
   if (extra && extra.codigo) {
@@ -26656,6 +26958,21 @@ function generateAgreementPDF() {
   const pago = window.renegPropostaProntaParaConfessao(proposta) || !!(results && results.abatimentoSinal);
   const modo = pago ? "confissao" : "proposta";
   if (modo === "proposta") {
+    // 04/12/2026: sem proposta gravada, o botão grava a proposta (aguardando o aceite). Com o aceite, gera o PDF.
+    const gravadaVale = window.renegPropostaGravadaVale(proposta);
+    if (!gravadaVale && !window.renegPropostaEstaAtiva(proposta)) {
+      await renegGravarPropostaAceite(results);
+      return;
+    }
+    if (gravadaVale) {
+      const difs = renegDiferencasDaGravada(results, proposta);
+      if (difs.length) {
+        alert("A tela está diferente da proposta gravada em " + renegIsoBr(proposta.dataBase) + ": " + difs.join("; ") + ".\n\n"
+          + "Os valores gravados foram restaurados. Confira e clique de novo. Para propor outra condição, descarte a proposta gravada.");
+        renegAplicarPropostaNaTela(proposta, { silencioso: true });
+        return;
+      }
+    }
     const pix = await renegPedirPdfPix();
     if (!pix) return;
     const unitProp = (g_renegSale && AppState.units && AppState.units[g_renegSale.unitId]) || {};
@@ -26674,6 +26991,7 @@ function generateAgreementPDF() {
     let salva = null;
     try { salva = await renegSalvarProposta(results, { codigo: pack.codigo, reparcelamento: pack.reparcelamento }); }
     catch (e) { alert("O PDF da proposta foi baixado, mas não consegui gravar no banco: " + ((e && e.message) || e)); return; }
+    if (gravadaVale) renegRegistrarOcorrenciaProposta(salva, "aceita");
     renegMontarAvisoProposta(salva, false);
     window.atualizarBotaoReneg();
     return;
@@ -26789,9 +27107,25 @@ function setPdfPrintLogo(enabled) {
 function closePdfModal() {
   const overlay = document.getElementById("pdf-view-overlay");
   if (!overlay) return;
+  if (window._pdfOverlayBloqueado) return;
   overlay.classList.remove("active");
   overlay.classList.remove("no-print-logo");
+  // Ações extras (ex.: salvar documento do Financiamento) só valem enquanto a janela está aberta.
+  window._pdfOverlayAcao = null;
+  const aviso = document.getElementById("pdf-overlay-status");
+  if (aviso) aviso.textContent = "";
+  const imprimir = document.getElementById("pdf-overlay-imprimir");
+  if (imprimir) imprimir.disabled = false;
+  if (window.FinanciamentoApp && typeof window.FinanciamentoApp.aoFecharPrevia === "function") {
+    window.FinanciamentoApp.aoFecharPrevia();
+  }
 }
+
+function pdfOverlayImprimir() {
+  if (typeof window._pdfOverlayAcao === "function") return window._pdfOverlayAcao();
+  return window.print();
+}
+window.pdfOverlayImprimir = pdfOverlayImprimir;
 
 window.nomeArquivoDemonstrativoDistrato = function() {
   const sale = (typeof g_distSale !== "undefined" && g_distSale) || {};
@@ -33781,8 +34115,8 @@ async function loadAgendaTab(showLoader = false) {
   if (selectedOperator !== "Todos") {
       agendaCustomerIds = agendaCustomerIds.filter(id => {
           const occList = AppState.notes[id] || AppState.notes[String(id)] || [];
-          return occList.some(occ => window.occurrenceAuthorMatchesOperator
-            ? window.occurrenceAuthorMatchesOperator(occ.author, selectedOperator)
+          return occList.some(occ => window.occurrenceDoOperador
+            ? window.occurrenceDoOperador(occ, selectedOperator)
             : normalizeStr(occ.author || "OUTROS") === selOp);
       });
   }
@@ -33883,7 +34217,7 @@ async function loadAgendaTab(showLoader = false) {
     const customer = customers[custId] || customers[custIdStr] || { name: 'Cliente ' + custIdStr };
     
     occList.forEach(occ => {
-      if (selectedOperator !== "Todos" && !window.occurrenceAuthorMatchesOperator(occ.author, selectedOperator)) return;
+      if (selectedOperator !== "Todos" && !window.occurrenceDoOperador(occ, selectedOperator)) return;
 
       // 1. Process Pending Promises for KPIs
       if (occ.promiseDate && occ.promiseStatus === "Pendente" && occ.status !== "Cancelada") {
@@ -34391,8 +34725,8 @@ window.collectAgendaDueItems = function(dateStr, opts) {
             if (!baseSale || !c.sale || c.sale === baseSale) { handledLater = true; break; }
           }
         }
-        if (selectedOperator !== 'Todos' && typeof window.occurrenceAuthorMatchesOperator === 'function'
-            && !window.occurrenceAuthorMatchesOperator(occ.author, selectedOperator)) return;
+        if (selectedOperator !== 'Todos' && typeof window.occurrenceDoOperador === 'function'
+            && !window.occurrenceDoOperador(occ, selectedOperator)) return;
         if (typeFilter !== 'todas') {
           if (typeFilter === 'promessa' && !occ.promiseDate && !occ.checkPaymentDate) return;
           if (typeFilter !== 'promessa' && String(occ.canal || '').toLowerCase() !== typeFilter) return;
@@ -35699,6 +36033,9 @@ window.fireConfetti = function() {
         <div style="color:var(--color-text-muted); font-size: 0.75rem;">
           Título: ${item.saleId} | Unidade: ${unidadeLinha}
         </div>
+        <button type="button" class="dmw-btn-agenda" title="Enviar template do WhatsApp oficial (Conecta Dommus) e registrar a ocorrência"
+          data-dm-cid="${item.customerId}" data-dm-titulo="${item.saleId}" data-dm-nome="${String(nomeLinha == null ? "" : nomeLinha).replace(/[&<>"']/g, (ch) => "&#" + ch.charCodeAt(0) + ";")}" data-dm-unidade="${String(unidadeLinha == null ? "" : unidadeLinha).replace(/[&<>"']/g, (ch) => "&#" + ch.charCodeAt(0) + ";")}"
+          onclick="window.DommusWhats && window.DommusWhats.abrirDe(this)"><i data-lucide="message-circle" style="width:13px;height:13px;"></i> WhatsApp</button>
       </td>
       <td style="font-size: 0.8rem; vertical-align: middle; padding-top: 8px; padding-bottom: 8px;">
         ${filaBadge}
@@ -41735,6 +42072,49 @@ window.baixarTodasFotosConstrucao = async function() {
   }
 };
 
+// Foto da construção ampliada (clique na foto do pop-up Construção). Fecha com clique, Esc ou o X; as setas trocam de foto.
+window.ampliarFotoConstrucao = function(i) {
+  const list = window._relAlbumPhotos || [];
+  if (!list.length) return;
+  let atual = Math.max(0, Math.min(list.length - 1, Number(i) || 0));
+  const antigo = document.getElementById("rel-foto-zoom");
+  if (antigo) antigo.remove();
+  const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  const box = document.createElement("div");
+  box.id = "rel-foto-zoom";
+  box.style.cssText = "position:fixed;inset:0;z-index:100001;background:rgba(15,23,42,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;cursor:zoom-out;";
+  const seta = (lado, txt) => list.length > 1
+    ? `<button type="button" data-ir="${lado}" aria-label="${lado < 0 ? "Foto anterior" : "Próxima foto"}" style="position:absolute;top:50%;${lado < 0 ? "left" : "right"}:18px;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.9);color:#105436;font-size:1.4rem;font-weight:800;cursor:pointer;">${txt}</button>`
+    : "";
+  const pintar = () => {
+    const p = list[atual];
+    box.innerHTML = `<button type="button" data-fechar="1" aria-label="Fechar a foto ampliada" title="Fechar (Esc)" style="position:absolute;top:14px;right:18px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.9);color:#0f172a;font-size:1.2rem;font-weight:800;cursor:pointer;">✕</button>
+      ${seta(-1, "‹")}${seta(1, "›")}
+      <img src="${esc(p.url)}" alt="${esc(p.label)}" style="max-width:96vw;max-height:86vh;object-fit:contain;border-radius:8px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.4);">
+      <div style="display:flex;align-items:center;gap:12px;color:#fff;font-size:0.85rem;font-weight:700;">
+        <span>${esc(p.label)}${list.length > 1 ? " · " + (atual + 1) + " de " + list.length : ""}</span>
+        <button type="button" class="btn btn-outline btn-sm" data-baixar="1" style="background:#fff;">Baixar</button>
+      </div>`;
+  };
+  const fechar = () => { box.remove(); document.removeEventListener("keydown", tecla, true); };
+  const ir = (d) => { atual = (atual + d + list.length) % list.length; pintar(); };
+  const tecla = (ev) => {
+    if (ev.key === "Escape") { ev.stopPropagation(); fechar(); }
+    else if (ev.key === "ArrowLeft" && list.length > 1) ir(-1);
+    else if (ev.key === "ArrowRight" && list.length > 1) ir(1);
+  };
+  box.addEventListener("click", (ev) => {
+    const b = ev.target.closest ? ev.target.closest("button") : null;
+    if (b && b.dataset.ir) { ir(Number(b.dataset.ir)); return; }
+    if (b && b.dataset.baixar) { window.baixarFotoConstrucao(atual); return; }
+    if (ev.target.tagName === "IMG") return;
+    fechar();
+  });
+  document.addEventListener("keydown", tecla, true);
+  pintar();
+  document.body.appendChild(box);
+};
+
 window.openRelConstrucaoAlbum = function(el) {
   const td = el && el.closest ? el.closest("td") : null;
   const client = td ? window.filaClientFromKey(td.getAttribute("data-fila-key")) : null;
@@ -41761,7 +42141,7 @@ window.openRelConstrucaoAlbum = function(el) {
   const photosHtml = album.photos.length
     ? album.photos.map((p, i) => `
         <figure style="margin:0;display:flex;flex-direction:column;gap:8px;">
-          <img src="${p.url.replace(/"/g, "&quot;")}" alt="${esc(p.label)}" style="width:100%;height:220px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;">
+          <img src="${p.url.replace(/"/g, "&quot;")}" alt="${esc(p.label)}" title="Clique para ampliar" onclick="window.ampliarFotoConstrucao(${i})" style="width:100%;height:220px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;cursor:zoom-in;">
           <figcaption style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span style="font-size:0.82rem;font-weight:700;color:#334155;">${esc(p.label)}</span>
             <button type="button" class="btn btn-outline btn-sm" onclick="window.baixarFotoConstrucao(${i})">Baixar</button>
@@ -41919,6 +42299,29 @@ window.ensureFilaSignalsIndex = function() {
 window.hideFilaSignalTip = function() {
   const tip = document.getElementById("fila-signal-tip");
   if (tip) tip.style.display = "none";
+  window._filaTipAncora = null;
+  if (window._filaTipVigia) { clearInterval(window._filaTipVigia); window._filaTipVigia = null; }
+};
+
+// O balão só some no mouseleave; ao clicar e abrir a ficha o ícone sai da página sem esse evento e o balão
+// ficava preso na tela. Esconde também em clique, rolagem, tecla, troca de aba do navegador, ou quando o ícone
+// some / o mouse já não está sobre ele.
+window._filaTipVigiar = function(el) {
+  window._filaTipAncora = el;
+  if (!window._filaTipOuvintes) {
+    window._filaTipOuvintes = true;
+    const esconder = () => { if (window._filaTipAncora) window.hideFilaSignalTip(); };
+    ["click", "wheel", "scroll", "keydown"].forEach((ev) => document.addEventListener(ev, esconder, true));
+    document.addEventListener("visibilitychange", esconder);
+  }
+  if (!window._filaTipVigia) {
+    window._filaTipVigia = setInterval(() => {
+      const a = window._filaTipAncora;
+      let fora = !a || !a.isConnected;
+      if (!fora) { try { fora = !a.matches(":hover"); } catch (e) { fora = false; } }
+      if (fora) window.hideFilaSignalTip();
+    }, 400);
+  }
 };
 
 window.showFilaSignalTip = function(event, el) {
@@ -41987,6 +42390,7 @@ window.showFilaSignalTip = function(event, el) {
     : "background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,0.14);padding:10px;";
   tip.innerHTML = `<div style="${box}">${inner}</div>`;
   tip.style.display = "block";
+  window._filaTipVigiar(el);
   tip.style.maxWidth = "280px";
   let left = event.clientX + 12;
   let top = event.clientY + 12;
@@ -47424,6 +47828,8 @@ window.aplicarModoConfigFinanciamento = function() {
   if (!root || typeof window.hasCrmPerm !== "function") return;
   const canEdit = window.hasCrmPerm("sub_financiamento_geral_config_editar");
   root.querySelectorAll("input, select, textarea, button").forEach((el) => {
+    // As abas e a aba Bancos (js/cobranca/financiamento-bancos.js) cuidam da própria permissão.
+    if (el.hasAttribute("data-fin-cfg-aba") || el.closest("#fin-config-bancos")) return;
     el.disabled = !canEdit;
     el.style.pointerEvents = canEdit ? "" : "none";
   });
@@ -48400,6 +48806,16 @@ async function previewDocPadrao(tipo) {
     if (typeof applyDistratoConditionals === 'function') corpo = applyDistratoConditionals(corpo, { hasConjuge: true });
     let filled = await fillLegalPreview(corpo);
     const exemplosFin = {
+      EMPREENDIMENTO: 'JARDIM DOS IPÊS II',
+      UNIDADE_NOME: 'I-271',
+      TITULARES_CONTRATO: 'JOÃO DA SILVA – CPF/CNPJ: 123.456.789-00',
+      VALOR_COMERCIAL: '72.000,00 (setenta e dois mil reais)',
+      SALDO_DEVEDOR_PRESENTE: '48.320,15 (quarenta e oito mil, trezentos e vinte reais e quinze centavos)',
+      PERIODO_CONGELAMENTO_INICIO: '10/12/2026',
+      PERIODO_CONGELAMENTO_FIM: '10/02/2027',
+      VALIDADE: (function() { const d = new Date(); const u = new Date(d.getFullYear(), d.getMonth() + 1, 0); return u.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }) + ' - ' + u.toLocaleDateString('pt-BR'); })(),
+      QTD_PARCELAS_CONGELADAS: '3',
+      DATA_EMISSAO_EXTENSO: new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }),
       SALDO_DEVEDOR: 'R$ 48.320,15',
       SALDO_DEVEDOR_EXTENSO: 'quarenta e oito mil, trezentos e vinte reais e quinze centavos',
       SALDO_CORRIGIDO: 'R$ 51.040,00',
@@ -51733,13 +52149,16 @@ async function loadRenegotiationHistory(customerId, saleId) {
                     return badge;
                 };
 
-                if (btnRenegotiate) {
+                // 04/12/2026: passado o prazo mínimo entre acordos (hoje 24 meses), o acordo quebrado não trava mais
+                // nada e o aviso some da ficha e da renegociação.
+                const avisoQuebrado = monthsAgo < blockMonths;
+                if (btnRenegotiate && avisoQuebrado) {
                     const b1 = createBadge();
                     // 03/12/2026: fica junto dos botões de informação, antes do separador das ações (Renegociar / Distrato).
                     const sep = btnRenegotiate.parentNode.querySelector(".ficha-acoes-sep");
                     btnRenegotiate.parentNode.insertBefore(b1, sep || btnRenegotiate);
                 }
-                if (btnBack) {
+                if (btnBack && avisoQuebrado) {
                     const b2 = createBadge();
                     btnBack.parentNode.insertBefore(b2, btnBack.nextSibling);
                 }
@@ -60730,7 +61149,7 @@ window.mapaJuridicoMountEmpresaFilter = function() {
     open: !!window._mapaJuridicoEmpOpen,
     query: window._mapaJuridicoEmpQuery || "",
     emptyMeansAll: true,
-    extraClass: "ml-emp-filter--on-dark"
+    extraClass: ""
   });
   window.mapaJuridicoBindEmpresaFilterDom();
   if (window.lucide) lucide.createIcons();
@@ -60840,7 +61259,7 @@ window.mapaJuridicoClearFilters = function() {
   if (prazo) prazo.value = "";
   if (busca) busca.value = "";
   if (nDias) nDias.value = 7;
-  if (nWrap) nWrap.style.visibility = "hidden";
+  if (nWrap) nWrap.style.display = "none";
   if (box) box.style.display = "none";
   window.mapaJuridicoFillEmpSelect();
   if (emp2) emp2.value = "";
@@ -60868,7 +61287,7 @@ window.mapaJuridicoSetFilter = function(key, val) {
     window.mapaJuridicoRenderClientList();
   }
   const nWrap = document.getElementById("mapa-juridico-ndias-wrap");
-  if (nWrap) nWrap.style.visibility = window._mapaJuridicoFilters.prazo === "N_DIAS" ? "visible" : "hidden";
+  if (nWrap) nWrap.style.display = window._mapaJuridicoFilters.prazo === "N_DIAS" ? "" : "none";
   const phaseView = document.getElementById("mapa-juridico-view-phase");
   const inPhase = phaseView && phaseView.style.display !== "none";
   window.mapaJuridicoRenderStages();
@@ -62166,7 +62585,7 @@ window.showMapaJuridicoOverlay = function(ui) {
   const overlay = document.createElement("div");
   overlay.id = "mapa-juridico-overlay";
   overlay.style.cssText = naTela
-    ? "position:relative;display:flex;flex-direction:column;background:#f8fafc;border-radius:12px;overflow:visible;font-family:Inter,Segoe UI,sans-serif;"
+    ? "position:relative;display:flex;flex-direction:column;width:100%;box-sizing:border-box;background:#f8fafc;border-radius:12px;overflow:visible;font-family:Inter,Segoe UI,sans-serif;"
     : "position:fixed;inset:0;z-index:12000;background:#f8fafc;display:flex;flex-direction:column;font-family:Inter,Segoe UI,sans-serif;";
   overlay.innerHTML = `
     <style>
@@ -62184,81 +62603,100 @@ window.showMapaJuridicoOverlay = function(ui) {
         z-index: 40;
         overflow: visible;
       }
+      #mapa-juridico-overlay .mapa-filtros-card {
+        background: #fff; border-radius: 8px; border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.05); padding: 18px 20px; overflow: visible;
+      }
       #mapa-juridico-overlay .mapa-filtros {
-        display: grid;
-        grid-template-columns: minmax(240px, 1.2fr) minmax(180px, 1.15fr) 170px 72px minmax(240px, 1.6fr) auto;
-        gap: 10px 12px;
-        align-items: end;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        align-items: flex-start;
         width: 100%;
         box-sizing: border-box;
         overflow: visible;
         position: relative;
         z-index: 41;
       }
+      #mapa-juridico-overlay .mapa-filtros > * { flex: 1 1 200px; min-width: 0; }
+      #mapa-juridico-overlay .mapa-filtros > #mapa-juridico-ndias-wrap { flex: 0 0 90px; }
+      #mapa-juridico-overlay .mapa-filtros > .mapa-filtro-cliente { flex: 1.4 1 260px; }
       #mapa-filtro-empresa-wrap { position: relative; z-index: 42; overflow: visible; }
-      #mapa-juridico-overlay .mapa-filtros label { min-width: 0; }
+      #mapa-filtro-empresa-wrap .ml-emp-filter { width: 100%; max-width: none; min-width: 0; }
+      #mapa-juridico-overlay .mapa-filtro-rot {
+        min-width: 0; display: block; font-size: 0.7rem; font-weight: 700; color: #64748b;
+        text-transform: uppercase; letter-spacing: 0.04em;
+      }
       #mapa-juridico-overlay .mapa-filtros select,
-      #mapa-juridico-overlay .mapa-filtros input[type="search"],
+      #mapa-juridico-overlay .mapa-filtros input[type="number"],
       #mapa-juridico-overlay .mapa-filtros input[type="text"] {
         display: block;
         width: 100%;
-        height: 32px;
+        height: 34px;
+        margin-top: 6px;
         box-sizing: border-box;
         min-width: 0;
-        border: 1px solid #cfe3d6;
+        border: 1px solid #334155;
         border-radius: 6px;
-        padding: 0 8px;
-        font-size: 0.8rem;
+        padding: 0 10px;
+        font-size: 0.85rem;
+        font-weight: 700;
+        color: #0f172a;
         background: #fff;
+        text-transform: none;
+        letter-spacing: normal;
       }
+      #mapa-juridico-overlay .mapa-filtros input[type="text"] { font-weight: 500; }
       #mapa-filtro-clientes button:hover { background: #f8fafc !important; }
       @media (max-width: 900px) {
         #mapa-juridico-overlay .mapa-filtros { grid-template-columns: 1fr 1fr; }
-        #mapa-juridico-overlay .mapa-filtro-clear { grid-column: 1 / -1; justify-self: start; }
       }
     </style>
-    <div class="mapa-header" style="flex-shrink:0;background:linear-gradient(135deg,#0d4630 0%,#105436 48%,#1a7a50 100%);box-shadow:0 4px 16px rgba(16,84,54,0.28);overflow:visible;">
-      <div style="display:flex;align-items:center;gap:12px;padding:14px 18px 12px;">
-        ${naTela ? "" : `<button type="button" class="btn btn-fechar" onclick="closeMapaJuridico()">Fechar</button>`}
-        <div style="flex:1;">
-          <div style="font-size:1.08rem;font-weight:800;color:#fff;letter-spacing:0.01em;">Mapa Jurídico — Fases processuais</div>
-          <div style="font-size:0.75rem;color:rgba(255,255,255,0.82);">${ui.nowLabel || ""}</div>
-        </div>
-        <button type="button" id="btn-mapa-juridico-pdf" onclick="exportMapaJuridicoPDF()" style="display:inline-flex;align-items:center;gap:6px;background:#fff;color:#105436;border:0;border-radius:8px;padding:8px 14px;font-weight:800;font-size:0.82rem;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.12);">
-          <i data-lucide="file-down" style="width:16px;"></i> Gerar PDF
-        </button>
-      </div>
-      <div class="mapa-filtros" style="padding:10px 18px 14px;background:rgba(255,255,255,0.08);">
-        <div id="mapa-filtro-empresa-wrap"></div>
-        <label style="font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);">Empreendimento
-          <select id="mapa-filtro-emp" onchange="mapaJuridicoSetFilter('emp', this.value)">
-            <option value="">Todos</option>
-            ${(ui.empOptions || []).map(o => `<option value="${String(o.id).replace(/"/g, "&quot;")}">${String(o.name).replace(/</g, "&lt;")}</option>`).join("")}
-          </select>
-        </label>
-        <label style="font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);">Prazo da etapa
-          <select id="mapa-filtro-prazo" onchange="mapaJuridicoSetFilter('prazo', this.value)">
-            <option value="">Todos</option>
-            <option value="VENCIDOS">Etapas vencidas</option>
-            <option value="MES">Vencem este mês</option>
-            <option value="N_DIAS">Vencem em N dias</option>
-          </select>
-        </label>
-        <label id="mapa-juridico-ndias-wrap" style="visibility:hidden;font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);">N dias
-          <input type="number" min="1" value="7" onchange="mapaJuridicoSetFilter('nDias', this.value)"
-            style="display:block;height:32px;width:100%;box-sizing:border-box;border:1px solid #cfe3d6;border-radius:6px;padding:0 8px;font-size:0.8rem;">
-        </label>
-        <label style="font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);position:relative;">Cliente sub judice
-          <div id="mapa-client-combo" style="position:relative;">
-            <input type="text" id="mapa-filtro-busca" placeholder="Clique para ver a lista de clientes..."
-              onfocus="mapaJuridicoOpenClientList()" oninput="mapaJuridicoSetSearch(this.value)" autocomplete="off">
-            <div id="mapa-filtro-clientes" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:90;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 12px 28px rgba(15,23,42,0.12);max-height:320px;overflow:auto;"></div>
+    <div class="mapa-header" style="flex-shrink:0;padding:16px 16px 0;overflow:visible;">
+      <div class="mapa-filtros-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            ${naTela ? "" : `<button type="button" class="btn btn-fechar" onclick="closeMapaJuridico()">Fechar</button>`}
+            <h3 style="margin:0;font-size:1rem;color:#1e293b;display:flex;align-items:center;gap:8px;">
+              <i data-lucide="filter" style="width:18px;color:#105436;"></i> Filtros
+            </h3>
+            <span style="font-size:0.75rem;color:#64748b;">Atualizado em ${ui.nowLabel || ""}</span>
           </div>
-        </label>
-        <div class="mapa-filtro-clear" style="padding-bottom:1px;">
-          <button type="button" onclick="mapaJuridicoClearFilters()" style="height:32px;display:inline-flex;align-items:center;gap:6px;background:#fff;color:#105436;border:0;border-radius:8px;padding:0 12px;font-weight:800;font-size:0.75rem;cursor:pointer;white-space:nowrap;">
-            <i data-lucide="eraser" style="width:14px;"></i> Limpar filtros
-          </button>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button type="button" id="btn-mapa-juridico-pdf" class="btn btn-primary" onclick="exportMapaJuridicoPDF()">
+              <i data-lucide="file-down" style="width:16px;"></i> Gerar PDF
+            </button>
+            <button type="button" class="btn btn-cancel" onclick="mapaJuridicoClearFilters()">
+              <i data-lucide="eraser" style="width:16px;"></i> Limpar filtros
+            </button>
+          </div>
+        </div>
+        <div class="mapa-filtros">
+          <div id="mapa-filtro-empresa-wrap"></div>
+          <label class="mapa-filtro-rot">Empreendimento
+            <select id="mapa-filtro-emp" onchange="mapaJuridicoSetFilter('emp', this.value)">
+              <option value="">Todos</option>
+              ${(ui.empOptions || []).map(o => `<option value="${String(o.id).replace(/"/g, "&quot;")}">${String(o.name).replace(/</g, "&lt;")}</option>`).join("")}
+            </select>
+          </label>
+          <label class="mapa-filtro-rot">Prazo da etapa
+            <select id="mapa-filtro-prazo" onchange="mapaJuridicoSetFilter('prazo', this.value)">
+              <option value="">Todos</option>
+              <option value="VENCIDOS">Etapas vencidas</option>
+              <option value="MES">Vencem este mês</option>
+              <option value="N_DIAS">Vencem em N dias</option>
+            </select>
+          </label>
+          <label id="mapa-juridico-ndias-wrap" class="mapa-filtro-rot" style="display:none;">N dias
+            <input type="number" min="1" value="7" onchange="mapaJuridicoSetFilter('nDias', this.value)">
+          </label>
+          <label class="mapa-filtro-rot mapa-filtro-cliente" style="position:relative;">Cliente sub judice
+            <div id="mapa-client-combo" style="position:relative;">
+              <input type="text" id="mapa-filtro-busca" placeholder="Clique para ver a lista de clientes..."
+                onfocus="mapaJuridicoOpenClientList()" oninput="mapaJuridicoSetSearch(this.value)" autocomplete="off">
+              <div id="mapa-filtro-clientes" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:90;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 12px 28px rgba(15,23,42,0.12);max-height:320px;overflow:auto;"></div>
+            </div>
+          </label>
         </div>
       </div>
     </div>
@@ -62546,6 +62984,29 @@ window.gerarMapaZeropaidPDF = async function(opts) {
             console.warn("Relatório de início de contratos: a fila não montou; entrada Webro pode ficar de fora", e);
         } finally {
             if (b0) { b0.innerHTML = html0; b0.disabled = false; }
+        }
+    }
+    // 07/12/2026: o 0% pago vem da lista da tela Clientes 0% pago (window.zeroPaidList). Gerado pelo lembrete
+    // (pop-up) ou de outra tela, essa lista não existia e o relatório saía com "0% pago 0". Monta a lista por baixo.
+    if (!Array.isArray(window.zeroPaidList)) {
+        const b1 = document.getElementById("btn-gerar-mapa-zeropaid");
+        const html1 = b1 ? b1.innerHTML : "";
+        if (b1 && !soPreparar) {
+            b1.disabled = true;
+            b1.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> Buscando 0% pago…`;
+        }
+        try {
+            const t1 = Date.now();
+            while (window._isZeroPaidLoading && Date.now() - t1 < 180000) await new Promise((r) => setTimeout(r, 500));
+            if (!Array.isArray(window.zeroPaidList) && typeof _loadZeroPaidTab_Impl === "function") {
+                window._isZeroPaidLoading = true;
+                window._zeroPaidLoadingDesde = Date.now();
+                try { await _loadZeroPaidTab_Impl(); } finally { window._isZeroPaidLoading = false; }
+            }
+        } catch (e) {
+            console.warn("Relatório de início de contratos: a lista 0% pago não montou", e);
+        } finally {
+            if (b1 && !soPreparar) { b1.innerHTML = html1; b1.disabled = false; }
         }
     }
     const opFilter = window.activeZeroOperatorFilter

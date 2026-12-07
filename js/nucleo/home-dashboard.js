@@ -850,6 +850,7 @@ const HomeDashboard = {
       this.renderPreviewBar();
       this.updateGreeting();
       this.renderEscalaHome();
+      if (window.CaixaRespostas) window.CaixaRespostas.carregar();
       this.renderPetSelector();
       this.updatePetIcon();
       

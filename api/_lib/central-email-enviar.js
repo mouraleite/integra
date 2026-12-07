@@ -9,11 +9,24 @@
    - envia pela caixa do Microsoft 365 configurada (GRAPH_MAILBOX, a mesma do Rydoo);
    - registra em central_email_envios: no máximo um e-mail por régua, por cliente e título, por dia. */
 const https = require("https");
+const DOMMUS_EM_BREVE = true;
 const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
 const { dados, tabela } = require("../../lib/dados-servidor");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 // Modelo visual (HTML) escolhido no template: o mesmo arquivo monta a prévia no navegador.
 const modelos = require("../../js/nucleo/central-email-modelos.js");
+// Janela de envio (dias úteis e horário): o mesmo arquivo decide no navegador.
+const janela = require("../../js/nucleo/central-email-janela.js");
+// WeSend (CTD Digital): template marcado "Enviar pela WeSend" sai por ela, com carimbo do tempo.
+const wesend = require("../../lib/wesend");
+// Público adimplentes/quitados/ativos: Posição de Estoque (batimento fechado e classe do cliente).
+const publicoEstoque = require("./central-email-publico");
+// Boleto da cobrança (só inadimplentes): 2ª via válida (28 dias) ou gerado da parcela vencida mais antiga.
+const boletoCobranca = require("../../lib/boleto-cobranca");
+// Cota mensal da WeSend (e-mail e WhatsApp): medidor, alerta e bloqueio.
+const wesendCota = require("../../lib/wesend-cota");
+// WeSend WhatsApp: a NEX também por WhatsApp (template aprovado na plataforma), com os 3 selos de tempo.
+const wesendWhats = require("../../lib/wesend-whats");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const MAX_ITENS = 8;
@@ -38,7 +51,8 @@ function lerCorpo(req) {
     let total = 0;
     req.on("data", (c) => {
       total += c.length;
-      if (total > 400 * 1024) { reject(new Error("Pedido grande demais.")); req.destroy(); return; }
+      // Com a NEX em PDF (base64) o pedido cresce; a Vercel aceita até 4,5 MB.
+      if (total > 4 * 1024 * 1024) { reject(new Error("Pedido grande demais.")); req.destroy(); return; }
       partes.push(c);
     });
     req.on("end", () => {
@@ -110,7 +124,7 @@ const DIAS_RETORNO_PADRAO = 5;
 function diasRetornoDo(t) {
   const n = Number(t && t.diasRetorno);
   if (Number.isFinite(n) && n >= 0) return Math.min(90, Math.round(n));
-  const m = /{{retorno:(d+)}}/.exec(String((t && t.corpo) || "") + String((t && t.assunto) || ""));
+  const m = /\{\{retorno:(\d+)\}\}/.exec(String((t && t.corpo) || "") + String((t && t.assunto) || ""));
   return m ? Math.min(90, Number(m[1])) : DIAS_RETORNO_PADRAO;
 }
 
@@ -130,9 +144,13 @@ async function gravarOcorrenciaEnvio(o) {
     customer_id: String(o.customerId),
     date: o.em,
     author: "Central de e-mail (automático)",
-    text: ("E-MAIL AUTOMÁTICO DA RÉGUA \"" + o.templateNome + "\" ENVIADO PARA " + o.para + ". ASSUNTO: " + o.assunto
-      + ". RETORNO EM " + dataBr(o.retorno) + ".").slice(0, 1500),
-    canal: "E-mail automático",
+    text: ("E-MAIL AUTOMÁTICO DA RÉGUA \"" + o.templateNome + "\" ENVIADO" + (o.wesend ? " PELA WESEND (COM CARIMBO DO TEMPO)" : "")
+      + " PARA " + o.para + ". ASSUNTO: " + o.assunto
+      + (o.nex ? ". NOTIFICAÇÃO EXTRAJUDICIAL (NEX) ANEXADA EM PDF" : "")
+      + (o.boleto ? (o.boleto.gerado ? ". BOLETO GERADO PELO INTEGRA" : ". BOLETO VÁLIDO ANEXADO") + " COM VENCIMENTO EM " + dataBr(o.boleto.vencimento)
+        + (o.boleto.linha ? " (LINHA " + o.boleto.linha + ")" : "") : "")
+      + ". RETORNO EM " + dataBr(o.retorno) + (o.operador ? " PARA " + String(o.operador).toUpperCase() : "") + ".").slice(0, 1500),
+    canal: o.wesend ? (o.nex ? "E-mail WeSend (NEX)" : "E-mail WeSend") : "E-mail automático",
     iniciativa: null,
     reminder: "",
     promise_status: "Pendente",
@@ -142,7 +160,10 @@ async function gravarOcorrenciaEnvio(o) {
     pinned: false,
     origem: "central-email",
     updated_at: o.em,
-    extra: { centralEmailEnvioId: o.envioId }
+    // operadorRetorno: dono da carteira; Ocorrências e Promessas mostra o retorno na agenda dele (o autor segue automático,
+    // para não contar como contato do operador).
+    extra: Object.assign({ centralEmailEnvioId: o.envioId }, o.operador ? { operadorRetorno: String(o.operador) } : {},
+      o.boleto ? { boleto: { linha: o.boleto.linha, vencimento: o.boleto.vencimento, gerado: !!o.boleto.gerado } } : {})
   };
   const r = await supabaseAdmin().from("customer_notes").upsert(linha, { onConflict: "id", ignoreDuplicates: true });
   if (r && r.error) throw new Error("Banco não gravou a ocorrência: " + r.error.message);
@@ -157,14 +178,36 @@ function enviosDoPeriodo(de, ate, limite) {
   });
 }
 
-// Último envio feito deste template para o cliente/título antes de hoje, dentro da janela (null se não houver).
-async function enviadoAntes(templateId, customerId, titulo, hoje) {
-  const limite = new Date(Date.parse(hoje + "T12:00:00Z") - DIAS_SEM_REPETIR * 86400000).toISOString().slice(0, 10);
-  const lista = await tabela("central_email_envios").listar({
-    filtros: [["template_id", "eq", String(templateId)], ["customer_id", "eq", String(customerId)], ["titulo", "eq", String(titulo)],
-      ["dia", "gte", limite], ["dia", "lt", hoje]],
-    limite: 200
-  });
+// Frequência do template: "unico" = uma vez por cliente/título, em qualquer data; "recorrente" = intervalo mínimo
+// (intervaloDias, padrão 1 = o comportamento antigo de não repetir no dia seguinte).
+function frequenciaDe(t) {
+  return t && t.frequencia === "unico" ? "unico" : "recorrente";
+}
+
+function intervaloDe(t) {
+  const n = Math.round(Number(t && t.intervaloDias));
+  return Number.isFinite(n) && n >= 1 ? Math.min(365, n) : DIAS_SEM_REPETIR;
+}
+
+function publicoDe(t) {
+  const p = (t && t.publico && typeof t.publico === "object") ? t.publico : {};
+  return ["adimplentes", "quitados", "ativos"].includes(p.situacao) ? p.situacao : "inadimplentes";
+}
+
+function gatilhoDe(t) {
+  return publicoDe(t) !== "inadimplentes" || (t && t.gatilho === "manual") ? "manual" : "dias_vencido";
+}
+
+// Último envio feito deste template para o cliente/título antes de hoje que ainda bloqueia um novo (null se não houver).
+async function enviadoAntes(templateId, customerId, titulo, hoje, t) {
+  const unico = frequenciaDe(t) === "unico";
+  const filtros = [["template_id", "eq", String(templateId)], ["customer_id", "eq", String(customerId)], ["titulo", "eq", String(titulo)],
+    ["dia", "lt", hoje], ["status", "eq", "enviado"]];
+  if (!unico) {
+    const limite = new Date(Date.parse(hoje + "T12:00:00Z") - intervaloDe(t) * 86400000).toISOString().slice(0, 10);
+    filtros.push(["dia", "gte", limite]);
+  }
+  const lista = await tabela("central_email_envios").listar({ filtros, limite: unico ? 1 : 200 });
   const antes = lista.filter((x) => x && x.status === "enviado").sort((a, b) => String(b.dia).localeCompare(String(a.dia)));
   return antes[0] || null;
 }
@@ -188,9 +231,23 @@ function siengeAuth() {
   return "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
 }
 
+// 429 = limite de chamadas do Sienge (a Fila e outras telas usam a mesma conta): espera e tenta de novo,
+// respeitando o Retry-After quando vier (até 15 s por espera; 3 novas tentativas).
 async function siengeJson(caminho) {
-  const r = await http(SIENGE + caminho, { headers: { Authorization: siengeAuth(), Accept: "application/json" } });
-  if (r.status !== 200) throw new Error("Sienge respondeu " + r.status + " em " + caminho.split("?")[0]);
+  const esperas = [2000, 5000, 10000];
+  let r;
+  for (let i = 0; ; i++) {
+    r = await http(SIENGE + caminho, { headers: { Authorization: siengeAuth(), Accept: "application/json" } });
+    if ((r.status !== 429 && r.status !== 503) || i >= esperas.length) break;
+    const ra = Number(r.headers && (r.headers["retry-after"] || r.headers["Retry-After"]));
+    const ms = Number.isFinite(ra) && ra > 0 ? Math.min(15000, ra * 1000) : esperas[i];
+    await new Promise((ok) => setTimeout(ok, ms));
+  }
+  if (r.status !== 200) {
+    throw new Error(r.status === 429
+      ? "O Sienge está com limite de chamadas no momento (429). Tente de novo em 1 minuto."
+      : "Sienge respondeu " + r.status + " em " + caminho.split("?")[0]);
+  }
   return JSON.parse(r.buffer.toString("utf8"));
 }
 
@@ -232,6 +289,13 @@ function dataMais(dias) {
   return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(d);
 }
 
+// Linha digitável com os pontos e espaços de costume (47 dígitos).
+function linhaFormatada(l) {
+  const n = String(l || "").replace(/\D/g, "");
+  if (n.length !== 47) return n;
+  return n.slice(0, 5) + "." + n.slice(5, 10) + " " + n.slice(10, 15) + "." + n.slice(15, 21) + " " + n.slice(21, 26) + "." + n.slice(26, 32) + " " + n.slice(32, 33) + " " + n.slice(33);
+}
+
 function money(n) {
   return "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -251,16 +315,17 @@ function quadroHtml(parcelas) {
     const cor = Number(p.corrigido) || sem;
     tSem += sem;
     tCor += cor;
-    return "<tr><td style=\"" + td + "\">" + esc(String(p.numero || "") + (p.tipo ? " (" + p.tipo + ")" : "")) + "</td>"
+    // Sem a coluna Parcela (número e tipo): o cliente vê vencimento, atraso e valores.
+    return "<tr>"
       + "<td style=\"" + td + "\">" + esc(dataBr(p.vencimento)) + "</td>"
       + "<td style=\"" + td + "text-align:right;\">" + esc(String(Math.max(0, Math.round(Number(p.dias) || 0)))) + "</td>"
       + "<td style=\"" + td + "text-align:right;\">" + esc(money(sem)) + "</td>"
       + "<td style=\"" + td + "text-align:right;\">" + esc(money(cor)) + "</td></tr>";
   }).join("");
   return "<table style=\"border-collapse:collapse;margin:8px 0;\"><thead><tr>"
-    + "<th style=\"" + th + "\">Parcela</th><th style=\"" + th + "\">Vencimento</th><th style=\"" + th + "\">Dias em atraso</th>"
+    + "<th style=\"" + th + "\">Vencimento</th><th style=\"" + th + "\">Dias em atraso</th>"
     + "<th style=\"" + th + "\">Valor sem juros</th><th style=\"" + th + "\">Valor corrigido</th></tr></thead><tbody>" + linhas
-    + "<tr><td colspan=\"3\" style=\"" + td + "font-weight:bold;\">Total</td><td style=\"" + td + "text-align:right;font-weight:bold;\">" + esc(money(tSem))
+    + "<tr><td colspan=\"2\" style=\"" + td + "font-weight:bold;\">Total</td><td style=\"" + td + "text-align:right;font-weight:bold;\">" + esc(money(tSem))
     + "</td><td style=\"" + td + "text-align:right;font-weight:bold;\">" + esc(money(tCor)) + "</td></tr></tbody></table>";
 }
 
@@ -273,7 +338,7 @@ function valores(ctx, hora) {
 
 function montarAssunto(texto, v) {
   let s = String(texto || "").replace(/\{\{retorno:(\d+)\}\}/g, (_, n) => dataMais(n));
-  s = s.split("{{quadro_parcelas}}").join("").split("{{extrato}}").join("");
+  s = modelos.semBlocos(s.split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""));
   Object.keys(v).forEach((k) => { s = s.split("{{" + k + "}}").join(v[k]); });
   // Título não tem negrito: tira os asteriscos de **trecho**.
   s = s.replace(/\*\*([^*\r\n]+?)\*\*/g, "$1");
@@ -290,6 +355,8 @@ function montarHtml(texto, v, parcelas) {
   s = s.split("{{quadro_parcelas}}").join("\u0000Q\u0000");
   s = s.replace(/\r?\n/g, "<br>");
   s = s.split("\u0000Q\u0000").join(quadro);
+  // Botão "Fale com a Moura Leite" e QR Code da Central, colocados pelo operador no meio do texto.
+  s = modelos.blocosContato(s);
   return "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;\">" + s + "</div>";
 }
 
@@ -297,33 +364,294 @@ function idEnvio(dia, templateId, customerId, titulo) {
   return (dia + "_" + templateId + "_" + customerId + "_" + titulo).replace(/[^\w-]/g, "_").slice(0, 300);
 }
 
+// Administrador? (conferido pelo cadastro do login, não pelo navegador)
+async function souAdminDe(req) {
+  try {
+    const { cadastrosAtivos } = require("../../lib/integra-auth");
+    const cad = await cadastrosAtivos(req.integraEmail || "");
+    return Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim() === "ADMINISTRADOR");
+  } catch (e) { return false; }
+}
+
+/* ---------- WhatsApp da WeSend ---------- */
+async function celularDoCliente(customerId) {
+  const r = await supabaseAdmin().from("sienge_customers").select("phones").eq("id", String(customerId)).maybeSingle();
+  if (r && r.error) throw new Error("Não consegui ler o telefone do cliente: " + r.error.message);
+  let phones = r && r.data ? r.data.phones : null;
+  if (typeof phones === "string") { try { phones = JSON.parse(phones); } catch (e) { phones = []; } }
+  return wesendWhats.celularDe(phones);
+}
+
+function telefoneMascarado(t) {
+  const n = String(t || "");
+  return n.length >= 13 ? "(" + n.slice(2, 4) + ") " + n.slice(4, 9) + "-" + n.slice(9) : n;
+}
+
+// Ocorrência do WhatsApp (enviado ou não) na ficha, separada da do e-mail. Sem promessa: a do e-mail já tem o retorno.
+async function gravarOcorrenciaWhats(o) {
+  const em = new Date().toISOString();
+  const linha = {
+    id: "central-email-wa-" + o.envioId,
+    customer_id: String(o.customerId),
+    date: em,
+    author: "Central de e-mail (automático)",
+    text: (o.ok
+      ? "NOTIFICAÇÃO EXTRAJUDICIAL (NEX) ENVIADA POR WHATSAPP PELA WESEND (COM CARIMBO DO TEMPO) PARA " + telefoneMascarado(o.telefone) + ". TEMPLATE: " + o.template
+      : "WHATSAPP DA NEX NÃO ENVIADO: " + o.motivo).slice(0, 1500),
+    canal: "WhatsApp WeSend (NEX)",
+    iniciativa: null,
+    reminder: "",
+    promise_status: null,
+    promise_date: null,
+    sale_id: String(o.titulo),
+    receivable_bill_id: String(o.titulo),
+    pinned: false,
+    origem: "central-email",
+    updated_at: em,
+    extra: { centralEmailEnvioId: o.envioId, whatsapp: true }
+  };
+  const r = await supabaseAdmin().from("customer_notes").upsert(linha, { onConflict: "id", ignoreDuplicates: true });
+  if (r && r.error) throw new Error("Banco não gravou a ocorrência do WhatsApp: " + r.error.message);
+}
+
+/* Depois do e-mail da WeSend com a NEX: o mesmo PDF vai por WhatsApp. Nunca derruba o e-mail (que já saiu):
+   devolve o objeto "whats" do registro do envio, com status enviado | sem-celular | cota | erro. */
+async function enviarWhatsNex(o) {
+  const t = o.t;
+  const w = { id: o.envioId + "_wa", templateId: String(t.wesendWhatsTemplate || ""), status: "", emitidoEm: "", telefone: "" };
+  try {
+    if (!wesendWhats.configurada()) throw new Error("WeSend WhatsApp não configurada na Vercel.");
+    if (!w.templateId) throw new Error("Escolha o template de WhatsApp no template da Central.");
+    w.telefone = await celularDoCliente(o.customerId);
+    if (!w.telefone) { w.status = "sem-celular"; w.erro = "Cliente sem celular válido no cadastro."; return w; }
+    const vaga = await o.cota.reservar("whatsapp");
+    if (!vaga.ok) {
+      w.status = "cota";
+      w.erro = "Não enviado: cota do WhatsApp esgotada (" + vaga.usados + " de " + vaga.limite + ").";
+      wesendCota.avisar("whatsapp", "esgotada", vaga.usados, vaga.limite).catch(() => {});
+      return w;
+    }
+    const mapa = t.wesendWhatsVars && typeof t.wesendWhatsVars === "object" ? t.wesendWhatsVars : {};
+    const variaveis = {};
+    Object.keys(mapa).forEach((codigo) => { variaveis[codigo] = o.v[mapa[codigo]] != null ? o.v[mapa[codigo]] : ""; });
+    try {
+      await wesendWhats.emitir({ id: w.id, telefone: w.telefone, templateId: w.templateId, variaveis, pdfBase64: o.nexB64, nomeArquivo: o.nomeNex });
+    } catch (e) {
+      o.cota.devolver("whatsapp");
+      throw e;
+    }
+    if (vaga.cruzouAlerta) wesendCota.avisar("whatsapp", "alerta", vaga.usados, vaga.limite).catch(() => {});
+    w.status = "enviado";
+    w.emitidoEm = new Date().toISOString();
+  } catch (e) {
+    w.status = "erro";
+    w.erro = String((e && e.message) || e).slice(0, 200);
+  }
+  return w;
+}
+
 /* ---------- rota ---------- */
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });
-  if (!graphMailConfigured()) return responder(res, 503, { error: "O envio de e-mail do Microsoft 365 não está configurado na Vercel." });
-  if (!process.env.SIENGE_API_USER || !process.env.SIENGE_API_PASSWORD) return responder(res, 503, { error: "Credenciais do Sienge não configuradas." });
 
   let corpo;
   try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
+
+  // WeSend: teste de conexão (editor do template) e laudo dos carimbos (Ver e-mail). Não dependem do Microsoft 365.
+  if (corpo.wesend === "testar") {
+    try {
+      const t = await wesend.testar();
+      // O retorno do login (dados da conta, sem senha nem token) só aparece para o administrador.
+      if (!(await souAdminDe(req))) delete t.usuario;
+      // Relatório de entrega com os selos: eventos do último e-mail enviado pela WeSend (não consome cota).
+      if (t.login) {
+        try {
+          const ult = await supabaseAdmin().from("central_email_envios").select("id, dia, customer_id, titulo, extra")
+            .eq("status", "enviado").eq("extra->>canal", "wesend").order("em", { ascending: false }).limit(1);
+          const e = ult && !ult.error && ult.data && ult.data[0];
+          if (e) {
+            const s = wesend.resumirEventos(await wesend.situacao(e.id, 0));
+            t.ultimoEnvio = {
+              id: e.id, dia: e.dia, titulo: e.titulo, cliente: String((e.extra && e.extra.clienteNome) || "").slice(0, 120),
+              wesendEmailId: s.wesendEmailId, entregaEm: s.entregaEm, primeiraAbertura: s.primeiraAbertura, naoEntregueEm: s.naoEntregueEm,
+              eventos: s.eventos.slice(-20), selos: s.eventos.filter((x) => x.carimbo).length
+            };
+          } else t.ultimoEnvio = null;
+        } catch (e2) { t.ultimoEnvioErro = String((e2 && e2.message) || e2).slice(0, 200); }
+      }
+      try { t.cota = await wesendCota.estado(); } catch (e3) {}
+      return responder(res, 200, t);
+    } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  // WeSend WhatsApp: templates aprovados (editor do template) e teste de conexão (administrador).
+  if (corpo.wesendWhats === "templates") {
+    try { return responder(res, 200, { templates: (await wesendWhats.templates()).filter((x) => x.temAnexo) }); }
+    catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  if (corpo.wesendWhats === "testar") {
+    if (!(await souAdminDe(req))) return responder(res, 403, { error: "Só o administrador testa a conexão." });
+    try {
+      const ult = await supabaseAdmin().from("central_email_envios").select("id").not("extra->whats->>emitidoEm", "is", null).order("em", { ascending: false }).limit(1);
+      const id = ult && !ult.error && ult.data && ult.data[0] ? ult.data[0].id + "_wa" : "";
+      return responder(res, 200, await wesendWhats.testar(id));
+    } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  // Carimbos do WhatsApp de um envio (zip de cada selo, guardados no Storage pelas confirmações).
+  if (typeof corpo.carimbosWhats === "string" && corpo.carimbosWhats) {
+    try {
+      const envioId = String(corpo.carimbosWhats).replace(/[^\w-]/g, "_").slice(0, 300);
+      const sb = supabaseAdmin();
+      const lst = await sb.storage.from("arquivos").list("wesend-carimbos/" + envioId, { limit: 20 });
+      if (lst.error) throw new Error(lst.error.message);
+      const arquivos = [];
+      for (const f of (lst.data || [])) {
+        const d = await sb.storage.from("arquivos").download("wesend-carimbos/" + envioId + "/" + f.name);
+        if (d.error) continue;
+        arquivos.push({ nome: f.name, base64: Buffer.from(await d.data.arrayBuffer()).toString("base64") });
+      }
+      if (!arquivos.length) return responder(res, 404, { error: "Ainda não há carimbos do WhatsApp para este envio." });
+      return responder(res, 200, { arquivos });
+    } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  // Cota mensal da WeSend: ler (qualquer usuário da Central) e gravar (só administrador).
+  if (corpo.wesendCota === "ler") {
+    try { return responder(res, 200, await wesendCota.estado()); } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  if (corpo.wesendCota === "gravar") {
+    if (!(await souAdminDe(req))) return responder(res, 403, { error: "Só o administrador muda a cota da WeSend." });
+    try {
+      const atual = await wesendCota.lerConfig();
+      const novo = Object.assign({}, atual, {
+        email: Object.assign({}, atual.email, corpo.email || {}),
+        whatsapp: Object.assign({}, atual.whatsapp, corpo.whatsapp || {}),
+        emailsAlerta: Array.isArray(corpo.emailsAlerta) ? corpo.emailsAlerta : atual.emailsAlerta
+      });
+      await wesendCota.gravarConfig(novo);
+      console.log("[central-email-enviar] cota WeSend alterada " + JSON.stringify({ por: req.integraEmail || "", email: novo.email, whatsapp: novo.whatsapp }));
+      return responder(res, 200, await wesendCota.estado());
+    } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
+  if (typeof corpo.laudo === "string" && corpo.laudo) {
+    try {
+      const envio = await lerEnvio(String(corpo.laudo).slice(0, 300));
+      if (!envio || envio.canal !== "wesend") return responder(res, 404, { error: "Envio da WeSend não encontrado." });
+      if (!envio.wesendEmailId) return responder(res, 409, { error: "A WeSend ainda não confirmou este e-mail. Tente depois de Atualizar confirmações." });
+      const l = await wesend.laudo(envio.wesendEmailId);
+      return responder(res, 200, { nome: l.nome, tipo: l.tipo, base64: l.buffer.toString("base64") });
+    } catch (e) {
+      return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) });
+    }
+  }
+
+  if (!process.env.SIENGE_API_USER || !process.env.SIENGE_API_PASSWORD) return responder(res, 503, { error: "Credenciais do Sienge não configuradas." });
+
+  const souAdmin = () => souAdminDe(req);
+
+  // Excluir envio (botão da lixeira no Acompanhamento, ex.: e-mail de teste): só administrador. Apaga o registro do
+  // envio e a ocorrência automática ligada a ele (id "central-email-<id do envio>"), que tirava o título da Agenda.
+  if (typeof corpo.excluir === "string" && corpo.excluir) {
+    if (!(await souAdmin())) return responder(res, 403, { error: "Só o administrador pode excluir envios." });
+    const envioId = String(corpo.excluir).slice(0, 300);
+    try {
+      const sb = supabaseAdmin();
+      const oc = await sb.from("customer_notes").delete().eq("id", "central-email-" + envioId).eq("origem", "central-email").select("id");
+      if (oc && oc.error) throw new Error("Banco não apagou a ocorrência: " + oc.error.message);
+      const en = await sb.from("central_email_envios").delete().eq("id", envioId).select("id");
+      if (en && en.error) throw new Error("Banco não apagou o envio: " + en.error.message);
+      console.log("[central-email-enviar] envio excluído " + JSON.stringify({ envioId, por: req.integraEmail || "", ocorrencia: (oc.data || []).length }));
+      return responder(res, 200, { ok: true, envio: (en.data || []).length, ocorrencia: (oc.data || []).length });
+    } catch (e) {
+      return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) });
+    }
+  }
+
   const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, MAX_ITENS) : [];
   if (!itens.length) return responder(res, 400, { error: "Nada para enviar." });
+
+  // Envio forçado (botões "Forçar envio" e "Enviar agora para este cliente"): só administrador, conferido aqui
+  // pelo cadastro do login. Com ele, template aprovado sai mesmo com a régua desligada.
+  let forcado = false;
+  if (corpo.forcar === true) {
+    if (!(await souAdmin())) return responder(res, 403, { error: "Só o administrador pode forçar o envio." });
+    forcado = true;
+  }
+  // Reenvio (botão "Enviar agora para este cliente", só administrador): manda de novo mesmo se o cliente já recebeu
+  // o template; cada reenvio vira um registro próprio no Acompanhamento. A régua automática continua sem repetir.
+  const reenviar = forcado && corpo.reenviar === true;
+  // Adimplentes/quitados sem o batimento fechado: só o administrador, confirmando na tela.
+  const semBatimento = forcado && corpo.semBatimento === true;
+  // Situação do batimento e classe de cada cliente no estoque: lidas uma vez por pedido.
+  let _bat = null;
+  const batimentoOk = async () => {
+    if (_bat == null) {
+      try { _bat = !!(await publicoEstoque.situacaoBatimento()).fechado; } catch (e) { _bat = false; }
+    }
+    return _bat;
+  };
+  const noPublicoDoEstoque = async (situacao, customerId, titulo) => {
+    const r = await supabaseAdmin().from("estoque_comercial")
+      .select("commercial_stock, contract_id, contract_number, rel_fin, quitado, distrato_data")
+      .eq("customer_id", String(customerId)).eq("receivable_bill_id", String(titulo)).limit(5);
+    if (r.error) throw new Error("Não consegui conferir o cliente na Posição de Estoque: " + r.error.message);
+    return (r.data || []).some((l) => {
+      if (l.distrato_data) return false;
+      const c = publicoEstoque.classe({ commercialStock: l.commercial_stock, contractId: l.contract_id, contractNumber: l.contract_number, relFin: l.rel_fin, quitado: l.quitado });
+      return situacao === "ativos" ? (c === "adimplentes" || c === "inadimplentes") : c === situacao;
+    });
+  };
 
   let templates;
   try { templates = await lerTemplates(); } catch (e) { return responder(res, 502, { error: "Não consegui ler os templates no banco." }); }
   const { dia, hora } = agoraBrasil();
   const resultados = [];
+  // Cota da WeSend: lida uma vez por pedido e somada a cada disparo (o lote não passa do limite).
+  let cota = null;
 
   for (const it of itens) {
     const templateId = String((it && it.templateId) || "");
     const customerId = String((it && it.customerId) || "").replace(/\D/g, "");
     const titulo = String((it && it.titulo) || "").replace(/\D/g, "");
     const r = { templateId, customerId, titulo };
+    let reservouWesend = false;
     try {
       if (!templateId || !customerId || !titulo) throw new Error("Dados do cliente incompletos.");
       const t = templates.find((x) => x && String(x.id) === templateId);
-      if (!t || t.status !== "aprovado" || !t.ativo) throw new Error("Template não aprovado ou régua desligada.");
-      const id = idEnvio(dia, templateId, customerId, titulo);
-      const ja = await lerEnvio(id);
+      if (!t || t.status !== "aprovado" || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
+      // Disparo manual (e adimplentes/quitados/ativos) só sai pelo "Disparar agora" do administrador.
+      if (gatilhoDe(t) === "manual" && !forcado) throw new Error("Template de disparo manual: use o Disparar agora.");
+      const situacao = publicoDe(t);
+      if (situacao !== "inadimplentes") {
+        // Adimplentes, quitados e ativos: nunca pela WeSend; só com o batimento da Posição de Estoque fechado
+        // (ou com a confirmação do administrador) e só se o cliente/título está mesmo nessa situação no estoque.
+        if (t.wesend || t.anexarNex) throw new Error("Adimplentes e quitados só recebem pelo e-mail comum (sem WeSend).");
+        if (!(await batimentoOk())) {
+          if (!semBatimento) throw new Error("O batimento de hoje da Posição de Estoque ainda não fechou.");
+        }
+        if (!(await noPublicoDoEstoque(situacao, customerId, titulo))) throw new Error("Cliente fora do público \"" + situacao + "\" na Posição de Estoque.");
+      }
+      // Régua automática só na janela do template (padrão: dias úteis, 8h às 18h). O envio forçado sai a qualquer hora.
+      if (!forcado) {
+        const jan = janela.podeEnviar(t);
+        if (!jan.ok) {
+          r.status = "fora-janela";
+          r.motivo = jan.motivo;
+          resultados.push(r);
+          continue;
+        }
+      }
+      if (!t.wesend && !graphMailConfigured()) throw new Error("O envio de e-mail do Microsoft 365 não está configurado na Vercel.");
+      if (t.wesend && !wesend.configurada()) throw new Error("WeSend não configurada na Vercel (e-mail e senha).");
+      // NEX anexa: o navegador gera o PDF (mesmo da Central de Notificações) e manda em base64.
+      const nexB64 = t.wesend && t.anexarNex ? String((it && it.nexPdf) || "") : "";
+      if (t.wesend && t.anexarNex) {
+        if (!nexB64.startsWith("JVBER")) throw new Error(String((it && it.nexErro) || "A notificação extrajudicial não foi gerada para este cliente.").slice(0, 200));
+        if (nexB64.length > 5 * 1024 * 1024) throw new Error("O PDF da notificação passa do tamanho permitido.");
+      }
+      const idBase = idEnvio(dia, templateId, customerId, titulo);
+      const jaBase = reenviar ? await lerEnvio(idBase) : null;
+      // Reenvio: se o registro do dia já é um envio feito, o novo ganha sufixo com a hora (não sobrescreve o anterior).
+      const id = reenviar && jaBase && jaBase.status === "enviado" ? (idBase + "_r" + Date.now()).slice(0, 300) : idBase;
+      const ja = reenviar ? null : await lerEnvio(id);
       if (ja && ja.status === "enviado") {
         if (Number(t.tag) === TAG_REENVIAR_JURIDICO) {
           await gravarAcordoTag(customerId, titulo, ja.em);
@@ -332,7 +660,7 @@ module.exports = async function handler(req, res) {
         resultados.push(r);
         continue;
       }
-      const anterior = await enviadoAntes(templateId, customerId, titulo, dia);
+      const anterior = reenviar ? null : await enviadoAntes(templateId, customerId, titulo, dia, t);
       if (anterior) {
         r.status = "enviado-antes";
         r.diaAnterior = anterior.dia;
@@ -346,10 +674,37 @@ module.exports = async function handler(req, res) {
       if (!para.length) throw new Error("Cliente sem e-mail no Sienge.");
       const cc = String(t.cc || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
 
+      // Cota da WeSend antes de qualquer trabalho (boleto, extrato): esgotada, nem prepara o envio.
+      let vaga = null;
+      if (t.wesend) {
+        if (!cota) cota = await wesendCota.contador();
+        vaga = await cota.reservar("email");
+        if (!vaga.ok) {
+          // Não grava o envio do dia: amanhã (ou no mês seguinte) entra de novo se o gatilho ainda valer.
+          r.status = "cota-wesend-esgotada";
+          r.erro = "Não enviado: cota WeSend esgotada (" + vaga.usados + " de " + vaga.limite + " neste mês).";
+          wesendCota.avisar("email", "esgotada", vaga.usados, vaga.limite).catch(() => {});
+          resultados.push(r);
+          continue;
+        }
+        reservouWesend = true;
+      }
+      // Boleto: antes de montar o texto ({{boleto}} leva o vencimento e a linha digitável).
+      let boleto = null;
+      if (situacao === "inadimplentes" && (t.anexarBoletoValido || t.gerarBoleto)) {
+        boleto = await boletoCobranca.boletoParaEnvio({
+          billId: titulo, costCenterId: String((it && it.costCenterId) || ""), hojeIso: dia,
+          anexarValido: !!t.anexarBoletoValido, gerar: !!t.gerarBoleto, diasUteis: Number(t.boletoDiasUteis) || 3
+        });
+      }
       const v = valores(Object.assign({}, it.ctx || {}, { titulo }), hora);
+      v.boleto = boleto
+        ? "Segue em anexo o boleto com vencimento em " + dataBr(boleto.vencimento) + (boleto.linha ? ". Linha digitável: " + linhaFormatada(boleto.linha) : "") + "."
+        : "";
       const assunto = montarAssunto(t.assunto, v);
-      const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutHtml);
+      const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutTextos, t.layoutCores);
       const anexos = [];
+      if (boleto) anexos.push({ name: "Boleto " + titulo + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") });
       if (/\{\{extrato\}\}/.test(String(t.corpo || "") + String(t.assunto || ""))) {
         const pdf = await extratoPdf(customerId, titulo);
         anexos.push({ name: "Extrato " + titulo + ".pdf", contentType: "application/pdf", contentBytes: pdf.toString("base64") });
@@ -357,40 +712,99 @@ module.exports = async function handler(req, res) {
       // Remetente do template (vazio = caixa padrão); o graph-mail só aceita caixas liberadas na Vercel.
       const de = String(t.remetente || "").trim().toLowerCase();
       const caixa = de || String(process.env.GRAPH_MAILBOX || "").trim().toLowerCase();
-      // Imagem de rastreio de abertura (não vai no registro: o PDF mostra o e-mail como o cliente leu).
-      const tok = tokenAbertura(id);
-      const base = baseUrl(req);
-      const pixel = tok && base
-        ? "<img src=\"" + base + "/api/email-aberto?e=" + encodeURIComponent(id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">"
-        : "";
-      await sendMail({
-        from: de, to: para.join(","), cc: cc.join(","), subject: assunto, html: html + pixel, attachments: anexos,
-        confirmarEntrega: true, confirmarLeitura: true
-      });
+      const nomeNex = "Notificação extrajudicial " + titulo + ".pdf";
+      let pixel = "";
+      let whats = null;
+      if (t.wesend) {
+        // WeSend: a NEX vai como documento principal; o extrato como anexo. A WeSend tem o próprio rastreio
+        // (entrega e abertura com carimbo do tempo), então não vai o pixel do Integra.
+        const anexosW = [];
+        if (nexB64) anexosW.push({ nome: nomeNex, base64: nexB64 });
+        anexos.forEach((a) => anexosW.push({ nome: a.name, base64: a.contentBytes }));
+        await wesend.emitir({
+          id, de: caixa, nomeDe: "Moura Leite", replyTo: caixa, para: para.concat(cc), nomePara: String(v.nome || ""),
+          assunto, html, anexos: anexosW
+        });
+        reservouWesend = false;
+        if (vaga.cruzouAlerta) wesendCota.avisar("email", "alerta", vaga.usados, vaga.limite).catch(() => {});
+        r.cotaWesend = { usados: vaga.usados, limite: vaga.limite };
+        // NEX também por WhatsApp (template aprovado na WeSend), com a mesma NEX em PDF.
+        if (t.wesendWhats && nexB64) {
+          whats = await enviarWhatsNex({ t, envioId: id, customerId, v, nexB64, nomeNex, cota });
+          r.whats = whats.status;
+          try {
+            await gravarOcorrenciaWhats({ envioId: id, customerId, titulo, ok: whats.status === "enviado", telefone: whats.telefone, template: String(t.wesendWhatsTemplateNome || t.wesendWhatsTemplate || ""), motivo: whats.erro || whats.status });
+          } catch (eO) { console.warn("[central-email-enviar] ocorrência whats " + String((eO && eO.message) || eO).slice(0, 160)); }
+        }
+      } else {
+        // Imagem de rastreio de abertura (não vai no registro: o PDF mostra o e-mail como o cliente leu).
+        const tok = tokenAbertura(id);
+        const base = baseUrl(req);
+        pixel = tok && base
+          ? "<img src=\"" + base + "/api/email-aberto?e=" + encodeURIComponent(id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">"
+          : "";
+        await sendMail({
+          from: de, to: para.join(","), cc: cc.join(","), subject: assunto, html: html + pixel, attachments: anexos,
+          confirmarEntrega: true, confirmarLeitura: true
+        });
+      }
       r.status = "enviado";
+      r.envioId = id;
+      r.canal = t.wesend ? "wesend" : "outlook";
+      r.nex = !!nexB64;
       r.para = para.length;
       // O e-mail já saiu: falha ao gravar a ocorrência não muda o status do envio, só fica registrada.
       const retorno = isoMais(dia, diasRetornoDo(t));
       const emEnvio = new Date().toISOString();
       let ocorrencia = "";
       try {
-        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio });
+        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120), wesend: !!t.wesend, nex: !!nexB64, boleto });
         ocorrencia = "ok";
       } catch (e) {
         ocorrencia = String((e && e.message) || e).slice(0, 200);
         console.warn("[central-email-enviar] ocorrência " + JSON.stringify({ titulo, erro: ocorrencia }));
       }
       r.retorno = retorno;
+      // WhatsApp oficial pelo Conecta Dommus (template aprovado na Meta), para qualquer público. Grava a própria ocorrência.
+      let dommusRes = null;
+      // Dommus em breve: desligado até a Dommus liberar a API pública (hoje 401). Para religar, tire DOMMUS_EM_BREVE.
+      if (!DOMMUS_EM_BREVE && t.dommus && t.dommusTemplate) {
+        try {
+          const dommusApi = require("./dommus");
+          const tags = {};
+          Object.entries(t.dommusVars && typeof t.dommusVars === "object" ? t.dommusVars : {}).forEach(([tag, varIntegra]) => {
+            if (tag && varIntegra) tags[tag] = String(v[varIntegra] == null ? "" : v[varIntegra]);
+          });
+          const anexoD = t.dommusAnexo ? (nexB64 ? { base64: nexB64, nome: nomeNex } : (anexos[0] ? { base64: anexos[0].contentBytes, nome: anexos[0].name } : null)) : null;
+          const operador = String((it && it.operador) || "");
+          dommusRes = await dommusApi.enviarParaCliente({
+            customerId, titulo, templateId: t.dommusTemplate, templateNome: String(t.dommusTemplateNome || ""), tags, anexo: anexoD,
+            origem: "central", autor: "Conecta Dommus (automático)", atendenteEmail: await dommusApi.emailDoOperador(operador).catch(() => ""),
+            operadorRetorno: operador, envioId: id
+          });
+        } catch (eD) {
+          dommusRes = { ok: false, erro: String((eD && eD.message) || eD).slice(0, 240) };
+        }
+        r.dommus = dommusRes.ok ? "enviado" : "erro";
+      }
       await gravarEnvio(id, {
         dia, templateId, customerId, titulo, status: "enviado", em: new Date().toISOString(),
         de: de || "padrao", caixa, para: para.join(", "), cc: cc.join(", "), extrato: anexos.length > 0,
         assunto, html: html.slice(0, 200000), clienteNome: String(v.nome || "").slice(0, 200), templateNome: String(t.nome || "").slice(0, 200),
-        confirmacoesPedidas: true, rastreio: !!pixel, retorno, ocorrencia
+        confirmacoesPedidas: !t.wesend, rastreio: !!pixel, retorno, ocorrencia,
+        canal: t.wesend ? "wesend" : "outlook", nex: !!nexB64, anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
+        publico: situacao, frequencia: frequenciaDe(t), forcado, semBatimento: situacao !== "inadimplentes" && semBatimento && !_bat,
+        disparadoPor: forcado ? String(req.integraEmail || "").slice(0, 120) : "",
+        whats: whats ? Object.assign({}, whats) : null,
+        dommus: dommusRes ? { ok: !!dommusRes.ok, atendimentoId: dommusRes.atendimentoId || null, mensagemId: dommusRes.mensagemId || null, anexo: dommusRes.anexo ? dommusRes.anexo.status : null, erro: dommusRes.erro || "" } : null,
+        boleto: boleto ? { linha: boleto.linha, vencimento: boleto.vencimento, gerado: !!boleto.gerado, installmentId: String(boleto.installmentId || "") } : null
       });
       if (Number(t.tag) === TAG_REENVIAR_JURIDICO) {
         await gravarAcordoTag(customerId, titulo);
       }
     } catch (e) {
+      // Reservou a cota e o disparo não saiu: devolve.
+      if (reservouWesend && cota) cota.devolver("email");
       r.status = "erro";
       r.erro = String((e && e.message) || e).slice(0, 240);
       console.warn("[central-email-enviar] " + JSON.stringify({ templateId, titulo, erro: r.erro }));

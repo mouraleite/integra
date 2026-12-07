@@ -1233,9 +1233,15 @@ const DashboardInadimplencia = (function() {
 
     const bindOne = (id, key, openKey, qKey, items) => {
       MlEmpresaFilter.bind(id, {
+        // Abrir/fechar não muda os números: redesenha só a barra de filtros (não os gráficos).
         toggleOpen() {
           filterUi[openKey] = !filterUi[openKey];
-          paint({ keepScroll: true });
+          pintarSoFiltros();
+        },
+        close() {
+          if (!filterUi[openKey]) return;
+          filterUi[openKey] = false;
+          pintarSoFiltros();
         },
         setQuery(q) {
           filterUi[qKey] = q || "";
@@ -1305,11 +1311,26 @@ const DashboardInadimplencia = (function() {
     </div>`;
   }
 
+  let _opcoesFiltro = null;
+
+  function pintarSoFiltros() {
+    const atual = document.getElementById("dash-inad-filtros");
+    if (!atual || !_opcoesFiltro) { paint({ keepScroll: true }); return; }
+    const tmp = document.createElement("div");
+    tmp.innerHTML = renderFilterBar(_opcoesFiltro).trim();
+    const novo = tmp.firstElementChild;
+    atual.replaceWith(novo);
+    if (window.lucide) window.lucide.createIcons({ root: novo });
+    const busca = novo.querySelector(".ml-emp-filter.is-open .ml-emp-filter-search input");
+    if (busca) busca.focus({ preventScroll: true });
+  }
+
   function renderFilterBar(options) {
     const nomeOp = travarOperadora();
+    _opcoesFiltro = options;
     bindFilters(options);
     return `
-      <div class="dash-inad-filters" style="background:white;border-radius:8px;border:1px solid #e2e8f0;box-shadow:0 1px 3px rgba(0,0,0,0.05);padding:18px 20px;margin-bottom:22px;">
+      <div class="dash-inad-filters" id="dash-inad-filtros" style="background:white;border-radius:8px;border:1px solid #e2e8f0;box-shadow:0 1px 3px rgba(0,0,0,0.05);padding:18px 20px;margin-bottom:22px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
           <h3 style="margin:0;font-size:1rem;color:#1e293b;display:flex;align-items:center;gap:8px;">
             <i data-lucide="filter" style="width:18px;color:#105436;"></i> Filtros

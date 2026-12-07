@@ -62,6 +62,22 @@
     {
       "path": "/api/estoque-batimento",
       "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/estoque-batimento?retomar=1",
+      "schedule": "15,45 10-23 * * *"
+    },
+    {
+      "path": "/api/central-email-respostas",
+      "schedule": "*/30 * * * *"
+    },
+    {
+      "path": "/api/caixa-recebimentos-rotina",
+      "schedule": "10,40 * * * *"
+    },
+    {
+      "path": "/api/dommus-rotina",
+      "schedule": "20,50 * * * *"
     }
   ]
 }

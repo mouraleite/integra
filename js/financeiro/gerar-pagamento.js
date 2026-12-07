@@ -3453,34 +3453,30 @@ const GerarPagamentoApp = {
     corpo = Object.assign({}, corpo, { usuario: this.usuarioAtual(), usuarioEmail: email });
     let token = "";
     try { token = localStorage.getItem(this.ROBO_TOKEN_KEY) || ""; } catch (e) {}
+    // Nunca pede código: o robô entrega o código só ao endereço oficial do Integra (GET /parear). Sem código,
+    // liga o robô (ou baixa o instalador) e explica na faixa do robô (07/12/2026).
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       if (!token) token = await this.roboParear();
-      // Robô antigo (só pareava com o endereço velho): baixa a atualização e avisa na tela, sem pergunta. A janela de
-      // confirmação do Integra não espera a resposta, e a pergunta aparecia junto com o "cole o código" (30/11/2026).
+      if (!token && !this._roboDesatualizado && !(await this.roboNoAr())) {
+        await this.ligarRobo();
+        if (await this.roboNoAr()) token = await this.roboParear();
+        if (!token && !this._roboDesatualizado) {
+          return { ok: false, offline: true, erro: "O robô do Sienge não está ligado neste computador. Abra o arquivo \"Ligar robo do Sienge\" que o Integra baixou (barra de downloads do navegador), espere aparecer LIGADO e tente de novo." };
+        }
+      }
+      // Robô antigo (só pareava com o endereço velho): baixa a atualização e avisa na tela, sem pergunta.
       if (!token && this._roboDesatualizado) {
         this._roboDesatualizado = false;
         if (!this._roboAtualizacaoBaixada) {
           this._roboAtualizacaoBaixada = true;
           this.baixarInstaladorRobo();
         }
-        const msg = "O robô deste computador é de antes do endereço novo do Integra. A atualização foi baixada: abra o arquivo \"Ligar robo do Sienge\" (barra de downloads do navegador), espere aparecer LIGADO e tente de novo. Se preferir, cole o código do arquivo robo-token.txt da pasta %LOCALAPPDATA%\\MouraLeite\\robo-sienge quando o Integra pedir.";
+        const msg = "O robô deste computador precisa ser atualizado. A atualização foi baixada: abra o arquivo \"Ligar robo do Sienge\" (barra de downloads do navegador), espere aparecer LIGADO e tente de novo.";
         this.state.roboMsg = msg;
         this.pintarRoboMsg();
-        if (this._roboAvisouAtualizar) {
-          // Segunda tentativa sem atualizar: oferece colar o código.
-          token = String(prompt("Cole o código do robô do Sienge (arquivo robo-token.txt da pasta %LOCALAPPDATA%\\MouraLeite\\robo-sienge deste computador):") || "").trim();
-          if (!token) return { ok: false, cancelado: true, erro: msg };
-          try { localStorage.setItem(this.ROBO_TOKEN_KEY, token); } catch (e) {}
-        } else {
-          this._roboAvisouAtualizar = true;
-          return { ok: false, cancelado: true, erro: msg };
-        }
+        return { ok: false, cancelado: true, erro: msg };
       }
-      if (!token) {
-        token = String(prompt("Cole o código do robô do Sienge (fica no arquivo robo-token.txt da pasta robo-sienge deste computador):") || "").trim();
-        if (!token) return { ok: false, cancelado: true, erro: "Código do robô não informado." };
-        try { localStorage.setItem(this.ROBO_TOKEN_KEY, token); } catch (e) {}
-      }
+      if (!token) return { ok: false, cancelado: true, erro: "Não consegui conectar ao robô do Sienge. Clique em Ligar robô no topo desta tela e tente de novo." };
       let resp;
       try {
         resp = await fetch(this.ROBO_URL + caminho, {
@@ -3496,7 +3492,7 @@ const GerarPagamentoApp = {
       try { localStorage.removeItem(this.ROBO_TOKEN_KEY); } catch (e) {}
       token = "";
     }
-    return { ok: false, erro: "O código do robô não confere. Confira o arquivo robo-token.txt na pasta robo-sienge." };
+    return { ok: false, erro: "Não consegui conectar ao robô do Sienge. Clique em Ligar robô no topo desta tela e tente de novo." };
   },
 
   /* O robô entrega o código só para o endereço oficial do Integra; assim ninguém precisa copiar e colar. */

@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=ca94eb92f7">
+  <link rel="stylesheet" href="css/style.css?v=c9tpl08">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1445,6 +1445,12 @@
             <span>Suporte</span>
           </a>
         </li>
+        <li class="nav-item" data-tab="teste" data-module="mod_teste">
+          <a onclick="switchTab('teste', 'Teste')" title="Teste">
+            <i data-lucide="flask-conical"></i>
+            <span>Teste</span>
+          </a>
+        </li>
         <!-- CONFIGURAÇÕES GERAIS -->
         <li class="nav-item nav-group" data-module="mod_cfg">
           <a onclick="toggleNavMenu(event, 'submenu-configuracoes')" title="Configurações gerais">
@@ -1532,7 +1538,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2367 &nbsp;&middot;&nbsp; 03/12/2026
+            v1.0.2375 &nbsp;&middot;&nbsp; 07/12/2026
           </span>
         </div>
       </div>
@@ -1592,6 +1598,11 @@
 
       <section id="tab-suporte" class="tab-pane" style="display: none;">
         <div id="suporte-admin-root" style="padding: 16px;"></div>
+      </section>
+
+      <!-- TAB: TESTE -->
+      <section id="tab-teste" class="tab-pane" style="display: none;">
+        <div id="teste-root" style="padding: 16px;"></div>
       </section>
 
       <!-- TAB: DASHBOARD DE INADIMPLÊNCIA -->
@@ -1716,6 +1727,11 @@
         <div id="financiamento-root"></div>
       </section>
       <section id="tab-financiamento-config" class="tab-pane" style="display: none;">
+        <div class="ml-tabs fin-cfg-abas" role="tablist" style="margin-bottom: 12px;">
+          <button type="button" role="tab" aria-selected="true" class="ml-tab is-active" data-fin-cfg-aba="etapas" onclick="FinanciamentoBancosApp.abrirAba('etapas')"><i data-lucide="list-ordered"></i> Etapas</button>
+          <button type="button" role="tab" aria-selected="false" class="ml-tab" data-fin-cfg-aba="bancos" onclick="FinanciamentoBancosApp.abrirAba('bancos')"><i data-lucide="landmark"></i> Bancos</button>
+        </div>
+        <div id="fin-config-etapas">
         <div class="crm-card" style="margin-top: 0; padding: 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; gap: 12px;">
             <p style="font-size: 0.85rem; color: #64748b; margin: 0;">Defina os prazos médios esperados (em dias) para cada etapa quando o contrato entra em financiamento.</p>
@@ -1724,6 +1740,10 @@
             </button>
           </div>
           <div id="financiamento-tree-container" style="border: 1px solid #e2e8f0; border-radius: 8px; background: white; padding: 15px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); min-height: 200px;" ondragover="window.onDragOverFin(event)" ondrop="window.onDropFinRoot(event)"></div>
+        </div>
+        </div>
+        <div id="fin-config-bancos" style="display: none;">
+          <div id="fin-bancos-root"></div>
         </div>
       </section>
       <section id="tab-repactuacao-lote" class="tab-pane" style="display: none;">
@@ -2943,35 +2963,50 @@ RG: {{TESTEMUNHA_1_RG}}                        RG: {{TESTEMUNHA_2_RG}}</textarea
                   <label>Texto Padrão</label>
                   <div class="doc-fmt-bar">
                     <button type="button" class="doc-fmt-btn" onclick="wrapDocPadraoBold('doc-simiq-corpo')" title="Negrito (Ctrl+B)"><b>N</b> Negrito</button>
-                    <span class="doc-fmt-hint">Usado no Financiamento, etapa 1 (Enviar termo de simulação). O saldo e a tabela saem do Sienge na hora de gerar. Esta simulação não quita o contrato.</span>
+                    <span class="doc-fmt-hint">Usado no Financiamento, etapa 1 (termo de simulação). Mesmo texto do modelo Word. Variáveis: {{PREAMBULO}}, {{EMPREENDIMENTO}}, {{UNIDADE_NOME}}, {{TITULARES_CONTRATO}}, {{VALOR_COMERCIAL}}, {{SALDO_DEVEDOR_PRESENTE}}, {{VALIDADE}}, {{DATA_EMISSAO_EXTENSO}}. Esta simulação não quita o contrato.</span>
                   </div>
-                  <textarea class="form-control" id="doc-simiq-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.45; resize: vertical;">{{CIDADE_ATUAL}}, {{DATA_ATUAL_EXTENSO}}
+                  <textarea class="form-control" id="doc-simiq-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.45; resize: vertical;">Este documento apresenta o saldo devedor e as condições aprovadas para fins de financiamento bancário do lote, devendo ser apresentado à instituição financeira durante a análise do crédito.
 
-Pelo presente instrumento, {{PREAMBULO}}, na qualidade de promitente vendedora do loteamento {{EMPREENDIMENTO}}, apresenta a **simulação do saldo devedor** do compromisso de compra e venda abaixo, exclusivamente para análise de financiamento imobiliário em que a promitente vendedora figurará como **interveniente quitante**.
+**IDENTIFICAÇÃO DO CONTRATO**
+{{PREAMBULO}}
 
-**Promitente comprador(a):** {{NOME_CLIENTE}}, {{NACIONALIDADE_CLIENTE}}, {{PROFISSAO_CLIENTE}}, {{ESTADO_CIVIL}}, portador(a) da cédula de identidade RG nº {{RG_CLIENTE}}, inscrito(a) no CPF/CNPJ sob o nº {{CPF_CNPJ}}, residente e domiciliado(a) em {{ENDERECO_CLIENTE}}.
+**Empreendimento:** {{EMPREENDIMENTO}}
+**Unidade:** {{UNIDADE_NOME}}
+**Titular(es) do contrato:** {{TITULARES_CONTRATO}}
 
-{{#SE_CONJUGE}}
-**Cônjuge:** {{NOME_CONJUGE}}, {{NACIONALIDADE_CONJUGE}}, {{PROFISSAO_CONJUGE}}, {{ESTADO_CIVIL_CONJUGE}}, portador(a) do RG nº {{RG_CONJUGE}} e inscrito(a) no CPF sob o nº {{CPF_CONJUGE}}.
-{{/SE_CONJUGE}}
+**VALORES DE REFERÊNCIA**
+**Valor comercial de compra e venda do lote:** R$ {{VALOR_COMERCIAL}}
+**Saldo devedor para efeitos de interveniente quitante:** R$ {{SALDO_DEVEDOR_PRESENTE}}
 
-**Imóvel:** lote {{LOTE}}, da quadra {{QUADRA}}, unidade {{UNIDADE_NOME}}, com área de {{AREA_LOTE}}, matrícula {{MATRICULA}}, no loteamento {{EMPREENDIMENTO}}, município de {{CIDADE_LOTEAMENTO}}/SP, {{REGISTRO_IMOVEL}}.
+**Validade deste demonstrativo:** ({{VALIDADE}}).
 
-**Contrato:** título {{TITULO}}, contrato nº {{NUM_CONTRATO}}, firmado em {{DATA_CONTRATO}}, no valor de {{VALOR_CONTRATO}} ({{VALOR_CONTRATO_EXTENSO}}). Valor já recebido até {{DATA_BASE_SALDO}}: {{VALOR_PAGO}} ({{VALOR_PAGO_EXTENSO}}).
+**FINALIDADE E LIMITES**
+Documento exclusivamente informativo para simulação de financiamento. Não constitui promessa de quitação, congelamento de saldo, aprovação de crédito, novação, garantia ou obrigação de contratação.
 
-O saldo devedor **simulado** em {{DATA_BASE_SALDO}}, em valor presente, para quitação por instituição financeira na condição de interveniente quitante, é de **{{SALDO_DEVEDOR}}** ({{SALDO_DEVEDOR_EXTENSO}}).
+Este documento não poderá ser utilizado para elaboração, assinatura ou formalização de contrato de financiamento junto à instituição financeira, nem substitui a Declaração de Saldo Devedor para Efeitos de Interveniente Quitante.
 
-O saldo corrigido, sem o deságio do valor presente, é de {{SALDO_CORRIGIDO}} ({{SALDO_CORRIGIDO_EXTENSO}}). Parcelas em aberto: {{QTD_PARCELAS_ABERTAS}}.
+A instituição financeira ou o correspondente bancário deverá considerar, para a formalização da operação, documento atualizado e expressamente emitido para essa finalidade.
 
-{{TABELA_PARCELAS}}
+**DISPOSIÇÕES FINAIS**
+Eventuais divergências entre este documento e as informações apresentadas à instituição financeira poderão impedir a continuidade ou a formalização do financiamento.
 
-A presente simulação **não importa quitação** do preço, não substitui a declaração de saldo devedor e pode ser alterada por correção, juros, pagamentos ou vencimentos ocorridos até o efetivo repasse. A validade desta simulação é de 10 (dez) dias corridos, salvo atualização formal da promitente vendedora.
+Compete ao titular conferir os dados pessoais, contratuais e imobiliários antes do envio ao banco. Divergências podem inviabilizar a operação.
 
-{{CIDADE_ATUAL}}, {{DATA_HOJE_EXTENSO}}
+A eventual quitação das obrigações perante a empresa dependerá da emissão de documento próprio e do efetivo cumprimento das condições nele estabelecidas.
+
+A emissão deste documento não representa quitação do financiamento bancário, não constitui termo de liberação e não autoriza o cancelamento de eventual alienação fiduciária registrada em favor da instituição financeira.
+
+**ATENÇÃO: ESTE DOCUMENTO POSSUI CARÁTER MERAMENTE INFORMATIVO E NÃO PODERÁ SER UTILIZADO PARA EMISSÃO DE CONTRATO DE FINANCIAMENTO BANCÁRIO OU CONTINUIDADE DO PROCESSO JUNTO À INSTITUIÇÃO FINANCEIRA.**
+
+**Canais de Atendimento**
+Em caso de dúvidas, entre em contato com o time da Moura Leite Loteamentos:
+Telefone / WhatsApp: 4020-2109
+E-mail: recebimentos@mouraleite.com.br
+
+Botucatu, {{DATA_EMISSAO_EXTENSO}}
 
 ____________________________________________
-{{EMPRESA_NOME}}
-Promitente vendedora</textarea>
+MOURA LEITE LOTEAMENTOS</textarea>
                 </div>
                 <div style="display: flex; gap: 12px; margin-top: 16px;">
                   <button class="btn btn-primary" onclick="saveDocPadrao('simiq')">
@@ -2995,31 +3030,45 @@ Promitente vendedora</textarea>
                     <button type="button" class="doc-fmt-btn" onclick="wrapDocPadraoBold('doc-deciq-corpo')" title="Negrito (Ctrl+B)"><b>N</b> Negrito</button>
                     <span class="doc-fmt-hint">Usado no Financiamento, etapa 4 (Emitir carta de quitação para financiamento). Declara o saldo para a instituição financeira. A quitação só se aperfeiçoa com o recebimento e o termo da etapa 10.</span>
                   </div>
-                  <textarea class="form-control" id="doc-deciq-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.45; resize: vertical;">{{PREAMBULO}}, doravante denominada **PROMITENTE VENDEDORA**, declara, para os fins de financiamento imobiliário e na condição de **interveniente quitante**, o saldo devedor do compromisso particular de compra e venda abaixo.
+                  <textarea class="form-control" id="doc-deciq-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.45; resize: vertical;">{{PREAMBULO}}, neste ato representada na forma de seus atos constitutivos, declara, para fins de apresentação à instituição financeira responsável pelo financiamento, o seguinte:
 
-**Promitente comprador(a):** {{NOME_CLIENTE}}, {{NACIONALIDADE_CLIENTE}}, {{PROFISSAO_CLIENTE}}, {{ESTADO_CIVIL}}, portador(a) da cédula de identidade RG nº {{RG_CLIENTE}}, inscrito(a) no CPF/CNPJ sob o nº {{CPF_CNPJ}}, residente e domiciliado(a) em {{ENDERECO_CLIENTE}}.
+**IDENTIFICAÇÃO DO CONTRATO**
+**Empreendimento:** {{EMPREENDIMENTO}}
+**Unidade:** {{UNIDADE_NOME}}
+**Titular(es) do contrato:** {{TITULARES_CONTRATO}}
 
-{{#SE_CONJUGE}}
-**Cônjuge:** {{NOME_CONJUGE}}, {{NACIONALIDADE_CONJUGE}}, {{PROFISSAO_CONJUGE}}, {{ESTADO_CIVIL_CONJUGE}}, portador(a) do RG nº {{RG_CONJUGE}} e inscrito(a) no CPF sob o nº {{CPF_CONJUGE}}.
-{{/SE_CONJUGE}}
+**VALORES DE REFERÊNCIA**
+**Valor comercial de compra e venda do lote:** R$ {{VALOR_COMERCIAL}}
+**Saldo devedor para efeitos de interveniente quitante:** R$ {{SALDO_DEVEDOR_PRESENTE}}
 
-**Imóvel:** lote {{LOTE}}, da quadra {{QUADRA}}, unidade {{UNIDADE_NOME}}, com área de {{AREA_LOTE}}, matrícula {{MATRICULA}}, situado no loteamento {{EMPREENDIMENTO}}, município de {{CIDADE_LOTEAMENTO}}/SP, {{REGISTRO_IMOVEL}}.
+**Validade deste demonstrativo:** (90 DIAS A CONTAR DA DATA DA EMISSÃO DESTA DECLARAÇÃO)
+Se o financiamento não for concluído dentro desse prazo, o titular deverá solicitar nova análise e nova declaração, cuja emissão dependerá da atualização do saldo e da aprovação da empresa.
 
-**Contrato:** título {{TITULO}}, contrato nº {{NUM_CONTRATO}}, firmado em {{DATA_CONTRATO}}, no valor de {{VALOR_CONTRATO}} ({{VALOR_CONTRATO_EXTENSO}}). Valor já recebido até {{DATA_BASE_SALDO}}: {{VALOR_PAGO}} ({{VALOR_PAGO_EXTENSO}}).
+**FINALIDADE DA DECLARAÇÃO**
+A presente declaração destina-se exclusivamente à apresentação perante a instituição financeira ou o correspondente bancário responsável pela análise e formalização do financiamento destinado à quitação do saldo perante a empresa.
 
-O saldo devedor apurado em {{DATA_BASE_SALDO}}, em valor presente, para quitação pela instituição financeira, é de **{{SALDO_DEVEDOR}}** ({{SALDO_DEVEDOR_EXTENSO}}). O saldo corrigido, sem o deságio do valor presente, é de {{SALDO_CORRIGIDO}} ({{SALDO_CORRIGIDO_EXTENSO}}).
+**CONGELAMENTO TEMPORÁRIO DAS PARCELAS**
+Desde que o titular cumpra as obrigações previstas nesta declaração e forneça tempestivamente os documentos necessários à operação, ficam abrangidas pelo congelamento temporário as parcelas com vencimento entre {{PERIODO_CONGELAMENTO_INICIO}} e {{PERIODO_CONGELAMENTO_FIM}}, correspondente a {{QTD_PARCELAS_CONGELADAS}} parcelas.
 
-{{TABELA_PARCELAS}}
+Durante o período indicado na cláusula acima, não serão aplicados novos encargos sobre as parcelas expressamente abrangidas pelo congelamento, ressalvadas as hipóteses de descumprimento das condições desta declaração ou de alteração formalmente aprovada pela empresa.
 
-Recebido integralmente o valor presente acima, a promitente vendedora compromete-se a emitir o termo de quitação do preço e a intervir no financiamento na qualidade de interveniente quitante, nada mais havendo a reclamar do promitente comprador a título do preço do lote, ressalvados tributos, taxas e encargos que não componham esse preço.
+O congelamento não implica quitação, remissão, novação, alteração definitiva do contrato ou renúncia a direitos. Também não alcança parcelas, encargos ou obrigações não expressamente identificados nesta declaração.
 
-A presente declaração **não importa, por si, em quitação**. A quitação somente se aperfeiçoa com o recebimento integral do valor declarado e a emissão do termo de quitação por financiamento.
+**QUITAÇÃO E REPASSE**
+A quitação somente ocorrerá após: (i) assinatura e registro do contrato de financiamento, quando exigido; (ii) efetivo repasse dos recursos à empresa; (iii) conferência e conciliação financeira dos valores. Diferenças apuradas deverão ser regularizadas antes da emissão do termo de quitação.
 
-{{CIDADE_ATUAL}}, {{DATA_HOJE_EXTENSO}}
+**RELAÇÃO COM A INSTITUIÇÃO FINANCEIRA**
+Esta declaração não representa quitação do financiamento bancário, nem autoriza baixa ou cancelamento de eventual alienação fiduciária registrada em favor da instituição financeira.
+
+**Canais de Atendimento**
+Em caso de dúvidas, entre em contato com o time da Moura Leite Loteamentos:
+Telefone / WhatsApp: 4020-2109
+E-mail: recebimentos@mouraleite.com.br
+
+Botucatu, {{DATA_EMISSAO_EXTENSO}}
 
 ____________________________________________
-{{EMPRESA_NOME}}
-Promitente vendedora</textarea>
+MOURA LEITE LOTEAMENTOS</textarea>
                 </div>
                 <div style="display: flex; gap: 12px; margin-top: 16px;">
                   <button class="btn btn-primary" onclick="saveDocPadrao('deciq')">
@@ -3746,6 +3795,8 @@ Promitente comprador(a)</textarea>
           </div>
 
           <div id="home-op-charts-container" style="display: none; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;"></div>
+
+          <div id="home-op-respostas-container" style="display:none; margin-bottom: 20px;"></div>
 
           <div id="home-op-insights-container" style="display:none; margin-bottom: 20px;"></div>
 
@@ -6802,10 +6853,15 @@ Promitente comprador(a)</textarea>
                           <span style="font-size: 0.85rem; color: var(--color-primary); font-weight: 700; text-transform: uppercase;">Registrar Nova Ocorrência</span>
                           <p style="margin: 0; font-size: 0.75rem; color: var(--color-text-muted);">Preencha os campos para salvar um registro</p>
                         </div>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.DommusWhats && window.DommusWhats.abrirDaFicha()" title="WhatsApp oficial pelo Conecta Dommus: recurso em breve" style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;font-size:0.75rem;opacity:.7;">
+                          <i data-lucide="message-circle" style="width:14px;"></i> WhatsApp Dommus · em breve
+                        </button>
                         <button class="btn btn-sm" id="btn-ocorrencia-back-agenda" onclick="goToAgendaFromDetails()" style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; font-size: 0.75rem; background-color: #f97316; color: white; border: none; font-weight: 600; border-radius: 4px; cursor: pointer; transition: background-color 0.2s;" onmouseover="this.style.backgroundColor='#ea580c'" onmouseout="this.style.backgroundColor='#f97316'">
                           <i data-lucide="calendar" id="btn-ocorrencia-back-agenda-icon" style="width: 14px;"></i> 
                           <span id="btn-ocorrencia-back-agenda-text">Ir para Agenda</span>
                         </button>
+                        </div>
                       </div>
 
                       <div class="notes-form" style="flex: 1; overflow-y: auto; padding-right: 5px; min-height: 0;">
@@ -7614,7 +7670,7 @@ Promitente comprador(a)</textarea>
                   <button class="btn" id="reneg-generate-btn" onclick="handleRenegGenerateAction()"
                     style="width: 100%; font-size:0.88rem; background: linear-gradient(135deg, #fbc02d, #f57f17); color: #000; border: none; border-radius: 8px; padding: 11px 24px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 2px 8px rgba(251,192,45,0.4);">
                     <i data-lucide="file-text" style="width:16px;" id="reneg-generate-icon"></i>
-                    <span id="reneg-generate-label">Gerar proposta de acordo</span>
+                    <span id="reneg-generate-label">Gravar proposta</span>
                   </button>
                 </div>
               </div>
@@ -8260,9 +8316,10 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       <div class="pdf-preview-box" id="pdf-document-content">
         <!-- Conteúdo do termo estruturado -->
       </div>
-      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 1.5rem;" class="print-hidden-buttons">
+      <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 1.5rem;" class="print-hidden-buttons">
+        <span id="pdf-overlay-status" role="status" style="margin-right: auto; color: #64748b; font-size: 0.82rem; line-height: 1.35;"></span>
         <button type="button" class="btn btn-fechar" onclick="closePdfModal()">Fechar</button>
-        <button class="btn btn-primary" onclick="window.print()"><i data-lucide="printer" style="width: 16px;"></i>
+        <button type="button" class="btn btn-primary" id="pdf-overlay-imprimir" onclick="pdfOverlayImprimir()"><i data-lucide="printer" style="width: 16px;"></i>
           Imprimir / Salvar PDF</button>
       </div>
     </div>
@@ -9041,7 +9098,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2367"></script>
+  <script defer src="js/nucleo/data.js?v=2375"></script>
   <script defer src="js/nucleo/sienge-api.js?v=6794fb461b"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=567b2fd223"></script>
   <script defer src="js/nucleo/azure-auth.js?v=8908b04bed"></script>
@@ -9050,28 +9107,32 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=bf0ee94b57"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=d52a5ccfa3"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f0e609b58a"></script>
-  <script defer src="js/nucleo/app.js?v=2d6c274b4e"></script>
+  <script defer src="js/nucleo/app.js?v=5661a90c60"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=b7eea7aa35"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=5b0f885197"></script>
-  <script defer src="js/nucleo/central-email-sugestoes.js?v=dde8cf89ea"></script>
-  <script defer src="js/nucleo/central-email-modelos.js?v=bfb2ce85fd"></script>
-  <script defer src="js/nucleo/central-email.js?v=431d82fd4a"></script>
+  <script defer src="js/nucleo/central-email-sugestoes.js?v=4562665fc1"></script>
+  <script defer src="js/nucleo/central-email-janela.js?v=8c42ad36c0"></script>
+  <script defer src="js/nucleo/central-email-modelos.js?v=c9tpl01"></script>
+  <script defer src="js/nucleo/central-email.js?v=c9tpl08"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=f8352ff36a"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=6a65b293cc"></script>
-  <script defer src="js/financeiro/pagar-reembolso.js?v=6c1555991a"></script>
+  <script defer src="js/financeiro/pagar-reembolso.js?v=c9luc01"></script>
   <script defer src="js/juridico/processo-contra.js?v=2b152f3b6c"></script>
   <script defer src="js/juridico/reintegracao-posse.js?v=04fd94f99c"></script>
   <script defer src="js/nucleo/empresa-filter.js?v=53e9001c25"></script>
   <script defer src="js/nucleo/cartao-taxas.js?v=89b2d0abfa"></script>
   <script defer src="js/cobranca/alcada-desconto.js?v=c1dcc637cd"></script>
   <script defer src="js/cobranca/alcada-distrato.js?v=bb02bd7bd7"></script>
-  <script defer src="js/nucleo/home-dashboard.js?v=2367"></script>
+  <script defer src="js/nucleo/caixa-respostas.js?v=c8dm01"></script>
+  <script defer src="js/nucleo/dommus-whats.js?v=c9dm04"></script>
+  <script defer src="js/nucleo/home-dashboard.js?v=c7cx01"></script>
+  <script defer src="js/nucleo/teste.js?v=dani1"></script>
   <script defer src="js/cobranca/anexos.js?v=c5caa27ed8"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=ac8a141a1c"></script>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=c66b2545b8"></script>
     <script defer src="js/financeiro/boleto-check.js?v=c156fc37b0"></script>
     <script defer src="js/financeiro/nota-fiscal-check.js?v=a35f485e3d"></script>
-    <script defer src="js/financeiro/gerar-pagamento.js?v=c83bfc1de1"></script>
+    <script defer src="js/financeiro/gerar-pagamento.js?v=c9robo01"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=50d1a29d4a"></script>
     <script defer src="js/contabil/contabil.js?v=b841ebf292"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=c1ac9fae25"></script>
@@ -9091,16 +9152,16 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=653157014d"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1"></script>
   <script defer src="js/nucleo/config-tags.js?v=2737414adb"></script>
-  <script defer src="js/nucleo/config-users.js?v=86181dab49"></script>
+  <script defer src="js/nucleo/config-users.js?v=9f95ea7a82"></script>
   <script defer src="js/nucleo/suporte.js?v=178d4a2f3c"></script>
-  <script defer src="js/nucleo/aviso-develop.js?v=f1c61397a9"></script>
+  <script defer src="js/nucleo/aviso-develop.js?v=c63d3bd190"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=c3afd680a9"></script>
   <script defer src="js/nucleo/escala-home-office.js?v=44ae1373b0"></script>
   <script defer src="js/nucleo/alerta-ponto.js?v=05e9dc90b1"></script>
   <script defer src="js/engenharia/construcao.js?v=ce27e83633"></script>
   <script defer src="js/nucleo/empresas.js?v=2ece1d0ad3"></script>
   <script defer src="js/cobranca/relacionamento.js?v=ac5d8923f1"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2367"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2375"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=5a2850f37a"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=3c871a1ed6"></script>
   <script defer src="js/cobranca/doc-assinatura.js?v=7fa506478b"></script>
@@ -9117,7 +9178,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/comercial/controle-comissao.js?v=37fe2bace3"></script>
   <script defer src="js/comercial/recebimentos-webro.js?v=eac4a80cc8"></script>
   <script defer src="js/financeiro/remessa-avulsa.js?v=404bbaac7d"></script>
-  <script defer src="js/cobranca/scod.js?v=2cdd23ae0e"></script>
+  <script defer src="js/cobranca/scod.js?v=c9insc18"></script>
+  <script defer src="js/comercial/inscricao-unidades.js?v=c9insc18"></script>
   <script defer src="js/cobranca/importar-acionamentos.js?v=a5ce9b6631"></script>
   <script defer src="js/financeiro/centros-custo.js?v=186151ba64"></script>
   <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing.js?v=ac6277190e"></script>
@@ -9133,7 +9195,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script defer src="js/financeiro/fluxo-caixa.js?v=a700c1a61b"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-2027.js?v=7cc2ada4b4"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc.js?v=f2f563c227"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc.js?v=e529c52be0"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-aportes.js?v=dbe5edbe32"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-slides.js?v=ea8d31ed3a"></script>
   <script defer src="js/financeiro/caixa-diario.js?v=b9668e7507"></script>
@@ -9170,8 +9232,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/fiscal/fiscal-rastrear-pedido.js?v=b5dd24f8a4"></script>
   <script defer src="js/nucleo/indexadores.js?v=2796d5671e"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=40a8a91d5f"></script>
-  <script defer src="js/cobranca/financiamento.js?v=4005c03b5e"></script>
-  <script defer src="js/cobranca/financiamento-docs.js?v=f688c8c6a0"></script>
+  <script defer src="js/cobranca/financiamento.js?v=c9luc01"></script>
+  <script defer src="js/cobranca/financiamento-docs.js?v=c9luc01"></script>
+  <script defer src="js/cobranca/financiamento-bancos.js?v=c9luc01"></script>
   <script src="js/cobranca/repactuacoes.js?v=731b110190"></script>
   <script type="text/x-sob-demanda" data-grupo="repactuacao-lote" data-src="js/cobranca/repactuacao-lote.js?v=e68db439b0"></script>
   <script defer src="js/cobranca/registro.js?v=dc57361fb7"></script>
@@ -9215,7 +9278,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   
   <!-- Dashboard de Inadimplência -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script defer src="js/cobranca/dashboard-inadimplencia.js?v=7e863d8a37"></script>
+  <script defer src="js/cobranca/dashboard-inadimplencia.js?v=906e28fd99"></script>
 
   <!-- Modal Compartilhar Lembrete -->
   <div id="share-agenda-modal" class="modal-overlay" style="display: none; z-index: 999999;">

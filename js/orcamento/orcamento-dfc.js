@@ -2854,7 +2854,23 @@ const OrcamentoDfcApp = {
     const origem = info.projetado
       ? ("CDI de " + (pedaco || "o último mês divulgado") + " projetado, " + taxa + "% a.m.")
       : ("CDI de " + (pedaco || "o mês") + ", " + taxa + "% a.m.");
-    return "80% de " + origem + " sobre o saldo inicial " + this.money(info.base) + ".";
+    const semRf = info.semRf
+      ? " Saldo sem a receita financeira orçada" + (Math.abs(Number(info.rfOrcada) || 0) >= 0.005 ? " do mês (" + this.money(info.rfOrcada) + ")" : "") + " e com a sugestão dos meses anteriores no caixa."
+      : "";
+    return "80% de " + origem + " sobre o saldo inicial " + this.money(info.base) + "." + semRf;
+  },
+
+  /* Receita financeira já orçada no arquivo (grupo 09.01), na visão filtrada: meses (orçado) e cmp (comparação/V1). */
+  receitaFinanceiraOrcada() {
+    const meses = Array(12).fill(0);
+    const cmp = Array(12).fill(0);
+    const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/^[\d.\s]+/, "").trim();
+    const linha = (this._linhasDfc || []).find((r) => r && (r.id === "g_09_01" || (!r.isAccount && /^RECEITAS? FINANCEIRAS?$/.test(norm(r.name)))));
+    if (linha) {
+      (linha.months || []).forEach((v, i) => { if (i < 12) meses[i] = Number(v) || 0; });
+      (linha.cmp || []).forEach((v, i) => { if (i < 12) cmp[i] = Number(v) || 0; });
+    }
+    return { meses: meses, cmp: cmp };
   },
 
   colsVar() {
@@ -2944,12 +2960,28 @@ const OrcamentoDfcApp = {
     };
     /* O ano corrente e o forecast já trazem o rendimento. A linha só entra no ano orçado. */
     if ((Number(par.anoEsq) >= 2027 || Number(par.anoDir) >= 2027) && !this._cdiPronto && !this._cdiBuscou) this.garantirCdi();
-    const ladoAplic = (serie, ano) => {
+    /* Receita financeira já orçada (09.01): sai do saldo usado na sugestão. No lugar dela, cada mês soma ao caixa
+       a própria sugestão do mês anterior. Assim o rendimento não conta duas vezes (o orçado e a sugestão). */
+    const rf = this.receitaFinanceiraOrcada();
+    const ladoAplic = (serie, ano, rfMeses) => {
       if (Number(ano) < 2027) return serie.map(() => null);
-      return serie.map((item, i) => this.rendimentoAplicacao(item.ini, ano, i));
+      const temRf = (rfMeses || []).some((v) => Math.abs(Number(v) || 0) >= 0.005);
+      if (!temRf) return serie.map((item, i) => this.rendimentoAplicacao(item.ini, ano, i));
+      const out = [];
+      let ini = Number(serie[0] && serie[0].ini) || 0;
+      for (let i = 0; i < serie.length; i++) {
+        const orcadoRf = Number(rfMeses[i]) || 0;
+        const info = this.rendimentoAplicacao(ini, ano, i);
+        info.semRf = true;
+        info.rfOrcada = orcadoRf;
+        out.push(info);
+        ini = ini + (Number(serie[i].variacao) || 0) - orcadoRf + (Number(info.valor) || 0);
+      }
+      return out;
     };
-    const esqA = ladoAplic(par.esq, par.anoEsq);
-    const dirA = ladoAplic(par.dir, par.anoDir);
+    const esqA = ladoAplic(par.esq, par.anoEsq, par.v1xv2 ? rf.cmp : null);
+    const dirA = ladoAplic(par.dir, par.anoDir, rf.meses);
+    const usouSemRf = [esqA, dirA].some((lista) => lista.some((info) => info && info.semRf));
     const somaA = (lista) => lista.reduce((s, info) => s + (Number(info && info.valor) || 0), 0);
     const totE = somaA(esqA);
     const totD = somaA(dirA);
@@ -2987,6 +3019,7 @@ const OrcamentoDfcApp = {
       alertaAplic = partesConf.some((c) => c.alerta);
       textoConf = partesConf.map((c) => c.texto).join(" ");
     }
+    if (usouSemRf) textoConf = (textoConf ? textoConf + " " : "") + "A receita financeira já orçada (09.01) ficou fora do saldo da sugestão, para o rendimento não contar duas vezes.";
     const aplic = `<tr class="orc-dfc-aplic${alertaAplic ? " is-alerta" : ""}"><td title="Sugestão de 80% do CDI sobre o saldo inicial. Estes são os valores para lançar no Excel.">Previsão de aplicação${textoConf ? `<small class="orc-dfc-aplic-aviso${alertaAplic ? " is-alerta" : ""}">${this.esc(textoConf)}</small>` : ""}</td>${cEsq}<td class="orc-dfc-sep" title="${mostraE ? "Soma da previsão" : ""}">${textoTot(esqA, totE, mostraE)}</td>${cDir}<td class="orc-dfc-sep" title="${mostraD ? "Soma da previsão" : ""}">${textoTot(dirA, totD, mostraD)}</td>${mostraE && mostraD ? this.htmlVars(totD, totE, par.v1xv2 ? "v1" : "") : varAplic()}</tr>`;
     const folga = `<tr class="orc-dfc-saldo-gap"><td colspan="${span}"></td></tr>`;
     return aplic + folga + linha("", "ini", true) + linha("Saldo final", "fim", false) + linha("Variação", "variacao", false);

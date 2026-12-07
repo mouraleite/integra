@@ -1644,6 +1644,14 @@ button.btn-fechar:hover,
   color: #000;
 }
 
+/* Botões do rodapé da janela de documento (NEX, termos do Financiamento): mesma altura, alinhados */
+#pdf-view-overlay .print-hidden-buttons { align-items: center; }
+#pdf-view-overlay .print-hidden-buttons .btn,
+#pdf-view-overlay .modal-header .btn-fechar {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 40px; box-sizing: border-box; padding: 0 16px; margin: 0; line-height: 1; white-space: nowrap;
+}
+
 /* Responsividade B?sica */
 /* Responsividade B?sica */
 @media (max-width: 1024px) {
@@ -11993,6 +12001,30 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .pr-filtros { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .pr-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .pr-filtros .pr-excel { height: 36px; }
+.pr-abas { margin-bottom: 12px; }
+.pr-acoes { display: flex; gap: 10px; align-items: center; }
+.pr-acoes .btn { height: 36px; white-space: nowrap; }
+/* Financiamento > Configurações > Bancos */
+.fb-topo { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; padding: 14px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; }
+.fb-barra { display: flex; align-items: flex-end; gap: 12px; }
+.fb-barra .fb-busca { flex: 1; min-width: 0; }
+.fb-barra .search-input { height: 40px; box-sizing: border-box; background-color: #fff; }
+.fb-barra .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; box-sizing: border-box; padding: 0 16px; margin: 0; line-height: 1; white-space: nowrap; }
+.fb-empresa { margin-bottom: 16px; }
+.fb-empresa-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; color: #105436; }
+.fb-empresa-cab strong { font-size: .9rem; }
+.fb-empresa-cab span { font-size: .75rem; font-weight: 600; color: #64748b; }
+.fb-table td.fb-vazio { color: #94a3b8; font-style: italic; }
+.fb-form-box { width: min(560px, 94vw); }
+.fb-form-ref { margin: 0 0 12px; font-size: .85rem; font-weight: 700; color: #1c2e24; }
+.fb-form-ref span { font-size: .75rem; font-weight: 600; color: #64748b; }
+.fb-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.fb-form label { display: flex; flex-direction: column; gap: 4px; font-size: .75rem; font-weight: 700; color: #475569; }
+.fb-form label.is-largo { grid-column: 1 / -1; }
+.fb-form input { height: 40px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 10px; font-size: .85rem; color: #0f172a; background: #fff; }
+.fb-form-erro { min-height: 1em; margin: 8px 0 0; font-size: .8rem; font-weight: 700; color: #b45309; }
+.fb-form-acoes { display: flex; justify-content: flex-end; margin-top: 10px; }
+.fb-form-acoes .btn { height: 40px; }
 .pr-busca-fila .search-input,
 .pr-busca-fila .search-input:focus { background-color: #fff; }
 .pr-busca-fila .search-input:-webkit-autofill { -webkit-box-shadow: 0 0 0 1000px #fff inset; }
@@ -12210,7 +12242,12 @@ tr.pr-linha { cursor: pointer; }
 .pr-det-linha span { color: #64748b; font-size: 0.78rem; font-weight: 700; }
 .pr-det-linha strong { color: #1c2e24; font-size: 0.9rem; text-align: right; }
 .cc-table.pr-cc col.pr-c-id { width: 72px; }
-.pr-periodo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; }
+.pr-periodo { display: flex; flex-direction: column; align-items: stretch; gap: 8px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }
+.pr-datas { display: flex; gap: 8px; }
+.pr-datas label { flex: 1 1 0; min-width: 0; }
+.pr-datas input[type="date"] { flex: 1 1 0; min-width: 0; width: 100%; }
+.pr-filtros { align-items: stretch; }
+.pr-acoes { align-self: flex-end; }
 .pr-periodo > span { font-size: .75rem; font-weight: 700; color: #105436; }
 .pr-periodo label { display: flex; align-items: center; gap: 6px; font-size: .75rem; font-weight: 600; color: #475569; }
 .pr-periodo input[type="date"] { height: 36px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 0 8px; background: #fff; color: #0f172a; font-size: .85rem; }
@@ -12711,6 +12748,28 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem-var-grupo h4 { margin: 0; color: #64748b; font-size: 0.68rem; letter-spacing: 0.04em; text-transform: uppercase; }
 .cem-var { display: block; width: 100%; text-align: left; border: 1px solid #bbf7d0; background: #f0fdf4; color: #105436; border-radius: 8px; padding: 7px 10px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
 .cem-card-aviso { width: min(640px, 100%); }
+.cem-card-aprova { width: min(900px, 100%); }
+.cem-ok-bloco { border: 1px solid #d6eadf; border-radius: 12px; padding: 14px 16px; background: #fbfdfc; margin-bottom: 12px; }
+.cem-ok-topo { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.cem-ok-topo h4 { margin: 0; }
+.cem-ok-selo { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: #e7f6ee; color: #105436; flex-shrink: 0; }
+.cem-ok-sub { margin: 2px 0 0; color: #5b6b62; font-size: 0.78rem; }
+.cem-ok-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.cem-ok-chip { font-size: 0.74rem; color: #1c2e24; background: #ffffff; border: 1px solid #d6eadf; border-radius: 999px; padding: 3px 10px; }
+.cem-ok-chip b { color: #105436; margin-right: 4px; }
+.cem-ok-passos { display: grid; gap: 6px; margin-bottom: 10px; }
+.cem-ok-passos div { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: #334155; }
+.cem-ok-passos span { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-weight: 700; font-size: 0.72rem; flex-shrink: 0; }
+.cem-ok-passos .is-feito span { background: #105436; color: #ffffff; }
+.cem-ok-passos .is-agora span { background: #fff4ec; color: #c2410c; border: 1px solid #f37021; }
+.cem-ok-pergunta { margin: 0 0 10px; font-size: 0.8rem; color: #5b6b62; }
+.cem-ok-acoes { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.cem-aprova-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.cem-aprova-topo h4, .cem-aprova-topo p { margin: 0 0 4px; }
+.cem-aprova-topo .btn { flex-shrink: 0; }
+.cem-aprova-botoes { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.cem-foot-acoes { gap: 8px; align-items: center; }
+.cem-aprova-previa { max-height: 60vh; overflow-y: auto; }
 .cem-aprova-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
 .cem-retorno input { width: 100%; }
 .cem-legenda { margin: 8px 0; color: #64748b; font-size: 0.75rem; }
@@ -12719,6 +12778,25 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem-card:has(.cem2) { width: min(1120px, 100%); }
 .cem2 .cem-escrever { display: flex; flex-direction: column; gap: 12px; }
 .cem2-bloco { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; background: #fff; }
+/* 05/12/2026: editor em abas (Identificação, Público, Quando enviar, Destinatários, Anexos e canal). */
+.cem3-abas { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin-bottom: 10px; background: #f1f5f9; border-radius: 10px; }
+.cem3-aba { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #475569; font-size: 0.76rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.cem3-aba:hover { color: #105436; }
+.cem3-aba.is-on { background: #fff; color: #105436; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
+.cem3-aba-n { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: #e2e8f0; color: #334155; font-size: 0.68rem; }
+.cem3-aba.is-on .cem3-aba-n { background: #105436; color: #fff; }
+.cem3-pend { display: none; width: 7px; height: 7px; border-radius: 50%; background: #dc2626; position: absolute; top: 4px; right: 4px; }
+.cem3-aba.tem-pend .cem3-pend { display: block; }
+.cem2 [data-cem-aba][hidden] { display: none !important; }
+.cem3-situacoes { flex-wrap: wrap; }
+.cem3-filtros { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 6px; }
+.cem3-filtros .ml-emp-filter { width: 100%; }
+.cem3-tags { display: grid; grid-template-columns: 1fr; gap: 4px; max-height: 220px; overflow: auto; padding: 6px 8px; border: 1px solid #e2e8f0; border-radius: 8px; margin-top: 4px; }
+.cem3-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 0.8rem; }
+.cem3-inline[hidden] { display: none !important; }
+#cem-regua-wrap[hidden] { display: none !important; }
+.cem3-inline input { width: 70px; flex: 0 0 70px; }
+.cem3-inline select { flex: 1 1 160px; min-width: 0; }
 .cem2-tit { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 0.82rem; color: #105436; }
 .cem2-tit span { width: 22px; height: 22px; border-radius: 50%; background: #105436; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 0.72rem; }
 .cem2-tit-linha { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; flex-wrap: wrap; }
@@ -12796,6 +12874,35 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem2-tom-sug { font-size: 0.6rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 6px; border-radius: 999px; background: #e7f6ee; color: #105436; }
 .cem2-tom.is-on .cem2-tom-sug { background: rgba(255, 255, 255, 0.2); color: #fff; }
 @media (max-width: 1100px) { .cem2 .cem-editor { grid-template-columns: 1fr; } .cem2 .cem-vars-lado { position: static; max-height: none; } .cem2-vars { grid-template-columns: 1fr 1fr; } }
+/* 03/12/2026: template em tela cheia, 3 colunas — configuração (1 a 3) | texto e prévia | variáveis (recolhível). */
+.cem-card:has(.cem2) { width: 99vw; max-width: none; height: 97vh; max-height: 97vh; display: flex; flex-direction: column; overflow: hidden; }
+.cem-card:has(.cem2) > .cem-body { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.cem2 .cem-editor { grid-template-columns: 400px minmax(0, 1fr) 280px; height: 100%; gap: 14px; transition: grid-template-columns 0.18s; }
+.cem2 .cem-editor.vars-off { grid-template-columns: 400px minmax(0, 1fr) 46px; }
+.cem2 .cem-config, .cem2 .cem-texto { height: 100%; overflow: auto; padding-right: 4px; }
+.cem2 .cem-config .cem2-grade, .cem2 .cem-config .cem2-grade.cem2-g3 { grid-template-columns: 1fr 1fr; }
+.cem2 .cem-config .cem-ativo { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 10px; }
+.cem2 .cem-texto .cem2-bloco { min-height: 100%; box-sizing: border-box; }
+.cem2 .cem-texto .cem-previa { max-height: none; }
+.cem2 .cem-vars-lado { position: static; height: 100%; max-height: none; box-sizing: border-box; overflow: auto; gap: 10px; }
+.cem-vars-toggle { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border: 1px solid #c9e8d6; border-radius: 8px; background: #fff; color: #105436; font-size: 0.82rem; font-weight: 800; cursor: pointer; }
+.cem-vars-toggle:hover { background: #f0fdf4; }
+.cem2 .vars-off .cem-vars-lado { padding: 8px 6px; overflow: hidden; }
+.cem2 .vars-off .cem-vars-lado > :not(.cem-vars-toggle) { display: none; }
+.cem2 .vars-off .cem-vars-toggle { flex-direction: column; height: auto; padding: 8px 0; justify-content: flex-start; }
+.cem2 .vars-off .cem-vars-toggle span { writing-mode: vertical-rl; transform: rotate(180deg); }
+.cem2 .vars-off .cem-vars-toggle svg { transform: scaleX(-1); }
+.cem2-janela { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.cem2-janela-horas { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; color: #475569; }
+.cem2-janela-horas[hidden] { display: none; }
+.cem2 .cem2-janela-horas .cem-campo { width: 96px; height: 34px; }
+.cem2-wesend { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding: 8px 10px; border: 1px dashed #c9e8d6; border-radius: 10px; background: #f8fcfa; }
+.cem2-wesend .cem-radio[hidden] { display: none; }
+.cem2-wesend .cem2-nota { margin: 0; }
+.cem-chip-wesend { display: inline-block; margin-top: 4px; margin-right: 4px; font-size: 0.64rem; font-weight: 800; padding: 1px 8px; border-radius: 999px; background: #e0ecff; color: #1d4ed8; }
+.cem-chip-wesend.nex { background: #fff4ec; color: #c2410c; }
+@media (max-width: 1300px) { .cem2 .cem-editor { grid-template-columns: 340px minmax(0, 1fr) 250px; } .cem2 .cem-editor.vars-off { grid-template-columns: 340px minmax(0, 1fr) 46px; } }
+@media (max-width: 1100px) { .cem-card:has(.cem2) { height: auto; overflow: auto; } .cem-card:has(.cem2) > .cem-body { overflow: visible; } .cem2 .cem-editor, .cem2 .cem-editor.vars-off { grid-template-columns: 1fr; height: auto; } .cem2 .cem-config, .cem2 .cem-texto, .cem2 .cem-vars-lado { height: auto; overflow: visible; } }
 .cem2-foot { align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #e2e8f0; padding-top: 12px; }
 .cem2-foot .cem2-nota { margin: 0; }
 @media (max-width: 900px) { .cem2-grade, .cem2-grade.cem2-g3 { grid-template-columns: 1fr; } }
@@ -12817,9 +12924,14 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem2-codigo { margin: 0 0 10px; padding: 10px; border: 1px solid #c9e8d6; border-radius: 10px; background: #f8fcfa; }
 .cem2-codigo .cem2-nota { margin: 0 0 8px; }
 .cem2-codigo code { background: #e7f6ee; color: #105436; padding: 0 4px; border-radius: 4px; font-size: 0.72rem; }
-.cem2-codigo-txt { width: 100%; min-height: 260px; font-family: Consolas, "Courier New", monospace; font-size: 0.72rem; line-height: 1.45; white-space: pre; resize: vertical; }
 .cem2-codigo-acoes { display: flex; justify-content: flex-end; margin-top: 8px; }
-#cem-fmt-codigo.is-on { background: #e7f6ee; border-color: #105436; color: #105436; }
+.cem2-textos-lista { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; max-height: 320px; overflow-y: auto; padding-right: 4px; }
+.cem2-texto-item { display: flex; gap: 6px; align-items: flex-start; }
+.cem2-texto-item .cem-campo { flex: 1; min-width: 0; font-size: 0.78rem; }
+.cem2-texto-item textarea.cem-campo { resize: vertical; }
+.cem2-texto-item .btn { height: 32px; padding: 0 8px; flex-shrink: 0; }
+.cem2-texto-item.is-mudado .cem-campo { border-color: #f37021; background: #fff8f2; }
+#cem-fmt-textos.is-on { background: #e7f6ee; border-color: #105436; color: #105436; }
 .cem-env { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 0.72rem; font-weight: 700; background: #f1f5f9; color: #475569; white-space: nowrap; }
 .cem-env.ok { background: #dcfce7; color: #166534; }
 .cem-env.erro { background: #fee2e2; color: #991b1b; }
@@ -13101,3 +13213,241 @@ div.cem-previa { white-space: normal; }
 .aging-tabela .aging-q { display: none; }
 .aging-tabela.is-titulos .aging-v { display: none; }
 .aging-tabela.is-titulos .aging-q { display: block; }
+
+/* Central de e-mail: barra de progresso do envio forçado (círculo girando + "Enviando X de N"). */
+.cem-prog { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 10050; width: min(520px, calc(100vw - 32px));
+  background: #ffffff; border: 1px solid #d6eadf; border-radius: 12px; box-shadow: 0 10px 30px rgba(16, 84, 54, .18); padding: 14px 16px; }
+.cem-prog-topo { display: flex; align-items: center; gap: 12px; }
+.cem-prog-roda { width: 22px; height: 22px; flex: 0 0 22px; border: 3px solid #d6eadf; border-top-color: #105436; border-radius: 50%; animation: spin .8s linear infinite; }
+.cem-prog-txt { flex: 1; min-width: 0; }
+.cem-prog-txt strong { display: block; color: #105436; font-size: .9rem; }
+.cem-prog-txt small { display: block; color: #5b6b62; font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cem-prog-num { color: #105436; font-weight: 700; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.cem-prog-barra { margin-top: 10px; height: 8px; background: #e7f6ee; border-radius: 999px; overflow: hidden; }
+.cem-prog-barra span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #105436, #1b8253); border-radius: 999px; transition: width .4s ease; }
+.cem-prog.is-fim .cem-prog-roda { animation: none; border-color: #1b8253; background: #1b8253; }
+
+/* Ocorrência do e-mail automático (ficha do cliente): situação do e-mail e botão Ver e-mail. */
+.cem-occ-status { display: inline-flex; align-items: center; }
+.cem-occ-chip { display: inline-flex; align-items: center; gap: 4px; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 4px;
+  color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0; white-space: nowrap; }
+.cem-occ-chip small { font-weight: 600; opacity: .8; }
+.cem-occ-chip.ok { color: #105436; background: #e7f6ee; border-color: #bfe3cf; }
+.cem-occ-chip.erro { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+.cem-occ-ver { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; font-size: .7rem; font-weight: 700;
+  color: #105436; background: #ffffff; border: 1px solid #bfe3cf; border-radius: 4px; cursor: pointer; }
+.cem-occ-ver:hover { background: #e7f6ee; }
+/* Cliente respondeu o e-mail (Acompanhamento > Situação). */
+.cem-env.ok.resp { background: #105436; color: #ffffff; }
+.cem-env.ok.resp small { color: #d6eadf; }
+/* Fila do dia: link para os envios de hoje no Acompanhamento. */
+.cem-link-acomp { color: #105436; font-weight: 700; text-decoration: underline; }
+/* 03/12/2026: tons jurídicos das sugestões numa linha própria. */
+.cem2-tons-jur { align-items: center; padding-top: 8px; border-top: 1px dashed #e2e8f0; }
+.cem2-tons-rot { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #105436; margin-right: 4px; }
+.cem2-tons-jur .cem2-tom { height: 30px; padding: 0 12px; font-size: 0.74rem; }
+.cem3-boleto { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; padding: 8px 10px; border: 1px dashed #cbd5e1; border-radius: 8px; }
+/* 05/12/2026: cota mensal da WeSend (medidor) e aba WeSend. */
+.cem-cotas { display: flex; flex-wrap: wrap; gap: 10px 24px; padding: 10px 12px; margin: 8px 0 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.cem-cotas.is-compacta { padding: 6px 10px; }
+.cem-cota { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; }
+.cem-cota-rot { font-weight: 700; color: #334155; }
+.cem-cota-trilho { width: 160px; height: 8px; border-radius: 6px; background: #e2e8f0; overflow: hidden; }
+.cem-cota-trilho span { display: block; height: 100%; }
+.cem-cota-aviso { color: #b91c1c; font-weight: 700; }
+.cem-cota-aviso.is-alerta { color: #b45309; }
+.cem-cota-cfg { margin: 0 0 12px; padding: 8px 12px; border: 1px dashed #cbd5e1; border-radius: 10px; }
+.cem-cota-cfg summary { cursor: pointer; font-weight: 700; color: #105436; font-size: 0.82rem; }
+.cem3-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 10px; }
+.cem3-barra label { display: flex; flex-direction: column; font-size: 0.75rem; font-weight: 700; color: #475569; }
+.cem3-barra input, .cem3-barra .btn { height: 40px; box-sizing: border-box; }
+.cem3-barra .btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; }
+.cem3-barra .btn svg { width: 16px; height: 16px; }
+.cem3-whats { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px 22px; }
+.cem3-whats[hidden], #cem-whats-cfg[hidden] { display: none !important; }
+#cem-whats-cfg { display: flex; flex-direction: column; gap: 6px; }
+.cem3-whats-layout { white-space: pre-wrap; font-size: 0.74rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px; max-height: 160px; overflow: auto; margin: 0; }
+.cem3-boleto .cem-radio, .cem3-whats .cem-radio { white-space: normal; height: auto; min-height: 34px; align-items: flex-start; line-height: 1.3; padding-top: 7px; padding-bottom: 7px; }
+#cem-whats-cfg > label { display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; font-weight: 700; color: #475569; }
+
+/* Respostas de clientes (caixa recebimentos@) na home do operador */
+.cxr-card{background:var(--color-surface,#fff);border:1px solid var(--color-border,#e5e7eb);border-radius:12px;padding:14px 16px;}
+.cxr-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.cxr-head b{font-size:0.95rem;}
+.cxr-badge{background:#dc2626;color:#fff;border-radius:999px;padding:1px 8px;font-size:0.72rem;font-weight:700;}
+.cxr-sub{font-size:0.74rem;color:var(--color-text-muted,#6b7280);}
+.cxr-abas{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0;}
+.cxr-aba{border:1px solid var(--color-border,#e5e7eb);background:transparent;border-radius:999px;padding:3px 10px;font-size:0.76rem;cursor:pointer;color:inherit;}
+.cxr-aba.ativa{background:var(--color-primary,#1d4ed8);border-color:var(--color-primary,#1d4ed8);color:#fff;}
+.cxr-sel{font-size:0.76rem;padding:3px 6px;border:1px solid var(--color-border,#e5e7eb);border-radius:6px;max-width:260px;}
+.cxr-lista{display:flex;flex-direction:column;gap:8px;max-height:460px;overflow:auto;}
+.cxr-item{border:1px solid var(--color-border,#e5e7eb);border-left:4px solid #94a3b8;border-radius:8px;padding:8px 10px;}
+.cxr-item.amarelo{border-left-color:#f59e0b;}
+.cxr-item.vermelho{border-left-color:#dc2626;}
+.cxr-top{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:0.86rem;}
+.cxr-st{font-size:0.7rem;font-weight:700;border-radius:999px;padding:1px 8px;white-space:nowrap;}
+.cxr-st.pend{background:#e2e8f0;color:#334155;}
+.cxr-st.pend.amarelo{background:#fef3c7;color:#92400e;}
+.cxr-st.pend.vermelho{background:#fee2e2;color:#991b1b;}
+.cxr-st.ok{background:#dcfce7;color:#166534;}
+.cxr-de{font-size:0.72rem;color:var(--color-text-muted,#6b7280);margin-top:2px;}
+.cxr-assunto{font-size:0.8rem;font-weight:600;margin-top:4px;}
+.cxr-prev{font-size:0.78rem;color:var(--color-text-muted,#4b5563);margin-top:2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.cxr-acoes{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center;}
+.cxr-vazio{font-size:0.8rem;color:var(--color-text-muted,#6b7280);padding:10px 0;}
+.cxr-overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;}
+.cxr-modal{background:var(--color-surface,#fff);border-radius:12px;padding:16px;width:min(640px,100%);max-height:88vh;overflow:auto;}
+.cxr-mcorpo{margin-top:10px;}
+.cxr-texto{white-space:pre-wrap;font-family:inherit;font-size:0.82rem;background:var(--color-bg,#f8fafc);border-radius:8px;padding:10px;max-height:55vh;overflow:auto;}
+
+/* WhatsApp oficial (Conecta Dommus): botão da Agenda e modal de envio */
+.dmw-btn-agenda{margin-top:4px;display:inline-flex;align-items:center;gap:4px;border:1px solid #16a34a;color:#15803d;background:#f0fdf4;border-radius:999px;padding:1px 8px;font-size:0.68rem;font-weight:700;cursor:pointer;}
+.dmw-btn-agenda:hover{background:#dcfce7;}
+.dmw-corpo{display:flex;flex-direction:column;gap:8px;}
+.dmw-rot{display:flex;flex-direction:column;gap:4px;font-size:0.74rem;font-weight:700;color:#64748b;}
+.dmw-var{display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:0.8rem;}
+.cem3-dommus{margin-top:12px;padding-top:10px;border-top:1px dashed #e2e8f0;}
+.cem3-dommus-var{display:flex!important;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:nowrap;}
+.cem3-dommus-var select{flex:1;min-width:0;}
+#cem-dommus-cfg>label.cem2-span{display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:700;color:#334155;}
+/* 05/12/2026: template por etapas em tela cheia. Etapas 1 a 5 usam o pop-up inteiro; a etapa 6 (título e texto)
+   mostra o editor, a prévia e as variáveis. A barra de etapas fica acima, sempre à vista. */
+.cem-card:has(.cem2) > .cem-body.cem2 { display: flex; flex-direction: column; }
+.cem-body.cem2 > .cem3-abas { flex: 0 0 auto; }
+.cem-body.cem2 > .cem-editor { flex: 1 1 auto; min-height: 0; height: auto; }
+.cem2 .cem-editor.etapa-config, .cem2 .cem-editor.etapa-config.vars-off { grid-template-columns: minmax(0, 1fr); }
+.cem2 .cem-editor.etapa-config > .cem-texto, .cem2 .cem-editor.etapa-config > .cem-vars-lado { display: none; }
+.cem2 .cem-editor.etapa-texto { grid-template-columns: minmax(0, 1fr) 300px; }
+.cem2 .cem-editor.etapa-texto.vars-off { grid-template-columns: minmax(0, 1fr) 46px; }
+.cem2 .cem-editor.etapa-texto > .cem-config { display: none; }
+.cem2 .etapa-config .cem-config { padding: 4px 8px 4px 2px; }
+.cem2 .etapa-config .cem-config > .cem2-bloco { max-width: 1280px; margin: 0 auto; }
+.cem2 .etapa-config .cem-config .cem2-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cem2 .etapa-config .cem-config .cem2-grade.cem2-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cem2-assunto { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; font-size: 0.78rem; font-weight: 800; color: #105436; }
+.cem2-assunto .cem-campo { height: 40px; font-size: 0.95rem; font-weight: 600; }
+.cem2-foot-acoes { display: inline-flex; gap: 8px; align-items: center; }
+.cem2-foot-acoes [hidden] { display: none; }
+/* Cores do e-mail (paleta oficial). */
+.cem2-cores { margin: 8px 0 4px; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
+.cem2-cores[hidden] { display: none; }
+.cem2-cores-tit { font-size: 0.78rem; font-weight: 800; color: #105436; margin-bottom: 6px; }
+.cem2-cores-tit .cem2-nota { font-weight: 500; }
+.cem2-cores-linha { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+.cem2-cores-rot { width: 118px; font-size: 0.76rem; color: #475569; font-weight: 700; }
+.cem2-cor { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #cbd5e1; background: var(--cor); cursor: pointer; padding: 0; }
+.cem2-cor.is-on { box-shadow: 0 0 0 2px #0f172a; }
+.cem2-cor-padrao { width: auto; height: 24px; border-radius: 999px; padding: 0 10px 0 22px; font-size: 0.7rem; font-weight: 700; color: #334155; background: #fff linear-gradient(var(--cor), var(--cor)) 6px 50% / 10px 10px no-repeat; }
+@media (max-width: 1100px) { .cem2 .cem-editor.etapa-texto, .cem2 .cem-editor.etapa-texto.vars-off { grid-template-columns: 1fr; } }
+
+/* 05/12/2026 (2): etapas como trilha de passos ocupando a largura toda, e cada etapa em cartões lado a lado. */
+.cem2 .cem3-abas { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 0; margin: 0 0 14px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
+.cem2 .cem3-aba { height: 54px; justify-content: flex-start; gap: 10px; padding: 0 16px; border-radius: 0; border-bottom: 3px solid transparent; border-right: 1px solid #eef2f6; font-size: 0.86rem; white-space: normal; text-align: left; line-height: 1.15; }
+.cem2 .cem3-aba:last-child { border-right: 0; }
+.cem2 .cem3-aba:hover { background: #f8fafc; }
+.cem2 .cem3-aba.is-on { background: #f0f7f3; box-shadow: none; border-bottom-color: #105436; }
+.cem2 .cem3-aba-n { flex: 0 0 auto; width: 28px; height: 28px; font-size: 0.82rem; }
+.cem2 .cem3-aba .cem3-pend { top: 10px; right: 10px; }
+.cem2 .etapa-config .cem-config > .cem4-etapa { width: 100%; max-width: 1280px; box-sizing: border-box; margin: 0 auto; padding: 16px 18px; }
+.cem4-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; margin-top: 6px; }
+.cem4-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fbfcfd; }
+.cem4-largo { grid-column: 1 / -1; }
+.cem4-sub { margin: 0 0 2px; font-size: 0.82rem; font-weight: 800; color: #105436; }
+.cem4-sub small { font-weight: 500; color: #64748b; }
+.cem4-campo { display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; font-weight: 700; color: #334155; }
+.cem4-campo[hidden] { display: none; }
+.cem4-campo .cem-campo { height: 38px; }
+.cem4-card .cem2-grade { grid-template-columns: minmax(0, 1fr) !important; }
+.cem4-card .cem2-grade.cem2-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.cem4-filtros { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.cem4-card .cem-dest-opcoes { flex-wrap: wrap; }
+@media (max-width: 1000px) { .cem4-cols, .cem4-filtros { grid-template-columns: minmax(0, 1fr); } .cem2 .cem3-abas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 05/12/2026 (3): editor de template com cara de parametrização séria. Trilha com estado de cada etapa,
+   uma frase do que se decide (sem repetir o nome da etapa), cartões com ícone e explicação, e o resumo do
+   template sempre à vista ao lado das etapas 1 a 4. */
+.cem2 .etapa-config .cem-config { background: #f6f8fa; padding: 16px 18px; border-radius: 12px; }
+.cem5-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; width: 100%; max-width: 1520px; margin: 0 auto; align-items: start; box-sizing: border-box; }
+.cem5-etapas { min-width: 0; }
+.cem2 .etapa-config .cem-config .cem5-etapas > .cem4-etapa { max-width: none; margin: 0; padding: 0; border: 0; background: transparent; }
+.cem5-guia { margin: 0 0 14px; padding: 10px 14px; border-left: 4px solid #105436; background: #fff; border-radius: 0 10px 10px 0; color: #1e293b; font-size: 0.9rem; font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); }
+.cem4-cols { gap: 16px; margin-top: 0; }
+.cem4-card { gap: 12px; padding: 16px 18px 18px; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06); }
+.cem4-card[hidden] { display: none; }
+.cem5-cab { display: flex; gap: 12px; align-items: flex-start; padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid #eef2f6; }
+.cem5-ico { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 9px; background: #e8f3ed; color: #105436; }
+.cem5-cab h5 { margin: 0; font-size: 0.95rem; font-weight: 800; color: #0f172a; }
+.cem5-cab p { margin: 2px 0 0; font-size: 0.78rem; color: #64748b; line-height: 1.35; }
+.cem5-rot, .cem4-campo { font-size: 0.8rem; font-weight: 700; color: #334155; }
+.cem4-card .cem-campo { min-height: 40px; border-radius: 10px; }
+.cem4-card .cem-rotulo { font-size: 0.8rem; font-weight: 700; color: #334155; }
+.cem5-seg { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.cem5-seg .cem-radio { justify-content: center; min-height: 42px; font-size: 0.85rem; }
+.cem5-subtit { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 0.82rem; font-weight: 800; color: #105436; }
+.cem5-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 28px; }
+.cem5-linha .cem-ativo, .cem5-linha .cem2-janela { margin: 0 !important; }
+.cem5-contagem { padding: 8px 10px; background: #f8fafc; border-radius: 8px; }
+/* Trilha de etapas com estado */
+.cem2 .cem3-aba { height: 62px; align-items: center; }
+.cem2 .cem3-aba-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cem2 .cem3-aba-txt b { font-size: 0.88rem; font-weight: 800; color: inherit; overflow: hidden; text-overflow: ellipsis; }
+.cem2 .cem3-aba-est { font-size: 0.7rem; font-weight: 700; color: #94a3b8; }
+.cem2 .cem3-aba.is-on .cem3-aba-est { color: #105436; }
+.cem2 .cem3-aba.tem-pend .cem3-aba-est { color: #dc2626; }
+.cem2 .cem3-aba.is-pronto .cem3-aba-n { background: #16a34a; color: #fff; }
+.cem2 .cem3-aba.is-pronto .cem3-aba-est { color: #16a34a; }
+.cem2 .cem3-aba.tem-pend .cem3-aba-n { box-shadow: 0 0 0 2px #fecaca; }
+.cem2 .cem3-aba .cem3-pend { display: none !important; }
+.cem2 .cem3-aba.is-on { background: #e8f3ed; border-bottom-color: #105436; }
+/* Resumo */
+.cem5-resumo { position: sticky; top: 0; padding: 16px; background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06); }
+.cem5-resumo h5 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 0.92rem; font-weight: 800; color: #105436; }
+.cem5-resumo dl { margin: 0; }
+.cem5-res-linha { padding: 8px 0; border-top: 1px solid #eef2f6; }
+.cem5-res-linha dt { display: flex; justify-content: space-between; align-items: center; font-size: 0.7rem; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; color: #64748b; }
+.cem5-res-linha dt button { border: 0; background: none; padding: 0; color: #105436; font-size: 0.72rem; font-weight: 700; text-transform: none; letter-spacing: 0; cursor: pointer; }
+.cem5-res-linha dt button:hover { text-decoration: underline; }
+.cem5-res-linha dd { margin: 3px 0 0; font-size: 0.82rem; color: #0f172a; line-height: 1.35; word-break: break-word; }
+.cem5-res-linha.falta dd { color: #dc2626; font-weight: 700; }
+/* Rodapé */
+.cem5-rodape { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.cem5-rodape b { flex: 0 0 auto; padding: 4px 10px; border-radius: 999px; background: #e8f3ed; color: #105436; font-size: 0.78rem; }
+.cem5-btn-ant { background: #fff; color: #334155; border: 1px solid #cbd5e1; }
+.cem5-btn-ant:hover { background: #f1f5f9; }
+.cem5-btn-prox { background: #2e864d; color: #fff; border: 1px solid #2e864d; }
+.cem5-btn-prox:hover { background: #255742; }
+@media (max-width: 1100px) { .cem5-layout { grid-template-columns: minmax(0, 1fr); } .cem5-resumo { position: static; } }
+.cem5-guia-texto { flex: 1 1 auto; margin: 0 12px 0 0; background: #f6f8fa; box-shadow: none; }
+.cem2 .etapa-config .cem-config > .cem4-etapa { max-width: 1280px; margin: 0 auto; padding: 0; border: 0; background: transparent; box-shadow: none; }
+
+/* Central de e-mail · etapa Anexos e canal: 4 cartões (E-mail WeSend, WhatsApp WeSend, Boleto, WhatsApp oficial) */
+.cem6-canal { align-items: stretch; }
+.cem6-inad:not([hidden]) { display: contents; }
+.cem6-canal > .cem4-card, .cem6-inad > .cem4-card { height: 100%; }
+.cem6-opcoes { display: flex; flex-direction: column; gap: 8px; }
+.cem6-opcoes .cem3-whats, .cem6-opcoes .cem3-boleto { margin: 0; padding: 0; border: 0; background: transparent; }
+.cem6-rodape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px dashed #e2e8f0; }
+.cem6-rodape .cem2-nota:empty { display: none; }
+.cem6-dica { margin: 0; padding: 10px 12px; border-radius: 8px; background: #f8fafc; border: 1px dashed #cbd5e1; color: #64748b; }
+.cem6-aviso { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; }
+.cem2 [hidden], .cem6-opcoes [hidden] { display: none !important; }
+/* Sugestões: assuntos jurídicos como subgrupo do tom Jurídico */
+.cem2-tons-jur { margin: -2px 0 12px; padding: 10px 12px; border: 1px solid #d6eadf; border-top: 0; border-radius: 0 0 12px 12px; background: #f4faf6; }
+.cem2-cli-dados { display: block; }
+.cem2-cli-det > summary { cursor: pointer; color: #105436; font-weight: 700; font-size: 0.74rem; list-style: revert; }
+.cem2-cli-itens { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 6px; }
+
+/* Central de e-mail · revisão de português antes de salvar */
+.cem-rev-ov { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.45); padding: 20px; }
+.cem-rev-box { width: min(760px, 100%); max-height: 86vh; display: flex; flex-direction: column; background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25); overflow: hidden; }
+.cem-rev-cab { display: flex; gap: 12px; align-items: flex-start; padding: 16px 20px; border-bottom: 1px solid #fde2e2; background: #fff5f5; color: #b91c1c; }
+.cem-rev-cab strong { display: block; font-size: 1rem; }
+.cem-rev-cab span { display: block; font-size: 0.8rem; color: #7f1d1d; margin-top: 2px; }
+.cem-rev-lista { overflow: auto; padding: 12px 20px; display: flex; flex-direction: column; gap: 10px; }
+.cem-rev-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+.cem-rev-tipo { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; }
+.cem-rev-ctx { margin: 4px 0; font-size: 0.86rem; color: #1e293b; }
+.cem-rev-ctx mark { background: #fee2e2; color: #b91c1c; font-weight: 700; padding: 0 2px; border-radius: 3px; text-decoration: underline wavy #dc2626; }
+.cem-rev-msg { font-size: 0.78rem; color: #475569; }
+.cem-rev-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cem-rev-rod { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid #e2e8f0; }

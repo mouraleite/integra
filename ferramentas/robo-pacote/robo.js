@@ -212,64 +212,6 @@ async function executarFila(lotes, usuario, email) {
   }
 }
 
-function loteValido(l) {
-  if (!l || typeof l !== "object") return "Lote não informado.";
-  if (!/^[\w-]{4,80}$/.test(String(l.id || ""))) return "Identificação do lote inválida.";
-  if (!Array.isArray(l.itens) || !l.itens.length || l.itens.length > 500) return "Lote sem títulos.";
-  if (!l.conta || typeof l.conta !== "object") return "Lote sem conta de pagamento.";
-  const ruim = l.itens.find((i) => !/^\d+$/.test(String(i.titulo || "")) || !(Number(i.valor) > 0));
-  if (ruim) return `Título inválido no lote: ${ruim.titulo || "?"}.`;
-  return "";
-}
-
-function origemOk(origem) {
-  return !origem || cfg.ORIGENS.some((re) => re.test(origem));
-}
-
-function responder(res, status, corpo, origem) {
-  const h = {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-    Vary: "Origin",
-  };
-  if (origem && origemOk(origem)) {
-    h["Access-Control-Allow-Origin"] = origem;
-    h["Access-Control-Allow-Headers"] = "Content-Type, X-Robo-Token";
-    h["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
-    h["Access-Control-Allow-Private-Network"] = "true";
-    h["Access-Control-Max-Age"] = "600";
-  }
-  res.writeHead(status, h);
-  res.end(corpo == null ? "" : JSON.stringify(corpo));
-}
-
-function lerCorpo(req) {
-  return new Promise((resolve, reject) => {
-    let tam = 0;
-    const partes = [];
-    req.on("data", (c) => {
-      tam += c.length;
-      if (tam > 8 * 1024 * 1024) {
-        reject(new Error("Pedido grande demais."));
-        req.destroy();
-      } else partes.push(c);
-    });
-    req.on("end", () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(partes).toString("utf8") || "{}"));
-      } catch (e) {
-        reject(new Error("Pedido inválido."));
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
-function tokenOk(req) {
-  const t = String(req.headers["x-robo-token"] || "");
-  return t.length === TOKEN.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(TOKEN));
-}
-
 const server = http.createServer(async (req, res) => {
   const origem = req.headers.origin || "";
   if (!origemOk(origem)) return responder(res, 403, { ok: false, erro: "Origem não autorizada." });

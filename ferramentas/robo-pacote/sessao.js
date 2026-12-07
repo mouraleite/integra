@@ -7,8 +7,15 @@ async function botaoEntrarVisivel(page, ms) {
   return page.getByRole("button", { name: "Entrar com Sienge ID" }).isVisible({ timeout: ms }).catch(() => false);
 }
 
+// Logado = sem botão de login e sem "Carregando...", e já numa rota do Sienge ou com a busca do menu na tela.
+// A tela de login às vezes fica em index.html sem "#/login" (04/12/2026): só a falta do #/login não basta.
 async function logado(page) {
-  return !/#\/login/i.test(page.url()) && !(await page.getByText("Carregando...").isVisible().catch(() => false));
+  const url = page.url();
+  if (/#\/login/i.test(url)) return false;
+  if (await page.getByText("Carregando...").isVisible().catch(() => false)) return false;
+  if (await botaoEntrarVisivel(page, 0)) return false;
+  if (/#\/(?!login)[a-z]/i.test(url)) return true;
+  return page.getByPlaceholder(/pesquise uma funcionalidade/i).first().isVisible().catch(() => false);
 }
 
 async function esperarTela(page, ms) {
@@ -73,7 +80,12 @@ async function entrarComo(ctx, page, email, log, ms = 180000) {
         await page.waitForTimeout(1500);
         continue;
       }
-      if (await logado(page)) return;
+      if (await logado(page)) {
+        // Confirma depois de um instante: o botão de login pode aparecer atrasado.
+        await page.waitForTimeout(1500);
+        if (!(await botaoEntrarVisivel(page, 300)) && (await logado(page))) return;
+        continue;
+      }
     } else if (host === "login.sienge.com.br") {
       const conta = page.getByRole("button", { name: alvo });
       if (await visivel(conta)) {

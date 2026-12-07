@@ -88,6 +88,17 @@ window.currentUserCityRuleIds = function() {
   const rules = (typeof AppState !== "undefined" && AppState.rules)
     || (window.AppState && window.AppState.rules)
     || {};
+  // Chamada uma vez por cliente no dashboard/fila: o resultado fica em cache por 3 s (mesmo usuário, mesmas regras).
+  const u = window.crmUsuarioEfetivo();
+  const quem = u ? String(u.email || "") + "|" + String(u.name || "") + "|" + String(u.sienge_user || "") : "";
+  const c = window._crmCidadesUsuarioCache;
+  if (c && c.quem === quem && c.rules === rules && Date.now() - c.t < 3000) return c.ids;
+  const ids = window._currentUserCityRuleIdsCalcular(rules);
+  window._crmCidadesUsuarioCache = { quem, rules, ids, t: Date.now() };
+  return ids;
+};
+
+window._currentUserCityRuleIdsCalcular = function(rules) {
   const ids = new Set();
   Object.keys(rules).forEach(function(key) {
     if (String(key).indexOf("CID_") !== 0) return;
@@ -604,6 +615,10 @@ const ConfigUsersApp = {
     {
       name: "Suporte", icon: "headphones", key: "mod_suporte",
       submodules: [{ name: "Suporte", key: "sub_suporte_geral", actions: [{ id: "chamados", label: "Suporte" }] }]
+    },
+    {
+      name: "Teste", icon: "flask-conical", key: "mod_teste", direct: true,
+      submodules: []
     },
     {
       name: "Configurações gerais", icon: "settings-2", key: "mod_cfg",

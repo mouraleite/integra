@@ -5,7 +5,7 @@ const PagarReembolsoApp = {
   marcados: {},
   retornos: [],
   busca: "",
-  ocultarLiberados: false,
+  aba: "liberar",
   mlIni: "",
   mlFim: "",
   colIni: "",
@@ -72,16 +72,48 @@ const PagarReembolsoApp = {
     return true;
   },
 
-  visiveis() {
+  /* Data do reembolso da Moura Leite: dia em que pagou o título a pagar (Pago) ou o vencimento (Programado). */
+  dataReembolso(item) {
+    if (this.pendente(item)) return "";
+    const pago = item.reemPago ? String(item.pagoEm || "").slice(0, 10) : "";
+    return pago || String(item.dueDate || "").slice(0, 10);
+  },
+
+  /* Em qual aba o reembolso fica: A liberar (sem título a pagar), Programados ou Pagos. */
+  abaDe(item) {
+    if (this.pendente(item)) return "liberar";
+    return item.reemPago ? "pagos" : "programados";
+  },
+
+  /* Busca e datas, sem olhar a aba (serve para os contadores das abas). */
+  filtrados() {
     const q = this.fold(this.busca);
     return this.itens.filter((item) => {
-      if (this.ocultarLiberados && !this.pendente(item)) return false;
-      if (!this.noPeriodo(item.data, this.mlIni, this.mlFim)) return false;
-      if (!this.noPeriodo(item.pagoEm, this.colIni, this.colFim)) return false;
+      // Reembolso pago pela Moura Leite: data do título a pagar (a coluna "Reembolso").
+      if (!this.noPeriodo(this.dataReembolso(item), this.mlIni, this.mlFim)) return false;
+      // Custas pagas pela Colenci: "Data de pagamento das custas", digitada no lançamento.
+      if (!this.noPeriodo(item.data, this.colIni, this.colFim)) return false;
       if (!q) return true;
       const blob = this.fold([item.saleId, item.billId, item.customerName].filter(Boolean).join(" "));
       return blob.indexOf(q) >= 0;
     });
+  },
+
+  visiveis() {
+    return this.filtrados().filter((item) => this.abaDe(item) === this.aba);
+  },
+
+  abasHtml() {
+    const cont = { liberar: 0, programados: 0, pagos: 0 };
+    this.filtrados().forEach((item) => { cont[this.abaDe(item)]++; });
+    const defs = [
+      ["liberar", "A liberar", "file-clock"],
+      ["programados", "Programados", "calendar-clock"],
+      ["pagos", "Pagos", "circle-check-big"]
+    ];
+    return `<div class="ml-tabs pr-abas" role="tablist">${defs.map(([id, rotulo, icone]) =>
+      `<button type="button" role="tab" aria-selected="${this.aba === id}" class="ml-tab ${this.aba === id ? "is-active" : ""}" data-pr-aba="${id}"><i data-lucide="${icone}"></i> ${rotulo} <span class="ml-tab-count">${cont[id]}</span></button>`
+    ).join("")}</div>`;
   },
 
   situacao(item) {
@@ -105,6 +137,8 @@ const PagarReembolsoApp = {
   },
 
   init() {
+    // Quem só consulta não libera nada: abre direto nos programados.
+    if (!this.podeEditar() && this.aba === "liberar") this.aba = "programados";
     this.renderCasca();
     this.carregar();
   },
@@ -120,39 +154,39 @@ const PagarReembolsoApp = {
             <input type="text" id="pr-busca" class="search-input" placeholder="Pesquise pelo título ou nome do cliente..." style="font-style: italic;" autocomplete="off" value="${this.esc(this.busca)}">
             <i data-lucide="search" class="search-icon"></i>
           </div>
-          <label class="moura-switch">
-            <input type="checkbox" id="pr-ocultar" ${this.ocultarLiberados ? "checked" : ""}>
-            <span class="moura-switch-track" aria-hidden="true"></span>
-            <span class="moura-switch-text">Ocultar liberados</span>
-          </label>
           ${edita ? `<button type="button" class="btn btn-primary" id="pr-liberar">Liberar</button>` : ""}
         </div>
         <div class="pr-filtros">
-          <div class="pr-periodo">
-            <span>Pagas pela Moura Leite</span>
-            <label>De <input type="date" id="pr-ml-ini" value="${this.esc(this.mlIni)}"></label>
-            <label>Até <input type="date" id="pr-ml-fim" value="${this.esc(this.mlFim)}"></label>
+          <div class="pr-periodo" title="Data do reembolso: dia em que a Moura Leite pagou o título a pagar (ou o vencimento, se ainda programado)">
+            <span>Reembolso pago pela Moura Leite</span>
+            <div class="pr-datas">
+              <label>De <input type="date" id="pr-ml-ini" value="${this.esc(this.mlIni)}"></label>
+              <label>Até <input type="date" id="pr-ml-fim" value="${this.esc(this.mlFim)}"></label>
+            </div>
           </div>
-          <div class="pr-periodo">
-            <span>Pagas pela Colenci</span>
-            <label>De <input type="date" id="pr-col-ini" value="${this.esc(this.colIni)}"></label>
-            <label>Até <input type="date" id="pr-col-fim" value="${this.esc(this.colFim)}"></label>
+          <div class="pr-periodo" title="Data de pagamento das custas informada no lançamento das custas judiciais">
+            <span>Custas pagas pela Colenci</span>
+            <div class="pr-datas">
+              <label>De <input type="date" id="pr-col-ini" value="${this.esc(this.colIni)}"></label>
+              <label>Até <input type="date" id="pr-col-fim" value="${this.esc(this.colFim)}"></label>
+            </div>
           </div>
-          <button type="button" class="btn btn-excel pr-excel" id="pr-excel" title="Exportar tabela atual para Excel">
-            <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
-          </button>
+          <div class="pr-acoes">
+            <button type="button" class="btn btn-primary" id="pr-limpar" title="Limpar busca e datas">
+              <i data-lucide="eraser" style="width:14px;height:14px;"></i> Limpar
+            </button>
+            <button type="button" class="btn btn-excel pr-excel" id="pr-excel" title="Exportar tabela atual para Excel">
+              <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
+            </button>
+          </div>
         </div>
       </div>
+      <div id="pr-abas-box"></div>
       <div id="pr-lista"></div>`;
     const busca = document.getElementById("pr-busca");
-    const ocultar = document.getElementById("pr-ocultar");
     const liberar = document.getElementById("pr-liberar");
     if (busca) busca.addEventListener("input", () => {
       this.busca = busca.value || "";
-      this.pintar();
-    });
-    if (ocultar) ocultar.addEventListener("change", () => {
-      this.ocultarLiberados = ocultar.checked;
       this.pintar();
     });
     if (liberar) liberar.addEventListener("click", () => this.liberar());
@@ -166,7 +200,23 @@ const PagarReembolsoApp = {
     });
     const excel = document.getElementById("pr-excel");
     if (excel) excel.addEventListener("click", () => this.exportExcel());
+    const limpar = document.getElementById("pr-limpar");
+    if (limpar) limpar.addEventListener("click", () => this.limparFiltros());
     if (window.lucide && lucide.createIcons) lucide.createIcons();
+  },
+
+  /* Limpa busca e datas (não mexe na aba nem nas marcações). */
+  limparFiltros() {
+    this.busca = "";
+    this.mlIni = ""; this.mlFim = "";
+    this.colIni = ""; this.colFim = "";
+    const busca = document.getElementById("pr-busca");
+    if (busca) busca.value = "";
+    [["pr-ml-ini"], ["pr-ml-fim"], ["pr-col-ini"], ["pr-col-fim"]].forEach(([id]) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    this.pintar();
   },
 
   carga(texto, pct) {
@@ -423,12 +473,25 @@ const PagarReembolsoApp = {
   pintar() {
     const lista = document.getElementById("pr-lista");
     if (!lista) return;
+    const abasBox = document.getElementById("pr-abas-box");
+    if (abasBox) {
+      abasBox.innerHTML = this.abasHtml();
+      abasBox.querySelectorAll("[data-pr-aba]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this.aba = btn.getAttribute("data-pr-aba");
+          this.pintar();
+        });
+      });
+    }
+    const botaoLiberar = document.getElementById("pr-liberar");
+    if (botaoLiberar) botaoLiberar.style.display = this.aba === "liberar" ? "" : "none";
     const avisos = (this.retornos || []).map((r) => `<p class="pr-retorno${r.ok ? "" : " is-erro"}">${this.esc(r.texto)}</p>`).join("");
     const visiveis = this.visiveis();
     const prontos = visiveis.filter((item) => this.pronto(item));
     const todosOn = prontos.length > 0 && prontos.every((item) => this.marcados[item.id]);
     if (!visiveis.length) {
-      const vazio = this.itens.length ? "Nenhum reembolso encontrado." : "Não há reembolso.";
+      const vazios = { liberar: "Nenhuma custa aguardando liberação.", programados: "Nenhum reembolso programado.", pagos: "Nenhum reembolso pago." };
+      const vazio = !this.itens.length ? "Não há reembolso." : (this.filtrados().length ? vazios[this.aba] : "Nenhum reembolso encontrado com os filtros aplicados.");
       lista.innerHTML = avisos + `<div class="cc-scroll cj-scroll"><table class="cc-table cj-cc"><tbody><tr><td class="cj-vazio">${vazio}</td></tr></tbody></table></div>`;
       return;
     }
@@ -443,7 +506,7 @@ const PagarReembolsoApp = {
       const nAnexos = ((item.guias || []).length + (item.comprovantes || []).length + (item.anexos || []).length);
       const pagar = item.billId ? this.esc(item.billId) : "—";
       const sit = this.situacao(item);
-      const reembolso = liberado ? (this.dataBr(item.dueDate) || "—") : "—";
+      const reembolso = liberado ? (this.dataBr(this.dataReembolso(item)) || "—") : "—";
       const marca = edita
         ? `<input type="checkbox" data-pr="${this.esc(item.id)}" ${this.marcados[item.id] ? "checked" : ""} ${ok ? "" : "disabled"}>`
         : "";
@@ -524,7 +587,8 @@ const PagarReembolsoApp = {
     pop.innerHTML = `<div class="cj-pop-box pr-det-box">
       <div class="cj-pop-head"><h3>Reembolso do título ${this.esc(item.saleId || "—")}</h3><button type="button" class="btn btn-fechar" id="pr-det-fechar">Fechar</button></div>
       ${linha("Do que se trata", item.descricao || "—")}
-      ${linha("Quando a Colenci pagou", pago)}
+      ${linha("Custas pagas pela Colenci", this.dataBr(item.data) || "—")}
+      ${linha("Reembolso pago pela Moura Leite", pago)}
       ${linha("Liberação pela Moura Leite", liberacao)}
       ${linha("Quem entrou com o pedido", pedido)}
       ${linha("Quem liberou", item.liberatedBy || "—")}

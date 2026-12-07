@@ -860,6 +860,18 @@
       ".avsol-print-x{position:absolute;top:-7px;right:-7px;width:20px;height:20px;border-radius:50%;border:0;background:#b91c1c;color:#fff;cursor:pointer;line-height:18px;font-weight:700;}",
       ".avsol-anexar{display:inline-flex;align-items:center;gap:6px;border:1px dashed #94a3b8;border-radius:6px;padding:6px 10px;font-size:.76rem;font-weight:700;color:#105436;cursor:pointer;}",
       ".avsol-anexar.carregando{opacity:.6;pointer-events:none;}",
+      ".avblk-caixa{display:flex;flex-direction:column;gap:8px;}",
+      ".avblk-lista{display:flex;flex-direction:column;gap:8px;}",
+      ".avblk{display:flex;gap:10px;align-items:flex-start;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;cursor:pointer;background:#fff;}",
+      ".avblk:has(input:checked){border-color:#34d399;background:#f0fdf4;}",
+      ".avblk.so{cursor:default;}",
+      ".avblk input{margin-top:3px;width:16px;height:16px;flex-shrink:0;accent-color:#105436;}",
+      ".avblk-corpo{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;}",
+      ".avblk-corpo strong{font-size:.88rem;color:#0f172a;}",
+      ".avblk-corpo ul{margin:0;padding-left:18px;font-size:.82rem;color:#1e293b;display:flex;flex-direction:column;gap:2px;}",
+      ".avblk-info{font-size:.76rem;color:#64748b;overflow:hidden;text-overflow:ellipsis;}",
+      ".avblk-aviso{font-size:.76rem;color:#9a3412;background:#fff7ed;border:1px solid #fdba74;border-radius:6px;padding:4px 8px;}",
+      ".avblk-fora{opacity:.55;}",
       "@media (max-width:640px){.avsol-top{grid-template-columns:1fr;}}",
       "@media (max-width:640px){.avsol-cards{grid-template-columns:repeat(2,minmax(0,1fr));}.avsol-arq{grid-template-columns:70px minmax(0,1fr) 84px;}.avsol-barra{display:none;}}"
     ].join("");
@@ -879,6 +891,88 @@
     });
     document.body.appendChild(fundo);
     return fundo;
+  }
+
+  // ---- Blocos interligados (o que pode ir para a produção separado) ----
+  // A análise roda na produção (/api/envio-blocos, lib/blocos-envio.js): alterações que mexem nas mesmas linhas
+  // ou que usam uma função/arquivo criado por outra ficam no mesmo bloco e só vão juntas.
+  const cacheBlocos = {};
+
+  function buscarBlocos(sha) {
+    if (!/^[0-9a-f]{40}$/.test(String(sha || ""))) return Promise.reject(new Error("Versão sem código completo."));
+    if (cacheBlocos[sha]) return cacheBlocos[sha];
+    const p = (async () => {
+      const auth = window.MouraAuth;
+      let token = "";
+      try { token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : ""; } catch (e) { token = ""; }
+      if (!token) throw new Error("Não consegui confirmar seu login Microsoft.");
+      const url = (naProducao() ? "/" : URL_PRODUCAO) + "api/envio-blocos?sha=" + sha;
+      const res = await fetch(url, { headers: { "X-Integra-Token": token }, cache: "no-store" });
+      let j = {};
+      try { j = await res.json(); } catch (e) { j = {}; }
+      if (!res.ok) throw new Error(j.error || "A produção respondeu " + res.status + ".");
+      return j;
+    })();
+    cacheBlocos[sha] = p;
+    p.catch(() => { delete cacheBlocos[sha]; });
+    return p;
+  }
+
+  /** Alterações (sha completo) que um bloco leva, contando as que vieram dentro de uma junção própria. */
+  function shasDoBloco(b) {
+    const out = [];
+    (b.commits || b.lista || []).forEach((c) => { out.push(c.sha); (c.incluiShas || []).forEach((x) => out.push(x)); });
+    return out;
+  }
+
+  function motivosDoBloco(b) {
+    const vistos = [];
+    (b.ligacoes || []).forEach((l) => { if (vistos.indexOf(l.motivo) < 0) vistos.push(l.motivo); });
+    return vistos;
+  }
+
+  /** Lista de blocos com caixas de seleção. opts: { nome, marcados(Set de ids) | null = todos, permitidos(Set de ids) | null }. */
+  function htmlBlocos(a, opts) {
+    const o = opts || {};
+    const blocos = (a && a.blocos) || [];
+    const visiveis = o.permitidos ? blocos.filter((b) => o.permitidos.has(b.id)) : blocos;
+    const fora = blocos.length - visiveis.length;
+    const so = visiveis.length < 2;
+    const cards = visiveis.map((b, i) => {
+      const cs = b.commits || [];
+      const titulos = cs.slice(0, 8).map((c) => `<li>${esc(frase(c.titulo))}${c.soVersao ? " <span class=\"avblk-info\">(só versão)</span>" : ""}${(c.inclui || []).length ? ` <span class="avblk-info">(traz ${c.inclui.length} de outra cópia)</span>` : ""}</li>`).join("")
+        + (cs.length > 8 ? `<li class="avblk-info">e mais ${cs.length - 8} alteração(ões)</li>` : "");
+      const motivos = motivosDoBloco(b);
+      const marcado = !o.marcados || o.marcados.has(b.id);
+      return `<label class="avblk${so ? " so" : ""}">
+        ${so ? "" : `<input type="checkbox" data-bloco="${esc(b.id)}" ${marcado ? "checked" : ""}>`}
+        <span class="avblk-corpo">
+          <strong>Bloco ${i + 1} · ${cs.length} ${cs.length === 1 ? "alteração" : "alterações interligadas"}</strong>
+          <ul>${titulos}</ul>
+          ${(b.arquivos || []).length ? `<span class="avblk-info" title="${esc(b.arquivos.join(", "))}">Arquivos: ${esc(b.arquivos.slice(0, 6).map((n) => n.split("/").pop()).join(", "))}${b.arquivos.length > 6 ? " e mais " + (b.arquivos.length - 6) : ""}</span>` : ""}
+          ${cs.length > 1 && motivos.length ? `<span class="avblk-info">Ligadas porque: ${esc(motivos.slice(0, 4).join(" · "))}${motivos.length > 4 ? " …" : ""}</span>` : ""}
+          ${b.encaixa === false ? `<span class="avblk-aviso">Este bloco não entra sozinho na produção: ${esc(b.erroEncaixe || "")}</span>` : ""}
+        </span>
+      </label>`;
+    }).join("");
+    const topo = so
+      ? (visiveis.length ? "Todas as alterações estão interligadas: vão juntas." : "")
+      : "Marque os blocos que vão agora. Alterações do mesmo bloco dependem umas das outras e só vão juntas; os blocos desmarcados ficam para depois.";
+    return `<div class="avblk-caixa">
+      <div class="avsol-tit">Blocos interligados</div>
+      ${topo ? `<div class="avsol-meta2" style="margin:0;">${esc(topo)}</div>` : ""}
+      <div class="avblk-lista">${cards}</div>
+      ${fora ? `<div class="avsol-meta2 avblk-fora">${fora} ${fora === 1 ? "bloco ficou" : "blocos ficaram"} fora deste pedido (o desenvolvedor não incluiu).</div>` : ""}
+      ${a && a.jaNaProducao && a.jaNaProducao.length ? `<div class="avsol-meta2">${a.jaNaProducao.length} ${a.jaNaProducao.length === 1 ? "alteração desta branch já está" : "alterações desta branch já estão"} na produção.</div>` : ""}
+    </div>`;
+  }
+
+  function blocosMarcados(caixa, a, permitidos) {
+    const ids = new Set();
+    const caixas = caixa.querySelectorAll("input[data-bloco]");
+    if (!caixas.length) ((a && a.blocos) || []).forEach((b) => { if (!permitidos || permitidos.has(b.id)) ids.add(b.id); });
+    caixas.forEach((cb) => { if (cb.checked) ids.add(cb.getAttribute("data-bloco")); });
+    return ids;
   }
 
   // ---- Lado do desenvolvedor (ambiente de teste) ----
@@ -935,17 +1029,71 @@
       ${semAlteracoesCodigo ? `<div class="avsol-aviso"><strong>Não há commits pendentes nesta branch.</strong> Você pode encaminhar uma solicitação manual para o administrador; ela não fará publicação automática.</div>` : ""}
       ${atualizando ? `<div class="avsol-aviso">Já existe uma solicitação aguardando o administrador (feita em ${esc(fmtData(minhaSolic.criadoEm))}). Ao enviar, ela é atualizada com as alterações abaixo.</div>` : ""}
       <div><div class="avsol-tit">Onde mudou</div>${htmlTelas(telas, amb, true)}</div>
+      ${semAlteracoesCodigo ? "" : `<div id="avsol-blocos"><div class="avsol-meta2">Separando as alterações em blocos interligados… (pode levar alguns segundos)</div></div>`}
       ${semAlteracoesCodigo ? "" : htmlVisual(r, "")}
       <div class="avsol-acoes">
         <button type="button" class="avdev-btn ok" id="avsol-enviar">${atualizando ? "Atualizar solicitação" : "Enviar para o administrador"}</button>
         <button type="button" class="avdev-btn" data-fechar>Cancelar</button>
       </div>`;
+    // Blocos interligados: o dev escolhe o que vai agora. Sem a análise, o pedido vai com tudo (como antes).
+    let analise = null;
+    const areaBlocos = corpo.querySelector("#avsol-blocos");
+    const btnEnviar = corpo.querySelector("#avsol-enviar");
+    const rotuloEnviar = () => {
+      if (!analise || !btnEnviar || btnEnviar.disabled) return;
+      const ids = blocosMarcados(areaBlocos, analise);
+      const total = analise.blocos.length;
+      const base = atualizando ? "Atualizar solicitação" : "Enviar para o administrador";
+      btnEnviar.textContent = total > 1 && ids.size < total ? base + " (" + ids.size + " de " + total + " blocos)" : base;
+    };
+    if (areaBlocos) {
+      buscarBlocos(d.sha).then((a) => {
+        if (!areaBlocos.isConnected) return;
+        if (!a || a.naoSeparavel || !Array.isArray(a.blocos) || !a.blocos.length) {
+          areaBlocos.innerHTML = `<div class="avsol-meta2">${esc((a && a.motivo) || "Não deu para separar em blocos: o pedido vai com todas as alterações.")}</div>`;
+          return;
+        }
+        analise = a;
+        areaBlocos.innerHTML = htmlBlocos(a, {});
+        areaBlocos.querySelectorAll("input[data-bloco]").forEach((cb) => { cb.onchange = rotuloEnviar; });
+        rotuloEnviar();
+      }).catch((e) => {
+        if (!areaBlocos.isConnected) return;
+        areaBlocos.innerHTML = `<div class="avsol-meta2">Não consegui separar em blocos agora (${esc(e && e.message)}). O pedido vai com todas as alterações.</div>`;
+      });
+    }
     corpo.querySelector("#avsol-enviar").onclick = async (ev) => {
       const btn = ev.currentTarget;
       const f = fb();
       if (!f) { alert("O banco do Integra ainda não carregou. Tente de novo."); return; }
+      let escolha = null;
+      if (analise && analise.blocos.length > 1) {
+        const ids = blocosMarcados(areaBlocos, analise);
+        if (!ids.size) { alert("Marque pelo menos um bloco para enviar."); return; }
+        const vao = analise.blocos.filter((b) => ids.has(b.id));
+        if (vao.some((b) => b.encaixa === false) && !confirm("Um dos blocos marcados não entra sozinho na produção (veja o aviso no bloco). Enviar mesmo assim?")) return;
+        if (vao.length < analise.blocos.length) escolha = vao;
+      }
       btn.disabled = true;
       btn.textContent = "Enviando…";
+      // Só os blocos escolhidos: o pedido leva só essas alterações (e os arquivos delas).
+      let rPedido = r;
+      if (escolha) {
+        const leva = new Set([].concat(...escolha.map(shasDoBloco)));
+        const arqs = new Set([].concat(...escolha.map((b) => b.arquivos || [])));
+        const commits = r.commits.filter((c) => leva.has(c.shaCompleto));
+        const arquivos = r.arquivos.filter((x) => arqs.has(x.nome));
+        rPedido = Object.assign({}, r, {
+          commits,
+          arquivos,
+          totais: { commits: commits.length, arquivos: arquivos.length, mais: arquivos.reduce((s, x) => s + x.mais, 0), menos: arquivos.reduce((s, x) => s + x.menos, 0) }
+        });
+      }
+      const infoBlocos = analise ? {
+        blocos: (escolha || analise.blocos).map((b) => ({ id: b.id, commits: b.commits.map((c) => ({ sha: c.sha, titulo: c.titulo, incluiShas: c.incluiShas || [] })), arquivos: (b.arquivos || []).slice(0, 30) })),
+        escolhidos: escolha ? [].concat(...escolha.map((b) => b.commits.map((c) => c.sha))) : [],
+        blocosTotal: analise.blocos.length
+      } : { blocos: [], escolhidos: [], blocosTotal: 0 };
       const pedido = Object.assign({
         ambiente: amb.chave,
         ambienteNome: amb.nome,
@@ -963,7 +1111,7 @@
         avisoVisto: false,
         semAlteracoesCodigo,
         prints: {}
-      }, r);
+      }, rPedido, infoBlocos);
       try {
         if (atualizando) await f.tab.gravar(minhaSolic.id, pedido, { merge: true });
         else await f.tab.criar(pedido);
@@ -1150,6 +1298,8 @@
         ${s.comoTestar ? `<div><div class="avsol-tit">Como testar</div><div class="avsol-desc teste">${esc(s.comoTestar)}</div></div>` : ""}
         ${s.semAlteracoesCodigo ? `<div class="avsol-aviso"><strong>Solicitação manual:</strong> não havia commits pendentes na branch. A aprovação não publica código automaticamente.</div>` : ""}
         ${mudouDepois ? `<div class="avsol-aviso">Depois deste pedido, subiram mais alterações nesse ambiente. Só o que foi pedido será publicado.</div>` : ""}
+        ${(s.escolhidos || []).length ? `<div class="avsol-aviso">Este pedido vai por blocos${(s.publicacoesParciais || []).length ? " (parte dele já foi publicada)" : " (o desenvolvedor escolheu enviar só parte da branch)"}. Só os blocos dele podem ser publicados.</div>` : ""}
+        ${s.semAlteracoesCodigo ? "" : `<div class="avsol-blocos-adm"><div class="avsol-meta2">Separando as alterações em blocos interligados… (pode levar alguns segundos)</div></div>`}
         ${s.semAlteracoesCodigo ? "" : htmlVisual(s, github, { prints: s.prints || {}, escolher: escolhivel(s), id: s.id, marcado: (s.commits && s.commits[0] && s.commits[0].shaCompleto) || "" })}
         <div class="avsol-acoes">
           <button type="button" class="avdev-btn ok" data-sol="aprovar">${s.semAlteracoesCodigo ? "Aprovar solicitação manual" : "Aprovar e publicar"}</button>
@@ -1167,7 +1317,47 @@
   /** O pedido tem o código completo de cada alteração e mais de uma alteração: dá para publicar só até um ponto. */
   function escolhivel(s) {
     const cs = (s && s.commits) || [];
+    if ((s && s.escolhidos || []).length) return false; // pedido por blocos: escolhe-se por bloco, não "até aqui"
     return cs.length > 1 && cs.every((c) => /^[0-9a-f]{40}$/.test(String(c.shaCompleto || "")));
+  }
+
+  /** Administrador: carrega os blocos do pedido. Com blocos, eles substituem o "Publicar até aqui". */
+  function ligarBlocosAdmin(caixa, s) {
+    const area = caixa.querySelector(".avsol-blocos-adm");
+    if (!area) return;
+    const pedidos = new Set(s.escolhidos || []);
+    buscarBlocos(s.sha).then((a) => {
+      if (!area.isConnected) return;
+      if (!a || a.naoSeparavel || !Array.isArray(a.blocos) || !a.blocos.length) {
+        area.innerHTML = `<div class="avsol-meta2">${esc((a && a.motivo) || "Não deu para separar em blocos.")}${pedidos.size ? "" : " Dá para publicar tudo ou até um ponto."}</div>`;
+        return;
+      }
+      // Pedido com blocos escolhidos: só os blocos que têm alterações do pedido.
+      const permitidos = pedidos.size ? new Set(a.blocos.filter((b) => b.commits.some((c) => pedidos.has(c.sha))).map((b) => b.id)) : null;
+      const avisos = [];
+      if (permitidos) {
+        a.blocos.forEach((b) => {
+          if (permitidos.has(b.id) && b.commits.some((c) => !pedidos.has(c.sha))) avisos.push(b.id);
+        });
+      }
+      area.innerHTML = htmlBlocos(a, { permitidos })
+        + (avisos.length ? `<div class="avsol-aviso">A produção mudou depois do pedido e ${avisos.length === 1 ? "um bloco agora depende" : "alguns blocos agora dependem"} de alterações que ficaram fora dele. Peça ao desenvolvedor para encaminhar de novo.</div>` : "");
+      caixa._blocos = { a, area, permitidos };
+      caixa.querySelectorAll(".avsol-ate").forEach((el) => { el.style.display = "none"; });
+      caixa.querySelectorAll(".avsol-ci.fica").forEach((el) => el.classList.remove("fica"));
+      const rotulo = () => {
+        const btn = caixa.querySelector('[data-sol="aprovar"]');
+        if (!btn || btn.disabled) return;
+        const total = permitidos ? permitidos.size : a.blocos.length;
+        const ids = blocosMarcados(area, a, permitidos);
+        btn.textContent = total > 1 && ids.size < total ? "Aprovar e publicar " + ids.size + " de " + total + " blocos" : "Aprovar e publicar";
+      };
+      area.querySelectorAll("input[data-bloco]").forEach((cb) => { cb.onchange = rotulo; });
+      rotulo();
+    }).catch((e) => {
+      if (!area.isConnected) return;
+      area.innerHTML = `<div class="avsol-meta2">Não consegui separar em blocos agora (${esc(e && e.message)}).${pedidos.size ? " Ao aprovar, vão os blocos que o desenvolvedor escolheu." : " Dá para publicar tudo ou até um ponto."}</div>`;
+    });
   }
 
   /** Marca, na lista do pedido, o que vai agora e o que fica para depois, e ajusta o botão. */
@@ -1182,7 +1372,7 @@
     return { ate, k, parcial: k > 0 };
   }
 
-  async function chamarPublicar(id, ate) {
+  async function chamarPublicar(id, ate, shas) {
     // Pede o token já no clique: se não houver um pronto, abre a janela da Microsoft para confirmar.
     const auth = window.MouraAuth;
     let pedidoToken = Promise.resolve("");
@@ -1196,7 +1386,7 @@
     const res = await fetch("/api/publicar", {
       method: "POST",
       headers: Object.assign({ "Content-Type": "application/json" }, token ? { "X-Integra-Token": token } : {}),
-      body: JSON.stringify(ate ? { solicitacao: id, ate } : { solicitacao: id })
+      body: JSON.stringify(shas ? { solicitacao: id, shas } : (ate ? { solicitacao: id, ate } : { solicitacao: id }))
     });
     let j = {};
     try { j = await res.json(); } catch (e) { j = {}; }
@@ -1218,18 +1408,63 @@
         + "Você está num ambiente de teste, que não tem permissão para publicar. A solicitação continua aguardando.");
       return;
     }
+    // Por blocos: as alterações dos blocos marcados (inteiros). Pedido que já veio com blocos escolhidos
+    // nunca vai inteiro, mesmo sem a análise na tela (o servidor confere de novo).
+    let porBlocos = null;
+    if (status === "aprovado" && !s.semAlteracoesCodigo) {
+      const blk = caixa._blocos;
+      if (blk) {
+        const ids = blocosMarcados(blk.area, blk.a, blk.permitidos);
+        if (!ids.size) { alert("Marque pelo menos um bloco para publicar."); return; }
+        const vao = blk.a.blocos.filter((b) => ids.has(b.id));
+        const shas = [].concat(...vao.map((b) => b.commits.map((c) => c.sha)));
+        if (shas.length < blk.a.commits.length || (s.escolhidos || []).length) {
+          porBlocos = { shas, leva: new Set([].concat(...vao.map(shasDoBloco))), vao, a: blk.a };
+        }
+      } else if ((s.escolhidos || []).length) {
+        porBlocos = { shas: s.escolhidos.slice(), leva: new Set([].concat(...(s.blocos || []).map(shasDoBloco), s.escolhidos)), vao: s.blocos || [], a: null };
+      }
+    }
     const quem = usuarioReal();
     const botoes = caixa.querySelectorAll("button");
     botoes.forEach((b) => { b.disabled = true; });
     const branch = s.branch || ambientePorChave(s.ambiente).branch;
     const alvo = caixa.querySelector(".avsol-conteudo");
     const registro = { motivo: motivo || "", decididoPor: quem.nome || quem.email, decididoPorEmail: quem.email, decididoEm: Date.now(), avisoVisto: false };
-    const escolha = escolhivel(s) ? pintarEscolha(caixa, s) : { parcial: false };
+    const escolha = !caixa._blocos && escolhivel(s) ? pintarEscolha(caixa, s) : { parcial: false };
     if (status === "aprovado" && !s.semAlteracoesCodigo) {
       const btn = caixa.querySelector('[data-sol="aprovar"]');
       if (btn) btn.textContent = "Publicando… (até 1 minuto)";
       let resultado = null;
-      try { resultado = await chamarPublicar(s.id, escolha.parcial ? escolha.ate : ""); } catch (e) { resultado = { error: "Sem resposta do servidor." }; }
+      try { resultado = await chamarPublicar(s.id, escolha.parcial ? escolha.ate : "", porBlocos ? porBlocos.shas : null); } catch (e) { resultado = { error: "Sem resposta do servidor." }; }
+      if (resultado && resultado.publicado && porBlocos) {
+        // Publicou blocos: o que sobrou do pedido continua aguardando; sem sobra, o pedido está publicado.
+        const restoCommits = (s.commits || []).filter((c) => !porBlocos.leva.has(c.shaCompleto));
+        const fonteBlocos = (s.blocos || []).length ? s.blocos
+          : (porBlocos.a ? porBlocos.a.blocos.map((b) => ({ id: b.id, commits: b.commits.map((c) => ({ sha: c.sha, titulo: c.titulo, incluiShas: c.incluiShas || [] })), arquivos: (b.arquivos || []).slice(0, 30) })) : []);
+        const restoBlocos = fonteBlocos.filter((b) => !b.commits.some((c) => porBlocos.leva.has(c.sha)));
+        const doPedido = (s.escolhidos || []).length ? s.escolhidos : (porBlocos.a ? porBlocos.a.commits : []);
+        const restoEscolhidos = doPedido.filter((x) => !porBlocos.leva.has(x));
+        delete cacheBlocos[s.sha];
+        if (restoEscolhidos.length) {
+          const parte = { versao: resultado.versao, blocos: porBlocos.vao.length, em: Date.now(), por: quem.nome || quem.email, quantas: porBlocos.shas.length };
+          try {
+            await f.tab.gravar(s.id, {
+              commits: restoCommits,
+              totais: Object.assign({}, s.totais || {}, { commits: restoCommits.length }),
+              escolhidos: restoEscolhidos,
+              blocos: restoBlocos,
+              publicacoesParciais: (s.publicacoesParciais || []).concat(parte)
+            }, { merge: true });
+          } catch (e) {
+            console.warn("[Solicitações de envio] Falha ao gravar a publicação por blocos:", e);
+          }
+          Object.assign(s, { commits: restoCommits, escolhidos: restoEscolhidos, blocos: restoBlocos });
+          alvo.innerHTML = `<div class="avsol-feito ok"><strong>Publicado na produção: v${esc(resultado.versao)}.</strong> Foram ${porBlocos.vao.length} bloco(s), com ${porBlocos.shas.length} alteração(ões). O restante continua neste pedido, aguardando.
+            <br><span style="font-size:.8rem;">A Vercel termina de publicar em cerca de 1 minuto.</span></div>`;
+          return;
+        }
+      }
       if (resultado && resultado.publicado && escolha.parcial && resultado.parcial) {
         // Publicou só uma parte: o resto continua no mesmo pedido, aguardando.
         const resto = (s.commits || []).slice(0, escolha.k);
@@ -1303,6 +1538,7 @@
     fundo.querySelectorAll(".avsol-pedido").forEach((caixa) => {
       const s = lista.find((x) => x.id === caixa.getAttribute("data-id"));
       if (!s) return;
+      if (!s.semAlteracoesCodigo) ligarBlocosAdmin(caixa, s);
       if (escolhivel(s)) {
         caixa.querySelectorAll('input[name="avsol-ate-' + s.id + '"]').forEach((rd) => { rd.onchange = () => pintarEscolha(caixa, s); });
         pintarEscolha(caixa, s);
