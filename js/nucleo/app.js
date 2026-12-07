@@ -37480,6 +37480,12 @@ async function loadZeroPaidTab() {
    relatório foi preparado (fila, contratos, corretores e NEX). Assim o clique vai direto ao PDF e o resumo entra no
    Ctrl+C (com a espera longa depois do clique, o navegador recusava a cópia). */
 window.travarBotaoRelatorioInicio = function(texto) {
+    const bx = document.getElementById("btn-gerar-inicio-excel");
+    if (bx) {
+        if (!bx.dataset.htmlOriginal) bx.dataset.htmlOriginal = bx.innerHTML;
+        bx.disabled = !!texto;
+        if (!texto) { bx.innerHTML = bx.dataset.htmlOriginal; }
+    }
     const b = document.getElementById("btn-gerar-mapa-zeropaid");
     if (!b) return;
     if (!b.dataset.htmlOriginal) b.dataset.htmlOriginal = b.innerHTML;
@@ -62987,16 +62993,253 @@ window.resolveBrokerCreditorNames = async function(ids) {
     return cache;
 };
 
+// 07/12/2026: relatório de início de contratos em Excel, com as linhas agrupadas (outline):
+// Empresa › Empreendimento › Cliente/título › parcelas vencidas. Recebe os títulos já calculados pelo relatório
+// (gerarMapaZeropaidPDF com { formato: "excel" }): { c, tipo: "z"|"w", cancela, estimado, susp, subj, nex, nexData, dias }.
+window.exportarInicioContratosExcel = async function(titulos, ctx) {
+    if (typeof ExcelJS === "undefined") throw new Error("A biblioteca do Excel não carregou. Recarregue a página.");
+    ctx = ctx || {};
+    const now = ctx.now || new Date();
+    const empLabel = ctx.empLabel || ((id) => String(id || "N/D"));
+    const ccIdOf = ctx.ccIdOf || ((c) => c.costCenterId || "N/D");
+    const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+    const toDate = (v) => {
+        if (!v) return null;
+        const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+        const b = String(v).match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+        if (b) return new Date(Date.UTC(+b[3], +b[2] - 1, +b[1]));
+        return null;
+    };
+    const empresaDe = (c) => {
+        const id = c.companyId;
+        if (id == null || id === "") return "EMPRESA N/D";
+        return String(typeof getCompanyName === "function" ? getCompanyName(id) : ("Empresa #" + id)).toUpperCase();
+    };
+    const vendaDe = (c) => c._vendaRel || (typeof window.matchZeroPaidSale === "function" ? window.matchZeroPaidSale(c) : null) || null;
+    const condCod = (p) => String(p.conditionTypeId || p.conditionType || p.paymentConditionType || p.paymentConditionTypeId || "").trim().toUpperCase();
+    const parcelasCompra = (venda) => {
+        const conds = (venda && (venda.paymentConditions || venda.conditions)) || [];
+        const partes = [];
+        let total = 0;
+        conds.forEach(p => {
+            const n = num(p.installmentsNumber || p.installments || p.numberOfInstallments);
+            if (!n) return;
+            total += n;
+            partes.push((condCod(p) || "?") + " " + n + "x");
+        });
+        return { total, texto: partes.join(" + ") };
+    };
+    const ehWebro = (inst) => typeof window.installmentIsParcelaWebro === "function" && window.installmentIsParcelaWebro(inst);
+    const valorParcela = (inst, webro) => {
+        const sem = num(inst.correctedValueWithoutAdditions) ?? num(inst.correctedValue) ?? num(inst.currentBalance) ?? num(inst.originalValue);
+        if (webro) return sem;
+        return num(inst.correctedValueWithAdditions) ?? num(inst.currentBalanceWithAddition) ?? sem;
+    };
+    const hojeUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const parcelasVencidas = (c) => {
+        const lista = typeof window.listInstallmentsForSiCheck === "function" ? (window.listInstallmentsForSiCheck(c) || []) : [];
+        return lista.map(inst => {
+            const venc = toDate(inst.dueDate || inst.due);
+            const webro = ehWebro(inst);
+            let dias = num(inst.daysOfDelay);
+            if (dias == null && venc) dias = Math.round((hojeUtc - venc.getTime()) / 86400000);
+            return { inst, venc, webro, dias, valor: valorParcela(inst, webro),
+                numero: inst.installmentNumber || inst.number || "", cond: String(inst.conditionType || inst.conditionTypeId || "").trim() };
+        }).filter(p => p.venc && p.venc.getTime() < hojeUtc)
+          .sort((a, b) => a.venc - b.venc);
+    };
+
+    // Agrupa: empresa › empreendimento › títulos.
+    const empresas = new Map();
+    titulos.forEach(t => {
+        const emp = empresaDe(t.c);
+        const ccKey = String(ccIdOf(t.c));
+        if (!empresas.has(emp)) empresas.set(emp, new Map());
+        const ccs = empresas.get(emp);
+        if (!ccs.has(ccKey)) ccs.set(ccKey, { nome: empLabel(t.c.costCenterId), titulos: [] });
+        ccs.get(ccKey).titulos.push(t);
+    });
+    const infos = new Map();
+    titulos.forEach(t => {
+        const pv = parcelasVencidas(t.c);
+        let total = pv.reduce((s, p) => s + (p.valor || 0), 0);
+        if (!pv.length) total = (Number(t.c.overdueValue) || 0) + (t.tipo === "w" ? 0 : (Number(t.c.overdueCharges) || 0));
+        infos.set(t, { pv, total });
+    });
+    const somaTit = (lista) => lista.reduce((s, t) => s + infos.get(t).total, 0);
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = "Integra";
+    const ws = wb.addWorksheet("Início de contratos", {
+        properties: { outlineProperties: { summaryBelow: false, summaryRight: false } },
+        views: [{ state: "frozen", ySplit: 6 }]
+    });
+    const cols = [
+        { h: "Empresa / Empreendimento / Cliente", w: 46 },
+        { h: "Legenda", w: 15 },
+        { h: "Título", w: 10 },
+        { h: "Contrato", w: 11 },
+        { h: "Emissão", w: 12 },
+        { h: "Unidade", w: 16 },
+        { h: "Corretor", w: 28 },
+        { h: "Parcelas da compra", w: 22 },
+        { h: "Parcela vencida", w: 22 },
+        { h: "Vencimento", w: 12 },
+        { h: "Valor", w: 15 },
+        { h: "Dias de atraso", w: 9 },
+        { h: "NEX", w: 18 },
+        { h: "Previsão de cancelamento", w: 14 },
+        { h: "Como cancela", w: 26 },
+        { h: "Observação", w: 28 }
+    ];
+    ws.columns = cols.map(c => ({ width: c.w }));
+    const NC = cols.length;
+    const fill = (argb) => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
+    const borda = { top: { style: "thin", color: { argb: "FFD9DEE5" } }, bottom: { style: "thin", color: { argb: "FFD9DEE5" } } };
+    const fmtData = "dd/mm/yyyy", fmtR = '"R$" #,##0.00';
+    const COR_ZERO = "FFFDE7D6", COR_ENTRADA = "FFE3F1E9";
+
+    const dd = (n) => String(n).padStart(2, "0");
+    const dataTxt = dd(now.getDate()) + "/" + dd(now.getMonth() + 1) + "/" + now.getFullYear();
+    ws.mergeCells(1, 1, 1, NC);
+    ws.getCell(1, 1).value = "Relatório de início de contratos: clientes 0% pago e parcela de entrada Webro";
+    ws.getCell(1, 1).font = { bold: true, size: 14, color: { argb: "FF14532D" } };
+    ws.mergeCells(2, 1, 2, NC);
+    ws.getCell(2, 1).value = "Gerado em " + dataTxt + " " + dd(now.getHours()) + ":" + dd(now.getMinutes())
+        + (ctx.operador && ctx.operador !== "TODOS" ? " · Operador: " + ctx.operador : "")
+        + " · " + titulos.length + " título(s). Use os botões 1, 2, 3 e 4 à esquerda para abrir os níveis.";
+    ws.getCell(2, 1).font = { size: 10, color: { argb: "FF475569" } };
+    const leg = [
+        ["0% pago", COR_ZERO, "cliente sem nenhum pagamento no contrato"],
+        ["Entrada Webro", COR_ENTRADA, "parcela de entrada paga pela Webro em aberto (sem juros e multa)"]
+    ];
+    leg.forEach((l, i) => {
+        const r = 3 + i;
+        ws.getCell(r, 2).value = l[0];
+        ws.getCell(r, 2).fill = fill(l[1]);
+        ws.getCell(r, 2).font = { bold: true, size: 10 };
+        ws.mergeCells(r, 3, r, NC);
+        ws.getCell(r, 3).value = "= " + l[2] + (i === 1 ? ".  ≈ = data estimada (sem NEX entregue)." : ".");
+        ws.getCell(r, 3).font = { size: 10, color: { argb: "FF475569" } };
+    });
+    const hr = ws.getRow(6);
+    cols.forEach((c, i) => {
+        const cell = hr.getCell(i + 1);
+        cell.value = c.h;
+        cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
+        cell.fill = fill("FF334155");
+        cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+    });
+    hr.height = 30;
+    ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6, column: NC } };
+
+    const linha = (valores, nivel, opts) => {
+        const r = ws.addRow(valores);
+        r.outlineLevel = nivel;
+        if (opts && opts.hidden) r.hidden = true;
+        for (let i = 1; i <= NC; i++) {
+            const cell = r.getCell(i);
+            cell.border = borda;
+            if (opts && opts.fill) cell.fill = fill(opts.fill);
+            if (opts && opts.font) cell.font = opts.font;
+        }
+        [5, 10, 14].forEach(i => { r.getCell(i).numFmt = fmtData; r.getCell(i).alignment = { horizontal: "center" }; });
+        r.getCell(11).numFmt = fmtR;
+        [2, 3, 4, 12].forEach(i => { r.getCell(i).alignment = { horizontal: "center" }; });
+        return r;
+    };
+    const ordenaNome = (a, b) => String(a).localeCompare(String(b), "pt-BR");
+    const vazio = () => new Array(NC).fill(null);
+
+    [...empresas.keys()].sort(ordenaNome).forEach(emp => {
+        const ccs = empresas.get(emp);
+        const todos = [].concat(...[...ccs.values()].map(x => x.titulos));
+        const v0 = vazio();
+        v0[0] = emp; v0[1] = todos.length + " título(s)"; v0[10] = somaTit(todos);
+        linha(v0, 0, { fill: "FF14532D", font: { bold: true, color: { argb: "FFFFFFFF" } } });
+        [...ccs.values()].sort((a, b) => ordenaNome(a.nome, b.nome)).forEach(cc => {
+            const v1 = vazio();
+            v1[0] = "   " + cc.nome; v1[1] = cc.titulos.length + " título(s)"; v1[10] = somaTit(cc.titulos);
+            linha(v1, 1, { fill: "FFD1FAE5", font: { bold: true, color: { argb: "FF14532D" } } });
+            const ord = cc.titulos.slice().sort((a, b) => ordenaNome(a.c.customerName || "", b.c.customerName || ""));
+            ord.forEach(t => {
+                const c = t.c;
+                const venda = vendaDe(c);
+                const info = infos.get(t);
+                const pc = parcelasCompra(venda);
+                const emissao = toDate((venda && (venda.issueDate || venda.contractDate || venda.saleDate)) || c.saleDate);
+                let como = "";
+                if (t.subj) como = "Sub judice: não cancela";
+                else if (t.susp) como = "Suspensão (cláusula suspensiva)";
+                else como = "Distrato" + (t.estimado ? " (≈ estimado)" : "");
+                if (!t.subj && t.dias != null && t.dias <= 0) como += " · já pode";
+                const nexTxt = t.nex === "entregue" ? "Entregue " + (t.nexData ? t.nexData.slice(8, 10) + "/" + t.nexData.slice(5, 7) + "/" + t.nexData.slice(0, 4) : "")
+                    : (t.nex === "enviada" ? "Enviada " + (t.nexData ? t.nexData.slice(8, 10) + "/" + t.nexData.slice(5, 7) + "/" + t.nexData.slice(0, 4) : "") : (t.susp || t.subj ? "—" : "Ainda não enviada"));
+                const v2 = vazio();
+                v2[0] = "      " + String(c.customerName || c.name || ("Cliente " + (c.customerId || ""))).trim();
+                v2[1] = t.tipo === "w" ? "Entrada Webro" : "0% pago";
+                v2[2] = num(c.saleId) ?? (c.saleId || "");
+                v2[3] = venda ? (venda.number || venda.contractNumber || venda.id || "") : "";
+                v2[4] = emissao;
+                v2[5] = c.unitName || "";
+                v2[6] = c.brokerName || "Sem corretor";
+                v2[7] = pc.total ? (pc.total + " parcela(s)" + (pc.texto ? ": " + pc.texto : "")) : (venda ? "—" : "contrato não lido");
+                v2[8] = info.pv.length ? info.pv.length + " vencida(s)" : "";
+                v2[9] = info.pv.length ? info.pv[0].venc : null;
+                v2[10] = info.total;
+                v2[11] = Number(c.maxDaysDelay) || (info.pv.length ? info.pv[0].dias : null);
+                v2[12] = nexTxt;
+                v2[13] = t.subj ? null : toDate(t.cancela);
+                v2[14] = como;
+                v2[15] = t.tipo === "w" ? "Parcela Webro: sem juros e multa" : "";
+                const r2 = linha(v2, 2, { font: { bold: true } });
+                r2.getCell(2).fill = fill(t.tipo === "w" ? COR_ENTRADA : COR_ZERO);
+                if (t.estimado) r2.getCell(14).note = "Data estimada (≈)";
+                if (!t.subj && t.dias != null && t.dias <= 0) r2.getCell(14).font = { bold: true, color: { argb: "FFB91C1C" } };
+                info.pv.forEach(p => {
+                    const v3 = vazio();
+                    v3[0] = "";
+                    v3[1] = p.webro ? "Entrada Webro" : (t.tipo === "w" ? "" : "0% pago");
+                    v3[8] = "Parcela " + (p.numero || "?") + (p.cond ? " (" + p.cond + ")" : "");
+                    v3[9] = p.venc;
+                    v3[10] = p.valor;
+                    v3[11] = p.dias;
+                    v3[15] = p.webro ? "Webro: sem juros e multa" : "Com juros e multa";
+                    const r3 = linha(v3, 3, { hidden: true, font: { size: 10, color: { argb: "FF334155" } } });
+                    if (v3[1]) r3.getCell(2).fill = fill(p.webro ? COR_ENTRADA : COR_ZERO);
+                });
+            });
+        });
+    });
+    const vt = vazio();
+    vt[0] = "TOTAL"; vt[1] = titulos.length + " título(s)"; vt[10] = somaTit(titulos);
+    linha(vt, 0, { fill: "FF334155", font: { bold: true, color: { argb: "FFFFFFFF" } } });
+
+    const buf = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const nome = "Inicio_de_contratos_" + dataTxt.replace(/\//g, "-") + ".xlsx";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    return nome;
+};
+
 window.gerarMapaZeropaidPDF = async function(opts) {
     // 02/12/2026: { soPreparar: true } = só monta a fila e lê contratos, corretores e NEX (a tela 0% pago faz isso
     // ao carregar, com o botão travado), para o clique em gerar ir direto ao PDF e o resumo entrar no Ctrl+C.
     const soPreparar = !!(opts && opts.soPreparar);
+    // 07/12/2026: { formato: "excel" } = mesmos dados, mas sai a planilha agrupada (empresa › empreendimento › cliente).
+    const soExcel = !soPreparar && !!(opts && opts.formato === "excel");
     if (!soPreparar && window._prepRelInicio) {
         try { await window._prepRelInicio; } catch (e) {}
     }
     // 01/12/2026: reserva a área de transferência ainda no clique (o navegador só deixa copiar logo após o clique);
     // o texto-resumo entra nela quando o relatório termina. Sem isso, a cópia falhava e abria o pop-up.
-    if (!soPreparar && typeof window.reservarCopiaInicioContratos === "function") window.reservarCopiaInicioContratos();
+    if (!soPreparar && !soExcel && typeof window.reservarCopiaInicioContratos === "function") window.reservarCopiaInicioContratos();
     // A entrada Webro vem da lista da Fila de Cobrança (rawClientList). Quem abre o 0% pago direto não passou pela
     // Fila e a lista ficava vazia: o relatório saía com "Entrada Webro 0" (30/11/2026). Monta a Fila por baixo antes.
     if (!(Array.isArray(window.rawClientList) && window.rawClientList.length) && typeof loadDashboardData === "function") {
@@ -63081,7 +63324,7 @@ window.gerarMapaZeropaidPDF = async function(opts) {
         return;
     }
 
-    const btn = document.getElementById("btn-gerar-mapa-zeropaid");
+    const btn = document.getElementById(soExcel ? "btn-gerar-inicio-excel" : "btn-gerar-mapa-zeropaid");
     const oldHtml = btn ? btn.innerHTML : "";
     const restoreBtn = () => {
         if (!btn) return;
@@ -63112,6 +63355,7 @@ window.gerarMapaZeropaidPDF = async function(opts) {
         const mergeSaleIntoClient = (c, saleObj) => {
             if (!saleObj) return;
             c._contratoLido = true;
+            c._vendaRel = saleObj;
             if (!c.saleDate && (saleObj.saleDate || saleObj.contractDate)) c.saleDate = saleObj.saleDate || saleObj.contractDate;
             const bid = window.extractSaleBrokerId(saleObj);
             if (bid) c.brokerId = bid;
@@ -63484,10 +63728,10 @@ window.gerarMapaZeropaidPDF = async function(opts) {
             ${rodape(1)}
         `;
 
-        const { jsPDF } = window.jspdf;
-        const pdf = new jsPDF("l", "mm", "a4");
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = pdf.internal.pageSize.getHeight();
+        // No modo Excel o PDF não é montado (nem precisa da biblioteca).
+        const pdf = soExcel ? null : new window.jspdf.jsPDF("l", "mm", "a4");
+        const pdfWidth = pdf ? pdf.internal.pageSize.getWidth() : 0;
+        const pdfHeight = pdf ? pdf.internal.pageSize.getHeight() : 0;
         const fotografar = async (el, novaPagina) => {
             document.body.appendChild(el);
             await yieldUI();
@@ -63532,7 +63776,7 @@ window.gerarMapaZeropaidPDF = async function(opts) {
             if (novaPagina) pdf.addPage("a4", "l");
             pdf.addImage(imgData, "JPEG", (pdfWidth - w) / 2, (pdfHeight - h) / 2, w, h);
         };
-        await fotografar(container, false);
+        if (!soExcel) await fotografar(container, false);
 
         // ---------------- Página 2: risco de distrato nos 3 empreendimentos com mais títulos em atraso ----------------
         // Regra da previsão (30/11/2026): NEX entregue → distrato 30 dias depois da entrega; NEX enviada e ainda não
@@ -63547,7 +63791,7 @@ window.gerarMapaZeropaidPDF = async function(opts) {
         const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 6);
         let textoResumo = "";
         let resumoCopiado = false;
-        if (top3.length) {
+        if (top3.length || soExcel) {
             const hoje = window.nexTodayIso ? window.nexTodayIso() : now.toISOString().slice(0, 10);
             // Prazos da previsão sem cláusula suspensiva: NEX aos 31 dias de atraso, 15 dias de Correios e 30 dias de mora.
             const DIAS_NEX = 31, DIAS_CORREIO = 15, DIAS_MORA = 30;
@@ -63626,6 +63870,10 @@ window.gerarMapaZeropaidPDF = async function(opts) {
             const geral = montarBloco({ key: "*", id: "", name: "Todos os empreendimentos", zt: sz.titles, wt: sw.titles });
             const porEmpTodos = combine(ccIdOf, c => ({ id: ccIdOf(c), name: empLabel(c.costCenterId) }))
                 .filter(r => r.key !== "N/D").map(montarBloco);
+            if (soExcel) {
+                await window.exportarInicioContratosExcel(geral.titulos, { now, hoje, operador: opFilter, empLabel, ccIdOf, clientValue });
+                return true;
+            }
 
             const corDias = (d) => d == null ? "#94a3b8" : (d <= 0 ? "#b91c1c" : (d <= 15 ? "#c2410c" : (d <= 30 ? "#a16207" : "#475569")));
             const fundoDias = (d) => d == null ? "transparent" : (d <= 0 ? "#fee2e2" : (d <= 15 ? "#ffedd5" : (d <= 30 ? "#fef9c3" : "transparent")));
@@ -63980,7 +64228,7 @@ window.gerarMapaZeropaidPDF = async function(opts) {
     } catch (e) {
         if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
         console.error("Erro ao gerar o relatório de início de contratos:", e);
-        alert("Ocorreu um erro ao gerar o PDF. " + ((e && e.message) || ""));
+        alert("Ocorreu um erro ao gerar o " + (soExcel ? "Excel" : "PDF") + ". " + ((e && e.message) || ""));
     } finally {
         if (container && container.parentNode) document.body.removeChild(container);
         if (container2 && container2.parentNode) document.body.removeChild(container2);

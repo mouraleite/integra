@@ -13468,3 +13468,7 @@ div.cem-previa { white-space: normal; }
 #averb-cartorio-box .ml-emp-filter { width: 100%; max-width: none; min-width: 0; }
 #averb-cartorio-box .ml-emp-filter-btn { min-height: 46px; height: 46px; width: 100%; min-width: 0; box-sizing: border-box; }
 #averb-cartorio-box .ml-emp-filter-btn span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* 07/12/2026: relatório de início de contratos em dois botões (PDF e Excel) no espaço do botão antigo. */
+.zeropaid-toolbar-actions .inicio-rel-dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-width: 0; }
+.zeropaid-toolbar-actions .inicio-rel-dupla .fila-align-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
