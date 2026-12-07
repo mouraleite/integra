@@ -363,8 +363,10 @@
       const sTudo = this.seriesDesembolso();
       // Só o trecho com valores (do primeiro mês com planejado/comprometido até o último planejado).
       let i0 = sTudo.p.findIndex(function(v, i) { return v || sTudo.c[i]; });
-      let i1 = sTudo.p.length - 1;
-      while (i1 > 0 && !sTudo.p[i1] && !sTudo.c[i1]) i1--;
+      // Fim: 2 meses depois de o planejado acumulado chegar a 99,5% do total (sem a cauda reta até o fim da obra).
+      const totalP = sTudo.p.reduce(function(t, v) { return t + v; }, 0);
+      let i1 = sTudo.p.length - 1, acum = 0;
+      for (let k = 0; k < sTudo.p.length; k++) { acum += sTudo.p[k]; if (totalP > 0 && acum >= totalP * 0.995) { i1 = k + 2; break; } }
       if (i0 < 0) i0 = 0;
       i0 = Math.max(0, Math.min(i0, idxMes) - 1);
       i1 = Math.min(sTudo.p.length - 1, Math.max(i1, idxMes) + 1);
