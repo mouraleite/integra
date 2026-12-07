@@ -735,7 +735,7 @@
     graficoMensal(meses, refLabel, unid, ate, inv) {
       if (!meses.length) return "";
       const n = meses.length, W = 1400, pl = 70, pr = 20, larg = (W - pl - pr) / n;
-      const t1 = 30, h1 = 190, t2 = t1 + h1 + 50, h2 = 150, H = t2 + h2 + 30;
+      const t1 = 30, h1 = 190, t2 = t1 + h1 + 72, h2 = 150, H = t2 + h2 + 30;
       const fx = (v) => this.curto(v, unid);
       const vals = meses.flatMap((m) => [m.ref, m.real]); const mx1 = Math.max(0, ...vals), mn1 = Math.min(0, ...vals), a1 = mx1 - mn1 || 1;
       const y1 = (v) => t1 + ((mx1 - v) / a1) * h1;
