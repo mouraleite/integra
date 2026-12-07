@@ -67,6 +67,34 @@
       this.state.estoquePorEmp = porEmp;
       this.state.estoqueData = data;
       if (this.ABAS_EXTRA.includes(this.state.aba)) this.renderExtra();
+      this.conferirEstoqueSienge();
+    },
+    /** 07/12/2026: obra com venda recente cuja unidade ainda não aparece como vendida na Posição de estoque gravada
+     *  (posição desatualizada): lê as unidades dessa obra direto no Sienge e usa na tela (não grava nada). */
+    async conferirEstoqueSienge() {
+      const porEmp = this.state.estoquePorEmp || {}, mapa = this.state.unidadesMap;
+      if (!mapa || this._conferindoEst) return;
+      const suspeitas = new Set();
+      (this.state.rawMonths || []).forEach((r) => (r.vendas || []).forEach((c) => {
+        const u = ((c.salesContractUnits || [])[0] || {}), e = String(this.resolveEnterprise(c).enterpriseId);
+        const x = mapa.get(String(u.id));
+        if (porEmp[e] && (!x || String(x.commercialStock || '').toUpperCase() === 'D') && !c.cancellationDate) suspeitas.add(e);
+      }));
+      if (!suspeitas.size || typeof siengeFetchWithRetry !== 'function') return;
+      this._conferindoEst = true;
+      this.state.estoqueAoVivo = this.state.estoqueAoVivo || {};
+      for (const e of suspeitas) {
+        try {
+          const units = await this.paginarSienge('/units?enterpriseId=' + encodeURIComponent(e) + '&additionalData=NONE');
+          if (!units.length) continue;
+          const nov = units.map((u) => ({ id: u.id, name: u.name, enterpriseId: e, commercialStock: u.commercialStock, area: u.privateArea || u.totalArea || null }));
+          nov.forEach((u) => mapa.set(String(u.id), u));
+          porEmp[e] = Object.assign({}, porEmp[e], { units: nov });
+          this.state.estoqueAoVivo[e] = true;
+        } catch (err) { /* fica a posição gravada */ }
+      }
+      this._conferindoEst = false;
+      if (this.ABAS_EXTRA.includes(this.state.aba)) this.renderExtra();
     },
 
     /* ---------- períodos ---------- */
@@ -616,7 +644,7 @@
         cardVso('com-kpi--m2', 'VSO líquido', vl(T), vlA(T), '(vendas − distratos) ÷ (estoque inicial + lançamentos)')
       ].join('');
       const fora = ['R', 'E', 'M', 'L', 'T'];
-      const rows = linhas.sort((a, b) => b.oferta - a.oferta || Number(b.id) - Number(a.id)).map((x) => `<tr><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}${x.lanc ? ' <span class="com-tag">lançamento</span>' : ''}</td>
+      const rows = linhas.sort((a, b) => b.oferta - a.oferta || Number(b.id) - Number(a.id)).map((x) => `<tr><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}${x.lanc ? ' <span class="com-tag">lançamento</span>' : ''}${(this.state.estoqueAoVivo || {})[x.id] ? ' <span class="com-tag com-tag-vivo" title="A Posição de estoque gravada estava desatualizada para esta obra; os lotes foram lidos agora no Sienge.">Sienge agora</span>' : ''}</td>
         <td>${this.fmtInt(x.total)}</td><td>${this.fmtInt(x.cont.V || 0)}</td><td><b>${this.fmtInt(x.oferta)}</b></td><td>${this.fmtInt(x.cont.D || 0)}</td><td>${this.fmtInt(x.cont.C || 0)}</td><td>${this.fmtInt(x.cont.P || 0)}</td>
         <td>${this.fmtInt(fora.reduce((s, c) => s + (x.cont[c] || 0), 0))}</td><td>${this.fPc(x.total ? (x.oferta / x.total) * 100 : null)}</td>
         <td>${this.fmtInt(x.pv)}</td><td>${this.fmtInt(x.pd)}</td><td>${this.fPc(vb(x))}</td><td>${this.fPc(vl(x))}</td><td>${this.fPc(vbA(x))}</td><td>${this.fPc(vlA(x))}</td><td>${this.duracao(x.oferta, x.media4)}</td></tr>`).join('');
