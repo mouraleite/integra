@@ -100,23 +100,35 @@ module.exports = async function handler(req, res) {
   if (!pdf || pdf.length < 80 || pdf.length > 4 * 1024 * 1024) return sendJson(res, 400, { error: "O PDF do fechamento não veio no pedido." });
   if (!graphMailConfigured()) return sendJson(res, 503, { error: "O envio de e-mail não está configurado no servidor." });
   const assinaturas = assinaturasDe(body);
-  const cc = emailsDe(FINANCEIRO).filter((e) => para.indexOf(e) < 0);
+  const msg = {
+    to: para.join(", "),
+    subject: assunto,
+    html: htmlDo(body, assinaturas),
+    attachments: assinaturas.map(anexoAssinatura).concat([{
+      name: nomePdf,
+      contentType: "application/pdf",
+      contentBytes: pdf,
+      isInline: false
+    }])
+  };
+  // 07/12/2026: o fechamento sai da financeiro@. Se ela não estiver liberada (GRAPH_MAILBOXES_EXTRAS e
+  // permissão do aplicativo no Exchange), sai pela caixa padrão do Integra com a financeiro@ em cópia.
+  let remetente = FINANCEIRO;
+  let motivoPadrao = "";
+  let cc = [];
   try {
-    await sendMail({
-      to: para.join(", "),
-      cc: cc.join(", "),
-      subject: assunto,
-      html: htmlDo(body, assinaturas),
-      attachments: assinaturas.map(anexoAssinatura).concat([{
-        name: nomePdf,
-        contentType: "application/pdf",
-        contentBytes: pdf,
-        isInline: false
-      }])
-    });
+    try {
+      await sendMail(Object.assign({ from: FINANCEIRO }, msg));
+    } catch (e) {
+      if (Number(e && e.status) !== 403) throw e;
+      motivoPadrao = String((e && e.message) || e).slice(0, 200);
+      remetente = String(process.env.GRAPH_MAILBOX || "caixa padrão do Integra");
+      cc = emailsDe(FINANCEIRO).filter((x) => para.indexOf(x) < 0);
+      await sendMail(Object.assign({}, msg, { cc: cc.join(", ") }));
+    }
   } catch (e) {
     const detalhe = String((e && (e.detail || e.message)) || "Falha ao enviar e-mail").slice(0, 280);
     return sendJson(res, 502, { error: detalhe });
   }
-  return sendJson(res, 200, { sent: true, para: para, cc: cc });
+  return sendJson(res, 200, { sent: true, para: para, cc: cc, remetente: remetente, financeiroLiberada: remetente === FINANCEIRO, motivoPadrao: motivoPadrao });
 };

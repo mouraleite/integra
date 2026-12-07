@@ -139,16 +139,20 @@
     state: { registros: [], carregado: false, empresa: "", obras: [], visao: "economico", ref: "", anosAbertos: {}, previa: null, ccs: null },
     chart: null,
 
-    podeEditar() { return typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_eng_geral_rao_editar"); },
+    podeEditar() {
+      return typeof window.hasCrmPerm === "function"
+        && (window.hasCrmPerm("sub_eng_geral_rao_editar") || window.hasCrmPerm("sub_eng_geral_custo_obra_editar"));
+    },
     esc(v) { return String(v == null ? "" : v).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch])); },
     money(v, dec) { return (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: dec ? 2 : 0, maximumFractionDigits: dec ? 2 : 0 }); },
     pct(v) { return v == null || !Number.isFinite(v) ? "—" : (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%"; },
-    root() { return document.getElementById("engenharia-rao-root"); },
+
     usuario() { try { return String((window.AppState && AppState.currentUser && AppState.currentUser.email) || "").toLowerCase(); } catch (e) { return ""; } },
 
+    // 07/12/2026: a tela é a do Custo da obra (CustoObraApp); este arquivo lê, grava e calcula o RAO e monta as peças.
     async init() {
-      this.render();
       if (!this.state.carregado) await this.carregar();
+      else this.render();
     },
 
     async carregar() {
@@ -262,12 +266,6 @@
       }
       p.gravando = false;
       const falhas = validos.length - ok;
-      if (ok) {
-        const ult = validos.filter((it) => it.gravado);
-        const emps = [...new Set(ult.map((it) => it.empresa || ""))];
-        if (emps.length === 1) this.state.empresa = emps[0];
-        this.state.obras = ult.length === 1 ? [ult[0].obra] : [];
-      }
       if (!falhas) { this.fecharPrevia(); await this.carregar(); return; }
       this.renderPrevia();
       await this.carregar();
@@ -421,96 +419,76 @@
     alternarAno(a) { this.state.anosAbertos[a] = !this.state.anosAbertos[a]; this.render(); },
 
     render() {
-      const root = this.root();
-      if (!root) return;
+      if (window.CustoObraApp && typeof window.CustoObraApp.render === "function") window.CustoObraApp.render();
+    },
+
+    // Diferença colorida (realizado - previsto).
+    dif(v, p) {
+      const d = v - p, pc = p ? d / p : null;
+      const cls = Math.abs(d) < 0.5 ? "" : (d > 0 ? "acima" : "abaixo");
+      return `<span class="rao-dif ${cls}">${d > 0 ? "+" : ""}${this.money(d)}${pc != null && Math.abs(d) >= 0.5 ? ` (${d > 0 ? "+" : ""}${this.pct(pc)})` : ""}</span>`;
+    },
+
+    // RAOs de uma obra (mais recente primeiro) e o usado na tela (o mais recente até o mês escolhido).
+    regsDaObra(cc) {
+      return this.state.registros.filter((r) => r.obra_cc === String(cc)).sort((a, b) => b.ref_mes.localeCompare(a.ref_mes));
+    },
+    ultimoPorObra() {
+      const m = new Map();
+      this.state.registros.forEach((r) => { const x = m.get(r.obra_cc); if (!x || r.ref_mes > x.ref_mes) m.set(r.obra_cc, r); });
+      return m;
+    },
+
+    /** Peças da tela travadas no filtro atual (state.empresa / state.obras / state.ref / state.visao).
+        apoioTotal: linha a mais no 1º cartão (ex.: orçado e tendência do IDT). */
+    pecas(apoioTotal) {
       const st = this.state;
-      const edit = this.podeEditar();
-      const cab = `<div class="rao-toolbar">
-          <div class="rao-filtro"><label>Empresa</label><select class="form-control" onchange="RaoObraApp.set('empresa', this.value)">
-            <option value="">Todas as empresas</option>
-            ${this.empresasDisponiveis().map((e) => `<option value="${this.esc(e.id)}"${e.id === st.empresa ? " selected" : ""}>${this.esc(e.nome)}</option>`).join("")}
-          </select></div>
-          <div class="rao-filtro"><label>Mês do RAO</label><select class="form-control" onchange="RaoObraApp.set('ref', this.value)">
-            <option value="">Mais recente de cada obra</option>
-            ${this.refsDisponiveis().map((k) => `<option value="${k}"${k === st.ref ? " selected" : ""}>${rotuloMes(k)}</option>`).join("")}
-          </select></div>
-          <div class="rao-seg">
-            <button class="${st.visao === "economico" ? "on" : ""}" onclick="RaoObraApp.set('visao','economico')">Econômico</button>
-            <button class="${st.visao === "financeiro" ? "on" : ""}" onclick="RaoObraApp.set('visao','financeiro')">Financeiro</button>
-          </div>
-          <div class="rao-acoes">
-            <button class="btn btn-outline" onclick="RaoObraApp.exportar()"><i data-lucide="download"></i> Exportar em Excel</button>
-            ${edit ? `<button class="btn btn-primary" onclick="RaoObraApp.escolherArquivo()"><i data-lucide="upload"></i> Subir RAO</button>
-            <input type="file" id="rao-arquivo" accept=".xlsx,.xlsm,.xls" multiple style="display:none" onchange="RaoObraApp.aoArquivo(this)">` : ""}
-          </div>
-        </div>`;
-      if (this.chart) { try { this.chart.destroy(); } catch (e) {} this.chart = null; }
-      if (!st.carregado) { root.innerHTML = `<div class="rao-page">${cab}<div class="rao-vazio">Carregando os RAOs…</div></div>`; this.icones(); return; }
-      if (st.erro) { root.innerHTML = `<div class="rao-page">${cab}<div class="rao-vazio rao-erro">${this.esc(st.erro)}</div></div>`; this.icones(); return; }
-      if (!st.registros.length) {
-        root.innerHTML = `<div class="rao-page">${cab}<div class="rao-vazio">Nenhum RAO enviado ainda.${edit ? " Clique em <b>Subir RAO</b> e escolha o Excel do RAO da obra (ex.: 14800)." : ""}</div></div>`;
-        this.icones(); return;
-      }
-      const obras = this.obrasDaEmpresa();
-      const chips = `<div class="rao-obras"><span>Obras:</span>${obras.map((o) => `<button class="rao-chip${!st.obras.length || st.obras.includes(o.cc) ? " on" : ""}" onclick="RaoObraApp.alternarObra('${this.esc(o.cc)}')" title="${this.esc(o.nome)}">${this.esc(o.cc)}</button>`).join("")}
-        ${st.obras.length ? `<button class="rao-chip-limpar" onclick="RaoObraApp.set('obras', [])">todas</button>` : ""}</div>`;
       const c = this.calcular();
-      if (!c.regs.length) { root.innerHTML = `<div class="rao-page">${cab}${chips}<div class="rao-vazio">Nenhum RAO para este filtro.</div></div>`; this.icones(); return; }
-      const dif = (v, p) => {
-        const d = v - p, pc = p ? d / p : null;
-        const cls = Math.abs(d) < 0.5 ? "" : (d > 0 ? "acima" : "abaixo");
-        return `<span class="rao-dif ${cls}">${d > 0 ? "+" : ""}${this.money(d)}${pc != null && Math.abs(d) >= 0.5 ? ` (${d > 0 ? "+" : ""}${this.pct(pc)})` : ""}</span>`;
-      };
+      if (!c.regs.length) return { c, vazio: true };
+      const money = (v) => this.money(v), dif = (v, p) => this.dif(v, p);
       const refs = [...new Set(c.regs.map((r) => r.ref_mes))];
       const refTxt = refs.length === 1 ? rotuloMes(refs[0]) : "vários meses";
       const segAnos = Object.keys(c.anosSeg).sort();
       const nomeVisao = st.visao === "economico" ? "econômico" : "financeiro";
       const cards = `<div class="rao-cards">
-          <div class="rao-card c1"><label>Valor total da obra · Sienge</label><strong>R$ ${this.money(c.total)}</strong>
-            <small>Tendência (realizado + projetado): R$ ${this.money(c.tendencia)} ${dif(c.tendencia, c.total)}</small></div>
-          <div class="rao-card c2"><label>Realizado até ${this.esc(refTxt)}</label><strong>R$ ${this.money(c.realizado)}</strong>
-            <small>${this.pct(c.total ? c.realizado / c.total : null)} do total · previsto até o mês: R$ ${this.money(c.previstoAteRef)} ${dif(c.realizado, c.previstoAteRef)}</small></div>
-          <div class="rao-card c3"><label>Ano ${c.anoAtual} · realizado + projetado</label><strong>R$ ${this.money(c.ano)}</strong>
-            <small>Sienge no ano: R$ ${this.money(c.anoPrev)} ${dif(c.ano, c.anoPrev)}</small></div>
-          <div class="rao-card c4"><label>Anos seguintes · projetado</label><strong>R$ ${this.money(c.seguintes)}</strong>
-            <small>${segAnos.length ? segAnos.map((a) => `${a}: R$ ${this.money(c.anosSeg[a].valor)}`).join(" · ") : "Sem valores depois de " + c.anoAtual} · Sienge: R$ ${this.money(c.segPrev)}</small></div>
+          <div class="rao-card c1"><label>Valor total da obra · Sienge</label><strong>R$ ${money(c.total)}</strong>
+            <small>Tendência (realizado + projetado): R$ ${money(c.tendencia)} ${dif(c.tendencia, c.total)}</small>${apoioTotal ? `<small class="rao-apoio">${apoioTotal}</small>` : ""}</div>
+          <div class="rao-card c2"><label>Realizado até ${this.esc(refTxt)}</label><strong>R$ ${money(c.realizado)}</strong>
+            <small>${this.pct(c.total ? c.realizado / c.total : null)} do total · previsto até o mês: R$ ${money(c.previstoAteRef)} ${dif(c.realizado, c.previstoAteRef)}</small></div>
+          <div class="rao-card c3"><label>Ano ${c.anoAtual} · realizado + projetado</label><strong>R$ ${money(c.ano)}</strong>
+            <small>Sienge no ano: R$ ${money(c.anoPrev)} ${dif(c.ano, c.anoPrev)}</small></div>
+          <div class="rao-card c4"><label>Anos seguintes · projetado</label><strong>R$ ${money(c.seguintes)}</strong>
+            <small>${segAnos.length ? segAnos.map((a) => `${a}: R$ ${money(c.anosSeg[a].valor)}`).join(" · ") : "Sem valores depois de " + c.anoAtual} · Sienge: R$ ${money(c.segPrev)}</small></div>
         </div>`;
-      // Tabela por ano
       const anos = {};
       c.meses.forEach((k) => { (anos[k.slice(0, 4)] = anos[k.slice(0, 4)] || []).push(k); });
       let corpo = "";
       if (c.ant.previsto || c.ant.valor) {
-        corpo += `<tr class="rao-ant"><td>Antes de ${rotuloMes(c.meses[0])}</td><td class="n">${this.money(c.ant.previsto)}</td><td class="n">${this.money(c.ant.valor)}</td><td class="n">${dif(c.ant.valor, c.ant.previsto)}</td><td>realizado</td></tr>`;
+        corpo += `<tr class="rao-ant"><td>Antes de ${rotuloMes(c.meses[0])}</td><td class="n">${money(c.ant.previsto)}</td><td class="n">${money(c.ant.valor)}</td><td class="n">${dif(c.ant.valor, c.ant.previsto)}</td><td>realizado</td></tr>`;
       }
       Object.keys(anos).sort().forEach((a) => {
         const ks = anos[a];
         const sp = ks.reduce((t, k) => t + c.mapa.get(k).previsto, 0), sv = ks.reduce((t, k) => t + c.mapa.get(k).valor, 0);
         const aberto = st.anosAbertos[a] != null ? st.anosAbertos[a] : a === c.anoAtual;
-        corpo += `<tr class="rao-ano" onclick="RaoObraApp.alternarAno('${a}')"><td><i data-lucide="${aberto ? "chevron-down" : "chevron-right"}"></i> ${a}</td><td class="n">${this.money(sp)}</td><td class="n">${this.money(sv)}</td><td class="n">${dif(sv, sp)}</td><td></td></tr>`;
+        corpo += `<tr class="rao-ano" onclick="RaoObraApp.alternarAno('${a}')"><td><i data-lucide="${aberto ? "chevron-down" : "chevron-right"}"></i> ${a}</td><td class="n">${money(sp)}</td><td class="n">${money(sv)}</td><td class="n">${dif(sv, sp)}</td><td></td></tr>`;
         if (!aberto) return;
         ks.forEach((k) => {
           const x = c.mapa.get(k);
           const tipo = x.proj && !x.real ? "projetado" : (x.real && x.proj ? "real + proj" : "realizado");
-          corpo += `<tr class="rao-mes ${tipo === "projetado" ? "proj" : ""}"><td>${rotuloMes(k)}</td><td class="n">${this.money(x.previsto)}</td><td class="n">${this.money(x.valor)}</td><td class="n">${dif(x.valor, x.previsto)}</td><td><span class="rao-tag ${tipo === "projetado" ? "p" : "r"}">${tipo}</span></td></tr>`;
+          corpo += `<tr class="rao-mes ${tipo === "projetado" ? "proj" : ""}"><td>${rotuloMes(k)}</td><td class="n">${money(x.previsto)}</td><td class="n">${money(x.valor)}</td><td class="n">${dif(x.valor, x.previsto)}</td><td><span class="rao-tag ${tipo === "projetado" ? "p" : "r"}">${tipo}</span></td></tr>`;
         });
       });
       const totP = c.ant.previsto + c.meses.reduce((t, k) => t + c.mapa.get(k).previsto, 0);
       const totV = c.ant.valor + c.meses.reduce((t, k) => t + c.mapa.get(k).valor, 0);
-      corpo += `<tr class="rao-total"><td>Total</td><td class="n">${this.money(totP)}</td><td class="n">${this.money(totV)}</td><td class="n">${dif(totV, totP)}</td><td></td></tr>`;
+      corpo += `<tr class="rao-total"><td>Total</td><td class="n">${money(totP)}</td><td class="n">${money(totV)}</td><td class="n">${dif(totV, totP)}</td><td></td></tr>`;
       const tabela = `<div class="rao-box"><h3>Mês a mês · ${nomeVisao}</h3>
           <table class="rao-t"><thead><tr><th>Mês</th><th class="n">Previsto (Sienge)</th><th class="n">Realizado / projetado</th><th class="n">Diferença</th><th></th></tr></thead><tbody>${corpo}</tbody></table></div>`;
-      const porObra = c.porObra.length > 1 ? `<div class="rao-box"><h3>Por obra</h3><table class="rao-t"><thead><tr><th>Obra</th><th>RAO</th><th class="n">Total (Sienge)</th><th class="n">Realizado</th><th class="n">% físico</th><th class="n">Ano ${c.anoAtual}</th><th class="n">Anos seguintes</th><th></th></tr></thead><tbody>
-          ${c.porObra.map((o) => `<tr class="rao-click" onclick="RaoObraApp.set('obras', ['${this.esc(o.reg.obra_cc)}'])"><td><b>${this.esc(o.reg.obra_cc)}</b> ${this.esc(String(o.reg.obra_nome || "").replace(/^\d{5}\s*-\s*/, ""))}</td><td>${rotuloMes(o.reg.ref_mes)}</td><td class="n">${this.money(o.total)}</td><td class="n">${this.money(o.realizado)} <small>${this.pct(o.total ? o.realizado / o.total : null)}</small></td><td class="n">${o.fisico != null ? this.money(o.fisico, true) + "%" : "—"}</td><td class="n">${this.money(o.ano)}</td><td class="n">${this.money(o.seguintes)}</td><td>${o.reg.arquivo_path ? `<button class="rao-link" onclick="event.stopPropagation();RaoObraApp.baixarOriginal('${this.esc(o.reg.arquivo_path)}')">arquivo</button>` : ""}</td></tr>`).join("")}
-        </tbody></table></div>` : (() => {
-          const o = c.porObra[0];
-          return `<div class="rao-info"><b>${this.esc(o.reg.obra_nome || o.reg.obra_cc)}</b> · RAO de ${rotuloMes(o.reg.ref_mes)} (aba ${this.esc(o.reg.aba || "")})${o.fisico != null ? ` · avanço físico ${this.money(o.fisico, true)}%` : ""}${o.reg.arquivo_path ? ` · <button class="rao-link" onclick="RaoObraApp.baixarOriginal('${this.esc(o.reg.arquivo_path)}')">baixar o arquivo</button>` : ""}</div>`;
-        })();
-      root.innerHTML = `<div class="rao-page">${cab}${chips}${porObra}${cards}
-        <div class="rao-box"><h3>Previsto x realizado · ${nomeVisao}</h3><div class="rao-chart"><canvas id="rao-canvas"></canvas></div>
-          <p class="rao-nota">Barras: previsto (Sienge) e realizado; nos meses depois do RAO, o projetado (tom mais claro). Linhas: acumulados.</p></div>
-        ${tabela}</div>`;
-      this.icones();
-      this.desenharGrafico(c);
+      const grafico = `<div class="rao-box"><h3>Previsto x realizado · ${nomeVisao}</h3><div class="rao-chart"><canvas id="rao-canvas"></canvas></div>
+          <p class="rao-nota">Barras: previsto (Sienge) e realizado; nos meses depois do RAO, o projetado (tom mais claro). Linhas: acumulados.</p></div>`;
+      const porObra = `<div class="rao-box"><h3>Visão geral das obras · ${nomeVisao}</h3><table class="rao-t"><thead><tr><th>Obra</th><th>RAO</th><th class="n">Total (Sienge)</th><th class="n">Realizado</th><th class="n">% físico</th><th class="n">Ano ${c.anoAtual}</th><th class="n">Anos seguintes</th><th></th></tr></thead><tbody>
+          ${c.porObra.map((o) => `<tr class="rao-click" onclick="CustoObraApp.abrirObra('${this.esc(o.reg.obra_cc)}')"><td><b>${this.esc(o.reg.obra_cc)}</b> ${this.esc(String(o.reg.obra_nome || "").replace(/^\d{5}\s*-\s*/, ""))}</td><td>${rotuloMes(o.reg.ref_mes)}</td><td class="n">${money(o.total)}</td><td class="n">${money(o.realizado)} <small>${this.pct(o.total ? o.realizado / o.total : null)}</small></td><td class="n">${o.fisico != null ? this.money(o.fisico, true) + "%" : "—"}</td><td class="n">${money(o.ano)}</td><td class="n">${money(o.seguintes)}</td><td>${o.reg.arquivo_path ? `<button class="rao-link" onclick="event.stopPropagation();RaoObraApp.baixarOriginal('${this.esc(o.reg.arquivo_path)}')">arquivo</button>` : ""}</td></tr>`).join("")}
+        </tbody></table></div>`;
+      return { c, cards, tabela, grafico, porObra, refTxt };
     },
 
     icones() { if (window.lucide) lucide.createIcons(); },
@@ -583,5 +561,4 @@
 
   App._lerArquivo = lerArquivo;
   window.RaoObraApp = App;
-  document.addEventListener("tabChanged", (e) => { if (e && e.detail === "engenharia-rao") App.init(); });
 })();

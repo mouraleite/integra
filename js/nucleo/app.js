@@ -3827,7 +3827,7 @@ window.bootEngenhariaCaucao = function () {
     "marketing-config": "marketing", "prestacao-contas": "marketing",
     "participacoes": "participacoes", "mutuo": "mutuo", "contas-pagar": "contas-pagar",
     "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
-    "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "rao-obra",
+    "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "custo-obra",
     "relacionamento_obras": "previsao-obras", "consultar-titulo": "consultar-titulo",
     "antecipacoes": "antecipacoes",
     // Órion (transição): usa a Visão DFC e a base 2027 do Orçamento (realizado, DFC, análise, orçamento do Integra)
@@ -3907,6 +3907,8 @@ window.bootEngenhariaCaucao = function () {
 })();
 
 function switchTab(tabId, titleOverride, showLoader = false) {
+  // 07/12/2026: o RAO da obra entrou no Custo da obra (link ou favorito antigo cai lá).
+  if (tabId === "engenharia-rao") { tabId = "engenharia-custo-obra"; titleOverride = "Custo da obra"; }
   if (window._crmAcessoSoHome && tabId !== "construcao-home") {
     tabId = "construcao-home";
     titleOverride = "Home";
@@ -4185,7 +4187,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "compras-previsoes": "Follow-up de previsões",
     "compras-config": "Calendário de vencimento de títulos a pagar",
     "engenharia-caucao": "Gestão de caução",
-    "engenharia-custo-obra": "Custo obra",
+    "engenharia-custo-obra": "Custo da obra",
     "engenharia-acompanhamento": "Acompanhamento de obra",
     "engenharia-rao": "RAO da obra",
     "engenharia-config": "Configurações",
@@ -7528,7 +7530,9 @@ window.applyPermissions = function(profileName) {
           item.style.display = "none";
           return;
         }
-        if (window.permCoversMenuKey(perms, modKey)) {
+        // Custo da obra: quem tinha o antigo "RAO da obra" continua vendo a tela unificada.
+        if (window.permCoversMenuKey(perms, modKey)
+          || (modKey === "sub_eng_geral_custo_obra_acessar" && window.permCoversMenuKey(perms, "sub_eng_geral_rao_acessar"))) {
           item.style.display = '';
         } else {
           item.style.display = 'none';
@@ -39110,7 +39114,17 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     }
     const empNameRaw = costCenter.name || sale.enterpriseName || sale.costCenterName || (rawSale && rawSale.costCenterName) || '';
     const empName = String(empNameRaw).replace(/^(?:C\.C\.\s*)?(?:\d+\s*-\s*)+/i, '').trim() || empNameRaw;
-    const companyId = sale.companyId || costCenter.companyId || (rawSale && rawSale.companyId);
+    // 07/12/2026: a Notificante é a empresa em que o centro de custo está cadastrado no Sienge
+    // (o cadastro pode trazer companyId, idCompany ou company.id). Sem empresa, caía no nome do centro de custo.
+    const nexEmpresaDoCc = (cc) => {
+        if (!cc) return '';
+        const v = cc.companyId != null && cc.companyId !== '' ? cc.companyId
+            : (cc.idCompany != null && cc.idCompany !== '' ? cc.idCompany : (cc.company && cc.company.id));
+        return v != null && v !== '' ? String(v) : '';
+    };
+    const ccCache = (ccId && typeof window.findCachedCostCenter === 'function') ? window.findCachedCostCenter(ccId) : null;
+    const companyId = nexEmpresaDoCc(costCenter) || nexEmpresaDoCc(ccCache)
+        || sale.companyId || (rawSale && rawSale.companyId) || '';
     const companyName = (typeof getCompanyName === 'function' && companyId)
         ? getCompanyName(companyId)
         : (costCenter.name || 'MOURA LEITE LOTEAMENTOS');
@@ -39503,7 +39517,19 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         } catch (e) {}
     }
 
-    const templateStr = localStorage.getItem(letterKind === "cec" ? "crm_docpadrao_cec" : "crm_docpadrao_carta");
+    // 07/12/2026: o modelo salvo (Documentos padrão) só ia para o navegador ao abrir aquela tela; sem ele, a NEX
+    // usava o texto padrão da página. Busca no banco quando não está no navegador.
+    const chaveDocPadrao = letterKind === "cec" ? "cec" : "carta";
+    let templateStr = localStorage.getItem("crm_docpadrao_" + chaveDocPadrao);
+    if (!templateStr && window.DadosNucleo && typeof window.DadosNucleo.lerSetting === "function") {
+        try {
+            const snap = await window.DadosNucleo.lerSetting("docpadrao_" + chaveDocPadrao);
+            if (snap && snap.exists()) {
+                templateStr = JSON.stringify(snap.data());
+                localStorage.setItem("crm_docpadrao_" + chaveDocPadrao, templateStr);
+            }
+        } catch (e) {}
+    }
     let docHtml = '';
     
     let t = {};
@@ -43602,9 +43628,11 @@ window.nexHtmlToPdfFile = async function(html, fileName) {
   wrap.innerHTML = html;
   document.body.appendChild(wrap);
   try {
-    if (window.RelacionamentoApp && typeof RelacionamentoApp._justificarPagina === "function") {
-      RelacionamentoApp._justificarPagina(wrap);
-    }
+    // 07/12/2026: sem justificar. O PDF em texto esticava as linhas curtas (data, "Ao Ilmo. Sr.", nome) e colava
+    // palavras ("dizerque", "tabelaabaixo"); a NEX sai alinhada à esquerda.
+    Array.from(wrap.querySelectorAll("*")).forEach((el) => {
+      if (String(el.style.textAlign || "").toLowerCase() === "justify") el.style.textAlign = "left";
+    });
     await Promise.all(Array.from(wrap.querySelectorAll("img")).map((img) => img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; })));
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF("p", "mm", "a4");

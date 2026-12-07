@@ -4227,6 +4227,30 @@ const ResultadoCaixaApp = {
     }
   },
 
+  /** PNG com a resolução gravada (bloco pHYs): inserido no PowerPoint, já entra no tamanho certo em cm. */
+  async pngComDpi(blob, dpi) {
+    try {
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      const ppm = Math.round(dpi / 0.0254);
+      const crcTab = this._crcTab || (this._crcTab = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }));
+      const crc = (bytes) => { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = crcTab[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+      const chunk = new Uint8Array(21);
+      const dv = new DataView(chunk.buffer);
+      dv.setUint32(0, 9);
+      chunk.set([0x70, 0x48, 0x59, 0x73], 4); // "pHYs"
+      dv.setUint32(8, ppm); dv.setUint32(12, ppm); chunk[16] = 1;
+      dv.setUint32(17, crc(chunk.subarray(4, 17)));
+      const fimIhdr = 8 + 8 + 13 + 4; // assinatura + IHDR (tamanho, tipo, 13 bytes, CRC)
+      const out = new Uint8Array(buf.length + chunk.length);
+      out.set(buf.subarray(0, fimIhdr), 0);
+      out.set(chunk, fimIhdr);
+      out.set(buf.subarray(fimIhdr), fimIhdr + chunk.length);
+      return new Blob([out], { type: "image/png" });
+    } catch (e) {
+      return blob;
+    }
+  },
+
   /** Botão "Copiar para o PowerPoint": copia a imagem; sem permissão de área de transferência, baixa o PNG. */
   copiarImagemPpt(btn) {
     const lado = this.aba === "caixa" ? "caixa" : (this.aba === "saidas" ? "saidas" : "entradas");
@@ -4244,19 +4268,46 @@ const ResultadoCaixaApp = {
       alert("Não consegui montar a imagem: " + ((e && e.message) || e));
       return;
     }
+    // 07/12/2026: entradas e saídas saem no tamanho do slide: 22,7 x 15,76 cm (a imagem inteira cabe dentro, centralizada).
+    const S = 3;
+    let pxCm = 96 / 2.54;
+    if (lado !== "caixa") {
+      const Wt = Math.round(22.7 * pxCm), Ht = Math.round(15.76 * pxCm);
+      const fin = document.createElement("canvas");
+      fin.width = Wt * S; fin.height = Ht * S;
+      const g = fin.getContext("2d");
+      g.fillStyle = "#FFFFFF";
+      g.fillRect(0, 0, fin.width, fin.height);
+      const k = Math.min(fin.width / canvas.width, fin.height / canvas.height);
+      const w = canvas.width * k, h = canvas.height * k;
+      g.imageSmoothingQuality = "high";
+      g.drawImage(canvas, (fin.width - w) / 2, (fin.height - h) / 2, w, h);
+      canvas = fin;
+    }
+    const cmW = canvas.width / S / pxCm, cmH = canvas.height / S / pxCm;
     const nome = lado + "-" + this.chaveMes(this.anoAtual(), this.mes) + ".png";
+    const pngComDpi = (b) => this.pngComDpi(b, 96 * S);
     const baixar = () => {
-      const a = document.createElement("a");
-      a.href = canvas.toDataURL("image/png");
-      a.download = nome;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      avisar("Imagem baixada");
+      new Promise((ok) => canvas.toBlob(ok, "image/png")).then(pngComDpi).then((b) => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(b);
+        a.download = nome;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        avisar("Imagem baixada (" + cmW.toFixed(2).replace(".", ",") + " x " + cmH.toFixed(2).replace(".", ",") + " cm)");
+      });
     };
     const blob = new Promise((ok, erro) => canvas.toBlob((b) => (b ? ok(b) : erro(new Error("PNG vazio"))), "image/png"));
+    // Junto com a imagem vai um HTML com a figura já no tamanho em cm (o PowerPoint usa as medidas ao colar).
+    const html = blob.then((b) => new Promise((ok) => {
+      const fr = new FileReader();
+      fr.onload = () => ok(new Blob([`<img src="${fr.result}" width="${Math.round(canvas.width / S)}" height="${Math.round(canvas.height / S)}" style="width:${cmW.toFixed(2)}cm;height:${cmH.toFixed(2)}cm">`], { type: "text/html" }));
+      fr.readAsDataURL(b);
+    }));
     if (navigator.clipboard && typeof navigator.clipboard.write === "function" && typeof window.ClipboardItem === "function") {
-      navigator.clipboard.write([new ClipboardItem({ "image/png": blob })])
+      navigator.clipboard.write([new ClipboardItem({ "image/png": blob, "text/html": html })])
         .then(() => avisar("Copiado! Cole no PowerPoint (Ctrl+V)"))
         .catch((e) => {
           console.warn("[Resultado de caixa] Área de transferência:", e);

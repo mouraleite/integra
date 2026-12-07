@@ -414,6 +414,21 @@ const EstoqueComercialApp = {
     return `${cc.id} - ${String(cc.name || "").toUpperCase()}`;
   },
 
+  /** 07/12/2026: o /units do Sienge traz lotes vendidos ainda como Disponível (cadastro comercial não atualizado).
+      Com contrato ativo ou quitado, a tela mostra Vendida e avisa da divergência; o dado gravado segue o do Sienge. */
+  LIVRES_CODES: ["", "D", "C", "R"],
+  codigoEfetivo(u, fin) {
+    const raw = String((u && u.commercialStock) || "").trim().toUpperCase();
+    if (!this.LIVRES_CODES.includes(raw)) return raw;
+    const f = fin || this.financialStatus(u);
+    return f === "Ativo adimplente" || f === "Ativo inadimplente" || f === "Quitado" ? "V" : raw;
+  },
+
+  divergeSienge(u, fin) {
+    const raw = String((u && u.commercialStock) || "").trim().toUpperCase();
+    return this.codigoEfetivo(u, fin) !== raw;
+  },
+
   mapStock(code) {
     const raw = String(code || "").trim().toUpperCase();
     if (this.STOCK_MAP[raw]) return this.STOCK_MAP[raw];
@@ -1381,7 +1396,7 @@ const EstoqueComercialApp = {
     if (!String(g.at || "").startsWith(this.todayStr())) return false;
     const ids = this.ccsParaConferir();
     if (!ids.length) return false;
-    const feitos = new Set((g.ccs || []).map((c) => String(c.ccId)));
+    const feitos = new Set((g.ccs || []).filter((c) => this.conferidoCompleto(c)).map((c) => String(c.ccId)));
     return ids.every((id) => feitos.has(String(id)));
   },
 
@@ -1392,8 +1407,10 @@ const EstoqueComercialApp = {
     if (!forcar && (this.state._autoFinanceRunning || this.state.loading)) return;
     if (!this.state.units.length) return;
     this.fillEnterprisesFromUnits();
-    if (!this.state.enterprises.length) {
-      try { await this.loadEnterprises(); } catch (e) {}
+    // Forçar relê os centros de custo do Sienge: sem o nome do centro e o da parceria (17701/17702) não há rateio.
+    if (forcar || !this.state.enterprises.length || !this.state._enterprisesSienge) {
+      try { await this.loadEnterprises({ forcar }); } catch (e) {}
+      this.fillEnterprisesFromUnits();
     }
     if (!forcar && this.conferenciaGeralDoDiaCompleta()) return;
     if (forcar && this.faltamConferencia() === 0) return;
@@ -1403,7 +1420,7 @@ const EstoqueComercialApp = {
     try {
       const g = this.loadConferenciaGeral();
       const mesmoDia = !!(g && String(g.at || "").startsWith(this.todayStr()));
-      const retomar = !!(g && (g.ccs || []).length && (forcar || (mesmoDia && (g.interrompido || g.rodando))));
+      const retomar = !!(g && (g.ccs || []).length && (forcar || mesmoDia));
       await this.conferirTodos({ retomar });
     } catch (e) {
       console.warn("[Estoque] conferência geral", e);
@@ -1417,15 +1434,17 @@ const EstoqueComercialApp = {
     }
   },
 
-  async loadEnterprises() {
+  async loadEnterprises(opts) {
     let list = [];
     try {
       if (window.SiengeApiService && typeof SiengeApiService.getCostCenters === "function") {
-        list = await SiengeApiService.getCostCenters(false);
+        list = await SiengeApiService.getCostCenters(!!(opts && opts.forcar));
       }
     } catch (e) {
       console.error("[Estoque] centros de custo", e);
     }
+    if (!(list || []).length && (this.state.enterprises || []).length) return;
+    this.state._enterprisesSienge = true;
     this.state.enterprises = (list || [])
       .filter(cc => this.isObraCc(cc.id))
       .sort((a, b) => Number(a.id) - Number(b.id));
@@ -1443,7 +1462,7 @@ const EstoqueComercialApp = {
     const base = this.filteredByEmp(this.state.units);
     const counts = { all: base.length };
     base.forEach(u => {
-      const code = String(u.commercialStock || "").toUpperCase() || "none";
+      const code = this.codigoEfetivo(u) || "none";
       counts[code] = (counts[code] || 0) + 1;
     });
     wrap.innerHTML = this.STATUS_PILLS.filter(p => {
@@ -1585,10 +1604,17 @@ const EstoqueComercialApp = {
     this.paintForcarBotao();
   },
 
+  /** Conferido hoje e com todos os centros da parceria que existem agora (antes a lista de centros vinha incompleta). */
+  conferidoCompleto(c) {
+    if (!c) return false;
+    const somados = new Set((c.rateioCcs || []).map(String));
+    return this.ccsDoRateio(c.ccId).every((cc) => somados.has(String(cc.id)));
+  },
+
   faltamConferencia() {
     const ids = this.ccsParaConferir();
     const g = this.loadConferenciaGeral();
-    const feitos = new Set(((g && g.ccs) || []).map((c) => String(c.ccId)));
+    const feitos = new Set(((g && g.ccs) || []).filter((c) => this.conferidoCompleto(c)).map((c) => String(c.ccId)));
     return ids.filter((id) => !feitos.has(String(id))).length;
   },
 
@@ -1922,7 +1948,10 @@ const EstoqueComercialApp = {
     if (rel === "quitado" || u.quitado) return "Quitado";
     // 07/12/2026: contrato cancelado no Sienge, sem saldo gravado e sem nada recebido (a ficha do cliente não traz
     // parcela nenhuma): é um contrato desfeito, não um ativo "sem saldo". Cancelados com saldo seguem ativos.
-    if (/cancelad/i.test(String(u.situation || "")) && this.unitBalance(u) == null && !(Number(u.receivedAmount) > 0.009)) return "Distratado";
+    // Cancelado sem saldo que já recebeu algo também é distrato quando o título não está na carteira (CT) do
+    // Contas a Receber: o Sienge não traz parcela em aberto e o lote volta ao estoque (13200 P-424, 13500 F-100…).
+    if (/cancelad/i.test(String(u.situation || "")) && this.unitBalance(u) == null
+      && (!(Number(u.receivedAmount) > 0.009) || u.carteiraCt !== true)) return "Distratado";
     if (this.filaCarregada()) {
       if (this.filaValue(u) > 0.009) return "Ativo inadimplente";
     } else if (rel === "inadimplente" || this.isInadimplente(u)) {
@@ -2121,11 +2150,11 @@ const EstoqueComercialApp = {
     if (unitId) rows = rows.filter(u => String(u.id) === String(unitId));
     if (this.state.status && this.state.status !== "all") {
       const want = String(this.state.status).toUpperCase();
-      rows = rows.filter(u => String(u.commercialStock || "").toUpperCase() === want);
+      rows = rows.filter(u => this.codigoEfetivo(u) === want);
     }
     if (q) {
       rows = rows.filter(u => {
-        const hay = `${u.enterpriseId} ${u.enterpriseName} ${u.id} ${u.name} ${u.commercialStock} ${u.contractNumber || ""}`.toLowerCase();
+        const hay = `${u.enterpriseId} ${u.enterpriseName} ${u.id} ${u.name} ${this.mapStock(this.codigoEfetivo(u))} ${u.contractNumber || ""}`.toLowerCase();
         return hay.includes(q);
       });
     }
@@ -2188,10 +2217,9 @@ const EstoqueComercialApp = {
     const prepared = rows.map(u => ({ u, fin: this.financialStatus(u) }));
     const val = (item) => {
       const u = item.u;
-      if (key === "status") return this.mapStock(u.commercialStock);
+      if (key === "status") return this.mapStock(this.codigoEfetivo(u, item.fin));
       if (key === "emp") return String(u.enterpriseId || "");
       if (key === "unit") return String(u.name || "");
-      if (key === "legal") return this.mapCode(this.LEGAL_MAP, u.legalStock);
       if (key === "area") return Number(u.area) || 0;
       if (key === "contract") return this.displayContract(u) || "";
       if (key === "valor") return this.displayContractValue(u, item.fin) || 0;
@@ -2306,7 +2334,8 @@ const EstoqueComercialApp = {
     tbody.innerHTML = slice.map((item, i) => {
       const u = item.u;
       const fin = item.fin;
-      const status = this.mapStock(u.commercialStock);
+      const status = this.mapStock(this.codigoEfetivo(u, fin));
+      const diverge = this.divergeSienge(u, fin);
       const area = u.area != null && u.area !== "" ? Number(u.area).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) : "—";
       const empName = u.enterpriseName || this.empName(u.enterpriseId);
       const contrato = this.displayContract(u) || "—";
@@ -2319,22 +2348,27 @@ const EstoqueComercialApp = {
           : this.money(bal));
       const valorContrato = this.displayContractValue(u, fin);
       const comExtrato = !!u.customerId;
+      const avisoSienge = diverge ? ` <i data-lucide="alert-triangle" class="est-diverge"></i>` : "";
+      const tituloStatus = diverge
+        ? ` title="${this.esc(`No Sienge a unidade está como ${this.mapStock(u.commercialStock)}, mas tem o contrato ${contrato} ativo. Atualize o estoque comercial da unidade no Sienge.`)}"`
+        : "";
       return `<tr${comExtrato ? ` class="est-row-extrato" title="Clique para ver o extrato do cliente" onclick="EstoqueComercialApp.abrirExtrato(${i}, this)"` : ""}>
-        <td><span class="est-status-chip">${this.esc(status)}</span></td>
-        <td class="est-emp"><b>${this.esc(u.enterpriseId)}</b><span title="${this.esc(empName)}">${this.esc(empName)}</span></td>
+        <td><span class="est-status-chip${diverge ? " is-diverge" : ""}"${tituloStatus}>${this.esc(status)}${avisoSienge}</span></td>
+        <td class="est-emp" title="${this.esc(u.enterpriseId + " - " + empName)}"><b>${this.esc(u.enterpriseId)}</b> <span>${this.esc(empName)}</span></td>
         <td class="est-unit">${this.esc(u.name)}</td>
-        <td>${this.esc(this.mapCode(this.LEGAL_MAP, u.legalStock))}</td>
         <td class="est-num">${this.esc(area)}</td>
-        <td>${this.esc(contrato)}</td>
+        <td class="est-c">${this.esc(contrato)}</td>
         <td class="est-num">${valorContrato == null ? "—" : this.esc(this.money(valorContrato))}</td>
         <td class="est-num">${this.displayReceived(u) || "—"}</td>
         <td><span class="est-fin-chip ${finClass}">${this.esc(fin)}</span></td>
         <td class="est-num">${this.esc(saldo)}</td>
         <td class="est-date">${fin === "Quitado" ? this.esc(this.formatQuitacao(u)) : "—"}</td>
+        <td class="est-acao">${comExtrato ? `<button type="button" class="est-btn-extrato" title="Gerar extrato do cliente" aria-label="Gerar extrato do cliente" onclick="event.stopPropagation(); EstoqueComercialApp.abrirExtrato(${i}, this.closest('tr'))"><i data-lucide="file-text"></i></button>` : ""}</td>
       </tr>`;
     }).join("");
     const head = document.querySelector("#tab-estoque-comercial thead");
     if (window.lucide && head) lucide.createIcons({ root: head });
+    if (window.lucide) lucide.createIcons({ root: tbody });
     this.verificarQuitacoes(slice);
   },
 
@@ -4416,6 +4450,7 @@ const EstoqueComercialApp = {
     return {
       ccId: c.ccId,
       nome: this.empName(c.ccId),
+      rateioCcs: this.ccsDoRateio(c.ccId).map((cc) => cc.id),
       sienge: c.sienge,
       integra: c.integra,
       semUnidade: { n: c.semUnidade.length, valor: c.semUnidade.reduce((t, b) => t + (Number(b.aberto) || 0), 0) },
@@ -4441,9 +4476,9 @@ const EstoqueComercialApp = {
     if (!ids.length) return this.loadConferenciaGeral();
     const previa = this.loadConferenciaGeral();
     const retomar = !!(opts && opts.retomar && previa);
-    const feitos = new Set(retomar ? (previa.ccs || []).map((c) => String(c.ccId)) : []);
+    const feitos = new Set(retomar ? (previa.ccs || []).filter((c) => this.conferidoCompleto(c)).map((c) => String(c.ccId)) : []);
     const geral = retomar
-      ? { at: new Date().toISOString(), ccs: (previa.ccs || []).slice(), falhas: (previa.falhas || []).filter((id) => !feitos.has(String(id))), interrompido: false, rodando: true }
+      ? { at: new Date().toISOString(), ccs: (previa.ccs || []).filter((c) => feitos.has(String(c.ccId))), falhas: (previa.falhas || []).filter((id) => !feitos.has(String(id))), interrompido: false, rodando: true }
       : { at: new Date().toISOString(), ccs: [], falhas: [], interrompido: false, rodando: true };
     const fila = ids.filter((id) => !feitos.has(String(id)));
     const gravar = () => {
