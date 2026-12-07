@@ -395,6 +395,48 @@
         return `<div class="com-vel-bar com-dis-bar"><span title="${this.esc(nome)}">${this.esc(nome)}</span><i><b style="width:${p.toFixed(1)}%;background:${c || cor}"></b></i><em>${this.fmtInt(n)} · ${this.fPc(total ? p : null)}</em></div>`;
       }).join('') || '<p>Nenhum distrato no período.</p>';
     },
+    /** Nº de parcelas vencidas no cancelamento (regra do BI, relatório 4929 "Parcelas canceladas"): parcelas baixadas pelo
+     *  distrato com vencimento até a data da baixa. Lê o título do contrato no Sienge; guarda neste navegador (o distrato não muda). */
+    FAIXAS_VENC: ['0', '1', '2 a 3', '4 a 6', '7 a 10', '10+'],
+    faixaVenc(n) { return n == null ? null : n <= 0 ? '0' : n === 1 ? '1' : n <= 3 ? '2 a 3' : n <= 6 ? '4 a 6' : n <= 10 ? '7 a 10' : '10+'; },
+    vencidasDe(c) {
+      if (c._mega) return { n: null, faixa: '10+' }; // BI: distratos do MEGA entram na faixa 10+
+      const v = (this.state.vencidas || {})[String(c.id)];
+      return v == null ? null : { n: v, faixa: this.faixaVenc(v) };
+    },
+    async carregarVencidas(lista) {
+      const st = this.state;
+      if (!st.vencidas) { try { st.vencidas = JSON.parse(localStorage.getItem('com_venc_v1') || '{}'); } catch (e) { st.vencidas = {}; } }
+      if (st.vencLendo) return;
+      const fila = lista.filter((c) => !c._mega && c.id != null && st.vencidas[String(c.id)] == null).map((c) => c.id);
+      if (!fila.length) return;
+      st.vencLendo = true; st.vencFalta = fila.length;
+      const um = async (id) => {
+        const sc = await window.siengeFetchWithRetry('/sales-contracts/' + id);
+        const rb = sc && sc.receivableBillId;
+        if (!rb) return -1;
+        const ex = await window.siengeFetchWithRetry(`/bulk-data/v1/customer-extract-history?startDueDate=1996-01-01&endDueDate=2099-12-31&billReceivableId=${rb}&documentsId=CT&includeRemadeInstallments=false&includeCanceledInstallments=true&includeRevokedInstallments=true&includeRenegotiatedDischarge=false`);
+        let n = 0;
+        ((ex && ex.data) || []).forEach((b) => (b.installments || []).forEach((i) => {
+          const due = String(i.dueDate || '').slice(0, 10);
+          const baixa = (i.receipts || []).filter((r) => r && /distrato/i.test(String(r.type || '')) && r.date).map((r) => String(r.date).slice(0, 10)).sort()[0];
+          if (baixa && due && due <= baixa) n++;
+        }));
+        return n;
+      };
+      const trab = async () => {
+        while (fila.length) {
+          const id = fila.shift();
+          try { st.vencidas[String(id)] = await um(id); } catch (e) { /* tenta de novo na próxima abertura */ }
+          st.vencFalta = fila.length;
+          if (fila.length % 15 === 0) { try { localStorage.setItem('com_venc_v1', JSON.stringify(st.vencidas)); } catch (e) { /* sem espaço */ } if (st.aba === 'distratos') this.renderExtra(); }
+        }
+      };
+      await Promise.all([trab(), trab(), trab()]);
+      try { localStorage.setItem('com_venc_v1', JSON.stringify(st.vencidas)); } catch (e) { /* sem espaço */ }
+      st.vencLendo = false; st.vencFalta = 0;
+      if (st.aba === 'distratos') this.renderExtra();
+    },
     htmlDistratos() {
       if (!this.state.motivos) { this.carregarMotivos(); return '<div class="com-vel-card com-vel-load"><p>Lendo o cadastro de motivos…</p></div>'; }
       const A = this.aggDistratos(), { j, B } = A;
@@ -415,13 +457,16 @@
       const ini = A.INI.filter((k) => A.inis[k]).map((k) => [k, A.inis[k], CORI[k]]);
       const tempo = ['1 a 6 meses', '7 a 12 meses', '13 a 24 meses', '25 a 36 meses', '37 a 50 meses', 'mais de 50 meses'].map((n, i) => [n, A.tempo[i], '#105436']);
       const pago = ['0%', 'até 5%', 'até 15%', 'até 30%', 'até 50%', 'mais de 50%'].map((n, i) => [n, A.pago[i], '#0e7490']);
+      if (!this.state.vencidas || A.lista.some((l) => !l.c._mega && this.state.vencidas[String(l.c.id)] == null)) setTimeout(() => this.carregarVencidas(A.lista.map((l) => l.c)), 0);
+      const vf = {}; let vSem = 0; A.lista.forEach((l) => { const v = this.vencidasDe(l.c); if (!v) { vSem++; return; } vf[v.faixa] = (vf[v.faixa] || 0) + 1; });
+      const venc = this.FAIXAS_VENC.map((k) => [k === '0' ? 'nenhuma' : k === '1' ? '1 parcela' : k + ' parcelas', vf[k] || 0, '#dc2626']);
       const top = A.prod.filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 15);
       const linhasP = top.map((x) => `<tr><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}</td><td>${fN(x.n)}</td><td>${fN(x.vendas)}</td><td>${this.fPc(x.vendas ? (x.n / x.vendas) * 100 : null)}</td><td>${this.fMi(x.vgv)}</td><td>${x.restit ? this.fRs(x.restit) : '—'}</td><td>${this.fPc(x.n ? (x.cliente / x.n) * 100 : null)}</td></tr>`).join('');
       const lista = A.lista.sort((a, b) => String(b.c.cancellationDate).localeCompare(String(a.c.cancellationDate))).slice(0, 400);
       const fD = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
       const linhasL = lista.map(({ c, x, prod, id, unidade }) => `<tr><td>${fD(c.cancellationDate)}</td><td class="com-vnd-prod">${this.prodLabelHtml(id, prod)}</td><td>${this.esc(unidade)}</td><td>${this.esc(c.number || '')}</td>
         <td class="com-vnd-prod" title="${this.esc(x.mot.texto)}">${this.esc(x.mot.descricao)}</td><td>${this.esc(x.mot.classificacao)}</td><td>${this.esc(x.mot.iniciativa)}</td><td>${this.esc(x.tipo)}</td>
-        <td>${x.dias != null ? this.fmtInt(Math.round(x.dias / 30.4)) + ' m' : '—'}</td><td>${this.fPc(x.pp * 100)}</td><td>${x.restit ? this.fRs(x.restit) : '—'}</td></tr>`).join('');
+        <td>${x.dias != null ? this.fmtInt(Math.round(x.dias / 30.4)) + ' m' : '—'}</td><td>${this.fPc(x.pp * 100)}</td><td>${(() => { const v = this.vencidasDe(c); return !v ? '…' : v.n == null ? '10+' : v.n < 0 ? '—' : this.fmtInt(v.n); })()}</td><td>${x.restit ? this.fRs(x.restit) : '—'}</td></tr>`).join('');
       return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
         <div class="com-dash-charts"><div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>Distratos por iniciativa</h3><span class="com-dash-card-sub">nº de contratos por mês</span></div>
           <div class="com-dash-chartbox"><canvas id="com-dis-ini"></canvas></div></div></div>
@@ -429,14 +474,15 @@
           <div class="com-vel-card"><h3>Motivos</h3><p>${this.esc(j.rotP)} · ${j.year}. Cor pela classificação. <button type="button" class="com-link" onclick="ComercialApp.abrirMotivos()">Cadastro de motivos</button></p><div class="com-vel-planos">${this.barrasHtml(mot, tot)}</div></div>
           <div class="com-vel-card"><h3>Classificação e iniciativa</h3><p>Classificação do motivo</p><div class="com-vel-planos">${this.barrasHtml(cls, tot)}</div><p style="margin-top:14px">Iniciativa do cancelamento</p><div class="com-vel-planos">${this.barrasHtml(ini, tot)}</div></div>
           <div class="com-vel-card"><h3>Tempo de contrato e % pago</h3><p>Do contrato ao cancelamento</p><div class="com-vel-planos">${this.barrasHtml(tempo, tot)}</div><p style="margin-top:14px">% pago do contrato (aprox.: pago ÷ total com juros)</p><div class="com-vel-planos">${this.barrasHtml(pago, tot)}</div></div>
+          <div class="com-vel-card"><h3>Parcelas vencidas no cancelamento</h3><p>Parcelas baixadas pelo distrato com vencimento até a data da baixa (regra do BI, relatório 4929). MEGA entra em 10+, como no BI.${this.state.vencLendo || vSem ? ` <b>Lendo no Sienge… faltam ${this.fmtInt(this.state.vencFalta || vSem)} contratos.</b>` : ''}</p><div class="com-vel-planos">${this.barrasHtml(venc, tot - vSem)}</div></div>
         </div>
         ${this.htmlPotenciais()}
         <div class="com-vel-card" style="margin-top:12px"><h3>Distratos por produto</h3><p>${this.esc(j.rotP)} · ${j.year}. Taxa = distratos ÷ vendas do produto no período.</p>
           <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Distratos</th><th>Vendas</th><th>Taxa</th><th>VGV distratado</th><th>Restituição</th><th>% iniciativa do cliente</th></tr></thead>
           <tbody>${linhasP || '<tr><td colspan="7">Nenhum distrato no período.</td></tr>'}</tbody></table></div></div>
         <div class="com-vel-card" style="margin-top:12px"><h3>Contratos distratados</h3><p>${this.esc(j.rotP)} · ${j.year}${A.lista.length > 400 ? ' (os 400 mais recentes)' : ''}. Passe o mouse no motivo para ver o texto do Sienge.</p>
-          <div class="com-vel-scroll com-dis-lista"><table class="cc-table com-vnd-table"><thead><tr><th>Cancelamento</th><th class="l">Produto</th><th>Unidade</th><th>Contrato</th><th class="l">Motivo</th><th>Classificação</th><th>Iniciativa</th><th>Tipo</th><th>Tempo</th><th>% pago</th><th>Restituição</th></tr></thead>
-          <tbody>${linhasL || '<tr><td colspan="11">Nenhum distrato no período.</td></tr>'}</tbody></table></div></div>`;
+          <div class="com-vel-scroll com-dis-lista"><table class="cc-table com-vnd-table"><thead><tr><th>Cancelamento</th><th class="l">Produto</th><th>Unidade</th><th>Contrato</th><th class="l">Motivo</th><th>Classificação</th><th>Iniciativa</th><th>Tipo</th><th>Tempo</th><th>% pago</th><th>Parcelas vencidas</th><th>Restituição</th></tr></thead>
+          <tbody>${linhasL || '<tr><td colspan="12">Nenhum distrato no período.</td></tr>'}</tbody></table></div></div>`;
     },
     graficosDistratos() {
       if (!this.state.motivos) return;

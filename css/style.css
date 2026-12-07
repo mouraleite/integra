@@ -13636,7 +13636,7 @@ div.cem-previa { white-space: normal; }
 .com-vnd-pos { color: #94a3b8; font-weight: 700; width: 34px; }
 .com-vnd-table td.com-vnd-prod, .com-vnd-table td.com-vnd-prod * { white-space: nowrap; overflow: visible; text-overflow: clip; max-width: none; }
 @media (max-width: 1280px) { .com-dash-kpis--5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .com-vnd-grid { grid-template-columns: 1fr; } }
-.com-dis-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; align-items: stretch; }
+.com-dis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; align-items: stretch; }
 .com-dis-bar { grid-template-columns: 130px 1fr 96px; }
 .com-dis-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .com-dis-lista { max-height: 520px; }
