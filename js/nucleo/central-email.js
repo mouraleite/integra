@@ -2251,6 +2251,12 @@ const CentralEmailApp = {
     return this.state.templates.find((t) => t.id === id) || null;
   },
 
+  /** "Editar" no pop-up de aprovação: fecha o pop-up (sem reabrir sozinho por cima) e abre o editor do template. */
+  editarDaAprovacao(id) {
+    try { sessionStorage.setItem("crm_cem_aprov_sessao", "1"); } catch (e) {}
+    this.editar(id);
+  },
+
   editar(id) {
     if (!this.podeEditar()) return;
     const atual = id ? this.achar(id) : null;
@@ -4002,6 +4008,7 @@ const CentralEmailApp = {
         </div>
         <div class="cem-aprova-botoes">
           <span id="cem-aprova-extrato-${i}"></span>
+          ${this.podeEditar() ? `<button type="button" class="btn btn-outline" title="Abrir o editor deste template para corrigir o texto antes de aprovar" onclick="CentralEmailApp.editarDaAprovacao('${this.esc(t.id)}')"><i data-lucide="pencil" style="width:14px;height:14px;"></i> Editar</button>` : ""}
           <button type="button" class="btn btn-primary" onclick="CentralEmailApp.aprovar('${this.esc(t.id)}')"><i data-lucide="check" style="width:14px;height:14px;"></i> Aprovar texto</button>
         </div>
       </div>
