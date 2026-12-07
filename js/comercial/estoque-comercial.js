@@ -1530,6 +1530,20 @@ const EstoqueComercialApp = {
     if (keep && seen.has(keep)) sel.value = keep;
   },
 
+  /** Barra do carregamento inicial: avança sozinha (até ~92%) e mostra o tempo; some quando a tabela aparece. */
+  animarCarregando() {
+    if (!this._loadT0) this._loadT0 = Date.now();
+    if (this._loadTimer) return;
+    this._loadTimer = setInterval(() => {
+      const bar = document.getElementById("est-load-bar");
+      if (!bar) { clearInterval(this._loadTimer); this._loadTimer = null; this._loadT0 = 0; return; }
+      const seg = (Date.now() - this._loadT0) / 1000;
+      bar.style.width = (4 + 88 * (1 - Math.exp(-seg / 12))).toFixed(1) + "%";
+      const t = document.getElementById("est-load-tempo");
+      if (t) t.textContent = "Tempo: " + Math.round(seg) + "s";
+    }, 500);
+  },
+
   setProgress(text, pct) {
     const el = document.getElementById("est-stock-progress");
     if (!el) return;
@@ -2231,6 +2245,17 @@ const EstoqueComercialApp = {
     const rows = filtro === "all" ? base : base.filter((u) => this.financialStatus(u) === filtro);
     if (!rows.length) {
       this.renderPager(0);
+      // Ainda sem nenhuma unidade carregada: carregando (círculo girando + barra verde), não "nenhuma unidade".
+      if (!(this.state.units || []).length) {
+        tbody.innerHTML = `<tr><td colspan="11" class="est-load-cell"><div class="ml-load">
+          <div class="loading-spinner" aria-hidden="true"></div>
+          <span class="loading-status-text">Carregando a posição de estoque…</span>
+          <div class="ml-load-track"><div class="loading-progress-bar" id="est-load-bar" style="width:4%"></div></div>
+          <span class="loading-time-text" id="est-load-tempo">Tempo: 0s</span>
+        </div></td></tr>`;
+        this.animarCarregando();
+        return;
+      }
       tbody.innerHTML = `<tr><td colspan="11" class="est-empty">Nenhuma unidade com esse filtro.</td></tr>`;
       return;
     }
