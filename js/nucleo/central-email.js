@@ -3629,7 +3629,43 @@ const CentralEmailApp = {
       + (dest.cc.length ? "Cópia: " + this.esc(dest.cc.join(", ")) + "<br>" : "");
     return `<span style="color:#64748b;">${cab}</span><br>` + (assunto ? `<strong>${this.esc(assunto)}</strong><br><br>` : "")
       + this.modelos().envolver(t.layout, this.htmlEmail(t.corpo, ctx, this.parcelasDe(c)), ctx, t.layoutTextos, t.layoutCores)
-      + (this.temExtrato(t) ? `<br><br><span style="color:#105436;font-weight:700;">📎 Extrato ${this.esc(ctx.titulo)}.pdf</span>` : "");
+      + this.anexosPrevia(t, c, ctx);
+  },
+
+  // Anexos que vão no envio (07/12/2026: a prévia do cliente mostrava só o extrato; faltavam a NEX e o boleto).
+  anexosPrevia(t, c, ctx) {
+    const sid = this.esc(ctx.titulo || (c && c.saleId) || "");
+    const inad = this.publicoDe(t).situacao === "inadimplentes";
+    let out = "";
+    if (this.temBoleto(t) && inad) {
+      out += `<br><span style="color:#1d4ed8;font-weight:700;">📎 Boleto ${sid}.pdf (${t.anexarBoletoValido ? "2ª via válida" : ""}${t.anexarBoletoValido && t.gerarBoleto ? " ou " : ""}${t.gerarBoleto ? "gerado no envio" : ""})</span>`;
+    }
+    if (this.temExtrato(t)) out += `<br><span style="color:#105436;font-weight:700;">📎 Extrato ${sid}.pdf</span>`;
+    if (t.wesend && t.anexarNex && inad) {
+      out += `<br><span style="color:#c2410c;font-weight:700;">📎 Notificação extrajudicial ${sid}.pdf (gerada e anexada no envio pela WeSend)</span>`
+        + (c ? ` <button type="button" class="btn btn-outline btn-sm" style="margin-left:6px;padding:2px 10px;font-size:12px;" onclick="CentralEmailApp.verNexPrevia('${this.esc(c.customerId)}','${this.esc(c.saleId)}', this)">Ver a NEX</button>` : "");
+    }
+    return out ? "<br>" + out : "";
+  },
+
+  /** Gera agora a NEX deste cliente (a mesma que vai anexa) e abre o PDF numa aba nova. Não grava nada. */
+  async verNexPrevia(customerId, saleId, btn) {
+    const c = (window.rawClientList || []).find((x) => String(x.customerId) === String(customerId) && String(x.saleId) === String(saleId))
+      || { customerId, saleId };
+    const txt = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Gerando…"; }
+    try {
+      const nex = await this.prepararNex(c);
+      if (!nex.b64) { alert(nex.erro || "A NEX não foi gerada."); return; }
+      const bin = atob(nex.b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      window.open(url, "_blank");
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = txt; }
+    }
   },
 
   async copiar() {
