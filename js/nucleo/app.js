@@ -62921,6 +62921,29 @@ window.gerarMapaZeropaidPDF = async function(opts) {
             if (b0) { b0.innerHTML = html0; b0.disabled = false; }
         }
     }
+    // 07/12/2026: o 0% pago vem da lista da tela Clientes 0% pago (window.zeroPaidList). Gerado pelo lembrete
+    // (pop-up) ou de outra tela, essa lista não existia e o relatório saía com "0% pago 0". Monta a lista por baixo.
+    if (!Array.isArray(window.zeroPaidList)) {
+        const b1 = document.getElementById("btn-gerar-mapa-zeropaid");
+        const html1 = b1 ? b1.innerHTML : "";
+        if (b1 && !soPreparar) {
+            b1.disabled = true;
+            b1.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> Buscando 0% pago…`;
+        }
+        try {
+            const t1 = Date.now();
+            while (window._isZeroPaidLoading && Date.now() - t1 < 180000) await new Promise((r) => setTimeout(r, 500));
+            if (!Array.isArray(window.zeroPaidList) && typeof _loadZeroPaidTab_Impl === "function") {
+                window._isZeroPaidLoading = true;
+                window._zeroPaidLoadingDesde = Date.now();
+                try { await _loadZeroPaidTab_Impl(); } finally { window._isZeroPaidLoading = false; }
+            }
+        } catch (e) {
+            console.warn("Relatório de início de contratos: a lista 0% pago não montou", e);
+        } finally {
+            if (b1 && !soPreparar) { b1.innerHTML = html1; b1.disabled = false; }
+        }
+    }
     const opFilter = window.activeZeroOperatorFilter
         || (typeof activeZeroOperatorFilter !== "undefined" ? activeZeroOperatorFilter : "TODOS");
     const normOp = (v) => (typeof window.normalizeOperatorName === "function")
