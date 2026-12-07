@@ -345,7 +345,9 @@
     const precoMedio = aSoma > 0 ? vSoma / aSoma : 0;
     const est = (o.unidades && o.unidades.estoque) || [];
     const areaDisp = est.reduce((s, u) => s + (Number(u.area) || 0), 0);
-    const vgvEstoque = areaDisp * precoMedio;
+    // 07/12/2026: o estoque entra na visão de parceria com a mesma divisão das vendas (antes ficava 100% no empreendedor e no parceiro)
+    const multRec = regras ? (temRegraReceita ? mA : mD) : 1;
+    const vgvEstoque100 = areaDisp * precoMedio, vgvEstoque = vgvEstoque100 * multRec;
     const nEst = est.length;
     // terreno informado na obra (Órion: cost_center.manual_land_cost) — 1ª parte: entra no realizado, no primeiro mês do caixa
     const tm = o.terrenoManual || null, tmValor = tm ? Number(tm.valor) || 0 : 0;
@@ -370,7 +372,8 @@
         if (media > 0) {
           const [ah, mh] = String(o.hoje || "").split("-").map(Number);
           const [ap, mp] = proxMes(ah, mh);
-          const rec = projetarEstoque(nEst, media, vgvEstoque / nEst, pesos, mp, ap);
+          const rec = projetarEstoque(nEst, media, vgvEstoque100 / nEst, pesos, mp, ap);
+          if (multRec !== 1) Object.keys(rec).forEach((k) => { rec[k] *= multRec; });
           Object.entries(rec).forEach(([k, v]) => { anualFc.get(k.slice(0, 4)).Entradas += v; cfFc.add(k, v); projRec[k] = (projRec[k] || 0) + v; });
           const trib = tributosPresumido(rec, o.aliquotas);
           Object.entries(trib).forEach(([k, v]) => { if (v <= 0) return; t.impostos += v; cfFc.add(k, -v); const l = anualFc.get(k.slice(0, 4)); l.Tributos += v; l.Saidas += v; projTrib[k] = (projTrib[k] || 0) + v; });
