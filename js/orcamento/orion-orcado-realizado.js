@@ -1576,9 +1576,9 @@
             `<div class="ofg-acao"><button type="button" class="btn btn-primary" ${this.carregando || !this.cabs.orcamento ? "disabled" : ""} onclick="${N}.calcular()">${this.carregando ? "Calculando..." : "Calcular"}</button></div>`] },
           { titulo: "📅 Período", campos: [meses] }
         ], "")}${this.htmlFiltros()}`;
-      const abas = [["consolidado", "Consolidado", "bar-chart-2"], ["despesas", "Despesas", "trending-down"], ["receitas", "Receitas", "trending-up"], ["vendas", "Vendas", "dollar-sign"]];
+      const abas = [["consolidado", "Consolidado", "bar-chart-2"], ["despesas", "Despesas", "trending-down"], ["receitas", "Receitas", "trending-up"], ["vendas", "Vendas", "dollar-sign"], ["comparativo", "Comparativo de versões", "git-compare"]];
       // 07/12/2026: Comparativo de versões e Visualização são ferramentas de quem monta o orçamento: ficam à direita, menores
-      const ferramentas = [["comparativo", "Comparativo de versões", "git-compare"], ["visualizacao", "Visualização", "eye"]];
+      const ferramentas = [["visualizacao", "Visualização", "eye"]]; // 07/12/2026: Comparativo de versões foi para junto das abas principais
       let corpo = "";
       try {
         corpo = { consolidado: () => this.htmlConsolidado(), despesas: () => this.htmlDR("despesas"), receitas: () => this.htmlDR("receitas"), vendas: () => this.htmlVendas(), comparativo: () => this.htmlComparativo(), visualizacao: () => this.htmlVisualizacao() }[this.aba]();
