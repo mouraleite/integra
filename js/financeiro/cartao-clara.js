@@ -753,10 +753,31 @@ const CartaoClaraApp = {
     if (c) c.app.init();
   },
 
-  modosHtml() {
+  /** Cartões do seletor do topo da tela (ao lado do título "Cartão de crédito"). */
+  cartoesSeletor() {
+    const itens = [{ id: "conciliacao", label: "Clara" }];
+    if (window.CartaoItauMlApp) itens.push({ id: "itau_ml", label: "Itaú Moura Leite · conta 99391" });
+    if (window.CartaoItauTerrasApp) itens.push({ id: "itau_terras", label: "Itaú Terras de Itu · conta 99248" });
+    if (this.AUDITORIA_ATIVA) itens.push({ id: "auditoria", label: "Auditoria (JSON da Clara)" });
+    return itens;
+  },
+
+  /** Põe o seletor de cartão no topo, só enquanto a tela Cartão de crédito está aberta. */
+  pintarSeletor() {
+    const slot = document.getElementById("topbar-tela-extra");
+    const tela = document.getElementById("tab-cartao-credito");
+    if (!slot || !tela || tela.style.display === "none" || !window.MlSelectUnico) return;
     const m = this.state.modo || "conciliacao";
-    const aba = (id, rot, ic) => `<button type="button" role="tab" class="ml-tab${m === id ? " is-active" : ""}" aria-selected="${m === id}" onclick="CartaoClaraApp.setModo('${id}')"><i data-lucide="${ic}"></i> ${rot}</button>`;
-    return `<div class="ml-tabs" role="tablist" style="margin:0 0 10px;">${aba("conciliacao", "Conciliar fatura Clara", "git-compare")}${window.CartaoItauMlApp ? aba("itau_ml", "Conciliar Itaú Moura Leite", "git-compare") : ""}${window.CartaoItauTerrasApp ? aba("itau_terras", "Conciliar Itaú Terras de Itu", "git-compare") : ""}${this.AUDITORIA_ATIVA ? aba("auditoria", "Auditoria (JSON da Clara)", "receipt") : ""}</div>`;
+    if (slot.dataset.tela === "cartao-credito" && slot.dataset.modo === m && document.getElementById("ccla-cartao-sel")) return;
+    slot.innerHTML = MlSelectUnico.html({ id: "ccla-cartao-sel", items: this.cartoesSeletor(), selectedId: m, semId: true, largura: "300px" });
+    slot.dataset.tela = "cartao-credito";
+    slot.dataset.modo = m;
+    slot.style.display = "flex";
+    MlSelectUnico.bind("ccla-cartao-sel", { onSelect: (v) => { if (v && v !== (this.state.modo || "conciliacao")) this.setModo(v); } });
+  },
+
+  modosHtml() {
+    return "";
   },
 
   render(soCorpo) {
@@ -764,6 +785,7 @@ const CartaoClaraApp = {
     if (!root) return;
     const s = this.state;
     const base = s.base;
+    this.pintarSeletor();
     const conc = this.conciliacaoAtual();
     if (conc) {
       if (!document.getElementById(conc.root)) {

@@ -4286,6 +4286,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   
   const subAlert = document.getElementById("ctx-subjudice-alert");
   if (subAlert) subAlert.innerHTML = "";
+  const telaExtra = document.getElementById("topbar-tela-extra");
+  if (telaExtra) { telaExtra.innerHTML = ""; telaExtra.style.display = "none"; telaExtra.dataset.tela = ""; }
 
   // Auto-collapse accordion menus when a leaf item is clicked
   document.querySelectorAll(".nav-group.active").forEach(group => {
