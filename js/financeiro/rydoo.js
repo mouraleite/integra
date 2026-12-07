@@ -2324,14 +2324,14 @@ const RydooApp = {
         campos: [
           ["Credor", g.creditor.id + " — " + (g.creditor.name || pessoa)],
           ["E-mail", emails.join(", ")],
-          ["Cópia", "financeiro@mouraleite.com.br"],
+          ["Remetente", "financeiro@mouraleite.com.br"],
           ["Documento", "REEM · " + docNum],
           ["Observação", obs],
           ["Lançamentos", String(reembolso.length)],
           ["Dados bancários", banco],
           ["Valor", this.money(total), true]
         ],
-        aviso: "O título é gerado no Sienge e o fechamento segue por e-mail para o credor, com cópia para o financeiro.",
+        aviso: "O título é gerado no Sienge e o fechamento segue por e-mail para o credor, enviado pela financeiro@mouraleite.com.br.",
         botao: "Gerar título e enviar e-mail"
       });
       if (!ok) return { ok: false, error: "cancelado" };
@@ -2429,6 +2429,11 @@ const RydooApp = {
         });
         mailOk = true;
         logs.push("E-mail enviado para " + emails.join(", ") + ".");
+        if (envio && envio.remetente) {
+          logs.push(envio.financeiroLiberada
+            ? "Enviado por " + envio.remetente + "."
+            : "Enviado pela caixa padrão do Integra (" + envio.remetente + "): a financeiro@mouraleite.com.br não está liberada para envio. " + (envio.motivoPadrao || ""));
+        }
         if (envio && envio.cc && envio.cc.length) logs.push("Cópia para " + envio.cc.join(", ") + ".");
       } catch (e) {
         mailMsg = (e && e.message) ? e.message : "Falha ao enviar o e-mail.";
