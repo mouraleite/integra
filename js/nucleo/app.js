@@ -63080,18 +63080,15 @@ window.exportarInicioContratosExcel = async function(titulos, ctx) {
         { h: "Legenda", w: 15 },
         { h: "Título", w: 10 },
         { h: "Contrato", w: 11 },
-        { h: "Emissão", w: 12 },
+        { h: "Emissão", w: 13 },
         { h: "Unidade", w: 16 },
         { h: "Corretor", w: 28 },
-        { h: "Parcelas da compra", w: 22 },
+        { h: "Total de parcelas", w: 11 },
         { h: "Parcela vencida", w: 22 },
-        { h: "Vencimento", w: 12 },
-        { h: "Valor", w: 15 },
+        { h: "Vencimento mais antigo", w: 13 },
+        { h: "Valor", w: 17 },
         { h: "Dias de atraso", w: 9 },
-        { h: "NEX", w: 18 },
-        { h: "Previsão de cancelamento", w: 14 },
-        { h: "Como cancela", w: 26 },
-        { h: "Observação", w: 28 }
+        { h: "Cancelamento", w: 30 }
     ];
     ws.columns = cols.map(c => ({ width: c.w }));
     const NC = cols.length;
@@ -63120,7 +63117,7 @@ window.exportarInicioContratosExcel = async function(titulos, ctx) {
         ws.getCell(r, 2).fill = fill(l[1]);
         ws.getCell(r, 2).font = { bold: true, size: 10 };
         ws.mergeCells(r, 3, r, NC);
-        ws.getCell(r, 3).value = "= " + l[2] + (i === 1 ? ".  ≈ = data estimada (sem NEX entregue)." : ".");
+        ws.getCell(r, 3).value = "= " + l[2] + ".";
         ws.getCell(r, 3).font = { size: 10, color: { argb: "FF475569" } };
     });
     const hr = ws.getRow(6);
@@ -63144,9 +63141,9 @@ window.exportarInicioContratosExcel = async function(titulos, ctx) {
             if (opts && opts.fill) cell.fill = fill(opts.fill);
             if (opts && opts.font) cell.font = opts.font;
         }
-        [5, 10, 14].forEach(i => { r.getCell(i).numFmt = fmtData; r.getCell(i).alignment = { horizontal: "center" }; });
+        [5, 10].forEach(i => { r.getCell(i).numFmt = fmtData; r.getCell(i).alignment = { horizontal: "center" }; });
         r.getCell(11).numFmt = fmtR;
-        [2, 3, 4, 12].forEach(i => { r.getCell(i).alignment = { horizontal: "center" }; });
+        [2, 3, 4, 8, 12].forEach(i => { r.getCell(i).alignment = { horizontal: "center" }; });
         return r;
     };
     const ordenaNome = (a, b) => String(a).localeCompare(String(b), "pt-BR");
@@ -63169,13 +63166,6 @@ window.exportarInicioContratosExcel = async function(titulos, ctx) {
                 const info = infos.get(t);
                 const pc = parcelasCompra(venda);
                 const emissao = toDate((venda && (venda.issueDate || venda.contractDate || venda.saleDate)) || c.saleDate);
-                let como = "";
-                if (t.subj) como = "Sub judice: não cancela";
-                else if (t.susp) como = "Suspensão (cláusula suspensiva)";
-                else como = "Distrato" + (t.estimado ? " (≈ estimado)" : "");
-                if (!t.subj && t.dias != null && t.dias <= 0) como += " · já pode";
-                const nexTxt = t.nex === "entregue" ? "Entregue " + (t.nexData ? t.nexData.slice(8, 10) + "/" + t.nexData.slice(5, 7) + "/" + t.nexData.slice(0, 4) : "")
-                    : (t.nex === "enviada" ? "Enviada " + (t.nexData ? t.nexData.slice(8, 10) + "/" + t.nexData.slice(5, 7) + "/" + t.nexData.slice(0, 4) : "") : (t.susp || t.subj ? "—" : "Ainda não enviada"));
                 const v2 = vazio();
                 v2[0] = "      " + String(c.customerName || c.name || ("Cliente " + (c.customerId || ""))).trim();
                 v2[1] = t.tipo === "w" ? "Entrada Webro" : "0% pago";
@@ -63184,19 +63174,15 @@ window.exportarInicioContratosExcel = async function(titulos, ctx) {
                 v2[4] = emissao;
                 v2[5] = c.unitName || "";
                 v2[6] = c.brokerName || "Sem corretor";
-                v2[7] = pc.total ? (pc.total + " parcela(s)" + (pc.texto ? ": " + pc.texto : "")) : (venda ? "—" : "contrato não lido");
+                v2[7] = pc.total ? pc.total : (venda ? "—" : "contrato não lido");
                 v2[8] = info.pv.length ? info.pv.length + " vencida(s)" : "";
                 v2[9] = info.pv.length ? info.pv[0].venc : null;
                 v2[10] = info.total;
                 v2[11] = Number(c.maxDaysDelay) || (info.pv.length ? info.pv[0].dias : null);
-                v2[12] = nexTxt;
-                v2[13] = t.subj ? null : toDate(t.cancela);
-                v2[14] = como;
-                v2[15] = t.tipo === "w" ? "Parcela Webro: sem juros e multa" : "";
+                // 07/12/2026: uma coluna só, "Cancelamento": via carta de cobrança (NEX) ou suspensão conforme contrato.
+                v2[12] = t.subj ? "Sub judice: não cancela" : (t.susp ? "Suspensão conforme contrato" : "Via carta de cobrança");
                 const r2 = linha(v2, 2, { font: { bold: true } });
                 r2.getCell(2).fill = fill(t.tipo === "w" ? COR_ENTRADA : COR_ZERO);
-                if (t.estimado) r2.getCell(14).note = "Data estimada (≈)";
-                if (!t.subj && t.dias != null && t.dias <= 0) r2.getCell(14).font = { bold: true, color: { argb: "FFB91C1C" } };
                 info.pv.forEach(p => {
                     const v3 = vazio();
                     v3[0] = "";
@@ -63205,7 +63191,6 @@ window.exportarInicioContratosExcel = async function(titulos, ctx) {
                     v3[9] = p.venc;
                     v3[10] = p.valor;
                     v3[11] = p.dias;
-                    v3[15] = p.webro ? "Webro: sem juros e multa" : "Com juros e multa";
                     const r3 = linha(v3, 3, { hidden: true, font: { size: 10, color: { argb: "FF334155" } } });
                     if (v3[1]) r3.getCell(2).fill = fill(p.webro ? COR_ENTRADA : COR_ZERO);
                 });
