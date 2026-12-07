@@ -1296,6 +1296,7 @@ const CartaoConciliacaoBase = {
       .ccon-venc{flex:0 0 170px;}
       .ccon-boleto{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.6fr) minmax(0,1fr);gap:10px;margin-top:10px;}
       .ccon-boleto .ccla-campo{height:40px;box-sizing:border-box;}
+      .ccon-boleto-texto{display:flex;align-items:center;background:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
       .ccon-boleto label.ccon-rot{display:block;font-size:.72rem;font-weight:700;color:#475569;text-transform:uppercase;margin:0 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
       @media (max-width:900px){.ccon-boleto{grid-template-columns:1fr;}}
       .ccon-codbar-info{margin:6px 0 0;font-size:.78rem;color:#64748b;}
@@ -1506,8 +1507,8 @@ const CartaoConciliacaoBase = {
         if ((t.tipo !== "cartao" && !t.reembolso) || t.pago || vistos.has(t.chave)) return;
         vistos.add(t.chave);
         const g = (cb.gravados || {})[t.chave];
-        const cnpj = (cb.beneficiario && cb.beneficiario.cnpj) || "";
-        if (lido.ok && g && g.linha === lido.linha && (g.cnpj || "") === cnpj && g.anexado) jaTem.push(t);
+        const credor = String((cb.beneficiario && cb.beneficiario.credorId) || "");
+        if (lido.ok && g && g.linha === lido.linha && String(g.credorId || "") === credor && g.anexado) jaTem.push(t);
         else alvos.push(t);
       });
     });
@@ -1612,11 +1613,15 @@ const CartaoConciliacaoBase = {
       erro = (e && e.message) || "Não consegui abrir o PDF.";
     }
     const atual = f.codigoBarras || { gravados: {} };
+    const benef = Object.assign({ nome: "", cnpj: "", credorId: "" },
+      r.beneficiario || (atual.beneficiario && atual.beneficiario.cnpj ? atual.beneficiario : {}));
+    // O Sienge grava o beneficiário do boleto pelo código do credor: procura pelo CNPJ lido no boleto.
+    if (benef.cnpj && !benef.credorId) Object.assign(benef, await this.credorDoBeneficiario(benef.cnpj));
     f.codigoBarras = Object.assign({}, atual, {
       arquivo: file.name,
       linha: r.lido ? r.lido.linha : "",
       vencimentoBoleto: r.vencimento || "",
-      beneficiario: r.beneficiario || (atual.beneficiario && atual.beneficiario.cnpj ? atual.beneficiario : { nome: "", cnpj: "" }),
+      beneficiario: benef,
       lidoEm: new Date().toISOString()
     });
     s.lendoBoleto = false;
@@ -1628,12 +1633,33 @@ const CartaoConciliacaoBase = {
     if (r.lido) this.gravar();
   },
 
+  /**
+   * Credor do Sienge com o CNPJ do beneficiário: { credorId, credorNome }. Sem achar, usa o último código
+   * gravado para esse CNPJ neste cartão (Configurações).
+   */
+  async credorDoBeneficiario(cnpj) {
+    const doc = String(cnpj || "").replace(/\D/g, "");
+    const salvo = ((CONFIG_CARTOES.dados.cartoes || {})[this.CARTAO] || {}).beneficiario || {};
+    const doSalvo = salvo.cnpj === doc && salvo.credorId ? { credorId: String(salvo.credorId), credorNome: salvo.credorNome || "" } : {};
+    if (!doc || typeof window.siengeFetchWithRetry !== "function") return doSalvo;
+    try {
+      const r = await window.siengeFetchWithRetry("/creditors?cnpj=" + doc + "&limit=5", 2);
+      const lista = (r && (r.results || r.data)) || (Array.isArray(r) ? r : []);
+      const c = lista.find((x) => String(x.cnpj || x.cnpjNumber || "").replace(/\D/g, "") === doc) || lista[0];
+      if (c && c.id != null) return { credorId: String(c.id), credorNome: String(c.name || c.tradeName || "").trim() };
+    } catch (e) {
+      console.warn("[Conciliação cartão] credor do beneficiário", e);
+    }
+    return doSalvo;
+  },
+
   setBeneficiario(campo, v) {
     const f = this.state.fatura;
     if (!f) return;
     const cb = f.codigoBarras || { gravados: {} };
-    const b = Object.assign({ nome: "", cnpj: "" }, cb.beneficiario || {});
-    b[campo] = campo === "cnpj" ? String(v || "").replace(/\D/g, "").slice(0, 14) : String(v || "").trim();
+    const b = Object.assign({ nome: "", cnpj: "", credorId: "" }, cb.beneficiario || {});
+    if (campo === "credorId") { b.credorId = String(v || "").replace(/\D/g, ""); b.credorNome = ""; }
+    else b[campo] = String(v || "").trim();
     f.codigoBarras = Object.assign({}, cb, { beneficiario: b });
     this.render();
     this.gravar();
@@ -1644,8 +1670,7 @@ const CartaoConciliacaoBase = {
     const lido = this.lerCodigoBarras(cb && cb.linha);
     if (!lido.ok) return "a linha digitável";
     const b = (cb && cb.beneficiario) || {};
-    if (!String(b.nome || "").trim()) return "o nome do beneficiário";
-    if (!this.cnpjValido(b.cnpj)) return "o CNPJ do beneficiário";
+    if (!/^\d+$/.test(String(b.credorId || ""))) return "o código do credor beneficiário no Sienge";
     if (!this.state.boletoArquivo) return cb && cb.arquivo ? "anexar o PDF do boleto de novo (a página foi recarregada)" : "anexar o PDF do boleto";
     return "";
   },
@@ -1694,7 +1719,7 @@ const CartaoConciliacaoBase = {
     else if (!s.sienge.titulos) partes.push("Busque no Sienge para ver em quais títulos gravar.");
     else if (this._ultimo) {
       const a = this.alvosCodigoBarras(this._ultimo);
-      if (a.alvos.length) partes.push(a.alvos.length + " título(s) de compras confirmadas vão receber o código, o beneficiário e o boleto anexado.");
+      if (a.alvos.length) partes.push(a.alvos.length + " título(s) de compras confirmadas vão receber o código de barras, o beneficiário e o boleto anexado.");
       if (a.jaTem.length) partes.push(a.jaTem.length + " já estão com este boleto.");
       if (a.naoConfirmadas) partes.push(a.naoConfirmadas + " compra(s) conciliada(s) ainda não confirmada(s) ficam de fora: confirme antes de gravar.");
       if (!a.alvos.length && !a.jaTem.length) partes.push("Nenhuma compra confirmada ainda.");
@@ -1703,11 +1728,12 @@ const CartaoConciliacaoBase = {
     return `<div class="ccon-boleto">
         <div class="ccon-boleto-campo ccon-boleto-linha"><label class="ccon-rot" for="${id}-linha">Linha digitável${cb.arquivo ? " · " + this.esc(cb.arquivo) : ""}</label>
           <input type="text" id="${id}-linha" class="ccla-campo" inputmode="numeric" autocomplete="off" placeholder="Cole a linha digitável do boleto" value="${this.esc(linhaFmt)}" onchange="${this.NOME}.setCodigoBarras(this.value)"></div>
-        <div class="ccon-boleto-campo ccon-boleto-nome"><label class="ccon-rot" for="${id}-nome">Beneficiário</label>
-          <input type="text" id="${id}-nome" class="ccla-campo" autocomplete="off" placeholder="Nome do beneficiário" value="${this.esc(b.nome || "")}" onchange="${this.NOME}.setBeneficiario('nome', this.value)"></div>
-        <div class="ccon-boleto-campo ccon-boleto-cnpj"><label class="ccon-rot" for="${id}-cnpj">CNPJ do beneficiário</label>
-          <input type="text" id="${id}-cnpj" class="ccla-campo" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00" value="${this.esc(this.cnpjFmt(b.cnpj))}" onchange="${this.NOME}.setBeneficiario('cnpj', this.value)"></div>
+        <div class="ccon-boleto-campo ccon-boleto-nome"><label class="ccon-rot">Beneficiário no boleto</label>
+          <div class="ccla-campo ccon-boleto-texto" title="${this.esc((b.nome || "") + (b.cnpj ? " · " + this.cnpjFmt(b.cnpj) : ""))}">${this.esc(b.nome || "—")}${b.cnpj ? " · " + this.esc(this.cnpjFmt(b.cnpj)) : ""}</div></div>
+        <div class="ccon-boleto-campo ccon-boleto-cnpj"><label class="ccon-rot" for="${id}-credor" title="Código do credor no Sienge que vai como beneficiário do boleto">Credor beneficiário (Sienge)</label>
+          <input type="text" id="${id}-credor" class="ccla-campo" inputmode="numeric" autocomplete="off" placeholder="Código do credor" value="${this.esc(b.credorId || "")}" title="${this.esc(b.credorNome || "")}" onchange="${this.NOME}.setBeneficiario('credorId', this.value)"></div>
       </div>
+      ${b.credorId && b.credorNome ? `<p class="ccon-codbar-info">Credor ${this.esc(b.credorId)} no Sienge: ${this.esc(b.credorNome)}.</p>` : ""}
       ${msg}
       <p class="ccon-codbar-info ${cls}">${this.esc(partes.join(" "))}</p>`;
   },
@@ -1743,7 +1769,7 @@ const CartaoConciliacaoBase = {
     const { alvos } = this.alvosCodigoBarras(this.conciliar());
     if (!alvos.length) return;
     if (!window.confirm("Gravar o boleto da fatura em " + alvos.length + " título(s) no Sienge?\n\nCódigo de barras: " + lido.linha
-      + "\nBeneficiário: " + benef.nome + " (" + this.cnpjFmt(benef.cnpj) + ")\nAnexo: " + s.boletoArquivo.name
+      + "\nBeneficiário: credor " + benef.credorId + (benef.credorNome || benef.nome ? " - " + (benef.credorNome || benef.nome) : "") + "\nAnexo: " + s.boletoArquivo.name
       + "\n\nA forma de pagamento dos títulos continua Cartão de crédito.")) return;
     if (typeof window.siengePatch !== "function") {
       s.codBarMsg = { erro: true, texto: "Não consegui falar com o Sienge nesta tela. Atualize a página e tente de novo." };
@@ -1760,17 +1786,26 @@ const CartaoConciliacaoBase = {
       const t = alvos[i];
       const ep = "/bills/" + encodeURIComponent(t.titulo) + "/installments/" + encodeURIComponent(t.parcela) + "/payment-information/boleto-bancario";
       const antes = gravados[t.chave] || {};
-      const mesmoBoleto = antes.linha === lido.linha && (antes.cnpj || "") === benef.cnpj;
+      const mesmoBoleto = antes.linha === lido.linha && String(antes.credorId || "") === String(benef.credorId);
       try {
-        if (!mesmoBoleto) await window.siengePatch(ep, {
-          // Título do cartão mantém a forma dele; o REEM passa a Cartão de crédito (19), como os demais.
-          paymentTypeId: t.tipo === "cartao" ? (Number(t.formaId) || 19) : 19,
-          boletoBancarioManualBarCodeNumber: lido.linha,
-          boletoBancarioBarCodeNumber: lido.codigo,
-          beneficiaryName: benef.nome,
-          beneficiaryCNPJNumber: benef.cnpj
-        });
-        gravados[t.chave] = { linha: lido.linha, cnpj: benef.cnpj, anexado: mesmoBoleto && antes.anexado, em: new Date().toISOString(), por: this.usuario() };
+        if (!mesmoBoleto) {
+          // Observação é obrigatória no Sienge: mantém a que a parcela já tem.
+          let notas = "";
+          try {
+            const atual = await window.siengeFetchWithRetry(ep, 2);
+            notas = String((atual && atual.notes) || "").trim();
+          } catch (e) { notas = ""; }
+          await window.siengePatch(ep, {
+            // Título do cartão mantém a forma dele; o REEM passa a Cartão de crédito (19), como os demais.
+            paymentTypeId: t.tipo === "cartao" ? (Number(t.formaId) || 19) : 19,
+            notes: (notas || "Fatura Clara venc. " + this.dataBr(f.vencimento)).slice(0, 500),
+            boletoBancarioManualBarCodeNumber: lido.linha,
+            boletoBancarioBarCodeNumber: lido.codigo,
+            boletoBancarioBeneficiaryId: Number(benef.credorId)
+          });
+        }
+        // O anexo vale para o boleto (linha), mesmo que o credor tenha mudado.
+        gravados[t.chave] = { linha: lido.linha, credorId: String(benef.credorId), anexado: antes.linha === lido.linha && !!antes.anexado, em: new Date().toISOString(), por: this.usuario() };
         if (!gravados[t.chave].anexado) {
           await this.anexarNoTitulo(t.titulo, s.boletoArquivo, "Boleto fatura Clara venc. " + this.dataBr(f.vencimento));
           gravados[t.chave].anexado = true;
@@ -1790,8 +1825,15 @@ const CartaoConciliacaoBase = {
     f.codigoBarras = Object.assign({}, f.codigoBarras, { linha: lido.linha, gravados });
     s.gravandoCodBar = false;
     await this.gravar();
+    if (ok && benef.cnpj) {
+      // Guarda o credor do beneficiário deste cartão para as próximas faturas.
+      CONFIG_CARTOES.dados.cartoes = CONFIG_CARTOES.dados.cartoes || {};
+      CONFIG_CARTOES.dados.cartoes[this.CARTAO] = Object.assign({}, CONFIG_CARTOES.dados.cartoes[this.CARTAO] || {},
+        { beneficiario: { cnpj: benef.cnpj, credorId: String(benef.credorId), credorNome: benef.credorNome || benef.nome || "" } });
+      this.gravarConfig();
+    }
     const feitos = alvos.filter((t) => !falhas.some((x) => x.t === t)).map((t) => t.titulo + "/" + t.parcela);
-    this.auditar("CARTAO_CODIGO_BARRAS", "código de barras " + lido.linha + " e beneficiário " + benef.nome + " (" + this.cnpjFmt(benef.cnpj) + "), com o boleto anexado, gravados em " + ok + " título(s)" + (ok ? ": " + feitos.join(", ") : "")
+    this.auditar("CARTAO_CODIGO_BARRAS", "código de barras " + lido.linha + " e beneficiário (credor " + benef.credorId + (benef.credorNome ? " - " + benef.credorNome : "") + "), com o boleto anexado, gravados em " + ok + " título(s)" + (ok ? ": " + feitos.join(", ") : "")
       + (falhas.length ? " · falharam: " + falhas.map((x) => x.t.titulo + "/" + x.t.parcela + " (" + x.msg + ")").join("; ") : ""));
     s.codBarMsg = falhas.length && !ok
       ? { erro: true, texto: "O Sienge recusou a gravação no título " + falhas[0].t.titulo + "/" + falhas[0].t.parcela + ": " + falhas[0].msg + ". Nenhum título foi alterado." }
