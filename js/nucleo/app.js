@@ -3819,7 +3819,7 @@ window.bootEngenhariaCaucao = function () {
     "marketing-config": "marketing", "prestacao-contas": "marketing",
     "participacoes": "participacoes", "mutuo": "mutuo", "contas-pagar": "contas-pagar",
     "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
-    "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "rao-obra",
+    "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "custo-obra",
     "relacionamento_obras": "previsao-obras", "consultar-titulo": "consultar-titulo",
     "antecipacoes": "antecipacoes"
   };
@@ -3894,6 +3894,8 @@ window.bootEngenhariaCaucao = function () {
 })();
 
 function switchTab(tabId, titleOverride, showLoader = false) {
+  // 07/12/2026: o RAO da obra entrou no Custo da obra (link ou favorito antigo cai lá).
+  if (tabId === "engenharia-rao") { tabId = "engenharia-custo-obra"; titleOverride = "Custo da obra"; }
   if (window._crmAcessoSoHome && tabId !== "construcao-home") {
     tabId = "construcao-home";
     titleOverride = "Home";
@@ -4159,7 +4161,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "compras-previsoes": "Follow-up de previsões",
     "compras-config": "Calendário de vencimento de títulos a pagar",
     "engenharia-caucao": "Gestão de caução",
-    "engenharia-custo-obra": "Custo obra",
+    "engenharia-custo-obra": "Custo da obra",
     "engenharia-acompanhamento": "Acompanhamento de obra",
     "engenharia-rao": "RAO da obra",
     "engenharia-config": "Configurações",
@@ -7455,7 +7457,9 @@ window.applyPermissions = function(profileName) {
           item.style.display = "none";
           return;
         }
-        if (window.permCoversMenuKey(perms, modKey)) {
+        // Custo da obra: quem tinha o antigo "RAO da obra" continua vendo a tela unificada.
+        if (window.permCoversMenuKey(perms, modKey)
+          || (modKey === "sub_eng_geral_custo_obra_acessar" && window.permCoversMenuKey(perms, "sub_eng_geral_rao_acessar"))) {
           item.style.display = '';
         } else {
           item.style.display = 'none';
