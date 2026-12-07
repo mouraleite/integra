@@ -146,4 +146,84 @@
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${anos.map((a) => `<th>${a}</th>`).join('')}</tr></thead><tbody>${blocos || `<tr><td colspan="${anos.length + 1}">Sem viabilidades ativas com lançamento.</td></tr>`}</tbody></table></div></div>`;
     }
   });
+  /* ---------- Caixa projetado do Integra (07/12/2026) ----------
+   * Por empresa e ano, antes de dividendos e aportes:
+   *  2027: DFC do Integra (orçamento/forecast vigente), linha 10 (GCO líquido do resultado);
+   *  2028 em diante (regra do modelo: "despesas de 2027 + correção anual, sem repasses, impostos e receitas"):
+   *    + carteira de recebíveis do Sienge (aba Carteira)
+   *    − impostos sobre a carteira (aba Impostos do modelo: lucro presumido trimestral, PIS 0,65%, COFINS 3%,
+   *      IRPJ 15% + adicional de 10% acima de R$ 60 mil no trimestre sobre 8% de presunção, CSLL 9% sobre 12%, e o
+   *      acréscimo da LC 224/2025 e LC 239/2026 (20% a mais na presunção) sobre a receita do ano acima de R$ 5 milhões)
+   *    + fluxo líquido das vendas novas (viabilidades do Integra, já com obra, despesas e impostos da viabilidade)
+   *    − despesas da empresa do DFC 2027 do Integra (grupo 05 sem comercial e marketing, que vêm das viabilidades),
+   *      corrigidas pela taxa "Correcao anual das despesas" da aba Parametros do modelo (5% se não houver). */
+  const IMP = { pis: 0.0065, cofins: 0.03, irpj: 0.15, adic: 0.10, lim: 60000, csll: 0.09, pIr: 0.08, pCs: 0.12, limAno: 5000000 };
+  const acrIr = (fimTri) => (fimTri >= '2027-01' ? 0.2 : fimTri >= '2026-01' ? 0.1 : 0);
+  const acrCs = (fimTri) => (fimTri >= '2027-03' ? 0.2 : fimTri >= '2026-04' ? 0.1 : 0);
+  Object.assign(A, {
+    /** Impostos por ano (competência) sobre a receita mensal { 'AAAA-MM': reais }. */
+    impostosCarteira(mensal) {
+      const anos = {}, tri = {};
+      Object.keys(mensal).sort().forEach((k) => { const a = k.slice(0, 4), q = a + '-' + Math.ceil(Number(k.slice(5, 7)) / 3); tri[q] = (tri[q] || 0) + mensal[k]; });
+      const acum = {};
+      Object.keys(tri).sort().forEach((q) => {
+        const a = q.slice(0, 4), R = tri[q], fim = a + '-' + String(Number(q.slice(5)) * 3).padStart(2, '0');
+        const antes = acum[a] || 0, depois = antes + R; acum[a] = depois;
+        const exc = Math.max(0, depois - IMP.limAno) - Math.max(0, antes - IMP.limAno);
+        const bIr = R * IMP.pIr + exc * IMP.pIr * acrIr(fim), bCs = R * IMP.pCs + exc * IMP.pCs * acrCs(fim);
+        const v = R * (IMP.pis + IMP.cofins) + bIr * IMP.irpj + Math.max(0, bIr - IMP.lim) * IMP.adic + bCs * IMP.csll;
+        anos[a] = (anos[a] || 0) + v;
+      });
+      return anos;
+    },
+    htmlCaixa(v, d) {
+      const faltaCart = !this.cart || this.cart.lendo || !this.cart.tx;
+      const int27 = (this.integra || {})[2027];
+      if (!int27) setTimeout(() => this.carregarIntegra(2027), 0);
+      if (!this.viab) setTimeout(() => this.carregarViab(), 0);
+      if (faltaCart && !(this.cart && this.cart.lendo)) setTimeout(() => this.carregarCarteira(v), 0);
+      if (faltaCart || !int27 || !int27.pronto || !this.viab || !this.viab.pronto) return `<div class="mf-card"><p><b>Montando o caixa projetado: ${[faltaCart ? (this.cart && this.cart.passo) || 'carteira no Sienge' : '', !int27 || !int27.pronto ? 'DFC 2027 do Integra' : '', !this.viab || !this.viab.pronto ? 'viabilidades' : ''].filter(Boolean).join(' · ')}…</b> Leva 1 a 3 minutos na primeira vez.</p></div>`;
+      const anos = []; for (let a = 2027; a <= 2045; a++) anos.push(String(a));
+      const ents = (v.entidades || []).filter((e) => this.dados[e.chave] && (!d || e.chave === d.chave));
+      const viabPorEnt = {};
+      (this.viab.linhas || []).forEach((l) => { if (!l.ativo) return; const e = (v.entidades || []).find((x) => String(x.arquivo || '').toUpperCase() === 'M_' + String(l.modelo).toUpperCase() + '.XLSX'); const y = e && this.viabAnos(l); if (!y) return; const o = viabPorEnt[e.chave] || (viabPorEnt[e.chave] = {}); Object.entries(y).forEach(([a, x]) => { o[a] = (o[a] || 0) + x.fl; }); });
+      const linhaMod = (dd, re) => { const q = dd.anual && dd.anual.dfc; const l = q && q.linhas.find((x) => re.test(x.n)); return (a) => { const i = q ? q.anos.indexOf(Number(a)) : -1; return l && i >= 0 ? l.v[i] || 0 : null; }; };
+      const blocos = ents.map((e) => {
+        const dd = this.dados[e.chave], emp = this.empresaSienge(v, dd);
+        const corr = Number((dd.params || {})['Correcao anual das despesas (2028 em diante)']); const tx = Number.isFinite(corr) && corr > 0 && corr < 1 ? corr : 0.05;
+        const o27 = emp && int27.porEmp ? int27.porEmp[emp] : null;
+        const g27 = o27 ? this.somaIntegra(o27, '10') / 100 : 0;
+        const desp27 = o27 ? (this.somaIntegra(o27, '05') - this.somaIntegra(o27, '05.01') - this.somaIntegra(o27, '05.02')) / 100 : 0;
+        const E = emp ? this.cart.emp[emp] : null;
+        const cartA = {}, cartM = {};
+        if (E && E.p) Object.entries(E.p.mensal).forEach(([k, x]) => { const val = x.face + x.cor; cartM[k] = val; cartA[k.slice(0, 4)] = (cartA[k.slice(0, 4)] || 0) + val; });
+        const impA = this.impostosCarteira(cartM);
+        const vn = viabPorEnt[e.chave] || {};
+        const m10 = linhaMod(dd, /^10 GCO/), mSaldo = linhaMod(dd, /^Saldo final de caixa/);
+        const s26 = mSaldo('2026');
+        const L = { cart: {}, imp: {}, vn: {}, desp: {}, g: {}, mod: {}, dif: {}, sI: {}, sM: {} };
+        let sI = s26 || 0, sM = s26 || 0;
+        anos.forEach((a) => {
+          const n = Number(a);
+          if (n === 2027) { L.g[a] = g27; }
+          else {
+            L.cart[a] = cartA[a] || 0; L.imp[a] = -(impA[a] || 0); L.vn[a] = vn[a] || 0; L.desp[a] = desp27 * Math.pow(1 + tx, n - 2027);
+            L.g[a] = L.cart[a] + L.imp[a] + L.vn[a] + L.desp[a];
+          }
+          const mm = m10(a); L.mod[a] = mm; L.dif[a] = mm == null ? null : L.g[a] - mm;
+          sI += L.g[a]; sM += mm || 0; L.sI[a] = sI; L.sM[a] = mm == null ? null : sM;
+        });
+        const tr = (t, o, cls, forte) => `<tr class="${forte ? 'mf-forte' : ''}"><td class="l" style="padding-left:16px">${t}</td>${anos.map((a) => { const x = o[a]; return `<td class="${cls ? cls(x, a) : x < 0 ? 'mf-neg' : ''}">${x == null ? '—' : this.fv(x)}</td>`; }).join('')}</tr>`;
+        const difCls = (x, a) => (x != null && L.mod[a] != null && Math.abs(x) > 10000 && Math.abs(x) > Math.abs(L.mod[a]) * 0.05 ? 'mf-dif' : '');
+        return `<tr class="mf-forte"><td class="l" colspan="${anos.length + 1}">${this.esc(dd.nome)}${emp ? ' <small>(Sienge ' + this.esc(emp) + ')</small>' : ' <small class="mf-neg">sem empresa do Sienge</small>'} · despesas corrigidas a ${(tx * 100).toLocaleString('pt-BR')}% a.a.</td></tr>`
+          + tr('Carteira de recebíveis (Sienge)', L.cart) + tr('Impostos sobre a carteira (lucro presumido)', L.imp) + tr('Vendas novas (viabilidades, líquido)', L.vn)
+          + tr('Despesas da empresa (DFC 2027 do Integra, corrigidas)', L.desp) + tr('Integra: geração de caixa antes de dividendos', L.g, null, true)
+          + tr('Modelo: 10 GCO líquido do resultado', L.mod) + tr('Diferença', L.dif, difCls)
+          + tr(`Integra: saldo acumulado (parte do saldo do modelo em dez/26: ${s26 == null ? '—' : this.fv(s26)})`, L.sI) + tr('Modelo: saldo acumulado sem dividendos e aportes', L.sM);
+      }).join('');
+      return `<div class="mf-card"><h3>Caixa projetado pelo Integra × modelo</h3>
+        <p>Antes de dividendos e aportes, 100% de cada empresa. <b>2027</b>: DFC do Integra (orçamento e forecast vigente), linha 10. <b>2028 em diante</b>, na regra do modelo: carteira de recebíveis do Sienge; impostos sobre ela pelas regras da aba Impostos do modelo (lucro presumido trimestral, PIS 0,65%, COFINS 3%, IRPJ e CSLL com o acréscimo das LC 224/2025 e 239/2026 sobre a receita do ano acima de R$ 5 milhões); fluxo líquido das vendas novas (viabilidades do Integra, com os impostos e custos da própria viabilidade); e as despesas da empresa do DFC 2027 do Integra (grupo 05, sem comercial e marketing, que vêm das viabilidades), corrigidas pela taxa da aba Parametros do modelo. <b>Ainda não entram</b>: repasse ao parceiro da parte dele na carteira, dividendos e aportes, receitas de serviços e rendimentos do caixa. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}; em amarelo, diferença acima de 5% e de R$ 10 mil.</p>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${anos.map((a) => `<th>${a}</th>`).join('')}</tr></thead><tbody>${blocos}</tbody></table></div></div>`;
+    }
+  });
 })();
