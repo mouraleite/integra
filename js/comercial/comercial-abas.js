@@ -700,7 +700,7 @@
       };
       try {
         const m = {};
-        const add = (j) => (j.dados || []).forEach((u) => { m[String(u.idempreendimento_int || '') + '|' + String(u.nome || '').trim().toUpperCase()] = [Number(u.valor) || 0, u.situacao_bloqueada_motivo || '']; });
+        const add = (j) => (j.dados || []).forEach((u) => { if (!(Number(u.valor) > 0) && !u.situacao_bloqueada_motivo) return; m[String(u.idempreendimento_int || '') + '|' + String(u.nome || '').trim().toUpperCase()] = [Number(u.valor) || 0, u.situacao_bloqueada_motivo || '']; });
         const p1 = await pag(1); add(p1);
         const totP = Number(p1.total_de_paginas) || 1; let feitas = 1;
         const prog = () => { st.cvUnProg = feitas + ' de ' + totP; const el = document.getElementById('com-vgv-real'); if (el) el.textContent = 'lendo o CV (' + st.cvUnProg + ')'; };
