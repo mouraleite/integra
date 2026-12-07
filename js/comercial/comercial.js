@@ -1251,6 +1251,7 @@ const ComercialApp = {
       porUnidade(raw && (raw.units || (raw.data && raw.data.units)));
     } catch (e) {}
     const vendas = new Set();
+    const resumo = {};
     // Estoque no Supabase (uma linha por unidade; lerEstoqueDocs devolve agrupado por empreendimento como os docs cc_*).
     const D = window.DadosEngenharia;
     if (D) {
@@ -1261,6 +1262,10 @@ const ComercialApp = {
           if (d.id === '_meta' || !data.enterpriseId || !Array.isArray(data.units) || !data.units.length) return;
           const id = String(data.enterpriseId);
           ids.add(id);
+          // 07/12/2026: quantas unidades e vendidas cada obra tem (o filtro mostra só as obras com unidades e vendas)
+          const rs = resumo[id] || (resumo[id] = { u: 0, v: 0, nome: String(data.enterpriseName || '') });
+          rs.u += data.units.length;
+          rs.v += data.units.filter((u) => String((u && u.commercialStock) || '').toUpperCase() === 'V' || !!(u && (u.contractId || u.contractNumber || u.quitado))).length;
           const teveVenda = data.units.some((u) => {
             const stock = String((u && u.commercialStock) || '').toUpperCase();
             return stock === 'V' || stock === 'O' || !!(u && (u.contractId || u.contractNumber || u.quitado));
@@ -1270,6 +1275,7 @@ const ComercialApp = {
       } catch (e) {}
     }
     this._velUnidadeLoading = false;
+    if (Object.keys(resumo).length) this.state.velResumoUn = resumo;
     if (!this.state.velUnidadeIds || !this.state.velUnidadeIds.size) this.state.velUnidadeIds = ids;
     else ids.forEach((id) => this.state.velUnidadeIds.add(id));
     if (vendas.size) {
@@ -1309,6 +1315,20 @@ const ComercialApp = {
   },
 
   empreendimentosVel() {
+    // 07/12/2026: só as obras que têm unidades e vendas (o centro de custo do parceiro não tem unidades e sai da lista)
+    const rs = this.state.velResumoUn;
+    if (rs) {
+      const comContrato = new Set();
+      (this.state.rawMonths || []).forEach((r) => (r.vendas || []).forEach((c) => comContrato.add(String(this.resolveEnterprise(c).enterpriseId))));
+      const ccs = (window.AppState && AppState.cachedCostCenters) || [];
+      return Object.keys(rs).filter((id) => rs[id].u >= 5 && (rs[id].v > 0 || comContrato.has(id)))
+        .sort((a, b) => Number(b) - Number(a))
+        .map((id) => {
+          const cc = ccs.find((c) => String(c.id) === id);
+          const nome = String((cc && cc.name) || rs[id].nome || '').trim().toUpperCase();
+          return { id, label: id + ' - ' + nome };
+        });
+    }
     const unidades = this.state.velUnidadeIds;
     const vendas = this.state.velVendaIds;
     const comUnidade = unidades ? this.empreendimentosBase().filter((c) => unidades.has(String(c.id))) : [];
