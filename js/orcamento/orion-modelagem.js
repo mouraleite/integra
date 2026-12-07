@@ -77,7 +77,7 @@
         if (cad) { this.passo = 'Lendo T_Cadastro…'; this.render(); carga.cadastro = this.lerCadastro(await this.abrir(cad, ['CADASTRO'])); }
         for (let i = 0; i < ms.length; i++) {
           this.passo = `Lendo ${ms[i].name} (${i + 1} de ${ms.length})…`; this.render();
-          const wb = await this.abrir(ms[i], ['Parametros', 'Resumo_Anual', 'DFC']);
+          const wb = await this.abrir(ms[i], ['Parametros', 'Resumo_Anual', 'DFC', 'Carteira']);
           const d = this.lerModelo(wb, ms[i].name);
           dados[d.chave] = d;
           carga.entidades.push({ chave: d.chave, nome: d.nome, arquivo: ms[i].name, atualizadoAte: d.params['Atualizado ate (ultimo mes realizado)'] || '', modificado: new Date(ms[i].lastModified).toISOString() });
@@ -145,7 +145,23 @@
           mensal.linhas.push({ n: a.trim(), c: r[1] != null ? String(r[1]) : '', niv, v: r.slice(3, 3 + mensal.meses.length).map((x) => this.num(x)) });
         });
       }
-      return { chave, nome, arquivo, params: P, anual: quadros, mensal };
+      return { chave, nome, arquivo, params: P, anual: quadros, mensal, carteira: this.lerCarteira(wb) };
+    },
+    /** Aba Carteira do M_: quadro 1 (100% dos contratos) somado por ano. */
+    lerCarteira(wb) {
+      const L = this.linhas(wb, 'Carteira');
+      const iMes = L.findIndex((r) => r && r[0] === 'Mês');
+      const iQ = L.findIndex((r) => r && /^QUADRO 1/i.test(String(r[0] || '')));
+      if (iMes < 0 || iQ < 0) return null;
+      const anos = L[iMes].slice(3).map((x) => (x instanceof Date ? x.getUTCFullYear() : typeof x === 'number' ? new Date(Math.round((x - 25569) * 864e5)).getUTCFullYear() : null));
+      const out = { anos: {} };
+      [['amort', /^Amortiza/i], ['cor', /^Corre/i], ['jur', /^Juros/i], ['tot', /^Total receb/i]].forEach(([k, re]) => {
+        const r = L.slice(iQ + 1, iQ + 6).find((x) => x && re.test(String(x[0] || '').trim()));
+        if (!r) return;
+        r.slice(3).forEach((v, j) => { const a = anos[j]; if (!a || typeof v !== 'number') return; const o = out.anos[a] || (out.anos[a] = { amort: 0, cor: 0, jur: 0, tot: 0 }); o[k] += v; });
+      });
+      Object.values(out.anos).forEach((o) => Object.keys(o).forEach((k) => { o[k] = Math.round(o[k]); }));
+      return Object.keys(out.anos).length ? out : null;
     },
 
     async gravar() {
@@ -189,7 +205,7 @@
       const ents = v ? v.entidades || [] : [];
       const opV = (this.versoes || []).slice().reverse().map((x) => `<option value="${this.esc(x.id)}" ${x.id === this.versaoId && !this.carga ? 'selected' : ''}>${this.esc(x.nome)}</option>`).join('');
       const opE = ['<option value="">Visão geral (todas as empresas)</option>'].concat(ents.map((e) => `<option value="${this.esc(e.chave)}" ${e.chave === this.ent ? 'selected' : ''}>${this.esc(e.nome)}</option>`)).join('');
-      const abas = [['resumo', 'Resumo'], ['dfc', 'DFC'], ['dre', 'DRE'], ['bp', 'Balanço'], ['integra', 'Integra × modelo'], ['premissas', 'Premissas e checks']];
+      const abas = [['resumo', 'Resumo'], ['dfc', 'DFC'], ['dre', 'DRE'], ['bp', 'Balanço'], ['integra', 'Integra × modelo'], ['carteira', 'Carteira de recebíveis'], ['premissas', 'Premissas e checks']];
       const barra = `<div class="mf-barra">
         <label>Versão<select class="idx-select" onchange="OrionModelagemApp.setVersao(this.value)" ${this.carga ? 'disabled' : ''}>${this.carga ? '<option>Carga nova (não gravada)</option>' : opV || '<option>Nenhuma versão gravada</option>'}</select></label>
         <label>Empresa<select class="idx-select" onchange="OrionModelagemApp.setEnt(this.value)" ${ents.length ? '' : 'disabled'}>${opE}</select></label>
@@ -206,7 +222,7 @@
       if (!this.lendo && v && Object.keys(this.dados).length) {
         const d = this.ent ? this.dados[this.ent] : null;
         corpo = `<div class="ml-tabs mf-abas">${abas.map(([k, t]) => `<button type="button" class="ml-tab ${this.aba === k ? 'is-active' : ''}" onclick="OrionModelagemApp.setAba('${k}')">${t}</button>`).join('')}</div>`
-          + (this.aba === 'integra' ? this.htmlIntegra(v, d) : !d ? (this.aba === 'resumo' ? this.htmlGeral(v) : this.aba === 'premissas' ? this.htmlGeralCadastro(v) : this.htmlGeralQuadro(v, this.aba)) : this.aba === 'resumo' ? this.htmlResumo(d) : this.aba === 'premissas' ? this.htmlPremissas(d, v) : this.htmlQuadro(d, this.aba));
+          + (this.aba === 'integra' ? this.htmlIntegra(v, d) : this.aba === 'carteira' ? this.htmlCarteira(v, d) : !d ? (this.aba === 'resumo' ? this.htmlGeral(v) : this.aba === 'premissas' ? this.htmlGeralCadastro(v) : this.htmlGeralQuadro(v, this.aba)) : this.aba === 'resumo' ? this.htmlResumo(d) : this.aba === 'premissas' ? this.htmlPremissas(d, v) : this.htmlQuadro(d, this.aba));
       } else if (!this.lendo && !this.passo && !this.carga && this.versoes && !this.versoes.length) {
         corpo = `<div class="mf-card"><p>Nenhuma versão da modelagem gravada ainda.${this.ehAdmin() ? ' Clique em <b>Carregar pasta 0+12</b> e escolha a pasta <i>Time Controladoria - Documentos › 9-MODELAGEM › 2027 › 0+12</i> sincronizada no seu computador.' : ' Peça a um administrador para carregar a pasta da modelagem.'}</p></div>`;
       }
@@ -354,6 +370,69 @@
       const semDados = st.every((x) => !x.porEmp || !x.porEmp[emp]);
       return `<div class="mf-card"><h3>${this.esc(d.nome)} — DFC do Integra × DFC do modelo</h3>${nota}${semDados ? '<p class="mf-erro">O Integra não tem orçamento, forecast nem realizado desta empresa (código ' + this.esc(emp) + ') nos centros de custo do orçamento.</p>' : ''}
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l" rowspan="2">Grupo do DFC</th>${anos.map((a) => `<th colspan="3" class="mfp-lado">${a}</th>`).join('')}</tr><tr>${anos.map(() => '<th>Modelo</th><th>Integra</th><th>Diferença</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    },
+
+    /* ---------- Fase 3: carteira de recebíveis projetada pelo Integra (Sienge + índices) ---------- */
+    async carregarCarteira(v, forcar) {
+      const CP = window.OrionCarteiraProj;
+      if (!CP) return;
+      const st = this.cart || (this.cart = { emp: {}, lendo: false });
+      if (st.lendo) return;
+      if (forcar) { st.emp = {}; CP._taxas = null; }
+      const cods = [...new Set((v.entidades || []).map((e) => this.dados[e.chave] && this.empresaSienge(v, this.dados[e.chave])).filter(Boolean))];
+      const falta = cods.filter((c) => !st.emp[c]);
+      if (!falta.length && st.tx) return;
+      st.lendo = true; this.render();
+      try { st.tx = await CP.taxas(); } catch (e) { st.erro = 'Índices: ' + (e.message || e); }
+      for (const c of falta) {
+        st.passo = `Lendo a carteira da empresa ${c} no Sienge (${cods.indexOf(c) + 1} de ${cods.length})…`; this.render();
+        try { const r = await CP.lerEmpresa(c, forcar); st.emp[c] = { c: r, p: CP.projetar(r, st.tx) }; }
+        catch (e) { st.emp[c] = { erro: e.message || String(e) }; }
+      }
+      st.lendo = false; st.passo = ''; this.render();
+    },
+    htmlCarteira(v, d) {
+      const st = this.cart;
+      if (!st || (!st.lendo && !st.tx)) { this.carregarCarteira(v); return '<div class="mf-card"><p><b>Lendo a carteira no Sienge…</b></p></div>'; }
+      if (st.lendo) return `<div class="mf-card"><p><b>${this.esc(st.passo || 'Lendo a carteira no Sienge…')}</b> A primeira leitura de cada empresa leva de alguns segundos a poucos minutos (a Moura Leite tem a maior carteira); depois fica guardada neste navegador por 24 horas.</p></div>`;
+      const anosP = [2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035];
+      const intAno = (E, a) => { const o = E && E.p && E.p.anos[a]; return o ? o.face + o.cor : 0; };
+      const intFaixa = (E, a, b) => Object.keys((E && E.p && E.p.anos) || {}).filter((x) => x >= a && x <= b).reduce((s, x) => s + intAno(E, x), 0);
+      const modAno = (dd, a) => (dd && dd.carteira && dd.carteira.anos[a] ? dd.carteira.anos[a].tot : null);
+      const dif = (n, m) => (m == null ? '<td>—</td>' : `<td class="${Math.abs(n - m) > 10000 && Math.abs(n - m) > Math.abs(m) * 0.05 ? 'mf-dif' : ''}">${this.fv(n - m)}</td>`);
+      const semModelo = (v.entidades || []).every((e) => !(this.dados[e.chave] || {}).carteira);
+      const notaVersao = semModelo ? '<p class="mf-erro">Esta versão da modelagem foi gravada antes de a tela ler a aba Carteira dos arquivos M_, então a coluna do modelo fica vazia. Para comparar, carregue a pasta 0+12 de novo e grave uma versão nova (a anterior continua guardada).</p>' : '';
+      const tx = st.tx || { fonte: {} };
+      const fontes = Object.keys(tx.fonte || {}).map((k) => { const f = tx.fonte[k]; const pj = [...new Set(Object.values(f.proj || {}))]; return `<tr><td class="l"><b>${k}</b></td><td class="l">${this.esc(f.real)}</td><td class="l">${this.esc(pj.slice(0, 3).join('; '))}${pj.length > 3 ? '; …' : ''}</td></tr>`; }).join('');
+      const regra = `<p>Parcelas em aberto dos contratos no Sienge (saldo de hoje, já corrigido), com vencimento de hoje em diante; as vencidas e não pagas ficam fora, como no T_Carteira. Daqui para frente, no mês de aniversário de cada contrato, o saldo é corrigido pela soma das 12 taxas do índice do contrato (janela até 2 meses antes no IPCA e IPC-DI e 1 mês antes no IGP-M, regra do T_Macro). Contrato sem índice (REAL) não corrige. 100% da empresa (a parte do parceiro está incluída, como no quadro 1 da aba Carteira do modelo). Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}. Em amarelo, diferença acima de 5% e de R$ 10 mil.</p>`;
+      const tabIdx = `<div class="mf-card"><h3>Índices usados na correção</h3><p>Taxas mensais realizadas do Banco Central e, depois, a projeção anual convertida em mensal. Para mudar a projeção de longo prazo, ajuste os índices em Configurações › Premissas › Índices projetados (% a.a.).</p>
+        <table class="cc-table mf-tab"><thead><tr><th class="l">Índice</th><th class="l">Realizado</th><th class="l">Projeção</th></tr></thead><tbody>${fontes}</tbody></table>
+        <p><button type="button" class="btn btn-secondary mf-btn" onclick="OrionModelagemApp.carregarCarteira(OrionModelagemApp.versaoAtual(), true)"><i data-lucide="refresh-cw"></i> Ler a carteira de novo no Sienge</button></p></div>`;
+      if (!d) {
+        const linhas = (v.entidades || []).map((e) => {
+          const dd = this.dados[e.chave]; if (!dd) return '';
+          const emp = this.empresaSienge(v, dd), E = emp ? st.emp[emp] : null;
+          if (!E || E.erro) return `<tr><td class="l"><b>${this.esc(dd.nome)}</b></td><td>${emp || '—'}</td><td class="l" colspan="11">${E && E.erro ? '<span class="mf-erro">' + this.esc(E.erro) + '</span>' : 'sem empresa do Sienge'}</td></tr>`;
+          const cel = (a) => { const n = intAno(E, a), m = modAno(dd, a); return `<td>${this.fv(n)}</td><td>${m == null ? '—' : this.fv(m)}</td>${dif(n, m)}`; };
+          const resto = intFaixa(E, '2036', '2099');
+          return `<tr onclick="OrionModelagemApp.setEnt('${this.esc(e.chave)}')" style="cursor:pointer"><td class="l"><b>${this.esc(dd.nome)}</b></td><td>${emp}</td><td>${E.c.contratos.toLocaleString('pt-BR')}</td>${cel(2027)}${cel(2028)}${cel(2030)}<td>${this.fv(resto)}</td></tr>`;
+        }).join('');
+        return `<div class="mf-card"><h3>Carteira de recebíveis: Integra (Sienge hoje) × modelo</h3>${regra}${notaVersao}
+          <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l" rowspan="2">Empresa</th><th rowspan="2">Cód. Sienge</th><th rowspan="2">Contratos em aberto</th>${[2027, 2028, 2030].map((a) => `<th colspan="3" class="mfp-lado">${a}</th>`).join('')}<th rowspan="2">Integra 2036 em diante</th></tr>
+          <tr>${[2027, 2028, 2030].map(() => '<th>Integra</th><th>Modelo</th><th>Diferença</th>').join('')}</tr></thead><tbody>${linhas}</tbody></table></div></div>${tabIdx}`;
+      }
+      const emp = this.empresaSienge(v, d), E = emp ? st.emp[emp] : null;
+      if (!emp) return '<div class="mf-card"><p>Esta entidade não tem código de empresa do Sienge no T_Cadastro.</p></div>';
+      if (!E) { this.carregarCarteira(v); return '<div class="mf-card"><p><b>Lendo a carteira no Sienge…</b></p></div>'; }
+      if (E.erro) return `<div class="mf-card mf-erro">Não foi possível ler a carteira da empresa ${this.esc(emp)}: ${this.esc(E.erro)}</div>`;
+      const anos = Object.keys(E.p.anos).sort();
+      const rows = anos.map((a) => { const o = E.p.anos[a], n = o.face + o.cor, m = modAno(d, a); return `<tr><td class="l">${a}${a === String(new Date().getFullYear()) ? ' <small>(de hoje a dez)</small>' : ''}</td><td>${this.fv(o.face)}</td><td>${this.fv(o.cor)}</td><td><b>${this.fv(n)}</b></td><td>${m == null ? '—' : this.fv(m)}</td>${dif(n, m)}</tr>`; }).join('');
+      const tot = anos.reduce((s, a) => s + E.p.anos[a].face + E.p.anos[a].cor, 0), face = anos.reduce((s, a) => s + E.p.anos[a].face, 0);
+      const ind = Object.entries(E.p.porInd).sort((a, b) => b[1] - a[1]).map(([k, x]) => `${k} ${(x / face * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`).join(' · ');
+      const card = (t, val, nota) => `<div class="mf-kpi"><span>${t}</span><strong>${val}</strong><small>${nota}</small></div>`;
+      return `<div class="mf-kpis">${card('Saldo em aberto hoje', this.fMi(face), E.c.contratos.toLocaleString('pt-BR') + ' contratos, ' + E.c.parcelas.toLocaleString('pt-BR') + ' parcelas')}${card('Com a correção projetada', this.fMi(tot), 'até o fim dos contratos')}${card('Índices dos contratos', ind.split(' · ')[0] || '—', ind)}${card('Lido no Sienge em', new Date(E.c.em).toLocaleString('pt-BR').slice(0, 17), 'empresa ' + this.esc(emp))}${card('Modelo (aba Carteira)', d.carteira ? this.fMi(Object.values(d.carteira.anos).reduce((s, o) => s + o.tot, 0)) : '—', d.carteira ? 'total projetado no arquivo' : 'versão sem a aba Carteira')}</div>
+        <div class="mf-card"><h3>${this.esc(d.nome)} — carteira de recebíveis por ano</h3>${regra}${notaVersao}
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Ano</th><th>Saldo das parcelas (hoje)</th><th>Correção projetada</th><th>Integra: total a receber</th><th>Modelo: total recebível</th><th>Diferença</th></tr></thead><tbody>${rows}</tbody></table></div></div>${tabIdx}`;
     },
 
     htmlResumo(d) {
