@@ -13615,13 +13615,16 @@ div.cem-previa { white-space: normal; }
 
 /* 07/12/2026: Dashboard Comercial — abas Vendas, Distratos e Estoque */
 .com-dash-kpis--5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.com-dash-kpis--5 .com-kpi-val { font-size: 1.35rem; }
+.com-dash-kpis--5 .com-kpi-val { font-size: 1.12rem; white-space: nowrap; }
+.com-dash-kpis--5 .com-kpi { padding: 16px 14px 14px; }
+.com-dash-kpis--5 .com-kpi-split { gap: 10px; }
 .com-kpi--m2 { border-top-color: #0e7490; }
 .com-kpi--m2 .com-kpi-val { color: #0e7490; }
 .com-kpi--plano { border-top-color: #f37021; }
 .com-kpi--plano .com-kpi-val { color: #c2410c; }
-.com-vnd-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 12px; margin-top: 14px; align-items: stretch; }
+.com-vnd-grid { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 2fr); gap: 12px; margin-top: 14px; align-items: stretch; }
 .cc-table.com-vnd-table th, .cc-table.com-vnd-table td { text-align: right; white-space: nowrap; }
 .cc-table.com-vnd-table th:nth-child(2), .cc-table.com-vnd-table td.com-vnd-prod { text-align: left; }
 .com-vnd-pos { color: #94a3b8; font-weight: 700; width: 34px; }
+.com-vnd-table td.com-vnd-prod, .com-vnd-table td.com-vnd-prod * { white-space: nowrap; overflow: visible; text-overflow: clip; max-width: none; }
 @media (max-width: 1280px) { .com-dash-kpis--5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .com-vnd-grid { grid-template-columns: 1fr; } }
