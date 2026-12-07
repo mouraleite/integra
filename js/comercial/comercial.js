@@ -540,7 +540,7 @@ const ComercialApp = {
     this._mesesTrChave = chave;
     return this._mesesTr;
   },
-  /** Opções dos filtros Cidade e Empreendedor, a partir dos contratos lidos. */
+  /** Opções dos filtros Cidade e Empresa, a partir dos contratos lidos. */
   opcoesFiltros() {
     const cid = new Set(), emp = new Map();
     (this.state.rawMonths || []).forEach((r) => (r.vendas || []).concat(r.distratos || []).forEach((c) => { cid.add(this.cityFromName(this.resolveEnterprise(c).name)); const e = this.empresaDe(c); emp.set(e.id, e.nome); }));
@@ -552,7 +552,7 @@ const ComercialApp = {
     const o = this.opcoesFiltros(), st = this.state;
     const sel = (id, label, itens, atual, todos) => window.MlSelectUnico ? MlSelectUnico.html({ id, label, items: itens, selectedId: atual || '__T', todos: { id: '__T', label: todos }, largura: '100%', semId: true }) : '';
     box.innerHTML = `${sel('com-f-cidade', 'Cidade', o.cidades.map((c) => ({ id: c, label: c })), st.fCidade, 'Todas as cidades')}
-      ${sel('com-f-empresa', 'Empreendedor', o.empresas.map(([id, n]) => ({ id, label: n })), st.fEmpresa, 'Todos os empreendedores')}
+      ${sel('com-f-empresa', 'Empresa', o.empresas.map(([id, n]) => ({ id, label: n })), st.fEmpresa, 'Todas as empresas')}
       <label class="com-f-origem">Origem da venda<select class="idx-select" onchange="ComercialApp.setFiltro('fOrigem', this.value)"><option value="">Todas</option><option value="Interna" ${st.fOrigem === 'Interna' ? 'selected' : ''}>Interna</option><option value="Externa" ${st.fOrigem === 'Externa' ? 'selected' : ''}>Externa</option></select><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirOrigemLotes()">lotes de venda externa</button><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirMega()">contratos MEGA (Ypês IV)</button></label>
       ${st.fCidade || st.fEmpresa || st.fOrigem ? `<button type="button" class="btn btn-secondary com-f-limpar" onclick="ComercialApp.limparFiltros()">Limpar filtros</button>` : ''}`;
     if (window.MlSelectUnico) {
