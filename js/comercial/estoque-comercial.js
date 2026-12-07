@@ -4405,6 +4405,130 @@ const EstoqueComercialApp = {
     return geral;
   },
 
+  /* 07/12/2026: conferência por empresa, na mesma base do relatório "Contas a Receber por Centro de Custo"
+     (extrato filtrado pela empresa, e não pelo centro de custo). Mostra o total de cada empresa para comparar com o
+     relatório e lista título a título o que difere do saldo das unidades no Integra. Só lê; não grava nada. */
+  async conferirPorEmpresa() {
+    if (typeof window.siengeFetchWithRetry !== "function") { alert("Sienge indisponível nesta tela."); return; }
+    const g = this.loadConferenciaGeral() || { ccs: [] };
+    const empresas = new Map();
+    const ccsDe = (ccId) => [String(ccId)].concat(this.ccsDoRateio ? this.ccsDoRateio(ccId).map(String) : []);
+    (g.ccs || []).forEach((c) => ccsDe(c.ccId).forEach((cc) => {
+      const emp = this.companyIdOfCc(cc);
+      if (emp) empresas.set(emp, true);
+    }));
+    (this.state.units || []).forEach((u) => {
+      const emp = u && this.companyIdOfCc(u.enterpriseId);
+      if (emp) empresas.set(emp, true);
+    });
+    const ids = [...empresas.keys()].sort((a, b) => Number(a) - Number(b));
+    if (!ids.length) { alert("Não achei as empresas dos empreendimentos."); return; }
+    const modal = this.modalConfEmpresa(`<p>Lendo o Contas a Receber do Sienge de ${ids.length} empresa(s)…</p><p id="est-confemp-prog"></p>`);
+    const prog = (t) => { const el = document.getElementById("est-confemp-prog"); if (el) el.textContent = t; };
+    const fim = `${new Date().getFullYear() + 30}-12-31`;
+    const caminho = (emp, s, e) => `/bulk-data/v1/customer-extract-history?startDueDate=${s}&endDueDate=${e}&companyId=${encodeURIComponent(emp)}`
+      + "&documentsId=CT&includeRemadeInstallments=false&includeCanceledInstallments=false&includeRevokedInstallments=false&includeRenegotiatedDischarge=false";
+    const ler = async (emp, s, e, depth) => {
+      try {
+        return this.extractRows(await window.siengeFetchWithRetry(caminho(emp, s, e), 2));
+      } catch (err) {
+        if (Number(err && err.status) === 404) return [];
+        const sy = Number(s.slice(0, 4));
+        const ey = Number(e.slice(0, 4));
+        if (Number(err && err.status) !== 507 || depth > 7 || ey - sy < 1) throw err;
+        const mid = Math.floor((sy + ey) / 2);
+        return (await ler(emp, s, `${mid}-12-31`, depth + 1)).concat(await ler(emp, `${mid + 1}-01-01`, e, depth + 1));
+      }
+    };
+    const titulos = new Map();
+    const porEmpresa = [];
+    const falhas = [];
+    for (let i = 0; i < ids.length; i++) {
+      const emp = ids[i];
+      prog(`Empresa ${emp} (${i + 1} de ${ids.length})…`);
+      let rows;
+      try {
+        rows = await ler(emp, "1996-01-01", fim, 0);
+      } catch (e) {
+        falhas.push(emp);
+        continue;
+      }
+      let saldoEmp = 0;
+      const vistas = new Set();
+      rows.forEach((r) => {
+        if (!r || r.billReceivableId == null || !this.ehDocumentoCt(r)) return;
+        const id = String(r.billReceivableId);
+        const cc = String((r.costCenter && r.costCenter.id) || r.costCenterId || "");
+        const t = titulos.get(id) || { id, emp, ccs: new Set(), cliente: (r.customer && r.customer.name) || "", unidades: new Set(), saldo: 0 };
+        if (cc) t.ccs.add(cc);
+        (r.units || []).forEach((x) => x && x.name && t.unidades.add(String(x.name)));
+        (r.installments || []).forEach((p) => {
+          if (!p) return;
+          const k = id + "|" + cc + "|" + String(p.id) + "|" + String(p.dueDate || "");
+          if (vistas.has(k)) return;
+          vistas.add(k);
+          const v = Number(p.currentBalance) || 0;
+          if (v > 0.009) { t.saldo += v; saldoEmp += v; }
+        });
+        titulos.set(id, t);
+      });
+      porEmpresa.push({ emp, saldo: saldoEmp, integra: 0 });
+    }
+    // Integra: saldo da unidade pelo título (uma vez por título).
+    const integra = new Map();
+    (this.state.units || []).forEach((u) => {
+      if (!u || !u.receivableBillId) return;
+      const fin = this.financialStatus(u);
+      if (fin === "Quitado" || fin === "Distratado" || fin === "—") return;
+      const bal = Number(this.unitBalance(u)) || 0;
+      const id = String(u.receivableBillId).replace(/^B-/, "").split("-")[0];
+      const atual = integra.get(id);
+      if (!atual || bal > atual.saldo) integra.set(id, { saldo: bal, cc: String(u.enterpriseId), unidade: u.name || "", cliente: u.customerName || "", emp: this.companyIdOfCc(u.enterpriseId) });
+    });
+    const difs = [];
+    const lidas = new Set(porEmpresa.map((x) => x.emp));
+    const ids2 = new Set([...titulos.keys(), ...integra.keys()]);
+    ids2.forEach((id) => {
+      const s = titulos.get(id);
+      const it = integra.get(id);
+      const emp = (s && s.emp) || (it && it.emp) || "";
+      if (!lidas.has(emp)) return;
+      const vs = s ? s.saldo : 0;
+      const vi = it ? it.saldo : 0;
+      const pe = porEmpresa.find((x) => x.emp === emp);
+      if (pe) pe.integra += vi;
+      if (Math.abs(vs - vi) < 1) return;
+      difs.push({ id, emp, cc: s ? [...s.ccs].join("/") : (it ? it.cc : ""), unidade: (s && [...s.unidades].join(", ")) || (it && it.unidade) || "", cliente: (s && s.cliente) || (it && it.cliente) || "", sienge: vs, integra: vi });
+    });
+    difs.sort((a, b) => Math.abs(b.integra - b.sienge) - Math.abs(a.integra - a.sienge));
+    this.state.confPorEmpresa = { at: new Date().toISOString(), porEmpresa, difs, falhas };
+    const esc = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+    const totS = porEmpresa.reduce((t, x) => t + x.saldo, 0);
+    const totI = porEmpresa.reduce((t, x) => t + x.integra, 0);
+    const linhasEmp = porEmpresa.map((x) => `<tr><td><b>${esc(x.emp)}</b></td><td class="num">${this.money(x.saldo)}</td><td class="num">${this.money(x.integra)}</td><td class="num">${Math.abs(x.integra - x.saldo) < 1 ? "Bate" : this.money(x.integra - x.saldo)}</td></tr>`).join("");
+    const linhasDif = difs.slice(0, 200).map((d) => `<tr><td>${esc(d.emp)}</td><td>${esc(d.cc)}</td><td>${esc(d.id)}</td><td>${esc(d.unidade)}</td><td>${esc(d.cliente)}</td><td class="num">${d.sienge ? this.money(d.sienge) : "—"}</td><td class="num">${d.integra ? this.money(d.integra) : "—"}</td><td class="num">${this.money(d.integra - d.sienge)}</td></tr>`).join("");
+    modal.querySelector(".est-confemp-corpo").innerHTML = `
+      <p style="margin:0 0 8px;color:#475569;font-size:0.82rem;">Saldo em aberto (sem juros e multa) lido do Sienge por empresa, como o relatório "Contas a Receber por Centro de Custo" (coluna Saldo atual). Compare o total de cada empresa com o "Total da empresa" do relatório.</p>
+      ${falhas.length ? `<p style="color:#b91c1c;font-size:0.82rem;">Sem resposta do Sienge: empresa(s) ${falhas.map(esc).join(", ")}.</p>` : ""}
+      <div class="est-conf-tab"><table><thead><tr><th>Empresa</th><th>Sienge (por empresa)</th><th>Integra</th><th>Diferença</th></tr></thead>
+      <tbody>${linhasEmp}<tr><td><b>Total</b></td><td class="num"><b>${this.money(totS)}</b></td><td class="num"><b>${this.money(totI)}</b></td><td class="num"><b>${Math.abs(totI - totS) < 1 ? "Bate" : this.money(totI - totS)}</b></td></tr></tbody></table></div>
+      <h4 style="margin:14px 0 6px;color:#105436;">Títulos com saldo diferente (${difs.length})</h4>
+      ${difs.length ? `<div class="est-conf-tab est-conf-itens"><table><thead><tr><th>Empresa</th><th>Centro de custo</th><th>Título</th><th>Unidade</th><th>Cliente</th><th>Sienge</th><th>Integra</th><th>Diferença</th></tr></thead><tbody>${linhasDif}</tbody></table></div>` : `<p>Nenhum título com diferença.</p>`}`;
+  },
+
+  modalConfEmpresa(html) {
+    document.getElementById("est-confemp-modal")?.remove();
+    const ov = document.createElement("div");
+    ov.id = "est-confemp-modal";
+    ov.style.cssText = "position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+    ov.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:1100px;max-height:calc(100vh - 32px);overflow:auto;padding:20px 22px;box-shadow:0 18px 40px rgba(0,0,0,0.22);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b style="font-size:1.05rem;color:#105436;">Conferência por empresa com o Contas a Receber do Sienge</b>
+      <button type="button" class="btn btn-fechar" onclick="document.getElementById('est-confemp-modal').remove()">Fechar</button></div>
+      <div class="est-confemp-corpo">${html}</div></div>`;
+    document.body.appendChild(ov);
+    return ov;
+  },
+
   conferenciaGeralHtml() {
     const g = this.loadConferenciaGeral();
     if (!g || !(g.ccs || []).length) return "";
@@ -4512,6 +4636,7 @@ const EstoqueComercialApp = {
         <strong>Conferência de todos os empreendimentos com o Contas a Receber do Sienge</strong>
         <small>${hora} · ${g.ccs.length} empreendimento(s)${g.falhas.length ? ` · <span class="est-conf-falha" style="display:inline">sem resposta do Sienge: ${g.falhas.map(esc).join(", ")}</span>` : ""}${g.rodando ? " · conferindo" : (g.interrompido ? " · interrompida" : "")}</small>
         ${(g.rodando || bate) ? "" : `<button type="button" class="est-forcar-falta" onclick="EstoqueComercialApp.forcarOQueFalta()">Forçar o que falta</button>`}
+        ${g.rodando ? "" : `<button type="button" class="est-forcar-falta" onclick="EstoqueComercialApp.conferirPorEmpresa()" title="Lê o Sienge por empresa, como o relatório Contas a Receber, e lista os títulos com saldo diferente">Conferir por empresa</button>`}
       </div>
       <div class="est-conf-grid">
         <div><label>Sienge · a receber com juros e multa</label><b>${this.money(tot.siengeTotal)}</b><small>Saldo ${this.money(tot.sienge)} · em atraso com juros e multa ${this.money(tot.siengeAtraso)} em ${tot.siengeTitVenc} título(s)</small></div>
