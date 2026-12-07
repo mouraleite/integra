@@ -4073,6 +4073,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "contas-pagar": "Assistente de Contas a Pagar",
     "gerar-pagamento": "Gerar Pagamento",
     "cartao-credito": "Cartão de crédito",
+    "cartao-config": "Configurações do cartão de crédito",
     contabil: "Contábil",
     rydoo: "Rydoo",
     "pagar-reembolso": "Pagar reembolso",
@@ -4182,6 +4183,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "contas-pagar": "landmark",
     "gerar-pagamento": "wallet",
     "cartao-credito": "credit-card",
+    "cartao-config": "settings",
     contabil: "book-open",
     rydoo: "receipt",
     "pagar-reembolso": "wallet",
@@ -4526,6 +4528,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof GerarPagamentoApp !== "undefined") GerarPagamentoApp.init("lotes");
   } else if (tabId === "cartao-credito") {
     if (window.CartaoClaraApp && typeof CartaoClaraApp.init === "function") CartaoClaraApp.init();
+  } else if (tabId === "cartao-config") {
+    if (window.CartaoConfigApp && typeof CartaoConfigApp.init === "function") CartaoConfigApp.init();
   } else if (tabId === "parametrizacao-parceiro") {
     if (typeof ParametrizacaoParceiroApp !== "undefined") ParametrizacaoParceiroApp.init();
   } else if (tabId === "estrutura-societaria") {

@@ -19,7 +19,8 @@
  */
 /**
  * Cartões conciliados. dia = dia do vencimento da fatura; empresas = códigos no Sienge (vazio = todas);
- * Empresas e departamento de cada cartão podem ser trocados na tela (Configurações), gravados em CONFIG_CARTOES.
+ * As empresas de cada cartão e o departamento de cada colaborador são trocados na tela Contas a Pagar ›
+ * Cartão de crédito › Configurações (js/financeiro/cartao-config.js), gravados em CONFIG_CARTOES.
  */
 const CARTOES_CONCILIACAO = {
   clara: { rotulo: "Clara", dia: 9, empresas: ["1", "28", "32", "36"], app: "CartaoConciliacaoApp" },
@@ -28,8 +29,10 @@ const CARTOES_CONCILIACAO = {
 };
 
 /**
- * Configurações gravadas para a equipe: por cartão, as empresas que podem ter títulos e o departamento
- * de cada cartão físico (chave = final do cartão, ou "p:" + portador quando não há final).
+ * Configurações gravadas para a equipe:
+ *  - cartoes[k].empresas: empresas que podem ter títulos no cartão k;
+ *  - colaboradores[chave do nome]: { nome, departamento: { id, nome } }, vale para todos os cartões da pessoa;
+ *  - cartoes[k].departamentos: formato antigo (departamento por cartão físico), usado só se o colaborador não tiver.
  */
 const CONFIG_CARTOES = {
   DOC: ["cartao_clara", "config_cartoes"],
@@ -133,8 +136,18 @@ const CartaoConciliacaoBase = {
     return l.final ? String(l.final) : "p:" + String(l.portador || "");
   },
 
-  /** Departamento configurado para o cartão que fez a compra (ou null). */
+  /** Chave do colaborador nas Configurações: nome sem acento e minúsculo (Clara e Itaú escrevem diferente). */
+  chaveColaborador(nome) {
+    return this.chave(nome);
+  },
+
+  /**
+   * Departamento de quem fez a compra (ou null): o do colaborador, em Contas a Pagar › Cartão de crédito ›
+   * Configurações. Sem colaborador cadastrado, vale o departamento antigo gravado por cartão físico.
+   */
   depDaCompra(l) {
+    const col = (CONFIG_CARTOES.dados.colaboradores || {})[this.chaveColaborador(l.portador)];
+    if (col && col.departamento && col.departamento.id) return col.departamento;
     const d = this.cfg().departamentos || {};
     return d[this.chaveCartao(l)] || null;
   },
@@ -1336,7 +1349,6 @@ const CartaoConciliacaoBase = {
         ${f ? `<div class="ccon-venc"><label class="ccon-rot">Vencimento da fatura</label><input type="date" class="ccla-campo" value="${this.esc(f.vencimento)}" onchange="${this.NOME}.setVencimento(this.value)"></div>
         <button type="button" class="btn btn-primary cc-atualizar" ${s.sienge.buscando || !f.vencimento ? "disabled" : ""} onclick="${this.NOME}.buscarSienge()"><i data-lucide="refresh-cw"></i> Buscar no Sienge</button>
         <button type="button" class="btn btn-excel" ${s.sienge.titulos ? "" : "disabled"} onclick="${this.NOME}.exportarExcel()"><i data-lucide="download"></i> Excel</button>` : ""}
-        <button type="button" class="btn btn-secondary" onclick="${this.NOME}.abrirConfig()" title="Empresas e departamentos deste cartão"><i data-lucide="settings"></i> Configurações</button>
       </div>`;
     let info;
     const c = this.cfg();
@@ -1371,10 +1383,8 @@ const CartaoConciliacaoBase = {
         ${s.erro ? `<p class="ccla-erro">${this.esc(s.erro)}</p>` : ""}
         ${s.sienge.titulos && s.sienge.erro ? `<p class="ccla-aviso">${this.esc(s.sienge.erro)}</p>` : ""}
       </div>
-      ${s.config && s.config.aberto ? this.configHtml() : ""}
       ${corpo}`;
     if (window.lucide) lucide.createIcons();
-    if (s.config && s.config.aberto) this.ligarConfig();
     if (window.MlSelectUnico) {
       if (document.getElementById("ccon-f-sit")) MlSelectUnico.bind("ccon-f-sit", { onSelect: (v) => this.setFiltro("situacao", v === "__todos" ? "" : v) });
       if (document.getElementById("ccon-f-port")) MlSelectUnico.bind("ccon-f-port", { onSelect: (v) => this.setFiltro("portador", v === "__todos" ? "" : v) });
@@ -1383,163 +1393,6 @@ const CartaoConciliacaoBase = {
       const el = document.getElementById(foco);
       if (el) { const n = el.value.length; el.focus(); el.setSelectionRange(n, n); }
     }
-  },
-
-  /** Cartões físicos para a configuração de departamento: os da fatura importada e os já configurados. */
-  cartoesDaFatura() {
-    const mapa = new Map();
-    const f = this.state.fatura;
-    (f ? f.linhas : []).forEach((l) => {
-      if (l.tipo !== "compra") return;
-      const k = this.chaveCartao(l);
-      if (!mapa.has(k)) mapa.set(k, { chave: k, portador: l.portador, final: l.final });
-    });
-    const deps = (this.state.config && this.state.config.departamentos) || this.cfg().departamentos || {};
-    Object.keys(deps).forEach((k) => {
-      if (!mapa.has(k) && deps[k]) mapa.set(k, { chave: k, portador: deps[k].portador || "", final: deps[k].final || "" });
-    });
-    return [...mapa.values()].sort((a, b) => String(a.portador).localeCompare(String(b.portador), "pt-BR"));
-  },
-
-  async abrirConfig() {
-    const s = this.state;
-    if (s.config && s.config.aberto) { s.config = null; this.render(); return; }
-    await this.carregarConfig();
-    const c = this.cfg();
-    s.config = {
-      aberto: true, empresas: c.empresas.slice(), departamentos: JSON.parse(JSON.stringify(c.departamentos || {})),
-      empOpen: false, empQuery: "", listaEmp: null, listaDep: null, carregandoListas: true, erro: ""
-    };
-    this.render();
-    // Listas do Sienge (com cache no Integra); sem elas, usa o que veio nos títulos já buscados.
-    const titulos = (s.sienge && s.sienge.titulos) || [];
-    let emps = [];
-    let deps = [];
-    try {
-      if (window.SiengeAPI && typeof SiengeAPI.getCompanies === "function") {
-        emps = ((await SiengeAPI.getCompanies()) || []).map((e) => ({ id: String(e.id), name: String(e.name || e.tradeName || e.companyName || "").trim() }));
-      }
-    } catch (e) { console.warn("[Conciliação cartão] empresas", e); }
-    try {
-      if (window.SiengeAPI && typeof SiengeAPI.getDepartments === "function") {
-        deps = ((await SiengeAPI.getDepartments()) || []).map((d) => ({ id: String(d.id), nome: String(d.name || "").trim() }));
-      }
-    } catch (e) { console.warn("[Conciliação cartão] departamentos", e); }
-    if (!emps.length) {
-      const m = new Map();
-      titulos.forEach((t) => { if (t.empresaId && !m.has(t.empresaId)) m.set(t.empresaId, { id: t.empresaId, name: t.empresa || "" }); });
-      emps = [...m.values()];
-    }
-    if (!deps.length) {
-      const m = new Map();
-      titulos.forEach((t) => (t.departamentos || []).forEach((d) => { if (!m.has(d.id)) m.set(d.id, d); }));
-      deps = [...m.values()];
-    }
-    // Empresas já escolhidas que não vieram na lista continuam aparecendo.
-    (s.config ? s.config.empresas : []).forEach((id) => { if (!emps.some((e) => e.id === id)) emps.push({ id, name: "" }); });
-    if (!s.config) return;
-    s.config.listaEmp = emps;
-    s.config.listaDep = deps.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    s.config.carregandoListas = false;
-    if (!emps.length && !deps.length) s.config.erro = "Não consegui carregar as empresas e os departamentos do Sienge. Tente de novo em alguns minutos.";
-    this.render();
-  },
-
-  configHtml() {
-    const cf = this.state.config;
-    const c = this.cfg();
-    const empItens = (cf.listaEmp || []).map((e) => ({ id: e.id, label: e.id + " - " + (e.name || "").toUpperCase() }));
-    const emp = window.MlEmpresaFilter ? MlEmpresaFilter.html({
-      id: this.ROOT + "-cfg-emp", label: "Empresas que podem ter títulos neste cartão", items: empItens, selectedIds: cf.empresas,
-      open: cf.empOpen, query: cf.empQuery, emptyMeansAll: true, emptyLabel: "Todas as empresas", literalAll: true
-    }) : "";
-    const cartoes = this.cartoesDaFatura();
-    const linhas = cartoes.map((k, i) => `<tr>
-        <td>${this.esc(k.portador || "—")}</td>
-        <td class="is-center">${k.final ? "•••• " + this.esc(k.final) : "—"}</td>
-        <td style="overflow:visible;">${window.MlSelectUnico ? MlSelectUnico.html({
-          id: this.ROOT + "-cfg-dep-" + i, items: (cf.listaDep || []).map((d) => ({ id: d.id, label: d.nome })),
-          selectedId: (cf.departamentos[k.chave] && cf.departamentos[k.chave].id) || "__nenhum",
-          todos: { id: "__nenhum", label: "Sem departamento" }
-        }) : ""}</td>
-      </tr>`).join("");
-    return `<section class="search-filter-panel tvig-params ccon-config">
-        <h3 class="tvig-section-title">Configurações do cartão ${this.esc(c.rotulo)}</h3>
-        ${cf.carregandoListas ? `<p class="ccla-info">Carregando empresas e departamentos do Sienge…</p>` : ""}
-        ${cf.erro ? `<p class="ccla-erro">${this.esc(cf.erro)}</p>` : ""}
-        <div class="ccon-config-emp">${emp}</div>
-        <p class="ccla-nota">Só os títulos dessas empresas entram na busca e nos alertas "pode ser do cartão". Nenhuma marcada = todas as empresas.</p>
-        <h4 class="ccon-config-sub">Departamento de cada cartão</h4>
-        <p class="ccla-nota">Com o departamento definido, a compra só casa com título do mesmo departamento no Sienge (título sem departamento continua valendo).${cartoes.length ? "" : " Importe a fatura para listar os cartões."}</p>
-        ${cartoes.length ? `<div class="cc-scroll" style="max-height:none;overflow:visible;">
-          <table class="cc-table ccon-table">
-            <colgroup><col style="width:34%"><col style="width:110px"><col></colgroup>
-            <thead><tr><th>Portador</th><th class="is-center">Cartão</th><th>Departamento</th></tr></thead>
-            <tbody>${linhas}</tbody>
-          </table>
-        </div>` : ""}
-        <div class="ccon-painel-acoes">
-          <button type="button" class="btn btn-primary" onclick="${this.NOME}.salvarConfig()"><i data-lucide="check"></i> Salvar configurações</button>
-          <button type="button" class="btn btn-secondary" onclick="${this.NOME}.abrirConfig()">Cancelar</button>
-        </div>
-      </section>`;
-  },
-
-  ligarConfig() {
-    const cf = this.state.config;
-    const idEmp = this.ROOT + "-cfg-emp";
-    if (window.MlEmpresaFilter && document.getElementById(idEmp)) {
-      const todos = () => (cf.listaEmp || []).map((e) => e.id);
-      MlEmpresaFilter.bind(idEmp, {
-        toggleOpen: () => { cf.empOpen = !cf.empOpen; this.render(); },
-        close: () => { if (!cf.empOpen) return; cf.empOpen = false; this.render(); },
-        setQuery: (q) => { cf.empQuery = String(q || ""); this.render(); },
-        toggleId: (id, on) => { const set = new Set(cf.empresas); if (on) set.add(String(id)); else set.delete(String(id)); cf.empresas = [...set]; this.render(); },
-        selectAll: () => { cf.empresas = todos(); this.render(); },
-        selectNone: () => { cf.empresas = []; this.render(); }
-      });
-      if (cf.empOpen) {
-        const busca = document.getElementById(idEmp + "-search");
-        if (busca && document.activeElement !== busca) { const n = busca.value.length; busca.focus(); busca.setSelectionRange(n, n); }
-      }
-    }
-    if (window.MlSelectUnico) {
-      this.cartoesDaFatura().forEach((k, i) => {
-        const id = this.ROOT + "-cfg-dep-" + i;
-        if (!document.getElementById(id)) return;
-        MlSelectUnico.bind(id, {
-          onSelect: (v) => {
-            if (!v || v === "__nenhum") { delete cf.departamentos[k.chave]; return; }
-            const d = (cf.listaDep || []).find((x) => x.id === String(v));
-            cf.departamentos[k.chave] = { id: String(v), nome: d ? d.nome : "", portador: k.portador, final: k.final };
-          }
-        });
-      });
-    }
-  },
-
-  async salvarConfig() {
-    const s = this.state;
-    const cf = s.config;
-    if (!cf) return;
-    await this.carregarConfig();
-    const antes = this.cfg().empresas.slice().sort().join(",");
-    CONFIG_CARTOES.dados.cartoes = CONFIG_CARTOES.dados.cartoes || {};
-    CONFIG_CARTOES.dados.cartoes[this.CARTAO] = {
-      empresas: cf.empresas.map(String),
-      departamentos: cf.departamentos,
-      por: this.usuario(),
-      em: new Date().toISOString()
-    };
-    const nuvem = await this.gravarConfig();
-    const deps = Object.keys(cf.departamentos).map((k) => (cf.departamentos[k].portador || k) + " = " + (cf.departamentos[k].nome || cf.departamentos[k].id)).join("; ");
-    this.auditar("CARTAO_CONFIGURACOES", "empresas " + (cf.empresas.join(", ") || "todas") + (deps ? " · departamentos: " + deps : ""));
-    s.config = null;
-    s.aviso = nuvem ? "" : "As configurações ficaram salvas só neste navegador. A equipe não vê até a conexão com o banco do Integra voltar.";
-    const mudouEmpresas = antes !== this.cfg().empresas.slice().sort().join(",");
-    // Empresa nova precisa de busca nova no Sienge; departamento vale na hora.
-    if (mudouEmpresas && s.fatura && s.fatura.vencimento && s.sienge.titulos) { this.buscarSienge(); return; }
-    this.render();
   },
 
   corpoHtml() {
