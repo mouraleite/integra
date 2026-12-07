@@ -189,7 +189,7 @@
       const ents = v ? v.entidades || [] : [];
       const opV = (this.versoes || []).slice().reverse().map((x) => `<option value="${this.esc(x.id)}" ${x.id === this.versaoId && !this.carga ? 'selected' : ''}>${this.esc(x.nome)}</option>`).join('');
       const opE = ['<option value="">Visão geral (todas as empresas)</option>'].concat(ents.map((e) => `<option value="${this.esc(e.chave)}" ${e.chave === this.ent ? 'selected' : ''}>${this.esc(e.nome)}</option>`)).join('');
-      const abas = [['resumo', 'Resumo'], ['dfc', 'DFC'], ['dre', 'DRE'], ['bp', 'Balanço'], ['premissas', 'Premissas e checks']];
+      const abas = [['resumo', 'Resumo'], ['dfc', 'DFC'], ['dre', 'DRE'], ['bp', 'Balanço'], ['integra', 'Integra × modelo'], ['premissas', 'Premissas e checks']];
       const barra = `<div class="mf-barra">
         <label>Versão<select class="idx-select" onchange="OrionModelagemApp.setVersao(this.value)" ${this.carga ? 'disabled' : ''}>${this.carga ? '<option>Carga nova (não gravada)</option>' : opV || '<option>Nenhuma versão gravada</option>'}</select></label>
         <label>Empresa<select class="idx-select" onchange="OrionModelagemApp.setEnt(this.value)" ${ents.length ? '' : 'disabled'}>${opE}</select></label>
@@ -206,7 +206,7 @@
       if (!this.lendo && v && Object.keys(this.dados).length) {
         const d = this.ent ? this.dados[this.ent] : null;
         corpo = `<div class="ml-tabs mf-abas">${abas.map(([k, t]) => `<button type="button" class="ml-tab ${this.aba === k ? 'is-active' : ''}" onclick="OrionModelagemApp.setAba('${k}')">${t}</button>`).join('')}</div>`
-          + (!d ? (this.aba === 'resumo' ? this.htmlGeral(v) : this.aba === 'premissas' ? this.htmlGeralCadastro(v) : this.htmlGeralQuadro(v, this.aba)) : this.aba === 'resumo' ? this.htmlResumo(d) : this.aba === 'premissas' ? this.htmlPremissas(d, v) : this.htmlQuadro(d, this.aba));
+          + (this.aba === 'integra' ? this.htmlIntegra(v, d) : !d ? (this.aba === 'resumo' ? this.htmlGeral(v) : this.aba === 'premissas' ? this.htmlGeralCadastro(v) : this.htmlGeralQuadro(v, this.aba)) : this.aba === 'resumo' ? this.htmlResumo(d) : this.aba === 'premissas' ? this.htmlPremissas(d, v) : this.htmlQuadro(d, this.aba));
       } else if (!this.lendo && !this.passo && !this.carga && this.versoes && !this.versoes.length) {
         corpo = `<div class="mf-card"><p>Nenhuma versão da modelagem gravada ainda.${this.ehAdmin() ? ' Clique em <b>Carregar pasta 0+12</b> e escolha a pasta <i>Time Controladoria - Documentos › 9-MODELAGEM › 2027 › 0+12</i> sincronizada no seu computador.' : ' Peça a um administrador para carregar a pasta da modelagem.'}</p></div>`;
       }
@@ -259,6 +259,94 @@
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Empresa</th><th class="l">Arquivo</th><th>Realizado até</th><th>DFC até</th><th class="l">Checks</th><th>Alertas (caixa negativo)</th></tr></thead><tbody>${ents}</tbody></table></div></div>
         <div class="mf-card"><h3>Participações (T_Cadastro)</h3><p>% efetivo da Moura Leite = % direto × % efetivo da empresa-mãe. Linhas "a confirmar" ainda não validadas no arquivo.</p>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th>Nível</th><th class="l">Entidade</th><th class="l">Empresa (sistema)</th><th class="l">Mãe</th><th>% direto</th><th>% efetivo ML</th><th class="l">Status</th><th class="l">Carga</th><th class="l">Observações</th></tr></thead><tbody>${linhas || '<tr><td colspan="9">Sem T_Cadastro nesta versão.</td></tr>'}</tbody></table></div></div>`;
+    },
+
+    /* ---------- Fase 2: o DFC do Integra ao lado do DFC do modelo ---------- */
+    /** Código da empresa no Sienge para a entidade do modelo (T_Cadastro, coluna "Codigo empresa (sistema)": "36 - SPE ..."). */
+    empresaSienge(v, d) {
+      const c = (v.cadastro || []).find((x) => x.entidade === d.nome);
+      const m = c && /^\s*(\d+)\s*-/.exec(String(c.empresa || ''));
+      return m ? m[1] : '';
+    },
+    /** DFC do Integra por empresa, grupo e mês (centavos, sinal da DFC), com a mesma leitura do DFC gerencial:
+     *  realizado nos meses fechados (Fechamento de meses); depois, o forecast vigente e, sem forecast, o orçamento. */
+    async carregarIntegra(ano) {
+      this.integra = this.integra || {};
+      if (this.integra[ano] && (this.integra[ano].pronto || this.integra[ano].lendo)) return;
+      this.integra[ano] = { lendo: true };
+      this.render();
+      try {
+        if (typeof window.crmCarregarGrupoSobDemanda === 'function') await window.crmCarregarGrupoSobDemanda('orcamento');
+        if (!window.OrionDfcBase) throw new Error('O motor do DFC gerencial não carregou.');
+        const E = window.OrionDfcBase.criar('__mf' + ano, '__mf_nada');
+        E.render = () => {};
+        E.ano = String(ano);
+        await E.carregarBase();
+        if (E.anos().indexOf(Number(ano)) < 0) { this.integra[ano] = { pronto: true, vazio: true }; this.render(); return; }
+        await E.calcular();
+        if (E.erro) throw new Error(E.erro);
+        const { porId } = E.grupos();
+        const corte = E.C().corteForecast(E.fechamento, String(ano));
+        const porEmp = {};
+        E.folhas(true).forEach((f) => {
+          const g = porId[f.gid]; if (!g) return;
+          const cod = String(g.name || g.nome || '').split(' ')[0];
+          const temFc = f.fc.some((x) => x);
+          const o = porEmp[f.emp] || (porEmp[f.emp] = {});
+          const s = o[cod] || (o[cod] = { real: 0, proj: 0, m: new Array(12).fill(0) });
+          for (let i = 0; i < 12; i++) {
+            const v = i < corte ? f.real[i] : temFc ? f.fc[i] : f.orc[i];
+            s.m[i] += v; if (i < corte) s.real += v; else s.proj += v;
+          }
+        });
+        this.integra[ano] = { pronto: true, corte, porEmp, versaoFc: E.versaoAtual() };
+      } catch (e) { this.integra[ano] = { pronto: true, erro: e.message || String(e) }; }
+      this.render();
+    },
+    /** Soma dos grupos do Integra para um código do DFC (01, 01.01, 03 = 04 + 05, 06 = 01 + 02 + 03, 08, 10, 12). */
+    somaIntegra(o, cod) {
+      if (!o) return 0;
+      const filhos = (p) => Object.keys(o).filter((k) => k.indexOf(p + '.') === 0).reduce((s, k) => s + o[k].real + o[k].proj, 0) + (o[p] ? o[p].real + o[p].proj : 0);
+      const F = { '03': ['04', '05'], '06': ['01', '02', '04', '05'], '08': ['01', '02', '04', '05', '07'], '10': ['01', '02', '04', '05', '07', '09'], '12': ['01', '02', '04', '05', '07', '09', '11'] };
+      if (F[cod]) return F[cod].reduce((s, k) => s + filhos(k), 0);
+      return filhos(cod);
+    },
+    htmlIntegra(v, d) {
+      const anos = [2026, 2027];
+      anos.forEach((a) => { if (!this.integra || !this.integra[a]) this.carregarIntegra(a); });
+      const st = anos.map((a) => (this.integra || {})[a] || {});
+      if (st.some((x) => x.lendo || !x.pronto)) return `<div class="mf-card"><p><b>Lendo o DFC do Integra (realizado, forecast e orçamento de ${anos.join(' e ')})… leva cerca de 1 minuto.</b></p></div>`;
+      const erros = st.filter((x) => x.erro).map((x) => x.erro);
+      const nota = `<p>DFC do Integra com a mesma leitura do DFC gerencial: realizado (caixa e bancos) nos meses fechados${st[0].corte ? ' de 2026 (até ' + ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][st[0].corte - 1] + ')' : ''}; depois, o forecast vigente${st[0].versaoFc ? ' (' + this.esc(st[0].versaoFc) + ')' : ''} e, onde não há forecast, o orçamento. Só os centros de custo e planos que estão no orçamento ou no forecast. 100% da empresa. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}. Em amarelo, diferença acima de 5% e de R$ 10 mil.</p>`;
+      if (!d) {
+        const linhas = (v.entidades || []).map((e) => {
+          const dd = this.dados[e.chave]; if (!dd) return '';
+          const emp = this.empresaSienge(v, dd);
+          const cel = (a, i, cod) => { const q = dd.anual.dfc, l = q && q.linhas.find((x) => x.n.split(' ')[0] === cod), k = q ? q.anos.indexOf(a) : -1; const mod = l && k >= 0 ? l.v[k] || 0 : 0; const o = emp && st[i].porEmp ? st[i].porEmp[emp] : null; const int = o ? this.somaIntegra(o, cod) / 100 : null; return [mod, int]; };
+          const tds = anos.map((a, i) => { const [m, n] = cel(a, i, '12'); const [g, h] = cel(a, i, '06'); const df = n == null ? null : n - m; return `<td>${this.fv(g)}</td><td>${n == null ? '—' : this.fv(h)}</td><td>${this.fv(m)}</td><td>${n == null ? '—' : this.fv(n)}</td><td class="${df != null && Math.abs(df) > 10000 && Math.abs(df) > Math.abs(m) * 0.05 ? 'mf-dif' : ''}">${df == null ? '—' : this.fv(df)}</td>`; }).join('');
+          return `<tr onclick="OrionModelagemApp.setEnt('${this.esc(e.chave)}')" style="cursor:pointer"><td class="l"><b>${this.esc(dd.nome)}</b></td><td>${emp || '<span title="Sem código de empresa no T_Cadastro">—</span>'}</td>${tds}</tr>`;
+        }).join('');
+        return `<div class="mf-card"><h3>DFC do Integra × DFC do modelo, por empresa</h3>${nota}${erros.length ? `<p class="mf-erro">${this.esc(erros.join(' · '))}</p>` : ''}
+          <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l" rowspan="2">Empresa</th><th rowspan="2">Cód. Sienge</th>${anos.map((a) => `<th colspan="5" class="mfp-lado">${a}</th>`).join('')}</tr>
+          <tr>${anos.map(() => '<th>GCO modelo</th><th>GCO Integra</th><th>Variação de caixa modelo</th><th>Variação de caixa Integra</th><th>Diferença</th>').join('')}</tr></thead><tbody>${linhas}</tbody></table></div></div>`;
+      }
+      const emp = this.empresaSienge(v, d);
+      if (!emp) return `<div class="mf-card"><p>Esta entidade não tem código de empresa do Sienge no T_Cadastro, então não há DFC do Integra para comparar.</p></div>`;
+      const q = d.anual.dfc;
+      const rows = (q ? q.linhas : []).filter((l) => /^\d{2}(\.\d{2})?\s/.test(l.n) && l.niv < 6).map((l) => {
+        const cod = l.n.split(' ')[0];
+        const tds = anos.map((a, i) => {
+          const k = q.anos.indexOf(a), m = k >= 0 ? l.v[k] || 0 : 0;
+          const o = st[i].porEmp ? st[i].porEmp[emp] : null;
+          const n = o ? this.somaIntegra(o, cod) / 100 : 0, df = n - m;
+          const alerta = Math.abs(df) > 10000 && Math.abs(df) > Math.abs(m) * 0.05;
+          return `<td>${this.fv(m)}</td><td>${this.fv(n)}</td><td class="${alerta ? 'mf-dif' : ''}">${this.fv(df)}</td>`;
+        }).join('');
+        return `<tr class="${l.niv === 0 ? 'mf-forte' : ''}"><td class="l" style="padding-left:${8 + l.niv * 4}px">${this.esc(l.n)}</td>${tds}</tr>`;
+      }).join('');
+      const semDados = st.every((x) => !x.porEmp || !x.porEmp[emp]);
+      return `<div class="mf-card"><h3>${this.esc(d.nome)} — DFC do Integra × DFC do modelo</h3>${nota}${semDados ? '<p class="mf-erro">O Integra não tem orçamento, forecast nem realizado desta empresa (código ' + this.esc(emp) + ') nos centros de custo do orçamento.</p>' : ''}
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l" rowspan="2">Grupo do DFC</th>${anos.map((a) => `<th colspan="3" class="mfp-lado">${a}</th>`).join('')}</tr><tr>${anos.map(() => '<th>Modelo</th><th>Integra</th><th>Diferença</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
     },
 
     htmlResumo(d) {
