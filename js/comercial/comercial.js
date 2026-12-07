@@ -23,7 +23,10 @@ const ComercialApp = {
     velVendaIds: null,
     velAberto: {},
     velCache: {},
-    velGen: 0
+    velGen: 0,
+    // 07/12/2026: filtros do Resumo (como no Power BI) e lista de lotes de venda externa
+    fCidade: '', fEmpresa: '', fOrigem: '',
+    origemLotes: null
   },
 
   todayParts() {
@@ -220,7 +223,8 @@ const ComercialApp = {
   },
 
   diaDaVenda(c) {
-    return String((c && (c.issueDate || c.contractDate || c.saleDate)) || "").slice(0, 10);
+    // 07/12/2026: data da venda = data do contrato (contractDate), o mesmo critério do Power BI; sem ela, a emissão
+    return String((c && (c.contractDate || c.issueDate || c.saleDate)) || "").slice(0, 10);
   },
 
   diaDoDistrato(c) {
@@ -334,7 +338,7 @@ const ComercialApp = {
         return;
       }
       this.setLoadText("Buscando vendas e distratos no Sienge…");
-      const monthsNeeded = [];
+      const monthsNeeded = [{ year: year - 2, month: 12 }]; // contrato de janeiro do ano anterior emitido em dezembro
       for (let y = year - 1; y <= year; y++) {
         const last = y === year ? maxMonth : 12;
         for (let m = 1; m <= last; m++) monthsNeeded.push({ year: y, month: m });
@@ -388,6 +392,106 @@ const ComercialApp = {
       this.setLoading(false);
     }
   },
+
+  /** 07/12/2026: contratos que o Power BI tira dos distratos (regularização de área do Reserva Central Parque e ajuste contábil). */
+  DISTRATOS_FORA: ['CV63538520', 'CV63548521', '9287', '9288'],
+
+  /** Quadra e lote da unidade do contrato ("F-073" → F | 73), para achar a origem da venda na lista de lotes. */
+  quadraLote(c) {
+    const u = ((c && (c.salesContractUnits || c.units)) || [])[0] || {};
+    const nome = String(u.name || '').trim();
+    const i = nome.indexOf('-');
+    if (i < 0) return null;
+    const q = nome.slice(0, i).trim().toUpperCase();
+    const l = nome.slice(i + 1).trim().split(/\s/)[0].replace(/^0+(?=\d)/, '');
+    return q && l ? { q, l } : null;
+  },
+  chaveLote(emp, q, l) { return String(emp || '').trim() + '|' + String(q || '').trim().toUpperCase() + '|' + String(l || '').trim().replace(/^0+(?=\d)/, ''); },
+  /** Origem da venda: "Externa" se o lote está na lista de lotes de parceria (Lotes.xlsx do BI), senão "Interna". */
+  origemDe(c) {
+    const lista = this.state.origemLotes;
+    if (!lista) return 'Interna';
+    if (!this._mapaOrigem || this._mapaOrigemDe !== lista) {
+      this._mapaOrigem = new Map(lista.map((x) => [this.chaveLote(x.emp, x.quadra, x.lote), x.origem || 'Externa']));
+      this._mapaOrigemDe = lista;
+    }
+    const { enterpriseId } = this.resolveEnterprise(c);
+    const ql = this.quadraLote(c);
+    return (ql && this._mapaOrigem.get(this.chaveLote(enterpriseId, ql.q, ql.l))) || 'Interna';
+  },
+  empresaDe(c) {
+    const id = String((c && (c.companyId != null ? c.companyId : c.internalCompanyId)) || '').trim();
+    const nome = String((c && c.companyName) || '').trim();
+    return { id: id || nome || 'N/D', nome: nome ? (id ? id + ' - ' + nome : nome) : id || 'N/D' };
+  },
+  async carregarOrigemLotes() {
+    if (this.state.origemLotes || this._lendoOrigem || !window.OrionStore) return;
+    this._lendoOrigem = true;
+    try { const r = await window.OrionStore.ler('comercial_origem_lotes', []); this.state.origemLotes = r.itens || []; }
+    catch (e) { this.state.origemLotes = null; }
+    this._lendoOrigem = false;
+    if (this.state.loaded) this.updateDashboardUI();
+  },
+  passaFiltros(c) {
+    const st = this.state;
+    if (st.fCidade && this.cityFromName(this.resolveEnterprise(c).name) !== st.fCidade) return false;
+    if (st.fEmpresa && this.empresaDe(c).id !== st.fEmpresa) return false;
+    if (st.fOrigem && this.origemDe(c) !== st.fOrigem) return false;
+    return true;
+  },
+  setFiltro(campo, v) { this.state[campo] = v || ''; this._mesesTr = null; this.updateDashboardUI(); },
+  /**
+   * 07/12/2026: os meses do batimento/Sienge reorganizados como no Power BI — venda no mês da data do contrato,
+   * distrato no mês do cancelamento, sem repetir contrato, sem os contratos que o BI tira e com os filtros do Resumo.
+   */
+  mesesTratados() {
+    const raw = this.state.rawMonths || [], st = this.state;
+    const chave = raw.length + '|' + raw.reduce((s, r) => s + (r.vendas || []).length + (r.distratos || []).length, 0) + '|' + st.fCidade + '|' + st.fEmpresa + '|' + st.fOrigem + '|' + (st.origemLotes ? st.origemLotes.length : -1);
+    if (this._mesesTr && this._mesesTrChave === chave) return this._mesesTr;
+    const mapa = new Map(), vistosV = new Set(), vistosD = new Set();
+    const linha = (y, m) => { const k = y + '-' + m; if (!mapa.has(k)) mapa.set(k, { year: y, month: m, vendas: [], distratos: [] }); return mapa.get(k); };
+    const ym = (d) => { const t = String(d || ''); return /^\d{4}-\d{2}/.test(t) ? [Number(t.slice(0, 4)), Number(t.slice(5, 7))] : null; };
+    const fora = new Set(this.DISTRATOS_FORA);
+    raw.forEach((r) => {
+      (r.vendas || []).forEach((c) => {
+        const id = String(c && c.id != null ? c.id : ''); if (!id || vistosV.has(id)) return; vistosV.add(id);
+        if (!this.passaFiltros(c)) return;
+        const d = ym(this.diaDaVenda(c)) || [r.year, r.month]; linha(d[0], d[1]).vendas.push(c);
+      });
+      (r.distratos || []).forEach((c) => {
+        const id = String(c && c.id != null ? c.id : ''); if (!id || vistosD.has(id)) return; vistosD.add(id);
+        if (fora.has(String(c.number || '').replace(/^CT\s*/i, '').trim())) return;
+        if (!this.passaFiltros(c)) return;
+        const d = ym(this.diaDoDistrato(c)) || [r.year, r.month]; linha(d[0], d[1]).distratos.push(c);
+      });
+    });
+    // mantém os meses do batimento mesmo vazios (para os gráficos)
+    raw.forEach((r) => linha(r.year, r.month));
+    this._mesesTr = [...mapa.values()].sort((a, b) => a.year - b.year || a.month - b.month);
+    this._mesesTrChave = chave;
+    return this._mesesTr;
+  },
+  /** Opções dos filtros Cidade e Empreendedor, a partir dos contratos lidos. */
+  opcoesFiltros() {
+    const cid = new Set(), emp = new Map();
+    (this.state.rawMonths || []).forEach((r) => (r.vendas || []).concat(r.distratos || []).forEach((c) => { cid.add(this.cityFromName(this.resolveEnterprise(c).name)); const e = this.empresaDe(c); emp.set(e.id, e.nome); }));
+    return { cidades: [...cid].filter(Boolean).sort((a, b) => a.localeCompare(b, 'pt-BR')), empresas: [...emp.entries()].sort((a, b) => (Number(a[0]) || 9e9) - (Number(b[0]) || 9e9) || a[1].localeCompare(b[1], 'pt-BR')) };
+  },
+  renderFiltrosExtra() {
+    const box = document.getElementById('comercial-filtros-extra');
+    if (!box) return;
+    const o = this.opcoesFiltros(), st = this.state;
+    const sel = (id, label, itens, atual, todos) => window.MlSelectUnico ? MlSelectUnico.html({ id, label, items: itens, selectedId: atual || '__T', todos: { id: '__T', label: todos }, largura: '100%', semId: true }) : '';
+    box.innerHTML = `${sel('com-f-cidade', 'Cidade', o.cidades.map((c) => ({ id: c, label: c })), st.fCidade, 'Todas as cidades')}
+      ${sel('com-f-empresa', 'Empreendedor', o.empresas.map(([id, n]) => ({ id, label: n })), st.fEmpresa, 'Todos os empreendedores')}
+      <label class="com-f-origem">Origem da venda<select class="idx-select" onchange="ComercialApp.setFiltro('fOrigem', this.value)"><option value="">Todas</option><option value="Interna" ${st.fOrigem === 'Interna' ? 'selected' : ''}>Interna</option><option value="Externa" ${st.fOrigem === 'Externa' ? 'selected' : ''}>Externa</option></select></label>
+      ${st.fCidade || st.fEmpresa || st.fOrigem ? `<button type="button" class="btn btn-secondary com-f-limpar" onclick="ComercialApp.limparFiltros()">Limpar filtros</button>` : ''}`;
+    if (window.MlSelectUnico) {
+      MlSelectUnico.bind('com-f-cidade', { onSelect: (id) => this.setFiltro('fCidade', id === '__T' ? '' : id) });
+      MlSelectUnico.bind('com-f-empresa', { onSelect: (id) => this.setFiltro('fEmpresa', id === '__T' ? '' : id) });
+    }
+  },
+  limparFiltros() { this.state.fCidade = ''; this.state.fEmpresa = ''; this.state.fOrigem = ''; this._mesesTr = null; this.updateDashboardUI(); },
 
   contractQty(contract) {
     const units = (contract && (contract.salesContractUnits || contract.units)) || [];
@@ -448,7 +552,7 @@ const ComercialApp = {
     let m2Venda = 0;
     let m2Dist = 0;
 
-    (this.state.rawMonths || []).forEach((res) => {
+    this.mesesTratados().forEach((res) => {
       const inPeriod = res.year === year && selected.has(res.month);
       const inPeriodPrev = res.year === year - 1 && selected.has(res.month);
       const inYear = res.year === year && res.month <= maxMonth;
@@ -882,6 +986,16 @@ const ComercialApp = {
     set('kpi-variacao-ytd', this.fmtInt(saldoYtd));
     set('kpi-variacao-ytd-comp', this.fmtPct(saldoYtd, saldoYtdAnt, false));
 
+    // 07/12/2026: vendas por distrato (nº de vendas para cada distrato), como no Power BI
+    const rel = (v, d) => (d > 0 ? v / d : v), fr = (x) => x.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    ['kpi-rel-period-lbl'].forEach((id) => set(id, periodLbl));
+    set('kpi-rel-ytd-lbl', `Acum. ${ytdLbl}`);
+    set('kpi-rel', fr(rel(agg.vendasPeriodo, agg.distratosPeriodo)));
+    set('kpi-rel-comp', `ano ant.: <b>${fr(rel(agg.vendasPeriodoAnt, agg.distratosPeriodoAnt))}</b>`);
+    set('kpi-rel-ytd', fr(rel(agg.vendasAno, agg.distratosAno)));
+    set('kpi-rel-ytd-comp', `ano ant.: <b>${fr(rel(agg.vendasAnoAnt, agg.distratosAnoAnt))}</b>`);
+    this.renderFiltrosExtra();
+    if (!this.state.origemLotes) this.carregarOrigemLotes();
     set('comercial-produto-period', periodLbl + ' · ' + agg.year + '  ·  acum. ' + ytdLbl);
     this.renderProdutoTable(agg);
 

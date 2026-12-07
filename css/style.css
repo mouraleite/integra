@@ -6317,7 +6317,7 @@ body.fc-nome-dragging * {
 }
 .com-dash-kpis {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 16px;
 }
@@ -13601,3 +13601,14 @@ div.cem-previa { white-space: normal; }
 .cob-detalhes summary { cursor: pointer; font-weight: 700; color: var(--color-primary); font-size: 14px; }
 .cob-detalhes[open] summary { margin-bottom: 10px; }
 .est-load-cell { padding: 30px 0 !important; background: #fff; }
+
+/* 07/12/2026: Dashboard Comercial — filtros Cidade / Empreendedor / Origem e cartão Vendas por distrato */
+.com-filtros-extra { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; align-items:end; margin-top:10px; }
+.com-filtros-extra .ml-sel { width:100% !important; }
+.com-filtros-extra .ml-sel input { height:40px; box-sizing:border-box; }
+.com-f-origem { display:flex; flex-direction:column; gap:4px; font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase; }
+.com-f-origem select { height:40px; box-sizing:border-box; text-transform:none; }
+.com-f-limpar { height:40px; justify-self:start; }
+.com-kpi--rel { border-top-color:#7c3aed; }
+.com-kpi--rel .com-kpi-val { color:#6d28d9; }
+@media (max-width: 1100px) { .com-filtros-extra { grid-template-columns:1fr 1fr; } }
