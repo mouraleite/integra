@@ -13555,3 +13555,7 @@ div.cem-previa { white-space: normal; }
 .cob-dif { color: #b45309; font-weight: 700; }
 .cob-page, .cob-corpo, .cob-hero > *, .cob-graf-grid > *, .cob-aneis > * { min-width: 0; }
 .cob-kpis { min-width: 0; }
+/* Averbação: abre já no tamanho de trabalho (não cresce depois de carregar os dados). */
+#averb-modal .averb-card { height: min(680px, calc(100vh - 32px)); display: flex; flex-direction: column; overflow: hidden; }
+#averb-modal .averb-body { flex: 1 1 auto; overflow: auto; }
+#averb-modal .averb-head, #averb-modal .averb-foot { flex: 0 0 auto; }
