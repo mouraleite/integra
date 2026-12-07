@@ -60,12 +60,14 @@
       return { ms, itens: a.linhas, total: a.total };
     },
 
-    htmlReceitaBruta() {
+    htmlReceitaBruta() { return this.htmlEmpresaProduto(false); },
+    /** Empresa › produto › centro de custo › plano, com cartões e gráfico do mês (receitas: aba Receita Bruta; despesas: Analítico dos Gastos II, 07/12/2026). */
+    htmlEmpresaProduto(ehDesp) {
       const C = this.C(), F = window.OrionFiltros, d = this.dados, ref = this.base === "forecast" ? "Forecast" : "Orçado";
       const { ms, itens, total } = this.arvItens();
       const mapa = F.mapaCcEmpresa();
       const card = (t, v, cor, sub) => `<div style="flex:1;min-width:190px;background:#fff;border:1px solid #e2e8f0;border-top:4px solid ${cor};border-radius:12px;padding:12px 14px"><div style="font-size:0.7rem;font-weight:700;color:#64748b;text-transform:uppercase">${t}</div><div style="font-size:1.35rem;font-weight:800;color:${cor}">${v}</div>${sub ? `<div style="font-size:0.72rem;color:#64748b">${sub}</div>` : ""}</div>`;
-      const dif = total.realizado - total.orcado;
+      const dif = total.realizado - total.orcado, difBom = ehDesp ? dif <= 0 : dif >= 0;
       const pct = total.orcado > 0 ? ((total.realizado / total.orcado) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%" : "—";
       const R = window.OrionResumoApp;
       const graf = R && typeof R.barrasMes === "function" ? R.barrasMes([{ nome: ref, cor: "#94a3b8", v: total.o }, { nome: "Realizado", cor: "#22a06b", v: total.r }], ms, 1) : "";
@@ -75,11 +77,11 @@
         (x) => ({ chave: String(x.cc), nome: `${x.cc} ${x.cc_nome || ""}` }),
         (x) => ({ chave: String(x.plano), nome: `${x.plano} ${x.plano_nome || ""}${x.fora ? " (sem orçado)" : ""}` })
       ];
-      return `<div style="font-size:0.72rem;color:#64748b;margin-bottom:8px">${ms.map((m) => C.MESES[m - 1]).join(", ")}/${this.esc(this.ano)} · ${d.docs} documento(s) de receitas · realizado pela regra do Integra (caixa e bancos, visão DFC), só dos centros de custo e planos do orçamento.</div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">${card(ref, C.fmtReais(total.orcado, true), "#64748b")}${card("Realizado", C.fmtReais(total.realizado, true), "#105436")}${card("Diferença", C.fmtReais(dif, true), dif < 0 ? "#b91c1c" : "#047857", "realizado − " + ref.toLowerCase())}${card("% realizado", pct, "#22a06b")}</div>
+      return `<div style="font-size:0.72rem;color:#64748b;margin-bottom:8px">${ms.map((m) => C.MESES[m - 1]).join(", ")}/${this.esc(this.ano)} · ${d.docs} documento(s) de ${ehDesp ? "despesas" : "receitas"} · realizado pela regra do Integra (caixa e bancos, visão DFC), só dos centros de custo e planos do orçamento.</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">${card(ref, C.fmtReais(total.orcado, true), "#64748b")}${card("Realizado", C.fmtReais(total.realizado, true), "#105436")}${card("Diferença", C.fmtReais(dif, true), difBom ? "#047857" : "#b91c1c", "realizado − " + ref.toLowerCase() + (ehDesp ? " (negativo = gastou menos)" : ""))}${card("% realizado", pct, "#22a06b")}</div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:12px"><div style="font-weight:800;color:#105436;font-size:0.9rem;margin-bottom:4px">${ref} × Realizado por mês</div>${graf}</div>
         <div class="or-sec" style="font-weight:800;color:#105436;margin:6px 0">Resultado por produto <span style="font-weight:400;color:#64748b;font-size:0.72rem">(empresa › produto › centro de custo › plano)</span></div>
-        ${this.arvHtml(itens, niveis, ref, false, "Empresa / produto / centro de custo / plano")}`;
+        ${this.arvHtml(itens, niveis, ref, !!ehDesp, "Empresa / produto / centro de custo / plano")}`;
     },
 
     htmlGrupoDfc() {
@@ -98,6 +100,7 @@
     if (this === A && this.dados) {
       if (this.visao === "bruta" && this.tipoAtual() === "RECEITAS") return this.htmlReceitaBruta();
       if (this.visao === "dfc" && this.tipoAtual() === "DESPESAS") return this.htmlGrupoDfc();
+      if (this.visao === "empresa") return this.htmlEmpresaProduto(this.tipoAtual() === "DESPESAS");
     }
     return orig.apply(this, arguments);
   };

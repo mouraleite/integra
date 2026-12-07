@@ -195,7 +195,7 @@ window.OrionDashExtras = OrionDashExtras;
     const orig = A.htmlResultado;
     A.htmlResultado = function () {
       const h = orig.apply(this, arguments);
-      if (this !== A || !this.dados || this.visao === "bi" || this.visao === "pagamentos" || this.visao === "bruta") return h;
+      if (this !== A || !this.dados || this.visao === "bi" || this.visao === "pagamentos" || this.visao === "bruta" || this.visao === "empresa") return h;
       try {
         const C = this.C(), F2 = window.OrionFiltros, d = this.dados;
         const ms = F2.mesesAtivos(this, d.ate);

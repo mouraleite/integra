@@ -45,7 +45,8 @@ const OrionDashOrcamento = {
    *  dizendo o que a tabela mostra. Aba com uma opção só não mostra o campo. */
   VISOES: {
     analitico1: [["cc", "Centro de custo", "Cada centro de custo com os seus planos, orçado × realizado mês a mês."], ["dfc", "Grupo da DFC", "Grupo da visão DFC › produto › plano, o mesmo agrupamento das linhas do DFC."]],
-    analitico2: [["plano", "Plano financeiro", "Cada plano financeiro somando todos os centros de custo, mês a mês."]],
+    // 07/12/2026: Empresa › produto e Centro de custo também no Analítico dos Gastos II
+    analitico2: [["plano", "Plano financeiro", "Cada plano financeiro somando todos os centros de custo, mês a mês."], ["empresa", "Empresa › produto", "Empresa › produto › centro de custo › plano, com cartões e gráfico do mês."], ["cc", "Centro de custo", "Cada centro de custo com os seus planos, orçado × realizado mês a mês."]],
     realizado: [["pagamentos", "Lançamentos", "Cada pagamento do caixa que forma o realizado."]],
     investimentos: [["cc", "Centro de custo", "Cada centro de custo com os seus planos, orçado × realizado mês a mês."], ["plano", "Plano financeiro", "Cada plano financeiro somando todos os centros de custo, mês a mês."], ["dfc", "Grupo da DFC", "Grupo da visão DFC › produto › plano, o mesmo agrupamento das linhas do DFC."]],
     bruta: [["bruta", "Empresa › produto", "Empresa › produto › centro de custo › plano, com cartões e gráfico do mês."], ["cc", "Centro de custo", "Cada centro de custo com os seus planos, orçado × realizado mês a mês."]],
