@@ -76,24 +76,17 @@
     fichaDe(r) {
       const LB = window.OrionLandbankCalc, VA = window.OrionViabilidadesApp, visao = this.visaoVG || "consolidado";
       if (r.tipo === "viabilidade") {
-        if (!r.ficha || visao === "empreendedor") return r.ficha || null;
+        if (!r.ficha) return null;
         const dv = VA && (VA.lista || []).find((x) => "v-" + x._id === r.id);
         return dv ? this.fichaViabVisao(dv, visao) : r.ficha;
       }
       const d = LB && VA && typeof this.vvDaObra === "function" ? this.vvDaObra(r) : null;
       if (!d) return r.tipo === "obra" ? this.fichaObra(r) : null;
-      if (visao !== "empreendedor") return this.fichaViabVisao(d, visao);
-      const k = d._id + "|" + (d.versao || 0);
-      this._fichas = this._fichas || {};
-      if (!(k in this._fichas)) {
-        try { const res = VA.resultados(d), f0 = res.fases && res.fases[0]; this._fichas[k] = f0 && res.fases.length === 1 ? LB.ficha(d, VA.fasesDe(d)[0], f0.r, window.OrionViabilidadeCalc, this.criterios) : null; }
-        catch (e) { this._fichas[k] = null; }
-      }
-      return this._fichas[k];
+      return this.fichaViabVisao(d, visao);
     },
     /**
-     * Visão Geral com filtro "Visão de parceria" (07/12/2026). Ficha da viabilidade na visão pedida: a do LB (empreendedor)
-     * refeita sobre o fluxo consolidado (100%) ou sobre o do parceiro (consolidado − empreendedor, mês a mês).
+     * Visão Geral com filtro "Visão de parceria" (07/12/2026). Ficha da viabilidade na visão pedida, sobre o fluxo consolidado
+     * (100%), o do empreendedor (cálculo da viabilidade) ou o do parceiro (consolidado − empreendedor, mês a mês).
      * VGV da visão = VGV bruto × (receita bruta da visão ÷ receita bruta consolidada). Sem rateio configurado: parceiro sem números.
      */
     fichaViabVisao(doc, visao) {
@@ -110,6 +103,7 @@
           const cons = r.monthly_cashflow || [], emp = r.monthly_cashflow_empreendedor || null;
           let fluxo = null;
           if (visao === "consolidado") fluxo = cons;
+          else if (visao === "empreendedor" && base.rateio && emp) fluxo = emp;
           else if (visao === "parceiro" && base.rateio && emp && emp.length === cons.length) {
             fluxo = cons.map((c, i) => { const e = emp[i] || {}, o = {}; Object.keys(c).forEach((kk) => { o[kk] = typeof c[kk] === "number" ? c[kk] - (Number(e[kk]) || 0) : c[kk]; }); return o; });
           }
