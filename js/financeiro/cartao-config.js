@@ -99,16 +99,21 @@ const CartaoConfigApp = {
   /** Empresas e departamentos do Sienge (com cache no Integra). */
   async carregarListas() {
     const s = this.state;
+    // Serviço do Sienge do Integra (SiengeApiService); empresa nova no Sienge entra sozinha na lista.
+    const api = window.SiengeApiService || window.SiengeAPI;
     let emps = [];
     let deps = [];
     try {
-      if (window.SiengeAPI && typeof SiengeAPI.getCompanies === "function") {
-        emps = ((await SiengeAPI.getCompanies()) || []).map((e) => ({ id: String(e.id), name: String(e.name || e.tradeName || e.companyName || "").trim() }));
+      if (api && typeof api.getCompanies === "function") {
+        const r = await api.getCompanies(false);
+        emps = (Array.isArray(r) ? r : (r && r.results) || []).map((e) => ({ id: String(e.id), name: String(e.name || e.tradeName || e.companyName || "").trim() }));
       }
     } catch (e) { console.warn("[Configurações cartão] empresas", e); }
     try {
-      if (window.SiengeAPI && typeof SiengeAPI.getDepartments === "function") {
-        deps = ((await SiengeAPI.getDepartments()) || []).map((d) => ({ id: String(d.id), nome: String(d.name || "").trim() }));
+      if (api && typeof api.getDepartments === "function") {
+        const vistos = new Set();
+        deps = ((await api.getDepartments(false)) || []).map((d) => ({ id: String(d.id), nome: String(d.name || "").trim() }))
+          .filter((d) => d.nome && !vistos.has(d.id) && vistos.add(d.id));
       }
     } catch (e) { console.warn("[Configurações cartão] departamentos", e); }
     // Empresas e departamentos já escolhidos continuam aparecendo mesmo se o Sienge não devolver.
@@ -131,7 +136,6 @@ const CartaoConfigApp = {
       .ccfg-novo{display:flex;gap:8px;align-items:flex-end;margin:8px 0;}
       .ccfg-novo input{height:40px;width:100%;box-sizing:border-box;}
       .ccfg-novo .btn{height:40px;margin:0;display:inline-flex;align-items:center;gap:6px;}
-      .ccfg-cartoes{font-size:.78rem;color:#64748b;}
       @media (max-width:900px){.ccfg-emp{grid-template-columns:1fr;}}
     </style>`;
   },
@@ -150,10 +154,8 @@ const CartaoConfigApp = {
     const lista = this.colaboradores();
     const linhas = lista.map((m, i) => {
       const dep = s.colaboradores[m.chave] && s.colaboradores[m.chave].departamento;
-      const cartoes = [...m.cartoes.values()].map((c) => c.rotulo + (c.finais.size ? " •••• " + [...c.finais].join(", ") : "")).join(" · ");
       return `<tr>
         <td>${this.esc(m.nome)}</td>
-        <td class="ccfg-cartoes">${this.esc(cartoes || "Nenhuma fatura importada")}</td>
         <td style="overflow:visible;">${window.MlSelectUnico ? MlSelectUnico.html({
           id: "ccfg-dep-" + i, items: (s.listaDep || []).map((d) => ({ id: d.id, label: d.nome })),
           selectedId: (dep && dep.id) || "__nenhum", todos: { id: "__nenhum", label: "Sem departamento" }
@@ -178,8 +180,8 @@ const CartaoConfigApp = {
           </div>
           ${lista.length ? `<div class="cc-scroll" style="max-height:none;overflow:visible;">
             <table class="cc-table ccon-table">
-              <colgroup><col style="width:26%"><col style="width:34%"><col></colgroup>
-              <thead><tr><th>Colaborador</th><th>Cartões</th><th>Departamento</th></tr></thead>
+              <colgroup><col style="width:40%"><col></colgroup>
+              <thead><tr><th>Colaborador</th><th>Departamento</th></tr></thead>
               <tbody>${linhas}</tbody>
             </table>
           </div>` : `<div class="tvig-empty">Nenhum colaborador ainda. Importe uma fatura na tela Cartão de crédito ou inclua o nome acima.</div>`}
