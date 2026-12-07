@@ -251,11 +251,12 @@ const OrionObrasApp = {
     const reusa = !completo && cronAnt && !cronAnt.erro && cronAnt.lidoEm && Date.now() - new Date(cronAnt.lidoEm).getTime() < 7 * 86400000;
     const pCron = reusa ? Promise.resolve(cronAnt) : this.lerCronograma(g);
     pCron.catch(() => {});
-    for (const m of g.membros) {
+    // 07/12/2026: os centros da obra são lidos ao mesmo tempo (a fila do bulk-data continua limitando a 2 consultas por vez)
+    const lidos = await Promise.all(g.membros.map((m) => {
       const anterior = antes && (antes.centros || []).find((c) => c.cc === m.cc);
-      const e = await this.lerCentro(m.cc, (t) => { this.passo = `${g.nome}: ${t}`; this.render(); }, { empresas, anterior: anterior && anterior.entrada, completo });
-      centros.push({ cc: m.cc, nome: m.nome, entrada: e });
-    }
+      return this.lerCentro(m.cc, (t) => { this.passo = `${g.nome}: ${t}`; this.render(); }, { empresas, anterior: anterior && anterior.entrada, completo });
+    }));
+    g.membros.forEach((m, i) => centros.push({ cc: m.cc, nome: m.nome, entrada: lidos[i] }));
     this.passo = `${g.nome}: cronograma de desembolso da obra (orçamento no Sienge)…`; this.render();
     const cronograma = await pCron;
     const doc = { chave: g.chave, nome: g.nome, em: new Date().toISOString(), por: (window.OrionStore && OrionStore.usuario()) || "", centros, cronograma };
