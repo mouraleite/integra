@@ -2588,28 +2588,84 @@ const RelacionamentoApp = {
     await this.abrirAverbacao();
   },
 
+  /** Representante legal do preâmbulo da empresa: "... procurador|sócio|administrador NOME, ... C.P.F ... nº 000.000.000-00". */
+  _representantePreambulo(texto) {
+    const t = String(texto || "").replace(/\*+/g, "").replace(/\s+/g, " ");
+    const m = t.match(/(procurador|s[óo]cio|administrador|representante legal)\s+([A-ZÀ-Ý][A-ZÀ-Ý.'\s]+?)\s*,/);
+    if (!m) return { nome: "", cpf: "", qualidade: "" };
+    const resto = t.slice(m.index);
+    const c = resto.match(/C\.?\s*P\.?\s*F\.?[^\d]{0,25}(\d{3}\.?\d{3}\.?\d{3}\s*-?\s*\d{2})/i);
+    const dig = c ? c[1].replace(/\D/g, "") : "";
+    return {
+      nome: m[2].trim(),
+      cpf: dig.length === 11 ? dig.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : "",
+      qualidade: /procurador/i.test(m[1]) ? "procurador" : "representante legal"
+    };
+  },
+
+  /** Seletor de cartório da averbação: a mesma lista da autorização de escritura. */
+  _averbPintarCartorio() {
+    const box = document.getElementById("averb-cartorio-box");
+    const hidden = document.getElementById("averb-cartorio");
+    if (!box || !hidden) return;
+    const items = this.getCartoriosList().map((c) => ({ id: c.nome, label: String(c.nome || "").toLocaleUpperCase("pt-BR") }));
+    const st = this._averbCart || (this._averbCart = { aberto: false, busca: "" });
+    if (!window.MlEmpresaFilter) {
+      box.innerHTML = `<select class="form-control" style="width:100%;" onchange="document.getElementById('averb-cartorio').value=this.value"><option value="">Selecione o cartório</option>${items.map((it) => `<option value="${this._escDoc(it.id)}"${it.id === hidden.value ? " selected" : ""}>${this._escDoc(it.label)}</option>`).join("")}</select>`;
+      return;
+    }
+    box.innerHTML = MlEmpresaFilter.html({
+      id: "averb-cartorio-filtro", label: "Cartório", items, selectedIds: hidden.value ? [hidden.value] : [],
+      open: !!st.aberto, query: st.busca || "", emptyMeansAll: false, emptyLabel: "Selecione o cartório", single: true
+    });
+    const pintarLista = () => {
+      const el = document.getElementById("averb-cartorio-filtro-list");
+      if (el) el.innerHTML = MlEmpresaFilter.listHtml({ id: "averb-cartorio-filtro", items, selectedIds: hidden.value ? [hidden.value] : [], query: st.busca || "", single: true, keepOrder: true });
+    };
+    MlEmpresaFilter.bind("averb-cartorio-filtro", {
+      toggleOpen: () => { st.aberto = !st.aberto; this._averbPintarCartorio(); },
+      setQuery: (q) => { st.busca = q || ""; pintarLista(); },
+      toggleId: (id, on) => { hidden.value = on ? String(id) : ""; st.aberto = false; st.busca = ""; this._averbPintarCartorio(); },
+      selectNone: () => { hidden.value = ""; this._averbPintarCartorio(); }
+    });
+    if (window.lucide) lucide.createIcons();
+  },
+
   async abrirAverbacao() {
     const ctx = RelacionamentoState.quitacao;
     if (!ctx || !ctx.sale) { alert("Busque e selecione um contrato antes de gerar o documento."); return; }
     if (!ctx.quitado) { alert("A averbação de quitação só pode ser gerada com o título quitado. " + (ctx.quitadoMotivo || "")); return; }
-    const { legalBase } = this._escDocBase(ctx, {});
+    const { legalBase, preambleText } = this._escDocBase(ctx, {});
     const cidade = String(legalBase.CIDADE_LOTEAMENTO || "").trim();
     const cfg = this._averbCfg();
     const esc = (v) => this._escDoc(v == null ? "" : v);
+    // Representante legal: o do preâmbulo da empresa. Sem nome no preâmbulo, digita (guardado por empresa).
+    const empKey = String(preambleText || "").split(",")[0].trim().toUpperCase();
+    const rep = this._representantePreambulo(preambleText);
+    const doPreambulo = !!(rep.nome && rep.cpf);
+    const repSalvo = (cfg.repPor && cfg.repPor[empKey]) || {};
+    this._averbRep = doPreambulo ? rep : null;
+    // Cartório: a mesma lista da autorização de escritura; o último escolhido para a cidade, ou o da cidade.
+    const lista = this.getCartoriosList();
+    const salvo = cfg.cartorioPor && cfg.cartorioPor[cidade];
+    const cartorio = (salvo && lista.some((c) => c.nome === salvo)) ? salvo : (this.pickCartorioForCidade(cidade) || "");
+    this._averbCart = { aberto: false, busca: "" };
     document.getElementById("averb-modal")?.remove();
     const ov = document.createElement("div");
     ov.id = "averb-modal";
     ov.style.cssText = "position:fixed;inset:0;z-index:2147483002;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
-    const campo = (id, rot, val, ph) => `<label style="display:block;font-size:0.8rem;font-weight:700;color:#334155;margin:10px 0 4px;">${rot}</label><input id="${id}" class="form-control" value="${esc(val)}" placeholder="${esc(ph || "")}" style="width:100%;">`;
-    ov.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:620px;max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:22px;">
+    const rot = (t, nota) => `<label style="display:block;font-size:0.8rem;font-weight:700;color:#334155;margin:10px 0 4px;">${t}${nota ? ` <span style="font-weight:500;color:#64748b;">· ${nota}</span>` : ""}</label>`;
+    const campo = (id, r, val, ph, trava, nota) => `${rot(r, nota)}<input id="${id}" class="form-control" value="${esc(val)}" placeholder="${esc(ph || "")}"${trava ? ' readonly style="width:100%;background:#f1f5f9;"' : ' style="width:100%;"'}>`;
+    ov.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:640px;max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:22px;">
       <div style="font-size:1.05rem;font-weight:800;color:#105436;">Averbação de quitação em matrícula</div>
-      <div style="font-size:0.85rem;color:#64748b;margin-top:4px;">Requerimento ao Registro de Imóveis para averbar o Termo de Quitação na matrícula (art. 167, II, 32, da Lei 6.015/1973). Confira os dados abaixo.</div>
-      ${campo("averb-oficial", "Destinatário (Registro de Imóveis)", cfg.oficialPor && cfg.oficialPor[cidade] ? cfg.oficialPor[cidade] : ("Oficial do Cartório de Registro de Imóveis de " + (cidade || "____") + "/SP"))}
+      <div style="font-size:0.85rem;color:#64748b;margin-top:4px;">Requerimento ao cartório para averbar o Termo de Quitação na matrícula (art. 167, II, 32, da Lei 6.015/1973). Confira os dados abaixo.</div>
+      ${rot("Cartório", "mesma lista da autorização de escritura")}
+      <input type="hidden" id="averb-cartorio" value="${esc(cartorio)}"><div id="averb-cartorio-box"></div>
       <label style="display:flex;gap:8px;align-items:center;font-size:0.85rem;margin:12px 0 4px;"><input type="checkbox" id="averb-cessao" onchange="document.getElementById('averb-cessao-txt').style.display=this.checked?'':'none'"> Houve cessão de direitos e obrigações</label>
       <input id="averb-cessao-txt" class="form-control" style="display:none;width:100%;" placeholder="Opcional: data ou dados da cessão">
-      ${campo("averb-rep-nome", "Representante legal (nome)", cfg.repNome || "", "Nome de quem assina pela empresa")}
-      ${campo("averb-rep-cpf", "CPF do representante", cfg.repCpf || "", "000.000.000-00")}
-      ${campo("averb-local", "Local da assinatura", cfg.local || "Botucatu", "Cidade")}
+      ${campo("averb-rep-nome", "Representante legal (nome)", doPreambulo ? rep.nome : (repSalvo.nome || ""), "Nome de quem assina pela empresa", doPreambulo, doPreambulo ? "do preâmbulo da empresa" : "o preâmbulo não traz o representante")}
+      ${campo("averb-rep-cpf", "CPF do representante", doPreambulo ? rep.cpf : (repSalvo.cpf || ""), "000.000.000-00", doPreambulo, doPreambulo ? "do preâmbulo da empresa" : "")}
+      ${campo("averb-local", "Local da assinatura", cidade, "Cidade", false, "cidade do empreendimento")}
       <div id="averb-erro" style="color:#b91c1c;font-size:0.82rem;margin-top:8px;"></div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
         <button type="button" class="btn btn-cancel" onclick="document.getElementById('averb-modal').remove()">Cancelar</button>
@@ -2617,6 +2673,7 @@ const RelacionamentoApp = {
       </div></div>`;
     document.body.appendChild(ov);
     ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+    this._averbPintarCartorio();
     if (window.lucide) lucide.createIcons();
   },
 
@@ -2625,12 +2682,13 @@ const RelacionamentoApp = {
     const val = (id) => String((document.getElementById(id) || {}).value || "").trim();
     const erro = (m) => { const el = document.getElementById("averb-erro"); if (el) el.textContent = m; };
     if (!ctx || !ctx.sale || !ctx.quitado) { erro("O título não está quitado."); return; }
-    const oficial = val("averb-oficial");
+    const cartorio = val("averb-cartorio");
+    const oficial = /^\s*oficial\b/i.test(cartorio) ? cartorio : (cartorio ? "Oficial do " + cartorio : "");
     const repNome = val("averb-rep-nome");
     const repCpfDig = val("averb-rep-cpf").replace(/\D/g, "");
     const local = val("averb-local").replace(/\s*\/\s*SP\s*$/i, "");
     if (!oficial || !repNome || repCpfDig.length !== 11 || !local) {
-      erro("Preencha o destinatário, o nome e o CPF (11 dígitos) do representante legal e o local.");
+      erro("Escolha o cartório e preencha o nome e o CPF (11 dígitos) do representante legal e o local.");
       return;
     }
     const btn = document.getElementById("averb-gerar");
@@ -2651,8 +2709,11 @@ const RelacionamentoApp = {
       }
       const cidade = String(legalBase.CIDADE_LOTEAMENTO || "").trim();
       const cfg = this._averbCfg();
-      cfg.repNome = repNome; cfg.repCpf = val("averb-rep-cpf"); cfg.local = local;
-      cfg.oficialPor = Object.assign({}, cfg.oficialPor || {}, cidade ? { [cidade]: oficial } : {});
+      cfg.cartorioPor = Object.assign({}, cfg.cartorioPor || {}, cidade ? { [cidade]: cartorio } : {});
+      if (!this._averbRep) {
+        const empKey = String(preambleText || "").split(",")[0].trim().toUpperCase();
+        cfg.repPor = Object.assign({}, cfg.repPor || {}, { [empKey]: { nome: repNome, cpf: val("averb-rep-cpf") } });
+      }
       try { localStorage.setItem(this.AVERB_CFG, JSON.stringify(cfg)); } catch (e) {}
 
       const e = (v) => this._escDoc(v == null ? "" : String(v));
@@ -2713,7 +2774,7 @@ const RelacionamentoApp = {
           <div>${e(local)}/SP, ${e(dataExt)}.</div>
           <div style="margin:2.6em auto 0;max-width:460px;">
             <div style="border-top:1px solid #111;padding-top:10px;font-weight:700;">${e(empresa)}</div>
-            <div>Por seu representante legal: ${e(repNome.toUpperCase())}</div>
+            <div>Por seu ${this._averbRep && this._averbRep.qualidade === "procurador" ? "procurador" : "representante legal"}: ${e(repNome.toUpperCase())}</div>
             <div>CPF nº ${e(cpfRep)}</div>
           </div>
         </div></div>`;
