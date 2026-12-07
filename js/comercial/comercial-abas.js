@@ -760,14 +760,23 @@
       if (!forcar) { try { const c = JSON.parse(sessionStorage.getItem(CH) || 'null'); if (c && Date.now() - c.em < 60 * 60000) { this.state.reservas = c.l; this.state.reservasEm = new Date(c.em); return; } } catch (e) { /* lê de novo */ } }
       this._lendoRes = true; this.state.resErro = ''; this.state.resProg = 0;
       const slim = (x) => [x.idreserva, String(x.data_cad || '').slice(0, 10), x.aprovada === 'Sim' ? 1 : 0, x.situacao || '', Number(x.idsituacao) || 0, String(x.codigointerno_empreendimento || ''), x.empreendimento || '', x.unidade || '', String(x.corretor || '').toUpperCase(), String(x.imobiliaria || '').toUpperCase(), x.regiao || '', String(x.data_venda || '').slice(0, 10), String(x.data_cancelamento || '').slice(0, 10), Number(x.valor_contrato) || 0];
-      const pag = async (n) => { const r = await fetch('/api/cvcrm-proxy/v1/cvdw/reservas?pagina=' + n + '&registros_por_pagina=500'); if (!r.ok) throw new Error('CV respondeu ' + r.status); return r.json(); };
+      // o CV limita as chamadas por minuto (429): espera e tenta de novo
+      const pag = async (n) => {
+        for (let t = 0; t < 8; t++) {
+          const r = await fetch('/api/cvcrm-proxy/v1/cvdw/reservas?pagina=' + n + '&registros_por_pagina=500');
+          if (r.ok) return r.json();
+          if (r.status !== 429 && r.status < 500) throw new Error('CV respondeu ' + r.status);
+          await new Promise((ok) => setTimeout(ok, 4000 * (t + 1)));
+        }
+        throw new Error('o CV não respondeu (limite de chamadas)');
+      };
       try {
         const p1 = await pag(1);
         const tot = Number(p1.total_de_paginas) || 1, todos = (p1.dados || []).map(slim);
         let feitas = 1; this.state.resProg = Math.round((feitas / tot) * 100); if (this.state.aba === 'reservas') this.renderExtra();
         const fila = []; for (let i = 2; i <= tot; i++) fila.push(i);
         const trab = async () => { while (fila.length) { const n = fila.shift(); const j = await pag(n); todos.push(...(j.dados || []).map(slim)); feitas += 1; this.state.resProg = Math.round((feitas / tot) * 100); if (this.state.aba === 'reservas' && feitas % 3 === 0) this.renderExtra(); } };
-        await Promise.all([trab(), trab(), trab(), trab()]);
+        await Promise.all([trab(), trab()]);
         this.state.reservas = todos; this.state.reservasEm = new Date();
         try { sessionStorage.setItem(CH, JSON.stringify({ em: Date.now(), l: todos })); } catch (e) { /* sem cache */ }
       } catch (e) { this.state.resErro = e.message || String(e); }
