@@ -4310,6 +4310,9 @@ Promitente comprador(a)</textarea>
                 <button type="button" class="btn btn-outline" id="qui-btn-assinar" disabled aria-disabled="true" title="O envio para assinatura digital ainda não está liberado.">
                   <i data-lucide="pen-line" style="width:16px;"></i> Enviar para assinatura
                 </button>
+                <button type="button" class="btn btn-outline" id="qui-btn-averbacao" style="display:none;" onclick="RelacionamentoApp.abrirAverbacao()" title="Requerimento ao Registro de Imóveis para averbar o Termo de Quitação na matrícula (só para título quitado)">
+                  <i data-lucide="landmark" style="width:16px;"></i> Averbação de quitação em matrícula
+                </button>
                 <button type="button" class="btn btn-primary" id="qui-btn-gerar" onclick="RelacionamentoApp.gerarQuitacaoPdf('quitacao')">
                   <i data-lucide="badge-check" style="width:16px;"></i> Gerar termo de quitação
                 </button>
@@ -9056,7 +9059,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/alerta-ponto.js?v=05e9dc90b1"></script>
   <script defer src="js/engenharia/construcao.js?v=ce27e83633"></script>
   <script defer src="js/nucleo/empresas.js?v=2ece1d0ad3"></script>
-  <script defer src="js/cobranca/relacionamento.js?v=ac5d8923f1"></script>
+  <script defer src="js/cobranca/relacionamento.js?v=c9averb01"></script>
   <script defer src="js/cobranca/aditamento.js?v=2375"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=5a2850f37a"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=3c871a1ed6"></script>

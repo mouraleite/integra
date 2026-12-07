@@ -2429,6 +2429,9 @@ const RelacionamentoApp = {
     }
     const btn = document.getElementById("qui-btn-gerar");
     if (btn) btn.disabled = !info.quitado;
+    // Averbação de quitação em matrícula: só para título quitado.
+    const averb = document.getElementById("qui-btn-averbacao");
+    if (averb) averb.style.display = info.quitado ? "" : "none";
     const assinar = document.getElementById("qui-btn-assinar");
     if (assinar) {
       assinar.disabled = true;
@@ -2548,6 +2551,151 @@ const RelacionamentoApp = {
       await this._emitirQuitacao(ctx, resp === "sim" ? "aviso" : "formal");
     } finally {
       this._quitacaoBusy(false);
+    }
+  },
+
+  /* ---------- Averbação de quitação em matrícula (07/12/2026) ----------
+     Requerimento ao Registro de Imóveis (art. 167, II, 32, da Lei 6.015/1973) para averbar o Termo de Quitação na
+     matrícula. Só para título quitado. Antes de gerar, uma janela confere o cartório, a cessão (se houver), o local e o
+     representante legal (guardado neste navegador para as próximas vezes). */
+  AVERB_CFG: "crm_averbacao_quitacao_cfg",
+
+  _averbCfg() {
+    try { return JSON.parse(localStorage.getItem(this.AVERB_CFG) || "{}") || {}; } catch (e) { return {}; }
+  },
+
+  async abrirAverbacao() {
+    const ctx = RelacionamentoState.quitacao;
+    if (!ctx || !ctx.sale) { alert("Busque e selecione um contrato antes de gerar o documento."); return; }
+    if (!ctx.quitado) { alert("A averbação de quitação só pode ser gerada com o título quitado. " + (ctx.quitadoMotivo || "")); return; }
+    const { legalBase } = this._escDocBase(ctx, {});
+    const cidade = String(legalBase.CIDADE_LOTEAMENTO || "").trim();
+    const cfg = this._averbCfg();
+    const esc = (v) => this._escDoc(v == null ? "" : v);
+    document.getElementById("averb-modal")?.remove();
+    const ov = document.createElement("div");
+    ov.id = "averb-modal";
+    ov.style.cssText = "position:fixed;inset:0;z-index:2147483002;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+    const campo = (id, rot, val, ph) => `<label style="display:block;font-size:0.8rem;font-weight:700;color:#334155;margin:10px 0 4px;">${rot}</label><input id="${id}" class="form-control" value="${esc(val)}" placeholder="${esc(ph || "")}" style="width:100%;">`;
+    ov.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:620px;max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:22px;">
+      <div style="font-size:1.05rem;font-weight:800;color:#105436;">Averbação de quitação em matrícula</div>
+      <div style="font-size:0.85rem;color:#64748b;margin-top:4px;">Requerimento ao Registro de Imóveis para averbar o Termo de Quitação na matrícula (art. 167, II, 32, da Lei 6.015/1973). Confira os dados abaixo.</div>
+      ${campo("averb-oficial", "Destinatário (Registro de Imóveis)", cfg.oficialPor && cfg.oficialPor[cidade] ? cfg.oficialPor[cidade] : ("Oficial de Registro de Imóveis e Anexos da Comarca de " + (cidade || "____") + "/SP"))}
+      <label style="display:flex;gap:8px;align-items:center;font-size:0.85rem;margin:12px 0 4px;"><input type="checkbox" id="averb-cessao" onchange="document.getElementById('averb-cessao-txt').style.display=this.checked?'':'none'"> Houve cessão de direitos e obrigações</label>
+      <input id="averb-cessao-txt" class="form-control" style="display:none;width:100%;" placeholder="Opcional: data ou dados da cessão">
+      ${campo("averb-rep-nome", "Representante legal (nome)", cfg.repNome || "", "Nome de quem assina pela empresa")}
+      ${campo("averb-rep-cpf", "CPF do representante", cfg.repCpf || "", "000.000.000-00")}
+      ${campo("averb-local", "Local da assinatura", cfg.local || "Botucatu", "Cidade")}
+      <div id="averb-erro" style="color:#b91c1c;font-size:0.82rem;margin-top:8px;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+        <button type="button" class="btn btn-cancel" onclick="document.getElementById('averb-modal').remove()">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="averb-gerar" onclick="RelacionamentoApp.gerarAverbacaoPdf()"><i data-lucide="file-text" style="width:16px;"></i> Gerar averbação</button>
+      </div></div>`;
+    document.body.appendChild(ov);
+    ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+    if (window.lucide) lucide.createIcons();
+  },
+
+  async gerarAverbacaoPdf() {
+    const ctx = RelacionamentoState.quitacao;
+    const val = (id) => String((document.getElementById(id) || {}).value || "").trim();
+    const erro = (m) => { const el = document.getElementById("averb-erro"); if (el) el.textContent = m; };
+    if (!ctx || !ctx.sale || !ctx.quitado) { erro("O título não está quitado."); return; }
+    const oficial = val("averb-oficial");
+    const repNome = val("averb-rep-nome");
+    const repCpfDig = val("averb-rep-cpf").replace(/\D/g, "");
+    const local = val("averb-local").replace(/\s*\/\s*SP\s*$/i, "");
+    if (!oficial || !repNome || repCpfDig.length !== 11 || !local) {
+      erro("Preencha o destinatário, o nome e o CPF (11 dígitos) do representante legal e o local.");
+      return;
+    }
+    const btn = document.getElementById("averb-gerar");
+    const btnHtml = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Gerando…"; }
+    try {
+      if (!(await this._garantirMatricula(ctx))) {
+        document.getElementById("averb-modal")?.remove();
+        this._avisoMatriculaSienge(ctx, "a averbação de quitação");
+        return;
+      }
+      await this._carregarUnidadeCompleta(ctx);
+      await this._garantirCompradoresContrato(ctx);
+      const { legalBase, quadraLote, titulo, preambleText } = this._escDocBase(ctx, {});
+      if (!preambleText || /NÃO CADASTRADO/i.test(String(preambleText))) {
+        erro("Preâmbulo não cadastrado para o centro de custo deste contrato. Cadastre-o antes de gerar a averbação.");
+        return;
+      }
+      const cidade = String(legalBase.CIDADE_LOTEAMENTO || "").trim();
+      const cfg = this._averbCfg();
+      cfg.repNome = repNome; cfg.repCpf = val("averb-rep-cpf"); cfg.local = local;
+      cfg.oficialPor = Object.assign({}, cfg.oficialPor || {}, cidade ? { [cidade]: oficial } : {});
+      try { localStorage.setItem(this.AVERB_CFG, JSON.stringify(cfg)); } catch (e) {}
+
+      const e = (v) => this._escDoc(v == null ? "" : String(v));
+      const preambulo = String(preambleText).trim().replace(/[.;,\s]+$/, "");
+      const empresa = (preambulo.split(",")[0] || "MOURA LEITE DESENVOLVIMENTO E URBANIZAÇÃO LTDA").replace(/\*+/g, "").trim().toUpperCase();
+      const matricula = legalBase.MATRICULA || "____";
+      const emp = String(legalBase.EMPREENDIMENTO || "____").replace(/^\s*\d+\s*-\s*/, "");
+      // Compradores do contrato (nome e CPF/CNPJ) e o endereço do titular.
+      const pessoas = (typeof window.salesContractPeople === "function" ? window.salesContractPeople(ctx.sale) : [])
+        .slice().sort((a, b) => (a.main === b.main ? 0 : (a.main ? -1 : 1)));
+      if (!pessoas.length) pessoas.push({ name: (ctx.customer && ctx.customer.name) || ctx.sale.customerName || "____", cpfCnpj: legalBase.CPF_CNPJ || "" });
+      const ident = pessoas.map((p) => {
+        const nome = String(p.name || "").trim().toUpperCase();
+        let doc = this._docFmtCpfCnpj(p.cpfCnpj || "") || "";
+        if (!doc && String(p.id) === String(ctx.customer && ctx.customer.id)) doc = legalBase.CPF_CNPJ || "";
+        const dig = String(doc).replace(/\D/g, "");
+        return `<strong>${e(nome)}</strong>` + (dig ? `, ${dig.length > 11 ? "CNPJ" : "CPF"} nº ${e(doc)}` : "");
+      });
+      const compradores = ident.length === 1 ? ident[0] : ident.slice(0, -1).join("; ") + " e " + ident[ident.length - 1];
+      const endereco = String(legalBase.ENDERECO_CLIENTE || "").trim();
+      const residente = endereco && endereco !== "____"
+        ? `, ${pessoas.length > 1 ? "residentes e domiciliados" : "residente e domiciliado(a)"} em ${e(endereco)}` : "";
+      const cessao = document.getElementById("averb-cessao") && document.getElementById("averb-cessao").checked
+        ? " e, posteriormente, de cessão de direitos e obrigações" + (val("averb-cessao-txt") ? " (" + e(val("averb-cessao-txt")) + ")" : "") : "";
+      const loc = this._localizacaoLote(ctx.unitDetails || {}, { lot: ctx.lot || (ctx.unit && ctx.unit.lot), block: ctx.block || (ctx.unit && ctx.unit.block), empName: emp, cidadeLote: cidade, area: ctx.unit && ctx.unit.area });
+      const descricao = String(loc.texto || "").trim() || ("Lote " + quadraLote + " do loteamento " + emp);
+      const cpfRep = repCpfDig.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+      const dataExt = new Date().toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" });
+      const P = (html) => `<p style="margin:0 0 12px;text-indent:2.5em;">${html}</p>`;
+      const pag1 = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 26px;font-weight:bold;text-transform:uppercase;">Ilustríssimo(a) Senhor(a) ${e(oficial)}</div>
+        <div class="qui-corpo" style="font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;color:#111;">
+        ${P(`${e(preambulo)}, vem, respeitosamente, à presença de Vossa Senhoria, requerer a <strong>averbação do Termo de Quitação</strong> na matrícula nº <strong>${e(matricula)}</strong> desta serventia.`)}
+        ${P(`O imóvel integrou o empreendimento denominado <strong>${e(emp)}</strong>, constituído sob a modalidade de loteamento, tendo sido objeto de instrumento particular de compromisso de compra e venda${cessao}, celebrado com ${compradores}${residente}.`)}
+        ${P(`O preço ajustado no instrumento contratual encontra-se integralmente quitado, conforme demonstra o Termo de Quitação ora apresentado, firmado pela requerente.`)}
+        ${P(`O imóvel está devidamente identificado na matrícula nº <strong>${e(matricula)}</strong>, com a seguinte descrição:`)}
+        <div style="margin:0 0 12px 2.5em;white-space:pre-wrap;">${e(descricao)}</div>
+        ${P(`Diante disso, com fundamento no art. 167, inciso II, item 32, da Lei nº 6.015/1973, requer seja realizada a averbação do Termo de Quitação na matrícula nº <strong>${e(matricula)}</strong>, para os fins previstos no referido dispositivo legal, especialmente quanto à formalização registral da quitação e à exoneração da responsabilidade da empreendedora sobre os tributos municipais incidentes sobre o imóvel, conforme previsto na legislação aplicável.`)}
+        </div>`;
+      const pag2 = `<div class="qui-corpo" style="font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;color:#111;">
+        ${P(`Requer, ainda, que conste expressamente do ato registral que a averbação:`)}
+        <ol style="margin:0 0 12px 2.5em;padding-left:1.2em;">
+          <li style="margin-bottom:4px;">se limita aos efeitos previstos no art. 167, inciso II, item 32, da Lei nº 6.015/1973;</li>
+          <li style="margin-bottom:4px;">não implica transferência do domínio ao compromissário comprador;</li>
+          <li style="margin-bottom:4px;">não substitui o registro do título translativo da propriedade; e</li>
+          <li style="margin-bottom:4px;">não prejudica a análise da sujeição passiva tributária pelo Município, na forma da legislação aplicável.</li>
+        </ol>
+        ${P(`A requerente declara, para os devidos fins, que o presente pedido se baseia na quitação integral do preço do imóvel e na documentação contratual apresentada, permanecendo o compromissário comprador responsável pela adoção das providências necessárias à lavratura e ao registro do título translativo de propriedade, bem como pelas obrigações tributárias e demais encargos que lhe sejam atribuídos no instrumento contratual.`)}
+        ${P(`Diante do exposto, requer o recebimento e o processamento do presente pedido, com a consequente averbação do Termo de Quitação na matrícula nº <strong>${e(matricula)}</strong>, caso atendidos os requisitos legais e registrais aplicáveis.`)}
+        <p style="margin:18px 0 0 2.5em;">Termos em que, pede deferimento.</p>
+        <p style="margin:26px 0 0;text-align:center;">${e(local)}/SP, ${e(dataExt)}.</p>
+        <div style="margin:60px auto 0;width:75%;text-align:center;">
+          <div style="border-top:1px solid #111;padding-top:6px;font-weight:bold;">${e(empresa)}</div>
+          <div>Por seu representante legal: ${e(repNome.toUpperCase())} · CPF nº ${e(cpfRep)}</div>
+        </div></div>`;
+      const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
+      const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
+      const nome = (ctx.customer && ctx.customer.name) || ctx.sale.customerName || "";
+      const fileName = typeof window.buildFichaPdfFilename === "function"
+        ? window.buildFichaPdfFilename("Averbação de quitação em matrícula", { contrato: unidade, costCenterId: codEmp, titulo, nome })
+        : "Averbação de quitação em matrícula | Título " + titulo + ".pdf";
+      await this._baixarPaginasPdf([pag1, pag2], fileName);
+      document.getElementById("averb-modal")?.remove();
+    } catch (err) {
+      console.error("Erro ao gerar a averbação de quitação", err);
+      erro("Não foi possível gerar o documento: " + ((err && err.message) || err));
+    } finally {
+      if (btn && document.body.contains(btn)) { btn.disabled = false; btn.innerHTML = btnHtml; }
     }
   },
 
