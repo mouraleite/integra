@@ -203,41 +203,31 @@
       return '<div class="cob-kpi"><span>' + esc(rotulo) + "</span><strong>" + esc(valor) + "</strong></div>";
     },
 
-    // Desenho da obra: andares preenchidos conforme o % medido (o último andar fica parcial), com guindaste no topo.
-    predioSvg: function(pctObra) {
-      const andares = 12, w = 150, h = 15, x0 = 45, base = 262;
-      const cheio = Math.max(0, Math.min(andares, andares * num(pctObra) / 100));
-      let s = '<svg class="cob-predio" viewBox="0 0 240 280" role="img" aria-label="Obra ' + pct(pctObra) + ' medida">';
-      s += '<rect x="0" y="' + (base + 2) + '" width="240" height="16" rx="3" fill="#d6c7a8"/>';
-      for (let i = 0; i < andares; i++) {
-        const y = base - (i + 1) * (h + 3);
-        const frac = Math.max(0, Math.min(1, cheio - i));
-        s += '<rect x="' + x0 + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="none" stroke="#cbd5e1" stroke-dasharray="3 3"/>';
-        if (frac > 0) {
-          s += '<rect class="cob-andar" style="animation-delay:' + (i * 0.07).toFixed(2) + 's" x="' + x0 + '" y="' + y + '" width="' + (w * frac).toFixed(1) + '" height="' + h + '" rx="2" fill="' + (frac < 1 ? "#ea7a2a" : "#105436") + '"/>';
-          for (let j = 0; j < 6; j++) {
-            const wx = x0 + 10 + j * 24;
-            if (wx + 12 <= x0 + w * frac) s += '<rect x="' + wx + '" y="' + (y + 4) + '" width="12" height="7" rx="1" fill="#e8f3ed" opacity=".85"/>';
+    // Planta do loteamento (vista de cima): quadras com lotes que ficam verdes conforme o % medido.
+    loteSvg: function(pctObra) {
+      const quadras = [[20, 20], [130, 20], [240, 20], [20, 120], [130, 120], [240, 120]];
+      const porQuadra = 12, total = quadras.length * porQuadra;
+      const prontos = Math.round(total * Math.max(0, Math.min(100, num(pctObra))) / 100);
+      let s = '<svg class="cob-lote" viewBox="0 0 350 220" role="img" aria-label="Loteamento ' + pct(pctObra) + ' medido">';
+      s += '<rect x="0" y="0" width="350" height="220" rx="12" fill="#e7efe9"/>';
+      // ruas
+      s += '<g fill="#cfd6dc"><rect x="0" y="100" width="350" height="16"/><rect x="110" y="0" width="16" height="220"/><rect x="220" y="0" width="16" height="220"/></g>';
+      s += '<g stroke="#fff" stroke-width="1.5" stroke-dasharray="6 6"><line x1="0" y1="108" x2="350" y2="108"/><line x1="118" y1="0" x2="118" y2="220"/><line x1="228" y1="0" x2="228" y2="220"/></g>';
+      let n = 0;
+      quadras.forEach(function(q) {
+        for (let r = 0; r < 2; r++) {
+          for (let c = 0; c < 6; c++) {
+            const pronto = n < prontos;
+            const x = q[0] + c * 15, y = q[1] + r * 36;
+            s += '<rect class="cob-lt' + (pronto ? " ok" : "") + '" style="animation-delay:' + (n * 0.012).toFixed(3) + 's" x="' + x + '" y="' + y + '" width="13" height="33" rx="2" fill="' + (pronto ? "#105436" : "#fff") + '" stroke="' + (pronto ? "#0b3d27" : "#b8c4bd") + '" stroke-width="1"/>';
+            n++;
           }
         }
-      }
-      const topo = base - Math.ceil(Math.max(cheio, 1)) * (h + 3);
-      // guindaste
-      s += '<g stroke="#f2a33a" stroke-width="3" fill="none"><line x1="212" y1="' + (base + 2) + '" x2="212" y2="' + (topo - 26) + '"/>'
-        + '<line x1="120" y1="' + (topo - 22) + '" x2="232" y2="' + (topo - 22) + '"/><line x1="212" y1="' + (topo - 36) + '" x2="140" y2="' + (topo - 22) + '"/></g>'
-        + '<line x1="140" y1="' + (topo - 22) + '" x2="140" y2="' + (topo - 6) + '" stroke="#475569" stroke-width="1.5"/>'
-        + '<rect x="133" y="' + (topo - 6) + '" width="14" height="6" fill="#475569"/>';
+      });
+      // praça/sistema de lazer
+      s += '<circle cx="300" cy="200" r="0" fill="none"/>';
       s += "</svg>";
       return s;
-    },
-
-    anel: function(valor, rotulo, cor, detalhe) {
-      const v = Math.max(0, Math.min(100, num(valor)));
-      const r = 34, c = 2 * Math.PI * r;
-      return '<div class="cob-anel"><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="' + r + '" fill="none" stroke="#e2e8f0" stroke-width="9"/>'
-        + '<circle cx="42" cy="42" r="' + r + '" fill="none" stroke="' + cor + '" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + (c * v / 100).toFixed(1) + " " + c.toFixed(1) + '" transform="rotate(-90 42 42)"/>'
-        + '<text x="42" y="47" text-anchor="middle">' + Math.round(v) + "%</text></svg>"
-        + "<b>" + esc(rotulo) + "</b><small>" + esc(detalhe || "") + "</small></div>";
     },
 
     periodo: function() {
@@ -262,17 +252,58 @@
       return { p: p, c: c };
     },
 
+    // Etapas da infraestrutura do loteamento: o primeiro grupo do IDD com cada nome (comprometido acumulado ÷ orçado).
+    ETAPAS: [
+      ["TERRAPLENAGEM", "Terraplenagem", "mountain"], ["DEMARCA", "Demarcação dos lotes", "map-pin"],
+      ["GALERIA PLUVIAL", "Drenagem (galeria pluvial)", "cloud-rain"], ["REDE DE ESGOTO", "Rede de esgoto", "waves"],
+      ["REDE DE ÁGUA", "Rede de água", "droplets"], ["GUIAS E SARJETAS", "Guias e sarjetas", "minus"],
+      ["SISTEMA VIÁRIO", "Pavimentação e sistema viário", "route"], ["REDE ELÉTRICA", "Rede elétrica e iluminação", "zap"],
+      ["AMBIENTAL", "Ambiental e paisagismo", "trees"], ["INFRAESTRUTURA COMPLEMENTAR", "Lazer e complementares", "tent-tree"]
+    ],
+    etapas: function() {
+      const i = this.indiceMes();
+      const itens = [];
+      (this.dados().unidades || []).forEach(function(u) { (u.itens || []).forEach(function(it) { if (it.grupo) itens.push(it); }); });
+      return this.ETAPAS.map(function(e) {
+        const it = itens.find(function(x) { return String(x.desc || "").toUpperCase().indexOf(e[0]) === 0; });
+        if (!it || !(num(it.total) > 0)) return null;
+        const c = somaAte(it.c, i);
+        return { nome: e[1], icone: e[2], orcado: num(it.total), comprometido: c, pct: c / num(it.total) * 100 };
+      }).filter(Boolean);
+    },
+
     htmlResumo: function() {
       const d = this.dados();
       const i = this.indiceMes();
       const mes = this.nomeMes();
+      const total = (d.idt.linhas || []).find((l) => l.unidade === "Obra") || {};
+      const orc = num(total.orcado);
+      const refData = dataBr(d.idt && d.idt.referencia);
+      const ref = refData === "—" ? "—" : (["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"][Number(refData.slice(3, 5)) - 1] + "/" + refData.slice(8));
+      const per = this.periodo();
+      const medido = num(total.medidoPct);
+      const saldo = orc - num(total.tendencia);
+      const frase = "A obra está com " + pct(medido, 1) + " medido"
+        + (per ? " e " + pct(per.decorrido, 0) + " do prazo corrido" : "")
+        + ". A tendência fecha " + brl(Math.abs(saldo)) + (saldo >= 0 ? " abaixo" : " acima") + " do orçado.";
+      const big = function(rot, val, sub, cls) {
+        return '<div class="cob-big' + (cls ? " " + cls : "") + '"><span>' + rot + "</span><strong>" + val + "</strong>" + (sub ? "<small>" + sub + "</small>" : "") + "</div>";
+      };
+      const etapas = this.etapas().map(function(e) {
+        const p = Math.min(100, e.pct);
+        const cls = e.pct >= 99.5 ? "ok" : (e.pct >= 50 ? "meio" : "inicio");
+        return '<div class="cob-etapa ' + cls + '"><i data-lucide="' + e.icone + '"></i><div class="cob-etapa-txt"><div class="cob-etapa-top"><b>' + esc(e.nome) + "</b><span>" + pct(e.pct, 0) + "</span></div>"
+          + '<div class="cob-etapa-barra"><div style="width:' + p.toFixed(1) + '%"></div></div>'
+          + "<small>" + brl(e.comprometido) + " de " + brl(e.orcado) + "</small></div></div>";
+      }).join("");
+      // Tabelas (detalhe, recolhido)
       const raizes = (d.unidades || []).map((u) => {
         const item = (u.itens || [])[0];
-        const linha = item ? this.linhaIdd(item, i) : null;
-        return { unidade: u.id, nome: u.nome, linha: linha };
+        return { unidade: u.id, nome: u.nome, linha: item ? this.linhaIdd(item, i) : null };
       }).filter((x) => x.linha);
       let pMes = 0, cMes = 0, pAc = 0, cAc = 0;
       raizes.forEach((x) => { pMes += x.linha.pMes; cMes += x.linha.cMes; pAc += x.linha.pAc; cAc += x.linha.cAc; });
+      const iddAc = indice(pAc, cAc);
       const idt = ((d.idt && d.idt.linhas) || []).map((l) => "<tr" + (l.unidade === "Obra" ? ' class="cob-grupo"' : "") + ">"
         + "<td>" + esc(l.unidade) + "</td><td>" + esc(l.nome) + "</td><td class=\"cob-num\">" + pct(l.medidoPct, 2) + "</td>"
         + "<td class=\"cob-num\">" + brl(l.orcado) + "</td><td class=\"cob-num\">" + brl(l.valorMedido) + "</td><td class=\"cob-num\">" + brl(l.realizado) + "</td>"
@@ -285,58 +316,36 @@
           + "<td class=\"cob-num\">" + brl(x.linha.pAc) + "</td><td class=\"cob-num\">" + brl(x.linha.cAc) + "</td>"
           + '<td class="cob-num"><span class="' + cls + '">' + textoIndice(x.linha.idd) + "</span></td></tr>";
       }).join("");
-      const total = (d.idt.linhas || []).find((l) => l.unidade === "Obra") || {};
-      const orc = num(total.orcado) || 1;
-      const refData = dataBr(d.idt && d.idt.referencia);
-      const ref = refData === "—" ? "—" : (["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"][Number(refData.slice(3, 5)) - 1] + "/" + refData.slice(8));
-      const per = this.periodo();
-      const iddAc = indice(pAc, cAc);
-      const linhaTempo = per ? '<div class="cob-tempo">'
-        + '<div class="cob-tempo-rot"><span>Início ' + per.ini.toLocaleDateString("pt-BR") + "</span><b>Prazo decorrido: " + pct(per.decorrido, 0) + "</b><span>Término " + per.fim.toLocaleDateString("pt-BR") + "</span></div>"
-        + '<div class="cob-tempo-barra"><div class="cob-tempo-prazo" style="width:' + per.decorrido.toFixed(1) + '%"></div>'
-        + '<div class="cob-tempo-fisico" style="width:' + Math.min(100, num(total.medidoPct)).toFixed(1) + '%"></div>'
-        + '<i class="cob-tempo-hoje" style="left:' + per.decorrido.toFixed(1) + '%" title="Hoje"></i></div>'
-        + '<div class="cob-tempo-leg"><span><i class="l1"></i>Prazo decorrido</span><span><i class="l2"></i>Medido (' + pct(total.medidoPct, 1) + ")</span><span>Faltam cerca de " + per.mesesFaltam + " meses</span></div>"
-        + "</div>" : "";
-      const situacao = num(total.medidoPct) >= (per ? per.decorrido : 0)
-        ? '<span class="cob-sit ok">Medição à frente do prazo</span>' : '<span class="cob-sit atencao">Medição atrás do prazo</span>';
       return ''
         + '<div class="cob-hero">'
-        + '<div class="cob-hero-obra">' + this.predioSvg(total.medidoPct)
-        + '<div class="cob-hero-num"><strong>' + pct(total.medidoPct, 1) + '</strong><span>medido até ' + esc(ref) + "</span>" + situacao + "</div></div>"
+        + '<div class="cob-hero-obra">' + this.loteSvg(medido)
+        + '<div class="cob-hero-num"><strong>' + pct(medido, 1) + "</strong><span>da obra medida até " + esc(ref) + "</span></div></div>"
         + '<div class="cob-hero-info">'
         + '<h2 class="cob-hero-tit">' + esc(d.obra) + " · " + esc(d.nome) + "</h2>"
-        + linhaTempo
-        + '<div class="cob-aneis">'
-        + this.anel(num(total.valorMedido) / orc * 100, "Medido", "#105436", brl(total.valorMedido))
-        + this.anel(num(total.realizado) / orc * 100, "Realizado", "#1b8253", brl(total.realizado))
-        + this.anel(num(total.comprometido) / orc * 100, "Comprometido", "#ea7a2a", brl(total.comprometido))
-        + this.anel(num(total.tendencia) / orc * 100, "Tendência", num(total.tendencia) > orc ? "#b91c1c" : "#64748b", brl(total.tendencia))
+        + '<p class="cob-frase">' + esc(frase) + "</p>"
+        + (per ? '<div class="cob-tempo"><div class="cob-tempo-rot"><span>' + per.ini.toLocaleDateString("pt-BR") + "</span><span>" + per.fim.toLocaleDateString("pt-BR") + "</span></div>"
+          + '<div class="cob-tempo-barra"><div class="cob-tempo-prazo" style="width:' + per.decorrido.toFixed(1) + '%"></div><div class="cob-tempo-fisico" style="width:' + Math.min(100, medido).toFixed(1) + '%"></div></div>'
+          + '<div class="cob-tempo-leg"><span><i class="l1"></i>Prazo corrido ' + pct(per.decorrido, 0) + '</span><span><i class="l2"></i>Medido ' + pct(medido, 1) + "</span></div></div>" : "")
+        + '<div class="cob-bigs">'
+        + big("Orçado", brl(orc), "")
+        + big("Tendência", brl(total.tendencia), (saldo >= 0 ? "economia de " : "estouro de ") + brl(Math.abs(saldo)), saldo >= 0 ? "bom" : "ruim")
+        + big("Verba disponível", brl(total.verba), "orçado menos o já contratado")
         + "</div></div></div>"
-        + '<div class="cob-kpis">'
-        + this.kpi("Orçado", brl(total.orcado))
-        + this.kpi("Medido até " + ref, brl(total.valorMedido))
-        + this.kpi("Realizado até " + ref, brl(total.realizado))
-        + this.kpi("Tendência", brl(total.tendencia))
-        + this.kpi("Verba disponível", brl(total.verba))
-        + this.kpi("IDD acum. " + mes, textoIndice(iddAc))
-        + "</div>"
-        + '<div class="cob-graf-grid">'
-        + '<section class="cob-sub cob-graf"><h3 class="cob-sec">Desembolso acumulado · planejado x comprometido</h3><div class="cob-canvas"><canvas id="cob-graf-desemb"></canvas></div>'
-        + '<p class="cob-nota cob-nota-p">Barras: valores do mês. Linhas: acumulados desde janeiro/2023. A linha vertical marca ' + esc(mes) + ".</p></section>"
-        + '<section class="cob-sub cob-graf"><h3 class="cob-sec">Custo por unidade · IDT até ' + esc(ref) + '</h3><div class="cob-canvas"><canvas id="cob-graf-unid"></canvas></div></section>'
-        + "</div>"
+        + '<section class="cob-card"><h3 class="cob-sec">Etapas da infraestrutura <small>contratado até ' + esc(mes) + " ÷ orçado</small></h3>"
+        + '<div class="cob-etapas">' + etapas + "</div></section>"
+        + '<section class="cob-card"><h3 class="cob-sec">Gasto acumulado: planejado x contratado</h3><div class="cob-canvas"><canvas id="cob-graf-desemb"></canvas></div></section>'
         + '<div id="cob-rao-box"></div>'
-        + '<section class="cob-sub"><h3 class="cob-sec">Custo e tendência · IDT até ' + esc(dataBr(d.idt && d.idt.referencia)) + "</h3>"
-        + '<p class="cob-nota">Tendência é o realizado acumulado mais o custo reprogramado. Verba disponível é o orçado menos o comprometido. O desvio é o valor medido menos o realizado.</p>'
+        + '<details class="cob-detalhes"><summary>Ver detalhes (IDT e IDD por unidade)</summary>'
+        + '<section class="cob-sub"><h3 class="cob-sec">Custo e tendência · IDT até ' + esc(refData) + "</h3>"
+        + '<p class="cob-nota cob-nota-p">Tendência é o realizado acumulado mais o custo reprogramado. Verba disponível é o orçado menos o comprometido. O desvio é o valor medido menos o realizado.</p>'
         + '<div class="cob-table-wrap"><table class="cob-table"><thead><tr><th>Unidade</th><th>Nome</th><th class="cob-num">% medido</th><th class="cob-num">Orçado</th><th class="cob-num">Valor medido</th><th class="cob-num">Realizado</th><th class="cob-num">Desvio</th><th class="cob-num">Comprometido</th><th class="cob-num">Verba</th><th class="cob-num">Reprogramado</th><th class="cob-num">Tendência</th></tr></thead><tbody>'
         + idt + "</tbody></table></div></section>"
-        + '<section class="cob-sub"><h3 class="cob-sec">Desembolso · IDD em ' + esc(mes) + "</h3>"
-        + '<p class="cob-nota">IDD = planejado acumulado ÷ comprometido acumulado, desde janeiro/2023 até o mês. Acima de 1, o comprometido ficou abaixo do planejado.</p>'
+        + '<section class="cob-sub"><h3 class="cob-sec">Desembolso · IDD em ' + esc(mes) + " · IDD acumulado " + textoIndice(iddAc) + "</h3>"
+        + '<p class="cob-nota cob-nota-p">IDD = planejado acumulado ÷ comprometido acumulado, desde janeiro/2023 até o mês. Acima de 1, o comprometido ficou abaixo do planejado.</p>'
         + '<div class="cob-table-wrap"><table class="cob-table"><thead><tr><th>Unidade</th><th>Nome</th><th class="cob-num">Planejado no mês</th><th class="cob-num">Comprometido no mês</th><th class="cob-num">Planejado acum.</th><th class="cob-num">Comprometido acum.</th><th class="cob-num">IDD</th></tr></thead><tbody>'
         + idd
         + "<tr class=\"cob-grupo\"><td></td><td>UC2 + UC4</td><td class=\"cob-num\">" + brl(pMes) + "</td><td class=\"cob-num\">" + brl(cMes) + "</td><td class=\"cob-num\">" + brl(pAc) + "</td><td class=\"cob-num\">" + brl(cAc) + "</td><td class=\"cob-num\"><span class=\"" + (iddAc != null && iddAc < 1 ? "cob-idd is-baixo" : "cob-idd") + "\">" + textoIndice(iddAc) + "</span></td></tr>"
-        + "</tbody></table></div></section>";
+        + "</tbody></table></div></section></details>";
     },
 
     desenharGraficos: function() {
@@ -345,75 +354,42 @@
       if (this.aba !== "resumo" || typeof Chart === "undefined") return;
       const d = this.dados();
       const el1 = document.getElementById("cob-graf-desemb");
-      const el2 = document.getElementById("cob-graf-unid");
-      const mil = function(v) { return (num(v) / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 }) + " mil"; };
+      if (!el1) return;
       const rot = (d.meses || []).map(function(m) {
         const p = String(m).split("/");
         return (p[0] || "").slice(0, 3).toLowerCase() + "/" + String(p[1] || "").slice(2);
       });
       const idxMes = this.indiceMes();
-      if (el1) {
-        const sTudo = this.seriesDesembolso();
-        // Só o trecho com valores (do primeiro mês com planejado/comprometido até o último planejado).
-        let i0 = sTudo.p.findIndex(function(v, i) { return v || sTudo.c[i]; });
-        let i1 = sTudo.p.length - 1;
-        while (i1 > 0 && !sTudo.p[i1] && !sTudo.c[i1]) i1--;
-        if (i0 < 0) i0 = 0;
-        i0 = Math.max(0, Math.min(i0, idxMes) - 1);
-        i1 = Math.min(sTudo.p.length - 1, Math.max(i1, idxMes) + 1);
-        const pre = { p: sTudo.p.slice(0, i0).reduce(function(t, v) { return t + v; }, 0), c: sTudo.c.slice(0, i0).reduce(function(t, v) { return t + v; }, 0) };
-        const s = { p: sTudo.p.slice(i0, i1 + 1), c: sTudo.c.slice(i0, i1 + 1) };
-        const idx = idxMes - i0;
-        const rotJ = rot.slice(i0, i1 + 1);
-        let a = pre.p, b = pre.c;
-        const ap = s.p.map(function(v) { return (a += v); });
-        const ac = s.c.map(function(v, i) { return i <= idx ? (b += v) : null; });
-        const marca = {
-          id: "cobMarca",
-          afterDatasetsDraw: function(chart) {
-            const x = chart.scales.x.getPixelForValue(idx);
-            const ctx = chart.ctx, area = chart.chartArea;
-            ctx.save(); ctx.strokeStyle = "#0f172a"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(x, area.top); ctx.lineTo(x, area.bottom); ctx.stroke(); ctx.restore();
-          }
-        };
-        this._charts.push(new Chart(el1.getContext("2d"), {
-          data: {
-            labels: rotJ,
-            datasets: [
-              { type: "bar", label: "Planejado no mês", data: s.p, backgroundColor: "#cbd5e1", yAxisID: "y", order: 3 },
-              { type: "bar", label: "Comprometido no mês", data: s.c.map(function(v, i) { return i <= idx ? v : null; }), backgroundColor: "#f6b27a", yAxisID: "y", order: 3 },
-              { type: "line", label: "Planejado acumulado", data: ap, borderColor: "#475569", borderDash: [5, 4], pointRadius: 0, tension: 0.25, yAxisID: "y2", order: 1 },
-              { type: "line", label: "Comprometido acumulado", data: ac, borderColor: "#105436", backgroundColor: "rgba(16,84,54,.08)", fill: true, pointRadius: 0, tension: 0.25, yAxisID: "y2", order: 1 }
-            ]
-          },
-          options: {
-            responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
-            plugins: { legend: { position: "bottom", labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: function(c) { return c.dataset.label + ": " + brl(c.parsed.y); } } } },
-            scales: {
-              x: { ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 14 } },
-              y: { position: "left", ticks: { callback: mil } },
-              y2: { position: "right", grid: { drawOnChartArea: false }, ticks: { callback: function(v) { return (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi"; } } }
-            }
-          },
-          plugins: [marca]
-        }));
+      const sTudo = this.seriesDesembolso();
+      // Só o trecho com valores (do primeiro mês com planejado/comprometido até o último planejado).
+      let i0 = sTudo.p.findIndex(function(v, i) { return v || sTudo.c[i]; });
+      let i1 = sTudo.p.length - 1;
+      while (i1 > 0 && !sTudo.p[i1] && !sTudo.c[i1]) i1--;
+      if (i0 < 0) i0 = 0;
+      i0 = Math.max(0, Math.min(i0, idxMes) - 1);
+      i1 = Math.min(sTudo.p.length - 1, Math.max(i1, idxMes) + 1);
+      let a = 0, b = 0;
+      const ap = [], ac = [];
+      for (let k = 0; k <= i1; k++) {
+        a += sTudo.p[k]; b += sTudo.c[k];
+        if (k >= i0) { ap.push(a); ac.push(k <= idxMes ? b : null); }
       }
-      if (el2) {
-        const linhas = ((d.idt && d.idt.linhas) || []).filter(function(l) { return l.unidade !== "Obra"; });
-        const ds = [
-          ["Orçado", "orcado", "#cbd5e1"], ["Medido", "valorMedido", "#105436"], ["Realizado", "realizado", "#1b8253"],
-          ["Comprometido", "comprometido", "#ea7a2a"], ["Tendência", "tendencia", "#64748b"]
-        ].map(function(x) { return { label: x[0], data: linhas.map(function(l) { return num(l[x[1]]); }), backgroundColor: x[2], borderRadius: 4 }; });
-        this._charts.push(new Chart(el2.getContext("2d"), {
-          type: "bar",
-          data: { labels: linhas.map(function(l) { return l.unidade + " · " + l.nome; }), datasets: ds },
-          options: {
-            indexAxis: "y", responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { position: "bottom", labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: function(c) { return c.dataset.label + ": " + brl(c.parsed.x); } } } },
-            scales: { x: { ticks: { callback: function(v) { return (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi"; } } } }
-          }
-        }));
-      }
+      const mi = function(v) { return (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi"; };
+      this._charts.push(new Chart(el1.getContext("2d"), {
+        type: "line",
+        data: {
+          labels: rot.slice(i0, i1 + 1),
+          datasets: [
+            { label: "Planejado", data: ap, borderColor: "#94a3b8", borderDash: [6, 4], borderWidth: 2, pointRadius: 0, tension: 0.25 },
+            { label: "Contratado", data: ac, borderColor: "#105436", backgroundColor: "rgba(16,84,54,.10)", fill: true, borderWidth: 3, pointRadius: 0, tension: 0.25 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+          plugins: { legend: { position: "top", align: "end", labels: { boxWidth: 14 } }, tooltip: { callbacks: { label: function(c) { return c.dataset.label + ": " + brl(c.parsed.y); } } } },
+          scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 10 } }, y: { ticks: { callback: mi } } }
+        }
+      }));
     },
 
     // Conferência com o RAO da mesma obra (Engenharia › RAO da obra), quando houver um enviado.
@@ -427,7 +403,7 @@
         const alvo = document.getElementById("cob-rao-box");
         if (!alvo) return;
         if (!reg) {
-          alvo.innerHTML = '<section class="cob-sub cob-rao vazio"><h3 class="cob-sec">Conferência com o RAO</h3><p class="cob-nota">Ainda não há RAO da obra ' + esc(d.obra) + ' em Engenharia › RAO da obra. Quando for enviado, os totais aparecem aqui ao lado dos do IDT.</p></section>';
+          alvo.innerHTML = "";
           return;
         }
         const e = (reg.dados && reg.dados.economico) || {};
@@ -444,7 +420,7 @@
           return "<tr><td>" + rot + '</td><td class="cob-num">' + brl(a) + '</td><td class="cob-num">' + brl(b) + '</td><td class="cob-num ' + (Math.abs(df) < 1 ? "" : "cob-dif") + '">' + brl(df) + "</td></tr>";
         };
         alvo.innerHTML = '<section class="cob-sub cob-rao"><h3 class="cob-sec">Conferência com o RAO · aba ' + esc(reg.aba || reg.ref_mes) + "</h3>"
-          + '<p class="cob-nota">O RAO traz a obra toda; o IDT desta tela, só as unidades UC2 e UC4. Diferença grande costuma ser escopo, não erro.</p>'
+          + '<p class="cob-nota cob-nota-p">O RAO traz a obra toda; o IDT desta tela, só as unidades UC2 e UC4. Diferença grande costuma ser escopo, não erro.</p>'
           + '<div class="cob-table-wrap"><table class="cob-table"><thead><tr><th></th><th class="cob-num">RAO (econômico)</th><th class="cob-num">IDT</th><th class="cob-num">Diferença</th></tr></thead><tbody>'
           + linha("Orçado / Sienge total", tot.sienge, idtTot.orcado)
           + linha("Realizado até o mês do RAO", raoReal, idtTot.realizado)
