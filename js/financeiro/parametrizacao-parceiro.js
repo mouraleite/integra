@@ -3163,7 +3163,6 @@ const ParametrizacaoParceiroApp = {
         </div>
       </div>
       ${this.isSociedade(p) ? this.baseDistribuicaoHtml(p) : ""}
-      ${this.kindOf(p) === "parceria" ? this.parteEmpresaHtml(p) : ""}
       ${this.retencaoSaldoHtml(p)}
     `;
   },
@@ -3596,7 +3595,8 @@ const ParametrizacaoParceiroApp = {
   },
 
   credorTabHtml(p) {
-    if (this.variosCredores(p)) return this.sociosCredorHtml(p);
+    // Parceria: abaixo dos parceiros, quem recebe a parte da empresa (ex.: Moura Leite no Novo Horizonte).
+    if (this.variosCredores(p)) return this.sociosCredorHtml(p) + (this.kindOf(p) === "parceria" ? this.parteEmpresaHtml(p) : "");
     const cred = p.creditor || {};
     const banks = cred.bankList || [];
     const bank = cred.bankInfo || null;
