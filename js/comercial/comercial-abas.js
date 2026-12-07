@@ -558,15 +558,19 @@
         const ofertaIni = (k) => (lancadaNoPeriodo && k < primeira ? 0 : lancadaNoPeriodo && k === primeira ? ofertaFim(k) + (m[k] ? m[k].v - m[k].d : 0) : ofertaFim(k - 1));
         for (let k = k0; k <= kFim; k++) { const s = serie[idx(k)]; if (!s) continue; s.oferta += ofertaIni(k); if (m[k]) { s.v += m[k].v; s.d += m[k].d; } }
         // período selecionado
-        const ksel = j.months.map((mm) => j.year * 12 + mm);
-        let pv = 0, pd = 0; ksel.forEach((k) => { if (m[k]) { pv += m[k].v; pd += m[k].d; } });
         // estoque inicial do período + lançamento dentro do período (BI: vendas ÷ (inicial + lançamentos))
-        const kp = ksel.length ? Math.min(...ksel) : 0;
-        let ofIni = ksel.length ? ofertaIni(kp) : 0;
-        if (lancadaNoPeriodo && primeira > kp && ksel.includes(primeira)) ofIni += ofertaIni(primeira);
+        const janela = (ksel) => {
+          let pv = 0, pd = 0; ksel.forEach((k) => { if (m[k]) { pv += m[k].v; pd += m[k].d; } });
+          const kp = ksel.length ? Math.min(...ksel) : 0;
+          let ofIni = ksel.length ? ofertaIni(kp) : 0;
+          if (lancadaNoPeriodo && primeira > kp && ksel.includes(primeira)) ofIni += ofertaIni(primeira);
+          return { pv, pd, ofIni };
+        };
+        const { pv, pd, ofIni } = janela(j.months.map((mm) => j.year * 12 + mm));
+        const ac = janela(Array.from({ length: j.maxMonth }, (_, i) => j.year * 12 + i + 1));
         let s4 = 0; for (let q = kFim - 3; q <= kFim; q++) if (m[q]) s4 += m[q].v - m[q].d;
         const media4 = s4 / 4;
-        linhas.push({ id: e.id, nome, total: e.units.length, cont, oferta, pv, pd, ofIni, media4, lanc: lancadaNoPeriodo ? primeira : null });
+        linhas.push({ id: e.id, nome, total: e.units.length, cont, oferta, pv, pd, ofIni, apv: ac.pv, apd: ac.pd, aofIni: ac.ofIni, media4, lanc: lancadaNoPeriodo ? primeira : null });
       });
       return { j, linhas, serie };
     },
@@ -579,29 +583,34 @@
     htmlEstoque() {
       if (!this.state.estoquePorEmp) { this.carregarUnidadesEstoque(); return '<div class="com-vel-card com-vel-load"><p>Lendo a Posição de estoque…</p></div>'; }
       const { j, linhas } = this.aggEstoque();
-      const T = linhas.reduce((a, x) => { a.total += x.total; a.oferta += x.oferta; a.pv += x.pv; a.pd += x.pd; a.ofIni += x.ofIni; a.media4 += x.media4; this.SITUACOES.forEach(([c]) => { a.cont[c] = (a.cont[c] || 0) + (x.cont[c] || 0); }); return a; }, { total: 0, oferta: 0, pv: 0, pd: 0, ofIni: 0, media4: 0, cont: {} });
+      const T = linhas.reduce((a, x) => { a.total += x.total; a.oferta += x.oferta; a.pv += x.pv; a.pd += x.pd; a.ofIni += x.ofIni; a.apv += x.apv; a.apd += x.apd; a.aofIni += x.aofIni; a.media4 += x.media4; this.SITUACOES.forEach(([c]) => { a.cont[c] = (a.cont[c] || 0) + (x.cont[c] || 0); }); return a; }, { total: 0, oferta: 0, pv: 0, pd: 0, ofIni: 0, apv: 0, apd: 0, aofIni: 0, media4: 0, cont: {} });
       const vb = (x) => (x.ofIni + x.pd > 0 ? (x.pv / (x.ofIni + x.pd)) * 100 : null), vl = (x) => (x.ofIni > 0 ? ((x.pv - x.pd) / x.ofIni) * 100 : null);
+      const vbA = (x) => vb({ pv: x.apv, pd: x.apd, ofIni: x.aofIni }), vlA = (x) => vl({ pv: x.apv, pd: x.apd, ofIni: x.aofIni });
+      const cardVso = (cls, t, per, ytd, nota) => `<article class="com-kpi ${cls}"><h4>${t}</h4><div class="com-kpi-split">
+        <div><span class="com-kpi-split-lbl">${this.esc(j.rotP)} (período)</span><div class="com-kpi-val">${this.fPc(per)}</div></div>
+        <div><span class="com-kpi-split-lbl">${this.esc(j.rotY)} (acumulado)</span><div class="com-kpi-val">${this.fPc(ytd)}</div></div>
+      </div><div class="com-kpi-avg">${nota}</div></article>`;
       const card = (cls, t, v, nota) => `<article class="com-kpi ${cls}"><h4>${t}</h4><div class="com-kpi-val" style="margin-top:10px">${v}</div><div class="com-kpi-avg">${nota}</div></article>`;
       const dt = String(this.state.estoqueData || '').slice(0, 10).split('-').reverse().join('/');
       const cards = [
         card('com-kpi--venda', 'Estoque à venda', this.fmtInt(T.oferta), `disponível ${this.fmtInt(T.cont.D || 0)} · reservada ${this.fmtInt(T.cont.C || 0)} · proposta ${this.fmtInt(T.cont.P || 0)}`),
         card('com-kpi--var', '% do total em estoque', this.fPc(T.total ? (T.oferta / T.total) * 100 : null), `${this.fmtInt(T.total)} lotes nas obras filtradas`),
         card('com-kpi--plano', 'Duração do estoque', this.duracao(T.oferta, T.media4), `estoque ÷ média do saldo dos últimos 4 meses (${this.fDec(T.media4, 1)}/mês)`),
-        card('com-kpi--rel', 'VSO bruto', this.fPc(vb(T)), `${this.esc(j.rotP)}: vendas ÷ (estoque inicial + lançamentos + distratos)`),
-        card('com-kpi--m2', 'VSO líquido', this.fPc(vl(T)), `${this.esc(j.rotP)}: (vendas − distratos) ÷ (estoque inicial + lançamentos)`)
+        cardVso('com-kpi--rel', 'VSO bruto', vb(T), vbA(T), 'vendas ÷ (estoque inicial + lançamentos + distratos)'),
+        cardVso('com-kpi--m2', 'VSO líquido', vl(T), vlA(T), '(vendas − distratos) ÷ (estoque inicial + lançamentos)')
       ].join('');
       const fora = ['R', 'E', 'M', 'L', 'T'];
       const rows = linhas.sort((a, b) => b.oferta - a.oferta || Number(b.id) - Number(a.id)).map((x) => `<tr><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}${x.lanc ? ' <span class="com-tag">lançamento</span>' : ''}</td>
         <td>${this.fmtInt(x.total)}</td><td>${this.fmtInt(x.cont.V || 0)}</td><td><b>${this.fmtInt(x.oferta)}</b></td><td>${this.fmtInt(x.cont.D || 0)}</td><td>${this.fmtInt(x.cont.C || 0)}</td><td>${this.fmtInt(x.cont.P || 0)}</td>
         <td>${this.fmtInt(fora.reduce((s, c) => s + (x.cont[c] || 0), 0))}</td><td>${this.fPc(x.total ? (x.oferta / x.total) * 100 : null)}</td>
-        <td>${this.fmtInt(x.pv)}</td><td>${this.fmtInt(x.pd)}</td><td>${this.fPc(vb(x))}</td><td>${this.fPc(vl(x))}</td><td>${this.duracao(x.oferta, x.media4)}</td></tr>`).join('');
+        <td>${this.fmtInt(x.pv)}</td><td>${this.fmtInt(x.pd)}</td><td>${this.fPc(vb(x))}</td><td>${this.fPc(vl(x))}</td><td>${this.fPc(vbA(x))}</td><td>${this.fPc(vlA(x))}</td><td>${this.duracao(x.oferta, x.media4)}</td></tr>`).join('');
       return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
-        <div class="com-dash-charts"><div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>VSO mensal</h3><span class="com-dash-card-sub">bruto e líquido · % do estoque no início do mês</span></div>
+        <div class="com-dash-charts"><div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>VSO do mês</h3><span class="com-dash-card-sub">bruto e líquido de cada mês · % do estoque no início do mês</span></div>
           <div class="com-dash-chartbox"><canvas id="com-est-vso"></canvas></div></div></div>
         <div class="com-vel-card" style="margin-top:12px"><h3>Posição do estoque por produto</h3>
-          <p>Posição de estoque gravada no Integra${dt ? ' em ' + dt : ''}. Estoque à venda = disponível + reservada + proposta; reserva técnica, permuta, mútuo, locado e transferido ficam fora. O estoque do início de cada mês é a posição de hoje somando as vendas e tirando os distratos que vieram depois; obra com a primeira venda no período entra como lançamento nesse mês. VSO e vendas: ${this.esc(j.rotP)} · ${j.year}.</p>
-          <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Lotes</th><th>Vendidos</th><th>À venda</th><th>Disponível</th><th>Reservada</th><th>Proposta</th><th>Fora da oferta</th><th>% estoque</th><th>Vendas</th><th>Distratos</th><th>VSO bruto</th><th>VSO líquido</th><th>Duração</th></tr></thead>
-          <tbody>${rows || '<tr><td colspan="14">Nenhuma obra com unidades nos filtros.</td></tr>'}</tbody></table></div></div>`;
+          <p>Posição de estoque gravada no Integra${dt ? ' em ' + dt : ''}. Estoque à venda = disponível + reservada + proposta; reserva técnica, permuta, mútuo, locado e transferido ficam fora. O estoque do início de cada mês é a posição de hoje somando as vendas e tirando os distratos que vieram depois; obra com a primeira venda no período entra como lançamento nesse mês. Período = meses marcados no filtro (${this.esc(j.rotP)} · ${j.year}); acumulado = ${this.esc(j.rotY.replace(/^Acum\.\s*/, ''))} de ${j.year}. O VSO do período e o acumulado usam o estoque do início da janela mais o que foi lançado nela.</p>
+          <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Lotes</th><th>Vendidos</th><th>À venda</th><th>Disponível</th><th>Reservada</th><th>Proposta</th><th>Fora da oferta</th><th>% estoque</th><th>Vendas (período)</th><th>Distratos (período)</th><th>VSO bruto período</th><th>VSO líquido período</th><th>VSO bruto acumulado</th><th>VSO líquido acumulado</th><th>Duração</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="16">Nenhuma obra com unidades nos filtros.</td></tr>'}</tbody></table></div></div>`;
     },
     graficosEstoque() {
       if (!this.state.estoquePorEmp) return;
