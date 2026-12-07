@@ -31131,7 +31131,10 @@ window.enrichCustomerForLegalDocs = async function(customer) {
   const id = c.id || c.customerId;
   const needsRg = !window.pickCustomerRg(c);
   const needsAddr = isBlankLegalField(window.formatLegalCustomerAddress(c));
-  if (id && window.SiengeApiService && typeof SiengeApiService.getCustomer === "function" && (needsRg || needsAddr || isBlankLegalField(c.profession))) {
+  // Cônjuge sem nome válido no objeto da tela: busca o cadastro completo (o nome pode estar só lá).
+  const sp0 = c.spouse && typeof c.spouse === "object" ? c.spouse : null;
+  const needsSpouse = !window.legalSpouseRecord(c) && !!(sp0 || /casad|uni[aã]o/i.test(String(c.maritalStatus || c.civilStatus || "")));
+  if (id && window.SiengeApiService && typeof SiengeApiService.getCustomer === "function" && (needsRg || needsAddr || needsSpouse || isBlankLegalField(c.profession))) {
     try {
       const detail = await SiengeApiService.getCustomer(id);
       if (detail) {
@@ -31446,8 +31449,13 @@ window.buildLegalDocVarMap = function(customer, sale, unit, extras) {
 window.legalSpouseRecord = function(customer) {
   const c = customer || {};
   const sp = c.spouse && typeof c.spouse === "object" ? c.spouse : {};
-  const name = String(sp.name || sp.spouseName || c.spouseName || "").trim();
-  if (!name || name === "-" || name === "- X -" || /^n\/?d$/i.test(name)) return null;
+  // Nome sem letras ("." , "-", "- X -") no cadastro do Sienge não é cônjuge: o termo saía com "." na assinatura.
+  const valido = (v) => {
+    const t = String(v || "").trim();
+    return !!t && !/^n\/?d$/i.test(t) && /[A-Za-zÀ-ú]{2}/.test(t) && !/^-\s*x\s*-$/i.test(t);
+  };
+  const name = [sp.name, sp.spouseName, c.spouseName].map((v) => String(v || "").trim()).find(valido) || "";
+  if (!name) return null;
   return Object.assign({}, sp, { name: name });
 };
 
