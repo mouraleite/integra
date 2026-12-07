@@ -53,9 +53,9 @@
     calc: null, carregando: false, passo: "", erro: "", carregandoBase: false,
     tabs: {
       consolidado: { modo: "orcado", versao: "", visao: "executiva", bloco: "resultado", vCat: "liquido", vMet: "vgv", busca: "", abertos: { receitas: false, despesas: false, vendas: false }, vProd: {} },
-      despesas: { modo: "orcado", versao: "", sort: null },
-      receitas: { modo: "orcado", versao: "", sort: null },
-      vendas: { modo: "orcado", versao: "", sort: null, abertos: {} }
+      despesas: { modo: "orcado", versao: "", sort: null, visao: "resumo", ord: "desvio", soRelev: false, abertosG: {}, foco: null },
+      receitas: { modo: "orcado", versao: "", sort: null, visao: "resumo", ord: "desvio", soRelev: false, abertosG: {}, foco: null },
+      vendas: { modo: "orcado", versao: "", sort: null, abertos: {}, visao: "resumo", gMet: "un", ord: "desvio", foco: null, notas: false }
     },
     cmp: { tipo: "DESPESAS", a: "", b: "", res: null, carregando: false, view: "destaques", desvio: "todos", visao: "executiva", busca: "", mat: "todos", vMet: "vgv", vCat: "todos", modo: "total" },
     vis: { tipo: "DESPESAS", versao: "", vMet: "vgv", exp: {}, dados: null, chave: "", carregando: false },
@@ -824,7 +824,68 @@
     },
 
     /* ================= abas Despesas e Receitas ================= */
+    /** 07/12/2026: abas Despesas e Receitas — resumo executivo (cartões, gráfico, rankings e tabela agrupada); "Por mês" mostra a matriz de antes. */
     htmlDR(aba) {
+      if (!this.calc) return this.precisaCalcular();
+      const t = this.tabs[aba];
+      if ((t.visao || "resumo") === "mes") return this.htmlDRMes(aba);
+      const tipo = aba === "despesas" ? "DESPESAS" : "RECEITAS", inv = tipo === "DESPESAS", ref = t.modo === "orcado" ? "orcado" : "forecast", ms = this.ms();
+      const refLabel = ref === "orcado" ? "Orçado" : "Forecast", rl = refLabel.toLowerCase(), ate = this.calc.ate || 12;
+      const itens = this.drFiltrados(tipo, this.versaoAba(aba));
+      const alterna = this.seg([["resumo", "▦ Resumo"], ["mes", "☰ Por mês"]], "resumo", `${N}.setT('${aba}','visao','$')`);
+      const barra = this.barraModo(aba, `${alterna}<button type="button" class="btn btn-excel" style="height:32px" onclick="${N}.excelDR('${aba}')">⬇ Excel</button>`);
+      if (!itens.length) return barra + `<div class="oxr-vazio">Nenhum dado de ${aba} para ${this.esc(this.ano)}.</div>`;
+      const todos = TODOS_MESES, pr = (x) => `${x.cc} ${x.cc_nome}`, pl = (x) => this.rotPlano(x.plano, x.plano_nome);
+      const tot = { ref: 0, real: 0, refAno: 0 }, mens = ms.map((i) => ({ i, ref: 0, real: 0 }));
+      itens.forEach((x) => { tot.ref += soma(x[ref], ms); tot.real += soma(x.realizado, ms); tot.refAno += soma(x[ref], todos); mens.forEach((m) => { m.ref += x[ref][m.i] || 0; m.real += x.realizado[m.i] || 0; }); });
+      mens.forEach((m) => { m.varRs = m.real - m.ref; m.favoravel = favor(m.varRs, inv); });
+      const v = tot.real - tot.ref, perc = tot.ref ? v / Math.abs(tot.ref) : 0, fav = favor(v, inv), tom = this.tom(fav, v, perc);
+      const exec = tot.refAno > 0 ? tot.real / tot.refAno : null, periodo = this.rotPeriodo(ms);
+      const card = (lbl, val, sub, estilo, extra) => `<div class="oxr-box" style="padding:12px 14px;${estilo || ""}"><div class="oxr-lbl">${lbl}</div><div style="font-size:1.45rem;font-weight:800;color:#0f2a1c;font-variant-numeric:tabular-nums;margin-top:2px">${val}</div><div style="font-size:0.72rem;color:#6b8474;margin-top:2px">${sub}</div>${extra || ""}</div>`;
+      const nomeVar = inv ? (v <= 0 ? "Economia" : "Estouro") : v >= 0 ? "Acima do previsto" : "Frustração";
+      const topo = `<div class="oxr-g4" style="margin-top:0">${card(refLabel, this.rs(tot.ref), periodo)}${card("Realizado", this.rs(tot.real), periodo)}
+        ${card(nomeVar, `<span style="color:${tom.value}">${this.sinal(v)}${this.rs(v)}</span>`, `<b style="color:${tom.muted}">${this.sinal(perc)}${this.pc(perc)}</b> sobre o ${rl}`, `background:${tom.panel}`)}
+        ${card("Execução do ano", exec == null ? "—" : this.pc(exec, 0), exec == null ? "—" : `do ${rl} do ano (${this.rs(tot.refAno)})`, "", exec == null ? "" : `<div class="oxr-bar" style="margin-top:6px;height:6px"><div style="width:${Math.min(100, exec * 100)}%;background:${exec > 1 ? (inv ? "#ef4444" : "#10b981") : "#1b8253"}"></div></div>`)}</div>`;
+      // rankings: por produto e por plano financeiro
+      const agrupa = (chave) => { const m = new Map(); itens.forEach((x) => { const k = chave(x), o = m.get(k) || { nome: k, ref: 0, real: 0 }; o.ref += soma(x[ref], ms); o.real += soma(x.realizado, ms); m.set(k, o); }); return [...m.values()].map((o) => Object.assign(o, { varRs: o.real - o.ref, abs: Math.abs(o.real - o.ref), favoravel: favor(o.real - o.ref, inv) })).filter((o) => o.abs >= 50).sort((a, b) => b.abs - a.abs); };
+      const rank = (titulo, lista, tipoFoco) => { const l = lista.slice(0, 10), mxA = Math.max(1, ...l.map((o) => o.abs));
+        return `<div class="oxr-box"><h5>${titulo}</h5>${l.map((o) => `<button type="button" class="oxr-drv" title="Mostrar na tabela" onclick="${N}.tabs['${aba}'].foco={tipo:'${tipoFoco}',v:decodeURIComponent('${encodeURIComponent(o.nome)}')};${N}.render();setTimeout(()=>{const e=document.getElementById('oxr-dr-tab');if(e)e.scrollIntoView({behavior:'smooth'})},50)"><div style="display:flex;justify-content:space-between;gap:8px;font-size:0.72rem"><span style="color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${this.esc(o.nome)}">${this.esc(o.nome)}</span><b style="color:${o.favoravel ? "#047857" : "#b91c1c"};white-space:nowrap;font-variant-numeric:tabular-nums">${this.sinal(o.varRs)}${this.rs(o.varRs)}</b></div><div class="oxr-bar" style="height:4px;margin-top:3px"><div style="width:${((o.abs / mxA) * 100).toFixed(1)}%;background:${o.favoravel ? "#10b981" : "#ef4444"}"></div></div></button>`).join("") || `<div style="font-size:0.78rem;color:#6b8474">Sem desvios.</div>`}</div>`; };
+      const ranks = `<div class="oxr-g2" style="grid-template-columns:1fr 1fr">${rank(`🏗️ Top 10 desvios por produto (R$)`, agrupa(pr), "produto")}${rank(`📒 Top 10 desvios por plano financeiro (R$)`, agrupa(pl), "plano")}</div>`;
+      // tabela agrupada Produto › Plano
+      const lim = 5000000, relev = (o) => Math.abs(o.varRs) >= lim && (o.ref === 0 || Math.abs(o.varRs / o.ref) >= 0.1); // R$ 50 mil e 10%
+      const grupos = new Map();
+      itens.forEach((x) => {
+        if (t.foco && t.foco.tipo === "produto" && pr(x) !== t.foco.v) return;
+        if (t.foco && t.foco.tipo === "plano" && pl(x) !== t.foco.v) return;
+        const k = pr(x), g = grupos.get(k) || { nome: k, ref: 0, real: 0, planos: [] };
+        const o = { nome: pl(x), ref: soma(x[ref], ms), real: soma(x.realizado, ms) }; o.varRs = o.real - o.ref;
+        if (t.soRelev && !relev(o)) return;
+        g.planos.push(o); g.ref += o.ref; g.real += o.real; grupos.set(k, g);
+      });
+      const ordF = { desvio: (a, b) => Math.abs(b.varRs) - Math.abs(a.varRs), ref: (a, b) => Math.abs(b.ref) - Math.abs(a.ref), real: (a, b) => Math.abs(b.real) - Math.abs(a.real), nome: (a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true }) }[t.ord || "desvio"];
+      const gl = [...grupos.values()].map((g) => Object.assign(g, { varRs: g.real - g.ref })).sort(ordF);
+      gl.forEach((g) => g.planos.sort(ordF));
+      const tt = gl.reduce((o, g) => ({ ref: o.ref + g.ref, real: o.real + g.real }), { ref: 0, real: 0 });
+      const celulas = (o, forte) => { const d = o.real - o.ref, p2 = o.ref ? d / Math.abs(o.ref) : o.real ? 1 : 0, f2 = favor(d, inv);
+        return `<td class="is-right" ${forte ? 'style="font-weight:700"' : ""}>${this.rs(o.ref)}</td><td class="is-right" ${forte ? 'style="font-weight:700"' : ""}>${this.rs(o.real)}</td><td class="is-right" style="font-weight:700;color:${Math.abs(d) < 50 ? "#4a6355" : f2 ? "#047857" : "#b91c1c"}">${this.sinal(d)}${this.rs(d)}</td><td class="is-right">${this.badge(Math.abs(d) < 50 ? 0 : p2, inv)}</td><td style="text-align:center">${this.farolDot(o.real, o.ref, tipo)}</td>`; };
+      const corpo = gl.map((g, gi) => { const ab = !!t.abertosG[g.nome];
+        return `<tr class="oxr-g" style="cursor:pointer" onclick="${N}.tabs['${aba}'].abertosG[decodeURIComponent('${encodeURIComponent(g.nome)}')]=${!ab};${N}.render()"><td style="white-space:normal;font-weight:700">${ab ? "▾" : "▸"} ${this.esc(g.nome)} <span style="font-weight:600;color:#94a3b8;font-size:0.7rem">(${g.planos.length})</span></td>${celulas(g, true)}</tr>`
+          + (ab ? g.planos.map((o) => `<tr><td style="padding-left:26px;white-space:normal;color:#4a6355">${this.esc(o.nome)}</td>${celulas(o)}</tr>`).join("") : ""); }).join("");
+      const ordBtn = (k, l) => `<button type="button" class="oxr-chip ${t.ord === k ? "on" : ""}" onclick="${N}.setT('${aba}','ord','${k}')">${l}</button>`;
+      const tabela = `<div class="oxr-box" id="oxr-dr-tab" style="margin-top:8px"><h5><span>Detalhe por produto › plano financeiro (${periodo})</span><span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;text-transform:none;letter-spacing:0;font-weight:600">
+          ${t.foco ? `<span class="oxr-chip on" style="cursor:pointer" onclick="${N}.tabs['${aba}'].foco=null;${N}.render()" title="Tirar o filtro">${t.foco.tipo === "produto" ? "Produto" : "Plano"}: ${this.esc(t.foco.v.slice(0, 40))} ✕</span>` : ""}
+          <label style="display:flex;align-items:center;gap:4px;font-size:0.74rem;color:#4a6355;cursor:pointer"><input type="checkbox" ${t.soRelev ? "checked" : ""} onchange="${N}.setT('${aba}','soRelev',this.checked)"> só desvios relevantes (≥ R$ 50 mil e ≥ 10%)</label>
+          <span class="oxr-lbl" style="margin:0 0 0 6px">Ordenar</span>${ordBtn("desvio", "Maior desvio")}${ordBtn("ref", refLabel)}${ordBtn("real", "Realizado")}${ordBtn("nome", "Nome")}
+          <button type="button" class="oxr-link" onclick="${N}.abrirTodosDR('${aba}')">${Object.keys(t.abertosG).some((k) => t.abertosG[k]) ? "Recolher todos" : "Abrir todos"}</button></span></h5>
+        <div class="cc-scroll" style="max-height:70vh"><table class="cc-table" style="font-size:0.8rem"><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:150px"><col style="width:100px"><col style="width:60px"></colgroup>
+        <thead><tr><th>Produto › plano financeiro</th><th class="is-right">${refLabel}</th><th class="is-right">Realizado</th><th class="is-right">${inv ? "Economia (−) / estouro (+)" : "Desvio R$"}</th><th class="is-right">Desvio %</th><th style="text-align:center">Farol</th></tr></thead>
+        <tbody><tr class="oob-total" style="background:#eef3f0"><td><b>Total</b></td>${celulas(tt, true)}</tr>${corpo || `<tr><td colspan="6" style="text-align:center;padding:14px">Nada neste filtro.</td></tr>`}</tbody></table></div></div>`;
+      this._gruposDR = this._gruposDR || {}; this._gruposDR[aba] = gl.map((g) => g.nome);
+      return barra + topo + this.graficoMensal(mens, refLabel, "", ate, inv) + ranks + tabela
+        + `<div style="font-size:0.7rem;color:#94a3b8;margin-top:6px">${inv ? "Despesas: valor menor que o " + rl + " é economia (verde); maior é estouro (vermelho)." : "Receitas: valor maior que o " + rl + " é favorável (verde); menor é frustração (vermelho)."} ${this.notaCalculo()}</div>`;
+    },
+    abrirTodosDR(aba) { const t = this.tabs[aba], abrir = !Object.keys(t.abertosG).some((k) => t.abertosG[k]); t.abertosG = {}; if (abrir) ((this._gruposDR || {})[aba] || []).forEach((n) => { t.abertosG[n] = true; }); this.render(); },
+    htmlDRMes(aba) {
       if (!this.calc) return this.precisaCalcular();
       const t = this.tabs[aba], tipo = aba === "despesas" ? "DESPESAS" : "RECEITAS", ref = t.modo === "orcado" ? "orcado" : "forecast", ms = this.ms();
       let itens = this.drFiltrados(tipo, this.versaoAba(aba)).slice();
@@ -834,7 +895,7 @@
       const cols = ms.concat(["T"]);
       const v = (arr, c) => (c === "T" ? soma(arr, ms) : arr[c] || 0);
       const seta = (k) => (t.sort && t.sort.k === k ? (t.sort.dir === "asc" ? " ↑" : " ↓") : ` <span style="opacity:.5">⇅</span>`);
-      const barra = this.barraModo(aba, `<button type="button" class="btn btn-excel" style="height:32px" onclick="${N}.excelDR('${aba}')">⬇ Excel</button>`);
+      const barra = this.barraModo(aba, `${this.seg([["resumo", "▦ Resumo"], ["mes", "☰ Por mês"]], "mes", `${N}.setT('${aba}','visao','$')`)}<button type="button" class="btn btn-excel" style="height:32px" onclick="${N}.excelDR('${aba}')">⬇ Excel</button>`);
       if (!itens.length) return barra + `<div class="oxr-vazio">Nenhum dado de ${aba} para ${this.esc(this.ano)}.</div>`;
       const rot = ref === "orcado" ? "ORC." : "FCST.";
       const corpo = itens.map((x) => {
@@ -850,17 +911,88 @@
     ordenarDR(aba, k) { const t = this.tabs[aba]; if (t.sort && t.sort.k === k) t.sort = t.sort.dir === "asc" ? { k, dir: "desc" } : null; else t.sort = { k, dir: "asc" }; this.render(); },
     excelDR(aba) {
       const t = this.tabs[aba], tipo = aba === "despesas" ? "DESPESAS" : "RECEITAS", ref = t.modo === "orcado" ? "orcado" : "forecast", ms = this.ms();
-      const rows = this.drFiltrados(tipo, this.versaoAba(aba)).map((x) => [`${x.cc} ${x.cc_nome}`, this.rotPlano(x.plano, x.plano_nome)].concat(ms.map((i) => this.reais(x[ref][i])), [this.reais(soma(x[ref], ms))]));
-      this.xlsx(["Produto", "Plano Financeiro"].concat(ms.map((i) => MES[i]), ["Total"]), rows, `${aba}_${this.ano}.xlsx`);
+      // 07/12/2026: Excel completo — referência, realizado e desvio de cada mês e do total
+      const rl = ref === "orcado" ? "Orç." : "Fcst.";
+      const rows = this.drFiltrados(tipo, this.versaoAba(aba)).map((x) => [`${x.cc} ${x.cc_nome}`, this.rotPlano(x.plano, x.plano_nome)]
+        .concat(...ms.map((i) => [this.reais(x[ref][i]), this.reais(x.realizado[i]), this.reais((x.realizado[i] || 0) - (x[ref][i] || 0))]),
+          [this.reais(soma(x[ref], ms)), this.reais(soma(x.realizado, ms)), this.reais(soma(x.realizado, ms) - soma(x[ref], ms))]));
+      this.xlsx(["Produto", "Plano Financeiro"].concat(...ms.map((i) => [`${MES[i]} ${rl}`, `${MES[i]} Real.`, `${MES[i]} Desvio`]), [`Total ${rl}`, "Total Real.", "Total Desvio"]), rows, `${aba}_${this.ano}.xlsx`);
     },
 
     /* ================= aba Vendas ================= */
+    /** estoque e VSO (unidades) de um empreendimento — mesma regra da tabela por mês */
+    vendasEst(x, tipo, m) {
+      const liqUn = (k) => (x.vendas[tipo].un[k] || 0) - (x.distratos[tipo].un[k] || 0);
+      const r = this.vendasReal[x.cc], e0 = r && r.est && r.est[0] != null ? r.est[0] : r && r.estoque_hoje != null ? r.estoque_hoje : null;
+      if (tipo === "realizado") return r && r.est ? r.est[m] : null;
+      if (e0 == null) return null;
+      let e = e0; for (let k = 0; k < m; k++) e -= liqUn(k); return e;
+    },
+    /** 07/12/2026: aba Vendas — resumo executivo (cartões, gráfico, ranking e tabela por empreendimento); "Por mês" mostra a matriz de antes. */
     htmlVendas() {
+      if (!this.calc) return this.precisaCalcular();
+      const t = this.tabs.vendas;
+      if ((t.visao || "resumo") === "mes") return this.htmlVendasMes();
+      const ref = t.modo === "orcado" ? "orcado" : "forecast", ms = this.ms(), refLabel = ref === "orcado" ? "Orçado" : "Forecast", rl = refLabel.toLowerCase(), ate = this.calc.ate || 12;
+      const itens = this.itensVendas(this.versaoAba("vendas"));
+      const alterna = this.seg([["resumo", "▦ Resumo"], ["mes", "☰ Por mês"]], "resumo", `${N}.setT('vendas','visao','$')`);
+      const barra = this.barraModo("vendas", `${alterna}<button type="button" class="btn btn-secondary" style="height:32px" onclick="${N}.setT('vendas','notas',${!t.notas})">Como lemos estes números</button><button type="button" class="btn btn-excel" style="height:32px" onclick="${N}.excelVendas()">⬇ Excel</button>`);
+      if (!itens.length) return barra + `<div class="oxr-vazio">Nenhum dado de vendas para ${this.esc(this.ano)}.</div>`;
+      const ultimo = ms.length ? ms[ms.length - 1] : 11, periodo = this.rotPeriodo(ms);
+      const S = (x, sec, tp, met) => soma(x[sec][tp][met], ms);
+      const linhas = itens.map((x) => {
+        const o = { x, nome: `${x.cc} ${x.cc_nome}` };
+        ["realizado", ref].forEach((tp) => {
+          const k = tp === "realizado" ? "r" : "o";
+          o[k + "Un"] = S(x, "vendas", tp, "un") - S(x, "distratos", tp, "un"); o[k + "Vgv"] = S(x, "vendas", tp, "vgv") - S(x, "distratos", tp, "vgv");
+          o[k + "DisUn"] = S(x, "distratos", tp, "un"); o[k + "BrUn"] = S(x, "vendas", tp, "un");
+          const e0 = this.vendasEst(x, tp, 0); let n = 0; for (let m = 0; m <= ultimo; m++) n += (x.vendas[tp].un[m] || 0) - (x.distratos[tp].un[m] || 0);
+          o[k + "E0"] = e0; o[k + "Vso"] = e0 > 0 && (tp !== "realizado" || this.vendasEst(x, tp, ultimo) != null) ? n / e0 : null; o[k + "N"] = n;
+        });
+        o.varVgv = o.rVgv - o.oVgv; o.varUn = o.rUn - o.oUn; o.favoravel = o.varVgv >= 0;
+        return o;
+      });
+      const T = (k) => linhas.reduce((s2, o) => s2 + (Number(o[k]) || 0), 0);
+      const vsoCart = (k) => { const e = linhas.filter((o) => o[k + "Vso"] != null).reduce((s2, o) => s2 + o[k + "E0"], 0), n = linhas.filter((o) => o[k + "Vso"] != null).reduce((s2, o) => s2 + o[k + "N"], 0); return e > 0 ? n / e : null; };
+      const pcV = (v) => (v == null ? "—" : (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
+      const corV = (d, inv) => (Math.abs(d) < 0.5 ? "#4a6355" : (inv ? d < 0 : d > 0) ? "#047857" : "#b91c1c");
+      const card = (lbl, val, sub, extra) => `<div class="oxr-box" style="padding:12px 14px"><div class="oxr-lbl">${lbl}</div><div style="font-size:1.35rem;font-weight:800;color:#0f2a1c;font-variant-numeric:tabular-nums;margin-top:2px">${val}</div><div style="font-size:0.72rem;color:#6b8474;margin-top:2px">${sub}</div>${extra || ""}</div>`;
+      const dUn = T("rUn") - T("oUn"), dVgv = T("rVgv") - T("oVgv"), taxa = (k) => (T(k + "BrUn") > 0 ? T(k + "DisUn") / T(k + "BrUn") : null), vR = vsoCart("r"), vO = vsoCart("o");
+      const topo = `<div class="oxr-g4" style="margin-top:0">
+        ${card("Unidades vendidas (líquidas)", this.un(T("rUn")), `${refLabel}: ${this.un(T("oUn"))} · <b style="color:${corV(dUn)}">${this.sinal(dUn)}${this.un(dUn)} un.</b> · ${periodo}`)}
+        ${card("VGV líquido", this.rs(T("rVgv")), `${refLabel}: ${this.rs(T("oVgv"))} · <b style="color:${corV(dVgv)}">${this.sinal(dVgv)}${this.rs(dVgv)}</b>`)}
+        ${card("Distratos", `${this.un(T("rDisUn"))} un.`, `taxa de distrato: <b style="color:${taxa("r") != null && taxa("o") != null ? corV(taxa("r") - taxa("o"), true) : "#4a6355"}">${pcV(taxa("r"))}</b> (${rl}: ${pcV(taxa("o"))})`)}
+        ${card("VSO acumulado (carteira)", pcV(vR), `${rl}: ${pcV(vO)} · vendas líquidas ÷ estoque do início do ano`, vR != null ? `<div class="oxr-bar" style="margin-top:6px;height:6px"><div style="width:${Math.min(100, vR * 100)}%;background:${vO != null && vR < vO ? "#ef4444" : "#1b8253"}"></div></div>` : "")}</div>`;
+      // gráfico mensal (unidades ou VGV líquido)
+      const gUn = (t.gMet || "un") === "un";
+      const mens = ms.map((i) => { let r2 = 0, o2 = 0; itens.forEach((x) => { const met = gUn ? "un" : "vgv"; r2 += (x.vendas.realizado[met][i] || 0) - (x.distratos.realizado[met][i] || 0); o2 += (x.vendas[ref][met][i] || 0) - (x.distratos[ref][met][i] || 0); }); return { i, ref: o2, real: r2, varRs: r2 - o2, favoravel: r2 - o2 >= 0 }; });
+      const gChips = `<div style="display:flex;justify-content:flex-end;gap:6px;margin-top:8px"><span class="oxr-lbl" style="margin:0">Gráfico em</span>${this.chips([["un", "Unidades"], ["vgv", "VGV líquido"]], t.gMet || "un", `${N}.setT('vendas','gMet','$')`)}</div>`;
+      // ranking por empreendimento (desvio de VGV líquido)
+      const rk = linhas.filter((o) => Math.abs(o.varVgv) >= 50).sort((a, b) => Math.abs(b.varVgv) - Math.abs(a.varVgv));
+      const bloco = (titulo, l) => { const mx = Math.max(1, ...l.map((o) => Math.abs(o.varVgv)));
+        return `<div class="oxr-box"><h5>${titulo}</h5>${l.slice(0, 8).map((o) => `<button type="button" class="oxr-drv" title="Ver o mês a mês" onclick="${N}.tabs.vendas.foco='${this.esc(o.x.cc)}';${N}.setT('vendas','visao','mes')"><div style="display:flex;justify-content:space-between;gap:8px;font-size:0.72rem"><span style="color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${this.esc(o.nome)}">${this.esc(o.nome)}</span><b style="color:${o.favoravel ? "#047857" : "#b91c1c"};white-space:nowrap">${this.sinal(o.varVgv)}${this.rs(o.varVgv)} <span style="font-weight:600;color:#6b8474">(${this.sinal(o.varUn)}${this.un(o.varUn)} un.)</span></b></div><div class="oxr-bar" style="height:4px;margin-top:3px"><div style="width:${((Math.abs(o.varVgv) / mx) * 100).toFixed(1)}%;background:${o.favoravel ? "#10b981" : "#ef4444"}"></div></div></button>`).join("") || `<div style="font-size:0.78rem;color:#6b8474">Nenhum.</div>`}</div>`; };
+      const ranks = `<div class="oxr-g2" style="grid-template-columns:1fr 1fr">${bloco(`🟢 Acima do ${rl} (VGV líquido)`, rk.filter((o) => o.favoravel))}${bloco(`🔴 Abaixo do ${rl} (VGV líquido)`, rk.filter((o) => !o.favoravel))}</div>`;
+      // tabela compacta
+      const ordF = { desvio: (a, b) => Math.abs(b.varVgv) - Math.abs(a.varVgv), vgv: (a, b) => b.rVgv - a.rVgv, nome: (a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true }) }[t.ord || "desvio"];
+      const ordBtn = (k, l) => `<button type="button" class="oxr-chip ${t.ord === k ? "on" : ""}" onclick="${N}.setT('vendas','ord','${k}')">${l}</button>`;
+      const lin = linhas.slice().sort(ordF).map((o) => `<tr style="cursor:pointer" title="Ver o mês a mês" onclick="${N}.tabs.vendas.foco='${this.esc(o.x.cc)}';${N}.setT('vendas','visao','mes')"><td style="white-space:normal;font-weight:600">${this.esc(o.nome)}</td>
+        <td class="is-right">${this.un(o.oUn)}</td><td class="is-right" style="font-weight:700">${this.un(o.rUn)}</td><td class="is-right">${this.rs(o.oVgv)}</td><td class="is-right" style="font-weight:700">${this.rs(o.rVgv)}</td>
+        <td class="is-right" style="font-weight:700;color:${corV(o.varVgv)}">${this.sinal(o.varVgv)}${this.rs(o.varVgv)}</td><td class="is-right">${this.un(o.rDisUn)}</td><td class="is-right">${pcV(o.oVso)}</td><td class="is-right" style="font-weight:700;color:${o.rVso != null && o.oVso != null ? corV(o.rVso - o.oVso) : "#334155"}">${pcV(o.rVso)}</td></tr>`).join("");
+      const tabela = `<div class="oxr-box" style="margin-top:8px"><h5><span>Por empreendimento (${periodo}) · clique para ver o mês a mês</span><span style="display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0"><span class="oxr-lbl" style="margin:0">Ordenar</span>${ordBtn("desvio", "Maior desvio")}${ordBtn("vgv", "VGV realizado")}${ordBtn("nome", "Nome")}</span></h5>
+        <div class="cc-scroll" style="max-height:70vh"><table class="cc-table" style="font-size:0.8rem"><colgroup><col><col style="width:80px"><col style="width:80px"><col style="width:140px"><col style="width:140px"><col style="width:140px"><col style="width:80px"><col style="width:90px"><col style="width:90px"></colgroup>
+        <thead><tr><th>Empreendimento</th><th class="is-right">Un. ${rl}</th><th class="is-right">Un. real.</th><th class="is-right">VGV líq. ${rl}</th><th class="is-right">VGV líq. real.</th><th class="is-right">Desvio VGV</th><th class="is-right">Distratos</th><th class="is-right">VSO ${rl}</th><th class="is-right">VSO real.</th></tr></thead>
+        <tbody><tr class="oob-total" style="background:#eef3f0"><td><b>Total</b></td><td class="is-right"><b>${this.un(T("oUn"))}</b></td><td class="is-right"><b>${this.un(T("rUn"))}</b></td><td class="is-right"><b>${this.rs(T("oVgv"))}</b></td><td class="is-right"><b>${this.rs(T("rVgv"))}</b></td><td class="is-right" style="font-weight:800;color:${corV(dVgv)}">${this.sinal(dVgv)}${this.rs(dVgv)}</td><td class="is-right"><b>${this.un(T("rDisUn"))}</b></td><td class="is-right"><b>${pcV(vO)}</b></td><td class="is-right"><b>${pcV(vR)}</b></td></tr>${lin}</tbody></table></div></div>`;
+      const notas = t.notas ? `<div class="oxr-box" style="margin:8px 0;font-size:0.76rem;color:#4a6355;line-height:1.5"><b>Como lemos estes números</b><br>Realizado: contratos de venda do Sienge (venda na data do contrato; distrato na data do cancelamento, valorizado pelo ticket médio orçado, como no Órion). Unidades e VGV líquidos = vendas − distratos.<br>
+          VSO em unidades: vendas líquidas de janeiro até o último mês do período ÷ estoque no início do ano. Estoque real = unidades disponíveis hoje no Sienge + vendas líquidas feitas desde o início do mês; estoque orçado = o real de janeiro (ano que ainda não começou: o disponível de hoje) − vendas líquidas orçadas dos meses anteriores.<br>Taxa de distrato = unidades distratadas ÷ unidades vendidas (brutas) no período.</div>` : "";
+      return barra + notas + topo + gChips + this.graficoMensal(mens, refLabel, gUn ? "un" : "", ate, false) + ranks + tabela + `<div style="font-size:0.7rem;color:#94a3b8;margin-top:6px">${this.notaCalculo()}</div>`;
+    },
+    htmlVendasMes() {
       if (!this.calc) return this.precisaCalcular();
       const t = this.tabs.vendas, ref = t.modo === "orcado" ? "orcado" : "forecast", ms = this.ms(), cols = ms.concat(["T"]);
       let itens = this.itensVendas(this.versaoAba("vendas"));
+      if (t.foco) itens = itens.filter((x) => String(x.cc) === String(t.foco));
       if (t.sort) { const d = t.sort.dir === "asc" ? 1 : -1; itens = itens.slice().sort((a, b) => d * `${a.cc} ${a.cc_nome}`.localeCompare(`${b.cc} ${b.cc_nome}`, "pt-BR")); }
-      const barra = this.barraModo("vendas", `<button type="button" class="btn btn-excel" style="height:32px" onclick="${N}.excelVendas()">⬇ Excel</button>`);
+      const barra = this.barraModo("vendas", `${t.foco ? `<span class="oxr-chip on" style="cursor:pointer" title="Mostrar todos" onclick="${N}.tabs.vendas.foco=null;${N}.render()">Empreendimento ${this.esc(t.foco)} ✕</span>` : ""}${this.seg([["resumo", "▦ Resumo"], ["mes", "☰ Por mês"]], "mes", `${N}.setT('vendas','visao','$')`)}<button type="button" class="btn btn-excel" style="height:32px" onclick="${N}.excelVendas()">⬇ Excel</button>`);
       if (!itens.length) return barra + `<div class="oxr-vazio">Nenhum dado de vendas para ${this.esc(this.ano)}.</div>`;
       const BL = { vendas: ["Vendas brutas", "#10b981"], distratos: ["Distratos", "#f87171"], liquido: ["VGV líquido", "#f59e0b"], vso: ["VSO", "#0284c7"] };
       const val = (arr, c) => (c === "T" ? soma(arr, ms) : arr[c] || 0);
