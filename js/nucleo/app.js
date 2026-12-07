@@ -9,6 +9,13 @@
       if (key === "crm_moura_notes") {
           window.agendaItemsCache = null;
       }
+      // 07/12/2026: o histórico do Nex é cópia do que está na nuvem (nex_letters); passando de ~2 milhões de
+      // caracteres ele enchia o armazenamento do navegador e o login da Microsoft não conseguia mais renovar.
+      // Grande assim, não guarda a cópia local (a tela lê da nuvem).
+      if (key === "crm_nex_history" && value && String(value).length > 2000000) {
+          try { localStorage.removeItem(key); } catch (e) {}
+          return;
+      }
       try {
       originalSetItem.apply(this, arguments);
       } catch (e) {

@@ -330,33 +330,43 @@ function getIntegraTokenSync() {
  *  02/12/2026: não depende do app.js (roda antes dele, na abertura e antes do login). Testa se cabem 64 KB;
  *  se não, apaga do maior para o menor o que é cache ou cópia (tudo está na nuvem ou é refeito), nunca a sessão
  *  da Microsoft (msal.*) nem o login do Integra. */
-function abrirEspacoParaLogin() {
-  const ls = window.localStorage;
-  if (!ls) return;
+function abrirEspacoParaLogin(forte) {
+  // 07/12/2026: confere os dois armazenamentos (o MSAL usa o local e o da aba) e, com "forte", pede mais folga
+  // (usado quando a Microsoft já falhou por falta de espaço). O histórico do Nex (crm_nex_history) é cópia do que
+  // está na nuvem (nex_letters) e pode sair; nunca sai a sessão da Microsoft (msal.*) nem o login do Integra.
   const setNativo = Storage.prototype.setItem;
   const probe = "__integra_login_probe__";
-  const amostra = "x".repeat(64 * 1024);
-  const cabe = () => {
-    try { setNativo.call(ls, probe, amostra); ls.removeItem(probe); return true; } catch (e) { return false; }
-  };
-  if (cabe()) return;
+  const amostra = "x".repeat((forte ? 512 : 64) * 1024);
   const protegida = (k) => k === USER_SESSION_KEY || k === AZURE_CONFIG_KEY
     || /msal|crm_session|crm_auth|login|crm_users$|crm_moura_rules$|crm_plano_visoes_v2$/i.test(k);
-  const lista = [];
-  try {
-    for (let i = 0; i < ls.length; i++) {
-      const k = ls.key(i);
-      if (!k || protegida(k)) continue;
-      lista.push({ k, n: (ls.getItem(k) || "").length });
+  [window.localStorage, window.sessionStorage].forEach((ls) => {
+    if (!ls) return;
+    const cabe = () => {
+      try { setNativo.call(ls, probe, amostra); ls.removeItem(probe); return true; } catch (e) { try { ls.removeItem(probe); } catch (e2) {} return false; }
+    };
+    if (cabe()) return;
+    const lista = [];
+    try {
+      for (let i = 0; i < ls.length; i++) {
+        const k = ls.key(i);
+        if (!k || protegida(k)) continue;
+        lista.push({ k, n: (ls.getItem(k) || "").length });
+      }
+    } catch (e) {}
+    lista.sort((a, b) => b.n - a.n);
+    let apagadas = 0;
+    for (const it of lista) {
+      try { ls.removeItem(it.k); apagadas++; } catch (e) {}
+      if (cabe()) break;
     }
-  } catch (e) {}
-  lista.sort((a, b) => b.n - a.n);
-  let apagadas = 0;
-  for (const it of lista) {
-    try { ls.removeItem(it.k); apagadas++; } catch (e) {}
-    if (cabe()) break;
-  }
-  try { console.warn("[Integra] Armazenamento do navegador cheio: " + apagadas + " item(ns) de cache apagado(s) para o login da Microsoft funcionar."); } catch (e) {}
+    try { console.warn("[Integra] Armazenamento do navegador cheio: " + apagadas + " item(ns) de cache apagado(s) para o login da Microsoft funcionar."); } catch (e) {}
+  });
+}
+
+/** Erro da Microsoft por falta de espaço no navegador (não conseguiu gravar a sessão). */
+function erroDeEspaco(e) {
+  const m = String((e && (e.errorCode || e.message || e.errorMessage)) || e || "");
+  return /setItem|quota|QuotaExceeded|exceeded the quota/i.test(m) || (e && e.name === "QuotaExceededError");
 }
 
 async function buscarTokenIntegra() {
@@ -378,9 +388,19 @@ async function buscarTokenIntegra() {
     return (r && r.idToken) || "";
   };
   let token = "";
+  const tentar = async () => {
+    let t = await pedir(false);
+    if (!t || expiracaoDoToken(t) - Date.now() < 5 * 60 * 1000) t = await pedir(true);
+    return t;
+  };
   try {
-    token = await pedir(false);
-    if (!token || expiracaoDoToken(token) - Date.now() < 5 * 60 * 1000) token = await pedir(true);
+    try { token = await tentar(); }
+    catch (e0) {
+      if (!erroDeEspaco(e0)) throw e0;
+      // sem espaço para gravar a sessão: libera espaço com folga e tenta de novo
+      abrirEspacoParaLogin(true);
+      token = await tentar();
+    }
   } catch (e) {
     window._integraLoginErro = "renovar: " + String((e && (e.errorCode || e.message)) || e).slice(0, 80);
     try { token = await sso(); } catch (e2) { token = ""; window._integraLoginErro += " · sso: " + String((e2 && (e2.errorCode || e2.message)) || e2).slice(0, 80); }
@@ -448,7 +468,7 @@ function avisoLoginExpirado(mostrar, motivoServidor) {
 /** Renova o login na própria aba (redirecionamento para a Microsoft e volta). Usado quando a janela não serve. */
 function entrarDeNovoNaAba() {
   if (!msalInstance || typeof msalInstance.acquireTokenRedirect !== "function") { window.location.reload(); return; }
-  abrirEspacoParaLogin();
+  abrirEspacoParaLogin(true);
   try { clearMsalInteractionLock(); } catch (e) {}
   const pedido = { scopes: ["user.read"] };
   const conta = contaMicrosoftAtual();
@@ -469,7 +489,7 @@ function getIntegraTokenInterativo() {
   if (pronto) return Promise.resolve(pronto);
   if (!msalInstance || typeof msalInstance.acquireTokenPopup !== "function") return Promise.resolve("");
   // Espaço para o MSAL gravar o estado da janela e uma trava de interação antiga presa não deixam a janela em branco.
-  abrirEspacoParaLogin();
+  abrirEspacoParaLogin(true);
   try { clearMsalInteractionLock(); } catch (e) {}
   const sessao = getCurrentUser();
   const pedido = { scopes: ["user.read"] };
