@@ -13438,20 +13438,23 @@ div.cem-previa { white-space: normal; }
 .cem-rev-rod { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid #e2e8f0; }
 
 /* Averbação de quitação em matrícula (07/12/2026): só cartório e cessão, sem campos encavalados. */
-#averb-modal .averb-card { background: #fff; border-radius: 14px; width: 100%; max-width: 560px; max-height: calc(100vh - 32px); overflow: auto; box-shadow: 0 18px 40px rgba(0,0,0,0.22); }
-#averb-modal .averb-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 18px 22px 14px; background: #f8faf9; border-bottom: 1px solid #e2e8f0; border-radius: 14px 14px 0 0; }
+#averb-modal .averb-card { background: #fff; border-radius: 14px; width: 100%; max-width: 820px; max-height: calc(100vh - 32px); overflow: auto; box-shadow: 0 18px 40px rgba(0,0,0,0.22); }
+#averb-modal .averb-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 20px 28px 16px; background: #f8faf9; border-bottom: 1px solid #e2e8f0; border-radius: 14px 14px 0 0; }
 #averb-modal .averb-head b { display: block; font-size: 1.05rem; color: #105436; }
 #averb-modal .averb-head small { display: block; margin-top: 3px; font-size: 0.8rem; color: #64748b; }
-#averb-modal .averb-body { display: flex; flex-direction: column; gap: 16px; padding: 20px 22px 6px; }
+#averb-modal .averb-body { display: flex; flex-direction: column; gap: 18px; padding: 24px 28px 8px; min-height: 180px; }
 #averb-modal .averb-check { display: flex; gap: 8px; align-items: center; font-size: 0.88rem; color: #334155; cursor: pointer; margin: 0; }
 #averb-modal .averb-aviso { font-size: 0.82rem; color: #9a3412; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; padding: 8px 10px; }
 #averb-modal .averb-dupla { display: grid; grid-template-columns: 1fr 170px; gap: 10px; }
 #averb-modal .averb-campo label { display: block; font-size: 0.78rem; font-weight: 700; color: #334155; margin-bottom: 4px; }
 #averb-modal .averb-campo input { width: 100%; box-sizing: border-box; }
 #averb-modal .averb-erro { color: #b91c1c; font-size: 0.82rem; min-height: 1em; }
-#averb-modal .averb-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 10px 22px 20px; }
+#averb-modal .averb-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 28px 22px; }
 #averb-cartorio-box .ml-emp-filter { width: 100%; max-width: none; min-width: 0; }
 #averb-cartorio-box .ml-emp-filter-btn { min-height: 46px; height: 46px; width: 100%; min-width: 0; box-sizing: border-box; }
+/* 07/12/2026: a lista de cartórios abre por cima da página (não fica presa dentro do pop-up) e mais alta. */
+#averb-cartorio-box .ml-emp-filter-panel { position: static; margin-top: 6px; box-shadow: none; }
+#averb-cartorio-box .ml-emp-filter-list { max-height: min(360px, calc(100vh - 380px)); }
 #averb-cartorio-box .ml-emp-filter-btn span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 /* 07/12/2026: relatório de início de contratos em dois botões (PDF e Excel) no espaço do botão antigo. */

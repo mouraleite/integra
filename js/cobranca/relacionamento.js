@@ -1838,6 +1838,12 @@ const RelacionamentoApp = {
       if (!pai || pai.closest("table") || pai.closest("span[data-doc-palavra]") || pai.closest("[data-doc-sem-justify]")) return;
       const align = String(pai.style.textAlign || "").toLowerCase();
       if (align === "center" || align === "right" || align === "left") return;
+      // Pontuação colada no negrito anterior ("<strong>LTDA</strong>, inscrita"): sem o espaço da última palavra.
+      if (/^[,.;:)\]]/.test(texto) && node.previousSibling && node.previousSibling.nodeType === 1) {
+        const ant = node.previousSibling;
+        const ult = ant.matches && ant.matches("span[data-doc-palavra]") ? ant : Array.from(ant.querySelectorAll ? ant.querySelectorAll("span[data-doc-palavra]") : []).pop();
+        if (ult) ult.style.marginRight = "1px";
+      }
       const frag = document.createDocumentFragment();
       texto.split(/(\n+)/).forEach((parte) => {
         if (!parte) return;
@@ -1850,6 +1856,9 @@ const RelacionamentoApp = {
           span.setAttribute("data-doc-palavra", "1");
           span.style.display = "inline-block";
           span.style.marginRight = "4px";
+          // 07/12/2026: o text-indent do parágrafo é herdado por cada palavra (inline-block) e a deixava mais larga;
+          // o PDF esticava as letras para caber ("M O U R A"). Palavra não tem recuo.
+          span.style.textIndent = "0";
           span.textContent = w;
           frag.appendChild(span);
         });
@@ -2799,14 +2808,14 @@ const RelacionamentoApp = {
       const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
       // Mesmo padrão do termo de quitação: "Título | Unidade" no topo e o título centralizado.
       const pag1 = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 32px;">Título: ${e(titulo)} | Unidade: ${e(unidade || "____")}</div>
-        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 28px;">AVERBAÇÃO DE QUITAÇÃO EM MATRÍCULA</h2>
+        <h2 style="font-family:'Times New Roman',serif;text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 28px;">AVERBAÇÃO DE QUITAÇÃO EM MATRÍCULA</h2>
         <div class="qui-corpo" style="font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;color:#111;">
-        <p style="margin:0 0 22px;font-weight:bold;text-transform:uppercase;">Ilustríssimo Senhor ${e(oficial)}</p>
+        <p style="margin:0 0 22px;font-weight:bold;">${e(("Ilustríssimo Senhor " + oficial).toLocaleUpperCase("pt-BR"))}</p>
         ${P(`<strong>${e(empresa)}</strong>${cnpjEmp ? `, inscrita no CNPJ/MF sob nº ${e(cnpjEmp)}` : ""}, vem, respeitosamente, requerer a <strong>AVERBAÇÃO DO TERMO DE QUITAÇÃO</strong> referente ao imóvel objeto da matrícula nº <strong>${e(matricula)}</strong>, dessa serventia.`)}
         ${P(`O imóvel integrou o empreendimento denominado <strong>${e(emp)}</strong>, constituído sob a modalidade de loteamento, tendo sido objeto de instrumento particular de compromisso de compra e venda${cessao}, celebrado com ${compradores}${residente}.`)}
         ${P(`O preço ajustado no instrumento contratual encontra-se integralmente quitado, conforme demonstra o Termo de Quitação ora apresentado, firmado pela requerente.`)}
         ${P(`O imóvel está devidamente identificado na matrícula nº <strong>${e(matricula)}</strong>, com a seguinte descrição:`)}
-        <div style="margin:0 0 12px 2.5em;white-space:pre-wrap;">${e(descricao)}</div>
+        <div style="margin:0 0 12px 2.5em;">${e(String(descricao).replace(/\s+/g, " ").trim())}</div>
         ${P(`Diante disso, com fundamento no art. 167, inciso II, item 32, da Lei nº 6.015/1973, requer seja realizada a averbação do Termo de Quitação na matrícula nº <strong>${e(matricula)}</strong>, para os fins previstos no referido dispositivo legal, especialmente quanto à formalização registral da quitação e à exoneração da responsabilidade da empreendedora sobre os tributos municipais incidentes sobre o imóvel, conforme previsto na legislação aplicável.`)}
         </div>`;
       const pag2 = `<div class="qui-corpo" style="font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;color:#111;">
@@ -2819,7 +2828,7 @@ const RelacionamentoApp = {
         </ol>
         ${P(`A requerente declara, para os devidos fins, que o presente pedido se baseia na quitação integral do preço do imóvel e na documentação contratual apresentada, permanecendo o compromissário comprador responsável pela adoção das providências necessárias à lavratura e ao registro do título translativo de propriedade, bem como pelas obrigações tributárias e demais encargos que lhe sejam atribuídos no instrumento contratual.`)}
         ${P(`Diante do exposto, requer o recebimento e o processamento do presente pedido, com a consequente averbação do Termo de Quitação na matrícula nº <strong>${e(matricula)}</strong>, caso atendidos os requisitos legais e registrais aplicáveis.`)}
-        <p style="margin:18px 0 0 2.5em;">Termos em que, pede deferimento.</p>
+        <p style="margin:18px 0 0;text-indent:2.5em;">Termos em que, pede deferimento.</p>
         <div class="pdf-sign-keep" style="page-break-inside:avoid;break-inside:avoid;text-align:center;margin-top:2.6em;">
           <div>${e(local)}/SP, ${e(dataExt)}.</div>
           <div style="margin:2.6em auto 0;max-width:460px;">

@@ -63000,7 +63000,7 @@ window.exportarInicioContratosExcel = async function(titulos, ctx) {
     wb.creator = "Integra";
     const ws = wb.addWorksheet("Início de contratos", {
         properties: { outlineProperties: { summaryBelow: false, summaryRight: false } },
-        views: [{ state: "frozen", ySplit: 6 }]
+        views: [{ state: "frozen", ySplit: 6, showGridLines: false }]
     });
     const cols = [
         { h: "Empresa / Empreendimento / Cliente", w: 46 },
@@ -63784,6 +63784,18 @@ window.gerarMapaZeropaidPDF = async function(opts) {
             const porEmpTodos = combine(ccIdOf, c => ({ id: ccIdOf(c), name: empLabel(c.costCenterId) }))
                 .filter(r => r.key !== "N/D").map(montarBloco);
             if (soExcel) {
+                // 07/12/2026: contrato não lido pode ser título já excluído no Sienge e ainda na fila. Atualiza a fila
+                // uma vez e gera de novo; o que continuar sem contrato sai como "contrato não lido".
+                const naoLidos = zeroList.concat(webroList).filter(c => !c._contratoLido);
+                if (naoLidos.length && !(opts && opts._filaAtualizada) && typeof loadDashboardData === "function") {
+                    if (btn) btn.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> Atualizando a fila…`;
+                    if (window.SiengeApiService) { SiengeApiService._defaultersFetchGen = (SiengeApiService._defaultersFetchGen || 0) + 1; SiengeApiService._defaultersPromise = null; }
+                    AppState.defaultersBills = []; AppState.defaultersLoaded = false; AppState.dashboardRendered = false; window._isDefaultersLoading = false;
+                    await loadDashboardData(true);
+                    if (typeof loadZeroPaidTab === "function") await loadZeroPaidTab();
+                    restoreBtn();
+                    return await window.gerarMapaZeropaidPDF({ formato: "excel", _filaAtualizada: true });
+                }
                 await window.exportarInicioContratosExcel(geral.titulos, { now, hoje, operador: opFilter, empLabel, ccIdOf, clientValue });
                 return true;
             }
