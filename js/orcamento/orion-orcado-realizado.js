@@ -55,7 +55,7 @@
       consolidado: { modo: "orcado", versao: "", visao: "executiva", bloco: "resultado", vCat: "liquido", vMet: "vgv", busca: "", abertos: { receitas: false, despesas: false, vendas: false }, vProd: {} },
       despesas: { modo: "orcado", versao: "", sort: null, visao: "resumo", ord: "desvio", soRelev: false, abertosG: {}, foco: null },
       receitas: { modo: "orcado", versao: "", sort: null, visao: "resumo", ord: "desvio", soRelev: false, abertosG: {}, foco: null },
-      vendas: { modo: "orcado", versao: "", sort: null, abertos: {}, visao: "resumo", gMet: "un", ord: "desvio", foco: null, notas: false }
+      vendas: { modo: "orcado", versao: "", sort: null, abertos: {}, visao: "resumo", gMet: "un", gTipo: "liquidas", ord: "desvio", foco: null, notas: false }
     },
     cmp: { tipo: "DESPESAS", a: "", b: "", res: null, carregando: false, view: "destaques", desvio: "todos", visao: "executiva", busca: "", mat: "todos", vMet: "vgv", vCat: "todos", modo: "total" },
     vis: { tipo: "DESPESAS", versao: "", vMet: "vgv", exp: {}, dados: null, chave: "", carregando: false },
@@ -732,7 +732,7 @@
       return html + `<div style="font-size:0.66rem;color:#94a3b8;margin-top:4px">Verde: ajudou o ${t.bloco === "despesas" ? "gasto (economia)" : "resultado"} · vermelho: piorou. ${t.bloco === "resultado" ? "" : "Os 4 maiores desvios e o restante somado."}</div>`;
     },
     /** Gráfico mensal: barras referência × realizado (com valores) e, embaixo, o acumulado do ano das duas. Meses sem realizado ficam esmaecidos. */
-    graficoMensal(meses, refLabel, unid, ate, inv) {
+    graficoMensal(meses, refLabel, unid, ate, inv, titulo) {
       if (!meses.length) return "";
       const n = meses.length, W = 1400, pl = 70, pr = 20, larg = (W - pl - pr) / n;
       const t1 = 30, h1 = 190, t2 = t1 + h1 + 72, h2 = 150, H = t2 + h2 + 30;
@@ -764,7 +764,7 @@
       acR.forEach((v, k) => { const r2 = acRe[k], cima = r2 == null || v >= r2; svg += `<circle cx="${xm(k).toFixed(1)}" cy="${y2(v).toFixed(1)}" r="3" fill="#94a3b8"/><text x="${xm(k).toFixed(1)}" y="${(y2(v) + (cima ? -8 : 16)).toFixed(1)}" font-size="10.5" text-anchor="middle" fill="#64748b" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; });
       acRe.forEach((v, k) => { if (v == null) return; const cima = v > acR[k]; svg += `<circle cx="${xm(k).toFixed(1)}" cy="${y2(v).toFixed(1)}" r="3.5" fill="#105436"/><text x="${xm(k).toFixed(1)}" y="${(y2(v) + (cima ? -8 : 16)).toFixed(1)}" font-size="10.5" font-weight="700" text-anchor="middle" fill="#105436" stroke="#fff" stroke-width="3" paint-order="stroke">${fx(v)}</text>`; });
       svg += "</svg>";
-      return `<div class="oxr-box" style="margin:8px 0"><h5><span>📈 ${this.esc(refLabel)} × realizado</span><span style="font-weight:700;text-transform:none;letter-spacing:0;display:flex;gap:12px;flex-wrap:wrap"><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#94a3b8"></span> ${this.esc(refLabel)}</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#1b8253"></span> Realizado</span><span><span style="display:inline-block;width:16px;border-top:2.5px dashed #94a3b8;vertical-align:middle"></span> ${this.esc(refLabel)} acumulado</span><span><span style="display:inline-block;width:16px;border-top:2.5px solid #105436;vertical-align:middle"></span> Realizado acumulado</span><span style="color:#94a3b8">meses sem realizado esmaecidos</span></span></h5>${svg}</div>`;
+      return `<div class="oxr-box" style="margin:8px 0"><h5><span>📈 ${titulo || this.esc(refLabel) + " × realizado"}</span><span style="font-weight:700;text-transform:none;letter-spacing:0;display:flex;gap:12px;flex-wrap:wrap"><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#94a3b8"></span> ${this.esc(refLabel)}</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#1b8253"></span> Realizado</span><span><span style="display:inline-block;width:16px;border-top:2.5px dashed #94a3b8;vertical-align:middle"></span> ${this.esc(refLabel)} acumulado</span><span><span style="display:inline-block;width:16px;border-top:2.5px solid #105436;vertical-align:middle"></span> Realizado acumulado</span><span style="color:#94a3b8">meses sem realizado esmaecidos</span></span></h5>${svg}</div>`;
     },
     notaCalculo() {
       const c = this.calc;
@@ -964,9 +964,14 @@
         ${card("Distratos", `${this.un(T("rDisUn"))} un.`, `taxa de distrato: <b style="color:${taxa("r") != null && taxa("o") != null ? corV(taxa("r") - taxa("o"), true) : "#4a6355"}">${pcV(taxa("r"))}</b> (${rl}: ${pcV(taxa("o"))})`)}
         ${card("VSO acumulado (carteira)", pcV(vR), `${rl}: ${pcV(vO)} · vendas líquidas ÷ estoque do início do ano`, vR != null ? `<div class="oxr-bar" style="margin-top:6px;height:6px"><div style="width:${Math.min(100, vR * 100)}%;background:${vO != null && vR < vO ? "#ef4444" : "#1b8253"}"></div></div>` : "")}</div>`;
       // gráfico mensal (unidades ou VGV líquido)
-      const gUn = (t.gMet || "un") === "un";
-      const mens = ms.map((i) => { let r2 = 0, o2 = 0; itens.forEach((x) => { const met = gUn ? "un" : "vgv"; r2 += (x.vendas.realizado[met][i] || 0) - (x.distratos.realizado[met][i] || 0); o2 += (x.vendas[ref][met][i] || 0) - (x.distratos[ref][met][i] || 0); }); return { i, ref: o2, real: r2, varRs: r2 - o2, favoravel: r2 - o2 >= 0 }; });
-      const gChips = `<div style="display:flex;justify-content:flex-end;gap:6px;margin-top:8px"><span class="oxr-lbl" style="margin:0">Gráfico em</span>${this.chips([["un", "Unidades"], ["vgv", "VGV líquido"]], t.gMet || "un", `${N}.setT('vendas','gMet','$')`)}</div>`;
+      // 07/12/2026: gráfico de vendas (brutas ou líquidas) e, embaixo, o de distratos — mesmo modelo, em unidades ou VGV
+      const gUn = (t.gMet || "un") === "un", met = gUn ? "un" : "vgv", brutas = t.gTipo === "brutas";
+      const mens = ms.map((i) => { let r2 = 0, o2 = 0; itens.forEach((x) => { r2 += (x.vendas.realizado[met][i] || 0) - (brutas ? 0 : x.distratos.realizado[met][i] || 0); o2 += (x.vendas[ref][met][i] || 0) - (brutas ? 0 : x.distratos[ref][met][i] || 0); }); return { i, ref: o2, real: r2, varRs: r2 - o2, favoravel: r2 - o2 >= 0 }; });
+      const mensD = ms.map((i) => { let r2 = 0, o2 = 0; itens.forEach((x) => { r2 += x.distratos.realizado[met][i] || 0; o2 += x.distratos[ref][met][i] || 0; }); return { i, ref: o2, real: r2, varRs: r2 - o2, favoravel: r2 - o2 <= 0 }; });
+      const gChips = `<div style="display:flex;justify-content:flex-end;gap:6px;margin-top:8px;flex-wrap:wrap"><span class="oxr-lbl" style="margin:0">Vendas</span>${this.chips([["liquidas", "Líquidas"], ["brutas", "Brutas"]], t.gTipo || "liquidas", `${N}.setT('vendas','gTipo','$')`)}<span style="width:1px;background:#dfe9e3;margin:0 4px"></span><span class="oxr-lbl" style="margin:0">Gráficos em</span>${this.chips([["un", "Unidades"], ["vgv", "VGV"]], t.gMet || "un", `${N}.setT('vendas','gMet','$')`)}</div>`;
+      const txD = (k) => { const v = mensD.reduce((s2, m) => s2 + (k === "r" ? m.real : m.ref), 0), b2 = ms.reduce((s2, i) => s2 + itens.reduce((s3, x) => s3 + (x.vendas[k === "r" ? "realizado" : ref][met][i] || 0), 0), 0); return b2 > 0 ? v / b2 : null; };
+      const tituloD = `Distratos: ${refLabel.toLowerCase()} × realizado <span style="font-weight:600;text-transform:none;letter-spacing:0;color:#4a6355">· taxa de distrato ${pcV(txD("r"))} realizada × ${pcV(txD("o"))} ${rl} · distratar menos que o ${rl} é verde${gUn ? "" : " · VGV do distrato pelo ticket médio orçado"}</span>`;
+      const tituloV = `Vendas ${brutas ? "brutas" : "líquidas (vendas − distratos)"}: ${refLabel.toLowerCase()} × realizado`;
       // ranking por empreendimento (desvio de VGV líquido)
       const rk = linhas.filter((o) => Math.abs(o.varVgv) >= 50).sort((a, b) => Math.abs(b.varVgv) - Math.abs(a.varVgv));
       const bloco = (titulo, l) => { const mx = Math.max(1, ...l.map((o) => Math.abs(o.varVgv)));
@@ -983,8 +988,8 @@
         <thead><tr><th>Empreendimento</th><th class="is-right">Un. ${rl}</th><th class="is-right">Un. real.</th><th class="is-right">VGV líq. ${rl}</th><th class="is-right">VGV líq. real.</th><th class="is-right">Desvio VGV</th><th class="is-right">Distratos</th><th class="is-right">VSO ${rl}</th><th class="is-right">VSO real.</th></tr></thead>
         <tbody><tr class="oob-total" style="background:#eef3f0"><td><b>Total</b></td><td class="is-right"><b>${this.un(T("oUn"))}</b></td><td class="is-right"><b>${this.un(T("rUn"))}</b></td><td class="is-right"><b>${this.rs(T("oVgv"))}</b></td><td class="is-right"><b>${this.rs(T("rVgv"))}</b></td><td class="is-right" style="font-weight:800;color:${corV(dVgv)}">${this.sinal(dVgv)}${this.rs(dVgv)}</td><td class="is-right"><b>${this.un(T("rDisUn"))}</b></td><td class="is-right"><b>${pcV(vO)}</b></td><td class="is-right"><b>${pcV(vR)}</b></td></tr>${lin}</tbody></table></div></div>`;
       const notas = t.notas ? `<div class="oxr-box" style="margin:8px 0;font-size:0.76rem;color:#4a6355;line-height:1.5"><b>Como lemos estes números</b><br>Realizado: contratos de venda do Sienge (venda na data do contrato; distrato na data do cancelamento, valorizado pelo ticket médio orçado, como no Órion). Unidades e VGV líquidos = vendas − distratos.<br>
-          VSO em unidades: vendas líquidas de janeiro até o último mês do período ÷ estoque no início do ano. Estoque real = unidades disponíveis hoje no Sienge + vendas líquidas feitas desde o início do mês; estoque orçado = o real de janeiro (ano que ainda não começou: o disponível de hoje) − vendas líquidas orçadas dos meses anteriores.<br>Taxa de distrato = unidades distratadas ÷ unidades vendidas (brutas) no período.</div>` : "";
-      return barra + notas + topo + gChips + this.graficoMensal(mens, refLabel, gUn ? "un" : "", ate, false) + ranks + tabela + `<div style="font-size:0.7rem;color:#94a3b8;margin-top:6px">${this.notaCalculo()}</div>`;
+          VSO em unidades: vendas líquidas de janeiro até o último mês do período ÷ estoque no início do ano. Estoque real = unidades disponíveis hoje no Sienge + vendas líquidas feitas desde o início do mês; estoque orçado = o real de janeiro (ano que ainda não começou: o disponível de hoje) − vendas líquidas orçadas dos meses anteriores.<br>Taxa de distrato = unidades distratadas ÷ unidades vendidas (brutas) no período.<br>Gráfico de distratos: no VGV, o distrato realizado é valorizado pelo ticket médio orçado (como no Órion), não pelo valor do contrato cancelado; por isso, para distratos, a leitura em unidades é a mais fiel.</div>` : "";
+      return barra + notas + topo + gChips + this.graficoMensal(mens, refLabel, gUn ? "un" : "", ate, false, tituloV) + this.graficoMensal(mensD, refLabel, gUn ? "un" : "", ate, true, tituloD) + ranks + tabela + `<div style="font-size:0.7rem;color:#94a3b8;margin-top:6px">${this.notaCalculo()}</div>`;
     },
     htmlVendasMes() {
       if (!this.calc) return this.precisaCalcular();
