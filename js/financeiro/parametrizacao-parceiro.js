@@ -3168,31 +3168,125 @@ const ParametrizacaoParceiroApp = {
     `;
   },
 
-  /* Parceria em SPE própria (ex.: Taguaí): a parte da empresa (o que não é do parceiro) também aparece na
-     distribuição, paga por transferência, sem título. */
-  parteEmpresaTransferencia(p) {
-    return !!(p && p.parteEmpresaTransferencia);
+  /* Parceria em SPE própria: a parte da empresa (o que não é do parceiro) também entra na distribuição.
+     Modos: "nenhum" (não aparece), "transferencia" (Taguaí: aviso, sem título) ou "titulo" (Novo Horizonte:
+     título para um credor, ex. Moura Leite, no centro, plano e documento daqui). */
+  parteEmpresaCfg(p) {
+    const c = (p && p.parteEmpresa && typeof p.parteEmpresa === "object") ? p.parteEmpresa : {};
+    const modo = c.modo === "titulo" || c.modo === "transferencia" || c.modo === "nenhum"
+      ? c.modo
+      : (p && p.parteEmpresaTransferencia ? "transferencia" : "nenhum");
+    const t = (k) => String(c[k] == null ? "" : c[k]);
+    return {
+      modo,
+      credorId: t("credorId"), credorNome: t("credorNome"), credorCnpj: t("credorCnpj"),
+      ccTitulo: t("ccTitulo"), ccTituloNome: t("ccTituloNome"),
+      planoId: t("planoId"), planoNome: t("planoNome"),
+      docTipo: t("docTipo"), docNome: t("docNome")
+    };
   },
 
-  setParteEmpresaTransferencia(on) {
+  /** A parte da empresa aparece na distribuição (por transferência ou por título). */
+  parteEmpresaTransferencia(p) {
+    return this.parteEmpresaCfg(p).modo !== "nenhum";
+  },
+
+  async setParteEmpresa(campo, valor) {
     const p = this.current();
     if (!p) return;
-    p.parteEmpresaTransferencia = !!on;
+    const c = this.parteEmpresaCfg(p);
+    const v = String(valor == null ? "" : valor).trim();
+    if (campo === "modo") {
+      c.modo = v === "titulo" || v === "transferencia" ? v : "nenhum";
+    } else if (campo === "credor") {
+      c.credorId = v.replace(/\D/g, "");
+      c.credorNome = "";
+      c.credorCnpj = "";
+      if (c.credorId) {
+        try {
+          const headers = { Authorization: typeof getBasicAuthHeader === "function" ? getBasicAuthHeader() : "" };
+          const res = await fetch(this.proxyUrl("/sienge-proxy/creditors/" + encodeURIComponent(c.credorId)), { headers });
+          if (res.ok) {
+            const j = await res.json();
+            c.credorNome = String(j.name || j.creditorName || "");
+            c.credorCnpj = String(j.cnpj || j.cpf || "");
+          }
+        } catch (e) {}
+        if (!c.credorNome) c.credorNome = "Credor " + c.credorId + " (não achei no Sienge)";
+      }
+    } else if (campo === "cc") {
+      const cc = v ? this.centrosDaEmpresa(p.companyId).find((x) => String(x.id) === v) : null;
+      c.ccTitulo = cc ? String(cc.id) : "";
+      c.ccTituloNome = cc ? String(cc.name || cc.nome || "") : "";
+    } else if (campo === "plano") {
+      const x = v ? this.planosSaida().find((k) => String(k._id) === v) : null;
+      c.planoId = x ? String(x._id) : "";
+      c.planoNome = x ? String(x._name || "") : "";
+    } else if (campo === "doc") {
+      const d = v ? this.documentosTitulo().find((k) => String(k.id) === v) : null;
+      c.docTipo = d ? String(d.id) : "";
+      c.docNome = d ? String(d.nome || d.id) : "";
+    } else return;
+    p.parteEmpresa = c;
+    p.parteEmpresaTransferencia = c.modo !== "nenhum";
     this.persist();
     this.renderKeepScroll();
   },
 
   parteEmpresaHtml(p) {
-    const on = this.parteEmpresaTransferencia(p);
+    const c = this.parteEmpresaCfg(p);
+    if (c.modo === "titulo" && !(this.categories || []).length && !this.loadingCats && typeof this.loadCategories === "function") {
+      this.loadCategories().then(() => this.renderKeepScroll()).catch(() => {});
+    }
+    if (c.modo === "titulo" && typeof this.garantirDocumentos === "function") this.garantirDocumentos();
+    const opcao = (modo, titulo, texto) => `<label style="flex:1 1 220px;display:flex;gap:8px;align-items:flex-start;border:1px solid ${c.modo === modo ? "#105436" : "#e2e8f0"};background:${c.modo === modo ? "#e8f5ee" : "#fff"};border-radius:8px;padding:10px 12px;cursor:pointer;">
+        <input type="radio" name="pp-parte-emp" ${c.modo === modo ? "checked" : ""} onchange="ParametrizacaoParceiroApp.setParteEmpresa('modo','${modo}')" style="margin-top:2px;">
+        <span><strong style="font-size:0.82rem;color:#1e293b;">${titulo}</strong><span style="display:block;font-size:0.76rem;color:#64748b;line-height:1.35;margin-top:2px;">${texto}</span></span>
+      </label>`;
+    const sel = (ok) => `display:block;width:100%;margin-top:4px;height:36px;border:1px solid ${ok ? "#e2e8f0" : "#f59e0b"};border-radius:6px;padding:0 10px;background:#fff;font-size:0.8rem;color:#0f172a;text-transform:none;font-weight:500;box-sizing:border-box;`;
+    const rot = "font-size:0.72rem;font-weight:700;color:#475569;";
+    const ccs = this.centrosDaEmpresa(p.companyId);
+    const planos = this.planosSaida().map((x) => ({ id: String(x._id), name: String(x._name || "") }));
+    if (c.planoId && !planos.some((x) => x.id === c.planoId)) planos.push({ id: c.planoId, name: c.planoNome });
+    const docs = this.documentosTitulo().map((d) => ({ id: String(d.id), nome: String(d.nome || "") }));
+    if (c.docTipo && !docs.some((x) => x.id === c.docTipo)) docs.push({ id: c.docTipo, nome: c.docNome });
+    const camposTitulo = c.modo !== "titulo" ? "" : `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px;">
+          <label style="${rot}">ID do credor no Sienge (quem recebe)
+            <input value="${this.esc(c.credorId)}" placeholder="Ex.: 7 (Moura Leite)" onchange="ParametrizacaoParceiroApp.setParteEmpresa('credor', this.value)"
+              style="${sel(c.credorId)}">
+            <span style="display:block;font-weight:500;color:#64748b;margin-top:2px;">${this.esc(c.credorNome || "")}${c.credorCnpj ? " · " + this.esc(c.credorCnpj) : ""}</span>
+          </label>
+          <label style="${rot}">Centro de custo (empresa ${this.esc(p.companyId)})
+            <select onchange="ParametrizacaoParceiroApp.setParteEmpresa('cc', this.value)" style="${sel(c.ccTitulo)}">
+              <option value="">Escolha o centro de custo</option>
+              ${ccs.map((x) => `<option value="${this.esc(x.id)}" ${String(x.id) === c.ccTitulo ? "selected" : ""}>${this.esc(x.id + " - " + (x.name || x.nome || ""))}</option>`).join("")}
+            </select>
+          </label>
+          <label style="${rot}">Plano financeiro (apropriação)
+            <select onchange="ParametrizacaoParceiroApp.setParteEmpresa('plano', this.value)" style="${sel(c.planoId)}">
+              <option value="">${this.loadingCats ? "Carregando…" : "Escolha o plano"}</option>
+              ${planos.map((x) => `<option value="${this.esc(x.id)}" ${x.id === c.planoId ? "selected" : ""}>${this.esc(x.id + " - " + x.name)}</option>`).join("")}
+            </select>
+          </label>
+          <label style="${rot}">Tipo de documento
+            <select onchange="ParametrizacaoParceiroApp.setParteEmpresa('doc', this.value)" style="${sel(c.docTipo)}">
+              <option value="">Escolha o documento</option>
+              ${docs.map((d) => `<option value="${this.esc(d.id)}" ${d.id === c.docTipo ? "selected" : ""}>${this.esc(d.id + (d.nome && d.nome !== d.id ? " - " + d.nome : ""))}</option>`).join("")}
+            </select>
+          </label>
+        </div>
+        <p style="margin:8px 0 0;font-size:0.74rem;color:#64748b;">O título sai da empresa ${this.esc(p.companyId)} para este credor, na conta bancária padrão dele no Sienge.</p>`;
     return `
       <div class="crm-card" style="padding:16px;overflow:hidden;margin-top:12px;">
         <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Parte da empresa na distribuição</h3>
-        <p style="margin:0 0 10px;font-size:0.78rem;color:#64748b;line-height:1.4;">Para parceria em empresa própria (SPE), como a Taguaí.</p>
-        <label style="display:flex;gap:8px;align-items:flex-start;border:1px solid ${on ? "#105436" : "#e2e8f0"};background:${on ? "#e8f5ee" : "#fff"};border-radius:8px;padding:10px 12px;cursor:pointer;">
-          <input type="checkbox" ${on ? "checked" : ""} onchange="ParametrizacaoParceiroApp.setParteEmpresaTransferencia(this.checked)" style="margin-top:2px;">
-          <span><strong style="font-size:0.82rem;color:#1e293b;">Mostrar a parte da empresa, paga por transferência</strong>
-            <span style="display:block;font-size:0.76rem;color:#64748b;line-height:1.35;margin-top:2px;">A distribuição mostra 100% do resultado: a parte da empresa (ex.: 75%) entra com o aviso de transferência e não gera título; a parte do parceiro segue com título.</span></span>
-        </label>
+        <p style="margin:0 0 10px;font-size:0.78rem;color:#64748b;line-height:1.4;">Para parceria em empresa própria (SPE): o que não é do parceiro também entra na distribuição, e a prestação mostra 100% do resultado.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${opcao("nenhum", "Não mostrar", "Só a parte do parceiro, como no Alexandre e no Tadeu.")}
+          ${opcao("transferencia", "Por transferência", "Aparece com o aviso de transferência e não gera título (ex.: Taguaí).")}
+          ${opcao("titulo", "Por título para um credor", "Gera título da parte da empresa para o credor escolhido (ex.: Moura Leite no Novo Horizonte).")}
+        </div>
+        ${camposTitulo}
       </div>`;
   },
 

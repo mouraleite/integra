@@ -5704,7 +5704,7 @@ const PrestacaoContasApp = {
 
     // Valor a distribuir por sócio / parceiro: rosca com o total no meio e a legenda (sócio, %, valor) ao lado.
     // Valor negativo ou sem total positivo não cabe numa rosca: volta para a tabela.
-    const distSocios = dist.socios.map((r) => (r.tipo === "empresa" ? Object.assign({}, r, { nome: r.nome + " (transferência)" }) : r));
+    const distSocios = dist.socios.map((r) => (r.tipo === "empresa" && r.modo !== "titulo" ? Object.assign({}, r, { nome: r.nome + " (transferência)" }) : r));
     if (ehMista && d.mista && distSocios.length) {
       // Demonstrativo de repasse da mista (como no modelo antigo): uma coluna por sócio e o total.
       const m = d.mista;
@@ -6453,7 +6453,18 @@ const PrestacaoContasApp = {
       const pctParte = Number(parceria.pctParte) || 0;
       if (parteEmpresa) {
         const emp = d.empresaSemNum || (this.activePartnership() || {}).companyName || "Empresa";
-        socios.push({ tipo: "empresa", socio: {}, nome: emp, pct: Math.round((100 - pctParte) * 10000) / 10000, valor: r2(saldoDist - parteParc) });
+        const cfgE = typeof PPd.parteEmpresaCfg === "function" ? PPd.parteEmpresaCfg(this.activePartnership()) : { modo: "transferencia" };
+        const porTitulo = cfgE.modo === "titulo";
+        socios.push({
+          tipo: "empresa",
+          modo: porTitulo ? "titulo" : "transferencia",
+          cfg: cfgE,
+          socio: {},
+          // Por título: aparece o credor que recebe (ex.: Moura Leite); por transferência, a própria empresa.
+          nome: porTitulo ? (cfgE.credorNome || "Credor da parte da empresa") : emp,
+          pct: Math.round((100 - pctParte) * 10000) / 10000,
+          valor: r2(saldoDist - parteParc)
+        });
       }
       parceria.parceiros.forEach((x) => {
         const valorP = r2((parteParc * x.fatia) / 100);
@@ -6615,6 +6626,36 @@ const PrestacaoContasApp = {
       }
     }
     const itens = dist.socios.map((x) => {
+      if (x.tipo === "empresa" && x.modo === "titulo") {
+        // Parte da empresa por título para um credor (ex.: Moura Leite no Novo Horizonte), pago pela empresa da parceria.
+        const c = x.cfg || {};
+        const chaveE = "empresa:" + String(c.credorId || "");
+        const faltaE = [];
+        if (!c.credorId) faltaE.push("credor da parte da empresa");
+        if (!(x.valor > 0.004)) faltaE.push("valor a distribuir maior que zero");
+        if (!c.ccTitulo) faltaE.push("CC do título");
+        if (!c.planoId) faltaE.push("plano financeiro");
+        if (!c.docTipo) faltaE.push("tipo de documento");
+        if (!venc) faltaE.push("data do repasse");
+        else if (venc < hoje) faltaE.push("data do repasse a partir de hoje");
+        const feitoE = feitos[chaveE] && feitos[chaveE].billId ? feitos[chaveE] : null;
+        return {
+          chave: chaveE,
+          nome: x.nome,
+          pct: x.pct,
+          valor: x.valor,
+          credorId: String(c.credorId || ""),
+          cc: String(c.ccTitulo || ""),
+          ccNome: c.ccTitulo ? c.ccTitulo + " " + (c.ccTituloNome || "") : "",
+          ccRateio: c.ccTitulo ? [{ id: String(c.ccTitulo), nome: String(c.ccTituloNome || ""), pct: 100 }] : [],
+          rateio: c.planoId ? [{ id: String(c.planoId), nome: String(c.planoNome || ""), pct: 100 }] : [],
+          docTipo: String(c.docTipo || ""),
+          banco: null,
+          feito: feitoE,
+          falta: faltaE,
+          pronto: !feitoE && !faltaE.length
+        };
+      }
       if (x.tipo === "empresa") {
         // Parte da empresa: vai por transferência bancária, não vira título.
         return { chave: "empresa", nome: x.nome, pct: x.pct, valor: x.valor, transferencia: true, credorId: "", cc: "", ccNome: "", ccRateio: [], rateio: [], docTipo: "", banco: null, feito: null, falta: [], pronto: false };
