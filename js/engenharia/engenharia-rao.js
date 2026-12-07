@@ -177,64 +177,101 @@
 
     /* ---- upload ---- */
     escolherArquivo() { const i = document.getElementById("rao-arquivo"); if (i) { i.value = ""; i.click(); } },
+
+    empresaDoCc(cc) {
+      return cc ? String(cc.companyId != null && cc.companyId !== "" ? cc.companyId : (cc.idCompany || "")) : "";
+    },
+
+    // Vários arquivos de uma vez: cada um vira uma linha da conferência (obra, empresa, mês, totais ou o erro).
     async aoArquivo(input) {
-      const f = input && input.files && input.files[0];
-      if (!f) return;
-      try {
-        const buf = await f.arrayBuffer();
-        const lido = lerArquivo(buf);
-        const ccs = await this.centrosDeCusto();
-        const cc = ccs.find((x) => String(x.id) === String(lido.obra));
-        const empresa = cc ? String(cc.companyId != null && cc.companyId !== "" ? cc.companyId : (cc.idCompany || "")) : "";
-        this.state.previa = { arquivo: f, buf, lido, obra: lido.obra, empresa, ccNome: cc ? (cc.name || "") : "" };
-      } catch (e) {
-        this.state.previa = { erro: (e && e.message) || String(e), arquivo: f };
+      const files = [...((input && input.files) || [])];
+      if (!files.length) return;
+      this.state.previa = { itens: files.map((f) => ({ arquivo: f, lendo: true })) };
+      this.renderPrevia();
+      const ccs = await this.centrosDeCusto();
+      for (const it of this.state.previa.itens) {
+        try {
+          it.buf = await it.arquivo.arrayBuffer();
+          it.lido = lerArquivo(it.buf);
+          it.obra = it.lido.obra;
+          const cc = ccs.find((x) => String(x.id) === String(it.obra));
+          it.empresa = this.empresaDoCc(cc);
+          it.ccNome = cc ? (cc.name || "") : "";
+        } catch (e) {
+          it.erro = (e && e.message) || String(e);
+        }
+        it.lendo = false;
       }
       this.renderPrevia();
     },
-    async ajustarObraPrevia(v) {
+    async ajustarObraPrevia(i, v) {
+      const it = this.state.previa && this.state.previa.itens[i];
+      if (!it) return;
+      it.obra = String(v || "").replace(/\D/g, "");
+      const cc = (await this.centrosDeCusto()).find((x) => String(x.id) === it.obra);
+      it.empresa = this.empresaDoCc(cc);
+      it.ccNome = cc ? (cc.name || "") : "";
+      this.renderPrevia();
+    },
+    removerPrevia(i) {
       const p = this.state.previa;
       if (!p) return;
-      p.obra = String(v || "").replace(/\D/g, "");
-      const cc = (await this.centrosDeCusto()).find((x) => String(x.id) === p.obra);
-      p.empresa = cc ? String(cc.companyId != null && cc.companyId !== "" ? cc.companyId : (cc.idCompany || "")) : "";
-      p.ccNome = cc ? (cc.name || "") : "";
-      this.renderPrevia();
+      p.itens.splice(i, 1);
+      if (!p.itens.length) this.fecharPrevia(); else this.renderPrevia();
     },
     fecharPrevia() { this.state.previa = null; document.getElementById("rao-previa")?.remove(); },
 
+    async gravarUm(it) {
+      const id = it.obra + "|" + it.lido.ref;
+      let caminho = "";
+      try {
+        const st = window.firebaseStorage, fx = window.firebaseCollections;
+        if (st && fx && fx.ref && fx.uploadBytes) {
+          caminho = "engenharia/rao/" + it.obra + "/" + it.lido.ref + ".xlsx";
+          const tipo = it.arquivo.type || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+          await fx.uploadBytes(fx.ref(st, caminho), new Blob([it.buf], { type: tipo }), { contentType: tipo });
+        }
+      } catch (e) { console.warn("RAO: arquivo original não foi guardado", e); caminho = ""; }
+      const linha = {
+        id, obra_cc: it.obra, obra_nome: it.lido.obraNome || it.ccNome || it.obra, empresa_id: it.empresa || null,
+        ref_mes: it.lido.ref, aba: it.lido.aba, arquivo_nome: it.arquivo.name, arquivo_path: caminho || null,
+        dados: Object.assign({ meses: it.lido.meses }, it.lido.dados), enviado_por: this.usuario() || null
+      };
+      const r = await window.sb.from(TABELA).upsert(linha, { onConflict: "id" });
+      if (r.error) throw r.error;
+    },
+
     async gravarPrevia() {
       const p = this.state.previa;
-      if (!p || !p.lido) return;
-      if (!/^\d{5}$/.test(p.obra || "")) { alert("Informe o código da obra (centro de custo, 5 dígitos)."); return; }
-      const btn = document.getElementById("rao-gravar");
-      if (btn) { btn.disabled = true; btn.innerHTML = '<span class="btn-spin"></span> Gravando…'; }
-      try {
-        const id = p.obra + "|" + p.lido.ref;
-        let caminho = "";
-        try {
-          const st = window.firebaseStorage, fx = window.firebaseCollections;
-          if (st && fx && fx.ref && fx.uploadBytes) {
-            caminho = "engenharia/rao/" + p.obra + "/" + p.lido.ref + ".xlsx";
-            const tipo = p.arquivo.type || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-            await fx.uploadBytes(fx.ref(st, caminho), new Blob([p.buf], { type: tipo }), { contentType: tipo });
-          }
-        } catch (e) { console.warn("RAO: arquivo original não foi guardado", e); caminho = ""; }
-        const linha = {
-          id, obra_cc: p.obra, obra_nome: p.lido.obraNome || p.ccNome || p.obra, empresa_id: p.empresa || null,
-          ref_mes: p.lido.ref, aba: p.lido.aba, arquivo_nome: p.arquivo.name, arquivo_path: caminho || null,
-          dados: Object.assign({ meses: p.lido.meses }, p.lido.dados), enviado_por: this.usuario() || null
-        };
-        const r = await window.sb.from(TABELA).upsert(linha, { onConflict: "id" });
-        if (r.error) throw r.error;
-        this.fecharPrevia();
-        this.state.empresa = p.empresa || this.state.empresa;
-        this.state.obras = [p.obra];
-        await this.carregar();
-      } catch (e) {
-        alert("Não consegui gravar o RAO: " + ((e && e.message) || e));
-        if (btn) { btn.disabled = false; btn.textContent = "Gravar RAO"; }
+      if (!p) return;
+      const validos = p.itens.filter((it) => it.lido && !it.gravado);
+      const semObra = validos.filter((it) => !/^\d{5}$/.test(it.obra || ""));
+      if (semObra.length) { alert("Informe o código da obra (5 dígitos) em: " + semObra.map((it) => it.arquivo.name).join(", ")); return; }
+      const ids = validos.map((it) => it.obra + "|" + it.lido.ref);
+      const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
+      if (dup.length) { alert("Há mais de um arquivo para a mesma obra e mês: " + [...new Set(dup)].map((x) => x.replace("|", " · ")).join(", ") + ". Remova um deles."); return; }
+      if (!validos.length) return;
+      p.gravando = true;
+      this.renderPrevia();
+      let ok = 0;
+      for (const it of validos) {
+        it.status = "gravando"; this.renderPrevia();
+        try { await this.gravarUm(it); it.gravado = true; it.status = "ok"; ok++; }
+        catch (e) { it.status = "erro"; it.erroGravar = (e && e.message) || String(e); }
+        this.renderPrevia();
       }
+      p.gravando = false;
+      const falhas = validos.length - ok;
+      if (ok) {
+        const ult = validos.filter((it) => it.gravado);
+        const emps = [...new Set(ult.map((it) => it.empresa || ""))];
+        if (emps.length === 1) this.state.empresa = emps[0];
+        this.state.obras = ult.length === 1 ? [ult[0].obra] : [];
+      }
+      if (!falhas) { this.fecharPrevia(); await this.carregar(); return; }
+      this.renderPrevia();
+      await this.carregar();
+      this.renderPrevia();
     },
 
     async baixarOriginal(path) {
@@ -252,31 +289,33 @@
       const ov = document.createElement("div");
       ov.id = "rao-previa";
       ov.className = "rao-ov";
-      if (p.erro) {
-        ov.innerHTML = `<div class="rao-modal"><div class="rao-modal-h"><b>Não consegui ler o RAO</b><small>${this.esc(p.arquivo && p.arquivo.name)}</small></div>
-          <div class="rao-modal-b"><p class="rao-erro">${this.esc(p.erro)}</p></div>
-          <div class="rao-modal-f"><button class="btn btn-primary" onclick="RaoObraApp.fecharPrevia()">Fechar</button></div></div>`;
-      } else {
-        const l = p.lido, e = l.dados.economico, f = l.dados.financeiro;
-        const lin = (rot, o) => `<tr><td>${rot}</td><td class="n">${this.money(o.total.sienge)}</td><td class="n">${this.money(o.total.realizado)}</td><td class="n">${this.money(o.total.projetado)}</td></tr>`;
-        ov.innerHTML = `<div class="rao-modal"><div class="rao-modal-h"><b>Conferir antes de gravar</b><small>${this.esc(p.arquivo.name)} · aba ${this.esc(l.aba)}</small></div>
-          <div class="rao-modal-b">
-            <div class="rao-prev-grid">
-              <label>Obra (centro de custo)<input class="form-control" id="rao-prev-obra" value="${this.esc(p.obra)}" onchange="RaoObraApp.ajustarObraPrevia(this.value)"></label>
-              <div><span>Obra no RAO</span><b>${this.esc(l.obraNome || "—")}</b></div>
-              <div><span>Empresa</span><b>${p.empresa ? this.esc(this.empresaNome(p.empresa)) : '<i class="rao-aviso">centro de custo não encontrado no Sienge</i>'}</b></div>
-              <div><span>Mês do RAO</span><b>${this.esc(rotuloMes(l.ref))}</b></div>
-              <div><span>Meses lidos</span><b>${this.esc(rotuloMes(l.meses[0]))} a ${this.esc(rotuloMes(l.meses[l.meses.length - 1]))} (${l.meses.length})</b></div>
-            </div>
-            <table class="rao-prev-t"><thead><tr><th></th><th>Sienge (total)</th><th>Realizado</th><th>Projetado</th></tr></thead>
-              <tbody>${lin("Econômico", e)}${lin("Financeiro", f)}</tbody></table>
-            ${this.state.registros.some((x) => x.id === p.obra + "|" + l.ref) ? '<p class="rao-aviso">Já existe um RAO desta obra para este mês: ele será substituído.</p>' : ""}
-          </div>
-          <div class="rao-modal-f"><button class="btn btn-cancel" onclick="RaoObraApp.fecharPrevia()">Cancelar</button>
-            <button class="btn btn-primary" id="rao-gravar" onclick="RaoObraApp.gravarPrevia()">Gravar RAO</button></div></div>`;
-      }
+      const existentes = new Set(this.state.registros.map((x) => x.id));
+      const linhas = p.itens.map((it, i) => {
+        const nome = `<b>${this.esc(it.arquivo.name)}</b>`;
+        const rem = p.gravando || it.gravado ? "" : `<button class="rao-x" title="Tirar da lista" onclick="RaoObraApp.removerPrevia(${i})">×</button>`;
+        if (it.lendo) return `<tr><td>${nome}</td><td colspan="6" class="rao-mut">lendo…</td><td></td></tr>`;
+        if (it.erro) return `<tr class="rao-lin-erro"><td>${nome}</td><td colspan="6" class="rao-erro">${this.esc(it.erro)}</td><td>${rem}</td></tr>`;
+        const l = it.lido, e = l.dados.economico || { total: {} };
+        const st = it.status === "ok" ? '<span class="rao-tag r">gravado</span>'
+          : it.status === "gravando" ? '<span class="btn-spin"></span>'
+          : it.status === "erro" ? `<span class="rao-erro" title="${this.esc(it.erroGravar)}">erro: ${this.esc(it.erroGravar)}</span>`
+          : (existentes.has(it.obra + "|" + l.ref) ? '<span class="rao-aviso">substitui o já enviado</span>' : '<span class="rao-tag p">novo</span>');
+        return `<tr>
+          <td>${nome}<br><small class="rao-mut">aba ${this.esc(l.aba)} · ${this.esc(l.obraNome || "")}</small></td>
+          <td><input class="form-control rao-obra-in" value="${this.esc(it.obra)}" ${p.gravando || it.gravado ? "disabled" : ""} onchange="RaoObraApp.ajustarObraPrevia(${i}, this.value)"></td>
+          <td>${it.empresa ? this.esc(this.empresaNome(it.empresa)) : '<i class="rao-aviso">centro de custo não encontrado</i>'}</td>
+          <td>${this.esc(rotuloMes(l.ref))}</td>
+          <td class="n">${this.money(e.total.sienge)}</td><td class="n">${this.money(e.total.realizado)}</td>
+          <td>${st}</td><td>${rem}</td></tr>`;
+      }).join("");
+      const validos = p.itens.filter((it) => it.lido && !it.gravado).length;
+      const lendo = p.itens.some((it) => it.lendo);
+      ov.innerHTML = `<div class="rao-modal rao-modal-larga"><div class="rao-modal-h"><b>Conferir antes de gravar</b><small>${p.itens.length} arquivo(s). Confira o código da obra de cada um; a empresa vem do centro de custo no Sienge.</small></div>
+        <div class="rao-modal-b"><table class="rao-prev-t rao-prev-lista"><thead><tr><th>Arquivo</th><th>Obra</th><th>Empresa</th><th>Mês do RAO</th><th>Sienge (econ.)</th><th>Realizado (econ.)</th><th></th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>
+        <div class="rao-modal-f"><button class="btn btn-cancel" onclick="RaoObraApp.fecharPrevia()" ${p.gravando ? "disabled" : ""}>Fechar</button>
+          <button class="btn btn-primary" id="rao-gravar" onclick="RaoObraApp.gravarPrevia()" ${p.gravando || lendo || !validos ? "disabled" : ""}>${p.gravando ? '<span class="btn-spin"></span> Gravando…' : "Gravar " + validos + " RAO" + (validos === 1 ? "" : "s")}</button></div></div>`;
       document.body.appendChild(ov);
-      ov.addEventListener("click", (ev) => { if (ev.target === ov) this.fecharPrevia(); });
+      ov.addEventListener("click", (ev) => { if (ev.target === ov && !p.gravando) this.fecharPrevia(); });
     },
 
     /* ---- seleção e cálculo ---- */
@@ -402,7 +441,7 @@
           <div class="rao-acoes">
             <button class="btn btn-outline" onclick="RaoObraApp.exportar()"><i data-lucide="download"></i> Exportar em Excel</button>
             ${edit ? `<button class="btn btn-primary" onclick="RaoObraApp.escolherArquivo()"><i data-lucide="upload"></i> Subir RAO</button>
-            <input type="file" id="rao-arquivo" accept=".xlsx,.xlsm,.xls" style="display:none" onchange="RaoObraApp.aoArquivo(this)">` : ""}
+            <input type="file" id="rao-arquivo" accept=".xlsx,.xlsm,.xls" multiple style="display:none" onchange="RaoObraApp.aoArquivo(this)">` : ""}
           </div>
         </div>`;
       if (this.chart) { try { this.chart.destroy(); } catch (e) {} this.chart = null; }

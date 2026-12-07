@@ -13559,3 +13559,11 @@ div.cem-previa { white-space: normal; }
 #averb-modal .averb-card { height: min(680px, calc(100vh - 32px)); display: flex; flex-direction: column; overflow: hidden; }
 #averb-modal .averb-body { flex: 1 1 auto; overflow: auto; }
 #averb-modal .averb-head, #averb-modal .averb-foot { flex: 0 0 auto; }
+.rao-modal-larga { width: min(1100px, 100%); }
+.rao-prev-lista td, .rao-prev-lista th { vertical-align: middle; text-align: left; }
+.rao-prev-lista td.n, .rao-prev-lista th:nth-child(5), .rao-prev-lista th:nth-child(6) { text-align: right; }
+.rao-obra-in { width: 90px; height: 32px; padding: 4px 8px; }
+.rao-mut { color: #64748b; }
+.rao-x { border: 0; background: none; font-size: 18px; color: #94a3b8; cursor: pointer; }
+.rao-x:hover { color: #b91c1c; }
+.rao-lin-erro td { background: #fef2f2; }
