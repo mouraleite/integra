@@ -16,6 +16,13 @@
     lbTipo: "individual", lbAbertos: {},
     lbSetTipo(v) { this.lbTipo = v; this.render(); },
     lbAlternar(k) { this.lbAbertos[k] = !this.lbAbertos[k]; this.render(); },
+    /** 07/12/2026: recolhe (ou expande) todas as empresas dos dois quadros de uma vez */
+    lbTodos() {
+      const ks = []; (this._lbEmps || []).forEach((e) => ["e", "d"].forEach((l) => ks.push(l + "|" + e)));
+      const recolher = ks.some((k) => !this.lbAbertos[k]);
+      ks.forEach((k) => { this.lbAbertos[k] = recolher; });
+      this.render();
+    },
     /** % Moura Leite da empresa (0..1) pelo cadastro de Empresas; null = não informado. */
     lbPctEmpresa(emp) {
       const cf = (window.EmpresasState && EmpresasState.customFields) || {};
@@ -101,10 +108,13 @@
       const f = F.filtrarEmpresas(this, C.filtrarRecorte(d.desp, this.conteudo), d.real.alocacoes);
       const a = C.analiticoGastos(f.linhas, f.alocacoes, Array.from({ length: 12 }, (_, i) => i + 1), "cc", d.tipo);
       const arv = this.lbArvore(a.linhas);
+      this._lbEmps = arv.emps.map((E) => E.emp);
+      const algumAberto = this._lbEmps.some((e) => !this.lbAbertos["e|" + e] || !this.lbAbertos["d|" + e]);
       const MES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
       const per = ms.length === todos.length ? `janeiro até ${MES[d.ate - 1]}` : ms.map((m) => C.MESES[m - 1]).join(", ");
       return `<style>.lb-tab td,.lb-tab th{font-size:0.74rem}.lb-tab td:first-child{white-space:normal}</style>
-        <div style="font-size:0.72rem;color:#64748b;margin-bottom:10px">Realizado pela regra do Integra (caixa e bancos, visão DFC), só planos de receita de lotes e só dos centros de custo do orçamento. Peso = realizado ÷ realizado total do quadro.</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><div style="font-size:0.72rem;color:#64748b">Realizado pela regra do Integra (caixa e bancos, visão DFC), só planos de receita de lotes e só dos centros de custo do orçamento. Peso = realizado ÷ realizado total do quadro.</div>
+          <button type="button" class="btn btn-secondary" style="height:34px;padding:0 14px;white-space:nowrap" onclick="OrionAnaliticoApp.lbTodos()">${algumAberto ? "▸ Recolher tudo" : "▾ Expandir tudo"}</button></div>
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">
           ${this.lbQuadro(arv, ms, "Orçado × Realizado", "Período analisado: " + per + "/" + this.esc(this.ano), "peso", "e")}
           ${this.lbQuadro(arv, todos, "Orçado × Realizado", `janeiro até ${MES[d.ate - 1]}/${this.esc(this.ano)}`, "variacao", "d")}
