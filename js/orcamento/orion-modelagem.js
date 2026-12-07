@@ -334,6 +334,35 @@
       if (F[cod]) return F[cod].reduce((s, k) => s + filhos(k), 0);
       return filhos(cod);
     },
+    /** Mesma soma de somaIntegra, mês a mês (12 posições, reais). */
+    somaIntegraM(o, cod) {
+      const z = new Array(12).fill(0);
+      if (!o) return z;
+      const add = (k) => { const x = o[k]; if (x) x.m.forEach((y, i) => { z[i] += y / 100; }); };
+      const filhos = (p) => { Object.keys(o).filter((k) => k.indexOf(p + '.') === 0).forEach(add); add(p); };
+      const F = { '03': ['04', '05'], '06': ['01', '02', '04', '05'], '08': ['01', '02', '04', '05', '07'], '10': ['01', '02', '04', '05', '07', '09'], '12': ['01', '02', '04', '05', '07', '09', '11'] };
+      (F[cod] || [cod]).forEach(filhos);
+      return z;
+    },
+    setIntMensal(a) { this.intMensal = a ? Number(a) : 0; this.render(); },
+    htmlIntegraMensal(d, emp, ano, st) {
+      const MES2 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+      const M = d.mensal || { meses: [], linhas: [] };
+      const idx = MES2.map((_, i) => M.meses.indexOf(ano + '-' + String(i + 1).padStart(2, '0')));
+      const o = st.porEmp ? st.porEmp[emp] : null;
+      const rows = M.linhas.filter((l) => /^\d{2}(\.\d{2})?\s/.test(l.n) && l.niv < 6).map((l) => {
+        const cod = l.n.split(' ')[0];
+        const mod = idx.map((k) => (k >= 0 ? l.v[k] || 0 : 0)), int = this.somaIntegraM(o, cod);
+        const td = (arr, cls) => arr.map((x) => `<td class="${cls ? cls(x) : ''}">${this.fv(x)}</td>`).join('');
+        const df = int.map((x, i) => x - mod[i]);
+        const forte = l.niv === 0 ? 'mf-forte' : '';
+        return `<tr class="${forte}"><td class="l" rowspan="3" style="padding-left:${8 + l.niv * 4}px">${this.esc(l.n)}</td><td class="l">Modelo</td>${td(mod)}<td><b>${this.fv(mod.reduce((a, b) => a + b, 0))}</b></td></tr>
+          <tr class="${forte}"><td class="l">Integra</td>${td(int)}<td><b>${this.fv(int.reduce((a, b) => a + b, 0))}</b></td></tr>
+          <tr class="${forte}"><td class="l">Diferença</td>${df.map((x, i) => `<td class="${Math.abs(x) > 10000 && Math.abs(x) > Math.abs(mod[i]) * 0.05 ? 'mf-dif' : ''}">${this.fv(x)}</td>`).join('')}<td>${this.fv(df.reduce((a, b) => a + b, 0))}</td></tr>`;
+      }).join('');
+      const corte = st.corte || 0;
+      return `<div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Grupo do DFC</th><th class="l"></th>${MES2.map((m, i) => `<th>${m}/${String(ano).slice(2)}${i < corte ? ' <small>real</small>' : ''}</th>`).join('')}<th>Ano</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    },
     htmlIntegra(v, d) {
       const anos = [2026, 2027];
       anos.forEach((a) => { if (!this.integra || !this.integra[a]) this.carregarIntegra(a); });
@@ -368,7 +397,9 @@
         return `<tr class="${l.niv === 0 ? 'mf-forte' : ''}"><td class="l" style="padding-left:${8 + l.niv * 4}px">${this.esc(l.n)}</td>${tds}</tr>`;
       }).join('');
       const semDados = st.every((x) => !x.porEmp || !x.porEmp[emp]);
-      return `<div class="mf-card"><h3>${this.esc(d.nome)} — DFC do Integra × DFC do modelo</h3>${nota}${semDados ? '<p class="mf-erro">O Integra não tem orçamento, forecast nem realizado desta empresa (código ' + this.esc(emp) + ') nos centros de custo do orçamento.</p>' : ''}
+      const vis = `<p><label style="display:inline-flex;gap:8px;align-items:center;font-size:.8rem;font-weight:700;color:#64748b">Ver<select class="idx-select" style="height:36px" onchange="OrionModelagemApp.setIntMensal(this.value)"><option value="">Por ano (${anos.join(' e ')})</option>${anos.map((a) => `<option value="${a}" ${this.intMensal === a ? 'selected' : ''}>Mês a mês ${a}</option>`).join('')}</select></label></p>`;
+      if (this.intMensal && anos.indexOf(this.intMensal) >= 0) return `<div class="mf-card"><h3>${this.esc(d.nome)} — DFC do Integra × DFC do modelo, mês a mês ${this.intMensal}</h3>${nota}${vis}${this.htmlIntegraMensal(d, emp, this.intMensal, st[anos.indexOf(this.intMensal)])}</div>`;
+      return `<div class="mf-card"><h3>${this.esc(d.nome)} — DFC do Integra × DFC do modelo</h3>${nota}${vis}${semDados ? '<p class="mf-erro">O Integra não tem orçamento, forecast nem realizado desta empresa (código ' + this.esc(emp) + ') nos centros de custo do orçamento.</p>' : ''}
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l" rowspan="2">Grupo do DFC</th>${anos.map((a) => `<th colspan="3" class="mfp-lado">${a}</th>`).join('')}</tr><tr>${anos.map(() => '<th>Modelo</th><th>Integra</th><th>Diferença</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
     },
 
