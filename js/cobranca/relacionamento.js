@@ -2569,7 +2569,13 @@ const RelacionamentoApp = {
     dados = dados || {};
     this.limparDocSimples("quitacao");
     RelacionamentoState.quitacaoStatusGestao = dados.status || "";
-    this._quitacaoBusy(true);
+    // Espera própria (o _quitacaoBusy abria o modal "Com rubrica digital?" do termo de quitação).
+    document.getElementById("averb-carregando")?.remove();
+    const espera = document.createElement("div");
+    espera.id = "averb-carregando";
+    espera.style.cssText = "position:fixed;inset:0;z-index:2147483001;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.45);";
+    espera.innerHTML = '<div style="background:#fff;border-radius:12px;padding:18px 24px;display:flex;align-items:center;gap:12px;font-weight:700;color:#105436;box-shadow:0 18px 40px rgba(0,0,0,0.2);"><span class="btn-spin" style="border-color:#cbd5e1;border-top-color:#105436;"></span> Carregando o contrato…</div>';
+    document.body.appendChild(espera);
     try {
       await Promise.resolve(this.preencherEBuscarDocSimples("quitacao", dados)).catch(() => null);
       const ctx = RelacionamentoState.quitacao;
@@ -2583,7 +2589,7 @@ const RelacionamentoApp = {
         return;
       }
     } finally {
-      this._quitacaoBusy(false);
+      espera.remove();
     }
     await this.abrirAverbacao();
   },
@@ -2650,24 +2656,29 @@ const RelacionamentoApp = {
     const salvo = cfg.cartorioPor && cfg.cartorioPor[cidade];
     const cartorio = (salvo && lista.some((c) => c.nome === salvo)) ? salvo : (this.pickCartorioForCidade(cidade) || "");
     this._averbCart = { aberto: false, busca: "" };
+    this._averbLocal = cidade;
     document.getElementById("averb-modal")?.remove();
     const ov = document.createElement("div");
     ov.id = "averb-modal";
     ov.style.cssText = "position:fixed;inset:0;z-index:2147483002;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
-    const rot = (t, nota) => `<label style="display:block;font-size:0.8rem;font-weight:700;color:#334155;margin:10px 0 4px;">${t}${nota ? ` <span style="font-weight:500;color:#64748b;">· ${nota}</span>` : ""}</label>`;
-    const campo = (id, r, val, ph, trava, nota) => `${rot(r, nota)}<input id="${id}" class="form-control" value="${esc(val)}" placeholder="${esc(ph || "")}"${trava ? ' readonly style="width:100%;background:#f1f5f9;"' : ' style="width:100%;"'}>`;
-    ov.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:640px;max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:22px;">
-      <div style="font-size:1.05rem;font-weight:800;color:#105436;">Averbação de quitação em matrícula</div>
-      <div style="font-size:0.85rem;color:#64748b;margin-top:4px;">Requerimento ao cartório para averbar o Termo de Quitação na matrícula (art. 167, II, 32, da Lei 6.015/1973). Confira os dados abaixo.</div>
-      ${rot("Cartório", "mesma lista da autorização de escritura")}
-      <input type="hidden" id="averb-cartorio" value="${esc(cartorio)}"><div id="averb-cartorio-box"></div>
-      <label style="display:flex;gap:8px;align-items:center;font-size:0.85rem;margin:12px 0 4px;"><input type="checkbox" id="averb-cessao" onchange="document.getElementById('averb-cessao-txt').style.display=this.checked?'':'none'"> Houve cessão de direitos e obrigações</label>
-      <input id="averb-cessao-txt" class="form-control" style="display:none;width:100%;" placeholder="Opcional: data ou dados da cessão">
-      ${campo("averb-rep-nome", "Representante legal (nome)", doPreambulo ? rep.nome : (repSalvo.nome || ""), "Nome de quem assina pela empresa", doPreambulo, doPreambulo ? "do preâmbulo da empresa" : "o preâmbulo não traz o representante")}
-      ${campo("averb-rep-cpf", "CPF do representante", doPreambulo ? rep.cpf : (repSalvo.cpf || ""), "000.000.000-00", doPreambulo, doPreambulo ? "do preâmbulo da empresa" : "")}
-      ${campo("averb-local", "Local da assinatura", cidade, "Cidade", false, "cidade do empreendimento")}
-      <div id="averb-erro" style="color:#b91c1c;font-size:0.82rem;margin-top:8px;"></div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+    const cliente = (ctx.customer && ctx.customer.name) || ctx.sale.customerName || "";
+    const sub = [cliente, ctx.sale.receivableBillId ? "Título " + ctx.sale.receivableBillId : "", ctx.sale.unitName || ctx.unitName || ""].filter(Boolean).join(" · ");
+    const campo = (id, r, val, ph) => `<div class="averb-campo"><label>${r}</label><input id="${id}" class="form-control" value="${esc(val)}" placeholder="${esc(ph || "")}"></div>`;
+    // Representante e CPF vêm do preâmbulo e o local é a cidade do empreendimento: não aparecem na tela.
+    // Só quando o preâmbulo não traz o representante (ex.: Reserva dos Ramos) os dois campos aparecem.
+    const repHtml = doPreambulo ? "" : `<div class="averb-aviso">O preâmbulo desta empresa não traz o representante legal. Informe quem assina:</div>
+        <div class="averb-dupla">${campo("averb-rep-nome", "Representante legal", repSalvo.nome || "", "Nome completo")}${campo("averb-rep-cpf", "CPF", repSalvo.cpf || "", "000.000.000-00")}</div>`;
+    ov.innerHTML = `<div class="averb-card">
+      <div class="averb-head"><div><b>Averbação de quitação em matrícula</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div>
+        <button type="button" class="btn btn-fechar" onclick="document.getElementById('averb-modal').remove()">Fechar</button></div>
+      <div class="averb-body">
+        <input type="hidden" id="averb-cartorio" value="${esc(cartorio)}"><div id="averb-cartorio-box"></div>
+        <label class="averb-check"><input type="checkbox" id="averb-cessao" onchange="document.getElementById('averb-cessao-txt').style.display=this.checked?'':'none'"> Houve cessão de direitos e obrigações</label>
+        <input id="averb-cessao-txt" class="form-control" style="display:none;" placeholder="Opcional: data ou dados da cessão">
+        ${repHtml}
+        <div id="averb-erro" class="averb-erro"></div>
+      </div>
+      <div class="averb-foot">
         <button type="button" class="btn btn-cancel" onclick="document.getElementById('averb-modal').remove()">Cancelar</button>
         <button type="button" class="btn btn-primary" id="averb-gerar" onclick="RelacionamentoApp.gerarAverbacaoPdf()"><i data-lucide="file-text" style="width:16px;"></i> Gerar averbação</button>
       </div></div>`;
@@ -2684,11 +2695,13 @@ const RelacionamentoApp = {
     if (!ctx || !ctx.sale || !ctx.quitado) { erro("O título não está quitado."); return; }
     const cartorio = val("averb-cartorio");
     const oficial = /^\s*oficial\b/i.test(cartorio) ? cartorio : (cartorio ? "Oficial do " + cartorio : "");
-    const repNome = val("averb-rep-nome");
-    const repCpfDig = val("averb-rep-cpf").replace(/\D/g, "");
-    const local = val("averb-local").replace(/\s*\/\s*SP\s*$/i, "");
+    const rep = this._averbRep;
+    const repNome = rep ? rep.nome : val("averb-rep-nome");
+    const repCpfTxt = rep ? rep.cpf : val("averb-rep-cpf");
+    const repCpfDig = String(repCpfTxt || "").replace(/\D/g, "");
+    const local = String(this._averbLocal || "").replace(/\s*\/\s*SP\s*$/i, "").trim() || "____";
     if (!oficial || !repNome || repCpfDig.length !== 11 || !local) {
-      erro("Escolha o cartório e preencha o nome e o CPF (11 dígitos) do representante legal e o local.");
+      erro(!oficial ? "Escolha o cartório." : "Informe o nome e o CPF (11 dígitos) do representante legal.");
       return;
     }
     const btn = document.getElementById("averb-gerar");
@@ -2712,7 +2725,7 @@ const RelacionamentoApp = {
       cfg.cartorioPor = Object.assign({}, cfg.cartorioPor || {}, cidade ? { [cidade]: cartorio } : {});
       if (!this._averbRep) {
         const empKey = String(preambleText || "").split(",")[0].trim().toUpperCase();
-        cfg.repPor = Object.assign({}, cfg.repPor || {}, { [empKey]: { nome: repNome, cpf: val("averb-rep-cpf") } });
+        cfg.repPor = Object.assign({}, cfg.repPor || {}, { [empKey]: { nome: repNome, cpf: repCpfTxt } });
       }
       try { localStorage.setItem(this.AVERB_CFG, JSON.stringify(cfg)); } catch (e) {}
 
