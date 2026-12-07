@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=c9semcoa">
+  <link rel="stylesheet" href="css/style.css?v=feafa7e29b">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -3491,8 +3491,9 @@ Promitente comprador(a)</textarea>
           </div>
 
           <div class="ml-tabs com-dash-tabs" id="comercial-abas" role="tablist">
-            <button type="button" role="tab" class="ml-tab is-active" aria-selected="true" onclick="ComercialApp.setAba('resumo')"><i data-lucide="layout-dashboard"></i> Resumo</button>
-            <button type="button" role="tab" class="ml-tab" aria-selected="false" onclick="ComercialApp.setAba('velocidade')"><i data-lucide="gauge"></i> Velocidade de vendas</button>
+            <button type="button" role="tab" class="ml-tab is-active" aria-selected="true" data-aba="resumo" onclick="ComercialApp.setAba('resumo')"><i data-lucide="layout-dashboard"></i> Resumo</button>
+            <button type="button" role="tab" class="ml-tab" aria-selected="false" data-aba="vendas" onclick="ComercialApp.setAba('vendas')"><i data-lucide="badge-dollar-sign"></i> Vendas</button>
+            <button type="button" role="tab" class="ml-tab" aria-selected="false" data-aba="velocidade" onclick="ComercialApp.setAba('velocidade')"><i data-lucide="gauge"></i> Velocidade de vendas</button>
           </div>
 
           <div id="comercial-loading" class="com-dash-loading" style="display: none;">
@@ -3614,6 +3615,7 @@ Promitente comprador(a)</textarea>
             </div>
           </div>
 
+          <div id="comercial-aba-extra" class="com-aba-extra" hidden></div>
           <div id="comercial-velocidade" class="com-vel" hidden></div>
         </div>
       </section>
@@ -9190,7 +9192,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=64beaffc53"></script>
   <script defer src="js/cobranca/lembretes-relatorios.js?v=dac757a0a1"></script>
   <script defer src="js/cobranca/compromissario.js?v=58c6cdf4dd"></script>
-  <script defer src="js/comercial/comercial.js?v=cc8159a2c8"></script>
+  <script defer src="js/comercial/comercial.js?v=e36093b493"></script>
+  <script defer src="js/comercial/comercial-abas.js?v=1324ca9d22"></script>
   <script defer src="js/comercial/estoque-comercial.js?v=5e5e7e29fd"></script>
   <script defer src="js/nucleo/condicoes-pagamento.js?v=7209ba4d8d"></script>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>

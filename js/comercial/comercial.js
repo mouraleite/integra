@@ -171,7 +171,7 @@ const ComercialApp = {
     const content = document.getElementById('comercial-dashboard-content');
     const btn = document.getElementById('comercial-btn-search');
     if (load) load.style.display = on && !this.state.loaded && this.state.aba !== 'velocidade' ? 'flex' : 'none';
-    if (content && this.state.loaded && this.state.aba !== 'velocidade') content.style.display = 'block';
+    if (content && this.state.loaded && this.state.aba === 'resumo') content.style.display = 'block';
     if (on) this.setLoadProgress(4);
     else this.stopLoadTicker();
     if (btn) {
@@ -1005,8 +1005,9 @@ const ComercialApp = {
     }
 
     const content = document.getElementById('comercial-dashboard-content');
-    if (content) content.style.display = this.state.aba === 'velocidade' ? 'none' : 'block';
+    if (content) content.style.display = this.state.aba === 'resumo' ? 'block' : 'none';
     if (this.state.aba === 'velocidade') this.renderVelocidade();
+    else if (this.ABAS_EXTRA && this.ABAS_EXTRA.includes(this.state.aba)) this.renderExtra();
     else this.renderCharts(agg);
     if (window.lucide) window.lucide.createIcons();
   },
@@ -1122,9 +1123,11 @@ const ComercialApp = {
   },
 
   setAba(id) {
-    this.state.aba = id === 'velocidade' ? 'velocidade' : 'resumo';
-    document.querySelectorAll('#comercial-abas .ml-tab').forEach((btn, i) => {
-      const on = (i === 0 && this.state.aba === 'resumo') || (i === 1 && this.state.aba === 'velocidade');
+    // 07/12/2026: abas Vendas, Distratos e Estoque (comercial-abas.js) usam o mesmo período e filtros do Resumo
+    const extras = this.ABAS_EXTRA || [];
+    this.state.aba = id === 'velocidade' || extras.includes(id) ? id : 'resumo';
+    document.querySelectorAll('#comercial-abas .ml-tab').forEach((btn) => {
+      const on = btn.getAttribute('data-aba') === this.state.aba;
       btn.classList.toggle('is-active', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     });
@@ -1135,9 +1138,13 @@ const ComercialApp = {
     const naVel = this.state.aba === 'velocidade';
     if (head) head.hidden = naVel;
     if (load) load.style.display = !naVel && this.state.loading && !this.state.loaded ? 'flex' : 'none';
-    if (resumo) resumo.style.display = !naVel && this.state.loaded ? 'block' : 'none';
+    const naExtra = extras.includes(this.state.aba);
+    const extra = document.getElementById('comercial-aba-extra');
+    if (resumo) resumo.style.display = this.state.aba === 'resumo' && this.state.loaded ? 'block' : 'none';
+    if (extra) extra.hidden = !naExtra;
     if (vel) vel.hidden = !naVel;
     if (naVel) this.abrirVelocidade();
+    else if (naExtra) this.renderExtra();
     else if (this.state.loaded) this.renderCharts(this.aggregate());
     if (window.lucide) window.lucide.createIcons();
   },
