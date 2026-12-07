@@ -134,10 +134,11 @@
     htmlTelaVV() {
       const l = this.linhasLista().filter((r) => r.tipo === "obra").sort((x, y) => String(x.nome || "").localeCompare(String(y.nome || ""), "pt-BR", { sensitivity: "base" }));
       const item = l.find((r) => r.id === this.vvItem);
-      const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-vv-emp", label: "Selecione o empreendimento", items: l.map((r) => ({ id: r.id, label: `${r.nome}${this.vvDaObra(r) ? "" : " (sem viabilidade ligada)"}` })), selectedId: this.vvItem || "", largura: "520px" }) : "";
-      const barra = `<div class="oac-card oac-nao-imprime" style="overflow:visible;padding:14px 16px;margin-bottom:14px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">${sel}
-        ${item ? `<button type="button" class="btn oac-out" style="height:40px" onclick="OrionObrasApp.abrir('${this.esc(item.id)}')">Abrir em Empreendimentos</button>` : ""}
-        <button type="button" class="btn btn-primary" style="height:40px;margin-left:auto" onclick="window.print()">⬇ Exportar</button></div>`;
+      // 07/12/2026: mesma barra da aba Empreendimentos (só o nome do empreendimento, sem o código interno da obra)
+      const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-vv-emp", label: "Selecione o empreendimento", items: l.map((r) => ({ id: r.id, label: `${r.nome}${this.vvDaObra(r) ? "" : " (sem viabilidade ligada)"}` })), selectedId: this.vvItem || "", largura: "340px", semId: true, placeholder: "Digite o nome ou escolha na lista..." }) : "";
+      const barra = `<div class="oac-nao-imprime">${window.OrionFiltros.grade([{ campos: [`<div class="ofg-f ofg-span2">${sel}</div>`] }],
+          `${item ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrir('${this.esc(item.id)}')">Abrir em Empreendimentos</button>` : ""}
+            <button type="button" class="btn btn-primary" onclick="window.print()">⬇ Exportar</button>`, { acaoCls: "ofg-acao3" })}</div>`;
       if (!item) return barra + `<div class="oac-card" style="padding:24px;text-align:center;color:#64748b">Escolha um empreendimento.</div>`;
       return barra + this.htmlViabRealizado(item);
     },
