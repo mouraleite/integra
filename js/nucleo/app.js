@@ -39041,7 +39041,17 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     }
     const empNameRaw = costCenter.name || sale.enterpriseName || sale.costCenterName || (rawSale && rawSale.costCenterName) || '';
     const empName = String(empNameRaw).replace(/^(?:C\.C\.\s*)?(?:\d+\s*-\s*)+/i, '').trim() || empNameRaw;
-    const companyId = sale.companyId || costCenter.companyId || (rawSale && rawSale.companyId);
+    // 07/12/2026: a Notificante é a empresa em que o centro de custo está cadastrado no Sienge
+    // (o cadastro pode trazer companyId, idCompany ou company.id). Sem empresa, caía no nome do centro de custo.
+    const nexEmpresaDoCc = (cc) => {
+        if (!cc) return '';
+        const v = cc.companyId != null && cc.companyId !== '' ? cc.companyId
+            : (cc.idCompany != null && cc.idCompany !== '' ? cc.idCompany : (cc.company && cc.company.id));
+        return v != null && v !== '' ? String(v) : '';
+    };
+    const ccCache = (ccId && typeof window.findCachedCostCenter === 'function') ? window.findCachedCostCenter(ccId) : null;
+    const companyId = nexEmpresaDoCc(costCenter) || nexEmpresaDoCc(ccCache)
+        || sale.companyId || (rawSale && rawSale.companyId) || '';
     const companyName = (typeof getCompanyName === 'function' && companyId)
         ? getCompanyName(companyId)
         : (costCenter.name || 'MOURA LEITE LOTEAMENTOS');
@@ -39434,7 +39444,19 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         } catch (e) {}
     }
 
-    const templateStr = localStorage.getItem(letterKind === "cec" ? "crm_docpadrao_cec" : "crm_docpadrao_carta");
+    // 07/12/2026: o modelo salvo (Documentos padrão) só ia para o navegador ao abrir aquela tela; sem ele, a NEX
+    // usava o texto padrão da página. Busca no banco quando não está no navegador.
+    const chaveDocPadrao = letterKind === "cec" ? "cec" : "carta";
+    let templateStr = localStorage.getItem("crm_docpadrao_" + chaveDocPadrao);
+    if (!templateStr && window.DadosNucleo && typeof window.DadosNucleo.lerSetting === "function") {
+        try {
+            const snap = await window.DadosNucleo.lerSetting("docpadrao_" + chaveDocPadrao);
+            if (snap && snap.exists()) {
+                templateStr = JSON.stringify(snap.data());
+                localStorage.setItem("crm_docpadrao_" + chaveDocPadrao, templateStr);
+            }
+        } catch (e) {}
+    }
     let docHtml = '';
     
     let t = {};
