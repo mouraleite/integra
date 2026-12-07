@@ -267,7 +267,7 @@
             `<button type="button" class="btn oac-out" title="Pedir aos administradores a atualização dos dados urbanísticos de uma viabilidade, com o arquivo novo" onclick="OrionObrasApp.urbAbrir()">Atualizar dados urbanísticos</button>
             ${this.podeEditar() ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrirEditor()">Obras acompanhadas</button>` : ""}
             <button type="button" class="btn btn-primary" ${this.carregando ? "disabled" : ""} onclick="OrionObrasApp.atualizar()">Atualizar todos com o Sienge</button>`,
-            { cls: "ofg-plano", acaoCls: "ofg-acao3", rodape: `<div class="ofg-full" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+            { cls: "ofg-plano", colunas: 4, acaoCls: "ofg-acao-linha", rodape: `<div class="ofg-full" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
               <span class="oac-selo" style="border:1px solid #dfe9e3;color:#4a6355" title="Mesmo recorte de caixa efetivo do orçamento: caixa e bancos do Integra (visão DFC) e contas a pagar / receber em aberto do Sienge.">Caixa realizado: <b>contas a pagar / receber</b></span>
               ${ult ? `<span class="oac-selo" style="border:1px solid #bbf7d0;background:#f0fdf4;color:#105436" title="Data e horário da última leitura do Sienge">🕒 Sienge lido em: <b>${new Date(ult).toLocaleDateString("pt-BR")} às ${new Date(ult).toLocaleTimeString("pt-BR")}</b></span>` : ""}</div>` })}</div>
           ${tab}</div>`;
