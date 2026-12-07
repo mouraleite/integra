@@ -13686,3 +13686,8 @@ div.cem-previa { white-space: normal; }
 .mfp-ok { color: #15803d; font-weight: 800; } .mfp-alerta { color: #b45309; font-weight: 700; }
 .mfp-info { font-size: .8rem; color: #475569; align-self: center; }
 .mfp-soc { display: flex; flex-wrap: wrap; gap: 16px; } .mfp-soc label { display: flex; flex-direction: column; gap: 4px; font-size: .74rem; color: #64748b; font-weight: 700; }
+/* 07/12/2026: tabelas das abas Vendas / Distratos / Estoque do Dashboard Comercial: largura pelo conteúdo, sem sobrepor */
+.cc-table.com-vnd-table, .cc-table.mf-tab { table-layout: auto !important; width: 100%; }
+.cc-table.com-vnd-table td, .cc-table.com-vnd-table th { overflow: visible !important; text-overflow: clip !important; max-width: none !important; }
+.cc-table.com-vnd-table td.com-vnd-prod { min-width: 320px; }
+.com-vnd-table .com-tag { margin-left: 8px; }
