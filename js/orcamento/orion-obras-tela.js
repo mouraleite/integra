@@ -99,7 +99,7 @@
         const res = VA.resultados(doc), f0 = res.fases && res.fases[0], fase = VA.fasesDe(doc)[0];
         if (f0 && res.fases.length === 1) {
           const r = f0.r, base = LB.ficha(doc, fase, r, V, this.criterios);
-          f = Object.assign({}, base, { socios: null, avaliacao: null });
+          f = Object.assign({}, base, { socios: null }); // avaliação: a do LB, sobre a parte do empreendedor (como antes)
           const cons = r.monthly_cashflow || [], emp = r.monthly_cashflow_empreendedor || null;
           let fluxo = null;
           if (visao === "consolidado") fluxo = cons;
@@ -121,7 +121,6 @@
             f.vgv_bruto = vgv; f.exposicao = mn; f.exposicao_vgv = vgv ? (Math.abs(mn) / vgv) * 100 : null;
             f.socios = Object.assign(dre, { tir, vpl, data_payback: dataPb, payback_apos_lancamento: dataPb && lanc ? LB.difMeses(lanc, dataPb) : null,
               vpl_vgv: vgv && vpl != null ? (vpl / vgv) * 100 : null, lucro_vgv: vgv ? (dre.lucro_liquido / vgv) * 100 : null });
-            f.avaliacao = LB.avaliar({ tir, lucro_vgv: f.socios.lucro_vgv, exposicao_vgv: f.exposicao_vgv, payback: f.socios.payback_apos_lancamento }, this.criterios);
           }
         }
       } catch (e) { f = null; }
@@ -147,12 +146,20 @@
      * (o mesmo cálculo do detalhe), avaliação pelos critérios. Registro, início de obras e comissão não existem no Sienge: ficam "—".
      */
     fichaObra(r) {
+      // números na visão do filtro; a avaliação (Em atenção / Ruins) continua sobre a parte do empreendedor, como antes
+      const f = this.fichaObraCalc(r, this.visaoVG || "consolidado");
+      if (!f) return f;
+      const leg = this.fichaObraCalc(r, "legado");
+      return Object.assign({}, f, { avaliacao: leg ? leg.avaliacao : null });
+    },
+    /** modo: consolidado / empreendedor / parceiro, ou "legado" (o cálculo de antes: consolidado, com os sócios na visão do empreendedor). */
+    fichaObraCalc(r, modo) {
       const g = (this.grupos || []).find((x) => x.id === r.id) || r, cache = this.cache[g.chave];
       const C = this.C(), LB = window.OrionLandbankCalc, V = window.OrionViabilidadeCalc;
       if (!cache || !LB || !C) return null;
       const PP = window.ParametrizacaoParceiroApp, np = PP && Array.isArray(PP.items) ? PP.items.length : 0;
-      const visao = this.visaoVG || "consolidado";
-      const key = `${g.chave}|${cache.em}|${this.hoje()}|${np}|${g.rateioObra ? g.rateioObra.pct : ""}|${visao}`; // a Parametrização de Parceiro pode chegar depois da 1ª pintura
+      const visao = modo === "legado" ? "consolidado" : modo;
+      const key = `${g.chave}|${cache.em}|${this.hoje()}|${np}|${g.rateioObra ? g.rateioObra.pct : ""}|${modo}`; // a Parametrização de Parceiro pode chegar depois da 1ª pintura
       this._fichasObra = this._fichasObra || {};
       if (key in this._fichasObra) return this._fichasObra[key];
       let f = null;
@@ -171,7 +178,8 @@
         try { tipologia = (typeof window.nexCcConfig === "function" && (window.nexCcConfig(principal, "") || {}).tipo_cc) || ""; } catch (e) { tipologia = ""; }
         const par = g.membros.map((m) => this.parceriaDoCc(m.cc)).find((p) => p && p.pct > 0 && p.kind !== "sociedade");
         const partMl = par ? 100 - par.pct : 100;
-        const ae = acts, de = d; // 07/12/2026: indicadores na visão do filtro da Visão Geral (antes: sempre a do empreendedor)
+        // 07/12/2026: indicadores na visão do filtro da Visão Geral; no modo "legado", os sócios na visão do empreendedor (como antes)
+        const ae = modo === "legado" && par ? this.actsDe(g, "empreendedor", false) : acts, de = ae === acts ? d : C.detalheGrupo(ae, tma);
         const L = {}; (de.dre || []).forEach((x) => { if (typeof x.valor === "number") L[x.item] = x.valor; });
         const cf = {}; ae.forEach((a) => Object.entries(a.final_cf_dict || {}).forEach(([m, v]) => { if (/^\d{4}-\d{2}$/.test(m)) cf[m] = (cf[m] || 0) + v; }));
         const mes1 = Object.keys(cf).sort()[0] || "";
@@ -242,7 +250,7 @@
           ${sec("Empreendimento 100%")}
           ${linha("Lucro líquido", (r) => semCalc(r) || `<b style="${(k100(r).lucro || 0) < 0 ? "color:#b91c1c" : ""}">${this.R$(k100(r).lucro)}</b>`)}${linha("TIR (a.a.)", (r) => semCalc(r) || this.P(k100(r).tir_anual))}${linha("MTIR (a.a.)", (r) => semCalc(r) || this.P(k100(r).mtir_anual))}
           ${linha("Payback (mês do fluxo)", (r) => semCalc(r) || (k100(r).sem_exposicao ? "Sem exposição" : this.N(k100(r).payback)))}
-          ${sec("Avaliação", "critérios em Premissas da viabilidade › Critérios de avaliação")}
+          ${sec("Avaliação", "sempre sobre a parte do empreendedor, qualquer que seja a visão escolhida · critérios em Premissas da viabilidade › Critérios de avaliação")}
           ${linha("Pontos de atenção", (r) => { const a = av(r); return typeof a === "string" ? a : `<b>${a.pontos}</b> <span style="font-size:0.7rem;color:#64748b">(TIR <span style="${pontoCor(a.por_indicador.tir)}">${a.por_indicador.tir}</span> · Lucro <span style="${pontoCor(a.por_indicador.lucro_vgv)}">${a.por_indicador.lucro_vgv}</span> · Exp. <span style="${pontoCor(a.por_indicador.exposicao_vgv)}">${a.por_indicador.exposicao_vgv}</span> · Payback <span style="${pontoCor(a.por_indicador.payback)}">${a.por_indicador.payback}</span>)</span>`; })}
           ${linha("Avaliação", (r) => { const a = av(r); return typeof a === "string" ? a : `<span class="oac-badge" style="${corAv[a.avaliacao]}">${a.avaliacao}</span>`; })}
           ${linha("Alertas", (r) => { const a = av(r); return typeof a === "string" ? a : `<span style="font-size:0.75rem;white-space:normal">${this.esc(a.alertas) || traco}</span>`; })}
@@ -250,7 +258,7 @@
       return `<div class="oac-kpis oac-kpis8">
           ${this.kpi("Empreendimentos", n)}${this.kpi("Lotes", this.N(lotes))}${this.kpi("VGV bruto", this.Mi(vgv))}${this.kpi("VGV líq. empreendedor", this.Mi(vgvMl))}
           ${this.kpi("Vendas (Acum.)", this.Mi(vend))}${this.kpi("% Vendido (VGV)", this.P(vgv > 0 ? (vend / vgv) * 100 : 0), "pos")}
-          ${this.kpi("Em atenção", avaliadas.length ? cont("Atenção") : "—")}${this.kpi("Ruins", avaliadas.length ? cont("Ruim") : "—", avaliadas.length && cont("Ruim") ? "neg" : "")}</div>
+          ${this.kpi("Em atenção <small style=\"font-weight:600;text-transform:none\">(empreendedor)</small>", avaliadas.length ? cont("Atenção") : "—")}${this.kpi("Ruins <small style=\"font-weight:600;text-transform:none\">(empreendedor)</small>", avaliadas.length ? cont("Ruim") : "—", avaliadas.length && cont("Ruim") ? "neg" : "")}</div>
         <div class="oac-card"><div style="padding:14px 16px;border-bottom:1px solid #e7f0ea" class="oac-nao-imprime">${window.OrionFiltros.grade([{ titulo: "Filtros", campos: [
             `<div class="ofg-f">${filtro("oob-emp", "Empreendimentos", uniq((r) => r.nome), this.filtroEmp, this.filtroEmpAberto, this.filtroEmpBusca)}</div>`,
             `<div class="ofg-f">${filtro("oob-cat", "Categorias", uniq((r) => r.categoria), this.filtroCats, this.filtroCatAberto, this.filtroCatBusca)}</div>`,
