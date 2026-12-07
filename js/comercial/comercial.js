@@ -1191,6 +1191,31 @@ const ComercialApp = {
     this.renderVelocidade();
     if (this.state.velEmp) this.carregarVelocidade(this.state.velEmp);
     this.carregarIdsUnidade();
+    this.carregarResumoUn();
+  },
+
+  /** 07/12/2026: unidades e vendidas por obra, da Posição de estoque gravada (para o filtro mostrar só obras com vendas). */
+  async carregarResumoUn() {
+    if (this.state.velResumoUn || this._lendoResumoUn || !window.DadosEngenharia) return;
+    this._lendoResumoUn = true;
+    const resumo = {};
+    try {
+      const snap = await window.DadosEngenharia.lerEstoqueDocs({ semControle: true });
+      snap.forEach((d) => {
+        const data = d.data() || {};
+        if (d.id === '_meta' || !data.enterpriseId || !Array.isArray(data.units)) return;
+        const id = String(data.enterpriseId);
+        const rs = resumo[id] || (resumo[id] = { u: 0, v: 0, nome: String(data.enterpriseName || '') });
+        rs.u += data.units.length;
+        rs.v += data.units.filter((u) => String((u && u.commercialStock) || '').toUpperCase() === 'V' || !!(u && (u.contractId || u.contractNumber || u.quitado))).length;
+      });
+    } catch (e) {}
+    this._lendoResumoUn = false;
+    if (!Object.keys(resumo).length) return;
+    this.state.velResumoUn = resumo;
+    this._estoqueDocs = null;
+    if (this.state.velEmp && !this.empreendimentosVel().some((e) => e.id === String(this.state.velEmp))) this.state.velEmp = '';
+    if (this.state.aba === 'velocidade') this.renderVelocidade();
   },
 
   aplicarEmpDoResumo() {
