@@ -1906,6 +1906,9 @@ const EstoqueComercialApp = {
     const rel = u.relFin || this.inferRelFin(u);
     if (rel === "distratado" || String(u.situation || "").toLowerCase().includes("distrat")) return "Distratado";
     if (rel === "quitado" || u.quitado) return "Quitado";
+    // 07/12/2026: contrato cancelado no Sienge, sem saldo gravado e sem nada recebido (a ficha do cliente não traz
+    // parcela nenhuma): é um contrato desfeito, não um ativo "sem saldo". Cancelados com saldo seguem ativos.
+    if (/cancelad/i.test(String(u.situation || "")) && this.unitBalance(u) == null && !(Number(u.receivedAmount) > 0.009)) return "Distratado";
     if (this.filaCarregada()) {
       if (this.filaValue(u) > 0.009) return "Ativo inadimplente";
     } else if (rel === "inadimplente" || this.isInadimplente(u)) {
@@ -4657,7 +4660,8 @@ const EstoqueComercialApp = {
 
   conferenciaHtml() {
     const emp = this.requireEmpForApiHeavy();
-    if (!emp) return this.conferenciaGeralHtml();
+    // 07/12/2026: o quadro "Conferência de todos os empreendimentos" saiu da tela (pedido do usuário).
+    if (!emp) return "";
     const c = (this.state.conferencias || {})[String(emp)] || this.state.conferencia;
     if (!c || c.ccId !== String(emp)) return "";
     const dif = c.integra.aReceber - c.sienge.aReceber;
