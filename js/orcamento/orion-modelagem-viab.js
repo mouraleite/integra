@@ -40,11 +40,11 @@
     /** Viabilidade do Integra de nome mais parecido com a linha do Cadastro (numerais romanos têm de ser iguais). */
     acharViab(p, docs) {
       const alvo = toks(p.emp + ' ' + (p.nat === 'Incorporacao' ? 'INCORPORACAO' : p.cod === 'PQC2_LOT' ? 'LOTEAMENTO' : ''));
-      const romA = alvo.filter((w) => ROM[w]).sort().join(',');
+      const romA = [...new Set(alvo.filter((w) => ROM[w]))].sort().join(',');
       let melhor = null, pts = 0;
       docs.forEach((d) => {
         const t = toks(d.project_name);
-        if (t.filter((w) => ROM[w]).sort().join(',') !== romA) return;
+        if ([...new Set(t.filter((w) => ROM[w]))].sort().join(',') !== romA) return;
         const n = t.filter((w) => !ROM[w] && alvo.indexOf(w) >= 0).length;
         const recente = /^\d{2}\/\d{2}\/\d{4}/.test(String(d.project_name || '')) ? String(d.project_name).slice(6, 10) + String(d.project_name).slice(3, 5) + String(d.project_name).slice(0, 2) : '';
         const chave = n * 1e9 + (recente ? Number(recente) % 1e8 : 0);
@@ -118,6 +118,7 @@
       const opV = (sel) => ['<option value="">— sem viabilidade —</option>'].concat(st.docs.map((x) => `<option value="${this.esc(x._id)}" ${x._id === sel ? 'selected' : ''}>${this.esc(x.project_name)} (${this.esc(x.status || '')})</option>`)).join('');
       const opE = (sel) => ents.map((e) => { const k = String(e.arquivo || '').replace(/^M_|\.xlsx$/gi, ''); return `<option value="${this.esc(k)}" ${k.toUpperCase() === String(sel).toUpperCase() ? 'selected' : ''}>${this.esc(e.nome)}</option>`; }).join('');
       const adm = this.ehAdmin();
+      const hj = new Date(), hojeK = hj.getFullYear() + '-' + String(hj.getMonth() + 1).padStart(2, '0');
       const rowsCad = filtro.map(({ l, i, y }) => {
         const r = l.viabId ? this.viabRes(l.viabId) : null;
         const vgv = y ? Object.values(y).reduce((s, o) => s + o.vgv, 0) : 0, fl = y ? Object.values(y).reduce((s, o) => s + o.fl, 0) : 0;
@@ -127,7 +128,7 @@
           <td><input class="mfp-in" ${adm ? '' : 'disabled'} value="${(Number(l.pct) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 4 })}" onchange="OrionModelagemApp.setViab(${i},'pct',this.value)"></td>
           <td><input type="month" class="mfp-in" style="width:130px" ${adm ? '' : 'disabled'} value="${this.esc(l.lanc || '')}" onchange="OrionModelagemApp.setViab(${i},'lanc',this.value)"></td>
           <td><input type="checkbox" ${l.ativo ? 'checked' : ''} ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'ativo',this.checked)"></td>
-          <td>${y ? this.fv(vgv) : '—'}</td><td class="${fl < 0 ? 'mf-neg' : ''}">${y ? this.fv(fl) : '—'}</td></tr>`;
+          <td>${y ? this.fv(vgv) : '—'}${l.ativo && l.lanc && l.lanc <= hojeK ? '<br><small class="mf-neg" title="Empreendimento já lançado: as vendas feitas até hoje já estão na carteira de recebíveis; aqui a viabilidade conta desde o lançamento.">já lançado</small>' : ''}</td><td class="${fl < 0 ? 'mf-neg' : ''}">${y ? this.fv(fl) : '—'}</td></tr>`;
       }).join('');
       // por empresa e ano
       const porEnt = {};
