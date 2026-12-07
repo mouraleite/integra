@@ -1948,7 +1948,10 @@ const EstoqueComercialApp = {
     if (rel === "quitado" || u.quitado) return "Quitado";
     // 07/12/2026: contrato cancelado no Sienge, sem saldo gravado e sem nada recebido (a ficha do cliente não traz
     // parcela nenhuma): é um contrato desfeito, não um ativo "sem saldo". Cancelados com saldo seguem ativos.
-    if (/cancelad/i.test(String(u.situation || "")) && this.unitBalance(u) == null && !(Number(u.receivedAmount) > 0.009)) return "Distratado";
+    // Cancelado sem saldo que já recebeu algo também é distrato quando o título não está na carteira (CT) do
+    // Contas a Receber: o Sienge não traz parcela em aberto e o lote volta ao estoque (13200 P-424, 13500 F-100…).
+    if (/cancelad/i.test(String(u.situation || "")) && this.unitBalance(u) == null
+      && (!(Number(u.receivedAmount) > 0.009) || u.carteiraCt !== true)) return "Distratado";
     if (this.filaCarregada()) {
       if (this.filaValue(u) > 0.009) return "Ativo inadimplente";
     } else if (rel === "inadimplente" || this.isInadimplente(u)) {
