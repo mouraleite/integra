@@ -1,0 +1,148 @@
+/* Órion › Modelagem Financeira › Vendas novas pelas viabilidades do Integra (07/12/2026).
+ * Cada linha liga uma viabilidade cadastrada no Integra (Órion › Viabilidades, motor orion-viabilidade-calc.js, cenário
+ * base) a uma empresa do modelo, com o % da empresa e o mês de lançamento. A lista começa com o Cadastro do
+ * T_Viabilidades da Controladoria (pasta 0+12: empresa de destino, %, lançamento e ativo) e a viabilidade do Integra de
+ * nome mais parecido (a versão de nome mais recente); tudo é editável e só vale depois de gravado.
+ * O fluxo da viabilidade (100% do projeto, mês 1, 2, …) é posto no calendário com o 1º mês de venda no mês de
+ * lançamento e multiplicado pelo % da empresa. Gravado: orion_config/modelagem_viabilidades (lista de vínculos). */
+(function () {
+  const A = window.OrionModelagemApp;
+  if (!A) return;
+  const PADRAO = [{"cod": "PQC2_LOT", "emp": "Parque Cidade II", "nat": "Loteamento", "modelo": "PARQUE_CIDADE_II", "pct": 1.0, "ativo": true, "lanc": "2028-07", "cc": "15000"}, {"cod": "PQC2_INC", "emp": "Parque Cidade II", "nat": "Incorporacao", "modelo": "PARQUE_CIDADE_II", "pct": 1.0, "ativo": true, "lanc": "2028-07", "cc": "15000"}, {"cod": "ALTAVISTA1", "emp": "Altavista I (Terras de Itu)", "nat": "Loteamento", "modelo": "TERRAS_DE_ITU", "pct": 1.0, "ativo": true, "lanc": "2026-11", "cc": "15300"}, {"cod": "ALTAVISTA2", "emp": "Altavista II (Terras de Itu)", "nat": "Loteamento", "modelo": "TERRAS_DE_ITU", "pct": 1.0, "ativo": true, "lanc": "2029-06", "cc": "14400"}, {"cod": "PIRA1", "emp": "Pirapitingui I", "nat": "Loteamento", "modelo": "PIRAPITINGUI", "pct": 1.0, "ativo": true, "lanc": "2030-10", "cc": "15400"}, {"cod": "PIRA2", "emp": "Pirapitingui II", "nat": "Loteamento", "modelo": "PIRAPITINGUI", "pct": 1.0, "ativo": true, "lanc": "2033-03", "cc": "99002.13"}, {"cod": "PIRA3", "emp": "Pirapitingui III", "nat": "Loteamento", "modelo": "PIRAPITINGUI", "pct": 1.0, "ativo": true, "lanc": "2035-03", "cc": "99002.14"}, {"cod": "RAMOS2", "emp": "Tatui - Reserva dos Ramos II", "nat": "Loteamento", "modelo": "RAMOS", "pct": 1.0, "ativo": true, "lanc": "2029-12", "cc": "10003"}, {"cod": "RAMOS3", "emp": "Tatui - Reserva dos Ramos III", "nat": "Loteamento", "modelo": "RAMOS", "pct": 1.0, "ativo": true, "lanc": "2031-10", "cc": "10003"}, {"cod": "ML_MIRANTE", "emp": "Aracoiaba da Serra - Parque Mirante da Serra (Triade)", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2028-05", "cc": "10001"}, {"cod": "ML_ZARIF1", "emp": "Boituva - Zarif Fase I", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2030-07", "cc": "10003"}, {"cod": "ML_ZARIF2", "emp": "Boituva - Zarif Fase II", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2032-07", "cc": "10004"}, {"cod": "ML_GRANJA", "emp": "Aracariguama - Granja", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2030-08", "cc": "10003"}, {"cod": "ML_MENDONCA", "emp": "Botucatu - Familia Mendonca", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2030-03", "cc": "15200"}, {"cod": "ML_ABAETE", "emp": "Botucatu - Vale do Abaete", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2030-03", "cc": "15500"}, {"cod": "ML_AVARE", "emp": "Avare - Ellenco (ML 40% de 65%)", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 0.615385, "ativo": true, "lanc": "2029-11", "cc": "10002"}, {"cod": "ML_PFELIZ", "emp": "Porto Feliz - Triade (ML 49% de 64%)", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 0.765625, "ativo": true, "lanc": "2030-05", "cc": "10006"}, {"cod": "ML_IGAVETA", "emp": "Aracariguama - Igaveta", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2028-12", "cc": "15700"}, {"cod": "ML_SHIGUENO", "emp": "Itapetininga - Shigueno (Reserva Itapetininga)", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2027-08", "cc": "15800"}, {"cod": "ML_CERRADO", "emp": "Taquarituba - Fazenda Cerrado", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": false, "lanc": "2028-03", "cc": "15900"}, {"cod": "ML_MADUREIRA", "emp": "Aracariguama - Madureira", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2029-07", "cc": "16000"}, {"cod": "ML_CASCATA", "emp": "Botucatu - Bacia do Cascatas (SPA)", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2029-05", "cc": "16300"}, {"cod": "ML_GASTAO", "emp": "Botucatu - Gastao dal Farra", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2028-09", "cc": "16400"}, {"cod": "ML_PQC3", "emp": "Botucatu - Parque Cidade III (Florianopolis III)", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2030-02", "cc": "16500"}, {"cod": "ML_CCESAR1", "emp": "Cerqueira Cesar - Marcelo Toledo Fase I", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2029-10", "cc": "17300"}, {"cod": "ML_CCESAR2", "emp": "Cerqueira Cesar - Marcelo Toledo Fase II", "nat": "Loteamento", "modelo": "MOURA_LEITE", "pct": 1.0, "ativo": true, "lanc": "2032-10", "cc": "17400"}];
+  const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  const PARE = { DE: 1, DO: 1, DOS: 1, DA: 1, DAS: 1, E: 1, FASE: 1, ML: 1, SPA: 0 };
+  const ROM = { I: 1, II: 1, III: 1, IV: 1, V: 1 };
+  const toks = (t) => norm(t).split(' ').filter((w) => w && !PARE[w] && !/^\d{2}$|^\d{4}$/.test(w));
+
+  Object.assign(A, {
+    viab: null,
+    async carregarViab() {
+      if (this.viab && (this.viab.pronto || this.viab.lendo)) return;
+      this.viab = { lendo: true };
+      this.render();
+      try {
+        if (typeof window.crmCarregarGrupoSobDemanda === 'function') await window.crmCarregarGrupoSobDemanda('orcamento');
+        const V = window.OrionViabilidadeCalc;
+        if (!V) throw new Error('O motor das viabilidades não carregou.');
+        const B = window.OrionBanco;
+        const padraoFunding = window.OrionPremissasApp ? JSON.parse(JSON.stringify(window.OrionPremissasApp.FUNDING_PADRAO)) : {};
+        const [snap, tax, vin] = await Promise.all([B.getDocs(B.collection(B.db, 'orion_viabilidades')), window.OrionStore.ler('taxas_funding', padraoFunding), window.OrionStore.ler('modelagem_viabilidades', [])]);
+        const docs = [];
+        snap.forEach((d) => { const x = d.data(); if (x && !x.excluido) { x._id = d.id; docs.push(x); } });
+        docs.sort((a, b) => String(a.project_name || '').localeCompare(String(b.project_name || ''), 'pt-BR'));
+        const gravados = vin.itens || [];
+        const linhas = gravados.length ? gravados.map((x) => Object.assign({}, x)) : PADRAO.map((p) => Object.assign({}, p, { viabId: this.acharViab(p, docs) }));
+        this.viab = { pronto: true, docs, taxas: tax.itens || {}, linhas, versao: vin.versao || 0, gravado: !!gravados.length, calc: {} };
+      } catch (e) { this.viab = { pronto: true, erro: e.message || String(e) }; }
+      this.render();
+    },
+    /** Viabilidade do Integra de nome mais parecido com a linha do Cadastro (numerais romanos têm de ser iguais). */
+    acharViab(p, docs) {
+      const alvo = toks(p.emp + ' ' + (p.nat === 'Incorporacao' ? 'INCORPORACAO' : p.cod === 'PQC2_LOT' ? 'LOTEAMENTO' : ''));
+      const romA = alvo.filter((w) => ROM[w]).sort().join(',');
+      let melhor = null, pts = 0;
+      docs.forEach((d) => {
+        const t = toks(d.project_name);
+        if (t.filter((w) => ROM[w]).sort().join(',') !== romA) return;
+        const n = t.filter((w) => !ROM[w] && alvo.indexOf(w) >= 0).length;
+        const recente = /^\d{2}\/\d{2}\/\d{4}/.test(String(d.project_name || '')) ? String(d.project_name).slice(6, 10) + String(d.project_name).slice(3, 5) + String(d.project_name).slice(0, 2) : '';
+        const chave = n * 1e9 + (recente ? Number(recente) % 1e8 : 0);
+        if (n > 0 && chave > pts) { pts = chave; melhor = d; }
+      });
+      return melhor ? melhor._id : '';
+    },
+    viabRes(id) {
+      const V = window.OrionViabilidadeCalc, st = this.viab;
+      if (st.calc[id] !== undefined) return st.calc[id];
+      const doc = st.docs.find((d) => d._id === id);
+      let r = null;
+      if (doc) {
+        try {
+          const fases = Array.isArray(doc.fases) ? doc.fases : JSON.parse(doc.fases_json || '[]');
+          const d = Object.assign({}, doc, { fases });
+          const res = fases.map((f, i) => V.calcular(V.faseDoDoc(d, i), null, st.taxas));
+          const df = [];
+          res.forEach((x) => (x.monthly_cashflow || []).forEach((m, i) => { const o = df[i] || (df[i] = {}); Object.keys(m).forEach((k) => { if (k !== 'Mes' && typeof m[k] === 'number') o[k] = (o[k] || 0) + m[k]; }); }));
+          const i0 = Math.max(0, (df || []).findIndex((x) => (x.VGV_Vendido || 0) > 0));
+          r = { df: df || [], i0, vgv: (df || []).reduce((s, x) => s + (x.VGV_Vendido || 0), 0) };
+        } catch (e) { r = { erro: e.message || String(e) }; }
+      }
+      st.calc[id] = r;
+      return r;
+    },
+    /** Fluxo da linha no calendário: { 'AAAA': {rec, cus, imp, fun, fl} } × % da empresa. */
+    viabAnos(l) {
+      const r = l.viabId ? this.viabRes(l.viabId) : null;
+      if (!r || r.erro || !/^\d{4}-\d{2}$/.test(l.lanc || '')) return null;
+      const base = Number(l.lanc.slice(0, 4)) * 12 + Number(l.lanc.slice(5, 7)) - 1 - r.i0;
+      const p = Number(l.pct) || 0, out = {};
+      r.df.forEach((x, i) => {
+        const k = base + i, a = String(Math.floor(k / 12));
+        const o = out[a] || (out[a] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0 });
+        o.vgv += (x.VGV_Vendido || 0) * p;
+        o.rec += (x.Receitas || 0) * p;
+        o.cus += ((x.Obras || 0) + (x.Despesas || 0) + (x.Terreno || 0)) * p;
+        o.imp += (x.Impostos || 0) * p;
+        o.fun += ((x.Funding_Entrada || 0) - (x.Funding_Despesas || 0) - (x.Funding_Amortizacao || 0)) * p;
+        o.fl += (x.Fluxo_de_Caixa || 0) * p;
+      });
+      return out;
+    },
+    setViab(i, campo, valor) {
+      const l = this.viab.linhas[i]; if (!l) return;
+      if (campo === 'pct') l.pct = Math.max(0, Math.min(100, Number(String(valor).replace(',', '.')) || 0)) / 100;
+      else if (campo === 'ativo') l.ativo = !!valor;
+      else l[campo] = valor;
+      this.viab.sujo = true; this.render();
+    },
+    async gravarViab() {
+      const st = this.viab;
+      if (!this.ehAdmin()) { st.msg = 'Só administrador grava os vínculos.'; this.render(); return; }
+      try {
+        const r = await window.OrionStore.ler('modelagem_viabilidades', []);
+        st.versao = await window.OrionStore.gravar('modelagem_viabilidades', st.linhas.map((l) => ({ cod: l.cod, emp: l.emp, nat: l.nat, modelo: l.modelo, pct: l.pct, ativo: !!l.ativo, lanc: l.lanc, cc: l.cc, viabId: l.viabId || '' })), r.versao || 0);
+        st.gravado = true; st.sujo = false; st.msg = 'Vínculos gravados.';
+      } catch (e) { st.msg = 'Não foi possível gravar: ' + (e.message || e); }
+      this.render();
+    },
+    htmlViab(v, d) {
+      const st = this.viab;
+      if (!st || !st.pronto) { if (!st) setTimeout(() => this.carregarViab(), 0); return '<div class="mf-card"><p><b>Lendo e calculando as viabilidades do Integra…</b></p></div>'; }
+      if (st.erro) return `<div class="mf-card mf-erro">${this.esc(st.erro)}</div>`;
+      const ents = v.entidades || [];
+      const entDe = (modelo) => ents.find((e) => String(e.arquivo || '').toUpperCase() === 'M_' + String(modelo).toUpperCase() + '.XLSX');
+      const anos = []; for (let a = 2027; a <= 2045; a++) anos.push(String(a));
+      const linhas = st.linhas.map((l, i) => ({ l, i, e: entDe(l.modelo), y: l.ativo ? this.viabAnos(l) : null }));
+      const filtro = d ? linhas.filter((x) => x.e && x.e.chave === d.chave) : linhas;
+      const opV = (sel) => ['<option value="">— sem viabilidade —</option>'].concat(st.docs.map((x) => `<option value="${this.esc(x._id)}" ${x._id === sel ? 'selected' : ''}>${this.esc(x.project_name)} (${this.esc(x.status || '')})</option>`)).join('');
+      const opE = (sel) => ents.map((e) => { const k = String(e.arquivo || '').replace(/^M_|\.xlsx$/gi, ''); return `<option value="${this.esc(k)}" ${k.toUpperCase() === String(sel).toUpperCase() ? 'selected' : ''}>${this.esc(e.nome)}</option>`; }).join('');
+      const adm = this.ehAdmin();
+      const rowsCad = filtro.map(({ l, i, y }) => {
+        const r = l.viabId ? this.viabRes(l.viabId) : null;
+        const vgv = y ? Object.values(y).reduce((s, o) => s + o.vgv, 0) : 0, fl = y ? Object.values(y).reduce((s, o) => s + o.fl, 0) : 0;
+        return `<tr><td class="l"><b>${this.esc(l.emp)}</b><br><small>${this.esc(l.cod)} · cc ${this.esc(l.cc || '—')}</small></td>
+          <td class="l"><select class="idx-select mfv-sel" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'viabId',this.value)">${opV(l.viabId)}</select>${r && r.erro ? '<br><small class="mf-neg">' + this.esc(r.erro) + '</small>' : ''}</td>
+          <td class="l"><select class="idx-select mfv-sel" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'modelo',this.value)">${opE(l.modelo)}</select></td>
+          <td><input class="mfp-in" ${adm ? '' : 'disabled'} value="${(Number(l.pct) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 4 })}" onchange="OrionModelagemApp.setViab(${i},'pct',this.value)"></td>
+          <td><input type="month" class="mfp-in" style="width:130px" ${adm ? '' : 'disabled'} value="${this.esc(l.lanc || '')}" onchange="OrionModelagemApp.setViab(${i},'lanc',this.value)"></td>
+          <td><input type="checkbox" ${l.ativo ? 'checked' : ''} ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'ativo',this.checked)"></td>
+          <td>${y ? this.fv(vgv) : '—'}</td><td class="${fl < 0 ? 'mf-neg' : ''}">${y ? this.fv(fl) : '—'}</td></tr>`;
+      }).join('');
+      // por empresa e ano
+      const porEnt = {};
+      linhas.forEach(({ e, y }) => { if (!e || !y) return; const o = porEnt[e.chave] || (porEnt[e.chave] = { nome: e.nome, a: {} }); Object.entries(y).forEach(([a, x]) => { const t = o.a[a] || (o.a[a] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0 }); Object.keys(x).forEach((k) => { t[k] += x[k]; }); }); });
+      const blocos = Object.entries(porEnt).filter(([k]) => !d || k === d.chave).map(([, o]) => {
+        const lin = [['vgv', 'VGV vendido'], ['rec', 'Recebimentos'], ['cus', 'Custos e despesas (obra, terreno, comercial, adm.)'], ['imp', 'Impostos'], ['fun', 'Funding (entradas − custos − amortização)'], ['fl', 'Fluxo de caixa']];
+        return `<tr class="mf-forte"><td class="l" colspan="${anos.length + 1}">${this.esc(o.nome)}</td></tr>` + lin.map(([k, t]) => `<tr class="${k === 'fl' ? 'mf-forte' : ''}"><td class="l" style="padding-left:16px">${t}</td>${anos.map((a) => { const x = o.a[a] ? (k === 'cus' || k === 'imp' ? -o.a[a][k] : o.a[a][k]) : 0; return `<td class="${x < 0 ? 'mf-neg' : ''}">${this.fv(x)}</td>`; }).join('')}</tr>`).join('');
+      }).join('');
+      const fonte = st.gravado ? 'vínculos gravados no Integra' : 'proposta inicial (Cadastro do T_Viabilidades + viabilidade do Integra de nome mais parecido), ainda não gravada';
+      return `<div class="mf-card"><h3>Vendas novas pelas viabilidades do Integra</h3>
+        <p>Cada linha liga uma viabilidade do Integra (cenário base, 100% do projeto) a uma empresa do modelo. O 1º mês com venda da viabilidade é posto no mês de lançamento, e o fluxo é multiplicado pelo % da empresa. Origem desta lista: <b>${fonte}</b>. Confira a viabilidade escolhida em cada linha${adm ? ' e grave' : ''}. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}.</p>
+        ${adm ? `<p><button type="button" class="btn btn-primary mf-btn" ${st.sujo || !st.gravado ? '' : 'disabled'} onclick="OrionModelagemApp.gravarViab()"><i data-lucide="save"></i> Gravar vínculos</button> ${st.msg ? '<b>' + this.esc(st.msg) + '</b>' : ''}</p>` : ''}
+        <div class="mf-scroll"><table class="cc-table mf-tab mfv-tab"><thead><tr><th class="l">Empreendimento (T_Viabilidades)</th><th class="l">Viabilidade do Integra</th><th class="l">Empresa do modelo</th><th>% da empresa</th><th>Lançamento</th><th>Ativo</th><th>VGV vendido</th><th>Fluxo de caixa total</th></tr></thead><tbody>${rowsCad || '<tr><td colspan="8">Nenhuma viabilidade ligada a esta empresa.</td></tr>'}</tbody></table></div></div>
+        <div class="mf-card"><h3>Fluxo das vendas novas por empresa e ano</h3><p>Soma das viabilidades ativas, já com o % da empresa. Saídas com sinal negativo.</p>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${anos.map((a) => `<th>${a}</th>`).join('')}</tr></thead><tbody>${blocos || `<tr><td colspan="${anos.length + 1}">Sem viabilidades ativas com lançamento.</td></tr>`}</tbody></table></div></div>`;
+    }
+  });
+})();

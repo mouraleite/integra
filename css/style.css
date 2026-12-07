@@ -13735,3 +13735,6 @@ div.cem-previa { white-space: normal; }
 .cob-geral-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .rao-card small.rao-apoio { display: block; margin-top: 4px; color: #64748b; }
 .cob-sienge-form label { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; font-weight: 600; color: #334155; }
+/* 07/12/2026: Modelagem › Vendas novas */
+.mfv-sel { height: 32px; min-width: 260px; max-width: 360px; font-size: .78rem; }
+.mfv-tab td { vertical-align: middle; }
