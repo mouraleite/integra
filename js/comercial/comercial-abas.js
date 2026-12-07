@@ -42,7 +42,7 @@
       const u = ((c && (c.salesContractUnits || c.units)) || [])[0];
       return u && this.state.unidadesMap ? this.state.unidadesMap.get(String(u.id)) || null : null;
     },
-    areaDe(c) { const u = this.unidadeDe(c); return u && Number(u.area) > 0 ? Number(u.area) : 0; },
+    areaDe(c) { if (c && c._mega) return Number(c._m2) || 0; const u = this.unidadeDe(c); return u && Number(u.area) > 0 ? Number(u.area) : 0; },
 
     /** Unidades da Posição de estoque gravada (m² e situação comercial de cada lote), lidas uma vez por sessão. */
     async carregarUnidadesEstoque() {
@@ -674,6 +674,68 @@
       let n = 0;
       const t = setInterval(() => { n += 1; const O = window.OrionOxRApp; if (O && typeof O.setAba === 'function') { clearInterval(t); try { O.setAba('vendas'); } catch (e) { /* fica na aba aberta */ } } else if (n > 60) clearInterval(t); }, 500);
     },
+    /* ---------- contratos do MEGA (Reserva dos Ypês IV) ---------- */
+    abrirMega() {
+      let el = document.getElementById('com-mega-modal');
+      if (!el) { el = document.createElement('div'); el.id = 'com-mega-modal'; el.className = 'modal-overlay'; el.style.zIndex = '99990'; document.body.appendChild(el); }
+      const L = this.state.mega || [], I = this.state.megaInfo || {};
+      const porAno = {};
+      L.forEach((r) => { const a = String(r[5] || '').slice(0, 4); if (a) porAno[a] = (porAno[a] || 0) + 1; });
+      const dist = L.filter((r) => r[3] === 'Distratado').length;
+      el.style.display = 'flex';
+      el.innerHTML = `<div class="modal-box" style="max-width:640px;width:94vw"><div class="modal-header"><h2>Contratos do MEGA — Reserva dos Ypês IV</h2><button type="button" class="btn btn-fechar" onclick="document.getElementById('com-mega-modal').style.display='none'">Fechar</button></div>
+        <div class="modal-body" style="padding:14px 18px;text-align:left;font-size:.85rem">
+          <p style="color:#64748b;margin:0 0 10px">As vendas e os distratos do Reserva dos Ypês IV (14601) ficam no MEGA, fora do Sienge. Como no Power BI, a venda conta na data do contrato e o distrato na data do status "Distratado". O m² vem do arquivo de estoque do MEGA. Nome e CPF/CNPJ do cliente não são guardados.</p>
+          <p><b>${this.fmtInt(L.length)}</b> contratos (${this.fmtInt(dist)} distratados) · por ano da venda: ${Object.keys(porAno).sort().map((a) => a + ': ' + porAno[a]).join(' · ') || '—'}</p>
+          <p style="color:#64748b">${I.arquivo ? 'Arquivo: ' + this.esc(I.arquivo) + (I.estoque ? ' · estoque: ' + this.esc(I.estoque) : '') + ' · atualizado em ' + new Date(I.em).toLocaleString('pt-BR') + (I.por ? ' por ' + this.esc(I.por) : '') : 'Ainda não carregado.'}</p>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+            <label>Lista de contratos do MEGA (arquivo "14601 - Lista Contratos.xlsx", pasta Banco de Dados › Arquivos - MEGA)<input type="file" id="com-mega-arq" accept=".xlsx"></label>
+            <label>Estoque do MEGA do último mês (opcional, para o m²; pasta Arquivos - MEGA › Estoque)<input type="file" id="com-mega-est" accept=".xlsx"></label>
+            <div><button type="button" class="btn btn-primary" onclick="ComercialApp.atualizarMega()">Atualizar</button></div>
+            <div id="com-mega-msg"></div></div></div></div>`;
+    },
+    lerXlsx(file) {
+      return new Promise((ok, falha) => { const fr = new FileReader(); fr.onerror = () => falha(new Error('não abriu ' + file.name)); fr.onload = () => { try { ok(XLSX.read(new Uint8Array(fr.result), { type: 'array', raw: false })); } catch (e) { falha(e); } }; fr.readAsArrayBuffer(file); });
+    },
+    async atualizarMega() {
+      const msg = document.getElementById('com-mega-msg');
+      const f = (document.getElementById('com-mega-arq') || {}).files, fe = (document.getElementById('com-mega-est') || {}).files;
+      if (!f || !f[0]) { msg.innerHTML = '<span style="color:#b91c1c">Escolha o arquivo da lista de contratos.</span>'; return; }
+      msg.textContent = 'Lendo…';
+      try {
+        const iso = (v) => { const t = String(v == null ? '' : v).trim(); const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : ''; };
+        const num = (v) => { if (typeof v === 'number') return v; const t = String(v || '').replace(/\./g, '').replace(',', '.'); return Number(t) || 0; };
+        // m²: arquivo de estoque novo (linhas "Bloco: ... - QUADRA X" seguidas dos lotes) ou o m² que já estava guardado
+        const m2 = new Map();
+        (this.state.mega || []).forEach((r) => { if (r[7]) m2.set(r[1] + '-' + r[2], r[7]); });
+        if (fe && fe[0]) {
+          const we = await this.lerXlsx(fe[0]);
+          const R = XLSX.utils.sheet_to_json(we.Sheets[we.SheetNames[0]], { header: 1, raw: true, defval: null });
+          let q = null;
+          R.forEach((r) => { const c1 = r[0]; if (typeof c1 === 'string' && c1.indexOf('Bloco:') >= 0) { q = c1.indexOf(' - ') >= 0 ? c1.split(' - ').slice(1).join(' - ').replace(/^QUADRA\s*/i, '').trim() : null; return; } if (q && c1 != null && r[3] != null && Number(r[3]) > 0) m2.set(q + '-' + String(c1).trim(), Number(r[3])); });
+        }
+        const wb = await this.lerXlsx(f[0]);
+        const R = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+        const h = R[0].map((x) => String(x).trim());
+        const ix = (n) => h.indexOf(n);
+        const need = ['Contrato', 'Quadra', 'Lote', 'Status', 'Dt. Status', 'Dt. Contrato', 'Valor'];
+        if (need.some((n) => ix(n) < 0)) throw new Error('o arquivo não tem as colunas ' + need.join(', '));
+        const vistos = new Set(), contratos = [];
+        R.slice(1).forEach((r) => {
+          const c = String(r[ix('Contrato')] || '').trim(); if (!c || String(r[ix('Valor')]).trim() === 'Valor') return;
+          const q = String(r[ix('Quadra')] || '').replace(/^QUADRA\s*/i, '').trim(), l = String(r[ix('Lote')] || '').trim();
+          const linha = [c, q, l, String(r[ix('Status')] || '').trim(), iso(r[ix('Dt. Status')]), iso(r[ix('Dt. Contrato')]), Math.round(num(r[ix('Valor')]) * 100) / 100, m2.get(q + '-' + l) || null];
+          const k = linha.slice(0, 6).join('|'); if (vistos.has(k)) return; vistos.add(k); contratos.push(linha);
+        });
+        const itens = { contratos, arquivo: f[0].name, estoque: fe && fe[0] ? fe[0].name : (this.state.megaInfo || {}).estoque || '', em: new Date().toISOString(), por: window.OrionStore.usuario() };
+        const r0 = await window.OrionStore.ler('comercial_mega_ypes4', null);
+        this.state.megaVersao = await window.OrionStore.gravar('comercial_mega_ypes4', itens, r0.versao || 0);
+        this.state.mega = contratos; this.state.megaInfo = itens; this._mesesTr = null;
+        this.abrirMega();
+        if (this.state.loaded) this.updateDashboardUI();
+      } catch (e) { msg.innerHTML = '<span style="color:#b91c1c">Não foi possível atualizar: ' + this.esc(e.message || e) + '</span>'; }
+    },
+
     /* ---------- render das abas extras ---------- */
     renderExtra() {
       const box = document.getElementById('comercial-aba-extra');

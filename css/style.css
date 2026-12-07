@@ -13694,3 +13694,5 @@ div.cem-previa { white-space: normal; }
 .cc-table.com-vnd-table td, .cc-table.com-vnd-table th { overflow: visible !important; text-overflow: clip !important; max-width: none !important; }
 .cc-table.com-vnd-table td.com-vnd-prod { min-width: 320px; }
 .com-vnd-table .com-tag { margin-left: 8px; }
+.mfp-tab thead tr:first-child th { height: 26px; box-sizing: border-box; }
+.mfp-tab thead tr:nth-child(2) th { top: 26px; }

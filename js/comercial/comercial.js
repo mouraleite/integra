@@ -76,7 +76,7 @@ const ComercialApp = {
     const { yNow, mNow } = this.todayParts();
     const yEl = document.getElementById('comercial-year');
     if (yEl && !yEl.options.length) {
-      for (let y = yNow; y >= yNow - 3; y--) {
+      for (let y = yNow; y >= 2017; y--) { // 07/12/2026: histórico desde 2017
         yEl.appendChild(new Option(String(y), String(y)));
       }
       yEl.value = String(yNow);
@@ -330,12 +330,15 @@ const ComercialApp = {
         this._loadCap = 70;
         const live = await this.buscarDia(hoje);
         this.mesclarDia(hoje, live);
-        this.state.loaded = true;
-        this.state.updatedAt = new Date();
-        this.stopLoadTicker();
-        this.setLoadProgress(100);
-        this.updateDashboardUI();
-        return;
+        if (this.hasCachedPeriod()) {
+          this.state.loaded = true;
+          this.state.updatedAt = new Date();
+          this.stopLoadTicker();
+          this.setLoadProgress(100);
+          this.updateDashboardUI();
+          return;
+        }
+        force = false; // 07/12/2026: anos fora do batimento (histórico) seguem abaixo, só os meses que faltam
       }
       this.setLoadText("Buscando vendas e distratos no Sienge…");
       const monthsNeeded = [{ year: year - 2, month: 12 }]; // contrato de janeiro do ano anterior emitido em dezembro
@@ -350,8 +353,11 @@ const ComercialApp = {
 
       const totalMeses = Math.max(monthsToFetch.length, 1);
       let mesesProntos = 0;
+      const { yNow: anoHoje, mNow: mesHoje } = this.todayParts();
+      const fechado = (m) => m.year * 12 + m.month < anoHoje * 12 + mesHoje - 1; // mês fechado há mais de um mês: vai para o histórico gravado
       const results = await Promise.all(monthsToFetch.map(async (m) => {
         try {
+          if (!force && fechado(m)) { const h = await this.lerHistorico(m); if (h) return h; }
           const firstDay = `${m.year}-${String(m.month).padStart(2, '0')}-01`;
           const lastDayObj = new Date(m.year, m.month, 0);
           const lastDay = `${m.year}-${String(m.month).padStart(2, '0')}-${String(lastDayObj.getDate()).padStart(2, '0')}`;
@@ -369,7 +375,9 @@ const ComercialApp = {
             seen.add(id);
             vendas.push(c);
           });
-          return { year: m.year, month: m.month, vendas, distratos };
+          const row = { year: m.year, month: m.month, vendas, distratos };
+          if (fechado(m)) this.gravarHistorico(row);
+          return row;
         } finally {
           mesesProntos += 1;
           this._loadCap = Math.min(96, 8 + (mesesProntos / totalMeses) * 88);
@@ -391,6 +399,56 @@ const ComercialApp = {
       this.state.loading = false;
       this.setLoading(false);
     }
+  },
+
+  /** 07/12/2026: contrato enxuto (só o que o Dashboard Comercial usa) para guardar os meses fechados do histórico. */
+  slimHist(c) {
+    return {
+      id: c.id, number: c.number || '', contractDate: String(c.contractDate || '').slice(0, 10), issueDate: String(c.issueDate || '').slice(0, 10),
+      cancellationDate: String(c.cancellationDate || '').slice(0, 10), situation: c.situation || '',
+      enterpriseId: c.enterpriseId || '', enterpriseName: c.enterpriseName || '', companyId: c.companyId != null ? c.companyId : '', companyName: c.companyName || '',
+      value: Number(c.value) || 0, totalSellingValue: Number(c.totalSellingValue) || 0,
+      cancellationReason: c.cancellationReason || '', cancellationPayableBillId: c.cancellationPayableBillId || null, totalCancellationAmount: Number(c.totalCancellationAmount) || 0,
+      salesContractUnits: (c.salesContractUnits || []).map((u) => ({ id: u.id, name: u.name || '' })),
+      paymentConditions: (c.paymentConditions || []).map((x) => ({ installmentsNumber: Number(x.installmentsNumber) || 0, totalValue: Number(x.totalValue) || 0, totalValueInterest: Number(x.totalValueInterest) || 0, amountPaid: Number(x.amountPaid) || 0 }))
+    };
+  },
+  async lerHistorico(m) {
+    const B = window.OrionBanco;
+    if (!B || !B.db) return null;
+    try {
+      const s = await B.getDoc(B.doc(B.db, 'comercial_historico', m.year + '-' + String(m.month).padStart(2, '0')));
+      const d = s && s.exists() ? s.data() : null;
+      return d && Array.isArray(d.vendas) ? { year: m.year, month: m.month, vendas: d.vendas, distratos: d.distratos || [] } : null;
+    } catch (e) { return null; }
+  },
+  async gravarHistorico(row) {
+    const B = window.OrionBanco;
+    if (!B || !B.db) return;
+    try {
+      await B.setDoc(B.doc(B.db, 'comercial_historico', row.year + '-' + String(row.month).padStart(2, '0')),
+        { ano: row.year, mes: row.month, gravadoEm: new Date().toISOString(), vendas: row.vendas.map((c) => this.slimHist(c)), distratos: row.distratos.map((c) => this.slimHist(c)) });
+    } catch (e) { /* sem gravar: lê do Sienge na próxima vez */ }
+  },
+
+  /** 07/12/2026: Reserva dos Ypês IV (14601) vem do MEGA, como no Power BI (lista de contratos do MEGA). */
+  async carregarMega() {
+    if (this.state.mega || this._lendoMega || !window.OrionStore) return;
+    this._lendoMega = true;
+    try { const r = await window.OrionStore.ler('comercial_mega_ypes4', null); this.state.mega = (r.itens && r.itens.contratos) || []; this.state.megaInfo = r.itens || {}; this.state.megaVersao = r.versao || 0; }
+    catch (e) { this.state.mega = null; }
+    this._lendoMega = false;
+    this._mesesTr = null;
+    if (this.state.loaded) this.updateDashboardUI();
+  },
+  contratosMega() {
+    return (this.state.mega || []).map(([contrato, quadra, lote, status, dtStatus, dtContrato, valor, m2]) => ({
+      id: 'MEGA-' + contrato, number: 'MEGA ' + contrato, contractDate: dtContrato, issueDate: dtContrato,
+      cancellationDate: status === 'Distratado' ? dtStatus : '', situation: status,
+      enterpriseId: '14601', enterpriseName: 'TATUÍ - RESERVA DOS YPÊS IV', companyId: 'MEGA', companyName: 'LOTEADORA YPÊS IV (MEGA)',
+      value: Number(valor) || 0, totalSellingValue: Number(valor) || 0, cancellationReason: '', cancellationPayableBillId: null, totalCancellationAmount: 0,
+      salesContractUnits: [{ id: 'MEGA-' + quadra + '-' + lote, name: quadra + '-' + lote }], paymentConditions: [], _mega: true, _m2: Number(m2) || 0
+    }));
   },
 
   /** 07/12/2026: contratos que o Power BI tira dos distratos (regularização de área do Reserva Central Parque e ajuste contábil). */
@@ -446,7 +504,7 @@ const ComercialApp = {
    */
   mesesTratados() {
     const raw = this.state.rawMonths || [], st = this.state;
-    const chave = raw.length + '|' + raw.reduce((s, r) => s + (r.vendas || []).length + (r.distratos || []).length, 0) + '|' + st.fCidade + '|' + st.fEmpresa + '|' + st.fOrigem + '|' + (st.origemLotes ? st.origemLotes.length : -1);
+    const chave = raw.length + '|' + raw.reduce((s, r) => s + (r.vendas || []).length + (r.distratos || []).length, 0) + '|' + st.fCidade + '|' + st.fEmpresa + '|' + st.fOrigem + '|' + (st.origemLotes ? st.origemLotes.length : -1) + '|' + (st.mega ? st.mega.length : -1);
     if (this._mesesTr && this._mesesTrChave === chave) return this._mesesTr;
     const mapa = new Map(), vistosV = new Set(), vistosD = new Set();
     const linha = (y, m) => { const k = y + '-' + m; if (!mapa.has(k)) mapa.set(k, { year: y, month: m, vendas: [], distratos: [] }); return mapa.get(k); };
@@ -465,6 +523,17 @@ const ComercialApp = {
         const d = ym(this.diaDoDistrato(c)) || [r.year, r.month]; linha(d[0], d[1]).distratos.push(c);
       });
     });
+    // Reserva dos Ypês IV (MEGA): venda no mês da data do contrato, distrato no mês do status "Distratado"
+    if (st.mega) {
+      const temMes = new Set(raw.map((r) => r.year + '-' + r.month));
+      this.contratosMega().forEach((c) => {
+        if (!this.passaFiltros(c)) return;
+        const v = ym(c.contractDate);
+        if (v && temMes.has(v[0] + '-' + v[1])) linha(v[0], v[1]).vendas.push(c);
+        const d = ym(c.cancellationDate);
+        if (d && temMes.has(d[0] + '-' + d[1])) linha(d[0], d[1]).distratos.push(c);
+      });
+    }
     // mantém os meses do batimento mesmo vazios (para os gráficos)
     raw.forEach((r) => linha(r.year, r.month));
     this._mesesTr = [...mapa.values()].sort((a, b) => a.year - b.year || a.month - b.month);
@@ -484,7 +553,7 @@ const ComercialApp = {
     const sel = (id, label, itens, atual, todos) => window.MlSelectUnico ? MlSelectUnico.html({ id, label, items: itens, selectedId: atual || '__T', todos: { id: '__T', label: todos }, largura: '100%', semId: true }) : '';
     box.innerHTML = `${sel('com-f-cidade', 'Cidade', o.cidades.map((c) => ({ id: c, label: c })), st.fCidade, 'Todas as cidades')}
       ${sel('com-f-empresa', 'Empreendedor', o.empresas.map(([id, n]) => ({ id, label: n })), st.fEmpresa, 'Todos os empreendedores')}
-      <label class="com-f-origem">Origem da venda<select class="idx-select" onchange="ComercialApp.setFiltro('fOrigem', this.value)"><option value="">Todas</option><option value="Interna" ${st.fOrigem === 'Interna' ? 'selected' : ''}>Interna</option><option value="Externa" ${st.fOrigem === 'Externa' ? 'selected' : ''}>Externa</option></select><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirOrigemLotes()">lotes de venda externa</button></label>
+      <label class="com-f-origem">Origem da venda<select class="idx-select" onchange="ComercialApp.setFiltro('fOrigem', this.value)"><option value="">Todas</option><option value="Interna" ${st.fOrigem === 'Interna' ? 'selected' : ''}>Interna</option><option value="Externa" ${st.fOrigem === 'Externa' ? 'selected' : ''}>Externa</option></select><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirOrigemLotes()">lotes de venda externa</button><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirMega()">contratos MEGA (Ypês IV)</button></label>
       ${st.fCidade || st.fEmpresa || st.fOrigem ? `<button type="button" class="btn btn-secondary com-f-limpar" onclick="ComercialApp.limparFiltros()">Limpar filtros</button>` : ''}`;
     if (window.MlSelectUnico) {
       MlSelectUnico.bind('com-f-cidade', { onSelect: (id) => this.setFiltro('fCidade', id === '__T' ? '' : id) });
@@ -996,6 +1065,7 @@ const ComercialApp = {
     set('kpi-rel-ytd-comp', `ano ant.: <b>${fr(rel(agg.vendasAnoAnt, agg.distratosAnoAnt))}</b>`);
     this.renderFiltrosExtra();
     if (!this.state.origemLotes) this.carregarOrigemLotes();
+    if (!this.state.mega) this.carregarMega();
     set('comercial-produto-period', periodLbl + ' · ' + agg.year + '  ·  acum. ' + ytdLbl);
     this.renderProdutoTable(agg);
 
