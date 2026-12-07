@@ -591,12 +591,12 @@
     },
     renderMotivos() {
       let el = document.getElementById('com-motivos-modal');
-      if (!el) { el = document.createElement('div'); el.id = 'com-motivos-modal'; el.className = 'modal-overlay'; el.style.zIndex = '99990'; document.body.appendChild(el); }
+      if (!el) { el = document.createElement('div'); el.id = 'com-motivos-modal'; el.className = 'modal-overlay active'; el.style.zIndex = '99990'; document.body.appendChild(el); }
       const opts = (sel) => this.CLASSIFICACOES.map((c) => `<option ${c === sel ? 'selected' : ''}>${c}</option>`).join('');
       const linhas = this.state.motivosEdit.map((m, i) => `<tr><td><input class="idx-input" style="width:64px" value="${this.esc(m.id)}" onchange="ComercialApp.state.motivosEdit[${i}].id=this.value.trim()"></td>
         <td><input class="idx-input" style="width:100%" value="${this.esc(m.descricao)}" onchange="ComercialApp.state.motivosEdit[${i}].descricao=this.value"></td>
         <td><select class="idx-select" onchange="ComercialApp.state.motivosEdit[${i}].classificacao=this.value">${opts(m.classificacao)}</select></td></tr>`).join('');
-      el.style.display = 'flex';
+      el.style.display = 'flex'; el.classList.add('active');
       el.innerHTML = `<div class="modal-box" style="max-width:760px;width:94vw"><div class="modal-header"><h2>Cadastro de motivos de distrato</h2><button type="button" class="btn btn-fechar" onclick="document.getElementById('com-motivos-modal').style.display='none'">Fechar</button></div>
         <div class="modal-body" style="padding:14px 18px;text-align:left">
           <p style="font-size:.8rem;color:#64748b;margin:0 0 10px">O Id vem do texto do motivo no Sienge (2º e 3º caracteres, como no Power BI). ${this.state.motivosGravados ? '' : 'Ainda não gravado: a lista abaixo é a do BI.'}</p>
@@ -810,7 +810,7 @@
     },
     renderOrigemLotes() {
       let el = document.getElementById('com-lotes-modal');
-      if (!el) { el = document.createElement('div'); el.id = 'com-lotes-modal'; el.className = 'modal-overlay'; el.style.zIndex = '99990'; document.body.appendChild(el); }
+      if (!el) { el = document.createElement('div'); el.id = 'com-lotes-modal'; el.className = 'modal-overlay active'; el.style.zIndex = '99990'; document.body.appendChild(el); }
       const f = String(this.state.lotesFiltro || '').trim().toUpperCase();
       const itens = this.state.lotesEdit;
       const porEmp = {};
@@ -821,7 +821,7 @@
       const linhas = vis.slice(0, 600).map(([x, i]) => `<tr><td>${inp(i, 'emp', '90px')}</td><td>${inp(i, 'quadra', '70px')}</td><td>${inp(i, 'lote', '70px')}</td>
         <td><select class="idx-select" onchange="ComercialApp.state.lotesEdit[${i}].origem=this.value"><option ${x.origem !== 'Interna' ? 'selected' : ''}>Externa</option><option ${x.origem === 'Interna' ? 'selected' : ''}>Interna</option></select></td>
         <td><button type="button" class="btn btn-secondary" style="height:32px;padding:0 10px" title="Tirar da lista" onclick="ComercialApp.state.lotesEdit.splice(${i},1);ComercialApp.renderOrigemLotes()">Tirar</button></td></tr>`).join('');
-      el.style.display = 'flex';
+      el.style.display = 'flex'; el.classList.add('active');
       el.innerHTML = `<div class="modal-box" style="max-width:720px;width:94vw"><div class="modal-header"><h2>Lotes de venda externa</h2><button type="button" class="btn btn-fechar" onclick="document.getElementById('com-lotes-modal').style.display='none'">Fechar</button></div>
         <div class="modal-body" style="padding:14px 18px;text-align:left">
           <p style="font-size:.8rem;color:#64748b;margin:0 0 6px">Regra do Power BI: o lote que está nesta lista é venda <b>Externa</b>; o que não está é <b>Interna</b>. Empreendimento = código do centro de custo; quadra e lote como no Sienge (ex.: F e 073).</p>
@@ -854,12 +854,12 @@
     /* ---------- contratos do MEGA (Reserva dos Ypês IV) ---------- */
     abrirMega() {
       let el = document.getElementById('com-mega-modal');
-      if (!el) { el = document.createElement('div'); el.id = 'com-mega-modal'; el.className = 'modal-overlay'; el.style.zIndex = '99990'; document.body.appendChild(el); }
+      if (!el) { el = document.createElement('div'); el.id = 'com-mega-modal'; el.className = 'modal-overlay active'; el.style.zIndex = '99990'; document.body.appendChild(el); }
       const L = this.state.mega || [], I = this.state.megaInfo || {};
       const porAno = {};
       L.forEach((r) => { const a = String(r[5] || '').slice(0, 4); if (a) porAno[a] = (porAno[a] || 0) + 1; });
       const dist = L.filter((r) => r[3] === 'Distratado').length;
-      el.style.display = 'flex';
+      el.style.display = 'flex'; el.classList.add('active');
       el.innerHTML = `<div class="modal-box" style="max-width:640px;width:94vw"><div class="modal-header"><h2>Contratos do MEGA — Reserva dos Ypês IV</h2><button type="button" class="btn btn-fechar" onclick="document.getElementById('com-mega-modal').style.display='none'">Fechar</button></div>
         <div class="modal-body" style="padding:14px 18px;text-align:left;font-size:.85rem">
           <p style="color:#64748b;margin:0 0 10px">As vendas e os distratos do Reserva dos Ypês IV (14601) ficam no MEGA, fora do Sienge. Como no Power BI, a venda conta na data do contrato e o distrato na data do status "Distratado". O m² vem do arquivo de estoque do MEGA. Nome e CPF/CNPJ do cliente não são guardados.</p>
