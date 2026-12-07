@@ -42234,6 +42234,29 @@ window.ensureFilaSignalsIndex = function() {
 window.hideFilaSignalTip = function() {
   const tip = document.getElementById("fila-signal-tip");
   if (tip) tip.style.display = "none";
+  window._filaTipAncora = null;
+  if (window._filaTipVigia) { clearInterval(window._filaTipVigia); window._filaTipVigia = null; }
+};
+
+// O balão só some no mouseleave; ao clicar e abrir a ficha o ícone sai da página sem esse evento e o balão
+// ficava preso na tela. Esconde também em clique, rolagem, tecla, troca de aba do navegador, ou quando o ícone
+// some / o mouse já não está sobre ele.
+window._filaTipVigiar = function(el) {
+  window._filaTipAncora = el;
+  if (!window._filaTipOuvintes) {
+    window._filaTipOuvintes = true;
+    const esconder = () => { if (window._filaTipAncora) window.hideFilaSignalTip(); };
+    ["click", "wheel", "scroll", "keydown"].forEach((ev) => document.addEventListener(ev, esconder, true));
+    document.addEventListener("visibilitychange", esconder);
+  }
+  if (!window._filaTipVigia) {
+    window._filaTipVigia = setInterval(() => {
+      const a = window._filaTipAncora;
+      let fora = !a || !a.isConnected;
+      if (!fora) { try { fora = !a.matches(":hover"); } catch (e) { fora = false; } }
+      if (fora) window.hideFilaSignalTip();
+    }, 400);
+  }
 };
 
 window.showFilaSignalTip = function(event, el) {
@@ -42302,6 +42325,7 @@ window.showFilaSignalTip = function(event, el) {
     : "background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,0.14);padding:10px;";
   tip.innerHTML = `<div style="${box}">${inner}</div>`;
   tip.style.display = "block";
+  window._filaTipVigiar(el);
   tip.style.maxWidth = "280px";
   let left = event.clientX + 12;
   let top = event.clientY + 12;
