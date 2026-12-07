@@ -689,6 +689,12 @@
       if (this._lendoUnCV || (st.cvUnidades && !forcar)) return;
       if (!forcar) { try { const c = JSON.parse(localStorage.getItem(CH) || sessionStorage.getItem(CH) || 'null'); if (c && Date.now() - c.em < 12 * 60 * 60000) { st.cvUnidades = c.m; st.cvUnidadesEm = new Date(c.em); return; } } catch (e) { /* lê de novo */ } }
       this._lendoUnCV = true; st.cvUnErro = ''; st.cvUnProg = '';
+      // 07/12/2026: a leitura do CV leva ~2 min (limite de consultas); a primeira pessoa do dia grava um resumo
+      // (comercial_unidades_cv/AAAA-MM-DD, documento novo por dia, só preço e motivo de bloqueio) e as outras leem dele.
+      const B = window.OrionBanco, hj = this.todayParts(), dia = hj.yNow + '-' + String(hj.mNow).padStart(2, '0') + '-' + String(new Date().getDate()).padStart(2, '0');
+      if (!forcar && B && B.db) {
+        try { const sd = await B.getDoc(B.doc(B.db, 'comercial_unidades_cv', dia)); const dd = sd && sd.exists() ? sd.data() : null; if (dd && dd.m) { st.cvUnidades = dd.m; st.cvUnidadesEm = new Date(dd.em); this._lendoUnCV = false; if (st.aba === 'estoque') this.renderExtra(); return; } } catch (e) { /* lê do CV */ }
+      }
       const pag = async (n) => {
         for (let t = 0; t < 8; t++) {
           const r = await fetch('/api/cvcrm-proxy/v1/cvdw/unidades?pagina=' + n + '&registros_por_pagina=500');
@@ -709,6 +715,7 @@
         const trab = async () => { while (fila.length) { add(await pag(fila.shift())); feitas++; prog(); } };
         await Promise.all([trab(), trab()]);
         st.cvUnidades = m; st.cvUnidadesEm = new Date();
+        if (B && B.db) { try { const ref = B.doc(B.db, 'comercial_unidades_cv', dia); const ja = await B.getDoc(ref); if (!(ja && ja.exists())) await B.setDoc(ref, { em: Date.now(), m }); } catch (e) { /* segue só na memória */ } }
         try { localStorage.setItem(CH, JSON.stringify({ em: Date.now(), m })); } catch (e) { try { sessionStorage.setItem(CH, JSON.stringify({ em: Date.now(), m })); } catch (e2) { /* sem espaço */ } }
       } catch (e) { st.cvUnErro = e.message || String(e); }
       this._lendoUnCV = false; st.cvUnProg = '';
