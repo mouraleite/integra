@@ -769,7 +769,7 @@ const CartaoClaraApp = {
     if (!slot || !tela || tela.style.display === "none" || !window.MlSelectUnico) return;
     const m = this.state.modo || "conciliacao";
     if (slot.dataset.tela === "cartao-credito" && slot.dataset.modo === m && document.getElementById("ccla-cartao-sel")) return;
-    slot.innerHTML = MlSelectUnico.html({ id: "ccla-cartao-sel", items: this.cartoesSeletor(), selectedId: m, semId: true, largura: "300px" });
+    slot.innerHTML = MlSelectUnico.html({ id: "ccla-cartao-sel", items: this.cartoesSeletor(), selectedId: m, semId: true, largura: "300px", semSeta: true });
     slot.dataset.tela = "cartao-credito";
     slot.dataset.modo = m;
     slot.style.display = "flex";

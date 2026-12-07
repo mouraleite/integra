@@ -1864,7 +1864,7 @@ const CartaoConciliacaoBase = {
     }).join("");
     const certos = conta((r) => r.situacao === "ok").length;
     const sel = (id, label, itens, valor, todos) => window.MlSelectUnico
-      ? MlSelectUnico.html({ id, label, items: itens, selectedId: valor || "__todos", todos: { id: "__todos", label: todos }, semId: true })
+      ? MlSelectUnico.html({ id, label, items: itens, selectedId: valor || "__todos", todos: { id: "__todos", label: todos }, semId: true, semSeta: true })
       : "";
     const portadores = [...new Set(u.compras.map((l) => l.portador))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((p) => ({ id: p, label: p }));
     return `
