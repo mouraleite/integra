@@ -206,7 +206,7 @@
       if (!this.lendo && v && Object.keys(this.dados).length) {
         const d = this.ent ? this.dados[this.ent] : null;
         corpo = `<div class="ml-tabs mf-abas">${abas.map(([k, t]) => `<button type="button" class="ml-tab ${this.aba === k ? 'is-active' : ''}" onclick="OrionModelagemApp.setAba('${k}')">${t}</button>`).join('')}</div>`
-          + (!d ? this.htmlGeral(v) : this.aba === 'resumo' ? this.htmlResumo(d) : this.aba === 'premissas' ? this.htmlPremissas(d, v) : this.htmlQuadro(d, this.aba));
+          + (!d ? (this.aba === 'resumo' ? this.htmlGeral(v) : this.aba === 'premissas' ? this.htmlGeralCadastro(v) : this.htmlGeralQuadro(v, this.aba)) : this.aba === 'resumo' ? this.htmlResumo(d) : this.aba === 'premissas' ? this.htmlPremissas(d, v) : this.htmlQuadro(d, this.aba));
       } else if (!this.lendo && !this.passo && !this.carga && this.versoes && !this.versoes.length) {
         corpo = `<div class="mf-card"><p>Nenhuma versão da modelagem gravada ainda.${this.ehAdmin() ? ' Clique em <b>Carregar pasta 0+12</b> e escolha a pasta <i>Time Controladoria - Documentos › 9-MODELAGEM › 2027 › 0+12</i> sincronizada no seu computador.' : ' Peça a um administrador para carregar a pasta da modelagem.'}</p></div>`;
       }
@@ -222,13 +222,43 @@
         const I = this.indicadores(d), P = d.params || {};
         const cad = (v.cadastro || []).find((c) => c.entidade === d.nome);
         return `<tr onclick="OrionModelagemApp.setEnt('${this.esc(e.chave)}')" style="cursor:pointer"><td class="l"><b>${this.esc(d.nome)}</b></td>
-          <td>${this.fData(P['Atualizado ate (ultimo mes realizado)'])}</td><td>${cad && cad.efetivo != null ? (Number(cad.efetivo) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%' : '—'}</td>
+          <td>${this.fData(P['Atualizado ate (ultimo mes realizado)'])}</td><td>${cad && cad.efetivo != null && cad.efetivo !== '' ? (Number(cad.efetivo) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%' : '—'}</td>
           <td>${this.fv(I.cx27)}</td><td>${this.fv(I.cx30)}</td><td>${this.fv(I.cx35)}</td>
           <td class="${I.menor && I.menor.v < 0 ? 'mf-neg' : ''}">${I.menor ? this.fv(I.menor.v) + ' <small>' + this.rotMes(I.menor.k) + '</small>' : '—'}</td>
           <td>${I.neg || '—'}</td><td>${this.fv(I.ll2835)}</td><td>${this.esc(P['Situacao dos checks'] || '—')}</td></tr>`;
       }).join('');
       return `<div class="mf-card"><h3>Visão geral das empresas</h3><p>Clique numa empresa para abrir. Caixa = saldo final de caixa no fim do ano; menor caixa e meses negativos só nos meses projetados (depois do realizado). Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}, 100% de cada empresa (sem aplicar a participação).</p>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Empresa</th><th>Realizado até</th><th>% efetivo ML</th><th>Caixa dez/27</th><th>Caixa dez/30</th><th>Caixa dez/35</th><th>Menor caixa</th><th>Meses c/ caixa negativo</th><th>Lucro líquido 2028–35</th><th>Checks</th></tr></thead><tbody>${linhas}</tbody></table></div></div>`;
+    },
+
+    /** Visão geral nas abas DFC / DRE / Balanço: as linhas principais de cada empresa, ano a ano (100% de cada empresa). */
+    htmlGeralQuadro(v, k) {
+      const LIN = {
+        dfc: [[/^06 GCO/, 'Geração de caixa operacional'], [/^11 DIVIDENDOS/, 'Dividendos e aportes'], [/^12 VARIACAO/, 'Variação de caixa'], [/^Saldo final de caixa/, 'Saldo final de caixa']],
+        dre: [[/^RECEITA LIQUIDA/, 'Receita líquida'], [/^LUCRO BRUTO/, 'Lucro bruto'], [/^LUCRO LIQUIDO DO ANO/, 'Lucro líquido']],
+        bp: [[/^ATIVO$/, 'Ativo total'], [/^PASSIVO$/, 'Passivo'], [/^PATRIMONIO LIQUIDO/, 'Patrimônio líquido']]
+      }[k];
+      const ents = (v.entidades || []).filter((e) => this.dados[e.chave]);
+      const anos = [...new Set(ents.flatMap((e) => ((this.dados[e.chave].anual || {})[k] || {}).anos || []))].sort((a, b) => a - b);
+      const blocos = LIN.map(([re, tit]) => {
+        const linhas = ents.map((e) => {
+          const q = (this.dados[e.chave].anual || {})[k]; const l = this.linha(q, re);
+          return `<tr onclick="OrionModelagemApp.setEnt('${this.esc(e.chave)}')" style="cursor:pointer"><td class="l">${this.esc(e.nome)}</td>${anos.map((a) => { const i = q ? q.anos.indexOf(a) : -1; const x = l && i >= 0 ? l.v[i] : null; return `<td class="${x < 0 ? 'mf-neg' : ''}">${this.fv(x)}</td>`; }).join('')}</tr>`;
+        }).join('');
+        return `<tr class="mf-forte"><td class="l" colspan="${anos.length + 1}">${tit}</td></tr>${linhas}`;
+      }).join('');
+      const tit = { dfc: 'Fluxo de caixa por empresa', dre: 'DRE por empresa', bp: 'Balanço por empresa (saldo de dezembro)' }[k];
+      return `<div class="mf-card"><h3>${tit}</h3><p>Linhas principais de cada empresa, 100% de cada uma (sem aplicar participação e sem somar empresas, para não contar duas vezes os dividendos entre elas). Clique numa empresa para abrir o quadro completo. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}.</p>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Empresa</th>${anos.map((a) => `<th>${a}</th>`).join('')}</tr></thead><tbody>${blocos}</tbody></table></div></div>`;
+    },
+    htmlGeralCadastro(v) {
+      const pc = (x) => (x == null || x === '' ? '—' : (Number(x) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%');
+      const linhas = (v.cadastro || []).map((c) => `<tr><td>${this.esc(c.nivel)}</td><td class="l"><b>${this.esc(c.entidade)}</b></td><td class="l">${this.esc(c.empresa)}</td><td class="l">${this.esc(c.mae || '—')}</td><td>${pc(c.direto)}</td><td>${pc(c.efetivo)}</td><td class="l">${this.esc(c.status || '—')}</td><td class="l">${this.esc(c.situacao || '')}</td><td class="l">${this.esc(c.obs)}</td></tr>`).join('');
+      const ents = (v.entidades || []).map((e) => { const P = (this.dados[e.chave] || {}).params || {}; return `<tr><td class="l"><b>${this.esc(e.nome)}</b></td><td class="l">${this.esc(e.arquivo)}</td><td>${this.fData(P['Atualizado ate (ultimo mes realizado)'])}</td><td>${this.fData(P['DFC direto (caixa) ate'])}</td><td class="l">${this.esc(P['Situacao dos checks'] || '—')}</td><td>${P['Alertas (caixa negativo)'] != null ? this.esc(P['Alertas (caixa negativo)']) : '—'}</td></tr>`; }).join('');
+      return `<div class="mf-card"><h3>Arquivos desta versão</h3><p>${this.esc(v.nome || '')}${v.gravadoEm ? ' · gravada em ' + new Date(v.gravadoEm).toLocaleString('pt-BR') + (v.gravadoPor ? ' por ' + this.esc(v.gravadoPor) : '') : ''}</p>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Empresa</th><th class="l">Arquivo</th><th>Realizado até</th><th>DFC até</th><th class="l">Checks</th><th>Alertas (caixa negativo)</th></tr></thead><tbody>${ents}</tbody></table></div></div>
+        <div class="mf-card"><h3>Participações (T_Cadastro)</h3><p>% efetivo da Moura Leite = % direto × % efetivo da empresa-mãe. Linhas "a confirmar" ainda não validadas no arquivo.</p>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th>Nível</th><th class="l">Entidade</th><th class="l">Empresa (sistema)</th><th class="l">Mãe</th><th>% direto</th><th>% efetivo ML</th><th class="l">Status</th><th class="l">Carga</th><th class="l">Observações</th></tr></thead><tbody>${linhas || '<tr><td colspan="9">Sem T_Cadastro nesta versão.</td></tr>'}</tbody></table></div></div>`;
     },
 
     htmlResumo(d) {
