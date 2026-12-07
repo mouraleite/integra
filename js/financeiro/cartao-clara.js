@@ -743,8 +743,11 @@ const CartaoClaraApp = {
     return c && window[c.app] ? { app: window[c.app], root: c.root } : null;
   },
 
+  /** Aba "Auditoria (JSON da Clara)" desligada: depende do JSON da API da Clara, que o plano atual não cobre. */
+  AUDITORIA_ATIVA: false,
+
   setModo(modo) {
-    this.state.modo = this.CONCILIACOES[modo] || modo === "auditoria" ? modo : "conciliacao";
+    this.state.modo = this.CONCILIACOES[modo] || (modo === "auditoria" && this.AUDITORIA_ATIVA) ? modo : "conciliacao";
     this.render();
     const c = this.conciliacaoAtual();
     if (c) c.app.init();
@@ -753,7 +756,7 @@ const CartaoClaraApp = {
   modosHtml() {
     const m = this.state.modo || "conciliacao";
     const aba = (id, rot, ic) => `<button type="button" role="tab" class="ml-tab${m === id ? " is-active" : ""}" aria-selected="${m === id}" onclick="CartaoClaraApp.setModo('${id}')"><i data-lucide="${ic}"></i> ${rot}</button>`;
-    return `<div class="ml-tabs" role="tablist" style="margin:0 0 10px;">${aba("conciliacao", "Conciliar fatura Clara", "git-compare")}${window.CartaoItauMlApp ? aba("itau_ml", "Conciliar Itaú Moura Leite", "git-compare") : ""}${window.CartaoItauTerrasApp ? aba("itau_terras", "Conciliar Itaú Terras de Itu", "git-compare") : ""}${aba("auditoria", "Auditoria (JSON da Clara)", "receipt")}</div>`;
+    return `<div class="ml-tabs" role="tablist" style="margin:0 0 10px;">${aba("conciliacao", "Conciliar fatura Clara", "git-compare")}${window.CartaoItauMlApp ? aba("itau_ml", "Conciliar Itaú Moura Leite", "git-compare") : ""}${window.CartaoItauTerrasApp ? aba("itau_terras", "Conciliar Itaú Terras de Itu", "git-compare") : ""}${this.AUDITORIA_ATIVA ? aba("auditoria", "Auditoria (JSON da Clara)", "receipt") : ""}</div>`;
   },
 
   render(soCorpo) {
