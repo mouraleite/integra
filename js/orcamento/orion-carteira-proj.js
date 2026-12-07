@@ -9,12 +9,13 @@
  *  - taxas mensais: realizadas pelo Banco Central (SGS) até o último mês publicado; depois, a projeção anual do Focus do ano
  *    (IPCA e IGP-M) e, sem Focus, o índice projetado cadastrado em Configurações › Premissas (% a.a.), convertidos em mensal;
  *    contrato sem índice (REAL) não corrige.
- * Não grava nada: o resumo de cada empresa fica guardado neste navegador por 24 horas. 100% da empresa (sem participação). */
+ * Parte da empresa: % ML de cada centro de custo (Cadastros › Centros de custo); o resto é do parceiro (repasse).
+ * Não grava nada: o resumo de cada empresa fica guardado neste navegador por 24 horas. */
 (function () {
   const IDX = { 0: 'REAL', 1: 'IGP-M', 5: 'IGP-M', 6: 'IGP-M', 7: 'IGP-M', 4: 'IPC-DI', 8: 'IPC-DI', 9: 'IPCA', 14: 'IPCA', 13: 'INCC' };
   const SGS = { 'IPCA': 433, 'IGP-M': 189, 'IPC-DI': 191, 'INCC': 192 };
   const DEFASAGEM = { 'IPCA': 2, 'IPC-DI': 2, 'IGP-M': 1, 'INCC': 1, 'REAL': 0 };
-  const CACHE = 'mf_carteira_v1_';
+  const CACHE = 'mf_carteira_v2_';
   const ATE = 2060;
 
   const ym = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
@@ -69,7 +70,7 @@
               const ind = i.annualCorrection === false ? 'REAL' : this.nomeIndice(i.indexerId);
               let an = Number(String(i.baseDate || '').slice(5, 7));
               if (!an) { an = Number(due.slice(5, 7)); semAniv++; }
-              const k = due.slice(0, 7), g = ind + '|' + an;
+              const k = due.slice(0, 7), g = ind + '|' + an + '|' + cc;
               const m = meses[k] || (meses[k] = {});
               m[g] = Math.round(((m[g] || 0) + v) * 100) / 100;
               ccs[cc] = (ccs[cc] || 0) + v;
@@ -128,6 +129,8 @@
       const F = {};
       grupos.forEach((g) => {
         const [ind, an] = g.split('|'), s = tx.serie[ind] || {}, lag = DEFASAGEM[ind] || 0;
+        const chave = ind + '|' + an;
+        if (F[chave]) { F[g] = F[chave]; return; }
         const f = {}; let fat = 1, k = desde;
         while (k <= ATE + '-12') {
           if (ind !== 'REAL' && Number(k.slice(5, 7)) === Number(an) && k !== desde) {
@@ -137,27 +140,37 @@
           }
           f[k] = fat; k = addM(k, 1);
         }
-        F[g] = f;
+        F[g] = f; F[chave] = f;
       });
       return F;
     },
 
-    /** Projeção por ano: face (saldo de hoje), correção e total, em reais. */
+    /** % da empresa em cada centro de custo (Cadastros › Centros de custo, campo % ML). Sem cadastro: 100%. */
+    percCc(cc) {
+      if (!this._pml) { try { this._pml = JSON.parse(localStorage.getItem('crm_centros_custo_custom') || '{}') || {}; } catch (e) { this._pml = {}; } }
+      const x = this._pml[cc] || this._pml[String(cc)];
+      const p = x && x.perc_ml !== '' && x.perc_ml != null ? Number(x.perc_ml) : NaN;
+      return Number.isFinite(p) && p >= 0 && p <= 100 ? { p: p / 100, cad: true } : { p: 1, cad: false };
+    },
+    /** Projeção por ano: face (saldo de hoje), correção, total e parte da empresa (spe), em reais. */
     projetar(c, tx) {
       const grupos = [...new Set(Object.values(c.meses).flatMap((m) => Object.keys(m)))];
       const desde = c.dataBase.slice(0, 7);
       const F = this.fatores(tx, grupos, desde);
-      const anos = {}, mensal = {}, porInd = {};
+      const anos = {}, mensal = {}, porInd = {}, porCc = {};
       Object.keys(c.meses).sort().forEach((k) => {
-        const a = k.slice(0, 4), A = anos[a] || (anos[a] = { face: 0, cor: 0 });
-        const M = mensal[k] || (mensal[k] = { face: 0, cor: 0 });
+        const a = k.slice(0, 4), A = anos[a] || (anos[a] = { face: 0, cor: 0, spe: 0 });
+        const M = mensal[k] || (mensal[k] = { face: 0, cor: 0, spe: 0 });
         Object.entries(c.meses[k]).forEach(([g, v]) => {
           const fat = (F[g] && F[g][k]) || 1, cor = v * (fat - 1);
-          A.face += v; A.cor += cor; M.face += v; M.cor += cor;
-          const ind = g.split('|')[0]; porInd[ind] = (porInd[ind] || 0) + v;
+          const parts = g.split('|'), ind = parts[0], cc = parts[2] || '';
+          const pc = this.percCc(cc), spe = (v + cor) * pc.p;
+          A.face += v; A.cor += cor; A.spe += spe; M.face += v; M.cor += cor; M.spe += spe;
+          porInd[ind] = (porInd[ind] || 0) + v;
+          const o = porCc[cc] || (porCc[cc] = { v: 0, p: pc.p, cad: pc.cad }); o.v += v;
         });
       });
-      return { anos, mensal, porInd };
+      return { anos, mensal, porInd, porCc };
     }
   };
 

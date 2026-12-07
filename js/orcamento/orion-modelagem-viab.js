@@ -195,34 +195,35 @@
         const g27 = o27 ? this.somaIntegra(o27, '10') / 100 : 0;
         const desp27 = o27 ? (this.somaIntegra(o27, '05') - this.somaIntegra(o27, '05.01') - this.somaIntegra(o27, '05.02')) / 100 : 0;
         const E = emp ? this.cart.emp[emp] : null;
-        const cartA = {}, cartM = {};
-        if (E && E.p) Object.entries(E.p.mensal).forEach(([k, x]) => { const val = x.face + x.cor; cartM[k] = val; cartA[k.slice(0, 4)] = (cartA[k.slice(0, 4)] || 0) + val; });
+        const cartA = {}, cartM = {}, repA = {};
+        if (E && E.p) Object.entries(E.p.mensal).forEach(([k, x]) => { const val = x.face + x.cor, a = k.slice(0, 4); cartM[k] = x.spe; cartA[a] = (cartA[a] || 0) + val; repA[a] = (repA[a] || 0) - (val - x.spe); });
+        const semCad = E && E.p ? Object.entries(E.p.porCc).filter(([, o]) => !o.cad || o.p === 0).map(([cc, o]) => `${cc}${o.cad ? ' (0%)' : ' (sem %)'}`) : [];
         const impA = this.impostosCarteira(cartM);
         const vn = viabPorEnt[e.chave] || {};
         const m10 = linhaMod(dd, /^10 GCO/), mSaldo = linhaMod(dd, /^Saldo final de caixa/);
         const s26 = mSaldo('2026');
-        const L = { cart: {}, imp: {}, vn: {}, desp: {}, g: {}, mod: {}, dif: {}, sI: {}, sM: {} };
+        const L = { cart: {}, rep: {}, imp: {}, vn: {}, desp: {}, g: {}, mod: {}, dif: {}, sI: {}, sM: {} };
         let sI = s26 || 0, sM = s26 || 0;
         anos.forEach((a) => {
           const n = Number(a);
           if (n === 2027) { L.g[a] = g27; }
           else {
-            L.cart[a] = cartA[a] || 0; L.imp[a] = -(impA[a] || 0); L.vn[a] = vn[a] || 0; L.desp[a] = desp27 * Math.pow(1 + tx, n - 2027);
-            L.g[a] = L.cart[a] + L.imp[a] + L.vn[a] + L.desp[a];
+            L.cart[a] = cartA[a] || 0; L.rep[a] = repA[a] || 0; L.imp[a] = -(impA[a] || 0); L.vn[a] = vn[a] || 0; L.desp[a] = desp27 * Math.pow(1 + tx, n - 2027);
+            L.g[a] = L.cart[a] + L.rep[a] + L.imp[a] + L.vn[a] + L.desp[a];
           }
           const mm = m10(a); L.mod[a] = mm; L.dif[a] = mm == null ? null : L.g[a] - mm;
           sI += L.g[a]; sM += mm || 0; L.sI[a] = sI; L.sM[a] = mm == null ? null : sM;
         });
         const tr = (t, o, cls, forte) => `<tr class="${forte ? 'mf-forte' : ''}"><td class="l" style="padding-left:16px">${t}</td>${anos.map((a) => { const x = o[a]; return `<td class="${cls ? cls(x, a) : x < 0 ? 'mf-neg' : ''}">${x == null ? '—' : this.fv(x)}</td>`; }).join('')}</tr>`;
         const difCls = (x, a) => (x != null && L.mod[a] != null && Math.abs(x) > 10000 && Math.abs(x) > Math.abs(L.mod[a]) * 0.05 ? 'mf-dif' : '');
-        return `<tr class="mf-forte"><td class="l" colspan="${anos.length + 1}">${this.esc(dd.nome)}${emp ? ' <small>(Sienge ' + this.esc(emp) + ')</small>' : ' <small class="mf-neg">sem empresa do Sienge</small>'} · despesas corrigidas a ${(tx * 100).toLocaleString('pt-BR')}% a.a.</td></tr>`
-          + tr('Carteira de recebíveis (Sienge)', L.cart) + tr('Impostos sobre a carteira (lucro presumido)', L.imp) + tr('Vendas novas (viabilidades, líquido)', L.vn)
+        return `<tr class="mf-forte"><td class="l" colspan="${anos.length + 1}">${this.esc(dd.nome)}${emp ? ' <small>(Sienge ' + this.esc(emp) + ')</small>' : ' <small class="mf-neg">sem empresa do Sienge</small>'} · despesas corrigidas a ${(tx * 100).toLocaleString('pt-BR')}% a.a.${semCad.length ? ' · <span class="mf-neg">centros de custo da carteira com 0% ou sem % da empresa no cadastro: ' + this.esc(semCad.join(', ')) + '</span>' : ''}</td></tr>`
+          + tr('Carteira de recebíveis (Sienge, 100%)', L.cart) + tr('Repasse ao parceiro (parte dele na carteira)', L.rep) + tr('Impostos sobre a parte da empresa na carteira', L.imp) + tr('Vendas novas (viabilidades, líquido)', L.vn)
           + tr('Despesas da empresa (DFC 2027 do Integra, corrigidas)', L.desp) + tr('Integra: geração de caixa antes de dividendos', L.g, null, true)
           + tr('Modelo: 10 GCO líquido do resultado', L.mod) + tr('Diferença', L.dif, difCls)
           + tr(`Integra: saldo acumulado (parte do saldo do modelo em dez/26: ${s26 == null ? '—' : this.fv(s26)})`, L.sI) + tr('Modelo: saldo acumulado sem dividendos e aportes', L.sM);
       }).join('');
       return `<div class="mf-card"><h3>Caixa projetado pelo Integra × modelo</h3>
-        <p>Antes de dividendos e aportes, 100% de cada empresa. <b>2027</b>: DFC do Integra (orçamento e forecast vigente), linha 10. <b>2028 em diante</b>, na regra do modelo: carteira de recebíveis do Sienge; impostos sobre ela pelas regras da aba Impostos do modelo (lucro presumido trimestral, PIS 0,65%, COFINS 3%, IRPJ e CSLL com o acréscimo das LC 224/2025 e 239/2026 sobre a receita do ano acima de R$ 5 milhões); fluxo líquido das vendas novas (viabilidades do Integra, com os impostos e custos da própria viabilidade); e as despesas da empresa do DFC 2027 do Integra (grupo 05, sem comercial e marketing, que vêm das viabilidades), corrigidas pela taxa da aba Parametros do modelo. <b>Ainda não entram</b>: repasse ao parceiro da parte dele na carteira, dividendos e aportes, receitas de serviços e rendimentos do caixa. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}; em amarelo, diferença acima de 5% e de R$ 10 mil.</p>
+        <p>Antes de dividendos e aportes, 100% de cada empresa. <b>2027</b>: DFC do Integra (orçamento e forecast vigente), linha 10. <b>2028 em diante</b>, na regra do modelo: carteira de recebíveis do Sienge; impostos sobre ela pelas regras da aba Impostos do modelo (lucro presumido trimestral, PIS 0,65%, COFINS 3%, IRPJ e CSLL com o acréscimo das LC 224/2025 e 239/2026 sobre a receita do ano acima de R$ 5 milhões); fluxo líquido das vendas novas (viabilidades do Integra, com os impostos e custos da própria viabilidade); e as despesas da empresa do DFC 2027 do Integra (grupo 05, sem comercial e marketing, que vêm das viabilidades), corrigidas pela taxa da aba Parametros do modelo. O repasse ao parceiro usa o % ML de cada centro de custo (Cadastros › Centros de custo): com 0% a carteira toda é do parceiro; sem % cadastrado, toda da empresa. Os impostos incidem só na parte da empresa. <b>Ainda não entram</b>: dividendos e aportes, receitas de serviços e rendimentos do caixa. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}; em amarelo, diferença acima de 5% e de R$ 10 mil.</p>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${anos.map((a) => `<th>${a}</th>`).join('')}</tr></thead><tbody>${blocos}</tbody></table></div></div>`;
     }
   });
