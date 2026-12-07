@@ -1838,6 +1838,12 @@ const RelacionamentoApp = {
       if (!pai || pai.closest("table") || pai.closest("span[data-doc-palavra]") || pai.closest("[data-doc-sem-justify]")) return;
       const align = String(pai.style.textAlign || "").toLowerCase();
       if (align === "center" || align === "right" || align === "left") return;
+      // Pontuação colada no negrito anterior ("<strong>LTDA</strong>, inscrita"): sem o espaço da última palavra.
+      if (/^[,.;:)\]]/.test(texto) && node.previousSibling && node.previousSibling.nodeType === 1) {
+        const ant = node.previousSibling;
+        const ult = ant.matches && ant.matches("span[data-doc-palavra]") ? ant : Array.from(ant.querySelectorAll ? ant.querySelectorAll("span[data-doc-palavra]") : []).pop();
+        if (ult) ult.style.marginRight = "1px";
+      }
       const frag = document.createDocumentFragment();
       texto.split(/(\n+)/).forEach((parte) => {
         if (!parte) return;
@@ -1850,6 +1856,9 @@ const RelacionamentoApp = {
           span.setAttribute("data-doc-palavra", "1");
           span.style.display = "inline-block";
           span.style.marginRight = "4px";
+          // 07/12/2026: o text-indent do parágrafo é herdado por cada palavra (inline-block) e a deixava mais larga;
+          // o PDF esticava as letras para caber ("M O U R A"). Palavra não tem recuo.
+          span.style.textIndent = "0";
           span.textContent = w;
           frag.appendChild(span);
         });
@@ -2573,21 +2582,26 @@ const RelacionamentoApp = {
     document.getElementById("averb-carregando")?.remove();
     const sub = [dados.nome, dados.titulo ? "Título " + dados.titulo : "", dados.unidade].filter(Boolean).join(" · ");
     this._averbMontarModal(sub);
+    // Cada abertura tem a sua vez: se a pessoa fecha e abre de novo, a carga anterior (que termina depois)
+    // não mexe no pop-up novo.
+    const vez = (this._averbVez = (this._averbVez || 0) + 1);
+    const atual = () => this._averbVez === vez && !!document.getElementById("averb-modal");
     this._averbSetCarregando(true);
     let ctx = null;
     try {
       await Promise.resolve(this.preencherEBuscarDocSimples("quitacao", dados)).catch(() => null);
       ctx = RelacionamentoState.quitacao;
     } finally {
-      this._averbSetCarregando(false);
+      if (this._averbVez === vez) this._averbSetCarregando(false);
     }
-    if (!document.getElementById("averb-modal")) return;
+    if (!atual()) return;
     const erro = (m) => {
       const el = document.getElementById("averb-erro"); if (el) el.textContent = m;
       const b = document.getElementById("averb-gerar"); if (b) b.disabled = true;
     };
     if (!ctx || !ctx.sale) {
-      const msg = String(document.getElementById("qui-search-results")?.textContent || "").trim();
+      let msg = String(document.getElementById("qui-search-results")?.textContent || "").trim();
+      if (/carregando/i.test(msg)) msg = "";
       erro(msg || "Não foi possível carregar o contrato no Sienge. Feche e tente de novo.");
       return;
     }
@@ -2799,14 +2813,14 @@ const RelacionamentoApp = {
       const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
       // Mesmo padrão do termo de quitação: "Título | Unidade" no topo e o título centralizado.
       const pag1 = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 32px;">Título: ${e(titulo)} | Unidade: ${e(unidade || "____")}</div>
-        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 28px;">AVERBAÇÃO DE QUITAÇÃO EM MATRÍCULA</h2>
+        <h2 style="font-family:'Times New Roman',serif;text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 28px;">AVERBAÇÃO DE QUITAÇÃO EM MATRÍCULA</h2>
         <div class="qui-corpo" style="font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;color:#111;">
-        <p style="margin:0 0 22px;font-weight:bold;text-transform:uppercase;">Ilustríssimo Senhor ${e(oficial)}</p>
+        <p style="margin:0 0 22px;font-weight:bold;">${e(("Ilustríssimo Senhor " + oficial).toLocaleUpperCase("pt-BR"))}</p>
         ${P(`<strong>${e(empresa)}</strong>${cnpjEmp ? `, inscrita no CNPJ/MF sob nº ${e(cnpjEmp)}` : ""}, vem, respeitosamente, requerer a <strong>AVERBAÇÃO DO TERMO DE QUITAÇÃO</strong> referente ao imóvel objeto da matrícula nº <strong>${e(matricula)}</strong>, dessa serventia.`)}
         ${P(`O imóvel integrou o empreendimento denominado <strong>${e(emp)}</strong>, constituído sob a modalidade de loteamento, tendo sido objeto de instrumento particular de compromisso de compra e venda${cessao}, celebrado com ${compradores}${residente}.`)}
         ${P(`O preço ajustado no instrumento contratual encontra-se integralmente quitado, conforme demonstra o Termo de Quitação ora apresentado, firmado pela requerente.`)}
         ${P(`O imóvel está devidamente identificado na matrícula nº <strong>${e(matricula)}</strong>, com a seguinte descrição:`)}
-        <div style="margin:0 0 12px 2.5em;white-space:pre-wrap;">${e(descricao)}</div>
+        <div style="margin:0 0 12px 2.5em;">${e(String(descricao).replace(/\s+/g, " ").trim())}</div>
         ${P(`Diante disso, com fundamento no art. 167, inciso II, item 32, da Lei nº 6.015/1973, requer seja realizada a averbação do Termo de Quitação na matrícula nº <strong>${e(matricula)}</strong>, para os fins previstos no referido dispositivo legal, especialmente quanto à formalização registral da quitação e à exoneração da responsabilidade da empreendedora sobre os tributos municipais incidentes sobre o imóvel, conforme previsto na legislação aplicável.`)}
         </div>`;
       const pag2 = `<div class="qui-corpo" style="font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;color:#111;">
@@ -2819,7 +2833,7 @@ const RelacionamentoApp = {
         </ol>
         ${P(`A requerente declara, para os devidos fins, que o presente pedido se baseia na quitação integral do preço do imóvel e na documentação contratual apresentada, permanecendo o compromissário comprador responsável pela adoção das providências necessárias à lavratura e ao registro do título translativo de propriedade, bem como pelas obrigações tributárias e demais encargos que lhe sejam atribuídos no instrumento contratual.`)}
         ${P(`Diante do exposto, requer o recebimento e o processamento do presente pedido, com a consequente averbação do Termo de Quitação na matrícula nº <strong>${e(matricula)}</strong>, caso atendidos os requisitos legais e registrais aplicáveis.`)}
-        <p style="margin:18px 0 0 2.5em;">Termos em que, pede deferimento.</p>
+        <p style="margin:18px 0 0;text-indent:2.5em;">Termos em que, pede deferimento.</p>
         <div class="pdf-sign-keep" style="page-break-inside:avoid;break-inside:avoid;text-align:center;margin-top:2.6em;">
           <div>${e(local)}/SP, ${e(dataExt)}.</div>
           <div style="margin:2.6em auto 0;max-width:460px;">
@@ -3691,63 +3705,69 @@ const RelacionamentoApp = {
     this._docSetResults(kind, this._docLoadingHtml("Carregando dados do lote e do contrato..."), true);
     try {
       const customerId = sale.customerId;
-      let customer = { id: customerId, name: sale.customerName || sale.name || "" };
-      try {
-        if (window.SiengeApiService && SiengeApiService.getCustomer) {
-          const full = await SiengeApiService.getCustomer(customerId);
-          if (full) customer = full;
-        }
-      } catch (e) {
-        console.warn("[Relacionamento] cliente indisponível, seguindo com dados locais", e);
-      }
-      try {
-        if (typeof window.enrichCustomerForLegalDocs === "function") {
-          customer = await window.enrichCustomerForLegalDocs(customer);
-        }
-        // Título com mais de um cliente: todos qualificados e assinando a autorização.
-        if (typeof window.legalDocAnexarCompradores === "function") {
-          customer = await window.legalDocAnexarCompradores(customer, sale);
-        }
-      } catch (e) {}
+      const t0 = Date.now();
       const unitParts = String(sale.unitId || "").split("-");
       const unitName = unitParts.slice(2).join("-");
       const enterpriseId = sale.enterpriseId || sale.costCenterId || unitParts[1];
-      let unit = (typeof AppState !== "undefined" && AppState.units && AppState.units[sale.unitId]) || null;
-      if (!unit && window.SiengeApiService && SiengeApiService.getUnit) {
-        unit = await SiengeApiService.getUnit(sale.unitId).catch(() => null);
-      }
-      unit = unit || { id: sale.unitId, block: "N/D", lot: "N/D", area: 0 };
-      let unitDetails = await this._localizarUnidadeSienge(sale, enterpriseId, unitName);
-      let bill = null;
-      if (sale.receivableBillId) {
+      // As consultas ao Sienge que não dependem umas das outras rodam juntas (antes iam uma a uma, e o
+      // contrato era buscado duas vezes): cliente (+ qualificação), unidade, título e contrato.
+      const custP = (async () => {
+        let customer = { id: customerId, name: sale.customerName || sale.name || "" };
         try {
-          bill = await this._siengeGet("/accounts-receivable/receivable-bills/" + encodeURIComponent(sale.receivableBillId));
-        } catch (e) { bill = null; }
-      }
-      if (sale.id) {
+          if (window.SiengeApiService && SiengeApiService.getCustomer) {
+            const full = await SiengeApiService.getCustomer(customerId);
+            if (full) customer = full;
+          }
+        } catch (e) {
+          console.warn("[Relacionamento] cliente indisponível, seguindo com dados locais", e);
+        }
         try {
-          const sc = await this._siengeGet("/sales-contracts/" + encodeURIComponent(sale.id));
-          if (sc) {
-            sale = Object.assign({}, sale, {
-              contractNumber: sale.contractNumber || sc.contractNumber || sc.number,
-              number: sale.number || sc.number || sc.contractNumber,
-              salesContractCustomers: sale.salesContractCustomers || sc.salesContractCustomers,
-              customers: sale.customers || sc.salesContractCustomers || sale.customers,
-              receivableBillId: sale.receivableBillId || sc.receivableBillId,
-              saleDate: sale.saleDate || sc.contractDate,
-              contractValue: sale.contractValue || sc.totalSellingValue || sc.value,
-              interestPercentage: sale.interestPercentage != null ? sale.interestPercentage : sc.interestPercentage,
-              paymentConditions: sale.paymentConditions || sc.paymentConditions,
-              situation: sale.situation || sc.situation,
-              cancellationDate: sale.cancellationDate || sc.cancellationDate
-            });
-            const su = (sc.salesContractUnits || []).find((u) => u.main === true) || (sc.salesContractUnits || [])[0] || {};
-            if (su.id && !(unitDetails && unitDetails.id)) {
-              unitDetails = Object.assign({}, unitDetails || {}, { id: su.id, name: su.name });
-            }
+          if (typeof window.enrichCustomerForLegalDocs === "function") {
+            customer = await window.enrichCustomerForLegalDocs(customer);
+          }
+          // Título com mais de um cliente: todos qualificados e assinando a autorização.
+          if (typeof window.legalDocAnexarCompradores === "function") {
+            customer = await window.legalDocAnexarCompradores(customer, sale);
           }
         } catch (e) {}
+        return customer;
+      })();
+      const unitP = (async () => {
+        let u = (typeof AppState !== "undefined" && AppState.units && AppState.units[sale.unitId]) || null;
+        if (!u && window.SiengeApiService && SiengeApiService.getUnit) {
+          u = await SiengeApiService.getUnit(sale.unitId).catch(() => null);
+        }
+        return u;
+      })();
+      const billP = sale.receivableBillId
+        ? this._siengeGet("/accounts-receivable/receivable-bills/" + encodeURIComponent(sale.receivableBillId)).catch(() => null)
+        : Promise.resolve(null);
+      const scP = sale.id ? this._siengeGet("/sales-contracts/" + encodeURIComponent(sale.id)).catch(() => null) : Promise.resolve(null);
+      const [customer, unit0, bill, sc] = await Promise.all([custP, unitP, billP, scP]);
+      const unit = unit0 || { id: sale.unitId, block: "N/D", lot: "N/D", area: 0 };
+      let unitDetails = null;
+      if (sc) {
+        sale = Object.assign({}, sale, {
+          contractNumber: sale.contractNumber || sc.contractNumber || sc.number,
+          number: sale.number || sc.number || sc.contractNumber,
+          salesContractCustomers: sale.salesContractCustomers || sc.salesContractCustomers,
+          customers: sale.customers || sc.salesContractCustomers || sale.customers,
+          receivableBillId: sale.receivableBillId || sc.receivableBillId,
+          saleDate: sale.saleDate || sc.contractDate,
+          contractValue: sale.contractValue || sc.totalSellingValue || sc.value,
+          interestPercentage: sale.interestPercentage != null ? sale.interestPercentage : sc.interestPercentage,
+          paymentConditions: sale.paymentConditions || sc.paymentConditions,
+          situation: sale.situation || sc.situation,
+          cancellationDate: sale.cancellationDate || sc.cancellationDate
+        });
+        const su = (sc.salesContractUnits || []).find((u) => u.main === true) || (sc.salesContractUnits || [])[0] || {};
+        if (su.id) unitDetails = { id: su.id, name: String(sale.unitName || su.name || "").trim() || unitName };
       }
+      if (!unitDetails) {
+        // Sem a unidade no contrato: procura por nome no empreendimento (sem buscar o contrato de novo).
+        unitDetails = await this._localizarUnidadeSienge(Object.assign({}, sale, { id: sc ? null : sale.id }), enterpriseId, unitName);
+      }
+      console.info("[Relacionamento] contrato carregado em " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
       const block = unit.block && unit.block !== "N/D" ? unit.block : (unitName.split("-")[0] || "");
       const lot = unit.lot && unit.lot !== "N/D" ? unit.lot : (unitName.split("-").slice(1).join("-") || unitName);
       const cidadeLote = window.resolveCidadeLoteamento ? window.resolveCidadeLoteamento(unit, sale) : "";
