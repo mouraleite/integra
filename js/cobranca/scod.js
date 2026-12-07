@@ -79,7 +79,7 @@ const ScodApp = {
       const res = await fetch(this.BASE + path, { headers: { Accept: "application/json" } });
       const data = await res.json().catch(() => ({}));
       if (res.ok) return data;
-      if (res.status >= 500 && erros5xx < 2) {
+      if (res.status >= 500 && erros5xx < (this._maxRetry5xx == null ? 2 : this._maxRetry5xx)) {
         erros5xx++;
         this.state.status = `A SCOD respondeu com erro (${res.status}). Tentando de novo em ${3 * erros5xx}s…`;
         if (this.state.loading) this.render();
@@ -108,7 +108,7 @@ const ScodApp = {
     const [de, ate] = faixa || [0, 100];
     const marcar = (feitas, total) => { this.state.prog = Math.round(de + (ate - de) * Math.min(1, feitas / Math.max(1, total))); };
     let ultimoErro = null;
-    for (const tam of this.PAGE_SIZES) {
+    for (const tam of (this._tamanhos || this.PAGE_SIZES)) {
       const load = (page) => this.getJson(`${path}${sep}pagina=${page}&qntporpagina=${tam}`);
       this.state.status = `Buscando ${rotulo} na SCOD…`;
       marcar(0, 1);
@@ -179,13 +179,17 @@ const ScodApp = {
       // segue só com os imóveis e monta os proprietários a partir deles (sem o CPF/CNPJ).
       let donos = [];
       this.state.avisoDonos = "";
+      // Uma tentativa só (página de 50): quando a SCOD está com essa lista fora, não vale esperar ~30s.
+      this._maxRetry5xx = 0; this._tamanhos = [50];
       try {
         donos = await this.fetchAll("/imovel/listar/proprietarios", "proprietarios", ["qtdTotalPaginas", "qnt_total_paginas"], "proprietários", [2, 40]);
       } catch (e) {
+        this._maxRetry5xx = null; this._tamanhos = null;
         if (!(e.status >= 500)) throw e;
         console.warn("[Scod] proprietários", e);
         this.state.avisoDonos = "A SCOD está com erro na lista de proprietários (" + (e.status || 500) + "). Os imóveis foram carregados; os proprietários foram montados a partir deles, sem CPF/CNPJ.";
       }
+      this._maxRetry5xx = null; this._tamanhos = null;
       const lista = await this.fetchAll("/imovel/listar/imoveis", "imoveis", ["qnt_total_paginas", "qtdTotalPaginas"], "imóveis", [40, 98]);
       const docDono = new Map(donos.map((p) => [String(p.id), p.documento || ""]));
       if (!donos.length) {
