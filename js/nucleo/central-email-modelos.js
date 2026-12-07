@@ -495,7 +495,9 @@
     { id: "principal", nome: "Cor principal", padrao: VERDE, dica: "Títulos, valores e textos em destaque" },
     { id: "escura", nome: "Cor escura", padrao: VERDE_ESC, dica: "Fundos escuros, faixa do imóvel e botão de telefone" },
     { id: "destaque", nome: "Cor de destaque", padrao: LARANJA, dica: "Botão, faixas e moldura do valor" },
-    { id: "rodape", nome: "Cor do rodapé", padrao: RODAPE, dica: "Faixa de baixo com o site" }
+    { id: "rodape", nome: "Cor do rodapé", padrao: RODAPE, dica: "Faixa de baixo com o site" },
+    // 07/12/2026: o quadro de parcelas vencidas entra no texto do operador; só o cabeçalho dele troca de cor.
+    { id: "tabela", nome: "Cor da tabela de parcelas", padrao: VERDE, dica: "Cabeçalho do quadro de parcelas vencidas", soCorpo: true }
   ];
   // Só cores da PALETA e papéis conhecidos; o resto é ignorado (fica a cor padrão do modelo).
   function coresValidas(c) {
@@ -511,12 +513,20 @@
     const c = coresValidas(cores);
     let s = String(html || "");
     PAPEIS.forEach((p) => {
-      if (c[p.id]) s = s.replace(new RegExp(p.padrao.replace("#", "#"), "gi"), c[p.id]);
+      if (c[p.id] && !p.soCorpo) s = s.replace(new RegExp(p.padrao.replace("#", "#"), "gi"), c[p.id]);
     });
     return s;
   }
 
+  // Cabeçalho do quadro de parcelas (mesmo estilo no navegador e no servidor: background:#105436;color:#ffffff;).
+  function corDaTabela(corpo, cores) {
+    const c = coresValidas(cores).tabela;
+    const s = String(corpo || "");
+    return c ? s.replace(/background:#105436;color:#ffffff;/gi, "background:" + c + ";color:#ffffff;") : s;
+  }
+
   function envolver(id, corpoHtml, v, trocas, cores) {
+    corpoHtml = corDaTabela(corpoHtml, cores);
     const m = achar(String(id || ""));
     if (!m) return String(corpoHtml || "");
     const dados = v || {};

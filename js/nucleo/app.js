@@ -39318,6 +39318,11 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         const hojeIso = hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0") + "-" + String(hoje.getDate()).padStart(2, "0");
         return d.toISOString().slice(0, 10) >= hojeIso;
     };
+    // Parcela de condição Webro não tem multa nem juros (Condições de Pagamento › Parcela Webro).
+    const nexEhWebro = (inst) => {
+        try { return !!(inst && typeof window.installmentIsParcelaWebro === "function" && window.installmentIsParcelaWebro(inst)); }
+        catch (e) { return false; }
+    };
     const rowFromInstallment = (inst) => {
         const isPaid = inst.installmentSituation === 2 || inst.isValidReceipt === true
             || inst.status === 'PAID' || inst.status === 'Quitado';
@@ -39333,7 +39338,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             || nexPositive(inst.correctedValueWithoutAdditions);
         if (inst.currentBalance !== undefined && nexNum(inst.currentBalance) <= 0.01 && original > 0.01) return null;
         if (original <= 0.01 && !daysFromApi) return null;
-        return { due, days, daysFromApi, original };
+        return { due, days, daysFromApi, original, webro: nexEhWebro(inst) };
     };
 
     const parcelRows = [];
@@ -39348,9 +39353,10 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             if (!iso) return;
             const prev = byDue.get(iso);
             if (!prev) {
-                byDue.set(iso, { due: row.due, days: row.days, daysFromApi: !!row.daysFromApi, original: nexNum(row.original) });
+                byDue.set(iso, { due: row.due, days: row.days, daysFromApi: !!row.daysFromApi, original: nexNum(row.original), webro: !!row.webro });
                 return;
             }
+            if (row.webro) prev.webro = true;
             prev.original = Math.max(nexNum(prev.original), nexNum(row.original));
             if (row.daysFromApi && (!prev.daysFromApi || nexNum(row.days) < nexNum(prev.days))) {
                 prev.days = row.days;
@@ -39362,7 +39368,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         return [...byDue.values()].filter(r => nexNum(r.original) > 0.01).map(r => {
             // Parcela vencida em sábado, domingo ou feriado pode ser paga no dia útil seguinte sem multa e juros
             // (como no relatório do Sienge): enquanto esse dia não passou, a correção é zero.
-            const correcao = nexNoPrazoDiaUtil(r.due) ? 0 : nexCalcMora(r.original, r.days);
+            const correcao = r.webro || nexNoPrazoDiaUtil(r.due) ? 0 : nexCalcMora(r.original, r.days);
             return { due: r.due, days: r.days, original: r.original, correcao, atualizado: nexRound2(nexNum(r.original) + correcao) };
         });
     };
@@ -39388,7 +39394,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             const days = calcDaysDelay(due, b.daysDelay);
             const original = nexPositive(b.originalValue) || nexPositive(b.value);
             if (days <= 0) return;
-            pushParcel({ due, days: days || nexNum(b.daysDelay), daysFromApi: nexHas(b.daysDelay) && nexNum(b.daysDelay) > 0, original });
+            pushParcel({ due, days: days || nexNum(b.daysDelay), daysFromApi: nexHas(b.daysDelay) && nexNum(b.daysDelay) > 0, original, webro: nexEhWebro(b) });
         }
     });
 
@@ -39426,7 +39432,9 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
                     fine: inst.fine,
                     fineAmount: inst.fineAmount
                 };
-                pushParcel(rowFromInstallment(mapped));
+                const row = rowFromInstallment(mapped);
+                if (row && !row.webro) row.webro = nexEhWebro(inst);
+                pushParcel(row);
             });
         } catch (e) {
             console.warn('[NEX] Falha ao montar tabela de parcelas', e);
