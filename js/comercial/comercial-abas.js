@@ -151,6 +151,7 @@
         <td>${this.fmtInt(x.n)}</td><td>${this.fMi(x.vgv)}</td><td>${this.fRs(x.n ? x.vgv / x.n : 0)}</td>
         <td>${x.area ? this.fRs(x.vgvArea / x.area, 2) : '—'}</td><td>${x.n ? this.fDec(x.parc / x.n, 1) + 'x' : '—'}</td><td>${this.fPc(x.n ? (x.curto / x.n) * 100 : null)}</td></tr>`).join('');
       return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
+        <p class="com-oxr-link">Orçado × realizado de vendas e distratos (mesma data do contrato): <button type="button" class="com-link" onclick="ComercialApp.irOrcadoVendas()">Órion › Orçado × Realizado › Vendas →</button></p>
         <div class="com-dash-charts">
           <div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>VGV realizado × VGV distratado</h3><span class="com-dash-card-sub">R$ milhões por mês</span></div>
             <div class="com-dash-chartbox"><canvas id="com-vnd-vgv"></canvas></div></div>
@@ -385,6 +386,7 @@
           <div class="com-vel-card"><h3>Classificação e iniciativa</h3><p>Classificação do motivo</p><div class="com-vel-planos">${this.barrasHtml(cls, tot)}</div><p style="margin-top:14px">Iniciativa do cancelamento</p><div class="com-vel-planos">${this.barrasHtml(ini, tot)}</div></div>
           <div class="com-vel-card"><h3>Tempo de contrato e % pago</h3><p>Do contrato ao cancelamento</p><div class="com-vel-planos">${this.barrasHtml(tempo, tot)}</div><p style="margin-top:14px">% pago do contrato (aprox.: pago ÷ total com juros)</p><div class="com-vel-planos">${this.barrasHtml(pago, tot)}</div></div>
         </div>
+        ${this.htmlPotenciais()}
         <div class="com-vel-card" style="margin-top:12px"><h3>Distratos por produto</h3><p>${this.esc(j.rotP)} · ${j.year}. Taxa = distratos ÷ vendas do produto no período.</p>
           <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Distratos</th><th>Vendas</th><th>Taxa</th><th>VGV distratado</th><th>Restituição</th><th>% iniciativa do cliente</th></tr></thead>
           <tbody>${linhasP || '<tr><td colspan="7">Nenhum distrato no período.</td></tr>'}</tbody></table></div></div>
@@ -399,6 +401,79 @@
       this.graficoBarras('com-dis-ini', serie, serie.map((s) => MES[s.month - 1]),
         INI.filter((k) => serie.some((s) => s[k])).map((k) => ({ label: k, data: serie.map((s) => s[k]), backgroundColor: COR[k], stack: 'i' })),
         (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), true);
+    },
+
+    /* cancelamentos potenciais: mesma regra do "Relatório de início de contratos" (Cobrança › Clientes 0% pago) */
+    async calcularPotenciais() {
+      if (this.state.potStatus === 'lendo') return;
+      this.state.potStatus = 'lendo'; this.state.potErro = '';
+      if (this.state.aba === 'distratos') this.renderExtra();
+      try {
+        if (typeof window.gerarMapaZeropaidPDF === 'function') await window.gerarMapaZeropaidPDF({ soPreparar: true });
+        const W = window;
+        const tagEntrada = (c) => {
+          const b = typeof W.getWebroBaixaStatus === 'function' ? W.getWebroBaixaStatus(c) : null;
+          if (b) return b === 'PENDENTE' ? 'pendente' : 'aguardando';
+          if (typeof W.clientHasPagamentoEntradaWebro === 'function' && W.clientHasPagamentoEntradaWebro(c)) return 'pagamento';
+          return '';
+        };
+        const chave = (c) => `${c.customerId}-${String(c.saleId || '').replace(/^B-/i, '').split('-')[0]}`;
+        const unicos = (l) => { const v = new Set(); return l.filter((c) => c && !v.has(chave(c)) && v.add(chave(c))); };
+        const isSubj = (c) => (typeof W.clientIsSubjudice === 'function' ? W.clientIsSubjudice(c) : c.subjudice === 'S' || c.subjudice === true);
+        const zeroBase = Array.isArray(W.zeroPaidList) ? W.zeroPaidList : [];
+        const zero = unicos(zeroBase.filter((c) => c && !tagEntrada(c)));
+        const webro = unicos(zeroBase.concat(W.rawClientList || []).filter((c) => c && !isSubj(c) && tagEntrada(c) === 'pagamento'));
+        const hoje = W.nexTodayIso ? W.nexTodayIso() : new Date().toISOString().slice(0, 10);
+        const addD = (iso, n) => (W.nexAddDays ? W.nexAddDays(iso, n) : iso);
+        const diasAte = (iso) => (W.nexDaysBetween ? W.nexDaysBetween(hoje, iso) : null);
+        const sinalDias = (c) => Math.max(Number(c.maxDaysDelay) || 0, Number(c.sinalDaysDelay) || 0, typeof W.clientSinalOverdueDays === 'function' ? Number(W.clientSinalOverdueDays(c)) || 0 : 0);
+        const cfgSusp = (c) => (typeof W.clausulaSuspensivaConfig === 'function' ? W.clausulaSuspensivaConfig(c.costCenterId, c.unitName) || {} : {});
+        const diasSusp = (cfg) => (typeof W.clausulaSuspensivaDias === 'function' ? W.clausulaSuspensivaDias(cfg) : Number(cfg.clausula_suspensiva_dias) || 30);
+        const risco = (c, tipo) => {
+          const r = { c, tipo, motivo: tipo === 'z' ? 'Sinal não pago (0% pago)' : 'Entrada Webro em atraso', cancela: '', susp: false, subj: false, nex: '' };
+          if (isSubj(c)) { r.subj = true; return r; }
+          const cfg = cfgSusp(c);
+          if (cfg.clausula_suspensiva_ativa && tipo === 'z') { r.susp = true; const falta = diasSusp(cfg) - sinalDias(c); r.cancela = falta <= 0 ? hoje : addD(hoje, falta); return r; }
+          const carta = typeof W.nexLetterForClient === 'function' ? W.nexLetterForClient(c) : null;
+          if (carta) {
+            const envio = W.nexParseIso ? W.nexParseIso(carta.date || carta.createdAt) : '';
+            const entrega = W.nexIsEntregue && W.nexIsEntregue(carta.status) && W.nexParseIso ? W.nexParseIso(carta.deliveredAt) : '';
+            if (entrega) { r.nex = 'carta de cobrança entregue'; r.cancela = addD(entrega, 30); } else { r.nex = 'carta de cobrança enviada'; r.cancela = addD(envio || hoje, 45); }
+            return r;
+          }
+          r.cancela = addD(hoje, Math.max(0, 31 - (Number(c.maxDaysDelay) || 0)) + 45);
+          return r;
+        };
+        const lista = zero.map((c) => risco(c, 'z')).concat(webro.map((c) => risco(c, 'w')));
+        lista.forEach((t) => { t.dias = t.cancela ? diasAte(t.cancela) : null; });
+        this.state.potenciais = lista; this.state.potEm = new Date();
+        this.state.potStatus = 'ok';
+      } catch (e) {
+        this.state.potStatus = 'erro'; this.state.potErro = e && e.message ? e.message : String(e);
+      }
+      if (this.state.aba === 'distratos') this.renderExtra();
+    },
+    htmlPotenciais() {
+      const st = this.state;
+      const cab = `<div class="com-dash-card-head"><h3>Cancelamentos potenciais</h3><span class="com-dash-card-sub">mesma regra do relatório de início de contratos (Cobrança)</span></div>`;
+      const nota = '<p>Sinal não pago (0% pago) ou entrada Webro em atraso. Previsão: carta de cobrança entregue → 30 dias; enviada → 45 dias; sem carta → a carta sai aos 31 dias de atraso, mais 45; cláusula suspensiva → suspensão nos dias do cadastro. Sub judice não cancela.</p>';
+      if (st.potStatus === 'lendo') return `<div class="com-vel-card" style="margin-top:12px">${cab}${nota}<p><b>Lendo os clientes 0% pago e a fila de cobrança… pode levar alguns minutos.</b></p></div>`;
+      if (!st.potenciais) return `<div class="com-vel-card" style="margin-top:12px">${cab}${nota}${st.potErro ? `<p style="color:#b91c1c">Não foi possível calcular: ${this.esc(st.potErro)}</p>` : ''}<div><button type="button" class="btn btn-primary" style="height:40px" onclick="ComercialApp.calcularPotenciais()">Calcular cancelamentos potenciais</button></div></div>`;
+      const ccNome = (id) => { const n = typeof window.getCostCenterName === 'function' ? window.getCostCenterName(id) : ''; return String(n || id || 'N/D').replace(/^(?:C\.C\.\s*)?(?:\d+\s*-\s*)+/i, '').trim().toUpperCase(); };
+      const L = st.potenciais.filter((t) => !st.fCidade || this.cityFromName(ccNome(t.c.costCenterId)) === st.fCidade);
+      const ativos = L.filter((t) => !t.subj);
+      const meses = {};
+      ativos.forEach((t) => { const k = t.dias != null && t.dias <= 0 ? 'Já' : String(t.cancela).slice(0, 7); meses[k] = (meses[k] || 0) + 1; });
+      const ks = Object.keys(meses).sort((a, b) => (a === 'Já' ? -1 : b === 'Já' ? 1 : a.localeCompare(b)));
+      const rotM = (k) => (k === 'Já' ? 'Prazo vencido' : MES[Number(k.slice(5, 7)) - 1] + '/' + k.slice(0, 4));
+      const prod = {};
+      ativos.forEach((t) => { const id = String(t.c.costCenterId || 'N/D'); const p = prod[id] || (prod[id] = { id, nome: ccNome(id), n: 0, z: 0, w: 0, ja: 0, d30: 0 }); p.n += 1; if (t.tipo === 'z') p.z += 1; else p.w += 1; if (t.dias != null && t.dias <= 0) p.ja += 1; else if (t.dias != null && t.dias <= 30) p.d30 += 1; });
+      const lp = Object.values(prod).sort((a, b) => b.n - a.n).map((p) => `<tr><td class="com-vnd-prod">${this.prodLabelHtml(p.id, p.nome)}</td><td><b>${this.fmtInt(p.n)}</b></td><td>${this.fmtInt(p.z)}</td><td>${this.fmtInt(p.w)}</td><td>${this.fmtInt(p.ja)}</td><td>${this.fmtInt(p.d30)}</td></tr>`).join('');
+      const em = st.potEm ? st.potEm.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      return `<div class="com-vel-card" style="margin-top:12px">${cab}${nota}
+        <p><b>${this.fmtInt(ativos.length)}</b> contratos com risco de cancelamento (${this.fmtInt(ativos.filter((t) => t.tipo === 'z').length)} sinal não pago · ${this.fmtInt(ativos.filter((t) => t.tipo === 'w').length)} entrada Webro)${L.length - ativos.length ? ` · ${this.fmtInt(L.length - ativos.length)} sub judice fora da conta` : ''}. Calculado em ${em}. <button type="button" class="com-link" onclick="ComercialApp.state.potenciais=null;ComercialApp.calcularPotenciais()">Recalcular</button></p>
+        <div class="com-pot-grid"><div><p>Mês previsto do cancelamento</p><div class="com-vel-planos">${this.barrasHtml(ks.map((k) => [rotM(k), meses[k], k === 'Já' ? COR_D : COR_L]), ativos.length)}</div></div>
+        <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Contratos</th><th>Sinal não pago</th><th>Entrada Webro</th><th>Prazo vencido</th><th>Em até 30 dias</th></tr></thead><tbody>${lp || '<tr><td colspan="6">Nenhum contrato em risco.</td></tr>'}</tbody></table></div></div></div>`;
     },
 
     /* cadastro de motivos (editável; grava em orion_config/comercial_motivos_distrato) */
@@ -585,6 +660,11 @@
       }
     },
 
+    irOrcadoVendas() {
+      if (typeof window.switchTab === 'function') window.switchTab('orion-oxr', 'Orçado × Realizado (Órion)');
+      let n = 0;
+      const t = setInterval(() => { n += 1; const O = window.OrionOxRApp; if (O && typeof O.setAba === 'function') { clearInterval(t); try { O.setAba('vendas'); } catch (e) { /* fica na aba aberta */ } } else if (n > 60) clearInterval(t); }, 500);
+    },
     /* ---------- render das abas extras ---------- */
     renderExtra() {
       const box = document.getElementById('comercial-aba-extra');
