@@ -393,7 +393,8 @@
     },
     htmlCarteira(v, d) {
       const st = this.cart;
-      if (!st || (!st.lendo && !st.tx)) { this.carregarCarteira(v); return '<div class="mf-card"><p><b>Lendo a carteira no Sienge…</b></p></div>'; }
+      const faltam = (v.entidades || []).some((e) => { const dd = this.dados[e.chave], c = dd && this.empresaSienge(v, dd); return c && !(st && st.emp[c]); });
+      if (!st || (!st.lendo && (!st.tx || faltam))) { setTimeout(() => this.carregarCarteira(v), 0); return '<div class="mf-card"><p><b>Lendo a carteira no Sienge…</b></p></div>'; }
       if (st.lendo) return `<div class="mf-card"><p><b>${this.esc(st.passo || 'Lendo a carteira no Sienge…')}</b> A primeira leitura de cada empresa leva de alguns segundos a poucos minutos (a Moura Leite tem a maior carteira); depois fica guardada neste navegador por 24 horas.</p></div>`;
       const anosP = [2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035];
       const intAno = (E, a) => { const o = E && E.p && E.p.anos[a]; return o ? o.face + o.cor : 0; };
@@ -412,7 +413,7 @@
         const linhas = (v.entidades || []).map((e) => {
           const dd = this.dados[e.chave]; if (!dd) return '';
           const emp = this.empresaSienge(v, dd), E = emp ? st.emp[emp] : null;
-          if (!E || E.erro) return `<tr><td class="l"><b>${this.esc(dd.nome)}</b></td><td>${emp || '—'}</td><td class="l" colspan="11">${E && E.erro ? '<span class="mf-erro">' + this.esc(E.erro) + '</span>' : 'sem empresa do Sienge'}</td></tr>`;
+          if (!E || E.erro) return `<tr><td class="l"><b>${this.esc(dd.nome)}</b></td><td>${emp || '—'}</td><td class="l" colspan="11">${E && E.erro ? '<span class="mf-erro">' + this.esc(E.erro) + '</span>' : emp ? 'lendo…' : 'sem empresa do Sienge no T_Cadastro'}</td></tr>`;
           const cel = (a) => { const n = intAno(E, a), m = modAno(dd, a); return `<td>${this.fv(n)}</td><td>${m == null ? '—' : this.fv(m)}</td>${dif(n, m)}`; };
           const resto = intFaixa(E, '2036', '2099');
           return `<tr onclick="OrionModelagemApp.setEnt('${this.esc(e.chave)}')" style="cursor:pointer"><td class="l"><b>${this.esc(dd.nome)}</b></td><td>${emp}</td><td>${E.c.contratos.toLocaleString('pt-BR')}</td>${cel(2027)}${cel(2028)}${cel(2030)}<td>${this.fv(resto)}</td></tr>`;
@@ -423,7 +424,7 @@
       }
       const emp = this.empresaSienge(v, d), E = emp ? st.emp[emp] : null;
       if (!emp) return '<div class="mf-card"><p>Esta entidade não tem código de empresa do Sienge no T_Cadastro.</p></div>';
-      if (!E) { this.carregarCarteira(v); return '<div class="mf-card"><p><b>Lendo a carteira no Sienge…</b></p></div>'; }
+      if (!E) { setTimeout(() => this.carregarCarteira(v), 0); return '<div class="mf-card"><p><b>Lendo a carteira no Sienge…</b></p></div>'; }
       if (E.erro) return `<div class="mf-card mf-erro">Não foi possível ler a carteira da empresa ${this.esc(emp)}: ${this.esc(E.erro)}</div>`;
       const anos = Object.keys(E.p.anos).sort();
       const rows = anos.map((a) => { const o = E.p.anos[a], n = o.face + o.cor, m = modAno(d, a); return `<tr><td class="l">${a}${a === String(new Date().getFullYear()) ? ' <small>(de hoje a dez)</small>' : ''}</td><td>${this.fv(o.face)}</td><td>${this.fv(o.cor)}</td><td><b>${this.fv(n)}</b></td><td>${m == null ? '—' : this.fv(m)}</td>${dif(n, m)}</tr>`; }).join('');
