@@ -61,12 +61,16 @@ const OrionObrasApp = {
       vivos.forEach((d) => { const raiz = d.versao_de || d._id; if (!familias.has(raiz)) familias.set(raiz, []); familias.get(raiz).push(d); });
       const escolhidas = [], nomeFamilia = new Map();
       familias.forEach((docs) => {
-        const ap = docs.filter((d) => d.status === "Aprovado").sort((x, y) => String(y.atualizado_em || y.criado_em || "").localeCompare(String(x.atualizado_em || x.criado_em || "")));
+        // última versão aprovada pela data de criação (07/12/2026: antes era a última alterada, e até um vínculo mudava essa data)
+        const criada = (d) => String(d.created_at || d.criado_em || d.importado_em || d.atualizado_em || "");
+        const ap = docs.filter((d) => d.status === "Aprovado").sort((x, y) => criada(y).localeCompare(criada(x)));
         const raizDoc = docs.find((d) => !d.versao_de);
         if (ap.length) { nomeFamilia.set(ap[0]._id, raizDoc ? raizDoc.project_name : ap[0].project_name); escolhidas.push(ap[0]); }
         else { const o = docs.find((d) => !d.versao_de); if (o && ["Em Andamento", "Em Aprovação"].indexOf(o.status) < 0) escolhidas.push(o); }
       });
-      this.viabs = escolhidas.filter((d) => !(d.obra_cc && ccsAcomp.has(String(d.obra_cc)))).map((d) => {
+      // projeto ligado a uma obra acompanhada (qualquer versão dele): aparece na obra, não como viabilidade solta
+      const ligados = new Set(vivos.filter((d) => d.obra_cc && ccsAcomp.has(String(d.obra_cc))).map((d) => d.versao_de || d._id));
+      this.viabs = escolhidas.filter((d) => !ligados.has(d.versao_de || d._id)).map((d) => {
         let ind = {}, ficha = null;
         try {
           const r = VA.resultados(d), f0 = r.fases && r.fases[0];

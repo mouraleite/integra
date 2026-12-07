@@ -18,11 +18,18 @@
 
     vvPodeVincular() { return (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin()) || (typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_orion_geral_viabilidades_editar")); },
     vvLista() { const VA = window.OrionViabilidadesApp; return ((VA && VA.lista) || []).filter((d) => !d.excluido); },
-    /** Viabilidade aprovada ligada a algum centro da obra (a versão aprovada da família; sem aprovada, nenhuma). */
+    /** Data em que a versão foi criada (para achar a última versão de um projeto; atualizado_em muda até num vínculo). */
+    vvCriadaEm(d) { return String(d.created_at || d.criado_em || d.importado_em || d.atualizado_em || ""); },
+    /**
+     * Viabilidade da obra (07/12/2026): o vínculo vale para o projeto inteiro (a versão ligada ao centro e todas as outras
+     * versões dela). Mostra a última versão aprovada desse projeto; sem nenhuma aprovada, nenhuma.
+     */
     vvDaObra(item) {
       const ccs = new Set((item.membros || []).map((m) => String(m.cc)));
-      const l = this.vvLista().filter((d) => d.status === "Aprovado" && d.obra_cc && ccs.has(String(d.obra_cc)));
-      return l.sort((a, b) => (a.versao_de ? 1 : 0) - (b.versao_de ? 1 : 0))[0] || null;
+      const vivos = this.vvLista();
+      const raizes = new Set(vivos.filter((d) => d.obra_cc && ccs.has(String(d.obra_cc))).map((d) => d.versao_de || d._id));
+      const ap = vivos.filter((d) => d.status === "Aprovado" && raizes.has(d.versao_de || d._id));
+      return ap.sort((a, b) => this.vvCriadaEm(b).localeCompare(this.vvCriadaEm(a)))[0] || null;
     },
     vvFases(doc) { if (Array.isArray(doc.fases)) return doc.fases; try { return JSON.parse(doc.fases_json || "[]"); } catch (e) { return []; } },
     vvInicio(doc) {
@@ -234,24 +241,29 @@
         ${linha(acV, "#f37021", true)}${linha(acA, "#105436", false)}</svg>
         <div style="display:flex;gap:16px;font-size:0.72rem;color:#475569;margin-top:2px"><span><span style="display:inline-block;width:18px;border-top:2.5px dashed #f37021;vertical-align:middle;margin-right:6px"></span>Viabilidade (acumulado)</span><span><span style="display:inline-block;width:18px;border-top:2.5px solid #105436;vertical-align:middle;margin-right:6px"></span>Acompanhamento (acumulado)</span></div>`;
     },
-    /** Tira o vínculo: apaga o centro de custo da obra na viabilidade (obra_cc e obra_cc_nome ficam vazios, como "Nenhuma" na tela Viabilidades). */
+    /** Tira o vínculo: apaga o centro de custo da obra em todas as versões do projeto que estão ligadas (obra_cc e obra_cc_nome ficam vazios). */
     async vvDesvincular(id) {
       const doc = this.vvLista().find((d) => d._id === id);
       if (!doc || !this.vvPodeVincular()) return;
-      if (!window.confirm(`Tirar o vínculo da viabilidade ${doc.project_name} com o centro ${doc.obra_cc}? A comparação deixa de aparecer nesta obra até vincular de novo.`)) return;
+      const raiz = doc.versao_de || doc._id;
+      const ligadas = this.vvLista().filter((d) => (d.versao_de || d._id) === raiz && d.obra_cc);
+      if (!ligadas.length) return;
+      const cc = ligadas[0].obra_cc;
+      if (!window.confirm(`Tirar o vínculo do projeto ${doc.project_name} com o centro ${cc}? A comparação deixa de aparecer nesta obra até vincular de novo.`)) return;
       const fx = window.OrionBanco;
       this.vvGravando = true; this.render();
       try {
-        const ref = fx.doc(window.OrionBanco.db, "orion_viabilidades", doc._id);
-        await fx.runTransaction(window.OrionBanco.db, async (tx) => {
-          const s2 = await tx.get(ref);
-          if (!s2.exists()) throw new Error("Viabilidade não encontrada.");
-          const atual = s2.data();
-          tx.set(ref, Object.assign({}, atual, { obra_cc: "", obra_cc_nome: "", versao: (Number(atual.versao) || 0) + 1, atualizado_por: window.OrionStore ? window.OrionStore.usuario() : "", atualizado_em: new Date().toISOString() }));
-        });
-        const cc = doc.obra_cc;
-        doc.obra_cc = ""; doc.obra_cc_nome = "";
-        this.vvEscolha = ""; this.vvMsg = `Vínculo da viabilidade ${doc.project_name} com o centro ${cc} retirado.`;
+        for (const d of ligadas) {
+          const ref = fx.doc(window.OrionBanco.db, "orion_viabilidades", d._id);
+          await fx.runTransaction(window.OrionBanco.db, async (tx) => {
+            const s2 = await tx.get(ref);
+            if (!s2.exists()) throw new Error("Viabilidade não encontrada.");
+            const atual = s2.data();
+            tx.set(ref, Object.assign({}, atual, { obra_cc: "", obra_cc_nome: "", versao: (Number(atual.versao) || 0) + 1, atualizado_por: window.OrionStore ? window.OrionStore.usuario() : "", atualizado_em: new Date().toISOString() }));
+          });
+          d.obra_cc = ""; d.obra_cc_nome = "";
+        }
+        this.vvEscolha = ""; this.vvMsg = `Vínculo do projeto ${doc.project_name} com o centro ${cc} retirado.`;
       } catch (e) { this.vvMsg = "Não consegui gravar: " + (e.message || e); }
       this.vvGravando = false; this.render();
     },
