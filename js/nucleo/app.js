@@ -54498,6 +54498,9 @@ window.openGestaoDocumentoMenu = function(ctx) {
           <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('quitacao')">
             <i data-lucide="badge-check"></i> Termo de quitação
           </button>
+          <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('averbacao')">
+            <i data-lucide="stamp"></i> Averbação de quitação em matrícula
+          </button>
         </div>
         <footer>
           <button type="button" class="btn btn-cancel" onclick="closeGestaoDocumentoMenu()">Cancelar</button>
@@ -54507,7 +54510,7 @@ window.openGestaoDocumentoMenu = function(ctx) {
   }
   overlay._ctx = ctx || {};
   const list = overlay.querySelector(".moura-gestao-docs-list");
-  if (list && !list.querySelector("[onclick*=\"escolherGestaoDocumento('permuta')\"]")) {
+  if (list && !list.querySelector("[onclick*=\"escolherGestaoDocumento('averbacao')\"]")) {
     list.innerHTML = `
           <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('aditamento')">
             <i data-lucide="file-plus"></i> Aditamento
@@ -54529,6 +54532,9 @@ window.openGestaoDocumentoMenu = function(ctx) {
           </button>
           <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('quitacao')">
             <i data-lucide="badge-check"></i> Termo de quitação
+          </button>
+          <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('averbacao')">
+            <i data-lucide="stamp"></i> Averbação de quitação em matrícula
           </button>`;
   }
   if (list) {
@@ -54558,6 +54564,9 @@ window._gestaoDocBloqueio = function(tipo, status) {
   if (!s) return "";
   if (tipo === "aditamento" && (quitado || distratado)) {
     return "O aditamento só pode ser feito em contrato ativo (status atual: " + status + ").";
+  }
+  if (tipo === "averbacao" && !quitado) {
+    return "A averbação de quitação só pode ser gerada para título quitado (status atual: " + status + ").";
   }
   if (tipo === "quitacao" && !quitado) {
     return "O termo de quitação só pode ser gerado para título quitado (status atual: " + status + ").";
@@ -54676,6 +54685,19 @@ window.escolherGestaoDocumento = function(tipo) {
 
   if ((tipo === "terceiros" || tipo === "vencimento") && window.RelacionamentoApp && typeof RelacionamentoApp.abrirDocModal === "function") {
     RelacionamentoApp.abrirDocModal(tipo, {
+      titulo: titulo && String(titulo) !== "—" ? (String(titulo).replace(/\D/g, "") || String(titulo)) : "",
+      contrato: contractNumber ? String(contractNumber).trim() : "",
+      nome: customerName ? String(customerName).trim() : "",
+      customerId: customerId,
+      contractId: contractId,
+      unidade: ctx.unidade || "",
+      empreendimento: ctx.empreendimento || "",
+      status: ctx.status || ""
+    });
+    return;
+  }
+  if (tipo === "averbacao" && window.RelacionamentoApp && typeof RelacionamentoApp.abrirAverbacaoDireto === "function") {
+    RelacionamentoApp.abrirAverbacaoDireto({
       titulo: titulo && String(titulo) !== "—" ? (String(titulo).replace(/\D/g, "") || String(titulo)) : "",
       contrato: contractNumber ? String(contractNumber).trim() : "",
       nome: customerName ? String(customerName).trim() : "",

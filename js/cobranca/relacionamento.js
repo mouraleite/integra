@@ -2564,6 +2564,30 @@ const RelacionamentoApp = {
     try { return JSON.parse(localStorage.getItem(this.AVERB_CFG) || "{}") || {}; } catch (e) { return {}; }
   },
 
+  /** Menu "O que deseja gerenciar?": carrega o contrato como no termo de quitação e abre a averbação. */
+  async abrirAverbacaoDireto(dados) {
+    dados = dados || {};
+    this.limparDocSimples("quitacao");
+    RelacionamentoState.quitacaoStatusGestao = dados.status || "";
+    this._quitacaoBusy(true);
+    try {
+      await Promise.resolve(this.preencherEBuscarDocSimples("quitacao", dados)).catch(() => null);
+      const ctx = RelacionamentoState.quitacao;
+      if (!ctx || !ctx.sale) {
+        const msg = String(document.getElementById("qui-search-results")?.textContent || "").trim();
+        alert(msg || "Não foi possível carregar o contrato no Sienge. Tente de novo.");
+        return;
+      }
+      if (!ctx.quitado) {
+        alert("A averbação de quitação só pode ser gerada com o título quitado. " + (ctx.quitadoMotivo || ""));
+        return;
+      }
+    } finally {
+      this._quitacaoBusy(false);
+    }
+    await this.abrirAverbacao();
+  },
+
   async abrirAverbacao() {
     const ctx = RelacionamentoState.quitacao;
     if (!ctx || !ctx.sale) { alert("Busque e selecione um contrato antes de gerar o documento."); return; }

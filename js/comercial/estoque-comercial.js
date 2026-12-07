@@ -2013,13 +2013,49 @@ const EstoqueComercialApp = {
     });
     const fila = this.resumoFila(rows);
     const filaAtraso = fila ? fila.total : null;
+    // 07/12/2026: parcela que vence em sábado, domingo ou feriado entra no "Em atraso" (como no relatório do
+    // Sienge), mas só vai para a Fila de cobrança no dia útil seguinte. É a ponte entre os dois números.
+    const fimDeSemana = this.vencidasDiaNaoUtil(rows);
     if (fila) {
       atraso = fila.total;
       inadimplentes = fila.n;
     }
     // Como o relatório Contas a Receber do Sienge (coluna Total): saldo a vencer + vencido com juros e multa.
     const aReceberTotal = aVencer + emAtraso;
-    return { aReceber, aReceberTotal, emAtraso, filaAtraso, atraso, vencido, aVencer, ativos, quitados, distratados, inadimplentes, semSaldo };
+    return { aReceber, aReceberTotal, emAtraso, filaAtraso, fimDeSemana, atraso, vencido, aVencer, ativos, quitados, distratados, inadimplentes, semSaldo };
+  },
+
+  /** Soma das parcelas vencidas em dia não útil depois do último dia útil (ainda fora da Fila de cobrança). */
+  vencidasDiaNaoUtil(rows) {
+    const hoje = this.todayStr();
+    const util = (iso) => typeof window.isBusinessDayIso === "function"
+      ? window.isBusinessDayIso(iso)
+      : ![0, 6].includes(new Date(iso + "T12:00:00").getDay());
+    const desde = [];
+    const d = new Date(hoje + "T12:00:00");
+    for (let i = 0; i < 10; i++) {
+      d.setDate(d.getDate() - 1);
+      const iso = d.toISOString().slice(0, 10);
+      if (util(iso)) break;
+      desde.push(iso);
+    }
+    if (!desde.length) return 0;
+    const dias = new Set(desde);
+    const vistos = new Set();
+    let total = 0;
+    (rows || []).forEach((u) => {
+      if (!u || !Array.isArray(u.openParcelas) || !u.openParcelas.length) return;
+      const fin = this.financialStatus(u);
+      if (fin === "Quitado" || fin === "Distratado") return;
+      const key = this.contractKey(u);
+      if (vistos.has(key)) return;
+      vistos.add(key);
+      u.openParcelas.forEach((p) => {
+        const due = String((p && (p.due || p.dueDate)) || "").slice(0, 10);
+        if (dias.has(due)) total += Number(p.val) || 0;
+      });
+    });
+    return total;
   },
 
   selectedUnits() {
@@ -2040,6 +2076,25 @@ const EstoqueComercialApp = {
     return rows;
   },
 
+  /** Hora da posição do Sienge (conferência geral): um relatório tirado depois pode ter baixas do dia. */
+  horaPosicaoHtml(linha) {
+    let g = null;
+    try { g = this.loadConferenciaGeral(); } catch (e) { g = null; }
+    const at = g && g.at ? new Date(g.at) : null;
+    if (!at || Number.isNaN(at.getTime())) return "";
+    return linha("Posição do Sienge", at.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }));
+  },
+
+  ponteFilaHtml(p, linha) {
+    if (p.filaAtraso == null) return "";
+    const fora = p.emAtraso - p.filaAtraso;
+    const fds = Math.min(Math.max(0, p.fimDeSemana || 0), Math.max(0, fora));
+    const resto = fora - fds;
+    return linha("Na Fila de cobrança", this.money(p.filaAtraso))
+      + (fds > 0.009 ? linha("+ vencidas no fim de semana/feriado (entram na Fila no dia útil)", this.money(fds)) : "")
+      + (Math.abs(resto) >= 1 ? linha((resto > 0 ? "+" : "−") + " outras fora da Fila", this.money(Math.abs(resto))) : "");
+  },
+
   renderKpis(rows) {
     const finEl = document.getElementById("est-stock-finance");
     if (finEl) {
@@ -2051,8 +2106,8 @@ const EstoqueComercialApp = {
       const ico = (n) => `<span class="est-fin-ico"><i data-lucide="${n}"></i></span>`;
       const linha = (rot, val) => `<span><em>${rot}</em> ${val}</span>`;
       finEl.innerHTML = `
-        <div class="est-fin-card is-receber">${ico("wallet")}<div><label>A receber com juros e multa</label><strong>${this.money(p.aReceberTotal)}</strong><small>${linha("Saldo", this.money(p.aReceber))}${linha("Juros e multa", this.money(p.aReceberTotal - p.aReceber))}${p.semSaldo ? `<span class="est-fin-alerta">${p.semSaldo} contrato(s) ativo(s) ainda sem saldo</span>` : ""}</small></div></div>
-        <div class="est-fin-card is-warn">${ico("alert-triangle")}<div><label>Em atraso</label><strong>${this.money(p.emAtraso)}</strong><small>${linha("Principal, juros e multa", "")}${p.filaAtraso != null ? linha("Na Fila de cobrança", this.money(p.filaAtraso)) : ""}</small></div></div>
+        <div class="est-fin-card is-receber">${ico("wallet")}<div><label>A receber com juros e multa</label><strong>${this.money(p.aReceberTotal)}</strong><small>${linha("Saldo", this.money(p.aReceber))}${linha("Juros e multa", this.money(p.aReceberTotal - p.aReceber))}${this.horaPosicaoHtml(linha)}${p.semSaldo ? `<span class="est-fin-alerta">${p.semSaldo} contrato(s) ativo(s) ainda sem saldo</span>` : ""}</small></div></div>
+        <div class="est-fin-card is-warn">${ico("alert-triangle")}<div><label>Em atraso</label><strong>${this.money(p.emAtraso)}</strong><small>${linha("Como o relatório do Sienge (vencidas até hoje)", "")}${this.ponteFilaHtml(p, linha)}</small></div></div>
         <div class="est-fin-card is-vencer">${ico("calendar-clock")}<div><label>A vencer</label><strong>${this.money(p.aVencer)}</strong><small>${linha("Saldo ainda no prazo", "")}</small></div></div>
         <div class="est-fin-card is-ok">${ico("check-circle-2")}<div><label>Quitados</label><strong>${Number(p.quitados || 0).toLocaleString("pt-BR")}</strong><small>${linha("Contratos fora do saldo a receber", "")}</small></div></div>
       `;
@@ -4359,7 +4414,9 @@ const EstoqueComercialApp = {
       sienge: soma((c) => c.sienge.aReceber),
       integra: soma((c) => c.integra.aReceber),
       siengeAtraso: soma((c) => c.sienge.vencidoAdd),
-      integraAtraso: soma((c) => c.integra.atraso),
+      // 07/12/2026: em atraso com juros e multa (mesma conta do card "Em atraso" e do relatório do Sienge).
+      // "atraso" era a Fila por unidade, repetida em cada unidade do cliente: dava 6,7 mi contra 4,4 mi.
+      integraAtraso: soma((c) => c.integra.emAtraso != null ? c.integra.emAtraso : c.integra.atraso),
       // Total com juros e multa (coluna Total do relatório Contas a Receber): saldo + acréscimo das parcelas vencidas.
       siengeTotal: soma((c) => (Number(c.sienge.aReceber) || 0) + Math.max(0, (Number(c.sienge.vencidoAdd) || 0) - (Number(c.sienge.vencido) || 0))),
       integraTotal: soma((c) => c.integra.aReceberTotal != null ? c.integra.aReceberTotal
@@ -4445,7 +4502,7 @@ const EstoqueComercialApp = {
           <td class="num">${this.money(c.integra.aReceber)}</td>
           <td class="num est-conf-dif">${ok ? "Bate" : this.money(d)}</td>
           <td class="num">${c.sienge.titulosVencidos || 0} · ${this.money(c.sienge.vencidoAdd)}</td>
-          <td class="num">${c.integra.inadimplentes || 0} · ${this.money(c.integra.atraso)}</td>
+          <td class="num">${this.money(c.integra.emAtraso != null ? c.integra.emAtraso : c.integra.atraso)}</td>
           <td class="num">${c.semUnidade.n ? `${c.semUnidade.n} · ${this.money(c.semUnidade.valor)}` : "—"}</td>
           <td class="num">${c.semTitulo || "—"}</td>
         </tr>`;
@@ -4458,7 +4515,7 @@ const EstoqueComercialApp = {
       </div>
       <div class="est-conf-grid">
         <div><label>Sienge · a receber com juros e multa</label><b>${this.money(tot.siengeTotal)}</b><small>Saldo ${this.money(tot.sienge)} · em atraso com juros e multa ${this.money(tot.siengeAtraso)} em ${tot.siengeTitVenc} título(s)</small></div>
-        <div><label>Integra · a receber com juros e multa</label><b>${this.money(tot.integraTotal)}</b><small>Saldo ${this.money(tot.integra)} · em atraso ${this.money(tot.integraAtraso)} em ${tot.integraInad} contrato(s)</small></div>
+        <div><label>Integra · a receber com juros e multa</label><b>${this.money(tot.integraTotal)}</b><small>Saldo ${this.money(tot.integra)} · em atraso com juros e multa ${this.money(tot.integraAtraso)}</small></div>
         <div><label>Diferença</label><b>${g.rodando ? "Conferindo" : (bate ? "Bate" : (g.interrompido ? "Incompleta" : this.money(dif)))}</b><small>${g.rodando ? "A conferência está percorrendo os empreendimentos. O total cresce a cada um que termina." : (g.interrompido ? `Parou em ${g.ccs.length} empreendimento(s). Forçar o que falta continua dos que ainda não entraram.` : (tot.semUnidN ? `${tot.semUnidN} título(s) com saldo no Sienge sem unidade ativa no Integra: ${this.money(tot.semUnidV)}` : "Todo título com saldo tem unidade no Integra"))}${!g.rodando && !g.interrompido && tot.semTitulo ? ` · ${tot.semTitulo} unidade(s) ativa(s) sem título no Sienge` : ""}</small></div>
       </div>
       ${acertarHtml}
