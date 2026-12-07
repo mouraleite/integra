@@ -12,7 +12,7 @@
   const COR_V = '#1e3a8a', COR_D = '#dc2626', COR_OK = '#105436', COR_L = '#f37021';
 
   Object.assign(C, {
-    ABAS_EXTRA: ['vendas', 'distratos', 'estoque'],
+    ABAS_EXTRA: ['vendas', 'distratos', 'estoque', 'reservas'],
 
     /* ---------- formatação ---------- */
     fMi(v) { return 'R$ ' + (Number(v || 0) / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' mi'; },
@@ -128,6 +128,22 @@
       });
       return { j, B, serie, prod: Object.values(prod) };
     },
+    /** VGV líquido por produto e mês (como a página "VGV Líquido" do BI): VGV das vendas − VGV dos distratos, nos meses marcados. */
+    htmlVgvLiquido(j) {
+      const sel = j.months.slice().sort((a, b) => a - b), mapa = {};
+      this.mesesTratados().forEach((r) => {
+        if (r.year !== j.year || sel.indexOf(r.month) < 0) return;
+        const add = (c, sinal) => { const { name, enterpriseId } = this.resolveEnterprise(c); const o = mapa[name] || (mapa[name] = { id: enterpriseId, nome: name, m: {}, b: 0, d: 0 }); const v = this.vgvDe(c); o.m[r.month] = (o.m[r.month] || 0) + sinal * v; if (sinal > 0) o.b += v; else o.d += v; };
+        r.vendas.forEach((c) => add(c, 1)); r.distratos.forEach((c) => add(c, -1));
+      });
+      const L = Object.values(mapa).sort((a, b) => (b.b - b.d) - (a.b - a.d));
+      if (!L.length) return '';
+      const mil = (v) => (v ? (v / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) : '–');
+      const tot = { m: {}, b: 0, d: 0 }; L.forEach((o) => { tot.b += o.b; tot.d += o.d; sel.forEach((m) => { tot.m[m] = (tot.m[m] || 0) + (o.m[m] || 0); }); });
+      const linha = (o, forte) => `<tr${forte ? ' class="mf-forte"' : ''}><td class="com-vnd-prod">${forte ? '<b>Total</b>' : this.prodLabelHtml(o.id, o.nome)}</td>${sel.map((m) => `<td class="${(o.m[m] || 0) < 0 ? 'mf-neg' : ''}">${mil(o.m[m] || 0)}</td>`).join('')}<td>${mil(o.b)}</td><td class="mf-neg">${mil(-o.d)}</td><td><b>${mil(o.b - o.d)}</b></td></tr>`;
+      return `<div class="com-vel-card" style="margin-top:12px"><h3>VGV líquido por produto e mês</h3><p>${this.esc(j.rotP)} · ${j.year} · R$ mil. Cada mês = VGV das vendas − VGV dos contratos distratados (valor real do contrato cancelado).</p>
+        <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th>${sel.map((m) => `<th>${MES[m - 1]}</th>`).join('')}<th>VGV bruto</th><th>VGV distratado</th><th>VGV líquido</th></tr></thead><tbody>${L.map((o) => linha(o)).join('')}${linha(tot, true)}</tbody></table></div></div>`;
+    },
 
     htmlVendas() {
       const { j, B, prod } = this.aggVendas();
@@ -165,7 +181,7 @@
           <div class="com-vel-card"><h3>Top 10 produtos</h3><p>${this.esc(j.rotP)} · ${j.year}, pelo nº de vendas.</p>
             <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th></th><th class="l">Produto</th><th>Vendas</th><th>VGV</th><th>Ticket médio</th><th>R$/m²</th><th>Plano médio</th><th>% curto</th></tr></thead>
             <tbody>${linhas || '<tr><td colspan="8">Nenhuma venda no período.</td></tr>'}</tbody></table></div></div>
-        </div>`;
+        </div>${this.htmlVgvLiquido(j)}`;
     },
 
     graficosVendas() {
@@ -736,6 +752,84 @@
       } catch (e) { msg.innerHTML = '<span style="color:#b91c1c">Não foi possível atualizar: ' + this.esc(e.message || e) + '</span>'; }
     },
 
+    /* ---------- aba Reservas (CV CRM, relatório de reservas do CVDW) ---------- */
+    async carregarReservas(forcar) {
+      if (this._lendoRes) return;
+      if (this.state.reservas && !forcar) return;
+      const CH = 'com_reservas_cv_v1';
+      if (!forcar) { try { const c = JSON.parse(sessionStorage.getItem(CH) || 'null'); if (c && Date.now() - c.em < 60 * 60000) { this.state.reservas = c.l; this.state.reservasEm = new Date(c.em); return; } } catch (e) { /* lê de novo */ } }
+      this._lendoRes = true; this.state.resErro = ''; this.state.resProg = 0;
+      const slim = (x) => [x.idreserva, String(x.data_cad || '').slice(0, 10), x.aprovada === 'Sim' ? 1 : 0, x.situacao || '', Number(x.idsituacao) || 0, String(x.codigointerno_empreendimento || ''), x.empreendimento || '', x.unidade || '', String(x.corretor || '').toUpperCase(), String(x.imobiliaria || '').toUpperCase(), x.regiao || '', String(x.data_venda || '').slice(0, 10), String(x.data_cancelamento || '').slice(0, 10), Number(x.valor_contrato) || 0];
+      const pag = async (n) => { const r = await fetch('/api/cvcrm-proxy/v1/cvdw/reservas?pagina=' + n + '&registros_por_pagina=500'); if (!r.ok) throw new Error('CV respondeu ' + r.status); return r.json(); };
+      try {
+        const p1 = await pag(1);
+        const tot = Number(p1.total_de_paginas) || 1, todos = (p1.dados || []).map(slim);
+        let feitas = 1; this.state.resProg = Math.round((feitas / tot) * 100); if (this.state.aba === 'reservas') this.renderExtra();
+        const fila = []; for (let i = 2; i <= tot; i++) fila.push(i);
+        const trab = async () => { while (fila.length) { const n = fila.shift(); const j = await pag(n); todos.push(...(j.dados || []).map(slim)); feitas += 1; this.state.resProg = Math.round((feitas / tot) * 100); if (this.state.aba === 'reservas' && feitas % 3 === 0) this.renderExtra(); } };
+        await Promise.all([trab(), trab(), trab(), trab()]);
+        this.state.reservas = todos; this.state.reservasEm = new Date();
+        try { sessionStorage.setItem(CH, JSON.stringify({ em: Date.now(), l: todos })); } catch (e) { /* sem cache */ }
+      } catch (e) { this.state.resErro = e.message || String(e); }
+      this._lendoRes = false;
+      if (this.state.aba === 'reservas') this.renderExtra();
+    },
+    htmlReservas() {
+      const st = this.state;
+      if (!st.reservas) {
+        if (!this._lendoRes && !st.resErro) this.carregarReservas();
+        return `<div class="com-vel-card com-vel-load"><p>${st.resErro ? '<span style="color:#b91c1c">Não foi possível ler as reservas do CV: ' + this.esc(st.resErro) + '</span> <button type="button" class="com-link" onclick="ComercialApp.state.resErro=\'\';ComercialApp.carregarReservas(true)">Tentar de novo</button>' : 'Lendo as reservas no CV CRM… ' + (st.resProg || 0) + '%'}</p></div>`;
+      }
+      const j = this.janelas(), sel = new Set(j.months);
+      const passa = (r) => (!st.fCidade || this.cityFromName(r[6].replace(/\s*-\s*\d+\s*$/, '')) === st.fCidade || String(r[10]).toUpperCase() === st.fCidade);
+      const dt = (r) => r[1];
+      const per = (r) => { const d = dt(r); return d && Number(d.slice(0, 4)) === j.year && sel.has(Number(d.slice(5, 7))); };
+      const ant = (r) => { const d = dt(r); return d && Number(d.slice(0, 4)) === j.year - 1 && sel.has(Number(d.slice(5, 7))); };
+      const ytd = (r) => { const d = dt(r); return d && Number(d.slice(0, 4)) === j.year && Number(d.slice(5, 7)) <= j.maxMonth; };
+      const ytdA = (r) => { const d = dt(r); return d && Number(d.slice(0, 4)) === j.year - 1 && Number(d.slice(5, 7)) <= j.maxMonth; };
+      const L = st.reservas.filter(passa);
+      const cnt = (f, g) => L.filter((r) => f(r) && (!g || g(r))).length;
+      const apr = (r) => r[2] === 1;
+      const fN = (v) => this.fmtInt(v), fP = (v) => this.fDec(v, 1) + '%';
+      const conv = (f) => { const n = cnt(f); return n ? (cnt(f, (r) => r[3] === 'Vendida') / n) * 100 : 0; };
+      const cards = [
+        this.kpiCard('com-kpi--venda', 'Reservas', cnt(per), cnt(ant), cnt(ytd), cnt(ytdA), fN, 'reservas cadastradas no CV (data do cadastro)', false, j.rotP, j.rotY),
+        this.kpiCard('com-kpi--var', 'Aprovadas', cnt(per, apr), cnt(ant, apr), cnt(ytd, apr), cnt(ytdA, apr), fN, 'reservas com aprovação "Sim"', false, j.rotP, j.rotY),
+        this.kpiCard('com-kpi--distrato', 'Não aprovadas', cnt(per, (r) => !apr(r)), cnt(ant, (r) => !apr(r)), cnt(ytd, (r) => !apr(r)), cnt(ytdA, (r) => !apr(r)), fN, 'reservas sem aprovação', true, j.rotP, j.rotY),
+        this.kpiCard('com-kpi--rel', 'Viraram venda', conv(per), conv(ant), conv(ytd), conv(ytdA), fP, 'reservas do período hoje na situação "Vendida"', false, j.rotP, j.rotY)
+      ].join('');
+      const P = L.filter(per), tot = P.length;
+      const sits = {}; P.forEach((r) => { const k = r[3] || '—'; const o = sits[k] || (sits[k] = { n: 0, ord: r[4] }); o.n += 1; });
+      const barS = Object.entries(sits).sort((a, b) => a[1].ord - b[1].ord).map(([k, o]) => [k, o.n, k === 'Vendida' ? '#105436' : /Distrato|Cancel/i.test(k) ? '#dc2626' : '#1e3a8a']);
+      const emp = {}; P.forEach((r) => { const k = r[6] || '—'; const o = emp[k] || (emp[k] = { cod: r[5], n: 0, a: 0, v: 0 }); o.n += 1; if (apr(r)) o.a += 1; if (r[3] === 'Vendida') o.v += 1; });
+      const lE = Object.entries(emp).sort((a, b) => b[1].n - a[1].n).map(([k, o]) => `<tr><td class="com-vnd-prod">${this.esc(k)}</td><td>${fN(o.n)}</td><td>${fN(o.a)}</td><td>${fN(o.n - o.a)}</td><td>${fN(o.v)}</td><td>${this.fPc(o.n ? (o.v / o.n) * 100 : null)}</td></tr>`).join('');
+      const fD = (d) => (d ? d.split('-').reverse().join('/') : '—');
+      const lista = P.slice().sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 500).map((r) => `<tr><td>${this.esc(r[0])}</td><td>${fD(r[1])}</td><td class="com-vnd-prod">${this.esc(r[6])}</td><td>${this.esc(r[7])}</td><td class="com-vnd-prod">${this.esc(r[8])}</td><td class="com-vnd-prod">${this.esc(r[9])}</td><td class="com-vnd-prod">${this.esc(r[3])}</td><td>${apr(r) ? 'Sim' : 'Não'}</td></tr>`).join('');
+      const em = st.reservasEm ? st.reservasEm.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      return `<div class="com-dash-kpis">${cards}</div>
+        <p class="com-oxr-link">Fonte: CV CRM (relatório de reservas), lido em ${em}. <button type="button" class="com-link" onclick="ComercialApp.state.reservas=null;ComercialApp.carregarReservas(true);ComercialApp.renderExtra()">Atualizar</button> · O filtro Empreendedor e a Origem da venda não se aplicam às reservas (o CV não traz a empresa); o filtro Cidade vale.</p>
+        <div class="com-dash-charts"><div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>Reservas por mês</h3><span class="com-dash-card-sub">aprovadas e não aprovadas · data do cadastro</span></div><div class="com-dash-chartbox"><canvas id="com-res-mes"></canvas></div></div></div>
+        <div class="com-vnd-grid"><div class="com-vel-card"><h3>Situação (workflow)</h3><p>${this.esc(j.rotP)} · ${j.year} · situação atual de cada reserva no CV</p><div class="com-vel-planos">${this.barrasHtml(barS, tot)}</div></div>
+          <div class="com-vel-card"><h3>Reservas por empreendimento</h3><p>${this.esc(j.rotP)} · ${j.year}</p><div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Empreendimento</th><th>Reservas</th><th>Aprovadas</th><th>Não aprovadas</th><th>Viraram venda</th><th>% venda</th></tr></thead><tbody>${lE || '<tr><td colspan="6">Nenhuma reserva no período.</td></tr>'}</tbody></table></div></div></div>
+        <div class="com-vel-card" style="margin-top:12px"><h3>Analítico de reservas</h3><p>${this.esc(j.rotP)} · ${j.year}${P.length > 500 ? ' (as 500 mais recentes)' : ''}. Sem dados pessoais do cliente.</p>
+          <div class="com-vel-scroll com-dis-lista"><table class="cc-table com-vnd-table"><thead><tr><th>Reserva</th><th>Data</th><th class="l">Empreendimento</th><th>Unidade</th><th class="l">Corretor</th><th class="l">Imobiliária</th><th class="l">Situação</th><th>Aprovada</th></tr></thead><tbody>${lista || '<tr><td colspan="8">Nenhuma reserva no período.</td></tr>'}</tbody></table></div></div>`;
+    },
+    graficosReservas() {
+      if (!this.state.reservas) return;
+      const j = this.janelas(), st = this.state;
+      const serie = this.serieVazia(j, () => ({ a: 0, n: 0 }));
+      st.reservas.forEach((r) => {
+        if (st.fCidade && this.cityFromName(r[6].replace(/\s*-\s*\d+\s*$/, '')) !== st.fCidade && String(r[10]).toUpperCase() !== st.fCidade) return;
+        const d = r[1]; if (!d) return; const y = Number(d.slice(0, 4)), m = Number(d.slice(5, 7));
+        const i = y === j.year - 1 ? m - 1 : y === j.year && m <= j.maxMonth ? 12 + m - 1 : -1; if (i < 0) return;
+        if (r[2] === 1) serie[i].a += 1; else serie[i].n += 1;
+      });
+      this.graficoBarras('com-res-mes', serie, serie.map((s) => MES[s.month - 1]), [
+        { label: 'Aprovadas', data: serie.map((s) => s.a), backgroundColor: COR_OK, stack: 'r' },
+        { label: 'Não aprovadas', data: serie.map((s) => s.n), backgroundColor: COR_L, stack: 'r' }
+      ], (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), true);
+    },
+
     /* ---------- render das abas extras ---------- */
     renderExtra() {
       const box = document.getElementById('comercial-aba-extra');
@@ -747,6 +841,7 @@
       if (aba === 'vendas') { box.innerHTML = this.htmlVendas(); this.graficosVendas(); }
       else if (aba === 'distratos' && this.htmlDistratos) { box.innerHTML = this.htmlDistratos(); if (this.graficosDistratos) this.graficosDistratos(); }
       else if (aba === 'estoque' && this.htmlEstoque) { box.innerHTML = this.htmlEstoque(); if (this.graficosEstoque) this.graficosEstoque(); }
+      else if (aba === 'reservas') { box.innerHTML = this.htmlReservas(); this.graficosReservas(); }
       if (window.lucide) window.lucide.createIcons();
     }
   });
