@@ -144,7 +144,7 @@
       if (!rs.length) return t;
       const MC = window.OrionModelagemCenarios, mi = MC.mi, rot = MC.rot, r1 = rs[0], ult = rs[rs.length - 1], r2 = rs[1];
       t.cen_premissas = `Todos partem da Modelagem Financeira do Integra (${V.cen_versao}), com a mesma simulação do caixa projetado da Moura Leite; muda só a data de lançamento ou se o produto entra.`;
-      if (r1.menor && ult.menor && ult !== r1) t.cen_resultados = ult.menor.v > r1.menor.v + 50000 ? `O menor caixa da Moura Leite vai de R$ ${mi(r1.menor.v)} mi (${r1.nome}) para R$ ${mi(ult.menor.v)} mi (${ult.nome})` : `O menor caixa da Moura Leite é de R$ ${mi(r1.menor.v)} mi no ${r1.nome} e de R$ ${mi(ult.menor.v)} mi no ${ult.nome}`;
+      if (r1.menor && ult.menor && ult !== r1) t.cen_resultados = ult.menor.v > r1.menor.v + 50000 ? `O menor caixa da Moura Leite vai de R$ ${mi(r1.menor.v)} mi no ${r1.nome} para R$ ${mi(ult.menor.v)} mi no ${ult.nome}` : `O menor caixa da Moura Leite é de R$ ${mi(r1.menor.v)} mi no ${r1.nome} e de R$ ${mi(ult.menor.v)} mi no ${ult.nome}`;
       else if (r1.menor) t.cen_resultados = `O menor caixa da Moura Leite é de R$ ${mi(r1.menor.v)} mi, em ${rot(r1.menor.k)}`;
       if (ult !== r1) {
         const adi = ult.difs.filter((d) => !d.desligado && d.meses > 0).length, ant = ult.difs.filter((d) => !d.desligado && d.meses < 0).length, des = ult.difs.filter((d) => d.desligado).length;

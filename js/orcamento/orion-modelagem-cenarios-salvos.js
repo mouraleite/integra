@@ -32,7 +32,9 @@
   const partes = (l, doc) => {
     const emp = String(l.emp || '');
     const m = emp.match(/^([^-]+?)\s+-\s+(.+)$/);
-    const nome = (m ? m[2] : emp).replace(/\s*\((ML|Triade)[^)]*\)\s*$/i, '').trim();
+    // nome da viabilidade do Integra (com acentos), sem a data da versão, o tipo e notas entre parênteses de planilha
+    const pn = String((doc && doc.project_name) || '').replace(/^\d{2}\/\d{2}\/\d{4}\s*-\s*/, '').replace(/\s*-\s*(Loteamento|Incorpora[cç][aã]o)\s*$/i, '').replace(/\s*\(planilha[^)]*\)\s*/i, ' ').trim();
+    const nome = pn || (m ? m[2] : emp).replace(/\s*\((ML|Triade)[^)]*\)\s*$/i, '').trim();
     return { nome, cidade: String((doc && doc.city) || (m ? m[1] : '') || '').trim() };
   };
 
@@ -164,7 +166,7 @@
         cx: { '2030': X.saldo['2030-12'], '2032': X.saldo['2032-12'], '2035': X.saldo['2035-12'] },
         captacao: menor.k ? Math.max(0, -menor.v) : null,
         porAno, totalLanc: ANOS.reduce((t, a) => t + porAno[a], 0), lanc, difs, mantidos, serie,
-        desligados: linhas.filter((l, i) => !l.ativo && base[i].ativo).map((l) => partes(l).nome)
+        desligados: linhas.filter((l, i) => !l.ativo && base[i].ativo).map((l) => partes(l, (this.viab.docs || []).find((d) => d._id === l.viabId)).nome)
       };
       this.cenCache[ck] = r;
       return r;
