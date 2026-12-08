@@ -168,7 +168,8 @@ const CentralEmailApp = {
      Cada caixa extra também precisa estar em GRAPH_MAILBOXES_EXTRAS na Vercel; sem isso o servidor recusa o envio. */
   CAIXAS_ENVIO: [
     { valor: "", rotulo: "Caixa padrão do Integra" },
-    { valor: "recebimentos@mouraleite.com.br", rotulo: "recebimentos@mouraleite.com.br" }
+    { valor: "recebimentos@mouraleite.com.br", rotulo: "recebimentos@mouraleite.com.br" },
+    { valor: "controladoria@mouraleite.com.br", rotulo: "controladoria@mouraleite.com.br" }
   ],
 
   caixaValida(v) {
