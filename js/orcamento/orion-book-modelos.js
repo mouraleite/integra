@@ -555,7 +555,7 @@
           L.Z.file('ppt/presentation.xml', pres); L.Z.file('ppt/_rels/presentation.xml.rels', rels); L.Z.file('[Content_Types].xml', ct);
         }
         await this.travarArquivo(L.Z);
-        const blob = await L.Z.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+        const blob = await L.Z.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 }, mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
         this.visuaisEscolhidos = Object.assign({}, this.mdEscolhas);
         this.baixar(blob, `Book de resultados ${P.rot.replace('/', '-')} – ${m.nome}.pptx`);
         this.mdMsg = 'Apresentação gerada.' + (faltou.size ? ' Sem número no Book (saiu "–"): ' + [...faltou].join(', ') + '.' : '') + ' Os números vêm só do Book: o arquivo sai sem a planilha interna dos gráficos e marcado como versão final.';
