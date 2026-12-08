@@ -1273,6 +1273,7 @@ const CartaoConciliacaoBase = {
   },
 
   seloSituacao(r) {
+    if (r.situacao === "estorno") return `<span class="ccom-sit" title="Valor devolvido no cartão">Estorno</span>`;
     if (r.situacao === "confirmado") return `<span class="ccom-sit ccom-sit-pago" title="${this.esc("Confirmada por " + (r.por || "—"))}">Confirmada</span>`;
     if (r.situacao === "ok") return `<span class="ccom-sit ccom-sit-pago">Conciliada</span>`;
     if (r.situacao === "conferir") return `<span class="ccom-sit ccom-sit-prog" title="${this.esc(r.motivo || "")}">Conferir</span>`;
@@ -1327,9 +1328,13 @@ const CartaoConciliacaoBase = {
     const s = this.state;
     const f = s.filtro;
     const q = this.chave(f.busca);
-    const lista = u.compras.filter((l) => {
-      const r = u.res[l.id];
-      if (f.situacao === "pendentes" && (r.situacao === "ok" || r.situacao === "confirmado" || r.como === "semTitulo")) return false;
+    // Estornos entram na lista com a situação "Estorno" (sem título no Sienge).
+    const resEstorno = { situacao: "estorno", titulos: [], como: "estorno" };
+    const estornos = ((s.fatura && s.fatura.linhas) || []).filter((l) => l.tipo === "estorno");
+    const resDe = (l) => (l.tipo === "estorno" ? resEstorno : u.res[l.id]);
+    const lista = u.compras.concat(estornos).filter((l) => {
+      const r = resDe(l);
+      if (f.situacao === "pendentes" && (r.situacao === "estorno" || r.situacao === "ok" || r.situacao === "confirmado" || r.como === "semTitulo")) return false;
       if (f.situacao && f.situacao !== "pendentes" && r.situacao !== f.situacao) return false;
       if (f.portador && l.portador !== f.portador) return false;
       if (q && this.chave([l.estabelecimento, l.portador, l.final, (l.valor / 100).toFixed(2).replace(".", ",")].concat(r.titulos.map((t) => t.titulo + " " + t.credor)).join(" ")).indexOf(q) < 0) return false;
@@ -1339,11 +1344,11 @@ const CartaoConciliacaoBase = {
     lista.sort((a, b) => (o.campo === "valor" ? (a.valor - b.valor) * o.dir : a.data.localeCompare(b.data) * o.dir)
       || a.data.localeCompare(b.data) || a.estabelecimento.localeCompare(b.estabelecimento));
     const linhas = lista.map((l) => {
-      const r = u.res[l.id];
+      const r = resDe(l);
       const extra = [l.parcela ? "parcela " + l.parcela : "", l.moeda ? l.moeda + " " + l.valorMoeda : "", l.iof ? "IOF " + this.brl(l.iof) : ""].filter(Boolean).join(" · ");
       const acoes = [];
       if ((r.situacao === "conferir" || r.situacao === "ok") && !this.temPrevisao(r.titulos)) acoes.push({ icone: "check", title: "Confirmar este vínculo", onclick: `${this.NOME}.confirmar('${this.esc(l.id)}')` });
-      acoes.push({ tipo: "editar", title: "Escolher os títulos desta compra", onclick: `${this.NOME}.abrir('${this.esc(l.id)}')` });
+      if (r.situacao !== "estorno") acoes.push({ tipo: "editar", title: "Escolher os títulos desta compra", onclick: `${this.NOME}.abrir('${this.esc(l.id)}')` });
       const botoes = typeof window.botoesAcaoHtml === "function" ? window.botoesAcaoHtml(acoes) : "";
       const tr = `<tr class="${r.situacao === "sem" && r.como !== "semTitulo" ? "is-alerta" : ""}">
         <td class="is-center">${this.esc(this.dataBr(l.data))}</td>
@@ -1414,12 +1419,13 @@ const CartaoConciliacaoBase = {
       .ccon-codbar-info.is-ok{color:#105436;}
       .ccon-codbar-info.is-alerta{color:#b45309;}
       .ccon-codbar-info.is-erro{color:#b91c1c;font-weight:600;}
-      .ccon-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:0 0 10px;}
+      .ccon-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 10px;}
       .ccon-kpis .ccom-kpi{padding:10px 12px;border-left:4px solid #1b8253;}
       .ccon-kpis .ccom-kpi strong{font-size:1.1rem;margin-top:4px;}
       .ccon-kpis .ccom-kpi small{display:block;margin-top:2px;font-size:.7rem;color:#64748b;}
       .ccon-kpis .ccla-kpi-alerta{border-left-color:#d97706;background:#fffbeb;}
       .ccon-kpis .ccla-kpi-alerta strong{color:#b45309;}
+      .ccon-kpis .ccon-kpi-estorno{border-left-color:#64748b;}
       .ccon-kpis .ccon-kpi-erro{border-left-color:#dc2626;background:#fef2f2;}
       .ccon-kpis .ccon-kpi-erro strong{color:#b91c1c;}
       .ccon-filtros{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:0 0 10px;}
@@ -2007,7 +2013,8 @@ const CartaoConciliacaoBase = {
     return `
       ${reembolsosHtml ? `<div class="ccon-reemb">${reembolsosHtml}</div>` : ""}
       <div class="ccon-kpis">
-        <div class="ccom-kpi"><span>Compras na fatura</span><strong>${u.compras.length}</strong><small>${this.esc(this.brl(soma(u.compras)))}${estornos.length ? " · " + estornos.length + " estorno(s) de " + this.esc(this.brl(-soma(estornos))) + " à parte" : ""}${tarifas.length ? " · " + tarifas.length + " IOF/tarifa(s) de " + this.esc(this.brl(soma(tarifas))) + " à parte" : ""}</small></div>
+        <div class="ccom-kpi"><span>Compras na fatura</span><strong>${u.compras.length}</strong><small>${this.esc(this.brl(soma(u.compras)))}${tarifas.length ? " · " + tarifas.length + " IOF/tarifa(s) de " + this.esc(this.brl(soma(tarifas))) + " à parte" : ""}</small></div>
+        ${estornos.length ? `<div class="ccom-kpi ccon-kpi-estorno"><span>Estornos</span><strong>${estornos.length}</strong><small>${this.esc(this.brl(-soma(estornos)))} devolvido(s) no cartão</small></div>` : ""}
         <div class="ccom-kpi"><span>Conciliadas</span><strong>${ok.length}</strong><small>${this.esc(this.brl(soma(ok)))}</small></div>
         <div class="ccom-kpi ccla-kpi-alerta"><span>Conferir</span><strong>${conferir.length}</strong><small>${this.esc(this.brl(soma(conferir)))} · soma de títulos, previsão ou valor próximo</small></div>
         <div class="ccom-kpi ccon-kpi-erro"><span>Sem título no Sienge</span><strong>${sem.length}</strong><small>${this.esc(this.brl(soma(sem)))}</small></div>
@@ -2016,7 +2023,7 @@ const CartaoConciliacaoBase = {
       <div class="ccon-filtros">
         <div class="ccla-f-sel">${sel("ccon-f-sit", "Situação", [
           { id: "pendentes", label: "Pendentes (conferir e sem título)" }, { id: "conferir", label: "Conferir" }, { id: "sem", label: "Sem título" },
-          { id: "ok", label: "Conciliadas" }, { id: "confirmado", label: "Confirmadas" }], s.filtro.situacao, "Todas as situações")}</div>
+          { id: "ok", label: "Conciliadas" }, { id: "confirmado", label: "Confirmadas" }, { id: "estorno", label: "Estornos" }], s.filtro.situacao, "Todas as situações")}</div>
         <div class="ccla-f-sel">${sel("ccon-f-port", "Portador", portadores, s.filtro.portador, "Todos os portadores")}</div>
         <div class="ccon-f-busca"><label>Buscar</label><input type="search" id="ccon-busca" class="ccla-campo" placeholder="Estabelecimento, portador, valor, título ou credor..." value="${this.esc(s.filtro.busca)}" oninput="${this.NOME}.setFiltro('busca', this.value)"></div>
         ${certos ? `<button type="button" class="btn btn-secondary" onclick="${this.NOME}.confirmarCertos()" title="Grava as ${certos} compras conciliadas automaticamente (valor igual e fornecedor parecido)"><i data-lucide="check-check"></i> Confirmar as ${certos} conciliadas</button>` : ""}
