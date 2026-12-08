@@ -1933,24 +1933,55 @@ const CentralEmailApp = {
       .filter((e) => !q || this.norm([e.clienteNome, e.titulo, e.templateNome, e.para].join(" ")).indexOf(q) >= 0);
   },
 
+  /** Canais WeSend de um envio: { email, whats }. */
+  canaisEnvio(e) {
+    const w = e && e.whats;
+    return {
+      email: !!e && e.canal === "wesend",
+      whats: !!e && (e.canal === "wesend-whats" || !!(w && (w.emitidoEm || w.enviadoEm || w.erro)))
+    };
+  },
+
   wesendHtml() {
     const a = this.acomp();
-    const lista = this.enviosWesend();
+    const filtroCanal = this.state.wesendCanal || "todos";
+    const lista = this.enviosWesend().filter((e) => {
+      if (filtroCanal === "todos") return true;
+      const k = this.canaisEnvio(e);
+      return filtroCanal === "email" ? k.email : k.whats;
+    });
     const c = this.state.cota || {};
     const admin = this.souAdmin();
     const dt = (v) => (v ? this.dataHora(v) : "—");
     const linhas = lista.map((e) => {
       const selos = (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo).length;
       const w = e.whats || null;
+      const k = this.canaisEnvio(e);
+      const etq = (txt, bg, cor, dica) => `<span style="display:inline-block;margin:1px 3px 1px 0;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:${bg};color:${cor};"${dica ? ` title="${this.esc(dica)}"` : ""}>${txt}</span>`;
+      const canal = (k.email ? etq("E-mail", "#dcfce7", "#166534", "Notificação por e-mail (WeSend)") : "")
+        + (k.whats ? etq("WhatsApp", "#ccfbf1", "#0f766e", "Notificação por WhatsApp (WeSend)") : "")
+        + (e.teste ? etq("Teste", "#fef3c7", "#92400e", "Teste do administrador: não conta como notificação") : "");
+      const na = `<span style="color:#94a3b8;font-size:12px;">não se aplica</span>`;
+      const soW = !k.email;
+      let wTxt = "—";
+      if (w) {
+        if (w.erro || w.status === "erro") wTxt = `<span style="color:#b91c1c;font-weight:700;" title="${this.esc(w.erro || "")}">Erro: rejeitado no WhatsApp</span>`;
+        else if (w.lidoEm) wTxt = this.esc("Lido " + dt(w.lidoEm));
+        else if (w.entregueEm) wTxt = this.esc("Entregue " + dt(w.entregueEm));
+        else if (w.enviadoEm) wTxt = this.esc("Enviado " + dt(w.enviadoEm));
+        else if (w.emitidoEm) wTxt = this.esc("Emitido " + dt(w.emitidoEm)) + `<small class="cem-cc" style="display:block;">aguardando o retorno da WeSend</small>`;
+        if (w.telefone) wTxt += `<small class="cem-cc" style="display:block;">${this.esc(String(w.telefone).replace(/^55(\d{2})(\d{5})(\d{4})$/, "($1) $2-$3"))}</small>`;
+      }
       return `<tr>
         <td class="cem-quebra" title="${this.esc(e.clienteNome || "")}">${this.esc(e.clienteNome || "—")}<small class="cem-cc" style="display:block;">${this.esc(e.templateNome || "")}</small></td>
         <td>${this.esc(e.titulo || "—")}</td>
+        <td>${canal || "—"}</td>
         <td>${this.esc(dt(e.em))}</td>
-        <td>${this.esc(dt(e.entregaEm))}</td>
-        <td>${this.esc(dt(e.primeiraAbertura))}</td>
-        <td title="${this.esc(e.naoEntregueMotivo || e.wesendErro || "")}">${e.naoEntregueEm ? `<span class="cem-env erro">${this.esc(dt(e.naoEntregueEm))}</span>` : (e.wesendErro ? `<span class="cem-env erro">Erro</span>` : "—")}</td>
-        <td class="is-center">${selos || "—"}</td>
-        <td class="cem-quebra">${w ? this.esc([w.lidoEm ? "Lido " + dt(w.lidoEm) : "", !w.lidoEm && w.entregueEm ? "Entregue " + dt(w.entregueEm) : "", !w.lidoEm && !w.entregueEm && w.enviadoEm ? "Enviado " + dt(w.enviadoEm) : "", w.erro ? "Erro: " + w.erro : ""].filter(Boolean).join(" · ") || "—") : "—"}</td>
+        <td>${soW ? na : this.esc(dt(e.entregaEm))}</td>
+        <td>${soW ? na : this.esc(dt(e.primeiraAbertura))}</td>
+        <td title="${this.esc(e.naoEntregueMotivo || e.wesendErro || "")}">${soW ? na : (e.naoEntregueEm ? `<span class="cem-env erro">${this.esc(dt(e.naoEntregueEm))}</span>` : (e.wesendErro ? `<span class="cem-env erro">Erro</span>` : "—"))}</td>
+        <td class="is-center">${soW ? na : (selos || "—")}</td>
+        <td class="cem-quebra">${k.whats ? wTxt : na}</td>
         <td class="cem-acoes" style="text-align:right;padding-right:12px;"><div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">${this.botaoNexEnvio(e)}${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;"></i></button>` : ""}${w && Number(w.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;"></i></button>` : ""}</div></td>
       </tr>`;
     }).join("");
@@ -1982,10 +2013,14 @@ const CentralEmailApp = {
         <button type="button" class="btn btn-primary" onclick="CentralEmailApp.laudosEmLote(this)"${lista.some((e) => e.wesendEmailId) ? "" : " disabled"}><i data-lucide="archive"></i> Baixar laudos</button>
       </div>
       ${a.msg ? `<p class="cem2-nota">${this.esc(a.msg)}</p>` : ""}
+      <div style="display:flex;gap:6px;align-items:center;margin:4px 0 8px;">
+        <span style="font-size:12px;font-weight:700;color:#105436;">Canal:</span>
+        ${[["todos", "Todos"], ["email", "E-mail"], ["whats", "WhatsApp"]].map(([v, r]) => `<button type="button" class="btn ${filtroCanal === v ? "btn-primary" : "btn-outline"}" style="padding:4px 12px;font-size:12px;" onclick="CentralEmailApp.state.wesendCanal='${v}'; CentralEmailApp.render()">${r}</button>`).join("")}
+      </div>
       <div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela">
-        <colgroup><col style="width:22%"><col style="width:80px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:60px"><col><col style="width:120px"></colgroup>
-        <thead><tr><th>Cliente</th><th>Título</th><th>Enviado</th><th>Entregue</th><th>Aberto</th><th>Devolução</th><th class="is-center">Selos</th><th>WhatsApp</th><th class="is-right">Laudo e NEX</th></tr></thead>
-        <tbody>${a.carregando ? `<tr><td colspan="9" style="text-align:center;padding:30px;">Carregando…</td></tr>` : (linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;">Nenhum envio pela WeSend no período.</td></tr>`)}</tbody>
+        <colgroup><col style="width:19%"><col style="width:72px"><col style="width:150px"><col style="width:118px"><col style="width:118px"><col style="width:118px"><col style="width:110px"><col style="width:84px"><col><col style="width:120px"></colgroup>
+        <thead><tr><th>Cliente</th><th>Título</th><th>Canal</th><th>Enviado</th><th>Entregue</th><th>Aberto</th><th>Devolução</th><th class="is-center">Selos</th><th>WhatsApp</th><th class="is-right">Laudo e NEX</th></tr></thead>
+        <tbody>${a.carregando ? `<tr><td colspan="10" style="text-align:center;padding:30px;">Carregando…</td></tr>` : (linhas || `<tr><td colspan="10" style="text-align:center;padding:30px;">Nenhum envio pela WeSend no período.</td></tr>`)}</tbody>
       </table></div>`;
   },
 
@@ -2010,10 +2045,11 @@ const CentralEmailApp = {
     const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
     if (typeof XLSX === "undefined") return avisar("A biblioteca do Excel não carregou. Atualize a página.");
     const dt = (v) => (v ? this.dataHora(v) : "");
-    const aoa = [["Cliente", "Título", "Template", "Para", "Enviado", "Entregue", "Aberto", "Devolução", "Motivo", "Selos", "Id WeSend", "WhatsApp enviado", "WhatsApp entregue", "WhatsApp lido", "WhatsApp erro"]];
+    const aoa = [["Cliente", "Título", "Canal", "Template", "Para", "Enviado", "Entregue", "Aberto", "Devolução", "Motivo", "Selos", "Id WeSend", "WhatsApp enviado", "WhatsApp entregue", "WhatsApp lido", "WhatsApp erro"]];
     this.enviosWesend().forEach((e) => {
       const w = e.whats || {};
-      aoa.push([e.clienteNome || "", e.titulo || "", e.templateNome || "", e.para || "", dt(e.em), dt(e.entregaEm), dt(e.primeiraAbertura), dt(e.naoEntregueEm),
+      const k = this.canaisEnvio(e);
+      aoa.push([e.clienteNome || "", e.titulo || "", [k.email ? "E-mail" : "", k.whats ? "WhatsApp" : "", e.teste ? "Teste" : ""].filter(Boolean).join(" + "), e.templateNome || "", e.para || "", dt(e.em), dt(e.entregaEm), dt(e.primeiraAbertura), dt(e.naoEntregueEm),
         e.naoEntregueMotivo || e.wesendErro || "", (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo).length, e.wesendEmailId || "",
         dt(w.enviadoEm), dt(w.entregueEm), dt(w.lidoEm), w.erro || ""]);
     });
