@@ -258,6 +258,7 @@
         if (this.aba === 'painel' || this.aba === 'oper') { try { await this.garantirOrcado(); } catch (e) { console.warn('[Book] orçado', e); } }
         if (this.aba === 'painel' || this.aba === 'cont') await this.garantirContabil();
         if (this.aba === 'caixa') await this.garantirCaixa();
+        if (this.aba === 'anexos') { await this.garantirInad(); if (this.garantirPipeline) await this.garantirPipeline(); }
         // resolve as promessas do contábil para leitura síncrona na tela
         const res = {};
         await Promise.all(Object.entries(this.cont).map(([ch, p]) => p.then((v) => { res[ch] = v; }, () => {})));
@@ -294,7 +295,7 @@
       else if (this.aba === 'oper') corpo = this.htmlOper(cols);
       else if (this.aba === 'cont') corpo = this.htmlCont(cols, contPode);
       else if (this.aba === 'caixa') corpo = this.htmlCaixa(cols);
-      else if (this.aba === 'anexos') corpo = this.htmlAnexos();
+      else if (this.aba === 'anexos') corpo = this.htmlAnexos(cols);
       else corpo = this.htmlPainel(cols, contPode);
       el.innerHTML = `<div class="mf">
         <div class="mf-head"><div><h2>Book de resultados</h2><p>Livro gerencial para os sócios: dados operacionais, caixa e contábil, por mês, trimestre, semestre ou ano. Os números vêm das telas de origem do Integra, com as mesmas regras; nada é recalculado aqui.</p></div></div>
@@ -544,8 +545,94 @@
       return `<div class="mf-card"><p>Números do Financeiro › Resultado de caixa para ${mesTxt}: o mês e o acumulado do ano até o fim do período${this.tipo === 'mes' ? '' : ' (para trimestre, semestre e ano, a tela de origem mostra o último mês e o acumulado)'}. O realizado segue o Fechamento de meses do Integra.</p></div>`
         + tab(X.ent, false) + tab(X.sai, true) + ml;
     },
-    htmlAnexos() {
-      return `<div class="mf-card"><h3>04 Anexos</h3><p>Entram na fase 2: inadimplência (até e acima de 90 dias, por produto e cidade, série mensal recalculada do Sienge), cobrança jurídica (foto de cada fim de mês) e pipeline de terrenos (viabilidades por status, etapa da negociação e temperatura, com VGV geral e da Moura Leite).</p></div>`;
+    /* ---------- anexos: inadimplência (fotos diárias da Cobrança) ---------- */
+    async garantirInad() {
+      if (this.inad) return;
+      try {
+        const docs = window.DadosCobranca ? await window.DadosCobranca.tabela('inadimplencia_snapshots').listar({ ordem: ['date', 'asc'] }) : [];
+        this.inad = (docs || []).filter((d) => d && d.date && Number(d.total_value) > 1000);
+      } catch (e) { this.inad = []; this.inadErro = e.message || String(e); }
+    },
+    /** Foto do fim do mês: a última foto com data até o último dia do mês. */
+    fotoDoMes(k) { const fim = fimMes(k); let f = null; (this.inad || []).forEach((d) => { if (String(d.date) <= fim && String(d.date).slice(0, 7) === k) f = d; }); return f; },
+    agingDe(f) {
+      const o = { ate90: 0, acima90: 0, nAte: 0, nAcima: 0 };
+      (((f && f.data_json) || {}).companies || []).forEach((c) => { const a = c.aging || {}; ['d0_30', 'd31_60', 'd61_90'].forEach((x) => { o.ate90 += Number((a[x] || {}).value) || 0; o.nAte += Number((a[x] || {}).count) || 0; }); ['d91_120', 'd120p'].forEach((x) => { o.acima90 += Number((a[x] || {}).value) || 0; o.nAcima += Number((a[x] || {}).count) || 0; }); });
+      return o;
+    },
+    /* ---------- anexos: pipeline de terrenos (viabilidades) ---------- */
+    async garantirPipeline() {
+      if (this.pipe) return;
+      try {
+        if (typeof window.crmCarregarGrupoSobDemanda === 'function') await window.crmCarregarGrupoSobDemanda('orcamento');
+        const V = window.OrionViabilidadeCalc, B = window.OrionBanco;
+        if (!V || !B || !B.db) throw new Error('O motor das viabilidades não carregou.');
+        this.lendo = 'Calculando o VGV das viabilidades…'; this.pintar();
+        const pad = window.OrionPremissasApp ? JSON.parse(JSON.stringify(window.OrionPremissasApp.FUNDING_PADRAO)) : {};
+        const [snap, tax] = await Promise.all([B.getDocs(B.collection(B.db, 'orion_viabilidades')), window.OrionStore.ler('taxas_funding', pad)]);
+        const docs = []; snap.forEach((d) => { const x = d.data(); if (x && !x.excluido) { x._id = d.id; docs.push(x); } });
+        // uma linha por projeto: a viabilidade mais recente (o nome sem a data "dd/mm/aaaa - " da importação)
+        const nomeBase = (n) => String(n || '').replace(/^\d{2}\/\d{2}\/\d{4}\s*-\s*/, '').trim();
+        const em = (x) => String(x.criado_em && x.criado_em.seconds ? new Date(x.criado_em.seconds * 1000).toISOString() : x.criado_em || x.created_at || x.importado_em || '');
+        const porNome = {};
+        docs.forEach((x) => { const k = this.normP(nomeBase(x.project_name)); if (!porNome[k] || em(x) > em(porNome[k])) porNome[k] = x; });
+        let perc = null; try { perc = window.OrionPercentuais ? await window.OrionPercentuais.versaoVigente() : null; } catch (e) { perc = null; }
+        const linhas = Object.values(porNome).map((x) => {
+          let fases = []; try { fases = Array.isArray(x.fases) ? x.fases : JSON.parse(x.fases_json || '[]'); } catch (e) { fases = []; }
+          let vgv = 0, lanc = '';
+          try { const d = Object.assign({}, x, { fases }); fases.forEach((f, i) => { const r = V.calcular(V.faseDoDoc(d, i), null, tax.itens || {}); (r.monthly_cashflow || []).forEach((m) => { vgv += Number(m.VGV_Vendido) || 0; }); }); } catch (e) { vgv = null; }
+          lanc = fases.map((y) => String((y.dates || {}).data_lancamento || '').slice(0, 7)).filter((t) => /^\d{4}-\d{2}$/.test(t)).sort()[0] || '';
+          const arq = /(?:^|[_\/])(\d{5})_/.exec(String(x.arquivo_origem || '').split('/').pop() || '');
+          const cc = String(x.obra_cc || (arq ? arq[1] : '')).replace(/\D/g, '');
+          const pl = perc && (perc.linhas || []).find((l) => (cc && String(l.cod).replace(/\D/g, '').slice(0, 5) === cc) || this.normP(l.projeto).indexOf(this.normP(nomeBase(x.project_name))) >= 0);
+          return { nome: nomeBase(x.project_name), cidade: x.city || '', cc, status: x.status_landbank || '', etapa: x.etapa_negociacao || '', temp: x.temperatura || '', lanc, vgv, ml: pl ? Number(pl.mlFinal) : null };
+        });
+        this.pipe = { linhas };
+      } catch (e) { this.pipe = { erro: e.message || String(e), linhas: [] }; }
+    },
+    htmlPipeline() {
+      const X = this.pipe;
+      if (!X) return '';
+      if (X.erro) return `<div class="mf-card"><h3>Pipeline de terrenos</h3><p>${this.esc(X.erro)}</p></div>`;
+      const fora = /^(em andamento|lançamento|lancamento|encerrado)$/i;
+      const L = X.linhas.filter((l) => !fora.test(l.status) && l.etapa !== 'Descartada');
+      const agrupa = (campo, ordem) => { const m = {}; L.forEach((l) => { const k = l[campo] || 'Sem informação'; const o = m[k] || (m[k] = { n: 0, vgv: 0, ml: 0 }); o.n += 1; o.vgv += l.vgv || 0; if (l.ml != null) o.ml += (l.vgv || 0) * l.ml; }); const ks = Object.keys(m).sort((a, b) => (ordem.indexOf(a) < 0 ? 99 : ordem.indexOf(a)) - (ordem.indexOf(b) < 0 ? 99 : ordem.indexOf(b))); return ks.map((k) => `<tr><td class="l">${this.esc(k)}</td><td>${this.fi(m[k].n)}</td><td>${this.fmi(m[k].vgv)}</td><td>${this.fmi(m[k].ml)}</td></tr>`).join(''); };
+      const tot = L.reduce((t, l) => t + (l.vgv || 0), 0), totMl = L.reduce((t, l) => t + (l.ml != null ? (l.vgv || 0) * l.ml : 0), 0);
+      const rows = L.slice().sort((a, b) => ((b.vgv || 0) * (b.ml == null ? 0 : b.ml)) - ((a.vgv || 0) * (a.ml == null ? 0 : a.ml))).map((l) => `<tr><td class="l">${this.esc(l.nome)}${l.cidade ? ' <small>' + this.esc(l.cidade) + '</small>' : ''}</td><td>${this.esc(l.status || '—')}</td><td>${this.esc(l.etapa || '—')}</td><td>${this.esc(l.temp || '—')}</td><td>${l.lanc ? MES[Number(l.lanc.slice(5, 7)) - 1] + '/' + l.lanc.slice(2, 4) : '—'}</td><td>${this.fmi(l.vgv)}</td><td>${l.ml != null ? this.fp(l.ml) : '—'}</td><td>${l.ml != null ? this.fmi((l.vgv || 0) * l.ml) : '—'}</td></tr>`).join('');
+      const cab = '<thead><tr><th class="l">Grupo</th><th>Terrenos</th><th>VGV (R$ mi)</th><th>VGV Moura Leite (R$ mi)</th></tr></thead>';
+      return `<div class="mf-card"><h3>Pipeline de terrenos · ${this.fi(L.length)} terrenos · VGV R$ ${this.fmi(tot)} mi · Moura Leite R$ ${this.fmi(totMl)} mi</h3>
+        <div class="bk-2col"><div><h4 class="bk-sec">Por status do empreendimento</h4><table class="cc-table mf-tab">${cab}<tbody>${agrupa('status', ['Viabilidade', 'Aprovação', 'Standby'])}</tbody></table></div>
+        <div><h4 class="bk-sec">Por etapa da negociação</h4><table class="cc-table mf-tab">${cab}<tbody>${agrupa('etapa', ['Prospecção', 'Comitê', 'Proposta', 'Contraproposta', 'Contrato', 'PUP'])}</tbody></table></div>
+        <div><h4 class="bk-sec">Por temperatura</h4><table class="cc-table mf-tab">${cab}<tbody>${agrupa('temp', ['Quente', 'Morno', 'Frio'])}</tbody></table></div></div>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Terreno</th><th>Status</th><th>Etapa</th><th>Temperatura</th><th>Lançamento</th><th>VGV (R$ mi)</th><th>% Moura Leite</th><th>VGV Moura Leite (R$ mi)</th></tr></thead><tbody>${rows}</tbody></table></div>
+        ${this.fonte('Órion › Viabilidades: a versão mais recente de cada projeto (sem os já lançados, em andamento, encerrados e os descartados). VGV = soma do VGV vendido do fluxo da viabilidade. % Moura Leite = % final do cadastro Percentuais dos empreendimentos (versão vigente). Etapa da negociação e temperatura: campos da própria viabilidade.', 'orion-viabilidades', 'Viabilidades')}</div>`;
+    },
+    htmlAnexos(cols) {
+      if (!this.inad) return this.precisa('a inadimplência');
+      const P = cols[0], fimI = idx(P.fim), meses = [];
+      for (let i = fimI - 12; i <= fimI; i++) meses.push(deIdx(i));
+      const fotos = meses.map((k) => ({ k, f: this.fotoDoMes(k) }));
+      const tem = fotos.filter((x) => x.f);
+      const primeira = (this.inad[0] || {}).date;
+      const nomeCc = (id) => { const c = ((window.AppState && (window.AppState.cachedCostCenters || window.AppState.costCenters)) || []).find((x) => String(x.id) === String(id)); return c ? c.name : id; };
+      const linhas = fotos.map(({ k, f }) => {
+        if (!f) return `<tr><td class="l">${MES[Number(k.slice(5, 7)) - 1]}/${k.slice(2, 4)}</td><td colspan="7"><small>sem foto da Cobrança neste mês</small></td></tr>`;
+        const a = this.agingDe(f);
+        return `<tr><td class="l">${MES[Number(k.slice(5, 7)) - 1]}/${k.slice(2, 4)} <small>(${String(f.date).slice(8, 10)}/${String(f.date).slice(5, 7)})</small></td><td>${this.fmil(f.total_value)}</td><td>${this.fi(f.total_count)}</td><td>${this.fi(f.total_customers)}</td><td>${this.fmil(a.ate90)}</td><td>${this.fmil(a.acima90)}</td><td>${this.fmil(f.subjudice_value)}</td><td>${this.fi(f.subjudice_count)}</td></tr>`;
+      }).join('');
+      const fF = (fotos[fotos.length - 1] || {}).f;
+      let porProd = '';
+      if (fF) {
+        const ccs = [];
+        (((fF.data_json || {}).companies) || []).forEach((c) => (c.cost_centers || []).forEach((x) => ccs.push({ id: x.id, n: Number(x.count) || 0, v: Number(x.value) || 0 })));
+        const tot = ccs.reduce((t, x) => t + x.v, 0);
+        porProd = `<div class="mf-card"><h3>Vencido por produto · ${MES[Number(P.fim.slice(5, 7)) - 1]}/${P.fim.slice(2, 4)} (R$ mil)</h3><div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Centro de custo</th><th>Parcelas vencidas</th><th>Valor vencido</th><th>% do total</th></tr></thead><tbody>
+          ${ccs.sort((a, b) => b.v - a.v).slice(0, 20).map((x) => `<tr><td class="l">${this.esc(x.id)} ${this.esc(nomeCc(x.id))}</td><td>${this.fi(x.n)}</td><td>${this.fmil(x.v)}</td><td>${tot ? this.fp(x.v / tot) : '—'}</td></tr>`).join('')}</tbody></table></div></div>`;
+      }
+      return `<div class="mf-card"><h3>Inadimplência e cobrança jurídica (R$ mil)</h3>
+        <p>Posição no fim de cada mês, pela foto diária da Cobrança (a última do mês). As fotos começam em ${primeira ? String(primeira).slice(8, 10) + '/' + String(primeira).slice(5, 7) + '/' + String(primeira).slice(0, 4) : '—'}; meses anteriores aparecem sem foto. Jurídico = títulos em subjudice no Sienge.</p>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Mês</th><th>Vencido total</th><th>Parcelas</th><th>Clientes</th><th>Até 90 dias</th><th>Acima de 90 dias</th><th>Jurídico (valor)</th><th>Jurídico (títulos)</th></tr></thead><tbody>${linhas}</tbody></table></div>
+        ${this.fonte('Cobrança › fotos da inadimplência (tabela inadimplencia_snapshots), 100% de cada empresa.', '', '')}</div>${porProd}${tem.length ? '' : ''}${this.htmlPipeline ? this.htmlPipeline(cols) : ''}`;
     },
     htmlPainel(cols, contPode) {
       const P = cols[0], PY = cols.find((c) => c.id === 'py');
