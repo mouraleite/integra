@@ -11810,6 +11810,29 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .rcx-ml-cx tr.is-cx-fim th, .rcx-ml-cx tr.is-cx-fim td { background: #1D5A36; color: #fff; font-weight: 800; }
 .rcx-ml-cx tr.is-cx-fim td.is-neg { color: #fff; }
 @media (max-width: 1100px) { .rcx-cx-cards { grid-template-columns: 1fr; } }
+/* Caixa ML: colunas compactas e cabeçalho alinhado (08/12/2026) */
+.rcx-ml-scroll:has(.rcx-ml-cx) { max-height: 70vh; }
+.rcx-ml.rcx-ml-cx { min-width: 0; width: max-content; max-width: none; font-size: 0.78rem; }
+.rcx-ml-cx th, .rcx-ml-cx td { padding: 5px 10px; }
+.rcx-ml-cx thead th { min-width: 0; height: 30px; box-sizing: border-box; vertical-align: middle; }
+.rcx-ml-cx thead th:first-child { min-width: 0; }
+.rcx-ml-cx thead tr:first-child th[rowspan] { width: 300px; min-width: 300px; text-align: left; vertical-align: bottom; padding-bottom: 8px; }
+.rcx-ml-cx thead tr:nth-child(2) th { text-align: right; width: 82px; min-width: 82px; }
+.rcx-ml-cx thead tr:nth-child(2) th:first-child { text-align: right; min-width: 82px; }
+.rcx-ml-cx thead tr:first-child th:not([rowspan]) { text-align: center; letter-spacing: .03em; border-bottom: 1px solid rgba(255,255,255,.35); }
+.rcx-ml-cx tbody th { width: 300px; min-width: 300px; max-width: 300px; white-space: normal; }
+.rcx-ml-cx td { width: 82px; min-width: 82px; }
+.rcx-ml-cx .rcx-ml-no { display: inline-block; text-align: left; }
+.rcx-ml-cx .rcx-ml-no.sem-seta { padding-left: 12px; }
+.rcx-ml-cx tr.is-n1 th { padding-left: 24px; }
+.rcx-ml-cx tr.is-n2 th { padding-left: 38px; }
+.rcx-ml-cx tbody tr:hover th, .rcx-ml-cx tbody tr:hover td { background: #eaf4ee; }
+.rcx-ml-cx tr.is-cx-fim:hover th, .rcx-ml-cx tr.is-cx-fim:hover td { background: #1D5A36; }
+.rcx-cx-card { padding: 10px 14px 12px; }
+.rcx-cx-tres > div { justify-content: flex-start; }
+.rcx-cx-tres span { min-height: 1.2em; font-weight: 600; color: #475569; }
+.rcx-cx-tres b { font-size: 1.6rem; line-height: 1.2; }
+.rcx-cx-tres small { min-height: 1.2em; }
 
 .mut-page { display: flex; flex-direction: column; gap: 12px; }
 .mut-nota { margin: 0; color: #64748b; font-size: 0.86rem; }

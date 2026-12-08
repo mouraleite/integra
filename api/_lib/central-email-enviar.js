@@ -515,6 +515,19 @@ module.exports = async function handler(req, res) {
     } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }
   // Laudo da WeSend já gravado na unidade do Sienge pelo navegador (suspensão): marca o envio para não subir de novo.
+  // 08/12/2026: para onde o envio de um cliente vai (e-mail e celular do cadastro do Sienge, lidos agora). Só o administrador.
+  if (corpo.contato != null && corpo.contato !== "") {
+    if (!(await souAdminDe(req))) return responder(res, 403, { error: "Só o administrador." });
+    const cid = String(corpo.contato).replace(/\D/g, "");
+    if (!cid) return responder(res, 400, { error: "Cliente inválido." });
+    let emails = [];
+    let celular = "";
+    const erros = [];
+    try { emails = await emailDoCliente(cid); } catch (e) { erros.push("e-mail: " + String((e && e.message) || e).slice(0, 120)); }
+    try { celular = await celularDoCliente(cid); } catch (e) { erros.push("celular: " + String((e && e.message) || e).slice(0, 120)); }
+    return responder(res, 200, { emails, celular: celular ? telefoneMascarado(celular) : "", erros });
+  }
+
   if (typeof corpo.laudoSienge === "string" && corpo.laudoSienge) {
     try {
       const e = await lerEnvio(String(corpo.laudoSienge));
@@ -639,6 +652,16 @@ module.exports = async function handler(req, res) {
     });
   };
 
+  // 08/12/2026: clientes de teste (configuracoes "central_email_clientes_teste" = { clientes: [ids] }). Enquanto a WeSend
+  // está em validação, o envio de um cliente só para eles sai como teste: não conta como notificação e pode repetir.
+  let clientesTeste = new Set();
+  try {
+    const rc = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", "central_email_clientes_teste").maybeSingle();
+    const v = rc && rc.data && rc.data.valor;
+    const lista = v && Array.isArray(v.clientes) ? v.clientes : [];
+    clientesTeste = new Set(lista.map((x) => String(x).trim()).filter(Boolean));
+  } catch (e) {}
+
   let templates;
   try { templates = await lerTemplates(); } catch (e) { return responder(res, 502, { error: "Não consegui ler os templates no banco." }); }
   const { dia, hora } = agoraBrasil();
@@ -656,7 +679,7 @@ module.exports = async function handler(req, res) {
       if (!templateId || !customerId || !titulo) throw new Error("Dados do cliente incompletos.");
       const t = templates.find((x) => x && String(x.id) === templateId);
       // Teste do administrador com um cliente só (reenviar): vale também para template aguardando aprovação.
-      const testePendente = !!(t && reenviar && itens.length === 1 && t.status === "pendente");
+      const testePendente = !!(t && reenviar && itens.length === 1 && (t.status === "pendente" || clientesTeste.has(String(customerId))));
       if (!t || (t.status !== "aprovado" && !testePendente) || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
       // Suspensão: só pela suspensão do contrato (qualquer usuário logado que efetiva); fora dela, recusado.
       const suspensao = gatilhoDe(t) === "suspensao";
