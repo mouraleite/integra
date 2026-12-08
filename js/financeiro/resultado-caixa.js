@@ -4031,7 +4031,7 @@ const ResultadoCaixaApp = {
     const varLinha = (dados.linhas || []).find((l) => l.id === "g_12");
     const grupos = (dados.linhas || []).filter((l) => l.level === 0 && l.id !== "g_12");
     const escolhidas = new Set(this.mlSelecionadas(dados).map(String));
-    const abertura = (dados.contas || []).filter((c) => escolhidas.has(String(c.numero))).reduce((s, c) => s + (Number(c.abertura) || 0), 0);
+    const abertura = this.aberturaMl(dados, escolhidas);
     const vm = (varLinha && varLinha.meses) || Array.from({ length: 12 }, () => ({ o: 0, r: 0, f: 0 }));
 
     // Colunas
@@ -4717,6 +4717,7 @@ const ResultadoCaixaApp = {
       if (this._mlToken !== token) return;
       dados.key = key;
       this.mlDados = dados;
+      this.saldoInicialDfc(dados, token);
       if (!this._mlExpand) {
         (dados.linhas || []).forEach((n) => { if (n.level === 0 && n.hasKids) this.mlAbertos[n.id] = true; });
         this._mlExpand = true;
@@ -4727,6 +4728,37 @@ const ResultadoCaixaApp = {
     }
     this.mlLendo = false;
     if (this._mlToken === token && this.aba === "caixa") this.render();
+  },
+
+  /* 08/12/2026: o saldo inicial do Caixa ML é o mesmo do acompanhamento do DFC 2027: saldo de 31/12 do ano anterior
+     nas contas marcadas no DFC (balancete da empresa 1). Sem essa leitura, fica a soma das contas correntes marcadas aqui. */
+  async saldoInicialDfc(dados, token) {
+    if (typeof OrcamentoDfcApp === "undefined" || !dados || Number(dados.ano) !== 2026) return;
+    const D = OrcamentoDfcApp;
+    try {
+      if (typeof D.garantir === "function") D.garantir();
+      if (!document.getElementById("orc-dfc-body")) D.selectedCompanyIds = ["1"];
+      if (!(D._saldoChave === D.chaveSaldos() && D._saldoEstado === "ok")) {
+        if (D._saldoEstado === "lendo" && D._saldoChave === D.chaveSaldos()) {
+          for (let i = 0; i < 240 && D._saldoEstado === "lendo"; i++) await new Promise((r) => setTimeout(r, 500));
+        } else {
+          await D.carregarSaldos();
+        }
+      }
+      if (D._saldoEstado !== "ok") return;
+      const data = D.dataSaldo(2026, 0);
+      if (!D._saldoMap || !D._saldoMap[data]) return;
+      dados.aberturaDfc = D.somaSaldo(data);
+      dados.aberturaDfcData = data;
+    } catch (e) {
+      return;
+    }
+    if (this._mlToken === token && this.mlDados === dados && this.aba === "caixa") this.render();
+  },
+
+  aberturaMl(dados, escolhidas) {
+    if (dados && Number.isFinite(dados.aberturaDfc)) return dados.aberturaDfc;
+    return ((dados && dados.contas) || []).filter((c) => escolhidas.has(String(c.numero))).reduce((s, c) => s + (Number(c.abertura) || 0), 0);
   },
 
   async lerCaixaMl(ano, mes, arq) {
@@ -5192,7 +5224,7 @@ const ResultadoCaixaApp = {
       return `<label class="rcx-ml-conta${ruim ? " is-fora" : ""}"><input type="checkbox" ${on ? "checked" : ""} onchange="ResultadoCaixaApp.toggleContaMl('${caixaEsc(c.numero)}', this.checked)"> <b>${caixaEsc(c.numero)}</b> ${caixaEsc(c.nome)}</label>`;
     }).join("");
     const contasSel = (dados.contas || []).filter((c) => escolhidas.has(String(c.numero)));
-    const abertura = contasSel.reduce((s, c) => s + (Number(c.abertura) || 0), 0);
+    const abertura = this.aberturaMl(dados, escolhidas);
     const varOrc = (dados.linhas || []).find((l) => l.id === "g_12");
     const celS = (v) => cel(v, Number(v) < -0.5 ? "is-neg" : "");
     const snaps = [];
@@ -5221,7 +5253,7 @@ const ResultadoCaixaApp = {
           <tr class="is-formula"><th>Variação</th>${par(atual.varO, atual.varR)}</tr>
         </tbody>
       </table></div>
-      <p class="rcx-ajuda">Variação = saldo final − saldo inicial. O saldo inicial de janeiro é o caixa das contas correntes em 01/01. O orçado soma a linha 12 do DFC. O realizado soma o extrato das contas marcadas.</p>
+      <p class="rcx-ajuda">Variação = saldo final − saldo inicial. ${Number.isFinite(dados.aberturaDfc) ? "O saldo inicial de janeiro é o mesmo do acompanhamento do DFC 2027 (saldo de " + caixaEsc(OrcamentoDfcApp.dataBr(dados.aberturaDfcData)) + " nas contas marcadas lá)." : "O saldo inicial de janeiro é o caixa das contas correntes em 01/01 (o saldo do DFC 2027 ainda não foi lido)."} O orçado soma a linha 12 do DFC. O realizado soma o extrato das contas marcadas.</p>
       <div class="rcx-ml-scroll"><table class="rcx-ml">
         <thead><tr><th>Mês</th>${trilha}</tr><tr><th></th>${trilhaSub}</tr></thead>
         <tbody>
