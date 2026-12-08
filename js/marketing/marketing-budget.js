@@ -1933,38 +1933,76 @@ const MarketingBudgetApp = {
       usados.add(n.toLowerCase());
       return n;
     };
-    const fila = titulos.slice();
-    const trabalhador = async () => {
-      while (fila.length) {
-        const x = fila.shift();
-        try {
-          const data = await window.siengeFetchWithRetry("/bills/" + encodeURIComponent(x.titulo) + "/attachments", 1);
-          const anexos = ((data && data.results) || []).map((a) => ({
-            id: a.attachmentid != null ? a.attachmentid : a.attachmentId,
-            name: String(a.name || "anexo.pdf"),
-            description: String(a.description || "").trim()
-          })).filter((a) => a.id != null && a.id !== "");
-          if (!anexos.length) semAnexo.push(x);
-          for (const a of anexos) {
-            const res = await fetch(base + "/bills/" + encodeURIComponent(x.titulo) + "/attachments/" + encodeURIComponent(a.id), { headers });
-            const tipo = String(res.headers.get("content-type") || "");
-            if (!res.ok || /json|text\/html/i.test(tipo)) { falhas.push(x.titulo + " (" + a.name + ")"); continue; }
-            const blob = await res.blob();
-            const ext = ((a.name.match(/\.([a-z0-9]{2,5})$/i) || [, "pdf"])[1]).toLowerCase();
-            const doc = limpa([x.docId, x.docNum].filter(Boolean).join(" ")) || ("Título " + x.titulo);
-            const extra = anexos.length > 1 && a.description && !/^pdf$/i.test(a.description) ? " - " + limpa(a.description) : "";
-            const nome = limpa(doc + " - " + (x.credor || "sem credor") + extra).slice(0, 150);
-            zip.file(nomeUnico(nome, ext), blob);
-          }
-        } catch (e) {
-          falhas.push(String(x.titulo));
-        }
-        feitos++;
+    /* 08/12/2026: um título por vez, com pausa entre as chamadas e novas tentativas com espera crescente.
+       Em paralelo o Sienge limitava (429) e parte dos títulos não vinha no zip. */
+    const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+    let pausa = 600;
+    const temporario = (st) => st === 429 || st === 408 || st >= 500;
+    const chamar = async (path) => {
+      const esperas = [2000, 5000, 10000, 20000];
+      for (let t = 0; ; t++) {
+        await espera(pausa);
+        let res = null;
+        try { res = await fetch(base + path, { headers }); } catch (e) { res = null; }
+        const st = res ? res.status : 0;
+        const tipo = res ? String(res.headers.get("content-type") || "") : "";
+        const htmlNoArquivo = res && res.ok && /\/attachments\/[^/]+$/.test(path) && /json|text\/html/i.test(tipo);
+        if (res && res.ok && !htmlNoArquivo) return res;
+        if (res && !temporario(st) && !htmlNoArquivo) return res;
+        if (st === 429) pausa = Math.min(pausa * 2, 3000);
+        if (t >= esperas.length) return res;
+        if (btn) btn.textContent = "Aguardando o Sienge… " + feitos + " de " + titulos.length;
+        await espera(esperas[t]);
         progresso();
       }
     };
+    const baixarTitulo = async (x) => {
+      const lr = await chamar("/bills/" + encodeURIComponent(x.titulo) + "/attachments");
+      if (lr && lr.status === 404) { semAnexo.push(x); return true; }
+      if (!lr || !lr.ok) return false;
+      const data = await lr.json().catch(() => null);
+      if (!data) return false;
+      const anexos = ((data && data.results) || []).map((a) => ({
+        id: a.attachmentid != null ? a.attachmentid : a.attachmentId,
+        name: String(a.name || "anexo.pdf"),
+        description: String(a.description || "").trim()
+      })).filter((a) => a.id != null && a.id !== "");
+      if (!anexos.length) { semAnexo.push(x); return true; }
+      const arquivos = [];
+      for (const a of anexos) {
+        const res = await chamar("/bills/" + encodeURIComponent(x.titulo) + "/attachments/" + encodeURIComponent(a.id));
+        const tipo = res ? String(res.headers.get("content-type") || "") : "";
+        if (!res || !res.ok || /json|text\/html/i.test(tipo)) return false;
+        arquivos.push({ a: a, blob: await res.blob() });
+      }
+      arquivos.forEach(({ a, blob }) => {
+        const ext = ((a.name.match(/\.([a-z0-9]{2,5})$/i) || [, "pdf"])[1]).toLowerCase();
+        const doc = limpa([x.docId, x.docNum].filter(Boolean).join(" ")) || ("Título " + x.titulo);
+        const extra = anexos.length > 1 && a.description && !/^pdf$/i.test(a.description) ? " - " + limpa(a.description) : "";
+        const nome = limpa(doc + " - " + (x.credor || "sem credor") + extra).slice(0, 150);
+        zip.file(nomeUnico(nome, ext), blob);
+      });
+      return true;
+    };
+    const pendentes = [];
     try {
-      await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
+      for (const x of titulos) {
+        let ok = false;
+        try { ok = await baixarTitulo(x); } catch (e) { ok = false; }
+        if (!ok) pendentes.push(x);
+        feitos++;
+        progresso();
+      }
+      if (pendentes.length) {
+        if (btn) btn.textContent = "Repetindo " + pendentes.length + " que falharam…";
+        await espera(15000);
+        pausa = Math.max(pausa, 1500);
+        for (const x of pendentes) {
+          let ok = false;
+          try { ok = await baixarTitulo(x); } catch (e) { ok = false; }
+          if (!ok) falhas.push(String(x.titulo));
+        }
+      }
       const n = Object.keys(zip.files).length;
       if (!n) { alert("Nenhum anexo encontrado nos " + titulos.length + " títulos da tabela."); return; }
       const out = await zip.generateAsync({ type: "blob" });
