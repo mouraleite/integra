@@ -4529,6 +4529,13 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   } else if (tabId === "cartao-credito") {
     if (window.CartaoClaraApp && typeof CartaoClaraApp.init === "function") CartaoClaraApp.init();
   } else if (tabId === "cartao-config") {
+    // Tela aberta por outro caminho (ex.: recarregar a página): mostra o subitem no menu.
+    const subCfg = document.getElementById("submenu-cartao-config");
+    if (subCfg && subCfg.style.display === "none") {
+      subCfg.style.display = "";
+      const seta = document.querySelector('[onclick*="submenu-cartao-config"]');
+      if (seta) seta.classList.add("is-aberto");
+    }
     if (window.CartaoConfigApp && typeof CartaoConfigApp.init === "function") CartaoConfigApp.init();
   } else if (tabId === "parametrizacao-parceiro") {
     if (typeof ParametrizacaoParceiroApp !== "undefined") ParametrizacaoParceiroApp.init();
@@ -9074,6 +9081,18 @@ async function loadAndApplyPermissions() {
     }
   });
 }
+
+/** Seta de um item do menu que tem subitens (ex.: Cartão de crédito › Configurações): abre/fecha sem trocar de tela. */
+function toggleSubNav(event, submenuId) {
+  if (event) { event.preventDefault(); event.stopPropagation(); }
+  const submenu = document.getElementById(submenuId);
+  if (!submenu) return;
+  const abrir = submenu.style.display === "none";
+  submenu.style.display = abrir ? "" : "none";
+  const seta = event && event.currentTarget;
+  if (seta && seta.classList) seta.classList.toggle("is-aberto", abrir);
+}
+window.toggleSubNav = toggleSubNav;
 
 function toggleNavMenu(event, submenuId) {
   if (event) {

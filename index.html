@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=61743bfe8c">
+  <link rel="stylesheet" href="css/style.css?v=7af9218846">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1138,8 +1138,8 @@
                   <a onclick="switchTab('gerar-pagamento', 'Gerar Pagamento')">Gerar Pagamento</a>
                 </li>
                 <li data-tab="cartao-credito" data-module="sub_fin_cp_cartao_credito_acessar">
-                  <a onclick="switchTab('cartao-credito', 'Cartão de crédito')">Cartão de crédito</a>
-                  <ul class="nav-submenu">
+                  <a class="nav-com-seta" onclick="switchTab('cartao-credito', 'Cartão de crédito')"><span>Cartão de crédito</span><span class="nav-sub-seta" title="Mostrar/ocultar configurações" onclick="toggleSubNav(event, 'submenu-cartao-config')"><i data-lucide="chevron-down" class="nav-chevron"></i></span></a>
+                  <ul class="nav-submenu" id="submenu-cartao-config" style="display: none;">
                     <li data-tab="cartao-config" data-module="sub_fin_cp_cartao_credito_acessar">
                       <a onclick="switchTab('cartao-config', 'Configurações do cartão de crédito')">Configurações</a>
                     </li>
@@ -8948,7 +8948,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=71205f1f89"></script>
+  <script defer src="js/nucleo/app.js?v=c9f4ea8304"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=b7d9177e41"></script>
