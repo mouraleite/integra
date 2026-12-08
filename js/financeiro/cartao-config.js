@@ -5,6 +5,7 @@
  *  - Empresas de cada cartão: só os títulos dessas empresas entram na busca e nos alertas "pode ser do cartão".
  *  - Departamentos de cada colaborador que tem cartão (um ou mais, da lista do Sienge). Vale para todos os
  *    cartões da pessoa (Clara e Itaú): a compra só casa com título de um desses departamentos.
+ *  - Nome de cada cartão (final + nome, ex.: 7130 = "Anúncios Avaré"): aparece ao lado do cartão nas despesas.
  * Grava em CONFIG_CARTOES (js/financeiro/cartao-conciliacao.js), o mesmo documento que a conciliação lê.
  */
 const CartaoConfigApp = {
@@ -70,7 +71,11 @@ const CartaoConfigApp = {
     const colaboradores = {};
     Object.keys(dados.colaboradores || {}).forEach((k) => {
       const c = dados.colaboradores[k] || {};
-      colaboradores[k] = { nome: c.nome || k, departamentos: b.depsDoColaborador(c).map((d) => ({ id: String(d.id), nome: d.nome || "" })) };
+      colaboradores[k] = {
+        nome: c.nome || k,
+        departamentos: b.depsDoColaborador(c).map((d) => ({ id: String(d.id), nome: d.nome || "" })),
+        cartoes: (Array.isArray(c.cartoes) ? c.cartoes : []).map((x) => ({ final: String(x.final || ""), nome: String(x.nome || "") }))
+      };
     });
     const empresas = {};
     Object.keys(CARTOES_CONCILIACAO).forEach((k) => {
@@ -80,7 +85,7 @@ const CartaoConfigApp = {
         const d = antigos[ch];
         const chave = d && d.portador ? b.chaveColaborador(d.portador) : "";
         if (!chave || !d.id) return;
-        if (!colaboradores[chave]) colaboradores[chave] = { nome: this.nomeBonito(d.portador), departamentos: [] };
+        if (!colaboradores[chave]) colaboradores[chave] = { nome: this.nomeBonito(d.portador), departamentos: [], cartoes: [] };
         const lista = colaboradores[chave].departamentos;
         if (!lista.some((x) => x.id === String(d.id))) lista.push({ id: String(d.id), nome: d.nome || "" });
       });
@@ -92,7 +97,7 @@ const CartaoConfigApp = {
     const b = this.base();
     const root = document.getElementById(this.ROOT);
     if (!root || !b) return;
-    if (!this.state) this.state = { carregando: true, empresas: {}, colaboradores: {}, aberto: {}, consulta: {}, depAberto: "", depConsulta: "", listaEmp: null, listaDep: null, erro: "", aviso: "", novo: "", alterado: false };
+    if (!this.state) this.state = { carregando: true, colabAberto: false, empresas: {}, colaboradores: {}, aberto: {}, consulta: {}, depAberto: "", depConsulta: "", listaEmp: null, listaDep: null, erro: "", aviso: "", novo: "", alterado: false };
     if (this.state.alterado) { this.render(); return; }
     this.state.carregando = true;
     this.render();
@@ -143,11 +148,24 @@ const CartaoConfigApp = {
     <style>
       .ccfg-emp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:8px 0 4px;}
       .ccfg-dep .ml-emp-filter-label{display:none;}
-      .ccfg-dep .ml-emp-filter{max-width:420px;}
+      .ccfg-dep .ml-emp-filter{max-width:420px;width:100%;min-width:0;box-sizing:border-box;}
       .ccfg-dep-nomes{margin-top:4px;font-size:.75rem;color:#64748b;}
       .ccfg-novo{display:flex;gap:8px;align-items:flex-end;margin:8px 0;}
       .ccfg-novo input{height:40px;width:100%;box-sizing:border-box;}
       .ccfg-novo .btn{height:40px;margin:0;display:inline-flex;align-items:center;gap:6px;}
+      .ccfg-titulo{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;user-select:none;}
+      .ccfg-titulo .tvig-section-title{margin:0;}
+      .ccfg-titulo small{font-weight:500;color:#64748b;font-size:.78rem;margin-left:6px;}
+      .ccfg-seta{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:6px;color:#1b8253;}
+      .ccfg-seta:hover{background:#e8f5ee;}
+      .ccfg-seta svg{transition:transform .2s ease;}
+      .ccfg-seta.is-aberto svg{transform:rotate(180deg);}
+      .ccfg-cartao{display:flex;gap:6px;align-items:center;margin:0 0 4px;}
+      .ccfg-cartao .ccla-campo{height:34px;box-sizing:border-box;}
+      .ccfg-cartao .ccfg-final{width:78px;flex:0 0 78px;}
+      .ccfg-cartao .ccfg-nome{flex:1 1 auto;min-width:0;}
+      .ccfg-mais{background:none;border:none;color:#1b8253;font-size:.78rem;font-weight:600;cursor:pointer;padding:2px 0;display:inline-flex;align-items:center;gap:4px;}
+      .ccfg-mais svg{width:14px;height:14px;}
       @media (max-width:900px){.ccfg-emp{grid-template-columns:1fr;}}
     </style>`;
   },
@@ -174,6 +192,7 @@ const CartaoConfigApp = {
           emptyMeansAll: true, emptyLabel: "Sem departamento (qualquer um)", literalAll: true,
           nouns: { singular: "departamento", plural: "departamentos", none: "Carregando departamentos..." }
         }) : ""}${deps.length > 1 ? `<div class="ccfg-dep-nomes">${this.esc(deps.map((d) => d.nome || d.id).join(" · "))}</div>` : ""}</td>
+        <td>${this.cartoesHtml(m)}</td>
       </tr>`;
     }).join("");
     root.innerHTML = `${this.estilos()}
@@ -186,19 +205,23 @@ const CartaoConfigApp = {
           <p class="ccla-nota">Só os títulos dessas empresas entram na busca da conciliação e nos alertas "pode ser do cartão". Nenhuma marcada = todas as empresas.</p>
         </section>
         <section class="search-filter-panel tvig-params ccon-config">
-          <h3 class="tvig-section-title">Departamento de cada colaborador</h3>
-          <p class="ccla-nota">Vale para todos os cartões da pessoa (Clara e Itaú). Pode marcar mais de um. Com departamento marcado, a compra só casa com título de um desses departamentos no Sienge (título sem departamento continua valendo). A lista vem das faturas importadas; para incluir alguém que ainda não apareceu, digite o nome como está no cartão.</p>
+          <div class="ccfg-titulo" onclick="CartaoConfigApp.alternarColab()" title="${s.colabAberto ? "Recolher" : "Mostrar"} os colaboradores">
+            <h3 class="tvig-section-title">Colaboradores: departamentos e nome dos cartões<small>${lista.length} colaborador(es)</small></h3>
+            <span class="ccfg-seta${s.colabAberto ? " is-aberto" : ""}"><i data-lucide="chevron-down"></i></span>
+          </div>
+          ${s.colabAberto ? `
+          <p class="ccla-nota">Departamento: vale para todos os cartões da pessoa. Pode marcar mais de um. Com departamento marcado, a compra só casa com título de um desses departamentos no Sienge (título sem departamento continua valendo; nos cartões Itaú o departamento não filtra). Nome do cartão: informe o final do cartão e o nome que deve aparecer ao lado dele nas despesas (ex.: 7130 · Anúncios Avaré). A lista vem das faturas importadas; para incluir alguém que ainda não apareceu, digite o nome como está no cartão.</p>
           <div class="ccfg-novo">
             <div style="flex:0 1 320px;"><div class="ml-emp-filter-label">Novo colaborador</div><input type="text" id="ccfg-novo" class="ccla-campo" placeholder="Nome como aparece na fatura" value="${this.esc(s.novo)}" oninput="CartaoConfigApp.state.novo=this.value" onkeydown="if(event.key==='Enter')CartaoConfigApp.incluir()"></div>
             <button type="button" class="btn btn-secondary" onclick="CartaoConfigApp.incluir()"><i data-lucide="user-plus"></i> Incluir</button>
           </div>
           ${lista.length ? `<div class="cc-scroll" style="max-height:none;overflow:visible;">
             <table class="cc-table ccon-table">
-              <colgroup><col style="width:40%"><col></colgroup>
-              <thead><tr><th>Colaborador</th><th>Departamento</th></tr></thead>
+              <colgroup><col style="width:24%"><col style="width:38%"><col></colgroup>
+              <thead><tr><th>Colaborador</th><th>Departamento</th><th>Nome do cartão (final · nome)</th></tr></thead>
               <tbody>${linhas}</tbody>
             </table>
-          </div>` : `<div class="tvig-empty">Nenhum colaborador ainda. Importe uma fatura na tela Cartão de crédito ou inclua o nome acima.</div>`}
+          </div>` : `<div class="tvig-empty">Nenhum colaborador ainda. Importe uma fatura na tela Cartão de crédito ou inclua o nome acima.</div>`}` : ""}
           ${s.aviso ? `<p class="ccla-aviso">${this.esc(s.aviso)}</p>` : ""}
           <div class="ccon-painel-acoes">
             <button type="button" class="btn btn-primary" onclick="CartaoConfigApp.salvar()"><i data-lucide="check"></i> Salvar configurações</button>
@@ -240,7 +263,7 @@ const CartaoConfigApp = {
         const atual = () => (s.colaboradores[m.chave] && s.colaboradores[m.chave].departamentos) || [];
         const definir = (ids) => {
           const deps = ids.map((x) => { const d = (s.listaDep || []).find((y) => y.id === String(x)); return { id: String(x), nome: d ? d.nome : "" }; });
-          s.colaboradores[m.chave] = { nome: m.nome, departamentos: deps };
+          s.colaboradores[m.chave] = Object.assign({ cartoes: [] }, s.colaboradores[m.chave] || {}, { nome: m.nome, departamentos: deps });
           s.alterado = true;
           this.render();
         };
@@ -260,12 +283,78 @@ const CartaoConfigApp = {
     }
   },
 
+  alternarColab() {
+    this.state.colabAberto = !this.state.colabAberto;
+    this.state.depAberto = "";
+    this.render();
+  },
+
+  /**
+   * Cartões do colaborador para nomear: os gravados e os finais que aparecem nas faturas importadas
+   * (esses vêm com o nome em branco). Linha nova (+ cartão) entra com final e nome em branco.
+   */
+  cartoesDe(m) {
+    const s = this.state;
+    if (!s.colaboradores[m.chave]) s.colaboradores[m.chave] = { nome: m.nome, departamentos: [], cartoes: [] };
+    const c = s.colaboradores[m.chave];
+    if (!Array.isArray(c.cartoes)) c.cartoes = [];
+    m.cartoes.forEach((info) => info.finais.forEach((f) => {
+      if (!c.cartoes.some((x) => x.final === f)) c.cartoes.push({ final: f, nome: "" });
+    }));
+    return c.cartoes;
+  },
+
+  cartoesHtml(m) {
+    const lista = this.cartoesDe(m);
+    const ch = this.esc(m.chave).replace(/'/g, "&#39;");
+    return lista.map((x, j) => `<div class="ccfg-cartao">
+        <input type="text" class="ccla-campo ccfg-final" maxlength="4" inputmode="numeric" placeholder="Final" value="${this.esc(x.final)}"
+          oninput="CartaoConfigApp.setCartao('${ch}', ${j}, 'final', this.value)">
+        <input type="text" class="ccla-campo ccfg-nome" maxlength="60" placeholder="Nome que aparece nas despesas" value="${this.esc(x.nome)}"
+          oninput="CartaoConfigApp.setCartao('${ch}', ${j}, 'nome', this.value)">
+        <button type="button" class="tvig-ico" title="Tirar este cartão" onclick="CartaoConfigApp.tirarCartao('${ch}', ${j})"><i data-lucide="x"></i></button>
+      </div>`).join("")
+      + `<button type="button" class="ccfg-mais" onclick="CartaoConfigApp.maisCartao('${ch}')"><i data-lucide="plus"></i> cartão</button>`;
+  },
+
+  setCartao(chave, j, campo, valor) {
+    const c = this.state.colaboradores[chave];
+    if (!c || !c.cartoes[j]) return;
+    c.cartoes[j][campo] = campo === "final" ? String(valor || "").replace(/\D/g, "").slice(0, 4) : String(valor || "");
+    // Sem redesenhar a tela a cada letra (o cursor não sai do campo); só mostra o botão Descartar.
+    if (!this.state.alterado) { this.state.alterado = true; const foco = document.activeElement; this.render(); this.refocar(foco, chave, j, campo); }
+  },
+
+  refocar(antes, chave, j, campo) {
+    if (!antes) return;
+    const sel = antes.selectionStart;
+    const el = [...document.querySelectorAll(campo === "final" ? ".ccfg-final" : ".ccfg-nome")]
+      .find((x) => String(x.getAttribute("oninput") || "").indexOf("'" + chave + "', " + j + ",") >= 0);
+    if (el) { el.focus(); try { el.setSelectionRange(sel, sel); } catch (e) { /* campo sem cursor */ } }
+  },
+
+  maisCartao(chave) {
+    const c = this.state.colaboradores[chave];
+    if (!c) return;
+    c.cartoes = (c.cartoes || []).concat([{ final: "", nome: "" }]);
+    this.state.alterado = true;
+    this.render();
+  },
+
+  tirarCartao(chave, j) {
+    const c = this.state.colaboradores[chave];
+    if (!c || !c.cartoes[j]) return;
+    c.cartoes.splice(j, 1);
+    this.state.alterado = true;
+    this.render();
+  },
+
   incluir() {
     const s = this.state;
     const nome = String(s.novo || "").trim();
     const k = this.base().chaveColaborador(nome);
     if (!k) return;
-    if (!s.colaboradores[k]) s.colaboradores[k] = { nome: this.nomeBonito(nome), departamentos: [] };
+    if (!s.colaboradores[k]) s.colaboradores[k] = { nome: this.nomeBonito(nome), departamentos: [], cartoes: [] };
     s.novo = "";
     s.alterado = true;
     this.render();
@@ -294,7 +383,9 @@ const CartaoConfigApp = {
     Object.keys(s.colaboradores).forEach((k) => {
       const c = s.colaboradores[k];
       const deps = (c && c.departamentos || []).filter((d) => d && d.id);
-      if (deps.length) colaboradores[k] = { nome: c.nome, departamentos: deps };
+      const cartoes = (c && c.cartoes || []).map((x) => ({ final: String(x.final || "").trim(), nome: String(x.nome || "").trim() }))
+        .filter((x) => x.final && x.nome);
+      if (deps.length || cartoes.length) colaboradores[k] = { nome: c.nome, departamentos: deps, cartoes };
     });
     dados.colaboradores = colaboradores;
     dados.por = b.usuario();
@@ -302,8 +393,9 @@ const CartaoConfigApp = {
     const nuvem = await b.gravarConfig();
     if (typeof window.logCrmAudit === "function") {
       const emp = Object.keys(CARTOES_CONCILIACAO).map((k) => CARTOES_CONCILIACAO[k].rotulo + ": " + ((s.empresas[k] || []).join(", ") || "todas")).join("; ");
-      const deps = Object.keys(colaboradores).map((k) => colaboradores[k].nome + " = " + colaboradores[k].departamentos.map((d) => d.nome || d.id).join(" e ")).join("; ");
-      window.logCrmAudit({ action: "CARTAO_CONFIGURACOES", module: "Cartão de crédito", status: "ok", summary: "Empresas: " + emp + (deps ? " · Departamentos: " + deps : "") });
+      const deps = Object.keys(colaboradores).filter((k) => colaboradores[k].departamentos.length).map((k) => colaboradores[k].nome + " = " + colaboradores[k].departamentos.map((d) => d.nome || d.id).join(" e ")).join("; ");
+      const nomes = Object.keys(colaboradores).map((k) => colaboradores[k].cartoes.map((x) => x.final + " " + x.nome).join(", ")).filter(Boolean).join("; ");
+      window.logCrmAudit({ action: "CARTAO_CONFIGURACOES", module: "Cartão de crédito", status: "ok", summary: "Empresas: " + emp + (deps ? " · Departamentos: " + deps : "") + (nomes ? " · Cartões: " + nomes : "") });
     }
     // Empresa nova só aparece com uma busca nova no Sienge; departamento e empresa retirada valem na hora.
     this.apps().forEach(({ k, app }) => {
@@ -312,6 +404,8 @@ const CartaoConfigApp = {
       }
     });
     Object.assign(s, this.montarRascunho(), { alterado: false, depAberto: "", aberto: {} });
+    // Nome do cartão vale na hora nas telas de conciliação já abertas.
+    this.apps().forEach(({ app }) => { if (app.state && app.state.fatura && typeof app.render === "function") app.render(); });
     s.aviso = nuvem ? "Configurações salvas." : "As configurações ficaram salvas só neste navegador. A equipe não vê até a conexão com o banco do Integra voltar.";
     this.render();
   }

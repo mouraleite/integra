@@ -176,6 +176,18 @@ const CartaoConciliacaoBase = {
     return d && d.id ? [d] : [];
   },
 
+  /**
+   * Nome dado ao cartão nas Configurações (ex.: final 7130 = "Anúncios Avaré"). Procura primeiro nos cartões do
+   * portador; se não achar, em qualquer colaborador com esse final.
+   */
+  nomeCartao(l) {
+    const final = String((l && l.final) || "");
+    if (!final) return "";
+    const cols = CONFIG_CARTOES.dados.colaboradores || {};
+    const achar = (c) => ((c && Array.isArray(c.cartoes) ? c.cartoes : []).find((x) => String(x.final) === final) || {}).nome || "";
+    return achar(cols[this.chaveColaborador(l.portador)]) || Object.keys(cols).map((k) => achar(cols[k])).find(Boolean) || "";
+  },
+
   /** O título pode ser desta compra pelo departamento? (sem departamento no colaborador ou no título, pode) */
   depBate(l, t) {
     const deps = this.depsDaCompra(l);
@@ -1368,7 +1380,7 @@ const CartaoConciliacaoBase = {
       if (f.situacao === "pendentes" && (r.situacao === "estorno" || r.situacao === "ok" || r.situacao === "confirmado" || r.como === "semTitulo")) return false;
       if (f.situacao && f.situacao !== "pendentes" && r.situacao !== f.situacao) return false;
       if (f.portador && l.portador !== f.portador) return false;
-      if (q && this.chave([l.estabelecimento, l.portador, l.final, (l.valor / 100).toFixed(2).replace(".", ",")].concat(r.titulos.map((t) => t.titulo + " " + t.credor)).join(" ")).indexOf(q) < 0) return false;
+      if (q && this.chave([l.estabelecimento, l.portador, l.final, this.nomeCartao(l), (l.valor / 100).toFixed(2).replace(".", ",")].concat(r.titulos.map((t) => t.titulo + " " + t.credor)).join(" ")).indexOf(q) < 0) return false;
       return true;
     });
     const o = s.ordem || { campo: "data", dir: 1 };
@@ -1384,7 +1396,7 @@ const CartaoConciliacaoBase = {
       const tr = `<tr class="${r.situacao === "sem" && r.como !== "semTitulo" ? "is-alerta" : ""}">
         <td class="is-center">${this.esc(this.dataBr(l.data))}</td>
         <td title="${this.esc(l.estabelecimento + (extra ? " · " + extra : ""))}">${this.esc(l.estabelecimento)}${extra ? ` <small class="ccla-fx">${this.esc(extra)}</small>` : ""}</td>
-        <td title="${this.esc(l.portador)}">${this.esc(l.portador)} <small class="ccla-fx">•••• ${this.esc(l.final)}</small></td>
+        <td title="${this.esc(l.portador + (this.nomeCartao(l) ? " · " + this.nomeCartao(l) : ""))}">${this.esc(l.portador)} <small class="ccla-fx">•••• ${this.esc(l.final)}</small>${this.nomeCartao(l) ? ` <small class="ccon-nome-cartao">${this.esc(this.nomeCartao(l))}</small>` : ""}</td>
         <td class="is-right">${this.esc(this.brl(l.valor))}</td>
         <td class="is-right ccon-dif-td">${this.difHtml(this.diferenca(l, r))}</td>
         <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}</td>
@@ -1456,6 +1468,7 @@ const CartaoConciliacaoBase = {
       .ccon-kpis .ccom-kpi small{display:block;margin-top:2px;font-size:.7rem;color:#64748b;}
       .ccon-kpis .ccla-kpi-alerta{border-left-color:#d97706;background:#fffbeb;}
       .ccon-kpis .ccla-kpi-alerta strong{color:#b45309;}
+      .ccon-nome-cartao{display:block;font-size:.7rem;font-weight:600;color:#1b8253;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
       .ccon-kpis .ccon-kpi-estorno{border-left-color:#64748b;}
       .ccon-kpis .ccon-kpi-erro{border-left-color:#dc2626;background:#fef2f2;}
       .ccon-kpis .ccon-kpi-erro strong{color:#b91c1c;}
