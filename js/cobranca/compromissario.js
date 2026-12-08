@@ -554,14 +554,15 @@ const CompromissarioApp = {
         <td>${this.escHtml(f.type || '—')}</td>
         <td title="${this.escHtml(unidade)}">${this.escHtml(unidade)}</td>
         <td>${this.escHtml(f.channel === 'portal' ? 'Portal' : 'E-mail')}</td>
+        <td class="comp-fu-email">${this.followupEmailHtml(f)}</td>
         <td class="comp-fu-prot">
           <input type="text" class="comp-fu-input" value="${this.escHtml(f.protocol || '')}" placeholder="Nº protocolo"
             onchange="CompromissarioApp.setMovementProtocol('${this.escHtml(f.id)}', this.value)">
         </td>
         <td><span class="comp-pref-pill ${done ? 'is-ok' : 'is-wait'}">${done ? 'Concluído' : 'Aguardando prefeitura'}</span></td>
-        <td class="is-right">${done ? '' : `<button type="button" class="tvig-ico" title="Marcar como concluído" onclick="CompromissarioApp.markFollowupDone('${this.escHtml(f.id)}')"><i data-lucide="circle-check" style="width:16px;height:16px;"></i></button>`}</td>
+        <td class="is-right">${f.envioId ? `<button type="button" class="tvig-ico" title="Ver e-mail e anexos" onclick="CompromissarioApp.verEnvioPrefeitura('${this.escHtml(f.envioId)}')"><i data-lucide="mail" style="width:16px;height:16px;"></i></button>` : ''}${done ? '' : `<button type="button" class="tvig-ico" title="Marcar como concluído" onclick="CompromissarioApp.markFollowupDone('${this.escHtml(f.id)}')"><i data-lucide="circle-check" style="width:16px;height:16px;"></i></button>`}</td>
       </tr>`;
-    }).join('') : `<tr><td colspan="8" style="text-align:center;color:#94a3b8;padding:24px;white-space:normal;">Nenhuma notificação neste mês.</td></tr>`;
+    }).join('') : `<tr><td colspan="9" style="text-align:center;color:#94a3b8;padding:24px;white-space:normal;">Nenhuma notificação neste mês.</td></tr>`;
     const pendentes = rows.filter((f) => f.status !== 'concluido').length;
     host.innerHTML = `
       <div class="cc-toolbar comp-fu-toolbar">
@@ -574,18 +575,116 @@ const CompromissarioApp = {
         <table class="cc-table comp-fu-table">
           <colgroup>
             <col style="width:92px"><col style="width:15%"><col style="width:110px"><col>
-            <col style="width:80px"><col style="width:160px"><col style="width:150px"><col style="width:56px">
+            <col style="width:80px"><col style="width:210px"><col style="width:150px"><col style="width:150px"><col style="width:80px">
           </colgroup>
           <thead>
             <tr>
               <th>Data</th><th>Cidade</th><th>Tipo</th><th>Unidade / contrato</th>
-              <th>Canal</th><th>Protocolo</th><th>Situação</th><th class="is-right">Ações</th>
+              <th>Canal</th><th>E-mail (financeiro@)</th><th>Protocolo</th><th>Situação</th><th class="is-right">Ações</th>
             </tr>
           </thead>
           <tbody>${body}</tbody>
         </table>
       </div>
     `;
+    if (window.lucide) window.lucide.createIcons();
+    this.atualizarEnviosFollowup(rows);
+  },
+
+  /* 08/12/2026: situação do e-mail enviado pelo Integra (como na Central de e-mail): enviado, entregue, aberto
+     (rastreio), lido (recibo de leitura) ou não entregue. Os dados vêm de compromissario_prefeitura_envios. */
+  followupEmailHtml(f) {
+    if (!f.envioId) return f.channel === 'email' ? '<span class="comp-fu-mail is-off" title="Enviado antes de 08/12/2026 pelo rascunho do Outlook: sem registro.">Sem registro</span>' : '—';
+    const e = (this.state.envios || {})[f.envioId];
+    if (!e) return '<span class="comp-fu-mail is-off">Carregando…</span>';
+    const dt = (v) => {
+      if (!v) return '';
+      const d = new Date(v);
+      return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    };
+    if (e.status === 'erro') return `<span class="comp-fu-mail is-bad" title="${this.escHtml(e.erro || '')}">Erro no envio</span>`;
+    const marcas = [`<span class="comp-fu-mail is-ok" title="Enviado por ${this.escHtml(e.de || '')} para ${this.escHtml(e.para || '')}">Enviado ${this.escHtml(dt(e.em))}</span>`];
+    if (e.naoEntregueEm) marcas.push(`<span class="comp-fu-mail is-bad" title="${this.escHtml(e.naoEntregueMotivo || '')}">Não entregue</span>`);
+    else if (e.entregaEm) marcas.push(`<span class="comp-fu-mail is-ok">Entregue ${this.escHtml(dt(e.entregaEm))}</span>`);
+    if (e.leituraConfirmadaEm) marcas.push(`<span class="comp-fu-mail is-ok" title="Recibo de leitura do Outlook.">Lido ${this.escHtml(dt(e.leituraConfirmadaEm))}</span>`);
+    else if (e.primeiraAbertura) marcas.push(`<span class="comp-fu-mail is-ok" title="A prefeitura abriu o e-mail${Number(e.aberturas) > 1 ? ' (' + e.aberturas + ' vezes)' : ''}.">Visto ${this.escHtml(dt(e.primeiraAbertura))}</span>`);
+    else marcas.push('<span class="comp-fu-mail is-off">Não aberto</span>');
+    return marcas.join(' ');
+  },
+
+  /** Lê a situação dos e-mails do mês (no máximo uma vez por minuto, ou quando aparece envio novo) e redesenha. */
+  async atualizarEnviosFollowup(rows) {
+    const ids = [...new Set((rows || []).map((f) => f.envioId).filter(Boolean))];
+    const ja = this.state.envios || {};
+    const faltam = ids.some((id) => !ja[id]);
+    const recente = this._enviosLidosEm && Date.now() - this._enviosLidosEm < 60000;
+    if (!ids.length || this._lendoEnvios || (!faltam && recente)) return;
+    this._lendoEnvios = true;
+    try {
+      const res = await fetch('/api/compromissario-prefeitura-email', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ acao: 'status', ids })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || res.status);
+      this.state.envios = Object.assign(this.state.envios || {}, j.envios || {});
+      ids.forEach((id) => { if (!this.state.envios[id]) this.state.envios[id] = { status: 'erro', erro: 'Envio não encontrado no registro.' }; });
+    } catch (e) {
+      console.warn('[Compromissario] situação dos e-mails', e);
+      ids.forEach((id) => { if (!(this.state.envios || {})[id]) (this.state.envios = this.state.envios || {})[id] = { status: 'erro', erro: 'Não consegui ler a situação agora.' }; });
+    } finally {
+      this._lendoEnvios = false;
+      this._enviosLidosEm = Date.now();
+    }
+    if (this.state.uiTab === 'followup') this.renderFollowupTab();
+  },
+
+  /** E-mail enviado à prefeitura, como a prefeitura recebeu, com os anexos para baixar. */
+  async verEnvioPrefeitura(id) {
+    let e = null;
+    try {
+      const res = await fetch('/api/compromissario-prefeitura-email', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ acao: 'ver', id })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || res.status);
+      e = j.envio;
+    } catch (err) {
+      alert('Não consegui abrir o e-mail: ' + ((err && err.message) || err));
+      return;
+    }
+    const dt = (v) => (v ? new Date(v).toLocaleString('pt-BR') : 'ainda não');
+    const base = window.DadosBase && typeof window.DadosBase.urlStorage === 'function' ? window.DadosBase : null;
+    const anexos = (e.anexos || []).map((a) => {
+      const url = base ? base.urlStorage(a.caminho) : '';
+      return `<li><a href="${this.escHtml(url)}" target="_blank" rel="noopener"><i data-lucide="paperclip" style="width:13px;height:13px;vertical-align:-2px;"></i> ${this.escHtml(a.nome)}</a></li>`;
+    }).join('') || '<li>Sem anexos.</li>';
+    const linha = (r, v) => `<div class="comp-env-linha"><span>${r}</span><b>${v}</b></div>`;
+    const html = `
+      <div id="comp-env-modal" class="comp-env-fundo" onclick="if(event.target===this)this.remove()">
+        <div class="comp-env-caixa">
+          <div class="comp-env-cab"><h3>E-mail para a prefeitura de ${this.escHtml(e.cidade || '')}</h3>
+            <button type="button" class="btn btn-fechar" onclick="document.getElementById('comp-env-modal').remove()">Fechar</button></div>
+          <div class="comp-env-corpo">
+            ${linha('De', this.escHtml(e.de || ''))}
+            ${linha('Para', this.escHtml(e.para || ''))}
+            ${e.cc ? linha('Cópia', this.escHtml(e.cc)) : ''}
+            ${linha('Assunto', this.escHtml(e.assunto || ''))}
+            ${linha('Enviado', this.escHtml(dt(e.em)) + (e.por ? ' · por ' + this.escHtml(e.por) : ''))}
+            ${linha('Entregue', e.naoEntregueEm ? 'Não entregue · ' + this.escHtml(dt(e.naoEntregueEm)) + (e.naoEntregueMotivo ? ' · ' + this.escHtml(e.naoEntregueMotivo) : '') : this.escHtml(dt(e.entregaEm)))}
+            ${linha('Visto (abertura)', this.escHtml(dt(e.primeiraAbertura)) + (Number(e.aberturas) > 1 ? ' · ' + e.aberturas + ' vezes, última ' + this.escHtml(dt(e.ultimaAbertura)) : ''))}
+            ${linha('Lido (recibo)', this.escHtml(dt(e.leituraConfirmadaEm)))}
+            <div class="comp-env-tit">Anexos</div>
+            <ul class="comp-env-anexos">${anexos}</ul>
+            <div class="comp-env-tit">Mensagem</div>
+            <div class="comp-env-msg">${e.html || this.escHtml(e.texto || '')}</div>
+          </div>
+        </div>
+      </div>`;
+    const velho = document.getElementById('comp-env-modal');
+    if (velho) velho.remove();
+    document.body.insertAdjacentHTML('beforeend', html);
     if (window.lucide) window.lucide.createIcons();
   },
 
@@ -2954,8 +3053,9 @@ const CompromissarioApp = {
       protocol: extra.protocol || '',
       notifiedAt: extra.notifiedAt || new Date().toISOString(),
       status: extra.status || 'aguardando',
-      confirmedAt: extra.confirmedAt || null
+      confirmedAt: extra.confirmedAt || null,
     };
+    if (extra.envioId) { item.envioId = extra.envioId; item.emailPara = extra.emailPara || ''; }
     const list = this.state.followups || [];
     const idx = list.findIndex((x) => String(x.id) === item.id && x.month === item.month);
     if (idx >= 0) list[idx] = Object.assign({}, list[idx], item);
@@ -3172,7 +3272,7 @@ const CompromissarioApp = {
     }
 
     if (this.state.notifiedContracts[id]) {
-      if (!confirm("Você já preparou um rascunho de e-mail para este contrato anteriormente. Deseja criar um novo rascunho mesmo assim?")) {
+      if (!confirm("Este contrato já foi notificado à prefeitura. Deseja notificar de novo?")) {
         return;
       }
     }
@@ -3242,25 +3342,16 @@ const CompromissarioApp = {
       return;
     }
 
-    const hasPdf = this.movementDocs(c).some((d) => this.state.files[String(d.contract && d.contract.id)]);
-    let alertMsg = hasPdf
-      ? `ATENÇÃO OPERADOR:\n\nO(s) PDF(s) já foram carregados do IntegrA/Sienge e serão baixados agora. Anexe no rascunho de e-mail.`
-      : `ATENÇÃO OPERADOR:\n\nUm rascunho de e-mail será aberto agora. Não se esqueça de anexar manualmente o arquivo da listagem.`;
-    if (hasSpecialReq) {
-      alertMsg += `\n\n⚠️ ALERTA IMPORTANTE ⚠️\nA prefeitura de ${cityName} exige um REQUERIMENTO ESPECIAL. Verifique se ele está preenchido e assinado corretamente antes de enviar.`;
-    }
-
-    alert(alertMsg);
-    this.downloadMovementFiles(c);
-
-    // Save state
-    this.state.notifiedContracts[id] = true;
-    localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
-    this.recordFollowup(c, { channel: 'email', status: 'aguardando' });
-    this.renderTable(); // Update button visually
-
-    const mailtoLink = `mailto:${defaultEmail}?subject=${subject}&body=${body}`;
-    window.location.href = mailtoLink;
+    // 08/12/2026: o e-mail sai pelo Integra (financeiro@), com os PDFs anexados e registro no Follow-up.
+    this.enviarEmailPrefeitura({
+      cidade: cityName,
+      para: defaultEmail,
+      assunto: subject,
+      texto: this.textoDoCorpo(body),
+      arquivos: this.arquivosDoMovimento(c),
+      contratos: [c],
+      requerimento: hasSpecialReq
+    });
   },
 
   generateRequirement(id) {
@@ -3373,8 +3464,7 @@ Botucatu, [DATA]
       return;
     }
 
-    let csvContent = "data:text/csv;charset=utf-8,%EF%BB%BF";
-    csvContent += "Tipo;Empreendimento;Contrato destato;Contrato venda;Comprador anterior;Comprador novo;Empresa;Unidade\n";
+    let csvContent = "Tipo;Empreendimento;Contrato destato;Contrato venda;Comprador anterior;Comprador novo;Empresa;Unidade\n";
 
     groupContracts.forEach(c => {
       const tipo = c._movementType || c._operationType || '';
@@ -3385,19 +3475,8 @@ Botucatu, [DATA]
       const oldName = dest ? this.customerNameOf(dest) : (tipo === 'Distrato' ? this.customerNameOf(c) : '');
       const newName = venda ? this.customerNameOf(venda) : (tipo === 'Venda' ? this.customerNameOf(c) : '');
       csvContent += `${tipo};${this.enterpriseLabel(c)};${destId};${vendaId};${oldName};${newName};${c.companyName || ''};${this.unitNameOf(c)}\n`;
-      this.state.notifiedContracts[c.id] = true;
     });
-    
-    localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
-
-    // Trigger Download
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Distratos_Lote_${cityName}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const planilha = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8' });
 
     // Prepare Email
     const configs = this.loadConfigs();
@@ -3422,10 +3501,11 @@ Botucatu, [DATA]
     body += `Gostaríamos de notificar alterações de compromissário devido a ${operationName} em ${cityName}.%0D%0A%0D%0A`;
     body += `Os detalhes de todos os contratos, lotes e clientes envolvidos encontram-se na planilha anexa, junto com a documentação em PDF de cada contrato.%0D%0A%0D%0A`;
 
-    // Trigger action
-    groupContracts.forEach((m) => this.downloadMovementFiles(m));
-
     if (cityConfig.hasPortal && cityConfig.portalUrl) {
+      groupContracts.forEach((c) => { this.state.notifiedContracts[c.id] = true; });
+      localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
+      this.downloadStoredFile(new File([planilha], `Movimentos_Lote_${cityName}.csv`, { type: 'text/csv' }));
+      groupContracts.forEach((m) => this.downloadMovementFiles(m));
       let msg = `ATENÇÃO OPERADOR:\n\nEsta prefeitura exige protocolo diretamente no site.\nUma planilha e os PDFs já encontrados no IntegrA/Sienge foram baixados.\nUma nova aba do portal será aberta agora.\n\nLogin: ${cityConfig.portalLogin || 'Não configurado'}\nSenha: ${cityConfig.portalSenha || 'Não configurado'}`;
       if (hasSpecialReq) msg += `\n\nLembre-se de gerar e anexar os requerimentos no site!`;
       alert(msg);
@@ -3436,17 +3516,104 @@ Botucatu, [DATA]
       return;
     }
 
-    let alertMsg = `ATENÇÃO OPERADOR:\n\nUma planilha com ${groupContracts.length} movimento(s) foi baixada, junto com os PDFs já encontrados no IntegrA/Sienge.\nO rascunho de e-mail será aberto agora. Anexe a planilha e os PDFs.`;
-    if (hasSpecialReq) {
-      alertMsg += `\n\n⚠️ ALERTA IMPORTANTE ⚠️\nA prefeitura de ${cityName} exige REQUERIMENTOS ESPECIAIS. Gere e anexe também os requerimentos.`;
+    const arquivos = [{ nome: `Movimentos_Lote_${cityName}.csv`, blob: planilha }];
+    groupContracts.forEach((m) => arquivos.push(...this.arquivosDoMovimento(m)));
+    this.enviarEmailPrefeitura({
+      cidade: cityName,
+      para: defaultEmail,
+      assunto: subject,
+      texto: this.textoDoCorpo(body),
+      arquivos,
+      contratos: groupContracts,
+      requerimento: hasSpecialReq
+    });
+  },
+
+  /** Corpo montado para o mailto (%0D%0A) em texto normal. */
+  textoDoCorpo(body) {
+    return String(body || '').replace(/%0D%0A/g, '\n');
+  },
+
+  /** PDFs carregados do movimento (contrato, distrato, cessão), para anexar no e-mail. */
+  arquivosDoMovimento(m) {
+    const lista = [];
+    this.movementDocs(m).forEach((doc) => {
+      const id = String((doc.contract && doc.contract.id) || '');
+      const f = id && this.state.files[id];
+      if (f) lista.push({ nome: f.name || ((doc.kind || 'doc') + '-' + id + '.pdf'), blob: f });
+    });
+    return lista;
+  },
+
+  /* 08/12/2026: envia o e-mail para a prefeitura pelo Integra, da financeiro@mouraleite.com.br (rota
+     compromissario-prefeitura-email). Os anexos vão para o armazenamento (compromissario/prefeitura/<id>/) e ficam
+     para consulta no Follow-up, com enviado, entregue, aberto e lido, como na Central de e-mail. */
+  async enviarEmailPrefeitura(o) {
+    const para = String(o.para || '').trim();
+    if (!para) {
+      alert(`A prefeitura de ${o.cidade} não tem e-mail configurado. Defina na aba Parâmetros.`);
+      return;
     }
+    const arquivos = (o.arquivos || []).filter((a) => a && a.blob);
+    const total = arquivos.reduce((t, a) => t + (Number(a.blob.size) || 0), 0);
+    if (total > 3 * 1024 * 1024) {
+      alert('Os anexos somam ' + (total / 1048576).toFixed(1) + ' MB e o limite do e-mail é 3 MB. Envie menos contratos por vez.');
+      return;
+    }
+    const semPdf = (o.contratos || []).filter((c) => !this.movementHasPdf(c)).length;
+    const linhas = [
+      'Enviar o e-mail para a prefeitura de ' + o.cidade + '?',
+      '',
+      'De: financeiro@mouraleite.com.br',
+      'Para: ' + para,
+      'Assunto: ' + o.assunto,
+      'Anexos: ' + (arquivos.length ? arquivos.map((a) => a.nome).join(', ') : 'nenhum')
+    ];
+    if (semPdf) linhas.push('', '⚠️ ' + semPdf + ' movimento(s) sem PDF carregado. Eles vão sem o documento.');
+    if (o.requerimento) linhas.push('', '⚠️ A prefeitura de ' + o.cidade + ' exige REQUERIMENTO ESPECIAL. Ele não vai neste e-mail: gere e envie à parte.');
+    if (!confirm(linhas.join('\n'))) return;
 
-    alert(alertMsg);
-    groupContracts.forEach((c) => this.recordFollowup(c, { channel: 'email', city: cityName, status: 'aguardando' }));
-    this.renderTable();
-
-    const mailtoLink = `mailto:${defaultEmail}?subject=${subject}&body=${body}`;
-    window.location.href = mailtoLink;
+    const id = 'cp-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 10);
+    try {
+      const fs = window.firebaseStorage, fx = window.firebaseCollections;
+      if (arquivos.length && (!fs || !fx || !fx.ref || !fx.uploadBytes)) throw new Error('Armazenamento de arquivos indisponível. Recarregue a página.');
+      const anexos = [];
+      const usados = new Set();
+      for (const a of arquivos) {
+        let nome = String(a.nome || 'anexo').replace(/[\\/:*?"<>|#%]/g, ' ').trim() || 'anexo';
+        while (usados.has(nome.toLowerCase())) nome = nome.replace(/(\.[a-z0-9]+)?$/i, (ext) => '_' + (ext || ''));
+        usados.add(nome.toLowerCase());
+        const caminho = 'compromissario/prefeitura/' + id + '/' + nome;
+        const tipo = a.blob.type || (/\.pdf$/i.test(nome) ? 'application/pdf' : 'application/octet-stream');
+        await fx.uploadBytes(fx.ref(fs, caminho), a.blob, { contentType: tipo });
+        anexos.push({ nome, caminho, tipo });
+      }
+      const res = await fetch('/api/compromissario-prefeitura-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          acao: 'enviar', id, cidade: o.cidade, competencia: this.competenciaValue(), para, assunto: o.assunto, texto: o.texto, anexos,
+          itens: (o.contratos || []).map((c) => ({ id: String(c.id), unidade: this.unitNameOf(c) || '', tipo: c._movementType || c._operationType || '' }))
+        })
+      });
+      let j = {};
+      try { j = await res.json(); } catch (e) {}
+      if (!res.ok || !j.ok) throw new Error(j.error || ('Falha no envio (' + res.status + ').'));
+      const agora = new Date().toISOString();
+      (o.contratos || []).forEach((c) => {
+        this.state.notifiedContracts[c.id] = true;
+        this.recordFollowup(c, { channel: 'email', city: o.cidade, status: 'aguardando', envioId: id, emailPara: para, notifiedAt: agora });
+      });
+      localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
+      this.state.envios = Object.assign(this.state.envios || {}, { [id]: j.envio || {} });
+      this.renderTable();
+      alert(j.financeiroLiberada === false
+        ? 'E-mail enviado, mas pela caixa padrão do Integra (' + (j.remetente || '') + '), com a financeiro@ em cópia: a financeiro@ ainda não está liberada para envio pelo Integra.\n' + (j.motivoPadrao || '')
+        : 'E-mail enviado para a prefeitura de ' + o.cidade + ' pela financeiro@mouraleite.com.br. Acompanhe no Follow-up.');
+    } catch (e) {
+      alert('O e-mail não foi enviado: ' + ((e && e.message) || e));
+    }
   },
 
   editTemplate(city) {

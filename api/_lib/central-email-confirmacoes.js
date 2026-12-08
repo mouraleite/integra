@@ -178,6 +178,16 @@ module.exports = async function handler(req, res) {
   } catch (e) {
     console.warn("[central-email-confirmacoes] remessa avulsa: " + String((e && e.message) || e).slice(0, 160));
   }
+  // 08/12/2026: e-mails da troca de compromissário para as prefeituras (financeiro@) também.
+  const cp = require("./compromissario-prefeitura-email");
+  try {
+    const dasPrefeituras = (await cp.listarEnvios())
+      .filter((x) => x.status === "enviado" && x.assunto && ms(x.em) >= inicio.getTime())
+      .map((x) => Object.assign(x, { _ra: true, _cp: true, caixa: String(x.caixa || x.de || process.env.GRAPH_MAILBOX || "").toLowerCase() }));
+    envios = envios.concat(dasPrefeituras);
+  } catch (e) {
+    console.warn("[central-email-confirmacoes] prefeituras: " + String((e && e.message) || e).slice(0, 160));
+  }
 
   const resumo = { leitura: 0, nao_lida: 0, entregue: 0, retransmitido: 0, nao_entregue: 0, resposta: 0, semPar: 0 };
   const erros = [];
@@ -248,7 +258,8 @@ module.exports = async function handler(req, res) {
         campos.naoEntregueMotivo = String(m.bodyPreview || "").replace(/[\w.+-]+@[\w.-]+/g, "<e-mail>").replace(/\s+/g, " ").slice(0, 300);
       }
       if (!Object.keys(campos).length) continue;
-      if (alvo._ra) await ra.gravarCamposEnvio(alvo.id, campos);
+      if (alvo._cp) await cp.gravarCamposEnvio(alvo.id, campos);
+      else if (alvo._ra) await ra.gravarCamposEnvio(alvo.id, campos);
       else await gravarCampos("central_email_envios/" + alvo.id, campos);
       Object.assign(alvo, campos);
       resumo[c.tipo]++;
