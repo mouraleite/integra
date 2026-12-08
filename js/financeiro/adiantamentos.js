@@ -415,7 +415,7 @@ const AdiantamentosApp = {
       const r = await window.siengeFetchWithRetry(q, 2);
       return (r && r.data) || (Array.isArray(r) ? r : []);
     } catch (e) {
-      const grande = Number(e && e.status) === 507 || /507/.test(String((e && e.message) || ""));
+      const grande = Number(e && e.status) === 507 || /\b507\b/.test(String((e && e.message) || ""));
       if (!grande || (prof || 0) > 4 || ini >= fim) throw e;
       const meio = this.isoShift(ini, Math.floor((new Date(fim + "T12:00:00") - new Date(ini + "T12:00:00")) / 172800000));
       const a = await this.outcomeMes(ini, meio, (prof || 0) + 1);
