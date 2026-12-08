@@ -795,10 +795,28 @@ window.MutuoApp = {
     }
   },
 
+  erroSienge(e, passo, emp, nd) {
+    const msg = String((e && e.message) || e || "");
+    const status = Number(e && e.status) || 0;
+    const negado = status === 401 || status === 403 || /permission denied|forbidden|n[aã]o autorizad|sem permiss/i.test(msg);
+    const cc = nd && nd.centro && nd.centro.titulo ? nd.centro.titulo.costCenterId : "";
+    const texto = negado
+      ? "O Sienge recusou na " + passo + ": o usuário de API não tem permissão para incluir título a pagar na empresa "
+        + emp.nome + " (id " + emp.siengeId + "), documento ND, credor " + this.CREDOR_MOURA_LEITE + ", centro de custo " + cc
+        + ", departamento " + this.DEPARTAMENTO_TESOURARIA + ". Liberar no Sienge (usuário de API → permissões dessa empresa) e executar de novo."
+        + " Resposta do Sienge" + (status ? " " + status : "") + ": " + msg.slice(0, 120)
+      : "Falha na " + passo + " (" + emp.nome + "): " + msg;
+    const err = new Error(texto);
+    err.status = status;
+    return err;
+  },
+
   async criarTitulo(nd) {
     const emp = this.EMPRESAS[nd.centro.empresa];
     const docNumber = String(nd.numero);
-    const existente = await this.tituloExistente(emp.siengeId, nd.comp, docNumber);
+    // 08/12/2026: o Sienge responde só "Permission denied"; dizer em que passo, empresa e centro de custo foi.
+    const contexto = (passo) => (e) => { throw this.erroSienge(e, passo, emp, nd); };
+    const existente = await this.tituloExistente(emp.siengeId, nd.comp, docNumber).catch(contexto("consulta de título existente (GET /bills)"));
     if (existente) return { billId: String(existente.id), duplicado: true, msgs: ["Já existia no Sienge o título " + existente.id + " com a ND " + docNumber + "; não criei outro."] };
     const payload = {
       debtorId: emp.siengeId,
@@ -820,7 +838,8 @@ window.MutuoApp = {
       taxes: [],
       units: []
     };
-    const criado = await this.siengeReq("/bills", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const criado = await this.siengeReq("/bills", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+      .catch(contexto("inclusão do título (POST /bills)"));
     let billId = criado.body && (criado.body.id || criado.body.billId);
     if (!billId) {
       const loc = criado.res.headers.get("Location") || criado.res.headers.get("location") || "";
