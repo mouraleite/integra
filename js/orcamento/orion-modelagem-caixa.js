@@ -47,7 +47,7 @@
         const menor = X.menor, neg = X.negativos;
         return `<tr class="mf-forte"><td class="l" colspan="${anos.length + 1}">${this.esc(dd.nome)}${X.emp ? ' <small>(Sienge ' + this.esc(X.emp) + ')</small>' : ''} · <small>${this.esc(X.regra)}</small> · <small>menor caixa ${this.fv(menor.v)} em ${menor.k.slice(5)}/${menor.k.slice(0, 4)} · ${neg} mês(es) negativo(s) até ${ATE}</small></td></tr>`
           + tr('Carteira (parte da empresa) − impostos', L(X.cartLiq)) + tr('Vendas novas (viabilidades, líquido)', L(X.vn)) + tr('Despesas da empresa (2027 corrigidas)', L(X.desp))
-          + tr('Geração de caixa antes de dividendos (2027: DFC do Integra)', L(X.ger), null, true)
+          + tr('Geração de caixa antes de dividendos (2027: variação de caixa do DFC do Integra, já com os dividendos do orçamento)', L(X.ger), null, true)
           + (tem(X.recebido) ? tr('(+) Dividendos e devoluções recebidos das investidas', L(X.recebido)) : '')
           + (tem(X.aporteML) ? tr('(−) Aportes pagos às investidas', L(X.aporteML)) : '')
           + (tem(X.outros) ? tr('(+) Investidas sem modelo e repasse do Taguaí', L(X.outros)) : '')
@@ -58,7 +58,7 @@
           + tr('Diferença', (a) => (X.mSaldo(a) == null ? null : X.saldo[a + '-12'] - X.mSaldo(a)), difCls);
       }).join('');
       return `<div class="mf-card"><h3>Caixa projetado pelo Integra × modelo (com aportes e dividendos)</h3>
-        <p>Mês a mês até ${ATE}, 100% de cada empresa, partindo do saldo do modelo em dez/2026. <b>2027</b>: DFC do Integra (orçamento e forecast). <b>2028 em diante</b>: carteira de recebíveis do Sienge (parte da empresa, sem o repasse ao parceiro) menos os impostos pela regra do modelo, fluxo das vendas novas (viabilidades do Integra) e despesas de 2027 corrigidas pela taxa do modelo. <b>Aportes e dividendos</b> nas regras das abas Dividendos e Aportes do modelo: caixa mínimo e reserva para os meses futuros sem receita; o excedente é distribuído e a Moura Leite recebe a parte dela (Vercellino → Ellenco → Moura Leite); na Moura Leite, os dividendos pagos à OCA, SOMA e PR&F e os das investidas sem modelo são os digitados no modelo. Caixa mínimo e % de cada empresa vêm dos arquivos M_ de 07/12/2026. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}; em amarelo, diferença acima de 5% e de R$ 10 mil.</p>
+        <p>Mês a mês até ${ATE}, 100% de cada empresa, partindo do saldo do modelo em dez/2026. <b>2027</b>: variação de caixa do DFC do Integra (orçamento e forecast, já com os dividendos e aportes orçados). <b>2028 em diante</b>: carteira de recebíveis do Sienge (parte da empresa, sem o repasse ao parceiro) menos os impostos pela regra do modelo, fluxo das vendas novas (viabilidades do Integra) e despesas de 2027 corrigidas pela taxa do modelo. <b>Aportes e dividendos</b> nas regras das abas Dividendos e Aportes do modelo: caixa mínimo e reserva para os meses futuros sem receita; o excedente é distribuído e a Moura Leite recebe a parte dela (Vercellino → Ellenco → Moura Leite); na Moura Leite, os dividendos pagos à OCA, SOMA e PR&F e os das investidas sem modelo são os digitados no modelo. Caixa mínimo e % de cada empresa vêm dos arquivos M_ de 07/12/2026. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}; em amarelo, diferença acima de 5% e de R$ 10 mil.</p>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${anos.map((a) => `<th>${a}</th>`).join('')}</tr></thead><tbody>${blocos}</tbody></table></div></div>`;
     },
     /** Simulação mensal de todas as empresas (Vercellino antes da Ellenco, as SPEs antes da Moura Leite). */
@@ -76,7 +76,8 @@
         const emp = this.empresaSienge(v, dd);
         const corr = Number((dd.params || {})['Correcao anual das despesas (2028 em diante)']); const tx = Number.isFinite(corr) && corr > 0 && corr < 1 ? corr : 0.05;
         const o27 = emp && int27.porEmp ? int27.porEmp[emp] : null;
-        const g27 = o27 ? this.somaIntegraM(o27, '10') : new Array(12).fill(0);
+        // 2027: variação de caixa do DFC do Integra (linha 12), com os dividendos e aportes do orçamento, como o modelo
+        const g27 = o27 ? this.somaIntegraM(o27, '12') : new Array(12).fill(0);
         const desp27 = o27 ? (this.somaIntegra(o27, '05') - this.somaIntegra(o27, '05.01') - this.somaIntegra(o27, '05.02')) / 100 : 0;
         const E = emp ? this.cart.emp[emp] : null;
         const spe = {}, rep = {};
@@ -105,7 +106,7 @@
         for (let i = ks.length - 1; i >= 0; i--) { res[ks[i]] = nx; nx = Math.max(0, nx - f[ks[i]]); }
         const mSaldo = (() => { const q = dd.anual && dd.anual.dfc; const l = q && q.linhas.find((x) => /^Saldo final de caixa/.test(x.n)); return (a) => { const i = q ? q.anos.indexOf(Number(a)) : -1; return l && i >= 0 ? l.v[i] || 0 : null; }; })();
         let c = mSaldo('2026') || 0, ccSocios = 0;
-        const desde = (P && P.desde) || '2028-01';
+        const desde = (P && P.desde && P.desde > '2028-01') ? P.desde : '2028-01'; // até dez/2027 vale o DFC do Integra (já com os dividendos do orçamento)
         ks.forEach((k) => {
           c += f[k];
           let ap = 0, dist = 0;
