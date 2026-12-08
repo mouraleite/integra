@@ -88,6 +88,8 @@
       }
       if (!CA.state.origemLotes && CA.carregarOrigemLotes) { try { await CA.carregarOrigemLotes(); } catch (e) { /* sem origem */ } }
       if (!CA.state.mega && CA.carregarMega) { try { await CA.carregarMega(); } catch (e) { /* sem MEGA */ } }
+      // o Dashboard pode já estar lendo o MEGA e a lista de lotes: espera terminar (até 30 s) para não contar sem eles
+      for (let i = 0; i < 60 && (CA._lendoMega || CA._lendoOrigem); i++) await new Promise((r) => setTimeout(r, 500));
       // todas as empresas, cidades e origens (o Book não usa os filtros do Dashboard)
       const st = CA.state, f = [st.fCidade, st.fEmpresa, st.fOrigem];
       st.fCidade = ''; st.fEmpresa = ''; st.fOrigem = ''; CA._mesesTr = null;
@@ -135,6 +137,19 @@
         const od = C.documentosVigentes(co, { ano, dept: 'TODOS', base: 'orcamento', tipos: ['VENDAS'] }).docs;
         const lo = []; for (const c of od) lo.push(...(await lerDoc('orion_orcamento_itens', c)).filter((x) => !x.ano || String(x.ano) === String(ano)));
         this.orc[ano] = { lo, cf, versoes: C.versoesForecast(cf, ano, ['VENDAS']).map((v) => v.descricao), lf: {} };
+      }
+      if (!this._viabLanc) {
+        // data de lançamento das viabilidades (Marcos Principais), por centro de custo da obra: a viabilidade mais recente
+        const m = {};
+        try {
+          const snap = await B.getDocs(B.collection(B.db, 'orion_viabilidades'));
+          snap.forEach((d) => { const x = d.data(); if (x.excluido) return; const cc = String(x.obra_cc || x.obra_cost_center_id || '').replace(/\D/g, ''); if (!cc) return;
+            let f = []; try { f = Array.isArray(x.fases) ? x.fases : JSON.parse(x.fases_json || '[]'); } catch (e) { f = []; }
+            const l = f.map((y) => String((y.dates || {}).data_lancamento || '').slice(0, 7)).filter((t) => /^\d{4}-\d{2}$/.test(t)).sort()[0];
+            const em = String(x.criado_em && x.criado_em.seconds ? new Date(x.criado_em.seconds * 1000).toISOString() : x.criado_em || x.created_at || '');
+            if (l && (!m[cc] || em > m[cc].em)) m[cc] = { k: l, em, nome: x.project_name || '' }; });
+        } catch (e) { /* sem viabilidades */ }
+        this._viabLanc = m;
       }
       const O = this.orc[ano];
       // forecast do período: a última versão "N+M" com N (meses realizados) até o fim do período
@@ -325,19 +340,20 @@
       const Om = ini(O.lo), Fm = ini(lf);
       const real = {}; // por id e por nome: 1º mês com venda e vendas por ano
       this.com.M.forEach((r) => r.vendas.forEach((c) => { const e = CA.resolveEnterprise(c), y = Number(r.k.slice(0, 4)), q = CA.contractQty(c);
-        [e.enterpriseId, this.normP(e.name)].forEach((kk) => { const o = real[kk] || (real[kk] = { ant: 0, ini: '', ate: 0 }); if (y === ano - 1) o.ant += q; if (y === ano) { if (!o.ini || r.k < o.ini) o.ini = r.k; if (idx(r.k) <= idx(P.fim)) o.ate += q; } }); }));
+        [e.enterpriseId, this.normP(e.name)].forEach((kk) => { const o = real[kk] || (real[kk] = { ant: 0, ini: '', ate: 0 }); if (y === ano - 1) o.ant += q; if (y === ano && idx(r.k) <= idx(P.fim)) { if (!o.ini || r.k < o.ini) o.ini = r.k; o.ate += q; } }); }));
       const linhas = Object.entries(Om).map(([cc, o]) => { const R = real[cc] || real[this.normP(o.nome)] || { ant: 0, ini: '', ate: 0 }; return { cc, o, R, F: Fm[cc] }; }).filter((x) => x.R.ant === 0 && x.o.u > 0);
       if (!linhas.length) return '';
       const mesK = (n) => (n >= 1 && n <= 12 ? k2(ano, n) : '');
       const rot = (k) => (k ? MES[Number(k.slice(5, 7)) - 1] + '/' + k.slice(2, 4) : '—');
       const rows = linhas.sort((a, b) => a.o.ini - b.o.ini).map(({ cc, o, R, F }) => {
-        const orcK = mesK(o.ini), novo = R.ini || (F ? mesK(F.ini) : ''), fonte = R.ini ? 'real' : F ? 'forecast' : '';
+        const V = (this._viabLanc || {})[cc];
+        const orcK = mesK(o.ini), novo = R.ini || (F ? mesK(F.ini) : '') || (V ? V.k : ''), fonte = R.ini ? 'real' : F ? 'forecast' : V ? 'viabilidade' : '';
         const d = novo ? idx(novo) - idx(orcK) : null;
-        const sit = !novo ? '<span class="mf-neg">sem data no ano</span>' : d > 0 ? `<span class="mf-neg">adiado ${d} ${d === 1 ? 'mês' : 'meses'}</span>` : d < 0 ? `<span class="bk-pos">antecipado ${-d} ${d === -1 ? 'mês' : 'meses'}</span>` : '<span class="bk-pos">no prazo</span>';
+        const sit = !novo ? '<span class="mf-neg">sem data</span>' : d > 0 ? `<span class="mf-neg">adiado ${d} ${d === 1 ? 'mês' : 'meses'}</span>` : d < 0 ? `<span class="bk-pos">antecipado ${-d} ${d === -1 ? 'mês' : 'meses'}</span>` : '<span class="bk-pos">no prazo</span>';
         return `<tr><td class="l">${this.esc(cc)} ${this.esc(o.nome)}</td><td>${rot(orcK)}</td><td>${rot(novo)}${fonte ? ` <small>(${fonte})</small>` : ''}</td><td>${sit}</td><td>${this.fi(o.u)}</td><td>${this.fi(R.ate)}</td></tr>`;
       }).join('');
       return `<div class="mf-card"><h3>Cronograma de lançamentos · ${ano}</h3><div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Produto</th><th>Lançamento orçado</th><th>Real / forecast</th><th>Situação</th><th>Unidades orçadas no ano</th><th>Vendidas até ${rot(P.fim)}</th></tr></thead><tbody>${rows}</tbody></table></div>
-        <p class="bk-fonte">Lançamento = produto do orçamento de vendas de ${ano} sem venda em ${ano - 1}. Orçado: 1º mês com venda orçada. Real: 1º mês com venda no Sienge; sem venda ainda, o 1º mês com venda no ${this.esc(O.versao || 'forecast')}.</p></div>`;
+        <p class="bk-fonte">Lançamento = produto do orçamento de vendas de ${ano} sem venda em ${ano - 1}. Orçado: 1º mês com venda orçada. Real: 1º mês com venda no Sienge; sem venda ainda, o 1º mês com venda no ${this.esc(O.versao || 'forecast')}; fora do forecast, a data de lançamento da viabilidade do centro de custo.</p></div>`;
     },
 
     htmlCont(cols, contPode) {
