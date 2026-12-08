@@ -4246,7 +4246,17 @@ const CentralEmailApp = {
     const testesCli = soCliente && pares.length ? ((this.state.testesDoDia || {})[t.id + "|" + String(pares[0][1].customerId) + "|" + String(pares[0][1].saleId)] || []) : [];
     const whatsJaFoi = testesCli.some((v) => v && v.whats && v.whats.status === "enviado");
     if (comCanais) {
-      canais = await this.confirmarCanais(pergunta, { whatsJaFoi });
+      // Para onde vai: e-mail e celular lidos agora do cadastro do Sienge.
+      let contato = null;
+      if (t.destino !== "fixo" || t.wesendWhats) {
+        try { const rc = await this.chamarApi({ contato: String(pares[0][1].customerId) }); if (rc.ok) contato = rc.body; } catch (e) {}
+      }
+      const paraEmail = t.destino === "fixo" ? String(t.para || "") : (contato && contato.emails && contato.emails.length ? contato.emails.join(", ") : "");
+      canais = await this.confirmarCanais(pergunta, {
+        whatsJaFoi,
+        email: contato || t.destino === "fixo" ? (paraEmail || "cliente sem e-mail no Sienge") : "não consegui ler o cadastro agora",
+        celular: contato ? (contato.celular || "cliente sem celular válido no Sienge") : "não consegui ler o cadastro agora"
+      });
       if (!canais) return;
     } else {
       const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
@@ -4339,10 +4349,10 @@ const CentralEmailApp = {
       el.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:480px;box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:22px 22px 18px;">
           <div style="font-size:0.95rem;font-weight:800;color:#105436;margin-bottom:10px;">Moura Leite Loteamentos</div>
           <div style="font-size:0.92rem;color:#1e293b;line-height:1.45;white-space:pre-line;">${this.esc(pergunta)}</div>
-          ${chave("cem-canal-email", "E-mail WeSend", "No e-mail do cliente, com carimbo do tempo")}
+          ${chave("cem-canal-email", "E-mail WeSend", o.email ? "Vai para: <b style=\"color:#0f172a;\">" + this.esc(o.email) + "</b> · com carimbo do tempo" : "No e-mail do cliente, com carimbo do tempo")}
           ${o.whatsJaFoi
-            ? chave("cem-canal-whats", "WhatsApp WeSend", "Já enviado no teste de hoje: desmarcado. Marque para enviar de novo", true)
-            : chave("cem-canal-whats", "WhatsApp WeSend", "No celular do cliente, com a NEX anexa")}
+            ? chave("cem-canal-whats", "WhatsApp WeSend", (o.celular ? "Vai para: " + this.esc(o.celular) + " · " : "") + "já enviado no teste de hoje: desmarcado. Marque para enviar de novo", true)
+            : chave("cem-canal-whats", "WhatsApp WeSend", o.celular ? "Vai para: <b style=\"color:#0f172a;\">" + this.esc(o.celular) + "</b> · com a NEX anexa" : "No celular do cliente, com a NEX anexa")}
           <div id="cem-canais-aviso" style="color:#b91c1c;font-size:0.85rem;margin-top:8px;min-height:1em;"></div>
           <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
             <button type="button" class="btn btn-cancel" id="cem-canais-cancel" style="padding:8px 16px;border-radius:8px;">Cancelar</button>

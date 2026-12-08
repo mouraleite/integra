@@ -515,6 +515,19 @@ module.exports = async function handler(req, res) {
     } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }
   // Laudo da WeSend já gravado na unidade do Sienge pelo navegador (suspensão): marca o envio para não subir de novo.
+  // 08/12/2026: para onde o envio de um cliente vai (e-mail e celular do cadastro do Sienge, lidos agora). Só o administrador.
+  if (corpo.contato != null && corpo.contato !== "") {
+    if (!(await souAdminDe(req))) return responder(res, 403, { error: "Só o administrador." });
+    const cid = String(corpo.contato).replace(/\D/g, "");
+    if (!cid) return responder(res, 400, { error: "Cliente inválido." });
+    let emails = [];
+    let celular = "";
+    const erros = [];
+    try { emails = await emailDoCliente(cid); } catch (e) { erros.push("e-mail: " + String((e && e.message) || e).slice(0, 120)); }
+    try { celular = await celularDoCliente(cid); } catch (e) { erros.push("celular: " + String((e && e.message) || e).slice(0, 120)); }
+    return responder(res, 200, { emails, celular: celular ? telefoneMascarado(celular) : "", erros });
+  }
+
   if (typeof corpo.laudoSienge === "string" && corpo.laudoSienge) {
     try {
       const e = await lerEnvio(String(corpo.laudoSienge));
