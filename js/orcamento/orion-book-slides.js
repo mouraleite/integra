@@ -12,7 +12,7 @@
   const SPES = [['6', 'Araçari SPE'], ['13', 'Vercellino'], ['12', 'Ellenco & Moura Leite']];
   const POS = '15803D', NEG = 'B91C1C';
   const PEQ = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em']);
-  const titulo = (s) => String(s || '').toLowerCase().split(/\s+/).map((w, i) => (i && PEQ.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ').replace(/\b(Ii|Iii|Iv|Vi|Mrv|Cva|Btu|Avr|Ita|Cc|Spe)\b/g, (m) => m.toUpperCase());
+  const titulo = (s) => String(s || '').toLowerCase().split(/\s+/).map((w, i) => (i && PEQ.has(w) ? w : w.replace(/^([("']?)(.)/, (m, a, b) => a + b.toUpperCase()))).join(' ').replace(/\b(Ii|Iii|Iv|Vi|Mrv|Cva|Btu|Avr|Ita|Cc|Ccs|Tag|Spe|Ml)\b/gi, (m) => m.toUpperCase());
 
   Object.assign(A, {
     /** "AVARÉ - CENTRAL PARQUE II" → "Central Parque II (Avaré)". */
@@ -203,7 +203,7 @@
       const X = (this.cx || {})[P.fim];
       if (X && !X.erro) {
         const tab = (D, inv) => {
-          const linha = (r) => [B(r.nome), m2(r.mensal.ant), m2(r.mensal.orc), m2(r.mensal.real), dif((r.mensal.real - r.mensal.orc) / 1e6, 2, inv), m2(r.acum.ant), m2(r.acum.orc), m2(r.acum.real), dif((r.acum.real - r.acum.orc) / 1e6, 2, inv)];
+          const linha = (r) => [titulo(r.nome), m2(r.mensal.ant), m2(r.mensal.orc), m2(r.mensal.real), dif((r.mensal.real - r.mensal.orc) / 1e6, 2, inv), m2(r.acum.ant), m2(r.acum.orc), m2(r.acum.real), dif((r.acum.real - r.acum.orc) / 1e6, 2, inv)];
           const rows = D.rows.slice();
           return {
             cab: [['R$ milhões', cap(mesT) + ' ' + aaA, cap(mesT) + ' Orç', cap(mesT) + ' Real', 'Var.', 'Acum ' + aaA, 'Acum Orç', 'Acum Real', 'Var.']],
@@ -225,9 +225,10 @@
           if (aO >= 0) colsF.push(['Jan–' + cap(mesT) + ' Orç', (x, f) => (f ? x[mO] : ytd(x, 'o'))], ['Jan–' + cap(mesT) + ' Real', (x, f) => (f ? x[mR] : ytd(x, 'r'))]);
           futs.forEach((i) => colsF.push([cap(MES[M.slots[i].m - 1]) + ' Fcst', (x) => x[i]]));
           colsF.push(['Ano Orç', (x) => x[tO]], ['Ano Fcst', (x) => x[tF]]);
-          const nomeL = (n) => cap(String(n || '').replace(/^\d+\s*/, '').toLowerCase()).replace(/\bgco\b/i, 'GCO').replace(/\bfcf\b/i, 'FCF').replace(/\bcapex\b/i, 'Capex');
+          const NOMES_G = { g_01: 'Receitas', g_02: 'Impostos', g_03: 'Custos e despesas', g_04: 'Custos', g_05: 'Despesas', g_06: 'Geração de caixa operacional', g_07: 'Capex', g_08: 'Fluxo de caixa livre', g_09: 'Resultado financeiro', g_10: 'Resultado após o financeiro', g_11: 'Dividendos e aportes' };
+          const nomeL = (n, id) => NOMES_G[id] || cap(String(n || '').replace(/^\d+\s*/, '').toLowerCase());
           const fm = (x) => (x == null || !Number.isFinite(x) ? '–' : this.f1(x / 1e6, 1));
-          const rows = M.linhas.map((x) => ({ nome: nomeL(x.linha.nome), vals: x.vals, forte: /^g_(06|08|10)$/.test(x.linha.id) }));
+          const rows = M.linhas.map((x) => ({ nome: nomeL(x.linha.nome, x.linha.id), vals: x.vals, forte: /^g_(06|08|10)$/.test(x.linha.id) }));
           rows.push({ nome: 'Variação de caixa', vals: M.variacao, forte: true }, { nome: 'Saldo final', vals: M.fim, forte: true, saldo: true });
           T.fcf = { cab: [['R$ milhões'].concat(colsF.map((c) => c[0]))], semCap: true, corpo: () => rows.map((r) => [{ t: r.nome, b: r.forte }].concat(colsF.map((c) => ({ t: fm(c[1](r.vals, r.saldo)), b: r.forte })))) };
           v.saldo_ini_ano = m1(M.ini[aO >= 0 ? aO : mO]);
@@ -236,7 +237,7 @@
           const fcf = lin('g_08');
           if (fcf) {
             const pv = ponte.map((x) => Math.round((ytd(x.vals, 'r') - ytd(x.vals, 'o')) / 1e5) / 10).concat([Math.round((ytd(fcf.vals, 'r') - ytd(fcf.vals, 'o')) / 1e5) / 10]);
-            S.fcf_ponte = { cats: ponte.map((x) => nomeL(x.linha.nome)).concat(['FCF vs. orçado']), series: [{ nome: 'R$ M', vals: pv, cores: pv.map((x, q) => (q === pv.length - 1 ? '105436' : x >= 0 ? '1B8253' : 'C8412F')) }] };
+            S.fcf_ponte = { titulo: 'Impacto no FCF ' + 'jan–' + mesT + ', real vs. orçado (R$ milhões)', cats: ponte.map((x) => nomeL(x.linha.nome, x.linha.id)).concat(['FCF vs. orçado']), series: [{ nome: 'R$ M', vals: pv, cores: pv.map((x, q) => (q === pv.length - 1 ? '105436' : x >= 0 ? '1B8253' : 'C8412F')) }] };
             v.fcf_ano_rf = this.sinal(fcf.vals[tF] / 1e6, 1); v.fcf_ano_orc = this.sinal(fcf.vals[tO] / 1e6, 1); v.fcf_ano_dif = this.sinal((fcf.vals[tF] - fcf.vals[tO]) / 1e6, 1);
             const fy = futs.reduce((t, i) => t + fcf.vals[i], 0); v.fcf_ytg = this.sinal(fy / 1e6, 1); v.fcf_ytg_mes = futs.length ? this.sinal(fy / futs.length / 1e6, 1) : '–';
           }
@@ -285,7 +286,7 @@
         if (f) {
           const ccs = []; (((f.data_json || {}).companies) || []).forEach((c) => (c.cost_centers || []).forEach((x) => ccs.push({ nome: B(this.nomeCc(x.id)), n: Number(x.count) || 0, v: Number(x.value) || 0 })));
           const tot = ccs.reduce((t, x) => t + x.v, 0); ccs.sort((x, y) => y.v - x.v);
-          S.vencido_produto = { cats: ccs.slice(0, 7).map((x) => x.nome), series: [{ nome: 'R$ M', vals: ccs.slice(0, 7).map((x) => Math.round(x.v / 1e5) / 10) }] };
+          S.vencido_produto = { titulo: 'Vencido por produto (R$ M)', cats: ccs.slice(0, 7).map((x) => x.nome), series: [{ nome: 'R$ M', vals: ccs.slice(0, 7).map((x) => Math.round(x.v / 1e5) / 10) }] };
           T.vencido_produto = { cab: [['Produto (R$ milhões)', 'Parcelas vencidas', 'Valor vencido', '% do total']], corpo: (capN) => { const ok = ccs.length > capN ? ccs.slice(0, capN - 1) : ccs, resto = ccs.length > capN ? ccs.slice(capN - 1) : []; const rows = ok.map((x) => [x.nome, n0(x.n), m3(x.v), tot ? pct(x.v / tot) : '–']); if (resto.length) { const vv = resto.reduce((t, x) => t + x.v, 0); rows.push(['Demais (' + resto.length + ')', n0(resto.reduce((t, x) => t + x.n, 0)), m3(vv), tot ? pct(vv / tot) : '–']); } return rows; } };
           v.inad_top2_txt = lista(ccs.slice(0, 2).map((x) => x.nome)); v.inad_top2_pct = tot ? pct(ccs.slice(0, 2).reduce((t, x) => t + x.v, 0) / tot) : '–';
         }
@@ -302,7 +303,7 @@
         v.pipe_n = n0(L.length); v.pipe_quente = m1(porT('Quente')); v.pipe_morno = m1(porT('Morno')); v.pipe_frio = m1(porT('Frio')); v.pipe_semtemp = m1(porT(''));
         const etapas = ['Prospecção', 'Comitê', 'Proposta', 'Contraproposta', 'Contrato', 'PUP'];
         const cnt = (e) => L.filter((l) => l.etapa === e).length;
-        S.funil_etapas = { cats: etapas.concat(['Sem etapa']), series: [{ nome: 'Terrenos', vals: etapas.map(cnt).concat([L.filter((l) => !l.etapa).length]) }] };
+        S.funil_etapas = { titulo: 'Terrenos por etapa da negociação', cats: etapas.concat(['Sem etapa']), series: [{ nome: 'Terrenos', vals: etapas.map(cnt).concat([L.filter((l) => !l.etapa).length]) }] };
         v.funil_n = n0(L.length); v.funil_pup = n0(cnt('PUP')); v.funil_comite = n0(cnt('Comitê')); v.funil_prop = n0(cnt('Proposta') + cnt('Contraproposta')); v.funil_contrato = n0(cnt('Contrato'));
       }
       return { v, T, S };

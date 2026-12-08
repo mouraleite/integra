@@ -295,11 +295,13 @@
         if (extra) xml = xml.replace(ult, ult + extra);
         else { let k = 0; xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, (m) => (k++ < S.series.length ? m : '')); }
       }
+      if (S.titulo) xml = xml.replace(/<c:title>[\s\S]*?<\/c:title>/, (tt) => { let k = 0; return tt.replace(/<a:t>[^<]*<\/a:t>/g, () => (k++ ? '<a:t></a:t>' : '<a:t>' + xmlEsc(S.titulo) + '</a:t>')); });
       const fRef = /<c:f>([^<!]+)!/.exec(xml), aba = fRef ? fRef[1] : 'Sheet1', col = (j) => String.fromCharCode(66 + j), n = S.cats.length + 1;
       let i = 0;
       return xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, (ser) => {
         const j = i, s = S.series[i++]; if (!s) return ser;
-        ser = ser.replace(/(<c:tx>[\s\S]*?<c:f>)[^<]*(<\/c:f>)/, `$1${aba}!$${col(j)}$1$2`).replace(/(<c:cat>[\s\S]*?<c:f>)[^<]*(<\/c:f>)/, `$1${aba}!$A$2:$A$${n}$2`).replace(/(<c:val>[\s\S]*?<c:f>)[^<]*(<\/c:f>)/, `$1${aba}!$${col(j)}$2:$${col(j)}$${n}$2`);
+        const C = col(j);
+        ser = ser.replace(/(<c:tx>[\s\S]*?<c:f>)[^<]*(<\/c:f>)/, (m, x1, x2) => x1 + aba + '!$' + C + '$1' + x2).replace(/(<c:cat>[\s\S]*?<c:f>)[^<]*(<\/c:f>)/, (m, x1, x2) => x1 + aba + '!$A$2:$A$' + n + x2).replace(/(<c:val>[\s\S]*?<c:f>)[^<]*(<\/c:f>)/, (m, x1, x2) => x1 + aba + '!$' + C + '$2:$' + C + '$' + n + x2);
         ser = ser.replace(/<c:dPt>[\s\S]*?<\/c:dPt>/g, '');
         if (s.cores) { const dp = s.cores.map((c, q) => (c ? `<c:dPt><c:idx val="${q}"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="${c}"/></a:solidFill></c:spPr></c:dPt>` : '')).join(''); ser = ser.replace(/(<c:dLbls>|<c:cat>|<c:val>)/, dp + '$1'); }
         const pts = (vals) => `<c:ptCount val="${vals.length}"/>` + vals.map((v, j) => (v == null || !Number.isFinite(v) ? '' : `<c:pt idx="${j}"><c:v>${v}</c:v></c:pt>`)).join('');
@@ -453,7 +455,7 @@
         const blob = await L.Z.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
         this.visuaisEscolhidos = Object.assign({}, this.mdEscolhas);
         this.baixar(blob, `Book de resultados ${P.rot.replace('/', '-')} – ${m.nome}.pptx`);
-        this.mdMsg = 'Apresentação gerada.' + (faltou.size ? ' Sem número no Book (saiu "–"): ' + [...faltou].join(', ') + '.' : '') + ' Os gráficos "Original do modelo" foram atualizados; ao editar os dados de um gráfico no PowerPoint, a planilha interna ainda tem os números do modelo.';
+        this.mdMsg = 'Apresentação gerada.' + (faltou.size ? ' Sem número no Book (saiu "–"): ' + [...faltou].join(', ') + '.' : '') + ' Gráficos e a planilha interna deles ("Editar dados" no PowerPoint) atualizados.';
       } catch (e) { this.mdMsg = 'Não foi possível gerar: ' + (e.message || e); }
       this.render();
     },
