@@ -1117,11 +1117,42 @@ const CartaoConciliacaoBase = {
   async confirmar(id) {
     const r = this._ultimo && this._ultimo.res[id];
     if (!r || !r.titulos.length) return;
+    await this.ajustarVencimento(r.titulos);
     const cache = {};
     r.titulos.forEach((t) => { cache[t.chave] = t; });
     this.state.manual[id] = { titulos: r.titulos.map((t) => t.chave), cache, por: this.usuario(), em: new Date().toISOString() };
     await this.gravar();
     this.render();
+  },
+
+  /**
+   * Títulos com vencimento diferente da fatura: pergunta se altera o vencimento no Sienge para a data da fatura.
+   * Se a pessoa não quiser (ou o Sienge recusar), o vínculo é confirmado do mesmo jeito.
+   */
+  async ajustarVencimento(titulos) {
+    const f = this.state.fatura;
+    const venc = f && f.vencimento;
+    if (!venc) return;
+    const alvos = titulos.filter((t) => t.vencimento && t.vencimento !== venc && !t.pago);
+    if (!alvos.length) return;
+    const lista = alvos.map((t) => "• " + t.titulo + "/" + t.parcela + " " + t.credor + ": vence " + this.dataBr(t.vencimento)).join("\n");
+    if (!confirm("O vencimento no Sienge é diferente da data do cartão (" + this.dataBr(venc) + "):\n\n" + lista
+      + "\n\nDeseja alterar o vencimento no Sienge para " + this.dataBr(venc) + "?")) return;
+    if (typeof window.siengePatch !== "function") { alert("Não foi possível falar com o Sienge. Recarregue a página."); return; }
+    const erros = [];
+    for (const t of alvos) {
+      try {
+        await window.siengePatch("/bills/" + encodeURIComponent(t.titulo) + "/installments/" + encodeURIComponent(t.parcela), { dueDate: venc });
+        const antes = t.vencimento;
+        // Atualiza o título na tela (e na lista lida do Sienge) para não aparecer mais com outra data.
+        const daLista = (this.state.sienge.titulos || []).find((x) => x.chave === t.chave);
+        [t, daLista].forEach((x) => { if (x) { x.vencimento = venc; x.foraData = false; } });
+        this.auditar("CARTAO_VENCIMENTO_ALTERADO", t.titulo + "/" + t.parcela + " · " + this.dataBr(antes) + " → " + this.dataBr(venc));
+      } catch (e) {
+        erros.push(t.titulo + "/" + t.parcela + ": " + ((e && e.message) || "o Sienge não respondeu"));
+      }
+    }
+    if (erros.length) alert("Não foi possível alterar o vencimento de:\n\n" + erros.join("\n") + "\n\nO vínculo foi confirmado mesmo assim.");
   },
 
   async confirmarCertos() {
