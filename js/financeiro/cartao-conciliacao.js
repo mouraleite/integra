@@ -164,8 +164,11 @@ const CartaoConciliacaoBase = {
   /**
    * Departamentos de quem fez a compra: os do colaborador, em Contas a Pagar › Cartão de crédito › Configurações.
    * Sem colaborador cadastrado, vale o departamento antigo gravado por cartão físico. Lista vazia = qualquer um.
+   * Nos cartões Itaú a lista é sempre vazia.
    */
   depsDaCompra(l) {
+    // Itaú: um cartão só para a empresa (não é por colaborador), então o departamento não filtra.
+    if (this.cfg().banco === "itau") return [];
     const col = (CONFIG_CARTOES.dados.colaboradores || {})[this.chaveColaborador(l.portador)];
     const deps = this.depsDoColaborador(col);
     if (deps.length) return deps;
