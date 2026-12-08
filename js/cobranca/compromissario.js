@@ -4263,7 +4263,7 @@ const CompromissarioApp = {
           </div>
           <div class="tvig-editor-foot">
             <button type="button" class="btn btn-cancel" id="comp-portal-proto-cancel2">Cancelar</button>
-            <button type="button" class="btn btn-primary" id="comp-portal-proto-ok">Confirmar e abrir portal</button>
+            <button type="button" class="btn btn-primary" id="comp-portal-proto-ok">Confirmar</button>
           </div>
         </div>
       </div>`;
@@ -4625,7 +4625,6 @@ const CompromissarioApp = {
             notifiedAt: new Date().toISOString()
           });
           this.renderTable();
-          window.open(portalUrl, '_blank');
         }
       });
       return;
@@ -4821,7 +4820,6 @@ Botucatu, [DATA]
           });
           localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
           this.renderTable();
-          window.open(portalUrl, '_blank');
         }
       });
       return;
