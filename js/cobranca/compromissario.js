@@ -21,8 +21,10 @@ function cityConfigWeight(cfg) {
 
 function cityCfgIsReady(cfg) {
   if (!cfg || typeof cfg !== "object") return false;
-  if (cfg.email && String(cfg.email).trim()) return true;
-  if (cfg.hasPortal && cfg.portalUrl && String(cfg.portalUrl).trim()) return true;
+  const email = String(cfg.email || "").trim();
+  if (email && !/^https?:\/\//i.test(email)) return true;
+  if (cfg.portalUrl && /^https?:\/\//i.test(String(cfg.portalUrl).trim())) return true;
+  if (email && /^https?:\/\//i.test(email)) return true;
   return false;
 }
 
@@ -46,17 +48,28 @@ function pickPrefCityConfig(localCfg, cloudCfg) {
   // Nunca perde e-mail/portal válidos do outro lado no merge.
   const other = picked === localCfg ? cloudCfg : localCfg;
   const out = Object.assign({}, picked);
-  const email = String(out.email || "").trim();
+  const isUrl = (v) => /^https?:\/\/\S+/i.test(String(v || "").trim());
+  let email = String(out.email || "").trim();
   const otherEmail = String((other && other.email) || "").trim();
-  if (!email && otherEmail) out.email = otherEmail;
+  if (!email && otherEmail) {
+    out.email = otherEmail;
+    email = otherEmail;
+  }
   if (!(out.portalUrl && String(out.portalUrl).trim()) && other && other.portalUrl && String(other.portalUrl).trim()) {
     out.portalUrl = String(other.portalUrl).trim();
     out.hasPortal = true;
     if (!out.portalLogin && other.portalLogin) out.portalLogin = other.portalLogin;
     if (!out.portalSenha && other.portalSenha) out.portalSenha = other.portalSenha;
   }
-  // Portal marcado sem URL não pode esconder um e-mail válido.
-  if (out.hasPortal && !(out.portalUrl && String(out.portalUrl).trim()) && String(out.email || "").trim()) {
+  // URL gravada no campo e-mail (ex.: Botucatu) → vira portal.
+  if (isUrl(email) && !isUrl(out.portalUrl)) {
+    out.portalUrl = email;
+    out.hasPortal = true;
+    out.email = "";
+    email = "";
+  }
+  // Portal marcado sem URL não pode esconder um e-mail válido (não-URL).
+  if (out.hasPortal && !(out.portalUrl && String(out.portalUrl).trim()) && email && !isUrl(email)) {
     out.hasPortal = false;
   }
   return out;
@@ -509,7 +522,13 @@ const CompromissarioApp = {
       const cityKey = this.normalizeCityKey(key);
       if (!cityKey) continue;
       const cleaned = val && typeof val === 'object' ? Object.assign({}, val) : val;
-      if (cleaned && cleaned.hasPortal && !(cleaned.portalUrl && String(cleaned.portalUrl).trim()) && String(cleaned.email || '').trim()) {
+      // URL no campo e-mail (ex.: Botucatu) → trata como portal.
+      if (cleaned && this.looksLikeUrl(cleaned.email) && !this.looksLikeUrl(cleaned.portalUrl)) {
+        cleaned.portalUrl = String(cleaned.email).trim();
+        cleaned.hasPortal = true;
+        cleaned.email = '';
+        changed = true;
+      } else if (cleaned && cleaned.hasPortal && !(cleaned.portalUrl && String(cleaned.portalUrl).trim()) && String(cleaned.email || '').trim() && !this.looksLikeUrl(cleaned.email)) {
         cleaned.hasPortal = false;
         changed = true;
       }
@@ -599,24 +618,46 @@ const CompromissarioApp = {
     return String(this.state.cessaoMonth || this.state.searchMonth || '').slice(0, 7);
   },
 
+  looksLikeUrl(v) {
+    return /^https?:\/\/\S+/i.test(String(v || '').trim());
+  },
+
+  /** Prefeitura por portal: flag + URL, ou URL gravada por engano no campo de e-mail. */
+  cityUsesPortal(cfg) {
+    if (!cfg) return false;
+    if (this.cityPortalUrl(cfg)) return true;
+    return false;
+  },
+
+  cityPortalUrl(cfg) {
+    if (!cfg) return '';
+    const url = String(cfg.portalUrl || '').trim();
+    if (this.looksLikeUrl(url)) return url;
+    const email = String(cfg.email || '').trim();
+    if (this.looksLikeUrl(email)) return email;
+    return '';
+  },
+
   cityIsConfigured(cfg) {
     if (!cfg) return false;
-    const email = !!(cfg.email && String(cfg.email).trim());
-    if (email) return true;
-    if (cfg.hasPortal) return !!(cfg.portalUrl && String(cfg.portalUrl).trim());
+    if (this.cityPortalUrl(cfg)) return true;
+    const email = String(cfg.email || '').trim();
+    if (email && !this.looksLikeUrl(email)) return true;
     return false;
   },
 
   cityNotifyLabel(cfg) {
     if (!this.cityIsConfigured(cfg)) return 'Não configurada';
-    if (cfg.hasPortal && cfg.portalUrl && String(cfg.portalUrl).trim()) return 'Portal';
+    if (this.cityUsesPortal(cfg)) return 'Portal';
     return 'E-mail';
   },
 
   cityNotifyDetail(cfg) {
     if (!cfg) return 'Sem e-mail';
-    if (cfg.hasPortal && cfg.portalUrl && String(cfg.portalUrl).trim()) return String(cfg.portalUrl).trim();
-    if (cfg.email && String(cfg.email).trim()) return String(cfg.email).trim();
+    const portal = this.cityPortalUrl(cfg);
+    if (portal) return portal;
+    const email = String(cfg.email || '').trim();
+    if (email && !this.looksLikeUrl(email)) return email;
     if (cfg.hasPortal) return 'Portal sem URL';
     return 'Sem e-mail';
   },
@@ -2065,10 +2106,12 @@ const CompromissarioApp = {
               <i data-lucide="ban" style="width: 14px;"></i> Sem notificar
             </button>`;
     } else {
+      const viaPortal = this.cityUsesPortal(cityCfg);
       actionHtml = `<button type="button" class="comp-mov-btn ${already ? 'is-done' : 'is-notify'}" onclick="CompromissarioApp.sendEmail('${id}')" title="${already ? 'Comunicação já realizada' : 'Iniciar Comunicação'}">
-              <i data-lucide="${already ? 'check-check' : (cityCfg.hasPortal ? 'external-link' : 'mail')}" style="width: 14px;"></i> ${already ? 'Notificado' : (cityCfg.hasPortal ? 'Portal' : 'Notificar')}
+              <i data-lucide="${already ? 'check-check' : (viaPortal ? 'external-link' : 'mail')}" style="width: 14px;"></i> ${already ? 'Notificado' : (viaPortal ? 'Portal' : 'Notificar')}
             </button>`;
     }
+    const viaPortal = this.cityUsesPortal(cityCfg);
     return `
       <tr class="comp-mov-row">
         <td class="comp-mov-ct">
@@ -2086,7 +2129,7 @@ const CompromissarioApp = {
         <td class="comp-mov-act">
           <div class="comp-mov-actions">
           ${actionHtml}
-          ${cityCfg.hasPortal ? `
+          ${viaPortal ? `
             <input type="text" id="comp-proto-${id}" class="form-control" placeholder="Nº protocolo"
               value="${this.escHtml(this.protocolOf(id))}"
               onchange="CompromissarioApp.setMovementProtocol('${id}', this.value)"
@@ -4030,7 +4073,7 @@ const CompromissarioApp = {
               <div style="padding: 12px 15px; background: #f0fdf4; border-bottom: 1px solid #e2e8f0; text-align: right; display: flex; justify-content: space-between; align-items: center;">
                 <span style="font-size: 0.8rem; color: #166534; font-weight: 600;"><i data-lucide="info" style="width: 14px; vertical-align: middle;"></i> Modo de Envio em Lote ativado para esta cidade.</span>
                 <button onclick="CompromissarioApp.sendGroupedEmail('${cityName}')" style="background: #105436; color: #fff; border: none; border-radius: 6px; padding: 8px 15px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background 0.2s;" onmouseover="this.style.background='#166534'" onmouseout="this.style.background='#105436'" title="Abre a comunicação em lote">
-                  <i data-lucide="${(configs[this.normalizeCityKey(cityName)] && configs[this.normalizeCityKey(cityName)].hasPortal) ? 'external-link' : 'file-spreadsheet'}" style="width: 16px;"></i> ${(configs[this.normalizeCityKey(cityName)] && configs[this.normalizeCityKey(cityName)].hasPortal) ? 'Gerar Planilha e Acessar Portal' : 'Gerar Planilha e Notificar Todos'}
+                  <i data-lucide="${this.cityUsesPortal(this.configOfCity(cityName)) ? 'external-link' : 'file-spreadsheet'}" style="width: 16px;"></i> ${this.cityUsesPortal(this.configOfCity(cityName)) ? 'Gerar Planilha e Acessar Portal' : 'Gerar Planilha e Notificar Todos'}
                 </button>
               </div>
             ` : ''}
@@ -4273,8 +4316,9 @@ const CompromissarioApp = {
     const sid = this.cfgSid(cityKey || city);
     const cityCfg = this.configOfCity(cityKey || city);
     const esc = this.escHtml(city);
-    const usePortal = !!(cityCfg.hasPortal && cityCfg.portalUrl && String(cityCfg.portalUrl).trim());
-    const emailVal = String(cityCfg.email || '').trim();
+    const usePortal = this.cityUsesPortal(cityCfg);
+    const emailVal = (!this.looksLikeUrl(cityCfg.email) && String(cityCfg.email || '').trim()) || '';
+    const portalVal = this.cityPortalUrl(cityCfg) || String(cityCfg.portalUrl || '').trim();
     const modalHtml = `
       <div id="comp-config-modal" class="modal-overlay active" style="z-index:9999;">
         <div class="modal-box" style="width:min(860px,96vw);max-height:90vh;padding:0;display:flex;flex-direction:column;" onclick="event.stopPropagation()">
@@ -4296,7 +4340,7 @@ const CompromissarioApp = {
             <div id="portal-fields-${sid}" style="display:${usePortal ? 'grid' : 'none'};gap:14px;">
               <div>
                 <label class="tvig-comp-label" for="cfg-url-${sid}">URL do portal</label>
-                <input type="text" id="cfg-url-${sid}" class="form-control comp-cfg-input" placeholder="https://..." value="${this.escHtml(cityCfg.portalUrl || '')}">
+                <input type="text" id="cfg-url-${sid}" class="form-control comp-cfg-input" placeholder="https://..." value="${this.escHtml(portalVal)}">
               </div>
               <div>
                 <label class="tvig-comp-label" for="cfg-login-${sid}">Login</label>
@@ -4529,8 +4573,9 @@ const CompromissarioApp = {
 
     const configs = this.loadConfigs();
     const cityKey = this.normalizeCityKey(cityName);
-    const cityConfig = configs[cityKey] || {};
-    const defaultEmail = cityConfig.email || '';
+    const cityConfig = this.configOfCity(cityKey) || configs[cityKey] || {};
+    const portalUrl = this.cityPortalUrl(cityConfig);
+    const defaultEmail = (!this.looksLikeUrl(cityConfig.email) && cityConfig.email) || '';
     const hasSpecialReq = cityConfig.reqEspecial;
 
     const subject = `Troca de Compromissário - ${enterpriseName} - Unidade ${unitId}`;
@@ -4558,7 +4603,7 @@ const CompromissarioApp = {
     body += `Segue(m) anexo(s) o(s) documento(s) necessário(s).`;
 
     // Portal: exige nº de protocolo antes de concluir; já vai preenchido no Follow-up.
-    if (cityConfig.hasPortal && cityConfig.portalUrl) {
+    if (portalUrl) {
       if (hasSpecialReq) {
         alert('A prefeitura de ' + cityName + ' exige REQUERIMENTO ESPECIAL. Gere e anexe no portal junto com o PDF.');
       }
@@ -4580,7 +4625,7 @@ const CompromissarioApp = {
             notifiedAt: new Date().toISOString()
           });
           this.renderTable();
-          window.open(cityConfig.portalUrl, '_blank');
+          window.open(portalUrl, '_blank');
         }
       });
       return;
@@ -4729,8 +4774,9 @@ Botucatu, [DATA]
 
     // Prepare Email
     const configs = this.loadConfigs();
-    const cityConfig = configs[cityKey] || {};
-    const defaultEmail = cityConfig.email || '';
+    const cityConfig = this.configOfCity(cityKey) || configs[cityKey] || {};
+    const portalUrl = this.cityPortalUrl(cityConfig);
+    const defaultEmail = (!this.looksLikeUrl(cityConfig.email) && cityConfig.email) || '';
     const hasSpecialReq = cityConfig.reqEspecial;
 
     const hasTroca = groupContracts.some(c => c._movementType === 'Troca');
@@ -4750,7 +4796,7 @@ Botucatu, [DATA]
     body += `Gostaríamos de notificar alterações de compromissário devido a ${operationName} em ${cityName}.%0D%0A%0D%0A`;
     body += `Os detalhes de todos os contratos, lotes e clientes envolvidos encontram-se na planilha anexa, junto com a documentação em PDF de cada contrato.%0D%0A%0D%0A`;
 
-    if (cityConfig.hasPortal && cityConfig.portalUrl) {
+    if (portalUrl) {
       if (hasSpecialReq) {
         alert('A prefeitura de ' + cityName + ' exige REQUERIMENTO ESPECIAL. Gere e anexe no portal.');
       }
@@ -4775,7 +4821,7 @@ Botucatu, [DATA]
           });
           localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
           this.renderTable();
-          window.open(cityConfig.portalUrl, '_blank');
+          window.open(portalUrl, '_blank');
         }
       });
       return;
@@ -4817,6 +4863,11 @@ Botucatu, [DATA]
     const para = String(o.para || '').trim();
     if (!para) {
       alert(`A prefeitura de ${o.cidade} não tem e-mail configurado. Defina na aba Parâmetros.`);
+      return;
+    }
+    // Se "Para" veio como URL do portal, não confirma e-mail — o fluxo certo é o modal de protocolo.
+    if (this.looksLikeUrl(para)) {
+      alert('A prefeitura de ' + o.cidade + ' usa portal online. Clique em Notificar/Portal e informe o número de protocolo.');
       return;
     }
     const arquivos = (o.arquivos || []).filter((a) => a && a.blob);
