@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=7061c19d92">
+  <link rel="stylesheet" href="css/style.css?v=0922befd02">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1492,7 +1492,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2386 &nbsp;&middot;&nbsp; 08/12/2026
+            v1.0.2393 &nbsp;&middot;&nbsp; 08/12/2026
           </span>
         </div>
       </div>
@@ -2082,6 +2082,39 @@
             text-align: center;
             padding: 16px 0;
           }
+          /* 08/12/2026: menu agrupado, busca de modelo e cartão da assinatura digital */
+          .dpa-lateral { width: 260px !important; padding: 16px 12px !important; gap: 0; }
+          .dpa-busca { position: relative; display: block; margin: 0 0 6px; }
+          .dpa-busca i, .dpa-busca svg { position: absolute; left: 9px; top: 9px; width: 14px; height: 14px; color: #94a3b8; pointer-events: none; }
+          .dpa-busca input { width: 100%; height: 32px; padding: 0 10px 0 30px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.78rem; box-sizing: border-box; background: #fff; }
+          .dpa-busca input:focus { outline: none; border-color: #105436; box-shadow: 0 0 0 3px rgba(16, 84, 54, 0.12); }
+          .dpa-grupo { font-size: 0.64rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; margin: 14px 6px 4px; }
+          .dpa-vazio { font-size: 0.75rem; color: #94a3b8; padding: 12px 6px; }
+          .dpa-lateral .doc-menu-item { font-size: 0.82rem; padding: 8px 10px; }
+          .dpa-selo { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: #dbeafe; flex-shrink: 0; }
+          .dpa-selo i, .dpa-selo svg { width: 11px !important; height: 11px !important; color: #1d4ed8 !important; }
+          .dpa-card { display: flex !important; align-items: center; gap: 14px; padding: 12px 14px; margin: 0 0 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
+          .dpa-card.is-on { border-color: #bfdbfe; background: #eff6ff; }
+          .dpa-icone { width: 34px; height: 34px; border-radius: 9px; background: #e2e8f0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+          .dpa-card.is-on .dpa-icone { background: #1d4ed8; }
+          .dpa-icone i, .dpa-icone svg { width: 17px; height: 17px; color: #64748b; }
+          .dpa-card.is-on .dpa-icone i, .dpa-card.is-on .dpa-icone svg { color: #fff; }
+          .dpa-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+          .dpa-texto strong { font-size: 0.86rem; color: #1e293b; }
+          .dpa-texto span { font-size: 0.76rem; color: #475569; line-height: 1.4; }
+          .dpa-texto small { font-size: 0.68rem; color: #94a3b8; }
+          .dpa-chave { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; flex-shrink: 0; user-select: none; }
+          .dpa-chave input { position: absolute; opacity: 0; width: 0; height: 0; }
+          .dpa-trilho { position: relative; width: 40px; height: 22px; border-radius: 999px; background: #cbd5e1; transition: background 0.15s; }
+          .dpa-bola { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 999px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: left 0.15s; }
+          .dpa-chave input:checked + .dpa-trilho { background: #1d4ed8; }
+          .dpa-chave input:checked + .dpa-trilho .dpa-bola { left: 21px; }
+          .dpa-chave input:focus-visible + .dpa-trilho { box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.25); }
+          .dpa-chave em { font-style: normal; font-size: 0.76rem; font-weight: 700; color: #475569; min-width: 62px; }
+          #doc-editor-area { padding: 22px 28px !important; background: #fff; }
+          #doc-editor-area .doc-fmt-bar { background: #fff; border-style: dashed; }
+          #doc-editor-area .doc-fmt-hint { line-height: 1.45; }
+          #doc-editor-area .form-group { margin-bottom: 14px; }
         </style>
         
         <div class="crm-card" style="padding: 0; overflow: hidden; display: flex; flex-direction: column; height: 100%;">
@@ -8996,7 +9029,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2386"></script>
+  <script defer src="js/nucleo/data.js?v=2393"></script>
   <script defer src="js/nucleo/sienge-api.js?v=e43c0283e9"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=9ee10218c7"></script>
@@ -9005,13 +9038,14 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=2386empTvo"></script>
+  <script defer src="js/nucleo/app.js?v=b245762a60"></script>
+  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=eeeb51e903"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=e3d7463a0c"></script>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
   <script defer src="js/nucleo/central-email-modelos.js?v=2bef231f10"></script>
-  <script defer src="js/nucleo/central-email.js?v=2890518abb"></script>
+  <script defer src="js/nucleo/central-email.js?v=03191cdfee"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=75776cc8cf"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=88aed96afb"></script>
@@ -9034,7 +9068,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=848343c54a"></script>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
-  <script defer src="js/financeiro/rydoo.js?v=ef1975f2be"></script>
+  <script defer src="js/financeiro/rydoo.js?v=abf2d4e54e"></script>
   <script defer src="js/cobranca/titulos-incompletos.js?v=01a16dd8a3"></script>
   <script defer src="js/compras/compras-previsoes.js?v=b7f22cba30"></script>
   <script defer src="js/compras/compras-controle-financeiro.js?v=3788b13e95"></script>
@@ -9059,7 +9093,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=bf0456ce6c"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2386"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2393"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=74a083ff85"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
   <script defer src="js/cobranca/doc-assinatura.js?v=335d81792c"></script>
@@ -9067,8 +9101,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=64beaffc53"></script>
   <script defer src="js/cobranca/lembretes-relatorios.js?v=dac757a0a1"></script>
-  <script defer src="js/cobranca/compromissario.js?v=20260308portalProto"></script>
-  <script defer src="js/comercial/comercial.js?v=d9b54a415b"></script>
+<script defer src="js/cobranca/compromissario.js?v=20260308portalProto"></script>  <script defer src="js/comercial/comercial.js?v=d9b54a415b"></script>
   <script defer src="js/comercial/estoque-comercial.js?v=13770a0550"></script>
   <script defer src="js/nucleo/condicoes-pagamento.js?v=7209ba4d8d"></script>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>
@@ -9083,7 +9116,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/financeiro/centros-custo.js?v=2d9dd83bc8"></script>
   <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing.js?v=7914b3720f"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
-  <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing-budget.js?v=5be40550ee"></script>
+  <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing-budget.js?v=620f303e30"></script>
   <script defer src="js/financeiro/plano-financeiro.js?v=27ecbfbd53"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-data.js?v=8871c60b44"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-origem.js?v=69402af372"></script>
@@ -9094,12 +9127,12 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script defer src="js/financeiro/fluxo-caixa.js?v=44f77ad16f"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-2027.js?v=eceb14cc8f"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc.js?v=d3abb99773"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc.js?v=ffca2f78c9"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-aportes.js?v=ba792d4803"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-slides.js?v=7d6dccf9d1"></script>
   <script defer src="js/financeiro/caixa-diario.js?v=a4c38bdc8a"></script>
   <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=2dca1a4d09"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/financeiro/resultado-caixa.js?v=2c0a5b19a1"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/financeiro/resultado-caixa.js?v=0a5580b1f6"></script>
   <script defer src="js/cobranca/relatorio-honorarios.js?v=742dd60252"></script>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
   <script defer src="js/financeiro/parametrizacao-parceiro.js?v=0f4578daab"></script>

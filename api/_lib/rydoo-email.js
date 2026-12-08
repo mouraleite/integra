@@ -47,22 +47,34 @@ function esc(s) {
   return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function assinaturasDe(body) {
-  const pedidas = Array.isArray(body && body.assinaturas) ? body.assinaturas : ["danielle"];
-  const lista = [];
-  pedidas.forEach((nome) => {
-    const item = ASSINATURAS[String(nome || "").toLowerCase()];
-    if (item && !lista.includes(item)) lista.push(item);
-  });
-  if (!lista.length) lista.push(ASSINATURAS.danielle);
-  return lista;
+function fold(s) {
+  return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
-function htmlDo(body, assinaturas) {
+// 08/12/2026: a assinatura é a do operador logado. Naiara e Danielle têm a assinatura em imagem
+// (mesmo modelo, só muda o nome); outro operador assina com o nome dele em texto, no mesmo estilo.
+function assinaturaDo(body) {
+  const op = (body && body.operador) || {};
+  const nome = String(op.nome || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const chave = fold(nome + " " + (op.email || ""));
+  if (chave.indexOf("naiara") >= 0) return { imagem: ASSINATURAS.naiara };
+  if (!nome || chave.indexOf("danielle") >= 0) return { imagem: ASSINATURAS.danielle };
+  return { nome: nome };
+}
+
+function assinaturaHtml(a) {
+  if (a.imagem) return `<img src="cid:${a.imagem.cid}" alt="${esc(a.imagem.alt)}" style="display:block;max-width:640px;height:auto;margin:8px 0 0;">`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 0;background:#fdf8ee;border-radius:4px;"><tr><td style="padding:16px 22px;font-family:Calibri,Arial,sans-serif;">
+    <div style="font-size:22px;color:#1c2e24;">${esc(a.nome)}</div>
+    <div style="font-size:15px;color:#b8913a;margin-top:6px;">Tesouraria</div>
+    <div style="font-size:13px;color:#1c2e24;margin-top:8px;">(14) 3880-5352</div>
+    <div style="font-size:12px;color:#1f6b3a;font-weight:700;margin-top:8px;letter-spacing:.04em;">MOURA LEITE LOTEAMENTOS</div>
+  </td></tr></table>`;
+}
+
+function htmlDo(body, assinatura) {
   const pagamento = esc(body.pagamento);
-  const imgs = assinaturas.map((a) =>
-    `<img src="cid:${a.cid}" alt="${esc(a.alt)}" style="display:block;max-width:640px;height:auto;margin:8px 0 0;">`
-  ).join("");
+  const imgs = assinaturaHtml(assinatura);
   return `<div style="font-family:Calibri,Arial,sans-serif;font-size:15px;line-height:1.45;color:#1c2e24;">
     <p style="margin:0 0 14px;">Boa tarde!<br>Tudo bem?</p>
     <p style="margin:0 0 14px;">Encaminho em anexo o relatório do Rydoo para sua conferência.<br>Data do pagamento: ${pagamento}</p>
@@ -99,12 +111,12 @@ module.exports = async function handler(req, res) {
   if (!assunto || assunto.indexOf("Reembolso Rydoo") !== 0) return sendJson(res, 400, { error: "Assunto do reembolso inválido." });
   if (!pdf || pdf.length < 80 || pdf.length > 4 * 1024 * 1024) return sendJson(res, 400, { error: "O PDF do fechamento não veio no pedido." });
   if (!graphMailConfigured()) return sendJson(res, 503, { error: "O envio de e-mail não está configurado no servidor." });
-  const assinaturas = assinaturasDe(body);
+  const assinatura = assinaturaDo(body);
   const msg = {
     to: para.join(", "),
     subject: assunto,
-    html: htmlDo(body, assinaturas),
-    attachments: assinaturas.map(anexoAssinatura).concat([{
+    html: htmlDo(body, assinatura),
+    attachments: (assinatura.imagem ? [anexoAssinatura(assinatura.imagem)] : []).concat([{
       name: nomePdf,
       contentType: "application/pdf",
       contentBytes: pdf,

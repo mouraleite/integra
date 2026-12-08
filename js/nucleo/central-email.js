@@ -168,7 +168,8 @@ const CentralEmailApp = {
      Cada caixa extra também precisa estar em GRAPH_MAILBOXES_EXTRAS na Vercel; sem isso o servidor recusa o envio. */
   CAIXAS_ENVIO: [
     { valor: "", rotulo: "Caixa padrão do Integra" },
-    { valor: "recebimentos@mouraleite.com.br", rotulo: "recebimentos@mouraleite.com.br" }
+    { valor: "recebimentos@mouraleite.com.br", rotulo: "recebimentos@mouraleite.com.br" },
+    { valor: "controladoria@mouraleite.com.br", rotulo: "controladoria@mouraleite.com.br" }
   ],
 
   caixaValida(v) {
@@ -609,7 +610,13 @@ const CentralEmailApp = {
 
   gatilhoDe(t) {
     if (this.soManual(t)) return "manual";
+    if (t && t.gatilho === "suspensao") return "suspensao";
     return t && t.gatilho === "manual" ? "manual" : "dias_vencido";
+  },
+
+  // Template da suspensão (sai ao efetivar a suspensão do contrato, com a carta anexa, pela WeSend).
+  ehSuspensao(t) {
+    return this.gatilhoDe(t) === "suspensao";
   },
 
   // Templates antigos (sem o campo) seguem como antes: recorrentes, sem repetir no dia seguinte.
@@ -790,8 +797,9 @@ const CentralEmailApp = {
     p.ident = !val("cem-nome");
     p.texto = !val("cem-assunto") || !val("cem-corpo");
     const sit = this.situacaoForm();
-    const manual = sit !== "inadimplentes" || this.gatilhoForm() === "manual";
-    p.ident = p.ident || (sit === "inadimplentes" && val("cem-tag") === "");
+    const susp = sit === "inadimplentes" && this.gatilhoForm() === "suspensao";
+    const manual = sit !== "inadimplentes" || this.gatilhoForm() === "manual" || susp;
+    p.ident = p.ident || (sit === "inadimplentes" && !susp && val("cem-tag") === "");
     const dias = Number(val("cem-dias"));
     p.quando = (!manual && (val("cem-dias") === "" || !Number.isFinite(dias) || dias < 0))
       || (this.frequenciaForm() === "recorrente" && !(Number(val("cem-intervalo")) >= 1));
@@ -833,6 +841,7 @@ const CentralEmailApp = {
   gatilhoForm() {
     if (this.situacaoForm() !== "inadimplentes") return "manual";
     const m = document.querySelector('input[name="cem-gatilho"]:checked');
+    if (m && m.value === "suspensao") return "suspensao";
     return m && m.value === "manual" ? "manual" : "dias_vencido";
   },
 
@@ -969,11 +978,24 @@ const CentralEmailApp = {
   },
 
   trocarGatilho() {
+    const susp = this.gatilhoForm() === "suspensao";
     const manual = this.gatilhoForm() === "manual";
     const inad = this.situacaoForm() === "inadimplentes";
+    // Suspensão: sai sempre pela WeSend (laudo com carimbo do tempo) com a carta de suspensão; sem NEX.
+    const ws = document.getElementById("cem-wesend");
+    if (ws) {
+      if (susp) { ws.checked = true; ws.disabled = true; } else ws.disabled = false;
+      const nx = document.getElementById("cem-nex");
+      if (nx) { if (susp) nx.checked = false; nx.disabled = susp; }
+      const w = document.getElementById("cem-nex-wrap");
+      if (w && susp) w.hidden = false;
+      if (susp && typeof this.trocarWhats === "function") this.trocarWhats();
+    }
+    const tagW = document.getElementById("cem-tag");
+    if (tagW) tagW.disabled = susp;
     const dias = document.getElementById("cem-dias-wrap");
     if (dias) {
-      dias.hidden = !inad;
+      dias.hidden = !inad || susp;
       const rot = dias.querySelector(".cem3-rot-dias");
       if (rot) rot.textContent = manual ? "A partir de quantos dias vencido" : "Dias depois de vencido";
     }
@@ -983,7 +1005,9 @@ const CentralEmailApp = {
     const rg = document.getElementById("cem-regua-wrap");
     if (rg) rg.hidden = manual;
     const nota = document.getElementById("cem-gatilho-nota");
-    if (nota) nota.textContent = manual
+    if (nota) nota.textContent = susp
+      ? "Suspensão: sai quando alguém clica em \"Efetivar suspensão\" no contrato, pela WeSend, com a carta de suspensão em PDF anexa. O laudo da WeSend sobe para a unidade no Sienge quando o e-mail for entregue. A régua liga e desliga este envio."
+      : manual
       ? "Disparo manual: o administrador clica em \"Disparar agora\" na lista de templates. A régua do dia não envia este template."
       : "Pela régua: entra na fila do dia quando o título completa os dias de atraso.";
     this.pintarPendencias();
@@ -1331,7 +1355,7 @@ const CentralEmailApp = {
   },
 
   // Depois do envio pela WeSend: a NEX entra no histórico do cliente (nex_letters) e na ocorrência travada (canal NEX).
-  async registrarNex(c, nex, envioId) {
+  async registrarNex(c, nex, envioId, teste) {
     if (!nex || !nex.html || typeof window.saveNexHistory !== "function") return;
     const cid = String(c.customerId || "");
     const sid = String(c.saleId || "");
@@ -1347,6 +1371,7 @@ const CentralEmailApp = {
         status: "",
         canal: "E-mail WeSend",
         centralEmailEnvioId: String(envioId || ""),
+        testeWesend: !!teste,
         html: nex.html,
         titulo: sid,
         customerId: cid,
@@ -1518,6 +1543,8 @@ const CentralEmailApp = {
       lista.sort((x, y) => ms(y.em) - ms(x.em));
       a.lista = lista;
       a.msg = "";
+      // Laudos da WeSend: NEX (AR no Sienge e Anexos Jurídico) e suspensão (unidade no Sienge).
+      setTimeout(() => this.sincronizarLaudosWesend(false), 500);
     } catch (e) {
       console.warn("[Central e-mail] acompanhamento", e);
       a.msg = "Não foi possível carregar os envios.";
@@ -1554,6 +1581,7 @@ const CentralEmailApp = {
           : "Nenhuma confirmação ou resposta nova.");
       }
       await this.carregarAcompanhamento();
+      this.sincronizarLaudosWesend(true);
     } catch (e) {
       a.msg = "Não foi possível ler as confirmações agora.";
       this.render();
@@ -1611,6 +1639,30 @@ const CentralEmailApp = {
     return d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   },
 
+  /* Acompanhamento: o envio saiu pela WeSend (carimbo do tempo)? Mostra o canal e quantos selos já chegaram. */
+  chipsWesend(e) {
+    if (!e) return "";
+    const pills = [];
+    if (e.canal === "wesend") {
+      const selos = (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo);
+      const dica = e.wesendErro
+        ? "WeSend: " + e.wesendErro
+        : "E-mail pela WeSend com carimbo do tempo." + (selos.length
+          ? " Selos: " + selos.map((x) => (x.descricao || ("evento " + (x.tipo || ""))) + (x.data ? " " + this.dataHora(x.data) : "")).join(" · ") + "."
+          : " Os selos (envio, entrega, abertura) chegam ao atualizar as confirmações.")
+          + (e.wesendEmailId ? " Laudo disponível." : "");
+      pills.push(`<span class="cem-canal email${e.wesendErro ? " erro" : ""}" title="${this.esc(dica)}">E-mail · ${e.wesendErro ? "erro" : selos.length + (selos.length === 1 ? " selo" : " selos")}</span>`);
+    }
+    const w = e.whats;
+    if (w && (w.status === "enviado" || w.status === "erro" || w.enviadoEm)) {
+      const n = Number(w.selos) || 0;
+      const erro = w.status === "erro";
+      pills.push(`<span class="cem-canal whats${erro ? " erro" : ""}" title="${this.esc(erro ? "WhatsApp: " + (w.erro || "erro") : "WhatsApp (WeSend) com carimbo do tempo" + (w.telefone ? " · " + w.telefone : ""))}">WhatsApp · ${erro ? "erro" : n + (n === 1 ? " selo" : " selos")}</span>`);
+    }
+    if (e.teste) pills.push(`<span class="cem-canal teste" title="Teste do administrador: não conta como envio ao cliente nem como notificação.">Teste</span>`);
+    return pills.length ? `<div class="cem-canais">${pills.join("")}</div>` : "";
+  },
+
   // Situação de cada etapa do envio, já com o texto e a cor da etiqueta.
   etapasEnvio(e) {
     const envio = e.status === "enviado"
@@ -1645,6 +1697,18 @@ const CentralEmailApp = {
         dica: "Lido: o e-mail foi aberto (imagem de rastreio). O recibo de leitura do Outlook não veio: ele só chega quando o cliente aceita enviar." };
     }
     if (e.primeiraAbertura) { abertura.rot = "Aberto" + (Number(e.aberturas) > 1 ? " " + e.aberturas + "×" : ""); abertura.qdo = curta(e.primeiraAbertura); }
+    // Teste só pelo WhatsApp: não houve e-mail; entrega e leitura são as do WhatsApp da WeSend.
+    if (e.soWhats || e.canal === "wesend-whats") {
+      const w = e.whats || {};
+      envio.rot = w.status === "erro" ? "Erro no WhatsApp" : (e.status === "enviado" ? "WhatsApp" : envio.rot);
+      if (w.status === "erro") { envio.cls = "erro"; envio.dica = w.erro || ""; }
+      envio.txt = "Só WhatsApp (sem e-mail) " + this.dataHora(w.emitidoEm || e.em);
+      Object.assign(entrega, w.entregueEm ? { cls: "ok", rot: "Entregue", qdo: curta(w.entregueEm), txt: "WhatsApp entregue " + this.dataHora(w.entregueEm) }
+        : { cls: "", rot: "Aguardando", qdo: "", txt: "WhatsApp: aguardando a entrega (chega ao atualizar as confirmações)" });
+      Object.assign(leitura, w.lidoEm ? { cls: "ok", rot: "Lido", qdo: curta(w.lidoEm), txt: "WhatsApp lido " + this.dataHora(w.lidoEm) }
+        : { cls: "", rot: "Sem leitura", qdo: "", txt: "WhatsApp ainda não lido" });
+      Object.assign(abertura, { cls: "", rot: "—", qdo: "", txt: "Sem e-mail" });
+    }
     return { envio, entrega, leitura, abertura };
   },
 
@@ -1677,6 +1741,7 @@ const CentralEmailApp = {
         case "aberto": return !!e.primeiraAbertura;
         case "resposta": return !!e.respostaEm;
         case "sem_abertura": return e.status === "enviado" && !e.primeiraAbertura && !e.leituraConfirmadaEm;
+        case "wesend": return e.canal === "wesend" || e.canal === "wesend-whats" || !!(e.whats && (e.whats.enviadoEm || e.whats.emitidoEm));
         default: return true;
       }
     });
@@ -1706,7 +1771,7 @@ const CentralEmailApp = {
     const etq = (x) => `<span class="cem-env cem-env2 ${x.cls}" title="${this.esc(x.txt + (x.dica ? " · " + x.dica : ""))}"><b>${this.esc(x.rot || x.txt)}</b>${x.qdo ? `<small>${this.esc(x.qdo)}</small>` : ""}</span>`;
     const nomeTemplate = (e) => e.templateNome || ((this.achar(e.templateId) || {}).nome) || e.templateId || "—";
     const opcoesTemplate = this.state.templates.map((t) => `<option value="${this.esc(t.id)}"${a.template === t.id ? " selected" : ""}>${this.esc(t.nome)}</option>`).join("");
-    const sit = [["", "Todas as situações"], ["resposta", "Com resposta do cliente"], ["lido", "Lidos (recibo ou abertura)"], ["aberto", "Abertos"], ["sem_abertura", "Sem abertura nem leitura"], ["nao_entregue", "Não entregues"], ["erro", "Erro no envio"]]
+    const sit = [["", "Todas as situações"], ["resposta", "Com resposta do cliente"], ["lido", "Lidos (recibo ou abertura)"], ["aberto", "Abertos"], ["sem_abertura", "Sem abertura nem leitura"], ["nao_entregue", "Não entregues"], ["erro", "Erro no envio"], ["wesend", "Enviados pela WeSend"]]
       .map(([v, r]) => `<option value="${v}"${a.situacao === v ? " selected" : ""}>${r}</option>`).join("");
     const linhas = lista.map((e) => {
       const s = this.etapasEnvio(e);
@@ -1716,13 +1781,16 @@ const CentralEmailApp = {
         <td class="is-center">${this.esc(e.titulo || "—")}</td>
         <td title="${this.esc(nomeTemplate(e))}">${this.esc(nomeTemplate(e))}</td>
         <td class="cem-para" title="Para: ${this.esc(e.para || "—")} · De: ${this.esc(e.caixa || (e.de === "padrao" ? "caixa padrão" : e.de) || "—")}"><span class="cem-para-para">${this.esc(e.para || "—")}</span><small class="cem-cc">De: ${this.esc(e.caixa || (e.de === "padrao" ? "caixa padrão" : e.de) || "—")}</small></td>
-        <td class="cem-etapas">${etq(s.envio)}</td>
+        <td class="cem-etapas">${etq(s.envio)}${this.chipsWesend(e)}</td>
         <td class="cem-etapas">${etq(s.entrega)}</td>
         <td class="cem-etapas">${etq(s.leitura)}</td>
         <td class="cem-etapas">${etq(s.abertura)}</td>
         <td class="is-right cem-acoes">
-          <button type="button" class="tvig-ico" title="Ver o e-mail enviado" onclick="CentralEmailApp.verEnvio('${this.esc(e.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
+          <button type="button" class="tvig-ico" title="Ver a mensagem enviada (e-mail e/ou WhatsApp)" onclick="CentralEmailApp.verEnvio('${this.esc(e.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
           <button type="button" class="tvig-ico" title="Baixar PDF com o e-mail e as confirmações" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down" style="width:15px;height:15px;"></i></button>
+          ${this.botaoNexEnvio(e)}
+          ${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo da WeSend com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;color:#1d4ed8;"></i></button>` : ""}
+          ${e.whats && Number(e.whats.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;color:#c2410c;"></i></button>` : ""}
           ${this.souAdmin() ? `<button type="button" class="tvig-ico" title="Excluir este envio (ex.: teste) e a ocorrência automática gravada na ficha do cliente" onclick="CentralEmailApp.excluirEnvio('${this.esc(e.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;color:#b91c1c;"></i></button>` : ""}
         </td>
       </tr>`;
@@ -1738,7 +1806,7 @@ const CentralEmailApp = {
       </div>
       <p class="cem-ac-info">${a.carregando ? "Carregando…" : `${lista.length} de ${total} envio(s) no período.`} Entrega e leitura chegam por e-mail na caixa de envio e dependem do servidor e do leitor do cliente; a abertura vem da imagem de rastreio e não aparece se o cliente bloquear imagens.${a.msg ? ` <strong>${this.esc(a.msg)}</strong>` : ""}</p>
       <div class="cc-scroll cem-ac-scroll"><table class="cc-table cem-tabela cem-tabela-ac">
-        <colgroup><col style="width:104px"><col style="width:19%"><col style="width:64px"><col style="width:13%"><col><col style="width:108px"><col style="width:108px"><col style="width:120px"><col style="width:108px"><col style="width:${this.souAdmin() ? 98 : 70}px"></colgroup>
+        <colgroup><col style="width:104px"><col style="width:19%"><col style="width:64px"><col style="width:13%"><col><col style="width:108px"><col style="width:108px"><col style="width:120px"><col style="width:108px"><col style="width:${(this.souAdmin() ? 98 : 70) + (lista.some((e) => e.wesendEmailId) ? 26 : 0) + (lista.some((e) => e.canal === "wesend" && (e.nex || e.carta)) ? 26 : 0) + (lista.some((e) => e.whats && Number(e.whats.selos) > 0) ? 26 : 0)}px"></colgroup>
         <thead><tr><th>Envio</th><th>Cliente</th><th class="is-center">Título</th><th>Template</th><th>Para</th><th>Situação</th><th>Entrega</th><th title="Confirmada = recibo de leitura do Outlook; Lido = o e-mail foi aberto (imagem de rastreio)">Leitura</th><th>Abertura</th><th class="is-right">Ações</th></tr></thead>
         <tbody>${linhas || `<tr><td colspan="10" style="text-align:center;padding:30px;white-space:normal;">${a.carregando ? "Carregando…" : "Nenhum e-mail encontrado com esses filtros."}</td></tr>`}</tbody>
       </table></div>`;
@@ -1863,29 +1931,60 @@ const CentralEmailApp = {
   enviosWesend() {
     const a = this.acomp();
     const q = this.norm(a.busca || "");
-    return (a.lista || []).filter((e) => e && (e.canal === "wesend" || (e.whats && e.whats.enviadoEm)))
+    return (a.lista || []).filter((e) => e && (e.canal === "wesend" || e.canal === "wesend-whats" || (e.whats && (e.whats.enviadoEm || e.whats.emitidoEm))))
       .filter((e) => !q || this.norm([e.clienteNome, e.titulo, e.templateNome, e.para].join(" ")).indexOf(q) >= 0);
+  },
+
+  /** Canais WeSend de um envio: { email, whats }. */
+  canaisEnvio(e) {
+    const w = e && e.whats;
+    return {
+      email: !!e && e.canal === "wesend",
+      whats: !!e && (e.canal === "wesend-whats" || !!(w && (w.emitidoEm || w.enviadoEm || w.erro)))
+    };
   },
 
   wesendHtml() {
     const a = this.acomp();
-    const lista = this.enviosWesend();
+    const filtroCanal = this.state.wesendCanal || "todos";
+    const lista = this.enviosWesend().filter((e) => {
+      if (filtroCanal === "todos") return true;
+      const k = this.canaisEnvio(e);
+      return filtroCanal === "email" ? k.email : k.whats;
+    });
     const c = this.state.cota || {};
     const admin = this.souAdmin();
     const dt = (v) => (v ? this.dataHora(v) : "—");
     const linhas = lista.map((e) => {
       const selos = (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo).length;
       const w = e.whats || null;
+      const k = this.canaisEnvio(e);
+      const etq = (txt, bg, cor, dica) => `<span style="display:inline-block;margin:1px 3px 1px 0;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:${bg};color:${cor};"${dica ? ` title="${this.esc(dica)}"` : ""}>${txt}</span>`;
+      const canal = (k.email ? etq("E-mail", "#dcfce7", "#166534", "Notificação por e-mail (WeSend)") : "")
+        + (k.whats ? etq("WhatsApp", "#ccfbf1", "#0f766e", "Notificação por WhatsApp (WeSend)") : "")
+        + (e.teste ? etq("Teste", "#fef3c7", "#92400e", "Teste do administrador: não conta como notificação") : "");
+      const na = `<span style="color:#94a3b8;font-size:12px;">não se aplica</span>`;
+      const soW = !k.email;
+      let wTxt = "—";
+      if (w) {
+        if (w.erro || w.status === "erro") wTxt = `<span style="color:#b91c1c;font-weight:700;" title="${this.esc(w.erro || "")}">Erro: rejeitado no WhatsApp</span>`;
+        else if (w.lidoEm) wTxt = this.esc("Lido " + dt(w.lidoEm));
+        else if (w.entregueEm) wTxt = this.esc("Entregue " + dt(w.entregueEm));
+        else if (w.enviadoEm) wTxt = this.esc("Enviado " + dt(w.enviadoEm));
+        else if (w.emitidoEm) wTxt = this.esc("Emitido " + dt(w.emitidoEm)) + `<small class="cem-cc" style="display:block;">aguardando o retorno da WeSend</small>`;
+        if (w.telefone) wTxt += `<small class="cem-cc" style="display:block;">${this.esc(String(w.telefone).replace(/^55(\d{2})(\d{5})(\d{4})$/, "($1) $2-$3"))}</small>`;
+      }
       return `<tr>
         <td class="cem-quebra" title="${this.esc(e.clienteNome || "")}">${this.esc(e.clienteNome || "—")}<small class="cem-cc" style="display:block;">${this.esc(e.templateNome || "")}</small></td>
         <td>${this.esc(e.titulo || "—")}</td>
+        <td>${canal || "—"}</td>
         <td>${this.esc(dt(e.em))}</td>
-        <td>${this.esc(dt(e.entregaEm))}</td>
-        <td>${this.esc(dt(e.primeiraAbertura))}</td>
-        <td title="${this.esc(e.naoEntregueMotivo || e.wesendErro || "")}">${e.naoEntregueEm ? `<span class="cem-env erro">${this.esc(dt(e.naoEntregueEm))}</span>` : (e.wesendErro ? `<span class="cem-env erro">Erro</span>` : "—")}</td>
-        <td class="is-center">${selos || "—"}</td>
-        <td class="cem-quebra">${w ? this.esc([w.lidoEm ? "Lido " + dt(w.lidoEm) : "", !w.lidoEm && w.entregueEm ? "Entregue " + dt(w.entregueEm) : "", !w.lidoEm && !w.entregueEm && w.enviadoEm ? "Enviado " + dt(w.enviadoEm) : "", w.erro ? "Erro: " + w.erro : ""].filter(Boolean).join(" · ") || "—") : "—"}</td>
-        <td class="is-right cem-acoes">${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;"></i></button>` : ""}${w && Number(w.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;"></i></button>` : ""}</td>
+        <td>${soW ? na : this.esc(dt(e.entregaEm))}</td>
+        <td>${soW ? na : this.esc(dt(e.primeiraAbertura))}</td>
+        <td title="${this.esc(e.naoEntregueMotivo || e.wesendErro || "")}">${soW ? na : (e.naoEntregueEm ? `<span class="cem-env erro">${this.esc(dt(e.naoEntregueEm))}</span>` : (e.wesendErro ? `<span class="cem-env erro">Erro</span>` : "—"))}</td>
+        <td class="is-center">${soW ? na : (selos || "—")}</td>
+        <td class="cem-quebra">${k.whats ? wTxt : na}</td>
+        <td class="cem-acoes" style="text-align:right;padding-right:12px;"><div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">${this.botaoNexEnvio(e)}${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;"></i></button>` : ""}${w && Number(w.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;"></i></button>` : ""}</div></td>
       </tr>`;
     }).join("");
     const cfg = admin && c.email ? `<details class="cem-cota-cfg"${this.state.cotaCfgAberta ? " open" : ""} ontoggle="CentralEmailApp.state.cotaCfgAberta=this.open">
@@ -1916,10 +2015,14 @@ const CentralEmailApp = {
         <button type="button" class="btn btn-primary" onclick="CentralEmailApp.laudosEmLote(this)"${lista.some((e) => e.wesendEmailId) ? "" : " disabled"}><i data-lucide="archive"></i> Baixar laudos</button>
       </div>
       ${a.msg ? `<p class="cem2-nota">${this.esc(a.msg)}</p>` : ""}
+      <div style="display:flex;gap:6px;align-items:center;margin:4px 0 8px;">
+        <span style="font-size:12px;font-weight:700;color:#105436;">Canal:</span>
+        ${[["todos", "Todos"], ["email", "E-mail"], ["whats", "WhatsApp"]].map(([v, r]) => `<button type="button" class="btn ${filtroCanal === v ? "btn-primary" : "btn-outline"}" style="padding:4px 12px;font-size:12px;" onclick="CentralEmailApp.state.wesendCanal='${v}'; CentralEmailApp.render()">${r}</button>`).join("")}
+      </div>
       <div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela">
-        <colgroup><col style="width:22%"><col style="width:80px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:60px"><col><col style="width:60px"></colgroup>
-        <thead><tr><th>Cliente</th><th>Título</th><th>Enviado</th><th>Entregue</th><th>Aberto</th><th>Devolução</th><th class="is-center">Selos</th><th>WhatsApp</th><th class="is-right">Laudo</th></tr></thead>
-        <tbody>${a.carregando ? `<tr><td colspan="9" style="text-align:center;padding:30px;">Carregando…</td></tr>` : (linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;">Nenhum envio pela WeSend no período.</td></tr>`)}</tbody>
+        <colgroup><col style="width:19%"><col style="width:72px"><col style="width:150px"><col style="width:118px"><col style="width:118px"><col style="width:118px"><col style="width:110px"><col style="width:84px"><col><col style="width:120px"></colgroup>
+        <thead><tr><th>Cliente</th><th>Título</th><th>Canal</th><th>Enviado</th><th>Entregue</th><th>Aberto</th><th>Devolução</th><th class="is-center">Selos</th><th>WhatsApp</th><th class="is-right">Laudo e NEX</th></tr></thead>
+        <tbody>${a.carregando ? `<tr><td colspan="10" style="text-align:center;padding:30px;">Carregando…</td></tr>` : (linhas || `<tr><td colspan="10" style="text-align:center;padding:30px;">Nenhum envio pela WeSend no período.</td></tr>`)}</tbody>
       </table></div>`;
   },
 
@@ -1944,10 +2047,11 @@ const CentralEmailApp = {
     const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
     if (typeof XLSX === "undefined") return avisar("A biblioteca do Excel não carregou. Atualize a página.");
     const dt = (v) => (v ? this.dataHora(v) : "");
-    const aoa = [["Cliente", "Título", "Template", "Para", "Enviado", "Entregue", "Aberto", "Devolução", "Motivo", "Selos", "Id WeSend", "WhatsApp enviado", "WhatsApp entregue", "WhatsApp lido", "WhatsApp erro"]];
+    const aoa = [["Cliente", "Título", "Canal", "Template", "Para", "Enviado", "Entregue", "Aberto", "Devolução", "Motivo", "Selos", "Id WeSend", "WhatsApp enviado", "WhatsApp entregue", "WhatsApp lido", "WhatsApp erro"]];
     this.enviosWesend().forEach((e) => {
       const w = e.whats || {};
-      aoa.push([e.clienteNome || "", e.titulo || "", e.templateNome || "", e.para || "", dt(e.em), dt(e.entregaEm), dt(e.primeiraAbertura), dt(e.naoEntregueEm),
+      const k = this.canaisEnvio(e);
+      aoa.push([e.clienteNome || "", e.titulo || "", [k.email ? "E-mail" : "", k.whats ? "WhatsApp" : "", e.teste ? "Teste" : ""].filter(Boolean).join(" + "), e.templateNome || "", e.para || "", dt(e.em), dt(e.entregaEm), dt(e.primeiraAbertura), dt(e.naoEntregueEm),
         e.naoEntregueMotivo || e.wesendErro || "", (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo).length, e.wesendEmailId || "",
         dt(w.enviadoEm), dt(w.entregueEm), dt(w.lidoEm), w.erro || ""]);
     });
@@ -2028,6 +2132,52 @@ const CentralEmailApp = {
     }
   },
 
+  /* NEX que foi anexa no e-mail da WeSend: o PDF guardado no envio; nos envios antigos (antes de guardar),
+     refaz o PDF com o HTML gravado no histórico da NEX do cliente (registro ligado a este envio). */
+  async baixarNexEnvio(id, btn) {
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    const antes = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.textContent = "…"; }
+    const abrir = (blob, nome) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nome;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    };
+    try {
+      const e = this.acharEnvio(id) || {};
+      const nome = "Notificação extrajudicial " + (e.titulo || "") + ".pdf";
+      const r = await this.chamarApi({ nexEnvio: String(id) });
+      if (r.ok && r.body && r.body.base64) {
+        const bin = atob(r.body.base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return abrir(new Blob([bytes], { type: "application/pdf" }), r.body.nome || nome);
+      }
+      if (typeof window.loadNexHistory !== "function" || typeof window.nexHtmlToPdfFile !== "function") {
+        throw new Error("abra a Central de Notificações uma vez e tente de novo");
+      }
+      const hist = (await window.loadNexHistory(String(e.customerId || ""), String(e.titulo || ""))) || [];
+      const rec = hist.find((x) => x && String(x.centralEmailEnvioId || "") === String(id) && x.html);
+      if (!rec) throw new Error("a NEX deste envio não está no histórico do cliente");
+      abrir(await window.nexHtmlToPdfFile(rec.html, nome), nome);
+    } catch (err) {
+      avisar("Não foi possível baixar a notificação extrajudicial: " + ((err && err.message) || err));
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = antes; if (window.lucide && lucide.createIcons) lucide.createIcons(); }
+    }
+  },
+
+  botaoNexEnvio(e) {
+    return e && e.canal === "wesend" && (e.nex || e.carta)
+      ? `<button type="button" class="tvig-ico" title="${e.carta ? "Baixar a carta de suspensão (anexo do e-mail)" : "Baixar a notificação extrajudicial (anexo do e-mail)"}" onclick="CentralEmailApp.baixarNexEnvio('${this.esc(e.id)}', this)"><i data-lucide="paperclip" style="width:15px;height:15px;color:#c2410c;"></i></button>`
+      : "";
+  },
+
   async baixarLaudo(id, btn) {
     const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
     const antes = btn ? btn.innerHTML : "";
@@ -2074,16 +2224,22 @@ const CentralEmailApp = {
     const e = this.acharEnvio(id);
     if (!e) return;
     this.fecharModal();
+    const soWhats = !!(e.soWhats || e.canal === "wesend-whats");
+    const temWhats = !!(e.whats && (e.whats.status === "enviado" || e.whats.status === "erro" || e.whats.enviadoEm));
+    const titulo = soWhats ? "WhatsApp enviado" : (temWhats ? "E-mail e WhatsApp enviados" : "E-mail enviado");
     const pop = document.createElement("div");
     pop.id = "cem-modal";
     pop.className = "cem-modal";
     pop.innerHTML = `<div class="cem-card" role="dialog" aria-labelledby="cem-titulo">
-      <div class="cem-head"><h3 id="cem-titulo">E-mail enviado</h3>
-        <div style="display:flex;gap:8px;">${e.canal === "wesend" ? `<button type="button" class="btn btn-outline" title="Laudo da WeSend com os carimbos do tempo (envio, entrega e abertura)" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="stamp"></i> Laudo WeSend</button>` : ""}<button type="button" class="btn btn-excel" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down"></i> PDF</button>
+      <div class="cem-head"><h3 id="cem-titulo">${titulo}</h3>
+        <div style="display:flex;gap:8px;">${e.canal === "wesend" ? `<button type="button" class="btn btn-outline" title="Laudo da WeSend com os carimbos do tempo (envio, entrega e abertura)" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="stamp"></i> Laudo WeSend</button>` : ""}${soWhats ? "" : `<button type="button" class="btn btn-excel" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down"></i> PDF</button>`}
         <button type="button" class="btn btn-fechar" onclick="CentralEmailApp.fecharModal()">Fechar</button></div></div>
       <div class="cem-body">${this.resumoEnvioHtml(e)}
-        <div class="cem-previa"><p style="margin:0 0 8px;"><strong>Assunto:</strong> ${this.esc(e.assunto || "—")}</p>
-        <div id="cem-envio-corpo"></div></div>
+        ${temWhats ? `<div class="cem-previa"><p style="margin:0 0 8px;"><strong>WhatsApp</strong> · ${this.esc(e.whats.telefone || "—")}${e.whats.status === "erro" ? ` · <span style="color:#b91c1c;">${this.esc(e.whats.erro || "erro")}</span>` : ""}</p>
+          <div class="cem-whats-tela"><div class="cem-whats-balao" id="cem-whats-msg">Carregando a mensagem…</div>
+          ${e.whats.anexo || e.nomeNex ? `<div class="cem-whats-balao cem-whats-anexo">📄 ${this.esc(e.whats.anexo || e.nomeNex)}</div>` : ""}</div></div>` : ""}
+        ${soWhats ? "" : `<div class="cem-previa"><p style="margin:0 0 8px;"><strong>E-mail</strong> · <strong>Assunto:</strong> ${this.esc(e.assunto || "—")}</p>
+        <div id="cem-envio-corpo"></div></div>`}
       </div></div>`;
     document.body.appendChild(pop);
     const corpo = pop.querySelector("#cem-envio-corpo");
@@ -2091,7 +2247,34 @@ const CentralEmailApp = {
       if (e.html) corpo.innerHTML = this.htmlSeguro(e.html);
       else corpo.textContent = "O texto deste e-mail não foi guardado (envios anteriores a 25/11/2026).";
     }
+    if (temWhats) this.pintarMensagemWhats(e, pop.querySelector("#cem-whats-msg"));
     if (window.lucide) window.lucide.createIcons({ root: pop });
+  },
+
+  // Texto do WhatsApp: o guardado no envio; nos envios antigos, o layout do template da WeSend.
+  async pintarMensagemWhats(e, box) {
+    if (!box) return;
+    const w = e.whats || {};
+    if (w.mensagem) { box.textContent = w.mensagem; return; }
+    try {
+      if (!this.whatsEd.templates) {
+        const r = await this.chamarApi({ wesendWhats: "templates" });
+        if (!r.ok) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+        this.whatsEd.templates = (r.body && r.body.templates) || [];
+      }
+      const t = (this.whatsEd.templates || []).find((x) => String(x.templateId) === String(w.templateId));
+      if (!t || !t.layout) { box.textContent = "A mensagem deste WhatsApp não foi guardada (template " + (w.templateId || "—") + ")."; return; }
+      let txt = String(t.layout);
+      const vars = w.variaveis || {};
+      Object.keys(vars).forEach((cod) => {
+        const esc = cod.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        txt = txt.replace(new RegExp("\\{\\{\\s*" + esc + "\\s*\\}\\}|\\{" + esc + "\\}|\\[" + esc + "\\]|#" + esc + "#", "g"), () => String(vars[cod] == null ? "" : vars[cod]));
+      });
+      box.textContent = txt;
+      if (!Object.keys(vars).length) box.insertAdjacentHTML("afterend", `<p class="cem2-nota" style="margin:6px 0 0;">Envio anterior a 08/12/2026: mostra o modelo do template, sem os dados do cliente.</p>`);
+    } catch (err) {
+      box.textContent = "Não consegui ler o template do WhatsApp na WeSend: " + ((err && err.message) || err);
+    }
   },
 
   // O HTML guardado é o montado pelo servidor (texto escapado + quadro de parcelas). Por segurança, tira script,
@@ -2190,7 +2373,7 @@ const CentralEmailApp = {
       <td class="is-center cem-regua">${regua(t)}</td>
       <td class="is-center cem-acoes">
         <button type="button" class="tvig-ico" title="Ver" onclick="CentralEmailApp.verTemplate('${this.esc(t.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
-        ${this.souAdmin() && t.status === "aprovado" ? `<button type="button" class="tvig-ico" title="${this.gatilhoDe(t) === "manual" ? "Disparar agora para o público do template" : "Forçar envio agora: manda para os clientes da tag com " + this.esc(t.diasVencido) + " dias ou mais de atraso que ainda não receberam este e-mail"}" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
+        ${this.souAdmin() && t.status === "aprovado" && !this.ehSuspensao(t) ? `<button type="button" class="tvig-ico" title="${this.gatilhoDe(t) === "manual" ? "Disparar agora para o público do template" : "Forçar envio agora: manda para os clientes da tag com " + this.esc(t.diasVencido) + " dias ou mais de atraso que ainda não receberam este e-mail"}" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
         ${pode ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralEmailApp.editar('${this.esc(t.id)}')"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>
         <button type="button" class="tvig-ico is-danger" title="Excluir" onclick="CentralEmailApp.excluir('${this.esc(t.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>` : ""}
       </td>
@@ -2205,6 +2388,9 @@ const CentralEmailApp = {
   // Coluna "Quando envia": gatilho (dias ou manual), público e frequência.
   quandoHtml(t) {
     const pub = this.publicoDe(t);
+    if (this.ehSuspensao(t)) {
+      return `<div class="cem-quando"><span class="cem-dias">Suspensão</span><span class="cem-quando-txt">ao efetivar a suspensão</span></div><div class="cem-tag">Carta de suspensão anexa · WeSend</div>`;
+    }
     const manual = this.gatilhoDe(t) === "manual";
     const freq = this.frequenciaDe(t) === "unico" ? "Disparo único" : (this.intervaloDe(t) > 1 ? "Recorrente, a cada " + this.intervaloDe(t) + " dias" : "Recorrente");
     const topo = manual
@@ -2217,7 +2403,7 @@ const CentralEmailApp = {
 
   filaHtml() {
     // Só a régua do dia (gatilho por dias). Templates de disparo manual ficam fora da fila.
-    const ativos = this.state.templates.filter((t) => t.ativo && this.gatilhoDe(t) !== "manual");
+    const ativos = this.state.templates.filter((t) => t.ativo && this.gatilhoDe(t) === "dias_vencido");
     if (!ativos.length) return `<p class="cem-vazio">Nenhuma régua ligada. O administrador liga a régua ao aprovar o template.</p>`;
     if (!(window.rawClientList || []).length) {
       return `<p class="cem-vazio">A fila de cobrança ainda não foi carregada nesta sessão. Abra a Fila de Cobrança para a central localizar quem completa os dias de atraso hoje.</p>`;
@@ -2363,6 +2549,7 @@ const CentralEmailApp = {
                 <div class="cem-dest-opcoes" role="radiogroup">
                   <label class="cem-radio"><input type="radio" name="cem-gatilho" value="dias_vencido"${gatilho === "dias_vencido" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Dias de atraso (régua do dia)</label>
                   <label class="cem-radio"><input type="radio" name="cem-gatilho" value="manual"${gatilho === "manual" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Disparo manual</label>
+                  <label class="cem-radio" title="Sai ao efetivar a suspensão do contrato, com a carta de suspensão anexa, pela WeSend"><input type="radio" name="cem-gatilho" value="suspensao"${gatilho === "suspensao" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Ao efetivar a suspensão</label>
                 </div>
               </div>
               <p class="cem2-nota" id="cem-gatilho-nota"></p>
@@ -3391,19 +3578,20 @@ const CentralEmailApp = {
     const inad = publico.situacao === "inadimplentes";
     const tagTxt = String((document.getElementById("cem-tag") || {}).value || "");
     // "todas" = todas as tags menos as marcadas; adimplentes/quitados/ativos não usam tag.
-    const tag = !inad ? "" : (tagTxt === "todas" ? "todas" : (tagTxt === "" ? NaN : Number(tagTxt)));
     const gatilho = inad ? this.gatilhoForm() : "manual";
+    const susp = gatilho === "suspensao";
+    const tag = !inad || susp ? "" : (tagTxt === "todas" ? "todas" : (tagTxt === "" ? NaN : Number(tagTxt)));
     const frequencia = this.frequenciaForm();
     const intervaloN = Math.round(Number((document.getElementById("cem-intervalo") || {}).value));
     let dias = Math.round(Number((document.getElementById("cem-dias") || {}).value));
-    if (!inad || (gatilho === "manual" && !Number.isFinite(dias))) dias = 0;
+    if (!inad || susp || (gatilho === "manual" && !Number.isFinite(dias))) dias = 0;
     if (!nome || !assunto || !corpo.trim()) {
       this.aviso("Informe o nome, o título do e-mail e o texto.");
       return;
     }
     // Revisão de português (ortografia, acentos e concordância): com erro, não salva até a pessoa corrigir.
     if (!(await this.revisarAntesDeSalvar(assunto, corpo, id))) return;
-    if (inad && (tag === "" || (tag !== "todas" && !Number.isFinite(tag)))) {
+    if (inad && !susp && (tag === "" || (tag !== "todas" && !Number.isFinite(tag)))) {
       this.abaEditor("ident");
       this.aviso("Escolha a tag da fila (ou \"Todas as tags\") na etapa Identificação e público.");
       return;
@@ -3456,8 +3644,8 @@ const CentralEmailApp = {
       semTerceirizada: !!(document.getElementById("cem-sem-terc") || {}).checked,
       janela: this.janelaDoForm(),
       // WeSend e NEX só para inadimplentes (adimplentes/quitados vão só pelo e-mail comum).
-      wesend: inad && !!(document.getElementById("cem-wesend") || {}).checked,
-      anexarNex: inad && !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked,
+      wesend: inad && (susp || !!(document.getElementById("cem-wesend") || {}).checked),
+      anexarNex: inad && !susp && !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked,
       publico,
       gatilho,
       frequencia,
@@ -3548,7 +3736,7 @@ const CentralEmailApp = {
     this.render();
   },
 
-  abrirLeitura(titulo, texto, extraRodape) {
+  abrirLeitura(titulo, texto, extraRodape, topo) {
     this.fecharModal();
     const pop = document.createElement("div");
     pop.id = "cem-modal";
@@ -3558,7 +3746,7 @@ const CentralEmailApp = {
         <h3 id="cem-titulo">${this.esc(titulo)}</h3>
         <button type="button" class="btn btn-fechar" onclick="CentralEmailApp.fecharModal()">Fechar</button>
       </div>
-      <div class="cem-body"><div id="cem-leitura" class="cem-previa"></div></div>
+      <div class="cem-body">${topo || ""}<div id="cem-leitura" class="cem-previa"></div></div>
       <div class="cem-foot cem-foot-acoes">${extraRodape || ""}<button type="button" class="btn btn-primary" onclick="CentralEmailApp.copiar()">Copiar</button></div>
     </div>`;
     document.body.appendChild(pop);
@@ -3571,11 +3759,73 @@ const CentralEmailApp = {
     const t = this.achar(id);
     if (!t) return;
     // Fila ainda não montada nesta sessão: abre já com o aviso e troca pela prévia do cliente real quando chegar.
-    if (!(window.rawClientList || []).length) {
+    if (!(window.rawClientList || []).length || (Number(t.tag) === this.TAG_ENVIAR_NEX && !window._nexBagHydrated)) {
       this.abrirLeitura(t.nome, `<span style="color:#64748b;">Carregando os clientes da Fila para a prévia com um título real desta tag…</span>`, "");
     }
     const p = await this.previaTemplate(t);
-    this.abrirLeitura(p.titulo, p.html, this.botaoExtrato(p.cliente) + this.botaoEnviarUm(t, p.cliente));
+    this.abrirLeitura(p.titulo, p.html, this.botaoExtrato(p.cliente) + this.botaoEnviarUm(t, p.cliente), this.seletorPrevia(t, p.cliente));
+  },
+
+  /* Clientes que se encaixam no template para escolher na prévia (olhinho): quem entra no Forçar envio
+     (atraso igual ou maior que os dias do template); sem ninguém, os da mesma tag. Maior atraso primeiro. */
+  listaPrevia(t) {
+    const tagDe = (c) => (t.tag === "todas" && typeof window.getFilaQueueGroup === "function" ? Number(window.getFilaQueueGroup(c)) : Number(t.tag));
+    let lista = this.clientesDoTemplate(t, true).filter((c) => c && c.customerId && c.saleId);
+    if (!lista.length && t.tag !== "todas") lista = this.clientesDaTag(t.tag).filter((c) => c && c.customerId && c.saleId);
+    return lista
+      .map((c) => ({ c, dias: Number(this.diasAtraso(c, tagDe(c))) || 0 }))
+      .sort((a, b) => (b.dias - a.dias) || String(a.c.customerName || "").localeCompare(String(b.c.customerName || ""), "pt-BR"))
+      .slice(0, 500);
+  },
+
+  seletorPrevia(t, atual) {
+    if (!t || this.publicoDe(t).situacao !== "inadimplentes") return "";
+    const lista = this.listaPrevia(t);
+    this._previa = { id: t.id, lista: lista.map((x) => x.c) };
+    if (!lista.length) return "";
+    const chave = (c) => String(c.customerId) + "|" + String(c.saleId);
+    const sel = atual ? chave(atual) : "";
+    const opts = lista.map((x, i) => `<option value="${i}"${chave(x.c) === sel ? " selected" : ""}>${this.esc((x.c.customerName || "Sem nome") + " · título " + x.c.saleId + " · " + x.dias + " dias")}</option>`).join("");
+    return `<div class="cem-previa-escolha" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px;">
+      <label style="font-size:12px;font-weight:700;color:#105436;">Ver com o cliente (${lista.length} na categoria)</label>
+      <input type="search" class="cem-campo" placeholder="Buscar nome ou título" style="flex:1;min-width:160px;max-width:240px;" oninput="CentralEmailApp.filtrarPrevia(this)">
+      <select class="cem-campo" style="flex:2;min-width:240px;" onchange="CentralEmailApp.trocarClientePrevia(this.value)">${opts}</select>
+    </div>`;
+  },
+
+  filtrarPrevia(inp) {
+    const sel = inp && inp.parentElement && inp.parentElement.querySelector("select");
+    if (!sel) return;
+    const q = this.norm(inp.value || "");
+    let primeiro = null;
+    Array.from(sel.options).forEach((o) => {
+      const ok = !q || this.norm(o.textContent).indexOf(q) >= 0;
+      o.hidden = !ok;
+      if (ok && primeiro == null) primeiro = o;
+    });
+    if (q && primeiro && sel.selectedOptions[0] && sel.selectedOptions[0].hidden) {
+      sel.value = primeiro.value;
+      this.trocarClientePrevia(primeiro.value);
+    }
+  },
+
+  async trocarClientePrevia(indice) {
+    const p = this._previa || {};
+    const t = this.achar(p.id);
+    const c = (p.lista || [])[Number(indice)];
+    if (!t || !c) return;
+    const caixa = document.getElementById("cem-leitura");
+    if (caixa) caixa.innerHTML = `<span style="color:#64748b;">Montando a prévia de ${this.esc(c.customerName || "")}…</span>`;
+    const html = await this.previaCliente(t, c);
+    if (!document.getElementById("cem-leitura")) return;
+    document.getElementById("cem-leitura").innerHTML = html;
+    const tit = document.getElementById("cem-titulo");
+    if (tit) tit.textContent = c.customerName || t.nome;
+    const foot = document.querySelector("#cem-modal .cem-foot");
+    if (foot) {
+      foot.innerHTML = this.botaoExtrato(c) + this.botaoEnviarUm(t, c) + `<button type="button" class="btn btn-primary" onclick="CentralEmailApp.copiar()">Copiar</button>`;
+      if (window.lucide && lucide.createIcons) lucide.createIcons();
+    }
   },
 
   /** Monta a Fila se ainda não estiver na memória e espera (até 2 min) os clientes chegarem. */
@@ -3596,8 +3846,16 @@ const CentralEmailApp = {
 
   /** Prévia do e-mail do template com um cliente real: primeiro quem recebe hoje por ele; senão, alguém da mesma
       tag na fila (maior atraso primeiro); sem ninguém na tag, o cliente de exemplo. Usada no olhinho e na aprovação. */
+  // A tag "Enviar Nex" só reconhece os clientes com o histórico de NEX carregado: a prévia espera por ele.
+  async esperarNex(t) {
+    if (!t || Number(t.tag) !== this.TAG_ENVIAR_NEX || window._nexBagHydrated) return;
+    if (typeof window.hydrateNexHistoryBag !== "function") return;
+    try { await window.hydrateNexHistoryBag(); } catch (e) {}
+  },
+
   async previaTemplate(t) {
     try { await this.esperarFila(); } catch (e) {}
+    await this.esperarNex(t);
     const c = this.clientesDoTemplate(t)[0] || this.clientesDaTag(t.tag)[0];
     if (c) return { titulo: c.customerName || t.nome, html: await this.previaCliente(t, c), cliente: c };
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), this.EXEMPLO));
@@ -3626,7 +3884,9 @@ const CentralEmailApp = {
 
   /** Administrador: manda o e-mail deste template agora só para este cliente (no e-mail do Sienge). */
   botaoEnviarUm(t, c) {
-    if (!t || !c || !this.souAdmin() || t.status !== "aprovado") return "";
+    if (!t || !c || !this.souAdmin() || (t.status !== "aprovado" && t.status !== "pendente")) return "";
+    // Aguardando aprovação: o administrador pode testar com um cliente antes de aprovar (WeSend e WhatsApp incluídos).
+    if (t.status === "pendente") return `<button type="button" class="btn btn-secondary" title="Template aguardando aprovação: envia um teste só para este cliente, no e-mail (e WhatsApp) do Sienge" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}', { customerId: '${this.esc(c.customerId)}', saleId: '${this.esc(c.saleId)}' })"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar teste para este cliente</button>`;
     return `<button type="button" class="btn btn-secondary" title="Enviar este e-mail agora só para este cliente, no e-mail cadastrado no Sienge" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}', { customerId: '${this.esc(c.customerId)}', saleId: '${this.esc(c.saleId)}' })"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar agora para este cliente</button>`;
   },
 
@@ -3711,9 +3971,14 @@ const CentralEmailApp = {
     const mapa = {};
     try {
       const envios = await window.DadosNucleo.tabela("central_email_envios").listar({ filtros: [["dia", "eq", this.hojeIso()]] });
+      const testes = {};
       envios.forEach((v) => {
-        mapa[v.templateId + "|" + v.customerId + "|" + v.titulo] = v;
+        // Teste da WeSend não conta como envio ao cliente: ele continua na fila e recebe a notificação de verdade depois.
+        const k = v.templateId + "|" + v.customerId + "|" + v.titulo;
+        if (v.teste) { (testes[k] = testes[k] || []).push(v); return; }
+        mapa[k] = v;
       });
+      this.state.testesDoDia = testes;
     } catch (e) {
       console.warn("[Central e-mail] envios do dia", e);
     }
@@ -3750,7 +4015,7 @@ const CentralEmailApp = {
       // Janela de envio do template (padrão: dias úteis, 8h às 18h). Fora dela, a régua espera.
       const J = window.CentralEmailJanela;
       // Disparo manual (e adimplentes/quitados/ativos) não entra na régua do dia.
-      const ligados = this.state.templates.filter((t) => t.status === "aprovado" && t.ativo && this.gatilhoDe(t) !== "manual" && (!J || J.podeEnviar(t).ok));
+      const ligados = this.state.templates.filter((t) => t.status === "aprovado" && t.ativo && this.gatilhoDe(t) === "dias_vencido" && (!J || J.podeEnviar(t).ok));
       if (!ligados.length) return;
       const feitos = await this.lerEnviosDoDia();
       const itens = [];
@@ -3848,9 +4113,11 @@ const CentralEmailApp = {
     const clientes = lista.clientes || [];
     if (!clientes.length) return avisar("Nenhum cliente " + this.rotuloSituacao(this.publicoDe(t).situacao).toLowerCase() + " no recorte deste template.");
     const semEmail = t.destino === "fixo" ? 0 : clientes.filter((c) => !(c.emails || []).length).length;
-    const pergunta = "Disparar agora o e-mail \"" + t.nome + "\" para " + clientes.length + " cliente(s) (" + this.resumoPublico(t) + ")?"
-      + (semEmail ? "\n\n" + semEmail + " sem e-mail no cadastro (vão aparecer como erro)." : "")
-      + (this.frequenciaDe(t) === "unico" ? "\n\nDisparo único: quem já recebeu este template não recebe de novo." : "\n\nRecorrente: quem recebeu há menos de " + this.intervaloDe(t) + " dia(s) fica de fora.");
+    const pergunta = this.textoConfirmacaoEnvio(t, clientes.length, {
+      publico: this.resumoPublico(t),
+      semEmail,
+      repeticao: this.frequenciaDe(t) === "unico" ? "Disparo único: quem já recebeu este template não recebe de novo." : "Recorrente: quem recebeu há menos de " + this.intervaloDe(t) + " dia(s) fica de fora."
+    });
     if (!(await confirmar(pergunta))) return;
     const itens = clientes.map((c) => ({
       templateId: t.id, customerId: c.customerId, titulo: c.titulo, ctx: this.contextoEstoque(c), parcelas: [], operador: ""
@@ -3893,6 +4160,113 @@ const CentralEmailApp = {
     if (document.getElementById("central-email-root")) this.render();
   },
 
+  /* Suspensão efetivada (modal "Suspender contrato"): manda o e-mail do template de suspensão aprovado e ligado,
+     pela WeSend, com a carta de suspensão anexa. Devolve { status: "enviado" | "sem-template" | "erro", ... }. */
+  async enviarSuspensao(o) {
+    o = o || {};
+    try {
+      if (!this.state.pronto) await this.carregar();
+    } catch (e) {}
+    const lista = (this.state.templates || []).filter((t) => t && t.status === "aprovado" && t.ativo && this.ehSuspensao(t));
+    lista.sort((a, b) => String(b.aprovadoEm || "").localeCompare(String(a.aprovadoEm || "")));
+    const t = lista[0];
+    if (!t) return { status: "sem-template", erro: "Nenhum template de suspensão aprovado e ligado na Central de e-mail." };
+    const cid = String(o.customerId || "");
+    const sid = String(o.saleId || "");
+    const c = (window.rawClientList || []).find((x) => x && String(x.customerId) === cid && String(x.saleId) === sid)
+      || Object.assign({ customerId: cid, saleId: sid }, o.cliente || {});
+    const ctx = this.contextoCliente(c);
+    delete ctx.titulo;
+    let cartaPdf = "";
+    if (o.cartaFile) {
+      cartaPdf = await new Promise((ok) => {
+        const fr = new FileReader();
+        fr.onload = () => ok(String(fr.result || "").split(",")[1] || "");
+        fr.onerror = () => ok("");
+        fr.readAsDataURL(o.cartaFile);
+      });
+    }
+    if (!cartaPdf) return { status: "erro", erro: "A carta de suspensão em PDF não ficou pronta para anexar." };
+    const item = { templateId: t.id, customerId: cid, titulo: sid, ctx, parcelas: this.parcelasDe(c) || [], operador: String(c.assignedOperator || ""), costCenterId: String(c.costCenterId || ""), cartaPdf };
+    try {
+      const r = await this.chamarRota("/api/central-email-enviar", { itens: [item], evento: "suspensao" });
+      const res = r && r.body && Array.isArray(r.body.resultados) ? r.body.resultados[0] : null;
+      if (!r.ok || !res) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+      if (res.status !== "enviado") return { status: "erro", erro: res.erro || res.motivo || res.status, template: t.nome };
+      return { status: "enviado", envioId: res.envioId, template: t.nome };
+    } catch (e) {
+      return { status: "erro", erro: String((e && e.message) || e).slice(0, 200), template: t.nome };
+    }
+  },
+
+  /* Suspensão: quando o e-mail da WeSend é entregue, o laudo (carimbos do tempo) sobe para a unidade no Sienge.
+     O servidor marca o envio (laudoSiengeEm) para não subir de novo. */
+  async laudosSuspensaoParaSienge() {
+    if (typeof window.nexLaudoWesendArquivo !== "function" || typeof window.nexUploadToSiengeUnit !== "function") return;
+    if (this._laudosSusp) return;
+    this._laudosSusp = true;
+    try {
+      const lista = (this.acomp().lista || []).filter((e) => e && e.evento === "suspensao" && e.canal === "wesend" && e.entregaEm && e.wesendEmailId && !e.laudoSiengeEm && e.customerId && e.titulo);
+      for (const e of lista) {
+        try {
+          const arq = await window.nexLaudoWesendArquivo(e.id, e.titulo);
+          const nome = "Laudo WeSend suspensao " + e.titulo + "." + (/pdf$/i.test(arq.type) ? "pdf" : "zip");
+          const file = new File([arq], nome, { type: arq.type });
+          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, ["LAUDO WESEND", "CARTA DE SUSPENSAO"], null, "suspensao-laudo");
+          await this.chamarApi({ laudoSienge: String(e.id), nome: String((sent && sent.fileName) || nome) });
+          e.laudoSiengeEm = new Date().toISOString();
+        } catch (err) { console.warn("[Central e-mail] laudo da suspensão no Sienge", err); }
+      }
+    } finally {
+      this._laudosSusp = false;
+    }
+  },
+
+  // Sincroniza os laudos da WeSend (NEX e suspensão) no máximo a cada 30 min por navegador.
+  sincronizarLaudosWesend(forcar) {
+    const chave = "crm_cem_laudos_sync";
+    try {
+      if (!forcar && Number(localStorage.getItem(chave) || 0) > Date.now() - 30 * 60 * 1000) return;
+      localStorage.setItem(chave, String(Date.now()));
+    } catch (e) {}
+    this.nexWesendEntregues();
+    this.laudosSuspensaoParaSienge();
+  },
+
+  /* NEX enviadas pela WeSend já entregues: marca ENTREGUE na NEX do cliente, o laudo vira o AR Digital e sobe
+     para o Sienge (window.nexSincronizarWesend, na Central de Notificações). Roda em segundo plano. */
+  async nexWesendEntregues() {
+    if (typeof window.nexSincronizarWesend !== "function" || typeof window.loadNexHistory !== "function") return;
+    const lista = (this.acomp().lista || []).filter((e) => e && e.canal === "wesend" && e.nex && e.entregaEm && e.customerId && e.titulo);
+    for (const e of lista) {
+      try {
+        const hist = (await window.loadNexHistory(String(e.customerId), String(e.titulo))) || [];
+        const its = hist.filter((x) => x && String(x.centralEmailEnvioId || "") === String(e.id) && !(x.arDigital && x.arDigital.siengeSent));
+        if (its.length) await window.nexSincronizarWesend(its);
+      } catch (err) { console.warn("[Central e-mail] NEX WeSend entregue", err); }
+    }
+  },
+
+  /* Aviso antes de forçar/disparar: a quantidade de clientes vem na primeira linha, depois público, destino,
+     remetente e as regras. o: { publico, semEmail, repeticao, regua } */
+  textoConfirmacaoEnvio(t, n, o) {
+    o = o || {};
+    const fixo = t.destino === "fixo";
+    const para = fixo ? this.listaEmails(t.para).join(", ") : "";
+    const linhas = ["Você vai enviar o e-mail \"" + t.nome + "\" para " + n + " cliente(s).", ""];
+    if (o.publico) linhas.push("Público: " + o.publico);
+    linhas.push(fixo
+      ? "Destino: " + (para || "—") + " (" + n + " e-mail(s) para esse endereço)"
+      : "Destino: e-mails do contrato");
+    if (t.cc) linhas.push("Cópia: " + t.cc);
+    linhas.push("De: " + this.rotuloCaixa(t.remetente) + (t.wesend ? " (via WeSend)" : ""));
+    if (o.semEmail) linhas.push("", o.semEmail + " sem e-mail no cadastro (vão aparecer como erro).");
+    if (o.repeticao) linhas.push("", o.repeticao);
+    if (o.regua) linhas.push("", o.regua);
+    linhas.push("", "Deseja continuar?");
+    return linhas.join("\n");
+  },
+
   /* Forçar envio (administrador): manda agora o e-mail do template para todos os clientes da tag com atraso igual
      ou maior que os dias do template (ex.: 61 dias ou mais), e não só para quem completa os dias hoje.
      O servidor não reenvia para quem já recebeu este template, então clicar de novo não duplica. */
@@ -3902,7 +4276,7 @@ const CentralEmailApp = {
     const t = this.achar(id);
     if (!t) return;
     const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
-    if (t.status !== "aprovado") return avisar("Aprove o template antes de enviar.");
+    if (t.status !== "aprovado" && !(soCliente && t.status === "pendente")) return avisar("Aprove o template antes de enviar.");
     if (this.soManual(t)) {
       if (soCliente) return avisar("Este template é de adimplentes/quitados: use o Disparar agora.");
       return this.dispararEstoque(t);
@@ -3926,16 +4300,41 @@ const CentralEmailApp = {
         : "Nenhum cliente da tag " + this.rotuloTag(t.tag) + " com " + t.diasVencido + " dias ou mais de atraso para receber agora.");
     }
     const regua = t.ativo ? "" : "\n\nA régua deste template está desligada: este envio sai mesmo assim, só desta vez.";
-    const pergunta = (soCliente
-      ? "Enviar agora o e-mail \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + "), no e-mail cadastrado no Sienge?"
-      : "Enviar agora o e-mail \"" + t.nome + "\" para " + pares.length + " cliente(s) da tag " + this.rotuloTag(t.tag)
-        + " com " + t.diasVencido + " dias ou mais de atraso?")
-      + (soCliente
-        ? (jaRecebeu ? "\n\nEste cliente já recebeu este e-mail hoje: vai receber de novo (novo registro no Acompanhamento)." : "")
-        : "\n\nQuem já recebeu este template antes não recebe de novo.") + regua;
-    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
-    if (!ok) return;
+    const comCanais = !!(soCliente && t.wesend && t.wesendWhats);
+    const pergunta = soCliente
+      ? "Enviar agora \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + ")"
+        + (comCanais ? ", nos canais marcados abaixo (e-mail e celular do cadastro no Sienge)?" : ", no e-mail cadastrado no Sienge?")
+        + (jaRecebeu ? "\n\nEste cliente já recebeu este e-mail hoje: vai receber de novo (novo registro no Acompanhamento)." : "") + regua
+        + "\n\nDeseja continuar?"
+      : this.textoConfirmacaoEnvio(t, pares.length, {
+        publico: "tag " + this.rotuloTag(t.tag) + ", com " + t.diasVencido + " dias ou mais de atraso",
+        semEmail: t.destino === "fixo" ? 0 : pares.filter((p) => !this.destinatarios(t, p[1]).para.length).length,
+        repeticao: "Quem já recebeu este template antes não recebe de novo.",
+        regua: regua.trim()
+      });
+    let canais = null;
+    // Já houve teste só pelo WhatsApp hoje para este cliente: o próximo teste libera só o e-mail.
+    const testesCli = soCliente && pares.length ? ((this.state.testesDoDia || {})[t.id + "|" + String(pares[0][1].customerId) + "|" + String(pares[0][1].saleId)] || []) : [];
+    const whatsJaFoi = testesCli.some((v) => v && v.whats && v.whats.status === "enviado");
+    if (comCanais) {
+      // Para onde vai: e-mail e celular lidos agora do cadastro do Sienge.
+      let contato = null;
+      if (t.destino !== "fixo" || t.wesendWhats) {
+        try { const rc = await this.chamarApi({ contato: String(pares[0][1].customerId) }); if (rc.ok) contato = rc.body; } catch (e) {}
+      }
+      const paraEmail = t.destino === "fixo" ? String(t.para || "") : (contato && contato.emails && contato.emails.length ? contato.emails.join(", ") : "");
+      canais = await this.confirmarCanais(pergunta, {
+        whatsJaFoi,
+        email: contato || t.destino === "fixo" ? (paraEmail || "cliente sem e-mail no Sienge") : "não consegui ler o cadastro agora",
+        celular: contato ? (contato.celular || "cliente sem celular válido no Sienge") : "não consegui ler o cadastro agora"
+      });
+      if (!canais) return;
+    } else {
+      const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
+      if (!ok) return;
+    }
     this._forcando = true;
+    const whatsRes = [];
     const cont = { enviado: 0, ja: 0, erro: 0, erros: [] };
     this.progresso("abrir", { titulo: "Enviando os e-mails de \"" + t.nome + "\"", total: pares.length, sub: "Preparando os dados dos clientes…" });
     try {
@@ -3951,7 +4350,7 @@ const CentralEmailApp = {
       for (let i = 0; i < itens.length; i += lote) {
         this.progresso("atualizar", { feitos: i, total: itens.length, sub: "Enviando " + Math.min(i + lote, itens.length) + " de " + itens.length + "… não feche esta tela.", cont });
         try {
-          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + lote), forcar: true, reenviar: !!soCliente }) });
+          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify(Object.assign({ itens: itens.slice(i, i + lote), forcar: true, reenviar: !!soCliente }, canais ? { canais } : {})) });
           const body = await res.json().catch(() => null);
           if (!res.ok) {
             cont.erro += itens.slice(i, i + lote).length;
@@ -3961,7 +4360,8 @@ const CentralEmailApp = {
           }
           for (const r of (body && body.resultados) || []) {
             const n = r.status === "enviado" && r.nex ? nexDe[r.templateId + "|" + r.customerId + "|" + r.titulo] : null;
-            if (n) await this.registrarNex(n.c, n.nex, r.envioId);
+            if (n) await this.registrarNex(n.c, n.nex, r.envioId, !!r.teste);
+            if (r.whats) whatsRes.push(r);
             if (r.status === "enviado") cont.enviado++;
             else if (r.status === "ja-enviado" || r.status === "enviado-antes") cont.ja++;
             else { cont.erro++; if (r.erro || r.error) cont.erros.push(r.erro || r.error); }
@@ -3986,10 +4386,60 @@ const CentralEmailApp = {
       this.progresso("fechar");
     }
     const unicos = cont.erros.filter((e, i, a) => e && a.indexOf(e) === i).slice(0, 3);
+    if (soCliente) {
+      const r0 = whatsRes[0];
+      const rotW = { enviado: "enviado", "sem-celular": "não enviado: cliente sem celular válido no Sienge", cota: "não enviado: cota esgotada", erro: "erro" };
+      const linhaEmail = canais && canais.email === false ? "E-mail: não marcado." : (cont.enviado ? "E-mail: enviado." : "E-mail: não enviado.");
+      const linhaWhats = !t.wesendWhats || !t.wesend ? "" : (canais && canais.whats === false ? "WhatsApp: não marcado."
+        : r0 ? "WhatsApp: " + (rotW[r0.whats] || r0.whats) + (r0.whatsTelefone ? " (" + r0.whatsTelefone + ")" : "") + (r0.whatsErro && r0.whats !== "enviado" ? " — " + r0.whatsErro : "") + "."
+          : "WhatsApp: não enviado.");
+      avisar("Teste de \"" + t.nome + "\" para " + (pares[0][1].customerName || "o cliente") + ":\n\n" + linhaEmail + (linhaWhats ? "\n" + linhaWhats : "")
+        + (unicos.length ? "\n\nErros: " + unicos.join(" | ") : "") + "\n\nO acompanhamento mostra o envio.");
+      if (document.getElementById("central-email-root")) this.render();
+      return;
+    }
     avisar("Envio forçado de \"" + t.nome + "\": " + cont.enviado + " enviado(s)"
       + (cont.ja ? ", " + cont.ja + " já tinham recebido" : "") + (cont.erro ? ", " + cont.erro + " com erro" : "") + "."
       + (unicos.length ? "\n\nErros: " + unicos.join(" | ") : "") + "\n\nO acompanhamento mostra cada envio.");
     if (document.getElementById("central-email-root")) this.render();
+  },
+
+  /** Confirmação do teste de um cliente com os canais da WeSend: e-mail e WhatsApp ligados, cada um pode ser desligado.
+      Devolve { email, whats } ou null (cancelou). */
+  confirmarCanais(pergunta, o) {
+    o = o || {};
+    return new Promise((resolve) => {
+      const velho = document.getElementById("cem-canais");
+      if (velho) velho.remove();
+      const el = document.createElement("div");
+      el.id = "cem-canais";
+      el.style.cssText = "position:fixed;inset:0;z-index:2147483001;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+      const chave = (id, rot, sub, desmarcado) => `<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #cfe3d8;border-radius:8px;margin-top:8px;cursor:pointer;">`
+        + `<input type="checkbox" id="${id}" ${desmarcado ? "" : "checked"} style="width:18px;height:18px;accent-color:#105436;">`
+        + `<span><b style="color:#105436;">${rot}</b><br><small style="color:#64748b;">${sub}</small></span></label>`;
+      el.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:480px;box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:22px 22px 18px;">
+          <div style="font-size:0.95rem;font-weight:800;color:#105436;margin-bottom:10px;">Moura Leite Loteamentos</div>
+          <div style="font-size:0.92rem;color:#1e293b;line-height:1.45;white-space:pre-line;">${this.esc(pergunta)}</div>
+          ${chave("cem-canal-email", "E-mail WeSend", o.email ? "Vai para: <b style=\"color:#0f172a;\">" + this.esc(o.email) + "</b> · com carimbo do tempo" : "No e-mail do cliente, com carimbo do tempo")}
+          ${o.whatsJaFoi
+            ? chave("cem-canal-whats", "WhatsApp WeSend", (o.celular ? "Vai para: " + this.esc(o.celular) + " · " : "") + "já enviado no teste de hoje: desmarcado. Marque para enviar de novo", true)
+            : chave("cem-canal-whats", "WhatsApp WeSend", o.celular ? "Vai para: <b style=\"color:#0f172a;\">" + this.esc(o.celular) + "</b> · com a NEX anexa" : "No celular do cliente, com a NEX anexa")}
+          <div id="cem-canais-aviso" style="color:#b91c1c;font-size:0.85rem;margin-top:8px;min-height:1em;"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+            <button type="button" class="btn btn-cancel" id="cem-canais-cancel" style="padding:8px 16px;border-radius:8px;">Cancelar</button>
+            <button type="button" id="cem-canais-ok" style="padding:8px 16px;border-radius:8px;border:0;background:#105436;color:#fff;font-weight:800;cursor:pointer;">Enviar teste</button>
+          </div></div>`;
+      document.body.appendChild(el);
+      const fim = (v) => { el.remove(); resolve(v); };
+      el.querySelector("#cem-canais-cancel").onclick = () => fim(null);
+      el.addEventListener("click", (ev) => { if (ev.target === el) fim(null); });
+      el.querySelector("#cem-canais-ok").onclick = () => {
+        const email = el.querySelector("#cem-canal-email").checked;
+        const whats = el.querySelector("#cem-canal-whats").checked;
+        if (!email && !whats) { el.querySelector("#cem-canais-aviso").textContent = "Marque pelo menos um canal."; return; }
+        fim({ email, whats });
+      };
+    });
   },
 
   /** Barra fixa de progresso do envio forçado: círculo girando, "X de N" e a barra enchendo.

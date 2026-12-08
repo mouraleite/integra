@@ -18,6 +18,7 @@ const RydooApp = {
     openCc: {},
     openPlano: {},
     picked: {},
+    vencimento: "",
     job: null
   },
 
@@ -215,7 +216,7 @@ const RydooApp = {
 
   viagem(r) {
     const blob = this.fold([r && r.categoria, r && r.tipo, r && r.hierCat].join(" "));
-    return /refeic|almoco|jantar|lanche|aliment|desloc|passagem|pedagio|estacion|hosped|quilometr|kilometr|\bkm\b/.test(blob);
+    return /refeic|almoco|jantar|lanche|cafe|aliment|desloc|passagem|pedagio|estacion|hosped|quilometr|kilometr|\bkm\b/.test(blob);
   },
 
   chaveLancamento(r) {
@@ -292,7 +293,12 @@ const RydooApp = {
       if (r.retroativa) red.push("Despesa igual já lançada, com data retroativa");
       r.clara = this.cartaoClara(r);
       r.reembolsa = !r.clara;
-      if (!r.clara && !r.ajusteConta && !this.viagem(r)) amber.push("Despesa fora de viagem — revisar");
+      // 08/12/2026: a despesa fora de viagem abre o lápis: o operador confirma como está ou troca o plano financeiro.
+      r.foraViagem = !r.clara && !r.ajusteConta && !r.revisadoOk && !this.viagem(r);
+      if (r.foraViagem) {
+        amber.push("Despesa fora de viagem — revisar");
+        r.fixConta = true;
+      }
       if (!r.clara && !r.aprovacao) amber.push("Sem data de aprovação");
       if (!r.clara && !r.cc) {
         amber.push("Sem centro de custo");
@@ -301,6 +307,7 @@ const RydooApp = {
       const ajustes = [];
       if (r.ajusteConta) ajustes.push("Plano financeiro ajustado para " + r.conta);
       if (r.ajusteCc) ajustes.push("Centro de custo ajustado");
+      if (r.revisadoOk && !r.ajusteConta) ajustes.push("Confirmada" + (r.revisadoPor ? " por " + r.revisadoPor : ""));
       if (r.clara) {
         r.fixCc = false;
         r.fixConta = false;
@@ -370,6 +377,21 @@ const RydooApp = {
     this.renderList();
   },
 
+  vencimento() {
+    const v = String(this.state.vencimento || "");
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : this.hojeIso();
+  },
+
+  onVencimento(value) {
+    this.state.vencimento = /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? value : "";
+  },
+
+  vencimentoInvalido() {
+    const v = this.vencimento();
+    if (v < this.hojeIso()) return "O vencimento " + this.dataBr(v) + " já passou. Escolha hoje ou uma data futura.";
+    return "";
+  },
+
   onFilter(key, value) {
     this.state[key] = value;
     this.renderList();
@@ -387,6 +409,7 @@ const RydooApp = {
         #rydoo-root .rydoo-bar { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
         #rydoo-root .rydoo-grow { flex:1 1 240px; min-width:200px; }
         #rydoo-root .rydoo-field-btns { min-width:0; }
+        #rydoo-root .rydoo-field-venc { min-width:150px; }
         #rydoo-root .rydoo-btns { display:flex; gap:8px; flex-wrap:wrap; }
         #rydoo-root .rydoo-b { height:36px; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
         #rydoo-root .rydoo-file { display:inline-flex; align-items:center; gap:6px; margin-top:10px; padding:3px 10px; border-radius:999px; background:#f1f5f9; color:#475569; font-size:12px; }
@@ -496,6 +519,10 @@ const RydooApp = {
               <option value="revisar" ${s.status === "revisar" ? "selected" : ""}>A revisar</option>
               <option value="ok" ${s.status === "ok" ? "selected" : ""}>Ok</option>
             </select>
+          </div>
+          <div class="rydoo-field rydoo-field-venc">
+            <label>Vencimento dos títulos</label>
+            <input type="date" class="form-control" value="${this.esc(this.vencimento())}" min="${this.hojeIso()}" title="Data de vencimento dos títulos gerados no Sienge (é a data do pagamento no e-mail)" onchange="RydooApp.onVencimento(this.value)">
           </div>
           <div class="rydoo-field rydoo-field-btns">
             <label>Títulos</label>
@@ -936,7 +963,9 @@ const RydooApp = {
     if (!r || r.clara || (!r.fixCc && !r.fixConta)) return "";
     const idx = this.state.rows.indexOf(r);
     if (idx < 0) return "";
-    const title = r.fixCc && r.fixConta
+    const title = r.foraViagem
+      ? "Revisar: confirmar a despesa ou trocar o plano financeiro"
+      : r.fixCc && r.fixConta
       ? "Ajustar centro de custo e plano financeiro"
       : (r.fixCc ? "Ajustar centro de custo" : "Ajustar plano financeiro");
     return `<button type="button" class="rydoo-pencil" title="${this.esc(title)}" onclick="event.preventDefault(); event.stopPropagation(); RydooApp.abrirAjuste(${idx})"><i data-lucide="pencil"></i></button>`;
@@ -990,7 +1019,9 @@ const RydooApp = {
       el.id = "rydoo-ajuste";
       document.body.appendChild(el);
     }
-    const titulo = r.fixCc && r.fixConta
+    const titulo = r.foraViagem
+      ? "Revisar despesa"
+      : r.fixCc && r.fixConta
       ? "Centro de custo e plano financeiro"
       : (r.fixCc ? "Centro de custo" : "Plano financeiro");
     el.innerHTML = `
@@ -1007,11 +1038,21 @@ const RydooApp = {
         #rydoo-ajuste button.rydoo-ajuste-item:hover, #rydoo-ajuste button.rydoo-ajuste-item.is-on { background:#e7f6ee; }
         #rydoo-ajuste button.rydoo-ajuste-item b { color:#105436; font-weight:600; }
         #rydoo-ajuste .rydoo-ajuste-empty { padding:14px 10px; color:#64748b; font-size:13px; }
+        #rydoo-ajuste .rydoo-ajuste-rev { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid #fed7aa; background:#fff7ed; border-radius:8px; font-size:13px; color:#0f172a; }
+        #rydoo-ajuste .rydoo-ajuste-rev > div { flex:1; min-width:0; }
+        #rydoo-ajuste .rydoo-ajuste-rev span { display:block; margin-top:3px; color:#9a3412; font-size:12px; }
+        #rydoo-ajuste .rydoo-ajuste-rev .btn { white-space:nowrap; display:inline-flex; align-items:center; gap:6px; }
+        #rydoo-ajuste .rydoo-ajuste-rev .btn svg { width:15px; height:15px; }
         #rydoo-ajuste .rydoo-ajuste-foot { display:flex; justify-content:flex-end; padding:10px 16px 14px; }
       </style>
       <div class="rydoo-ajuste-card" onclick="event.stopPropagation()">
         <div class="rydoo-ajuste-head"><strong>${this.esc(titulo)}</strong></div>
         <div class="rydoo-ajuste-body">
+          ${r.foraViagem ? `<div class="rydoo-ajuste-rev">
+            <div><b>${this.esc(r.categoria || "Despesa")}</b> · ${this.esc(r.estabelecimento || "")} · ${this.esc(r.data || "")} · ${this.esc(this.money(r.valor))}
+              <span>Não parece despesa de viagem. Se estiver certa, confirme. Se não, escolha abaixo outro plano financeiro.</span></div>
+            <button type="button" class="btn btn-primary" onclick="RydooApp.confirmarRevisao(${aj.index})"><i data-lucide="check"></i> Confirmar despesa</button>
+          </div>` : ""}
           <input class="form-control" id="rydoo-ajuste-q" placeholder="Buscar" value="${this.esc(aj.q)}">
           <div class="rydoo-ajuste-list" id="rydoo-ajuste-list"></div>
         </div>
@@ -1032,6 +1073,7 @@ const RydooApp = {
       });
     }
     this.pintarAjusteLista();
+    if (window.lucide) lucide.createIcons();
   },
 
   pintarAjusteLista() {
@@ -1092,6 +1134,17 @@ const RydooApp = {
       r.hierConta = r.conta;
       r.ajusteConta = true;
     }
+    this.classify(this.state.rows, this._historico || new Set());
+    this.renderKpis();
+    this.renderList();
+  },
+
+  confirmarRevisao(index) {
+    const r = this.state.rows[Number(index)];
+    this.fecharAjuste();
+    if (!r) return;
+    r.revisadoOk = true;
+    r.revisadoPor = this.operadorNome() || "";
     this.classify(this.state.rows, this._historico || new Set());
     this.renderKpis();
     this.renderList();
@@ -2198,10 +2251,14 @@ const RydooApp = {
       return;
     }
     const total = lista.reduce((a, p) => a + this.somaReembolso(this.state.rows.filter((r) => (r.pessoa || "(sem nome)") === p)), 0);
+    const vencErro = this.vencimentoInvalido();
+    if (vencErro) { alert(vencErro); return; }
     const ok = await this.confirmarTitulo({
       titulo: "Gerar " + lista.length + (lista.length === 1 ? " título" : " títulos") + " no Sienge",
       campos: [
         ["Colaboradores", lista.join(", ")],
+        ["Vencimento", this.dataBr(this.vencimento())],
+        ["Assinatura do e-mail", this.operadorNome() || "Danielle Martins"],
         ["Valor total", this.money(total)]
       ],
       aviso: "Cada título leva os dados bancários e o e-mail do fechamento para o credor, com cópia para o financeiro.",
@@ -2315,6 +2372,9 @@ const RydooApp = {
       return fail("Não consegui ler o e-mail do credor no Sienge.");
     }
     if (!emails.length) return fail("O credor não tem e-mail no cadastro do Sienge. Sem o e-mail o título não é gerado.");
+    const vencErro = this.vencimentoInvalido();
+    if (vencErro) return fail(vencErro);
+    const vencimento = this.vencimento();
     if (!options.skipConfirm) {
       let banco = "Sem conta bancária no cadastro.";
       if (g.bankStatus === "loading") banco = "Lendo dados bancários…";
@@ -2325,6 +2385,8 @@ const RydooApp = {
           ["Credor", g.creditor.id + " — " + (g.creditor.name || pessoa)],
           ["E-mail", emails.join(", ")],
           ["Remetente", "financeiro@mouraleite.com.br"],
+          ["Assinatura", this.operadorNome() || "Danielle Martins"],
+          ["Vencimento", this.dataBr(vencimento)],
           ["Documento", "REEM · " + docNum],
           ["Observação", obs],
           ["Lançamentos", String(reembolso.length)],
@@ -2360,7 +2422,7 @@ const RydooApp = {
         installmentsNumber: 1,
         indexId: 0,
         baseDate: hoje,
-        dueDate: hoje,
+        dueDate: vencimento,
         billDate: hoje,
         totalInvoiceAmount: total,
         notes: obs,
@@ -2423,7 +2485,7 @@ const RydooApp = {
         const envio = await this.enviarEmailReembolso({
           para: emails,
           comp: comp,
-          pagamento: this.dataBr(hoje),
+          pagamento: this.dataBr(vencimento),
           pdf: fechamento.bytes,
           nomePdf: fechamento.nome
         });
@@ -2504,10 +2566,10 @@ const RydooApp = {
     return nome + " - Reembolso " + mes + ".pdf";
   },
 
-  remetenteNaiara() {
+  // Assinatura do e-mail: a do operador logado (Naiara e Danielle têm a assinatura em imagem).
+  operadorNome() {
     const u = (window.AppState && AppState.currentUser) || {};
-    const blob = this.fold([u.email, u.name, u.nome].filter(Boolean).join(" "));
-    return blob.indexOf("NAIARA") >= 0;
+    return String(u.name || u.nome || u.displayName || "").replace(/\s+/g, " ").trim();
   },
 
   async emailsDoCredor(id) {
@@ -2546,7 +2608,10 @@ const RydooApp = {
         pagamento: info.pagamento,
         nomePdf: info.nomePdf,
         pdf: this.bytesBase64(info.pdf),
-        assinaturas: this.remetenteNaiara() ? ["naiara", "danielle"] : ["danielle"]
+        operador: {
+          nome: this.operadorNome(),
+          email: String(((window.AppState && AppState.currentUser) || {}).email || "")
+        }
       })
     });
     let data = {};
