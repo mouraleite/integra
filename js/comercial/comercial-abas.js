@@ -721,16 +721,27 @@
       this._lendoUnCV = false; st.cvUnProg = '';
       if (st.aba === 'estoque') this.renderExtra();
     },
-    /** Por obra: VGV a realizar (preço de tabela do CV das unidades à venda no Sienge) e unidades divergentes. */
+    /** Valor padrão do m² do ano atual (Comercial › Tabelas vigentes › Valor padrão m²), por centro de custo. */
+    m2Integra(cc) {
+      if (!this._m2) { try { const o = JSON.parse(localStorage.getItem('crm_moura_valor_padrao_m2') || 'null'); this._m2 = {}; ((o && o.linhas) || []).forEach((l) => { const v = l.valores || {}; const anos = Object.keys(v).filter((a) => Number(v[a]) > 0).sort(); const a = anos.filter((x) => Number(x) <= new Date().getFullYear()).pop() || anos.pop(); if (a && this._m2[l.cc] == null) this._m2[l.cc] = { v: Number(v[a]), ano: a }; }); } catch (e) { this._m2 = {}; } }
+      return this._m2[String(cc)] || null;
+    },
+    /** Por obra: VGV a realizar e unidades divergentes. Preço: Valor padrão m² do Integra (Tabelas vigentes) × área do
+     *  lote; para obra sem m² cadastrado no Integra, o preço de tabela do CV. */
     cvDaObra(e) {
       const cv = this.state.cvUnidades;
       if (!cv) return null;
       const nomeS = Object.fromEntries(this.SITUACOES);
+      const m2 = this.m2Integra(e.id);
       let vgv = 0, comPreco = 0, semPreco = 0; const div = [];
+      const fonte = m2 ? 'm2' : 'cv';
       e.units.forEach((u) => {
         const c = String(u.commercialStock || '').toUpperCase();
         const x = cv[e.id + '|' + String(u.name || '').trim().toUpperCase()];
-        if (this.OFERTA[c]) { if (x && x[0] > 0) { vgv += x[0]; comPreco++; } else semPreco++; }
+        if (this.OFERTA[c]) {
+          const preco = m2 ? (Number(u.area) > 0 ? m2.v * Number(u.area) : 0) : (x && x[0] > 0 ? x[0] : 0);
+          if (preco > 0) { vgv += preco; comPreco++; } else semPreco++;
+        }
         // BI (dUnidades[Status Sienge X CV]): unidade bloqueada no CV com motivo diferente da situação do Sienge é
         // divergente; "Estratégia Comercial" no CV com "Disponível" no Sienge está correto.
         const mot = x && x[1];
@@ -739,7 +750,7 @@
         if (mot === 'Estratégia Comercial' && c === 'D') return;
         if (String(mot).toUpperCase() !== String(sit).toUpperCase()) div.push(`${u.name}: Sienge ${sit} × CV ${mot}`);
       });
-      return { vgv, comPreco, semPreco, div };
+      return { vgv, comPreco, semPreco, div, fonte, m2 };
     },
     duracao(oferta, media) {
       if (!oferta) return 'sem estoque';
@@ -754,7 +765,7 @@
       const porEmpCV = this.state.estoquePorEmp || {};
       linhas.forEach((x) => { x.cv = porEmpCV[x.id] ? this.cvDaObra(porEmpCV[x.id]) : null; });
       const cvOk = !!this.state.cvUnidades;
-      const TV = linhas.reduce((a, x) => { if (x.cv) { a.vgv += x.cv.vgv; a.com += x.cv.comPreco; a.sem += x.cv.semPreco; a.div += x.cv.div.length; } return a; }, { vgv: 0, com: 0, sem: 0, div: 0 });
+      const TV = linhas.reduce((a, x) => { if (x.cv) { a.vgv += x.cv.vgv; a.com += x.cv.comPreco; a.sem += x.cv.semPreco; a.div += x.cv.div.length; if (x.cv.fonte === 'm2') a.m2 += x.cv.vgv; } return a; }, { vgv: 0, com: 0, sem: 0, div: 0, m2: 0 });
       const T = linhas.reduce((a, x) => { a.total += x.total; a.oferta += x.oferta; a.pv += x.pv; a.pd += x.pd; a.ofIni += x.ofIni; a.apv += x.apv; a.apd += x.apd; a.aofIni += x.aofIni; a.media4 += x.media4; this.SITUACOES.forEach(([c]) => { a.cont[c] = (a.cont[c] || 0) + (x.cont[c] || 0); }); return a; }, { total: 0, oferta: 0, pv: 0, pd: 0, ofIni: 0, apv: 0, apd: 0, aofIni: 0, media4: 0, cont: {} });
       const vb = (x) => (x.ofIni + x.pd > 0 ? (x.pv / (x.ofIni + x.pd)) * 100 : null), vl = (x) => (x.ofIni > 0 ? ((x.pv - x.pd) / x.ofIni) * 100 : null);
       const vbA = (x) => vb({ pv: x.apv, pd: x.apd, ofIni: x.aofIni }), vlA = (x) => vl({ pv: x.apv, pd: x.apd, ofIni: x.aofIni });
@@ -768,7 +779,7 @@
         `<article class="com-kpi com-kpi--venda"><h4>Estoque à venda</h4><div class="com-kpi-split">
           <div><span class="com-kpi-split-lbl">Lotes</span><div class="com-kpi-val">${this.fmtInt(T.oferta)}</div></div>
           <div><span class="com-kpi-split-lbl">VGV a realizar</span><div class="com-kpi-val">${cvOk ? this.fMi(TV.vgv) : this.state.cvUnErro ? `<small class="mf-neg" title="${this.esc(this.state.cvUnErro)}">CV não respondeu</small> <button type="button" class="com-link" onclick="ComercialApp.state.cvUnErro='';ComercialApp.carregarUnidadesCV(true)">tentar de novo</button>` : `<small id="com-vgv-real" style="font-size:.78rem;color:#64748b">lendo o CV${this.state.cvUnProg ? ' (' + this.state.cvUnProg + ')' : '…'}</small>`}</div></div>
-        </div><div class="com-kpi-avg">disponível ${this.fmtInt(T.cont.D || 0)} · reservada ${this.fmtInt(T.cont.C || 0)} · proposta ${this.fmtInt(T.cont.P || 0)}${cvOk && TV.com ? ' · ticket ' + this.fRs(TV.vgv / TV.com) : ''}</div></article>`,
+        </div><div class="com-kpi-avg">disponível ${this.fmtInt(T.cont.D || 0)} · reservada ${this.fmtInt(T.cont.C || 0)} · proposta ${this.fmtInt(T.cont.P || 0)}${cvOk && TV.com ? ' · ticket ' + this.fRs(TV.vgv / TV.com) + ' · ' + this.fMi(TV.m2) + ' pelo m² do Integra, o resto pelo CV' : ''}</div></article>`,
         card('com-kpi--var', '% do total em estoque', this.fPc(T.total ? (T.oferta / T.total) * 100 : null), `${this.fmtInt(T.total)} lotes nas obras filtradas`),
         card('com-kpi--plano', 'Duração do estoque', this.duracao(T.oferta, T.media4), `estoque ÷ média do saldo dos últimos 4 meses (${this.fDec(T.media4, 1)}/mês)`),
         cardVso('com-kpi--rel', 'VSO bruto', vb(T), vbA(T), 'vendas ÷ (estoque inicial + lançamentos + distratos)'),
@@ -779,13 +790,13 @@
         <td>${this.fmtInt(x.total)}</td><td>${this.fmtInt(x.cont.V || 0)}</td><td><b>${this.fmtInt(x.oferta)}</b></td><td>${this.fmtInt(x.cont.D || 0)}</td><td>${this.fmtInt(x.cont.C || 0)}</td><td>${this.fmtInt(x.cont.P || 0)}</td>
         <td>${this.fmtInt(fora.reduce((s, c) => s + (x.cont[c] || 0), 0))}</td><td>${this.fPc(x.total ? (x.oferta / x.total) * 100 : null)}</td>
         <td>${this.fmtInt(x.pv)}</td><td>${this.fmtInt(x.pd)}</td><td>${this.fPc(vb(x))}</td><td>${this.fPc(vl(x))}</td><td>${this.fPc(vbA(x))}</td><td>${this.fPc(vlA(x))}</td><td>${this.duracao(x.oferta, x.media4)}</td>
-        <td>${!x.cv ? (cvOk ? '—' : '…') : x.cv.vgv ? this.fMi(x.cv.vgv) + (x.cv.semPreco ? ` <small title="${this.fmtInt(x.cv.semPreco)} lotes à venda sem preço no CV">+${this.fmtInt(x.cv.semPreco)} s/ preço</small>` : '') : x.oferta ? '<small>sem preço no CV</small>' : '—'}</td>
+        <td>${!x.cv ? (cvOk ? '—' : '…') : x.cv.vgv ? this.fMi(x.cv.vgv) + ` <small title="${x.cv.fonte === 'm2' ? 'Valor padrão m² do Integra (' + x.cv.m2.ano + '): R$ ' + x.cv.m2.v.toLocaleString('pt-BR') + ' × área' : 'Sem m² cadastrado no Integra: preço de tabela do CV'}">${x.cv.fonte === 'm2' ? 'm² Integra' : 'CV'}</small>` + (x.cv.semPreco ? ` <small title="${this.fmtInt(x.cv.semPreco)} lotes à venda sem preço no CV">+${this.fmtInt(x.cv.semPreco)} s/ preço</small>` : '') : x.oferta ? `<small>sem preço (${x.cv.fonte === 'm2' ? 'lote sem área' : 'cadastre o m² em Tabelas vigentes'})</small>` : '—'}</td>
         <td>${!x.cv ? (cvOk ? '—' : '…') : x.cv.div.length ? `<b class="mf-neg" title="${this.esc(x.cv.div.slice(0, 25).join('\n') + (x.cv.div.length > 25 ? '\n…' : ''))}">${this.fmtInt(x.cv.div.length)}</b>` : '0'}</td></tr>`).join('');
       return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
         <div class="com-dash-charts"><div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>VSO do mês</h3><span class="com-dash-card-sub">bruto e líquido de cada mês · % do estoque no início do mês</span></div>
           <div class="com-dash-chartbox"><canvas id="com-est-vso"></canvas></div></div></div>
         <div class="com-vel-card" style="margin-top:12px"><h3>Posição do estoque por produto</h3>
-          <p>Posição de estoque gravada no Integra${dt ? ' em ' + dt : ''}. Estoque à venda = disponível + reservada + proposta; reserva técnica, permuta, mútuo, locado e transferido ficam fora. O estoque do início de cada mês é a posição de hoje somando as vendas e tirando os distratos que vieram depois; obra com a primeira venda no período entra como lançamento nesse mês. Período = meses marcados no filtro (${this.esc(j.rotP)} · ${j.year}); acumulado = ${this.esc(j.rotY.replace(/^Acum\.\s*/, ''))} de ${j.year}. O VSO do período e o acumulado usam o estoque do início da janela mais o que foi lançado nela. VGV a realizar = preço de tabela no CV dos lotes à venda no Sienge${this.state.cvUnidadesEm ? ' (CV lido às ' + this.state.cvUnidadesEm.toLocaleTimeString('pt-BR').slice(0, 5) + ')' : ''}. Divergência (regra do BI): lote bloqueado no CV com motivo diferente da situação do Sienge; "Estratégia Comercial" com Disponível está correto. Passe o mouse no número para ver os lotes.${TV.div ? ' <b>' + this.fmtInt(TV.div) + ' lotes divergentes nas obras filtradas.</b>' : ''}${this.state.cvUnErro ? ' <span class="mf-neg">CV: ' + this.esc(this.state.cvUnErro) + '</span>' : ''}${!cvOk && !this.state.cvUnErro ? ' <b>Lendo as unidades no CV (cerca de 1 minuto)…</b>' : ''}</p>
+          <p>Posição de estoque gravada no Integra${dt ? ' em ' + dt : ''}. Estoque à venda = disponível + reservada + proposta; reserva técnica, permuta, mútuo, locado e transferido ficam fora. O estoque do início de cada mês é a posição de hoje somando as vendas e tirando os distratos que vieram depois; obra com a primeira venda no período entra como lançamento nesse mês. Período = meses marcados no filtro (${this.esc(j.rotP)} · ${j.year}); acumulado = ${this.esc(j.rotY.replace(/^Acum\.\s*/, ''))} de ${j.year}. O VSO do período e o acumulado usam o estoque do início da janela mais o que foi lançado nela. VGV a realizar = lotes à venda no Sienge × Valor padrão m² do Integra (Comercial › Tabelas vigentes) × área; obra sem m² cadastrado no Integra usa o preço de tabela do CV${this.state.cvUnidadesEm ? ' (CV lido às ' + this.state.cvUnidadesEm.toLocaleTimeString('pt-BR').slice(0, 5) + ')' : ''}. Divergência (regra do BI): lote bloqueado no CV com motivo diferente da situação do Sienge; "Estratégia Comercial" com Disponível está correto. Passe o mouse no número para ver os lotes.${TV.div ? ' <b>' + this.fmtInt(TV.div) + ' lotes divergentes nas obras filtradas.</b>' : ''}${this.state.cvUnErro ? ' <span class="mf-neg">CV: ' + this.esc(this.state.cvUnErro) + '</span>' : ''}${!cvOk && !this.state.cvUnErro ? ' <b>Lendo as unidades no CV (cerca de 1 minuto)…</b>' : ''}</p>
           <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Lotes</th><th>Vendidos</th><th>À venda</th><th>Disponível</th><th>Reservada</th><th>Proposta</th><th>Fora da oferta</th><th>% estoque</th><th>Vendas (período)</th><th>Distratos (período)</th><th>VSO bruto período</th><th>VSO líquido período</th><th>VSO bruto acumulado</th><th>VSO líquido acumulado</th><th>Duração</th><th>VGV a realizar</th><th>Divergência Sienge × CV</th></tr></thead>
           <tbody>${rows || '<tr><td colspan="18">Nenhuma obra com unidades nos filtros.</td></tr>'}</tbody></table></div></div>`;
     },
