@@ -472,6 +472,18 @@ async function fetchAllBills(customerId) {
   return { results: all };
 }
 
+/** Unidades de um empreendimento no Sienge (só para a situação comercial), 200 por página. */
+async function fetchUnitsSituacao(ccId) {
+  const all = [];
+  for (let offset = 0; offset < 20000; offset += 200) {
+    const res = await siengeFetch(`${SIENGE_API_BASE}/units?enterpriseId=${encodeURIComponent(ccId)}&limit=200&offset=${offset}&additionalData=NONE`, 3);
+    const rows = extractRows(res);
+    all.push(...rows);
+    if (rows.length < 200) break;
+  }
+  return all;
+}
+
 async function saveCc(ccId, allUnits) {
   const cc = String(ccId);
   const list = allUnits.filter((u) => String(u.enterpriseId) === cc);
@@ -571,6 +583,7 @@ async function handler(req, res) {
       // Forçar refaz a conferência de todos os empreendimentos com o Contas a Receber de agora (antes pulava os já vistos).
       state.obrasVistas = [];
       state.obraFalhas = {};
+      state.situacaoSeen = [];
     }
     // Forçar também libera as pendências para nova tentativa na hora, sem esperar o intervalo.
     if (force && state.pendentes) Object.values(state.pendentes).forEach((p) => { p.ultimaEm = null; });
@@ -597,6 +610,58 @@ async function handler(req, res) {
     let units = await loadUnits();
     if (!units.length) {
       return terminar(res, 200, { done: false, date: today, message: "Sem estoque no banco. A posição não foi fechada para o dia poder tentar de novo." });
+    }
+
+    // 08/12/2026: situação comercial dos lotes (disponível, vendido, reserva técnica…). Antes o batimento só cuidava da
+    // parte financeira e a situação só mudava numa releitura completa da Posição de estoque; lote vendido no Sienge
+    // continuava "Disponível" no Integra. Uma vez por dia, por empreendimento, relê as unidades no Sienge e troca só o
+    // commercialStock das unidades que já estão no banco (não cria nem apaga unidade; o financeiro fica como está).
+    if (!Array.isArray(state.situacaoSeen)) state.situacaoSeen = [];
+    const seenSit = new Set(state.situacaoSeen.map(String));
+    const ccsSit = [...new Set(units.map((u) => String(u.enterpriseId || "")).filter(Boolean))]
+      .filter((id) => !seenSit.has(id))
+      .sort((a, b) => Number(a) - Number(b));
+    if (ccsSit.length) {
+      const byU = new Map(units.map((u) => [String(u.id), u]));
+      let trocadas = 0;
+      for (const ccId of ccsSit) {
+        if (Date.now() - started >= BUDGET_MS) break;
+        try {
+          const vivos = await fetchUnitsSituacao(ccId);
+          let dirty = false;
+          vivos.forEach((v) => {
+            const u = byU.get(String(v.id));
+            const novo = String((v && v.commercialStock) || "").trim().toUpperCase();
+            if (!u || !novo || String(u.commercialStock || "").trim().toUpperCase() === novo) return;
+            byU.set(String(u.id), { ...u, commercialStock: novo, situacaoAt: today });
+            dirty = true;
+            trocadas += 1;
+          });
+          if (dirty) { units = [...byU.values()]; await saveCc(ccId, units); }
+          pendResolver(state, "situacao", ccId);
+        } catch (e) {
+          pendMarcar(state, "situacao", ccId, e);
+          log.push(`situação ${ccId}: ${(e && e.message) || e} (volta a ser tentado amanhã ou no forçar)`);
+        }
+        seenSit.add(String(ccId));
+      }
+      state.situacaoSeen = [...seenSit];
+      state.situacaoTrocadas = (Number(state.situacaoTrocadas) || 0) + trocadas;
+      const sitLeft = ccsSit.filter((id) => !seenSit.has(id)).length;
+      await gravarControle(STATE_ID, { ...state, done: false });
+      if (sitLeft > 0 && state.passes < 800) {
+        if (segueSozinho(req)) await continuarBatimento(req);
+        return terminar(res, 200, {
+          done: false,
+          phase: "situacao",
+          date: today,
+          pass: state.passes,
+          situacaoLeft: sitLeft,
+          trocadas,
+          message: `Atualizando a situação dos lotes no batimento diário. Faltam ${sitLeft} empreendimento(s).`,
+          log: log.slice(0, 30)
+        });
+      }
     }
 
     if (!Array.isArray(state.contractsSeen)) state.contractsSeen = [];
@@ -935,6 +1000,15 @@ async function handler(req, res) {
             });
             dirtyCc.add(String(p.id));
             pendResolver(state, "contratos", p.id);
+          } else if (p.tipo === "situacao") {
+            const vivos = await fetchUnitsSituacao(p.id);
+            vivos.forEach((v) => {
+              const u = byId.get(String(v.id));
+              const novo = String((v && v.commercialStock) || "").trim().toUpperCase();
+              if (u && novo && String(u.commercialStock || "").trim().toUpperCase() !== novo) byId.set(String(u.id), { ...u, commercialStock: novo, situacaoAt: today });
+            });
+            dirtyCc.add(String(p.id));
+            pendResolver(state, "situacao", p.id);
           } else if (p.tipo === "censo") {
             await fetchCustomer(p.id);
             pendResolver(state, "censo", p.id);
