@@ -11784,6 +11784,32 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .rcx-ml-checks { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; margin-top: 8px; padding: 8px 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; }
 .rcx-ml-conta { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; color: #0f172a; }
 .rcx-ml-conta.is-fora { color: #64748b; }
+/* Caixa ML no padrão da imagem do PowerPoint (08/12/2026) */
+.rcx-cx-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 4px 0 14px; }
+.rcx-cx-card { border: 1.5px solid #1D5A36; border-radius: 22px; background: #fff; padding: 10px 16px 12px; }
+.rcx-cx-card h3 { margin: 0 0 6px; text-align: center; color: #1D5A36; font-size: 1.15rem; font-weight: 800; }
+.rcx-cx-tres { display: grid; grid-template-columns: repeat(3, 1fr); }
+.rcx-cx-tres > div { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0 8px; }
+.rcx-cx-tres > div + div { border-left: 1.5px solid #1D5A36; }
+.rcx-cx-tres span { font-size: 0.8rem; color: #0f172a; }
+.rcx-cx-tres b { font-size: 1.7rem; font-weight: 500; color: #595959; white-space: nowrap; }
+.rcx-cx-tres small { font-size: 0.85rem; font-weight: 800; color: #595959; }
+.rcx-cx-tres .is-pos { color: #00A651; font-weight: 800; }
+.rcx-cx-tres .is-neg { color: #FF0000; font-weight: 800; }
+.rcx-ml-cx thead th.is-cx { background: #1D5A36; color: #fff; }
+.rcx-ml-cx thead tr:nth-child(2) th.is-cx { background: #1D5A36; color: #fff; }
+.rcx-ml-cx thead th.is-cx .rcx-ml-abre, .rcx-ml-cx thead th.is-fcst .rcx-ml-abre { color: #fff; }
+.rcx-ml-cx thead th.is-sep, .rcx-ml-cx td.is-sep { box-shadow: inset 1.5px 0 0 #0f172a; }
+.rcx-ml-cx td { text-align: right; }
+.rcx-ml-cx tbody td.is-fcst { background: transparent; color: inherit; }
+.rcx-ml-cx tr.is-cx-linha th, .rcx-ml-cx tr.is-cx-linha td { font-weight: 700; color: #000; background: #fff; }
+.rcx-ml-cx tr.is-cx-par th, .rcx-ml-cx tr.is-cx-par td { background: #F2F2F2; }
+.rcx-ml-cx tr.is-cx-fcf th, .rcx-ml-cx tr.is-cx-fcf td { background: #E3EAE6; color: #1E6B3A; font-weight: 700; }
+.rcx-ml-cx tr.is-cx-gap td { padding: 3px; border-bottom: 0; background: #fff; }
+.rcx-ml-cx tr.is-cx-saldo th, .rcx-ml-cx tr.is-cx-saldo td { background: #E3EAE6; color: #1E6B3A; font-weight: 800; }
+.rcx-ml-cx tr.is-cx-fim th, .rcx-ml-cx tr.is-cx-fim td { background: #1D5A36; color: #fff; font-weight: 800; }
+.rcx-ml-cx tr.is-cx-fim td.is-neg { color: #fff; }
+@media (max-width: 1100px) { .rcx-cx-cards { grid-template-columns: 1fr; } }
 
 .mut-page { display: flex; flex-direction: column; gap: 12px; }
 .mut-nota { margin: 0; color: #64748b; font-size: 0.86rem; }
