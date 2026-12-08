@@ -112,19 +112,22 @@
     /** Soma operacional de uma lista de meses. */
     opDe(meses) {
       const CA = window.ComercialApp, set = new Set(meses), vgv = (c) => (CA.vgvDe ? CA.vgvDe(c) : Number(c.totalSellingValue || c.value) || 0);
-      const o = { vb: 0, d: 0, vgvB: 0, vgvD: 0, vInt: 0, vgvInt: 0, vExt: 0, vgvExt: 0, mlB: 0, mlD: 0, semPct: 0, prod: {} };
+      const o = { vb: 0, d: 0, vgvB: 0, vgvD: 0, vInt: 0, vgvInt: 0, vExt: 0, vgvExt: 0, mlB: 0, mlD: 0, semPct: 0, dRec: 0, dDev: 0, dPerm: 0, dN: 0, prod: {} };
       (this.com ? this.com.M : []).forEach((r) => {
         if (!set.has(r.k)) return;
         r.vendas.forEach((c) => {
           const q = CA.contractQty(c), v = vgv(c), nm = CA.resolveEnterprise(c).name, org = CA.origemDe ? CA.origemDe(c) : '';
           o.vb += q; o.vgvB += v; const pm = this.pctML(CA.resolveEnterprise(c).enterpriseId, c.companyId); if (pm) o.mlB += v * pm.p; else o.semPct += v;
           if (org === 'Externa') { o.vExt += q; o.vgvExt += v; } else { o.vInt += q; o.vgvInt += v; }
-          const p = o.prod[nm] || (o.prod[nm] = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0, pct: pm }); p.vb += q; p.vgvB += v; if (pm) p.mlB += v * pm.p;
+          const p = o.prod[nm] || (o.prod[nm] = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0, pct: pm }); p.vb += q; p.vgvB += v; if (pm) p.mlB += v * pm.p; if (org !== 'Externa') { p.vInt = (p.vInt || 0) + q; p.vgvInt = (p.vgvInt || 0) + v; } p.eid = CA.resolveEnterprise(c).enterpriseId;
         });
         r.distratos.forEach((c) => {
           const q = CA.contractQty(c), v = vgv(c), nm = CA.resolveEnterprise(c).name;
+          const inf = CA.infoDistrato ? CA.infoDistrato(c) : null, conds = c.paymentConditions || [];
+          const rec = conds.reduce((t, x) => t + (Number(x.amountPaid) || 0), 0), rest = inf ? inf.restit : 0, perm = inf && inf.mot && inf.mot.id === '10';
+          o.dRec += rec; if (perm) o.dPerm += rest; else o.dDev += rest; o.dN += 1;
           o.d += q; o.vgvD += v; const pm = this.pctML(CA.resolveEnterprise(c).enterpriseId, c.companyId); if (pm) o.mlD += v * pm.p;
-          const p = o.prod[nm] || (o.prod[nm] = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0, pct: pm }); p.d += q; p.vgvD += v; if (pm) p.mlD += v * pm.p;
+          const p = o.prod[nm] || (o.prod[nm] = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0, pct: pm }); p.d += q; p.vgvD += v; if (pm) p.mlD += v * pm.p; p.dRec = (p.dRec || 0) + rec; p.dDev = (p.dDev || 0) + (perm ? 0 : rest); p.dPerm = (p.dPerm || 0) + (perm ? rest : 0);
         });
       });
       return o;
@@ -203,7 +206,14 @@
       if (!this.cont[ch]) {
         const api = window.SiengeApiService;
         this.cont[ch] = (oficial ? api.getTrialBalance(emp, ini + '-01', fimMes(fim)) : api.getTrialBalanceContabil(emp, ini + '-01', fimMes(fim))).then((L) => {
-          if (oficial) { const C = window.ContabilApp; return { dre: C.montarDre(C.classificar(C.montarArvore(C.juntar([L || []])))), n: (L || []).length }; }
+          if (oficial) {
+            const C = window.ContabilApp, dre = C.montarDre(C.classificar(C.montarArvore(C.juntar([L || []]))));
+            // depreciação e amortização do período: contas analíticas do grupo 4 com esse nome (ex.: 4.1.01.02.011 DEPRECIAÇÃO)
+            dre.deprec = (L || []).filter((x) => String(x.accountType || '').toUpperCase() !== 'SYNTHETIC' && /^4/.test(String(x.account || '')) && /DEPRECIA|AMORTIZ|EXAUST/i.test(String(x.accountName || ''))).reduce((t, x) => t + (Number(x.debit) || 0) - (Number(x.credit) || 0), 0);
+            dre.ebit = (dre.bruto || 0) + (dre.vendas || 0) + (dre.dga || 0);
+            dre.ebitda = dre.ebit + dre.deprec;
+            return { dre, n: (L || []).length };
+          }
           const cur = {}; (L || []).forEach((x) => { const c = String(x.account || ''); if (c) cur[c] = sinal(x.balances && x.balances.current); });
           const at = cur['1'] || 0, pas = -((cur['2.1'] || 0) + (cur['2.2'] || 0) + (cur['2.3'] || 0));
           return { bp: { caixa: cur['1.1.01'] || 0, estoque: cur['1.1.02'] || 0, clientesCp: cur['1.1.03'] || 0, lp: cur['1.2.01'] || 0, invest: cur['1.2.02'] || 0, ativo: at, pc: -(cur['2.1'] || 0), pnc: -((cur['2.2'] || 0) + (cur['2.3'] || 0)), passivo: pas, pl: at - pas }, n: (L || []).length };
@@ -314,6 +324,14 @@
         ${this.linha('Ticket médio externo (R$ mil)', cols, g((o) => (o.vExt ? o.vgvExt / o.vExt : null)), (x) => this.fmil(x))}
         ${this.linha('Vendas externas (un.)', cols, g((o) => o.vExt), (x) => this.fi(x))}
         </tbody></table></div>${this.fonte('Dashboard Comercial (mesmas regras do Power BI: venda pela data do contrato, distrato pela data do cancelamento, Reserva dos Ypês IV pelo MEGA). VGV = preço total da venda. VGV da Moura Leite = VGV × % do centro de custo (par da parceria) × % da Moura Leite na empresa (Parametrização de parceiro ou arquivos M_); a Reserva dos Ypês IV (MEGA) fica fora por não ter o % cadastrado. Interna/Externa pela lista de lotes de parceria.', 'dashboard-comercial', 'Dashboard Comercial')}</div>`;
+      const dist = `<div class="mf-card"><h3>Distratos: recebido, devolvido e retido (R$ mil)</h3><div class="mf-scroll"><table class="cc-table mf-tab">${this.cab(cols)}<tbody>
+        ${this.linha('Contratos distratados', cols, g((o) => o.dN), (x) => this.fi(x), false, true)}
+        ${this.linha('Recebido dos clientes (pago até o distrato)', cols, g((o) => o.dRec), (x) => this.fmil(x))}
+        ${this.linha('Devolvido em dinheiro', cols, g((o) => o.dDev), (x) => this.fmil(x), false, true)}
+        ${this.linha('Permuta (restituição usada em outro contrato)', cols, g((o) => o.dPerm), (x) => this.fmil(x))}
+        ${this.linha('Saldo retido (+ permuta)', cols, g((o) => o.dRec - o.dDev), (x) => this.fmil(x), true)}
+        ${this.linha('% do recebido que fica retido', cols, g((o) => (o.dRec ? (o.dRec - o.dDev) / o.dRec : null)), this._fp)}
+        </tbody></table></div>${this.fonte('Dashboard Comercial › Distratos: recebido = valor pago das condições do contrato; restituição = título de devolução do distrato (com parceiro, a devolução cheia, como no BI). Motivo de permuta (permuta, amortização, abatimento): a restituição vai para Permuta e conta como retida.', 'dashboard-comercial', 'Dashboard Comercial')}</div>`;
       // por produto: período e acumulado
       const P = O.p, Y = O.ytd || O.p, PY = O.py;
       const nomes = [...new Set(Object.keys(Y.prod).concat(Object.keys(P.prod)))].sort((a, b) => ((Y.prod[b] || {}).vb || 0) - ((Y.prod[a] || {}).vb || 0));
@@ -328,7 +346,42 @@
       const mensal = `<div class="mf-card"><h3>Mês a mês (unidades)</h3><div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${MES.map((m) => `<th>${m}</th>`).join('')}<th>Ano</th></tr></thead><tbody>
         ${lm('Vendas brutas', A1, (o) => o.vb, a - 1)}${lm('Vendas brutas', A, (o) => o.vb, a)}${this.orc && this.orc[a] && this.orc[a].lo.length ? `<tr><td class="l">Vendas brutas orçadas ${a}</td>${MES.map((_, i) => `<td>${this.fi(this.planDe(this.orc[a].lo, [k2(a, i + 1)]).vb)}</td>`).join('')}<td><b>${this.fi(this.planDe(this.orc[a].lo, MES.map((_, i) => k2(a, i + 1))).vb)}</b></td></tr>` : ''}${lm('Distratos', A1, (o) => o.d, a - 1)}${lm('Distratos', A, (o) => o.d, a)}${lm('Vendas líquidas', A1, (o) => o.vb - o.d, a - 1)}${lm('Vendas líquidas', A, (o) => o.vb - o.d, a)}
         </tbody></table></div></div>`;
-      return ind + this.htmlOrcado(cols) + this.htmlCronograma(cols) + prod + mensal;
+      const nomesD = Object.keys(Y.prod).filter((nm) => Y.prod[nm].d > 0).sort((a, b) => (Y.prod[b].dRec || 0) - (Y.prod[a].dRec || 0));
+      const distProd = nomesD.length ? `<div class="mf-card"><h3>Distratos por produto · ${this.esc(yc.tit)} (R$ mil)</h3><div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Produto</th><th>Distratos</th><th>Recebido</th><th>Devolvido em dinheiro</th><th>Permuta</th><th>Saldo retido</th><th>% retido</th></tr></thead><tbody>${nomesD.map((nm) => { const x = Y.prod[nm], r = (x.dRec || 0) - (x.dDev || 0); return `<tr><td class="l">${this.esc(nm)}</td><td>${this.fi(x.d)}</td><td>${this.fmil(x.dRec)}</td><td>${this.fmil(x.dDev)}</td><td>${this.fmil(x.dPerm)}</td><td class="${r < 0 ? 'mf-neg' : ''}">${this.fmil(r)}</td><td>${x.dRec ? this.fp(r / x.dRec) : '—'}</td></tr>`; }).join('')}</tbody></table></div></div>` : '';
+      return ind + this.htmlOrcado(cols) + this.htmlCronograma(cols) + dist + distProd + this.htmlMix(cols) + prod + mensal;
+    },
+    limitePopular: 70000,
+    setLimite(v) { const n = Number(String(v).replace(/\D/g, '')); if (n > 0) { this.limitePopular = n; this.render(); } },
+    /** Efeito mix do ticket interno: produtos "populares" (ticket médio do produto abaixo do limite), ticket sem eles e
+     *  preço realizado × previsto (ticket orçado do produto no orçamento de vendas do ano). */
+    htmlMix(cols) {
+      const P = cols[0], Y = cols.find((c) => c.id === 'ytd') || P, YY = cols.find((c) => c.id === 'ytdy') || cols.find((c) => c.id === 'py');
+      const A = this.opDe(Y.meses), B = this.opDe(YY.meses), lim = this.limitePopular;
+      const analisa = (o) => {
+        let un = 0, vg = 0, unPop = 0, unSem = 0, vgSem = 0;
+        Object.values(o.prod).forEach((x) => { const u = x.vInt || 0, g = x.vgvInt || 0; if (!u) return; un += u; vg += g; if (g / u < lim) unPop += u; else { unSem += u; vgSem += g; } });
+        return { un, tk: un ? vg / un : null, pop: un ? unPop / un : null, tkSem: unSem ? vgSem / unSem : null };
+      };
+      const a = analisa(A), b = analisa(B);
+      // previsto: ticket orçado do produto (VGV ÷ unidades orçadas no ano)
+      const O = this.orc && this.orc[this.ano], prev = {};
+      if (O) O.lo.forEach((x) => { if (!(Number(x.vendas) > 0) || /distrato/i.test(String(x.obs || ''))) return; [String(x.cc), this.normP(x.cc_nome)].forEach((k) => { const q = prev[k] || (prev[k] = { u: 0, g: 0 }); q.u += Number(x.vendas); q.g += (Number(x.vgv) || 0) / 100; }); });
+      let acima = 0, comPrev = 0;
+      const nomes = Object.keys(A.prod).filter((nm) => (A.prod[nm].vInt || 0) > 0).sort((p1, p2) => A.prod[p2].vInt - A.prod[p1].vInt);
+      const rows = nomes.map((nm) => {
+        const x = A.prod[nm], y = B.prod[nm] || {}, tk = x.vgvInt / x.vInt, pv = prev[x.eid] || prev[this.normP(nm)], tp = pv && pv.u ? pv.g / pv.u : null;
+        if (tp) { comPrev += 1; if (tk > tp) acima += 1; }
+        return `<tr><td class="l">${this.esc(nm)}${tk < lim ? ' <span class="bk-pop">popular</span>' : ''}</td><td>${this.fi(y.vInt || 0)}</td><td>${this.fi(x.vInt)}</td><td>${this.fmil(tk)}</td><td>${tp ? this.fmil(tp) : '—'}</td><td>${tp ? (tk >= tp ? '<span class="bk-pos">' : '<span class="mf-neg">') + this.var(tk, tp) + '</span>' : '—'}</td></tr>`;
+      }).join('');
+      const card = (t, v, nota) => `<div class="mf-kpi"><span>${t}</span><strong>${v}</strong><small>${nota}</small></div>`;
+      return `<div class="mf-card"><h3>Efeito mix do ticket interno · ${this.esc(Y.tit)}</h3>
+        <div class="mf-barra" style="align-items:flex-end"><label>Ticket "popular" abaixo de (R$)<input class="idx-input" style="width:130px;height:40px" value="${lim.toLocaleString('pt-BR')}" onchange="OrionBookApp.setLimite(this.value)"></label></div>
+        <div class="mf-kpis">${card('Ticket interno', 'R$ ' + this.fmil(a.tk) + ' mil', this.esc(YY.tit) + ': R$ ' + this.fmil(b.tk) + ' mil (' + (this.var(a.tk, b.tk) || '—') + ')')}
+        ${card('Unidades em produtos populares', this.fp(a.pop), this.esc(YY.tit) + ': ' + this.fp(b.pop))}
+        ${card('Ticket interno sem os populares', 'R$ ' + this.fmil(a.tkSem) + ' mil', this.esc(YY.tit) + ': R$ ' + this.fmil(b.tkSem) + ' mil (' + (this.var(a.tkSem, b.tkSem) || '—') + ')')}
+        ${card('Preço × previsto', comPrev ? acima + ' de ' + comPrev : '—', 'produtos com ticket realizado acima do orçado')}</div>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Produto (vendas internas)</th><th>Unidades ${this.esc(YY.tit)}</th><th>Unidades ${this.esc(Y.tit)}</th><th>Ticket ${this.esc(Y.tit)} (R$ mil)</th><th>Ticket orçado (R$ mil)</th><th>Real × orçado</th></tr></thead><tbody>${rows}</tbody></table></div>
+        ${this.fonte('vendas internas = sem as vendas externas (lista de lotes de parceria). "Popular" = produto com ticket médio interno abaixo do limite no período. Ticket orçado = VGV ÷ unidades do orçamento de vendas do ano.', '', '')}</div>`;
     },
     normP(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); },
     htmlOrcado(cols) {
@@ -394,14 +447,18 @@
         ${this.linha('Margem bruta', cols, g((x) => (x.liquida ? x.bruto / x.liquida : null)), this._fp)}
         ${this.linha('(−) Despesas com vendas', cols, g((x) => x.vendas), (v) => this.fmil(v))}
         ${this.linha('(−) Despesas gerais e administrativas', cols, g((x) => x.dga), (v) => this.fmil(v))}
-        ${this.linha('Resultado antes da equivalência e do financeiro', cols, g((x) => x.antes), (v) => this.fmil(v), true)}
+        ${this.linha('EBIT (lucro bruto − vendas − administrativas)', cols, g((x) => x.ebit), (v) => this.fmil(v), true)}
+        ${this.linha('(+) Depreciação e amortização', cols, g((x) => x.deprec), (v) => this.fmil(v))}
+        ${this.linha('EBITDA', cols, g((x) => x.ebitda), (v) => this.fmil(v), true)}
+        ${this.linha('Margem EBITDA', cols, g((x) => (x.liquida ? x.ebitda / x.liquida : null)), this._fp)}
+        ${this.linha('Resultado antes da equivalência e do financeiro (como na tela Contábil)', cols, g((x) => x.antes), (v) => this.fmil(v))}
         ${this.linha('Equivalência patrimonial', cols, g((x) => x.equiv), (v) => this.fmil(v))}
         ${this.linha('Resultado financeiro', cols, g((x) => x.financeiro), (v) => this.fmil(v))}
         ${this.linha('(−) IRPJ e CSLL', cols, g((x) => x.imposto), (v) => this.fmil(v))}
         ${this.linha('Outras receitas e despesas', cols, g((x) => x.demais), (v) => this.fmil(v))}
         ${this.linha('Lucro líquido', cols, g((x) => x.liquido), (v) => this.fmil(v), true)}
         ${this.linha('Margem líquida', cols, g((x) => (x.liquida ? x.liquido / x.liquida : null)), this._fp)}
-        </tbody></table></div>${this.fonte('balancete do Sienge da empresa 1, grupos da tela Contábil › DRE. O EBITDA entra na fase 2.', 'contabil', 'Contábil')}</div>`;
+        </tbody></table></div>${this.fonte('balancete do Sienge da empresa 1, grupos da tela Contábil › DRE. EBIT = lucro bruto − despesas com vendas − despesas gerais e administrativas; EBITDA = EBIT + depreciação e amortização (contas do grupo 4 com esse nome no balancete, ex.: 4.1.01.02.011). Regra a validar com a contabilidade.', 'contabil', 'Contábil')}</div>`;
       const P = cols[0], PY = cols.find((c) => c.id === 'py');
       const b = (c) => { const r = this.pega('1', c, false); return r && r.bp; };
       const bl = (t, f, forte) => { const x = b(P), y = b(PY); return `<tr class="${forte ? 'mf-forte' : ''}"><td class="l">${t}</td><td>${x ? this.fmil(f(x)) : '—'}</td><td>${y ? this.fmil(f(y)) : '—'}</td></tr>`; };
@@ -450,6 +507,7 @@
         const a = dp.dre, b = dy ? dy.dre : null;
         cts = card('Receita líquida', 'R$ ' + this.fmi(a.liquida) + ' mi', b ? `${this.esc(PY.tit)}: R$ ${this.fmi(b.liquida)} mi (${this.var(a.liquida, b.liquida)})` : '')
           + card('Lucro líquido', 'R$ ' + this.fmi(a.liquido) + ' mi', b ? `${this.esc(PY.tit)}: R$ ${this.fmi(b.liquido)} mi (${this.var(a.liquido, b.liquido)})` : '', a.liquido < 0)
+          + card('EBITDA', 'R$ ' + this.fmi(a.ebitda) + ' mi', b ? `${this.esc(PY.tit)}: R$ ${this.fmi(b.ebitda)} mi (${this.var(a.ebitda, b.ebitda)})` : '')
           + card('Margem bruta', this.fp(a.liquida ? a.bruto / a.liquida : null), b ? `${this.esc(PY.tit)}: ${this.fp(b.liquida ? b.bruto / b.liquida : null)}` : '')
           + card('Margem líquida', this.fp(a.liquida ? a.liquido / a.liquida : null), b ? `${this.esc(PY.tit)}: ${this.fp(b.liquida ? b.liquido / b.liquida : null)}` : '');
       }
