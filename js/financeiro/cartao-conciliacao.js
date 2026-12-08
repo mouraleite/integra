@@ -86,6 +86,7 @@ const CartaoConciliacaoBase = {
       manual: {},
       sienge: { titulos: null, buscando: false, progresso: "", erro: "", lidoEm: "", vencimento: "" },
       filtro: { situacao: "", portador: "", busca: "" },
+      ordem: { campo: "data", dir: 1 },
       aberto: null,
       painel: { busca: "", marcados: [] },
       mostrarPrevisoes: false
@@ -1039,6 +1040,21 @@ const CartaoConciliacaoBase = {
     if (s.fatura.vencimento) this.buscarSienge(); else this.render();
   },
 
+  /** Ordena a tabela de compras por data ou valor; clicar de novo inverte. */
+  setOrdem(campo) {
+    const o = this.state.ordem || { campo: "data", dir: 1 };
+    this.state.ordem = o.campo === campo ? { campo, dir: -o.dir } : { campo, dir: campo === "valor" ? -1 : 1 };
+    this.render();
+  },
+
+  thOrdem(campo, rotulo, cls) {
+    const o = this.state.ordem || { campo: "data", dir: 1 };
+    const on = o.campo === campo;
+    const ico = !on ? "chevrons-up-down" : (o.dir > 0 ? "arrow-up" : "arrow-down");
+    const dica = on ? (o.dir > 0 ? (campo === "valor" ? "menor para o maior" : "mais antiga primeiro") : (campo === "valor" ? "maior para o menor" : "mais recente primeiro")) : "";
+    return `<th class="${cls} ccon-th-sort${on ? " is-sorted" : ""}" onclick="${this.NOME}.setOrdem('${campo}')" title="Ordenar por ${rotulo.toLowerCase()}${dica ? " (agora: " + dica + ")" : ""}">${rotulo}<i data-lucide="${ico}" class="ccon-sort-ico"></i></th>`;
+  },
+
   setFiltro(campo, valor) {
     this.state.filtro[campo] = String(valor || "");
     if (campo === "busca") {
@@ -1262,7 +1278,10 @@ const CartaoConciliacaoBase = {
       if (f.portador && l.portador !== f.portador) return false;
       if (q && this.chave([l.estabelecimento, l.portador, l.final, (l.valor / 100).toFixed(2).replace(".", ",")].concat(r.titulos.map((t) => t.titulo + " " + t.credor)).join(" ")).indexOf(q) < 0) return false;
       return true;
-    }).sort((a, b) => a.data.localeCompare(b.data) || a.estabelecimento.localeCompare(b.estabelecimento));
+    });
+    const o = s.ordem || { campo: "data", dir: 1 };
+    lista.sort((a, b) => (o.campo === "valor" ? (a.valor - b.valor) * o.dir : a.data.localeCompare(b.data) * o.dir)
+      || a.data.localeCompare(b.data) || a.estabelecimento.localeCompare(b.estabelecimento));
     const linhas = lista.map((l) => {
       const r = u.res[l.id];
       const extra = [l.parcela ? "parcela " + l.parcela : "", l.moeda ? l.moeda + " " + l.valorMoeda : "", l.iof ? "IOF " + this.brl(l.iof) : ""].filter(Boolean).join(" · ");
@@ -1285,7 +1304,7 @@ const CartaoConciliacaoBase = {
     return `<div class="cc-scroll ccon-scroll">
         <table class="cc-table ccon-table">
           <colgroup><col style="width:84px"><col style="width:20%"><col style="width:14%"><col style="width:96px"><col style="width:104px"><col style="width:150px"><col><col style="width:84px"></colgroup>
-          <thead><tr><th class="is-center">Data</th><th>Estabelecimento</th><th>Portador</th><th class="is-right">Valor</th><th class="is-right" title="Cartão menos título: acréscimo ou desconto a informar no pagamento do título">Diferença</th><th>Situação</th><th>Título(s) no Sienge</th><th class="is-right">Ações</th></tr></thead>
+          <thead><tr>${this.thOrdem("data", "Data", "is-center")}<th>Estabelecimento</th><th>Portador</th>${this.thOrdem("valor", "Valor", "is-right")}<th class="is-right" title="Cartão menos título: acréscimo ou desconto a informar no pagamento do título">Diferença</th><th>Situação</th><th>Título(s) no Sienge</th><th class="is-right">Ações</th></tr></thead>
           <tbody>${linhas || `<tr><td colspan="8" style="text-align:center;padding:30px;white-space:normal;">Nenhuma compra para exibir com esses filtros.</td></tr>`}</tbody>
         </table>
       </div>`;
@@ -1360,6 +1379,10 @@ const CartaoConciliacaoBase = {
       .ccon-tit-num{flex:0 0 auto;}
       .ccon-tit-cred{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;}
       .ccon-tit-valor{flex:0 0 auto;font-weight:700;color:#105436;background:#eef8f2;border-radius:4px;padding:0 8px;font-variant-numeric:tabular-nums;}
+      .ccon-th-sort{cursor:pointer;user-select:none;white-space:nowrap;}
+      .ccon-th-sort:hover{background:#146b42;}
+      .ccon-sort-ico{width:12px;height:12px;margin-left:4px;vertical-align:-1px;opacity:.6;}
+      .ccon-th-sort.is-sorted .ccon-sort-ico{opacity:1;}
       .ccon-dif{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;}
       .ccon-dif.is-mais{color:#b45309;}
       .ccon-dif.is-menos{color:#b91c1c;}
