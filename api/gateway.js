@@ -6,6 +6,7 @@ const rotas = {
   "github-leitura": require("./_lib/github-leitura"),
   "central-email-enviar": require("./_lib/central-email-enviar"),
   "remessa-avulsa-email": require("./_lib/remessa-avulsa-email"),
+  "compromissario-prefeitura-email": require("./_lib/compromissario-prefeitura-email"),
   "tag-aprovada-email": require("./_lib/tag-aprovada-email"),
   "reneg-liberacao-email": require("./_lib/reneg-liberacao-email"),
   "central-email-confirmacoes": require("./_lib/central-email-confirmacoes"),
@@ -67,7 +68,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 // proxy-download fica fora: o boleto/extrato abre numa aba nova, que não leva o login. Ele só aceita
 // links do próprio Sienge (que já trazem a chave do relatório), então não serve de passagem para outros sites.
 const ROTAS_COM_LOGIN = new Set([
-  "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
+  "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
   "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email"
 ]);

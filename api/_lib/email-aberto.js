@@ -40,6 +40,16 @@ module.exports = async function handler(req, res) {
         if (!doc.primeiraAbertura) campos.primeiraAbertura = agora;
         await ra.gravarCamposEnvio(chave, campos);
       }
+    } else if (id && /^cp-[\w-]+$/.test(id) && igual(t, tokenAbertura(id))) {
+      // 08/12/2026: e-mail da troca de compromissário para a prefeitura (compromissario_prefeitura_envios/<id>).
+      const cp = require("./compromissario-prefeitura-email");
+      const doc = await cp.lerDoc(id);
+      if (doc && doc.status === "enviado") {
+        const agora = new Date().toISOString();
+        const campos = { aberturas: (Number(doc.aberturas) || 0) + 1, ultimaAbertura: agora };
+        if (!doc.primeiraAbertura) campos.primeiraAbertura = agora;
+        await cp.gravarCamposEnvio(id, campos);
+      }
     } else if (id && /^[\w-]+$/.test(id) && igual(t, tokenAbertura(id))) {
       const doc = await lerDoc("central_email_envios/" + id);
       if (doc && doc.status === "enviado") {

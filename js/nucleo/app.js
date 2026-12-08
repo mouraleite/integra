@@ -14970,7 +14970,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
           <td style="white-space: nowrap; text-align: center; width: 1%;">
             <span class="badge" style="${getOperatorBadgeStyle(client.assignedOperator)}">${client.assignedOperator}</span>
           </td>
-          <td style="white-space: nowrap; text-align: center; width: 1%;">
+          <td style="white-space: nowrap; text-align: center; width: 1%;" data-aging-fila="${String(client.customerId)}-${String(client.saleId)}">
             <div style="display: flex; align-items: center; justify-content: center;">
               ${(() => {
                   const agingInner = (typeof window.clientTemPropostaParaConfessao === "function" && window.clientTemPropostaParaConfessao(client) && typeof window.getPropostaConfissaoAgingHtml === "function")
@@ -41971,6 +41971,22 @@ window.repaintFilaAgingBadges = function() {
     const box = el.querySelector("[data-aging-box]") || el;
     if (!client || typeof window.nexAgingActionHtml !== "function") return;
     box.innerHTML = window.nexAgingActionHtml(client);
+  });
+  /* 08/12/2026: a Fila principal desenha "N dias - Enviar Nex" antes de o histórico de NEX carregar. Quando ele chega,
+     refaz só essas etiquetas (0% pago e pagando entrada Webro): quem já tem NEX passa a mostrar "NEX enviada". */
+  document.querySelectorAll("[data-aging-fila]").forEach((el) => {
+    if (!/Enviar Nex/.test(el.innerHTML)) return;
+    const client = window.filaClientFromKey(el.getAttribute("data-aging-fila"));
+    const box = el.firstElementChild || el;
+    if (!client) return;
+    let html = "";
+    if (typeof window.clientHasPagamentoEntradaWebro === "function" && window.clientHasPagamentoEntradaWebro(client)) {
+      html = (typeof window.nexEntradaWebroTagHtml === "function" && window.nexEntradaWebroTagHtml(client))
+        || (typeof window.getEntradaWebroAgingHtml === "function" ? window.getEntradaWebroAgingHtml(client) : "");
+    } else if (typeof window.nexAgingActionHtml === "function") {
+      html = window.nexAgingActionHtml(client);
+    }
+    if (html) box.innerHTML = html;
   });
   if (window.lucide) lucide.createIcons();
 };

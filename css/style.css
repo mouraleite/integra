@@ -10189,6 +10189,24 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
   color: #0f172a;
 }
 .comp-fu-input:focus { outline: none; border-color: #1b8253; box-shadow: 0 0 0 2px rgba(27, 130, 83, 0.15); }
+/* 08/12/2026: situação do e-mail da prefeitura no Follow-up e janela "Ver e-mail". */
+.comp-fu-email { white-space: normal; }
+.comp-fu-mail { display: inline-block; margin: 1px 2px 1px 0; padding: 2px 7px; border-radius: 999px; font-size: 0.68rem; font-weight: 700; background: #ecfdf5; color: #047857; white-space: nowrap; }
+.comp-fu-mail.is-bad { background: #fef2f2; color: #b91c1c; }
+.comp-fu-mail.is-off { background: #f1f5f9; color: #64748b; font-weight: 600; }
+.comp-env-fundo { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: center; justify-content: center; z-index: 10050; }
+.comp-env-caixa { background: #fff; border-radius: 12px; width: min(760px, 94vw); max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(0,0,0,0.25); }
+.comp-env-cab { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid #e2e8f0; }
+.comp-env-cab h3 { margin: 0; font-size: 1rem; color: #105436; }
+.comp-env-corpo { padding: 14px 18px; overflow-y: auto; font-size: 0.84rem; color: #334155; }
+.comp-env-linha { display: flex; gap: 10px; padding: 4px 0; border-bottom: 1px dashed #eef2f1; }
+.comp-env-linha span { width: 130px; flex: none; color: #64748b; }
+.comp-env-linha b { font-weight: 600; color: #0f172a; word-break: break-word; }
+.comp-env-tit { margin: 14px 0 6px; font-size: 0.72rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #105436; }
+.comp-env-anexos { margin: 0; padding-left: 4px; list-style: none; }
+.comp-env-anexos li { padding: 3px 0; }
+.comp-env-anexos a { color: #0369a1; font-weight: 600; text-decoration: none; }
+.comp-env-msg { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; background: #fafcfb; }
 .comp-cessao-nada { font-size: 0.72rem; color: #94a3b8; font-style: italic; }
 .comp-pref-card {
   background: #fff;

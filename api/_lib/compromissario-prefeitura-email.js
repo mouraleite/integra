@@ -1,0 +1,221 @@
+/* Troca de compromissário: e-mail para a prefeitura (08/12/2026).
+   Antes o Integra abria um rascunho (mailto) no Outlook de quem clicava: saía da caixa da pessoa, sem anexos e sem
+   registro. Agora a tela sobe os anexos no armazenamento (bucket arquivos, compromissario/prefeitura/<id>/...) e chama
+   esta rota, que:
+   - envia pela recebimentos@mouraleite.com.br (se ela não estiver liberada em GRAPH_MAILBOXES_EXTRAS / Exchange,
+     sai pela caixa padrão do Integra com a recebimentos@ em cópia e devolve o motivo);
+   - pede confirmação de entrega e de leitura e põe a imagem de rastreio de abertura (id "cp-...", lido por
+     /api/email-aberto). As confirmações entram na mesma conferência da Central (central-email-confirmacoes);
+   - grava o envio em compromissario_prefeitura_envios/<id> (configuracoes), com os caminhos dos anexos para consulta.
+   POST { acao: "enviar", id, cidade, para, assunto, texto, anexos: [{ nome, caminho, tipo }], itens: [{ id, unidade, tipo }] }
+   POST { acao: "status", ids: [...] } -> { envios: { id: { ...registro sem o corpo } } }
+   POST { acao: "ver", id } -> { envio } (com o corpo do e-mail) */
+"use strict";
+
+const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
+const { dados } = require("../../lib/dados-servidor");
+const { supabaseAdmin } = require("../../lib/supabase-admin");
+const DadosBase = require("../../js/nucleo/dados-base.js");
+
+const COLECAO = "compromissario_prefeitura_envios";
+// 08/12/2026: remetente das prefeituras é a recebimentos@ (não a financeiro@).
+const REMETENTE = "recebimentos@mouraleite.com.br";
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ID_OK = /^cp-[A-Za-z0-9_-]{6,80}$/;
+// O sendMail do Graph aceita até ~4 MB por pedido; acima disso a tela precisa dividir o envio.
+const MAX_ANEXOS_BYTES = 3 * 1024 * 1024;
+
+function responder(res, status, obj) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(obj));
+}
+
+function lerCorpo(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (c) => {
+      raw += c;
+      if (raw.length > 512 * 1024) reject(new Error("Pedido grande demais."));
+    });
+    req.on("end", () => {
+      try { resolve(raw ? JSON.parse(raw) : {}); } catch (e) { reject(new Error("JSON inválido.")); }
+    });
+    req.on("error", reject);
+  });
+}
+
+async function lerDoc(id) {
+  const snap = await dados().DadosNucleo.lerConfig(id, COLECAO, { fresco: true });
+  return snap && snap.exists() ? snap.data() : null;
+}
+
+async function gravarDoc(id, obj) {
+  await dados().DadosNucleo.gravarConfig(id, obj, null, COLECAO);
+  return true;
+}
+
+/** Junta campos ao envio já gravado (abertura e confirmações). */
+async function gravarCamposEnvio(id, campos) {
+  const atual = await lerDoc(id);
+  if (!atual) return false;
+  await gravarDoc(id, Object.assign({}, atual, campos));
+  return true;
+}
+
+/** Envios (para casar as confirmações de entrega e leitura na conferência da Central). */
+async function listarEnvios() {
+  const snap = await dados().DadosNucleo.listarDocs(COLECAO);
+  const lista = [];
+  snap.forEach((d) => lista.push(Object.assign({ id: d.id }, d.data() || {})));
+  return lista;
+}
+
+function tokenAbertura(id) {
+  const segredo = process.env.CRON_SECRET || "";
+  if (!segredo) return "";
+  return require("crypto").createHmac("sha256", segredo).update("abertura:" + id).digest("hex").slice(0, 24);
+}
+
+function baseUrl(req) {
+  const h = (req && req.headers) || {};
+  const host = String(h["x-forwarded-host"] || h.host || "").split(",")[0].trim();
+  return /^[a-z0-9.-]+(:\d+)?$/i.test(host) ? "https://" + host : "";
+}
+
+function esc(v) {
+  return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function htmlDe(texto) {
+  const corpo = String(texto || "").split(/\n{2,}/).map((p) => "<p style=\"margin:0 0 12px;\">" + esc(p).replace(/\n/g, "<br>") + "</p>").join("");
+  return "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;\">" + corpo + "</div>";
+}
+
+function emailsDe(texto) {
+  return [...new Set(String(texto || "").toLowerCase().split(/[\s,;]+/).filter((e) => EMAIL_OK.test(e)))];
+}
+
+async function baixarAnexo(caminho) {
+  const chave = DadosBase.chaveStorage(String(caminho || "").replace(/^\/+/, ""));
+  const r = await supabaseAdmin().storage.from("arquivos").download(chave);
+  if (r.error || !r.data) throw new Error("Não encontrei o anexo " + caminho + " no armazenamento.");
+  return Buffer.from(await r.data.arrayBuffer());
+}
+
+// O que a tela recebe no acompanhamento (sem o corpo do e-mail, que vem só no "ver").
+function resumo(d) {
+  if (!d) return null;
+  const o = Object.assign({}, d);
+  delete o.html;
+  delete o.texto;
+  return o;
+}
+
+async function enviar(req, res, corpo) {
+  const id = String(corpo.id || "");
+  if (!ID_OK.test(id)) return responder(res, 400, { error: "Identificador do envio inválido." });
+  const para = emailsDe(corpo.para);
+  if (!para.length) return responder(res, 400, { error: "A prefeitura não tem e-mail válido configurado." });
+  const assunto = String(corpo.assunto || "").replace(/[\r\n]+/g, " ").trim().slice(0, 250);
+  if (!assunto) return responder(res, 400, { error: "Assunto vazio." });
+  const texto = String(corpo.texto || "").slice(0, 20000);
+  const anexosPedidos = (Array.isArray(corpo.anexos) ? corpo.anexos : []).slice(0, 40)
+    .filter((a) => a && /^compromissario\/prefeitura\/cp-[A-Za-z0-9_-]+\//.test(String(a.caminho || "")));
+  if (!graphMailConfigured()) return responder(res, 503, { error: "O envio de e-mail não está configurado no servidor." });
+  const ja = await lerDoc(id);
+  if (ja && ja.status === "enviado") return responder(res, 200, { ok: true, jaEnviado: true, envio: resumo(ja) });
+
+  const anexos = [];
+  let total = 0;
+  for (const a of anexosPedidos) {
+    const buf = await baixarAnexo(a.caminho);
+    total += buf.length;
+    if (total > MAX_ANEXOS_BYTES) {
+      return responder(res, 413, { error: "Os anexos passam de 3 MB, o limite do e-mail. Envie em partes (menos contratos por e-mail)." });
+    }
+    anexos.push({
+      name: String(a.nome || a.caminho.split("/").pop()).replace(/[\\/:*?"<>|]/g, " ").slice(0, 150),
+      contentType: String(a.tipo || "application/octet-stream").slice(0, 100),
+      contentBytes: buf.toString("base64")
+    });
+  }
+
+  const tok = tokenAbertura(id);
+  const base = baseUrl(req);
+  const pixel = tok && base
+    ? "<img src=\"" + base + "/api/email-aberto?e=" + encodeURIComponent(id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">"
+    : "";
+  const html = htmlDe(texto);
+  const msg = { to: para.join(","), subject: assunto, html: html + pixel, attachments: anexos, confirmarEntrega: true, confirmarLeitura: true };
+  let remetente = REMETENTE;
+  let motivoPadrao = "";
+  let cc = [];
+  const por = String(req.integraEmail || "").toLowerCase().slice(0, 120);
+  try {
+    try {
+      await sendMail(Object.assign({ from: REMETENTE }, msg));
+    } catch (e) {
+      if (Number(e && e.status) !== 403) throw e;
+      motivoPadrao = String((e && e.message) || e).slice(0, 200);
+      remetente = String(process.env.GRAPH_MAILBOX || "").trim().toLowerCase();
+      cc = para.indexOf(REMETENTE) >= 0 ? [] : [REMETENTE];
+      await sendMail(Object.assign({}, msg, { cc: cc.join(",") }));
+    }
+  } catch (e) {
+    const erro = String((e && (e.message || e.detail)) || "Falha ao enviar o e-mail").slice(0, 280);
+    try {
+      await gravarDoc(id, { status: "erro", erro, em: new Date().toISOString(), por, cidade: String(corpo.cidade || "").slice(0, 120), para: para.join(", "), assunto });
+    } catch (e2) {}
+    return responder(res, 502, { error: erro });
+  }
+  const agora = new Date().toISOString();
+  const registro = {
+    status: "enviado", em: agora, dia: agora.slice(0, 10), por,
+    cidade: String(corpo.cidade || "").slice(0, 120), competencia: String(corpo.competencia || "").slice(0, 7),
+    de: remetente, caixa: remetente, cc: cc.join(", "), para: para.join(", "), assunto,
+    texto, html: html.slice(0, 100000),
+    anexos: anexosPedidos.map((a, i) => ({ nome: anexos[i] ? anexos[i].name : String(a.nome || ""), caminho: String(a.caminho), tipo: String(a.tipo || "") })),
+    itens: (Array.isArray(corpo.itens) ? corpo.itens : []).slice(0, 200).map((x) => ({
+      id: String((x && x.id) || "").slice(0, 60), unidade: String((x && x.unidade) || "").slice(0, 80), tipo: String((x && x.tipo) || "").slice(0, 40)
+    })),
+    remetenteLiberado: remetente === REMETENTE, motivoPadrao, confirmacoesPedidas: true, rastreio: !!pixel, erro: ""
+  };
+  await gravarDoc(id, registro);
+  return responder(res, 200, { ok: true, envio: resumo(registro), remetente, remetenteLiberado: remetente === REMETENTE, motivoPadrao });
+}
+
+module.exports = async function handler(req, res) {
+  if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });
+  let corpo;
+  try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
+  const acao = String((corpo && corpo.acao) || "");
+  try {
+    if (acao === "enviar") return await enviar(req, res, corpo);
+    if (acao === "status") {
+      const ids = (Array.isArray(corpo.ids) ? corpo.ids : []).map(String).filter((x) => ID_OK.test(x)).slice(0, 300);
+      const envios = {};
+      for (const id of [...new Set(ids)]) {
+        const d = await lerDoc(id);
+        if (d) envios[id] = resumo(d);
+      }
+      return responder(res, 200, { envios });
+    }
+    if (acao === "ver") {
+      const id = String(corpo.id || "");
+      if (!ID_OK.test(id)) return responder(res, 400, { error: "Identificador do envio inválido." });
+      const d = await lerDoc(id);
+      if (!d) return responder(res, 404, { error: "Envio não encontrado." });
+      return responder(res, 200, { envio: Object.assign({ id }, d) });
+    }
+    return responder(res, 400, { error: "Ação desconhecida." });
+  } catch (e) {
+    return responder(res, 500, { error: String((e && e.message) || e).slice(0, 240) });
+  }
+};
+
+module.exports.lerDoc = lerDoc;
+module.exports.listarEnvios = listarEnvios;
+module.exports.gravarCamposEnvio = gravarCamposEnvio;
+module.exports.tokenAbertura = tokenAbertura;
