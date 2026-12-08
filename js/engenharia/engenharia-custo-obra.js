@@ -411,6 +411,7 @@
           + (reg.arquivo_path ? ' · <button class="rao-link" onclick="RaoObraApp.baixarOriginal(\'' + esc(reg.arquivo_path) + '\')">baixar o RAO</button>' : "") : "")
         + "</small></div>"
         + '<div class="rao-acoes">'
+        + (window.TvoEntregue ? window.TvoEntregue.botaoHtml(cc) : "")
         + (regs.length > 1 ? '<div class="rao-filtro"><label>Mês do RAO</label><select class="form-control" onchange="CustoObraApp.setRef(this.value)"><option value="">Mais recente</option>'
           + regs.map(function(r) { return '<option value="' + esc(r.ref_mes) + '"' + (r.ref_mes === st.ref ? " selected" : "") + ">" + esc(rotMes(r.ref_mes)) + "</option>"; }).join("") + "</select></div>" : "")
         + (regs.length ? '<div class="rao-seg">'
