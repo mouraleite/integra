@@ -4817,6 +4817,34 @@ const ResultadoCaixaApp = {
       byId[g.id] = { id: g.id, nome: g.name || g.id, tipo: g.type || "", parentId: g.parentId || "", meses: this.bagMes(), ccs: {}, planos: {} };
     });
     const porCod = this.porCodigoVisao(groups);
+    /* 08/12/2026: conta do orçado que a visão do DFC não tem (ex.: 09.04 CAPTAÇÕES) entra como grupo novo
+       embaixo do pai (09), na ordem do código. Antes o valor era descartado e o orçado não batia com a planilha. */
+    if (arq) {
+      const nomesArq = {};
+      Object.keys(arq.contas || {}).forEach((code) => { nomesArq[code] = (arq.contas[code] || {}).nome || code; });
+      Object.keys(arq.contasPorCc || {}).forEach((cc) => {
+        const cs = ((arq.contasPorCc[cc] || {}).contas) || {};
+        Object.keys(cs).forEach((code) => { if (!nomesArq[code]) nomesArq[code] = (cs[code] || {}).nome || code; });
+      });
+      Object.keys(nomesArq).sort().forEach((code) => {
+        if (porCod[code] || !/^\d{2}(\.\d{2})+$/.test(code)) return;
+        const pai = porCod[code.replace(/\.\d{2}$/, "")];
+        if (!pai || pai.type === "formula" || !byId[pai.id]) return;
+        const id = "g_" + code.replace(/\./g, "_");
+        if (byId[id]) return;
+        const nome = /^\d{2}(\.\d{2})+\s/.test(nomesArq[code]) ? nomesArq[code] : code + " " + nomesArq[code];
+        const g = { id: id, name: nome, type: pai.type || "", parentId: pai.id, extraOrcado: true };
+        let pos = groups.indexOf(pai);
+        groups.forEach((s, i) => {
+          if (s.parentId !== pai.id) return;
+          const c = this.codigoVisao(s);
+          if (c && c < code && i > pos) pos = i;
+        });
+        groups.splice(pos + 1, 0, g);
+        byId[id] = { id: id, nome: nome, tipo: g.type, parentId: pai.id, meses: this.bagMes(), ccs: {}, planos: {} };
+        porCod[code] = g;
+      });
+    }
     const porCc = (node, ccId, nome) => {
       const id = String(ccId || "—");
       const bag = node.ccs[id] || (node.ccs[id] = { nome: nome || id, meses: this.bagMes() });

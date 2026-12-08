@@ -432,6 +432,28 @@ async function gravarOcorrenciaWhats(o) {
   if (r && r.error) throw new Error("Banco não gravou a ocorrência do WhatsApp: " + r.error.message);
 }
 
+/* Texto da mensagem do WhatsApp (para o Acompanhamento): o layout do template aprovado com as variáveis
+   preenchidas. Aceita {{codigo}}, {codigo}, [codigo] e #codigo#. Templates guardados por 10 minutos. */
+let _whatsTplCache = null;
+async function mensagemWhats(templateId, variaveis) {
+  try {
+    if (!_whatsTplCache || Date.now() - _whatsTplCache.em > 10 * 60 * 1000) {
+      _whatsTplCache = { em: Date.now(), lista: await wesendWhats.templates() };
+    }
+    const t = (_whatsTplCache.lista || []).find((x) => String(x.templateId) === String(templateId));
+    if (!t || !t.layout) return "";
+    let txt = String(t.layout);
+    Object.keys(variaveis || {}).forEach((cod) => {
+      const v = String(variaveis[cod] == null ? "" : variaveis[cod]);
+      const e = cod.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      txt = txt.replace(new RegExp("\\{\\{\\s*" + e + "\\s*\\}\\}|\\{" + e + "\\}|\\[" + e + "\\]|#" + e + "#", "g"), () => v);
+    });
+    return txt.slice(0, 4000);
+  } catch (e) {
+    return "";
+  }
+}
+
 /* Depois do e-mail da WeSend com a NEX: o mesmo PDF vai por WhatsApp. Nunca derruba o e-mail (que já saiu):
    devolve o objeto "whats" do registro do envio, com status enviado | sem-celular | cota | erro. */
 async function enviarWhatsNex(o) {
@@ -459,6 +481,9 @@ async function enviarWhatsNex(o) {
       throw e;
     }
     if (vaga.cruzouAlerta) wesendCota.avisar("whatsapp", "alerta", vaga.usados, vaga.limite).catch(() => {});
+    w.variaveis = variaveis;
+    w.anexo = String(o.nomeNex || "");
+    w.mensagem = await mensagemWhats(w.templateId, variaveis);
     w.status = "enviado";
     w.emitidoEm = new Date().toISOString();
   } catch (e) {

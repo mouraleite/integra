@@ -4122,6 +4122,49 @@ const OrcamentoDfcApp = {
         });
       });
     });
+    // 08/12/2026: Saldo inicial, Saldo final e Variação (o quadro de caixa da tela) também vão para o Excel.
+    const par = opts.saldos;
+    if (par && Array.isArray(par.esq) && Array.isArray(par.dir) && par.esq.length >= 12 && par.dir.length >= 12) {
+      ws.addRow([]).height = 8;
+      [["Saldo inicial", "ini"], ["Saldo final", "fim"], ["Variação", "variacao"]].forEach(([nome, campo]) => {
+        const lado = (serie) => {
+          const a = Number(serie[0].ini) || 0;
+          const b = Number(serie[11].fim) || 0;
+          return campo === "ini" ? a : (campo === "fim" ? b : b - a);
+        };
+        const valores = [nome];
+        const kinds = ["text"];
+        par.esq.slice(0, 12).forEach((it) => { valores.push(Number(it[campo]) || 0); kinds.push("num"); });
+        const tot26 = lado(par.esq);
+        valores.push(tot26); kinds.push("num");
+        par.dir.slice(0, 12).forEach((it, i) => {
+          const o = Number(it[campo]) || 0;
+          const b = Number(par.esq[i][campo]) || 0;
+          valores.push(o); kinds.push("num");
+          if (this.varRs) { valores.push(o - b); kinds.push("num"); }
+          if (this.varPct) { valores.push(this.pctNum(o, b)); kinds.push("pct"); }
+        });
+        const tot27 = lado(par.dir);
+        valores.push(tot27); kinds.push("num");
+        if (this.varRs) { valores.push(tot27 - tot26); kinds.push("num"); }
+        if (this.varPct) { valores.push(this.pctNum(tot27, tot26)); kinds.push("pct"); }
+        const linha = ws.addRow([]);
+        valores.forEach((v, i) => {
+          const cell = linha.getCell(i + 1);
+          const kind = kinds[i];
+          const pct = kind === "pct";
+          cell.value = pct ? (v == null ? null : v) : v;
+          const cor = Number(v) < -0.005 ? "FFB91C1C" : "FF1E3A8A";
+          inv.excelPaint(cell, {
+            font: { size: 9, bold: true, color: { argb: i === 0 ? "FF1E3A8A" : cor } },
+            fill: "FFEEF2FF",
+            align: { horizontal: i === 0 ? "left" : "right", vertical: "middle" },
+            border: true,
+            numFmt: pct ? "0.0%" : (kind === "num" ? "#,##0.00" : undefined)
+          });
+        });
+      });
+    }
     const foot = ws.addRow([]);
     foot.height = 18;
     ws.mergeCells(foot.number, 1, foot.number, last);
@@ -4155,18 +4198,22 @@ const OrcamentoDfcApp = {
     let logo = null;
     try { logo = await inv.logoDataUrl(); } catch (e) { logo = null; }
     const prev = this.selectedCompanyIds.slice();
+    // Quadro de caixa (saldo inicial, final e variação) da seleção atual da tela.
+    let saldos = null;
+    try { if (this._saldoEstado === "ok") saldos = this.parSaldos(); } catch (e) { saldos = null; }
     try {
       if (this.visao === "2") {
         const pack = this.montarVisao2({ aberto: true });
         const ws = wb.addWorksheet(this.nomeAba("DFC", "visao 2", used), { views: [{ showGridLines: false }] });
-        this.preencherDfc(ws, inv, { empresa: { id: "", name: "Visão 2" }, rows: pack.rows, varias: false, visao2: true, logo: logo });
+        this.preencherDfc(ws, inv, { empresa: { id: "", name: "Visão 2" }, rows: pack.rows, varias: false, visao2: true, logo: logo, saldos: saldos });
       } else for (let i = 0; i < (todas ? empresas.length : 1); i++) {
         if (todas) this.selectedCompanyIds = [String(empresas[i].id)];
         const pack = this.montar({ aberto: true });
         const alvo = todas ? empresas[i] : alvos[0];
         const nome = todas ? this.nomeAba(alvo.id, alvo.name, used) : this.nomeAba("DFC", "2027", used);
         const ws = wb.addWorksheet(nome, { views: [{ showGridLines: false }] });
-        this.preencherDfc(ws, inv, { empresa: alvo, rows: pack.rows, varias: todas, logo: logo });
+        // Várias abas (uma por empresa): o quadro de caixa é o da seleção da tela, então vai só na aba da seleção única.
+        this.preencherDfc(ws, inv, { empresa: alvo, rows: pack.rows, varias: todas, logo: logo, saldos: todas ? null : saldos });
       }
     } finally {
       this.selectedCompanyIds = prev;

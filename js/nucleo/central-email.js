@@ -1642,23 +1642,25 @@ const CentralEmailApp = {
   /* Acompanhamento: o envio saiu pela WeSend (carimbo do tempo)? Mostra o canal e quantos selos já chegaram. */
   chipsWesend(e) {
     if (!e) return "";
-    let out = "";
+    const pills = [];
     if (e.canal === "wesend") {
       const selos = (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo);
       const dica = e.wesendErro
         ? "WeSend: " + e.wesendErro
-        : "Enviado pela WeSend com carimbo do tempo." + (selos.length
+        : "E-mail pela WeSend com carimbo do tempo." + (selos.length
           ? " Selos: " + selos.map((x) => (x.descricao || ("evento " + (x.tipo || ""))) + (x.data ? " " + this.dataHora(x.data) : "")).join(" · ") + "."
           : " Os selos (envio, entrega, abertura) chegam ao atualizar as confirmações.")
           + (e.wesendEmailId ? " Laudo disponível." : "");
-      out += `<span class="cem-chip-wesend${e.wesendErro ? " erro" : ""}" style="display:block;width:max-content;margin:4px auto 0;${e.wesendErro ? "background:#fee2e2;color:#b91c1c;" : ""}" title="${this.esc(dica)}">WeSend · ${selos.length} ${selos.length === 1 ? "selo" : "selos"}</span>`;
+      pills.push(`<span class="cem-canal email${e.wesendErro ? " erro" : ""}" title="${this.esc(dica)}">E-mail · ${e.wesendErro ? "erro" : selos.length + (selos.length === 1 ? " selo" : " selos")}</span>`);
     }
-    if (e.teste) out += `<span class="cem-chip-wesend" style="display:block;width:max-content;margin:4px auto 0;background:#fef3c7;color:#92400e;" title="Teste do administrador: não conta como envio ao cliente nem como notificação.">Teste WeSend</span>`;
-    if (e.whats && (e.whats.enviadoEm || (e.whats.emitidoEm && e.whats.status === "enviado"))) {
-      const n = Number(e.whats.selos) || 0;
-      out += `<span class="cem-chip-wesend nex" style="display:block;width:max-content;margin:4px auto 0;" title="NEX também por WhatsApp (WeSend) com carimbo do tempo.">WhatsApp · ${n} ${n === 1 ? "selo" : "selos"}</span>`;
+    const w = e.whats;
+    if (w && (w.status === "enviado" || w.status === "erro" || w.enviadoEm)) {
+      const n = Number(w.selos) || 0;
+      const erro = w.status === "erro";
+      pills.push(`<span class="cem-canal whats${erro ? " erro" : ""}" title="${this.esc(erro ? "WhatsApp: " + (w.erro || "erro") : "WhatsApp (WeSend) com carimbo do tempo" + (w.telefone ? " · " + w.telefone : ""))}">WhatsApp · ${erro ? "erro" : n + (n === 1 ? " selo" : " selos")}</span>`);
     }
-    return out;
+    if (e.teste) pills.push(`<span class="cem-canal teste" title="Teste do administrador: não conta como envio ao cliente nem como notificação.">Teste</span>`);
+    return pills.length ? `<div class="cem-canais">${pills.join("")}</div>` : "";
   },
 
   // Situação de cada etapa do envio, já com o texto e a cor da etiqueta.
@@ -1784,7 +1786,7 @@ const CentralEmailApp = {
         <td class="cem-etapas">${etq(s.leitura)}</td>
         <td class="cem-etapas">${etq(s.abertura)}</td>
         <td class="is-right cem-acoes">
-          <button type="button" class="tvig-ico" title="Ver o e-mail enviado" onclick="CentralEmailApp.verEnvio('${this.esc(e.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
+          <button type="button" class="tvig-ico" title="Ver a mensagem enviada (e-mail e/ou WhatsApp)" onclick="CentralEmailApp.verEnvio('${this.esc(e.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
           <button type="button" class="tvig-ico" title="Baixar PDF com o e-mail e as confirmações" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down" style="width:15px;height:15px;"></i></button>
           ${this.botaoNexEnvio(e)}
           ${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo da WeSend com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;color:#1d4ed8;"></i></button>` : ""}
@@ -2222,16 +2224,22 @@ const CentralEmailApp = {
     const e = this.acharEnvio(id);
     if (!e) return;
     this.fecharModal();
+    const soWhats = !!(e.soWhats || e.canal === "wesend-whats");
+    const temWhats = !!(e.whats && (e.whats.status === "enviado" || e.whats.status === "erro" || e.whats.enviadoEm));
+    const titulo = soWhats ? "WhatsApp enviado" : (temWhats ? "E-mail e WhatsApp enviados" : "E-mail enviado");
     const pop = document.createElement("div");
     pop.id = "cem-modal";
     pop.className = "cem-modal";
     pop.innerHTML = `<div class="cem-card" role="dialog" aria-labelledby="cem-titulo">
-      <div class="cem-head"><h3 id="cem-titulo">E-mail enviado</h3>
-        <div style="display:flex;gap:8px;">${e.canal === "wesend" ? `<button type="button" class="btn btn-outline" title="Laudo da WeSend com os carimbos do tempo (envio, entrega e abertura)" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="stamp"></i> Laudo WeSend</button>` : ""}<button type="button" class="btn btn-excel" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down"></i> PDF</button>
+      <div class="cem-head"><h3 id="cem-titulo">${titulo}</h3>
+        <div style="display:flex;gap:8px;">${e.canal === "wesend" ? `<button type="button" class="btn btn-outline" title="Laudo da WeSend com os carimbos do tempo (envio, entrega e abertura)" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="stamp"></i> Laudo WeSend</button>` : ""}${soWhats ? "" : `<button type="button" class="btn btn-excel" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down"></i> PDF</button>`}
         <button type="button" class="btn btn-fechar" onclick="CentralEmailApp.fecharModal()">Fechar</button></div></div>
       <div class="cem-body">${this.resumoEnvioHtml(e)}
-        <div class="cem-previa"><p style="margin:0 0 8px;"><strong>Assunto:</strong> ${this.esc(e.assunto || "—")}</p>
-        <div id="cem-envio-corpo"></div></div>
+        ${temWhats ? `<div class="cem-previa"><p style="margin:0 0 8px;"><strong>WhatsApp</strong> · ${this.esc(e.whats.telefone || "—")}${e.whats.status === "erro" ? ` · <span style="color:#b91c1c;">${this.esc(e.whats.erro || "erro")}</span>` : ""}</p>
+          <div class="cem-whats-tela"><div class="cem-whats-balao" id="cem-whats-msg">Carregando a mensagem…</div>
+          ${e.whats.anexo || e.nomeNex ? `<div class="cem-whats-balao cem-whats-anexo">📄 ${this.esc(e.whats.anexo || e.nomeNex)}</div>` : ""}</div></div>` : ""}
+        ${soWhats ? "" : `<div class="cem-previa"><p style="margin:0 0 8px;"><strong>E-mail</strong> · <strong>Assunto:</strong> ${this.esc(e.assunto || "—")}</p>
+        <div id="cem-envio-corpo"></div></div>`}
       </div></div>`;
     document.body.appendChild(pop);
     const corpo = pop.querySelector("#cem-envio-corpo");
@@ -2239,7 +2247,34 @@ const CentralEmailApp = {
       if (e.html) corpo.innerHTML = this.htmlSeguro(e.html);
       else corpo.textContent = "O texto deste e-mail não foi guardado (envios anteriores a 25/11/2026).";
     }
+    if (temWhats) this.pintarMensagemWhats(e, pop.querySelector("#cem-whats-msg"));
     if (window.lucide) window.lucide.createIcons({ root: pop });
+  },
+
+  // Texto do WhatsApp: o guardado no envio; nos envios antigos, o layout do template da WeSend.
+  async pintarMensagemWhats(e, box) {
+    if (!box) return;
+    const w = e.whats || {};
+    if (w.mensagem) { box.textContent = w.mensagem; return; }
+    try {
+      if (!this.whatsEd.templates) {
+        const r = await this.chamarApi({ wesendWhats: "templates" });
+        if (!r.ok) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+        this.whatsEd.templates = (r.body && r.body.templates) || [];
+      }
+      const t = (this.whatsEd.templates || []).find((x) => String(x.templateId) === String(w.templateId));
+      if (!t || !t.layout) { box.textContent = "A mensagem deste WhatsApp não foi guardada (template " + (w.templateId || "—") + ")."; return; }
+      let txt = String(t.layout);
+      const vars = w.variaveis || {};
+      Object.keys(vars).forEach((cod) => {
+        const esc = cod.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        txt = txt.replace(new RegExp("\\{\\{\\s*" + esc + "\\s*\\}\\}|\\{" + esc + "\\}|\\[" + esc + "\\]|#" + esc + "#", "g"), () => String(vars[cod] == null ? "" : vars[cod]));
+      });
+      box.textContent = txt;
+      if (!Object.keys(vars).length) box.insertAdjacentHTML("afterend", `<p class="cem2-nota" style="margin:6px 0 0;">Envio anterior a 08/12/2026: mostra o modelo do template, sem os dados do cliente.</p>`);
+    } catch (err) {
+      box.textContent = "Não consegui ler o template do WhatsApp na WeSend: " + ((err && err.message) || err);
+    }
   },
 
   // O HTML guardado é o montado pelo servidor (texto escapado + quadro de parcelas). Por segurança, tira script,

@@ -216,7 +216,7 @@ const RydooApp = {
 
   viagem(r) {
     const blob = this.fold([r && r.categoria, r && r.tipo, r && r.hierCat].join(" "));
-    return /refeic|almoco|jantar|lanche|aliment|desloc|passagem|pedagio|estacion|hosped|quilometr|kilometr|\bkm\b/.test(blob);
+    return /refeic|almoco|jantar|lanche|cafe|aliment|desloc|passagem|pedagio|estacion|hosped|quilometr|kilometr|\bkm\b/.test(blob);
   },
 
   chaveLancamento(r) {
@@ -293,7 +293,12 @@ const RydooApp = {
       if (r.retroativa) red.push("Despesa igual já lançada, com data retroativa");
       r.clara = this.cartaoClara(r);
       r.reembolsa = !r.clara;
-      if (!r.clara && !r.ajusteConta && !this.viagem(r)) amber.push("Despesa fora de viagem — revisar");
+      // 08/12/2026: a despesa fora de viagem abre o lápis: o operador confirma como está ou troca o plano financeiro.
+      r.foraViagem = !r.clara && !r.ajusteConta && !r.revisadoOk && !this.viagem(r);
+      if (r.foraViagem) {
+        amber.push("Despesa fora de viagem — revisar");
+        r.fixConta = true;
+      }
       if (!r.clara && !r.aprovacao) amber.push("Sem data de aprovação");
       if (!r.clara && !r.cc) {
         amber.push("Sem centro de custo");
@@ -302,6 +307,7 @@ const RydooApp = {
       const ajustes = [];
       if (r.ajusteConta) ajustes.push("Plano financeiro ajustado para " + r.conta);
       if (r.ajusteCc) ajustes.push("Centro de custo ajustado");
+      if (r.revisadoOk && !r.ajusteConta) ajustes.push("Confirmada" + (r.revisadoPor ? " por " + r.revisadoPor : ""));
       if (r.clara) {
         r.fixCc = false;
         r.fixConta = false;
@@ -957,7 +963,9 @@ const RydooApp = {
     if (!r || r.clara || (!r.fixCc && !r.fixConta)) return "";
     const idx = this.state.rows.indexOf(r);
     if (idx < 0) return "";
-    const title = r.fixCc && r.fixConta
+    const title = r.foraViagem
+      ? "Revisar: confirmar a despesa ou trocar o plano financeiro"
+      : r.fixCc && r.fixConta
       ? "Ajustar centro de custo e plano financeiro"
       : (r.fixCc ? "Ajustar centro de custo" : "Ajustar plano financeiro");
     return `<button type="button" class="rydoo-pencil" title="${this.esc(title)}" onclick="event.preventDefault(); event.stopPropagation(); RydooApp.abrirAjuste(${idx})"><i data-lucide="pencil"></i></button>`;
@@ -1011,7 +1019,9 @@ const RydooApp = {
       el.id = "rydoo-ajuste";
       document.body.appendChild(el);
     }
-    const titulo = r.fixCc && r.fixConta
+    const titulo = r.foraViagem
+      ? "Revisar despesa"
+      : r.fixCc && r.fixConta
       ? "Centro de custo e plano financeiro"
       : (r.fixCc ? "Centro de custo" : "Plano financeiro");
     el.innerHTML = `
@@ -1028,11 +1038,21 @@ const RydooApp = {
         #rydoo-ajuste button.rydoo-ajuste-item:hover, #rydoo-ajuste button.rydoo-ajuste-item.is-on { background:#e7f6ee; }
         #rydoo-ajuste button.rydoo-ajuste-item b { color:#105436; font-weight:600; }
         #rydoo-ajuste .rydoo-ajuste-empty { padding:14px 10px; color:#64748b; font-size:13px; }
+        #rydoo-ajuste .rydoo-ajuste-rev { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid #fed7aa; background:#fff7ed; border-radius:8px; font-size:13px; color:#0f172a; }
+        #rydoo-ajuste .rydoo-ajuste-rev > div { flex:1; min-width:0; }
+        #rydoo-ajuste .rydoo-ajuste-rev span { display:block; margin-top:3px; color:#9a3412; font-size:12px; }
+        #rydoo-ajuste .rydoo-ajuste-rev .btn { white-space:nowrap; display:inline-flex; align-items:center; gap:6px; }
+        #rydoo-ajuste .rydoo-ajuste-rev .btn svg { width:15px; height:15px; }
         #rydoo-ajuste .rydoo-ajuste-foot { display:flex; justify-content:flex-end; padding:10px 16px 14px; }
       </style>
       <div class="rydoo-ajuste-card" onclick="event.stopPropagation()">
         <div class="rydoo-ajuste-head"><strong>${this.esc(titulo)}</strong></div>
         <div class="rydoo-ajuste-body">
+          ${r.foraViagem ? `<div class="rydoo-ajuste-rev">
+            <div><b>${this.esc(r.categoria || "Despesa")}</b> · ${this.esc(r.estabelecimento || "")} · ${this.esc(r.data || "")} · ${this.esc(this.money(r.valor))}
+              <span>Não parece despesa de viagem. Se estiver certa, confirme. Se não, escolha abaixo outro plano financeiro.</span></div>
+            <button type="button" class="btn btn-primary" onclick="RydooApp.confirmarRevisao(${aj.index})"><i data-lucide="check"></i> Confirmar despesa</button>
+          </div>` : ""}
           <input class="form-control" id="rydoo-ajuste-q" placeholder="Buscar" value="${this.esc(aj.q)}">
           <div class="rydoo-ajuste-list" id="rydoo-ajuste-list"></div>
         </div>
@@ -1053,6 +1073,7 @@ const RydooApp = {
       });
     }
     this.pintarAjusteLista();
+    if (window.lucide) lucide.createIcons();
   },
 
   pintarAjusteLista() {
@@ -1113,6 +1134,17 @@ const RydooApp = {
       r.hierConta = r.conta;
       r.ajusteConta = true;
     }
+    this.classify(this.state.rows, this._historico || new Set());
+    this.renderKpis();
+    this.renderList();
+  },
+
+  confirmarRevisao(index) {
+    const r = this.state.rows[Number(index)];
+    this.fecharAjuste();
+    if (!r) return;
+    r.revisadoOk = true;
+    r.revisadoPor = this.operadorNome() || "";
     this.classify(this.state.rows, this._historico || new Set());
     this.renderKpis();
     this.renderList();
