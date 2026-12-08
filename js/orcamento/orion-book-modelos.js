@@ -283,7 +283,7 @@
       const lista = (this.modelos || []).map((m) => (m.id === id ? Object.assign({}, m, { presets: (m.presets || []).filter((p) => p.nome !== nome).concat([{ nome, escolhas: Object.assign({}, this.mdEscolhas) }]) }) : m));
       await this.gravarModelos(lista); this.mdMsg = 'Escolhas guardadas como "' + nome + '".'; this.render();
     },
-    usarPreset(id, nome) { const m = (this.modelos || []).find((x) => x.id === id), p = m && (m.presets || []).find((x) => x.nome === nome); if (p) { this.mdEscolhas = Object.assign({}, p.escolhas); this.render(); } },
+    usarPreset(id, nome) { const m = (this.modelos || []).find((x) => x.id === id), p = m && (m.presets || []).find((x) => x.nome === nome); if (p) { this.mdEscolhas = Object.assign({}, p.escolhas); this.setTexto('__visuais', JSON.stringify(this.mdEscolhas)); this.render(); } },
 
     /* ---------- geração ---------- */
     trocarChart(xml, S) {
@@ -505,11 +505,12 @@
       try {
         this.mdMsg = 'Juntando os números do Book (pode levar uns minutos na primeira vez)…'; this.render();
         await this.carregarTudo();
+        { const T0 = this.textos || {}; try { if (T0.__visuais && !Object.keys(this.mdEscolhas || {}).length) this.mdEscolhas = JSON.parse(T0.__visuais); } catch (e) { /* padrão */ } try { if (T0['__fora_' + m.id] && !(this.pvFora && this.pvFora[m.id])) { this.pvFora = this.pvFora || {}; this.pvFora[m.id] = new Set(JSON.parse(T0['__fora_' + m.id])); } } catch (e) { /* todos */ } }
         const D = this.dadosSlides ? this.dadosSlides(cols) : { v: {}, T: {}, S: {} }, V = Object.assign(this.valores(cols), D.v), S = Object.assign(this.series(cols), D.S), TB = D.T;
         { const AU = this.textosAuto(V); Object.keys(AU).forEach((k) => { if (!V['texto_' + k]) V['texto_' + k] = AU[k]; }); }
         if (V.pipe_quente && this._vgvmlAno) { const q = Number(String(V.pipe_quente).replace(/\./g, '').replace(',', '.')) * 1e6; V.pipe_quente_x = this.f1(q / this._vgvmlAno, 1) + '×'; }
         const L = await this.lerPptx(await this.arquivoDe(m));
-        const manter = m.slides ? new Set(m.slides) : null, faltou = new Set();
+        const fora = this.pvFora && this.pvFora[m.id], base = m.slides || (fora && fora.size ? L.slides.map((_, q) => q + 1) : null), manter = base ? new Set(base.filter((q) => !(fora && fora.has(q)))) : null, faltou = new Set();
         const relsDe = (arq) => arq.replace(/slides\/(slide\d+\.xml)$/, 'slides/_rels/$1.rels');
         for (let i = 0; i < L.slides.length; i++) {
           const sl = L.slides[i], n = i + 1;
@@ -580,18 +581,15 @@
           <p>Conferência do arquivo: ${c.slides || 0} slides, ${c.tokens || 0} marcadores diferentes que o Book conhece${(c.desconhecidos || []).length ? `, <span class="mf-neg">${c.desconhecidos.length} que não conhece: ${this.esc(c.desconhecidos.join(', '))}</span>` : ''}, ${(c.blocos || []).length} áreas de bloco. Slides sem marcador e com números saem com o aviso "ainda não ligado ao Book".</p>
           <div class="mf-barra" style="align-items:flex-end"><label>Slides deste modelo (vazio = todos; ex.: 1-3, 22, 26)<input class="idx-input" style="width:260px;height:40px" value="${this.esc(sel.slides ? sel.slides.join(', ') : '')}" onchange="OrionBookApp.mudarSlides('${sel.id}', this.value)"></label>
           ${/diretoria/i.test(sel.publico) ? `<button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.criarDerivados('${sel.id}')">Criar também Conselho e Gerencial com este arquivo</button>` : ''}</div>
-          ${blocos ? `<h4 class="bk-sec">Visual de cada bloco nesta montagem</h4><table class="cc-table mf-tab"><thead><tr><th class="l">Bloco</th><th>Visual</th></tr></thead><tbody>${blocos}</tbody></table>
-          <div class="mf-barra" style="align-items:flex-end"><label>Guardar estas escolhas como<input id="bkm-preset" class="idx-input" style="width:240px;height:40px" placeholder="ex.: Book trimestral – diretoria"></label><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.guardarPreset('${sel.id}')">Guardar escolhas</button>
-          ${(sel.presets || []).length ? `<label>Usar escolhas guardadas<select class="idx-select" onchange="OrionBookApp.usarPreset('${sel.id}', this.value)"><option value="">—</option>${sel.presets.map((p) => `<option>${this.esc(p.nome)}</option>`).join('')}</select></label>` : ''}</div>` : ''}
-          ${(c.textos || []).length ? `<h4 class="bk-sec">Comentários dos slides de ${this.esc(P.rot)}</h4><p class="bk-fonte">O Integra escreve os comentários com os números do Book do período. Quem monta pode editar qualquer um: o texto editado e guardado vale no lugar do automático; o que não for editado sai automático, sempre com os números do momento da geração.</p>
-            <div class="mf-barra"><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.gerarComentarios()">${this._auto && this._autoDe === chT ? 'Atualizar os comentários automáticos' : 'Ver os comentários automáticos'}</button></div>
-            ${c.textos.map((t) => { const k = t.replace(/^texto_/, ''), sl = (c.porSlideTextos || {})[t], meu = (this.textos || {})[k], au = this._auto && this._autoDe === chT ? this._auto[k] : null; return `<label class="bk-txt">${this.esc(k.replace(/_/g, ' '))}${sl ? ' <small>(slide ' + sl + ')</small>' : ''} <small>${meu ? '· editado' + (au != null ? ` · <a href="javascript:void(0)" onclick="OrionBookApp.usarAuto('${this.esc(k)}')">voltar ao automático</a>` : '') : au ? '· automático' : '· automático (clique em "Ver os comentários automáticos")'}</small><textarea class="avsol-texto" rows="3" oninput="OrionBookApp.setTexto('${this.esc(k)}', this.value)">${this.esc(meu || au || '')}</textarea></label>`; }).join('')}
-            <div class="mf-barra"><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.gravarRascunho()">Guardar os comentários</button><span>${this.esc(this.msgFech || '')}</span></div>` : ''}
+          ${this.htmlPrevia ? this.htmlPrevia(sel, P) : ''}
+          <div class="mf-barra" style="align-items:flex-end"><label>Guardar os visuais escolhidos como padrão<input id="bkm-preset" class="idx-input" style="width:240px;height:40px" placeholder="ex.: Book trimestral – diretoria"></label><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.guardarPreset('${sel.id}')">Guardar padrão</button>
+          ${(sel.presets || []).length ? `<label>Usar um padrão guardado<select class="idx-select" onchange="OrionBookApp.usarPreset('${sel.id}', this.value)"><option value="">—</option>${sel.presets.map((p) => `<option>${this.esc(p.nome)}</option>`).join('')}</select></label>` : ''}</div>
           <div class="mf-barra"><button type="button" class="btn btn-primary" style="height:40px" ${sel.status === 'aprovado' ? '' : 'disabled title="Falta a aprovação de um administrador"'} onclick="OrionBookApp.gerar('${sel.id}')">Gerar a apresentação de ${this.esc(P.rot)}</button></div></div>`;
       }
       const grupos = {}; VARS.forEach(([t, g, d]) => { (grupos[g] = grupos[g] || []).push([t, d]); });
       const dic = Object.entries(grupos).map(([g, l]) => `<h4 class="bk-sec">${this.esc(g)}</h4><table class="cc-table mf-tab"><tbody>${l.map(([t, d]) => `<tr><td class="l"><code>{{${t}}}</code></td><td class="l">${this.esc(d)}</td></tr>`).join('')}</tbody></table>`).join('')
         + `<h4 class="bk-sec">Blocos (nome do gráfico no PowerPoint)</h4><table class="cc-table mf-tab"><tbody>${Object.entries(BLOCOS).map(([b, d]) => `<tr><td class="l"><code>{{bloco:${b}}}</code></td><td class="l">${this.esc(d)}</td></tr>`).join('')}</tbody></table>`;
+      setTimeout(() => { if (this.desenharPrevia) this.desenharPrevia(); }, 0);
       return `<div class="mf-card"><h3>Modelos de apresentação</h3>
         <p>O modelo é um arquivo PowerPoint com marcadores <code>{{...}}</code> no lugar dos números (mesmo jeito dos templates da Central de e-mail). Ao gerar, o Integra troca os marcadores pelos números do Book do período escolhido. Modelo novo ou alterado fica pendente até um administrador aprovar.</p>
         <div class="mf-barra" style="align-items:flex-end"><label>Nome<input id="bkm-nome" class="idx-input" style="width:240px;height:40px" placeholder="ex.: Book de resultados – Diretoria"></label>
