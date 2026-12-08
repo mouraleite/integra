@@ -1,7 +1,7 @@
 /* Órion › Book de resultados › apresentação de Cenários de lançamento (08/12/2026).
  * Segundo tipo de modelo de apresentação (tipo "cenarios"), na mesma tela, prévia, aprovação e PDF do Book.
  * Os números vêm da Modelagem Financeira › Cenários de lançamento (mesma simulação do Caixa projetado, só a Moura
- * Leite): menor caixa e mês, meses negativos de 2028 em diante, caixa em dez/2030, dez/2032 e dez/2035, captação
+ * Leite, de 2027 a dez/2035): menor caixa e mês, meses negativos de 2028 a 2035, caixa em dez/2030, dez/2032 e dez/2035, captação
  * máxima sem juros, lançamentos por ano, lançamentos adiados e o caixa mês a mês. Quem gera escolhe até 4 cenários
  * (posições 1 a 4 do modelo: cen1_…, cen2_…); a posição 1 é a referência das diferenças.
  * Fora, por decisão do Marcelo (08/12/2026): lucro líquido, VPL, juros e captação com juros. */
@@ -22,7 +22,7 @@
     ['nome', 'Nome do cenário'], ['nome_maiusc', 'Nome em maiúsculas'], ['desc', 'Resumo ("Datas atuais, sem Zarif"; "11 lançamentos adiados, sem Zarif")'], ['premissa', 'Premissa do cenário (texto longo)'],
     ['menor', 'Menor caixa (R$ mi, ex.: -36,4)'], ['menor_rs', 'Menor caixa ("R$ -36,4 mi")'], ['menor_mes', 'Mês do menor caixa (jan/31)'], ['menor_mes_longo', 'Mês do menor caixa (jan/2031)'], ['menor_tab', 'Menor caixa e mês ("-36,4 (jan/31)")'],
     ['menor_dif', 'Diferença do menor caixa para a posição 1 ("R$ 7,8 mi melhor")'], ['menor_nota', 'Nota do cartão: "em jan/2031" (posição 1) ou "jul/2031 · R$ 7,8 mi melhor"'],
-    ['neg', 'Meses com caixa negativo, 2028 em diante (número)'], ['neg_txt', 'Meses com caixa negativo ("52 meses")'], ['neg_periodo', 'Período negativo ("de mar/28 a jun/32")'],
+    ['neg', 'Meses com caixa negativo, 2028 a 2035 (número)'], ['neg_txt', 'Meses com caixa negativo ("52 meses")'], ['neg_periodo', 'Período negativo ("de mar/28 a jun/32")'],
     ['cx30', 'Caixa em dez/2030 (R$ mi)'], ['cx32', 'Caixa em dez/2032 (R$ mi)'], ['cx35', 'Caixa em dez/2035 (R$ mi)'], ['cx35_rs', 'Caixa em dez/2035 ("R$ 210,6 mi")'], ['cx_nota', 'Nota: caixa em dez/2030 ("dez/2030: R$ -47,6 mi")'],
     ['captacao', 'Captação máxima sem juros (R$ mi)'], ['captacao_rs', 'Captação máxima sem juros ("R$ 53,0 mi" ou "sem necessidade")'],
     ['lanc_total', 'Lançamentos de 2027 a 2035'], ['lanc_txt', '"21 lançamentos de 2027 a 2035"'], ['adiados_n', 'Lançamentos adiados em relação à posição 1'], ['adiados_txt', '"11 lançamentos adiados"'], ['mantidos', 'Lançamentos futuros mantidos na data da posição 1 (lista)']
@@ -119,8 +119,8 @@
         cen_indicadores: {
           cab: [['R$ milhões'].concat(rs.map((r) => r.nome))], semCap: true,
           corpo: () => [
-            ['Menor caixa'].concat(rs.map((r) => (r.menor ? mi(r.menor.v) + ' (' + rot(r.menor.k) + ')' : '–'))),
-            ['Meses com caixa negativo (2028 em diante)'].concat(rs.map((r) => String(r.negativos))),
+            ['Menor caixa (até dez/2035)'].concat(rs.map((r) => (r.menor ? mi(r.menor.v) + ' (' + rot(r.menor.k) + ')' : '–'))),
+            ['Meses com caixa negativo (2028 a 2035)'].concat(rs.map((r) => String(r.negativos))),
             ['Caixa em dez/2030'].concat(rs.map((r) => mi(r.cx['2030']))),
             ['Caixa em dez/2032'].concat(rs.map((r) => mi(r.cx['2032']))),
             ['Caixa em dez/2035'].concat(rs.map((r) => mi(r.cx['2035']))),
