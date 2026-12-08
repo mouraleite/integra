@@ -1612,6 +1612,27 @@ const CentralEmailApp = {
     return d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   },
 
+  /* Acompanhamento: o envio saiu pela WeSend (carimbo do tempo)? Mostra o canal e quantos selos já chegaram. */
+  chipsWesend(e) {
+    if (!e) return "";
+    let out = "";
+    if (e.canal === "wesend") {
+      const selos = (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo);
+      const dica = e.wesendErro
+        ? "WeSend: " + e.wesendErro
+        : "Enviado pela WeSend com carimbo do tempo." + (selos.length
+          ? " Selos: " + selos.map((x) => (x.descricao || ("evento " + (x.tipo || ""))) + (x.data ? " " + this.dataHora(x.data) : "")).join(" · ") + "."
+          : " Os selos (envio, entrega, abertura) chegam ao atualizar as confirmações.")
+          + (e.wesendEmailId ? " Laudo disponível." : "");
+      out += `<span class="cem-chip-wesend${e.wesendErro ? " erro" : ""}" style="display:block;width:max-content;margin:4px auto 0;${e.wesendErro ? "background:#fee2e2;color:#b91c1c;" : ""}" title="${this.esc(dica)}">WeSend · ${selos.length} ${selos.length === 1 ? "selo" : "selos"}</span>`;
+    }
+    if (e.whats && e.whats.enviadoEm) {
+      const n = Number(e.whats.selos) || 0;
+      out += `<span class="cem-chip-wesend nex" style="display:block;width:max-content;margin:4px auto 0;" title="NEX também por WhatsApp (WeSend) com carimbo do tempo.">WhatsApp · ${n} ${n === 1 ? "selo" : "selos"}</span>`;
+    }
+    return out;
+  },
+
   // Situação de cada etapa do envio, já com o texto e a cor da etiqueta.
   etapasEnvio(e) {
     const envio = e.status === "enviado"
@@ -1678,6 +1699,7 @@ const CentralEmailApp = {
         case "aberto": return !!e.primeiraAbertura;
         case "resposta": return !!e.respostaEm;
         case "sem_abertura": return e.status === "enviado" && !e.primeiraAbertura && !e.leituraConfirmadaEm;
+        case "wesend": return e.canal === "wesend" || !!(e.whats && e.whats.enviadoEm);
         default: return true;
       }
     });
@@ -1707,7 +1729,7 @@ const CentralEmailApp = {
     const etq = (x) => `<span class="cem-env cem-env2 ${x.cls}" title="${this.esc(x.txt + (x.dica ? " · " + x.dica : ""))}"><b>${this.esc(x.rot || x.txt)}</b>${x.qdo ? `<small>${this.esc(x.qdo)}</small>` : ""}</span>`;
     const nomeTemplate = (e) => e.templateNome || ((this.achar(e.templateId) || {}).nome) || e.templateId || "—";
     const opcoesTemplate = this.state.templates.map((t) => `<option value="${this.esc(t.id)}"${a.template === t.id ? " selected" : ""}>${this.esc(t.nome)}</option>`).join("");
-    const sit = [["", "Todas as situações"], ["resposta", "Com resposta do cliente"], ["lido", "Lidos (recibo ou abertura)"], ["aberto", "Abertos"], ["sem_abertura", "Sem abertura nem leitura"], ["nao_entregue", "Não entregues"], ["erro", "Erro no envio"]]
+    const sit = [["", "Todas as situações"], ["resposta", "Com resposta do cliente"], ["lido", "Lidos (recibo ou abertura)"], ["aberto", "Abertos"], ["sem_abertura", "Sem abertura nem leitura"], ["nao_entregue", "Não entregues"], ["erro", "Erro no envio"], ["wesend", "Enviados pela WeSend"]]
       .map(([v, r]) => `<option value="${v}"${a.situacao === v ? " selected" : ""}>${r}</option>`).join("");
     const linhas = lista.map((e) => {
       const s = this.etapasEnvio(e);
@@ -1717,13 +1739,15 @@ const CentralEmailApp = {
         <td class="is-center">${this.esc(e.titulo || "—")}</td>
         <td title="${this.esc(nomeTemplate(e))}">${this.esc(nomeTemplate(e))}</td>
         <td class="cem-para" title="Para: ${this.esc(e.para || "—")} · De: ${this.esc(e.caixa || (e.de === "padrao" ? "caixa padrão" : e.de) || "—")}"><span class="cem-para-para">${this.esc(e.para || "—")}</span><small class="cem-cc">De: ${this.esc(e.caixa || (e.de === "padrao" ? "caixa padrão" : e.de) || "—")}</small></td>
-        <td class="cem-etapas">${etq(s.envio)}</td>
+        <td class="cem-etapas">${etq(s.envio)}${this.chipsWesend(e)}</td>
         <td class="cem-etapas">${etq(s.entrega)}</td>
         <td class="cem-etapas">${etq(s.leitura)}</td>
         <td class="cem-etapas">${etq(s.abertura)}</td>
         <td class="is-right cem-acoes">
           <button type="button" class="tvig-ico" title="Ver o e-mail enviado" onclick="CentralEmailApp.verEnvio('${this.esc(e.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
           <button type="button" class="tvig-ico" title="Baixar PDF com o e-mail e as confirmações" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down" style="width:15px;height:15px;"></i></button>
+          ${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo da WeSend com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;color:#1d4ed8;"></i></button>` : ""}
+          ${e.whats && Number(e.whats.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;color:#c2410c;"></i></button>` : ""}
           ${this.souAdmin() ? `<button type="button" class="tvig-ico" title="Excluir este envio (ex.: teste) e a ocorrência automática gravada na ficha do cliente" onclick="CentralEmailApp.excluirEnvio('${this.esc(e.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;color:#b91c1c;"></i></button>` : ""}
         </td>
       </tr>`;
@@ -1739,7 +1763,7 @@ const CentralEmailApp = {
       </div>
       <p class="cem-ac-info">${a.carregando ? "Carregando…" : `${lista.length} de ${total} envio(s) no período.`} Entrega e leitura chegam por e-mail na caixa de envio e dependem do servidor e do leitor do cliente; a abertura vem da imagem de rastreio e não aparece se o cliente bloquear imagens.${a.msg ? ` <strong>${this.esc(a.msg)}</strong>` : ""}</p>
       <div class="cc-scroll cem-ac-scroll"><table class="cc-table cem-tabela cem-tabela-ac">
-        <colgroup><col style="width:104px"><col style="width:19%"><col style="width:64px"><col style="width:13%"><col><col style="width:108px"><col style="width:108px"><col style="width:120px"><col style="width:108px"><col style="width:${this.souAdmin() ? 98 : 70}px"></colgroup>
+        <colgroup><col style="width:104px"><col style="width:19%"><col style="width:64px"><col style="width:13%"><col><col style="width:108px"><col style="width:108px"><col style="width:120px"><col style="width:108px"><col style="width:${(this.souAdmin() ? 98 : 70) + (lista.some((e) => e.wesendEmailId) ? 26 : 0) + (lista.some((e) => e.whats && Number(e.whats.selos) > 0) ? 26 : 0)}px"></colgroup>
         <thead><tr><th>Envio</th><th>Cliente</th><th class="is-center">Título</th><th>Template</th><th>Para</th><th>Situação</th><th>Entrega</th><th title="Confirmada = recibo de leitura do Outlook; Lido = o e-mail foi aberto (imagem de rastreio)">Leitura</th><th>Abertura</th><th class="is-right">Ações</th></tr></thead>
         <tbody>${linhas || `<tr><td colspan="10" style="text-align:center;padding:30px;white-space:normal;">${a.carregando ? "Carregando…" : "Nenhum e-mail encontrado com esses filtros."}</td></tr>`}</tbody>
       </table></div>`;
