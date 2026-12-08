@@ -144,7 +144,7 @@ async function gravarOcorrenciaEnvio(o) {
     customer_id: String(o.customerId),
     date: o.em,
     author: "Central de e-mail (automático)",
-    text: ("E-MAIL AUTOMÁTICO DA RÉGUA \"" + o.templateNome + "\" ENVIADO" + (o.wesend ? " PELA WESEND (COM CARIMBO DO TEMPO)" : "")
+    text: ((o.teste ? "TESTE DA WESEND (NÃO VALE COMO NOTIFICAÇÃO DO CLIENTE): " : "") + "E-MAIL AUTOMÁTICO DA RÉGUA \"" + o.templateNome + "\" ENVIADO" + (o.wesend ? " PELA WESEND (COM CARIMBO DO TEMPO)" : "")
       + " PARA " + o.para + ". ASSUNTO: " + o.assunto
       + (o.nex ? ". NOTIFICAÇÃO EXTRAJUDICIAL (NEX) ANEXADA EM PDF" : "")
       + (o.boleto ? (o.boleto.gerado ? ". BOLETO GERADO PELO INTEGRA" : ". BOLETO VÁLIDO ANEXADO") + " COM VENCIMENTO EM " + dataBr(o.boleto.vencimento)
@@ -209,7 +209,7 @@ async function enviadoAntes(templateId, customerId, titulo, hoje, t) {
     filtros.push(["dia", "gte", limite]);
   }
   const lista = await tabela("central_email_envios").listar({ filtros, limite: unico ? 1 : 200 });
-  const antes = lista.filter((x) => x && x.status === "enviado").sort((a, b) => String(b.dia).localeCompare(String(a.dia)));
+  const antes = lista.filter((x) => x && x.status === "enviado" && !x.teste).sort((a, b) => String(b.dia).localeCompare(String(a.dia)));
   return antes[0] || null;
 }
 
@@ -252,6 +252,7 @@ async function siengeJson(caminho) {
   return JSON.parse(r.buffer.toString("utf8"));
 }
 
+// E-mail sempre lido do cadastro do Sienge na hora do envio (nunca da cópia do banco).
 async function emailDoCliente(customerId) {
   const c = await siengeJson("/customers/" + encodeURIComponent(customerId));
   return String((c && c.email) || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
@@ -375,12 +376,28 @@ async function souAdminDe(req) {
 }
 
 /* ---------- WhatsApp da WeSend ---------- */
+// 08/12/2026: o celular vem do cadastro do Sienge na hora do envio (a cópia do banco podia estar desatualizada).
+// O telefone principal vem primeiro. A cópia do banco é atualizada; só é usada se o Sienge não responder.
 async function celularDoCliente(customerId) {
-  const r = await supabaseAdmin().from("sienge_customers").select("phones").eq("id", String(customerId)).maybeSingle();
-  if (r && r.error) throw new Error("Não consegui ler o telefone do cliente: " + r.error.message);
-  let phones = r && r.data ? r.data.phones : null;
-  if (typeof phones === "string") { try { phones = JSON.parse(phones); } catch (e) { phones = []; } }
-  return wesendWhats.celularDe(phones);
+  let phones = null;
+  try {
+    const c = await siengeJson("/customers/" + encodeURIComponent(customerId));
+    if (c && Array.isArray(c.phones)) {
+      phones = c.phones;
+      try { await supabaseAdmin().from("sienge_customers").update({ phones: c.phones }).eq("id", String(customerId)); } catch (eU) {}
+    }
+  } catch (e) {
+    console.warn("[central-email-enviar] telefone no Sienge " + String((e && e.message) || e).slice(0, 160));
+  }
+  if (!phones) {
+    const r = await supabaseAdmin().from("sienge_customers").select("phones").eq("id", String(customerId)).maybeSingle();
+    if (r && r.error) throw new Error("Não consegui ler o telefone do cliente: " + r.error.message);
+    phones = r && r.data ? r.data.phones : null;
+    if (typeof phones === "string") { try { phones = JSON.parse(phones); } catch (e) { phones = []; } }
+  }
+  const lista = (Array.isArray(phones) ? phones : []).slice()
+    .sort((a, b) => (b && (b.main === true || b.main === "true") ? 1 : 0) - (a && (a.main === true || a.main === "true") ? 1 : 0));
+  return wesendWhats.celularDe(lista);
 }
 
 function telefoneMascarado(t) {
@@ -396,9 +413,9 @@ async function gravarOcorrenciaWhats(o) {
     customer_id: String(o.customerId),
     date: em,
     author: "Central de e-mail (automático)",
-    text: (o.ok
+    text: ((o.teste ? "TESTE DA WESEND (NÃO VALE COMO NOTIFICAÇÃO DO CLIENTE): " : "") + (o.ok
       ? "NOTIFICAÇÃO EXTRAJUDICIAL (NEX) ENVIADA POR WHATSAPP PELA WESEND (COM CARIMBO DO TEMPO) PARA " + telefoneMascarado(o.telefone) + ". TEMPLATE: " + o.template
-      : "WHATSAPP DA NEX NÃO ENVIADO: " + o.motivo).slice(0, 1500),
+      : "WHATSAPP DA NEX NÃO ENVIADO: " + o.motivo)).slice(0, 1500),
     canal: "WhatsApp WeSend (NEX)",
     iniciativa: null,
     reminder: "",
@@ -789,7 +806,7 @@ module.exports = async function handler(req, res) {
           r.whatsErro = whats.erro || "";
           r.whatsTelefone = whats.telefone || "";
           try {
-            await gravarOcorrenciaWhats({ envioId: id, customerId, titulo, ok: whats.status === "enviado", telefone: whats.telefone, template: String(t.wesendWhatsTemplateNome || t.wesendWhatsTemplate || ""), motivo: whats.erro || whats.status });
+            await gravarOcorrenciaWhats({ envioId: id, customerId, titulo, ok: whats.status === "enviado", telefone: whats.telefone, template: String(t.wesendWhatsTemplateNome || t.wesendWhatsTemplate || ""), motivo: whats.erro || whats.status, teste: testePendente });
           } catch (eO) { console.warn("[central-email-enviar] ocorrência whats " + String((eO && eO.message) || eO).slice(0, 160)); }
         }
       } else {
@@ -808,6 +825,7 @@ module.exports = async function handler(req, res) {
       r.envioId = id;
       r.canal = t.wesend ? (mandaEmail ? "wesend" : "wesend-whats") : "outlook";
       r.email = mandaEmail;
+      r.teste = testePendente;
       r.nex = !!nexB64;
       r.para = para.length;
       // O e-mail já saiu: falha ao gravar a ocorrência não muda o status do envio, só fica registrada.
@@ -816,7 +834,7 @@ module.exports = async function handler(req, res) {
       let ocorrencia = "";
       try {
         if (!mandaEmail) throw new Error("Teste só pelo WhatsApp: sem ocorrência de e-mail.");
-        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120), wesend: !!t.wesend, nex: !!nexB64, boleto });
+        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120), wesend: !!t.wesend, nex: !!nexB64, boleto, teste: testePendente });
         ocorrencia = "ok";
       } catch (e) {
         ocorrencia = String((e && e.message) || e).slice(0, 200);
@@ -850,7 +868,7 @@ module.exports = async function handler(req, res) {
         de: de || "padrao", caixa, para: mandaEmail ? para.join(", ") : "WhatsApp " + (whats && whats.telefone ? telefoneMascarado(whats.telefone) : "sem celular"), cc: mandaEmail ? cc.join(", ") : "", extrato: anexos.length > 0,
         assunto, html: html.slice(0, 200000), clienteNome: String(v.nome || "").slice(0, 200), templateNome: String(t.nome || "").slice(0, 200),
         confirmacoesPedidas: !t.wesend, rastreio: !!pixel, retorno, ocorrencia,
-        canal: t.wesend ? (mandaEmail ? "wesend" : "wesend-whats") : "outlook", soWhats: !mandaEmail, nex: !!nexB64 && !suspensao, carta: suspensao, evento: suspensao ? "suspensao" : "", anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
+        canal: t.wesend ? (mandaEmail ? "wesend" : "wesend-whats") : "outlook", soWhats: !mandaEmail, teste: testePendente, nex: !!nexB64 && !suspensao, carta: suspensao, evento: suspensao ? "suspensao" : "", anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
         publico: situacao, frequencia: frequenciaDe(t), forcado, semBatimento: situacao !== "inadimplentes" && semBatimento && !_bat,
         disparadoPor: forcado ? String(req.integraEmail || "").slice(0, 120) : "",
         whats: whats ? Object.assign({}, whats) : null,

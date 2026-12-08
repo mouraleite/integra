@@ -1355,7 +1355,7 @@ const CentralEmailApp = {
   },
 
   // Depois do envio pela WeSend: a NEX entra no histórico do cliente (nex_letters) e na ocorrência travada (canal NEX).
-  async registrarNex(c, nex, envioId) {
+  async registrarNex(c, nex, envioId, teste) {
     if (!nex || !nex.html || typeof window.saveNexHistory !== "function") return;
     const cid = String(c.customerId || "");
     const sid = String(c.saleId || "");
@@ -1371,6 +1371,7 @@ const CentralEmailApp = {
         status: "",
         canal: "E-mail WeSend",
         centralEmailEnvioId: String(envioId || ""),
+        testeWesend: !!teste,
         html: nex.html,
         titulo: sid,
         customerId: cid,
@@ -1652,6 +1653,7 @@ const CentralEmailApp = {
           + (e.wesendEmailId ? " Laudo disponível." : "");
       out += `<span class="cem-chip-wesend${e.wesendErro ? " erro" : ""}" style="display:block;width:max-content;margin:4px auto 0;${e.wesendErro ? "background:#fee2e2;color:#b91c1c;" : ""}" title="${this.esc(dica)}">WeSend · ${selos.length} ${selos.length === 1 ? "selo" : "selos"}</span>`;
     }
+    if (e.teste) out += `<span class="cem-chip-wesend" style="display:block;width:max-content;margin:4px auto 0;background:#fef3c7;color:#92400e;" title="Teste do administrador: não conta como envio ao cliente nem como notificação.">Teste WeSend</span>`;
     if (e.whats && (e.whats.enviadoEm || (e.whats.emitidoEm && e.whats.status === "enviado"))) {
       const n = Number(e.whats.selos) || 0;
       out += `<span class="cem-chip-wesend nex" style="display:block;width:max-content;margin:4px auto 0;" title="NEX também por WhatsApp (WeSend) com carimbo do tempo.">WhatsApp · ${n} ${n === 1 ? "selo" : "selos"}</span>`;
@@ -3890,9 +3892,14 @@ const CentralEmailApp = {
     const mapa = {};
     try {
       const envios = await window.DadosNucleo.tabela("central_email_envios").listar({ filtros: [["dia", "eq", this.hojeIso()]] });
+      const testes = {};
       envios.forEach((v) => {
-        mapa[v.templateId + "|" + v.customerId + "|" + v.titulo] = v;
+        // Teste da WeSend não conta como envio ao cliente: ele continua na fila e recebe a notificação de verdade depois.
+        const k = v.templateId + "|" + v.customerId + "|" + v.titulo;
+        if (v.teste) { (testes[k] = testes[k] || []).push(v); return; }
+        mapa[k] = v;
       });
+      this.state.testesDoDia = testes;
     } catch (e) {
       console.warn("[Central e-mail] envios do dia", e);
     }
@@ -4227,8 +4234,11 @@ const CentralEmailApp = {
         regua: regua.trim()
       });
     let canais = null;
+    // Já houve teste só pelo WhatsApp hoje para este cliente: o próximo teste libera só o e-mail.
+    const testesCli = soCliente && pares.length ? ((this.state.testesDoDia || {})[t.id + "|" + String(pares[0][1].customerId) + "|" + String(pares[0][1].saleId)] || []) : [];
+    const whatsJaFoi = testesCli.some((v) => v && v.whats && v.whats.status === "enviado");
     if (comCanais) {
-      canais = await this.confirmarCanais(pergunta);
+      canais = await this.confirmarCanais(pergunta, { whatsJaFoi });
       if (!canais) return;
     } else {
       const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
@@ -4261,7 +4271,7 @@ const CentralEmailApp = {
           }
           for (const r of (body && body.resultados) || []) {
             const n = r.status === "enviado" && r.nex ? nexDe[r.templateId + "|" + r.customerId + "|" + r.titulo] : null;
-            if (n) await this.registrarNex(n.c, n.nex, r.envioId);
+            if (n) await this.registrarNex(n.c, n.nex, r.envioId, !!r.teste);
             if (r.whats) whatsRes.push(r);
             if (r.status === "enviado") cont.enviado++;
             else if (r.status === "ja-enviado" || r.status === "enviado-antes") cont.ja++;
@@ -4307,21 +4317,24 @@ const CentralEmailApp = {
 
   /** Confirmação do teste de um cliente com os canais da WeSend: e-mail e WhatsApp ligados, cada um pode ser desligado.
       Devolve { email, whats } ou null (cancelou). */
-  confirmarCanais(pergunta) {
+  confirmarCanais(pergunta, o) {
+    o = o || {};
     return new Promise((resolve) => {
       const velho = document.getElementById("cem-canais");
       if (velho) velho.remove();
       const el = document.createElement("div");
       el.id = "cem-canais";
       el.style.cssText = "position:fixed;inset:0;z-index:2147483001;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
-      const chave = (id, rot, sub) => `<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #cfe3d8;border-radius:8px;margin-top:8px;cursor:pointer;">`
-        + `<input type="checkbox" id="${id}" checked style="width:18px;height:18px;accent-color:#105436;">`
+      const chave = (id, rot, sub, trava) => `<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #cfe3d8;border-radius:8px;margin-top:8px;cursor:${trava ? "not-allowed;opacity:.6" : "pointer"};">`
+        + `<input type="checkbox" id="${id}" ${trava ? "disabled" : "checked"} style="width:18px;height:18px;accent-color:#105436;">`
         + `<span><b style="color:#105436;">${rot}</b><br><small style="color:#64748b;">${sub}</small></span></label>`;
       el.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:480px;box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:22px 22px 18px;">
           <div style="font-size:0.95rem;font-weight:800;color:#105436;margin-bottom:10px;">Moura Leite Loteamentos</div>
           <div style="font-size:0.92rem;color:#1e293b;line-height:1.45;white-space:pre-line;">${this.esc(pergunta)}</div>
           ${chave("cem-canal-email", "E-mail WeSend", "No e-mail do cliente, com carimbo do tempo")}
-          ${chave("cem-canal-whats", "WhatsApp WeSend", "No celular do cliente, com a NEX anexa")}
+          ${o.whatsJaFoi
+            ? chave("cem-canal-whats", "WhatsApp WeSend", "Já enviado no teste de hoje: este teste sai só pelo e-mail", true)
+            : chave("cem-canal-whats", "WhatsApp WeSend", "No celular do cliente, com a NEX anexa")}
           <div id="cem-canais-aviso" style="color:#b91c1c;font-size:0.85rem;margin-top:8px;min-height:1em;"></div>
           <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
             <button type="button" class="btn btn-cancel" id="cem-canais-cancel" style="padding:8px 16px;border-radius:8px;">Cancelar</button>

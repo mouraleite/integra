@@ -40014,6 +40014,9 @@ window.nexLostValidityByPayment = function(item) {
 };
 
 window.nexIsLegallyValid = function(item) {
+  if (item && item.testeWesend) {
+    return { ok: false, teste: true, reason: "Teste da WeSend: não vale como notificação do cliente." };
+  }
   const lost = window.nexLostValidityByPayment(item);
   if (lost.lost) {
     return { ok: false, lostByPayment: true, reason: "Cliente pagou parcela depois do envio da NEX (" + window.nexFmtBr(lost.pay) + "). Carta sem validade jurídica." };
@@ -41487,7 +41490,8 @@ window.nexCollectAll = function() {
   const items = [];
   Object.keys(bag).forEach(k => {
     (Array.isArray(bag[k]) ? bag[k] : []).forEach(it => {
-      if (!it) return;
+      // Teste da WeSend: fica no histórico do cliente, mas não entra no follow up nem nas rotinas da NEX.
+      if (!it || it.testeWesend) return;
       const parts = String(k).split("_");
       const copy = Object.assign({}, it);
       if (copy.html) delete copy.html;
@@ -41631,7 +41635,7 @@ window._nexWesendRodando = window._nexWesendRodando || {};
 window.nexSincronizarWesend = async function(lista) {
   // Pendente: laudo ainda não está no Sienge, ou ainda falta decidir os Anexos Jurídico (30 dias com validade)
   // ou a anotação de pagamento posterior.
-  const pend = (lista || []).filter(it => window.nexEhWesend(it) && !window._nexWesendRodando[it.id]
+  const pend = (lista || []).filter(it => window.nexEhWesend(it) && !it.testeWesend && !window._nexWesendRodando[it.id]
     && (!(it.arDigital && it.arDigital.siengeSent) || (!it.laudoJuridico && !it.semValidadePagamento)));
   let mudou = false;
   for (const it0 of pend) {
