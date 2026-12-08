@@ -1113,6 +1113,9 @@
                 <li data-tab="remessa-avulsa" data-module="sub_fin_cr_remessa_avulsa_acessar">
                   <a onclick="switchTab('remessa-avulsa', 'Remessa avulsa')">Remessa avulsa</a>
                 </li>
+                <li data-tab="honorarios-externos" data-module="sub_fin_cr_honorarios_externos_acessar">
+                  <a onclick="switchTab('honorarios-externos', 'Honorários externos')">Honorários externos</a>
+                </li>
                 <li data-tab="scod" data-module="sub_fin_cr_scod_acessar">
                   <a onclick="switchTab('scod', 'Scod')">Scod</a>
                 </li>
@@ -1538,7 +1541,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2383 &nbsp;&middot;&nbsp; 08/12/2026
+            v1.0.2386 &nbsp;&middot;&nbsp; 08/12/2026
           </span>
         </div>
       </div>
@@ -3655,6 +3658,9 @@ Promitente comprador(a)</textarea>
       <section id="tab-remessa-avulsa" class="tab-pane" style="display: none;">
         <div id="remessa-avulsa-root"></div>
       </section>
+      <section id="tab-honorarios-externos" class="tab-pane" style="display: none;">
+        <div id="honorarios-externos-root"></div>
+      </section>
 
       <!-- TAB: POSIÇÃO DE ESTOQUE COMERCIAL -->
       <section id="tab-estoque-comercial" class="tab-pane" style="display: none;">
@@ -5702,7 +5708,6 @@ Promitente comprador(a)</textarea>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Pago mais de<input data-mod="diluir.pctPagoMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">PMP até<input data-mod="diluir.pmpMax" class="form-control mod-regra-input" type="number" min="0" step="1" style="margin-top: 4px; width: 110px;"> dias</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada mínima<input data-mod="diluir.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada máxima<input data-mod="diluir.sinalMax" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
                     </div>
                   </div>
                 </div>
@@ -5717,7 +5722,6 @@ Promitente comprador(a)</textarea>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Pago mais de<input data-mod="deslocar.pctPagoMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Acordos no máximo<input data-mod="deslocar.maxAcordos" class="form-control mod-regra-input" type="number" min="0" step="1" style="margin-top: 4px; width: 110px;"></label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada mínima<input data-mod="deslocar.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada máxima<input data-mod="deslocar.sinalMax" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Parcela até<input data-mod="deslocar.tetoParcelaPct" class="form-control mod-regra-input" type="number" min="1" step="1" style="margin-top: 4px; width: 110px;"> % da atual</label>
                     </div>
                   </div>
@@ -9131,7 +9135,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2383"></script>
+  <script defer src="js/nucleo/data.js?v=2386"></script>
   <script defer src="js/nucleo/sienge-api.js?v=e43c0283e9"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=31f652f736"></script>
@@ -9140,7 +9144,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=7fbe44efe8"></script>
+  <script defer src="js/nucleo/app.js?v=6f0ae4ce9c"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=e3d7463a0c"></script>
@@ -9164,7 +9168,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=3f6d4ddbf5"></script>
     <script defer src="js/financeiro/boleto-check.js?v=ceef50791e"></script>
     <script defer src="js/financeiro/nota-fiscal-check.js?v=2795e63f89"></script>
-    <script defer src="js/financeiro/gerar-pagamento.js?v=39e0910d4f"></script>
+    <script defer src="js/financeiro/gerar-pagamento.js?v=5537cfcda6"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=e8df82ad70"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=848343c54a"></script>
@@ -9185,7 +9189,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=a8570624be"></script>
   <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
-  <script defer src="js/nucleo/config-users.js?v=7e7fe7cb70"></script>
+  <script defer src="js/nucleo/config-users.js?v=b687722270"></script>
   <script defer src="js/nucleo/suporte.js?v=178d4a2f3c"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=5f9fbeffff"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=4f7efa8871"></script>
@@ -9194,7 +9198,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=bf0456ce6c"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2383"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2386"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=74a083ff85"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
   <script defer src="js/cobranca/doc-assinatura.js?v=335d81792c"></script>
@@ -9202,7 +9206,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=64beaffc53"></script>
   <script defer src="js/cobranca/lembretes-relatorios.js?v=dac757a0a1"></script>
-  <script defer src="js/cobranca/compromissario.js?v=062114a057"></script>
+  <script defer src="js/cobranca/compromissario.js?v=2b0591502b"></script>
   <script defer src="js/comercial/comercial.js?v=1a81377524"></script>
   <script defer src="js/comercial/comercial-abas.js?v=a5721177e1"></script>
   <script defer src="js/comercial/comercial-perfil.js?v=5930de258e"></script>
@@ -9213,6 +9217,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/comercial/controle-comissao.js?v=1a559ba01b"></script>
   <script defer src="js/comercial/recebimentos-webro.js?v=accbf6ba70"></script>
   <script defer src="js/financeiro/remessa-avulsa.js?v=ee6d30518b"></script>
+  <script defer src="js/financeiro/honorarios-externos.js?v=918d50fb27"></script>
   <script defer src="js/cobranca/scod.js?v=5553e996b1"></script>
   <script defer src="js/comercial/inscricao-unidades.js?v=b5ce87e449"></script>
   <script defer src="js/cobranca/importar-acionamentos.js?v=44382f1307"></script>
@@ -9234,8 +9239,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-aportes.js?v=ba792d4803"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-slides.js?v=7d6dccf9d1"></script>
   <script defer src="js/financeiro/caixa-diario.js?v=a4c38bdc8a"></script>
-  <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=9c2cceb376"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/financeiro/resultado-caixa.js?v=ff687fda10"></script>
+  <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=20d20b5fdc"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/financeiro/resultado-caixa.js?v=d864bd4dc5"></script>
   <script defer src="js/cobranca/relatorio-honorarios.js?v=742dd60252"></script>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
   <script defer src="js/financeiro/parametrizacao-parceiro.js?v=0f4578daab"></script>
@@ -9267,7 +9272,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/fiscal/fiscal-rastrear-pedido.js?v=faee274af1"></script>
   <script defer src="js/nucleo/indexadores.js?v=c875968a7a"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=8983d0de9a"></script>
-  <script defer src="js/cobranca/financiamento.js?v=df469e742b"></script>
+  <script defer src="js/cobranca/financiamento.js?v=8cb62d77f6"></script>
   <script defer src="js/cobranca/financiamento-docs.js?v=dc17edac52"></script>
   <script defer src="js/cobranca/financiamento-bancos.js?v=7a38e68cf4"></script>
   <script src="js/cobranca/repactuacoes.js?v=e5e3956b42"></script>

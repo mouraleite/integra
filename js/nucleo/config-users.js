@@ -457,6 +457,7 @@ const ConfigUsersApp = {
             { id: "followup_cobranca", label: "Follow-up Cobrança", permBase: "sub_fin_cr_followup_cobranca" },
             { id: "recebimentos_webro", label: "Recebimentos Webro" },
             { id: "remessa_avulsa", label: "Remessa avulsa", permBase: "sub_fin_cr_remessa_avulsa" },
+            { id: "honorarios_externos", label: "Honorários externos", permBase: "sub_fin_cr_honorarios_externos" },
             { id: "scod", label: "Scod" },
             { id: "relatorios", label: "Relatórios" },
             { id: "configuracoes", label: "Configurações" }
