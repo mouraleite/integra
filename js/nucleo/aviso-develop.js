@@ -739,10 +739,15 @@
   // Resumo em linguagem simples + detalhes técnicos recolhidos.
   // 08/12/2026: assunto da alteração = o caminho da linha "Onde fica" (até dois níveis do menu, ex. "Órion › Book de resultados").
   function assuntoDe(c) {
-    const { topicos } = topicosDe(c && c.corpo);
-    let t = String(topicos.onde || "").split(/\s+e\s+|;|\(|\.(\s|$)/)[0] || "";
+    let onde = "";
+    String((c && c.corpo) || "").split("\n").some((l) => { const m = /^[\s\-•*]*onde( fica)?\s*:\s*(.+)$/i.exec(l); if (m) onde = m[2]; return !!m; });
+    let t = String(onde || "").split(/\s+e\s+|;|\(|\.(\s|$)/)[0] || "";
     const partes = t.split(/\s*[›>]\s*/).map((x) => x.split(",")[0].trim()).filter(Boolean);
-    if (!partes.length) return "Outros assuntos";
+    if (!partes.length) {
+      // Sem "Onde fica": o começo do título antes dos dois pontos ("Book de resultados: …" → "Book de resultados").
+      const m = /^([^:]{3,60}):\s/.exec(frase((c && c.titulo) || ""));
+      return m ? m[1].trim() : "Outros assuntos";
+    }
     return partes.slice(0, 2).join(" › ");
   }
   // Alteração de manutenção (trazer a produção, corrigir conflito, só versão): não muda nada para quem usa.
