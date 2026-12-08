@@ -13822,3 +13822,5 @@ div.cem-previa { white-space: normal; }
 .bk-sub td { font-size: .78rem; color: #475569; }
 .bk-var { background: #f8fafc; }
 .bk-2col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.bk-txt { display: flex; flex-direction: column; gap: 4px; font-size: .78rem; font-weight: 700; color: #475569; margin: 8px 0; }
+.bk-txt textarea { width: 100%; box-sizing: border-box; }

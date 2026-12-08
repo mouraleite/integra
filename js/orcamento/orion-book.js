@@ -259,6 +259,7 @@
         if (this.aba === 'painel' || this.aba === 'cont') await this.garantirContabil();
         if (this.aba === 'caixa') await this.garantirCaixa();
         if (this.aba === 'anexos') { await this.garantirInad(); if (this.garantirPipeline) await this.garantirPipeline(); }
+        if (this.aba === 'fech') await this.garantirFotos();
         // resolve as promessas do contábil para leitura síncrona na tela
         const res = {};
         await Promise.all(Object.entries(this.cont).map(([ch, p]) => p.then((v) => { res[ch] = v; }, () => {})));
@@ -289,13 +290,14 @@
       const ns = { mes: MES.map((m, i) => [i + 1, m]), tri: [[1, '1º trimestre'], [2, '2º trimestre'], [3, '3º trimestre'], [4, '4º trimestre']], sem: [[1, '1º semestre'], [2, '2º semestre']], ano: [[1, 'Ano inteiro']] }[this.tipo];
       const cols = this.colunas(), P = cols[0];
       const aberto = P.fim >= hojeK(), contPode = idx(P.fim) > idx(hojeK()) - 2;
-      const abas = [['painel', 'Painel de indicadores'], ['oper', '01 Dados operacionais'], ['caixa', '02 Resultado caixa'], ['cont', '03 Resultado contábil'], ['anexos', '04 Anexos']];
+      const abas = [['painel', 'Painel de indicadores'], ['oper', '01 Dados operacionais'], ['caixa', '02 Resultado caixa'], ['cont', '03 Resultado contábil'], ['anexos', '04 Anexos'], ['fech', 'Fechamento e o que mudou']];
       let corpo = '';
       if (this.erro) corpo = `<div class="mf-card mf-erro">${this.esc(this.erro)}</div>`;
       else if (this.aba === 'oper') corpo = this.htmlOper(cols);
       else if (this.aba === 'cont') corpo = this.htmlCont(cols, contPode);
       else if (this.aba === 'caixa') corpo = this.htmlCaixa(cols);
       else if (this.aba === 'anexos') corpo = this.htmlAnexos(cols);
+      else if (this.aba === 'fech') corpo = this.htmlFech(cols);
       else corpo = this.htmlPainel(cols, contPode);
       el.innerHTML = `<div class="mf">
         <div class="mf-head"><div><h2>Book de resultados</h2><p>Livro gerencial para os sócios: dados operacionais, caixa e contábil, por mês, trimestre, semestre ou ano. Os números vêm das telas de origem do Integra, com as mesmas regras; nada é recalculado aqui.</p></div></div>
@@ -437,9 +439,11 @@
       if (!linhas.length) return '';
       const mesK = (n) => (n >= 1 && n <= 12 ? k2(ano, n) : '');
       const rot = (k) => (k ? MES[Number(k.slice(5, 7)) - 1] + '/' + k.slice(2, 4) : '—');
+      this._crono = [];
       const rows = linhas.sort((a, b) => a.o.ini - b.o.ini).map(({ cc, o, R, F }) => {
         const V = (this._viabLanc || {})[cc];
         const orcK = mesK(o.ini), novo = R.ini || (F ? mesK(F.ini) : '') || (V ? V.k : ''), fonte = R.ini ? 'real' : F ? 'forecast' : V ? 'viabilidade' : '';
+        this._crono.push({ cc, nome: o.nome, orc: orcK, novo, fonte });
         const d = novo ? idx(novo) - idx(orcK) : null;
         const sit = !novo ? '<span class="mf-neg">sem data</span>' : d > 0 ? `<span class="mf-neg">adiado ${d} ${d === 1 ? 'mês' : 'meses'}</span>` : d < 0 ? `<span class="bk-pos">antecipado ${-d} ${d === -1 ? 'mês' : 'meses'}</span>` : '<span class="bk-pos">no prazo</span>';
         return `<tr><td class="l">${this.esc(cc)} ${this.esc(o.nome)}</td><td>${rot(orcK)}</td><td>${rot(novo)}${fonte ? ` <small>(${fonte})</small>` : ''}</td><td>${sit}</td><td>${this.fi(o.u)}</td><td>${this.fi(R.ate)}</td></tr>`;
@@ -633,6 +637,103 @@
         <p>Posição no fim de cada mês, pela foto diária da Cobrança (a última do mês). As fotos começam em ${primeira ? String(primeira).slice(8, 10) + '/' + String(primeira).slice(5, 7) + '/' + String(primeira).slice(0, 4) : '—'}; meses anteriores aparecem sem foto. Jurídico = títulos em subjudice no Sienge.</p>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Mês</th><th>Vencido total</th><th>Parcelas</th><th>Clientes</th><th>Até 90 dias</th><th>Acima de 90 dias</th><th>Jurídico (valor)</th><th>Jurídico (títulos)</th></tr></thead><tbody>${linhas}</tbody></table></div>
         ${this.fonte('Cobrança › fotos da inadimplência (tabela inadimplencia_snapshots), 100% de cada empresa.', '', '')}</div>${porProd}${tem.length ? '' : ''}${this.htmlPipeline ? this.htmlPipeline(cols) : ''}`;
+    },
+    /* ---------- fechamento do book (foto) e "o que mudou desde o último book" ---------- */
+    chaveFoto(t, ano, n) { return t + '-' + ano + '-' + (t === 'ano' ? 1 : n); },
+    async garantirFotos() {
+      const B = window.OrionBanco;
+      if (this.fotos || !B || !B.db) return;
+      const out = {};
+      try { const snap = await B.getDocs(B.collection(B.db, 'book_resultados')); snap.forEach((d) => { out[d.id] = d.data(); }); } catch (e) { this.fotosErro = e.message || String(e); }
+      this.fotos = out;
+    },
+    /** Números que o book fechado guarda (e que o "o que mudou" compara). Só o que o Book já calculou na tela. */
+    metricas(cols) {
+      const P = cols[0], Y = cols.find((c) => c.id === 'ytd') || P, m = {};
+      const put = (k, v, rot, fmt) => { if (v != null && Number.isFinite(v)) m[k] = { v, rot, fmt }; };
+      if (this.com) {
+        const o = this.opDe(P.meses), y = this.opDe(Y.meses);
+        put('vb_p', o.vb, 'Vendas brutas no período (un.)', 'i'); put('vl_p', o.vb - o.d, 'Vendas líquidas no período (un.)', 'i');
+        put('vb_y', y.vb, 'Vendas brutas no acumulado (un.)', 'i'); put('d_y', y.d, 'Distratos no acumulado (un.)', 'i');
+        put('vgv_y', y.vgvB, 'VGV vendido no acumulado (R$ mi)', 'mi'); put('vgvml_y', y.mlB - y.mlD, 'VGV líquido da Moura Leite no acumulado (R$ mi)', 'mi');
+        put('tk_y', y.vb ? y.vgvB / y.vb : null, 'Ticket médio no acumulado (R$ mil)', 'mil'); put('ret_y', y.dRec - y.dDev, 'Saldo retido dos distratos no acumulado (R$ mil)', 'mil');
+      }
+      const O = this.orc && this.orc[this.ano];
+      if (O && O.lo.length) { const pl = this.planDe(O.lo, Y.meses); put('vb_orc_y', pl.vb, 'Vendas brutas orçadas no acumulado (un.)', 'i'); }
+      const dp = this._res && this.pega('1', P, true), dy = this._res && this.pega('1', Y, true), bp = this._res && this.pega('1', P, false);
+      if (dp) { put('rl_p', dp.dre.liquida, 'Receita líquida no período (R$ mil)', 'mil'); put('ll_p', dp.dre.liquido, 'Lucro líquido no período (R$ mil)', 'mil'); put('ebitda_p', dp.dre.ebitda, 'EBITDA no período (R$ mil)', 'mil'); }
+      if (dy) { put('rl_y', dy.dre.liquida, 'Receita líquida no acumulado (R$ mil)', 'mil'); put('ll_y', dy.dre.liquido, 'Lucro líquido no acumulado (R$ mil)', 'mil'); }
+      if (bp) { put('caixa_bp', bp.bp.caixa, 'Caixa no balanço (fim do período, R$ mil)', 'mil'); put('pl_bp', bp.bp.pl, 'Patrimônio líquido (fim do período, R$ mil)', 'mil'); }
+      const X = (this.cx || {})[P.fim];
+      if (X && !X.erro) { put('ent_y', X.ent.totalA.real, 'Entradas no acumulado (R$ mi)', 'mi6'); put('sai_y', X.sai.totalA.real, 'Saídas no acumulado (R$ mi)', 'mi6'); if (X.M) put('saldo_ano', X.M.fim[X.M.fim.length - 1], 'Saldo de caixa no fim do ano, real + forecast (R$ mi)', 'mi6'); }
+      const f = this.inad ? this.fotoDoMes(P.fim) : null;
+      if (f) { const a = this.agingDe(f); put('inad', Number(f.total_value), 'Inadimplência no fim do período (R$ mil)', 'mil'); put('inad90', a.acima90, 'Inadimplência acima de 90 dias (R$ mil)', 'mil'); put('jur', Number(f.subjudice_value), 'Cobrança jurídica (R$ mil)', 'mil'); }
+      if (this.pipe && !this.pipe.erro) { const L = this.pipe.linhas.filter((l) => !/^(em andamento|lançamento|lancamento|encerrado)$/i.test(l.status) && l.etapa !== 'Descartada'); put('pipe_n', L.length, 'Terrenos no pipeline', 'i'); put('pipe_vgvml', L.reduce((t, l) => t + (l.ml != null ? (l.vgv || 0) * l.ml : 0), 0), 'VGV da Moura Leite no pipeline (R$ mi)', 'mi'); }
+      return m;
+    },
+    fmtM(x) { if (!x) return '—'; return x.fmt === 'i' ? this.fi(x.v) : x.fmt === 'mil' ? this.fmil(x.v) : x.fmt === 'mi6' ? (x.v / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : this.fmi(x.v); },
+    async fecharBook() {
+      const B = window.OrionBanco, cols = this.colunas(), P = cols[0], ch = this.chaveFoto(this.tipo, this.ano, this.n);
+      if (!B || !B.db) return;
+      if (!window.confirm('Fechar o book de ' + P.rot + '? Os números de agora ficam guardados como foto (dá para fechar de novo depois; as fotos anteriores continuam guardadas).')) return;
+      this.lendo = 'Juntando os números de todas as abas para a foto…'; this.pintar();
+      try {
+        await this.garantirComercial(); await this.garantirOrcado(); await this.garantirContabil(); await this.garantirCaixa(); await this.garantirInad(); await this.garantirPipeline();
+        const res = {}; await Promise.all(Object.entries(this.cont).map(([k, p]) => p.then((v) => { res[k] = v; }, () => {}))); this._res = res;
+        this.htmlOper(cols); // monta o cronograma
+        const foto = { em: new Date().toISOString(), por: window.OrionStore ? window.OrionStore.usuario() : '', periodo: P.rot, tipo: this.tipo, ano: this.ano, n: this.n, fim: P.fim,
+          metricas: this.metricas(cols), cronograma: this._crono || [], textos: Object.assign({}, this.textos || {}), visuais: Object.assign({}, this.visuaisEscolhidos || {}) };
+        const sd = await B.getDoc(B.doc(B.db, 'book_resultados', ch));
+        const atual = sd && sd.exists() ? sd.data() : { chave: ch, fotos: [] };
+        atual.fotos = (atual.fotos || []).concat([foto]);
+        atual.rascunho = Object.assign({}, this.textos || {});
+        await B.setDoc(B.doc(B.db, 'book_resultados', ch), atual);
+        this.fotos = Object.assign({}, this.fotos || {}, { [ch]: atual });
+        this.msgFech = 'Book de ' + P.rot + ' fechado em ' + new Date().toLocaleString('pt-BR') + '.';
+      } catch (e) { this.msgFech = 'Não foi possível fechar o book: ' + (e.message || e); }
+      this.lendo = ''; this.render();
+    },
+    setTexto(campo, v) { this.textos = Object.assign({}, this.textos || {}, { [campo]: String(v || '').slice(0, 4000) }); },
+    async gravarRascunho() {
+      const B = window.OrionBanco, ch = this.chaveFoto(this.tipo, this.ano, this.n);
+      try { const sd = await B.getDoc(B.doc(B.db, 'book_resultados', ch)); const atual = sd && sd.exists() ? sd.data() : { chave: ch, fotos: [] }; atual.rascunho = Object.assign({}, this.textos || {}); await B.setDoc(B.doc(B.db, 'book_resultados', ch), atual); this.fotos = Object.assign({}, this.fotos || {}, { [ch]: atual }); this.msgFech = 'Textos guardados.'; }
+      catch (e) { this.msgFech = 'Não foi possível guardar os textos: ' + (e.message || e); }
+      this.render();
+    },
+    /** O último book fechado antes deste período (mesma visão), ou a última foto deste mesmo período. */
+    anterior(ch) {
+      const todas = [];
+      Object.entries(this.fotos || {}).forEach(([k, d]) => (d.fotos || []).forEach((f) => todas.push(Object.assign({ chave: k }, f))));
+      const mesmo = todas.filter((f) => f.tipo === this.tipo);
+      const P = this.colunas()[0];
+      const antes = mesmo.filter((f) => f.fim < P.fim).sort((a, b) => String(a.fim + a.em).localeCompare(String(b.fim + b.em)));
+      const daqui = mesmo.filter((f) => f.chave === ch).sort((a, b) => String(a.em).localeCompare(String(b.em)));
+      return { antes: antes[antes.length - 1] || null, daqui: daqui[daqui.length - 1] || null };
+    },
+    htmlFech(cols) {
+      if (!this.fotos) return this.precisa('os books fechados');
+      const P = cols[0], ch = this.chaveFoto(this.tipo, this.ano, this.n), doc = this.fotos[ch] || {};
+      if (!this._textosDe || this._textosDe !== ch) { this.textos = Object.assign({}, doc.rascunho || {}); this._textosDe = ch; }
+      const T = this.textos || {}, ant = this.anterior(ch);
+      const agora = this.metricas(cols);
+      const comp = (base, titulo) => {
+        if (!base) return '';
+        const ks = Object.keys(Object.assign({}, base.metricas || {}, agora));
+        const rows = ks.map((k) => { const a = (base.metricas || {})[k], b = agora[k], x = a || b; const d = a && b ? b.v - a.v : null; return `<tr><td class="l">${this.esc(x.rot)}</td><td>${this.fmtM(a)}</td><td>${this.fmtM(b)}</td><td class="${d == null ? '' : d < 0 ? 'mf-neg' : 'bk-pos'}">${d == null ? '—' : this.fmtM({ v: d, fmt: x.fmt })}</td></tr>`; }).join('');
+        const cron = (() => { const A = {}; (base.cronograma || []).forEach((c) => { A[c.cc] = c; }); return (this._crono || []).filter((c) => A[c.cc] && A[c.cc].novo !== c.novo).map((c) => `<li>${this.esc(c.nome)}: ${this.esc(A[c.cc].novo || '—')} → ${this.esc(c.novo || '—')}</li>`).join(''); })();
+        return `<div class="mf-card"><h3>${titulo}</h3><p>Foto de ${this.esc(base.periodo)} fechada em ${new Date(base.em).toLocaleString('pt-BR')}${base.por ? ' por ' + this.esc(base.por) : ''}, comparada com os números de agora de ${this.esc(P.rot)} (abra as abas do Book para carregar tudo; o que não foi carregado aparece "—").</p>
+          <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Indicador</th><th>No book fechado</th><th>Agora</th><th>Diferença</th></tr></thead><tbody>${rows}</tbody></table></div>
+          ${cron ? `<h4 class="bk-sec">Lançamentos que mudaram de data</h4><ul>${cron}</ul>` : ''}</div>`;
+      };
+      const lista = (doc.fotos || []).slice().reverse().map((f) => `<li>${new Date(f.em).toLocaleString('pt-BR')} · ${this.esc(f.por || '')}</li>`).join('');
+      return `<div class="mf-card"><h3>Fechar o book de ${this.esc(P.rot)}</h3>
+        <p>Ao fechar, os números de todas as abas, as datas do cronograma e os textos abaixo ficam guardados como foto. Os números de depois podem mudar (distrato lançado com atraso, ajuste da contabilidade); a foto mostra o book como foi apresentado. Dá para fechar de novo: as fotos anteriores continuam guardadas.</p>
+        <label class="bk-txt">Leitura do período<textarea class="avsol-texto" rows="4" oninput="OrionBookApp.setTexto('leitura', this.value)">${this.esc(T.leitura || '')}</textarea></label>
+        <label class="bk-txt">Considerações para a diretoria<textarea class="avsol-texto" rows="4" oninput="OrionBookApp.setTexto('consideracoes', this.value)">${this.esc(T.consideracoes || '')}</textarea></label>
+        <div class="mf-barra"><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.gravarRascunho()">Guardar os textos</button><button type="button" class="btn btn-primary" style="height:40px" onclick="OrionBookApp.fecharBook()">Fechar o book de ${this.esc(P.rot)}</button><span>${this.esc(this.msgFech || '')}</span></div>
+        ${lista ? `<h4 class="bk-sec">Fotos deste período</h4><ul>${lista}</ul>` : '<p class="bk-fonte">Este período ainda não foi fechado.</p>'}</div>
+        ${comp(ant.antes, 'O que mudou desde o último book (' + (ant.antes ? this.esc(ant.antes.periodo) : '') + ')')}
+        ${ant.daqui ? comp(ant.daqui, 'O que mudou desde a foto deste mesmo período') : ''}`;
     },
     htmlPainel(cols, contPode) {
       const P = cols[0], PY = cols.find((c) => c.id === 'py');
