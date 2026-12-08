@@ -218,7 +218,9 @@
         const conf = await this.conferir(buf);
         const B = window.OrionBanco, id = 'm' + Date.now(), arqId = 'a' + Date.now();
         let bin = ''; const u8 = new Uint8Array(buf); for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
-        await B.setDoc(B.doc(B.db, 'book_modelos_arquivos', arqId), { nome: f.name, tamanho: u8.length, b64: btoa(bin), em: new Date().toISOString() });
+        const b64 = btoa(bin), TAM = 500000, partes = Math.ceil(b64.length / TAM);
+        for (let p = 1; p < partes; p++) await B.setDoc(B.doc(B.db, 'book_modelos_arquivos', arqId + '_' + p), { b64: b64.slice(p * TAM, (p + 1) * TAM) });
+        await B.setDoc(B.doc(B.db, 'book_modelos_arquivos', arqId), { nome: f.name, tamanho: u8.length, partes, b64: b64.slice(0, TAM), em: new Date().toISOString() });
         const quem = window.OrionStore.usuario();
         const novo = { id, nome, publico, arquivoId: arqId, arquivoNome: f.name, slides: this.lerSlides(slidesTxt, conf.slides), status: 'pendente', criadoPor: quem, criadoEm: new Date().toISOString(), conferencia: conf, presets: [] };
         await this.garantirModelos();
@@ -253,7 +255,9 @@
     async arquivoDe(m) {
       const B = window.OrionBanco, sd = await B.getDoc(B.doc(B.db, 'book_modelos_arquivos', m.arquivoId));
       if (!sd || !sd.exists()) throw new Error('O arquivo do modelo não foi encontrado.');
-      const bin = atob(sd.data().b64 || ''), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const d0 = sd.data(); let b64 = d0.b64 || '';
+      for (let p = 1; p < (Number(d0.partes) || 1); p++) { const sp = await B.getDoc(B.doc(B.db, 'book_modelos_arquivos', m.arquivoId + '_' + p)); if (!sp || !sp.exists()) throw new Error('Falta uma parte do arquivo do modelo.'); b64 += sp.data().b64 || ''; }
+      const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       return u8.buffer;
     },
     baixar(blob, nome) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); },
