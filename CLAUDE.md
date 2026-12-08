@@ -89,11 +89,24 @@ Arquivos: `js/orcamento/orion-book.js` (abas e cálculos), `orion-book-modelos.j
 - Resultado por empreendimento: entradas só para os produtos que o Resultado de caixa separa.
 - Prévia do Conselho ainda não conferida na tela.
 
-## Combinado para depois da fase 2: apresentação "Cenários de lançamento 2028–2035"
+## Apresentação "Cenários de lançamento 2028–2035" (feito em 08/12/2026)
 
-O gerente montou uma apresentação ligada à Modelagem Financeira (arquivo do Marcelo, não vai para o repositório). Plano aprovado em linhas gerais:
-1. **Guardar cenários com nome** na Modelagem › Cenários (Atual 0+12, Cenário 1 sem Zarif, Cenário 2 datas da diretoria, Cenário 3 menor exposição), com quem gravou e quando; depois, opcional, "sugerir datas" pela regra do Cenário 3 (nada antecipado, nada em dez/jan/fev, até 1 lançamento por mês, ao menos 2 por ano).
-2. Contas novas: VPL do fluxo de caixa livre da Moura Leite a uma taxa cadastrada (a apresentação usa 15% a.a.) e captação máxima com juros (capta o que falta quando o caixa fica negativo).
-3. Preparar o PowerPoint dele com marcadores e ligar como segundo tipo de apresentação na mesma tela (prévia, PDF, aprovação).
-- **Esperando o Marcelo**: taxa de captação e como os juros foram calculados; confirmar VPL a 15% a.a.; escolher o "lucro líquido 2028–2035" (só vendas novas ou DRE do 0+12 ajustada pela diferença das vendas novas).
-- Avisar que os números do Integra não batem com a v2 dele (ex.: menor caixa Atual −60,8 mi na v2; Integra hoje −36,4 mi em jan/31) por causa da correção da carteira dos centros de custo de parceiros.
+- **Modelagem › Cenários de lançamento** (`js/orcamento/orion-modelagem-cenarios-salvos.js`):
+  - cenários gravados com nome em `orion_config/modelagem_cenarios`, por código do vínculo, com quem gravou e quando; arquivar não apaga;
+  - fixos: Atual (0+12) e Cenário 1 – sem Zarif;
+  - gravado: **Cenário 3 – menor exposição**, pelo "Sugerir datas" (só adia; nada em dez/jan/fev; até 1 lançamento por mês; ano com 2 ou mais não fica com menos de 2). O botão adia, um a um, o lançamento que mais melhora o menor caixa da Moura Leite. Leva cerca de 10 s.
+  - comparativo só da Moura Leite, **até dez/2035**: sem o Zarif, o caixa cai depois de 2035 (−172 mi em 2055).
+- **Book › Modelos de apresentação**:
+  - tipo de modelo "cenarios" (`js/orcamento/orion-book-cenarios.js`), com até 4 posições (`cen1_…`, posição 1 = referência);
+  - marcadores `cenN_*`, blocos `cen_caixa_mes` e `cenN_caixa`, tabelas `cen_lanc_ano`, `cen_indicadores` e `cenN_adiados`; textos `texto_cen_*`;
+  - a escolha dos cenários fica no rascunho do período (`__cen_slots`).
+- **Fora, por decisão do Marcelo** (podem voltar depois): Cenário 2 (datas da diretoria), lucro líquido, VPL, juros e captação com juros. Captação = máxima **sem juros**.
+- **Modelo marcado**: `ERP ML\Claude outputs\Modelo Cenários de lançamento.pptx` (não vai para o repositório). Gerado da v2 do gerente; o card e a série do Cenário 2 saem, e as linhas de lucro/VPL viram caixa em dez/2035 e captação sem juros. **Falta o Marcelo subir pela tela (tipo "Cenários de lançamento") e um administrador aprovar.**
+- Correção no gerador: tirava todos os objetos embutidos e corrompia modelos com think-cell; agora tira só as planilhas dos gráficos.
+- Números no Integra hoje (versão 0+12 – 07/12/2026), menor caixa até dez/2035:
+  - Atual −36,4 mi (jan/31);
+  - Cenário 1 −29,6 mi (dez/30);
+  - Cenário 3 −6,4 mi (ago/28).
+
+  A v2 do gerente dá −60,8, −53,0 e −1,0. A diferença vem da correção da carteira dos centros de custo de parceiros e do Cenário 3 do Integra ter outras datas.
+- Os commits b68f209b/265e05d1 ficaram com as mensagens trocadas: parte do Book entrou no commit da Modelagem. O conteúdo final está correto.
