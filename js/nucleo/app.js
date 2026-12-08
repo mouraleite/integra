@@ -58030,6 +58030,7 @@ window.SYNC_KEYS = [
     "crm_honorarios_internos_pct",
     "crm_compromissario_configs",
     "crm_compromissario_cessao_v1",
+    "crm_compromissario_empreendimentos_v1",
     "crm_compras_prazo_lancamento_v1",
     "crm_engenharia_acompanhamento_obra",
     "crm_moura_valor_padrao_m2",
@@ -58950,6 +58951,17 @@ window.syncGlobalConfigFromFirebase = async function() {
                     }
                     return;
                 }
+                if (k === "crm_compromissario_empreendimentos_v1" && typeof window.mergeCompromissarioEmpreendimentos === "function") {
+                    const merged = window.mergeCompromissarioEmpreendimentos(localStorage.getItem(k), globalData[k] || "{}");
+                    if (merged && merged !== (localStorage.getItem(k) || "")) {
+                        _originalSetItem.call(localStorage, k, merged);
+                        changed = true;
+                    }
+                    if (merged && merged !== (globalData[k] || "") && window.forceUploadLocalConfig) {
+                        setTimeout(() => window.forceUploadLocalConfig(true), 1500);
+                    }
+                    return;
+                }
                 if (k === "crm_compras_prazo_lancamento_v1" && typeof window.mergeComprasPrazoLancamento === "function") {
                     const merged = window.mergeComprasPrazoLancamento(localStorage.getItem(k), globalData[k] || "{}");
                     if (merged && merged !== (localStorage.getItem(k) || "")) {
@@ -59449,6 +59461,17 @@ window.forceUploadLocalConfig = async function(silent = true, opcoes) {
               payload.crm_compromissario_cessao_v1 = cloud.crm_compromissario_cessao_v1;
             }
           }
+          if (payload.crm_compromissario_empreendimentos_v1 || cloud.crm_compromissario_empreendimentos_v1) {
+            if (typeof window.mergeCompromissarioEmpreendimentos === "function") {
+              payload.crm_compromissario_empreendimentos_v1 = window.mergeCompromissarioEmpreendimentos(
+                payload.crm_compromissario_empreendimentos_v1 || "{}",
+                cloud.crm_compromissario_empreendimentos_v1 || "{}"
+              );
+              try { _originalSetItem.call(localStorage, "crm_compromissario_empreendimentos_v1", payload.crm_compromissario_empreendimentos_v1); } catch (e) {}
+            } else if (!payload.crm_compromissario_empreendimentos_v1 && cloud.crm_compromissario_empreendimentos_v1) {
+              payload.crm_compromissario_empreendimentos_v1 = cloud.crm_compromissario_empreendimentos_v1;
+            }
+          }
           if (payload.crm_compras_prazo_lancamento_v1 || cloud.crm_compras_prazo_lancamento_v1) {
             if (typeof window.mergeComprasPrazoLancamento === "function") {
               payload.crm_compras_prazo_lancamento_v1 = window.mergeComprasPrazoLancamento(
@@ -59863,6 +59886,16 @@ localStorage.setItem = function(key, value) {
                           );
                         } else if (!payload.crm_compromissario_cessao_v1 && cloud.crm_compromissario_cessao_v1) {
                           payload.crm_compromissario_cessao_v1 = cloud.crm_compromissario_cessao_v1;
+                        }
+                      }
+                      if (payload.crm_compromissario_empreendimentos_v1 || cloud.crm_compromissario_empreendimentos_v1) {
+                        if (typeof window.mergeCompromissarioEmpreendimentos === "function") {
+                          payload.crm_compromissario_empreendimentos_v1 = window.mergeCompromissarioEmpreendimentos(
+                            payload.crm_compromissario_empreendimentos_v1 || "{}",
+                            cloud.crm_compromissario_empreendimentos_v1 || "{}"
+                          );
+                        } else if (!payload.crm_compromissario_empreendimentos_v1 && cloud.crm_compromissario_empreendimentos_v1) {
+                          payload.crm_compromissario_empreendimentos_v1 = cloud.crm_compromissario_empreendimentos_v1;
                         }
                       }
                       if (payload.crm_compras_prazo_lancamento_v1 || cloud.crm_compras_prazo_lancamento_v1) {
