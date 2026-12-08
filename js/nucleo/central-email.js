@@ -3849,9 +3849,11 @@ const CentralEmailApp = {
     const clientes = lista.clientes || [];
     if (!clientes.length) return avisar("Nenhum cliente " + this.rotuloSituacao(this.publicoDe(t).situacao).toLowerCase() + " no recorte deste template.");
     const semEmail = t.destino === "fixo" ? 0 : clientes.filter((c) => !(c.emails || []).length).length;
-    const pergunta = "Disparar agora o e-mail \"" + t.nome + "\" para " + clientes.length + " cliente(s) (" + this.resumoPublico(t) + ")?"
-      + (semEmail ? "\n\n" + semEmail + " sem e-mail no cadastro (vão aparecer como erro)." : "")
-      + (this.frequenciaDe(t) === "unico" ? "\n\nDisparo único: quem já recebeu este template não recebe de novo." : "\n\nRecorrente: quem recebeu há menos de " + this.intervaloDe(t) + " dia(s) fica de fora.");
+    const pergunta = this.textoConfirmacaoEnvio(t, clientes.length, {
+      publico: this.resumoPublico(t),
+      semEmail,
+      repeticao: this.frequenciaDe(t) === "unico" ? "Disparo único: quem já recebeu este template não recebe de novo." : "Recorrente: quem recebeu há menos de " + this.intervaloDe(t) + " dia(s) fica de fora."
+    });
     if (!(await confirmar(pergunta))) return;
     const itens = clientes.map((c) => ({
       templateId: t.id, customerId: c.customerId, titulo: c.titulo, ctx: this.contextoEstoque(c), parcelas: [], operador: ""
@@ -3894,6 +3896,26 @@ const CentralEmailApp = {
     if (document.getElementById("central-email-root")) this.render();
   },
 
+  /* Aviso antes de forçar/disparar: a quantidade de clientes vem na primeira linha, depois público, destino,
+     remetente e as regras. o: { publico, semEmail, repeticao, regua } */
+  textoConfirmacaoEnvio(t, n, o) {
+    o = o || {};
+    const fixo = t.destino === "fixo";
+    const para = fixo ? this.listaEmails(t.para).join(", ") : "";
+    const linhas = ["Você vai enviar o e-mail \"" + t.nome + "\" para " + n + " cliente(s).", ""];
+    if (o.publico) linhas.push("Público: " + o.publico);
+    linhas.push(fixo
+      ? "Destino: " + (para || "—") + " (" + n + " e-mail(s) para esse endereço)"
+      : "Destino: e-mails do contrato");
+    if (t.cc) linhas.push("Cópia: " + t.cc);
+    linhas.push("De: " + this.rotuloCaixa(t.remetente) + (t.wesend ? " (via WeSend)" : ""));
+    if (o.semEmail) linhas.push("", o.semEmail + " sem e-mail no cadastro (vão aparecer como erro).");
+    if (o.repeticao) linhas.push("", o.repeticao);
+    if (o.regua) linhas.push("", o.regua);
+    linhas.push("", "Deseja continuar?");
+    return linhas.join("\n");
+  },
+
   /* Forçar envio (administrador): manda agora o e-mail do template para todos os clientes da tag com atraso igual
      ou maior que os dias do template (ex.: 61 dias ou mais), e não só para quem completa os dias hoje.
      O servidor não reenvia para quem já recebeu este template, então clicar de novo não duplica. */
@@ -3927,13 +3949,16 @@ const CentralEmailApp = {
         : "Nenhum cliente da tag " + this.rotuloTag(t.tag) + " com " + t.diasVencido + " dias ou mais de atraso para receber agora.");
     }
     const regua = t.ativo ? "" : "\n\nA régua deste template está desligada: este envio sai mesmo assim, só desta vez.";
-    const pergunta = (soCliente
+    const pergunta = soCliente
       ? "Enviar agora o e-mail \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + "), no e-mail cadastrado no Sienge?"
-      : "Enviar agora o e-mail \"" + t.nome + "\" para " + pares.length + " cliente(s) da tag " + this.rotuloTag(t.tag)
-        + " com " + t.diasVencido + " dias ou mais de atraso?")
-      + (soCliente
-        ? (jaRecebeu ? "\n\nEste cliente já recebeu este e-mail hoje: vai receber de novo (novo registro no Acompanhamento)." : "")
-        : "\n\nQuem já recebeu este template antes não recebe de novo.") + regua;
+        + (jaRecebeu ? "\n\nEste cliente já recebeu este e-mail hoje: vai receber de novo (novo registro no Acompanhamento)." : "") + regua
+        + "\n\nDeseja continuar?"
+      : this.textoConfirmacaoEnvio(t, pares.length, {
+        publico: "tag " + this.rotuloTag(t.tag) + ", com " + t.diasVencido + " dias ou mais de atraso",
+        semEmail: t.destino === "fixo" ? 0 : pares.filter((p) => !this.destinatarios(t, p[1]).para.length).length,
+        repeticao: "Quem já recebeu este template antes não recebe de novo.",
+        regua: regua.trim()
+      });
     const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
     if (!ok) return;
     this._forcando = true;
