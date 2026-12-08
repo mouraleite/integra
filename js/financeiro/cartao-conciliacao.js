@@ -1419,6 +1419,188 @@ const CartaoConciliacaoBase = {
       </div>`;
   },
 
+  /* ---------- abatimento de adiantamento (anúncios) ---------- */
+  /**
+   * Regra (Dani, 08/12/2026), por cartão com centros de custo marcados nas Configurações (ex.: 7130 Avaré):
+   *  - Débitos de anúncio do cartão sem título (Facebook e Google) são cobertos pelas notas do Sienge sem compra
+   *    na fatura, da mesma plataforma, com centro de custo do cartão. O valor do cartão é dividido entre as notas
+   *    na proporção do valor de cada uma.
+   *  - O que sobra de cada nota é abatido do saldo de adiantamento (tela Adiantamentos) da mesma plataforma e com o
+   *    mesmo centro de custo, sempre do pedido/contrato mais antigo primeiro.
+   *  - Adyen e Dlocal são intermediadoras do Facebook; Google abate do adiantamento do próprio Google.
+   * O Integra só calcula e mostra; o abatimento é feito à mão no Sienge (e o saldo muda na próxima importação).
+   */
+  plataformaAnuncio(nome) {
+    const n = this.chave(nome);
+    if (/\b(facebk|facebook|meta platforms|adyen|dlocal)\b/.test(n)) return "facebook";
+    if (/\bgoogle\b/.test(n) && !/\b(cloud|workspace|gsuite)\b/.test(n)) return "google";
+    return "";
+  },
+
+  /** Cartões com centros de custo marcados nas Configurações. */
+  cartoesComCentros() {
+    const cols = CONFIG_CARTOES.dados.colaboradores || {};
+    const out = [];
+    Object.keys(cols).forEach((k) => ((cols[k] && cols[k].cartoes) || []).forEach((x) => {
+      const ids = (x.centros || []).map((c) => String(c.id)).filter(Boolean);
+      if (x.final && ids.length) out.push({ chave: k, portador: cols[k].nome || k, final: String(x.final), nome: x.nome || "", centros: x.centros, ids });
+    }));
+    return out;
+  },
+
+  idsCentro(texto) {
+    return String(texto || "").split(" · ").map((x) => (x.trim().match(/^(\d+)/) || [])[1]).filter(Boolean);
+  },
+
+  /** Relatório de adiantamentos importado (tela Adiantamentos), lido uma vez e guardado para todos os cartões. */
+  async carregarAdiantamentos(forcar) {
+    const g = window._cartaoAdto = window._cartaoAdto || { dados: null, carregando: false, lido: false, erro: "" };
+    if (g.carregando || (g.lido && !forcar)) return g;
+    g.carregando = true;
+    try {
+      const viva = window.AdiantamentosApp && AdiantamentosApp.state && AdiantamentosApp.state.dados;
+      let dados = viva || null;
+      if (!dados && window.DadosNucleo && typeof DadosNucleo.lerConfig === "function") {
+        const snap = await DadosNucleo.lerConfig("relatorio_atual", "adiantamentos");
+        dados = snap && snap.exists && snap.exists() ? snap.data() : null;
+      }
+      g.dados = dados && Array.isArray(dados.docs) ? dados : null;
+      g.erro = "";
+    } catch (e) {
+      g.erro = (e && e.message) || "falha ao ler";
+    }
+    g.carregando = false;
+    g.lido = true;
+    return g;
+  },
+
+  abatimentos(u) {
+    const cartoes = this.cartoesComCentros();
+    if (!cartoes.length || !this.state.fatura) return [];
+    const g = window._cartaoAdto || {};
+    const adto = ((g.dados && g.dados.docs) || []).filter((d) => d && d.saldo > 0.005 && this.plataformaAnuncio(d.credor))
+      .map((d) => ({ d, plat: this.plataformaAnuncio(d.credor), ids: this.idsCentro(d.centroCusto), resto: Math.round(d.saldo * 100) }))
+      .sort((a, b) => String(a.d.abertoDesde || "9999").localeCompare(String(b.d.abertoDesde || "9999")));
+    const notasUsadas = new Set();
+    return cartoes.map((c) => {
+      const compras = u.compras.filter((l) => String(l.final) === c.final && u.res[l.id] && u.res[l.id].situacao === "sem" && this.plataformaAnuncio(l.estabelecimento));
+      if (!compras.length && !u.sobra.length) return null;
+      const plats = ["facebook", "google"].map((plat) => {
+        const deb = compras.filter((l) => this.plataformaAnuncio(l.estabelecimento) === plat);
+        const debito = deb.reduce((n, l) => n + l.valor, 0);
+        const notas = u.sobra.filter((t) => t.tipo === "cartao" && !t.pago && !notasUsadas.has(t.chave)
+          && this.plataformaAnuncio(t.credor) === plat && !/^ADTO\b/i.test(String(t.documento || ""))
+          && (t.centrosCusto || []).some((cc) => c.ids.indexOf(String(cc.id)) >= 0));
+        if (!deb.length && !notas.length) return null;
+        notas.forEach((t) => notasUsadas.add(t.chave));
+        const totalNotas = notas.reduce((n, t) => n + t.valor, 0);
+        const cobre = Math.min(debito, totalNotas);
+        // Divide o cartão entre as notas na proporção do valor; o arredondamento fica na última.
+        let distribuido = 0;
+        const linhas = notas.map((t, i) => {
+          const parte = i === notas.length - 1 ? cobre - distribuido : Math.round(cobre * t.valor / (totalNotas || 1));
+          distribuido += parte;
+          return { t, cartao: parte, sobra: t.valor - parte, abates: [], semSaldo: 0 };
+        });
+        // Sobra de cada nota: abate do adiantamento mais antigo da mesma plataforma e do mesmo centro de custo.
+        linhas.forEach((ln) => {
+          let falta = ln.sobra;
+          const ids = (ln.t.centrosCusto || []).map((cc) => String(cc.id));
+          adto.forEach((a) => {
+            if (falta <= 0 || a.resto <= 0 || a.plat !== plat || !a.ids.some((id) => ids.indexOf(id) >= 0)) return;
+            const v = Math.min(falta, a.resto);
+            a.resto -= v;
+            falta -= v;
+            ln.abates.push({ a, valor: v });
+          });
+          ln.semSaldo = falta;
+        });
+        const porDoc = new Map();
+        linhas.forEach((ln) => ln.abates.forEach((x) => {
+          const atual = porDoc.get(x.a.d.chave) || { d: x.a.d, valor: 0 };
+          atual.valor += x.valor;
+          porDoc.set(x.a.d.chave, atual);
+        }));
+        return {
+          plat, deb, debito, notas: linhas, totalNotas, cobre,
+          faltaNota: debito - cobre,
+          sobra: linhas.reduce((n, ln) => n + ln.sobra, 0),
+          semSaldo: linhas.reduce((n, ln) => n + ln.semSaldo, 0),
+          contratos: [...porDoc.values()]
+        };
+      }).filter(Boolean);
+      return plats.length ? { c, plats } : null;
+    }).filter(Boolean);
+  },
+
+  abatimentoHtml(u) {
+    if (!this.cartoesComCentros().length) return "";
+    const g = window._cartaoAdto;
+    if (!g || (!g.lido && !g.carregando)) {
+      this.carregarAdiantamentos().then(() => this.render());
+      return "";
+    }
+    if (g.carregando) return `<section class="ccon-sobra"><h4>Abatimento de adiantamento</h4><p class="ccla-info">Lendo o relatório de adiantamentos…</p></section>`;
+    const blocos = this.abatimentos(u);
+    if (!blocos.length) return "";
+    const nomePlat = { facebook: "Facebook (Adyen / Dlocal)", google: "Google" };
+    const real = (v) => this.brl(v);
+    const corpo = blocos.map(({ c, plats }) => {
+      const tit = `${this.esc(c.portador)} •••• ${this.esc(c.final)}${c.nome ? " · " + this.esc(c.nome) : ""}`;
+      const ccs = c.centros.map((x) => x.id + (x.nome ? " - " + x.nome : "")).join(" · ");
+      return `<div class="ccon-abt-cartao">
+        <h5>${tit} <small title="${this.esc(ccs)}">CC ${this.esc(c.ids.join(", "))}</small></h5>
+        ${plats.map((pl) => {
+          const notas = pl.notas.map((ln) => `<tr>
+              <td class="is-center">${this.esc(ln.t.titulo)}/${this.esc(ln.t.parcela)}</td>
+              <td title="${this.esc(ln.t.credor)}">${this.esc(ln.t.credor)} <small class="ccla-fx">${this.esc(ln.t.documento)}</small></td>
+              <td title="${this.esc(this.centroCustoTexto(ln.t))}">${this.esc(this.centroCustoTexto(ln.t))}</td>
+              <td class="is-right">${this.esc(real(ln.t.valor))}</td>
+              <td class="is-right">${this.esc(real(ln.cartao))}</td>
+              <td class="is-right"><strong>${this.esc(real(ln.sobra))}</strong></td>
+            </tr>`).join("");
+          const contratos = pl.contratos.map((x) => `<tr>
+              <td><strong>${this.esc(x.d.rotulo)}</strong></td>
+              <td title="${this.esc(x.d.credor)}">${this.esc(x.d.credor)}</td>
+              <td title="${this.esc(x.d.centroCusto || "")}">${this.esc(x.d.centroCusto || "—")}</td>
+              <td class="is-center">${this.esc(x.d.abertoDesde ? this.dataBr(x.d.abertoDesde) : "—")}</td>
+              <td class="is-right">${this.esc(real(Math.round(x.d.saldo * 100)))}</td>
+              <td class="is-right"><strong>${this.esc(real(x.valor))}</strong></td>
+              <td class="is-right">${this.esc(real(Math.round(x.d.saldo * 100) - x.valor))}</td>
+            </tr>`).join("");
+          return `<div class="ccon-abt-plat">
+            <div class="ccon-abt-resumo">
+              <strong>${nomePlat[pl.plat]}</strong>
+              <span>Débitos do cartão sem título: <b>${this.esc(real(pl.debito))}</b> (${pl.deb.length})</span>
+              <span>Notas no Sienge: <b>${this.esc(real(pl.totalNotas))}</b> (${pl.notas.length})</span>
+              <span>Sobra a abater do adiantamento: <b class="ccon-abt-destaque">${this.esc(real(pl.sobra))}</b></span>
+            </div>
+            ${pl.faltaNota > 0 ? `<p class="ccla-aviso">Faltam notas para ${this.esc(real(pl.faltaNota))} dos débitos do cartão: esse valor ainda não tem título no Sienge.</p>` : ""}
+            ${pl.semSaldo > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.semSaldo))} da sobra não tem saldo de adiantamento com o mesmo centro de custo.</p>` : ""}
+            ${notas ? `<div class="cc-scroll"><table class="cc-table ccon-table">
+              <colgroup><col style="width:90px"><col><col style="width:28%"><col style="width:110px"><col style="width:130px"><col style="width:130px"></colgroup>
+              <thead><tr><th class="is-center">Título</th><th>Nota</th><th>Centro de custo</th><th class="is-right">Valor</th><th class="is-right">Coberto pelo cartão</th><th class="is-right">Sobra</th></tr></thead>
+              <tbody>${notas}</tbody></table></div>` : `<p class="ccla-info">Nenhuma nota no Sienge com esse centro de custo para cobrir os débitos do cartão.</p>`}
+            ${contratos ? `<p class="ccon-abt-rot">Abater no Sienge (mais antigo primeiro):</p>
+              <div class="cc-scroll"><table class="cc-table ccon-table">
+              <colgroup><col style="width:100px"><col><col style="width:28%"><col style="width:100px"><col style="width:120px"><col style="width:120px"><col style="width:120px"></colgroup>
+              <thead><tr><th>Pedido / contrato</th><th>Credor</th><th>Centro de custo</th><th class="is-center">Aberto desde</th><th class="is-right">Saldo atual</th><th class="is-right">Abater</th><th class="is-right">Saldo depois</th></tr></thead>
+              <tbody>${contratos}</tbody></table></div>` : ""}
+          </div>`;
+        }).join("")}
+      </div>`;
+    }).join("");
+    const d = g.dados;
+    return `<section class="ccon-sobra ccon-abt">
+        <div class="ccon-sobra-topo"><h4>Abatimento de adiantamento <small>anúncios pagos com cartão e adiantamento</small></h4>
+          <button type="button" class="btn btn-secondary" onclick="${this.NOME}.carregarAdiantamentos(true).then(()=>${this.NOME}.render())"><i data-lucide="refresh-cw"></i> Reler adiantamentos</button></div>
+        <p class="ccla-nota">As notas cobrem primeiro os débitos do cartão (para a fatura fechar), divididos na proporção do valor de cada nota; o que sobra é abatido do adiantamento do mesmo centro de custo, do mais antigo para o mais novo. O abatimento é feito à mão no Sienge; o saldo atualiza na próxima importação do relatório em Adiantamentos.
+        ${d ? ` Saldos do relatório importado em ${this.esc(d.importadoEm ? this.dataBr(String(d.importadoEm).slice(0, 10)) : "—")}.` : ""}</p>
+        ${!d ? `<p class="ccla-aviso">Nenhum relatório de adiantamentos importado${g.erro ? " (" + this.esc(g.erro) + ")" : ""}. Importe na tela Contas a Pagar › Adiantamentos.</p>` : ""}
+        ${corpo}
+      </section>`;
+  },
+
   /** "14201 - Nome do centro de custo" (vários separados por " · "). */
   centroCustoTexto(t) {
     return ((t && t.centrosCusto) || []).map((c) => [c.id, c.nome].filter(Boolean).join(" - ")).join(" · ");
@@ -1480,6 +1662,13 @@ const CartaoConciliacaoBase = {
       .ccon-kpis .ccla-kpi-alerta{border-left-color:#d97706;background:#fffbeb;}
       .ccon-kpis .ccla-kpi-alerta strong{color:#b45309;}
       .ccon-nome-cartao{display:block;font-size:.7rem;font-weight:600;color:#1b8253;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+      .ccon-abt h5{margin:14px 0 6px;font-size:.88rem;color:#105436;}
+      .ccon-abt h5 small{font-weight:500;color:#64748b;margin-left:6px;}
+      .ccon-abt-plat{margin:0 0 12px;}
+      .ccon-abt-resumo{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;font-size:.8rem;color:#334155;margin:4px 0 6px;}
+      .ccon-abt-destaque{color:#b45309;}
+      .ccon-abt-rot{margin:8px 0 4px;font-size:.78rem;font-weight:700;color:#334155;}
+      .ccon-sobra-topo .btn{height:34px;display:inline-flex;align-items:center;gap:6px;margin:0;}
       .ccon-kpis .ccon-kpi-estorno{border-left-color:#64748b;}
       .ccon-kpis .ccon-kpi-erro{border-left-color:#dc2626;background:#fef2f2;}
       .ccon-kpis .ccon-kpi-erro strong{color:#b91c1c;}
@@ -2084,7 +2273,8 @@ const CartaoConciliacaoBase = {
         ${certos ? `<button type="button" class="btn btn-secondary" onclick="${this.NOME}.confirmarCertos()" title="Grava as ${certos} compras conciliadas automaticamente (valor igual e fornecedor parecido)"><i data-lucide="check-check"></i> Confirmar as ${certos} conciliadas</button>` : ""}
       </div>
       ${this.tabelaHtml(u)}
-      ${this.sobraHtml(u)}`;
+      ${this.sobraHtml(u)}
+      ${this.abatimentoHtml(u)}`;
   },
 
   async init() {
