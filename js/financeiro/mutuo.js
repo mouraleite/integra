@@ -5,8 +5,9 @@ window.MutuoApp = {
   CONTA: "99391-6",
   CREDOR_MOURA_LEITE: 7,
   DEPARTAMENTO_TESOURARIA: 31,
-  // Última ND emitida na pasta "20 - NOTAS DE DÉBITO\MLDU" quando o módulo veio para o Integra (ND 43).
-  ND_PISO: 43,
+  // Última ND emitida na pasta "20 - NOTAS DE DÉBITO\MLDU" fora do Integra (ND 49 - ITATINGA - MUTUO, 27/11/2026,
+  // feita à mão porque a geração do título falhou). A próxima ND do Integra parte daqui.
+  ND_PISO: 49,
   MODELO_XLSX: "assets/modelos/nota-debito.xlsx",
   MESES: ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"],
 
