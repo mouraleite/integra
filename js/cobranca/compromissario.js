@@ -265,6 +265,79 @@ const CompromissarioApp = {
     return { vai: valida && tvo <= this.hojeSp(), tvo: valida ? tvo : '', noAcomp: true };
   },
 
+  /* Virada de chave do TVO: na competência seguinte ao mês da Previsão TVO Cliente, entram todas as unidades
+     vendidas até o TVO. Cada unidade mostra o histórico de movimentações, mas só o último cliente
+     (contrato ativo mais recente) vai para a prefeitura. */
+  viradaTvoDoMes(monthVal) {
+    const out = [];
+    const m = String(monthVal || '').slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(m)) return out;
+    const hoje = this.hojeSp();
+    this.linhasAcompObra().forEach((l) => {
+      const tvo = String((l && l.tvoCliente) || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tvo) || tvo > hoje) return;
+      const d = new Date(Number(tvo.slice(0, 4)), Number(tvo.slice(5, 7)), 1);
+      const prox = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+      if (prox === m) out.push({ id: String(l.id || '').trim(), tvo });
+    });
+    return out.filter((x) => x.id);
+  },
+
+  dataContrato(c, distrato) {
+    const v = distrato
+      ? (c && (c.cancellationDate || c.cancelDate || c.cancellationDateTime || c.issueDate))
+      : (c && (c.issueDate || c.contractDate || c.creationDate));
+    return String(v || '').slice(0, 10);
+  },
+
+  async buscarViradaTvo(monthVal) {
+    const lista = this.viradaTvoDoMes(monthVal);
+    const movimentos = [];
+    for (const emp of lista) {
+      const base = '/sales-contracts?enterpriseId=' + encodeURIComponent(emp.id);
+      const [vendas, distratos] = await Promise.all([
+        this.fetchContractPages(base + '&situation=2&initialIssueDate=1990-01-01&finalIssueDate=' + emp.tvo),
+        this.fetchContractPages(base + '&situation=3&initialIssueDate=1990-01-01&finalIssueDate=' + emp.tvo)
+      ]);
+      const doEmp = (c) => c && String(c.enterpriseId || '') === emp.id;
+      const porUnidade = new Map();
+      const add = (c, tipo) => {
+        const k = this.unitPairKey(c);
+        if (!k) return;
+        if (!porUnidade.has(k)) porUnidade.set(k, []);
+        porUnidade.get(k).push({ c, tipo, data: this.dataContrato(c, tipo === 'Distrato') });
+      };
+      (vendas || []).filter(doEmp).forEach((c) => add(c, 'Venda'));
+      (distratos || []).filter(doEmp).forEach((c) => {
+        const d = this.dataContrato(c, true);
+        if (!d || d <= emp.tvo) add(c, 'Distrato');
+      });
+      porUnidade.forEach((itens) => {
+        itens.sort((a, b) => String(a.data).localeCompare(String(b.data)) || Number(a.c.id || 0) - Number(b.c.id || 0));
+        const ativos = itens.filter((x) => x.tipo === 'Venda');
+        if (!ativos.length) return; // unidade sem cliente atual: nada a avisar
+        const ultimo = ativos[ativos.length - 1].c;
+        if (!this.shouldNotifyContract(ultimo)) return;
+        movimentos.push(Object.assign({}, ultimo, {
+          id: 'tvo-' + emp.id + '-' + ultimo.id,
+          _movementType: 'Venda',
+          _operationType: 'Venda',
+          _venda: ultimo,
+          _viradaTvo: {
+            tvo: emp.tvo,
+            historico: itens.map((x) => ({
+              tipo: x.tipo,
+              data: x.data,
+              contrato: String(x.c.number || x.c.id || ''),
+              cliente: this.customerNameOf(x.c)
+            }))
+          }
+        }));
+      });
+    }
+    return movimentos;
+  },
+
   isEnterpriseNotifyEnabled(enterpriseId) {
     if (enterpriseId == null || enterpriseId === '') return true;
     return this.prefeituraStatus(enterpriseId).vai;
@@ -1655,6 +1728,7 @@ const CompromissarioApp = {
     if (!c) return false;
     const op = c._movementType || c._operationType || '';
     if (op === 'Cessão' && this.cessaoSemMudancaTitular(c)) return false;
+    if (c._viradaSuperada) return false;
     return true;
   },
 
@@ -1916,6 +1990,16 @@ const CompromissarioApp = {
         <div style="font-weight:600;color:#334155;">${this.escHtml(oldName)}</div>
         <div style="font-size:0.78rem;color:#64748b;margin-top:6px;">Novo</div>
         <div style="font-weight:600;color:#334155;">${this.escHtml(newName)}</div>`;
+    } else if (c._viradaTvo) {
+      idHtml = this.escHtml('#' + ((c._venda && (c._venda.number || c._venda.id)) || ''));
+      const hist = c._viradaTvo.historico || [];
+      const linhas = hist.map((h, i) => {
+        const ultimo = i === hist.length - 1 || hist.slice(i + 1).every((x) => x.tipo !== 'Venda');
+        const vai = h.tipo === 'Venda' && ultimo && !c._viradaSuperada;
+        return `<div style="font-size:0.74rem;color:${vai ? '#166534' : '#64748b'};${vai ? 'font-weight:700;' : ''}">${this.escHtml((this.formatFilterDate(h.data) || '—') + ' · ' + h.tipo + (h.contrato ? ' #' + h.contrato : '') + ' · ' + h.cliente)}${vai ? ' ← vai para a prefeitura' : ''}</div>`;
+      }).join('');
+      buyerHtml = `<div style="font-weight:600;color:#334155;">${this.escHtml(this.customerNameOf(c))}</div>
+        ${hist.length > 1 ? `<div style="font-size:0.72rem;color:#64748b;margin-top:6px;">Movimentações até o TVO</div>${linhas}` : ''}`;
     } else if (opType === 'Cessão') {
       const rec = c._cessao || {};
       const ant = (rec.anteriores || []).map((x) => (x.id ? x.id + ' - ' : '') + (x.name || '')).join(', ');
@@ -1935,7 +2019,7 @@ const CompromissarioApp = {
     if (cityCfg.agrupar) {
       actionHtml = `<span class="comp-mov-grouped"><i data-lucide="layers" style="width: 12px;"></i> Agrupado</span>`;
     } else if (skipNotify) {
-      actionHtml = `<button type="button" class="comp-mov-btn is-done" disabled title="Cessão parcial: titular principal não mudou — sem notificação à prefeitura">
+      actionHtml = `<button type="button" class="comp-mov-btn is-done" disabled title="${c._viradaSuperada ? 'A unidade teve movimento neste mês: só o último vai para a prefeitura' : 'Cessão parcial: titular principal não mudou — sem notificação à prefeitura'}">
               <i data-lucide="ban" style="width: 14px;"></i> Sem notificar
             </button>`;
     } else {
@@ -1951,7 +2035,8 @@ const CompromissarioApp = {
             <span class="comp-mov-badge" style="background:${badge.bg};color:${badge.color};border-color:${badge.color}33;">${opType}</span>
           </div>
           ${this.cessaoBadgeHtml(c)}
-          ${skipNotify ? `<div style="margin-top:6px;font-size:0.7rem;line-height:1.35;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:4px;padding:4px 6px;">Cessão parcial (titular igual) — prefeitura não precisa ser notificada</div>` : ''}
+          ${c._viradaTvo ? `<div style="margin-top:6px;font-size:0.7rem;line-height:1.35;color:#1e40af;background:#eff6ff;border:1px solid #bfdbfe;border-radius:4px;padding:4px 6px;">Virada do TVO (${this.escHtml(this.formatFilterDate(c._viradaTvo.tvo))}): vai só o último cliente${c._viradaSuperada ? '. Esta unidade teve movimento neste mês, que é o que vai' : ''}</div>` : ''}
+          ${skipNotify && !c._viradaSuperada ? `<div style="margin-top:6px;font-size:0.7rem;line-height:1.35;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:4px;padding:4px 6px;">Cessão parcial (titular igual) — prefeitura não precisa ser notificada</div>` : ''}
         </td>
         <td class="comp-mov-buy"><div class="comp-mov-buyers">${buyerHtml}</div></td>
         <td class="comp-mov-unit">${this.escHtml(unitInfo)}</td>
@@ -3717,7 +3802,20 @@ const CompromissarioApp = {
 
       const movements = this.buildMovements(vendas, distratos, monthVal);
       const cessaoMoves = this.buildCessaoMovements(monthVal);
-      this.state.contracts = movements.concat(cessaoMoves);
+      let viradaMoves = [];
+      if (this.viradaTvoDoMes(monthVal).length) {
+        this.paintNotificarLoading('Virada do TVO: buscando as vendas até o TVO…', 94);
+        try {
+          viradaMoves = await this.buscarViradaTvo(monthVal);
+        } catch (e) {
+          console.warn('[Compromissario] virada TVO', e);
+        }
+        if (this.competenciaValue() !== monthVal) return;
+        // Unidade que também teve movimento neste mês: o do mês é o último, a linha da virada não vai.
+        const doMes = new Set(movements.concat(cessaoMoves).map((m) => this.unitPairKey(m._venda || m)).filter(Boolean));
+        viradaMoves.forEach((m) => { if (doMes.has(this.unitPairKey(m))) m._viradaSuperada = true; });
+      }
+      this.state.contracts = movements.concat(cessaoMoves, viradaMoves);
       this.paintNotificarLoading('Conferindo e-mails já enviados…', 96);
       await this.hydrateFromEnviosProducao();
       this.paintNotificarLoading('Montando movimentos…', 100);
@@ -4276,7 +4374,9 @@ const CompromissarioApp = {
     const c = this.state.contracts.find(x => String(x.id) === String(id));
     if (!c) return;
     if (!this.movementNeedsPrefectureNotify(c)) {
-      alert('Cessão parcial: o titular principal não mudou. Não é necessário notificar a prefeitura.');
+      alert(c._viradaSuperada
+        ? 'Esta unidade teve movimento neste mês: só o último vai para a prefeitura.'
+        : 'Cessão parcial: o titular principal não mudou. Não é necessário notificar a prefeitura.');
       return;
     }
     if (!this.isEnterpriseNotifyEnabled(c.enterpriseId)) {
