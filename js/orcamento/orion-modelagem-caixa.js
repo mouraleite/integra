@@ -27,13 +27,46 @@
       Object.keys(porTri).forEach((q) => { const v = anual ? anual[q] || 0 : 0; porTri[q].forEach((k) => { out[k] = tri[q] > 0 ? v * mensal[k] / tri[q] : 0; }); });
       return out;
     },
+    socios: null,
+    /** % dos sócios de cada empresa, da Parametrização de parceiro do Integra (config partner_parametrizations):
+     *  { emp: { ml: 0,5 | null, ellenco: 0,555 | null, socios: n } }. Sócio sem % e sozinho na empresa = 100%. */
+    async carregarSocios() {
+      if (this.socios) return;
+      this.socios = { lendo: true };
+      const out = {};
+      try {
+        const snap = window.DadosNucleo ? await window.DadosNucleo.lerConfig('partner_parametrizations') : null;
+        const raw = snap && snap.exists() ? snap.data().list : null;
+        const L = typeof raw === 'string' ? JSON.parse(raw) : Array.isArray(raw) ? raw : [];
+        const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+        L.forEach((p) => {
+          const emp = String(p.empresaId || p.companyId || ''); if (!emp) return;
+          const soc = (p.socios || []).filter((x) => x && (x.nome || x.name) && x.papel !== 'terrenista');
+          if (!soc.length) return;
+          const pct = (re) => { const x = soc.find((y) => re.test(norm(y.nome || y.name))); if (!x) return null; const n = Number(x.sharePct); return n > 0 ? n / 100 : soc.length === 1 ? 1 : null; };
+          out[emp] = { ml: pct(/^MOURA LEITE DESENVOLVIMENTO/), ellenco: pct(/^ELLENCO & MOURA LEITE/), socios: soc.length };
+        });
+      } catch (e) { out._erro = e.message || String(e); }
+      this.socios = out;
+      this.render();
+    },
+    /** Regra da empresa com o % da Moura Leite (ou da Ellenco, na Vercellino) vindo do Integra quando a parceria tem. */
+    regraComSocios(P, emp) {
+      if (!P) return P;
+      const S = this.socios && emp ? this.socios[emp] : null;
+      const Q = Object.assign({}, P, { fontePml: 'arquivo M_' });
+      if (P.para && S && S.ellenco != null) { Q.para = { ELLENCO: S.ellenco }; Q.fontePml = 'Parametrização de parceiro'; }
+      else if (!P.para && S && S.ml != null) { Q.pml = S.ml; Q.fontePml = 'Parametrização de parceiro'; }
+      return Q;
+    },
     htmlCaixa(v, d) {
       const faltaCart = !this.cart || this.cart.lendo || !this.cart.tx || (v.entidades || []).some((e) => { const dd = this.dados[e.chave], c = dd && this.empresaSienge(v, dd); return c && !this.cart.emp[c]; }); // empresa que ainda não teve a carteira lida (os arquivos carregam aos poucos)
       const int27 = (this.integra || {})[2027];
       if (!int27) setTimeout(() => this.carregarIntegra(2027), 0);
       if (!this.viab) setTimeout(() => this.carregarViab(), 0);
       if (faltaCart && !(this.cart && this.cart.lendo)) setTimeout(() => this.carregarCarteira(v), 0);
-      if (faltaCart || !int27 || !int27.pronto || !this.viab || !this.viab.pronto) return `<div class="mf-card"><p><b>Montando o caixa projetado: ${[faltaCart ? (this.cart && this.cart.passo) || 'carteira no Sienge' : '', !int27 || !int27.pronto ? 'DFC 2027 do Integra' : '', !this.viab || !this.viab.pronto ? 'viabilidades' : ''].filter(Boolean).join(' · ')}…</b> Leva 1 a 3 minutos na primeira vez.</p></div>`;
+      if (!this.socios) setTimeout(() => this.carregarSocios(), 0);
+      if (faltaCart || !int27 || !int27.pronto || !this.viab || !this.viab.pronto || !this.socios || this.socios.lendo) return `<div class="mf-card"><p><b>Montando o caixa projetado: ${[!this.socios || this.socios.lendo ? 'sócios da Parametrização de parceiro' : '', faltaCart ? (this.cart && this.cart.passo) || 'carteira no Sienge' : '', !int27 || !int27.pronto ? 'DFC 2027 do Integra' : '', !this.viab || !this.viab.pronto ? 'viabilidades' : ''].filter(Boolean).join(' · ')}…</b> Leva 1 a 3 minutos na primeira vez.</p></div>`;
       const R = this.simularCaixa(v);
       const anos = []; for (let a = 2027; a <= 2045; a++) anos.push(String(a));
       const ents = (v.entidades || []).filter((e) => R[e.chave] && (!d || e.chave === d.chave));
@@ -58,7 +91,7 @@
           + tr('Diferença', (a) => (X.mSaldo(a) == null ? null : X.saldo[a + '-12'] - X.mSaldo(a)), difCls);
       }).join('');
       return `<div class="mf-card"><h3>Caixa projetado pelo Integra × modelo (com aportes e dividendos)</h3>
-        <p>Mês a mês até ${ATE}, 100% de cada empresa, partindo do saldo do modelo em dez/2026. <b>2027</b>: variação de caixa do DFC do Integra (orçamento e forecast, já com os dividendos e aportes orçados). <b>2028 em diante</b>: carteira de recebíveis do Sienge (parte da empresa, sem o repasse ao parceiro) menos os impostos pela regra do modelo, fluxo das vendas novas (viabilidades do Integra) e despesas de 2027 corrigidas pela taxa do modelo. <b>Aportes e dividendos</b> nas regras das abas Dividendos e Aportes do modelo: caixa mínimo e reserva para os meses futuros sem receita; o excedente é distribuído e a Moura Leite recebe a parte dela (Vercellino → Ellenco → Moura Leite); na Moura Leite, os dividendos pagos à OCA, SOMA e PR&F e os das investidas sem modelo são os digitados no modelo. Caixa mínimo e % de cada empresa vêm dos arquivos M_ de 07/12/2026. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}; em amarelo, diferença acima de 5% e de R$ 10 mil.</p>
+        <p>Mês a mês até ${ATE}, 100% de cada empresa, partindo do saldo do modelo em dez/2026. <b>2027</b>: variação de caixa do DFC do Integra (orçamento e forecast, já com os dividendos e aportes orçados). <b>2028 em diante</b>: carteira de recebíveis do Sienge (parte da empresa, sem o repasse ao parceiro) menos os impostos pela regra do modelo, fluxo das vendas novas (viabilidades do Integra) e despesas de 2027 corrigidas pela taxa do modelo. <b>Aportes e dividendos</b> nas regras das abas Dividendos e Aportes do modelo: caixa mínimo e reserva para os meses futuros sem receita; o excedente é distribuído e a Moura Leite recebe a parte dela (Vercellino → Ellenco → Moura Leite); na Moura Leite, os dividendos pagos à OCA, SOMA e PR&F e os das investidas sem modelo são os digitados no modelo. O caixa mínimo vem dos arquivos M_ de 07/12/2026 (o Integra não tem esse cadastro). O % da Moura Leite em cada empresa (e o da Ellenco na Vercellino) vem da Parametrização de parceiro do Integra quando a parceria tem a Moura Leite como sócia direta; sem isso, fica o % do arquivo M_ (a origem aparece ao lado de cada empresa). Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}; em amarelo, diferença acima de 5% e de R$ 10 mil.</p>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${anos.map((a) => `<th>${a}</th>`).join('')}</tr></thead><tbody>${blocos}</tbody></table></div></div>`;
     },
     /** Simulação mensal de todas as empresas (Vercellino antes da Ellenco, as SPEs antes da Moura Leite). */
@@ -72,8 +105,9 @@
       const R = {}, recebe = {}, aportaML = {}, taguaiRep = {};
       const ordem = ents.slice().sort((a, b) => { const p = (e) => (stem(e) === 'VERCELLINO' ? 0 : stem(e) === 'ELLENCO' ? 1 : stem(e) === 'MOURA_LEITE' ? 3 : 2); return p(a) - p(b); });
       ordem.forEach((e) => {
-        const dd = this.dados[e.chave], s = stem(e), P = PAR.div[s] || null, ehML = s === 'MOURA_LEITE';
+        const dd = this.dados[e.chave], s = stem(e), ehML = s === 'MOURA_LEITE';
         const emp = this.empresaSienge(v, dd);
+        const P = this.regraComSocios(PAR.div[s] || null, emp);
         const corr = Number((dd.params || {})['Correcao anual das despesas (2028 em diante)']); const tx = Number.isFinite(corr) && corr > 0 && corr < 1 ? corr : 0.05;
         const o27 = emp && int27.porEmp ? int27.porEmp[emp] : null;
         // 2027: variação de caixa do DFC do Integra (linha 12), com os dividendos e aportes do orçamento, como o modelo
@@ -127,7 +161,7 @@
           if (c < -0.5) X.negativos += 1;
         });
         X.mSaldo = mSaldo;
-        X.regra = ehML ? 'recebe das investidas e paga OCA, SOMA e PR&F' : P ? `${P.tipo === 'aporte' ? 'aportes e dividendos' : 'dividendos'} a partir de ${(P.desde || '2028-01').slice(5)}/${(P.desde || '2028-01').slice(0, 4)}, caixa mínimo R$ ${Math.round(P.min).toLocaleString('pt-BR')}${P.para ? ', distribui para a Ellenco (55,5%)' : P.pml ? ', Moura Leite ' + (P.pml * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%' : ''}` : 'sem regra de dividendos no modelo';
+        X.regra = ehML ? 'recebe das investidas e paga OCA, SOMA e PR&F' : P ? `${P.tipo === 'aporte' ? 'aportes e dividendos' : 'dividendos'} a partir de ${(P.desde || '2028-01').slice(5)}/${(P.desde || '2028-01').slice(0, 4)}, caixa mínimo R$ ${Math.round(P.min).toLocaleString('pt-BR')}${P.para ? ', distribui para a Ellenco (' + (P.para.ELLENCO * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + '%)' : ', Moura Leite ' + (P.pml * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + '%'} (${P.fontePml})` : 'sem regra de dividendos no modelo';
         R[e.chave] = X;
       });
       return R;
