@@ -54,7 +54,7 @@
       return out;
     },
     htmlCenarios(v, d) {
-      const faltaCart = !this.cart || this.cart.lendo || !this.cart.tx;
+      const faltaCart = !this.cart || this.cart.lendo || !this.cart.tx || (v.entidades || []).some((e) => { const dd = this.dados[e.chave], c = dd && this.empresaSienge(v, dd); return c && !this.cart.emp[c]; }); // empresa que ainda não teve a carteira lida (os arquivos carregam aos poucos)
       const int27 = (this.integra || {})[2027];
       if (faltaCart || !int27 || !int27.pronto || !this.viab || !this.viab.pronto) {
         return this.htmlCaixa(v, d).replace('Montando o caixa projetado', 'Montando o caixa projetado para os cenários');
