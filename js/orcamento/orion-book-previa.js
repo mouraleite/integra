@@ -90,7 +90,7 @@
       void usadas;
       // cartões do modelo: rótulo em maiúsculas, depois o valor e a nota
       const cards = [], soltos = []; let cur = null;
-      cx.forEach((t) => { const so = t.replace(/[^A-Za-zÀ-ú]/g, ''); if (so && so === so.toUpperCase() && t.length < 60) { cur = { rot: t, val: '', notas: [] }; cards.push(cur); } else if (cur && !cur.val && t.length < 40) cur.val = t; else if (cur && t.length < 160 && cur.notas.length < 2) cur.notas.push(t); else { soltos.push(t); cur = null; } });
+      cx.forEach((t) => { const so = t.replace(/[^A-Za-zÀ-ú]/g, ''); if (so.length >= 5 && so === so.toUpperCase() && t.length < 60) { cur = { rot: t, val: '', notas: [] }; cards.push(cur); } else if (cur && !cur.val && t.length < 40) cur.val = t; else if (cur && t.length < 160 && cur.notas.length < 2) cur.notas.push(t); else { soltos.push(t); cur = null; } });
       const coms = s.com.map((k) => { const meu = T[k], au = pv.AU[k]; return `<label class="bk-txt">Comentário: ${this.esc(k.replace(/_/g, ' '))} <small>${meu ? '· editado' + (au != null ? ` · <a href="javascript:void(0)" onclick="OrionBookApp.usarAuto('${this.esc(k)}')">voltar ao automático</a>` : '') : '· automático'}</small><textarea class="avsol-texto" rows="3" oninput="OrionBookApp.setTexto('${this.esc(k)}', this.value)">${this.esc(meu || au || '')}</textarea></label>`; }).join('');
       return `<h4 class="bk-sec">Prévia da apresentação · ${this.esc(pv.rot)}</h4>
         <div class="mf-barra" style="flex-wrap:wrap;gap:6px">${tira}</div>
