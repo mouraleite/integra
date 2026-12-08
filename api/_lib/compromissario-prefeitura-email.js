@@ -22,8 +22,9 @@ const COLECAO = "compromissario_prefeitura_envios";
 const REMETENTE = "recebimentos@mouraleite.com.br";
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ID_OK = /^cp-[A-Za-z0-9_-]{6,80}$/;
-// O sendMail do Graph aceita até ~4 MB por pedido; acima disso a tela precisa dividir o envio.
-const MAX_ANEXOS_BYTES = 3 * 1024 * 1024;
+// 08/12/2026: limite de 15 MB. Acima disso a tela pede para enviar em partes. Até 15 MB o Graph
+// sobe os anexos por sessão de upload (lib/graph-mail.js), sem o teto antigo de ~3–4 MB do sendMail.
+const MAX_ANEXOS_BYTES = 15 * 1024 * 1024;
 
 function responder(res, status, obj) {
   res.statusCode = status;
@@ -133,7 +134,7 @@ async function enviar(req, res, corpo) {
     const buf = await baixarAnexo(a.caminho);
     total += buf.length;
     if (total > MAX_ANEXOS_BYTES) {
-      return responder(res, 413, { error: "Os anexos passam de 3 MB, o limite do e-mail. Envie em partes (menos contratos por e-mail)." });
+      return responder(res, 413, { error: "Os anexos passam de 15 MB, o limite do e-mail. Envie em partes (menos contratos por e-mail)." });
     }
     anexos.push({
       name: String(a.nome || a.caminho.split("/").pop()).replace(/[\\/:*?"<>|]/g, " ").slice(0, 150),
