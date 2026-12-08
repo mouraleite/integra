@@ -203,7 +203,9 @@
           <div class="com-vel-card"><h3>Restituição em quantas parcelas</h3><p>Parcelas do título de devolução no Contas a Pagar.</p><div class="com-vel-planos">${this.barrasHtml(bParc, D.length)}</div></div>
           <div class="com-vel-card"><h3>% de devolução sobre o valor pago</h3><p>Como no simulador de distrato do Integra: restituição ÷ valor pago pelo cliente até o distrato. Só os com restituição.</p><div class="com-vel-planos">${this.barrasHtml(bDev, comDev.length)}</div></div>
         </div>
-        <div class="com-vel-card"><h3>Taxa de distrato por perfil</h3><p>Distratos do grupo ÷ vendas do grupo no período (${this.esc(j.rotP)} · ${j.year}). Idade da venda na data da venda e do distrato na data do distrato.</p>
+        <div class="com-vel-card"><h3>Taxa de distrato por perfil</h3><p>Distratos do grupo ÷ vendas do grupo no período (${this.esc(j.rotP)} · ${j.year}), a mesma conta da Taxa de distrato da aba Distratos. Idade da venda na data da venda e do distrato na data do distrato.</p>
+          ${V.length < 50 ? `<p class="com-perfil-mega">Período com só ${fN(V.length)} venda(s) e ${fN(D.length)} distrato(s): os distratos do período vêm de vendas de meses anteriores, então a taxa por grupo fica distorcida (pode passar de 100%). Para ler a taxa por perfil, marque mais meses (ex.: Marcar Todos).</p>` : ''}
+          ${P.lendo ? '<p><b>Ainda lendo o cadastro dos clientes das vendas: os grupos ficam completos ao terminar.</b></p>' : ''}
           <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Grupo</th><th>Vendas</th><th>Distratos</th><th>Taxa</th></tr></thead><tbody>
           ${grp('Por sexo').replace('13', '4')}${taxaLinhas('sexo', ORDEM_SEXO)}${grp('Por faixa etária').replace('13', '4')}${taxaLinhas('faixa', FAIXAS)}${tTot}</tbody></table></div></div>
         <div class="com-vel-card"><h3>Perfil × distrato</h3><p>Classificação do motivo, iniciativa do cliente, tempo de contrato (meses), % pago, parcelas vencidas no cancelamento, parcelas da restituição e % de devolução sobre o valor pago, em média por grupo.</p>
