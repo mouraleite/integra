@@ -127,35 +127,37 @@
       for (let s2 = Math.max(0, iHoje); s2 < N; s2++) if (vN[s2]) for (let t = s2; t < N; t++) rec[t] += vN[s2] * K[t - s2];
       return { iHoje, vN, rec, nota };
     },
-    viabAnos(l) {
+    /** Fluxo da linha no calendário, mês a mês: { 'AAAA-MM': {rec, cus, imp, fun, fl, vgv} } × % da empresa. */
+    viabMeses(l) {
       const r = l.viabId ? this.viabRes(l.viabId) : null;
       if (!r || r.erro || !/^\d{4}-\d{2}$/.test(l.lanc || '')) return null;
       const base = Number(l.lanc.slice(0, 4)) * 12 + Number(l.lanc.slice(5, 7)) - 1 - r.i0;
       const p = this.pctDe(l).p, out = {};
       const and = this.emAndamento(l, r, base);
       l._nota = and ? and.nota : '';
-      if (and) {
-        r.df.forEach((x, i) => {
-          if (i < and.iHoje) return;
-          const k = base + i, a = String(Math.floor(k / 12));
-          const o = out[a] || (out[a] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0 });
+      const chave = (k) => Math.floor(k / 12) + '-' + String((k % 12) + 1).padStart(2, '0');
+      r.df.forEach((x, i) => {
+        if (and && i < and.iHoje) return;
+        const k = chave(base + i);
+        const o = out[k] || (out[k] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0 });
+        const cus = (x.Obras || 0) + (x.Despesas || 0) + (x.Terreno || 0), fun = (x.Funding_Entrada || 0) - (x.Funding_Despesas || 0) - (x.Funding_Amortizacao || 0);
+        if (and) {
           const recV = x.Receitas || 0, imp = recV > 0 ? (x.Impostos || 0) * and.rec[i] / recV : 0;
-          const cus = (x.Obras || 0) + (x.Despesas || 0) + (x.Terreno || 0), fun = (x.Funding_Entrada || 0) - (x.Funding_Despesas || 0) - (x.Funding_Amortizacao || 0);
           o.vgv += and.vN[i] * p; o.rec += and.rec[i] * p; o.cus += cus * p; o.imp += imp * p; o.fun += fun * p;
           o.fl += (and.rec[i] - cus - imp + fun) * p;
-        });
-        return out;
-      }
-      r.df.forEach((x, i) => {
-        const k = base + i, a = String(Math.floor(k / 12));
-        const o = out[a] || (out[a] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0 });
-        o.vgv += (x.VGV_Vendido || 0) * p;
-        o.rec += (x.Receitas || 0) * p;
-        o.cus += ((x.Obras || 0) + (x.Despesas || 0) + (x.Terreno || 0)) * p;
-        o.imp += (x.Impostos || 0) * p;
-        o.fun += ((x.Funding_Entrada || 0) - (x.Funding_Despesas || 0) - (x.Funding_Amortizacao || 0)) * p;
-        o.fl += (x.Fluxo_de_Caixa || 0) * p;
+        } else {
+          o.vgv += (x.VGV_Vendido || 0) * p; o.rec += (x.Receitas || 0) * p; o.cus += cus * p;
+          o.imp += (x.Impostos || 0) * p; o.fun += fun * p; o.fl += (x.Fluxo_de_Caixa || 0) * p;
+        }
       });
+      return out;
+    },
+    /** O mesmo fluxo somado por ano. */
+    viabAnos(l) {
+      const m = this.viabMeses(l);
+      if (!m) return null;
+      const out = {};
+      Object.entries(m).forEach(([k, x]) => { const o = out[k.slice(0, 4)] || (out[k.slice(0, 4)] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0 }); Object.keys(x).forEach((c) => { o[c] += x[c]; }); });
       return out;
     },
     setViab(i, campo, valor) {
@@ -232,6 +234,7 @@
   Object.assign(A, {
     /** Impostos por ano (competência) sobre a receita mensal { 'AAAA-MM': reais }. */
     impostosCarteira(mensal) {
+      if (!this._triV) this._triV = {};
       const anos = {}, tri = {};
       Object.keys(mensal).sort().forEach((k) => { const a = k.slice(0, 4), q = a + '-' + Math.ceil(Number(k.slice(5, 7)) / 3); tri[q] = (tri[q] || 0) + mensal[k]; });
       const acum = {};
@@ -241,10 +244,12 @@
         const exc = Math.max(0, depois - IMP.limAno) - Math.max(0, antes - IMP.limAno);
         const bIr = R * IMP.pIr + exc * IMP.pIr * acrIr(fim), bCs = R * IMP.pCs + exc * IMP.pCs * acrCs(fim);
         const v = R * (IMP.pis + IMP.cofins) + bIr * IMP.irpj + Math.max(0, bIr - IMP.lim) * IMP.adic + bCs * IMP.csll;
-        anos[a] = (anos[a] || 0) + v;
+        anos[a] = (anos[a] || 0) + v; this._triV[q] = v;
       });
       return anos;
     },
+    /** Imposto de cada trimestre ('AAAA-T'), pela mesma regra. */
+    impostosCarteiraTri(mensal) { this._triV = {}; this.impostosCarteira(mensal); return this._triV; },
     htmlCaixa(v, d) {
       const faltaCart = !this.cart || this.cart.lendo || !this.cart.tx;
       const int27 = (this.integra || {})[2027];
