@@ -1145,6 +1145,9 @@
                     </li>
                   </ul>
                 </li>
+                <li data-tab="adiantamentos" data-module="sub_fin_cp_adiantamentos_acessar">
+                  <a onclick="switchTab('adiantamentos', 'Adiantamentos')">Adiantamentos</a>
+                </li>
                 <li data-tab="titulos-incompletos" data-module="sub_fin_cp_titulos_incompletos_acessar">
                   <a onclick="switchTab('titulos-incompletos', 'Títulos incompletos')">Títulos incompletos</a>
                 </li>
@@ -1599,6 +1602,10 @@
       <section id="tab-parametrizacao-parceiro" class="tab-pane" style="display: none;">
         <div id="parametrizacao-parceiro-root"></div>
       </section>
+      <section id="tab-adiantamentos" class="tab-pane" style="display: none;">
+        <div id="adiantamentos-root"></div>
+      </section>
+
       <section id="tab-titulos-incompletos" class="tab-pane" style="display: none;">
         <div id="titulos-incompletos-root"></div>
       </section>
@@ -8944,11 +8951,11 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=ac46bd82d7"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=080c404cd3"></script>
-  <script defer src="js/nucleo/alertas-popup.js?v=f6ec814fb6"></script>
+  <script defer src="js/nucleo/alertas-popup.js?v=8c7c524207"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=c9f4ea8304"></script>
+  <script defer src="js/nucleo/app.js?v=90e54a1fba"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=b7d9177e41"></script>
@@ -8977,6 +8984,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
   <script defer src="js/financeiro/rydoo.js?v=16b40a52f4"></script>
   <script defer src="js/cobranca/titulos-incompletos.js?v=01a16dd8a3"></script>
+  <script defer src="js/financeiro/adiantamentos.js?v=bd9b0f7247"></script>
   <script defer src="js/compras/compras-previsoes.js?v=b7f22cba30"></script>
   <script defer src="js/compras/compras-controle-financeiro.js?v=3788b13e95"></script>
   <script defer src="js/compras/compras-dashboard.js?v=f08154521e"></script>
@@ -8989,8 +8997,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="consultar-titulo" data-src="js/financeiro/consultar-titulo.js?v=4f7f885504"></script>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script defer src="js/nucleo/config-tags.js?v=0b63735268"></script>
-  <script defer src="js/nucleo/config-users.js?v=d71b4dffbc"></script>
-  <script defer src="js/nucleo/suporte.js?v=35b2238c5d"></script>
+  <script defer src="js/nucleo/config-users.js?v=0affb537c3"></script>
+  <script defer src="js/nucleo/suporte.js?v=3754da28ce"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=7f21347e9f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=0eb51d0f72"></script>
   <script defer src="js/nucleo/escala-home-office.js?v=aedf18be1f"></script>

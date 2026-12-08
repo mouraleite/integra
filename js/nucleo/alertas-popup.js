@@ -152,6 +152,16 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real o botão é Ciente.</p>`
     },
     {
+      id: "adiantamentos",
+      nome: "Atualizar o relatório de adiantamentos",
+      quando: "No login, toda segunda-feira (se for feriado, no próximo dia útil da semana) e um dia útil antes do vencimento de cada cartão de crédito (Clara e Itaú Terras de Itu dia 9, Itaú Moura Leite dia 17; vencimento em fim de semana ou feriado passa para o próximo dia útil). Some quando o relatório é importado naquele dia. Lembrar mais tarde esconde até a próxima entrada.",
+      logica: "O Sienge não tem API para o saldo de adiantamento. Alguém gera no Sienge o relatório Saldo de adiantamento vinculado do credor - Analítico e importa em Contas a Pagar > Adiantamentos, que separa o saldo em aberto por credor e por pedido ou contrato e busca o departamento no título ADTO.",
+      quem: "Quem tem acesso a Contas a Pagar > Adiantamentos. Administrador não recebe.",
+      titulo: "Atualizar o relatório de adiantamentos",
+      corpo: `<p>Hoje é dia de conferência semanal dos adiantamentos e véspera do vencimento do cartão Clara e Itaú Terras de Itu (09/12/2026).</p>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Lembrar mais tarde e Abrir Adiantamentos.</p>`
+    },
+    {
       id: "webro-repasse",
       nome: "Repasse Webro pendente",
       quando: "No login, quando há título com a tag Pendente Repasse Webro. Ciente dispensa o restante do dia.",
@@ -259,7 +269,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lotes", "fechamento-pagadoria", "remessa-avulsa", "titulos-incompletos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "home-office"],
+  COM_CHAVE: ["lotes", "fechamento-pagadoria", "remessa-avulsa", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "home-office"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,
