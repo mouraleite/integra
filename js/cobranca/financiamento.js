@@ -2197,8 +2197,8 @@ const FinanciamentoApp = {
       if (!lista.length && !parcelas.length && !parcelasErro) return;
       if (!lista.length && parcelasErro) return;
       const overlay = this.montarAlertaEsteira(lista, parcelas, parcelasErro, hoje, false);
-      // Fechar só fecha agora (volta ao recarregar); Ciente esconde até amanhã.
-      overlay.querySelector("#fin-alerta-fechar").addEventListener("click", () => this.fecharAlertaEsteira(chave, false));
+      // 08/12/2026: Fechar também esconde até amanhã, como o Ciente (antes voltava a cada atualização da página).
+      overlay.querySelector("#fin-alerta-fechar").addEventListener("click", () => this.fecharAlertaEsteira(chave, true));
       overlay.querySelector("#fin-alerta-ciente").addEventListener("click", () => this.fecharAlertaEsteira(chave, true));
     } finally {
       this._alertaAbrindo = false;
@@ -2264,7 +2264,7 @@ const FinanciamentoApp = {
         ${blocoParcelas}
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 18px 16px;border-top:1px solid #e2e8f0;">
-        <span style="color:#64748b;font-size:0.8rem;">Ao dar ciente, este aviso só volta amanhã.</span>
+        <span style="color:#64748b;font-size:0.8rem;">Ao dar ciente ou fechar, este aviso só volta amanhã.</span>
         <button type="button" class="btn btn-primary" id="fin-alerta-ciente" style="height:36px;padding:0 18px;display:inline-flex;align-items:center;">Ciente</button>
       </div>
     </div>`;
@@ -2364,8 +2364,12 @@ const FinanciamentoApp = {
 
   jaCienteHoje(chave) {
     const nome = this.cookieCiente(chave);
+    const hoje = this.hojeIso();
     try {
-      if (document.cookie.split(";").some((p) => p.trim() === nome + "=" + this.hojeIso())) return true;
+      const cookies = document.cookie.split(";").map((p) => p.trim());
+      if (cookies.some((p) => p === nome + "=" + hoje)) return true;
+      // Marca do navegador para o dia (não depende do usuário já estar carregado quando a página abre).
+      if (cookies.some((p) => p === "crm_fin_alerta_dia=" + hoje)) return true;
     } catch (e) {}
     try { return localStorage.getItem(chave) === "ciente"; } catch (e) { return false; }
   },
@@ -2375,8 +2379,9 @@ const FinanciamentoApp = {
       try {
         const fim = new Date();
         fim.setHours(23, 59, 59, 0);
-        document.cookie = this.cookieCiente(chave) + "=" + this.hojeIso() + "; expires=" + fim.toUTCString()
-          + "; path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+        const resto = "; expires=" + fim.toUTCString() + "; path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+        document.cookie = this.cookieCiente(chave) + "=" + this.hojeIso() + resto;
+        document.cookie = "crm_fin_alerta_dia=" + this.hojeIso() + resto;
       } catch (e) {}
       try { localStorage.setItem(chave, "ciente"); } catch (e) {}
     }
