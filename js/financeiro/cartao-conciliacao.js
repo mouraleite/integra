@@ -72,7 +72,8 @@ const CartaoConciliacaoBase = {
    * RD Station (fatura) = RD Gestão e Sistemas (Sienge).
    */
   MESMA_EMPRESA: [
-    [/\brd (station|gestao)\b/g, "rdstation"]
+    [/\brd (station|gestao)\b/g, "rdstation"],
+    [/\b(maravilhas do lar|centerlar|center lar)\b/g, "centerlar"]
   ],
 
   estadoInicial() {
