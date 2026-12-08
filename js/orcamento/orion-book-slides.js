@@ -69,7 +69,15 @@
         const por = (o) => { const m = {}; Object.entries(o.prod).forEach(([nm, x]) => { m[String(x.eid || nm)] = Object.assign({ nome: nm }, x); }); return m; };
         const R = { Y: por(oY), YY: por(oYY), P: por(oP), ANT: por(oAnt), YTGA: por(oYtgA) };
         const nomes = {}; Object.values(R).forEach((m) => Object.entries(m).forEach(([k, x]) => { if (!nomes[k]) nomes[k] = x.nome; }));
-        const chave = (cc, nome) => { if (nomes[cc]) return cc; const n = this.normP(nome); return Object.keys(nomes).find((k) => { const q = this.normP(nomes[k]); return n && q && (q === n || q.indexOf(n) >= 0 || n.indexOf(q) >= 0); }) || cc; };
+        const chave = (cc, nome) => {
+          if (nomes[cc]) return cc;
+          const n = this.normP(nome); if (!n) return cc;
+          const ks = Object.keys(nomes), sem = (t) => this.normP(t).replace(/^[A-Z ]+? - /, '');
+          const ig = ks.find((k) => this.normP(nomes[k]) === n || sem(nomes[k]) === n); if (ig) return ig;
+          // contém o nome: fica com o mais parecido no tamanho (evita "Ipês II" dentro de "Ipês III")
+          const cand = ks.filter((k) => { const q = this.normP(nomes[k]); return q.indexOf(n) >= 0 || n.indexOf(q) >= 0; }).filter((k) => { const q = this.normP(nomes[k]), resto = q.indexOf(n) >= 0 ? q.slice(q.indexOf(n) + n.length) : n.slice(n.indexOf(q) + q.length); return !/^\s*[IVX0-9]/.test(resto); });
+          return cand.sort((a, b2) => Math.abs(this.normP(nomes[a]).length - n.length) - Math.abs(this.normP(nomes[b2]).length - n.length))[0] || cc;
+        };
         const plan = (L, ms) => {
           const set = new Set(ms), m = {};
           (L || []).forEach((x) => {
