@@ -814,6 +814,11 @@ const CartaoConciliacaoBase = {
     return out;
   },
 
+  /** Título de previsão (documento de previsão no Sienge): nunca pode ser confirmado. */
+  temPrevisao(titulos) {
+    return (titulos || []).some((t) => t && (t.tipo === "previsao" || t.docPrevisao));
+  },
+
   motivoData(t) {
     return "No Sienge vence em " + this.dataBr(t.vencimento) + ", não no vencimento da fatura";
   },
@@ -834,6 +839,8 @@ const CartaoConciliacaoBase = {
       const m = s.manual[l.id];
       if (!m) return;
       const lista = (m.titulos || []).map((k) => porChave.get(k) || (m.cache && m.cache[k]) || null).filter(Boolean);
+      // Vínculo com título de previsão não vale como confirmado: volta para a conciliação automática (Conferir).
+      if (this.temPrevisao(lista)) return;
       lista.forEach((t) => { usados.add(t.chave); dono.set(t.chave, l.portador); });
       res[l.id] = { situacao: lista.length ? "confirmado" : "sem", titulos: lista, como: lista.length ? "manual" : "semTitulo", por: m.por, em: m.em };
     });
@@ -953,7 +960,7 @@ const CartaoConciliacaoBase = {
     Object.keys(res).forEach((id) => res[id].titulos.forEach((t) => { if (!porChave.has(t.chave)) t.outroCartao = this.alertaOutroCartao(t); }));
     // Conciliada só com título de pagamento: com previsão no meio, vira Conferir.
     const ehPrev = (t) => t.tipo === "previsao" || t.docPrevisao;
-    const avisoPrev = "Título de previsão: confira antes de confirmar";
+    const avisoPrev = "Título de previsão: lance o título de pagamento no Sienge";
     Object.keys(res).forEach((id) => {
       const r = res[id];
       if ((r.situacao === "ok" || (r.situacao === "conferir" && !r.motivo)) && r.titulos.some(ehPrev)) {
@@ -1107,6 +1114,7 @@ const CartaoConciliacaoBase = {
     const porChave = new Map(((s.sienge && s.sienge.titulos) || []).map((t) => [t.chave, t]));
     const cache = {};
     s.painel.marcados.forEach((k) => { if (porChave.get(k)) cache[k] = porChave.get(k); });
+    if (this.temPrevisao(Object.values(cache))) { alert(this.AVISO_PREVISAO); return; }
     s.manual[id] = { titulos: s.painel.marcados.slice(), cache, por: this.usuario(), em: new Date().toISOString() };
     s.aberto = null;
     await this.gravar();
@@ -1117,6 +1125,7 @@ const CartaoConciliacaoBase = {
   async confirmar(id) {
     const r = this._ultimo && this._ultimo.res[id];
     if (!r || !r.titulos.length) return;
+    if (this.temPrevisao(r.titulos)) { alert(this.AVISO_PREVISAO); return; }
     await this.ajustarVencimento(r.titulos);
     const cache = {};
     r.titulos.forEach((t) => { cache[t.chave] = t; });
@@ -1133,7 +1142,7 @@ const CartaoConciliacaoBase = {
     const f = this.state.fatura;
     const venc = f && f.vencimento;
     if (!venc) return;
-    const alvos = titulos.filter((t) => t.vencimento && t.vencimento !== venc && !t.pago);
+    const alvos = titulos.filter((t) => t.vencimento && t.vencimento !== venc && !t.pago && !this.temPrevisao([t]));
     if (!alvos.length) return;
     const lista = alvos.map((t) => "• " + t.titulo + "/" + t.parcela + " " + t.credor + ": vence " + this.dataBr(t.vencimento)).join("\n");
     if (!confirm("O vencimento no Sienge é diferente da data do cartão (" + this.dataBr(venc) + "):\n\n" + lista
@@ -1154,6 +1163,8 @@ const CartaoConciliacaoBase = {
     }
     if (erros.length) alert("Não foi possível alterar o vencimento de:\n\n" + erros.join("\n") + "\n\nO vínculo foi confirmado mesmo assim.");
   },
+
+  AVISO_PREVISAO: "Este título é uma previsão no Sienge e não pode ser confirmado.\n\nLance o título de pagamento no Sienge e depois clique em Buscar no Sienge.",
 
   async confirmarCertos() {
     const u = this._ultimo;
@@ -1331,7 +1342,7 @@ const CartaoConciliacaoBase = {
       const r = u.res[l.id];
       const extra = [l.parcela ? "parcela " + l.parcela : "", l.moeda ? l.moeda + " " + l.valorMoeda : "", l.iof ? "IOF " + this.brl(l.iof) : ""].filter(Boolean).join(" · ");
       const acoes = [];
-      if (r.situacao === "conferir" || r.situacao === "ok") acoes.push({ icone: "check", title: "Confirmar este vínculo", onclick: `${this.NOME}.confirmar('${this.esc(l.id)}')` });
+      if ((r.situacao === "conferir" || r.situacao === "ok") && !this.temPrevisao(r.titulos)) acoes.push({ icone: "check", title: "Confirmar este vínculo", onclick: `${this.NOME}.confirmar('${this.esc(l.id)}')` });
       acoes.push({ tipo: "editar", title: "Escolher os títulos desta compra", onclick: `${this.NOME}.abrir('${this.esc(l.id)}')` });
       const botoes = typeof window.botoesAcaoHtml === "function" ? window.botoesAcaoHtml(acoes) : "";
       const tr = `<tr class="${r.situacao === "sem" && r.como !== "semTitulo" ? "is-alerta" : ""}">
