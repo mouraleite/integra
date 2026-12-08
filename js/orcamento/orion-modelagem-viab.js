@@ -39,8 +39,25 @@
         try { perc = window.OrionPercentuais ? await window.OrionPercentuais.versaoVigente() : null; } catch (e) { /* sem percentuais */ }
         if (perc) linhas.forEach((l) => { if (!l.percKey) l.percKey = this.acharPerc(l, perc.linhas); });
         this.viab = { pronto: true, docs, taxas: tax.itens || {}, linhas, versao: vin.versao || 0, gravado: !!gravados.length, calc: {}, estoque, perc };
+        linhas.forEach((l) => this.aplicarLancViab(l));
       } catch (e) { this.viab = { pronto: true, erro: e.message || String(e) }; }
       this.render();
+    },
+    /** Lançamento gravado na própria viabilidade (Marcos Principais › Lançamento; com fases, a mais cedo), 'AAAA-MM'. */
+    lancDaViab(id) {
+      const doc = id && this.viab && this.viab.docs ? this.viab.docs.find((d) => d._id === id) : null;
+      if (!doc) return '';
+      let fases = [];
+      try { fases = Array.isArray(doc.fases) ? doc.fases : JSON.parse(doc.fases_json || '[]'); } catch (e) { fases = []; }
+      const ds = fases.map((f) => String((f && f.dates && f.dates.data_lancamento) || '').slice(0, 7)).concat([String((doc.dates && doc.dates.data_lancamento) || '').slice(0, 7)]).filter((x) => /^\d{4}-\d{2}$/.test(x)).sort();
+      return ds[0] || '';
+    },
+    /** A data da viabilidade manda; o mês digitado só vale quando a viabilidade não tem data de lançamento. */
+    aplicarLancViab(l) {
+      if (l.lancDigitado == null) l.lancDigitado = l.lanc || '';
+      const dv = this.lancDaViab(l.viabId);
+      l.lancFonte = dv ? 'viab' : 'digitado';
+      l.lanc = dv || l.lancDigitado;
     },
     /** Viabilidade do Integra de nome mais parecido com a linha do Cadastro (numerais romanos têm de ser iguais). */
     acharViab(p, docs) {
@@ -164,7 +181,8 @@
       const l = this.viab.linhas[i]; if (!l) return;
       if (campo === 'pct') l.pct = Math.max(0, Math.min(100, Number(String(valor).replace(',', '.')) || 0)) / 100;
       else if (campo === 'ativo') l.ativo = !!valor;
-      else l[campo] = valor;
+      else if (campo === 'lanc') { l.lancDigitado = valor; this.aplicarLancViab(l); }
+      else { l[campo] = valor; if (campo === 'viabId') this.aplicarLancViab(l); }
       this.viab.sujo = true; this.render();
     },
     async gravarViab() {
@@ -172,7 +190,7 @@
       if (!this.ehAdmin()) { st.msg = 'Só administrador grava os vínculos.'; this.render(); return; }
       try {
         const r = await window.OrionStore.ler('modelagem_viabilidades', []);
-        st.versao = await window.OrionStore.gravar('modelagem_viabilidades', st.linhas.map((l) => ({ cod: l.cod, emp: l.emp, nat: l.nat, modelo: l.modelo, pct: l.pct, ativo: !!l.ativo, lanc: l.lanc, cc: l.cc, viabId: l.viabId || '', percKey: l.percKey || '' })), r.versao || 0);
+        st.versao = await window.OrionStore.gravar('modelagem_viabilidades', st.linhas.map((l) => ({ cod: l.cod, emp: l.emp, nat: l.nat, modelo: l.modelo, pct: l.pct, ativo: !!l.ativo, lanc: l.lancDigitado != null ? l.lancDigitado : l.lanc, cc: l.cc, viabId: l.viabId || '', percKey: l.percKey || '' })), r.versao || 0);
         st.gravado = true; st.sujo = false; st.msg = 'Vínculos gravados.';
       } catch (e) { st.msg = 'Não foi possível gravar: ' + (e.message || e); }
       this.render();
@@ -197,7 +215,7 @@
           <td class="l"><select class="idx-select mfv-sel" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'viabId',this.value)">${opV(l.viabId)}</select>${r && r.erro ? '<br><small class="mf-neg">' + this.esc(r.erro) + '</small>' : ''}</td>
           <td class="l"><select class="idx-select mfv-sel" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'modelo',this.value)">${opE(l.modelo)}</select></td>
           <td class="l">${(() => { const pc = this.pctDe(l); const P = st.perc; const op = P ? ['<option value="">— sem linha —</option>'].concat(P.linhas.map((y) => { const k = y.cod + '|' + y.projeto; return `<option value="${this.esc(k)}" ${k === l.percKey ? 'selected' : ''}>${this.esc(y.cod + ' · ' + y.projeto)}</option>`; })).join('') : ''; return `<b class="${pc.ok ? '' : 'mf-neg'}" title="${this.esc(pc.fonte)}">${(pc.p * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%</b>${P ? `<br><select class="idx-select mfv-sel" style="min-width:200px" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'percKey',this.value)">${op}</select>` : '<br><small class="mf-neg">Percentuais não carregaram</small>'}`; })()}</td>
-          <td><input type="month" class="mfp-in" style="width:130px" ${adm ? '' : 'disabled'} value="${this.esc(l.lanc || '')}" onchange="OrionModelagemApp.setViab(${i},'lanc',this.value)"></td>
+          <td>${l.lancFonte === 'viab' ? `<b>${this.esc(l.lanc.slice(5) + '/' + l.lanc.slice(0, 4))}</b><br><small>da viabilidade</small>` : `<input type="month" class="mfp-in" style="width:130px" ${adm ? '' : 'disabled'} value="${this.esc(l.lanc || '')}" onchange="OrionModelagemApp.setViab(${i},'lanc',this.value)"><br><small>viabilidade sem data de lançamento</small>`}</td>
           <td><input type="checkbox" ${l.ativo ? 'checked' : ''} ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'ativo',this.checked)"></td>
           <td>${y ? this.fv(vgv) : '—'}${l.ativo && l.lanc && l.lanc <= hojeK ? `<br><small title="Empreendimento em andamento: o que já foi vendido está na carteira de recebíveis; daqui só entram os meses de hoje em diante e as vendas do estoque que resta. ${this.esc(l._nota || '')}">em andamento: só o estoque restante</small>` : ''}</td><td class="${fl < 0 ? 'mf-neg' : ''}">${y ? this.fv(fl) : '—'}</td></tr>`;
       }).join('');
@@ -210,7 +228,7 @@
       }).join('');
       const fonte = st.gravado ? 'vínculos gravados no Integra' : 'proposta inicial (Cadastro do T_Viabilidades + viabilidade do Integra de nome mais parecido), ainda não gravada';
       return `<div class="mf-card"><h3>Vendas novas pelas viabilidades do Integra</h3>
-        <p>Cada linha liga uma viabilidade do Integra (cenário base, 100% do projeto) a uma empresa do modelo. O 1º mês com venda da viabilidade é posto no mês de lançamento, e o fluxo é multiplicado pelo % da empresa, que vem de Configurações › Percentuais dos empreendimentos (versão vigente): na Moura Leite, a parte dela dentro do empreendedor; numa SPE, a SPE inteira. Origem desta lista: <b>${fonte}</b>. Confira a viabilidade escolhida em cada linha${adm ? ' e grave' : ''}. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}.</p>
+        <p>Cada linha liga uma viabilidade do Integra (cenário base, 100% do projeto) a uma empresa do modelo. O 1º mês com venda da viabilidade é posto no mês de lançamento, e o fluxo é multiplicado pelo % da empresa, que vem de Configurações › Percentuais dos empreendimentos (versão vigente): na Moura Leite, a parte dela dentro do empreendedor; numa SPE, a SPE inteira. O lançamento é a data de Lançamento gravada na própria viabilidade (Marcos Principais; com fases, a mais cedo), para não ficar diferente da viabilidade; o mês digitado só vale quando a viabilidade não tem essa data. Origem desta lista: <b>${fonte}</b>. Confira a viabilidade escolhida em cada linha${adm ? ' e grave' : ''}. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}.</p>
         ${adm ? `<p><button type="button" class="btn btn-primary mf-btn" ${st.sujo || !st.gravado ? '' : 'disabled'} onclick="OrionModelagemApp.gravarViab()"><i data-lucide="save"></i> Gravar vínculos</button> ${st.msg ? '<b>' + this.esc(st.msg) + '</b>' : ''}</p>` : ''}
         <div class="mf-scroll"><table class="cc-table mf-tab mfv-tab"><thead><tr><th class="l">Empreendimento (T_Viabilidades)</th><th class="l">Viabilidade do Integra</th><th class="l">Empresa do modelo</th><th class="l">% da empresa (Percentuais dos empreendimentos)</th><th>Lançamento</th><th>Ativo</th><th>VGV vendido</th><th>Fluxo de caixa total</th></tr></thead><tbody>${rowsCad || '<tr><td colspan="8">Nenhuma viabilidade ligada a esta empresa.</td></tr>'}</tbody></table></div></div>
         <div class="mf-card"><h3>Fluxo das vendas novas por empresa e ano</h3><p>Soma das viabilidades ativas, já com o % da empresa. Saídas com sinal negativo.</p>
