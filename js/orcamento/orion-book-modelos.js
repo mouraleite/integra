@@ -357,13 +357,13 @@
     async gerarComentarios() {
       const cols = this.colunas();
       try {
-        this.mdMsg = 'Montando os comentários com os números do Book…'; this.render();
+        this.mdMsg = 'Montando os comentários com os números do Book…'; this.render(); this.lendo = 'Montando os comentários com os números do Book…'; this.pintar();
         await this.carregarTudo();
         const D = this.dadosSlides ? this.dadosSlides(cols) : { v: {} };
         this._auto = this.textosAuto(Object.assign(this.valores(cols), D.v)); this._autoDe = this.chaveFoto(this.tipo, this.ano, this.n);
         this.mdMsg = 'Comentários automáticos prontos: edite o que quiser e clique em "Guardar os comentários".';
       } catch (e) { this.mdMsg = 'Não foi possível montar os comentários: ' + (e.message || e); }
-      this.render();
+      this.lendo = ''; this.pintar(); this.render();
     },
     usarAuto(k) { const a = this._auto || {}; this.textos = Object.assign({}, this.textos || {}); delete this.textos[k]; void a; this.render(); },
     /** Tipo do gráfico escolhido na montagem (só o desenho; os números são os do Book). */
@@ -504,7 +504,7 @@
       if (m.status !== 'aprovado') { this.mdMsg = 'O modelo precisa ser aprovado por um administrador antes de gerar.'; this.render(); return; }
       const cols = this.colunas(), P = cols[0];
       try {
-        this.mdMsg = 'Juntando os números do Book (pode levar uns minutos na primeira vez)…'; this.render();
+        this.mdMsg = 'Juntando os números do Book (pode levar uns minutos na primeira vez)…'; this.render(); this.lendo = 'Juntando os números do Book para a apresentação…'; this.pintar();
         await this.carregarTudo();
         { const T0 = this.textos || {}; try { if (T0.__visuais && !Object.keys(this.mdEscolhas || {}).length) this.mdEscolhas = JSON.parse(T0.__visuais); } catch (e) { /* padrão */ } try { if (T0['__fora_' + m.id] && !(this.pvFora && this.pvFora[m.id])) { this.pvFora = this.pvFora || {}; this.pvFora[m.id] = new Set(JSON.parse(T0['__fora_' + m.id])); } } catch (e) { /* todos */ } }
         const D = this.dadosSlides ? this.dadosSlides(cols) : { v: {}, T: {}, S: {} }, V = Object.assign(this.valores(cols), D.v), S = Object.assign(this.series(cols), D.S), TB = D.T;
@@ -562,7 +562,7 @@
         this.baixar(blob, `Book de resultados ${P.rot.replace('/', '-')} – ${m.nome}.pptx`);
         this.mdMsg = 'Apresentação gerada.' + (faltou.size ? ' Sem número no Book (saiu "–"): ' + [...faltou].join(', ') + '.' : '') + ' Os números vêm só do Book: o arquivo sai sem a planilha interna dos gráficos e marcado como versão final.';
       } catch (e) { this.mdMsg = 'Não foi possível gerar: ' + (e.message || e); }
-      this.render();
+      this.lendo = ''; this.pintar(); this.render();
     },
 
     /* ---------- tela ---------- */

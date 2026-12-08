@@ -16,7 +16,7 @@
       const m = (this.modelos || []).find((x) => x.id === id); if (!m) return;
       const cols = this.colunas();
       try {
-        this.mdMsg = 'Montando a prévia com os números do Book (a primeira vez pode levar uns minutos)…'; this.pv = null; this.render();
+        this.mdMsg = 'Montando a prévia com os números do Book (a primeira vez pode levar uns minutos)…'; this.pv = null; this.render(); this.lendo = 'Montando a prévia com os números do Book…'; this.pintar();
         await this.carregarTudo();
         const D = this.dadosSlides ? this.dadosSlides(cols) : { v: {}, T: {}, S: {} };
         const V = Object.assign(this.valores(cols), D.v), S = Object.assign(this.series(cols), D.S), AU = this.textosAuto(V);
@@ -52,7 +52,7 @@
         this.pv = { id: m.id, ch, i: 0, slides, V, S, TB: D.T, AU, rot: cols[0].rot };
         this.mdMsg = '';
       } catch (e) { this.mdMsg = 'Não foi possível montar a prévia: ' + (e.message || e); }
-      this.render();
+      this.lendo = ''; this.pintar(); this.render();
     },
     pvIr(i) { if (!this.pv) return; this.pv.i = Math.max(0, Math.min(this.pv.slides.length - 1, i)); this.render(); },
     pvIncluir(n, on) { const id = this.pv.id, s = this.pvFora[id] || (this.pvFora[id] = new Set()); if (on) s.delete(n); else s.add(n); this.setTexto('__fora_' + id, JSON.stringify([...s])); this.render(); },

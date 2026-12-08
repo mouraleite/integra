@@ -281,9 +281,21 @@
         this._res = res;
       } catch (e) { this.erro = e.message || String(e); }
       if (gen !== this._gen) return;
-      this.lendo = ''; this.render();
+      this.lendo = ''; this.pintar(); this.render();
     },
-    pintar() { const el = document.getElementById('bk-lendo'); if (el) el.textContent = this.lendo; },
+    pintar() { const el = document.getElementById('bk-lendo'); if (el) el.textContent = this.lendo; this.progresso(this.lendo); },
+    /** Caixa fixa no canto da tela enquanto o Book junta os números (some quando termina). */
+    progresso(txt) {
+      let box = document.getElementById('bk-progresso');
+      if (!txt) { if (box) box.remove(); clearInterval(this._progT); this._progT = null; this._progIni = 0; return; }
+      if (!box) {
+        box = document.createElement('div'); box.id = 'bk-progresso'; box.className = 'bk-progresso';
+        box.innerHTML = '<div class="bk-prog-cab"><span class="bk-prog-roda"></span><b>Book de resultados</b><span class="bk-prog-tempo"></span></div><div class="bk-prog-txt"></div>';
+        document.body.appendChild(box); this._progIni = Date.now();
+        this._progT = setInterval(() => { const t = box.querySelector('.bk-prog-tempo'); if (t) { const s = Math.round((Date.now() - this._progIni) / 1000); t.textContent = s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'; } }, 1000);
+      }
+      box.querySelector('.bk-prog-txt').textContent = txt;
+    },
 
     /* ---------- formatos ---------- */
     fi(v) { return v == null ? '—' : Math.round(v).toLocaleString('pt-BR'); },
@@ -305,7 +317,7 @@
       const ns = { mes: MES.map((m, i) => [i + 1, m]), tri: [[1, '1º trimestre'], [2, '2º trimestre'], [3, '3º trimestre'], [4, '4º trimestre']], sem: [[1, '1º semestre'], [2, '2º semestre']], ano: [[1, 'Ano inteiro']] }[this.tipo];
       const cols = this.colunas(), P = cols[0];
       const aberto = P.fim >= hojeK(), contPode = idx(P.fim) > idx(hojeK()) - 2;
-      const abas = [['painel', 'Painel de indicadores'], ['oper', '01 Dados operacionais'], ['caixa', '02 Resultado caixa'], ['cont', '03 Resultado contábil'], ['anexos', '04 Anexos'], ['fech', 'Fechamento e o que mudou'], ['modelos', 'Modelos de apresentação']];
+      const abas = [['painel', 'Painel de indicadores'], ['oper', '01 Dados operacionais'], ['caixa', '02 Resultado caixa'], ['cont', '03 Resultado contábil'], ['anexos', '04 Anexos'], ['extras', '05 Mais análises'], ['fech', 'Fechamento e o que mudou'], ['modelos', 'Modelos de apresentação']];
       let corpo = '';
       if (this.erro) corpo = `<div class="mf-card mf-erro">${this.esc(this.erro)}</div>`;
       else if (this.aba === 'oper') corpo = this.htmlOper(cols);
@@ -314,6 +326,7 @@
       else if (this.aba === 'anexos') corpo = this.htmlAnexos(cols);
       else if (this.aba === 'fech') corpo = this.htmlFech(cols);
       else if (this.aba === 'modelos') corpo = this.htmlModelos ? this.htmlModelos(cols) : '';
+      else if (this.aba === 'extras') corpo = this.htmlExtras ? this.htmlExtras(cols) : '';
       else corpo = this.htmlPainel(cols, contPode);
       el.innerHTML = `<div class="mf">
         <div class="mf-head"><div><h2>Book de resultados</h2><p>Livro gerencial para os sócios: dados operacionais, caixa e contábil, por mês, trimestre, semestre ou ano. Os números vêm das telas de origem do Integra, com as mesmas regras; nada é recalculado aqui.</p></div></div>
@@ -709,7 +722,7 @@
         this.fotos = Object.assign({}, this.fotos || {}, { [ch]: atual });
         this.msgFech = 'Book de ' + P.rot + ' fechado em ' + new Date().toLocaleString('pt-BR') + '.';
       } catch (e) { this.msgFech = 'Não foi possível fechar o book: ' + (e.message || e); }
-      this.lendo = ''; this.render();
+      this.lendo = ''; this.pintar(); this.render();
     },
     setTexto(campo, v) { this.textos = Object.assign({}, this.textos || {}, { [campo]: String(v || '').slice(0, 4000) }); },
     async gravarRascunho() {

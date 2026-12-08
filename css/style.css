@@ -13826,3 +13826,12 @@ div.cem-previa { white-space: normal; }
 .bk-2col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
 .bk-txt { display: flex; flex-direction: column; gap: 4px; font-size: .78rem; font-weight: 700; color: #475569; margin: 8px 0; }
 .bk-txt textarea { width: 100%; box-sizing: border-box; }
+
+/* Book de resultados: caixa de progresso fixa no canto da tela (08/12/2026) */
+.bk-progresso { position: fixed; right: 24px; bottom: 24px; z-index: 9000; width: 340px; background: #fff; border: 1px solid #dbe7df; border-left: 5px solid #105436; border-radius: 10px; box-shadow: 0 12px 30px rgba(12, 41, 29, 0.18); padding: 12px 14px; font-size: 0.85rem; color: #1c2e24; }
+.bk-prog-cab { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.bk-prog-cab b { color: #105436; }
+.bk-prog-tempo { margin-left: auto; color: #6b8474; font-size: 0.78rem; }
+.bk-prog-txt { color: #334155; line-height: 1.35; }
+.bk-prog-roda { width: 16px; height: 16px; border: 3px solid #dbe7df; border-top-color: #f37021; border-radius: 50%; animation: bk-roda 0.9s linear infinite; flex-shrink: 0; }
+@keyframes bk-roda { to { transform: rotate(360deg); } }
