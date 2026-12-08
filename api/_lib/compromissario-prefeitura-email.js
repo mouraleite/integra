@@ -203,6 +203,24 @@ module.exports = async function handler(req, res) {
       }
       return responder(res, 200, { envios });
     }
+    // Lista envios da produção (por competência/cidade) para o Notificar e o Follow-up não dependerem só do localStorage.
+    if (acao === "listar") {
+      const competencia = String(corpo.competencia || "").slice(0, 7);
+      const cidadeFold = String(corpo.cidade || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const todos = await listarEnvios();
+      const lista = [];
+      for (const d of todos) {
+        if (!d || d.status !== "enviado") continue;
+        const comp = String(d.competencia || "").slice(0, 7) || String(d.em || d.dia || "").slice(0, 7);
+        if (competencia && comp !== competencia) continue;
+        const city = String(d.cidade || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        if (cidadeFold && city !== cidadeFold) continue;
+        lista.push(Object.assign({ id: d.id }, resumo(d)));
+        if (lista.length >= 500) break;
+      }
+      lista.sort((a, b) => String(b.em || "").localeCompare(String(a.em || "")));
+      return responder(res, 200, { envios: lista });
+    }
     if (acao === "ver") {
       const id = String(corpo.id || "");
       if (!ID_OK.test(id)) return responder(res, 400, { error: "Identificador do envio inválido." });
