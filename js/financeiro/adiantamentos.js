@@ -308,7 +308,8 @@ const AdiantamentosApp = {
     if (s.dados) {
       // Lista de departamentos para a escolha manual; e refaz os achados pelo critério antigo (título ADTO).
       this.catalogoDepartamentos().then(() => this.render());
-      if (s.dados.docs.some((x) => !x.depManual && (x.depOrigem === "ADTO" || x.depOrigem === "previsão" || (x.departamento && !x.depOrigem)))) {
+      const semCc = (x) => (x.tipo === "Pedido" || x.tipo === "Contrato") && !x.ccBuscadoEm;
+      if (s.dados.docs.some((x) => semCc(x) || (!x.depManual && (x.depOrigem === "ADTO" || x.depOrigem === "previsão" || (x.departamento && !x.depOrigem))))) {
         this.buscarDepartamentos(false);
       }
     }
@@ -479,16 +480,15 @@ const AdiantamentosApp = {
     return partes.join(" · ");
   },
 
-  /** Centro de custo do pedido (costCenterId do pedido) ou do contrato (obras do contrato). */
+  /**
+   * Centro de custo do pedido (costCenterId do pedido). Contrato: as consultas de contrato que trariam
+   * as obras dão 403 para o usuário da integração, então o centro de custo vem dos títulos do contrato
+   * (outcome, em departamentosPelosTitulos), o mesmo que aparece no Fluxo de caixa (DFC).
+   */
   async centroCustoDoDoc(doc) {
     if (doc.tipo === "Pedido") {
       const r = await window.siengeFetchWithRetry("/purchase-orders/" + encodeURIComponent(doc.numero), 2);
       return this.textoCentrosCusto([r && r.costCenterId]);
-    }
-    if (doc.tipo === "Contrato") {
-      const r = await window.siengeFetchWithRetry("/supply-contracts/buildings?documentId=CT&contractNumber=" + encodeURIComponent(doc.numero) + "&limit=50", 2);
-      const lista = (r && r.results) || (Array.isArray(r) ? r : []);
-      return this.textoCentrosCusto(lista.map((b) => (b && (b.costCenterIdView != null ? b.costCenterIdView : b.costCenterId))));
     }
     return "";
   },
@@ -536,8 +536,14 @@ const AdiantamentosApp = {
         const nums = this.numerosDoDocumento(b.documentNumber);
         alvo.forEach((doc) => {
           if (nums.indexOf(doc.numero) < 0) return;
-          const a = achados[doc.chave] = achados[doc.chave] || { deps: {}, titulos: new Set() };
+          const a = achados[doc.chave] = achados[doc.chave] || { deps: {}, ccs: {}, titulos: new Set() };
           a.titulos.add(String(b.billId));
+          (b.paymentsCategories || []).forEach((c) => {
+            if (!c || c.costCenterId == null || c.costCenterId === "") return;
+            const id = String(c.costCenterId);
+            const x = a.ccs[id] = a.ccs[id] || { nome: String(c.costCenterName || "").trim(), qtd: 0 };
+            x.qtd += 1;
+          });
           this.nomesDepartamento(b.departamentsCosts || b.departamentsCost, catalogo).forEach((n) => {
             const x = a.deps[n] = a.deps[n] || { qtd: 0, valor: 0 };
             x.qtd += 1;
@@ -551,7 +557,9 @@ const AdiantamentosApp = {
     Object.keys(achados).forEach((k) => {
       const a = achados[k];
       const ordem = Object.keys(a.deps).sort((x, y) => (a.deps[y].qtd - a.deps[x].qtd) || (a.deps[y].valor - a.deps[x].valor));
-      out[k] = { departamento: ordem[0] || "", todos: ordem, titulos: [...a.titulos] };
+      const ccs = Object.keys(a.ccs).sort((x, y) => (a.ccs[y].qtd - a.ccs[x].qtd) || x.localeCompare(y));
+      out[k] = { departamento: ordem[0] || "", todos: ordem, titulos: [...a.titulos],
+        centroCusto: ccs.map((id) => (a.ccs[id].nome ? id + " - " + a.ccs[id].nome : id)).join(" · ") };
     });
     return { porDoc: out, falha };
   },
@@ -595,19 +603,28 @@ const AdiantamentosApp = {
       }
     }
     n = 0;
+    const ccResto = [];
     for (const doc of alvoCc) {
       n += 1;
+      if (doc.tipo !== "Pedido") { ccResto.push(doc); continue; }
       s.dep.progresso = "Buscando centros de custo no Sienge… " + doc.rotulo + " (" + n + " de " + alvoCc.length + ")";
       this.pintarProgresso();
       try {
         doc.centroCusto = await this.centroCustoDoDoc(doc);
-        doc.ccBuscadoEm = new Date().toISOString();
-      } catch (e) { /* tenta de novo na próxima abertura */ }
+        if (doc.centroCusto) doc.ccBuscadoEm = new Date().toISOString();
+        else ccResto.push(doc);
+      } catch (e) { ccResto.push(doc); }
     }
     let falha = "";
-    if (resto.length) {
-      const r = await this.departamentosPelosTitulos(resto, catalogo);
+    const varrer = [...new Set(resto.concat(ccResto))];
+    if (varrer.length) {
+      const r = await this.departamentosPelosTitulos(varrer, catalogo);
       falha = r.falha;
+      ccResto.forEach((doc) => {
+        const a = r.porDoc[doc.chave];
+        doc.centroCusto = (a && a.centroCusto) || "";
+        if (!falha || doc.centroCusto) doc.ccBuscadoEm = new Date().toISOString();
+      });
       resto.forEach((doc) => {
         const a = r.porDoc[doc.chave];
         doc.departamento = a ? a.departamento : "";
