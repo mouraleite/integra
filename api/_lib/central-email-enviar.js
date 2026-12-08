@@ -195,6 +195,7 @@ function publicoDe(t) {
 }
 
 function gatilhoDe(t) {
+  if (publicoDe(t) === "inadimplentes" && t && t.gatilho === "suspensao") return "suspensao";
   return publicoDe(t) !== "inadimplentes" || (t && t.gatilho === "manual") ? "manual" : "dias_vencido";
 }
 
@@ -496,6 +497,15 @@ module.exports = async function handler(req, res) {
       return responder(res, 200, await wesendWhats.testar(id));
     } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }
+  // Laudo da WeSend já gravado na unidade do Sienge pelo navegador (suspensão): marca o envio para não subir de novo.
+  if (typeof corpo.laudoSienge === "string" && corpo.laudoSienge) {
+    try {
+      const e = await lerEnvio(String(corpo.laudoSienge));
+      if (!e) return responder(res, 404, { error: "Envio não encontrado." });
+      await gravarCampos(String(corpo.laudoSienge), { laudoSiengeEm: new Date().toISOString(), laudoSiengeArquivo: String(corpo.nome || "").slice(0, 200) });
+      return responder(res, 200, { ok: true });
+    } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
   // NEX anexa de um envio (o mesmo PDF que foi no e-mail da WeSend, guardado no Storage no envio).
   if (typeof corpo.nexEnvio === "string" && corpo.nexEnvio) {
     try {
@@ -503,7 +513,7 @@ module.exports = async function handler(req, res) {
       const d = await supabaseAdmin().storage.from("arquivos").download("wesend-nex/" + envioId + ".pdf");
       if (d.error || !d.data) return responder(res, 404, { error: "O PDF da NEX deste envio não foi guardado." });
       const e = await lerEnvio(String(corpo.nexEnvio)).catch(() => null);
-      return responder(res, 200, { nome: "Notificação extrajudicial " + String((e && e.titulo) || "") + ".pdf", base64: Buffer.from(await d.data.arrayBuffer()).toString("base64") });
+      return responder(res, 200, { nome: (e && e.carta ? "Carta de suspensão " : "Notificação extrajudicial ") + String((e && e.titulo) || "") + ".pdf", base64: Buffer.from(await d.data.arrayBuffer()).toString("base64") });
     } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }
   // Carimbos do WhatsApp de um envio (zip de cada selo, guardados no Storage pelas confirmações).
@@ -588,6 +598,8 @@ module.exports = async function handler(req, res) {
   // Reenvio (botão "Enviar agora para este cliente", só administrador): manda de novo mesmo se o cliente já recebeu
   // o template; cada reenvio vira um registro próprio no Acompanhamento. A régua automática continua sem repetir.
   const reenviar = forcado && corpo.reenviar === true;
+  // Teste de um cliente só: o administrador escolhe os canais da WeSend (e-mail e/ou WhatsApp).
+  const canais = reenviar && corpo.canais && typeof corpo.canais === "object" ? corpo.canais : null;
   // Adimplentes/quitados sem o batimento fechado: só o administrador, confirmando na tela.
   const semBatimento = forcado && corpo.semBatimento === true;
   // Situação do batimento e classe de cada cliente no estoque: lidas uma vez por pedido.
@@ -626,7 +638,14 @@ module.exports = async function handler(req, res) {
     try {
       if (!templateId || !customerId || !titulo) throw new Error("Dados do cliente incompletos.");
       const t = templates.find((x) => x && String(x.id) === templateId);
-      if (!t || t.status !== "aprovado" || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
+      // Teste do administrador com um cliente só (reenviar): vale também para template aguardando aprovação.
+      const testePendente = !!(t && reenviar && itens.length === 1 && t.status === "pendente");
+      if (!t || (t.status !== "aprovado" && !testePendente) || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
+      // Suspensão: só pela suspensão do contrato (qualquer usuário logado que efetiva); fora dela, recusado.
+      const suspensao = gatilhoDe(t) === "suspensao";
+      if (suspensao && corpo.evento !== "suspensao" && !testePendente) throw new Error("Template de suspensão: sai ao efetivar a suspensão do contrato.");
+      if (!suspensao && corpo.evento === "suspensao") throw new Error("Este template não é de suspensão.");
+      if (suspensao && !t.ativo && !testePendente) throw new Error("O template de suspensão está desligado.");
       // Disparo manual (e adimplentes/quitados/ativos) só sai pelo "Disparar agora" do administrador.
       if (gatilhoDe(t) === "manual" && !forcado) throw new Error("Template de disparo manual: use o Disparar agora.");
       const situacao = publicoDe(t);
@@ -640,7 +659,7 @@ module.exports = async function handler(req, res) {
         if (!(await noPublicoDoEstoque(situacao, customerId, titulo))) throw new Error("Cliente fora do público \"" + situacao + "\" na Posição de Estoque.");
       }
       // Régua automática só na janela do template (padrão: dias úteis, 8h às 18h). O envio forçado sai a qualquer hora.
-      if (!forcado) {
+      if (!forcado && !suspensao) {
         const jan = janela.podeEnviar(t);
         if (!jan.ok) {
           r.status = "fora-janela";
@@ -652,7 +671,14 @@ module.exports = async function handler(req, res) {
       if (!t.wesend && !graphMailConfigured()) throw new Error("O envio de e-mail do Microsoft 365 não está configurado na Vercel.");
       if (t.wesend && !wesend.configurada()) throw new Error("WeSend não configurada na Vercel (e-mail e senha).");
       // NEX anexa: o navegador gera o PDF (mesmo da Central de Notificações) e manda em base64.
-      const nexB64 = t.wesend && t.anexarNex ? String((it && it.nexPdf) || "") : "";
+      const cartaB64 = suspensao ? String((it && it.cartaPdf) || "") : "";
+      if (suspensao) {
+        if (!t.wesend) throw new Error("O template de suspensão precisa sair pela WeSend.");
+        if (!cartaB64.startsWith("JVBER") && !testePendente) throw new Error("A carta de suspensão em PDF não veio no pedido.");
+        if (cartaB64.length > 5 * 1024 * 1024) throw new Error("O PDF da carta de suspensão passa do tamanho permitido.");
+      }
+      // A carta de suspensão vai no lugar da NEX: documento principal da WeSend, guardada para baixar ao lado do laudo.
+      const nexB64 = cartaB64 || (t.wesend && t.anexarNex ? String((it && it.nexPdf) || "") : "");
       if (t.wesend && t.anexarNex) {
         if (!nexB64.startsWith("JVBER")) throw new Error(String((it && it.nexErro) || "A notificação extrajudicial não foi gerada para este cliente.").slice(0, 200));
         if (nexB64.length > 5 * 1024 * 1024) throw new Error("O PDF da notificação passa do tamanho permitido.");
@@ -681,12 +707,15 @@ module.exports = async function handler(req, res) {
       const para = t.destino === "fixo"
         ? String(t.para || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e))
         : await emailDoCliente(customerId);
-      if (!para.length) throw new Error("Cliente sem e-mail no Sienge.");
+      if (!para.length && !(t.wesend && canais && canais.email === false)) throw new Error("Cliente sem e-mail no Sienge.");
       const cc = String(t.cc || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
 
       // Cota da WeSend antes de qualquer trabalho (boleto, extrato): esgotada, nem prepara o envio.
       let vaga = null;
-      if (t.wesend) {
+      const mandaEmail = !(t.wesend && canais && canais.email === false);
+      const mandaWhats = !(canais && canais.whats === false);
+      if (!mandaEmail && !(t.wesendWhats && mandaWhats)) throw new Error("Escolha pelo menos um canal para o teste.");
+      if (t.wesend && mandaEmail) {
         if (!cota) cota = await wesendCota.contador();
         vaga = await cota.reservar("email");
         if (!vaga.ok) {
@@ -722,7 +751,7 @@ module.exports = async function handler(req, res) {
       // Remetente do template (vazio = caixa padrão); o graph-mail só aceita caixas liberadas na Vercel.
       const de = String(t.remetente || "").trim().toLowerCase();
       const caixa = de || String(process.env.GRAPH_MAILBOX || "").trim().toLowerCase();
-      const nomeNex = "Notificação extrajudicial " + titulo + ".pdf";
+      const nomeNex = (suspensao ? "Carta de suspensão " : "Notificação extrajudicial ") + titulo + ".pdf";
       let pixel = "";
       let whats = null;
       if (t.wesend) {
@@ -731,10 +760,12 @@ module.exports = async function handler(req, res) {
         const anexosW = [];
         if (nexB64) anexosW.push({ nome: nomeNex, base64: nexB64 });
         anexos.forEach((a) => anexosW.push({ nome: a.name, base64: a.contentBytes }));
-        await wesend.emitir({
-          id, de: caixa, nomeDe: "Moura Leite", replyTo: caixa, para: para.concat(cc), nomePara: String(v.nome || ""),
-          assunto, html, anexos: anexosW
-        });
+        if (mandaEmail) {
+          await wesend.emitir({
+            id, de: caixa, nomeDe: "Moura Leite", replyTo: caixa, para: para.concat(cc), nomePara: String(v.nome || ""),
+            assunto, html, anexos: anexosW
+          });
+        }
         reservouWesend = false;
         // Guarda a NEX que foi anexa, para baixar ao lado do laudo (Acompanhamento e aba WeSend).
         if (nexB64) {
@@ -743,12 +774,20 @@ module.exports = async function handler(req, res) {
             if (up.error) throw new Error(up.error.message);
           } catch (eN) { console.warn("[central-email-enviar] guardar NEX " + String((eN && eN.message) || eN).slice(0, 160)); }
         }
-        if (vaga.cruzouAlerta) wesendCota.avisar("email", "alerta", vaga.usados, vaga.limite).catch(() => {});
-        r.cotaWesend = { usados: vaga.usados, limite: vaga.limite };
+        if (vaga && vaga.cruzouAlerta) wesendCota.avisar("email", "alerta", vaga.usados, vaga.limite).catch(() => {});
+        if (vaga) r.cotaWesend = { usados: vaga.usados, limite: vaga.limite };
         // NEX também por WhatsApp (template aprovado na WeSend), com a mesma NEX em PDF.
-        if (t.wesendWhats && nexB64) {
+        if (t.wesendWhats && mandaWhats && !nexB64) {
+          whats = { status: "erro", erro: "A notificação extrajudicial (NEX) não foi gerada: o WhatsApp sai com a NEX anexa." };
+          r.whats = whats.status;
+          r.whatsErro = whats.erro;
+        }
+        if (t.wesendWhats && mandaWhats && nexB64) {
+          if (!cota) cota = await wesendCota.contador();
           whats = await enviarWhatsNex({ t, envioId: id, customerId, v, nexB64, nomeNex, cota });
           r.whats = whats.status;
+          r.whatsErro = whats.erro || "";
+          r.whatsTelefone = whats.telefone || "";
           try {
             await gravarOcorrenciaWhats({ envioId: id, customerId, titulo, ok: whats.status === "enviado", telefone: whats.telefone, template: String(t.wesendWhatsTemplateNome || t.wesendWhatsTemplate || ""), motivo: whats.erro || whats.status });
           } catch (eO) { console.warn("[central-email-enviar] ocorrência whats " + String((eO && eO.message) || eO).slice(0, 160)); }
@@ -767,7 +806,8 @@ module.exports = async function handler(req, res) {
       }
       r.status = "enviado";
       r.envioId = id;
-      r.canal = t.wesend ? "wesend" : "outlook";
+      r.canal = t.wesend ? (mandaEmail ? "wesend" : "wesend-whats") : "outlook";
+      r.email = mandaEmail;
       r.nex = !!nexB64;
       r.para = para.length;
       // O e-mail já saiu: falha ao gravar a ocorrência não muda o status do envio, só fica registrada.
@@ -775,6 +815,7 @@ module.exports = async function handler(req, res) {
       const emEnvio = new Date().toISOString();
       let ocorrencia = "";
       try {
+        if (!mandaEmail) throw new Error("Teste só pelo WhatsApp: sem ocorrência de e-mail.");
         await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120), wesend: !!t.wesend, nex: !!nexB64, boleto });
         ocorrencia = "ok";
       } catch (e) {
@@ -809,7 +850,7 @@ module.exports = async function handler(req, res) {
         de: de || "padrao", caixa, para: para.join(", "), cc: cc.join(", "), extrato: anexos.length > 0,
         assunto, html: html.slice(0, 200000), clienteNome: String(v.nome || "").slice(0, 200), templateNome: String(t.nome || "").slice(0, 200),
         confirmacoesPedidas: !t.wesend, rastreio: !!pixel, retorno, ocorrencia,
-        canal: t.wesend ? "wesend" : "outlook", nex: !!nexB64, anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
+        canal: t.wesend ? (mandaEmail ? "wesend" : "wesend-whats") : "outlook", soWhats: !mandaEmail, nex: !!nexB64 && !suspensao, carta: suspensao, evento: suspensao ? "suspensao" : "", anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
         publico: situacao, frequencia: frequenciaDe(t), forcado, semBatimento: situacao !== "inadimplentes" && semBatimento && !_bat,
         disparadoPor: forcado ? String(req.integraEmail || "").slice(0, 120) : "",
         whats: whats ? Object.assign({}, whats) : null,

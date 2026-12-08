@@ -40960,7 +40960,7 @@ window.renderNexHistory = async function() {
               ? "—"
               : ehWs
               ? (it.arDigital
-                ? `<button type="button" title="Laudo da WeSend com os carimbos do tempo (vale como AR Digital)${it.arDigital.siengeSent ? " · gravado no Sienge" : (it.arDigital.siengeErro ? " · não subiu para o Sienge: " + String(it.arDigital.siengeErro).replace(/"/g, "&quot;") : "")}" onclick="event.stopPropagation(); window.nexBaixarLaudoWesend('${it.id}', this)" style="border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.72rem;font-weight:700;">Laudo WeSend${it.arDigital.siengeSent ? " ✓ Sienge" : ""}</button>`
+                ? `<button type="button" title="Laudo da WeSend com os carimbos do tempo (vale como AR Digital)${it.arDigital.siengeSent ? " · gravado no Sienge" : (it.arDigital.siengeErro ? " · não subiu para o Sienge: " + String(it.arDigital.siengeErro).replace(/"/g, "&quot;") : "")}" onclick="event.stopPropagation(); window.nexBaixarLaudoWesend('${it.id}', this)" style="border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.72rem;font-weight:700;">Laudo WeSend${it.arDigital.siengeSent ? " ✓ Sienge" : ""}${it.laudoJuridico ? " ✓ Jurídico" : ""}</button>${it.semValidadePagamento ? `<div style="font-size:0.68rem;color:#b91c1c;margin-top:2px;white-space:normal;">Sem validade jurídica: pagamento posterior${it.semValidadePagamento.pagamento ? " em " + window.nexFmtBr(it.semValidadePagamento.pagamento) : ""}</div>` : ""}`
                 : `<span title="Quando o e-mail for entregue, o laudo da WeSend entra aqui como AR Digital e sobe para o Sienge." style="font-size:0.72rem;color:#64748b;">Aguardando entrega</span>`)
               : (it.arDigital
                 ? `<button type="button" onclick="event.stopPropagation(); window.viewNexAr('${it.id}')" style="border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.72rem;font-weight:700;">Ver AR</button>`
@@ -41702,7 +41702,10 @@ window.nexLaudoWesendArquivo = async function(envioId, titulo) {
 
 window._nexWesendRodando = window._nexWesendRodando || {};
 window.nexSincronizarWesend = async function(lista) {
-  const pend = (lista || []).filter(it => window.nexEhWesend(it) && !(it.arDigital && it.arDigital.siengeSent) && !window._nexWesendRodando[it.id]);
+  // Pendente: laudo ainda não está no Sienge, ou ainda falta decidir os Anexos Jurídico (30 dias com validade)
+  // ou a anotação de pagamento posterior.
+  const pend = (lista || []).filter(it => window.nexEhWesend(it) && !window._nexWesendRodando[it.id]
+    && (!(it.arDigital && it.arDigital.siengeSent) || (!it.laudoJuridico && !it.semValidadePagamento)));
   let mudou = false;
   for (const it0 of pend) {
     window._nexWesendRodando[it0.id] = true;
@@ -41743,6 +41746,7 @@ window.nexSincronizarWesend = async function(lista) {
           await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
         }
       }
+      if (await window.nexWesendJuridico(item, ctx, envio)) mudou = true;
     } catch (e) {
       console.warn("[NEX WeSend] sincronizar", e);
     } finally {
@@ -41753,6 +41757,58 @@ window.nexSincronizarWesend = async function(lista) {
     if (typeof window.renderNexHistory === "function" && document.getElementById("nex-history-root")) window.renderNexHistory();
   }
   return mudou;
+};
+
+/* Pagamentos do título já conferidos (ficha aberta com as parcelas, ou a conferência gravada da NEX):
+   sem isso, não dá para dizer que a NEX segue com validade. */
+window.nexPagamentoConferido = function(item) {
+  try {
+    const key = window.nexPayKey(item.customerId, item.titulo || item.saleId);
+    const stored = key ? window.nexPayStore().get(key) : null;
+    if (stored && stored.checked) return true;
+  } catch (e) {}
+  return String((AppState && AppState.selectedCustomerId) || "") === String(item.customerId || "")
+    && !!(AppState.currentContractInstallments && AppState.currentContractInstallments.length);
+};
+
+/* NEX da WeSend depois da entrega:
+   - 30 dias cumpridos com validade jurídica: o laudo vai para os Anexos Jurídico do cliente (uma vez);
+   - pagamento depois do envio: fica anotado que a NEX está sem validade jurídica por pagamento posterior. */
+window.nexWesendJuridico = async function(item, ctx, envio) {
+  if (!item || !item.arDigital || item.laudoJuridico || item.semValidadePagamento) return false;
+  if (!window.nexPagamentoConferido(item)) return false;
+  const v = window.nexIsLegallyValid(item);
+  if (v.lostByPayment) {
+    const lost = window.nexLostValidityByPayment(item);
+    item.semValidadePagamento = { pagamento: lost.pay || "", em: new Date().toISOString() };
+    await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
+    const notas = AppState.notes && AppState.notes[ctx.customerId];
+    if (Array.isArray(notas)) {
+      notas.unshift({
+        date: new Date().toISOString(), author: "Central de e-mail (automático)", canal: "NEX", iniciativa: "Ativo",
+        text: "NEX enviada pela WeSend no título " + ctx.saleId + ": sem validade jurídica devido a pagamento posterior"
+          + (lost.pay ? " (" + window.nexFmtBr(lost.pay) + ")" : "") + ". O laudo da WeSend não vai para os Anexos Jurídico.",
+        saleId: ctx.saleId, promiseStatus: null, nexSemValidadeId: item.id
+      });
+      if (window.saveNotesToFirebase) window.saveNotesToFirebase(ctx.customerId);
+    }
+    return true;
+  }
+  if (!v.ok || typeof AnexosDB === "undefined" || !envio || !envio.wesendEmailId) return false;
+  const arq = await window.nexLaudoWesendArquivo(item.centralEmailEnvioId, ctx.saleId);
+  const ext = /pdf$/i.test(arq.type) ? "pdf" : "zip";
+  const nome = "LAUDO WESEND NEX " + ctx.saleId + "." + ext;
+  await AnexosDB.save(ctx.customerId, [{
+    file: new File([arq], nome, { type: arq.type }), originalName: nome, ext, size: arq.size,
+    tags: ["LAUDO WESEND NEX - TÍTULO " + ctx.saleId], uploadedAt: new Date().toISOString()
+  }]);
+  item.laudoJuridico = { em: new Date().toISOString(), arquivo: nome };
+  await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
+  if (typeof window.nexToast === "function") window.nexToast("NEX do título " + ctx.saleId + " com validade jurídica: laudo da WeSend enviado para os Anexos Jurídico.");
+  if (window.AnexosApp && typeof AnexosApp.renderAnexosJuridicoTab === "function" && String(AppState.selectedCustomerId) === String(ctx.customerId)) {
+    try { AnexosApp.renderAnexosJuridicoTab(); } catch (e) {}
+  }
+  return true;
 };
 
 window.nexBaixarLaudoWesend = function(id, btn) {
@@ -49746,6 +49802,20 @@ window.confirmSuspenderContrato = async function() {
   window.closeSuspenderContratoModal();
   window.mostrarCartaSuspensao(carta.html);
   toast("Suspensão efetivada. A carta de suspensão foi emitida, o título foi cancelado no Sienge e os documentos foram gravados na unidade.");
+  // E-mail ao cliente pelo template de suspensão da Central de e-mail (WeSend, carta anexa). Falha não desfaz a suspensão.
+  if (window.CentralEmailApp && typeof window.CentralEmailApp.enviarSuspensao === "function" && cartaFile) {
+    try {
+      const em = await window.CentralEmailApp.enviarSuspensao({
+        customerId: customerId, saleId: saleId, cartaFile: cartaFile,
+        cliente: { customerName: st.name, costCenterId: st.cc, unitName: st.unit, saleId: saleId }
+      });
+      if (em.status === "enviado") toast("E-mail de suspensão enviado ao cliente pela WeSend (template \"" + em.template + "\"), com a carta anexa.");
+      else if (em.status === "sem-template") toast("Suspensão sem e-mail ao cliente: " + em.erro, "erro");
+      else toast("A suspensão foi efetivada, mas o e-mail ao cliente não saiu: " + (em.erro || "erro"), "erro");
+    } catch (e) {
+      toast("A suspensão foi efetivada, mas o e-mail ao cliente não saiu: " + ((e && e.message) || e), "erro");
+    }
+  }
 };
 
 // ----------------------------------------------------
