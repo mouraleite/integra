@@ -445,7 +445,7 @@
       const rows = linhas.sort((a, b) => a.o.ini - b.o.ini).map(({ cc, o, R, F }) => {
         const V = (this._viabLanc || {})[cc];
         const orcK = mesK(o.ini), novo = R.ini || (F ? mesK(F.ini) : '') || (V ? V.k : ''), fonte = R.ini ? 'real' : F ? 'forecast' : V ? 'viabilidade' : '';
-        this._crono.push({ cc, nome: o.nome, orc: orcK, novo, fonte });
+        this._crono.push({ cc, nome: o.nome, orc: orcK, novo, fonte, ate: R.ate });
         const d = novo ? idx(novo) - idx(orcK) : null;
         const sit = !novo ? '<span class="mf-neg">sem data</span>' : d > 0 ? `<span class="mf-neg">adiado ${d} ${d === 1 ? 'mês' : 'meses'}</span>` : d < 0 ? `<span class="bk-pos">antecipado ${-d} ${d === -1 ? 'mês' : 'meses'}</span>` : '<span class="bk-pos">no prazo</span>';
         return `<tr><td class="l">${this.esc(cc)} ${this.esc(o.nome)}</td><td>${rot(orcK)}</td><td>${rot(novo)}${fonte ? ` <small>(${fonte})</small>` : ''}</td><td>${sit}</td><td>${this.fi(o.u)}</td><td>${this.fi(R.ate)}</td></tr>`;
@@ -516,6 +516,8 @@
         this.lendo = 'Lendo o caixa da Moura Leite no Resultado de caixa (a primeira leitura pode levar uns 2 minutos)…'; this.pintar();
         await RC.carregarMl();
         for (let i = 0; i < 240 && RC.mlLendo; i++) await new Promise((r) => setTimeout(r, 1000));
+        // o saldo de fim de mês (DFC) chega depois da leitura do caixa: espera até 2 min para não usar o saldo sem ele
+        for (let i = 0; i < 120 && RC.mlDados && Number(RC.mlDados.ano) === 2026 && !RC.mlDados.saldosDfc; i++) { this.lendo = 'Lendo os saldos de fim de mês do caixa da Moura Leite…'; this.pintar(); await new Promise((r) => setTimeout(r, 1000)); }
         const d = RC.mlDados, M = d ? RC.modeloCaixaMl(d) : null;
         const filhos = d ? (d.linhas || []).filter((l) => l.level === 1 && /^g_09|09\./.test(String(l.id) + ' ' + String(l.nome))).map((l) => ({ nome: l.nome, vals: M.valores(l.meses) })) : [];
         this.cx[ch] = { ent, sai, M, filhos, mes, erroMl: d ? '' : (RC.mlErro || 'sem o caixa da Moura Leite') };

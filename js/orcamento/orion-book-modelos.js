@@ -51,8 +51,20 @@
   STS.forEach((t) => VARS.push([t, 'Status', 'Status do indicador no painel (✔ melhor ou igual à referência, ✖ pior, – sem referência)']));
   const BLOCOS = {
     vendas_brutas_mes: 'Vendas brutas por mês (ano anterior, orçado, real, forecast)', vendas_liquidas_mes: 'Vendas líquidas por mês',
-    vgv_mes: 'VGV vendido por mês (R$ M)', distratos_mes: 'Distratos por mês'
+    vgv_mes: 'VGV vendido por mês (R$ M)', distratos_mes: 'Distratos por mês',
+    estoque_produto: 'Estoque à venda no início e no fim do mês, por produto', ticket_produto: 'Ticket realizado × previsto por produto (R$ mil)',
+    fcf_ponte: 'FCF real − orçado por linha do caixa (R$ M)', caixa_ponte: 'Do saldo orçado ao saldo do forecast (R$ M)', spe_trimestres: 'Lucro das SPEs por trimestre (R$ mil)',
+    juridico_mes: 'Cobrança jurídica nos últimos 13 meses (R$ M)', vencido_produto: 'Vencido por produto (R$ M)', funil_etapas: 'Terrenos por etapa da negociação', pipeline_terrenos: 'Maiores terrenos do pipeline por VGV MLDU'
   };
+  const TABELAS = {
+    cronograma: 'Cronograma de lançamentos (orçado × real/forecast)', vb_produto_orc: 'Vendas brutas por produto × orçado', vgvml_produto: 'VGV MLDU por produto (resto do ano e ano)',
+    vendas_distratos_produto: 'Vendas × distratos por produto', distratos_valores: 'Recebido, devolvido, permuta e saldo dos distratos', ticket_mix: 'Vendas internas e ticket por produto',
+    entradas: 'Entradas por empreendimento (mês e acumulado)', saidas: 'Saídas por grupo (mês e acumulado)', fcf: 'Fluxo de caixa da Moura Leite', dre: 'DRE Moura Leite (mês, trimestre, acumulado)',
+    bp_ativo: 'Balanço: ativo', bp_passivo: 'Balanço: passivo e PL', spes: 'SPEs: lucro por trimestre, receita, ativo e PL', vencido_produto: 'Vencido por produto'
+  };
+  /* marcadores dos slides detalhados (orion-book-slides.js) */
+  const SLIDES_VARS = 'mes_ref_maiusc mes_ref_nome_cap aa_ant frase_vb_produto vgvml_top2 vpd_ytd vpd_p d_p frase_dist_produto dist_top3_pct dist_top3_txt dist_antigos_vxd dist_antigos_n dist_taxa_lanc_txt dist_taxa_max_nome dist_taxa_min_nome dist_ate5_n dist_ate5_pct dist_rec dist_rec_ant dist_dev dist_dev_ant dist_dev_x dist_ret dist_ret_pct dist_ret_pct_ant dist_ret_p dist_ret_pct_p dist_ret_pct_py tk_ytd tk_orc_ytd tk_ext_ytd tk_ext_ytd_ant tk_ext_ytd_var_ant tk_int_ytd_var_ant lim_pop pop_pct pop_pct_ant tk_sem_pop tk_sem_pop_var preco_acima_txt est_fim est_top_nome est_top_pct vso_b_p vso_l_p vso_b_ytd vso_l_ytd vso_b_p_ant vso_l_p_ant vso_b_ytd_ant vso_l_ytd_ant vso_b_p_sem_top ent_ytd_frase_orc ent_p ent_p_orc ent_p_frase_orc sai_ytd sai_ytd_frase_orc sai_p sai_p_orc sai_p_frase_orc saldo_ini_ano fcf_ano_rf fcf_ano_orc fcf_ano_dif fcf_ytg fcf_ytg_mes ml_ytd rot_tri rot_tri_ant rl_tri ll_tri rl_tri_ant ll_tri_ant bp_ativo bp_carteira spe_lucro_ytd inad_ate90 inad_ate90_n inad_acima90 inad_acima90_n inad_ate90_ant inad_acima90_ant jur_n jur_pct inad_top2_txt inad_top2_pct pipe_n pipe_quente pipe_morno pipe_frio pipe_semtemp pipe_quente_x funil_n funil_pup funil_comite funil_prop funil_contrato'.split(' ');
+  SLIDES_VARS.forEach((t) => VARS.push([t, 'Slides detalhados', 'Número dos slides detalhados do book (veja o nome no modelo de exemplo)']));
   const VISUAIS = [['original', 'Original do modelo'], ['tabela', 'Tabela'], ['cartoes', 'Cartões']];
 
   Object.assign(A, {
@@ -78,6 +90,7 @@
       await this.garantirComercial(); await this.garantirOrcado(); await this.garantirContabil(); await this.garantirCaixa(); await this.garantirInad(); await this.garantirPipeline();
       const res = {}; await Promise.all(Object.entries(this.cont).map(([k, p]) => p.then((v) => { res[k] = v; }, () => {}))); this._res = res;
       this.htmlOper(this.colunas()); // monta o cronograma
+      if (this.carregarExtras) await this.carregarExtras(this.colunas());
     },
     valores(cols) {
       const P = cols[0], Y = cols.find((c) => c.id === 'ytd') || P, PY = cols.find((c) => c.id === 'py'), YY = cols.find((c) => c.id === 'ytdy') || PY, ano = this.ano;
@@ -149,7 +162,7 @@
           const M = X.M, si = (k, b) => M.slots.findIndex((s) => s.k === k && s.b === b);
           const iR = si('r', 'acum') >= 0 ? si('r', 'acum') : si('r', 'mes'), iO = si('o', 'acum') >= 0 ? si('o', 'acum') : si('o', 'mes');
           const fcf = M.linhas.find((x) => x.linha.id === 'g_08');
-          if (fcf) { const r = fcf.vals[iR], o = fcf.vals[iO]; v.fcf_ytd = this.sinal(r / 1e6, 1); v.fcf_ytd_orc = this.sinal(o / 1e6, 1); v.fcf_ytd_dif = this.sinal((r - o) / 1e6, 1); comp('st_fcf', r, o); }
+          if (fcf) { const aR = si('r', 'acum'), aO = si('o', 'acum'), mR0 = si('r', 'mes'), mO0 = si('o', 'mes'), r = (aR >= 0 ? fcf.vals[aR] : 0) + fcf.vals[mR0], o = (aO >= 0 ? fcf.vals[aO] : 0) + fcf.vals[mO0]; void iR; void iO; v.fcf_ytd = this.sinal(r / 1e6, 1); v.fcf_ytd_orc = this.sinal(o / 1e6, 1); v.fcf_ytd_dif = this.sinal((r - o) / 1e6, 1); comp('st_fcf', r, o); }
           const mR = si('r', 'mes'), mO = si('o', 'mes'), tf = si('tf', 'ano'), to = si('to', 'ano');
           v.saldo_mes = mi(M.fim[mR]); v.saldo_mes_orc = mi(M.fim[mO]); v.saldo_ano_rf = mi(M.fim[tf]); v.saldo_ano_orc = mi(M.fim[to]); v.saldo_ano_var_orc = this.pctTxt(M.fim[tf], M.fim[to]);
           comp('st_saldo_mes', M.fim[mR], M.fim[mO]); comp('st_saldo_ano', M.fim[tf], M.fim[to]);
@@ -168,7 +181,7 @@
       const vals = Object.values(st), bons = vals.filter((x) => x === '✔').length, ruins = vals.filter((x) => x === '✖').length, sem = STS.length - bons - ruins;
       v.painel_resumo = `${bons} indicadores no orçado ou melhor (ou acima do ano anterior), ${ruins} piores e ${sem} sem referência`;
       const T = this.textos || {};
-      v.texto_manchete = T.manchete || ''; v.texto_leitura = T.leitura || ''; v.texto_consideracoes = T.consideracoes || '';
+      Object.keys(T).forEach((k) => { v['texto_' + k] = T[k] || ''; });
       return v;
     },
     /** Séries dos blocos (gráficos): categorias e séries na ordem do gráfico do modelo. */
@@ -198,14 +211,15 @@
       return { Z, pres, rels, slides };
     },
     async conferir(buf) {
-      const L = await this.lerPptx(buf), conhecidas = new Set(VARS.map((x) => x[0])), familia = /^(vb|vl|d|vgv|vgvml)_(ytd|ytg|ano)(_orc|_ant|_dif_orc|_var_orc|_dif_ant|_var_ant|_frase_orc)?$|^(vb|vl|d|vgv|vgvml)_orc_ytd$/, tokens = {}, blocos = [], desconhecidos = new Set(), porSlide = [];
+      const L = await this.lerPptx(buf), conhecidas = new Set(VARS.map((x) => x[0])), familia = /^(vb|vl|d|vgv|vgvml)_(ytd|ytg|ano)(_orc|_ant|_dif_orc|_var_orc|_dif_ant|_var_ant|_frase_orc)?$|^(vb|vl|d|vgv|vgvml)_orc_ytd$/, tokens = {}, porSlideTextos = {}, blocos = [], tabelas = [], desconhecidos = new Set(), porSlide = [];
       for (let i = 0; i < L.slides.length; i++) {
         const x = await L.Z.file(L.slides[i].arq).async('string');
-        const ts = []; x.replace(/\{\{([a-z0-9_]+)\}\}/gi, (m, t) => { ts.push(t); tokens[t] = (tokens[t] || 0) + 1; if (!conhecidas.has(t) && !familia.test(t)) desconhecidos.add(t); return m; });
+        const ts = []; x.replace(/\{\{([a-z0-9_]+)\}\}/gi, (m, t) => { ts.push(t); if (/^texto_/.test(t) && !porSlideTextos[t]) porSlideTextos[t] = i + 1; tokens[t] = (tokens[t] || 0) + 1; if (!conhecidas.has(t) && !familia.test(t) && !/^(texto_[a-z0-9_]+|pipe_temp_\d+)$/.test(t)) desconhecidos.add(t); return m; });
         x.replace(/name="\{\{bloco:([a-z0-9_]+)\}\}"/gi, (m, b) => { blocos.push({ slide: i + 1, bloco: b, conhecido: !!BLOCOS[b] }); return m; });
+        x.replace(/name="\{\{tabela:([a-z0-9_]+)\}\}"/gi, (m, b) => { tabelas.push({ slide: i + 1, tabela: b, conhecido: !!TABELAS[b] }); return m; });
         porSlide.push({ n: i + 1, tokens: ts.length });
       }
-      return { slides: L.slides.length, tokens: Object.keys(tokens).length, desconhecidos: [...desconhecidos], blocos, porSlide };
+      return { slides: L.slides.length, tokens: Object.keys(tokens).length, desconhecidos: [...desconhecidos], blocos, tabelas, porSlide, textos: Object.keys(tokens).filter((t) => /^texto_/.test(t)).sort((a, b) => (porSlideTextos[a] || 0) - (porSlideTextos[b] || 0)), porSlideTextos };
     },
     async subirModelo(input) {
       const f = input && input.files && input.files[0];
@@ -273,15 +287,91 @@
 
     /* ---------- geração ---------- */
     trocarChart(xml, S) {
+      const sers = xml.match(/<c:ser>[\s\S]*?<\/c:ser>/g) || [];
+      if (sers.length && S.series.length !== sers.length) {
+        // séries a mais: copia a última (mesmo visual); a menos: tira as sobras
+        const ult = sers[sers.length - 1]; let extra = '';
+        for (let j = sers.length; j < S.series.length; j++) extra += ult.replace(/<c:idx val="\d+"\/>/, '<c:idx val="' + j + '"/>').replace(/<c:order val="\d+"\/>/, '<c:order val="' + j + '"/>');
+        if (extra) xml = xml.replace(ult, ult + extra);
+        else { let k = 0; xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, (m) => (k++ < S.series.length ? m : '')); }
+      }
+      const fRef = /<c:f>([^<!]+)!/.exec(xml), aba = fRef ? fRef[1] : 'Sheet1', col = (j) => String.fromCharCode(66 + j), n = S.cats.length + 1;
       let i = 0;
       return xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, (ser) => {
-        const s = S.series[i++]; if (!s) return ser;
+        const j = i, s = S.series[i++]; if (!s) return ser;
+        ser = ser.replace(/(<c:tx>[\s\S]*?<c:f>)[^<]*(<\/c:f>)/, `$1${aba}!$${col(j)}$1$2`).replace(/(<c:cat>[\s\S]*?<c:f>)[^<]*(<\/c:f>)/, `$1${aba}!$A$2:$A$${n}$2`).replace(/(<c:val>[\s\S]*?<c:f>)[^<]*(<\/c:f>)/, `$1${aba}!$${col(j)}$2:$${col(j)}$${n}$2`);
+        ser = ser.replace(/<c:dPt>[\s\S]*?<\/c:dPt>/g, '');
+        if (s.cores) { const dp = s.cores.map((c, q) => (c ? `<c:dPt><c:idx val="${q}"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="${c}"/></a:solidFill></c:spPr></c:dPt>` : '')).join(''); ser = ser.replace(/(<c:dLbls>|<c:cat>|<c:val>)/, dp + '$1'); }
         const pts = (vals) => `<c:ptCount val="${vals.length}"/>` + vals.map((v, j) => (v == null || !Number.isFinite(v) ? '' : `<c:pt idx="${j}"><c:v>${v}</c:v></c:pt>`)).join('');
         ser = ser.replace(/(<c:tx>[\s\S]*?<c:v>)([^<]*)(<\/c:v>)/, (m, a, b, c) => a + xmlEsc(s.nome) + c);
         ser = ser.replace(/(<c:cat>[\s\S]*?<c:strCache>)[\s\S]*?(<\/c:strCache>)/, (m, a, c) => a + `<c:ptCount val="${S.cats.length}"/>` + S.cats.map((t, j) => `<c:pt idx="${j}"><c:v>${xmlEsc(t)}</c:v></c:pt>`).join('') + c);
         ser = ser.replace(/(<c:val>[\s\S]*?<c:numCache>)([\s\S]*?)(<\/c:numCache>)/, (m, a, b, c) => { const fc = /<c:formatCode>[\s\S]*?<\/c:formatCode>/.exec(b); return a + (fc ? fc[0] : '') + pts(s.vals) + c; });
         return ser;
       });
+    },
+    /** Planilha interna do gráfico (o "Editar dados" do PowerPoint) com os mesmos números do gráfico. */
+    async trocarPlanilha(Z, chartPath, S) {
+      try {
+        const relP = chartPath.replace(/charts\/(chart\d+\.xml)$/, 'charts/_rels/$1.rels'), rf = Z.file(relP); if (!rf) return;
+        const t = /Target="([^"]+\.xlsx)"/.exec(await rf.async('string')); if (!t) return;
+        const xp = 'ppt/' + t[1].replace(/^\.\.\//, ''), xf = Z.file(xp); if (!xf) return;
+        const X = await window.JSZip.loadAsync(await xf.async('uint8array'));
+        const wb = await X.file('xl/workbook.xml').async('string'), wr = await X.file('xl/_rels/workbook.xml.rels').async('string');
+        const rid = /<sheet\b[^>]*r:id="([^"]+)"/.exec(wb), alvo = rid ? new RegExp('Id="' + rid[1] + '"[^>]*Target="([^"]+)"').exec(wr) || new RegExp('Target="([^"]+)"[^>]*Id="' + rid[1] + '"').exec(wr) : null;
+        const sp = 'xl/' + (alvo ? alvo[1].replace(/^\/?xl\//, '') : 'worksheets/sheet1.xml'), sf = X.file(sp); if (!sf) return;
+        const col = (j) => String.fromCharCode(65 + j), nC = S.series.length + 1, nR = S.cats.length + 1;
+        const str = (r, c, v) => `<c r="${col(c)}${r}" t="inlineStr"><is><t>${xmlEsc(v)}</t></is></c>`, num = (r, c, v) => (v == null || !Number.isFinite(v) ? `<c r="${col(c)}${r}"/>` : `<c r="${col(c)}${r}"><v>${v}</v></c>`);
+        let rows = `<row r="1">${str(1, 0, ' ')}${S.series.map((x, j) => str(1, j + 1, x.nome)).join('')}</row>`;
+        S.cats.forEach((c, i) => { rows += `<row r="${i + 2}">${str(i + 2, 0, c)}${S.series.map((x, j) => num(i + 2, j + 1, x.vals[i])).join('')}</row>`; });
+        const ref = 'A1:' + col(nC - 1) + nR;
+        let sx = await sf.async('string');
+        sx = sx.replace(/<sheetData>[\s\S]*?<\/sheetData>|<sheetData\/>/, '<sheetData>' + rows + '</sheetData>').replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="${ref}"/>`);
+        X.file(sp, sx);
+        for (const tn of Object.keys(X.files).filter((n) => /^xl\/tables\/[^/]+\.xml$/.test(n))) {
+          let tx = await X.file(tn).async('string');
+          const cols = ['Coluna1'].concat(S.series.map((x, j) => String(x.nome || 'Série ' + (j + 1)))).map((nm, j, arr) => (arr.indexOf(nm) < j ? nm + ' ' + (j + 1) : nm));
+          tx = tx.replace(/\sref="[^"]*"/, ` ref="${ref}"`).replace(/<autoFilter\b[^>]*\/>/, `<autoFilter ref="${ref}"/>`).replace(/<tableColumns\b[\s\S]*?<\/tableColumns>/, `<tableColumns count="${nC}">${cols.map((nm, j) => `<tableColumn id="${j + 1}" name="${xmlEsc(nm)}"/>`).join('')}</tableColumns>`);
+          X.file(tn, tx);
+          // cabeçalho da tabela precisa ter o mesmo texto da coluna
+          X.file(sp, (await X.file(sp).async('string')).replace(/<c r="A1" t="inlineStr"><is><t> <\/t><\/is><\/c>/, str(1, 0, 'Coluna1')));
+        }
+        Z.file(xp, await X.generateAsync({ type: 'uint8array' }));
+      } catch (e) { /* fica a planilha antiga; o gráfico já tem os números novos */ }
+    },
+    /** Tabela {{tabela:...}} do modelo: mantém o desenho (cabeçalho, linhas, total) e troca as linhas pelos números do Book. */
+    trocarTabela(fr, D) {
+      const tbl = /<a:tbl>[\s\S]*<\/a:tbl>/.exec(fr); if (!tbl) return fr;
+      const rows = tbl[0].match(/<a:tr\b[\s\S]*?<\/a:tr>/g) || [];
+      const celulas = (r) => r.match(/<a:tc\b[\s\S]*?<\/a:tc>/g) || [];
+      const primeira = (r) => ((celulas(r)[0] || '').match(/<a:t>([^<]*)<\/a:t>/g) || []).map((t) => t.replace(/<\/?a:t>/g, '')).join('').trim();
+      const cabT = rows.slice(0, 1), resto = rows.slice(1), totT = resto.filter((r) => /^total/i.test(primeira(r))), corpoT = resto.filter((r) => !/^total/i.test(primeira(r)));
+      if (!corpoT.length) corpoT.push(resto[0] || rows[0]);
+      const capN = D.semCap ? 999 : Math.max(1, corpoT.length + (D.totais ? 0 : totT.length));
+      const corpo = D.corpo(capN) || [];
+      const nCols = (D.cab && D.cab[0].length) || (corpo[0] || []).length || celulas(cabT[0]).length;
+      const linha = (tpl, vals) => { const cs = celulas(tpl), ab = /^<a:tr\b[^>]*>/.exec(tpl)[0]; return ab + vals.slice(0, nCols).map((v, j) => this.celula(cs[Math.min(j, cs.length - 1)], v)).join('') + '</a:tr>'; };
+      let out = D.cab ? D.cab.map((c) => linha(cabT[0], c)).join('') : cabT.join('');
+      out += corpo.map((r, i) => linha(corpoT[corpoT.length > 1 ? i % 2 : 0], r)).join('');
+      (D.totais || []).forEach((r, i) => { out += linha(totT[Math.min(i, totT.length - 1)] || corpoT[0], r); });
+      // largura das colunas: se o número de colunas mudou, a 1ª mantém a proporção e as outras dividem o resto
+      let grid = /<a:tblGrid>[\s\S]*?<\/a:tblGrid>/.exec(tbl[0])[0];
+      const ws = (grid.match(/w="(\d+)"/g) || []).map((w) => Number(w.slice(3, -1)));
+      if (ws.length && ws.length !== nCols) { const W = ws.reduce((t, w) => t + w, 0), w0 = nCols > 1 ? Math.round(Math.min(ws[0], W * 0.4)) : W, wr = nCols > 1 ? Math.floor((W - w0) / (nCols - 1)) : 0; grid = '<a:tblGrid>' + Array.from({ length: nCols }, (_, j) => `<a:gridCol w="${j ? wr : w0}"/>`).join('') + '</a:tblGrid>'; }
+      const novo = tbl[0].replace(/<a:tblGrid>[\s\S]*?<\/a:tblGrid>/, grid).replace(/(<\/a:tblGrid>)[\s\S]*(<\/a:tbl>)$/, '$1' + out + '$2');
+      return fr.replace(tbl[0], novo);
+    },
+    celula(tc, val) {
+      const o = val && typeof val === 'object', t = o ? val.t : val, cor = o ? val.cor : null, b = o ? val.b : undefined;
+      const body = /<a:txBody>[\s\S]*?<\/a:txBody>/.exec(tc); if (!body) return tc;
+      const p1 = /<a:p>[\s\S]*?<\/a:p>/.exec(body[0]), px = p1 ? p1[0] : '';
+      const pPr = (/<a:pPr\b[^>]*\/>|<a:pPr\b[\s\S]*?<\/a:pPr>/.exec(px) || [''])[0];
+      let rPr = (/<a:rPr\b[^>]*\/>|<a:rPr\b[\s\S]*?<\/a:rPr>/.exec(px) || [''])[0];
+      if (!rPr) rPr = ((/<a:endParaRPr\b[^>]*\/>|<a:endParaRPr\b[\s\S]*?<\/a:endParaRPr>/.exec(px) || [''])[0]).replace(/endParaRPr/g, 'rPr') || '<a:rPr lang="pt-BR"/>';
+      if (b === true || b === false) { rPr = rPr.replace(/\sb="[01]"/, ''); if (b) rPr = rPr.replace(/^<a:rPr\b/, '<a:rPr b="1"'); }
+      if (cor) { if (!/<\/a:rPr>$/.test(rPr)) rPr = rPr.replace(/\/>$/, '></a:rPr>'); rPr = rPr.replace(/<a:solidFill>[\s\S]*?<\/a:solidFill>/, '').replace(/^(<a:rPr\b[^>]*>)/, `$1<a:solidFill><a:srgbClr val="${cor}"/></a:solidFill>`); }
+      const np = `<a:p>${pPr}<a:r>${rPr}<a:t>${xmlEsc(t == null ? '' : t)}</a:t></a:r></a:p>`;
+      const nb = body[0].replace(/<a:p>[\s\S]*?<\/a:p>|<a:p\/>/g, '').replace('</a:txBody>', np + '</a:txBody>');
+      return tc.replace(body[0], nb);
     },
     /** Tabela ou cartões no lugar do gráfico (mesma posição e tamanho). */
     quadroXml(frame, S, tipo) {
@@ -312,7 +402,8 @@
       try {
         this.mdMsg = 'Juntando os números do Book (pode levar uns minutos na primeira vez)…'; this.render();
         await this.carregarTudo();
-        const V = this.valores(cols), S = this.series(cols);
+        const D = this.dadosSlides ? this.dadosSlides(cols) : { v: {}, T: {}, S: {} }, V = Object.assign(this.valores(cols), D.v), S = Object.assign(this.series(cols), D.S), TB = D.T;
+        if (V.pipe_quente && this._vgvmlAno) { const q = Number(String(V.pipe_quente).replace(/\./g, '').replace(',', '.')) * 1e6; V.pipe_quente_x = this.f1(q / this._vgvmlAno, 1) + '×'; }
         const L = await this.lerPptx(await this.arquivoDe(m));
         const manter = m.slides ? new Set(m.slides) : null, faltou = new Set();
         const relsDe = (arq) => arq.replace(/slides\/(slide\d+\.xml)$/, 'slides/_rels/$1.rels');
@@ -326,15 +417,16 @@
           const relsTxt = L.Z.file(relsDe(sl.arq)) ? await L.Z.file(relsDe(sl.arq)).async('string') : '';
           const frames = [];
           x.replace(/<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/g, (fr) => { const b = /name="\{\{bloco:([a-z0-9_]+)\}\}"/i.exec(fr); if (b) frames.push({ fr, bloco: b[1] }); return fr; });
+          x = x.replace(/<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/g, (fr) => { const b = /name="\{\{tabela:([a-z0-9_]+)\}\}"/i.exec(fr); if (!b) return fr; if (!TB[b[1]]) { faltou.add('tabela ' + b[1]); return fr; } try { return this.trocarTabela(fr, TB[b[1]]); } catch (e) { faltou.add('tabela ' + b[1]); return fr; } });
           for (const f of frames) {
-            const dados = S[f.bloco]; if (!dados) continue;
+            const dados = S[f.bloco]; if (!dados) { faltou.add('gráfico ' + f.bloco); continue; }
             const vis = this.mdEscolhas[f.bloco] || 'original';
             if (vis === 'original') {
               const rid = /<c:chart\b[^>]*r:id="([^"]+)"/.exec(f.fr); const alvo = rid ? new RegExp('Id="' + rid[1] + '"[^>]*Target="([^"]+)"').exec(relsTxt) || new RegExp('Target="([^"]+)"[^>]*Id="' + rid[1] + '"').exec(relsTxt) : null;
-              if (alvo) { const caminho = 'ppt/' + alvo[1].replace(/^\.\.\//, ''); const cf = L.Z.file(caminho); if (cf) L.Z.file(caminho, this.trocarChart(await cf.async('string'), dados)); }
+              if (alvo) { const caminho = 'ppt/' + alvo[1].replace(/^\.\.\//, ''); const cf = L.Z.file(caminho); if (cf) { L.Z.file(caminho, this.trocarChart(await cf.async('string'), dados)); await this.trocarPlanilha(L.Z, caminho, dados); } }
             } else x = x.replace(f.fr, this.quadroXml(f.fr, dados, vis));
           }
-          const temNumero = /<a:t>[^<]*\d[^<]*<\/a:t>/.test(x) || /<c:chart\b/.test(x);
+          const temNumero = /<c:chart\b|<a:tbl>/.test(x) || /<a:t>[^<]*\d[.,%][^<]*<\/a:t>/.test(x);
           if (!tinha && temNumero && n > 1) x = x.replace('</p:spTree>', this.avisoXml() + '</p:spTree>');
           L.Z.file(sl.arq, x);
         }
@@ -370,6 +462,8 @@
     htmlModelos(cols) {
       if (!this.modelos) return this.precisa('os modelos');
       const P = cols[0], adm = this.isAdm(), sel = (this.modelos || []).find((m) => m.id === this.mdSel);
+      const chT = this.chaveFoto(this.tipo, this.ano, this.n);
+      if (this.fotos && this._textosDe !== chT) { this.textos = Object.assign({}, (this.fotos[chT] || {}).rascunho || {}); this._textosDe = chT; }
       const linhas = (this.modelos || []).map((m) => `<tr class="${m.id === this.mdSel ? 'mf-dif' : ''}"><td class="l"><a href="javascript:void(0)" onclick="OrionBookApp.mdSel='${m.id}';OrionBookApp.render()"><b>${this.esc(m.nome)}</b></a><br><small>${this.esc(m.arquivoNome || '')}</small></td><td>${this.esc(m.publico)}</td><td>${m.slides ? m.slides.length + ' slides' : 'todos'}</td>
         <td>${m.status === 'aprovado' ? '<span class="bk-pos">aprovado</span>' : '<span class="mf-neg">pendente</span>'}<br><small>${this.esc(m.status === 'aprovado' ? (m.aprovadoPor || '') : (m.criadoPor || ''))}</small></td>
         <td>${m.status !== 'aprovado' && adm ? `<button type="button" class="btn btn-primary" style="height:32px" onclick="OrionBookApp.aprovarModelo('${m.id}')">Aprovar</button>` : ''} <button type="button" class="btn btn-secondary" style="height:32px" onclick="OrionBookApp.baixarModelo('${m.id}')">Baixar o modelo</button></td></tr>`).join('');
@@ -384,6 +478,9 @@
           ${blocos ? `<h4 class="bk-sec">Visual de cada bloco nesta montagem</h4><table class="cc-table mf-tab"><thead><tr><th class="l">Bloco</th><th>Visual</th></tr></thead><tbody>${blocos}</tbody></table>
           <div class="mf-barra" style="align-items:flex-end"><label>Guardar estas escolhas como<input id="bkm-preset" class="idx-input" style="width:240px;height:40px" placeholder="ex.: Book trimestral – diretoria"></label><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.guardarPreset('${sel.id}')">Guardar escolhas</button>
           ${(sel.presets || []).length ? `<label>Usar escolhas guardadas<select class="idx-select" onchange="OrionBookApp.usarPreset('${sel.id}', this.value)"><option value="">—</option>${sel.presets.map((p) => `<option>${this.esc(p.nome)}</option>`).join('')}</select></label>` : ''}</div>` : ''}
+          ${(c.textos || []).length ? `<h4 class="bk-sec">Comentários dos slides de ${this.esc(P.rot)}</h4><p class="bk-fonte">Textos de análise que entram nos slides (o que ficar vazio sai em branco). Ficam guardados com o período, junto da manchete e da leitura da aba Fechamento.</p>
+            ${c.textos.map((t) => { const k = t.replace(/^texto_/, ''), sl = (c.porSlideTextos || {})[t]; return `<label class="bk-txt">${this.esc(k.replace(/_/g, ' '))}${sl ? ' <small>(slide ' + sl + ')</small>' : ''}<textarea class="avsol-texto" rows="2" oninput="OrionBookApp.setTexto('${this.esc(k)}', this.value)">${this.esc((this.textos || {})[k] || '')}</textarea></label>`; }).join('')}
+            <div class="mf-barra"><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.gravarRascunho()">Guardar os comentários</button><span>${this.esc(this.msgFech || '')}</span></div>` : ''}
           <div class="mf-barra"><button type="button" class="btn btn-primary" style="height:40px" ${sel.status === 'aprovado' ? '' : 'disabled title="Falta a aprovação de um administrador"'} onclick="OrionBookApp.gerar('${sel.id}')">Gerar a apresentação de ${this.esc(P.rot)}</button></div></div>`;
       }
       const grupos = {}; VARS.forEach(([t, g, d]) => { (grupos[g] = grupos[g] || []).push([t, d]); });
