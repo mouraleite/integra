@@ -23295,6 +23295,7 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
       } else {
         valor = centavos;
         pct = bruto > 0.009 ? (valor / bruto) * 100 : 0;
+        renegMostrarPctDigitado(sel, pct);
       }
     }
   } else if (inp && document.activeElement !== inp) {
@@ -23319,6 +23320,23 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
     valor = Math.round(bruto * (pct / 100) * 100) / 100;
   }
   return { pct: pct, valor: valor, ok: ok };
+}
+
+/* Valor digitado: a lista do Sinal (%) mostra o percentual que ele dá (ex.: 50,62%). */
+function renegMostrarPctDigitado(sel, pct) {
+  if (!sel) return;
+  const v = String(Math.round(pct * 100) / 100);
+  let opt = Array.from(sel.options).find((o) => o.value === v);
+  if (!opt) {
+    Array.from(sel.querySelectorAll("option[data-digitado]")).forEach((o) => o.remove());
+    opt = document.createElement("option");
+    opt.value = v;
+    opt.setAttribute("data-digitado", "1");
+    opt.textContent = renegFmtPct(pct) + "%";
+    const depois = Array.from(sel.options).find((o) => Number(o.value) > pct);
+    sel.insertBefore(opt, depois || null);
+  }
+  sel.value = v;
 }
 
 function renegPreencherSinal(min, max) {
