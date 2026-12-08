@@ -13759,3 +13759,6 @@ div.cem-previa { white-space: normal; }
 /* 08/12/2026: Dashboard Comercial › Perfil do distrato */
 .com-perfil-aviso { display: flex; gap: 10px; align-items: center; color: #105436; }
 .com-perfil-mega { color: #b45309; background: #fffbeb; border-color: #fcd34d; font-weight: 600; }
+
+/* Percentuais dos empreendimentos: campo que vem do Integra (travado) */
+.mfp-trava { background: #eef6f1; color: #105436; white-space: nowrap; }
