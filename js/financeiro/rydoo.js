@@ -682,7 +682,7 @@ const RydooApp = {
     let acao = "";
     if (g && g.billId) {
       const pago = g.reemPago ? `<span class="rydoo-tag rydoo-tag-ok">Já pago</span>` : "";
-      acao = `<button type="button" class="rydoo-titulo" title="Abrir o analítico do título" onclick="event.stopPropagation(); RydooApp.abrirTitulo(decodeURIComponent('${arg}'))">Título ${this.esc(g.billId)}</button>${pago}`;
+      acao = `<button type="button" class="rydoo-titulo" title="Abrir o analítico do título" onclick="event.stopPropagation(); RydooApp.abrirTitulo(decodeURIComponent('${arg}'))">Título ${this.esc(g.billId)}</button>${(g.billIdsExtras || []).map((x) => `<span class="rydoo-tag" title="Segundo título: centro de custo de outra empresa">+ ${this.esc(x)}</span>`).join("")}${pago}`;
     } else if (pronto) {
       const off = alertas || g.billBusy ? "disabled" : "";
       const title = alertas ? "Revise os alertas antes de gerar o título" : "Gerar o título no Sienge e enviar o fechamento por e-mail";
@@ -1277,6 +1277,7 @@ const RydooApp = {
         next.banks = old.banks;
         next.bankStatus = old.bankStatus;
         next.billId = old.billId;
+        next.billIdsExtras = old.billIdsExtras;
       });
       this.renderList();
     }
@@ -1957,6 +1958,7 @@ const RydooApp = {
           continue;
         }
         g.billId = billId;
+        g.billIdsExtras = Array.isArray(data.billIds) ? data.billIds.map(String).filter((x) => x !== billId) : [];
         g.bankSent = !!data.bankSent;
       } catch (e) {}
     }
@@ -2056,6 +2058,90 @@ const RydooApp = {
     const n = parseInt(company, 10);
     if (!n) throw new Error("Não encontrei a empresa do centro de custo " + ccId + ".");
     return n;
+  },
+
+  /** Empresa (Sienge) de um centro de custo, com cache. */
+  async empresaDoCc(ccId) {
+    const id = String(ccId || "").trim();
+    if (!id) return 0;
+    if (!this._empresaCc) this._empresaCc = {};
+    if (this._empresaCc[id]) return this._empresaCc[id];
+    let company = "";
+    try {
+      if (window.SiengeAPI && typeof SiengeAPI.getCostCenters === "function") {
+        const list = await SiengeAPI.getCostCenters();
+        const cc = (list || []).find((c) => String(c.id) === id);
+        company = cc && (cc.companyId || cc.idCompany || (cc.company && cc.company.id) || "");
+      }
+    } catch (e) {}
+    if (!company) {
+      const raw = await siengeFetchWithRetry("/cost-centers/" + encodeURIComponent(id));
+      company = raw && (raw.companyId || raw.idCompany || (raw.company && raw.company.id) || "");
+    }
+    const n = parseInt(company, 10) || 0;
+    if (n) this._empresaCc[id] = n;
+    return n;
+  },
+
+  /** Separa as despesas reembolsáveis por empresa do centro de custo. A empresa de maior valor vem primeiro. */
+  async separarPorEmpresa(rows) {
+    const grupos = new Map();
+    for (const r of rows) {
+      if (r.reembolsa === false) continue;
+      const cc = this.ccIdOf(r);
+      if (!cc) continue;
+      const emp = await this.empresaDoCc(cc);
+      if (!emp) throw new Error("Não encontrei a empresa do centro de custo " + cc + " no Sienge.");
+      if (!grupos.has(emp)) grupos.set(emp, []);
+      grupos.get(emp).push(r);
+    }
+    if (!grupos.size) throw new Error("Nenhum centro de custo para identificar a empresa.");
+    return Array.from(grupos.entries())
+      .map(([empresa, lista]) => ({ empresa: empresa, rows: lista, valor: this.somaReembolso(lista) }))
+      .filter((x) => x.valor > 0)
+      .sort((a, b) => b.valor - a.valor);
+  },
+
+  async criarBillReembolso(o) {
+    const payload = {
+      debtorId: o.debtorId,
+      creditorId: o.creditorId,
+      documentIdentificationId: "REEM",
+      documentNumber: o.docNum,
+      issueDate: o.hoje,
+      installmentsNumber: 1,
+      indexId: 0,
+      baseDate: o.hoje,
+      dueDate: o.vencimento,
+      billDate: o.hoje,
+      totalInvoiceAmount: o.total,
+      notes: o.obs,
+      discount: 0,
+      budgetCategories: this.orcamento(o.rows),
+      departmentsCost: [{ departmentId: o.departmentId, percentage: 100 }],
+      buildingsCost: [],
+      taxes: [],
+      units: []
+    };
+    const created = await this.siengeJson("/bills", {
+      method: "POST",
+      headers: { Authorization: this.siengeAuth(), Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    let id = created.body && (created.body.id || created.body.billId);
+    if (!id) {
+      const loc = created.res.headers.get("Location") || created.res.headers.get("location") || "";
+      const last = loc.split("/").filter(Boolean).pop();
+      if (last && !isNaN(parseInt(last, 10))) id = last;
+    }
+    if (!id) {
+      const busca = await siengeFetchWithRetry("/bills?startDate=" + o.hoje + "&endDate=" + o.hoje + "&debtorId=" + o.debtorId + "&creditorId=" + o.creditorId);
+      const found = ((busca && busca.results) || []).find((b) => String(b.documentNumber) === o.docNum && Math.abs((Number(b.totalInvoiceAmount) || 0) - o.total) < 0.01)
+        || ((busca && busca.results) || []).find((b) => String(b.documentNumber) === o.docNum);
+      if (found && found.id) id = found.id;
+    }
+    if (!id) throw new Error("O Sienge criou o título, mas não devolveu o número.");
+    return id;
   },
 
   async departamentoTesouraria() {
@@ -2375,6 +2461,13 @@ const RydooApp = {
     const vencErro = this.vencimentoInvalido();
     if (vencErro) return fail(vencErro);
     const vencimento = this.vencimento();
+    // 08/12/2026: cada centro de custo vai para a empresa dele no Sienge; empresas diferentes geram títulos separados.
+    let porEmpresa = [];
+    try {
+      porEmpresa = await this.separarPorEmpresa(reembolso);
+    } catch (e) {
+      return fail((e && e.message) || "Não consegui identificar a empresa dos centros de custo.");
+    }
     if (!options.skipConfirm) {
       let banco = "Sem conta bancária no cadastro.";
       if (g.bankStatus === "loading") banco = "Lendo dados bancários…";
@@ -2391,6 +2484,7 @@ const RydooApp = {
           ["Observação", obs],
           ["Lançamentos", String(reembolso.length)],
           ["Dados bancários", banco],
+          ...(porEmpresa.length > 1 ? [["Títulos", porEmpresa.length + " (um por empresa): " + porEmpresa.map((p) => "empresa " + p.empresa + " " + this.money(p.valor)).join(" · ")]] : []),
           ["Valor", this.money(total), true]
         ],
         aviso: "O título é gerado no Sienge e o fechamento segue por e-mail para o credor, enviado pela financeiro@mouraleite.com.br.",
@@ -2408,75 +2502,50 @@ const RydooApp = {
     g.billBusy = true;
     this.renderList();
     let billId = "";
+    const titulos = [];
     try {
-      step("Criando título de " + pessoa + "…", options.bulk ? basePct + 5 : 20);
-      const debtorId = await this.empresaDoReembolso(reembolso);
       const departmentId = await this.departamentoTesouraria();
       const hoje = this.hojeIso();
-      const payload = {
-        debtorId: debtorId,
-        creditorId: parseInt(g.creditor.id, 10),
-        documentIdentificationId: "REEM",
-        documentNumber: docNum,
-        issueDate: hoje,
-        installmentsNumber: 1,
-        indexId: 0,
-        baseDate: hoje,
-        dueDate: vencimento,
-        billDate: hoje,
-        totalInvoiceAmount: total,
-        notes: obs,
-        discount: 0,
-        budgetCategories: this.orcamento(reembolso),
-        departmentsCost: [{ departmentId: departmentId, percentage: 100 }],
-        buildingsCost: [],
-        taxes: [],
-        units: []
-      };
-      const created = await this.siengeJson("/bills", {
-        method: "POST",
-        headers: {
-          Authorization: this.siengeAuth(),
-          Accept: "application/json",
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(payload)
-      });
-      billId = created.body && (created.body.id || created.body.billId);
-      if (!billId) {
-        const loc = created.res.headers.get("Location") || created.res.headers.get("location") || "";
-        const last = loc.split("/").filter(Boolean).pop();
-        if (last && !isNaN(parseInt(last, 10))) billId = last;
+      for (let i = 0; i < porEmpresa.length; i++) {
+        const parte = porEmpresa[i];
+        const valorParte = porEmpresa.length === 1 ? total : Math.round(this.somaReembolso(parte.rows) * 100) / 100;
+        step("Criando título de " + pessoa + (porEmpresa.length > 1 ? " (empresa " + parte.empresa + ")" : "") + "…", options.bulk ? basePct + 5 : 20 + i * 8);
+        const id = await this.criarBillReembolso({
+          debtorId: parte.empresa, creditorId: parseInt(g.creditor.id, 10), docNum: docNum, hoje: hoje,
+          vencimento: vencimento, total: valorParte, obs: obs, rows: parte.rows, departmentId: departmentId
+        });
+        titulos.push({ id: String(id), empresa: parte.empresa, total: valorParte });
+        if (!billId) { billId = String(id); g.billId = billId; }
+        logs.push("Título criado. Sienge ID: " + id + " · empresa " + parte.empresa + " · " + this.money(valorParte));
       }
-      if (!billId) {
-        const busca = await siengeFetchWithRetry("/bills?startDate=" + hoje + "&endDate=" + hoje + "&debtorId=" + debtorId + "&creditorId=" + parseInt(g.creditor.id, 10));
-        const found = ((busca && busca.results) || []).find((b) => String(b.documentNumber) === docNum);
-        if (found && found.id) billId = found.id;
-      }
-      if (!billId) throw new Error("O Sienge criou o título, mas não devolveu o número.");
-      g.billId = String(billId);
-      logs.push("Título criado. Sienge ID: " + billId);
-      let bankOk = false;
+      g.billIdsExtras = titulos.slice(1).map((t) => t.id);
+      let bankOk = true;
       let bankMsg = "";
-      step("Enviando dados bancários do título " + billId + "…", options.bulk ? basePct + 12 : 55);
       g.bankBusy = true;
       g.bankError = "";
       this.renderList();
-      try {
-        if (!g.bank) await this.loadBank(g);
-        const banco = await this.enviarDadosBancarios(billId, g.bank, g.creditor.name);
-        banco.logs.forEach((line) => logs.push(line));
-        bankOk = banco.ok;
-        if (!bankOk) bankMsg = banco.logs.join(" ");
-      } catch (e) {
-        bankMsg = (e && e.message) ? e.message : "Falha ao enviar os dados bancários.";
-        logs.push(bankMsg);
+      if (!g.bank) { try { await this.loadBank(g); } catch (e) {} }
+      for (const t of titulos) {
+        step("Enviando dados bancários do título " + t.id + "…", options.bulk ? basePct + 12 : 55);
+        try {
+          const banco = await this.enviarDadosBancarios(t.id, g.bank, g.creditor.name);
+          banco.logs.forEach((line) => logs.push(line));
+          if (!banco.ok) { bankOk = false; bankMsg = (bankMsg ? bankMsg + " " : "") + banco.logs.join(" "); }
+        } catch (e) {
+          bankOk = false;
+          const m = (e && e.message) ? e.message : "Falha ao enviar os dados bancários.";
+          bankMsg = (bankMsg ? bankMsg + " " : "") + m;
+          logs.push(m);
+        }
       }
       g.bankBusy = false;
       g.bankSent = bankOk;
       g.bankError = bankOk ? "" : (bankMsg || "Dados bancários não enviados.");
-      step("Anexando PDF do título " + billId + "…", options.bulk ? basePct + 16 : 70);
-      const fechamento = await this.anexarPdf(g, rows, billId);
+      let fechamento = null;
+      for (const t of titulos) {
+        step("Anexando PDF do título " + t.id + "…", options.bulk ? basePct + 16 : 70);
+        fechamento = await this.anexarPdf(g, rows, t.id);
+      }
       logs.push("PDF anexado.");
       step("Enviando e-mail do fechamento de " + pessoa + "…", options.bulk ? basePct + 20 : 88);
       let mailOk = false;
@@ -2503,7 +2572,7 @@ const RydooApp = {
       }
       g.emailSent = mailOk;
       g.emailError = mailOk ? "" : mailMsg;
-      await this.guardarTitulo(g, billId, docNum, obs, total, { bankSent: bankOk, emailSent: mailOk, emailTo: emails.join(", ") });
+      await this.guardarTitulo(g, billId, docNum, obs, total, { bankSent: bankOk, emailSent: mailOk, emailTo: emails.join(", "), billIds: titulos.map((t) => t.id), empresas: titulos.map((t) => t.empresa) });
       g.billBusy = false;
       if (!options.bulk) this.setJob(mailOk ? ("Título " + billId + " gerado e e-mail enviado.") : ("Título " + billId + " gerado. O e-mail não saiu."), 100);
       this.renderList();
@@ -2528,7 +2597,9 @@ const RydooApp = {
         }
       });
       if (!options.silent) {
-        const partes = ["Título " + billId + " gerado no Sienge."];
+        const partes = [titulos.length > 1
+          ? ("Os centros de custo são de " + titulos.length + " empresas: foram gerados os títulos " + titulos.map((t) => t.id + " (empresa " + t.empresa + ", " + this.money(t.total) + ")").join(" e ") + " no Sienge.")
+          : ("Título " + billId + " gerado no Sienge.")];
         partes.push(mailOk ? "E-mail enviado para " + emails.join(", ") + ", com cópia para o financeiro." : "O e-mail não foi enviado. " + mailMsg);
         if (!bankOk) partes.push("Os dados bancários não foram enviados. " + bankMsg);
         alert(partes.join(" "));
@@ -2541,6 +2612,11 @@ const RydooApp = {
       const msg = (e && e.message) ? e.message : "Não consegui gerar o título no Sienge.";
       logs.push(msg);
       if (!options.bulk) this.clearJob();
+      if (titulos.length) {
+        // Títulos já criados no Sienge ficam registrados para não gerar de novo.
+        g.billIdsExtras = titulos.slice(1).map((t) => t.id);
+        try { await this.guardarTitulo(g, billId, docNum, obs, total, { billIds: titulos.map((t) => t.id), empresas: titulos.map((t) => t.empresa) }); } catch (e2) {}
+      }
       this.auditar({
         status: "erro",
         summary: "Falha ao gerar título de " + pessoa,
