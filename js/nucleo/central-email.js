@@ -1652,7 +1652,7 @@ const CentralEmailApp = {
           + (e.wesendEmailId ? " Laudo disponível." : "");
       out += `<span class="cem-chip-wesend${e.wesendErro ? " erro" : ""}" style="display:block;width:max-content;margin:4px auto 0;${e.wesendErro ? "background:#fee2e2;color:#b91c1c;" : ""}" title="${this.esc(dica)}">WeSend · ${selos.length} ${selos.length === 1 ? "selo" : "selos"}</span>`;
     }
-    if (e.whats && e.whats.enviadoEm) {
+    if (e.whats && (e.whats.enviadoEm || (e.whats.emitidoEm && e.whats.status === "enviado"))) {
       const n = Number(e.whats.selos) || 0;
       out += `<span class="cem-chip-wesend nex" style="display:block;width:max-content;margin:4px auto 0;" title="NEX também por WhatsApp (WeSend) com carimbo do tempo.">WhatsApp · ${n} ${n === 1 ? "selo" : "selos"}</span>`;
     }
@@ -1693,6 +1693,18 @@ const CentralEmailApp = {
         dica: "Lido: o e-mail foi aberto (imagem de rastreio). O recibo de leitura do Outlook não veio: ele só chega quando o cliente aceita enviar." };
     }
     if (e.primeiraAbertura) { abertura.rot = "Aberto" + (Number(e.aberturas) > 1 ? " " + e.aberturas + "×" : ""); abertura.qdo = curta(e.primeiraAbertura); }
+    // Teste só pelo WhatsApp: não houve e-mail; entrega e leitura são as do WhatsApp da WeSend.
+    if (e.soWhats || e.canal === "wesend-whats") {
+      const w = e.whats || {};
+      envio.rot = w.status === "erro" ? "Erro no WhatsApp" : (e.status === "enviado" ? "WhatsApp" : envio.rot);
+      if (w.status === "erro") { envio.cls = "erro"; envio.dica = w.erro || ""; }
+      envio.txt = "Só WhatsApp (sem e-mail) " + this.dataHora(w.emitidoEm || e.em);
+      Object.assign(entrega, w.entregueEm ? { cls: "ok", rot: "Entregue", qdo: curta(w.entregueEm), txt: "WhatsApp entregue " + this.dataHora(w.entregueEm) }
+        : { cls: "", rot: "Aguardando", qdo: "", txt: "WhatsApp: aguardando a entrega (chega ao atualizar as confirmações)" });
+      Object.assign(leitura, w.lidoEm ? { cls: "ok", rot: "Lido", qdo: curta(w.lidoEm), txt: "WhatsApp lido " + this.dataHora(w.lidoEm) }
+        : { cls: "", rot: "Sem leitura", qdo: "", txt: "WhatsApp ainda não lido" });
+      Object.assign(abertura, { cls: "", rot: "—", qdo: "", txt: "Sem e-mail" });
+    }
     return { envio, entrega, leitura, abertura };
   },
 
@@ -1725,7 +1737,7 @@ const CentralEmailApp = {
         case "aberto": return !!e.primeiraAbertura;
         case "resposta": return !!e.respostaEm;
         case "sem_abertura": return e.status === "enviado" && !e.primeiraAbertura && !e.leituraConfirmadaEm;
-        case "wesend": return e.canal === "wesend" || !!(e.whats && e.whats.enviadoEm);
+        case "wesend": return e.canal === "wesend" || e.canal === "wesend-whats" || !!(e.whats && (e.whats.enviadoEm || e.whats.emitidoEm));
         default: return true;
       }
     });
@@ -1915,7 +1927,7 @@ const CentralEmailApp = {
   enviosWesend() {
     const a = this.acomp();
     const q = this.norm(a.busca || "");
-    return (a.lista || []).filter((e) => e && (e.canal === "wesend" || (e.whats && e.whats.enviadoEm)))
+    return (a.lista || []).filter((e) => e && (e.canal === "wesend" || e.canal === "wesend-whats" || (e.whats && (e.whats.enviadoEm || e.whats.emitidoEm))))
       .filter((e) => !q || this.norm([e.clienteNome, e.titulo, e.templateNome, e.para].join(" ")).indexOf(q) >= 0);
   },
 

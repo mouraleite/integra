@@ -847,7 +847,7 @@ module.exports = async function handler(req, res) {
       }
       await gravarEnvio(id, {
         dia, templateId, customerId, titulo, status: "enviado", em: new Date().toISOString(),
-        de: de || "padrao", caixa, para: para.join(", "), cc: cc.join(", "), extrato: anexos.length > 0,
+        de: de || "padrao", caixa, para: mandaEmail ? para.join(", ") : "WhatsApp " + (whats && whats.telefone ? telefoneMascarado(whats.telefone) : "sem celular"), cc: mandaEmail ? cc.join(", ") : "", extrato: anexos.length > 0,
         assunto, html: html.slice(0, 200000), clienteNome: String(v.nome || "").slice(0, 200), templateNome: String(t.nome || "").slice(0, 200),
         confirmacoesPedidas: !t.wesend, rastreio: !!pixel, retorno, ocorrencia,
         canal: t.wesend ? (mandaEmail ? "wesend" : "wesend-whats") : "outlook", soWhats: !mandaEmail, nex: !!nexB64 && !suspensao, carta: suspensao, evento: suspensao ? "suspensao" : "", anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
