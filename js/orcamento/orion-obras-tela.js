@@ -458,16 +458,18 @@
       let pagas = 0, prev = 0, ter = 0;
       fc.forEach((r) => { const o = Math.abs(Number(r.Obras) || 0); ter += Math.abs(Number(r.Terreno) || 0); if (r.is_forecast) prev += o; else pagas += o; });
       const terDre = (d.dre || []).find((r) => /terreno|aquisi[cç][aã]o (de )?[aá]rea/i.test(String(r.item || "")));
-      let cron = 0, rep = 0;
+      let cron = 0, rep = 0, raoRef = "";
       try {
         const cache = this.cache[item.chave];
         if (cache) {
-          cron = Object.values(this.cronogramaLinhas(item, cache)).reduce((s, l) => s + l.reduce((s2, r) => s2 + r.valor, 0), 0);
+          const rao = typeof this.raoLinhas === "function" ? this.raoLinhas(item, cache) : null;
+          if (rao) { cron = rao.linhas.reduce((s, r) => s + r.valor, 0); raoRef = rao.reg.ref_mes; }
+          else cron = Object.values(this.cronogramaLinhas(item, cache)).reduce((s, l) => s + l.reduce((s2, r) => s2 + r.valor, 0), 0);
           rep = (this.actsDe(item, "consolidado", false) || []).reduce((s, a) => s + ((a._entrada && a._entrada.previsto) || []).filter((r) => r.projetado === "repasse").reduce((s2, r) => s2 + r.valor, 0), 0);
         }
       } catch (e) { /* sem leitura */ }
       return { nome: item.nome, fase: item.status, estoqueUnidades: d.estoque_unidades || 0, vgvEstoque: d.vgv_estoque || 0, terreno: terDre ? Math.abs(Number(terDre.valor) || 0) : ter, obrasPagas: pagas, obrasPrevistas: prev,
-        cronograma: cron, repasse: rep, tirAnual: d.tir_anual, mtirAnual: Number(d.mtir_anual) || 0, payback: Number(d.payback) || 0, semExposicao: !!d.sem_exposicao, exposicao: Number(d.exposicao_maxima) || 0 };
+        cronograma: cron, raoRef, repasse: rep, tirAnual: d.tir_anual, mtirAnual: Number(d.mtir_anual) || 0, payback: Number(d.payback) || 0, semExposicao: !!d.sem_exposicao, exposicao: Number(d.exposicao_maxima) || 0 };
     },
     /** Painel "Como lemos estes números" (usado no Acompanhamento e na DFC de empreendimentos). extra = html a mais no fim. */
     htmlComoLemosPara(fatos, fecharJs, extra) {
@@ -488,11 +490,11 @@
         <header><div><div style="font-size:0.66rem;font-weight:800;color:#f37021;text-transform:uppercase;letter-spacing:.06em">Método</div><div style="font-size:1.2rem;font-weight:800;color:#105436">Como lemos estes números</div><div style="font-size:0.8rem;color:#6b8474">${fatos ? this.esc([fatos.nome, fatos.fase].filter(Boolean).join(" · ")) : "O método é o mesmo em todos os produtos. Abra um empreendimento para ver os números desta obra."}</div></div>
           <button type="button" class="btn oac-out" style="height:34px;align-self:flex-start;white-space:nowrap;padding:0 12px" onclick="${fecharJs}">✕ Fechar</button></header>
         <div class="corpo">
-          ${fatos ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${tile("Obra paga", this.miPainel(fatos.obrasPagas))}${tile("Obra a pagar (títulos + cronograma)", this.miPainel(fatos.obrasPrevistas))}${tile("Saldo do cronograma de obra", this.miPainel(fatos.cronograma || 0))}${tile("Terreno", this.miPainel(fatos.terreno))}${tile("Repasse projetado ao parceiro", this.miPainel(fatos.repasse || 0))}</div>` : ""}
+          ${fatos ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${tile("Obra paga", this.miPainel(fatos.obrasPagas))}${tile(fatos.raoRef ? "Obra a pagar (RAO da engenharia)" : "Obra a pagar (títulos + cronograma)", this.miPainel(fatos.obrasPrevistas))}${tile(fatos.raoRef ? `Projetado do RAO de ${fatos.raoRef.slice(5)}/${fatos.raoRef.slice(0, 4)}` : "Saldo do cronograma de obra", this.miPainel(fatos.cronograma || 0))}${tile("Terreno", this.miPainel(fatos.terreno))}${tile("Repasse projetado ao parceiro", this.miPainel(fatos.repasse || 0))}</div>` : ""}
           <div style="display:flex;flex-direction:column;gap:12px">
             ${camada("#105436", "1. Pago", "As baixas do Sienge (caixa e bancos), pela visão DFC do Integra, desde 2016 e em todas as empresas dos centros de custo da obra (um custo pago por outra empresa com o centro da obra também entra).")}
-            ${camada("#1b8253", "2. Comprometido", "Os títulos em aberto no Sienge, a pagar e a receber, inclusive os vencidos: já lançados, ainda sem baixa. Conta só a fatia do título que é do centro de custo.")}
-            ${camada("#f59e0b", "3. Cronograma de desembolso de obra", "O orçamento da obra no Sienge (planilhas e o % previsto de cada tarefa por mês). Entra só o saldo ainda não pago nem comprometido, comparando a mesma natureza (obra com obra, marketing com marketing), do mês que vem em diante e na proporção do cronograma. Obra encerrada não tem cronograma.")}
+            ${camada("#1b8253", "2. Comprometido", "Os títulos em aberto no Sienge, a pagar e a receber, inclusive os vencidos: já lançados, ainda sem baixa. Conta só a fatia do título que é do centro de custo. Na obra com RAO, os títulos de obra ficam dentro do projetado do RAO (não entram de novo).")}
+            ${camada("#f59e0b", "3. Custo da obra (RAO da engenharia ou cronograma do Sienge)", "Quando a obra tem RAO na tela Engenharia › Custo da obra, o que falta pagar de obra é o projetado do RAO (visão financeira), mês a mês, a partir do mês seguinte ao do RAO; meses do projetado que já passaram ficam fora (o pago vem do Sienge) e, no mês atual, entra o projetado menos o que já foi pago de obra no mês. Os títulos em aberto e o cronograma de obra não entram de novo; os de projetos, marketing e comercial continuam. Sem RAO, vale o cronograma de desembolso do Sienge (planilhas e o % previsto de cada tarefa por mês): só o saldo ainda não pago nem comprometido, comparando a mesma natureza (obra com obra, marketing com marketing), do mês que vem em diante e na proporção do cronograma. Obra encerrada não tem cronograma. RAO novo de outra obra passa a valer sozinho.")}
             ${camada("#0284c7", "4. Venda do estoque", "As unidades em estoque são vendidas no ritmo médio dos últimos 6 meses que tiveram venda, ao preço médio do m² desses meses, e recebidas nos mesmos planos (número de parcelas) dessas vendas.")}
             ${camada("#7c3aed", "5. Repasse ao parceiro", "A regra da Prestação de Contas do Integra: em cada mês futuro, o que entra e sai nas contas da parceria vezes o % do parceiro (Parametrização de Parceiro). Despesa bancária e os próprios repasses ficam fora. O resultado é pago no mês seguinte; mês negativo acumula e é abatido dos meses seguintes. Repasses já lançados em aberto no Sienge são descontados para não contar duas vezes. Só na visão consolidada; em sociedade não se aplica.")}
           </div>

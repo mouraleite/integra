@@ -86,6 +86,8 @@ const OrionObrasApp = {
       this.passo = "Lendo o último cálculo guardado…"; this.render();
       const snap = await fc.getDocs(fc.collection(window.OrionBanco.db, "orion_acompanhamento_cache"));
       snap.forEach((x) => { const d = x.data(); if (d && d.chave) this.cache[d.chave] = d; });
+      this.passo = "Lendo o RAO das obras (Engenharia › Custo da obra)…"; this.render();
+      await this.carregarRao();
       this.passo = "Lendo a Parametrização de Parceiro…"; this.render();
       await this.garantirParcerias();
     } catch (e) { this.erro = e.message || String(e); }
@@ -376,6 +378,48 @@ const OrionObrasApp = {
    * Cada resultado leva _entrada (as linhas usadas), que a DFC de empreendimentos mostra.
    */
   /** opts.semRepasse: sem os repasses ao parceiro/terrenista (04.01, pagos e projetados), para comparar com a viabilidade (100% do empreendimento). */
+  /* ---------- 08/12/2026: custo da obra pelo RAO da engenharia (tela Engenharia › Custo da obra) ----------
+   * Obra com RAO: o que falta pagar de obra é o projetado do RAO (visão financeira), mês a mês, depois do mês do RAO;
+   * os títulos em aberto de obra e o cronograma de obra do Sienge saem (os de marketing, comercial etc. continuam).
+   * Meses do projetado que já passaram ficam fora (o pago vem do Sienge); no mês atual entra o projetado menos o já pago
+   * de obra no mês. Sem RAO, vale o cronograma de desembolso do Sienge. RAO novo de outra obra é lido sozinho. */
+  CAMPOS_OBRA: ["obras", "adm_obra", "custo_extra_obra"],
+  async carregarRao() {
+    this.rao = {};
+    try {
+      if (!window.sb) return;
+      const r = await window.sb.from("engenharia_rao").select("id, obra_cc, obra_nome, ref_mes, dados, atualizado_em");
+      ((r && r.data) || []).forEach((x) => { const k = String(x.obra_cc); if (!this.rao[k] || String(x.ref_mes) > String(this.rao[k].ref_mes)) this.rao[k] = x; });
+    } catch (e) { this.rao = {}; }
+  },
+  raoDoGrupo(g) {
+    if (!this.rao) return null;
+    const ccs = g.membros.map((m) => String(m.cc));
+    const achados = Object.values(this.rao).filter((x) => ccs.indexOf(String(x.obra_cc)) >= 0);
+    return achados.length ? achados.sort((a, b) => String(b.ref_mes).localeCompare(String(a.ref_mes)))[0] : null;
+  },
+  ehObraNatureza(r) {
+    if (!r || r.tipo !== "OUTCOME") return false;
+    const x = this.C().lerLinha(r, {});
+    return !!(x && x.tipo === "SAIDA" && this.CAMPOS_OBRA.indexOf(x.campo) >= 0);
+  },
+  /** Linhas futuras de obra do RAO (visão financeira), já sem os meses passados e com o mês atual descontado do pago. */
+  raoLinhas(g, cache) {
+    const reg = this.raoDoGrupo(g);
+    if (!reg || !reg.dados) return null;
+    const C = this.C(), d = reg.dados, b = d.financeiro || {}, meses = d.meses || [], hoje = this.hoje();
+    let pagoMes = 0;
+    cache.centros.forEach((c) => { const ent = this.entradaDe(g, c); ((ent && ent.real) || []).forEach((r) => { if (r.mes === hoje && this.ehObraNatureza(r)) { const x = C.lerLinha(r, {}); pagoMes += x ? x.val : 0; } }); });
+    const linhas = [];
+    meses.forEach((k, i) => {
+      if (k <= reg.ref_mes || k < hoje) return;
+      let v = Number((b.projetado || [])[i]) || 0;
+      if (k === hoje) v = Math.max(0, v - pagoMes);
+      if (!(v > 0.005)) return;
+      linhas.push({ tipo: "OUTCOME", categoria: `Custo da obra (RAO da engenharia de ${reg.ref_mes.slice(5)}/${reg.ref_mes.slice(0, 4)})`, plano: "", grupo: "OBRAS", gid: C.gidDe("04.03"), mes: k, valor: Math.round(v * 100) / 100, projetado: "rao" });
+    });
+    return { reg, linhas, alvo: String(reg.obra_cc) };
+  },
   actsDe(g, visao, kpisOnly, opts) {
     opts = opts || {};
     const ehRepasse = (r) => r && r.tipo === "OUTCOME" && (r.gid === "g_04_01" || String(r.grupo || "").toUpperCase() === "REPASSES TERRENISTAS");
@@ -383,10 +427,20 @@ const OrionObrasApp = {
     if (!cache) return null;
     const tma = this.tmaDe(g.membros.map((m) => m.cc)), hoje = this.hoje();
     const extras = this.cronogramaLinhas(g, cache), imp = this.impostosProjetados(!!kpisOnly);
+    const rao = this.raoLinhas(g, cache);
+    if (rao) {
+      // com RAO: o cronograma de obra sai (fica o de projetos, marketing…); o projetado do RAO entra no centro da obra
+      Object.keys(extras).forEach((cc) => { extras[cc] = extras[cc].filter((r) => r.grupo !== "OBRAS"); });
+      const lidos = cache.centros.map((c) => String(c.cc));
+      const alvo = lidos.indexOf(rao.alvo) >= 0 ? rao.alvo : lidos.indexOf(String(this.centroAlvo(g))) >= 0 ? String(this.centroAlvo(g)) : lidos[0];
+      extras[alvo] = (extras[alvo] || []).concat(rao.linhas);
+    }
     // impostos futuros: linhas do Lucro Presumido calculadas por empresa (impostosProjetados), não mais dentro do centro
     const calc = (c, mais) => {
       const obra = (this.obras || []).find((o) => o.cc === c.cc) || {};
       let ent = this.entradaDe(g, c); // rateio de obra entre produtos: parte deste empreendimento
+      // com RAO, os títulos em aberto de obra já estão no projetado do RAO
+      if (rao && ent) ent = Object.assign({}, ent, { previsto: (ent.previsto || []).filter((r) => !this.ehObraNatureza(r)) });
       if (opts.semRepasse && ent) ent = Object.assign({}, ent, { real: (ent.real || []).filter((r) => !ehRepasse(r)), previsto: (ent.previsto || []).filter((r) => !ehRepasse(r)) });
       const entrada = Object.assign({}, ent, { previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
       const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: null, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: false }, this.optsVisao(c.cc, visao)));
