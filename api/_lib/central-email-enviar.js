@@ -496,6 +496,16 @@ module.exports = async function handler(req, res) {
       return responder(res, 200, await wesendWhats.testar(id));
     } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }
+  // NEX anexa de um envio (o mesmo PDF que foi no e-mail da WeSend, guardado no Storage no envio).
+  if (typeof corpo.nexEnvio === "string" && corpo.nexEnvio) {
+    try {
+      const envioId = String(corpo.nexEnvio).replace(/[^\w-]/g, "_").slice(0, 300);
+      const d = await supabaseAdmin().storage.from("arquivos").download("wesend-nex/" + envioId + ".pdf");
+      if (d.error || !d.data) return responder(res, 404, { error: "O PDF da NEX deste envio não foi guardado." });
+      const e = await lerEnvio(String(corpo.nexEnvio)).catch(() => null);
+      return responder(res, 200, { nome: "Notificação extrajudicial " + String((e && e.titulo) || "") + ".pdf", base64: Buffer.from(await d.data.arrayBuffer()).toString("base64") });
+    } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
+  }
   // Carimbos do WhatsApp de um envio (zip de cada selo, guardados no Storage pelas confirmações).
   if (typeof corpo.carimbosWhats === "string" && corpo.carimbosWhats) {
     try {
@@ -726,6 +736,13 @@ module.exports = async function handler(req, res) {
           assunto, html, anexos: anexosW
         });
         reservouWesend = false;
+        // Guarda a NEX que foi anexa, para baixar ao lado do laudo (Acompanhamento e aba WeSend).
+        if (nexB64) {
+          try {
+            const up = await supabaseAdmin().storage.from("arquivos").upload("wesend-nex/" + String(id).replace(/[^\w-]/g, "_") + ".pdf", Buffer.from(nexB64, "base64"), { contentType: "application/pdf", upsert: true });
+            if (up.error) throw new Error(up.error.message);
+          } catch (eN) { console.warn("[central-email-enviar] guardar NEX " + String((eN && eN.message) || eN).slice(0, 160)); }
+        }
         if (vaga.cruzouAlerta) wesendCota.avisar("email", "alerta", vaga.usados, vaga.limite).catch(() => {});
         r.cotaWesend = { usados: vaga.usados, limite: vaga.limite };
         // NEX também por WhatsApp (template aprovado na WeSend), com a mesma NEX em PDF.
