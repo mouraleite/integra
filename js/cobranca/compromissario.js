@@ -212,12 +212,62 @@ const CompromissarioApp = {
     return list.find((c) => String(c.id) === String(id)) || null;
   },
 
-  /** Sem registro = habilitado (não quebra o fluxo atual). Só bloqueia se enabled === false. */
+  /* 08/12/2026: quem vai para a prefeitura sai da Previsão TVO Cliente do Acompanhamento de obra
+     (Engenharia). Obra no acompanhamento com TVO ainda no futuro não vai; TVO já passado ou empreendimento
+     fora do acompanhamento (obra entregue) vai. A parametrização é só na tela de Acompanhamento de obra. */
+  _acompObra: null,
+  _ccComContrato: null,
+
+  hojeSp() {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  },
+
+  linhasAcompObra() {
+    if (this._acompObra) return this._acompObra.linhas;
+    return (typeof window.distratoObrasAcomp === 'function') ? (window.distratoObrasAcomp() || []) : [];
+  },
+
+  /** Carrega o Acompanhamento de obra e os centros de custo com contrato (estoque comercial). */
+  async carregarBasesPrefeitura(forcar) {
+    const DE = window.DadosEngenharia;
+    if (!DE) return;
+    const velho = (x) => !x || (Date.now() - (x.em || 0) > 10 * 60 * 1000);
+    const tarefas = [];
+    if (forcar || velho(this._acompObra)) {
+      tarefas.push(DE.lerAcompanhamento().then((doc) => {
+        const linhas = (doc && Array.isArray(doc.linhas)) ? doc.linhas : [];
+        this._acompObra = { linhas, em: Date.now() };
+        window._distObrasAcomp = { linhas, em: Date.now() };
+      }).catch((e) => console.warn('[Compromissário] acompanhamento de obra', e)));
+    }
+    if ((forcar || velho(this._ccComContrato)) && typeof DE.listarUnidadesEstoque === 'function') {
+      tarefas.push(DE.listarUnidadesEstoque({ colunas: 'id, enterprise_id, contract_id' }).then((lista) => {
+        const ids = new Set();
+        (lista || []).forEach((u) => {
+          const cc = String((u && (u.enterpriseId || u.enterprise_id)) || '').trim();
+          const ct = String((u && (u.contractId || u.contract_id)) || '').trim();
+          if (cc && ct) ids.add(cc);
+        });
+        this._ccComContrato = { ids, em: Date.now() };
+      }).catch((e) => console.warn('[Compromissário] estoque comercial', e)));
+    }
+    if (tarefas.length) await Promise.all(tarefas);
+  },
+
+  /** { vai, tvo, noAcomp } pela Previsão TVO Cliente do Acompanhamento de obra. */
+  prefeituraStatus(enterpriseId) {
+    const id = String(enterpriseId == null ? '' : enterpriseId).trim();
+    const linha = id ? this.linhasAcompObra().find((l) => String((l && l.id) || '').trim() === id) : null;
+    if (!linha) return { vai: true, tvo: '', noAcomp: false };
+    const tvo = String(linha.tvoCliente || '').slice(0, 10);
+    const valida = /^\d{4}-\d{2}-\d{2}$/.test(tvo);
+    // No acompanhamento sem TVO previsto: obra em andamento, ainda não vai.
+    return { vai: valida && tvo <= this.hojeSp(), tvo: valida ? tvo : '', noAcomp: true };
+  },
+
   isEnterpriseNotifyEnabled(enterpriseId) {
     if (enterpriseId == null || enterpriseId === '') return true;
-    const row = this.loadEmpConfigs()[String(enterpriseId)];
-    if (!row) return true;
-    return row.enabled !== false;
+    return this.prefeituraStatus(enterpriseId).vai;
   },
 
   listEmpreendimentosConfig() {
@@ -256,8 +306,15 @@ const CompromissarioApp = {
     const operatorCities = new Set(
       this.getCitiesWithAssignedOperator().map((c) => this.normalizeCityKey(c))
     );
+    const comContrato = (this._ccComContrato && this._ccComContrato.ids.size) ? this._ccComContrato.ids : null;
     return Array.from(byId.values())
+      .map((e) => {
+        const st = this.prefeituraStatus(e.id);
+        return Object.assign(e, { enabled: st.vai, tvoDate: st.tvo, noAcomp: st.noAcomp });
+      })
       .filter((e) => {
+        // Só centro de custo com unidade vendida (contrato) no estoque comercial.
+        if (comContrato && !comContrato.has(String(e.id))) return false;
         if (store[e.id]) return true;
         const ck = this.normalizeCityKey(e.city || '');
         return !!(ck && operatorCities.has(ck));
@@ -728,7 +785,7 @@ const CompromissarioApp = {
           <strong>Cidades sem configuração:</strong> ${this.escHtml(missing.join(', '))}.
           Defina e-mail ou portal antes de notificar.
         </div>` : ''}
-      <p class="comp-pref-help" style="margin:0 0 10px;">E-mail/portal de cada prefeitura. A liberação por empreendimento (TVO) fica na aba <strong>Configurações</strong>.</p>
+      <p class="comp-pref-help" style="margin:0 0 10px;">E-mail/portal de cada prefeitura. Quem vai para a prefeitura (Previsão TVO Cliente do Acompanhamento de obra) aparece na aba <strong>Configurações</strong>.</p>
       ${cities.length ? `
         <div class="cc-scroll">
           <table class="cc-table comp-pref-table">
@@ -755,6 +812,13 @@ const CompromissarioApp = {
     const host = document.getElementById('comp-pref-tab-body');
     if (!host) return;
     if (!this.state.configOpenCities) this.state.configOpenCities = new Set();
+    if ((!this._ccComContrato || !this._acompObra) && !this._carregandoBasesPref) {
+      this._carregandoBasesPref = true;
+      this.carregarBasesPrefeitura().finally(() => {
+        this._carregandoBasesPref = false;
+        if (this.state.uiTab === 'configuracoes') this.renderConfiguracoesTab();
+      });
+    }
 
     const empAll = this.listEmpreendimentosConfig();
     const empCityFilter = this.normalizeCityKey(this.state.empFilterCity || '');
@@ -788,7 +852,6 @@ const CompromissarioApp = {
 
     const empEnabledN = empRows.filter((e) => e.enabled).length;
     const empOffN = empRows.length - empEnabledN;
-    const withTvo = empRows.filter((e) => !!e.tvoDate).length;
 
     const groupsHtml = cityKeys.length ? cityKeys.map((key) => {
       const group = byCity.get(key);
@@ -796,29 +859,24 @@ const CompromissarioApp = {
       const rows = group.rows;
       const onN = rows.filter((e) => e.enabled).length;
       const offN = rows.length - onN;
-      const tvoN = rows.filter((e) => !!e.tvoDate).length;
       const cityJs = JSON.stringify(key);
       const body = rows.map((e) => {
         const off = !e.enabled;
         const tvoBr = this.formatFilterDate(e.tvoDate) || '';
+        const tvoTxt = e.noAcomp ? (tvoBr || 'Sem previsão') : 'Fora do acompanhamento';
+        const tvoTip = e.noAcomp
+          ? 'Previsão TVO Cliente no Acompanhamento de obra (Engenharia)'
+          : 'Empreendimento fora do Acompanhamento de obra: obra entregue, vai para a prefeitura';
         return `<tr class="${off ? 'is-alerta' : ''}">
           <td class="is-center" title="${this.escHtml(e.id)}">${this.escHtml(e.id)}</td>
           <td class="cc-nome" title="${this.escHtml(e.name)}">${this.escHtml(e.name || '—')}</td>
           <td class="is-center">
-            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;color:${off ? '#991b1b' : '#166534'};">
-              <input type="checkbox" ${e.enabled ? 'checked' : ''}
-                onchange="CompromissarioApp.setEmpEnabled('${this.escHtml(e.id)}', this.checked)"
-                title="Habilitar notificação à prefeitura deste empreendimento">
-              ${e.enabled ? 'Habilitado' : 'Desligado'}
-            </label>
+            <span style="font-weight:600;color:${off ? '#991b1b' : '#166534'};"
+              title="${off ? 'TVO ainda não liberado: não precisa notificar a prefeitura' : 'Notificar a prefeitura nas trocas de titular'}">
+              ${off ? 'Não precisa' : 'Vai para a prefeitura'}
+            </span>
           </td>
-          <td class="is-center">
-            <input type="text" class="tvig-comp-input" style="height:36px;box-sizing:border-box;width:128px;"
-              inputmode="numeric" placeholder="dd/mm/aaaa" maxlength="10"
-              value="${this.escHtml(tvoBr)}"
-              title="Data em que o TVO foi liberado"
-              onchange="CompromissarioApp.setEmpTvoDate('${this.escHtml(e.id)}', this.value)">
-          </td>
+          <td class="is-center" title="${this.escHtml(tvoTip)}" style="color:${e.noAcomp ? '#0f172a' : '#64748b'};">${this.escHtml(tvoTxt)}</td>
         </tr>`;
       }).join('');
 
@@ -832,8 +890,8 @@ const CompromissarioApp = {
               <i data-lucide="chevron-${open ? 'down' : 'right'}" style="width:14px;color:#64748b;"></i>
             </h4>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span class="comp-pref-pill ${offN ? 'is-warn' : 'is-ok'}">${rows.length} emp. · ${onN} hab.</span>
-              <span class="comp-pref-pill ${tvoN ? 'is-ok' : 'is-wait'}">${tvoN} com TVO</span>
+              <span class="comp-pref-pill is-ok">${onN} vão</span>
+              ${offN ? `<span class="comp-pref-pill is-warn">${offN} não precisam</span>` : ''}
             </div>
           </div>
           <div style="display:${open ? 'block' : 'none'};">
@@ -846,8 +904,8 @@ const CompromissarioApp = {
                   <tr>
                     <th class="is-center">ID</th>
                     <th>Centro de custo / Empreendimento</th>
-                    <th class="is-center">Notificar</th>
-                    <th class="is-center">Liberação TVO</th>
+                    <th class="is-center">Prefeitura</th>
+                    <th class="is-center">Previsão TVO Cliente</th>
                   </tr>
                 </thead>
                 <tbody>${body}</tbody>
@@ -861,7 +919,8 @@ const CompromissarioApp = {
       <div class="cc-toolbar" style="align-items:flex-end;flex-wrap:wrap;gap:12px;">
         <div style="flex:1;min-width:240px;">
           <h3 style="margin:0 0 4px;font-size:1.05rem;color:#0f172a;">Configurações por empreendimento</h3>
-          <p class="comp-pref-help" style="margin:0;">Por cidade e centro de custo: habilite a notificação e informe a data de liberação do TVO. Só os habilitados entram em Notificar.</p>
+          <p class="comp-pref-help" style="margin:0;">Centros de custo com contrato, por cidade. Vai para a prefeitura quem já passou da <strong>Previsão TVO Cliente</strong> ou está fora do acompanhamento (obra entregue). A data é parametrizada só em <strong>Engenharia › Acompanhamento de obra</strong>.</p>
+          ${this._ccComContrato && this._acompObra ? '' : '<p class="comp-pref-help" style="margin:4px 0 0;color:#b45309;">Carregando o acompanhamento de obra e os contratos…</p>'}
         </div>
         <div>
           <label class="tvig-comp-label" for="comp-emp-city">Cidade</label>
@@ -869,9 +928,8 @@ const CompromissarioApp = {
             onchange="CompromissarioApp.setEmpFilterCity(this.value)">${empCityOpts}</select>
         </div>
         <div class="cc-toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
-          <span class="comp-pref-pill is-ok">${empEnabledN} habilitado(s)</span>
-          ${empOffN ? `<span class="comp-pref-pill is-warn">${empOffN} desligado(s)</span>` : ''}
-          <span class="comp-pref-pill is-wait">${withTvo} com data TVO</span>
+          <span class="comp-pref-pill is-ok">${empEnabledN} vão para a prefeitura</span>
+          ${empOffN ? `<span class="comp-pref-pill is-warn">${empOffN} não precisam (TVO futuro)</span>` : ''}
         </div>
       </div>
       <div style="margin-top:12px;">${groupsHtml}</div>
@@ -3624,6 +3682,8 @@ const CompromissarioApp = {
     this.persistCessaoMonth();
     this.state.loading = true;
     this.state.analisando = true;
+    // Quem vai para a prefeitura depende do Acompanhamento de obra: garante que ele está carregado.
+    try { await this.carregarBasesPrefeitura(); } catch (e) {}
 
     const jaPronto = !force && this.prefetchPronto(monthVal);
     const btn = document.getElementById('comp-pref-btn-search');
@@ -4220,7 +4280,10 @@ const CompromissarioApp = {
       return;
     }
     if (!this.isEnterpriseNotifyEnabled(c.enterpriseId)) {
-      alert('Este empreendimento está desligado na configuração de TVO (Parâmetros). Habilite-o antes de notificar.');
+      const st = this.prefeituraStatus(c.enterpriseId);
+      alert('Este empreendimento ainda não precisa notificar a prefeitura: a Previsão TVO Cliente'
+        + (st.tvo ? ' é ' + this.formatFilterDate(st.tvo) : ' não foi informada')
+        + '. A data é parametrizada em Engenharia › Acompanhamento de obra.');
       return;
     }
     if ((c._movementType || c._operationType) === 'Cessão' && !this.movementHasPdf(c)) {
