@@ -19,15 +19,47 @@ function cityConfigWeight(cfg) {
   return score;
 }
 
+function cityCfgIsReady(cfg) {
+  if (!cfg || typeof cfg !== "object") return false;
+  if (cfg.email && String(cfg.email).trim()) return true;
+  if (cfg.hasPortal && cfg.portalUrl && String(cfg.portalUrl).trim()) return true;
+  return false;
+}
+
 function pickPrefCityConfig(localCfg, cloudCfg) {
   if (!localCfg) return cloudCfg;
   if (!cloudCfg) return localCfg;
-  const localTs = Number(localCfg.updatedAt) || 0;
-  const cloudTs = Number(cloudCfg.updatedAt) || 0;
-  if (localTs && cloudTs) return localTs >= cloudTs ? localCfg : cloudCfg;
-  if (localTs && !cloudTs) return cityConfigWeight(localCfg) >= cityConfigWeight(cloudCfg) ? localCfg : cloudCfg;
-  if (cloudTs && !localTs) return cityConfigWeight(cloudCfg) >= cityConfigWeight(localCfg) ? cloudCfg : localCfg;
-  return cityConfigWeight(localCfg) >= cityConfigWeight(cloudCfg) ? localCfg : cloudCfg;
+  const localOk = cityCfgIsReady(localCfg);
+  const cloudOk = cityCfgIsReady(cloudCfg);
+  // Não deixa um registro vazio da nuvem apagar e-mail/portal já configurado.
+  let picked;
+  if (localOk && !cloudOk) picked = localCfg;
+  else if (cloudOk && !localOk) picked = cloudCfg;
+  else {
+    const localTs = Number(localCfg.updatedAt) || 0;
+    const cloudTs = Number(cloudCfg.updatedAt) || 0;
+    if (localTs && cloudTs) picked = localTs >= cloudTs ? localCfg : cloudCfg;
+    else if (localTs && !cloudTs) picked = cityConfigWeight(localCfg) >= cityConfigWeight(cloudCfg) ? localCfg : cloudCfg;
+    else if (cloudTs && !localTs) picked = cityConfigWeight(cloudCfg) >= cityConfigWeight(localCfg) ? cloudCfg : localCfg;
+    else picked = cityConfigWeight(localCfg) >= cityConfigWeight(cloudCfg) ? localCfg : cloudCfg;
+  }
+  // Nunca perde e-mail/portal válidos do outro lado no merge.
+  const other = picked === localCfg ? cloudCfg : localCfg;
+  const out = Object.assign({}, picked);
+  const email = String(out.email || "").trim();
+  const otherEmail = String((other && other.email) || "").trim();
+  if (!email && otherEmail) out.email = otherEmail;
+  if (!(out.portalUrl && String(out.portalUrl).trim()) && other && other.portalUrl && String(other.portalUrl).trim()) {
+    out.portalUrl = String(other.portalUrl).trim();
+    out.hasPortal = true;
+    if (!out.portalLogin && other.portalLogin) out.portalLogin = other.portalLogin;
+    if (!out.portalSenha && other.portalSenha) out.portalSenha = other.portalSenha;
+  }
+  // Portal marcado sem URL não pode esconder um e-mail válido.
+  if (out.hasPortal && !(out.portalUrl && String(out.portalUrl).trim()) && String(out.email || "").trim()) {
+    out.hasPortal = false;
+  }
+  return out;
 }
 
 window.mergeCompromissarioConfigs = function(localStr, cloudStr) {
@@ -78,12 +110,30 @@ window.mergeCompromissarioCessao = function(localStr, cloudStr) {
   return JSON.stringify(out);
 };
 
+/** Une liberação TVO / habilitação por empreendimento (mais recente ganha). */
+window.mergeCompromissarioEmpreendimentos = function(localStr, cloudStr) {
+  const parse = (raw) => {
+    try { return JSON.parse(raw || "{}") || {}; } catch (e) { return {}; }
+  };
+  const stamp = (row) => Number((row && row.updatedAt) || 0);
+  const local = parse(localStr);
+  const cloud = parse(cloudStr);
+  const out = {};
+  new Set([...Object.keys(local), ...Object.keys(cloud)]).forEach((id) => {
+    const a = local[id] || {};
+    const b = cloud[id] || {};
+    out[id] = stamp(a) >= stamp(b) ? a : b;
+  });
+  return JSON.stringify(out);
+};
+
 const CompromissarioApp = {
   CESSAO_LS_KEY: 'crm_compromissario_cessao_v1',
   CESSAO_WORKING_MONTH_KEY: 'crm_compromissario_cessao_working_month',
   CESSAO_FILE_DB: 'crm_compromissario_cessao_files_v1',
   CESSAO_PARSE_VERSION: 8,
   FOLLOW_LS_KEY: 'crm_compromissario_followup_v1',
+  EMP_LS_KEY: 'crm_compromissario_empreendimentos_v1',
 
   state: {
     prefeituras: [],
@@ -99,7 +149,12 @@ const CompromissarioApp = {
     cessaoMonth: '',
     searchMonth: '',
     cessaoBlobs: {},
-    analisando: false
+    analisando: false,
+    followFilterCity: '',
+    followFilterFrom: '',
+    followFilterTo: '',
+    empFilterCity: '',
+    configOpenCities: new Set()
   },
 
   normalizeCityKey(city) {
@@ -121,9 +176,191 @@ const CompromissarioApp = {
   pushLocalConfigsToCloudIfNeeded() {
     const configs = this.loadConfigs();
     const hasSubstance = Object.values(configs || {}).some((cfg) => this.configHasSubstance(cfg));
-    if (hasSubstance && window.forceUploadLocalConfig) {
+    const empStore = this.loadEmpConfigs();
+    const hasEmp = Object.keys(empStore || {}).length > 0;
+    if ((hasSubstance || hasEmp) && window.forceUploadLocalConfig) {
       window.forceUploadLocalConfig(true).catch(() => {});
     }
+  },
+
+  loadEmpConfigs() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(this.EMP_LS_KEY) || '{}') || {};
+      const out = {};
+      Object.entries(raw).forEach(([id, row]) => {
+        if (!id || !row || typeof row !== 'object') return;
+        out[String(id)] = row;
+      });
+      return out;
+    } catch (e) {
+      return {};
+    }
+  },
+
+  persistEmpConfigs(store, upload) {
+    localStorage.setItem(this.EMP_LS_KEY, JSON.stringify(store || {}));
+    if (upload !== false && window.forceUploadLocalConfig) {
+      return window.forceUploadLocalConfig(true);
+    }
+    return Promise.resolve();
+  },
+
+  findCostCenter(id) {
+    const list = (window.AppState && Array.isArray(window.AppState.cachedCostCenters))
+      ? window.AppState.cachedCostCenters
+      : [];
+    return list.find((c) => String(c.id) === String(id)) || null;
+  },
+
+  /** Sem registro = habilitado (não quebra o fluxo atual). Só bloqueia se enabled === false. */
+  isEnterpriseNotifyEnabled(enterpriseId) {
+    if (enterpriseId == null || enterpriseId === '') return true;
+    const row = this.loadEmpConfigs()[String(enterpriseId)];
+    if (!row) return true;
+    return row.enabled !== false;
+  },
+
+  listEmpreendimentosConfig() {
+    const store = this.loadEmpConfigs();
+    const byId = new Map();
+    const list = (window.AppState && Array.isArray(window.AppState.cachedCostCenters))
+      ? window.AppState.cachedCostCenters
+      : [];
+    list.forEach((cc) => {
+      const id = String(cc.id || '').trim();
+      if (!id || !/^\d+$/.test(id)) return;
+      const name = String(cc.name || cc.nome || '').trim();
+      if (!name) return;
+      const city = this.cityFromEnterprise(name) || this.cityFromEnterprise(id + ' - ' + name);
+      const prev = store[id] || {};
+      byId.set(id, {
+        id,
+        name: prev.name || name,
+        city: prev.city || city || '',
+        tvoDate: String(prev.tvoDate || '').slice(0, 10),
+        enabled: prev.enabled !== false,
+        updatedAt: prev.updatedAt || 0
+      });
+    });
+    Object.entries(store).forEach(([id, row]) => {
+      if (byId.has(String(id))) return;
+      byId.set(String(id), {
+        id: String(id),
+        name: String((row && row.name) || ''),
+        city: String((row && row.city) || ''),
+        tvoDate: String((row && row.tvoDate) || '').slice(0, 10),
+        enabled: !(row && row.enabled === false),
+        updatedAt: (row && row.updatedAt) || 0
+      });
+    });
+    const operatorCities = new Set(
+      this.getCitiesWithAssignedOperator().map((c) => this.normalizeCityKey(c))
+    );
+    return Array.from(byId.values())
+      .filter((e) => {
+        if (store[e.id]) return true;
+        const ck = this.normalizeCityKey(e.city || '');
+        return !!(ck && operatorCities.has(ck));
+      })
+      .sort((a, b) =>
+        String(a.city || '').localeCompare(String(b.city || ''), 'pt-BR')
+        || Number(a.id) - Number(b.id)
+        || String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR')
+      );
+  },
+
+  ensureEmpRow(id) {
+    const sid = String(id || '');
+    if (!sid) return null;
+    const store = this.loadEmpConfigs();
+    if (store[sid]) return store[sid];
+    const cc = this.findCostCenter(sid);
+    const name = cc ? String(cc.name || cc.nome || '').trim() : '';
+    const city = this.cityFromEnterprise(name) || '';
+    store[sid] = {
+      id: sid,
+      name,
+      city,
+      tvoDate: '',
+      enabled: true,
+      updatedAt: Date.now()
+    };
+    this.persistEmpConfigs(store, false);
+    return store[sid];
+  },
+
+  setEmpTvoDate(enterpriseId, value) {
+    const sid = String(enterpriseId || '');
+    if (!sid) return;
+    this.ensureEmpRow(sid);
+    const store = this.loadEmpConfigs();
+    const row = store[sid] || { id: sid };
+    const raw = String(value || '').trim();
+    const iso = raw
+      ? (this.parseFilterDate(raw) || (/^\d{4}-\d{2}-\d{2}$/.test(raw.slice(0, 10)) ? raw.slice(0, 10) : ''))
+      : '';
+    if (raw && !iso) {
+      alert('Informe a data de liberação do TVO no formato dd/mm/aaaa (ano com 4 dígitos).');
+      this.refreshEmpConfigUi();
+      return;
+    }
+    row.tvoDate = iso;
+    row.updatedAt = Date.now();
+    const cc = this.findCostCenter(sid);
+    if (cc) {
+      row.name = String(cc.name || cc.nome || row.name || '').trim();
+      row.city = this.cityFromEnterprise(row.name) || row.city || '';
+    }
+    store[sid] = row;
+    this.persistEmpConfigs(store, true).catch(() => {});
+    this.refreshEmpConfigUi();
+  },
+
+  setEmpEnabled(enterpriseId, enabled) {
+    const sid = String(enterpriseId || '');
+    if (!sid) return;
+    this.ensureEmpRow(sid);
+    const store = this.loadEmpConfigs();
+    const row = store[sid] || { id: sid };
+    if (enabled && !String(row.tvoDate || '').slice(0, 10)) {
+      const ok = confirm(
+        'Este empreendimento ainda não tem data de liberação do TVO.\n\n'
+        + 'Preencha a coluna "Liberação TVO" e habilite de novo, ou confirme para habilitar mesmo assim.'
+      );
+      if (!ok) {
+        this.refreshEmpConfigUi();
+        return;
+      }
+    }
+    row.enabled = !!enabled;
+    row.updatedAt = Date.now();
+    const cc = this.findCostCenter(sid);
+    if (cc) {
+      row.name = String(cc.name || cc.nome || row.name || '').trim();
+      row.city = this.cityFromEnterprise(row.name) || row.city || '';
+    }
+    store[sid] = row;
+    this.persistEmpConfigs(store, true).catch(() => {});
+    this.refreshEmpConfigUi();
+  },
+
+  setEmpFilterCity(city) {
+    this.state.empFilterCity = String(city || '');
+    this.refreshEmpConfigUi();
+  },
+
+  refreshEmpConfigUi() {
+    if (this.state.uiTab === 'configuracoes') this.renderConfiguracoesTab();
+    else if (this.state.uiTab === 'parametros') this.renderParametrosTab();
+  },
+
+  toggleConfigCity(cityKey) {
+    const key = this.normalizeCityKey(cityKey);
+    if (!key) return;
+    if (!this.state.configOpenCities) this.state.configOpenCities = new Set();
+    if (this.state.configOpenCities.has(key)) this.state.configOpenCities.delete(key);
+    else this.state.configOpenCities.add(key);
+    this.renderConfiguracoesTab();
   },
 
   loadConfigs() {
@@ -135,12 +372,22 @@ const CompromissarioApp = {
       raw = {};
     }
 
-    // Normaliza as chaves salvas no localStorage para reduzir inconsistências
+    // Normaliza chaves (PIRAJÚ/PIRAJU etc.) e, se houver duplicata, fica a mais completa/recente.
     const configs = {};
     let changed = false;
     for (const [key, val] of Object.entries(raw)) {
       const cityKey = this.normalizeCityKey(key);
-      configs[cityKey] = val;
+      if (!cityKey) continue;
+      const cleaned = val && typeof val === 'object' ? Object.assign({}, val) : val;
+      if (cleaned && cleaned.hasPortal && !(cleaned.portalUrl && String(cleaned.portalUrl).trim()) && String(cleaned.email || '').trim()) {
+        cleaned.hasPortal = false;
+        changed = true;
+      }
+      if (!configs[cityKey]) {
+        configs[cityKey] = cleaned;
+      } else {
+        configs[cityKey] = pickPrefCityConfig(configs[cityKey], cleaned);
+      }
       if (key !== cityKey) changed = true;
     }
 
@@ -150,9 +397,18 @@ const CompromissarioApp = {
     return configs;
   },
 
+  /** Config da cidade pela chave normalizada (PIRAJU / PIRAJÚ etc.). */
+  configOfCity(city) {
+    const configs = this.loadConfigs();
+    const key = this.normalizeCityKey(city);
+    if (key && configs[key]) return configs[key];
+    return {};
+  },
+
   async init() {
     this.state.notifiedContracts = JSON.parse(localStorage.getItem('crm_compromissario_notified') || '{}');
     this.state.followups = this.loadFollowups();
+    this.sanitizeFollowFilters();
     this.loadPrefeituras();
     const root = document.getElementById('compromissario-prefeitura-root');
     const monthEl = document.getElementById('comp-pref-month');
@@ -206,18 +462,7 @@ const CompromissarioApp = {
     this.state.prefeituras = Array.from(cities).sort();
 
     // Migra chaves antigas (com acentos/capitalização) para uma chave normalizada
-    const configsStr = localStorage.getItem('crm_compromissario_configs') || '{}';
-    try {
-      const raw = JSON.parse(configsStr) || {};
-      let configs = {};
-      let changed = false;
-      for (let key in raw) {
-        const cityKey = this.normalizeCityKey(key);
-        configs[cityKey] = raw[key];
-        if (key !== cityKey) changed = true;
-      }
-      if (changed) localStorage.setItem('crm_compromissario_configs', JSON.stringify(configs));
-    } catch (e) {}
+    this.loadConfigs();
   },
 
   competenciaValue() {
@@ -226,13 +471,24 @@ const CompromissarioApp = {
 
   cityIsConfigured(cfg) {
     if (!cfg) return false;
+    const email = !!(cfg.email && String(cfg.email).trim());
+    if (email) return true;
     if (cfg.hasPortal) return !!(cfg.portalUrl && String(cfg.portalUrl).trim());
-    return !!(cfg.email && String(cfg.email).trim());
+    return false;
   },
 
   cityNotifyLabel(cfg) {
     if (!this.cityIsConfigured(cfg)) return 'Não configurada';
-    return cfg.hasPortal ? 'Portal' : 'E-mail';
+    if (cfg.hasPortal && cfg.portalUrl && String(cfg.portalUrl).trim()) return 'Portal';
+    return 'E-mail';
+  },
+
+  cityNotifyDetail(cfg) {
+    if (!cfg) return 'Sem e-mail';
+    if (cfg.hasPortal && cfg.portalUrl && String(cfg.portalUrl).trim()) return String(cfg.portalUrl).trim();
+    if (cfg.email && String(cfg.email).trim()) return String(cfg.email).trim();
+    if (cfg.hasPortal) return 'Portal sem URL';
+    return 'Sem e-mail';
   },
 
   loadFollowups() {
@@ -364,8 +620,7 @@ const CompromissarioApp = {
   },
 
   unconfiguredCities() {
-    const configs = this.loadConfigs();
-    return this.getCitiesWithAssignedOperator().filter((city) => !this.cityIsConfigured(configs[this.normalizeCityKey(city)]));
+    return this.getCitiesWithAssignedOperator().filter((city) => !this.cityIsConfigured(this.configOfCity(city)));
   },
 
   renderPrefeituraShell() {
@@ -391,7 +646,8 @@ const CompromissarioApp = {
       { id: 'parametros', label: 'Parâmetros', icon: 'sliders-horizontal', locked: false },
       { id: 'cessoes', label: 'Cessões', icon: 'repeat', locked: !competencia },
       { id: 'notificar', label: 'Notificar', icon: 'send', locked: !competencia || !gate },
-      { id: 'followup', label: 'Follow-up', icon: 'list-checks', locked: false }
+      { id: 'followup', label: 'Follow-up', icon: 'list-checks', locked: false },
+      { id: 'configuracoes', label: 'Configurações', icon: 'settings-2', locked: false }
     ];
 
     root.innerHTML = `
@@ -412,6 +668,7 @@ const CompromissarioApp = {
   renderActiveTab() {
     const tab = this.state.uiTab || 'parametros';
     if (tab === 'cessoes') this.renderCessoesTab();
+    else if (tab === 'configuracoes') this.renderConfiguracoesTab();
     else if (tab === 'notificar') this.renderNotificarTab();
     else if (tab === 'followup') this.renderFollowupTab();
     else this.renderParametrosTab();
@@ -427,33 +684,34 @@ const CompromissarioApp = {
     const cities = this.getCitiesWithAssignedOperator();
     const missing = this.unconfiguredCities();
     const rows = cities.map((city) => {
-      const cfg = configs[this.normalizeCityKey(city)] || {};
+      const cfg = this.configOfCity(city);
       const ok = this.cityIsConfigured(cfg);
       const how = this.cityNotifyLabel(cfg);
-      const detail = cfg.hasPortal
-        ? (cfg.portalUrl || 'Portal sem URL')
-        : (cfg.email || 'Sem e-mail');
+      const detail = this.cityNotifyDetail(cfg);
+      const cityJs = JSON.stringify(String(city || ''));
       return `
         <tr>
           <td class="cc-nome"><strong>${this.escHtml(city)}</strong></td>
           <td><span class="comp-pref-pill ${ok ? 'is-ok' : 'is-warn'}">${this.escHtml(how)}</span></td>
           <td class="${ok ? '' : 'comp-pref-sem'}" title="${this.escHtml(detail)}">${this.escHtml(detail)}</td>
           <td class="is-right">
-            <button type="button" class="tvig-ico" title="Visualizar" onclick="CompromissarioApp.openCityConfig('${this.escHtml(city)}','view')">
+            <button type="button" class="tvig-ico" title="Visualizar" onclick='CompromissarioApp.openCityConfig(${cityJs},"view")'>
               <i data-lucide="eye" style="width:15px;height:15px;"></i>
             </button>
-            <button type="button" class="tvig-ico" title="Editar" onclick="CompromissarioApp.openCityConfig('${this.escHtml(city)}','edit')">
+            <button type="button" class="tvig-ico" title="Editar" onclick='CompromissarioApp.openCityConfig(${cityJs},"edit")'>
               <i data-lucide="pencil" style="width:15px;height:15px;"></i>
             </button>
           </td>
         </tr>`;
     }).join('');
     const okCount = cities.length - missing.length;
+
     host.innerHTML = `
       <div class="cc-toolbar">
         <div class="tvig-filter-slot tvig-comp-slot">
           <label class="tvig-comp-label" for="comp-pref-month">Mês de referência</label>
           <input type="month" id="comp-pref-month" class="tvig-comp-input" value="${this.escHtml(month)}"
+            min="2020-01" max="2099-12"
             onchange="CompromissarioApp.onMonthChange()">
         </div>
         <button type="button" class="btn btn-primary cc-atualizar" ${month ? '' : 'disabled'}
@@ -470,6 +728,7 @@ const CompromissarioApp = {
           <strong>Cidades sem configuração:</strong> ${this.escHtml(missing.join(', '))}.
           Defina e-mail ou portal antes de notificar.
         </div>` : ''}
+      <p class="comp-pref-help" style="margin:0 0 10px;">E-mail/portal de cada prefeitura. A liberação por empreendimento (TVO) fica na aba <strong>Configurações</strong>.</p>
       ${cities.length ? `
         <div class="cc-scroll">
           <table class="cc-table comp-pref-table">
@@ -488,6 +747,136 @@ const CompromissarioApp = {
           </table>
         </div>` : '<p style="color:#64748b;margin:0;">Nenhuma cidade com operador. Cadastre a carteira em Atribuição de Operadores.</p>'}
     `;
+    if (window.lucide) window.lucide.createIcons();
+  },
+
+  /** Aba Configurações: por cidade → centros de custo / empreendimentos (habilitar notificar + data TVO). */
+  renderConfiguracoesTab() {
+    const host = document.getElementById('comp-pref-tab-body');
+    if (!host) return;
+    if (!this.state.configOpenCities) this.state.configOpenCities = new Set();
+
+    const empAll = this.listEmpreendimentosConfig();
+    const empCityFilter = this.normalizeCityKey(this.state.empFilterCity || '');
+    const empRows = empCityFilter
+      ? empAll.filter((e) => this.normalizeCityKey(e.city || '') === empCityFilter)
+      : empAll;
+    const empCities = [...new Set(empAll.map((e) => String(e.city || '').trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const empCityOpts = ['<option value="">Todas as cidades</option>']
+      .concat(empCities.map((c) => {
+        const sel = this.normalizeCityKey(c) === empCityFilter ? ' selected' : '';
+        return `<option value="${this.escHtml(c)}"${sel}>${this.escHtml(c)}</option>`;
+      })).join('');
+
+    const byCity = new Map();
+    empRows.forEach((e) => {
+      const label = String(e.city || '').trim() || 'SEM CIDADE';
+      const key = this.normalizeCityKey(label) || 'SEM CIDADE';
+      if (!byCity.has(key)) byCity.set(key, { label, rows: [] });
+      byCity.get(key).rows.push(e);
+    });
+    const cityKeys = Array.from(byCity.keys()).sort((a, b) =>
+      byCity.get(a).label.localeCompare(byCity.get(b).label, 'pt-BR')
+    );
+
+    // Na primeira carga (sem filtro), abre a primeira cidade para já mostrar a listagem.
+    if (!empCityFilter && this.state.configOpenCities.size === 0 && cityKeys.length) {
+      this.state.configOpenCities.add(cityKeys[0]);
+    }
+    if (empCityFilter) this.state.configOpenCities.add(empCityFilter);
+
+    const empEnabledN = empRows.filter((e) => e.enabled).length;
+    const empOffN = empRows.length - empEnabledN;
+    const withTvo = empRows.filter((e) => !!e.tvoDate).length;
+
+    const groupsHtml = cityKeys.length ? cityKeys.map((key) => {
+      const group = byCity.get(key);
+      const open = this.state.configOpenCities.has(key);
+      const rows = group.rows;
+      const onN = rows.filter((e) => e.enabled).length;
+      const offN = rows.length - onN;
+      const tvoN = rows.filter((e) => !!e.tvoDate).length;
+      const cityJs = JSON.stringify(key);
+      const body = rows.map((e) => {
+        const off = !e.enabled;
+        const tvoBr = this.formatFilterDate(e.tvoDate) || '';
+        return `<tr class="${off ? 'is-alerta' : ''}">
+          <td class="is-center" title="${this.escHtml(e.id)}">${this.escHtml(e.id)}</td>
+          <td class="cc-nome" title="${this.escHtml(e.name)}">${this.escHtml(e.name || '—')}</td>
+          <td class="is-center">
+            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;color:${off ? '#991b1b' : '#166534'};">
+              <input type="checkbox" ${e.enabled ? 'checked' : ''}
+                onchange="CompromissarioApp.setEmpEnabled('${this.escHtml(e.id)}', this.checked)"
+                title="Habilitar notificação à prefeitura deste empreendimento">
+              ${e.enabled ? 'Habilitado' : 'Desligado'}
+            </label>
+          </td>
+          <td class="is-center">
+            <input type="text" class="tvig-comp-input" style="height:36px;box-sizing:border-box;width:128px;"
+              inputmode="numeric" placeholder="dd/mm/aaaa" maxlength="10"
+              value="${this.escHtml(tvoBr)}"
+              title="Data em que o TVO foi liberado"
+              onchange="CompromissarioApp.setEmpTvoDate('${this.escHtml(e.id)}', this.value)">
+          </td>
+        </tr>`;
+      }).join('');
+
+      return `
+        <div style="margin-bottom:12px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;background:#fff;">
+          <div style="padding:12px 15px;background:${open ? '#f0fdf4' : '#f8fafc'};border-bottom:1px solid #e2e8f0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;"
+            onclick='CompromissarioApp.toggleConfigCity(${cityJs})'>
+            <h4 style="margin:0;font-size:0.95rem;color:#1e293b;display:flex;align-items:center;gap:8px;">
+              <i data-lucide="building-2" style="width:16px;color:#105436;"></i>
+              ${this.escHtml(group.label)}
+              <i data-lucide="chevron-${open ? 'down' : 'right'}" style="width:14px;color:#64748b;"></i>
+            </h4>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="comp-pref-pill ${offN ? 'is-warn' : 'is-ok'}">${rows.length} emp. · ${onN} hab.</span>
+              <span class="comp-pref-pill ${tvoN ? 'is-ok' : 'is-wait'}">${tvoN} com TVO</span>
+            </div>
+          </div>
+          <div style="display:${open ? 'block' : 'none'};">
+            <div class="cc-scroll" style="border:0;border-radius:0;max-height:420px;">
+              <table class="cc-table comp-emp-table">
+                <colgroup>
+                  <col style="width:72px"><col><col style="width:160px"><col style="width:160px">
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th class="is-center">ID</th>
+                    <th>Centro de custo / Empreendimento</th>
+                    <th class="is-center">Notificar</th>
+                    <th class="is-center">Liberação TVO</th>
+                  </tr>
+                </thead>
+                <tbody>${body}</tbody>
+              </table>
+            </div>
+          </div>
+        </div>`;
+    }).join('') : `<div class="comp-pref-card"><p style="margin:0;color:#64748b;">Nenhum empreendimento encontrado${empCityFilter ? ' para esta cidade' : ''}.</p></div>`;
+
+    host.innerHTML = `
+      <div class="cc-toolbar" style="align-items:flex-end;flex-wrap:wrap;gap:12px;">
+        <div style="flex:1;min-width:240px;">
+          <h3 style="margin:0 0 4px;font-size:1.05rem;color:#0f172a;">Configurações por empreendimento</h3>
+          <p class="comp-pref-help" style="margin:0;">Por cidade e centro de custo: habilite a notificação e informe a data de liberação do TVO. Só os habilitados entram em Notificar.</p>
+        </div>
+        <div>
+          <label class="tvig-comp-label" for="comp-emp-city">Cidade</label>
+          <select id="comp-emp-city" class="tvig-comp-input" style="height:40px;min-width:180px;box-sizing:border-box;"
+            onchange="CompromissarioApp.setEmpFilterCity(this.value)">${empCityOpts}</select>
+        </div>
+        <div class="cc-toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="comp-pref-pill is-ok">${empEnabledN} habilitado(s)</span>
+          ${empOffN ? `<span class="comp-pref-pill is-warn">${empOffN} desligado(s)</span>` : ''}
+          <span class="comp-pref-pill is-wait">${withTvo} com data TVO</span>
+        </div>
+      </div>
+      <div style="margin-top:12px;">${groupsHtml}</div>
+    `;
+    if (window.lucide) window.lucide.createIcons();
   },
 
   renderCessoesTab() {
@@ -538,18 +927,200 @@ const CompromissarioApp = {
     }
   },
 
-  renderFollowupTab() {
+  /** Aceita aaaa-mm-dd ou dd/mm/aaaa; exige ano com 4 dígitos (2000–2100). */
+  parseFilterDate(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    let y = 0;
+    let m = 0;
+    let d = 0;
+    let mt = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (mt) {
+      y = Number(mt[1]);
+      m = Number(mt[2]);
+      d = Number(mt[3]);
+    } else {
+      mt = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (!mt) return '';
+      d = Number(mt[1]);
+      m = Number(mt[2]);
+      y = Number(mt[3]);
+    }
+    if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return '';
+    return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  },
+
+  formatFilterDate(iso) {
+    const v = this.parseFilterDate(iso);
+    if (!v) return '';
+    return v.slice(8, 10) + '/' + v.slice(5, 7) + '/' + v.slice(0, 4);
+  },
+
+  sanitizeFollowFilters() {
+    const from = this.parseFilterDate(this.state.followFilterFrom);
+    const to = this.parseFilterDate(this.state.followFilterTo);
+    if (String(this.state.followFilterFrom || '') && !from) this.state.followFilterFrom = '';
+    else this.state.followFilterFrom = from;
+    if (String(this.state.followFilterTo || '') && !to) this.state.followFilterTo = '';
+    else this.state.followFilterTo = to;
+  },
+
+  followupInCompetencia(f, month) {
+    if (!month) return true;
+    if (f && f.month === month) return true;
+    const day = String((f && f.notifiedAt) || '').slice(0, 10);
+    return !!(day && day.slice(0, 7) === month);
+  },
+
+  followupRowsBase() {
+    const month = this.competenciaValue();
+    return (this.state.followups || [])
+      .filter((f) => this.followupInCompetencia(f, month))
+      .slice()
+      .sort((a, b) => String(b.notifiedAt || '').localeCompare(String(a.notifiedAt || '')));
+  },
+
+  followupRowsFiltered() {
+    this.sanitizeFollowFilters();
+    const city = this.normalizeCityKey(this.state.followFilterCity || '');
+    const from = this.state.followFilterFrom || '';
+    const to = this.state.followFilterTo || '';
+    return this.followupRowsBase().filter((f) => {
+      if (city && this.normalizeCityKey(f.city || '') !== city) return false;
+      const day = String(f.notifiedAt || '').slice(0, 10);
+      if (from && (!day || day < from)) return false;
+      if (to && (!day || day > to)) return false;
+      return true;
+    });
+  },
+
+  setFollowupFilter(field, value) {
+    if (field === 'city') {
+      this.state.followFilterCity = String(value || '');
+    } else if (field === 'from' || field === 'to') {
+      const raw = String(value || '').trim();
+      if (!raw) {
+        if (field === 'from') this.state.followFilterFrom = '';
+        else this.state.followFilterTo = '';
+      } else {
+        const parsed = this.parseFilterDate(raw);
+        if (!parsed) {
+          alert('Use a data no formato dd/mm/aaaa com o ano completo de 4 dígitos (ex.: 08/10/2026).');
+          this.renderFollowupTab({ skipHydrate: true });
+          return;
+        }
+        if (field === 'from') this.state.followFilterFrom = parsed;
+        else this.state.followFilterTo = parsed;
+      }
+    }
+    // Só refiltra a listagem já carregada — não busca de novo na produção.
+    this.renderFollowupTab({ skipHydrate: true });
+  },
+
+  limparFollowupFiltros() {
+    this.state.followFilterCity = '';
+    this.state.followFilterFrom = '';
+    this.state.followFilterTo = '';
+    this.renderFollowupTab({ skipHydrate: true });
+  },
+
+  followupEmailStatusText(f) {
+    if (!f) return '';
+    if (!f.envioId) {
+      return f.channel === 'email' ? 'Sem registro' : (f.channel === 'portal' ? 'Portal' : '—');
+    }
+    const e = (this.state.envios || {})[f.envioId];
+    if (!e) return 'Carregando…';
+    if (e.status === 'erro') return 'Erro no envio' + (e.erro ? (': ' + e.erro) : '');
+    const parts = ['Enviado'];
+    if (e.naoEntregueEm) parts.push('Não entregue');
+    else if (e.entregaEm) parts.push('Entregue');
+    if (e.leituraConfirmadaEm) parts.push('Lido');
+    else if (e.primeiraAbertura) parts.push('Visto');
+    else parts.push('Não aberto');
+    return parts.join(' · ');
+  },
+
+  exportFollowupExcel() {
+    if (typeof XLSX === 'undefined') {
+      alert('Biblioteca XLSX indisponível. Atualize a página e tente de novo.');
+      return;
+    }
+    const rows = this.followupRowsFiltered();
+    if (!rows.length) {
+      alert('Não há notificações para exportar com os filtros atuais.');
+      return;
+    }
+    const aoa = [[
+      'Data',
+      'Cidade',
+      'Tipo',
+      'Unidade / contrato',
+      'Canal',
+      'E-mail (situação)',
+      'Protocolo',
+      'Situação',
+      'Competência',
+      'Id envio'
+    ]];
+    rows.forEach((f) => {
+      aoa.push([
+        this.formatCessaoDate((f.notifiedAt || '').slice(0, 10)) || '',
+        f.city || '',
+        f.type || '',
+        f.unit || f.contractLabel || f.id || '',
+        f.channel === 'portal' ? 'Portal' : 'E-mail',
+        this.followupEmailStatusText(f),
+        f.protocol || '',
+        f.status === 'concluido' ? 'Concluído' : 'Aguardando prefeitura',
+        f.month || this.competenciaValue() || '',
+        f.envioId || ''
+      ]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Follow-up');
+    const month = this.competenciaValue() || new Date().toISOString().slice(0, 7);
+    XLSX.writeFile(wb, 'compromissario-followup-' + month + '.xlsx');
+  },
+
+  renderFollowupTab(opts) {
     const host = document.getElementById('comp-pref-tab-body');
     if (!host) return;
+    const options = opts || {};
+    this.sanitizeFollowFilters();
     const month = this.competenciaValue();
-    const rows = (this.state.followups || [])
-      .filter((f) => !month || f.month === month)
-      .sort((a, b) => String(b.notifiedAt || '').localeCompare(String(a.notifiedAt || '')));
+    // Busca na produção só uma vez por competência (filtro não dispara nova busca).
+    const precisaBuscar = !options.skipHydrate
+      && !!month
+      && !this._hidratandoEnvios
+      && this._enviosHydratedMonth !== month;
+    if (precisaBuscar) {
+      this.hydrateFromEnviosProducao().then(() => {
+        if (this.state.uiTab === 'followup') this.renderFollowupTab({ skipHydrate: true });
+      }).catch(() => {});
+    }
+    const base = this.followupRowsBase();
+    const rows = this.followupRowsFiltered();
+    const cities = [...new Set(base.map((f) => String(f.city || '').trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const cityOpts = ['<option value="">Todas as cidades</option>']
+      .concat(cities.map((c) => {
+        const sel = this.normalizeCityKey(c) === this.normalizeCityKey(this.state.followFilterCity || '') ? ' selected' : '';
+        return `<option value="${this.escHtml(c)}"${sel}>${this.escHtml(c)}</option>`;
+      })).join('');
+    const emptyMsg = this._hidratandoEnvios
+      ? 'Carregando e-mails enviados…'
+      : (base.length && rows.length === 0
+        ? 'Nenhuma notificação para exibir com os filtros atuais.'
+        : (month
+          ? 'Nenhuma notificação nesta competência ainda. Os e-mails enviados aparecem aqui automaticamente.'
+          : 'Informe a competência em Parâmetros para ver o Follow-up do mês.'));
     const body = rows.length ? rows.map((f) => {
       const done = f.status === 'concluido';
       const unidade = f.unit || f.contractLabel || f.id;
       return `<tr>
-        <td>${this.escHtml(this.formatCessaoDate((f.notifiedAt || '').slice(0, 10)) || '—')}</td>
+        <td class="is-center">${this.escHtml(this.formatCessaoDate((f.notifiedAt || '').slice(0, 10)) || '—')}</td>
         <td class="cc-nome"><strong>${this.escHtml(f.city || '—')}</strong></td>
         <td>${this.escHtml(f.type || '—')}</td>
         <td title="${this.escHtml(unidade)}">${this.escHtml(unidade)}</td>
@@ -562,15 +1133,47 @@ const CompromissarioApp = {
         <td><span class="comp-pref-pill ${done ? 'is-ok' : 'is-wait'}">${done ? 'Concluído' : 'Aguardando prefeitura'}</span></td>
         <td class="is-right">${f.envioId ? `<button type="button" class="tvig-ico" title="Ver e-mail e anexos" onclick="CompromissarioApp.verEnvioPrefeitura('${this.escHtml(f.envioId)}')"><i data-lucide="mail" style="width:16px;height:16px;"></i></button>` : ''}${done ? '' : `<button type="button" class="tvig-ico" title="Marcar como concluído" onclick="CompromissarioApp.markFollowupDone('${this.escHtml(f.id)}')"><i data-lucide="circle-check" style="width:16px;height:16px;"></i></button>`}</td>
       </tr>`;
-    }).join('') : `<tr><td colspan="9" style="text-align:center;color:#94a3b8;padding:24px;white-space:normal;">Nenhuma notificação neste mês.</td></tr>`;
+    }).join('') : `<tr><td colspan="9" style="text-align:center;padding:30px;white-space:normal;">${this.escHtml(emptyMsg)}</td></tr>`;
     const pendentes = rows.filter((f) => f.status !== 'concluido').length;
+    const concluidas = rows.length - pendentes;
+    const filtrado = !!(this.state.followFilterCity || this.state.followFilterFrom || this.state.followFilterTo);
     host.innerHTML = `
-      <div class="cc-toolbar comp-fu-toolbar">
-        <p class="comp-pref-help" style="margin:0;">Quando a prefeitura confirmar, marque como concluído. O protocolo do portal fica registrado aqui.</p>
-        <div class="cc-toolbar-actions">
-          ${rows.length ? `<span class="comp-pref-pill is-wait">${pendentes} aguardando</span><span class="comp-pref-pill is-ok">${rows.length - pendentes} concluída(s)</span>` : ''}
+      <div class="cc-toolbar comp-fu-toolbar" style="flex-wrap:wrap;gap:12px;align-items:flex-end;">
+        <div class="comp-fu-filters" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;flex:1;">
+          <div>
+            <label class="tvig-comp-label" for="comp-fu-city">Cidade</label>
+            <select id="comp-fu-city" class="tvig-comp-input" style="height:40px;min-width:180px;box-sizing:border-box;"
+              onchange="CompromissarioApp.setFollowupFilter('city', this.value)">${cityOpts}</select>
+          </div>
+          <div>
+            <label class="tvig-comp-label" for="comp-fu-from">Data de</label>
+            <input type="text" id="comp-fu-from" class="tvig-comp-input" style="height:40px;box-sizing:border-box;width:128px;"
+              inputmode="numeric" placeholder="dd/mm/aaaa" maxlength="10"
+              value="${this.escHtml(this.formatFilterDate(this.state.followFilterFrom))}"
+              onchange="CompromissarioApp.setFollowupFilter('from', this.value)">
+          </div>
+          <div>
+            <label class="tvig-comp-label" for="comp-fu-to">Data até</label>
+            <input type="text" id="comp-fu-to" class="tvig-comp-input" style="height:40px;box-sizing:border-box;width:128px;"
+              inputmode="numeric" placeholder="dd/mm/aaaa" maxlength="10"
+              value="${this.escHtml(this.formatFilterDate(this.state.followFilterTo))}"
+              onchange="CompromissarioApp.setFollowupFilter('to', this.value)">
+          </div>
+          <button type="button" class="btn" style="height:40px;box-sizing:border-box;" onclick="CompromissarioApp.limparFollowupFiltros()" ${filtrado ? '' : 'disabled'}>
+            Limpar
+          </button>
+          <button type="button" class="btn btn-excel" style="height:40px;box-sizing:border-box;" onclick="CompromissarioApp.exportFollowupExcel()" ${rows.length ? '' : 'disabled'} title="Exportar tabela filtrada para Excel">
+            <i data-lucide="download" style="width:16px;height:16px;"></i> Exportar em Excel
+          </button>
+        </div>
+        <div class="cc-toolbar-actions" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <span class="comp-pref-pill is-ok">${rows.length} encaminhada(s)</span>
+          <span class="comp-pref-pill is-wait">${pendentes} aguardando</span>
+          <span class="comp-pref-pill is-ok">${concluidas} concluída(s)</span>
+          ${filtrado && base.length !== rows.length ? `<span class="comp-pref-help" style="margin:0;">de ${base.length} no mês</span>` : ''}
         </div>
       </div>
+      <p class="comp-pref-help" style="margin:0 0 10px;">A listagem permanece visível; use os filtros só quando quiser restringir. Quando a prefeitura confirmar, marque como concluído.</p>
       <div class="cc-scroll">
         <table class="cc-table comp-fu-table">
           <colgroup>
@@ -620,6 +1223,7 @@ const CompromissarioApp = {
     const recente = this._enviosLidosEm && Date.now() - this._enviosLidosEm < 60000;
     if (!ids.length || this._lendoEnvios || (!faltam && recente)) return;
     this._lendoEnvios = true;
+    let mudou = false;
     try {
       const res = await fetch('/api/compromissario-prefeitura-email', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
@@ -627,16 +1231,23 @@ const CompromissarioApp = {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || res.status);
+      const antes = Object.keys(ja).length;
       this.state.envios = Object.assign(this.state.envios || {}, j.envios || {});
       ids.forEach((id) => { if (!this.state.envios[id]) this.state.envios[id] = { status: 'erro', erro: 'Envio não encontrado no registro.' }; });
+      mudou = faltam || Object.keys(this.state.envios || {}).length !== antes;
     } catch (e) {
       console.warn('[Compromissario] situação dos e-mails', e);
-      ids.forEach((id) => { if (!(this.state.envios || {})[id]) (this.state.envios = this.state.envios || {})[id] = { status: 'erro', erro: 'Não consegui ler a situação agora.' }; });
+      ids.forEach((id) => {
+        if (!(this.state.envios || {})[id]) {
+          (this.state.envios = this.state.envios || {})[id] = { status: 'erro', erro: 'Não consegui ler a situação agora.' };
+          mudou = true;
+        }
+      });
     } finally {
       this._lendoEnvios = false;
       this._enviosLidosEm = Date.now();
     }
-    if (this.state.uiTab === 'followup') this.renderFollowupTab();
+    if (mudou && this.state.uiTab === 'followup') this.renderFollowupTab({ skipHydrate: true });
   },
 
   /** E-mail enviado à prefeitura, como a prefeitura recebeu, com os anexos para baixar. */
@@ -693,6 +1304,12 @@ const CompromissarioApp = {
     if (this.state.loading) return;
     const sameMonth = this.state.searchMonth === this.competenciaValue();
     if (sameMonth && this.state.contracts && this.state.contracts.length && !this.state.analisando) {
+      const month = this.competenciaValue();
+      if (month && this._enviosHydratedMonth !== month) {
+        this.hydrateFromEnviosProducao().then(() => {
+          if (this.state.uiTab === 'notificar') this.renderTable();
+        }).catch(() => {});
+      }
       this.renderTable();
       return;
     }
@@ -950,6 +1567,218 @@ const CompromissarioApp = {
     });
   },
 
+  sameCessaoClient(a, b) {
+    if (!a || !b) return false;
+    const idA = this.digitsOnly(a.id);
+    const idB = this.digitsOnly(b.id);
+    if (idA && idB) return idA === idB;
+    const nA = this.foldHeader(a.name || '');
+    const nB = this.foldHeader(b.name || '');
+    return !!(nA && nB && nA === nB);
+  },
+
+  /**
+   * Cessão parcial (~50%): o titular principal continua o mesmo (só entra secundário).
+   * Não precisa notificar a prefeitura.
+   */
+  cessaoSemMudancaTitular(recOrMove) {
+    const rec = (recOrMove && recOrMove._cessao) || recOrMove || {};
+    const anteriores = Array.isArray(rec.anteriores) ? rec.anteriores : [];
+    const atuais = Array.isArray(rec.atuais) ? rec.atuais : [];
+    if (!anteriores.length || !atuais.length) return false;
+    const priAtual = rec.principal
+      || atuais.find((x) => x && x.principal)
+      || atuais[0];
+    if (!priAtual) return false;
+    return anteriores.some((ant) => this.sameCessaoClient(ant, priAtual));
+  },
+
+  movementNeedsPrefectureNotify(c) {
+    if (!c) return false;
+    const op = c._movementType || c._operationType || '';
+    if (op === 'Cessão' && this.cessaoSemMudancaTitular(c)) return false;
+    return true;
+  },
+
+  foldUnitKey(u) {
+    return String(u || '')
+      .toUpperCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, '')
+      .replace(/[–—]/g, '-')
+      .replace(/^—$|^-$|^$/g, '');
+  },
+
+  foldTipoKey(t) {
+    return String(t || '')
+      .toUpperCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, '');
+  },
+
+  sameMovementTipo(a, b) {
+    const x = this.foldTipoKey(a);
+    const y = this.foldTipoKey(b);
+    if (!x || !y) return true;
+    if (x === y) return true;
+    if (x.indexOf(y) === 0 || y.indexOf(x) === 0) return true;
+    return false;
+  },
+
+  /** Já notificado: localStorage, Follow-up com envioId, ou match por unidade/tipo nos envios da produção. */
+  isMovementNotified(c) {
+    if (!c) return false;
+    const id = String(c.id || '');
+    if (id && this.state.notifiedContracts && this.state.notifiedContracts[id]) return true;
+    const month = this.competenciaValue();
+    const list = this.state.followups || [];
+    if (id && list.some((f) => String(f.id) === id && (!month || f.month === month) && (f.envioId || f.status === 'concluido' || f.status === 'aguardando'))) {
+      return true;
+    }
+    const unit = this.foldUnitKey(this.unitNameOf(c));
+    const tipo = String(c._movementType || c._operationType || '');
+    const city = this.normalizeCityKey(this.cityOfContract(c));
+    if (!unit || unit === '—') return false;
+    return list.some((f) => {
+      if (month && f.month !== month) return false;
+      if (!f.envioId && f.status !== 'aguardando' && f.status !== 'concluido') return false;
+      if (city && this.normalizeCityKey(f.city || '') !== city) return false;
+      if (!this.sameMovementTipo(tipo, f.type)) return false;
+      return this.foldUnitKey(f.unit || '') === unit;
+    });
+  },
+
+  markNotifiedId(id, on) {
+    const key = String(id || '');
+    if (!key) return;
+    if (!this.state.notifiedContracts) this.state.notifiedContracts = {};
+    if (on === false) delete this.state.notifiedContracts[key];
+    else this.state.notifiedContracts[key] = true;
+  },
+
+  upsertFollowupFromEnvio(envio, it, idx) {
+    if (!envio) return;
+    const row = it || {};
+    const envioId = String(envio.id || '');
+    const id = String(row.id || '').trim()
+      || (envioId ? (envioId + '#' + (idx == null ? 0 : idx)) : '');
+    if (!id) return;
+    const month = String(envio.competencia || '').slice(0, 7)
+      || String(envio.em || envio.dia || '').slice(0, 7)
+      || this.competenciaValue();
+    if (!month) return;
+    const item = {
+      id,
+      month,
+      city: String(envio.cidade || '').toUpperCase(),
+      type: String(row.tipo || 'Movimento'),
+      contractLabel: String(row.id || id),
+      unit: String(row.unidade || ''),
+      channel: 'email',
+      protocol: '',
+      notifiedAt: envio.em || new Date().toISOString(),
+      status: 'aguardando',
+      envioId,
+      emailPara: String(envio.para || '')
+    };
+    const list = this.state.followups || [];
+    let idxHit = list.findIndex((x) => String(x.id) === id && x.month === month);
+    if (idxHit < 0 && envioId) {
+      idxHit = list.findIndex((x) => String(x.envioId || '') === envioId
+        && x.month === month
+        && this.foldUnitKey(x.unit || '') === this.foldUnitKey(item.unit)
+        && this.sameMovementTipo(x.type, item.type));
+    }
+    if (idxHit >= 0) {
+      const prev = list[idxHit];
+      list[idxHit] = Object.assign({}, prev, item, {
+        id: prev.id || item.id,
+        protocol: prev.protocol || '',
+        status: prev.status === 'concluido' ? 'concluido' : item.status,
+        confirmedAt: prev.confirmedAt || null
+      });
+    } else {
+      list.push(item);
+    }
+    this.state.followups = list;
+  },
+
+  /** Busca na produção os e-mails já enviados à prefeitura e alinha Notificar + Follow-up. */
+  async hydrateFromEnviosProducao(opts) {
+    const options = opts || {};
+    const month = this.competenciaValue();
+    if (!month || this._hidratandoEnvios) return;
+    if (!options.force
+      && this._enviosHydratedMonth === month
+      && this._enviosHydratedAt
+      && (Date.now() - this._enviosHydratedAt) < 45000) {
+      return;
+    }
+    this._hidratandoEnvios = true;
+    try {
+      const res = await fetch('/api/compromissario-prefeitura-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ acao: 'listar', competencia: month })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || res.status);
+      const envios = Array.isArray(j.envios) ? j.envios : [];
+      this.state.envios = Object.assign(this.state.envios || {}, Object.fromEntries(envios.map((e) => [e.id, e])));
+
+      envios.forEach((envio) => {
+        const itens = Array.isArray(envio.itens) && envio.itens.length
+          ? envio.itens
+          : [{ id: '', unidade: '', tipo: 'Movimento' }];
+        itens.forEach((it, idx) => {
+          const id = String((it && it.id) || '').trim();
+          if (id) this.markNotifiedId(id, true);
+          this.upsertFollowupFromEnvio(envio, it || {}, idx);
+        });
+      });
+
+      // Casa movimentos da tela atual quando o id mudou (ex.: cessão remontada), pela unidade + tipo + cidade.
+      (this.state.contracts || []).forEach((c) => {
+        if (this.isMovementNotified(c)) {
+          this.markNotifiedId(c.id, true);
+          return;
+        }
+        const unit = this.foldUnitKey(this.unitNameOf(c));
+        const tipo = String(c._movementType || c._operationType || '');
+        const city = this.normalizeCityKey(this.cityOfContract(c));
+        if (!unit || unit === '—') return;
+        for (let i = 0; i < envios.length; i++) {
+          const envio = envios[i];
+          if (city && this.normalizeCityKey(envio.cidade || '') !== city) continue;
+          const hit = (envio.itens || []).find((it) => {
+            if (this.foldUnitKey(it.unidade || '') !== unit) return false;
+            if (!this.sameMovementTipo(tipo, it.tipo)) return false;
+            return true;
+          });
+          if (!hit) continue;
+          this.markNotifiedId(c.id, true);
+          this.upsertFollowupFromEnvio(envio, { id: String(c.id), unidade: this.unitNameOf(c) || hit.unidade, tipo: tipo || hit.tipo });
+          break;
+        }
+      });
+
+      localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts || {}));
+      this.persistFollowups();
+      this._enviosHydratedMonth = month;
+      this._enviosHydratedAt = Date.now();
+    } catch (e) {
+      console.warn('[Compromissario] hidratar envios da produção', e);
+      // Evita loop infinito de busca quando a API falha.
+      this._enviosHydratedMonth = month;
+      this._enviosHydratedAt = Date.now();
+    } finally {
+      this._hidratandoEnvios = false;
+    }
+  },
+
   cessaoBadgeHtml(c) {
     if (c && (c._movementType === 'Cessão' || c._operationType === 'Cessão')) return '';
     const cessaoHist = this.findCessaoHistoryForContract(c);
@@ -1042,6 +1871,20 @@ const CompromissarioApp = {
     }
     const docsHtml = this.movementDocs(c).map((doc) => this.renderDocDropzone(doc.contract && doc.contract.id, doc.label)).join('');
     const cityCfg = configs[this.normalizeCityKey(cityName)] || {};
+    const skipNotify = !this.movementNeedsPrefectureNotify(c);
+    const already = this.isMovementNotified(c);
+    let actionHtml = '';
+    if (cityCfg.agrupar) {
+      actionHtml = `<span class="comp-mov-grouped"><i data-lucide="layers" style="width: 12px;"></i> Agrupado</span>`;
+    } else if (skipNotify) {
+      actionHtml = `<button type="button" class="comp-mov-btn is-done" disabled title="Cessão parcial: titular principal não mudou — sem notificação à prefeitura">
+              <i data-lucide="ban" style="width: 14px;"></i> Sem notificar
+            </button>`;
+    } else {
+      actionHtml = `<button type="button" class="comp-mov-btn ${already ? 'is-done' : 'is-notify'}" onclick="CompromissarioApp.sendEmail('${id}')" title="${already ? 'Comunicação já realizada' : 'Iniciar Comunicação'}">
+              <i data-lucide="${already ? 'check-check' : (cityCfg.hasPortal ? 'external-link' : 'mail')}" style="width: 14px;"></i> ${already ? 'Notificado' : (cityCfg.hasPortal ? 'Portal' : 'Notificar')}
+            </button>`;
+    }
     return `
       <tr class="comp-mov-row">
         <td class="comp-mov-ct">
@@ -1050,19 +1893,14 @@ const CompromissarioApp = {
             <span class="comp-mov-badge" style="background:${badge.bg};color:${badge.color};border-color:${badge.color}33;">${opType}</span>
           </div>
           ${this.cessaoBadgeHtml(c)}
+          ${skipNotify ? `<div style="margin-top:6px;font-size:0.7rem;line-height:1.35;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:4px;padding:4px 6px;">Cessão parcial (titular igual) — prefeitura não precisa ser notificada</div>` : ''}
         </td>
         <td class="comp-mov-buy"><div class="comp-mov-buyers">${buyerHtml}</div></td>
         <td class="comp-mov-unit">${this.escHtml(unitInfo)}</td>
         <td class="comp-mov-doc">${docsHtml}</td>
         <td class="comp-mov-act">
           <div class="comp-mov-actions">
-          ${cityCfg.agrupar ? `
-            <span class="comp-mov-grouped"><i data-lucide="layers" style="width: 12px;"></i> Agrupado</span>
-          ` : `
-            <button type="button" class="comp-mov-btn ${this.state.notifiedContracts[id] ? 'is-done' : 'is-notify'}" onclick="CompromissarioApp.sendEmail('${id}')" title="${this.state.notifiedContracts[id] ? 'Comunicação já realizada' : 'Iniciar Comunicação'}">
-              <i data-lucide="${this.state.notifiedContracts[id] ? 'check-check' : (cityCfg.hasPortal ? 'external-link' : 'mail')}" style="width: 14px;"></i> ${this.state.notifiedContracts[id] ? 'Notificado' : (cityCfg.hasPortal ? 'Portal' : 'Notificar')}
-            </button>
-          `}
+          ${actionHtml}
           ${cityCfg.hasPortal ? `
             <input type="text" id="comp-proto-${id}" class="form-control" placeholder="Nº protocolo"
               value="${this.escHtml(this.protocolOf(id))}"
@@ -1499,13 +2337,31 @@ const CompromissarioApp = {
 
   onMonthChange() {
     const el = document.getElementById('comp-pref-month');
-    const month = el ? el.value : '';
+    let month = el ? String(el.value || '').slice(0, 7) : '';
+    if (month && !/^\d{4}-\d{2}$/.test(month)) {
+      const y = Number(String(month).slice(0, 4));
+      if (!y || y < 2020 || y > 2099) {
+        alert('Informe o mês com o ano completo (ex.: 2026-10).');
+        if (el) el.value = this.competenciaValue() || '';
+        return;
+      }
+    }
+    if (month) {
+      const y = Number(month.slice(0, 4));
+      if (y < 2020 || y > 2099) {
+        alert('Informe o ano com 4 dígitos entre 2020 e 2099.');
+        if (el) el.value = this.competenciaValue() || '';
+        return;
+      }
+    }
     if (this.state.cessaoMonth && this.state.cessaoMonth !== month) {
       this.persistCessaoMonth();
     }
     this.state.searchMonth = month;
     this.state.contracts = [];
     this.state.files = {};
+    this._enviosHydratedMonth = '';
+    this._enviosHydratedAt = 0;
     this.invalidateVendasPrefetch();
     if (month) this.ensureCessaoMonth(month);
     else this.state.cessaoMonth = '';
@@ -1610,7 +2466,7 @@ const CompromissarioApp = {
       const radioName = 'comp-cessao-' + month + '-' + c.id;
       const uploadDisabled = status !== 'has' ? 'disabled' : '';
       const tone = status === 'none' ? 'is-none' : (status === 'has' && hasFile ? 'is-has' : (status === 'has' ? 'is-wait' : 'is-pending'));
-      const fileInput = `<input type="file" id="comp-cessao-file-${c.id}" accept=".xlsx,.xls,.csv,.txt,.pdf" ${uploadDisabled}
+      const fileInput = `<input type="file" id="comp-cessao-file-${c.id}" accept=".xlsx,.xls,.csv,.txt" ${uploadDisabled}
                 onchange="CompromissarioApp.onCessaoFile('${c.id}', event)">`;
       let relHtml = `
             <div class="comp-cessao-upload">
@@ -1740,6 +2596,12 @@ const CompromissarioApp = {
     const input = event && event.target;
     const file = input && input.files && input.files[0];
     if (!file) return;
+    const lower = String(file.name || '').toLowerCase();
+    if (lower.endsWith('.pdf')) {
+      alert('Anexe o relatório em XLS ou CSV (exportado no Sienge). PDF não gera as cessões no Notificar.');
+      if (input) input.value = '';
+      return;
+    }
     if (!this.state.cessaoByCompany[id]) {
       this.state.cessaoByCompany[id] = { status: 'has', fileName: '', records: [], uploadedAt: null, parseNote: '' };
     }
@@ -2678,6 +3540,7 @@ const CompromissarioApp = {
         const resolved = this.resolveCessaoEnterprise(rec, cid);
         const enterpriseName = resolved.enterpriseName || '';
         const enterpriseId = resolved.enterpriseId || '';
+        if (!this.isEnterpriseNotifyEnabled(enterpriseId)) return;
         const city = resolved.city || this.cityLabelFromCessao(rec);
         movements.push({
           id: 'cessao-' + cid + '-' + (this.digitsOnly(rec.titulo) || rec.contratoNumero || idx) + '-' + (this.resolveCessaoIso(rec) || idx),
@@ -2703,9 +3566,11 @@ const CompromissarioApp = {
   /**
    * Incorporação: não notifica prefeitura/associação, salvo lotes marcados
    * como exceção (fora da incorporação) no Centro de Custo.
+   * Empreendimento desligado (sem TVO) também fica de fora.
    */
   shouldNotifyContract(c) {
     if (!c) return false;
+    if (!this.isEnterpriseNotifyEnabled(c.enterpriseId)) return false;
     let unitName = '';
     if (c.salesContractUnits && c.salesContractUnits.length > 0) {
       unitName = c.salesContractUnits[0].name || '';
@@ -2793,6 +3658,8 @@ const CompromissarioApp = {
       const movements = this.buildMovements(vendas, distratos, monthVal);
       const cessaoMoves = this.buildCessaoMovements(monthVal);
       this.state.contracts = movements.concat(cessaoMoves);
+      this.paintNotificarLoading('Conferindo e-mails já enviados…', 96);
+      await this.hydrateFromEnviosProducao();
       this.paintNotificarLoading('Montando movimentos…', 100);
       this.state.analisando = false;
       this.renderTable();
@@ -2931,15 +3798,30 @@ const CompromissarioApp = {
       const accId = 'acc-' + cityName.replace(/[^a-zA-Z0-9]/g, '');
       const isOpen = this.state.openAccordions.has(accId);
       const isMissingEmail = missingEmails.includes(cityName);
-      
+      const toNotify = groupContracts.filter((c) => this.movementNeedsPrefectureNotify(c));
+      const allNotified = !isMissingEmail
+        && toNotify.length > 0
+        && toNotify.every((c) => this.isMovementNotified(c));
+      const barBorder = isMissingEmail ? '#fca5a5' : (allNotified ? '#86efac' : '#e2e8f0');
+      const barHeadBg = isMissingEmail ? '#fff5f5' : (allNotified ? '#dcfce7' : '#f8fafc');
+      const barHeadBorder = isMissingEmail ? '#fca5a5' : (allNotified ? '#bbf7d0' : '#e2e8f0');
+      const barTitle = isMissingEmail ? '#991b1b' : (allNotified ? '#166534' : '#1e293b');
+      const barIcon = isMissingEmail ? 'alert-circle' : (allNotified ? 'circle-check' : 'building-2');
+      const barIconColor = isMissingEmail ? '#ef4444' : '#105436';
+      const badgeBg = isMissingEmail ? '#fecaca' : (allNotified ? '#bbf7d0' : '#e2e8f0');
+      const badgeColor = isMissingEmail ? '#991b1b' : (allNotified ? '#166534' : '#475569');
+      const badgeText = allNotified
+        ? `${groupContracts.length} notificado(s) · ${empLabels.length} emp.`
+        : `${groupContracts.length} movimento(s) · ${empLabels.length} emp.`;
+
       html += `
-        <div style="margin-bottom: 12px; border: 1px solid ${isMissingEmail ? '#fca5a5' : '#e2e8f0'}; border-radius: 8px; overflow: hidden; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.02);">
-          <div style="padding: 12px 15px; background: ${isMissingEmail ? '#fff5f5' : '#f8fafc'}; border-bottom: 1px solid ${isMissingEmail ? '#fca5a5' : '#e2e8f0'}; cursor: pointer; display: flex; justify-content: space-between; align-items: center;" onclick="CompromissarioApp.toggleAccordion('${accId}')">
-            <h4 style="margin: 0; font-size: 0.95rem; color: ${isMissingEmail ? '#991b1b' : '#1e293b'}; display: flex; align-items: center; gap: 8px;">
-              <i data-lucide="${isMissingEmail ? 'alert-circle' : 'building-2'}" style="width: 16px; color: ${isMissingEmail ? '#ef4444' : '#105436'};"></i> ${cityName}
+        <div style="margin-bottom: 12px; border: 1px solid ${barBorder}; border-radius: 8px; overflow: hidden; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.02);">
+          <div style="padding: 12px 15px; background: ${barHeadBg}; border-bottom: 1px solid ${barHeadBorder}; cursor: pointer; display: flex; justify-content: space-between; align-items: center;" onclick="CompromissarioApp.toggleAccordion('${accId}')">
+            <h4 style="margin: 0; font-size: 0.95rem; color: ${barTitle}; display: flex; align-items: center; gap: 8px;">
+              <i data-lucide="${barIcon}" style="width: 16px; color: ${barIconColor};"></i> ${cityName}
             </h4>
             <div style="display: flex; align-items: center; gap: 10px;">
-              <span style="font-size: 0.75rem; background: ${isMissingEmail ? '#fecaca' : '#e2e8f0'}; color: ${isMissingEmail ? '#991b1b' : '#475569'}; padding: 3px 8px; border-radius: 12px; font-weight: 600;">${groupContracts.length} movimento(s) · ${empLabels.length} emp.</span>
+              <span style="font-size: 0.75rem; background: ${badgeBg}; color: ${badgeColor}; padding: 3px 8px; border-radius: 12px; font-weight: 600;">${badgeText}</span>
               <i data-lucide="chevron-down" style="width: 16px; color: #94a3b8; transition: transform 0.2s; transform: rotate(${isOpen ? '0deg' : '-90deg'});" id="icon-${accId}"></i>
             </div>
           </div>
@@ -3005,16 +3887,18 @@ const CompromissarioApp = {
   },
 
   openCityConfig(city, mode) {
-    const cityName = String(city || '');
+    const cityName = String(city || '').trim();
     if (!cityName) return;
     if (mode === 'edit') {
       this.openConfigModal(cityName);
       return;
     }
-    const cfg = this.loadConfigs()[this.normalizeCityKey(cityName)] || {};
+    const cfg = this.configOfCity(cityName);
     const existing = document.getElementById('comp-city-view-modal');
     if (existing) existing.remove();
     const how = this.cityNotifyLabel(cfg);
+    const usePortal = !!(cfg.hasPortal && cfg.portalUrl && String(cfg.portalUrl).trim());
+    const cityJs = JSON.stringify(cityName);
     document.body.insertAdjacentHTML('beforeend', `
       <div id="comp-city-view-modal" style="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;">
         <div style="background:#fff;border-radius:10px;width:520px;max-width:100%;box-shadow:0 8px 24px rgba(0,0,0,.12);">
@@ -3024,15 +3908,15 @@ const CompromissarioApp = {
           </div>
           <div style="padding:18px;display:flex;flex-direction:column;gap:10px;font-size:0.9rem;color:#334155;">
             <div><strong>Forma:</strong> ${this.escHtml(how)}</div>
-            ${cfg.hasPortal ? `
+            ${usePortal ? `
               <div><strong>Portal:</strong> ${this.escHtml(cfg.portalUrl || '—')}</div>
               <div><strong>Login:</strong> ${this.escHtml(cfg.portalLogin || '—')}</div>
-            ` : `<div><strong>E-mail:</strong> ${this.escHtml(cfg.email || '—')}</div>`}
+            ` : `<div><strong>E-mail:</strong> ${this.escHtml((cfg.email && String(cfg.email).trim()) || '—')}</div>`}
             <div><strong>Requerimento especial:</strong> ${cfg.reqEspecial ? 'Sim' : 'Não'}</div>
             <div><strong>Agrupar em planilha:</strong> ${cfg.agrupar ? 'Sim' : 'Não'}</div>
           </div>
           <div style="padding:12px 18px;border-top:1px solid #e2e8f0;text-align:right;">
-            <button type="button" class="btn btn-primary" onclick="document.getElementById('comp-city-view-modal').remove();CompromissarioApp.openCityConfig('${this.escHtml(cityName)}','edit')">Editar</button>
+            <button type="button" class="btn btn-primary" onclick='document.getElementById("comp-city-view-modal").remove();CompromissarioApp.openCityConfig(${cityJs},"edit")'>Editar</button>
           </div>
         </div>
       </div>`);
@@ -3107,16 +3991,19 @@ const CompromissarioApp = {
   },
 
   openConfigModal(cityName) {
-    const city = String(cityName || '');
+    const city = String(cityName || '').trim();
     if (!city) return;
     const existingModal = document.getElementById('comp-config-modal');
     if (existingModal) existingModal.remove();
 
-    const sid = this.cfgSid(city);
-    const cityCfg = this.loadConfigs()[this.normalizeCityKey(city)] || {};
+    const cityKey = this.normalizeCityKey(city);
+    const sid = this.cfgSid(cityKey || city);
+    const cityCfg = this.configOfCity(cityKey || city);
     const esc = this.escHtml(city);
+    const usePortal = !!(cityCfg.hasPortal && cityCfg.portalUrl && String(cityCfg.portalUrl).trim());
+    const emailVal = String(cityCfg.email || '').trim();
     const modalHtml = `
-      <div id="comp-config-modal" class="modal-overlay active" data-city="${esc}" style="z-index:9999;">
+      <div id="comp-config-modal" class="modal-overlay active" style="z-index:9999;">
         <div class="modal-box" style="width:min(860px,96vw);max-height:90vh;padding:0;display:flex;flex-direction:column;" onclick="event.stopPropagation()">
           <div class="modal-header" style="margin:0;padding:16px 24px;">
             <h3 style="margin:0;">Editar ${esc}</h3>
@@ -3124,16 +4011,16 @@ const CompromissarioApp = {
           </div>
           <div style="padding:18px 24px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:16px;">
             <label class="moura-switch">
-              <input type="checkbox" id="cfg-portal-${sid}" ${cityCfg.hasPortal ? 'checked' : ''}
+              <input type="checkbox" id="cfg-portal-${sid}" ${usePortal ? 'checked' : ''}
                 onchange="document.getElementById('portal-fields-${sid}').style.display=this.checked?'grid':'none';document.getElementById('email-field-${sid}').style.display=this.checked?'none':'block';">
               <span class="moura-switch-track" aria-hidden="true"></span>
               <span class="moura-switch-text">Usa portal online</span>
             </label>
-            <div id="email-field-${sid}" style="display:${cityCfg.hasPortal ? 'none' : 'block'};">
+            <div id="email-field-${sid}" style="display:${usePortal ? 'none' : 'block'};">
               <label class="tvig-comp-label" for="cfg-email-${sid}">E-mail da prefeitura</label>
-              <input type="text" id="cfg-email-${sid}" class="form-control comp-cfg-input" placeholder="protocolo@prefeitura.gov.br" value="${this.escHtml(cityCfg.email || '')}">
+              <input type="text" id="cfg-email-${sid}" class="form-control comp-cfg-input" placeholder="Digite o e-mail (ex.: protocolo@cidade.sp.gov.br)" value="${this.escHtml(emailVal)}" autocomplete="off" spellcheck="false">
             </div>
-            <div id="portal-fields-${sid}" style="display:${cityCfg.hasPortal ? 'grid' : 'none'};gap:14px;">
+            <div id="portal-fields-${sid}" style="display:${usePortal ? 'grid' : 'none'};gap:14px;">
               <div>
                 <label class="tvig-comp-label" for="cfg-url-${sid}">URL do portal</label>
                 <input type="text" id="cfg-url-${sid}" class="form-control comp-cfg-input" placeholder="https://..." value="${this.escHtml(cityCfg.portalUrl || '')}">
@@ -3151,7 +4038,7 @@ const CompromissarioApp = {
               <input type="checkbox" id="cfg-req-${sid}" ${cityCfg.reqEspecial ? 'checked' : ''} style="accent-color:#105436;width:16px;height:16px;"
                 onchange="document.getElementById('cfg-btn-tpl-${sid}').style.display=this.checked?'inline-flex':'none'">
               Exige requerimento
-              <button type="button" id="cfg-btn-tpl-${sid}" class="btn btn-outline" style="display:${cityCfg.reqEspecial ? 'inline-flex' : 'none'};padding:4px 8px;font-size:0.72rem;" onclick="CompromissarioApp.editTemplate('${esc}')">Editar padrão</button>
+              <button type="button" id="cfg-btn-tpl-${sid}" class="btn btn-outline" style="display:${cityCfg.reqEspecial ? 'inline-flex' : 'none'};padding:4px 8px;font-size:0.72rem;" onclick="CompromissarioApp.editTemplate('${esc.replace(/'/g, '&#39;')}')">Editar padrão</button>
             </label>
             <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;color:#334155;font-weight:600;">
               <input type="checkbox" id="cfg-agrupar-${sid}" ${cityCfg.agrupar ? 'checked' : ''} style="accent-color:#105436;width:16px;height:16px;">
@@ -3167,45 +4054,107 @@ const CompromissarioApp = {
     `;
 
     document.body.insertAdjacentHTML('beforeend', modalHtml);
+    const modal = document.getElementById('comp-config-modal');
+    if (modal) {
+      modal.dataset.cityKey = cityKey;
+      modal.dataset.cityLabel = city;
+    }
+    const emailInput = document.getElementById('cfg-email-' + sid);
+    if (emailInput && !usePortal) {
+      setTimeout(() => {
+        try { emailInput.focus(); emailInput.select(); } catch (e) {}
+      }, 0);
+    }
     if (window.lucide) window.lucide.createIcons();
   },
 
   async saveConfigModal() {
     const modal = document.getElementById('comp-config-modal');
-    const city = modal && modal.getAttribute('data-city');
-    if (!city) return;
-    const sid = this.cfgSid(city);
-    const cityKey = this.normalizeCityKey(city);
+    if (!modal) return;
+    const cityKey = this.normalizeCityKey(modal.dataset.cityKey || modal.dataset.cityLabel || modal.getAttribute('data-city') || '');
+    const cityLabel = String(modal.dataset.cityLabel || modal.dataset.cityKey || cityKey || '').trim();
+    if (!cityKey) {
+      alert('Não identifiquei a cidade para salvar. Feche e abra de novo pelo lápis da linha.');
+      return;
+    }
+    const sid = this.cfgSid(cityKey);
+    const q = (id) => modal.querySelector('#' + id) || document.getElementById(id);
+    const emailEl = q('cfg-email-' + sid);
+    const reqEl = q('cfg-req-' + sid);
+    const agruparEl = q('cfg-agrupar-' + sid);
+    const portalEl = q('cfg-portal-' + sid);
+    const urlEl = q('cfg-url-' + sid);
+    const loginEl = q('cfg-login-' + sid);
+    const senhaEl = q('cfg-senha-' + sid);
+    const wantsPortal = !!(portalEl && portalEl.checked);
+    const email = emailEl ? String(emailEl.value || '').trim() : '';
+    const portalUrl = urlEl ? String(urlEl.value || '').trim() : '';
+    const hasPortal = !!(wantsPortal && portalUrl);
+
+    if (wantsPortal && !portalUrl) {
+      alert('Informe a URL do portal ou desligue "Usa portal online" e salve o e-mail.');
+      return;
+    }
+    if (!hasPortal && !email) {
+      alert('Informe o e-mail da prefeitura antes de salvar.');
+      if (emailEl) emailEl.focus();
+      return;
+    }
+    if (!hasPortal && email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      alert('Informe um e-mail válido (ex.: protocolo@cidade.sp.gov.br).');
+      if (emailEl) emailEl.focus();
+      return;
+    }
+
     const configs = this.loadConfigs();
-    const emailEl = document.getElementById('cfg-email-' + sid);
-    const reqEl = document.getElementById('cfg-req-' + sid);
-    const agruparEl = document.getElementById('cfg-agrupar-' + sid);
-    const portalEl = document.getElementById('cfg-portal-' + sid);
-    const urlEl = document.getElementById('cfg-url-' + sid);
-    const loginEl = document.getElementById('cfg-login-' + sid);
-    const senhaEl = document.getElementById('cfg-senha-' + sid);
-    configs[cityKey] = {
-      ...(configs[cityKey] || {}),
-      email: emailEl ? emailEl.value.trim() : '',
+    const prev = configs[cityKey] || {};
+    const nextCfg = {
+      ...prev,
+      email: hasPortal ? (email || prev.email || '') : email,
       reqEspecial: !!(reqEl && reqEl.checked),
       agrupar: !!(agruparEl && agruparEl.checked),
       ativo: true,
-      hasPortal: !!(portalEl && portalEl.checked),
-      portalUrl: urlEl ? urlEl.value : '',
-      portalLogin: loginEl ? loginEl.value : '',
-      portalSenha: senhaEl ? senhaEl.value : '',
+      hasPortal,
+      portalUrl: hasPortal ? portalUrl : '',
+      portalLogin: hasPortal && loginEl ? String(loginEl.value || '').trim() : (prev.portalLogin || ''),
+      portalSenha: hasPortal && senhaEl ? String(senhaEl.value || '') : (prev.portalSenha || ''),
+      label: cityLabel || prev.label || cityKey,
       updatedAt: Date.now()
     };
+    configs[cityKey] = nextCfg;
 
     try {
+      localStorage.setItem('crm_compromissario_configs', JSON.stringify(configs));
       await this.persistConfigs(configs, true);
+      // Regrava após o merge da nuvem para não perder o e-mail (ex.: Piraju).
+      const after = this.loadConfigs();
+      after[cityKey] = pickPrefCityConfig(nextCfg, after[cityKey] || {});
+      if (!String((after[cityKey] && after[cityKey].email) || '').trim() && nextCfg.email) {
+        after[cityKey] = Object.assign({}, after[cityKey], { email: nextCfg.email, hasPortal: false, updatedAt: Date.now() });
+      }
+      localStorage.setItem('crm_compromissario_configs', JSON.stringify(after));
+      const saved = after[cityKey] || {};
+      if (!this.cityIsConfigured(saved)) {
+        alert('O e-mail não ficou gravado. Digite de novo (não use só o texto cinza do campo) e clique em Salvar.');
+        return;
+      }
       if (modal) modal.remove();
+      this.state.uiTab = 'parametros';
       this.renderPrefeituraShell();
-      alert("Configurações salvas e enviadas para a nuvem. Os demais operadores passam a ver ao atualizar a página.");
+      alert('Configuração de ' + (cityLabel || cityKey) + ' salva' + (hasPortal ? ' (portal)' : (': ' + saved.email)) + '.');
+      if (window.forceUploadLocalConfig) {
+        window.forceUploadLocalConfig(true).catch(() => {});
+      }
     } catch (err) {
+      const saved = this.loadConfigs()[cityKey];
       if (modal) modal.remove();
+      this.state.uiTab = 'parametros';
       this.renderPrefeituraShell();
-      alert("Configurações ficaram neste computador, mas a nuvem falhou: " + (err && err.message ? err.message : err));
+      if (saved && this.cityIsConfigured(saved)) {
+        alert('Salvo neste computador, mas a nuvem falhou: ' + (err && err.message ? err.message : err));
+      } else {
+        alert('Não consegui salvar: ' + (err && err.message ? err.message : err));
+      }
     }
   },
 
@@ -3266,12 +4215,20 @@ const CompromissarioApp = {
     if (!this.assertCessaoGate('notificar troca de venda/distrato')) return;
     const c = this.state.contracts.find(x => String(x.id) === String(id));
     if (!c) return;
+    if (!this.movementNeedsPrefectureNotify(c)) {
+      alert('Cessão parcial: o titular principal não mudou. Não é necessário notificar a prefeitura.');
+      return;
+    }
+    if (!this.isEnterpriseNotifyEnabled(c.enterpriseId)) {
+      alert('Este empreendimento está desligado na configuração de TVO (Parâmetros). Habilite-o antes de notificar.');
+      return;
+    }
     if ((c._movementType || c._operationType) === 'Cessão' && !this.movementHasPdf(c)) {
       alert('Anexe o PDF da cessão de direitos antes de notificar a prefeitura.');
       return;
     }
 
-    if (this.state.notifiedContracts[id]) {
+    if (this.isMovementNotified(c)) {
       if (!confirm("Este contrato já foi notificado à prefeitura. Deseja notificar de novo?")) {
         return;
       }
@@ -3455,9 +4412,14 @@ Botucatu, [DATA]
   sendGroupedEmail(cityName) {
     if (!this.assertCessaoGate('notificar vendas/distratos em lote')) return;
     const cityKey = this.normalizeCityKey(cityName);
-    const groupContracts = this.state.contracts.filter(c => this.normalizeCityKey(this.cityOfContract(c)) === cityKey);
+    const groupContracts = this.state.contracts
+      .filter(c => this.normalizeCityKey(this.cityOfContract(c)) === cityKey)
+      .filter((c) => this.movementNeedsPrefectureNotify(c));
 
-    if (groupContracts.length === 0) return;
+    if (groupContracts.length === 0) {
+      alert('Não há movimentos desta cidade que precisem ser notificados à prefeitura.');
+      return;
+    }
     const missingCessaoPdf = groupContracts.filter((c) => (c._movementType || c._operationType) === 'Cessão' && !this.movementHasPdf(c));
     if (missingCessaoPdf.length) {
       alert('Anexe o PDF da cessão de direitos em ' + missingCessaoPdf.length + ' movimento(s) antes de notificar a prefeitura.');
