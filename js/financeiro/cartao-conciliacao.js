@@ -1719,6 +1719,19 @@ const CartaoConciliacaoBase = {
     return doSalvo;
   },
 
+  /** Limpa o boleto da fatura (anexo, linha digitável, beneficiário e mensagens). O histórico do que já foi gravado fica. */
+  limparBoleto() {
+    const s = this.state;
+    const f = s.fatura;
+    if (!f || s.gravandoCodBar || s.lendoBoleto) return;
+    const gravados = (f.codigoBarras && f.codigoBarras.gravados) || {};
+    f.codigoBarras = { gravados };
+    s.boletoArquivo = null;
+    s.codBarMsg = "";
+    this.render();
+    this.gravar();
+  },
+
   setBeneficiario(campo, v) {
     const f = this.state.fatura;
     if (!f) return;
@@ -1753,7 +1766,9 @@ const CartaoConciliacaoBase = {
         <input type="file" accept="application/pdf,.pdf" hidden ${s.lendoBoleto ? "disabled" : ""} onchange="${this.NOME}.aoBoleto(this)">
       </label>
       <button type="button" class="btn btn-primary" ${pode ? "" : "disabled"} onclick="${this.NOME}.gravarCodigoBarras()"
-        title="Grava o código de barras e o beneficiário nos títulos das compras confirmadas. A forma de pagamento continua Cartão de crédito."><i data-lucide="${s.gravandoCodBar ? "loader-2" : "barcode"}"></i> ${txt}</button>`;
+        title="Grava o código de barras e o beneficiário nos títulos das compras confirmadas. A forma de pagamento continua Cartão de crédito."><i data-lucide="${s.gravandoCodBar ? "loader-2" : "barcode"}"></i> ${txt}</button>
+      ${cb.arquivo || cb.linha || s.codBarMsg ? `<button type="button" class="btn btn-cancel" ${s.gravandoCodBar || s.lendoBoleto ? "disabled" : ""} onclick="${this.NOME}.limparBoleto()"
+        title="Tira o boleto anexado, a linha digitável e o beneficiário desta fatura (não mexe no que já foi gravado no Sienge)"><i data-lucide="eraser"></i> Limpar</button>` : ""}`;
   },
 
   codigoBarrasInfoHtml() {
@@ -1799,7 +1814,7 @@ const CartaoConciliacaoBase = {
         <div class="ccon-boleto-campo ccon-boleto-cnpj"><label class="ccon-rot" for="${id}-credor" title="Código do credor no Sienge que vai como beneficiário do boleto">Credor beneficiário (Sienge)</label>
           <input type="text" id="${id}-credor" class="ccla-campo" inputmode="numeric" autocomplete="off" placeholder="Código do credor" value="${this.esc(b.credorId || "")}" title="${this.esc(b.credorNome || "")}" onchange="${this.NOME}.setBeneficiario('credorId', this.value)"></div>
       </div>
-      ${b.credorId && b.credorNome ? `<p class="ccon-codbar-info">Credor ${this.esc(b.credorId)} no Sienge: ${this.esc(b.credorNome)}.</p>` : ""}
+
       ${msg}
       <p class="ccon-codbar-info ${cls}">${this.esc(partes.join(" "))}</p>`;
   },
