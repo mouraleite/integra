@@ -506,8 +506,9 @@
         RC.mes = mes;
         this.lendo = 'Lendo entradas, saídas e o caixa da Moura Leite…'; this.pintar();
         const ent = RC.dadosImagemPpt('entradas'), sai = RC.dadosImagemPpt('saidas');
+        this.lendo = 'Lendo o caixa da Moura Leite no Resultado de caixa (a primeira leitura pode levar uns 2 minutos)…'; this.pintar();
         await RC.carregarMl();
-        for (let i = 0; i < 60 && RC.mlLendo; i++) await new Promise((r) => setTimeout(r, 1000));
+        for (let i = 0; i < 240 && RC.mlLendo; i++) await new Promise((r) => setTimeout(r, 1000));
         const d = RC.mlDados, M = d ? RC.modeloCaixaMl(d) : null;
         const filhos = d ? (d.linhas || []).filter((l) => l.level === 1 && /^g_09|09\./.test(String(l.id) + ' ' + String(l.nome))).map((l) => ({ nome: l.nome, vals: M.valores(l.meses) })) : [];
         this.cx[ch] = { ent, sai, M, filhos, mes, erroMl: d ? '' : (RC.mlErro || 'sem o caixa da Moura Leite') };
