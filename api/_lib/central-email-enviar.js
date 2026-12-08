@@ -598,6 +598,8 @@ module.exports = async function handler(req, res) {
   // Reenvio (botão "Enviar agora para este cliente", só administrador): manda de novo mesmo se o cliente já recebeu
   // o template; cada reenvio vira um registro próprio no Acompanhamento. A régua automática continua sem repetir.
   const reenviar = forcado && corpo.reenviar === true;
+  // Teste de um cliente só: o administrador escolhe os canais da WeSend (e-mail e/ou WhatsApp).
+  const canais = reenviar && corpo.canais && typeof corpo.canais === "object" ? corpo.canais : null;
   // Adimplentes/quitados sem o batimento fechado: só o administrador, confirmando na tela.
   const semBatimento = forcado && corpo.semBatimento === true;
   // Situação do batimento e classe de cada cliente no estoque: lidas uma vez por pedido.
@@ -705,12 +707,15 @@ module.exports = async function handler(req, res) {
       const para = t.destino === "fixo"
         ? String(t.para || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e))
         : await emailDoCliente(customerId);
-      if (!para.length) throw new Error("Cliente sem e-mail no Sienge.");
+      if (!para.length && !(t.wesend && canais && canais.email === false)) throw new Error("Cliente sem e-mail no Sienge.");
       const cc = String(t.cc || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
 
       // Cota da WeSend antes de qualquer trabalho (boleto, extrato): esgotada, nem prepara o envio.
       let vaga = null;
-      if (t.wesend) {
+      const mandaEmail = !(t.wesend && canais && canais.email === false);
+      const mandaWhats = !(canais && canais.whats === false);
+      if (!mandaEmail && !(t.wesendWhats && mandaWhats)) throw new Error("Escolha pelo menos um canal para o teste.");
+      if (t.wesend && mandaEmail) {
         if (!cota) cota = await wesendCota.contador();
         vaga = await cota.reservar("email");
         if (!vaga.ok) {
@@ -755,10 +760,12 @@ module.exports = async function handler(req, res) {
         const anexosW = [];
         if (nexB64) anexosW.push({ nome: nomeNex, base64: nexB64 });
         anexos.forEach((a) => anexosW.push({ nome: a.name, base64: a.contentBytes }));
-        await wesend.emitir({
-          id, de: caixa, nomeDe: "Moura Leite", replyTo: caixa, para: para.concat(cc), nomePara: String(v.nome || ""),
-          assunto, html, anexos: anexosW
-        });
+        if (mandaEmail) {
+          await wesend.emitir({
+            id, de: caixa, nomeDe: "Moura Leite", replyTo: caixa, para: para.concat(cc), nomePara: String(v.nome || ""),
+            assunto, html, anexos: anexosW
+          });
+        }
         reservouWesend = false;
         // Guarda a NEX que foi anexa, para baixar ao lado do laudo (Acompanhamento e aba WeSend).
         if (nexB64) {
@@ -767,12 +774,20 @@ module.exports = async function handler(req, res) {
             if (up.error) throw new Error(up.error.message);
           } catch (eN) { console.warn("[central-email-enviar] guardar NEX " + String((eN && eN.message) || eN).slice(0, 160)); }
         }
-        if (vaga.cruzouAlerta) wesendCota.avisar("email", "alerta", vaga.usados, vaga.limite).catch(() => {});
-        r.cotaWesend = { usados: vaga.usados, limite: vaga.limite };
+        if (vaga && vaga.cruzouAlerta) wesendCota.avisar("email", "alerta", vaga.usados, vaga.limite).catch(() => {});
+        if (vaga) r.cotaWesend = { usados: vaga.usados, limite: vaga.limite };
         // NEX também por WhatsApp (template aprovado na WeSend), com a mesma NEX em PDF.
-        if (t.wesendWhats && nexB64) {
+        if (t.wesendWhats && mandaWhats && !nexB64) {
+          whats = { status: "erro", erro: "A notificação extrajudicial (NEX) não foi gerada: o WhatsApp sai com a NEX anexa." };
+          r.whats = whats.status;
+          r.whatsErro = whats.erro;
+        }
+        if (t.wesendWhats && mandaWhats && nexB64) {
+          if (!cota) cota = await wesendCota.contador();
           whats = await enviarWhatsNex({ t, envioId: id, customerId, v, nexB64, nomeNex, cota });
           r.whats = whats.status;
+          r.whatsErro = whats.erro || "";
+          r.whatsTelefone = whats.telefone || "";
           try {
             await gravarOcorrenciaWhats({ envioId: id, customerId, titulo, ok: whats.status === "enviado", telefone: whats.telefone, template: String(t.wesendWhatsTemplateNome || t.wesendWhatsTemplate || ""), motivo: whats.erro || whats.status });
           } catch (eO) { console.warn("[central-email-enviar] ocorrência whats " + String((eO && eO.message) || eO).slice(0, 160)); }
@@ -791,7 +806,8 @@ module.exports = async function handler(req, res) {
       }
       r.status = "enviado";
       r.envioId = id;
-      r.canal = t.wesend ? "wesend" : "outlook";
+      r.canal = t.wesend ? (mandaEmail ? "wesend" : "wesend-whats") : "outlook";
+      r.email = mandaEmail;
       r.nex = !!nexB64;
       r.para = para.length;
       // O e-mail já saiu: falha ao gravar a ocorrência não muda o status do envio, só fica registrada.
@@ -799,6 +815,7 @@ module.exports = async function handler(req, res) {
       const emEnvio = new Date().toISOString();
       let ocorrencia = "";
       try {
+        if (!mandaEmail) throw new Error("Teste só pelo WhatsApp: sem ocorrência de e-mail.");
         await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120), wesend: !!t.wesend, nex: !!nexB64, boleto });
         ocorrencia = "ok";
       } catch (e) {
@@ -833,7 +850,7 @@ module.exports = async function handler(req, res) {
         de: de || "padrao", caixa, para: para.join(", "), cc: cc.join(", "), extrato: anexos.length > 0,
         assunto, html: html.slice(0, 200000), clienteNome: String(v.nome || "").slice(0, 200), templateNome: String(t.nome || "").slice(0, 200),
         confirmacoesPedidas: !t.wesend, rastreio: !!pixel, retorno, ocorrencia,
-        canal: t.wesend ? "wesend" : "outlook", nex: !!nexB64 && !suspensao, carta: suspensao, evento: suspensao ? "suspensao" : "", anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
+        canal: t.wesend ? (mandaEmail ? "wesend" : "wesend-whats") : "outlook", soWhats: !mandaEmail, nex: !!nexB64 && !suspensao, carta: suspensao, evento: suspensao ? "suspensao" : "", anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
         publico: situacao, frequencia: frequenciaDe(t), forcado, semBatimento: situacao !== "inadimplentes" && semBatimento && !_bat,
         disparadoPor: forcado ? String(req.integraEmail || "").slice(0, 120) : "",
         whats: whats ? Object.assign({}, whats) : null,

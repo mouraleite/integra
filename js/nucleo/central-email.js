@@ -4202,8 +4202,10 @@ const CentralEmailApp = {
         : "Nenhum cliente da tag " + this.rotuloTag(t.tag) + " com " + t.diasVencido + " dias ou mais de atraso para receber agora.");
     }
     const regua = t.ativo ? "" : "\n\nA régua deste template está desligada: este envio sai mesmo assim, só desta vez.";
+    const comCanais = !!(soCliente && t.wesend && t.wesendWhats);
     const pergunta = soCliente
-      ? "Enviar agora o e-mail \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + "), no e-mail cadastrado no Sienge?"
+      ? "Enviar agora \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + ")"
+        + (comCanais ? ", nos canais marcados abaixo (e-mail e celular do cadastro no Sienge)?" : ", no e-mail cadastrado no Sienge?")
         + (jaRecebeu ? "\n\nEste cliente já recebeu este e-mail hoje: vai receber de novo (novo registro no Acompanhamento)." : "") + regua
         + "\n\nDeseja continuar?"
       : this.textoConfirmacaoEnvio(t, pares.length, {
@@ -4212,9 +4214,16 @@ const CentralEmailApp = {
         repeticao: "Quem já recebeu este template antes não recebe de novo.",
         regua: regua.trim()
       });
-    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
-    if (!ok) return;
+    let canais = null;
+    if (comCanais) {
+      canais = await this.confirmarCanais(pergunta);
+      if (!canais) return;
+    } else {
+      const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
+      if (!ok) return;
+    }
     this._forcando = true;
+    const whatsRes = [];
     const cont = { enviado: 0, ja: 0, erro: 0, erros: [] };
     this.progresso("abrir", { titulo: "Enviando os e-mails de \"" + t.nome + "\"", total: pares.length, sub: "Preparando os dados dos clientes…" });
     try {
@@ -4230,7 +4239,7 @@ const CentralEmailApp = {
       for (let i = 0; i < itens.length; i += lote) {
         this.progresso("atualizar", { feitos: i, total: itens.length, sub: "Enviando " + Math.min(i + lote, itens.length) + " de " + itens.length + "… não feche esta tela.", cont });
         try {
-          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify({ itens: itens.slice(i, i + lote), forcar: true, reenviar: !!soCliente }) });
+          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify(Object.assign({ itens: itens.slice(i, i + lote), forcar: true, reenviar: !!soCliente }, canais ? { canais } : {})) });
           const body = await res.json().catch(() => null);
           if (!res.ok) {
             cont.erro += itens.slice(i, i + lote).length;
@@ -4241,6 +4250,7 @@ const CentralEmailApp = {
           for (const r of (body && body.resultados) || []) {
             const n = r.status === "enviado" && r.nex ? nexDe[r.templateId + "|" + r.customerId + "|" + r.titulo] : null;
             if (n) await this.registrarNex(n.c, n.nex, r.envioId);
+            if (r.whats) whatsRes.push(r);
             if (r.status === "enviado") cont.enviado++;
             else if (r.status === "ja-enviado" || r.status === "enviado-antes") cont.ja++;
             else { cont.erro++; if (r.erro || r.error) cont.erros.push(r.erro || r.error); }
@@ -4265,10 +4275,57 @@ const CentralEmailApp = {
       this.progresso("fechar");
     }
     const unicos = cont.erros.filter((e, i, a) => e && a.indexOf(e) === i).slice(0, 3);
+    if (soCliente) {
+      const r0 = whatsRes[0];
+      const rotW = { enviado: "enviado", "sem-celular": "não enviado: cliente sem celular válido no Sienge", cota: "não enviado: cota esgotada", erro: "erro" };
+      const linhaEmail = canais && canais.email === false ? "E-mail: não marcado." : (cont.enviado ? "E-mail: enviado." : "E-mail: não enviado.");
+      const linhaWhats = !t.wesendWhats || !t.wesend ? "" : (canais && canais.whats === false ? "WhatsApp: não marcado."
+        : r0 ? "WhatsApp: " + (rotW[r0.whats] || r0.whats) + (r0.whatsTelefone ? " (" + r0.whatsTelefone + ")" : "") + (r0.whatsErro && r0.whats !== "enviado" ? " — " + r0.whatsErro : "") + "."
+          : "WhatsApp: não enviado.");
+      avisar("Teste de \"" + t.nome + "\" para " + (pares[0][1].customerName || "o cliente") + ":\n\n" + linhaEmail + (linhaWhats ? "\n" + linhaWhats : "")
+        + (unicos.length ? "\n\nErros: " + unicos.join(" | ") : "") + "\n\nO acompanhamento mostra o envio.");
+      if (document.getElementById("central-email-root")) this.render();
+      return;
+    }
     avisar("Envio forçado de \"" + t.nome + "\": " + cont.enviado + " enviado(s)"
       + (cont.ja ? ", " + cont.ja + " já tinham recebido" : "") + (cont.erro ? ", " + cont.erro + " com erro" : "") + "."
       + (unicos.length ? "\n\nErros: " + unicos.join(" | ") : "") + "\n\nO acompanhamento mostra cada envio.");
     if (document.getElementById("central-email-root")) this.render();
+  },
+
+  /** Confirmação do teste de um cliente com os canais da WeSend: e-mail e WhatsApp ligados, cada um pode ser desligado.
+      Devolve { email, whats } ou null (cancelou). */
+  confirmarCanais(pergunta) {
+    return new Promise((resolve) => {
+      const velho = document.getElementById("cem-canais");
+      if (velho) velho.remove();
+      const el = document.createElement("div");
+      el.id = "cem-canais";
+      el.style.cssText = "position:fixed;inset:0;z-index:2147483001;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+      const chave = (id, rot, sub) => `<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #cfe3d8;border-radius:8px;margin-top:8px;cursor:pointer;">`
+        + `<input type="checkbox" id="${id}" checked style="width:18px;height:18px;accent-color:#105436;">`
+        + `<span><b style="color:#105436;">${rot}</b><br><small style="color:#64748b;">${sub}</small></span></label>`;
+      el.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:480px;box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:22px 22px 18px;">
+          <div style="font-size:0.95rem;font-weight:800;color:#105436;margin-bottom:10px;">Moura Leite Loteamentos</div>
+          <div style="font-size:0.92rem;color:#1e293b;line-height:1.45;white-space:pre-line;">${this.esc(pergunta)}</div>
+          ${chave("cem-canal-email", "E-mail WeSend", "No e-mail do cliente, com carimbo do tempo")}
+          ${chave("cem-canal-whats", "WhatsApp WeSend", "No celular do cliente, com a NEX anexa")}
+          <div id="cem-canais-aviso" style="color:#b91c1c;font-size:0.85rem;margin-top:8px;min-height:1em;"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+            <button type="button" class="btn btn-cancel" id="cem-canais-cancel" style="padding:8px 16px;border-radius:8px;">Cancelar</button>
+            <button type="button" id="cem-canais-ok" style="padding:8px 16px;border-radius:8px;border:0;background:#105436;color:#fff;font-weight:800;cursor:pointer;">Enviar teste</button>
+          </div></div>`;
+      document.body.appendChild(el);
+      const fim = (v) => { el.remove(); resolve(v); };
+      el.querySelector("#cem-canais-cancel").onclick = () => fim(null);
+      el.addEventListener("click", (ev) => { if (ev.target === el) fim(null); });
+      el.querySelector("#cem-canais-ok").onclick = () => {
+        const email = el.querySelector("#cem-canal-email").checked;
+        const whats = el.querySelector("#cem-canal-whats").checked;
+        if (!email && !whats) { el.querySelector("#cem-canais-aviso").textContent = "Marque pelo menos um canal."; return; }
+        fim({ email, whats });
+      };
+    });
   },
 
   /** Barra fixa de progresso do envio forçado: círculo girando, "X de N" e a barra enchendo.
