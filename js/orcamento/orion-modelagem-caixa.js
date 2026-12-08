@@ -173,4 +173,19 @@
       return R;
     }
   });
+  /** 08/12/2026: % da Moura Leite em cada empresa (código do Sienge), para outras telas (Book de resultados).
+   *  Mesma origem do Caixa projetado: Parametrização de parceiro (sócia direta) e, sem ela, os arquivos M_.
+   *  Vercellino: % da Ellenco na Vercellino × % da Moura Leite na Ellenco. Empresa 1 = 100%. Sem regra: null. */
+  const EMP_STEM = { '6': 'ARACARI', '12': 'ELLENCO', '5': 'MLES', '32': 'NOVO_HORIZONTE', '17': 'PARQUE_CIDADE_II', '14': 'PIRAPITINGUI', '28': 'RAMOS', '36': 'TAGUAI', '4': 'TERRAS_DE_ITU', '13': 'VERCELLINO' };
+  window.OrionModelagemEmp = {
+    async carregar() { if (!A.socios || A.socios.lendo) { try { await A.carregarSocios(); } catch (e) { /* arquivos M_ */ } } },
+    pml(emp) {
+      const e = String(emp == null ? '' : emp);
+      if (e === '1') return { p: 1, fonte: 'Moura Leite' };
+      const st = EMP_STEM[e], P = st ? A.regraComSocios(PAR.div[st] || null, e) : null;
+      if (!P) return null;
+      if (P.para && P.para.ELLENCO != null) { const el = this.pml('12'); return el ? { p: P.para.ELLENCO * el.p, fonte: 'Ellenco ' + (P.para.ELLENCO * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + '% × Moura Leite na Ellenco (' + P.fontePml + ')' } : null; }
+      return P.pml != null ? { p: P.pml, fonte: P.fontePml } : null;
+    }
+  };
 })();

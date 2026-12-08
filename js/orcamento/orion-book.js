@@ -96,24 +96,35 @@
       let M;
       try { M = CA.mesesTratados().map((r) => ({ k: k2(r.year, r.month), vendas: r.vendas.slice(), distratos: r.distratos.slice() })); }
       finally { [st.fCidade, st.fEmpresa, st.fOrigem] = f; CA._mesesTr = null; }
-      this.com = { M, em: new Date() };
+      this.com = { M, em: new Date() }; this._empCc = null;
+    },
+    /** % da Moura Leite no VGV de um produto: % do centro de custo (par da parceria, como a carteira) × % da Moura Leite
+     *  na empresa (Modelagem: Parametrização de parceiro ou arquivos M_). Sem regra para a empresa: null (fica fora). */
+    pctML(enterpriseId, companyId) {
+      const ch = enterpriseId + '|' + companyId; this._pct = this._pct || {};
+      if (this._pct[ch] !== undefined) return this._pct[ch];
+      let pc = 1;
+      try { const CP = window.OrionCarteiraProj; if (CP) { if (!CP._pml) { try { CP._pml = JSON.parse(localStorage.getItem('crm_centros_custo_custom') || '{}') || {}; } catch (e) { CP._pml = {}; } } pc = CP.percCc(enterpriseId).p; } } catch (e) { pc = 1; }
+      const E = window.OrionModelagemEmp ? window.OrionModelagemEmp.pml(companyId) : (String(companyId) === '1' ? { p: 1, fonte: 'Moura Leite' } : null);
+      const r = E ? { p: pc * E.p, cc: pc, emp: E.p, fonte: E.fonte } : null;
+      this._pct[ch] = r; return r;
     },
     /** Soma operacional de uma lista de meses. */
     opDe(meses) {
       const CA = window.ComercialApp, set = new Set(meses), vgv = (c) => (CA.vgvDe ? CA.vgvDe(c) : Number(c.totalSellingValue || c.value) || 0);
-      const o = { vb: 0, d: 0, vgvB: 0, vgvD: 0, vInt: 0, vgvInt: 0, vExt: 0, vgvExt: 0, prod: {} };
+      const o = { vb: 0, d: 0, vgvB: 0, vgvD: 0, vInt: 0, vgvInt: 0, vExt: 0, vgvExt: 0, mlB: 0, mlD: 0, semPct: 0, prod: {} };
       (this.com ? this.com.M : []).forEach((r) => {
         if (!set.has(r.k)) return;
         r.vendas.forEach((c) => {
           const q = CA.contractQty(c), v = vgv(c), nm = CA.resolveEnterprise(c).name, org = CA.origemDe ? CA.origemDe(c) : '';
-          o.vb += q; o.vgvB += v;
+          o.vb += q; o.vgvB += v; const pm = this.pctML(CA.resolveEnterprise(c).enterpriseId, c.companyId); if (pm) o.mlB += v * pm.p; else o.semPct += v;
           if (org === 'Externa') { o.vExt += q; o.vgvExt += v; } else { o.vInt += q; o.vgvInt += v; }
-          const p = o.prod[nm] || (o.prod[nm] = { vb: 0, d: 0, vgvB: 0, vgvD: 0 }); p.vb += q; p.vgvB += v;
+          const p = o.prod[nm] || (o.prod[nm] = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0, pct: pm }); p.vb += q; p.vgvB += v; if (pm) p.mlB += v * pm.p;
         });
         r.distratos.forEach((c) => {
           const q = CA.contractQty(c), v = vgv(c), nm = CA.resolveEnterprise(c).name;
-          o.d += q; o.vgvD += v;
-          const p = o.prod[nm] || (o.prod[nm] = { vb: 0, d: 0, vgvB: 0, vgvD: 0 }); p.d += q; p.vgvD += v;
+          o.d += q; o.vgvD += v; const pm = this.pctML(CA.resolveEnterprise(c).enterpriseId, c.companyId); if (pm) o.mlD += v * pm.p;
+          const p = o.prod[nm] || (o.prod[nm] = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0, pct: pm }); p.d += q; p.vgvD += v; if (pm) p.mlD += v * pm.p;
         });
       });
       return o;
@@ -165,12 +176,22 @@
       }
     },
     /** Soma de linhas de orçamento/forecast (Órion) nos meses: unidades e VGV (o Órion grava em centavos). */
+    /** Empresa de cada centro de custo do orçamento: pelos contratos (id ou nome do empreendimento). */
+    empresaDoCc(cc, nome) {
+      if (!this._empCc) {
+        const m = {}, CA = window.ComercialApp;
+        (this.com ? this.com.M : []).forEach((r) => r.vendas.forEach((c) => { const e = CA.resolveEnterprise(c); if (c.companyId == null || c.companyId === '') return; m[e.enterpriseId] = String(c.companyId); m[this.normP(e.name)] = String(c.companyId); }));
+        this._empCc = m;
+      }
+      return this._empCc[cc] || this._empCc[this.normP(nome)] || null;
+    },
     planDe(linhas, meses) {
-      const set = new Set(meses), o = { vb: 0, d: 0, vgvB: 0, vgvD: 0 };
+      const set = new Set(meses), o = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0 };
       (linhas || []).forEach((x) => {
         const k = k2(Number(x.ano) || this.ano, Number(x.mes)); if (!set.has(k)) return;
         const u = Number(x.vendas) || 0, v = (Number(x.vgv) || 0) / 100, dist = u < 0 || /distrato/i.test(String(x.obs || ''));
-        if (dist) { o.d += Math.abs(u); o.vgvD += Math.abs(v); } else { o.vb += u; o.vgvB += v; }
+        const emp = this.empresaDoCc(String(x.cc || ''), x.cc_nome), pm = emp ? this.pctML(String(x.cc || ''), emp) : null;
+        if (dist) { o.d += Math.abs(u); o.vgvD += Math.abs(v); if (pm) o.mlD += Math.abs(v) * pm.p; } else { o.vb += u; o.vgvB += v; if (pm) o.mlB += v * pm.p; }
       });
       return o;
     },
@@ -209,6 +230,7 @@
       const gen = (this._gen = (this._gen || 0) + 1);
       this.erro = '';
       try {
+        if ((this.aba === 'painel' || this.aba === 'oper') && window.OrionModelagemEmp) { try { await window.OrionModelagemEmp.carregar(); } catch (e) { /* M_ */ } this._pct = {}; }
         if (this.aba === 'painel' || this.aba === 'oper') await this.garantirComercial();
         if (this.aba === 'painel' || this.aba === 'oper') { try { await this.garantirOrcado(); } catch (e) { console.warn('[Book] orçado', e); } }
         if (this.aba === 'painel' || this.aba === 'cont') await this.garantirContabil();
@@ -285,18 +307,20 @@
         ${this.linha('VGV vendido (R$ mi)', cols, g((o) => o.vgvB), (x) => this.fmi(x))}
         ${this.linha('VGV distratado (R$ mi)', cols, g((o) => o.vgvD), (x) => this.fmi(x), false, true)}
         ${this.linha('VGV líquido (R$ mi)', cols, g((o) => o.vgvB - o.vgvD), (x) => this.fmi(x), true)}
+        ${this.linha('VGV da Moura Leite vendido (R$ mi)', cols, g((o) => o.mlB), (x) => this.fmi(x))}
+        ${this.linha('VGV da Moura Leite líquido (R$ mi)', cols, g((o) => o.mlB - o.mlD), (x) => this.fmi(x), true)}
         ${this.linha('Ticket médio (R$ mil)', cols, g((o) => (o.vb ? o.vgvB / o.vb : null)), (x) => this.fmil(x))}
         ${this.linha('Ticket médio interno (R$ mil)', cols, g((o) => (o.vInt ? o.vgvInt / o.vInt : null)), (x) => this.fmil(x))}
         ${this.linha('Ticket médio externo (R$ mil)', cols, g((o) => (o.vExt ? o.vgvExt / o.vExt : null)), (x) => this.fmil(x))}
         ${this.linha('Vendas externas (un.)', cols, g((o) => o.vExt), (x) => this.fi(x))}
-        </tbody></table></div>${this.fonte('Dashboard Comercial (mesmas regras do Power BI: venda pela data do contrato, distrato pela data do cancelamento, Reserva dos Ypês IV pelo MEGA). VGV = preço total da venda. Interna/Externa pela lista de lotes de parceria.', 'dashboard-comercial', 'Dashboard Comercial')}</div>`;
+        </tbody></table></div>${this.fonte('Dashboard Comercial (mesmas regras do Power BI: venda pela data do contrato, distrato pela data do cancelamento, Reserva dos Ypês IV pelo MEGA). VGV = preço total da venda. VGV da Moura Leite = VGV × % do centro de custo (par da parceria) × % da Moura Leite na empresa (Parametrização de parceiro ou arquivos M_); a Reserva dos Ypês IV (MEGA) fica fora por não ter o % cadastrado. Interna/Externa pela lista de lotes de parceria.', 'dashboard-comercial', 'Dashboard Comercial')}</div>`;
       // por produto: período e acumulado
       const P = O.p, Y = O.ytd || O.p, PY = O.py;
       const nomes = [...new Set(Object.keys(Y.prod).concat(Object.keys(P.prod)))].sort((a, b) => ((Y.prod[b] || {}).vb || 0) - ((Y.prod[a] || {}).vb || 0));
-      const z = { vb: 0, d: 0, vgvB: 0, vgvD: 0 };
-      const rows = nomes.map((nm) => { const p = P.prod[nm] || z, y = Y.prod[nm] || z, py = (PY.prod[nm] || z); return `<tr><td class="l">${this.esc(nm)}</td><td>${this.fi(p.vb)}</td><td>${this.fi(p.d)}</td><td>${this.fi(p.vb - p.d)}</td><td>${this.fi(y.vb)}</td><td>${this.fi(y.d)}</td><td>${this.fi(y.vb - y.d)}</td><td>${y.d ? (y.vb / y.d).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '×' : '—'}</td><td>${this.fmi(y.vgvB)}</td><td>${y.vb ? this.fmil(y.vgvB / y.vb) : '—'}</td><td>${this.fi(py.vb)}</td></tr>`; }).join('');
+      const z = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0, pct: null };
+      const rows = nomes.map((nm) => { const p = P.prod[nm] || z, y = Y.prod[nm] || z, py = (PY.prod[nm] || z); return `<tr><td class="l">${this.esc(nm)}</td><td>${this.fi(p.vb)}</td><td>${this.fi(p.d)}</td><td>${this.fi(p.vb - p.d)}</td><td>${this.fi(y.vb)}</td><td>${this.fi(y.d)}</td><td>${this.fi(y.vb - y.d)}</td><td>${y.d ? (y.vb / y.d).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '×' : '—'}</td><td>${this.fmi(y.vgvB)}</td><td title="${this.esc((y.pct || p.pct) ? 'centro de custo ' + this.fp((y.pct || p.pct).cc) + ' × empresa ' + this.fp((y.pct || p.pct).emp) + ' (' + (y.pct || p.pct).fonte + ')' : 'sem % da Moura Leite cadastrado')}">${(y.pct || p.pct) ? this.fp((y.pct || p.pct).p) : '—'}</td><td>${this.fmi(y.mlB)}</td><td>${y.vb ? this.fmil(y.vgvB / y.vb) : '—'}</td><td>${this.fi(py.vb)}</td></tr>`; }).join('');
       const yc = cols.find((c) => c.id === 'ytd') || cols[0], pyc = cols.find((c) => c.id === 'py');
-      const prod = `<div class="mf-card"><h3>Por produto</h3><div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Produto</th><th>Vendas ${this.esc(cols[0].tit)}</th><th>Distr. ${this.esc(cols[0].tit)}</th><th>Líq. ${this.esc(cols[0].tit)}</th><th>Vendas ${this.esc(yc.tit)}</th><th>Distr. ${this.esc(yc.tit)}</th><th>Líq. ${this.esc(yc.tit)}</th><th>Vendas ÷ distr.</th><th>VGV ${this.esc(yc.tit)} (R$ mi)</th><th>Ticket ${this.esc(yc.tit)} (R$ mil)</th><th>Vendas ${this.esc(pyc.tit)}</th></tr></thead><tbody>${rows || '<tr><td colspan="11">Sem vendas no período.</td></tr>'}</tbody></table></div></div>`;
+      const prod = `<div class="mf-card"><h3>Por produto</h3><div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Produto</th><th>Vendas ${this.esc(cols[0].tit)}</th><th>Distr. ${this.esc(cols[0].tit)}</th><th>Líq. ${this.esc(cols[0].tit)}</th><th>Vendas ${this.esc(yc.tit)}</th><th>Distr. ${this.esc(yc.tit)}</th><th>Líq. ${this.esc(yc.tit)}</th><th>Vendas ÷ distr.</th><th>VGV ${this.esc(yc.tit)} (R$ mi)</th><th>% Moura Leite</th><th>VGV Moura Leite ${this.esc(yc.tit)} (R$ mi)</th><th>Ticket ${this.esc(yc.tit)} (R$ mil)</th><th>Vendas ${this.esc(pyc.tit)}</th></tr></thead><tbody>${rows || '<tr><td colspan="13">Sem vendas no período.</td></tr>'}</tbody></table></div></div>`;
       // mês a mês do ano do período e do anterior
       const a = this.ano, mm = (ano) => MES.map((_, i) => this.opDe([k2(ano, i + 1)]));
       const A = mm(a), A1 = mm(a - 1), lim = a === Number(hojeK().slice(0, 4)) ? Number(hojeK().slice(5, 7)) : 12;
@@ -318,7 +342,7 @@
       const depois = anoM.filter((k) => idx(k) > fimI), ate = anoM.filter((k) => idx(k) <= fimI);
       const rP = this.opDe(P.meses), rY = this.opDe(Y.meses), oP = this.planDe(O.lo, P.meses), oY = this.planDe(O.lo, Y.meses), oA = this.planDe(O.lo, anoM);
       const rAte = this.opDe(ate), fD = this.planDe(lf, depois);
-      const rf = { vb: rAte.vb + fD.vb, d: rAte.d + fD.d, vgvB: rAte.vgvB + fD.vgvB, vgvD: rAte.vgvD + fD.vgvD };
+      const rf = { vb: rAte.vb + fD.vb, d: rAte.d + fD.d, vgvB: rAte.vgvB + fD.vgvB, vgvD: rAte.vgvD + fD.vgvD, mlB: rAte.mlB + fD.mlB, mlD: rAte.mlD + fD.mlD };
       const vv = (a, b, inv) => { const t = this.var(a, b); if (!t) return '<td>—</td>'; return `<td class="${a === b ? '' : (inv ? a > b : a < b) ? 'mf-neg' : 'bk-pos'}">${t}</td>`; };
       const ln = (t, f, fmt, inv, forte) => `<tr class="${forte ? 'mf-forte' : ''}"><td class="l">${t}</td><td>${fmt(f(rP))}</td><td>${fmt(f(oP))}</td>${vv(f(rP), f(oP), inv)}<td>${fmt(f(rY))}</td><td>${fmt(f(oY))}</td>${vv(f(rY), f(oY), inv)}<td>${fmt(f(rf))}</td><td>${fmt(f(oA))}</td>${vv(f(rf), f(oA), inv)}</tr>`;
       const fi = (x) => this.fi(x), fm = (x) => this.fmi(x), tk = (o) => (o.vb ? o.vgvB / o.vb : null);
@@ -328,7 +352,7 @@
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l" rowspan="2">Indicador</th><th colspan="3">${this.esc(P.tit)}</th><th colspan="3">${this.esc(Y.tit)}</th><th colspan="3">Ano ${ano}</th></tr>
         <tr><th>Real</th><th>Orçado</th><th>Var.</th><th>Real</th><th>Orçado</th><th>Var.</th><th>Real + forecast</th><th>Orçado</th><th>Var.</th></tr></thead><tbody>
         ${ln('Vendas brutas (un.)', (o) => o.vb, fi)}${ln('Distratos (un.)', (o) => o.d, fi, true)}${ln('Vendas líquidas (un.)', (o) => o.vb - o.d, fi, false, true)}
-        ${ln('VGV vendido (R$ mi)', (o) => o.vgvB, fm)}${ln('VGV líquido (R$ mi)', (o) => o.vgvB - o.vgvD, fm, false, true)}${ln('Ticket médio (R$ mil)', tk, (x) => this.fmil(x))}
+        ${ln('VGV vendido (R$ mi)', (o) => o.vgvB, fm)}${ln('VGV líquido (R$ mi)', (o) => o.vgvB - o.vgvD, fm, false, true)}${ln('VGV da Moura Leite líquido (R$ mi)', (o) => o.mlB - o.mlD, fm, false, true)}${ln('Ticket médio (R$ mil)', tk, (x) => this.fmil(x))}
         </tbody></table></div>${this.fonte('orçamento e forecast de vendas do Órion (Órion › Orçado × Realizado › Vendas); realizado do Dashboard Comercial. No orçado, o VGV do distrato é o orçado; no realizado, o valor do contrato distratado.', 'orion-oxr', 'Orçado × Realizado (Órion)')}</div>`;
     },
     /** Cronograma: produtos do orçamento do ano sem venda no ano anterior (lançamentos), orçado × real/forecast. */
