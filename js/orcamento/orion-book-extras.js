@@ -29,8 +29,13 @@
         if (q === 'cart') {
           const { M, v } = await this.exModelagem();
           this.lendo = 'Lendo a carteira de cada empresa no Sienge (até 3 minutos na primeira vez; depois fica guardada 24 h neste navegador)…'; this.pintar();
-          await M.carregarCarteira(v);
-          for (let i = 0; i < 300 && M.cart && M.cart.lendo; i++) { this.lendo = (M.cart && M.cart.passo) || this.lendo; this.pintar(); await new Promise((r) => setTimeout(r, 1000)); }
+          // espera todas as empresas da versão terem a carteira lida (a Modelagem lê aos poucos)
+          for (let i = 0; i < 300; i++) {
+            const falta = !M.cart || !M.cart.tx || (v.entidades || []).some((e) => { const dd = M.dados[e.chave], c = dd && M.empresaSienge(v, dd); return c && !M.cart.emp[c]; });
+            if (!falta && !(M.cart && M.cart.lendo)) break;
+            if (!(M.cart && M.cart.lendo)) M.carregarCarteira(v);
+            this.lendo = (M.cart && M.cart.passo) || this.lendo; this.pintar(); await new Promise((r) => setTimeout(r, 1000));
+          }
           await this.garantirInad();
           const ents = (v.entidades || []).map((e) => ({ e, c: M.dados[e.chave] && M.empresaSienge(v, M.dados[e.chave]) })).filter((x) => x.c);
           this.ex.cart = { linhas: ents.map(({ e, c }) => ({ nome: e.nome, emp: c, x: (M.cart.emp || {})[c] })), versao: v.nome };
