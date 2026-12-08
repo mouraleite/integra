@@ -21,7 +21,7 @@
 
   /** Dicionário de variáveis: token, grupo e o que é. */
   const VARS = [
-    ['periodo_extenso', 'Período', 'Período por extenso (ex.: setembro 2026, 3º trimestre 2026)'], ['rot_p', 'Período', 'Período curto (set/26, 3T26)'], ['rot_py', 'Período', 'Mesmo período do ano anterior'],
+    ['periodo_extenso', 'Período', 'Período por extenso (ex.: setembro 2026, 3º trimestre 2026)'], ['periodo_titulo', 'Período', 'Período por extenso com a 1ª letra maiúscula (Setembro 2026)'], ['rot_p', 'Período', 'Período curto (set/26, 3T26)'], ['rot_py', 'Período', 'Mesmo período do ano anterior'],
     ['rot_ytd', 'Período', 'Acumulado do ano (jan–set)'], ['rot_ytd_maiusc', 'Período', 'Acumulado em maiúsculas (JAN–SET)'], ['mes_ref', 'Período', 'Mês do fim do período (set)'], ['mes_ref_nome', 'Período', 'Mês por extenso (setembro)'],
     ['ano', 'Período', 'Ano'], ['ano_ant', 'Período', 'Ano anterior'], ['aa', 'Período', 'Ano com dois dígitos'],
     ['vb_ytd', 'Comercial', 'Vendas brutas no acumulado (un.)'], ['vb_orc_ytd', 'Comercial', 'Vendas brutas orçadas no acumulado'], ['vb_ytd_ant', 'Comercial', 'Vendas brutas no acumulado do ano anterior'], ['vb_ytd_frase_orc', 'Frases', 'Vendas brutas × orçado em frase ("22% acima do orçado")'],
@@ -86,6 +86,7 @@
       v.ano = String(ano); v.ano_ant = String(ano - 1); v.aa = String(ano).slice(2);
       v.rot_p = P.rot; v.rot_py = PY.rot; v.rot_ytd = 'jan–' + MES[mesN - 1]; v.rot_ytd_maiusc = v.rot_ytd.toUpperCase(); v.mes_ref = MES[mesN - 1]; v.mes_ref_nome = MES_NOME[mesN - 1];
       v.periodo_extenso = this.tipo === 'mes' ? MES_NOME[mesN - 1] + ' ' + ano : this.tipo === 'tri' ? this.n + 'º trimestre ' + ano : this.tipo === 'sem' ? this.n + 'º semestre ' + ano : String(ano);
+      v.periodo_titulo = v.periodo_extenso.charAt(0).toUpperCase() + v.periodo_extenso.slice(1);
       v.nd = '–';
       const comp = (k, real, ref, menorMelhor) => { st[k] = real == null || ref == null || !Number.isFinite(real) || !Number.isFinite(ref) ? '–' : (menorMelhor ? real <= ref : real >= ref) ? '✔' : '✖'; };
       if (this.com) {
@@ -336,6 +337,11 @@
           const temNumero = /<a:t>[^<]*\d[^<]*<\/a:t>/.test(x) || /<c:chart\b/.test(x);
           if (!tinha && temNumero && n > 1) x = x.replace('</p:spTree>', this.avisoXml() + '</p:spTree>');
           L.Z.file(sl.arq, x);
+        }
+        // marcadores nos layouts (rodapé)
+        for (const nome of Object.keys(L.Z.files).filter((n) => /^ppt\/slideLayouts\/[^/]+\.xml$/.test(n))) {
+          const t = await L.Z.file(nome).async('string');
+          if (/\{\{/.test(t)) L.Z.file(nome, t.replace(/\{\{([a-z0-9_]+)\}\}/gi, (mm, k) => (V[k] == null ? '–' : xmlEsc(V[k]))));
         }
         // tira os slides fora do modelo (e as notas deles)
         if (manter) {
