@@ -211,8 +211,13 @@ module.exports = async function handler(req, res) {
       const lista = [];
       for (const d of todos) {
         if (!d || d.status !== "enviado") continue;
-        const comp = String(d.competencia || "").slice(0, 7) || String(d.em || d.dia || "").slice(0, 7);
-        if (competencia && comp !== competencia) continue;
+        const comp = String(d.competencia || "").slice(0, 7);
+        const emMes = String(d.em || d.dia || "").slice(0, 7);
+        // Casa pela competência gravada; se estiver vazia, usa o mês do envio.
+        if (competencia) {
+          const okComp = comp === competencia || (!comp && emMes === competencia);
+          if (!okComp) continue;
+        }
         const city = String(d.cidade || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
         if (cidadeFold && city !== cidadeFold) continue;
         lista.push(Object.assign({ id: d.id }, resumo(d)));
