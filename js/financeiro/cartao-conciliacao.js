@@ -1124,20 +1124,24 @@ const CartaoConciliacaoBase = {
     ws.columns = [
       { header: "Data", key: "d", width: 12 }, { header: "Estabelecimento", key: "e", width: 34 }, { header: "Portador", key: "p", width: 24 },
       { header: "Final", key: "f", width: 8 }, { header: "Parcela", key: "pa", width: 8 }, { header: "Valor (R$)", key: "v", width: 14 },
-      { header: "IOF (R$)", key: "i", width: 11 }, { header: "Situação", key: "s", width: 16 }, { header: "Título/parcela", key: "t", width: 14 },
+      { header: "IOF (R$)", key: "i", width: 11 }, { header: "Diferença cartão − título (R$)", key: "df", width: 16 }, { header: "Ajuste no pagamento", key: "aj", width: 14 },
+      { header: "Situação", key: "s", width: 16 }, { header: "Título/parcela", key: "t", width: 14 },
       { header: "Credor no Sienge", key: "c", width: 36 }, { header: "Documento", key: "doc", width: 16 }, { header: "Empresa", key: "emp", width: 8 },
       { header: "Valor do título (R$)", key: "vt", width: 16 }, { header: "Vencimento do título", key: "vv", width: 14 }, { header: "Tipo", key: "ti", width: 12 }, { header: "Observação", key: "o", width: 50 }
     ];
     cab(ws);
     u.compras.forEach((l) => {
       const r = u.res[l.id];
-      const base = { d: this.dataBr(l.data), e: l.estabelecimento, p: l.portador, f: l.final, pa: l.parcela, v: l.valor / 100, i: l.iof / 100, s: this.rotuloSituacao(r.situacao), o: r.motivo || "" };
+      const dif = this.diferenca(l, r);
+      const base = { d: this.dataBr(l.data), e: l.estabelecimento, p: l.portador, f: l.final, pa: l.parcela, v: l.valor / 100, i: l.iof / 100, s: this.rotuloSituacao(r.situacao), o: r.motivo || "",
+        df: dif ? dif / 100 : null, aj: dif ? (dif > 0 ? "Acréscimo" : "Desconto") : "" };
       if (!r.titulos.length) { const row = ws.addRow(base); row.getCell("v").numFmt = moeda; row.getCell("i").numFmt = moeda; return; }
       r.titulos.forEach((t, i) => {
-        const row = ws.addRow(Object.assign({}, i === 0 ? base : { s: "", o: "" }, {
+        const row = ws.addRow(Object.assign({}, i === 0 ? base : { s: "", o: "", df: null, aj: "" }, {
           t: t.titulo + "/" + t.parcela, c: t.credor, doc: t.documento, emp: t.empresaId, vt: t.valor / 100, vv: this.dataBr(t.vencimento), ti: t.tipo === "cartao" ? "Cartão" : "Previsão"
         }));
-        ["v", "i", "vt"].forEach((k) => { row.getCell(k).numFmt = moeda; });
+        ["v", "i", "vt", "df"].forEach((k) => { row.getCell(k).numFmt = moeda; });
+        if (i === 0 && dif) row.getCell("df").font = { bold: true, color: { argb: dif > 0 ? "FFB45309" : "FFB91C1C" } };
       });
     });
     const ws2 = wb.addWorksheet("Títulos sem compra");
@@ -1161,6 +1165,27 @@ const CartaoConciliacaoBase = {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   },
 
+  /**
+   * Diferença entre o que o cartão debitou e a soma dos títulos vinculados (centavos), ou null quando não se aplica
+   * (sem título, ou reembolso, em que um título junta várias compras). Positivo: o cartão debitou mais que o título
+   * (acréscimo ao pagar o título); negativo: debitou menos (desconto). Com IOF, vale a comparação mais próxima.
+   */
+  diferenca(l, r) {
+    if (!r || !r.titulos || !r.titulos.length || /^reembolso/.test(String(r.como || "")) || r.titulos.some((t) => t.reembolso)) return null;
+    const soma = r.titulos.reduce((n, t) => n + t.valor, 0);
+    const semIof = l.valor - soma;
+    const comIof = l.valor + (l.iof || 0) - soma;
+    const d = l.iof && Math.abs(comIof) < Math.abs(semIof) ? comIof : semIof;
+    return Math.abs(d) <= 1 ? 0 : d;
+  },
+
+  difHtml(d) {
+    if (d == null) return "";
+    if (!d) return `<span class="ccla-fx">—</span>`;
+    const tipo = d > 0 ? "acréscimo" : "desconto";
+    return `<span class="ccon-dif ${d > 0 ? "is-mais" : "is-menos"}" title="${this.esc("O cartão debitou " + (d > 0 ? "mais" : "menos") + " que o título: informe " + tipo + " de " + this.brl(Math.abs(d)) + " ao gerar o pagamento")}">${d > 0 ? "+" : "−"} ${this.esc(this.brl(Math.abs(d)))}</span><small class="ccon-dif-tipo">${tipo}</small>`;
+  },
+
   /* ---------- tela ---------- */
   rotuloSituacao(s) {
     return { ok: "Conciliada", confirmado: "Confirmada", conferir: "Conferir", sem: "Sem título" }[s] || s;
@@ -1177,10 +1202,11 @@ const CartaoConciliacaoBase = {
   tituloCurto(t) {
     const deps = (t.departamentos || []).map((d) => d.nome || d.id).join(", ");
     return `<div class="ccon-tit" title="${this.esc(t.credor + " · " + t.documento + " · empresa " + t.empresaId + (deps ? " · departamento " + deps : "") + (t.pago ? " · pago" : ""))}">`
-      + `<strong>${this.esc(t.titulo)}/${this.esc(t.parcela)}</strong> ${this.esc(t.credor)}`
-      + ` <small class="ccla-fx">${this.esc(t.documento)} · ${this.esc(this.brl(t.valor))}${t.tipo === "previsao" ? " · previsão" : ""}${t.tipo === "reembolso" ? " · reembolso" : ""}</small>`
+      + `<strong class="ccon-tit-num">${this.esc(t.titulo)}/${this.esc(t.parcela)}</strong>`
+      + `<span class="ccon-tit-cred">${this.esc(t.credor)} <small class="ccla-fx">${this.esc(t.documento)}${t.tipo === "previsao" ? " · previsão" : ""}${t.tipo === "reembolso" ? " · reembolso" : ""}</small>`
       + (t.foraData ? ` <small class="ccon-outra-data">vence ${this.esc(this.dataBr(t.vencimento))}</small>` : "")
-      + (t.outroCartao ? ` <small class="ccon-outra-data">${this.esc(t.outroCartao)}</small>` : "") + `</div>`;
+      + (t.outroCartao ? ` <small class="ccon-outra-data">${this.esc(t.outroCartao)}</small>` : "") + `</span>`
+      + `<span class="ccon-tit-valor">${this.esc(this.brl(t.valor))}</span></div>`;
   },
 
   painelHtml(l, u) {
@@ -1201,7 +1227,7 @@ const CartaoConciliacaoBase = {
         <span class="ccla-fx">${this.esc(t.documento)} · emp. ${this.esc(t.empresaId)}${(t.departamentos || []).length ? " · " + this.esc(t.departamentos.map((d) => d.nome || d.id).join(", ")) : ""}${this.depBate(l, t) ? "" : ` · <b class="ccon-outra-data">outro departamento</b>`} · emissão ${this.esc(this.dataBr(t.emissao))}${t.tipo === "previsao" ? " · previsão" : ""}${t.foraData ? ` · <b class="ccon-outra-data">vence ${this.esc(this.dataBr(t.vencimento))}</b>` : ""}${t.outroCartao ? ` · <b class="ccon-outra-data">${this.esc(t.outroCartao)}</b>` : ""}</span>
         <span class="ccon-op-val">${this.esc(this.brl(t.valor))}</span>
       </label>`).join("");
-    return `<tr class="ccon-painel-tr"><td colspan="7">
+    return `<tr class="ccon-painel-tr"><td colspan="8">
       <div class="ccon-painel">
         <div class="ccon-painel-topo">
           <input type="search" class="ccla-campo" id="ccon-busca-painel" placeholder="Buscar título, credor, documento ou valor…" value="${this.esc(s.painel.busca)}" oninput="${this.NOME}.setBuscaPainel(this.value)">
@@ -1240,6 +1266,7 @@ const CartaoConciliacaoBase = {
         <td title="${this.esc(l.estabelecimento + (extra ? " · " + extra : ""))}">${this.esc(l.estabelecimento)}${extra ? ` <small class="ccla-fx">${this.esc(extra)}</small>` : ""}</td>
         <td title="${this.esc(l.portador)}">${this.esc(l.portador)} <small class="ccla-fx">•••• ${this.esc(l.final)}</small></td>
         <td class="is-right">${this.esc(this.brl(l.valor))}</td>
+        <td class="is-right ccon-dif-td">${this.difHtml(this.diferenca(l, r))}</td>
         <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}</td>
         <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}</td>
         <td class="is-right tvig-acoes">${botoes}</td>
@@ -1248,9 +1275,9 @@ const CartaoConciliacaoBase = {
     }).join("");
     return `<div class="cc-scroll ccon-scroll">
         <table class="cc-table ccon-table">
-          <colgroup><col style="width:84px"><col style="width:22%"><col style="width:15%"><col style="width:96px"><col style="width:150px"><col><col style="width:84px"></colgroup>
-          <thead><tr><th class="is-center">Data</th><th>Estabelecimento</th><th>Portador</th><th class="is-right">Valor</th><th>Situação</th><th>Título(s) no Sienge</th><th class="is-right">Ações</th></tr></thead>
-          <tbody>${linhas || `<tr><td colspan="7" style="text-align:center;padding:30px;white-space:normal;">Nenhuma compra para exibir com esses filtros.</td></tr>`}</tbody>
+          <colgroup><col style="width:84px"><col style="width:20%"><col style="width:14%"><col style="width:96px"><col style="width:104px"><col style="width:150px"><col><col style="width:84px"></colgroup>
+          <thead><tr><th class="is-center">Data</th><th>Estabelecimento</th><th>Portador</th><th class="is-right">Valor</th><th class="is-right" title="Cartão menos título: acréscimo ou desconto a informar no pagamento do título">Diferença</th><th>Situação</th><th>Título(s) no Sienge</th><th class="is-right">Ações</th></tr></thead>
+          <tbody>${linhas || `<tr><td colspan="8" style="text-align:center;padding:30px;white-space:normal;">Nenhuma compra para exibir com esses filtros.</td></tr>`}</tbody>
         </table>
       </div>`;
   },
@@ -1320,7 +1347,14 @@ const CartaoConciliacaoBase = {
       .ccon-scroll{max-height:62vh;}
       .ccon-table td.ccon-tits{white-space:normal;overflow:visible;}
       .ccon-table td.tvig-acoes{overflow:visible;}
-      .ccon-tit{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5;}
+      .ccon-tit{display:flex;align-items:center;gap:12px;white-space:nowrap;line-height:1.7;min-width:0;}
+      .ccon-tit-num{flex:0 0 auto;}
+      .ccon-tit-cred{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;}
+      .ccon-tit-valor{flex:0 0 auto;font-weight:700;color:#105436;background:#eef8f2;border-radius:4px;padding:0 8px;font-variant-numeric:tabular-nums;}
+      .ccon-dif{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;}
+      .ccon-dif.is-mais{color:#b45309;}
+      .ccon-dif.is-menos{color:#b91c1c;}
+      .ccon-dif-tipo{display:block;font-size:.68rem;color:#64748b;}
       .ccon-motivo{display:block;color:#92400e;font-size:.66rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
       .ccon-sem{font-size:.7rem;color:#64748b;}
       .ccon-painel-tr td{background:#f8fafc !important;white-space:normal !important;overflow:visible !important;}
