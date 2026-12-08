@@ -549,7 +549,8 @@ const ConfigUsersApp = {
         { id: "dfc_gerencial", label: "DFC e DFC gerencial" },
         { id: "orcado_realizado", label: "Orçado × Realizado" },
         { id: "viabilidades", label: "Viabilidades" },
-        { id: "acompanhamento", label: "Acompanhamento de empreendimentos" }
+        { id: "acompanhamento", label: "Acompanhamento de empreendimentos" },
+        { id: "book_resultados", label: "Book de resultados (diretoria, gerente financeiro; também sobe os modelos de apresentação)" }
       ] }]
     },
     {

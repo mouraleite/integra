@@ -13788,3 +13788,10 @@ div.cem-previa { white-space: normal; }
 
 /* Percentuais dos empreendimentos: campo que vem do Integra (travado) */
 .mfp-trava { background: #eef6f1; color: #105436; white-space: nowrap; }
+
+/* Book de resultados */
+.bk-per { font-size: .85rem; color: #334155; padding-bottom: 10px; }
+.bk-lendo { font-size: .8rem; color: #64748b; padding-bottom: 10px; }
+.bk-fonte { font-size: .75rem; color: #64748b; margin: 8px 0 0; }
+.bk-sec { margin: 14px 0 8px; font-size: .8rem; text-transform: uppercase; color: #64748b; }
+.bk-pos { color: #105436; }
