@@ -557,7 +557,7 @@
     fotoDoMes(k) { const fim = fimMes(k); let f = null; (this.inad || []).forEach((d) => { if (String(d.date) <= fim && String(d.date).slice(0, 7) === k) f = d; }); return f; },
     agingDe(f) {
       const o = { ate90: 0, acima90: 0, nAte: 0, nAcima: 0 };
-      (((f && f.data_json) || {}).companies || []).forEach((c) => { const a = c.aging || {}; ['d0_30', 'd31_60', 'd61_90'].forEach((x) => { o.ate90 += Number((a[x] || {}).value) || 0; o.nAte += Number((a[x] || {}).count) || 0; }); ['d91_120', 'd120p'].forEach((x) => { o.acima90 += Number((a[x] || {}).value) || 0; o.nAcima += Number((a[x] || {}).count) || 0; }); });
+      (((f && f.data_json) || {}).companies || []).forEach((c) => { const a = c.aging || {}; ['d0_30', 'd31_60', 'd61_90'].forEach((x) => { o.ate90 += Number((a[x] || {}).value) || 0; o.nAte += Number((a[x] || {}).count) || 0; }); Object.keys(a).filter((x) => ['d0_30', 'd31_60', 'd61_90'].indexOf(x) < 0).forEach((x) => { o.acima90 += Number((a[x] || {}).value) || 0; o.nAcima += Number((a[x] || {}).count) || 0; }); });
       return o;
     },
     /* ---------- anexos: pipeline de terrenos (viabilidades) ---------- */
@@ -572,7 +572,7 @@
         const [snap, tax] = await Promise.all([B.getDocs(B.collection(B.db, 'orion_viabilidades')), window.OrionStore.ler('taxas_funding', pad)]);
         const docs = []; snap.forEach((d) => { const x = d.data(); if (x && !x.excluido) { x._id = d.id; docs.push(x); } });
         // uma linha por projeto: a viabilidade mais recente (o nome sem a data "dd/mm/aaaa - " da importação)
-        const nomeBase = (n) => String(n || '').replace(/^\d{2}\/\d{2}\/\d{4}\s*-\s*/, '').trim();
+        const nomeBase = (n) => String(n || '').replace(/^\d{2}\/\d{2}\/\d{4}\s*-\s*/, '').replace(/\s*\(planilha[^)]*\)\s*/i, ' ').trim();
         const em = (x) => String(x.criado_em && x.criado_em.seconds ? new Date(x.criado_em.seconds * 1000).toISOString() : x.criado_em || x.created_at || x.importado_em || '');
         const porNome = {};
         docs.forEach((x) => { const k = this.normP(nomeBase(x.project_name)); if (!porNome[k] || em(x) > em(porNome[k])) porNome[k] = x; });
