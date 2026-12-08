@@ -199,7 +199,10 @@
         (this.com ? this.com.M : []).forEach((r) => r.vendas.forEach((c) => { const e = CA.resolveEnterprise(c); if (c.companyId == null || c.companyId === '') return; m[e.enterpriseId] = String(c.companyId); m[this.normP(e.name)] = String(c.companyId); }));
         this._empCc = m;
       }
-      return this._empCc[cc] || this._empCc[this.normP(nome)] || null;
+      if (this._empCc[cc] || this._empCc[this.normP(nome)]) return this._empCc[cc] || this._empCc[this.normP(nome)];
+      // produto ainda sem venda (ex.: lançamento futuro): empresa do centro de custo no cadastro do Sienge
+      const c = ((window.AppState && (window.AppState.cachedCostCenters || window.AppState.costCenters)) || []).find((x) => String(x.id) === String(cc));
+      return c && c.idCompany != null ? String(c.idCompany) : null;
     },
     planDe(linhas, meses) {
       const set = new Set(meses), o = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0 };
