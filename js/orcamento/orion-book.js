@@ -257,6 +257,7 @@
         if (this.aba === 'painel' || this.aba === 'oper') await this.garantirComercial();
         if (this.aba === 'painel' || this.aba === 'oper') { try { await this.garantirOrcado(); } catch (e) { console.warn('[Book] orçado', e); } }
         if (this.aba === 'painel' || this.aba === 'cont') await this.garantirContabil();
+        if (this.aba === 'caixa') await this.garantirCaixa();
         // resolve as promessas do contábil para leitura síncrona na tela
         const res = {};
         await Promise.all(Object.entries(this.cont).map(([ch, p]) => p.then((v) => { res[ch] = v; }, () => {})));
@@ -488,10 +489,59 @@
       return dre + bp + spes;
     },
 
-    htmlCaixa() {
-      return `<div class="mf-card"><h3>02 Resultado caixa</h3><p>Entradas e saídas consolidadas (por produto e grupo, mês e acumulado, 2025 × orçado × real) e o fluxo de caixa da Moura Leite (FCF, saldo e forecast) já estão no Integra, em <b>Financeiro › Resultado de caixa</b> e no <b>DFC gerencial</b>. A ligação desses quadros ao Book, por período, entra na fase 2, junto com a linha própria de Captações.</p>
-        <p><button type="button" class="btn btn-secondary" style="height:40px" onclick="switchTab('resultado-caixa','Resultado de caixa')">Abrir Resultado de caixa</button> <button type="button" class="btn btn-secondary" style="height:40px" onclick="switchTab('orion-dfc','DFC gerencial (Órion)')">Abrir DFC gerencial</button></p>
-        <p class="bk-fonte">O caixa realizado segue o Fechamento de meses do Integra (Configurações › Apoio).</p></div>`;
+    /* ---------- resultado caixa (Financeiro › Resultado de caixa) ---------- */
+    async garantirCaixa() {
+      const P = this.colunas()[0], mes = Number(P.fim.slice(5, 7)), ano = Number(P.fim.slice(0, 4));
+      const ch = P.fim;
+      this.cx = this.cx || {};
+      if (this.cx[ch]) return;
+      if (typeof window.crmCarregarGrupoSobDemanda === 'function' && !window.ResultadoCaixaApp) { this.lendo = 'Abrindo o Resultado de caixa…'; this.pintar(); await window.crmCarregarGrupoSobDemanda('orcamento'); }
+      const RC = window.ResultadoCaixaApp;
+      if (!RC) { this.cx[ch] = { erro: 'O Resultado de caixa não carregou nesta página.' }; return; }
+      if (!RC._ok || !RC._nuvemPedida) RC.init();
+      for (let i = 0; i < 60 && (RC.lendo || RC.loading); i++) await new Promise((r) => setTimeout(r, 1000));
+      if (Number(RC.anoAtual()) !== ano) { this.cx[ch] = { erro: `O Resultado de caixa tem os dados de ${RC.anoAtual()}; escolha um período desse ano.` }; return; }
+      const antes = RC.mes;
+      try {
+        RC.mes = mes;
+        this.lendo = 'Lendo entradas, saídas e o caixa da Moura Leite…'; this.pintar();
+        const ent = RC.dadosImagemPpt('entradas'), sai = RC.dadosImagemPpt('saidas');
+        await RC.carregarMl();
+        for (let i = 0; i < 60 && RC.mlLendo; i++) await new Promise((r) => setTimeout(r, 1000));
+        const d = RC.mlDados, M = d ? RC.modeloCaixaMl(d) : null;
+        const filhos = d ? (d.linhas || []).filter((l) => l.level === 1 && /^g_09|09\./.test(String(l.id) + ' ' + String(l.nome))).map((l) => ({ nome: l.nome, vals: M.valores(l.meses) })) : [];
+        this.cx[ch] = { ent, sai, M, filhos, mes, erroMl: d ? '' : (RC.mlErro || 'sem o caixa da Moura Leite') };
+      } catch (e) { this.cx[ch] = { erro: e.message || String(e) }; }
+      finally { RC.mes = antes; try { RC.render(); } catch (e) { /* tela fechada */ } }
+    },
+    htmlCaixa(cols) {
+      const P = cols[0], X = (this.cx || {})[P.fim];
+      if (!X) return this.precisa('o resultado caixa');
+      if (X.erro) return `<div class="mf-card"><h3>02 Resultado caixa</h3><p>${this.esc(X.erro)}</p></div>`;
+      const mm = (v) => (v == null ? '—' : (v / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+      const vv = (a, b, saida) => { if (!b) return '<td>—</td>'; const d = (a - b) / Math.abs(b); const pior = saida ? a > b : a < b; return `<td class="${pior ? 'mf-neg' : 'bk-pos'}">${d > 0 ? '+' : ''}${(d * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</td>`; };
+      const mesTxt = MES[X.mes - 1] + '/' + P.fim.slice(2, 4);
+      const tab = (D, saida) => {
+        const linha = (r, forte) => `<tr class="${forte ? 'mf-forte' : ''}"><td class="l">${this.esc(r.nome)}</td><td>${mm(r.mensal.ant)}</td><td>${mm(r.mensal.orc)}</td><td>${mm(r.mensal.real)}</td>${vv(r.mensal.real, r.mensal.orc, saida)}<td>${mm(r.acum.ant)}</td><td>${mm(r.acum.orc)}</td><td>${mm(r.acum.real)}</td>${vv(r.acum.real, r.acum.orc, saida)}</tr>`;
+        const rows = D.rows.map((r) => linha(r)).join('') + (D.outros ? linha(D.outros) : '') + linha({ nome: 'TOTAL', mensal: D.total, acum: D.totalA }, true);
+        return `<div class="mf-card"><h3>${this.esc(D.titulo)} (R$ milhões)</h3><div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l" rowspan="2">${this.esc(D.rotulo)}</th><th colspan="4">${mesTxt}</th><th colspan="4">Acumulado jan–${mesTxt}</th></tr><tr><th>${Number(P.fim.slice(0, 4)) - 1}</th><th>Orçado</th><th>Real</th><th>Real × orç.</th><th>${Number(P.fim.slice(0, 4)) - 1}</th><th>Orçado</th><th>Real</th><th>Real × orç.</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+      };
+      let ml = '';
+      if (X.M) {
+        const M = X.M, rot = (sl) => sl.b === 'acum' ? { o: 'Acum. orç.', r: 'Acum. real', v: 'Acum. var.' }[sl.k] : sl.b === 'mes' ? { o: mesTxt + ' orç.', r: mesTxt + ' real', v: mesTxt + ' var.' }[sl.k] : sl.b === 'fut' ? MES[sl.m - 1] + ' fcst' : sl.k === 'to' ? 'Ano orçado' : 'Ano real + fcst';
+        const tr = (nome, vals, cls) => `<tr class="${cls || ''}"><td class="l">${this.esc(nome)}</td>${vals.map((v, i) => `<td class="${v < 0 ? 'mf-neg' : ''}${M.slots[i].k === 'v' ? ' bk-var' : ''}">${mm(v)}</td>`).join('')}</tr>`;
+        const corpo = M.linhas.map((x) => {
+          const forte = /^g_(06|08|10)$/.test(x.linha.id);
+          let h = tr(x.linha.nome + (x.ajustado ? ' *' : ''), x.vals, forte ? 'mf-forte' : '');
+          if (x.linha.id === 'g_09') h += X.filhos.map((f) => tr('   ' + f.nome, f.vals, 'bk-sub')).join('');
+          return h;
+        }).join('');
+        ml = `<div class="mf-card"><h3>Fluxo de caixa da Moura Leite (R$ milhões)</h3><div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${M.slots.map((sl) => `<th>${this.esc(rot(sl))}</th>`).join('')}</tr></thead><tbody>
+          ${tr('Saldo inicial', M.ini, 'mf-forte')}${corpo}${tr('Variação de caixa', M.variacao, 'mf-forte')}${tr('Saldo final', M.fim, 'mf-forte')}</tbody></table></div>
+          ${this.fonte('Financeiro › Resultado de caixa › Caixa ML (DFC da Moura Leite: orçado, realizado e forecast). As Captações aparecem em linha própria, dentro do resultado financeiro (09.04).' + (M.temAjuste ? ' * Dividendos e aportes ajustados pela diferença dos saldos, como na tela de origem.' : ''), 'resultado-caixa', 'Resultado de caixa')}</div>`;
+      } else ml = `<div class="mf-card"><p>Caixa da Moura Leite: ${this.esc(X.erroMl || '')}</p></div>`;
+      return `<div class="mf-card"><p>Números do Financeiro › Resultado de caixa para ${mesTxt}: o mês e o acumulado do ano até o fim do período${this.tipo === 'mes' ? '' : ' (para trimestre, semestre e ano, a tela de origem mostra o último mês e o acumulado)'}. O realizado segue o Fechamento de meses do Integra.</p></div>`
+        + tab(X.ent, false) + tab(X.sai, true) + ml;
     },
     htmlAnexos() {
       return `<div class="mf-card"><h3>04 Anexos</h3><p>Entram na fase 2: inadimplência (até e acima de 90 dias, por produto e cidade, série mensal recalculada do Sienge), cobrança jurídica (foto de cada fim de mês) e pipeline de terrenos (viabilidades por status, etapa da negociação e temperatura, com VGV geral e da Moura Leite).</p></div>`;

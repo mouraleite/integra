@@ -13819,3 +13819,5 @@ div.cem-previa { white-space: normal; }
 .bk-sec { margin: 14px 0 8px; font-size: .8rem; text-transform: uppercase; color: #64748b; }
 .bk-pos { color: #105436; }
 .bk-pop { font-size: .68rem; background: #fff4ec; color: #c2410c; border-radius: 6px; padding: 1px 6px; margin-left: 4px; }
+.bk-sub td { font-size: .78rem; color: #475569; }
+.bk-var { background: #f8fafc; }
