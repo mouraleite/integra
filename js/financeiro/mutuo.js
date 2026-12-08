@@ -95,6 +95,7 @@ window.MutuoApp = {
   cfgCredorBusca: "",
   cfgPlanoBusca: "",
   cfgAviso: "",
+  cfgRegrasAberto: true,
   credoresBase: null,
   _gen: 0,
   _urls: [],
@@ -1255,6 +1256,14 @@ window.MutuoApp = {
       ".mtd-cfg-acoes .btn svg{width:16px;height:16px;}",
       ".mtd-cfg-ok{margin:0;background:#ecfdf5;border:1px solid #bbf7d0;color:#065f46;border-radius:8px;padding:8px 12px;font-size:.82rem;font-weight:600;}",
       ".mtd-cfg-tab tr.mtd-cfg-editando td{background:#e7f6ee;font-weight:600;}",
+      ".mtd-cfg-titulo{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;user-select:none;}",
+      ".mtd-cfg-titulo .tvig-section-title{margin:0;flex:1;}",
+      ".mtd-cfg-titulo small{font-weight:500;color:#64748b;font-size:.78rem;margin-left:6px;}",
+      ".mtd-cfg-seta{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:6px;color:#1b8253;flex-shrink:0;}",
+      ".mtd-cfg-seta:hover{background:#e8f5ee;}",
+      ".mtd-cfg-seta svg{transition:transform .2s ease;}",
+      ".mtd-cfg-seta.is-aberto svg{transform:rotate(180deg);}",
+      ".mtd-cfg-titulo+.cc-scroll{margin-top:10px;}",
       "@media (max-width:900px){.mtd-cfg-grade{grid-template-columns:1fr;}}",
       ".mtd-cfg-tab td.tvig-acoes{overflow:visible;}",
       ".mtd-id{background:#eef8f2;color:#105436;padding:1px 6px;border-radius:4px;font-weight:700;margin-right:4px;}"
@@ -1460,14 +1469,17 @@ window.MutuoApp = {
       ${this.cfgAviso ? `<p class="mtd-cfg-ok">${this.esc(this.cfgAviso)}</p>` : ""}
       ${form}
       <section class="search-filter-panel tvig-params mtd-cfg-painel">
-        <h3 class="tvig-section-title">Regras cadastradas <small style="font-weight:500;color:#64748b;font-size:.78rem;">${regras.length} regra(s)</small></h3>
-        <div class="cc-scroll">
+        <div class="mtd-cfg-titulo" id="mtd-cfg-regras-toggle" role="button" tabindex="0" aria-expanded="${this.cfgRegrasAberto ? "true" : "false"}" title="${this.cfgRegrasAberto ? "Recolher" : "Mostrar"} as regras">
+          <h3 class="tvig-section-title">Regras cadastradas <small>${regras.length} regra(s)</small></h3>
+          <span class="mtd-cfg-seta${this.cfgRegrasAberto ? " is-aberto" : ""}"><i data-lucide="chevron-down"></i></span>
+        </div>
+        ${this.cfgRegrasAberto ? `<div class="cc-scroll">
           <table class="cc-table mtd-cfg-tab">
             <colgroup><col style="width:25%"><col style="width:22%"><col style="width:23%"><col style="width:14%"><col style="width:8%"><col style="width:84px"></colgroup>
             <thead><tr><th>Credor</th><th>Plano financeiro</th><th>Empresas</th><th>Cadastrado por</th><th class="is-center">Em</th><th class="is-right">Ações</th></tr></thead>
             <tbody>${linhas}</tbody>
           </table>
-        </div>
+        </div>` : ""}
       </section>
       ${simulacao}
     </div>`;
@@ -1510,6 +1522,12 @@ window.MutuoApp = {
     }
     const salvar = root.querySelector("#mtd-cfg-salvar");
     if (salvar) salvar.onclick = () => this.salvarRegra();
+    const tg = root.querySelector("#mtd-cfg-regras-toggle");
+    if (tg) {
+      const alternar = () => { this.cfgRegrasAberto = !this.cfgRegrasAberto; this.renderConfig(); };
+      tg.onclick = alternar;
+      tg.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); alternar(); } };
+    }
     const cancelar = root.querySelector("#mtd-cfg-cancelar");
     if (cancelar) cancelar.onclick = () => { this.limparFormRegra(); this.cfgAviso = ""; this.renderConfig(); };
   },
