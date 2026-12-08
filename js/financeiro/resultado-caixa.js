@@ -2713,6 +2713,8 @@ const ResultadoCaixaApp = {
     try { await forecastP; } catch (e) {}
     this.lendo = false;
     if (!this._subindo) this.render();
+    // 08/12/2026: o Caixa ML pode ter sido montado antes de o orçado chegar da nuvem: monta de novo.
+    if (this.aba === "caixa" && this.mlDados && (!this.mlDados.temArquivo || !this.mlDados.temForecast)) this.carregarMl(true);
   },
 
   bagLado(ano, lado) {
@@ -5147,13 +5149,13 @@ const ResultadoCaixaApp = {
         <i data-lucide="image"></i> Copiar para o PowerPoint
       </button>` : ""}
     </div>
-    <p class="rcx-ajuda">Empresa 1, exercício ${ano}. Até ${this.MESES[sel - 1]} o realizado sai do Sienge, só desta empresa. O acumulado anterior compara o orçado da empresa 1 com esse realizado. Os meses seguintes comparam o orçado com o forecast da empresa 1.</p>`;
+    <p class="rcx-ajuda">Empresa 1 · ${ano} · valores ${realOn ? "em R$" : "em R$ milhões"}. Até ${this.MESES[sel - 1].toLowerCase()} o realizado vem do Sienge; depois, o forecast. Clique no nome de uma coluna para ver por centro de custo.</p>`;
     if (this.mlLendo) return barra + this.loaderHtml();
     if (this.mlErro) return barra + `<div class="rcx-erro">${caixaEsc(this.mlErro)}</div>`;
     const dados = this.mlDados;
     if (!dados) return barra;
     const avisos = [];
-    if (!dados.temArquivo) avisos.push("Ainda não há relatório orçado da Moura Leite neste exercício.");
+    if (!dados.temArquivo) avisos.push(this.lendo || !this._nuvemOk ? "Carregando o orçado da Moura Leite…" : "Ainda não há relatório orçado da Moura Leite neste exercício.");
     if (sel < 12 && !dados.temForecast) avisos.push("Sem forecast: os meses seguintes ficam só com o orçado.");
     const M = this.modeloCaixaMl(dados);
     const MES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
@@ -5239,7 +5241,7 @@ const ResultadoCaixaApp = {
       const rot = String(linha.nome || "").toUpperCase();
       const nome = podeAbrir
         ? `<button type="button" class="rcx-ml-no" onclick="ResultadoCaixaApp.toggleNoMl('${linha.id}')">${aberto ? "▾" : "▸"} ${caixaEsc(rot)}</button>`
-        : `<span class="rcx-ml-no"${x.ajustado ? ` title="Inclui a diferença entre a variação dos saldos e a soma das linhas, neste recorte."` : ""}>${caixaEsc(rot)}${x.ajustado ? " *" : ""}</span>`;
+        : `<span class="rcx-ml-no sem-seta"${x.ajustado ? ` title="Inclui a diferença entre a variação dos saldos e a soma das linhas, neste recorte."` : ""}>${caixaEsc(rot)}${x.ajustado ? " *" : ""}</span>`;
       const cls = linha.tipo === "formula" ? "is-cx-fcf" : (i % 2 ? "" : "is-cx-par");
       linhas.push(`<tr class="is-cx-linha ${cls}"><th>${nome}</th>${linhaVals(x.vals)}</tr>`);
       if (!podeAbrir || !aberto) return;
