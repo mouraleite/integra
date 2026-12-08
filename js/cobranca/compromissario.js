@@ -254,15 +254,23 @@ const CompromissarioApp = {
     if (tarefas.length) await Promise.all(tarefas);
   },
 
-  /** { vai, tvo, noAcomp } pela Previsão TVO Cliente do Acompanhamento de obra. */
+  /** Data do TVO entregue (confirmada no Custo da obra ou no aviso do prazo), ou "". */
+  tvoEntregueDe(linha) {
+    const t = String((linha && linha.tvoEntregue) || '').slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : '';
+  },
+
+  /** { vai, tvo, noAcomp, entregue } pelo Acompanhamento de obra.
+      08/12/2026: vai para a prefeitura quando o TVO foi marcado como entregue (botão TVO ENTREGUE no Custo da obra
+      ou aviso ao chegar a Previsão TVO Cliente). Só a previsão vencida não basta. */
   prefeituraStatus(enterpriseId) {
     const id = String(enterpriseId == null ? '' : enterpriseId).trim();
     const linha = id ? this.linhasAcompObra().find((l) => String((l && l.id) || '').trim() === id) : null;
-    if (!linha) return { vai: true, tvo: '', noAcomp: false };
-    const tvo = String(linha.tvoCliente || '').slice(0, 10);
-    const valida = /^\d{4}-\d{2}-\d{2}$/.test(tvo);
-    // No acompanhamento sem TVO previsto: obra em andamento, ainda não vai.
-    return { vai: valida && tvo <= this.hojeSp(), tvo: valida ? tvo : '', noAcomp: true };
+    if (!linha) return { vai: true, tvo: '', noAcomp: false, entregue: '' };
+    const prev = String(linha.tvoCliente || '').slice(0, 10);
+    const entregue = this.tvoEntregueDe(linha);
+    const tvo = entregue || (/^\d{4}-\d{2}-\d{2}$/.test(prev) ? prev : '');
+    return { vai: !!entregue && entregue <= this.hojeSp(), tvo, noAcomp: true, entregue };
   },
 
   /* Virada de chave do TVO: na competência seguinte ao mês da Previsão TVO Cliente, entram todas as unidades
@@ -274,8 +282,8 @@ const CompromissarioApp = {
     if (!/^\d{4}-\d{2}$/.test(m)) return out;
     const hoje = this.hojeSp();
     this.linhasAcompObra().forEach((l) => {
-      const tvo = String((l && l.tvoCliente) || '').slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(tvo) || tvo > hoje) return;
+      const tvo = this.tvoEntregueDe(l);
+      if (!tvo || tvo > hoje) return;
       const d = new Date(Number(tvo.slice(0, 4)), Number(tvo.slice(5, 7)), 1);
       const prox = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
       if (prox === m) out.push({ id: String(l.id || '').trim(), tvo });
@@ -769,16 +777,19 @@ const CompromissarioApp = {
       this.ensureCessaoMonth(this.state.searchMonth);
     }
 
-    const tab = this.state.uiTab || 'parametros';
+    let tab = this.state.uiTab || 'parametros';
+    if (tab === 'configuracoes') tab = 'parametros';
     const competencia = this.competenciaValue();
     const gate = this.isCessaoGateReady();
     const tabs = [
       { id: 'parametros', label: 'Parâmetros', icon: 'sliders-horizontal', locked: false },
       { id: 'cessoes', label: 'Cessões', icon: 'repeat', locked: !competencia },
       { id: 'notificar', label: 'Notificar', icon: 'send', locked: !competencia || !gate },
-      { id: 'followup', label: 'Follow-up', icon: 'list-checks', locked: false },
-      { id: 'configuracoes', label: 'Configurações', icon: 'settings-2', locked: false }
+      { id: 'followup', label: 'Follow-up', icon: 'list-checks', locked: false }
+      // 08/12/2026: a aba Configurações saiu da tela (renderConfiguracoesTab continua no código). Quem vai para a
+      // prefeitura vem do Acompanhamento de obra e do botão TVO ENTREGUE no Custo da obra.
     ];
+    if (tab === 'configuracoes') this.state.uiTab = 'parametros';
 
     root.innerHTML = `
       <div class="comp-pref-page">
@@ -858,7 +869,7 @@ const CompromissarioApp = {
           <strong>Cidades sem configuração:</strong> ${this.escHtml(missing.join(', '))}.
           Defina e-mail ou portal antes de notificar.
         </div>` : ''}
-      <p class="comp-pref-help" style="margin:0 0 10px;">E-mail/portal de cada prefeitura. Quem vai para a prefeitura (Previsão TVO Cliente do Acompanhamento de obra) aparece na aba <strong>Configurações</strong>.</p>
+      <p class="comp-pref-help" style="margin:0 0 10px;">E-mail/portal de cada prefeitura. Obra no Acompanhamento de obra só vai para a prefeitura depois do <strong>TVO entregue</strong> (botão no Custo da obra). Obra fora do acompanhamento vai sempre.</p>
       ${cities.length ? `
         <div class="cc-scroll">
           <table class="cc-table comp-pref-table">
@@ -4381,9 +4392,9 @@ const CompromissarioApp = {
     }
     if (!this.isEnterpriseNotifyEnabled(c.enterpriseId)) {
       const st = this.prefeituraStatus(c.enterpriseId);
-      alert('Este empreendimento ainda não precisa notificar a prefeitura: a Previsão TVO Cliente'
-        + (st.tvo ? ' é ' + this.formatFilterDate(st.tvo) : ' não foi informada')
-        + '. A data é parametrizada em Engenharia › Acompanhamento de obra.');
+      alert('Este empreendimento ainda não precisa notificar a prefeitura: o TVO ainda não foi marcado como entregue'
+        + (st.tvo ? ' (previsão ' + this.formatFilterDate(st.tvo) + ')' : '')
+        + '. A Engenharia marca no Custo da obra, botão TVO ENTREGUE.');
       return;
     }
     if ((c._movementType || c._operationType) === 'Cessão' && !this.movementHasPdf(c)) {
