@@ -23202,8 +23202,8 @@ function renegFuturasOrdenadas(bills) {
 }
 
 window.RENEG_MODALIDADE_PADRAO = {
-  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30, sinalMax: 50 },
-  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, sinalMax: 50, tetoParcelaPct: 110 },
+  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30 },
+  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, tetoParcelaPct: 110 },
   somar: { pctPagoMax: 30, sinalMin: 30, maxParcelas: 6 }
 };
 
@@ -23291,7 +23291,7 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
       const maxVal = Math.round(bruto * (maximo / 100) * 100) / 100;
       if (centavos + 0.001 < minVal || centavos - 0.001 > maxVal) {
         ok = false;
-        aviso = "Esse valor sai da alçada. O sinal pode ir de " + minVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(piso) + "%) a " + maxVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(maximo) + "%). O mínimo da alçada é " + renegFmtPct(minimo) + "% e há 1% de folga para arredondar.";
+        aviso = "Esse valor sai da alçada. O sinal precisa ser de pelo menos " + minVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(piso) + "%)" + (maximo < 100 ? " e no máximo " + maxVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(maximo) + "%)" : "") + ". O mínimo da alçada é " + renegFmtPct(minimo) + "% e há 1% de folga para arredondar.";
       } else {
         valor = centavos;
         pct = bruto > 0.009 ? (valor / bruto) * 100 : 0;
@@ -23305,10 +23305,10 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
       faixa.textContent = aviso;
       faixa.style.color = "#b91c1c";
     } else if (window._renegSinalModo === "valor" && bruto > 0.009) {
-      faixa.textContent = "Equivale a " + renegFmtPct(pct) + "% do total. Alçada de " + renegFmtPct(minimo) + "% a " + renegFmtPct(maximo) + "%, com folga até " + renegFmtPct(piso) + "% para valor fechado.";
+      faixa.textContent = "Equivale a " + renegFmtPct(pct) + "% do total. Alçada a partir de " + renegFmtPct(minimo) + "%, com folga até " + renegFmtPct(piso) + "% para valor fechado.";
       faixa.style.color = "#64748b";
     } else if (bruto > 0.009) {
-      faixa.textContent = "Pode digitar um valor fechado. A alçada aceita de " + renegFmtPct(minimo) + "% a " + renegFmtPct(maximo) + "% e, para arredondar, até " + renegFmtPct(piso) + "%.";
+      faixa.textContent = "Pode digitar um valor fechado. A alçada aceita a partir de " + renegFmtPct(minimo) + "%, sem teto, e, para arredondar, até " + renegFmtPct(piso) + "%.";
       faixa.style.color = "#64748b";
     } else {
       faixa.textContent = "";
@@ -23858,7 +23858,8 @@ function calculateRenegotiation() {
   const cenario = renegCenarioAtual();
   const faixaMod = modsReneg[cenario] || {};
   const ruleSinalMin = cenario === "cartao" ? 0 : (Number(faixaMod.sinalMin) || 0);
-  const ruleSinalMax = cenario === "somar" || cenario === "cartao" ? 100 : (faixaMod.sinalMax != null ? Number(faixaMod.sinalMax) : 100);
+  // Sinal sem teto: acima do mínimo da alçada, qualquer valor é liberado.
+  const ruleSinalMax = 100;
   const ruleMaxParcelas = cenario === "somar" ? Math.max(1, Number(faixaMod.maxParcelas) || 6) : 360;
   if (cenario !== "cartao") renegPreencherSinal(ruleSinalMin, ruleSinalMax);
   const paymentMethod = cenario === "cartao" ? "cartao" : "interno";
@@ -45764,13 +45765,6 @@ window.saveNegotiationRules = function() {
         if (parts.length !== 2 || !mods[parts[0]] || !(parts[1] in mods[parts[0]])) return;
         const n = Number(String(input.value || "").replace(",", "."));
         if (Number.isFinite(n)) mods[parts[0]][parts[1]] = n;
-    });
-    ["diluir", "deslocar"].forEach((k) => {
-        if (mods[k].sinalMax < mods[k].sinalMin) {
-            const tmp = mods[k].sinalMin;
-            mods[k].sinalMin = mods[k].sinalMax;
-            mods[k].sinalMax = tmp;
-        }
     });
     prev.modalidades = mods;
     prev.bloqueio_meses = window.getRenegotiationBlockMonths();
