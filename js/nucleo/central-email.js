@@ -168,7 +168,8 @@ const CentralEmailApp = {
      Cada caixa extra também precisa estar em GRAPH_MAILBOXES_EXTRAS na Vercel; sem isso o servidor recusa o envio. */
   CAIXAS_ENVIO: [
     { valor: "", rotulo: "Caixa padrão do Integra" },
-    { valor: "recebimentos@mouraleite.com.br", rotulo: "recebimentos@mouraleite.com.br" }
+    { valor: "recebimentos@mouraleite.com.br", rotulo: "recebimentos@mouraleite.com.br" },
+    { valor: "controladoria@mouraleite.com.br", rotulo: "controladoria@mouraleite.com.br" }
   ],
 
   caixaValida(v) {
@@ -3548,7 +3549,7 @@ const CentralEmailApp = {
     this.render();
   },
 
-  abrirLeitura(titulo, texto, extraRodape) {
+  abrirLeitura(titulo, texto, extraRodape, topo) {
     this.fecharModal();
     const pop = document.createElement("div");
     pop.id = "cem-modal";
@@ -3558,7 +3559,7 @@ const CentralEmailApp = {
         <h3 id="cem-titulo">${this.esc(titulo)}</h3>
         <button type="button" class="btn btn-fechar" onclick="CentralEmailApp.fecharModal()">Fechar</button>
       </div>
-      <div class="cem-body"><div id="cem-leitura" class="cem-previa"></div></div>
+      <div class="cem-body">${topo || ""}<div id="cem-leitura" class="cem-previa"></div></div>
       <div class="cem-foot cem-foot-acoes">${extraRodape || ""}<button type="button" class="btn btn-primary" onclick="CentralEmailApp.copiar()">Copiar</button></div>
     </div>`;
     document.body.appendChild(pop);
@@ -3575,7 +3576,69 @@ const CentralEmailApp = {
       this.abrirLeitura(t.nome, `<span style="color:#64748b;">Carregando os clientes da Fila para a prévia com um título real desta tag…</span>`, "");
     }
     const p = await this.previaTemplate(t);
-    this.abrirLeitura(p.titulo, p.html, this.botaoExtrato(p.cliente) + this.botaoEnviarUm(t, p.cliente));
+    this.abrirLeitura(p.titulo, p.html, this.botaoExtrato(p.cliente) + this.botaoEnviarUm(t, p.cliente), this.seletorPrevia(t, p.cliente));
+  },
+
+  /* Clientes que se encaixam no template para escolher na prévia (olhinho): quem entra no Forçar envio
+     (atraso igual ou maior que os dias do template); sem ninguém, os da mesma tag. Maior atraso primeiro. */
+  listaPrevia(t) {
+    const tagDe = (c) => (t.tag === "todas" && typeof window.getFilaQueueGroup === "function" ? Number(window.getFilaQueueGroup(c)) : Number(t.tag));
+    let lista = this.clientesDoTemplate(t, true).filter((c) => c && c.customerId && c.saleId);
+    if (!lista.length && t.tag !== "todas") lista = this.clientesDaTag(t.tag).filter((c) => c && c.customerId && c.saleId);
+    return lista
+      .map((c) => ({ c, dias: Number(this.diasAtraso(c, tagDe(c))) || 0 }))
+      .sort((a, b) => (b.dias - a.dias) || String(a.c.customerName || "").localeCompare(String(b.c.customerName || ""), "pt-BR"))
+      .slice(0, 500);
+  },
+
+  seletorPrevia(t, atual) {
+    if (!t || this.publicoDe(t).situacao !== "inadimplentes") return "";
+    const lista = this.listaPrevia(t);
+    this._previa = { id: t.id, lista: lista.map((x) => x.c) };
+    if (!lista.length) return "";
+    const chave = (c) => String(c.customerId) + "|" + String(c.saleId);
+    const sel = atual ? chave(atual) : "";
+    const opts = lista.map((x, i) => `<option value="${i}"${chave(x.c) === sel ? " selected" : ""}>${this.esc((x.c.customerName || "Sem nome") + " · título " + x.c.saleId + " · " + x.dias + " dias")}</option>`).join("");
+    return `<div class="cem-previa-escolha" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px;">
+      <label style="font-size:12px;font-weight:700;color:#105436;">Ver com o cliente (${lista.length} na categoria)</label>
+      <input type="search" class="cem-campo" placeholder="Buscar nome ou título" style="flex:1;min-width:160px;max-width:240px;" oninput="CentralEmailApp.filtrarPrevia(this)">
+      <select class="cem-campo" style="flex:2;min-width:240px;" onchange="CentralEmailApp.trocarClientePrevia(this.value)">${opts}</select>
+    </div>`;
+  },
+
+  filtrarPrevia(inp) {
+    const sel = inp && inp.parentElement && inp.parentElement.querySelector("select");
+    if (!sel) return;
+    const q = this.norm(inp.value || "");
+    let primeiro = null;
+    Array.from(sel.options).forEach((o) => {
+      const ok = !q || this.norm(o.textContent).indexOf(q) >= 0;
+      o.hidden = !ok;
+      if (ok && primeiro == null) primeiro = o;
+    });
+    if (q && primeiro && sel.selectedOptions[0] && sel.selectedOptions[0].hidden) {
+      sel.value = primeiro.value;
+      this.trocarClientePrevia(primeiro.value);
+    }
+  },
+
+  async trocarClientePrevia(indice) {
+    const p = this._previa || {};
+    const t = this.achar(p.id);
+    const c = (p.lista || [])[Number(indice)];
+    if (!t || !c) return;
+    const caixa = document.getElementById("cem-leitura");
+    if (caixa) caixa.innerHTML = `<span style="color:#64748b;">Montando a prévia de ${this.esc(c.customerName || "")}…</span>`;
+    const html = await this.previaCliente(t, c);
+    if (!document.getElementById("cem-leitura")) return;
+    document.getElementById("cem-leitura").innerHTML = html;
+    const tit = document.getElementById("cem-titulo");
+    if (tit) tit.textContent = c.customerName || t.nome;
+    const foot = document.querySelector("#cem-modal .cem-foot");
+    if (foot) {
+      foot.innerHTML = this.botaoExtrato(c) + this.botaoEnviarUm(t, c) + `<button type="button" class="btn btn-primary" onclick="CentralEmailApp.copiar()">Copiar</button>`;
+      if (window.lucide && lucide.createIcons) lucide.createIcons();
+    }
   },
 
   /** Monta a Fila se ainda não estiver na memória e espera (até 2 min) os clientes chegarem. */
@@ -3848,9 +3911,11 @@ const CentralEmailApp = {
     const clientes = lista.clientes || [];
     if (!clientes.length) return avisar("Nenhum cliente " + this.rotuloSituacao(this.publicoDe(t).situacao).toLowerCase() + " no recorte deste template.");
     const semEmail = t.destino === "fixo" ? 0 : clientes.filter((c) => !(c.emails || []).length).length;
-    const pergunta = "Disparar agora o e-mail \"" + t.nome + "\" para " + clientes.length + " cliente(s) (" + this.resumoPublico(t) + ")?"
-      + (semEmail ? "\n\n" + semEmail + " sem e-mail no cadastro (vão aparecer como erro)." : "")
-      + (this.frequenciaDe(t) === "unico" ? "\n\nDisparo único: quem já recebeu este template não recebe de novo." : "\n\nRecorrente: quem recebeu há menos de " + this.intervaloDe(t) + " dia(s) fica de fora.");
+    const pergunta = this.textoConfirmacaoEnvio(t, clientes.length, {
+      publico: this.resumoPublico(t),
+      semEmail,
+      repeticao: this.frequenciaDe(t) === "unico" ? "Disparo único: quem já recebeu este template não recebe de novo." : "Recorrente: quem recebeu há menos de " + this.intervaloDe(t) + " dia(s) fica de fora."
+    });
     if (!(await confirmar(pergunta))) return;
     const itens = clientes.map((c) => ({
       templateId: t.id, customerId: c.customerId, titulo: c.titulo, ctx: this.contextoEstoque(c), parcelas: [], operador: ""
@@ -3893,6 +3958,26 @@ const CentralEmailApp = {
     if (document.getElementById("central-email-root")) this.render();
   },
 
+  /* Aviso antes de forçar/disparar: a quantidade de clientes vem na primeira linha, depois público, destino,
+     remetente e as regras. o: { publico, semEmail, repeticao, regua } */
+  textoConfirmacaoEnvio(t, n, o) {
+    o = o || {};
+    const fixo = t.destino === "fixo";
+    const para = fixo ? this.listaEmails(t.para).join(", ") : "";
+    const linhas = ["Você vai enviar o e-mail \"" + t.nome + "\" para " + n + " cliente(s).", ""];
+    if (o.publico) linhas.push("Público: " + o.publico);
+    linhas.push(fixo
+      ? "Destino: " + (para || "—") + " (" + n + " e-mail(s) para esse endereço)"
+      : "Destino: e-mails do contrato");
+    if (t.cc) linhas.push("Cópia: " + t.cc);
+    linhas.push("De: " + this.rotuloCaixa(t.remetente) + (t.wesend ? " (via WeSend)" : ""));
+    if (o.semEmail) linhas.push("", o.semEmail + " sem e-mail no cadastro (vão aparecer como erro).");
+    if (o.repeticao) linhas.push("", o.repeticao);
+    if (o.regua) linhas.push("", o.regua);
+    linhas.push("", "Deseja continuar?");
+    return linhas.join("\n");
+  },
+
   /* Forçar envio (administrador): manda agora o e-mail do template para todos os clientes da tag com atraso igual
      ou maior que os dias do template (ex.: 61 dias ou mais), e não só para quem completa os dias hoje.
      O servidor não reenvia para quem já recebeu este template, então clicar de novo não duplica. */
@@ -3926,13 +4011,16 @@ const CentralEmailApp = {
         : "Nenhum cliente da tag " + this.rotuloTag(t.tag) + " com " + t.diasVencido + " dias ou mais de atraso para receber agora.");
     }
     const regua = t.ativo ? "" : "\n\nA régua deste template está desligada: este envio sai mesmo assim, só desta vez.";
-    const pergunta = (soCliente
+    const pergunta = soCliente
       ? "Enviar agora o e-mail \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + "), no e-mail cadastrado no Sienge?"
-      : "Enviar agora o e-mail \"" + t.nome + "\" para " + pares.length + " cliente(s) da tag " + this.rotuloTag(t.tag)
-        + " com " + t.diasVencido + " dias ou mais de atraso?")
-      + (soCliente
-        ? (jaRecebeu ? "\n\nEste cliente já recebeu este e-mail hoje: vai receber de novo (novo registro no Acompanhamento)." : "")
-        : "\n\nQuem já recebeu este template antes não recebe de novo.") + regua;
+        + (jaRecebeu ? "\n\nEste cliente já recebeu este e-mail hoje: vai receber de novo (novo registro no Acompanhamento)." : "") + regua
+        + "\n\nDeseja continuar?"
+      : this.textoConfirmacaoEnvio(t, pares.length, {
+        publico: "tag " + this.rotuloTag(t.tag) + ", com " + t.diasVencido + " dias ou mais de atraso",
+        semEmail: t.destino === "fixo" ? 0 : pares.filter((p) => !this.destinatarios(t, p[1]).para.length).length,
+        repeticao: "Quem já recebeu este template antes não recebe de novo.",
+        regua: regua.trim()
+      });
     const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
     if (!ok) return;
     this._forcando = true;
