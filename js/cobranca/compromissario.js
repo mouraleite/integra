@@ -580,7 +580,7 @@ const CompromissarioApp = {
           <thead>
             <tr>
               <th>Data</th><th>Cidade</th><th>Tipo</th><th>Unidade / contrato</th>
-              <th>Canal</th><th>E-mail (financeiro@)</th><th>Protocolo</th><th>Situação</th><th class="is-right">Ações</th>
+              <th>Canal</th><th>E-mail (recebimentos@)</th><th>Protocolo</th><th>Situação</th><th class="is-right">Ações</th>
             </tr>
           </thead>
           <tbody>${body}</tbody>
@@ -3342,7 +3342,7 @@ const CompromissarioApp = {
       return;
     }
 
-    // 08/12/2026: o e-mail sai pelo Integra (financeiro@), com os PDFs anexados e registro no Follow-up.
+    // 08/12/2026: o e-mail sai pelo Integra (recebimentos@), com os PDFs anexados e registro no Follow-up.
     this.enviarEmailPrefeitura({
       cidade: cityName,
       para: defaultEmail,
@@ -3545,7 +3545,7 @@ Botucatu, [DATA]
     return lista;
   },
 
-  /* 08/12/2026: envia o e-mail para a prefeitura pelo Integra, da financeiro@mouraleite.com.br (rota
+  /* 08/12/2026: envia o e-mail para a prefeitura pelo Integra, da recebimentos@mouraleite.com.br (rota
      compromissario-prefeitura-email). Os anexos vão para o armazenamento (compromissario/prefeitura/<id>/) e ficam
      para consulta no Follow-up, com enviado, entregue, aberto e lido, como na Central de e-mail. */
   async enviarEmailPrefeitura(o) {
@@ -3564,7 +3564,7 @@ Botucatu, [DATA]
     const linhas = [
       'Enviar o e-mail para a prefeitura de ' + o.cidade + '?',
       '',
-      'De: financeiro@mouraleite.com.br',
+      'De: recebimentos@mouraleite.com.br',
       'Para: ' + para,
       'Assunto: ' + o.assunto,
       'Anexos: ' + (arquivos.length ? arquivos.map((a) => a.nome).join(', ') : 'nenhum')
@@ -3608,9 +3608,9 @@ Botucatu, [DATA]
       localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
       this.state.envios = Object.assign(this.state.envios || {}, { [id]: j.envio || {} });
       this.renderTable();
-      alert(j.financeiroLiberada === false
-        ? 'E-mail enviado, mas pela caixa padrão do Integra (' + (j.remetente || '') + '), com a financeiro@ em cópia: a financeiro@ ainda não está liberada para envio pelo Integra.\n' + (j.motivoPadrao || '')
-        : 'E-mail enviado para a prefeitura de ' + o.cidade + ' pela financeiro@mouraleite.com.br. Acompanhe no Follow-up.');
+      alert(j.remetenteLiberado === false
+        ? 'E-mail enviado, mas pela caixa padrão do Integra (' + (j.remetente || '') + '), com a recebimentos@ em cópia: a recebimentos@ ainda não está liberada para envio pelo Integra.\n' + (j.motivoPadrao || '')
+        : 'E-mail enviado para a prefeitura de ' + o.cidade + ' pela recebimentos@mouraleite.com.br. Acompanhe no Follow-up.');
     } catch (e) {
       alert('O e-mail não foi enviado: ' + ((e && e.message) || e));
     }

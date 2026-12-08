@@ -2,8 +2,8 @@
    Antes o Integra abria um rascunho (mailto) no Outlook de quem clicava: saía da caixa da pessoa, sem anexos e sem
    registro. Agora a tela sobe os anexos no armazenamento (bucket arquivos, compromissario/prefeitura/<id>/...) e chama
    esta rota, que:
-   - envia pela financeiro@mouraleite.com.br (se ela não estiver liberada em GRAPH_MAILBOXES_EXTRAS / Exchange,
-     sai pela caixa padrão do Integra com a financeiro@ em cópia e devolve o motivo);
+   - envia pela recebimentos@mouraleite.com.br (se ela não estiver liberada em GRAPH_MAILBOXES_EXTRAS / Exchange,
+     sai pela caixa padrão do Integra com a recebimentos@ em cópia e devolve o motivo);
    - pede confirmação de entrega e de leitura e põe a imagem de rastreio de abertura (id "cp-...", lido por
      /api/email-aberto). As confirmações entram na mesma conferência da Central (central-email-confirmacoes);
    - grava o envio em compromissario_prefeitura_envios/<id> (configuracoes), com os caminhos dos anexos para consulta.
@@ -18,7 +18,8 @@ const { supabaseAdmin } = require("../../lib/supabase-admin");
 const DadosBase = require("../../js/nucleo/dados-base.js");
 
 const COLECAO = "compromissario_prefeitura_envios";
-const FINANCEIRO = "financeiro@mouraleite.com.br";
+// 08/12/2026: remetente das prefeituras é a recebimentos@ (não a financeiro@).
+const REMETENTE = "recebimentos@mouraleite.com.br";
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ID_OK = /^cp-[A-Za-z0-9_-]{6,80}$/;
 // O sendMail do Graph aceita até ~4 MB por pedido; acima disso a tela precisa dividir o envio.
@@ -148,18 +149,18 @@ async function enviar(req, res, corpo) {
     : "";
   const html = htmlDe(texto);
   const msg = { to: para.join(","), subject: assunto, html: html + pixel, attachments: anexos, confirmarEntrega: true, confirmarLeitura: true };
-  let remetente = FINANCEIRO;
+  let remetente = REMETENTE;
   let motivoPadrao = "";
   let cc = [];
   const por = String(req.integraEmail || "").toLowerCase().slice(0, 120);
   try {
     try {
-      await sendMail(Object.assign({ from: FINANCEIRO }, msg));
+      await sendMail(Object.assign({ from: REMETENTE }, msg));
     } catch (e) {
       if (Number(e && e.status) !== 403) throw e;
       motivoPadrao = String((e && e.message) || e).slice(0, 200);
       remetente = String(process.env.GRAPH_MAILBOX || "").trim().toLowerCase();
-      cc = para.indexOf(FINANCEIRO) >= 0 ? [] : [FINANCEIRO];
+      cc = para.indexOf(REMETENTE) >= 0 ? [] : [REMETENTE];
       await sendMail(Object.assign({}, msg, { cc: cc.join(",") }));
     }
   } catch (e) {
@@ -179,10 +180,10 @@ async function enviar(req, res, corpo) {
     itens: (Array.isArray(corpo.itens) ? corpo.itens : []).slice(0, 200).map((x) => ({
       id: String((x && x.id) || "").slice(0, 60), unidade: String((x && x.unidade) || "").slice(0, 80), tipo: String((x && x.tipo) || "").slice(0, 40)
     })),
-    financeiroLiberada: remetente === FINANCEIRO, motivoPadrao, confirmacoesPedidas: true, rastreio: !!pixel, erro: ""
+    remetenteLiberado: remetente === REMETENTE, motivoPadrao, confirmacoesPedidas: true, rastreio: !!pixel, erro: ""
   };
   await gravarDoc(id, registro);
-  return responder(res, 200, { ok: true, envio: resumo(registro), remetente, financeiroLiberada: remetente === FINANCEIRO, motivoPadrao });
+  return responder(res, 200, { ok: true, envio: resumo(registro), remetente, remetenteLiberado: remetente === REMETENTE, motivoPadrao });
 }
 
 module.exports = async function handler(req, res) {

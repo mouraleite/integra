@@ -263,6 +263,18 @@ const CentralEmailApp = {
 
   clienteEnviarNex(c) {
     if (!c || typeof window.getFilaQueueGroup !== "function") return false;
+    // 08/12/2026: sem o histórico de NEX carregado todo mundo parece "sem NEX" e a tag pegaria quem já recebeu.
+    // Até carregar, ninguém entra na tag; quando carrega, a tela é redesenhada.
+    if (!window._nexBagHydrated) {
+      if (!this._esperandoNex && typeof window.hydrateNexHistoryBag === "function") {
+        this._esperandoNex = true;
+        Promise.resolve(window.hydrateNexHistoryBag()).catch(() => {}).then(() => {
+          this._esperandoNex = false;
+          if (window._nexBagHydrated) { try { this.render(); } catch (e) {} }
+        });
+      }
+      return false;
+    }
     const G = window.FILA_QUEUE_GROUPS || {};
     const g = Number(window.getFilaQueueGroup(c));
     let html = "";
