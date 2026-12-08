@@ -222,6 +222,29 @@
       }
       return { slides: L.slides.length, tokens: Object.keys(tokens).length, desconhecidos: [...desconhecidos], blocos, tabelas, porSlide, textos: Object.keys(tokens).filter((t) => /^texto_/.test(t)).sort((a, b) => (porSlideTextos[a] || 0) - (porSlideTextos[b] || 0)), porSlideTextos };
     },
+    async gravarArquivo(f, buf) {
+      const B = window.OrionBanco, arqId = 'a' + Date.now();
+      let bin = ''; const u8 = new Uint8Array(buf); for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+      const b64 = btoa(bin), TAM = 500000, partes = Math.ceil(b64.length / TAM);
+      for (let p = 1; p < partes; p++) await B.setDoc(B.doc(B.db, 'book_modelos_arquivos', arqId + '_' + p), { b64: b64.slice(p * TAM, (p + 1) * TAM) });
+      await B.setDoc(B.doc(B.db, 'book_modelos_arquivos', arqId), { nome: f.name, tamanho: u8.length, partes, b64: b64.slice(0, TAM), em: new Date().toISOString() });
+      return arqId;
+    },
+    /** Troca o arquivo PowerPoint de um modelo (mesmo nome, público, escolhas guardadas); volta para pendente de aprovação.
+     *  O arquivo anterior continua guardado (não se apaga nada). */
+    async trocarArquivo(id, input) {
+      const f = input && input.files && input.files[0]; if (!f) return;
+      try {
+        this.mdMsg = 'Conferindo o arquivo novo…'; this.render();
+        const buf = await f.arrayBuffer(), conf = await this.conferir(buf), arqId = await this.gravarArquivo(f, buf);
+        await this.garantirModelos();
+        const quem = window.OrionStore.usuario(), agora = new Date().toISOString();
+        const lista = (this.modelos || []).map((m) => (m.id === id ? Object.assign({}, m, { arquivoId: arqId, arquivoNome: f.name, conferencia: conf, status: 'pendente', aprovadoPor: '', aprovadoEm: '', trocadoPor: quem, trocadoEm: agora, arquivosAnteriores: (m.arquivosAnteriores || []).concat([{ arquivoId: m.arquivoId, arquivoNome: m.arquivoNome, ate: agora }]) }) : m));
+        await this.gravarModelos(lista); this.pv = null;
+        this.mdMsg = 'Arquivo trocado. O modelo voltou para pendente de aprovação de um administrador.';
+      } catch (e) { this.mdMsg = 'Não foi possível trocar o arquivo: ' + (e.message || e); }
+      this.render();
+    },
     async subirModelo(input) {
       const f = input && input.files && input.files[0];
       if (!f) return;
@@ -231,11 +254,7 @@
         this.mdMsg = 'Conferindo o arquivo…'; this.render();
         const buf = await f.arrayBuffer();
         const conf = await this.conferir(buf);
-        const B = window.OrionBanco, id = 'm' + Date.now(), arqId = 'a' + Date.now();
-        let bin = ''; const u8 = new Uint8Array(buf); for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
-        const b64 = btoa(bin), TAM = 500000, partes = Math.ceil(b64.length / TAM);
-        for (let p = 1; p < partes; p++) await B.setDoc(B.doc(B.db, 'book_modelos_arquivos', arqId + '_' + p), { b64: b64.slice(p * TAM, (p + 1) * TAM) });
-        await B.setDoc(B.doc(B.db, 'book_modelos_arquivos', arqId), { nome: f.name, tamanho: u8.length, partes, b64: b64.slice(0, TAM), em: new Date().toISOString() });
+        const id = 'm' + Date.now(), arqId = await this.gravarArquivo(f, buf);
         const quem = window.OrionStore.usuario();
         const novo = { id, nome, publico, arquivoId: arqId, arquivoNome: f.name, slides: null, status: 'pendente', criadoPor: quem, criadoEm: new Date().toISOString(), conferencia: conf, presets: [] };
         await this.garantirModelos();
@@ -580,7 +599,7 @@
       if (this.fotos && this._textosDe !== chT) { this.textos = Object.assign({}, (this.fotos[chT] || {}).rascunho || {}); this._textosDe = chT; }
       const linhas = (this.modelos || []).map((m) => `<tr class="${m.id === this.mdSel ? 'mf-dif' : ''}"><td class="l"><a href="javascript:void(0)" onclick="OrionBookApp.mdSel='${m.id}';OrionBookApp.render()"><b>${this.esc(m.nome)}</b></a><br><small>${this.esc(m.arquivoNome || '')}</small></td><td>${this.esc(m.publico)}</td><td>${(m.conferencia && m.conferencia.slides) || '—'}</td>
         <td>${m.status === 'aprovado' ? '<span class="bk-pos">aprovado</span>' : '<span class="mf-neg">pendente</span>'}<br><small>${this.esc(m.status === 'aprovado' ? (m.aprovadoPor || '') : (m.criadoPor || ''))}</small></td>
-        <td>${m.status !== 'aprovado' && adm ? `<button type="button" class="btn btn-primary" style="height:32px" onclick="OrionBookApp.aprovarModelo('${m.id}')">Aprovar</button>` : ''} <button type="button" class="btn btn-secondary" style="height:32px" onclick="OrionBookApp.baixarModelo('${m.id}')">Baixar o modelo</button></td></tr>`).join('');
+        <td>${m.status !== 'aprovado' && adm ? `<button type="button" class="btn btn-primary" style="height:32px" onclick="OrionBookApp.aprovarModelo('${m.id}')">Aprovar</button>` : ''} <button type="button" class="btn btn-secondary" style="height:32px" onclick="OrionBookApp.baixarModelo('${m.id}')">Baixar o modelo</button> <label class="btn btn-secondary" style="height:32px;display:inline-flex;align-items:center;cursor:pointer">Trocar o arquivo<input type="file" accept=".pptx" hidden onchange="OrionBookApp.trocarArquivo('${m.id}', this)"></label></td></tr>`).join('');
       let det = '';
       if (sel) {
         const c = sel.conferencia || {};
