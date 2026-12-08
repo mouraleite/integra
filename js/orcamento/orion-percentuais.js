@@ -131,6 +131,8 @@
   /** Para outras telas: percentuais de um projeto (código do centro de custo) no mês 'AAAA-MM' (padrão: mês atual). */
   window.OrionPercentuais = {
     async versoes() { return App.versoes || App.carregar(); },
+    /** Versão inteira vigente no mês (padrão: mês atual): { vigencia, nome, linhas }. Usada só pela Modelagem Financeira. */
+    async versaoVigente(ym) { await this.versoes(); return App.versaoEm(ym || App.hojeYm()) || null; },
     async vigente(cod, ym) {
       await this.versoes();
       const v = App.versaoEm(ym || App.hojeYm());

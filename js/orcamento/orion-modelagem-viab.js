@@ -35,7 +35,10 @@
         const linhas = gravados.length ? gravados.map((x) => Object.assign({}, x)) : PADRAO.map((p) => Object.assign({}, p, { viabId: this.acharViab(p, docs) }));
         let estoque = null;
         try { const hj = new Date(); for (let i = 0; i < 3 && !estoque; i++) { const d = new Date(hj.getFullYear(), hj.getMonth() - i, 1), id = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); const sd = await B.getDoc(B.doc(B.db, 'comercial_estoque_mensal', id)); if (sd && sd.exists()) estoque = sd.data(); } } catch (e) { /* sem foto */ }
-        this.viab = { pronto: true, docs, taxas: tax.itens || {}, linhas, versao: vin.versao || 0, gravado: !!gravados.length, calc: {}, estoque };
+        let perc = null;
+        try { perc = window.OrionPercentuais ? await window.OrionPercentuais.versaoVigente() : null; } catch (e) { /* sem percentuais */ }
+        if (perc) linhas.forEach((l) => { if (!l.percKey) l.percKey = this.acharPerc(l, perc.linhas); });
+        this.viab = { pronto: true, docs, taxas: tax.itens || {}, linhas, versao: vin.versao || 0, gravado: !!gravados.length, calc: {}, estoque, perc };
       } catch (e) { this.viab = { pronto: true, erro: e.message || String(e) }; }
       this.render();
     },
@@ -53,6 +56,31 @@
         if (n > 0 && chave > pts) { pts = chave; melhor = d; }
       });
       return melhor ? melhor._id : '';
+    },
+    /** Linha de Configurações › Percentuais dos empreendimentos de nome mais parecido (chave cod|projeto). */
+    acharPerc(l, linhas) {
+      const alvo = toks(l.emp + ' ' + (l.nat === 'Incorporacao' ? 'INCORPORACAO' : l.cod === 'PQC2_LOT' ? 'LOTEAMENTO' : ''));
+      const romA = [...new Set(alvo.filter((w) => ROM[w]))].sort().join(',');
+      let melhor = '', pts = 0;
+      (linhas || []).forEach((x) => {
+        const t = toks(x.projeto);
+        if ([...new Set(t.filter((w) => ROM[w]))].sort().join(',') !== romA) return;
+        const n = t.filter((w) => !ROM[w] && alvo.indexOf(w) >= 0).length + (String(x.cod) === String(l.cc) ? 1 : 0);
+        if (n > pts) { pts = n; melhor = x.cod + '|' + x.projeto; }
+      });
+      return melhor;
+    },
+    /** % da empresa do modelo na viabilidade, pelos Percentuais vigentes: na Moura Leite, a parte dela dentro do
+     *  empreendedor (ML ÷ empreendedor); numa SPE, a soma dos sócios ÷ empreendedor (a SPE inteira). */
+    pctDe(l) {
+      const P = this.viab && this.viab.perc;
+      const x = P && l.percKey ? P.linhas.find((y) => y.cod + '|' + y.projeto === l.percKey) : null;
+      if (!x || !(Number(x.emp) > 0)) return { p: Number(l.pct) || 0, fonte: 'sem linha nos Percentuais: usa o % do T_Viabilidades', ok: false };
+      const E = x.E || {}, ml = Number(E.ML) || 0, soma = Object.values(E).reduce((a, b) => a + (Number(b) || 0), 0);
+      const daML = String(l.modelo).toUpperCase() === 'MOURA_LEITE';
+      const p = Math.min(1, (daML ? ml : soma) / Number(x.emp));
+      const f = (v) => (v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
+      return { p, ok: true, fonte: `${x.projeto} (Percentuais ${P.vigencia ? P.vigencia.slice(5) + '/' + P.vigencia.slice(0, 4) : ''}): ${daML ? 'Moura Leite ' + f(ml) : 'sócios ' + f(soma)} de ${f(Number(x.emp))} do empreendedor` };
     },
     viabRes(id) {
       const V = window.OrionViabilidadeCalc, st = this.viab;
@@ -103,7 +131,7 @@
       const r = l.viabId ? this.viabRes(l.viabId) : null;
       if (!r || r.erro || !/^\d{4}-\d{2}$/.test(l.lanc || '')) return null;
       const base = Number(l.lanc.slice(0, 4)) * 12 + Number(l.lanc.slice(5, 7)) - 1 - r.i0;
-      const p = Number(l.pct) || 0, out = {};
+      const p = this.pctDe(l).p, out = {};
       const and = this.emAndamento(l, r, base);
       l._nota = and ? and.nota : '';
       if (and) {
@@ -142,7 +170,7 @@
       if (!this.ehAdmin()) { st.msg = 'Só administrador grava os vínculos.'; this.render(); return; }
       try {
         const r = await window.OrionStore.ler('modelagem_viabilidades', []);
-        st.versao = await window.OrionStore.gravar('modelagem_viabilidades', st.linhas.map((l) => ({ cod: l.cod, emp: l.emp, nat: l.nat, modelo: l.modelo, pct: l.pct, ativo: !!l.ativo, lanc: l.lanc, cc: l.cc, viabId: l.viabId || '' })), r.versao || 0);
+        st.versao = await window.OrionStore.gravar('modelagem_viabilidades', st.linhas.map((l) => ({ cod: l.cod, emp: l.emp, nat: l.nat, modelo: l.modelo, pct: l.pct, ativo: !!l.ativo, lanc: l.lanc, cc: l.cc, viabId: l.viabId || '', percKey: l.percKey || '' })), r.versao || 0);
         st.gravado = true; st.sujo = false; st.msg = 'Vínculos gravados.';
       } catch (e) { st.msg = 'Não foi possível gravar: ' + (e.message || e); }
       this.render();
@@ -166,7 +194,7 @@
         return `<tr><td class="l"><b>${this.esc(l.emp)}</b><br><small>${this.esc(l.cod)} · cc ${this.esc(l.cc || '—')}</small></td>
           <td class="l"><select class="idx-select mfv-sel" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'viabId',this.value)">${opV(l.viabId)}</select>${r && r.erro ? '<br><small class="mf-neg">' + this.esc(r.erro) + '</small>' : ''}</td>
           <td class="l"><select class="idx-select mfv-sel" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'modelo',this.value)">${opE(l.modelo)}</select></td>
-          <td><input class="mfp-in" ${adm ? '' : 'disabled'} value="${(Number(l.pct) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 4 })}" onchange="OrionModelagemApp.setViab(${i},'pct',this.value)"></td>
+          <td class="l">${(() => { const pc = this.pctDe(l); const P = st.perc; const op = P ? ['<option value="">— sem linha —</option>'].concat(P.linhas.map((y) => { const k = y.cod + '|' + y.projeto; return `<option value="${this.esc(k)}" ${k === l.percKey ? 'selected' : ''}>${this.esc(y.cod + ' · ' + y.projeto)}</option>`; })).join('') : ''; return `<b class="${pc.ok ? '' : 'mf-neg'}" title="${this.esc(pc.fonte)}">${(pc.p * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%</b>${P ? `<br><select class="idx-select mfv-sel" style="min-width:200px" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'percKey',this.value)">${op}</select>` : '<br><small class="mf-neg">Percentuais não carregaram</small>'}`; })()}</td>
           <td><input type="month" class="mfp-in" style="width:130px" ${adm ? '' : 'disabled'} value="${this.esc(l.lanc || '')}" onchange="OrionModelagemApp.setViab(${i},'lanc',this.value)"></td>
           <td><input type="checkbox" ${l.ativo ? 'checked' : ''} ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'ativo',this.checked)"></td>
           <td>${y ? this.fv(vgv) : '—'}${l.ativo && l.lanc && l.lanc <= hojeK ? `<br><small title="Empreendimento em andamento: o que já foi vendido está na carteira de recebíveis; daqui só entram os meses de hoje em diante e as vendas do estoque que resta. ${this.esc(l._nota || '')}">em andamento: só o estoque restante</small>` : ''}</td><td class="${fl < 0 ? 'mf-neg' : ''}">${y ? this.fv(fl) : '—'}</td></tr>`;
@@ -180,9 +208,9 @@
       }).join('');
       const fonte = st.gravado ? 'vínculos gravados no Integra' : 'proposta inicial (Cadastro do T_Viabilidades + viabilidade do Integra de nome mais parecido), ainda não gravada';
       return `<div class="mf-card"><h3>Vendas novas pelas viabilidades do Integra</h3>
-        <p>Cada linha liga uma viabilidade do Integra (cenário base, 100% do projeto) a uma empresa do modelo. O 1º mês com venda da viabilidade é posto no mês de lançamento, e o fluxo é multiplicado pelo % da empresa. Origem desta lista: <b>${fonte}</b>. Confira a viabilidade escolhida em cada linha${adm ? ' e grave' : ''}. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}.</p>
+        <p>Cada linha liga uma viabilidade do Integra (cenário base, 100% do projeto) a uma empresa do modelo. O 1º mês com venda da viabilidade é posto no mês de lançamento, e o fluxo é multiplicado pelo % da empresa, que vem de Configurações › Percentuais dos empreendimentos (versão vigente): na Moura Leite, a parte dela dentro do empreendedor; numa SPE, a SPE inteira. Origem desta lista: <b>${fonte}</b>. Confira a viabilidade escolhida em cada linha${adm ? ' e grave' : ''}. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}.</p>
         ${adm ? `<p><button type="button" class="btn btn-primary mf-btn" ${st.sujo || !st.gravado ? '' : 'disabled'} onclick="OrionModelagemApp.gravarViab()"><i data-lucide="save"></i> Gravar vínculos</button> ${st.msg ? '<b>' + this.esc(st.msg) + '</b>' : ''}</p>` : ''}
-        <div class="mf-scroll"><table class="cc-table mf-tab mfv-tab"><thead><tr><th class="l">Empreendimento (T_Viabilidades)</th><th class="l">Viabilidade do Integra</th><th class="l">Empresa do modelo</th><th>% da empresa</th><th>Lançamento</th><th>Ativo</th><th>VGV vendido</th><th>Fluxo de caixa total</th></tr></thead><tbody>${rowsCad || '<tr><td colspan="8">Nenhuma viabilidade ligada a esta empresa.</td></tr>'}</tbody></table></div></div>
+        <div class="mf-scroll"><table class="cc-table mf-tab mfv-tab"><thead><tr><th class="l">Empreendimento (T_Viabilidades)</th><th class="l">Viabilidade do Integra</th><th class="l">Empresa do modelo</th><th class="l">% da empresa (Percentuais dos empreendimentos)</th><th>Lançamento</th><th>Ativo</th><th>VGV vendido</th><th>Fluxo de caixa total</th></tr></thead><tbody>${rowsCad || '<tr><td colspan="8">Nenhuma viabilidade ligada a esta empresa.</td></tr>'}</tbody></table></div></div>
         <div class="mf-card"><h3>Fluxo das vendas novas por empresa e ano</h3><p>Soma das viabilidades ativas, já com o % da empresa. Saídas com sinal negativo.</p>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${anos.map((a) => `<th>${a}</th>`).join('')}</tr></thead><tbody>${blocos || `<tr><td colspan="${anos.length + 1}">Sem viabilidades ativas com lançamento.</td></tr>`}</tbody></table></div></div>`;
     }
