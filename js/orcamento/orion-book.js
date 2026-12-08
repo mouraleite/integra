@@ -96,6 +96,11 @@
       let M;
       try { M = CA.mesesTratados().map((r) => ({ k: k2(r.year, r.month), vendas: r.vendas.slice(), distratos: r.distratos.slice() })); }
       finally { [st.fCidade, st.fEmpresa, st.fOrigem] = f; CA._mesesTr = null; }
+      // valor pago de cada distrato pelo extrato do Sienge, gravado pelo Perfil do distrato (comercial_perfil/AAAA)
+      const pm = {}, B = window.OrionBanco;
+      const anosP = [...new Set(M.map((r) => r.k.slice(0, 4)))];
+      if (B && B.db) await Promise.all(anosP.map(async (a) => { try { const sd = await B.getDoc(B.doc(B.db, 'comercial_perfil', a)); if (sd && sd.exists()) Object.assign(pm, (sd.data() || {}).m || {}); } catch (e) { /* sem perfil */ } }));
+      this._perfil = pm;
       this.com = { M, em: new Date() }; this._empCc = null;
     },
     /** % da Moura Leite no VGV de um produto: % do centro de custo (par da parceria, como a carteira) × % da Moura Leite
@@ -105,7 +110,15 @@
       if (this._pct[ch] !== undefined) return this._pct[ch];
       let pc = 1;
       try { const CP = window.OrionCarteiraProj; if (CP) { if (!CP._pml) { try { CP._pml = JSON.parse(localStorage.getItem('crm_centros_custo_custom') || '{}') || {}; } catch (e) { CP._pml = {}; } } pc = CP.percCc(enterpriseId).p; } } catch (e) { pc = 1; }
-      const E = window.OrionModelagemEmp ? window.OrionModelagemEmp.pml(companyId) : (String(companyId) === '1' ? { p: 1, fonte: 'Moura Leite' } : null);
+      // % da Moura Leite na empresa: Cadastro de empresas do Integra (% Consolidação MLDU, empresas que consolidam — o mesmo
+      // do Resultado de caixa); sem ele, a regra da Modelagem (Parametrização de parceiro ou arquivos M_).
+      let E = null;
+      try {
+        const cf = (typeof EmpresasState !== 'undefined' && EmpresasState.customFields) || JSON.parse(localStorage.getItem('crm_empresas_custom') || '{}') || {};
+        const x = cf[companyId] || cf[String(companyId)], v = x ? Number(String(x.percentual_mldu == null ? '' : x.percentual_mldu).replace(',', '.')) : NaN;
+        if (x && Number(x.consolidacao_padrao) === 1 && v > 0 && v <= 100) E = { p: v / 100, fonte: 'Cadastro de empresas (% MLDU)' };
+      } catch (e) { E = null; }
+      if (!E) E = window.OrionModelagemEmp ? window.OrionModelagemEmp.pml(companyId) : (String(companyId) === '1' ? { p: 1, fonte: 'Moura Leite' } : null);
       const r = E ? { p: pc * E.p, cc: pc, emp: E.p, fonte: E.fonte } : null;
       this._pct[ch] = r; return r;
     },
@@ -124,7 +137,7 @@
         r.distratos.forEach((c) => {
           const q = CA.contractQty(c), v = vgv(c), nm = CA.resolveEnterprise(c).name;
           const inf = CA.infoDistrato ? CA.infoDistrato(c) : null, conds = c.paymentConditions || [];
-          const rec = conds.reduce((t, x) => t + (Number(x.amountPaid) || 0), 0), rest = inf ? inf.restit : 0, perm = inf && inf.mot && inf.mot.id === '10';
+          const pf = (this._perfil || {})['d' + c.id], rec = pf && pf.pg != null ? Number(pf.pg) || 0 : conds.reduce((t, x) => t + (Number(x.amountPaid) || 0), 0), rest = inf ? inf.restit : 0, perm = inf && inf.mot && inf.mot.id === '10';
           o.dRec += rec; if (perm) o.dPerm += rest; else o.dDev += rest; o.dN += 1;
           o.d += q; o.vgvD += v; const pm = this.pctML(CA.resolveEnterprise(c).enterpriseId, c.companyId); if (pm) o.mlD += v * pm.p;
           const p = o.prod[nm] || (o.prod[nm] = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0, pct: pm }); p.d += q; p.vgvD += v; if (pm) p.mlD += v * pm.p; p.dRec = (p.dRec || 0) + rec; p.dDev = (p.dDev || 0) + (perm ? 0 : rest); p.dPerm = (p.dPerm || 0) + (perm ? rest : 0);
@@ -323,7 +336,7 @@
         ${this.linha('Ticket médio interno (R$ mil)', cols, g((o) => (o.vInt ? o.vgvInt / o.vInt : null)), (x) => this.fmil(x))}
         ${this.linha('Ticket médio externo (R$ mil)', cols, g((o) => (o.vExt ? o.vgvExt / o.vExt : null)), (x) => this.fmil(x))}
         ${this.linha('Vendas externas (un.)', cols, g((o) => o.vExt), (x) => this.fi(x))}
-        </tbody></table></div>${this.fonte('Dashboard Comercial (mesmas regras do Power BI: venda pela data do contrato, distrato pela data do cancelamento, Reserva dos Ypês IV pelo MEGA). VGV = preço total da venda. VGV da Moura Leite = VGV × % do centro de custo (par da parceria) × % da Moura Leite na empresa (Parametrização de parceiro ou arquivos M_); a Reserva dos Ypês IV (MEGA) fica fora por não ter o % cadastrado. Interna/Externa pela lista de lotes de parceria.', 'dashboard-comercial', 'Dashboard Comercial')}</div>`;
+        </tbody></table></div>${this.fonte('Dashboard Comercial (mesmas regras do Power BI: venda pela data do contrato, distrato pela data do cancelamento, Reserva dos Ypês IV pelo MEGA). VGV = preço total da venda. VGV da Moura Leite = VGV × % do centro de custo (par da parceria) × % MLDU da empresa (Cadastro de empresas do Integra, o mesmo do Resultado de caixa; sem ele, Parametrização de parceiro ou arquivos M_); a Reserva dos Ypês IV (MEGA) fica fora por não ter o % cadastrado. Interna/Externa pela lista de lotes de parceria.', 'dashboard-comercial', 'Dashboard Comercial')}</div>`;
       const dist = `<div class="mf-card"><h3>Distratos: recebido, devolvido e retido (R$ mil)</h3><div class="mf-scroll"><table class="cc-table mf-tab">${this.cab(cols)}<tbody>
         ${this.linha('Contratos distratados', cols, g((o) => o.dN), (x) => this.fi(x), false, true)}
         ${this.linha('Recebido dos clientes (pago até o distrato)', cols, g((o) => o.dRec), (x) => this.fmil(x))}
@@ -331,7 +344,7 @@
         ${this.linha('Permuta (restituição usada em outro contrato)', cols, g((o) => o.dPerm), (x) => this.fmil(x))}
         ${this.linha('Saldo retido (+ permuta)', cols, g((o) => o.dRec - o.dDev), (x) => this.fmil(x), true)}
         ${this.linha('% do recebido que fica retido', cols, g((o) => (o.dRec ? (o.dRec - o.dDev) / o.dRec : null)), this._fp)}
-        </tbody></table></div>${this.fonte('Dashboard Comercial › Distratos: recebido = valor pago das condições do contrato; restituição = título de devolução do distrato (com parceiro, a devolução cheia, como no BI). Motivo de permuta (permuta, amortização, abatimento): a restituição vai para Permuta e conta como retida.', 'dashboard-comercial', 'Dashboard Comercial')}</div>`;
+        </tbody></table></div>${this.fonte('Dashboard Comercial › Distratos: recebido = valor pago pelo cliente no extrato do Sienge (lido pela aba Perfil do distrato; sem ele, o valor pago das condições do contrato); restituição = título de devolução do distrato (com parceiro, a devolução cheia, como no BI). Motivo de permuta (permuta, amortização, abatimento): a restituição vai para Permuta e conta como retida.', 'dashboard-comercial', 'Dashboard Comercial')}</div>`;
       // por produto: período e acumulado
       const P = O.p, Y = O.ytd || O.p, PY = O.py;
       const nomes = [...new Set(Object.keys(Y.prod).concat(Object.keys(P.prod)))].sort((a, b) => ((Y.prod[b] || {}).vb || 0) - ((Y.prod[a] || {}).vb || 0));
