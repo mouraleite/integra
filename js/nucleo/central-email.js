@@ -1555,6 +1555,7 @@ const CentralEmailApp = {
           : "Nenhuma confirmação ou resposta nova.");
       }
       await this.carregarAcompanhamento();
+      this.nexWesendEntregues();
     } catch (e) {
       a.msg = "Não foi possível ler as confirmações agora.";
       this.render();
@@ -1610,6 +1611,27 @@ const CentralEmailApp = {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return "";
     return d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  },
+
+  /* Acompanhamento: o envio saiu pela WeSend (carimbo do tempo)? Mostra o canal e quantos selos já chegaram. */
+  chipsWesend(e) {
+    if (!e) return "";
+    let out = "";
+    if (e.canal === "wesend") {
+      const selos = (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo);
+      const dica = e.wesendErro
+        ? "WeSend: " + e.wesendErro
+        : "Enviado pela WeSend com carimbo do tempo." + (selos.length
+          ? " Selos: " + selos.map((x) => (x.descricao || ("evento " + (x.tipo || ""))) + (x.data ? " " + this.dataHora(x.data) : "")).join(" · ") + "."
+          : " Os selos (envio, entrega, abertura) chegam ao atualizar as confirmações.")
+          + (e.wesendEmailId ? " Laudo disponível." : "");
+      out += `<span class="cem-chip-wesend${e.wesendErro ? " erro" : ""}" style="display:block;width:max-content;margin:4px auto 0;${e.wesendErro ? "background:#fee2e2;color:#b91c1c;" : ""}" title="${this.esc(dica)}">WeSend · ${selos.length} ${selos.length === 1 ? "selo" : "selos"}</span>`;
+    }
+    if (e.whats && e.whats.enviadoEm) {
+      const n = Number(e.whats.selos) || 0;
+      out += `<span class="cem-chip-wesend nex" style="display:block;width:max-content;margin:4px auto 0;" title="NEX também por WhatsApp (WeSend) com carimbo do tempo.">WhatsApp · ${n} ${n === 1 ? "selo" : "selos"}</span>`;
+    }
+    return out;
   },
 
   // Situação de cada etapa do envio, já com o texto e a cor da etiqueta.
@@ -1678,6 +1700,7 @@ const CentralEmailApp = {
         case "aberto": return !!e.primeiraAbertura;
         case "resposta": return !!e.respostaEm;
         case "sem_abertura": return e.status === "enviado" && !e.primeiraAbertura && !e.leituraConfirmadaEm;
+        case "wesend": return e.canal === "wesend" || !!(e.whats && e.whats.enviadoEm);
         default: return true;
       }
     });
@@ -1707,7 +1730,7 @@ const CentralEmailApp = {
     const etq = (x) => `<span class="cem-env cem-env2 ${x.cls}" title="${this.esc(x.txt + (x.dica ? " · " + x.dica : ""))}"><b>${this.esc(x.rot || x.txt)}</b>${x.qdo ? `<small>${this.esc(x.qdo)}</small>` : ""}</span>`;
     const nomeTemplate = (e) => e.templateNome || ((this.achar(e.templateId) || {}).nome) || e.templateId || "—";
     const opcoesTemplate = this.state.templates.map((t) => `<option value="${this.esc(t.id)}"${a.template === t.id ? " selected" : ""}>${this.esc(t.nome)}</option>`).join("");
-    const sit = [["", "Todas as situações"], ["resposta", "Com resposta do cliente"], ["lido", "Lidos (recibo ou abertura)"], ["aberto", "Abertos"], ["sem_abertura", "Sem abertura nem leitura"], ["nao_entregue", "Não entregues"], ["erro", "Erro no envio"]]
+    const sit = [["", "Todas as situações"], ["resposta", "Com resposta do cliente"], ["lido", "Lidos (recibo ou abertura)"], ["aberto", "Abertos"], ["sem_abertura", "Sem abertura nem leitura"], ["nao_entregue", "Não entregues"], ["erro", "Erro no envio"], ["wesend", "Enviados pela WeSend"]]
       .map(([v, r]) => `<option value="${v}"${a.situacao === v ? " selected" : ""}>${r}</option>`).join("");
     const linhas = lista.map((e) => {
       const s = this.etapasEnvio(e);
@@ -1717,13 +1740,16 @@ const CentralEmailApp = {
         <td class="is-center">${this.esc(e.titulo || "—")}</td>
         <td title="${this.esc(nomeTemplate(e))}">${this.esc(nomeTemplate(e))}</td>
         <td class="cem-para" title="Para: ${this.esc(e.para || "—")} · De: ${this.esc(e.caixa || (e.de === "padrao" ? "caixa padrão" : e.de) || "—")}"><span class="cem-para-para">${this.esc(e.para || "—")}</span><small class="cem-cc">De: ${this.esc(e.caixa || (e.de === "padrao" ? "caixa padrão" : e.de) || "—")}</small></td>
-        <td class="cem-etapas">${etq(s.envio)}</td>
+        <td class="cem-etapas">${etq(s.envio)}${this.chipsWesend(e)}</td>
         <td class="cem-etapas">${etq(s.entrega)}</td>
         <td class="cem-etapas">${etq(s.leitura)}</td>
         <td class="cem-etapas">${etq(s.abertura)}</td>
         <td class="is-right cem-acoes">
           <button type="button" class="tvig-ico" title="Ver o e-mail enviado" onclick="CentralEmailApp.verEnvio('${this.esc(e.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
           <button type="button" class="tvig-ico" title="Baixar PDF com o e-mail e as confirmações" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down" style="width:15px;height:15px;"></i></button>
+          ${this.botaoNexEnvio(e)}
+          ${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo da WeSend com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;color:#1d4ed8;"></i></button>` : ""}
+          ${e.whats && Number(e.whats.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;color:#c2410c;"></i></button>` : ""}
           ${this.souAdmin() ? `<button type="button" class="tvig-ico" title="Excluir este envio (ex.: teste) e a ocorrência automática gravada na ficha do cliente" onclick="CentralEmailApp.excluirEnvio('${this.esc(e.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;color:#b91c1c;"></i></button>` : ""}
         </td>
       </tr>`;
@@ -1739,7 +1765,7 @@ const CentralEmailApp = {
       </div>
       <p class="cem-ac-info">${a.carregando ? "Carregando…" : `${lista.length} de ${total} envio(s) no período.`} Entrega e leitura chegam por e-mail na caixa de envio e dependem do servidor e do leitor do cliente; a abertura vem da imagem de rastreio e não aparece se o cliente bloquear imagens.${a.msg ? ` <strong>${this.esc(a.msg)}</strong>` : ""}</p>
       <div class="cc-scroll cem-ac-scroll"><table class="cc-table cem-tabela cem-tabela-ac">
-        <colgroup><col style="width:104px"><col style="width:19%"><col style="width:64px"><col style="width:13%"><col><col style="width:108px"><col style="width:108px"><col style="width:120px"><col style="width:108px"><col style="width:${this.souAdmin() ? 98 : 70}px"></colgroup>
+        <colgroup><col style="width:104px"><col style="width:19%"><col style="width:64px"><col style="width:13%"><col><col style="width:108px"><col style="width:108px"><col style="width:120px"><col style="width:108px"><col style="width:${(this.souAdmin() ? 98 : 70) + (lista.some((e) => e.wesendEmailId) ? 26 : 0) + (lista.some((e) => e.canal === "wesend" && e.nex) ? 26 : 0) + (lista.some((e) => e.whats && Number(e.whats.selos) > 0) ? 26 : 0)}px"></colgroup>
         <thead><tr><th>Envio</th><th>Cliente</th><th class="is-center">Título</th><th>Template</th><th>Para</th><th>Situação</th><th>Entrega</th><th title="Confirmada = recibo de leitura do Outlook; Lido = o e-mail foi aberto (imagem de rastreio)">Leitura</th><th>Abertura</th><th class="is-right">Ações</th></tr></thead>
         <tbody>${linhas || `<tr><td colspan="10" style="text-align:center;padding:30px;white-space:normal;">${a.carregando ? "Carregando…" : "Nenhum e-mail encontrado com esses filtros."}</td></tr>`}</tbody>
       </table></div>`;
@@ -1886,7 +1912,7 @@ const CentralEmailApp = {
         <td title="${this.esc(e.naoEntregueMotivo || e.wesendErro || "")}">${e.naoEntregueEm ? `<span class="cem-env erro">${this.esc(dt(e.naoEntregueEm))}</span>` : (e.wesendErro ? `<span class="cem-env erro">Erro</span>` : "—")}</td>
         <td class="is-center">${selos || "—"}</td>
         <td class="cem-quebra">${w ? this.esc([w.lidoEm ? "Lido " + dt(w.lidoEm) : "", !w.lidoEm && w.entregueEm ? "Entregue " + dt(w.entregueEm) : "", !w.lidoEm && !w.entregueEm && w.enviadoEm ? "Enviado " + dt(w.enviadoEm) : "", w.erro ? "Erro: " + w.erro : ""].filter(Boolean).join(" · ") || "—") : "—"}</td>
-        <td class="is-right cem-acoes">${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;"></i></button>` : ""}${w && Number(w.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;"></i></button>` : ""}</td>
+        <td class="is-right cem-acoes">${this.botaoNexEnvio(e)}${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;"></i></button>` : ""}${w && Number(w.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;"></i></button>` : ""}</td>
       </tr>`;
     }).join("");
     const cfg = admin && c.email ? `<details class="cem-cota-cfg"${this.state.cotaCfgAberta ? " open" : ""} ontoggle="CentralEmailApp.state.cotaCfgAberta=this.open">
@@ -1919,7 +1945,7 @@ const CentralEmailApp = {
       ${a.msg ? `<p class="cem2-nota">${this.esc(a.msg)}</p>` : ""}
       <div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela">
         <colgroup><col style="width:22%"><col style="width:80px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:60px"><col><col style="width:60px"></colgroup>
-        <thead><tr><th>Cliente</th><th>Título</th><th>Enviado</th><th>Entregue</th><th>Aberto</th><th>Devolução</th><th class="is-center">Selos</th><th>WhatsApp</th><th class="is-right">Laudo</th></tr></thead>
+        <thead><tr><th>Cliente</th><th>Título</th><th>Enviado</th><th>Entregue</th><th>Aberto</th><th>Devolução</th><th class="is-center">Selos</th><th>WhatsApp</th><th class="is-right">Laudo e NEX</th></tr></thead>
         <tbody>${a.carregando ? `<tr><td colspan="9" style="text-align:center;padding:30px;">Carregando…</td></tr>` : (linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;">Nenhum envio pela WeSend no período.</td></tr>`)}</tbody>
       </table></div>`;
   },
@@ -2027,6 +2053,52 @@ const CentralEmailApp = {
     } finally {
       if (btn) { btn.disabled = false; btn.innerHTML = antes; if (window.lucide && lucide.createIcons) lucide.createIcons(); }
     }
+  },
+
+  /* NEX que foi anexa no e-mail da WeSend: o PDF guardado no envio; nos envios antigos (antes de guardar),
+     refaz o PDF com o HTML gravado no histórico da NEX do cliente (registro ligado a este envio). */
+  async baixarNexEnvio(id, btn) {
+    const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
+    const antes = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.textContent = "…"; }
+    const abrir = (blob, nome) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nome;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    };
+    try {
+      const e = this.acharEnvio(id) || {};
+      const nome = "Notificação extrajudicial " + (e.titulo || "") + ".pdf";
+      const r = await this.chamarApi({ nexEnvio: String(id) });
+      if (r.ok && r.body && r.body.base64) {
+        const bin = atob(r.body.base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return abrir(new Blob([bytes], { type: "application/pdf" }), r.body.nome || nome);
+      }
+      if (typeof window.loadNexHistory !== "function" || typeof window.nexHtmlToPdfFile !== "function") {
+        throw new Error("abra a Central de Notificações uma vez e tente de novo");
+      }
+      const hist = (await window.loadNexHistory(String(e.customerId || ""), String(e.titulo || ""))) || [];
+      const rec = hist.find((x) => x && String(x.centralEmailEnvioId || "") === String(id) && x.html);
+      if (!rec) throw new Error("a NEX deste envio não está no histórico do cliente");
+      abrir(await window.nexHtmlToPdfFile(rec.html, nome), nome);
+    } catch (err) {
+      avisar("Não foi possível baixar a notificação extrajudicial: " + ((err && err.message) || err));
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = antes; if (window.lucide && lucide.createIcons) lucide.createIcons(); }
+    }
+  },
+
+  botaoNexEnvio(e) {
+    return e && e.canal === "wesend" && e.nex
+      ? `<button type="button" class="tvig-ico" title="Baixar a notificação extrajudicial (anexo do e-mail)" onclick="CentralEmailApp.baixarNexEnvio('${this.esc(e.id)}', this)"><i data-lucide="paperclip" style="width:15px;height:15px;color:#c2410c;"></i></button>`
+      : "";
   },
 
   async baixarLaudo(id, btn) {
@@ -3956,6 +4028,20 @@ const CentralEmailApp = {
       + (cont.ja ? ", " + cont.ja + " já tinham recebido" : "") + (cont.erro ? ", " + cont.erro + " com erro" : "") + "."
       + (unicos.length ? "\n\nErros: " + unicos.join(" | ") : "") + "\n\nO acompanhamento mostra cada envio.");
     if (document.getElementById("central-email-root")) this.render();
+  },
+
+  /* NEX enviadas pela WeSend já entregues: marca ENTREGUE na NEX do cliente, o laudo vira o AR Digital e sobe
+     para o Sienge (window.nexSincronizarWesend, na Central de Notificações). Roda em segundo plano. */
+  async nexWesendEntregues() {
+    if (typeof window.nexSincronizarWesend !== "function" || typeof window.loadNexHistory !== "function") return;
+    const lista = (this.acomp().lista || []).filter((e) => e && e.canal === "wesend" && e.nex && e.entregaEm && e.customerId && e.titulo);
+    for (const e of lista) {
+      try {
+        const hist = (await window.loadNexHistory(String(e.customerId), String(e.titulo))) || [];
+        const its = hist.filter((x) => x && String(x.centralEmailEnvioId || "") === String(e.id) && !(x.arDigital && x.arDigital.siengeSent));
+        if (its.length) await window.nexSincronizarWesend(its);
+      } catch (err) { console.warn("[Central e-mail] NEX WeSend entregue", err); }
+    }
   },
 
   /* Aviso antes de forçar/disparar: a quantidade de clientes vem na primeira linha, depois público, destino,

@@ -40877,6 +40877,12 @@ window.renderNexHistory = async function() {
   if (seq !== window._nexHistoryRenderSeq) return;
   const tituloAtual = AppState.currentReceivableBillId || AppState.selectedTitulo || saleId;
   window.syncCecButton((items || []).filter(it => !window.nexItemEhCec(it)));
+  // NEX por e-mail WeSend: uma ocorrência só (a do e-mail) e, entregue, o laudo vira o AR e sobe para o Sienge.
+  const nexWs = (items || []).filter(it => window.nexEhWesend(it));
+  if (nexWs.length) {
+    nexWs.forEach(it => window.syncNexOccurrenceNote(customerId, it));
+    window.nexSincronizarWesend(nexWs);
+  }
   if (!items.length) {
     root.innerHTML = `<div style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;padding:30px;text-align:center;color:#64748b;">
       <i data-lucide="inbox" style="width:48px;height:48px;color:#94a3b8;margin-bottom:12px;"></i>
@@ -40949,8 +40955,13 @@ window.renderNexHistory = async function() {
                 ? `<span title="Esta data é a mesma do AR Digital. Não pode ser alterada." style="font-weight:700;color:#166534;white-space:nowrap;">${window.nexFmtBr(entregaIso)}</span>`
                 : `<input type="date" value="${entregaIso}" onchange="window.updateNexDeliveredAt('${it.id}', this.value)" style="height:30px;border:1px solid #e2e8f0;border-radius:6px;padding:0 6px;font-size:0.8rem;">`
                   + (pdfIso && entregaIso && pdfIso !== entregaIso ? `<div style="font-size:0.68rem;color:#b45309;margin-top:2px;">No AR: ${window.nexFmtBr(pdfIso)}</div>` : ""));
+            const ehWs = window.nexEhWesend(it);
             const arCell = lostPay.lost
               ? "—"
+              : ehWs
+              ? (it.arDigital
+                ? `<button type="button" title="Laudo da WeSend com os carimbos do tempo (vale como AR Digital)${it.arDigital.siengeSent ? " · gravado no Sienge" : (it.arDigital.siengeErro ? " · não subiu para o Sienge: " + String(it.arDigital.siengeErro).replace(/"/g, "&quot;") : "")}" onclick="event.stopPropagation(); window.nexBaixarLaudoWesend('${it.id}', this)" style="border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.72rem;font-weight:700;">Laudo WeSend${it.arDigital.siengeSent ? " ✓ Sienge" : ""}</button>`
+                : `<span title="Quando o e-mail for entregue, o laudo da WeSend entra aqui como AR Digital e sobe para o Sienge." style="font-size:0.72rem;color:#64748b;">Aguardando entrega</span>`)
               : (it.arDigital
                 ? `<button type="button" onclick="event.stopPropagation(); window.viewNexAr('${it.id}')" style="border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.72rem;font-weight:700;">Ver AR</button>`
                 : `<button type="button" onclick="event.stopPropagation(); window.uploadNexAr('${it.id}')" style="border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.72rem;font-weight:700;">Anexar AR</button>`);
@@ -40965,17 +40976,22 @@ window.renderNexHistory = async function() {
                 </button>
               </td>
               <td>
-                <input value="${trackingVal.replace(/"/g, "&quot;")}" placeholder="informe nº objeto"
+                ${ehWs ? `<span title="Enviada por e-mail pela WeSend, com carimbo do tempo. Não tem objeto dos Correios." style="display:inline-block;padding:4px 8px;border-radius:999px;background:#e0ecff;color:#1d4ed8;font-size:0.75rem;font-weight:800;">E-mail WeSend</span>` : `<input value="${trackingVal.replace(/"/g, "&quot;")}" placeholder="informe nº objeto"
                   onchange="window.updateNexTracking('${it.id}', this.value)"
-                  style="width:170px;height:30px;border:1px solid #e2e8f0;border-radius:6px;padding:0 8px;font-size:0.8rem;">
+                  style="width:170px;height:30px;border:1px solid #e2e8f0;border-radius:6px;padding:0 8px;font-size:0.8rem;">`}
               </td>
               <td style="text-align:center;">
-                <button type="button" title="Copiar objeto e abrir Correios" onclick="window.openNexCorreios('${it.id}')"
+                ${ehWs ? `<button type="button" title="Ver o envio na Central de e-mail" onclick="window.CentralEmailApp && window.CentralEmailApp.verEnvioPorId('${String(it.centralEmailEnvioId).replace(/'/g, "")}')"
+                  style="border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.75rem;font-weight:700;">Ver e-mail</button>` : `<button type="button" title="Copiar objeto e abrir Correios" onclick="window.openNexCorreios('${it.id}')"
                   style="border:1px solid #facc15;background:#fefce8;color:#854d0e;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.75rem;font-weight:700;">
                   Consultar
-                </button>
+                </button>`}
               </td>
-              <td>${window.nexStatusSelectHtml(it)}</td>
+              <td>${ehWs
+                ? (entregue
+                  ? `<span style="display:inline-block;padding:4px 8px;border-radius:4px;background:#dcfce7;color:#166534;font-size:0.78rem;font-weight:700;">ENTREGUE (WeSend)</span>`
+                  : `<span title="O status muda sozinho quando a WeSend confirmar a entrega do e-mail." style="display:inline-block;padding:4px 8px;border-radius:4px;background:#f1f5f9;color:#475569;font-size:0.78rem;font-weight:700;">Enviado · aguardando entrega</span>`)
+                : window.nexStatusSelectHtml(it)}</td>
               <td>${entregaCell}</td>
               <td style="white-space:nowrap;font-size:0.78rem;color:#475569;">${prazoTxt}</td>
               <td>
@@ -41633,6 +41649,119 @@ window.uploadNexAr = function(id, required) {
   });
 };
 
+/* ---------- NEX enviada por e-mail pela WeSend (Central de e-mail) ----------
+   Não tem objeto dos Correios: o rastreio é o da WeSend. Quando o e-mail é entregue ao destinatário, a carta
+   fica ENTREGUE na data da entrega, o laudo da WeSend (carimbos do tempo) vira o AR Digital e sobe para a
+   unidade no Sienge, como o AR dos Correios. */
+window.nexEhWesend = function(item) {
+  return !!(item && String(item.canal || "") === "E-mail WeSend" && item.centralEmailEnvioId);
+};
+
+window.nexEnvioWesend = async function(envioId) {
+  try {
+    if (window.DadosNucleo) {
+      const e = await window.DadosNucleo.tabela("central_email_envios").obter(String(envioId));
+      if (e) return e;
+    }
+  } catch (e) {}
+  return null;
+};
+
+window.nexIsoBrasilia = function(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+};
+
+// Laudo da WeSend como PDF (o zip traz o PDF do laudo; se não trouxer, vai o zip).
+window.nexLaudoWesendArquivo = async function(envioId, titulo) {
+  const app = window.CentralEmailApp;
+  if (!app || typeof app.chamarApi !== "function") throw new Error("Central de e-mail indisponível.");
+  const r = await app.chamarApi({ laudo: String(envioId) });
+  if (!r.ok || !r.body || !r.body.base64) throw new Error((r.body && r.body.error) || ("laudo HTTP " + r.status));
+  const bin = atob(r.body.base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const base = "Laudo WeSend NEX " + (titulo || "");
+  if (/pdf/i.test(String(r.body.tipo || "")) || (bytes[0] === 0x25 && bytes[1] === 0x50)) {
+    return new File([bytes], base + ".pdf", { type: "application/pdf" });
+  }
+  if (window.JSZip) {
+    try {
+      const zip = await window.JSZip.loadAsync(bytes);
+      const pdfs = Object.values(zip.files).filter(f => !f.dir && /\.pdf$/i.test(f.name));
+      pdfs.sort((a, b) => (/laudo/i.test(b.name) ? 1 : 0) - (/laudo/i.test(a.name) ? 1 : 0));
+      if (pdfs.length) {
+        const buf = await pdfs[0].async("uint8array");
+        return new File([buf], base + ".pdf", { type: "application/pdf" });
+      }
+    } catch (e) {}
+  }
+  return new File([bytes], base + ".zip", { type: "application/zip" });
+};
+
+window._nexWesendRodando = window._nexWesendRodando || {};
+window.nexSincronizarWesend = async function(lista) {
+  const pend = (lista || []).filter(it => window.nexEhWesend(it) && !(it.arDigital && it.arDigital.siengeSent) && !window._nexWesendRodando[it.id]);
+  let mudou = false;
+  for (const it0 of pend) {
+    window._nexWesendRodando[it0.id] = true;
+    try {
+      const envio = await window.nexEnvioWesend(it0.centralEmailEnvioId);
+      if (!envio || !envio.entregaEm) continue;
+      const cid = String(it0.customerId || AppState.selectedCustomerId || "");
+      const sid = window.nexCanonicalTitulo(it0.titulo || it0.saleId);
+      const itens = (await window.loadNexHistory(cid, sid)) || [];
+      const ctx = { customerId: cid, saleId: sid, items: itens };
+      const item = itens.find(x => String(x.id) === String(it0.id));
+      if (!item) continue;
+      const entrega = window.nexIsoBrasilia(envio.entregaEm);
+      item.status = "ENTREGUE";
+      item.deliveredAt = entrega;
+      item.wesend = { envioId: String(item.centralEmailEnvioId), entregaEm: envio.entregaEm, wesendEmailId: String(envio.wesendEmailId || "") };
+      let arquivo = null;
+      const refazer = item.arDigital && item.arDigital.fonte === "wesend" && !item.arDigital.siengeSent;
+      if (refazer && envio.wesendEmailId) arquivo = await window.nexLaudoWesendArquivo(item.centralEmailEnvioId, item.titulo || ctx.saleId);
+      if (!item.arDigital && envio.wesendEmailId) {
+        arquivo = await window.nexLaudoWesendArquivo(item.centralEmailEnvioId, item.titulo || ctx.saleId);
+        const dataUrl = arquivo.size < 1500000 && /pdf$/i.test(arquivo.type) ? await new Promise((ok) => {
+          const fr = new FileReader(); fr.onload = () => ok(String(fr.result || "")); fr.onerror = () => ok(""); fr.readAsDataURL(arquivo);
+        }) : "";
+        item.arDigital = { fileName: arquivo.name, dataUrl, fonte: "wesend", uploadedAt: Date.now(), pdfDate: entrega, pdfDateChecked: true };
+      }
+      await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
+      mudou = true;
+      if (arquivo && item.arDigital) {
+        try {
+          const sent = await window.nexUploadToSiengeUnit(ctx.customerId, ctx.saleId, arquivo, ["AR DIGITAL", "AR Digital"], item, "nex-ar");
+          Object.assign(item.arDigital, { siengeSent: true, siengeFileName: sent && sent.fileName, siengeDescription: sent && sent.description, siengeAt: Date.now() });
+          await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
+          if (typeof window.nexToast === "function") window.nexToast("Laudo da WeSend (AR Digital) do título " + ctx.saleId + " gravado na unidade no Sienge.");
+        } catch (e) {
+          console.warn("[NEX WeSend] laudo no Sienge", e);
+          item.arDigital.siengeErro = String((e && e.message) || e).slice(0, 200);
+          await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
+        }
+      }
+    } catch (e) {
+      console.warn("[NEX WeSend] sincronizar", e);
+    } finally {
+      setTimeout(() => { delete window._nexWesendRodando[it0.id]; }, 10 * 60 * 1000);
+    }
+  }
+  if (mudou) {
+    if (typeof window.renderNexHistory === "function" && document.getElementById("nex-history-root")) window.renderNexHistory();
+  }
+  return mudou;
+};
+
+window.nexBaixarLaudoWesend = function(id, btn) {
+  const ctx = window.nexFindItem(id);
+  const it = ctx.item || (window.nexCollectAll() || []).find(x => String(x.id) === String(id));
+  if (!it || !it.centralEmailEnvioId || !window.CentralEmailApp) return alert("Envio da WeSend não encontrado.");
+  return window.CentralEmailApp.baixarLaudo(it.centralEmailEnvioId, btn);
+};
+
 window.viewNexAr = async function(id) {
   let ctx = window.nexFindItem(id);
   if (!ctx.item) ctx = await window.nexResolveItem(id);
@@ -41660,6 +41789,18 @@ window.nexOccurrenceText = function(item) {
 window.syncNexOccurrenceNote = function(customerId, item) {
   if (!customerId || !item) return;
   if (!AppState.notes) AppState.notes = {};
+  // NEX enviada pela WeSend: a ocorrência é a do e-mail (Central de e-mail), que já cita a NEX anexa.
+  // Não cria a ocorrência travada da NEX e tira a que tiver sido criada antes.
+  if (window.nexEhWesend(item)) {
+    const lst = AppState.notes[customerId];
+    const i = Array.isArray(lst) ? lst.findIndex(x => x && x.nexLocked && String(x.nexId) === String(item.id)) : -1;
+    if (i >= 0) {
+      lst.splice(i, 1);
+      if (window.saveNotesToFirebase) window.saveNotesToFirebase(customerId);
+      if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === String(customerId)) renderCustomerOccurrences();
+    }
+    return;
+  }
   const list = AppState.notes[customerId] || (AppState.notes[customerId] = []);
   let occ = list.find(x => x.nexLocked && String(x.nexId) === String(item.id));
   const payload = {
@@ -42558,6 +42699,8 @@ window.nexCorreiosCheckCount = function() {
 
 window.nexInFollowup = function(item) {
   if (!item) return false;
+  // Enviada pela WeSend: não tem objeto dos Correios; a entrega vem da própria WeSend.
+  if (window.nexEhWesend(item)) return false;
   if (window.nexLostValidityByPayment(item).lost) return false;
   if (String(item.status || "").trim()) return false;
   const sent = window.nexParseIso(item.date || item.createdAt);

@@ -9,7 +9,8 @@
  *  - taxas mensais: realizadas pelo Banco Central (SGS) até o último mês publicado; depois, a projeção anual do Focus do ano
  *    (IPCA e IGP-M) e, sem Focus, o índice projetado cadastrado em Configurações › Premissas (% a.a.), convertidos em mensal;
  *    contrato sem índice (REAL) não corrige.
- * Parte da empresa: % ML de cada centro de custo (Cadastros › Centros de custo); o resto é do parceiro (repasse).
+ * Parte da empresa: % ML de cada centro de custo (Cadastros › Centros de custo); o resto é do parceiro (repasse). Título no
+ * centro do parceiro: rateado como o Sienge rateia o recebimento (100% − % terrenista do centro).
  * Não grava nada: o resumo de cada empresa fica guardado neste navegador por 24 horas. */
 (function () {
   const IDX = { 0: 'REAL', 1: 'IGP-M', 5: 'IGP-M', 6: 'IGP-M', 7: 'IGP-M', 4: 'IPC-DI', 8: 'IPC-DI', 9: 'IPCA', 14: 'IPCA', 13: 'INCC' };
@@ -150,7 +151,18 @@
       if (!this._pml) { try { this._pml = JSON.parse(localStorage.getItem('crm_centros_custo_custom') || '{}') || {}; } catch (e) { this._pml = {}; } }
       const x = this._pml[cc] || this._pml[String(cc)];
       const p = x && x.perc_ml !== '' && x.perc_ml != null ? Number(x.perc_ml) : NaN;
-      return Number.isFinite(p) && p >= 0 && p <= 100 ? { p: p / 100, cad: true } : { p: 1, cad: false };
+      if (!(Number.isFinite(p) && p >= 0 && p <= 100)) return { p: 1, cad: false };
+      if (p > 0) return { p: p / 100, cad: true };
+      // Centro de custo do parceiro (% ML 0): o título em aberto vem com o centro do parceiro, mas o Sienge reparte cada
+      // recebimento entre o par pelos percentuais da parceria (ex.: Taguaí 75% no 17701 e 25% no 17702). A empresa fica
+      // com 100% − % terrenista do centro; sem esse %, 100% − % ML do outro centro da mesma obra. Sem nenhum dos dois: 0%.
+      let t = Number(x.perc_terrenista);
+      if (!(t > 0 && t < 100)) {
+        const ob = String(cc).slice(0, 3);
+        const base = Object.entries(this._pml).find(([k, y]) => k.length === 5 && k.slice(0, 3) === ob && k !== String(cc) && Number(y.perc_ml) > 0 && Number(y.perc_ml) < 100);
+        t = base ? 100 - Number(base[1].perc_ml) : NaN;
+      }
+      return t > 0 && t < 100 ? { p: 1 - t / 100, cad: true, rateio: true } : { p: 0, cad: true };
     },
     /** Projeção por ano: face (saldo de hoje), correção, total e parte da empresa (spe), em reais. */
     projetar(c, tx) {
