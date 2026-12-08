@@ -17,9 +17,10 @@
       const cols = this.colunas();
       try {
         this.mdMsg = 'Montando a prévia com os números do Book (a primeira vez pode levar uns minutos)…'; this.pv = null; this.render(); this.lendo = 'Montando a prévia com os números do Book…'; this.pintar();
-        await this.carregarTudo();
-        const D = this.dadosSlides ? this.dadosSlides(cols) : { v: {}, T: {}, S: {} };
-        const V = Object.assign(this.valores(cols), D.v), S = Object.assign(this.series(cols), D.S), AU = this.textosAuto(V);
+        const ehCen = m.tipo === 'cenarios';
+        let D, V, S, AU;
+        if (ehCen) { const C = await this.dadosCenarios(); D = { T: C.TB }; V = C.V; S = C.S; AU = this.textosCen(V); }
+        else { await this.carregarTudo(); D = this.dadosSlides ? this.dadosSlides(cols) : { v: {}, T: {}, S: {} }; V = Object.assign(this.valores(cols), D.v); S = Object.assign(this.series(cols), D.S); AU = this.textosAuto(V); }
         const L = await this.lerPptx(await this.arquivoDe(m));
         const relsDe = (arq) => arq.replace(/slides\/(slide\d+\.xml)$/, 'slides/_rels/$1.rels');
         const slides = [];
@@ -49,7 +50,7 @@
         const T = this.textos || {};
         try { if (T.__visuais) this.mdEscolhas = Object.assign({}, JSON.parse(T.__visuais)); } catch (e) { /* sem escolhas */ }
         try { this.pvFora[m.id] = T['__fora_' + m.id] ? new Set(JSON.parse(T['__fora_' + m.id])) : new Set(this.foraDe(Object.assign({}, m), L.slides.length)); } catch (e) { /* todos */ }
-        this.pv = { id: m.id, ch, i: 0, slides, V, S, TB: D.T, AU, rot: cols[0].rot };
+        this.pv = { id: m.id, ch, i: 0, slides, V, S, TB: D.T, AU, rot: ehCen ? 'cenários de lançamento' : cols[0].rot };
         this.mdMsg = '';
       } catch (e) { this.mdMsg = 'Não foi possível montar a prévia: ' + (e.message || e); }
       this.lendo = ''; this.pintar(); this.render();
@@ -71,7 +72,7 @@
       } catch (e) { this.pvPdfMsg = e.message || String(e); }
       this.lendo = ''; this.pintar(); this.render();
     },
-    baixarPdf() { if (this.pvPdfBlob) this.baixar(this.pvPdfBlob, 'Book de resultados ' + String((this.pv || {}).rot || '').replace('/', '-') + '.pdf'); },
+    baixarPdf() { if (this.pvPdfBlob) this.baixar(this.pvPdfBlob, ((this.pv || {}).rot === 'cenários de lançamento' ? 'Cenários de lançamento 2028-2035' : 'Book de resultados ' + String((this.pv || {}).rot || '').replace('/', '-')) + '.pdf'); },
     pvIr(i) { if (!this.pv) return; this.pv.i = Math.max(0, Math.min(this.pv.slides.length - 1, i)); this.render(); },
     pvIncluir(n, on) { const id = this.pv.id, s = this.pvFora[id] || (this.pvFora[id] = new Set()); if (on) s.delete(n); else s.add(n); this.setTexto('__fora_' + id, JSON.stringify([...s])); this.render(); },
     pvVisual(b, v) { this.setEscolha(b, v); this.setTexto('__visuais', JSON.stringify(this.mdEscolhas || {})); this.render(); },
@@ -98,7 +99,7 @@
     },
     htmlPrevia(sel, P) {
       const pv = this.pv && this.pv.id === sel.id && this.pv.ch === this.chaveFoto(this.tipo, this.ano, this.n) ? this.pv : null;
-      const botao = `<button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.montarPrevia('${sel.id}')">${pv ? 'Atualizar a prévia' : 'Montar a prévia de ' + this.esc(P.rot)}</button>`;
+      const botao = `<button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.montarPrevia('${sel.id}')">${pv ? 'Atualizar a prévia' : 'Montar a prévia ' + (sel.tipo === 'cenarios' ? 'dos cenários' : 'de ' + this.esc(P.rot))}</button>`;
       if (!pv) return `<h4 class="bk-sec">Prévia da apresentação</h4><p class="bk-fonte">Mostra cada slide com os números do Book. Na prévia você escolhe o visual dos gráficos, ajusta os comentários e tira slides desta apresentação; os números não se alteram.</p><div class="mf-barra">${botao}</div>`;
       const s = pv.slides[pv.i], fora = this.pvFora[sel.id] || new Set(), dentro = !fora.has(s.n), T = this.textos || {};
       const tira = pv.slides.map((x, j) => `<button type="button" class="btn ${j === pv.i ? 'btn-primary' : 'btn-secondary'}" style="height:32px;min-width:38px;padding:0 8px;${fora.has(x.n) ? 'opacity:.45;text-decoration:line-through' : ''}" onclick="OrionBookApp.pvIr(${j})">${x.n}</button>`).join('');

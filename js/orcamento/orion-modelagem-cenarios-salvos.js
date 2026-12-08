@@ -6,7 +6,7 @@
  * - "Sugerir datas" (menor exposição): só adia (nada antecipado), nada em dez/jan/fev, até 1 lançamento por mês e
  *   nenhum ano que tinha 2 ou mais lançamentos fica com menos de 2. Adia, um a um, o lançamento que mais melhora o menor
  *   caixa da Moura Leite, até não melhorar mais.
- * - Comparativo da Moura Leite (mesma simulação do Caixa projetado): menor caixa, meses negativos (2028 em diante),
+ * - Comparativo da Moura Leite (mesma simulação do Caixa projetado), de 2027 a dez/2035: menor caixa, meses negativos (2028 a 2035),
  *   caixa em dez/2030, dez/2032 e dez/2035, captação máxima sem juros (o quanto o caixa fica abaixo de zero no pior
  *   mês), lançamentos por ano e lançamentos adiados.
  * - window.OrionModelagemCenarios: os mesmos números para o Book de resultados (apresentação de cenários). */
@@ -22,6 +22,7 @@
   const rotLongo = (k) => (k ? MES[Number(k.slice(5, 7)) - 1] + '/' + k.slice(0, 4) : '–');
   const ehMes = (k) => /^\d{4}-\d{2}$/.test(k || '');
   const ANOS = []; for (let a = 2027; a <= 2035; a++) ANOS.push(String(a));
+  const FIM = '2035-12';
   const FIXOS = [
     { id: 'atual', nome: 'Atual (0+12)', desc: 'Datas atuais de lançamento, com Zarif I e II', lanc: {}, ativo: {}, desl: 0, fixo: true },
     { id: 'c1', nome: 'Cenário 1 – sem Zarif', desc: 'Datas atuais, sem Zarif I e II', lanc: {}, ativo: { ML_ZARIF1: false, ML_ZARIF2: false }, desl: 0, fixo: true }
@@ -36,7 +37,7 @@
   };
 
   Object.assign(A, {
-    cenSalvos: null, cenSel: null, cenNome: '', cenMsg: '', cenSug: null, cenCache: {}, cenAtivo: 'atual',
+    cenSalvos: null, cenSel: null, cenNome: '', cenRegra: '', cenMsg: '', cenSug: null, cenCache: {}, cenAtivo: 'atual',
 
     async carregarCenSalvos(forcar) {
       if (this.cenSalvos && !forcar && !this.cenSalvos.erro) return;
@@ -61,7 +62,7 @@
       if (!s) return;
       const L = this.viab.linhas, c = { lanc: {}, ativo: {}, desl: s.desl || 0 };
       L.forEach((l, i) => { if (s.lanc && s.lanc[l.cod]) c.lanc[i] = s.lanc[l.cod]; if (s.ativo && s.ativo[l.cod] != null) c.ativo[i] = !!s.ativo[l.cod]; });
-      this.cen = c; this.cenAtivo = id; this.cenNome = s.fixo ? '' : s.nome; this.cenMsg = ''; this.cenSug = null;
+      this.cen = c; this.cenAtivo = id; this.cenNome = s.fixo ? '' : s.nome; this.cenRegra = s.fixo ? '' : s.desc || ''; this.cenMsg = ''; this.cenSug = null;
       this.render();
     },
     async gravarCen() {
@@ -74,7 +75,7 @@
         const itens = (r.itens || []).slice(), x = this.cenAtualPorCod();
         const quem = window.OrionStore.usuario(), em = new Date().toISOString();
         const i = itens.findIndex((c) => !c.arquivado && String(c.nome).toLowerCase() === nome.toLowerCase());
-        const novo = { id: i >= 0 ? itens[i].id : 'cen_' + Date.now().toString(36), nome, lanc: x.lanc, ativo: x.ativo, desl: x.desl, por: quem, em, criadoPor: i >= 0 ? itens[i].criadoPor || itens[i].por : quem, criadoEm: i >= 0 ? itens[i].criadoEm || itens[i].em : em };
+        const novo = { id: i >= 0 ? itens[i].id : 'cen_' + Date.now().toString(36), nome, desc: this.cenRegra || (i >= 0 ? itens[i].desc || '' : ''), lanc: x.lanc, ativo: x.ativo, desl: x.desl, por: quem, em, criadoPor: i >= 0 ? itens[i].criadoPor || itens[i].por : quem, criadoEm: i >= 0 ? itens[i].criadoEm || itens[i].em : em };
         if (i >= 0) itens[i] = Object.assign({}, itens[i], novo); else itens.push(novo);
         const ver = await window.OrionStore.gravar(CHAVE, itens, r.versao);
         this.cenSalvos = { itens, versao: ver }; this.cenAtivo = novo.id; this.cenCache = {};
@@ -140,11 +141,10 @@
       const linhas = this.linhasDe(s), base = this.viab.linhas.map((l) => Object.assign({}, l));
       const X = this.caixaML(v, linhas);
       if (!X) return null;
-      const ks = Object.keys(X.saldo).sort();
+      const ks = Object.keys(X.saldo).sort().filter((k) => k <= FIM); // horizonte da apresentação: até dez/2035
       let menor = { v: Infinity, k: '' };
       ks.forEach((k) => { if (X.saldo[k] < menor.v) menor = { v: X.saldo[k], k }; });
       const neg = ks.filter((k) => k >= '2028-01' && X.saldo[k] < -0.5);
-      const negAte2035 = neg.filter((k) => k <= '2035-12');
       const lanc = this.lancamentos(linhas), lancBase = this.lancamentos(base);
       const porAno = {}; ANOS.forEach((a) => { porAno[a] = lanc.filter((x) => x.lanc.slice(0, 4) === a).length; });
       // adiados e desligados em relação ao Atual (por produto)
@@ -157,11 +157,10 @@
       });
       difs.sort((a, b) => (b.meses == null ? -1 : b.meses) - (a.meses == null ? -1 : a.meses));
       const mantidos = lancBase.filter((b) => b.lanc > hj && !difs.some((d) => d.nome === b.nome && d.atual === b.lanc)).map((b) => b.nome);
-      const serie = ks.filter((k) => k <= '2035-12').map((k) => ({ k, v: X.saldo[k] }));
+      const serie = ks.map((k) => ({ k, v: X.saldo[k] }));
       const r = {
         id: s.id, nome: s.nome, desc: s.desc || '',
         menor: menor.k ? menor : null, negativos: neg.length, negDe: neg[0] || '', negAte: neg.length ? neg[neg.length - 1] : '',
-        negativosAte2035: negAte2035.length,
         cx: { '2030': X.saldo['2030-12'], '2032': X.saldo['2032-12'], '2035': X.saldo['2035-12'] },
         captacao: menor.k ? Math.max(0, -menor.v) : null,
         porAno, totalLanc: ANOS.reduce((t, a) => t + porAno[a], 0), lanc, difs, mantidos, serie,
@@ -197,7 +196,7 @@
       grupos.forEach((g) => { g.data = '9999-12'; });
       grupos.forEach((g) => { g.data = proximoLivre(g.ini, g) || g.ini; });
       const montar = () => { const x = this.cenAtualPorCod(); const lanc = Object.assign({}, x.lanc); grupos.forEach((g) => g.idx.forEach((i) => { lanc[L[i].cod] = g.data; })); return { lanc, ativo: x.ativo, desl: 0 }; };
-      const avaliar = () => { const X = this.caixaML(v, this.linhasDe(montar())); let m = { v: Infinity, k: '' }; Object.keys(X.saldo).forEach((k) => { if (X.saldo[k] < m.v) m = { v: X.saldo[k], k }; }); return m; };
+      const avaliar = () => { const X = this.caixaML(v, this.linhasDe(montar())); let m = { v: Infinity, k: '' }; Object.keys(X.saldo).forEach((k) => { if (k <= FIM && X.saldo[k] < m.v) m = { v: X.saldo[k], k }; }); return m; };
       const t0 = Date.now(), LIMITE = 90000;
       let atualM = avaliar(), passos = 0;
       this.cenSug = { rodando: true, passos: 0, menor: atualM, ini: atualM };
@@ -236,6 +235,7 @@
       this.cen = c;
       this.cenSug = { rodando: false, passos, menor: atualM, ini: this.cenSug.ini, tempo: Math.round((Date.now() - t0) / 1000), parou: Date.now() - t0 >= LIMITE };
       if (!this.cenNome) this.cenNome = 'Cenário 3 – menor exposição';
+      this.cenRegra = 'Menor exposição de caixa: nada antecipado, nada em dez/jan/fev, até 1 lançamento por mês e ao menos 2 por ano (nos anos que já tinham 2 ou mais).';
       this.render();
     },
 
@@ -290,8 +290,8 @@
       const td = (x, neg) => `<td class="${neg || (x != null && x < 0) ? 'mf-neg' : ''}">${mi(x)}</td>`;
       const linha = (t, fn) => `<tr><td class="l">${t}</td>${rs.map(fn).join('')}</tr>`;
       const corpo = [
-        linha('Menor caixa', (r) => `<td class="${r.menor && r.menor.v < 0 ? 'mf-neg' : ''}">${r.menor ? mi(r.menor.v) + ' <small>(' + rot(r.menor.k) + ')</small>' : '–'}</td>`),
-        linha('Meses com caixa negativo (2028 em diante)', (r) => `<td>${r.negativos}${r.negativos ? ' <small>(' + rot(r.negDe) + ' a ' + rot(r.negAte) + ')</small>' : ''}</td>`),
+        linha('Menor caixa até dez/2035', (r) => `<td class="${r.menor && r.menor.v < 0 ? 'mf-neg' : ''}">${r.menor ? mi(r.menor.v) + ' <small>(' + rot(r.menor.k) + ')</small>' : '–'}</td>`),
+        linha('Meses com caixa negativo (2028 a 2035)', (r) => `<td>${r.negativos}${r.negativos ? ' <small>(' + rot(r.negDe) + ' a ' + rot(r.negAte) + ')</small>' : ''}</td>`),
         linha('Caixa em dez/2030', (r) => td(r.cx['2030'])),
         linha('Caixa em dez/2032', (r) => td(r.cx['2032'])),
         linha('Caixa em dez/2035', (r) => td(r.cx['2035'])),
@@ -301,7 +301,7 @@
       const adiados = rs.filter((r) => r.difs.length).map((r) => `<h4 style="margin:12px 0 4px">${this.esc(r.nome)}: ${r.difs.filter((d) => !d.desligado).length} adiado(s)${r.difs.some((d) => d.desligado) ? ', ' + r.difs.filter((d) => d.desligado).length + ' desligado(s)' : ''}</h4>
         <table class="cc-table mf-tab"><thead><tr><th class="l">Empreendimento</th><th class="l">Cidade</th><th>Atual</th><th>Cenário</th><th>Diferença</th></tr></thead><tbody>${r.difs.map((d) => `<tr><td class="l">${this.esc(d.nome)}</td><td class="l">${this.esc(d.cidade || '–')}</td><td>${rot(d.atual)}</td><td>${d.desligado ? 'desligado' : rot(d.novo)}</td><td>${d.desligado ? '–' : (d.meses > 0 ? '+' : '') + d.meses + ' meses'}</td></tr>`).join('')}</tbody></table>`).join('');
       return `<div class="mf-card"><h3>Comparativo dos cenários (Moura Leite)</h3>
-        <p>Mesma simulação do Caixa projetado, só a Moura Leite, em R$ milhões. <b>Captação máxima, sem juros</b>: o quanto o caixa fica abaixo de zero no pior mês (sem custo de captação). Lançamentos por ano: cada produto conta uma vez no mês em que lança (as duas linhas do Parque Cidade II contam uma). Os números seguem o Integra e podem diferir da apresentação feita fora dele.</p>
+        <p>Mesma simulação do Caixa projetado, só a Moura Leite, em R$ milhões, de 2027 a 2035 (horizonte da apresentação; a aba Caixa projetado vai até 2055). <b>Captação máxima, sem juros</b>: o quanto o caixa fica abaixo de zero no pior mês (sem custo de captação). Lançamentos por ano: cada produto conta uma vez no mês em que lança (as duas linhas do Parque Cidade II contam uma). Os números seguem o Integra e podem diferir da apresentação feita fora dele.</p>
         <div style="margin-bottom:8px">${chk}</div>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">R$ milhões</th>${rs.map((r) => `<th>${this.esc(r.nome)}</th>`).join('')}</tr></thead><tbody>${corpo}</tbody></table></div>
         <h4 style="margin:12px 0 4px">Caixa da Moura Leite no fim de cada mês (R$ milhões)</h4>${this.svgCaixa(rs)}
