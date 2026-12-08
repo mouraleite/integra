@@ -2864,7 +2864,7 @@ const ParametrizacaoParceiroApp = {
   render() {
     const root = document.getElementById("parametrizacao-parceiro-root");
     if (!root) return;
-    const p = this.selectedId === "__new__" ? null : this.current();
+    const p = this.selectedId === "__new__" || this.selectedId === "__caixa__" ? null : this.current();
     if (p && !this.selectedObraCode && p.obras[0]) this.selectedObraCode = p.obras[0].code;
     root.innerHTML = `
       <div style="display:flex;flex-direction:column;height:calc(100vh - 85px);font-family:inherit;">
@@ -2874,11 +2874,14 @@ const ParametrizacaoParceiroApp = {
               <button onclick="ParametrizacaoParceiroApp.startNew()" class="btn btn-primary" style="width:100%;height:34px;font-size:0.8rem;">
                 <i data-lucide="plus" style="width:14px;"></i> Nova prestação de contas
               </button>
+              <button onclick="ParametrizacaoParceiroApp.selectedId='__caixa__';ParametrizacaoParceiroApp.render();window.CaixaMinimoApp&&CaixaMinimoApp.abrir()" class="btn btn-secondary" style="width:100%;height:34px;font-size:0.8rem;margin-top:8px;">
+                <i data-lucide="piggy-bank" style="width:14px;"></i> Caixa mínimo e dividendos
+              </button>
             </div>
             <div id="pp-list" style="flex:1;overflow:auto;padding:10px;">${this.listHtml()}</div>
           </div>
           <div id="pp-detail-scroll" style="flex:1;overflow:auto;padding:16px 18px;min-width:0;">
-            ${this.selectedId === "__new__" ? this.newFormHtml() : (p ? this.detailHtml(p) : this.emptyHtml())}
+            ${this.selectedId === "__caixa__" ? `<div id="pp-caixa-minimo">${window.CaixaMinimoApp ? CaixaMinimoApp.html() : ""}</div>` : this.selectedId === "__new__" ? this.newFormHtml() : (p ? this.detailHtml(p) : this.emptyHtml())}
           </div>
         </div>
       </div>

@@ -47,6 +47,7 @@
           out[emp] = { ml: pct(/^MOURA LEITE DESENVOLVIMENTO/), ellenco: pct(/^ELLENCO & MOURA LEITE/), socios: soc.length };
         });
       } catch (e) { out._erro = e.message || String(e); }
+      try { if (window.OrionCaixaMinimo) await window.OrionCaixaMinimo.carregar(); } catch (e) { /* sem cadastro: arquivos M_ */ }
       this.socios = out;
       this.render();
     },
@@ -91,7 +92,7 @@
           + tr('Diferença', (a) => (X.mSaldo(a) == null ? null : X.saldo[a + '-12'] - X.mSaldo(a)), difCls);
       }).join('');
       return `<div class="mf-card"><h3>Caixa projetado pelo Integra × modelo (com aportes e dividendos)</h3>
-        <p>Mês a mês até ${ATE}, 100% de cada empresa, partindo do saldo do modelo em dez/2026. <b>2027</b>: variação de caixa do DFC do Integra (orçamento e forecast, já com os dividendos e aportes orçados). <b>2028 em diante</b>: carteira de recebíveis do Sienge (parte da empresa, sem o repasse ao parceiro) menos os impostos pela regra do modelo, fluxo das vendas novas (viabilidades do Integra) e despesas de 2027 corrigidas pela taxa do modelo. <b>Aportes e dividendos</b> nas regras das abas Dividendos e Aportes do modelo: caixa mínimo e reserva para os meses futuros sem receita; o excedente é distribuído e a Moura Leite recebe a parte dela (Vercellino → Ellenco → Moura Leite); na Moura Leite, os dividendos pagos à OCA, SOMA e PR&F e os das investidas sem modelo são os digitados no modelo. O caixa mínimo vem dos arquivos M_ de 07/12/2026 (o Integra não tem esse cadastro). O % da Moura Leite em cada empresa (e o da Ellenco na Vercellino) vem da Parametrização de parceiro do Integra quando a parceria tem a Moura Leite como sócia direta; sem isso, fica o % do arquivo M_ (a origem aparece ao lado de cada empresa). Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}; em amarelo, diferença acima de 5% e de R$ 10 mil.</p>
+        <p>Mês a mês até ${ATE}, 100% de cada empresa, partindo do saldo do modelo em dez/2026. <b>2027</b>: variação de caixa do DFC do Integra (orçamento e forecast, já com os dividendos e aportes orçados). <b>2028 em diante</b>: carteira de recebíveis do Sienge (parte da empresa, sem o repasse ao parceiro) menos os impostos pela regra do modelo, fluxo das vendas novas (viabilidades do Integra) e despesas de 2027 corrigidas pela taxa do modelo. <b>Aportes e dividendos</b> nas regras das abas Dividendos e Aportes do modelo: caixa mínimo e reserva para os meses futuros sem receita; o excedente é distribuído e a Moura Leite recebe a parte dela (Vercellino → Ellenco → Moura Leite); na Moura Leite, os dividendos pagos à OCA, SOMA e PR&F e os das investidas sem modelo são os digitados no modelo. O caixa mínimo e a regra (dividendos ou aportes) vêm do cadastro Financeiro › Parametrização de parceiro › Caixa mínimo e dividendos (versão vigente em cada mês); enquanto não houver versão gravada, valem os arquivos M_ de 07/12/2026. O % da Moura Leite em cada empresa (e o da Ellenco na Vercellino) vem da Parametrização de parceiro do Integra quando a parceria tem a Moura Leite como sócia direta; sem isso, fica o % do arquivo M_ (a origem aparece ao lado de cada empresa). Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}; em amarelo, diferença acima de 5% e de R$ 10 mil.</p>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${anos.map((a) => `<th>${a}</th>`).join('')}</tr></thead><tbody>${blocos}</tbody></table></div></div>`;
     },
     /** Simulação mensal de todas as empresas (Vercellino antes da Ellenco, as SPEs antes da Moura Leite). */
@@ -144,9 +145,13 @@
         ks.forEach((k) => {
           c += f[k];
           let ap = 0, dist = 0;
-          if (P && !ehML && k >= desde) {
-            const min = P.minDepois && k >= P.minDepois.desde ? P.minDepois.v : P.min;
-            if (P.tipo === 'aporte' && c < min - 0.005) { ap = min - c; c += ap; ccSocios += ap; }
+          // regra do mês: cadastro "Caixa mínimo e dividendos" do Integra (versão vigente no mês); sem cadastro, a dos arquivos M_
+          const Rk = P && !ehML && emp && window.OrionCaixaMinimo && window.OrionCaixaMinimo.temVersao() ? window.OrionCaixaMinimo.regraEm(emp, k) : null;
+          const Pk = Rk ? Object.assign({}, P, Rk) : P;
+          const desdeK = Rk ? (Rk.desde > '2028-01' ? Rk.desde : '2028-01') : desde;
+          if (Pk && !ehML && k >= desdeK) {
+            const min = Pk.minDepois && k >= Pk.minDepois.desde ? Pk.minDepois.v : Pk.min;
+            if (Pk.tipo === 'aporte' && c < min - 0.005) { ap = min - c; c += ap; ccSocios += ap; }
             const exc = Math.max(0, c - min - res[k]);
             if (exc > 0) { dist = exc; c -= exc; const dev = Math.min(exc, ccSocios); ccSocios -= dev; }
           }
@@ -162,6 +167,7 @@
         });
         X.mSaldo = mSaldo;
         X.regra = ehML ? 'recebe das investidas e paga OCA, SOMA e PR&F' : P ? `${P.tipo === 'aporte' ? 'aportes e dividendos' : 'dividendos'} a partir de ${(P.desde || '2028-01').slice(5)}/${(P.desde || '2028-01').slice(0, 4)}, caixa mínimo R$ ${Math.round(P.min).toLocaleString('pt-BR')}${P.para ? ', distribui para a Ellenco (' + (P.para.ELLENCO * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + '%)' : ', Moura Leite ' + (P.pml * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + '%'} (${P.fontePml})` : 'sem regra de dividendos no modelo';
+        { const Rh = P && !ehML && emp && window.OrionCaixaMinimo && window.OrionCaixaMinimo.temVersao() ? window.OrionCaixaMinimo.regraEm(emp, '2028-01') : null; if (Rh) X.regra = `${Rh.tipo === 'aporte' ? 'aportes e dividendos' : 'dividendos'} a partir de ${Rh.desde.slice(5)}/${Rh.desde.slice(0, 4)}, caixa mínimo R$ ${Math.round(Rh.min).toLocaleString('pt-BR')} (cadastro do Integra: ${Rh.versao})${P.para ? ', distribui para a Ellenco (' + (P.para.ELLENCO * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + '%)' : ', Moura Leite ' + (P.pml * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + '%'} (${P.fontePml})`; }
         R[e.chave] = X;
       });
       return R;
