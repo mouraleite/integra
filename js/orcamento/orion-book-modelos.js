@@ -227,7 +227,6 @@
       if (!f) return;
       const nome = (document.getElementById('bkm-nome') || {}).value || f.name.replace(/\.pptx$/i, '');
       const publico = (document.getElementById('bkm-publico') || {}).value || 'Diretoria';
-      const slidesTxt = (document.getElementById('bkm-slides') || {}).value || '';
       try {
         this.mdMsg = 'Conferindo o arquivo…'; this.render();
         const buf = await f.arrayBuffer();
@@ -238,12 +237,19 @@
         for (let p = 1; p < partes; p++) await B.setDoc(B.doc(B.db, 'book_modelos_arquivos', arqId + '_' + p), { b64: b64.slice(p * TAM, (p + 1) * TAM) });
         await B.setDoc(B.doc(B.db, 'book_modelos_arquivos', arqId), { nome: f.name, tamanho: u8.length, partes, b64: b64.slice(0, TAM), em: new Date().toISOString() });
         const quem = window.OrionStore.usuario();
-        const novo = { id, nome, publico, arquivoId: arqId, arquivoNome: f.name, slides: this.lerSlides(slidesTxt, conf.slides), status: 'pendente', criadoPor: quem, criadoEm: new Date().toISOString(), conferencia: conf, presets: [] };
+        const novo = { id, nome, publico, arquivoId: arqId, arquivoNome: f.name, slides: null, status: 'pendente', criadoPor: quem, criadoEm: new Date().toISOString(), conferencia: conf, presets: [] };
         await this.garantirModelos();
         await this.gravarModelos((this.modelos || []).concat([novo]));
         this.mdSel = id; this.mdMsg = `Modelo "${nome}" subiu e está pendente de aprovação de um administrador.`;
       } catch (e) { this.mdMsg = 'Não foi possível subir o modelo: ' + (e.message || e); }
       this.render();
+    },
+    /** Slides que ficam fora desta apresentação: a escolha da prévia no período; sem escolha, os que estavam fora da
+     *  seleção antiga do modelo (ex.: Conselho). O modelo sempre carrega todos os slides do arquivo. */
+    foraDe(m, total) {
+      if (this.pvFora && this.pvFora[m.id]) return this.pvFora[m.id];
+      const s = new Set(); if (m.slides && m.slides.length) for (let q = 1; q <= total; q++) if (m.slides.indexOf(q) < 0) s.add(q);
+      return s;
     },
     /** "1-3, 22, 24" → [1,2,3,22,24]; vazio = todos. */
     lerSlides(t, total) {
@@ -511,7 +517,7 @@
         { const AU = this.textosAuto(V); Object.keys(AU).forEach((k) => { if (!V['texto_' + k]) V['texto_' + k] = AU[k]; }); }
         if (V.pipe_quente && this._vgvmlAno) { const q = Number(String(V.pipe_quente).replace(/\./g, '').replace(',', '.')) * 1e6; V.pipe_quente_x = this.f1(q / this._vgvmlAno, 1) + '×'; }
         const L = await this.lerPptx(await this.arquivoDe(m));
-        const fora = this.pvFora && this.pvFora[m.id], base = m.slides || (fora && fora.size ? L.slides.map((_, q) => q + 1) : null), manter = base ? new Set(base.filter((q) => !(fora && fora.has(q)))) : null, faltou = new Set();
+        const fora = this.foraDe(m, L.slides.length), manter = fora.size ? new Set(L.slides.map((_, q) => q + 1).filter((q) => !fora.has(q))) : null, faltou = new Set();
         const relsDe = (arq) => arq.replace(/slides\/(slide\d+\.xml)$/, 'slides/_rels/$1.rels');
         for (let i = 0; i < L.slides.length; i++) {
           const sl = L.slides[i], n = i + 1;
@@ -571,7 +577,7 @@
       const P = cols[0], adm = this.isAdm(), sel = (this.modelos || []).find((m) => m.id === this.mdSel);
       const chT = this.chaveFoto(this.tipo, this.ano, this.n);
       if (this.fotos && this._textosDe !== chT) { this.textos = Object.assign({}, (this.fotos[chT] || {}).rascunho || {}); this._textosDe = chT; }
-      const linhas = (this.modelos || []).map((m) => `<tr class="${m.id === this.mdSel ? 'mf-dif' : ''}"><td class="l"><a href="javascript:void(0)" onclick="OrionBookApp.mdSel='${m.id}';OrionBookApp.render()"><b>${this.esc(m.nome)}</b></a><br><small>${this.esc(m.arquivoNome || '')}</small></td><td>${this.esc(m.publico)}</td><td>${m.slides ? m.slides.length + ' slides' : 'todos'}</td>
+      const linhas = (this.modelos || []).map((m) => `<tr class="${m.id === this.mdSel ? 'mf-dif' : ''}"><td class="l"><a href="javascript:void(0)" onclick="OrionBookApp.mdSel='${m.id}';OrionBookApp.render()"><b>${this.esc(m.nome)}</b></a><br><small>${this.esc(m.arquivoNome || '')}</small></td><td>${this.esc(m.publico)}</td><td>${(m.conferencia && m.conferencia.slides) || '—'}</td>
         <td>${m.status === 'aprovado' ? '<span class="bk-pos">aprovado</span>' : '<span class="mf-neg">pendente</span>'}<br><small>${this.esc(m.status === 'aprovado' ? (m.aprovadoPor || '') : (m.criadoPor || ''))}</small></td>
         <td>${m.status !== 'aprovado' && adm ? `<button type="button" class="btn btn-primary" style="height:32px" onclick="OrionBookApp.aprovarModelo('${m.id}')">Aprovar</button>` : ''} <button type="button" class="btn btn-secondary" style="height:32px" onclick="OrionBookApp.baixarModelo('${m.id}')">Baixar o modelo</button></td></tr>`).join('');
       let det = '';
@@ -580,8 +586,6 @@
         const blocos = (c.blocos || []).map((b) => `<tr><td class="l">Slide ${b.slide} · ${this.esc(BLOCOS[b.bloco] || b.bloco)}${b.conhecido ? '' : ' <span class="mf-neg">(bloco que o Book não conhece)</span>'}</td><td><select class="idx-select" onchange="OrionBookApp.setEscolha('${this.esc(b.bloco)}',this.value)">${VISUAIS.map(([v, t]) => `<option value="${v}" ${(this.mdEscolhas[b.bloco] || 'original') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td></tr>`).join('');
         det = `<div class="mf-card"><h3>${this.esc(sel.nome)} · ${this.esc(sel.publico)}</h3>
           <p>Conferência do arquivo: ${c.slides || 0} slides, ${c.tokens || 0} marcadores diferentes que o Book conhece${(c.desconhecidos || []).length ? `, <span class="mf-neg">${c.desconhecidos.length} que não conhece: ${this.esc(c.desconhecidos.join(', '))}</span>` : ''}, ${(c.blocos || []).length} áreas de bloco. Slides sem marcador e com números saem com o aviso "ainda não ligado ao Book".</p>
-          <div class="mf-barra" style="align-items:flex-end"><label>Slides deste modelo (vazio = todos; ex.: 1-3, 22, 26)<input class="idx-input" style="width:260px;height:40px" value="${this.esc(sel.slides ? sel.slides.join(', ') : '')}" onchange="OrionBookApp.mudarSlides('${sel.id}', this.value)"></label>
-          ${/diretoria/i.test(sel.publico) ? `<button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.criarDerivados('${sel.id}')">Criar também Conselho e Gerencial com este arquivo</button>` : ''}</div>
           ${this.htmlPrevia ? this.htmlPrevia(sel, P) : ''}
           <div class="mf-barra" style="align-items:flex-end"><label>Guardar os visuais escolhidos como padrão<input id="bkm-preset" class="idx-input" style="width:240px;height:40px" placeholder="ex.: Book trimestral – diretoria"></label><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.guardarPreset('${sel.id}')">Guardar padrão</button>
           ${(sel.presets || []).length ? `<label>Usar um padrão guardado<select class="idx-select" onchange="OrionBookApp.usarPreset('${sel.id}', this.value)"><option value="">—</option>${sel.presets.map((p) => `<option>${this.esc(p.nome)}</option>`).join('')}</select></label>` : ''}</div>
@@ -595,10 +599,9 @@
         <p>O modelo é um arquivo PowerPoint com marcadores <code>{{...}}</code> no lugar dos números (mesmo jeito dos templates da Central de e-mail). Ao gerar, o Integra troca os marcadores pelos números do Book do período escolhido. Modelo novo ou alterado fica pendente até um administrador aprovar.</p>
         <div class="mf-barra" style="align-items:flex-end"><label>Nome<input id="bkm-nome" class="idx-input" style="width:240px;height:40px" placeholder="ex.: Book de resultados – Diretoria"></label>
           <label>Público<select id="bkm-publico" class="idx-select" style="height:40px"><option>Diretoria</option><option>Conselho</option><option>Gerencial</option></select></label>
-          <label>Slides (vazio = todos)<input id="bkm-slides" class="idx-input" style="width:160px;height:40px"></label>
           <label class="btn btn-secondary" style="height:40px;display:inline-flex;align-items:center;cursor:pointer">Subir modelo (.pptx)<input type="file" accept=".pptx" hidden onchange="OrionBookApp.subirModelo(this)"></label></div>
         ${this.mdMsg ? `<p><b>${this.esc(this.mdMsg)}</b></p>` : ''}
-        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Modelo</th><th>Público</th><th>Slides</th><th>Situação</th><th></th></tr></thead><tbody>${linhas || '<tr><td colspan="5">Nenhum modelo ainda. Suba o PowerPoint preparado com os marcadores.</td></tr>'}</tbody></table></div></div>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Modelo</th><th>Público</th><th>Slides no arquivo</th><th>Situação</th><th></th></tr></thead><tbody>${linhas || '<tr><td colspan="5">Nenhum modelo ainda. Suba o PowerPoint preparado com os marcadores.</td></tr>'}</tbody></table></div></div>
         ${det}
         <details class="mf-card"><summary><b>Dicionário de variáveis</b> (para montar um modelo novo no PowerPoint)</summary>${dic}</details>`;
     }

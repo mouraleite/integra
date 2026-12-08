@@ -24,7 +24,7 @@
         const relsDe = (arq) => arq.replace(/slides\/(slide\d+\.xml)$/, 'slides/_rels/$1.rels');
         const slides = [];
         for (let i = 0; i < L.slides.length; i++) {
-          const n = i + 1; if (m.slides && m.slides.indexOf(n) < 0) continue;
+          const n = i + 1;
           const x = await L.Z.file(L.slides[i].arq).async('string'), rels = L.Z.file(relsDe(L.slides[i].arq)) ? await L.Z.file(relsDe(L.slides[i].arq)).async('string') : '';
           const caixas = (x.match(/<p:sp>[\s\S]*?<\/p:sp>/g) || []).filter((sp) => !/<p:ph\b[^>]*type="(sldNum|ftr|dt)"/.test(sp)).map(textos).filter(Boolean);
           const blocos = [], tabelas = [];
@@ -48,7 +48,7 @@
         this._auto = AU; this._autoDe = ch;
         const T = this.textos || {};
         try { if (T.__visuais) this.mdEscolhas = Object.assign({}, JSON.parse(T.__visuais)); } catch (e) { /* sem escolhas */ }
-        try { if (T['__fora_' + m.id]) this.pvFora[m.id] = new Set(JSON.parse(T['__fora_' + m.id])); } catch (e) { /* todos */ }
+        try { this.pvFora[m.id] = T['__fora_' + m.id] ? new Set(JSON.parse(T['__fora_' + m.id])) : new Set(this.foraDe(Object.assign({}, m), L.slides.length)); } catch (e) { /* todos */ }
         this.pv = { id: m.id, ch, i: 0, slides, V, S, TB: D.T, AU, rot: cols[0].rot };
         this.mdMsg = '';
       } catch (e) { this.mdMsg = 'Não foi possível montar a prévia: ' + (e.message || e); }
