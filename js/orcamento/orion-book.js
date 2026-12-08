@@ -260,6 +260,7 @@
         if (this.aba === 'caixa') await this.garantirCaixa();
         if (this.aba === 'anexos') { await this.garantirInad(); if (this.garantirPipeline) await this.garantirPipeline(); }
         if (this.aba === 'fech') await this.garantirFotos();
+        if (this.aba === 'modelos' && this.garantirModelos) { await this.garantirModelos(); await this.garantirFotos(); }
         // resolve as promessas do contábil para leitura síncrona na tela
         const res = {};
         await Promise.all(Object.entries(this.cont).map(([ch, p]) => p.then((v) => { res[ch] = v; }, () => {})));
@@ -290,7 +291,7 @@
       const ns = { mes: MES.map((m, i) => [i + 1, m]), tri: [[1, '1º trimestre'], [2, '2º trimestre'], [3, '3º trimestre'], [4, '4º trimestre']], sem: [[1, '1º semestre'], [2, '2º semestre']], ano: [[1, 'Ano inteiro']] }[this.tipo];
       const cols = this.colunas(), P = cols[0];
       const aberto = P.fim >= hojeK(), contPode = idx(P.fim) > idx(hojeK()) - 2;
-      const abas = [['painel', 'Painel de indicadores'], ['oper', '01 Dados operacionais'], ['caixa', '02 Resultado caixa'], ['cont', '03 Resultado contábil'], ['anexos', '04 Anexos'], ['fech', 'Fechamento e o que mudou']];
+      const abas = [['painel', 'Painel de indicadores'], ['oper', '01 Dados operacionais'], ['caixa', '02 Resultado caixa'], ['cont', '03 Resultado contábil'], ['anexos', '04 Anexos'], ['fech', 'Fechamento e o que mudou'], ['modelos', 'Modelos de apresentação']];
       let corpo = '';
       if (this.erro) corpo = `<div class="mf-card mf-erro">${this.esc(this.erro)}</div>`;
       else if (this.aba === 'oper') corpo = this.htmlOper(cols);
@@ -298,6 +299,7 @@
       else if (this.aba === 'caixa') corpo = this.htmlCaixa(cols);
       else if (this.aba === 'anexos') corpo = this.htmlAnexos(cols);
       else if (this.aba === 'fech') corpo = this.htmlFech(cols);
+      else if (this.aba === 'modelos') corpo = this.htmlModelos ? this.htmlModelos(cols) : '';
       else corpo = this.htmlPainel(cols, contPode);
       el.innerHTML = `<div class="mf">
         <div class="mf-head"><div><h2>Book de resultados</h2><p>Livro gerencial para os sócios: dados operacionais, caixa e contábil, por mês, trimestre, semestre ou ano. Os números vêm das telas de origem do Integra, com as mesmas regras; nada é recalculado aqui.</p></div></div>
@@ -728,6 +730,7 @@
       const lista = (doc.fotos || []).slice().reverse().map((f) => `<li>${new Date(f.em).toLocaleString('pt-BR')} · ${this.esc(f.por || '')}</li>`).join('');
       return `<div class="mf-card"><h3>Fechar o book de ${this.esc(P.rot)}</h3>
         <p>Ao fechar, os números de todas as abas, as datas do cronograma e os textos abaixo ficam guardados como foto. Os números de depois podem mudar (distrato lançado com atraso, ajuste da contabilidade); a foto mostra o book como foi apresentado. Dá para fechar de novo: as fotos anteriores continuam guardadas.</p>
+        <label class="bk-txt">Manchete do período (frase de abertura do book)<textarea class="avsol-texto" rows="2" oninput="OrionBookApp.setTexto('manchete', this.value)">${this.esc(T.manchete || '')}</textarea></label>
         <label class="bk-txt">Leitura do período<textarea class="avsol-texto" rows="4" oninput="OrionBookApp.setTexto('leitura', this.value)">${this.esc(T.leitura || '')}</textarea></label>
         <label class="bk-txt">Considerações para a diretoria<textarea class="avsol-texto" rows="4" oninput="OrionBookApp.setTexto('consideracoes', this.value)">${this.esc(T.consideracoes || '')}</textarea></label>
         <div class="mf-barra"><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.gravarRascunho()">Guardar os textos</button><button type="button" class="btn btn-primary" style="height:40px" onclick="OrionBookApp.fecharBook()">Fechar o book de ${this.esc(P.rot)}</button><span>${this.esc(this.msgFech || '')}</span></div>
