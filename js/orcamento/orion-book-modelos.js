@@ -417,14 +417,16 @@
     /** Os números do book não se editam fora do Integra: tira a planilha interna dos gráficos ("Editar dados")
      *  e marca o arquivo como versão final no PowerPoint. */
     async travarArquivo(Z) {
+      // só as planilhas dos gráficos: outros objetos embutidos (ex.: think-cell no slide e no mestre) continuam
+      const tirar = new Set();
       for (const n of Object.keys(Z.files).filter((x) => /^ppt\/charts\/chart[^/]*\.xml$/.test(x))) {
         const t = await Z.file(n).async('string'); Z.file(n, t.replace(/<c:externalData\b[^>]*\/>|<c:externalData\b[^>]*>[\s\S]*?<\/c:externalData>/, ''));
         const rn = n.replace(/charts\/(chart[^/]*\.xml)$/, 'charts/_rels/$1.rels'), rf = Z.file(rn);
-        if (rf) Z.file(rn, (await rf.async('string')).replace(/<Relationship\b[^>]*Target="[^"]*embeddings\/[^"]*"[^>]*\/>/g, ''));
+        if (rf) Z.file(rn, (await rf.async('string')).replace(/<Relationship\b[^>]*Target="([^"]*embeddings\/[^"]*)"[^>]*\/>/g, (m, alvo) => { tirar.add('ppt/embeddings/' + alvo.replace(/^.*embeddings\//, '')); return ''; }));
       }
-      Object.keys(Z.files).filter((x) => /^ppt\/embeddings\//.test(x)).forEach((x) => Z.remove(x));
+      tirar.forEach((x) => Z.remove(x));
       let ct = await Z.file('[Content_Types].xml').async('string');
-      ct = ct.replace(/<Override\b[^>]*PartName="\/ppt\/embeddings\/[^"]*"[^>]*\/>/g, '');
+      tirar.forEach((x) => { ct = ct.split('<Override').map((o, i) => (i && o.indexOf('PartName="/' + x + '"') >= 0 ? null : o)).filter((o) => o !== null).join('<Override'); });
       const prop = '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="PID" name="_MarkAsFinal"><vt:bool>true</vt:bool></property>';
       const cp = Z.file('docProps/custom.xml');
       if (cp) {
