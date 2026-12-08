@@ -731,6 +731,17 @@ window.MutuoApp = {
     return null;
   },
 
+  // Consulta negada pelo Sienge (403) conta como "não achei"; os demais erros continuam parando a execução.
+  async tituloExistenteSePuder(debtorId, comp, docNumber) {
+    try {
+      return await this.tituloExistente(debtorId, comp, docNumber);
+    } catch (e) {
+      if (!(e && e.status === 403)) throw e;
+      console.warn("[Mútuo] Consulta de títulos negada pelo Sienge:", e);
+      return null;
+    }
+  },
+
   async formaPagamento(billId) {
     const logs = [];
     const r = await this.siengeReq("/creditors/" + this.CREDOR_MOURA_LEITE + "/bank-informations?limit=100&offset=0");
@@ -799,7 +810,9 @@ window.MutuoApp = {
   async criarTitulo(nd) {
     const emp = this.EMPRESAS[nd.centro.empresa];
     const docNumber = String(nd.numero);
-    const existente = await this.tituloExistente(emp.siengeId, nd.comp, docNumber);
+    // O usuário de API do Sienge pode criar títulos, mas não consultá-los (403): segue para a criação, como na
+    // Prestação de contas. O histórico do Integra já evita duplicar (só refaz a ND sem título).
+    const existente = await this.tituloExistenteSePuder(emp.siengeId, nd.comp, docNumber);
     if (existente) return { billId: String(existente.id), duplicado: true, msgs: ["Já existia no Sienge o título " + existente.id + " com a ND " + docNumber + "; não criei outro."] };
     const payload = {
       debtorId: emp.siengeId,
@@ -829,7 +842,7 @@ window.MutuoApp = {
       if (ult && /^\d+$/.test(ult)) billId = ult;
     }
     if (!billId) {
-      const achado = await this.tituloExistente(emp.siengeId, nd.comp, docNumber);
+      const achado = await this.tituloExistenteSePuder(emp.siengeId, nd.comp, docNumber);
       if (achado) billId = achado.id;
     }
     if (!billId) throw new Error("O Sienge aceitou o título, mas não devolveu o número. Confira no Sienge a ND " + docNumber + " antes de executar de novo.");
