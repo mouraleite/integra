@@ -167,7 +167,13 @@
     fmi(v) { return v == null ? '—' : (v / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); },
     fmil(v) { return v == null ? '—' : Math.round(v / 1000).toLocaleString('pt-BR'); },
     fp(v) { return v == null || !Number.isFinite(v) ? '—' : (v * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%'; },
-    var(a, b) { return a == null || b == null || !b ? '' : ((a / b - 1) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + '%'; },
+    /** Variação de a sobre b: em % sobre |b| (com sinal) ou, para taxas e margens, em pontos percentuais. */
+    var(a, b, pp) {
+      if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b)) return '';
+      if (pp) { const d = (a - b) * 100; return (d > 0 ? '+' : '') + d.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' p.p.'; }
+      if (!b) return '';
+      const d = (a - b) / Math.abs(b) * 100; return (d > 0 ? '+' : '') + d.toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + '%';
+    },
 
     /* ---------- tela ---------- */
     render() {
@@ -200,7 +206,8 @@
     linha(t, cols, fn, fmt, forte, inv) {
       const v = cols.map((c) => fn(c));
       const iY = cols.findIndex((c) => c.id === 'py'), iA = cols.findIndex((c) => c.id === 'pa');
-      const cv = (a, b) => { const s = this.var(a, b); if (!s) return '<td>—</td>'; const pior = inv ? a > b : a < b; return `<td class="${pior ? 'mf-neg' : 'bk-pos'}">${a > b ? '+' : ''}${s}</td>`; };
+      const pp = fmt === this._fp;
+      const cv = (a, b) => { const s = this.var(a, b, pp); if (!s) return '<td>—</td>'; const pior = inv ? a > b : a < b; return `<td class="${a === b ? '' : pior ? 'mf-neg' : 'bk-pos'}">${s}</td>`; };
       return `<tr class="${forte ? 'mf-forte' : ''}"><td class="l">${t}</td>${v.map((x) => `<td class="${x < 0 ? 'mf-neg' : ''}">${fmt(x)}</td>`).join('')}${cv(v[0], v[iY])}${iA >= 0 ? cv(v[0], v[iA]) : ''}</tr>`;
     },
     precisa(qual) { return `<div class="mf-card"><p><b>Montando ${qual}…</b> ${this.esc(this.lendo || '')}</p></div>`; },
@@ -214,7 +221,7 @@
         ${this.linha('Vendas brutas (un.)', cols, g((o) => o.vb), (x) => this.fi(x))}
         ${this.linha('Distratos (un.)', cols, g((o) => o.d), (x) => this.fi(x), false, true)}
         ${this.linha('Vendas líquidas (un.)', cols, g((o) => o.vb - o.d), (x) => this.fi(x), true)}
-        ${this.linha('Distratos ÷ vendas brutas', cols, g((o) => (o.vb ? o.d / o.vb : null)), (x) => this.fp(x), false, true)}
+        ${this.linha('Distratos ÷ vendas brutas', cols, g((o) => (o.vb ? o.d / o.vb : null)), this._fp, false, true)}
         ${this.linha('VGV vendido (R$ mi)', cols, g((o) => o.vgvB), (x) => this.fmi(x))}
         ${this.linha('VGV distratado (R$ mi)', cols, g((o) => o.vgvD), (x) => this.fmi(x), false, true)}
         ${this.linha('VGV líquido (R$ mi)', cols, g((o) => o.vgvB - o.vgvD), (x) => this.fmi(x), true)}
@@ -251,7 +258,7 @@
         ${this.linha('Receita operacional líquida', cols, g((x) => x.liquida), (v) => this.fmil(v), true)}
         ${this.linha('(−) Custo das unidades vendidas', cols, g((x) => x.custo), (v) => this.fmil(v))}
         ${this.linha('Lucro bruto', cols, g((x) => x.bruto), (v) => this.fmil(v), true)}
-        ${this.linha('Margem bruta', cols, g((x) => (x.liquida ? x.bruto / x.liquida : null)), (v) => this.fp(v))}
+        ${this.linha('Margem bruta', cols, g((x) => (x.liquida ? x.bruto / x.liquida : null)), this._fp)}
         ${this.linha('(−) Despesas com vendas', cols, g((x) => x.vendas), (v) => this.fmil(v))}
         ${this.linha('(−) Despesas gerais e administrativas', cols, g((x) => x.dga), (v) => this.fmil(v))}
         ${this.linha('Resultado antes da equivalência e do financeiro', cols, g((x) => x.antes), (v) => this.fmil(v), true)}
@@ -260,7 +267,7 @@
         ${this.linha('(−) IRPJ e CSLL', cols, g((x) => x.imposto), (v) => this.fmil(v))}
         ${this.linha('Outras receitas e despesas', cols, g((x) => x.demais), (v) => this.fmil(v))}
         ${this.linha('Lucro líquido', cols, g((x) => x.liquido), (v) => this.fmil(v), true)}
-        ${this.linha('Margem líquida', cols, g((x) => (x.liquida ? x.liquido / x.liquida : null)), (v) => this.fp(v))}
+        ${this.linha('Margem líquida', cols, g((x) => (x.liquida ? x.liquido / x.liquida : null)), this._fp)}
         </tbody></table></div>${this.fonte('balancete do Sienge da empresa 1, grupos da tela Contábil › DRE. O EBITDA entra na fase 2.', 'contabil', 'Contábil')}</div>`;
       const P = cols[0], PY = cols.find((c) => c.id === 'py');
       const b = (c) => { const r = this.pega('1', c, false); return r && r.bp; };
@@ -314,6 +321,7 @@
         <h4 class="bk-sec">Resultado</h4><div class="mf-kpis">${cts || '<p>Lendo…</p>'}</div></div>`;
     }
   };
+  App._fp = (v) => App.fp(v);
   window.OrionBookApp = App;
   document.addEventListener('tabChanged', (e) => { if (e.detail === 'orion-book') App.init(); });
 })();
