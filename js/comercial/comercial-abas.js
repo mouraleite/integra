@@ -468,13 +468,13 @@
         this.kpiCard('com-kpi--rel', '% com restituição', pRest(B.per), pRest(B.ant), pRest(B.ytd), pRest(B.ytdAnt), fP, 'distratos com título de devolução', true, j.rotP, j.rotY)
       ].join('');
       const tot = B.per.n;
-      const CORI = { Cliente: '#1e3a8a', Empresa: '#dc2626', 'Não especificado': '#94a3b8', 'ADM Ellenco': '#f37021' };
-      const CORC = { Financeiros: '#dc2626', 'Plano Pessoal': '#1e3a8a', Produto: '#f37021', 'Saúde': '#0e7490', 'ADM Ellenco': '#7c3aed', Outros: '#94a3b8' };
+      const CORI = { Cliente: '#105436', Empresa: '#f37021', 'Não especificado': '#94a3b8', 'ADM Ellenco': '#ff9d5c' };
+      const CORC = { Financeiros: '#f37021', 'Plano Pessoal': '#105436', Produto: '#ff9d5c', 'Saúde': '#1b8253', 'ADM Ellenco': '#475569', Outros: '#94a3b8' };
       const mot = A.motivos.sort((a, b) => b.n - a.n).slice(0, 12).map((m) => [m.nome, m.n, CORC[m.classe] || '#64748b']);
       const cls = this.CLASSIFICACOES.filter((k) => A.classes[k]).map((k) => [k, A.classes[k], CORC[k]]);
       const ini = A.INI.filter((k) => A.inis[k]).map((k) => [k, A.inis[k], CORI[k]]);
       const tempo = ['1 a 6 meses', '7 a 12 meses', '13 a 24 meses', '25 a 36 meses', '37 a 50 meses', 'mais de 50 meses'].map((n, i) => [n, A.tempo[i], '#105436']);
-      const pago = ['0%', 'até 5%', 'até 15%', 'até 30%', 'até 50%', 'mais de 50%'].map((n, i) => [n, A.pago[i], '#0e7490']);
+      const pago = ['0%', 'até 5%', 'até 15%', 'até 30%', 'até 50%', 'mais de 50%'].map((n, i) => [n, A.pago[i], '#105436']);
       if (!this.state.vencidas || A.lista.some((l) => !l.c._mega && this.state.vencidas[String(l.c.id)] == null)) setTimeout(() => this.carregarVencidas(A.lista.map((l) => l.c)), 0);
       const vf = {}; let vSem = 0; A.lista.forEach((l) => { const v = this.vencidasDe(l.c); if (!v) { vSem++; return; } vf[v.faixa] = (vf[v.faixa] || 0) + 1; });
       const venc = this.FAIXAS_VENC.map((k) => [k === '0' ? 'nenhuma' : k === '1' ? '1 parcela' : k + ' parcelas', vf[k] || 0, '#dc2626']);
@@ -505,7 +505,7 @@
     graficosDistratos() {
       if (!this.state.motivos) return;
       const { serie, INI } = this.aggDistratos();
-      const COR = { Cliente: '#1e3a8a', Empresa: '#dc2626', 'Não especificado': '#94a3b8', 'ADM Ellenco': '#f37021' };
+      const COR = { Cliente: '#105436', Empresa: '#f37021', 'Não especificado': '#94a3b8', 'ADM Ellenco': '#ff9d5c' };
       this.graficoBarras('com-dis-ini', serie, serie.map((s) => MES[s.month - 1]),
         INI.filter((k) => serie.some((s) => s[k])).map((k) => ({ label: k, data: serie.map((s) => s[k]), backgroundColor: COR[k], stack: 'i' })),
         (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), true);

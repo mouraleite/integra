@@ -843,7 +843,7 @@ const ComercialApp = {
     const vars = serie.map((s) => s.variacao);
     const vendaColor = '#1e3a8a';
     const distColor = '#ef4444';
-    const varColor = '#15803d';
+    const varColor = '#1b8253';
     const chartOpts = {
       responsive: true,
       maintainAspectRatio: false,

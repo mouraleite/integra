@@ -165,23 +165,24 @@
       const card = (cls, t, v, nota) => `<article class="com-kpi ${cls}"><h4>${t}</h4><div class="com-kpi-val">${v}</div><div class="com-kpi-avg">${nota}</div></article>`;
       const kpis = `<div class="com-dash-kpis com-dash-kpis--5">
         ${card('com-kpi--distrato', 'Distratos analisados', fN(D.length), `${this.esc(j.rotP)} · ${j.year}${mega ? ' · sem os ' + fN(mega) + ' do MEGA' : ''}`)}
-        ${card('com-kpi--rel', 'Mulheres · Homens', `${pc(mul, pf.length)} · ${pc(pf.length - mul, pf.length)}`, `${fN(pf.length)} pessoa(s) física(s) com sexo no cadastro${pj ? ' · ' + fN(pj) + ' PJ' : ''}`)}
-        ${card('com-kpi--plano', 'Idade média no distrato', ida.length ? Math.round(media(ida)) + ' anos' : '—', `${fN(ida.length)} cliente(s) com data de nascimento`)}
-        ${card('com-kpi--m2', 'Tempo até distratar', mesesM == null ? '—' : this.fDec(mesesM, 1) + ' meses', 'média entre a venda e o cancelamento')}
-        ${card('com-kpi--venda', 'Devolução média', devs.length ? this.fPc(media(devs) * 100) : '—', `sobre o valor pago · ${devC.length ? this.fPc(media(devC) * 100) : '—'} sobre o contrato`)}
+        ${card('com-kpi--neutro', 'Mulheres · Homens', `${pc(mul, pf.length)} · ${pc(pf.length - mul, pf.length)}`, `${fN(pf.length)} pessoa(s) física(s) com sexo no cadastro${pj ? ' · ' + fN(pj) + ' PJ' : ''}`)}
+        ${card('com-kpi--neutro', 'Idade média no distrato', ida.length ? Math.round(media(ida)) + ' anos' : '—', `${fN(ida.length)} cliente(s) com data de nascimento`)}
+        ${card('com-kpi--neutro', 'Tempo até distratar', mesesM == null ? '—' : this.fDec(mesesM, 1) + ' meses', 'média entre a venda e o cancelamento')}
+        ${card('com-kpi--neutro', 'Devolução média', devs.length ? this.fPc(media(devs) * 100) : '—', `sobre o valor pago · ${devC.length ? this.fPc(media(devC) * 100) : '—'} sobre o contrato`)}
       </div>`;
       // 1. quem distratou
       const cnt = (arr, key, ordem) => ordem.map((k) => [k, arr.filter((x) => x[key] === k).length]);
-      const cores = ['#0f766e', '#0ea5e9', '#6366f1', '#f37021', '#db2777', '#64748b', '#334155', '#cbd5e1'];
-      const bFaixa = cnt(D, 'faixa', FAIXAS).map(([k, n], i) => [k, n, cores[i]]);
-      const bSexo = cnt(D, 'sexo', ORDEM_SEXO).map(([k, n], i) => [k, n, ['#db2777', '#0ea5e9', '#334155', '#cbd5e1'][i]]);
+      // 08/12/2026: paleta do Integra — barras em verde escuro e a maior faixa em laranja
+      const destaque = (lista) => { const mx = Math.max(0, ...lista.map((x) => x[1])); return lista.map(([k, n]) => [k, n, mx > 0 && n === mx ? '#f37021' : '#105436']); };
+      const bFaixa = destaque(cnt(D, 'faixa', FAIXAS));
+      const bSexo = cnt(D, 'sexo', ORDEM_SEXO).map(([k, n], i) => [k, n, ['#105436', '#f37021', '#6b8474', '#cbd5e1'][i]]);
       // 2. taxa por perfil
       const taxaLinhas = (key, ordem) => ordem.map((k) => { const d = D.filter((x) => x[key] === k).length, v = V.filter((x) => x[key] === k).length; return (d || v) ? `<tr><td class="l">${this.esc(k)}</td><td>${fN(v)}</td><td>${fN(d)}</td><td><b style="color:${d ? '#b91c1c' : '#64748b'}">${v ? this.fPc((d / v) * 100) : '—'}</b></td></tr>` : ''; }).join('');
       const tTot = `<tr class="mf-forte"><td class="l">Total</td><td>${fN(V.length)}</td><td>${fN(D.length)}</td><td><b>${V.length ? this.fPc((D.length / V.length) * 100) : '—'}</b></td></tr>`;
       // 3. restituição e devolução
-      const bParc = cnt(D.filter((x) => x.parc), 'parc', F_PARC).map(([k, n], i) => [k, n, ['#94a3b8', '#105436', '#0f766e', '#0ea5e9', '#6366f1', '#b91c1c'][i]]);
+      const bParc = destaque(cnt(D.filter((x) => x.parc), 'parc', F_PARC));
       const comDev = D.filter((x) => x.devPg != null).map((x) => Object.assign({}, x, { fdev: fDev(x.devPg) }));
-      const bDev = cnt(comDev, 'fdev', F_DEV).map(([k, n], i) => [k, n, ['#105436', '#0f766e', '#f37021', '#b91c1c'][i]]);
+      const bDev = cnt(comDev, 'fdev', F_DEV).map(([k, n], i) => [k, n, ['#105436', '#1b8253', '#7fb89a', '#f37021'][i]]);
       // 4. perfil × distrato
       const linhaX = (k, arr) => {
         if (!arr.length) return '';

@@ -6341,12 +6341,12 @@ body.fc-nome-dragging * {
 .com-kpi-val { font-size: 2.3rem; font-weight: 800; line-height: 1; }
 .com-kpi-comp { font-size: 0.78rem; color: #64748b; margin-top: 8px; }
 .com-kpi-avg { font-size: 0.75rem; color: #94a3b8; margin-top: 12px; }
-.com-kpi--venda { border-top-color: #2563eb; }
-.com-kpi--venda .com-kpi-val { color: #1d4ed8; }
+.com-kpi--venda { border-top-color: #1e3a8a; }
+.com-kpi--venda .com-kpi-val { color: #1e3a8a; }
 .com-kpi--distrato { border-top-color: #ef4444; }
 .com-kpi--distrato .com-kpi-val { color: #dc2626; }
-.com-kpi--var { border-top-color: #16a34a; }
-.com-kpi--var .com-kpi-val { color: #15803d; }
+.com-kpi--var { border-top-color: #1b8253; }
+.com-kpi--var .com-kpi-val { color: #1b8253; }
 .com-dash-charts {
   display: flex;
   flex-direction: column;
@@ -6559,7 +6559,7 @@ body.fc-nome-dragging * {
 .com-chart-tip td { padding: 4px 6px; border-bottom: 1px solid #f1f5f9; color: #0f172a; font-weight: 600; }
 .com-chart-tip th:nth-child(n+2),
 .com-chart-tip td:nth-child(n+2) { text-align: right; }
-.com-tip-v { color: #1d4ed8; font-weight: 800; font-style: normal; }
+.com-tip-v { color: #1e3a8a; font-weight: 800; font-style: normal; }
 .com-tip-d { color: #dc2626; font-weight: 800; font-style: normal; }
 .com-tip-pos { color: #15803d; font-weight: 800; }
 .com-tip-zero { color: #f37021; font-weight: 800; }
@@ -13684,8 +13684,10 @@ div.cem-previa { white-space: normal; }
 .com-f-origem { display:flex; flex-direction:column; gap:4px; font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase; }
 .com-f-origem select { height:40px; box-sizing:border-box; text-transform:none; }
 .com-f-limpar { height:40px; justify-self:start; }
-.com-kpi--rel { border-top-color:#7c3aed; }
-.com-kpi--rel .com-kpi-val { color:#6d28d9; }
+.com-kpi--rel { border-top-color:#475569; }
+.com-kpi--rel .com-kpi-val { color:#475569; }
+.com-kpi--neutro { border-top-color:#475569; }
+.com-kpi--neutro .com-kpi-val { color:#334155; }
 @media (max-width: 1100px) { .com-filtros-extra { grid-template-columns:1fr 1fr; } }
 
 /* 07/12/2026: Dashboard Comercial — abas Vendas, Distratos e Estoque */
@@ -13693,8 +13695,8 @@ div.cem-previa { white-space: normal; }
 .com-dash-kpis--5 .com-kpi-val { font-size: 1.12rem; white-space: nowrap; }
 .com-dash-kpis--5 .com-kpi { padding: 16px 14px 14px; }
 .com-dash-kpis--5 .com-kpi-split { gap: 10px; }
-.com-kpi--m2 { border-top-color: #0e7490; }
-.com-kpi--m2 .com-kpi-val { color: #0e7490; }
+.com-kpi--m2 { border-top-color: #1b8253; }
+.com-kpi--m2 .com-kpi-val { color: #1b8253; }
 .com-kpi--plano { border-top-color: #f37021; }
 .com-kpi--plano .com-kpi-val { color: #c2410c; }
 .com-vnd-grid { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 2fr); gap: 12px; margin-top: 14px; align-items: stretch; }
