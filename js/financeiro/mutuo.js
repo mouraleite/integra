@@ -1463,7 +1463,7 @@ window.MutuoApp = {
         <h3 class="tvig-section-title">Regras cadastradas <small style="font-weight:500;color:#64748b;font-size:.78rem;">${regras.length} regra(s)</small></h3>
         <div class="cc-scroll">
           <table class="cc-table mtd-cfg-tab">
-            <colgroup><col style="width:28%"><col style="width:24%"><col><col style="width:180px"><col style="width:90px"><col style="width:84px"></colgroup>
+            <colgroup><col style="width:25%"><col style="width:22%"><col style="width:23%"><col style="width:14%"><col style="width:8%"><col style="width:84px"></colgroup>
             <thead><tr><th>Credor</th><th>Plano financeiro</th><th>Empresas</th><th>Cadastrado por</th><th class="is-center">Em</th><th class="is-right">Ações</th></tr></thead>
             <tbody>${linhas}</tbody>
           </table>
