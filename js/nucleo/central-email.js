@@ -1951,7 +1951,7 @@ const CentralEmailApp = {
         <td title="${this.esc(e.naoEntregueMotivo || e.wesendErro || "")}">${e.naoEntregueEm ? `<span class="cem-env erro">${this.esc(dt(e.naoEntregueEm))}</span>` : (e.wesendErro ? `<span class="cem-env erro">Erro</span>` : "—")}</td>
         <td class="is-center">${selos || "—"}</td>
         <td class="cem-quebra">${w ? this.esc([w.lidoEm ? "Lido " + dt(w.lidoEm) : "", !w.lidoEm && w.entregueEm ? "Entregue " + dt(w.entregueEm) : "", !w.lidoEm && !w.entregueEm && w.enviadoEm ? "Enviado " + dt(w.enviadoEm) : "", w.erro ? "Erro: " + w.erro : ""].filter(Boolean).join(" · ") || "—") : "—"}</td>
-        <td class="is-right cem-acoes">${this.botaoNexEnvio(e)}${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;"></i></button>` : ""}${w && Number(w.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;"></i></button>` : ""}</td>
+        <td class="cem-acoes" style="text-align:right;padding-right:12px;"><div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">${this.botaoNexEnvio(e)}${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;"></i></button>` : ""}${w && Number(w.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;"></i></button>` : ""}</div></td>
       </tr>`;
     }).join("");
     const cfg = admin && c.email ? `<details class="cem-cota-cfg"${this.state.cotaCfgAberta ? " open" : ""} ontoggle="CentralEmailApp.state.cotaCfgAberta=this.open">
@@ -1983,7 +1983,7 @@ const CentralEmailApp = {
       </div>
       ${a.msg ? `<p class="cem2-nota">${this.esc(a.msg)}</p>` : ""}
       <div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela">
-        <colgroup><col style="width:22%"><col style="width:80px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:60px"><col><col style="width:60px"></colgroup>
+        <colgroup><col style="width:22%"><col style="width:80px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:60px"><col><col style="width:120px"></colgroup>
         <thead><tr><th>Cliente</th><th>Título</th><th>Enviado</th><th>Entregue</th><th>Aberto</th><th>Devolução</th><th class="is-center">Selos</th><th>WhatsApp</th><th class="is-right">Laudo e NEX</th></tr></thead>
         <tbody>${a.carregando ? `<tr><td colspan="9" style="text-align:center;padding:30px;">Carregando…</td></tr>` : (linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;">Nenhum envio pela WeSend no período.</td></tr>`)}</tbody>
       </table></div>`;
@@ -3688,7 +3688,7 @@ const CentralEmailApp = {
     const t = this.achar(id);
     if (!t) return;
     // Fila ainda não montada nesta sessão: abre já com o aviso e troca pela prévia do cliente real quando chegar.
-    if (!(window.rawClientList || []).length) {
+    if (!(window.rawClientList || []).length || (Number(t.tag) === this.TAG_ENVIAR_NEX && !window._nexBagHydrated)) {
       this.abrirLeitura(t.nome, `<span style="color:#64748b;">Carregando os clientes da Fila para a prévia com um título real desta tag…</span>`, "");
     }
     const p = await this.previaTemplate(t);
@@ -3775,8 +3775,16 @@ const CentralEmailApp = {
 
   /** Prévia do e-mail do template com um cliente real: primeiro quem recebe hoje por ele; senão, alguém da mesma
       tag na fila (maior atraso primeiro); sem ninguém na tag, o cliente de exemplo. Usada no olhinho e na aprovação. */
+  // A tag "Enviar Nex" só reconhece os clientes com o histórico de NEX carregado: a prévia espera por ele.
+  async esperarNex(t) {
+    if (!t || Number(t.tag) !== this.TAG_ENVIAR_NEX || window._nexBagHydrated) return;
+    if (typeof window.hydrateNexHistoryBag !== "function") return;
+    try { await window.hydrateNexHistoryBag(); } catch (e) {}
+  },
+
   async previaTemplate(t) {
     try { await this.esperarFila(); } catch (e) {}
+    await this.esperarNex(t);
     const c = this.clientesDoTemplate(t)[0] || this.clientesDaTag(t.tag)[0];
     if (c) return { titulo: c.customerName || t.nome, html: await this.previaCliente(t, c), cliente: c };
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), this.EXEMPLO));
