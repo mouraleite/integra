@@ -27570,7 +27570,53 @@ window.distratoNomeObraIgual = function(a, b) {
   return pa.length >= 8 && pa === pb;
 };
 
+/* 08/12/2026: Acompanhamento de obra (Engenharia, tabela engenharia_acompanhamento). Lido uma vez e guardado por 10 min;
+   ao chegar, repinta o cálculo do distrato aberto. */
+window.distratoObrasAcomp = function() {
+  const c = window._distObrasAcomp;
+  const velho = !c || (Date.now() - (c.em || 0) > 10 * 60 * 1000);
+  if (velho && !window._distObrasAcompLendo && window.DadosEngenharia && typeof window.DadosEngenharia.lerAcompanhamento === "function") {
+    window._distObrasAcompLendo = true;
+    window.DadosEngenharia.lerAcompanhamento().then((doc) => {
+      window._distObrasAcomp = { linhas: (doc && Array.isArray(doc.linhas)) ? doc.linhas : [], em: Date.now() };
+    }).catch((e) => {
+      console.warn("[Distrato] acompanhamento de obra", e);
+      window._distObrasAcomp = { linhas: (c && c.linhas) || [], em: Date.now() };
+    }).finally(() => {
+      window._distObrasAcompLendo = false;
+      if (typeof window.syncDistratoExpenseDocs === "function" && document.getElementById("dist-iptu")) window.syncDistratoExpenseDocs();
+    });
+  }
+  return (c && c.linhas) || [];
+};
+
+/* Obra em andamento pelo Acompanhamento de obra: alguma previsão de término (infraestrutura, lazer ou cliente) ainda não passou.
+   Devolve a maior data de término prevista (ISO) ou "". */
+window.distratoObraAcompAte = function(ids, linhas, hojeIso) {
+  const lista = Array.isArray(linhas) ? linhas : window.distratoObrasAcomp();
+  const hoje = hojeIso || new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const set = new Set((ids || []).map((x) => String(x || "").trim()).filter(Boolean));
+  let ate = "";
+  lista.forEach((l) => {
+    if (!l || !set.has(String(l.id || "").trim())) return;
+    ["infra", "lazer", "cliente"].forEach((k) => {
+      const d = String(l[k] || "").slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d >= hoje && d > ate) ate = d;
+    });
+  });
+  return ate;
+};
+
+window.distratoIdsObra = function() {
+  const ids = [];
+  const id = window.distratoCentroId();
+  if (id) ids.push(id);
+  try { (window.distratoCcCandidates().ids || []).forEach((x) => { if (ids.indexOf(x) < 0) ids.push(x); }); } catch (e) {}
+  return ids;
+};
+
 window.isDistratoObraEmAndamento = function() {
+  if (window.distratoObraAcompAte(window.distratoIdsObra())) return true;
   const obras = window.distratoObrasMap();
   const ligado = (entry) => entry === true || !!(entry && entry.isOn);
   const id = window.distratoCentroId();
@@ -27676,7 +27722,11 @@ window.syncDistratoExpenseDocs = function() {
     if (obraAndamento) setHint("dist-" + key + "-doc-hint", hint);
     return obraAndamento;
   };
-  if (!waiveExpense("iptu", "Obra em andamento: IPTU e CND dispensados.")) {
+  const ateObra = obraAndamento ? window.distratoObraAcompAte(window.distratoIdsObra()) : "";
+  const fmtObra = ateObra ? ateObra.slice(8, 10) + "/" + ateObra.slice(5, 7) + "/" + ateObra.slice(0, 4) : "";
+  if (!waiveExpense("iptu", ateObra
+    ? "Obra em andamento (Acompanhamento de obra, término previsto " + fmtObra + "): IPTU e CND dispensados."
+    : "Obra em andamento: IPTU e CND dispensados.")) {
     const iptu = window.parseDistratoCurrencyInput("dist-iptu");
     setHint("dist-iptu-doc-hint", iptu > 0.009
       ? "Com valor: anexe o extrato com os débitos"
