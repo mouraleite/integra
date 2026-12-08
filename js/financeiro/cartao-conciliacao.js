@@ -722,6 +722,8 @@ const CartaoConciliacaoBase = {
           empresaId: String(b.companyId || ""),
           empresa: String(b.companyName || "").trim(),
           tipo: cartao ? "cartao" : (previsao ? "previsao" : "reembolso"),
+          // Documento de previsão (mesmo com forma de pagamento cartão): nunca sai como Conciliada.
+          docPrevisao: this.ehPrevisao(b),
           reembolso,
           forma: f ? String(f.nome || "") : "",
           formaId: f && f.id != null ? String(f.id) : ""
@@ -949,6 +951,18 @@ const CartaoConciliacaoBase = {
     const sobra = titulos.filter((t) => !usados.has(t.chave) && !t.foraData);
     // Títulos guardados nos vínculos feitos à mão: alerta recalculado para mostrar na tela.
     Object.keys(res).forEach((id) => res[id].titulos.forEach((t) => { if (!porChave.has(t.chave)) t.outroCartao = this.alertaOutroCartao(t); }));
+    // Conciliada só com título de pagamento: com previsão no meio, vira Conferir.
+    const ehPrev = (t) => t.tipo === "previsao" || t.docPrevisao;
+    const avisoPrev = "Título de previsão: confira antes de confirmar";
+    Object.keys(res).forEach((id) => {
+      const r = res[id];
+      if ((r.situacao === "ok" || (r.situacao === "conferir" && !r.motivo)) && r.titulos.some(ehPrev)) {
+        res[id] = Object.assign({}, r, { situacao: "conferir", motivo: r.motivo ? r.motivo + " · " + avisoPrev : avisoPrev });
+      }
+    });
+    reembolsos.forEach((rb) => {
+      if (rb.situacao === "ok" && (rb.titulos || []).some(ehPrev)) { rb.situacao = "conferir"; rb.motivo = rb.motivo + " · " + avisoPrev; }
+    });
     return { res, sobra, compras, reembolsos };
   },
 
@@ -1163,7 +1177,7 @@ const CartaoConciliacaoBase = {
       if (!r.titulos.length) { const row = ws.addRow(base); row.getCell("v").numFmt = moeda; row.getCell("i").numFmt = moeda; return; }
       r.titulos.forEach((t, i) => {
         const row = ws.addRow(Object.assign({}, i === 0 ? base : { s: "", o: "", df: null, aj: "" }, {
-          t: t.titulo + "/" + t.parcela, c: t.credor, doc: t.documento, emp: t.empresaId, vt: t.valor / 100, vv: this.dataBr(t.vencimento), ti: t.tipo === "cartao" ? "Cartão" : "Previsão"
+          t: t.titulo + "/" + t.parcela, c: t.credor, doc: t.documento, emp: t.empresaId, vt: t.valor / 100, vv: this.dataBr(t.vencimento), ti: t.docPrevisao || t.tipo === "previsao" ? "Previsão" : (t.tipo === "cartao" ? "Cartão" : "Reembolso")
         }));
         ["v", "i", "vt", "df"].forEach((k) => { row.getCell(k).numFmt = moeda; });
         if (i === 0 && dif) row.getCell("df").font = { bold: true, color: { argb: dif > 0 ? "FFB45309" : "FFB91C1C" } };
@@ -1177,7 +1191,7 @@ const CartaoConciliacaoBase = {
     ];
     cab(ws2);
     u.sobra.forEach((t) => {
-      const row = ws2.addRow({ t: t.titulo + "/" + t.parcela, c: t.credor, doc: t.documento, emp: t.empresaId, em: this.dataBr(t.emissao), ve: this.dataBr(t.vencimento), v: t.valor / 100, ti: t.tipo === "cartao" ? "Cartão" : "Previsão", al: t.outroCartao || "" });
+      const row = ws2.addRow({ t: t.titulo + "/" + t.parcela, c: t.credor, doc: t.documento, emp: t.empresaId, em: this.dataBr(t.emissao), ve: this.dataBr(t.vencimento), v: t.valor / 100, ti: t.docPrevisao || t.tipo === "previsao" ? "Previsão" : (t.tipo === "cartao" ? "Cartão" : "Reembolso"), al: t.outroCartao || "" });
       row.getCell("v").numFmt = moeda;
     });
     const buf = await wb.xlsx.writeBuffer();
@@ -1228,7 +1242,7 @@ const CartaoConciliacaoBase = {
     const deps = (t.departamentos || []).map((d) => d.nome || d.id).join(", ");
     return `<div class="ccon-tit" title="${this.esc(t.credor + " · " + t.documento + " · empresa " + t.empresaId + (deps ? " · departamento " + deps : "") + (t.pago ? " · pago" : ""))}">`
       + `<strong class="ccon-tit-num">${this.esc(t.titulo)}/${this.esc(t.parcela)}</strong>`
-      + `<span class="ccon-tit-cred">${this.esc(t.credor)} <small class="ccla-fx">${this.esc(t.documento)}${t.tipo === "previsao" ? " · previsão" : ""}${t.tipo === "reembolso" ? " · reembolso" : ""}</small>`
+      + `<span class="ccon-tit-cred">${this.esc(t.credor)} <small class="ccla-fx">${this.esc(t.documento)}${t.tipo === "previsao" || t.docPrevisao ? " · previsão" : ""}${t.tipo === "reembolso" ? " · reembolso" : ""}</small>`
       + (t.foraData ? ` <small class="ccon-outra-data">vence ${this.esc(this.dataBr(t.vencimento))}</small>` : "")
       + (t.outroCartao ? ` <small class="ccon-outra-data">${this.esc(t.outroCartao)}</small>` : "") + `</span>`
       + `<span class="ccon-tit-valor">${this.esc(this.brl(t.valor))}</span></div>`;
@@ -1249,7 +1263,7 @@ const CartaoConciliacaoBase = {
         <input type="checkbox" ${marcados.has(t.chave) ? "checked" : ""} onchange="${this.NOME}.marcar('${this.esc(t.chave)}', this.checked)">
         <span class="ccon-op-tit">${this.esc(t.titulo)}/${this.esc(t.parcela)}</span>
         <span class="ccon-op-cred" title="${this.esc(t.credor)}">${this.esc(t.credor)}</span>
-        <span class="ccla-fx">${this.esc(t.documento)} · emp. ${this.esc(t.empresaId)}${(t.departamentos || []).length ? " · " + this.esc(t.departamentos.map((d) => d.nome || d.id).join(", ")) : ""}${this.depBate(l, t) ? "" : ` · <b class="ccon-outra-data">outro departamento</b>`} · emissão ${this.esc(this.dataBr(t.emissao))}${t.tipo === "previsao" ? " · previsão" : ""}${t.foraData ? ` · <b class="ccon-outra-data">vence ${this.esc(this.dataBr(t.vencimento))}</b>` : ""}${t.outroCartao ? ` · <b class="ccon-outra-data">${this.esc(t.outroCartao)}</b>` : ""}</span>
+        <span class="ccla-fx">${this.esc(t.documento)} · emp. ${this.esc(t.empresaId)}${(t.departamentos || []).length ? " · " + this.esc(t.departamentos.map((d) => d.nome || d.id).join(", ")) : ""}${this.depBate(l, t) ? "" : ` · <b class="ccon-outra-data">outro departamento</b>`} · emissão ${this.esc(this.dataBr(t.emissao))}${t.tipo === "previsao" || t.docPrevisao ? " · previsão" : ""}${t.foraData ? ` · <b class="ccon-outra-data">vence ${this.esc(this.dataBr(t.vencimento))}</b>` : ""}${t.outroCartao ? ` · <b class="ccon-outra-data">${this.esc(t.outroCartao)}</b>` : ""}</span>
         <span class="ccon-op-val">${this.esc(this.brl(t.valor))}</span>
       </label>`).join("");
     return `<tr class="ccon-painel-tr"><td colspan="8">
