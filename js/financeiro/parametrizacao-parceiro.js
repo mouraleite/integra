@@ -1238,6 +1238,9 @@ const ParametrizacaoParceiroApp = {
   persist() {
     this.items.forEach(p => this.normalizeItem(p));
     localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.items));
+    this._salvoEm = new Date();
+    const salvo = document.getElementById("pp-salvo");
+    if (salvo) salvo.textContent = this.textoSalvo();
     if (window.DadosNucleo) {
       // Grava a lista na tabela parcerias (uma linha por parceria; as que saíram da lista são apagadas).
       window.DadosNucleo.gravarConfig("partner_parametrizations", {
@@ -2793,20 +2796,161 @@ const ParametrizacaoParceiroApp = {
     this.render();
   },
 
+  /* ---------- Guia da tela (08/12/2026). Só lê a configuração; não grava nada. ---------- */
+  pendencias(p) {
+    const out = [];
+    if (!p) return out;
+    const add = (aba, texto) => out.push({ aba, texto });
+    if (!String(p.partnerName || "").trim()) add("geral", "Nome do parceiro ou sócio");
+    if (!p.companyId) add("geral", "Empresa");
+    const pessoas = (p.socios || []).filter((s) => s && s.id);
+    if (this.isMista(p)) {
+      if (!this.sociosPorPapel(p, "empreendedor").length) add("credor", "Nenhum empreendedor");
+      if (!this.sociosPorPapel(p, "terrenista").length) add("credor", "Nenhum terrenista");
+      if (!String(p.contaTerrenista || "").trim()) add("credor", "Conta do terrenista");
+      if (!String(p.contaDistribuicao || "").trim()) add("credor", "Conta da distribuição");
+    } else if (!pessoas.length) {
+      add("credor", "Nenhum " + this.rotuloCredor(p) + " cadastrado");
+    }
+    const cred = p.creditor || {};
+    const temDia = cred.paymentDayMode === "businessDays"
+      ? String(cred.paymentBusinessDays == null ? "" : cred.paymentBusinessDays) !== ""
+      : String(cred.paymentDay == null ? "" : cred.paymentDay) !== "";
+    if (pessoas.length && !temDia) add("credor", "Dia do pagamento");
+    const fecha = (lista) => Math.abs(lista.reduce((a, s) => a + (Number(s.sharePct) || 0), 0) - 100) < 0.01;
+    if (this.isSociedade(p) && pessoas.length && !fecha(pessoas)) add("credor", "A participação dos sócios não soma 100%");
+    if (this.isMista(p)) {
+      const emp = this.sociosPorPapel(p, "empreendedor");
+      const ter = this.sociosPorPapel(p, "terrenista");
+      if (emp.length && !fecha(emp)) add("credor", "A parte dos empreendedores não soma 100%");
+      if (ter.length >= 2 && !fecha(ter)) add("credor", "A parte dos terrenistas não soma 100%");
+    }
+    if (this.pedeFatiaCredor(p) && !fecha(pessoas)) add("credor", "A divisão da fatia entre os parceiros não soma 100%");
+    const conta = (n, um, varios) => n + " " + (n === 1 ? um : varios);
+    const semBanco = pessoas.filter((s) => !s.bankInfo).length;
+    if (semBanco) add("credor", conta(semBanco, "pessoa sem conta bancária escolhida", "pessoas sem conta bancária escolhida"));
+    const semPlano = pessoas.filter((s) => !this.normalizarPlanos(s).some((pl) => pl.id)).length;
+    if (semPlano) add("credor", conta(semPlano, "pessoa sem plano financeiro", "pessoas sem plano financeiro"));
+    const semDoc = pessoas.filter((s) => !s.docTipo).length;
+    if (semDoc) add("credor", conta(semDoc, "pessoa sem tipo de documento", "pessoas sem tipo de documento"));
+    const obras = p.obras || [];
+    if (!obras.length) add("obras", "Nenhuma obra incluída");
+    obras.forEach((o) => {
+      if (!(o.costCenters || []).some((c) => c.inAccount)) add("obras", "Obra " + (o.code || "sem código") + " sem centro de custo marcado");
+    });
+    return out;
+  },
+
+  textoSalvo() {
+    if (!this._salvoEm) return "As alterações são salvas automaticamente";
+    const d = this._salvoEm;
+    return "Salvo automaticamente às " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  },
+
+  TIPOS: [
+    { id: "parceria", nome: "Parceria", icone: "handshake", frase: "Rateio por obra. Um ou mais parceiros dividem a fatia da obra." },
+    { id: "sociedade", nome: "Sociedade", icone: "users", frase: "Sócios com % de participação. Sem rateio por obra; recebem pela distribuição de lucro." },
+    { id: "mista", nome: "Mista", icone: "git-merge", frase: "Terrenista com rateio por obra e empreendedores com participação." }
+  ],
+
+  tiposHtml(nome, atual, onchange) {
+    return `<div class="pp-tipos">${this.TIPOS.map((t) => `<label class="pp-tipo${atual === t.id ? " is-on" : ""}">
+        <input type="radio" name="${nome}" value="${t.id}" ${atual === t.id ? "checked" : ""}${onchange ? ` onchange="${onchange.replace("%K", t.id)}"` : ` onchange="this.closest('.pp-tipos').querySelectorAll('.pp-tipo').forEach((x)=>x.classList.toggle('is-on', x.contains(this)))"`}>
+        <span class="pp-tipo-ico"><i data-lucide="${t.icone}"></i></span>
+        <span class="pp-tipo-nome">${t.nome}</span>
+        <span class="pp-tipo-frase">${t.frase}</span>
+      </label>`).join("")}</div>`;
+  },
+
+  /** Troca o tipo pedindo confirmação quando já há pessoas ou obras. Os dados continuam salvos. */
+  escolherTipo(kind) {
+    const p = this.current();
+    if (!p || this.kindOf(p) === kind) return;
+    const tem = (p.socios || []).some((s) => s && s.id) || (p.obras || []).length;
+    const nome = (this.TIPOS.find((t) => t.id === kind) || {}).nome || kind;
+    if (tem && !confirm("Trocar o tipo para " + nome + "?\n\nAs pessoas, obras e centros continuam salvos. Muda o que a tela pede e como a prestação de contas é calculada.")) {
+      this.render();
+      return;
+    }
+    this.updateField("kind", kind);
+  },
+
+  passos(p) {
+    const sociedade = this.isSociedade(p);
+    return [
+      { id: "geral", label: "Dados gerais", icon: "sliders-horizontal" },
+      { id: "credor", label: sociedade ? "Sócios" : (this.isMista(p) ? "Quem recebe" : "Parceiros"), icon: "user" },
+      { id: "obras", label: "Obras e centros", icon: "building-2" },
+      { id: "rateio", label: sociedade ? "Participação" : "Rateio DFC", icon: sociedade ? "users" : "pie-chart" }
+    ];
+  },
+
+  navPassosHtml(p, tab) {
+    const passos = this.passos(p);
+    const i = passos.findIndex((x) => x.id === tab);
+    const ant = i > 0 ? passos[i - 1] : null;
+    const prox = i >= 0 && i < passos.length - 1 ? passos[i + 1] : null;
+    if (!ant && !prox) return "";
+    return `<div class="pp-nav-passos">
+      ${ant ? `<button type="button" class="btn btn-secondary" onclick="ParametrizacaoParceiroApp.setDetailTab('${ant.id}')"><i data-lucide="arrow-left"></i> ${this.esc(ant.label)}</button>` : "<span></span>"}
+      ${prox ? `<button type="button" class="btn btn-primary" onclick="ParametrizacaoParceiroApp.setDetailTab('${prox.id}')">Próximo: ${this.esc(prox.label)} <i data-lucide="arrow-right"></i></button>` : ""}
+    </div>`;
+  },
+
+  expandirTudo(abrir) {
+    this.expanded = this.expanded || new Set();
+    const groups = (this.dfcVisao() || {}).groups || [];
+    if (abrir) groups.forEach((g) => this.expanded.add(String(g.id)));
+    else this.expanded.clear();
+    this._rateioTudoAberto = !!abrir;
+    this.renderKeepScroll();
+  },
+
+  /** Filtra a árvore do rateio na tela. Não muda nada salvo. */
+  filtrarRateio(q) {
+    this.rateioBusca = q || "";
+    const t = this.normSearch(q);
+    if (t && !this._rateioTudoAberto) {
+      this.expandirTudo(true);
+      const inp = document.getElementById("pp-rateio-busca");
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    }
+    const box = document.getElementById("pp-tree-scroll");
+    if (!box) return;
+    box.querySelectorAll("[data-pp-conta]").forEach((el) => {
+      el.hidden = !!t && !this.normSearch(el.getAttribute("data-pp-txt")).includes(t);
+    });
+    Array.from(box.querySelectorAll("[data-pp-no]")).reverse().forEach((el) => {
+      if (!t) { el.hidden = false; return; }
+      if (this.normSearch(el.getAttribute("data-pp-txt")).includes(t)) {
+        el.hidden = false;
+        el.querySelectorAll("[data-pp-conta],[data-pp-no]").forEach((x) => { x.hidden = false; });
+        return;
+      }
+      el.hidden = !el.querySelector("[data-pp-conta]:not([hidden]), [data-pp-no]:not([hidden])");
+    });
+  },
+
   list() {
     return this.items;
   },
 
   listHtml() {
     if (!this.items.length) {
-      return `<div style="padding:16px;color:#94a3b8;font-size:0.8rem;">Nenhuma prestação de contas cadastrada.</div>`;
+      return `<div class="pp-lista-vazia">Nenhuma prestação de contas cadastrada.</div>`;
     }
-    return this.items.map(raw => {
+    const q = this.normSearch(this.listaBusca);
+    const grupos = { parceria: [], sociedade: [], mista: [] };
+    this.items.forEach((raw) => {
       const p = this.normalizeItem(raw);
+      const obras = (p.obras || []).map(o => o.code).filter(Boolean).join(", ");
+      if (q && !this.normSearch([p.partnerName, p.companyName, p.companyId, obras].join(" ")).includes(q)) return;
+      grupos[this.kindOf(p)].push(p);
+    });
+    const item = (p) => {
       const active = p.id === this.selectedId;
       const nCc = (p.obras || []).reduce((acc, o) => acc + (o.costCenters || []).filter(c => c.inAccount).length, 0);
       const obras = (p.obras || []).map(o => o.code).filter(Boolean).join(", ") || "—";
-      const tipo = this.kindLabel(p);
       const nPessoas = (p.socios || []).filter(s => s.id).length;
       const rateioTxt = [...new Set((p.obras || []).map(o => o.defaultPartnerShare + "%"))].join(" / ") || "sem rateio";
       const nEmp = this.sociosPorPapel(p, "empreendedor").length;
@@ -2816,12 +2960,20 @@ const ParametrizacaoParceiroApp = {
         : (this.isMista(p)
           ? (nEmp + " empreendedores · " + nTerr + (nTerr === 1 ? " terrenista · " : " terrenistas · ") + rateioTxt)
           : (nPessoas + (nPessoas === 1 ? " parceiro · " : " parceiros · ") + rateioTxt));
+      const faltas = this.pendencias(p);
+      const selo = faltas.length
+        ? `<span class="pp-selo is-falta" title="${this.esc(faltas.map((f) => f.texto).join(" · "))}">Falta ${faltas.length === 1 ? "1 item" : faltas.length + " itens"}</span>`
+        : `<span class="pp-selo is-ok">Completa</span>`;
       return `<button type="button" class="pp-lista-item${active ? " is-on" : ""}" onclick="ParametrizacaoParceiroApp.select('${p.id}')">
         <span class="pp-lista-nome">${this.esc(p.partnerName)}</span>
-        <span class="pp-lista-tipo">${this.esc(tipo)}</span>
+        <span class="pp-lista-linha"><span class="pp-lista-tipo">${this.esc(this.kindLabel(p))}</span>${selo}</span>
         <span class="pp-lista-meta">Obras ${this.esc(obras)} · ${nCc} C.C. · ${this.esc(shares)}</span>
       </button>`;
-    }).join("");
+    };
+    const nomes = { parceria: "Parcerias", sociedade: "Sociedades", mista: "Mistas" };
+    const html = ["parceria", "sociedade", "mista"].filter((k) => grupos[k].length).map((k) =>
+      `<div class="pp-lista-grupo">${nomes[k]} <span>${grupos[k].length}</span></div>${grupos[k].map(item).join("")}`).join("");
+    return html || `<div class="pp-lista-vazia">Nada encontrado para "${this.esc(this.listaBusca)}".</div>`;
   },
 
   esc(s) {
@@ -2867,17 +3019,22 @@ const ParametrizacaoParceiroApp = {
     const p = this.selectedId === "__new__" ? null : this.current();
     if (p && !this.selectedObraCode && p.obras[0]) this.selectedObraCode = p.obras[0].code;
     root.innerHTML = `
-      <div style="display:flex;flex-direction:column;height:calc(100vh - 85px);font-family:inherit;">
-        <div style="display:flex;flex:1;min-height:0;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
-          <div style="width:260px;background:#fff;border-right:1px solid #e2e8f0;display:flex;flex-direction:column;flex-shrink:0;">
-            <div style="padding:12px;border-bottom:1px solid #f1f5f9;">
+      <div class="pp-tela">
+        <div class="pp-shell">
+          <div class="pp-lado">
+            <div class="pp-lado-topo">
               <button onclick="ParametrizacaoParceiroApp.startNew()" class="btn btn-primary" style="width:100%;height:34px;font-size:0.8rem;">
                 <i data-lucide="plus" style="width:14px;"></i> Nova prestação de contas
               </button>
+              <div class="pp-busca">
+                <i data-lucide="search"></i>
+                <input id="pp-lista-busca" placeholder="Buscar parceiro, obra ou empresa" value="${this.esc(this.listaBusca || "")}"
+                  oninput="ParametrizacaoParceiroApp.listaBusca=this.value;ParametrizacaoParceiroApp.renderListOnly()">
+              </div>
             </div>
-            <div id="pp-list" style="flex:1;overflow:auto;padding:10px;">${this.listHtml()}</div>
+            <div id="pp-list">${this.listHtml()}</div>
           </div>
-          <div id="pp-detail-scroll" style="flex:1;overflow:auto;padding:16px 18px;min-width:0;">
+          <div id="pp-detail-scroll">
             ${this.selectedId === "__new__" ? this.newFormHtml() : (p ? this.detailHtml(p) : this.emptyHtml())}
           </div>
         </div>
@@ -2885,6 +3042,7 @@ const ParametrizacaoParceiroApp = {
     `;
     if (window.lucide) lucide.createIcons();
     this.bindVinculoFiltros();
+    if (this.rateioBusca && (this.detailTab === "rateio") && document.getElementById("pp-tree-scroll")) this.filtrarRateio(this.rateioBusca);
     if (this._keepScrollPos) {
       const pos = this._keepScrollPos;
       this._keepScrollPos = null;
@@ -2902,7 +3060,7 @@ const ParametrizacaoParceiroApp = {
     const companies = this.eligibleCompanies();
     const field = "font-size:0.75rem;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:4px;min-width:0;width:100%;";
     const input = "width:100%;max-width:100%;height:36px;border:1px solid #e2e8f0;border-radius:6px;padding:0 10px;box-sizing:border-box;";
-    return `<div class="crm-card" style="padding:20px;max-width:560px;width:100%;overflow:hidden;box-sizing:border-box;">
+    return `<div class="crm-card" style="padding:20px;max-width:720px;width:100%;overflow:hidden;box-sizing:border-box;">
       <h3 style="margin:0 0 6px;color:var(--color-primary);">Nova prestação de contas</h3>
       <p style="margin:0 0 16px;color:#64748b;font-size:0.82rem;line-height:1.45;">
         Informe a empresa (cobrança interna), o nome e se é <strong>parceria</strong>, <strong>sociedade</strong> ou <strong>mista</strong>.
@@ -2920,17 +3078,7 @@ const ParametrizacaoParceiroApp = {
         </label>
         <div>
           <div style="font-size:0.75rem;font-weight:700;color:#475569;margin-bottom:6px;">Tipo</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <label style="display:inline-flex;align-items:center;gap:6px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;cursor:pointer;font-size:0.82rem;font-weight:700;color:#334155;">
-              <input type="radio" name="pp-new-kind" value="parceria" checked> Parceria
-            </label>
-            <label style="display:inline-flex;align-items:center;gap:6px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;cursor:pointer;font-size:0.82rem;font-weight:700;color:#334155;">
-              <input type="radio" name="pp-new-kind" value="sociedade"> Sociedade
-            </label>
-            <label style="display:inline-flex;align-items:center;gap:6px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;cursor:pointer;font-size:0.82rem;font-weight:700;color:#334155;">
-              <input type="radio" name="pp-new-kind" value="mista"> Mista
-            </label>
-          </div>
+          ${this.tiposHtml("pp-new-kind", "parceria", "")}
         </div>
       </div>
       <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;">
@@ -2944,33 +3092,50 @@ const ParametrizacaoParceiroApp = {
     const obra = this.currentObra(p);
     const inAccount = ((obra && obra.costCenters) || []).filter(c => c.inAccount);
     const sociedade = this.isSociedade(p);
-    const tab = this.detailTab || "geral";
+    const tab = this.detailTab === "centros" ? "obras" : (this.detailTab || "geral");
     const nObras = (p.obras || []).length;
     const nSocios = (p.socios || []).filter(s => s.id).length;
-    const credOk = this.variosCredores(p) ? nSocios > 0 : !!(p.creditor && p.creditor.id);
-    const btn = (id, label, icon, count) =>
-      `<button type="button" role="tab" aria-selected="${tab === id}" class="ml-tab${tab === id ? " is-active" : ""}" onclick="ParametrizacaoParceiroApp.setDetailTab('${id}')"><i data-lucide="${icon}"></i> ${label}${count ? ` <span class="ml-tab-count">${count}</span>` : ""}</button>`;
+    const faltas = this.pendencias(p);
+    const passos = this.passos(p);
+    const faltasDe = (id) => faltas.filter((f) => f.aba === id).length + (id === "rateio" && !sociedade && !nObras ? 1 : 0);
+    const btn = (passo, n) => {
+      const nf = faltasDe(passo.id);
+      const marca = nf ? `<span class="pp-passo-falta" title="${nf} pendência${nf === 1 ? "" : "s"}">${nf}</span>` : `<span class="pp-passo-ok">✓</span>`;
+      return `<button type="button" role="tab" aria-selected="${tab === passo.id}" class="ml-tab pp-passo${tab === passo.id ? " is-active" : ""}" onclick="ParametrizacaoParceiroApp.setDetailTab('${passo.id}')"><span class="pp-passo-n">${n}</span> ${passo.label} ${marca}</button>`;
+    };
     let body = "";
     if (tab === "credor") body = this.credorTabHtml(p);
-    else if (tab === "obras" || tab === "centros") body = this.obrasTabHtml(p, obra, sociedade, inAccount);
+    else if (tab === "obras") body = this.obrasTabHtml(p, obra, sociedade, inAccount);
     else if (tab === "rateio") body = (obra || sociedade) ? this.matrixHtml(p) : this.needObraHtml();
     else body = this.geralTabHtml(p, sociedade);
+    const faltasHtml = !faltas.length ? "" : `<details class="pp-faltas"${this._faltasFechado ? "" : " open"} ontoggle="ParametrizacaoParceiroApp._faltasFechado=!this.open">
+        <summary><i data-lucide="alert-triangle"></i> Falta configurar (${faltas.length})</summary>
+        <ul>${faltas.map((f) => {
+          const passo = passos.find((x) => x.id === f.aba) || passos[0];
+          return `<li><span>${this.esc(f.texto)}</span><button type="button" onclick="ParametrizacaoParceiroApp.setDetailTab('${passo.id}')">Ir para ${this.esc(passo.label)}</button></li>`;
+        }).join("")}</ul>
+      </details>`;
     return `
       <div style="display:flex;flex-direction:column;gap:0;min-width:0;">
-        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;margin-bottom:12px;">
+        <div class="pp-cab">
           <div>
-            <div style="font-size:0.72rem;font-weight:700;color:#64748b;text-transform:uppercase;">Empresa ${this.esc(p.companyId)}</div>
-            <div style="font-size:1.05rem;font-weight:800;color:#0f172a;">${this.esc(p.companyName)}</div>
-            <div style="font-size:0.78rem;color:#64748b;margin-top:2px;">${this.esc(p.partnerName)} · ${this.kindLabel(p)}</div>
+            <div class="pp-cab-emp">Empresa ${this.esc(p.companyId)} · ${this.esc(p.companyName)}</div>
+            <div class="pp-cab-nome">${this.esc(p.partnerName)}</div>
+            <div class="pp-cab-resumo">
+              <span class="pp-lista-tipo">${this.kindLabel(p)}</span>
+              <span><i data-lucide="building-2"></i> ${nObras} obra${nObras === 1 ? "" : "s"}</span>
+              <span><i data-lucide="users"></i> ${nSocios} ${nSocios === 1 ? this.rotuloCredor(p) : this.rotuloCredor(p, true).toLowerCase()}</span>
+              ${faltas.length ? `<span class="pp-selo is-falta">Falta ${faltas.length === 1 ? "1 item" : faltas.length + " itens"}</span>` : `<span class="pp-selo is-ok">Configuração completa</span>`}
+            </div>
           </div>
+          <div class="pp-salvo"><i data-lucide="cloud"></i> <span id="pp-salvo">${this.esc(this.textoSalvo())}</span></div>
         </div>
-        <div class="ml-tabs" role="tablist" style="margin-bottom:16px;">
-          ${btn("geral", "Geral", "sliders-horizontal")}
-          ${btn("credor", "Credor", "user", this.variosCredores(p) ? (nSocios || "") : (credOk ? "✓" : ""))}
-          ${btn("obras", "Obras e centros", "building-2", nObras || "")}
-          ${btn("rateio", sociedade ? "Sociedade" : "Rateio DFC", sociedade ? "users" : "pie-chart")}
+        ${faltasHtml}
+        <div class="ml-tabs pp-passos" role="tablist" style="margin-bottom:16px;">
+          ${passos.map((x, i) => btn(x, i + 1)).join("")}
         </div>
         ${body}
+        ${this.navPassosHtml(p, tab)}
       </div>
     `;
   },
@@ -2989,7 +3154,9 @@ const ParametrizacaoParceiroApp = {
       ${obras.map(o => {
         const on = String(o.code) === String(this.selectedObraCode);
         const pct = sociedade ? "" : `<span class="ml-tab-count">${this.esc(String(o.defaultPartnerShare).replace(".", ","))}%</span>`;
-        return `<button type="button" role="tab" aria-selected="${on ? "true" : "false"}" class="ml-tab${on ? " is-active" : ""}" onclick="ParametrizacaoParceiroApp.selectObra('${this.esc(o.code)}')"><i data-lucide="building-2"></i> Obra ${this.esc(o.code)}${pct}</button>`;
+        const nCc = (o.costCenters || []).filter((c) => c.inAccount).length;
+        const cc = `<span class="pp-obra-cc${nCc ? "" : " is-falta"}" title="Centros de custo que entram na conta">${nCc} C.C.</span>`;
+        return `<button type="button" role="tab" aria-selected="${on ? "true" : "false"}" class="ml-tab${on ? " is-active" : ""}" onclick="ParametrizacaoParceiroApp.selectObra('${this.esc(o.code)}')"><i data-lucide="building-2"></i> Obra ${this.esc(o.code)}${pct}${cc}</button>`;
       }).join("")}
     </div>`;
   },
@@ -3004,7 +3171,6 @@ const ParametrizacaoParceiroApp = {
             <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Dados gerais</h3>
             <p style="margin:0;font-size:0.78rem;color:#64748b;">Empresa, nome do parceiro e o tipo da prestação de contas.</p>
           </div>
-          <button class="btn btn-secondary" onclick="ParametrizacaoParceiroApp.removeCurrent()" style="color:#dc2626;border-color:#fecaca;">Excluir</button>
         </div>
         <div style="display:flex;flex-direction:column;gap:12px;margin-top:14px;min-width:0;">
           <label style="font-size:0.75rem;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:4px;min-width:0;">Empresa
@@ -3018,17 +3184,9 @@ const ParametrizacaoParceiroApp = {
           </label>
           <div>
             <div style="font-size:0.75rem;font-weight:700;color:#475569;margin-bottom:6px;">Tipo</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <label style="display:inline-flex;align-items:center;gap:6px;border:1px solid ${p.kind === "parceria" ? "#105436" : "#e2e8f0"};background:${p.kind === "parceria" ? "#e8f5ee" : "#fff"};border-radius:8px;padding:8px 12px;cursor:pointer;font-size:0.82rem;font-weight:700;">
-                <input type="radio" name="pp-kind" ${p.kind === "parceria" ? "checked" : ""} onchange="ParametrizacaoParceiroApp.updateField('kind','parceria')"> Parceria
-              </label>
-              <label style="display:inline-flex;align-items:center;gap:6px;border:1px solid ${p.kind === "sociedade" ? "#105436" : "#e2e8f0"};background:${p.kind === "sociedade" ? "#e8f5ee" : "#fff"};border-radius:8px;padding:8px 12px;cursor:pointer;font-size:0.82rem;font-weight:700;">
-                <input type="radio" name="pp-kind" ${p.kind === "sociedade" ? "checked" : ""} onchange="ParametrizacaoParceiroApp.updateField('kind','sociedade')"> Sociedade
-              </label>
-              <label style="display:inline-flex;align-items:center;gap:6px;border:1px solid ${p.kind === "mista" ? "#105436" : "#e2e8f0"};background:${p.kind === "mista" ? "#e8f5ee" : "#fff"};border-radius:8px;padding:8px 12px;cursor:pointer;font-size:0.82rem;font-weight:700;">
-                <input type="radio" name="pp-kind" ${p.kind === "mista" ? "checked" : ""} onchange="ParametrizacaoParceiroApp.updateField('kind','mista')"> Mista
-              </label>
-            </div>
+            ${this.tiposHtml("pp-kind", this.kindOf(p), "ParametrizacaoParceiroApp.escolherTipo('%K')")}
+            <details class="pp-saiba">
+              <summary>Saiba mais sobre ${this.esc(this.kindLabel(p).toLowerCase())}</summary>
             <p style="margin:8px 0 0;font-size:0.78rem;color:#64748b;line-height:1.4;">
               ${p.kind === "sociedade"
                 ? "Sociedade: não aplica rateio por obra. Cada sócio tem um percentual de participação e recebe pela distribuição de lucro."
@@ -3036,10 +3194,18 @@ const ParametrizacaoParceiroApp = {
                   ? "Mista: há um parceiro terrenista, com rateio por obra, e o empreendedor pode ter sócios. O centro de custo dos sócios empreendedores é cadastrado à parte do centro do terrenista."
                   : "Parceria: pode ter vários parceiros, cada um com o seu percentual, como os sócios. O rateio por obra continua na aba Rateio DFC. O centro de custo não entra no credor: a variação do 13301 é paga no 13300, na conta cadastrada no 13301, e a do 13401 no 13400, na conta do 13401.")}
             </p>
+            </details>
           </div>
         </div>
       </div>
       ${this.retencaoSaldoHtml(p)}
+      <div class="crm-card pp-perigo">
+        <div>
+          <strong>Excluir esta prestação de contas</strong>
+          <span>Apaga só a configuração de ${this.esc(p.partnerName)}. Pede confirmação antes.</span>
+        </div>
+        <button class="btn btn-secondary" onclick="ParametrizacaoParceiroApp.removeCurrent()">Excluir</button>
+      </div>
     `;
   },
 
@@ -3203,7 +3369,7 @@ const ParametrizacaoParceiroApp = {
             <span class="pp-pessoa-nome">${this.esc(s.name)}</span>
             <span class="pp-pessoa-doc">ID ${this.esc(s.id)}${s.cpfCnpj ? " · " + this.esc(s.cpfCnpj) : ""}</span>
           </span>
-          <span class="pp-pessoa-chips">${this.chipsSocioHtml(p, s)}</span>
+          <span class="pp-pessoa-chips">${this.chipsSocioHtml(p, s)}${s.bankInfo ? "" : `<span class="pp-chip is-falta">Sem banco</span>`}${mostraPct && (s.sharePct === "" || s.sharePct == null) ? `<span class="pp-chip is-falta">Sem %</span>` : ""}</span>
           ${pctResumo}
         </button>
         ${aberto ? `<div class="pp-pessoa-corpo">
@@ -3259,7 +3425,11 @@ const ParametrizacaoParceiroApp = {
             <strong id="pp-socios-resto${papel ? "-" + papel : ""}" style="color:${Math.abs(resto) < 0.001 ? "#105436" : "#b45309"};">${this.fmtPct(resto)}%</strong>
           </div>` : ""}
         </div>
-        ${opt.semDia ? "" : `<div style="margin-bottom:14px;">
+        ${mostraPct && socios.length ? `<div class="pp-soma${Math.abs(resto) < 0.001 ? " is-ok" : ""}">
+          <div class="pp-soma-barra"><div style="width:${Math.max(0, Math.min(100, total))}%;"></div></div>
+          <span>${Math.abs(resto) < 0.001 ? "Soma 100% ✓" : (resto > 0 ? "Soma " + this.fmtPct(total) + "% · faltam " + this.fmtPct(resto) + "%" : "Soma " + this.fmtPct(total) + "% · passou " + this.fmtPct(-resto) + "%")}</span>
+        </div>` : ""}
+        ${opt.semDia ? "" : `<div class="pp-dia">
           <div style="font-size:0.75rem;font-weight:700;color:#475569;margin-bottom:8px;">${papel === "terrenista" ? "Dia do pagamento do terrenista. A transferência de cada empreendedor sai neste mesmo dia." : ("Dia do pagamento dos " + pessoas.toLowerCase())}</div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
             ${modeBtn("monthDay", "Dia do mês")}
@@ -3411,7 +3581,7 @@ const ParametrizacaoParceiroApp = {
       <div class="crm-card pp-obras">
         <div class="pp-obras-intro">
           <h3>Obras deste terrenista</h3>
-          <p>Escolha a obra e marque os centros que entram na prestação de contas.</p>
+          <p>1. Digite o código da obra (ex.: 133) e clique em Incluir obra. 2. Escolha a obra abaixo e marque os centros que entram na prestação de contas.</p>
         </div>
         ${this.obraChipsHtml(p, sociedade)}
         <div class="pp-obras-nova">
@@ -3632,15 +3802,30 @@ const ParametrizacaoParceiroApp = {
             <i data-lucide="folder-tree" style="width:16px;height:16px;"></i>
             Rateio DFC — obra ${this.esc(obra && obra.code)} · ${this.esc(visao.name)}
           </span>
-          <div style="font-size:0.72rem;color:#64748b;margin-top:4px;line-height:1.4;">
-            Contas 1.xxx entram como receita e 2.xxx como despesa. Campo em branco herda ${def}%.
-            Desmarcar um grupo tira as contas; dá para incluir de volta uma a uma ou o grupo inteiro.
+          <div class="pp-legenda">
+            <span><i class="pp-leg-barra"></i> parte do parceiro</span>
+            <span><b>Fora</b> não entra no rateio</span>
+            <span><b>Parcial</b> só parte das contas do grupo</span>
+            <span><b>Exceção</b> grupo fora, contas incluídas uma a uma</span>
+            <span>Campo vazio usa o padrão da obra (${def}%)</span>
+            <span>Contas 1.xxx entram como receita e 2.xxx como despesa</span>
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
+          <div class="pp-rateio-ferr">
+            <div class="pp-busca">
+              <i data-lucide="search"></i>
+              <input id="pp-rateio-busca" placeholder="Buscar conta ou grupo" value="${this.esc(this.rateioBusca || "")}" oninput="ParametrizacaoParceiroApp.filtrarRateio(this.value)">
+            </div>
+            <button type="button" class="btn btn-outline" onclick="ParametrizacaoParceiroApp.expandirTudo(true)"><i data-lucide="chevrons-down"></i> Expandir tudo</button>
+            <button type="button" class="btn btn-outline" onclick="ParametrizacaoParceiroApp.expandirTudo(false)"><i data-lucide="chevrons-up"></i> Recolher tudo</button>
+          </div>
+          <details class="pp-acoes">
+            <summary><i data-lucide="wand-2"></i> Ações em massa</summary>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">
             <button type="button" class="btn btn-outline" title="Apaga o percentual digitado em cada conta. Todas voltam a usar o percentual padrão desta obra." onclick="ParametrizacaoParceiroApp.applyDefaultToAll()" style="height:36px;font-size:0.78rem;white-space:nowrap;">Usar padrão em todas</button>
             <button type="button" class="btn btn-primary" title="Copia as contas ligadas e desligadas desta obra para as outras obras deste parceiro. O percentual de cada obra não muda." onclick="ParametrizacaoParceiroApp.replicarLigacoes()" style="height:36px;font-size:0.78rem;white-space:nowrap;">Replicar nas outras obras</button>
             ${this.importarRateioHtml()}
           </div>
+          </details>
         </div>
         <div id="pp-tree-scroll" style="flex:1;overflow:auto;padding:15px;background:#fff;">
           ${body || `<div style="text-align:center;color:#94a3b8;padding:28px;font-size:0.85rem;">DFC Padrão sem nós. Configure em Plano Financeiro e Visões.</div>`}
@@ -3681,7 +3866,7 @@ const ParametrizacaoParceiroApp = {
       : `<span style="width:14px;"></span>`;
 
     let html = `
-      <div style="margin-left:${level * 20}px;margin-bottom:5px;opacity:${na ? 0.72 : 1};">
+      <div data-pp-no data-pp-txt="${this.esc(node.name)}" style="margin-left:${level * 20}px;margin-bottom:5px;opacity:${na ? 0.72 : 1};">
         <div style="background:${bg};border:1px solid #e2e8f0;border-left:4px solid ${borderLeft};border-radius:6px;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 1px 2px rgba(0,0,0,0.02);">
           <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
             ${chevron}
@@ -3699,7 +3884,7 @@ const ParametrizacaoParceiroApp = {
         accounts.forEach(accId => {
           const naAcc = this.isAccountNA(p, accId);
           html += `
-            <div style="background:#fff;border:1px solid #cbd5e1;padding:4px 8px;border-radius:4px;font-size:0.75rem;display:flex;justify-content:space-between;align-items:center;gap:8px;opacity:${naAcc ? 0.72 : 1};">
+            <div data-pp-conta data-pp-txt="${this.esc(accId + " " + this.catName(accId))}" style="background:#fff;border:1px solid #cbd5e1;padding:4px 8px;border-radius:4px;font-size:0.75rem;display:flex;justify-content:space-between;align-items:center;gap:8px;opacity:${naAcc ? 0.72 : 1};">
               <div style="min-width:0;"><strong style="color:#0f172a;">${this.esc(accId)}</strong> <span style="color:#64748b;">${this.esc(this.catName(accId))}</span></div>
               ${this.rateioControlsHtml(p, accId, true, false, naAcc, false)}
             </div>`;
