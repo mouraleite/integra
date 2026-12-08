@@ -716,7 +716,7 @@ const AdiantamentosApp = {
       const soma = docs.reduce((a, d) => a + d.saldo, 0);
       total += soma;
       const c = docs[0];
-      html += `<tr class="adto-grupo"><td></td><td colspan="6" title="${this.esc(c.credor)}">${this.esc(c.credorId)} - ${this.esc(c.credor)} <span class="adto-emp">· Emp. ${this.esc(c.empresaId)}</span></td>
+      html += `<tr class="adto-grupo"><td></td><td colspan="6" title="${this.esc(c.credor + " · " + c.empresaId + " - " + c.empresa)}">${this.esc(c.credorId)} - ${this.esc(c.credor)} <span class="adto-emp">· ${this.esc(c.empresaId)} - ${this.esc(c.empresa)}</span></td>
         <td class="is-right">${this.esc(this.moeda(soma))}</td><td colspan="4"></td></tr>`;
       docs.forEach((d) => { html += this.linhaDoc(d); });
     });
