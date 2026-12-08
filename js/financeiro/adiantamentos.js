@@ -581,6 +581,17 @@ const AdiantamentosApp = {
     if (!nome) this.buscarDepartamentos(false);
   },
 
+  /**
+   * A escolha manual só aparece quando há dúvida: departamento não achado, ou contrato sem modelo com nome
+   * de departamento cujos títulos estão em departamentos diferentes. Se já foi escolhido, continua
+   * aparecendo para poder voltar ao automático. Pedido e contrato resolvidos pelo Sienge não mostram.
+   */
+  temConflito(d) {
+    if (d.depManual) return true;
+    if (!d.departamento) return !!d.depBuscadoEm;
+    return d.depOrigem === "titulos" && Array.isArray(d.depTodos) && d.depTodos.length > 1;
+  },
+
   origemTexto(d) {
     if (d.depManual) return "escolhido manualmente";
     if (d.depOrigem === "pedido") return "do pedido de compra no Sienge";
@@ -688,10 +699,11 @@ const AdiantamentosApp = {
           <tbody>${movs}</tbody>
         </table>
         <p class="adto-dica adto-depsel">Departamento: <strong>${this.esc(d.departamento || "não achado")}</strong>${this.origemTexto(d) ? " · " + this.esc(this.origemTexto(d)) : ""}.
-          Trocar: <select onclick="event.stopPropagation()" onchange='AdiantamentosApp.escolherDepartamento(${jsChave}, this.value)'>
+          ${this.temConflito(d) ? `<br><span class="adto-conflito">${d.departamento ? "Os títulos deste contrato estão em departamentos diferentes. Confirme o departamento que emitiu o contrato:" : "Não achei o departamento no Sienge. Escolha o departamento que emitiu:"}</span>
+          <select onclick="event.stopPropagation()" onchange='AdiantamentosApp.escolherDepartamento(${jsChave}, this.value)'>
             <option value="">${d.depManual ? "Voltar ao automático" : "Automático"}</option>
             ${[...(this._catDep ? this._catDep.values() : [])].sort((x, y) => x.localeCompare(y, "pt-BR")).map((n) => `<option value="${this.esc(n)}" ${d.depManual === n ? "selected" : ""}>${this.esc(n)}</option>`).join("")}
-          </select></p>
+          </select>` : ""}</p>
         ${d.titulos && d.titulos.length ? `<p class="adto-dica">Título(s) no Sienge: ${d.titulos.map((t) => this.esc(t)).join(", ")}</p>` : ""}
       </td></tr>`;
     }
@@ -807,6 +819,7 @@ const AdiantamentosApp = {
         #adiantamentos-root .adto-movs td.adto-obs { white-space:normal; overflow:visible; text-overflow:clip; }
         #adiantamentos-root .adto-dica { margin:4px 0 8px; font-size:0.76rem; color:#475569; }
         #adiantamentos-root .adto-cinza { color:#94a3b8; }
+        #adiantamentos-root .adto-conflito { color:#9a3412; font-weight:600; }
         #adiantamentos-root .adto-depsel select { height:28px; border:1px solid #cbd5e1; border-radius:6px; font:inherit; font-size:0.76rem; margin-left:4px; background:#fff; }
         #adiantamentos-root .adto-novo { color:#1d4ed8; font-weight:700; }
         #adiantamentos-root .adto-sobe { color:#b91c1c; font-weight:700; }
