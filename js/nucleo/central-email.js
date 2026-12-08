@@ -3761,7 +3761,9 @@ const CentralEmailApp = {
 
   /** Administrador: manda o e-mail deste template agora só para este cliente (no e-mail do Sienge). */
   botaoEnviarUm(t, c) {
-    if (!t || !c || !this.souAdmin() || t.status !== "aprovado") return "";
+    if (!t || !c || !this.souAdmin() || (t.status !== "aprovado" && t.status !== "pendente")) return "";
+    // Aguardando aprovação: o administrador pode testar com um cliente antes de aprovar (WeSend e WhatsApp incluídos).
+    if (t.status === "pendente") return `<button type="button" class="btn btn-secondary" title="Template aguardando aprovação: envia um teste só para este cliente, no e-mail (e WhatsApp) do Sienge" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}', { customerId: '${this.esc(c.customerId)}', saleId: '${this.esc(c.saleId)}' })"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar teste para este cliente</button>`;
     return `<button type="button" class="btn btn-secondary" title="Enviar este e-mail agora só para este cliente, no e-mail cadastrado no Sienge" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}', { customerId: '${this.esc(c.customerId)}', saleId: '${this.esc(c.saleId)}' })"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar agora para este cliente</button>`;
   },
 
@@ -4073,7 +4075,7 @@ const CentralEmailApp = {
     const t = this.achar(id);
     if (!t) return;
     const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
-    if (t.status !== "aprovado") return avisar("Aprove o template antes de enviar.");
+    if (t.status !== "aprovado" && !(soCliente && t.status === "pendente")) return avisar("Aprove o template antes de enviar.");
     if (this.soManual(t)) {
       if (soCliente) return avisar("Este template é de adimplentes/quitados: use o Disparar agora.");
       return this.dispararEstoque(t);

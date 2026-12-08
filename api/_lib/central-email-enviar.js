@@ -626,7 +626,9 @@ module.exports = async function handler(req, res) {
     try {
       if (!templateId || !customerId || !titulo) throw new Error("Dados do cliente incompletos.");
       const t = templates.find((x) => x && String(x.id) === templateId);
-      if (!t || t.status !== "aprovado" || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
+      // Teste do administrador com um cliente só (reenviar): vale também para template aguardando aprovação.
+      const testePendente = !!(t && reenviar && itens.length === 1 && t.status === "pendente");
+      if (!t || (t.status !== "aprovado" && !testePendente) || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
       // Disparo manual (e adimplentes/quitados/ativos) só sai pelo "Disparar agora" do administrador.
       if (gatilhoDe(t) === "manual" && !forcado) throw new Error("Template de disparo manual: use o Disparar agora.");
       const situacao = publicoDe(t);
