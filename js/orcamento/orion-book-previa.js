@@ -54,6 +54,24 @@
       } catch (e) { this.mdMsg = 'Não foi possível montar a prévia: ' + (e.message || e); }
       this.lendo = ''; this.pintar(); this.render();
     },
+    /** PDF da apresentação (conversão do Microsoft 365: mesmo desenho do PowerPoint). */
+    async verPdf(id) {
+      try {
+        this.pvPdfMsg = 'Gerando o PowerPoint e convertendo em PDF no Microsoft 365…'; this.render();
+        const blob = await this.gerar(id, 'blob'); if (!blob) throw new Error(this.mdMsg || 'Não foi possível gerar a apresentação.');
+        this.lendo = 'Convertendo em PDF no Microsoft 365 da empresa…'; this.pintar();
+        const buf = new Uint8Array(await blob.arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+        const auth = window.MouraAuth, token = auth && typeof auth.getIntegraToken === 'function' ? await auth.getIntegraToken() : '';
+        const h = { 'Content-Type': 'application/json' }; if (token) h['X-Integra-Token'] = token;
+        const r = await fetch('/api/book-pdf', { method: 'POST', headers: h, body: JSON.stringify({ b64: btoa(bin) }) });
+        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.codigo === 'nao-configurado' ? 'A conversão em PDF ainda não está ligada: falta o Israel liberar a permissão do Microsoft 365. Enquanto isso, use "Gerar a apresentação" e abra o PowerPoint.' : (j.error || 'Falha na conversão (' + r.status + ').')); }
+        const pdf = await r.blob();
+        if (this.pvPdf) URL.revokeObjectURL(this.pvPdf);
+        this.pvPdf = URL.createObjectURL(pdf); this.pvPdfBlob = pdf; this.pvPdfMsg = '';
+      } catch (e) { this.pvPdfMsg = e.message || String(e); }
+      this.lendo = ''; this.pintar(); this.render();
+    },
+    baixarPdf() { if (this.pvPdfBlob) this.baixar(this.pvPdfBlob, 'Book de resultados ' + String((this.pv || {}).rot || '').replace('/', '-') + '.pdf'); },
     pvIr(i) { if (!this.pv) return; this.pv.i = Math.max(0, Math.min(this.pv.slides.length - 1, i)); this.render(); },
     pvIncluir(n, on) { const id = this.pv.id, s = this.pvFora[id] || (this.pvFora[id] = new Set()); if (on) s.delete(n); else s.add(n); this.setTexto('__fora_' + id, JSON.stringify([...s])); this.render(); },
     pvVisual(b, v) { this.setEscolha(b, v); this.setTexto('__visuais', JSON.stringify(this.mdEscolhas || {})); this.render(); },
@@ -96,6 +114,7 @@
         <div class="mf-barra" style="flex-wrap:wrap;gap:6px">${tira}</div>
         <div class="mf-barra" style="align-items:center;justify-content:space-between"><div><button type="button" class="btn btn-secondary" style="height:36px" onclick="OrionBookApp.pvIr(${pv.i - 1})" ${pv.i ? '' : 'disabled'}>◀ Anterior</button> <button type="button" class="btn btn-secondary" style="height:36px" onclick="OrionBookApp.pvIr(${pv.i + 1})" ${pv.i < pv.slides.length - 1 ? '' : 'disabled'}>Próximo ▶</button> <b>Slide ${s.n}</b> <small>(${pv.i + 1} de ${pv.slides.length})</small></div>
           <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${dentro ? 'checked' : ''} onchange="OrionBookApp.pvIncluir(${s.n}, this.checked)"> Incluir este slide nesta apresentação</label></div>
+        ${this.pvPdf ? (() => { const dentroL = pv.slides.filter((x) => !fora.has(x.n)), pg = dentroL.findIndex((x) => x.n === s.n) + 1; return `<div style="display:grid;grid-template-columns:minmax(0,3fr) minmax(320px,2fr);gap:12px;align-items:start"><div>${pg ? `<iframe title="Prévia em PDF" src="${this.pvPdf}#page=${pg}&view=FitH" style="width:100%;height:560px;border:1px solid #dbe7df;border-radius:8px"></iframe>` : '<div class="mf-card"><p>Este slide está fora desta apresentação.</p></div>'}<p class="bk-fonte">PDF convertido pelo Microsoft 365: igual ao PowerPoint. Depois de mudar algo ao lado, clique em "Atualizar o PDF".</p></div><div>`; })() : ''}
         <div class="mf-card" style="border:1px solid #dbe7df;${dentro ? '' : 'opacity:.5'}">
           <h3 style="color:#105436;margin-bottom:4px">${this.esc(this.pvTroca(tit))}</h3>${sub ? `<p style="margin-top:0">${this.esc(this.pvTroca(sub))}</p>` : ''}
           ${cards.length ? `<div class="mf-kpis">${cards.map((c) => `<div class="mf-kpi"><span>${this.esc(c.rot)}</span>${c.val ? `<strong>${this.esc(c.val)}</strong>` : ''}${c.notas.map((n) => `<small style="white-space:pre-line">${this.esc(n)}</small>`).join('')}</div>`).join('')}</div>` : ''}
@@ -104,7 +123,9 @@
           ${s.tabelas.map((t) => this.pvTabela(t)).join('')}
           ${coms}
         </div>
-        <div class="mf-barra">${botao}<button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.gravarRascunho()">Guardar escolhas e comentários do período</button><span>${this.esc(this.msgFech || '')}</span></div>
+        ${this.pvPdf ? '</div></div>' : ''}
+        <div class="mf-barra">${botao}<button type="button" class="btn btn-primary" style="height:40px" onclick="OrionBookApp.verPdf('${sel.id}')">${this.pvPdf ? 'Atualizar o PDF' : 'Ver em PDF (igual ao PowerPoint)'}</button>${this.pvPdf ? '<button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.baixarPdf()">Baixar PDF</button>' : ''}<button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.gravarRascunho()">Guardar escolhas e comentários do período</button><span>${this.esc(this.msgFech || '')}</span></div>
+        ${this.pvPdfMsg ? `<p><b>${this.esc(this.pvPdfMsg)}</b></p>` : ''}
         <p class="bk-fonte">A prévia segue os números, a ordem e as cores do modelo; a posição exata das caixas e as fontes ficam como no PowerPoint gerado.</p>`;
     },
     desenharPrevia() {

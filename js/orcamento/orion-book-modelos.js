@@ -504,7 +504,7 @@
     avisoXml() {
       return '<p:sp><p:nvSpPr><p:cNvPr id="9999" name="Aviso do Book"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="304800" y="76200"/><a:ext cx="6400800" cy="320040"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FEE2E2"/></a:solidFill></p:spPr><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/><a:p><a:r><a:rPr lang="pt-BR" sz="1100" b="1"><a:solidFill><a:srgbClr val="B91C1C"/></a:solidFill></a:rPr><a:t>Slide ainda não ligado ao Book: os números são os do modelo original.</a:t></a:r></a:p></p:txBody></p:sp>';
     },
-    async gerar(id) {
+    async gerar(id, modo) {
       const m = (this.modelos || []).find((x) => x.id === id);
       if (!m) return;
       if (m.status !== 'aprovado') { this.mdMsg = 'O modelo precisa ser aprovado por um administrador antes de gerar.'; this.render(); return; }
@@ -565,6 +565,7 @@
         await this.travarArquivo(L.Z);
         const blob = await L.Z.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 }, mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
         this.visuaisEscolhidos = Object.assign({}, this.mdEscolhas);
+        if (modo === 'blob') { this.lendo = ''; this.pintar(); return blob; }
         this.baixar(blob, `Book de resultados ${P.rot.replace('/', '-')} – ${m.nome}.pptx`);
         this.mdMsg = 'Apresentação gerada.' + (faltou.size ? ' Sem número no Book (saiu "–"): ' + [...faltou].join(', ') + '.' : '') + ' Os números vêm só do Book: o arquivo sai sem a planilha interna dos gráficos e marcado como versão final.';
       } catch (e) { this.mdMsg = 'Não foi possível gerar: ' + (e.message || e); }
