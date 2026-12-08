@@ -4455,9 +4455,10 @@ const ResultadoCaixaApp = {
           cc.planos = planos;
           return cc;
         }).filter((cc) => {
+          // 08/12/2026: centro de custo sem realizado em nenhuma empresa (só orçado) não aparece.
           return cols.some((e) => {
             const cel = cc.porEmp[e.id];
-            return cel && vivo(cel.orc, cel.real);
+            return cel && Math.abs(cel.real) > 0.5;
           });
         }).sort((x, y) => {
           const nx = (x.id ? x.id + " - " : "") + (x.nome || "");
