@@ -33,7 +33,9 @@
         docs.sort((a, b) => String(a.project_name || '').localeCompare(String(b.project_name || ''), 'pt-BR'));
         const gravados = vin.itens || [];
         const linhas = gravados.length ? gravados.map((x) => Object.assign({}, x)) : PADRAO.map((p) => Object.assign({}, p, { viabId: this.acharViab(p, docs) }));
-        this.viab = { pronto: true, docs, taxas: tax.itens || {}, linhas, versao: vin.versao || 0, gravado: !!gravados.length, calc: {} };
+        let estoque = null;
+        try { const hj = new Date(); for (let i = 0; i < 3 && !estoque; i++) { const d = new Date(hj.getFullYear(), hj.getMonth() - i, 1), id = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); const sd = await B.getDoc(B.doc(B.db, 'comercial_estoque_mensal', id)); if (sd && sd.exists()) estoque = sd.data(); } } catch (e) { /* sem foto */ }
+        this.viab = { pronto: true, docs, taxas: tax.itens || {}, linhas, versao: vin.versao || 0, gravado: !!gravados.length, calc: {}, estoque };
       } catch (e) { this.viab = { pronto: true, erro: e.message || String(e) }; }
       this.render();
     },
@@ -72,11 +74,50 @@
       return r;
     },
     /** Fluxo da linha no calendário: { 'AAAA': {rec, cus, imp, fun, fl} } × % da empresa. */
+    /** Empreendimento já lançado (racional dos empreendimentos em andamento): o que já foi vendido está na carteira
+     *  de recebíveis; da viabilidade ficam só os meses de hoje em diante, com as vendas restantes ajustadas ao estoque
+     *  real à venda (foto mensal do estoque do Dashboard Comercial) e os recebimentos só dessas vendas novas, pelo mesmo
+     *  perfil de pagamento da viabilidade. Obra e despesas: as da viabilidade de hoje em diante. */
+    emAndamento(l, r, base) {
+      const hj = new Date(), kHoje = hj.getFullYear() * 12 + hj.getMonth();
+      const iHoje = kHoje - base;
+      if (iHoje <= r.i0) return null;
+      const ob = this.viab.estoque && this.viab.estoque.obras ? this.viab.estoque.obras[String(l.cc)] : null;
+      const df = r.df, N = df.length, V = df.map((x) => x.VGV_Vendido || 0), R = df.map((x) => x.Receitas || 0);
+      // perfil de recebimento por R$ 1 vendido (deconvolução a partir do 1º mês de venda)
+      const K = new Array(N).fill(0), v0 = V[r.i0];
+      if (!(v0 > 0)) return null;
+      for (let j = 0; r.i0 + j < N; j++) { let a = R[r.i0 + j]; for (let s2 = 1; s2 <= j; s2++) a -= V[r.i0 + s2] * K[j - s2]; K[j] = a / v0; }
+      const vTot = V.reduce((a, b) => a + b, 0), vRest = V.slice(Math.max(0, iHoje)).reduce((a, b) => a + b, 0);
+      let f = 1, nota = 'sem foto do estoque: vendas restantes como na viabilidade';
+      if (ob && ob.total > 0 && vRest > 0) {
+        const c = ob.cont || {}, aVenda = (c.D || 0) + (c.C || 0) + (c.P || 0);
+        f = (vTot * aVenda / ob.total) / vRest;
+        nota = `${aVenda} de ${ob.total} lotes à venda (foto ${this.viab.estoque.mes}); vendas restantes da viabilidade × ${f.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}`;
+      }
+      const vN = V.map((x, i) => (i >= iHoje ? x * f : 0)), rec = new Array(N).fill(0);
+      for (let s2 = Math.max(0, iHoje); s2 < N; s2++) if (vN[s2]) for (let t = s2; t < N; t++) rec[t] += vN[s2] * K[t - s2];
+      return { iHoje, vN, rec, nota };
+    },
     viabAnos(l) {
       const r = l.viabId ? this.viabRes(l.viabId) : null;
       if (!r || r.erro || !/^\d{4}-\d{2}$/.test(l.lanc || '')) return null;
       const base = Number(l.lanc.slice(0, 4)) * 12 + Number(l.lanc.slice(5, 7)) - 1 - r.i0;
       const p = Number(l.pct) || 0, out = {};
+      const and = this.emAndamento(l, r, base);
+      l._nota = and ? and.nota : '';
+      if (and) {
+        r.df.forEach((x, i) => {
+          if (i < and.iHoje) return;
+          const k = base + i, a = String(Math.floor(k / 12));
+          const o = out[a] || (out[a] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0 });
+          const recV = x.Receitas || 0, imp = recV > 0 ? (x.Impostos || 0) * and.rec[i] / recV : 0;
+          const cus = (x.Obras || 0) + (x.Despesas || 0) + (x.Terreno || 0), fun = (x.Funding_Entrada || 0) - (x.Funding_Despesas || 0) - (x.Funding_Amortizacao || 0);
+          o.vgv += and.vN[i] * p; o.rec += and.rec[i] * p; o.cus += cus * p; o.imp += imp * p; o.fun += fun * p;
+          o.fl += (and.rec[i] - cus - imp + fun) * p;
+        });
+        return out;
+      }
       r.df.forEach((x, i) => {
         const k = base + i, a = String(Math.floor(k / 12));
         const o = out[a] || (out[a] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0 });
@@ -128,7 +169,7 @@
           <td><input class="mfp-in" ${adm ? '' : 'disabled'} value="${(Number(l.pct) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 4 })}" onchange="OrionModelagemApp.setViab(${i},'pct',this.value)"></td>
           <td><input type="month" class="mfp-in" style="width:130px" ${adm ? '' : 'disabled'} value="${this.esc(l.lanc || '')}" onchange="OrionModelagemApp.setViab(${i},'lanc',this.value)"></td>
           <td><input type="checkbox" ${l.ativo ? 'checked' : ''} ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'ativo',this.checked)"></td>
-          <td>${y ? this.fv(vgv) : '—'}${l.ativo && l.lanc && l.lanc <= hojeK ? '<br><small class="mf-neg" title="Empreendimento já lançado: as vendas feitas até hoje já estão na carteira de recebíveis; aqui a viabilidade conta desde o lançamento.">já lançado</small>' : ''}</td><td class="${fl < 0 ? 'mf-neg' : ''}">${y ? this.fv(fl) : '—'}</td></tr>`;
+          <td>${y ? this.fv(vgv) : '—'}${l.ativo && l.lanc && l.lanc <= hojeK ? `<br><small title="Empreendimento em andamento: o que já foi vendido está na carteira de recebíveis; daqui só entram os meses de hoje em diante e as vendas do estoque que resta. ${this.esc(l._nota || '')}">em andamento: só o estoque restante</small>` : ''}</td><td class="${fl < 0 ? 'mf-neg' : ''}">${y ? this.fv(fl) : '—'}</td></tr>`;
       }).join('');
       // por empresa e ano
       const porEnt = {};
