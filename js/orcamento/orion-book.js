@@ -101,6 +101,15 @@
       const anosP = [...new Set(M.map((r) => r.k.slice(0, 4)))];
       if (B && B.db) await Promise.all(anosP.map(async (a) => { try { const sd = await B.getDoc(B.doc(B.db, 'comercial_perfil', a)); if (sd && sd.exists()) Object.assign(pm, (sd.data() || {}).m || {}); } catch (e) { /* sem perfil */ } }));
       this._perfil = pm;
+      // 08/12/2026: contratos fora da curva (valor acima de 4× a mediana do produto, ex.: venda de área comercial inteira)
+      // ficam fora do ticket médio; continuam nas vendas e no VGV.
+      {
+        const vgvC = (c) => (CA.vgvDe ? CA.vgvDe(c) : Number(c.totalSellingValue || c.value) || 0), por = {};
+        M.forEach((r) => r.vendas.forEach((c) => { const nm = CA.resolveEnterprise(c).name; (por[nm] = por[nm] || []).push([c.id, vgvC(c) / Math.max(1, CA.contractQty(c))]); }));
+        const fora = new Set();
+        Object.values(por).forEach((l) => { if (l.length < 5) return; const v = l.map((x) => x[1]).sort((a, b) => a - b), med = v[Math.floor(v.length / 2)]; l.forEach(([id, x]) => { if (med > 0 && x > 4 * med) fora.add(String(id)); }); });
+        this._foraTicket = fora;
+      }
       this.com = { M, em: new Date() }; this._empCc = null;
     },
     /** % da Moura Leite no VGV de um produto: % do centro de custo (par da parceria, como a carteira) × % da Moura Leite
@@ -125,14 +134,16 @@
     /** Soma operacional de uma lista de meses. */
     opDe(meses) {
       const CA = window.ComercialApp, set = new Set(meses), vgv = (c) => (CA.vgvDe ? CA.vgvDe(c) : Number(c.totalSellingValue || c.value) || 0);
-      const o = { vb: 0, d: 0, vgvB: 0, vgvD: 0, vInt: 0, vgvInt: 0, vExt: 0, vgvExt: 0, mlB: 0, mlD: 0, semPct: 0, dRec: 0, dDev: 0, dPerm: 0, dN: 0, prod: {} };
+      const o = { vb: 0, d: 0, vgvB: 0, vgvD: 0, tkU: 0, tkG: 0, foraTk: 0, vInt: 0, vgvInt: 0, vExt: 0, vgvExt: 0, mlB: 0, mlD: 0, semPct: 0, dRec: 0, dDev: 0, dPerm: 0, dN: 0, prod: {} };
       (this.com ? this.com.M : []).forEach((r) => {
         if (!set.has(r.k)) return;
         r.vendas.forEach((c) => {
           const q = CA.contractQty(c), v = vgv(c), nm = CA.resolveEnterprise(c).name, org = CA.origemDe ? CA.origemDe(c) : '';
           o.vb += q; o.vgvB += v; const pm = this.pctML(CA.resolveEnterprise(c).enterpriseId, c.companyId); if (pm) o.mlB += v * pm.p; else o.semPct += v;
-          if (org === 'Externa') { o.vExt += q; o.vgvExt += v; } else { o.vInt += q; o.vgvInt += v; }
-          const p = o.prod[nm] || (o.prod[nm] = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0, pct: pm }); p.vb += q; p.vgvB += v; if (pm) p.mlB += v * pm.p; if (org !== 'Externa') { p.vInt = (p.vInt || 0) + q; p.vgvInt = (p.vgvInt || 0) + v; } p.eid = CA.resolveEnterprise(c).enterpriseId;
+          const tkOk = !(this._foraTicket && this._foraTicket.has(String(c.id)));
+          if (tkOk) { o.tkU += q; o.tkG += v; } else o.foraTk += q;
+          if (tkOk) { if (org === 'Externa') { o.vExt += q; o.vgvExt += v; } else { o.vInt += q; o.vgvInt += v; } }
+          const p = o.prod[nm] || (o.prod[nm] = { vb: 0, d: 0, vgvB: 0, vgvD: 0, mlB: 0, mlD: 0, pct: pm }); p.vb += q; p.vgvB += v; if (pm) p.mlB += v * pm.p; if (tkOk) { p.tkU = (p.tkU || 0) + q; p.tkG = (p.tkG || 0) + v; } if (tkOk && org !== 'Externa') { p.vInt = (p.vInt || 0) + q; p.vgvInt = (p.vgvInt || 0) + v; } p.eid = CA.resolveEnterprise(c).enterpriseId;
         });
         r.distratos.forEach((c) => {
           const q = CA.contractQty(c), v = vgv(c), nm = CA.resolveEnterprise(c).name;
@@ -341,7 +352,7 @@
         ${this.linha('VGV líquido (R$ mi)', cols, g((o) => o.vgvB - o.vgvD), (x) => this.fmi(x), true)}
         ${this.linha('VGV da Moura Leite vendido (R$ mi)', cols, g((o) => o.mlB), (x) => this.fmi(x))}
         ${this.linha('VGV da Moura Leite líquido (R$ mi)', cols, g((o) => o.mlB - o.mlD), (x) => this.fmi(x), true)}
-        ${this.linha('Ticket médio (R$ mil)', cols, g((o) => (o.vb ? o.vgvB / o.vb : null)), (x) => this.fmil(x))}
+        ${this.linha('Ticket médio (R$ mil)', cols, g((o) => (o.tkU ? o.tkG / o.tkU : null)), (x) => this.fmil(x))}
         ${this.linha('Ticket médio interno (R$ mil)', cols, g((o) => (o.vInt ? o.vgvInt / o.vInt : null)), (x) => this.fmil(x))}
         ${this.linha('Ticket médio externo (R$ mil)', cols, g((o) => (o.vExt ? o.vgvExt / o.vExt : null)), (x) => this.fmil(x))}
         ${this.linha('Vendas externas (un.)', cols, g((o) => o.vExt), (x) => this.fi(x))}
@@ -403,7 +414,7 @@
         ${card('Ticket interno sem os populares', 'R$ ' + this.fmil(a.tkSem) + ' mil', this.esc(YY.tit) + ': R$ ' + this.fmil(b.tkSem) + ' mil (' + (this.var(a.tkSem, b.tkSem) || '—') + ')')}
         ${card('Preço × previsto', comPrev ? acima + ' de ' + comPrev : '—', 'produtos com ticket realizado acima do orçado')}</div>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Produto (vendas internas)</th><th>Unidades ${this.esc(YY.tit)}</th><th>Unidades ${this.esc(Y.tit)}</th><th>Ticket ${this.esc(Y.tit)} (R$ mil)</th><th>Ticket orçado (R$ mil)</th><th>Real × orçado</th></tr></thead><tbody>${rows}</tbody></table></div>
-        ${this.fonte('vendas internas = sem as vendas externas (lista de lotes de parceria). "Popular" = produto com ticket médio interno abaixo do limite no período. Ticket orçado = VGV ÷ unidades do orçamento de vendas do ano.', '', '')}</div>`;
+        ${this.fonte('vendas internas = sem as vendas externas (lista de lotes de parceria). "Popular" = produto com ticket médio interno abaixo do limite no período. Ticket orçado = VGV ÷ unidades do orçamento de vendas do ano. Ticket realizado sem os contratos fora da curva (valor acima de 4× a mediana do produto, ex.: área comercial inteira): ' + this.fi(A.foraTk) + ' no período; eles continuam nas vendas e no VGV.', '', '')}</div>`;
     },
     normP(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); },
     htmlOrcado(cols) {
@@ -420,7 +431,7 @@
       const rf = { vb: rAte.vb + fD.vb, d: rAte.d + fD.d, vgvB: rAte.vgvB + fD.vgvB, vgvD: rAte.vgvD + fD.vgvD, mlB: rAte.mlB + fD.mlB, mlD: rAte.mlD + fD.mlD };
       const vv = (a, b, inv) => { const t = this.var(a, b); if (!t) return '<td>—</td>'; return `<td class="${a === b ? '' : (inv ? a > b : a < b) ? 'mf-neg' : 'bk-pos'}">${t}</td>`; };
       const ln = (t, f, fmt, inv, forte) => `<tr class="${forte ? 'mf-forte' : ''}"><td class="l">${t}</td><td>${fmt(f(rP))}</td><td>${fmt(f(oP))}</td>${vv(f(rP), f(oP), inv)}<td>${fmt(f(rY))}</td><td>${fmt(f(oY))}</td>${vv(f(rY), f(oY), inv)}<td>${fmt(f(rf))}</td><td>${fmt(f(oA))}</td>${vv(f(rf), f(oA), inv)}</tr>`;
-      const fi = (x) => this.fi(x), fm = (x) => this.fmi(x), tk = (o) => (o.vb ? o.vgvB / o.vb : null);
+      const fi = (x) => this.fi(x), fm = (x) => this.fmi(x), tk = (o) => (o.tkU != null ? (o.tkU ? o.tkG / o.tkU : null) : o.vb ? o.vgvB / o.vb : null);
       const ops = O.versoes.map((d) => `<option value="${this.esc(d)}" ${d === O.versao ? 'selected' : ''}>${this.esc(d)}</option>`).join('');
       return `<div class="mf-card"><h3>Orçado × realizado × forecast · ${ano}</h3>
         <div class="mf-barra" style="align-items:flex-end"><label>Forecast usado no ano<select class="idx-select" onchange="OrionBookApp.setFc(this.value)">${ops || '<option>sem forecast</option>'}</select></label><span class="bk-fonte">Sugerido: a última versão com os meses realizados até ${MES[Number(P.fim.slice(5, 7)) - 1]}/${String(ano).slice(2)}. "Ano" = realizado até o fim do período + forecast dos meses seguintes.</span></div>
@@ -663,7 +674,7 @@
         put('vb_p', o.vb, 'Vendas brutas no período (un.)', 'i'); put('vl_p', o.vb - o.d, 'Vendas líquidas no período (un.)', 'i');
         put('vb_y', y.vb, 'Vendas brutas no acumulado (un.)', 'i'); put('d_y', y.d, 'Distratos no acumulado (un.)', 'i');
         put('vgv_y', y.vgvB, 'VGV vendido no acumulado (R$ mi)', 'mi'); put('vgvml_y', y.mlB - y.mlD, 'VGV líquido da Moura Leite no acumulado (R$ mi)', 'mi');
-        put('tk_y', y.vb ? y.vgvB / y.vb : null, 'Ticket médio no acumulado (R$ mil)', 'mil'); put('ret_y', y.dRec - y.dDev, 'Saldo retido dos distratos no acumulado (R$ mil)', 'mil');
+        put('tk_y', y.tkU ? y.tkG / y.tkU : null, 'Ticket médio no acumulado (R$ mil)', 'mil'); put('ret_y', y.dRec - y.dDev, 'Saldo retido dos distratos no acumulado (R$ mil)', 'mil');
       }
       const O = this.orc && this.orc[this.ano];
       if (O && O.lo.length) { const pl = this.planDe(O.lo, Y.meses); put('vb_orc_y', pl.vb, 'Vendas brutas orçadas no acumulado (un.)', 'i'); }
@@ -753,7 +764,7 @@
           + card('Vendas líquidas', this.fi(o.vb - o.d) + ' un.', `${this.esc(PY.tit)}: ${this.fi(y.vb - y.d)} (${this.var(o.vb - o.d, y.vb - y.d) || '—'})`)
           + card('VGV vendido', 'R$ ' + this.fmi(o.vgvB) + ' mi', `${this.esc(PY.tit)}: R$ ${this.fmi(y.vgvB)} mi`)
           + card('Distratos ÷ vendas', this.fp(o.vb ? o.d / o.vb : null), `${this.esc(PY.tit)}: ${this.fp(y.vb ? y.d / y.vb : null)}`, o.vb && y.vb && o.d / o.vb > y.d / y.vb)
-          + card('Ticket médio', 'R$ ' + this.fmil(o.vb ? o.vgvB / o.vb : null) + ' mil', `${this.esc(PY.tit)}: R$ ${this.fmil(y.vb ? y.vgvB / y.vb : null)} mil`)
+          + card('Ticket médio', 'R$ ' + this.fmil(o.tkU ? o.tkG / o.tkU : null) + ' mil', `${this.esc(PY.tit)}: R$ ${this.fmil(y.tkU ? y.tkG / y.tkU : null)} mil`)
         const O = this.orc && this.orc[this.ano], Y = cols.find((c) => c.id === 'ytd') || P;
         if (O && O.lo.length && Number(P.fim.slice(0, 4)) === this.ano) {
           const r = this.opDe(Y.meses), pl = this.planDe(O.lo, Y.meses);

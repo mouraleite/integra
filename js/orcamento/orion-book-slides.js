@@ -159,11 +159,11 @@
         // slides 16 e 17: ticket
         {
           const tk = (u, gg) => (u ? gg / u : null);
-          v.tk_ytd = mil(tk(oY.vb, oY.vgvB)); const plY = O && O.lo.length ? this.planDe(O.lo, Y.meses) : null; v.tk_orc_ytd = plY ? mil(tk(plY.vb, plY.vgvB)) : '–';
+          v.tk_ytd = mil(tk(oY.tkU, oY.tkG)); v.tk_fora_n = n0(oY.foraTk); const plY = O && O.lo.length ? this.planDe(O.lo, Y.meses) : null; v.tk_orc_ytd = plY ? mil(tk(plY.vb, plY.vgvB)) : '–';
           v.tk_ext_ytd = this.f1(tk(oY.vExt, oY.vgvExt) == null ? null : tk(oY.vExt, oY.vgvExt) / 1000, 1); v.tk_ext_ytd_ant = this.f1(tk(oYY.vExt, oYY.vgvExt) == null ? null : tk(oYY.vExt, oYY.vgvExt) / 1000, 1);
           v.tk_ext_ytd_var_ant = this.pctTxt(tk(oY.vExt, oY.vgvExt), tk(oYY.vExt, oYY.vgvExt)); v.tk_int_ytd_var_ant = this.pctTxt(tk(oY.vInt, oY.vgvInt), tk(oYY.vInt, oYY.vgvInt));
-          const ks = Object.keys(R.Y).filter((k) => g(R.Y, k, 'vb') > 0 && g(pA, k, 'vb') > 0).sort((a, b) => g(R.Y, b, 'vb') - g(R.Y, a, 'vb')).slice(0, 13).sort((a, b) => g(R.Y, b, 'vgvB') / g(R.Y, b, 'vb') - g(R.Y, a, 'vgvB') / g(R.Y, a, 'vb'));
-          S.ticket_produto = { cats: ks.map(nomeDe), series: [{ nome: 'Realizado', vals: ks.map((k) => Math.round(g(R.Y, k, 'vgvB') / g(R.Y, k, 'vb') / 1000)) }, { nome: 'Previsto', vals: ks.map((k) => Math.round(g(pA, k, 'vgvB') / g(pA, k, 'vb') / 1000)) }] };
+          const ks = Object.keys(R.Y).filter((k) => g(R.Y, k, 'vb') > 0 && g(pA, k, 'vb') > 0).sort((a, b) => g(R.Y, b, 'vb') - g(R.Y, a, 'vb')).slice(0, 13).sort((a, b) => g(R.Y, b, 'tkG') / Math.max(1, g(R.Y, b, 'tkU')) - g(R.Y, a, 'tkG') / Math.max(1, g(R.Y, a, 'tkU')));
+          S.ticket_produto = { cats: ks.map(nomeDe), series: [{ nome: 'Realizado', vals: ks.map((k) => (g(R.Y, k, 'tkU') ? Math.round(g(R.Y, k, 'tkG') / g(R.Y, k, 'tkU') / 1000) : null)) }, { nome: 'Previsto', vals: ks.map((k) => Math.round(g(pA, k, 'vgvB') / g(pA, k, 'vb') / 1000)) }] };
           const lim = this.limitePopular || 70000;
           const an = (o) => { let un = 0, vg = 0, unPop = 0, unSem = 0, vgSem = 0; Object.values(o.prod).forEach((x) => { const u = x.vInt || 0, gg = x.vgvInt || 0; if (!u) return; un += u; vg += gg; if (gg / u < lim) unPop += u; else { unSem += u; vgSem += gg; } }); return { un, tk: un ? vg / un : null, pop: un ? unPop / un : null, tkSem: unSem ? vgSem / unSem : null }; };
           const a = an(oY), b = an(oYY);
