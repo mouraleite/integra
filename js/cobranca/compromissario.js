@@ -3556,8 +3556,8 @@ Botucatu, [DATA]
     }
     const arquivos = (o.arquivos || []).filter((a) => a && a.blob);
     const total = arquivos.reduce((t, a) => t + (Number(a.blob.size) || 0), 0);
-    if (total > 3 * 1024 * 1024) {
-      alert('Os anexos somam ' + (total / 1048576).toFixed(1) + ' MB e o limite do e-mail é 3 MB. Envie menos contratos por vez.');
+    if (total > 15 * 1024 * 1024) {
+      alert('Os anexos somam ' + (total / 1048576).toFixed(1) + ' MB e o limite do e-mail é 15 MB. Envie menos contratos por vez.');
       return;
     }
     const semPdf = (o.contratos || []).filter((c) => !this.movementHasPdf(c)).length;
