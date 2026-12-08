@@ -311,6 +311,60 @@
         return ser;
       });
     },
+    /** Comentários automáticos dos slides: frases montadas só com os números do Book (nada inventado).
+     *  O que o usuário escrever no campo vale no lugar do automático. */
+    textosAuto(V) {
+      const ok = (...ks) => ks.every((k) => V[k] != null && V[k] !== '' && V[k] !== '–');
+      const t = {}, f = (k, ks, txt) => { if (ok(...ks)) t[k] = txt(); };
+      f('manchete', ['vb_ytd', 'vb_ytd_frase_orc', 'll_ytd', 'saldo_mes'], () => `Vendas brutas de ${V.vb_ytd} unidades no acumulado (${V.vb_ytd_frase_orc}), lucro de R$ ${V.ll_ytd} M${ok('ll_ytd_var_ant') ? ' (' + V.ll_ytd_var_ant + ' sobre ' + V.ano_ant + ')' : ''} e saldo de caixa de R$ ${V.saldo_mes} M no fim de ${V.mes_ref_nome}.`);
+      const lei = [];
+      if (ok('vl_ytd', 'vl_ytd_frase_orc')) lei.push(`Vendas líquidas de ${V.vl_ytd} unidades no acumulado, ${V.vl_ytd_frase_orc}.`);
+      if (ok('taxa_dist_ytd', 'taxa_dist_orc_ytd')) lei.push(`Taxa de distrato de ${V.taxa_dist_ytd} (orçado ${V.taxa_dist_orc_ytd}; ${V.ano_ant}: ${V.taxa_dist_ytd_ant}).`);
+      if (ok('vgvml_ano', 'vgvml_ano_frase_orc')) lei.push(`VGV da Moura Leite no ano (real + forecast) de R$ ${V.vgvml_ano} M, ${V.vgvml_ano_frase_orc}.`);
+      if (ok('ent_ytd', 'ent_ytd_frase_orc')) lei.push(`Entradas de R$ ${V.ent_ytd} M no acumulado, ${V.ent_ytd_frase_orc}.`);
+      if (ok('fcf_ytd', 'fcf_ytd_orc')) lei.push(`FCF da Moura Leite de R$ ${V.fcf_ytd} M contra R$ ${V.fcf_ytd_orc} M orçado.`);
+      if (ok('inad_mi', 'jur_mi')) lei.push(`Vencido de R$ ${V.inad_mi} M, R$ ${V.jur_mi} M em cobrança jurídica.`);
+      if (lei.length) t.leitura = lei.join('\n');
+      f('vendas_produto', ['frase_vb_produto', 'vb_ytd', 'vb_orc_ytd'], () => `${V.frase_vb_produto}.\nNo total, ${V.vb_ytd} vendas brutas contra ${V.vb_orc_ytd} orçadas (${V.vb_ytd_var_orc}).`);
+      f('vgv_produto', ['vgvml_ano', 'vgvml_ano_frase_orc', 'vgvml_ytg', 'vgvml_ytg_orc'], () => `VGV da Moura Leite no ano de R$ ${V.vgvml_ano} M (real + forecast), ${V.vgvml_ano_frase_orc}.\nResto do ano: R$ ${V.vgvml_ytg} M no forecast contra R$ ${V.vgvml_ytg_orc} M orçados.\nLidera: ${V.vgvml_top2}.`);
+      f('vendas_distratos', ['frase_dist_produto', 'vpd_ytd'], () => `${V.frase_dist_produto}. No ano, ${V.vpd_ytd} vendas para cada distrato.`);
+      f('distratos_consideracoes', ['taxa_dist_ytd', 'taxa_dist_orc_ytd', 'dist_ate5_pct'], () => `Taxa de distrato de ${V.taxa_dist_ytd} no acumulado, contra ${V.taxa_dist_orc_ytd} no orçamento e ${V.taxa_dist_ytd_ant} em ${V.ano_ant}.\n${V.dist_ate5_pct} dos distratos foram de contratos com até 5% pago.\n${V.dist_top3_pct} dos distratos estão em 3 produtos.`);
+      f('distratos_perfil', ['dist_rec', 'dist_dev', 'dist_ret', 'dist_ret_pct'], () => `Recebido dos distratos: R$ ${V.dist_rec} M; devolvido aos clientes: R$ ${V.dist_dev} M.\nSaldo retido (com permuta) de R$ ${V.dist_ret} M, ${V.dist_ret_pct} do recebido (${V.ano_ant}: ${V.dist_ret_pct_ant}).`);
+      f('estoque_titulo', ['est_fim'], () => `Estoque à venda: ${V.est_fim} lotes no fim de ${V.mes_ref_nome}`);
+      f('estoque', ['vso_b_p', 'vso_b_ytd'], () => `VSO bruto de ${V.vso_b_p} em ${V.mes_ref_nome} (${V.ano_ant}: ${V.vso_b_p_ant}).\nNo acumulado, ${V.vso_b_ytd} (${V.ano_ant}: ${V.vso_b_ytd_ant}).\nMaior estoque: ${V.est_top_nome} (${V.est_top_pct}).`);
+      f('ticket_subtitulo', ['tk_int_ytd', 'tk_ext_ytd'], () => `Ticket interno de R$ ${V.tk_int_ytd} mil (${V.tk_int_ytd_var_ant} sobre ${V.ano_ant}) e externo de R$ ${V.tk_ext_ytd} mil (${V.tk_ext_ytd_var_ant})`);
+      f('ticket', ['tk_ytd', 'tk_orc_ytd', 'preco_acima_txt'], () => `Ticket realizado de R$ ${V.tk_ytd} mil contra R$ ${V.tk_orc_ytd} mil previsto.\n${V.preco_acima_txt} produtos com ticket acima do previsto.`);
+      f('ticket_mix', ['pop_pct', 'tk_sem_pop'], () => `Produtos com ticket abaixo de R$ ${V.lim_pop} mil foram ${V.pop_pct} das vendas internas (${V.ano_ant}: ${V.pop_pct_ant}).\nSem eles, o ticket interno seria de R$ ${V.tk_sem_pop} mil (${V.tk_sem_pop_var} sobre ${V.ano_ant}).`);
+      f('entradas', ['ent_ytd', 'ent_orc_ytd', 'ent_ytd_frase_orc'], () => `Entradas de R$ ${V.ent_ytd} M no acumulado, ${V.ent_ytd_frase_orc} (orçado R$ ${V.ent_orc_ytd} M; ${V.ano_ant}: R$ ${V.ent_ytd_ant} M).\n${V.mes_ref_nome_cap}: R$ ${V.ent_p} M, ${V.ent_p_frase_orc}.`);
+      f('saidas', ['sai_ytd', 'sai_ytd_frase_orc'], () => `Saídas de R$ ${V.sai_ytd} M no acumulado, ${V.sai_ytd_frase_orc}.\n${V.mes_ref_nome_cap}: R$ ${V.sai_p} M, ${V.sai_p_frase_orc}.`);
+      f('fcf_ponte', ['fcf_ytd', 'fcf_ytd_orc', 'fcf_ytd_dif'], () => `FCF de R$ ${V.fcf_ytd} M no acumulado contra R$ ${V.fcf_ytd_orc} M orçado: diferença de R$ ${V.fcf_ytd_dif} M.`);
+      f('caixa_ponte', ['saldo_ano_rf', 'saldo_ano_orc'], () => `Saldo de fim de ano de R$ ${V.saldo_ano_rf} M (real + forecast) contra R$ ${V.saldo_ano_orc} M orçado (${V.saldo_ano_var_orc}).`);
+      f('caixa_titulo', ['saldo_ano_rf'], () => `Saldo de caixa previsto de R$ ${V.saldo_ano_rf} M em dezembro`);
+      f('caixa_subtitulo', ['fcf_ano_rf', 'fcf_ano_orc'], () => `FCF do ano (real + forecast) de R$ ${V.fcf_ano_rf} M contra R$ ${V.fcf_ano_orc} M orçado`);
+      f('caixa_leitura', ['fcf_ytg', 'fcf_ytg_mes'], () => `FCF de ${String(V.rot_ytg_maiusc || '').toLowerCase()} no forecast: R$ ${V.fcf_ytg} M (R$ ${V.fcf_ytg_mes} M por mês).\nSaldo no fim de ${V.mes_ref_nome}: R$ ${V.saldo_mes} M.`);
+      const NOMES = { st_vb: 'vendas brutas', st_vl: 'vendas líquidas', st_vgvml: 'VGV da Moura Leite', st_tk: 'ticket interno', st_lanc: 'lançamentos no prazo', st_dist: 'taxa de distrato', st_inad: 'inadimplência', st_jur: 'cobrança jurídica', st_ent: 'entradas', st_fcf: 'FCF', st_saldo_mes: 'saldo do mês', st_saldo_ano: 'saldo de fim de ano', st_rl: 'receita líquida', st_ll: 'lucro líquido', st_ebitda: 'EBITDA', st_llp: 'lucro do período', st_mb: 'margem bruta' };
+      const piores = Object.keys(NOMES).filter((k) => V[k] === '✖').map((k) => NOMES[k]);
+      if (piores.length) t.consideracoes = 'Pontos de atenção (pior que a referência do painel): ' + piores.join(', ') + '.';
+      f('dre', ['rl_ytd', 'rl_ytd_ant', 'mb_ytd', 'ebitda_ytd'], () => `Receita líquida de R$ ${V.rl_ytd} M no acumulado (${V.ano_ant}: R$ ${V.rl_ytd_ant} M).\nMargem bruta de ${V.mb_ytd} (${V.ano_ant}: ${V.mb_ytd_ant}).\nEBITDA de R$ ${V.ebitda_ytd} M (${V.ebitda_ytd_var_ant} sobre ${V.ano_ant}).`);
+      f('bp_subtitulo', ['bp_ativo', 'rot_p'], () => `Saldos do balancete da Moura Leite no fim de ${V.rot_p}`);
+      f('spes', ['spe_lucro_ytd'], () => `Lucro somado das SPEs de R$ ${V.spe_lucro_ytd} M em ${V.rot_ytd} (100% de cada empresa).`);
+      f('inadimplencia', ['inad_mi', 'jur_pct'], () => `Vencido total de R$ ${V.inad_mi} M no fim de ${V.mes_ref_nome}; ${V.jur_pct} em cobrança jurídica (${V.jur_n} títulos).`);
+      f('inadimplencia_produto', ['inad_top2_txt', 'inad_top2_pct'], () => `${V.inad_top2_txt} concentram ${V.inad_top2_pct} do vencido.`);
+      f('novos_negocios', ['funil_n'], () => `${V.funil_n} terrenos no funil: ${V.funil_comite} no comitê, ${V.funil_prop} em proposta, ${V.funil_contrato} em contrato e ${V.funil_pup} em PUP (etapa da negociação nas viabilidades).`);
+      return t;
+    },
+    async gerarComentarios() {
+      const cols = this.colunas();
+      try {
+        this.mdMsg = 'Montando os comentários com os números do Book…'; this.render();
+        await this.carregarTudo();
+        const D = this.dadosSlides ? this.dadosSlides(cols) : { v: {} };
+        this._auto = this.textosAuto(Object.assign(this.valores(cols), D.v)); this._autoDe = this.chaveFoto(this.tipo, this.ano, this.n);
+        this.mdMsg = 'Comentários automáticos prontos: edite o que quiser e clique em "Guardar os comentários".';
+      } catch (e) { this.mdMsg = 'Não foi possível montar os comentários: ' + (e.message || e); }
+      this.render();
+    },
+    usarAuto(k) { const a = this._auto || {}; this.textos = Object.assign({}, this.textos || {}); delete this.textos[k]; void a; this.render(); },
     /** Tipo do gráfico escolhido na montagem (só o desenho; os números são os do Book). */
     mudarTipo(xml, tipo) {
       const bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
@@ -452,6 +506,7 @@
         this.mdMsg = 'Juntando os números do Book (pode levar uns minutos na primeira vez)…'; this.render();
         await this.carregarTudo();
         const D = this.dadosSlides ? this.dadosSlides(cols) : { v: {}, T: {}, S: {} }, V = Object.assign(this.valores(cols), D.v), S = Object.assign(this.series(cols), D.S), TB = D.T;
+        { const AU = this.textosAuto(V); Object.keys(AU).forEach((k) => { if (!V['texto_' + k]) V['texto_' + k] = AU[k]; }); }
         if (V.pipe_quente && this._vgvmlAno) { const q = Number(String(V.pipe_quente).replace(/\./g, '').replace(',', '.')) * 1e6; V.pipe_quente_x = this.f1(q / this._vgvmlAno, 1) + '×'; }
         const L = await this.lerPptx(await this.arquivoDe(m));
         const manter = m.slides ? new Set(m.slides) : null, faltou = new Set();
@@ -528,8 +583,9 @@
           ${blocos ? `<h4 class="bk-sec">Visual de cada bloco nesta montagem</h4><table class="cc-table mf-tab"><thead><tr><th class="l">Bloco</th><th>Visual</th></tr></thead><tbody>${blocos}</tbody></table>
           <div class="mf-barra" style="align-items:flex-end"><label>Guardar estas escolhas como<input id="bkm-preset" class="idx-input" style="width:240px;height:40px" placeholder="ex.: Book trimestral – diretoria"></label><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.guardarPreset('${sel.id}')">Guardar escolhas</button>
           ${(sel.presets || []).length ? `<label>Usar escolhas guardadas<select class="idx-select" onchange="OrionBookApp.usarPreset('${sel.id}', this.value)"><option value="">—</option>${sel.presets.map((p) => `<option>${this.esc(p.nome)}</option>`).join('')}</select></label>` : ''}</div>` : ''}
-          ${(c.textos || []).length ? `<h4 class="bk-sec">Comentários dos slides de ${this.esc(P.rot)}</h4><p class="bk-fonte">Textos de análise que entram nos slides (o que ficar vazio sai em branco). Ficam guardados com o período, junto da manchete e da leitura da aba Fechamento.</p>
-            ${c.textos.map((t) => { const k = t.replace(/^texto_/, ''), sl = (c.porSlideTextos || {})[t]; return `<label class="bk-txt">${this.esc(k.replace(/_/g, ' '))}${sl ? ' <small>(slide ' + sl + ')</small>' : ''}<textarea class="avsol-texto" rows="2" oninput="OrionBookApp.setTexto('${this.esc(k)}', this.value)">${this.esc((this.textos || {})[k] || '')}</textarea></label>`; }).join('')}
+          ${(c.textos || []).length ? `<h4 class="bk-sec">Comentários dos slides de ${this.esc(P.rot)}</h4><p class="bk-fonte">O Integra escreve os comentários com os números do Book do período. Quem monta pode editar qualquer um: o texto editado e guardado vale no lugar do automático; o que não for editado sai automático, sempre com os números do momento da geração.</p>
+            <div class="mf-barra"><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.gerarComentarios()">${this._auto && this._autoDe === chT ? 'Atualizar os comentários automáticos' : 'Ver os comentários automáticos'}</button></div>
+            ${c.textos.map((t) => { const k = t.replace(/^texto_/, ''), sl = (c.porSlideTextos || {})[t], meu = (this.textos || {})[k], au = this._auto && this._autoDe === chT ? this._auto[k] : null; return `<label class="bk-txt">${this.esc(k.replace(/_/g, ' '))}${sl ? ' <small>(slide ' + sl + ')</small>' : ''} <small>${meu ? '· editado' + (au != null ? ` · <a href="javascript:void(0)" onclick="OrionBookApp.usarAuto('${this.esc(k)}')">voltar ao automático</a>` : '') : au ? '· automático' : '· automático (clique em "Ver os comentários automáticos")'}</small><textarea class="avsol-texto" rows="3" oninput="OrionBookApp.setTexto('${this.esc(k)}', this.value)">${this.esc(meu || au || '')}</textarea></label>`; }).join('')}
             <div class="mf-barra"><button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionBookApp.gravarRascunho()">Guardar os comentários</button><span>${this.esc(this.msgFech || '')}</span></div>` : ''}
           <div class="mf-barra"><button type="button" class="btn btn-primary" style="height:40px" ${sel.status === 'aprovado' ? '' : 'disabled title="Falta a aprovação de um administrador"'} onclick="OrionBookApp.gerar('${sel.id}')">Gerar a apresentação de ${this.esc(P.rot)}</button></div></div>`;
       }
