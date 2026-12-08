@@ -250,7 +250,7 @@
             const fy = futs.reduce((t, i) => t + fcf.vals[i], 0); v.fcf_ytg = this.sinal(fy / 1e6, 1); v.fcf_ytg_mes = futs.length ? this.sinal(fy / futs.length / 1e6, 1) : '–';
           }
           // cobertura do saldo de dezembro: meses de saídas operacionais (impostos + custos e despesas, média do ano real + forecast)
-          { const imp = lin('g_02'), cd = lin('g_03'), sai = Math.abs(((imp && imp.vals[tF]) || 0) + ((cd && cd.vals[tF]) || 0)) / 12; if (sai > 0) { v.saidas_media_mes = this.f1(sai / 1e6, 1); v.cobertura_meses = this.f1(M.fim[tF] / sai, 1) + (Math.abs(M.fim[tF] / sai) >= 1.95 || Math.abs(M.fim[tF] / sai) < 0.95 ? ' meses' : ' mês'); } }
+          { const imp = lin('g_02'), cd = lin('g_03'), sai = Math.abs(((imp && imp.vals[tF]) || 0) + ((cd && cd.vals[tF]) || 0)) / 12; if (sai > 0) { v.saidas_media_mes = this.f1(sai / 1e6, 1); v.cobertura_meses = this.f1(M.fim[tF] / sai, 1) + (Math.abs(M.fim[tF] / sai) >= 1.95 ? ' meses' : ' mês'); } }
           const fin = lin('g_09'), div = lin('g_11'), d = (x) => (x ? Math.round((x.vals[tF] - x.vals[tO]) / 1e5) / 10 : null);
           const cv = [Math.round(M.fim[tO] / 1e5) / 10, d(fcf), d(fin), d(div), Math.round(M.fim[tF] / 1e5) / 10];
           S.caixa_ponte = { cats: ['Saldo final orçado', 'Fluxo de caixa livre', 'Resultado financeiro', 'Dividendos e aportes', 'Saldo final forecast'], series: [{ nome: 'R$ M', vals: cv, cores: cv.map((x, q) => (q === 0 || q === 4 ? '105436' : x >= 0 ? '1B8253' : 'C8412F')) }] };
