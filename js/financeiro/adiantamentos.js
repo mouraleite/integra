@@ -36,6 +36,9 @@ const AdiantamentosApp = {
       busca: "",
       empresa: "TODAS",
       departamento: "TODOS",
+      centros: [],
+      ccAberto: false,
+      ccBusca: "",
       zerados: false,
       abertos: {},
       dep: { buscando: false, progresso: "" }
@@ -686,6 +689,12 @@ const AdiantamentosApp = {
     else this.render();
   },
 
+  /** Centros de custo do pedido/contrato, um por item ("14201 - NOME"); sem nenhum = "Sem centro de custo". */
+  ccsDoDoc(d) {
+    const lista = String((d && d.centroCusto) || "").split(" · ").map((x) => x.trim()).filter(Boolean);
+    return lista.length ? lista : ["Sem centro de custo"];
+  },
+
   set(k, v) {
     this.state[k] = v;
     this.render();
@@ -705,6 +714,7 @@ const AdiantamentosApp = {
       if (!s.zerados && Math.abs(d.saldo) < 0.005) return false;
       if (s.empresa !== "TODAS" && d.empresaId !== s.empresa) return false;
       if (s.departamento !== "TODOS" && (d.departamento || "Sem departamento") !== s.departamento) return false;
+      if (s.centros && s.centros.length && !this.ccsDoDoc(d).some((c) => s.centros.indexOf(c) >= 0)) return false;
       if (q) {
         const blob = this.fold([d.credorId, d.credor, d.rotulo, d.original, d.departamento, d.centroCusto, d.movimentos.map((m) => m.documento + " " + m.obs).join(" ")].join(" "));
         if (blob.indexOf(q) < 0) return false;
@@ -847,7 +857,17 @@ const AdiantamentosApp = {
     const depHtml = temSel
       ? `<div class="adto-f-sel">${MlSelectUnico.html({ id: "adto-dep", label: "Departamento", items: deps.map((x) => ({ id: x, label: x })), selectedId: s.departamento, todos: { id: "TODOS", label: "Todos os departamentos" }, semId: true, semSeta: true })}</div>`
       : "";
-    return { empHtml, depHtml };
+    const ccs = [...new Set(docs.reduce((a, d) => a.concat(this.ccsDoDoc(d)), []))]
+      .sort((a, b) => (parseInt(a, 10) || Infinity) - (parseInt(b, 10) || Infinity) || a.localeCompare(b, "pt-BR"));
+    const ccHtml = window.MlEmpresaFilter
+      ? `<div class="adto-f-sel adto-f-cc">${MlEmpresaFilter.html({
+        id: "adto-cc", label: "Centro de custo", items: ccs.map((x) => ({ id: x, label: x })),
+        selectedIds: (s.centros || []).filter((x) => ccs.indexOf(x) >= 0), open: !!s.ccAberto, query: s.ccBusca || "",
+        emptyMeansAll: true, emptyLabel: "Todos os centros de custo", literalAll: true,
+        nouns: { singular: "centro de custo", plural: "centros de custo", none: "Nenhum centro de custo" }
+      })}</div>`
+      : "";
+    return { empHtml, depHtml, ccHtml };
   },
 
   render() {
@@ -873,6 +893,8 @@ const AdiantamentosApp = {
         #adiantamentos-root .adto-bar input[type="search"] { height:40px; box-sizing:border-box; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font:inherit; font-size:0.85rem; min-width:240px; background:#fff; color:#0f172a; }
         #adiantamentos-root .adto-f-sel { flex:0 1 260px; min-width:220px; }
         #adiantamentos-root .adto-f-sel label { display:block; font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin:0 0 4px; }
+        #adiantamentos-root .adto-f-cc { flex:0 1 300px; }
+        #adiantamentos-root .adto-f-cc .ml-emp-filter-label { font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin:0 0 4px; }
         #adiantamentos-root .adto-check { display:flex; align-items:center; gap:6px; height:40px; font-size:0.82rem; color:#334155; }
         #adiantamentos-root .adto-info { margin:10px 0 0; color:#64748b; font-size:0.78rem; line-height:1.5; }
         #adiantamentos-root .adto-erro { margin-top:10px; color:#b91c1c; font-size:0.85rem; }
@@ -909,6 +931,7 @@ const AdiantamentosApp = {
           <div><label class="adto-lbl" for="adto-q">Buscar</label><input id="adto-q" type="search" placeholder="Credor, pedido, contrato ou observação" value="${this.esc(s.busca)}" oninput="AdiantamentosApp.state.busca=this.value; clearTimeout(AdiantamentosApp._t); AdiantamentosApp._t=setTimeout(()=>{AdiantamentosApp.render(); const i=document.getElementById('adto-q'); if(i){i.focus(); i.setSelectionRange(i.value.length,i.value.length);}},300)"></div>
           ${f.empHtml}
           ${f.depHtml}
+          ${f.ccHtml}
           <label class="adto-check"><input type="checkbox" ${s.zerados ? "checked" : ""} onchange="AdiantamentosApp.set('zerados', this.checked)"> Mostrar zerados</label>
           <button type="button" class="btn btn-secondary" onclick="AdiantamentosApp.buscarDepartamentos(true)" ${s.dep.buscando ? "disabled" : ""} title="Busca de novo o departamento de todos os títulos ADTO no Sienge"><i data-lucide="refresh-cw"></i> Atualizar departamentos</button>
           <button type="button" class="btn btn-excel" onclick="AdiantamentosApp.exportar()"><i data-lucide="download"></i> Exportar em Excel</button>` : ""}
@@ -953,6 +976,22 @@ const AdiantamentosApp = {
     if (window.MlSelectUnico && typeof MlSelectUnico.bind === "function" && d) {
       if (document.getElementById("adto-emp")) MlSelectUnico.bind("adto-emp", { onSelect: (id) => this.set("empresa", id) });
       if (document.getElementById("adto-dep")) MlSelectUnico.bind("adto-dep", { onSelect: (id) => this.set("departamento", id) });
+    }
+    if (window.MlEmpresaFilter && d && document.getElementById("adto-cc")) {
+      const todosCc = () => [...new Set(d.docs.reduce((a, x) => a.concat(this.ccsDoDoc(x)), []))];
+      const definir = (lista) => { s.centros = lista; this.render(); };
+      MlEmpresaFilter.bind("adto-cc", {
+        toggleOpen: () => { s.ccAberto = !s.ccAberto; s.ccBusca = ""; this.render(); },
+        close: () => { if (!s.ccAberto) return; s.ccAberto = false; this.render(); },
+        setQuery: (q) => { s.ccBusca = String(q || ""); this.render(); },
+        toggleId: (id, on) => { const set = new Set(s.centros || []); if (on) set.add(String(id)); else set.delete(String(id)); definir([...set]); },
+        selectAll: () => definir(todosCc()),
+        selectNone: () => definir([])
+      });
+      if (s.ccAberto) {
+        const busca = document.getElementById("adto-cc-search");
+        if (busca && document.activeElement !== busca) { const n = busca.value.length; busca.focus(); busca.setSelectionRange(n, n); }
+      }
     }
     if (window.lucide) lucide.createIcons();
   }
