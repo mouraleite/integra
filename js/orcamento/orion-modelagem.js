@@ -205,7 +205,7 @@
       const ents = v ? v.entidades || [] : [];
       const opV = (this.versoes || []).slice().reverse().map((x) => `<option value="${this.esc(x.id)}" ${x.id === this.versaoId && !this.carga ? 'selected' : ''}>${this.esc(x.nome)}</option>`).join('');
       const opE = ['<option value="">Visão geral (todas as empresas)</option>'].concat(ents.map((e) => `<option value="${this.esc(e.chave)}" ${e.chave === this.ent ? 'selected' : ''}>${this.esc(e.nome)}</option>`)).join('');
-      const abas = [['resumo', 'Resumo'], ['dfc', 'DFC'], ['dre', 'DRE'], ['bp', 'Balanço'], ['integra', 'Integra × modelo'], ['carteira', 'Carteira de recebíveis'], ['viab', 'Vendas novas'], ['caixa', 'Caixa projetado'], ['premissas', 'Premissas e checks']];
+      const abas = [['resumo', 'Resumo'], ['dfc', 'DFC'], ['dre', 'DRE'], ['bp', 'Balanço'], ['integra', 'Integra × modelo'], ['carteira', 'Carteira de recebíveis'], ['viab', 'Vendas novas'], ['caixa', 'Caixa projetado'], ['cen', 'Cenários de lançamento'], ['real', 'Realizado (balancete)'], ['premissas', 'Premissas e checks']];
       const barra = `<div class="mf-barra">
         <label>Versão<select class="idx-select" onchange="OrionModelagemApp.setVersao(this.value)" ${this.carga ? 'disabled' : ''}>${this.carga ? '<option>Carga nova (não gravada)</option>' : opV || '<option>Nenhuma versão gravada</option>'}</select></label>
         <label>Empresa<select class="idx-select" onchange="OrionModelagemApp.setEnt(this.value)" ${ents.length ? '' : 'disabled'}>${opE}</select></label>
@@ -222,7 +222,7 @@
       if (!this.lendo && v && Object.keys(this.dados).length) {
         const d = this.ent ? this.dados[this.ent] : null;
         corpo = `<div class="ml-tabs mf-abas">${abas.map(([k, t]) => `<button type="button" class="ml-tab ${this.aba === k ? 'is-active' : ''}" onclick="OrionModelagemApp.setAba('${k}')">${t}</button>`).join('')}</div>`
-          + (this.aba === 'integra' ? this.htmlIntegra(v, d) : this.aba === 'carteira' ? this.htmlCarteira(v, d) : this.aba === 'viab' && this.htmlViab ? this.htmlViab(v, d) : this.aba === 'caixa' && this.htmlCaixa ? this.htmlCaixa(v, d) : !d ? (this.aba === 'resumo' ? this.htmlGeral(v) : this.aba === 'premissas' ? this.htmlGeralCadastro(v) : this.htmlGeralQuadro(v, this.aba)) : this.aba === 'resumo' ? this.htmlResumo(d) : this.aba === 'premissas' ? this.htmlPremissas(d, v) : this.htmlQuadro(d, this.aba));
+          + (this.aba === 'integra' ? this.htmlIntegra(v, d) : this.aba === 'carteira' ? this.htmlCarteira(v, d) : this.aba === 'viab' && this.htmlViab ? this.htmlViab(v, d) : this.aba === 'caixa' && this.htmlCaixa ? this.htmlCaixa(v, d) : this.aba === 'cen' && this.htmlCenarios ? this.htmlCenarios(v, d) : this.aba === 'real' && this.htmlReal ? this.htmlReal(v, d) : !d ? (this.aba === 'resumo' ? this.htmlGeral(v) : this.aba === 'premissas' ? this.htmlGeralCadastro(v) : this.htmlGeralQuadro(v, this.aba)) : this.aba === 'resumo' ? this.htmlResumo(d) : this.aba === 'premissas' ? this.htmlPremissas(d, v) : this.htmlQuadro(d, this.aba));
       } else if (!this.lendo && !this.passo && !this.carga && this.versoes && !this.versoes.length) {
         corpo = `<div class="mf-card"><p>Nenhuma versão da modelagem gravada ainda.${this.ehAdmin() ? ' Clique em <b>Carregar pasta 0+12</b> e escolha a pasta <i>Time Controladoria - Documentos › 9-MODELAGEM › 2027 › 0+12</i> sincronizada no seu computador.' : ' Peça a um administrador para carregar a pasta da modelagem.'}</p></div>`;
       }
