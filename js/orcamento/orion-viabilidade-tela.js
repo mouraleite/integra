@@ -276,6 +276,25 @@
       } catch (e) { window.alert("Erro ao alterar o status do empreendimento. " + (e.message || "")); }
       this.render();
     },
+    /** 08/12/2026: etapa da negociação do terreno e temperatura (Book de resultados › pipeline de terrenos). Campos novos
+     *  no documento da viabilidade, com o histórico de quem mudou e quando. Não mudam a aprovação nem os cálculos. */
+    ETAPAS_NEGOCIACAO: ["Prospecção", "Comitê", "Proposta", "Contraproposta", "Contrato", "PUP", "Descartada"],
+    TEMPERATURAS: ["Quente", "Morno", "Frio"],
+    htmlNegociacao(d, ro) {
+      const e = (x) => String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      const sel = (campo, lista, atual, titulo) => ro ? `<span class="ovt-pill ou">${e(atual || "—")}</span>`
+        : `<select class="ovt-in sm" style="width:auto;min-width:130px" title="${e(titulo)}" onchange="OrionViabilidadesApp.mudarNegociacao('${campo}', this.value)">${atual ? "" : '<option value="" selected>—</option>'}${lista.concat(atual && lista.indexOf(atual) < 0 ? [atual] : []).map((x) => `<option ${x === atual ? "selected" : ""}>${e(x)}</option>`).join("")}</select>`;
+      return `<span style="font-size:0.85rem;color:#6b8474;margin-left:8px">Etapa da negociação:</span>${sel("etapa_negociacao", this.ETAPAS_NEGOCIACAO, d.etapa_negociacao, "Etapa da negociação do terreno (pipeline do Book de resultados)")}
+        <span style="font-size:0.85rem;color:#6b8474;margin-left:8px">Temperatura:</span>${sel("temperatura", this.TEMPERATURAS, d.temperatura, "Chance de fechar o negócio (pipeline do Book de resultados)")}`;
+    },
+    async mudarNegociacao(campo, novo) {
+      if (this.leitura() || ["etapa_negociacao", "temperatura"].indexOf(campo) < 0) return;
+      const quem = window.OrionStore ? window.OrionStore.usuario() : "";
+      try {
+        await this.gravarDoc((fases, atual) => ({ [campo]: novo, historico_negociacao: (atual.historico_negociacao || []).concat([{ campo, de: atual[campo] || "", para: novo, por: quem, em: new Date().toISOString() }]) }));
+      } catch (err) { window.alert("Erro ao gravar a negociação. " + (err.message || "")); }
+      this.render();
+    },
     familiaToda(doc) {
       const raiz = doc.versao_de || doc._id;
       return (this.lista || []).filter((x) => !x.excluido && (x._id === raiz || x.versao_de === raiz)).sort((a, b) => String(a.created_at || a.criado_em || a.importado_em || "").localeCompare(String(b.created_at || b.criado_em || b.importado_em || "")) || (a._id === raiz ? -1 : 1));
@@ -391,7 +410,8 @@
             <button type="button" class="ovt-voltar" title="Voltar" onclick="OrionViabilidadesApp.voltarLista()">←</button>
             <div>${titulo}
               <div style="display:flex;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap"><span style="font-size:0.85rem;color:#6b8474">Status:</span>${status}${d.versao_de ? `<span class="ovt-pill nv">Nova Versão</span>` : ""}
-                <span style="font-size:0.85rem;color:#6b8474;margin-left:8px">Status do Empreendimento:</span>${ro ? `<span class="ovt-pill ou">${e(d.status_landbank || "—")}</span>` : `<select class="ovt-in sm" style="width:auto;min-width:150px" title="Fase do empreendimento (Land Bank). Não muda a aprovação da viabilidade." onchange="OrionViabilidadesApp.mudarStatusEmpreendimento(this.value)">${d.status_landbank ? "" : '<option value="" selected>—</option>'}${this.STATUS_EMPREENDIMENTO.concat(d.status_landbank && this.STATUS_EMPREENDIMENTO.indexOf(d.status_landbank) < 0 ? [d.status_landbank] : []).map((x) => `<option ${x === d.status_landbank ? "selected" : ""}>${e(x)}</option>`).join("")}</select>`}</div>
+                <span style="font-size:0.85rem;color:#6b8474;margin-left:8px">Status do Empreendimento:</span>${ro ? `<span class="ovt-pill ou">${e(d.status_landbank || "—")}</span>` : `<select class="ovt-in sm" style="width:auto;min-width:150px" title="Fase do empreendimento (Land Bank). Não muda a aprovação da viabilidade." onchange="OrionViabilidadesApp.mudarStatusEmpreendimento(this.value)">${d.status_landbank ? "" : '<option value="" selected>—</option>'}${this.STATUS_EMPREENDIMENTO.concat(d.status_landbank && this.STATUS_EMPREENDIMENTO.indexOf(d.status_landbank) < 0 ? [d.status_landbank] : []).map((x) => `<option ${x === d.status_landbank ? "selected" : ""}>${e(x)}</option>`).join("")}</select>`}
+                ${this.htmlNegociacao(d, ro)}</div>
               ${obra}</div></div>
           <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
             ${ro ? "" : `<button type="button" class="ovt-btn outv" onclick="OrionViabilidadesApp.gerarNovoCenario()">⧉ Gerar Novo Cenário</button>${d.versao_de ? `<button type="button" class="ovt-btn red" onclick="OrionViabilidadesApp.excluirCenario()">🗑 Excluir Cenário</button>` : ""}`}
