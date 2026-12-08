@@ -947,7 +947,10 @@ const CartaoConciliacaoBase = {
       const base = livres().filter((t) => t.tipo === "cartao" && !t.foraData && !t.outroCartao && t.valor > 0 && t.valor < l.valor + tol
         && (!t.emissao || this.difDias(l.data, t.emissao) <= 15) && !lembraOutra(t, l) && this.depBate(l, t));
       const porEmpresa = {};
-      base.forEach((t) => { (porEmpresa[t.empresaId] = porEmpresa[t.empresaId] || []).push(t); });
+      // Itaú (cartão único, sem departamento do portador): os títulos de uma soma têm de ser do mesmo departamento entre si.
+      const porDep = this.cfg().banco === "itau";
+      const grupo = (t) => t.empresaId + (porDep ? "|" + (t.departamentos || []).map((d) => String(d.id)).sort().join(",") : "");
+      base.forEach((t) => { (porEmpresa[grupo(t)] = porEmpresa[grupo(t)] || []).push(t); });
       let lista = [];
       Object.keys(porEmpresa).forEach((emp) => {
         const pool = porEmpresa[emp].slice(0, 40);
