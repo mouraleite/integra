@@ -110,7 +110,7 @@
         V[p + 'menor_nota'] = j ? V[p + 'menor_mes_longo'] + ' · ' + V[p + 'menor_dif'] : 'em ' + V[p + 'menor_mes_longo'];
       });
       // gráficos
-      const cats = r1.serie.map((x) => rot(x.k)), ser = (r) => ({ nome: r.nome, vals: r.serie.map((x) => Math.round(x.v / 1e5) / 10) });
+      const cats = r1.serie.map((x) => x.k.slice(0, 4)), ser = (r) => ({ nome: r.nome, vals: r.serie.map((x) => Math.round(x.v / 1e5) / 10) });
       const S = { cen_caixa_mes: { cats, series: rs.map(ser) } };
       rs.forEach((r, j) => { S['cen' + (j + 1) + '_caixa'] = { cats, series: j ? [ser(r1), ser(r)] : [ser(r1)] }; });
       // tabelas
