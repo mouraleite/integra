@@ -4333,15 +4333,15 @@ const CentralEmailApp = {
       const el = document.createElement("div");
       el.id = "cem-canais";
       el.style.cssText = "position:fixed;inset:0;z-index:2147483001;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
-      const chave = (id, rot, sub, trava) => `<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #cfe3d8;border-radius:8px;margin-top:8px;cursor:${trava ? "not-allowed;opacity:.6" : "pointer"};">`
-        + `<input type="checkbox" id="${id}" ${trava ? "disabled" : "checked"} style="width:18px;height:18px;accent-color:#105436;">`
+      const chave = (id, rot, sub, desmarcado) => `<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #cfe3d8;border-radius:8px;margin-top:8px;cursor:pointer;">`
+        + `<input type="checkbox" id="${id}" ${desmarcado ? "" : "checked"} style="width:18px;height:18px;accent-color:#105436;">`
         + `<span><b style="color:#105436;">${rot}</b><br><small style="color:#64748b;">${sub}</small></span></label>`;
       el.innerHTML = `<div style="background:#fff;border-radius:12px;width:100%;max-width:480px;box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:22px 22px 18px;">
           <div style="font-size:0.95rem;font-weight:800;color:#105436;margin-bottom:10px;">Moura Leite Loteamentos</div>
           <div style="font-size:0.92rem;color:#1e293b;line-height:1.45;white-space:pre-line;">${this.esc(pergunta)}</div>
           ${chave("cem-canal-email", "E-mail WeSend", "No e-mail do cliente, com carimbo do tempo")}
           ${o.whatsJaFoi
-            ? chave("cem-canal-whats", "WhatsApp WeSend", "Já enviado no teste de hoje: este teste sai só pelo e-mail", true)
+            ? chave("cem-canal-whats", "WhatsApp WeSend", "Já enviado no teste de hoje: desmarcado. Marque para enviar de novo", true)
             : chave("cem-canal-whats", "WhatsApp WeSend", "No celular do cliente, com a NEX anexa")}
           <div id="cem-canais-aviso" style="color:#b91c1c;font-size:0.85rem;margin-top:8px;min-height:1em;"></div>
           <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
