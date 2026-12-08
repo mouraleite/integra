@@ -104,12 +104,16 @@
       const tira = pv.slides.map((x, j) => `<button type="button" class="btn ${j === pv.i ? 'btn-primary' : 'btn-secondary'}" style="height:32px;min-width:38px;padding:0 8px;${fora.has(x.n) ? 'opacity:.45;text-decoration:line-through' : ''}" onclick="OrionBookApp.pvIr(${j})">${x.n}</button>`).join('');
       const usadas = new Set();
       const tit = s.caixas[0] || '', sub = s.caixas[1] || '';
-      const cx = s.caixas.slice(2).filter((t) => !/^\{\{texto_[a-z0-9_]+\}\}$/i.test(t.trim())).map((t) => this.pvTroca(t)).filter((t) => t.trim());
+      // título de seção logo antes de um comentário (ex.: "Leitura do mês") não é cartão: vai junto do comentário
+      const ehCom = (t) => /^\{\{texto_[a-z0-9_]+\}\}$/i.test(String(t || '').trim());
+      const resto = s.caixas.slice(2), titCom = new Set(resto.filter((t, j) => !ehCom(t) && ehCom(resto[j + 1])));
+      const cx = resto.filter((t) => !ehCom(t) && !titCom.has(t)).map((t) => this.pvTroca(t)).filter((t) => t.trim());
       void usadas;
       // cartões do modelo: rótulo em maiúsculas, depois o valor e a nota
       const cards = [], soltos = []; let cur = null;
       cx.forEach((t) => { const so = t.replace(/[^A-Za-zÀ-ú]/g, ''); if (so.length >= 5 && so === so.toUpperCase() && t.length < 60) { cur = { rot: t, val: '', notas: [] }; cards.push(cur); } else if (cur && !cur.val && t.length < 40) cur.val = t; else if (cur && t.length < 160 && cur.notas.length < 2) cur.notas.push(t); else { soltos.push(t); cur = null; } });
-      const coms = s.com.map((k) => { const meu = T[k], au = pv.AU[k]; return `<label class="bk-txt">Comentário: ${this.esc(k.replace(/_/g, ' '))} <small>${meu ? '· editado' + (au != null ? ` · <a href="javascript:void(0)" onclick="OrionBookApp.usarAuto('${this.esc(k)}')">voltar ao automático</a>` : '') : '· automático'}</small><textarea class="avsol-texto" rows="3" oninput="OrionBookApp.setTexto('${this.esc(k)}', this.value)">${this.esc(meu || au || '')}</textarea></label>`; }).join('');
+      const titDe = {}; resto.forEach((t, j) => { if (titCom.has(t)) { const m2 = /\{\{texto_([a-z0-9_]+)\}\}/i.exec(resto[j + 1] || ''); if (m2) titDe[m2[1]] = t; } });
+      const coms = s.com.map((k) => { const meu = T[k], au = pv.AU[k]; return `<label class="bk-txt">${titDe[k] ? this.esc(titDe[k]) + ' · ' : ''}Comentário: ${this.esc(k.replace(/_/g, ' '))} <small>${meu ? '· editado' + (au != null ? ` · <a href="javascript:void(0)" onclick="OrionBookApp.usarAuto('${this.esc(k)}')">voltar ao automático</a>` : '') : '· automático'}</small><textarea class="avsol-texto" rows="3" oninput="OrionBookApp.setTexto('${this.esc(k)}', this.value)">${this.esc(meu || au || '')}</textarea></label>`; }).join('');
       return `<h4 class="bk-sec">Prévia da apresentação · ${this.esc(pv.rot)}</h4>
         <div class="mf-barra" style="flex-wrap:wrap;gap:6px">${tira}</div>
         <div class="mf-barra" style="align-items:center;justify-content:space-between"><div><button type="button" class="btn btn-secondary" style="height:36px" onclick="OrionBookApp.pvIr(${pv.i - 1})" ${pv.i ? '' : 'disabled'}>◀ Anterior</button> <button type="button" class="btn btn-secondary" style="height:36px" onclick="OrionBookApp.pvIr(${pv.i + 1})" ${pv.i < pv.slides.length - 1 ? '' : 'disabled'}>Próximo ▶</button> <b>Slide ${s.n}</b> <small>(${pv.i + 1} de ${pv.slides.length})</small></div>
