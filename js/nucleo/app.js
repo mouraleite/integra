@@ -3810,7 +3810,7 @@ window.bootEngenhariaCaucao = function () {
     "orcamento-acompanhamento": "orcamento", "resultado-caixa": "orcamento", "tabelas-vigentes": "orcamento",
     "marketing-eventos": "marketing", "construcao-marketing": "marketing", "marketing-budget": "marketing",
     "marketing-config": "marketing", "prestacao-contas": "marketing",
-    "participacoes": "participacoes", "mutuo": "mutuo", "contas-pagar": "contas-pagar",
+    "participacoes": "participacoes", "mutuo": "mutuo", "mutuo-config": "mutuo", "contas-pagar": "contas-pagar",
     "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
     "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra",
     "relacionamento_obras": "previsao-obras", "consultar-titulo": "consultar-titulo",
@@ -4097,6 +4097,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "fluxo-caixa": "Fluxo de caixa (DFC)",
     "fluxo-caixa-diario": "Fluxo de caixa diário",
     mutuo: "Mútuo",
+    "mutuo-config": "Configurações do Mútuo",
     "relatorios-cr": "Relatórios",
     "remessa-avulsa": "Remessa avulsa",
     "importar-acionamentos": "Importar acionamentos",
@@ -4206,6 +4207,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "fluxo-caixa": "git-branch",
     "fluxo-caixa-diario": "calendar-clock",
     mutuo: "handshake",
+    "mutuo-config": "settings",
     "relatorios-cr": "file-bar-chart",
     "remessa-avulsa": "file-spreadsheet",
     "resultado-caixa": "scale",
@@ -4492,6 +4494,15 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof FluxoCaixaDiarioApp !== "undefined") FluxoCaixaDiarioApp.init();
   } else if (tabId === "mutuo") {
     if (typeof MutuoApp !== "undefined") MutuoApp.init();
+  } else if (tabId === "mutuo-config") {
+    // Tela aberta por outro caminho (ex.: recarregar a página): mostra o subitem no menu.
+    const subMut = document.getElementById("submenu-mutuo-config");
+    if (subMut && subMut.style.display === "none") {
+      subMut.style.display = "";
+      const setaMut = document.querySelector('[onclick*="submenu-mutuo-config"]');
+      if (setaMut) setaMut.classList.add("is-aberto");
+    }
+    if (typeof MutuoApp !== "undefined" && typeof MutuoApp.initConfig === "function") MutuoApp.initConfig();
   } else if (tabId === "resultado-caixa") {
     if (typeof ResultadoCaixaApp !== "undefined") ResultadoCaixaApp.init();
   } else if (tabId === "investimento") {

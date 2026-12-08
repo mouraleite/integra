@@ -89,6 +89,13 @@ window.MutuoApp = {
   planosSienge: null,
   cfgCredor: "",
   cfgPlano: "",
+  cfgEmpresas: [],
+  cfgEditId: "",
+  cfgAberto: "",
+  cfgCredorBusca: "",
+  cfgPlanoBusca: "",
+  cfgAviso: "",
+  credoresBase: null,
   _gen: 0,
   _urls: [],
 
@@ -738,7 +745,7 @@ window.MutuoApp = {
       if (!DN || typeof DN.lerConfiguracao !== "function") throw new Error("O banco do Integra não está disponível. Recarregue a página.");
       let v = await DN.lerConfiguracao(this.CFG_CHAVE);
       if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
-      this.regras = (v && Array.isArray(v.regras)) ? v.regras : [];
+      this.regras = this.normalizarRegras(v && v.regras);
       this.cfgCarregada = true;
     } catch (e) {
       this.cfgErro = "Não foi possível ler as configurações: " + ((e && e.message) || e);
@@ -746,6 +753,7 @@ window.MutuoApp = {
     this.cfgCarregando = false;
     if (this.planosSienge === null) await this.carregarPlanosSienge();
     this.render();
+    this.carregarCredores();
   },
 
   async carregarPlanosSienge() {
@@ -769,46 +777,96 @@ window.MutuoApp = {
     const gravado = await DN.trocarConfiguracao(this.CFG_CHAVE, (atual) => {
       let v = atual;
       if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
-      const lista = (v && Array.isArray(v.regras)) ? v.regras.slice() : [];
-      return { regras: fn(lista) };
+      return { regras: fn(this.normalizarRegras(v && v.regras)) };
     });
     let v = gravado;
     if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
-    this.regras = (v && Array.isArray(v.regras)) ? v.regras : [];
+    this.regras = this.normalizarRegras(v && v.regras);
   },
 
-  credoresConhecidos() {
+  // Regras antigas (sem id e sem empresas) continuam valendo para todas as empresas.
+  normalizarRegras(lista) {
+    return (Array.isArray(lista) ? lista : []).filter((r) => r && r.credorId && r.planoId)
+      .map((r) => Object.assign({}, r, { id: r.id || ("c" + r.credorId), credorId: String(r.credorId), planoId: String(r.planoId), empresas: Array.isArray(r.empresas) ? r.empresas.map(String) : [] }));
+  },
+
+  // Empresas do Acerto de despesa (as que geram título): é delas que a regra pode valer.
+  empresasAcerto() {
+    const vistas = {};
+    this.CENTROS_ACERTO.forEach((c) => { vistas[c.empresa] = true; });
+    return Object.keys(vistas).map((k) => ({ id: String(this.EMPRESAS[k].siengeId), label: this.EMPRESAS[k].siengeId + " - " + this.EMPRESAS[k].razao, chave: k }))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+  },
+
+  // Base de credores do Sienge guardada no Integra (sienge_creditors) + os das despesas consultadas.
+  async carregarCredores() {
+    if (this.credoresBase || this._credoresEmCurso) return;
+    this._credoresEmCurso = true;
+    let lista = [];
+    try {
+      if (window.DadosFinanceiro && typeof DadosFinanceiro.tabela === "function") {
+        lista = (await DadosFinanceiro.tabela("sienge_creditors").listar({ colunas: "id, name, trade_name" }))
+          .map((c) => ({ id: String(c.id), label: String(c.name || c.tradeName || c.trade_name || "").trim() }))
+          .filter((c) => c.id && c.label);
+      }
+    } catch (e) {
+      console.warn("[Mútuo] base de credores", e);
+    }
+    this.credoresBase = lista;
+    this._credoresEmCurso = false;
+    this.render();
+  },
+
+  credorNome(id) {
+    const s = String(id || "");
+    const l = this.lancamentos.find((x) => x.credorId === s);
+    if (l && l.credor) return l.credor;
+    const b = (this.credoresBase || []).find((x) => x.id === s);
+    if (b) return b.label;
+    const r = this.regras.find((x) => String(x.credorId) === s);
+    return r ? r.credorNome : "";
+  },
+
+  // Lista do seletor de credor: sem busca, os do mês e os que já têm regra; com busca, a base toda (até 150).
+  itensCredor() {
+    const q = this.norm(this.cfgCredorBusca);
     const mapa = {};
-    this.lancamentos.forEach((l) => { if (l.credorId) mapa[l.credorId] = l.credor || mapa[l.credorId] || ""; });
-    this.regras.forEach((r) => { if (r.credorId && !mapa[r.credorId]) mapa[r.credorId] = r.credorNome || ""; });
-    return Object.keys(mapa).map((id) => ({ id, label: mapa[id] || "Credor " + id }))
-      .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+    const por = (id, label, grupo) => { if (id && !mapa[id]) mapa[id] = { id, label: id + " - " + label, group: grupo }; };
+    if (!q) {
+      this.lancamentos.forEach((l) => por(l.credorId, l.credor, "Credores das despesas consultadas"));
+      this.regras.forEach((r) => por(String(r.credorId), r.credorNome, "Credores com regra"));
+      if (this.cfgCredor) por(this.cfgCredor, this.credorNome(this.cfgCredor), "Selecionado");
+      return Object.values(mapa);
+    }
+    const achados = (this.credoresBase || []).filter((c) => this.norm(c.id + " " + c.label).indexOf(q) >= 0).slice(0, 150);
+    achados.forEach((c) => por(c.id, c.label, ""));
+    if (this.cfgCredor && !mapa[this.cfgCredor]) por(this.cfgCredor, this.credorNome(this.cfgCredor), "");
+    return Object.values(mapa);
   },
 
-  async adicionarRegra() {
+  async salvarRegra() {
     if (!this.podeExecutar()) return alert("Seu perfil não tem permissão para alterar (Caixa e Banco → Mútuo → Editar).");
-    const codigo = String(((document.getElementById("mtd-cfg-codigo") || {}).value || "")).trim();
-    let credorId = codigo || this.cfgCredor;
-    let credorNome = "";
-    if (!credorId) return alert("Escolha o credor (ou digite o código dele no Sienge).");
-    if (!/^\d+$/.test(credorId)) return alert("O código do credor deve ter só números.");
+    const credorId = String(this.cfgCredor || "");
+    if (!credorId) return alert("Escolha o credor.");
     const plano = (this.planosSienge || []).find((p) => p.id === this.cfgPlano);
     if (!plano) return alert("Escolha o plano financeiro.");
-    const conhecido = this.credoresConhecidos().find((c) => c.id === credorId);
-    if (conhecido) credorNome = conhecido.label;
+    const empresas = this.cfgEmpresas.map(String).sort((a, b) => Number(a) - Number(b));
+    const chaveEmp = empresas.join(",");
+    const id = this.cfgEditId || ("r" + Date.now());
+    const regra = {
+      id, credorId, credorNome: this.credorNome(credorId) || "Credor " + credorId,
+      planoId: plano.id, planoNome: plano.label, empresas, por: this.usuarioEmail(), em: new Date().toISOString()
+    };
     this.cfgSalvando = true;
     this.cfgErro = "";
+    this.cfgAviso = "";
     this.render();
     try {
-      if (!credorNome) {
-        const r = await this.siengeReq("/creditors/" + encodeURIComponent(credorId));
-        if (r.status === 404 || !r.body) throw new Error("Não achei o credor " + credorId + " no Sienge.");
-        credorNome = String(r.body.name || r.body.tradeName || "Credor " + credorId);
-      }
-      const regra = { credorId, credorNome, planoId: plano.id, planoNome: plano.label, por: this.usuarioEmail(), em: new Date().toISOString() };
-      await this.salvarRegras((lista) => lista.filter((x) => String(x.credorId) !== credorId).concat([regra]));
-      this.cfgCredor = "";
-      this.cfgPlano = "";
+      // Mesmo credor com as mesmas empresas: a regra nova substitui a antiga.
+      await this.salvarRegras((lista) => lista.filter((x) => x.id !== id
+        && !(String(x.credorId) === credorId && (x.empresas || []).map(String).sort((a, b) => Number(a) - Number(b)).join(",") === chaveEmp)).concat([regra]));
+      this.cfgAviso = "Regra salva: " + regra.credorNome + " → " + plano.id + " - " + plano.label + ".";
+      this.limparFormRegra();
     } catch (e) {
       this.cfgErro = "Não foi possível salvar: " + ((e && e.message) || e);
     }
@@ -816,25 +874,44 @@ window.MutuoApp = {
     this.render();
   },
 
-  editarRegra(credorId) {
-    const r = this.regras.find((x) => String(x.credorId) === String(credorId));
-    if (!r) return;
-    this.cfgCredor = String(r.credorId);
-    this.cfgPlano = String(r.planoId);
-    this.render();
+  limparFormRegra() {
+    this.cfgCredor = "";
+    this.cfgPlano = "";
+    this.cfgEmpresas = [];
+    this.cfgEditId = "";
+    this.cfgAberto = "";
+    this.cfgCredorBusca = "";
+    this.cfgPlanoBusca = "";
   },
 
-  async excluirRegra(credorId) {
+  editarRegra(id) {
+    const r = this.regras.find((x) => x.id === id);
+    if (!r) return;
+    this.cfgEditId = r.id;
+    this.cfgCredor = String(r.credorId);
+    this.cfgPlano = String(r.planoId);
+    this.cfgEmpresas = (r.empresas || []).map(String);
+    this.cfgAberto = "";
+    this.cfgAviso = "";
+    this.render();
+    const el = document.getElementById("mtd-cfg-form");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  },
+
+  async excluirRegra(id) {
     if (!this.podeExecutar()) return alert("Seu perfil não tem permissão para alterar (Caixa e Banco → Mútuo → Editar).");
-    const r = this.regras.find((x) => String(x.credorId) === String(credorId));
+    const r = this.regras.find((x) => x.id === id);
     if (!r) return;
     const msg = "Excluir a regra do credor " + r.credorNome + " (plano " + r.planoId + " - " + r.planoNome + ")?";
     const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
     if (!ok) return;
     this.cfgSalvando = true;
+    this.cfgAviso = "";
     this.render();
     try {
-      await this.salvarRegras((lista) => lista.filter((x) => String(x.credorId) !== String(credorId)));
+      await this.salvarRegras((lista) => lista.filter((x) => x.id !== id));
+      if (this.cfgEditId === id) this.limparFormRegra();
+      this.cfgAviso = "Regra excluída.";
     } catch (e) {
       this.cfgErro = "Não foi possível excluir: " + ((e && e.message) || e);
     }
@@ -842,13 +919,13 @@ window.MutuoApp = {
     this.render();
   },
 
+  // Regra que vale para a despesa: a do credor marcada para a empresa dela; sem empresa marcada = todas.
   regraDoLancamento(l) {
-    if (l.credorId) {
-      const r = this.regras.find((x) => String(x.credorId) === String(l.credorId));
-      if (r) return r;
-    }
-    const nome = this.norm(l.credor);
-    return nome ? this.regras.find((x) => !l.credorId && this.norm(x.credorNome) === nome) || null : null;
+    const emp = String((this.EMPRESAS[l.empresa] || {}).siengeId || "");
+    const doCredor = this.regras.filter((x) => (l.credorId ? String(x.credorId) === String(l.credorId) : this.norm(x.credorNome) === this.norm(l.credor)));
+    return doCredor.find((x) => (x.empresas || []).map(String).indexOf(emp) >= 0)
+      || doCredor.find((x) => !(x.empresas || []).length)
+      || null;
   },
 
   // Rateio do título por plano financeiro: cada despesa vai para o plano da regra do credor;
@@ -1168,8 +1245,17 @@ window.MutuoApp = {
       ".mtd-hist-comp h4{margin:0;font-size:.88rem;color:#0f172a;}",
       ".mtd-vazio{color:#64748b;font-size:.85rem;padding:18px;text-align:center;}",
       ".mtd-cc td.mtd-quebra{white-space:normal;}",
-      ".mtd-cfg{display:flex;flex-direction:column;gap:10px;}",
+      ".mtd-cfg{display:flex;flex-direction:column;gap:12px;}",
       ".mtd-cfg-ajuda{margin:0;font-size:.8rem;color:#475569;}",
+      ".mtd-cfg .search-filter-panel{margin:0;}",
+      ".mtd-cfg-grade{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:8px 0 4px;}",
+      ".mtd-cfg-grade .ml-emp-filter{width:100%;max-width:none;min-width:0;box-sizing:border-box;}",
+      ".mtd-cfg-acoes{display:flex;gap:8px;margin-top:10px;}",
+      ".mtd-cfg-acoes .btn{display:inline-flex;align-items:center;gap:6px;height:40px;box-sizing:border-box;padding:0 16px;margin:0;}",
+      ".mtd-cfg-acoes .btn svg{width:16px;height:16px;}",
+      ".mtd-cfg-ok{margin:0;background:#ecfdf5;border:1px solid #bbf7d0;color:#065f46;border-radius:8px;padding:8px 12px;font-size:.82rem;font-weight:600;}",
+      ".mtd-cfg-tab tr.mtd-cfg-editando td{background:#e7f6ee;font-weight:600;}",
+      "@media (max-width:900px){.mtd-cfg-grade{grid-template-columns:1fr;}}",
       ".mtd-cfg-tab td.tvig-acoes{overflow:visible;}",
       ".mtd-id{background:#eef8f2;color:#105436;padding:1px 6px;border-radius:4px;font-weight:700;margin-right:4px;}"
     ].join("");
@@ -1298,58 +1384,134 @@ window.MutuoApp = {
     }).join("")}</div>`;
   },
 
-  htmlConfig() {
+  // ---------- tela Configurações do Mútuo (menu: abaixo de Mútuo) ----------
+  initConfig() {
+    this.injetarEstilo();
+    if (!this.mesAno) this.mesAno = this.hojeIso().slice(0, 7);
+    this.renderConfig();
+    this.carregarConfig(true);
+  },
+
+  renderConfig() {
+    const root = document.getElementById("mutuo-config-root");
+    if (!root) return;
+    this.injetarEstilo();
+    const foco = document.activeElement && document.activeElement.id;
     if (!this.cfgCarregada && !this.cfgErro) {
-      setTimeout(() => this.carregarConfig(), 0);
-      return `<p class="mtd-vazio">Carregando as configurações…</p>`;
+      root.innerHTML = `<div class="mtd-page"><div class="ml-load"><div class="loading-spinner" aria-hidden="true"></div><div class="loading-status-text">Carregando as configurações…</div></div></div>`;
+      return;
     }
     const pode = this.podeExecutar();
     const planos = this.planosSienge || [];
     const nomePlano = (id) => ((planos.find((p) => p.id === String(id)) || {}).label || "");
-    const credores = this.credoresConhecidos();
-    const form = pode ? `<div class="mtd-topo mtd-cfg-form">
-        ${window.MlSelectUnico ? MlSelectUnico.html({ id: "mtd-cfg-credor", label: "Credor (das despesas consultadas)", items: credores, selectedId: this.cfgCredor, largura: "380px" }) : ""}
-        <label class="mtd-campo">ou código do credor<input type="text" id="mtd-cfg-codigo" inputmode="numeric" placeholder="Ex.: 1234" style="width:130px;"></label>
-        ${window.MlSelectUnico ? MlSelectUnico.html({ id: "mtd-cfg-plano", label: "Plano financeiro do título", items: planos, selectedId: this.cfgPlano, largura: "380px" }) : ""}
-        <div class="mtd-acoes">
-          <button type="button" class="btn btn-primary" id="mtd-cfg-add" ${this.cfgSalvando ? "disabled" : ""}><i data-lucide="save"></i> ${this.cfgSalvando ? "Salvando…" : "Salvar regra"}</button>
+    const empresas = this.empresasAcerto();
+    const nomeEmp = (id) => { const e = empresas.find((x) => x.id === String(id)); return e ? e.label : String(id); };
+    const F = window.MlEmpresaFilter;
+    const filtro = (opts) => (F ? F.html(opts) : "");
+    const ab = this.cfgAberto;
+    const form = pode ? `<section class="search-filter-panel tvig-params mtd-cfg-painel" id="mtd-cfg-form" style="margin-top:0;">
+        <h3 class="tvig-section-title">${this.cfgEditId ? "Alterar regra" : "Nova regra"}</h3>
+        <div class="mtd-cfg-grade">
+          <div>${filtro({ id: "mtd-cfg-credor", label: "Credor", single: true, keepOrder: true, items: this.itensCredor(),
+            selectedIds: this.cfgCredor ? [this.cfgCredor] : [], open: ab === "credor", query: this.cfgCredorBusca,
+            emptyLabel: "Selecione o credor", nouns: { singular: "credor", plural: "credores", none: this.credoresBase ? "Selecione o credor" : "Carregando credores…", noMatch: "Nenhum credor com esse nome. Digite parte do nome ou o código." } })}</div>
+          <div>${filtro({ id: "mtd-cfg-plano", label: "Plano financeiro do título", single: true, keepOrder: true,
+            items: planos.map((p) => ({ id: p.id, label: p.id + " - " + p.label })), selectedIds: this.cfgPlano ? [this.cfgPlano] : [],
+            open: ab === "plano", query: this.cfgPlanoBusca, emptyLabel: "Selecione o plano financeiro",
+            nouns: { singular: "plano", plural: "planos", none: "Carregando o plano financeiro…", noMatch: "Nenhum plano com esse nome." } })}</div>
+          <div>${filtro({ id: "mtd-cfg-emp", label: "Empresas", items: empresas, selectedIds: this.cfgEmpresas, open: ab === "emp",
+            query: "", emptyMeansAll: true, emptyLabel: "Todas as empresas", literalAll: true })}</div>
         </div>
-      </div>` : `<p class="mtd-vazio" style="text-align:left;padding:4px 0;">Só quem tem permissão de editar o Mútuo pode alterar as regras.</p>`;
+        <p class="mtd-cfg-ajuda">Nenhuma empresa marcada = a regra vale para todas as empresas do Acerto de despesa.</p>
+        <div class="mtd-cfg-acoes">
+          <button type="button" class="btn btn-primary" id="mtd-cfg-salvar" ${this.cfgSalvando ? "disabled" : ""}><i data-lucide="check"></i> ${this.cfgSalvando ? "Salvando…" : (this.cfgEditId ? "Salvar alteração" : "Salvar regra")}</button>
+          ${this.cfgEditId || this.cfgCredor || this.cfgPlano || this.cfgEmpresas.length ? `<button type="button" class="btn btn-secondary" id="mtd-cfg-cancelar">${this.cfgEditId ? "Cancelar alteração" : "Limpar"}</button>` : ""}
+        </div>
+      </section>` : `<p class="mtd-cfg-ajuda">Só quem tem permissão de editar o Mútuo pode alterar as regras.</p>`;
     const regras = this.regras.slice().sort((a, b) => String(a.credorNome).localeCompare(String(b.credorNome), "pt-BR"));
-    const linhas = regras.length ? regras.map((r) => `<tr>
-        <td title="${this.esc(r.credorNome)}"><span class="mtd-id">${this.esc(r.credorId)}</span> ${this.esc(r.credorNome)}</td>
-        <td title="${this.esc(r.planoId + " - " + (nomePlano(r.planoId) || r.planoNome))}">${this.esc(r.planoId)} - ${this.esc(nomePlano(r.planoId) || r.planoNome)}</td>
+    const linhas = regras.length ? regras.map((r) => {
+      const emps = (r.empresas || []).length ? r.empresas.map(nomeEmp).join(" • ") : "Todas as empresas";
+      const plano = r.planoId + " - " + (nomePlano(r.planoId) || r.planoNome);
+      return `<tr class="${r.id === this.cfgEditId ? "mtd-cfg-editando" : ""}">
+        <td title="${this.esc(r.credorId + " - " + r.credorNome)}"><span class="mtd-id">${this.esc(r.credorId)}</span> ${this.esc(r.credorNome)}</td>
+        <td title="${this.esc(plano)}">${this.esc(plano)}</td>
+        <td title="${this.esc(emps)}">${this.esc(emps)}</td>
         <td title="${this.esc(r.por || "")}">${this.esc(r.por || "—")}</td>
         <td class="is-center">${this.fmtData(String(r.em || "").slice(0, 10))}</td>
         <td class="is-right tvig-acoes">${pode && typeof window.botoesAcaoHtml === "function" ? botoesAcaoHtml([
-          { tipo: "editar", onclick: "MutuoApp.editarRegra('" + this.esc(r.credorId) + "')" },
-          { tipo: "excluir", onclick: "MutuoApp.excluirRegra('" + this.esc(r.credorId) + "')" }
+          { tipo: "editar", onclick: "MutuoApp.editarRegra('" + this.esc(r.id) + "')" },
+          { tipo: "excluir", onclick: "MutuoApp.excluirRegra('" + this.esc(r.id) + "')" }
         ]) : ""}</td>
-      </tr>`).join("")
-      : `<tr><td colspan="5" style="text-align:center;padding:30px;white-space:normal;">Nenhuma regra cadastrada. Sem regra, o título usa o plano padrão de cada empresa.</td></tr>`;
-    const centros = this.centrosFiltrados().filter((c) => (this.totais[c.chave] || 0) > 0);
-    const simulacao = this.consultado && centros.length ? `<div class="mtd-res">
-        <h3>Como ficariam os títulos de ${this.esc(this.competencia().label)}</h3>
+      </tr>`;
+    }).join("") : `<tr><td colspan="6" style="text-align:center;padding:30px;white-space:normal;">Nenhuma regra cadastrada. Sem regra, o título usa o plano padrão de cada empresa.</td></tr>`;
+    const centros = this.CENTROS_ACERTO.filter((c) => (this.totais[c.chave] || 0) > 0);
+    const simulacao = !this.ehMutuo() && this.consultado && centros.length ? `<section class="search-filter-panel tvig-params mtd-cfg-painel">
+        <h3 class="tvig-section-title">Como ficariam os títulos de ${this.esc(this.competencia().label)}</h3>
         ${centros.map((c) => {
           const rt = this.rateioTitulo(c);
           return `<div class="mtd-res-item"><strong>${this.esc(c.rotulo)}</strong><span>${this.brl(this.totais[c.chave])}</span>
             <div class="mtd-msg">${rt.map((g) => this.esc(g.id + " - " + (nomePlano(g.id) || g.nome)) + ": " + this.money(g.valor) + " (" + String(g.pct).replace(".", ",") + "%)").join(" • ")}</div></div>`;
         }).join("")}
-      </div>` : "";
-    return `<div class="mtd-cfg">
+      </section>` : `<p class="mtd-cfg-ajuda">Para ver como ficariam os títulos de um mês, consulte as despesas do Acerto na tela Mútuo e volte aqui.</p>`;
+    root.innerHTML = `<div class="mtd-page mtd-cfg">
       <p class="mtd-cfg-ajuda">No Acerto de despesa, o título a pagar no Sienge é dividido por plano financeiro conforme o credor de cada despesa.
-        Credor sem regra fica no plano padrão da empresa. O Mútuo não gera título, então estas regras não valem para ele.</p>
+        Credor sem regra fica no plano padrão da empresa. O Mútuo entre empresas não gera título, então estas regras não valem para ele.</p>
       ${this.cfgErro ? `<div class="mtd-erro">${this.esc(this.cfgErro)}</div>` : ""}
+      ${this.cfgAviso ? `<p class="mtd-cfg-ok">${this.esc(this.cfgAviso)}</p>` : ""}
       ${form}
-      <div class="cc-scroll">
-        <table class="cc-table mtd-cfg-tab">
-          <colgroup><col><col style="width:32%"><col style="width:200px"><col style="width:100px"><col style="width:84px"></colgroup>
-          <thead><tr><th>Credor</th><th>Plano financeiro</th><th>Cadastrado por</th><th class="is-center">Em</th><th class="is-right">Ações</th></tr></thead>
-          <tbody>${linhas}</tbody>
-        </table>
-      </div>
+      <section class="search-filter-panel tvig-params mtd-cfg-painel">
+        <h3 class="tvig-section-title">Regras cadastradas <small style="font-weight:500;color:#64748b;font-size:.78rem;">${regras.length} regra(s)</small></h3>
+        <div class="cc-scroll">
+          <table class="cc-table mtd-cfg-tab">
+            <colgroup><col style="width:28%"><col style="width:24%"><col><col style="width:180px"><col style="width:90px"><col style="width:84px"></colgroup>
+            <thead><tr><th>Credor</th><th>Plano financeiro</th><th>Empresas</th><th>Cadastrado por</th><th class="is-center">Em</th><th class="is-right">Ações</th></tr></thead>
+            <tbody>${linhas}</tbody>
+          </table>
+        </div>
+      </section>
       ${simulacao}
     </div>`;
+    this.ligarConfig(root);
+    if (typeof window.crmCriarIcones === "function") window.crmCriarIcones(root);
+    else if (window.lucide) lucide.createIcons();
+    if (foco && /^mtd-cfg-(credor|plano)-search$/.test(foco)) {
+      const el = document.getElementById(foco);
+      if (el) { const n = el.value.length; el.focus(); try { el.setSelectionRange(n, n); } catch (e) {} }
+    }
+  },
+
+  ligarConfig(root) {
+    const F = window.MlEmpresaFilter;
+    if (F) {
+      const abrir = (qual) => {
+        this.cfgAberto = this.cfgAberto === qual ? "" : qual;
+        this.renderConfig();
+        const busca = document.getElementById("mtd-cfg-" + qual + "-search");
+        if (busca && this.cfgAberto === qual) busca.focus();
+      };
+      const fechar = (qual) => () => { if (this.cfgAberto !== qual) return; this.cfgAberto = ""; this.renderConfig(); };
+      if (root.querySelector("#mtd-cfg-credor")) F.bind("mtd-cfg-credor", {
+        toggleOpen: () => abrir("credor"), close: fechar("credor"),
+        setQuery: (q) => { this.cfgCredorBusca = String(q || ""); this.renderConfig(); },
+        toggleId: (id) => { this.cfgCredor = String(id); this.cfgAberto = ""; this.cfgCredorBusca = ""; this.renderConfig(); }
+      });
+      if (root.querySelector("#mtd-cfg-plano")) F.bind("mtd-cfg-plano", {
+        toggleOpen: () => abrir("plano"), close: fechar("plano"),
+        setQuery: (q) => { this.cfgPlanoBusca = String(q || ""); this.renderConfig(); },
+        toggleId: (id) => { this.cfgPlano = String(id); this.cfgAberto = ""; this.cfgPlanoBusca = ""; this.renderConfig(); }
+      });
+      if (root.querySelector("#mtd-cfg-emp")) F.bind("mtd-cfg-emp", {
+        toggleOpen: () => abrir("emp"), close: fechar("emp"),
+        setQuery: () => {},
+        toggleId: (id, on) => { const s = new Set(this.cfgEmpresas.map(String)); if (on) s.add(String(id)); else s.delete(String(id)); this.cfgEmpresas = [...s]; this.renderConfig(); },
+        selectAll: () => { this.cfgEmpresas = this.empresasAcerto().map((e) => e.id); this.renderConfig(); },
+        selectNone: () => { this.cfgEmpresas = []; this.renderConfig(); }
+      });
+    }
+    const salvar = root.querySelector("#mtd-cfg-salvar");
+    if (salvar) salvar.onclick = () => this.salvarRegra();
+    const cancelar = root.querySelector("#mtd-cfg-cancelar");
+    if (cancelar) cancelar.onclick = () => { this.limparFormRegra(); this.cfgAviso = ""; this.renderConfig(); };
   },
 
   render() {
@@ -1403,16 +1565,15 @@ window.MutuoApp = {
         <div class="mtd-abas">
           <button type="button" class="${this.aba === "despesas" ? "on" : ""}" data-aba="despesas">Detalhamento das despesas</button>
           <button type="button" class="${this.aba === "historico" ? "on" : ""}" data-aba="historico">Histórico de Notas de Débito</button>
-          ${this.ehMutuo() ? "" : `<button type="button" class="${this.aba === "config" ? "on" : ""}" data-aba="config"><i data-lucide="settings" style="width:14px;height:14px;vertical-align:-2px;"></i> Configurações</button>`}
         </div>
-        ${this.aba === "historico" ? `<div style="margin-top:10px;">${this.htmlHistorico()}</div>`
-          : this.aba === "config" && !this.ehMutuo() ? `<div style="margin-top:10px;">${this.htmlConfig()}</div>`
-          : this.htmlTabela()}
+        ${this.aba === "historico" ? `<div style="margin-top:10px;">${this.htmlHistorico()}</div>` : this.htmlTabela()}
       </div>
     </div>`;
     this.ligar(root);
     if (typeof window.crmCriarIcones === "function") window.crmCriarIcones(root);
     else if (window.lucide) lucide.createIcons();
+    // A tela Configurações (menu abaixo de Mútuo) usa o mesmo estado: atualiza junto.
+    this.renderConfig();
   },
 
   ligar(root) {
@@ -1421,7 +1582,6 @@ window.MutuoApp = {
     if (op) op.onchange = () => {
       this.operacao = op.value;
       if (this.empresa === "ITATINGA" && !this.ehMutuo()) this.empresa = "TODAS";
-      if (this.aba === "config" && this.ehMutuo()) this.aba = "despesas";
       this.limpar();
       this.consultar();
     };
@@ -1452,12 +1612,6 @@ window.MutuoApp = {
       const nova = root.querySelector("#mtd-busca");
       if (nova) { nova.focus(); try { nova.setSelectionRange(pos, pos); } catch (e) {} }
     };
-    if (window.MlSelectUnico && root.querySelector("#mtd-cfg-add")) {
-      MlSelectUnico.bind("mtd-cfg-credor", { onSelect: (id) => { this.cfgCredor = id; } });
-      MlSelectUnico.bind("mtd-cfg-plano", { onSelect: (id) => { this.cfgPlano = id; } });
-    }
-    const add = $("mtd-cfg-add");
-    if (add) add.onclick = () => this.adicionarRegra();
     root.querySelectorAll(".mtd-abas button").forEach((b) => {
       b.onclick = () => { this.aba = b.getAttribute("data-aba"); this.render(); };
     });
