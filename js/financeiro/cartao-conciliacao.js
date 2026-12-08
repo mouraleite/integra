@@ -794,8 +794,11 @@ const CartaoConciliacaoBase = {
     return linha.iof > 0 && Math.abs(linha.valor + linha.iof - valor) <= 1;
   },
 
-  /** Combinações de títulos que somam o valor da compra (compra com vários fornecedores). */
-  combinacoes(alvo, pool) {
+  /**
+   * Combinações de títulos que somam o valor da compra (compra com vários fornecedores).
+   * tol = diferença aceita, em centavos (padrão: 1 centavo).
+   */
+  combinacoes(alvo, pool, tol = 1) {
     const itens = pool.slice().sort((a, b) => b.valor - a.valor);
     const out = [];
     const escolha = [];
@@ -804,10 +807,10 @@ const CartaoConciliacaoBase = {
     for (let i = itens.length - 1; i >= 0; i--) sufixo[i] = sufixo[i + 1] + itens[i].valor;
     const dfs = (i, resto) => {
       if (out.length >= 30 || ++passos > 250000) return;
-      if (Math.abs(resto) <= 1 && escolha.length >= 2) { out.push(escolha.slice()); return; }
-      if (escolha.length >= 8 || i >= itens.length || resto < -1 || sufixo[i] < resto - 1) return;
+      if (Math.abs(resto) <= tol && escolha.length >= 2) { out.push(escolha.slice()); return; }
+      if (escolha.length >= 8 || i >= itens.length || resto < -tol || sufixo[i] < resto - tol) return;
       for (let j = i; j < itens.length; j++) {
-        if (itens[j].valor > resto + 1) continue;
+        if (itens[j].valor > resto + tol) continue;
         escolha.push(itens[j]);
         dfs(j + 1, resto - itens[j].valor);
         escolha.pop();
@@ -935,27 +938,48 @@ const CartaoConciliacaoBase = {
     // 4) soma de vários títulos de cartão, só em compra de marketplace (Mercado Livre, Amazon, Shopee...).
     // Só títulos da mesma empresa, emitidos perto da compra e que não lembram outro estabelecimento da fatura.
     const lembraOutra = (t, l) => compras.some((o) => o !== l && this.parecido(o.estabelecimento, t.credor) >= 0.5);
-    compras.filter((l) => !res[l.id] && this.ehMarketplace(l.estabelecimento)).sort((a, b) => a.valor - b.valor).forEach((l) => {
-      const base = livres().filter((t) => t.tipo === "cartao" && !t.foraData && !t.outroCartao && t.valor > 0 && t.valor < l.valor
+    // Primeiro as somas exatas; depois, nas compras que sobraram, diferença pequena (1% da compra, mín. R$ 0,10),
+    // começando pela menor diferença para uma soma "quase igual" não tomar os títulos de outra melhor.
+    const somaDe = (c) => c.reduce((n, t) => n + t.valor, 0);
+    const difDe = (l, c) => Math.min(Math.abs(l.valor - somaDe(c)), l.iof > 0 ? Math.abs(l.valor + l.iof - somaDe(c)) : Infinity);
+    const nota = (l, c) => c.reduce((n, t) => n + this.parecido(l.estabelecimento, t.credor) * 3 + (t.emissao ? Math.max(0, 2 - this.difDias(l.data, t.emissao) / 3) : 0), 0) / c.length - c.length * 0.1;
+    const combosDe = (l, tol) => {
+      const base = livres().filter((t) => t.tipo === "cartao" && !t.foraData && !t.outroCartao && t.valor > 0 && t.valor < l.valor + tol
         && (!t.emissao || this.difDias(l.data, t.emissao) <= 15) && !lembraOutra(t, l) && this.depBate(l, t));
       const porEmpresa = {};
       base.forEach((t) => { (porEmpresa[t.empresaId] = porEmpresa[t.empresaId] || []).push(t); });
-      let combos = [];
+      let lista = [];
       Object.keys(porEmpresa).forEach((emp) => {
         const pool = porEmpresa[emp].slice(0, 40);
         if (pool.length < 2) return;
-        combos = combos.concat(this.combinacoes(l.valor, pool));
-        if (l.iof > 0) combos = combos.concat(this.combinacoes(l.valor + l.iof, pool));
+        lista = lista.concat(this.combinacoes(l.valor, pool, tol));
+        if (l.iof > 0) lista = lista.concat(this.combinacoes(l.valor + l.iof, pool, tol));
       });
-      if (!combos.length) return;
-      const nota = (c) => c.reduce((n, t) => n + this.parecido(l.estabelecimento, t.credor) * 3 + (t.emissao ? Math.max(0, 2 - this.difDias(l.data, t.emissao) / 3) : 0), 0) / c.length - c.length * 0.1;
-      combos.sort((a, b) => nota(b) - nota(a));
+      lista.sort((a, b) => (difDe(l, a) - difDe(l, b)) || (nota(l, b) - nota(l, a)));
+      return lista;
+    };
+    const gravarSoma = (l, combos) => {
       const melhor = combos[0];
+      const dif = difDe(l, melhor);
       melhor.forEach((t) => usados.add(t.chave));
       res[l.id] = {
         situacao: "conferir", titulos: melhor, como: "soma",
-        motivo: "Soma de " + melhor.length + " títulos" + (combos.length > 1 ? " (há outras combinações com a mesma soma)" : "")
+        motivo: "Soma de " + melhor.length + " títulos" + (dif > 1 ? " com diferença de " + this.brl(dif) : "")
+          + (combos.length > 1 ? " (há outras combinações" + (dif > 1 ? " parecidas" : " com a mesma soma") + ")" : "")
       };
+    };
+    const comprasMkt = () => compras.filter((l) => !res[l.id] && this.ehMarketplace(l.estabelecimento)).sort((a, b) => a.valor - b.valor);
+    comprasMkt().forEach((l) => {
+      const combos = combosDe(l, 1);
+      if (combos.length) gravarSoma(l, combos);
+    });
+    const tolDe = (l) => Math.max(10, Math.round(l.valor * 0.01));
+    const quase = comprasMkt().map((l) => ({ l, combos: combosDe(l, tolDe(l)) })).filter((x) => x.combos.length);
+    quase.sort((a, b) => difDe(a.l, a.combos[0]) / a.l.valor - difDe(b.l, b.combos[0]) / b.l.valor);
+    quase.forEach((x) => {
+      // Títulos tomados por uma soma anterior: refaz a busca só com os que sobraram.
+      const combos = x.combos[0].some((t) => usados.has(t.chave)) ? combosDe(x.l, tolDe(x.l)) : x.combos;
+      if (combos.length) gravarSoma(x.l, combos);
     });
     compras.forEach((l) => { if (!res[l.id]) res[l.id] = { situacao: "sem", titulos: [], como: "" }; });
     // Título de outra data que não casou com nenhuma compra não é desta fatura: não entra na sobra.
