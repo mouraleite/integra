@@ -18,6 +18,7 @@ const RydooApp = {
     openCc: {},
     openPlano: {},
     picked: {},
+    vencimento: "",
     job: null
   },
 
@@ -370,6 +371,21 @@ const RydooApp = {
     this.renderList();
   },
 
+  vencimento() {
+    const v = String(this.state.vencimento || "");
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : this.hojeIso();
+  },
+
+  onVencimento(value) {
+    this.state.vencimento = /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? value : "";
+  },
+
+  vencimentoInvalido() {
+    const v = this.vencimento();
+    if (v < this.hojeIso()) return "O vencimento " + this.dataBr(v) + " já passou. Escolha hoje ou uma data futura.";
+    return "";
+  },
+
   onFilter(key, value) {
     this.state[key] = value;
     this.renderList();
@@ -387,6 +403,7 @@ const RydooApp = {
         #rydoo-root .rydoo-bar { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
         #rydoo-root .rydoo-grow { flex:1 1 240px; min-width:200px; }
         #rydoo-root .rydoo-field-btns { min-width:0; }
+        #rydoo-root .rydoo-field-venc { min-width:150px; }
         #rydoo-root .rydoo-btns { display:flex; gap:8px; flex-wrap:wrap; }
         #rydoo-root .rydoo-b { height:36px; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
         #rydoo-root .rydoo-file { display:inline-flex; align-items:center; gap:6px; margin-top:10px; padding:3px 10px; border-radius:999px; background:#f1f5f9; color:#475569; font-size:12px; }
@@ -496,6 +513,10 @@ const RydooApp = {
               <option value="revisar" ${s.status === "revisar" ? "selected" : ""}>A revisar</option>
               <option value="ok" ${s.status === "ok" ? "selected" : ""}>Ok</option>
             </select>
+          </div>
+          <div class="rydoo-field rydoo-field-venc">
+            <label>Vencimento dos títulos</label>
+            <input type="date" class="form-control" value="${this.esc(this.vencimento())}" min="${this.hojeIso()}" title="Data de vencimento dos títulos gerados no Sienge (é a data do pagamento no e-mail)" onchange="RydooApp.onVencimento(this.value)">
           </div>
           <div class="rydoo-field rydoo-field-btns">
             <label>Títulos</label>
@@ -2198,10 +2219,14 @@ const RydooApp = {
       return;
     }
     const total = lista.reduce((a, p) => a + this.somaReembolso(this.state.rows.filter((r) => (r.pessoa || "(sem nome)") === p)), 0);
+    const vencErro = this.vencimentoInvalido();
+    if (vencErro) { alert(vencErro); return; }
     const ok = await this.confirmarTitulo({
       titulo: "Gerar " + lista.length + (lista.length === 1 ? " título" : " títulos") + " no Sienge",
       campos: [
         ["Colaboradores", lista.join(", ")],
+        ["Vencimento", this.dataBr(this.vencimento())],
+        ["Assinatura do e-mail", this.operadorNome() || "Danielle Martins"],
         ["Valor total", this.money(total)]
       ],
       aviso: "Cada título leva os dados bancários e o e-mail do fechamento para o credor, com cópia para o financeiro.",
@@ -2315,6 +2340,9 @@ const RydooApp = {
       return fail("Não consegui ler o e-mail do credor no Sienge.");
     }
     if (!emails.length) return fail("O credor não tem e-mail no cadastro do Sienge. Sem o e-mail o título não é gerado.");
+    const vencErro = this.vencimentoInvalido();
+    if (vencErro) return fail(vencErro);
+    const vencimento = this.vencimento();
     if (!options.skipConfirm) {
       let banco = "Sem conta bancária no cadastro.";
       if (g.bankStatus === "loading") banco = "Lendo dados bancários…";
@@ -2325,6 +2353,8 @@ const RydooApp = {
           ["Credor", g.creditor.id + " — " + (g.creditor.name || pessoa)],
           ["E-mail", emails.join(", ")],
           ["Remetente", "financeiro@mouraleite.com.br"],
+          ["Assinatura", this.operadorNome() || "Danielle Martins"],
+          ["Vencimento", this.dataBr(vencimento)],
           ["Documento", "REEM · " + docNum],
           ["Observação", obs],
           ["Lançamentos", String(reembolso.length)],
@@ -2360,7 +2390,7 @@ const RydooApp = {
         installmentsNumber: 1,
         indexId: 0,
         baseDate: hoje,
-        dueDate: hoje,
+        dueDate: vencimento,
         billDate: hoje,
         totalInvoiceAmount: total,
         notes: obs,
@@ -2423,7 +2453,7 @@ const RydooApp = {
         const envio = await this.enviarEmailReembolso({
           para: emails,
           comp: comp,
-          pagamento: this.dataBr(hoje),
+          pagamento: this.dataBr(vencimento),
           pdf: fechamento.bytes,
           nomePdf: fechamento.nome
         });
@@ -2504,10 +2534,10 @@ const RydooApp = {
     return nome + " - Reembolso " + mes + ".pdf";
   },
 
-  remetenteNaiara() {
+  // Assinatura do e-mail: a do operador logado (Naiara e Danielle têm a assinatura em imagem).
+  operadorNome() {
     const u = (window.AppState && AppState.currentUser) || {};
-    const blob = this.fold([u.email, u.name, u.nome].filter(Boolean).join(" "));
-    return blob.indexOf("NAIARA") >= 0;
+    return String(u.name || u.nome || u.displayName || "").replace(/\s+/g, " ").trim();
   },
 
   async emailsDoCredor(id) {
@@ -2546,7 +2576,10 @@ const RydooApp = {
         pagamento: info.pagamento,
         nomePdf: info.nomePdf,
         pdf: this.bytesBase64(info.pdf),
-        assinaturas: this.remetenteNaiara() ? ["naiara", "danielle"] : ["danielle"]
+        operador: {
+          nome: this.operadorNome(),
+          email: String(((window.AppState && AppState.currentUser) || {}).email || "")
+        }
       })
     });
     let data = {};
