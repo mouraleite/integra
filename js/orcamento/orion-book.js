@@ -117,6 +117,50 @@
       return o;
     },
 
+    /* ---------- orçado e forecast de vendas (Órion › Orçado × Realizado) ---------- */
+    async garantirOrcado() {
+      const ano = this.ano;
+      this.orc = this.orc || {};
+      const B = window.OrionBanco, C = window.OrionOrcamentoCalc;
+      if (!B || !B.db || !C) return;
+      if (!this._cabs) {
+        const ler = async (col) => { const snap = await B.getDocs(B.collection(B.db, col)); const l = []; snap.forEach((d) => l.push(d.data())); return l; };
+        const [o, f] = await Promise.all([ler('orion_orcamentos'), ler('orion_forecasts')]);
+        this._cabs = { o, f };
+      }
+      const lerDoc = async (col, cab) => { const bl = []; for (let b = 0; b < (cab.blocos || 1); b++) { const sn = await B.getDoc(B.doc(B.db, col, cab._id + '_' + b)); if (sn.exists()) bl.push(sn.data()); } return (C.juntarBlocos(bl).vendas || []); };
+      if (!this.orc[ano]) {
+        this.lendo = 'Lendo o orçamento de vendas de ' + ano + '…'; this.pintar();
+        const co = this._cabs.o.filter((c) => String(c.ano) === String(ano)), cf = this._cabs.f.filter((c) => String(c.ano) === String(ano));
+        const od = C.documentosVigentes(co, { ano, dept: 'TODOS', base: 'orcamento', tipos: ['VENDAS'] }).docs;
+        const lo = []; for (const c of od) lo.push(...(await lerDoc('orion_orcamento_itens', c)).filter((x) => !x.ano || String(x.ano) === String(ano)));
+        this.orc[ano] = { lo, cf, versoes: C.versoesForecast(cf, ano, ['VENDAS']).map((v) => v.descricao), lf: {} };
+      }
+      const O = this.orc[ano];
+      // forecast do período: a última versão "N+M" com N (meses realizados) até o fim do período
+      const fimN = Number(this.colunas()[0].fim.slice(0, 4)) === ano ? Number(this.colunas()[0].fim.slice(5, 7)) : 12;
+      const nDe = (d) => { const m = /(\d+)\s*\+\s*(\d+)/.exec(d || ''); return m ? Number(m[1]) : -1; };
+      const cand = O.versoes.filter((d) => nDe(d) >= 0 && nDe(d) <= fimN).sort((a, b) => nDe(b) - nDe(a));
+      O.versao = this.fcEscolhido && O.versoes.indexOf(this.fcEscolhido) >= 0 ? this.fcEscolhido : (cand[0] || '');
+      if (O.versao && !O.lf[O.versao]) {
+        this.lendo = 'Lendo o ' + O.versao + '…'; this.pintar();
+        const fd = C.documentosVigentes(O.cf, { ano, dept: 'TODOS', base: 'forecast', versao: O.versao, tipos: ['VENDAS'] }).docs.filter((c) => String(c.descricao || '') === O.versao);
+        const lf = []; for (const c of fd) lf.push(...(await lerDoc('orion_forecast_itens', c)).filter((x) => !x.ano || String(x.ano) === String(ano)));
+        O.lf[O.versao] = lf;
+      }
+    },
+    /** Soma de linhas de orçamento/forecast (Órion) nos meses: unidades e VGV (o Órion grava em centavos). */
+    planDe(linhas, meses) {
+      const set = new Set(meses), o = { vb: 0, d: 0, vgvB: 0, vgvD: 0 };
+      (linhas || []).forEach((x) => {
+        const k = k2(Number(x.ano) || this.ano, Number(x.mes)); if (!set.has(k)) return;
+        const u = Number(x.vendas) || 0, v = (Number(x.vgv) || 0) / 100, dist = u < 0 || /distrato/i.test(String(x.obs || ''));
+        if (dist) { o.d += Math.abs(u); o.vgvD += Math.abs(v); } else { o.vb += u; o.vgvB += v; }
+      });
+      return o;
+    },
+    setFc(v) { this.fcEscolhido = v; this.render(); this.carregar(); },
+
     /* ---------- resultado contábil (balancete do Sienge) ---------- */
     async balancete(emp, ini, fim, oficial) {
       const ch = [emp, ini, fim, oficial ? 'o' : 'c'].join('|');
@@ -151,6 +195,7 @@
       this.erro = '';
       try {
         if (this.aba === 'painel' || this.aba === 'oper') await this.garantirComercial();
+        if (this.aba === 'painel' || this.aba === 'oper') { try { await this.garantirOrcado(); } catch (e) { console.warn('[Book] orçado', e); } }
         if (this.aba === 'painel' || this.aba === 'cont') await this.garantirContabil();
         // resolve as promessas do contábil para leitura síncrona na tela
         const res = {};
@@ -242,9 +287,57 @@
       const A = mm(a), A1 = mm(a - 1), lim = a === Number(hojeK().slice(0, 4)) ? Number(hojeK().slice(5, 7)) : 12;
       const lm = (t, arr, f, ano) => `<tr><td class="l">${t} ${ano}</td>${arr.map((o, i) => `<td>${ano === a && i + 1 > lim ? '' : this.fi(f(o))}</td>`).join('')}<td><b>${this.fi(arr.reduce((s, o, i) => s + (ano === a && i + 1 > lim ? 0 : f(o)), 0))}</b></td></tr>`;
       const mensal = `<div class="mf-card"><h3>Mês a mês (unidades)</h3><div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Linha</th>${MES.map((m) => `<th>${m}</th>`).join('')}<th>Ano</th></tr></thead><tbody>
-        ${lm('Vendas brutas', A1, (o) => o.vb, a - 1)}${lm('Vendas brutas', A, (o) => o.vb, a)}${lm('Distratos', A1, (o) => o.d, a - 1)}${lm('Distratos', A, (o) => o.d, a)}${lm('Vendas líquidas', A1, (o) => o.vb - o.d, a - 1)}${lm('Vendas líquidas', A, (o) => o.vb - o.d, a)}
-        </tbody></table></div><p class="bk-fonte">Orçado e forecast por mês entram na fase 2 (Órion › Orçado × Realizado › Vendas).</p></div>`;
-      return ind + prod + mensal;
+        ${lm('Vendas brutas', A1, (o) => o.vb, a - 1)}${lm('Vendas brutas', A, (o) => o.vb, a)}${this.orc && this.orc[a] && this.orc[a].lo.length ? `<tr><td class="l">Vendas brutas orçadas ${a}</td>${MES.map((_, i) => `<td>${this.fi(this.planDe(this.orc[a].lo, [k2(a, i + 1)]).vb)}</td>`).join('')}<td><b>${this.fi(this.planDe(this.orc[a].lo, MES.map((_, i) => k2(a, i + 1))).vb)}</b></td></tr>` : ''}${lm('Distratos', A1, (o) => o.d, a - 1)}${lm('Distratos', A, (o) => o.d, a)}${lm('Vendas líquidas', A1, (o) => o.vb - o.d, a - 1)}${lm('Vendas líquidas', A, (o) => o.vb - o.d, a)}
+        </tbody></table></div></div>`;
+      return ind + this.htmlOrcado(cols) + this.htmlCronograma(cols) + prod + mensal;
+    },
+    normP(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); },
+    htmlOrcado(cols) {
+      const O = this.orc && this.orc[this.ano];
+      if (!O) return '<div class="mf-card"><p>Lendo o orçamento de vendas…</p></div>';
+      if (!O.lo.length) return `<div class="mf-card"><h3>Orçado × realizado</h3><p>Não há orçamento de vendas de ${this.ano} no Integra (Órion › Orçamentos e forecasts).</p></div>`;
+      const P = cols[0], Y = cols.find((c) => c.id === 'ytd') || P, ano = this.ano;
+      if (Number(P.fim.slice(0, 4)) !== ano) return '';
+      const lf = O.versao ? O.lf[O.versao] || [] : [];
+      const anoM = MES.map((_, i) => k2(ano, i + 1)), fimI = idx(P.fim);
+      const depois = anoM.filter((k) => idx(k) > fimI), ate = anoM.filter((k) => idx(k) <= fimI);
+      const rP = this.opDe(P.meses), rY = this.opDe(Y.meses), oP = this.planDe(O.lo, P.meses), oY = this.planDe(O.lo, Y.meses), oA = this.planDe(O.lo, anoM);
+      const rAte = this.opDe(ate), fD = this.planDe(lf, depois);
+      const rf = { vb: rAte.vb + fD.vb, d: rAte.d + fD.d, vgvB: rAte.vgvB + fD.vgvB, vgvD: rAte.vgvD + fD.vgvD };
+      const vv = (a, b, inv) => { const t = this.var(a, b); if (!t) return '<td>—</td>'; return `<td class="${a === b ? '' : (inv ? a > b : a < b) ? 'mf-neg' : 'bk-pos'}">${t}</td>`; };
+      const ln = (t, f, fmt, inv, forte) => `<tr class="${forte ? 'mf-forte' : ''}"><td class="l">${t}</td><td>${fmt(f(rP))}</td><td>${fmt(f(oP))}</td>${vv(f(rP), f(oP), inv)}<td>${fmt(f(rY))}</td><td>${fmt(f(oY))}</td>${vv(f(rY), f(oY), inv)}<td>${fmt(f(rf))}</td><td>${fmt(f(oA))}</td>${vv(f(rf), f(oA), inv)}</tr>`;
+      const fi = (x) => this.fi(x), fm = (x) => this.fmi(x), tk = (o) => (o.vb ? o.vgvB / o.vb : null);
+      const ops = O.versoes.map((d) => `<option value="${this.esc(d)}" ${d === O.versao ? 'selected' : ''}>${this.esc(d)}</option>`).join('');
+      return `<div class="mf-card"><h3>Orçado × realizado × forecast · ${ano}</h3>
+        <div class="mf-barra" style="align-items:flex-end"><label>Forecast usado no ano<select class="idx-select" onchange="OrionBookApp.setFc(this.value)">${ops || '<option>sem forecast</option>'}</select></label><span class="bk-fonte">Sugerido: a última versão com os meses realizados até ${MES[Number(P.fim.slice(5, 7)) - 1]}/${String(ano).slice(2)}. "Ano" = realizado até o fim do período + forecast dos meses seguintes.</span></div>
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l" rowspan="2">Indicador</th><th colspan="3">${this.esc(P.tit)}</th><th colspan="3">${this.esc(Y.tit)}</th><th colspan="3">Ano ${ano}</th></tr>
+        <tr><th>Real</th><th>Orçado</th><th>Var.</th><th>Real</th><th>Orçado</th><th>Var.</th><th>Real + forecast</th><th>Orçado</th><th>Var.</th></tr></thead><tbody>
+        ${ln('Vendas brutas (un.)', (o) => o.vb, fi)}${ln('Distratos (un.)', (o) => o.d, fi, true)}${ln('Vendas líquidas (un.)', (o) => o.vb - o.d, fi, false, true)}
+        ${ln('VGV vendido (R$ mi)', (o) => o.vgvB, fm)}${ln('VGV líquido (R$ mi)', (o) => o.vgvB - o.vgvD, fm, false, true)}${ln('Ticket médio (R$ mil)', tk, (x) => this.fmil(x))}
+        </tbody></table></div>${this.fonte('orçamento e forecast de vendas do Órion (Órion › Orçado × Realizado › Vendas); realizado do Dashboard Comercial. No orçado, o VGV do distrato é o orçado; no realizado, o valor do contrato distratado.', 'orion-oxr', 'Orçado × Realizado (Órion)')}</div>`;
+    },
+    /** Cronograma: produtos do orçamento do ano sem venda no ano anterior (lançamentos), orçado × real/forecast. */
+    htmlCronograma(cols) {
+      const O = this.orc && this.orc[this.ano];
+      if (!O || !O.lo.length || !this.com) return '';
+      const ano = this.ano, P = cols[0], lf = O.versao ? O.lf[O.versao] || [] : [];
+      const CA = window.ComercialApp, ini = (L) => { const m = {}; L.forEach((x) => { if (!(Number(x.vendas) > 0) || /distrato/i.test(String(x.obs || ''))) return; const o = m[x.cc] || (m[x.cc] = { nome: x.cc_nome, ini: 99, u: 0 }); o.ini = Math.min(o.ini, Number(x.mes)); o.u += Number(x.vendas); }); return m; };
+      const Om = ini(O.lo), Fm = ini(lf);
+      const real = {}; // por id e por nome: 1º mês com venda e vendas por ano
+      this.com.M.forEach((r) => r.vendas.forEach((c) => { const e = CA.resolveEnterprise(c), y = Number(r.k.slice(0, 4)), q = CA.contractQty(c);
+        [e.enterpriseId, this.normP(e.name)].forEach((kk) => { const o = real[kk] || (real[kk] = { ant: 0, ini: '', ate: 0 }); if (y === ano - 1) o.ant += q; if (y === ano) { if (!o.ini || r.k < o.ini) o.ini = r.k; if (idx(r.k) <= idx(P.fim)) o.ate += q; } }); }));
+      const linhas = Object.entries(Om).map(([cc, o]) => { const R = real[cc] || real[this.normP(o.nome)] || { ant: 0, ini: '', ate: 0 }; return { cc, o, R, F: Fm[cc] }; }).filter((x) => x.R.ant === 0 && x.o.u > 0);
+      if (!linhas.length) return '';
+      const mesK = (n) => (n >= 1 && n <= 12 ? k2(ano, n) : '');
+      const rot = (k) => (k ? MES[Number(k.slice(5, 7)) - 1] + '/' + k.slice(2, 4) : '—');
+      const rows = linhas.sort((a, b) => a.o.ini - b.o.ini).map(({ cc, o, R, F }) => {
+        const orcK = mesK(o.ini), novo = R.ini || (F ? mesK(F.ini) : ''), fonte = R.ini ? 'real' : F ? 'forecast' : '';
+        const d = novo ? idx(novo) - idx(orcK) : null;
+        const sit = !novo ? '<span class="mf-neg">sem data no ano</span>' : d > 0 ? `<span class="mf-neg">adiado ${d} ${d === 1 ? 'mês' : 'meses'}</span>` : d < 0 ? `<span class="bk-pos">antecipado ${-d} ${d === -1 ? 'mês' : 'meses'}</span>` : '<span class="bk-pos">no prazo</span>';
+        return `<tr><td class="l">${this.esc(cc)} ${this.esc(o.nome)}</td><td>${rot(orcK)}</td><td>${rot(novo)}${fonte ? ` <small>(${fonte})</small>` : ''}</td><td>${sit}</td><td>${this.fi(o.u)}</td><td>${this.fi(R.ate)}</td></tr>`;
+      }).join('');
+      return `<div class="mf-card"><h3>Cronograma de lançamentos · ${ano}</h3><div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Produto</th><th>Lançamento orçado</th><th>Real / forecast</th><th>Situação</th><th>Unidades orçadas no ano</th><th>Vendidas até ${rot(P.fim)}</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <p class="bk-fonte">Lançamento = produto do orçamento de vendas de ${ano} sem venda em ${ano - 1}. Orçado: 1º mês com venda orçada. Real: 1º mês com venda no Sienge; sem venda ainda, o 1º mês com venda no ${this.esc(O.versao || 'forecast')}.</p></div>`;
     },
 
     htmlCont(cols, contPode) {
@@ -303,7 +396,13 @@
           + card('Vendas líquidas', this.fi(o.vb - o.d) + ' un.', `${this.esc(PY.tit)}: ${this.fi(y.vb - y.d)} (${this.var(o.vb - o.d, y.vb - y.d) || '—'})`)
           + card('VGV vendido', 'R$ ' + this.fmi(o.vgvB) + ' mi', `${this.esc(PY.tit)}: R$ ${this.fmi(y.vgvB)} mi`)
           + card('Distratos ÷ vendas', this.fp(o.vb ? o.d / o.vb : null), `${this.esc(PY.tit)}: ${this.fp(y.vb ? y.d / y.vb : null)}`, o.vb && y.vb && o.d / o.vb > y.d / y.vb)
-          + card('Ticket médio', 'R$ ' + this.fmil(o.vb ? o.vgvB / o.vb : null) + ' mil', `${this.esc(PY.tit)}: R$ ${this.fmil(y.vb ? y.vgvB / y.vb : null)} mil`);
+          + card('Ticket médio', 'R$ ' + this.fmil(o.vb ? o.vgvB / o.vb : null) + ' mil', `${this.esc(PY.tit)}: R$ ${this.fmil(y.vb ? y.vgvB / y.vb : null)} mil`)
+        const O = this.orc && this.orc[this.ano], Y = cols.find((c) => c.id === 'ytd') || P;
+        if (O && O.lo.length && Number(P.fim.slice(0, 4)) === this.ano) {
+          const r = this.opDe(Y.meses), pl = this.planDe(O.lo, Y.meses);
+          ops += card('Vendas × orçado (' + this.esc(Y.tit) + ')', this.fi(r.vb) + ' un.', 'orçado ' + this.fi(pl.vb) + ' (' + (this.var(r.vb, pl.vb) || '—') + ')', r.vb < pl.vb)
+            + card('Líquidas × orçado (' + this.esc(Y.tit) + ')', this.fi(r.vb - r.d) + ' un.', 'orçado ' + this.fi(pl.vb - pl.d) + ' (' + (this.var(r.vb - r.d, pl.vb - pl.d) || '—') + ')', r.vb - r.d < pl.vb - pl.d);
+        }
       }
       let cts = '';
       const dp = this._res && this.pega('1', P, true), dy = this._res && this.pega('1', PY, true);
