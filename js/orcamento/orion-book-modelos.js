@@ -67,6 +67,7 @@
   SLIDES_VARS.forEach((t) => VARS.push([t, 'Slides detalhados', 'Número dos slides detalhados do book (veja o nome no modelo de exemplo)']));
   const VISUAIS = [['original', 'Original do modelo'], ['colunas', 'Gráfico de colunas'], ['barras', 'Gráfico de barras (deitado)'], ['linhas', 'Gráfico de linhas'], ['tabela', 'Tabela'], ['cartoes', 'Cartões']];
 
+  A.BLOCOS = BLOCOS;
   Object.assign(A, {
     modelos: null, mdVer: 0, mdMsg: '', mdSel: '', mdEscolhas: {},
     isAdm() { try { return typeof window.isCrmAdministrator === 'function' && !!window.isCrmAdministrator(window.AppState && window.AppState.currentUser); } catch (e) { return false; } },

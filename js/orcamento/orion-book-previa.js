@@ -76,7 +76,7 @@
       if (vis === 'tabela') corpo = `<div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l"></th>${S.cats.map((c) => `<th>${this.esc(c)}</th>`).join('')}<th>Total</th></tr></thead><tbody>${S.series.map((s) => `<tr><td class="l">${this.esc(s.nome)}</td>${s.vals.map((v) => `<td>${fmt(v)}</td>`).join('')}<td><b>${fmt(s.vals.reduce((t, v) => t + (Number(v) || 0), 0))}</b></td></tr>`).join('')}</tbody></table></div>`;
       else if (vis === 'cartoes') corpo = `<div class="mf-kpis">${S.series.filter((s) => s.vals.some((v) => v != null)).map((s) => `<div class="mf-kpi"><span>${this.esc(s.nome)}</span><strong>${fmt(s.vals.reduce((t, v) => t + (Number(v) || 0), 0))}</strong><small>soma do período do gráfico</small></div>`).join('')}</div>`;
       else corpo = `<div style="position:relative;height:300px"><canvas id="bkp-c-${this.esc(bl.b)}"></canvas></div>`;
-      return `<div class="mf-barra" style="align-items:flex-end;justify-content:space-between"><b>${this.esc(this.pvTroca(S.titulo || bl.tit) || 'Gráfico')}</b>${sel}</div>${corpo}`;
+      return `<div class="mf-barra" style="align-items:flex-end;justify-content:space-between"><b>${this.esc(this.pvTroca(S.titulo || bl.tit) || (this.BLOCOS && this.BLOCOS[bl.b]) || 'Gráfico')}</b>${sel}</div>${corpo}`;
     },
     htmlPrevia(sel, P) {
       const pv = this.pv && this.pv.id === sel.id && this.pv.ch === this.chaveFoto(this.tipo, this.ano, this.n) ? this.pv : null;
@@ -88,6 +88,9 @@
       const tit = s.caixas[0] || '', sub = s.caixas[1] || '';
       const cx = s.caixas.slice(2).filter((t) => !/^\{\{texto_[a-z0-9_]+\}\}$/i.test(t.trim())).map((t) => this.pvTroca(t)).filter((t) => t.trim());
       void usadas;
+      // cartões do modelo: rótulo em maiúsculas, depois o valor e a nota
+      const cards = [], soltos = []; let cur = null;
+      cx.forEach((t) => { const so = t.replace(/[^A-Za-zÀ-ú]/g, ''); if (so && so === so.toUpperCase() && t.length < 60) { cur = { rot: t, val: '', notas: [] }; cards.push(cur); } else if (cur && !cur.val && t.length < 40) cur.val = t; else if (cur && t.length < 160 && cur.notas.length < 2) cur.notas.push(t); else { soltos.push(t); cur = null; } });
       const coms = s.com.map((k) => { const meu = T[k], au = pv.AU[k]; return `<label class="bk-txt">Comentário: ${this.esc(k.replace(/_/g, ' '))} <small>${meu ? '· editado' + (au != null ? ` · <a href="javascript:void(0)" onclick="OrionBookApp.usarAuto('${this.esc(k)}')">voltar ao automático</a>` : '') : '· automático'}</small><textarea class="avsol-texto" rows="3" oninput="OrionBookApp.setTexto('${this.esc(k)}', this.value)">${this.esc(meu || au || '')}</textarea></label>`; }).join('');
       return `<h4 class="bk-sec">Prévia da apresentação · ${this.esc(pv.rot)}</h4>
         <div class="mf-barra" style="flex-wrap:wrap;gap:6px">${tira}</div>
@@ -95,7 +98,8 @@
           <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${dentro ? 'checked' : ''} onchange="OrionBookApp.pvIncluir(${s.n}, this.checked)"> Incluir este slide nesta apresentação</label></div>
         <div class="mf-card" style="border:1px solid #dbe7df;${dentro ? '' : 'opacity:.5'}">
           <h3 style="color:#105436;margin-bottom:4px">${this.esc(this.pvTroca(tit))}</h3>${sub ? `<p style="margin-top:0">${this.esc(this.pvTroca(sub))}</p>` : ''}
-          ${cx.length ? `<div class="mf-kpis">${cx.map((t) => `<div class="mf-kpi" style="white-space:pre-line"><small>${this.esc(t)}</small></div>`).join('')}</div>` : ''}
+          ${cards.length ? `<div class="mf-kpis">${cards.map((c) => `<div class="mf-kpi"><span>${this.esc(c.rot)}</span>${c.val ? `<strong>${this.esc(c.val)}</strong>` : ''}${c.notas.map((n) => `<small style="white-space:pre-line">${this.esc(n)}</small>`).join('')}</div>`).join('')}</div>` : ''}
+          ${soltos.map((t) => `<p class="${t.length > 140 ? 'bk-fonte' : ''}" style="white-space:pre-line">${this.esc(t)}</p>`).join('')}
           ${s.blocos.map((b) => this.pvBloco(b)).join('')}
           ${s.tabelas.map((t) => this.pvTabela(t)).join('')}
           ${coms}
