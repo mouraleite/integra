@@ -213,7 +213,7 @@
         <td>${this.fmtInt(x.n)}</td><td>${this.fMi(x.vgv)}</td><td>${this.fRs(x.n ? x.vgv / x.n : 0)}</td>
         <td>${x.area ? this.fRs(x.vgvArea / x.area, 2) : '—'}</td><td>${x.n ? this.fDec(x.parc / x.n, 1) + 'x' : '—'}</td><td>${this.fPc(x.n ? (x.curto / x.n) * 100 : null)}</td></tr>`).join('');
       return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
-        <p class="com-oxr-link">Orçado × realizado de vendas e distratos (mesma data do contrato): <button type="button" class="com-link" onclick="ComercialApp.irOrcadoVendas()">Órion › Orçado × Realizado › Vendas →</button></p>
+        <p class="com-oxr-link">Orçado × realizado de vendas e distratos (mesma data do contrato): <button type="button" class="com-link" onclick="ComercialApp.irOrcadoVendas()">Órion › Orçado × Realizado › Vendas →</button> · Despesas comerciais e de marketing: <button type="button" class="com-link" onclick="ComercialApp.irAnaliticoGastos()">Dashboard de orçamento › Analítico dos Gastos II →</button></p>
         <div class="com-dash-charts">
           <div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>VGV realizado × VGV distratado</h3><span class="com-dash-card-sub">R$ milhões por mês</span></div>
             <div class="com-dash-chartbox"><canvas id="com-vnd-vgv"></canvas></div></div>
@@ -846,6 +846,14 @@
       }
     },
 
+    /** 08/12/2026: atalho para o Analítico dos Gastos II (Dashboard de orçamento), no lugar do "Analítico de despesas" do BI. */
+    async irAnaliticoGastos() {
+      try { if (!window.OrionDashOrcamento && typeof window.crmCarregarGrupoSobDemanda === 'function') await window.crmCarregarGrupoSobDemanda('orcamento'); } catch (e) { /* segue */ }
+      const D = window.OrionDashOrcamento;
+      if (!D) { (window.showToast ? window.showToast('O Dashboard de orçamento não carregou. Abra pelo menu Órion › Dashboard de orçamento.', 'error') : console.warn('O Dashboard de orçamento não carregou. Abra pelo menu Órion › Dashboard de orçamento.')); return; }
+      if (!D.pode('analitico')) { (window.showToast ? window.showToast('Seu usuário não tem acesso ao Analítico de gastos do Dashboard de orçamento.', 'error') : console.warn('Seu usuário não tem acesso ao Analítico de gastos do Dashboard de orçamento.')); return; }
+      D.ir('analitico2');
+    },
     irOrcadoVendas() {
       if (typeof window.switchTab === 'function') window.switchTab('orion-oxr', 'Orçado × Realizado (Órion)');
       let n = 0;
