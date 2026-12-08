@@ -644,10 +644,10 @@ const CompromissarioApp = {
     const gate = this.isCessaoGateReady();
     const tabs = [
       { id: 'parametros', label: 'Parâmetros', icon: 'sliders-horizontal', locked: false },
-      { id: 'configuracoes', label: 'Configurações', icon: 'settings-2', locked: false },
       { id: 'cessoes', label: 'Cessões', icon: 'repeat', locked: !competencia },
       { id: 'notificar', label: 'Notificar', icon: 'send', locked: !competencia || !gate },
-      { id: 'followup', label: 'Follow-up', icon: 'list-checks', locked: false }
+      { id: 'followup', label: 'Follow-up', icon: 'list-checks', locked: false },
+      { id: 'configuracoes', label: 'Configurações', icon: 'settings-2', locked: false }
     ];
 
     root.innerHTML = `
