@@ -1555,6 +1555,7 @@ const CentralEmailApp = {
           : "Nenhuma confirmação ou resposta nova.");
       }
       await this.carregarAcompanhamento();
+      this.nexWesendEntregues();
     } catch (e) {
       a.msg = "Não foi possível ler as confirmações agora.";
       this.render();
@@ -4027,6 +4028,20 @@ const CentralEmailApp = {
       + (cont.ja ? ", " + cont.ja + " já tinham recebido" : "") + (cont.erro ? ", " + cont.erro + " com erro" : "") + "."
       + (unicos.length ? "\n\nErros: " + unicos.join(" | ") : "") + "\n\nO acompanhamento mostra cada envio.");
     if (document.getElementById("central-email-root")) this.render();
+  },
+
+  /* NEX enviadas pela WeSend já entregues: marca ENTREGUE na NEX do cliente, o laudo vira o AR Digital e sobe
+     para o Sienge (window.nexSincronizarWesend, na Central de Notificações). Roda em segundo plano. */
+  async nexWesendEntregues() {
+    if (typeof window.nexSincronizarWesend !== "function" || typeof window.loadNexHistory !== "function") return;
+    const lista = (this.acomp().lista || []).filter((e) => e && e.canal === "wesend" && e.nex && e.entregaEm && e.customerId && e.titulo);
+    for (const e of lista) {
+      try {
+        const hist = (await window.loadNexHistory(String(e.customerId), String(e.titulo))) || [];
+        const its = hist.filter((x) => x && String(x.centralEmailEnvioId || "") === String(e.id) && !(x.arDigital && x.arDigital.siengeSent));
+        if (its.length) await window.nexSincronizarWesend(its);
+      } catch (err) { console.warn("[Central e-mail] NEX WeSend entregue", err); }
+    }
   },
 
   /* Aviso antes de forçar/disparar: a quantidade de clientes vem na primeira linha, depois público, destino,
