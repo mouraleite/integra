@@ -303,6 +303,13 @@ const AdiantamentosApp = {
     s.carregando = false;
     this.render();
     if (window.AdiantamentosAviso) AdiantamentosAviso.atualizarCache(this.state.dados);
+    if (s.dados) {
+      // Lista de departamentos para a escolha manual; e refaz os achados pelo critério antigo (título ADTO).
+      this.catalogoDepartamentos().then(() => this.render());
+      if (s.dados.docs.some((x) => !x.depManual && (x.depOrigem === "ADTO" || x.depOrigem === "previsão" || (x.departamento && !x.depOrigem)))) {
+        this.buscarDepartamentos(false);
+      }
+    }
   },
 
   async gravar() {
@@ -347,11 +354,11 @@ const AdiantamentosApp = {
     if (ant && Array.isArray(ant.docs)) {
       ant.docs.forEach((d) => {
         anterior[d.chave] = d.saldo;
-        if (d.departamento) deps[d.chave] = { departamento: d.departamento, titulos: d.titulos || [] };
+        if (d.departamento || d.depManual) deps[d.chave] = { departamento: d.departamento, titulos: d.titulos || [], depOrigem: d.depOrigem || "", depTodos: d.depTodos || [], depManual: d.depManual || "" };
       });
     }
     lido.docs.forEach((d) => {
-      if (deps[d.chave]) { d.departamento = deps[d.chave].departamento; d.titulos = deps[d.chave].titulos; }
+      if (deps[d.chave]) Object.assign(d, deps[d.chave]);
     });
     s.dados = {
       arquivo: file.name,
@@ -428,12 +435,81 @@ const AdiantamentosApp = {
     return (String(s || "").match(/\d+/g) || []).map((n) => String(Number(n)));
   },
 
-  /** ADTO conta mais; previsão do pedido/contrato (PPC, PCT, PCC, PC, CT) serve quando não há ADTO. */
-  pesoTitulo(b) {
-    const t = String(b.documentIdentificationId || "").trim().toUpperCase();
-    if (t === "ADTO") return 2;
-    if (["PPC", "PCT", "PCC", "PC", "CT"].indexOf(t) >= 0) return 1;
-    return 0;
+  /**
+   * Regra (Dani, 08/12/2026): vale o departamento que emitiu o pedido ou o contrato, não o do título ADTO.
+   *  - Pedido: departamentId do próprio pedido (GET /purchase-orders/{id}).
+   *  - Contrato: a API não traz departamento. Usa o modelo do contrato quando o nome é um departamento
+   *    (ex.: modelo "Marketing"); senão, o departamento que mais aparece nos títulos do contrato
+   *    (ADTO e previsão PCT, no outcome). Quem confere pode escolher outro, e a escolha fica gravada.
+   */
+  async departamentoDoPedido(doc, catalogo) {
+    const r = await window.siengeFetchWithRetry("/purchase-orders/" + encodeURIComponent(doc.numero), 2);
+    const id = r && (r.departamentId != null ? r.departamentId : r.departmentId);
+    if (id == null || id === "") return "";
+    return catalogo.get(String(id)) || "Depto " + id;
+  },
+
+  async departamentoDoContrato(doc, catalogo) {
+    const r = await window.siengeFetchWithRetry("/supply-contracts?documentId=CT&contractNumber=" + encodeURIComponent(doc.numero), 2);
+    let lista = (r && r.results) || (r && r.contractNumber != null ? [r] : []);
+    lista = lista.filter((c) => !doc.credorId || String(c.supplierId) === String(doc.credorId));
+    const mesma = lista.filter((c) => String(c.companyId) === String(doc.empresaId));
+    const c = (mesma.length ? mesma : lista)[0];
+    const modelo = c && c.contractTemplateName ? this.fold(c.contractTemplateName) : "";
+    if (!modelo) return "";
+    for (const nome of catalogo.values()) if (this.fold(nome) === modelo) return nome;
+    return "";
+  },
+
+  /** Departamento mais frequente nos títulos (ADTO e previsões) do pedido/contrato; empate vai pelo valor. */
+  async departamentosPelosTitulos(docs, catalogo) {
+    const s = this.state;
+    const achados = {};
+    const porCredor = new Map();
+    docs.forEach((x) => {
+      if (!porCredor.has(x.credorId)) porCredor.set(x.credorId, []);
+      porCredor.get(x.credorId).push(x);
+    });
+    const datas = [];
+    docs.forEach((x) => x.movimentos.forEach((m) => { if (this.sinal(m.tipo) > 0) datas.push(m.data); }));
+    const primeiro = datas.length ? datas.sort()[0] : ((s.dados && s.dados.aPartirDe) || this.isoShift(this.hoje(), -365));
+    const limite = this.isoShift(primeiro, -45);
+    let fim = this.hoje();
+    let falha = "";
+    while (fim >= limite) {
+      const ini = fim.slice(0, 8) + "01" < limite ? limite : fim.slice(0, 8) + "01";
+      s.dep.progresso = "Buscando departamentos no Sienge… " + this.dataBr(ini).slice(3) + " (desde " + this.dataBr(limite).slice(3) + ")";
+      this.pintarProgresso();
+      let lista = [];
+      try { lista = await this.outcomeMes(ini, fim, 0); } catch (e) { falha = (e && e.message) || "falha"; }
+      const vistos = new Set();
+      lista.forEach((b) => {
+        const alvo = porCredor.get(String(b.creditorId));
+        if (!alvo || vistos.has(b.billId)) return;
+        const tipo = String(b.documentIdentificationId || "").trim().toUpperCase();
+        if (["ADTO", "PPC", "PCT", "PCC", "PC", "CT"].indexOf(tipo) < 0) return;
+        vistos.add(b.billId);
+        const nums = this.numerosDoDocumento(b.documentNumber);
+        alvo.forEach((doc) => {
+          if (nums.indexOf(doc.numero) < 0) return;
+          const a = achados[doc.chave] = achados[doc.chave] || { deps: {}, titulos: new Set() };
+          a.titulos.add(String(b.billId));
+          this.nomesDepartamento(b.departamentsCosts || b.departamentsCost, catalogo).forEach((n) => {
+            const x = a.deps[n] = a.deps[n] || { qtd: 0, valor: 0 };
+            x.qtd += 1;
+            x.valor += Number(b.originalAmount) || 0;
+          });
+        });
+      });
+      fim = this.isoShift(ini, -1);
+    }
+    const out = {};
+    Object.keys(achados).forEach((k) => {
+      const a = achados[k];
+      const ordem = Object.keys(a.deps).sort((x, y) => (a.deps[y].qtd - a.deps[x].qtd) || (a.deps[y].valor - a.deps[x].valor));
+      out[k] = { departamento: ordem[0] || "", todos: ordem, titulos: [...a.titulos] };
+    });
+    return { porDoc: out, falha };
   },
 
   async buscarDepartamentos(todos) {
@@ -445,65 +521,72 @@ const AdiantamentosApp = {
       this.render();
       return;
     }
-    const alvo = d.docs.filter((x) => todos || !x.departamento);
+    // Quem foi achado pelo título ADTO no critério antigo é buscado de novo.
+    const alvo = d.docs.filter((x) => !x.depManual && (todos || !x.departamento || !x.depOrigem || x.depOrigem === "ADTO" || x.depOrigem === "previsão"));
     if (!alvo.length) return;
     s.dep.buscando = true;
     s.erro = "";
     this.render();
     const catalogo = await this.catalogoDepartamentos();
-    // achados[chave] = { peso, nomes:Set, titulos:Set }
-    const achados = {};
-    const porCredor = new Map();
-    alvo.forEach((x) => {
-      if (!porCredor.has(x.credorId)) porCredor.set(x.credorId, []);
-      porCredor.get(x.credorId).push(x);
-    });
-    const datas = [];
-    alvo.forEach((x) => x.movimentos.forEach((m) => { if (this.sinal(m.tipo) > 0) datas.push(m.data); }));
-    const primeiro = datas.length ? datas.sort()[0] : (d.aPartirDe || this.isoShift(this.hoje(), -365));
-    const limite = this.isoShift(primeiro, -45);
-    let fim = this.hoje();
-    let falha = "";
-    const completos = () => alvo.every((x) => achados[x.chave] && achados[x.chave].peso === 2);
-    while (fim >= limite && !completos()) {
-      const ini = fim.slice(0, 8) + "01" < limite ? limite : fim.slice(0, 8) + "01";
-      s.dep.progresso = "Buscando departamentos no Sienge… " + this.dataBr(ini).slice(3) + " (desde " + this.dataBr(limite).slice(3) + ")";
+    const resto = [];
+    let n = 0;
+    for (const doc of alvo) {
+      n += 1;
+      s.dep.progresso = "Buscando departamentos no Sienge… " + doc.rotulo + " (" + n + " de " + alvo.length + ")";
       this.pintarProgresso();
-      let lista = [];
-      try { lista = await this.outcomeMes(ini, fim, 0); } catch (e) { falha = (e && e.message) || "falha"; lista = []; }
-      lista.forEach((b) => {
-        const docs = porCredor.get(String(b.creditorId));
-        if (!docs) return;
-        const peso = this.pesoTitulo(b);
-        if (!peso) return;
-        const nums = this.numerosDoDocumento(b.documentNumber);
-        docs.forEach((doc) => {
-          if (nums.indexOf(doc.numero) < 0) return;
-          const nomes = this.nomesDepartamento(b.departamentsCosts || b.departamentsCost, catalogo);
-          if (!nomes.length) return;
-          let a = achados[doc.chave];
-          // Prefere a mesma empresa do relatório e o título ADTO.
-          const pesoTotal = peso * 10 + (String(b.companyId) === String(doc.empresaId) ? 1 : 0);
-          if (!a || pesoTotal > a.pesoTotal) a = achados[doc.chave] = { peso, pesoTotal, nomes: new Set(), titulos: new Set() };
-          if (pesoTotal < a.pesoTotal) return;
-          nomes.forEach((n) => a.nomes.add(n));
-          a.titulos.add(String(b.billId));
-        });
-      });
-      fim = this.isoShift(ini, -1);
+      let dep = "";
+      try {
+        dep = doc.tipo === "Pedido" ? await this.departamentoDoPedido(doc, catalogo)
+          : doc.tipo === "Contrato" ? await this.departamentoDoContrato(doc, catalogo) : "";
+      } catch (e) { dep = ""; }
+      if (dep) {
+        doc.departamento = dep;
+        doc.depOrigem = doc.tipo === "Pedido" ? "pedido" : "contrato";
+        doc.depTodos = [];
+        doc.depBuscadoEm = new Date().toISOString();
+      } else {
+        resto.push(doc);
+      }
     }
-    alvo.forEach((doc) => {
-      const a = achados[doc.chave];
-      doc.departamento = a ? [...a.nomes].join(" · ") : "";
-      doc.titulos = a ? [...a.titulos] : [];
-      doc.depOrigem = a ? (a.peso === 2 ? "ADTO" : "previsão") : "";
-      doc.depBuscadoEm = new Date().toISOString();
-    });
+    let falha = "";
+    if (resto.length) {
+      const r = await this.departamentosPelosTitulos(resto, catalogo);
+      falha = r.falha;
+      resto.forEach((doc) => {
+        const a = r.porDoc[doc.chave];
+        doc.departamento = a ? a.departamento : "";
+        doc.depTodos = a ? a.todos : [];
+        doc.titulos = a ? a.titulos : [];
+        doc.depOrigem = a && a.departamento ? "titulos" : "";
+        doc.depBuscadoEm = new Date().toISOString();
+      });
+    }
     s.dep.buscando = false;
     s.dep.progresso = "";
     if (falha) s.erro = "Parte da busca no Sienge falhou (" + falha + "). Clique em Atualizar departamentos para tentar de novo.";
     try { await this.gravar(); } catch (e) { s.erro = "Achei os departamentos, mas não consegui gravar. " + ((e && e.message) || ""); }
     this.render();
+  },
+
+  /** Escolha manual do departamento (fica gravada e vale nas próximas importações). */
+  async escolherDepartamento(chave, nome) {
+    const d = this.state.dados;
+    const doc = d && d.docs.find((x) => x.chave === chave);
+    if (!doc) return;
+    doc.depManual = nome || "";
+    if (nome) doc.departamento = nome;
+    else { doc.departamento = ""; doc.depOrigem = ""; }
+    this.render();
+    try { await this.gravar(); } catch (e) { this.state.erro = "Não consegui gravar a escolha. " + ((e && e.message) || ""); this.render(); }
+    if (!nome) this.buscarDepartamentos(false);
+  },
+
+  origemTexto(d) {
+    if (d.depManual) return "escolhido manualmente";
+    if (d.depOrigem === "pedido") return "do pedido de compra no Sienge";
+    if (d.depOrigem === "contrato") return "do modelo do contrato no Sienge";
+    if (d.depOrigem === "titulos") return "o que mais aparece nos títulos do contrato" + (d.depTodos && d.depTodos.length > 1 ? " (também aparece: " + d.depTodos.slice(1).join(", ") + ")" : "");
+    return "";
   },
 
   pintarProgresso() {
@@ -604,7 +687,12 @@ const AdiantamentosApp = {
           <thead><tr><th>Data</th><th>Vencto</th><th>Documento</th><th>Tipo do mov.</th><th class="is-right">Valor</th><th class="is-right">Saldo</th><th>Observação</th></tr></thead>
           <tbody>${movs}</tbody>
         </table>
-        ${d.titulos && d.titulos.length ? `<p class="adto-dica">${d.depOrigem === "previsão" ? "Departamento tirado da previsão do pedido/contrato (não achei o título ADTO). Título(s)" : "Título(s) ADTO"} no Sienge: ${d.titulos.map((t) => this.esc(t)).join(", ")}</p>` : ""}
+        <p class="adto-dica adto-depsel">Departamento: <strong>${this.esc(d.departamento || "não achado")}</strong>${this.origemTexto(d) ? " · " + this.esc(this.origemTexto(d)) : ""}.
+          Trocar: <select onclick="event.stopPropagation()" onchange='AdiantamentosApp.escolherDepartamento(${jsChave}, this.value)'>
+            <option value="">${d.depManual ? "Voltar ao automático" : "Automático"}</option>
+            ${[...(this._catDep ? this._catDep.values() : [])].sort((x, y) => x.localeCompare(y, "pt-BR")).map((n) => `<option value="${this.esc(n)}" ${d.depManual === n ? "selected" : ""}>${this.esc(n)}</option>`).join("")}
+          </select></p>
+        ${d.titulos && d.titulos.length ? `<p class="adto-dica">Título(s) no Sienge: ${d.titulos.map((t) => this.esc(t)).join(", ")}</p>` : ""}
       </td></tr>`;
     }
     return html;
@@ -719,6 +807,7 @@ const AdiantamentosApp = {
         #adiantamentos-root .adto-movs td.adto-obs { white-space:normal; overflow:visible; text-overflow:clip; }
         #adiantamentos-root .adto-dica { margin:4px 0 8px; font-size:0.76rem; color:#475569; }
         #adiantamentos-root .adto-cinza { color:#94a3b8; }
+        #adiantamentos-root .adto-depsel select { height:28px; border:1px solid #cbd5e1; border-radius:6px; font:inherit; font-size:0.76rem; margin-left:4px; background:#fff; }
         #adiantamentos-root .adto-novo { color:#1d4ed8; font-weight:700; }
         #adiantamentos-root .adto-sobe { color:#b91c1c; font-weight:700; }
         #adiantamentos-root .adto-desce { color:#105436; font-weight:700; }
