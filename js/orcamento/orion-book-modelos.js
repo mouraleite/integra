@@ -65,7 +65,7 @@
   /* marcadores dos slides detalhados (orion-book-slides.js) */
   const SLIDES_VARS = 'mes_ref_maiusc mes_ref_nome_cap aa_ant frase_vb_produto vgvml_top2 vpd_ytd vpd_p d_p frase_dist_produto dist_top3_pct dist_top3_txt dist_antigos_vxd dist_antigos_n dist_taxa_lanc_txt dist_taxa_max_nome dist_taxa_min_nome dist_ate5_n dist_ate5_pct dist_rec dist_rec_ant dist_dev dist_dev_ant dist_dev_x dist_ret dist_ret_pct dist_ret_pct_ant dist_ret_p dist_ret_pct_p dist_ret_pct_py tk_ytd tk_orc_ytd tk_ext_ytd tk_ext_ytd_ant tk_ext_ytd_var_ant tk_int_ytd_var_ant lim_pop pop_pct pop_pct_ant tk_sem_pop tk_sem_pop_var preco_acima_txt est_fim est_top_nome est_top_pct vso_b_p vso_l_p vso_b_ytd vso_l_ytd vso_b_p_ant vso_l_p_ant vso_b_ytd_ant vso_l_ytd_ant vso_b_p_sem_top ent_ytd_frase_orc ent_p ent_p_orc ent_p_frase_orc sai_ytd sai_ytd_frase_orc sai_p sai_p_orc sai_p_frase_orc saldo_ini_ano fcf_ano_rf fcf_ano_orc fcf_ano_dif fcf_ytg fcf_ytg_mes ml_ytd rot_tri rot_tri_ant rl_tri ll_tri rl_tri_ant ll_tri_ant bp_ativo bp_carteira spe_lucro_ytd inad_ate90 inad_ate90_n inad_acima90 inad_acima90_n inad_ate90_ant inad_acima90_ant jur_n jur_pct inad_top2_txt inad_top2_pct pipe_n pipe_quente pipe_morno pipe_frio pipe_semtemp pipe_quente_x funil_n funil_pup funil_comite funil_prop funil_contrato'.split(' ');
   SLIDES_VARS.forEach((t) => VARS.push([t, 'Slides detalhados', 'Número dos slides detalhados do book (veja o nome no modelo de exemplo)']));
-  const VISUAIS = [['original', 'Original do modelo'], ['tabela', 'Tabela'], ['cartoes', 'Cartões']];
+  const VISUAIS = [['original', 'Original do modelo'], ['colunas', 'Gráfico de colunas'], ['barras', 'Gráfico de barras (deitado)'], ['linhas', 'Gráfico de linhas'], ['tabela', 'Tabela'], ['cartoes', 'Cartões']];
 
   Object.assign(A, {
     modelos: null, mdVer: 0, mdMsg: '', mdSel: '', mdEscolhas: {},
@@ -291,7 +291,7 @@
       if (sers.length && S.series.length !== sers.length) {
         // séries a mais: copia a última (mesmo visual); a menos: tira as sobras
         const ult = sers[sers.length - 1]; let extra = '';
-        for (let j = sers.length; j < S.series.length; j++) extra += ult.replace(/<c:idx val="\d+"\/>/, '<c:idx val="' + j + '"/>').replace(/<c:order val="\d+"\/>/, '<c:order val="' + j + '"/>');
+        for (let j = sers.length; j < S.series.length; j++) extra += ult.replace(/<c:idx val="\d+"\/>/, '<c:idx val="' + j + '"/>').replace(/<c:order val="\d+"\/>/, '<c:order val="' + j + '"/>').replace(/(<c:spPr>[\s\S]*?<a:srgbClr val=")[0-9A-Fa-f]{6}/, (m, x1) => x1 + ['F37021', '6B8474', '1B8253'][(j - sers.length) % 3]);
         if (extra) xml = xml.replace(ult, ult + extra);
         else { let k = 0; xml = xml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, (m) => (k++ < S.series.length ? m : '')); }
       }
@@ -310,6 +310,53 @@
         ser = ser.replace(/(<c:val>[\s\S]*?<c:numCache>)([\s\S]*?)(<\/c:numCache>)/, (m, a, b, c) => { const fc = /<c:formatCode>[\s\S]*?<\/c:formatCode>/.exec(b); return a + (fc ? fc[0] : '') + pts(s.vals) + c; });
         return ser;
       });
+    },
+    /** Tipo do gráfico escolhido na montagem (só o desenho; os números são os do Book). */
+    mudarTipo(xml, tipo) {
+      const bar = /<c:barChart>[\s\S]*?<\/c:barChart>/.exec(xml);
+      if (!bar) return xml;
+      if (tipo === 'colunas' || tipo === 'barras') {
+        const dir = tipo === 'barras' ? 'bar' : 'col';
+        xml = xml.replace(/<c:barDir val="[a-z]+"\/>/, `<c:barDir val="${dir}"/>`);
+        xml = xml.replace(/(<c:catAx>[\s\S]*?<c:axPos val=")[a-z]("\/>)/, `$1${dir === 'bar' ? 'l' : 'b'}$2`).replace(/(<c:valAx>[\s\S]*?<c:axPos val=")[a-z]("\/>)/, `$1${dir === 'bar' ? 'b' : 'l'}$2`);
+        return xml;
+      }
+      // linhas: refaz o grupo do gráfico como linhas, com a mesma cor de cada série
+      const sers = (bar[0].match(/<c:ser>[\s\S]*?<\/c:ser>/g) || []).map((ser) => {
+        const cor = (/<c:spPr>[\s\S]*?<a:srgbClr val="([0-9A-Fa-f]{6})"/.exec(ser) || [])[1] || '105436';
+        ser = ser.replace(/<c:invertIfNegative\b[^>]*\/>/g, '').replace(/<c:dPt>[\s\S]*?<\/c:dPt>/g, '').replace(/<c:shape\b[^>]*\/>/g, '');
+        const sp = `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${cor}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="5"/><c:spPr><a:solidFill><a:srgbClr val="${cor}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:marker>`;
+        ser = /<c:spPr>[\s\S]*?<\/c:spPr>/.test(ser.split('<c:dLbls>')[0]) ? ser.replace(/<c:spPr>[\s\S]*?<\/c:spPr>/, sp) : ser.replace(/(<\/c:tx>)/, '$1' + sp);
+        ser = ser.replace(/<c:dLblPos val="(outEnd|inEnd|inBase)"\/>/g, '<c:dLblPos val="t"/>');
+        return /<c:extLst>/.test(ser.slice(ser.lastIndexOf('</c:val>'))) ? ser.replace(/(<\/c:val>)/, '$1<c:smooth val="0"/>') : ser.replace(/<\/c:ser>$/, '<c:smooth val="0"/></c:ser>');
+      });
+      const ax = (bar[0].match(/<c:axId val="\d+"\/>/g) || []).join('');
+      return xml.replace(bar[0], `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${sers.join('')}<c:marker val="1"/>${ax}</c:lineChart>`);
+    },
+    /** Os números do book não se editam fora do Integra: tira a planilha interna dos gráficos ("Editar dados")
+     *  e marca o arquivo como versão final no PowerPoint. */
+    async travarArquivo(Z) {
+      for (const n of Object.keys(Z.files).filter((x) => /^ppt\/charts\/chart[^/]*\.xml$/.test(x))) {
+        const t = await Z.file(n).async('string'); Z.file(n, t.replace(/<c:externalData\b[^>]*\/>|<c:externalData\b[^>]*>[\s\S]*?<\/c:externalData>/, ''));
+        const rn = n.replace(/charts\/(chart[^/]*\.xml)$/, 'charts/_rels/$1.rels'), rf = Z.file(rn);
+        if (rf) Z.file(rn, (await rf.async('string')).replace(/<Relationship\b[^>]*Target="[^"]*embeddings\/[^"]*"[^>]*\/>/g, ''));
+      }
+      Object.keys(Z.files).filter((x) => /^ppt\/embeddings\//.test(x)).forEach((x) => Z.remove(x));
+      let ct = await Z.file('[Content_Types].xml').async('string');
+      ct = ct.replace(/<Override\b[^>]*PartName="\/ppt\/embeddings\/[^"]*"[^>]*\/>/g, '');
+      const prop = '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="PID" name="_MarkAsFinal"><vt:bool>true</vt:bool></property>';
+      const cp = Z.file('docProps/custom.xml');
+      if (cp) {
+        let x = await cp.async('string');
+        if (!/_MarkAsFinal/.test(x)) { const pids = (x.match(/pid="(\d+)"/g) || []).map((p) => Number(p.replace(/\D/g, ''))); x = x.replace('</Properties>', prop.replace('PID', String(Math.max(1, ...pids) + 1)) + '</Properties>'); }
+        Z.file('docProps/custom.xml', x);
+      } else {
+        Z.file('docProps/custom.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">' + prop.replace('PID', '2') + '</Properties>');
+        if (!/docProps\/custom\.xml/.test(ct)) ct = ct.replace('</Types>', '<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/></Types>');
+        const r = await Z.file('_rels/.rels').async('string');
+        if (!/custom-properties/.test(r)) Z.file('_rels/.rels', r.replace('</Relationships>', '<Relationship Id="rIdBookFinal" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties" Target="docProps/custom.xml"/></Relationships>'));
+      }
+      Z.file('[Content_Types].xml', ct);
     },
     /** Planilha interna do gráfico (o "Editar dados" do PowerPoint) com os mesmos números do gráfico. */
     async trocarPlanilha(Z, chartPath, S) {
@@ -423,9 +470,9 @@
           for (const f of frames) {
             const dados = S[f.bloco]; if (!dados) { faltou.add('gráfico ' + f.bloco); continue; }
             const vis = this.mdEscolhas[f.bloco] || 'original';
-            if (vis === 'original') {
+            if (vis === 'original' || vis === 'colunas' || vis === 'barras' || vis === 'linhas') {
               const rid = /<c:chart\b[^>]*r:id="([^"]+)"/.exec(f.fr); const alvo = rid ? new RegExp('Id="' + rid[1] + '"[^>]*Target="([^"]+)"').exec(relsTxt) || new RegExp('Target="([^"]+)"[^>]*Id="' + rid[1] + '"').exec(relsTxt) : null;
-              if (alvo) { const caminho = 'ppt/' + alvo[1].replace(/^\.\.\//, ''); const cf = L.Z.file(caminho); if (cf) { L.Z.file(caminho, this.trocarChart(await cf.async('string'), dados)); await this.trocarPlanilha(L.Z, caminho, dados); } }
+              if (alvo) { const caminho = 'ppt/' + alvo[1].replace(/^\.\.\//, ''); const cf = L.Z.file(caminho); if (cf) { let cx = this.trocarChart(await cf.async('string'), dados); if (vis !== 'original') cx = this.mudarTipo(cx, vis); L.Z.file(caminho, cx); } }
             } else x = x.replace(f.fr, this.quadroXml(f.fr, dados, vis));
           }
           const temNumero = /<c:chart\b|<a:tbl>/.test(x) || /<a:t>[^<]*\d[.,%][^<]*<\/a:t>/.test(x);
@@ -452,10 +499,11 @@
           }
           L.Z.file('ppt/presentation.xml', pres); L.Z.file('ppt/_rels/presentation.xml.rels', rels); L.Z.file('[Content_Types].xml', ct);
         }
+        await this.travarArquivo(L.Z);
         const blob = await L.Z.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
         this.visuaisEscolhidos = Object.assign({}, this.mdEscolhas);
         this.baixar(blob, `Book de resultados ${P.rot.replace('/', '-')} – ${m.nome}.pptx`);
-        this.mdMsg = 'Apresentação gerada.' + (faltou.size ? ' Sem número no Book (saiu "–"): ' + [...faltou].join(', ') + '.' : '') + ' Gráficos e a planilha interna deles ("Editar dados" no PowerPoint) atualizados.';
+        this.mdMsg = 'Apresentação gerada.' + (faltou.size ? ' Sem número no Book (saiu "–"): ' + [...faltou].join(', ') + '.' : '') + ' Os números vêm só do Book: o arquivo sai sem a planilha interna dos gráficos e marcado como versão final.';
       } catch (e) { this.mdMsg = 'Não foi possível gerar: ' + (e.message || e); }
       this.render();
     },
