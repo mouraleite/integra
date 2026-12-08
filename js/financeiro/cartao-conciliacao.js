@@ -67,6 +67,14 @@ const CartaoConciliacaoBase = {
     chatgpt: "openai open", cursor: "cursor anysphere", bitly: "bitly", supabase: "supabase", vercel: "vercel", google: "google"
   },
 
+  /**
+   * Nomes diferentes da mesma empresa (fatura × Sienge), em mais de uma palavra: viram uma palavra só antes da comparação.
+   * RD Station (fatura) = RD Gestão e Sistemas (Sienge).
+   */
+  MESMA_EMPRESA: [
+    [/\brd (station|gestao)\b/g, "rdstation"]
+  ],
+
   estadoInicial() {
     return {
       carregado: false,
@@ -742,6 +750,7 @@ const CartaoConciliacaoBase = {
   /* ---------- cruzamento ---------- */
   tokens(s) {
     let t = this.chave(String(s || "").replace(/[*_.\-\/]/g, " "));
+    this.MESMA_EMPRESA.forEach(([re, nome]) => { t = t.replace(re, nome); });
     t = t.split(" ").map((w) => this.APELIDOS[w] || w).join(" ");
     const vazias = this.PALAVRAS_VAZIAS;
     return [...new Set(t.split(" ").filter((w) => w.length >= 3 && vazias.indexOf(w) < 0 && !/^\d+$/.test(w)))];
