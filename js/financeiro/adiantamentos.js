@@ -650,14 +650,14 @@ const AdiantamentosApp = {
     const docs = (s.dados && s.dados.docs) || [];
     const emp = new Map();
     docs.forEach((d) => emp.set(d.empresaId, d.empresa));
-    const empItems = [...emp.entries()].sort((a, b) => Number(a[0]) - Number(b[0])).map(([id, nome]) => ({ id: String(id), label: nome }));
+    const empItems = [...emp.entries()].sort((a, b) => Number(a[0]) - Number(b[0])).map(([id, nome]) => ({ id: String(id), label: id + " - " + nome }));
     const deps = [...new Set(docs.map((d) => d.departamento || "Sem departamento"))].sort((a, b) => a.localeCompare(b, "pt-BR"));
     const temSel = window.MlSelectUnico && typeof MlSelectUnico.html === "function";
     const empHtml = temSel
-      ? MlSelectUnico.html({ id: "adto-emp", label: "Empresa", items: empItems, selectedId: s.empresa, todos: { id: "TODAS", label: "Todas as empresas" }, largura: "300px" })
+      ? `<div class="adto-f-sel">${MlSelectUnico.html({ id: "adto-emp", label: "Empresa", items: empItems, selectedId: s.empresa, todos: { id: "TODAS", label: "Todas as empresas" }, semId: true, semSeta: true })}</div>`
       : "";
     const depHtml = temSel
-      ? MlSelectUnico.html({ id: "adto-dep", label: "Departamento", items: deps.map((x) => ({ id: x, label: x })), selectedId: s.departamento, todos: { id: "TODOS", label: "Todos os departamentos" }, largura: "260px" })
+      ? `<div class="adto-f-sel">${MlSelectUnico.html({ id: "adto-dep", label: "Departamento", items: deps.map((x) => ({ id: x, label: x })), selectedId: s.departamento, todos: { id: "TODOS", label: "Todos os departamentos" }, semId: true, semSeta: true })}</div>`
       : "";
     return { empHtml, depHtml };
   },
@@ -682,7 +682,9 @@ const AdiantamentosApp = {
         #adiantamentos-root .adto-bar .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:40px; box-sizing:border-box; padding:0 16px; margin:0; line-height:1; white-space:nowrap; }
         #adiantamentos-root .adto-bar .btn svg { width:16px; height:16px; flex-shrink:0; }
         #adiantamentos-root .adto-bar label.adto-lbl { display:block; font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin-bottom:4px; }
-        #adiantamentos-root .adto-bar input[type="search"] { height:40px; box-sizing:border-box; padding:0 10px; border:1px solid #cbd5e1; border-radius:4px; font:inherit; font-size:0.85rem; min-width:240px; }
+        #adiantamentos-root .adto-bar input[type="search"] { height:40px; box-sizing:border-box; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font:inherit; font-size:0.85rem; min-width:240px; background:#fff; color:#0f172a; }
+        #adiantamentos-root .adto-f-sel { flex:0 1 260px; min-width:220px; }
+        #adiantamentos-root .adto-f-sel label { display:block; font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin:0 0 4px; }
         #adiantamentos-root .adto-check { display:flex; align-items:center; gap:6px; height:40px; font-size:0.82rem; color:#334155; }
         #adiantamentos-root .adto-info { margin:10px 0 0; color:#64748b; font-size:0.78rem; line-height:1.5; }
         #adiantamentos-root .adto-erro { margin-top:10px; color:#b91c1c; font-size:0.85rem; }
