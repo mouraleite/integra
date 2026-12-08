@@ -737,6 +737,11 @@ const CartaoConciliacaoBase = {
             .map((d) => ({ id: String(d && d.id != null ? d.id : ""), nome: String((d && d.name) || "").trim() })).filter((d) => d.id),
           empresaId: String(b.companyId || ""),
           empresa: String(b.companyName || "").trim(),
+          // Centro de custo das apropriações do título (pode ter mais de um).
+          centrosCusto: (Array.isArray(b.paymentsCategories) ? b.paymentsCategories : [])
+            .filter((c) => c && (c.costCenterId != null || c.costCenterName))
+            .map((c) => ({ id: c.costCenterId != null ? String(c.costCenterId) : "", nome: String(c.costCenterName || "").trim() }))
+            .filter((c, i, a) => a.findIndex((x) => x.id === c.id && x.nome === c.nome) === i),
           tipo: cartao ? "cartao" : (previsao ? "previsao" : "reembolso"),
           // Documento de previsão (mesmo com forma de pagamento cartão): nunca sai como Conciliada.
           docPrevisao: this.ehPrevisao(b),
@@ -1414,6 +1419,11 @@ const CartaoConciliacaoBase = {
       </div>`;
   },
 
+  /** "14201 - Nome do centro de custo" (vários separados por " · "). */
+  centroCustoTexto(t) {
+    return ((t && t.centrosCusto) || []).map((c) => [c.id, c.nome].filter(Boolean).join(" - ")).join(" · ");
+  },
+
   sobraHtml(u) {
     const s = this.state;
     const cartao = u.sobra.filter((t) => t.tipo === "cartao");
@@ -1424,6 +1434,7 @@ const CartaoConciliacaoBase = {
         <td title="${this.esc(t.credor)}">${this.esc(t.credor)}</td>
         <td>${this.esc(t.documento)}</td>
         <td class="is-center">${this.esc(t.empresaId)}</td>
+        <td title="${this.esc(this.centroCustoTexto(t))}">${this.esc(this.centroCustoTexto(t)) || `<span class="ccla-fx">—</span>`}</td>
         <td class="is-center">${this.esc(this.dataBr(t.emissao))}</td>
         <td class="is-center">${this.esc(this.dataBr(t.vencimento))}</td>
         <td class="is-right">${this.esc(this.brl(t.valor))}</td>
@@ -1437,9 +1448,9 @@ const CartaoConciliacaoBase = {
         <p class="ccla-nota">Títulos com forma 19 (cartão de crédito) que vencem no dia da fatura${this.cfg().empresas.length ? " (empresas " + this.esc(this.cfg().empresas.join(", ")) + ")" : ""} e não bateram com nenhuma compra. Podem ser de outro cartão, de outra fatura ou estar com valor diferente.</p>
         <div class="cc-scroll" style="max-height:340px;">
           <table class="cc-table ccon-table">
-            <colgroup><col style="width:100px"><col><col style="width:120px"><col style="width:64px"><col style="width:90px"><col style="width:90px"><col style="width:110px"><col style="width:110px"></colgroup>
-            <thead><tr><th class="is-center">Título</th><th>Credor</th><th>Documento</th><th class="is-center">Emp.</th><th class="is-center">Emissão</th><th class="is-center">Vencimento</th><th class="is-right">Valor</th><th>Tipo</th></tr></thead>
-            <tbody>${linhas || `<tr><td colspan="8" style="text-align:center;padding:30px;white-space:normal;">Nenhum título sobrando.</td></tr>`}</tbody>
+            <colgroup><col style="width:100px"><col><col style="width:120px"><col style="width:64px"><col style="width:22%"><col style="width:90px"><col style="width:90px"><col style="width:110px"><col style="width:110px"></colgroup>
+            <thead><tr><th class="is-center">Título</th><th>Credor</th><th>Documento</th><th class="is-center">Emp.</th><th>Centro de custo</th><th class="is-center">Emissão</th><th class="is-center">Vencimento</th><th class="is-right">Valor</th><th>Tipo</th></tr></thead>
+            <tbody>${linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;white-space:normal;">Nenhum título sobrando.</td></tr>`}</tbody>
           </table>
         </div>
       </section>`;
