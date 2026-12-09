@@ -207,8 +207,7 @@
           <div class="com-vel-card"><h3>Planos contratados</h3>
             <p>${this.esc(j.rotP)} · ${j.year}. Curto ${this.fmtInt(B.per.curto)} · ${this.fPc(comPlano ? (B.per.curto / comPlano) * 100 : null)} · longo ${this.fmtInt(B.per.longo)} · ${this.fPc(comPlano ? (B.per.longo / comPlano) * 100 : null)}. Clique numa faixa para ver os contratos.</p>
             <div class="com-vel-planos">${barras}</div></div>
-        </div>
-        <p class="com-oxr-link">Também: <button type="button" class="com-link" onclick="ComercialApp.irOrcadoVendas()">Orçado × Realizado de vendas →</button> · <button type="button" class="com-link" onclick="ComercialApp.irAnaliticoGastos()">Despesas comerciais e de marketing →</button></p>`;
+        </div>`;
     },
     setGrafVnd(g) { this.state.grafVnd = g; this.renderExtra(); },
 
