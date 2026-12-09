@@ -103,6 +103,84 @@ const ComercialApp = {
   renderMonthFilter() {
     const list = document.getElementById('comercial-month-list');
     if (list) list.innerHTML = this.monthListHtml();
+    const txt = document.getElementById('comercial-periodo-txt');
+    if (txt) txt.textContent = this.periodoTexto();
+    this.renderAtivos();
+  },
+
+  /** 09/12/2026: texto do botão Período ("dez", "jan–mar", "jan, abr, jul", "5 meses"). */
+  periodoTexto() {
+    const { year, months } = this.currentPeriod();
+    const l = months.slice().sort((a, b) => a - b);
+    const disp = this.availableMonths(year);
+    if (l.length > 1 && l.length === disp.length) return `Ano até ${COM_MESES[l[l.length - 1] - 1]}`;
+    const seguidos = l.every((m, i) => i === 0 || m === l[i - 1] + 1);
+    if (l.length > 2 && seguidos) return `${COM_MESES[l[0] - 1]}–${COM_MESES[l[l.length - 1] - 1]}`;
+    return this.periodLabel(l);
+  },
+
+  /** 09/12/2026: abre/fecha a lista de meses do Período (fecha ao clicar fora). */
+  togglePeriodo(abrir) {
+    const pop = document.getElementById('comercial-periodo-pop');
+    const btn = document.getElementById('comercial-periodo-btn');
+    if (!pop) return;
+    const on = typeof abrir === 'boolean' ? abrir : pop.hidden;
+    pop.hidden = !on;
+    if (btn) btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (on) this.toggleConfig(false);
+    this.ligarFecharFora();
+  },
+  toggleConfig(abrir) {
+    const menu = document.getElementById('comercial-config-menu');
+    if (!menu) return;
+    const on = typeof abrir === 'boolean' ? abrir : menu.hidden;
+    menu.hidden = !on;
+    if (on) this.togglePeriodo(false);
+    this.ligarFecharFora();
+  },
+  ligarFecharFora() {
+    if (this._fecharFora) return;
+    this._fecharFora = (ev) => {
+      const t = ev.target;
+      if (!t || !t.closest) return;
+      if (!t.closest('#comercial-month-filter')) {
+        const pop = document.getElementById('comercial-periodo-pop');
+        if (pop && !pop.hidden) this.togglePeriodo(false);
+      }
+      if (!t.closest('.com-config')) {
+        const menu = document.getElementById('comercial-config-menu');
+        if (menu && !menu.hidden) menu.hidden = true;
+      }
+    };
+    document.addEventListener('mousedown', this._fecharFora);
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { this.togglePeriodo(false); this.toggleConfig(false); } });
+  },
+
+  /** 09/12/2026: atalhos do Período — último mês, trimestre do último mês, ano até hoje. */
+  atalhoPeriodo(tipo) {
+    const { year } = this.currentPeriod();
+    const disp = this.availableMonths(year);
+    const ult = disp[disp.length - 1];
+    let meses = [ult];
+    if (tipo === 'trim') { const ini = Math.floor((ult - 1) / 3) * 3 + 1; meses = disp.filter((m) => m >= ini && m <= ult); }
+    else if (tipo === 'ano') meses = disp.slice();
+    this.applyMonths(meses);
+    this.togglePeriodo(false);
+  },
+
+  /** 09/12/2026: etiquetas dos filtros ativos (com × para tirar cada um) e "Limpar filtros". */
+  renderAtivos() {
+    const box = document.getElementById('comercial-ativos');
+    if (!box) return;
+    const st = this.state, esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const { year } = this.currentPeriod();
+    const chips = [`<span class="com-chip com-chip--fixo">${esc(this.periodoTexto())} · ${year}</span>`];
+    const emp = st.fEmpresa ? ((this.opcoesFiltros().empresas.find(([id]) => id === st.fEmpresa) || [])[1] || st.fEmpresa) : '';
+    [['fCidade', 'Cidade', st.fCidade], ['fEmpresa', 'Empresa', emp], ['fOrigem', 'Origem', st.fOrigem]].forEach(([campo, rot, val]) => {
+      if (val) chips.push(`<span class="com-chip">${rot}: ${esc(val)}<button type="button" aria-label="Tirar o filtro ${rot}" onclick="ComercialApp.setFiltro('${campo}', '')">×</button></span>`);
+    });
+    if (st.fCidade || st.fEmpresa || st.fOrigem) chips.push(`<button type="button" class="com-link" onclick="ComercialApp.limparFiltros()">Limpar filtros</button>`);
+    box.innerHTML = chips.join('');
   },
 
   applyMonths(months) {
@@ -551,14 +629,16 @@ const ComercialApp = {
     if (!box) return;
     const o = this.opcoesFiltros(), st = this.state;
     const sel = (id, label, itens, atual, todos) => window.MlSelectUnico ? MlSelectUnico.html({ id, label, items: itens, selectedId: atual || '__T', todos: { id: '__T', label: todos }, largura: '100%', semId: true }) : '';
+    // 09/12/2026: os três filtros com o mesmo campo (MlSelectUnico); os cadastros (lotes externos, MEGA) foram para a engrenagem
     box.innerHTML = `${sel('com-f-cidade', 'Cidade', o.cidades.map((c) => ({ id: c, label: c })), st.fCidade, 'Todas as cidades')}
       ${sel('com-f-empresa', 'Empresa', o.empresas.map(([id, n]) => ({ id, label: n })), st.fEmpresa, 'Todas as empresas')}
-      <label class="com-f-origem">Origem da venda<select class="idx-select" onchange="ComercialApp.setFiltro('fOrigem', this.value)"><option value="">Todas</option><option value="Interna" ${st.fOrigem === 'Interna' ? 'selected' : ''}>Interna</option><option value="Externa" ${st.fOrigem === 'Externa' ? 'selected' : ''}>Externa</option></select><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirOrigemLotes()">lotes de venda externa</button><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirMega()">contratos MEGA (Ypês IV)</button></label>
-      ${st.fCidade || st.fEmpresa || st.fOrigem ? `<button type="button" class="btn btn-secondary com-f-limpar" onclick="ComercialApp.limparFiltros()">Limpar filtros</button>` : ''}`;
+      ${sel('com-f-origem', 'Origem da venda', [{ id: 'Interna', label: 'Interna' }, { id: 'Externa', label: 'Externa' }], st.fOrigem, 'Todas as origens')}`;
     if (window.MlSelectUnico) {
       MlSelectUnico.bind('com-f-cidade', { onSelect: (id) => this.setFiltro('fCidade', id === '__T' ? '' : id) });
       MlSelectUnico.bind('com-f-empresa', { onSelect: (id) => this.setFiltro('fEmpresa', id === '__T' ? '' : id) });
+      MlSelectUnico.bind('com-f-origem', { onSelect: (id) => this.setFiltro('fOrigem', id === '__T' ? '' : id) });
     }
+    this.renderAtivos();
   },
   limparFiltros() { this.state.fCidade = ''; this.state.fEmpresa = ''; this.state.fOrigem = ''; this._mesesTr = null; this.updateDashboardUI(); },
 

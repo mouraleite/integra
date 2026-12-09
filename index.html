@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=b9f76ea0b5">
+  <link rel="stylesheet" href="css/style.css?v=45084a8b0d">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -3540,26 +3540,43 @@ Promitente comprador(a)</textarea>
       <section id="tab-dashboard-comercial" class="tab-pane" style="display: none;">
         <div class="com-dash">
           <div class="com-dash-head">
-            <div class="com-dash-filters">
-              <label>Ano
+            <div class="com-barra">
+              <label class="com-campo com-campo--ano"><span>Ano</span>
                 <select id="comercial-year" onchange="ComercialApp.onYearChange()"></select>
               </label>
-              <div class="com-month-squares" id="comercial-month-filter">
-                <span class="com-month-filter-label">Meses</span>
-                <div class="com-month-squares-row">
-                  <div class="com-month-squares-grid" id="comercial-month-list"></div>
-                  <div class="com-month-squares-actions">
-                    <button type="button" class="ml-emp-filter-all" onclick="ComercialApp.selectAllMonths()">Marcar Todos</button>
-                    <button type="button" class="ml-emp-filter-none" onclick="ComercialApp.selectNoneMonths()">Desmarcar Todos</button>
+              <div class="com-campo com-periodo" id="comercial-month-filter">
+                <span>Período</span>
+                <button type="button" class="com-periodo-btn" id="comercial-periodo-btn" aria-haspopup="true" aria-expanded="false" onclick="ComercialApp.togglePeriodo()">
+                  <span id="comercial-periodo-txt">—</span><i data-lucide="chevron-down"></i>
+                </button>
+                <div class="com-periodo-pop" id="comercial-periodo-pop" hidden>
+                  <div class="com-periodo-atalhos">
+                    <button type="button" onclick="ComercialApp.atalhoPeriodo('mes')">Último mês</button>
+                    <button type="button" onclick="ComercialApp.atalhoPeriodo('trim')">Trimestre</button>
+                    <button type="button" onclick="ComercialApp.atalhoPeriodo('ano')">Ano até hoje</button>
                   </div>
-                  <button type="button" class="btn btn-primary" id="comercial-btn-search" onclick="ComercialApp.fetchData(true)">
-                    <i data-lucide="refresh-cw" style="width: 15px;"></i> Atualizar
-                  </button>
-                  <span id="comercial-updated" class="com-dash-updated"></span>
+                  <div class="com-periodo-meses" id="comercial-month-list"></div>
+                  <p class="com-periodo-dica">Clique nos meses para somar ou tirar do período.</p>
+                </div>
+              </div>
+              <div id="comercial-filtros-extra" class="com-filtros-extra"></div>
+              <div class="com-barra-acoes">
+                <button type="button" class="btn btn-primary" id="comercial-btn-search" onclick="ComercialApp.fetchData(true)">
+                  <i data-lucide="refresh-cw"></i> Atualizar
+                </button>
+                <div class="com-config">
+                  <button type="button" class="btn btn-secondary com-config-btn" title="Configurações do dashboard" aria-label="Configurações do dashboard" aria-haspopup="true" onclick="ComercialApp.toggleConfig()"><i data-lucide="settings"></i></button>
+                  <div class="com-config-menu" id="comercial-config-menu" hidden>
+                    <button type="button" onclick="ComercialApp.toggleConfig(false); ComercialApp.abrirOrigemLotes()"><i data-lucide="map-pin"></i> Lotes de venda externa</button>
+                    <button type="button" onclick="ComercialApp.toggleConfig(false); ComercialApp.abrirMega()"><i data-lucide="file-spreadsheet"></i> Contratos MEGA (Ypês IV)</button>
+                  </div>
                 </div>
               </div>
             </div>
-            <div id="comercial-filtros-extra" class="com-filtros-extra"></div>
+            <div class="com-ativos">
+              <div id="comercial-ativos" class="com-ativos-chips"></div>
+              <span id="comercial-updated" class="com-dash-updated"></span>
+            </div>
           </div>
 
           <div class="ml-tabs com-dash-tabs" id="comercial-abas" role="tablist">
@@ -9272,7 +9289,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=64beaffc53"></script>
   <script defer src="js/cobranca/lembretes-relatorios.js?v=dac757a0a1"></script>
   <script defer src="js/cobranca/compromissario.js?v=71ca6b68f1"></script>
-  <script defer src="js/comercial/comercial.js?v=7780c99802"></script>
+  <script defer src="js/comercial/comercial.js?v=25f1ebd7c5"></script>
   <script defer src="js/comercial/comercial-abas.js?v=f8b69aa90b"></script>
   <script defer src="js/comercial/comercial-perfil.js?v=618c03d886"></script>
   <script defer src="js/comercial/estoque-comercial.js?v=a4c5f748de"></script>
