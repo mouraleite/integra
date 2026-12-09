@@ -160,15 +160,21 @@
     raiz.innerHTML = `${filtrosHtml()}
       <div class="vd-barra"><span>Atualizado às ${est.atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="vd-atualizar">Atualizar</button></div>
       <div class="vd-kpis">
-        <div class="vd-kpi"><small>Vendas · ${esc(periodo)}</small><b>${int(g.vendasPeriodo)}</b><span>${variacao(g.vendasPeriodo, g.vendasPeriodoAnt)}</span></div>
-        <div class="vd-kpi"><small>Distratos · ${esc(periodo)}</small><b class="neg">${int(g.distratosPeriodo)}</b><span>${variacao(g.distratosPeriodo, g.distratosPeriodoAnt, true)}</span></div>
-        <div class="vd-kpi destaque"><small>Líquido · ${esc(periodo)}</small><b>${int(liq)}</b><span>${variacao(liq, liqAnt)}</span></div>
-        <div class="vd-kpi"><small>Líquido no ano · ${esc(ytd)}</small><b>${int(liqAno)}</b><span>${variacao(liqAno, liqAnoAnt)}</span></div>
+        ${[
+          /* 09/12/2026: 3 cartões (vendas, distratos e saldo), cada um com o período escolhido e o ano. */
+          { t: "Vendas", p: g.vendasPeriodo, pa: g.vendasPeriodoAnt, a: g.vendasAno, aa: g.vendasAnoAnt, cls: "" },
+          { t: "Distratos", p: g.distratosPeriodo, pa: g.distratosPeriodoAnt, a: g.distratosAno, aa: g.distratosAnoAnt, cls: "neg", inv: true },
+          { t: "Saldo (vendas − distratos)", p: liq, pa: liqAnt, a: liqAno, aa: liqAnoAnt, cls: "", destaque: true }
+        ].map((k) => `<div class="vd-kpi vd-kpi2${k.destaque ? " destaque" : ""}"><small>${k.t}</small>
+          <div class="vd-kpi-lados">
+            <div><em>${esc(periodo)}</em><b class="${k.cls}">${int(k.p)}</b><span>${variacao(k.p, k.pa, k.inv)}</span></div>
+            <div><em>No ano · ${esc(ytd)}</em><b class="${k.cls}">${int(k.a)}</b><span>${variacao(k.a, k.aa, k.inv)}</span></div>
+          </div></div>`).join("")}
       </div>
       <div class="card vd-graf"><div class="vd-tit">Vendas × Distratos por mês</div><canvas id="vd-chart" height="220"></canvas></div>
       <div class="card"><div class="vd-tit">Por empreendimento · ${esc(periodo)}</div>
         ${prods.length ? `<table class="vd-tab"><thead><tr><th>Empreendimento</th><th>Vend.</th><th>Dist.</th><th>Líq.</th></tr></thead><tbody>
-          ${prods.map((p) => `<tr><td>${esc(A.prodLabel(p.id, p.nome))}</td><td>${int(p.vendas)}</td><td class="neg">${int(p.distratos)}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
+          ${prods.map((p) => `<tr><td class="vd-emp">${esc(A.prodLabel(p.id, p.nome))}</td><td>${int(p.vendas)}</td><td class="neg">${int(p.distratos)}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
         </tbody></table>` : `<div class="vazio">Nenhuma venda ou distrato no período.</div>`}
       </div>`;
 

@@ -40,6 +40,12 @@ main.com-nav { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
 .vd-kpi small { display: block; color: var(--suave); font-size: 0.72rem; font-weight: 700; }
 .vd-kpi b { display: block; font-size: 1.6rem; margin: 2px 0; }
 .vd-kpi span { display: block; font-size: 0.7rem; color: var(--suave); }
+.vd-kpis:has(.vd-kpi2) { grid-template-columns: 1fr; }
+.vd-kpi2 small { font-size: 0.8rem; color: var(--verde); }
+.vd-kpi-lados { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.vd-kpi-lados > div + div { border-left: 1px solid var(--borda); padding-left: 10px; }
+.vd-kpi-lados em { display: block; font-style: normal; font-size: 0.7rem; color: var(--suave); font-weight: 600; }
+.vd-tab td.vd-emp { font-size: 0.7rem; line-height: 1.2; }
 .neg { color: #dc2626; }
 .var { font-weight: 800; }
 .var.sobe { color: #15803d; } .var.desce { color: #dc2626; } .var.neutro { color: #d97706; }
