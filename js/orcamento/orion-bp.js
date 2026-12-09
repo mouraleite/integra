@@ -56,9 +56,9 @@
       this.carregando = true; this.erro = ''; this.render();
       try {
         await window.OrionBPCarga.lerCfg();
-        this.D = await window.OrionBPCarga.carregar();
-        if (this.D && window.OrionBPCalc) await window.OrionBPCalc.mesclar(this.D);
-        this.indexar();
+        const D = await window.OrionBPCarga.carregar();
+        if (D && window.OrionBPCalc) await window.OrionBPCalc.mesclar(D);
+        this.D = D; this.indexar();
       } catch (e) { this.erro = e.message || String(e); }
       this.carregando = false; this.render();
     },

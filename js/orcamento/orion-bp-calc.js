@@ -12,7 +12,7 @@
  *    proporção do mês anterior.
  *  - Obras a realizar: projetado do RAO da Engenharia depois do mês do RAO. Obra sem RAO: repete o mês anterior.
  *  - Contas a pagar: títulos em aberto no Sienge de distratos (2.00.01), obras (2.02.02) e aquisição de áreas (2.01.01)
- *    nos centros com carteira, estoque ou áreas; mais o caixa que é do parceiro nas empresas em que o Power BI já fazia isso.
+ *    nos centros com carteira, estoque ou áreas; nas SPEs com sócios (centros 7xxxx), o caixa da SPE como distribuição a pagar.
  *  - Áreas para lotear, participações e benfeitorias: repetem o mês anterior (valores definidos pela diretoria).
  *  - Distribuições (só a Moura Leite): pagamentos do mês nos planos 2.07.01, 2.07.02, 2.07.04 e 2.07.05 aos sócios do histórico.
  * Consolidado = Individual × % da Moura Leite de cada empresa (o mesmo da carga).
@@ -86,13 +86,22 @@
       });
       return acc;
     },
-    /** Títulos a pagar em aberto (por vencimento, em faixas de 6 meses dos 2 anos anteriores até 15 anos à frente). */
+    /** Títulos a pagar em aberto (por vencimento, dos 5 anos anteriores até 15 anos à frente). */
     async contasPagar(emp, mes) {
-      const ini = idx(mes) - 24, fim = idx(mes) + 180, tarefas = [];
-      for (let i = ini; i <= fim; i += 6) {
-        const a = deIdx(i) + '-01', b = fimMes(deIdx(Math.min(i + 5, fim)));
-        tarefas.push(this.sienge(`/bulk-data/v1/outcome?startDate=${a}&endDate=${b}&selectionType=D&correctionIndexerId=0&correctionDate=2019-01-01&companyId=${encodeURIComponent(emp)}&withAuthorizations=false&withBankMovements=false`));
-      }
+      // faixas: 5 anos para trás (há muitos títulos pagos), os 12 meses seguintes e o resto até 15 anos
+      const m0 = idx(mes), faixas = [[m0 - 59, m0 - 48], [m0 - 47, m0 - 36], [m0 - 35, m0 - 24], [m0 - 23, m0 - 18], [m0 - 17, m0 - 12], [m0 - 11, m0 - 6], [m0 - 5, m0], [m0 + 1, m0 + 12], [m0 + 13, m0 + 180]];
+      // faixa que estoura o tempo do servidor é dividida ao meio (até 1 mês)
+      const faixa = async (i, j) => {
+        try {
+          const r = await window.siengeFetchWithRetry(`/bulk-data/v1/outcome?startDate=${deIdx(i)}-01&endDate=${fimMes(deIdx(j))}&selectionType=D&correctionIndexerId=0&correctionDate=2019-01-01&companyId=${encodeURIComponent(emp)}&withAuthorizations=false&withBankMovements=false`, 2);
+          return (r && r.data) || (Array.isArray(r) ? r : []);
+        } catch (e) {
+          if (i >= j) throw e;
+          const meio = Math.floor((i + j) / 2);
+          return (await faixa(i, meio)).concat(await faixa(meio + 1, j));
+        }
+      };
+      const tarefas = faixas.map(([i, j]) => faixa(i, j));
       const porCc = {};
       (await Promise.all(tarefas)).forEach((lst) => lst.forEach((it) => {
         const bal = Math.max(Number(it.balanceAmount) || 0, Number(it.correctedBalanceAmount) || 0);
@@ -196,9 +205,9 @@
           const x = o[m] || (o[m] = [0, 0]); x[0] += Number(c.value) || 0; x[1] += a;
         });
         const ehArea = (cc) => !!(ccAnt[cc] && (ccAnt[cc][C.A_Areas] || ccAnt[cc][C.P_Areas]));
-        const est = {};
+        const est = {}, temUnid = new Set(unidades.map((u) => String(u.enterpriseId || '')));
         unidades.forEach((u) => { const s = String(u.commercialStock || '').toUpperCase(); if (s === 'V' || s === 'T') return; const cc = String(u.enterpriseId || ''); if (!cc || ehArea(cc) || Number(cc) >= 70000) return; const o = est[cc] || (est[cc] = [0, 0]); o[0]++; o[1] += Number(u.area) || 0; });
-        Object.keys(ccAnt).forEach((cc) => { if (ccAnt[cc][C.Lotes] && !est[cc] && !ehArea(cc)) { avisos.push(`Centro ${cc}: tinha ${ccAnt[cc][C.Lotes]} lotes em ${rotM(ant)} e não está no estoque comercial do Integra; repeti o mês anterior.`); est[cc] = 'rep'; } });
+        Object.keys(ccAnt).forEach((cc) => { if (ccAnt[cc][C.Lotes] && !est[cc] && !ehArea(cc) && !temUnid.has(cc)) { avisos.push(`Centro ${cc}: tinha ${ccAnt[cc][C.Lotes]} lotes em ${rotM(ant)} e não está no estoque comercial do Integra; repeti o mês anterior.`); est[cc] = 'rep'; } });
         Object.entries(est).forEach(([cc, o]) => {
           const a = ccAnt[cc], L = linha(cc);
           if (o === 'rep') { ['A_Estoque', 'P_Estoque', 'Lotes', 'Tam', 'M2'].forEach((f) => { L[C[f]] = a[C[f]]; }); return; }
@@ -241,6 +250,7 @@
       const raoObra = {};
       raos.forEach((x) => { if (String(x.ref_mes) > mes) return; const obra = (String(x.obra_nome || '').match(/^(\d{5})/) || [])[1] || String(x.obra_cc); if (!raoObra[obra] || x.ref_mes > raoObra[obra].ref_mes) raoObra[obra] = x; });
       const obras = new Set(obAnt.map((r) => r[3]).concat(Object.keys(raoObra)));
+      const ativa = new Set(Object.values(novo).filter((L) => L[C.CVF_A] || L[C.A_Estoque] || L[C.A_Areas]).map((L) => L[2]).concat(empresas.filter((e) => Math.abs(caixa[e] || 0) > 1)));
       obras.forEach((obra) => {
         const a = obAnt.find((r) => r[3] === obra), x = raoObra[obra];
         if (x) {
@@ -248,7 +258,8 @@
           const v = ms.reduce((s, k, i) => s + (k > x.ref_mes ? Number((f.projetado || [])[i]) || 0 : 0), 0);
           const emp = (a && a[2]) || empDoCc(obra);
           if (v > 0.5 && emp) ob.push([mes, 0, emp, obra, (a && a[4]) || (D.cad[obra] && D.cad[obra][0]) || '', -v]);
-        } else if (a) { ob.push([mes, 0, a[2], obra, a[4], a[5]]); avisos.push(`Obra ${obra}: sem RAO da Engenharia; repeti o valor de ${rotM(ant)}.`); }
+        } else if (a && ativa.has(a[2])) { ob.push([mes, 0, a[2], obra, a[4], a[5]]); avisos.push(`Obra ${obra}: sem RAO da Engenharia; repeti o valor de ${rotM(ant)}.`); }
+        else if (a) avisos.push(`Obra ${obra}: sem RAO e a empresa ${a[2]} não tem mais carteira, estoque nem caixa; saiu do balanço.`);
       });
 
       // 7) Distribuições
@@ -264,9 +275,9 @@
       const soma = (e, f) => ccs.filter((L) => L[2] === e).reduce((s, L) => s + (L[C[f]] || 0), 0);
       empresas.forEach((e) => {
         const pa = resAnt[e], somaPagCcAnt = Object.values(ccAnt).filter((a) => a[2] === e).reduce((s, a) => s + (a[C.P_Pagar] || 0), 0);
-        // caixa que é do parceiro (o Power BI lança como contas a pagar da empresa, ex.: SPE do Ramos e Vercellino)
-        const residAnt = pa[16] - somaPagCcAnt, caixaDoParceiro = pa[8] && Math.abs(residAnt + pa[8]) < Math.max(1, Math.abs(pa[8]) * 0.01);
-        const pagar = soma(e, 'P_Pagar') + (caixaDoParceiro ? -caixa[e] : pagEmp[e] === 'rep' ? residAnt : 0);
+        // distribuição a pagar aos sócios da SPE (centros 7xxxx no Power BI, ex.: Reserva dos Ramos e Vercellino): o caixa da SPE
+        const sociosAnt = Object.values(ccAnt).filter((a) => a[2] === e && Number(a[3]) >= 70000).reduce((s, a) => s + (a[C.P_Pagar] || 0), 0);
+        const pagar = soma(e, 'P_Pagar') + (sociosAnt ? -Math.max(0, caixa[e] || 0) : 0) + (pagEmp[e] === 'rep' ? pa[16] - somaPagCcAnt : 0);
         const obrasE = ob.filter((r) => r[2] === e).reduce((s, r) => s + r[5], 0);
         const distE = e === '1' ? dist.reduce((s, r) => s + r[7], 0) : 0;
         [0, 1].forEach((cart) => {
