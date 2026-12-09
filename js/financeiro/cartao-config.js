@@ -182,6 +182,7 @@ const CartaoConfigApp = {
       .ccfg-cartao .ccfg-final{width:78px;flex:0 0 78px;}
       .ccfg-cartao .ccfg-nome{flex:1 1 auto;min-width:0;}
       .ccfg-cartao-bloco{margin:0 0 8px;}
+      .ccfg-cartao-bloco:not(:has(.ccfg-cc)){margin:0 0 4px;}
       .ccfg-cc .ml-emp-filter-label{display:none;}
       .ccfg-cc .ml-emp-filter{width:100%;min-width:0;box-sizing:border-box;}
       .ccfg-cc .ml-emp-filter-btn{height:34px;}
@@ -231,7 +232,7 @@ const CartaoConfigApp = {
             <span class="ccfg-seta${s.colabAberto ? " is-aberto" : ""}"><i data-lucide="chevron-down"></i></span>
           </div>
           ${s.colabAberto ? `
-          <p class="ccla-nota">Departamento: vale para todos os cartões da pessoa. Pode marcar mais de um. Com departamento marcado, a compra só casa com título de um desses departamentos no Sienge (título sem departamento continua valendo; nos cartões Itaú o departamento não filtra). Cartões: informe o final, o nome que deve aparecer ao lado dele nas despesas (ex.: 7130 · Anúncios Avaré) e os centros de custo do cartão, usados no quadro de abatimento de adiantamento. A lista vem das faturas importadas; para incluir alguém que ainda não apareceu, digite o nome como está no cartão.</p>
+          <p class="ccla-nota">Departamento: vale para todos os cartões da pessoa. Pode marcar mais de um. Com departamento marcado, a compra só casa com título de um desses departamentos no Sienge (título sem departamento continua valendo; nos cartões Itaú o departamento não filtra). Cartões: informe o final. Se precisar, clique no + ao lado para dar um nome ao cartão (aparece nas despesas, ex.: 7130 · Anúncios Avaré) e marcar os centros de custo usados no quadro de abatimento de adiantamento. A lista vem das faturas importadas; para incluir alguém que ainda não apareceu, digite o nome como está no cartão.</p>
           <div class="ccfg-novo">
             <div style="flex:0 1 320px;"><div class="ml-emp-filter-label">Novo colaborador</div><input type="text" id="ccfg-novo" class="ccla-campo" placeholder="Nome como aparece na fatura" value="${this.esc(s.novo)}" oninput="CartaoConfigApp.state.novo=this.value" onkeydown="if(event.key==='Enter')CartaoConfigApp.incluir()"></div>
             <button type="button" class="btn btn-secondary" onclick="CartaoConfigApp.incluir()"><i data-lucide="user-plus"></i> Incluir</button>
@@ -331,20 +332,42 @@ const CartaoConfigApp = {
     const lista = this.cartoesDe(m);
     const ch = this.esc(m.chave).replace(/'/g, "&#39;");
     const ccItens = (s.listaCc || []).map((c) => ({ id: c.id, label: c.id + " - " + c.nome }));
-    return lista.map((x, j) => `<div class="ccfg-cartao-bloco"><div class="ccfg-cartao">
-        <input type="text" class="ccla-campo ccfg-final" maxlength="4" inputmode="numeric" placeholder="Final" value="${this.esc(x.final)}"
-          oninput="CartaoConfigApp.setCartao('${ch}', ${j}, 'final', this.value)">
+    // Nome e centros de custo só aparecem quando o cartão já tem algum deles ou quando se clica no "+".
+    return lista.map((x, j) => {
+      const det = this.temDetalhe(x);
+      const final = `<input type="text" class="ccla-campo ccfg-final" maxlength="4" inputmode="numeric" placeholder="Final" value="${this.esc(x.final)}"
+          oninput="CartaoConfigApp.setCartao('${ch}', ${j}, 'final', this.value)">`;
+      const tirar = `<button type="button" class="tvig-ico" title="Tirar este cartão" onclick="CartaoConfigApp.tirarCartao('${ch}', ${j})"><i data-lucide="x"></i></button>`;
+      if (!det) return `<div class="ccfg-cartao-bloco"><div class="ccfg-cartao">${final}
+        <button type="button" class="tvig-ico" title="Incluir nome e centros de custo deste cartão" onclick="CartaoConfigApp.abrirDetalhe('${ch}', ${j})"><i data-lucide="plus"></i></button>
+        ${tirar}</div></div>`;
+      return `<div class="ccfg-cartao-bloco"><div class="ccfg-cartao">${final}
         <input type="text" class="ccla-campo ccfg-nome" maxlength="60" placeholder="Nome que aparece nas despesas" value="${this.esc(x.nome)}"
           oninput="CartaoConfigApp.setCartao('${ch}', ${j}, 'nome', this.value)">
-        <button type="button" class="tvig-ico" title="Tirar este cartão" onclick="CartaoConfigApp.tirarCartao('${ch}', ${j})"><i data-lucide="x"></i></button>
+        ${tirar}
       </div>
       <div class="ccfg-cc">${window.MlEmpresaFilter ? MlEmpresaFilter.html({
         id: "ccfg-cc-" + i + "-" + j, label: "Centros de custo", items: ccItens,
         selectedIds: (x.centros || []).map((c) => c.id), open: s.ccAberto === i + "-" + j, query: s.ccAberto === i + "-" + j ? s.ccConsulta : "",
         emptyMeansAll: true, emptyLabel: "Centros de custo do cartão (nenhum)", literalAll: true,
         nouns: { singular: "centro de custo", plural: "centros de custo", none: "Carregando centros de custo..." }
-      }) : ""}</div></div>`).join("")
+      }) : ""}</div></div>`;
+    }).join("")
       + `<button type="button" class="ccfg-mais" onclick="CartaoConfigApp.maisCartao('${ch}')"><i data-lucide="plus"></i> cartão</button>`;
+  },
+
+  temDetalhe(x) {
+    return !!(x.detalhe || String(x.nome || "").trim() || (x.centros || []).length);
+  },
+
+  abrirDetalhe(chave, j) {
+    const c = this.state.colaboradores[chave];
+    if (!c || !c.cartoes[j]) return;
+    c.cartoes[j].detalhe = true;
+    this.render();
+    const el = [...document.querySelectorAll(".ccfg-nome")]
+      .find((y) => String(y.getAttribute("oninput") || "").indexOf("'" + chave + "', " + j + ",") >= 0);
+    if (el) el.focus();
   },
 
   setCartao(chave, j, campo, valor) {
