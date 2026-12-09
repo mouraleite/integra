@@ -4914,10 +4914,16 @@ const ResultadoCaixaApp = {
     forecastsAno.forEach((fcDoc) => {
       const por = fcDoc && fcDoc.porArquivo;
       if (por && typeof por === "object" && !Array.isArray(por)) {
-        Object.keys(por).forEach((nome) => {
-          const fatia = por[nome];
-          if (fatia && this.empresaDoArquivoMl(nome, fatia) === 1) fontesForecast.push({ doc: fatia, filtrarCc: false });
-        });
+        /* 09/12/2026: o mesmo mês tem o forecast de várias competências (ex.: dezembro enviado em set, out e nov).
+           Igual ao DFC 2027: entra só a competência mais recente (até a da tela). Antes somava todas e o forecast triplicava. */
+        const comp = this.chaveMes(ano, mes);
+        const itens = Object.keys(por)
+          .filter((nome) => por[nome] && this.empresaDoArquivoMl(nome, por[nome]) === 1)
+          .map((nome) => ({ nome: nome, fatia: por[nome], base: String(this.baseForecast(nome, por[nome]) || "") }));
+        let melhor = "";
+        itens.forEach((it) => { if (it.base <= comp && it.base > melhor) melhor = it.base; });
+        if (!melhor) itens.forEach((it) => { if (it.base > melhor) melhor = it.base; });
+        itens.forEach((it) => { if (it.base === melhor) fontesForecast.push({ doc: it.fatia, filtrarCc: false }); });
         return;
       }
       if (fcDoc && fcDoc.contas) fontesForecast.push({ doc: fcDoc, filtrarCc: true });
