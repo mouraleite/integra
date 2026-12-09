@@ -146,4 +146,5 @@ Pedido do Marcelo: abas menos carregadas, que respondam sem rolar a tela, com fi
   - Título e cliente dos distratos vêm do Sienge (`/sales-contracts/{id}`), até 250 contratos por lista.
 - **Celular** (menos de 768px): filtros no botão "Filtros", cartões 2 por linha, visuais 1 por linha.
 - Conferido na Vercel: os números de cada nível batem com os cartões (vendas, distratos, estoque, reservas, perfil). Cabe sem rolar em 1920×1080. Em 1366×768, Vendas e Estoque cabem; Resumo, Distratos e Perfil passam um pouco da dobra.
-- Falta: o seletor de empreendimento da aba Velocidade ainda não está na barra única; o download do Excel do detalhe não foi testado na tela.
+- **Velocidade**: o seletor de empreendimento fica na barra única, no lugar do período e dos filtros (que não se aplicam: a aba usa toda a história do empreendimento). O Atualizar relê o empreendimento no Sienge. Clicar no ano abre os meses e, no mês, os contratos com a Ficha do cliente.
+- Falta: o download do Excel do detalhe não foi testado na tela.

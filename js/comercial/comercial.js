@@ -1930,7 +1930,7 @@ const ComercialApp = {
       const chave = emps.length + '|' + this.state.velEmp;
       if (slot.dataset.chave !== chave) {
         slot.dataset.chave = chave;
-        slot.innerHTML = MlSelectUnico.html({ id: 'com-vel-emp', label: 'Empreendimento', items: emps.map((e) => ({ id: String(e.id), label: e.label })), selectedId: this.state.velEmp || '', largura: '100%', placeholder: 'Selecione o empreendimento' });
+        slot.innerHTML = MlSelectUnico.html({ id: 'com-vel-emp', label: 'Empreendimento', items: emps.map((e) => ({ id: String(e.id), label: String(e.label).startsWith(String(e.id) + ' - ') ? String(e.label).slice(String(e.id).length + 3) : String(e.label) })), selectedId: this.state.velEmp || '', largura: '100%', placeholder: 'Selecione o empreendimento' });
         MlSelectUnico.bind('com-vel-emp', { onSelect: (id) => this.setVelEmp(id) });
       }
     }
