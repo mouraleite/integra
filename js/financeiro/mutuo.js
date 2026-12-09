@@ -1130,6 +1130,8 @@ window.MutuoApp = {
   async executar() {
     if (!this.podeExecutar()) return alert("Seu perfil não tem permissão para executar (Caixa e Banco → Mútuo → Editar).");
     if (!this.consultado) return alert("Consulte as despesas primeiro.");
+    // Acesso à pasta das NDs: o Chrome só pergunta durante o clique, então pede antes de qualquer espera.
+    const acessoPasta = this.pastaHandle ? this.pastaPedirAcesso() : Promise.resolve(false);
     const comp = this.competencia();
     const idHist = this.idHistorico(comp);
     const hist = await this.lerHistoricoDoc(idHist);
@@ -1201,6 +1203,19 @@ window.MutuoApp = {
         } catch (e) {
           item.msgs.push("Atenção: os arquivos não foram guardados no Integra (" + e.message + "). Baixe-os abaixo.");
         }
+        item._aaaamm = comp.aaaamm;
+        item._arquivos = [
+          { nome: nd.nomePdf, bytes: nd.pdf, tipo: "application/pdf" },
+          { nome: nd.nomeXlsx, bytes: nd.xlsx, tipo: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }
+        ];
+        if (this.pastaHandle) {
+          try {
+            if (!(await acessoPasta)) throw new Error("o Chrome não deu acesso à pasta");
+            item.naPasta = await this.pastaGravar(comp.aaaamm, item._arquivos);
+          } catch (e) {
+            item.erroPasta = "Não salvou na pasta: " + ((e && e.message) || e) + ".";
+          }
+        }
         if (!this.ehMutuo()) {
           this.progresso = "Criando o título da ND " + nd.numero + " no Sienge…";
           this.render();
@@ -1233,6 +1248,163 @@ window.MutuoApp = {
     this.render();
   },
 
+  // ---------- pasta da rede (o Chrome grava o PDF e o Excel numa pasta escolhida pela pessoa) ----------
+  // O "atalho" da pasta fica guardado neste navegador (IndexedDB). O Chrome pode pedir para confirmar o acesso.
+  pastaHandle: undefined,
+  pastaNome: "",
+  pastaSubMes: false,
+
+  pastaSuportada() {
+    return typeof window.showDirectoryPicker === "function";
+  },
+
+  pastaDb() {
+    return new Promise((ok, erro) => {
+      const r = indexedDB.open("integra-mutuo", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("kv");
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => erro(r.error);
+    });
+  },
+
+  async pastaGuardar(handle) {
+    const db = await this.pastaDb();
+    await new Promise((ok, erro) => {
+      const tx = db.transaction("kv", "readwrite");
+      if (handle) tx.objectStore("kv").put(handle, "pastaNd"); else tx.objectStore("kv").delete("pastaNd");
+      tx.oncomplete = ok; tx.onerror = () => erro(tx.error);
+    });
+  },
+
+  async pastaCarregar() {
+    if (this.pastaHandle !== undefined) return this.pastaHandle;
+    this.pastaHandle = null;
+    try { this.pastaSubMes = localStorage.getItem("mutuo_pasta_sub_mes") === "1"; } catch (e) {}
+    if (!this.pastaSuportada()) return null;
+    try {
+      const db = await this.pastaDb();
+      const h = await new Promise((ok, erro) => {
+        const r = db.transaction("kv").objectStore("kv").get("pastaNd");
+        r.onsuccess = () => ok(r.result || null); r.onerror = () => erro(r.error);
+      });
+      this.pastaHandle = h;
+      this.pastaNome = h ? h.name : "";
+    } catch (e) { /* sem pasta */ }
+    return this.pastaHandle;
+  },
+
+  async escolherPasta() {
+    if (!this.pastaSuportada()) return alert("Este navegador não grava em pastas. Use o Google Chrome ou o Microsoft Edge.");
+    let h;
+    try {
+      h = await window.showDirectoryPicker({ id: "mutuo-nd", mode: "readwrite" });
+    } catch (e) {
+      return; // cancelou
+    }
+    try {
+      if (typeof h.requestPermission === "function" && (await h.requestPermission({ mode: "readwrite" })) !== "granted") {
+        return alert("Sem permissão para gravar nessa pasta.");
+      }
+      await this.pastaGuardar(h);
+      this.pastaHandle = h;
+      this.pastaNome = h.name;
+      this.render();
+    } catch (e) {
+      alert("Não foi possível guardar a pasta: " + ((e && e.message) || e));
+    }
+  },
+
+  async esquecerPasta() {
+    try { await this.pastaGuardar(null); } catch (e) {}
+    this.pastaHandle = null;
+    this.pastaNome = "";
+    this.render();
+  },
+
+  // Pede o acesso à pasta. Precisa ser chamado logo no clique (o Chrome só mostra a pergunta durante um clique).
+  pastaPedirAcesso() {
+    const h = this.pastaHandle;
+    if (!h || typeof h.queryPermission !== "function") return Promise.resolve(!!h);
+    return h.queryPermission({ mode: "readwrite" }).then((st) => st === "granted" ? true
+      : h.requestPermission({ mode: "readwrite" }).then((r) => r === "granted"))
+      .catch(() => false);
+  },
+
+  // Grava os arquivos de uma ND na pasta (com subpasta do mês, se marcada). Devolve o nome da pasta.
+  async pastaGravar(aaaamm, arquivos) {
+    let dir = this.pastaHandle;
+    if (!dir) throw new Error("nenhuma pasta escolhida");
+    if (typeof dir.queryPermission === "function" && (await dir.queryPermission({ mode: "readwrite" })) !== "granted") {
+      throw new Error("o Chrome não deu acesso à pasta");
+    }
+    let nome = dir.name;
+    if (this.pastaSubMes && aaaamm) {
+      const sub = String(aaaamm).slice(0, 4) + "-" + String(aaaamm).slice(4);
+      dir = await dir.getDirectoryHandle(sub, { create: true });
+      nome += "\\" + sub;
+    }
+    for (const a of arquivos) {
+      const fh = await dir.getFileHandle(a.nome, { create: true });
+      const w = await fh.createWritable();
+      await w.write(new Blob([a.bytes], { type: a.tipo }));
+      await w.close();
+    }
+    return nome;
+  },
+
+  // Botão "Salvar na pasta" do resultado (quando a gravação automática não deu certo).
+  async salvarResultadoNaPasta() {
+    const r = this.resultado;
+    if (!r || !r.itens) return;
+    if (!this.pastaHandle) { await this.escolherPasta(); if (!this.pastaHandle) return; }
+    const ok = await this.pastaPedirAcesso();
+    if (!ok) return alert("O Chrome não deu acesso à pasta. Tente de novo e clique em Permitir.");
+    for (const i of r.itens) {
+      if (!i._arquivos || i.naPasta) continue;
+      try {
+        const nome = await this.pastaGravar(i._aaaamm, i._arquivos);
+        i.naPasta = nome;
+        i.erroPasta = "";
+      } catch (e) {
+        i.erroPasta = "Não salvou na pasta: " + ((e && e.message) || e);
+      }
+    }
+    this.render();
+  },
+
+  htmlPasta() {
+    if (!this.podeExecutar()) return "";
+    if (this.pastaHandle === undefined) { this.pastaCarregar().then(() => this.render()); return ""; }
+    if (!this.pastaSuportada()) {
+      return `<div class="mtd-pasta"><i data-lucide="folder-x"></i><span>Para salvar as NDs direto na pasta da rede, use o Google Chrome.</span></div>`;
+    }
+    return `<div class="mtd-pasta">
+      <i data-lucide="folder-down"></i>
+      ${this.pastaHandle
+        ? `<span>Ao executar, o PDF e o Excel são salvos na pasta <b>${this.esc(this.pastaNome)}</b>${this.pastaSubMes ? " (em subpasta do mês)" : ""}.</span>
+           <button type="button" class="mtd-link" id="mtd-pasta-trocar">Trocar pasta</button>
+           <button type="button" class="mtd-link" id="mtd-pasta-esquecer">Não salvar em pasta</button>`
+        : `<span>As NDs não estão sendo salvas em pasta.</span>
+           <button type="button" class="mtd-link" id="mtd-pasta-trocar">Escolher a pasta das NDs</button>`}
+      ${this.pastaHandle ? `<label class="mtd-pasta-sub"><input type="checkbox" id="mtd-pasta-sub" ${this.pastaSubMes ? "checked" : ""}> Criar subpasta do mês (ex.: 2026-12)</label>` : ""}
+    </div>`;
+  },
+
+  ligarPasta(root) {
+    const t = root.querySelector("#mtd-pasta-trocar");
+    if (t) t.onclick = () => this.escolherPasta();
+    const e = root.querySelector("#mtd-pasta-esquecer");
+    if (e) e.onclick = () => this.esquecerPasta();
+    const s = root.querySelector("#mtd-pasta-sub");
+    if (s) s.onchange = () => {
+      this.pastaSubMes = s.checked;
+      try { localStorage.setItem("mutuo_pasta_sub_mes", s.checked ? "1" : "0"); } catch (err) {}
+      this.render();
+    };
+    const b = root.querySelector("#mtd-pasta-salvar");
+    if (b) b.onclick = () => this.salvarResultadoNaPasta();
+  },
+
   // ---------- tela ----------
   injetarEstilo() {
     if (document.getElementById("mtd-style")) return;
@@ -1249,6 +1421,11 @@ window.MutuoApp = {
       ".mtd-info{display:flex;flex-wrap:wrap;gap:8px;font-size:.78rem;color:#334155;}",
       ".mtd-chip{background:#eef8f2;color:#105436;border-radius:99px;padding:4px 10px;font-weight:600;}",
       ".mtd-chip.hoje{background:#105436;color:#fff;}",
+      ".mtd-pasta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:.85rem;color:#334155;margin:2px 0 4px;}",
+      ".mtd-pasta svg{width:16px;height:16px;color:#105436;}",
+      ".mtd-link{background:none;border:0;padding:0;color:#105436;font-weight:700;text-decoration:underline;cursor:pointer;font-size:.85rem;}",
+      ".mtd-pasta-sub{display:inline-flex;align-items:center;gap:6px;font-size:.82rem;color:#475569;}",
+      ".mtd-msg.bom{color:#105436;font-weight:600;}",
       ".mtd-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;}",
       ".mtd-card{background:#fff;border:1px solid #e2e8f0;border-top:3px solid var(--c,#105436);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;}",
       ".mtd-card span{font-size:.72rem;color:#64748b;font-weight:600;}",
@@ -1398,10 +1575,14 @@ window.MutuoApp = {
         ${i.billId ? `<span>Título Sienge: <b>${this.esc(i.billId)}</b></span>` : ""}
         ${this.htmlArquivo(i.pdf, "pdf")}${this.htmlArquivo(i.xlsx, "xlsx")}
         ${i.erro ? `<div class="mtd-msg ruim">${this.esc(i.erro)}</div>` : ""}
+        ${i.naPasta ? `<div class="mtd-msg bom">PDF e Excel salvos na pasta ${this.esc(i.naPasta)}.</div>` : ""}
+        ${i.erroPasta ? `<div class="mtd-msg ruim">${this.esc(i.erroPasta)}</div>` : ""}
         ${(i.msgs || []).length ? `<div class="mtd-msg">${(i.msgs || []).map((m) => this.esc(m)).join(" • ")}</div>` : ""}
         ${i.mensagem ? `<div class="mtd-msg">${this.esc(i.mensagem)}</div>` : ""}
       </div>`).join("");
-    return `<div class="mtd-res"><h3>${r.previa ? "Prévia das Notas de Débito" : "Execução concluída"}</h3>${itens}</div>`;
+    const faltaPasta = !r.previa && this.pastaSuportada() && r.itens.some((i) => i._arquivos && !i.naPasta);
+    const botao = faltaPasta ? `<button type="button" class="btn btn-secondary" id="mtd-pasta-salvar" style="margin-top:8px;"><i data-lucide="folder-down"></i> Salvar na pasta</button>` : "";
+    return `<div class="mtd-res"><h3>${r.previa ? "Prévia das Notas de Débito" : "Execução concluída"}</h3>${itens}${botao}</div>`;
   },
 
   htmlHistorico() {
@@ -2199,6 +2380,7 @@ window.MutuoApp = {
         <span class="mtd-chip">Conta ${this.CONTA} • Itaú ag. 0223</span>
         ${this.ehMutuo() ? `<span class="mtd-chip">Mútuo não gera título no Sienge</span>` : `<span class="mtd-chip">Executar cria título a pagar no Sienge</span>`}
       </div>
+      ${this.htmlPasta()}
       ${this.erro ? `<div class="mtd-erro">${this.esc(this.erro)}</div>` : ""}
       ${carga}
       ${this.htmlResultado()}
@@ -2220,6 +2402,7 @@ window.MutuoApp = {
 
   ligar(root) {
     const $ = (id) => root.querySelector("#" + id);
+    this.ligarPasta(root);
     const op = $("mtd-op");
     if (op) op.onchange = () => {
       this.operacao = op.value;
