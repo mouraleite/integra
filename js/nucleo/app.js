@@ -143,6 +143,8 @@ window.persistLargeCacheIfRoom = function(key, value) {
       });
     }
     headers.set("X-Integra-Token", token);
+    // "Assumir como administrador" ligado: o servidor confere no cadastro se a pessoa pode.
+    try { if (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) headers.set("X-Integra-Admin", "1"); } catch (e) {}
     args[1] = Object.assign({}, init, { headers: headers });
   }
 
@@ -194,6 +196,7 @@ window.persistLargeCacheIfRoom = function(key, value) {
           ? auth.getIntegraTokenSync()
           : "";
         if (token) this.setRequestHeader("X-Integra-Token", token);
+        if (token && typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) this.setRequestHeader("X-Integra-Admin", "1");
         // Login guardado vencido (página parada muito tempo): renova antes de enviar,
         // senão o servidor recusa a chamada quando o bloqueio sem login estiver ligado.
         else if (propria && auth && typeof auth.getIntegraToken === "function") precisaRenovar = true;
@@ -7722,17 +7725,25 @@ window.findCrmRegisteredUser = function(userOrEmail) {
 
 window.CRM_TESTE_CONTA_KEY = "crm_teste_conta";
 
-window.crmAdministradorReal = function() {
+// Perfil ADMINISTRADOR no cadastro (não conta o "Assumir como administrador").
+window.crmAdminCadastrado = function() {
   const u = window.AppState && AppState.currentUser;
   if (!u) return false;
   const rec = typeof window.findCrmRegisteredUser === "function" ? window.findCrmRegisteredUser(u) : null;
   return !!(rec && window.isCrmAdminProfileName(rec.profile_name));
 };
 
+// Administrador de fato: perfil ADMINISTRADOR ou quem pode e ligou "Assumir como administrador" (09/12/2026).
+// Enquanto ligado, a pessoa tem tudo do administrador, também no servidor (cabeçalho X-Integra-Admin).
+window.crmAdministradorReal = function() {
+  if (window.crmAdminCadastrado()) return true;
+  return typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin();
+};
+
 window.CRM_VER_COMO_ADMIN_KEY = "crm_ver_como_admin";
 
 window.crmPodeVerComoAdmin = function() {
-  if (window.crmAdministradorReal()) return false;
+  if (window.crmAdminCadastrado()) return false;
   const u = window.AppState && AppState.currentUser;
   if (!u) return false;
   const rec = typeof window.findCrmRegisteredUser === "function" ? window.findCrmRegisteredUser(u) : null;
@@ -7769,11 +7780,11 @@ window.crmPintarVerComoAdmin = function() {
   if (!pode) return;
   const ligado = window.crmVerComoAdmin();
   const perfil = (typeof window.crmPerfilCadastrado === "function" && window.crmPerfilCadastrado(AppState.currentUser)) || "seu perfil";
-  btn.textContent = ligado ? "Voltar ao meu perfil" : "Ver como administrador";
+  btn.textContent = ligado ? "Voltar ao meu perfil" : "Assumir como administrador";
   btn.classList.toggle("is-on", !!ligado);
   btn.title = ligado
-    ? ("Você está vendo todos os acessos de administrador. Seu perfil continua " + perfil + ". Ao fechar o navegador, a próxima entrada volta só ao seu perfil.")
-    : ("Seu perfil continua " + perfil + ". Este botão mostra todos os acessos de administrador até você voltar ou fechar o navegador.");
+    ? ("Você está como administrador: pode ver e fazer tudo o que o administrador faz. Seu cadastro continua " + perfil + ". Ao fechar o navegador, a próxima entrada volta ao seu perfil.")
+    : ("Seu cadastro continua " + perfil + ". Este botão dá a você o papel de administrador (ver e fazer tudo) até você voltar ou fechar o navegador.");
 };
 
 window.crmBackOfficeReal = function() {

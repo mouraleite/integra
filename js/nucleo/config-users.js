@@ -1853,8 +1853,8 @@ const ConfigUsersApp = {
               const jaAdmin = typeof window.isCrmAdminProfileName === "function" && window.isCrmAdminProfileName(user && user.profile_name);
               if (!podeMarcar || jaAdmin) return "";
               return '<div style="margin: -4px 0 16px;">' +
-                switchField("umodal-ver-como-admin", !!(user && user.pode_ver_como_admin), "", "Pode ver como administrador") +
-                '<span style="font-size: 0.75rem; color: #9aa0a6; display: block; margin-top: 6px;">O perfil não muda. Ela entra na conta dela e pede para ver como administrador. Aí enxerga todos os acessos, até voltar ao perfil ou fechar o navegador.</span></div>';
+                switchField("umodal-ver-como-admin", !!(user && user.pode_ver_como_admin), "", "Pode assumir como administrador") +
+                '<span style="font-size: 0.75rem; color: #9aa0a6; display: block; margin-top: 6px;">O cadastro não muda. Ela entra na conta dela e clica em Assumir como administrador: passa a ter o papel de administrador de fato (vê e faz tudo), até voltar ao perfil ou fechar o navegador.</span></div>';
             })()}
 
             <div style="display: flex; gap: 16px; margin-bottom: 16px;">

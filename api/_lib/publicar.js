@@ -10,7 +10,7 @@
    no cadastro de usuários. Precisa da variável GITHUB_PUBLICAR_TOKEN na Vercel (token do GitHub
    com permissão "Contents: Read and write" só no repositório integra). */
 const https = require("https");
-const { conferirAcesso, cadastrosAtivos } = require("../../lib/integra-auth");
+const { conferirAcesso, adminDoPedido } = require("../../lib/integra-auth");
 const { tabela } = require("../../lib/dados-servidor");
 const { analisarBranch, conferirEscolha, publicarBlocos } = require("../../lib/blocos-envio");
 
@@ -79,13 +79,6 @@ function normal(s) {
   return String(s || "").trim().toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
-// Administrador = algum cadastro ativo com esse e-mail (public.usuarios) tem o perfil ADMINISTRADOR.
-async function ehAdministrador(email) {
-  const ativos = await cadastrosAtivos(email);
-  if (!ativos || !ativos.length) return false;
-  return ativos.some((u) => normal(u.perfil) === "ADMINISTRADOR");
-}
-
 function hojeBrasil() {
   const p = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date());
   return p; // dd/mm/aaaa
@@ -110,7 +103,7 @@ module.exports = async function handler(req, res) {
 
   const acesso = await conferirAcesso(req);
   if (!acesso.ok || acesso.motivo !== "ok") return responder(res, 401, { error: "Faça login no Integra para publicar." });
-  if (!(await ehAdministrador(acesso.email))) return responder(res, 403, { error: "Só o administrador pode publicar na produção." });
+  if (!(await adminDoPedido(req, acesso.email))) return responder(res, 403, { error: "Só o administrador pode publicar na produção." });
   if (!process.env.GITHUB_PUBLICAR_TOKEN) {
     return responder(res, 503, { error: "A publicação automática ainda não está configurada (falta GITHUB_PUBLICAR_TOKEN na Vercel).", naoConfigurado: true });
   }
