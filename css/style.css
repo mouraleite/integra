@@ -14359,3 +14359,6 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .com-tela3 .cc-table.com-vnd-table.com-tela3-t td, .com-tela3 .cc-table.com-vnd-table.com-tela3-t th { overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap; }
 .com-tela3 .cc-table.com-vnd-table.com-tela3-t td.com-vnd-prod { min-width: 0 !important; }
 .com-tela3 .cc-table.com-vnd-table.com-tela3-t td.com-vnd-prod * { display: inline; overflow: visible; }
+
+/* 09/12/2026: Dashboard Comercial ocupa a largura toda da tela (todas as abas), sem o limite de 1480px */
+#tab-dashboard-comercial .com-dash { max-width: none; }
