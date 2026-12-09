@@ -162,6 +162,19 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real há Lembrar mais tarde e Abrir Adiantamentos.</p>`
     },
     {
+      id: "mutuo-acerto",
+      nome: "Acerto do Mútuo do mês",
+      quando: "No login, a partir de 3 dias úteis antes do dia do acerto (dia 29; se não for dia útil, o dia útil anterior) até o fim do mês. Some quando as Notas de Débito do mês são geradas no Integra nas duas operações, ou quando alguém clica em Este mês não precisa. Lembrar mais tarde esconde até a próxima entrada.",
+      logica: "Confere no Histórico de Notas de Débito do Mútuo se o mês já tem ND gerada no Acerto de despesa entre empresas e no Mútuo entre empresas, e lista as que faltam. Depois do dia do acerto o título fica em vermelho. Este mês não precisa vale para todos até o mês seguinte.",
+      quem: "Quem pode editar o Mútuo (Caixa e Banco > Mútuo > Editar). Administrador não recebe.",
+      titulo: "Acerto do Mútuo de 12/2026",
+      corpo: `<p>O acerto do Mútuo é em <strong>29/12/2026</strong>.</p>
+        <p>Ainda sem Nota de Débito gerada neste mês:</p>
+        <div class="apa-item"><strong>Acerto de despesa entre empresas</strong></div>
+        <div class="apa-item"><strong>Mútuo entre empresas</strong></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Este mês não precisa, Lembrar mais tarde e Abrir Mútuo.</p>`
+    },
+    {
       id: "webro-repasse",
       nome: "Repasse Webro pendente",
       quando: "No login, quando há título com a tag Pendente Repasse Webro. Ciente dispensa o restante do dia.",
