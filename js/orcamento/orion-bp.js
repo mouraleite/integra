@@ -3,7 +3,7 @@
  * benfeitorias. Passivo: a parte dos parceiros nas mesmas linhas, obras a realizar e contas a pagar. Saldo (PL) = Ativo + Passivo.
  * Individual = 100% da empresa; Consolidado = parte da Moura Leite. Carteira a valor presente ou futuro.
  * Fonte dos meses: a carga do histórico (OrionBPCarga, números do Power BI) até o último mês dela; os meses seguintes
- * virão do cálculo do próprio Integra (fechamento do mês). Esta tela só lê. */
+ * vêm do cálculo do próprio Integra (OrionBPCalc, fechamento do mês). */
 (function () {
   const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const rotM = (m) => (m ? MES[Number(m.slice(5, 7)) - 1] + '/' + m.slice(2, 4) : '–');
@@ -57,6 +57,7 @@
       try {
         await window.OrionBPCarga.lerCfg();
         this.D = await window.OrionBPCarga.carregar();
+        if (this.D && window.OrionBPCalc) await window.OrionBPCalc.mesclar(this.D);
         this.indexar();
       } catch (e) { this.erro = e.message || String(e); }
       this.carregando = false; this.render();
@@ -293,7 +294,7 @@
         <p class="bp-nota">Individual = 100% de cada empresa. Consolidado = só a parte da Moura Leite (percentual de participação de cada empresa). Saldo (PL) = Ativo + Passivo.</p></div>`;
     },
 
-    aba_carga() { return window.OrionBPCarga.html(this.esc.bind(this), this.fmt.bind(this)); },
+    aba_carga() { return (window.OrionBPCalc ? window.OrionBPCalc.html(this.esc.bind(this), this.fmt.bind(this)) : '') + window.OrionBPCarga.html(this.esc.bind(this), this.fmt.bind(this)); },
 
     grafico(id, tipo, labels, datasets, unid, empilhado) {
       const el = document.getElementById(id); if (!el || !window.Chart) return;
