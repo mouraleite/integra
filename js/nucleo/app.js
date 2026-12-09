@@ -9,6 +9,13 @@
       if (key === "crm_moura_notes") {
           window.agendaItemsCache = null;
       }
+      // 07/12/2026: o histórico do Nex é cópia do que está na nuvem (nex_letters); passando de ~2 milhões de
+      // caracteres ele enchia o armazenamento do navegador e o login da Microsoft não conseguia mais renovar.
+      // Grande assim, não guarda a cópia local (a tela lê da nuvem).
+      if (key === "crm_nex_history" && value && String(value).length > 2000000) {
+          try { localStorage.removeItem(key); } catch (e) {}
+          return;
+      }
       try {
       originalSetItem.apply(this, arguments);
       } catch (e) {
@@ -158,7 +165,8 @@ window.persistLargeCacheIfRoom = function(key, value) {
     // 02/12/2026: API do Integra respondeu 401 (login Microsoft vencido) → aviso "Entrar de novo".
     try {
       if (resp && resp.status === 401 && crmIsOwnApiUrl(crmRequestUrl(args[0])) && window.MouraAuth && typeof window.MouraAuth.avisoLoginExpirado === "function") {
-        window.MouraAuth.avisoLoginExpirado(true);
+        let motivo = ""; try { motivo = resp.headers.get("X-Integra-Auth") || ""; } catch (e) {}
+        window.MouraAuth.avisoLoginExpirado(true, motivo ? motivo + " (" + String(crmRequestUrl(args[0]) || "").replace(/^https?:\/\/[^/]+/, "").slice(0, 40) + ")" : "");
       }
     } catch (e) {}
     return resp;
@@ -3821,7 +3829,13 @@ window.bootEngenhariaCaucao = function () {
     "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
     "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "custo-obra",
     "relacionamento_obras": "previsao-obras", "consultar-titulo": "consultar-titulo",
-    "antecipacoes": "antecipacoes"
+    "antecipacoes": "antecipacoes",
+    // Órion (transição): usa a Visão DFC e a base 2027 do Orçamento (realizado, DFC, análise, orçamento do Integra)
+    "orion-carga": "orcamento", "orion-carga-sharepoint": "orcamento", "orion-orcamentos": "orcamento", "orion-resumo": "orcamento",
+    "orion-oxr": "orcamento", "orion-analitico": "orcamento", "orion-analise": "orcamento", "orion-analise-area": "orcamento", "orion-dfcv": "orcamento", "orion-dfc": "orcamento",
+    "orion-viabilidades": "orcamento", "orion-obras": "orcamento", "orion-obras-dfc": "orcamento", "orion-acompanhamento": "orcamento",
+    "orion-premissas": "orcamento", "orion-fechamento": "orcamento", "orion-departamentos": "orcamento",
+    "viabilidade-config": "orcamento"
   };
   var grupoPronto = {};
   var grupoEmCurso = {};
@@ -4137,9 +4151,23 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "fiscal-rastrear-pedido": "Rastrear pedido",
     "plano-financeiro": "Plano Financeiro e Visões",
     "indexadores": "Indexadores Financeiros",
-    "orion-viabilidades": "Viabilidade",
-    "orion-premissas": "Premissas da viabilidade",
+    "orion-premissas": "Premissas compartilhadas",
+    "viabilidade-config": "Configurações da viabilidade",
     "orion-fechamento": "Fechamento de meses",
+    "orion-orcamentos": "Orçamentos e forecasts (Órion)",
+    "orion-dfc": "DFC gerencial (Órion)",
+    "orion-dfcv": "DFC (Órion)",
+    "orion-viabilidades": "Viabilidades",
+    "orion-acompanhamento": "Viabilidade × realizado",
+    "orion-obras": "Acompanhamento de empreendimentos",
+    "orion-obras-dfc": "DFC de empreendimentos",
+    "orion-resumo": "Dashboard de orçamento (Órion)",
+    "orion-analitico": "Analítico de gastos (Órion)",
+    "orion-analise": "Análise de orçamento (Órion)",
+    "orion-analise-area": "Dashboard de orçamento (Órion)",
+    "orion-oxr": "Orçado × Realizado (Órion)",
+    "orion-carga": "Carga do Órion",
+    "orion-carga-sharepoint": "Carga SharePoint (Órion)",
     "orion-departamentos": "Departamentos do orçamento",
     "documentos-sienge": "Tipos de Documento",
     "compromissario_prefeitura": "Compromissário (Prefeituras)",
@@ -4234,9 +4262,23 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "participacoes": "pie-chart",
     "plano-financeiro": "layout-list",
     "indexadores": "trending-up",
-    "orion-viabilidades": "building-2",
     "orion-premissas": "sliders-horizontal",
+    "viabilidade-config": "settings",
     "orion-fechamento": "calendar-check",
+    "orion-orcamentos": "orbit",
+    "orion-dfc": "bar-chart-3",
+    "orion-dfcv": "bar-chart-3",
+    "orion-viabilidades": "building-2",
+    "orion-acompanhamento": "activity",
+    "orion-obras": "layout-dashboard",
+    "orion-obras-dfc": "file-text",
+    "orion-resumo": "layout-dashboard",
+    "orion-analitico": "table-2",
+    "orion-analise": "list-tree",
+    "orion-analise-area": "layout-dashboard",
+    "orion-oxr": "scale",
+    "orion-carga": "upload",
+    "orion-carga-sharepoint": "folder-open",
     "orion-departamentos": "network",
     "documentos-sienge": "file-check",
     "compromissario_prefeitura": "building",
@@ -4469,10 +4511,14 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   } else if (tabId === "motivos-cancelamento") {
     if (typeof window.renderMotivosCancelamento === "function") window.renderMotivosCancelamento();
   } else if (tabId === "orion-viabilidades") {
-    // Viabilidade (vinda do Órion): menu Projetos.
+    // Módulo Viabilidade (09/12/2026; antes ficava no Órion e em Projetos).
     if (typeof OrionViabilidadesApp !== "undefined") OrionViabilidadesApp.init();
+  } else if (tabId === "viabilidade-config") {
+    // Viabilidade › Configurações: premissas só da viabilidade, obras acompanhadas e atalhos para as compartilhadas.
+    if (typeof ViabilidadeConfigApp !== "undefined") ViabilidadeConfigApp.init();
   } else if (tabId === "orion-premissas") {
-    if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init();
+    // Configurações gerais › Premissas compartilhadas (planos, índices projetados, funding e Importar do Órion).
+    if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init({ modo: "geral" });
   } else if (tabId === "orion-fechamento") {
     // Configurações gerais (vindas do Órion, branch Marcelo): Fechamento de meses e Departamentos do orçamento.
     // Os Índices de mercado saíram (30/11/2026): as taxas e o Focus ficam nos Indexadores.
@@ -4512,6 +4558,40 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof FluxoCaixaDiarioApp !== "undefined") FluxoCaixaDiarioApp.init();
   } else if (tabId === "mutuo") {
     if (typeof MutuoApp !== "undefined") MutuoApp.init();
+  } else if (tabId === "orion-premissas") {
+    if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init();
+  } else if (tabId === "orion-fechamento") {
+    if (typeof OrionFechamentoApp !== "undefined") OrionFechamentoApp.init();
+  } else if (tabId === "orion-orcamentos") {
+    if (typeof OrionOrcamentosApp !== "undefined") OrionOrcamentosApp.init();
+  } else if (tabId === "orion-dfc") {
+    if (typeof OrionDfcApp !== "undefined") OrionDfcApp.init();
+  } else if (tabId === "orion-dfcv") {
+    if (typeof OrionDfcVisaoApp !== "undefined") OrionDfcVisaoApp.init();
+  } else if (tabId === "orion-carga-sharepoint") {
+    if (typeof OrionCargaSharepointApp !== "undefined") OrionCargaSharepointApp.init();
+  } else if (tabId === "orion-carga") {
+    if (typeof OrionCargaApp !== "undefined") OrionCargaApp.init();
+  } else if (tabId === "orion-oxr") {
+    if (typeof OrionOxRApp !== "undefined") OrionOxRApp.init();
+  } else if (tabId === "orion-analise") {
+    if (typeof OrionAnaliseApp !== "undefined") OrionAnaliseApp.init();
+  } else if (tabId === "orion-analise-area") {
+    if (typeof OrionAnaliseAreaApp !== "undefined") OrionAnaliseAreaApp.init();
+  } else if (tabId === "orion-analitico") {
+    if (typeof OrionAnaliticoApp !== "undefined") OrionAnaliticoApp.init();
+  } else if (tabId === "orion-resumo") {
+    if (typeof OrionResumoApp !== "undefined") OrionResumoApp.init();
+  } else if (tabId === "orion-obras-dfc") {
+    if (typeof OrionObrasDfcApp !== "undefined") OrionObrasDfcApp.init();
+  } else if (tabId === "orion-obras") {
+    if (typeof OrionObrasApp !== "undefined") OrionObrasApp.init();
+  } else if (tabId === "orion-acompanhamento") {
+    if (typeof OrionAcompanhamentoApp !== "undefined") OrionAcompanhamentoApp.init();
+  } else if (tabId === "orion-viabilidades") {
+    if (typeof OrionViabilidadesApp !== "undefined") OrionViabilidadesApp.init();
+  } else if (tabId === "orion-departamentos") {
+    if (typeof OrionDepartamentosApp !== "undefined") OrionDepartamentosApp.init();
   } else if (tabId === "resultado-caixa") {
     if (typeof ResultadoCaixaApp !== "undefined") ResultadoCaixaApp.init();
   } else if (tabId === "investimento") {
@@ -7983,6 +8063,19 @@ window.crmIniciarTesteConta = function() {
 window.permCoversMenuKey = function(perms, modKey) {
   if (!perms || !modKey) return false;
   if (perms[modKey] === true) return true;
+  // Módulo Viabilidade (09/12/2026): vale quem já tinha Viabilidades/Acompanhamento do Órion, o antigo menu Projetos
+  // (Viabilidade) ou a permissão das Premissas da viabilidade (vira a das Configurações do módulo).
+  if (modKey === "mod_viabilidade" || modKey === "sub_orion_geral_viabilidades_acessar"
+    || modKey === "sub_orion_geral_acompanhamento_acessar" || modKey === "sub_viab_geral_config_acessar") {
+    const algum = (pref) => Object.keys(perms).some((k) => k.indexOf(pref) === 0 && perms[k] === true);
+    const viab = algum("sub_orion_geral_viabilidades_") || perms.mod_projetos === true;
+    const acomp = algum("sub_orion_geral_acompanhamento_");
+    const cfg = algum("sub_viab_geral_config_") || algum("sub_cfg_apoio_premissas_viabilidade_");
+    if (modKey === "sub_orion_geral_viabilidades_acessar") return viab;
+    if (modKey === "sub_orion_geral_acompanhamento_acessar") return acomp;
+    if (modKey === "sub_viab_geral_config_acessar") return cfg;
+    return viab || acomp || cfg;
+  }
   // Portal do parceiro (09/12/2026): quem vê a biblioteca ou publica em alguma área abre a tela.
   if (modKey === "sub_parc_portal_biblioteca_acessar") {
     return Object.keys(perms).some((k) => k.indexOf("sub_parc_portal_") === 0 && perms[k] === true);

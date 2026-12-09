@@ -38,6 +38,12 @@
       { id: "config", label: "Configurações" }
     ]},
     { id: "vistoria", label: "Vistoria" },
+    { id: "viabilidade", label: "Viabilidade", subs: [
+      { id: "acompanhamento", label: "Acompanhamento de empreendimentos" },
+      { id: "dfc", label: "DFC de empreendimentos" },
+      { id: "viabilidades", label: "Viabilidades" },
+      { id: "config", label: "Configurações" }
+    ]},
     { id: "compras", label: "Compras" },
     { id: "financeiro", label: "Financeiro", subs: [
       { id: "contas_receber", label: "Contas a Receber" },
@@ -154,6 +160,10 @@
     "engenharia-custo-obra": { modulo: "engenharia", subitem: "custo_obra" },
     "engenharia-config": { modulo: "engenharia", subitem: "config" },
     vistoria: { modulo: "vistoria" },
+    "orion-obras": { modulo: "viabilidade", subitem: "acompanhamento" },
+    "orion-obras-dfc": { modulo: "viabilidade", subitem: "dfc" },
+    "orion-viabilidades": { modulo: "viabilidade", subitem: "viabilidades" },
+    "viabilidade-config": { modulo: "viabilidade", subitem: "config" },
     "construcao-compras": { modulo: "compras" },
     "compras-controle": { modulo: "compras", subitem: "controle_financeiro" },
     "compras-previsoes": { modulo: "compras", subitem: "previsoes" },
@@ -239,7 +249,8 @@
   const TIPO_LABEL = {
     problema: "Problema",
     melhoria: "Melhoria",
-    interno: "Interno"
+    interno: "Interno",
+    urbanistico: "Atualização de dados urbanísticos"
   };
 
   let draftFiles = [];

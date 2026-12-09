@@ -141,7 +141,9 @@
       let inst = m ? parseInt(m[0], 10) : 1;
       if (inst <= 0) inst = 1;
       return { nome, perc: ga(c, "perc", 0), inst, aplica_juros: ga(c, "aplica_juros", true), aplica_correcao: ga(c, "aplica_correcao", true),
-        perc_entrada: ga(c, "perc_entrada", 0), parcelas_entrada: ga(c, "parcelas_entrada", 1), curve_json: ga(c, "curve_json", null) };
+        perc_entrada: ga(c, "perc_entrada", 0), parcelas_entrada: ga(c, "parcelas_entrada", 1), curve_json: ga(c, "curve_json", null),
+        // opcional (Integra): taxa de juros própria do plano, % a.a.; sem ela vale a taxa única da viabilidade
+        taxa_juros_aa: c && c.taxa_juros_aa != null && c.taxa_juros_aa !== "" ? Number(c.taxa_juros_aa) : null };
     });
   }
 
@@ -216,8 +218,12 @@
       adm = val("adm_valor", "adm_tipo");
       comissao = vgvTotal * (ou(ga(exp, "comissao_corretagem_valor", 0), 0) / 100);
     }
+    // opcional (Integra): comissão "retida" das primeiras parcelas de cada venda (como as planilhas de viabilidade da ML);
+    // sem a opção, como o Órion, a comissão sai do VGV antes de distribuir as vendas
+    const comRetida = !!(exp && ga(exp, "comissao_modo", "") === "retida");
+    const percCom = exp ? ou(ga(exp, "comissao_corretagem_valor", 0), 0) / 100 : 0;
     const vgvBruto = vgvTotal;
-    vgvTotal = vgvBruto - comissao;
+    vgvTotal = comRetida ? vgvBruto : vgvBruto - comissao;
 
     let valorTerreno = 0;
     const mod = exc && verdade(exc.modalidade) ? exc.modalidade : "";
@@ -275,8 +281,17 @@
       pOut = aliq > base ? Math.max(0, (aliq - base) / aliq) : 0;
       const ps = pPis + pCof + pIr + pOut;
       if (ps > 0 && Math.abs(ps - 1) > 0.001) { pPis /= ps; pCof /= ps; pIr /= ps; pOut /= ps; }
+      // opcional (Integra): alíquota total com a composição informada (PIS, COFINS, IRPJ/CSLL, outros) só para abrir a DRE;
+      // o total cobrado continua sendo a alíquota total
+      if (tax && ga(tax, "composicao_propria", false)) {
+        const n = (k) => Number(tax[k]) || 0;
+        const cp = n("aliquota_pis") + n("aliquota_cofins") + n("aliquota_irpj") + n("aliquota_csll") + n("aliquota_outros");
+        if (cp > 0) { pPis = n("aliquota_pis") / cp; pCof = n("aliquota_cofins") / cp; pIr = (n("aliquota_irpj") + n("aliquota_csll")) / cp; pOut = n("aliquota_outros") / cp; }
+      }
     }
     const totalImpostos = vgvTotal * (aliq / 100);
+    // opcional (Integra): imposto sobre tudo o que é recebido no mês (parcelas, entradas e juros), já sem a comissão retida
+    const impSobreTudo = incid === "Recebimento total";
 
     const condicoes = parseCondicoes(rev ? rev.condicoes_pagamento_json : []);
     const maxInst = condicoes.length ? Math.max(...condicoes.map((c) => c.inst)) : 1;
@@ -328,7 +343,7 @@
     extraObr.forEach((d) => { d.dist = aplicarOffset(d.raw, d.off, prazo); });
 
     const z = () => new Array(prazo).fill(0);
-    const rec = z(), recV = z(), recE = z(), recP = z(), recJ = z();
+    const rec = z(), recV = z(), recE = z(), recP = z(), recJ = z(), vgvV = z(); // vgvV: VGV vendido no mês (só informativo)
     const imp = z(), impPis = z(), impCof = z(), impIr = z(), impOut = z();
     const obr = [], obrC = [], obrP = [], obrA = [], obrAd = [], obrX = extraObr.map(() => []);
     const desp = [], dMkt = [], dCom = [], dAdm = [], dX = extraMkt.map(() => []);
@@ -344,10 +359,14 @@
         const ppm = 100 / nm;
         for (let i = 0; i < Math.min(nm, prazo); i++) cd[i] = ppm;
       }
-      const valPlano = vgvTotal * (c.perc / 100), impPlano = totalImpostos * (c.perc / 100);
+      const valPlano = vgvTotal * (c.perc / 100), impPlano = impSobreTudo ? 0 : totalImpostos * (c.perc / 100);
+      const tjPlano = c.taxa_juros_aa != null && Number.isFinite(c.taxa_juros_aa) ? Math.pow(1 + c.taxa_juros_aa / 100, 1 / 12) - 1 : null;
       for (let i = 0; i < cd.length; i++) {
         if (!(cd[i] > 0)) continue;
         const valCond = valPlano * (cd[i] / 100), impCond = impPlano * (cd[i] / 100);
+        if (i < prazo) vgvV[i] += valCond;
+        let comFalta = comRetida ? valCond * percCom : 0; // comissão desta venda, tirada do que entra primeiro
+        const reter = (v) => { if (comFalta <= 0 || v <= 0) return v; const r = Math.min(v, comFalta); comFalta -= r; return v - r; };
         if (incid === "Venda" && i < prazo) addImp(i, impCond);
         const percEnt = c.perc_entrada, parcEnt = Math.max(1, c.parcelas_entrada);
         const valEnt = valCond * (percEnt / 100), impEnt = impCond * (percEnt / 100);
@@ -356,14 +375,14 @@
           const vm = valEnt / parcEnt, im = impEnt / parcEnt;
           for (let p = 0; p < parcEnt; p++) {
             const k = i + p;
-            if (k < prazo) { rec[k] += vm; recV[k] += vm; recE[k] += vm; if (incid !== "Venda") addImp(k, im); }
+            if (k < prazo) { const lq = reter(vm); rec[k] += lq; recV[k] += lq; recE[k] += lq; if (incid !== "Venda") addImp(k, impSobreTudo ? lq * (aliq / 100) : im); }
           }
         }
         let inst = c.inst;
         if (valEnt > 0 && inst > parcEnt) inst = inst - parcEnt;
         if (inst <= 0) continue;
         const offFin = inst === 1 && valEnt === 0 ? 0 : (valEnt > 0 ? parcEnt : 1);
-        const tj = c.aplica_juros ? taxaJurosDec : 0;
+        const tj = tjPlano != null ? tjPlano : (c.aplica_juros ? taxaJurosDec : 0);
         const ti = c.aplica_correcao ? taxaInfM : 0;
         if (sistema === "Price" && tj > 0) {
           const pm = valFin * (tj / (1 - Math.pow(1 + tj, -inst)));
@@ -375,9 +394,9 @@
               const ju = saldo * tj, am = pm - ju; saldo -= am;
               const iju = iSaldo * tj, iam = ip - iju; iSaldo -= iam;
               const fi = Math.pow(1 + ti, offFin + j);
-              const pt = pm * fi;
-              rec[k] += pt; recV[k] += am; recP[k] += am; recJ[k] += pt - am;
-              if (incid !== "Venda") addImp(k, ip * fi);
+              const pt = pm * fi, lq = reter(pt), amL = Math.max(0, am - (pt - lq));
+              rec[k] += lq; recV[k] += amL; recP[k] += amL; recJ[k] += lq - amL;
+              if (incid !== "Venda") addImp(k, impSobreTudo ? lq * (aliq / 100) : ip * fi);
             }
           }
         } else if (sistema === "SAC" && tj > 0) {
@@ -388,9 +407,9 @@
               const saldo = valFin - am * j, iSaldo = impFin - iam * j;
               const ju = saldo * tj, iju = iSaldo * tj;
               const fi = Math.pow(1 + ti, offFin + j);
-              const pt = (am + ju) * fi;
-              rec[k] += pt; recV[k] += am; recP[k] += am; recJ[k] += pt - am;
-              if (incid !== "Venda") addImp(k, (iam + iju) * fi);
+              const pt = (am + ju) * fi, lq = reter(pt), amL = Math.max(0, am - (pt - lq));
+              rec[k] += lq; recV[k] += amL; recP[k] += amL; recJ[k] += lq - amL;
+              if (incid !== "Venda") addImp(k, impSobreTudo ? lq * (aliq / 100) : (iam + iju) * fi);
             }
           }
         } else {
@@ -399,9 +418,9 @@
             const k = i + offFin + j;
             if (k < prazo) {
               const fi = Math.pow(1 + ti, offFin + j);
-              const pt = pm * fi;
-              rec[k] += pt; recV[k] += pm; recP[k] += pm; recJ[k] += pt - pm;
-              if (incid !== "Venda") addImp(k, ip * fi);
+              const pt = pm * fi, lq = reter(pt), pmL = Math.max(0, pm - (pt - lq));
+              rec[k] += lq; recV[k] += pmL; recP[k] += pmL; recJ[k] += lq - pmL;
+              if (incid !== "Venda") addImp(k, impSobreTudo ? lq * (aliq / 100) : ip * fi);
             }
           }
         }
@@ -444,7 +463,7 @@
       const lp = prazo - 1;
       for (let i = 0; i < lp; i++) {
         const rv = vgvTotal / lp, iv = totalImpostos / lp;
-        rec[i] = rv; recV[i] = rv; recE[i] = rv; recP[i] = 0; recJ[i] = 0;
+        rec[i] = rv; recV[i] = rv; recE[i] = rv; vgvV[i] = rv; recP[i] = 0; recJ[i] = 0;
         imp[i] = iv; impPis[i] = iv * pPis; impCof[i] = iv * pCof; impIr[i] = iv * pIr; impOut[i] = iv * pOut;
         desp[i] = totalDespesas / lp;
         dMkt[i] = marketing / lp; dCom[i] = comercial / lp; dAdm[i] = adm / lp;
@@ -464,7 +483,7 @@
     /* Tabela mês a mês (as mesmas colunas do Órion) */
     let df = [];
     for (let i = 0; i < prazo; i++) {
-      const row = { Mes: i + 1, Receitas: rec[i], Receitas_Vendas: recV[i], Receitas_Entrada: recE[i], Receitas_Parcelas: recP[i], Receitas_Juros: recJ[i],
+      const row = { Mes: i + 1, VGV_Vendido: vgvV[i], Receitas: rec[i], Receitas_Vendas: recV[i], Receitas_Entrada: recE[i], Receitas_Parcelas: recP[i], Receitas_Juros: recJ[i],
         Obras: obr[i], Obras_Custo: obrC[i], Obras_Proj: obrP[i], Obras_Aq: obrA[i], Obras_Adm: obrAd[i],
         Despesas: desp[i], Despesas_Mkt: dMkt[i], Despesas_Com: dCom[i], Despesas_Adm: dAdm[i],
         Impostos: imp[i], Impostos_PIS: impPis[i], Impostos_COFINS: impCof[i], Impostos_IRPJ_CSLL: impIr[i], Impostos_Outros: impOut[i],
@@ -509,7 +528,8 @@
       const S = (c) => d.reduce((s, r) => s + (r[c] || 0), 0);
       let tirM = irr(cf), tirA = null;
       if (tirM === null || !isFinite(tirM) || tirM <= -1) tirM = null; else tirA = (Math.pow(1 + tirM, 12) - 1) * 100;
-      const vpl = cf.length ? npv(tmaMensal, cf) : 0;
+      // opcional (Integra): VPL como a função VPL do Excel, que desconta também o 1º mês (o Órion não desconta o 1º mês)
+      const vpl = cf.length ? npv(tmaMensal, cf) / (viab && ga(viab, "vpl_desconta_mes1", false) ? 1 + tmaMensal : 1) : 0;
       let mtirM = 0, mtirA = 0;
       const mv = mirr(cf, tmaMensal, tmaMensal);
       if (mv && !isNaN(mv)) { mtirA = (Math.pow(1 + mv, 12) - 1) * 100; mtirM = mv * 100; }
@@ -588,6 +608,23 @@
     }
     const fatorEmp = parceiros.length && somaEmp > 0 ? somaEmp : Math.max(0, 1 - (percTerr + percInv) / 100);
     const dfEmp = visao(fatorEmp, 1);
+    // opcional (Integra): repasse ao terrenista/parceiro só com o caixa acumulado do empreendimento positivo, como as
+    // planilhas de viabilidade da ML (DFC_3_QUADROS). A parte deles fica retida e é paga, até o que se deve a eles, quando o
+    // saldo acumulado do empreendimento (100%) permite. Muda só o caixa do empreendedor (TIR, VPL, exposição, payback);
+    // a DRE e o lucro continuam os mesmos.
+    if (ga(rateios, "repasse_apos_payback", false)) {
+      let accProj = 0, accParc = 0, maxParc = -Infinity, pago = 0;
+      dfEmp.forEach((v, i) => {
+        const r = df[i];
+        accProj += r.Fluxo_de_Caixa;
+        accParc += r.Fluxo_de_Caixa - v.Fluxo_de_Caixa;
+        if (accParc > maxParc) maxParc = accParc;
+        const devido = Math.max(0, Math.min(Math.max(0, maxParc), Math.max(0, accProj)) - pago);
+        pago += devido;
+        v.Repasse_Parceiro = devido;
+        v.Fluxo_de_Caixa = r.Fluxo_de_Caixa - devido;
+      });
+    }
     const indEmp = indicadores(dfEmp);
     const indParc = {}, fluxoParc = {};
     parceiros.forEach((p) => {
@@ -615,7 +652,7 @@
       expenses: exp[p.id] || null, taxes: tax[p.id] || null, exchanges: exc[p.id] || null, funding: fun[p.id] || null }));
   }
 
-  const STATUS = ["Em Andamento", "Em Aprovação", "Aprovado"];
+  const STATUS = ["Em Andamento", "Em Aprovação", "Aprovado", "Standby"];
 
   /** Arquivos exportados ({tabela, linhas}) → um documento por viabilidade, com as fases e todas as abas dentro (dados agregados, sem mês a mês). */
   function prepararViabilidades(arquivos) {

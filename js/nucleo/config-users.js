@@ -268,6 +268,20 @@ const ConfigUsersApp = {
     )) {
       savedPerms.mod_gerencial = true;
     }
+    // Módulo Viabilidade: Projetos › Viabilidade dava a tela; Premissas da viabilidade dá as Configurações do módulo.
+    if (savedPerms.mod_projetos === true && savedPerms.sub_orion_geral_viabilidades_acessar == null) {
+      savedPerms.sub_orion_geral_viabilidades_acessar = true;
+      savedPerms.sub_orion_geral_viabilidades_visualizar = true;
+    }
+    ["acessar", "visualizar", "editar"].forEach((flag) => {
+      if (savedPerms["sub_viab_geral_config_" + flag] == null && savedPerms["sub_cfg_apoio_premissas_viabilidade_" + flag] === true) savedPerms["sub_viab_geral_config_" + flag] = true;
+    });
+    if (!savedPerms.mod_viabilidade && Object.keys(savedPerms).some((k) => savedPerms[k] === true && (
+      k.indexOf("sub_orion_geral_viabilidades_") === 0 || k.indexOf("sub_orion_geral_acompanhamento_") === 0 || k.indexOf("sub_viab_geral_config_") === 0
+    ))) {
+      savedPerms.mod_viabilidade = true;
+      savedPerms.sub_viab_geral = true;
+    }
     if (!savedPerms.mod_vistoria && (
       savedPerms.sub_vist_tela
       || savedPerms.sub_vist_verificar
@@ -434,6 +448,16 @@ const ConfigUsersApp = {
       submodules: []
     },
     {
+      // Viabilidade (09/12/2026): saiu do Órion e de Projetos. As chaves de Viabilidades e Acompanhamento continuam as
+      // do Órion (sub_orion_geral_*), para não perder o que cada perfil já tinha.
+      name: "Viabilidade", icon: "building-2", key: "mod_viabilidade",
+      submodules: [{ name: "Viabilidade", key: "sub_viab_geral", actions: [
+        { id: "viabilidades", label: "Viabilidades", permBase: "sub_orion_geral_viabilidades" },
+        { id: "acompanhamento", label: "Acompanhamento e DFC de empreendimentos", permBase: "sub_orion_geral_acompanhamento" },
+        { id: "config", label: "Configurações (premissas da viabilidade e obras acompanhadas)", permBase: "sub_viab_geral_config" }
+      ] }]
+    },
+    {
       name: "Vistoria", icon: "camera", key: "mod_vistoria", direct: true,
       submodules: []
     },
@@ -561,6 +585,22 @@ const ConfigUsersApp = {
       ] }]
     },
     {
+      name: "Órion (transição)", icon: "orbit", key: "mod_orion",
+      submodules: [{ name: "Órion (transição)", key: "sub_orion_geral", actions: [
+        { id: "carga", label: "Carga do Órion (só administrador grava)" },
+        { id: "carga_sharepoint", label: "Carga SharePoint (forecasts do relatório 2653; só administrador grava)" },
+        { id: "orcamentos", label: "Orçamentos e forecasts" },
+        { id: "aprovar_orcamentos", label: "Aprovar orçamentos e forecasts" },
+        { id: "resumo_orcamento", label: "Resumo do orçamento" },
+        { id: "analitico_gastos", label: "Analítico de gastos" },
+        { id: "analise_orcamento", label: "Análise de orçamento" },
+        { id: "dfc_gerencial", label: "DFC e DFC gerencial" },
+        { id: "orcado_realizado", label: "Orçado × Realizado" },
+        { id: "book_resultados", label: "Book de resultados (diretoria, gerente financeiro; também sobe os modelos de apresentação)" },
+        { id: "balanco_patrimonial", label: "Balanço Patrimonial gerencial (só administrador sobe a carga do histórico)" }
+      ] }]
+    },
+    {
       name: "Fiscal", icon: "receipt", key: "mod_fiscal",
       submodules: [
         { name: "Calcular impostos", key: "sub_fiscal_pis", actions: [{ id: "fiscal", label: "Calcular impostos", permBase: "sub_fiscal_geral_fiscal" }] },
@@ -636,7 +676,7 @@ const ConfigUsersApp = {
             { id: "doc_padrao", label: "Documentos Padrões" },
             { id: "empresas", label: "Empresas" },
             { id: "indexadores", label: "Indexadores" },
-            { id: "premissas_viabilidade", label: "Premissas da viabilidade" },
+            { id: "premissas_viabilidade", label: "Premissas compartilhadas e percentuais dos empreendimentos" },
             { id: "fechamento_meses", label: "Fechamento de meses" },
             { id: "departamentos_orcamento", label: "Departamentos do orçamento" },
             { id: "motivos_cancelamento", label: "Motivos de cancelamento" },

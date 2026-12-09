@@ -4865,15 +4865,22 @@ const ResultadoCaixaApp = {
       if (nome) bag.nome = nome;
       return bag;
     };
+    /* 08/12/2026: alguns arquivos do orçamento trazem também o total do grupo (ex.: "01" além de "01.01"…"01.04").
+       Como o grupo já soma as contas filhas, o total do arquivo contava em dobro (orçado de set/26 dobrado). */
+    const temFilha = (codes, code) => codes.some((c2) => c2.length > code.length && c2.indexOf(code + ".") === 0);
     if (arq && arq.contas) {
+      const codsArq = Object.keys(arq.contas);
       Object.keys(arq.contas).forEach((code) => {
+        if (temFilha(codsArq, code)) return;
         const g = porCod[code];
         if (!g || !byId[g.id] || g.type === "formula") return;
         this.somarGuardado(byId[g.id], arq.contas[code].meses, "o");
       });
       Object.keys(arq.contasPorCc || {}).forEach((cc) => {
         const bloco = arq.contasPorCc[cc] || {};
+        const codsCc = Object.keys(bloco.contas || {});
         Object.keys(bloco.contas || {}).forEach((code) => {
+          if (temFilha(codsCc, code)) return;
           const g = porCod[code];
           if (!g || !byId[g.id] || g.type === "formula") return;
           const bag = porCc(byId[g.id], cc, bloco.nome);

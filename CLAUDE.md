@@ -1,0 +1,137 @@
+# CLAUDE.md — passagem de bastão (branch Marcelo)
+
+Escrito em 08/12/2026 ao final da sessão do Claude com o Marcelo (Controladoria, Moura Leite). Vale para quem continuar o trabalho na branch **Marcelo** (aba Code). O Israel administra o Integra e publica em produção.
+
+## Como trabalhar com o Marcelo
+
+- Responder sempre em **português**, curto e direto. O Marcelo é de finanças, não é de TI: explique em linguagem de negócio (o que muda na tela, de onde vem o número), sem jargão técnico.
+- **Seguir sozinho até o fim** e só chamar o Marcelo quando precisar de uma **decisão dele** (regra de negócio, número de referência, algo que não dá para desfazer). Não pedir licença para cada passo.
+- **Não inventar nenhum número.** Todo número vem de uma tela/fonte do Integra (Sienge, CV, Supabase, arquivos M_ da Modelagem). Se a fonte não tem o dado, aparece "–" e se avisa o que falta.
+- Quando houver diferença entre o Integra e um material antigo (ex.: book de setembro), mostrar a diferença e a causa; a decisão dele hoje é **seguir o Integra**.
+
+## Regras de git (obrigatórias)
+
+- Trabalhar **sempre na branch Marcelo**. Nunca em main/develop. Push: `git push origin HEAD:Marcelo`.
+- Antes de mexer: `git fetch origin` e **merge da main** com a mensagem `Traz as novidades da main para a branch Marcelo`.
+- Conflito no merge: **pare e mostre ao Marcelo**, exceto:
+  - `index.html` só com `?v=` diferente: fique com as linhas da branch (HEAD), **mantenha as linhas novas que só a main tem** (ex.: script novo) e refaça o `?v=` dos arquivos que a main mudou. Nunca commitar com `<<<<<<<`/`>>>>>>>` (conferir com `grep -c '<<<<<<<\|>>>>>>>' index.html` = 0).
+  - `css/style.css` com blocos novos dos dois lados: manter os dois.
+  - Lista de rotas do gateway (`api/gateway.js`): manter as duas.
+- `?v=` de cada arquivo no `index.html` = primeiros 10 caracteres do SHA-1 do conteúdo do arquivo. Sempre que mudar um .js/.css carregado pelo index, atualizar o `?v=` dele no mesmo commit.
+- Nunca: `git restore`/`reset`/`checkout -- arquivo`, `push --force`, apagar arquivo sem perguntar, mexer em `deploy.bat` ou `_version_bump.ps1`.
+- **Um commit por alteração**, mensagem em português: título, linha em branco e os itens
+  `- O que muda na tela:` · `- Onde fica:` · `- Permissão nova:` · `- Grava dados?`
+  e no fim:
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` e a linha `Claude-Session:` da sessão.
+  Commit com `git -c user.name=Claude -c user.email=noreply@anthropic.com commit`.
+- Push depois de cada commit. Teste em https://integra-git-marcelo-mouraleite1.vercel.app (esperar o deploy da Vercel ficar "success"). Produção quem publica é o Israel.
+- Mudança que o Israel precisa aprovar sozinha (ex.: código dele) → avisar no próprio texto do commit ("Israel: …").
+
+## Segurança e dados
+
+- Repositório é **público**: nunca colocar usuário, senha, token ou chave no código; nunca commitar `.env`, planilhas com dados reais ou dumps do banco. Modelos de apresentação com números reais **não** vão para o repositório: o Marcelo sobe pela tela.
+- O banco (Supabase, mesmo para teste e produção) tem **dados reais de produção**: nunca apagar nem sobrescrever coleções/documentos existentes; só acrescentar campos ou documentos novos.
+- Nunca imprimir segredos de `.env`. Senhas, chaves e pagamentos: quem digita é o usuário.
+- Não guardar CPF, nome ou e-mail de cliente.
+- O arquivo "Instruções para atualização.txt" tem uma senha em texto e `api/_lib/cvcrm-proxy.js` tem um token fixo: **não repetir esses valores** em lugar nenhum (pendência do Israel, abaixo).
+- Valores em centavos inteiros quando gravados; funções da Vercel têm limite de 60 s.
+
+## O que foi feito (fase 1 e fase 2 do Book)
+
+### Órion › Book de resultados (permissão `sub_orion_geral_book_resultados_acessar`)
+Arquivos: `js/orcamento/orion-book.js` (abas e cálculos), `orion-book-modelos.js` (modelos de apresentação e gerador), `orion-book-slides.js` (números dos slides detalhados), `orion-book-previa.js` (prévia), `orion-book-extras.js` (aba 05), `api/_lib/book-pdf.js` (PDF).
+- Períodos: mês, trimestre, semestre, ano; colunas período, anterior, mesmo período do ano anterior, acumulado e acumulado anterior.
+- Abas: Painel · 01 Dados operacionais · 02 Resultado caixa · 03 Resultado contábil · 04 Anexos · 05 Mais análises · Fechamento e o que mudou · Modelos de apresentação.
+- Fechamento: "fechar o book" guarda uma foto (coleção `book_resultados`) e mostra "o que mudou desde o último book". Textos do período (manchete, leitura, comentários, escolhas da prévia) ficam no `rascunho` do mesmo documento.
+- **Modelos de apresentação**: PowerPoint com marcadores `{{...}}`, `{{bloco:...}}` (gráfico) e `{{tabela:...}}` (tabela), mesma linha dos templates da Central de e-mail do Israel (sem misturar os cadastros). Cadastro em `orion_config/book_modelos`, arquivo em `book_modelos_arquivos` (em partes). Modelo novo/trocado fica **pendente até um administrador aprovar**. Botão "Trocar o arquivo". O modelo sempre carrega **todos** os slides; o que entra se escolhe na prévia (Conselho começa com a seleção antiga dele como sugestão).
+- Três modelos aprovados: **Diretoria, Conselho, Gerencial** (todos com o desenho do book de setembro; os 35 slides ligados ao Book).
+- **Prévia** slide a slide antes de gerar: escolhe o visual de cada gráfico (original, colunas, barras, linhas, tabela, cartões), edita os comentários (o Integra escreve automaticamente só com os números; o editado vale no lugar) e tira slides. **Os números não se alteram na montagem.** Caixa de progresso fixa no canto da tela enquanto carrega.
+- Arquivo gerado: compactado, **sem a planilha interna dos gráficos** e marcado como versão final.
+- **Prévia em PDF** (igual ao PowerPoint) pelo Microsoft 365 da empresa: rota `/api/book-pdf` pronta, **esperando a permissão do Israel** (abaixo).
+- Aba 05 Mais análises: carteira e cobrança (Modelagem), banco de terrenos, resultado por empreendimento (viabilidades aprovadas × vendas/entradas), caixa projetado (Modelagem), canal/corretor (reservas do CV) e marketing por venda.
+- Permissão do Book dada aos perfis **DIRETOR FINANCEIRO E ADM** (só o Book dentro do Órion) e **GERENTE FP&A**; administradores já têm.
+
+### Outras entregas desta sessão
+- Modelagem Financeira: cenários de lançamento e balancete; caixa mínimo e dividendos por empresa (`js/financeiro/caixa-minimo.js`, botão na Parametrização de parceiro); carteira do parceiro com rateio da parceria; percentuais dos empreendimentos amarrados ao Integra (versão automática a partir do mês da mudança).
+- Viabilidades: campos **etapa da negociação** e **temperatura**.
+- Resultado de caixa (Caixa ML): o orçado deixou de contar em dobro o total do grupo quando o arquivo do orçamento traz o total (ex.: set/26).
+- Dashboard Comercial: cores na paleta do Integra e no padrão do BI (vendas azul-marinho, distratos vermelho, variação verde, relação cinza; perfil do distrato e iniciativa/causa na paleta do Integra).
+- Encaminhar para produção: agrupado por assunto e com as alterações substituídas recolhidas (commits 4cb43e08 e 74e1927c, independentes, para o Israel aprovar antes do resto).
+
+## Decisões do Marcelo (não rediscutir)
+
+- Seguir o **Integra** quando divergir do book de setembro (saldo de caixa de set/26 = R$ 10,6 M; distratos jan–set/25 = 131; % MLDU do cadastro de empresas; % do Gastão do cadastro).
+- Permuta nos distratos: a restituição vai inteira para a coluna Permuta. Saldo retido = recebido − devolvido + permuta.
+- Ticket: ficam fora do ticket médio os contratos acima de 4× a mediana do próprio produto (ex.: 2 contratos de área comercial do Mirante dos Ramos); continuam nas vendas e no VGV. Interno × externo = regra do Dashboard Comercial (lista de lotes de venda externa).
+- Data de lançamento orçada: 1º mês com venda orçada (não vem das viabilidades). Combinado = o mesmo do book.
+- VGV orçado da Moura Leite inclui produtos ainda sem venda (empresa pelo cadastro do centro de custo).
+- Cobertura do caixa = saldo de dezembro ÷ média mensal de impostos + custos e despesas do ano (real + forecast). A Moura Leite não tem caixa mínimo cadastrado.
+- Metas: fora do Book. CAC completo: fora (comissões não aparecem separadas); mostra só marketing por venda.
+- Novos negócios e temperatura do pipeline: se estiverem vazios, deixar esses slides de fora na montagem.
+- Não precisa fechar o book de set/26; a primeira foto será a do primeiro book apresentado pelo Integra.
+- Visual sempre escolhido no Integra (o arquivo traz o original); o "Original do modelo" é sempre uma opção.
+
+## Pendências
+
+### Com o Israel
+1. **Prévia em PDF**: dar ao app do Graph do e-mail a permissão `Sites.Selected` num site do SharePoint (ex.: "Integra – Book") com papel de escrita e criar a variável `BOOK_PDF_SITE_ID` (Production e Preview). Texto completo já entregue ao Marcelo. Depois: testar o botão "Ver em PDF".
+2. Publicar em produção o trabalho da branch Marcelo (primeiro o bloco do Encaminhar para produção).
+3. Variável `GITHUB_LEITURA_TOKEN` (fine-grained, Contents read-only) para o Encaminhar para produção não esbarrar no limite do GitHub.
+4. Tirar do código o token fixo de `api/_lib/cvcrm-proxy.js` e a senha do arquivo "Instruções para atualização.txt" (passar para variáveis do Vercel).
+
+### Com o Marcelo / outras pessoas
+- Percentuais: trava do Ramos; Gastão e Terras de Itu I (pendentes no cadastro de percentuais).
+- Gerente: modelar a carteira do centro de custo do parceiro e afins na Modelagem.
+- Etapa da negociação e temperatura: preencher nas viabilidades.
+
+### Limitações conhecidas (sem decisão pendente)
+- Inadimplência de 12 meses atrás sai "–" até jul/27 (fotos da Cobrança começam em jul/26).
+- Resultado por empreendimento: entradas só para os produtos que o Resultado de caixa separa.
+- Prévia do Conselho ainda não conferida na tela.
+
+## Apresentação "Cenários de lançamento 2028–2035" (feito em 08/12/2026)
+
+- **Modelagem › Cenários de lançamento** (`js/orcamento/orion-modelagem-cenarios-salvos.js`):
+  - cenários gravados com nome em `orion_config/modelagem_cenarios`, por código do vínculo, com quem gravou e quando; arquivar não apaga;
+  - fixos: Atual (0+12) e Cenário 1 – sem Zarif;
+  - gravado: **Cenário 3 – menor exposição**, pelo "Sugerir datas" (só adia; nada em dez/jan/fev; até 1 lançamento por mês; ano com 2 ou mais não fica com menos de 2). O botão adia, um a um, o lançamento que mais melhora o menor caixa da Moura Leite. Leva cerca de 10 s.
+  - comparativo só da Moura Leite, **até dez/2035**: sem o Zarif, o caixa cai depois de 2035 (−172 mi em 2055).
+- **Book › Modelos de apresentação**:
+  - tipo de modelo "cenarios" (`js/orcamento/orion-book-cenarios.js`), com até 4 posições (`cen1_…`, posição 1 = referência);
+  - marcadores `cenN_*`, blocos `cen_caixa_mes` e `cenN_caixa`, tabelas `cen_lanc_ano`, `cen_indicadores` e `cenN_adiados`; textos `texto_cen_*`;
+  - a escolha dos cenários fica no rascunho do período (`__cen_slots`).
+- **Fora, por decisão do Marcelo** (podem voltar depois): Cenário 2 (datas da diretoria), lucro líquido, VPL, juros e captação com juros. Captação = máxima **sem juros**.
+- **Modelo marcado**: `ERP ML\Claude outputs\Modelo Cenários de lançamento.pptx` (não vai para o repositório). Gerado da v2 do gerente; o card e a série do Cenário 2 saem, e as linhas de lucro/VPL viram caixa em dez/2035 e captação sem juros. **Falta o Marcelo subir pela tela (tipo "Cenários de lançamento") e um administrador aprovar.**
+- Correção no gerador: tirava todos os objetos embutidos e corrompia modelos com think-cell; agora tira só as planilhas dos gráficos.
+- Números no Integra hoje (versão 0+12 – 07/12/2026), menor caixa até dez/2035:
+  - Atual −36,4 mi (jan/31);
+  - Cenário 1 −29,6 mi (dez/30);
+  - Cenário 3 −6,4 mi (ago/28).
+
+  A v2 do gerente dá −60,8, −53,0 e −1,0. A diferença vem da correção da carteira dos centros de custo de parceiros e do Cenário 3 do Integra ter outras datas.
+- Os commits b68f209b/265e05d1 ficaram com as mensagens trocadas: parte do Book entrou no commit da Modelagem. O conteúdo final está correto.
+
+## Balanço Patrimonial gerencial (09/12/2026)
+
+O painel do Power BI da Controladoria ("BALANÇO PATRIMONIAL.pbix") passou para **Órion › Balanço Patrimonial** (permissão `sub_orion_geral_balanco_patrimonial_acessar`). Arquivos: `js/orcamento/orion-bp.js` (abas), `orion-bp-carga.js` (carga do histórico), `orion-bp-calc.js` (cálculo e fechamento do mês).
+
+- **Histórico jan/2017–nov/2026**: carga única dos números do Power BI (jan–mai/2017 são zero no próprio Power BI). Decisão do Marcelo: nada fica ligado ao SharePoint.
+  - Arquivo gerado fora do repositório: `ERP ML\Claude outputs\BP histórico.xlsx`. Script no rascunho da sessão (`ferr/gerar_bp_historico.py` + `ferr/dax.ps1`, lendo o modelo aberto no Power BI Desktop por DAX).
+  - Carga pela aba "Fechamentos e carga" (só administrador). Cada carga vira versão nova (`orion_config/bp_cargas` + `bp_cargas_dados/<id>_<parte>`); dá para voltar a uma versão anterior. O Marcelo pediu para poder recarregar porque o Power BI ainda vai ser ajustado.
+  - Conferido: totais de todos os meses, valorização anual 2018–2025 e lotes por empreendimento iguais ao Power BI. Duas linhas não se dividem sem sobra no próprio Power BI (obras por obra em 39 meses, áreas do passivo em 7): a tela mostra "Ajuste do Power BI".
+- **De dez/2026 em diante: fechamento linha por linha** (pedido do Marcelo: cada linha fica pronta num dia diferente). A aba "Fechamentos e carga" tem um quadro com 10 linhas: Disponibilidade, Carteira a performar, Atrasados a receber, Estoque, Áreas para lotear, Participações, Benfeitorias, Obras a realizar, Contas a pagar e Distribuições. Cada uma tem Calcular, Fechar e Reabrir, só para administrador.
+  - Gravação: `bp_meses_linhas/<mês>_<linha>_<hora>` e o índice `orion_config/bp_meses` (`{meses: {mês: {linhas: {linha: {id, em, por}}, historico, completo}}}`). Reabrir guarda a foto anterior no histórico; nada é apagado.
+  - O mês **só aparece nas abas com as 10 linhas fechadas** (`completo`), montado por `OrionBPCalc.montarMes`. Reabrir uma linha de mês completo tira esse mês e os seguintes das abas.
+  - Áreas, participações, benfeitorias e obras sem RAO vêm com o mês anterior e são **editáveis na prévia**, antes de fechar. Contas a pagar só fecha com a Disponibilidade fechada (usa o caixa das SPEs). Obras: calcular depois da Disponibilidade.
+  - Teste de nov/26 só em prévia (sem gravar): a soma das 10 linhas deu o mesmo total do cálculo anterior; editar uma linha muda só ela.
+  - Regras conferidas contra nov/26: caixa = todas as contas do Sienge no fim do mês menos a "1-1" (bateu); carteira = saldo devedor do Sienge (`customer-debt-balance`, valor presente), dividida entre os centros do empreendimento pela proporção do mês anterior (bateu, ~1% de diferença por ser a posição do dia); estoque = lotes não vendidos × área × média do R$/m² vendido nos últimos 3 meses com venda (bateu); obras a realizar = RAO da Engenharia (decisão do Marcelo); contas a pagar = títulos em aberto de distratos, obras e aquisição de áreas; SPEs com sócios: caixa como distribuição a pagar.
+  - Vêm do mês anterior: obras sem RAO (16600, 17700) e lotes de empreendimento fora do estoque comercial (14899).
+  - A carteira e o estoque saem na posição do dia do cálculo: fechar o mês logo no início do mês seguinte.
+- Decisão do Marcelo (09/12/2026): nas obras quase prontas (13900, 14000, 14800, 16100), **fica o RAO da Engenharia**, mesmo com diferença para o relatório 642.
+- Pendências: RAO para 16600 e 17700; cadastro de notas explicativas novas pela tela; Distribuições do mês seguem os sócios do histórico (conferir no primeiro fechamento).
+
+## Fase das obras no Acompanhamento de empreendimentos (09/12/2026)
+
+- Decisão do Marcelo: a fase (Em Andamento / Encerrado) das obras em Órion › Acompanhamento de empreendimentos vem da Engenharia, não é mais escolhida à mão (`OrionObrasApp.faseDaObra` em `js/orcamento/orion-obras.js`).
+  - Obra no Acompanhamento de obra sem o botão **TVO ENTREGUE** (Custo da obra, `js/engenharia/tvo-entregue.js`) = Em Andamento; TVO entregue até hoje ou obra fora do Acompanhamento de obra = Encerrado. Vale para todos os centros da obra (inclusive os de parceria).
+  - O campo `fase` gravado em `acompanhamento_obras` ficou no banco e só é usado se a leitura da Engenharia falhar.

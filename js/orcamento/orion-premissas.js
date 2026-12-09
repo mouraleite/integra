@@ -1,9 +1,18 @@
-/* Configurações gerais › Premissas da viabilidade — vindas do ML Órion (Apoio).
- * Abas: Cenários, Curvas padrão, Regimes tributários, Planos de pagamento, Índices projetados e Taxas de funding.
+/* Premissas do Órion, em dois lugares (modo):
+ *  - "viab": Viabilidade › Configurações › Premissas — só o que apenas a viabilidade usa
+ *    (Cenários, Curvas padrão, Regimes tributários, Critérios de avaliação).
+ *  - "geral": Configurações gerais › Premissas compartilhadas — o que outros módulos também leem
+ *    (Planos de pagamento → Orçamentos; Índices projetados → Modelagem; Taxas de funding → Book e Modelagem)
+ *    e o Importar do Órion (grava todas as premissas e o fechamento de meses).
+ * Vindas do ML Órion (Apoio).
+ * Abas: Cenários, Curvas padrão, Regimes tributários, Planos de pagamento, Índices projetados, Taxas de funding e
+ * Critérios de avaliação (Land Bank: limites da aba CRITÉRIOS do PAINEL_LANDBANK, usados na Ficha do Acompanhamento).
  * Grava em orion_config/<cadastro> (coleção nova, ver orion-store.js). Nada do que já existia no Integra é alterado.
- * Editar exige a permissão sub_cfg_apoio_premissas_viabilidade_editar (administrador sempre pode). */
+ * Editar exige sub_viab_geral_config_editar no modo "viab" e sub_cfg_apoio_premissas_viabilidade_editar no modo "geral"
+ * (administrador sempre pode). */
 const OrionPremissasApp = {
   aba: "cenarios",
+  modo: "geral",   // "geral" (Configurações gerais) ou "viab" (Viabilidade › Configurações)
   estado: {},      // chave -> { itens, versao, atualizadoEm, atualizadoPor, alterado }
   carregando: false,
   salvando: false,
@@ -14,13 +23,17 @@ const OrionPremissasApp = {
   P() { return window.OrionPremissasCalc; },
 
   ABAS: [
-    { id: "cenarios", rotulo: "Cenários" },
-    { id: "curvas", rotulo: "Curvas padrão" },
-    { id: "regimes", rotulo: "Regimes tributários" },
+    { id: "cenarios", rotulo: "Cenários", viab: true },
+    { id: "curvas", rotulo: "Curvas padrão", viab: true },
+    { id: "regimes", rotulo: "Regimes tributários", viab: true },
     { id: "planos_pagamento", rotulo: "Planos de pagamento" },
     { id: "indices_projetados", rotulo: "Índices projetados" },
-    { id: "taxas_funding", rotulo: "Taxas de funding" }
+    { id: "taxas_funding", rotulo: "Taxas de funding" },
+    { id: "criterios_landbank", rotulo: "Critérios de avaliação", viab: true }
   ],
+
+  /** Abas do modo atual: na viabilidade só as dela; nas gerais só as compartilhadas. */
+  abasDoModo() { return this.ABAS.filter((a) => (this.modo === "viab") === !!a.viab); },
 
   /* Valores iniciais de funding iguais aos que o Órion mostra antes de alguém salvar. */
   FUNDING_PADRAO: {
@@ -47,12 +60,22 @@ const OrionPremissasApp = {
   podeEditar() {
     if (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin()) return true;
     if (typeof window.hasCrmPerm !== "function") return false;
+    if (this.modo === "viab") return window.hasCrmPerm("sub_viab_geral_config_editar") || window.hasCrmPerm("sub_cfg_apoio_premissas_viabilidade_editar");
     return window.hasCrmPerm("sub_cfg_apoio_premissas_viabilidade_editar");
   },
 
-  root() { return document.getElementById("orion-premissas-root"); },
+  root() { return document.getElementById(this.modo === "viab" ? "viab-config-premissas-root" : "orion-premissas-root"); },
 
-  init() {
+  /** opts: { modo: "geral" | "viab", aba } */
+  init(opts) {
+    const o = opts || {};
+    this.modo = o.modo === "viab" ? "viab" : "geral";
+    const ids = this.abasDoModo().map((a) => a.id);
+    if (o.aba && ids.indexOf(o.aba) >= 0) this.aba = o.aba;
+    else if (ids.indexOf(this.aba) < 0) this.aba = ids[0];
+    if (this.modo === "viab") this.carga = null;
+    this.erros = [];
+    this.aviso = "";
     this.estilos();
     this.render();
     if (!this.estado[this.aba]) this.carregar(this.aba);
@@ -79,6 +102,7 @@ const OrionPremissasApp = {
       .op-del { border:none; background:none; color:#b91c1c; cursor:pointer; font-size:0.9rem; padding:0 4px; }
       .op-msg { padding:10px 14px; border-radius:8px; margin-bottom:12px; font-size:0.8rem; }
       .op-msg.is-erro { border:1px solid #fecaca; background:#fef2f2; color:#991b1b; }
+      .op-msg.is-info { border:1px solid #cfe0d6; background:#f7faf8; color:#1c2e24; }
       .op-msg.is-ok { border:1px solid #bbf7d0; background:#f0fdf4; color:#166534; }
       .op-msg ul { margin:4px 0 0 18px; padding:0; }
       .op-rodape { margin-top:8px; font-size:0.72rem; color:#64748b; }
@@ -90,6 +114,7 @@ const OrionPremissasApp = {
   /* ---------- dados ---------- */
 
   padraoDe(chave) {
+    if (chave === "criterios_landbank") return window.OrionLandbankCalc ? JSON.parse(JSON.stringify(window.OrionLandbankCalc.CRITERIOS_PADRAO)) : {};
     return chave === "taxas_funding" ? JSON.parse(JSON.stringify(this.FUNDING_PADRAO)) : [];
   },
 
@@ -134,6 +159,13 @@ const OrionPremissasApp = {
     if (!itens) return;
     const partes = String(caminho).split(".");
     if (this.aba === "taxas_funding") return this.setFunding(partes, valor);
+    if (this.aba === "criterios_landbank") {
+      const v = P.num(valor);
+      if (partes.length === 2 && itens[partes[0]]) itens[partes[0]][partes[1]] = v;
+      else if (partes.length === 1) itens[partes[0]] = v;
+      this.marcar();
+      return this.renderMantendoFoco();
+    }
     const i = Number(partes[0]);
     const campo = partes[1];
     const it = itens[i];
@@ -277,6 +309,7 @@ const OrionPremissasApp = {
       case "regimes": return P.validarRegimes(itens);
       case "planos_pagamento": return P.validarPlanos(itens);
       case "indices_projetados": return P.validarIndicesProjetados(itens);
+      case "criterios_landbank": return this.validarCriterios(itens);
       default: return [];
     }
   },
@@ -582,6 +615,39 @@ const OrionPremissasApp = {
       <div class="op-rodape">Taxas usadas no cálculo do custo de funding (CRI) da viabilidade, como no Órion.</div>`;
   },
 
+  /* ---------- Critérios de avaliação (Land Bank) ---------- */
+  CRITERIOS_LINHAS: ["tir", "lucro_vgv", "exposicao_vgv", "payback"],
+  validarCriterios(c) {
+    const erros = [];
+    const ok = (v) => typeof v === "number" && isFinite(v);
+    this.CRITERIOS_LINHAS.forEach((k) => {
+      const x = c && c[k];
+      if (!x || !ok(x.vermelho) || !ok(x.amarelo)) { erros.push(`${(x && x.rotulo) || k}: preencha os dois limites.`); return; }
+      if (x.sentido === "menor" && x.amarelo < x.vermelho) erros.push(`${x.rotulo}: o limite amarelo deve ser maior ou igual ao vermelho (fica vermelho abaixo de ${x.vermelho}).`);
+      if (x.sentido === "maior" && x.amarelo > x.vermelho) erros.push(`${x.rotulo}: o limite amarelo deve ser menor ou igual ao vermelho (fica vermelho acima de ${x.vermelho}).`);
+    });
+    if (!ok(c.pontos_ruim) || !ok(c.pontos_atencao)) erros.push("Avaliação final: preencha os pontos de Ruim e de Atenção.");
+    else if (c.pontos_atencao > c.pontos_ruim) erros.push("Avaliação final: os pontos de Atenção devem ser menores ou iguais aos de Ruim.");
+    return erros;
+  },
+  htmlCriterios(c) {
+    const P = this.P();
+    const un = { tir: "%", lucro_vgv: "%", exposicao_vgv: "%", payback: "meses" };
+    const linhas = this.CRITERIOS_LINHAS.map((k) => {
+      const x = (c && c[k]) || {};
+      const s = x.sentido === "menor" ? "menor que" : "maior que";
+      return `<tr><td>${this.esc(x.rotulo || k)}</td><td>${s}</td><td>${this.inp(k + ".vermelho", P.fmt(x.vermelho, 2), { num: 1 })}</td><td>${s}</td><td>${this.inp(k + ".amarelo", P.fmt(x.amarelo, 2), { num: 1 })}</td><td>${un[k]}</td></tr>`;
+    });
+    return `
+      <div class="op-sub">Indicadores (2 pontos no vermelho, 1 no amarelo)</div>
+      ${this.tabela([{ t: "Indicador" }, { t: "Vermelho", w: "110px" }, { t: "Limite", r: 1, w: "120px" }, { t: "Amarelo", w: "110px" }, { t: "Limite", r: 1, w: "120px" }, { t: "Unidade", w: "90px" }], linhas, "")}
+      <div class="op-sub">Avaliação final</div>
+      ${this.tabela([{ t: "Regra" }, { t: "Pontos", r: 1, w: "120px" }], [
+        `<tr><td>Ruim quando os pontos somam pelo menos</td><td>${this.inp("pontos_ruim", P.fmt(c.pontos_ruim, 0), { num: 1 })}</td></tr>`,
+        `<tr><td>Atenção quando os pontos somam pelo menos</td><td>${this.inp("pontos_atencao", P.fmt(c.pontos_atencao, 0), { num: 1 })}</td></tr>`], "")}
+      <div class="op-rodape">Os valores iniciais são os da aba CRITÉRIOS do 26_11_26_PAINEL_LANDBANK_v3. TIR, lucro líquido / VGV e payback usam a visão dos sócios; a exposição usa o empreendimento. Valem para a Ficha do Land Bank em Viabilidade › Acompanhamento de empreendimentos.</div>`;
+  },
+
   render() {
     const root = this.root();
     if (!root) return;
@@ -591,7 +657,7 @@ const OrionPremissasApp = {
     }
     const s = this.estado[this.aba];
     const ed = this.podeEditar();
-    const abas = this.ABAS.map((a) => `<button type="button" class="btn op-aba ${a.id === this.aba ? "is-ativa" : ""}" onclick="OrionPremissasApp.setAba('${a.id}')">${a.rotulo}${this.estado[a.id] && this.estado[a.id].alterado ? " •" : ""}</button>`).join("");
+    const abas = this.abasDoModo().map((a) => `<button type="button" class="btn op-aba ${a.id === this.aba ? "is-ativa" : ""}" onclick="OrionPremissasApp.setAba('${a.id}')">${a.rotulo}${this.estado[a.id] && this.estado[a.id].alterado ? " •" : ""}</button>`).join("");
 
     let corpo = "";
     if (!s) {
@@ -604,24 +670,25 @@ const OrionPremissasApp = {
         regimes: () => this.htmlRegimes(it),
         planos_pagamento: () => this.htmlPlanos(it),
         indices_projetados: () => this.htmlIndices(it),
-        taxas_funding: () => this.htmlFunding(it)
+        taxas_funding: () => this.htmlFunding(it),
+        criterios_landbank: () => this.htmlCriterios(it)
       }[this.aba]();
       const quando = s.atualizadoEm ? s.atualizadoEm.toLocaleString("pt-BR") : "";
       corpo += `<div class="op-rodape">${s.versao ? `Última alteração: ${this.esc(quando)}${s.atualizadoPor ? " por " + this.esc(s.atualizadoPor) : ""}.` : "Ainda não salvo no Integra."}${ed ? "" : " Você pode consultar; para alterar, peça a permissão de edição."}</div>`;
     }
 
     const acoes = [];
-    if (ed && s && this.aba !== "taxas_funding") acoes.push(`<button type="button" class="btn btn-secondary" onclick="OrionPremissasApp.adicionar()"><i data-lucide="plus"></i> Incluir</button>`);
+    if (ed && s && this.aba !== "taxas_funding" && this.aba !== "criterios_landbank") acoes.push(`<button type="button" class="btn btn-secondary" onclick="OrionPremissasApp.adicionar()"><i data-lucide="plus"></i> Incluir</button>`);
     if (ed && s && s.alterado) acoes.push(`<button type="button" class="btn btn-secondary" onclick="OrionPremissasApp.descartar()">Descartar</button>`);
     if (ed && s) acoes.push(`<button type="button" class="btn btn-primary" ${this.salvando || !s.alterado ? "disabled" : ""} onclick="OrionPremissasApp.salvar()"><i data-lucide="save"></i> ${this.salvando ? "Salvando..." : "Salvar"}</button>`);
-    if (this.ehAdmin()) acoes.push(`<button type="button" class="btn btn-secondary" title="Carga inicial: escolha os arquivos .json exportados do Órion" onclick="OrionPremissasApp.escolherArquivos()"><i data-lucide="upload"></i> Importar do Órion</button><input type="file" id="op-arquivos" accept=".json,application/json" multiple style="display:none" onchange="OrionPremissasApp.lerArquivos(this.files)">`);
+    if (this.modo !== "viab" && this.ehAdmin()) acoes.push(`<button type="button" class="btn btn-secondary" title="Carga inicial: escolha os arquivos .json exportados do Órion" onclick="OrionPremissasApp.escolherArquivos()"><i data-lucide="upload"></i> Importar do Órion</button><input type="file" id="op-arquivos" accept=".json,application/json" multiple style="display:none" onchange="OrionPremissasApp.lerArquivos(this.files)">`);
     acoes.push(`<button type="button" class="btn btn-primary cc-atualizar" ${this.carregando ? "disabled" : ""} onclick="OrionPremissasApp.carregar('${this.aba}', true)"><i data-lucide="refresh-cw"></i> Atualizar</button>`);
 
     root.innerHTML = `
       <div class="op-barra"><div class="op-abas">${abas}</div><div class="op-acoes">${acoes.join("")}</div></div>
       ${this.erros.length ? `<div class="op-msg is-erro">Não foi possível salvar:<ul>${this.erros.map((e) => `<li>${this.esc(e)}</li>`).join("")}</ul></div>` : ""}
       ${this.aviso ? `<div class="op-msg is-ok">${this.esc(this.aviso)}</div>` : ""}
-      ${this.htmlCarga()}
+      ${this.modo === "viab" ? `<div class="op-msg is-info">Planos de pagamento, Índices projetados e Taxas de funding também são usados por Orçamentos, Modelagem e Book: ficam em Configurações gerais › Premissas compartilhadas (aba Compartilhadas).</div>` : this.htmlCarga()}
       ${corpo}`;
     if (window.lucide) window.lucide.createIcons();
   }

@@ -3076,6 +3076,7 @@ const ParametrizacaoParceiroApp = {
             <button type="button" class="btn btn-primary" onclick="ParametrizacaoParceiroApp.consultar()"><i data-lucide="search" style="width:15px;"></i> Consultar</button>
             <button type="button" class="btn pp-btn-limpar" onclick="ParametrizacaoParceiroApp.limparFiltros()">Limpar</button>
             <button type="button" class="btn btn-primary" onclick="ParametrizacaoParceiroApp.startNew()"><i data-lucide="plus" style="width:15px;"></i> Nova prestação de contas</button>
+            <button type="button" class="btn btn-secondary" onclick="ParametrizacaoParceiroApp.selectedId='__caixa__';ParametrizacaoParceiroApp.modo='edicao';ParametrizacaoParceiroApp.render();window.CaixaMinimoApp&&CaixaMinimoApp.abrir()"><i data-lucide="piggy-bank" style="width:15px;"></i> Caixa mínimo e dividendos</button>
           </div>
         </div>
       </div>
@@ -3124,9 +3125,9 @@ const ParametrizacaoParceiroApp = {
   render() {
     const root = document.getElementById("parametrizacao-parceiro-root");
     if (!root) return;
-    const p = this.selectedId === "__new__" ? null : this.current();
+    const p = this.selectedId === "__new__" || this.selectedId === "__caixa__" ? null : this.current();
     if (p && !this.selectedObraCode && p.obras[0]) this.selectedObraCode = p.obras[0].code;
-    const editando = this.modo === "edicao" && (this.selectedId === "__new__" || p);
+    const editando = this.modo === "edicao" && (this.selectedId === "__new__" || this.selectedId === "__caixa__" || p);
     root.innerHTML = editando ? `
       <div class="pp-tela">
         <div class="pp-edicao-topo">
@@ -3134,7 +3135,7 @@ const ParametrizacaoParceiroApp = {
         </div>
         <div class="pp-shell pp-shell-cheia">
           <div id="pp-detail-scroll">
-            ${this.selectedId === "__new__" ? this.newFormHtml() : this.detailHtml(p)}
+            ${this.selectedId === "__caixa__" ? `<div id="pp-caixa-minimo">${window.CaixaMinimoApp ? CaixaMinimoApp.html() : ""}</div>` : this.selectedId === "__new__" ? this.newFormHtml() : this.detailHtml(p)}
           </div>
         </div>
       </div>
