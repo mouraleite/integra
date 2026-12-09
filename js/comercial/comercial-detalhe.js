@@ -12,12 +12,13 @@
   Object.assign(C, {
     /* ---------- dados ---------- */
     /** Contratos de vendas e/ou distratos dos meses que passam em `pred`, opcionalmente de um produto. */
-    detContratos(pred, tipo, produto) {
+    detContratos(pred, tipo, produto, filtro) {
       const out = [];
+      const ok = (c) => (!produto || this.resolveEnterprise(c).name === produto) && (!filtro || filtro(c));
       this.mesesTratados().forEach((r) => {
         if (!pred(r)) return;
-        if (tipo !== 'distrato') r.vendas.forEach((c) => { if (!produto || this.resolveEnterprise(c).name === produto) out.push({ c, tipo: 'venda', r }); });
-        if (tipo !== 'venda') r.distratos.forEach((c) => { if (!produto || this.resolveEnterprise(c).name === produto) out.push({ c, tipo: 'distrato', r }); });
+        if (tipo !== 'distrato') r.vendas.forEach((c) => { if (ok(c)) out.push({ c, tipo: 'venda', r }); });
+        if (tipo !== 'venda') r.distratos.forEach((c) => { if (ok(c)) out.push({ c, tipo: 'distrato', r }); });
       });
       return out;
     },
@@ -106,11 +107,11 @@
     },
 
     /** Nível "contratos": cada linha mostra contrato, título e cliente; abre a Ficha do cliente. */
-    nivelContratos(titulo, pred, tipo, produto) {
+    nivelContratos(titulo, pred, tipo, produto, filtro) {
       return {
         titulo: titulo + ' · contratos',
         carregar: async () => {
-          const itens = this.detContratos(pred, tipo, produto);
+          const itens = this.detContratos(pred, tipo, produto, filtro);
           const sobra = await this.detEnriquecer(itens);
           const temV = itens.some((i) => i.tipo === 'venda'), temD = itens.some((i) => i.tipo === 'distrato');
           const data = (it) => (it.tipo === 'venda' ? this.diaDaVenda(it.c) : this.diaDoDistrato(it.c));
@@ -125,7 +126,7 @@
             { rot: 'Título', cls: 'is-right', larg: '72px' },
             { rot: 'Cliente' },
             { rot: 'Valor', cls: 'is-right', larg: '110px' },
-            ...(temD ? [{ rot: 'Motivo', larg: '16%' }, { rot: '% pago', cls: 'is-right', larg: '62px' }] : [{ rot: 'Plano', cls: 'is-right', larg: '62px' }])
+            ...(temD ? [{ rot: 'Motivo', larg: '15%' }, { rot: '% pago', cls: 'is-right', larg: '58px' }, { rot: 'Restituição', cls: 'is-right', larg: '96px' }] : [{ rot: 'Plano', cls: 'is-right', larg: '62px' }])
           ];
           let semFicha = 0, vgvV = 0, vgvD = 0;
           const linhas = itens.map((it) => {
@@ -152,7 +153,7 @@
               d && d.rb ? this.esc(d.rb) : '—',
               cliTxt,
               this.detRs(valor),
-              ...(temD ? [x ? `<span title="${this.esc(x.mot.texto)}">${this.esc(x.mot.descricao)}</span>` : '', x ? this.fPc(x.pp * 100) : ''] : [this.parcelasTodas ? (this.parcelasTodas(c) ? this.parcelasTodas(c) + 'x' : '—') : ''])
+              ...(temD ? [x ? `<span title="${this.esc(x.mot.texto)}">${this.esc(x.mot.descricao)}</span>` : '', x ? this.fPc(x.pp * 100) : '', x && x.restit ? this.detRs(x.restit) : (x ? '—' : '')] : [this.parcelasTodas ? (this.parcelasTodas(c) ? this.parcelasTodas(c) + 'x' : '—') : ''])
             ];
             return { cels, abrir: podeAbrir ? () => this.abrirFichaCliente(cli.id, d.rb) : null, title: podeAbrir ? 'Abrir a ficha do cliente neste título' : '' };
           });
@@ -211,12 +212,14 @@
       MlDetalhe.abrir(this.nivelProdutos(nome + ' · ' + rot, pred, tipo === 'venda' || tipo === 'distrato' ? tipo : 'ambos'));
     },
     /** Barra do gráfico Vendas × Distratos (um mês). */
-    detMes(year, month) {
+    detMes(year, month, tipo) {
       if (!window.MlDetalhe) return;
       const pred = (r) => r.year === year && r.month === month;
-      const prod = this.state.selectedProduct || '';
+      const prod = this.state.aba === 'resumo' ? (this.state.selectedProduct || '') : '';
       const rot = MES[month - 1] + '/' + year;
-      if (prod) {
+      if (tipo === 'venda' || tipo === 'distrato') {
+        MlDetalhe.abrir(this.nivelProdutos((tipo === 'venda' ? 'Vendas' : 'Distratos') + ' · ' + rot, pred, tipo));
+      } else if (prod) {
         const id = (this.detContratos(pred, 'ambos', prod)[0] || {}).c;
         MlDetalhe.abrir(this.nivelContratos(this.prodLabel(id ? this.resolveEnterprise(id).enterpriseId : '', prod) + ' · ' + rot, pred, 'ambos', prod));
       } else {
@@ -248,6 +251,29 @@
           total: ['Total', n(T.v), n(T.d), n(T.v - T.d), n(T.vy), n(T.dy), n(T.vy - T.dy)]
         }
       });
+    },
+
+    /* ---------- peças de tela das abas ---------- */
+    /** Torna um cartão (kpiCard) clicável: abre o detalhe do período. */
+    kpiClic(html, tipo, rot) {
+      const t = this.esc(tipo);
+      return html.replace('<article class="com-kpi ', `<article tabindex="0" role="button" title="Ver o detalhe: ${this.esc(rot || 'produtos e contratos')}" onclick="ComercialApp.detKpi('${t}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ComercialApp.detKpi('${t}');}" class="com-kpi is-clicavel `);
+    },
+    /** Botões de escolha (um ligado por vez). chamada = nome do método do ComercialApp que recebe a chave. */
+    segHtml(chamada, opcoes, atual) {
+      return `<div class="com-seg">${opcoes.map(([k, rot]) => `<button type="button" class="${k === atual ? 'is-on' : ''}" onclick="ComercialApp.${chamada}('${this.esc(k)}')">${this.esc(rot)}</button>`).join('')}</div>`;
+    },
+    /** Barras horizontais em que cada barra abre o detalhe: itens = [nome, n, cor, chave]. */
+    barrasDet(itens, total, chamada) {
+      return itens.map(([nome, n, cor, chave]) => {
+        const p = total ? (n / total) * 100 : 0;
+        const clic = n > 0 && chave != null;
+        return `<div class="com-vel-bar com-dis-bar${clic ? ' is-clicavel' : ''}"${clic ? ` role="button" tabindex="0" title="Ver os contratos" onclick="ComercialApp.${chamada}(${this.esc(JSON.stringify(String(chave)))})" onkeydown="if(event.key==='Enter'){ComercialApp.${chamada}(${this.esc(JSON.stringify(String(chave)))});}"` : ''}><span title="${this.esc(nome)}">${this.esc(nome)}</span><i><b style="width:${p.toFixed(1)}%;background:${cor}"></b></i><em>${this.fmtInt(n)} · ${this.fPc(total ? p : null)}</em></div>`;
+      }).join('') || '<p>Nada no período.</p>';
+    },
+    /** Rodapé de cartão com links que abrem o detalhe: [[rótulo, 'metodo()'], ...]. */
+    rodapeDet(links, dica) {
+      return `<div class="com-card-pe">${dica ? `<span>${dica}</span>` : '<span></span>'}<div>${links.map(([rot, cham]) => `<button type="button" class="com-link" onclick="ComercialApp.${cham}">${this.esc(rot)} →</button>`).join('')}</div></div>`;
     },
 
     /** Abre a Ficha do cliente (a mesma da Cobrança) no título do contrato; "Voltar" traz de volta ao detalhe. */

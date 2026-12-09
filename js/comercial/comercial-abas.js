@@ -174,8 +174,90 @@
       });
       return { j, B, serie, prod: Object.values(prod) };
     },
-    /** VGV líquido por produto e mês (como a página "VGV Líquido" do BI): VGV das vendas − VGV dos distratos, nos meses marcados. */
-    htmlVgvLiquido(j) {
+    htmlVendas() {
+      // 09/12/2026: uma tela — cartões clicáveis; gráfico (VGV ou planos) · Top produtos · Planos; listas longas no detalhe
+      const { j, B, prod } = this.aggVendas();
+      const tk = (b) => (b.n ? b.vgv / b.n : 0), m2 = (b) => (b.area ? b.vgvArea / b.area : 0), pl = (b) => (b.n ? b.parc / b.n : 0), liq = (b) => b.vgv - b.dvgv;
+      const semArea = !this.state.unidadesMap;
+      const fPl = (v) => this.fDec(v, 1) + 'x';
+      const cards = [
+        this.kpiClic(this.kpiCard('com-kpi--venda', 'VGV realizado', B.per.vgv, B.ant.vgv, B.ytd.vgv, B.ytdAnt.vgv, (v) => this.fMi(v), 'preço total das vendas (lote + comissão)', false, j.rotP, j.rotY), 'venda', 'vendas por produto e contrato'),
+        this.kpiClic(this.kpiCard('com-kpi--var', 'VGV líquido', liq(B.per), liq(B.ant), liq(B.ytd), liq(B.ytdAnt), (v) => this.fMi(v), 'VGV das vendas − VGV dos contratos distratados', false, j.rotP, j.rotY), 'saldo', 'vendas e distratos por produto e contrato'),
+        this.kpiClic(this.kpiCard('com-kpi--rel', 'Ticket médio', tk(B.per), tk(B.ant), tk(B.ytd), tk(B.ytdAnt), (v) => this.fRs(v), 'VGV realizado ÷ nº de vendas', false, j.rotP, j.rotY), 'venda'),
+        this.kpiClic(this.kpiCard('com-kpi--m2', 'R$ / m² vendido', m2(B.per), m2(B.ant), m2(B.ytd), m2(B.ytdAnt), (v) => (semArea ? '…' : this.fRs(v, 2)), semArea ? 'lendo o m² das unidades…' : 'VGV realizado ÷ m² vendido', false, j.rotP, j.rotY), 'venda'),
+        this.kpiClic(this.kpiCard('com-kpi--plano', 'Plano médio', pl(B.per), pl(B.ant), pl(B.ytd), pl(B.ytdAnt), fPl, 'nº de parcelas ÷ nº de vendas', false, j.rotP, j.rotY), 'venda')
+      ].join('');
+      const comPlano = B.per.curto + B.per.longo;
+      const barras = this.barrasDet(FAIXAS.map(([, nome], i) => [nome, B.per.faixas[i], i <= 4 ? COR_OK : COR_L, i]), comPlano, 'detFaixaPlano');
+      const top = prod.filter((x) => x.n > 0).sort((a, b) => b.n - a.n || b.vgv - a.vgv);
+      const linhas = top.slice(0, 8).map((x, i) => `<tr class="is-clicavel" tabindex="0" role="button" title="Ver os contratos" onclick="ComercialApp.detProdutoTipo(${this.esc(JSON.stringify(x.nome))}, 'venda')"><td class="com-vnd-pos">${i + 1}º</td><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}</td>
+        <td>${this.fmtInt(x.n)}</td><td>${this.fMi(x.vgv)}</td><td>${this.fRs(x.n ? x.vgv / x.n : 0)}</td></tr>`).join('');
+      const g = this.state.grafVnd === 'planos' ? 'planos' : 'vgv';
+      return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
+        <div class="com-tela3">
+          <div class="com-vel-card com-tela3-graf"><div class="com-dash-card-head"><h3>${g === 'planos' ? 'Vendas por plano' : 'VGV realizado × distratado'}</h3>${this.segHtml('setGrafVnd', [['vgv', 'VGV'], ['planos', 'Planos']], g)}</div>
+            <div class="com-dash-chartbox"><canvas id="${g === 'planos' ? 'com-vnd-planos' : 'com-vnd-vgv'}"></canvas></div>
+            <p class="com-dash-dica">${g === 'planos' ? 'Curto: até 48x · longo: acima de 48x.' : 'R$ milhões por mês.'} Clique numa barra para ver os produtos e contratos do mês.</p></div>
+          <div class="com-vel-card"><h3>Top produtos</h3><p>${this.esc(j.rotP)} · ${j.year}, pelo nº de vendas. Clique para ver os contratos.</p>
+            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table"><thead><tr><th></th><th class="l">Produto</th><th>Vendas</th><th>VGV</th><th>Ticket</th></tr></thead>
+            <tbody>${linhas || '<tr><td colspan="5">Nenhuma venda no período.</td></tr>'}</tbody></table></div>
+            ${this.rodapeDet([['Todos os produtos', 'detVendasProdutos()'], ['VGV líquido por mês', 'detVgvLiquido()']])}</div>
+          <div class="com-vel-card"><h3>Planos contratados</h3>
+            <p>${this.esc(j.rotP)} · ${j.year}. Curto ${this.fmtInt(B.per.curto)} · ${this.fPc(comPlano ? (B.per.curto / comPlano) * 100 : null)} · longo ${this.fmtInt(B.per.longo)} · ${this.fPc(comPlano ? (B.per.longo / comPlano) * 100 : null)}. Clique numa faixa para ver os contratos.</p>
+            <div class="com-vel-planos">${barras}</div></div>
+        </div>
+        <p class="com-oxr-link">Também: <button type="button" class="com-link" onclick="ComercialApp.irOrcadoVendas()">Orçado × Realizado de vendas →</button> · <button type="button" class="com-link" onclick="ComercialApp.irAnaliticoGastos()">Despesas comerciais e de marketing →</button></p>`;
+    },
+    setGrafVnd(g) { this.state.grafVnd = g; this.renderExtra(); },
+
+    graficosVendas() {
+      const { serie } = this.aggVendas();
+      const labels = serie.map((s) => MES[s.month - 1]);
+      this._grafClique = { 'com-vnd-vgv': (s) => this.detMes(s.year, s.month, 'venda'), 'com-vnd-planos': (s) => this.detMes(s.year, s.month, 'venda') };
+      if (this.state.grafVnd === 'planos') {
+        this.graficoBarras('com-vnd-planos', serie, labels, [
+          { label: 'Curto (até 48x)', data: serie.map((s) => s.curto), backgroundColor: COR_OK, stack: 'p' },
+          { label: 'Longo (acima de 48x)', data: serie.map((s) => s.longo), backgroundColor: COR_L, stack: 'p' }
+        ], (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), true);
+        return;
+      }
+      this.graficoBarras('com-vnd-vgv', serie, labels, [
+        { label: 'VGV realizado', data: serie.map((s) => s.vgv / 1e6), backgroundColor: COR_V },
+        { label: 'VGV distratado', data: serie.map((s) => s.dvgv / 1e6), backgroundColor: COR_D }
+      ], (v) => this.fDec(v, 1));
+    },
+
+    /* detalhes da aba Vendas */
+    detProdutoTipo(nome, tipo) {
+      const j = this.janelas();
+      const id = (this.detContratos(j.per, tipo, nome)[0] || {}).c;
+      MlDetalhe.abrir(this.nivelContratos(this.prodLabel(id ? this.resolveEnterprise(id).enterpriseId : '', nome) + ' · ' + j.rotP + '/' + j.year, j.per, tipo, nome));
+    },
+    detFaixaPlano(i) {
+      const j = this.janelas(), k = Number(i);
+      MlDetalhe.abrir(this.nivelContratos('Planos ' + FAIXAS[k][1].toLowerCase() + ' · ' + j.rotP + '/' + j.year, j.per, 'venda', null, (c) => { const p = this.parcelasTodas(c); return p > 0 && this.faixaDe(p) === k; }));
+    },
+    detVendasProdutos() {
+      const { j, prod } = this.aggVendas();
+      const L = prod.filter((x) => x.n > 0 || x.dn > 0).sort((a, b) => b.n - a.n || b.vgv - a.vgv);
+      const T = L.reduce((t, x) => ({ n: t.n + x.n, vgv: t.vgv + x.vgv, dn: t.dn + x.dn, dvgv: t.dvgv + x.dvgv }), { n: 0, vgv: 0, dn: 0, dvgv: 0 });
+      const rs = (v) => this.detRs(v);
+      MlDetalhe.abrir({
+        titulo: 'Vendas por produto · ' + j.rotP + '/' + j.year,
+        conteudo: {
+          resumo: [{ rot: 'Vendas', val: this.fmtInt(T.n) }, { rot: 'VGV realizado', val: rs(T.vgv) }, { rot: 'Distratos', val: this.fmtInt(T.dn) }, { rot: 'VGV líquido', val: rs(T.vgv - T.dvgv) }],
+          aviso: 'Clique num produto para ver os contratos de venda.',
+          colunas: [{ rot: 'Produto' }, { rot: 'Vendas', cls: 'is-right', larg: '70px' }, { rot: 'VGV', cls: 'is-right', larg: '120px' }, { rot: 'Ticket médio', cls: 'is-right', larg: '110px' }, { rot: 'R$/m²', cls: 'is-right', larg: '90px' }, { rot: 'Plano médio', cls: 'is-right', larg: '86px' }, { rot: '% curto', cls: 'is-right', larg: '70px' }, { rot: 'Distratos', cls: 'is-right', larg: '76px' }, { rot: 'VGV distratado', cls: 'is-right', larg: '120px' }],
+          linhas: L.map((x) => ({ cels: [this.detProdTxt(x.id, x.nome), this.fmtInt(x.n), rs(x.vgv), rs(x.n ? x.vgv / x.n : 0), x.area ? this.fRs(x.vgvArea / x.area, 2) : '—', x.n ? this.fDec(x.parc / x.n, 1) + 'x' : '—', this.fPc(x.n ? (x.curto / x.n) * 100 : null), this.fmtInt(x.dn), rs(x.dvgv)],
+            abrir: x.n ? () => MlDetalhe.descer(this.nivelContratos(this.prodLabel(x.id, x.nome), j.per, 'venda', x.nome)) : null })),
+          total: ['Total', this.fmtInt(T.n), rs(T.vgv), rs(T.n ? T.vgv / T.n : 0), '', '', '', this.fmtInt(T.dn), rs(T.dvgv)],
+          compacto: true
+        }
+      });
+    },
+    /** VGV líquido por produto e mês (como a página "VGV Líquido" do BI), agora na janela de detalhe. */
+    detVgvLiquido() {
+      const j = this.janelas();
       const sel = j.months.slice().sort((a, b) => a - b), mapa = {};
       this.mesesTratados().forEach((r) => {
         if (r.year !== j.year || sel.indexOf(r.month) < 0) return;
@@ -183,64 +265,19 @@
         r.vendas.forEach((c) => add(c, 1)); r.distratos.forEach((c) => add(c, -1));
       });
       const L = Object.values(mapa).sort((a, b) => (b.b - b.d) - (a.b - a.d));
-      if (!L.length) return '';
       const mil = (v) => (v ? (v / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) : '–');
       const tot = { m: {}, b: 0, d: 0 }; L.forEach((o) => { tot.b += o.b; tot.d += o.d; sel.forEach((m) => { tot.m[m] = (tot.m[m] || 0) + (o.m[m] || 0); }); });
-      const linha = (o, forte) => `<tr${forte ? ' class="mf-forte"' : ''}><td class="com-vnd-prod">${forte ? '<b>Total</b>' : this.prodLabelHtml(o.id, o.nome)}</td>${sel.map((m) => `<td class="${(o.m[m] || 0) < 0 ? 'mf-neg' : ''}">${mil(o.m[m] || 0)}</td>`).join('')}<td>${mil(o.b)}</td><td class="mf-neg">${mil(-o.d)}</td><td><b>${mil(o.b - o.d)}</b></td></tr>`;
-      return `<div class="com-vel-card" style="margin-top:12px"><h3>VGV líquido por produto e mês</h3><p>${this.esc(j.rotP)} · ${j.year} · R$ mil. Cada mês = VGV das vendas − VGV dos contratos distratados (valor real do contrato cancelado).</p>
-        <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th>${sel.map((m) => `<th>${MES[m - 1]}</th>`).join('')}<th>VGV bruto</th><th>VGV distratado</th><th>VGV líquido</th></tr></thead><tbody>${L.map((o) => linha(o)).join('')}${linha(tot, true)}</tbody></table></div></div>`;
-    },
-
-    htmlVendas() {
-      const { j, B, prod } = this.aggVendas();
-      const tk = (b) => (b.n ? b.vgv / b.n : 0), m2 = (b) => (b.area ? b.vgvArea / b.area : 0), pl = (b) => (b.n ? b.parc / b.n : 0), liq = (b) => b.vgv - b.dvgv;
-      const semArea = !this.state.unidadesMap;
-      const fPl = (v) => this.fDec(v, 1) + 'x';
-      const cards = [
-        this.kpiCard('com-kpi--venda', 'VGV realizado', B.per.vgv, B.ant.vgv, B.ytd.vgv, B.ytdAnt.vgv, (v) => this.fMi(v), 'preço total das vendas (lote + comissão)', false, j.rotP, j.rotY),
-        this.kpiCard('com-kpi--var', 'VGV líquido', liq(B.per), liq(B.ant), liq(B.ytd), liq(B.ytdAnt), (v) => this.fMi(v), 'VGV das vendas − VGV dos contratos distratados', false, j.rotP, j.rotY),
-        this.kpiCard('com-kpi--rel', 'Ticket médio', tk(B.per), tk(B.ant), tk(B.ytd), tk(B.ytdAnt), (v) => this.fRs(v), 'VGV realizado ÷ nº de vendas', false, j.rotP, j.rotY),
-        this.kpiCard('com-kpi--m2', 'R$ / m² vendido', m2(B.per), m2(B.ant), m2(B.ytd), m2(B.ytdAnt), (v) => (semArea ? '…' : this.fRs(v, 2)), semArea ? 'lendo o m² das unidades…' : 'VGV realizado ÷ m² vendido', false, j.rotP, j.rotY),
-        this.kpiCard('com-kpi--plano', 'Plano médio', pl(B.per), pl(B.ant), pl(B.ytd), pl(B.ytdAnt), fPl, 'nº de parcelas ÷ nº de vendas', false, j.rotP, j.rotY)
-      ].join('');
-      const comPlano = B.per.curto + B.per.longo;
-      const barras = FAIXAS.map(([, nome], i) => {
-        const p = comPlano ? (B.per.faixas[i] / comPlano) * 100 : 0;
-        return `<div class="com-vel-bar"><span>${nome}</span><i><b style="width:${p.toFixed(1)}%;background:${i <= 4 ? COR_OK : COR_L}"></b></i><em>${this.fmtInt(B.per.faixas[i])} · ${this.fPc(comPlano ? p : null)}</em></div>`;
-      }).join('');
-      const top = prod.filter((x) => x.n > 0).sort((a, b) => b.n - a.n || b.vgv - a.vgv).slice(0, 10);
-      const linhas = top.map((x, i) => `<tr><td class="com-vnd-pos">${i + 1}º</td><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}</td>
-        <td>${this.fmtInt(x.n)}</td><td>${this.fMi(x.vgv)}</td><td>${this.fRs(x.n ? x.vgv / x.n : 0)}</td>
-        <td>${x.area ? this.fRs(x.vgvArea / x.area, 2) : '—'}</td><td>${x.n ? this.fDec(x.parc / x.n, 1) + 'x' : '—'}</td><td>${this.fPc(x.n ? (x.curto / x.n) * 100 : null)}</td></tr>`).join('');
-      return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
-        <p class="com-oxr-link">Orçado × realizado de vendas e distratos (mesma data do contrato): <button type="button" class="com-link" onclick="ComercialApp.irOrcadoVendas()">Órion › Orçado × Realizado › Vendas →</button> · Despesas comerciais e de marketing: <button type="button" class="com-link" onclick="ComercialApp.irAnaliticoGastos()">Dashboard de orçamento › Analítico dos Gastos II →</button></p>
-        <div class="com-dash-charts">
-          <div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>VGV realizado × VGV distratado</h3><span class="com-dash-card-sub">R$ milhões por mês</span></div>
-            <div class="com-dash-chartbox"><canvas id="com-vnd-vgv"></canvas></div></div>
-          <div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>Vendas por plano</h3><span class="com-dash-card-sub">curto: até 48x · longo: acima de 48x</span></div>
-            <div class="com-dash-chartbox"><canvas id="com-vnd-planos"></canvas></div></div>
-        </div>
-        <div class="com-vnd-grid">
-          <div class="com-vel-card"><h3>Planos contratados</h3>
-            <p>${this.esc(j.rotP)} · ${j.year}. Curto ${this.fmtInt(B.per.curto)} · ${this.fPc(comPlano ? (B.per.curto / comPlano) * 100 : null)}. Longo ${this.fmtInt(B.per.longo)} · ${this.fPc(comPlano ? (B.per.longo / comPlano) * 100 : null)}.</p>
-            <div class="com-vel-planos">${barras}</div></div>
-          <div class="com-vel-card"><h3>Top 10 produtos</h3><p>${this.esc(j.rotP)} · ${j.year}, pelo nº de vendas.</p>
-            <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th></th><th class="l">Produto</th><th>Vendas</th><th>VGV</th><th>Ticket médio</th><th>R$/m²</th><th>Plano médio</th><th>% curto</th></tr></thead>
-            <tbody>${linhas || '<tr><td colspan="8">Nenhuma venda no período.</td></tr>'}</tbody></table></div></div>
-        </div>${this.htmlVgvLiquido(j)}`;
-    },
-
-    graficosVendas() {
-      const { serie } = this.aggVendas();
-      const labels = serie.map((s) => MES[s.month - 1]);
-      this.graficoBarras('com-vnd-vgv', serie, labels, [
-        { label: 'VGV realizado', data: serie.map((s) => s.vgv / 1e6), backgroundColor: COR_V },
-        { label: 'VGV distratado', data: serie.map((s) => s.dvgv / 1e6), backgroundColor: COR_D }
-      ], (v) => this.fDec(v, 1));
-      this.graficoBarras('com-vnd-planos', serie, labels, [
-        { label: 'Curto (até 48x)', data: serie.map((s) => s.curto), backgroundColor: COR_OK, stack: 'p' },
-        { label: 'Longo (acima de 48x)', data: serie.map((s) => s.longo), backgroundColor: COR_L, stack: 'p' }
-      ], (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), true);
+      const cels = (o, nome) => [nome, ...sel.map((m) => mil(o.m[m] || 0)), mil(o.b), mil(-o.d), `<b>${mil(o.b - o.d)}</b>`];
+      MlDetalhe.abrir({
+        titulo: 'VGV líquido por produto e mês · ' + j.rotP + '/' + j.year,
+        conteudo: {
+          aviso: 'R$ mil. Cada mês = VGV das vendas − VGV dos contratos distratados (valor real do contrato cancelado). Clique num produto para ver os contratos.',
+          colunas: [{ rot: 'Produto' }, ...sel.map((m) => ({ rot: MES[m - 1], cls: 'is-right', larg: '70px' })), { rot: 'VGV bruto', cls: 'is-right', larg: '92px' }, { rot: 'VGV distratado', cls: 'is-right', larg: '104px' }, { rot: 'VGV líquido', cls: 'is-right', larg: '96px' }],
+          linhas: L.map((o) => ({ cels: cels(o, this.detProdTxt(o.id, o.nome)), abrir: () => MlDetalhe.descer(this.nivelContratos(this.prodLabel(o.id, o.nome), j.per, 'ambos', o.nome)) })),
+          total: cels(tot, 'Total'),
+          compacto: true, vazio: 'Nenhuma venda ou distrato no período.'
+        }
+      });
     },
 
     /** Barras mensais no padrão do Resumo (dois anos, rótulos em cima, ano embaixo). */
@@ -283,6 +320,13 @@
         options: {
           responsive: true, maintainAspectRatio: false, clip: false,
           interaction: { mode: 'index', intersect: false },
+          // 09/12/2026: clique numa barra abre o detalhe do mês (quando a aba define this._grafClique[id])
+          onClick: (evt, els, chart) => {
+            const f = this._grafClique && this._grafClique[id];
+            const hit = f ? chart.getElementsAtEventForMode(evt, 'index', { intersect: false }, true)[0] : null;
+            if (hit && serie[hit.index]) f(serie[hit.index]);
+          },
+          onHover: (evt, els) => { if (this._grafClique && this._grafClique[id] && evt && evt.native && evt.native.target) evt.native.target.style.cursor = els && els.length ? 'pointer' : 'default'; },
           layout: { padding: { top: 18, bottom: 28 } },
           datasets: { bar: { categoryPercentage: 0.72, barPercentage: 0.86 } },
           plugins: {
@@ -456,6 +500,7 @@
       if (st.aba === 'distratos') this.renderExtra();
     },
     htmlDistratos() {
+      // 09/12/2026: uma tela — cartões clicáveis; gráfico por iniciativa · barras com seletor · por produto; listas no detalhe
       if (!this.state.motivos) { this.carregarMotivos(); return '<div class="com-vel-card com-vel-load"><p>Lendo o cadastro de motivos…</p></div>'; }
       const A = this.aggDistratos(), { j, B } = A;
       const taxa = (b) => (b.vendas ? (b.n / b.vendas) * 100 : 0), pRest = (b) => (b.n ? (b.comRest / b.n) * 100 : 0);
@@ -466,46 +511,102 @@
         this.kpiCard('com-kpi--distrato', 'VGV distratado', B.per.vgv, B.ant.vgv, B.ytd.vgv, B.ytdAnt.vgv, (v) => this.fMi(v), 'preço total da venda dos contratos cancelados', true, j.rotP, j.rotY),
         this.kpiCard('com-kpi--plano', 'Restituição total', B.per.restit, B.ant.restit, B.ytd.restit, B.ytdAnt.restit, (v) => this.fMi(v), 'título de devolução (com a parte do parceiro)', true, j.rotP, j.rotY),
         this.kpiCard('com-kpi--rel', '% com restituição', pRest(B.per), pRest(B.ant), pRest(B.ytd), pRest(B.ytdAnt), fP, 'distratos com título de devolução', true, j.rotP, j.rotY)
-      ].join('');
+      ].map((h) => this.kpiClic(h, 'distrato', 'distratos por produto e contrato')).join('');
       const tot = B.per.n;
+      if (!this.state.vencidas || A.lista.some((l) => !l.c._mega && this.state.vencidas[String(l.c.id)] == null)) setTimeout(() => this.carregarVencidas(A.lista.map((l) => l.c)), 0);
+      const dim = this.state.disDim || 'motivo';
+      const D = this.dimDistrato(dim, A);
+      const top = A.prod.filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+      const linhasP = top.slice(0, 8).map((x) => `<tr class="is-clicavel" tabindex="0" role="button" title="Ver os contratos" onclick="ComercialApp.detProdutoTipo(${this.esc(JSON.stringify(x.nome))}, 'distrato')"><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}</td><td>${fN(x.n)}</td><td>${this.fPc(x.vendas ? (x.n / x.vendas) * 100 : null)}</td><td>${this.fMi(x.vgv)}</td></tr>`).join('');
+      const pot = this.state.potenciais ? ` (${this.fmtInt(this.state.potenciais.filter((t) => !t.subj).length)})` : '';
+      return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
+        <div class="com-tela3">
+          <div class="com-vel-card com-tela3-graf"><div class="com-dash-card-head"><h3>Distratos por iniciativa</h3><span class="com-dash-card-sub">nº de contratos por mês</span></div>
+            <div class="com-dash-chartbox"><canvas id="com-dis-ini"></canvas></div>
+            <p class="com-dash-dica">Clique numa barra para ver os produtos e contratos do mês.</p></div>
+          <div class="com-vel-card"><div class="com-dash-card-head"><h3>Distratos por</h3></div>
+            ${this.segHtml('setDimDistrato', [['motivo', 'Motivo'], ['classe', 'Classificação'], ['iniciativa', 'Iniciativa'], ['tempo', 'Tempo'], ['pago', '% pago'], ['venc', 'Parc. vencidas']], dim)}
+            <p class="com-dis-dim-nota">${D.nota}</p>
+            <div class="com-vel-planos">${this.barrasDet(D.itens, D.total, 'detDimDistrato')}</div>
+            ${this.rodapeDet([['Cadastro de motivos', 'abrirMotivos()']], 'Clique numa barra para ver os contratos.')}</div>
+          <div class="com-vel-card"><h3>Por produto</h3><p>${this.esc(j.rotP)} · ${j.year}. Taxa = distratos ÷ vendas do produto. Clique para ver os contratos.</p>
+            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Distratos</th><th>Taxa</th><th>VGV</th></tr></thead>
+            <tbody>${linhasP || '<tr><td colspan="4">Nenhum distrato no período.</td></tr>'}</tbody></table></div>
+            ${this.rodapeDet([['Todos os produtos', 'detDistratosProdutos()'], ['Contratos distratados (' + fN(A.lista.length) + ')', "detKpiContratos('distrato')"], ['Cancelamentos potenciais' + pot, 'detPotenciais()']])}</div>
+        </div>`;
+    },
+    setDimDistrato(d) { this.state.disDim = d; this.renderExtra(); },
+    /** Barras da dimensão escolhida: [nome, n, cor, chave] e o filtro de cada chave (para abrir os contratos). */
+    dimDistrato(dim, A) {
+      const tot = A.B.per.n;
       const CORI = { Cliente: '#105436', Empresa: '#f37021', 'Não especificado': '#94a3b8', 'ADM Ellenco': '#ff9d5c' };
       const CORC = { Financeiros: '#f37021', 'Plano Pessoal': '#105436', Produto: '#ff9d5c', 'Saúde': '#1b8253', 'ADM Ellenco': '#475569', Outros: '#94a3b8' };
-      const mot = A.motivos.sort((a, b) => b.n - a.n).slice(0, 12).map((m) => [m.nome, m.n, CORC[m.classe] || '#64748b']);
-      const cls = this.CLASSIFICACOES.filter((k) => A.classes[k]).map((k) => [k, A.classes[k], CORC[k]]);
-      const ini = A.INI.filter((k) => A.inis[k]).map((k) => [k, A.inis[k], CORI[k]]);
-      const tempo = ['1 a 6 meses', '7 a 12 meses', '13 a 24 meses', '25 a 36 meses', '37 a 50 meses', 'mais de 50 meses'].map((n, i) => [n, A.tempo[i], '#105436']);
-      const pago = ['0%', 'até 5%', 'até 15%', 'até 30%', 'até 50%', 'mais de 50%'].map((n, i) => [n, A.pago[i], '#105436']);
-      if (!this.state.vencidas || A.lista.some((l) => !l.c._mega && this.state.vencidas[String(l.c.id)] == null)) setTimeout(() => this.carregarVencidas(A.lista.map((l) => l.c)), 0);
-      const vf = {}; let vSem = 0; A.lista.forEach((l) => { const v = this.vencidasDe(l.c); if (!v) { vSem++; return; } vf[v.faixa] = (vf[v.faixa] || 0) + 1; });
-      const venc = this.FAIXAS_VENC.map((k) => [k === '0' ? 'nenhuma' : k === '1' ? '1 parcela' : k + ' parcelas', vf[k] || 0, '#dc2626']);
-      const top = A.prod.filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 15);
-      const linhasP = top.map((x) => `<tr><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}</td><td>${fN(x.n)}</td><td>${fN(x.vendas)}</td><td>${this.fPc(x.vendas ? (x.n / x.vendas) * 100 : null)}</td><td>${this.fMi(x.vgv)}</td><td>${x.restit ? this.fRs(x.restit) : '—'}</td><td>${this.fPc(x.n ? (x.cliente / x.n) * 100 : null)}</td></tr>`).join('');
-      const lista = A.lista.sort((a, b) => String(b.c.cancellationDate).localeCompare(String(a.c.cancellationDate))).slice(0, 400);
-      const fD = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
-      const linhasL = lista.map(({ c, x, prod, id, unidade }) => `<tr><td>${fD(c.cancellationDate)}</td><td class="com-vnd-prod">${this.prodLabelHtml(id, prod)}</td><td>${this.esc(unidade)}</td><td>${this.esc(c.number || '')}</td>
-        <td class="com-vnd-prod" title="${this.esc(x.mot.texto)}">${this.esc(x.mot.descricao)}</td><td>${this.esc(x.mot.classificacao)}</td><td>${this.esc(x.mot.iniciativa)}</td><td>${this.esc(x.tipo)}</td>
-        <td>${x.dias != null ? this.fmtInt(Math.round(x.dias / 30.4)) + ' m' : '—'}</td><td>${this.fPc(x.pp * 100)}</td><td>${(() => { const v = this.vencidasDe(c); return !v ? '…' : v.n == null ? '10+' : v.n < 0 ? '—' : this.fmtInt(v.n); })()}</td><td>${x.restit ? this.fRs(x.restit) : '—'}</td></tr>`).join('');
-      return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
-        <div class="com-dash-charts"><div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>Distratos por iniciativa</h3><span class="com-dash-card-sub">nº de contratos por mês</span></div>
-          <div class="com-dash-chartbox"><canvas id="com-dis-ini"></canvas></div></div></div>
-        <div class="com-dis-grid">
-          <div class="com-vel-card"><h3>Motivos</h3><p>${this.esc(j.rotP)} · ${j.year}. Cor pela classificação. <button type="button" class="com-link" onclick="ComercialApp.abrirMotivos()">Cadastro de motivos</button></p><div class="com-vel-planos">${this.barrasHtml(mot, tot)}</div></div>
-          <div class="com-vel-card"><h3>Classificação e iniciativa</h3><p>Classificação do motivo</p><div class="com-vel-planos">${this.barrasHtml(cls, tot)}</div><p style="margin-top:14px">Iniciativa do cancelamento</p><div class="com-vel-planos">${this.barrasHtml(ini, tot)}</div></div>
-          <div class="com-vel-card"><h3>Tempo de contrato e % pago</h3><p>Do contrato ao cancelamento</p><div class="com-vel-planos">${this.barrasHtml(tempo, tot)}</div><p style="margin-top:14px">% pago do contrato (aprox.: pago ÷ total com juros)</p><div class="com-vel-planos">${this.barrasHtml(pago, tot)}</div></div>
-          <div class="com-vel-card"><h3>Parcelas vencidas no cancelamento</h3><p>Parcelas baixadas pelo distrato com vencimento até a data da baixa (regra do BI, relatório 4929). MEGA entra em 10+, como no BI.${this.state.vencLendo || vSem ? ` <b>Lendo no Sienge… faltam ${this.fmtInt(this.state.vencFalta || vSem)} contratos.</b>` : ''}</p><div class="com-vel-planos">${this.barrasHtml(venc, tot - vSem)}</div></div>
-        </div>
-        ${this.htmlPotenciais()}
-        <div class="com-vel-card" style="margin-top:12px"><h3>Distratos por produto</h3><p>${this.esc(j.rotP)} · ${j.year}. Taxa = distratos ÷ vendas do produto no período.</p>
-          <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Distratos</th><th>Vendas</th><th>Taxa</th><th>VGV distratado</th><th>Restituição</th><th>% iniciativa do cliente</th></tr></thead>
-          <tbody>${linhasP || '<tr><td colspan="7">Nenhum distrato no período.</td></tr>'}</tbody></table></div></div>
-        <div class="com-vel-card" style="margin-top:12px"><h3>Contratos distratados</h3><p>${this.esc(j.rotP)} · ${j.year}${A.lista.length > 400 ? ' (os 400 mais recentes)' : ''}. Passe o mouse no motivo para ver o texto do Sienge.</p>
-          <div class="com-vel-scroll com-dis-lista"><table class="cc-table com-vnd-table"><thead><tr><th>Cancelamento</th><th class="l">Produto</th><th>Unidade</th><th>Contrato</th><th class="l">Motivo</th><th>Classificação</th><th>Iniciativa</th><th>Tipo</th><th>Tempo</th><th>% pago</th><th>Parcelas vencidas</th><th>Restituição</th></tr></thead>
-          <tbody>${linhasL || '<tr><td colspan="12">Nenhum distrato no período.</td></tr>'}</tbody></table></div></div>`;
+      const TEMPO = ['1 a 6 meses', '7 a 12 meses', '13 a 24 meses', '25 a 36 meses', '37 a 50 meses', 'mais de 50 meses'];
+      const PAGO = ['0%', 'até 5%', 'até 15%', 'até 30%', 'até 50%', 'mais de 50%'];
+      if (dim === 'classe') return { total: tot, nota: 'Classificação do motivo (cadastro de motivos).', itens: this.CLASSIFICACOES.filter((k) => A.classes[k]).map((k) => [k, A.classes[k], CORC[k], k]) };
+      if (dim === 'iniciativa') return { total: tot, nota: 'Quem pediu o cancelamento.', itens: A.INI.filter((k) => A.inis[k]).map((k) => [k, A.inis[k], CORI[k], k]) };
+      if (dim === 'tempo') return { total: tot, nota: 'Tempo do contrato até o cancelamento.', itens: TEMPO.map((n, i) => [n, A.tempo[i], '#105436', i]) };
+      if (dim === 'pago') return { total: tot, nota: '% pago do contrato (aprox.: pago ÷ total com juros).', itens: PAGO.map((n, i) => [n, A.pago[i], '#105436', i]) };
+      if (dim === 'venc') {
+        const vf = {}; let vSem = 0;
+        A.lista.forEach((l) => { const v = this.vencidasDe(l.c); if (!v) { vSem++; return; } vf[v.faixa] = (vf[v.faixa] || 0) + 1; });
+        const lendo = this.state.vencLendo || vSem ? ` <b>Lendo no Sienge… faltam ${this.fmtInt(this.state.vencFalta || vSem)} contratos.</b>` : '';
+        return { total: tot - vSem, nota: 'Parcelas vencidas no cancelamento (regra do BI, relatório 4929). MEGA entra em 10+.' + lendo,
+          itens: this.FAIXAS_VENC.map((k) => [k === '0' ? 'nenhuma' : k === '1' ? '1 parcela' : k + ' parcelas', vf[k] || 0, '#dc2626', k]) };
+      }
+      return { total: tot, nota: 'Motivo do cancelamento. Cor pela classificação; passe o mouse no contrato para ver o texto do Sienge.', itens: A.motivos.sort((a, b) => b.n - a.n).map((m) => [m.nome, m.n, CORC[m.classe] || '#64748b', m.nome]) };
+    },
+    /** Clique numa barra da dimensão: contratos distratados do período com aquele valor. */
+    detDimDistrato(chave) {
+      const j = this.janelas(), dim = this.state.disDim || 'motivo';
+      const f = {
+        motivo: (c) => this.infoDistrato(c).mot.descricao === chave,
+        classe: (c) => this.infoDistrato(c).mot.classificacao === chave,
+        iniciativa: (c) => this.infoDistrato(c).mot.iniciativa === chave,
+        tempo: (c) => String(this.infoDistrato(c).faixaT) === chave,
+        pago: (c) => String(this.infoDistrato(c).faixaP) === chave,
+        venc: (c) => { const v = this.vencidasDe(c); return !!v && v.faixa === chave; }
+      }[dim];
+      const rot = { tempo: ['1 a 6 meses', '7 a 12 meses', '13 a 24 meses', '25 a 36 meses', '37 a 50 meses', 'mais de 50 meses'], pago: ['0% pago', 'até 5% pago', 'até 15% pago', 'até 30% pago', 'até 50% pago', 'mais de 50% pago'] };
+      const nome = rot[dim] ? rot[dim][Number(chave)] : dim === 'venc' ? chave + ' parcela(s) vencida(s)' : chave;
+      MlDetalhe.abrir(this.nivelContratos('Distratos: ' + nome + ' · ' + j.rotP + '/' + j.year, j.per, 'distrato', null, f));
+    },
+    detKpiContratos(tipo) {
+      const j = this.janelas();
+      MlDetalhe.abrir(this.nivelContratos((tipo === 'venda' ? 'Vendas' : 'Distratos') + ' · ' + j.rotP + '/' + j.year, j.per, tipo));
+    },
+    detDistratosProdutos() {
+      const A = this.aggDistratos(), { j } = A;
+      const L = A.prod.filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+      const T = L.reduce((t, x) => ({ n: t.n + x.n, vendas: t.vendas + x.vendas, vgv: t.vgv + x.vgv, restit: t.restit + x.restit, cliente: t.cliente + x.cliente }), { n: 0, vendas: 0, vgv: 0, restit: 0, cliente: 0 });
+      const rs = (v) => this.detRs(v), fN = (v) => this.fmtInt(v);
+      MlDetalhe.abrir({
+        titulo: 'Distratos por produto · ' + j.rotP + '/' + j.year,
+        conteudo: {
+          aviso: 'Taxa = distratos ÷ vendas do produto no período. Clique num produto para ver os contratos.',
+          colunas: [{ rot: 'Produto' }, { rot: 'Distratos', cls: 'is-right', larg: '80px' }, { rot: 'Vendas', cls: 'is-right', larg: '70px' }, { rot: 'Taxa', cls: 'is-right', larg: '70px' }, { rot: 'VGV distratado', cls: 'is-right', larg: '120px' }, { rot: 'Restituição', cls: 'is-right', larg: '120px' }, { rot: '% iniciativa do cliente', cls: 'is-right', larg: '120px' }],
+          linhas: L.map((x) => ({ cels: [this.detProdTxt(x.id, x.nome), fN(x.n), fN(x.vendas), this.fPc(x.vendas ? (x.n / x.vendas) * 100 : null), rs(x.vgv), x.restit ? rs(x.restit) : '—', this.fPc(x.n ? (x.cliente / x.n) * 100 : null)],
+            abrir: () => MlDetalhe.descer(this.nivelContratos(this.prodLabel(x.id, x.nome), j.per, 'distrato', x.nome)) })),
+          total: ['Total', fN(T.n), fN(T.vendas), this.fPc(T.vendas ? (T.n / T.vendas) * 100 : null), rs(T.vgv), rs(T.restit), this.fPc(T.n ? (T.cliente / T.n) * 100 : null)]
+        }
+      });
+    },
+    /** Cancelamentos potenciais na janela de detalhe (o cálculo continua o mesmo, sob demanda). */
+    detPotenciais() {
+      MlDetalhe.abrir({ titulo: 'Cancelamentos potenciais', _pot: true, carregar: () => ({ html: this.htmlPotenciais() }) });
+    },
+    atualizarDetPot() {
+      if (!window.MlDetalhe || !MlDetalhe.pilha.length) return;
+      const n = MlDetalhe.pilha[MlDetalhe.pilha.length - 1];
+      if (!n._pot) return;
+      n.conteudo = { html: this.htmlPotenciais() };
+      MlDetalhe.desenhar();
     },
     graficosDistratos() {
       if (!this.state.motivos) return;
       const { serie, INI } = this.aggDistratos();
       const COR = { Cliente: '#105436', Empresa: '#f37021', 'Não especificado': '#94a3b8', 'ADM Ellenco': '#ff9d5c' };
+      this._grafClique = { 'com-dis-ini': (s) => this.detMes(s.year, s.month, 'distrato') };
       this.graficoBarras('com-dis-ini', serie, serie.map((s) => MES[s.month - 1]),
         INI.filter((k) => serie.some((s) => s[k])).map((k) => ({ label: k, data: serie.map((s) => s[k]), backgroundColor: COR[k], stack: 'i' })),
         (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), true);
@@ -516,6 +617,7 @@
       if (this.state.potStatus === 'lendo') return;
       this.state.potStatus = 'lendo'; this.state.potErro = '';
       if (this.state.aba === 'distratos') this.renderExtra();
+      this.atualizarDetPot();
       try {
         if (typeof window.gerarMapaZeropaidPDF === 'function') await window.gerarMapaZeropaidPDF({ soPreparar: true });
         const W = window;
@@ -560,13 +662,14 @@
         this.state.potStatus = 'erro'; this.state.potErro = e && e.message ? e.message : String(e);
       }
       if (this.state.aba === 'distratos') this.renderExtra();
+      this.atualizarDetPot();
     },
     htmlPotenciais() {
       const st = this.state;
       const cab = `<div class="com-dash-card-head"><h3>Cancelamentos potenciais</h3><span class="com-dash-card-sub">mesma regra do relatório de início de contratos (Cobrança)</span></div>`;
       const nota = '<p>Sinal não pago (0% pago) ou entrada Webro em atraso. Previsão: carta de cobrança entregue → 30 dias; enviada → 45 dias; sem carta → a carta sai aos 31 dias de atraso, mais 45; cláusula suspensiva → suspensão nos dias do cadastro. Sub judice não cancela.</p>';
-      if (st.potStatus === 'lendo') return `<div class="com-vel-card" style="margin-top:12px">${cab}${nota}<p><b>Lendo os clientes 0% pago e a fila de cobrança… pode levar alguns minutos.</b></p></div>`;
-      if (!st.potenciais) return `<div class="com-vel-card" style="margin-top:12px">${cab}${nota}${st.potErro ? `<p style="color:#b91c1c">Não foi possível calcular: ${this.esc(st.potErro)}</p>` : ''}<div><button type="button" class="btn btn-primary" style="height:40px" onclick="ComercialApp.calcularPotenciais()">Calcular cancelamentos potenciais</button></div></div>`;
+      if (st.potStatus === 'lendo') return `<div class="com-vel-card com-pot-card">${cab}${nota}<p><b>Lendo os clientes 0% pago e a fila de cobrança… pode levar alguns minutos.</b></p></div>`;
+      if (!st.potenciais) return `<div class="com-vel-card com-pot-card">${cab}${nota}${st.potErro ? `<p style="color:#b91c1c">Não foi possível calcular: ${this.esc(st.potErro)}</p>` : ''}<div><button type="button" class="btn btn-primary" style="height:40px" onclick="ComercialApp.calcularPotenciais()">Calcular cancelamentos potenciais</button></div></div>`;
       const ccNome = (id) => { const n = typeof window.getCostCenterName === 'function' ? window.getCostCenterName(id) : ''; return String(n || id || 'N/D').replace(/^(?:C\.C\.\s*)?(?:\d+\s*-\s*)+/i, '').trim().toUpperCase(); };
       const L = st.potenciais.filter((t) => !st.fCidade || this.cityFromName(ccNome(t.c.costCenterId)) === st.fCidade);
       const ativos = L.filter((t) => !t.subj);
@@ -578,7 +681,7 @@
       ativos.forEach((t) => { const id = String(t.c.costCenterId || 'N/D'); const p = prod[id] || (prod[id] = { id, nome: ccNome(id), n: 0, z: 0, w: 0, ja: 0, d30: 0 }); p.n += 1; if (t.tipo === 'z') p.z += 1; else p.w += 1; if (t.dias != null && t.dias <= 0) p.ja += 1; else if (t.dias != null && t.dias <= 30) p.d30 += 1; });
       const lp = Object.values(prod).sort((a, b) => b.n - a.n).map((p) => `<tr><td class="com-vnd-prod">${this.prodLabelHtml(p.id, p.nome)}</td><td><b>${this.fmtInt(p.n)}</b></td><td>${this.fmtInt(p.z)}</td><td>${this.fmtInt(p.w)}</td><td>${this.fmtInt(p.ja)}</td><td>${this.fmtInt(p.d30)}</td></tr>`).join('');
       const em = st.potEm ? st.potEm.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-      return `<div class="com-vel-card" style="margin-top:12px">${cab}${nota}
+      return `<div class="com-vel-card com-pot-card">${cab}${nota}
         <p><b>${this.fmtInt(ativos.length)}</b> contratos com risco de cancelamento (${this.fmtInt(ativos.filter((t) => t.tipo === 'z').length)} sinal não pago · ${this.fmtInt(ativos.filter((t) => t.tipo === 'w').length)} entrada Webro)${L.length - ativos.length ? ` · ${this.fmtInt(L.length - ativos.length)} sub judice fora da conta` : ''}. Calculado em ${em}. <button type="button" class="com-link" onclick="ComercialApp.state.potenciais=null;ComercialApp.calcularPotenciais()">Recalcular</button></p>
         <div class="com-pot-grid"><div><p>Mês previsto do cancelamento</p><div class="com-vel-planos">${this.barrasHtml(ks.map((k) => [rotM(k), meses[k], k === 'Já' ? COR_D : COR_L]), ativos.length)}</div></div>
         <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Contratos</th><th>Sinal não pago</th><th>Entrada Webro</th><th>Prazo vencido</th><th>Em até 30 dias</th></tr></thead><tbody>${lp || '<tr><td colspan="6">Nenhum contrato em risco.</td></tr>'}</tbody></table></div></div></div>`;

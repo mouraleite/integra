@@ -14208,3 +14208,26 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .com-kpi-val { font-size: 1.6rem; }
 .com-kpi-avg { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .com-resumo-graf .com-dash-chartbox { height: 232px; }
+
+/* 09/12/2026: abas do Dashboard Comercial numa tela — gráfico · ranking · composição (3 colunas) */
+.com-tela3 { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+.com-tela3 > .com-vel-card { min-width: 0; padding: 12px 14px; }
+.com-tela3 .com-vel-card p { margin-bottom: 8px; }
+.com-tela3 .com-dash-card-head { margin-bottom: 8px; flex-wrap: wrap; align-items: center; }
+.com-tela3-graf .com-dash-chartbox { height: 250px; }
+.com-tela3-tab { max-height: none; flex: 1; }
+.com-tela3 .com-vel-planos { flex: 1; }
+.com-tela3 .com-seg { flex-wrap: wrap; }
+.com-card-pe { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: .7rem; color: #94a3b8; }
+.com-card-pe > div { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: flex-end; }
+.com-card-pe .com-link { font-size: .74rem; }
+.com-dis-dim-nota { margin: 8px 0 6px !important; }
+.com-vel-bar.is-clicavel { cursor: pointer; border-radius: 6px; }
+.com-vel-bar.is-clicavel:hover, .com-vel-bar.is-clicavel:focus-visible { background: #e7f6ee; outline: none; }
+.com-vnd-table tr.is-clicavel { cursor: pointer; }
+.com-pot-card { box-shadow: none; border: 1px solid #e2e8f0; }
+.com-dash-kpis--5 { gap: 10px; }
+.com-dash-kpis--5 .com-kpi { padding: 10px 12px 8px; }
+.com-dash-kpis--5 .com-kpi h4 { font-size: .8rem; }
+@media (max-width: 1200px) { .com-tela3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .com-tela3 > .com-tela3-graf { grid-column: 1 / -1; } }
+@media (max-width: 900px) { .com-tela3 { grid-template-columns: 1fr; } }
