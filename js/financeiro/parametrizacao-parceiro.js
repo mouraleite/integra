@@ -4,6 +4,10 @@ const ParametrizacaoParceiroApp = {
   STORAGE_KEY: "crm_parcerias_v1",
   items: [],
   selectedId: null,
+  // 09/12/2026: "consulta" (filtros + tabela de resultados) ou "edicao" (detalhe na tela toda).
+  modo: "consulta",
+  filtros: { empresa: "", pessoa: "", tipo: "" },
+  filtrosAplicados: { empresa: "", pessoa: "", tipo: "" },
   selectedObraCode: "",
   detailTab: "geral",
   categories: [],
@@ -1282,6 +1286,7 @@ const ParametrizacaoParceiroApp = {
   },
 
   startNew() {
+    this.modo = "edicao";
     this.selectedId = "__new__";
     this.ccSearch = "";
     this.render();
@@ -1483,6 +1488,7 @@ const ParametrizacaoParceiroApp = {
   },
 
   select(id) {
+    this.modo = "edicao";
     this.selectedId = id;
     this.ccSearch = "";
     const p = this.current();
@@ -2699,7 +2705,7 @@ const ParametrizacaoParceiroApp = {
 
   renderListOnly() {
     const list = document.getElementById("pp-list");
-    if (list) list.innerHTML = this.listHtml();
+    if (list) list.innerHTML = this.resultadosHtml();
     if (window.lucide) lucide.createIcons();
   },
 
@@ -2792,6 +2798,7 @@ const ParametrizacaoParceiroApp = {
     this.items = this.items.filter(x => x.id !== p.id);
     this.selectedId = this.items[0] ? this.items[0].id : null;
     this.selectedObraCode = "";
+    this.modo = "consulta";
     this.persist();
     this.render();
   },
@@ -2935,23 +2942,84 @@ const ParametrizacaoParceiroApp = {
     return this.items;
   },
 
-  listHtml() {
+  /* ---------- Consulta (09/12/2026): filtros no topo e resultados em tabela, como "Tabelas vigentes". ---------- */
+  voltarConsulta() {
+    this.modo = "consulta";
+    this.render();
+  },
+
+  opcoesEmpresas() {
+    const mapa = new Map();
+    this.items.forEach((p) => {
+      const id = String(p.companyId || "");
+      if (id && !mapa.has(id)) mapa.set(id, p.companyName || this.nomeEmpresa(id));
+    });
+    return [...mapa.entries()].sort((a, b) => Number(a[0]) - Number(b[0]) || String(a[0]).localeCompare(String(b[0])));
+  },
+
+  opcoesPessoas() {
+    const nomes = new Map();
+    const add = (n) => {
+      const t = String(n || "").trim();
+      if (t && !nomes.has(this.normSearch(t))) nomes.set(this.normSearch(t), t);
+    };
+    this.items.forEach((p) => {
+      add(p.partnerName);
+      (p.socios || []).forEach((s) => add(s && s.name));
+    });
+    return [...nomes.values()].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  },
+
+  lerFiltrosDaTela() {
+    const v = (id) => { const el = document.getElementById(id); return el ? el.value : ""; };
+    this.filtros = { empresa: v("pp-f-empresa"), pessoa: v("pp-f-pessoa"), tipo: v("pp-f-tipo") };
+  },
+
+  consultar() {
+    this.lerFiltrosDaTela();
+    this.filtrosAplicados = Object.assign({}, this.filtros);
+    this.renderListOnly();
+  },
+
+  limparFiltros() {
+    this.filtros = { empresa: "", pessoa: "", tipo: "" };
+    this.filtrosAplicados = { empresa: "", pessoa: "", tipo: "" };
+    this.listaBusca = "";
+    this.render();
+  },
+
+  /** Itens que passam nos filtros aplicados e na busca rápida. */
+  itensFiltrados() {
+    const f = this.filtrosAplicados || {};
+    const q = this.normSearch(this.listaBusca);
+    const pessoa = this.normSearch(f.pessoa);
+    return this.items.map((raw) => this.normalizeItem(raw)).filter((p) => {
+      if (f.empresa && String(p.companyId) !== String(f.empresa)) return false;
+      if (f.tipo && this.kindOf(p) !== f.tipo) return false;
+      if (pessoa) {
+        const nomes = [p.partnerName].concat((p.socios || []).map((s) => s && s.name)).map((n) => this.normSearch(n));
+        if (!nomes.includes(pessoa)) return false;
+      }
+      if (q) {
+        const obras = (p.obras || []).map(o => o.code).filter(Boolean).join(" ");
+        const socios = (p.socios || []).map((s) => s && s.name).join(" ");
+        if (!this.normSearch([p.partnerName, p.companyName, p.companyId, obras, socios].join(" ")).includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => Number(a.companyId) - Number(b.companyId) || String(a.partnerName || "").localeCompare(String(b.partnerName || ""), "pt-BR"));
+  },
+
+  resultadosHtml() {
     if (!this.items.length) {
       return `<div class="pp-lista-vazia">Nenhuma prestação de contas cadastrada.</div>`;
     }
-    const q = this.normSearch(this.listaBusca);
-    const grupos = { parceria: [], sociedade: [], mista: [] };
-    this.items.forEach((raw) => {
-      const p = this.normalizeItem(raw);
-      const obras = (p.obras || []).map(o => o.code).filter(Boolean).join(", ");
-      if (q && !this.normSearch([p.partnerName, p.companyName, p.companyId, obras].join(" ")).includes(q)) return;
-      grupos[this.kindOf(p)].push(p);
-    });
-    const item = (p) => {
-      const active = p.id === this.selectedId;
+    const lista = this.itensFiltrados();
+    if (!lista.length) return `<div class="pp-lista-vazia">Nenhuma prestação encontrada com esses filtros.</div>`;
+    const linhas = lista.map((p) => {
       const nCc = (p.obras || []).reduce((acc, o) => acc + (o.costCenters || []).filter(c => c.inAccount).length, 0);
       const obras = (p.obras || []).map(o => o.code).filter(Boolean).join(", ") || "—";
-      const nPessoas = (p.socios || []).filter(s => s.id).length;
+      const pessoas = (p.socios || []).filter(s => s && s.id);
+      const nPessoas = pessoas.length;
       const rateioTxt = [...new Set((p.obras || []).map(o => o.defaultPartnerShare + "%"))].join(" / ") || "sem rateio";
       const nEmp = this.sociosPorPapel(p, "empreendedor").length;
       const nTerr = this.sociosPorPapel(p, "terrenista").length;
@@ -2964,16 +3032,56 @@ const ParametrizacaoParceiroApp = {
       const selo = faltas.length
         ? `<span class="pp-selo is-falta" title="${this.esc(faltas.map((f) => f.texto).join(" · "))}">Falta ${faltas.length === 1 ? "1 item" : faltas.length + " itens"}</span>`
         : `<span class="pp-selo is-ok">Completa</span>`;
-      return `<button type="button" class="pp-lista-item${active ? " is-on" : ""}" onclick="ParametrizacaoParceiroApp.select('${p.id}')">
-        <span class="pp-lista-nome">${this.esc(p.partnerName)}</span>
-        <span class="pp-lista-linha"><span class="pp-lista-tipo">${this.esc(this.kindLabel(p))}</span>${selo}</span>
-        <span class="pp-lista-meta">Obras ${this.esc(obras)} · ${nCc} C.C. · ${this.esc(shares)}</span>
-      </button>`;
-    };
-    const nomes = { parceria: "Parcerias", sociedade: "Sociedades", mista: "Mistas" };
-    const html = ["parceria", "sociedade", "mista"].filter((k) => grupos[k].length).map((k) =>
-      `<div class="pp-lista-grupo">${nomes[k]} <span>${grupos[k].length}</span></div>${grupos[k].map(item).join("")}`).join("");
-    return html || `<div class="pp-lista-vazia">Nada encontrado para "${this.esc(this.listaBusca)}".</div>`;
+      const nomesSocios = pessoas.map((s) => s.name).filter(Boolean);
+      const sub = nomesSocios.length ? `<div class="pp-res-sub">${this.esc(nomesSocios.slice(0, 4).join(", "))}${nomesSocios.length > 4 ? " e mais " + (nomesSocios.length - 4) : ""}</div>` : "";
+      return `<tr onclick="ParametrizacaoParceiroApp.select('${p.id}')">
+        <td><span class="pp-res-emp">${this.esc(p.companyId)}</span> ${this.esc(p.companyName || this.nomeEmpresa(p.companyId))}</td>
+        <td><b>${this.esc(p.partnerName)}</b>${sub}</td>
+        <td><span class="pp-lista-tipo">${this.esc(this.kindLabel(p))}</span></td>
+        <td>${this.esc(obras)}</td>
+        <td class="pp-res-num">${nCc}</td>
+        <td>${this.esc(shares)}</td>
+        <td>${selo}</td>
+        <td class="pp-res-acoes"><button type="button" title="Editar" onclick="event.stopPropagation();ParametrizacaoParceiroApp.select('${p.id}')"><i data-lucide="pencil"></i></button></td>
+      </tr>`;
+    }).join("");
+    return `<div class="pp-res-total">${lista.length} ${lista.length === 1 ? "prestação" : "prestações"}</div>
+      <div class="pp-res-wrap"><table class="pp-res">
+        <thead><tr><th>Empresa</th><th>Parceiro / sócio</th><th>Tipo</th><th>Obras</th><th>C.C.</th><th>Rateio / participação</th><th>Situação</th><th>Ações</th></tr></thead>
+        <tbody>${linhas}</tbody>
+      </table></div>`;
+  },
+
+  consultaHtml() {
+    const f = this.filtros || {};
+    const opt = (v, t, sel) => `<option value="${this.esc(v)}"${String(sel) === String(v) ? " selected" : ""}>${this.esc(t)}</option>`;
+    return `<div class="pp-consulta">
+      <div class="crm-card pp-param">
+        <div class="pp-param-tit">Parâmetros da consulta</div>
+        <div class="pp-param-campos">
+          <label>Empresa
+            <select id="pp-f-empresa">${opt("", "Todas", f.empresa)}${this.opcoesEmpresas().map(([id, nome]) => opt(id, id + " — " + nome, f.empresa)).join("")}</select>
+          </label>
+          <label>Sócio / parceiro
+            <select id="pp-f-pessoa">${opt("", "Todos", f.pessoa)}${this.opcoesPessoas().map((n) => opt(n, n, f.pessoa)).join("")}</select>
+          </label>
+          <label>Tipo
+            <select id="pp-f-tipo">${opt("", "Todos", f.tipo)}${opt("parceria", "Parceria", f.tipo)}${opt("sociedade", "Sociedade", f.tipo)}${opt("mista", "Mista", f.tipo)}</select>
+          </label>
+          <label>Busca rápida
+            <input id="pp-lista-busca" placeholder="Parceiro, obra ou empresa" value="${this.esc(this.listaBusca || "")}"
+              oninput="ParametrizacaoParceiroApp.listaBusca=this.value;ParametrizacaoParceiroApp.renderListOnly()">
+          </label>
+          <div class="pp-param-btns">
+            <button type="button" class="btn btn-primary" onclick="ParametrizacaoParceiroApp.consultar()"><i data-lucide="search" style="width:15px;"></i> Consultar</button>
+            <button type="button" class="btn pp-btn-limpar" onclick="ParametrizacaoParceiroApp.limparFiltros()">Limpar</button>
+            <button type="button" class="btn btn-primary" onclick="ParametrizacaoParceiroApp.startNew()"><i data-lucide="plus" style="width:15px;"></i> Nova prestação de contas</button>
+          </div>
+        </div>
+      </div>
+      <div class="pp-res-tit">Resultados da consulta</div>
+      <div id="pp-list">${this.resultadosHtml()}</div>
+    </div>`;
   },
 
   esc(s) {
@@ -3018,28 +3126,19 @@ const ParametrizacaoParceiroApp = {
     if (!root) return;
     const p = this.selectedId === "__new__" ? null : this.current();
     if (p && !this.selectedObraCode && p.obras[0]) this.selectedObraCode = p.obras[0].code;
-    root.innerHTML = `
+    const editando = this.modo === "edicao" && (this.selectedId === "__new__" || p);
+    root.innerHTML = editando ? `
       <div class="pp-tela">
-        <div class="pp-shell">
-          <div class="pp-lado">
-            <div class="pp-lado-topo">
-              <button onclick="ParametrizacaoParceiroApp.startNew()" class="btn btn-primary" style="width:100%;height:34px;font-size:0.8rem;">
-                <i data-lucide="plus" style="width:14px;"></i> Nova prestação de contas
-              </button>
-              <div class="pp-busca">
-                <i data-lucide="search"></i>
-                <input id="pp-lista-busca" placeholder="Buscar parceiro, obra ou empresa" value="${this.esc(this.listaBusca || "")}"
-                  oninput="ParametrizacaoParceiroApp.listaBusca=this.value;ParametrizacaoParceiroApp.renderListOnly()">
-              </div>
-            </div>
-            <div id="pp-list">${this.listHtml()}</div>
-          </div>
+        <div class="pp-edicao-topo">
+          <button type="button" class="btn btn-outline" onclick="ParametrizacaoParceiroApp.voltarConsulta()"><i data-lucide="arrow-left" style="width:15px;"></i> Voltar para a consulta</button>
+        </div>
+        <div class="pp-shell pp-shell-cheia">
           <div id="pp-detail-scroll">
-            ${this.selectedId === "__new__" ? this.newFormHtml() : (p ? this.detailHtml(p) : this.emptyHtml())}
+            ${this.selectedId === "__new__" ? this.newFormHtml() : this.detailHtml(p)}
           </div>
         </div>
       </div>
-    `;
+    ` : `<div class="pp-tela">${this.consultaHtml()}</div>`;
     if (window.lucide) lucide.createIcons();
     this.bindVinculoFiltros();
     if (this.rateioBusca && (this.detailTab === "rateio") && document.getElementById("pp-tree-scroll")) this.filtrarRateio(this.rateioBusca);
@@ -3083,7 +3182,7 @@ const ParametrizacaoParceiroApp = {
       </div>
       <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary" onclick="ParametrizacaoParceiroApp.createFromForm()">Criar prestação de contas</button>
-        <button class="btn btn-cancel" onclick="ParametrizacaoParceiroApp.selectedId=ParametrizacaoParceiroApp.items[0]&&ParametrizacaoParceiroApp.items[0].id;ParametrizacaoParceiroApp.render()">Cancelar</button>
+        <button class="btn btn-cancel" onclick="ParametrizacaoParceiroApp.selectedId=ParametrizacaoParceiroApp.items[0]&&ParametrizacaoParceiroApp.items[0].id;ParametrizacaoParceiroApp.voltarConsulta()">Cancelar</button>
       </div>
     </div>`;
   },
