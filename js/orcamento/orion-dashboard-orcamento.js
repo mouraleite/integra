@@ -182,6 +182,7 @@ const OrionDashOrcamento = {
       app.render = function () {
         orig.apply(this, arguments);
         if (this !== app) return; // Orçado × Realizado herda do Resumo: sem a barra
+        if (app.semBarra) return; // aberta pelo menu Orçamento › Acompanhamento por área: só a tela, sem as outras abas
         const root = typeof this.root === "function" ? this.root() : null;
         if (!root) return;
         OrionDashOrcamento.estilos();

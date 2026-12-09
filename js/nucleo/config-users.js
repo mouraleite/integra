@@ -268,6 +268,14 @@ const ConfigUsersApp = {
     )) {
       savedPerms.mod_gerencial = true;
     }
+    // Orçamento › Acompanhamento por área: quem abria a aba pelo Dashboard de orçamento (Análise de orçamento) continua vendo.
+    ["acessar", "visualizar", "editar"].forEach((flag) => {
+      if (savedPerms["sub_orc_geral_acompanhamento_area_" + flag] == null && savedPerms["sub_orion_geral_analise_orcamento_" + flag] === true) {
+        savedPerms["sub_orc_geral_acompanhamento_area_" + flag] = true;
+        savedPerms.mod_orc = true;
+        savedPerms.sub_orc_geral = true;
+      }
+    });
     // Módulo Viabilidade: Projetos › Viabilidade dava a tela; Premissas da viabilidade dá as Configurações do módulo.
     if (savedPerms.mod_projetos === true && savedPerms.sub_orion_geral_viabilidades_acessar == null) {
       savedPerms.sub_orion_geral_viabilidades_acessar = true;
@@ -581,7 +589,8 @@ const ConfigUsersApp = {
       submodules: [{ name: "Orçamento", key: "sub_orc_geral", actions: [
         { id: "novo_orcamento", label: "Novo orçamento", permBase: "sub_orc_geral_novo_orcamento" },
         { id: "novo_forecast", label: "Novo forecast", permBase: "sub_orc_geral_novo_forecast" },
-        { id: "acompanhamento", label: "Acompanhamento", permBase: "sub_fin_orc_orcamento" }
+        { id: "acompanhamento", label: "Acompanhamento", permBase: "sub_fin_orc_orcamento" },
+        { id: "acompanhamento_area", label: "Acompanhamento por área", permBase: "sub_orc_geral_acompanhamento_area" }
       ] }]
     },
     {

@@ -1374,6 +1374,9 @@
             <li data-tab="orcamento" data-module="sub_fin_orc_orcamento_acessar">
               <a onclick="switchTab('orcamento', 'Acompanhamento')">Acompanhamento</a>
             </li>
+            <li data-tab="orcamento-area" data-module="sub_orc_geral_acompanhamento_area_acessar">
+              <a onclick="switchTab('orcamento-area', 'Acompanhamento por área')">Acompanhamento por área</a>
+            </li>
           </ul>
         </li>
         <li class="nav-item nav-group" data-module="mod_projetos">
@@ -1960,6 +1963,11 @@
       </section>
 
       <!-- TAB: ÓRION (TRANSIÇÃO) - ACOMPANHAMENTO DE ORÇAMENTO POR ÁREA (mesma tela, grupos 04 e 05) -->
+      <!-- TAB: ORÇAMENTO › ACOMPANHAMENTO POR ÁREA (a mesma tela do Dashboard de orçamento, sem a barra das abas) -->
+      <section id="tab-orcamento-area" class="tab-pane" style="display: none;">
+        <div id="orcamento-area-host"></div>
+      </section>
+
       <section id="tab-orion-analise-area" class="tab-pane" style="display: none;">
         <div id="orion-analise-area-root" style="padding: 16px;"></div>
       </section>
@@ -9222,7 +9230,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=4f66fdae8e"></script>
+  <script defer src="js/nucleo/app.js?v=4f6fc07e9b"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=eeeb51e903"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
@@ -9268,7 +9276,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=a8570624be"></script>
   <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
-  <script defer src="js/nucleo/config-users.js?v=1216b7a7d7"></script>
+  <script defer src="js/nucleo/config-users.js?v=f9eae0432e"></script>
   <script defer src="js/nucleo/suporte.js?v=97023b5471"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=fb6b8755b6"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=4f7efa8871"></script>
@@ -9381,10 +9389,11 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-analise.js?v=dd727cd159"></script>
   <script defer src="js/orcamento/orion-orcado-realizado.js?v=f5325f5746"></script>
   <script defer src="js/orcamento/orion-receita-origem.js?v=882d0e2994"></script>
-  <script defer src="js/orcamento/orion-dashboard-orcamento.js?v=ca9d862874"></script>
+  <script defer src="js/orcamento/orion-dashboard-orcamento.js?v=dd0ec512e7"></script>
   <script defer src="js/orcamento/orion-recebimento-grupo.js?v=7adfa4cec8"></script>
   <script defer src="js/orcamento/orion-dash-consolidado.js?v=d1124ae6b9"></script>
   <script defer src="js/orcamento/orion-dash-planos.js?v=270a874b65"></script>
+  <script defer src="js/orcamento/orcamento-area.js?v=d4a96d0dd6"></script>
   <script defer src="js/orcamento/orion-acompanhamento.js?v=e595254b25"></script>
   <script defer src="js/orcamento/orion-acompanhamento-calc.js?v=bab16f9bd4"></script>
   <script defer src="js/orcamento/orion-obras.js?v=ddba2aaab9"></script>

@@ -3835,7 +3835,7 @@ window.bootEngenhariaCaucao = function () {
     "orion-oxr": "orcamento", "orion-analitico": "orcamento", "orion-analise": "orcamento", "orion-analise-area": "orcamento", "orion-dfcv": "orcamento", "orion-dfc": "orcamento",
     "orion-viabilidades": "orcamento", "orion-obras": "orcamento", "orion-obras-dfc": "orcamento", "orion-acompanhamento": "orcamento",
     "orion-premissas": "orcamento", "orion-fechamento": "orcamento", "orion-departamentos": "orcamento",
-    "viabilidade-config": "orcamento"
+    "viabilidade-config": "orcamento", "orcamento-area": "orcamento"
   };
   var grupoPronto = {};
   var grupoEmCurso = {};
@@ -4165,6 +4165,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "orion-analitico": "Analítico de gastos (Órion)",
     "orion-analise": "Análise de orçamento (Órion)",
     "orion-analise-area": "Dashboard de orçamento (Órion)",
+    "orcamento-area": "Acompanhamento por área",
     "orion-oxr": "Orçado × Realizado (Órion)",
     "orion-carga": "Carga do Órion",
     "orion-carga-sharepoint": "Carga SharePoint (Órion)",
@@ -4276,6 +4277,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "orion-analitico": "table-2",
     "orion-analise": "list-tree",
     "orion-analise-area": "layout-dashboard",
+    "orcamento-area": "layout-dashboard",
     "orion-oxr": "scale",
     "orion-carga": "upload",
     "orion-carga-sharepoint": "folder-open",
@@ -4578,6 +4580,9 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof OrionAnaliseApp !== "undefined") OrionAnaliseApp.init();
   } else if (tabId === "orion-analise-area") {
     if (typeof OrionAnaliseAreaApp !== "undefined") OrionAnaliseAreaApp.init();
+  } else if (tabId === "orcamento-area") {
+    // Orçamento › Acompanhamento por área: a aba do Dashboard de orçamento, sozinha (09/12/2026).
+    if (typeof OrcamentoArea !== "undefined") OrcamentoArea.abrir();
   } else if (tabId === "orion-analitico") {
     if (typeof OrionAnaliticoApp !== "undefined") OrionAnaliticoApp.init();
   } else if (tabId === "orion-resumo") {
@@ -8065,6 +8070,13 @@ window.permCoversMenuKey = function(perms, modKey) {
   if (perms[modKey] === true) return true;
   // Módulo Viabilidade (09/12/2026): vale quem já tinha Viabilidades/Acompanhamento do Órion, o antigo menu Projetos
   // (Viabilidade) ou a permissão das Premissas da viabilidade (vira a das Configurações do módulo).
+  // Orçamento › Acompanhamento por área (09/12/2026): vale também quem já abria a aba pelo Dashboard (Análise de orçamento).
+  if (modKey === "sub_orc_geral_acompanhamento_area_acessar" || modKey === "mod_orc") {
+    const area = Object.keys(perms).some((k) => perms[k] === true
+      && (k.indexOf("sub_orc_geral_acompanhamento_area_") === 0 || k.indexOf("sub_orion_geral_analise_orcamento_") === 0));
+    if (area) return true;
+    if (modKey === "sub_orc_geral_acompanhamento_area_acessar") return false;
+  }
   if (modKey === "mod_viabilidade" || modKey === "sub_orion_geral_viabilidades_acessar"
     || modKey === "sub_orion_geral_acompanhamento_acessar" || modKey === "sub_viab_geral_config_acessar") {
     const algum = (pref) => Object.keys(perms).some((k) => k.indexOf(pref) === 0 && perms[k] === true);
