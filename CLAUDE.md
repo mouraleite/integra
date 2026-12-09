@@ -110,3 +110,17 @@ Arquivos: `js/orcamento/orion-book.js` (abas e cálculos), `orion-book-modelos.j
 
   A v2 do gerente dá −60,8, −53,0 e −1,0. A diferença vem da correção da carteira dos centros de custo de parceiros e do Cenário 3 do Integra ter outras datas.
 - Os commits b68f209b/265e05d1 ficaram com as mensagens trocadas: parte do Book entrou no commit da Modelagem. O conteúdo final está correto.
+
+## Balanço Patrimonial gerencial (09/12/2026)
+
+O painel do Power BI da Controladoria ("BALANÇO PATRIMONIAL.pbix") passou para **Órion › Balanço Patrimonial** (permissão `sub_orion_geral_balanco_patrimonial_acessar`). Arquivos: `js/orcamento/orion-bp.js` (abas), `orion-bp-carga.js` (carga do histórico), `orion-bp-calc.js` (cálculo e fechamento do mês).
+
+- **Histórico jan/2017–nov/2026**: carga única dos números do Power BI (jan–mai/2017 são zero no próprio Power BI). Decisão do Marcelo: nada fica ligado ao SharePoint.
+  - Arquivo gerado fora do repositório: `ERP ML\Claude outputs\BP histórico.xlsx`. Script no rascunho da sessão (`ferr/gerar_bp_historico.py` + `ferr/dax.ps1`, lendo o modelo aberto no Power BI Desktop por DAX).
+  - Carga pela aba "Fechamentos e carga" (só administrador). Cada carga vira versão nova (`orion_config/bp_cargas` + `bp_cargas_dados/<id>_<parte>`); dá para voltar a uma versão anterior. O Marcelo pediu para poder recarregar porque o Power BI ainda vai ser ajustado.
+  - Conferido: totais de todos os meses, valorização anual 2018–2025 e lotes por empreendimento iguais ao Power BI. Duas linhas não se dividem sem sobra no próprio Power BI (obras por obra em 39 meses, áreas do passivo em 7): a tela mostra "Ajuste do Power BI".
+- **De dez/2026 em diante**: o Integra calcula (`OrionBPCalc.calcular`) e o administrador fecha o mês (`bp_meses/<mês>_<hora>` + índice `orion_config/bp_meses`; fechar de novo cria outra foto).
+  - Regras conferidas contra nov/26: caixa = todas as contas do Sienge no fim do mês menos a "1-1" (bateu); carteira = saldo devedor do Sienge (`customer-debt-balance`, valor presente), dividida entre os centros do empreendimento pela proporção do mês anterior (bateu, ~1% de diferença por ser a posição do dia); estoque = lotes não vendidos × área × média do R$/m² vendido nos últimos 3 meses com venda (bateu); obras a realizar = RAO da Engenharia (decisão do Marcelo); contas a pagar = títulos em aberto de distratos, obras e aquisição de áreas; SPEs com sócios: caixa como distribuição a pagar.
+  - Repetem o mês anterior: áreas para lotear, participações, benfeitorias, obras sem RAO (16600, 17700) e lotes de empreendimento fora do estoque comercial (14899).
+  - A carteira e o estoque saem na posição do dia do cálculo: fechar o mês logo no início do mês seguinte.
+- Pendências: o Marcelo decidir se aceita a diferença do RAO × relatório 642 nas obras quase prontas (13900, 14000, 14800, 16100); RAO para 16600 e 17700; cadastro de notas explicativas novas pela tela; Distribuições do mês seguem os sócios do histórico (conferir no primeiro fechamento).
