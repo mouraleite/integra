@@ -23041,6 +23041,8 @@ window.pintarPedidosLiberacaoReneg = function() {
   }
   if (!painel || painel.hidden) return;
   if (!admin) { painel.hidden = true; return; }
+  // 09/12/2026: liberado (ou recusado) o último pedido, a janela fecha sozinha em vez de ficar em "Nenhum pedido pendente".
+  if (!pendentes.length) { painel.hidden = true; return; }
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   // 02/12/2026: janela larga com a situação de hoje, a proposta simulada, as renegociações anteriores,
   // as fotos da construção e o extrato.
