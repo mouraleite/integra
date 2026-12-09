@@ -42,7 +42,7 @@
     { k: 'areas', nome: 'Áreas para lotear', fonte: 'Valor por empreendimento definido pela diretoria (digitado; vem o mês anterior).', a: 4, p: 11, digita: true },
     { k: 'part', nome: 'Participações', fonte: 'Valor por empresa (digitado; vem o mês anterior).', a: 9, digita: true },
     { k: 'benf', nome: 'Benfeitorias', fonte: 'Valor por empresa (digitado; vem o mês anterior).', a: 10, digita: true },
-    { k: 'obras', nome: 'Obras a realizar', fonte: 'RAO da Engenharia; obra sem RAO é digitada (vem o mês anterior).', a: 15 },
+    { k: 'obras', nome: 'Obras a realizar', fonte: 'RAO da Engenharia; obra sem RAO é digitada (vem o mês anterior). Calcule depois da Disponibilidade: obra sem RAO de empresa sem caixa nem carteira sai.', a: 15 },
     { k: 'pagar', nome: 'Contas a pagar', fonte: 'Títulos em aberto de distratos, obras e áreas; caixa das SPEs com sócios. Precisa da Disponibilidade fechada.', a: 16 },
     { k: 'dist', nome: 'Distribuições do mês', fonte: 'Pagamentos do mês aos sócios da Moura Leite.', a: 17 }
   ];
@@ -285,7 +285,9 @@
       catch (e) { this.aviso(avisos, 'RAO não lido; as obras vêm com o valor do mês anterior para digitar.'); }
       const raoObra = {};
       raos.forEach((r) => { if (String(r.ref_mes) > x.mes) return; const obra = (String(r.obra_nome || '').match(/^(\d{5})/) || [])[1] || String(r.obra_cc); if (!raoObra[obra] || r.ref_mes > raoObra[obra].ref_mes) raoObra[obra] = r; });
-      const ativa = new Set(Object.values(x.ccAnt).filter((a) => a[C.CVF_A] || a[C.A_Estoque] || a[C.A_Areas]).map((a) => a[2]).concat(x.empresas.filter((e) => Math.abs(x.resAnt[e][8] || 0) > 1)));
+      // empresa ainda ativa: com carteira, estoque ou áreas, ou com caixa (o do mês, se a Disponibilidade já foi calculada)
+      const disp = this.fotoDe(x.mes, 'disp'), caixaDe = (e) => (disp ? disp.dados.caixa[e] || 0 : x.resAnt[e][8] || 0);
+      const ativa = new Set(Object.values(x.ccAnt).filter((a) => a[C.CVF_A] || a[C.A_Estoque] || a[C.A_Areas]).map((a) => a[2]).concat(x.empresas.filter((e) => Math.abs(caixaDe(e)) > 1)));
       new Set(x.obAnt.map((r) => r[3]).concat(Object.keys(raoObra))).forEach((obra) => {
         const a = x.obAnt.find((r) => r[3] === obra), r = raoObra[obra];
         const produto = (a && a[4]) || (x.D.cad[obra] && x.D.cad[obra][0]) || '';
