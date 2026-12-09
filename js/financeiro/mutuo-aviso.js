@@ -74,7 +74,8 @@ const MutuoAviso = {
     for (const op of this.OPERACOES) {
       let ex = null;
       try { ex = await fb.lerExecucaoMutuo(op.id + "_" + aaaamm); } catch (e) { return null; }
-      const centros = ex && ex.centros ? Object.keys(ex.centros) : [];
+      // ND de teste desfeita (título excluído no Sienge) não conta como feita.
+      const centros = ex && ex.centros ? Object.keys(ex.centros).filter((k) => !/^Teste desfeito/i.test(String((ex.centros[k] || {}).erroTitulo || ""))) : [];
       if (!centros.length) out.push(op);
     }
     return out;
