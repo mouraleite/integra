@@ -363,7 +363,10 @@ async function handler(req, res) {
       const etapa = async (nome, fn) => {
         try { return await fn(); } catch (e) {
           const acesso = e && (e.status === 401 || e.status === 403);
-          throw new Error(nome + ": " + e.message + (acesso ? " — o login funcionou, mas o usuário da API (DOMMUS_USUARIO) não tem permissão para este recurso no Conecta. Peça ao Dommus para liberar no perfil dele." : ""));
+          if (!acesso) throw new Error(nome + ": " + e.message);
+          // Detalhe técnico fica no log da Vercel; a tela recebe uma frase curta.
+          console.warn("[dommus] " + nome + ": " + e.message);
+          throw new Error("O Dommus recusou (" + nome + "): o login funcionou, mas o usuário da API ainda não tem permissão para os templates do WhatsApp no Conecta. Peça ao Dommus para liberar no perfil dele.");
         }
       };
       let ref = cfg.atendimentoRef ? String(cfg.atendimentoRef) : "";
