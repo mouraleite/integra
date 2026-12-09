@@ -106,7 +106,7 @@
       const versao = window.OrionBPCarga.cfg && window.OrionBPCarga.cfg.versoes.find((v) => v.id === window.OrionBPCarga.cfg.ativa);
       r.innerHTML = `<div class="bp-tela">
         <div class="bp-topo"><div><h2>Balanço Patrimonial gerencial</h2>
-          <p class="bp-fonte">${versao ? `Histórico do Power BI até ${rotM(versao.ate)} (carga de ${new Date(versao.em).toLocaleDateString('pt-BR')}). Os meses seguintes virão do fechamento do Integra.` : 'Sem carga do histórico.'}</p></div></div>
+          <p class="bp-fonte">${versao ? `Histórico do Power BI até ${rotM(versao.ate)} (carga de ${new Date(versao.em).toLocaleDateString('pt-BR')}). ${this.D && this.D.fechados && Object.keys(this.D.fechados).length ? `Fechados pelo Integra até ${rotM(Object.keys(this.D.fechados).sort().pop())}.` : 'Os meses seguintes vêm do fechamento do Integra, linha por linha.'}` : 'Sem carga do histórico.'}</p></div></div>
         <div class="ml-tabs bp-abas">${abas.map(([k, t]) => `<button type="button" class="ml-tab ${this.aba === k ? 'is-active' : ''}" onclick="OrionBPApp.setAba('${k}')">${t}</button>`).join('')}</div>
         ${this.D && ['visao', 'comparacao', 'anual', 'evolucao', 'detalhe', 'estoque'].includes(this.aba) ? this.filtrosHtml() : ''}
         <div class="bp-corpo">${corpo}</div></div>`;
