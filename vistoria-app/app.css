@@ -45,11 +45,19 @@ main.com-nav { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
 .vd-kpi-lados { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .vd-kpi-lados > div + div { border-left: 1px solid var(--borda); padding-left: 10px; }
 .vd-kpi-lados em { display: block; font-style: normal; font-size: 0.7rem; color: var(--suave); font-weight: 600; }
-.vd-tab td.vd-emp { font-size: 0.7rem; line-height: 1.2; }
+.vd-tab { table-layout: fixed; }
+.vd-tab col.vd-col-emp { width: 58%; }
+.vd-tab td.vd-emp { font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vd-ord { border: 0; background: transparent; color: var(--suave); font-size: 0.72rem; font-weight: 700; padding: 2px 0; cursor: pointer; }
+.vd-ord.on { color: var(--verde); }
+.vd-busca { position: relative; margin: 8px 0 10px; }
+.vd-busca input { width: 100%; padding: 11px 36px 11px 12px; border: 1px solid var(--borda); border-radius: 10px; font-size: 0.92rem; background: #fff; }
+.vd-busca button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--suave); font-size: 1rem; padding: 6px; }
 .neg { color: #dc2626; }
 .var { font-weight: 800; }
 .var.sobe { color: #15803d; } .var.desce { color: #dc2626; } .var.neutro { color: #d97706; }
-.vd-graf { height: 280px; padding-bottom: 34px; }
+.vd-graf { margin-bottom: 14px; }
+.vd-graf-box { position: relative; height: 250px; }
 .vd-tit { font-weight: 800; font-size: 0.9rem; margin-bottom: 8px; color: var(--verde); }
 .vd-tab { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
 .vd-tab th { text-align: right; color: var(--suave); font-size: 0.72rem; padding: 4px; border-bottom: 1px solid var(--borda); }
@@ -58,3 +66,26 @@ main.com-nav { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
 .vd-prog { height: 6px; background: var(--claro); border-radius: 999px; margin: 12px auto 8px; max-width: 220px; overflow: hidden; }
 .vd-prog b { display: block; height: 100%; width: 4%; background: var(--verde2); transition: width .3s; }
 .carregando small { color: var(--suave); }
+
+/* 09/12/2026: menu lateral */
+header .menu-btn { border: 0; background: transparent; color: #fff; font-size: 1.5rem; line-height: 1; padding: 4px 6px; margin-right: -4px; cursor: pointer; }
+header img { padding: 0 !important; background: transparent !important; }
+.gav-fundo { position: fixed; inset: 0; z-index: 20; background: rgba(15, 23, 42, 0.45); }
+.gaveta { position: fixed; top: 0; bottom: 0; left: 0; z-index: 21; width: min(82vw, 320px); background: #fff; display: flex; flex-direction: column;
+  transform: translateX(-105%); transition: transform 0.2s ease; box-shadow: 4px 0 18px rgba(0, 0, 0, 0.18); }
+.gaveta.aberta { transform: translateX(0); }
+.gav-topo { background: var(--verde); color: #fff; padding: calc(16px + env(safe-area-inset-top)) 14px 16px; display: flex; align-items: center; gap: 10px; }
+.gav-topo img { width: 44px; height: 44px; border-radius: 50%; }
+.gav-topo div { flex: 1; min-width: 0; }
+.gav-topo b { display: block; font-size: 1rem; }
+.gav-topo span { display: block; font-size: 0.75rem; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gav-fechar { border: 0; background: transparent; color: #fff; font-size: 1.2rem; padding: 4px 6px; }
+.gav-lista { flex: 1; overflow-y: auto; padding: 8px 0; }
+.gav-item { position: relative; width: 100%; display: flex; align-items: center; gap: 12px; border: 0; background: transparent; padding: 13px 18px; font-size: 1rem; color: var(--texto); text-align: left; cursor: pointer; }
+.gav-item.on { background: var(--claro); color: var(--verde); font-weight: 700; }
+.gav-ic { font-size: 1.3rem; width: 28px; text-align: center; }
+.gav-tx { flex: 1; }
+.gav-qtd { position: static !important; }
+.gav-sair { margin: 10px 14px calc(14px + env(safe-area-inset-bottom)); padding: 12px; border: 1px solid var(--borda); border-radius: 10px; background: #fff; color: #b91c1c; font-weight: 700; font-size: 0.95rem; }
+.vd-busca input::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
+.vd-tab th { white-space: nowrap; }

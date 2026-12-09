@@ -8,7 +8,8 @@
   "use strict";
 
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-  const est = { carregando: false, carregado: false, erro: "", ano: 0, meses: [], grafico: null, atualizadoEm: null, raiz: null };
+  const est = { carregando: false, carregado: false, erro: "", ano: 0, meses: [], grafico: null, atualizadoEm: null, raiz: null,
+    busca: "", ordem: { campo: "saldo", desc: true } };
 
   // Sienge sem o sienge-api.js inteiro (ele é do computador): GET no proxy com o token e nova tentativa em 429/5xx.
   if (typeof window.siengeFetchWithRetry !== "function") {
@@ -124,7 +125,20 @@
       <button type="button" class="vd-link" id="vd-todos">Ano todo</button>
       <button type="button" class="vd-link" id="vd-atual">Mês atual</button>
     </div>
-    <div class="vd-meses">${meses}</div>`;
+    <div class="vd-meses">${meses}</div>
+    <div class="vd-busca"><input type="search" id="vd-busca" list="vd-busca-ops" placeholder="Buscar empresa, cidade ou empreendimento" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="vd-busca-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>`;
+  }
+
+  /** Sugestões da busca: cidades, empresas e empreendimentos dos contratos lidos. */
+  function opcoesBusca(A) {
+    const set = new Set();
+    try {
+      const o = A.opcoesFiltros();
+      o.cidades.forEach((c) => set.add(c));
+      o.empresas.forEach((e) => set.add(String(e[1] || "")));
+      (A.state.rawMonths || []).forEach((r) => (r.vendas || []).concat(r.distratos || []).forEach((c) => set.add(A.resolveEnterprise(c).name)));
+    } catch (e) {}
+    return [...set].filter(Boolean).sort((a, b) => a.localeCompare(b, "pt-BR")).map((t) => `<option value="${esc(t)}">`).join("");
   }
 
   function pintar() {
@@ -146,6 +160,7 @@
     A.state.year = est.ano;
     A.state.months = A.normalizeMonths(est.ano, est.meses);
     est.meses = A.state.months;
+    A.state.fTexto = est.busca;
     const g = A.aggregate();
     const periodo = A.periodLabel(g.months) + "/" + String(g.year).slice(2);
     const ytd = A.ytdLabel(g.maxMonth);
@@ -153,9 +168,12 @@
     const liqAnt = g.vendasPeriodoAnt - g.distratosPeriodoAnt;
     const liqAno = g.vendasAno - g.distratosAno;
     const liqAnoAnt = g.vendasAnoAnt - g.distratosAnoAnt;
+    const valor = (p, campo) => (campo === "vendas" ? p.vendas : campo === "distratos" ? p.distratos : p.vendas - p.distratos);
+    const ord = est.ordem;
     const prods = Object.keys(g.produtos).map((nome) => Object.assign({ nome }, g.produtos[nome]))
       .filter((p) => p.vendas || p.distratos)
-      .sort((a, b) => (b.vendas - b.distratos) - (a.vendas - a.distratos) || b.vendas - a.vendas);
+      .sort((a, b) => (ord.desc ? 1 : -1) * (valor(b, ord.campo) - valor(a, ord.campo)) || b.vendas - a.vendas);
+    const th = (campo, rot) => `<th><button type="button" class="vd-ord${ord.campo === campo ? " on" : ""}" data-ord="${campo}">${rot}${ord.campo === campo ? (ord.desc ? " ▼" : " ▲") : ""}</button></th>`;
 
     raiz.innerHTML = `${filtrosHtml()}
       <div class="vd-barra"><span>Atualizado às ${est.atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="vd-atualizar">Atualizar</button></div>
@@ -171,10 +189,10 @@
             <div><em>No ano · ${esc(ytd)}</em><b class="${k.cls}">${int(k.a)}</b><span>${variacao(k.a, k.aa, k.inv)}</span></div>
           </div></div>`).join("")}
       </div>
-      <div class="card vd-graf"><div class="vd-tit">Vendas × Distratos por mês</div><canvas id="vd-chart" height="220"></canvas></div>
+      <div class="card vd-graf"><div class="vd-tit">Vendas × Distratos por mês</div><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
       <div class="card"><div class="vd-tit">Por empreendimento · ${esc(periodo)}</div>
-        ${prods.length ? `<table class="vd-tab"><thead><tr><th>Empreendimento</th><th>Vend.</th><th>Dist.</th><th>Líq.</th></tr></thead><tbody>
-          ${prods.map((p) => `<tr><td class="vd-emp">${esc(A.prodLabel(p.id, p.nome))}</td><td>${int(p.vendas)}</td><td class="neg">${int(p.distratos)}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
+        ${prods.length ? `<table class="vd-tab"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
+          ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${int(p.vendas)}</td><td class="neg">${int(p.distratos)}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
         </tbody></table>` : `<div class="vazio">Nenhuma venda ou distrato no período.</div>`}
       </div>`;
 
@@ -182,6 +200,34 @@
     raiz.querySelector("#vd-todos").onclick = () => { est.meses = A.availableMonths(est.ano); recarregar(false); };
     raiz.querySelector("#vd-atual").onclick = () => { const { yNow, mNow } = A.todayParts(); est.meses = [est.ano === yNow ? mNow : 12]; recarregar(false); };
     raiz.querySelector("#vd-atualizar").onclick = () => recarregar(true);
+    raiz.querySelectorAll("[data-ord]").forEach((b) => {
+      b.onclick = () => {
+        const campo = b.getAttribute("data-ord");
+        est.ordem = est.ordem.campo === campo ? { campo, desc: !est.ordem.desc } : { campo, desc: true };
+        pintar();
+      };
+    });
+    const busca = raiz.querySelector("#vd-busca");
+    if (busca) {
+      const dl = document.createElement("datalist");
+      dl.id = "vd-busca-ops";
+      dl.innerHTML = opcoesBusca(A);
+      busca.after(dl);
+      let espera = null;
+      busca.oninput = () => {
+        clearTimeout(espera);
+        espera = setTimeout(() => {
+          const pos = busca.selectionStart;
+          est.busca = busca.value;
+          A._mesesTr = null;
+          pintar();
+          const novo = est.raiz && est.raiz.querySelector("#vd-busca");
+          if (novo) { novo.focus(); try { novo.setSelectionRange(pos, pos); } catch (e) {} }
+        }, 300);
+      };
+      const limpar = raiz.querySelector("#vd-busca-limpar");
+      if (limpar) limpar.onclick = () => { est.busca = ""; A._mesesTr = null; pintar(); };
+    }
     raiz.querySelectorAll("[data-mes]").forEach((b) => {
       b.onclick = () => {
         const m = Number(b.getAttribute("data-mes"));

@@ -495,6 +495,13 @@ const ComercialApp = {
     if (st.fCidade && this.cityFromName(this.resolveEnterprise(c).name) !== st.fCidade) return false;
     if (st.fEmpresa && this.empresaDe(c).id !== st.fEmpresa) return false;
     if (st.fOrigem && this.origemDe(c) !== st.fOrigem) return false;
+    // 09/12/2026: busca livre (Integra no celular): empreendimento, cidade ou empresa, sem acento. Vazia = sem filtro.
+    if (st.fTexto) {
+      const f = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+      const nome = this.resolveEnterprise(c).name;
+      const alvo = f(nome) + ' | ' + f(this.cityFromName(nome)) + ' | ' + f(this.empresaDe(c).nome);
+      if (alvo.indexOf(f(st.fTexto).trim()) < 0) return false;
+    }
     return true;
   },
   setFiltro(campo, v) { this.state[campo] = v || ''; this._mesesTr = null; this.updateDashboardUI(); },
@@ -504,7 +511,7 @@ const ComercialApp = {
    */
   mesesTratados() {
     const raw = this.state.rawMonths || [], st = this.state;
-    const chave = raw.length + '|' + raw.reduce((s, r) => s + (r.vendas || []).length + (r.distratos || []).length, 0) + '|' + st.fCidade + '|' + st.fEmpresa + '|' + st.fOrigem + '|' + (st.origemLotes ? st.origemLotes.length : -1) + '|' + (st.mega ? st.mega.length : -1);
+    const chave = raw.length + '|' + raw.reduce((s, r) => s + (r.vendas || []).length + (r.distratos || []).length, 0) + '|' + st.fCidade + '|' + st.fEmpresa + '|' + st.fOrigem + '|' + (st.fTexto || '') + '|' + (st.origemLotes ? st.origemLotes.length : -1) + '|' + (st.mega ? st.mega.length : -1);
     if (this._mesesTr && this._mesesTrChave === chave) return this._mesesTr;
     const mapa = new Map(), vistosV = new Set(), vistosD = new Set();
     const linha = (y, m) => { const k = y + '-' + m; if (!mapa.has(k)) mapa.set(k, { year: y, month: m, vendas: [], distratos: [] }); return mapa.get(k); };

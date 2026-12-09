@@ -290,14 +290,33 @@
         <span class="nav-ic">${m.icone}</span>${esc(m.nome)}${m.id === "vistoria" && novas ? `<span class="nav-qtd">${novas}</span>` : ""}
       </button>`).join("");
 
+    /* 09/12/2026: menu lateral (☰) com Início, os módulos liberados e Sair. Módulo novo em MODULOS entra sozinho. */
+    const itensMenu = [{ id: "inicio", nome: "Início", icone: "🏠" }].concat(mods).map((m) => `<button type="button" data-ir="${m.id}" class="gav-item${estado.tela === m.id ? " on" : ""}">
+        <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd">${novas}</span>` : ""}
+      </button>`).join("");
     raiz.innerHTML = `<header>
+        <button type="button" class="menu-btn" id="menu-abrir" aria-label="Abrir menu">☰</button>
         <img src="/vistoria-app/icone-192.png" alt="">
         <div class="tit"><b>${esc(TITULOS[estado.tela] || "Integra")}</b><span>${esc(estado.usuario.email)}</span></div>
-        <button type="button" id="sair">Sair</button>
       </header>
+      <div class="gav-fundo" id="gav-fundo" hidden></div>
+      <aside class="gaveta" id="gaveta" aria-hidden="true">
+        <div class="gav-topo">
+          <img src="/vistoria-app/icone-192.png" alt="">
+          <div><b>${esc(estado.usuario.nome || "Integra")}</b><span>${esc(estado.usuario.email)}</span></div>
+          <button type="button" class="gav-fechar" id="gav-fechar" aria-label="Fechar menu">✕</button>
+        </div>
+        <div class="gav-lista">${itensMenu}</div>
+        <button type="button" class="gav-sair" id="sair">Sair</button>
+      </aside>
       <main class="com-nav">${conteudo}</main>
       <nav class="nav-inf">${nav}</nav>`;
     document.getElementById("sair").onclick = sair;
+    const gav = document.getElementById("gaveta"), fundo = document.getElementById("gav-fundo");
+    const menu = (abrir) => { gav.classList.toggle("aberta", abrir); gav.setAttribute("aria-hidden", abrir ? "false" : "true"); fundo.hidden = !abrir; };
+    document.getElementById("menu-abrir").onclick = () => menu(true);
+    document.getElementById("gav-fechar").onclick = () => menu(false);
+    fundo.onclick = () => menu(false);
     raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
     if (estado.tela === "vistoria") {
       document.getElementById("atualizar").onclick = recarregar;
