@@ -1183,7 +1183,9 @@ const ComercialApp = {
     this.renderFiltrosExtra();
     if (!this.state.origemLotes) this.carregarOrigemLotes();
     if (!this.state.mega) this.carregarMega();
-    set('comercial-produto-period', periodLbl + ' · ' + agg.year + '  ·  acum. ' + ytdLbl);
+    set('comercial-produto-period', this.state.acum ? 'acum. ' + ytdLbl + ' · ' + agg.year : periodLbl + ' · ' + agg.year);
+    set('com-resumo-botoes', this.acumSeg());
+    this.aplicarAcum();
     this.renderProdutoTable(agg);
 
     const upd = document.getElementById('comercial-updated');
@@ -1198,6 +1200,24 @@ const ComercialApp = {
     else if (this.ABAS_EXTRA && this.ABAS_EXTRA.includes(this.state.aba)) this.renderExtra();
     else this.renderCharts(agg);
     if (window.lucide) window.lucide.createIcons();
+  },
+
+  /** 09/12/2026: botão "dez | Acumulado jan–dez" (um só para o dashboard): os cartões mostram uma coluna só e a
+   *  tabela Por produto mostra só o período escolhido. Os números são os mesmos; muda só o que aparece. */
+  acumSeg() {
+    const { months, maxMonth } = this.currentPeriod();
+    return this.segHtml('setAcum', [['per', this.periodLabel(months)], ['acum', 'Acumulado ' + this.ytdLabel(maxMonth)]], this.state.acum ? 'acum' : 'per');
+  },
+  setAcum(k) {
+    this.state.acum = k === 'acum';
+    this.aplicarAcum();
+    if (!this.state.loaded) return;
+    if (this.state.aba === 'resumo') this.updateDashboardUI();
+    else if (this.ABAS_EXTRA && this.ABAS_EXTRA.includes(this.state.aba)) this.renderExtra();
+  },
+  aplicarAcum() {
+    const d = document.querySelector('#tab-dashboard-comercial .com-dash');
+    if (d) d.classList.toggle('is-acum', !!this.state.acum);
   },
 
   sortValue(row, key) {
@@ -1240,21 +1260,17 @@ const ComercialApp = {
   renderProdutoTable(agg) {
     const thead = document.getElementById('comercial-table-head');
     const tbody = document.getElementById('comercial-table-body');
+    // 09/12/2026: uma coluna de cada (período ou acumulado, pelo botão "dez | Acumulado")
+    const acum = !!this.state.acum;
+    if (/Ytd$/.test(this.state.sortKey || '')) this.state.sortKey = this.state.sortKey.replace(/Ytd$/, '');
     if (thead) {
       thead.innerHTML = `
         <tr>
-          ${this.thSort('name', 'Produto', 'com-th-prod', true)}
-          <th colspan="3" class="com-th-mensal">Período</th>
-          <th colspan="3" class="com-th-acum">Acumulado</th>
-          <th rowspan="2" class="com-th-lupa" aria-label="Detalhe"></th>
-        </tr>
-        <tr>
+          ${this.thSort('name', 'Produto', 'com-th-prod')}
           ${this.thSort('vendas', 'Vendas', 'com-th-venda')}
-          ${this.thSort('distratos', 'Distrato', 'com-th-dist')}
-          ${this.thSort('var', 'Variação', 'com-th-var')}
-          ${this.thSort('vendasYtd', 'Vendas', 'com-th-venda com-th-acum-col')}
-          ${this.thSort('distratosYtd', 'Distrato', 'com-th-dist com-th-acum-col')}
-          ${this.thSort('varYtd', 'Variação', 'com-th-var com-th-acum-col')}
+          ${this.thSort('distratos', 'Distratos', 'com-th-dist')}
+          ${this.thSort('var', 'Saldo', 'com-th-var')}
+          <th class="com-th-lupa" aria-label="Detalhe"></th>
         </tr>`;
     }
     if (!tbody) return;
@@ -1263,10 +1279,8 @@ const ComercialApp = {
       return {
         name,
         id: d.id || '',
-        v: d.vendas || 0,
-        d: d.distratos || 0,
-        vy: d.vendasYtd || 0,
-        dy: d.distratosYtd || 0
+        v: (acum ? d.vendasYtd : d.vendas) || 0,
+        d: (acum ? d.distratosYtd : d.distratos) || 0
       };
     });
     const dir = this.state.sortDir === 'asc' ? 1 : -1;
@@ -1286,12 +1300,12 @@ const ComercialApp = {
       return `<td class="${cls}">${this.fmtInt(n)}</td>`;
     };
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:20px;color:#64748b;">Nenhum dado no período.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;color:#64748b;">Nenhum dado no período.</td></tr>';
       if (window.lucide) window.lucide.createIcons();
       return;
     }
-    let totV = 0, totD = 0, totVY = 0, totDY = 0;
-    rows.forEach((r) => { totV += r.v; totD += r.d; totVY += r.vy; totDY += r.dy; });
+    let totV = 0, totD = 0;
+    rows.forEach((r) => { totV += r.v; totD += r.d; });
     const selected = this.state.selectedProduct || '';
     // 09/12/2026: o Resumo mostra os 6 primeiros (na ordem escolhida) e soma o resto em "Outros"; "Ver todos" abre o detalhe
     const MAX = 6;
@@ -1304,20 +1318,17 @@ const ComercialApp = {
       const on = selected === r.name;
       return `<tr class="com-prod-row${i % 2 ? ' is-alt' : ''}${on ? ' is-selected' : ''}" onclick="ComercialApp.selectProduct(${this.esc(JSON.stringify(r.name))})">
         <td class="com-prod-name" title="${this.esc(this.prodLabel(r.id, r.name))}">${this.prodLabelHtml(r.id, r.name)}</td>
-        ${num(r.v, 'venda')}${num(r.d, 'distrato')}${num(r.v - r.d, 'var')}
-        ${num(r.vy, 'venda')}${num(r.dy, 'distrato')}${num(r.vy - r.dy, 'var')}${lupa(r)}
+        ${num(r.v, 'venda')}${num(r.d, 'distrato')}${num(r.v - r.d, 'var')}${lupa(r)}
       </tr>`;
     }).join('') + (resto.length ? (() => {
-      const o = resto.reduce((acc, r) => ({ v: acc.v + r.v, d: acc.d + r.d, vy: acc.vy + r.vy, dy: acc.dy + r.dy }), { v: 0, d: 0, vy: 0, dy: 0 });
+      const o = resto.reduce((acc, r) => ({ v: acc.v + r.v, d: acc.d + r.d }), { v: 0, d: 0 });
       return `<tr class="com-prod-row com-prod-outros" onclick="ComercialApp.detTodosProdutos()" title="Ver todos os produtos">
         <td class="com-prod-name">Outros (${resto.length})</td>
-        ${num(o.v, 'venda')}${num(o.d, 'distrato')}${num(o.v - o.d, 'var')}
-        ${num(o.vy, 'venda')}${num(o.dy, 'distrato')}${num(o.vy - o.dy, 'var')}<td class="com-td-lupa"></td>
+        ${num(o.v, 'venda')}${num(o.d, 'distrato')}${num(o.v - o.d, 'var')}<td class="com-td-lupa"></td>
       </tr>`;
     })() : '') + `<tr class="com-dash-total">
         <td class="com-prod-name">Total</td>
-        ${num(totV, 'venda')}${num(totD, 'distrato')}${num(totV - totD, 'var')}
-        ${num(totVY, 'venda')}${num(totDY, 'distrato')}${num(totVY - totDY, 'var')}<td></td>
+        ${num(totV, 'venda')}${num(totD, 'distrato')}${num(totV - totD, 'var')}<td></td>
       </tr>`;
     if (window.lucide) window.lucide.createIcons();
   },

@@ -1250,7 +1250,8 @@
     },
     visaoSeg() {
       const rot = { vendas: 'Planos e preço', distratos: 'Motivos e restituição', estoque: 'Lotes e divergências' }[this.state.aba] || 'Análise';
-      return `<div class="com-visao">${this.segHtml('setVisao', [['geral', 'Visão geral'], ['analise', rot]], this.visaoDe(this.state.aba))}</div>`;
+      const acum = this.visaoDe(this.state.aba) === 'analise' ? this.acumSeg() : '';
+      return `<div class="com-visao">${acum}${this.segHtml('setVisao', [['geral', 'Visão geral'], ['analise', rot]], this.visaoDe(this.state.aba))}</div>`;
     },
     /** Variação em % (verde/vermelho); inv = menor é melhor. */
     varPc(v, p, inv) {
@@ -1396,7 +1397,7 @@
       } else if (aba === 'estoque') {
         if (geral) { box.innerHTML = this.htmlGeralEstoque(); this.graficosGeralEstoque(); } else { box.innerHTML = this.visaoSeg() + this.htmlEstoque(); this.graficosEstoque(); }
       }
-      else if (aba === 'reservas') { box.innerHTML = this.htmlReservas(); this.graficosReservas(); }
+      else if (aba === 'reservas') { box.innerHTML = `<div class="com-visao">${this.acumSeg()}</div>` + this.htmlReservas(); this.graficosReservas(); }
       if (window.lucide) window.lucide.createIcons();
     }
   });

@@ -14362,3 +14362,19 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 
 /* 09/12/2026: Dashboard Comercial ocupa a largura toda da tela (todas as abas), sem o limite de 1480px */
 #tab-dashboard-comercial .com-dash { max-width: none; }
+
+/* 09/12/2026: botão "dez | Acumulado" do Dashboard Comercial: cartões com uma coluna só (a escolhida) */
+.com-visao { gap: 8px; align-items: center; }
+#tab-dashboard-comercial .com-dash .com-kpi-split { grid-template-columns: 1fr; }
+#tab-dashboard-comercial .com-dash .com-kpi-split > div + div { padding-left: 0; border-left: 0; }
+#tab-dashboard-comercial .com-dash:not(.is-acum) .com-kpi-split > div:nth-child(2),
+#tab-dashboard-comercial .com-dash.is-acum .com-kpi-split > div:nth-child(1) { display: none; }
+#tab-dashboard-comercial .com-dash .com-kpi-split-lbl { display: none; }
+#tab-dashboard-comercial .com-dash .com-kpi-split .com-kpi-val { font-size: 1.75rem; margin-top: 2px; }
+#tab-dashboard-comercial .com-dash .com-kpi-split .com-kpi-comp { margin-top: 2px; font-size: .74rem; }
+.com-prod-table .com-col-n { width: 17%; }
+.com-prod-table .com-col-prod { width: auto; }
+@media (min-width: 901px) {
+  #comercial-dashboard-content { position: relative; }
+  #comercial-dashboard-content > .com-visao { position: absolute; right: 0; top: -33px; margin: 0; z-index: 2; }
+}
