@@ -1624,12 +1624,43 @@ const CartaoConciliacaoBase = {
     return ((t && t.centrosCusto) || []).map((c) => [c.id, c.nome].filter(Boolean).join(" - ")).join(" · ");
   },
 
+  setSobraFiltro(campo, valor) {
+    const s = this.state;
+    s.sobraFiltro = Object.assign({ credor: "", cc: "" }, s.sobraFiltro, { [campo]: String(valor || "") });
+    clearTimeout(this._tSobra);
+    this._tSobra = setTimeout(() => {
+      this.render();
+      const el = document.getElementById("ccon-sobra-f-" + campo);
+      if (el) { const n = el.value.length; el.focus(); try { el.setSelectionRange(n, n); } catch (e) { /* sem cursor */ } }
+    }, 300);
+  },
+
+  setSobraOrdem(campo) {
+    const o = this.state.sobraOrdem || { campo: "", dir: 1 };
+    this.state.sobraOrdem = o.campo === campo ? { campo, dir: -o.dir } : { campo, dir: campo === "valor" ? -1 : 1 };
+    this.render();
+  },
+
   sobraHtml(u) {
     const s = this.state;
     const cartao = u.sobra.filter((t) => t.tipo === "cartao");
     const prev = u.sobra.filter((t) => t.tipo === "previsao");
-    const lista = s.mostrarPrevisoes ? cartao.concat(prev) : cartao;
-    const linhas = lista.sort((a, b) => a.credor.localeCompare(b.credor)).map((t) => `<tr>
+    const fs = s.sobraFiltro || { credor: "", cc: "" };
+    const qCred = this.chave(fs.credor);
+    const qCc = this.chave(fs.cc);
+    const os = s.sobraOrdem || { campo: "", dir: 1 };
+    const lista = (s.mostrarPrevisoes ? cartao.concat(prev) : cartao)
+      .filter((t) => (!qCred || this.chave(t.credor).indexOf(qCred) >= 0) && (!qCc || this.chave(this.centroCustoTexto(t)).indexOf(qCc) >= 0));
+    lista.sort((a, b) => (os.campo === "valor" ? (a.valor - b.valor) * os.dir
+      : os.campo === "empresa" ? (Number(a.empresaId) - Number(b.empresaId)) * os.dir : 0) || a.credor.localeCompare(b.credor));
+    const filtrando = !!(qCred || qCc);
+    const thFiltro = (campo, rotulo) => `<th><span class="ccon-th-filtro-box"><span style="white-space:nowrap;">${rotulo}</span><input type="search" id="ccon-sobra-f-${campo}" class="ccon-th-filtro" placeholder="filtrar" value="${this.esc(fs[campo] || "")}" oninput="${this.NOME}.setSobraFiltro('${campo}', this.value)"></span></th>`;
+    const thOrd = (campo, rotulo, cls) => {
+      const on = os.campo === campo;
+      const ico = !on ? "chevrons-up-down" : (os.dir > 0 ? "arrow-up" : "arrow-down");
+      return `<th class="${cls} ccon-th-sort${on ? " is-sorted" : ""}" onclick="${this.NOME}.setSobraOrdem('${campo}')" title="Ordenar por ${rotulo.toLowerCase()}">${rotulo}<i data-lucide="${ico}" class="ccon-sort-ico"></i></th>`;
+    };
+    const linhas = lista.map((t) => `<tr>
         <td class="is-center">${this.esc(t.titulo)}/${this.esc(t.parcela)}</td>
         <td title="${this.esc(t.credor)}">${this.esc(t.credor)}</td>
         <td>${this.esc(t.documento)}</td>
@@ -1642,15 +1673,15 @@ const CartaoConciliacaoBase = {
       </tr>`).join("");
     return `<section class="ccon-sobra">
         <div class="ccon-sobra-topo">
-          <h4>Títulos do Sienge sem compra na fatura <small>${cartao.length} com forma cartão · ${this.esc(this.brl(cartao.reduce((n, t) => n + t.valor, 0)))}</small></h4>
+          <h4>Títulos do Sienge sem compra na fatura <small>${cartao.length} com forma cartão · ${this.esc(this.brl(cartao.reduce((n, t) => n + t.valor, 0)))}${filtrando ? ` · filtro: ${lista.length} título(s) · ${this.esc(this.brl(lista.reduce((n, t) => n + t.valor, 0)))}` : ""}</small></h4>
           <label class="ccla-chip"><input type="checkbox" ${s.mostrarPrevisoes ? "checked" : ""} onchange="${this.NOME}.state.mostrarPrevisoes=this.checked;${this.NOME}.render()"> Mostrar também ${prev.length} previsão(ões) livres</label>
         </div>
         <p class="ccla-nota">Títulos com forma 19 (cartão de crédito) que vencem no dia da fatura${this.cfg().empresas.length ? " (empresas " + this.esc(this.cfg().empresas.join(", ")) + ")" : ""} e não bateram com nenhuma compra. Podem ser de outro cartão, de outra fatura ou estar com valor diferente.</p>
         <div class="cc-scroll" style="max-height:340px;">
           <table class="cc-table ccon-table">
             <colgroup><col style="width:100px"><col><col style="width:120px"><col style="width:64px"><col style="width:22%"><col style="width:90px"><col style="width:90px"><col style="width:110px"><col style="width:110px"></colgroup>
-            <thead><tr><th class="is-center">Título</th><th>Credor</th><th>Documento</th><th class="is-center">Emp.</th><th>Centro de custo</th><th class="is-center">Emissão</th><th class="is-center">Vencimento</th><th class="is-right">Valor</th><th>Tipo</th></tr></thead>
-            <tbody>${linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;white-space:normal;">Nenhum título sobrando.</td></tr>`}</tbody>
+            <thead><tr><th class="is-center">Título</th>${thFiltro("credor", "Credor")}<th>Documento</th>${thOrd("empresa", "Emp.", "is-center")}${thFiltro("cc", "Centro de custo")}<th class="is-center">Emissão</th><th class="is-center">Vencimento</th>${thOrd("valor", "Valor", "is-right")}<th>Tipo</th></tr></thead>
+            <tbody>${linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;white-space:normal;">${filtrando ? "Nenhum título com esse filtro." : "Nenhum título sobrando."}</td></tr>`}</tbody>
           </table>
         </div>
       </section>`;
@@ -1673,6 +1704,9 @@ const CartaoConciliacaoBase = {
       .ccon-codbar-info.is-ok{color:#105436;}
       .ccon-codbar-info.is-alerta{color:#b45309;}
       .ccon-codbar-info.is-erro{color:#b91c1c;font-weight:600;}
+      .ccon-th-filtro-box{display:flex;align-items:center;gap:6px;}
+      .ccon-th-filtro{flex:1 1 auto;min-width:50px;max-width:180px;height:22px;padding:0 6px;border:none;border-radius:4px;font-size:.72rem;font-weight:400;color:#0f172a;background:rgba(255,255,255,.92);box-sizing:border-box;}
+      .ccon-th-filtro:focus{outline:2px solid #fbbf24;}
       .ccon-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 10px;}
       .ccon-kpis .ccom-kpi{padding:10px 12px;border-left:4px solid #1b8253;}
       .ccon-kpis .ccom-kpi strong{font-size:1.1rem;margin-top:4px;}
