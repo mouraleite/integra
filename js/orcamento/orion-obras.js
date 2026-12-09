@@ -32,6 +32,7 @@ const OrionObrasApp = {
     try {
       const lidas = await window.OrionStore.ler("acompanhamento_obras", []);
       this.obras = lidas.itens || []; this.obrasVersao = lidas.versao || 0;
+      await this.incluirLoteamentosNovos();
       this._curvas = (await window.OrionStore.ler("curvas", [])).itens || [];
       this._regimes = (await window.OrionStore.ler("regimes", [])).itens || [];
       const todos = this.obras;
@@ -46,7 +47,7 @@ const OrionObrasApp = {
         const main = membros.slice().sort((a, b) => a.nome.length - b.nome.length)[0];
         const np = C.nomeProjeto(main.nome);
         const fs = this.faseDaObra(membros, main);
-        vistos.set(chave, { id: "cg-" + chave, chave, tipo: "obra", nome: np.produto, cidade: np.cidade, membros,
+        vistos.set(chave, { id: "cg-" + chave, chave, tipo: "obra", nome: np.produto, cidade: np.cidade, membros, mainCc: main.cc,
           categoria: fs.fase, status: fs.fase, fase_motivo: fs.motivo });
       });
       this.grupos = [...vistos.values()];
@@ -72,6 +73,7 @@ const OrionObrasApp = {
       });
       // projeto ligado a uma obra acompanhada (qualquer versão dele): aparece na obra, não como viabilidade solta
       const ligados = new Set(vivos.filter((d) => d.obra_cc && ccsAcomp.has(String(d.obra_cc))).map((d) => d.versao_de || d._id));
+      this.montarSugestoesViab(vivos, escolhidas, nomeFamilia, ligados);
       this.viabs = escolhidas.filter((d) => !ligados.has(d.versao_de || d._id)).map((d) => {
         let ind = {}, ficha = null;
         try {
@@ -594,9 +596,12 @@ const OrionObrasApp = {
   },
   /** Regras da visão de parceria de um centro (as mesmas no Acompanhamento e na DFC de empreendimentos). */
   optsVisao(cc, visao) {
-    const obra = (this.obras || []).find((o) => o.cc === cc) || {};
     const par = visao === "consolidado" ? null : this.parceriaDoCc(cc);
-    const p = par ? par.pct / 100 : (Number(obra.participacao) || 0) / 100;
+    // 10/12/2026: sem Parametrização de Parceiro, a fatia do parceiro vem do cadastro de Centros de Custo (% Terrenista);
+    // a antiga coluna "Participação %" desta tela era o % do próprio centro (100 nas obras sem parceiro) e zerava o empreendedor
+    const PPc = window.ParametrizacaoParceiroApp;
+    const pCad = !par && PPc && typeof PPc.rateioParceiroDoCc === "function" ? Number(PPc.rateioParceiroDoCc(cc)) || 0 : 0;
+    const p = par ? par.pct / 100 : pCad / 100;
     // sem parametrização no Integra, o Órion usava as regras da parceria por grupo; sem regra cadastrada, todas desligadas
     const regras = visao === "consolidado" ? null : {};
     const mult = visao === "empreendedor" ? [1 - p, 1] : visao === "parceiro" ? [p, 0] : [1, 1];
@@ -736,6 +741,113 @@ const OrionObrasApp = {
     return this.faseDaObra([{ cc }], null);
   },
 
+  /* ---------- 10/12/2026: centro de loteamento novo entra sozinho (pedido do Marcelo: evitar esquecimento) ----------
+     Centro com tipo Loteamento Aberto ou Fechado no cadastro de Centros de Custo que ainda não está na lista entra marcado.
+     Quem já está na lista (inclusive desmarcado) não muda. Grava só quando um administrador abre a tela. */
+  async incluirLoteamentosNovos() {
+    const PP = window.ParametrizacaoParceiroApp;
+    const mapa = PP && typeof PP.mapaCustomCc === "function" ? PP.mapaCustomCc() || {} : {};
+    const ccs = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+    if (!ccs.length || !Object.keys(mapa).length) return;
+    const na = new Set((this.obras || []).map((o) => String(o.cc)));
+    const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+    const novos = [];
+    ccs.forEach((c) => {
+      const id = String(c.id);
+      if (na.has(id) || !/^Loteamento (Aberto|Fechado)$/.test(String((mapa[id] || {}).tipo_cc || ""))) return;
+      na.add(id);
+      novos.push({ cc: id, nome: c.name || c.nome || "", acompanhar: true, fase: "Em Andamento", cidade: "", participacao: 0, participacao_rateio: 0, parceria_orion: null, terreno: null, rateio: [], incluido_auto: hoje });
+    });
+    if (!novos.length) return;
+    this.obras = this.obras.concat(novos);
+    if (!this.podeEditar()) return;
+    try {
+      const v = await window.OrionStore.gravar("acompanhamento_obras", this.obras, this.obrasVersao);
+      if (typeof v === "number") this.obrasVersao = v;
+    } catch (e) { /* outra pessoa gravou agora: entra de novo na próxima abertura */ }
+  },
+  /** Centros que entraram sozinhos nos últimos 60 dias (aviso no editor). */
+  incluidosAuto() {
+    const lim = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    return (this.obras || []).filter((o) => o.incluido_auto && o.incluido_auto >= lim);
+  },
+
+  /* ---------- 10/12/2026: obra acompanhada sem viabilidade ligada → sugere a viabilidade aprovada da mesma obra ----------
+     Mesma cidade e mesmo nome de produto (regra de juntar os centros da obra) ou o código do centro no arquivo importado.
+     Ligar grava obra_cc na versão aprovada (como o "Gravar" do Acompanhamento); "Não é esta" guarda a recusa na obra. */
+  normTxt(t) { return String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim(); },
+  montarSugestoesViab(vivos, escolhidas, nomeFamilia, ligados) {
+    const C = this.C();
+    this.sugestoes = [];
+    const familiaComCc = new Map();
+    vivos.forEach((d) => { if (d.obra_cc) familiaComCc.set(String(d.obra_cc), d.versao_de || d._id); });
+    const aprovadas = escolhidas.filter((d) => d.status === "Aprovado" && !ligados.has(d.versao_de || d._id));
+    const PP = window.ParametrizacaoParceiroApp;
+    const mapa = PP && typeof PP.mapaCustomCc === "function" ? PP.mapaCustomCc() || {} : {};
+    (this.grupos || []).forEach((g) => {
+      const ccs = g.membros.map((m) => String(m.cc));
+      if (ccs.some((cc) => familiaComCc.has(cc))) return;
+      const recusadas = new Set([].concat(...g.membros.map((m) => m.viab_recusadas || [])));
+      const prod = this.normTxt(g.nome), cid = this.normTxt(g.cidade);
+      const lote = /^Loteamento/.test(String((mapa[g.mainCc] || {}).tipo_cc || ""));
+      const cands = aprovadas.filter((d) => {
+        const fam = d.versao_de || d._id;
+        if (recusadas.has(fam)) return false;
+        const nome = this.normTxt(nomeFamilia.get(d._id) || d.project_name).replace(/^\d{2}\/\d{2}\/\d{4}\s*-\s*/, "");
+        const dc = this.normTxt(d.city);
+        const mesmaCidade = !dc || dc === "NAO INFORMADO" || dc === cid;
+        const arq = /(?:^|[_\/])(\d{5})_/.exec(String(d.arquivo_origem || "").split("/").pop() || "");
+        return (arq && ccs.indexOf(arq[1]) >= 0) || (mesmaCidade && C.mesmaObra(prod, nome));
+      }).sort((a, b) => {
+        const inc = (d) => (/INCORPORA/.test(this.normTxt(d.project_name)) ? 1 : 0);
+        return lote ? inc(a) - inc(b) : 0;
+      });
+      if (cands.length) this.sugestoes.push({ g, cands: cands.map((d) => ({ id: d._id, fam: d.versao_de || d._id, nome: nomeFamilia.get(d._id) || d.project_name, cidade: d.city || "" })) });
+    });
+  },
+  podeLigarViab() { return this.podeEditar() || (typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_orion_geral_viabilidades_editar")); },
+  async ligarViab(chave, docId) {
+    const s = (this.sugestoes || []).find((x) => x.g.chave === chave); if (!s || !this.podeLigarViab()) return;
+    const fc = this.fc(), cc = String(s.g.mainCc);
+    const nomeCc = (s.g.membros.find((m) => String(m.cc) === cc) || {}).nome || "";
+    try {
+      const ref = fc.doc(window.OrionBanco.db, "orion_viabilidades", docId);
+      await fc.runTransaction(window.OrionBanco.db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw new Error("Viabilidade não encontrada.");
+        const atual = snap.data();
+        if (atual.obra_cc && String(atual.obra_cc) !== cc) throw new Error("Esta viabilidade já está ligada ao centro " + atual.obra_cc + ".");
+        tx.set(ref, Object.assign({}, atual, { obra_cc: cc, obra_cc_nome: nomeCc, versao: (Number(atual.versao) || 0) + 1, atualizado_por: window.OrionStore.usuario(), atualizado_em: new Date().toISOString() }));
+      });
+      const VA = window.OrionViabilidadesApp;
+      const d = VA && (VA.lista || []).find((x) => x._id === docId); if (d) { d.obra_cc = cc; d.obra_cc_nome = nomeCc; }
+      this.aviso = "Viabilidade ligada à obra " + cc + ": ela passa a ser comparada com o realizado.";
+      this.editor = null; this.grupos = null; await this.carregarBase();
+    } catch (e) { this.erro = e.message || String(e); this.render(); }
+  },
+  async recusarViab(chave, fam) {
+    const s = (this.sugestoes || []).find((x) => x.g.chave === chave); if (!s || !this.podeLigarViab()) return;
+    const cc = String(s.g.mainCc);
+    const itens = (this.obras || []).map((o) => (String(o.cc) === cc ? Object.assign({}, o, { viab_recusadas: [...new Set((o.viab_recusadas || []).concat(fam))] }) : o));
+    try {
+      const v = await window.OrionStore.gravar("acompanhamento_obras", itens, this.obrasVersao);
+      this.obras = itens; if (typeof v === "number") this.obrasVersao = v;
+      this.sugestoes = this.sugestoes.map((x) => (x.g.chave === chave ? Object.assign({}, x, { cands: x.cands.filter((c) => c.fam !== fam) }) : x)).filter((x) => x.cands.length);
+      if (this.editor) this.editor = this.novoEditor();
+      this.render();
+    } catch (e) { this.erro = e.conflito ? "Outra pessoa alterou as obras agora há pouco. Feche e abra de novo." : (e.message || String(e)); this.render(); }
+  },
+  htmlAvisosObras() {
+    const auto = this.incluidosAuto();
+    const dt = (d) => String(d).split("-").reverse().join("/");
+    const a = auto.length ? `<div style="padding:8px 12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:8px;font-size:0.8rem"><b>Entraram sozinhas (loteamento novo no cadastro de Centros de Custo):</b> ${auto.map((o) => `${this.esc(o.cc)} ${this.esc(o.nome)} <span style="color:#64748b">(${dt(o.incluido_auto)})</span>`).join(" · ")}. Para tirar do painel, desmarque e salve.</div>` : "";
+    const pode = this.podeLigarViab();
+    const s = (this.sugestoes || []).map((x) => `<div style="padding:8px 12px;border:1px solid #fed7aa;background:#fff7ed;color:#7c2d12;border-radius:8px;margin-bottom:8px;font-size:0.8rem">
+        <b>${this.esc(x.g.mainCc)} ${this.esc(x.g.nome)}</b> está sem viabilidade para comparar. Pode ser:
+        ${x.cands.map((c) => `<span style="display:inline-flex;align-items:center;gap:6px;margin:4px 10px 0 0"><b>${this.esc(c.nome)}</b>${c.cidade ? ` <span style="color:#64748b">(${this.esc(c.cidade)}, aprovada)</span>` : " (aprovada)"}${pode ? ` <button type="button" class="btn btn-primary" style="height:30px;padding:0 10px" onclick="OrionObrasApp.ligarViab('${this.esc(x.g.chave)}','${this.esc(c.id)}')">Ligar para comparar</button> <button type="button" class="btn btn-secondary" style="height:30px;padding:0 10px" onclick="OrionObrasApp.recusarViab('${this.esc(x.g.chave)}','${this.esc(c.fam)}')">Não é esta</button>` : ""}</span>`).join("")}</div>`).join("");
+    return a + s;
+  },
+
   /* ---------- edição das obras acompanhadas (Órion: Apoio › Centro de Custo) ---------- */
   podeEditar() { return typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin(); },
   novoEditor() { return { itens: JSON.parse(JSON.stringify(this.obras || [])), busca: "", soAcomp: true, erro: "" }; },
@@ -747,7 +859,6 @@ const OrionObrasApp = {
     const e = this.editor; if (!e) return;
     const it = e.itens.find((x) => x.cc === cc); if (!it) return;
     if (campo === "acompanhar") it.acompanhar = !!v;
-    else if (campo === "participacao") it.participacao = Number(String(v).replace(",", ".")) || 0;
     else {
       const t = it.terreno || (it.terreno = { valor: 0, curva: null, inicio: null });
       if (campo === "terreno_valor") t.valor = Number(String(v).replace(/\./g, "").replace(",", ".")) || 0;
@@ -787,12 +898,11 @@ const OrionObrasApp = {
         <td class="is-center"><input type="checkbox" ${x.acompanhar ? "checked" : ""} onchange="OrionObrasApp.edSet('${k}', 'acompanhar', this.checked)"></td>
         <td><b>${k}</b> ${this.esc(x.nome)}</td>
         <td title="${this.esc(fs.motivo)}">${this.badge(fs.fase)}</td>
-        <td><input class="idx-select" style="height:30px;width:100%;text-align:right" value="${x.participacao ? String(x.participacao).replace(".", ",") : ""}" placeholder="0" onchange="OrionObrasApp.edSet('${k}', 'participacao', this.value)"></td>
         <td><input class="idx-select" style="height:30px;width:100%;text-align:right" value="${t.valor ? Number(t.valor).toLocaleString("pt-BR") : ""}" placeholder="0,00" onchange="OrionObrasApp.edSet('${k}', 'terreno_valor', this.value)"></td>
         <td><select class="idx-select" style="height:30px;width:100%" onchange="OrionObrasApp.edSet('${k}', 'terreno_curva', this.value)"><option value="">À vista (sem curva)</option>${curvas.map((n) => `<option ${t.curva_nome === n ? "selected" : ""}>${this.esc(n)}</option>`).join("")}${t.curva && !t.curva_nome ? `<option selected value="">curva do Órion (${t.curva.length} meses)</option>` : ""}</select></td>
         <td><input type="month" class="idx-select" style="height:30px;width:100%" value="${this.esc(t.inicio || "")}" onchange="OrionObrasApp.edSet('${k}', 'terreno_inicio', this.value)"></td></tr>`; }).join("");
     return `<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
-        <div><div style="font-weight:800;color:#105436">Obras do acompanhamento</div><div style="font-size:0.72rem;color:#64748b">Como no Órion (Apoio › Centro de Custo): marque os centros de custo que entram no painel, a participação do parceiro (%) e o custo de terreno informado com a curva e o mês de início do pagamento. A fase vem da Engenharia: obra no Acompanhamento de obra sem TVO entregue (botão no Custo da obra) está Em Andamento; com o TVO entregue ou fora do Acompanhamento de obra, Encerrado. Passe o mouse na fase para ver o motivo.${this._tvoErro ? ` <b style="color:#b91c1c">Acompanhamento de obra não lido (${this.esc(this._tvoErro)}): vale a fase gravada.</b>` : ""}</div></div>
+        <div><div style="font-weight:800;color:#105436">Obras do acompanhamento</div><div style="font-size:0.72rem;color:#64748b">Como no Órion (Apoio › Centro de Custo): marque os centros de custo que entram no painel e o custo de terreno informado com a curva e o mês de início do pagamento. A fase vem da Engenharia: obra no Acompanhamento de obra sem TVO entregue (botão no Custo da obra) está Em Andamento; com o TVO entregue ou fora do Acompanhamento de obra, Encerrado. Passe o mouse na fase para ver o motivo. O percentual do parceiro vem do cadastro (Financeiro › Centros de Custo e Parametrização de Parceiro). Centro de loteamento novo no cadastro entra sozinho na lista.${this._tvoErro ? ` <b style="color:#b91c1c">Acompanhamento de obra não lido (${this.esc(this._tvoErro)}): vale a fase gravada.</b>` : ""}</div></div>
         <div style="margin-left:auto"><label class="ml-emp-filter-label">Buscar</label><input id="oob-ed-busca" class="idx-select" style="height:40px;width:220px" value="${this.esc(e.busca)}" placeholder="código ou nome" oninput="OrionObrasApp.edBusca(this.value)"></div>
         <label style="display:flex;gap:6px;align-items:center;height:40px;font-size:0.8rem"><input type="checkbox" ${e.soAcomp ? "checked" : ""} onchange="OrionObrasApp.editor.soAcomp=this.checked;OrionObrasApp.render()"> só os acompanhados</label>
         ${window.MlSelectUnico
@@ -801,10 +911,11 @@ const OrionObrasApp = {
         <button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionObrasApp.edIncluir()">Incluir</button>
         <button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionObrasApp.fecharEditor()">Cancelar</button>
         <button type="button" class="btn btn-primary" style="height:40px" onclick="OrionObrasApp.edSalvar()">Salvar</button></div>
+      ${this.htmlAvisosObras()}
       ${e.erro ? `<div style="padding:8px 12px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:8px">${this.esc(e.erro)}</div>` : ""}
-      <div class="cc-scroll" style="max-height:66vh"><table class="cc-table"><colgroup><col style="width:70px"><col><col style="width:140px"><col style="width:100px"><col style="width:140px"><col style="width:220px"><col style="width:150px"></colgroup>
-        <thead><tr><th class="is-center">No painel</th><th>Centro de custo</th><th>Fase</th><th class="is-right">Participação %</th><th class="is-right">Terreno (R$)</th><th>Curva do terreno</th><th>Início</th></tr></thead>
-        <tbody>${linhas || `<tr><td colspan="7" style="text-align:center;padding:16px">Nenhum centro de custo neste filtro.</td></tr>`}</tbody></table></div>`;
+      <div class="cc-scroll" style="max-height:66vh"><table class="cc-table"><colgroup><col style="width:70px"><col><col style="width:140px"><col style="width:140px"><col style="width:220px"><col style="width:150px"></colgroup>
+        <thead><tr><th class="is-center">No painel</th><th>Centro de custo</th><th>Fase</th><th class="is-right">Terreno (R$)</th><th>Curva do terreno</th><th>Início</th></tr></thead>
+        <tbody>${linhas || `<tr><td colspan="6" style="text-align:center;padding:16px">Nenhum centro de custo neste filtro.</td></tr>`}</tbody></table></div>`;
   },
 
   render() {
