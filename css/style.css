@@ -14251,3 +14251,31 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .com-tela3 > .com-vel-card { display: flex; flex-direction: column; }
 .com-tela3 table.com-tela3-t { table-layout: fixed !important; width: 100% !important; min-width: 0 !important; }
 .com-tela3-tab { max-height: 292px; overflow-y: auto; }
+
+/* 09/12/2026: Dashboard Comercial no celular — filtros num botão, cartões 2 por linha, visuais 1 por linha */
+.com-filtros-toggle { display: none !important; }
+@media (max-width: 768px) {
+  .com-filtros-toggle { display: inline-flex !important; flex: 1; background: #fff !important; border: 1px solid #cbd5e1 !important; color: #105436 !important; }
+  .com-barra { padding: 8px 10px; gap: 8px; }
+  .com-barra > .com-campo, .com-barra > .com-filtros-extra { display: none; }
+  .com-barra.is-aberta > .com-campo, .com-barra.is-aberta > .com-filtros-extra { display: flex; width: 100%; }
+  .com-barra.is-aberta > .com-campo select, .com-barra.is-aberta .com-periodo-btn { width: 100%; }
+  .com-barra.is-aberta > .com-filtros-extra { flex-direction: column; align-items: stretch; }
+  .com-barra.is-aberta > .com-filtros-extra .ml-sel { width: 100% !important; min-width: 0; flex: none; }
+  .com-barra-acoes { width: 100%; margin-left: 0; order: -1; }
+  .com-barra-acoes #comercial-btn-search { flex: 1; }
+  .com-periodo-pop { left: 0; right: 0; width: auto; }
+  .com-dash-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .com-dash-tabs .ml-tab { flex: none; }
+  .com-dash-kpis, .com-dash-kpis--5 { grid-template-columns: 1fr 1fr !important; gap: 8px; }
+  .com-kpi { padding: 10px 10px 8px; }
+  .com-kpi-split, .com-dash-kpis--5 .com-kpi-split { grid-template-columns: 1fr; gap: 4px; }
+  .com-kpi-split > div + div, .com-dash-kpis--5 .com-kpi-split > div + div { padding-left: 0; border-left: 0; padding-top: 4px; border-top: 1px solid #e2e8f0; }
+  .com-kpi-split .com-kpi-val, .com-dash-kpis--5 .com-kpi-split .com-kpi-val { font-size: 1.15rem; }
+  .com-kpi-avg { display: none; }
+  .com-kpi.is-clicavel h4::after { display: none; }
+  .com-tela3, .com-tela3--2, .com-resumo-grid { grid-template-columns: 1fr !important; }
+  .com-tela3 > .com-tela3-graf { grid-column: auto; }
+  .com-tela3-graf .com-dash-chartbox, .com-resumo-graf .com-dash-chartbox { height: 210px; }
+  .com-ativos { flex-wrap: wrap; }
+}

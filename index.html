@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=0ba66afcc3">
+  <link rel="stylesheet" href="css/style.css?v=f5701375f2">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -3607,6 +3607,7 @@ Promitente comprador(a)</textarea>
               </div>
               <div id="comercial-filtros-extra" class="com-filtros-extra"></div>
               <div class="com-barra-acoes">
+                <button type="button" class="btn btn-secondary com-filtros-toggle" aria-expanded="false" onclick="var b=this.closest('.com-barra');b.classList.toggle('is-aberta');this.setAttribute('aria-expanded',b.classList.contains('is-aberta'))"><i data-lucide="sliders-horizontal"></i> Filtros</button>
                 <button type="button" class="btn btn-primary" id="comercial-btn-search" onclick="ComercialApp.fetchData(true)">
                   <i data-lucide="refresh-cw"></i> Atualizar
                 </button>
