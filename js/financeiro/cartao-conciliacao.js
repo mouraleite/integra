@@ -1777,6 +1777,8 @@ const CartaoConciliacaoBase = {
       .ccon-th-filtro-box{display:flex;align-items:center;gap:6px;}
       .ccon-th-filtro.ml-emp-filter{flex:1 1 auto;min-width:60px;max-width:200px;position:static;}
       .ccon-th-filtro .ml-emp-filter-label{display:none;}
+      .ccon-sobra:has(.ccon-th-filtro.is-open){position:relative;z-index:60;}
+      .ccon-sobra thead:has(.ccon-th-filtro.is-open), .ccon-th-filtro-th:has(.ccon-th-filtro.is-open){z-index:61 !important;}
       .ccon-th-filtro .ml-emp-filter-btn{height:24px;min-height:24px;padding:0 6px;font-size:.72rem;font-weight:500;border:none;border-radius:4px;background:rgba(255,255,255,.92);color:#0f172a;}
       .ccon-th-filtro .ml-emp-filter-panel{text-transform:none;font-weight:400;}
       .ccon-th-filtro .ml-emp-filter-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
