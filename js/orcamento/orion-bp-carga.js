@@ -15,6 +15,7 @@
   const mesDe = (v) => { const t = s(v); return /^\d{4}-\d{2}/.test(t) ? t.slice(0, 7) : ''; };
   const dataDe = (v) => { if (v instanceof Date) return v.toISOString().slice(0, 10); const t = s(v); return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : t; };
   const tipo = (v) => (s(v) === 'Consolidado' ? 1 : 0);
+  const cod = (v) => s(v).replace(/\.0+$/, '');
 
   const Carga = {
     cfg: null, versaoCfg: 0, dados: null, dadosId: '', previa: null, msg: '', ocupado: false,
@@ -60,14 +61,14 @@
       const res = aba('Resumo', true);
       if (!res.length || !('A_Areas' in res[0])) throw new Error('A aba Resumo não está no formato da carga.');
       const D = { v: 1, arquivo: nomeArq, empresas: [], cad: {}, res: [], cc: [], ob: [], cx: [], dist: [], notas: [] };
-      aba('Empresas').forEach((r) => D.empresas.push([s(r.Id), s(r.Nome), n(r.Perc)]));
-      aba('Centros de custo').forEach((r) => { const id = s(r.Id).replace(/\.0$/, ''); if (id) D.cad[id] = [s(r.Nome), s(r.Empresa).replace(/\.0$/, ''), s(r.Projeto), s(r.Categoria)]; });
-      res.forEach((r) => { const m = mesDe(r.Mes); if (!m) return; D.res.push([m, tipo(r.Tipo), s(r.Carteira) === 'VF' ? 1 : 0, s(r.Empresa)].concat(ITENS.map((k) => n(r[k])), [n(r.Dist), n(r.Lotes)])); });
-      aba('Empreendimentos').forEach((r) => { const m = mesDe(r.Mes); if (!m) return; D.cc.push([m, tipo(r.Tipo), s(r.Empresa), s(r.CC).replace(/\.0$/, '')].concat(CCV.map((k) => n(r[k])))); });
-      aba('Obras').forEach((r) => { const m = mesDe(r.Mes); if (m) D.ob.push([m, tipo(r.Tipo), s(r.Empresa), s(r.Obra), s(r.Produto), n(r.P_Obras)]); });
-      aba('Contas').forEach((r) => { const m = mesDe(r.Mes); if (m) D.cx.push([m, tipo(r.Tipo), s(r.Empresa), s(r.Banco), s(r.Conta), s(r.TipoConta), n(r.A_Disp)]); });
-      aba('Distribuicoes').forEach((r) => D.dist.push([dataDe(r.Data), s(r.Empresa), s(r.Plano), s(r.Credor), s(r.Documento), s(r.Titulo), s(r.Observacao), n(r.Valor), s(r.Socio)]));
-      aba('Notas').forEach((r) => D.notas.push([s(r.CC).replace(/\.0$/, ''), dataDe(r.Data), s(r.Ocorrencia), s(r.Ativo), s(r.Impacto), s(r.Passivo)]));
+      aba('Empresas').forEach((r) => D.empresas.push([cod(r.Id), s(r.Nome), n(r.Perc)]));
+      aba('Centros de custo').forEach((r) => { const id = cod(r.Id); if (id) D.cad[id] = [s(r.Nome), cod(r.Empresa), s(r.Projeto), s(r.Categoria)]; });
+      res.forEach((r) => { const m = mesDe(r.Mes); if (!m) return; D.res.push([m, tipo(r.Tipo), s(r.Carteira) === 'VF' ? 1 : 0, cod(r.Empresa)].concat(ITENS.map((k) => n(r[k])), [n(r.Dist), n(r.Lotes)])); });
+      aba('Empreendimentos').forEach((r) => { const m = mesDe(r.Mes); if (!m) return; D.cc.push([m, tipo(r.Tipo), cod(r.Empresa), cod(r.CC)].concat(CCV.map((k) => n(r[k])))); });
+      aba('Obras').forEach((r) => { const m = mesDe(r.Mes); if (m) D.ob.push([m, tipo(r.Tipo), cod(r.Empresa), cod(r.Obra), s(r.Produto), n(r.P_Obras)]); });
+      aba('Contas').forEach((r) => { const m = mesDe(r.Mes); if (m) D.cx.push([m, tipo(r.Tipo), cod(r.Empresa), s(r.Banco), s(r.Conta), s(r.TipoConta), n(r.A_Disp)]); });
+      aba('Distribuicoes').forEach((r) => D.dist.push([dataDe(r.Data), cod(r.Empresa), s(r.Plano), s(r.Credor), s(r.Documento), s(r.Titulo), s(r.Observacao), n(r.Valor), s(r.Socio)]));
+      aba('Notas').forEach((r) => D.notas.push([cod(r.CC), dataDe(r.Data), s(r.Ocorrencia), s(r.Ativo), s(r.Impacto), s(r.Passivo)]));
       const meses = D.res.map((r) => r[0]).sort();
       D.de = meses[0]; D.ate = meses[meses.length - 1];
       return D;
