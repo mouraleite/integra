@@ -199,7 +199,7 @@
             <div class="com-dash-chartbox"><canvas id="${g === 'planos' ? 'com-vnd-planos' : 'com-vnd-vgv'}"></canvas></div>
             <p class="com-dash-dica">${g === 'planos' ? 'Curto: até 48x · longo: acima de 48x.' : 'R$ milhões por mês.'} Clique numa barra para ver os produtos e contratos do mês.</p></div>
           <div class="com-vel-card"><h3>Top produtos</h3><p>${this.esc(j.rotP)} · ${j.year}, pelo nº de vendas. Clique para ver os contratos.</p>
-            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table"><thead><tr><th></th><th class="l">Produto</th><th>Vendas</th><th>VGV</th><th>Ticket</th></tr></thead>
+            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><colgroup><col style="width:28px"><col><col style="width:50px"><col style="width:64px"><col style="width:78px"></colgroup><thead><tr><th></th><th class="l">Produto</th><th>Vendas</th><th>VGV</th><th>Ticket</th></tr></thead>
             <tbody>${linhas || '<tr><td colspan="5">Nenhuma venda no período.</td></tr>'}</tbody></table></div>
             ${this.rodapeDet([['Todos os produtos', 'detVendasProdutos()'], ['VGV líquido por mês', 'detVgvLiquido()']])}</div>
           <div class="com-vel-card"><h3>Planos contratados</h3>
@@ -296,6 +296,8 @@
               if (!v) return;
               const t = fmt(v);
               if (!t) return;
+              // 09/12/2026: gráfico estreito (3 colunas): sem rótulo quando a barra é fina demais; o valor fica no passar do mouse
+              if ((bar.width || 0) < (empilhado ? 14 : 11)) return;
               ctx.save();
               ctx.font = '700 10px Inter, system-ui, sans-serif';
               ctx.textAlign = 'center';
@@ -330,7 +332,7 @@
           layout: { padding: { top: 18, bottom: 28 } },
           datasets: { bar: { categoryPercentage: 0.72, barPercentage: 0.86 } },
           plugins: {
-            legend: { position: 'right', labels: { boxWidth: 10, usePointStyle: true, pointStyle: 'circle', padding: 16, color: '#334155' } },
+            legend: { position: el.parentElement && el.parentElement.clientWidth < 760 ? 'top' : 'right', align: 'end', labels: { boxWidth: 10, usePointStyle: true, pointStyle: 'circle', padding: 12, color: '#334155' } },
             tooltip: { callbacks: { title: (it) => { const s = serie[it[0].dataIndex]; return MES[s.month - 1] + '/' + s.year; }, label: (it) => ' ' + it.dataset.label + ': ' + (fmt(it.raw) || '0') } }
           },
           scales: {
@@ -530,7 +532,7 @@
             <div class="com-vel-planos">${this.barrasDet(D.itens, D.total, 'detDimDistrato')}</div>
             ${this.rodapeDet([['Cadastro de motivos', 'abrirMotivos()']], 'Clique numa barra para ver os contratos.')}</div>
           <div class="com-vel-card"><h3>Por produto</h3><p>${this.esc(j.rotP)} · ${j.year}. Taxa = distratos ÷ vendas do produto. Clique para ver os contratos.</p>
-            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Distratos</th><th>Taxa</th><th>VGV</th></tr></thead>
+            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><colgroup><col><col style="width:62px"><col style="width:56px"><col style="width:64px"></colgroup><thead><tr><th class="l">Produto</th><th>Distratos</th><th>Taxa</th><th>VGV</th></tr></thead>
             <tbody>${linhasP || '<tr><td colspan="4">Nenhum distrato no período.</td></tr>'}</tbody></table></div>
             ${this.rodapeDet([['Todos os produtos', 'detDistratosProdutos()'], ['Contratos distratados (' + fN(A.lista.length) + ')', "detKpiContratos('distrato')"], ['Cancelamentos potenciais' + pot, 'detPotenciais()']])}</div>
         </div>`;
@@ -579,6 +581,7 @@
       const A = this.aggDistratos(), { j } = A;
       const L = A.prod.filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
       const T = L.reduce((t, x) => ({ n: t.n + x.n, vendas: t.vendas + x.vendas, vgv: t.vgv + x.vgv, restit: t.restit + x.restit, cliente: t.cliente + x.cliente }), { n: 0, vendas: 0, vgv: 0, restit: 0, cliente: 0 });
+      T.vendas = A.B.per.vendas; // taxa do total = a do cartão (todas as vendas do período, não só as dos produtos com distrato)
       const rs = (v) => this.detRs(v), fN = (v) => this.fmtInt(v);
       MlDetalhe.abrir({
         titulo: 'Distratos por produto · ' + j.rotP + '/' + j.year,
