@@ -14399,3 +14399,9 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
   .com-abas-linha > .com-dash-tabs { min-width: 0; flex: 1 1 100%; }
   .com-aba-botoes { margin-left: 0; flex-wrap: wrap; }
 }
+
+/* 09/12/2026: Resumo › Por produto com 4 colunas: produto largo, números estreitos (não corta o nome) */
+#tab-dashboard-comercial .com-prod-table col.com-col-prod { width: 52% !important; }
+#tab-dashboard-comercial .com-prod-table col.com-col-n { width: 14% !important; }
+#tab-dashboard-comercial .com-prod-table col.com-col-lupa { width: 6% !important; }
+#tab-dashboard-comercial .com-prod-table th, #tab-dashboard-comercial .com-prod-table td { width: auto !important; min-width: 0 !important; max-width: none !important; }
