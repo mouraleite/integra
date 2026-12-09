@@ -4133,6 +4133,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "financiamento-config": "Configurações",
     "repactuacao-lote": "Repactuação",
     "parametrizacao-parceiro": "Configurações",
+    "portal-parceiro": "Portal do parceiro",
     "estrutura-societaria": "Organograma Societário",
     "participacoes": "Prestação contas Ellenco",
     "parametrizacoes": "Gestão de Empresas",
@@ -4254,6 +4255,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "financiamento-config": "sliders",
     "repactuacao-lote": "refresh-cw",
     "parametrizacao-parceiro": "handshake",
+    "portal-parceiro": "library",
     "estrutura-societaria": "git-fork",
     "participacoes": "pie-chart",
     "plano-financeiro": "layout-list",
@@ -4623,6 +4625,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (window.CartaoClaraApp && typeof CartaoClaraApp.init === "function") CartaoClaraApp.init();
   } else if (tabId === "parametrizacao-parceiro") {
     if (typeof ParametrizacaoParceiroApp !== "undefined") ParametrizacaoParceiroApp.init();
+  } else if (tabId === "portal-parceiro") {
+    if (window.PortalParceiroApp) PortalParceiroApp.init();
   } else if (tabId === "estrutura-societaria") {
     if (typeof SocietarioApp !== "undefined") SocietarioApp.init();
   } else if (tabId === "participacoes") {
@@ -8052,6 +8056,15 @@ window.crmIniciarTesteConta = function() {
 window.permCoversMenuKey = function(perms, modKey) {
   if (!perms || !modKey) return false;
   if (perms[modKey] === true) return true;
+  // Portal do parceiro (09/12/2026): quem vê a biblioteca ou publica em alguma área abre a tela.
+  if (modKey === "sub_parc_portal_biblioteca_acessar") {
+    return Object.keys(perms).some((k) => k.indexOf("sub_parc_portal_") === 0 && perms[k] === true);
+  }
+  if (modKey === "mod_parceiros") {
+    return perms.sub_fin_pc === true
+      || Object.keys(perms).some((k) => perms[k] === true && (k.indexOf("sub_parc_portal_") === 0
+        || k.indexOf("sub_fin_cp_prestacao_") === 0 || k.indexOf("sub_fin_cp_parametrizacao_parceiro_") === 0));
+  }
   if (modKey === "sub_eng_geral_caucao_acessar") {
     if (perms.sub_eng_geral_caucao_acessar === true
       || perms.sub_eng_geral_caucao_visualizar === true
@@ -26156,6 +26169,47 @@ async function renegMontarPdfAcordo(results, nomeArquivo, pixBytes) {
   }
   return renegCarimbarAcordo(cru, results, "", { imprimirQr: false });
 }
+
+/**
+ * Confere, sem enviar nada, se o acordo do código pode ir para o Sienge (09/12/2026: o lançamento passou a
+ * precisar do OK do operador). Devolve { ok, motivo, detalhe, resumo, corpo }.
+ * Travas: prova de acordo com reparcelamento, não substituída, ainda não enviada e com o sinal pago
+ * (o termo só é gerado depois do sinal; a proposta concluída ou sinalPago confirmam).
+ */
+window.conferirReparcelamentoPorCodigo = async function(codigo) {
+  const vazio = { ok: false, motivo: "sem-reparcelamento" };
+  if (!codigo || !window.DadosNucleo) return vazio;
+  const prova = await window.DadosNucleo.tabela("documentos_autenticados").obter(codigo);
+  if (!prova || prova.tipo !== "acordo" || !prova.reparcelamento) return vazio;
+  if (prova.substituido) return { ok: false, motivo: "substituido" };
+  if (prova.reparcelamentoEnviado) return { ok: false, motivo: "ja-enviado" };
+  const corpo = prova.reparcelamento;
+  if (!(Number(corpo.billReceivableId) > 0) || !corpo.installments || !(corpo.paymentConditions || []).length) {
+    return { ok: false, motivo: "erro", detalhe: "O acordo não tem parcelas suficientes para o reparcelamento." };
+  }
+  try {
+    if (window.DadosCobranca) {
+      const lista = await window.DadosCobranca.tabela("reneg_propostas").listar({ filtros: [["codigo_auth", "eq", codigo]], limite: 1 });
+      const p = lista && lista[0];
+      if (p && !p.sinalPago && p.status !== "concluida") {
+        return { ok: false, motivo: "sinal-pendente", detalhe: "O sinal deste acordo ainda não aparece como pago. O lançamento no Sienge fica liberado depois do sinal." };
+      }
+    }
+  } catch (e) {}
+  const brl = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const dataBr = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 ? d[2] + "/" + d[1] + "/" + d[0] : String(iso || ""); };
+  const linhas = (corpo.paymentConditions || []).map((c) => {
+    const n = Number(c.installmentsNumber) || 0;
+    const total = Number(c.totalValue) || 0;
+    return (c.conditionTypeId === "SA" ? "Sinal" : "Condição " + c.conditionTypeId) + ": " + n + "x de " + brl(n ? total / n : total) + " a partir de " + dataBr(c.firstPayment) + " (total " + brl(total) + ")";
+  });
+  const resumo = [
+    "Cliente: " + (prova.cliente || "—"),
+    "Título " + corpo.billReceivableId + (prova.unidade ? " · " + prova.unidade : ""),
+    "Parcelas reparceladas: " + String(corpo.installments).split(",").length + " (" + corpo.installments + ")"
+  ].concat(linhas).join("\n");
+  return { ok: true, resumo: resumo, corpo: corpo, prova: prova };
+};
 
 window.subirReparcelamentoPorCodigo = async function(codigo) {
   const vazio = { ok: false, motivo: "sem-reparcelamento" };

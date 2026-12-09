@@ -1,0 +1,54 @@
+/* Integra no celular: menu inferior, tela Início, instalar e Vendas (o básico está no <style> do index.html). */
+main.com-nav { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+.nav-inf { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: #fff; border-top: 1px solid var(--borda);
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 14px rgba(15,23,42,.06); }
+.nav-inf button { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: transparent;
+  color: var(--suave); font-size: 0.72rem; font-weight: 700; padding: 4px 0; border-radius: 10px; }
+.nav-inf button.on { color: var(--verde); background: var(--claro); }
+.nav-ic { font-size: 1.25rem; line-height: 1.2; }
+.nav-qtd { position: absolute; top: 0; left: 55%; min-width: 18px; padding: 0 5px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 0.68rem; line-height: 18px; }
+
+.ola { font-size: 1.25rem; font-weight: 800; color: var(--verde); margin: 6px 2px 14px; }
+.mods { display: flex; flex-direction: column; gap: 10px; }
+.mod { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: #fff; border: 1px solid var(--borda); border-radius: 14px; padding: 16px; color: var(--texto); }
+.mod:active { background: var(--claro); }
+.mod-ic { font-size: 1.7rem; width: 46px; height: 46px; display: flex; align-items: center; justify-content: center; background: var(--claro); border-radius: 12px; }
+.mod-tx { flex: 1; min-width: 0; }
+.mod-tx b { display: block; font-size: 1.02rem; }
+.mod-tx small { display: block; color: var(--suave); font-size: 0.82rem; margin-top: 2px; }
+.mod .qtd { min-width: 24px; padding: 2px 8px; border-radius: 999px; background: #dc2626; color: #fff; font-weight: 800; font-size: 0.8rem; text-align: center; }
+.rodape-ini { color: var(--suave); font-size: 0.8rem; text-align: center; margin: 18px 0 0; }
+
+.instalar { margin: 22px auto 0; max-width: 420px; background: #fff; border: 1px dashed var(--verde2); border-radius: 12px; padding: 12px 14px; font-size: 0.86rem; color: var(--texto); text-align: left; line-height: 1.45; }
+.instalar b { display: block; color: var(--verde); margin-bottom: 4px; }
+.instalar .ic { font-weight: 700; }
+.instalar .btn { margin-top: 10px; width: 100%; }
+
+/* Vendas */
+.vd-filtros { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.vd-filtros select { height: 36px; border-radius: 8px; border: 1px solid var(--borda); padding: 0 8px; font-weight: 700; background: #fff; color: var(--texto); }
+.vd-link { height: 36px; border: 1px solid var(--borda); background: #fff; border-radius: 8px; padding: 0 10px; font-weight: 600; color: var(--verde); font-size: 0.82rem; }
+.vd-meses { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 10px; }
+.vd-mes { height: 34px; border-radius: 8px; border: 1px solid var(--borda); background: #fff; font-weight: 700; font-size: 0.8rem; color: var(--texto); text-transform: capitalize; }
+.vd-mes.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.vd-mes:disabled { opacity: .35; }
+.vd-barra { display: flex; justify-content: space-between; align-items: center; margin: 0 2px 10px; color: var(--suave); font-size: 0.8rem; }
+.vd-barra button { background: #fff; border: 1px solid var(--borda); border-radius: 8px; height: 32px; padding: 0 10px; font-weight: 600; color: var(--verde); }
+.vd-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.vd-kpi { background: #fff; border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; }
+.vd-kpi.destaque { border-color: var(--verde2); background: var(--claro); }
+.vd-kpi small { display: block; color: var(--suave); font-size: 0.72rem; font-weight: 700; }
+.vd-kpi b { display: block; font-size: 1.6rem; margin: 2px 0; }
+.vd-kpi span { display: block; font-size: 0.7rem; color: var(--suave); }
+.neg { color: #dc2626; }
+.var { font-weight: 800; }
+.var.sobe { color: #15803d; } .var.desce { color: #dc2626; } .var.neutro { color: #d97706; }
+.vd-graf { height: 280px; padding-bottom: 34px; }
+.vd-tit { font-weight: 800; font-size: 0.9rem; margin-bottom: 8px; color: var(--verde); }
+.vd-tab { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.vd-tab th { text-align: right; color: var(--suave); font-size: 0.72rem; padding: 4px; border-bottom: 1px solid var(--borda); }
+.vd-tab td { text-align: right; padding: 7px 4px; border-bottom: 1px solid #f1f5f9; }
+.vd-tab th:first-child, .vd-tab td:first-child { text-align: left; }
+.vd-prog { height: 6px; background: var(--claro); border-radius: 999px; margin: 12px auto 8px; max-width: 220px; overflow: hidden; }
+.vd-prog b { display: block; height: 100%; width: 4%; background: var(--verde2); transition: width .3s; }
+.carregando small { color: var(--suave); }

@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=89f5a4ce14">
+  <link rel="stylesheet" href="css/style.css?v=1b5f4a025c">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1182,9 +1182,24 @@
                 <span>Antecipações</span>
               </a>
             </li>
+            <li class="nav-item" data-tab="repactuacao-lote" data-module="sub_fin_repac_repactuacao_acessar">
+              <a onclick="switchTab('repactuacao-lote', 'Repactuação')" title="Repactuação">
+                <span>Repactuação</span>
+              </a>
+            </li>
+          </ul>
+        </li>
+        <!-- Parceiros e sócios (09/12/2026): gestão interna da prestação de contas e Portal do parceiro -->
+        <li class="nav-item nav-group" data-module="mod_parceiros">
+          <a onclick="toggleNavMenu(event, 'submenu-parceiros')" title="Parceiros e sócios">
+            <i data-lucide="handshake"></i>
+            <span>Parceiros e sócios</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
+          </a>
+          <ul class="nav-submenu" id="submenu-parceiros" style="display: none;">
             <li class="nav-item nav-group" data-module="sub_fin_pc">
-              <a onclick="toggleNavMenu(event, 'submenu-prestacao-contas')" title="Prestação de contas">
-                <span>Prestação de contas</span>
+              <a onclick="toggleNavMenu(event, 'submenu-prestacao-contas')" title="Gestão interna">
+                <span>Gestão interna</span>
                 <i data-lucide="chevron-down" class="nav-chevron"></i>
               </a>
               <ul class="nav-submenu" id="submenu-prestacao-contas" style="display: none;">
@@ -1196,9 +1211,9 @@
                 </li>
               </ul>
             </li>
-            <li class="nav-item" data-tab="repactuacao-lote" data-module="sub_fin_repac_repactuacao_acessar">
-              <a onclick="switchTab('repactuacao-lote', 'Repactuação')" title="Repactuação">
-                <span>Repactuação</span>
+            <li class="nav-item" data-tab="portal-parceiro" data-module="sub_parc_portal_biblioteca_acessar">
+              <a onclick="switchTab('portal-parceiro', 'Portal do parceiro')" title="Portal do parceiro">
+                <span>Portal do parceiro</span>
               </a>
             </li>
           </ul>
@@ -1544,7 +1559,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2394 &nbsp;&middot;&nbsp; 08/12/2026
+            v1.0.2395 &nbsp;&middot;&nbsp; 09/12/2026
           </span>
         </div>
       </div>
@@ -1643,6 +1658,9 @@
       </section>
       <section id="tab-parametrizacao-parceiro" class="tab-pane" style="display: none;">
         <div id="parametrizacao-parceiro-root"></div>
+      </section>
+      <section id="tab-portal-parceiro" class="tab-pane" style="display: none;">
+        <div id="portal-parceiro-root"></div>
       </section>
       <section id="tab-titulos-incompletos" class="tab-pane" style="display: none;">
         <div id="titulos-incompletos-root"></div>
@@ -9175,7 +9193,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2394"></script>
+  <script defer src="js/nucleo/data.js?v=2395"></script>
   <script defer src="js/nucleo/sienge-api.js?v=e43c0283e9"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=31f652f736"></script>
@@ -9184,7 +9202,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=c9698f668d"></script>
+  <script defer src="js/nucleo/app.js?v=5bb7b2a644"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=9835481013"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
@@ -9204,7 +9222,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/caixa-respostas.js?v=7c60cc2620"></script>
   <script defer src="js/nucleo/dommus-whats.js?v=c949ce45ed"></script>
   <script defer src="js/nucleo/home-dashboard.js?v=e4e9974943"></script>
-  <script defer src="js/cobranca/anexos.js?v=0ea7b9541a"></script>
+  <script defer src="js/cobranca/anexos.js?v=6f9f00ab6a"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=a3bba8c442"></script>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=3f6d4ddbf5"></script>
     <script defer src="js/financeiro/boleto-check.js?v=ceef50791e"></script>
@@ -9230,8 +9248,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=a8570624be"></script>
   <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
-  <script defer src="js/nucleo/config-users.js?v=f4aac14a7d"></script>
-  <script defer src="js/nucleo/suporte.js?v=178d4a2f3c"></script>
+  <script defer src="js/nucleo/config-users.js?v=2f98f2639c"></script>
+  <script defer src="js/nucleo/suporte.js?v=1c989ffe2b"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=6a946af464"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=4f7efa8871"></script>
   <script defer src="js/nucleo/escala-home-office.js?v=aedf18be1f"></script>
@@ -9239,7 +9257,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=bf0456ce6c"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2394"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2395"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=74a083ff85"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
   <script defer src="js/cobranca/doc-assinatura.js?v=335d81792c"></script>
@@ -9247,14 +9265,14 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=64beaffc53"></script>
   <script defer src="js/cobranca/lembretes-relatorios.js?v=dac757a0a1"></script>
-  <script defer src="js/cobranca/compromissario.js?v=ac05cfec62"></script>
+  <script defer src="js/cobranca/compromissario.js?v=71ca6b68f1"></script>
   <script defer src="js/comercial/comercial.js?v=7780c99802"></script>
   <script defer src="js/comercial/comercial-abas.js?v=f8b69aa90b"></script>
   <script defer src="js/comercial/comercial-perfil.js?v=618c03d886"></script>
   <script defer src="js/comercial/estoque-comercial.js?v=a4c5f748de"></script>
   <script defer src="js/nucleo/condicoes-pagamento.js?v=7209ba4d8d"></script>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=c908d64b8c"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=b119da8b82"></script>
   <script defer src="js/comercial/controle-comissao.js?v=1a559ba01b"></script>
   <script defer src="js/comercial/recebimentos-webro.js?v=accbf6ba70"></script>
   <script defer src="js/financeiro/remessa-avulsa.js?v=ee6d30518b"></script>
@@ -9285,7 +9303,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/relatorio-honorarios.js?v=742dd60252"></script>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
   <script defer src="js/financeiro/caixa-minimo.js?v=2d391dfbcb"></script>
-  <script defer src="js/financeiro/parametrizacao-parceiro.js?v=5c81215762"></script>
+  <script defer src="js/financeiro/parametrizacao-parceiro.js?v=dfe2e981dd"></script>
+  <script defer src="js/parceiros/portal-parceiro.js?v=49463e2385"></script>
   <script defer src="js/contabil/societario.js?v=fd553b293d"></script>
   <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=e5d8a1a30e"></script>
   <script defer src="js/fiscal/fiscal.js?v=51cb4836fd"></script>
