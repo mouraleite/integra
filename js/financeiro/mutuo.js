@@ -568,18 +568,18 @@ window.MutuoApp = {
     doc.line(135, 18, 135, 56);
     doc.line(135, 43, R, 43);
     if (logo) {
-      try { doc.addImage(logo, "PNG", 16, 26.5, 15, 14.25); } catch (e) {}
+      try { doc.addImage(logo, "PNG", 17, 24.7, 24, 22.8); } catch (e) {}
     }
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11.5);
-    doc.text("MOURA LEITE DESENVOLVIMENTO &", 32, 25);
-    doc.text("URBANIZAÇÃO LTDA.", 32, 31);
+    doc.text("MOURA LEITE DESENVOLVIMENTO &", 44, 25);
+    doc.text("URBANIZAÇÃO LTDA.", 44, 31);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8.5);
-    doc.text("Rua Campos Sales, 2.175 - Vila Sônia, Botucatu - SP CEP", 32, 37);
-    doc.text("18.607-750  |  CNPJ: 01.066.134/0001-78", 32, 42);
-    doc.text("Telefone: 14-99668-7598", 32, 47);
-    doc.text("financeiro@mouraleite.com.br", 32, 52);
+    doc.text("Rua Campos Sales, 2.175 - Vila Sônia, Botucatu - SP CEP", 44, 37);
+    doc.text("18.607-750  |  CNPJ: 01.066.134/0001-78", 44, 42);
+    doc.text("Telefone: 14-99668-7598", 44, 47);
+    doc.text("financeiro@mouraleite.com.br", 44, 52);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.5);
     doc.text("NOTA DE DÉBITO Nº", 165, 24, { align: "center" });
