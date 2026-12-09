@@ -128,7 +128,7 @@
             ...(produto ? [] : [{ rot: 'Produto', larg: '18%' }]),
             { rot: 'Unidade', larg: '80px' },
             { rot: 'Contrato', larg: '128px' },
-            { rot: 'Título', cls: 'is-right', larg: '72px' },
+            { rot: 'Título', cls: 'is-right', larg: temD ? '120px' : '72px' },
             { rot: 'Cliente' },
             { rot: 'Valor', cls: 'is-right', larg: '110px' },
             ...(temD ? [{ rot: 'Motivo', larg: '15%' }, { rot: '% pago', cls: 'is-right', larg: '58px' }, { rot: 'Restituição', cls: 'is-right', larg: '96px' }] : [{ rot: 'Plano', cls: 'is-right', larg: '62px' }])
@@ -149,7 +149,7 @@
               : cli ? `${this.esc(cli.nome)}${cli.mais > 0 ? ` <span class="com-det-fraco">+${cli.mais}</span>` : ''}` : '<span class="com-det-fraco">—</span>';
             const pb = it.tipo === 'distrato' ? c.cancellationPayableBillId : null;
             const titNum = it.tipo === 'distrato' ? pb : (d && d.rb);
-            const podeAbrir = it.tipo === 'distrato' ? !!pb : !!(d && d.rb && cli && cli.id != null);
+            const podeAbrir = it.tipo === 'distrato' ? !!(pb || (d && d.rb)) : !!(d && d.rb && cli && cli.id != null);
             if (!podeAbrir) semFicha++;
             const contratoTxt = String(c.number || c.id || '');
             const cels = [
@@ -158,23 +158,23 @@
               ...(produto ? [] : [this.detProdTxt(enterpriseId, name)]),
               this.esc(unid),
               `<span title="${this.esc(c.number || '')}">${this.esc(String(c.number || c.id || '').replace(/^CVMOURALEI/i, 'CV…'))}</span>`,
-              titNum ? this.esc(titNum) : '<span class="com-det-fraco">—</span>',
+              it.tipo === 'distrato' ? (d && d.rb ? this.esc(d.rb) : '—') + (pb ? ` <span class="com-det-fraco">· RD ${this.esc(pb)}</span>` : '') : (titNum ? this.esc(titNum) : '<span class="com-det-fraco">—</span>'),
               cliTxt,
               this.detRs(valor),
               ...(temD ? [x ? `<span title="${this.esc(x.mot.texto)}">${this.esc(x.mot.descricao)}</span>` : '', x ? this.fPc(x.pp * 100) : '', x && x.restit ? this.detRs(x.restit) : (x ? '—' : '')] : [this.parcelasTodas ? (this.parcelasTodas(c) ? this.parcelasTodas(c) + 'x' : '—') : ''])
             ];
             const abrir = !podeAbrir ? null : it.tipo === 'distrato'
-              ? () => MlDetalhe.descer(this.nivelTituloPagar(pb, contratoTxt, x && x.restit))
-              : () => MlDetalhe.descer(this.nivelTituloReceber(d.rb, cli.id, contratoTxt));
-            return { cels, abrir, title: podeAbrir ? (it.tipo === 'distrato' ? 'Abrir o título a pagar da devolução' : 'Abrir o título a receber da venda') : (it.tipo === 'distrato' ? 'Sem título de devolução' : '') };
+              ? () => MlDetalhe.descer(this.nivelDistrato(c, d, cli, x))
+              : () => MlDetalhe.descer(this.nivelTituloReceber(d.rb, cli.id, contratoTxt, { cliNome: cli.nome, cancel: c.cancellationDate, cc: enterpriseId }));
+            return { cels, abrir, title: podeAbrir ? (it.tipo === 'distrato' ? 'Abrir o distrato: título a receber e título da devolução' : 'Abrir o título a receber da venda') : '' };
           });
           const resumo = [];
           if (temV) resumo.push({ rot: 'Vendas', val: this.fmtInt(itens.filter((i) => i.tipo === 'venda').length) }, { rot: 'VGV vendido', val: this.detRs(vgvV) });
           if (temD) resumo.push({ rot: 'Distratos', val: this.fmtInt(itens.filter((i) => i.tipo === 'distrato').length) }, { rot: 'VGV distratado', val: this.detRs(vgvD) });
-          const avisos = [temV && temD ? 'Clique na linha para abrir o título: na venda, o título a receber; no distrato, o título a pagar da devolução.'
-            : temD ? 'Clique na linha para abrir o título a pagar da devolução.' : 'Clique na linha para abrir o título a receber da venda.'];
+          const avisos = [temV && temD ? 'Clique na linha para abrir o título: na venda, o título a receber; no distrato, o título a receber e o da devolução.'
+            : temD ? 'Clique na linha para abrir o distrato: o título a receber do contrato e o título a pagar da devolução.' : 'Clique na linha para abrir o título a receber da venda.'];
           if (sobra > 0) avisos.push(`Título e cliente lidos no Sienge para os ${LIMITE_SIENGE} primeiros distratos; filtre o período para ver os demais.`);
-          if (semFicha) avisos.push(`${this.fmtInt(semFicha)} contrato(s) sem título no Sienge (ex.: MEGA ou distrato sem devolução) não abrem.`);
+          if (semFicha) avisos.push(`${this.fmtInt(semFicha)} contrato(s) sem título no Sienge (ex.: MEGA) não abrem.`);
           return { resumo, colunas, linhas, compacto: true, aviso: avisos.join(' '), vazio: 'Nenhum contrato neste recorte.' };
         }
       };
@@ -295,59 +295,210 @@
       const rot = { paga: 'Paga', aberto: 'A vencer', vencida: 'Vencida', parcial: 'Parcialmente paga' }[sit] || sit;
       return `<span class="com-tit-selo is-${sit}">${rot}</span>`;
     },
-    /** Título a receber da venda: parcelas do extrato do cliente no Sienge (a mesma fonte da Ficha do cliente). */
-    nivelTituloReceber(rb, customerId, contrato) {
+    /* ---- blocos do título (09/12/2026, pedido do Marcelo: tela própria com o cadastro do Sienge e as parcelas) ---- */
+    detCcNome(id) {
+      if (!this._ccNomes) { try { const l = JSON.parse(localStorage.getItem('crm_cost_centers_data') || '[]'); this._ccNomes = {}; (Array.isArray(l) ? l : []).forEach((c) => { if (c && c.id != null) this._ccNomes[String(c.id)] = c.name || ''; }); } catch (e) { this._ccNomes = {}; } }
+      const n = this._ccNomes[String(id)];
+      return this.esc(String(id) + (n ? ' - ' + n : ''));
+    },
+    async detEmpresaNome(id) {
+      if (id == null || id === '') return '';
+      if (!this._empNomes) this._empNomes = {};
+      const k = String(id);
+      if (!this._empNomes[k]) this._empNomes[k] = window.siengeFetchWithRetry('/companies/' + encodeURIComponent(k), 1).then((r) => (r && (r.name || r.tradeName)) || '', () => '');
+      const nome = await this._empNomes[k];
+      return k + (nome ? ' - ' + nome : '');
+    },
+    detCampos(pares) {
+      return `<div class="com-tit-grade">${pares.filter(Boolean).map(([rot, val, largo]) => `<div class="com-tit-campo${largo ? ' is-largo' : ''}"><span>${rot}</span><b>${val == null || val === '' ? '—' : val}</b></div>`).join('')}</div>`;
+    },
+    detMiniTabela(cab, linhas, larg) {
+      return `<div class="cc-scroll com-tit-mini"><table class="cc-table"><colgroup>${(larg || []).map((w) => (w ? `<col style="width:${w}">` : '<col>')).join('')}</colgroup>
+        <thead><tr>${cab.map(([t, cls]) => `<th class="${cls || ''}">${t}</th>`).join('')}</tr></thead>
+        <tbody>${linhas.map((l) => `<tr>${l.map(([v, cls]) => `<td class="${cls || ''}">${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    },
+    /** O Sienge não envia pela API a apropriação do título a receber: usa o % do cadastro de centros de custo do Integra
+     *  (empresa no centro do empreendimento; o resto no centro da parceria, que é o código seguinte). */
+    apropriacaoReceber(cc, valor) {
+      let o = {};
+      try { o = JSON.parse(localStorage.getItem('crm_centros_custo_custom') || '{}') || {}; } catch (e) { o = {}; }
+      const x = o[String(cc)];
+      const pml = x ? Number(x.perc_ml) : NaN;
+      if (!(pml > 0 && pml < 100)) return [{ cc: String(cc), pct: 100, v: valor }];
+      const par = String(Number(cc) + 1);
+      return [{ cc: String(cc), pct: pml, v: (valor * pml) / 100 }, { cc: par, pct: 100 - pml, v: (valor * (100 - pml)) / 100 }];
+    },
+    detPct(v) { return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%'; },
+    detPlano(cod) { const s = String(cod || ''); return /^\d{5}$/.test(s) ? s[0] + '.' + s.slice(1, 3) + '.' + s.slice(3) : this.esc(s || '—'); },
+    detBaixaDistrato(r) {
+      if (typeof window.isWriteOffReceipt === 'function') { try { return !!window.isWriteOffReceipt(r); } catch (e) { /* segue */ } }
+      return /distrat|cancel/i.test(String((r && (r.receiptType || r.type)) || ''));
+    },
+    /** Título a receber: cadastro (/receivable-bills) + parcelas do extrato do cliente (mesma fonte da Ficha do cliente). */
+    async detLerReceber(rb, customerId) {
+      const get = window.siengeFetchWithRetry, svc = window.SiengeApiService;
+      const [bill, ext] = await Promise.all([
+        get('/accounts-receivable/receivable-bills/' + encodeURIComponent(rb), 1).catch(() => null),
+        customerId != null && svc && typeof svc.getCustomerFinancialStatements === 'function' ? svc.getCustomerFinancialStatements(customerId).catch(() => null) : Promise.resolve(null)
+      ]);
+      const titulos = ((ext && ext.results) || []).flatMap((x) => x.billsReceivable || []);
+      const t = titulos.find((x) => String(x.billReceivableId || x.receivableBillId) === String(rb));
+      const parc = ((t && t.installments) || []).slice();
+      parc.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')) || (Number(a.installmentId) || 0) - (Number(b.installmentId) || 0));
+      const hoje = this.detHoje();
+      const R = { bill, achou: !!t, parc, valor: 0, recebido: 0, saldo: 0, nPaga: 0, nAberto: 0, nVenc: 0, saldoVenc: 0, linhas: [] };
+      parc.forEach((p) => {
+        const orig = Number(p.originalValue) || 0;
+        const sal = Number(p.currentBalance != null ? p.currentBalance : p.balanceDue) || 0;
+        const recs = (p.receipts || []).filter((r) => !this.detBaixaDistrato(r));
+        const rec = recs.reduce((s, r) => s + (Number(r.netReceiptValue != null ? r.netReceiptValue : r.receiptValue) || 0), 0);
+        const ult = recs.map((r) => r.receiptDate).filter(Boolean).sort().pop();
+        const tipos = [...new Set((p.receipts || []).map((r) => r.receiptType).filter(Boolean))].join(', ');
+        const sit = sal <= 0.01 ? 'paga' : (String(p.dueDate || '') < hoje ? 'vencida' : 'aberto');
+        R.valor += orig; R.recebido += rec; R.saldo += sal > 0.01 ? sal : 0;
+        if (sit === 'paga') R.nPaga++; else if (sit === 'vencida') { R.nVenc++; R.saldoVenc += sal; } else R.nAberto++;
+        R.linhas.push({
+          alerta: sit === 'vencida',
+          title: tipos ? 'Baixas: ' + tipos : '',
+          cels: [this.esc(p.installmentNumber || p.installmentId || '—'), this.esc(p.conditionType || ''), this.detData(p.dueDate), this.detRs2(orig), rec ? this.detRs2(rec) : '—', ult ? this.detData(ult) : '—', this.detRs2(sal > 0.01 ? sal : 0), this.detSelo(sit)]
+        });
+      });
+      R.empresa = bill ? await this.detEmpresaNome(bill.companyId) : '';
+      return R;
+    },
+    detColsReceber() {
+      return [{ rot: 'Parcela', cls: 'is-center', larg: '64px' }, { rot: 'Tipo', cls: 'is-center', larg: '56px' }, { rot: 'Vencimento', cls: 'is-center', larg: '96px' }, { rot: 'Valor', cls: 'is-right' }, { rot: 'Recebido', cls: 'is-right' }, { rot: 'Recebido em', cls: 'is-center', larg: '100px' }, { rot: 'Saldo', cls: 'is-right' }, { rot: 'Situação', larg: '120px' }];
+    },
+    /** Bloco "Título a receber": cadastro como no Sienge e apropriação de receitas por centro de custo. */
+    detBlocoReceber(rb, R, info) {
+      const b = R.bill || {};
+      const valor = Number(b.receivableBillValue) || R.valor;
+      const cc = b.enterpriseCode || info.cc;
+      const aprop = cc ? this.apropriacaoReceber(cc, valor) : [];
+      const aviso = info.cancel ? `<div class="com-tit-aviso">Título distratado em ${this.detData(info.cancel)} (contrato cancelado no Sienge).</div>` : '';
+      const campos = this.detCampos([
+        ['Título', this.esc(rb)],
+        ['Empresa', this.esc(R.empresa || b.companyId || '')],
+        ['Cliente', this.esc(info.cliNome || '') + (b.customerId ? ` <small>(${this.esc(b.customerId)})</small>` : '')],
+        ['Documento', this.esc(b.documentId === 'CT' ? 'CT - Contrato' : (b.documentId || ''))],
+        ['Número do documento', this.esc(b.documentNumber || info.contrato || '')],
+        ['Data de emissão', this.detData(b.issueDate)],
+        ['Empreendimento e unidade', this.esc([b.enterpriseCode ? b.enterpriseCode + ' - ' + (b.enterpriseName || '') : '', b.unityName].filter(Boolean).join(' · '))],
+        ['Valor total', this.detRs2(valor)],
+        ['Parcelas', this.fmtInt(R.parc.length || 0)],
+        b.note ? ['Observação', this.esc(b.note), true] : null
+      ]);
+      const ap = aprop.length ? `<h5>Apropriação de receitas por centro de custo</h5>${this.detMiniTabela([['Centro de custo'], ['Plano financeiro'], ['Valor', 'is-right'], ['Percentual', 'is-right']],
+        aprop.map((a) => [[this.detCcNome(a.cc)], ['1.01.01 - Receita de venda de lotes'], [this.detRs2(a.v), 'is-right'], [this.detPct(a.pct), 'is-right']]), ['', '230px', '130px', '90px'])}
+        <p class="com-tit-nota">O Sienge não envia a apropriação do título a receber pela API: os percentuais vêm do cadastro de centros de custo do Integra.</p>` : '';
+      return `<section class="com-tit-bloco"><h4>Título a receber ${this.esc(rb)} <small>cadastro</small></h4>${aviso}${campos}${ap}</section>`;
+    },
+    /** Título a receber da venda: cadastro + apropriação em cima e as parcelas na tabela. */
+    nivelTituloReceber(rb, customerId, contrato, info) {
+      info = Object.assign({ contrato }, info || {});
       return {
         titulo: 'Título a receber ' + rb,
         carregar: async () => {
           if (typeof window.currentUserCanViewCustomer === 'function' && !window.currentUserCanViewCustomer(customerId)) {
             return { aviso: 'Você só pode ver títulos de clientes da sua carteira.', vazio: '' };
           }
-          const get = window.siengeFetchWithRetry;
-          const svc = window.SiengeApiService;
-          if (typeof get !== 'function' || !svc || typeof svc.getCustomerFinancialStatements !== 'function') {
-            return { aviso: 'Conexão com o Sienge não carregada.', vazio: '' };
-          }
-          const [bill, ext] = await Promise.all([
-            get('/accounts-receivable/receivable-bills/' + encodeURIComponent(rb), 1).catch(() => null),
-            svc.getCustomerFinancialStatements(customerId).catch(() => null)
-          ]);
-          const titulos = ((ext && ext.results) || []).flatMap((x) => x.billsReceivable || []);
-          const t = titulos.find((x) => String(x.billReceivableId || x.receivableBillId) === String(rb));
-          const parc = ((t && t.installments) || []).slice();
-          const hoje = this.detHoje();
-          parc.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')) || (Number(a.installmentId) || 0) - (Number(b.installmentId) || 0));
-          let valor = 0, recebido = 0, saldo = 0, nPaga = 0, nAberto = 0, nVenc = 0, saldoVenc = 0;
-          const linhas = parc.map((p) => {
-            const orig = Number(p.originalValue) || 0;
-            const sal = Number(p.currentBalance != null ? p.currentBalance : p.balanceDue) || 0;
-            const rec = (p.receipts || []).reduce((s, r) => s + (Number(r.netReceiptValue != null ? r.netReceiptValue : r.receiptValue) || 0), 0);
-            const ult = (p.receipts || []).map((r) => r.receiptDate).filter(Boolean).sort().pop();
-            const tipos = [...new Set((p.receipts || []).map((r) => r.receiptType).filter(Boolean))].join(', ');
-            const sit = sal <= 0.01 ? 'paga' : (String(p.dueDate || '') < hoje ? 'vencida' : 'aberto');
-            valor += orig; recebido += rec; saldo += sal > 0.01 ? sal : 0;
-            if (sit === 'paga') nPaga++; else if (sit === 'vencida') { nVenc++; saldoVenc += sal; } else nAberto++;
-            return {
-              alerta: sit === 'vencida',
-              title: tipos ? 'Recebimento: ' + tipos : '',
-              cels: [this.esc(p.installmentNumber || p.installmentId || '—'), this.esc(p.conditionType || ''), this.detData(p.dueDate), this.detRs2(orig), rec ? this.detRs2(rec) : '—', ult ? this.detData(ult) : '—', this.detRs2(sal > 0.01 ? sal : 0), this.detSelo(sit)]
-            };
-          });
-          const valorTit = bill && Number(bill.receivableBillValue) ? Number(bill.receivableBillValue) : valor;
-          const unid = bill && bill.unityName ? ' · unidade ' + this.esc(bill.unityName) : '';
+          if (typeof window.siengeFetchWithRetry !== 'function') return { aviso: 'Conexão com o Sienge não carregada.', vazio: '' };
+          const R = await this.detLerReceber(rb, customerId);
           return {
             resumo: [
-              { rot: 'Valor do título', val: this.detRs(valorTit) },
-              { rot: 'Recebido', val: this.detRs(recebido) },
-              { rot: 'Saldo', val: this.detRs(saldo) },
-              { rot: 'Parcelas', val: `${this.fmtInt(nPaga)} pagas · ${this.fmtInt(nAberto)} a vencer · ${this.fmtInt(nVenc)} vencidas` }
+              { rot: 'Valor do título', val: this.detRs((R.bill && Number(R.bill.receivableBillValue)) || R.valor) },
+              { rot: 'Recebido', val: this.detRs(R.recebido) },
+              { rot: 'Saldo', val: this.detRs(R.saldo) },
+              { rot: 'Parcelas', val: `${this.fmtInt(R.nPaga)} pagas · ${this.fmtInt(R.nAberto)} a vencer · ${this.fmtInt(R.nVenc)} vencidas` }
             ],
-            aviso: `Contrato ${this.esc(contrato)}${unid}. Parcelas do extrato do cliente no Sienge (a mesma fonte da Ficha do cliente).${nVenc ? ` Vencido em aberto: ${this.detRs(saldoVenc)}.` : ''}`,
-            colunas: [{ rot: 'Parcela', cls: 'is-center', larg: '64px' }, { rot: 'Tipo', cls: 'is-center', larg: '56px' }, { rot: 'Vencimento', cls: 'is-center', larg: '96px' }, { rot: 'Valor', cls: 'is-right' }, { rot: 'Recebido', cls: 'is-right' }, { rot: 'Recebido em', cls: 'is-center', larg: '100px' }, { rot: 'Saldo', cls: 'is-right' }, { rot: 'Situação', larg: '120px' }],
-            linhas,
-            total: parc.length ? ['Total', '', '', this.detRs2(valor), this.detRs2(recebido), '', this.detRs2(saldo), ''] : null,
+            html: this.detBlocoReceber(rb, R, info) + `<h4 class="com-tit-h">Parcelas <small>extrato do cliente no Sienge${R.nVenc ? ' · vencido em aberto ' + this.detRs(R.saldoVenc) : ''}</small></h4>`,
+            colunas: this.detColsReceber(),
+            linhas: R.linhas,
+            total: R.parc.length ? ['Total', '', '', this.detRs2(R.valor), this.detRs2(R.recebido), '', this.detRs2(R.saldo), ''] : null,
             compacto: true,
-            vazio: t ? 'Título sem parcelas.' : 'O Sienge não trouxe as parcelas deste título no extrato do cliente.'
+            vazio: R.achou ? 'Título sem parcelas.' : 'O Sienge não trouxe as parcelas deste título no extrato do cliente.'
+          };
+        }
+      };
+    },
+    /** Distrato: título a receber do contrato (cadastro) + título a pagar da devolução (cadastro, apropriação e parcelas). */
+    nivelDistrato(c, d, cli, x) {
+      const contrato = String(c.number || c.id || '');
+      const rb = d && d.rb, pb = c.cancellationPayableBillId;
+      return {
+        titulo: 'Distrato do contrato ' + contrato.replace(/^CVMOURALEI/i, 'CV…'),
+        carregar: async () => {
+          const get = window.siengeFetchWithRetry;
+          if (typeof get !== 'function') return { aviso: 'Conexão com o Sienge não carregada.', vazio: '' };
+          const podeCli = !(cli && typeof window.currentUserCanViewCustomer === 'function' && !window.currentUserCanViewCustomer(cli.id));
+          const encP = pb ? encodeURIComponent(pb) : '';
+          const [R, bill, inst, aprop] = await Promise.all([
+            rb ? this.detLerReceber(rb, podeCli && cli ? cli.id : null) : Promise.resolve(null),
+            pb ? get('/bills/' + encP, 1).catch(() => null) : Promise.resolve(null),
+            pb ? get('/bills/' + encP + '/installments?limit=200', 1).catch(() => null) : Promise.resolve(null),
+            pb ? get('/bills/' + encP + '/budget-categories', 1).catch(() => null) : Promise.resolve(null)
+          ]);
+          const blocoR = R ? this.detBlocoReceber(rb, R, { cliNome: cli && cli.nome, cancel: c.cancellationDate, contrato, cc: this.resolveEnterprise(c).enterpriseId }) : '';
+          const restit = x && x.restit ? x.restit : 0;
+          const cardsBase = [{ rot: 'Valor do contrato', val: this.detRs(this.detValor(c)) }, { rot: 'Recebido do cliente', val: R && R.achou ? this.detRs(R.recebido) : '—' }];
+          if (!pb || !bill) {
+            const semRD = `<section class="com-tit-bloco is-vazio"><h4>Título a pagar da devolução</h4><p>${pb ? `O Sienge não trouxe o título ${this.esc(pb)}.` : `Sem título de devolução: a restituição deste distrato é ${this.detRs(restit)}${x ? ` (${this.fPc(x.pp * 100)} pago do contrato).` : '.'}`}</p></section>`;
+            return {
+              resumo: cardsBase.concat([{ rot: 'Restituição', val: this.detRs(restit) }, { rot: 'Distratado em', val: this.detData(c.cancellationDate) }]),
+              html: blocoR + semRD + (R ? '<h4 class="com-tit-h">Parcelas do título a receber <small>extrato do cliente no Sienge</small></h4>' : ''),
+              colunas: R ? this.detColsReceber() : [],
+              linhas: R ? R.linhas : [],
+              total: R && R.parc.length ? ['Total', '', '', this.detRs2(R.valor), this.detRs2(R.recebido), '', this.detRs2(R.saldo), ''] : null,
+              compacto: true,
+              vazio: rb ? 'O Sienge não trouxe as parcelas deste título no extrato do cliente.' : 'Contrato sem título no Sienge.'
+            };
+          }
+          const parc = ((inst && inst.results) || (Array.isArray(inst) ? inst : [])).slice();
+          parc.sort((a, b) => (Number(a.installmentNumber) || 0) - (Number(b.installmentNumber) || 0));
+          const hoje = this.detHoje();
+          const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+          let valor = 0, pago = 0, saldo = 0, nPaga = 0, nVenc = 0;
+          const linhas = parc.map((p) => {
+            const v = Number(p.amount) || 0;
+            const s = semAcento(p.situation);
+            const sit = /parcial/.test(s) ? 'parcial' : (!/nao pag|aberto/.test(s) && /pag/.test(s) ? 'paga' : (String(p.dueDate || '') < hoje ? 'vencida' : 'aberto'));
+            valor += v;
+            if (sit === 'paga') { pago += v; nPaga++; } else { saldo += v; if (sit === 'vencida') nVenc++; }
+            return { alerta: sit === 'vencida', title: p.situation ? 'Sienge: ' + p.situation : '',
+              cels: [this.esc(p.installmentNumber || '—'), this.detData(p.baseDate), this.detData(p.dueDate), this.detRs2(v), this.esc(p.paymentType || '—'), this.detSelo(sit)] };
+          });
+          const total = Number(bill.totalInvoiceAmount) || valor;
+          const [empresa, credor] = await Promise.all([
+            this.detEmpresaNome(bill.debtorId),
+            bill.creditorId != null ? get('/creditors/' + encodeURIComponent(bill.creditorId), 1).then((r) => (r && (r.name || r.tradeName)) || '', () => '') : Promise.resolve('')
+          ]);
+          const tipoDoc = String(bill.documentIdentificationId || '').trim();
+          const campos = this.detCampos([
+            ['Título', this.esc(pb)],
+            ['Documento', this.esc(tipoDoc === 'RD' ? 'RD - Restituição distrato' : tipoDoc)],
+            ['Número do documento', this.esc(bill.documentNumber || '')],
+            ['Empresa', this.esc(empresa)],
+            ['Credor', this.esc(credor || '') + (bill.creditorId != null ? ` <small>(${this.esc(bill.creditorId)})</small>` : '')],
+            ['Data de emissão', this.detData(bill.issueDate)],
+            ['Valor total', this.detRs2(total)],
+            ['Desconto', this.detRs2(Number(bill.discount) || 0)],
+            ['Parcelas', this.fmtInt(bill.installmentsNumber || parc.length)],
+            bill.notes ? ['Observação', this.esc(bill.notes), true] : null
+          ]);
+          const ap = ((aprop && aprop.results) || []);
+          const apHtml = ap.length ? `<h5>Apropriação de despesas por centro de custo</h5>${this.detMiniTabela([['Centro de custo'], ['Plano financeiro'], ['Valor', 'is-right'], ['Percentual', 'is-right']],
+            ap.map((a) => [[this.detCcNome(a.costCenterId)], [this.detPlano(a.paymentCategoriesId)], [this.detRs2((total * (Number(a.percentage) || 0)) / 100), 'is-right'], [this.detPct(a.percentage), 'is-right']]), ['', '160px', '130px', '90px'])}` : '';
+          const li = document.querySelector('li[data-tab="consultar-titulo"]');
+          const link = li && li.style.display !== 'none' ? `<p class="com-tit-nota"><button type="button" class="com-link" onclick="ComercialApp.abrirConsultarTitulo('${String(pb).replace(/\D/g, '')}')">Abrir em Contas a Pagar › Consultar título →</button></p>` : '';
+          const blocoP = `<section class="com-tit-bloco"><h4>Título a pagar ${this.esc(pb)} <small>restituição do distrato</small></h4>${campos}${apHtml}${link}</section>`;
+          return {
+            resumo: cardsBase.concat([{ rot: 'Restituição', val: this.detRs(total) }, { rot: 'Devolução paga', val: this.detRs(pago) }, { rot: 'A pagar', val: this.detRs(saldo) + (nVenc ? ` <small class="mf-neg">${this.fmtInt(nVenc)} vencida(s)</small>` : '') }]),
+            html: blocoR + blocoP + '<h4 class="com-tit-h">Parcelas da devolução</h4>',
+            colunas: [{ rot: 'Parcela', cls: 'is-center', larg: '70px' }, { rot: 'Data base', cls: 'is-center', larg: '100px' }, { rot: 'Vencimento', cls: 'is-center', larg: '100px' }, { rot: 'Valor', cls: 'is-right' }, { rot: 'Forma de pagamento', larg: '160px' }, { rot: 'Situação', larg: '140px' }],
+            linhas,
+            total: parc.length ? ['Total', '', '', this.detRs2(valor), '', ''] : null,
+            compacto: true,
+            vazio: 'Título sem parcelas.'
           };
         }
       };
