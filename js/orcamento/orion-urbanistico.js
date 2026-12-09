@@ -98,8 +98,8 @@
         const url = await ST.getDownloadURL(r);
         const novoId = await D.tabela("suporte_chamados").criar({
           tipo: "urbanistico", status: "pendente", modulo: "orion", subitem: "orion-obras", aba: "",
-          subitemLabel: "Acompanhamento de empreendimentos (Órion)", abaLabel: "Atualizar dados urbanísticos",
-          localPath: "Órion › Acompanhamento de empreendimentos › Atualizar dados urbanísticos",
+          subitemLabel: "Acompanhamento de empreendimentos", abaLabel: "Atualizar dados urbanísticos",
+          localPath: "Viabilidade › Acompanhamento de empreendimentos › Atualizar dados urbanísticos",
           descricao: `Atualização de dados urbanísticos da viabilidade ${v.nome}${v.codigo ? " (código " + v.codigo + ")" : ""}${v.cidade ? " · " + v.cidade : ""}.${obs ? "\n\nObservação: " + obs : ""}`,
           imagens: [{ url, name: u.arquivo.name, type: u.arquivo.type || "" }], mensagens: [], userId: email, userName: me.name || "", userEmail: email, createdByAdmin: false,
           createdAt: agora, updatedAt: agora,

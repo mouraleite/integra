@@ -1,4 +1,4 @@
-/* Órion (transição) › Viabilidades — fotos, comparativo e relatório (como no resumo do Órion).
+/* Viabilidade › Viabilidades — fotos, comparativo e relatório (como no resumo do Órion).
  * Foto: guarda os indicadores e a DRE da fase no momento (nome, data, quem); uma pode ser a oficial (baseline).
  * Comparativo: coluna "atual", as outras versões da mesma família (clones) calculadas na hora e as fotos guardadas.
  * Relatório: abre uma página pronta para imprimir ou salvar em PDF (indicadores, DRE, fluxo por ano, premissas e parecer).

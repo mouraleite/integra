@@ -3834,7 +3834,8 @@ window.bootEngenhariaCaucao = function () {
     "orion-carga": "orcamento", "orion-carga-sharepoint": "orcamento", "orion-orcamentos": "orcamento", "orion-resumo": "orcamento",
     "orion-oxr": "orcamento", "orion-analitico": "orcamento", "orion-analise": "orcamento", "orion-analise-area": "orcamento", "orion-dfcv": "orcamento", "orion-dfc": "orcamento",
     "orion-viabilidades": "orcamento", "orion-obras": "orcamento", "orion-obras-dfc": "orcamento", "orion-acompanhamento": "orcamento",
-    "orion-premissas": "orcamento", "orion-fechamento": "orcamento", "orion-departamentos": "orcamento"
+    "orion-premissas": "orcamento", "orion-fechamento": "orcamento", "orion-departamentos": "orcamento",
+    "viabilidade-config": "orcamento"
   };
   var grupoPronto = {};
   var grupoEmCurso = {};
@@ -4150,15 +4151,16 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "fiscal-rastrear-pedido": "Rastrear pedido",
     "plano-financeiro": "Plano Financeiro e Visões",
     "indexadores": "Indexadores Financeiros",
-    "orion-premissas": "Premissas da viabilidade",
+    "orion-premissas": "Premissas compartilhadas",
+    "viabilidade-config": "Configurações da viabilidade",
     "orion-fechamento": "Fechamento de meses",
     "orion-orcamentos": "Orçamentos e forecasts (Órion)",
     "orion-dfc": "DFC gerencial (Órion)",
     "orion-dfcv": "DFC (Órion)",
-    "orion-viabilidades": "Viabilidade",
-    "orion-acompanhamento": "Viabilidade × realizado (Órion)",
-    "orion-obras": "Acompanhamento de empreendimentos (Órion)",
-    "orion-obras-dfc": "DFC de empreendimentos (Órion)",
+    "orion-viabilidades": "Viabilidades",
+    "orion-acompanhamento": "Viabilidade × realizado",
+    "orion-obras": "Acompanhamento de empreendimentos",
+    "orion-obras-dfc": "DFC de empreendimentos",
     "orion-resumo": "Dashboard de orçamento (Órion)",
     "orion-analitico": "Analítico de gastos (Órion)",
     "orion-analise": "Análise de orçamento (Órion)",
@@ -4261,6 +4263,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "plano-financeiro": "layout-list",
     "indexadores": "trending-up",
     "orion-premissas": "sliders-horizontal",
+    "viabilidade-config": "settings",
     "orion-fechamento": "calendar-check",
     "orion-orcamentos": "orbit",
     "orion-dfc": "bar-chart-3",
@@ -4508,10 +4511,14 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   } else if (tabId === "motivos-cancelamento") {
     if (typeof window.renderMotivosCancelamento === "function") window.renderMotivosCancelamento();
   } else if (tabId === "orion-viabilidades") {
-    // Viabilidade (vinda do Órion): menu Projetos.
+    // Módulo Viabilidade (09/12/2026; antes ficava no Órion e em Projetos).
     if (typeof OrionViabilidadesApp !== "undefined") OrionViabilidadesApp.init();
+  } else if (tabId === "viabilidade-config") {
+    // Viabilidade › Configurações: premissas só da viabilidade, obras acompanhadas e atalhos para as compartilhadas.
+    if (typeof ViabilidadeConfigApp !== "undefined") ViabilidadeConfigApp.init();
   } else if (tabId === "orion-premissas") {
-    if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init();
+    // Configurações gerais › Premissas compartilhadas (planos, índices projetados, funding e Importar do Órion).
+    if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init({ modo: "geral" });
   } else if (tabId === "orion-fechamento") {
     // Configurações gerais (vindas do Órion, branch Marcelo): Fechamento de meses e Departamentos do orçamento.
     // Os Índices de mercado saíram (30/11/2026): as taxas e o Focus ficam nos Indexadores.
@@ -8056,6 +8063,19 @@ window.crmIniciarTesteConta = function() {
 window.permCoversMenuKey = function(perms, modKey) {
   if (!perms || !modKey) return false;
   if (perms[modKey] === true) return true;
+  // Módulo Viabilidade (09/12/2026): vale quem já tinha Viabilidades/Acompanhamento do Órion, o antigo menu Projetos
+  // (Viabilidade) ou a permissão das Premissas da viabilidade (vira a das Configurações do módulo).
+  if (modKey === "mod_viabilidade" || modKey === "sub_orion_geral_viabilidades_acessar"
+    || modKey === "sub_orion_geral_acompanhamento_acessar" || modKey === "sub_viab_geral_config_acessar") {
+    const algum = (pref) => Object.keys(perms).some((k) => k.indexOf(pref) === 0 && perms[k] === true);
+    const viab = algum("sub_orion_geral_viabilidades_") || perms.mod_projetos === true;
+    const acomp = algum("sub_orion_geral_acompanhamento_");
+    const cfg = algum("sub_viab_geral_config_") || algum("sub_cfg_apoio_premissas_viabilidade_");
+    if (modKey === "sub_orion_geral_viabilidades_acessar") return viab;
+    if (modKey === "sub_orion_geral_acompanhamento_acessar") return acomp;
+    if (modKey === "sub_viab_geral_config_acessar") return cfg;
+    return viab || acomp || cfg;
+  }
   // Portal do parceiro (09/12/2026): quem vê a biblioteca ou publica em alguma área abre a tela.
   if (modKey === "sub_parc_portal_biblioteca_acessar") {
     return Object.keys(perms).some((k) => k.indexOf("sub_parc_portal_") === 0 && perms[k] === true);

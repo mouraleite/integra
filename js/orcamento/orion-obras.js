@@ -660,7 +660,7 @@ const OrionObrasApp = {
         ${item.tipo === "obra" ? `<div><label class="ml-emp-filter-label">Visão de parceria</label><div style="display:flex;gap:4px">${[["consolidado", "Consolidado"], ["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([k, t]) => `<button type="button" class="btn ${this.visao === k ? "btn-primary" : "btn-secondary"}" style="height:40px" onclick="OrionObrasApp.setVisao('${k}')">${t}</button>`).join("")}</div></div>
           <button type="button" class="btn btn-secondary" style="height:40px" ${this.carregando ? "disabled" : ""} onclick="OrionObrasApp.atualizar('${this.esc(item.id)}')">Atualizar com o Sienge</button>` : ""}
         <button type="button" class="btn btn-secondary" style="height:40px;margin-left:auto" onclick="OrionObrasApp.voltar()">Voltar à lista</button></div>`;
-    if (item.tipo !== "obra") return seletor + `<div style="padding:14px;border:1px solid #e2e8f0;border-radius:8px;font-size:0.85rem">Viabilidade aprovada ainda sem obra acompanhada: os números são os da viabilidade (VGV ${this.R$(item.kpis.vgv_total)}, lucro ${this.R$(item.kpis.lucro)}, TIR ${this.P(item.kpis.tir_anual)}). Abra em Órion (transição) › Viabilidades para o detalhe.</div>`;
+    if (item.tipo !== "obra") return seletor + `<div style="padding:14px;border:1px solid #e2e8f0;border-radius:8px;font-size:0.85rem">Viabilidade aprovada ainda sem obra acompanhada: os números são os da viabilidade (VGV ${this.R$(item.kpis.vgv_total)}, lucro ${this.R$(item.kpis.lucro)}, TIR ${this.P(item.kpis.tir_anual)}). Abra em Viabilidade › Viabilidades para o detalhe.</div>`;
     const acts = this.actsDe(item, this.visao, false);
     if (!acts) return seletor + `<div style="padding:20px;text-align:center;color:#64748b">Este empreendimento ainda não foi lido do Sienge. Clique em <b>Atualizar com o Sienge</b> (lê vendas, realizado e contas em aberto de ${item.membros.map((m) => m.cc).join(", ")}).</div>`;
     const d = C.detalheGrupo(acts, this.tmaDe(item.membros.map((m) => m.cc)));
@@ -738,8 +738,11 @@ const OrionObrasApp = {
 
   /* ---------- edição das obras acompanhadas (Órion: Apoio › Centro de Custo) ---------- */
   podeEditar() { return typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin(); },
-  abrirEditor() { this.editor = { itens: JSON.parse(JSON.stringify(this.obras || [])), busca: "", soAcomp: true, erro: "" }; this.render(); },
-  fecharEditor() { this.editor = null; this.render(); },
+  novoEditor() { return { itens: JSON.parse(JSON.stringify(this.obras || [])), busca: "", soAcomp: true, erro: "" }; },
+  abrirEditor() { this.editor = this.novoEditor(); this.render(); },
+  /* Em Viabilidade › Configurações › Obras acompanhadas (modoConfig) a tela é só o editor: Cancelar descarta e reabre. */
+  fecharEditor() { this.editor = this.modoConfig ? this.novoEditor() : null; this.render(); },
+  garantirEditorConfig() { if (this.modoConfig && !this.editor && this.grupos && !this.carregando && this.podeEditar()) this.editor = this.novoEditor(); },
   edSet(cc, campo, v) {
     const e = this.editor; if (!e) return;
     const it = e.itens.find((x) => x.cc === cc); if (!it) return;
@@ -805,6 +808,7 @@ const OrionObrasApp = {
     if (window.OrionObrasDfcApp && document.getElementById("orion-obras-dfc-root") && document.getElementById("orion-obras-dfc-root").offsetParent) { try { OrionObrasDfcApp.render(); } catch (e) { /* tela da DFC */ } }
     const root = this.root();
     if (!root) return;
+    this.garantirEditorConfig();
     if (!this.C()) { root.innerHTML = `<div style="padding:12px;color:#991b1b">Arquivo de cálculo não carregou. Recarregue a página.</div>`; return; }
     if (!document.getElementById("oob-estilos")) { const st = document.createElement("style"); st.id = "oob-estilos"; st.textContent = ".cc-table tr.oob-total td { background:#105436 !important; color:#fff !important; font-weight:800; }"; document.head.appendChild(st); }
     root.innerHTML = `${this.erro ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:12px">${this.esc(this.erro)}</div>` : ""}

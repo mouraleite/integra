@@ -1,4 +1,4 @@
-/* Órion (transição) › Viabilidades — edição das premissas, aba por aba, como no Órion:
+/* Viabilidade › Viabilidades — edição das premissas, aba por aba, como no Órion:
  * Geral, Receitas, Obras, Despesas, Impostos, Permuta e parceiros, Funding, Dados físicos e Datas.
  * Enquanto edita, os indicadores no topo são recalculados na hora com o motor do Órion (orion-viabilidade-calc.js).
  * Também: nova viabilidade, clonar (cria uma versão "dd/mm/aaaa - nome", como no Órion), nova fase e excluir fase.
@@ -286,7 +286,7 @@
             this.cSel("funding.sistema_amortizacao_banco", "Amortização", x.sistema_amortizacao_banco || "SAC", ["SAC", "Price", "Bullet"], "130px")) +
           (banco ? "" : this.linha(this.cSel("funding.icvm", "Oferta", x.icvm || "ICVM 476", ["ICVM 476", "ICVM 400"], "140px"), this.cSel("funding.securitizadora", "Securitizadora", x.securitizadora || "", [""].concat(Object.keys(sec)), "200px"),
             this.cNum("funding.taxa_estruturacao", "Estruturação (%)", x.taxa_estruturacao), this.cNum("funding.gross_up", "Gross-up (%)", x.gross_up), this.cChk("funding.diluir_custos", "Diluir custos na curva de obras", x.diluir_custos))) +
-          `<div style="font-size:0.72rem;color:#64748b">Custos CVM, ANBIMA, B3 e da securitizadora vêm de Configurações gerais › Premissas da viabilidade › Taxas de funding.</div>`);
+          `<div style="font-size:0.72rem;color:#64748b">Custos CVM, ANBIMA, B3 e da securitizadora vêm de Configurações gerais › Premissas compartilhadas › Taxas de funding.</div>`);
     },
     htmlAbaFisico() {
       const p = this.faseEd().physical_data;
