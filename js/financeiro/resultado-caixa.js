@@ -4792,10 +4792,10 @@ const ResultadoCaixaApp = {
       let vals = valores(l.meses);
       let ajustado = false;
       if (temAjuste && ehDiv(l)) { vals = vals.map((v, i) => v + ajuste[i]); ajustado = true; }
-      return { linha: l, vals: vals, ajustado: ajustado };
+      return { linha: l, vals: vals, ajustado: ajustado, aporte: ajustado ? ajuste.slice() : null };
     });
     if (temAjuste && !linhas.some((x) => x.ajustado)) {
-      linhas.push({ linha: { id: "ajuste_div", nome: "Dividendos e aportes", level: 0, tipo: "", meses: [] }, vals: ajuste.slice(), ajustado: true });
+      linhas.push({ linha: { id: "ajuste_div", nome: "Dividendos e aportes", level: 0, tipo: "", meses: [] }, vals: ajuste.slice(), ajustado: true, aporte: ajuste.slice() });
     }
     return { sel: sel, futuros: futuros, slots: slots, valores: valores, linhas: linhas, ini: ini, fim: fim, variacao: variacao,
       abertura: abertura, totO: totO, totF: cor - abertura, ajuste: ajuste, temAjuste: temAjuste, saldoReal: bal(sel) != null };
@@ -5301,16 +5301,23 @@ const ResultadoCaixaApp = {
       const linha = x.linha;
       const aberto = !!abertos[linha.id];
       const temPlano = !linha.hasKids && (linha.planos || []).length > 0;
-      const podeAbrir = (linha.hasKids || temPlano) && !x.ajustado;
+      /* 09/12/2026: a diferença entre a variação dos saldos (contábil) e a soma das linhas é dinheiro que passou
+         entre empresas sem título a pagar/receber (uma paga a conta da outra, reembolso). Vira a linha
+         "Aporte entre empresas" dentro de Dividendos e aportes, fora do plano financeiro, e o grupo continua abrindo. */
+      const podeAbrir = linha.hasKids || temPlano || x.ajustado;
       const rot = String(linha.nome || "").toUpperCase();
+      const dica = x.ajustado ? ` title="Inclui o aporte entre empresas: movimentação entre empresas sem título (diferença entre a variação dos saldos e a soma das linhas)."` : "";
       const nome = podeAbrir
-        ? `<button type="button" class="rcx-ml-no" onclick="ResultadoCaixaApp.toggleNoMl('${linha.id}')">${aberto ? "▾" : "▸"} ${caixaEsc(rot)}</button>`
-        : `<span class="rcx-ml-no sem-seta"${x.ajustado ? ` title="Inclui a diferença entre a variação dos saldos e a soma das linhas, neste recorte."` : ""}>${caixaEsc(rot)}${x.ajustado ? " *" : ""}</span>`;
+        ? `<button type="button" class="rcx-ml-no" onclick="ResultadoCaixaApp.toggleNoMl('${linha.id}')"${dica}>${aberto ? "▾" : "▸"} ${caixaEsc(rot)}${x.ajustado ? " *" : ""}</button>`
+        : `<span class="rcx-ml-no sem-seta">${caixaEsc(rot)}</span>`;
       const cls = linha.tipo === "formula" ? "is-cx-fcf" : (i % 2 ? "" : "is-cx-par");
       linhas.push(`<tr class="is-cx-linha ${cls}"><th>${nome}</th>${linhaVals(x.vals)}</tr>`);
       if (!podeAbrir || !aberto) return;
       if (temPlano) planos(linha);
-      else desc(linha);
+      else if (linha.hasKids) desc(linha);
+      if (x.ajustado && x.aporte) {
+        linhas.push(`<tr class="is-n1 is-aporte-emp"><th><span class="rcx-ml-no" title="Movimentação entre empresas sem título a pagar ou a receber (uma empresa paga a conta da outra, reembolso). Fica fora do plano financeiro: é a diferença entre a variação dos saldos das contas e a soma das linhas.">Aporte entre empresas (sem título)</span></th>${linhaVals(x.aporte)}</tr>`);
+      }
     });
     linhas.push(`<tr class="is-cx-gap"><td colspan="${nCols}"></td></tr>`);
     linhas.push(`<tr class="is-cx-saldo"><th>SALDO INICIAL</th>${linhaVals(M.ini)}</tr>`);

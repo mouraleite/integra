@@ -14155,3 +14155,7 @@ div.cem-previa { white-space: normal; }
 .bp-avisos { margin: 6px 0 10px; padding-left: 18px; font-size: 0.76rem; color: #92400e; }
 .bp-avisos li { margin: 2px 0; }
 .bp-inp { width: 100%; box-sizing: border-box; height: 24px; text-align: right; border: 1px solid #cbd5e1; border-radius: 4px; padding: 0 6px; font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+
+/* Caixa ML: linha "Aporte entre empresas (sem título)" dentro de Dividendos e aportes */
+.rcx-ml-tabela tr.is-aporte-emp th .rcx-ml-no,
+tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
