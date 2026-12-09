@@ -5170,22 +5170,45 @@ const ResultadoCaixaApp = {
     const mesOpts = this.MESES.map((nome, i) => `<option value="${i + 1}"${i + 1 === sel ? " selected" : ""}>${nome}</option>`).join("");
     const realOn = this.escala !== "milhoes";
     const seg = (on, rotulo, acao) => `<button type="button" class="${on ? "is-on" : ""}" onclick="${acao}">${rotulo}</button>`;
-    const barra = `<div class="rcx-toolbar">
-      <label class="rcx-field">Competência
-        <select class="rcx-select" onchange="ResultadoCaixaApp.setMes(this.value)">${mesOpts}</select>
-        <span class="rcx-ml-ano">${ano}</span>
+    const mesSel = this.MESES[sel - 1].toLowerCase();
+    const barra = `<div class="cc-toolbar rcx-toolbar rcx-ml-bar">
+      <label class="rcx-field">
+        <span class="ml-emp-filter-label">Competência</span>
+        <span class="rcx-ml-comp">
+          <select class="rcx-select" onchange="ResultadoCaixaApp.setMes(this.value)">${mesOpts}</select>
+          <span class="rcx-ml-ano" title="Exercício">${ano}</span>
+        </span>
       </label>
-      <div class="rcx-escala" role="group">
-        ${seg(realOn, "R$", "ResultadoCaixaApp.setEscala('real')")}
-        ${seg(!realOn, "R$ milhões", "ResultadoCaixaApp.setEscala('milhoes')")}
+      <div class="rcx-field">
+        <span class="ml-emp-filter-label">Valores em</span>
+        <div class="rcx-escala" role="group">
+          ${seg(realOn, "R$", "ResultadoCaixaApp.setEscala('real')")}
+          ${seg(!realOn, "R$ milhões", "ResultadoCaixaApp.setEscala('milhoes')")}
+        </div>
       </div>
-      <button type="button" class="rcx-arq-btn" onclick="ResultadoCaixaApp.carregarMl(true)">Atualizar</button>
-      ${this.mlDados && !this.mlLendo ? `<button type="button" class="rcx-arq-btn" title="Copia os cartões e a tabela no padrão do slide Fluxo de caixa MLDU. No PowerPoint, Ctrl+V." onclick="ResultadoCaixaApp.copiarImagemPpt(this)">
-        <i data-lucide="image"></i> Copiar para o PowerPoint
-      </button>` : ""}
+      <div class="cc-toolbar-actions">
+        <button type="button" class="rcx-arq-btn" title="Lê de novo o realizado do Sienge e o forecast" onclick="ResultadoCaixaApp.carregarMl(true)"${this.mlLendo ? " disabled" : ""}>
+          <i data-lucide="refresh-cw"></i> Atualizar
+        </button>
+        ${this.mlDados && !this.mlLendo ? `<button type="button" class="rcx-arq-btn" title="Copia os cartões e a tabela no padrão do slide Fluxo de caixa MLDU. No PowerPoint, Ctrl+V." onclick="ResultadoCaixaApp.copiarImagemPpt(this)">
+          <i data-lucide="image"></i> Copiar para o PowerPoint
+        </button>` : ""}
+      </div>
     </div>
-    <p class="rcx-ajuda">Empresa 1 · ${ano} · valores ${realOn ? "em R$" : "em R$ milhões"}. Até ${this.MESES[sel - 1].toLowerCase()} o realizado vem do Sienge; depois, o forecast. Clique no nome de uma coluna para ver por centro de custo.</p>`;
-    if (this.mlLendo) return barra + this.loaderHtml();
+    <div class="rcx-ml-info">
+      <i data-lucide="info"></i>
+      <div>
+        <div class="rcx-ml-chips">
+          <span class="rcx-ml-chip">Empresa 1</span>
+          <span class="rcx-ml-chip">Exercício ${ano}</span>
+          <span class="rcx-ml-chip">${realOn ? "Valores em R$" : "Valores em R$ milhões"}</span>
+          <span class="rcx-ml-chip is-real">Realizado (Sienge) até ${mesSel}</span>
+          ${sel < 12 ? `<span class="rcx-ml-chip is-fcst">Forecast ${sel === 11 ? "em dez" : "de " + this.MESES[sel].toLowerCase() + " a dez"}</span>` : ""}
+        </div>
+        <p>Clique no nome de uma coluna (mês ou acumulado) para ver os valores por centro de custo.</p>
+      </div>
+    </div>`;
+    if (this.mlLendo) return barra + `<div class="rcx-ml-carga">${this.loaderHtml()}</div>`;
     if (this.mlErro) return barra + `<div class="rcx-erro">${caixaEsc(this.mlErro)}</div>`;
     const dados = this.mlDados;
     if (!dados) return barra;

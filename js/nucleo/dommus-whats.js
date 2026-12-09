@@ -4,8 +4,8 @@
    em Ocorrências e Promessas (canal WhatsApp Dommus, iniciativa Ativo, retorno na data escolhida). */
 window.DommusWhats = {
   templates: null,
-  // Desligado até a Dommus liberar o acesso da API pública (hoje toda chamada volta 401). Para religar: false.
-  EM_BREVE: true,
+  // Liberado para teste em 09/12/2026 (Dommus informou que a API está ok). Para desligar de novo: true.
+  EM_BREVE: false,
 
   avisarEmBreve() {
     const txt = "WhatsApp oficial pelo Conecta Dommus: recurso em breve. Estamos aguardando a Dommus liberar o acesso da API.";

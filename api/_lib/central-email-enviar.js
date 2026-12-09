@@ -9,7 +9,7 @@
    - envia pela caixa do Microsoft 365 configurada (GRAPH_MAILBOX, a mesma do Rydoo);
    - registra em central_email_envios: no máximo um e-mail por régua, por cliente e título, por dia. */
 const https = require("https");
-const DOMMUS_EM_BREVE = true;
+const DOMMUS_EM_BREVE = false;
 const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
 const { dados, tabela } = require("../../lib/dados-servidor");
 const { supabaseAdmin } = require("../../lib/supabase-admin");

@@ -11814,6 +11814,21 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
   .soc-aside { width: 100%; max-width: none; max-height: 42%; }
 }
 .rcx-ml-ano { font-weight: 800; color: #105436; margin-left: 8px; }
+.rcx-ml-bar { background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); padding: 14px 16px; gap: 14px 22px; }
+.rcx-ml-bar .rcx-field + .rcx-field { padding-left: 22px; border-left: 1px solid #e2e8f0; }
+.rcx-ml-comp { display: inline-flex; align-items: center; gap: 8px; }
+.rcx-ml-comp .rcx-select { min-width: 120px; }
+.rcx-ml-comp .rcx-ml-ano { margin-left: 0; height: 36px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 6px; background: #e7f3eb; color: #105436; font-size: 0.85rem; }
+.rcx-ml-bar .rcx-arq-btn:disabled { opacity: 0.55; cursor: progress; }
+.rcx-ml-info { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px; padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3px solid #105436; border-radius: 8px; font-size: 0.78rem; color: #475569; }
+.rcx-ml-info > svg { width: 16px; height: 16px; color: #105436; flex: none; margin-top: 3px; }
+.rcx-ml-info p { margin: 6px 0 0; }
+.rcx-ml-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rcx-ml-chip { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; background: #fff; border: 1px solid #e2e8f0; font-weight: 700; font-size: 0.72rem; color: #334155; }
+.rcx-ml-chip.is-real { background: #e7f3eb; border-color: #bfdcc9; color: #105436; }
+.rcx-ml-chip.is-fcst { background: #fff4ec; border-color: #fbd0b0; color: #c2560f; }
+.rcx-ml-carga { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 0; }
+@media (max-width: 700px) { .rcx-ml-bar .rcx-field + .rcx-field { padding-left: 0; border-left: 0; } }
 .rcx-ml-scroll { overflow: auto; max-height: 62vh; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 14px; }
 .rcx-ml { border-collapse: separate; border-spacing: 0; font-size: 0.78rem; min-width: 100%; }
 .rcx-ml th, .rcx-ml td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }

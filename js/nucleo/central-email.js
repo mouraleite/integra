@@ -2670,10 +2670,19 @@ const CentralEmailApp = {
               ${this.cabCartao("message-circle", "WhatsApp oficial", "WhatsApp da Moura Leite pelo Conecta Dommus.")}
               <div class="cem6-opcoes">
                 <div class="cem3-whats cem3-dommus">
-                <label class="cem-radio" style="opacity:.6;cursor:not-allowed;" title="Aguardando a Dommus liberar o acesso da API.">
-                  <input type="checkbox" id="cem-dommus" disabled> WhatsApp oficial (Conecta Dommus) · <b>em breve</b>
+                <label class="cem-radio" title="WhatsApp oficial da empresa (Meta) pelo Conecta Dommus, número 4020-2109. Vale para qualquer público. O envio fica registrado em Ocorrências e Promessas e a resposta do cliente vira ocorrência Receptivo.">
+                  <input type="checkbox" id="cem-dommus"${atual && atual.dommus ? " checked" : ""} onchange="CentralEmailApp.trocarDommus()"> Enviar também pelo WhatsApp oficial (Conecta Dommus)
                 </label>
-                <p class="cem2-nota">Recurso da Dommus em breve: estamos aguardando a Dommus liberar o acesso da API.</p>
+                <div id="cem-dommus-cfg"${atual && atual.dommus ? "" : " hidden"}>
+                  <label class="cem2-span">Template aprovado no Conecta<select id="cem-dommus-tpl" class="cem-campo" onchange="CentralEmailApp.escolherTemplateDommus(this.value)"><option value="">Carregando…</option></select></label>
+                  <p id="cem-dommus-erro" class="cem2-nota" style="color:#b91c1c;" hidden></p>
+                  <div id="cem-dommus-vars"></div>
+                  <label class="cem-radio" title="A Meta só deixa a empresa mandar arquivo fora de um template quando o cliente escreveu nas últimas 24h. Se for recusado, o arquivo fica pendente e vai sozinho quando o cliente responder.">
+                    <input type="checkbox" id="cem-dommus-anexo"${atual && atual.dommusAnexo ? " checked" : ""}> Mandar o anexo do e-mail (NEX, boleto ou extrato) logo depois do template
+                  </label>
+                  <p class="cem2-nota">Celular: o primeiro celular válido do cadastro. O atendimento abre no Conecta em nome do operador da carteira (se ele não existir lá, o Conecta distribui).</p>
+                </div>
+                ${this.souAdmin() ? `<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.testarDommus()"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão Dommus</button><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.configurarDommus()"><i data-lucide="settings" style="width:14px;height:14px;"></i> Configurar Dommus</button></div>` : ""}
               </div>
               </div>
               </div>
