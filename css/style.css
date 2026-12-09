@@ -14378,3 +14378,7 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
   #comercial-dashboard-content { position: relative; }
   #comercial-dashboard-content > .com-visao { position: absolute; right: 0; top: -33px; margin: 0; z-index: 2; }
 }
+
+/* 09/12/2026: Distratos (tela completa) mais leve: seletor em lista e nota numa linha */
+.com-dim-sel { height: 30px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 8px; font-size: .76rem; font-weight: 700; color: #105436; background: #fff; cursor: pointer; }
+.com-dis-dim-nota { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

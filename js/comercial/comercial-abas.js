@@ -290,13 +290,31 @@
 
     /** Barras mensais no padrão do Resumo (dois anos, rótulos em cima, ano embaixo). */
     graficoBarras(id, serie, labels, datasets, fmt, empilhado, opcoes) {
-      const semAno = !!(opcoes && opcoes.semAno);
+      const semAno = !!(opcoes && opcoes.semAno), totalTopo = !!(opcoes && opcoes.totalTopo);
       const el = document.getElementById(id);
       if (!el || typeof Chart === 'undefined') return;
       const rot = {
         id: 'comExtraLabels',
         afterDatasetsDraw(chart) {
           const { ctx } = chart;
+          if (totalTopo) {
+            // 09/12/2026: barra empilhada só com o total em cima (a divisão aparece ao passar o mouse)
+            (chart.data.labels || []).forEach((l, i) => {
+              let tot = 0, topo = null, x = null;
+              chart.data.datasets.forEach((ds, di) => {
+                const meta = chart.getDatasetMeta(di);
+                if (!meta || meta.hidden) return;
+                const v = Number(ds.data[i]) || 0, bar = meta.data[i];
+                if (!v || !bar) return;
+                tot += v; x = bar.x; topo = topo == null ? bar.y : Math.min(topo, bar.y);
+              });
+              const t = tot ? fmt(tot) : '';
+              if (!t || topo == null) return;
+              ctx.save(); ctx.font = '700 10px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+              ctx.fillStyle = '#1c2e24'; ctx.fillText(t, x, topo - 3); ctx.restore();
+            });
+            return;
+          }
           chart.data.datasets.forEach((ds, di) => {
             const meta = chart.getDatasetMeta(di);
             if (!meta || meta.hidden || ds.semRotulo) return;
@@ -436,7 +454,7 @@
       const INI = ['Cliente', 'Empresa', 'Não especificado', 'ADM Ellenco'];
       const serie = this.serieVazia(j, () => { const o = {}; INI.forEach((k) => { o[k] = 0; }); return o; });
       const idx = (r) => (r.year === j.year - 1 ? r.month - 1 : 12 + r.month - 1);
-      const motivos = {}, classes = {}, inis = {}, tempo = [0, 0, 0, 0, 0, 0], pago = [0, 0, 0, 0, 0, 0], prod = {}, lista = [];
+      const motivos = {}, classes = {}, inis = {}, tempo = [0, 0, 0, 0, 0, 0], pago = [0, 0, 0, 0, 0, 0], prod = {}, lista = [], prodYtd = {};
       this.mesesTratados().forEach((r) => {
         const alvos = Object.keys(B).filter((k) => j[k](r)).map((k) => B[k]);
         alvos.forEach((b) => { b.vendas += r.vendas.length; });
@@ -445,6 +463,7 @@
           const x = this.infoDistrato(c);
           alvos.forEach((b) => { b.n += 1; b.vgv += x.vgv; b.restit += x.restit; if (x.tipo === 'Com restituição') b.comRest += 1; });
           if (s) s[x.mot.iniciativa] += 1;
+          if (j.ytd(r)) { const pe = this.resolveEnterprise(c); const q = prodYtd[pe.name] || (prodYtd[pe.name] = { id: pe.enterpriseId, nome: pe.name, n: 0, vgv: 0, vendas: 0 }); q.n += 1; q.vgv += x.vgv; }
           if (!j.per(r)) return;
           const km = x.mot.descricao;
           const mm = motivos[km] || (motivos[km] = { nome: km, classe: x.mot.classificacao, n: 0 }); mm.n += 1;
@@ -459,8 +478,9 @@
           lista.push({ c, x, prod: name, id: enterpriseId, unidade: u });
         });
         if (j.per(r)) r.vendas.forEach((c) => { const { name, enterpriseId } = this.resolveEnterprise(c); if (prod[name]) prod[name].vendas += 1; else prod[name] = { id: enterpriseId, nome: name, n: 0, vgv: 0, restit: 0, cliente: 0, vendas: 1 }; });
+        if (j.ytd(r)) r.vendas.forEach((c) => { const pe = this.resolveEnterprise(c); if (prodYtd[pe.name]) prodYtd[pe.name].vendas += 1; else prodYtd[pe.name] = { id: pe.enterpriseId, nome: pe.name, n: 0, vgv: 0, vendas: 1 }; });
       });
-      return { j, B, serie, INI, motivos: Object.values(motivos), classes, inis, tempo, pago, prod: Object.values(prod), lista };
+      return { j, B, serie, INI, motivos: Object.values(motivos), classes, inis, tempo, pago, prod: Object.values(prod), prodYtd: Object.values(prodYtd), lista };
     },
     barrasHtml(itens, total, cor) {
       return itens.map(([nome, n, c]) => {
@@ -527,22 +547,25 @@
       if (!this.state.vencidas || A.lista.some((l) => !l.c._mega && this.state.vencidas[String(l.c.id)] == null)) setTimeout(() => this.carregarVencidas(A.lista.map((l) => l.c)), 0);
       const dim = this.state.disDim || 'motivo';
       const D = this.dimDistrato(dim, A);
-      const top = A.prod.filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
-      const linhasP = top.slice(0, 8).map((x) => `<tr class="is-clicavel" tabindex="0" role="button" title="Ver os contratos" onclick="ComercialApp.detProdutoTipo(${this.esc(JSON.stringify(x.nome))}, 'distrato')"><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}</td><td>${fN(x.n)}</td><td>${this.fPc(x.vendas ? (x.n / x.vendas) * 100 : null)}</td><td>${this.fMi(x.vgv)}</td></tr>`).join('');
+      // 09/12/2026: a tabela acompanha o botão "mês | Acumulado"
+      const per = this.state.acum ? { rot: j.rotY, prod: A.prodYtd } : { rot: j.rotP, prod: A.prod };
+      const top = per.prod.filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+      const linhasP = top.slice(0, 6).map((x) => `<tr class="is-clicavel" tabindex="0" role="button" title="${this.esc(this.prodLabel(x.id, x.nome))} · VGV distratado ${this.fMi(x.vgv)} · ver os contratos" onclick="ComercialApp.detProdutoTipo(${this.esc(JSON.stringify(x.nome))}, 'distrato')"><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}</td><td>${fN(x.n)}</td><td>${this.fPc(x.vendas ? (x.n / x.vendas) * 100 : null)}</td></tr>`).join('');
+      const DIMS = [['motivo', 'Motivo'], ['classe', 'Classificação'], ['iniciativa', 'Iniciativa'], ['tempo', 'Tempo de contrato'], ['pago', '% pago'], ['venc', 'Parcelas vencidas']];
       const pot = this.state.potenciais ? ` (${this.fmtInt(this.state.potenciais.filter((t) => !t.subj).length)})` : '';
       return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
         <div class="com-tela3">
-          <div class="com-vel-card com-tela3-graf"><div class="com-dash-card-head"><h3>Distratos por iniciativa</h3><span class="com-dash-card-sub">nº de contratos por mês</span></div>
+          <div class="com-vel-card com-tela3-graf"><div class="com-dash-card-head"><h3>Distratos por iniciativa</h3><span class="com-dash-card-sub">nº de contratos por mês · ${j.year}</span></div>
             <div class="com-dash-chartbox"><canvas id="com-dis-ini"></canvas></div>
             <p class="com-dash-dica">Clique numa barra para ver os produtos e contratos do mês.</p></div>
-          <div class="com-vel-card"><div class="com-dash-card-head"><h3>Distratos por</h3></div>
-            ${this.segHtml('setDimDistrato', [['motivo', 'Motivo'], ['classe', 'Classificação'], ['iniciativa', 'Iniciativa'], ['tempo', 'Tempo'], ['pago', '% pago'], ['venc', 'Parc. vencidas']], dim)}
-            <p class="com-dis-dim-nota">${D.nota}</p>
-            <div class="com-vel-planos">${this.barrasDet(D.itens, D.total, 'detDimDistrato')}</div>
-            ${this.rodapeDet([['Cadastro de motivos', 'abrirMotivos()']], 'Clique numa barra para ver os contratos.')}</div>
-          <div class="com-vel-card"><h3>Por produto</h3><p>${this.esc(j.rotP)} · ${j.year}. Taxa = distratos ÷ vendas do produto. Clique para ver os contratos.</p>
-            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><colgroup><col><col style="width:62px"><col style="width:56px"><col style="width:64px"></colgroup><thead><tr><th class="l">Produto</th><th>Distratos</th><th>Taxa</th><th>VGV</th></tr></thead>
-            <tbody>${linhasP || '<tr><td colspan="4">Nenhum distrato no período.</td></tr>'}</tbody></table></div>
+          <div class="com-vel-card"><div class="com-dash-card-head"><h3>Distratos por</h3>
+              <select class="com-dim-sel" aria-label="Distratos por" onchange="ComercialApp.setDimDistrato(this.value)">${DIMS.map(([k, r]) => `<option value="${k}"${k === dim ? ' selected' : ''}>${r}</option>`).join('')}</select></div>
+            <p class="com-dis-dim-nota" title="${this.esc(D.nota.replace(/<[^>]+>/g, ''))}">${D.nota}</p>
+            <div class="com-vel-planos">${this.barrasDet(D.itens.slice(0, 6), D.total, 'detDimDistrato')}</div>
+            ${this.rodapeDet(D.itens.length > 6 ? [['Todos (' + fN(D.itens.length) + ')', 'detDimTodos()']] : [], 'Clique numa barra para ver os contratos.')}</div>
+          <div class="com-vel-card"><h3>Por produto</h3><p>${this.esc(per.rot)} · ${j.year}. Taxa = distratos ÷ vendas do produto.</p>
+            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><colgroup><col><col style="width:66px"><col style="width:62px"></colgroup><thead><tr><th class="l">Produto</th><th>Distratos</th><th>Taxa</th></tr></thead>
+            <tbody>${linhasP || '<tr><td colspan="3">Nenhum distrato no período.</td></tr>'}</tbody></table></div>
             ${this.rodapeDet([['Todos os produtos', 'detDistratosProdutos()'], ['Contratos distratados (' + fN(A.lista.length) + ')', "detKpiContratos('distrato')"], ['Cancelamentos potenciais' + pot, 'detPotenciais()']])}</div>
         </div>`;
     },
@@ -582,6 +605,19 @@
       const nome = rot[dim] ? rot[dim][Number(chave)] : dim === 'venc' ? chave + ' parcela(s) vencida(s)' : chave;
       MlDetalhe.abrir(this.nivelContratos('Distratos: ' + nome + ' · ' + j.rotP + '/' + j.year, j.per, 'distrato', null, f));
     },
+    /** Todos os itens da dimensão escolhida (a tela mostra até 6). */
+    detDimTodos() {
+      const A = this.aggDistratos(), D = this.dimDistrato(this.state.disDim || 'motivo', A), fN = (v) => this.fmtInt(v);
+      MlDetalhe.abrir({
+        titulo: 'Distratos · ' + A.j.rotP + '/' + A.j.year,
+        conteudo: {
+          aviso: D.nota.replace(/<[^>]+>/g, '') + ' Clique numa linha para ver os contratos.',
+          colunas: [{ rot: 'Item' }, { rot: 'Distratos', cls: 'is-right', larg: '90px' }, { rot: '%', cls: 'is-right', larg: '80px' }],
+          linhas: D.itens.filter((x) => x[1] > 0).map(([nome, n, cor, chave]) => ({ cels: [nome, fN(n), this.fPc(D.total ? (n / D.total) * 100 : null)], abrir: () => this.detDimDistrato(String(chave)) })),
+          total: ['Total', fN(D.total), '']
+        }
+      });
+    },
     detKpiContratos(tipo) {
       const j = this.janelas();
       MlDetalhe.abrir(this.nivelContratos((tipo === 'venda' ? 'Vendas' : 'Distratos') + ' · ' + j.rotP + '/' + j.year, j.per, tipo));
@@ -616,12 +652,15 @@
     },
     graficosDistratos() {
       if (!this.state.motivos) return;
-      const { serie, INI } = this.aggDistratos();
+      const { serie: todos, INI, j } = this.aggDistratos();
       const COR = { Cliente: '#105436', Empresa: '#f37021', 'Não especificado': '#94a3b8', 'ADM Ellenco': '#ff9d5c' };
+      // 09/12/2026: só os 12 meses do ano escolhido; o total em cima e a divisão por iniciativa ao passar o mouse
+      const serie = [];
+      for (let m = 1; m <= 12; m++) serie.push(todos.find((s) => s.year === j.year && s.month === m) || Object.assign({ year: j.year, month: m }, Object.fromEntries(INI.map((k) => [k, 0]))));
       this._grafClique = { 'com-dis-ini': (s) => this.detMes(s.year, s.month, 'distrato') };
       this.graficoBarras('com-dis-ini', serie, serie.map((s) => MES[s.month - 1]),
         INI.filter((k) => serie.some((s) => s[k])).map((k) => ({ label: k, data: serie.map((s) => s[k]), backgroundColor: COR[k], stack: 'i' })),
-        (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), true);
+        (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), true, { semAno: true, totalTopo: true });
     },
 
     /* cancelamentos potenciais: mesma regra do "Relatório de início de contratos" (Cobrança › Clientes 0% pago) */
