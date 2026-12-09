@@ -14279,3 +14279,10 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
   .com-tela3-graf .com-dash-chartbox, .com-resumo-graf .com-dash-chartbox { height: 210px; }
   .com-ativos { flex-wrap: wrap; }
 }
+.com-resumo-prod .com-dash-total td { padding-top: 5px !important; padding-bottom: 5px !important; height: auto !important; }
+@media (max-width: 768px) {
+  .com-tela3 table.com-tela3-t { table-layout: auto !important; }
+  .com-tela3-t td.com-vnd-prod { white-space: normal; overflow: visible; min-width: 120px; }
+  .com-tela3-t td, .com-tela3-t th { padding-left: 4px; padding-right: 4px; }
+  .com-tela3-tab { max-height: none; }
+}
