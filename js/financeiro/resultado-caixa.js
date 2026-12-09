@@ -4801,6 +4801,37 @@ const ResultadoCaixaApp = {
       abertura: abertura, totO: totO, totF: cor - abertura, ajuste: ajuste, temAjuste: temAjuste, saldoReal: bal(sel) != null };
   },
 
+  recorteFcfMl(dados, ano) {
+    const fcf = ((dados && dados.linhas) || []).find((l) => l.id === "g_08");
+    if (!fcf) return "";
+    const sel = Number(this.mes) || 1;
+    const meses = fcf.meses || [];
+    const soma = (de, ate, k) => { let t = 0; for (let i = de; i <= ate; i++) t += Number((meses[i - 1] || {})[k]) || 0; return t; };
+    const MES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+    const aa = String(ano || "").slice(-2);
+    const realYtd = soma(1, sel, "r");
+    const blocos = [
+      { tag: "MÊS", per: ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"][sel - 1], rot: "REAL/" + aa, o: soma(sel, sel, "o"), r: soma(sel, sel, "r") },
+      { tag: "YTD", per: "JAN-" + MES[sel - 1], rot: "REAL/" + aa, o: soma(1, sel, "o"), r: realYtd },
+    ];
+    if (sel < 12) blocos.push({ tag: "YTG", per: sel + 1 === 12 ? "DEZ" : MES[sel] + "-DEZ", rot: "FORECAST", o: soma(sel + 1, 12, "o"), r: soma(sel + 1, 12, "f") });
+    blocos.push({ tag: "FY", per: "JAN-DEZ", rot: "FORECAST", o: soma(1, 12, "o"), r: realYtd + soma(sel + 1, 12, "f") });
+    const n = (v) => ((Number(v) || 0) / 1000000).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+    const pct = (v, o) => (Math.abs(o) > 0.5 ? Math.round((v / o) * 100).toLocaleString("pt-BR") + "%" : "—");
+    const cel = (b) => {
+      const v = b.r - b.o;
+      return `<div class="rcx-fcf-bloco">
+        <div class="rcx-fcf-cab"><span>ORÇ/${caixaEsc(aa)}</span><span>${caixaEsc(b.rot)}</span></div>
+        <div class="rcx-fcf-per"><u>${caixaEsc(b.tag)}</u> <u>${caixaEsc(b.per)}</u></div>
+        <div class="rcx-fcf-val"><b>${n(b.o)}</b><b>${n(b.r)}</b></div>
+        <div class="rcx-fcf-var"><span class="rcx-fcf-rot">VAR.</span><span>${n(v)}</span></div>
+        <div class="rcx-fcf-var"><span class="rcx-fcf-rot">%</span><span>${pct(v, b.o)}</span></div>
+        <div class="rcx-fcf-pe">${caixaEsc(String(ano || ""))} x ORÇ/${caixaEsc(aa)}</div>
+      </div>`;
+    };
+    return `<div class="rcx-fcf"><h3>08 FCF - FLUXO DE CAIXA LIVRE <small>MLDU · R$ milhões</small></h3><div class="rcx-fcf-grade">${blocos.map(cel).join("")}</div></div>`;
+  },
+
   aberturaMl(dados, escolhidas) {
     if (dados && Number.isFinite(dados.aberturaDfc)) return dados.aberturaDfc;
     return ((dados && dados.contas) || []).filter((c) => escolhidas.has(String(c.numero))).reduce((s, c) => s + (Number(c.abertura) || 0), 0);
@@ -5335,6 +5366,8 @@ const ResultadoCaixaApp = {
       </div></div>`;
     };
     const cartoes = `<div class="rcx-cx-cards">${cartao("ORÇAMENTO", M.totO)}${cartao("FORECAST", M.totF)}</div>`;
+    /* 09/12/2026: recorte da linha 08 FCF - Fluxo de caixa livre (orçado da MLDU, ID 1): mês, YTD, YTG e FY, em R$ milhões. */
+    const fcfHtml = this.recorteFcfMl(dados, ano);
     let painel = "";
     if (this.mlFatia) {
       const col = cols.find((c) => c.id === this.mlFatia);
@@ -5374,6 +5407,7 @@ const ResultadoCaixaApp = {
     return `${barra}
       ${avisos.map((t) => `<div class="rcx-aviso">${caixaEsc(t)}</div>`).join("")}
       ${cartoes}
+      ${fcfHtml}
       <div class="rcx-ml-scroll"><table class="rcx-ml rcx-ml-cx">
         <thead>
           <tr><th rowspan="2" class="is-cx">Conta</th>${head1}</tr>

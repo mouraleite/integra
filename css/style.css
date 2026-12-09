@@ -11915,6 +11915,19 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .rcx-cx-tres b { font-size: 1.7rem; font-weight: 500; color: #595959; white-space: nowrap; }
 .rcx-cx-tres small { font-size: 0.85rem; font-weight: 800; color: #595959; }
 .rcx-cx-tres .is-pos { color: #00A651; font-weight: 800; }
+.rcx-fcf { border-top: 6px solid #1D5A36; border-bottom: 3px solid #1D5A36; background: #fff; margin: 0 0 14px; padding: 6px 0 4px; }
+.rcx-fcf h3 { margin: 0 12px 4px; font-size: 0.85rem; font-weight: 800; color: #1D5A36; }
+.rcx-fcf h3 small { font-weight: 600; color: #64748b; margin-left: 6px; }
+.rcx-fcf-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.rcx-fcf-bloco { padding: 4px 18px 6px; display: flex; flex-direction: column; gap: 3px; }
+.rcx-fcf-bloco + .rcx-fcf-bloco { border-left: 2px solid #c9dccf; }
+.rcx-fcf-cab, .rcx-fcf-val, .rcx-fcf-var { display: grid; grid-template-columns: 1fr 1fr; text-align: center; }
+.rcx-fcf-cab span { font-style: italic; font-weight: 800; color: #0f172a; }
+.rcx-fcf-per { text-align: center; color: #e11d1d; font-weight: 800; }
+.rcx-fcf-val b { font-size: 1.35rem; font-weight: 800; color: #0f172a; }
+.rcx-fcf-var span { color: #808080; font-weight: 700; }
+.rcx-fcf-var .rcx-fcf-rot { color: #2e7d32; font-weight: 800; }
+.rcx-fcf-pe { text-align: right; font-size: 0.72rem; font-weight: 700; color: #334155; }
 .rcx-cx-tres .is-neg { color: #FF0000; font-weight: 800; }
 .rcx-ml-cx thead th.is-cx { background: #1D5A36; color: #fff; }
 .rcx-ml-cx thead tr:nth-child(2) th.is-cx { background: #1D5A36; color: #fff; }
