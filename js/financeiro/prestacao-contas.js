@@ -581,6 +581,8 @@ const PrestacaoContasApp = {
     const gid = this.noDfc(cod, nome);
     const sob = (raiz) => gid === raiz || gid.indexOf(raiz + "_") === 0;
     if (sob("g_04_01") || /REPASSE|DISTRIBUICAO DE LUCRO|DISTRIBUIÇÃO DE LUCRO/i.test(nome || "")) return "repasse";
+    // Distrato (plano 2.x) é despesa na prestação, como no modelo das parcerias, e não redutora da receita.
+    if (/distrat/i.test((nome || "") + " " + cod) && cod.replace(/\D/g, "").charAt(0) === "2") return "despesa";
     if (sob("g_01") || cod === "2.05.01.03" || /DESCONTO DE JUROS CONTRAT/i.test(nome || "")) return "receita";
     return this.naturezaConta(conta, sinal);
   },
@@ -934,6 +936,12 @@ const PrestacaoContasApp = {
     this.rastreio = null;
   },
 
+  ehReapropriacao(mov) {
+    const conta = String((mov && mov.accountNumber) || "").trim().toUpperCase();
+    const hist = String((mov && mov.bankMovementHistoricName) || "").toUpperCase();
+    return conta === "REAPROPFIN" || /REAPROP|ABATIMENTO\s+(DE\s+)?ADIANT/.test(hist);
+  },
+
   montarConferencia() {
     const vazio = { receitas: [], despesas: [], repasses: [] };
     const wanted = new Set((this.costCenterIds || []).map(String));
@@ -950,6 +958,9 @@ const PrestacaoContasApp = {
     (this.movements || []).forEach((mov, idx) => {
       const amount = Number(mov.bankMovementAmount) || 0;
       if (!amount) return;
+      // Reapropriação no abatimento de adiantamento (conta REAPROPFIN) não é caixa: o dinheiro saiu
+      // no adiantamento. Sem este filtro a mesma despesa entra duas vezes (adiantamento + plano da nota).
+      if (this.ehReapropriacao(mov)) return;
       const cats = Array.isArray(mov.financialCategories) ? mov.financialCategories : [];
       if (!cats.length) return;
       const entries = (fcApp && typeof fcApp.categoryShareEntries === "function")
@@ -976,6 +987,7 @@ const PrestacaoContasApp = {
             const parte = valor * it.valor / og.soma;
             const am = this.contaAmarrada(it.conta, cc, ctx);
             g.contas.push({
+              contaId: String(it.conta || ""),
               codigo: it.conta ? this.formatAccountCode(it.conta) : "—",
               nome: it.nome || this.catName(it.conta) || "Sem nome",
               cc,
@@ -992,6 +1004,7 @@ const PrestacaoContasApp = {
         }
         const amarra = this.contaAmarrada(conta, cc, ctx);
         g.contas.push({
+          contaId: conta,
           codigo: conta ? this.formatAccountCode(conta) : "—",
           nome: fc.financialCategoryName || this.catName(conta) || "Sem nome",
           cc,
@@ -1063,6 +1076,7 @@ const PrestacaoContasApp = {
           grupo: g.grupo,
           classe: g.classe,
           redutora: g.classe === "receita" && g.contas.every((c) => String(c.codigo || "").replace(/\D/g, "").charAt(0) === "2"),
+          entrada: sinal > 0,
           total: totalGeral,
           totalRateio: total,
           foraTotal: g.foraTotal,
@@ -1073,6 +1087,14 @@ const PrestacaoContasApp = {
           distratoNota,
           status
         };
+        // Despesa que entra no banco (ex.: "(-) Retenção de IR/PIS" da nota, estorno) diminui a despesa:
+        // a nota já está no plano dela pelo valor bruto. Fica negativa em todos os totais.
+        if (g.classe === "despesa" && sinal > 0) {
+          row.total = -row.total;
+          row.totalRateio = -row.totalRateio;
+          row.foraTotal = -row.foraTotal;
+          row.contas = row.contas.map((c) => Object.assign({}, c, { valor: -c.valor }));
+        }
         (g.classe === "repasse" ? repasses : g.classe === "despesa" ? despesas : receitas).push(row);
       });
     });
@@ -1635,6 +1657,8 @@ const PrestacaoContasApp = {
     const fcApp = this.fc();
     let valor = 0;
     let bancarias = 0;
+    let rec = 0;   // receita na parte do terrenista (com as redutoras)
+    let desp = 0;  // despesa na parte do terrenista (distrato, cobrança... menos a retenção da nota)
     (this.movements || []).forEach((mov) => {
       const amount = Number(mov.bankMovementAmount) || 0;
       if (!amount) return;
@@ -1660,10 +1684,17 @@ const PrestacaoContasApp = {
         if (!obra || !PP.accountEntersPartnership(part, obra, categoryId)) return;
         const factor = PP.partnershipAmountFactor(part, obra, categoryId, nome);
         if (!(factor > 0)) return;
-        valor += this.signedAmount(null, categoryId, nome, parte * factor, fc.financialCategoryReducer, fc.financialCategoryType, mov);
+        // Redutora da receita (plano 2.x tratado como receita, ex.: Desconto de Juros Contratuais) sempre diminui.
+        const redutoraReceita = this.classeConta(categoryId, nome, sinal) === "receita"
+          && String(categoryId).replace(/\D/g, "").charAt(0) === "2";
+        if (redutoraReceita) { valor -= parte * factor; rec -= parte * factor; return; }
+        const v = this.signedAmount(null, categoryId, nome, parte * factor, fc.financialCategoryReducer, fc.financialCategoryType, mov);
+        valor += v;
+        if (String(categoryId).replace(/\D/g, "").charAt(0) === "1") rec += v;
+        else desp -= v;
       });
     });
-    return { valor, bancarias };
+    return { valor, bancarias, rec, desp };
   },
 
   tipoRetencao(id, nome) {
@@ -1775,6 +1806,25 @@ const PrestacaoContasApp = {
     this.retencaoMista = pack;
   },
 
+  /** Sociedade configurada para distribuir só o resultado do mês (receita - despesas, sem saldo anterior). */
+  distribuiResultadoMes() {
+    const PP = window.ParametrizacaoParceiroApp;
+    const part = this.activePartnership();
+    return !!(part && PP && typeof PP.baseDistribuicao === "function" && PP.isSociedade(part) && PP.baseDistribuicao(part) === "resultado");
+  },
+
+  /** Impostos e despesas que saem dos empreendedores na mista: da "retenção de saldo" (itens marcados) quando ela
+      está ligada na parceria; senão, dos títulos a pagar dos 30 dias após o pagamento do terrenista. */
+  valoresRetencaoMista() {
+    const pack = this.retencaoMista;
+    if (this.retencaoCfg() && this.retencaoSaldo) {
+      const itens = this.itensRetencao().filter((i) => i.marcado);
+      const soma = (g) => itens.filter((i) => i.grupo === g).reduce((s, i) => s + (Number(i.valor) || 0), 0);
+      return { impostos: soma("Impostos"), despesas: soma("Despesas"), fonte: "retencao" };
+    }
+    return { impostos: pack ? Number(pack.impostos) || 0 : 0, despesas: pack ? Number(pack.despesas) || 0 : 0, fonte: "titulos" };
+  },
+
   distribuicaoMistaHtml() {
     const PP = window.ParametrizacaoParceiroApp;
     const part = this.activePartnership();
@@ -1783,7 +1833,8 @@ const PrestacaoContasApp = {
     const mesNome = meses[(Number(this.month) || 1) - 1] || "";
     const pack = this.retencaoMista;
     const base = (pack && pack.base) || this.baseMista() || { valor: 0, bancarias: 0 };
-    const dist = PP.distribuicaoEmpreendedores(part, base.valor, pack ? pack.impostos : 0, pack ? pack.despesas : 0);
+    const vr = this.valoresRetencaoMista();
+    const dist = PP.distribuicaoEmpreendedores(part, base.valor, vr.impostos, vr.despesas, base.bancarias);
     const origem = part.contaTerrenista || "conta do terrenista";
     const destino = part.contaDistribuicao || "conta de distribuição";
     const data = (pack && pack.data) || PP.dataPagamentoMista(part, this.year, this.month);
@@ -1799,20 +1850,23 @@ const PrestacaoContasApp = {
           : `<div class="pcx-alert pcx-dist-alerta"><div><strong>Transferência no dia do terrenista.</strong> Em ${this.esc(quando)}, ao pagar o terrenista na conta ${this.esc(origem)}, transferir para a conta ${this.esc(destino)}, um lançamento para cada empreendedor:${linhas.map((row) => `<div>${this.esc(row.socio.name)} · R$ ${this.esc(PP.dinheiro(row.bruto))}</div>`).join("")}</div></div>`));
     const corpo = linhas.map((row) => {
       const s = row.socio;
-      const texto = PP.textoObservacaoDistribuicao(mesNome, this.year, row.bruto, row.impostos, row.despesas, row.liquido);
+      const texto = PP.textoObservacaoDistribuicao(mesNome, this.year, row.bruto, row.impostos, (row.despesas || 0) + (row.bancarias || 0), row.liquido);
       const plano = [s.planoId, s.planoNome].filter(Boolean).join(" — ");
       return `<tr>
         <td>${this.esc(s.name)}<div class="pcx-dist-sub">ID ${this.esc(s.id)} · ${this.esc(PP.fmtPctCurto(row.share))}% da fatia · efetivo ${this.esc(PP.fmtPctCurto(row.efetivo))}%</div></td>
         <td>${this.esc(s.ccTitulo || "—")}${s.ccTituloNome ? `<div class="pcx-dist-sub">${this.esc(s.ccTituloNome)}</div>` : ""}</td>
         <td>${this.esc(plano || "—")}<div class="pcx-dist-sub">${this.esc(s.docTipo || "DIST")} ${this.esc(docNum)}</div></td>
         <td class="is-right">${this.fmt(row.bruto)}</td>
+        <td class="is-right">${this.fmt(row.bancarias || 0)}</td>
         <td class="is-right">${this.fmt(row.impostos)}</td>
         <td class="is-right">${this.fmt(row.despesas)}</td>
         <td class="is-right pcx-valor">${this.fmt(row.liquido)}</td>
         <td class="pcx-dist-obs">${this.esc(texto)}</td>
       </tr>`;
     }).join("");
-    const avisoRet = !data
+    const avisoRet = vr.fonte === "retencao"
+      ? "Impostos e despesas operacionais da Retenção de saldo (itens marcados)."
+      : !data
       ? "Defina o dia do pagamento do terrenista para calcular os 30 dias de caixa."
       : (pack && pack.erro
         ? pack.erro
@@ -1825,7 +1879,7 @@ const PrestacaoContasApp = {
       ${alerta}
       <p class="pcx-dist-sub">${this.esc(avisoRet)} O líquido é o que a empresa paga a cada sócio, já com a parte dele do imposto e da despesa.</p>
       ${corpo ? `<div class="cc-scroll"><table class="cc-table pcx-table pcx-dist-table">
-        <thead><tr><th>Empreendedor</th><th>Centro de custo</th><th>Plano / documento</th><th class="is-right">Apurado</th><th class="is-right">PIS/COFINS/IR</th><th class="is-right">Despesas</th><th class="is-right">A pagar</th><th>Observação do título</th></tr></thead>
+        <thead><tr><th>Empreendedor</th><th>Centro de custo</th><th>Plano / documento</th><th class="is-right">Apurado</th><th class="is-right">Desp. bancárias</th><th class="is-right">PIS/COFINS/IR</th><th class="is-right">Despesas</th><th class="is-right">A pagar</th><th>Observação do título</th></tr></thead>
         <tbody>${corpo}</tbody>
       </table></div>` : ""}
     </section>`;
@@ -1853,7 +1907,7 @@ const PrestacaoContasApp = {
 
   /** Receita do mês pelas linhas de receita da prestação: vendas (já com as redutoras) e aplicações financeiras. */
   baseReceita(conf) {
-    const out = { vendas: 0, financeiras: 0 };
+    const out = { vendas: 0, financeiras: 0, distratos: 0 };
     ((conf && conf.receitas) || []).forEach((r) => {
       (r.contas || []).forEach((c) => {
         const v = Number(c.valor) || 0;
@@ -1863,6 +1917,14 @@ const PrestacaoContasApp = {
         const fin = /APLICAC|RENDIMENT|RECEITA FINANCEIRA|RECEITAS FINANCEIRAS|JUROS SOBRE APLIC/.test(nome);
         if (fin) out.financeiras += redutora ? -v : v;
         else out.vendas += redutora ? -v : v;
+      });
+    });
+    // Distratos ficam nas despesas da prestação, mas continuam reduzindo a receita de vendas (base dos impostos).
+    ((conf && conf.despesas) || []).forEach((r) => {
+      (r.contas || []).forEach((c) => {
+        if (!/distrat/i.test(String(c.nome || "") + " " + String(c.codigo || ""))) return;
+        out.vendas -= Number(c.valor) || 0;
+        out.distratos += Number(c.valor) || 0;
       });
     });
     return out;
@@ -1912,6 +1974,18 @@ const PrestacaoContasApp = {
     const m = Number(this.month);
     const pack = { cfg, ali, mes: this.baseReceita(this.conferencias), tri: null, triErro: "", despesas: null, despErro: "" };
     // PIS/COFINS do mês (aplicações só entram se o cadastro fiscal mandar).
+    // Mista: o imposto é da SPE (parte dos empreendedores, 100% - terrenista), sobre a receita antes dos distratos,
+    // como no modelo antigo (Araçari: 3,65% de 56% da receita).
+    const PPm = window.ParametrizacaoParceiroApp;
+    const partM = this.activePartnership();
+    const ehMistaRet = !!(PPm && partM && PPm.isMista(partM));
+    const fatiaSpe = ehMistaRet ? Math.max(0, 100 - (Number(PPm.pctTerrenista(partM)) || 0)) / 100 : 1;
+    if (ehMistaRet) {
+      pack.mes = Object.assign({}, pack.mes, {
+        vendas: (pack.mes.vendas + pack.mes.distratos) * fatiaSpe,
+        financeiras: pack.mes.financeiras * fatiaSpe
+      });
+    }
     const basePis = pack.mes.vendas + (ali.financNoPis ? pack.mes.financeiras : 0);
     pack.basePis = basePis;
     pack.pis = basePis > 0 ? basePis * (Number(ali.pis) || 0) / 100 : 0;
@@ -1927,8 +2001,8 @@ const PrestacaoContasApp = {
         }
         if (gen != null && gen !== this.dashGen) return;
         const b = this.baseReceita(this.conferenciaDe(ant));
-        const v = b.vendas + pack.mes.vendas;
-        const f = b.financeiras + pack.mes.financeiras;
+        const v = (ehMistaRet ? (b.vendas + b.distratos) * fatiaSpe : b.vendas) + pack.mes.vendas;
+        const f = (ehMistaRet ? b.financeiras * fatiaSpe : b.financeiras) + pack.mes.financeiras;
         const lucroI = v * (Number(ali.vendasIrpj) || 0) / 100 + f * (Number(ali.financIrpj) || 0) / 100;
         const lucroC = v * (Number(ali.vendasCsll) || 0) / 100 + f * (Number(ali.financCsll) || 0) / 100;
         const limite = (Number(ali.limiteMensal) || 0) * 3;
@@ -5157,13 +5231,22 @@ const PrestacaoContasApp = {
     if (part && PP && typeof PP.isMista === "function" && PP.isMista(part)) {
       const pack = this.retencaoMista;
       const base = (pack && pack.base) || this.baseMista() || { valor: 0, bancarias: 0 };
-      const dist = PP.distribuicaoEmpreendedores(part, base.valor, pack ? pack.impostos : 0, pack ? pack.despesas : 0);
+      const vr = this.valoresRetencaoMista();
+      const dist = PP.distribuicaoEmpreendedores(part, base.valor, vr.impostos, vr.despesas, base.bancarias);
       const dataPg = (pack && pack.data) || PP.dataPagamentoMista(part, this.year, this.month);
       if (dist && Array.isArray(dist.linhas) && dist.linhas.length) {
+        // Receita e despesa na parte do terrenista (ex.: GAP 44%); a base guardada antes pode não trazer os dois.
+        const bm = base.rec != null ? base : (this.baseMista() || {});
+        const terrenista = (PP.sociosPorPapel(part, "terrenista") || [])[0] || null;
         mista = {
           terrPct: dist.terrPct,
           base: base.valor,
-          bancarias: base.bancarias,
+          recTerr: Number(bm.rec) || 0,
+          despTerr: Number(bm.desp) || 0,
+          terrenista,
+          impostos: vr.impostos,
+          despesas: vr.despesas,
+          bancarias: Number(base.bancarias) || 0,
           origem: part.contaTerrenista || "conta do terrenista",
           destino: part.contaDistribuicao || "conta de distribuição",
           data: dataPg,
@@ -5325,6 +5408,7 @@ const PrestacaoContasApp = {
         dataSaldoAtual: saldoCc ? saldoCc.dataAtual : ""
       },
       mista,
+      parceria: mista && mista.linhas && mista.linhas.length ? null : this.calcularParceria(),
       retencao,
       com: { vendas, distratos, vgv, vgvD, ticket, tempo, vendasLiq, vsoPct, gruposInic, motivos: this.motivosDistrato(distratos), porObra: vendasObras },
       est: { obras: estObras, contratos: contratosObra, tot: estTot, unidades: estoqueUnidades },
@@ -5526,7 +5610,38 @@ const PrestacaoContasApp = {
     let indicadores;
     let ops;
     let grupos;
-    if (!ehMista && saldoConta != null) {
+    const parc = dist.parceria;
+    if (parc && dist.parteEmpresa) {
+      // Parceria em SPE própria: 100% do resultado do mês; a parte da empresa vai por transferência.
+      indicadores = [kRec, kDesp, kRet, kDist];
+      ops = ["-", "-", "="];
+      grupos = [{ rot: "Movimento do mês", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 3 }];
+    } else if (parc) {
+      const kRecP = { tit: "Receita do parceiro", val: this.pdfMoeda(parc.recP), cor: T.VERDE2, sub: "de " + this.pdfMoeda(parc.rec) + " recebidos no mês" };
+      const kDespP = { tit: "Despesas do parceiro", val: this.pdfMoeda(parc.despP), cor: parc.despP > 0.004 ? T.VERMELHO : T.TXT, sub: "de " + this.pdfMoeda(parc.desp) + " pagos no mês" };
+      indicadores = [kRecP, kDespP, kRet, kDist];
+      ops = ["-", "-", "="];
+      grupos = [{ rot: "Parte do parceiro no mês (% de cada empreendimento)", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 3 }];
+    } else if (ehMista) {
+      // Mista: 100% da receita e da despesa do mês; as despesas bancárias e a retenção (impostos e despesas
+      // operacionais) saem dos empreendedores. Fecha no saldo distribuído (terrenista + empreendedores).
+      const m = d.mista;
+      const banc = Number(m.bancarias) || 0;
+      const retM = (Number(m.impostos) || 0) + (Number(m.despesas) || 0);
+      const despSemBanc = cx.saida - banc;
+      const kDespM = { tit: "Despesas do mês", val: this.pdfMoeda(despSemBanc), cor: despSemBanc > 0.004 ? T.VERMELHO : T.TXT, sub: "sem as despesas bancárias" };
+      const kBanc = { tit: "Despesas bancárias", val: this.pdfMoeda(banc), cor: banc > 0.004 ? T.VERMELHO : T.TXT, sub: "por conta dos empreendedores" };
+      const kRetM = { tit: "Retenção", val: retM > 0.004 ? this.pdfMoeda(retM) : "-", cor: retM > 0.004 ? T.LARANJA : T.TXT, sub: "", det: [{ rot: "Impostos", val: brl(m.impostos || 0) }, { rot: "Desp. operacionais", val: brl(m.despesas || 0) }] };
+      if (!(retM > 0.004)) { kRetM.sub = "Sem retenção neste mês"; kRetM.det = []; }
+      indicadores = [kRec, kDespM, kBanc, kRetM, kDist];
+      ops = ["-", "-", "-", "="];
+      grupos = [{ rot: "Movimento do mês (100%)", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 4 }];
+    } else if (dist.resultadoMes) {
+      // Receita - despesas do mês, sem saldo anterior nem saldo em conta.
+      indicadores = [kRec, kDesp, kRet, kDist];
+      ops = ["-", "-", "="];
+      grupos = [{ rot: "Movimento do mês", de: 0, ate: 1 }, { rot: "Apuração do saldo a distribuir", de: 2, ate: 3 }];
+    } else if (saldoConta != null) {
       const kSaldo = { tit: "Saldo em conta", val: this.pdfMoeda(saldoConta), cor: saldoConta < -0.004 ? T.VERMELHO : T.TXT, sub: "Conta da parceria em " + (dataCurta(cx.dataSaldoAtual) || "fim do período"), borda: T.VERDE };
       if (saldoIni != null) {
         const kIni = { tit: "Saldo inicial", val: this.pdfMoeda(saldoIni), cor: saldoIni < -0.004 ? T.VERMELHO : T.TXT, sub: "Conta da parceria em " + dataCurta(cx.dataSaldoAnterior) };
@@ -5550,7 +5665,7 @@ const PrestacaoContasApp = {
     const notas = itensRet
       .filter((i) => i.memoria && String(i.memoria).trim() && String(i.memoria).trim().toLowerCase() !== String(i.titulo || "").trim().toLowerCase())
       .map((i) => `${i.titulo}: ${i.memoria}`);
-    if (!ehMista && saldoConta != null && saldoIni != null) {
+    if (!parc && !ehMista && !dist.resultadoMes && saldoConta != null && saldoIni != null) {
       const dif = Math.round((saldoIni + cx.entrada - cx.saida - saldoConta) * 100) / 100;
       if (Math.abs(dif) >= 0.01) {
         notas.push(`Diferença de ${this.pdfMoeda(Math.abs(dif))} entre o movimento do mês e o saldo da conta (transferências ou lançamentos fora dos centros de custo da parceria).`);
@@ -5571,10 +5686,60 @@ const PrestacaoContasApp = {
       doc.setLineWidth(0.2);
     }
 
+    // Parceria: rateio por empreendimento (receitas e despesas do mês e a parte do parceiro em cada um).
+    if (parc && parc.obras.length) {
+      const yRat = espaco(yAposResumo + 6.5, 9 + (parc.obras.length + 2) * 5.6, TIT_P1);
+      subtituloSecao("Rateio por empreendimento", yRat);
+      doc.autoTable(tabelaOpts(TIT_P1, {
+        startY: yRat + 2.5,
+        head: [["Empreendimento", "% parceiro", "Receitas", "Receita do parceiro", "Despesas", "Despesa do parceiro", "Saldo do parceiro"]],
+        body: parc.obras.map((o) => [this.pdfTextoSeguro(this.pdfNomeCurtoObra(o.nome)), fmtPctCurto(o.pct) + "%", brl(o.rec), brl(o.recP), brl(o.desp), brl(o.despP), brlNeg(o.saldoP)]),
+        foot: [[{ content: "Total", colSpan: 2, styles: { halign: "left" } }, brl(parc.rec), brl(parc.recP), brl(parc.desp), brl(parc.despP), brlNeg(parc.total)]],
+        pageBreak: "avoid",
+        styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.2, textColor: T.TXT, halign: "right", valign: "middle" },
+        columnStyles: { 0: { halign: "left" }, 1: { cellWidth: 24 }, 3: { fontStyle: "bold" }, 5: { fontStyle: "bold" }, 6: { cellWidth: 38, fontStyle: "bold" } }
+      }));
+      yAposResumo = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yRat + 30;
+    }
+
     // Valor a distribuir por sócio / parceiro: rosca com o total no meio e a legenda (sócio, %, valor) ao lado.
     // Valor negativo ou sem total positivo não cabe numa rosca: volta para a tabela.
-    const distSocios = dist.socios;
-    if (distSocios.length) {
+    const distSocios = dist.socios.map((r) => (r.tipo === "empresa" && r.modo !== "titulo" ? Object.assign({}, r, { nome: r.nome + " (transferência)" }) : r));
+    if (ehMista && d.mista && distSocios.length) {
+      // Demonstrativo de repasse da mista (como no modelo antigo): uma coluna por sócio e o total.
+      const m = d.mista;
+      const curto = (nome) => {
+        const n = this.pdfTextoSeguro(String(nome || "-").trim());
+        if (/^MOURA LEITE DESENVOLVIMENTO/i.test(n)) return "MLDU";
+        return n.split(/\s+/)[0] || "-";
+      };
+      const cols = [{ nome: curto(m.terrenista && m.terrenista.name), pct: m.terrPct, res: m.base, banc: 0, imp: 0, desp: 0, liq: m.base }]
+        .concat(m.linhas.map((r) => ({ nome: curto(r.socio && r.socio.name), pct: r.efetivo, res: r.bruto, banc: r.bancarias || 0, imp: r.impostos || 0, desp: r.despesas || 0, liq: r.liquido })));
+      const tot = (k) => cols.reduce((s, c) => s + (Number(c[k]) || 0), 0);
+      const linha = (rot, k, neg) => [rot].concat(cols.map((c) => (neg && c[k] ? brlNeg(-c[k]) : brlNeg(c[k])))).concat([neg && tot(k) ? brlNeg(-tot(k)) : brlNeg(tot(k))]);
+      const yDem = espaco(yAposResumo + 6.5, 9 + 9 * 5.6, TIT_P1);
+      subtituloSecao("Demonstrativo de repasse", yDem);
+      doc.autoTable(tabelaOpts(TIT_P1, {
+        startY: yDem + 2.5,
+        head: [[""].concat(cols.map((c) => ({ content: c.nome + "\n" + fmtPctCurto(c.pct) + "%", styles: { halign: "center" } }))).concat([{ content: "Total", styles: { halign: "center" } }])],
+        body: [
+          linha("Resultado", "res"),
+          linha("Desp. bancárias", "banc", true),
+          linha("PIS/COFINS/IR/CSLL", "imp", true),
+          linha("Desp. operacionais", "desp", true)
+        ],
+        foot: [linha("Saldo distribuído", "liq")],
+        pageBreak: "avoid",
+        styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.2, textColor: T.TXT, halign: "right", valign: "middle" },
+        columnStyles: { 0: { halign: "left", cellWidth: 42 } },
+        headStyles: { fillColor: T.VERDE, textColor: 255, fontStyle: "bold", halign: "center" },
+        didParseCell: (data) => {
+          if (data.column.index === 0) data.cell.styles.halign = "left";
+          if (data.section === "body" && data.column.index > 0 && String(data.cell.raw || "").startsWith("(")) data.cell.styles.textColor = T.VERMELHO;
+        }
+      }));
+      yAposResumo = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yDem + 40;
+    } else if (distSocios.length) {
       const totPct = distSocios.reduce((a2, r) => a2 + r.pct, 0);
       const totVal = distSocios.reduce((a2, r) => a2 + r.valor, 0);
       const cabeRosca = totVal > 0.004 && distSocios.every((r) => r.valor >= 0) && distSocios.length <= 10;
@@ -6165,17 +6330,111 @@ const PrestacaoContasApp = {
     return typeof window.hasCrmPerm === "function" && window.hasCrmPerm(this.PERM_TITULOS) === true;
   },
 
+  /** Parceria (tipo "parceria" na Configuração): parte do parceiro em cada empreendimento.
+      Cada lançamento entra conta a conta com o % do parceiro da obra (ou o % próprio da conta, quando cadastrado);
+      contas fora da parceria ficam de fora. Repasses pagos no mês (distribuição anterior) não entram. */
+  calcularParceria() {
+    const PP = window.ParametrizacaoParceiroApp;
+    const part = this.activePartnership();
+    if (!PP || !part || typeof PP.kindOf !== "function" || PP.kindOf(part) !== "parceria") return null;
+    const conf = this.conferencias || { receitas: [], despesas: [] };
+    const porObra = {};
+    // Obra do centro de custo; se o centro não estiver na lista da obra (ex.: distrato lançado só no CC da obra),
+    // acha pela obra do código (13600 -> 136).
+    const obraDe = (cc) => (typeof PP.obraForCostCenter === "function" ? PP.obraForCostCenter(part, cc) : null)
+      || (part.obras || []).find((o) => String(o.code || "") === String(this.obraDe(cc)))
+      || null;
+    // Plano financeiro de distrato: sempre despesa, no % da parceria da obra, mesmo sem o rateio aplicado no Sienge.
+    const ehDistrato = (c) => /distrat/i.test(String(c.nome || "") + " " + String(c.codigo || ""));
+    const garantir = (o) => {
+      const k = String(o.code || "");
+      if (!porObra[k]) {
+        const cc0 = (o.costCenters || [])[0];
+        const nome = this.rotuloObra(this.chaveObra(cc0 ? cc0.id : k + "00"));
+        porObra[k] = { code: k, nome, pct: Number(PP.pctObra(o)) || 0, rec: 0, desp: 0, recP: 0, despP: 0, distrato: 0 };
+      }
+      return porObra[k];
+    };
+    const fator = (o, c) => {
+      if (c.amarrada === false) return 0;
+      const id = String(c.contaId || "");
+      const sh = o.accountShares || {};
+      if (id && Object.prototype.hasOwnProperty.call(sh, id)) {
+        const n = Number(sh[id]);
+        if (Number.isFinite(n)) return n / 100;
+      }
+      return (Number(PP.pctObra(o)) || 0) / 100;
+    };
+    const somar = (rows, despesa) => (rows || []).forEach((r) => {
+      // (despesa que entra no banco, como a retenção da nota, já vem negativa da conferência)
+      const sinal = despesa ? 1 : (r.redutora ? -1 : 1);
+      (r.contas || []).forEach((c) => {
+        const o = obraDe(c.cc);
+        if (!o) return;
+        const g = garantir(o);
+        if (ehDistrato(c)) {
+          const vd = Math.abs(Number(c.valor) || 0);
+          g.desp += vd;
+          g.despP += vd * (Number(PP.pctObra(o)) || 0) / 100;
+          g.distrato += vd;
+          return;
+        }
+        const v = (Number(c.valor) || 0) * sinal;
+        const vp = v * fator(o, c);
+        if (despesa) { g.desp += v; g.despP += vp; } else { g.rec += v; g.recP += vp; }
+      });
+    });
+    somar(conf.receitas, false);
+    somar(conf.despesas, true);
+    // Distratos que caíram em "repasses" (nome do plano) também entram como despesa da obra.
+    (conf.repasses || []).forEach((r) => {
+      if ((r.contas || []).some(ehDistrato)) somar([{ contas: (r.contas || []).filter(ehDistrato) }], true);
+    });
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+    const obras = Object.values(porObra)
+      .map((g) => Object.assign(g, { rec: r2(g.rec), desp: r2(g.desp), recP: r2(g.recP), despP: r2(g.despP), distrato: r2(g.distrato), saldoP: r2(g.recP - g.despP) }))
+      .sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR", { numeric: true }));
+    const soma = (k) => r2(obras.reduce((a, g) => a + g[k], 0));
+    // Parceiros: com dois ou mais, cada um tem a sua fatia (% do cadastro); com um só, fica com 100% da parte.
+    const credores = (part.socios || []).filter((x) => x && (x.id || x.name));
+    const fatias = typeof PP.pedeFatiaCredor === "function" && PP.pedeFatiaCredor(part);
+    const parceiros = credores.map((x) => ({ socio: x, nome: String(x.name || ("Credor " + x.id)).trim(), fatia: fatias ? (Number(x.sharePct) || 0) : (credores.length === 1 ? 100 : 0) }));
+    // % do parceiro no empreendimento: o da obra quando todas têm o mesmo; senão, a proporção apurada no mês.
+    const pcts = [...new Set((part.obras || []).filter((o) => o && o.code).map((o) => Number(PP.pctObra(o)) || 0))];
+    const recT = soma("rec") - soma("desp");
+    const pctParte = pcts.length === 1 ? pcts[0] : (Math.abs(recT) > 0.004 ? Math.round(soma("saldoP") * 100 / recT * 10000) / 10000 : 0);
+    return { obras, rec: soma("rec"), desp: soma("desp"), recP: soma("recP"), despP: soma("despP"), total: soma("saldoP"), parceiros, pctParte };
+  },
+
   /** Saldo a distribuir e o valor de cada sócio/parceiro (mesma conta do PDF). */
   distribuicaoApurada(d) {
     const cx = d.caixa;
     const ret = d.retencao ? d.retencao.total : 0;
     const saldoConta = d.retencao && d.retencao.saldoConta != null ? d.retencao.saldoConta : cx.saldoCcAtual;
     const ehMista = !!(d.mista && d.mista.linhas.length);
+    const parceria = !ehMista ? (d.parceria || null) : null;
     let saldoDist;
     let saldoDistSub;
+    const resultadoMes = !ehMista && !parceria && this.distribuiResultadoMes();
+    const PPd = window.ParametrizacaoParceiroApp;
+    const parteEmpresa = !!(parceria && PPd && typeof PPd.parteEmpresaTransferencia === "function"
+      && PPd.parteEmpresaTransferencia(this.activePartnership()));
     if (ehMista) {
-      saldoDist = d.mista.linhas.reduce((a, r) => a + (Number(r.liquido) || 0), 0);
-      saldoDistSub = "Aos empreendedores" + (d.dataRepasse ? " · repasse " + this.dataBr(d.dataRepasse) : "");
+      // Terrenista (receita - despesa na parte dele) + empreendedores
+      saldoDist = (Number(d.mista.base) || 0) + d.mista.linhas.reduce((a, r) => a + (Number(r.liquido) || 0), 0);
+      saldoDistSub = "Terrenista e empreendedores" + (d.dataRepasse ? " · repasse " + this.dataBr(d.dataRepasse) : "");
+    } else if (parceria && parteEmpresa) {
+      // Parceria em SPE própria (Taguaí): 100% do resultado; a parte da empresa sai por transferência.
+      saldoDist = parceria.rec - parceria.desp - ret;
+      saldoDistSub = d.retencao ? "Receita - despesas - retenção" : "Receita - despesas do mês";
+    } else if (parceria) {
+      // Parceria: receita - despesas do mês na parte do parceiro (sem saldo anterior nem saldo em conta)
+      saldoDist = parceria.total - ret;
+      saldoDistSub = d.retencao ? "Parte do parceiro - retenção" : "Receitas - despesas na parte do parceiro";
+    } else if (resultadoMes) {
+      // Sociedade com "Resultado do mês" na configuração: receita - despesas, sem saldo anterior.
+      saldoDist = cx.saldo - ret;
+      saldoDistSub = d.retencao ? "Receita - despesas - retenção" : "Receita - despesas do mês";
     } else if (saldoConta != null) {
       saldoDist = saldoConta - ret;
       saldoDistSub = d.retencao ? "Saldo em conta - retenção" : "Saldo em conta";
@@ -6185,13 +6444,73 @@ const PrestacaoContasApp = {
     }
     const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
     let socios = [];
-    if (ehMista) {
-      socios = d.mista.linhas.map((r) => ({
-        socio: r.socio || {},
-        nome: (r.socio && r.socio.name) || "-",
-        pct: Number(r.share) || 0,
-        valor: r2(r.liquido)
-      }));
+    if (parceria) {
+      const parteParc = parceria.total - ret;
+      const temHold = parceria.parceiros.some((x) => ((x.socio && x.socio.holdings) || []).some((h) => Number(h.sharePct) > 0));
+      // Com a parte da empresa ou holdings, o % é sobre 100% do empreendimento (como no modelo antigo);
+      // sem eles, continua a fatia de cada parceiro dentro da parte da parceria.
+      const absoluto = parteEmpresa || temHold;
+      const pctParte = Number(parceria.pctParte) || 0;
+      if (parteEmpresa) {
+        const emp = d.empresaSemNum || (this.activePartnership() || {}).companyName || "Empresa";
+        const cfgE = typeof PPd.parteEmpresaCfg === "function" ? PPd.parteEmpresaCfg(this.activePartnership()) : { modo: "transferencia" };
+        const porTitulo = cfgE.modo === "titulo";
+        socios.push({
+          tipo: "empresa",
+          modo: porTitulo ? "titulo" : "transferencia",
+          cfg: cfgE,
+          socio: {},
+          // Por título: aparece o credor que recebe (ex.: Moura Leite); por transferência, a própria empresa.
+          nome: porTitulo ? (cfgE.credorNome || "Credor da parte da empresa") : emp,
+          pct: Math.round((100 - pctParte) * 10000) / 10000,
+          valor: r2(saldoDist - parteParc)
+        });
+      }
+      parceria.parceiros.forEach((x) => {
+        const valorP = r2((parteParc * x.fatia) / 100);
+        const pctP = pctParte * x.fatia / 100;
+        const comps = (PPd && typeof PPd.companies === "function") ? PPd.companies() : [];
+        const hold = ((x.socio && x.socio.holdings) || []).filter((h) => Number(h.sharePct) > 0 && pctP > 0).map((h) => {
+          const c = comps.find((e) => String(e.id) === String(h.companyId));
+          return {
+            tipo: "holding",
+            holdingDe: x.socio,
+            companyId: String(h.companyId),
+            cnpj: c ? String(c.cnpj || "") : "",
+            ccTitulo: String(h.ccTitulo || ""),
+            ccTituloNome: String(h.ccTituloNome || ""),
+            planoId: String(h.planoId || ""),
+            planoNome: String(h.planoNome || ""),
+            docTipo: String(h.docTipo || ""),
+            socio: {},
+            nome: c ? String(c.name || "") : String(h.name || h.companyId),
+            pct: Number(h.sharePct),
+            valor: r2(valorP * Number(h.sharePct) / pctP)
+          };
+        });
+        const somaH = r2(hold.reduce((a, h) => a + h.valor, 0));
+        socios.push({
+          socio: x.socio,
+          nome: x.nome,
+          pct: absoluto ? Math.round((pctP - hold.reduce((a, h) => a + h.pct, 0)) * 10000) / 10000 : x.fatia,
+          valor: r2(valorP - somaH),
+          // O título do parceiro leva a parte inteira dele; as holdings recebem da empresa do parceiro.
+          valorTitulo: valorP,
+          pctTitulo: absoluto ? Math.round(pctP * 10000) / 10000 : x.fatia,
+          holdingsValor: somaH
+        });
+        hold.forEach((h) => socios.push(h));
+      });
+    } else if (ehMista) {
+      // Terrenista primeiro (também gera título), depois os empreendedores no % efetivo.
+      const t = d.mista.terrenista;
+      socios = (t ? [{ socio: t, nome: t.name || "Terrenista", pct: Number(d.mista.terrPct) || 0, valor: r2(d.mista.base) }] : [])
+        .concat(d.mista.linhas.map((r) => ({
+          socio: r.socio || {},
+          nome: (r.socio && r.socio.name) || "-",
+          pct: Number(r.efetivo) || Number(r.share) || 0,
+          valor: r2(r.liquido)
+        })));
     } else {
       const part = this.activePartnership();
       const brutos = (part && Array.isArray(part.socios) ? part.socios : []).filter((s) => s && (s.name || s.id));
@@ -6202,7 +6521,7 @@ const PrestacaoContasApp = {
         valor: r2((saldoDist * (Number(sc.pct) || 0)) / 100)
       }));
     }
-    return { saldoConta, ehMista, saldoDist, saldoDistSub, socios };
+    return { saldoConta, ehMista, parceria, parteEmpresa, resultadoMes, saldoDist, saldoDistSub, socios };
   },
 
   chaveRegistroTitulos() {
@@ -6271,12 +6590,12 @@ const PrestacaoContasApp = {
     return String(this.month).padStart(2, "0") + "/" + this.year;
   },
 
-  async tituloDistribuicaoNoSienge(credorId, docNumber) {
+  async tituloDistribuicaoNoSienge(credorId, docNumber, debtorId) {
     const per = this.periodBounds();
     const hoje = typeof window.localDateStr === "function" ? window.localDateStr(new Date()) : new Date().toISOString().slice(0, 10);
     const faixas = [[hoje, hoje], [per.start, per.end]];
     for (const f of faixas) {
-      const r = await this.siengeReq("/bills?startDate=" + f[0] + "&endDate=" + f[1] + "&debtorId=" + encodeURIComponent(this.companyId)
+      const r = await this.siengeReq("/bills?startDate=" + f[0] + "&endDate=" + f[1] + "&debtorId=" + encodeURIComponent(debtorId || this.companyId)
         + "&creditorId=" + encodeURIComponent(credorId) + "&limit=200");
       const achado = this.listaSienge(r.body).find((b) => String(b.documentNumber || "").trim().toUpperCase() === String(docNumber).toUpperCase());
       if (achado) return achado;
@@ -6293,7 +6612,98 @@ const PrestacaoContasApp = {
     const PP = window.ParametrizacaoParceiroApp;
     const hoje = typeof window.localDateStr === "function" ? window.localDateStr(new Date()) : new Date().toISOString().slice(0, 10);
     const venc = d.dataRepasse || "";
+    // Holdings internas: credor achado no Sienge pelo CNPJ da empresa da holding.
+    const credHold = {};
+    for (const x of dist.socios.filter((y) => y.tipo === "holding")) {
+      const doc = String(x.cnpj || "").replace(/\D/g, "");
+      if (!doc || Object.prototype.hasOwnProperty.call(credHold, doc)) continue;
+      try {
+        const r = await this.siengeReq("/creditors?cnpj=" + doc + "&limit=5");
+        const c = this.listaSienge(r.body)[0];
+        credHold[doc] = c ? { id: String(c.id), nome: String(c.name || "") } : null;
+      } catch (e) {
+        credHold[doc] = null;
+      }
+    }
     const itens = dist.socios.map((x) => {
+      if (x.tipo === "empresa" && x.modo === "titulo") {
+        // Parte da empresa por título para um credor (ex.: Moura Leite no Novo Horizonte), pago pela empresa da parceria.
+        const c = x.cfg || {};
+        const chaveE = "empresa:" + String(c.credorId || "");
+        const faltaE = [];
+        if (!c.credorId) faltaE.push("credor da parte da empresa");
+        if (!(x.valor > 0.004)) faltaE.push("valor a distribuir maior que zero");
+        if (!c.ccTitulo) faltaE.push("CC do título");
+        if (!c.planoId) faltaE.push("plano financeiro");
+        if (!c.docTipo) faltaE.push("tipo de documento");
+        if (!venc) faltaE.push("data do repasse");
+        else if (venc < hoje) faltaE.push("data do repasse a partir de hoje");
+        const feitoE = feitos[chaveE] && feitos[chaveE].billId ? feitos[chaveE] : null;
+        return {
+          chave: chaveE,
+          nome: x.nome,
+          pct: x.pct,
+          valor: x.valor,
+          credorId: String(c.credorId || ""),
+          cc: String(c.ccTitulo || ""),
+          ccNome: c.ccTitulo ? c.ccTitulo + " " + (c.ccTituloNome || "") : "",
+          ccRateio: c.ccTitulo ? [{ id: String(c.ccTitulo), nome: String(c.ccTituloNome || ""), pct: 100 }] : [],
+          rateio: c.planoId ? [{ id: String(c.planoId), nome: String(c.planoNome || ""), pct: 100 }] : [],
+          docTipo: String(c.docTipo || ""),
+          banco: null,
+          feito: feitoE,
+          falta: faltaE,
+          pronto: !feitoE && !faltaE.length
+        };
+      }
+      if (x.tipo === "empresa") {
+        // Parte da empresa: vai por transferência bancária, não vira título.
+        return { chave: "empresa", nome: x.nome, pct: x.pct, valor: x.valor, transferencia: true, credorId: "", cc: "", ccNome: "", ccRateio: [], rateio: [], docTipo: "", banco: null, feito: null, falta: [], pronto: false };
+      }
+      if (x.tipo === "holding") {
+        const s = x.holdingDe || {};
+        const emp = PP && typeof PP.empresaDoParceiro === "function" ? PP.empresaDoParceiro(s) : null;
+        const cred = credHold[String(x.cnpj || "").replace(/\D/g, "")] || null;
+        const planosH = (PP && typeof PP.normalizarPlanos === "function" ? PP.normalizarPlanos(s) : (s.planos || [])).filter((pl) => pl && pl.id);
+        // Plano e documento da própria holding; em branco, os do parceiro.
+        const rateioH = x.planoId
+          ? [{ id: x.planoId, nome: x.planoNome, pct: 100 }]
+          : planosH.length === 1
+          ? [{ id: planosH[0].id, nome: planosH[0].nome, pct: 100 }]
+          : planosH.map((pl) => ({ id: pl.id, nome: pl.nome, pct: Number(pl.pct) || 0 }));
+        const ccH = x.ccTitulo ? [{ id: String(x.ccTitulo), nome: String(x.ccTituloNome || ""), pct: 100 }] : [];
+        const chaveH = "holding:" + x.companyId + ":" + String(s.id || "");
+        const faltaH = [];
+        if (!emp) faltaH.push("empresa do parceiro (pagadora)");
+        if (!cred) faltaH.push("credor da holding no Sienge (CNPJ " + (x.cnpj || "?") + ")");
+        if (!(x.valor > 0.004)) faltaH.push("valor a distribuir maior que zero");
+        if (!ccH.length) faltaH.push("CC do título desta holding");
+        const docH = String(x.docTipo || s.docTipo || "").trim();
+        if (!rateioH.length) faltaH.push("plano financeiro");
+        else if (rateioH.length > 1 && Math.abs(rateioH.reduce((a, r) => a + r.pct, 0) - 100) > 0.01) faltaH.push("percentuais dos planos somando 100%");
+        if (!docH) faltaH.push("tipo de documento");
+        if (!venc) faltaH.push("data do repasse");
+        else if (venc < hoje) faltaH.push("data do repasse a partir de hoje");
+        const feitoH = feitos[chaveH] && feitos[chaveH].billId ? feitos[chaveH] : null;
+        return {
+          chave: chaveH,
+          nome: x.nome,
+          pct: x.pct,
+          valor: x.valor,
+          credorId: cred ? cred.id : "",
+          debtorId: emp ? String(emp.id) : "",
+          pagadora: emp ? emp.id + " — " + (emp.name || "") : "",
+          cc: ccH.map((c) => c.id).join(", "),
+          ccNome: ccH.map((c) => c.id + " " + c.nome).join(" · "),
+          ccRateio: ccH,
+          rateio: rateioH,
+          docTipo: docH,
+          banco: null,
+          feito: feitoH,
+          falta: faltaH,
+          pronto: !feitoH && !faltaH.length
+        };
+      }
       const s = x.socio || {};
       const chave = String(s.id || x.nome || "");
       const planos = (PP && typeof PP.normalizarPlanos === "function" ? PP.normalizarPlanos(s) : (s.planos || [])).filter((pl) => pl && pl.id);
@@ -6301,10 +6711,37 @@ const PrestacaoContasApp = {
       const rateio = planos.length === 1
         ? [{ id: planos[0].id, nome: planos[0].nome, pct: 100 }]
         : planos.map((pl) => ({ id: pl.id, nome: pl.nome, pct: Number(pl.pct) || 0 }));
+      // Centros do título: na parceria podem ser vários; o valor se divide pelo saldo do parceiro de cada
+      // empreendimento (a variação do 13301 é paga no 13300, a do 13401 no 13400...).
+      const ccsTit = PP && typeof PP.ccsTitulo === "function" ? PP.ccsTitulo(s) : (s.ccTitulo ? [{ id: String(s.ccTitulo), nome: String(s.ccTituloNome || "") }] : []);
+      let ccRateio = ccsTit.length === 1 ? [{ id: String(ccsTit[0].id), nome: ccsTit[0].nome, pct: 100 }] : [];
+      let ccErro = "";
+      if (ccsTit.length > 1) {
+        const parc = dist.parceria;
+        const obrasP = parc ? parc.obras : [];
+        const doCc = (cc) => obrasP.find((o) => String(o.code) === String(this.obraDe(cc)));
+        const bases = ccsTit.map((c) => ({ c, o: doCc(c.id) }));
+        const semObra = bases.filter((b) => !b.o).map((b) => b.c.id);
+        const negativos = bases.filter((b) => b.o && !(b.o.saldoP > 0.004)).map((b) => b.c.id);
+        if (!parc) ccErro = "um centro só no título (vários centros valem para parceria)";
+        else if (semObra.length) ccErro = "centro " + semObra.join(", ") + " sem empreendimento na parceria";
+        else if (negativos.length) ccErro = "saldo do parceiro zerado ou negativo no centro " + negativos.join(", ");
+        else {
+          const soma = bases.reduce((a, b) => a + b.o.saldoP, 0);
+          let acum = 0;
+          ccRateio = bases.map((b, i) => {
+            const pct = i === bases.length - 1 ? Math.round((100 - acum) * 10000) / 10000 : Math.round((b.o.saldoP * 100 / soma) * 10000) / 10000;
+            acum += pct;
+            return { id: String(b.c.id), nome: b.c.nome, pct };
+          });
+        }
+      }
+      const valorTit = x.valorTitulo != null ? x.valorTitulo : x.valor;
       const falta = [];
       if (!s.id) falta.push("credor no Sienge");
-      if (!(x.valor > 0.004)) falta.push("valor a distribuir maior que zero");
-      if (!String(s.ccTitulo || "").trim()) falta.push("CC do título");
+      if (!(valorTit > 0.004)) falta.push("valor a distribuir maior que zero");
+      if (!ccsTit.length) falta.push("CC do título");
+      else if (ccErro) falta.push(ccErro);
       if (!planos.length) falta.push("plano financeiro");
       else if (planos.length > 1 && Math.abs(somaPct - 100) > 0.01) falta.push("percentuais dos planos somando 100%");
       if (!String(s.docTipo || "").trim()) falta.push("tipo de documento");
@@ -6314,11 +6751,13 @@ const PrestacaoContasApp = {
       return {
         chave,
         nome: x.nome,
-        pct: x.pct,
-        valor: x.valor,
+        pct: x.pctTitulo != null ? x.pctTitulo : x.pct,
+        valor: valorTit,
+        holdingsValor: x.holdingsValor || 0,
         credorId: String(s.id || ""),
-        cc: String(s.ccTitulo || ""),
-        ccNome: String(s.ccTituloNome || ""),
+        cc: ccRateio.map((c) => c.id).join(", ") || String(s.ccTitulo || ""),
+        ccNome: ccRateio.map((c) => c.id + " " + c.nome + (ccRateio.length > 1 ? " (" + c.pct + "%)" : "")).join(" · ") || String(s.ccTituloNome || ""),
+        ccRateio,
         rateio,
         docTipo: String(s.docTipo || ""),
         banco: s.bankInfo || null,
@@ -6429,6 +6868,7 @@ const PrestacaoContasApp = {
     };
     const pct = (v) => (Number(v) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 }) + "%";
     const situacao = (it, i) => {
+      if (it.transferencia) return `<span class="pcx-tit-erro">Transferência bancária: não gera título</span>`;
       if (it.resultado) return it.resultado.ok
         ? `<span class="pcx-tit-ok">Criado: título ${this.esc(it.resultado.billId)}</span>${it.resultado.avisos && it.resultado.avisos.length ? `<br><small>${this.esc(it.resultado.avisos.join(" "))}</small>` : ""}`
         : `<span class="pcx-tit-erro">Erro: ${this.esc(it.resultado.erro)}</span>`;
@@ -6445,7 +6885,9 @@ const PrestacaoContasApp = {
     else if (st.erro) corpo = `<div class="pcx-alert"><div>${this.esc(st.erro)}</div></div>`;
     else if (!(st.itens || []).length) corpo = `<p class="pcx-ajuda">Esta parceria não tem sócios/parceiros com percentual cadastrado na Parametrização.</p>`;
     else {
+      const transf = st.itens.filter((it) => it.transferencia);
       corpo = `
+        ${transf.map((it) => `<div class="pcx-alert"><div><strong>Atenção:</strong> a parte de ${this.esc(it.nome)} (${pct(it.pct)} · ${this.fmt(it.valor)}) é paga por <strong>transferência bancária</strong>, não por título. Faça a transferência à parte.</div></div>`).join("")}
         <p class="pcx-ajuda">Um título a pagar por sócio, com o valor a distribuir do PDF. Empresa pagadora: <strong>${this.esc(st.d.empresaSemNum || "")}</strong> ·
           Documento nº <strong>${this.esc(st.docNumber)}</strong> · Vencimento <strong>${st.venc ? this.dataBr(st.venc) : "—"}</strong> ·
           Saldo a distribuir <strong>${this.fmt(st.dist.saldoDist)}</strong>.</p>
@@ -6453,7 +6895,7 @@ const PrestacaoContasApp = {
           <colgroup><col><col style="width:70px"><col style="width:120px"><col style="width:150px"><col style="width:170px"><col style="width:60px"><col style="width:170px"><col style="width:200px"></colgroup>
           <thead><tr><th>Sócio / parceiro</th><th class="is-right">%</th><th class="is-right">Valor</th><th>CC do título</th><th>Plano financeiro</th><th>Doc.</th><th>Conta</th><th>Situação</th></tr></thead>
           <tbody>${st.itens.map((it, i) => `<tr>
-            <td title="${this.esc(it.nome)}">${this.esc(it.nome)}</td>
+            <td title="${this.esc(it.nome)}">${this.esc(it.nome)}${it.pagadora ? `<br><small>Pago pela empresa ${this.esc(it.pagadora)}</small>` : ""}${it.holdingsValor > 0.004 ? `<br><small>Inclui ${this.fmt(it.holdingsValor)} das holdings, pagos depois pela empresa do parceiro</small>` : ""}</td>
             <td class="is-right">${pct(it.pct)}</td>
             <td class="is-right pcx-valor">${this.fmt(it.valor)}</td>
             <td title="${this.esc(it.ccNome)}">${this.esc(it.cc || "—")}</td>
@@ -6539,7 +6981,7 @@ const PrestacaoContasApp = {
     };
     let existente = null;
     try {
-      existente = await this.tituloDistribuicaoNoSienge(it.credorId, st.docNumber);
+      existente = await this.tituloDistribuicaoNoSienge(it.credorId, st.docNumber, it.debtorId);
     } catch (e) {
       // Sem permissão para consultar: segue para a criação (o registro do Integra já evita duplicar).
       if (!(e && e.status === 403)) throw etapa("Consulta de títulos existentes", e);
@@ -6551,7 +6993,8 @@ const PrestacaoContasApp = {
       + " · " + (Number(it.pct) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 }) + "% de " + this.fmt(st.dist.saldoDist)
       + " · gerado pela Prestação de Contas do Integra";
     const payload = {
-      debtorId: Number(this.companyId),
+      // Holdings: quem paga é a empresa do parceiro (ex.: ML, empresa 1), não a da parceria.
+      debtorId: Number(it.debtorId || this.companyId),
       creditorId: Number(it.credorId),
       documentIdentificationId: it.docTipo,
       documentNumber: st.docNumber,
@@ -6564,7 +7007,8 @@ const PrestacaoContasApp = {
       totalInvoiceAmount: it.valor,
       notes: notas.slice(0, 500),
       discount: 0,
-      budgetCategories: it.rateio.map((r) => ({ costCenterId: Number(it.cc), paymentCategoriesId: r.id, percentage: r.pct })),
+      // centro x plano: cada combinação leva % do centro x % do plano (somando 100%)
+      budgetCategories: this.rateioCentroPlano(it.ccRateio, it.rateio),
       departmentsCost: [{ departmentId: this.TITULO_DEPARTAMENTO, percentage: 100 }],
       buildingsCost: [],
       taxes: [],
@@ -6583,7 +7027,7 @@ const PrestacaoContasApp = {
       if (ult && /^\d+$/.test(ult)) billId = ult;
     }
     if (!billId) {
-      const achado = await this.tituloDistribuicaoNoSienge(it.credorId, st.docNumber);
+      const achado = await this.tituloDistribuicaoNoSienge(it.credorId, st.docNumber, it.debtorId);
       if (achado) billId = achado.id;
     }
     if (!billId) throw new Error("O Sienge aceitou, mas não devolveu o número do título. Confira no Sienge antes de tentar de novo.");
@@ -6594,6 +7038,19 @@ const PrestacaoContasApp = {
     }
     try { avisos.push(await this.formaPagamentoTitulo(billId, it)); } catch (e) { avisos.push("Forma de pagamento não vinculada (" + e.message + ")."); }
     return { ok: true, billId, avisos };
+  },
+
+  /** Combina o rateio dos centros com o dos planos; o último item fecha 100% (arredondamento). */
+  rateioCentroPlano(ccs, planos) {
+    const out = [];
+    (ccs || []).forEach((c) => (planos || []).forEach((pl) => {
+      out.push({ costCenterId: Number(c.id), paymentCategoriesId: pl.id, percentage: Math.round(c.pct * pl.pct / 100 * 10000) / 10000 });
+    }));
+    if (out.length) {
+      const soma = out.slice(0, -1).reduce((a, r) => a + r.percentage, 0);
+      out[out.length - 1].percentage = Math.round((100 - soma) * 10000) / 10000;
+    }
+    return out;
   },
 
   async anexarPdfTitulo(billId, pdf) {

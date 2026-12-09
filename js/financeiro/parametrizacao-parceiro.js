@@ -434,7 +434,8 @@ const ParametrizacaoParceiroApp = {
   },
 
   /* valorTerrenista é o que o terrenista tem a receber (a parte dele, já com o % da parceria). */
-  distribuicaoEmpreendedores(p, valorTerrenista, impostos, despesas) {
+  /* bancarias: despesas bancárias do mês, por conta dos empreendedores (cada um na sua fatia). */
+  distribuicaoEmpreendedores(p, valorTerrenista, impostos, despesas, bancarias) {
     const terr = this.pctTerrenista(p);
     const cents = (n) => Math.round((Number(n) || 0) * 100) / 100;
     const linhas = this.sociosPorPapel(p, "empreendedor")
@@ -448,15 +449,19 @@ const ParametrizacaoParceiroApp = {
       .sort((a, b) => b.share - a.share || String(a.socio.name || "").localeCompare(String(b.socio.name || ""), "pt-BR"));
     let restoImp = cents(impostos);
     let restoDesp = cents(despesas);
+    let restoBanc = cents(bancarias);
     linhas.forEach((row, i) => {
       const ultima = i === linhas.length - 1;
       const imp = ultima ? restoImp : cents(Number(impostos) * row.share / 100);
       const desp = ultima ? restoDesp : cents(Number(despesas) * row.share / 100);
+      const banc = ultima ? restoBanc : cents(Number(bancarias || 0) * row.share / 100);
       restoImp = cents(restoImp - imp);
       restoDesp = cents(restoDesp - desp);
+      restoBanc = cents(restoBanc - banc);
       row.impostos = imp;
       row.despesas = desp;
-      row.liquido = cents(row.bruto - imp - desp);
+      row.bancarias = banc;
+      row.liquido = cents(row.bruto - banc - imp - desp);
     });
     return { terrPct: terr, fatiaEmp: Math.round((100 - terr) * 1000) / 1000, linhas };
   },
@@ -515,7 +520,7 @@ const ParametrizacaoParceiroApp = {
     { id: "2052", name: "LUIS GUSTAVO VERCELLINO RODRIGUES", sharePct: 1.545 },
     { id: "2053", name: "PEDRO ADEMIR PRESTES", sharePct: 1.25 },
     { id: "2054", name: "CARLOS EDUARDO VERCELLINO RODRIGUES", sharePct: 0.772 },
-    { id: "2055", name: "MAISA MAGORDO VERCELLINOS", sharePct: 0.772 }
+    { id: "2055", name: "MAISA MAGORDO RODRIGUES", sharePct: 0.772 }
   ],
 
   blankSocio(src) {
@@ -534,6 +539,10 @@ const ParametrizacaoParceiroApp = {
       bankLoaded: !!s.bankLoaded,
       ccTitulo: String(s.ccTitulo || ""),
       ccTituloNome: String(s.ccTituloNome || ""),
+      // Parceria: vários centros no título (o valor é rateado pelo saldo do parceiro em cada empreendimento)
+      ccTitulos: Array.isArray(s.ccTitulos)
+        ? s.ccTitulos.filter((c) => c && c.id).map((c) => ({ id: String(c.id), nome: String(c.nome || "") }))
+        : (s.ccTitulo ? [{ id: String(s.ccTitulo), nome: String(s.ccTituloNome || "") }] : []),
       planoId: String(primeiro.id || ""),
       planoNome: String(primeiro.nome || ""),
       planos,
@@ -544,6 +553,42 @@ const ParametrizacaoParceiroApp = {
     };
   },
 
+  /** Empresa do Sienge com o mesmo CNPJ do parceiro: é ela quem paga as holdings internas dele. */
+  empresaDoParceiro(s) {
+    const doc = String((s && s.cpfCnpj) || "").replace(/\D/g, "");
+    if (doc.length !== 14) return null;
+    return this.companies().find((c) => String(c.cnpj || "").replace(/\D/g, "") === doc) || null;
+  },
+
+  /** Título de uma holding: centro de custo (empresa do parceiro), plano financeiro e documento, um por holding. */
+  setCampoHolding(socioId, companyId, campo, valor) {
+    const p = this.current();
+    if (!p) return;
+    const row = (p.socios || []).find((s) => String(s.id) === String(socioId));
+    if (!row) return;
+    row.holdings = this.normalizarHoldings(row);
+    const h = row.holdings.find((x) => String(x.companyId) === String(companyId));
+    if (!h) return;
+    const v = String(valor || "");
+    if (campo === "cc") {
+      const emp = this.empresaDoParceiro(row);
+      const cc = emp && v ? this.centrosDaEmpresa(emp.id).find((c) => String(c.id) === v) : null;
+      h.ccTitulo = cc ? String(cc.id) : "";
+      h.ccTituloNome = cc ? String(cc.name || cc.nome || "") : "";
+    } else if (campo === "plano") {
+      const c = v ? this.planosSaida().find((x) => String(x._id) === v) : null;
+      h.planoId = c ? String(c._id) : "";
+      h.planoNome = c ? String(c._name || "") : "";
+    } else if (campo === "doc") {
+      const d = v ? this.documentosTitulo().find((x) => String(x.id) === v) : null;
+      h.docTipo = d ? String(d.id) : "";
+      h.docNome = d ? String(d.nome || d.id) : "";
+    } else return;
+    this.persist();
+    this.renderKeepScroll();
+  },
+
+
   normalizarHoldings(s) {
     return (Array.isArray(s && s.holdings) ? s.holdings : []).map((h) => {
       const bruto = h && h.sharePct;
@@ -551,7 +596,15 @@ const ParametrizacaoParceiroApp = {
       return {
         companyId: String((h && h.companyId) || ""),
         name: String((h && h.name) || ""),
-        sharePct: n === "" || !Number.isFinite(n) ? "" : Math.max(0, Math.min(100, n))
+        sharePct: n === "" || !Number.isFinite(n) ? "" : Math.max(0, Math.min(100, n)),
+        // Centro de custo do título desta holding (na empresa do parceiro, que paga)
+        ccTitulo: String((h && h.ccTitulo) || ""),
+        ccTituloNome: String((h && h.ccTituloNome) || ""),
+        // Plano financeiro (apropriação) e tipo de documento do título desta holding; vazio = os do parceiro
+        planoId: String((h && h.planoId) || ""),
+        planoNome: String((h && h.planoNome) || ""),
+        docTipo: String((h && h.docTipo) || ""),
+        docNome: String((h && h.docNome) || "")
       };
     }).filter((h) => h.companyId);
   },
@@ -587,14 +640,15 @@ const ParametrizacaoParceiroApp = {
     return this.kindOf(p) === "parceria" || papel === "terrenista";
   },
 
-  /* A holding divide a fatia do parceiro. Com um parceiro só, essa fatia é o percentual da obra. */
+  /* 04/12/2026: o percentual da holding vale sobre 100% do empreendimento (como no modelo antigo da Taguaí:
+     OCA 7,3716% do total) e sai da fatia do parceiro. O que sobra da fatia fica com o parceiro. */
   fatiaHolding(p, s, holdingPct) {
     const parteH = Number(holdingPct);
     if (!(parteH > 0)) return [];
     const parteP = this.pedeFatiaCredor(p) ? (Number(s && s.sharePct) || 0) : 100;
     return (p.obras || []).filter((o) => o && o.code).map((o) => {
-      const doParceiro = Math.round(this.pctObra(o) * parteP / 100 * 1000) / 1000;
-      const efetivo = Math.round(doParceiro * parteH / 100 * 1000) / 1000;
+      const doParceiro = Math.round(this.pctObra(o) * parteP / 100 * 10000) / 10000;
+      const efetivo = Math.min(parteH, doParceiro);
       return { code: String(o.code), base: doParceiro, efetivo };
     });
   },
@@ -631,9 +685,10 @@ const ParametrizacaoParceiroApp = {
 
   chipsSocioHtml(p, s) {
     const chips = [];
-    if (this.isSociedade(p) || this.isMista(p)) {
-      chips.push(s.ccTitulo
-        ? `<span class="pp-chip">CC ${this.esc(s.ccTitulo)}</span>`
+    if (this.isSociedade(p) || this.isMista(p) || this.kindOf(p) === "parceria") {
+      const ccs = this.ccsTitulo(s);
+      chips.push(ccs.length
+        ? `<span class="pp-chip">CC ${this.esc(ccs.map((c) => c.id).join(", "))}</span>`
         : `<span class="pp-chip is-falta">Sem centro</span>`);
     }
     const nHold = (s.holdings || []).length;
@@ -1630,21 +1685,51 @@ const ParametrizacaoParceiroApp = {
 
   holdingsHtml(p, s) {
     const lista = this.normalizarHoldings(s);
+    const empPag = this.empresaDoParceiro(s);
+    const ccsPag = empPag ? this.centrosDaEmpresa(empPag.id) : [];
+    const planosOpc = this.planosSaida().map((c) => ({ id: String(c._id), name: String(c._name || "") }));
+    const docsOpc = this.documentosTitulo().map((d) => ({ id: String(d.id), nome: String(d.nome || "") }));
+    const planoParc = this.normalizarPlanos(s).find((pl) => pl && pl.id) || { id: "" };
+    const estiloSel = (ok) => `display:block;width:100%;height:34px;border:1px solid ${ok ? "#e2e8f0" : "#f59e0b"};border-radius:6px;padding:0 8px;background:#fff;font-size:0.78rem;color:#0f172a;`;
     const usadas = new Set(lista.map((h) => String(h.companyId)));
     const livres = this.empresasHolding().filter((c) => !usadas.has(String(c.id)));
     const total = lista.reduce((sum, h) => sum + (Number(h.sharePct) || 0), 0);
-    const resto = Math.round((100 - total) * 1000) / 1000;
+    // Fatia do parceiro na obra (a primeira; com várias obras de % diferente, vale a de cada uma no cálculo)
+    const parteP = this.pedeFatiaCredor(p) ? (Number(s && s.sharePct) || 0) : 100;
+    const obra0 = (p.obras || []).find((o) => o && o.code);
+    const fatiaParc = obra0 ? Math.round(this.pctObra(obra0) * parteP / 100 * 10000) / 10000 : 0;
+    const resto = Math.round((fatiaParc - total) * 10000) / 10000;
     const linhas = lista.map((h) => {
       const emp = this.companies().find((c) => String(c.id) === String(h.companyId));
       const nome = emp ? this.rotuloHolding(emp) : (h.name || h.companyId);
       const fatias = this.fatiaHolding(p, s, h.sharePct);
       const efetivo = fatias.length
-        ? fatias.map((f) => "obra " + f.code + ": " + this.fmtPctCurto(h.sharePct) + "% de " + this.fmtPctCurto(f.base) + "% = " + this.fmtPctCurto(f.efetivo) + "%").join(" · ")
-        : "Informe o percentual desta holding na fatia do parceiro.";
+        ? fatias.map((f) => "obra " + f.code + ": " + this.fmtPctCurto(f.efetivo) + "% do empreendimento, saindo dos " + this.fmtPctCurto(f.base) + "% do parceiro").join(" · ")
+        : "Informe o percentual desta holding sobre 100% do empreendimento.";
       return `<div style="display:grid;grid-template-columns:minmax(0,1fr) 120px 36px;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #f1f5f9;">
         <div style="min-width:0;">
           <div style="font-size:0.82rem;font-weight:700;color:#0f172a;">${this.esc(nome)}</div>
           <div style="font-size:0.72rem;color:#64748b;line-height:1.35;">${this.esc(efetivo)}</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px;margin-top:6px;">
+            ${empPag ? `<select title="Centro de custo do título desta holding (empresa ${this.esc(empPag.id)})"
+              onchange="ParametrizacaoParceiroApp.setCampoHolding('${this.esc(s.id)}','${this.esc(h.companyId)}','cc', this.value)"
+              style="${estiloSel(h.ccTitulo)}">
+              <option value="">Centro de custo (empresa ${this.esc(empPag.id)})</option>
+              ${ccsPag.map((c) => `<option value="${this.esc(c.id)}" ${String(c.id) === String(h.ccTitulo || "") ? "selected" : ""}>${this.esc(c.id + " - " + (c.name || c.nome || ""))}</option>`).join("")}
+            </select>` : ""}
+            <select title="Plano financeiro (apropriação) do título desta holding"
+              onchange="ParametrizacaoParceiroApp.setCampoHolding('${this.esc(s.id)}','${this.esc(h.companyId)}','plano', this.value)"
+              style="${estiloSel(h.planoId || planoParc.id)}">
+              <option value="">${this.esc(planoParc.id ? "Plano: o do parceiro (" + planoParc.id + ")" : "Plano financeiro")}</option>
+              ${planosOpc.concat(h.planoId && !planosOpc.some((x) => x.id === h.planoId) ? [{ id: h.planoId, name: h.planoNome }] : []).map((c) => `<option value="${this.esc(c.id)}" ${c.id === String(h.planoId || "") ? "selected" : ""}>${this.esc(c.id + " - " + c.name)}</option>`).join("")}
+            </select>
+            <select title="Tipo de documento do título desta holding"
+              onchange="ParametrizacaoParceiroApp.setCampoHolding('${this.esc(s.id)}','${this.esc(h.companyId)}','doc', this.value)"
+              style="${estiloSel(h.docTipo || s.docTipo)}">
+              <option value="">${this.esc(s.docTipo ? "Documento: o do parceiro (" + s.docTipo + ")" : "Tipo de documento")}</option>
+              ${docsOpc.concat(h.docTipo && !docsOpc.some((x) => x.id === h.docTipo) ? [{ id: h.docTipo, nome: h.docNome }] : []).map((d) => `<option value="${this.esc(d.id)}" ${String(d.id) === String(h.docTipo || "") ? "selected" : ""}>${this.esc(d.id + (d.nome && String(d.nome) !== String(d.id) ? " - " + d.nome : ""))}</option>`).join("")}
+            </select>
+          </div>
         </div>
         <input type="number" min="0" max="100" step="0.001" value="${h.sharePct === "" ? "" : h.sharePct}" placeholder="%"
           onchange="ParametrizacaoParceiroApp.setHoldingPct('${this.esc(s.id)}','${this.esc(h.companyId)}', this.value)"
@@ -1662,9 +1747,14 @@ const ParametrizacaoParceiroApp = {
           <button type="button" class="btn btn-primary" style="height:36px;" onclick="ParametrizacaoParceiroApp.incluirHolding('${this.esc(s.id)}')">Incluir holding</button>
         </div>`
       : `<p style="margin:8px 0 0;font-size:0.78rem;color:#64748b;">${lista.length ? "Todas as holdings internas já estão nesta divisão." : "Nenhuma empresa com Holding interna ligada. Ligue a coluna em Empresas e volte aqui."}</p>`;
+    const ccHold = empPag
+      ? `<p style="margin:10px 0 0;font-size:0.72rem;color:#64748b;">Cada holding tem o seu centro de custo (da empresa ${this.esc(empPag.id)}), plano financeiro e tipo de documento. Plano ou documento em branco usa o do título do parceiro (abaixo). O credor de cada holding é achado no Sienge pelo CNPJ.</p>`
+      : `<p style="margin:12px 0 0;font-size:0.78rem;color:#b45309;">Não achei a empresa com o CNPJ deste parceiro: sem ela não dá para gerar os títulos das holdings.</p>`;
     return `<section class="pp-bloco">
       <h4>Holdings internas</h4>
-      <p>Novo nível da fatia deste parceiro. Cada percentual vale sobre a parte dele. A soma das holdings fecha em 100%.</p>
+      <p>Parte da fatia deste parceiro que vai para as holdings. Cada percentual vale sobre 100% do empreendimento
+        (como no modelo antigo) e sai da fatia do parceiro; o restante fica com ele. O título de cada holding é pago
+        pela empresa do parceiro${empPag ? ` (<strong>${this.esc(empPag.id + " — " + (empPag.name || ""))}</strong>)` : ""}, no centro de custo escolhido em cada holding.</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0;">
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;min-width:120px;">
           <div style="font-size:0.68rem;font-weight:700;color:#64748b;text-transform:uppercase;">Holdings</div>
@@ -1675,12 +1765,13 @@ const ParametrizacaoParceiroApp = {
           <strong style="color:#105436;">${this.fmtPct(total)}%</strong>
         </div>
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;min-width:120px;">
-          <div style="font-size:0.68rem;font-weight:700;color:#64748b;text-transform:uppercase;">Restante</div>
-          <strong style="color:${Math.abs(resto) < 0.001 ? "#105436" : "#b45309"};">${this.fmtPct(resto)}%</strong>
+          <div style="font-size:0.68rem;font-weight:700;color:#64748b;text-transform:uppercase;">Fica com o parceiro</div>
+          <strong style="color:${resto < -0.0001 ? "#b91c1c" : "#105436"};">${this.fmtPct(resto)}%</strong>
         </div>
       </div>
       ${linhas}
       ${escolha}
+      ${lista.length ? ccHold : ""}
     </section>`;
   },
 
@@ -1789,6 +1880,26 @@ const ParametrizacaoParceiroApp = {
     } else return;
     this.persist();
     this.renderKeepScroll();
+  },
+
+  /** Parceria: marca ou desmarca um centro de custo do título do parceiro (pode ter vários). */
+  marcarCcTitulo(id, ccId, on) {
+    const p = this.current();
+    if (!p || !ccId) return;
+    const row = (p.socios || []).find((s) => String(s.id) === String(id));
+    if (!row) return;
+    let lista = this.ccsTitulo(row).filter((c) => String(c.id) !== String(ccId));
+    if (on) {
+      const cc = this.centrosDaEmpresa(p.companyId).find((c) => String(c.id) === String(ccId));
+      lista = lista.concat([{ id: String(ccId), nome: String((cc && (cc.name || cc.nome)) || "") }]);
+    }
+    lista.sort((a, b) => String(a.id).localeCompare(String(b.id), "pt-BR", { numeric: true }));
+    row.ccTitulos = lista;
+    row.ccTitulo = lista[0] ? lista[0].id : "";
+    row.ccTituloNome = lista[0] ? lista[0].nome : "";
+    this.persist();
+    if (document.getElementById("pp-vinculo-cc-slot")) this.pintarVinculo("cc");
+    else this.renderKeepScroll();
   },
 
   /* Cada centro do parceiro (13301, 13401) paga no centro da obra (13300, 13400). A conta é a do próprio 13301 ou 13401. */
@@ -1988,21 +2099,30 @@ const ParametrizacaoParceiroApp = {
       id: String(c.id),
       name: String(c.name || c.nome || "")
     }));
-    const id = String((s && s.ccTitulo) || "");
-    if (id && !items.some((i) => i.id === id)) items.unshift({ id, name: String((s && s.ccTituloNome) || "") });
+    this.ccsTitulo(s).forEach((c) => {
+      if (!items.some((i) => i.id === String(c.id))) items.unshift({ id: String(c.id), name: String(c.nome || "") });
+    });
     return items;
+  },
+
+  /** Centros do título do credor: lista (parceria) ou o centro único (sociedade/mista). */
+  ccsTitulo(s) {
+    if (!s) return [];
+    if (Array.isArray(s.ccTitulos) && s.ccTitulos.length) return s.ccTitulos.filter((c) => c && c.id);
+    return s.ccTitulo ? [{ id: String(s.ccTitulo), nome: String(s.ccTituloNome || "") }] : [];
   },
 
   opcoesCentro(p, s) {
     const ui = this.uiVinculo();
+    const varios = this.kindOf(p) === "parceria";
     return {
       id: "pp-vinculo-cc",
-      label: "Centro de custo",
+      label: varios ? "Centros de custo" : "Centro de custo",
       items: this.itensCentro(p, s),
-      selectedIds: s && s.ccTitulo ? [String(s.ccTitulo)] : [],
+      selectedIds: varios ? this.ccsTitulo(s).map((c) => String(c.id)) : (s && s.ccTitulo ? [String(s.ccTitulo)] : []),
       open: !!ui.ccOpen,
       query: ui.ccQuery || "",
-      single: true,
+      single: !varios,
       emptyMeansAll: false,
       emptyLabel: "Escolha o centro de custo",
       extraClass: "pp-vinculo-filtro",
@@ -2092,7 +2212,8 @@ const ParametrizacaoParceiroApp = {
   vinculoTituloHtml(p, s) {
     const F = window.MlEmpresaFilter;
     const sociedade = this.isSociedade(p);
-    const comCentro = sociedade || this.isMista(p);
+    // CC do título: sociedade, mista e parceria (o título de distribuição no Sienge precisa do centro de custo)
+    const comCentro = sociedade || this.isMista(p) || this.kindOf(p) === "parceria";
     const plano = !sociedade && F ? F.html(this.opcoesVinculo("plano", s)) : "";
     const doc = F ? F.html(this.opcoesVinculo("doc", s)) : "";
     const avisoPlano = this.loadingCats ? "Carregando o plano financeiro…" : (this.planosSaida().length ? "" : "Nenhuma conta de resultado de saída carregada.");
@@ -2157,7 +2278,7 @@ const ParametrizacaoParceiroApp = {
     const s = this.socioVinculoAberto();
     const p = this.current();
     const varios = !!(s && p && this.isSociedade(p));
-    const comCentro = !!(s && p && (this.isSociedade(p) || this.isMista(p)));
+    const comCentro = !!(s && p && (this.isSociedade(p) || this.isMista(p) || this.kindOf(p) === "parceria"));
     const campos = varios
       ? [{ campo: "cc", idx: null }].concat(this.normalizarPlanos(s).map((_, idx) => ({ campo: "plano", idx })))
       : [{ campo: "plano", idx: null }];
@@ -2226,6 +2347,10 @@ const ParametrizacaoParceiroApp = {
           self.pintarVinculoLista("plano", idx);
         },
         toggleId(itemId, on) {
+          if (campo === "cc" && p && self.kindOf(p) === "parceria") {
+            self.marcarCcTitulo(self.socioAberto, String(itemId || ""), !!on);
+            return;
+          }
           if (!on) return;
           self.fecharPlanosUi();
           if (campo === "plano" && idx != null) self.setPlanoSocio(self.socioAberto, idx, String(itemId || ""));
@@ -3298,6 +3423,7 @@ const ParametrizacaoParceiroApp = {
           </div>
         </div>
       </div>
+      ${this.isSociedade(p) ? this.baseDistribuicaoHtml(p) : ""}
       ${this.retencaoSaldoHtml(p)}
       <div class="crm-card pp-perigo">
         <div>
@@ -3307,6 +3433,159 @@ const ParametrizacaoParceiroApp = {
         <button class="btn btn-secondary" onclick="ParametrizacaoParceiroApp.removeCurrent()">Excluir</button>
       </div>
     `;
+  },
+
+  /* Parceria em SPE própria: a parte da empresa (o que não é do parceiro) também entra na distribuição.
+     Modos: "nenhum" (não aparece), "transferencia" (Taguaí: aviso, sem título) ou "titulo" (Novo Horizonte:
+     título para um credor, ex. Moura Leite, no centro, plano e documento daqui). */
+  parteEmpresaCfg(p) {
+    const c = (p && p.parteEmpresa && typeof p.parteEmpresa === "object") ? p.parteEmpresa : {};
+    const modo = c.modo === "titulo" || c.modo === "transferencia" || c.modo === "nenhum"
+      ? c.modo
+      : (p && p.parteEmpresaTransferencia ? "transferencia" : "nenhum");
+    const t = (k) => String(c[k] == null ? "" : c[k]);
+    return {
+      modo,
+      credorId: t("credorId"), credorNome: t("credorNome"), credorCnpj: t("credorCnpj"),
+      ccTitulo: t("ccTitulo"), ccTituloNome: t("ccTituloNome"),
+      planoId: t("planoId"), planoNome: t("planoNome"),
+      docTipo: t("docTipo"), docNome: t("docNome")
+    };
+  },
+
+  /** A parte da empresa aparece na distribuição (por transferência ou por título). */
+  parteEmpresaTransferencia(p) {
+    return this.parteEmpresaCfg(p).modo !== "nenhum";
+  },
+
+  async setParteEmpresa(campo, valor) {
+    const p = this.current();
+    if (!p) return;
+    const c = this.parteEmpresaCfg(p);
+    const v = String(valor == null ? "" : valor).trim();
+    if (campo === "modo") {
+      c.modo = v === "titulo" || v === "transferencia" ? v : "nenhum";
+    } else if (campo === "credor") {
+      c.credorId = v.replace(/\D/g, "");
+      c.credorNome = "";
+      c.credorCnpj = "";
+      if (c.credorId) {
+        try {
+          const headers = { Authorization: typeof getBasicAuthHeader === "function" ? getBasicAuthHeader() : "" };
+          const res = await fetch(this.proxyUrl("/sienge-proxy/creditors/" + encodeURIComponent(c.credorId)), { headers });
+          if (res.ok) {
+            const j = await res.json();
+            c.credorNome = String(j.name || j.creditorName || "");
+            c.credorCnpj = String(j.cnpj || j.cpf || "");
+          }
+        } catch (e) {}
+        if (!c.credorNome) c.credorNome = "Credor " + c.credorId + " (não achei no Sienge)";
+      }
+    } else if (campo === "cc") {
+      const cc = v ? this.centrosDaEmpresa(p.companyId).find((x) => String(x.id) === v) : null;
+      c.ccTitulo = cc ? String(cc.id) : "";
+      c.ccTituloNome = cc ? String(cc.name || cc.nome || "") : "";
+    } else if (campo === "plano") {
+      const x = v ? this.planosSaida().find((k) => String(k._id) === v) : null;
+      c.planoId = x ? String(x._id) : "";
+      c.planoNome = x ? String(x._name || "") : "";
+    } else if (campo === "doc") {
+      const d = v ? this.documentosTitulo().find((k) => String(k.id) === v) : null;
+      c.docTipo = d ? String(d.id) : "";
+      c.docNome = d ? String(d.nome || d.id) : "";
+    } else return;
+    p.parteEmpresa = c;
+    p.parteEmpresaTransferencia = c.modo !== "nenhum";
+    this.persist();
+    this.renderKeepScroll();
+  },
+
+  parteEmpresaHtml(p) {
+    const c = this.parteEmpresaCfg(p);
+    if (c.modo === "titulo" && !(this.categories || []).length && !this.loadingCats && typeof this.loadCategories === "function") {
+      this.loadCategories().then(() => this.renderKeepScroll()).catch(() => {});
+    }
+    if (c.modo === "titulo" && typeof this.garantirDocumentos === "function") this.garantirDocumentos();
+    const opcao = (modo, titulo, texto) => `<label style="flex:1 1 220px;display:flex;gap:8px;align-items:flex-start;border:1px solid ${c.modo === modo ? "#105436" : "#e2e8f0"};background:${c.modo === modo ? "#e8f5ee" : "#fff"};border-radius:8px;padding:10px 12px;cursor:pointer;">
+        <input type="radio" name="pp-parte-emp" ${c.modo === modo ? "checked" : ""} onchange="ParametrizacaoParceiroApp.setParteEmpresa('modo','${modo}')" style="margin-top:2px;">
+        <span><strong style="font-size:0.82rem;color:#1e293b;">${titulo}</strong><span style="display:block;font-size:0.76rem;color:#64748b;line-height:1.35;margin-top:2px;">${texto}</span></span>
+      </label>`;
+    const sel = (ok) => `display:block;width:100%;margin-top:4px;height:36px;border:1px solid ${ok ? "#e2e8f0" : "#f59e0b"};border-radius:6px;padding:0 10px;background:#fff;font-size:0.8rem;color:#0f172a;text-transform:none;font-weight:500;box-sizing:border-box;`;
+    const rot = "font-size:0.72rem;font-weight:700;color:#475569;";
+    const ccs = this.centrosDaEmpresa(p.companyId);
+    const planos = this.planosSaida().map((x) => ({ id: String(x._id), name: String(x._name || "") }));
+    if (c.planoId && !planos.some((x) => x.id === c.planoId)) planos.push({ id: c.planoId, name: c.planoNome });
+    const docs = this.documentosTitulo().map((d) => ({ id: String(d.id), nome: String(d.nome || "") }));
+    if (c.docTipo && !docs.some((x) => x.id === c.docTipo)) docs.push({ id: c.docTipo, nome: c.docNome });
+    const camposTitulo = c.modo !== "titulo" ? "" : `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px;">
+          <label style="${rot}">ID do credor no Sienge (quem recebe)
+            <input value="${this.esc(c.credorId)}" placeholder="Ex.: 7 (Moura Leite)" onchange="ParametrizacaoParceiroApp.setParteEmpresa('credor', this.value)"
+              style="${sel(c.credorId)}">
+            <span style="display:block;font-weight:500;color:#64748b;margin-top:2px;">${this.esc(c.credorNome || "")}${c.credorCnpj ? " · " + this.esc(c.credorCnpj) : ""}</span>
+          </label>
+          <label style="${rot}">Centro de custo (empresa ${this.esc(p.companyId)})
+            <select onchange="ParametrizacaoParceiroApp.setParteEmpresa('cc', this.value)" style="${sel(c.ccTitulo)}">
+              <option value="">Escolha o centro de custo</option>
+              ${ccs.map((x) => `<option value="${this.esc(x.id)}" ${String(x.id) === c.ccTitulo ? "selected" : ""}>${this.esc(x.id + " - " + (x.name || x.nome || ""))}</option>`).join("")}
+            </select>
+          </label>
+          <label style="${rot}">Plano financeiro (apropriação)
+            <select onchange="ParametrizacaoParceiroApp.setParteEmpresa('plano', this.value)" style="${sel(c.planoId)}">
+              <option value="">${this.loadingCats ? "Carregando…" : "Escolha o plano"}</option>
+              ${planos.map((x) => `<option value="${this.esc(x.id)}" ${x.id === c.planoId ? "selected" : ""}>${this.esc(x.id + " - " + x.name)}</option>`).join("")}
+            </select>
+          </label>
+          <label style="${rot}">Tipo de documento
+            <select onchange="ParametrizacaoParceiroApp.setParteEmpresa('doc', this.value)" style="${sel(c.docTipo)}">
+              <option value="">Escolha o documento</option>
+              ${docs.map((d) => `<option value="${this.esc(d.id)}" ${d.id === c.docTipo ? "selected" : ""}>${this.esc(d.id + (d.nome && d.nome !== d.id ? " - " + d.nome : ""))}</option>`).join("")}
+            </select>
+          </label>
+        </div>
+        <p style="margin:8px 0 0;font-size:0.74rem;color:#64748b;">O título sai da empresa ${this.esc(p.companyId)} para este credor, na conta bancária padrão dele no Sienge.</p>`;
+    return `
+      <div class="crm-card" style="padding:16px;overflow:hidden;margin-top:12px;">
+        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Parte da empresa na distribuição</h3>
+        <p style="margin:0 0 10px;font-size:0.78rem;color:#64748b;line-height:1.4;">Para parceria em empresa própria (SPE): o que não é do parceiro também entra na distribuição, e a prestação mostra 100% do resultado.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${opcao("nenhum", "Não mostrar", "Só a parte do parceiro, como no Alexandre e no Tadeu.")}
+          ${opcao("transferencia", "Por transferência", "Aparece com o aviso de transferência e não gera título (ex.: Taguaí).")}
+          ${opcao("titulo", "Por título para um credor", "Gera título da parte da empresa para o credor escolhido (ex.: Moura Leite no Novo Horizonte).")}
+        </div>
+        ${camposTitulo}
+      </div>`;
+  },
+
+  /* Sociedade: o valor a distribuir sai do saldo em conta (padrão) ou só do resultado do mês
+     (receita - despesas, sem saldo anterior), como na Vercellino. Parceria e mista já usam o resultado. */
+  baseDistribuicao(p) {
+    return p && p.baseDistribuicao === "resultado" ? "resultado" : "saldo";
+  },
+
+  setBaseDistribuicao(valor) {
+    const p = this.current();
+    if (!p) return;
+    p.baseDistribuicao = valor === "resultado" ? "resultado" : "saldo";
+    this.persist();
+    this.renderKeepScroll();
+  },
+
+  baseDistribuicaoHtml(p) {
+    const atual = this.baseDistribuicao(p);
+    const opcao = (modo, titulo, texto) => `<label style="flex:1 1 260px;display:flex;gap:8px;align-items:flex-start;border:1px solid ${atual === modo ? "#105436" : "#e2e8f0"};background:${atual === modo ? "#e8f5ee" : "#fff"};border-radius:8px;padding:10px 12px;cursor:pointer;">
+        <input type="radio" name="pp-base-dist" ${atual === modo ? "checked" : ""} onchange="ParametrizacaoParceiroApp.setBaseDistribuicao('${modo}')" style="margin-top:2px;">
+        <span><strong style="font-size:0.82rem;color:#1e293b;">${titulo}</strong><span style="display:block;font-size:0.76rem;color:#64748b;line-height:1.35;margin-top:2px;">${texto}</span></span>
+      </label>`;
+    return `
+      <div class="crm-card" style="padding:16px;overflow:hidden;margin-top:12px;">
+        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Valor a distribuir</h3>
+        <p style="margin:0 0 10px;font-size:0.78rem;color:#64748b;line-height:1.4;">De onde sai o saldo a distribuir na prestação de contas.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${opcao("saldo", "Saldo em conta", "Saldo inicial + receita - despesas = saldo da conta da parceria no fim do mês.")}
+          ${opcao("resultado", "Resultado do mês", "Só receita - despesas do mês, sem considerar o saldo anterior.")}
+        </div>
+      </div>`;
   },
 
   /* ---------- Retenção de saldo para o fluxo de caixa do mês seguinte (01/12/2026) ----------
@@ -3588,7 +3867,8 @@ const ParametrizacaoParceiroApp = {
   },
 
   credorTabHtml(p) {
-    if (this.variosCredores(p)) return this.sociosCredorHtml(p);
+    // Parceria: abaixo dos parceiros, quem recebe a parte da empresa (ex.: Moura Leite no Novo Horizonte).
+    if (this.variosCredores(p)) return this.sociosCredorHtml(p) + (this.kindOf(p) === "parceria" ? this.parteEmpresaHtml(p) : "");
     const cred = p.creditor || {};
     const banks = cred.bankList || [];
     const bank = cred.bankInfo || null;
