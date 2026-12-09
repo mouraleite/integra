@@ -13896,3 +13896,21 @@ div.cem-previa { white-space: normal; }
 #parametrizacao-parceiro-root .pp-edicao-topo { margin-bottom: 10px; }
 #parametrizacao-parceiro-root .pp-edicao-topo .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; font-weight: 700; }
 #parametrizacao-parceiro-root .pp-shell-cheia { border-radius: 12px; }
+
+/* Tabelas vigentes › Valor padrão m²: C.C., nome padrão, cidade, valores por ano e variação (09/12/2026) */
+.tvig-m2-table .tvig-cc-id { font-weight: 800; color: #105436; font-variant-numeric: tabular-nums; }
+.tvig-m2-table .tvig-cc-obs { display: inline-block; margin-left: 8px; font-size: 0.68rem; font-weight: 700; color: #92400e; background: #fef3c7; border-radius: 99px; padding: 1px 8px; vertical-align: middle; }
+.tvig-m2-table .tvig-cidade { display: inline-block; font-size: 0.7rem; font-weight: 700; color: #334155; background: #f1f5f9; border-radius: 6px; padding: 2px 8px; letter-spacing: 0.02em; }
+.tvig-m2-table .tvig-valor { font-variant-numeric: tabular-nums; color: #475569; white-space: nowrap; }
+.tvig-m2-table .tvig-valor.is-atual { color: #0f172a; font-weight: 700; }
+.tvig-var { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-size: 0.78rem; padding: 2px 8px; border-radius: 99px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tvig-var svg { width: 14px; height: 14px; }
+.tvig-var.is-sobe { color: #15803d; background: #dcfce7; }
+.tvig-var.is-sobe.is-forte { color: #fff; background: #16a34a; }
+.tvig-var.is-desce { color: #b91c1c; background: #fee2e2; }
+.tvig-var.is-desce.is-forte { color: #fff; background: #dc2626; }
+.tvig-var.is-igual { color: #64748b; background: #f1f5f9; }
+.tvig-var.is-nd { color: #94a3b8; }
+.tvig-m2-resumo { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin: 4px 0 10px; font-size: 0.8rem; color: #475569; }
+.tvig-var-legenda { display: inline-flex; align-items: center; gap: 4px; color: #94a3b8; font-size: 0.72rem; }
+.tvig-var-legenda svg { width: 13px; height: 13px; }
