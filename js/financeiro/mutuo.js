@@ -96,6 +96,7 @@ window.MutuoApp = {
   cfgPlanoBusca: "",
   cfgAviso: "",
   cfgRegrasAberto: true,
+  cfgAba: "credor",
   credoresBase: null,
   _gen: 0,
   _urls: [],
@@ -493,9 +494,11 @@ window.MutuoApp = {
       abas.push({ nome: nome.replace(/&amp;/g, "&"), rid, tag: all });
       return all;
     });
+    // Aba da empresa no modelo; empresa nova (sem aba própria) usa a primeira: o cabeçalho é todo preenchido abaixo.
     const alvo = this.EMPRESAS[nd.centro.empresa].aba;
-    const idx = abas.findIndex((a) => a.nome === alvo);
-    if (idx < 0) throw new Error("O modelo não tem a aba " + alvo + ".");
+    let idx = alvo ? abas.findIndex((a) => a.nome === alvo) : -1;
+    if (idx < 0) idx = 0;
+    if (!abas.length) throw new Error("O modelo da Nota de Débito não tem nenhuma aba.");
     abas.forEach((a, i) => {
       const novo = a.tag.replace(/\sstate="[^"]*"/, "").replace("<sheet ", '<sheet state="' + (i === idx ? "visible" : "hidden") + '" ');
       wb = wb.replace(a.tag, novo);
@@ -1264,6 +1267,18 @@ window.MutuoApp = {
       ".mtd-cfg-seta svg{transition:transform .2s ease;}",
       ".mtd-cfg-seta.is-aberto svg{transform:rotate(180deg);}",
       ".mtd-cfg-titulo+.cc-scroll{margin-top:10px;}",
+      ".mtd-est-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;}",
+      ".mtd-est-cab .tvig-section-title{margin:0;flex:1;}",
+      ".mtd-est-cab small{font-weight:500;color:#64748b;font-size:.78rem;margin-left:6px;}",
+      ".mtd-est-cab .btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;margin:0;}",
+      ".mtd-est-cab .btn svg{width:15px;height:15px;}",
+      ".mtd-cfg .search-filter-panel .mtd-cfg-ajuda{margin:6px 0 8px;}",
+      ".mtd-cor{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle;}",
+      ".mtd-ordem{display:inline-flex;gap:2px;margin-right:4px;}",
+      ".mtd-ordem .tvig-ico[disabled]{opacity:.3;cursor:default;}",
+      ".mtd-cfg-grade .mtd-campo input,.mtd-cfg-grade .mtd-campo select{width:100%;}",
+      ".mtd-check-linha{display:flex;align-items:center;gap:8px;height:40px;font-size:.85rem;font-weight:500;text-transform:none;color:#0f172a;}",
+      ".mtd-check-linha input{width:16px;height:16px;}",
       "@media (max-width:900px){.mtd-cfg-grade{grid-template-columns:1fr;}}",
       ".mtd-cfg-tab td.tvig-acoes{overflow:visible;}",
       ".mtd-id{background:#eef8f2;color:#105436;padding:1px 6px;border-radius:4px;font-weight:700;margin-right:4px;}"
@@ -1393,11 +1408,565 @@ window.MutuoApp = {
     }).join("")}</div>`;
   },
 
+  // ---------- estrutura: empresas e centros (Acerto e Mútuo) configuráveis ----------
+  // Fica em configuracoes "mutuo/estrutura". Sem nada gravado, valem as empresas e centros escritos acima
+  // (os de sempre). Ao salvar a primeira vez, a estrutura inteira passa a vir do banco.
+  EST_CHAVE: "mutuo/estrutura",
+  estCarregada: false,
+  estOrigem: "padrao",
+  estPor: "",
+  estEm: "",
+  estErro: "",
+  estAviso: "",
+  estSalvando: false,
+  estEdit: null,
+  estAberto: "",
+  estBusca: "",
+  empresasSienge: null,
+  ccSienge: null,
+  TIPOS_ACERTO: [
+    { id: "folha", label: "Folha e adiantamentos" },
+    { id: "obra", label: "Obra" },
+    { id: "cml", label: "Comercial e marketing" }
+  ],
+  CORES: ["#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#65a30d", "#dc2626", "#4f46e5", "#ca8a04"],
+
+  estruturaPadrao() {
+    if (!this._padrao) {
+      this._padrao = JSON.stringify({ empresas: this.EMPRESAS, acerto: this.CENTROS_ACERTO, mutuo: this.CENTROS_MUTUO });
+    }
+    return JSON.parse(this._padrao);
+  },
+
+  normalizarEstrutura(v) {
+    const p = this.estruturaPadrao();
+    const ok = v && typeof v === "object" && v.empresas && typeof v.empresas === "object" && Array.isArray(v.acerto) && Array.isArray(v.mutuo);
+    const e = ok ? v : p;
+    const empresas = {};
+    Object.keys(e.empresas).forEach((k) => {
+      const x = e.empresas[k] || {};
+      if (!Number(x.siengeId)) return;
+      empresas[k] = Object.assign({ nome: "", razao: "", endereco: "", municipio: "", cep: "", cnpj: "", aba: "", cor: "#105436" }, x, { siengeId: Number(x.siengeId) });
+    });
+    const centro = (c, tipoPadrao) => Object.assign({}, c, {
+      chave: String(c.chave || ""), empresa: String(c.empresa || ""), rotulo: String(c.rotulo || ""),
+      tagArquivo: String(c.tagArquivo || c.rotulo || ""), tipo: c.tipo || tipoPadrao,
+      ccIds: (Array.isArray(c.ccIds) ? c.ccIds : []).map(Number).filter((n) => Number.isFinite(n) && n > 0),
+      planos: tipoPadrao === "mutuo" ? undefined : !!c.planos,
+      titulo: tipoPadrao === "mutuo" ? undefined : {
+        costCenterId: Number((c.titulo || {}).costCenterId) || 0,
+        paymentCategoriesId: String((c.titulo || {}).paymentCategoriesId || "")
+      }
+    });
+    return {
+      empresas,
+      acerto: e.acerto.filter((c) => c && c.chave && empresas[c.empresa]).map((c) => centro(c, "folha")),
+      mutuo: e.mutuo.filter((c) => c && c.chave && empresas[c.empresa]).map((c) => Object.assign(centro(c, "mutuo"), { tipo: "mutuo" })),
+      por: ok ? String(v.por || "") : "",
+      em: ok ? String(v.em || "") : "",
+      origem: ok ? "banco" : "padrao"
+    };
+  },
+
+  aplicarEstrutura(est) {
+    this.EMPRESAS = est.empresas;
+    this.CENTROS_ACERTO = est.acerto;
+    this.CENTROS_MUTUO = est.mutuo;
+    this.estOrigem = est.origem;
+    this.estPor = est.por;
+    this.estEm = est.em;
+  },
+
+  async carregarEstrutura(forcar) {
+    this.estruturaPadrao();
+    if (this.estCarregada && !forcar) return;
+    try {
+      const DN = window.DadosNucleo;
+      if (!DN || typeof DN.lerConfiguracao !== "function") throw new Error("O banco do Integra não está disponível.");
+      let v = await DN.lerConfiguracao(this.EST_CHAVE);
+      if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+      this.aplicarEstrutura(this.normalizarEstrutura(v));
+      this.estErro = "";
+    } catch (e) {
+      // Sem banco: segue com as empresas e centros de sempre.
+      this.aplicarEstrutura(this.normalizarEstrutura(null));
+      this.estErro = "Não consegui ler as empresas e centros gravados; usando os de sempre. (" + ((e && e.message) || e) + ")";
+    }
+    this.estCarregada = true;
+  },
+
+  async salvarEstrutura(fn) {
+    const DN = window.DadosNucleo;
+    if (!DN || typeof DN.trocarConfiguracao !== "function") throw new Error("O banco do Integra não está disponível. Recarregue a página.");
+    const gravado = await DN.trocarConfiguracao(this.EST_CHAVE, (atual) => {
+      let v = atual;
+      if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+      const est = this.normalizarEstrutura(v);
+      fn(est);
+      return { empresas: est.empresas, acerto: est.acerto, mutuo: est.mutuo, por: this.usuarioEmail(), em: new Date().toISOString() };
+    });
+    let v = gravado;
+    if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+    this.aplicarEstrutura(this.normalizarEstrutura(v));
+    // A consulta já feita foi apurada com a estrutura antiga.
+    this.limpar();
+  },
+
+  async carregarListasEstrutura() {
+    if (this._listasEmCurso || (this.empresasSienge && this.ccSienge)) return;
+    this._listasEmCurso = true;
+    const api = window.SiengeApiService || window.SiengeAPI;
+    try {
+      const r = api && typeof api.getCompanies === "function" ? await api.getCompanies(false) : [];
+      this.empresasSienge = (Array.isArray(r) ? r : (r && r.results) || []).map((e) => ({
+        id: String(e.id), name: String(e.name || e.companyName || e.tradeName || "").trim(),
+        tradeName: String(e.tradeName || e.fantasyName || "").trim(), cnpj: String(e.cnpj || e.cnpjNumber || "").trim()
+      })).filter((e) => e.id).sort((a, b) => Number(a.id) - Number(b.id));
+    } catch (e) {
+      this.empresasSienge = [];
+    }
+    try {
+      const r = api && typeof api.getCostCenters === "function" ? await api.getCostCenters(false) : [];
+      this.ccSienge = (Array.isArray(r) ? r : (r && r.results) || []).map((c) => ({
+        id: String(c.id), name: String(c.name || c.description || "").trim(), companyId: String(c.companyId || (c.company && c.company.id) || "")
+      })).filter((c) => c.id).sort((a, b) => Number(a.id) - Number(b.id));
+    } catch (e) {
+      this.ccSienge = [];
+    }
+    if (this.planosSienge === null) await this.carregarPlanosSienge();
+    this._listasEmCurso = false;
+    this.renderConfig();
+  },
+
+  nomeCcSienge(id) {
+    const c = (this.ccSienge || []).find((x) => x.id === String(id));
+    return c ? c.name : "";
+  },
+
+  // ----- edição (rascunho em this.estEdit; texto não redesenha a tela a cada letra) -----
+  novaEmpresa() {
+    this.estEdit = { tipo: "empresa", chaveOriginal: "", d: { siengeId: "", nome: "", razao: "", endereco: "", municipio: "", cep: "", cnpj: "", aba: "", cor: this.CORES[Object.keys(this.EMPRESAS).length % this.CORES.length] } };
+    this.estAberto = "";
+    this.estAviso = "";
+    this.renderConfig();
+    this.rolarParaEdicao();
+  },
+
+  editarEmpresa(chave) {
+    const e = this.EMPRESAS[chave];
+    if (!e) return;
+    this.estEdit = { tipo: "empresa", chaveOriginal: chave, d: Object.assign({}, e, { siengeId: String(e.siengeId) }) };
+    this.estAberto = "";
+    this.estAviso = "";
+    this.renderConfig();
+    this.rolarParaEdicao();
+  },
+
+  novoCentro(op) {
+    const primeira = Object.keys(this.EMPRESAS)[0] || "";
+    const d = { chave: "", empresa: primeira, rotulo: "", tagArquivo: "", ccIds: [] };
+    if (op === "acerto") Object.assign(d, { tipo: "folha", planos: true, titulo: { costCenterId: 0, paymentCategoriesId: "" } });
+    this.estEdit = { tipo: op, chaveOriginal: "", d };
+    this.estAberto = "";
+    this.estAviso = "";
+    this.renderConfig();
+    this.rolarParaEdicao();
+  },
+
+  editarCentro(op, chave) {
+    const lista = op === "acerto" ? this.CENTROS_ACERTO : this.CENTROS_MUTUO;
+    const c = lista.find((x) => x.chave === chave);
+    if (!c) return;
+    this.estEdit = { tipo: op, chaveOriginal: chave, d: JSON.parse(JSON.stringify(c)) };
+    this.estAberto = "";
+    this.estAviso = "";
+    this.renderConfig();
+    this.rolarParaEdicao();
+  },
+
+  rolarParaEdicao() {
+    const el = document.getElementById("mtd-est-form");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  },
+
+  setEst(campo, valor) {
+    if (!this.estEdit) return;
+    const d = this.estEdit.d;
+    if (campo === "planos") d.planos = !!valor;
+    else if (campo === "tipo") d.tipo = String(valor);
+    else d[campo] = String(valor == null ? "" : valor);
+  },
+
+  cancelarEst() {
+    this.estEdit = null;
+    this.estAberto = "";
+    this.estBusca = "";
+    this.renderConfig();
+  },
+
+  chaveNova(base, usadas) {
+    const b = this.norm(base).replace(/[^A-Z0-9 -]/g, "").replace(/\s+/g, " ").trim() || "CENTRO";
+    let k = b;
+    for (let i = 2; usadas.indexOf(k) >= 0; i++) k = b + " " + i;
+    return k;
+  },
+
+  async salvarEst() {
+    if (!this.podeExecutar()) return alert("Seu perfil não tem permissão para alterar (Caixa e Banco → Mútuo → Editar).");
+    const ed = this.estEdit;
+    if (!ed) return;
+    const d = ed.d;
+    let aplicar;
+    let rotuloAviso = "";
+    if (ed.tipo === "empresa") {
+      const sid = Number(d.siengeId);
+      if (!sid) return alert("Escolha a empresa do Sienge.");
+      if (!String(d.nome).trim() || !String(d.razao).trim()) return alert("Preencha o nome curto e a razão social (vão na Nota de Débito).");
+      if (!String(d.cnpj).trim()) return alert("Preencha o CNPJ (vai na Nota de Débito).");
+      const dup = Object.keys(this.EMPRESAS).find((k) => k !== ed.chaveOriginal && Number(this.EMPRESAS[k].siengeId) === sid);
+      if (dup) return alert("A empresa " + sid + " já está cadastrada.");
+      const chave = ed.chaveOriginal || ("E" + sid);
+      const emp = { nome: String(d.nome).trim(), razao: String(d.razao).trim().toUpperCase(), endereco: String(d.endereco).trim(), municipio: String(d.municipio).trim(),
+        cep: String(d.cep).trim(), cnpj: String(d.cnpj).trim(), siengeId: sid, aba: String(d.aba || "").trim(), cor: String(d.cor || "#105436") };
+      rotuloAviso = "Empresa " + emp.nome + " salva.";
+      aplicar = (est) => { est.empresas[chave] = emp; };
+    } else {
+      const op = ed.tipo;
+      if (!this.EMPRESAS[d.empresa]) return alert("Escolha a empresa.");
+      if (!String(d.rotulo).trim()) return alert("Preencha o nome do centro (aparece nos cartões e no nome do arquivo).");
+      const ccIds = (d.ccIds || []).map(Number).filter((n) => n > 0);
+      if (!ccIds.length) return alert("Marque pelo menos um centro de custo das despesas.");
+      if (op === "acerto" && (!Number((d.titulo || {}).costCenterId) || !String((d.titulo || {}).paymentCategoriesId || ""))) {
+        return alert("Escolha o centro de custo e o plano financeiro do título.");
+      }
+      const lista = op === "acerto" ? this.CENTROS_ACERTO : this.CENTROS_MUTUO;
+      const conflito = lista.filter((c) => c.chave !== ed.chaveOriginal && c.ccIds.some((n) => ccIds.indexOf(n) >= 0));
+      if (conflito.length && !confirm("Algum centro de custo marcado já está em " + conflito.map((c) => c.rotulo).join(", ")
+        + ". A despesa vai para o primeiro centro da lista. Salvar mesmo assim?")) return;
+      const usadas = lista.map((c) => c.chave);
+      const chave = ed.chaveOriginal || this.chaveNova((op === "mutuo" ? "MUTUO - " : "") + d.rotulo, usadas);
+      const c = Object.assign({}, ed.chaveOriginal ? lista.find((x) => x.chave === ed.chaveOriginal) : {}, {
+        chave, empresa: d.empresa, rotulo: String(d.rotulo).trim(), tagArquivo: String(d.tagArquivo || d.rotulo).trim(), ccIds
+      });
+      if (op === "acerto") {
+        c.tipo = d.tipo || "folha";
+        c.planos = !!d.planos;
+        c.titulo = { costCenterId: Number(d.titulo.costCenterId), paymentCategoriesId: String(d.titulo.paymentCategoriesId) };
+      } else {
+        c.tipo = "mutuo";
+      }
+      rotuloAviso = "Centro " + c.rotulo + " salvo.";
+      aplicar = (est) => {
+        const l = op === "acerto" ? est.acerto : est.mutuo;
+        const i = l.findIndex((x) => x.chave === chave);
+        if (i >= 0) l[i] = c; else l.push(c);
+      };
+    }
+    this.estSalvando = true;
+    this.estErro = "";
+    this.renderConfig();
+    try {
+      await this.salvarEstrutura(aplicar);
+      this.estEdit = null;
+      this.estAberto = "";
+      this.estAviso = rotuloAviso + " Vale a partir da próxima consulta na tela Mútuo.";
+    } catch (e) {
+      this.estErro = "Não foi possível salvar: " + ((e && e.message) || e);
+    }
+    this.estSalvando = false;
+    this.render();
+  },
+
+  async excluirEst(tipo, chave) {
+    if (!this.podeExecutar()) return alert("Seu perfil não tem permissão para alterar (Caixa e Banco → Mútuo → Editar).");
+    let msg;
+    if (tipo === "empresa") {
+      const usada = this.CENTROS_ACERTO.concat(this.CENTROS_MUTUO).filter((c) => c.empresa === chave);
+      if (usada.length) return alert("Esta empresa tem centros cadastrados (" + usada.map((c) => c.rotulo).join(", ") + "). Exclua os centros primeiro.");
+      msg = "Excluir a empresa " + ((this.EMPRESAS[chave] || {}).nome || chave) + " do Mútuo?";
+    } else {
+      const c = (tipo === "acerto" ? this.CENTROS_ACERTO : this.CENTROS_MUTUO).find((x) => x.chave === chave);
+      if (!c) return;
+      msg = "Excluir o centro " + c.rotulo + " do " + (tipo === "acerto" ? "Acerto de despesa" : "Mútuo") + "? As Notas de Débito já emitidas continuam no Histórico.";
+    }
+    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+    if (!ok) return;
+    this.estSalvando = true;
+    this.renderConfig();
+    try {
+      await this.salvarEstrutura((est) => {
+        if (tipo === "empresa") delete est.empresas[chave];
+        else if (tipo === "acerto") est.acerto = est.acerto.filter((x) => x.chave !== chave);
+        else est.mutuo = est.mutuo.filter((x) => x.chave !== chave);
+      });
+      if (this.estEdit && this.estEdit.chaveOriginal === chave) this.estEdit = null;
+      this.estAviso = "Excluído.";
+    } catch (e) {
+      this.estErro = "Não foi possível excluir: " + ((e && e.message) || e);
+    }
+    this.estSalvando = false;
+    this.render();
+  },
+
+  // Sobe ou desce um centro: a despesa vai para o primeiro centro da lista que a reconhece.
+  async moverCentro(op, chave, delta) {
+    if (!this.podeExecutar()) return;
+    this.estSalvando = true;
+    this.renderConfig();
+    try {
+      await this.salvarEstrutura((est) => {
+        const l = op === "acerto" ? est.acerto : est.mutuo;
+        const i = l.findIndex((x) => x.chave === chave);
+        const j = i + delta;
+        if (i < 0 || j < 0 || j >= l.length) return;
+        const t = l[i]; l[i] = l[j]; l[j] = t;
+      });
+    } catch (e) {
+      this.estErro = "Não foi possível mudar a ordem: " + ((e && e.message) || e);
+    }
+    this.estSalvando = false;
+    this.render();
+  },
+
+  // ----- tela -----
+  htmlEstrutura() {
+    const pode = this.podeExecutar();
+    const F = window.MlEmpresaFilter;
+    const filtro = (opts) => (F ? F.html(opts) : "");
+    const acoes = (lista) => (pode && typeof window.botoesAcaoHtml === "function" ? botoesAcaoHtml(lista) : "");
+    const nomePlano = (id) => (((this.planosSienge || []).find((p) => p.id === String(id)) || {}).label || "");
+    const ccTxt = (ids) => ids.map((n) => { const nm = this.nomeCcSienge(n); return nm ? n + " - " + nm : String(n); }).join(" • ");
+    const emp = (k) => this.EMPRESAS[k] || {};
+    const empresasOrd = Object.keys(this.EMPRESAS).sort((a, b) => this.EMPRESAS[a].siengeId - this.EMPRESAS[b].siengeId);
+    const vazio = (n, txt) => `<tr><td colspan="${n}" style="text-align:center;padding:24px;white-space:normal;">${txt}</td></tr>`;
+    const titulo = (txt, qtd, botao) => `<div class="mtd-est-cab"><h3 class="tvig-section-title">${txt} <small>${qtd}</small></h3>${pode ? botao : ""}</div>`;
+
+    const linhasEmp = empresasOrd.map((k) => {
+      const e = emp(k);
+      const usos = [this.CENTROS_ACERTO.some((c) => c.empresa === k) ? "Acerto" : "", this.CENTROS_MUTUO.some((c) => c.empresa === k) ? "Mútuo" : ""].filter(Boolean).join(" e ") || "—";
+      return `<tr class="${this.estEdit && this.estEdit.tipo === "empresa" && this.estEdit.chaveOriginal === k ? "mtd-cfg-editando" : ""}">
+        <td><span class="mtd-cor" style="background:${this.esc(e.cor)}"></span><span class="mtd-id">${e.siengeId}</span> ${this.esc(e.nome)}</td>
+        <td title="${this.esc(e.razao)}">${this.esc(e.razao)}</td>
+        <td>${this.esc(e.cnpj)}</td>
+        <td title="${this.esc(e.endereco + " • " + e.municipio + " • " + e.cep)}">${this.esc(e.municipio)}</td>
+        <td class="is-center">${this.esc(usos)}</td>
+        <td class="is-right tvig-acoes">${acoes([{ tipo: "editar", onclick: "MutuoApp.editarEmpresa('" + this.esc(k) + "')" }, { tipo: "excluir", onclick: "MutuoApp.excluirEst('empresa','" + this.esc(k) + "')" }])}</td>
+      </tr>`;
+    }).join("") || vazio(6, "Nenhuma empresa cadastrada.");
+
+    const setas = (op, c, i, n) => (pode ? `<span class="mtd-ordem">
+        <button type="button" class="tvig-ico" title="Subir" ${i === 0 ? "disabled" : ""} onclick="MutuoApp.moverCentro('${op}','${this.esc(c.chave)}',-1)"><i data-lucide="arrow-up"></i></button>
+        <button type="button" class="tvig-ico" title="Descer" ${i === n - 1 ? "disabled" : ""} onclick="MutuoApp.moverCentro('${op}','${this.esc(c.chave)}',1)"><i data-lucide="arrow-down"></i></button>
+      </span>` : "");
+    const linhasAcerto = this.CENTROS_ACERTO.map((c, i, l) => {
+      const tipo = (this.TIPOS_ACERTO.find((t) => t.id === c.tipo) || {}).label || c.tipo;
+      const plano = c.titulo.paymentCategoriesId + (nomePlano(c.titulo.paymentCategoriesId) ? " - " + nomePlano(c.titulo.paymentCategoriesId) : "");
+      const ccTit = c.titulo.costCenterId + (this.nomeCcSienge(c.titulo.costCenterId) ? " - " + this.nomeCcSienge(c.titulo.costCenterId) : "");
+      return `<tr class="${this.estEdit && this.estEdit.tipo === "acerto" && this.estEdit.chaveOriginal === c.chave ? "mtd-cfg-editando" : ""}">
+        <td><span class="mtd-cor" style="background:${this.esc(emp(c.empresa).cor)}"></span>${this.esc(c.rotulo)}</td>
+        <td title="${this.esc(emp(c.empresa).razao)}">${this.esc(emp(c.empresa).nome)}</td>
+        <td>${this.esc(tipo)}</td>
+        <td title="${this.esc(ccTxt(c.ccIds))}">${this.esc(ccTxt(c.ccIds))}</td>
+        <td class="is-center">${c.planos ? "Só 2.10.01 e 2.11.01" : "Todos"}</td>
+        <td title="${this.esc(ccTit)}">${this.esc(ccTit)}</td>
+        <td title="${this.esc(plano)}">${this.esc(plano)}</td>
+        <td class="is-right tvig-acoes">${setas("acerto", c, i, l.length)}${acoes([{ tipo: "editar", onclick: "MutuoApp.editarCentro('acerto','" + this.esc(c.chave) + "')" }, { tipo: "excluir", onclick: "MutuoApp.excluirEst('acerto','" + this.esc(c.chave) + "')" }])}</td>
+      </tr>`;
+    }).join("") || vazio(8, "Nenhum centro no Acerto de despesa.");
+
+    const linhasMutuo = this.CENTROS_MUTUO.map((c, i, l) => `<tr class="${this.estEdit && this.estEdit.tipo === "mutuo" && this.estEdit.chaveOriginal === c.chave ? "mtd-cfg-editando" : ""}">
+        <td><span class="mtd-cor" style="background:${this.esc(emp(c.empresa).cor)}"></span>${this.esc(c.rotulo)}</td>
+        <td title="${this.esc(emp(c.empresa).razao)}">${this.esc(emp(c.empresa).nome)}</td>
+        <td title="${this.esc(ccTxt(c.ccIds))}">${this.esc(ccTxt(c.ccIds))}</td>
+        <td>${this.esc(c.tagArquivo)}</td>
+        <td class="is-right tvig-acoes">${setas("mutuo", c, i, l.length)}${acoes([{ tipo: "editar", onclick: "MutuoApp.editarCentro('mutuo','" + this.esc(c.chave) + "')" }, { tipo: "excluir", onclick: "MutuoApp.excluirEst('mutuo','" + this.esc(c.chave) + "')" }])}</td>
+      </tr>`).join("") || vazio(5, "Nenhum centro no Mútuo entre empresas.");
+
+    const origem = this.estOrigem === "banco"
+      ? "Configuração gravada" + (this.estPor ? " por " + this.estPor : "") + (this.estEm ? " em " + this.fmtData(this.estEm.slice(0, 10)) : "") + "."
+      : "Estas são as empresas e regras que já estavam no Integra. Só mude se precisar.";
+    const carregandoListas = !this.empresasSienge || !this.ccSienge;
+
+    return `<div class="mtd-cfg">
+      <p class="mtd-cfg-ajuda">Empresas que entram no Acerto de despesa e no Mútuo, e os centros de custo de cada uma. ${this.esc(origem)}
+        Uma empresa nova entra aqui: cadastre a empresa e depois os centros dela.</p>
+      ${this.estErro ? `<div class="mtd-erro">${this.esc(this.estErro)}</div>` : ""}
+      ${this.estAviso ? `<p class="mtd-cfg-ok">${this.esc(this.estAviso)}</p>` : ""}
+      ${carregandoListas ? `<p class="mtd-cfg-ajuda">Carregando empresas, centros de custo e plano financeiro do Sienge…</p>` : ""}
+      ${this.estEdit ? this.htmlFormEst(filtro) : ""}
+      <section class="search-filter-panel tvig-params mtd-cfg-painel">
+        ${titulo("Empresas", empresasOrd.length + " empresa(s)", `<button type="button" class="btn btn-secondary" onclick="MutuoApp.novaEmpresa()"><i data-lucide="plus"></i> Nova empresa</button>`)}
+        <p class="mtd-cfg-ajuda">Dados que vão no cabeçalho da Nota de Débito.</p>
+        <div class="cc-scroll"><table class="cc-table mtd-cfg-tab">
+          <colgroup><col style="width:22%"><col style="width:30%"><col style="width:15%"><col style="width:13%"><col style="width:10%"><col style="width:84px"></colgroup>
+          <thead><tr><th>Empresa</th><th>Razão social</th><th>CNPJ</th><th>Município</th><th class="is-center">Entra em</th><th class="is-right">Ações</th></tr></thead>
+          <tbody>${linhasEmp}</tbody>
+        </table></div>
+      </section>
+      <section class="search-filter-panel tvig-params mtd-cfg-painel">
+        ${titulo("Acerto de despesa", this.CENTROS_ACERTO.length + " centro(s)", `<button type="button" class="btn btn-secondary" onclick="MutuoApp.novoCentro('acerto')"><i data-lucide="plus"></i> Novo centro</button>`)}
+        <p class="mtd-cfg-ajuda">Cada centro vira uma Nota de Débito e um título a pagar no Sienge (credor Moura Leite). A despesa entra no primeiro centro da lista que tem o centro de custo dela.</p>
+        <div class="cc-scroll"><table class="cc-table mtd-cfg-tab">
+          <colgroup><col style="width:15%"><col style="width:11%"><col style="width:10%"><col style="width:17%"><col style="width:9%"><col style="width:14%"><col style="width:14%"><col style="width:140px"></colgroup>
+          <thead><tr><th>Centro</th><th>Empresa</th><th>Tipo</th><th>Centros de custo das despesas</th><th class="is-center">Planos</th><th>CC do título</th><th>Plano padrão do título</th><th class="is-right">Ações</th></tr></thead>
+          <tbody>${linhasAcerto}</tbody>
+        </table></div>
+      </section>
+      <section class="search-filter-panel tvig-params mtd-cfg-painel">
+        ${titulo("Mútuo entre empresas", this.CENTROS_MUTUO.length + " centro(s)", `<button type="button" class="btn btn-secondary" onclick="MutuoApp.novoCentro('mutuo')"><i data-lucide="plus"></i> Novo centro</button>`)}
+        <p class="mtd-cfg-ajuda">Cada centro vira uma Nota de Débito de Mútuo (sem título no Sienge), com todos os planos financeiros.</p>
+        <div class="cc-scroll"><table class="cc-table mtd-cfg-tab">
+          <colgroup><col style="width:20%"><col style="width:16%"><col><col style="width:16%"><col style="width:140px"></colgroup>
+          <thead><tr><th>Centro</th><th>Empresa</th><th>Centros de custo das despesas</th><th>Nome no arquivo</th><th class="is-right">Ações</th></tr></thead>
+          <tbody>${linhasMutuo}</tbody>
+        </table></div>
+      </section>
+    </div>`;
+  },
+
+  htmlFormEst(filtro) {
+    const ed = this.estEdit;
+    const d = ed.d;
+    const ab = this.estAberto;
+    const campo = (rotulo, k, extra) => `<label class="mtd-campo">${rotulo}<input type="text" data-est="${k}" value="${this.esc(d[k] == null ? "" : d[k])}" ${extra || ""}></label>`;
+    const botoes = `<div class="mtd-cfg-acoes">
+        <button type="button" class="btn btn-primary" id="mtd-est-salvar" ${this.estSalvando ? "disabled" : ""}><i data-lucide="check"></i> ${this.estSalvando ? "Salvando…" : "Salvar"}</button>
+        <button type="button" class="btn btn-secondary" id="mtd-est-cancelar">Cancelar</button>
+      </div>`;
+    if (ed.tipo === "empresa") {
+      const itens = (this.empresasSienge || []).map((e) => ({ id: e.id, label: e.id + " - " + (e.name || "").toUpperCase() }));
+      if (d.siengeId && !itens.some((i) => i.id === String(d.siengeId))) itens.unshift({ id: String(d.siengeId), label: d.siengeId + " - " + (d.razao || "") });
+      return `<section class="search-filter-panel tvig-params mtd-cfg-painel" id="mtd-est-form">
+        <h3 class="tvig-section-title">${ed.chaveOriginal ? "Alterar empresa" : "Nova empresa"}</h3>
+        <div class="mtd-cfg-grade">
+          <div>${filtro({ id: "mtd-est-emp", label: "Empresa do Sienge", single: true, items: itens, selectedIds: d.siengeId ? [String(d.siengeId)] : [],
+            open: ab === "emp", query: ab === "emp" ? this.estBusca : "", emptyLabel: "Selecione a empresa",
+            nouns: { singular: "empresa", plural: "empresas", none: "Carregando empresas…" } })}</div>
+          ${campo("Nome curto (na descrição da ND)", "nome")}
+          ${campo("Razão social", "razao")}
+        </div>
+        <div class="mtd-cfg-grade">
+          ${campo("Endereço", "endereco")}
+          ${campo("Município / UF", "municipio", 'placeholder="Ex.: ITU - SP"')}
+          ${campo("CEP", "cep")}
+        </div>
+        <div class="mtd-cfg-grade">
+          ${campo("CNPJ", "cnpj")}
+          <label class="mtd-campo">Cor nos cartões<input type="color" data-est="cor" value="${this.esc(d.cor || "#105436")}" style="padding:2px 4px;width:80px;"></label>
+          ${campo("Aba do modelo Excel (opcional)", "aba", 'placeholder="Vazio = primeira aba do modelo"')}
+        </div>
+        ${botoes}
+      </section>`;
+    }
+    const op = ed.tipo;
+    const empItens = Object.keys(this.EMPRESAS).sort((a, b) => this.EMPRESAS[a].siengeId - this.EMPRESAS[b].siengeId)
+      .map((k) => ({ id: k, label: this.EMPRESAS[k].siengeId + " - " + this.EMPRESAS[k].razao }));
+    const empSel = this.EMPRESAS[d.empresa] || {};
+    const ccTodos = (this.ccSienge || []).map((c) => ({ id: c.id, label: c.id + " - " + c.name, companyId: c.companyId }));
+    (d.ccIds || []).forEach((n) => { if (!ccTodos.some((c) => c.id === String(n))) ccTodos.push({ id: String(n), label: String(n) }); });
+    // Centros de custo da empresa escolhida primeiro (os demais continuam na busca).
+    const ccItens = ccTodos.map((c) => Object.assign({}, c, { group: c.companyId && empSel.siengeId && c.companyId === String(empSel.siengeId) ? "Centros de custo da empresa" : "Outros centros de custo", order: c.companyId && empSel.siengeId && c.companyId === String(empSel.siengeId) ? 0 : 1 }))
+      .sort((a, b) => a.order - b.order || Number(a.id) - Number(b.id));
+    const tit = d.titulo || {};
+    const planos = (this.planosSienge || []).map((p) => ({ id: p.id, label: p.id + " - " + p.label }));
+    return `<section class="search-filter-panel tvig-params mtd-cfg-painel" id="mtd-est-form">
+      <h3 class="tvig-section-title">${ed.chaveOriginal ? "Alterar centro" : "Novo centro"} — ${op === "acerto" ? "Acerto de despesa" : "Mútuo entre empresas"}</h3>
+      <div class="mtd-cfg-grade">
+        <div>${filtro({ id: "mtd-est-cempresa", label: "Empresa", single: true, keepOrder: true, items: empItens, selectedIds: d.empresa ? [d.empresa] : [],
+          open: ab === "cempresa", query: "", emptyLabel: "Selecione a empresa" })}</div>
+        ${campo("Nome do centro (cartões e Histórico)", "rotulo", 'placeholder="Ex.: Itu - Altavista I"')}
+        ${campo("Nome no arquivo da ND", "tagArquivo", 'placeholder="Ex.: ITU"')}
+      </div>
+      <div class="mtd-cfg-grade">
+        <div>${filtro({ id: "mtd-est-cc", label: "Centros de custo das despesas", keepOrder: true, items: ccItens, selectedIds: (d.ccIds || []).map(String),
+          open: ab === "cc", query: ab === "cc" ? this.estBusca : "", emptyLabel: "Selecione os centros de custo", countMode: false,
+          nouns: { singular: "centro de custo", plural: "centros de custo", none: "Carregando centros de custo…", noMatch: "Nenhum centro de custo com esse nome." } })}</div>
+        ${op === "acerto" ? `<label class="mtd-campo">Tipo (texto da ND)<select data-est-sel="tipo">${this.TIPOS_ACERTO.map((t) => `<option value="${t.id}"${d.tipo === t.id ? " selected" : ""}>${this.esc(t.label)}</option>`).join("")}</select></label>
+        <label class="mtd-campo mtd-check"><span>Planos das despesas</span><span class="mtd-check-linha"><input type="checkbox" data-est-chk="planos" ${d.planos ? "checked" : ""}> Só 2.10.01 (Reembolsáveis) e 2.11.01 (Adiantamentos)</span></label>` : "<div></div><div></div>"}
+      </div>
+      ${op === "acerto" ? `<div class="mtd-cfg-grade">
+        <div>${filtro({ id: "mtd-est-tcc", label: "Centro de custo do título", single: true, keepOrder: true, items: ccItens, selectedIds: tit.costCenterId ? [String(tit.costCenterId)] : [],
+          open: ab === "tcc", query: ab === "tcc" ? this.estBusca : "", emptyLabel: "Selecione o centro de custo",
+          nouns: { singular: "centro de custo", plural: "centros de custo", none: "Carregando centros de custo…", noMatch: "Nenhum centro de custo com esse nome." } })}</div>
+        <div>${filtro({ id: "mtd-est-tplano", label: "Plano padrão do título", single: true, keepOrder: true, items: planos, selectedIds: tit.paymentCategoriesId ? [String(tit.paymentCategoriesId)] : [],
+          open: ab === "tplano", query: ab === "tplano" ? this.estBusca : "", emptyLabel: "Selecione o plano financeiro",
+          nouns: { singular: "plano", plural: "planos", none: "Carregando o plano financeiro…", noMatch: "Nenhum plano com esse nome." } })}</div>
+        <div></div>
+      </div>
+      <p class="mtd-cfg-ajuda">O plano padrão vale para os credores sem regra na aba Plano por credor.</p>` : ""}
+      ${botoes}
+    </section>`;
+  },
+
+  ligarEstrutura(root) {
+    const form = root.querySelector("#mtd-est-form");
+    root.querySelectorAll("[data-est]").forEach((el) => {
+      el.oninput = () => this.setEst(el.getAttribute("data-est"), el.value);
+    });
+    root.querySelectorAll("[data-est-sel]").forEach((el) => {
+      el.onchange = () => this.setEst(el.getAttribute("data-est-sel"), el.value);
+    });
+    root.querySelectorAll("[data-est-chk]").forEach((el) => {
+      el.onchange = () => this.setEst(el.getAttribute("data-est-chk"), el.checked);
+    });
+    const s = root.querySelector("#mtd-est-salvar");
+    if (s) s.onclick = () => this.salvarEst();
+    const c = root.querySelector("#mtd-est-cancelar");
+    if (c) c.onclick = () => this.cancelarEst();
+    const F = window.MlEmpresaFilter;
+    if (!F || !form || !this.estEdit) return;
+    const d = this.estEdit.d;
+    const abrir = (qual) => () => {
+      this.estAberto = this.estAberto === qual ? "" : qual;
+      this.estBusca = "";
+      this.renderConfig();
+      const b = document.getElementById("mtd-est-" + qual + "-search");
+      if (b && this.estAberto === qual) b.focus();
+    };
+    const fechar = (qual) => () => { if (this.estAberto !== qual) return; this.estAberto = ""; this.renderConfig(); };
+    const busca = (q) => { this.estBusca = String(q || ""); this.renderConfig(); };
+    const liga = (qual, extra) => {
+      if (!root.querySelector("#mtd-est-" + qual)) return;
+      F.bind("mtd-est-" + qual, Object.assign({ toggleOpen: abrir(qual), close: fechar(qual), setQuery: busca }, extra));
+    };
+    liga("emp", {
+      toggleId: (id) => {
+        const e = (this.empresasSienge || []).find((x) => x.id === String(id)) || {};
+        d.siengeId = String(id);
+        if (!d.razao) d.razao = (e.name || "").toUpperCase();
+        if (!d.nome) d.nome = e.tradeName || e.name || "";
+        if (!d.cnpj && e.cnpj) d.cnpj = e.cnpj;
+        this.estAberto = "";
+        this.renderConfig();
+      }
+    });
+    liga("cempresa", { toggleId: (id) => { d.empresa = String(id); this.estAberto = ""; this.renderConfig(); }, setQuery: () => {} });
+    liga("cc", {
+      toggleId: (id, on) => {
+        const set = new Set((d.ccIds || []).map(String));
+        if (on) set.add(String(id)); else set.delete(String(id));
+        d.ccIds = [...set].map(Number);
+        this.renderConfig();
+      },
+      selectAll: () => {
+        // "Marcar todos" marca só os centros de custo da empresa escolhida.
+        const sid = String((this.EMPRESAS[d.empresa] || {}).siengeId || "");
+        d.ccIds = (this.ccSienge || []).filter((x) => x.companyId === sid).map((x) => Number(x.id));
+        this.renderConfig();
+      },
+      selectNone: () => { d.ccIds = []; this.renderConfig(); }
+    });
+    liga("tcc", { toggleId: (id) => { d.titulo = Object.assign({}, d.titulo, { costCenterId: Number(id) }); this.estAberto = ""; this.renderConfig(); } });
+    liga("tplano", { toggleId: (id) => { d.titulo = Object.assign({}, d.titulo, { paymentCategoriesId: String(id) }); this.estAberto = ""; this.renderConfig(); } });
+  },
+
   // ---------- tela Configurações do Mútuo (menu: abaixo de Mútuo) ----------
-  initConfig() {
+  async initConfig() {
     this.injetarEstilo();
     if (!this.mesAno) this.mesAno = this.hojeIso().slice(0, 7);
     this.renderConfig();
+    await this.carregarEstrutura(true);
+    if (this.cfgAba === "estrutura") this.carregarListasEstrutura();
     this.carregarConfig(true);
   },
 
@@ -1462,7 +2031,7 @@ window.MutuoApp = {
             <div class="mtd-msg">${rt.map((g) => this.esc(g.id + " - " + (nomePlano(g.id) || g.nome)) + ": " + this.money(g.valor) + " (" + String(g.pct).replace(".", ",") + "%)").join(" • ")}</div></div>`;
         }).join("")}
       </section>` : `<p class="mtd-cfg-ajuda">Para ver como ficariam os títulos de um mês, consulte as despesas do Acerto na tela Mútuo e volte aqui.</p>`;
-    root.innerHTML = `<div class="mtd-page mtd-cfg">
+    const htmlCredor = `<div class="mtd-cfg">
       <p class="mtd-cfg-ajuda">No Acerto de despesa, o título a pagar no Sienge é dividido por plano financeiro conforme o credor de cada despesa.
         Credor sem regra fica no plano padrão da empresa. O Mútuo entre empresas não gera título, então estas regras não valem para ele.</p>
       ${this.cfgErro ? `<div class="mtd-erro">${this.esc(this.cfgErro)}</div>` : ""}
@@ -1483,10 +2052,27 @@ window.MutuoApp = {
       </section>
       ${simulacao}
     </div>`;
+    const abaCfg = this.cfgAba === "estrutura" ? "estrutura" : "credor";
+    root.innerHTML = `<div class="mtd-page mtd-cfg">
+      <div class="mtd-abas">
+        <button type="button" class="${abaCfg === "credor" ? "on" : ""}" data-cfg-aba="credor">Plano por credor</button>
+        <button type="button" class="${abaCfg === "estrutura" ? "on" : ""}" data-cfg-aba="estrutura">Empresas e centros de custo</button>
+      </div>
+      ${abaCfg === "estrutura" ? this.htmlEstrutura() : htmlCredor}
+    </div>`;
+    root.querySelectorAll("[data-cfg-aba]").forEach((b) => {
+      b.onclick = () => {
+        this.cfgAba = b.getAttribute("data-cfg-aba");
+        this.cfgAberto = "";
+        if (this.cfgAba === "estrutura") this.carregarListasEstrutura();
+        this.renderConfig();
+      };
+    });
     this.ligarConfig(root);
+    this.ligarEstrutura(root);
     if (typeof window.crmCriarIcones === "function") window.crmCriarIcones(root);
     else if (window.lucide) lucide.createIcons();
-    if (foco && /^mtd-cfg-(credor|plano)-search$/.test(foco)) {
+    if (foco && /^mtd-(cfg|est)-[a-z0-9-]+-search$/.test(foco)) {
       const el = document.getElementById(foco);
       if (el) { const n = el.value.length; el.focus(); try { el.setSelectionRange(n, n); } catch (e) {} }
     }
@@ -1544,8 +2130,10 @@ window.MutuoApp = {
         <div class="loading-spinner" aria-hidden="true"></div>
         <div class="loading-status-text">${this.esc(this.progresso || "Carregando…")}</div>
       </div>` : "";
+    const comCentro = {};
+    this.centros().forEach((c) => { comCentro[c.empresa] = true; });
     const itensEmp = Object.keys(this.EMPRESAS)
-      .filter((k) => this.ehMutuo() || k !== "ITATINGA")
+      .filter((k) => comCentro[k])
       .map((k) => ({ id: String(this.EMPRESAS[k].siengeId), label: this.EMPRESAS[k].razao, chave: k }))
       .sort((a, b) => Number(a.id) - Number(b.id));
     const empSel = this.empresa === "TODAS" ? "TODAS" : String((this.EMPRESAS[this.empresa] || {}).siengeId || "TODAS");
@@ -1599,7 +2187,7 @@ window.MutuoApp = {
     const op = $("mtd-op");
     if (op) op.onchange = () => {
       this.operacao = op.value;
-      if (this.empresa === "ITATINGA" && !this.ehMutuo()) this.empresa = "TODAS";
+      if (this.empresa !== "TODAS" && !this.centros().some((c) => c.empresa === this.empresa)) this.empresa = "TODAS";
       this.limpar();
       this.consultar();
     };
@@ -1644,9 +2232,17 @@ window.MutuoApp = {
     this.erro = "";
   },
 
-  init() {
+  async init() {
     if (!this.mesAno) this.mesAno = this.hojeIso().slice(0, 7);
     if (this.consultado || this.loading) { this.render(); return; }
+    // Empresas e centros vêm das Configurações (sem nada gravado, os de sempre).
+    if (!this.estCarregada) {
+      this.loading = true;
+      this.progresso = "Lendo as empresas e centros do Mútuo…";
+      this.render();
+      await this.carregarEstrutura();
+      this.loading = false;
+    }
     this.consultar();
   }
 };
