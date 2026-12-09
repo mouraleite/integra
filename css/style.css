@@ -14390,7 +14390,7 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 
 /* 09/12/2026: botões da aba na linha das abas (descem de linha se não couberem) */
 .com-abas-linha { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 12px; border-bottom: 1px solid #e2e8f0; margin: 0 0 14px; }
-.com-abas-linha > .com-dash-tabs { margin: 0; border-bottom: 0; flex: 0 1 auto; min-width: max-content; }
+.com-abas-linha > .com-dash-tabs { margin: 0; border-bottom: 0; flex: 0 1 max-content; min-width: 0; }
 .com-aba-botoes { display: flex; gap: 8px; align-items: center; margin-left: auto; padding-bottom: 5px; }
 .com-aba-botoes:empty { display: none; }
 #comercial-aba-extra > .com-visao, #comercial-dashboard-content > .com-visao { display: none !important; }
