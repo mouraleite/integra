@@ -218,12 +218,52 @@ const ComercialApp = {
   },
 
   init() {
+    this.vigiarCabecalhos();
     this.fillFilters();
     if (this.state.loaded && !this.state.loading) {
       this.updateDashboardUI();
       return;
     }
     if (!this.state.loading) this.fetchData();
+  },
+
+  /** 09/12/2026: cabeçalho de tabela nunca cortado (pedido do Marcelo). Depois que uma tabela do dashboard ou da
+   *  janela de detalhe é desenhada, mede cada cabeçalho; o que não cabe ganha a largura que precisa (a coluna de
+   *  texto, sem largura fixa, cede o espaço). */
+  ajustarCabecalhos(raiz) {
+    if (!raiz) return;
+    raiz.querySelectorAll('table').forEach((t) => {
+      if (!t.offsetParent) return;
+      const linhas = t.tHead ? t.tHead.rows : [];
+      if (linhas.length !== 1) return; // cabeçalho de duas linhas: fica como está
+      const cols = t.querySelectorAll('colgroup > col');
+      Array.from(linhas[0].cells).forEach((th, i) => {
+        if (th.colSpan !== 1) return;
+        const falta = th.scrollWidth - th.clientWidth;
+        if (falta <= 1) return;
+        const larg = th.offsetWidth + falta + 2;
+        const alvo = cols.length === linhas[0].cells.length ? cols[i] : th;
+        alvo.style.width = larg + 'px';
+        alvo.style.minWidth = larg + 'px';
+      });
+    });
+  },
+  vigiarCabecalhos() {
+    if (this._vigiaCab || typeof MutationObserver === 'undefined') return;
+    let pend = false;
+    const rodar = () => {
+      if (pend) return; pend = true;
+      requestAnimationFrame(() => { pend = false; this.ajustarCabecalhos(document.getElementById('tab-dashboard-comercial')); this.ajustarCabecalhos(document.getElementById('ml-det')); });
+    };
+    const obs = new MutationObserver(rodar);
+    const dash = document.getElementById('tab-dashboard-comercial');
+    if (dash) obs.observe(dash, { childList: true, subtree: true });
+    // a janela de detalhe é criada depois, direto no body
+    const ligarDet = () => { const d = document.getElementById('ml-det'); if (d && !d._vigiaCab) { d._vigiaCab = true; obs.observe(d, { childList: true, subtree: true }); rodar(); } };
+    new MutationObserver(ligarDet).observe(document.body, { childList: true });
+    ligarDet();
+    window.addEventListener('resize', rodar);
+    this._vigiaCab = obs;
   },
 
   onFilterChange() {
