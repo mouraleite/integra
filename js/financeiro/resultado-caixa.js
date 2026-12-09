@@ -3202,7 +3202,7 @@ const ResultadoCaixaApp = {
             <i data-lucide="image"></i> Copiar para o PowerPoint
           </button>
           <button type="button" class="rcx-arq-btn" title="Copia as linhas da tabela (só os valores) para colar no relatório em Excel: clique na célula B da primeira linha e Ctrl+V." onclick="ResultadoCaixaApp.copiarExcel(this)">
-            <i data-lucide="sheet"></i> Copiar para o Excel
+            <i data-lucide="file-spreadsheet"></i> Copiar para o Excel
           </button>` : ""}
           <button type="button" class="rcx-arq-btn${this.arqsAberto ? " is-on" : ""}" onclick="ResultadoCaixaApp.toggleArqs()">
             <i data-lucide="files"></i> Arquivos <span class="ml-tab-count">${qtdArq}</span>
@@ -4045,7 +4045,8 @@ const ResultadoCaixaApp = {
     const TW = CW.conta + nNum * CW.n + CW.tOrc + CW.tFc;
     const X0 = Math.max(0, (W - TW) / 2);
     const RH = 26.4, HDR = 53, TOPO = 183, GAP = 9;
-    const nLinhas = M.linhas.length + 3;
+    const EXP = this.linhasCaixaExport(M, dados);
+    const nLinhas = EXP.length + 3;
     const H = Math.ceil(TOPO + HDR + nLinhas * RH + GAP + 4);
     const cv = document.createElement("canvas");
     cv.width = W * S; cv.height = H * S;
@@ -4128,15 +4129,16 @@ const ResultadoCaixaApp = {
     let y = y0 + HDR;
     const linha = (nome, vals, estilo) => {
       if (estilo.fundo) { g.fillStyle = estilo.fundo; g.fillRect(xs[0], y, xs[xs.length - 1] - xs[0], RH); }
-      txt(nome, xs[0] + 4, y + RH / 2, { peso: "bold", tam: 12.5, cor: estilo.corNome || COR.texto });
-      vals.forEach((v, j) => txt(n3(v), xs[j + 2] - 5, y + RH / 2, { peso: "bold", tam: 12.5, cor: estilo.corNum || COR.texto, al: "right" }));
+      txt(nome, xs[0] + 4, y + RH / 2, { peso: estilo.peso || "bold", tam: estilo.tam || 12.5, cor: estilo.corNome || COR.texto });
+      vals.forEach((v, j) => txt(n3(v), xs[j + 2] - 5, y + RH / 2, { peso: estilo.peso || "bold", tam: estilo.tam || 12.5, cor: estilo.corNum || COR.texto, al: "right" }));
       y += RH;
     };
-    M.linhas.forEach((x, i) => {
-      const fcf = x.linha.tipo === "formula";
-      linha(String(x.linha.nome || "").toUpperCase(), x.vals, fcf
+    let par = 0;
+    EXP.forEach((x) => {
+      if (x.filha) { linha("     " + x.nome, x.vals, { fundo: "", peso: "normal", tam: 12 }); return; }
+      linha(x.nome, x.vals, x.fcf
         ? { fundo: COR.cinzaFcf, corNome: COR.verdeTxt, corNum: COR.verdeTxt }
-        : { fundo: i % 2 ? "" : COR.linhaClara });
+        : { fundo: par++ % 2 ? "" : COR.linhaClara });
     });
     y += GAP;
     linha("SALDO INICIAL", M.ini, { fundo: COR.cinzaSaldo, corNome: COR.verdeTxt, corNum: COR.verdeTxt });
@@ -4146,6 +4148,94 @@ const ResultadoCaixaApp = {
     g.strokeStyle = "#000000"; g.lineWidth = 1;
     [xs[iTot], xs[iTot + 1]].forEach((x) => { g.beginPath(); g.moveTo(x + 0.5, y0); g.lineTo(x + 0.5, y); g.stroke(); });
     return cv;
+  },
+
+  /**
+   * 09/12/2026: linhas que saem no PowerPoint e no Excel do Caixa ML: sem "03 Custos e despesas"
+   * e com "04 Custos" aberto no nível seguinte (repasses, projetos, obras, novas áreas...).
+   */
+  linhasCaixaExport(M, dados) {
+    const fold = (t) => this.fold(String(t || ""));
+    const todas = (dados && dados.linhas) || [];
+    const out = [];
+    M.linhas.forEach((x) => {
+      const nome = String(x.linha.nome || "").toUpperCase();
+      if (/^0?3\b/.test(nome.trim()) && /CUSTOS E DESPESAS/.test(fold(nome))) return;
+      out.push({ nome: nome, vals: x.vals, fcf: x.linha.tipo === "formula" });
+      if (!/^0?4\b/.test(nome.trim()) || !/CUSTO/.test(fold(nome))) return;
+      const i0 = todas.indexOf(x.linha);
+      if (i0 < 0) return;
+      let nivel = null;
+      for (let i = i0 + 1; i < todas.length && todas[i].level > x.linha.level; i++) {
+        const f = todas[i];
+        if (nivel == null) nivel = f.level;
+        if (f.level !== nivel || !this.mlVisivel(f)) continue;
+        out.push({ nome: String(f.nome || "").toUpperCase(), vals: M.valores(f.meses), filha: true });
+      }
+    });
+    return out;
+  },
+
+  /** Caixa ML: copia a tabela formatada (cores, negrito, números) para colar no Excel com Ctrl+V. */
+  copiarExcelCaixa(btn) {
+    const dados = this.mlDados;
+    const original = btn ? btn.innerHTML : "";
+    const avisar = (texto) => {
+      if (!btn) return;
+      btn.innerHTML = texto;
+      setTimeout(() => { btn.innerHTML = original; if (window.lucide) lucide.createIcons(); }, 3500);
+    };
+    if (!dados || !(dados.linhas || []).length) { alert("Abra a aba Caixa ML e espere carregar antes de copiar."); return; }
+    const sel = Number(this.mes) || 1;
+    const MES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+    const M = this.modeloCaixaMl(dados);
+    const EXP = this.linhasCaixaExport(M, dados);
+    const VERDE = "#1D5A36", LARANJA = "#E26B0A", VTXT = "#1E6B3A";
+    const F = "font-family:Calibri,Arial,sans-serif;font-size:11pt;";
+    const hd = (t, cor, extra) => `<td style="${F}background:${cor};color:#FFFFFF;font-weight:bold;text-align:center;${extra || ""}">${t}</td>`;
+    const vMi = (v) => Math.round((Number(v) || 0) / 10000) / 100;
+    const num = (v, st) => { const x = vMi(v); return `<td x:num="${x}" style="${F}mso-number-format:'0\\.00';text-align:right;${st}">${x.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>`; };
+    const sepTot = (j, n) => (j >= n - 2 ? "border-left:1px solid #000000;" : "");
+    const nNum = M.slots.length;
+    let h1 = hd("", VERDE), h2 = hd("Conta", VERDE, "text-align:left;");
+    if (sel > 1) { h1 += `<td colspan="3" style="${F}background:${VERDE};color:#FFFFFF;font-weight:bold;text-align:center;">ACUMULADO JAN - ${MES[sel - 2]}</td>`; h2 += ["ORÇ.", "REAL", "Var. $"].map((t) => hd(t, VERDE, "text-align:right;")).join(""); }
+    h1 += `<td colspan="3" style="${F}background:${VERDE};color:#FFFFFF;font-weight:bold;text-align:center;">${MES[sel - 1]}</td>`;
+    h2 += ["ORÇ.", "REAL", "Var. $"].map((t) => hd(t, VERDE, "text-align:right;")).join("");
+    M.futuros.forEach((m) => { h1 += hd(MES[m - 1], LARANJA); h2 += hd("", LARANJA); });
+    h1 += hd("TOTAL", VERDE, "border-left:1px solid #000000;") + hd("TOTAL", LARANJA, "border-left:1px solid #000000;");
+    h2 += hd("ORÇ.", VERDE, "border-left:1px solid #000000;") + hd("FORECAST", LARANJA, "border-left:1px solid #000000;");
+    const tr = (nome, vals, st, stNome) => `<tr><td style="${F}${st}${stNome || ""}">${caixaEsc(nome)}</td>${vals.map((v, j) => num(v, st + sepTot(j, nNum))).join("")}</tr>`;
+    const rows = [];
+    let par = 0;
+    EXP.forEach((x) => {
+      if (x.filha) { rows.push(tr(x.nome, x.vals, "background:#FFFFFF;color:#000000;", "padding-left:18px;mso-char-indent-count:2;")); return; }
+      const st = x.fcf ? `background:#C9C9C9;color:${VTXT};font-weight:bold;` : `background:${par++ % 2 ? "#FFFFFF" : "#F2F2F2"};color:#000000;font-weight:bold;`;
+      rows.push(tr(x.nome, x.vals, st));
+    });
+    rows.push(`<tr><td colspan="${nNum + 1}" style="${F}height:6px;"></td></tr>`);
+    rows.push(tr("SALDO INICIAL", M.ini, `background:#D9D9D9;color:${VTXT};font-weight:bold;`));
+    rows.push(tr("VARIAÇÃO DE CAIXA", M.variacao, "background:#FFFFFF;color:#000000;font-weight:bold;"));
+    rows.push(tr("SALDO FINAL", M.fim, `background:${VERDE};color:#FFFFFF;font-weight:bold;`));
+    const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table style="border-collapse:collapse;"><tr>${h1}</tr><tr>${h2}</tr>${rows.join("")}</table></body></html>`;
+    const fmt = (v) => vMi(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const tsv = EXP.map((x) => [x.nome].concat(x.vals.map(fmt)).join("\t"))
+      .concat([["SALDO INICIAL", M.ini], ["VARIAÇÃO DE CAIXA", M.variacao], ["SALDO FINAL", M.fim]].map((l) => [l[0]].concat(l[1].map(fmt)).join("\t"))).join("\r\n");
+    const fallback = () => {
+      const div = document.createElement("div");
+      div.innerHTML = html;
+      div.style.cssText = "position:fixed;left:-9999px;top:0";
+      document.body.appendChild(div);
+      const r = document.createRange(); r.selectNodeContents(div);
+      const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      s.removeAllRanges(); div.remove();
+      if (ok) avisar("Copiado! Cole no Excel (Ctrl+V)"); else alert("O navegador não deixou copiar. Tente de novo.");
+    };
+    if (navigator.clipboard && window.ClipboardItem) {
+      navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([tsv], { type: "text/plain" }) })])
+        .then(() => avisar("Copiado! Cole no Excel (Ctrl+V)")).catch(fallback);
+    } else fallback();
   },
 
   /**
@@ -5229,6 +5319,9 @@ const ResultadoCaixaApp = {
         </button>
         ${this.mlDados && !this.mlLendo ? `<button type="button" class="rcx-arq-btn" title="Copia os cartões e a tabela no padrão do slide Fluxo de caixa MLDU. No PowerPoint, Ctrl+V." onclick="ResultadoCaixaApp.copiarImagemPpt(this)">
           <i data-lucide="image"></i> Copiar para o PowerPoint
+        </button>
+        <button type="button" class="rcx-arq-btn" title="Copia a tabela com a formatação do slide (sem 03 Custos e despesas, com 04 Custos aberto). No Excel, clique na célula B e Ctrl+V." onclick="ResultadoCaixaApp.copiarExcelCaixa(this)">
+          <i data-lucide="sheet"></i> Copiar para o Excel
         </button>` : ""}
       </div>
     </div>
