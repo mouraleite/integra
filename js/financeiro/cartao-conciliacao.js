@@ -1503,29 +1503,40 @@ const CartaoConciliacaoBase = {
           return { t, cartao: parte, sobra: t.valor - parte, abates: [], semSaldo: 0 };
         });
         // Sobra de cada nota: abate do adiantamento mais antigo da mesma plataforma e do mesmo centro de custo.
-        linhas.forEach((ln) => {
-          let falta = ln.sobra;
-          const ids = (ln.t.centrosCusto || []).map((cc) => String(cc.id));
+        // O que não couber vai para o mais antigo da mesma plataforma e da mesma empresa, em outro centro de
+        // custo (Dani, 09/12/2026), marcado na tela como "outro centro de custo".
+        const abater = (ln, cabe, outroCc) => {
           adto.forEach((a) => {
-            if (falta <= 0 || a.resto <= 0 || a.plat !== plat || !a.ids.some((id) => ids.indexOf(id) >= 0)) return;
-            const v = Math.min(falta, a.resto);
+            if (ln.semSaldo <= 0 || a.resto <= 0 || a.plat !== plat || !cabe(a)) return;
+            const v = Math.min(ln.semSaldo, a.resto);
             a.resto -= v;
-            falta -= v;
-            ln.abates.push({ a, valor: v });
+            ln.semSaldo -= v;
+            ln.abates.push({ a, valor: v, outroCc });
           });
-          ln.semSaldo = falta;
+        };
+        linhas.forEach((ln) => {
+          ln.semSaldo = ln.sobra;
+          const ids = (ln.t.centrosCusto || []).map((cc) => String(cc.id));
+          abater(ln, (a) => a.ids.some((id) => ids.indexOf(id) >= 0), false);
+        });
+        linhas.forEach((ln) => {
+          const ids = (ln.t.centrosCusto || []).map((cc) => String(cc.id));
+          abater(ln, (a) => String(a.d.empresaId || "") === String(ln.t.empresaId || "") && !a.ids.some((id) => ids.indexOf(id) >= 0), true);
         });
         const porDoc = new Map();
         linhas.forEach((ln) => ln.abates.forEach((x) => {
-          const atual = porDoc.get(x.a.d.chave) || { d: x.a.d, valor: 0 };
+          const atual = porDoc.get(x.a.d.chave) || { d: x.a.d, valor: 0, outroCc: false };
           atual.valor += x.valor;
+          atual.outroCc = atual.outroCc || x.outroCc;
           porDoc.set(x.a.d.chave, atual);
         }));
+        const outroCc = linhas.reduce((n, ln) => n + ln.abates.filter((x) => x.outroCc).reduce((m, x) => m + x.valor, 0), 0);
         return {
           plat, deb, debito, notas: linhas, totalNotas, cobre,
           faltaNota: debito - cobre,
           sobra: linhas.reduce((n, ln) => n + ln.sobra, 0),
           semSaldo: linhas.reduce((n, ln) => n + ln.semSaldo, 0),
+          outroCc,
           contratos: [...porDoc.values()]
         };
       }).filter(Boolean);
@@ -1560,7 +1571,7 @@ const CartaoConciliacaoBase = {
               <td class="is-right"><strong>${this.esc(real(ln.sobra))}</strong></td>
             </tr>`).join("");
           const contratos = pl.contratos.map((x) => `<tr>
-              <td><strong>${this.esc(x.d.rotulo)}</strong></td>
+              <td><strong>${this.esc(x.d.rotulo)}</strong>${x.outroCc ? ` <span class="ccon-abt-outro" title="Sem saldo no centro de custo da nota: contrato mais antigo da mesma empresa">outro centro de custo</span>` : ""}</td>
               <td title="${this.esc(x.d.credor)}">${this.esc(x.d.credor)}</td>
               <td title="${this.esc(x.d.centroCusto || "")}">${this.esc(x.d.centroCusto || "—")}</td>
               <td class="is-center">${this.esc(x.d.abertoDesde ? this.dataBr(x.d.abertoDesde) : "—")}</td>
@@ -1576,7 +1587,8 @@ const CartaoConciliacaoBase = {
               <span>Sobra a abater do adiantamento: <b class="ccon-abt-destaque">${this.esc(real(pl.sobra))}</b></span>
             </div>
             ${pl.faltaNota > 0 ? `<p class="ccla-aviso">Faltam notas para ${this.esc(real(pl.faltaNota))} dos débitos do cartão: esse valor ainda não tem título no Sienge.</p>` : ""}
-            ${pl.semSaldo > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.semSaldo))} da sobra não tem saldo de adiantamento com o mesmo centro de custo.</p>` : ""}
+            ${pl.outroCc > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.outroCc))} da sobra não tinha saldo de adiantamento no mesmo centro de custo: o Integra aponta o contrato mais antigo da mesma empresa com saldo (marcado "outro centro de custo").</p>` : ""}
+            ${pl.semSaldo > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.semSaldo))} da sobra não tem saldo de adiantamento nem em outro centro de custo da mesma empresa.</p>` : ""}
             ${notas ? `<div class="cc-scroll"><table class="cc-table ccon-table">
               <colgroup><col style="width:90px"><col><col style="width:28%"><col style="width:110px"><col style="width:130px"><col style="width:130px"></colgroup>
               <thead><tr><th class="is-center">Título</th><th>Nota</th><th>Centro de custo</th><th class="is-right">Valor</th><th class="is-right">Coberto pelo cartão</th><th class="is-right">Sobra</th></tr></thead>
@@ -1667,6 +1679,7 @@ const CartaoConciliacaoBase = {
       .ccon-abt-plat{margin:0 0 12px;}
       .ccon-abt-resumo{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;font-size:.8rem;color:#334155;margin:4px 0 6px;}
       .ccon-abt-destaque{color:#b45309;}
+      .ccon-abt-outro{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;font-size:.66rem;font-weight:700;background:#fff7ed;color:#9a3412;white-space:nowrap;}
       .ccon-abt-rot{margin:8px 0 4px;font-size:.78rem;font-weight:700;color:#334155;}
       .ccon-sobra-topo .btn{height:34px;display:inline-flex;align-items:center;gap:6px;margin:0;}
       .ccon-kpis .ccon-kpi-estorno{border-left-color:#64748b;}
