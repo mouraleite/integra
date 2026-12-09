@@ -4026,7 +4026,7 @@ const ResultadoCaixaApp = {
     const FONTE = "Calibri, 'Segoe UI', Arial, sans-serif";
     const mi = (v) => (Number(v) || 0) / 1000000;
     const n3 = (v) => mi(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // 09/12/2026: 2 casas, igual à tela
-    const m1 = (v) => mi(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " M";
+    const m1 = (v) => mi(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " M";
     const soma = (meses, de, ate, k) => { let t = 0; for (let i = de; i <= ate; i++) t += Number((meses[i - 1] || {})[k]) || 0; return t; };
 
     // Mesmo modelo da tabela da tela: linhas do DFC, saldo inicial, variação de caixa e saldo final.
@@ -4083,11 +4083,11 @@ const ResultadoCaixaApp = {
       txt("Saldo inicial", cx(0), 49, { tam: 14, al: "center" });
       txt("Variação de Caixa", cx(1), 49, { tam: 14, al: "center" });
       txt("Saldo Final", cx(2), 49, { tam: 14, al: "center" });
-      txt(m1(abertura), cx(0), 92, { tam: 44, cor: COR.cinzaNum, al: "center" });
-      txt(m1(varTotal), cx(1), 92, { peso: "bold", tam: 44, cor: varTotal >= 0 ? COR.pos : COR.neg, al: "center" });
-      txt(m1(fim), cx(2), 92, { tam: 44, cor: COR.cinzaNum, al: "center" });
+      txt(m1(abertura), cx(0), 92, { tam: 40, cor: COR.cinzaNum, al: "center" });
+      txt(m1(varTotal), cx(1), 92, { peso: "bold", tam: 40, cor: varTotal >= 0 ? COR.pos : COR.neg, al: "center" });
+      txt(m1(fim), cx(2), 92, { tam: 40, cor: COR.cinzaNum, al: "center" });
       txt("100%", cx(0), 132, { peso: "bold", tam: 18, cor: COR.cinzaNum, al: "center" });
-      const pctTxt = Math.round(pct).toLocaleString("pt-BR") + "%";
+      const pctTxt = pct.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
       const corPct = pct >= 0 ? COR.pos : COR.neg;
       g.font = "bold 18px " + FONTE;
       const lw = g.measureText(pctTxt).width;
