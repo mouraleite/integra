@@ -4161,8 +4161,10 @@ const ResultadoCaixaApp = {
     M.linhas.forEach((x) => {
       const nome = String(x.linha.nome || "").toUpperCase();
       if (/^0?3\b/.test(nome.trim()) && /CUSTOS E DESPESAS/.test(fold(nome))) return;
-      out.push({ nome: nome, vals: x.vals, fcf: x.linha.tipo === "formula" });
-      if (!/^0?4\b/.test(nome.trim()) || !/CUSTO/.test(fold(nome))) return;
+      const ehCustos = /^0?4\b/.test(nome.trim()) && /CUSTO/.test(fold(nome));
+      if (!ehCustos) { out.push({ nome: nome, vals: x.vals, fcf: x.linha.tipo === "formula" }); return; }
+      /* 09/12/2026: "04 Custos" não aparece; no lugar dele, as contas do nível seguinte, sem o código
+         e no mesmo alinhamento das demais linhas. */
       const i0 = todas.indexOf(x.linha);
       if (i0 < 0) return;
       let nivel = null;
@@ -4170,7 +4172,7 @@ const ResultadoCaixaApp = {
         const f = todas[i];
         if (nivel == null) nivel = f.level;
         if (f.level !== nivel || !this.mlVisivel(f)) continue;
-        out.push({ nome: String(f.nome || "").toUpperCase(), vals: M.valores(f.meses), filha: true });
+        out.push({ nome: String(f.nome || "").toUpperCase().replace(/^\s*[\d.]+\s*[-–]?\s*/, ""), vals: M.valores(f.meses) });
       }
     });
     return out;
@@ -5320,7 +5322,7 @@ const ResultadoCaixaApp = {
         ${this.mlDados && !this.mlLendo ? `<button type="button" class="rcx-arq-btn" title="Copia os cartões e a tabela no padrão do slide Fluxo de caixa MLDU. No PowerPoint, Ctrl+V." onclick="ResultadoCaixaApp.copiarImagemPpt(this)">
           <i data-lucide="image"></i> Copiar para o PowerPoint
         </button>
-        <button type="button" class="rcx-arq-btn" title="Copia a tabela com a formatação do slide (sem 03 Custos e despesas, com 04 Custos aberto). No Excel, clique na célula B e Ctrl+V." onclick="ResultadoCaixaApp.copiarExcelCaixa(this)">
+        <button type="button" class="rcx-arq-btn" title="Copia a tabela com a formatação do slide (sem 03 Custos e despesas e sem 04 Custos, com repasses, projetos, obras... no lugar). No Excel, clique na célula B e Ctrl+V." onclick="ResultadoCaixaApp.copiarExcelCaixa(this)">
           <i data-lucide="sheet"></i> Copiar para o Excel
         </button>` : ""}
       </div>
