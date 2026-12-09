@@ -12,7 +12,7 @@
    POST { acao: "ver", id } -> { envio } (com o corpo do e-mail) */
 "use strict";
 
-const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
+const { graphMailConfigured, sendMail, caixasPermitidas } = require("../../lib/graph-mail");
 const { dados } = require("../../lib/dados-servidor");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 const DadosBase = require("../../js/nucleo/dados-base.js");
@@ -150,26 +150,43 @@ async function enviar(req, res, corpo) {
     : "";
   const html = htmlDe(texto);
   const msg = { to: para.join(","), subject: assunto, html: html + pixel, attachments: anexos, confirmarEntrega: true, confirmarLeitura: true };
+  const caixaPadrao = String(process.env.GRAPH_MAILBOX || "").trim().toLowerCase();
+  const podeRecebimentos = caixasPermitidas().indexOf(REMETENTE) >= 0;
   let remetente = REMETENTE;
   let motivoPadrao = "";
   let cc = [];
   const por = String(req.integraEmail || "").toLowerCase().slice(0, 120);
+  const ccRecebimentos = () => (para.indexOf(REMETENTE) >= 0 ? [] : [REMETENTE]);
   try {
-    try {
-      await sendMail(Object.assign({ from: REMETENTE }, msg));
-    } catch (e) {
-      if (Number(e && e.status) !== 403) throw e;
-      motivoPadrao = String((e && e.message) || e).slice(0, 200);
-      remetente = String(process.env.GRAPH_MAILBOX || "").trim().toLowerCase();
-      cc = para.indexOf(REMETENTE) >= 0 ? [] : [REMETENTE];
-      await sendMail(Object.assign({}, msg, { cc: cc.join(",") }));
+    // Prefere recebimentos@; se não estiver liberada no Integra/Exchange, cai na caixa padrão com a recebimentos@ em cópia.
+    if (podeRecebimentos) {
+      try {
+        await sendMail(Object.assign({ from: REMETENTE }, msg));
+      } catch (e) {
+        if (Number(e && e.status) !== 403) throw e;
+        if (!caixaPadrao || caixaPadrao === REMETENTE) throw e;
+        motivoPadrao = String((e && e.message) || e).slice(0, 200);
+        remetente = caixaPadrao;
+        cc = ccRecebimentos();
+        await sendMail(Object.assign({}, msg, { from: remetente, cc: cc.join(",") }));
+      }
+    } else {
+      if (!caixaPadrao) throw Object.assign(new Error("Nenhuma caixa de e-mail liberada no Integra (GRAPH_MAILBOX)."), { status: 503 });
+      motivoPadrao = "recebimentos@ não está em GRAPH_MAILBOXES_EXTRAS; envio pela caixa padrão.";
+      remetente = caixaPadrao;
+      cc = ccRecebimentos();
+      await sendMail(Object.assign({}, msg, { from: remetente, cc: cc.join(",") }));
     }
   } catch (e) {
-    const erro = String((e && (e.message || e.detail)) || "Falha ao enviar o e-mail").slice(0, 280);
+    const detalhe = String((e && (e.message || e.detail)) || "Falha ao enviar o e-mail").slice(0, 220);
+    const acessoNegado = /403|AccessDenied|Access is denied|não está liberada/i.test(detalhe);
+    const erro = acessoNegado
+      ? ("Acesso negado à caixa de e-mail no Microsoft 365. Peça ao administrador para liberar recebimentos@mouraleite.com.br (Mail.Send / Application Access Policy) e incluir em GRAPH_MAILBOXES_EXTRAS na Vercel. Detalhe: " + detalhe).slice(0, 400)
+      : detalhe;
     try {
       await gravarDoc(id, { status: "erro", erro, em: new Date().toISOString(), por, cidade: String(corpo.cidade || "").slice(0, 120), para: para.join(", "), assunto });
     } catch (e2) {}
-    return responder(res, 502, { error: erro });
+    return responder(res, 502, { error: erro, precisaLiberarCaixa: acessoNegado, caixa: REMETENTE });
   }
   const agora = new Date().toISOString();
   const registro = {
@@ -213,9 +230,9 @@ module.exports = async function handler(req, res) {
         if (!d || d.status !== "enviado") continue;
         const comp = String(d.competencia || "").slice(0, 7);
         const emMes = String(d.em || d.dia || "").slice(0, 7);
-        // Casa pela competência gravada; se estiver vazia, usa o mês do envio.
+        // Competência do movimento OU mês do envio (notificações feitas noutro mês ainda aparecem).
         if (competencia) {
-          const okComp = comp === competencia || (!comp && emMes === competencia);
+          const okComp = comp === competencia || emMes === competencia;
           if (!okComp) continue;
         }
         const city = String(d.cidade || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");

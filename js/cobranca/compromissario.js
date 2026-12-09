@@ -21,8 +21,10 @@ function cityConfigWeight(cfg) {
 
 function cityCfgIsReady(cfg) {
   if (!cfg || typeof cfg !== "object") return false;
-  if (cfg.email && String(cfg.email).trim()) return true;
-  if (cfg.hasPortal && cfg.portalUrl && String(cfg.portalUrl).trim()) return true;
+  const email = String(cfg.email || "").trim();
+  if (email && !/^https?:\/\//i.test(email)) return true;
+  if (cfg.portalUrl && /^https?:\/\//i.test(String(cfg.portalUrl).trim())) return true;
+  if (email && /^https?:\/\//i.test(email)) return true;
   return false;
 }
 
@@ -46,17 +48,28 @@ function pickPrefCityConfig(localCfg, cloudCfg) {
   // Nunca perde e-mail/portal válidos do outro lado no merge.
   const other = picked === localCfg ? cloudCfg : localCfg;
   const out = Object.assign({}, picked);
-  const email = String(out.email || "").trim();
+  const isUrl = (v) => /^https?:\/\/\S+/i.test(String(v || "").trim());
+  let email = String(out.email || "").trim();
   const otherEmail = String((other && other.email) || "").trim();
-  if (!email && otherEmail) out.email = otherEmail;
+  if (!email && otherEmail) {
+    out.email = otherEmail;
+    email = otherEmail;
+  }
   if (!(out.portalUrl && String(out.portalUrl).trim()) && other && other.portalUrl && String(other.portalUrl).trim()) {
     out.portalUrl = String(other.portalUrl).trim();
     out.hasPortal = true;
     if (!out.portalLogin && other.portalLogin) out.portalLogin = other.portalLogin;
     if (!out.portalSenha && other.portalSenha) out.portalSenha = other.portalSenha;
   }
-  // Portal marcado sem URL não pode esconder um e-mail válido.
-  if (out.hasPortal && !(out.portalUrl && String(out.portalUrl).trim()) && String(out.email || "").trim()) {
+  // URL gravada no campo e-mail (ex.: Botucatu) → vira portal.
+  if (isUrl(email) && !isUrl(out.portalUrl)) {
+    out.portalUrl = email;
+    out.hasPortal = true;
+    out.email = "";
+    email = "";
+  }
+  // Portal marcado sem URL não pode esconder um e-mail válido (não-URL).
+  if (out.hasPortal && !(out.portalUrl && String(out.portalUrl).trim()) && email && !isUrl(email)) {
     out.hasPortal = false;
   }
   return out;
@@ -517,7 +530,13 @@ const CompromissarioApp = {
       const cityKey = this.normalizeCityKey(key);
       if (!cityKey) continue;
       const cleaned = val && typeof val === 'object' ? Object.assign({}, val) : val;
-      if (cleaned && cleaned.hasPortal && !(cleaned.portalUrl && String(cleaned.portalUrl).trim()) && String(cleaned.email || '').trim()) {
+      // URL no campo e-mail (ex.: Botucatu) → trata como portal.
+      if (cleaned && this.looksLikeUrl(cleaned.email) && !this.looksLikeUrl(cleaned.portalUrl)) {
+        cleaned.portalUrl = String(cleaned.email).trim();
+        cleaned.hasPortal = true;
+        cleaned.email = '';
+        changed = true;
+      } else if (cleaned && cleaned.hasPortal && !(cleaned.portalUrl && String(cleaned.portalUrl).trim()) && String(cleaned.email || '').trim() && !this.looksLikeUrl(cleaned.email)) {
         cleaned.hasPortal = false;
         changed = true;
       }
@@ -607,24 +626,46 @@ const CompromissarioApp = {
     return String(this.state.cessaoMonth || this.state.searchMonth || '').slice(0, 7);
   },
 
+  looksLikeUrl(v) {
+    return /^https?:\/\/\S+/i.test(String(v || '').trim());
+  },
+
+  /** Prefeitura por portal: flag + URL, ou URL gravada por engano no campo de e-mail. */
+  cityUsesPortal(cfg) {
+    if (!cfg) return false;
+    if (this.cityPortalUrl(cfg)) return true;
+    return false;
+  },
+
+  cityPortalUrl(cfg) {
+    if (!cfg) return '';
+    const url = String(cfg.portalUrl || '').trim();
+    if (this.looksLikeUrl(url)) return url;
+    const email = String(cfg.email || '').trim();
+    if (this.looksLikeUrl(email)) return email;
+    return '';
+  },
+
   cityIsConfigured(cfg) {
     if (!cfg) return false;
-    const email = !!(cfg.email && String(cfg.email).trim());
-    if (email) return true;
-    if (cfg.hasPortal) return !!(cfg.portalUrl && String(cfg.portalUrl).trim());
+    if (this.cityPortalUrl(cfg)) return true;
+    const email = String(cfg.email || '').trim();
+    if (email && !this.looksLikeUrl(email)) return true;
     return false;
   },
 
   cityNotifyLabel(cfg) {
     if (!this.cityIsConfigured(cfg)) return 'Não configurada';
-    if (cfg.hasPortal && cfg.portalUrl && String(cfg.portalUrl).trim()) return 'Portal';
+    if (this.cityUsesPortal(cfg)) return 'Portal';
     return 'E-mail';
   },
 
   cityNotifyDetail(cfg) {
     if (!cfg) return 'Sem e-mail';
-    if (cfg.hasPortal && cfg.portalUrl && String(cfg.portalUrl).trim()) return String(cfg.portalUrl).trim();
-    if (cfg.email && String(cfg.email).trim()) return String(cfg.email).trim();
+    const portal = this.cityPortalUrl(cfg);
+    if (portal) return portal;
+    const email = String(cfg.email || '').trim();
+    if (email && !this.looksLikeUrl(email)) return email;
     if (cfg.hasPortal) return 'Portal sem URL';
     return 'Sem e-mail';
   },
@@ -1232,13 +1273,13 @@ const CompromissarioApp = {
     const options = opts || {};
     this.sanitizeFollowFilters();
     const month = this.competenciaValue();
-    // Busca na produção só uma vez por competência (filtro não dispara nova busca).
+    // Busca envios na produção ao abrir o Follow-up (filtros não disparam nova busca).
     const precisaBuscar = !options.skipHydrate
       && !!month
       && !this._hidratandoEnvios
-      && this._enviosHydratedMonth !== month;
+      && (options.forceHydrate || this._enviosHydratedMonth !== month || !this._enviosHydratedAt || (Date.now() - this._enviosHydratedAt) > 8000);
     if (precisaBuscar) {
-      this.hydrateFromEnviosProducao().then(() => {
+      this.hydrateFromEnviosProducao({ force: !!options.forceHydrate }).then(() => {
         if (this.state.uiTab === 'followup') this.renderFollowupTab({ skipHydrate: true });
       }).catch(() => {});
     }
@@ -1304,6 +1345,9 @@ const CompromissarioApp = {
           <button type="button" class="btn" style="height:40px;box-sizing:border-box;" onclick="CompromissarioApp.limparFollowupFiltros()" ${filtrado ? '' : 'disabled'}>
             Limpar
           </button>
+          <button type="button" class="btn btn-primary cc-atualizar" style="height:40px;box-sizing:border-box;" onclick="CompromissarioApp.atualizarFollowupEnvios()" title="Buscar de novo todos os e-mails enviados na produção">
+            <i data-lucide="refresh-cw" style="width:16px;height:16px;"></i> Atualizar
+          </button>
           <button type="button" class="btn btn-excel" style="height:40px;box-sizing:border-box;" onclick="CompromissarioApp.exportFollowupExcel()" ${rows.length ? '' : 'disabled'} title="Exportar tabela filtrada para Excel">
             <i data-lucide="download" style="width:16px;height:16px;"></i> Exportar em Excel
           </button>
@@ -1315,7 +1359,7 @@ const CompromissarioApp = {
           ${filtrado && base.length !== rows.length ? `<span class="comp-pref-help" style="margin:0;">de ${base.length} no mês</span>` : ''}
         </div>
       </div>
-      <p class="comp-pref-help" style="margin:0 0 10px;">A listagem permanece visível; use os filtros só quando quiser restringir. Quando a prefeitura confirmar, marque como concluído.</p>
+      <p class="comp-pref-help" style="margin:0 0 10px;">Todos os e-mails enviados da competência entram aqui. Use <strong>Atualizar</strong> se acabou de notificar. Quando a prefeitura confirmar, marque como concluído.</p>
       <div class="cc-scroll">
         <table class="cc-table comp-fu-table">
           <colgroup>
@@ -1808,9 +1852,10 @@ const CompromissarioApp = {
     const id = String(row.id || '').trim()
       || (envioId ? (envioId + '#' + (idx == null ? 0 : idx)) : '');
     if (!id) return;
+    // Prefere a competência do movimento; se vazia, a da tela; por último o mês do envio.
     const month = String(envio.competencia || '').slice(0, 7)
-      || String(envio.em || envio.dia || '').slice(0, 7)
-      || this.competenciaValue();
+      || this.competenciaValue()
+      || String(envio.em || envio.dia || '').slice(0, 7);
     if (!month) return;
     const item = {
       id,
@@ -1824,20 +1869,26 @@ const CompromissarioApp = {
       notifiedAt: envio.em || new Date().toISOString(),
       status: 'aguardando',
       envioId,
-      emailPara: String(envio.para || '')
+      emailPara: String(envio.para || ''),
+      itemIdx: idx == null ? 0 : idx
     };
     const list = this.state.followups || [];
-    let idxHit = list.findIndex((x) => String(x.id) === id && x.month === month);
-    if (idxHit < 0 && envioId) {
+    const unitKey = this.foldUnitKey(item.unit);
+    // Casa por id do movimento, ou por envio+unidade (só se a unidade existir — evita juntar vários itens sem unidade).
+    let idxHit = list.findIndex((x) => String(x.id) === id && (x.month === month || String(x.envioId || '') === envioId));
+    if (idxHit < 0 && envioId && unitKey) {
       idxHit = list.findIndex((x) => String(x.envioId || '') === envioId
-        && x.month === month
-        && this.foldUnitKey(x.unit || '') === this.foldUnitKey(item.unit)
+        && this.foldUnitKey(x.unit || '') === unitKey
         && this.sameMovementTipo(x.type, item.type));
+    }
+    if (idxHit < 0 && envioId && !unitKey) {
+      idxHit = list.findIndex((x) => String(x.id) === id || (String(x.envioId || '') === envioId && Number(x.itemIdx) === Number(item.itemIdx) && !this.foldUnitKey(x.unit || '')));
     }
     if (idxHit >= 0) {
       const prev = list[idxHit];
       list[idxHit] = Object.assign({}, prev, item, {
-        id: prev.id || item.id,
+        id: String(row.id || '').trim() || prev.id || item.id,
+        month: prev.month === this.competenciaValue() ? prev.month : item.month,
         protocol: prev.protocol || '',
         status: prev.status === 'concluido' ? 'concluido' : item.status,
         confirmedAt: prev.confirmedAt || null
@@ -1856,7 +1907,7 @@ const CompromissarioApp = {
     if (!options.force
       && this._enviosHydratedMonth === month
       && this._enviosHydratedAt
-      && (Date.now() - this._enviosHydratedAt) < 45000) {
+      && (Date.now() - this._enviosHydratedAt) < 8000) {
       return;
     }
     this._hidratandoEnvios = true;
@@ -1869,7 +1920,33 @@ const CompromissarioApp = {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || res.status);
-      const envios = Array.isArray(j.envios) ? j.envios : [];
+      let envios = Array.isArray(j.envios) ? j.envios : [];
+
+      // Complementa com envios recentes sem competência (ou mês do envio diferente), para não perder Taguai/Boituva.
+      try {
+        const resAll = await fetch('/api/compromissario-prefeitura-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ acao: 'listar' })
+        });
+        const jAll = await resAll.json().catch(() => ({}));
+        if (resAll.ok && Array.isArray(jAll.envios)) {
+          const seen = new Set(envios.map((e) => String(e.id)));
+          const cities = new Set(this.getCitiesWithAssignedOperator().map((c) => this.normalizeCityKey(c)));
+          jAll.envios.forEach((e) => {
+            if (!e || seen.has(String(e.id))) return;
+            const city = this.normalizeCityKey(e.cidade || '');
+            if (city && cities.size && !cities.has(city)) return;
+            const comp = String(e.competencia || '').slice(0, 7);
+            const emMes = String(e.em || e.dia || '').slice(0, 7);
+            if (comp && comp !== month && emMes && emMes !== month) return;
+            envios.push(e);
+            seen.add(String(e.id));
+          });
+        }
+      } catch (e2) {}
+
       this.state.envios = Object.assign(this.state.envios || {}, Object.fromEntries(envios.map((e) => [e.id, e])));
 
       envios.forEach((envio) => {
@@ -1920,6 +1997,12 @@ const CompromissarioApp = {
     } finally {
       this._hidratandoEnvios = false;
     }
+  },
+
+  atualizarFollowupEnvios() {
+    this._enviosHydratedMonth = '';
+    this._enviosHydratedAt = 0;
+    this.renderFollowupTab({ forceHydrate: true });
   },
 
   cessaoBadgeHtml(c) {
@@ -2034,10 +2117,12 @@ const CompromissarioApp = {
               <i data-lucide="ban" style="width: 14px;"></i> Sem notificar
             </button>`;
     } else {
+      const viaPortal = this.cityUsesPortal(cityCfg);
       actionHtml = `<button type="button" class="comp-mov-btn ${already ? 'is-done' : 'is-notify'}" onclick="CompromissarioApp.sendEmail('${id}')" title="${already ? 'Comunicação já realizada' : 'Iniciar Comunicação'}">
-              <i data-lucide="${already ? 'check-check' : (cityCfg.hasPortal ? 'external-link' : 'mail')}" style="width: 14px;"></i> ${already ? 'Notificado' : (cityCfg.hasPortal ? 'Portal' : 'Notificar')}
+              <i data-lucide="${already ? 'check-check' : (viaPortal ? 'external-link' : 'mail')}" style="width: 14px;"></i> ${already ? 'Notificado' : (viaPortal ? 'Portal' : 'Notificar')}
             </button>`;
     }
+    const viaPortal = this.cityUsesPortal(cityCfg);
     return `
       <tr class="comp-mov-row">
         <td class="comp-mov-ct">
@@ -2055,7 +2140,7 @@ const CompromissarioApp = {
         <td class="comp-mov-act">
           <div class="comp-mov-actions">
           ${actionHtml}
-          ${cityCfg.hasPortal ? `
+          ${viaPortal ? `
             <input type="text" id="comp-proto-${id}" class="form-control" placeholder="Nº protocolo"
               value="${this.escHtml(this.protocolOf(id))}"
               onchange="CompromissarioApp.setMovementProtocol('${id}', this.value)"
@@ -3999,7 +4084,7 @@ const CompromissarioApp = {
               <div style="padding: 12px 15px; background: #f0fdf4; border-bottom: 1px solid #e2e8f0; text-align: right; display: flex; justify-content: space-between; align-items: center;">
                 <span style="font-size: 0.8rem; color: #166534; font-weight: 600;"><i data-lucide="info" style="width: 14px; vertical-align: middle;"></i> Modo de Envio em Lote ativado para esta cidade.</span>
                 <button onclick="CompromissarioApp.sendGroupedEmail('${cityName}')" style="background: #105436; color: #fff; border: none; border-radius: 6px; padding: 8px 15px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background 0.2s;" onmouseover="this.style.background='#166534'" onmouseout="this.style.background='#105436'" title="Abre a comunicação em lote">
-                  <i data-lucide="${(configs[this.normalizeCityKey(cityName)] && configs[this.normalizeCityKey(cityName)].hasPortal) ? 'external-link' : 'file-spreadsheet'}" style="width: 16px;"></i> ${(configs[this.normalizeCityKey(cityName)] && configs[this.normalizeCityKey(cityName)].hasPortal) ? 'Gerar Planilha e Acessar Portal' : 'Gerar Planilha e Notificar Todos'}
+                  <i data-lucide="${this.cityUsesPortal(this.configOfCity(cityName)) ? 'external-link' : 'file-spreadsheet'}" style="width: 16px;"></i> ${this.cityUsesPortal(this.configOfCity(cityName)) ? 'Gerar Planilha e Acessar Portal' : 'Gerar Planilha e Notificar Todos'}
                 </button>
               </div>
             ` : ''}
@@ -4121,10 +4206,14 @@ const CompromissarioApp = {
     const list = this.state.followups || [];
     const hit = list.find((x) => String(x.id) === String(id) && (!this.competenciaValue() || x.month === this.competenciaValue()));
     if (!hit) return;
+    if (hit.channel === 'portal' && !String(hit.protocol || '').trim()) {
+      alert('Informe o número do protocolo do portal antes de marcar como concluído.');
+      return;
+    }
     hit.status = 'concluido';
     hit.confirmedAt = new Date().toISOString();
     this.persistFollowups();
-    this.renderFollowupTab();
+    this.renderFollowupTab({ skipHydrate: true });
   },
 
   protocolOf(id) {
@@ -4145,14 +4234,83 @@ const CompromissarioApp = {
     }
   },
 
+  /**
+   * Modal obrigatório do protocolo do portal.
+   * Não conclui a notificação sem número; grava no Follow-up via onConfirm(protocolo).
+   */
+  openPortalProtocolModal(o) {
+    const opts = o || {};
+    const existing = document.getElementById('comp-portal-proto-modal');
+    if (existing) existing.remove();
+    const city = String(opts.cityName || '').trim() || 'prefeitura';
+    const unidade = String(opts.unitLabel || '').trim();
+    const qtd = Number(opts.qtd) || 1;
+    const prev = String(opts.protocol || '').trim();
+    const modalHtml = `
+      <div id="comp-portal-proto-modal" class="modal-overlay active" style="z-index:10000;">
+        <div class="modal-box" style="width:min(520px,94vw);padding:0;display:flex;flex-direction:column;" onclick="event.stopPropagation()">
+          <div class="modal-header" style="margin:0;padding:16px 20px;">
+            <h3 style="margin:0;font-size:1.05rem;">Protocolo do portal — ${this.escHtml(city)}</h3>
+            <button type="button" class="btn btn-fechar" id="comp-portal-proto-cancel">Fechar</button>
+          </div>
+          <div style="padding:18px 20px;display:flex;flex-direction:column;gap:12px;">
+            <p class="comp-pref-help" style="margin:0;">
+              Esta prefeitura exige protocolo no site.
+              ${unidade ? ('Unidade: <strong>' + this.escHtml(unidade) + '</strong>.') : ''}
+              ${qtd > 1 ? ('Serão registrados <strong>' + qtd + '</strong> movimentos no Follow-up com o mesmo protocolo.') : ''}
+              Informe o número do protocolo para concluir a notificação.
+            </p>
+            <div>
+              <label class="tvig-comp-label" for="comp-portal-proto-input">Número do protocolo</label>
+              <input type="text" id="comp-portal-proto-input" class="form-control comp-cfg-input"
+                placeholder="Digite o nº do protocolo" value="${this.escHtml(prev)}" autocomplete="off" spellcheck="false">
+              <p id="comp-portal-proto-err" style="display:none;margin:6px 0 0;font-size:0.78rem;color:#b91c1c;">Informe o número do protocolo para continuar.</p>
+            </div>
+            ${opts.portalLogin || opts.portalSenha ? `
+              <div style="font-size:0.8rem;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;">
+                ${opts.portalLogin ? ('<div><strong>Login:</strong> ' + this.escHtml(opts.portalLogin) + '</div>') : ''}
+                ${opts.portalSenha ? ('<div><strong>Senha:</strong> ' + this.escHtml(opts.portalSenha) + '</div>') : ''}
+              </div>` : ''}
+          </div>
+          <div class="tvig-editor-foot">
+            <button type="button" class="btn btn-cancel" id="comp-portal-proto-cancel2">Cancelar</button>
+            <button type="button" class="btn btn-primary" id="comp-portal-proto-ok">Confirmar</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+    const modal = document.getElementById('comp-portal-proto-modal');
+    const input = document.getElementById('comp-portal-proto-input');
+    const err = document.getElementById('comp-portal-proto-err');
+    const fechar = () => { if (modal) modal.remove(); };
+    const confirmar = () => {
+      const protocol = String((input && input.value) || '').trim();
+      if (!protocol) {
+        if (err) err.style.display = 'block';
+        if (input) { input.focus(); input.style.borderColor = '#ef4444'; }
+        return;
+      }
+      fechar();
+      if (typeof opts.onConfirm === 'function') opts.onConfirm(protocol);
+    };
+    const btnCancel = document.getElementById('comp-portal-proto-cancel');
+    const btnCancel2 = document.getElementById('comp-portal-proto-cancel2');
+    const btnOk = document.getElementById('comp-portal-proto-ok');
+    if (btnCancel) btnCancel.onclick = fechar;
+    if (btnCancel2) btnCancel2.onclick = fechar;
+    if (btnOk) btnOk.onclick = confirmar;
+    if (input) {
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); confirmar(); }
+        if (ev.key === 'Escape') fechar();
+      });
+      setTimeout(() => { try { input.focus(); input.select(); } catch (e) {} }, 0);
+    }
+  },
+
   askPortalProtocol(cityName, movementId) {
-    const typed = movementId ? this.protocolOf(movementId) : '';
-    if (typed) return typed;
-    const raw = window.prompt(
-      'Informe o número de protocolo do portal da prefeitura (pode completar depois no Follow-up):',
-      ''
-    );
-    return raw != null ? String(raw).trim() : '';
+    // Mantido por compatibilidade: o fluxo atual usa openPortalProtocolModal (obrigatório).
+    return movementId ? this.protocolOf(movementId) : '';
   },
 
   cfgSid(city) {
@@ -4169,8 +4327,9 @@ const CompromissarioApp = {
     const sid = this.cfgSid(cityKey || city);
     const cityCfg = this.configOfCity(cityKey || city);
     const esc = this.escHtml(city);
-    const usePortal = !!(cityCfg.hasPortal && cityCfg.portalUrl && String(cityCfg.portalUrl).trim());
-    const emailVal = String(cityCfg.email || '').trim();
+    const usePortal = this.cityUsesPortal(cityCfg);
+    const emailVal = (!this.looksLikeUrl(cityCfg.email) && String(cityCfg.email || '').trim()) || '';
+    const portalVal = this.cityPortalUrl(cityCfg) || String(cityCfg.portalUrl || '').trim();
     const modalHtml = `
       <div id="comp-config-modal" class="modal-overlay active" style="z-index:9999;">
         <div class="modal-box" style="width:min(860px,96vw);max-height:90vh;padding:0;display:flex;flex-direction:column;" onclick="event.stopPropagation()">
@@ -4192,7 +4351,7 @@ const CompromissarioApp = {
             <div id="portal-fields-${sid}" style="display:${usePortal ? 'grid' : 'none'};gap:14px;">
               <div>
                 <label class="tvig-comp-label" for="cfg-url-${sid}">URL do portal</label>
-                <input type="text" id="cfg-url-${sid}" class="form-control comp-cfg-input" placeholder="https://..." value="${this.escHtml(cityCfg.portalUrl || '')}">
+                <input type="text" id="cfg-url-${sid}" class="form-control comp-cfg-input" placeholder="https://..." value="${this.escHtml(portalVal)}">
               </div>
               <div>
                 <label class="tvig-comp-label" for="cfg-login-${sid}">Login</label>
@@ -4425,8 +4584,9 @@ const CompromissarioApp = {
 
     const configs = this.loadConfigs();
     const cityKey = this.normalizeCityKey(cityName);
-    const cityConfig = configs[cityKey] || {};
-    const defaultEmail = cityConfig.email || '';
+    const cityConfig = this.configOfCity(cityKey) || configs[cityKey] || {};
+    const portalUrl = this.cityPortalUrl(cityConfig);
+    const defaultEmail = (!this.looksLikeUrl(cityConfig.email) && cityConfig.email) || '';
     const hasSpecialReq = cityConfig.reqEspecial;
 
     const subject = `Troca de Compromissário - ${enterpriseName} - Unidade ${unitId}`;
@@ -4453,23 +4613,31 @@ const CompromissarioApp = {
     }
     body += `Segue(m) anexo(s) o(s) documento(s) necessário(s).`;
 
-    // Trigger action
-    if (cityConfig.hasPortal && cityConfig.portalUrl) {
-      let msg = `ATENÇÃO OPERADOR:\n\nEsta prefeitura exige protocolo diretamente no site.\nUma nova aba será aberta agora.\n\nLogin: ${cityConfig.portalLogin || 'Não configurado'}\nSenha: ${cityConfig.portalSenha || 'Não configurado'}`;
-      if (this.movementDocs(c).some((d) => this.state.files[String(d.contract && d.contract.id)])) {
-        msg += `\n\nO(s) PDF(s) do IntegrA/Sienge serão baixados para você anexar no portal.`;
+    // Portal: exige nº de protocolo antes de concluir; já vai preenchido no Follow-up.
+    if (portalUrl) {
+      if (hasSpecialReq) {
+        alert('A prefeitura de ' + cityName + ' exige REQUERIMENTO ESPECIAL. Gere e anexe no portal junto com o PDF.');
       }
-      if (hasSpecialReq) msg += `\n\n⚠️ ALERTA IMPORTANTE ⚠️\nA prefeitura de ${cityName} exige um REQUERIMENTO ESPECIAL. Lembre-se de gerar e anexar.`;
-      alert(msg);
-      this.downloadMovementFiles(c);
-      
-      this.state.notifiedContracts[id] = true;
-      localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
-      const protocol = this.askPortalProtocol(cityName, id);
-      this.recordFollowup(c, { channel: 'portal', protocol, status: 'aguardando' });
-      this.renderTable();
-      
-      window.open(cityConfig.portalUrl, '_blank');
+      this.openPortalProtocolModal({
+        cityName,
+        unitLabel: unitId,
+        protocol: this.protocolOf(id),
+        portalLogin: cityConfig.portalLogin || '',
+        portalSenha: cityConfig.portalSenha || '',
+        onConfirm: (protocol) => {
+          this.downloadMovementFiles(c);
+          this.state.notifiedContracts[id] = true;
+          localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
+          this.recordFollowup(c, {
+            channel: 'portal',
+            protocol,
+            city: cityName,
+            status: 'aguardando',
+            notifiedAt: new Date().toISOString()
+          });
+          this.renderTable();
+        }
+      });
       return;
     }
 
@@ -4616,8 +4784,9 @@ Botucatu, [DATA]
 
     // Prepare Email
     const configs = this.loadConfigs();
-    const cityConfig = configs[cityKey] || {};
-    const defaultEmail = cityConfig.email || '';
+    const cityConfig = this.configOfCity(cityKey) || configs[cityKey] || {};
+    const portalUrl = this.cityPortalUrl(cityConfig);
+    const defaultEmail = (!this.looksLikeUrl(cityConfig.email) && cityConfig.email) || '';
     const hasSpecialReq = cityConfig.reqEspecial;
 
     const hasTroca = groupContracts.some(c => c._movementType === 'Troca');
@@ -4637,18 +4806,33 @@ Botucatu, [DATA]
     body += `Gostaríamos de notificar alterações de compromissário devido a ${operationName} em ${cityName}.%0D%0A%0D%0A`;
     body += `Os detalhes de todos os contratos, lotes e clientes envolvidos encontram-se na planilha anexa, junto com a documentação em PDF de cada contrato.%0D%0A%0D%0A`;
 
-    if (cityConfig.hasPortal && cityConfig.portalUrl) {
-      groupContracts.forEach((c) => { this.state.notifiedContracts[c.id] = true; });
-      localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
-      this.downloadStoredFile(new File([planilha], `Movimentos_Lote_${cityName}.csv`, { type: 'text/csv' }));
-      groupContracts.forEach((m) => this.downloadMovementFiles(m));
-      let msg = `ATENÇÃO OPERADOR:\n\nEsta prefeitura exige protocolo diretamente no site.\nUma planilha e os PDFs já encontrados no IntegrA/Sienge foram baixados.\nUma nova aba do portal será aberta agora.\n\nLogin: ${cityConfig.portalLogin || 'Não configurado'}\nSenha: ${cityConfig.portalSenha || 'Não configurado'}`;
-      if (hasSpecialReq) msg += `\n\nLembre-se de gerar e anexar os requerimentos no site!`;
-      alert(msg);
-      const protocol = this.askPortalProtocol(cityName);
-      groupContracts.forEach((c) => this.recordFollowup(c, { channel: 'portal', protocol, city: cityName, status: 'aguardando' }));
-      this.renderTable();
-      window.open(cityConfig.portalUrl, '_blank');
+    if (portalUrl) {
+      if (hasSpecialReq) {
+        alert('A prefeitura de ' + cityName + ' exige REQUERIMENTO ESPECIAL. Gere e anexe no portal.');
+      }
+      this.openPortalProtocolModal({
+        cityName,
+        qtd: groupContracts.length,
+        portalLogin: cityConfig.portalLogin || '',
+        portalSenha: cityConfig.portalSenha || '',
+        onConfirm: (protocol) => {
+          this.downloadStoredFile(new File([planilha], `Movimentos_Lote_${cityName}.csv`, { type: 'text/csv' }));
+          groupContracts.forEach((m) => this.downloadMovementFiles(m));
+          const agora = new Date().toISOString();
+          groupContracts.forEach((c) => {
+            this.state.notifiedContracts[c.id] = true;
+            this.recordFollowup(c, {
+              channel: 'portal',
+              protocol,
+              city: cityName,
+              status: 'aguardando',
+              notifiedAt: agora
+            });
+          });
+          localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
+          this.renderTable();
+        }
+      });
       return;
     }
 
@@ -4688,6 +4872,11 @@ Botucatu, [DATA]
     const para = String(o.para || '').trim();
     if (!para) {
       alert(`A prefeitura de ${o.cidade} não tem e-mail configurado. Defina na aba Parâmetros.`);
+      return;
+    }
+    // Se "Para" veio como URL do portal, não confirma e-mail — o fluxo certo é o modal de protocolo.
+    if (this.looksLikeUrl(para)) {
+      alert('A prefeitura de ' + o.cidade + ' usa portal online. Clique em Notificar/Portal e informe o número de protocolo.');
       return;
     }
     const arquivos = (o.arquivos || []).filter((a) => a && a.blob);
@@ -4743,6 +4932,8 @@ Botucatu, [DATA]
       });
       localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
       this.state.envios = Object.assign(this.state.envios || {}, { [id]: j.envio || {} });
+      this._enviosHydratedMonth = '';
+      this._enviosHydratedAt = 0;
       this.renderTable();
       alert(j.remetenteLiberado === false
         ? 'E-mail enviado, mas pela caixa padrão do Integra (' + (j.remetente || '') + '), com a recebimentos@ em cópia: a recebimentos@ ainda não está liberada para envio pelo Integra.\n' + (j.motivoPadrao || '')
