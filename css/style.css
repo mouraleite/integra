@@ -14405,3 +14405,7 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 #tab-dashboard-comercial .com-prod-table col.com-col-n { width: 14% !important; }
 #tab-dashboard-comercial .com-prod-table col.com-col-lupa { width: 6% !important; }
 #tab-dashboard-comercial .com-prod-table th, #tab-dashboard-comercial .com-prod-table td { width: auto !important; min-width: 0 !important; max-width: none !important; }
+
+/* 09/12/2026: Período — "Limpar seleção" na linha da dica */
+.com-periodo-dica { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.com-periodo-dica .com-link { white-space: nowrap; font-size: .72rem; }

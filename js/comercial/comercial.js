@@ -90,7 +90,7 @@ const ComercialApp = {
 
   monthListHtml() {
     const { year, months } = this.currentPeriod();
-    const selected = new Set(months);
+    const selected = new Set(this.state.mesesLimpos ? [] : months);
     const allowed = new Set(this.availableMonths(year));
     return COM_MESES.map((short, i) => {
       const m = i + 1;
@@ -126,6 +126,7 @@ const ComercialApp = {
     if (!pop) return;
     const on = typeof abrir === 'boolean' ? abrir : pop.hidden;
     pop.hidden = !on;
+    if (!on && this.state.mesesLimpos) { this.state.mesesLimpos = false; this.renderMonthFilter(); }
     if (btn) btn.setAttribute('aria-expanded', on ? 'true' : 'false');
     if (on) this.toggleConfig(false);
     this.ligarFecharFora();
@@ -191,7 +192,16 @@ const ComercialApp = {
     this.onFilterChange();
   },
 
+  /** 09/12/2026: "Limpar seleção" desmarca os meses na lista; o próximo mês clicado vira o período (o filtro só
+   *  muda nesse clique). Fechar a lista sem escolher mantém o período de antes. */
+  limparMeses() {
+    this.state.mesesLimpos = true;
+    const list = document.getElementById('comercial-month-list');
+    if (list) list.innerHTML = this.monthListHtml();
+  },
+
   toggleMonth(month, on) {
+    if (this.state.mesesLimpos) { this.state.mesesLimpos = false; this.applyMonths([month]); return; }
     const { months } = this.currentPeriod();
     const next = on ? [...months, month] : months.filter((m) => m !== month);
     this.applyMonths(next);
