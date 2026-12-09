@@ -129,3 +129,9 @@ O painel do Power BI da Controladoria ("BALANÇO PATRIMONIAL.pbix") passou para 
   - A carteira e o estoque saem na posição do dia do cálculo: fechar o mês logo no início do mês seguinte.
 - Decisão do Marcelo (09/12/2026): nas obras quase prontas (13900, 14000, 14800, 16100), **fica o RAO da Engenharia**, mesmo com diferença para o relatório 642.
 - Pendências: RAO para 16600 e 17700; cadastro de notas explicativas novas pela tela; Distribuições do mês seguem os sócios do histórico (conferir no primeiro fechamento).
+
+## Fase das obras no Acompanhamento de empreendimentos (09/12/2026)
+
+- Decisão do Marcelo: a fase (Em Andamento / Encerrado) das obras em Órion › Acompanhamento de empreendimentos vem da Engenharia, não é mais escolhida à mão (`OrionObrasApp.faseDaObra` em `js/orcamento/orion-obras.js`).
+  - Obra no Acompanhamento de obra sem o botão **TVO ENTREGUE** (Custo da obra, `js/engenharia/tvo-entregue.js`) = Em Andamento; TVO entregue até hoje ou obra fora do Acompanhamento de obra = Encerrado. Vale para todos os centros da obra (inclusive os de parceria).
+  - O campo `fase` gravado em `acompanhamento_obras` ficou no banco e só é usado se a leitura da Engenharia falhar.
