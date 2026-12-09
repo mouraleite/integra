@@ -13311,7 +13311,12 @@ div.cem-previa { white-space: normal; }
 /* Remessa avulsa (27/11/2026): tela no padrão do Integra. */
 #remessa-avulsa-root { display: flex; flex-direction: column; gap: 12px; }
 .remav-painel { background: #fff; border: 1px solid #e6eeea; border-radius: 14px; padding: 14px 16px 10px; box-shadow: 0 1px 2px rgba(16, 84, 54, 0.04); }
-.remav-filtros { display: grid; grid-template-columns: minmax(220px, 300px) 150px 150px minmax(200px, 1fr) auto; gap: 12px; align-items: end; }
+/* 09/12/2026: em flex com quebra; no notebook com o menu aberto os botões descem em vez de sair da tela. */
+.remav-filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.remav-filtros > #remav-emp { flex: 1 1 220px; max-width: 300px; min-width: 200px; }
+.remav-filtros > .remav-campo { flex: 0 0 150px; min-width: 0; }
+.remav-filtros > .remav-busca { flex: 1 1 200px; min-width: 180px; }
+.remav-filtros > .remav-acoes { flex: 0 1 auto; flex-wrap: wrap; margin-left: auto; justify-content: flex-end; }
 .remav-filtros #remav-emp .ml-emp-filter { width: 100%; max-width: none; min-width: 0; }
 .remav-campo { display: flex; flex-direction: column; gap: 6px; font-size: 0.7rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; min-width: 0; }
 .remav-campo input { height: 40px; width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 12px; background: #fff; color: #0f172a; font-size: 0.88rem; font-weight: 500; text-transform: none; letter-spacing: 0; font-family: inherit; }
@@ -13337,7 +13342,7 @@ div.cem-previa { white-space: normal; }
 .remav-scroll { max-height: max(320px, calc(100vh - 330px)); }
 .cc-table.remav-tabela th.is-sorted { background: #0f6b45; }
 .cc-table.remav-tabela td.remav-vazio { text-align: center; padding: 30px; white-space: normal; color: #64748b; }
-@media (max-width: 1200px) { .remav-filtros { grid-template-columns: 1fr 1fr 1fr; } .remav-acoes { grid-column: 1 / -1; justify-content: flex-end; } }
+
 /* Remessa avulsa: abas, envio do boleto por e-mail e configurações. */
 .remav-abas { margin-bottom: 0; }
 .remav-acoes .remav-enviar { color: #105436; border-color: #b7dcc8; }

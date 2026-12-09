@@ -258,6 +258,43 @@ const CentralEmailApp = {
       .sort((a, b) => a.label.localeCompare(b.label, "pt"));
   },
 
+  /* O que cada tag da fila quer dizer (09/12/2026): aparece ao passar o mouse e embaixo do campo Tag. */
+  DICA_TAG: {
+    todas: "Todas as tags da fila de cobrança, menos as que você marcar abaixo para tirar.",
+    suspensao: "Não é uma tag da fila: o e-mail sai quando alguém clica em \"Efetivar suspensão\" no contrato, pela WeSend, com a carta de suspensão em PDF anexa.",
+    "-3": "Proposta aceita que já pode virar termo de confissão de dívida.",
+    "-2": "Proposta de acordo feita, esperando o cliente pagar o sinal.",
+    "-1": "Cliente já recebeu a NEX e o prazo dela terminou.",
+    "0": "Acordo feito internamente (não judicial) com parcela vencida.",
+    "1": "Não pagou nenhuma parcela do contrato, nem a entrada.",
+    "2": "Pagou só a entrada pela Webro e nenhuma parcela depois.",
+    "2.25": "Clientes de 0% Pago e de Pagamento de entrada Webro que ainda não receberam a NEX (etiqueta amarela \"N dias - Enviar Nex\" na fila).",
+    "3": "Contrato marcado como sub judice no Sienge.",
+    "4": "Marcado como sub judice só no Integra (o Sienge ainda não está).",
+    "5": "Parcela de acordo judicial vencida há até 30 dias (fica com o Apoio Jurídico).",
+    "6": "Acordo quebrado que deve ser executado pelo jurídico.",
+    "7": "Cliente que voltou do jurídico recentemente.",
+    "8": "Atraso alto: em análise interna antes de ir para o jurídico.",
+    "8.5": "Acordo judicial quebrado há 31 dias ou mais: volta para o jurídico.",
+    "8.75": "E-mail ao jurídico já enviado, mas o Sienge ainda não está sub judice.",
+    "9": "Atraso acima do limite do jurídico: enviar para o jurídico.",
+    "10": "Inadimplente sem pagamento nos últimos 30 dias (sem outra tag).",
+    "11": "Inadimplente que pagou algo nos últimos 30 dias (sem outra tag)."
+  },
+
+  dicaTag(v) {
+    return this.DICA_TAG[String(v)] || "";
+  },
+
+  pintarDicaTag() {
+    const el = document.getElementById("cem-tag-dica");
+    const sel = document.getElementById("cem-tag");
+    if (!el || !sel) return;
+    const d = this.dicaTag(sel.value);
+    el.textContent = d;
+    el.hidden = !d;
+  },
+
   /* Tag "Enviar Nex" (07/12/2026): não é um grupo da fila, é a etiqueta amarela "N dias - Enviar Nex" que a Fila mostra
      em clientes de 0% pago e de pagamento de entrada Webro elegíveis à NEX (sem NEX gerada). Número fora dos grupos. */
   TAG_ENVIAR_NEX: 2.25,
@@ -863,8 +900,10 @@ const CentralEmailApp = {
   publicoHtml(atual) {
     const pub = this.publicoDe(atual);
     const radios = this.SITUACOES_PUBLICO.map((s) => `<label class="cem-radio" title="${this.esc(s.dica)}"><input type="radio" name="cem-situacao" value="${s.id}"${pub.situacao === s.id ? " checked" : ""} onchange="CentralEmailApp.trocarSituacao()"> ${this.esc(s.rotulo)}</label>`).join("");
-    const tagsOpc = `<option value="todas"${atual && atual.tag === "todas" ? " selected" : ""}>Todas as tags (menos as marcadas abaixo)</option>`
-      + this.tags().map((t) => `<option value="${t.id}"${atual && atual.tag !== "todas" && atual.tag !== "" && Number(atual.tag) === t.id ? " selected" : ""}>${this.esc(t.label)}</option>`).join("");
+    const suspAtual = !!(atual && this.ehSuspensao(atual));
+    const tagsOpc = `<option value="todas" title="${this.esc(this.dicaTag("todas"))}"${!suspAtual && atual && atual.tag === "todas" ? " selected" : ""}>Todas as tags (menos as marcadas abaixo)</option>`
+      + `<option value="suspensao" title="${this.esc(this.dicaTag("suspensao"))}"${suspAtual ? " selected" : ""}>Suspensão de contrato (carta de suspensão)</option>`
+      + this.tags().map((t) => `<option value="${t.id}" title="${this.esc(this.dicaTag(t.id))}"${!suspAtual && atual && atual.tag !== "todas" && atual.tag !== "" && Number(atual.tag) === t.id ? " selected" : ""}>${this.esc(t.label)}</option>`).join("");
     return `<div class="cem4-card">
         ${this.cabCartao("users", "Situação do cliente *", "Quais clientes podem receber este e-mail.")}
         <div class="cem-dest-opcoes cem3-situacoes cem5-seg" role="radiogroup">${radios}</div>
@@ -873,6 +912,7 @@ const CentralEmailApp = {
       <div class="cem4-card cem4-largo" id="cem-pub-inad">
         ${this.cabCartao("list-filter", "Tag da fila de cobrança *", "Só os títulos com esta tag na fila do dia entram no envio.")}
         <label class="cem4-campo"><span class="cem5-rot">Tag</span><select id="cem-tag" class="cem-campo" onchange="CentralEmailApp.iaTrocouTag()">${atual ? "" : `<option value="" selected disabled>Escolha a tag</option>`}${tagsOpc}</select></label>
+        <p class="cem2-nota" id="cem-tag-dica"${atual ? "" : " hidden"}>${atual ? this.esc(this.dicaTag(suspAtual ? "suspensao" : atual.tag)) : ""}</p>
         <div id="cem-pub-tags"></div>
       </div>
       <div class="cem4-card cem4-largo">
@@ -992,7 +1032,17 @@ const CentralEmailApp = {
       if (susp && typeof this.trocarWhats === "function") this.trocarWhats();
     }
     const tagW = document.getElementById("cem-tag");
-    if (tagW) tagW.disabled = susp;
+    if (tagW) {
+      if (susp) tagW.value = "suspensao";
+      else if (tagW.value === "suspensao") {
+        // Saiu da suspensão: volta para "escolha a tag".
+        let ph = tagW.querySelector('option[value=""]');
+        if (!ph) { ph = document.createElement("option"); ph.value = ""; ph.disabled = true; ph.textContent = "Escolha a tag"; tagW.insertBefore(ph, tagW.firstChild); }
+        tagW.value = "";
+      }
+      tagW.disabled = susp;
+      this.pintarDicaTag();
+    }
     const dias = document.getElementById("cem-dias-wrap");
     if (dias) {
       dias.hidden = !inad || susp;
@@ -3367,6 +3417,13 @@ const CentralEmailApp = {
   },
 
   iaTrocouTag() {
+    // Suspensão não é tag da fila: escolher na lista marca o gatilho "Ao efetivar a suspensão".
+    const selTag = document.getElementById("cem-tag");
+    if (selTag && selTag.value === "suspensao") {
+      const r = document.querySelector('input[name="cem-gatilho"][value="suspensao"]');
+      if (r && !r.checked) { r.checked = true; this.trocarGatilho(); }
+    }
+    this.pintarDicaTag();
     const wrap = document.getElementById("cem-diaspag-wrap");
     if (wrap) wrap.style.display = this.ehTagComPagto(this.iaCampos().tag) ? "" : "none";
     // Tag nova: o tom acompanha o racional dela (se o operador ainda não escolheu outro) e a lista de clientes muda.
