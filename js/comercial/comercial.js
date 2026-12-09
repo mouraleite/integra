@@ -990,10 +990,7 @@ const ComercialApp = {
         options: Object.assign({}, chartOpts, clique, {
           datasets: { bar: { categoryPercentage: 0.72, barPercentage: 0.86 } },
           plugins: Object.assign({}, chartOpts.plugins, {
-            tooltip: {
-              enabled: false,
-              external: (ctx) => this.paintMonthTip(ctx, serie, 'vd')
-            }
+            tooltip: this.tipMesSimples(serie)
           })
         })
       });
@@ -1017,10 +1014,7 @@ const ComercialApp = {
         options: Object.assign({}, chartOpts, clique, {
           plugins: {
             legend: { display: false },
-            tooltip: {
-              enabled: false,
-              external: (ctx) => this.paintMonthTip(ctx, serie, 'var')
-            }
+            tooltip: this.tipMesSimples(serie)
           }
         })
       });
@@ -1048,6 +1042,27 @@ const ComercialApp = {
   esc(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  },
+
+  /** 09/12/2026: dica de uma linha ao passar o mouse (o quadro grande com os empreendimentos saiu; o clique abre o detalhe do mês). */
+  tipMesSimples(serie) {
+    return {
+      enabled: true,
+      displayColors: false,
+      backgroundColor: 'rgba(15, 23, 42, 0.92)',
+      padding: 8,
+      titleFont: { size: 12, weight: '600' },
+      bodyFont: { size: 11 },
+      filter: (item) => item.datasetIndex === 0,
+      callbacks: {
+        title: (items) => {
+          const p = items && items.length ? (serie || [])[items[0].dataIndex] : null;
+          if (!p) return '';
+          return COM_MESES_FULL[p.month - 1].slice(0, 3).toLowerCase() + '/' + p.year + ': ' + this.fmtInt(p.vendas) + ' vendas · ' + this.fmtInt(p.distratos) + ' distratos · saldo ' + this.fmtInt(p.variacao);
+        },
+        label: () => 'Clique para ver os produtos'
+      }
+    };
   },
 
   paintMonthTip(context, serie, kind) {
@@ -1176,6 +1191,7 @@ const ComercialApp = {
       upd.textContent = 'atualizado ' + this.state.updatedAt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
     }
 
+    this.esconderContextoCliente();
     const content = document.getElementById('comercial-dashboard-content');
     if (content) content.style.display = this.state.aba === 'resumo' ? 'block' : 'none';
     if (this.state.aba === 'velocidade') this.renderVelocidade();
@@ -1306,7 +1322,16 @@ const ComercialApp = {
     if (window.lucide) window.lucide.createIcons();
   },
 
+  /** 09/12/2026: a barra "Título … | unidade" da Ficha do cliente não pode ficar ao lado do nome do dashboard. */
+  esconderContextoCliente() {
+    const bar = document.getElementById('client-context-bar');
+    if (bar) bar.style.display = 'none';
+    const sub = document.getElementById('ctx-subjudice-alert');
+    if (sub) sub.innerHTML = '';
+  },
+
   setAba(id) {
+    this.esconderContextoCliente();
     // 07/12/2026: abas Vendas, Distratos e Estoque (comercial-abas.js) usam o mesmo período e filtros do Resumo
     const extras = this.ABAS_EXTRA || [];
     this.state.aba = id === 'velocidade' || extras.includes(id) ? id : 'resumo';
@@ -1971,19 +1996,17 @@ const ComercialApp = {
     }).join('');
     const card = (cls, t, v, nota) => `<article class="com-kpi ${cls}"><h4>${t}</h4><div class="com-kpi-val">${v}</div><div class="com-kpi-avg" title="${this.esc(nota)}">${nota}</div></article>`;
     return `
-      <div class="com-dash-kpis com-dash-kpis--6">
+      <div class="com-dash-kpis com-dash-kpis--3">
         ${card('com-kpi--neutro', 'Total de lotes', m.lotes ? fN(m.lotes) : '—', fN(m.vendaveis) + ' vendáveis (fora permuta, mútuo e reserva técnica)')}
         ${card('com-kpi--venda', 'Lotes vendidos', fN(m.vendas), this.fmtPctVel(vezes) + ' em relação aos lotes')}
         ${card('com-kpi--plano', 'Estoque de lotes', m.lotes ? fN(m.estoque) : '—', 'disponíveis agora')}
-        ${card('com-kpi--var', 'Ativos adimplentes', nPos(pos && pos.adimplentes), 'posição de estoque')}
-        ${card('com-kpi--rel', 'Quitados', nPos(pos && pos.quitados), 'posição de estoque')}
-        ${card('com-kpi--distrato', 'Ativos inadimplentes', nPos(pos && pos.inadimplentes), 'posição de estoque')}
       </div>
       <div class="com-tela3">
         <div class="com-vel-card com-tela3-graf"><h3>Vendas por ano</h3><p>Velocidade = vendas do ano ÷ lotes vendáveis. Clique no ano para ver os meses e os contratos.</p>
           <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><thead><tr><th>Ano</th><th>Vendas</th><th>Distratos</th><th>Saldo</th><th>Velocidade</th></tr></thead>
           <tbody>${linhasAno || '<tr><td colspan="5">Nenhum contrato neste empreendimento.</td></tr>'}</tbody>
-          <tfoot><tr class="com-dash-total"><td>Total</td><td>${fN(m.vendas)}</td><td>${fN(m.distratos)}</td><td>${fN(m.vendas - m.distratos)}</td><td>${this.fmtPctVel(base > 0 ? (m.vendas / base) * 100 : null)}</td></tr></tfoot></table></div></div>
+          <tfoot><tr class="com-dash-total"><td>Total</td><td>${fN(m.vendas)}</td><td>${fN(m.distratos)}</td><td>${fN(m.vendas - m.distratos)}</td><td>${this.fmtPctVel(base > 0 ? (m.vendas / base) * 100 : null)}</td></tr></tfoot></table></div>
+          <p class="com-vel-pos" title="Posição de estoque dos contratos ativos">Contratos hoje: <b class="is-ok">${nPos(pos && pos.adimplentes)}</b> adimplentes · <b>${nPos(pos && pos.quitados)}</b> quitados · <b class="is-ruim">${nPos(pos && pos.inadimplentes)}</b> inadimplentes</p></div>
         <div class="com-vel-card">
           <h3>Quantas vezes o lote foi vendido</h3>
           <p>Lotes × vendas. ${this.fmtPctVel(vezes)} significa que o mesmo lote entrou em mais de um contrato.</p>
@@ -2009,7 +2032,7 @@ const ComercialApp = {
       </div>`;
   },
 
-  /* 09/12/2026: detalhe da Velocidade — ano → meses → contratos (mesma lista do resto do dashboard, com a Ficha do cliente) */
+  /* 09/12/2026: detalhe da Velocidade — ano → meses → contratos (mesma lista do resto do dashboard, que abre o título) */
   velItens(ym) {
     const pack = this.state.velEmp ? this.state.velCache[this.state.velEmp] : null;
     const out = [];
