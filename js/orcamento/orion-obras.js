@@ -35,6 +35,7 @@ const OrionObrasApp = {
       this._curvas = (await window.OrionStore.ler("curvas", [])).itens || [];
       this._regimes = (await window.OrionStore.ler("regimes", [])).itens || [];
       const todos = this.obras;
+      await this.lerTvo();
       const vistos = new Map();
       todos.filter((o) => o.acompanhar).forEach((c) => {
         const pre = c.cc.length >= 3 ? c.cc.slice(0, 3) : c.cc;
@@ -44,8 +45,9 @@ const OrionObrasApp = {
         if (!membros.some((r) => r.cc === c.cc)) membros.push(c);
         const main = membros.slice().sort((a, b) => a.nome.length - b.nome.length)[0];
         const np = C.nomeProjeto(main.nome);
+        const fs = this.faseDaObra(membros, main);
         vistos.set(chave, { id: "cg-" + chave, chave, tipo: "obra", nome: np.produto, cidade: np.cidade, membros,
-          categoria: ["Encerrado", "Concluído"].indexOf(main.fase) >= 0 ? "Encerrado" : "Em Andamento", status: main.fase || "Em Andamento" });
+          categoria: fs.fase, status: fs.fase, fase_motivo: fs.motivo });
       });
       this.grupos = [...vistos.values()];
       await this.aplicarRateioObras();
@@ -699,6 +701,41 @@ const OrionObrasApp = {
       <div style="font-weight:700;color:#334155;margin:14px 0 6px">Fluxo de caixa</div>${fluxo}`;
   },
 
+  /* ---------- fase da obra: vem do Acompanhamento de obra da Engenharia (09/12/2026, pedido do Marcelo) ----------
+     Obra no Acompanhamento de obra sem "TVO ENTREGUE" (botão no Custo da obra) = Em Andamento; com o TVO entregue até hoje
+     ou fora do Acompanhamento de obra = Encerrado. A fase gravada em acompanhamento_obras não é mais usada (só se a
+     leitura da Engenharia falhar). */
+  async lerTvo() {
+    this._tvo = null; this._tvoErro = "";
+    try {
+      const T = window.TvoEntregue;
+      if (!T || typeof T.carregar !== "function") throw new Error("leitura do Acompanhamento de obra indisponível");
+      const linhas = await T.carregar();
+      if (!Array.isArray(linhas) || !linhas.length) throw new Error("Acompanhamento de obra vazio ou não lido");
+      this._tvo = new Map(linhas.map((l) => [String((l && l.id) || "").trim(), l]));
+    } catch (e) { this._tvoErro = e.message || String(e); }
+  },
+  faseDaObra(membros, main) {
+    if (!this._tvo) {
+      const f = ["Encerrado", "Concluído"].indexOf(main && main.fase) >= 0 ? "Encerrado" : "Em Andamento";
+      return { fase: f, motivo: "fase gravada (Acompanhamento de obra não lido: " + (this._tvoErro || "") + ")" };
+    }
+    const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+    const nas = (membros || []).map((m) => this._tvo.get(String(m.cc))).filter(Boolean);
+    if (!nas.length) return { fase: "Encerrado", motivo: "fora do Acompanhamento de obra" };
+    const tvo = (l) => { const t = String(l.tvoEntregue || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : ""; };
+    const aberta = nas.find((l) => !tvo(l) || tvo(l) > hoje);
+    if (aberta) return { fase: "Em Andamento", motivo: tvo(aberta) ? "TVO entregue em " + tvo(aberta).split("-").reverse().join("/") + " (data futura)" : "no Acompanhamento de obra, sem TVO entregue" };
+    const d = nas.map(tvo).sort().pop();
+    return { fase: "Encerrado", motivo: "TVO entregue " + d.split("-").reverse().join("/") };
+  },
+  /** Fase de um centro de custo no editor: a da obra (grupo) em que ele está. */
+  faseDoCc(cc) {
+    const g = (this.grupos || []).find((x) => (x.membros || []).some((m) => m.cc === cc));
+    if (g) return { fase: g.categoria, motivo: g.fase_motivo || "" };
+    return this.faseDaObra([{ cc }], null);
+  },
+
   /* ---------- edição das obras acompanhadas (Órion: Apoio › Centro de Custo) ---------- */
   podeEditar() { return typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin(); },
   abrirEditor() { this.editor = { itens: JSON.parse(JSON.stringify(this.obras || [])), busca: "", soAcomp: true, erro: "" }; this.render(); },
@@ -707,7 +744,6 @@ const OrionObrasApp = {
     const e = this.editor; if (!e) return;
     const it = e.itens.find((x) => x.cc === cc); if (!it) return;
     if (campo === "acompanhar") it.acompanhar = !!v;
-    else if (campo === "fase") it.fase = v;
     else if (campo === "participacao") it.participacao = Number(String(v).replace(",", ".")) || 0;
     else {
       const t = it.terreno || (it.terreno = { valor: 0, curva: null, inicio: null });
@@ -743,16 +779,16 @@ const OrionObrasApp = {
     const lista = e.itens.filter((x) => (!e.soAcomp || x.acompanhar) && (!q || `${x.cc} ${x.nome}`.toLowerCase().indexOf(q) >= 0)).sort((a, b) => a.cc.localeCompare(b.cc, "pt-BR", { numeric: true }));
     const curvas = (this._curvas || []).map((c) => c.nome);
     const ccs = ((window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || []).map((c) => `<option value="${this.esc(c.id + " - " + (c.name || c.nome || ""))}">`).join("");
-    const linhas = lista.map((x) => { const t = x.terreno || {}; const k = this.esc(x.cc); return `<tr>
+    const linhas = lista.map((x) => { const t = x.terreno || {}; const k = this.esc(x.cc); const fs = this.faseDoCc(x.cc); return `<tr>
         <td class="is-center"><input type="checkbox" ${x.acompanhar ? "checked" : ""} onchange="OrionObrasApp.edSet('${k}', 'acompanhar', this.checked)"></td>
         <td><b>${k}</b> ${this.esc(x.nome)}</td>
-        <td><select class="idx-select" style="height:30px;width:100%" onchange="OrionObrasApp.edSet('${k}', 'fase', this.value)">${["Em Andamento", "Encerrado"].map((f) => `<option ${x.fase === f ? "selected" : ""}>${f}</option>`).join("")}</select></td>
+        <td title="${this.esc(fs.motivo)}">${this.badge(fs.fase)}</td>
         <td><input class="idx-select" style="height:30px;width:100%;text-align:right" value="${x.participacao ? String(x.participacao).replace(".", ",") : ""}" placeholder="0" onchange="OrionObrasApp.edSet('${k}', 'participacao', this.value)"></td>
         <td><input class="idx-select" style="height:30px;width:100%;text-align:right" value="${t.valor ? Number(t.valor).toLocaleString("pt-BR") : ""}" placeholder="0,00" onchange="OrionObrasApp.edSet('${k}', 'terreno_valor', this.value)"></td>
         <td><select class="idx-select" style="height:30px;width:100%" onchange="OrionObrasApp.edSet('${k}', 'terreno_curva', this.value)"><option value="">À vista (sem curva)</option>${curvas.map((n) => `<option ${t.curva_nome === n ? "selected" : ""}>${this.esc(n)}</option>`).join("")}${t.curva && !t.curva_nome ? `<option selected value="">curva do Órion (${t.curva.length} meses)</option>` : ""}</select></td>
         <td><input type="month" class="idx-select" style="height:30px;width:100%" value="${this.esc(t.inicio || "")}" onchange="OrionObrasApp.edSet('${k}', 'terreno_inicio', this.value)"></td></tr>`; }).join("");
     return `<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
-        <div><div style="font-weight:800;color:#105436">Obras do acompanhamento</div><div style="font-size:0.72rem;color:#64748b">Como no Órion (Apoio › Centro de Custo): marque os centros de custo que entram no painel, a fase, a participação do parceiro (%) e o custo de terreno informado com a curva e o mês de início do pagamento.</div></div>
+        <div><div style="font-weight:800;color:#105436">Obras do acompanhamento</div><div style="font-size:0.72rem;color:#64748b">Como no Órion (Apoio › Centro de Custo): marque os centros de custo que entram no painel, a participação do parceiro (%) e o custo de terreno informado com a curva e o mês de início do pagamento. A fase vem da Engenharia: obra no Acompanhamento de obra sem TVO entregue (botão no Custo da obra) está Em Andamento; com o TVO entregue ou fora do Acompanhamento de obra, Encerrado. Passe o mouse na fase para ver o motivo.${this._tvoErro ? ` <b style="color:#b91c1c">Acompanhamento de obra não lido (${this.esc(this._tvoErro)}): vale a fase gravada.</b>` : ""}</div></div>
         <div style="margin-left:auto"><label class="ml-emp-filter-label">Buscar</label><input id="oob-ed-busca" class="idx-select" style="height:40px;width:220px" value="${this.esc(e.busca)}" placeholder="código ou nome" oninput="OrionObrasApp.edBusca(this.value)"></div>
         <label style="display:flex;gap:6px;align-items:center;height:40px;font-size:0.8rem"><input type="checkbox" ${e.soAcomp ? "checked" : ""} onchange="OrionObrasApp.editor.soAcomp=this.checked;OrionObrasApp.render()"> só os acompanhados</label>
         <div><label class="ml-emp-filter-label">Incluir centro de custo</label><input id="oob-ed-novo" list="oob-ed-ccs" class="idx-select" style="height:40px;width:260px" placeholder="código ou nome"><datalist id="oob-ed-ccs">${ccs}</datalist></div>
