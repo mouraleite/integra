@@ -14159,3 +14159,18 @@ div.cem-previa { white-space: normal; }
 /* Caixa ML: linha "Aporte entre empresas (sem título)" dentro de Dividendos e aportes */
 .rcx-ml-tabela tr.is-aporte-emp th .rcx-ml-no,
 tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
+
+/* Remessa avulsa › Boletos gerados: linhas de altura única (texto longo com reticências e dica) e paginação de 50 */
+.remav-ger-tabela td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.remav-ger-tabela td .remav-env { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.remav-ger-motivo { font-size: 0.62rem; color: #991b1b; font-weight: 700; line-height: 1.2; margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.remav-ger-pag { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 4px; font-size: 0.8rem; color: #475569; }
+.remav-ger-pag:empty { display: none; }
+.remav-pag-nums { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.remav-pag-btn { border: 1px solid #d1d5db; background: #fff; border-radius: 8px; padding: 4px 10px; font-size: 0.78rem;
+  cursor: pointer; color: #1f2937; }
+.remav-pag-btn.is-on { background: #1f6f43; border-color: #1f6f43; color: #fff; font-weight: 700; }
+.remav-pag-btn:disabled { opacity: 0.45; cursor: default; }
+.remav-pag-gap { padding: 0 4px; color: #94a3b8; }
