@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=6178398f71">
+  <link rel="stylesheet" href="css/style.css?v=7af9218846">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1170,7 +1170,12 @@
                   <a onclick="switchTab('fluxo-caixa-diario', 'Fluxo de caixa diário')">Fluxo de caixa diário</a>
                 </li>
                 <li data-tab="mutuo" data-module="sub_fin_cb_mutuo_acessar">
-                  <a onclick="switchTab('mutuo', 'Mútuo')">Mútuo</a>
+                  <a class="nav-com-seta" onclick="switchTab('mutuo', 'Mútuo')"><span>Mútuo</span><span class="nav-sub-seta" title="Mostrar/ocultar configurações" onclick="toggleSubNav(event, 'submenu-mutuo-config')"><i data-lucide="chevron-down" class="nav-chevron"></i></span></a>
+                  <ul class="nav-submenu" id="submenu-mutuo-config" style="display: none;">
+                    <li data-tab="mutuo-config" data-module="sub_fin_cb_mutuo_acessar">
+                      <a onclick="switchTab('mutuo-config', 'Configurações do Mútuo')">Configurações</a>
+                    </li>
+                  </ul>
                 </li>
                 <li data-tab="resultado-caixa" data-module="sub_fin_cb_resultado_caixa_acessar">
                   <a onclick="switchTab('resultado-caixa', 'Resultado de caixa')">Resultado de caixa</a>
@@ -1680,6 +1685,9 @@
       </section>
       <section id="tab-mutuo" class="tab-pane" style="display: none;">
         <div id="mutuo-root"></div>
+      </section>
+      <section id="tab-mutuo-config" class="tab-pane" style="display: none;">
+        <div id="mutuo-config-root"></div>
       </section>
       <section id="tab-relatorios-cr" class="tab-pane" style="display: none;">
         <div id="relatorios-cr-root"></div>
@@ -9053,11 +9061,11 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=9ee10218c7"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=080c404cd3"></script>
-  <script defer src="js/nucleo/alertas-popup.js?v=2ec6a410a0"></script>
+  <script defer src="js/nucleo/alertas-popup.js?v=3bfd326521"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=e99fb11392"></script>
+  <script defer src="js/nucleo/app.js?v=7d1cd70569"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=eeeb51e903"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
@@ -9089,6 +9097,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
   <script defer src="js/financeiro/rydoo.js?v=d79432a256"></script>
   <script defer src="js/cobranca/titulos-incompletos.js?v=01a16dd8a3"></script>
+  <script defer src="js/financeiro/mutuo-aviso.js?v=d987067b57"></script>
   <script defer src="js/compras/compras-previsoes.js?v=b7f22cba30"></script>
   <script defer src="js/compras/compras-controle-financeiro.js?v=3788b13e95"></script>
   <script defer src="js/compras/compras-dashboard.js?v=f08154521e"></script>
@@ -9151,7 +9160,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-aportes.js?v=ba792d4803"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-slides.js?v=7d6dccf9d1"></script>
   <script defer src="js/financeiro/caixa-diario.js?v=a4c38bdc8a"></script>
-  <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=2dca1a4d09"></script>
+  <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=7b5a1287d9"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/financeiro/resultado-caixa.js?v=0a5580b1f6"></script>
   <script defer src="js/cobranca/relatorio-honorarios.js?v=742dd60252"></script>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>

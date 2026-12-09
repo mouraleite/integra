@@ -2734,6 +2734,26 @@ circle.donut-segment {
   background: rgba(255, 255, 255, 0.05) !important;
 }
 
+/* Item do submenu com seta para mostrar/ocultar os subitens (ex.: Cartão de crédito › Configurações) */
+.nav-submenu > li > a.nav-com-seta {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.nav-sub-seta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.nav-sub-seta:hover { background: rgba(255, 255, 255, 0.12); }
+.nav-sub-seta .nav-chevron { transition: transform 0.2s ease; }
+.nav-sub-seta.is-aberto .nav-chevron { transform: rotate(180deg); }
+
 .nav-submenu > li.active > a,
 .nav-submenu > li.nav-group.active > a {
   color: #fff !important;
