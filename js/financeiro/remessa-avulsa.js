@@ -844,6 +844,19 @@ const RemessaAvulsaApp = {
         if (!termos.has(chave)) termos.set(chave, []);
         termos.get(chave).push(termo);
       });
+      // 09/12/2026: boleto que o próprio Integra gerou e o e-mail não saiu continua na lista (para "Tentar de novo").
+      const pendentesIntegra = new Set();
+      try {
+        if (window.DadosNucleo && typeof window.DadosNucleo.listarDocs === "function") {
+          const snapEnv = await window.DadosNucleo.listarDocs("remessa_avulsa_envios");
+          snapEnv.forEach((d) => {
+            const v = d.data() || {};
+            if (v.status !== "enviado" && (v.boletoGeradoEm || v.status === "erro" || v.status === "gerado")) {
+              pendentesIntegra.add(String(v.titulo || "") + "|" + String(v.parcela || ""));
+            }
+          });
+        }
+      } catch (e) {}
       const vistos = new Set();
       const linhas = [];
       extrato.forEach((item) => {
@@ -863,11 +876,12 @@ const RemessaAvulsaApp = {
           const clienteId = String((cliObj && cliObj.id) || bill.clientId || bill.customerId || "");
           const cliente = String((cliObj && (cliObj.name || cliObj.tradeName)) || bill.clientName || "");
           (bill.installments || []).forEach((inst) => {
-            if (!inst || !this.boletoNaoGerado(inst) || !this.semRecebimento(inst)) return;
+            if (!inst || !this.semRecebimento(inst)) return;
             const venc = String(inst.dueDate || inst.originalDueDate || "").slice(0, 10);
             if (!venc || venc < de || venc > ate) return;
             const parcela = String(inst.id != null ? inst.id : (inst.installmentId != null ? inst.installmentId : ""));
             if (!parcela) return;
+            if (!this.boletoNaoGerado(inst) && !pendentesIntegra.has(titulo + "|" + parcela)) return;
             const lista = termos.get(titulo + "|" + parcela) || [];
             if (!lista.some((t) => this.condicaoElegivel(t.id, t.descricao))) return;
             const chave = titulo + "|" + parcela;
