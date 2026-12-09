@@ -316,7 +316,7 @@
                 ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
                 ctx.fillText(t, bar.x, (bar.y + bar.base) / 2);
               } else {
-                ctx.fillStyle = ds.backgroundColor; ctx.textBaseline = 'bottom';
+                ctx.fillStyle = ds.rotuloCor || ds.backgroundColor; ctx.textBaseline = 'bottom';
                 ctx.fillText(t, bar.x, bar.y - 3);
               }
               ctx.restore();
@@ -1282,7 +1282,7 @@
       this._grafClique = Object.assign({}, this._grafClique, { [id]: (s) => this.detMes(s.month <= j.maxMonth ? j.year : j.year - 1, s.month, tipoDet) });
       this.graficoBarras(id, meses, MES.slice(), [
         { label: String(j.year), data: meses.map((s, i) => (cur[i] == null ? null : cur[i])), backgroundColor: cor },
-        { label: String(j.year - 1), data: meses.map((s, i) => ant[i] || 0), backgroundColor: '#cbd5e1', semRotulo: true }
+        { label: String(j.year - 1), data: meses.map((s, i) => ant[i] || 0), backgroundColor: '#cbd5e1', rotuloCor: '#64748b' }
       ], fmt, false, { semAno: true });
     },
     cartaoGraf(id, titulo, sub) {
