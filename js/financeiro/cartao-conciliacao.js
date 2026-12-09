@@ -1218,9 +1218,11 @@ const CartaoConciliacaoBase = {
     const u = this._ultimo;
     if (!u) return;
     let n = 0;
+    // Só as compras que aparecem com os filtros atuais (o botão mostra esse mesmo número).
+    const visivel = new Set(u.compras.filter((l) => this.passaFiltro(l, u.res[l.id])).map((l) => l.id));
     Object.keys(u.res).forEach((id) => {
       const r = u.res[id];
-      if (r.situacao !== "ok") return;
+      if (r.situacao !== "ok" || !visivel.has(id)) return;
       const cache = {};
       r.titulos.forEach((t) => { cache[t.chave] = t; });
       this.state.manual[id] = { titulos: r.titulos.map((t) => t.chave), cache, por: this.usuario(), em: new Date().toISOString() };
@@ -1372,22 +1374,26 @@ const CartaoConciliacaoBase = {
       </div></td></tr>`;
   },
 
+  /** Filtros de situação, portador e busca: valem para a lista e para os cards do topo. */
+  passaFiltro(l, r) {
+    const f = this.state.filtro;
+    const q = this.chave(f.busca);
+    r = r || { situacao: "", titulos: [] };
+    if (f.situacao === "pendentes" && (r.situacao === "estorno" || r.situacao === "ok" || r.situacao === "confirmado" || r.como === "semTitulo")) return false;
+    if (f.situacao && f.situacao !== "pendentes" && r.situacao !== f.situacao) return false;
+    if (f.portador && l.portador !== f.portador) return false;
+    if (q && this.chave([l.estabelecimento, l.portador, l.final, this.nomeCartao(l), (l.valor / 100).toFixed(2).replace(".", ",")].concat((r.titulos || []).map((t) => t.titulo + " " + t.credor)).join(" ")).indexOf(q) < 0) return false;
+    return true;
+  },
+
   tabelaHtml(u) {
     const s = this.state;
     const f = s.filtro;
-    const q = this.chave(f.busca);
     // Estornos entram na lista com a situação "Estorno" (sem título no Sienge).
     const resEstorno = { situacao: "estorno", titulos: [], como: "estorno" };
     const estornos = ((s.fatura && s.fatura.linhas) || []).filter((l) => l.tipo === "estorno");
     const resDe = (l) => (l.tipo === "estorno" ? resEstorno : u.res[l.id]);
-    const lista = u.compras.concat(estornos).filter((l) => {
-      const r = resDe(l);
-      if (f.situacao === "pendentes" && (r.situacao === "estorno" || r.situacao === "ok" || r.situacao === "confirmado" || r.como === "semTitulo")) return false;
-      if (f.situacao && f.situacao !== "pendentes" && r.situacao !== f.situacao) return false;
-      if (f.portador && l.portador !== f.portador) return false;
-      if (q && this.chave([l.estabelecimento, l.portador, l.final, this.nomeCartao(l), (l.valor / 100).toFixed(2).replace(".", ",")].concat(r.titulos.map((t) => t.titulo + " " + t.credor)).join(" ")).indexOf(q) < 0) return false;
-      return true;
-    });
+    const lista = u.compras.concat(estornos).filter((l) => this.passaFiltro(l, resDe(l)));
     const o = s.ordem || { campo: "data", dir: 1 };
     lista.sort((a, b) => (o.campo === "valor" ? (a.valor - b.valor) * o.dir : a.data.localeCompare(b.data) * o.dir)
       || a.data.localeCompare(b.data) || a.estabelecimento.localeCompare(b.estabelecimento));
@@ -2248,15 +2254,22 @@ const CartaoConciliacaoBase = {
     const u = this._pre || this.conciliar();
     this._pre = null;
     this._ultimo = u;
-    const conta = (pred) => u.compras.filter((l) => pred(u.res[l.id]));
+    // Os cards seguem os filtros escolhidos (situação, portador e busca).
+    const f = s.filtro;
+    const filtrado = !!(f.situacao || f.portador || String(f.busca || "").trim());
+    const compras = u.compras.filter((l) => this.passaFiltro(l, u.res[l.id]));
+    const conta = (pred) => compras.filter((l) => pred(u.res[l.id]));
     const soma = (lista) => lista.reduce((n, l) => n + l.valor, 0);
     const ok = conta((r) => r.situacao === "ok" || r.situacao === "confirmado");
     const conferir = conta((r) => r.situacao === "conferir");
     const sem = conta((r) => r.situacao === "sem" && r.como !== "semTitulo");
-    const sobraCartao = u.sobra.filter((t) => t.tipo === "cartao");
+    const qSobra = this.chave(f.busca);
+    // Títulos sem compra não têm portador nem situação: só a busca filtra este card.
+    const sobraCartao = u.sobra.filter((t) => t.tipo === "cartao"
+      && (!qSobra || this.chave([t.titulo, t.credor, t.documento, (t.valor / 100).toFixed(2).replace(".", ","), this.centroCustoTexto ? this.centroCustoTexto(t) : ""].join(" ")).indexOf(qSobra) >= 0));
     const outros = s.fatura.linhas.filter((l) => l.tipo !== "compra");
-    const estornos = outros.filter((l) => l.tipo === "estorno");
-    const tarifas = outros.filter((l) => l.tipo === "outro");
+    const estornos = outros.filter((l) => l.tipo === "estorno" && this.passaFiltro(l, { situacao: "estorno", titulos: [], como: "estorno" }));
+    const tarifas = outros.filter((l) => l.tipo === "outro" && !f.situacao && this.passaFiltro(l, null));
     const reembolsosHtml = (u.reembolsos || []).map((rb) => {
       if (rb.como === "reembolsoFalta") return `<p class="ccla-erro"><strong>${this.esc(rb.motivo)}</strong> (${rb.compras} compra(s) de ${this.esc(rb.portador)} nesta fatura, despesas de viagem sem nota).</p>`;
       if (rb.situacao === "conferir") return `<p class="ccla-aviso">${this.esc(rb.motivo)}</p>`;
@@ -2270,7 +2283,7 @@ const CartaoConciliacaoBase = {
     return `
       ${reembolsosHtml ? `<div class="ccon-reemb">${reembolsosHtml}</div>` : ""}
       <div class="ccon-kpis">
-        <div class="ccom-kpi"><span>Compras na fatura</span><strong>${u.compras.length}</strong><small>${this.esc(this.brl(soma(u.compras)))}${tarifas.length ? " · " + tarifas.length + " IOF/tarifa(s) de " + this.esc(this.brl(soma(tarifas))) + " à parte" : ""}</small></div>
+        <div class="ccom-kpi"><span>Compras na fatura${filtrado ? " (filtro)" : ""}</span><strong>${compras.length}</strong><small>${this.esc(this.brl(soma(compras)))}${tarifas.length ? " · " + tarifas.length + " IOF/tarifa(s) de " + this.esc(this.brl(soma(tarifas))) + " à parte" : ""}</small></div>
         ${estornos.length ? `<div class="ccom-kpi ccon-kpi-estorno"><span>Estornos</span><strong>${estornos.length}</strong><small>${this.esc(this.brl(-soma(estornos)))} devolvido(s) no cartão</small></div>` : ""}
         <div class="ccom-kpi"><span>Conciliadas</span><strong>${ok.length}</strong><small>${this.esc(this.brl(soma(ok)))}</small></div>
         <div class="ccom-kpi ccla-kpi-alerta"><span>Conferir</span><strong>${conferir.length}</strong><small>${this.esc(this.brl(soma(conferir)))} · soma de títulos, previsão ou valor próximo</small></div>
