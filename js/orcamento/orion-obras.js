@@ -73,7 +73,6 @@ const OrionObrasApp = {
       });
       // projeto ligado a uma obra acompanhada (qualquer versão dele): aparece na obra, não como viabilidade solta
       const ligados = new Set(vivos.filter((d) => d.obra_cc && ccsAcomp.has(String(d.obra_cc))).map((d) => d.versao_de || d._id));
-      this.montarSugestoesViab(vivos, escolhidas, nomeFamilia, ligados);
       this.viabs = escolhidas.filter((d) => !ligados.has(d.versao_de || d._id)).map((d) => {
         let ind = {}, ficha = null;
         try {
@@ -772,80 +771,11 @@ const OrionObrasApp = {
     return (this.obras || []).filter((o) => o.incluido_auto && o.incluido_auto >= lim);
   },
 
-  /* ---------- 10/12/2026: obra acompanhada sem viabilidade ligada → sugere a viabilidade aprovada da mesma obra ----------
-     Mesma cidade e mesmo nome de produto (regra de juntar os centros da obra) ou o código do centro no arquivo importado.
-     Ligar grava obra_cc na versão aprovada (como o "Gravar" do Acompanhamento); "Não é esta" guarda a recusa na obra. */
-  normTxt(t) { return String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim(); },
-  montarSugestoesViab(vivos, escolhidas, nomeFamilia, ligados) {
-    const C = this.C();
-    this.sugestoes = [];
-    const familiaComCc = new Map();
-    vivos.forEach((d) => { if (d.obra_cc) familiaComCc.set(String(d.obra_cc), d.versao_de || d._id); });
-    const aprovadas = escolhidas.filter((d) => d.status === "Aprovado" && !ligados.has(d.versao_de || d._id));
-    const PP = window.ParametrizacaoParceiroApp;
-    const mapa = PP && typeof PP.mapaCustomCc === "function" ? PP.mapaCustomCc() || {} : {};
-    (this.grupos || []).forEach((g) => {
-      const ccs = g.membros.map((m) => String(m.cc));
-      if (ccs.some((cc) => familiaComCc.has(cc))) return;
-      const recusadas = new Set([].concat(...g.membros.map((m) => m.viab_recusadas || [])));
-      const prod = this.normTxt(g.nome), cid = this.normTxt(g.cidade);
-      const lote = /^Loteamento/.test(String((mapa[g.mainCc] || {}).tipo_cc || ""));
-      const cands = aprovadas.filter((d) => {
-        const fam = d.versao_de || d._id;
-        if (recusadas.has(fam)) return false;
-        const nome = this.normTxt(nomeFamilia.get(d._id) || d.project_name).replace(/^\d{2}\/\d{2}\/\d{4}\s*-\s*/, "");
-        const dc = this.normTxt(d.city);
-        const mesmaCidade = !dc || dc === "NAO INFORMADO" || dc === cid;
-        const arq = /(?:^|[_\/])(\d{5})_/.exec(String(d.arquivo_origem || "").split("/").pop() || "");
-        return (arq && ccs.indexOf(arq[1]) >= 0) || (mesmaCidade && C.mesmaObra(prod, nome));
-      }).sort((a, b) => {
-        const inc = (d) => (/INCORPORA/.test(this.normTxt(d.project_name)) ? 1 : 0);
-        return lote ? inc(a) - inc(b) : 0;
-      });
-      if (cands.length) this.sugestoes.push({ g, cands: cands.map((d) => ({ id: d._id, fam: d.versao_de || d._id, nome: nomeFamilia.get(d._id) || d.project_name, cidade: d.city || "" })) });
-    });
-  },
-  podeLigarViab() { return this.podeEditar() || (typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_orion_geral_viabilidades_editar")); },
-  async ligarViab(chave, docId) {
-    const s = (this.sugestoes || []).find((x) => x.g.chave === chave); if (!s || !this.podeLigarViab()) return;
-    const fc = this.fc(), cc = String(s.g.mainCc);
-    const nomeCc = (s.g.membros.find((m) => String(m.cc) === cc) || {}).nome || "";
-    try {
-      const ref = fc.doc(window.OrionBanco.db, "orion_viabilidades", docId);
-      await fc.runTransaction(window.OrionBanco.db, async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists()) throw new Error("Viabilidade não encontrada.");
-        const atual = snap.data();
-        if (atual.obra_cc && String(atual.obra_cc) !== cc) throw new Error("Esta viabilidade já está ligada ao centro " + atual.obra_cc + ".");
-        tx.set(ref, Object.assign({}, atual, { obra_cc: cc, obra_cc_nome: nomeCc, versao: (Number(atual.versao) || 0) + 1, atualizado_por: window.OrionStore.usuario(), atualizado_em: new Date().toISOString() }));
-      });
-      const VA = window.OrionViabilidadesApp;
-      const d = VA && (VA.lista || []).find((x) => x._id === docId); if (d) { d.obra_cc = cc; d.obra_cc_nome = nomeCc; }
-      this.aviso = "Viabilidade ligada à obra " + cc + ": ela passa a ser comparada com o realizado.";
-      this.editor = null; this.grupos = null; await this.carregarBase();
-    } catch (e) { this.erro = e.message || String(e); this.render(); }
-  },
-  async recusarViab(chave, fam) {
-    const s = (this.sugestoes || []).find((x) => x.g.chave === chave); if (!s || !this.podeLigarViab()) return;
-    const cc = String(s.g.mainCc);
-    const itens = (this.obras || []).map((o) => (String(o.cc) === cc ? Object.assign({}, o, { viab_recusadas: [...new Set((o.viab_recusadas || []).concat(fam))] }) : o));
-    try {
-      const v = await window.OrionStore.gravar("acompanhamento_obras", itens, this.obrasVersao);
-      this.obras = itens; if (typeof v === "number") this.obrasVersao = v;
-      this.sugestoes = this.sugestoes.map((x) => (x.g.chave === chave ? Object.assign({}, x, { cands: x.cands.filter((c) => c.fam !== fam) }) : x)).filter((x) => x.cands.length);
-      if (this.editor) this.editor = this.novoEditor();
-      this.render();
-    } catch (e) { this.erro = e.conflito ? "Outra pessoa alterou as obras agora há pouco. Feche e abra de novo." : (e.message || String(e)); this.render(); }
-  },
   htmlAvisosObras() {
     const auto = this.incluidosAuto();
     const dt = (d) => String(d).split("-").reverse().join("/");
     const a = auto.length ? `<div style="padding:8px 12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:8px;font-size:0.8rem"><b>Entraram sozinhas (loteamento novo no cadastro de Centros de Custo):</b> ${auto.map((o) => `${this.esc(o.cc)} ${this.esc(o.nome)} <span style="color:#64748b">(${dt(o.incluido_auto)})</span>`).join(" · ")}. Para tirar do painel, desmarque e salve.</div>` : "";
-    const pode = this.podeLigarViab();
-    const s = (this.sugestoes || []).map((x) => `<div style="padding:8px 12px;border:1px solid #fed7aa;background:#fff7ed;color:#7c2d12;border-radius:8px;margin-bottom:8px;font-size:0.8rem">
-        <b>${this.esc(x.g.mainCc)} ${this.esc(x.g.nome)}</b> está sem viabilidade para comparar. Pode ser:
-        ${x.cands.map((c) => `<span style="display:inline-flex;align-items:center;gap:6px;margin:4px 10px 0 0"><b>${this.esc(c.nome)}</b>${c.cidade ? ` <span style="color:#64748b">(${this.esc(c.cidade)}, aprovada)</span>` : " (aprovada)"}${pode ? ` <button type="button" class="btn btn-primary" style="height:30px;padding:0 10px" onclick="OrionObrasApp.ligarViab('${this.esc(x.g.chave)}','${this.esc(c.id)}')">Ligar para comparar</button> <button type="button" class="btn btn-secondary" style="height:30px;padding:0 10px" onclick="OrionObrasApp.recusarViab('${this.esc(x.g.chave)}','${this.esc(c.fam)}')">Não é esta</button>` : ""}</span>`).join("")}</div>`).join("");
-    return a + s;
+    return a;
   },
 
   /* ---------- edição das obras acompanhadas (Órion: Apoio › Centro de Custo) ---------- */
