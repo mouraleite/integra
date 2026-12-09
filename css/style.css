@@ -14204,3 +14204,7 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .com-det-fraco { color: #94a3b8; }
 .com-config-btn { background: #fff !important; border: 1px solid #cbd5e1 !important; color: #105436 !important; }
 .com-config-btn:hover { background: #ecfdf5 !important; }
+.com-kpi-comp { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.com-kpi-val { font-size: 1.6rem; }
+.com-kpi-avg { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.com-resumo-graf .com-dash-chartbox { height: 232px; }

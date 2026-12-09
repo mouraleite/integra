@@ -1276,8 +1276,8 @@ const ComercialApp = {
     let totV = 0, totD = 0, totVY = 0, totDY = 0;
     rows.forEach((r) => { totV += r.v; totD += r.d; totVY += r.vy; totDY += r.dy; });
     const selected = this.state.selectedProduct || '';
-    // 09/12/2026: o Resumo mostra os 8 primeiros (na ordem escolhida) e soma o resto em "Outros"; "Ver todos" abre o detalhe
-    const MAX = 8;
+    // 09/12/2026: o Resumo mostra os 6 primeiros (na ordem escolhida) e soma o resto em "Outros"; "Ver todos" abre o detalhe
+    const MAX = 6;
     let vis = rows.slice(0, MAX);
     const sel = selected && rows.findIndex((r) => r.name === selected) >= MAX ? rows.find((r) => r.name === selected) : null;
     if (sel) vis = vis.slice(0, MAX - 1).concat(sel);
