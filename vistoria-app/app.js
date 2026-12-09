@@ -127,17 +127,31 @@
       <span id="instalar-txt">No Chrome, toque no menu ⋮ e em <span class="ic">Instalar app</span> (ou "Adicionar à tela inicial").</span>
       <button type="button" class="btn" id="instalar-btn" hidden>Instalar o Integra</button></div>`;
   }
+  /* 09/12/2026: o texto do menu ⋮ fica sempre à vista; se o Chrome não abrir a janela, o botão explica o caminho manual. */
+  window.addEventListener("appinstalled", () => {
+    pedidoInstalar = null;
+    const box = document.getElementById("instalar-box");
+    if (box) box.remove();
+  });
   function ligarInstalar() {
     const b = document.getElementById("instalar-btn");
-    if (!b || !pedidoInstalar) return;
+    if (!b) return;
     b.hidden = false;
-    const t = document.getElementById("instalar-txt");
-    if (t) t.hidden = true;
     b.onclick = async () => {
-      try { pedidoInstalar.prompt(); await pedidoInstalar.userChoice; } catch (e) {}
+      const manual = "Para instalar: no Chrome, toque no menu ⋮ (canto de cima, à direita) e em \"Instalar app\" ou \"Adicionar à tela inicial\".";
+      if (!pedidoInstalar) { alert(manual); return; }
+      const pedido = pedidoInstalar;
       pedidoInstalar = null;
-      const box = document.getElementById("instalar-box");
-      if (box) box.remove();
+      try {
+        await pedido.prompt();
+        const escolha = await pedido.userChoice;
+        if (escolha && escolha.outcome === "accepted") {
+          const box = document.getElementById("instalar-box");
+          if (box) box.remove();
+        }
+      } catch (e) {
+        alert(manual);
+      }
     };
   }
 
