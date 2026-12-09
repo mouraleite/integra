@@ -37,6 +37,19 @@ window.MlEmpresaFilter = {
       const wrap = t.closest(".ml-emp-filter");
       if (wrap && wrap.id) this.setQuery(wrap.id, t.value);
     });
+    // Painel aberto perto da borda direita: encosta à direita para não sair da tela (09/12/2026).
+    const ajustar = () => {
+      document.querySelectorAll(".ml-emp-filter.is-open .ml-emp-filter-panel").forEach((p) => {
+        p.classList.remove("is-dir");
+        const r = p.getBoundingClientRect();
+        const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+        if (vw && r.right > vw - 8) p.classList.add("is-dir");
+      });
+    };
+    const depois = () => { if (typeof requestAnimationFrame === "function") requestAnimationFrame(ajustar); else setTimeout(ajustar, 0); };
+    document.addEventListener("click", depois, true);
+    document.addEventListener("click", depois);
+    window.addEventListener("resize", depois);
     // capture: o wrap usa stopPropagation no mousedown; sem capture o clique fora nunca fecha
     document.addEventListener("mousedown", (e) => {
       const t = e.target;

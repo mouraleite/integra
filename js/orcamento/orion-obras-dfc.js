@@ -115,7 +115,9 @@ const OrionObrasDfcApp = {
     root.innerHTML = `${this.erro ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:12px">${this.esc(this.erro)}</div>` : ""}
       ${O.carregando ? `<div style="text-align:center;padding:12px;color:#64748b;"><div class="spinner" style="margin:0 auto 8px;"></div>${this.esc(O.passo || "Aguarde…")}</div>` : ""}
       ${window.OrionFiltros.grade([{ campos: [
-        window.OrionFiltros.campo("Empreendimento", `<select class="idx-select" onchange="OrionObrasDfcApp.set('id', this.value)">${lista.map((g) => `<option value="${this.esc(g.id)}" ${g.id === this.id ? "selected" : ""}>${this.esc(g.cidade)} - ${this.esc(g.nome)}</option>`).join("")}</select>`, "ofg-span2"),
+        window.MlSelectUnico
+          ? `<div class="ofg-f ofg-span2">${MlSelectUnico.html({ id: "odfc-emp", label: "Empreendimento", items: lista.map((g) => ({ id: g.id, label: `${g.cidade} - ${g.nome}` })), selectedId: this.id || "", semId: true, placeholder: "Digite o nome ou escolha na lista..." })}</div>`
+          : window.OrionFiltros.campo("Empreendimento", `<select class="idx-select" onchange="OrionObrasDfcApp.set('id', this.value)">${lista.map((g) => `<option value="${this.esc(g.id)}" ${g.id === this.id ? "selected" : ""}>${this.esc(g.cidade)} - ${this.esc(g.nome)}</option>`).join("")}</select>`, "ofg-span2"),
         window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasDfcApp.set('visao', this.value)">${[["consolidado", "Consolidada"], ["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([k, t]) => `<option value="${k}" ${this.visao === k ? "selected" : ""}>${t}</option>`).join("")}</select>`),
         window.OrionFiltros.campo("Período", window.OrionFiltros.seg([["ano", "Ano", "OrionObrasDfcApp.set('periodo', 'ano')"], ["mes", "Mês", "OrionObrasDfcApp.set('periodo', 'mes')"]], this.periodo)),
         this.periodo === "mes" && anosDisp.length ? window.OrionFiltros.campo("Anos", `<div class="ofg-chips" style="min-height:40px">${anosDisp.map((a) => `<button type="button" class="btn ${this.anos.indexOf(a) >= 0 ? "btn-primary" : "btn-secondary"}" onclick="OrionObrasDfcApp.alternarAno('${a}')">${a}</button>`).join("")}</div>`, "ofg-span2") : ""] }],
@@ -124,6 +126,10 @@ const OrionObrasDfcApp = {
         <button type="button" class="btn btn-secondary" onclick="OrionObrasDfcApp.exportar()">Exportar Excel</button>`, { acaoCls: this.periodo === "mes" ? "ofg-acao-linha" : "ofg-acao3" })}
       ${corpo}
       ${this.comoLemos ? this.htmlComoLemos(d) : ""}`;
+    if (window.MlSelectUnico && document.getElementById("odfc-emp")) {
+      if (window.lucide) window.lucide.createIcons();
+      MlSelectUnico.bind("odfc-emp", { onSelect: (id) => this.set("id", id) });
+    }
   }
 };
 window.OrionObrasDfcApp = OrionObrasDfcApp;

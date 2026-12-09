@@ -381,6 +381,18 @@
       await this.gravarCapa({ obra_cc: cc || "", obra_cc_nome: o ? o.nome || "" : "" }, "Erro ao salvar campo global.");
     },
 
+    /** Obra vinculada na capa: seletor único padrão (MlSelectUnico), com "Nenhuma" no topo. Grava o mesmo obra_cc.
+     *  O bind roda logo depois que o cabeçalho entra na tela (microtarefa). */
+    obraSelHtml(lista, atual) {
+      const html = MlSelectUnico.html({ id: "ovt-obra-sel", items: lista.map((o) => ({ id: String(o.cc), label: `${o.nome || ""}${o.acompanhar ? " (já acompanha)" : ""}` })), selectedId: String(atual || ""), todos: { id: "", label: "Nenhuma — continua como Land Bank" }, largura: "420px", placeholder: "Digite o código ou nome da obra..." });
+      Promise.resolve().then(() => {
+        if (!document.getElementById("ovt-obra-sel")) return;
+        if (window.lucide) window.lucide.createIcons();
+        MlSelectUnico.bind("ovt-obra-sel", { onSelect: (id) => { if (String(id || "") !== String((this.aberto && this.aberto.doc && this.aberto.doc.obra_cc) || "")) this.salvarObra(id); } });
+      });
+      return html;
+    },
+
     htmlCabecalho() {
       const d = this.aberto.doc, e = (s) => this.esc(s), ro = this.leitura();
       const fam = this.familiaToda(d);
@@ -398,6 +410,7 @@
       if (d.obra_cc && !sel) lista.unshift({ cc: d.obra_cc, nome: d.obra_cc_nome || "" });
       const obra = `<div style="display:flex;flex-direction:column;gap:2px;margin-top:8px"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:0.85rem;color:#6b8474;white-space:nowrap">Obra no acompanhamento:</span>
           ${ro ? `<span style="font-size:0.75rem;color:#1c2e24">${sel || d.obra_cc ? e(rotObra(sel || { cc: d.obra_cc, nome: d.obra_cc_nome })) : "Nenhuma"}</span>`
+            : window.MlSelectUnico ? this.obraSelHtml(lista, d.obra_cc)
             : `<select class="ovt-in sm" style="min-width:280px;max-width:560px;width:auto" onchange="OrionViabilidadesApp.salvarObra(this.value)"><option value="">Nenhuma — continua como Land Bank</option>${lista.map((o) => `<option value="${e(o.cc)}" ${String(o.cc) === String(d.obra_cc || "") ? "selected" : ""}>${e(rotObra(o))}${o.acompanhar ? " (já acompanha)" : ""}</option>`).join("")}</select>`}</div>
           <div style="font-size:11px;color:${sel && sel.acompanhar ? "#6b8474" : "#9bb0a3"}">${sel && sel.acompanhar ? "Esta obra já está no acompanhamento. O Land Bank não aparece na lista." : "Quando esta obra for marcada para acompanhar, o Land Bank sai da lista."}</div></div>`;
       const fluxo = ro ? "" : d.status === "Rascunho" ? `<button type="button" class="ovt-btn azul" onclick="OrionViabilidadesApp.mudarStatusOrion('Em Andamento')">🕒 Iniciar Análise</button>`

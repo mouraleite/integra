@@ -10,7 +10,7 @@ function criarOrionAnalise(cfg) {
   return {
   ano: String(new Date().getFullYear()),
   cfg,
-  tipo: cfg.tipoFixo || "DESPESAS", diretoria: "", dept: "TODOS", versao: "", base: "orcamento", corte: null, grupo: "", grupos: [], grpAberto: false, grpBusca: "", cc: "",
+  tipo: cfg.tipoFixo || "DESPESAS", diretoria: "", dept: "TODOS", versao: "", base: "orcamento", corte: null, grupo: "", grupos: [], grpAberto: false, grpBusca: "", cc: "", ccs: [], ccAberto: false, ccBusca: "",
   empresas: [], empAberto: false, empBusca: "",
   series: { n: true, ref: true, n_mldu: false, ref_mldu: false }, colunas: "mensal",
   cabs: { orcamentos: null, forecasts: null },
@@ -75,7 +75,7 @@ function criarOrionAnalise(cfg) {
   },
 
   limpar() { this.dados = null; this.abertos = {}; this.render(); },
-  set(campo, v) { this[campo] = v; if (["ano"].indexOf(campo) >= 0) { this.versao = ""; this.corte = null; } if (campo === "diretoria") this.dept = "TODOS"; if (campo === "tipo") { this.versao = ""; this.grupo = ""; this.grupos = []; this.cc = ""; } if (["tipo", "ano", "dept", "diretoria", "versao", "base", "corte"].indexOf(campo) >= 0) this.limpar(); else this.render(); },
+  set(campo, v) { this[campo] = v; if (["ano"].indexOf(campo) >= 0) { this.versao = ""; this.corte = null; } if (campo === "diretoria") this.dept = "TODOS"; if (campo === "tipo") { this.versao = ""; this.grupo = ""; this.grupos = []; this.cc = ""; this.ccs = []; } if (["tipo", "ano", "dept", "diretoria", "versao", "base", "corte"].indexOf(campo) >= 0) this.limpar(); else this.render(); },
   alternarSerie(k) { this.series[k] = !this.series[k]; this.render(); },
   alternar(id) { this.abertos[id] = !this.abertos[id]; this.render(); },
   /** Expandir / Recolher de uma tabela só: qual = "produto" (Por produto) ou "centro" (Por centro de custo); as duas usam ids "E|". */
@@ -157,7 +157,9 @@ function criarOrionAnalise(cfg) {
     const d = this.dados;
     let nfc = d.nfc, refL = d.refL, al = d.real.alocacoes;
     if (this.empresas.length) { const a = F.filtrarEmpresas(this, nfc, al); nfc = a.linhas; al = a.alocacoes; refL = F.filtrarEmpresas(this, refL, []).linhas; }
-    if (this.cc) { const k = String(this.cc); nfc = nfc.filter((l) => String(l.cc).replace(/\D/g, "") === k); refL = refL.filter((l) => String(l.cc).replace(/\D/g, "") === k); }
+    // filtro de empreendimentos (vários): vazio = todos
+    const ccSel = this.ccs.length ? this.ccs.map(String) : (this.cc ? [String(this.cc)] : []);
+    if (ccSel.length) { const k = new Set(ccSel); nfc = nfc.filter((l) => k.has(String(l.cc).replace(/\D/g, ""))); refL = refL.filter((l) => k.has(String(l.cc).replace(/\D/g, ""))); }
     const grupos = {};
     (R.grupos() || []).forEach((g) => { if (g && g.id) grupos[g.id] = g; });
     // filtro de grupos (vários): escolher um grupo-pai (ex.: 05 DESPESAS) traz todos os filhos (05.01, 05.02…).
@@ -296,6 +298,15 @@ function criarOrionAnalise(cfg) {
       <div class="cc-scroll" style="margin-top:6px"><table class="cc-table" style="font-size:0.78rem"><thead><tr><th>Empresa</th><th class="is-right">Por produto (${this.esc(this.ano)} FY)</th><th class="is-right">Por centro de custo</th><th class="is-right">Soma</th><th class="is-right">Por empresa</th><th class="is-center">Bate</th></tr></thead><tbody>${l.map(lin).join("")}</tbody></table></div></details>`;
   },
 
+  // Busca do filtro: a tela é repintada a cada tecla; devolve o cursor ao fim do texto (09/12/2026).
+  focarBusca(id) {
+    const inp = document.querySelector("#" + id + " .ml-emp-filter-search input");
+    if (!inp) return;
+    inp.focus();
+    const n = String(inp.value || "").length;
+    try { inp.setSelectionRange(n, n); } catch (e) {}
+  },
+
   render() {
     const root = this.root();
     if (!root) return;
@@ -328,7 +339,7 @@ function criarOrionAnalise(cfg) {
         <div class="ofg-f"><label class="ml-emp-filter-label">Departamento</label><select class="idx-select" onchange="${NOME}.set('dept', this.value)">${op("TODOS", "Todos", this.dept)}${deps.map((d) => op(d.id, d.nome, this.dept)).join("")}</select></div>
         <div class="ofg-f" id="oan-emp">${empSlot || `<label class="ml-emp-filter-label">Empresa</label><div class="ofg-fake" title="A lista de empresas aparece depois de calcular">Todas · calcule para filtrar</div>`}</div>
         <div class="ofg-f">${this.dados && window.MlEmpresaFilter ? window.MlEmpresaFilter.html({ id: NOME + "-grp", label: "Grupo", items: grupos.map((g) => ({ id: String(g.id), label: `${g.code || g.codigo || ""} ${g.name || g.nome || g.id}`.trim() })), selectedIds: this.grupos.length ? this.grupos : grupos.map((g) => String(g.id)), open: !!this.grpAberto, query: this.grpBusca || "", emptyMeansAll: true }) : `<label class="ml-emp-filter-label">Grupo</label><div class="ofg-fake">Todos · calcule para filtrar</div>`}</div>
-        <div class="ofg-f"><label class="ml-emp-filter-label">Empreendimento</label>${this.dados ? `<select class="idx-select" onchange="${NOME}.set('cc', this.value)">${op("", "Todos", this.cc)}${ccsDados.map((c) => op(c, `${c} - ${nomesCc[c] || ""}`, this.cc)).join("")}</select>` : `<div class="ofg-fake">Todos · calcule para filtrar</div>`}</div>
+        <div class="ofg-f">${this.dados && window.MlEmpresaFilter ? window.MlEmpresaFilter.html({ id: NOME + "-cc", label: "Empreendimento", items: ccsDados.map((c) => ({ id: c, label: `${c} - ${nomesCc[c] || this.nomeCc(c) || ""}` })), selectedIds: this.ccs.length ? this.ccs : ccsDados.slice(), open: !!this.ccAberto, query: this.ccBusca || "", emptyMeansAll: true, nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." } }) : this.dados ? `<label class="ml-emp-filter-label">Empreendimento</label><select class="idx-select" onchange="${NOME}.set('ccs', this.value ? [this.value] : [])">${op("", "Todos", this.ccs[0] || "")}${ccsDados.map((c) => op(c, `${c} - ${nomesCc[c] || ""}`, this.ccs[0] || "")).join("")}</select>` : `<label class="ml-emp-filter-label">Empreendimento</label><div class="ofg-fake">Todos · calcule para filtrar</div>`}</div>
         <div class="ofg-sec">Período e comparação</div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Ano</label><select class="idx-select" onchange="${NOME}.set('ano', this.value)">${anos.map((x) => op(x, x, this.ano)).join("")}</select></div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Corte YTD</label><select class="idx-select" onchange="${NOME}.set('corte', this.value)">${this.MESES.map((m, i) => op(i + 1, m.charAt(0) + m.slice(1).toLowerCase(), corte)).join("")}</select></div>
@@ -341,6 +352,24 @@ function criarOrionAnalise(cfg) {
       ${this.carregando ? `<div style="text-align:center;padding:30px;color:#64748b;"><div class="spinner" style="margin:0 auto 15px;"></div><p>${this.esc(this.passo || "Calculando…")}</p></div>` : ""}
       ${a ? this.htmlCards(a) + `<div style="font-size:0.7rem;color:#64748b;margin:-4px 0 8px">SEMÁFORO <span class="oan-dot" style="background:#cbd5e1"></span>Imaterial (&lt; R$ 5 mil) <span class="oan-dot" style="background:#10b981"></span>Favorável ou ≤ 5% <span class="oan-dot" style="background:#fbbf24"></span>Atenção (≤ 10%) <span class="oan-dot" style="background:#ef4444"></span>Acima do limite <span class="oan-dot" style="background:#0ea5e9"></span>Novo · Referência: ${this.esc(this.dados.refDesc)} · forecast ${this.esc(this.dados.versao || "—")} · ${this.dados.real.movimentos} movimentos do caixa${a.semGrupo && !cfg.grupoPermitido ? ` · <b style="color:#92400e">${a.semGrupo} linha(s) com conta sem grupo na Visão DFC: aparecem no grupo "99 FORA DA VISÃO DFC" (ajuste em Configurações gerais › Plano Financeiro e Visões)</b>` : ""}</div>` + this.htmlTabela(a) : (this.carregando ? "" : `<div style="font-size:0.8rem;color:#64748b">Escolha os filtros e clique em Calcular. O realizado é lido do Sienge na hora (até o corte).</div>`)}`;
     if (this.dados && window.OrionFiltros) window.OrionFiltros.bind(this, NOME, this.dados.empresas);
+    if (this.dados && window.MlEmpresaFilter && document.getElementById(NOME + "-cc")) {
+      const todosCc = ccsDados.slice();
+      const atuaisCc = () => (this.ccs.length ? this.ccs.slice() : todosCc.slice());
+      const fixaCc = (l) => { this.ccs = l.length >= todosCc.length ? [] : l; this.cc = ""; this.abertos = {}; this.render(); };
+      window.MlEmpresaFilter.bind(NOME + "-cc", {
+        toggleOpen: () => { this.ccAberto = !this.ccAberto; this.render(); },
+        close: () => { this.ccAberto = false; setTimeout(() => this.render(), 0); },
+        setQuery: (q) => { this.ccBusca = q; this.render(); this.focarBusca(NOME + "-cc"); },
+        toggleId: (id, on) => {
+          const l = atuaisCc().filter((x) => x !== "__nenhum__" && x !== String(id));
+          if (on) l.push(String(id));
+          if (!l.length) { this.ccs = ["__nenhum__"]; this.abertos = {}; return this.render(); }
+          fixaCc(l);
+        },
+        selectAll: () => fixaCc(todosCc.slice()),
+        selectNone: () => { this.ccs = ["__nenhum__"]; this.abertos = {}; this.render(); }
+      });
+    }
     if (this.dados && window.MlEmpresaFilter && document.getElementById(NOME + "-grp")) {
       const todos = grupos.map((g) => String(g.id));
       const atuais = () => (this.grupos.length ? this.grupos.slice() : todos.slice());
@@ -348,7 +377,7 @@ function criarOrionAnalise(cfg) {
       window.MlEmpresaFilter.bind(NOME + "-grp", {
         toggleOpen: () => { this.grpAberto = !this.grpAberto; this.render(); },
         close: () => { this.grpAberto = false; setTimeout(() => this.render(), 0); },
-        setQuery: (q) => { this.grpBusca = q; this.render(); },
+        setQuery: (q) => { this.grpBusca = q; this.render(); this.focarBusca(NOME + "-grp"); },
         // marcar/desmarcar um grupo-pai marca/desmarca junto os filhos (05 DESPESAS › 05.01, 05.02…)
         toggleId: (id, on) => {
           const fam = new Set([String(id)]);

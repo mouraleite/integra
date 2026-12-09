@@ -2902,7 +2902,11 @@ circle.donut-segment {
 .ml-emp-filter-sec.is-nunca { background: #ffedd5; color: #b45309; }
 .ml-emp-filter-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-bottom: 1px solid #f1f5f9; cursor: pointer; font-size: 0.82rem; color: #334155; font-weight: 600; }
 .ml-emp-filter-item:last-child { border-bottom: none; }
-.ml-emp-filter-item span { min-width: 0; white-space: normal; line-height: 1.35; }
+.ml-emp-filter-item span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
+/* Padrão (09/12/2026): nome da empresa / centro de custo em uma linha; o painel cresce até caber, sem passar da tela. */
+.ml-emp-filter-item { align-items: center; white-space: nowrap; }
+.ml-emp-filter-panel { width: max-content; min-width: 100%; max-width: min(720px, calc(100vw - 32px)); }
+.ml-emp-filter-panel.is-dir { left: auto; right: 0; }
 .ml-emp-filter--corte { width: 100%; max-width: none; min-width: 0; flex: none; }
 .ml-emp-filter--corte .ml-emp-filter-item { align-items: center; }
 .ml-emp-filter--corte .ml-emp-filter-item span,

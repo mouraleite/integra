@@ -208,7 +208,9 @@
       const abas = [['resumo', 'Resumo'], ['dfc', 'DFC'], ['dre', 'DRE'], ['bp', 'Balanço'], ['integra', 'Integra × modelo'], ['carteira', 'Carteira de recebíveis'], ['viab', 'Vendas novas'], ['caixa', 'Caixa projetado'], ['cen', 'Cenários de lançamento'], ['real', 'Realizado (balancete)'], ['premissas', 'Premissas e checks']];
       const barra = `<div class="mf-barra">
         <label>Versão<select class="idx-select" onchange="OrionModelagemApp.setVersao(this.value)" ${this.carga ? 'disabled' : ''}>${this.carga ? '<option>Carga nova (não gravada)</option>' : opV || '<option>Nenhuma versão gravada</option>'}</select></label>
-        <label>Empresa<select class="idx-select" onchange="OrionModelagemApp.setEnt(this.value)" ${ents.length ? '' : 'disabled'}>${opE}</select></label>
+        ${window.MlSelectUnico && ents.length
+          ? MlSelectUnico.html({ id: 'mf-ent', label: 'Empresa', items: ents.map((e) => ({ id: e.chave, label: e.nome })), selectedId: this.ent || '', todos: { id: '', label: 'Visão geral (todas as empresas)' }, semId: true, largura: '300px', placeholder: 'Digite o nome ou escolha na lista...' })
+          : `<label>Empresa<select class="idx-select" onchange="OrionModelagemApp.setEnt(this.value)" ${ents.length ? '' : 'disabled'}>${opE}</select></label>`}
         <label>Valores em<select class="idx-select" onchange="OrionModelagemApp.setUnid(this.value)"><option value="mil" ${this.unid === 'mil' ? 'selected' : ''}>R$ mil</option><option value="mi" ${this.unid === 'mi' ? 'selected' : ''}>R$ milhões</option></select></label>
         <span class="mf-gap"></span>
         ${this.ehAdmin() ? `<label class="btn btn-secondary mf-btn"><i data-lucide="folder-open"></i> Carregar pasta 0+12<input type="file" webkitdirectory directory multiple hidden onchange="OrionModelagemApp.escolherPasta(this)"></label>` : ''}
@@ -230,6 +232,7 @@
         <div class="mf-head"><div><h2>Modelagem Financeira</h2><p>Projeção plurianual por empresa (DFC, DRE e Balanço até 2055), lida dos arquivos da Controladoria. Os números são os dos arquivos; a tela não recalcula.</p></div></div>
         ${barra}${aviso}${estado}${corpo}</div>`;
       if (window.lucide) window.lucide.createIcons();
+      if (window.MlSelectUnico && document.getElementById('mf-ent')) MlSelectUnico.bind('mf-ent', { onSelect: (id) => this.setEnt(id) });
     },
 
     htmlGeral(v) {

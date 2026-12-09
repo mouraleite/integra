@@ -1699,8 +1699,7 @@ const ConfigUsersApp = {
       };
 
       window.updateAdvogadoCities = () => {
-          const selectedCompanyCheckboxes = document.querySelectorAll('input[name="umodal-adv-companies"]:checked');
-          const selectedCompanyIds = Array.from(selectedCompanyCheckboxes).map(cb => cb.value);
+          const selectedCompanyIds = window.userModalAdvCompanies();
           let allowedCities = [];
           
           if (selectedCompanyIds.length > 0 && currentAppState && currentAppState.cachedCostCenters) {
@@ -1744,7 +1743,19 @@ const ConfigUsersApp = {
       
       const cityItems = cities.map(c => ({ value: c, label: c }));
 
-      const advCompaniesHtml = buildCheckboxList(companyItems, 'umodal-adv-companies', user ? user.adv_companies : [], 'onchange="window.updateAdvogadoCities()"');
+      const usaMlAdv = !!window.MlMultiSel;
+      const advCompanyIds = new Set(companyItems.map(i => String(i.value)));
+      const advCompaniesSel = ((user && Array.isArray(user.adv_companies)) ? user.adv_companies : []).map(String).filter(id => advCompanyIds.has(id));
+      const advCompaniesHtml = usaMlAdv
+        ? `<div id="umodal-adv-companies-slot"></div>`
+        : buildCheckboxList(companyItems, 'umodal-adv-companies', user ? user.adv_companies : [], 'onchange="window.updateAdvogadoCities()"');
+      // Empresas do advogado no padrão MlEmpresaFilter; sem o componente, cai na lista de checkboxes antiga.
+      window.userModalAdvCompanies = () => {
+          if (usaMlAdv && document.getElementById('umodal-adv-companies')) {
+              return window.MlMultiSel.get('umodal-adv-companies').filter(id => advCompanyIds.has(id));
+          }
+          return Array.from(document.querySelectorAll('input[name="umodal-adv-companies"]:checked')).map(cb => cb.value);
+      };
       const savedAdvCities = (user && Array.isArray(user.adv_cities)) ? user.adv_cities : [];
       const advCityItems = cities.concat(savedAdvCities.filter((c) => !cities.includes(c))).sort().map(c => ({ value: c, label: c }));
       const advCitiesHtml = buildCheckboxList(advCityItems, 'umodal-adv-cities', savedAdvCities);
@@ -1890,10 +1901,10 @@ const ConfigUsersApp = {
                
                <div style="display: flex; gap: 16px;">
                    <div style="flex: 1;">
-                      <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.8rem;">Empresas (Cobrança Interna)</label>
+                      ${usaMlAdv ? advCompaniesHtml : `<label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.8rem;">Empresas (Cobrança Interna)</label>
                       <div style="height: 150px; overflow-y: auto; border: 1px solid #e8eaed; border-radius: 6px; padding: 8px; background: #fff;">
                          ${advCompaniesHtml}
-                      </div>
+                      </div>`}
                    </div>
                    <div style="flex: 1;">
                       <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.8rem;">Cidades (Com Carteira Inadimplente)</label>
@@ -1958,6 +1969,20 @@ const ConfigUsersApp = {
       </div>
       `;
       document.body.insertAdjacentHTML('beforeend', modalHtml);
+      if (usaMlAdv && document.getElementById('umodal-adv-companies-slot')) {
+          window.MlMultiSel.montar({
+              id: 'umodal-adv-companies',
+              slot: 'umodal-adv-companies-slot',
+              label: 'Empresas (Cobrança Interna)',
+              largura: '100%',
+              emptyMeansAll: false,
+              emptyLabel: 'Selecione as empresas',
+              literalAll: true,
+              items: companyItems.map(i => ({ id: String(i.value), label: String(i.label).toUpperCase() })),
+              selectedIds: advCompaniesSel,
+              onChange: () => window.updateAdvogadoCities()
+          });
+      }
       this.syncDeptBox();
       this.preencherGestorRelacionamento(false);
       if (!this.isPagadoriaProfile(user && user.profile_name)) {
@@ -2009,7 +2034,9 @@ const ConfigUsersApp = {
       }
       const badgeColor = document.getElementById('umodal-badge-color') ? document.getElementById('umodal-badge-color').value : null;
 
-      const advCompanies = Array.from(document.querySelectorAll('input[name="umodal-adv-companies"]:checked')).map(el => el.value);
+      const advCompanies = typeof window.userModalAdvCompanies === "function"
+        ? window.userModalAdvCompanies()
+        : Array.from(document.querySelectorAll('input[name="umodal-adv-companies"]:checked')).map(el => el.value);
       const advCities = Array.from(document.querySelectorAll('input[name="umodal-adv-cities"]:checked')).map(el => el.value);
       const advCostCenters = Array.from(document.querySelectorAll('input[name="umodal-adv-costcenters"]:checked')).map(el => el.value);
 

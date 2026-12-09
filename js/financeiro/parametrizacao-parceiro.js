@@ -6,8 +6,17 @@ const ParametrizacaoParceiroApp = {
   selectedId: null,
   // 09/12/2026: "consulta" (filtros + tabela de resultados) ou "edicao" (detalhe na tela toda).
   modo: "consulta",
-  filtros: { empresa: "", pessoa: "", tipo: "" },
-  filtrosAplicados: { empresa: "", pessoa: "", tipo: "" },
+  // empresas: filtro de empresa (MlEmpresaFilter, vazio = todas)
+  filtros: { empresa: "", empresas: [], pessoa: "", tipo: "" },
+  filtrosAplicados: { empresa: "", empresas: [], pessoa: "", tipo: "" },
+  fEmpOpen: false,
+  fEmpQuery: "",
+  // Escolhas feitas nos MlSelectUnico antes de confirmar (lidas no lugar do .value dos antigos selects)
+  _novaEmpresa: "",
+  _novaObraCc: "",
+  _importRateioSel: "",
+  _holdingSel: null,
+  _selUnicoHandlers: null,
   selectedObraCode: "",
   detailTab: "geral",
   categories: [],
@@ -23,6 +32,57 @@ const ParametrizacaoParceiroApp = {
   expanded: null,
   socioAberto: "",
   vinculoUi: null,
+
+  /* ---------- Seleção única padrão (MlSelectUnico) ----------
+     selUnico() devolve o html e guarda o onSelect; ligarSelUnicos() faz o bind depois que a tela é pintada. */
+  idSeguro(v) {
+    return String(v == null ? "" : v).replace(/[^a-zA-Z0-9_-]/g, "_");
+  },
+
+  selUnico(cfg, onSelect) {
+    if (!window.MlSelectUnico) return "";
+    if (!this._selUnicoHandlers) this._selUnicoHandlers = {};
+    this._selUnicoHandlers[cfg.id] = onSelect;
+    return MlSelectUnico.html(cfg);
+  },
+
+  /** Ajustes dos componentes padrão dentro desta tela (as regras genéricas de label/input daqui não podem pegar neles). */
+  estiloSeletoresPadrao() {
+    if (document.getElementById("pp-ml-padrao-style")) return;
+    const st = document.createElement("style");
+    st.id = "pp-ml-padrao-style";
+    st.textContent = [
+      "#parametrizacao-parceiro-root .pp-f-empresa-slot{min-width:200px;flex:1 1 200px;max-width:280px;}",
+      "#parametrizacao-parceiro-root .pp-param-campos .pp-f-empresa-slot label.ml-emp-filter-item{display:flex;flex-direction:row;align-items:center;gap:10px;min-width:0;max-width:none;flex:none;font-size:.82rem;font-weight:600;color:#334155;text-transform:none;letter-spacing:0;}",
+      "#parametrizacao-parceiro-root .pp-param-campos .pp-f-empresa-slot input[type=checkbox]{height:auto;width:auto;padding:0;border:0;margin:0;}",
+      "#parametrizacao-parceiro-root .pp-param-campos .pp-f-empresa-slot .ml-emp-filter-search input{width:100%;height:34px;border:1px solid #cbd5e1;font-weight:400;}",
+      "#parametrizacao-parceiro-root .pp-obras-nova .ml-sel-combo input{width:auto;height:40px;border:1px solid #cbd5e1;padding:0 12px;}"
+    ].join("");
+    document.head.appendChild(st);
+  },
+
+  ligarSelUnicos() {
+    if (!window.MlSelectUnico) return;
+    const hs = this._selUnicoHandlers || {};
+    Object.keys(hs).forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el || el.getAttribute("data-ml-ligado")) return;
+      el.setAttribute("data-ml-ligado", "1");
+      MlSelectUnico.bind(id, { onSelect: (v) => { const fn = (this._selUnicoHandlers || {})[id]; if (typeof fn === "function") fn(v); } });
+    });
+  },
+
+  itensEmpresa(lista) {
+    return (lista || []).map((c) => ({ id: String(c.id), label: String(c.name || c.tradeName || ("Empresa " + c.id)) }));
+  },
+
+  /** Centros de custo para MlSelectUnico; mantém o valor atual mesmo se não estiver na lista. */
+  itensCentro(ccs, atual, nomeAtual) {
+    const itens = (ccs || []).map((c) => ({ id: String(c.id), label: String(c.name || c.nome || c.id) }));
+    const a = String(atual || "");
+    if (a && !itens.some((i) => i.id === a)) itens.unshift({ id: a, label: String(nomeAtual || a) });
+    return itens;
+  },
 
   obraFromCc(id) {
     const digits = String(id || "").replace(/\D/g, "");
@@ -1372,7 +1432,7 @@ const ParametrizacaoParceiroApp = {
   },
 
   createFromForm() {
-    const companyId = document.getElementById("pp-new-company").value;
+    const companyId = String(this._novaEmpresa || "");
     const partnerName = (document.getElementById("pp-new-partner").value || "").trim();
     const kindEl = document.querySelector('input[name="pp-new-kind"]:checked');
     const kind = kindEl && (kindEl.value === "sociedade" || kindEl.value === "mista") ? kindEl.value : "parceria";
@@ -1415,7 +1475,7 @@ const ParametrizacaoParceiroApp = {
   addObraFromForm() {
     const p = this.current();
     if (!p) return;
-    const ccId = this.digitosCentro(document.getElementById("pp-add-obra-cc") && document.getElementById("pp-add-obra-cc").value);
+    const ccId = this.digitosCentro(this._novaObraCc);
     const shareEl = document.getElementById("pp-add-obra-share");
     const doCentro = this.isSociedade(p) ? null : this.rateioParceiroDoCc(ccId);
     const share = this.isSociedade(p) ? 0 : (doCentro != null ? doCentro : Number((shareEl || {}).value));
@@ -1440,6 +1500,7 @@ const ParametrizacaoParceiroApp = {
       return;
     }
     const seed = this.seedCostCenters(obra, p.companyId, ccId);
+    this._novaObraCc = "";
     p.obras.push(this.makeObra(obra, share, seed));
     this.selectedObraCode = obra;
     this.detailTab = "obras";
@@ -1472,8 +1533,7 @@ const ParametrizacaoParceiroApp = {
   importarRateio() {
     const p = this.current();
     const dest = this.currentObra(p);
-    const sel = document.getElementById("pp-import-rateio");
-    const valor = sel ? String(sel.value || "") : "";
+    const valor = String(this._importRateioSel || "");
     if (!p || !dest) return;
     if (!valor) {
       alert("Escolha a obra de outro parceiro para importar o rateio.");
@@ -1500,10 +1560,17 @@ const ParametrizacaoParceiroApp = {
   importarRateioHtml() {
     const fontes = this.fontesRateio();
     if (!fontes.length) return "";
-    const opts = fontes.map((f) => `<option value="${this.esc(f.id)}|${this.esc(f.code)}">${this.esc(f.nome)} · obra ${this.esc(f.code)}</option>`).join("");
-    return `<select id="pp-import-rateio" class="form-control" style="height:36px;max-width:320px;font-size:0.78rem;border-radius:8px;" title="Escolha a obra de outro parceiro. O botão ao lado copia para esta obra o que está ligado ou desligado lá. O percentual desta obra não muda.">
-      <option value="">Importar de outro parceiro</option>${opts}
-    </select>
+    const itens = fontes.map((f) => ({ id: f.id + "|" + f.code, label: f.nome + " · obra " + f.code }));
+    if (!itens.some((i) => i.id === this._importRateioSel)) this._importRateioSel = "";
+    const sel = this.selUnico({
+      id: "pp-import-rateio",
+      items: itens,
+      selectedId: this._importRateioSel,
+      semId: true,
+      largura: "320px",
+      placeholder: "Importar de outro parceiro"
+    }, (v) => { this._importRateioSel = String(v || ""); });
+    return `<span title="Escolha a obra de outro parceiro. O botão ao lado copia para esta obra o que está ligado ou desligado lá. O percentual desta obra não muda.">${sel}</span>
     <button type="button" class="btn btn-outline" onclick="ParametrizacaoParceiroApp.importarRateio()" title="Copia para esta obra o que está ligado ou desligado na obra escolhida ao lado. O percentual desta obra continua o da aba Obras." style="height:36px;font-size:0.78rem;white-space:nowrap;">Importar rateio</button>`;
   },
 
@@ -1546,6 +1613,9 @@ const ParametrizacaoParceiroApp = {
     this.modo = "edicao";
     this.selectedId = id;
     this.ccSearch = "";
+    this._novaObraCc = "";
+    this._importRateioSel = "";
+    this._holdingSel = null;
     const p = this.current();
     this.selectedObraCode = p && p.obras[0] ? p.obras[0].code : "";
     this.creditorQuery = "";
@@ -1640,8 +1710,7 @@ const ParametrizacaoParceiroApp = {
   },
 
   incluirHolding(socioId) {
-    const el = document.getElementById("pp-holding-" + socioId);
-    const companyId = el && el.value;
+    const companyId = String((this._holdingSel || {})[socioId] || "");
     const p = this.current();
     if (!p || !companyId) return;
     const row = (p.socios || []).find((s) => String(s.id) === String(socioId));
@@ -1651,6 +1720,7 @@ const ParametrizacaoParceiroApp = {
     const emp = this.empresasHolding().find((c) => String(c.id) === String(companyId));
     if (!emp) return;
     row.holdings.push({ companyId: String(companyId), name: this.rotuloHolding(emp), sharePct: "" });
+    if (this._holdingSel) delete this._holdingSel[socioId];
     this.persist();
     this.renderKeepScroll();
   },
@@ -1711,12 +1781,13 @@ const ParametrizacaoParceiroApp = {
           <div style="font-size:0.82rem;font-weight:700;color:#0f172a;">${this.esc(nome)}</div>
           <div style="font-size:0.72rem;color:#64748b;line-height:1.35;">${this.esc(efetivo)}</div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px;margin-top:6px;">
-            ${empPag ? `<select title="Centro de custo do título desta holding (empresa ${this.esc(empPag.id)})"
-              onchange="ParametrizacaoParceiroApp.setCampoHolding('${this.esc(s.id)}','${this.esc(h.companyId)}','cc', this.value)"
-              style="${estiloSel(h.ccTitulo)}">
-              <option value="">Centro de custo (empresa ${this.esc(empPag.id)})</option>
-              ${ccsPag.map((c) => `<option value="${this.esc(c.id)}" ${String(c.id) === String(h.ccTitulo || "") ? "selected" : ""}>${this.esc(c.id + " - " + (c.name || c.nome || ""))}</option>`).join("")}
-            </select>` : ""}
+            ${empPag ? `<div title="Centro de custo do título desta holding (empresa ${this.esc(empPag.id)})">${this.selUnico({
+              id: "pp-hold-cc-" + this.idSeguro(s.id) + "-" + this.idSeguro(h.companyId),
+              items: this.itensCentro(ccsPag, h.ccTitulo, h.ccTituloNome),
+              selectedId: String(h.ccTitulo || ""),
+              semSeta: true,
+              placeholder: "Centro de custo (empresa " + empPag.id + ")"
+            }, (v) => this.setCampoHolding(s.id, h.companyId, "cc", v))}</div>` : ""}
             <select title="Plano financeiro (apropriação) do título desta holding"
               onchange="ParametrizacaoParceiroApp.setCampoHolding('${this.esc(s.id)}','${this.esc(h.companyId)}','plano', this.value)"
               style="${estiloSel(h.planoId || planoParc.id)}">
@@ -1739,11 +1810,17 @@ const ParametrizacaoParceiroApp = {
         </button>
       </div>`;
     }).join("");
+    if (!this._holdingSel) this._holdingSel = {};
+    if (livres.length && !livres.some((c) => String(c.id) === String(this._holdingSel[s.id] || ""))) this._holdingSel[s.id] = String(livres[0].id);
+    const holdSel = String(this._holdingSel[s.id] || "");
     const escolha = livres.length
       ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
-          <select id="pp-holding-${this.esc(s.id)}" style="flex:1;min-width:220px;height:36px;border:1px solid #e2e8f0;border-radius:6px;padding:0 10px;background:#fff;">
-            ${livres.map((c) => `<option value="${this.esc(c.id)}">${this.esc(this.rotuloHolding(c))}</option>`).join("")}
-          </select>
+          <div style="flex:1;min-width:220px;">${this.selUnico({
+            id: "pp-holding-" + this.idSeguro(s.id),
+            items: livres.map((c) => ({ id: String(c.id), label: this.rotuloHolding(c).replace(String(c.id) + " — ", "") })),
+            selectedId: holdSel,
+            placeholder: "Escolha a holding"
+          }, (v) => { if (!this._holdingSel) this._holdingSel = {}; this._holdingSel[s.id] = String(v || ""); })}</div>
           <button type="button" class="btn btn-primary" style="height:36px;" onclick="ParametrizacaoParceiroApp.incluirHolding('${this.esc(s.id)}')">Incluir holding</button>
         </div>`
       : `<p style="margin:8px 0 0;font-size:0.78rem;color:#64748b;">${lista.length ? "Todas as holdings internas já estão nesta divisão." : "Nenhuma empresa com Holding interna ligada. Ligue a coluna em Empresas e volte aqui."}</p>`;
@@ -3097,18 +3174,82 @@ const ParametrizacaoParceiroApp = {
 
   lerFiltrosDaTela() {
     const v = (id) => { const el = document.getElementById(id); return el ? el.value : ""; };
-    this.filtros = { empresa: v("pp-f-empresa"), pessoa: v("pp-f-pessoa"), tipo: v("pp-f-tipo") };
+    const empresas = ((this.filtros && this.filtros.empresas) || []).map(String);
+    this.filtros = { empresa: "", empresas, pessoa: v("pp-f-pessoa"), tipo: v("pp-f-tipo") };
+  },
+
+  /* Filtro de empresa da consulta (MlEmpresaFilter). Vazio = todas. */
+  filtroEmpresaOpts() {
+    return {
+      id: "pp-f-empresa",
+      label: "Empresa",
+      items: this.opcoesEmpresas().map(([id, nome]) => ({ id: String(id), label: String(id) + " - " + String(nome || "").toUpperCase() })),
+      selectedIds: ((this.filtros && this.filtros.empresas) || []).map(String),
+      open: !!this.fEmpOpen,
+      query: this.fEmpQuery || "",
+      emptyMeansAll: true
+    };
+  },
+
+  pintarFiltroEmpresa(soLista) {
+    if (!window.MlEmpresaFilter) return;
+    if (soLista) {
+      const list = document.getElementById("pp-f-empresa-list");
+      if (list) list.innerHTML = MlEmpresaFilter.listHtml(this.filtroEmpresaOpts());
+      return;
+    }
+    const slot = document.getElementById("pp-f-empresa-slot");
+    if (!slot) return;
+    slot.innerHTML = MlEmpresaFilter.html(this.filtroEmpresaOpts());
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+  },
+
+  ligarFiltroEmpresa() {
+    if (!window.MlEmpresaFilter || !document.getElementById("pp-f-empresa")) return;
+    const self = this;
+    const setEmp = (ids) => {
+      if (!self.filtros) self.filtros = { empresa: "", empresas: [], pessoa: "", tipo: "" };
+      self.filtros.empresas = ids;
+      self.pintarFiltroEmpresa();
+    };
+    MlEmpresaFilter.bind("pp-f-empresa", {
+      toggleOpen() {
+        self.fEmpOpen = !self.fEmpOpen;
+        self.pintarFiltroEmpresa();
+        if (self.fEmpOpen) {
+          const q = document.getElementById("pp-f-empresa-search");
+          if (q && q.focus) q.focus();
+        }
+      },
+      close() {
+        if (!self.fEmpOpen) return;
+        self.fEmpOpen = false;
+        self.pintarFiltroEmpresa();
+      },
+      setQuery(q) {
+        self.fEmpQuery = q;
+        self.pintarFiltroEmpresa(true);
+      },
+      toggleId(id, on) {
+        const atual = ((self.filtros && self.filtros.empresas) || []).map(String).filter((x) => x !== String(id));
+        setEmp(on ? atual.concat(String(id)) : atual);
+      },
+      selectAll() { setEmp(self.opcoesEmpresas().map(([id]) => String(id))); },
+      selectNone() { setEmp([]); }
+    });
   },
 
   consultar() {
     this.lerFiltrosDaTela();
-    this.filtrosAplicados = Object.assign({}, this.filtros);
+    this.filtrosAplicados = Object.assign({}, this.filtros, { empresas: ((this.filtros && this.filtros.empresas) || []).slice() });
     this.renderListOnly();
   },
 
   limparFiltros() {
-    this.filtros = { empresa: "", pessoa: "", tipo: "" };
-    this.filtrosAplicados = { empresa: "", pessoa: "", tipo: "" };
+    this.filtros = { empresa: "", empresas: [], pessoa: "", tipo: "" };
+    this.filtrosAplicados = { empresa: "", empresas: [], pessoa: "", tipo: "" };
+    this.fEmpOpen = false;
+    this.fEmpQuery = "";
     this.listaBusca = "";
     this.render();
   },
@@ -3120,6 +3261,8 @@ const ParametrizacaoParceiroApp = {
     const pessoa = this.normSearch(f.pessoa);
     return this.items.map((raw) => this.normalizeItem(raw)).filter((p) => {
       if (f.empresa && String(p.companyId) !== String(f.empresa)) return false;
+      const empSel = (f.empresas || []).map(String);
+      if (empSel.length && !empSel.includes(String(p.companyId))) return false;
       if (f.tipo && this.kindOf(p) !== f.tipo) return false;
       if (pessoa) {
         const nomes = [p.partnerName].concat((p.socios || []).map((s) => s && s.name)).map((n) => this.normSearch(n));
@@ -3184,9 +3327,7 @@ const ParametrizacaoParceiroApp = {
       <div class="crm-card pp-param">
         <div class="pp-param-tit">Parâmetros da consulta</div>
         <div class="pp-param-campos">
-          <label>Empresa
-            <select id="pp-f-empresa">${opt("", "Todas", f.empresa)}${this.opcoesEmpresas().map(([id, nome]) => opt(id, id + " — " + nome, f.empresa)).join("")}</select>
-          </label>
+          <div id="pp-f-empresa-slot" class="pp-f-empresa-slot">${window.MlEmpresaFilter ? MlEmpresaFilter.html(this.filtroEmpresaOpts()) : ""}</div>
           <label>Sócio / parceiro
             <select id="pp-f-pessoa">${opt("", "Todos", f.pessoa)}${this.opcoesPessoas().map((n) => opt(n, n, f.pessoa)).join("")}</select>
           </label>
@@ -3267,6 +3408,10 @@ const ParametrizacaoParceiroApp = {
     ` : `<div class="pp-tela">${this.consultaHtml()}</div>`;
     if (window.lucide) lucide.createIcons();
     this.bindVinculoFiltros();
+    this.estiloSeletoresPadrao();
+    this.ligarFiltroEmpresa();
+    this.ligarSelUnicos();
+    if (this._novaObraCc && document.getElementById("pp-add-obra-share")) this.preencherRateioParceiro(this._novaObraCc);
     if (this.rateioBusca && (this.detailTab === "rateio") && document.getElementById("pp-tree-scroll")) this.filtrarRateio(this.rateioBusca);
     if (this._keepScrollPos) {
       const pos = this._keepScrollPos;
@@ -3283,6 +3428,7 @@ const ParametrizacaoParceiroApp = {
 
   newFormHtml() {
     const companies = this.eligibleCompanies();
+    if (!companies.some((c) => String(c.id) === String(this._novaEmpresa))) this._novaEmpresa = companies[0] ? String(companies[0].id) : "";
     const field = "font-size:0.75rem;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:4px;min-width:0;width:100%;";
     const input = "width:100%;max-width:100%;height:36px;border:1px solid #e2e8f0;border-radius:6px;padding:0 10px;box-sizing:border-box;";
     return `<div class="crm-card" style="padding:20px;max-width:720px;width:100%;overflow:hidden;box-sizing:border-box;">
@@ -3293,11 +3439,13 @@ const ParametrizacaoParceiroApp = {
         Mista junta os dois: sócios com participação e rateio por obra.
       </p>
       <div style="display:flex;flex-direction:column;gap:12px;min-width:0;">
-        <label style="${field}">Empresa
-          <select id="pp-new-company" style="${input}">
-            ${companies.map(c => `<option value="${c.id}">${c.id} — ${this.esc(c.name)}</option>`).join("") || '<option value="">Nenhuma empresa com cobrança interna</option>'}
-          </select>
-        </label>
+        ${this.selUnico({
+          id: "pp-new-company",
+          label: "Empresa",
+          items: this.itensEmpresa(companies),
+          selectedId: this._novaEmpresa,
+          placeholder: companies.length ? "Digite ID, nome ou escolha na lista..." : "Nenhuma empresa com cobrança interna"
+        }, (v) => { this._novaEmpresa = String(v || ""); })}
         <label style="${field}">Parceiro / sócio
           <input id="pp-new-partner" placeholder="Nome do parceiro ou sócio" style="${input}">
         </label>
@@ -3398,11 +3546,12 @@ const ParametrizacaoParceiroApp = {
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:12px;margin-top:14px;min-width:0;">
-          <label style="font-size:0.75rem;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:4px;min-width:0;">Empresa
-            <select onchange="ParametrizacaoParceiroApp.updateCompany(this.value)" style="${input}">
-              ${empresas.map(c => `<option value="${this.esc(c.id)}" ${String(c.id) === String(p.companyId) ? "selected" : ""}>${this.esc(c.id)} — ${this.esc(c.name)}</option>`).join("")}
-            </select>
-          </label>
+          ${this.selUnico({
+            id: "pp-geral-empresa",
+            label: "Empresa",
+            items: this.itensEmpresa(empresas),
+            selectedId: String(p.companyId || "")
+          }, (v) => this.updateCompany(v))}
           <label style="font-size:0.75rem;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:4px;min-width:0;">Parceiro / sócio
             <input value="${this.esc(p.partnerName)}" onchange="ParametrizacaoParceiroApp.updateField('partnerName', this.value)"
               style="width:100%;max-width:100%;height:36px;border:1px solid #e2e8f0;border-radius:6px;padding:0 10px;box-sizing:border-box;">
@@ -3524,12 +3673,13 @@ const ParametrizacaoParceiroApp = {
               style="${sel(c.credorId)}">
             <span style="display:block;font-weight:500;color:#64748b;margin-top:2px;">${this.esc(c.credorNome || "")}${c.credorCnpj ? " · " + this.esc(c.credorCnpj) : ""}</span>
           </label>
-          <label style="${rot}">Centro de custo (empresa ${this.esc(p.companyId)})
-            <select onchange="ParametrizacaoParceiroApp.setParteEmpresa('cc', this.value)" style="${sel(c.ccTitulo)}">
-              <option value="">Escolha o centro de custo</option>
-              ${ccs.map((x) => `<option value="${this.esc(x.id)}" ${String(x.id) === c.ccTitulo ? "selected" : ""}>${this.esc(x.id + " - " + (x.name || x.nome || ""))}</option>`).join("")}
-            </select>
-          </label>
+          ${this.selUnico({
+            id: "pp-parte-emp-cc",
+            label: "Centro de custo (empresa " + p.companyId + ")",
+            items: this.itensCentro(ccs, c.ccTitulo, c.ccTituloNome),
+            selectedId: String(c.ccTitulo || ""),
+            placeholder: "Escolha o centro de custo"
+          }, (v) => this.setParteEmpresa("cc", v))}
           <label style="${rot}">Plano financeiro (apropriação)
             <select onchange="ParametrizacaoParceiroApp.setParteEmpresa('plano', this.value)" style="${sel(c.planoId)}">
               <option value="">${this.loadingCats ? "Carregando…" : "Escolha o plano"}</option>
@@ -3965,9 +4115,13 @@ const ParametrizacaoParceiroApp = {
         </div>
         ${this.obraChipsHtml(p, sociedade)}
         <div class="pp-obras-nova">
-          <label>Código da obra
-            <input id="pp-add-obra-cc" inputmode="numeric" maxlength="5" placeholder="133" oninput="ParametrizacaoParceiroApp.aoDigitarCentroObra(this)">
-          </label>
+          <div class="pp-obras-nova-cc" style="min-width:260px;flex:1 1 260px;">${this.selUnico({
+            id: "pp-add-obra-cc",
+            label: "Código da obra",
+            items: this.itensCentro(this.centrosDaEmpresa(p.companyId), this._novaObraCc),
+            selectedId: String(this._novaObraCc || ""),
+            placeholder: "Centro de custo da obra (ex.: 13301)"
+          }, (v) => { this._novaObraCc = this.digitosCentro(v); this.preencherRateioParceiro(this._novaObraCc); })}</div>
           ${sociedade ? "" : `<label>Rateio do parceiro
             <input id="pp-add-obra-share" type="number" min="0" max="100" step="0.01" value="" placeholder="Do centro" title="Se ficar vazio, o percentual vem do centro de custo.">
           </label>`}
@@ -4046,12 +4200,13 @@ const ParametrizacaoParceiroApp = {
           </div>
         </div>
         <div class="cc-toolbar ppcc-toolbar">
-          <div class="ppcc-busca">
-            <i data-lucide="search" class="ppcc-busca-ico"></i>
-            <input placeholder="Adicionar C.C. por código ou nome" value="${this.esc(this.ccSearch)}"
-              oninput="ParametrizacaoParceiroApp.ccSearch=this.value;const b=document.getElementById('pp-cc-sugg');if(b)b.innerHTML=ParametrizacaoParceiroApp.ccSuggHtml();">
-            <div id="pp-cc-sugg" class="ppcc-sugg">${this.ccSuggHtml()}</div>
-          </div>
+          <div class="ppcc-add" style="flex:1 1 320px;min-width:260px;max-width:520px;">${this.selUnico({
+            id: "pp-cc-add",
+            items: this.centrosParaAdicionar(p, obra),
+            selectedId: "",
+            semSeta: true,
+            placeholder: "Adicionar C.C. por código ou nome"
+          }, (v) => this.adicionarCcEscolhido(v))}</div>
           <div class="cc-toolbar-actions">
             <button type="button" class="ppcc-trazer" onclick="ParametrizacaoParceiroApp.importObraCenters()" title="Busca no cadastro os outros centros de custo desta mesma obra, como o de parceria, e inclui na lista os que ainda não estão aqui.">
               <i data-lucide="list-plus" style="width:15px;height:15px;"></i>Trazer outros C.C. da obra
@@ -4070,6 +4225,23 @@ const ParametrizacaoParceiroApp = {
         </div>
       </div>
     `;
+  },
+
+  /** Centros da empresa que ainda não estão na obra (para o "Adicionar C.C."). */
+  centrosParaAdicionar(p, obra) {
+    if (!p || !obra) return [];
+    const ja = new Set((obra.costCenters || []).map((c) => String(c.id)));
+    return this.centrosDaEmpresa(p.companyId)
+      .filter((cc) => !ja.has(String(cc.id).replace(/\D/g, "") || String(cc.id)))
+      .map((cc) => ({ id: String(cc.id), label: String(cc.name || cc.id) + " · obra " + this.obraFromCc(cc.id) }));
+  },
+
+  adicionarCcEscolhido(id) {
+    const obra = this.currentObra();
+    const n = obra ? (obra.costCenters || []).length : 0;
+    this.addCostCenter(id);
+    // Cancelou ou não pôde incluir: limpa o campo.
+    if (!obra || (obra.costCenters || []).length === n) this.renderKeepScroll();
   },
 
   ccSuggHtml() {

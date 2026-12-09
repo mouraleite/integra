@@ -5073,19 +5073,31 @@ function populateAuditUserFilter() {
   if (current && [...sel.options].some(function(o) { return o.value === current; })) sel.value = current;
 }
 
+/** Filtro de Empreendimento da Auditoria no padrão MlEmpresaFilter (vários; vazio ou todos = sem filtro). */
 function populateAuditCcDatalist() {
-  const list = document.getElementById("audit-cc-list");
-  if (!list) return;
+  const slot = document.getElementById("audit-filter-cc-slot");
+  if (!slot || !window.MlMultiSel) return;
   const ccs = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
-  if (!ccs.length) return;
-  list.innerHTML = ccs.map(function(cc) {
-    if (!cc) return "";
+  const items = [];
+  const vistos = new Set();
+  ccs.forEach(function(cc) {
+    if (!cc) return;
     const id = String(cc.id || cc.code || "").trim();
-    const name = String(cc.name || "").trim();
-    const label = [id, name].filter(Boolean).join(" - ");
-    if (!label) return "";
-    return '<option value="' + auditEsc(label) + '"></option>';
-  }).join("");
+    if (!id || vistos.has(id)) return;
+    vistos.add(id);
+    items.push({ id: id, label: id + " - " + String(cc.name || "").trim().toUpperCase(), name: String(cc.name || "").trim() });
+  });
+  const st = window.MlMultiSel._st["audit-filter-cc"];
+  if (st && document.getElementById("audit-filter-cc") && (st.items || []).length === items.length) return;
+  window.MlMultiSel.montar({
+    id: "audit-filter-cc",
+    slot: slot,
+    label: "Empreendimento",
+    largura: "100%",
+    items: items,
+    nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." },
+    onChange: function() { if (typeof window.renderAuditLogs === "function") window.renderAuditLogs(); }
+  });
 }
 
 window.renderAuditLogs = async function(forceReload) {
@@ -5120,7 +5132,13 @@ window.renderAuditLogs = async function(forceReload) {
 
   const actionFilter = (document.getElementById("audit-filter-action") || {}).value || "principais";
   const userQ = String((document.getElementById("audit-filter-user") || {}).value || "").trim().toLowerCase();
-  const ccQ = auditNorm((document.getElementById("audit-filter-cc") || {}).value);
+  const ccAtivos = window.MlMultiSel ? window.MlMultiSel.ativos("audit-filter-cc") : null;
+  const ccSet = ccAtivos ? new Set(ccAtivos.map(String)) : null;
+  const ccNomes = ccSet
+    ? new Set(((window.MlMultiSel._st["audit-filter-cc"] || {}).items || [])
+        .filter(function(it) { return ccSet.has(String(it.id)) && it.name; })
+        .map(function(it) { return auditNorm(it.name); }))
+    : null;
   const unitQ = auditNorm((document.getElementById("audit-filter-unit") || {}).value);
   const tituloQ = auditNorm((document.getElementById("audit-filter-titulo") || {}).value);
   const clienteQ = auditNorm((document.getElementById("audit-filter-cliente") || {}).value);
@@ -5150,9 +5168,13 @@ window.renderAuditLogs = async function(forceReload) {
       if (!t || t > toTs) return false;
     }
     const ctx = auditRowContext(row);
-    if (ccQ) {
-      const hay = auditNorm([ctx.enterpriseId, ctx.enterpriseName].join(" "));
-      if (hay.indexOf(ccQ) === -1) return false;
+    if (ccSet) {
+      const eid = String(ctx.enterpriseId == null ? "" : ctx.enterpriseId).trim();
+      if (eid) {
+        if (!ccSet.has(eid)) return false;
+      } else if (!ctx.enterpriseName || !ccNomes.has(auditNorm(ctx.enterpriseName))) {
+        return false;
+      }
     }
     if (unitQ) {
       const hay = auditNorm([ctx.unitId, ctx.unitName].join(" "));
@@ -5238,7 +5260,6 @@ window.clearAuditFilters = function() {
   const user = document.getElementById("audit-filter-user");
   const from = document.getElementById("audit-filter-from");
   const to = document.getElementById("audit-filter-to");
-  const cc = document.getElementById("audit-filter-cc");
   const unit = document.getElementById("audit-filter-unit");
   const titulo = document.getElementById("audit-filter-titulo");
   const cliente = document.getElementById("audit-filter-cliente");
@@ -5246,7 +5267,7 @@ window.clearAuditFilters = function() {
   if (user) user.value = "";
   if (from) from.value = "";
   if (to) to.value = "";
-  if (cc) cc.value = "";
+  if (window.MlMultiSel) window.MlMultiSel.set("audit-filter-cc", [], true);
   if (unit) unit.value = "";
   if (titulo) titulo.value = "";
   if (cliente) cliente.value = "";
@@ -38928,21 +38949,14 @@ async function loadWeSendTab() {
   const fTitulo = document.getElementById("wesend-filter-titulo")?.value || "";
   const fContrato = document.getElementById("wesend-filter-contrato")?.value || "";
   const fDoc = (document.getElementById("wesend-filter-doc")?.value || "").replace(/\D/g, "");
-  const fEmp = document.getElementById("wesend-filter-emp")?.value || "";
   const fUnidade = document.getElementById("wesend-filter-unidade")?.value || "";
   const fNome = (document.getElementById("wesend-filter-nome")?.value || "").toLowerCase();
   const fTelefone = (document.getElementById("wesend-filter-telefone")?.value || "").replace(/\D/g, "");
   const fEmail = (document.getElementById("wesend-filter-email")?.value || "").toLowerCase();
 
-  const empSelect = document.getElementById("wesend-filter-emp");
-  if (empSelect && empSelect.options.length <= 1 && costCenters.length) {
-    costCenters.forEach(cc => {
-      const opt = document.createElement("option");
-      opt.value = cc.id;
-      opt.textContent = cc.name;
-      empSelect.appendChild(opt);
-    });
-  }
+  if (typeof window.wesendMontarFiltroEmp === "function") window.wesendMontarFiltroEmp(costCenters);
+  const fEmpAtivos = window.MlMultiSel ? window.MlMultiSel.ativos("wesend-filter-emp") : null;
+  const fEmpSet = fEmpAtivos ? new Set(fEmpAtivos.map(String)) : null;
 
   const matchesFilters = (item) => {
     const unit = (AppState.units && AppState.units[item.unitId]) || {};
@@ -38954,7 +38968,7 @@ async function loadWeSendTab() {
       const doc = (customer.cpfCnpj || customer.cpf || "").replace(/\D/g, "");
       if (!doc.includes(fDoc)) return false;
     }
-    if (fEmp && String(costCenter.id || item.costCenterId) !== String(fEmp)) return false;
+    if (fEmpSet && !fEmpSet.has(String(costCenter.id || item.costCenterId))) return false;
     if (fUnidade && String(unit.id) !== String(fUnidade)) return false;
     if (fNome && !(item.customerName || "").toLowerCase().includes(fNome)) return false;
     if (fTelefone) {
@@ -44445,7 +44459,7 @@ window.clearWeSendSearch = function() {
     document.getElementById('wesend-filter-titulo').value = '';
     document.getElementById('wesend-filter-contrato').value = '';
     document.getElementById('wesend-filter-doc').value = '';
-    document.getElementById('wesend-filter-emp').value = '';
+    if (window.MlMultiSel) window.MlMultiSel.set('wesend-filter-emp', [], true);
     document.getElementById('wesend-filter-unidade').innerHTML = '<option value="">Selecione o emp...</option>';
     document.getElementById('wesend-filter-unidade').disabled = true;
     document.getElementById('wesend-filter-nome').value = '';
@@ -44460,6 +44474,26 @@ window.clearWeSendSearch = function() {
     if (objeto) { objeto.value = ''; objeto.disabled = false; }
     if (objetoVazio) objetoVazio.checked = false;
     loadWeSendTab();
+};
+
+/** Filtro de Empreendimento das Notificações no padrão MlEmpresaFilter (vários; 1 marcado carrega as unidades). */
+window.wesendMontarFiltroEmp = function(costCenters) {
+  if (!window.MlMultiSel || !document.getElementById("wesend-filter-emp-slot")) return;
+  const st = window.MlMultiSel._st["wesend-filter-emp"];
+  const lista = Array.isArray(costCenters) ? costCenters : [];
+  if (st && document.getElementById("wesend-filter-emp") && (st.items || []).length >= lista.length) return;
+  window.MlMultiSel.montar({
+    id: "wesend-filter-emp",
+    slot: "wesend-filter-emp-slot",
+    largura: "100%",
+    label: "Empreendimento",
+    items: lista.map(cc => ({ id: String(cc.id), label: String(cc.id) + " - " + String(cc.name || "").toUpperCase() })),
+    nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." },
+    onChange(ids) {
+      window.loadWeSendUnidades(ids.length === 1 ? ids[0] : "");
+      window.scheduleWeSendFilter();
+    }
+  });
 };
 
 window.loadWeSendUnidades = async function(cc) {
@@ -45207,6 +45241,7 @@ window.loadPreambleConfigData = async function() {
       if (empSelect.value) {
         window.loadCentrosCustoForPreamble();
       }
+      window.preambleRenderEmpresaPicker();
     }
   } catch(e) {
     console.error("Erro ao carregar companies/costcenters para preâmbulo", e);
@@ -45217,14 +45252,49 @@ window.loadPreambleConfigData = async function() {
   }
 };
 
+/** Empresa Vinculada no padrão MlSelectUnico; o <select id="preamble-empresa"> oculto segue como fonte do valor. */
+window.preambleRenderEmpresaPicker = function() {
+  const sel = document.getElementById("preamble-empresa");
+  const slot = document.getElementById("preamble-empresa-slot");
+  if (!sel || !slot || !window.MlSelectUnico) return;
+  const items = Array.from(sel.options)
+    .filter(o => o.value !== "")
+    .map(o => {
+      const txt = String(o.textContent || "").trim();
+      const pref = String(o.value) + " - ";
+      return { id: String(o.value), label: txt.indexOf(pref) === 0 ? txt.slice(pref.length) : txt };
+    });
+  slot.innerHTML = window.MlSelectUnico.html({
+    id: "preamble-empresa-ml",
+    label: "Empresa Vinculada",
+    items,
+    selectedId: sel.value || "",
+    placeholder: "Selecione a Empresa"
+  });
+  window.MlSelectUnico.bind("preamble-empresa-ml", {
+    onSelect: (id) => {
+      if (String(sel.value) === String(id)) return;
+      sel.value = String(id);
+      window.loadCentrosCustoForPreamble();
+    }
+  });
+  if (window.lucide) lucide.createIcons();
+};
+
+window.preambleCcMsgHtml = function(msg) {
+  return '<div class="ml-emp-filter-label" style="font-size: 0.72rem; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 6px;">Centros de Custo a vincular</div>'
+    + '<div style="color: #888; font-style: italic;">' + msg + '</div>';
+};
+
 window.loadCentrosCustoForPreamble = function(selectedIds = []) {
   const empSelect = document.getElementById("preamble-empresa");
   const ccListDiv = document.getElementById("preamble-cc-list");
   if (!empSelect || !ccListDiv) return;
   
   const empId = empSelect.value;
+  window._preambleCcVisiveis = [];
   if (!empId) {
-    ccListDiv.innerHTML = '<div style="color: #888; font-style: italic;">Selecione uma empresa primeiro.</div>';
+    ccListDiv.innerHTML = window.preambleCcMsgHtml("Selecione uma empresa primeiro.");
     return;
   }
   
@@ -45233,37 +45303,45 @@ window.loadCentrosCustoForPreamble = function(selectedIds = []) {
   let filteredCCs = allCCs.filter(cc => String(cc.idCompany) === String(empId) || String(cc.companyId) === String(empId));
   
   if (filteredCCs.length === 0) {
-    ccListDiv.innerHTML = '<div style="color: #888; font-style: italic;">Nenhum centro de custo associado a esta empresa (verifique se a API retorna companyId).</div>';
+    ccListDiv.innerHTML = window.preambleCcMsgHtml("Nenhum centro de custo associado a esta empresa (verifique se a API retorna companyId).");
     return;
   }
   
   // Ordenar conforme pedido: Empresa (já selecionada, então só CC do menor para maior)
   filteredCCs.sort((a, b) => a.id - b.id);
   
-  let html = '<div style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 250px; overflow-y: auto; padding-right: 5px;">';
-  filteredCCs.forEach(cc => {
-    // Verificar se já está vinculado a OUTRO preâmbulo
-    const currentEditId = document.getElementById("preamble-edit-id").value;
-    let vinculatedToOther = null;
-    if (AppState.preamblesList) {
-      vinculatedToOther = AppState.preamblesList.find(p => !p.deleted && p.id != currentEditId && p.centrosCustoIds && p.centrosCustoIds.includes(cc.id));
-    }
-    
-    const isChecked = window.currentPreambleSelectedCCs && window.currentPreambleSelectedCCs.includes(cc.id);
-    const disabled = vinculatedToOther ? 'disabled' : '';
-    const labelStyle = vinculatedToOther ? 'color: #aaa; text-decoration: line-through; background-color: #f5f5f5;' : 'background-color: #ffffff;';
-    const title = vinculatedToOther ? `Já vinculado ao Preâmbulo ${vinculatedToOther.id}` : '';
-    
-    html += `
-      <label style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid #ddd; border-radius: 12px; cursor: ${vinculatedToOther ? 'not-allowed' : 'pointer'}; ${labelStyle} transition: all 0.2s; box-shadow: 0 1px 2px rgba(0,0,0,0.05);" title="${title}" onmouseover="this.style.borderColor='#1b8253'" onmouseout="this.style.borderColor='#ddd'">
-        <input type="checkbox" class="preamble-cc-checkbox" value="${cc.id}" ${isChecked ? 'checked' : ''} ${disabled} onchange="window.togglePreambleCC(parseInt(this.value, 10), this.checked)" style="margin: 0; width: 12px; height: 12px;">
-        <span style="font-size: 0.8rem; font-weight: 500;">${cc.id}</span>
-      </label>
-    `;
+  window._preambleCcVisiveis = filteredCCs.map(cc => Number(cc.id)).filter(Number.isFinite);
+  const ccItems = filteredCCs.map(cc => {
+    const taken = window.preambleCcIdTakenByOther(cc.id);
+    const nome = String(cc.name || cc.nome || "").toUpperCase();
+    return {
+      id: String(cc.id),
+      label: String(cc.id) + (nome ? " - " + nome : "") + (taken ? " (JÁ NO PREÂMBULO " + taken.id + ")" : "")
+    };
   });
-  html += '</div>';
-  
-  ccListDiv.innerHTML = html;
+  const livres = () => (window._preambleCcVisiveis || []).filter(id => !window.preambleCcIdTakenByOther(id));
+  if (window.MlMultiSel) {
+    window.MlMultiSel.montar({
+      id: "preamble-cc-filtro",
+      slot: ccListDiv,
+      largura: "100%",
+      label: "Centros de Custo a vincular",
+      items: ccItems,
+      keepOrder: true,
+      emptyMeansAll: false,
+      emptyLabel: "Selecionar Centros de Custo",
+      countMode: true,
+      nouns: { singular: "centro de custo", plural: "centros de custo", noMatch: "Nenhum centro de custo com esse nome." },
+      getSelected: () => (window.currentPreambleSelectedCCs || []).map(String),
+      onToggle: (id, on) => {
+        // CC já vinculado a outro preâmbulo não pode ser marcado (antes era checkbox desabilitado)
+        if (on && window.preambleCcIdTakenByOther(id)) return;
+        window.togglePreambleCC(Number(id), on);
+      },
+      onAll: () => livres().forEach(id => window.togglePreambleCC(id, true)),
+      onNone: () => livres().forEach(id => window.togglePreambleCC(id, false))
+    });
+  }
   if (typeof window.expandPreambleSelectedCcChildren === "function") window.expandPreambleSelectedCcChildren();
   if (typeof window.updatePreambleSelectedBadges === "function") window.updatePreambleSelectedBadges();
 };
@@ -45295,11 +45373,7 @@ window.getPreambleCcChildren = function(ccId) {
   const mapped = (window.PREAMBLE_CC_CHILDREN && window.PREAMBLE_CC_CHILDREN[id]) || [];
   mapped.forEach(push);
   if (id % 100 === 0) push(id + 1);
-  const visible = new Set();
-  document.querySelectorAll(".preamble-cc-checkbox").forEach(cb => {
-    const n = Number(cb.value);
-    if (Number.isFinite(n)) visible.add(n);
-  });
+  const visible = new Set((window._preambleCcVisiveis || []).map(Number).filter(Number.isFinite));
   if (!visible.size && Array.isArray(AppState.cachedCostCenters)) {
     AppState.cachedCostCenters.forEach(cc => {
       const n = Number(cc && cc.id);
@@ -45308,15 +45382,13 @@ window.getPreambleCcChildren = function(ccId) {
   }
   return out.filter(childId => {
     if (!visible.has(childId)) return false;
-    const cb = document.querySelector(`.preamble-cc-checkbox[value="${childId}"]`);
-    if (cb && cb.disabled) return false;
     return !window.preambleCcIdTakenByOther(childId);
   });
 };
 
 window.syncPreambleCcCheckbox = function(ccId, checked) {
-  const cb = document.querySelector(`.preamble-cc-checkbox[value="${ccId}"]`);
-  if (cb && !cb.disabled) cb.checked = !!checked;
+  // O estado vive em currentPreambleSelectedCCs; só redesenha o filtro de CCs.
+  if (window.MlMultiSel && document.getElementById("preamble-cc-filtro")) window.MlMultiSel.atualizar("preamble-cc-filtro");
 };
 
 window.expandPreambleSelectedCcChildren = function() {
@@ -45355,11 +45427,9 @@ window.togglePreambleCC = function(ccId, isChecked) {
 };
 
 window.toggleAllPreambleCC = function(checked) {
-  const checkboxes = document.querySelectorAll('.preamble-cc-checkbox:not(:disabled)');
-  checkboxes.forEach(cb => {
-    cb.checked = checked;
-    window.togglePreambleCC(parseInt(cb.value, 10), checked);
-  });
+  (window._preambleCcVisiveis || [])
+    .filter(id => !window.preambleCcIdTakenByOther(id))
+    .forEach(id => window.togglePreambleCC(id, checked));
 };
 
 window.removePreambleSelectedCC = function(ccId) {
@@ -45369,6 +45439,7 @@ window.removePreambleSelectedCC = function(ccId) {
 };
 
 window.updatePreambleSelectedBadges = function() {
+  if (window.MlMultiSel && document.getElementById("preamble-cc-filtro")) window.MlMultiSel.atualizar("preamble-cc-filtro");
   const badgesContainer = document.getElementById("preamble-cc-selected-badges");
   if (!badgesContainer) return;
   
@@ -45387,16 +45458,7 @@ window.updatePreambleSelectedBadges = function() {
   badgesContainer.innerHTML = html;
 };
 
-// Fechar o dropdown de Centros de Custo ao clicar fora
-document.addEventListener('click', function(event) {
-  const dropdown = document.getElementById('preamble-cc-dropdown');
-  if (dropdown && (dropdown.hasAttribute('open') || dropdown.open)) {
-    if (!dropdown.contains(event.target)) {
-      dropdown.removeAttribute('open');
-      dropdown.open = false;
-    }
-  }
-}, true);
+// (o <details> de Centros de Custo virou MlEmpresaFilter, que já fecha ao clicar fora)
 
 window.openNewPreambleModal = async function() {
   window.currentPreambleSelectedCCs = [];
@@ -45417,9 +45479,11 @@ window.openNewPreambleModal = async function() {
   if (textEl) textEl.value = "";
   if (statusEl) statusEl.value = "Ativo";
   if (empSelect) empSelect.value = "";
+  window.preambleRenderEmpresaPicker();
   
   const ccListDiv = document.getElementById("preamble-cc-list");
-  if (ccListDiv) ccListDiv.innerHTML = '<div style="color: #888; font-style: italic;">Selecione uma empresa primeiro.</div>';
+  window._preambleCcVisiveis = [];
+  if (ccListDiv) ccListDiv.innerHTML = window.preambleCcMsgHtml("Selecione uma empresa primeiro.");
   
   const container = document.getElementById("preamble-responsibles-container");
   if (container) container.innerHTML = "";
@@ -45465,6 +45529,7 @@ window.selectPreambleForEdit = async function(id) {
     // Sempre chamamos loadCentrosCustoForPreamble para renderizar os checkboxes, 
     // passando os IDs que já estavam salvos neste preâmbulo.
     window.loadCentrosCustoForPreamble(p.centrosCustoIds || []);
+    window.preambleRenderEmpresaPicker();
   }
   
   const container = document.getElementById("preamble-responsibles-container");
@@ -53636,6 +53701,321 @@ window.toggleRelacionamentoFilters = function() {
   if (window.RelEmpPicker) window.RelEmpPicker.render();
 };
 
+/**
+ * Multi-seleção padrão (MlEmpresaFilter) com estado próprio — usado pelos filtros de Empresa / CC / Empreendimento.
+ * MlMultiSel.montar({ id, slot, label, items:[{id,label}], selectedIds, nouns, emptyLabel, onChange(ids) })
+ * Opcional: getItems(), getSelected(), onToggle(id,on), onAll(), onNone(), emptyMeansAll (padrão true), disabled,
+ *   largura ("100%" para ocupar o campo do formulário), literalAll (todos marcados mostra "N selecionado(s)").
+ * MlMultiSel.ativos(id) → null quando vazio ou todos marcados (= sem filtro); senão a lista de ids marcados.
+ */
+window.MlMultiSel = {
+  _st: {},
+
+  montar(cfg) {
+    if (!cfg || !cfg.id) return;
+    const prev = this._st[cfg.id];
+    const st = Object.assign({}, prev || {}, cfg);
+    const vivo = !!(prev && document.getElementById(cfg.id));
+    st.open = vivo ? !!prev.open : false;
+    st.query = vivo ? (prev.query || "") : "";
+    if (cfg.selectedIds) st.selected = cfg.selectedIds.map(String);
+    else if (!prev) st.selected = [];
+    this._st[cfg.id] = st;
+    this._bind(cfg.id);
+    this.render(cfg.id);
+  },
+
+  _items(id) {
+    const st = this._st[id];
+    if (!st) return [];
+    return (typeof st.getItems === "function" ? st.getItems() : st.items) || [];
+  },
+
+  get(id) {
+    const st = this._st[id];
+    if (!st) return [];
+    if (typeof st.getSelected === "function") return (st.getSelected() || []).map(String);
+    return (st.selected || []).slice();
+  },
+
+  /** Ids marcados que existem na lista; null = sem filtro (nada marcado ou todos marcados). */
+  ativos(id) {
+    const ids = new Set(this._items(id).map((x) => String(x.id)));
+    const sel = this.get(id).filter((x) => !ids.size || ids.has(x));
+    if (!sel.length) return null;
+    if (ids.size && sel.length >= ids.size) return null;
+    return sel;
+  },
+
+  set(id, ids, silent) {
+    const st = this._st[id];
+    if (!st) return;
+    st.selected = (ids || []).map(String);
+    this.atualizar(id);
+    if (!silent && typeof st.onChange === "function") st.onChange(this.get(id));
+  },
+
+  setItems(id, items) {
+    const st = this._st[id];
+    if (!st) return;
+    st.items = items || [];
+    const ok = new Set(st.items.map((x) => String(x.id)));
+    if (!st.getSelected) st.selected = (st.selected || []).filter((x) => ok.has(String(x)));
+    this.atualizar(id);
+  },
+
+  setDisabled(id, on) {
+    const st = this._st[id];
+    if (!st) return;
+    st.disabled = !!on;
+    if (on) { st.open = false; st.query = ""; }
+    this.atualizar(id);
+  },
+
+  _opts(id) {
+    const st = this._st[id];
+    return {
+      id,
+      label: st.label || "",
+      items: this._items(id),
+      selectedIds: this.get(id),
+      open: !!st.open,
+      query: st.query || "",
+      emptyMeansAll: st.emptyMeansAll !== false,
+      countMode: !!st.countMode,
+      nouns: st.nouns || null,
+      emptyLabel: st.emptyLabel || "",
+      extraClass: st.extraClass || "",
+      keepOrder: !!st.keepOrder,
+      literalAll: !!st.literalAll
+    };
+  },
+
+  _largura(id) {
+    const st = this._st[id];
+    const wrap = document.getElementById(id);
+    if (!st || !wrap || !st.largura) return;
+    wrap.style.width = st.largura;
+    wrap.style.maxWidth = "none";
+    wrap.style.minWidth = "0";
+    wrap.style.flex = "none";
+  },
+
+  _slot(id) {
+    const st = this._st[id];
+    if (!st) return null;
+    return typeof st.slot === "string" ? document.getElementById(st.slot) : st.slot;
+  },
+
+  render(id) {
+    const st = this._st[id];
+    const slot = this._slot(id);
+    if (!st || !slot || !window.MlEmpresaFilter) return;
+    slot.innerHTML = MlEmpresaFilter.html(this._opts(id));
+    this._largura(id);
+    const btn = slot.querySelector(".ml-emp-filter-btn");
+    if (btn) btn.disabled = !!st.disabled;
+    if (window.lucide) lucide.createIcons();
+  },
+
+  /** Atualiza botão e lista sem recriar o componente (mantém foco/rolagem). */
+  atualizar(id) {
+    const st = this._st[id];
+    if (!st || !window.MlEmpresaFilter) return;
+    const wrap = document.getElementById(id);
+    if (!wrap) { this.render(id); return; }
+    const o = this._opts(id);
+    wrap.classList.toggle("is-open", !!st.open);
+    const span = wrap.querySelector(".ml-emp-filter-btn span");
+    const txt = MlEmpresaFilter.buttonLabel(o.items, o.selectedIds, o.emptyMeansAll, o.countMode, o.nouns, o.emptyLabel, o.literalAll);
+    if (span) { span.textContent = txt; span.title = txt; }
+    const btn = wrap.querySelector(".ml-emp-filter-btn");
+    if (btn) btn.disabled = !!st.disabled;
+    const list = document.getElementById(id + "-list");
+    if (list) list.innerHTML = MlEmpresaFilter.listHtml(o);
+  },
+
+  _bind(id) {
+    if (!window.MlEmpresaFilter) return;
+    const self = this;
+    const changed = () => {
+      const st = self._st[id];
+      if (st && typeof st.onChange === "function") st.onChange(self.get(id));
+    };
+    MlEmpresaFilter.bind(id, {
+      toggleOpen() {
+        const st = self._st[id];
+        if (!st || st.disabled) return;
+        st.open = !st.open;
+        if (!st.open) st.query = "";
+        self.atualizar(id);
+        if (st.open) {
+          const inp = document.getElementById(id + "-search");
+          if (inp) { inp.value = ""; try { inp.focus(); } catch (e) {} }
+        }
+      },
+      close() {
+        const st = self._st[id];
+        if (!st) return;
+        st.open = false;
+        st.query = "";
+        const inp = document.getElementById(id + "-search");
+        if (inp) inp.value = "";
+        self.atualizar(id);
+      },
+      setQuery(q) {
+        const st = self._st[id];
+        if (!st) return;
+        st.query = q || "";
+        const list = document.getElementById(id + "-list");
+        if (list) list.innerHTML = MlEmpresaFilter.listHtml(self._opts(id));
+      },
+      toggleId(itemId, on) {
+        const st = self._st[id];
+        if (!st) return;
+        const sid = String(itemId);
+        if (typeof st.onToggle === "function") {
+          st.onToggle(sid, !!on);
+          self.atualizar(id);
+          return;
+        }
+        const cur = (st.selected || []).filter((x) => x !== sid);
+        st.selected = on ? cur.concat(sid) : cur;
+        self.atualizar(id);
+        changed();
+      },
+      selectAll() {
+        const st = self._st[id];
+        if (!st) return;
+        if (typeof st.onAll === "function") { st.onAll(); self.atualizar(id); return; }
+        st.selected = self._items(id).map((x) => String(x.id));
+        self.atualizar(id);
+        changed();
+      },
+      selectNone() {
+        const st = self._st[id];
+        if (!st) return;
+        if (typeof st.onNone === "function") { st.onNone(); self.atualizar(id); return; }
+        st.selected = [];
+        self.atualizar(id);
+        changed();
+      }
+    });
+  }
+};
+
+/**
+ * Escolha única no visual MlEmpresaFilter espelhando um <select> oculto (o select segue como fonte do valor
+ * e dispara o "change" de sempre). Mesmo padrão do RelEmpPicker (Buscar Cliente).
+ * window.mlEspelharSelect({ id, selectId, slotId, label, nouns, vazio }) → { render() }
+ */
+window.mlEspelharSelect = function(cfg) {
+  window._mlEspelhos = window._mlEspelhos || {};
+  if (window._mlEspelhos[cfg.id]) return window._mlEspelhos[cfg.id];
+  const p = {
+    open: false,
+    query: "",
+    bound: false,
+    select() { return document.getElementById(cfg.selectId); },
+    items() {
+      const sel = this.select();
+      if (!sel) return [];
+      return Array.from(sel.options)
+        .filter((o) => o.value !== "")
+        .map((o) => ({ id: String(o.value), label: String(o.textContent || "").trim().toUpperCase() }));
+    },
+    opts() {
+      const sel = this.select();
+      return {
+        id: cfg.id,
+        label: cfg.label || "Empreendimento",
+        items: this.items(),
+        selectedIds: sel && sel.value ? [String(sel.value)] : [],
+        open: this.open,
+        query: this.query,
+        single: true,
+        keepOrder: true,
+        emptyMeansAll: false,
+        nouns: cfg.nouns || { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." }
+      };
+    },
+    bind() {
+      if (this.bound || !window.MlEmpresaFilter) return;
+      this.bound = true;
+      const self = this;
+      MlEmpresaFilter.bind(cfg.id, {
+        toggleOpen() {
+          const sel = self.select();
+          if (sel && sel.disabled) return;
+          self.open = !self.open;
+          if (!self.open) self.query = "";
+          self.render();
+        },
+        close() { self.open = false; self.query = ""; self.render(); },
+        setQuery(q) {
+          self.query = q || "";
+          const list = document.getElementById(cfg.id + "-list");
+          if (list) list.innerHTML = MlEmpresaFilter.listHtml(self.opts());
+        },
+        toggleId(itemId, on) {
+          const sel = self.select();
+          if (!sel) return;
+          self.open = false;
+          self.query = "";
+          const novo = on ? String(itemId) : "";
+          if (String(sel.value) !== novo) {
+            sel.value = novo;
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          self.render();
+        },
+        selectNone() {
+          const sel = self.select();
+          if (!sel) return;
+          self.open = false;
+          if (sel.value !== "") {
+            sel.value = "";
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          self.render();
+        }
+      });
+    },
+    observar() {
+      const sel = this.select();
+      if (!sel || sel._mlEspelhoObs || typeof MutationObserver !== "function") return;
+      sel._mlEspelhoObs = true;
+      new MutationObserver(() => this.render()).observe(sel, { childList: true, attributes: true, attributeFilter: ["disabled"] });
+    },
+    render() {
+      const slot = document.getElementById(cfg.slotId);
+      const sel = this.select();
+      if (!slot || !sel || !window.MlEmpresaFilter) return;
+      this.bind();
+      this.observar();
+      if (sel.disabled) { this.open = false; this.query = ""; }
+      slot.innerHTML = MlEmpresaFilter.html(this.opts());
+      const wrap = document.getElementById(cfg.id);
+      if (wrap) { wrap.style.width = "100%"; wrap.style.maxWidth = "none"; wrap.style.minWidth = "0"; wrap.style.flex = "none"; }
+      const btn = slot.querySelector(".ml-emp-filter-btn");
+      if (btn) {
+        btn.disabled = !!sel.disabled;
+        if (!sel.value) {
+          const span = btn.querySelector("span");
+          if (span) span.textContent = this.items().length ? (cfg.vazio || "Selecione...") : "Carregando empreendimentos...";
+        }
+      }
+      if (window.lucide) lucide.createIcons();
+      if (this.open) {
+        const input = document.getElementById(cfg.id + "-search");
+        if (input) { input.focus(); const len = input.value.length; input.setSelectionRange(len, len); }
+      }
+    }
+  };
+  window._mlEspelhos[cfg.id] = p;
+  return p;
+};
+
 /** Empreendimento da Buscar Cliente no padrão Integra (busca + escolha única); o <select> oculto segue como fonte do valor. */
 window.RelEmpPicker = {
   id: "rel-emp-filter",
@@ -57233,59 +57613,8 @@ window.initAdvFiltersUI = function() {
             }
 
             // Lógica de cruzamento avançado (Empresa <-> CCusto <-> Cidade)
-            if (container && ['adv-dropdown-empresa-container', 'adv-dropdown-ccusto-container', 'adv-dropdown-cidade-container'].includes(container.id)) {
-                
-                const selEmp = Array.from(document.querySelectorAll('#adv-dropdown-empresa-container input[type="checkbox"]:checked')).map(cb => cb.value);
-                const selCc = Array.from(document.querySelectorAll('#adv-dropdown-ccusto-container input[type="checkbox"]:checked')).map(cb => cb.value);
-                const selCid = Array.from(document.querySelectorAll('#adv-dropdown-cidade-container input[type="checkbox"]:checked')).map(cb => cb.value);
-
-                const validEmp = new Set();
-                const validCc = new Set();
-                const validCid = new Set();
-
-                if (window.advFiltersMapLinks) {
-                    window.advFiltersMapLinks.forEach(link => {
-                        const matchEmp = selEmp.length === 0 || selEmp.includes(link.empresa);
-                        const matchCc = selCc.length === 0 || selCc.includes(link.ccusto);
-                        const matchCid = selCid.length === 0 || selCid.includes(link.cidade);
-
-                        if (matchCc && matchCid) validEmp.add(link.empresa);
-                        if (matchEmp && matchCid) validCc.add(link.ccusto);
-                        if (matchEmp && matchCc) validCid.add(link.cidade);
-                    });
-                }
-
-                const updateContainer = (id, validSet) => {
-                    const c = document.getElementById(id);
-                    if (!c) return;
-                    const searchInput = c.querySelector('.adv-dropdown-search input');
-                    const term = searchInput ? searchInput.value.toLowerCase() : '';
-                    
-                    c.querySelectorAll('.adv-dropdown-item').forEach(item => {
-                        const val = item.querySelector('input').value;
-                        const isGloballyEmpty = selEmp.length === 0 && selCc.length === 0 && selCid.length === 0;
-                        
-                        if (isGloballyEmpty || validSet.has(val)) {
-                            item.classList.remove('hidden-by-empresa');
-                            const text = item.querySelector('span').innerText.toLowerCase();
-                            item.style.display = (!term || text.includes(term)) ? 'flex' : 'none';
-                        } else {
-                            item.classList.add('hidden-by-empresa');
-                            item.style.display = 'none';
-                            const cb = item.querySelector('input');
-                            if (cb.checked) {
-                                cb.checked = false;
-                                const btnSpan = c.querySelector('.adv-dropdown-btn span');
-                                const count = c.querySelectorAll('input[type="checkbox"]:checked').length;
-                                if (btnSpan) btnSpan.innerText = count > 0 ? `${count} selecionado(s)` : 'Todos';
-                            }
-                        }
-                    });
-                };
-
-                updateContainer('adv-dropdown-empresa-container', validEmp);
-                updateContainer('adv-dropdown-ccusto-container', validCc);
-                updateContainer('adv-dropdown-cidade-container', validCid);
+            if (container && container.id === 'adv-dropdown-cidade-container') {
+                window.advFiltersCruzar();
             }
         }
     });
@@ -57294,6 +57623,60 @@ window.initAdvFiltersUI = function() {
 document.addEventListener('DOMContentLoaded', () => {
     window.initAdvFiltersUI();
 });
+
+/** Cruzamento Empresa <-> CCusto <-> Cidade. Empresa e CC usam MlEmpresaFilter (MlMultiSel); Cidade segue no dropdown antigo. */
+window.advFiltersCruzar = function() {
+    const MS = window.MlMultiSel;
+    const selEmp = MS ? MS.get('adv-filtro-empresa') : [];
+    const selCc = MS ? MS.get('adv-filtro-ccusto') : [];
+    const selCid = Array.from(document.querySelectorAll('#adv-dropdown-cidade-container input[type="checkbox"]:checked')).map(cb => cb.value);
+
+    const validEmp = new Set();
+    const validCc = new Set();
+    const validCid = new Set();
+    if (window.advFiltersMapLinks) {
+        window.advFiltersMapLinks.forEach(link => {
+            const matchEmp = selEmp.length === 0 || selEmp.includes(link.empresa);
+            const matchCc = selCc.length === 0 || selCc.includes(link.ccusto);
+            const matchCid = selCid.length === 0 || selCid.includes(link.cidade);
+            if (matchCc && matchCid) validEmp.add(link.empresa);
+            if (matchEmp && matchCid) validCc.add(link.ccusto);
+            if (matchEmp && matchCc) validCid.add(link.cidade);
+        });
+    }
+    const isGloballyEmpty = selEmp.length === 0 && selCc.length === 0 && selCid.length === 0;
+
+    // Itens fora do cruzamento somem da lista e são desmarcados (igual ao dropdown antigo).
+    if (MS) {
+        const empAll = window._advEmpItemsAll || [];
+        const ccAll = window._advCcItemsAll || [];
+        MS.setItems('adv-filtro-empresa', isGloballyEmpty ? empAll : empAll.filter(i => validEmp.has(String(i.id))));
+        MS.setItems('adv-filtro-ccusto', isGloballyEmpty ? ccAll : ccAll.filter(i => validCc.has(String(i.id))));
+    }
+
+    const c = document.getElementById('adv-dropdown-cidade-container');
+    if (!c) return;
+    const searchInput = c.querySelector('.adv-dropdown-search input');
+    const term = searchInput ? searchInput.value.toLowerCase() : '';
+    c.querySelectorAll('.adv-dropdown-item').forEach(item => {
+        const val = item.querySelector('input').value;
+        if (isGloballyEmpty || validCid.has(val)) {
+            item.classList.remove('hidden-by-empresa');
+            const text = item.querySelector('span').innerText.toLowerCase();
+            item.style.display = (!term || text.includes(term)) ? 'flex' : 'none';
+        } else {
+            item.classList.add('hidden-by-empresa');
+            item.style.display = 'none';
+            const cb = item.querySelector('input');
+            if (cb.checked) {
+                cb.checked = false;
+                const btnSpan = c.querySelector('.adv-dropdown-btn span');
+                const count = c.querySelectorAll('input[type="checkbox"]:checked').length;
+                if (btnSpan) btnSpan.innerText = count > 0 ? `${count} selecionado(s)` : 'Todos';
+            }
+        }
+    });
+};
 
 window.openAdvFiltersModal = function(context = 'fila') {
     window.currentAdvFilterContext = context;
@@ -57390,11 +57773,28 @@ window.openAdvFiltersModal = function(context = 'fila') {
         const opItems = Array.from(operators).sort().map(o => ({id: o, label: o}));
         renderDropdown('adv-dropdown-operador-container', opItems, window.advFilters.operador);
 
-        const compItems = Array.from(companies.entries()).map(([k,v]) => ({id: k, label: String(v).toUpperCase()})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
-        renderDropdown('adv-dropdown-empresa-container', compItems, window.advFilters.empresa);
-
-        const ccItems = Array.from(ccustos.entries()).map(([k,v]) => ({id: k, label: v.label, companyId: v.companyId})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
-        renderDropdown('adv-dropdown-ccusto-container', ccItems, window.advFilters.ccusto, true);
+        const compItems = Array.from(companies.entries()).map(([k,v]) => ({id: String(k), label: String(v).toUpperCase()})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
+        const ccItems = Array.from(ccustos.entries()).map(([k,v]) => ({id: String(k), label: String(v.label).toUpperCase(), companyId: v.companyId})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
+        window._advEmpItemsAll = compItems;
+        window._advCcItemsAll = ccItems;
+        if (window.MlMultiSel) {
+            const comum = { largura: '100%', literalAll: true, keepOrder: true, onChange: () => window.advFiltersCruzar() };
+            window.MlMultiSel.montar(Object.assign({
+                id: 'adv-filtro-empresa',
+                slot: 'adv-dropdown-empresa-container',
+                label: 'Empresas',
+                items: compItems,
+                selectedIds: (window.advFilters.empresa || []).map(String)
+            }, comum));
+            window.MlMultiSel.montar(Object.assign({
+                id: 'adv-filtro-ccusto',
+                slot: 'adv-dropdown-ccusto-container',
+                label: 'Centros de Custo',
+                items: ccItems,
+                selectedIds: (window.advFilters.ccusto || []).map(String),
+                nouns: { singular: 'centro de custo', plural: 'centros de custo', noMatch: 'Nenhum centro de custo com esse nome.' }
+            }, comum));
+        }
 
         const isSubjudiceCtx = context === 'subjudice';
         const isZeropaidCtx = context === 'zeropaid';
@@ -57489,8 +57889,7 @@ window.openAdvFiltersModal = function(context = 'fila') {
                 (window.advFilters.ccusto && window.advFilters.ccusto.length > 0) || 
                 (window.advFilters.cidade && window.advFilters.cidade.length > 0)) {
                 
-                const firstCb = document.querySelector('#adv-dropdown-empresa-container .adv-dropdown-item input[type="checkbox"]');
-                if (firstCb) firstCb.dispatchEvent(new Event('change', { bubbles: true }));
+                window.advFiltersCruzar();
             }
         }, 100);
         
@@ -57603,8 +58002,8 @@ window.applyAdvFilters = async function(keepOpen = false) {
     };
 
     window.advFilters.cidade = getDropdown('adv-dropdown-cidade-container');
-    window.advFilters.empresa = getDropdown('adv-dropdown-empresa-container');
-    window.advFilters.ccusto = getDropdown('adv-dropdown-ccusto-container');
+    window.advFilters.empresa = window.MlMultiSel ? window.MlMultiSel.get('adv-filtro-empresa') : [];
+    window.advFilters.ccusto = window.MlMultiSel ? window.MlMultiSel.get('adv-filtro-ccusto') : [];
     window.advFilters.operador = getDropdown('adv-dropdown-operador-container');
     
     // Sincronizar visualmente as abas de operador (filtros rápidos)
@@ -57771,6 +58170,11 @@ window.clearAdvFilters = function() {
     
     document.querySelectorAll('.adv-dropdown-container input[type="checkbox"]').forEach(cb => cb.checked = false);
     document.querySelectorAll('.adv-dropdown-btn span').forEach(s => s.innerText = 'Todos');
+    if (window.MlMultiSel) {
+        window.MlMultiSel.set('adv-filtro-empresa', [], true);
+        window.MlMultiSel.set('adv-filtro-ccusto', [], true);
+        window.advFiltersCruzar();
+    }
 
     window.applyAdvFilters(true);
 };
@@ -61559,7 +61963,7 @@ window.closeMapaJuridico = function() {
   }
 };
 
-window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
 window._mapaJuridicoEmpOpen = false;
 window._mapaJuridicoEmpQuery = "";
 window._mapaJuridicoCompanyOptions = [];
@@ -61592,6 +61996,7 @@ window.mapaJuridicoCompanyOf = function(c) {
 window.mapaJuridicoApplyCompanyFilter = function() {
   const f = window._mapaJuridicoFilters || (window._mapaJuridicoFilters = {});
   f.emp = "";
+  f.emps = [];
   window.mapaJuridicoFillEmpSelect();
   const keep = window.mapaJuridicoUniqueClients();
   if (f.customerId && !keep.some(c => String(c.customerId) === String(f.customerId))) {
@@ -61761,7 +62166,7 @@ window.mapaJuridicoClientMatches = function(c) {
   const owner = typeof window.mapaJuridicoCompanyOf === "function" ? window.mapaJuridicoCompanyOf(c) : String(c.companyId || "");
   if (companyIds.length && !companyIds.includes(owner)) return false;
   const cc = (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "";
-  if (f.emp && String(cc) !== String(f.emp)) return false;
+  if (!window.mapaJuridicoEmpMatch(cc)) return false;
   if (f.customerId && String(c.customerId) !== String(f.customerId)) return false;
   const q = String(f.q || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (q && !f.customerId) {
@@ -61827,22 +62232,45 @@ window.mapaJuridicoFillEmpSelect = function() {
   }
   const opts = Object.keys(map).map(id => ({ id, name: map[id] }))
     .sort((a, b) => String(a.name).localeCompare(String(b.name), "pt-BR"));
-  if (f.emp && !opts.some(o => String(o.id) === String(f.emp))) {
-    window._mapaJuridicoFilters.emp = "";
-  }
-  const current = window._mapaJuridicoFilters.emp || "";
-  sel.innerHTML = `<option value="">Todos</option>` + opts.map(o =>
-    `<option value="${String(o.id).replace(/"/g, "&quot;")}">${String(o.name).replace(/</g, "&lt;")}</option>`
-  ).join("");
-  sel.value = current;
+  const ok = new Set(opts.map(o => String(o.id)));
+  const ff = window._mapaJuridicoFilters;
+  ff.emps = (Array.isArray(ff.emps) ? ff.emps : (ff.emp ? [String(ff.emp)] : [])).map(String).filter(id => ok.has(id));
+  ff.emp = ff.emps.length === 1 ? ff.emps[0] : "";
+  if (!window.MlMultiSel) return;
+  window.MlMultiSel.montar({
+    id: "mapa-juridico-emp",
+    slot: sel,
+    label: "Empreendimento",
+    largura: "100%",
+    keepOrder: true,
+    items: opts.map(o => ({ id: String(o.id), label: String(o.name) })),
+    getSelected: () => ((window._mapaJuridicoFilters || {}).emps || []).map(String),
+    onToggle: (id, on) => {
+      const cur = ((window._mapaJuridicoFilters || {}).emps || []).map(String).filter(x => x !== String(id));
+      window.mapaJuridicoSetFilter("emps", on ? cur.concat(String(id)) : cur);
+    },
+    onAll: () => window.mapaJuridicoSetFilter("emps", opts.map(o => String(o.id))),
+    onNone: () => window.mapaJuridicoSetFilter("emps", []),
+    nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." }
+  });
+};
+
+/** Empreendimento do Mapa Jurídico (vários): vazio ou todos marcados = sem filtro. */
+window.mapaJuridicoEmpMatch = function(cc) {
+  const f = window._mapaJuridicoFilters || {};
+  const emps = Array.isArray(f.emps) ? f.emps.map(String) : (f.emp ? [String(f.emp)] : []);
+  if (!emps.length) return true;
+  const st = window.MlMultiSel && window.MlMultiSel._st["mapa-juridico-emp"];
+  const total = st && Array.isArray(st.items) ? st.items.length : 0;
+  if (total && emps.length >= total) return true;
+  return emps.indexOf(String(cc)) >= 0;
 };
 
 window.mapaJuridicoClearFilters = function() {
-  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoClientQuery = "";
   window._mapaJuridicoEmpOpen = false;
   window._mapaJuridicoEmpQuery = "";
-  const emp2 = document.getElementById("mapa-filtro-emp");
   const prazo = document.getElementById("mapa-filtro-prazo");
   const busca = document.getElementById("mapa-filtro-busca");
   const nDias = document.querySelector("#mapa-juridico-ndias-wrap input");
@@ -61854,7 +62282,6 @@ window.mapaJuridicoClearFilters = function() {
   if (nWrap) nWrap.style.display = "none";
   if (box) box.style.display = "none";
   window.mapaJuridicoFillEmpSelect();
-  if (emp2) emp2.value = "";
   if (typeof window.mapaJuridicoMountEmpresaFilter === "function") window.mapaJuridicoMountEmpresaFilter();
   window.mapaJuridicoRenderClientList();
   window.mapaJuridicoShowMap();
@@ -61862,14 +62289,20 @@ window.mapaJuridicoClearFilters = function() {
 };
 
 window.mapaJuridicoSetFilter = function(key, val) {
-  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoFilters[key] = val;
   if (key === "company") {
     window._mapaJuridicoFilters.companyIds = val ? [String(val)] : [];
     window._mapaJuridicoFilters.emp = "";
+    window._mapaJuridicoFilters.emps = [];
     window.mapaJuridicoFillEmpSelect();
   }
-  if (key === "company" || key === "emp") {
+  if (key === "emp") window._mapaJuridicoFilters.emps = val ? [String(val)] : [];
+  if (key === "emps") {
+    window._mapaJuridicoFilters.emps = (val || []).map(String);
+    window._mapaJuridicoFilters.emp = window._mapaJuridicoFilters.emps.length === 1 ? window._mapaJuridicoFilters.emps[0] : "";
+  }
+  if (key === "company" || key === "emp" || key === "emps") {
     const keep = window.mapaJuridicoUniqueClients();
     if (window._mapaJuridicoFilters.customerId && !keep.some(c => String(c.customerId) === String(window._mapaJuridicoFilters.customerId))) {
       window._mapaJuridicoFilters.customerId = "";
@@ -61930,7 +62363,7 @@ window.mapaJuridicoUniqueClients = function() {
     const owner = typeof window.mapaJuridicoCompanyOf === "function" ? window.mapaJuridicoCompanyOf(c) : String(c.companyId || "");
     if (companyIds.length && !companyIds.includes(owner)) return;
     const cc = (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "";
-    if (f.emp && String(cc) !== String(f.emp)) return;
+    if (!window.mapaJuridicoEmpMatch(cc)) return;
     const id = String(c.customerId);
     if (!seen.has(id)) seen.set(id, c);
   });
@@ -61977,7 +62410,7 @@ window.mapaJuridicoOpenClientList = function() {
 
 window.mapaJuridicoPickClient = function(id) {
   const sid = String(id || "");
-  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoFilters.customerId = sid;
   window._mapaJuridicoClientQuery = "";
   const input = document.getElementById("mapa-filtro-busca");
@@ -63170,7 +63603,7 @@ window.showMapaJuridicoOverlay = function(ui) {
   // Dentro da aba do menu (tela normal, sem Fechar); sem a aba, cai no modo janela antigo.
   const aba = document.getElementById("tab-mapa-juridico");
   const naTela = !!aba;
-  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoEmpOpen = false;
   window._mapaJuridicoEmpQuery = "";
   window._mapaJuridicoCompanyOptions = ui.companyOptions || [];
@@ -63215,6 +63648,7 @@ window.showMapaJuridicoOverlay = function(ui) {
       #mapa-juridico-overlay .mapa-filtros > .mapa-filtro-cliente { flex: 1.4 1 260px; }
       #mapa-filtro-empresa-wrap { position: relative; z-index: 42; overflow: visible; }
       #mapa-filtro-empresa-wrap .ml-emp-filter { width: 100%; max-width: none; min-width: 0; }
+      #mapa-filtro-emp { position: relative; z-index: 41; overflow: visible; }
       #mapa-juridico-overlay .mapa-filtro-rot {
         min-width: 0; display: block; font-size: 0.7rem; font-weight: 700; color: #64748b;
         text-transform: uppercase; letter-spacing: 0.04em;
@@ -63265,12 +63699,7 @@ window.showMapaJuridicoOverlay = function(ui) {
         </div>
         <div class="mapa-filtros">
           <div id="mapa-filtro-empresa-wrap"></div>
-          <label class="mapa-filtro-rot">Empreendimento
-            <select id="mapa-filtro-emp" onchange="mapaJuridicoSetFilter('emp', this.value)">
-              <option value="">Todos</option>
-              ${(ui.empOptions || []).map(o => `<option value="${String(o.id).replace(/"/g, "&quot;")}">${String(o.name).replace(/</g, "&lt;")}</option>`).join("")}
-            </select>
-          </label>
+          <div id="mapa-filtro-emp"></div>
           <label class="mapa-filtro-rot">Prazo da etapa
             <select id="mapa-filtro-prazo" onchange="mapaJuridicoSetFilter('prazo', this.value)">
               <option value="">Todos</option>

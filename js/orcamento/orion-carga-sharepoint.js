@@ -278,8 +278,12 @@ const OrionCargaSharepointApp = {
     const pendF = t ? pend.filter((x) => (x.origem + " " + x.descricao + " " + (x.tipo === "CENTRO_CUSTO" ? "obra / cc" : "plano financeiro")).toLowerCase().indexOf(t) >= 0) : pend;
     const optsCc = this.ccs().sort((a, b) => a.id.localeCompare(b.id, "pt-BR", { numeric: true })).map((c) => `<option value="${this.esc(c.id + " - " + c.nome)}">`).join("");
     const optsPl = ((this.catalogo && this.catalogo.planos) || []).map((p) => `<option value="${this.esc(p.id + " - " + p.nome)}">`).join("");
-    const linhasPend = pendF.map((x) => { const k = x.tipo + "|" + x.origem; return `<tr><td>${x.tipo === "CENTRO_CUSTO" ? "Obra / CC" : "Plano financeiro"}</td><td style="white-space:normal">${this.esc(x.descricao)}<div style="font-size:0.66rem;color:#64748b">${this.esc(x.pastas.join(", "))}</div></td>
-      <td><input class="idx-select" style="height:34px;width:100%" list="${x.tipo === "CENTRO_CUSTO" ? "ocs-l-cc" : "ocs-l-pl"}" placeholder="Digite o código ou o nome…" value="${this.esc(this.escolha[k] || "")}" oninput="OrionCargaSharepointApp.escolher('${this.esc(k).replace(/'/g, "\\'")}', this.value)"></td></tr>`; }).join("");
+    // Obra / CC: seletor único padrão (MlSelectUnico), um id por linha; plano financeiro continua com a lista digitável
+    const usaSel = !!window.MlSelectUnico;
+    const itensCc = usaSel ? this.ccs().sort((a, b) => a.id.localeCompare(b.id, "pt-BR", { numeric: true })).map((c) => ({ id: String(c.id), label: c.nome || "" })) : [];
+    const selCc = [];
+    const linhasPend = pendF.map((x, idx) => { const k = x.tipo + "|" + x.origem; return `<tr><td>${x.tipo === "CENTRO_CUSTO" ? "Obra / CC" : "Plano financeiro"}</td><td style="white-space:normal">${this.esc(x.descricao)}<div style="font-size:0.66rem;color:#64748b">${this.esc(x.pastas.join(", "))}</div></td>
+      <td>${usaSel && x.tipo === "CENTRO_CUSTO" ? this.ccSelLinha("ocs-cc-" + idx, k, itensCc, selCc) : `<input class="idx-select" style="height:34px;width:100%" list="${x.tipo === "CENTRO_CUSTO" ? "ocs-l-cc" : "ocs-l-pl"}" placeholder="Digite o código ou o nome…" value="${this.esc(this.escolha[k] || "")}" oninput="OrionCargaSharepointApp.escolher('${this.esc(k).replace(/'/g, "\\'")}', this.value)">`}</td></tr>`; }).join("");
     const nSel = Object.values(this.escolha).filter(Boolean).length;
     const nProntas = (this.pastas || []).filter((p) => this.marcadas[p.descricao] && pronta(p)).length;
     const card = (t1, v, s) => `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;background:#fff"><div style="font-size:0.68rem;color:#64748b;text-transform:uppercase">${t1}</div><div style="font-size:1.4rem;font-weight:800;color:#0f172a">${v}</div><div style="font-size:0.7rem;color:#94a3b8">${s}</div></div>`;
@@ -308,6 +312,19 @@ const OrionCargaSharepointApp = {
           <thead><tr><th>Tipo</th><th>Nome na planilha</th><th>Vincular com o Integra</th></tr></thead><tbody>${linhasPend || `<tr><td colspan="3" style="text-align:center;padding:14px">Nenhuma pendência para a busca.</td></tr>`}</tbody></table></div>
           <datalist id="ocs-l-cc">${optsCc}</datalist><datalist id="ocs-l-pl">${optsPl}</datalist>`
         : `<div style="padding:16px;text-align:center;border:1px dashed #cbd5e1;border-radius:8px;color:#64748b;font-size:0.8rem">Nenhuma pendência. Tudo pronto para a carga.</div>`}` : ""}`;
+    if (selCc.length) {
+      if (window.lucide) window.lucide.createIcons();
+      selCc.forEach(([id, k]) => MlSelectUnico.bind(id, { onSelect: (cc) => this.escolher(k, cc) }));
+    }
+  },
+
+  /** Obra / CC de uma linha do de-para: MlSelectUnico com id único. O valor guardado em escolha[k] é o código
+   *  (codigoEscolhido lê igual a "código - nome"); um valor atual fora da lista continua aparecendo. */
+  ccSelLinha(id, k, itensCc, selCc) {
+    const atual = this.escolha[k] ? this.codigoEscolhido("CENTRO_CUSTO", this.escolha[k]) : "";
+    const items = atual && !itensCc.some((c) => c.id === atual) ? itensCc.concat([{ id: atual, label: "(fora da lista)" }]) : itensCc;
+    selCc.push([id, k]);
+    return MlSelectUnico.html({ id, items, selectedId: atual, placeholder: "Digite o código ou o nome…" });
   }
 };
 window.OrionCargaSharepointApp = OrionCargaSharepointApp;

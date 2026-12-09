@@ -2460,6 +2460,49 @@ const OrcamentoRepassesApp = {
     return String(nome || "Sócio");
   },
 
+  /** Centros de custo da obra (ou da sociedade) que entram na conta: seleção múltipla padrão (MlEmpresaFilter).
+   *  Marcado = inAccount; o valor gravado é o mesmo das antigas caixinhas. */
+  paintCcsObra(centros, sociedade) {
+    const box = document.getElementById("orc-rep-ccs-box");
+    if (!box || !window.MlEmpresaFilter) return;
+    const chave = centros.map((c) => String(c.id)).join(",");
+    if (this._ccsChave !== chave) { this._ccsChave = chave; this.ccsAberto = false; this.ccsBusca = ""; }
+    const items = centros.map((c) => ({ id: String(c.id), label: String(c.id) + (c.name ? " — " + c.name : "") }));
+    const opts = () => ({
+      id: "orc-rep-ccs",
+      label: sociedade ? "Centros de custo da sociedade" : "Centros de custo da obra",
+      items,
+      selectedIds: centros.filter((c) => c.inAccount !== false).map((c) => String(c.id)),
+      open: !!this.ccsAberto,
+      query: this.ccsBusca || "",
+      keepOrder: true,
+      emptyMeansAll: false,
+      emptyLabel: "Nenhum centro marcado",
+      nouns: { singular: "centro de custo", plural: "centros de custo", none: "Nenhum centro de custo", noMatch: "Nenhum centro de custo com esse nome." }
+    });
+    box.innerHTML = MlEmpresaFilter.html(opts());
+    const marcarTodos = (on) => {
+      centros.forEach((c) => { c.inAccount = !!on; });
+      const app = this.appPar();
+      if (app && typeof app.persist === "function") app.persist();
+      this.ccsAberto = true;
+      this.paintCorpo();
+    };
+    MlEmpresaFilter.bind("orc-rep-ccs", {
+      toggleOpen: () => { this.ccsAberto = !this.ccsAberto; if (!this.ccsAberto) this.ccsBusca = ""; this.paintCcsObra(centros, sociedade); },
+      close: () => { this.ccsAberto = false; this.ccsBusca = ""; this.paintCcsObra(centros, sociedade); },
+      setQuery: (q) => {
+        this.ccsBusca = q || "";
+        const list = document.getElementById("orc-rep-ccs-list");
+        if (list) list.innerHTML = MlEmpresaFilter.listHtml(opts());
+      },
+      toggleId: (id, on) => { this.ccsAberto = true; this.marcarCc(id, on); },
+      selectAll: () => marcarTodos(true),
+      selectNone: () => marcarTodos(false)
+    });
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+  },
+
   marcarCc(ccId, on) {
     const part = this.partAtual();
     const app = this.appPar();
@@ -2582,7 +2625,9 @@ const OrcamentoRepassesApp = {
           <button type="button" role="tab" aria-selected="${visao === "terrenista" ? "true" : "false"}" class="ml-tab${visao === "terrenista" ? " is-active" : ""}" data-rep-visao="terrenista"><i data-lucide="landmark"></i> Terrenista</button>
           <button type="button" role="tab" aria-selected="${visao === "empreendedor" ? "true" : "false"}" class="ml-tab${visao === "empreendedor" ? " is-active" : ""}" data-rep-visao="empreendedor"><i data-lucide="users"></i> Empreendedor</button>
         </div>`
-      : (centros.length
+      : (centros.length && window.MlEmpresaFilter
+      ? "" // pintado por paintCcsObra (filtro padrão MlEmpresaFilter)
+      : centros.length
       ? centros.map((c) => {
         const on = c.inAccount !== false;
         const nome = c.name ? " — " + c.name : "";
@@ -2597,7 +2642,7 @@ const OrcamentoRepassesApp = {
     body.innerHTML = `
       <div class="ml-tabs orc-rep-tabs" role="tablist">${abas}</div>
       ${sociedade ? "" : (obras ? `<div class="ml-tabs orc-rep-obras" role="tablist">${obras}</div>` : `<p class="orc-est-nota">Esta prestação ainda não tem obra.</p>`)}
-      <div class="orc-rep-ccs">${marcas}</div>
+      <div class="orc-rep-ccs" id="orc-rep-ccs-box">${marcas}</div>
       <div class="orc-rep-resumo">
         <span><strong>${OrcEst.esc(card.nome)}</strong> <span class="orc-rep-sub">${OrcEst.esc((card.companyId ? card.companyId + " — " : "") + card.empresa)}</span> ${rateio}</span>
         <span class="orc-rep-valor"><span>${sociedade || visao === "empreendedor" ? "Variação — distribuição" : (visao === "terrenista" || card.centroParceiro || card.rateio || card.extra ? "Variação — repasse" : "Variação — total da obra")}</span><b>${OrcEst.money(this.soma(card.variacao))}</b></span>
@@ -2623,6 +2668,7 @@ const OrcamentoRepassesApp = {
     body.querySelectorAll("[data-rep-visao]").forEach((btn) => {
       btn.addEventListener("click", () => this.setVisaoAracari(btn.getAttribute("data-rep-visao")));
     });
+    if (!aracari && centros.length && window.MlEmpresaFilter) this.paintCcsObra(centros, sociedade);
     body.querySelectorAll("[data-rep-cc]").forEach((el) => {
       el.addEventListener("change", () => this.marcarCc(el.getAttribute("data-rep-cc"), el.checked));
     });

@@ -447,7 +447,10 @@
             <button type="button" class="btn btn-fechar" onclick="AcompanhamentoObraApp.fechar()">Fechar</button>
           </div>
           <div class="aobra-form">
-            ${atual ? `<input type="hidden" id="aobra-id" value="${this.esc(atual.id)}">` : `<label class="aobra-campo">Empreendimento
+            ${atual ? `<input type="hidden" id="aobra-id" value="${this.esc(atual.id)}">` : window.MlSelectUnico ? `<div class="aobra-campo">
+              <div id="aobra-emp-slot">${this.htmlSelectEmp("")}</div>
+              <input type="hidden" id="aobra-id" value="">
+            </div>` : `<label class="aobra-campo">Empreendimento
               <div class="aobra-combo">
                 <input type="text" id="aobra-busca" placeholder="Digite ID, nome ou escolha na lista..." value="" autocomplete="off">
                 <input type="hidden" id="aobra-id" value="">
@@ -465,12 +468,44 @@
         </div>`;
       ov.classList.add("active");
       if (window.lucide) window.lucide.createIcons();
-      if (!atual) {
+      if (!atual && window.MlSelectUnico) {
+        // seletor padrão (MlSelectUnico): pinta já e de novo quando a lista de empreendimentos chegar
+        this.ligarSelectEmp();
+        this.listaEmpreendimentos().then(() => this.pintarSelectEmp()).catch(() => this.pintarSelectEmp());
+      } else if (!atual) {
         this.ligarBusca();
         const buscaInput = document.getElementById("aobra-busca");
         if (buscaInput) buscaInput.focus();
         this.listaEmpreendimentos().catch(() => {});
       }
+    },
+
+    htmlSelectEmp(sel) {
+      return window.MlSelectUnico.html({
+        id: "aobra-emp",
+        label: "Empreendimento",
+        items: (this._emps || []).map((e) => ({ id: String(e.id), label: this.nomeExibicao(e) })),
+        selectedId: sel,
+        placeholder: this._emps ? "Digite ID, nome ou escolha na lista..." : "Carregando empreendimentos..."
+      });
+    },
+
+    ligarSelectEmp() {
+      window.MlSelectUnico.bind("aobra-emp", {
+        onSelect: (id) => {
+          const hid = document.getElementById("aobra-id");
+          if (hid) hid.value = String(id || "");
+        }
+      });
+    },
+
+    pintarSelectEmp() {
+      const slot = document.getElementById("aobra-emp-slot");
+      if (!slot || !window.MlSelectUnico) return;
+      const hid = document.getElementById("aobra-id");
+      slot.innerHTML = this.htmlSelectEmp(hid ? String(hid.value || "") : "");
+      if (window.lucide) window.lucide.createIcons();
+      this.ligarSelectEmp();
     },
 
     ligarBusca() {

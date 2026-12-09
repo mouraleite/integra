@@ -10,6 +10,8 @@ const PrestacaoContasApp = {
   costCenterIds: [],
   partnershipId: "",
   ccSearch: "",
+  ccOpen: false,
+  ccQuery: "",
   loading: false,
   loadMsg: "Carregando títulos…",
   loadPct: 8,
@@ -55,6 +57,8 @@ const PrestacaoContasApp = {
     this.ccSearch = "";
     this.empOpen = false;
     this.empQuery = "";
+    this.ccOpen = false;
+    this.ccQuery = "";
     this.ensureDfcReady();
     this.ensureCategories();
     if (typeof ParametrizacaoParceiroApp !== "undefined" && (!ParametrizacaoParceiroApp.items || !ParametrizacaoParceiroApp.items.length)) {
@@ -443,6 +447,87 @@ const PrestacaoContasApp = {
   removeCostCenter(id) {
     this.costCenterIds = this.costCenterIds.filter(x => String(x) !== String(id));
     this.render();
+  },
+
+  // Centros de custo no filtro padrão (MlEmpresaFilter). Grava o mesmo array costCenterIds.
+  // Inclui os centros já escolhidos que não estão na lista da empresa (vindos da parceria).
+  ccFiltroItens() {
+    const lista = this.costCenters().map((cc) => ({
+      id: String(cc.id),
+      label: String(cc.id) + " - " + String(cc.name || "").toUpperCase()
+    }));
+    const ja = new Set(lista.map((i) => i.id));
+    (this.costCenterIds || []).map(String).forEach((id) => {
+      if (!ja.has(id)) { lista.push({ id, label: id }); ja.add(id); }
+    });
+    return lista;
+  },
+
+  ccFiltroOpts() {
+    return {
+      id: "pc-cc",
+      label: "Centros de custo",
+      items: this.ccFiltroItens(),
+      selectedIds: (this.costCenterIds || []).map(String),
+      open: !!this.ccOpen,
+      query: this.ccQuery || "",
+      emptyMeansAll: false,
+      emptyLabel: "Nenhum centro selecionado",
+      nouns: { singular: "centro de custo", plural: "centros de custo", none: "Nenhum centro de custo", noMatch: "Nenhum centro de custo encontrado." }
+    };
+  },
+
+  ccFiltroHtml() {
+    if (!window.MlEmpresaFilter) return "";
+    return MlEmpresaFilter.html(this.ccFiltroOpts());
+  },
+
+  pintarCcs() {
+    const list = document.getElementById("pc-cc-list");
+    if (!list || !window.MlEmpresaFilter) return;
+    list.innerHTML = MlEmpresaFilter.listHtml(this.ccFiltroOpts());
+  },
+
+  ordenarCcs(ids) {
+    return [...new Set((ids || []).map(String).filter(Boolean))].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
+  },
+
+  ligarCcFiltro() {
+    if (!window.MlEmpresaFilter || !document.getElementById("pc-cc")) return;
+    const self = this;
+    MlEmpresaFilter.bind("pc-cc", {
+      toggleOpen() {
+        self.ccOpen = !self.ccOpen;
+        self.render();
+        if (self.ccOpen) {
+          const q = document.getElementById("pc-cc-search");
+          if (q && q.focus) q.focus();
+        }
+      },
+      close() {
+        if (!self.ccOpen) return;
+        self.ccOpen = false;
+        self.render();
+      },
+      setQuery(q) {
+        self.ccQuery = q;
+        self.pintarCcs();
+      },
+      toggleId(id, on) {
+        const cid = String(id);
+        const atual = (self.costCenterIds || []).map(String).filter((x) => x !== cid);
+        self.costCenterIds = self.ordenarCcs(on ? atual.concat(cid) : atual);
+        self.render();
+      },
+      selectAll() {
+        self.costCenterIds = self.ordenarCcs(self.ccFiltroItens().map((i) => i.id));
+        self.render();
+      },
+      selectNone() {
+        self.costCenterIds = [];
+        self.render();
+      }
+    });
   },
 
   setAba(id) {
@@ -1524,7 +1609,6 @@ const PrestacaoContasApp = {
     if (temRetencao) abas.retencao = 1;
     const aba = abas[this.aba] ? this.aba : "obra";
     const tab = (id, icon, txt, count) => `<button type="button" role="tab" aria-selected="${aba === id}" class="ml-tab${aba === id ? " is-active" : ""}" onclick="PrestacaoContasApp.setAba('${id}')"><i data-lucide="${icon}"></i> ${txt}${count ? ` <span class="ml-tab-count">${count}</span>` : ""}</button>`;
-    const ccs = this.costCenters();
 
     root.innerHTML = `
       <div class="pcx-page">
@@ -1566,21 +1650,8 @@ const PrestacaoContasApp = {
           </div>
         </div>
 
-        <div class="pcx-ccs">
-          <span class="ml-emp-filter-label">Centros de custo</span>
-          <div class="pcx-cc-box">
-            ${this.costCenterIds.map(id => {
-              const cc = ccs.find(c => String(c.id) === String(id));
-              return `<span class="pcx-chip" title="${this.esc(cc ? cc.name : "")}">${this.esc(id)}
-                <button type="button" onclick="PrestacaoContasApp.removeCostCenter('${this.esc(id)}')" aria-label="Remover">×</button>
-              </span>`;
-            }).join("") || '<span class="pcx-mute">Nenhum centro selecionado</span>'}
-            <span class="pcx-cc-search">
-              <i data-lucide="search"></i>
-              <input type="text" placeholder="Adicionar centro de custo..." value="${this.esc(this.ccSearch || "")}" oninput="PrestacaoContasApp.onCcSearch(this.value)">
-            </span>
-          </div>
-          <div id="pc-cc-sugg">${this.ccSuggestionsHtml()}</div>
+        <div class="pcx-ccs" style="max-width:520px;">
+          ${this.ccFiltroHtml()}
         </div>
         </div>
 
@@ -1603,6 +1674,7 @@ const PrestacaoContasApp = {
     `;
     if (window.lucide) lucide.createIcons();
     this.ligarEmpresaFiltro();
+    this.ligarCcFiltro();
     if (!this.loading && aba === "carteira") this.desenharTempo();
     const novoScroll = document.getElementById("pc-conf-scroll");
     if (novoScroll && prevTop) novoScroll.scrollTop = prevTop;
