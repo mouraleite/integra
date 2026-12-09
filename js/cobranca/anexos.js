@@ -4269,6 +4269,27 @@ const AnexosApp = {
     this._authQueue = (this._authQueue || Promise.resolve()).then(() => this.checarAutenticacao(fileObj)).catch(() => {});
   },
 
+  /** Lança o acordo no Sienge com o OK do operador (antes subia sozinho ao anexar o termo assinado). */
+  async lancarReparcelamento(fileId) {
+    const f = (AnexosState.files || []).find((x) => String(x.id) === String(fileId));
+    const rp = f && f.reparcelamento;
+    if (!rp || rp.estado !== "pronto" || rp.enviando) return;
+    const conf = await window.conferirReparcelamentoPorCodigo(rp.codigo);
+    if (!conf || !conf.ok) {
+      f.reparcelamento = { estado: (conf && conf.motivo) || "erro", detalhe: (conf && conf.detalhe) || "" };
+      this.renderFilesList();
+      return;
+    }
+    if (!window.confirm("Lançar este acordo no Sienge (reparcelamento)?\n\n" + conf.resumo + "\n\nConfira antes: depois de lançado, só dá para desfazer no Sienge.")) return;
+    rp.enviando = true;
+    this.renderFilesList();
+    const r = await window.subirReparcelamentoPorCodigo(rp.codigo);
+    f.reparcelamento = r && r.ok
+      ? { estado: "enviado" }
+      : { estado: (r && r.motivo) || "erro", detalhe: (r && r.detalhe) || "" };
+    this.renderFilesList();
+  },
+
   async checarAutenticacao(fileObj) {
     if (!fileObj || fileObj.ext !== "pdf" || !fileObj.file) return;
     try {
@@ -4306,10 +4327,11 @@ const AnexosApp = {
       if (ehAcordo && typeof window.subirReparcelamentoPorCodigo === "function") {
         if (fileObj.autenticacao && fileObj.autenticacao.estado === "original") {
           fileObj.reparcelamento = { estado: "aguarda", detalhe: "QR do acordo lido. O reparcelamento sobe quando entrar o documento assinado." };
-        } else {
-          const r = await window.subirReparcelamentoPorCodigo(lido.codigo);
+        } else if (typeof window.conferirReparcelamentoPorCodigo === "function") {
+          // 09/12/2026: não lança mais sozinho. Confere e espera o OK do operador ("Lançar no Sienge").
+          const r = await window.conferirReparcelamentoPorCodigo(lido.codigo);
           fileObj.reparcelamento = r && r.ok
-            ? { estado: "enviado" }
+            ? { estado: "pronto", codigo: lido.codigo, resumo: r.resumo }
             : { estado: (r && r.motivo) || "erro", detalhe: (r && r.detalhe) || "" };
         }
       }
@@ -4555,10 +4577,14 @@ const AnexosApp = {
               const repTxt = !rp ? ""
                 : (rp.estado === "enviado" ? "Reparcelamento enviado ao Sienge"
                   : (rp.estado === "ja-enviado" ? "Reparcelamento já estava no Sienge"
+                    : (rp.estado === "sinal-pendente" ? (rp.detalhe || "O sinal ainda não aparece como pago.")
                     : (rp.estado === "aguarda" ? (rp.detalhe || "QR do acordo lido. O reparcelamento sobe quando entrar o documento assinado.")
                       : (rp.estado === "substituido" ? "Esta proposta foi substituída. O reparcelamento não foi enviado."
-                        : (rp.detalhe || "O reparcelamento não foi enviado.")))));
-              const rep = repTxt ? `<div style="font-size:0.72rem;color:#0f172a;text-align:right;max-width:240px;">${escTag(repTxt)}</div>` : "";
+                        : (rp.detalhe || "O reparcelamento não foi enviado."))))));
+              const rep = rp && rp.estado === "pronto"
+                ? `<div style="font-size:0.72rem;color:#0f172a;text-align:right;max-width:260px;">Termo assinado. Confira e lance o acordo no Sienge.</div>
+                   <button type="button" class="btn btn-primary" style="padding:4px 10px;font-size:0.75rem;height:auto;" onclick="AnexosApp.lancarReparcelamento('${f.id}')" ${rp.enviando ? "disabled" : ""}>${rp.enviando ? "Lançando…" : "Lançar no Sienge"}</button>`
+                : (repTxt ? `<div style="font-size:0.72rem;color:#0f172a;text-align:right;max-width:240px;">${escTag(repTxt)}</div>` : "");
               if (a.estado === "conferindo") return `<span class="badge" style="background:#e2e8f0;color:#334155;white-space:nowrap;">Conferindo autenticidade</span>`;
               if (a.estado === "original") return `<span class="badge badge-success" style="white-space:nowrap;">Original do Integra</span>${linha ? `<div style="font-size:0.72rem;color:#105436;text-align:right;max-width:240px;">${linha}</div>` : ""}${rep}`;
               if (a.estado === "alterado") return `<span class="badge badge-danger" style="white-space:nowrap;">Arquivo alterado</span>${linha ? `<div style="font-size:0.72rem;color:#991b1b;text-align:right;max-width:240px;">${linha}</div>` : ""}${rep}`;

@@ -18,6 +18,7 @@ const RydooApp = {
     openCc: {},
     openPlano: {},
     picked: {},
+    vencimento: "",
     job: null
   },
 
@@ -215,7 +216,7 @@ const RydooApp = {
 
   viagem(r) {
     const blob = this.fold([r && r.categoria, r && r.tipo, r && r.hierCat].join(" "));
-    return /refeic|almoco|jantar|lanche|aliment|desloc|passagem|pedagio|estacion|hosped|quilometr|kilometr|\bkm\b/.test(blob);
+    return /refeic|almoco|jantar|lanche|cafe|aliment|desloc|passagem|pedagio|estacion|hosped|quilometr|kilometr|\bkm\b/.test(blob);
   },
 
   chaveLancamento(r) {
@@ -292,7 +293,12 @@ const RydooApp = {
       if (r.retroativa) red.push("Despesa igual já lançada, com data retroativa");
       r.clara = this.cartaoClara(r);
       r.reembolsa = !r.clara;
-      if (!r.clara && !r.ajusteConta && !this.viagem(r)) amber.push("Despesa fora de viagem — revisar");
+      // 08/12/2026: a despesa fora de viagem abre o lápis: o operador confirma como está ou troca o plano financeiro.
+      r.foraViagem = !r.clara && !r.ajusteConta && !r.revisadoOk && !this.viagem(r);
+      if (r.foraViagem) {
+        amber.push("Despesa fora de viagem — revisar");
+        r.fixConta = true;
+      }
       if (!r.clara && !r.aprovacao) amber.push("Sem data de aprovação");
       if (!r.clara && !r.cc) {
         amber.push("Sem centro de custo");
@@ -301,6 +307,7 @@ const RydooApp = {
       const ajustes = [];
       if (r.ajusteConta) ajustes.push("Plano financeiro ajustado para " + r.conta);
       if (r.ajusteCc) ajustes.push("Centro de custo ajustado");
+      if (r.revisadoOk && !r.ajusteConta) ajustes.push("Confirmada" + (r.revisadoPor ? " por " + r.revisadoPor : ""));
       if (r.clara) {
         r.fixCc = false;
         r.fixConta = false;
@@ -370,6 +377,21 @@ const RydooApp = {
     this.renderList();
   },
 
+  vencimento() {
+    const v = String(this.state.vencimento || "");
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : this.hojeIso();
+  },
+
+  onVencimento(value) {
+    this.state.vencimento = /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? value : "";
+  },
+
+  vencimentoInvalido() {
+    const v = this.vencimento();
+    if (v < this.hojeIso()) return "O vencimento " + this.dataBr(v) + " já passou. Escolha hoje ou uma data futura.";
+    return "";
+  },
+
   onFilter(key, value) {
     this.state[key] = value;
     this.renderList();
@@ -387,6 +409,7 @@ const RydooApp = {
         #rydoo-root .rydoo-bar { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
         #rydoo-root .rydoo-grow { flex:1 1 240px; min-width:200px; }
         #rydoo-root .rydoo-field-btns { min-width:0; }
+        #rydoo-root .rydoo-field-venc { min-width:150px; }
         #rydoo-root .rydoo-btns { display:flex; gap:8px; flex-wrap:wrap; }
         #rydoo-root .rydoo-b { height:36px; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
         #rydoo-root .rydoo-file { display:inline-flex; align-items:center; gap:6px; margin-top:10px; padding:3px 10px; border-radius:999px; background:#f1f5f9; color:#475569; font-size:12px; }
@@ -496,6 +519,10 @@ const RydooApp = {
               <option value="revisar" ${s.status === "revisar" ? "selected" : ""}>A revisar</option>
               <option value="ok" ${s.status === "ok" ? "selected" : ""}>Ok</option>
             </select>
+          </div>
+          <div class="rydoo-field rydoo-field-venc">
+            <label>Vencimento dos títulos</label>
+            <input type="date" class="form-control" value="${this.esc(this.vencimento())}" min="${this.hojeIso()}" title="Data de vencimento dos títulos gerados no Sienge (é a data do pagamento no e-mail)" onchange="RydooApp.onVencimento(this.value)">
           </div>
           <div class="rydoo-field rydoo-field-btns">
             <label>Títulos</label>
@@ -655,7 +682,7 @@ const RydooApp = {
     let acao = "";
     if (g && g.billId) {
       const pago = g.reemPago ? `<span class="rydoo-tag rydoo-tag-ok">Já pago</span>` : "";
-      acao = `<button type="button" class="rydoo-titulo" title="Abrir o analítico do título" onclick="event.stopPropagation(); RydooApp.abrirTitulo(decodeURIComponent('${arg}'))">Título ${this.esc(g.billId)}</button>${pago}`;
+      acao = `<button type="button" class="rydoo-titulo" title="Abrir o analítico do título" onclick="event.stopPropagation(); RydooApp.abrirTitulo(decodeURIComponent('${arg}'))">Título ${this.esc(g.billId)}</button>${(g.billIdsExtras || []).map((x) => `<span class="rydoo-tag" title="Segundo título: centro de custo de outra empresa">+ ${this.esc(x)}</span>`).join("")}${pago}`;
     } else if (pronto) {
       const off = alertas || g.billBusy ? "disabled" : "";
       const title = alertas ? "Revise os alertas antes de gerar o título" : "Gerar o título no Sienge e enviar o fechamento por e-mail";
@@ -936,7 +963,9 @@ const RydooApp = {
     if (!r || r.clara || (!r.fixCc && !r.fixConta)) return "";
     const idx = this.state.rows.indexOf(r);
     if (idx < 0) return "";
-    const title = r.fixCc && r.fixConta
+    const title = r.foraViagem
+      ? "Revisar: confirmar a despesa ou trocar o plano financeiro"
+      : r.fixCc && r.fixConta
       ? "Ajustar centro de custo e plano financeiro"
       : (r.fixCc ? "Ajustar centro de custo" : "Ajustar plano financeiro");
     return `<button type="button" class="rydoo-pencil" title="${this.esc(title)}" onclick="event.preventDefault(); event.stopPropagation(); RydooApp.abrirAjuste(${idx})"><i data-lucide="pencil"></i></button>`;
@@ -990,7 +1019,9 @@ const RydooApp = {
       el.id = "rydoo-ajuste";
       document.body.appendChild(el);
     }
-    const titulo = r.fixCc && r.fixConta
+    const titulo = r.foraViagem
+      ? "Revisar despesa"
+      : r.fixCc && r.fixConta
       ? "Centro de custo e plano financeiro"
       : (r.fixCc ? "Centro de custo" : "Plano financeiro");
     el.innerHTML = `
@@ -1007,11 +1038,21 @@ const RydooApp = {
         #rydoo-ajuste button.rydoo-ajuste-item:hover, #rydoo-ajuste button.rydoo-ajuste-item.is-on { background:#e7f6ee; }
         #rydoo-ajuste button.rydoo-ajuste-item b { color:#105436; font-weight:600; }
         #rydoo-ajuste .rydoo-ajuste-empty { padding:14px 10px; color:#64748b; font-size:13px; }
+        #rydoo-ajuste .rydoo-ajuste-rev { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid #fed7aa; background:#fff7ed; border-radius:8px; font-size:13px; color:#0f172a; }
+        #rydoo-ajuste .rydoo-ajuste-rev > div { flex:1; min-width:0; }
+        #rydoo-ajuste .rydoo-ajuste-rev span { display:block; margin-top:3px; color:#9a3412; font-size:12px; }
+        #rydoo-ajuste .rydoo-ajuste-rev .btn { white-space:nowrap; display:inline-flex; align-items:center; gap:6px; }
+        #rydoo-ajuste .rydoo-ajuste-rev .btn svg { width:15px; height:15px; }
         #rydoo-ajuste .rydoo-ajuste-foot { display:flex; justify-content:flex-end; padding:10px 16px 14px; }
       </style>
       <div class="rydoo-ajuste-card" onclick="event.stopPropagation()">
         <div class="rydoo-ajuste-head"><strong>${this.esc(titulo)}</strong></div>
         <div class="rydoo-ajuste-body">
+          ${r.foraViagem ? `<div class="rydoo-ajuste-rev">
+            <div><b>${this.esc(r.categoria || "Despesa")}</b> · ${this.esc(r.estabelecimento || "")} · ${this.esc(r.data || "")} · ${this.esc(this.money(r.valor))}
+              <span>Não parece despesa de viagem. Se estiver certa, confirme. Se não, escolha abaixo outro plano financeiro.</span></div>
+            <button type="button" class="btn btn-primary" onclick="RydooApp.confirmarRevisao(${aj.index})"><i data-lucide="check"></i> Confirmar despesa</button>
+          </div>` : ""}
           <input class="form-control" id="rydoo-ajuste-q" placeholder="Buscar" value="${this.esc(aj.q)}">
           <div class="rydoo-ajuste-list" id="rydoo-ajuste-list"></div>
         </div>
@@ -1032,6 +1073,7 @@ const RydooApp = {
       });
     }
     this.pintarAjusteLista();
+    if (window.lucide) lucide.createIcons();
   },
 
   pintarAjusteLista() {
@@ -1092,6 +1134,17 @@ const RydooApp = {
       r.hierConta = r.conta;
       r.ajusteConta = true;
     }
+    this.classify(this.state.rows, this._historico || new Set());
+    this.renderKpis();
+    this.renderList();
+  },
+
+  confirmarRevisao(index) {
+    const r = this.state.rows[Number(index)];
+    this.fecharAjuste();
+    if (!r) return;
+    r.revisadoOk = true;
+    r.revisadoPor = this.operadorNome() || "";
     this.classify(this.state.rows, this._historico || new Set());
     this.renderKpis();
     this.renderList();
@@ -1224,6 +1277,7 @@ const RydooApp = {
         next.banks = old.banks;
         next.bankStatus = old.bankStatus;
         next.billId = old.billId;
+        next.billIdsExtras = old.billIdsExtras;
       });
       this.renderList();
     }
@@ -1904,6 +1958,7 @@ const RydooApp = {
           continue;
         }
         g.billId = billId;
+        g.billIdsExtras = Array.isArray(data.billIds) ? data.billIds.map(String).filter((x) => x !== billId) : [];
         g.bankSent = !!data.bankSent;
       } catch (e) {}
     }
@@ -2003,6 +2058,90 @@ const RydooApp = {
     const n = parseInt(company, 10);
     if (!n) throw new Error("Não encontrei a empresa do centro de custo " + ccId + ".");
     return n;
+  },
+
+  /** Empresa (Sienge) de um centro de custo, com cache. */
+  async empresaDoCc(ccId) {
+    const id = String(ccId || "").trim();
+    if (!id) return 0;
+    if (!this._empresaCc) this._empresaCc = {};
+    if (this._empresaCc[id]) return this._empresaCc[id];
+    let company = "";
+    try {
+      if (window.SiengeAPI && typeof SiengeAPI.getCostCenters === "function") {
+        const list = await SiengeAPI.getCostCenters();
+        const cc = (list || []).find((c) => String(c.id) === id);
+        company = cc && (cc.companyId || cc.idCompany || (cc.company && cc.company.id) || "");
+      }
+    } catch (e) {}
+    if (!company) {
+      const raw = await siengeFetchWithRetry("/cost-centers/" + encodeURIComponent(id));
+      company = raw && (raw.companyId || raw.idCompany || (raw.company && raw.company.id) || "");
+    }
+    const n = parseInt(company, 10) || 0;
+    if (n) this._empresaCc[id] = n;
+    return n;
+  },
+
+  /** Separa as despesas reembolsáveis por empresa do centro de custo. A empresa de maior valor vem primeiro. */
+  async separarPorEmpresa(rows) {
+    const grupos = new Map();
+    for (const r of rows) {
+      if (r.reembolsa === false) continue;
+      const cc = this.ccIdOf(r);
+      if (!cc) continue;
+      const emp = await this.empresaDoCc(cc);
+      if (!emp) throw new Error("Não encontrei a empresa do centro de custo " + cc + " no Sienge.");
+      if (!grupos.has(emp)) grupos.set(emp, []);
+      grupos.get(emp).push(r);
+    }
+    if (!grupos.size) throw new Error("Nenhum centro de custo para identificar a empresa.");
+    return Array.from(grupos.entries())
+      .map(([empresa, lista]) => ({ empresa: empresa, rows: lista, valor: this.somaReembolso(lista) }))
+      .filter((x) => x.valor > 0)
+      .sort((a, b) => b.valor - a.valor);
+  },
+
+  async criarBillReembolso(o) {
+    const payload = {
+      debtorId: o.debtorId,
+      creditorId: o.creditorId,
+      documentIdentificationId: "REEM",
+      documentNumber: o.docNum,
+      issueDate: o.hoje,
+      installmentsNumber: 1,
+      indexId: 0,
+      baseDate: o.hoje,
+      dueDate: o.vencimento,
+      billDate: o.hoje,
+      totalInvoiceAmount: o.total,
+      notes: o.obs,
+      discount: 0,
+      budgetCategories: this.orcamento(o.rows),
+      departmentsCost: [{ departmentId: o.departmentId, percentage: 100 }],
+      buildingsCost: [],
+      taxes: [],
+      units: []
+    };
+    const created = await this.siengeJson("/bills", {
+      method: "POST",
+      headers: { Authorization: this.siengeAuth(), Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    let id = created.body && (created.body.id || created.body.billId);
+    if (!id) {
+      const loc = created.res.headers.get("Location") || created.res.headers.get("location") || "";
+      const last = loc.split("/").filter(Boolean).pop();
+      if (last && !isNaN(parseInt(last, 10))) id = last;
+    }
+    if (!id) {
+      const busca = await siengeFetchWithRetry("/bills?startDate=" + o.hoje + "&endDate=" + o.hoje + "&debtorId=" + o.debtorId + "&creditorId=" + o.creditorId);
+      const found = ((busca && busca.results) || []).find((b) => String(b.documentNumber) === o.docNum && Math.abs((Number(b.totalInvoiceAmount) || 0) - o.total) < 0.01)
+        || ((busca && busca.results) || []).find((b) => String(b.documentNumber) === o.docNum);
+      if (found && found.id) id = found.id;
+    }
+    if (!id) throw new Error("O Sienge criou o título, mas não devolveu o número.");
+    return id;
   },
 
   async departamentoTesouraria() {
@@ -2198,10 +2337,14 @@ const RydooApp = {
       return;
     }
     const total = lista.reduce((a, p) => a + this.somaReembolso(this.state.rows.filter((r) => (r.pessoa || "(sem nome)") === p)), 0);
+    const vencErro = this.vencimentoInvalido();
+    if (vencErro) { alert(vencErro); return; }
     const ok = await this.confirmarTitulo({
       titulo: "Gerar " + lista.length + (lista.length === 1 ? " título" : " títulos") + " no Sienge",
       campos: [
         ["Colaboradores", lista.join(", ")],
+        ["Vencimento", this.dataBr(this.vencimento())],
+        ["Assinatura do e-mail", this.operadorNome() || "Danielle Martins"],
         ["Valor total", this.money(total)]
       ],
       aviso: "Cada título leva os dados bancários e o e-mail do fechamento para o credor, com cópia para o financeiro.",
@@ -2315,6 +2458,16 @@ const RydooApp = {
       return fail("Não consegui ler o e-mail do credor no Sienge.");
     }
     if (!emails.length) return fail("O credor não tem e-mail no cadastro do Sienge. Sem o e-mail o título não é gerado.");
+    const vencErro = this.vencimentoInvalido();
+    if (vencErro) return fail(vencErro);
+    const vencimento = this.vencimento();
+    // 08/12/2026: cada centro de custo vai para a empresa dele no Sienge; empresas diferentes geram títulos separados.
+    let porEmpresa = [];
+    try {
+      porEmpresa = await this.separarPorEmpresa(reembolso);
+    } catch (e) {
+      return fail((e && e.message) || "Não consegui identificar a empresa dos centros de custo.");
+    }
     if (!options.skipConfirm) {
       let banco = "Sem conta bancária no cadastro.";
       if (g.bankStatus === "loading") banco = "Lendo dados bancários…";
@@ -2324,14 +2477,17 @@ const RydooApp = {
         campos: [
           ["Credor", g.creditor.id + " — " + (g.creditor.name || pessoa)],
           ["E-mail", emails.join(", ")],
-          ["Cópia", "financeiro@mouraleite.com.br"],
+          ["Remetente", "financeiro@mouraleite.com.br"],
+          ["Assinatura", this.operadorNome() || "Danielle Martins"],
+          ["Vencimento", this.dataBr(vencimento)],
           ["Documento", "REEM · " + docNum],
           ["Observação", obs],
           ["Lançamentos", String(reembolso.length)],
           ["Dados bancários", banco],
+          ...(porEmpresa.length > 1 ? [["Títulos", porEmpresa.length + " (um por empresa): " + porEmpresa.map((p) => "empresa " + p.empresa + " " + this.money(p.valor)).join(" · ")]] : []),
           ["Valor", this.money(total), true]
         ],
-        aviso: "O título é gerado no Sienge e o fechamento segue por e-mail para o credor, com cópia para o financeiro.",
+        aviso: "O título é gerado no Sienge e o fechamento segue por e-mail para o credor, enviado pela financeiro@mouraleite.com.br.",
         botao: "Gerar título e enviar e-mail"
       });
       if (!ok) return { ok: false, error: "cancelado" };
@@ -2346,75 +2502,50 @@ const RydooApp = {
     g.billBusy = true;
     this.renderList();
     let billId = "";
+    const titulos = [];
     try {
-      step("Criando título de " + pessoa + "…", options.bulk ? basePct + 5 : 20);
-      const debtorId = await this.empresaDoReembolso(reembolso);
       const departmentId = await this.departamentoTesouraria();
       const hoje = this.hojeIso();
-      const payload = {
-        debtorId: debtorId,
-        creditorId: parseInt(g.creditor.id, 10),
-        documentIdentificationId: "REEM",
-        documentNumber: docNum,
-        issueDate: hoje,
-        installmentsNumber: 1,
-        indexId: 0,
-        baseDate: hoje,
-        dueDate: hoje,
-        billDate: hoje,
-        totalInvoiceAmount: total,
-        notes: obs,
-        discount: 0,
-        budgetCategories: this.orcamento(reembolso),
-        departmentsCost: [{ departmentId: departmentId, percentage: 100 }],
-        buildingsCost: [],
-        taxes: [],
-        units: []
-      };
-      const created = await this.siengeJson("/bills", {
-        method: "POST",
-        headers: {
-          Authorization: this.siengeAuth(),
-          Accept: "application/json",
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(payload)
-      });
-      billId = created.body && (created.body.id || created.body.billId);
-      if (!billId) {
-        const loc = created.res.headers.get("Location") || created.res.headers.get("location") || "";
-        const last = loc.split("/").filter(Boolean).pop();
-        if (last && !isNaN(parseInt(last, 10))) billId = last;
+      for (let i = 0; i < porEmpresa.length; i++) {
+        const parte = porEmpresa[i];
+        const valorParte = porEmpresa.length === 1 ? total : Math.round(this.somaReembolso(parte.rows) * 100) / 100;
+        step("Criando título de " + pessoa + (porEmpresa.length > 1 ? " (empresa " + parte.empresa + ")" : "") + "…", options.bulk ? basePct + 5 : 20 + i * 8);
+        const id = await this.criarBillReembolso({
+          debtorId: parte.empresa, creditorId: parseInt(g.creditor.id, 10), docNum: docNum, hoje: hoje,
+          vencimento: vencimento, total: valorParte, obs: obs, rows: parte.rows, departmentId: departmentId
+        });
+        titulos.push({ id: String(id), empresa: parte.empresa, total: valorParte });
+        if (!billId) { billId = String(id); g.billId = billId; }
+        logs.push("Título criado. Sienge ID: " + id + " · empresa " + parte.empresa + " · " + this.money(valorParte));
       }
-      if (!billId) {
-        const busca = await siengeFetchWithRetry("/bills?startDate=" + hoje + "&endDate=" + hoje + "&debtorId=" + debtorId + "&creditorId=" + parseInt(g.creditor.id, 10));
-        const found = ((busca && busca.results) || []).find((b) => String(b.documentNumber) === docNum);
-        if (found && found.id) billId = found.id;
-      }
-      if (!billId) throw new Error("O Sienge criou o título, mas não devolveu o número.");
-      g.billId = String(billId);
-      logs.push("Título criado. Sienge ID: " + billId);
-      let bankOk = false;
+      g.billIdsExtras = titulos.slice(1).map((t) => t.id);
+      let bankOk = true;
       let bankMsg = "";
-      step("Enviando dados bancários do título " + billId + "…", options.bulk ? basePct + 12 : 55);
       g.bankBusy = true;
       g.bankError = "";
       this.renderList();
-      try {
-        if (!g.bank) await this.loadBank(g);
-        const banco = await this.enviarDadosBancarios(billId, g.bank, g.creditor.name);
-        banco.logs.forEach((line) => logs.push(line));
-        bankOk = banco.ok;
-        if (!bankOk) bankMsg = banco.logs.join(" ");
-      } catch (e) {
-        bankMsg = (e && e.message) ? e.message : "Falha ao enviar os dados bancários.";
-        logs.push(bankMsg);
+      if (!g.bank) { try { await this.loadBank(g); } catch (e) {} }
+      for (const t of titulos) {
+        step("Enviando dados bancários do título " + t.id + "…", options.bulk ? basePct + 12 : 55);
+        try {
+          const banco = await this.enviarDadosBancarios(t.id, g.bank, g.creditor.name);
+          banco.logs.forEach((line) => logs.push(line));
+          if (!banco.ok) { bankOk = false; bankMsg = (bankMsg ? bankMsg + " " : "") + banco.logs.join(" "); }
+        } catch (e) {
+          bankOk = false;
+          const m = (e && e.message) ? e.message : "Falha ao enviar os dados bancários.";
+          bankMsg = (bankMsg ? bankMsg + " " : "") + m;
+          logs.push(m);
+        }
       }
       g.bankBusy = false;
       g.bankSent = bankOk;
       g.bankError = bankOk ? "" : (bankMsg || "Dados bancários não enviados.");
-      step("Anexando PDF do título " + billId + "…", options.bulk ? basePct + 16 : 70);
-      const fechamento = await this.anexarPdf(g, rows, billId);
+      let fechamento = null;
+      for (const t of titulos) {
+        step("Anexando PDF do título " + t.id + "…", options.bulk ? basePct + 16 : 70);
+        fechamento = await this.anexarPdf(g, rows, t.id);
+      }
       logs.push("PDF anexado.");
       step("Enviando e-mail do fechamento de " + pessoa + "…", options.bulk ? basePct + 20 : 88);
       let mailOk = false;
@@ -2423,12 +2554,17 @@ const RydooApp = {
         const envio = await this.enviarEmailReembolso({
           para: emails,
           comp: comp,
-          pagamento: this.dataBr(hoje),
+          pagamento: this.dataBr(vencimento),
           pdf: fechamento.bytes,
           nomePdf: fechamento.nome
         });
         mailOk = true;
         logs.push("E-mail enviado para " + emails.join(", ") + ".");
+        if (envio && envio.remetente) {
+          logs.push(envio.financeiroLiberada
+            ? "Enviado por " + envio.remetente + "."
+            : "Enviado pela caixa padrão do Integra (" + envio.remetente + "): a financeiro@mouraleite.com.br não está liberada para envio. " + (envio.motivoPadrao || ""));
+        }
         if (envio && envio.cc && envio.cc.length) logs.push("Cópia para " + envio.cc.join(", ") + ".");
       } catch (e) {
         mailMsg = (e && e.message) ? e.message : "Falha ao enviar o e-mail.";
@@ -2436,7 +2572,7 @@ const RydooApp = {
       }
       g.emailSent = mailOk;
       g.emailError = mailOk ? "" : mailMsg;
-      await this.guardarTitulo(g, billId, docNum, obs, total, { bankSent: bankOk, emailSent: mailOk, emailTo: emails.join(", ") });
+      await this.guardarTitulo(g, billId, docNum, obs, total, { bankSent: bankOk, emailSent: mailOk, emailTo: emails.join(", "), billIds: titulos.map((t) => t.id), empresas: titulos.map((t) => t.empresa) });
       g.billBusy = false;
       if (!options.bulk) this.setJob(mailOk ? ("Título " + billId + " gerado e e-mail enviado.") : ("Título " + billId + " gerado. O e-mail não saiu."), 100);
       this.renderList();
@@ -2461,7 +2597,9 @@ const RydooApp = {
         }
       });
       if (!options.silent) {
-        const partes = ["Título " + billId + " gerado no Sienge."];
+        const partes = [titulos.length > 1
+          ? ("Os centros de custo são de " + titulos.length + " empresas: foram gerados os títulos " + titulos.map((t) => t.id + " (empresa " + t.empresa + ", " + this.money(t.total) + ")").join(" e ") + " no Sienge.")
+          : ("Título " + billId + " gerado no Sienge.")];
         partes.push(mailOk ? "E-mail enviado para " + emails.join(", ") + ", com cópia para o financeiro." : "O e-mail não foi enviado. " + mailMsg);
         if (!bankOk) partes.push("Os dados bancários não foram enviados. " + bankMsg);
         alert(partes.join(" "));
@@ -2474,6 +2612,11 @@ const RydooApp = {
       const msg = (e && e.message) ? e.message : "Não consegui gerar o título no Sienge.";
       logs.push(msg);
       if (!options.bulk) this.clearJob();
+      if (titulos.length) {
+        // Títulos já criados no Sienge ficam registrados para não gerar de novo.
+        g.billIdsExtras = titulos.slice(1).map((t) => t.id);
+        try { await this.guardarTitulo(g, billId, docNum, obs, total, { billIds: titulos.map((t) => t.id), empresas: titulos.map((t) => t.empresa) }); } catch (e2) {}
+      }
       this.auditar({
         status: "erro",
         summary: "Falha ao gerar título de " + pessoa,
@@ -2499,10 +2642,10 @@ const RydooApp = {
     return nome + " - Reembolso " + mes + ".pdf";
   },
 
-  remetenteNaiara() {
+  // Assinatura do e-mail: a do operador logado (Naiara e Danielle têm a assinatura em imagem).
+  operadorNome() {
     const u = (window.AppState && AppState.currentUser) || {};
-    const blob = this.fold([u.email, u.name, u.nome].filter(Boolean).join(" "));
-    return blob.indexOf("NAIARA") >= 0;
+    return String(u.name || u.nome || u.displayName || "").replace(/\s+/g, " ").trim();
   },
 
   async emailsDoCredor(id) {
@@ -2541,7 +2684,10 @@ const RydooApp = {
         pagamento: info.pagamento,
         nomePdf: info.nomePdf,
         pdf: this.bytesBase64(info.pdf),
-        assinaturas: this.remetenteNaiara() ? ["naiara", "danielle"] : ["danielle"]
+        operador: {
+          nome: this.operadorNome(),
+          email: String(((window.AppState && AppState.currentUser) || {}).email || "")
+        }
       })
     });
     let data = {};

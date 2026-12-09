@@ -2854,7 +2854,23 @@ const OrcamentoDfcApp = {
     const origem = info.projetado
       ? ("CDI de " + (pedaco || "o último mês divulgado") + " projetado, " + taxa + "% a.m.")
       : ("CDI de " + (pedaco || "o mês") + ", " + taxa + "% a.m.");
-    return "80% de " + origem + " sobre o saldo inicial " + this.money(info.base) + ".";
+    const semRf = info.semRf
+      ? " Saldo sem a receita financeira orçada" + (Math.abs(Number(info.rfOrcada) || 0) >= 0.005 ? " do mês (" + this.money(info.rfOrcada) + ")" : "") + " e com a sugestão dos meses anteriores no caixa."
+      : "";
+    return "80% de " + origem + " sobre o saldo inicial " + this.money(info.base) + "." + semRf;
+  },
+
+  /* Receita financeira já orçada no arquivo (grupo 09.01), na visão filtrada: meses (orçado) e cmp (comparação/V1). */
+  receitaFinanceiraOrcada() {
+    const meses = Array(12).fill(0);
+    const cmp = Array(12).fill(0);
+    const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/^[\d.\s]+/, "").trim();
+    const linha = (this._linhasDfc || []).find((r) => r && (r.id === "g_09_01" || (!r.isAccount && /^RECEITAS? FINANCEIRAS?$/.test(norm(r.name)))));
+    if (linha) {
+      (linha.months || []).forEach((v, i) => { if (i < 12) meses[i] = Number(v) || 0; });
+      (linha.cmp || []).forEach((v, i) => { if (i < 12) cmp[i] = Number(v) || 0; });
+    }
+    return { meses: meses, cmp: cmp };
   },
 
   colsVar() {
@@ -2944,12 +2960,28 @@ const OrcamentoDfcApp = {
     };
     /* O ano corrente e o forecast já trazem o rendimento. A linha só entra no ano orçado. */
     if ((Number(par.anoEsq) >= 2027 || Number(par.anoDir) >= 2027) && !this._cdiPronto && !this._cdiBuscou) this.garantirCdi();
-    const ladoAplic = (serie, ano) => {
+    /* Receita financeira já orçada (09.01): sai do saldo usado na sugestão. No lugar dela, cada mês soma ao caixa
+       a própria sugestão do mês anterior. Assim o rendimento não conta duas vezes (o orçado e a sugestão). */
+    const rf = this.receitaFinanceiraOrcada();
+    const ladoAplic = (serie, ano, rfMeses) => {
       if (Number(ano) < 2027) return serie.map(() => null);
-      return serie.map((item, i) => this.rendimentoAplicacao(item.ini, ano, i));
+      const temRf = (rfMeses || []).some((v) => Math.abs(Number(v) || 0) >= 0.005);
+      if (!temRf) return serie.map((item, i) => this.rendimentoAplicacao(item.ini, ano, i));
+      const out = [];
+      let ini = Number(serie[0] && serie[0].ini) || 0;
+      for (let i = 0; i < serie.length; i++) {
+        const orcadoRf = Number(rfMeses[i]) || 0;
+        const info = this.rendimentoAplicacao(ini, ano, i);
+        info.semRf = true;
+        info.rfOrcada = orcadoRf;
+        out.push(info);
+        ini = ini + (Number(serie[i].variacao) || 0) - orcadoRf + (Number(info.valor) || 0);
+      }
+      return out;
     };
-    const esqA = ladoAplic(par.esq, par.anoEsq);
-    const dirA = ladoAplic(par.dir, par.anoDir);
+    const esqA = ladoAplic(par.esq, par.anoEsq, par.v1xv2 ? rf.cmp : null);
+    const dirA = ladoAplic(par.dir, par.anoDir, rf.meses);
+    const usouSemRf = [esqA, dirA].some((lista) => lista.some((info) => info && info.semRf));
     const somaA = (lista) => lista.reduce((s, info) => s + (Number(info && info.valor) || 0), 0);
     const totE = somaA(esqA);
     const totD = somaA(dirA);
@@ -2987,6 +3019,7 @@ const OrcamentoDfcApp = {
       alertaAplic = partesConf.some((c) => c.alerta);
       textoConf = partesConf.map((c) => c.texto).join(" ");
     }
+    if (usouSemRf) textoConf = (textoConf ? textoConf + " " : "") + "A receita financeira já orçada (09.01) ficou fora do saldo da sugestão, para o rendimento não contar duas vezes.";
     const aplic = `<tr class="orc-dfc-aplic${alertaAplic ? " is-alerta" : ""}"><td title="Sugestão de 80% do CDI sobre o saldo inicial. Estes são os valores para lançar no Excel.">Previsão de aplicação${textoConf ? `<small class="orc-dfc-aplic-aviso${alertaAplic ? " is-alerta" : ""}">${this.esc(textoConf)}</small>` : ""}</td>${cEsq}<td class="orc-dfc-sep" title="${mostraE ? "Soma da previsão" : ""}">${textoTot(esqA, totE, mostraE)}</td>${cDir}<td class="orc-dfc-sep" title="${mostraD ? "Soma da previsão" : ""}">${textoTot(dirA, totD, mostraD)}</td>${mostraE && mostraD ? this.htmlVars(totD, totE, par.v1xv2 ? "v1" : "") : varAplic()}</tr>`;
     const folga = `<tr class="orc-dfc-saldo-gap"><td colspan="${span}"></td></tr>`;
     return aplic + folga + linha("", "ini", true) + linha("Saldo final", "fim", false) + linha("Variação", "variacao", false);
@@ -3085,9 +3118,8 @@ const OrcamentoDfcApp = {
     if ((id === "2" || id === "12") && !temV2) return;
     this.versao = id === "12" ? "12" : (id === "2" ? "2" : "1");
     this._versaoEscolhida = true;
-    this.selectedCcIds = [];
-    this.selectedPlanIds = [];
-    this.selectedGrupoIds = [];
+    // 03/12/2026: trocar de versão mantém os filtros de empreendimento, plano e grupo (antes zerava tudo).
+    // Não poda: se o centro não tiver valores na outra versão, a tabela mostra zerado em vez de voltar a "Todos".
     const lead = document.getElementById("orc-dfc-lead");
     if (lead) lead.textContent = this.textoLead();
     this.paintVersao();
@@ -3215,6 +3247,13 @@ const OrcamentoDfcApp = {
     const box = document.getElementById("orc-dfc-cc-box");
     if (!box || !window.MlEmpresaFilter) return;
     const items = this.empreendimentos();
+    // 03/12/2026: empreendimento marcado que não tem lançamento nesta versão continua na lista (e no filtro).
+    this._ccNomes = this._ccNomes || {};
+    items.forEach((c) => { this._ccNomes[String(c.id)] = c.name; });
+    const naLista = new Set(items.map((c) => String(c.id)));
+    this.selectedCcIds.forEach((id) => {
+      if (!naLista.has(String(id))) items.push({ id: String(id), name: this._ccNomes[String(id)] || String(id) });
+    });
     box.innerHTML = MlEmpresaFilter.html({
       id: "orc-dfc-cc",
       label: "Empreendimentos",
@@ -4083,6 +4122,49 @@ const OrcamentoDfcApp = {
         });
       });
     });
+    // 08/12/2026: Saldo inicial, Saldo final e Variação (o quadro de caixa da tela) também vão para o Excel.
+    const par = opts.saldos;
+    if (par && Array.isArray(par.esq) && Array.isArray(par.dir) && par.esq.length >= 12 && par.dir.length >= 12) {
+      ws.addRow([]).height = 8;
+      [["Saldo inicial", "ini"], ["Saldo final", "fim"], ["Variação", "variacao"]].forEach(([nome, campo]) => {
+        const lado = (serie) => {
+          const a = Number(serie[0].ini) || 0;
+          const b = Number(serie[11].fim) || 0;
+          return campo === "ini" ? a : (campo === "fim" ? b : b - a);
+        };
+        const valores = [nome];
+        const kinds = ["text"];
+        par.esq.slice(0, 12).forEach((it) => { valores.push(Number(it[campo]) || 0); kinds.push("num"); });
+        const tot26 = lado(par.esq);
+        valores.push(tot26); kinds.push("num");
+        par.dir.slice(0, 12).forEach((it, i) => {
+          const o = Number(it[campo]) || 0;
+          const b = Number(par.esq[i][campo]) || 0;
+          valores.push(o); kinds.push("num");
+          if (this.varRs) { valores.push(o - b); kinds.push("num"); }
+          if (this.varPct) { valores.push(this.pctNum(o, b)); kinds.push("pct"); }
+        });
+        const tot27 = lado(par.dir);
+        valores.push(tot27); kinds.push("num");
+        if (this.varRs) { valores.push(tot27 - tot26); kinds.push("num"); }
+        if (this.varPct) { valores.push(this.pctNum(tot27, tot26)); kinds.push("pct"); }
+        const linha = ws.addRow([]);
+        valores.forEach((v, i) => {
+          const cell = linha.getCell(i + 1);
+          const kind = kinds[i];
+          const pct = kind === "pct";
+          cell.value = pct ? (v == null ? null : v) : v;
+          const cor = Number(v) < -0.005 ? "FFB91C1C" : "FF1E3A8A";
+          inv.excelPaint(cell, {
+            font: { size: 9, bold: true, color: { argb: i === 0 ? "FF1E3A8A" : cor } },
+            fill: "FFEEF2FF",
+            align: { horizontal: i === 0 ? "left" : "right", vertical: "middle" },
+            border: true,
+            numFmt: pct ? "0.0%" : (kind === "num" ? "#,##0.00" : undefined)
+          });
+        });
+      });
+    }
     const foot = ws.addRow([]);
     foot.height = 18;
     ws.mergeCells(foot.number, 1, foot.number, last);
@@ -4116,18 +4198,22 @@ const OrcamentoDfcApp = {
     let logo = null;
     try { logo = await inv.logoDataUrl(); } catch (e) { logo = null; }
     const prev = this.selectedCompanyIds.slice();
+    // Quadro de caixa (saldo inicial, final e variação) da seleção atual da tela.
+    let saldos = null;
+    try { if (this._saldoEstado === "ok") saldos = this.parSaldos(); } catch (e) { saldos = null; }
     try {
       if (this.visao === "2") {
         const pack = this.montarVisao2({ aberto: true });
         const ws = wb.addWorksheet(this.nomeAba("DFC", "visao 2", used), { views: [{ showGridLines: false }] });
-        this.preencherDfc(ws, inv, { empresa: { id: "", name: "Visão 2" }, rows: pack.rows, varias: false, visao2: true, logo: logo });
+        this.preencherDfc(ws, inv, { empresa: { id: "", name: "Visão 2" }, rows: pack.rows, varias: false, visao2: true, logo: logo, saldos: saldos });
       } else for (let i = 0; i < (todas ? empresas.length : 1); i++) {
         if (todas) this.selectedCompanyIds = [String(empresas[i].id)];
         const pack = this.montar({ aberto: true });
         const alvo = todas ? empresas[i] : alvos[0];
         const nome = todas ? this.nomeAba(alvo.id, alvo.name, used) : this.nomeAba("DFC", "2027", used);
         const ws = wb.addWorksheet(nome, { views: [{ showGridLines: false }] });
-        this.preencherDfc(ws, inv, { empresa: alvo, rows: pack.rows, varias: todas, logo: logo });
+        // Várias abas (uma por empresa): o quadro de caixa é o da seleção da tela, então vai só na aba da seleção única.
+        this.preencherDfc(ws, inv, { empresa: alvo, rows: pack.rows, varias: todas, logo: logo, saldos: todas ? null : saldos });
       }
     } finally {
       this.selectedCompanyIds = prev;

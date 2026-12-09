@@ -1838,6 +1838,12 @@ const RelacionamentoApp = {
       if (!pai || pai.closest("table") || pai.closest("span[data-doc-palavra]") || pai.closest("[data-doc-sem-justify]")) return;
       const align = String(pai.style.textAlign || "").toLowerCase();
       if (align === "center" || align === "right" || align === "left") return;
+      // Pontuação colada no negrito anterior ("<strong>LTDA</strong>, inscrita"): sem o espaço da última palavra.
+      if (/^[,.;:)\]]/.test(texto) && node.previousSibling && node.previousSibling.nodeType === 1) {
+        const ant = node.previousSibling;
+        const ult = ant.matches && ant.matches("span[data-doc-palavra]") ? ant : Array.from(ant.querySelectorAll ? ant.querySelectorAll("span[data-doc-palavra]") : []).pop();
+        if (ult) ult.style.marginRight = "1px";
+      }
       const frag = document.createDocumentFragment();
       texto.split(/(\n+)/).forEach((parte) => {
         if (!parte) return;
@@ -1850,6 +1856,9 @@ const RelacionamentoApp = {
           span.setAttribute("data-doc-palavra", "1");
           span.style.display = "inline-block";
           span.style.marginRight = "4px";
+          // 07/12/2026: o text-indent do parágrafo é herdado por cada palavra (inline-block) e a deixava mais larga;
+          // o PDF esticava as letras para caber ("M O U R A"). Palavra não tem recuo.
+          span.style.textIndent = "0";
           span.textContent = w;
           frag.appendChild(span);
         });
@@ -2299,7 +2308,7 @@ const RelacionamentoApp = {
       const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
       const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
       const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 32px;">Título: ${this._escDoc(titulo)} | Unidade: ${this._escDoc(unidade || "____")}</div>
-        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.04em;margin:0 0 30px;">${docTitle}</h2>`;
+        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 30px;">${docTitle}</h2>`;
       const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;white-space:pre-wrap;color:#111;";
       const customerId = (ctx.customer && ctx.customer.id) || ctx.sale.customerId;
       const billId = String(ctx.sale.receivableBillId || titulo || "").replace(/\D/g, "");
@@ -2407,6 +2416,10 @@ const RelacionamentoApp = {
           UNIDADE: unitNumericId || quadraLote
         }, extraMap || {})
       });
+      // O modelo já coloca "/SP" depois do município: tira o estado que venha junto do nome para não repetir.
+      if (legalBase.CIDADE_LOTEAMENTO) {
+        legalBase.CIDADE_LOTEAMENTO = String(legalBase.CIDADE_LOTEAMENTO).replace(/\s*(?:\/|-|–)\s*SP\s*$|\s*\(SP\)\s*$/i, "").trim();
+      }
       return { legalBase, quadraLote, unitNumericId, titulo, preambleText };
   },
 
@@ -2425,6 +2438,9 @@ const RelacionamentoApp = {
     }
     const btn = document.getElementById("qui-btn-gerar");
     if (btn) btn.disabled = !info.quitado;
+    // Averbação de quitação em matrícula: só para título quitado.
+    const averb = document.getElementById("qui-btn-averbacao");
+    if (averb) averb.style.display = info.quitado ? "" : "none";
     const assinar = document.getElementById("qui-btn-assinar");
     if (assinar) {
       assinar.disabled = true;
@@ -2547,6 +2563,299 @@ const RelacionamentoApp = {
     }
   },
 
+  /* ---------- Averbação de quitação em matrícula (07/12/2026) ----------
+     Requerimento ao Registro de Imóveis (art. 167, II, 32, da Lei 6.015/1973) para averbar o Termo de Quitação na
+     matrícula. Só para título quitado. Antes de gerar, uma janela confere o cartório, a cessão (se houver), o local e o
+     representante legal (guardado neste navegador para as próximas vezes). */
+  AVERB_CFG: "crm_averbacao_quitacao_cfg",
+
+  _averbCfg() {
+    try { return JSON.parse(localStorage.getItem(this.AVERB_CFG) || "{}") || {}; } catch (e) { return {}; }
+  },
+
+  /** Menu "O que deseja gerenciar?": abre o pop-up na hora (cartório e cessão já funcionam) e carrega o
+      contrato por baixo, com o botão "Gerar averbação" girando até os dados chegarem. */
+  async abrirAverbacaoDireto(dados) {
+    dados = dados || {};
+    this.limparDocSimples("quitacao");
+    RelacionamentoState.quitacaoStatusGestao = dados.status || "";
+    document.getElementById("averb-carregando")?.remove();
+    const sub = [dados.nome, dados.titulo ? "Título " + dados.titulo : "", dados.unidade].filter(Boolean).join(" · ");
+    this._averbMontarModal(sub);
+    // Cada abertura tem a sua vez: se a pessoa fecha e abre de novo, a carga anterior (que termina depois)
+    // não mexe no pop-up novo.
+    const vez = (this._averbVez = (this._averbVez || 0) + 1);
+    const atual = () => this._averbVez === vez && !!document.getElementById("averb-modal");
+    this._averbSetCarregando(true);
+    let ctx = null;
+    try {
+      await Promise.resolve(this.preencherEBuscarDocSimples("quitacao", dados)).catch(() => null);
+      ctx = RelacionamentoState.quitacao;
+    } finally {
+      if (this._averbVez === vez) this._averbSetCarregando(false);
+    }
+    if (!atual()) return;
+    const erro = (m) => {
+      const el = document.getElementById("averb-erro"); if (el) el.textContent = m;
+      const b = document.getElementById("averb-gerar"); if (b) b.disabled = true;
+    };
+    if (!ctx || !ctx.sale) {
+      let msg = String(document.getElementById("qui-search-results")?.textContent || "").trim();
+      if (/carregando/i.test(msg)) msg = "";
+      erro(msg || "Não foi possível carregar o contrato no Sienge. Feche e tente de novo.");
+      return;
+    }
+    if (!ctx.quitado) {
+      erro("A averbação de quitação só pode ser gerada com o título quitado. " + (ctx.quitadoMotivo || ""));
+      return;
+    }
+    this._averbAplicarContexto(ctx);
+  },
+
+  /** Botão "Gerar averbação" girando ("Atualizando dados…") enquanto o contrato carrega. */
+  _averbSetCarregando(on) {
+    this._averbCarregando = !!on;
+    const b = document.getElementById("averb-gerar");
+    if (!b) return;
+    b.disabled = !!on;
+    b.innerHTML = on
+      ? '<span class="btn-spin"></span> Atualizando dados…'
+      : '<i data-lucide="file-text" style="width:16px;"></i> Gerar averbação';
+    if (!on && window.lucide) lucide.createIcons();
+  },
+
+  /** Representante legal do preâmbulo da empresa: "... procurador|sócio|administrador NOME, ... C.P.F ... nº 000.000.000-00". */
+  _representantePreambulo(texto) {
+    const t = String(texto || "").replace(/\*+/g, "").replace(/\s+/g, " ");
+    const m = t.match(/(procurador|s[óo]cio|administrador|representante legal)\s+([A-ZÀ-Ý][A-ZÀ-Ý.'\s]+?)\s*,/);
+    if (!m) return { nome: "", cpf: "", qualidade: "" };
+    const resto = t.slice(m.index);
+    const c = resto.match(/C\.?\s*P\.?\s*F\.?[^\d]{0,25}(\d{3}\.?\d{3}\.?\d{3}\s*-?\s*\d{2})/i);
+    const dig = c ? c[1].replace(/\D/g, "") : "";
+    return {
+      nome: m[2].trim(),
+      cpf: dig.length === 11 ? dig.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : "",
+      qualidade: /procurador/i.test(m[1]) ? "procurador" : "representante legal"
+    };
+  },
+
+  /** Seletor de cartório da averbação: a mesma lista da autorização de escritura. */
+  _averbPintarCartorio() {
+    const box = document.getElementById("averb-cartorio-box");
+    const hidden = document.getElementById("averb-cartorio");
+    if (!box || !hidden) return;
+    const items = this.getCartoriosList().map((c) => ({ id: c.nome, label: String(c.nome || "").toLocaleUpperCase("pt-BR") }));
+    const st = this._averbCart || (this._averbCart = { aberto: false, busca: "" });
+    if (!window.MlEmpresaFilter) {
+      box.innerHTML = `<select class="form-control" style="width:100%;" onchange="document.getElementById('averb-cartorio').value=this.value"><option value="">Selecione o cartório</option>${items.map((it) => `<option value="${this._escDoc(it.id)}"${it.id === hidden.value ? " selected" : ""}>${this._escDoc(it.label)}</option>`).join("")}</select>`;
+      return;
+    }
+    box.innerHTML = MlEmpresaFilter.html({
+      id: "averb-cartorio-filtro", label: "Cartório", items, selectedIds: hidden.value ? [hidden.value] : [],
+      open: !!st.aberto, query: st.busca || "", emptyMeansAll: false, emptyLabel: "Selecione o cartório", single: true
+    });
+    const pintarLista = () => {
+      const el = document.getElementById("averb-cartorio-filtro-list");
+      if (el) el.innerHTML = MlEmpresaFilter.listHtml({ id: "averb-cartorio-filtro", items, selectedIds: hidden.value ? [hidden.value] : [], query: st.busca || "", single: true, keepOrder: true });
+    };
+    MlEmpresaFilter.bind("averb-cartorio-filtro", {
+      toggleOpen: () => { st.aberto = !st.aberto; this._averbPintarCartorio(); },
+      setQuery: (q) => { st.busca = q || ""; pintarLista(); },
+      toggleId: (id, on) => { hidden.value = on ? String(id) : ""; st.aberto = false; st.busca = ""; this._averbPintarCartorio(); },
+      selectNone: () => { hidden.value = ""; this._averbPintarCartorio(); }
+    });
+    if (window.lucide) lucide.createIcons();
+  },
+
+  async abrirAverbacao() {
+    const ctx = RelacionamentoState.quitacao;
+    if (!ctx || !ctx.sale) { alert("Busque e selecione um contrato antes de gerar o documento."); return; }
+    if (!ctx.quitado) { alert("A averbação de quitação só pode ser gerada com o título quitado. " + (ctx.quitadoMotivo || "")); return; }
+    this._averbMontarModal("");
+    this._averbAplicarContexto(ctx);
+  },
+
+  /** Pop-up da averbação: cartório (a mesma lista da autorização de escritura) e cessão. */
+  _averbMontarModal(sub) {
+    const esc = (v) => this._escDoc(v == null ? "" : v);
+    this._averbCart = { aberto: false, busca: "" };
+    this._averbRep = null;
+    this._averbLocal = "";
+    document.getElementById("averb-modal")?.remove();
+    const ov = document.createElement("div");
+    ov.id = "averb-modal";
+    ov.style.cssText = "position:fixed;inset:0;z-index:2147483002;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+    ov.innerHTML = `<div class="averb-card">
+      <div class="averb-head"><div><b>Averbação de quitação em matrícula</b><small id="averb-sub"${sub ? "" : ' style="display:none;"'}>${esc(sub)}</small></div>
+        <button type="button" class="btn btn-fechar" onclick="document.getElementById('averb-modal').remove()">Fechar</button></div>
+      <div class="averb-body">
+        <input type="hidden" id="averb-cartorio" value=""><div id="averb-cartorio-box"></div>
+        <label class="averb-check"><input type="checkbox" id="averb-cessao" onchange="document.getElementById('averb-cessao-txt').style.display=this.checked?'':'none'"> Houve cessão de direitos e obrigações</label>
+        <input id="averb-cessao-txt" class="form-control" style="display:none;" placeholder="Opcional: data ou dados da cessão">
+        <div id="averb-rep-box"></div>
+        <div id="averb-erro" class="averb-erro"></div>
+      </div>
+      <div class="averb-foot">
+        <button type="button" class="btn btn-cancel" onclick="document.getElementById('averb-modal').remove()">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="averb-gerar" onclick="RelacionamentoApp.gerarAverbacaoPdf()"><i data-lucide="file-text" style="width:16px;"></i> Gerar averbação</button>
+      </div></div>`;
+    document.body.appendChild(ov);
+    ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+    this._averbPintarCartorio();
+    if (window.lucide) lucide.createIcons();
+  },
+
+  /** Com o contrato carregado: representante do preâmbulo, local, cartório da cidade (se ainda não escolhido). */
+  _averbAplicarContexto(ctx) {
+    if (!document.getElementById("averb-modal")) return;
+    const { legalBase, preambleText } = this._escDocBase(ctx, {});
+    const cidade = String(legalBase.CIDADE_LOTEAMENTO || "").trim();
+    const cfg = this._averbCfg();
+    const esc = (v) => this._escDoc(v == null ? "" : v);
+    // Representante legal: o do preâmbulo da empresa. Sem nome no preâmbulo, digita (guardado por empresa).
+    const empKey = String(preambleText || "").split(",")[0].trim().toUpperCase();
+    const rep = this._representantePreambulo(preambleText);
+    const doPreambulo = !!(rep.nome && rep.cpf);
+    const repSalvo = (cfg.repPor && cfg.repPor[empKey]) || {};
+    this._averbRep = doPreambulo ? rep : null;
+    this._averbLocal = cidade;
+    // Cartório: o último escolhido para a cidade, ou o da cidade; não troca o que a pessoa já escolheu.
+    const hidden = document.getElementById("averb-cartorio");
+    if (hidden && !hidden.value) {
+      const lista = this.getCartoriosList();
+      const salvo = cfg.cartorioPor && cfg.cartorioPor[cidade];
+      hidden.value = (salvo && lista.some((c) => c.nome === salvo)) ? salvo : (this.pickCartorioForCidade(cidade) || "");
+      this._averbPintarCartorio();
+    }
+    const cliente = (ctx.customer && ctx.customer.name) || ctx.sale.customerName || "";
+    const sub = [cliente, ctx.sale.receivableBillId ? "Título " + ctx.sale.receivableBillId : "", ctx.sale.unitName || ctx.unitName || ""].filter(Boolean).join(" · ");
+    const subEl = document.getElementById("averb-sub");
+    if (subEl && sub) { subEl.textContent = sub; subEl.style.display = ""; }
+    // Só quando o preâmbulo não traz o representante (ex.: Reserva dos Ramos) os dois campos aparecem.
+    const campo = (id, r, val, ph) => `<div class="averb-campo"><label>${r}</label><input id="${id}" class="form-control" value="${esc(val)}" placeholder="${esc(ph || "")}"></div>`;
+    const box = document.getElementById("averb-rep-box");
+    if (box) box.innerHTML = doPreambulo ? "" : `<div class="averb-aviso">O preâmbulo desta empresa não traz o representante legal. Informe quem assina:</div>
+        <div class="averb-dupla">${campo("averb-rep-nome", "Representante legal", repSalvo.nome || "", "Nome completo")}${campo("averb-rep-cpf", "CPF", repSalvo.cpf || "", "000.000.000-00")}</div>`;
+  },
+
+  async gerarAverbacaoPdf() {
+    const ctx = RelacionamentoState.quitacao;
+    const val = (id) => String((document.getElementById(id) || {}).value || "").trim();
+    const erro = (m) => { const el = document.getElementById("averb-erro"); if (el) el.textContent = m; };
+    if (this._averbCarregando) return;
+    if (!ctx || !ctx.sale || !ctx.quitado) { erro("O título não está quitado."); return; }
+    const cartorio = val("averb-cartorio");
+    const oficial = /^\s*oficial\b/i.test(cartorio) ? cartorio : (cartorio ? "Oficial do " + cartorio : "");
+    const rep = this._averbRep;
+    const repNome = rep ? rep.nome : val("averb-rep-nome");
+    const repCpfTxt = rep ? rep.cpf : val("averb-rep-cpf");
+    const repCpfDig = String(repCpfTxt || "").replace(/\D/g, "");
+    const local = String(this._averbLocal || "").replace(/\s*\/\s*SP\s*$/i, "").trim() || "____";
+    if (!oficial || !repNome || repCpfDig.length !== 11 || !local) {
+      erro(!oficial ? "Escolha o cartório." : "Informe o nome e o CPF (11 dígitos) do representante legal.");
+      return;
+    }
+    const btn = document.getElementById("averb-gerar");
+    const btnHtml = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Gerando…"; }
+    try {
+      if (!(await this._garantirMatricula(ctx))) {
+        document.getElementById("averb-modal")?.remove();
+        this._avisoMatriculaSienge(ctx, "a averbação de quitação");
+        return;
+      }
+      await this._carregarUnidadeCompleta(ctx);
+      await this._garantirCompradoresContrato(ctx);
+      const { legalBase, quadraLote, titulo, preambleText } = this._escDocBase(ctx, {});
+      if (!preambleText || /NÃO CADASTRADO/i.test(String(preambleText))) {
+        erro("Preâmbulo não cadastrado para o centro de custo deste contrato. Cadastre-o antes de gerar a averbação.");
+        return;
+      }
+      const cidade = String(legalBase.CIDADE_LOTEAMENTO || "").trim();
+      const cfg = this._averbCfg();
+      cfg.cartorioPor = Object.assign({}, cfg.cartorioPor || {}, cidade ? { [cidade]: cartorio } : {});
+      if (!this._averbRep) {
+        const empKey = String(preambleText || "").split(",")[0].trim().toUpperCase();
+        cfg.repPor = Object.assign({}, cfg.repPor || {}, { [empKey]: { nome: repNome, cpf: repCpfTxt } });
+      }
+      try { localStorage.setItem(this.AVERB_CFG, JSON.stringify(cfg)); } catch (e) {}
+
+      const e = (v) => this._escDoc(v == null ? "" : String(v));
+      const preambulo = String(preambleText).trim().replace(/[.;,\s]+$/, "");
+      const empresa = (preambulo.split(",")[0] || "MOURA LEITE DESENVOLVIMENTO E URBANIZAÇÃO LTDA").replace(/\*+/g, "").trim().toUpperCase();
+      // CNPJ da empresa: o do preâmbulo do centro de custo.
+      const cnpjEmp = (preambulo.match(/\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/) || [""])[0];
+      const matricula = legalBase.MATRICULA || "____";
+      const emp = String(legalBase.EMPREENDIMENTO || "____").replace(/^\s*\d+\s*-\s*/, "");
+      // Compradores do contrato (nome e CPF/CNPJ) e o endereço do titular.
+      const pessoas = (typeof window.salesContractPeople === "function" ? window.salesContractPeople(ctx.sale) : [])
+        .slice().sort((a, b) => (a.main === b.main ? 0 : (a.main ? -1 : 1)));
+      if (!pessoas.length) pessoas.push({ name: (ctx.customer && ctx.customer.name) || ctx.sale.customerName || "____", cpfCnpj: legalBase.CPF_CNPJ || "" });
+      const ident = pessoas.map((p) => {
+        const nome = String(p.name || "").trim().toUpperCase();
+        let doc = this._docFmtCpfCnpj(p.cpfCnpj || "") || "";
+        if (!doc && String(p.id) === String(ctx.customer && ctx.customer.id)) doc = legalBase.CPF_CNPJ || "";
+        const dig = String(doc).replace(/\D/g, "");
+        return `<strong>${e(nome)}</strong>` + (dig ? `, ${dig.length > 11 ? "CNPJ" : "CPF"} nº ${e(doc)}` : "");
+      });
+      const compradores = ident.length === 1 ? ident[0] : ident.slice(0, -1).join("; ") + " e " + ident[ident.length - 1];
+      const endereco = String(legalBase.ENDERECO_CLIENTE || "").trim();
+      const residente = endereco && endereco !== "____"
+        ? `, ${pessoas.length > 1 ? "residentes e domiciliados" : "residente e domiciliado(a)"} em ${e(endereco)}` : "";
+      const cessao = document.getElementById("averb-cessao") && document.getElementById("averb-cessao").checked
+        ? " e, posteriormente, de cessão de direitos e obrigações" + (val("averb-cessao-txt") ? " (" + e(val("averb-cessao-txt")) + ")" : "") : "";
+      const loc = this._localizacaoLote(ctx.unitDetails || {}, { lot: ctx.lot || (ctx.unit && ctx.unit.lot), block: ctx.block || (ctx.unit && ctx.unit.block), empName: emp, cidadeLote: cidade, area: ctx.unit && ctx.unit.area });
+      const descricao = String(loc.texto || "").trim() || ("Lote " + quadraLote + " do loteamento " + emp);
+      const cpfRep = repCpfDig.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+      const dataExt = new Date().toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" });
+      const P = (html) => `<p style="margin:0 0 12px;text-indent:2.5em;">${html}</p>`;
+      const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
+      const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
+      // Mesmo padrão do termo de quitação: "Título | Unidade" no topo e o título centralizado.
+      const pag1 = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 32px;">Título: ${e(titulo)} | Unidade: ${e(unidade || "____")}</div>
+        <h2 style="font-family:'Times New Roman',serif;text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 28px;">AVERBAÇÃO DE QUITAÇÃO EM MATRÍCULA</h2>
+        <div class="qui-corpo" style="font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;color:#111;">
+        <p style="margin:0 0 22px;font-weight:bold;">${e(("Ilustríssimo Senhor " + oficial).toLocaleUpperCase("pt-BR"))}</p>
+        ${P(`<strong>${e(empresa)}</strong>${cnpjEmp ? `, inscrita no CNPJ/MF sob nº ${e(cnpjEmp)}` : ""}, vem, respeitosamente, requerer a <strong>AVERBAÇÃO DO TERMO DE QUITAÇÃO</strong> referente ao imóvel objeto da matrícula nº <strong>${e(matricula)}</strong>, dessa serventia.`)}
+        ${P(`O imóvel integrou o empreendimento denominado <strong>${e(emp)}</strong>, constituído sob a modalidade de loteamento, tendo sido objeto de instrumento particular de compromisso de compra e venda${cessao}, celebrado com ${compradores}${residente}.`)}
+        ${P(`O preço ajustado no instrumento contratual encontra-se integralmente quitado, conforme demonstra o Termo de Quitação ora apresentado, firmado pela requerente.`)}
+        ${P(`O imóvel está devidamente identificado na matrícula nº <strong>${e(matricula)}</strong>, com a seguinte descrição:`)}
+        <div style="margin:0 0 12px 2.5em;">${e(String(descricao).replace(/\s+/g, " ").trim())}</div>
+        ${P(`Diante disso, com fundamento no art. 167, inciso II, item 32, da Lei nº 6.015/1973, requer seja realizada a averbação do Termo de Quitação na matrícula nº <strong>${e(matricula)}</strong>, para os fins previstos no referido dispositivo legal, especialmente quanto à formalização registral da quitação e à exoneração da responsabilidade da empreendedora sobre os tributos municipais incidentes sobre o imóvel, conforme previsto na legislação aplicável.`)}
+        </div>`;
+      const pag2 = `<div class="qui-corpo" style="font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;color:#111;">
+        ${P(`Requer, ainda, que conste expressamente do ato registral que a averbação:`)}
+        <ol style="margin:0 0 12px 2.5em;padding-left:1.2em;">
+          <li style="margin-bottom:4px;">se limita aos efeitos previstos no art. 167, inciso II, item 32, da Lei nº 6.015/1973;</li>
+          <li style="margin-bottom:4px;">não implica transferência do domínio ao compromissário comprador;</li>
+          <li style="margin-bottom:4px;">não substitui o registro do título translativo da propriedade; e</li>
+          <li style="margin-bottom:4px;">não prejudica a análise da sujeição passiva tributária pelo Município, na forma da legislação aplicável.</li>
+        </ol>
+        ${P(`A requerente declara, para os devidos fins, que o presente pedido se baseia na quitação integral do preço do imóvel e na documentação contratual apresentada, permanecendo o compromissário comprador responsável pela adoção das providências necessárias à lavratura e ao registro do título translativo de propriedade, bem como pelas obrigações tributárias e demais encargos que lhe sejam atribuídos no instrumento contratual.`)}
+        ${P(`Diante do exposto, requer o recebimento e o processamento do presente pedido, com a consequente averbação do Termo de Quitação na matrícula nº <strong>${e(matricula)}</strong>, caso atendidos os requisitos legais e registrais aplicáveis.`)}
+        <p style="margin:18px 0 0;text-indent:2.5em;">Termos em que, pede deferimento.</p>
+        <div class="pdf-sign-keep" style="page-break-inside:avoid;break-inside:avoid;text-align:center;margin-top:2.6em;">
+          <div>${e(local)}/SP, ${e(dataExt)}.</div>
+          <div style="margin:2.6em auto 0;max-width:460px;">
+            <div style="border-top:1px solid #111;padding-top:10px;font-weight:700;">${e(empresa)}</div>
+            <div>Por seu ${this._averbRep && this._averbRep.qualidade === "procurador" ? "procurador" : "representante legal"}: ${e(repNome.toUpperCase())}</div>
+            <div>CPF nº ${e(cpfRep)}</div>
+          </div>
+        </div></div>`;
+      const nome = (ctx.customer && ctx.customer.name) || ctx.sale.customerName || "";
+      const fileName = typeof window.buildFichaPdfFilename === "function"
+        ? window.buildFichaPdfFilename("Averbação de quitação em matrícula", { contrato: unidade, costCenterId: codEmp, titulo, nome })
+        : "Averbação de quitação em matrícula | Título " + titulo + ".pdf";
+      await this._baixarPaginasPdf([pag1, pag2], fileName);
+      document.getElementById("averb-modal")?.remove();
+    } catch (err) {
+      console.error("Erro ao gerar a averbação de quitação", err);
+      erro("Não foi possível gerar o documento: " + ((err && err.message) || err));
+    } finally {
+      if (btn && document.body.contains(btn)) { btn.disabled = false; btn.innerHTML = btnHtml; }
+    }
+  },
+
   async _emitirQuitacao(ctx, modo) {
     try {
       let t = {};
@@ -2590,7 +2899,7 @@ const RelacionamentoApp = {
       const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
       const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
       const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 32px;">Título: ${this._escDoc(titulo)} | Unidade: ${this._escDoc(unidade || "____")}</div>
-        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.04em;margin:0 0 30px;">${docTitle}</h2>`;
+        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 30px;">${docTitle}</h2>`;
       // Cláusulas 1 a 3 na primeira página; a 4 e a assinatura na segunda.
       const corte = filled.search(/(^|\n)\s*(<(strong|b)[^>]*>\s*)?4\.\s/);
       const parte1 = corte > 0 ? filled.slice(0, corte) : filled;
@@ -3396,63 +3705,69 @@ const RelacionamentoApp = {
     this._docSetResults(kind, this._docLoadingHtml("Carregando dados do lote e do contrato..."), true);
     try {
       const customerId = sale.customerId;
-      let customer = { id: customerId, name: sale.customerName || sale.name || "" };
-      try {
-        if (window.SiengeApiService && SiengeApiService.getCustomer) {
-          const full = await SiengeApiService.getCustomer(customerId);
-          if (full) customer = full;
-        }
-      } catch (e) {
-        console.warn("[Relacionamento] cliente indisponível, seguindo com dados locais", e);
-      }
-      try {
-        if (typeof window.enrichCustomerForLegalDocs === "function") {
-          customer = await window.enrichCustomerForLegalDocs(customer);
-        }
-        // Título com mais de um cliente: todos qualificados e assinando a autorização.
-        if (typeof window.legalDocAnexarCompradores === "function") {
-          customer = await window.legalDocAnexarCompradores(customer, sale);
-        }
-      } catch (e) {}
+      const t0 = Date.now();
       const unitParts = String(sale.unitId || "").split("-");
       const unitName = unitParts.slice(2).join("-");
       const enterpriseId = sale.enterpriseId || sale.costCenterId || unitParts[1];
-      let unit = (typeof AppState !== "undefined" && AppState.units && AppState.units[sale.unitId]) || null;
-      if (!unit && window.SiengeApiService && SiengeApiService.getUnit) {
-        unit = await SiengeApiService.getUnit(sale.unitId).catch(() => null);
-      }
-      unit = unit || { id: sale.unitId, block: "N/D", lot: "N/D", area: 0 };
-      let unitDetails = await this._localizarUnidadeSienge(sale, enterpriseId, unitName);
-      let bill = null;
-      if (sale.receivableBillId) {
+      // As consultas ao Sienge que não dependem umas das outras rodam juntas (antes iam uma a uma, e o
+      // contrato era buscado duas vezes): cliente (+ qualificação), unidade, título e contrato.
+      const custP = (async () => {
+        let customer = { id: customerId, name: sale.customerName || sale.name || "" };
         try {
-          bill = await this._siengeGet("/accounts-receivable/receivable-bills/" + encodeURIComponent(sale.receivableBillId));
-        } catch (e) { bill = null; }
-      }
-      if (sale.id) {
+          if (window.SiengeApiService && SiengeApiService.getCustomer) {
+            const full = await SiengeApiService.getCustomer(customerId);
+            if (full) customer = full;
+          }
+        } catch (e) {
+          console.warn("[Relacionamento] cliente indisponível, seguindo com dados locais", e);
+        }
         try {
-          const sc = await this._siengeGet("/sales-contracts/" + encodeURIComponent(sale.id));
-          if (sc) {
-            sale = Object.assign({}, sale, {
-              contractNumber: sale.contractNumber || sc.contractNumber || sc.number,
-              number: sale.number || sc.number || sc.contractNumber,
-              salesContractCustomers: sale.salesContractCustomers || sc.salesContractCustomers,
-              customers: sale.customers || sc.salesContractCustomers || sale.customers,
-              receivableBillId: sale.receivableBillId || sc.receivableBillId,
-              saleDate: sale.saleDate || sc.contractDate,
-              contractValue: sale.contractValue || sc.totalSellingValue || sc.value,
-              interestPercentage: sale.interestPercentage != null ? sale.interestPercentage : sc.interestPercentage,
-              paymentConditions: sale.paymentConditions || sc.paymentConditions,
-              situation: sale.situation || sc.situation,
-              cancellationDate: sale.cancellationDate || sc.cancellationDate
-            });
-            const su = (sc.salesContractUnits || []).find((u) => u.main === true) || (sc.salesContractUnits || [])[0] || {};
-            if (su.id && !(unitDetails && unitDetails.id)) {
-              unitDetails = Object.assign({}, unitDetails || {}, { id: su.id, name: su.name });
-            }
+          if (typeof window.enrichCustomerForLegalDocs === "function") {
+            customer = await window.enrichCustomerForLegalDocs(customer);
+          }
+          // Título com mais de um cliente: todos qualificados e assinando a autorização.
+          if (typeof window.legalDocAnexarCompradores === "function") {
+            customer = await window.legalDocAnexarCompradores(customer, sale);
           }
         } catch (e) {}
+        return customer;
+      })();
+      const unitP = (async () => {
+        let u = (typeof AppState !== "undefined" && AppState.units && AppState.units[sale.unitId]) || null;
+        if (!u && window.SiengeApiService && SiengeApiService.getUnit) {
+          u = await SiengeApiService.getUnit(sale.unitId).catch(() => null);
+        }
+        return u;
+      })();
+      const billP = sale.receivableBillId
+        ? this._siengeGet("/accounts-receivable/receivable-bills/" + encodeURIComponent(sale.receivableBillId)).catch(() => null)
+        : Promise.resolve(null);
+      const scP = sale.id ? this._siengeGet("/sales-contracts/" + encodeURIComponent(sale.id)).catch(() => null) : Promise.resolve(null);
+      const [customer, unit0, bill, sc] = await Promise.all([custP, unitP, billP, scP]);
+      const unit = unit0 || { id: sale.unitId, block: "N/D", lot: "N/D", area: 0 };
+      let unitDetails = null;
+      if (sc) {
+        sale = Object.assign({}, sale, {
+          contractNumber: sale.contractNumber || sc.contractNumber || sc.number,
+          number: sale.number || sc.number || sc.contractNumber,
+          salesContractCustomers: sale.salesContractCustomers || sc.salesContractCustomers,
+          customers: sale.customers || sc.salesContractCustomers || sale.customers,
+          receivableBillId: sale.receivableBillId || sc.receivableBillId,
+          saleDate: sale.saleDate || sc.contractDate,
+          contractValue: sale.contractValue || sc.totalSellingValue || sc.value,
+          interestPercentage: sale.interestPercentage != null ? sale.interestPercentage : sc.interestPercentage,
+          paymentConditions: sale.paymentConditions || sc.paymentConditions,
+          situation: sale.situation || sc.situation,
+          cancellationDate: sale.cancellationDate || sc.cancellationDate
+        });
+        const su = (sc.salesContractUnits || []).find((u) => u.main === true) || (sc.salesContractUnits || [])[0] || {};
+        if (su.id) unitDetails = { id: su.id, name: String(sale.unitName || su.name || "").trim() || unitName };
       }
+      if (!unitDetails) {
+        // Sem a unidade no contrato: procura por nome no empreendimento (sem buscar o contrato de novo).
+        unitDetails = await this._localizarUnidadeSienge(Object.assign({}, sale, { id: sc ? null : sale.id }), enterpriseId, unitName);
+      }
+      console.info("[Relacionamento] contrato carregado em " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
       const block = unit.block && unit.block !== "N/D" ? unit.block : (unitName.split("-")[0] || "");
       const lot = unit.lot && unit.lot !== "N/D" ? unit.lot : (unitName.split("-").slice(1).join("-") || unitName);
       const cidadeLote = window.resolveCidadeLoteamento ? window.resolveCidadeLoteamento(unit, sale) : "";
@@ -3643,7 +3958,7 @@ const RelacionamentoApp = {
       filled = this._ensureDocHeaderTopo(filled, legalBase);
       const lineHeight = kind === "vencimento" ? "1.85" : "1.75";
       const docHtml = `
-        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.04em;margin:0 0 1.4rem;">${docTitle}</h2>
+        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 1.4rem;">${docTitle}</h2>
         <div style="font-family:'Times New Roman',serif;font-size:11pt;line-height:${lineHeight};text-align:justify;white-space:pre-wrap;">${filled}</div>`;
       document.getElementById("pdf-modal-title").textContent = cfg.title;
       document.getElementById("pdf-document-content").innerHTML = docHtml;
@@ -3676,7 +3991,7 @@ const RelacionamentoApp = {
       });
       const iAss = blocos.findIndex((b) => /_{5,}/.test(visivel(b)));
       if (iAss >= 0 && typeof window.centerSimpleDocSignature === "function") blocos[iAss] = window.centerSimpleDocSignature(blocos[iAss]);
-      const topo = `<h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.04em;margin:0 0 30px;font-family:'Times New Roman',serif;">${docTitle}</h2>`;
+      const topo = `<h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 30px;font-family:'Times New Roman',serif;">${docTitle}</h2>`;
       const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:" + (kind === "vencimento" ? "1.85" : "1.75") + ";text-align:justify;white-space:pre-wrap;color:#111;";
       const paginas = this._paginarDoc(topo, blocos, corpoCss);
       const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";

@@ -1,0 +1,239 @@
+/*
+ * Integra no celular › Vendas: versão de bolso do Dashboard Comercial.
+ * - A conta é a mesma do computador: usa o ComercialApp (js/comercial/comercial.js) para ler o batimento,
+ *   buscar no Sienge e agregar (aggregate). Aqui só muda a tela (uma coluna, cartões e um gráfico).
+ * - Sienge pelo /api/sienge-proxy com o token do login Microsoft (X-Integra-Token); a senha fica na Vercel.
+ */
+(function () {
+  "use strict";
+
+  const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const est = { carregando: false, carregado: false, erro: "", ano: 0, meses: [], grafico: null, atualizadoEm: null, raiz: null };
+
+  // Sienge sem o sienge-api.js inteiro (ele é do computador): GET no proxy com o token e nova tentativa em 429/5xx.
+  if (typeof window.siengeFetchWithRetry !== "function") {
+    window.siengeFetchWithRetry = async function (endpoint, tentativas) {
+      const max = tentativas || 4;
+      let ultimo;
+      for (let i = 0; i < max; i++) {
+        const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+        const r = await fetch("/api/sienge-proxy" + endpoint, {
+          headers: Object.assign({ Accept: "application/json" }, token ? { "X-Integra-Token": token } : {})
+        });
+        if (r.ok) {
+          const t = await r.text();
+          return t && t.trim() ? JSON.parse(t) : {};
+        }
+        ultimo = new Error("Sienge respondeu " + r.status);
+        ultimo.status = r.status;
+        if (!(r.status === 429 || r.status >= 500) || i === max - 1) break;
+        await new Promise((ok) => setTimeout(ok, 1500 * (i + 1)));
+      }
+      throw ultimo;
+    };
+  }
+
+  const C = () => window.ComercialApp;
+  const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
+
+  // inverter: para distratos, subir é ruim (vermelho).
+  function variacao(atual, anterior, inverter) {
+    const dif = atual - anterior;
+    const pct = anterior > 0 ? ((dif / anterior) * 100).toFixed(1).replace(".", ",") : (dif > 0 ? "100,0" : "0,0");
+    const bom = inverter ? dif < 0 : dif > 0;
+    const cls = dif === 0 ? "neutro" : bom ? "sobe" : "desce";
+    return `<span class="var ${cls}">${dif > 0 ? "+" : ""}${pct}%</span> vs ano ant. (${int(anterior)})`;
+  }
+
+  // Mesmo caminho do ComercialApp.fetchData, sem mexer na tela do computador.
+  async function buscar(forcar) {
+    const A = C();
+    const { yNow, mNow } = A.todayParts();
+    if (!est.ano) est.ano = yNow;
+    if (!est.meses.length) est.meses = [mNow];
+    A.state.year = est.ano;
+    A.state.months = A.normalizeMonths(est.ano, est.meses);
+    if (!forcar && est.carregado && A.hasCachedPeriod()) return;
+    let linhas = [];
+    try { linhas = await A.lerBatimento(); } catch (e) { linhas = []; }
+    if (linhas.length) {
+      A.state.rawMonths = linhas;
+      const hoje = A.hojeIso();
+      A.mesclarDia(hoje, await A.buscarDia(hoje));
+    } else {
+      // Sem batimento no banco: busca os meses no Sienge, como o computador faz.
+      const { year, maxMonth } = A.currentPeriod();
+      const tem = new Set((forcar ? [] : A.state.rawMonths || []).map((r) => r.year + "-" + r.month));
+      const faltam = [];
+      for (let y = year - 1; y <= year; y++) {
+        const ult = y === year ? maxMonth : 12;
+        for (let m = 1; m <= ult; m++) if (!tem.has(y + "-" + m)) faltam.push({ year: y, month: m });
+      }
+      const novos = [];
+      // 3 meses por vez para não estourar o limite do Sienge no celular.
+      for (let i = 0; i < faltam.length; i += 3) {
+        const lote = await Promise.all(faltam.slice(i, i + 3).map(async (m) => {
+          const ini = `${m.year}-${String(m.month).padStart(2, "0")}-01`;
+          const fim = `${m.year}-${String(m.month).padStart(2, "0")}-${String(new Date(m.year, m.month, 0).getDate()).padStart(2, "0")}`;
+          const [a, c, q, d] = await Promise.all([
+            A.paginasSienge(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+            A.paginasSienge(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+            A.paginasSienge(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+            A.paginasSienge(`/sales-contracts?situation=3&initialCancelDate=${ini}&finalCancelDate=${fim}`)
+          ]);
+          const vistos = new Set();
+          const vendas = a.concat(c).concat(q).filter((x) => {
+            const id = String(x && x.id != null ? x.id : "");
+            if (!id || vistos.has(id)) return false;
+            vistos.add(id);
+            return true;
+          });
+          return { year: m.year, month: m.month, vendas, distratos: d };
+        }));
+        novos.push(...lote);
+        progresso(Math.round(((i + lote.length) / faltam.length) * 100));
+      }
+      const mapa = new Map((forcar ? [] : A.state.rawMonths || []).map((r) => [r.year + "-" + r.month, r]));
+      novos.forEach((r) => mapa.set(r.year + "-" + r.month, r));
+      A.state.rawMonths = [...mapa.values()].sort((x, y) => x.year - y.year || x.month - y.month);
+    }
+    est.carregado = true;
+    est.atualizadoEm = new Date();
+  }
+
+  function progresso(pct) {
+    const el = est.raiz && est.raiz.querySelector(".vd-prog b");
+    if (el) el.style.width = Math.max(4, pct) + "%";
+  }
+
+  function filtrosHtml() {
+    const A = C();
+    const { yNow } = A.todayParts();
+    const anos = [];
+    for (let y = yNow; y >= yNow - 3; y--) anos.push(`<option value="${y}" ${y === est.ano ? "selected" : ""}>${y}</option>`);
+    const permitidos = new Set(A.availableMonths(est.ano));
+    const sel = new Set(est.meses);
+    const meses = MESES.map((n, i) => {
+      const m = i + 1;
+      const ok = permitidos.has(m);
+      return `<button type="button" class="vd-mes${sel.has(m) ? " on" : ""}" data-mes="${m}" ${ok ? "" : "disabled"}>${n}</button>`;
+    }).join("");
+    return `<div class="vd-filtros">
+      <select id="vd-ano">${anos.join("")}</select>
+      <button type="button" class="vd-link" id="vd-todos">Ano todo</button>
+      <button type="button" class="vd-link" id="vd-atual">Mês atual</button>
+    </div>
+    <div class="vd-meses">${meses}</div>`;
+  }
+
+  function pintar() {
+    const raiz = est.raiz;
+    if (!raiz) return;
+    const A = C();
+    if (!A) {
+      raiz.innerHTML = `<div class="aviso"><b>Dashboard indisponível</b>Não consegui carregar o módulo de vendas. Atualize o app.</div>`;
+      return;
+    }
+    if (!est.carregado) {
+      raiz.innerHTML = est.erro
+        ? `<div class="aviso"><b>Não foi possível carregar as vendas</b>${esc(est.erro)}<br><br><button type="button" class="btn" id="vd-tentar">Tentar de novo</button></div>`
+        : `<div class="carregando"><div class="giro"></div>Buscando vendas e distratos…<div class="vd-prog"><b></b></div><small>Na primeira vez pode levar até um minuto.</small></div>`;
+      const t = raiz.querySelector("#vd-tentar");
+      if (t) t.onclick = () => abrir(raiz, true);
+      return;
+    }
+    A.state.year = est.ano;
+    A.state.months = A.normalizeMonths(est.ano, est.meses);
+    est.meses = A.state.months;
+    const g = A.aggregate();
+    const periodo = A.periodLabel(g.months) + "/" + String(g.year).slice(2);
+    const ytd = A.ytdLabel(g.maxMonth);
+    const liq = g.vendasPeriodo - g.distratosPeriodo;
+    const liqAnt = g.vendasPeriodoAnt - g.distratosPeriodoAnt;
+    const liqAno = g.vendasAno - g.distratosAno;
+    const liqAnoAnt = g.vendasAnoAnt - g.distratosAnoAnt;
+    const prods = Object.keys(g.produtos).map((nome) => Object.assign({ nome }, g.produtos[nome]))
+      .filter((p) => p.vendas || p.distratos)
+      .sort((a, b) => (b.vendas - b.distratos) - (a.vendas - a.distratos) || b.vendas - a.vendas);
+
+    raiz.innerHTML = `${filtrosHtml()}
+      <div class="vd-barra"><span>Atualizado às ${est.atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="vd-atualizar">Atualizar</button></div>
+      <div class="vd-kpis">
+        <div class="vd-kpi"><small>Vendas · ${esc(periodo)}</small><b>${int(g.vendasPeriodo)}</b><span>${variacao(g.vendasPeriodo, g.vendasPeriodoAnt)}</span></div>
+        <div class="vd-kpi"><small>Distratos · ${esc(periodo)}</small><b class="neg">${int(g.distratosPeriodo)}</b><span>${variacao(g.distratosPeriodo, g.distratosPeriodoAnt, true)}</span></div>
+        <div class="vd-kpi destaque"><small>Líquido · ${esc(periodo)}</small><b>${int(liq)}</b><span>${variacao(liq, liqAnt)}</span></div>
+        <div class="vd-kpi"><small>Líquido no ano · ${esc(ytd)}</small><b>${int(liqAno)}</b><span>${variacao(liqAno, liqAnoAnt)}</span></div>
+      </div>
+      <div class="card vd-graf"><div class="vd-tit">Vendas × Distratos por mês</div><canvas id="vd-chart" height="220"></canvas></div>
+      <div class="card"><div class="vd-tit">Por empreendimento · ${esc(periodo)}</div>
+        ${prods.length ? `<table class="vd-tab"><thead><tr><th>Empreendimento</th><th>Vend.</th><th>Dist.</th><th>Líq.</th></tr></thead><tbody>
+          ${prods.map((p) => `<tr><td>${esc(A.prodLabel(p.id, p.nome))}</td><td>${int(p.vendas)}</td><td class="neg">${int(p.distratos)}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
+        </tbody></table>` : `<div class="vazio">Nenhuma venda ou distrato no período.</div>`}
+      </div>`;
+
+    raiz.querySelector("#vd-ano").onchange = (ev) => { est.ano = Number(ev.target.value); est.meses = A.normalizeMonths(est.ano, est.meses); recarregar(false); };
+    raiz.querySelector("#vd-todos").onclick = () => { est.meses = A.availableMonths(est.ano); recarregar(false); };
+    raiz.querySelector("#vd-atual").onclick = () => { const { yNow, mNow } = A.todayParts(); est.meses = [est.ano === yNow ? mNow : 12]; recarregar(false); };
+    raiz.querySelector("#vd-atualizar").onclick = () => recarregar(true);
+    raiz.querySelectorAll("[data-mes]").forEach((b) => {
+      b.onclick = () => {
+        const m = Number(b.getAttribute("data-mes"));
+        est.meses = est.meses.includes(m) ? est.meses.filter((x) => x !== m) : est.meses.concat(m);
+        recarregar(false);
+      };
+    });
+    desenhar(g.serie);
+  }
+
+  function desenhar(serie) {
+    if (est.grafico) { try { est.grafico.destroy(); } catch (e) {} est.grafico = null; }
+    const cv = est.raiz && est.raiz.querySelector("#vd-chart");
+    if (!cv || typeof window.Chart !== "function") return;
+    // No celular cabe bem os últimos 12 meses.
+    const s = serie.slice(-12);
+    est.grafico = new window.Chart(cv.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels: s.map((x) => x.label),
+        datasets: [
+          { label: "Vendas", data: s.map((x) => x.vendas), backgroundColor: "#1b8253", borderRadius: 4 },
+          { label: "Distratos", data: s.map((x) => x.distratos), backgroundColor: "#ef4444", borderRadius: 4 },
+          { label: "Líquido", data: s.map((x) => x.variacao), type: "line", borderColor: "#0f172a", backgroundColor: "#0f172a", tension: 0.3, pointRadius: 2 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } } },
+        scales: { x: { ticks: { font: { size: 10 } } }, y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } } }
+      }
+    });
+  }
+
+  async function recarregar(forcar) {
+    if (est.carregando) return;
+    const A = C();
+    A.state.year = est.ano;
+    A.state.months = A.normalizeMonths(est.ano, est.meses);
+    const precisa = forcar || !est.carregado || !A.hasCachedPeriod();
+    if (!precisa) { pintar(); return; }
+    if (forcar) est.carregado = false;
+    const b = est.raiz && est.raiz.querySelector("#vd-atualizar");
+    if (b) { b.disabled = true; b.textContent = "Atualizando…"; }
+    est.carregando = true;
+    est.erro = "";
+    if (!est.carregado) pintar();
+    try { await buscar(forcar); } catch (e) { est.erro = (e && e.message) || String(e); }
+    est.carregando = false;
+    pintar();
+  }
+
+  async function abrir(raiz, forcar) {
+    est.raiz = raiz;
+    if (!C()) { pintar(); return; }
+    if (est.carregado && !forcar) { pintar(); return; }
+    await recarregar(!!forcar);
+  }
+
+  window.IntegraCelularVendas = { abrir, _est: est };
+})();

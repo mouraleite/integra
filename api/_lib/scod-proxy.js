@@ -56,9 +56,14 @@ module.exports = async function handler(req, res) {
   }
   try {
     const out = await scodRequest("/" + pathname + search, token);
+    // Erro do lado da SCOD: fica no log da Vercel (caminho, status e começo da resposta) para investigar.
+    if (out.status >= 500) {
+      console.warn("[scod-proxy] " + JSON.stringify({ caminho: pathname + search, status: out.status, resposta: JSON.stringify(out.json || {}).slice(0, 300) }));
+    }
     if (out.retryAfter && typeof res.setHeader === "function") res.setHeader("Retry-After", String(out.retryAfter));
     return sendJson(res, out.status || 200, out.json == null ? {} : out.json);
   } catch (e) {
+    console.warn("[scod-proxy] " + JSON.stringify({ caminho: pathname + search, falha: String(e.message || e).slice(0, 200) }));
     return sendJson(res, 502, { error: "Falha ao consultar a SCOD", details: e.message });
   }
 };

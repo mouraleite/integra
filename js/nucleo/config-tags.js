@@ -554,6 +554,7 @@ const CrmTagSolicitacoes = {
     if (!this.tab()) return;
     if (!(window.AppState && AppState.currentUser)) return;
     this.ouvirMinhas();
+    if (this.podeAprovar()) this.reenviarAvisosPendentes();
     if (this._unsub || !this.podeAprovar()) return;
     this._unsub = this.tab().ouvir(({ docs }) => {
       const lista = docs.slice();
@@ -742,8 +743,42 @@ const CrmTagSolicitacoes = {
       const telaTags = document.getElementById("tab-config-tags");
       if (telaTags && telaTags.classList.contains("active") && window.ConfigTagsApp) ConfigTagsApp.loadTags();
       this.avisoRapido(`TAG "${nome}" criada.`);
+      this.avisarSolicitante(id, nome, p);
     } catch (e) {
       this.msg(id, "Não foi possível aprovar: " + (e && e.message ? e.message : e), "erro");
+    }
+  },
+
+  /** 02/12/2026: TAG aprovada nos últimos 7 dias sem o e-mail de aviso (ex.: o envio estava desligado) é avisada
+   *  quando quem aprova entra no Integra. Uma vez por sessão; o servidor não repete o que já foi enviado. */
+  async reenviarAvisosPendentes() {
+    if (this._reenvioFeito) return;
+    this._reenvioFeito = true;
+    try {
+      const desde = new Date(Date.now() - 7 * 86400000).toISOString();
+      const lista = await this.tab().listar({ filtros: [["status", "eq", "Aprovada"], ["decidido_em", "gte", desde]] });
+      for (const s of (lista || [])) {
+        if (!s || s.email_aprovacao_em) continue;
+        await this.avisarSolicitante(s.id, s.tag_criada || s.tag_name || "", s);
+      }
+    } catch (e) {
+      console.warn("[Tags] reenvio dos avisos", e);
+    }
+  },
+
+  /** 02/12/2026: e-mail do Integra para quem pediu a TAG, avisando que foi aprovada e já está disponível. */
+  async avisarSolicitante(id, nome, p) {
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      const res = await fetch("/api/tag-aprovada-email", { method: "POST", headers, body: JSON.stringify({ id }) });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && j.ok && j.para) this.avisoRapido(`TAG "${nome}" criada. E-mail enviado para ${j.para}.`);
+      else if (!res.ok || j.error) console.warn("[Tags] e-mail ao solicitante", j.error || res.status);
+    } catch (e) {
+      console.warn("[Tags] e-mail ao solicitante", e);
     }
   },
 

@@ -789,6 +789,14 @@ const HomeDashboard = {
       return `<option value="${key}" ${selected}>${first} — ${u.name}</option>`;
     }).join('');
     bar.style.display = 'flex';
+    // 03/12/2026: diagnóstico da operadora (30 dias). Por enquanto só o administrador vê o botão.
+    const diag = document.getElementById('home-op-diagnostico-btn');
+    if (diag) {
+      const admin = typeof window.isCrmAdministrator === 'function'
+        ? window.isCrmAdministrator(real)
+        : String(real?.profile_name || '').toUpperCase().includes('ADMINISTRADOR');
+      diag.style.display = admin ? 'inline-flex' : 'none';
+    }
   },
   
   isCobrancaHome(user) {
@@ -842,6 +850,7 @@ const HomeDashboard = {
       this.renderPreviewBar();
       this.updateGreeting();
       this.renderEscalaHome();
+      if (window.CaixaRespostas) window.CaixaRespostas.carregar();
       this.renderPetSelector();
       this.updatePetIcon();
       
@@ -2169,6 +2178,26 @@ window.loadOperadorHomeData = () => HomeDashboard.loadData();
 window.setHomePreviewOperator = (siengeUser) => {
    sessionStorage.setItem('crm_home_preview_op', siengeUser);
    HomeDashboard.init();
+};
+// Diagnóstico de 30 dias da operadora escolhida em "Visualizando como operadora" (só administrador).
+// A janela abre no clique, antes de baixar o código, para o navegador não bloquear o pop-up.
+window.abrirDiagnosticoOperador = () => {
+   const real = window.AppState?.currentUser;
+   const admin = typeof window.isCrmAdministrator === 'function' ? window.isCrmAdministrator(real) : false;
+   if (!admin) return;
+   const user = HomeDashboard.getViewUser();
+   const win = window.open('', '_blank');
+   if (!win) { alert('O navegador bloqueou a janela do diagnóstico. Libere pop-ups para o Integra e tente de novo.'); return; }
+   const carregar = typeof window.crmCarregarGrupoSobDemanda === 'function'
+      ? window.crmCarregarGrupoSobDemanda('diagnostico-operador')
+      : Promise.resolve();
+   carregar.then(() => {
+      if (!window.DiagnosticoOperador) throw new Error('módulo não carregou');
+      window.DiagnosticoOperador.abrir(user, win);
+   }).catch((err) => {
+      console.error('[Diagnóstico]', err);
+      try { win.document.body.textContent = 'Não foi possível abrir o diagnóstico agora. Verifique a internet e tente de novo.'; } catch (e) {}
+   });
 };
 window.openPetSelector = () => document.getElementById('home-pet-selector-modal').style.display = 'flex';
 window.selectHomePet = (id) => {

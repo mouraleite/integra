@@ -88,6 +88,17 @@ window.currentUserCityRuleIds = function() {
   const rules = (typeof AppState !== "undefined" && AppState.rules)
     || (window.AppState && window.AppState.rules)
     || {};
+  // Chamada uma vez por cliente no dashboard/fila: o resultado fica em cache por 3 s (mesmo usuário, mesmas regras).
+  const u = window.crmUsuarioEfetivo();
+  const quem = u ? String(u.email || "") + "|" + String(u.name || "") + "|" + String(u.sienge_user || "") : "";
+  const c = window._crmCidadesUsuarioCache;
+  if (c && c.quem === quem && c.rules === rules && Date.now() - c.t < 3000) return c.ids;
+  const ids = window._currentUserCityRuleIdsCalcular(rules);
+  window._crmCidadesUsuarioCache = { quem, rules, ids, t: Date.now() };
+  return ids;
+};
+
+window._currentUserCityRuleIdsCalcular = function(rules) {
   const ids = new Set();
   Object.keys(rules).forEach(function(key) {
     if (String(key).indexOf("CID_") !== 0) return;
@@ -235,6 +246,12 @@ const ConfigUsersApp = {
     )) {
       savedPerms.mod_orc = true;
       savedPerms.sub_orc_geral = true;
+    }
+    if (!savedPerms.mod_parceiros && Object.keys(savedPerms).some((k) => savedPerms[k] === true && (
+      k === "sub_fin_pc" || k.indexOf("sub_fin_cp_prestacao_") === 0
+      || k.indexOf("sub_fin_cp_parametrizacao_parceiro_") === 0 || k.indexOf("sub_parc_portal_") === 0
+    ))) {
+      savedPerms.mod_parceiros = true;
     }
     if (!savedPerms.mod_financiamento && (
       savedPerms.sub_fin_finan === true
@@ -406,8 +423,9 @@ const ConfigUsersApp = {
       name: "Engenharia", icon: "hard-hat", key: "mod_eng",
       submodules: [{ name: "Engenharia", key: "sub_eng_geral", actions: [
         { id: "caucao", label: "Gestão de caução", permBase: "sub_eng_geral_caucao" },
-        { id: "custo_obra", label: "Custo obra", permBase: "sub_eng_geral_custo_obra" },
+        { id: "custo_obra", label: "Custo da obra", permBase: "sub_eng_geral_custo_obra" },
         { id: "acompanhamento", label: "Acompanhamento de obra", permBase: "sub_eng_geral_acompanhamento" },
+        { id: "rao", label: "Custo da obra — enviar RAO e relatórios", permBase: "sub_eng_geral_rao" },
         { id: "config", label: "Configurações", permBase: "sub_eng_geral_config" }
       ] }]
     },
@@ -445,6 +463,7 @@ const ConfigUsersApp = {
             { id: "followup_cobranca", label: "Follow-up Cobrança", permBase: "sub_fin_cr_followup_cobranca" },
             { id: "recebimentos_webro", label: "Recebimentos Webro" },
             { id: "remessa_avulsa", label: "Remessa avulsa", permBase: "sub_fin_cr_remessa_avulsa" },
+            { id: "honorarios_externos", label: "Honorários externos", permBase: "sub_fin_cr_honorarios_externos" },
             { id: "scod", label: "Scod" },
             { id: "relatorios", label: "Relatórios" },
             { id: "configuracoes", label: "Configurações" }
@@ -460,14 +479,6 @@ const ConfigUsersApp = {
             { id: "titulos_incompletos", label: "Títulos incompletos", permBase: "sub_fin_cp_titulos_incompletos" },
             { id: "consultar_titulo", label: "Consultar título", permBase: "sub_fin_cp_consultar_titulo" },
             { id: "rydoo", label: "Rydoo", permBase: "sub_fin_cp_rydoo" }
-          ]
-        },
-        {
-          name: "Prestação de contas", key: "sub_fin_pc",
-          actions: [
-            { id: "nova_prestacao", label: "Nova prestação", permBase: "sub_fin_cp_prestacao_contas" },
-            { id: "gerar_titulos", label: "Gerar títulos de distribuição no Sienge", permBase: "sub_fin_cp_prestacao_titulos" },
-            { id: "config", label: "Configurações", permBase: "sub_fin_cp_parametrizacao_parceiro" }
           ]
         },
         {
@@ -487,6 +498,32 @@ const ConfigUsersApp = {
         {
           name: "Repactuação", key: "sub_fin_repac",
           actions: [{ id: "repactuacao", label: "Repactuação" }]
+        }
+      ]
+    },
+    {
+      // 09/12/2026: a prestação de contas saiu do Financeiro. As chaves de permissão continuam as mesmas.
+      name: "Parceiros e sócios", icon: "handshake", key: "mod_parceiros",
+      submodules: [
+        {
+          name: "Gestão interna", key: "sub_fin_pc",
+          actions: [
+            { id: "nova_prestacao", label: "Nova prestação", permBase: "sub_fin_cp_prestacao_contas" },
+            { id: "gerar_titulos", label: "Gerar títulos de distribuição no Sienge", permBase: "sub_fin_cp_prestacao_titulos" },
+            { id: "config", label: "Configurações", permBase: "sub_fin_cp_parametrizacao_parceiro" }
+          ]
+        },
+        {
+          name: "Portal do parceiro", key: "sub_parc_portal",
+          actions: [
+            { id: "biblioteca", label: "Biblioteca (ver documentos)", permBase: "sub_parc_portal_biblioteca" },
+            { id: "pub_novos_negocios", label: "Publicar · Novos Negócios e Jurídico (pasta 01)", permBase: "sub_parc_portal_pub_novos_negocios" },
+            { id: "pub_projetos", label: "Publicar · Projetos (pasta 02)", permBase: "sub_parc_portal_pub_projetos" },
+            { id: "pub_comercial", label: "Publicar · Comercial (pastas 03 e 04)", permBase: "sub_parc_portal_pub_comercial" },
+            { id: "pub_financeiro", label: "Publicar · Financeiro (pasta 05)", permBase: "sub_parc_portal_pub_financeiro" },
+            { id: "pub_engenharia", label: "Publicar · Engenharia (pasta 06)", permBase: "sub_parc_portal_pub_engenharia" },
+            { id: "pub_gerente", label: "Publicar · Gerente de conta (pasta 07)", permBase: "sub_parc_portal_pub_gerente" }
+          ]
         }
       ]
     },

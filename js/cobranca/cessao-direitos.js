@@ -3396,6 +3396,17 @@ const CessaoPopup = {
     }
   },
 
+  /** 03/12/2026: uma cessão em aberto por título. Se já houver, avisa e devolve true (não gera outra):
+      a anterior precisa ser excluída (até 24h depois de emitida, por quem gerou) ou baixada pelo administrador. */
+  async cessaoRepetida() {
+    const titulo = CessaoPopupState.titulo;
+    if (!titulo || !window.DocAssinaturaApp || typeof DocAssinaturaApp.documentoAbertoDoTitulo !== "function") return false;
+    const aberta = await DocAssinaturaApp.documentoAbertoDoTitulo(titulo, "cessao");
+    if (!aberta) return false;
+    alert(DocAssinaturaApp.avisoDocumentoAberto(aberta, "uma cessão de direitos", titulo));
+    return true;
+  },
+
   registrarAssinatura(arquivo, bytes) {
     if (!window.DocAssinaturaApp || typeof DocAssinaturaApp.registrar !== "function") return;
     const st = CessaoPopupState;
@@ -3431,6 +3442,7 @@ const CessaoPopup = {
       alert(erro);
       return;
     }
+    if (await this.cessaoRepetida()) return;
     CessaoPopupState.gerando = true;
     this.pintar();
     try {
@@ -3456,6 +3468,7 @@ const CessaoPopup = {
       alert(erro);
       return;
     }
+    if (await this.cessaoRepetida()) return;
     const signatarios = this.signatariosClick();
     if (!signatarios.length) {
       alert("Nenhuma pessoa desta cessão tem e-mail para a ClickSign. O documento não foi enviado.");

@@ -1,5 +1,31 @@
-// Service worker do app de vistorias: só permite instalar o app na tela inicial.
-// Não guarda nada em cache (o app funciona só com internet, como o link de vistoria).
-self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
-self.addEventListener("fetch", () => {});
+// Service worker do Integra no celular (/vistoria-app/).
+// Guarda só a "casca" do app para abrir rápido e mostrar um aviso sem internet. Os dados vêm sempre da rede.
+// Estratégia: rede primeiro; se falhar, usa a cópia guardada. Nada de /api/ nem de outros sites passa por aqui.
+const CACHE = "integra-celular-v1";
+const CASCA = ["/vistoria-app/", "/vistoria-app/icone-192.png"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(CASCA)).catch(() => {}).then(() => self.skipWaiting()));
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(caches.keys()
+    .then((nomes) => Promise.all(nomes.filter((n) => n !== CACHE).map((n) => caches.delete(n))))
+    .then(() => self.clients.claim()));
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin || !url.pathname.startsWith("/vistoria-app/")) return;
+  event.respondWith(fetch(req).then((resp) => {
+    if (resp && resp.ok && resp.type === "basic") {
+      const copia = resp.clone();
+      caches.open(CACHE).then((c) => c.put(req, copia)).catch(() => {});
+    }
+    return resp;
+  }).catch(() => caches.match(req, { ignoreSearch: req.mode === "navigate" }).then((r) => r || (req.mode === "navigate"
+    ? new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;text-align:center;padding:30vh 20px;color:#105436"><h2>Sem internet</h2><p style="color:#64748b">O Integra precisa de internet. Verifique a conexão e abra de novo.</p><button onclick="location.reload()" style="padding:12px 20px;border:0;border-radius:10px;background:#105436;color:#fff;font-weight:700">Tentar de novo</button></body>', { headers: { "Content-Type": "text/html; charset=utf-8" } })
+    : Response.error()))));
+});

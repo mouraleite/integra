@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=7af9218846">
+  <link rel="stylesheet" href="css/style.css?v=1cf1e29d79">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1051,7 +1051,7 @@
               <a onclick="switchTab('engenharia-caucao', 'Gestão de caução')">Gestão de caução</a>
             </li>
             <li data-tab="engenharia-custo-obra" data-module="sub_eng_geral_custo_obra_acessar">
-              <a onclick="switchTab('engenharia-custo-obra', 'Custo obra')">Custo obra</a>
+              <a onclick="switchTab('engenharia-custo-obra', 'Custo da obra')">Custo da obra</a>
             </li>
             <li data-tab="engenharia-acompanhamento" data-module="sub_eng_geral_acompanhamento_acessar">
               <a onclick="switchTab('engenharia-acompanhamento', 'Acompanhamento de obra')">Acompanhamento de obra</a>
@@ -1112,6 +1112,9 @@
                 </li>
                 <li data-tab="remessa-avulsa" data-module="sub_fin_cr_remessa_avulsa_acessar">
                   <a onclick="switchTab('remessa-avulsa', 'Remessa avulsa')">Remessa avulsa</a>
+                </li>
+                <li data-tab="honorarios-externos" data-module="sub_fin_cr_honorarios_externos_acessar">
+                  <a onclick="switchTab('honorarios-externos', 'Honorários externos')">Honorários externos</a>
                 </li>
                 <li data-tab="scod" data-module="sub_fin_cr_scod_acessar">
                   <a onclick="switchTab('scod', 'Scod')">Scod</a>
@@ -1192,9 +1195,24 @@
                 <span>Antecipações</span>
               </a>
             </li>
+            <li class="nav-item" data-tab="repactuacao-lote" data-module="sub_fin_repac_repactuacao_acessar">
+              <a onclick="switchTab('repactuacao-lote', 'Repactuação')" title="Repactuação">
+                <span>Repactuação</span>
+              </a>
+            </li>
+          </ul>
+        </li>
+        <!-- Parceiros e sócios (09/12/2026): gestão interna da prestação de contas e Portal do parceiro -->
+        <li class="nav-item nav-group" data-module="mod_parceiros">
+          <a onclick="toggleNavMenu(event, 'submenu-parceiros')" title="Parceiros e sócios">
+            <i data-lucide="handshake"></i>
+            <span>Parceiros e sócios</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
+          </a>
+          <ul class="nav-submenu" id="submenu-parceiros" style="display: none;">
             <li class="nav-item nav-group" data-module="sub_fin_pc">
-              <a onclick="toggleNavMenu(event, 'submenu-prestacao-contas')" title="Prestação de contas">
-                <span>Prestação de contas</span>
+              <a onclick="toggleNavMenu(event, 'submenu-prestacao-contas')" title="Gestão interna">
+                <span>Gestão interna</span>
                 <i data-lucide="chevron-down" class="nav-chevron"></i>
               </a>
               <ul class="nav-submenu" id="submenu-prestacao-contas" style="display: none;">
@@ -1206,9 +1224,9 @@
                 </li>
               </ul>
             </li>
-            <li class="nav-item" data-tab="repactuacao-lote" data-module="sub_fin_repac_repactuacao_acessar">
-              <a onclick="switchTab('repactuacao-lote', 'Repactuação')" title="Repactuação">
-                <span>Repactuação</span>
+            <li class="nav-item" data-tab="portal-parceiro" data-module="sub_parc_portal_biblioteca_acessar">
+              <a onclick="switchTab('portal-parceiro', 'Portal do parceiro')" title="Portal do parceiro">
+                <span>Portal do parceiro</span>
               </a>
             </li>
           </ul>
@@ -1502,7 +1520,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2320 &nbsp;&middot;&nbsp; 01/12/2026
+            v1.0.2397 &nbsp;&middot;&nbsp; 09/12/2026
           </span>
         </div>
       </div>
@@ -1607,6 +1625,9 @@
       <section id="tab-parametrizacao-parceiro" class="tab-pane" style="display: none;">
         <div id="parametrizacao-parceiro-root"></div>
       </section>
+      <section id="tab-portal-parceiro" class="tab-pane" style="display: none;">
+        <div id="portal-parceiro-root"></div>
+      </section>
       <section id="tab-adiantamentos" class="tab-pane" style="display: none;">
         <div id="adiantamentos-root"></div>
       </section>
@@ -1698,6 +1719,11 @@
         <div id="financiamento-root"></div>
       </section>
       <section id="tab-financiamento-config" class="tab-pane" style="display: none;">
+        <div class="ml-tabs fin-cfg-abas" role="tablist" style="margin-bottom: 12px;">
+          <button type="button" role="tab" aria-selected="true" class="ml-tab is-active" data-fin-cfg-aba="etapas" onclick="FinanciamentoBancosApp.abrirAba('etapas')"><i data-lucide="list-ordered"></i> Etapas</button>
+          <button type="button" role="tab" aria-selected="false" class="ml-tab" data-fin-cfg-aba="bancos" onclick="FinanciamentoBancosApp.abrirAba('bancos')"><i data-lucide="landmark"></i> Bancos</button>
+        </div>
+        <div id="fin-config-etapas">
         <div class="crm-card" style="margin-top: 0; padding: 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; gap: 12px;">
             <p style="font-size: 0.85rem; color: #64748b; margin: 0;">Defina os prazos médios esperados (em dias) para cada etapa quando o contrato entra em financiamento.</p>
@@ -1706,6 +1732,10 @@
             </button>
           </div>
           <div id="financiamento-tree-container" style="border: 1px solid #e2e8f0; border-radius: 8px; background: white; padding: 15px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); min-height: 200px;" ondragover="window.onDragOverFin(event)" ondrop="window.onDropFinRoot(event)"></div>
+        </div>
+        </div>
+        <div id="fin-config-bancos" style="display: none;">
+          <div id="fin-bancos-root"></div>
         </div>
       </section>
       <section id="tab-repactuacao-lote" class="tab-pane" style="display: none;">
@@ -2095,6 +2125,39 @@
             text-align: center;
             padding: 16px 0;
           }
+          /* 08/12/2026: menu agrupado, busca de modelo e cartão da assinatura digital */
+          .dpa-lateral { width: 260px !important; padding: 16px 12px !important; gap: 0; }
+          .dpa-busca { position: relative; display: block; margin: 0 0 6px; }
+          .dpa-busca i, .dpa-busca svg { position: absolute; left: 9px; top: 9px; width: 14px; height: 14px; color: #94a3b8; pointer-events: none; }
+          .dpa-busca input { width: 100%; height: 32px; padding: 0 10px 0 30px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.78rem; box-sizing: border-box; background: #fff; }
+          .dpa-busca input:focus { outline: none; border-color: #105436; box-shadow: 0 0 0 3px rgba(16, 84, 54, 0.12); }
+          .dpa-grupo { font-size: 0.64rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; margin: 14px 6px 4px; }
+          .dpa-vazio { font-size: 0.75rem; color: #94a3b8; padding: 12px 6px; }
+          .dpa-lateral .doc-menu-item { font-size: 0.82rem; padding: 8px 10px; }
+          .dpa-selo { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: #dbeafe; flex-shrink: 0; }
+          .dpa-selo i, .dpa-selo svg { width: 11px !important; height: 11px !important; color: #1d4ed8 !important; }
+          .dpa-card { display: flex !important; align-items: center; gap: 14px; padding: 12px 14px; margin: 0 0 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
+          .dpa-card.is-on { border-color: #bfdbfe; background: #eff6ff; }
+          .dpa-icone { width: 34px; height: 34px; border-radius: 9px; background: #e2e8f0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+          .dpa-card.is-on .dpa-icone { background: #1d4ed8; }
+          .dpa-icone i, .dpa-icone svg { width: 17px; height: 17px; color: #64748b; }
+          .dpa-card.is-on .dpa-icone i, .dpa-card.is-on .dpa-icone svg { color: #fff; }
+          .dpa-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+          .dpa-texto strong { font-size: 0.86rem; color: #1e293b; }
+          .dpa-texto span { font-size: 0.76rem; color: #475569; line-height: 1.4; }
+          .dpa-texto small { font-size: 0.68rem; color: #94a3b8; }
+          .dpa-chave { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; flex-shrink: 0; user-select: none; }
+          .dpa-chave input { position: absolute; opacity: 0; width: 0; height: 0; }
+          .dpa-trilho { position: relative; width: 40px; height: 22px; border-radius: 999px; background: #cbd5e1; transition: background 0.15s; }
+          .dpa-bola { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 999px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: left 0.15s; }
+          .dpa-chave input:checked + .dpa-trilho { background: #1d4ed8; }
+          .dpa-chave input:checked + .dpa-trilho .dpa-bola { left: 21px; }
+          .dpa-chave input:focus-visible + .dpa-trilho { box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.25); }
+          .dpa-chave em { font-style: normal; font-size: 0.76rem; font-weight: 700; color: #475569; min-width: 62px; }
+          #doc-editor-area { padding: 22px 28px !important; background: #fff; }
+          #doc-editor-area .doc-fmt-bar { background: #fff; border-style: dashed; }
+          #doc-editor-area .doc-fmt-hint { line-height: 1.45; }
+          #doc-editor-area .form-group { margin-bottom: 14px; }
         </style>
         
         <div class="crm-card" style="padding: 0; overflow: hidden; display: flex; flex-direction: column; height: 100%;">
@@ -2303,7 +2366,7 @@ e {{NOME_CONJUGE}} , portador(a) do C.P.F. nº {{CPF_CONJUGE}} .
 
 Ref.: {{TITULO_REF}}
 
-A {{EMPREENDIMENTO}} SPE LTDA (“Notificante”), com sede social na Rua Campos Salles nº 2175, Vila Sônia, na Cidade e Comarca de Botucatu/SP, vem, com o devido respeito, à presença de Vossa Senhoria dizer que a notificante celebrara com o Notificado o contrato de compromisso de compra e venda firmado em {{DATA_CONTRATO_ORIGINAL}}, correspondente a quadra e lote {{UNIDADE}}, no Loteamento {{EMPREENDIMENTO}}, mediante o pagamento de prestações mensais, corrigidas anualmente pelo índice acordado em contrato.
+A {{EMPRESA_NOME}}, inscrita no CNPJ {{EMPRESA_CNPJ}} (“Notificante”), com sede social na Rua Campos Salles nº 2175, Vila Sônia, na Cidade e Comarca de Botucatu/SP, vem, com o devido respeito, à presença de Vossa Senhoria dizer que a notificante celebrara com o Notificado o contrato de compromisso de compra e venda firmado em {{DATA_CONTRATO_ORIGINAL}}, correspondente a quadra e lote {{UNIDADE}}, no Loteamento {{EMPREENDIMENTO}}, mediante o pagamento de prestações mensais, corrigidas anualmente pelo índice acordado em contrato.
 
 No entanto, o Notificado não cumprira integralmente o compromisso particular, deixando de efetuar o pagamento das mensalidades nas datas pactuadas, estando a dever, até a presente data, a quantia atualizada conforme tabela abaixo:
 
@@ -2351,7 +2414,7 @@ e {{NOME_CONJUGE}} , portador(a) do C.P.F. nº {{CPF_CONJUGE}} .
 
 Ref.: {{TITULO_REF}}
 
-A {{EMPREENDIMENTO}} SPE LTDA (“Comunicante”), com sede social na Rua Campos Salles nº 2175, Vila Sônia, na Cidade e Comarca de Botucatu/SP, vem, com o devido respeito, à presença de Vossa Senhoria **COMUNICAR A EFETIVAÇÃO DO CANCELAMENTO** do contrato de compromisso de compra e venda firmado em {{DATA_CONTRATO_ORIGINAL}}, correspondente a quadra e lote {{UNIDADE}}, no Loteamento {{EMPREENDIMENTO}}.
+A {{EMPRESA_NOME}}, inscrita no CNPJ {{EMPRESA_CNPJ}} (“Comunicante”), com sede social na Rua Campos Salles nº 2175, Vila Sônia, na Cidade e Comarca de Botucatu/SP, vem, com o devido respeito, à presença de Vossa Senhoria **COMUNICAR A EFETIVAÇÃO DO CANCELAMENTO** do contrato de compromisso de compra e venda firmado em {{DATA_CONTRATO_ORIGINAL}}, correspondente a quadra e lote {{UNIDADE}}, no Loteamento {{EMPREENDIMENTO}}.
 
 O Notificado foi constituído em mora por meio de Notificação Extrajudicial, recebida em {{DATA_ENTREGA_NEX}}, com prazo improrrogável de 30 (trinta) dias para purgação da mora, nos termos do art. 32 da Lei 6.766/79. O prazo encerrou-se em {{DATA_CONSTITUICAO_MORA}}, sem que houvesse regularização do débito abaixo:
 
@@ -2864,35 +2927,50 @@ RG: {{TESTEMUNHA_1_RG}}                        RG: {{TESTEMUNHA_2_RG}}</textarea
                   <label>Texto Padrão</label>
                   <div class="doc-fmt-bar">
                     <button type="button" class="doc-fmt-btn" onclick="wrapDocPadraoBold('doc-simiq-corpo')" title="Negrito (Ctrl+B)"><b>N</b> Negrito</button>
-                    <span class="doc-fmt-hint">Usado no Financiamento, etapa 1 (Enviar termo de simulação). O saldo e a tabela saem do Sienge na hora de gerar. Esta simulação não quita o contrato.</span>
+                    <span class="doc-fmt-hint">Usado no Financiamento, etapa 1 (termo de simulação). Mesmo texto do modelo Word. Variáveis: {{PREAMBULO}}, {{EMPREENDIMENTO}}, {{UNIDADE_NOME}}, {{TITULARES_CONTRATO}}, {{VALOR_COMERCIAL}}, {{SALDO_DEVEDOR_PRESENTE}}, {{VALIDADE}}, {{DATA_EMISSAO_EXTENSO}}. Esta simulação não quita o contrato.</span>
                   </div>
-                  <textarea class="form-control" id="doc-simiq-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.45; resize: vertical;">{{CIDADE_ATUAL}}, {{DATA_ATUAL_EXTENSO}}
+                  <textarea class="form-control" id="doc-simiq-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.45; resize: vertical;">Este documento apresenta o saldo devedor e as condições aprovadas para fins de financiamento bancário do lote, devendo ser apresentado à instituição financeira durante a análise do crédito.
 
-Pelo presente instrumento, {{PREAMBULO}}, na qualidade de promitente vendedora do loteamento {{EMPREENDIMENTO}}, apresenta a **simulação do saldo devedor** do compromisso de compra e venda abaixo, exclusivamente para análise de financiamento imobiliário em que a promitente vendedora figurará como **interveniente quitante**.
+**IDENTIFICAÇÃO DO CONTRATO**
+{{PREAMBULO}}
 
-**Promitente comprador(a):** {{NOME_CLIENTE}}, {{NACIONALIDADE_CLIENTE}}, {{PROFISSAO_CLIENTE}}, {{ESTADO_CIVIL}}, portador(a) da cédula de identidade RG nº {{RG_CLIENTE}}, inscrito(a) no CPF/CNPJ sob o nº {{CPF_CNPJ}}, residente e domiciliado(a) em {{ENDERECO_CLIENTE}}.
+**Empreendimento:** {{EMPREENDIMENTO}}
+**Unidade:** {{UNIDADE_NOME}}
+**Titular(es) do contrato:** {{TITULARES_CONTRATO}}
 
-{{#SE_CONJUGE}}
-**Cônjuge:** {{NOME_CONJUGE}}, {{NACIONALIDADE_CONJUGE}}, {{PROFISSAO_CONJUGE}}, {{ESTADO_CIVIL_CONJUGE}}, portador(a) do RG nº {{RG_CONJUGE}} e inscrito(a) no CPF sob o nº {{CPF_CONJUGE}}.
-{{/SE_CONJUGE}}
+**VALORES DE REFERÊNCIA**
+**Valor comercial de compra e venda do lote:** R$ {{VALOR_COMERCIAL}}
+**Saldo devedor para efeitos de interveniente quitante:** R$ {{SALDO_DEVEDOR_PRESENTE}}
 
-**Imóvel:** lote {{LOTE}}, da quadra {{QUADRA}}, unidade {{UNIDADE_NOME}}, com área de {{AREA_LOTE}}, matrícula {{MATRICULA}}, no loteamento {{EMPREENDIMENTO}}, município de {{CIDADE_LOTEAMENTO}}/SP, {{REGISTRO_IMOVEL}}.
+**Validade deste demonstrativo:** ({{VALIDADE}}).
 
-**Contrato:** título {{TITULO}}, contrato nº {{NUM_CONTRATO}}, firmado em {{DATA_CONTRATO}}, no valor de {{VALOR_CONTRATO}} ({{VALOR_CONTRATO_EXTENSO}}). Valor já recebido até {{DATA_BASE_SALDO}}: {{VALOR_PAGO}} ({{VALOR_PAGO_EXTENSO}}).
+**FINALIDADE E LIMITES**
+Documento exclusivamente informativo para simulação de financiamento. Não constitui promessa de quitação, congelamento de saldo, aprovação de crédito, novação, garantia ou obrigação de contratação.
 
-O saldo devedor **simulado** em {{DATA_BASE_SALDO}}, em valor presente, para quitação por instituição financeira na condição de interveniente quitante, é de **{{SALDO_DEVEDOR}}** ({{SALDO_DEVEDOR_EXTENSO}}).
+Este documento não poderá ser utilizado para elaboração, assinatura ou formalização de contrato de financiamento junto à instituição financeira, nem substitui a Declaração de Saldo Devedor para Efeitos de Interveniente Quitante.
 
-O saldo corrigido, sem o deságio do valor presente, é de {{SALDO_CORRIGIDO}} ({{SALDO_CORRIGIDO_EXTENSO}}). Parcelas em aberto: {{QTD_PARCELAS_ABERTAS}}.
+A instituição financeira ou o correspondente bancário deverá considerar, para a formalização da operação, documento atualizado e expressamente emitido para essa finalidade.
 
-{{TABELA_PARCELAS}}
+**DISPOSIÇÕES FINAIS**
+Eventuais divergências entre este documento e as informações apresentadas à instituição financeira poderão impedir a continuidade ou a formalização do financiamento.
 
-A presente simulação **não importa quitação** do preço, não substitui a declaração de saldo devedor e pode ser alterada por correção, juros, pagamentos ou vencimentos ocorridos até o efetivo repasse. A validade desta simulação é de 10 (dez) dias corridos, salvo atualização formal da promitente vendedora.
+Compete ao titular conferir os dados pessoais, contratuais e imobiliários antes do envio ao banco. Divergências podem inviabilizar a operação.
 
-{{CIDADE_ATUAL}}, {{DATA_HOJE_EXTENSO}}
+A eventual quitação das obrigações perante a empresa dependerá da emissão de documento próprio e do efetivo cumprimento das condições nele estabelecidas.
+
+A emissão deste documento não representa quitação do financiamento bancário, não constitui termo de liberação e não autoriza o cancelamento de eventual alienação fiduciária registrada em favor da instituição financeira.
+
+**ATENÇÃO: ESTE DOCUMENTO POSSUI CARÁTER MERAMENTE INFORMATIVO E NÃO PODERÁ SER UTILIZADO PARA EMISSÃO DE CONTRATO DE FINANCIAMENTO BANCÁRIO OU CONTINUIDADE DO PROCESSO JUNTO À INSTITUIÇÃO FINANCEIRA.**
+
+**Canais de Atendimento**
+Em caso de dúvidas, entre em contato com o time da Moura Leite Loteamentos:
+Telefone / WhatsApp: 4020-2109
+E-mail: recebimentos@mouraleite.com.br
+
+Botucatu, {{DATA_EMISSAO_EXTENSO}}
 
 ____________________________________________
-{{EMPRESA_NOME}}
-Promitente vendedora</textarea>
+MOURA LEITE LOTEAMENTOS</textarea>
                 </div>
                 <div style="display: flex; gap: 12px; margin-top: 16px;">
                   <button class="btn btn-primary" onclick="saveDocPadrao('simiq')">
@@ -2916,31 +2994,45 @@ Promitente vendedora</textarea>
                     <button type="button" class="doc-fmt-btn" onclick="wrapDocPadraoBold('doc-deciq-corpo')" title="Negrito (Ctrl+B)"><b>N</b> Negrito</button>
                     <span class="doc-fmt-hint">Usado no Financiamento, etapa 4 (Emitir carta de quitação para financiamento). Declara o saldo para a instituição financeira. A quitação só se aperfeiçoa com o recebimento e o termo da etapa 10.</span>
                   </div>
-                  <textarea class="form-control" id="doc-deciq-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.45; resize: vertical;">{{PREAMBULO}}, doravante denominada **PROMITENTE VENDEDORA**, declara, para os fins de financiamento imobiliário e na condição de **interveniente quitante**, o saldo devedor do compromisso particular de compra e venda abaixo.
+                  <textarea class="form-control" id="doc-deciq-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.45; resize: vertical;">{{PREAMBULO}}, neste ato representada na forma de seus atos constitutivos, declara, para fins de apresentação à instituição financeira responsável pelo financiamento, o seguinte:
 
-**Promitente comprador(a):** {{NOME_CLIENTE}}, {{NACIONALIDADE_CLIENTE}}, {{PROFISSAO_CLIENTE}}, {{ESTADO_CIVIL}}, portador(a) da cédula de identidade RG nº {{RG_CLIENTE}}, inscrito(a) no CPF/CNPJ sob o nº {{CPF_CNPJ}}, residente e domiciliado(a) em {{ENDERECO_CLIENTE}}.
+**IDENTIFICAÇÃO DO CONTRATO**
+**Empreendimento:** {{EMPREENDIMENTO}}
+**Unidade:** {{UNIDADE_NOME}}
+**Titular(es) do contrato:** {{TITULARES_CONTRATO}}
 
-{{#SE_CONJUGE}}
-**Cônjuge:** {{NOME_CONJUGE}}, {{NACIONALIDADE_CONJUGE}}, {{PROFISSAO_CONJUGE}}, {{ESTADO_CIVIL_CONJUGE}}, portador(a) do RG nº {{RG_CONJUGE}} e inscrito(a) no CPF sob o nº {{CPF_CONJUGE}}.
-{{/SE_CONJUGE}}
+**VALORES DE REFERÊNCIA**
+**Valor comercial de compra e venda do lote:** R$ {{VALOR_COMERCIAL}}
+**Saldo devedor para efeitos de interveniente quitante:** R$ {{SALDO_DEVEDOR_PRESENTE}}
 
-**Imóvel:** lote {{LOTE}}, da quadra {{QUADRA}}, unidade {{UNIDADE_NOME}}, com área de {{AREA_LOTE}}, matrícula {{MATRICULA}}, situado no loteamento {{EMPREENDIMENTO}}, município de {{CIDADE_LOTEAMENTO}}/SP, {{REGISTRO_IMOVEL}}.
+**Validade deste demonstrativo:** (90 DIAS A CONTAR DA DATA DA EMISSÃO DESTA DECLARAÇÃO)
+Se o financiamento não for concluído dentro desse prazo, o titular deverá solicitar nova análise e nova declaração, cuja emissão dependerá da atualização do saldo e da aprovação da empresa.
 
-**Contrato:** título {{TITULO}}, contrato nº {{NUM_CONTRATO}}, firmado em {{DATA_CONTRATO}}, no valor de {{VALOR_CONTRATO}} ({{VALOR_CONTRATO_EXTENSO}}). Valor já recebido até {{DATA_BASE_SALDO}}: {{VALOR_PAGO}} ({{VALOR_PAGO_EXTENSO}}).
+**FINALIDADE DA DECLARAÇÃO**
+A presente declaração destina-se exclusivamente à apresentação perante a instituição financeira ou o correspondente bancário responsável pela análise e formalização do financiamento destinado à quitação do saldo perante a empresa.
 
-O saldo devedor apurado em {{DATA_BASE_SALDO}}, em valor presente, para quitação pela instituição financeira, é de **{{SALDO_DEVEDOR}}** ({{SALDO_DEVEDOR_EXTENSO}}). O saldo corrigido, sem o deságio do valor presente, é de {{SALDO_CORRIGIDO}} ({{SALDO_CORRIGIDO_EXTENSO}}).
+**CONGELAMENTO TEMPORÁRIO DAS PARCELAS**
+Desde que o titular cumpra as obrigações previstas nesta declaração e forneça tempestivamente os documentos necessários à operação, ficam abrangidas pelo congelamento temporário as parcelas com vencimento entre {{PERIODO_CONGELAMENTO_INICIO}} e {{PERIODO_CONGELAMENTO_FIM}}, correspondente a {{QTD_PARCELAS_CONGELADAS}} parcelas.
 
-{{TABELA_PARCELAS}}
+Durante o período indicado na cláusula acima, não serão aplicados novos encargos sobre as parcelas expressamente abrangidas pelo congelamento, ressalvadas as hipóteses de descumprimento das condições desta declaração ou de alteração formalmente aprovada pela empresa.
 
-Recebido integralmente o valor presente acima, a promitente vendedora compromete-se a emitir o termo de quitação do preço e a intervir no financiamento na qualidade de interveniente quitante, nada mais havendo a reclamar do promitente comprador a título do preço do lote, ressalvados tributos, taxas e encargos que não componham esse preço.
+O congelamento não implica quitação, remissão, novação, alteração definitiva do contrato ou renúncia a direitos. Também não alcança parcelas, encargos ou obrigações não expressamente identificados nesta declaração.
 
-A presente declaração **não importa, por si, em quitação**. A quitação somente se aperfeiçoa com o recebimento integral do valor declarado e a emissão do termo de quitação por financiamento.
+**QUITAÇÃO E REPASSE**
+A quitação somente ocorrerá após: (i) assinatura e registro do contrato de financiamento, quando exigido; (ii) efetivo repasse dos recursos à empresa; (iii) conferência e conciliação financeira dos valores. Diferenças apuradas deverão ser regularizadas antes da emissão do termo de quitação.
 
-{{CIDADE_ATUAL}}, {{DATA_HOJE_EXTENSO}}
+**RELAÇÃO COM A INSTITUIÇÃO FINANCEIRA**
+Esta declaração não representa quitação do financiamento bancário, nem autoriza baixa ou cancelamento de eventual alienação fiduciária registrada em favor da instituição financeira.
+
+**Canais de Atendimento**
+Em caso de dúvidas, entre em contato com o time da Moura Leite Loteamentos:
+Telefone / WhatsApp: 4020-2109
+E-mail: recebimentos@mouraleite.com.br
+
+Botucatu, {{DATA_EMISSAO_EXTENSO}}
 
 ____________________________________________
-{{EMPRESA_NOME}}
-Promitente vendedora</textarea>
+MOURA LEITE LOTEAMENTOS</textarea>
                 </div>
                 <div style="display: flex; gap: 12px; margin-top: 16px;">
                   <button class="btn btn-primary" onclick="saveDocPadrao('deciq')">
@@ -3506,6 +3598,9 @@ Promitente comprador(a)</textarea>
       <section id="tab-remessa-avulsa" class="tab-pane" style="display: none;">
         <div id="remessa-avulsa-root"></div>
       </section>
+      <section id="tab-honorarios-externos" class="tab-pane" style="display: none;">
+        <div id="honorarios-externos-root"></div>
+      </section>
 
       <!-- TAB: POSIÇÃO DE ESTOQUE COMERCIAL -->
       <section id="tab-estoque-comercial" class="tab-pane" style="display: none;">
@@ -3549,31 +3644,31 @@ Promitente comprador(a)</textarea>
           <div class="table-container crm-scroll-table est-stock-table-wrap">
             <table class="custom-table est-stock-table">
               <colgroup>
-                <col style="width: 7%;">
-                <col style="width: 19%;">
-                <col style="width: 7%;">
-                <col style="width: 9%;">
-                <col style="width: 6%;">
-                <col style="width: 7%;">
-                <col style="width: 9%;">
-                <col style="width: 9%;">
-                <col style="width: 12%;">
-                <col style="width: 7%;">
                 <col style="width: 8%;">
+                <col style="width: 24%;">
+                <col style="width: 6%;">
+                <col style="width: 5%;">
+                <col style="width: 8%;">
+                <col style="width: 9%;">
+                <col style="width: 9%;">
+                <col style="width: 10%;">
+                <col style="width: 9%;">
+                <col style="width: 8%;">
+                <col style="width: 4%;">
               </colgroup>
               <thead>
                 <tr>
                   <th onclick="EstoqueComercialApp.toggleSort('status')" style="cursor:pointer;user-select:none;">Status <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
                   <th onclick="EstoqueComercialApp.toggleSort('emp')" style="cursor:pointer;user-select:none;">Empreendimento <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
                   <th onclick="EstoqueComercialApp.toggleSort('unit')" style="cursor:pointer;user-select:none;">Unidade <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('legal')" style="cursor:pointer;user-select:none;">Estoque legal <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('area')" style="cursor:pointer;user-select:none;">Área <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('contract')" style="cursor:pointer;user-select:none;">Contrato <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('valor')" style="cursor:pointer;user-select:none;">Valor <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('recebido')" style="cursor:pointer;user-select:none;">Recebido <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('fin')" style="cursor:pointer;user-select:none;">Situação <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('saldo')" style="cursor:pointer;user-select:none;">Saldo <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
-                  <th onclick="EstoqueComercialApp.toggleSort('quita')" style="cursor:pointer;user-select:none;">Quitação <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('area')" style="cursor:pointer;user-select:none;">Área <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('contract')" style="cursor:pointer;user-select:none;">Contrato <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('valor')" style="cursor:pointer;user-select:none;">Valor <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('recebido')" style="cursor:pointer;user-select:none;">Recebido <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('fin')" style="cursor:pointer;user-select:none;">Situação <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('saldo')" style="cursor:pointer;user-select:none;">Saldo <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th class="est-th-c" onclick="EstoqueComercialApp.toggleSort('quita')" style="cursor:pointer;user-select:none;">Quitação <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>
+                  <th aria-label="Extrato"></th>
                 </tr>
               </thead>
               <tbody id="est-stock-tbody">
@@ -3606,6 +3701,7 @@ Promitente comprador(a)</textarea>
               <div id="home-op-preview-bar" style="display: none; margin-top: 16px; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <span style="font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em; opacity: 0.9;">Visualizando como operadora:</span>
                 <select id="home-op-preview-select" onchange="window.setHomePreviewOperator(this.value)" style="border: none; border-radius: 8px; padding: 6px 10px; font-size: 0.85rem; font-weight: 600; color: #105436; background: #fff; cursor: pointer; max-width: 320px;"></select>
+                <button type="button" id="home-op-diagnostico-btn" onclick="window.abrirDiagnosticoOperador()" title="Resultado dos últimos 30 dias, o que fazer e clientes para olhar (3 páginas)" style="display: none; align-items: center; gap: 6px; border: none; border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; font-weight: 700; color: #105436; background: #fff; cursor: pointer;"><i data-lucide="clipboard-list" style="width: 15px; height: 15px;"></i>Rodar diagnóstico</button>
               </div>
             </div>
             <i data-lucide="sparkles" style="position: absolute; right: 20px; top: 20px; width: 80px; height: 80px; opacity: 0.1; transform: rotate(15deg);"></i>
@@ -3666,6 +3762,8 @@ Promitente comprador(a)</textarea>
           </div>
 
           <div id="home-op-charts-container" style="display: none; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;"></div>
+
+          <div id="home-op-respostas-container" style="display:none; margin-bottom: 20px;"></div>
 
           <div id="home-op-insights-container" style="display:none; margin-bottom: 20px;"></div>
 
@@ -3884,6 +3982,7 @@ Promitente comprador(a)</textarea>
       <section id="tab-engenharia-acompanhamento" class="tab-pane" style="display: none;">
         <div id="engenharia-acompanhamento-root"></div>
       </section>
+      
 
 
       <section id="tab-compras-dashboard" class="tab-pane" style="display: none;">
@@ -4283,6 +4382,9 @@ Promitente comprador(a)</textarea>
                 <button type="button" class="btn btn-outline" id="qui-btn-assinar" disabled aria-disabled="true" title="O envio para assinatura digital ainda não está liberado.">
                   <i data-lucide="pen-line" style="width:16px;"></i> Enviar para assinatura
                 </button>
+                <button type="button" class="btn btn-outline" id="qui-btn-averbacao" style="display:none;" onclick="RelacionamentoApp.abrirAverbacao()" title="Requerimento ao Registro de Imóveis para averbar o Termo de Quitação na matrícula (só para título quitado)">
+                  <i data-lucide="landmark" style="width:16px;"></i> Averbação de quitação em matrícula
+                </button>
                 <button type="button" class="btn btn-primary" id="qui-btn-gerar" onclick="RelacionamentoApp.gerarQuitacaoPdf('quitacao')">
                   <i data-lucide="badge-check" style="width:16px;"></i> Gerar termo de quitação
                 </button>
@@ -4502,15 +4604,21 @@ Promitente comprador(a)</textarea>
 
           <!-- Resumo Consolidado (Empresa) -->
           <div class="crm-card" style="margin-top: 1.5rem; padding: 1.2rem;">
-            <div class="crm-header" style="border: none; padding: 0; margin-bottom: 1rem;">
+            <div class="crm-header" style="border: none; padding: 0; margin-bottom: 1rem; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
               <h3
                 style="font-size: 0.95rem; font-weight: 700; color: var(--color-primary); display: flex; align-items: center; gap: 8px;">
                 <i data-lucide="building-2" style="width: 16px;"></i> Inadimplência por Empresa | Empreendimento
               </h3>
+              <!-- 03/12/2026: aging em valores ou em quantidade de títulos -->
+              <div class="aging-modo" role="group" aria-label="Ver aging em">
+                <span class="aging-modo-rotulo">Ver em</span>
+                <button type="button" class="aging-modo-btn is-ativo" data-aging-modo="valor" onclick="trocarModoAgingEmpresa('valor')"><i data-lucide="banknote"></i> Valores</button>
+                <button type="button" class="aging-modo-btn" data-aging-modo="titulos" onclick="trocarModoAgingEmpresa('titulos')"><i data-lucide="file-text"></i> Nº de títulos</button>
+              </div>
             </div>
             <div class="table-container"
               style="box-shadow: none; border: 1px solid rgba(16, 84, 54, 0.08); overflow-x: auto;">
-              <table class="custom-table" style="font-size: 0.8rem; min-width: 900px;">
+              <table id="dashboard-company-summary-table" class="custom-table aging-tabela is-valor" style="font-size: 0.8rem; min-width: 900px;">
                 <thead>
                   <tr style="background-color: #fff7ed; border-bottom: 2px solid #f97316;">
                     <th style="text-align: center; width: 60px;">ID</th>
@@ -4909,9 +5017,14 @@ Promitente comprador(a)</textarea>
                 <button type="button" class="btn btn-excel fila-align-btn" onclick="exportZeropaidToExcel()" title="Exportar tabela atual para Excel">
                   <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
                 </button>
-                <button id="btn-gerar-mapa-zeropaid" class="btn btn-primary fila-align-btn" onclick="gerarMapaZeropaidPDF()" style="font-weight: 600; border: none; border-radius: 4px; color: white; cursor: pointer; padding: 0 16px; white-space: nowrap;" title="Relatório de início de contratos (PDF): 0% pago e entrada Webro, e o risco de distrato nos 3 empreendimentos com mais títulos">
-                  <i data-lucide="file-text" style="width: 14px; height: 14px; flex-shrink: 0;"></i> Relatório de início de contratos
-                </button>
+                <div class="inicio-rel-dupla">
+                  <button id="btn-gerar-mapa-zeropaid" class="btn btn-primary fila-align-btn" onclick="gerarMapaZeropaidPDF()" style="font-weight: 600; border: none; border-radius: 4px; color: white; cursor: pointer; padding: 0 10px; white-space: nowrap;" title="Relatório de início de contratos (PDF): 0% pago e entrada Webro, e o risco de distrato nos 3 empreendimentos com mais títulos">
+                    <i data-lucide="file-text" style="width: 14px; height: 14px; flex-shrink: 0;"></i> Início · PDF
+                  </button>
+                  <button id="btn-gerar-inicio-excel" class="btn btn-primary fila-align-btn" onclick="gerarMapaZeropaidPDF({ formato: 'excel' })" style="font-weight: 600; border: none; border-radius: 4px; color: white; cursor: pointer; padding: 0 10px; white-space: nowrap;" title="Relatório de início de contratos (Excel): empresa › empreendimento › cliente, com as parcelas vencidas, o corretor e a previsão de cancelamento">
+                    <i data-lucide="sheet" style="width: 14px; height: 14px; flex-shrink: 0;"></i> Início · Excel
+                  </button>
+                </div>
                 <div class="fila-refresh-stack">
                   <button id="btn-refresh-zeropaid" class="btn btn-primary fila-align-btn"
                     style="font-weight: 600; border: none; border-radius: 4px; color: white; cursor: pointer; padding: 0 16px;"
@@ -5532,7 +5645,6 @@ Promitente comprador(a)</textarea>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Pago mais de<input data-mod="diluir.pctPagoMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">PMP até<input data-mod="diluir.pmpMax" class="form-control mod-regra-input" type="number" min="0" step="1" style="margin-top: 4px; width: 110px;"> dias</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada mínima<input data-mod="diluir.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada máxima<input data-mod="diluir.sinalMax" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
                     </div>
                   </div>
                 </div>
@@ -5547,7 +5659,6 @@ Promitente comprador(a)</textarea>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Pago mais de<input data-mod="deslocar.pctPagoMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Acordos no máximo<input data-mod="deslocar.maxAcordos" class="form-control mod-regra-input" type="number" min="0" step="1" style="margin-top: 4px; width: 110px;"></label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada mínima<input data-mod="deslocar.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada máxima<input data-mod="deslocar.sinalMax" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Parcela até<input data-mod="deslocar.tetoParcelaPct" class="form-control mod-regra-input" type="number" min="1" step="1" style="margin-top: 4px; width: 110px;"> % da atual</label>
                     </div>
                   </div>
@@ -6132,7 +6243,7 @@ Promitente comprador(a)</textarea>
                 <i data-lucide="scale" style="width: 14px; height: 14px;"></i> Enviar para Jurídico
               </button>
             </div>
-            <div style="display: flex; gap: 8px;">
+            <div class="ficha-acoes">
               <button class="btn btn-sm" id="btn-toggle-subjudice-integra" style="display: none; background-color: #fdf4ff; color: #86198f; border: 1px solid #e9d5ff; font-weight: 600;" onclick="toggleSubjudiceIntegra()" title="Marca este título como sub judice só no Integra. No Sienge ele continua fora do sub judice, segue na fila de cobrança e também aparece no menu Cobrança Sub judice.">
                 <i data-lucide="scale" style="width: 14px;" id="icon-subjudice-integra"></i> <span id="text-subjudice-integra">Sub judice no Integra</span>
               </button>
@@ -6142,6 +6253,7 @@ Promitente comprador(a)</textarea>
               <button class="btn btn-sm" id="btn-followup-gestor" style="display: none; background-color: #fdf4ff; color: #86198f; border: 1px solid #f0abfc; font-weight: 600;" onclick="window.FollowupGestor && window.FollowupGestor.abrirPedido()" title="Só administrador. Manda ao operador responsável um pop-up pedindo atualização detalhada do caso, com o resumo do contrato.">
                 <i data-lucide="clipboard-list" style="width: 14px;"></i> Pedir atualização
               </button>
+              <span class="ficha-acoes-sep" aria-hidden="true"></span>
               <button class="btn btn-primary btn-sm" id="btn-renegotiate-page">
                 <i data-lucide="handshake" style="width: 14px;"></i> Renegociar Dívida
               </button>
@@ -6715,10 +6827,15 @@ Promitente comprador(a)</textarea>
                           <span style="font-size: 0.85rem; color: var(--color-primary); font-weight: 700; text-transform: uppercase;">Registrar Nova Ocorrência</span>
                           <p style="margin: 0; font-size: 0.75rem; color: var(--color-text-muted);">Preencha os campos para salvar um registro</p>
                         </div>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="window.DommusWhats && window.DommusWhats.abrirDaFicha()" title="WhatsApp oficial pelo Conecta Dommus: recurso em breve" style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;font-size:0.75rem;opacity:.7;">
+                          <i data-lucide="message-circle" style="width:14px;"></i> WhatsApp Dommus · em breve
+                        </button>
                         <button class="btn btn-sm" id="btn-ocorrencia-back-agenda" onclick="goToAgendaFromDetails()" style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; font-size: 0.75rem; background-color: #f97316; color: white; border: none; font-weight: 600; border-radius: 4px; cursor: pointer; transition: background-color 0.2s;" onmouseover="this.style.backgroundColor='#ea580c'" onmouseout="this.style.backgroundColor='#f97316'">
                           <i data-lucide="calendar" id="btn-ocorrencia-back-agenda-icon" style="width: 14px;"></i> 
                           <span id="btn-ocorrencia-back-agenda-text">Ir para Agenda</span>
                         </button>
+                        </div>
                       </div>
 
                       <div class="notes-form" style="flex: 1; overflow-y: auto; padding-right: 5px; min-height: 0;">
@@ -7527,7 +7644,7 @@ Promitente comprador(a)</textarea>
                   <button class="btn" id="reneg-generate-btn" onclick="handleRenegGenerateAction()"
                     style="width: 100%; font-size:0.88rem; background: linear-gradient(135deg, #fbc02d, #f57f17); color: #000; border: none; border-radius: 8px; padding: 11px 24px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 2px 8px rgba(251,192,45,0.4);">
                     <i data-lucide="file-text" style="width:16px;" id="reneg-generate-icon"></i>
-                    <span id="reneg-generate-label">Gerar proposta de acordo</span>
+                    <span id="reneg-generate-label">Gravar proposta</span>
                   </button>
                 </div>
               </div>
@@ -8173,9 +8290,10 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       <div class="pdf-preview-box" id="pdf-document-content">
         <!-- Conteúdo do termo estruturado -->
       </div>
-      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 1.5rem;" class="print-hidden-buttons">
+      <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 1.5rem;" class="print-hidden-buttons">
+        <span id="pdf-overlay-status" role="status" style="margin-right: auto; color: #64748b; font-size: 0.82rem; line-height: 1.35;"></span>
         <button type="button" class="btn btn-fechar" onclick="closePdfModal()">Fechar</button>
-        <button class="btn btn-primary" onclick="window.print()"><i data-lucide="printer" style="width: 16px;"></i>
+        <button type="button" class="btn btn-primary" id="pdf-overlay-imprimir" onclick="pdfOverlayImprimir()"><i data-lucide="printer" style="width: 16px;"></i>
           Imprimir / Salvar PDF</button>
       </div>
     </div>
@@ -8938,15 +9056,16 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/gh/digidem/leaflet-side-by-side@2.0.0/leaflet-side-by-side.min.js"></script>
   <!-- Scripts de Negócio -->
-  <script type="module" src="js/nucleo/supabase-client.js?v=699409ed00"></script>
+  <script type="module" src="js/nucleo/supabase-client.js?v=92327dbbad"></script>
   <script defer src="js/nucleo/dados-base.js?v=c65d085bec"></script>
   <script defer src="js/nucleo/storage-supabase.js?v=8ae298e127"></script>
   <script defer src="js/nucleo/mapas-nucleo.js?v=f51f560b07"></script>
-  <script defer src="js/nucleo/dados-nucleo.js?v=af7c518e44"></script>
+  <script defer src="js/nucleo/dados-nucleo.js?v=c5c2f4cfdb"></script>
   <script defer src="js/cobranca/mapas-cobranca.js?v=be957b0d26"></script>
   <script defer src="js/cobranca/dados-cobranca.js?v=580a64cfef"></script>
   <script defer src="js/engenharia/mapas-engenharia.js?v=9ec5a07927"></script>
   <script defer src="js/engenharia/dados-engenharia.js?v=bf1c8c9161"></script>
+  <script defer src="js/engenharia/tvo-entregue.js?v=03498b3e20"></script>
   <script defer src="js/financeiro/mapas-financeiro.js?v=92a12be1cb"></script>
   <script defer src="js/financeiro/dados-financeiro.js?v=37c427440f"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
@@ -8954,43 +9073,48 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2320"></script>
-  <script defer src="js/nucleo/sienge-api.js?v=ec02dff0e3"></script>
+  <script defer src="js/nucleo/data.js?v=2397"></script>
+  <script defer src="js/nucleo/sienge-api.js?v=24d03011a3"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
-  <script defer src="js/nucleo/azure-auth.js?v=ac46bd82d7"></script>
+  <script defer src="js/nucleo/azure-auth.js?v=8908b04bed"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=080c404cd3"></script>
-  <script defer src="js/nucleo/alertas-popup.js?v=948de8c3db"></script>
+  <script defer src="js/nucleo/alertas-popup.js?v=2298d10539"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=eab14aebc1"></script>
+  <script defer src="js/nucleo/app.js?v=7eab4d3db3"></script>
+  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=7fd6687069"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
-  <script defer src="js/nucleo/central-email-sugestoes.js?v=b7d9177e41"></script>
-  <script defer src="js/nucleo/central-email.js?v=639a6b7006"></script>
+  <script defer src="js/nucleo/central-email-sugestoes.js?v=2a2ad78e88"></script>
+  <script defer src="js/nucleo/central-email-janela.js?v=4ea943a377"></script>
+  <script defer src="js/nucleo/central-email-modelos.js?v=3982d87164"></script>
+  <script defer src="js/nucleo/central-email.js?v=8335138746"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
-  <script defer src="js/juridico/custas-judiciais.js?v=2b368b7f04"></script>
-  <script defer src="js/financeiro/pagar-reembolso.js?v=67993a7cad"></script>
-  <script defer src="js/juridico/processo-contra.js?v=6e88397d0f"></script>
+  <script defer src="js/juridico/custas-judiciais.js?v=6a65b293cc"></script>
+  <script defer src="js/financeiro/pagar-reembolso.js?v=db76b95ec1"></script>
+  <script defer src="js/juridico/processo-contra.js?v=2b152f3b6c"></script>
   <script defer src="js/juridico/reintegracao-posse.js?v=1dfc1df51c"></script>
   <script defer src="js/nucleo/empresa-filter.js?v=24fd609a86"></script>
   <script defer src="js/nucleo/cartao-taxas.js?v=d66cfab366"></script>
   <script defer src="js/cobranca/alcada-desconto.js?v=e8826f2636"></script>
   <script defer src="js/cobranca/alcada-distrato.js?v=a2fe56e2c6"></script>
-  <script defer src="js/nucleo/home-dashboard.js?v=2320"></script>
-  <script defer src="js/cobranca/anexos.js?v=0ea7b9541a"></script>
+  <script defer src="js/nucleo/caixa-respostas.js?v=b8d37c5569"></script>
+  <script defer src="js/nucleo/dommus-whats.js?v=0fa96bd983"></script>
+  <script defer src="js/nucleo/home-dashboard.js?v=db8ff44dd8"></script>
+  <script defer src="js/cobranca/anexos.js?v=905ae0ab80"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=a3bba8c442"></script>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=3f6d4ddbf5"></script>
     <script defer src="js/financeiro/boleto-check.js?v=ceef50791e"></script>
     <script defer src="js/financeiro/nota-fiscal-check.js?v=2795e63f89"></script>
-    <script defer src="js/financeiro/gerar-pagamento.js?v=8550f85d5b"></script>
+    <script defer src="js/financeiro/gerar-pagamento.js?v=9df7ba04ca"></script>
     <script defer src="js/financeiro/cartao-conciliacao.js?v=e6bf93c19a"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=725d0f1b6a"></script>
     <script defer src="js/financeiro/cartao-config.js?v=e1e9005d5d"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=848343c54a"></script>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
-  <script defer src="js/financeiro/rydoo.js?v=16b40a52f4"></script>
+  <script defer src="js/financeiro/rydoo.js?v=4e88f5b2a3"></script>
   <script defer src="js/cobranca/titulos-incompletos.js?v=01a16dd8a3"></script>
   <script defer src="js/financeiro/adiantamentos.js?v=e1e561c546"></script>
   <script defer src="js/financeiro/mutuo-aviso.js?v=d987067b57"></script>
@@ -9000,43 +9124,48 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/caucao-core.js?v=43733f7412"></script>
   <script defer src="js/engenharia/engenharia-caucao.js?v=6eb59eee04"></script>
   <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-custo-obra-dados.js?v=0fdc296e64"></script>
-  <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-custo-obra.js?v=7937a5e38b"></script>
-  <script type="text/x-sob-demanda" data-grupo="acompanhamento-obra" data-src="js/engenharia/engenharia-acompanhamento.js?v=b8e3d15ca5"></script>
+  <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-rao.js?v=22a6f70959"></script>
+  <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-custo-obra.js?v=15479ed0e8"></script>
+  <script type="text/x-sob-demanda" data-grupo="acompanhamento-obra" data-src="js/engenharia/engenharia-acompanhamento.js?v=89de753b2b"></script>
   <script type="text/x-sob-demanda" data-grupo="previsao-obras" data-src="js/relacionamento/previsao-obras.js?v=f0ab12c0e1"></script>
   <script type="text/x-sob-demanda" data-grupo="consultar-titulo" data-src="js/financeiro/consultar-titulo.js?v=4f7f885504"></script>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
-  <script defer src="js/nucleo/config-tags.js?v=0b63735268"></script>
-  <script defer src="js/nucleo/config-users.js?v=0affb537c3"></script>
-  <script defer src="js/nucleo/suporte.js?v=3754da28ce"></script>
-  <script defer src="js/nucleo/aviso-develop.js?v=7f21347e9f"></script>
+  <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=7b647d12a3"></script>
+  <script defer src="js/nucleo/config-tags.js?v=2737414adb"></script>
+  <script defer src="js/nucleo/config-users.js?v=69404bd5f6"></script>
+  <script defer src="js/nucleo/suporte.js?v=8a2f4e42f7"></script>
+  <script defer src="js/nucleo/aviso-develop.js?v=8330b1458d"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=0eb51d0f72"></script>
   <script defer src="js/nucleo/escala-home-office.js?v=aedf18be1f"></script>
   <script defer src="js/nucleo/alerta-ponto.js?v=198238fc94"></script>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
-  <script defer src="js/cobranca/relacionamento.js?v=cbcd11aadb"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2320"></script>
-  <script defer src="js/cobranca/cessao-direitos.js?v=d187c4d606"></script>
+  <script defer src="js/cobranca/relacionamento.js?v=9bbb32fb91"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2397"></script>
+  <script defer src="js/cobranca/cessao-direitos.js?v=fd4d43be23"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
-  <script defer src="js/cobranca/doc-assinatura.js?v=c60dd1d17a"></script>
+  <script defer src="js/cobranca/doc-assinatura.js?v=23b5ede7c8"></script>
   <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=6ae89f5bd1"></script>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>
-  <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=5f1fb05b3d"></script>
-  <script defer src="js/cobranca/compromissario.js?v=58c6cdf4dd"></script>
+  <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=8feaf1c200"></script>
+  <script defer src="js/cobranca/lembretes-relatorios.js?v=d3c104fef4"></script>
+  <script defer src="js/cobranca/compromissario.js?v=feb7d67c2a"></script>
   <script defer src="js/comercial/comercial.js?v=d9b54a415b"></script>
-  <script defer src="js/comercial/estoque-comercial.js?v=a03ba0339f"></script>
+  <script defer src="js/comercial/estoque-comercial.js?v=ecca01f84e"></script>
   <script defer src="js/nucleo/condicoes-pagamento.js?v=7209ba4d8d"></script>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=6e355ff828"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=2dad8ff8b6"></script>
   <script defer src="js/comercial/controle-comissao.js?v=1a559ba01b"></script>
-  <script defer src="js/comercial/recebimentos-webro.js?v=88353cf7a4"></script>
-  <script defer src="js/financeiro/remessa-avulsa.js?v=f8e2bc896b"></script>
-  <script defer src="js/cobranca/scod.js?v=d1771ffac5"></script>
+  <script defer src="js/comercial/recebimentos-webro.js?v=eac4a80cc8"></script>
+  <script defer src="js/financeiro/remessa-avulsa.js?v=404bbaac7d"></script>
+  <script defer src="js/financeiro/honorarios-externos.js?v=cc4baac2e7"></script>
+  <script defer src="js/cobranca/scod.js?v=0d1eb37ae4"></script>
+  <script defer src="js/comercial/inscricao-unidades.js?v=d84c27ad1e"></script>
   <script defer src="js/cobranca/importar-acionamentos.js?v=44382f1307"></script>
   <script defer src="js/financeiro/centros-custo.js?v=2d9dd83bc8"></script>
   <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing.js?v=7914b3720f"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
-  <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing-budget.js?v=5be40550ee"></script>
+  <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing-budget.js?v=db4594c4c6"></script>
   <script defer src="js/financeiro/plano-financeiro.js?v=27ecbfbd53"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-data.js?v=8871c60b44"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-origem.js?v=69402af372"></script>
@@ -9047,19 +9176,20 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script defer src="js/financeiro/fluxo-caixa.js?v=44f77ad16f"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-2027.js?v=eceb14cc8f"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc.js?v=75a24926f2"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc.js?v=d25092e5e0"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-aportes.js?v=ba792d4803"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-slides.js?v=7d6dccf9d1"></script>
   <script defer src="js/financeiro/caixa-diario.js?v=a4c38bdc8a"></script>
-  <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=7b5a1287d9"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/financeiro/resultado-caixa.js?v=6e578fffbe"></script>
+  <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=88dd84a561"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/financeiro/resultado-caixa.js?v=c5cb89162f"></script>
   <script defer src="js/cobranca/relatorio-honorarios.js?v=742dd60252"></script>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
-  <script defer src="js/financeiro/parametrizacao-parceiro.js?v=d21e7b258c"></script>
+  <script defer src="js/financeiro/parametrizacao-parceiro.js?v=a197dfa562"></script>
+  <script defer src="js/parceiros/portal-parceiro.js?v=34064a99bd"></script>
   <script defer src="js/contabil/societario.js?v=fd553b293d"></script>
   <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=e5d8a1a30e"></script>
   <script defer src="js/fiscal/fiscal.js?v=51cb4836fd"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-estimativas.js?v=05060dfa3b"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-estimativas.js?v=df742506d0"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-forecast.js?v=41df866642"></script>
   <!-- Viabilidade (vinda do Órion): grava em configuracoes pelo orion-banco.js -->
   <script defer src="js/orcamento/orion-banco.js?v=e2cd745b2e"></script>
@@ -9083,15 +9213,16 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/fiscal/fiscal-rastrear-pedido.js?v=faee274af1"></script>
   <script defer src="js/nucleo/indexadores.js?v=c875968a7a"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=8983d0de9a"></script>
-  <script defer src="js/cobranca/financiamento.js?v=7530b2859a"></script>
-  <script defer src="js/cobranca/financiamento-docs.js?v=e9d1459aaa"></script>
+  <script defer src="js/cobranca/financiamento.js?v=4265ac5ee9"></script>
+  <script defer src="js/cobranca/financiamento-docs.js?v=f4e6b3f0cc"></script>
+  <script defer src="js/cobranca/financiamento-bancos.js?v=390461a2a4"></script>
   <script src="js/cobranca/repactuacoes.js?v=e5e3956b42"></script>
   <script type="text/x-sob-demanda" data-grupo="repactuacao-lote" data-src="js/cobranca/repactuacao-lote.js?v=df73e6b823"></script>
   <script defer src="js/cobranca/registro.js?v=fa1bbaf626"></script>
   
   <!-- Dashboard de Inadimplência -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script defer src="js/cobranca/dashboard-inadimplencia.js?v=52316c0d44"></script>
+  <script defer src="js/cobranca/dashboard-inadimplencia.js?v=ca44158dc6"></script>
 
   <!-- Modal Compartilhar Lembrete -->
   <div id="share-agenda-modal" class="modal-overlay" style="display: none; z-index: 999999;">

@@ -212,6 +212,7 @@ async function executarFila(lotes, usuario, email) {
   }
 }
 
+// 08/12/2026: estas funções tinham saído junto com o passo de unidades (05/12) e o robô caía no primeiro pedido.
 function loteValido(l) {
   if (!l || typeof l !== "object") return "Lote não informado.";
   if (!/^[\w-]{4,80}$/.test(String(l.id || ""))) return "Identificação do lote inválida.";

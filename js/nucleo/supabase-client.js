@@ -97,6 +97,8 @@ window.sb = sb;
 window.sbToken = tokenSupabase;
 window.sbUsuario = () => atual.usuario;
 window.sbLimparToken = () => { atual = { token: "", exp: 0, usuario: null }; gravarCookieArquivo("", 0); };
+// 02/12/2026: diz na hora (sem esperar) se o acesso ao banco ainda vale, para o botão pedir o login já no clique.
+window.sbTokenValido = () => !!(atual.token && atual.exp - Date.now() > FOLGA_MS);
 // Mantém o cookie dos arquivos válido mesmo numa tela parada (só renova quando falta pouco para vencer).
 setInterval(() => { if (atual.token) tokenSupabase(); }, 5 * 60 * 1000);
 window.dispatchEvent(new Event("supabase-pronto"));
