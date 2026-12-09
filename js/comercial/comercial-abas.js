@@ -13,7 +13,7 @@
   const GRUPOS_PLANO = [['Até 12x', [0, 1], '#105436'], ['13 a 60x', [2, 3, 4, 5], '#1b8253'], ['Acima de 60x', [6, 7, 8], '#f37021']];
 
   Object.assign(C, {
-    ABAS_EXTRA: ['vendas', 'distratos', 'estoque', 'reservas'],
+    ABAS_EXTRA: ['vendas', 'distratos', 'estoque', 'vso', 'reservas'],
 
     /* ---------- formatação ---------- */
     fMi(v) { return 'R$ ' + (Number(v || 0) / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' mi'; },
@@ -847,7 +847,7 @@
       // (comercial_unidades_cv/AAAA-MM-DD, documento novo por dia, só preço e motivo de bloqueio) e as outras leem dele.
       const B = window.OrionBanco, hj = this.todayParts(), dia = hj.yNow + '-' + String(hj.mNow).padStart(2, '0') + '-' + String(new Date().getDate()).padStart(2, '0');
       if (!forcar && B && B.db) {
-        try { const sd = await B.getDoc(B.doc(B.db, 'comercial_unidades_cv', dia)); const dd = sd && sd.exists() ? sd.data() : null; if (dd && dd.m) { st.cvUnidades = dd.m; st.cvUnidadesEm = new Date(dd.em); this._lendoUnCV = false; if (st.aba === 'estoque') this.renderExtra(); return; } } catch (e) { /* lê do CV */ }
+        try { const sd = await B.getDoc(B.doc(B.db, 'comercial_unidades_cv', dia)); const dd = sd && sd.exists() ? sd.data() : null; if (dd && dd.m) { st.cvUnidades = dd.m; st.cvUnidadesEm = new Date(dd.em); this._lendoUnCV = false; if (st.aba === 'estoque' || st.aba === 'vso') this.renderExtra(); return; } } catch (e) { /* lê do CV */ }
       }
       const pag = async (n) => {
         for (let t = 0; t < 8; t++) {
@@ -873,7 +873,7 @@
         try { localStorage.setItem(CH, JSON.stringify({ em: Date.now(), m })); } catch (e) { try { sessionStorage.setItem(CH, JSON.stringify({ em: Date.now(), m })); } catch (e2) { /* sem espaço */ } }
       } catch (e) { st.cvUnErro = e.message || String(e); }
       this._lendoUnCV = false; st.cvUnProg = '';
-      if (st.aba === 'estoque') this.renderExtra();
+      if (st.aba === 'estoque' || st.aba === 'vso') this.renderExtra();
     },
     /** Valor padrão do m² do ano atual (Comercial › Tabelas vigentes › Valor padrão m²), por centro de custo. */
     m2Integra(cc) {
@@ -1030,17 +1030,6 @@
         <p>VGV a realizar = área dos lotes à venda × Valor padrão m² do Integra (Comercial › Tabelas vigentes); obra sem m² cadastrado usa o preço médio do m² dos últimos 6 meses com venda; sem venda recente, o preço de tabela do CV${this.state.cvUnidadesEm ? ' (CV lido às ' + this.state.cvUnidadesEm.toLocaleTimeString('pt-BR').slice(0, 5) + ')' : ''}.</p>
         <p>Divergência (regra do BI): lote bloqueado no CV com motivo diferente da situação do Sienge; "Estratégia Comercial" com Disponível está correto.${this.state.cvUnErro ? ' <span class="mf-neg">CV: ' + this.esc(this.state.cvUnErro) + '</span>' : ''}</p></div>` } });
     },
-    graficosEstoque() {
-      if (!this.state.estoquePorEmp) return;
-      const { serie } = this.aggEstoque();
-      const pc = (a, b) => (b > 0 ? (a / b) * 100 : 0);
-      this._grafClique = { 'com-est-vso': (s) => this.detMes(s.year, s.month, 'ambos') };
-      this.graficoBarras('com-est-vso', serie, serie.map((s) => MES[s.month - 1]), [
-        { label: 'VSO bruto', data: serie.map((s) => pc(s.v, s.oferta + s.d)), backgroundColor: COR_V },
-        { label: 'VSO líquido', data: serie.map((s) => pc(s.v - s.d, s.oferta)), backgroundColor: COR_OK }
-      ], (v) => (v ? this.fDec(v, 1) : ''));
-    },
-
     /* ---------- cadastro de lotes de venda externa (origem da venda) ---------- */
     async abrirOrigemLotes() {
       let r = { itens: [], versao: 0 };
@@ -1218,23 +1207,28 @@
         this.kpiCard('com-kpi--distrato', 'Não aprovadas', cnt(per, (r) => !apr(r)), cnt(ant, (r) => !apr(r)), cnt(ytd, (r) => !apr(r)), cnt(ytdA, (r) => !apr(r)), fN, 'reservas sem aprovação', true, j.rotP, j.rotY),
         this.kpiCard('com-kpi--rel', 'Viraram venda', conv(per), conv(ant), conv(ytd), conv(ytdA), fP, 'reservas do período hoje na situação "Vendida"', false, j.rotP, j.rotY)
       ].join('');
-      const P = L.filter(per), tot = P.length;
-      this._res = { j, L, P, per, passa };
+      // 09/12/2026: situação e tabela acompanham o botão "mês | Acumulado"
+      const rotJ = st.acum ? j.rotY : j.rotP;
+      const P = L.filter(st.acum ? ytd : per), tot = P.length;
+      this._res = { j, L, P, per, passa, rot: rotJ };
       const sits = {}; P.forEach((r) => { const k = r[3] || '—'; const o = sits[k] || (sits[k] = { n: 0, ord: r[4] }); o.n += 1; });
-      const barS = Object.entries(sits).sort((a, b) => a[1].ord - b[1].ord).map(([k, o]) => [k, o.n, k === 'Vendida' ? '#105436' : /Distrato|Cancel/i.test(k) ? '#dc2626' : '#1e3a8a', k]);
+      const top6 = new Set(Object.entries(sits).sort((a, b) => b[1].n - a[1].n).slice(0, 6).map((e) => e[0]));
+      const barS = Object.entries(sits).filter((e) => top6.has(e[0])).sort((a, b) => a[1].ord - b[1].ord).map(([k, o]) => [k, o.n, k === 'Vendida' ? '#105436' : /Distrato|Cancel/i.test(k) ? '#dc2626' : '#1e3a8a', k]);
+      const outrasS = Object.keys(sits).length - top6.size;
       const emp = {}; P.forEach((r) => { const k = r[6] || '—'; const o = emp[k] || (emp[k] = { cod: r[5], n: 0, a: 0, v: 0 }); o.n += 1; if (apr(r)) o.a += 1; if (r[3] === 'Vendida') o.v += 1; });
       const lE = Object.entries(emp).sort((a, b) => b[1].n - a[1].n);
-      const linhasE = lE.slice(0, 8).map(([k, o]) => `<tr class="is-clicavel" tabindex="0" role="button" title="Ver as reservas" onclick="ComercialApp.detReservas('emp', ${this.esc(JSON.stringify(k))})"><td class="com-vnd-prod" title="${this.esc(k)}">${this.esc(k)}</td><td>${fN(o.n)}</td><td>${fN(o.a)}</td><td>${fN(o.v)}</td><td>${this.fPc(o.n ? (o.v / o.n) * 100 : null)}</td></tr>`).join('');
+      const linhasE = lE.slice(0, 6).map(([k, o]) => `<tr class="is-clicavel" tabindex="0" role="button" title="${this.esc(k)} · ${fN(o.v)} viraram venda · ver as reservas" onclick="ComercialApp.detReservas('emp', ${this.esc(JSON.stringify(k))})"><td class="com-vnd-prod">${this.esc(k)}</td><td>${fN(o.n)}</td><td>${fN(o.a)}</td><td>${this.fPc(o.n ? (o.v / o.n) * 100 : null)}</td></tr>`).join('');
       const em = st.reservasEm ? st.reservasEm.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
       return `<div class="com-dash-kpis">${cards.replace(/<article class="com-kpi /g, '<article tabindex="0" role="button" title="Ver as reservas do período" onclick="ComercialApp.detReservas()" class="com-kpi is-clicavel ')}</div>
         <div class="com-tela3">
-          <div class="com-vel-card com-tela3-graf"><div class="com-dash-card-head"><h3>Reservas por mês</h3><span class="com-dash-card-sub">aprovadas e não aprovadas · data do cadastro</span></div>
+          <div class="com-vel-card com-tela3-graf"><div class="com-dash-card-head"><h3>Reservas por mês</h3><span class="com-dash-card-sub">aprovadas e não aprovadas · ${j.year}</span></div>
             <div class="com-dash-chartbox"><canvas id="com-res-mes"></canvas></div>
-            <p class="com-dash-dica">Fonte: CV CRM, lido em ${em} (<button type="button" class="com-link" onclick="ComercialApp.state.reservas=null;ComercialApp.carregarReservas(true);ComercialApp.renderExtra()">atualizar</button>). Clique numa barra para ver as reservas do mês. Empresa e Origem não se aplicam (o CV não traz a empresa).</p></div>
-          <div class="com-vel-card"><h3>Situação (workflow)</h3><p>${this.esc(j.rotP)} · ${j.year} · situação atual no CV. Clique para ver as reservas.</p>
-            <div class="com-vel-planos">${this.barrasDet(barS, tot, 'detReservasSit')}</div></div>
-          <div class="com-vel-card"><h3>Por empreendimento</h3><p>${this.esc(j.rotP)} · ${j.year}. Clique para ver as reservas.</p>
-            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><colgroup><col><col style="width:58px"><col style="width:66px"><col style="width:54px"><col style="width:56px"></colgroup><thead><tr><th class="l">Empreendimento</th><th>Reservas</th><th>Aprovadas</th><th>Venda</th><th>% venda</th></tr></thead><tbody>${linhasE || '<tr><td colspan="5">Nenhuma reserva no período.</td></tr>'}</tbody></table></div>
+            <p class="com-dash-dica" title="Data do cadastro no CV. Empresa e Origem não se aplicam (o CV não traz a empresa).">CV CRM, lido em ${em} (<button type="button" class="com-link" onclick="ComercialApp.state.reservas=null;ComercialApp.carregarReservas(true);ComercialApp.renderExtra()">atualizar</button>). Clique num mês para ver as reservas.</p></div>
+          <div class="com-vel-card"><h3>Situação no CV</h3><p>${this.esc(rotJ)} · ${j.year}. Clique para ver as reservas.</p>
+            <div class="com-vel-planos">${this.barrasDet(barS, tot, 'detReservasSit')}</div>
+            ${outrasS > 0 ? this.rodapeDet([['Outras situações (' + fN(outrasS) + ')', 'detReservas()']]) : ''}</div>
+          <div class="com-vel-card"><h3>Por empreendimento</h3><p>${this.esc(rotJ)} · ${j.year}. Clique para ver as reservas.</p>
+            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><colgroup><col><col style="width:62px"><col style="width:70px"><col style="width:60px"></colgroup><thead><tr><th class="l">Empreendimento</th><th>Reservas</th><th>Aprovadas</th><th>% venda</th></tr></thead><tbody>${linhasE || '<tr><td colspan="4">Nenhuma reserva no período.</td></tr>'}</tbody></table></div>
             ${this.rodapeDet([['Analítico de reservas (' + fN(tot) + ')', 'detReservas()']])}</div>
         </div>`;
     },
@@ -1242,9 +1236,9 @@
     /** Analítico de reservas na janela de detalhe (sem dados pessoais do cliente). tipo: 'emp' | 'sit' | 'mes' | vazio. */
     detReservas(tipo, chave) {
       const R = this._res; if (!R) return;
-      let L = R.P, tit = 'Reservas · ' + R.j.rotP + '/' + R.j.year;
+      let L = R.P, tit = 'Reservas · ' + R.rot + '/' + R.j.year;
       if (tipo === 'emp') { L = L.filter((r) => (r[6] || '—') === chave); tit = chave + ' · reservas'; }
-      if (tipo === 'sit') { L = L.filter((r) => (r[3] || '—') === chave); tit = 'Reservas: ' + chave + ' · ' + R.j.rotP + '/' + R.j.year; }
+      if (tipo === 'sit') { L = L.filter((r) => (r[3] || '—') === chave); tit = 'Reservas: ' + chave + ' · ' + R.rot + '/' + R.j.year; }
       if (tipo === 'mes') { const [y, m] = chave.split('-').map(Number); L = R.L.filter((r) => r[1] && Number(r[1].slice(0, 4)) === y && Number(r[1].slice(5, 7)) === m); tit = 'Reservas · ' + MES[m - 1] + '/' + y; }
       const fD = (d) => (d ? d.split('-').reverse().join('/') : '—');
       const ord = L.slice().sort((a, b) => String(b[1]).localeCompare(String(a[1])));
@@ -1263,25 +1257,26 @@
     graficosReservas() {
       if (!this.state.reservas) return;
       const j = this.janelas(), st = this.state;
-      const serie = this.serieVazia(j, () => ({ a: 0, n: 0 }));
+      // 09/12/2026: só os 12 meses do ano escolhido, com o total em cima
+      const serie = []; for (let m = 1; m <= 12; m++) serie.push({ year: j.year, month: m, a: 0, n: 0 });
       st.reservas.forEach((r) => {
         if (st.fCidade && this.cityFromName(r[6].replace(/\s*-\s*\d+\s*$/, '')) !== st.fCidade && String(r[10]).toUpperCase() !== st.fCidade) return;
         const d = r[1]; if (!d) return; const y = Number(d.slice(0, 4)), m = Number(d.slice(5, 7));
-        const i = y === j.year - 1 ? m - 1 : y === j.year && m <= j.maxMonth ? 12 + m - 1 : -1; if (i < 0) return;
+        const i = y === j.year && m <= j.maxMonth ? m - 1 : -1; if (i < 0) return;
         if (r[2] === 1) serie[i].a += 1; else serie[i].n += 1;
       });
       this._grafClique = { 'com-res-mes': (s) => this.detReservas('mes', s.year + '-' + s.month) };
       this.graficoBarras('com-res-mes', serie, serie.map((s) => MES[s.month - 1]), [
         { label: 'Aprovadas', data: serie.map((s) => s.a), backgroundColor: COR_OK, stack: 'r' },
         { label: 'Não aprovadas', data: serie.map((s) => s.n), backgroundColor: COR_L, stack: 'r' }
-      ], (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), true);
+      ], (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), true, { semAno: true, totalTopo: true });
     },
 
     /* ---------- render das abas extras ---------- */
     /* ---------- 09/12/2026: Visão geral × Análise (Vendas, Distratos, Estoque e VSO) ----------
      * Visão geral = 3 cartões simples (número do período e, embaixo, o acumulado e a variação), 1 gráfico do ano contra o
      * ano anterior e um Top 5. Análise = a tela completa de antes. Os números são os mesmos da Análise. */
-    ABAS_VISAO: ['vendas', 'distratos', 'estoque'],
+    ABAS_VISAO: ['vendas', 'distratos'],
     visaoDe(aba) { return ((this.state.visao || {})[aba]) === 'analise' ? 'analise' : 'geral'; },
     setVisao(v) {
       this.state.visao = Object.assign({}, this.state.visao || {}, { [this.state.aba]: v === 'analise' ? 'analise' : 'geral' });
@@ -1393,33 +1388,75 @@
       const A = this.aggDistratos();
       this.graficoAno('com-g-dis', A.j, A.serie, (s) => A.INI.reduce((t, k) => t + (s[k] || 0), 0), COR_D, (v) => (v ? Math.round(v).toLocaleString('pt-BR') : ''), 'distrato');
     },
-    htmlGeralEstoque() {
-      // usa as mesmas contas da Análise (htmlEstoque monta this._est); a tela da Análise não é mostrada
-      const base = this.htmlEstoque();
-      const E = this._est;
-      if (!E || !this.state.estoquePorEmp) return this.visaoSeg() + base;
-      const { j, T, TV, cvOk, linhas, vl, vlA } = E;
+    /* ---------- 09/12/2026: abas Estoque e VSO (antes "Estoque e VSO") ----------
+     * As duas usam as mesmas contas de antes (htmlEstoque monta this._est); a tela antiga não é mostrada. */
+    htmlAbaEstoque() {
+      const base = this.htmlEstoque(), E = this._est;
+      if (!E || !this.state.estoquePorEmp) return base;
+      const { T, TV, cvOk, linhas, dt } = E;
       const N = (v) => this.fmtInt(v);
-      const vgv = cvOk ? 'VGV a realizar ' + this.fMi(TV.vgv) : this.state.cvUnErro ? 'VGV a realizar: CV não respondeu' : 'VGV a realizar: lendo o CV…';
+      const vgv = cvOk ? this.fMi(TV.vgv) : this.state.cvUnErro ? '—' : '…';
+      const vgvPe = cvOk ? (TV.com ? 'ticket ' + this.fRs(TV.vgv / TV.com) + ' por lote' : '') : this.state.cvUnErro ? `CV não respondeu · <button type="button" class="com-link" onclick="ComercialApp.state.cvUnErro='';ComercialApp.carregarUnidadesCV(true)">tentar de novo</button>` : `<span id="com-vgv-real">lendo o CV${this.state.cvUnProg ? ' (' + this.state.cvUnProg + ')' : '…'}</span>`;
       const cards = [
-        this.kpiSimples('com-kpi--venda', 'Lotes à venda', N(T.oferta), vgv, `Disponível ${N(T.cont.D || 0)} · reservada ${N(T.cont.C || 0)} · proposta ${N(T.cont.P || 0)}`),
-        this.kpiSimples('com-kpi--m2', 'VSO líquido · ' + this.esc(j.rotP), this.fPc(vl(T)), 'acum. ' + this.fPc(vlA(T)), '(vendas − distratos) ÷ (estoque inicial + lançamentos)'),
-        this.kpiSimples('com-kpi--plano', 'Duração do estoque', this.duracao(T.oferta, T.media4), 'no ritmo dos últimos 4 meses', `Estoque ÷ média do saldo dos últimos 4 meses (${this.fDec(T.media4, 1)}/mês)`)
+        this.kpiSimples('com-kpi--venda', 'Lotes à venda', N(T.oferta), `disponível ${N(T.cont.D || 0)} · reservada ${N(T.cont.C || 0)} · proposta ${N(T.cont.P || 0)}`, 'Disponível + reservada + proposta' + (dt ? ' (posição de ' + dt + ')' : '')),
+        this.kpiSimples('com-kpi--m2', 'VGV a realizar', vgv, vgvPe, cvOk ? `m² do Integra ${this.fMi(TV.m2)} · média 6 meses ${this.fMi(TV.m6)} · tabela do CV ${this.fMi(TV.cvv)}` : ''),
+        this.kpiSimples('com-kpi--var', '% do total em estoque', this.fPc(T.total ? (T.oferta / T.total) * 100 : null), N(T.total) + ' lotes nas obras filtradas'),
+        this.kpiSimples('com-kpi--plano', 'Duração do estoque', this.duracao(T.oferta, T.media4), 'no ritmo dos últimos 4 meses', `Estoque ÷ média do saldo (vendas − distratos) dos últimos 4 meses: ${this.fDec(T.media4, 1)} lotes/mês`)
       ].join('');
-      const top = linhas.filter((x) => x.oferta > 0).slice(0, 5).map((x) => ({
-        nome: this.prodLabelHtml(x.id, x.nome), titulo: this.prodLabel(x.id, x.nome), val: N(x.oferta) + ' lotes', sub: this.duracao(x.oferta, x.media4),
-        clique: `ComercialApp.detEstoqueProduto(${this.esc(JSON.stringify(x.id))})`
-      }));
-      return `${this.visaoSeg()}<div class="com-dash-kpis com-dash-kpis--3 com-kpis-s">${cards}</div>
-        <div class="com-geral">
-          ${this.cartaoGraf('com-g-est', 'VSO líquido por mês', '% do estoque no início do mês · ' + j.year + ' × ' + (j.year - 1))}
-          ${this.top5Html('Estoque por produto', 'Os 5 com mais lotes à venda e a duração no ritmo atual.', top, this.rodapeDet([['Tabela completa (' + N(linhas.length) + ')', 'detEstoqueTodos()']]))}
+      const rows = linhas.slice(0, 9).map((x) => `<tr class="is-clicavel" tabindex="0" role="button" title="${this.esc(this.prodLabel(x.id, x.nome))}${x.lanc ? ' · lançamento' : ''} · ver o detalhe" onclick="ComercialApp.detEstoqueProduto(${this.esc(JSON.stringify(x.id))})"><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}</td>
+        <td><b>${N(x.oferta)}</b></td><td>${this.fPc(x.total ? (x.oferta / x.total) * 100 : null)}</td><td title="${this.esc(this.duracao(x.oferta, x.media4))}">${this.duracao(x.oferta, x.media4).replace('estoque aumentando', 'aumentando').replace('sem vendas recentes', 'sem vendas')}</td><td>${!x.cv ? (cvOk ? '—' : '…') : x.cv.vgv ? this.fMi(x.cv.vgv) : '—'}</td></tr>`).join('');
+      const fora = ['R', 'E', 'M', 'L', 'T'];
+      const sit = [['Disponível', T.cont.D || 0, '#105436', 'D'], ['Reservada', T.cont.C || 0, '#1b8253', 'C'], ['Proposta', T.cont.P || 0, '#7fb89a', 'P'], ['Vendida', T.cont.V || 0, '#1e3a8a', 'V'], ['Fora da oferta', fora.reduce((t, c) => t + (T.cont[c] || 0), 0), '#94a3b8', 'F']];
+      return `<div class="com-dash-kpis com-kpis-s">${cards}</div>
+        <div class="com-tela3 com-tela2">
+          <div class="com-vel-card"><h3>Estoque por produto</h3><p>Posição${dt ? ' de ' + dt : ''}. Clique no produto para ver o detalhe.</p>
+            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><colgroup><col><col style="width:64px"><col style="width:72px"><col style="width:86px"><col style="width:84px"></colgroup><thead><tr><th class="l">Produto</th><th>À venda</th><th>% estoque</th><th>Duração</th><th title="VGV a realizar">VGV</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="5">Nenhuma obra com unidades nos filtros.</td></tr>'}</tbody></table></div>
+            ${this.rodapeDet([['Tabela completa (' + N(linhas.length) + ')', 'detEstoqueTodos()']], TV.div ? `<b class="mf-neg">${N(TV.div)} lotes divergentes Sienge × CV</b>` : '')}</div>
+          <div class="com-vel-card"><h3>Situação dos lotes</h3><p>${N(T.total)} lotes nas obras filtradas.</p>
+            <div class="com-vel-planos">${this.barrasHtml(sit, T.total)}</div>
+            ${this.rodapeDet([['Como o estoque é calculado', 'detEstoqueRegra()']], 'Fora da oferta: reserva técnica, permuta, mútuo, locado e transferido.')}</div>
         </div>`;
     },
-    graficosGeralEstoque() {
+    setVsoTipo(t) { this.state.vsoTipo = t === 'bruto' ? 'bruto' : 'liquido'; this.renderExtra(); },
+    htmlAbaVso() {
+      const base = this.htmlEstoque(), E = this._est;
+      if (!E || !this.state.estoquePorEmp) return base;
+      const { j, T, linhas, vb, vl, vbA, vlA } = E;
+      const N = (v) => this.fmtInt(v), P = (v) => this.fPc(v);
+      // cartão com o período e o acumulado (o botão "mês | Acumulado" mostra um dos dois)
+      const card = (cls, t, per, ytd, pePer, peYtd, dica) => `<article class="com-kpi ${cls}" title="${this.esc(dica)}"><h4>${t}</h4><div class="com-kpi-split">
+          <div><div class="com-kpi-val">${per}</div><div class="com-kpi-comp">${pePer}</div></div>
+          <div><div class="com-kpi-val">${ytd}</div><div class="com-kpi-comp">${peYtd}</div></div></div></article>`;
+      const cards = [
+        card('com-kpi--m2', 'VSO líquido', P(vl(T)), P(vlA(T)), 'vendas − distratos sobre o estoque', 'vendas − distratos sobre o estoque', '(vendas − distratos) ÷ (estoque inicial + lançamentos)'),
+        card('com-kpi--rel', 'VSO bruto', P(vb(T)), P(vbA(T)), 'vendas sobre o estoque', 'vendas sobre o estoque', 'vendas ÷ (estoque inicial + lançamentos + distratos)'),
+        card('com-kpi--venda', 'Vendas líquidas', N(T.pv - T.pd), N(T.apv - T.apd), `${N(T.pv)} vendas · ${N(T.pd)} distratos`, `${N(T.apv)} vendas · ${N(T.apd)} distratos`, 'Lotes vendidos menos lotes distratados nas obras do estoque'),
+        card('com-kpi--plano', 'Estoque no início', N(T.ofIni), N(T.aofIni), 'início do período + lançamentos', 'início do ano + lançamentos', 'Lotes à venda no início da janela mais os lançados nela')
+      ].join('');
+      const acum = !!this.state.acum;
+      const L = linhas.map((x) => (acum ? { x, v: x.apv, d: x.apd, b: vbA(x), l: vlA(x) } : { x, v: x.pv, d: x.pd, b: vb(x), l: vl(x) }))
+        .filter((r) => r.v || r.d).sort((a, b) => (b.v - b.d) - (a.v - a.d) || b.v - a.v);
+      const rows = L.slice(0, 8).map((r) => `<tr class="is-clicavel" tabindex="0" role="button" title="${this.esc(this.prodLabel(r.x.id, r.x.nome))} · ver o detalhe" onclick="ComercialApp.detEstoqueProduto(${this.esc(JSON.stringify(r.x.id))})"><td class="com-vnd-prod">${this.prodLabelHtml(r.x.id, r.x.nome)}</td>
+        <td>${N(r.v)}</td><td>${N(r.d)}</td><td>${P(r.b)}</td><td><b>${P(r.l)}</b></td></tr>`).join('');
+      const tipo = this.state.vsoTipo === 'bruto' ? 'bruto' : 'liquido';
+      return `<div class="com-visao">${this.acumSeg()}</div><div class="com-dash-kpis">${cards}</div>
+        <div class="com-geral">
+          <div class="com-vel-card com-tela3-graf"><div class="com-dash-card-head"><h3>VSO ${tipo === 'bruto' ? 'bruto' : 'líquido'} por mês</h3>${this.segHtml('setVsoTipo', [['liquido', 'Líquido'], ['bruto', 'Bruto']], tipo)}</div>
+            <div class="com-dash-chartbox com-geral-chart"><canvas id="com-vso-mes"></canvas></div>
+            <p class="com-dash-dica">% do estoque no início do mês · ${j.year} × ${j.year - 1}. Clique num mês para ver as vendas e os distratos.</p></div>
+          <div class="com-vel-card com-tela3"><h3>VSO por produto</h3><p>${this.esc(acum ? j.rotY : j.rotP)} · ${j.year}. Clique no produto para ver o detalhe.</p>
+            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><colgroup><col><col style="width:52px"><col style="width:58px"><col style="width:54px"><col style="width:58px"></colgroup><thead><tr><th class="l">Produto</th><th>Vendas</th><th>Distratos</th><th>Bruto</th><th>Líquido</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="5">Nenhuma venda ou distrato no período.</td></tr>'}</tbody></table></div>
+            ${this.rodapeDet([['Tabela completa (' + N(linhas.length) + ')', 'detEstoqueTodos()'], ['Como o VSO é calculado', 'detEstoqueRegra()']])}</div>
+        </div>`;
+    },
+    graficosVso() {
       if (!this.state.estoquePorEmp) return;
       const { j, serie } = this.aggEstoque();
-      this.graficoAno('com-g-est', j, serie, (s) => (s.oferta > 0 ? ((s.v - s.d) / s.oferta) * 100 : 0), COR_OK, (v) => (v ? this.fDec(v, 1) : ''), 'ambos');
+      const bruto = this.state.vsoTipo === 'bruto';
+      const val = bruto ? (s) => (s.oferta + s.d > 0 ? (s.v / (s.oferta + s.d)) * 100 : 0) : (s) => (s.oferta > 0 ? ((s.v - s.d) / s.oferta) * 100 : 0);
+      this.graficoAno('com-vso-mes', j, serie, val, bruto ? COR_V : COR_OK, (v) => (v ? this.fDec(v, 1) : ''), 'ambos');
     },
     renderExtra() {
       const box = document.getElementById('comercial-aba-extra');
@@ -1433,9 +1470,8 @@
         if (geral) { box.innerHTML = this.htmlGeralVendas(); this.graficosGeralVendas(); } else { box.innerHTML = this.visaoSeg() + this.htmlVendas(); this.graficosVendas(); }
       } else if (aba === 'distratos') {
         if (geral) { box.innerHTML = this.htmlGeralDistratos(); this.graficosGeralDistratos(); } else { box.innerHTML = this.visaoSeg() + this.htmlDistratos(); this.graficosDistratos(); }
-      } else if (aba === 'estoque') {
-        if (geral) { box.innerHTML = this.htmlGeralEstoque(); this.graficosGeralEstoque(); } else { box.innerHTML = this.visaoSeg() + this.htmlEstoque(); this.graficosEstoque(); }
-      }
+      } else if (aba === 'estoque') { box.innerHTML = this.htmlAbaEstoque(); }
+      else if (aba === 'vso') { box.innerHTML = this.htmlAbaVso(); this.graficosVso(); }
       else if (aba === 'reservas') { box.innerHTML = `<div class="com-visao">${this.acumSeg()}</div>` + this.htmlReservas(); this.graficosReservas(); }
       if (window.lucide) window.lucide.createIcons();
     }

@@ -14382,3 +14382,8 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 /* 09/12/2026: Distratos (tela completa) mais leve: seletor em lista e nota numa linha */
 .com-dim-sel { height: 30px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 8px; font-size: .76rem; font-weight: 700; color: #105436; background: #fff; cursor: pointer; }
 .com-dis-dim-nota { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 09/12/2026: abas Estoque e VSO separadas */
+.com-tela3.com-tela2 { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.com-geral > .com-vel-card.com-tela3 { display: flex; flex-direction: column; grid-template-columns: none; gap: 0; }
+@media (max-width: 900px) { .com-tela3.com-tela2 { grid-template-columns: 1fr; } }
