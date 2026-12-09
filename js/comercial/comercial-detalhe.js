@@ -1,5 +1,6 @@
 /* Dashboard Comercial — janela de detalhe com níveis (09/12/2026).
- * Cartão / barra do gráfico / produto → produtos → contratos (contrato, título, cliente) → Ficha do cliente.
+ * Cartão / barra do gráfico / produto → produtos → contratos (contrato, título, cliente) → título no Sienge
+ * (venda: título a receber; distrato: título a pagar da devolução). 09/12/2026: deixou de abrir a Ficha do cliente.
  * Usa os mesmos contratos e filtros da tela (ComercialApp.mesesTratados) e a janela MlDetalhe (js/nucleo/ml-detalhe.js).
  * O título e o cliente dos distratos são lidos no Sienge só para os contratos da lista aberta e ficam só na memória
  * da página (não grava nada; o nome do cliente não é guardado). */
@@ -106,7 +107,7 @@
       };
     },
 
-    /** Nível "contratos": cada linha mostra contrato, título e cliente; abre a Ficha do cliente. */
+    /** Nível "contratos": cada linha mostra contrato, título e cliente; abre o título (a receber na venda, a pagar da devolução no distrato). */
     nivelContratos(titulo, pred, tipo, produto, filtro) {
       return this.nivelItens(titulo, () => this.detContratos(pred, tipo, produto, filtro), produto);
     },
@@ -146,27 +147,34 @@
             const cliTxt = c._mega ? '<span class="com-det-fraco">contrato MEGA</span>'
               : !d ? '<span class="com-det-fraco">…</span>'
               : cli ? `${this.esc(cli.nome)}${cli.mais > 0 ? ` <span class="com-det-fraco">+${cli.mais}</span>` : ''}` : '<span class="com-det-fraco">—</span>';
-            const podeAbrir = !!(cli && cli.id != null && d && d.rb);
+            const pb = it.tipo === 'distrato' ? c.cancellationPayableBillId : null;
+            const titNum = it.tipo === 'distrato' ? pb : (d && d.rb);
+            const podeAbrir = it.tipo === 'distrato' ? !!pb : !!(d && d.rb && cli && cli.id != null);
             if (!podeAbrir) semFicha++;
+            const contratoTxt = String(c.number || c.id || '');
             const cels = [
               tipoTxt,
               this.detData(data(it)),
               ...(produto ? [] : [this.detProdTxt(enterpriseId, name)]),
               this.esc(unid),
               `<span title="${this.esc(c.number || '')}">${this.esc(String(c.number || c.id || '').replace(/^CVMOURALEI/i, 'CV…'))}</span>`,
-              d && d.rb ? this.esc(d.rb) : '—',
+              titNum ? this.esc(titNum) : '<span class="com-det-fraco">—</span>',
               cliTxt,
               this.detRs(valor),
               ...(temD ? [x ? `<span title="${this.esc(x.mot.texto)}">${this.esc(x.mot.descricao)}</span>` : '', x ? this.fPc(x.pp * 100) : '', x && x.restit ? this.detRs(x.restit) : (x ? '—' : '')] : [this.parcelasTodas ? (this.parcelasTodas(c) ? this.parcelasTodas(c) + 'x' : '—') : ''])
             ];
-            return { cels, abrir: podeAbrir ? () => this.abrirFichaCliente(cli.id, d.rb) : null, title: podeAbrir ? 'Abrir a ficha do cliente neste título' : '' };
+            const abrir = !podeAbrir ? null : it.tipo === 'distrato'
+              ? () => MlDetalhe.descer(this.nivelTituloPagar(pb, contratoTxt, x && x.restit))
+              : () => MlDetalhe.descer(this.nivelTituloReceber(d.rb, cli.id, contratoTxt));
+            return { cels, abrir, title: podeAbrir ? (it.tipo === 'distrato' ? 'Abrir o título a pagar da devolução' : 'Abrir o título a receber da venda') : (it.tipo === 'distrato' ? 'Sem título de devolução' : '') };
           });
           const resumo = [];
           if (temV) resumo.push({ rot: 'Vendas', val: this.fmtInt(itens.filter((i) => i.tipo === 'venda').length) }, { rot: 'VGV vendido', val: this.detRs(vgvV) });
           if (temD) resumo.push({ rot: 'Distratos', val: this.fmtInt(itens.filter((i) => i.tipo === 'distrato').length) }, { rot: 'VGV distratado', val: this.detRs(vgvD) });
-          const avisos = ['Clique na linha para abrir a Ficha do cliente no título do contrato.'];
+          const avisos = [temV && temD ? 'Clique na linha para abrir o título: na venda, o título a receber; no distrato, o título a pagar da devolução.'
+            : temD ? 'Clique na linha para abrir o título a pagar da devolução.' : 'Clique na linha para abrir o título a receber da venda.'];
           if (sobra > 0) avisos.push(`Título e cliente lidos no Sienge para os ${LIMITE_SIENGE} primeiros distratos; filtre o período para ver os demais.`);
-          if (semFicha) avisos.push(`${this.fmtInt(semFicha)} contrato(s) sem título no Sienge (ex.: MEGA) não abrem a ficha.`);
+          if (semFicha) avisos.push(`${this.fmtInt(semFicha)} contrato(s) sem título no Sienge (ex.: MEGA ou distrato sem devolução) não abrem.`);
           return { resumo, colunas, linhas, compacto: true, aviso: avisos.join(' '), vazio: 'Nenhum contrato neste recorte.' };
         }
       };
@@ -278,6 +286,134 @@
     /** Rodapé de cartão com links que abrem o detalhe: [[rótulo, 'metodo()'], ...]. */
     rodapeDet(links, dica) {
       return `<div class="com-card-pe">${dica ? `<span>${dica}</span>` : '<span></span>'}<div>${links.map(([rot, cham]) => `<button type="button" class="com-link" onclick="ComercialApp.${cham}">${this.esc(rot)} →</button>`).join('')}</div></div>`;
+    },
+
+    /* ---------- título (09/12/2026) ---------- */
+    detHoje() { const h = new Date(); return h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0'); },
+    detRs2(v) { return v == null || !Number.isFinite(Number(v)) ? '—' : 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
+    detSelo(sit) {
+      const rot = { paga: 'Paga', aberto: 'A vencer', vencida: 'Vencida', parcial: 'Parcialmente paga' }[sit] || sit;
+      return `<span class="com-tit-selo is-${sit}">${rot}</span>`;
+    },
+    /** Título a receber da venda: parcelas do extrato do cliente no Sienge (a mesma fonte da Ficha do cliente). */
+    nivelTituloReceber(rb, customerId, contrato) {
+      return {
+        titulo: 'Título a receber ' + rb,
+        carregar: async () => {
+          if (typeof window.currentUserCanViewCustomer === 'function' && !window.currentUserCanViewCustomer(customerId)) {
+            return { aviso: 'Você só pode ver títulos de clientes da sua carteira.', vazio: '' };
+          }
+          const get = window.siengeFetchWithRetry;
+          const svc = window.SiengeApiService;
+          if (typeof get !== 'function' || !svc || typeof svc.getCustomerFinancialStatements !== 'function') {
+            return { aviso: 'Conexão com o Sienge não carregada.', vazio: '' };
+          }
+          const [bill, ext] = await Promise.all([
+            get('/accounts-receivable/receivable-bills/' + encodeURIComponent(rb), 1).catch(() => null),
+            svc.getCustomerFinancialStatements(customerId).catch(() => null)
+          ]);
+          const titulos = ((ext && ext.results) || []).flatMap((x) => x.billsReceivable || []);
+          const t = titulos.find((x) => String(x.billReceivableId || x.receivableBillId) === String(rb));
+          const parc = ((t && t.installments) || []).slice();
+          const hoje = this.detHoje();
+          parc.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')) || (Number(a.installmentId) || 0) - (Number(b.installmentId) || 0));
+          let valor = 0, recebido = 0, saldo = 0, nPaga = 0, nAberto = 0, nVenc = 0, saldoVenc = 0;
+          const linhas = parc.map((p) => {
+            const orig = Number(p.originalValue) || 0;
+            const sal = Number(p.currentBalance != null ? p.currentBalance : p.balanceDue) || 0;
+            const rec = (p.receipts || []).reduce((s, r) => s + (Number(r.netReceiptValue != null ? r.netReceiptValue : r.receiptValue) || 0), 0);
+            const ult = (p.receipts || []).map((r) => r.receiptDate).filter(Boolean).sort().pop();
+            const tipos = [...new Set((p.receipts || []).map((r) => r.receiptType).filter(Boolean))].join(', ');
+            const sit = sal <= 0.01 ? 'paga' : (String(p.dueDate || '') < hoje ? 'vencida' : 'aberto');
+            valor += orig; recebido += rec; saldo += sal > 0.01 ? sal : 0;
+            if (sit === 'paga') nPaga++; else if (sit === 'vencida') { nVenc++; saldoVenc += sal; } else nAberto++;
+            return {
+              alerta: sit === 'vencida',
+              title: tipos ? 'Recebimento: ' + tipos : '',
+              cels: [this.esc(p.installmentNumber || p.installmentId || '—'), this.esc(p.conditionType || ''), this.detData(p.dueDate), this.detRs2(orig), rec ? this.detRs2(rec) : '—', ult ? this.detData(ult) : '—', this.detRs2(sal > 0.01 ? sal : 0), this.detSelo(sit)]
+            };
+          });
+          const valorTit = bill && Number(bill.receivableBillValue) ? Number(bill.receivableBillValue) : valor;
+          const unid = bill && bill.unityName ? ' · unidade ' + this.esc(bill.unityName) : '';
+          return {
+            resumo: [
+              { rot: 'Valor do título', val: this.detRs(valorTit) },
+              { rot: 'Recebido', val: this.detRs(recebido) },
+              { rot: 'Saldo', val: this.detRs(saldo) },
+              { rot: 'Parcelas', val: `${this.fmtInt(nPaga)} pagas · ${this.fmtInt(nAberto)} a vencer · ${this.fmtInt(nVenc)} vencidas` }
+            ],
+            aviso: `Contrato ${this.esc(contrato)}${unid}. Parcelas do extrato do cliente no Sienge (a mesma fonte da Ficha do cliente).${nVenc ? ` Vencido em aberto: ${this.detRs(saldoVenc)}.` : ''}`,
+            colunas: [{ rot: 'Parcela', cls: 'is-center', larg: '64px' }, { rot: 'Tipo', cls: 'is-center', larg: '56px' }, { rot: 'Vencimento', cls: 'is-center', larg: '96px' }, { rot: 'Valor', cls: 'is-right' }, { rot: 'Recebido', cls: 'is-right' }, { rot: 'Recebido em', cls: 'is-center', larg: '100px' }, { rot: 'Saldo', cls: 'is-right' }, { rot: 'Situação', larg: '120px' }],
+            linhas,
+            total: parc.length ? ['Total', '', '', this.detRs2(valor), this.detRs2(recebido), '', this.detRs2(saldo), ''] : null,
+            compacto: true,
+            vazio: t ? 'Título sem parcelas.' : 'O Sienge não trouxe as parcelas deste título no extrato do cliente.'
+          };
+        }
+      };
+    },
+    /** Título a pagar da devolução do distrato: o mesmo da tela Contas a Pagar › Consultar título. */
+    nivelTituloPagar(pb, contrato, restit) {
+      return {
+        titulo: 'Título a pagar ' + pb + ' (devolução)',
+        carregar: async () => {
+          const get = window.siengeFetchWithRetry;
+          if (typeof get !== 'function') return { aviso: 'Conexão com o Sienge não carregada.', vazio: '' };
+          const enc = encodeURIComponent(pb);
+          const [bill, inst] = await Promise.all([
+            get('/bills/' + enc, 1).catch(() => null),
+            get('/bills/' + enc + '/installments?limit=200', 1).catch(() => null)
+          ]);
+          if (!bill) return { aviso: `O Sienge não trouxe o título ${this.esc(pb)}.`, vazio: '' };
+          const parc = ((inst && inst.results) || (Array.isArray(inst) ? inst : [])).slice();
+          parc.sort((a, b) => (Number(a.installmentNumber) || 0) - (Number(b.installmentNumber) || 0));
+          const hoje = this.detHoje();
+          const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+          let valor = 0, pago = 0, saldo = 0, nPaga = 0, nAberto = 0, nVenc = 0, nParcial = 0;
+          const linhas = parc.map((p) => {
+            const v = Number(p.amount) || 0;
+            const s = semAcento(p.situation);
+            const sit = /parcial/.test(s) ? 'parcial' : (!/nao pag|aberto/.test(s) && /pag/.test(s) ? 'paga' : (String(p.dueDate || '') < hoje ? 'vencida' : 'aberto'));
+            valor += v;
+            if (sit === 'paga') { pago += v; nPaga++; } else { saldo += v; if (sit === 'vencida') nVenc++; else if (sit === 'parcial') nParcial++; else nAberto++; }
+            return {
+              alerta: sit === 'vencida',
+              title: p.situation ? 'Sienge: ' + p.situation : '',
+              cels: [this.esc(p.installmentNumber || '—'), this.detData(p.dueDate), this.detRs2(v), this.esc(p.paymentType || '—'), this.detSelo(sit)]
+            };
+          });
+          const total = Number(bill.totalInvoiceAmount) || valor;
+          const li = document.querySelector('li[data-tab="consultar-titulo"]');
+          const podeConsultar = !!(li && li.style.display !== 'none');
+          const link = podeConsultar ? ` <button type="button" class="com-link" onclick="ComercialApp.abrirConsultarTitulo('${String(pb).replace(/\D/g, '')}')">Abrir em Contas a Pagar › Consultar título →</button>` : '';
+          const difer = restit && Math.abs(restit - total) > 1 ? ` A restituição no distrato é ${this.detRs(restit)}.` : '';
+          return {
+            resumo: [
+              { rot: 'Valor do título', val: this.detRs(total) },
+              { rot: 'Pago', val: this.detRs(pago) },
+              { rot: 'A pagar', val: this.detRs(saldo) },
+              { rot: 'Parcelas', val: `${this.fmtInt(nPaga)} pagas · ${this.fmtInt(nAberto + nParcial)} a vencer · ${this.fmtInt(nVenc)} vencidas` }
+            ],
+            aviso: `Contrato ${this.esc(contrato)} · título emitido em ${this.detData(bill.issueDate)}.${nParcial ? ' Parcela parcialmente paga conta inteira em "A pagar".' : ''}${difer}${link}`,
+            colunas: [{ rot: 'Parcela', cls: 'is-center', larg: '70px' }, { rot: 'Vencimento', cls: 'is-center', larg: '110px' }, { rot: 'Valor', cls: 'is-right' }, { rot: 'Forma de pagamento', larg: '170px' }, { rot: 'Situação', larg: '150px' }],
+            linhas,
+            total: parc.length ? ['Total', '', this.detRs2(valor), '', ''] : null,
+            compacto: true,
+            vazio: 'Título sem parcelas.'
+          };
+        }
+      };
+    },
+    /** Abre o título em Contas a Pagar › Consultar título (o botão só aparece para quem tem a permissão). */
+    abrirConsultarTitulo(id) {
+      const ir = () => {
+        if (window.MlDetalhe) MlDetalhe.esconder();
+        if (typeof switchTab === 'function') switchTab('consultar-titulo', 'Consultar título');
+        if (window.ConsultarTituloApp) window.ConsultarTituloApp.buscar(id);
+      };
+      if (!window.ConsultarTituloApp && typeof window.crmCarregarGrupoSobDemanda === 'function') {
+        window.crmCarregarGrupoSobDemanda('consultar-titulo').then(ir, () => alert('Não foi possível abrir o Consultar título agora.'));
+      } else ir();
     },
 
     /** Abre a Ficha do cliente (a mesma da Cobrança) no título do contrato; "Voltar" traz de volta ao detalhe. */

@@ -969,7 +969,7 @@
       n.carregar = async () => {
         const c = await orig();
         c.resumo = [3, 4, 5, 6, 8, 12, 14, 15, 16, 17].map((i) => ({ rot: cols[i].rot, val: cels[i] }));
-        c.aviso = 'Vendas e distratos do produto no período (' + E.j.rotP + '/' + E.j.year + '). ' + (c.aviso || 'Clique num contrato para abrir a Ficha do cliente.');
+        c.aviso = 'Vendas e distratos do produto no período (' + E.j.rotP + '/' + E.j.year + '). ' + (c.aviso || 'Clique num contrato para abrir o título.');
         return c;
       };
       return n;

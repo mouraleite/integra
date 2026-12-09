@@ -14201,6 +14201,11 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .com-det-tipo { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: .66rem; font-weight: 800; }
 .com-det-tipo.is-venda { background: #e0e7ff; color: #1e3a8a; }
 .com-det-tipo.is-dist { background: #fee2e2; color: #b91c1c; }
+.com-tit-selo { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: .66rem; font-weight: 800; }
+.com-tit-selo.is-paga { background: #dcfce7; color: #166534; }
+.com-tit-selo.is-aberto { background: #e0e7ff; color: #1e3a8a; }
+.com-tit-selo.is-vencida { background: #fee2e2; color: #b91c1c; }
+.com-tit-selo.is-parcial { background: #fef3c7; color: #92400e; }
 .com-det-fraco { color: #94a3b8; }
 .com-config-btn { background: #fff !important; border: 1px solid #cbd5e1 !important; color: #105436 !important; }
 .com-config-btn:hover { background: #ecfdf5 !important; }
@@ -14299,3 +14304,11 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .com-tela3 .com-vel-vezes { flex: 1; }
 @media (max-width: 1200px) { .com-dash-kpis--6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 768px) { .com-barra.is-vel > .com-vel-filtro { flex: 1 1 100%; max-width: none; } .com-dash-kpis--6 { grid-template-columns: 1fr 1fr !important; } }
+
+/* 09/12/2026: Velocidade com 3 cartões; adimplentes, quitados e inadimplentes numa linha dentro de Vendas por ano */
+.com-dash-kpis--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.com-vel-pos { margin: 8px 0 0; font-size: .74rem; color: #475569; }
+.com-vel-pos b { color: #1c2e24; }
+.com-vel-pos b.is-ok { color: #166534; }
+.com-vel-pos b.is-ruim { color: #b91c1c; }
+@media (max-width: 768px) { .com-dash-kpis--3 { grid-template-columns: 1fr 1fr; } }
