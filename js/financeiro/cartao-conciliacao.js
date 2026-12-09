@@ -1624,15 +1624,69 @@ const CartaoConciliacaoBase = {
     return ((t && t.centrosCusto) || []).map((c) => [c.id, c.nome].filter(Boolean).join(" - ")).join(" · ");
   },
 
-  setSobraFiltro(campo, valor) {
+  sobraFiltroAtual() {
+    const f = this.state.sobraFiltro || {};
+    return { credor: Array.isArray(f.credor) ? f.credor : [], cc: Array.isArray(f.cc) ? f.cc : [] };
+  },
+
+  /** Nomes que aparecem nas listas de filtro (credores e centros de custo dos títulos listados). */
+  sobraOpcoes(base) {
+    const cred = new Map();
+    const cc = new Map();
+    base.forEach((t) => {
+      if (t.credor) cred.set(t.credor, t.credor);
+      const lista = t.centrosCusto || [];
+      if (!lista.length) cc.set("__sem", "Sem centro de custo");
+      lista.forEach((c) => cc.set(String(c.id), [c.id, c.nome].filter(Boolean).join(" - ")));
+    });
+    const ord = (m) => [...m.entries()].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+    return { credor: ord(cred), cc: ord(cc) };
+  },
+
+  sobraPassa(t, fs) {
+    if (fs.credor.length && fs.credor.indexOf(t.credor) < 0) return false;
+    if (fs.cc.length) {
+      const ids = (t.centrosCusto || []).map((c) => String(c.id));
+      if (!ids.length ? fs.cc.indexOf("__sem") < 0 : !ids.some((id) => fs.cc.indexOf(id) >= 0)) return false;
+    }
+    return true;
+  },
+
+  setSobraFiltro(campo, ids) {
     const s = this.state;
-    s.sobraFiltro = Object.assign({ credor: "", cc: "" }, s.sobraFiltro, { [campo]: String(valor || "") });
-    clearTimeout(this._tSobra);
-    this._tSobra = setTimeout(() => {
-      this.render();
-      const el = document.getElementById("ccon-sobra-f-" + campo);
-      if (el) { const n = el.value.length; el.focus(); try { el.setSelectionRange(n, n); } catch (e) { /* sem cursor */ } }
-    }, 300);
+    s.sobraFiltro = Object.assign(this.sobraFiltroAtual(), { [campo]: (ids || []).map(String) });
+    this.render();
+  },
+
+  /** Liga as listas de filtro do cabeçalho e abre o painel por cima da tabela (a tabela rola e cortaria a lista). */
+  ligarSobraFiltros() {
+    const s = this.state;
+    if (!window.MlEmpresaFilter) return;
+    ["credor", "cc"].forEach((campo) => {
+      const id = "ccon-sobra-f-" + campo;
+      const el = document.getElementById(id);
+      if (!el) return;
+      const opcoes = (this._sobraOpcoes && this._sobraOpcoes[campo]) || [];
+      MlEmpresaFilter.bind(id, {
+        toggleOpen: () => { s.sobraAberto = s.sobraAberto === campo ? "" : campo; s.sobraConsulta = ""; this.render(); },
+        close: () => { if (s.sobraAberto !== campo) return; s.sobraAberto = ""; this.render(); },
+        setQuery: (q) => { s.sobraConsulta = String(q || ""); this.render(); },
+        toggleId: (v, on) => { const set = new Set(this.sobraFiltroAtual()[campo]); if (on) set.add(String(v)); else set.delete(String(v)); this.setSobraFiltro(campo, [...set]); },
+        selectAll: () => this.setSobraFiltro(campo, opcoes.map((o) => o.id)),
+        selectNone: () => this.setSobraFiltro(campo, [])
+      });
+      if (s.sobraAberto === campo) {
+        const btn = el.querySelector(".ml-emp-filter-btn");
+        const painel = document.getElementById(id + "-panel");
+        if (btn && painel) {
+          const r = btn.getBoundingClientRect();
+          const larg = Math.max(r.width, 320);
+          Object.assign(painel.style, { position: "fixed", top: (r.bottom + 4) + "px", left: Math.min(r.left, window.innerWidth - larg - 8) + "px", width: larg + "px", maxWidth: "none", right: "auto" });
+        }
+        const busca = document.getElementById(id + "-search");
+        if (busca && document.activeElement !== busca) { const n = busca.value.length; busca.focus(); busca.setSelectionRange(n, n); }
+      }
+    });
   },
 
   setSobraOrdem(campo) {
@@ -1645,16 +1699,20 @@ const CartaoConciliacaoBase = {
     const s = this.state;
     const cartao = u.sobra.filter((t) => t.tipo === "cartao");
     const prev = u.sobra.filter((t) => t.tipo === "previsao");
-    const fs = s.sobraFiltro || { credor: "", cc: "" };
-    const qCred = this.chave(fs.credor);
-    const qCc = this.chave(fs.cc);
+    const fs = this.sobraFiltroAtual();
     const os = s.sobraOrdem || { campo: "", dir: 1 };
-    const lista = (s.mostrarPrevisoes ? cartao.concat(prev) : cartao)
-      .filter((t) => (!qCred || this.chave(t.credor).indexOf(qCred) >= 0) && (!qCc || this.chave(this.centroCustoTexto(t)).indexOf(qCc) >= 0));
+    const base = s.mostrarPrevisoes ? cartao.concat(prev) : cartao;
+    this._sobraOpcoes = this.sobraOpcoes(base);
+    const lista = base.filter((t) => this.sobraPassa(t, fs));
     lista.sort((a, b) => (os.campo === "valor" ? (a.valor - b.valor) * os.dir
       : os.campo === "empresa" ? (Number(a.empresaId) - Number(b.empresaId)) * os.dir : 0) || a.credor.localeCompare(b.credor));
-    const filtrando = !!(qCred || qCc);
-    const thFiltro = (campo, rotulo) => `<th><span class="ccon-th-filtro-box"><span style="white-space:nowrap;">${rotulo}</span><input type="search" id="ccon-sobra-f-${campo}" class="ccon-th-filtro" placeholder="filtrar" value="${this.esc(fs[campo] || "")}" oninput="${this.NOME}.setSobraFiltro('${campo}', this.value)"></span></th>`;
+    const filtrando = !!(fs.credor.length || fs.cc.length);
+    const thFiltro = (campo, rotulo) => `<th class="ccon-th-filtro-th"><span class="ccon-th-filtro-box"><span style="white-space:nowrap;">${rotulo}</span>${window.MlEmpresaFilter ? MlEmpresaFilter.html({
+      id: "ccon-sobra-f-" + campo, label: rotulo, items: this._sobraOpcoes[campo], selectedIds: fs[campo],
+      open: s.sobraAberto === campo, query: s.sobraAberto === campo ? (s.sobraConsulta || "") : "",
+      emptyMeansAll: true, emptyLabel: "Todos", literalAll: true, extraClass: "ccon-th-filtro",
+      nouns: { singular: campo === "cc" ? "centro de custo" : "credor", plural: campo === "cc" ? "centros de custo" : "credores", none: "Nada para filtrar" }
+    }) : ""}</span></th>`;
     const thOrd = (campo, rotulo, cls) => {
       const on = os.campo === campo;
       const ico = !on ? "chevrons-up-down" : (os.dir > 0 ? "arrow-up" : "arrow-down");
@@ -1705,8 +1763,11 @@ const CartaoConciliacaoBase = {
       .ccon-codbar-info.is-alerta{color:#b45309;}
       .ccon-codbar-info.is-erro{color:#b91c1c;font-weight:600;}
       .ccon-th-filtro-box{display:flex;align-items:center;gap:6px;}
-      .ccon-th-filtro{flex:1 1 auto;min-width:50px;max-width:180px;height:22px;padding:0 6px;border:none;border-radius:4px;font-size:.72rem;font-weight:400;color:#0f172a;background:rgba(255,255,255,.92);box-sizing:border-box;}
-      .ccon-th-filtro:focus{outline:2px solid #fbbf24;}
+      .ccon-th-filtro.ml-emp-filter{flex:1 1 auto;min-width:60px;max-width:200px;position:static;}
+      .ccon-th-filtro .ml-emp-filter-label{display:none;}
+      .ccon-th-filtro .ml-emp-filter-btn{height:24px;min-height:24px;padding:0 6px;font-size:.72rem;font-weight:500;border:none;border-radius:4px;background:rgba(255,255,255,.92);color:#0f172a;}
+      .ccon-th-filtro .ml-emp-filter-panel{text-transform:none;font-weight:400;}
+      .ccon-th-filtro .ml-emp-filter-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
       .ccon-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 10px;}
       .ccon-kpis .ccom-kpi{padding:10px 12px;border-left:4px solid #1b8253;}
       .ccon-kpis .ccom-kpi strong{font-size:1.1rem;margin-top:4px;}
@@ -1840,6 +1901,7 @@ const CartaoConciliacaoBase = {
       if (document.getElementById("ccon-f-sit")) MlSelectUnico.bind("ccon-f-sit", { onSelect: (v) => this.setFiltro("situacao", v === "__todos" ? "" : v) });
       if (document.getElementById("ccon-f-port")) MlSelectUnico.bind("ccon-f-port", { onSelect: (v) => this.setFiltro("portador", v === "__todos" ? "" : v) });
     }
+    this.ligarSobraFiltros();
     if (foco === "ccon-busca" || foco === "ccon-busca-painel") {
       const el = document.getElementById(foco);
       if (el) { const n = el.value.length; el.focus(); el.setSelectionRange(n, n); }
