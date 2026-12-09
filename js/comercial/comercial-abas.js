@@ -912,24 +912,81 @@
         cardVso('com-kpi--m2', 'VSO líquido', vl(T), vlA(T), '(vendas − distratos) ÷ (estoque inicial + lançamentos)')
       ].join('');
       const fora = ['R', 'E', 'M', 'L', 'T'];
-      const rows = linhas.sort((a, b) => b.oferta - a.oferta || Number(b.id) - Number(a.id)).map((x) => `<tr><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}${x.lanc ? ' <span class="com-tag">lançamento</span>' : ''}${(this.state.estoqueAoVivo || {})[x.id] ? ' <span class="com-tag com-tag-vivo" title="A Posição de estoque gravada estava desatualizada para esta obra; os lotes foram lidos agora no Sienge.">Sienge agora</span>' : ''}</td>
-        <td>${this.fmtInt(x.total)}</td><td>${this.fmtInt(x.cont.V || 0)}</td><td><b>${this.fmtInt(x.oferta)}</b></td><td>${this.fmtInt(x.cont.D || 0)}</td><td>${this.fmtInt(x.cont.C || 0)}</td><td>${this.fmtInt(x.cont.P || 0)}</td>
-        <td>${this.fmtInt(fora.reduce((s, c) => s + (x.cont[c] || 0), 0))}</td><td>${this.fPc(x.total ? (x.oferta / x.total) * 100 : null)}</td>
-        <td>${this.fmtInt(x.pv)}</td><td>${this.fmtInt(x.pd)}</td><td>${this.fPc(vb(x))}</td><td>${this.fPc(vl(x))}</td><td>${this.fPc(vbA(x))}</td><td>${this.fPc(vlA(x))}</td><td>${this.duracao(x.oferta, x.media4)}</td>
-        <td>${!x.cv ? (cvOk ? '—' : '…') : x.cv.vgv ? this.fMi(x.cv.vgv) + ` <small title="${x.cv.fonte === 'm2' ? 'Valor padrão m² do Integra (' + x.cv.m2.ano + '): R$ ' + x.cv.m2.v.toLocaleString('pt-BR') + ' × área' : x.cv.fonte === 'm6' ? 'Sem m² cadastrado no Integra: preço médio do m² das vendas de ' + x.cv.m2.n + ' mês(es) com venda (' + x.cv.m2.de.slice(5) + '/' + x.cv.m2.de.slice(0, 4) + ' a ' + x.cv.m2.ate.slice(5) + '/' + x.cv.m2.ate.slice(0, 4) + '): R$ ' + Math.round(x.cv.m2.v).toLocaleString('pt-BR') + '/m² × área' : 'Sem m² no Integra e sem venda recente: preço de tabela do CV'}">${x.cv.fonte === 'm2' ? 'm² Integra' : x.cv.fonte === 'm6' ? 'média 6 meses' : 'CV'}</small>` + (x.cv.semPreco ? ` <small title="${this.fmtInt(x.cv.semPreco)} lotes à venda sem preço no CV">+${this.fmtInt(x.cv.semPreco)} s/ preço</small>` : '') : x.oferta ? `<small>sem preço (${x.cv.fonte === 'cv' ? 'sem m², sem venda recente e sem preço no CV' : 'lote sem área'})</small>` : '—'}</td>
-        <td>${!x.cv ? (cvOk ? '—' : '…') : x.cv.div.length ? `<b class="mf-neg" title="${this.esc(x.cv.div.slice(0, 25).join('\n') + (x.cv.div.length > 25 ? '\n…' : ''))}">${this.fmtInt(x.cv.div.length)}</b>` : '0'}</td></tr>`).join('');
+      const foraN = (x) => fora.reduce((s, c) => s + (x.cont[c] || 0), 0);
+      const vgvHtml = (x) => (!x.cv ? (cvOk ? '—' : '…') : x.cv.vgv ? this.fMi(x.cv.vgv) + ` <small title="${x.cv.fonte === 'm2' ? 'Valor padrão m² do Integra (' + x.cv.m2.ano + '): R$ ' + x.cv.m2.v.toLocaleString('pt-BR') + ' × área' : x.cv.fonte === 'm6' ? 'Sem m² cadastrado no Integra: preço médio do m² das vendas de ' + x.cv.m2.n + ' mês(es) com venda (' + x.cv.m2.de.slice(5) + '/' + x.cv.m2.de.slice(0, 4) + ' a ' + x.cv.m2.ate.slice(5) + '/' + x.cv.m2.ate.slice(0, 4) + '): R$ ' + Math.round(x.cv.m2.v).toLocaleString('pt-BR') + '/m² × área' : 'Sem m² no Integra e sem venda recente: preço de tabela do CV'}">${x.cv.fonte === 'm2' ? 'm² Integra' : x.cv.fonte === 'm6' ? 'média 6 meses' : 'CV'}</small>` + (x.cv.semPreco ? ` <small title="${this.fmtInt(x.cv.semPreco)} lotes à venda sem preço no CV">+${this.fmtInt(x.cv.semPreco)} s/ preço</small>` : '') : x.oferta ? `<small>sem preço (${x.cv.fonte === 'cv' ? 'sem m², sem venda recente e sem preço no CV' : 'lote sem área'})</small>` : '—');
+      const divHtml = (x) => (!x.cv ? (cvOk ? '—' : '…') : x.cv.div.length ? `<b class="mf-neg" title="${this.esc(x.cv.div.slice(0, 25).join('\n') + (x.cv.div.length > 25 ? '\n…' : ''))}">${this.fmtInt(x.cv.div.length)}</b>` : '0');
+      const tags = (x) => (x.lanc ? ' <span class="com-tag">lançamento</span>' : '') + ((this.state.estoqueAoVivo || {})[x.id] ? ' <span class="com-tag com-tag-vivo" title="A Posição de estoque gravada estava desatualizada para esta obra; os lotes foram lidos agora no Sienge.">Sienge agora</span>' : '');
+      linhas.sort((a, b) => b.oferta - a.oferta || Number(b.id) - Number(a.id));
+      // 09/12/2026: as 18 colunas ficam na janela de detalhe; na tela, 6 colunas principais
+      const N = (v) => this.fmtInt(v);
+      const cels18 = (x) => [this.detProdTxt(x.id, x.nome) + tags(x), N(x.total), N(x.cont.V || 0), `<b>${N(x.oferta)}</b>`, N(x.cont.D || 0), N(x.cont.C || 0), N(x.cont.P || 0), N(foraN(x)), this.fPc(x.total ? (x.oferta / x.total) * 100 : null), N(x.pv), N(x.pd), this.fPc(vb(x)), this.fPc(vl(x)), this.fPc(vbA(x)), this.fPc(vlA(x)), this.duracao(x.oferta, x.media4), vgvHtml(x), divHtml(x)];
+      this._est = { j, linhas, T, TV, cvOk, cels18, vb, vl, vbA, vlA, foraN, dt };
+      const rows = linhas.slice(0, 8).map((x) => `<tr class="is-clicavel" tabindex="0" role="button" title="Ver o detalhe do produto" onclick="ComercialApp.detEstoqueProduto(${this.esc(JSON.stringify(x.id))})"><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}${tags(x)}</td>
+        <td><b>${N(x.oferta)}</b></td><td>${this.fPc(x.total ? (x.oferta / x.total) * 100 : null)}</td><td>${this.fPc(vl(x))}</td><td>${this.duracao(x.oferta, x.media4)}</td><td>${!x.cv ? (cvOk ? '—' : '…') : x.cv.vgv ? this.fMi(x.cv.vgv) : '—'}</td></tr>`).join('');
+      const sit = [['Disponível', T.cont.D || 0, '#105436', 'D'], ['Reservada', T.cont.C || 0, '#1b8253', 'C'], ['Proposta', T.cont.P || 0, '#7fb89a', 'P'], ['Vendida', T.cont.V || 0, '#1e3a8a', 'V'], ['Fora da oferta', fora.reduce((s, c) => s + (T.cont[c] || 0), 0), '#94a3b8', 'F']];
       return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
-        <div class="com-dash-charts"><div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>VSO do mês</h3><span class="com-dash-card-sub">bruto e líquido de cada mês · % do estoque no início do mês</span></div>
-          <div class="com-dash-chartbox"><canvas id="com-est-vso"></canvas></div></div></div>
-        <div class="com-vel-card" style="margin-top:12px"><h3>Posição do estoque por produto</h3>
-          <p>Posição de estoque gravada no Integra${dt ? ' em ' + dt : ''}. Estoque à venda = disponível + reservada + proposta; reserva técnica, permuta, mútuo, locado e transferido ficam fora. O estoque do início de cada mês é a posição de hoje somando as vendas e tirando os distratos que vieram depois; obra com a primeira venda no período entra como lançamento nesse mês. Período = meses marcados no filtro (${this.esc(j.rotP)} · ${j.year}); acumulado = ${this.esc(j.rotY.replace(/^Acum\.\s*/, ''))} de ${j.year}. O VSO do período e o acumulado usam o estoque do início da janela mais o que foi lançado nela. VGV a realizar = área dos lotes à venda × Valor padrão m² do Integra (Comercial › Tabelas vigentes); obra sem m² cadastrado usa o preço médio do m² dos últimos 6 meses com venda (racional do Acompanhamento de empreendimentos); sem venda recente, o preço de tabela do CV${this.state.cvUnidadesEm ? ' (CV lido às ' + this.state.cvUnidadesEm.toLocaleTimeString('pt-BR').slice(0, 5) + ')' : ''}. Divergência (regra do BI): lote bloqueado no CV com motivo diferente da situação do Sienge; "Estratégia Comercial" com Disponível está correto. Passe o mouse no número para ver os lotes.${TV.div ? ' <b>' + this.fmtInt(TV.div) + ' lotes divergentes nas obras filtradas.</b>' : ''}${this.state.cvUnErro ? ' <span class="mf-neg">CV: ' + this.esc(this.state.cvUnErro) + '</span>' : ''}${!cvOk && !this.state.cvUnErro ? ' <b>Lendo as unidades no CV (cerca de 1 minuto)…</b>' : ''}</p>
-          <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Produto</th><th>Lotes</th><th>Vendidos</th><th>À venda</th><th>Disponível</th><th>Reservada</th><th>Proposta</th><th>Fora da oferta</th><th>% estoque</th><th>Vendas (período)</th><th>Distratos (período)</th><th>VSO bruto período</th><th>VSO líquido período</th><th>VSO bruto acumulado</th><th>VSO líquido acumulado</th><th>Duração</th><th>VGV a realizar</th><th>Divergência Sienge × CV</th></tr></thead>
-          <tbody>${rows || '<tr><td colspan="18">Nenhuma obra com unidades nos filtros.</td></tr>'}</tbody></table></div></div>`;
+        <div class="com-tela3">
+          <div class="com-vel-card com-tela3-graf"><div class="com-dash-card-head"><h3>VSO do mês</h3><span class="com-dash-card-sub">bruto e líquido · % do estoque no início do mês</span></div>
+            <div class="com-dash-chartbox"><canvas id="com-est-vso"></canvas></div>
+            <p class="com-dash-dica">Clique numa barra para ver as vendas e distratos do mês por produto.</p></div>
+          <div class="com-vel-card"><h3>Estoque por produto</h3><p>Posição${dt ? ' de ' + dt : ''}. Clique para ver as 18 colunas do produto.</p>
+            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><colgroup><col><col style="width:52px"><col style="width:58px"><col style="width:60px"><col style="width:74px"><col style="width:62px"></colgroup><thead><tr><th class="l">Produto</th><th>À venda</th><th>% estoque</th><th title="VSO líquido do período">VSO líq.</th><th>Duração</th><th title="VGV a realizar">VGV</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="6">Nenhuma obra com unidades nos filtros.</td></tr>'}</tbody></table></div>
+            ${this.rodapeDet([['Tabela completa (' + N(linhas.length) + ')', 'detEstoqueTodos()']], TV.div ? `<b class="mf-neg">${N(TV.div)} lotes divergentes Sienge × CV</b>` : '')}</div>
+          <div class="com-vel-card"><h3>Situação dos lotes</h3><p>${N(T.total)} lotes nas obras filtradas. À venda = disponível + reservada + proposta; reserva técnica, permuta, mútuo, locado e transferido ficam fora.${!cvOk && !this.state.cvUnErro ? ' <b>Lendo o CV…</b>' : ''}</p>
+            <div class="com-vel-planos">${this.barrasHtml(sit, T.total)}</div>
+            ${this.rodapeDet([['Como o estoque e o VSO são calculados', 'detEstoqueRegra()']])}</div>
+        </div>`;
+    },
+    detEstoqueCols() {
+      const c = (rot, larg) => ({ rot, cls: 'is-right', larg });
+      return [{ rot: 'Produto', larg: '220px' }, c('Lotes', '56px'), c('Vendidos', '64px'), c('À venda', '60px'), c('Disponível', '70px'), c('Reservada', '70px'), c('Proposta', '64px'), c('Fora da oferta', '72px'), c('% estoque', '68px'), c('Vendas (período)', '70px'), c('Distratos (período)', '74px'), c('VSO bruto período', '74px'), c('VSO líquido período', '74px'), c('VSO bruto acum.', '74px'), c('VSO líquido acum.', '74px'), c('Duração', '96px'), c('VGV a realizar', '150px'), c('Divergência Sienge × CV', '84px')];
+    },
+    detEstoqueTodos() {
+      const E = this._est; if (!E) return;
+      const T = E.T;
+      MlDetalhe.abrir({
+        titulo: 'Posição do estoque por produto · ' + E.j.rotP + '/' + E.j.year,
+        conteudo: {
+          resumo: [{ rot: 'Lotes à venda', val: this.fmtInt(T.oferta) }, { rot: 'VGV a realizar', val: E.cvOk ? this.detRs(E.TV.vgv) : 'lendo o CV…' }, { rot: 'VSO líquido (período)', val: this.fPc(E.vl(T)) }, { rot: 'Duração', val: this.duracao(T.oferta, T.media4) }],
+          aviso: 'Passe o mouse em "VGV a realizar" para ver de onde vem o preço e na divergência para ver os lotes. Clique num produto para ver o detalhe.',
+          colunas: this.detEstoqueCols(),
+          linhas: E.linhas.map((x) => ({ cels: E.cels18(x), abrir: () => MlDetalhe.descer(this.nivelEstoqueProduto(x)) })),
+          compacto: true, vazio: 'Nenhuma obra com unidades nos filtros.'
+        }
+      });
+    },
+    detEstoqueProduto(id) {
+      const E = this._est; if (!E) return;
+      const x = E.linhas.find((l) => l.id === String(id)); if (x) MlDetalhe.abrir(this.nivelEstoqueProduto(x));
+    },
+    /** Um produto do estoque: os números principais em cima e as vendas e distratos do período embaixo. */
+    nivelEstoqueProduto(x) {
+      const E = this._est, cols = this.detEstoqueCols(), cels = E.cels18(x);
+      const n = this.nivelContratos(this.prodLabel(x.id, x.nome) + ' · ' + E.j.rotP + '/' + E.j.year, E.j.per, 'ambos', null, (c) => String(this.resolveEnterprise(c).enterpriseId) === String(x.id));
+      const orig = n.carregar;
+      n.titulo = this.prodLabel(x.id, x.nome);
+      n.carregar = async () => {
+        const c = await orig();
+        c.resumo = [3, 4, 5, 6, 8, 12, 14, 15, 16, 17].map((i) => ({ rot: cols[i].rot, val: cels[i] }));
+        c.aviso = 'Vendas e distratos do produto no período (' + E.j.rotP + '/' + E.j.year + '). ' + (c.aviso || 'Clique num contrato para abrir a Ficha do cliente.');
+        return c;
+      };
+      return n;
+    },
+    detEstoqueRegra() {
+      const E = this._est; if (!E) return;
+      MlDetalhe.abrir({ titulo: 'Como o estoque e o VSO são calculados', conteudo: { html: `<div class="com-vel-card com-pot-card"><p>Posição de estoque gravada no Integra${E.dt ? ' em ' + E.dt : ''}. Estoque à venda = disponível + reservada + proposta; reserva técnica, permuta, mútuo, locado e transferido ficam fora.</p>
+        <p>O estoque do início de cada mês é a posição de hoje somando as vendas e tirando os distratos que vieram depois; obra com a primeira venda no período entra como lançamento nesse mês. Período = meses marcados no filtro (${this.esc(E.j.rotP)} · ${E.j.year}); acumulado = ${this.esc(E.j.rotY.replace(/^Acum\.\s*/, ''))} de ${E.j.year}. O VSO do período e o acumulado usam o estoque do início da janela mais o que foi lançado nela.</p>
+        <p>VSO bruto = vendas ÷ (estoque inicial + lançamentos + distratos). VSO líquido = (vendas − distratos) ÷ (estoque inicial + lançamentos). Duração = estoque ÷ média do saldo dos últimos 4 meses.</p>
+        <p>VGV a realizar = área dos lotes à venda × Valor padrão m² do Integra (Comercial › Tabelas vigentes); obra sem m² cadastrado usa o preço médio do m² dos últimos 6 meses com venda; sem venda recente, o preço de tabela do CV${this.state.cvUnidadesEm ? ' (CV lido às ' + this.state.cvUnidadesEm.toLocaleTimeString('pt-BR').slice(0, 5) + ')' : ''}.</p>
+        <p>Divergência (regra do BI): lote bloqueado no CV com motivo diferente da situação do Sienge; "Estratégia Comercial" com Disponível está correto.${this.state.cvUnErro ? ' <span class="mf-neg">CV: ' + this.esc(this.state.cvUnErro) + '</span>' : ''}</p></div>` } });
     },
     graficosEstoque() {
       if (!this.state.estoquePorEmp) return;
       const { serie } = this.aggEstoque();
       const pc = (a, b) => (b > 0 ? (a / b) * 100 : 0);
+      this._grafClique = { 'com-est-vso': (s) => this.detMes(s.year, s.month, 'ambos') };
       this.graficoBarras('com-est-vso', serie, serie.map((s) => MES[s.month - 1]), [
         { label: 'VSO bruto', data: serie.map((s) => pc(s.v, s.oferta + s.d)), backgroundColor: COR_V },
         { label: 'VSO líquido', data: serie.map((s) => pc(s.v - s.d, s.oferta)), backgroundColor: COR_OK }
@@ -1114,20 +1171,46 @@
         this.kpiCard('com-kpi--rel', 'Viraram venda', conv(per), conv(ant), conv(ytd), conv(ytdA), fP, 'reservas do período hoje na situação "Vendida"', false, j.rotP, j.rotY)
       ].join('');
       const P = L.filter(per), tot = P.length;
+      this._res = { j, L, P, per, passa };
       const sits = {}; P.forEach((r) => { const k = r[3] || '—'; const o = sits[k] || (sits[k] = { n: 0, ord: r[4] }); o.n += 1; });
-      const barS = Object.entries(sits).sort((a, b) => a[1].ord - b[1].ord).map(([k, o]) => [k, o.n, k === 'Vendida' ? '#105436' : /Distrato|Cancel/i.test(k) ? '#dc2626' : '#1e3a8a']);
+      const barS = Object.entries(sits).sort((a, b) => a[1].ord - b[1].ord).map(([k, o]) => [k, o.n, k === 'Vendida' ? '#105436' : /Distrato|Cancel/i.test(k) ? '#dc2626' : '#1e3a8a', k]);
       const emp = {}; P.forEach((r) => { const k = r[6] || '—'; const o = emp[k] || (emp[k] = { cod: r[5], n: 0, a: 0, v: 0 }); o.n += 1; if (apr(r)) o.a += 1; if (r[3] === 'Vendida') o.v += 1; });
-      const lE = Object.entries(emp).sort((a, b) => b[1].n - a[1].n).map(([k, o]) => `<tr><td class="com-vnd-prod">${this.esc(k)}</td><td>${fN(o.n)}</td><td>${fN(o.a)}</td><td>${fN(o.n - o.a)}</td><td>${fN(o.v)}</td><td>${this.fPc(o.n ? (o.v / o.n) * 100 : null)}</td></tr>`).join('');
-      const fD = (d) => (d ? d.split('-').reverse().join('/') : '—');
-      const lista = P.slice().sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 500).map((r) => `<tr><td>${this.esc(r[0])}</td><td>${fD(r[1])}</td><td class="com-vnd-prod">${this.esc(r[6])}</td><td>${this.esc(r[7])}</td><td class="com-vnd-prod">${this.esc(r[8])}</td><td class="com-vnd-prod">${this.esc(r[9])}</td><td class="com-vnd-prod">${this.esc(r[3])}</td><td>${apr(r) ? 'Sim' : 'Não'}</td></tr>`).join('');
+      const lE = Object.entries(emp).sort((a, b) => b[1].n - a[1].n);
+      const linhasE = lE.slice(0, 8).map(([k, o]) => `<tr class="is-clicavel" tabindex="0" role="button" title="Ver as reservas" onclick="ComercialApp.detReservas('emp', ${this.esc(JSON.stringify(k))})"><td class="com-vnd-prod" title="${this.esc(k)}">${this.esc(k)}</td><td>${fN(o.n)}</td><td>${fN(o.a)}</td><td>${fN(o.v)}</td><td>${this.fPc(o.n ? (o.v / o.n) * 100 : null)}</td></tr>`).join('');
       const em = st.reservasEm ? st.reservasEm.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-      return `<div class="com-dash-kpis">${cards}</div>
-        <p class="com-oxr-link">Fonte: CV CRM (relatório de reservas), lido em ${em}. <button type="button" class="com-link" onclick="ComercialApp.state.reservas=null;ComercialApp.carregarReservas(true);ComercialApp.renderExtra()">Atualizar</button> · O filtro Empresa e a Origem da venda não se aplicam às reservas (o CV não traz a empresa); o filtro Cidade vale.</p>
-        <div class="com-dash-charts"><div class="com-dash-card com-dash-card--wide"><div class="com-dash-card-head"><h3>Reservas por mês</h3><span class="com-dash-card-sub">aprovadas e não aprovadas · data do cadastro</span></div><div class="com-dash-chartbox"><canvas id="com-res-mes"></canvas></div></div></div>
-        <div class="com-vnd-grid"><div class="com-vel-card"><h3>Situação (workflow)</h3><p>${this.esc(j.rotP)} · ${j.year} · situação atual de cada reserva no CV</p><div class="com-vel-planos">${this.barrasHtml(barS, tot)}</div></div>
-          <div class="com-vel-card"><h3>Reservas por empreendimento</h3><p>${this.esc(j.rotP)} · ${j.year}</p><div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Empreendimento</th><th>Reservas</th><th>Aprovadas</th><th>Não aprovadas</th><th>Viraram venda</th><th>% venda</th></tr></thead><tbody>${lE || '<tr><td colspan="6">Nenhuma reserva no período.</td></tr>'}</tbody></table></div></div></div>
-        <div class="com-vel-card" style="margin-top:12px"><h3>Analítico de reservas</h3><p>${this.esc(j.rotP)} · ${j.year}${P.length > 500 ? ' (as 500 mais recentes)' : ''}. Sem dados pessoais do cliente.</p>
-          <div class="com-vel-scroll com-dis-lista"><table class="cc-table com-vnd-table"><thead><tr><th>Reserva</th><th>Data</th><th class="l">Empreendimento</th><th>Unidade</th><th class="l">Corretor</th><th class="l">Imobiliária</th><th class="l">Situação</th><th>Aprovada</th></tr></thead><tbody>${lista || '<tr><td colspan="8">Nenhuma reserva no período.</td></tr>'}</tbody></table></div></div>`;
+      return `<div class="com-dash-kpis">${cards.replace(/<article class="com-kpi /g, '<article tabindex="0" role="button" title="Ver as reservas do período" onclick="ComercialApp.detReservas()" class="com-kpi is-clicavel ')}</div>
+        <div class="com-tela3">
+          <div class="com-vel-card com-tela3-graf"><div class="com-dash-card-head"><h3>Reservas por mês</h3><span class="com-dash-card-sub">aprovadas e não aprovadas · data do cadastro</span></div>
+            <div class="com-dash-chartbox"><canvas id="com-res-mes"></canvas></div>
+            <p class="com-dash-dica">Fonte: CV CRM, lido em ${em} (<button type="button" class="com-link" onclick="ComercialApp.state.reservas=null;ComercialApp.carregarReservas(true);ComercialApp.renderExtra()">atualizar</button>). Clique numa barra para ver as reservas do mês. Empresa e Origem não se aplicam (o CV não traz a empresa).</p></div>
+          <div class="com-vel-card"><h3>Situação (workflow)</h3><p>${this.esc(j.rotP)} · ${j.year} · situação atual no CV. Clique para ver as reservas.</p>
+            <div class="com-vel-planos">${this.barrasDet(barS, tot, 'detReservasSit')}</div></div>
+          <div class="com-vel-card"><h3>Por empreendimento</h3><p>${this.esc(j.rotP)} · ${j.year}. Clique para ver as reservas.</p>
+            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><colgroup><col><col style="width:58px"><col style="width:66px"><col style="width:54px"><col style="width:56px"></colgroup><thead><tr><th class="l">Empreendimento</th><th>Reservas</th><th>Aprovadas</th><th>Venda</th><th>% venda</th></tr></thead><tbody>${linhasE || '<tr><td colspan="5">Nenhuma reserva no período.</td></tr>'}</tbody></table></div>
+            ${this.rodapeDet([['Analítico de reservas (' + fN(tot) + ')', 'detReservas()']])}</div>
+        </div>`;
+    },
+    detReservasSit(k) { this.detReservas('sit', k); },
+    /** Analítico de reservas na janela de detalhe (sem dados pessoais do cliente). tipo: 'emp' | 'sit' | 'mes' | vazio. */
+    detReservas(tipo, chave) {
+      const R = this._res; if (!R) return;
+      let L = R.P, tit = 'Reservas · ' + R.j.rotP + '/' + R.j.year;
+      if (tipo === 'emp') { L = L.filter((r) => (r[6] || '—') === chave); tit = chave + ' · reservas'; }
+      if (tipo === 'sit') { L = L.filter((r) => (r[3] || '—') === chave); tit = 'Reservas: ' + chave + ' · ' + R.j.rotP + '/' + R.j.year; }
+      if (tipo === 'mes') { const [y, m] = chave.split('-').map(Number); L = R.L.filter((r) => r[1] && Number(r[1].slice(0, 4)) === y && Number(r[1].slice(5, 7)) === m); tit = 'Reservas · ' + MES[m - 1] + '/' + y; }
+      const fD = (d) => (d ? d.split('-').reverse().join('/') : '—');
+      const ord = L.slice().sort((a, b) => String(b[1]).localeCompare(String(a[1])));
+      const apr = ord.filter((r) => r[2] === 1).length, vend = ord.filter((r) => r[3] === 'Vendida').length;
+      MlDetalhe.abrir({
+        titulo: tit,
+        conteudo: {
+          resumo: [{ rot: 'Reservas', val: this.fmtInt(ord.length) }, { rot: 'Aprovadas', val: this.fmtInt(apr) }, { rot: 'Viraram venda', val: this.fmtInt(vend) + ' · ' + this.fPc(ord.length ? (vend / ord.length) * 100 : null) }],
+          aviso: 'Fonte: CV CRM. Sem dados pessoais do cliente.',
+          colunas: [{ rot: 'Reserva', larg: '70px' }, { rot: 'Data', larg: '84px' }, { rot: 'Empreendimento' }, { rot: 'Unidade', larg: '90px' }, { rot: 'Corretor', larg: '18%' }, { rot: 'Imobiliária', larg: '18%' }, { rot: 'Situação', larg: '120px' }, { rot: 'Aprovada', larg: '70px' }, { rot: 'Valor do contrato', cls: 'is-right', larg: '110px' }],
+          linhas: ord.map((r) => ({ cels: [this.esc(r[0]), fD(r[1]), this.esc(r[6]), this.esc(r[7]), this.esc(r[8]), this.esc(r[9]), this.esc(r[3]), r[2] === 1 ? 'Sim' : 'Não', r[13] ? this.detRs(r[13]) : '—'] })),
+          compacto: true, vazio: 'Nenhuma reserva neste recorte.'
+        }
+      });
     },
     graficosReservas() {
       if (!this.state.reservas) return;
@@ -1139,6 +1222,7 @@
         const i = y === j.year - 1 ? m - 1 : y === j.year && m <= j.maxMonth ? 12 + m - 1 : -1; if (i < 0) return;
         if (r[2] === 1) serie[i].a += 1; else serie[i].n += 1;
       });
+      this._grafClique = { 'com-res-mes': (s) => this.detReservas('mes', s.year + '-' + s.month) };
       this.graficoBarras('com-res-mes', serie, serie.map((s) => MES[s.month - 1]), [
         { label: 'Aprovadas', data: serie.map((s) => s.a), backgroundColor: COR_OK, stack: 'r' },
         { label: 'Não aprovadas', data: serie.map((s) => s.n), backgroundColor: COR_L, stack: 'r' }

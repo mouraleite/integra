@@ -14246,3 +14246,6 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .com-tela3-t { table-layout: fixed; width: 100%; min-width: 0 !important; }
 .com-tela3-t td, .com-tela3-t th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .com-tela3-tab { overflow-x: hidden; }
+.com-tela3--2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.com-tela3--2 > .com-vel-card { display: flex; flex-direction: column; }
+.com-tela3 > .com-vel-card { display: flex; flex-direction: column; }
