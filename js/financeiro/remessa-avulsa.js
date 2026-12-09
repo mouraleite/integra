@@ -1564,6 +1564,7 @@ const RemessaAvulsaApp = {
       <div class="remav-cfg-rodape">
         <span>${c.atualizadoPor ? "Última alteração: " + this.esc(c.atualizadoPor) + (c.atualizadoEm ? " · " + this.esc(new Date(c.atualizadoEm).toLocaleString("pt-BR")) : "") : "Texto padrão do Sienge (ainda não alterado)."} O boleto vai em anexo, em PDF.</span>
         <div>
+          <button type="button" class="btn btn-outline" title="Manda um e-mail de teste de cada caixa liberada (integra@, financeiro@, recebimentos@, controladoria@...) só para você" onclick="RemessaAvulsaApp.testarCaixas(this)"><i data-lucide="mail-check" style="width:14px;height:14px;"></i> Testar caixas de envio</button>
           <button type="button" class="btn btn-outline" onclick="RemessaAvulsaApp.restaurarConfig()">Restaurar texto do Sienge</button>
           <button type="button" class="btn btn-primary" onclick="RemessaAvulsaApp.salvarConfig()"><i data-lucide="save" style="width:14px;height:14px;"></i> Salvar</button>
         </div>
@@ -1610,6 +1611,22 @@ const RemessaAvulsaApp = {
     if (a) a.value = this.CFG_PADRAO.assunto;
     if (c) c.value = this.CFG_PADRAO.corpo;
     this.previaConfig();
+  },
+
+  async testarCaixas(btn) {
+    const rot = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Testando…"; }
+    try {
+      const res = await fetch("/api/remessa-avulsa-email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "testar-caixas" }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || ("HTTP " + res.status));
+      const linhas = (body.resultados || []).map((r) => (r.ok ? "✓ " : "✗ ") + r.caixa + (r.ok ? ": enviou" : ": " + r.erro));
+      alert("Teste enviado para " + (body.para || "você") + ":\n\n" + (linhas.join("\n") || "Nenhuma caixa liberada."));
+    } catch (e) {
+      alert("Não consegui testar: " + ((e && e.message) || e));
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = rot; if (window.lucide) lucide.createIcons(); }
+    }
   },
 
   async salvarConfig() {

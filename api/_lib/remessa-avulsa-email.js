@@ -7,7 +7,7 @@
    - envia pela caixa configurada (padrão recebimentos@mouraleite.com.br), com o boleto em anexo;
    - grava o envio em remessa_avulsa_envios/<título>_<parcela>. A mesma parcela não sai duas vezes (02/12/2026: sem reenvio). */
 
-const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
+const { graphMailConfigured, sendMail, caixasPermitidas } = require("../../lib/graph-mail");
 const { dados } = require("../../lib/dados-servidor");
 
 /* Supabase: a configuração (config/remessa_avulsa_email) e cada envio (remessa_avulsa_envios/<título>_<parcela>)
@@ -253,10 +253,27 @@ function agoraDia() {
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });
   if (!graphMailConfigured()) return responder(res, 503, { error: "O envio de e-mail do Microsoft 365 não está configurado na Vercel." });
-  if (!process.env.SIENGE_API_USER || !process.env.SIENGE_API_PASSWORD) return responder(res, 503, { error: "Credenciais do Sienge não configuradas." });
-
   let corpo;
   try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
+  /* 09/12/2026: "Testar caixas de envio": um e-mail curto de cada caixa liberada, só para quem está logado. */
+  if (corpo && corpo.acao === "testar-caixas") {
+    const para = String(req.integraEmail || "").trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+$/.test(para)) return responder(res, 401, { error: "Faça login de novo." });
+    const caixas = caixasPermitidas();
+    const resultados = [];
+    for (const caixa of caixas) {
+      try {
+        await sendMail({ from: caixa, to: para, subject: "Teste de envio do Integra - " + caixa,
+          html: "<p>Teste de envio do Integra pela caixa <b>" + caixa + "</b> em " + new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) + ".</p><p>Se chegou, esta caixa está enviando.</p>" });
+        resultados.push({ caixa, ok: true });
+      } catch (e) {
+        resultados.push({ caixa, ok: false, erro: String((e && e.message) || e).slice(0, 300) });
+      }
+    }
+    console.log("[remessa-avulsa-email] teste de caixas " + JSON.stringify(resultados.map((r) => r.caixa + ":" + (r.ok ? "ok" : r.erro))));
+    return responder(res, 200, { para, resultados });
+  }
+  if (!process.env.SIENGE_API_USER || !process.env.SIENGE_API_PASSWORD) return responder(res, 503, { error: "Credenciais do Sienge não configuradas." });
   const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, MAX_ITENS) : [];
   if (!itens.length) return responder(res, 400, { error: "Nada para enviar." });
   const out = await enviarItens(itens, { por: String(req.integraEmail || "").toLowerCase(), base: baseUrl(req) });
