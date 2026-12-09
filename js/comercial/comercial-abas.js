@@ -336,7 +336,7 @@
             tooltip: { callbacks: { title: (it) => { const s = serie[it[0].dataIndex]; return MES[s.month - 1] + '/' + s.year; }, label: (it) => ' ' + it.dataset.label + ': ' + (fmt(it.raw) || '0') } }
           },
           scales: {
-            x: { stacked: !!empilhado, grid: { display: false }, ticks: { maxRotation: 0, autoSkip: false, color: '#64748b', font: { size: 11 } } },
+            x: { stacked: !!empilhado, grid: { display: false }, ticks: { maxRotation: 0, autoSkip: !!(el.parentElement && el.parentElement.clientWidth < 760), autoSkipPadding: 6, color: '#64748b', font: { size: 11 } } },
             y: { stacked: !!empilhado, beginAtZero: true, grace: '18%', display: false }
           }
         }
@@ -921,7 +921,7 @@
       const N = (v) => this.fmtInt(v);
       const cels18 = (x) => [this.detProdTxt(x.id, x.nome) + tags(x), N(x.total), N(x.cont.V || 0), `<b>${N(x.oferta)}</b>`, N(x.cont.D || 0), N(x.cont.C || 0), N(x.cont.P || 0), N(foraN(x)), this.fPc(x.total ? (x.oferta / x.total) * 100 : null), N(x.pv), N(x.pd), this.fPc(vb(x)), this.fPc(vl(x)), this.fPc(vbA(x)), this.fPc(vlA(x)), this.duracao(x.oferta, x.media4), vgvHtml(x), divHtml(x)];
       this._est = { j, linhas, T, TV, cvOk, cels18, vb, vl, vbA, vlA, foraN, dt };
-      const rows = linhas.slice(0, 8).map((x) => `<tr class="is-clicavel" tabindex="0" role="button" title="Ver o detalhe do produto" onclick="ComercialApp.detEstoqueProduto(${this.esc(JSON.stringify(x.id))})"><td class="com-vnd-prod">${this.prodLabelHtml(x.id, x.nome)}${tags(x)}</td>
+      const rows = linhas.slice(0, 8).map((x) => `<tr class="is-clicavel" tabindex="0" role="button" title="Ver o detalhe do produto" onclick="ComercialApp.detEstoqueProduto(${this.esc(JSON.stringify(x.id))})"><td class="com-vnd-prod" title="${this.esc(this.prodLabel(x.id, x.nome))}${x.lanc ? ' · lançamento' : ''}">${this.prodLabelHtml(x.id, x.nome)}</td>
         <td><b>${N(x.oferta)}</b></td><td>${this.fPc(x.total ? (x.oferta / x.total) * 100 : null)}</td><td>${this.fPc(vl(x))}</td><td>${this.duracao(x.oferta, x.media4)}</td><td>${!x.cv ? (cvOk ? '—' : '…') : x.cv.vgv ? this.fMi(x.cv.vgv) : '—'}</td></tr>`).join('');
       const sit = [['Disponível', T.cont.D || 0, '#105436', 'D'], ['Reservada', T.cont.C || 0, '#1b8253', 'C'], ['Proposta', T.cont.P || 0, '#7fb89a', 'P'], ['Vendida', T.cont.V || 0, '#1e3a8a', 'V'], ['Fora da oferta', fora.reduce((s, c) => s + (T.cont[c] || 0), 0), '#94a3b8', 'F']];
       return `<div class="com-dash-kpis com-dash-kpis--5">${cards}</div>
