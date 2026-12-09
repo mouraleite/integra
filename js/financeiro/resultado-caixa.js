@@ -4162,7 +4162,8 @@ const ResultadoCaixaApp = {
       const nome = String(x.linha.nome || "").toUpperCase();
       if (/^0?3\b/.test(nome.trim()) && /CUSTOS E DESPESAS/.test(fold(nome))) return;
       const ehCustos = /^0?4\b/.test(nome.trim()) && /CUSTO/.test(fold(nome));
-      if (!ehCustos) { out.push({ nome: nome, vals: x.vals, fcf: x.linha.tipo === "formula" }); return; }
+      // 09/12/2026: no PowerPoint e no Excel os nomes saem sem o código (01, 02, 06 GCO...).
+      if (!ehCustos) { out.push({ nome: nome.replace(/^\s*[\d.]+\s*[-–]?\s*/, ""), vals: x.vals, fcf: x.linha.tipo === "formula" }); return; }
       /* 09/12/2026: "04 Custos" não aparece; no lugar dele, as contas do nível seguinte, sem o código
          e no mesmo alinhamento das demais linhas. */
       const i0 = todas.indexOf(x.linha);
