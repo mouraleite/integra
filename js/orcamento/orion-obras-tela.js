@@ -250,7 +250,7 @@
           ${sec("Empreendimento 100%")}
           ${linha("Lucro líquido", (r) => semCalc(r) || `<b style="${(k100(r).lucro || 0) < 0 ? "color:#b91c1c" : ""}">${this.R$(k100(r).lucro)}</b>`)}${linha("TIR (a.a.)", (r) => semCalc(r) || this.P(k100(r).tir_anual))}${linha("MTIR (a.a.)", (r) => semCalc(r) || this.P(k100(r).mtir_anual))}
           ${linha("Payback (mês do fluxo)", (r) => semCalc(r) || (k100(r).sem_exposicao ? "Sem exposição" : this.N(k100(r).payback)))}
-          ${sec("Avaliação", "sempre sobre a parte do empreendedor, qualquer que seja a visão escolhida · critérios em Premissas da viabilidade › Critérios de avaliação")}
+          ${sec("Avaliação", "sempre sobre a parte do empreendedor, qualquer que seja a visão escolhida · critérios em Viabilidade › Configurações › Premissas › Critérios de avaliação")}
           ${linha("Pontos de atenção", (r) => { const a = av(r); return typeof a === "string" ? a : `<b>${a.pontos}</b> <span style="font-size:0.7rem;color:#64748b">(TIR <span style="${pontoCor(a.por_indicador.tir)}">${a.por_indicador.tir}</span> · Lucro <span style="${pontoCor(a.por_indicador.lucro_vgv)}">${a.por_indicador.lucro_vgv}</span> · Exp. <span style="${pontoCor(a.por_indicador.exposicao_vgv)}">${a.por_indicador.exposicao_vgv}</span> · Payback <span style="${pontoCor(a.por_indicador.payback)}">${a.por_indicador.payback}</span>)</span>`; })}
           ${linha("Avaliação", (r) => { const a = av(r); return typeof a === "string" ? a : `<span class="oac-badge" style="${corAv[a.avaliacao]}">${a.avaliacao}</span>`; })}
           ${linha("Alertas", (r) => { const a = av(r); return typeof a === "string" ? a : `<span style="font-size:0.75rem;white-space:normal">${this.esc(a.alertas) || traco}</span>`; })}
@@ -392,7 +392,7 @@
           ;
         d = C.detalheGrupo(acts, this.tmaDe(item.membros.map((m) => m.cc)));
       } else d = this.detalheViab(item);
-      if (!d) return barra + `<div class="oac-card" style="padding:28px;text-align:center;color:#64748b">Não encontrei a viabilidade deste item. Abra Órion (transição) › Viabilidades e clique em Atualizar.</div>`;
+      if (!d) return barra + `<div class="oac-card" style="padding:28px;text-align:center;color:#64748b">Não encontrei a viabilidade deste item. Abra Viabilidade › Viabilidades e clique em Atualizar.</div>`;
       this._detalheAtual = { item, d };
       const P = (v) => (v == null ? "n/d" : this.P(v));
       const kpis = `<div class="oac-kpis" style="grid-template-columns:repeat(5,minmax(0,1fr))">
@@ -506,7 +506,7 @@
           ${sec("DRE", "<p>É caixa, não competência: receita bruta = tudo o que entra; redutor = impostos; custo = terreno, projetos e obras; despesas = marketing, comercial, administrativas e funding; lucro líquido operacional = receita líquida − custo − despesas. Não é o VGV dos contratos.</p>")}
           ${sec("TIR, MTIR e VPL", `<p>A TIR é a taxa mensal que zera o fluxo mensal, levada ao ano ((1 + taxa)^12 − 1). Só existe quando o fluxo tem meses negativos e positivos; sem investimento, aparece N/A. A MTIR usa a TMA (12% a.a., ou a da viabilidade ligada) para financiar os meses negativos e reinvestir os positivos, e por isso sempre existe. O VPL desconta o fluxo à TMA.</p>${tir ? `<p><b>Neste produto:</b> ${this.esc(tir)}</p>` : ""}`)}
           ${sec("Exposição e payback", "<p>A exposição máxima é o pior saldo acumulado do caixa. O payback é o primeiro mês, depois desse pior momento, em que o acumulado volta a ficar positivo, contando do primeiro mês do fluxo. Se o acumulado nunca fica negativo, aparece \"Sem exposição\". Na ficha, o payback após o lançamento conta os meses entre o lançamento (primeira venda) e a data do payback.</p>")}
-          ${sec("Ficha e avaliação", `<p>Viabilidades e obras ligadas a uma viabilidade aprovada usam os números da viabilidade. As obras sem viabilidade usam o Sienge: lotes e área das unidades, VGV vendido + estoque, lançamento na primeira venda, custo de obra pago + a pagar + cronograma, e a visão do empreendedor (sem parceria, 100%). Registro, início de obras e comissão não existem no Sienge e ficam "—".</p>${crit ? `<p>${crit} Os critérios ficam em Premissas da viabilidade › Critérios de avaliação.</p>` : ""}`)}
+          ${sec("Ficha e avaliação", `<p>Viabilidades e obras ligadas a uma viabilidade aprovada usam os números da viabilidade. As obras sem viabilidade usam o Sienge: lotes e área das unidades, VGV vendido + estoque, lançamento na primeira venda, custo de obra pago + a pagar + cronograma, e a visão do empreendedor (sem parceria, 100%). Registro, início de obras e comissão não existem no Sienge e ficam "—".</p>${crit ? `<p>${crit} Os critérios ficam em Viabilidade › Configurações › Premissas › Critérios de avaliação.</p>` : ""}`)}
           ${sec("Atualização com o Sienge", "<p>A primeira leitura de cada obra lê o caixa desde 2016. Depois, \"Atualizar\" relê só o ano passado e o atual; os anos já fechados ficam guardados. As contas em aberto, as vendas, as unidades e o cronograma são lidos inteiros toda vez. Para lançamento retroativo em ano fechado, use \"Reler desde 2016\" no detalhe da obra.</p>")}
           ${extra || ""}</div></aside></div>`;
     }
@@ -517,6 +517,7 @@
     if (window.OrionObrasDfcApp && document.getElementById("orion-obras-dfc-root") && document.getElementById("orion-obras-dfc-root").offsetParent) { try { OrionObrasDfcApp.render(); } catch (e) { /* tela da DFC */ } }
     const root = this.root();
     if (!root) return;
+    if (typeof this.garantirEditorConfig === "function") this.garantirEditorConfig();
     if (!this.C()) { root.innerHTML = `<div style="padding:12px;color:#991b1b">Arquivo de cálculo não carregou. Recarregue a página.</div>`; return; }
     this.estilosTela();
     if (!document.getElementById("oob-estilos")) { const st = document.createElement("style"); st.id = "oob-estilos"; st.textContent = ".cc-table tr.oob-total td { background:#105436 !important; color:#fff !important; font-weight:800; }"; document.head.appendChild(st); }

@@ -660,7 +660,7 @@ const OrionObrasApp = {
         ${item.tipo === "obra" ? `<div><label class="ml-emp-filter-label">Visão de parceria</label><div style="display:flex;gap:4px">${[["consolidado", "Consolidado"], ["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([k, t]) => `<button type="button" class="btn ${this.visao === k ? "btn-primary" : "btn-secondary"}" style="height:40px" onclick="OrionObrasApp.setVisao('${k}')">${t}</button>`).join("")}</div></div>
           <button type="button" class="btn btn-secondary" style="height:40px" ${this.carregando ? "disabled" : ""} onclick="OrionObrasApp.atualizar('${this.esc(item.id)}')">Atualizar com o Sienge</button>` : ""}
         <button type="button" class="btn btn-secondary" style="height:40px;margin-left:auto" onclick="OrionObrasApp.voltar()">Voltar à lista</button></div>`;
-    if (item.tipo !== "obra") return seletor + `<div style="padding:14px;border:1px solid #e2e8f0;border-radius:8px;font-size:0.85rem">Viabilidade aprovada ainda sem obra acompanhada: os números são os da viabilidade (VGV ${this.R$(item.kpis.vgv_total)}, lucro ${this.R$(item.kpis.lucro)}, TIR ${this.P(item.kpis.tir_anual)}). Abra em Órion (transição) › Viabilidades para o detalhe.</div>`;
+    if (item.tipo !== "obra") return seletor + `<div style="padding:14px;border:1px solid #e2e8f0;border-radius:8px;font-size:0.85rem">Viabilidade aprovada ainda sem obra acompanhada: os números são os da viabilidade (VGV ${this.R$(item.kpis.vgv_total)}, lucro ${this.R$(item.kpis.lucro)}, TIR ${this.P(item.kpis.tir_anual)}). Abra em Viabilidade › Viabilidades para o detalhe.</div>`;
     const acts = this.actsDe(item, this.visao, false);
     if (!acts) return seletor + `<div style="padding:20px;text-align:center;color:#64748b">Este empreendimento ainda não foi lido do Sienge. Clique em <b>Atualizar com o Sienge</b> (lê vendas, realizado e contas em aberto de ${item.membros.map((m) => m.cc).join(", ")}).</div>`;
     const d = C.detalheGrupo(acts, this.tmaDe(item.membros.map((m) => m.cc)));
@@ -738,8 +738,11 @@ const OrionObrasApp = {
 
   /* ---------- edição das obras acompanhadas (Órion: Apoio › Centro de Custo) ---------- */
   podeEditar() { return typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin(); },
-  abrirEditor() { this.editor = { itens: JSON.parse(JSON.stringify(this.obras || [])), busca: "", soAcomp: true, erro: "" }; this.render(); },
-  fecharEditor() { this.editor = null; this.render(); },
+  novoEditor() { return { itens: JSON.parse(JSON.stringify(this.obras || [])), busca: "", soAcomp: true, erro: "" }; },
+  abrirEditor() { this.editor = this.novoEditor(); this.render(); },
+  /* Em Viabilidade › Configurações › Obras acompanhadas (modoConfig) a tela é só o editor: Cancelar descarta e reabre. */
+  fecharEditor() { this.editor = this.modoConfig ? this.novoEditor() : null; this.render(); },
+  garantirEditorConfig() { if (this.modoConfig && !this.editor && this.grupos && !this.carregando && this.podeEditar()) this.editor = this.novoEditor(); },
   edSet(cc, campo, v) {
     const e = this.editor; if (!e) return;
     const it = e.itens.find((x) => x.cc === cc); if (!it) return;
@@ -761,6 +764,7 @@ const OrionObrasApp = {
     if (e.itens.some((x) => x.cc === cc)) { const x = e.itens.find((y) => y.cc === cc); x.acompanhar = true; return this.render(); }
     const l = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
     const c = l.find((x) => String(x.id) === cc);
+    e.novoCc = "";
     e.itens.push({ cc, nome: c ? c.name || c.nome || "" : "", acompanhar: true, fase: "Em Andamento", cidade: "", participacao: 0, participacao_rateio: 0, parceria_orion: null, terreno: null, rateio: [] });
     this.render();
   },
@@ -791,7 +795,9 @@ const OrionObrasApp = {
         <div><div style="font-weight:800;color:#105436">Obras do acompanhamento</div><div style="font-size:0.72rem;color:#64748b">Como no Órion (Apoio › Centro de Custo): marque os centros de custo que entram no painel, a participação do parceiro (%) e o custo de terreno informado com a curva e o mês de início do pagamento. A fase vem da Engenharia: obra no Acompanhamento de obra sem TVO entregue (botão no Custo da obra) está Em Andamento; com o TVO entregue ou fora do Acompanhamento de obra, Encerrado. Passe o mouse na fase para ver o motivo.${this._tvoErro ? ` <b style="color:#b91c1c">Acompanhamento de obra não lido (${this.esc(this._tvoErro)}): vale a fase gravada.</b>` : ""}</div></div>
         <div style="margin-left:auto"><label class="ml-emp-filter-label">Buscar</label><input id="oob-ed-busca" class="idx-select" style="height:40px;width:220px" value="${this.esc(e.busca)}" placeholder="código ou nome" oninput="OrionObrasApp.edBusca(this.value)"></div>
         <label style="display:flex;gap:6px;align-items:center;height:40px;font-size:0.8rem"><input type="checkbox" ${e.soAcomp ? "checked" : ""} onchange="OrionObrasApp.editor.soAcomp=this.checked;OrionObrasApp.render()"> só os acompanhados</label>
-        <div><label class="ml-emp-filter-label">Incluir centro de custo</label><input id="oob-ed-novo" list="oob-ed-ccs" class="idx-select" style="height:40px;width:260px" placeholder="código ou nome"><datalist id="oob-ed-ccs">${ccs}</datalist></div>
+        ${window.MlSelectUnico
+          ? `<div>${MlSelectUnico.html({ id: "oob-ed-novo-sel", label: "Incluir centro de custo", items: ((window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || []).map((c) => ({ id: String(c.id), label: c.name || c.nome || "" })), selectedId: e.novoCc || "", largura: "300px", placeholder: "código ou nome" })}<input type="hidden" id="oob-ed-novo" value="${this.esc(e.novoCc || "")}"></div>`
+          : `<div><label class="ml-emp-filter-label">Incluir centro de custo</label><input id="oob-ed-novo" list="oob-ed-ccs" class="idx-select" style="height:40px;width:260px" placeholder="código ou nome"><datalist id="oob-ed-ccs">${ccs}</datalist></div>`}
         <button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionObrasApp.edIncluir()">Incluir</button>
         <button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionObrasApp.fecharEditor()">Cancelar</button>
         <button type="button" class="btn btn-primary" style="height:40px" onclick="OrionObrasApp.edSalvar()">Salvar</button></div>
@@ -805,12 +811,17 @@ const OrionObrasApp = {
     if (window.OrionObrasDfcApp && document.getElementById("orion-obras-dfc-root") && document.getElementById("orion-obras-dfc-root").offsetParent) { try { OrionObrasDfcApp.render(); } catch (e) { /* tela da DFC */ } }
     const root = this.root();
     if (!root) return;
+    this.garantirEditorConfig();
     if (!this.C()) { root.innerHTML = `<div style="padding:12px;color:#991b1b">Arquivo de cálculo não carregou. Recarregue a página.</div>`; return; }
     if (!document.getElementById("oob-estilos")) { const st = document.createElement("style"); st.id = "oob-estilos"; st.textContent = ".cc-table tr.oob-total td { background:#105436 !important; color:#fff !important; font-weight:800; }"; document.head.appendChild(st); }
     root.innerHTML = `${this.erro ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:12px">${this.esc(this.erro)}</div>` : ""}
       ${this.aviso ? `<div style="padding:10px 14px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:12px">${this.esc(this.aviso)}</div>` : ""}
       ${this.carregando ? `<div style="text-align:center;padding:16px;color:#64748b;"><div class="spinner" style="margin:0 auto 10px;"></div>${this.esc(this.passo || "Aguarde…")}</div>` : ""}
       ${this.editor ? this.htmlEditor() : this.grupos ? (this.aberto ? this.htmlDetalhe() : this.htmlLista()) : ""}`;
+    if (this.editor && window.MlSelectUnico && document.getElementById("oob-ed-novo-sel")) {
+      if (window.lucide) window.lucide.createIcons();
+      MlSelectUnico.bind("oob-ed-novo-sel", { onSelect: (id) => { if (this.editor) this.editor.novoCc = String(id || ""); const h = document.getElementById("oob-ed-novo"); if (h) h.value = String(id || ""); } });
+    }
     if (!this.editor && !this.aberto && this.grupos && window.MlEmpresaFilter && document.getElementById("oob-emp")) {
       const nomes = [...new Set(this.linhasLista().map((r) => r.nome))];
       MlEmpresaFilter.bind("oob-emp", {

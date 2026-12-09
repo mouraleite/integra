@@ -5,7 +5,7 @@
    As telas que geram o documento consultam DocPadraoAssinatura.ativo(tipo) para mostrar o botão da Clicksign. */
 (function () {
   const GRUPOS = [
-    { titulo: "Cobrança", tipos: ["carta", "cec", "reneg"] },
+    { titulo: "Cobrança", tipos: ["carta", "suspensao", "cec", "reneg"] },
     { titulo: "Contrato", tipos: ["distrato", "aditamento", "permuta", "vencimento"] },
     { titulo: "Atendimento ao cliente", tipos: ["escritura", "quitacao", "terceiros"] },
     { titulo: "Financiamento e IQ", tipos: ["simiq", "deciq", "quifin"] }

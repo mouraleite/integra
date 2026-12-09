@@ -155,7 +155,7 @@ const OrionAcompanhamentoApp = {
     return `<div class="cc-scroll"><table class="cc-table">
       <colgroup><col><col style="width:140px"><col style="width:260px"><col style="width:90px"><col style="width:140px"><col style="width:140px"><col style="width:90px"></colgroup>
       <thead><tr><th>Empreendimento (viabilidade aprovada)</th><th>Cidade</th><th>Centro de custo da obra</th><th class="is-center">Mês 1</th><th class="is-right">VGV previsto</th><th class="is-right">Lucro previsto</th><th class="is-right">TIR prevista</th></tr></thead>
-      <tbody>${linhas || `<tr><td colspan="7" style="text-align:center;padding:30px">Nenhuma viabilidade aprovada (versão oficial). Aprove em Órion (transição) › Viabilidades.</td></tr>`}</tbody></table></div>
+      <tbody>${linhas || `<tr><td colspan="7" style="text-align:center;padding:30px">Nenhuma viabilidade aprovada (versão oficial). Aprove em Viabilidade › Viabilidades.</td></tr>`}</tbody></table></div>
       <div style="margin-top:8px;font-size:0.72rem;color:#64748b">Clique num empreendimento para ver o previsto × realizado. O realizado é lido do Sienge na hora (caixa da obra) e pode levar alguns minutos.</div>`;
   },
 

@@ -1,4 +1,4 @@
-/* Órion (transição) › Viabilidades — vindo do ML Órion (Viabilidades), com o mesmo motor de cálculo (orion-viabilidade-calc.js).
+/* Viabilidade › Viabilidades — vindo do ML Órion (Viabilidades), com o mesmo motor de cálculo (orion-viabilidade-calc.js).
  * Lista as viabilidades com os indicadores calculados na hora (cenário base ou um cenário das Premissas da viabilidade),
  * e o detalhe de cada uma: indicadores, DRE, fluxo de caixa mês a mês, visão do empreendedor e de cada parceiro,
  * dados físicos e datas. Troca de status (Em Andamento → Em Aprovação → Aprovado) para quem tem permissão de editar.

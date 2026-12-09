@@ -1661,18 +1661,17 @@ function renderAnexosModule(opts) {
         <div class="anexos-filters-grid ${AnexosState.contexto === 'Cliente' ? 'is-cliente' : 'is-unidade'} ${AnexosState.periodoOpen ? 'is-periodo-locked' : ''}">
           ${AnexosState.contexto !== 'Cliente' ? `
             <div class="form-group anexos-field" style="margin:0;">
-              <label>Centro de Custo (Empreendimento)</label>
+              <label for="anexos-cc">Centro de Custo (Empreendimento)</label>
               <div class="anexos-cc-combo">
-                <input type="text" id="anexos-cc" class="form-control anexos-ctrl" placeholder="${AnexosState.periodoOpen ? 'Clique no lote do mapa abaixo…' : 'Digite ID, nome ou escolha na lista...'}"
+                <div id="anexos-cc-slot" data-cc-display="${String(ccDisplay).replace(/"/g, '&quot;')}" style="flex:1;min-width:0;">
+                  ${window.MlSelectUnico ? '' : `<input type="text" id="anexos-cc" class="form-control anexos-ctrl" placeholder="${AnexosState.periodoOpen ? 'Clique no lote do mapa abaixo…' : 'Digite ID, nome ou escolha na lista...'}"
                   value="${String(ccDisplay).replace(/"/g, '&quot;')}"
                   ${AnexosState.periodoOpen ? 'disabled' : ''}
                   onfocus="AnexosApp.openCostCenterList()"
                   oninput="AnexosApp.handleCostCenterAutocomplete(this.value)"
                   onkeydown="if(event.key==='Enter'){event.preventDefault();AnexosApp.buscarUnidades();}"
-                  autocomplete="off">
-                <button type="button" class="btn btn-outline anexos-ctrl anexos-cc-chevron" title="Abrir lista" onclick="AnexosApp.toggleCostCenterList()" ${AnexosState.periodoOpen ? 'disabled' : ''}>
-                  <i data-lucide="chevron-down" style="width:16px;height:16px;"></i>
-                </button>
+                  autocomplete="off" style="width:100%;">`}
+                </div>
                 <button type="button" class="btn btn-primary anexos-ctrl anexos-buscar-btn anexos-buscar-btn-cc ${AnexosState.unidadesLoading ? 'is-loading' : ''}" id="anexos-btn-buscar-cc" onclick="AnexosApp.buscarUnidades()" ${AnexosState.periodoOpen || AnexosState.unidadesLoading ? 'disabled' : ''}>
                   ${anexosBuscarBtnHtml(AnexosState.unidadesLoading, 'Buscar')}
                 </button>
@@ -1903,6 +1902,7 @@ function renderAnexosModule(opts) {
   }
 
   AnexosApp.bindEvents();
+  AnexosApp.montarCcSelect();
   anexosCreateIcons(root);
   AnexosApp.loadTagsAtivas();
   if (!AnexosState.enterprisesLoadStarted) {
@@ -2781,16 +2781,65 @@ const AnexosApp = {
 
   async loadEnterprisesInBackground() {
     if (AnexosState.enterprisesLoaded) return;
-    try {
-      const svc = window.SiengeApiService;
-      if (!svc) return;
-      const raw = typeof svc.getCostCenters === "function"
-        ? await svc.getCostCenters()
-        : (typeof svc.getEnterprises === "function" ? await svc.getEnterprises() : []);
-      AnexosState.enterprises = AnexosApp.filterEnterprisesForAnexos(raw);
-      AnexosState.enterprisesLoaded = true;
-    } catch(e) {
-      console.error("Erro ao carregar empreendimentos:", e);
+    if (AnexosState._enterprisesPromise) return AnexosState._enterprisesPromise;
+    AnexosState._enterprisesPromise = (async () => {
+      try {
+        const svc = window.SiengeApiService;
+        if (!svc) return;
+        const raw = typeof svc.getCostCenters === "function"
+          ? await svc.getCostCenters()
+          : (typeof svc.getEnterprises === "function" ? await svc.getEnterprises() : []);
+        AnexosState.enterprises = AnexosApp.filterEnterprisesForAnexos(raw);
+        AnexosState.enterprisesLoaded = true;
+      } catch(e) {
+        console.error("Erro ao carregar empreendimentos:", e);
+      }
+    })();
+    try { await AnexosState._enterprisesPromise; } finally { AnexosState._enterprisesPromise = null; }
+  },
+
+  /** Itens do Centro de Custo (MlSelectUnico): empreendimentos do Anexos + o CC atual, se não estiver na lista. */
+  ccSelectItems() {
+    const lista = AnexosApp.filterEnterprisesForAnexos(AnexosState.enterprises || []).slice()
+      .sort((a, b) => Number(a.id) - Number(b.id))
+      .map(e => ({ id: String(e.id), label: String(e.name || '') }));
+    const cur = String(AnexosState.cc || '');
+    if (cur && !lista.some(i => i.id === cur)) lista.unshift({ id: cur, label: String(AnexosState.ccName || '') });
+    return lista;
+  },
+
+  /** Centro de Custo no padrão MlSelectUnico. O campo de texto mantém o id "anexos-cc" (lido no resto do módulo). */
+  montarCcSelect() {
+    const slot = document.getElementById('anexos-cc-slot');
+    if (!slot || !window.MlSelectUnico) return;
+    const display = slot.getAttribute('data-cc-display') || '';
+    slot.innerHTML = window.MlSelectUnico.html({
+      id: 'anexos-cc-ml',
+      items: AnexosApp.ccSelectItems(),
+      selectedId: String(AnexosState.cc || ''),
+      placeholder: AnexosState.periodoOpen ? 'Clique no lote do mapa abaixo…' : 'Digite ID, nome ou escolha na lista...'
+    });
+    window.MlSelectUnico.bind('anexos-cc-ml', {
+      onSelect: (id) => {
+        const cfg = window.MlSelectUnico._cfg['anexos-cc-ml'] || {};
+        const it = (cfg.items || []).find(i => String(i.id) === String(id));
+        AnexosApp.selectCostCenter(String(id), it ? it.label : '');
+      }
+    });
+    const input = slot.querySelector('input');
+    if (input) {
+      input.id = 'anexos-cc';
+      input.value = display;
+      input.title = display;
+      if (AnexosState.periodoOpen) input.disabled = true;
+    }
+    const seta = slot.querySelector('.ml-sel-seta');
+    if (seta && AnexosState.periodoOpen) seta.disabled = true;
+    if (!AnexosState.enterprisesLoaded) {
+      AnexosApp.loadEnterprisesInBackground().then(() => {
+        const cfg = window.MlSelectUnico._cfg['anexos-cc-ml'];
+        if (cfg && document.getElementById('anexos-cc-ml')) cfg.items = AnexosApp.ccSelectItems();
+      });
     }
   },
 

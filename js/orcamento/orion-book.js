@@ -640,7 +640,7 @@
         <div><h4 class="bk-sec">Por etapa da negociação</h4><table class="cc-table mf-tab">${cab}<tbody>${agrupa('etapa', ['Prospecção', 'Comitê', 'Proposta', 'Contraproposta', 'Contrato', 'PUP'])}</tbody></table></div>
         <div><h4 class="bk-sec">Por temperatura</h4><table class="cc-table mf-tab">${cab}<tbody>${agrupa('temp', ['Quente', 'Morno', 'Frio'])}</tbody></table></div></div>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Terreno</th><th>Status</th><th>Etapa</th><th>Temperatura</th><th>Lançamento</th><th>VGV (R$ mi)</th><th>% Moura Leite</th><th>VGV Moura Leite (R$ mi)</th></tr></thead><tbody>${rows}</tbody></table></div>
-        ${this.fonte('Órion › Viabilidades: a versão mais recente de cada projeto (sem os já lançados, em andamento, encerrados e os descartados). VGV = soma do VGV vendido do fluxo da viabilidade. % Moura Leite = % final do cadastro Percentuais dos empreendimentos (versão vigente). Etapa da negociação e temperatura: campos da própria viabilidade.', 'orion-viabilidades', 'Viabilidades')}</div>`;
+        ${this.fonte('Viabilidade › Viabilidades: a versão mais recente de cada projeto (sem os já lançados, em andamento, encerrados e os descartados). VGV = soma do VGV vendido do fluxo da viabilidade. % Moura Leite = % final do cadastro Percentuais dos empreendimentos (versão vigente). Etapa da negociação e temperatura: campos da própria viabilidade.', 'orion-viabilidades', 'Viabilidades')}</div>`;
     },
     htmlAnexos(cols) {
       if (!this.inad) return this.precisa('a inadimplência');

@@ -4792,10 +4792,10 @@ const ResultadoCaixaApp = {
       let vals = valores(l.meses);
       let ajustado = false;
       if (temAjuste && ehDiv(l)) { vals = vals.map((v, i) => v + ajuste[i]); ajustado = true; }
-      return { linha: l, vals: vals, ajustado: ajustado };
+      return { linha: l, vals: vals, ajustado: ajustado, aporte: ajustado ? ajuste.slice() : null };
     });
     if (temAjuste && !linhas.some((x) => x.ajustado)) {
-      linhas.push({ linha: { id: "ajuste_div", nome: "Dividendos e aportes", level: 0, tipo: "", meses: [] }, vals: ajuste.slice(), ajustado: true });
+      linhas.push({ linha: { id: "ajuste_div", nome: "Dividendos e aportes", level: 0, tipo: "", meses: [] }, vals: ajuste.slice(), ajustado: true, aporte: ajuste.slice() });
     }
     return { sel: sel, futuros: futuros, slots: slots, valores: valores, linhas: linhas, ini: ini, fim: fim, variacao: variacao,
       abertura: abertura, totO: totO, totF: cor - abertura, ajuste: ajuste, temAjuste: temAjuste, saldoReal: bal(sel) != null };
@@ -4914,10 +4914,16 @@ const ResultadoCaixaApp = {
     forecastsAno.forEach((fcDoc) => {
       const por = fcDoc && fcDoc.porArquivo;
       if (por && typeof por === "object" && !Array.isArray(por)) {
-        Object.keys(por).forEach((nome) => {
-          const fatia = por[nome];
-          if (fatia && this.empresaDoArquivoMl(nome, fatia) === 1) fontesForecast.push({ doc: fatia, filtrarCc: false });
-        });
+        /* 09/12/2026: o mesmo mês tem o forecast de várias competências (ex.: dezembro enviado em set, out e nov).
+           Igual ao DFC 2027: entra só a competência mais recente (até a da tela). Antes somava todas e o forecast triplicava. */
+        const comp = this.chaveMes(ano, mes);
+        const itens = Object.keys(por)
+          .filter((nome) => por[nome] && this.empresaDoArquivoMl(nome, por[nome]) === 1)
+          .map((nome) => ({ nome: nome, fatia: por[nome], base: String(this.baseForecast(nome, por[nome]) || "") }));
+        let melhor = "";
+        itens.forEach((it) => { if (it.base <= comp && it.base > melhor) melhor = it.base; });
+        if (!melhor) itens.forEach((it) => { if (it.base > melhor) melhor = it.base; });
+        itens.forEach((it) => { if (it.base === melhor) fontesForecast.push({ doc: it.fatia, filtrarCc: false }); });
         return;
       }
       if (fcDoc && fcDoc.contas) fontesForecast.push({ doc: fcDoc, filtrarCc: true });
@@ -5170,22 +5176,45 @@ const ResultadoCaixaApp = {
     const mesOpts = this.MESES.map((nome, i) => `<option value="${i + 1}"${i + 1 === sel ? " selected" : ""}>${nome}</option>`).join("");
     const realOn = this.escala !== "milhoes";
     const seg = (on, rotulo, acao) => `<button type="button" class="${on ? "is-on" : ""}" onclick="${acao}">${rotulo}</button>`;
-    const barra = `<div class="rcx-toolbar">
-      <label class="rcx-field">Competência
-        <select class="rcx-select" onchange="ResultadoCaixaApp.setMes(this.value)">${mesOpts}</select>
-        <span class="rcx-ml-ano">${ano}</span>
+    const mesSel = this.MESES[sel - 1].toLowerCase();
+    const barra = `<div class="cc-toolbar rcx-toolbar rcx-ml-bar">
+      <label class="rcx-field">
+        <span class="ml-emp-filter-label">Competência</span>
+        <span class="rcx-ml-comp">
+          <select class="rcx-select" onchange="ResultadoCaixaApp.setMes(this.value)">${mesOpts}</select>
+          <span class="rcx-ml-ano" title="Exercício">${ano}</span>
+        </span>
       </label>
-      <div class="rcx-escala" role="group">
-        ${seg(realOn, "R$", "ResultadoCaixaApp.setEscala('real')")}
-        ${seg(!realOn, "R$ milhões", "ResultadoCaixaApp.setEscala('milhoes')")}
+      <div class="rcx-field">
+        <span class="ml-emp-filter-label">Valores em</span>
+        <div class="rcx-escala" role="group">
+          ${seg(realOn, "R$", "ResultadoCaixaApp.setEscala('real')")}
+          ${seg(!realOn, "R$ milhões", "ResultadoCaixaApp.setEscala('milhoes')")}
+        </div>
       </div>
-      <button type="button" class="rcx-arq-btn" onclick="ResultadoCaixaApp.carregarMl(true)">Atualizar</button>
-      ${this.mlDados && !this.mlLendo ? `<button type="button" class="rcx-arq-btn" title="Copia os cartões e a tabela no padrão do slide Fluxo de caixa MLDU. No PowerPoint, Ctrl+V." onclick="ResultadoCaixaApp.copiarImagemPpt(this)">
-        <i data-lucide="image"></i> Copiar para o PowerPoint
-      </button>` : ""}
+      <div class="cc-toolbar-actions">
+        <button type="button" class="rcx-arq-btn" title="Lê de novo o realizado do Sienge e o forecast" onclick="ResultadoCaixaApp.carregarMl(true)"${this.mlLendo ? " disabled" : ""}>
+          <i data-lucide="refresh-cw"></i> Atualizar
+        </button>
+        ${this.mlDados && !this.mlLendo ? `<button type="button" class="rcx-arq-btn" title="Copia os cartões e a tabela no padrão do slide Fluxo de caixa MLDU. No PowerPoint, Ctrl+V." onclick="ResultadoCaixaApp.copiarImagemPpt(this)">
+          <i data-lucide="image"></i> Copiar para o PowerPoint
+        </button>` : ""}
+      </div>
     </div>
-    <p class="rcx-ajuda">Empresa 1 · ${ano} · valores ${realOn ? "em R$" : "em R$ milhões"}. Até ${this.MESES[sel - 1].toLowerCase()} o realizado vem do Sienge; depois, o forecast. Clique no nome de uma coluna para ver por centro de custo.</p>`;
-    if (this.mlLendo) return barra + this.loaderHtml();
+    <div class="rcx-ml-info">
+      <i data-lucide="info"></i>
+      <div>
+        <div class="rcx-ml-chips">
+          <span class="rcx-ml-chip">Empresa 1</span>
+          <span class="rcx-ml-chip">Exercício ${ano}</span>
+          <span class="rcx-ml-chip">${realOn ? "Valores em R$" : "Valores em R$ milhões"}</span>
+          <span class="rcx-ml-chip is-real">Realizado (Sienge) até ${mesSel}</span>
+          ${sel < 12 ? `<span class="rcx-ml-chip is-fcst">Forecast ${sel === 11 ? "em dez" : "de " + this.MESES[sel].toLowerCase() + " a dez"}</span>` : ""}
+        </div>
+        <p>Clique no nome de uma coluna (mês ou acumulado) para ver os valores por centro de custo.</p>
+      </div>
+    </div>`;
+    if (this.mlLendo) return barra + `<div class="rcx-ml-carga">${this.loaderHtml()}</div>`;
     if (this.mlErro) return barra + `<div class="rcx-erro">${caixaEsc(this.mlErro)}</div>`;
     const dados = this.mlDados;
     if (!dados) return barra;
@@ -5272,16 +5301,23 @@ const ResultadoCaixaApp = {
       const linha = x.linha;
       const aberto = !!abertos[linha.id];
       const temPlano = !linha.hasKids && (linha.planos || []).length > 0;
-      const podeAbrir = (linha.hasKids || temPlano) && !x.ajustado;
+      /* 09/12/2026: a diferença entre a variação dos saldos (contábil) e a soma das linhas é dinheiro que passou
+         entre empresas sem título a pagar/receber (uma paga a conta da outra, reembolso). Vira a linha
+         "Aporte entre empresas" dentro de Dividendos e aportes, fora do plano financeiro, e o grupo continua abrindo. */
+      const podeAbrir = linha.hasKids || temPlano || x.ajustado;
       const rot = String(linha.nome || "").toUpperCase();
+      const dica = x.ajustado ? ` title="Inclui o aporte entre empresas: movimentação entre empresas sem título (diferença entre a variação dos saldos e a soma das linhas)."` : "";
       const nome = podeAbrir
-        ? `<button type="button" class="rcx-ml-no" onclick="ResultadoCaixaApp.toggleNoMl('${linha.id}')">${aberto ? "▾" : "▸"} ${caixaEsc(rot)}</button>`
-        : `<span class="rcx-ml-no sem-seta"${x.ajustado ? ` title="Inclui a diferença entre a variação dos saldos e a soma das linhas, neste recorte."` : ""}>${caixaEsc(rot)}${x.ajustado ? " *" : ""}</span>`;
+        ? `<button type="button" class="rcx-ml-no" onclick="ResultadoCaixaApp.toggleNoMl('${linha.id}')"${dica}>${aberto ? "▾" : "▸"} ${caixaEsc(rot)}${x.ajustado ? " *" : ""}</button>`
+        : `<span class="rcx-ml-no sem-seta">${caixaEsc(rot)}</span>`;
       const cls = linha.tipo === "formula" ? "is-cx-fcf" : (i % 2 ? "" : "is-cx-par");
       linhas.push(`<tr class="is-cx-linha ${cls}"><th>${nome}</th>${linhaVals(x.vals)}</tr>`);
       if (!podeAbrir || !aberto) return;
       if (temPlano) planos(linha);
-      else desc(linha);
+      else if (linha.hasKids) desc(linha);
+      if (x.ajustado && x.aporte) {
+        linhas.push(`<tr class="is-n1 is-aporte-emp"><th><span class="rcx-ml-no" title="Movimentação entre empresas sem título a pagar ou a receber (uma empresa paga a conta da outra, reembolso). Fica fora do plano financeiro: é a diferença entre a variação dos saldos das contas e a soma das linhas.">Aporte entre empresas (sem título)</span></th>${linhaVals(x.aporte)}</tr>`);
+      }
     });
     linhas.push(`<tr class="is-cx-gap"><td colspan="${nCols}"></td></tr>`);
     linhas.push(`<tr class="is-cx-saldo"><th>SALDO INICIAL</th>${linhaVals(M.ini)}</tr>`);

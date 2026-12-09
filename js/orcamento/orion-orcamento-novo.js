@@ -169,6 +169,18 @@ Object.assign(window.OrionOrcamentosApp, {
     });
   },
 
+  /** Empreendimento (centro de custo) do novo orçamento: seletor único padrão (MlSelectUnico).
+   *  htmlNovo é pintado pelo render de outras telas; o bind roda logo depois que o html entra na tela (microtarefa). */
+  ccNovoHtml(dep, nomes, sel) {
+    const html = MlSelectUnico.html({ id: "oon-cc", label: "Empreendimento (centro de custo)", items: this.ccsDoDept(dep).map((cc) => ({ id: String(cc), label: nomes[cc] || "" })), selectedId: String(sel || ""), largura: "340px", placeholder: "Escolha…" });
+    Promise.resolve().then(() => {
+      if (!document.getElementById("oon-cc")) return;
+      if (window.lucide) window.lucide.createIcons();
+      MlSelectUnico.bind("oon-cc", { onSelect: (id) => this.setNovo("cc", id) });
+    });
+    return html;
+  },
+
   htmlNovo() {
     const n = this.novo;
     if (!n) return "";
@@ -187,7 +199,7 @@ Object.assign(window.OrionOrcamentosApp, {
         <div><label class="ml-emp-filter-label">Ano</label><input class="idx-select" style="height:40px;width:90px;box-sizing:border-box" value="${this.esc(n.ano)}" onchange="OrionOrcamentosApp.setNovo('ano', this.value)"></div>
         <div><label class="ml-emp-filter-label">Departamento</label><select class="idx-select" style="height:40px;min-width:220px" onchange="OrionOrcamentosApp.setNovo('dept', this.value)">${ds.map((d) => opt(d.id, d.nome, n.dept)).join("")}</select></div>
         <div><label class="ml-emp-filter-label">Base</label><select class="idx-select" style="height:40px;min-width:260px" onchange="OrionOrcamentosApp.setNovo('base', this.value)">${bases.map(([v, t]) => opt(v, t, n.base)).join("")}</select></div>
-        ${n.base === "lote" ? "" : `<div><label class="ml-emp-filter-label">Empreendimento (centro de custo)</label><select class="idx-select" style="height:40px;min-width:280px" onchange="OrionOrcamentosApp.setNovo('cc', this.value)"><option value="">Escolha…</option>${this.ccsDoDept(dep).map((cc) => opt(cc, `${cc} - ${nomes[cc] || ""}`, n.cc)).join("")}</select></div>`}
+        ${n.base === "lote" ? "" : window.MlSelectUnico ? `<div>${this.ccNovoHtml(dep, nomes, n.cc)}</div>` : `<div><label class="ml-emp-filter-label">Empreendimento (centro de custo)</label><select class="idx-select" style="height:40px;min-width:280px" onchange="OrionOrcamentosApp.setNovo('cc', this.value)"><option value="">Escolha…</option>${this.ccsDoDept(dep).map((cc) => opt(cc, `${cc} - ${nomes[cc] || ""}`, n.cc)).join("")}</select></div>`}
         <button type="button" class="btn btn-primary" style="height:40px" ${n.salvando || !ds.length ? "disabled" : ""} onclick="OrionOrcamentosApp.criarNovo()">${n.salvando ? "Criando..." : "Criar"}</button>
         <button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionOrcamentosApp.fecharNovo()">Cancelar</button>
       </div></div>`;

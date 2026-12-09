@@ -38,6 +38,12 @@
       { id: "config", label: "Configurações" }
     ]},
     { id: "vistoria", label: "Vistoria" },
+    { id: "viabilidade", label: "Viabilidade", subs: [
+      { id: "acompanhamento", label: "Acompanhamento de empreendimentos" },
+      { id: "dfc", label: "DFC de empreendimentos" },
+      { id: "viabilidades", label: "Viabilidades" },
+      { id: "config", label: "Configurações" }
+    ]},
     { id: "compras", label: "Compras" },
     { id: "financeiro", label: "Financeiro", subs: [
       { id: "contas_receber", label: "Contas a Receber" },
@@ -70,6 +76,7 @@
       { id: "cp_assistente", label: "Assistente de Contas a Pagar" },
       { id: "gerar_pagamento", label: "Gerar Pagamento" },
       { id: "titulos_incompletos", label: "Títulos incompletos" },
+      { id: "adiantamentos", label: "Adiantamentos" },
       { id: "rydoo", label: "Rydoo" },
       { id: "prestacao_contas", label: "Parceiros e sócios · Nova prestação" },
       { id: "param_parceiro", label: "Parceiros e sócios · Configurações" },
@@ -154,6 +161,10 @@
     "engenharia-custo-obra": { modulo: "engenharia", subitem: "custo_obra" },
     "engenharia-config": { modulo: "engenharia", subitem: "config" },
     vistoria: { modulo: "vistoria" },
+    "orion-obras": { modulo: "viabilidade", subitem: "acompanhamento" },
+    "orion-obras-dfc": { modulo: "viabilidade", subitem: "dfc" },
+    "orion-viabilidades": { modulo: "viabilidade", subitem: "viabilidades" },
+    "viabilidade-config": { modulo: "viabilidade", subitem: "config" },
     "construcao-compras": { modulo: "compras" },
     "compras-controle": { modulo: "compras", subitem: "controle_financeiro" },
     "compras-previsoes": { modulo: "compras", subitem: "previsoes" },
@@ -173,6 +184,7 @@
     "contas-pagar": { modulo: "financeiro", subitem: "cp_assistente" },
     "gerar-pagamento": { modulo: "financeiro", subitem: "gerar_pagamento" },
     "titulos-incompletos": { modulo: "financeiro", subitem: "titulos_incompletos" },
+    adiantamentos: { modulo: "financeiro", subitem: "adiantamentos" },
     rydoo: { modulo: "financeiro", subitem: "rydoo" },
     "prestacao-contas": { modulo: "financeiro", subitem: "prestacao_contas" },
     "parametrizacao-parceiro": { modulo: "financeiro", subitem: "param_parceiro" },

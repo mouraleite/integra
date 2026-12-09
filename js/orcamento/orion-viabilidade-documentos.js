@@ -1,4 +1,4 @@
-/* Órion (transição) › Viabilidades › aba Documentos — vinda do ML Órion (DocumentsTab, "Documentos do Projeto (GED)"):
+/* Viabilidade › Viabilidades › aba Documentos — vinda do ML Órion (DocumentsTab, "Documentos do Projeto (GED)"):
  * anexar arquivo, baixar, renomear e excluir, por fase da viabilidade.
  * Arquivos no armazenamento do Integra (orion/viabilidades/<viabilidade>/fase_<n>/…); a lista fica na coleção nova
  * orion_viabilidade_documentos (um documento por viabilidade), separada da viabilidade para não conflitar com a edição das premissas.

@@ -162,6 +162,27 @@ Object.assign(window.OrionOrcamentosApp, {
   alternarGrupo(cc) { const e = this.edicao; if (!e) return; e.recolhidos[cc] = !e.recolhidos[cc]; this.render(); },
   todosGrupos(fechar) { const e = this.edicao; if (!e) return; e.recolhidos = {}; if (fechar) e.linhas.forEach((l) => { e.recolhidos[l.cc] = true; }); this.render(); },
 
+  /** Empreendimento das barras "Incluir linha" (despesas/receitas e vendas): seletor único padrão (MlSelectUnico).
+   *  O código escolhido fica num input escondido com o id antigo (oo-novo-cc / oo-nv-cc), que é o que incluirLinha e
+   *  incluirVenda leem. O bind roda logo depois que o html entra na tela (o render é de outras telas). */
+  ccSelGradeHtml(selId, hidId, ccs, atual, aoEscolher) {
+    const items = ccs.map((c) => ({ id: String(c.id), label: c.nome || "" }));
+    const sel = String(atual || "");
+    if (sel && !items.some((c) => c.id === sel)) items.push({ id: sel, label: "" });
+    const html = MlSelectUnico.html({ id: selId, label: "Empreendimento", items, selectedId: sel, largura: "300px", placeholder: "código ou nome" })
+      + `<input type="hidden" id="${hidId}" value="${this.esc(sel)}">`;
+    Promise.resolve().then(() => {
+      if (!document.getElementById(selId)) return;
+      MlSelectUnico.bind(selId, { onSelect: (id) => {
+        const h = document.getElementById(hidId);
+        if (h) h.value = String(id || "");
+        if (typeof aoEscolher === "function") aoEscolher(String(id || ""));
+      } });
+      if (window.lucide) window.lucide.createIcons();
+    });
+    return html;
+  },
+
   prepararLinhaDoGrupo(cc) {
     const e = this.edicao;
     if (!e) return;
@@ -332,7 +353,7 @@ Object.assign(window.OrionOrcamentosApp, {
       <datalist id="og-lista-plano">${planos.map((p) => `<option value="${this.esc(p.id + " - " + p.nome)}">`).join("")}</datalist>
       <div class="og-barra" style="display:flex;gap:8px;align-items:flex-end;margin-bottom:8px;flex-wrap:wrap">
         <div><label class="ml-emp-filter-label">Buscar nas linhas</label><input class="idx-select" style="width:200px" placeholder="empreendimento, plano, nota" value="${this.esc(e.busca || "")}" oninput="OrionOrcamentosApp.setBuscaGrade(this.value)"></div>
-        <div><label class="ml-emp-filter-label">Empreendimento</label><input id="oo-novo-cc" list="og-lista-cc" class="idx-select" style="width:260px" placeholder="código ou nome" value="${ccSel ? this.esc(ccSel.id + " - " + ccSel.nome) : this.esc(e.novoCc || "")}"></div>
+        ${window.MlSelectUnico ? `<div>${this.ccSelGradeHtml("og-sel-novo-cc", "oo-novo-cc", ccs, e.novoCc, (id) => { if (this.edicao) this.edicao.novoCc = id; })}</div>` : `<div><label class="ml-emp-filter-label">Empreendimento</label><input id="oo-novo-cc" list="og-lista-cc" class="idx-select" style="width:260px" placeholder="código ou nome" value="${ccSel ? this.esc(ccSel.id + " - " + ccSel.nome) : this.esc(e.novoCc || "")}"></div>`}
         <div><label class="ml-emp-filter-label">Plano financeiro</label><input id="oo-novo-plano" list="og-lista-plano" class="idx-select" style="width:280px" placeholder="Pesquise ou selecione..." onkeydown="if(event.key==='Enter'){event.preventDefault();OrionOrcamentosApp.incluirLinha();}"></div>
         <button type="button" class="btn btn-secondary" onclick="OrionOrcamentosApp.incluirLinha()">Incluir linha</button>
         <button type="button" class="btn btn-secondary" onclick="OrionOrcamentosApp.todosGrupos(false)">Abrir todos</button>
@@ -728,7 +749,7 @@ Object.assign(window.OrionOrcamentosApp, {
       <datalist id="og-lista-cc">${ccs.map((c) => `<option value="${this.esc(c.id + " - " + c.nome)}">`).join("")}</datalist>
       <div class="og-barra" style="display:flex;gap:8px;align-items:flex-end;margin-bottom:8px;flex-wrap:wrap">
         <div><label class="ml-emp-filter-label">Buscar</label><input id="og-busca-v" class="idx-select" style="width:200px" placeholder="empreendimento ou plano" value="${this.esc(e.buscaVendas || "")}" oninput="OrionOrcamentosApp.setBuscaVendas(this.value)"></div>
-        <div><label class="ml-emp-filter-label">Empreendimento</label><input id="oo-nv-cc" list="og-lista-cc" class="idx-select" style="width:260px" placeholder="código ou nome"></div>
+        ${window.MlSelectUnico ? `<div>${this.ccSelGradeHtml("og-sel-nv-cc", "oo-nv-cc", ccs, e.novoCcVenda, (id) => { if (this.edicao) this.edicao.novoCcVenda = id; })}</div>` : `<div><label class="ml-emp-filter-label">Empreendimento</label><input id="oo-nv-cc" list="og-lista-cc" class="idx-select" style="width:260px" placeholder="código ou nome"></div>`}
         <div><label class="ml-emp-filter-label">Plano de venda</label><select id="oo-nv-plano" class="idx-select" style="min-width:220px"><option value="">(sem plano)</option>${opcoes}</select></div>
         <label style="display:flex;gap:6px;align-items:center;height:40px;font-size:0.8rem"><input type="checkbox" id="oo-nv-dist" ${aba === "distratos" ? "checked" : ""}> distrato</label>
         <button type="button" class="btn btn-secondary" onclick="OrionOrcamentosApp.incluirVenda()">Incluir linha</button>

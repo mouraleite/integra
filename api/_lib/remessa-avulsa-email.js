@@ -355,6 +355,7 @@ module.exports = async function handler(req, res) {
         if (it.titulo && it.parcela && !(ja && ja.status === "enviado")) {
           await gravarDoc("remessa_avulsa_envios/" + id, {
             dia, titulo: it.titulo, parcela: it.parcela, status: "erro", erro: r.erro, em: new Date().toISOString(), por,
+            clienteId: it.clienteId, cliente: it.cliente, vencimento: it.vencimento,
             boletoGeradoEm: boletoGeradoEm || ""
           });
         }

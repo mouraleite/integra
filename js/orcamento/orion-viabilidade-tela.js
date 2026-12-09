@@ -1,4 +1,4 @@
-/* Órion (transição) › Viabilidades — tela igual à do ML Órion (dashboard/viabilities e dashboard/viabilities/[id]).
+/* Viabilidade › Viabilidades — tela igual à do ML Órion (dashboard/viabilities e dashboard/viabilities/[id]).
  * Lista em cartões (projeto + cenários), cabeçalho do projeto (cenário, status, obra no acompanhamento, Gerar novo cenário,
  * fluxo de aprovação, Tem múltiplas fases?, Taxa VPL/AVP) e as 13 abas do Órion na mesma ordem:
  * Dados Físicos, Datas, Permutas, Receitas, Obras, Despesas, Curvas, Impostos, Funding, Documentos, Parecer Executivo, Resumo e Comparativo.
@@ -381,6 +381,18 @@
       await this.gravarCapa({ obra_cc: cc || "", obra_cc_nome: o ? o.nome || "" : "" }, "Erro ao salvar campo global.");
     },
 
+    /** Obra vinculada na capa: seletor único padrão (MlSelectUnico), com "Nenhuma" no topo. Grava o mesmo obra_cc.
+     *  O bind roda logo depois que o cabeçalho entra na tela (microtarefa). */
+    obraSelHtml(lista, atual) {
+      const html = MlSelectUnico.html({ id: "ovt-obra-sel", items: lista.map((o) => ({ id: String(o.cc), label: `${o.nome || ""}${o.acompanhar ? " (já acompanha)" : ""}` })), selectedId: String(atual || ""), todos: { id: "", label: "Nenhuma — continua como Land Bank" }, largura: "420px", placeholder: "Digite o código ou nome da obra..." });
+      Promise.resolve().then(() => {
+        if (!document.getElementById("ovt-obra-sel")) return;
+        if (window.lucide) window.lucide.createIcons();
+        MlSelectUnico.bind("ovt-obra-sel", { onSelect: (id) => { if (String(id || "") !== String((this.aberto && this.aberto.doc && this.aberto.doc.obra_cc) || "")) this.salvarObra(id); } });
+      });
+      return html;
+    },
+
     htmlCabecalho() {
       const d = this.aberto.doc, e = (s) => this.esc(s), ro = this.leitura();
       const fam = this.familiaToda(d);
@@ -398,6 +410,7 @@
       if (d.obra_cc && !sel) lista.unshift({ cc: d.obra_cc, nome: d.obra_cc_nome || "" });
       const obra = `<div style="display:flex;flex-direction:column;gap:2px;margin-top:8px"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:0.85rem;color:#6b8474;white-space:nowrap">Obra no acompanhamento:</span>
           ${ro ? `<span style="font-size:0.75rem;color:#1c2e24">${sel || d.obra_cc ? e(rotObra(sel || { cc: d.obra_cc, nome: d.obra_cc_nome })) : "Nenhuma"}</span>`
+            : window.MlSelectUnico ? this.obraSelHtml(lista, d.obra_cc)
             : `<select class="ovt-in sm" style="min-width:280px;max-width:560px;width:auto" onchange="OrionViabilidadesApp.salvarObra(this.value)"><option value="">Nenhuma — continua como Land Bank</option>${lista.map((o) => `<option value="${e(o.cc)}" ${String(o.cc) === String(d.obra_cc || "") ? "selected" : ""}>${e(rotObra(o))}${o.acompanhar ? " (já acompanha)" : ""}</option>`).join("")}</select>`}</div>
           <div style="font-size:11px;color:${sel && sel.acompanhar ? "#6b8474" : "#9bb0a3"}">${sel && sel.acompanhar ? "Esta obra já está no acompanhamento. O Land Bank não aparece na lista." : "Quando esta obra for marcada para acompanhar, o Land Bank sai da lista."}</div></div>`;
       const fluxo = ro ? "" : d.status === "Rascunho" ? `<button type="button" class="ovt-btn azul" onclick="OrionViabilidadesApp.mudarStatusOrion('Em Andamento')">🕒 Iniciar Análise</button>`
@@ -767,7 +780,7 @@
       const e = (s) => this.esc(s), planos = (this.apoio && this.apoio.planos) || [];
       return `<div class="ovt-modal-fundo" onclick="if(event.target===this){OrionViabilidadesApp.ov.modal=null;OrionViabilidadesApp.render()}"><div class="ovt-modal">
         <div class="ovt-modal-cab"><div style="font-size:1.25rem;font-weight:700;color:#1c2e24">Selecionar Plano de Pagamento</div><button type="button" style="border:none;background:none;font-size:1.4rem;color:#9bb0a3;cursor:pointer" onclick="OrionViabilidadesApp.ov.modal=null;OrionViabilidadesApp.render()">×</button></div>
-        <div style="padding:24px;overflow-y:auto;flex:1;background:rgba(248,250,252,.5)">${!planos.length ? `<div style="text-align:center;padding:48px;color:#6b8474"><p>Nenhum plano cadastrado no módulo de Apoio.</p><p style="font-size:0.85rem">Acesse Configurações gerais &gt; Premissas da viabilidade &gt; Planos de pagamento para cadastrar novos planos.</p></div>`
+        <div style="padding:24px;overflow-y:auto;flex:1;background:rgba(248,250,252,.5)">${!planos.length ? `<div style="text-align:center;padding:48px;color:#6b8474"><p>Nenhum plano cadastrado no módulo de Apoio.</p><p style="font-size:0.85rem">Acesse Configurações gerais &gt; Premissas compartilhadas &gt; Planos de pagamento para cadastrar novos planos.</p></div>`
           : `<div style="display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${planos.map((p, i) => { const at = r.plano_ativo === p.nome; const t = (p.condicoes || []).reduce((s, c) => s + (Number(c.perc) || 0), 0); const ok = Math.abs(t - 100) < 0.01; return `<div style="background:#fff;border:1px solid ${at ? "#105436" : "#dfe9e3"};${at ? "box-shadow:0 0 0 1px #105436;" : ""}border-radius:8px;overflow:hidden;display:flex;flex-direction:column">
               <div style="background:#f4f7f5;padding:12px 16px;border-bottom:1px solid #dfe9e3;min-height:64px;display:flex;align-items:center"><span style="font-weight:700;color:#1c2e24;font-size:0.85rem" title="${e(p.nome)}">${e(p.nome)}</span></div>
               <div style="padding:16px;flex:1;max-height:200px;overflow-y:auto">${(p.condicoes || []).map((c) => `<div style="border-bottom:1px solid #f4f7f5;padding-bottom:4px;margin-bottom:4px"><div style="display:flex;justify-content:space-between;font-size:0.75rem"><span style="color:#4a6355;font-weight:500">${e(c.nome)}</span><b>${Number(c.perc || 0).toFixed(1)}%</b></div><div style="display:flex;gap:8px;font-size:10px;color:#9bb0a3">${c.aplica_juros !== false ? `<span style="color:#3b82f6;background:#eff6ff;padding:0 4px;border-radius:3px">Juros</span>` : `<span style="text-decoration:line-through">Juros</span>`}${c.aplica_correcao !== false ? `<span style="color:#f97316;background:#fff7ed;padding:0 4px;border-radius:3px">Correção</span>` : `<span style="text-decoration:line-through">Correção</span>`}</div></div>`).join("")}</div>

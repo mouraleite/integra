@@ -9,7 +9,7 @@
    - envia pela caixa do Microsoft 365 configurada (GRAPH_MAILBOX, a mesma do Rydoo);
    - registra em central_email_envios: no máximo um e-mail por régua, por cliente e título, por dia. */
 const https = require("https");
-const DOMMUS_EM_BREVE = true;
+const DOMMUS_EM_BREVE = false;
 const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
 const { dados, tabela } = require("../../lib/dados-servidor");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
@@ -368,11 +368,8 @@ function idEnvio(dia, templateId, customerId, titulo) {
 
 // Administrador? (conferido pelo cadastro do login, não pelo navegador)
 async function souAdminDe(req) {
-  try {
-    const { cadastrosAtivos } = require("../../lib/integra-auth");
-    const cad = await cadastrosAtivos(req.integraEmail || "");
-    return Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim() === "ADMINISTRADOR");
-  } catch (e) { return false; }
+  // Perfil ADMINISTRADOR ou "Assumir como administrador" ligado (lib/integra-auth.adminDoPedido).
+  try { return await require("../../lib/integra-auth").adminDoPedido(req); } catch (e) { return false; }
 }
 
 /* ---------- WhatsApp da WeSend ---------- */

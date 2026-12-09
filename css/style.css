@@ -2734,6 +2734,26 @@ circle.donut-segment {
   background: rgba(255, 255, 255, 0.05) !important;
 }
 
+/* Item do submenu com seta para mostrar/ocultar os subitens (ex.: Cartão de crédito › Configurações) */
+.nav-submenu > li > a.nav-com-seta {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.nav-sub-seta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.nav-sub-seta:hover { background: rgba(255, 255, 255, 0.12); }
+.nav-sub-seta .nav-chevron { transition: transform 0.2s ease; }
+.nav-sub-seta.is-aberto .nav-chevron { transform: rotate(180deg); }
+
 .nav-submenu > li.active > a,
 .nav-submenu > li.nav-group.active > a {
   color: #fff !important;
@@ -2882,7 +2902,11 @@ circle.donut-segment {
 .ml-emp-filter-sec.is-nunca { background: #ffedd5; color: #b45309; }
 .ml-emp-filter-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-bottom: 1px solid #f1f5f9; cursor: pointer; font-size: 0.82rem; color: #334155; font-weight: 600; }
 .ml-emp-filter-item:last-child { border-bottom: none; }
-.ml-emp-filter-item span { min-width: 0; white-space: normal; line-height: 1.35; }
+.ml-emp-filter-item span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
+/* Padrão (09/12/2026): nome da empresa / centro de custo em uma linha; o painel cresce até caber, sem passar da tela. */
+.ml-emp-filter-item { align-items: center; white-space: nowrap; }
+.ml-emp-filter-panel { width: max-content; min-width: 100%; max-width: min(720px, calc(100vw - 32px)); }
+.ml-emp-filter-panel.is-dir { left: auto; right: 0; }
 .ml-emp-filter--corte { width: 100%; max-width: none; min-width: 0; flex: none; }
 .ml-emp-filter--corte .ml-emp-filter-item { align-items: center; }
 .ml-emp-filter--corte .ml-emp-filter-item span,
@@ -11776,6 +11800,21 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
   .soc-aside { width: 100%; max-width: none; max-height: 42%; }
 }
 .rcx-ml-ano { font-weight: 800; color: #105436; margin-left: 8px; }
+.rcx-ml-bar { background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); padding: 14px 16px; gap: 14px 22px; }
+.rcx-ml-bar .rcx-field + .rcx-field { padding-left: 22px; border-left: 1px solid #e2e8f0; }
+.rcx-ml-comp { display: inline-flex; align-items: center; gap: 8px; }
+.rcx-ml-comp .rcx-select { min-width: 120px; }
+.rcx-ml-comp .rcx-ml-ano { margin-left: 0; height: 36px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 6px; background: #e7f3eb; color: #105436; font-size: 0.85rem; }
+.rcx-ml-bar .rcx-arq-btn:disabled { opacity: 0.55; cursor: progress; }
+.rcx-ml-info { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px; padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3px solid #105436; border-radius: 8px; font-size: 0.78rem; color: #475569; }
+.rcx-ml-info > svg { width: 16px; height: 16px; color: #105436; flex: none; margin-top: 3px; }
+.rcx-ml-info p { margin: 6px 0 0; }
+.rcx-ml-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rcx-ml-chip { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; background: #fff; border: 1px solid #e2e8f0; font-weight: 700; font-size: 0.72rem; color: #334155; }
+.rcx-ml-chip.is-real { background: #e7f3eb; border-color: #bfdcc9; color: #105436; }
+.rcx-ml-chip.is-fcst { background: #fff4ec; border-color: #fbd0b0; color: #c2560f; }
+.rcx-ml-carga { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 0; }
+@media (max-width: 700px) { .rcx-ml-bar .rcx-field + .rcx-field { padding-left: 0; border-left: 0; } }
 .rcx-ml-scroll { overflow: auto; max-height: 62vh; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 14px; }
 .rcx-ml { border-collapse: separate; border-spacing: 0; font-size: 0.78rem; min-width: 100%; }
 .rcx-ml th, .rcx-ml td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -13234,7 +13273,12 @@ div.cem-previa { white-space: normal; }
 /* Remessa avulsa (27/11/2026): tela no padrão do Integra. */
 #remessa-avulsa-root { display: flex; flex-direction: column; gap: 12px; }
 .remav-painel { background: #fff; border: 1px solid #e6eeea; border-radius: 14px; padding: 14px 16px 10px; box-shadow: 0 1px 2px rgba(16, 84, 54, 0.04); }
-.remav-filtros { display: grid; grid-template-columns: minmax(220px, 300px) 150px 150px minmax(200px, 1fr) auto; gap: 12px; align-items: end; }
+/* 09/12/2026: em flex com quebra; no notebook com o menu aberto os botões descem em vez de sair da tela. */
+.remav-filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.remav-filtros > #remav-emp { flex: 1 1 220px; max-width: 300px; min-width: 200px; }
+.remav-filtros > .remav-campo { flex: 0 0 150px; min-width: 0; }
+.remav-filtros > .remav-busca { flex: 1 1 200px; min-width: 180px; }
+.remav-filtros > .remav-acoes { flex: 0 1 auto; flex-wrap: wrap; margin-left: auto; justify-content: flex-end; }
 .remav-filtros #remav-emp .ml-emp-filter { width: 100%; max-width: none; min-width: 0; }
 .remav-campo { display: flex; flex-direction: column; gap: 6px; font-size: 0.7rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; min-width: 0; }
 .remav-campo input { height: 40px; width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 12px; background: #fff; color: #0f172a; font-size: 0.88rem; font-weight: 500; text-transform: none; letter-spacing: 0; font-family: inherit; }
@@ -13260,7 +13304,7 @@ div.cem-previa { white-space: normal; }
 .remav-scroll { max-height: max(320px, calc(100vh - 330px)); }
 .cc-table.remav-tabela th.is-sorted { background: #0f6b45; }
 .cc-table.remav-tabela td.remav-vazio { text-align: center; padding: 30px; white-space: normal; color: #64748b; }
-@media (max-width: 1200px) { .remav-filtros { grid-template-columns: 1fr 1fr 1fr; } .remav-acoes { grid-column: 1 / -1; justify-content: flex-end; } }
+
 /* Remessa avulsa: abas, envio do boleto por e-mail e configurações. */
 .remav-abas { margin-bottom: 0; }
 .remav-acoes .remav-enviar { color: #105436; border-color: #b7dcc8; }
@@ -14068,3 +14112,22 @@ div.cem-previa { white-space: normal; }
 .bp-avisos { margin: 6px 0 10px; padding-left: 18px; font-size: 0.76rem; color: #92400e; }
 .bp-avisos li { margin: 2px 0; }
 .bp-inp { width: 100%; box-sizing: border-box; height: 24px; text-align: right; border: 1px solid #cbd5e1; border-radius: 4px; padding: 0 6px; font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+
+/* Caixa ML: linha "Aporte entre empresas (sem título)" dentro de Dividendos e aportes */
+.rcx-ml-tabela tr.is-aporte-emp th .rcx-ml-no,
+tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
+
+/* Remessa avulsa › Boletos gerados: linhas de altura única (texto longo com reticências e dica) e paginação de 50 */
+.remav-ger-tabela td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.remav-ger-tabela td .remav-env { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.remav-ger-motivo { font-size: 0.62rem; color: #991b1b; font-weight: 700; line-height: 1.2; margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.remav-ger-pag { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 4px; font-size: 0.8rem; color: #475569; }
+.remav-ger-pag:empty { display: none; }
+.remav-pag-nums { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.remav-pag-btn { border: 1px solid #d1d5db; background: #fff; border-radius: 8px; padding: 4px 10px; font-size: 0.78rem;
+  cursor: pointer; color: #1f2937; }
+.remav-pag-btn.is-on { background: #1f6f43; border-color: #1f6f43; color: #fff; font-weight: 700; }
+.remav-pag-btn:disabled { opacity: 0.45; cursor: default; }
+.remav-pag-gap { padding: 0 4px; color: #94a3b8; }

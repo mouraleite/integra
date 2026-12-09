@@ -268,6 +268,28 @@ const ConfigUsersApp = {
     )) {
       savedPerms.mod_gerencial = true;
     }
+    // Orçamento › Acompanhamento por área: quem abria a aba pelo Dashboard de orçamento (Análise de orçamento) continua vendo.
+    ["acessar", "visualizar", "editar"].forEach((flag) => {
+      if (savedPerms["sub_orc_geral_acompanhamento_area_" + flag] == null && savedPerms["sub_orion_geral_analise_orcamento_" + flag] === true) {
+        savedPerms["sub_orc_geral_acompanhamento_area_" + flag] = true;
+        savedPerms.mod_orc = true;
+        savedPerms.sub_orc_geral = true;
+      }
+    });
+    // Módulo Viabilidade: Projetos › Viabilidade dava a tela; Premissas da viabilidade dá as Configurações do módulo.
+    if (savedPerms.mod_projetos === true && savedPerms.sub_orion_geral_viabilidades_acessar == null) {
+      savedPerms.sub_orion_geral_viabilidades_acessar = true;
+      savedPerms.sub_orion_geral_viabilidades_visualizar = true;
+    }
+    ["acessar", "visualizar", "editar"].forEach((flag) => {
+      if (savedPerms["sub_viab_geral_config_" + flag] == null && savedPerms["sub_cfg_apoio_premissas_viabilidade_" + flag] === true) savedPerms["sub_viab_geral_config_" + flag] = true;
+    });
+    if (!savedPerms.mod_viabilidade && Object.keys(savedPerms).some((k) => savedPerms[k] === true && (
+      k.indexOf("sub_orion_geral_viabilidades_") === 0 || k.indexOf("sub_orion_geral_acompanhamento_") === 0 || k.indexOf("sub_viab_geral_config_") === 0
+    ))) {
+      savedPerms.mod_viabilidade = true;
+      savedPerms.sub_viab_geral = true;
+    }
     if (!savedPerms.mod_vistoria && (
       savedPerms.sub_vist_tela
       || savedPerms.sub_vist_verificar
@@ -434,6 +456,16 @@ const ConfigUsersApp = {
       submodules: []
     },
     {
+      // Viabilidade (09/12/2026): saiu do Órion e de Projetos. As chaves de Viabilidades e Acompanhamento continuam as
+      // do Órion (sub_orion_geral_*), para não perder o que cada perfil já tinha.
+      name: "Viabilidade", icon: "building-2", key: "mod_viabilidade",
+      submodules: [{ name: "Viabilidade", key: "sub_viab_geral", actions: [
+        { id: "viabilidades", label: "Viabilidades", permBase: "sub_orion_geral_viabilidades" },
+        { id: "acompanhamento", label: "Acompanhamento e DFC de empreendimentos", permBase: "sub_orion_geral_acompanhamento" },
+        { id: "config", label: "Configurações (premissas da viabilidade e obras acompanhadas)", permBase: "sub_viab_geral_config" }
+      ] }]
+    },
+    {
       name: "Vistoria", icon: "camera", key: "mod_vistoria", direct: true,
       submodules: []
     },
@@ -475,6 +507,7 @@ const ConfigUsersApp = {
             { id: "assistente_cp", label: "Assistente de Contas a Pagar" },
             { id: "gerar_pagamento", label: "Gerar Pagamento", permBase: "sub_fin_cp_gerar_pagamento" },
             { id: "cartao_credito", label: "Cartão de crédito", permBase: "sub_fin_cp_cartao_credito" },
+            { id: "adiantamentos", label: "Adiantamentos", permBase: "sub_fin_cp_adiantamentos" },
             { id: "titulos_incompletos", label: "Títulos incompletos", permBase: "sub_fin_cp_titulos_incompletos" },
             { id: "consultar_titulo", label: "Consultar título", permBase: "sub_fin_cp_consultar_titulo" },
             { id: "rydoo", label: "Rydoo", permBase: "sub_fin_cp_rydoo" }
@@ -557,7 +590,8 @@ const ConfigUsersApp = {
       submodules: [{ name: "Orçamento", key: "sub_orc_geral", actions: [
         { id: "novo_orcamento", label: "Novo orçamento", permBase: "sub_orc_geral_novo_orcamento" },
         { id: "novo_forecast", label: "Novo forecast", permBase: "sub_orc_geral_novo_forecast" },
-        { id: "acompanhamento", label: "Acompanhamento", permBase: "sub_fin_orc_orcamento" }
+        { id: "acompanhamento", label: "Acompanhamento", permBase: "sub_fin_orc_orcamento" },
+        { id: "acompanhamento_area", label: "Acompanhamento por área", permBase: "sub_orc_geral_acompanhamento_area" }
       ] }]
     },
     {
@@ -572,8 +606,6 @@ const ConfigUsersApp = {
         { id: "analise_orcamento", label: "Análise de orçamento" },
         { id: "dfc_gerencial", label: "DFC e DFC gerencial" },
         { id: "orcado_realizado", label: "Orçado × Realizado" },
-        { id: "viabilidades", label: "Viabilidades" },
-        { id: "acompanhamento", label: "Acompanhamento de empreendimentos" },
         { id: "book_resultados", label: "Book de resultados (diretoria, gerente financeiro; também sobe os modelos de apresentação)" },
         { id: "balanco_patrimonial", label: "Balanço Patrimonial gerencial (só administrador sobe a carga do histórico)" }
       ] }]
@@ -654,7 +686,7 @@ const ConfigUsersApp = {
             { id: "doc_padrao", label: "Documentos Padrões" },
             { id: "empresas", label: "Empresas" },
             { id: "indexadores", label: "Indexadores" },
-            { id: "premissas_viabilidade", label: "Premissas da viabilidade" },
+            { id: "premissas_viabilidade", label: "Premissas compartilhadas e percentuais dos empreendimentos" },
             { id: "fechamento_meses", label: "Fechamento de meses" },
             { id: "departamentos_orcamento", label: "Departamentos do orçamento" },
             { id: "motivos_cancelamento", label: "Motivos de cancelamento" },
@@ -1667,8 +1699,7 @@ const ConfigUsersApp = {
       };
 
       window.updateAdvogadoCities = () => {
-          const selectedCompanyCheckboxes = document.querySelectorAll('input[name="umodal-adv-companies"]:checked');
-          const selectedCompanyIds = Array.from(selectedCompanyCheckboxes).map(cb => cb.value);
+          const selectedCompanyIds = window.userModalAdvCompanies();
           let allowedCities = [];
           
           if (selectedCompanyIds.length > 0 && currentAppState && currentAppState.cachedCostCenters) {
@@ -1712,7 +1743,19 @@ const ConfigUsersApp = {
       
       const cityItems = cities.map(c => ({ value: c, label: c }));
 
-      const advCompaniesHtml = buildCheckboxList(companyItems, 'umodal-adv-companies', user ? user.adv_companies : [], 'onchange="window.updateAdvogadoCities()"');
+      const usaMlAdv = !!window.MlMultiSel;
+      const advCompanyIds = new Set(companyItems.map(i => String(i.value)));
+      const advCompaniesSel = ((user && Array.isArray(user.adv_companies)) ? user.adv_companies : []).map(String).filter(id => advCompanyIds.has(id));
+      const advCompaniesHtml = usaMlAdv
+        ? `<div id="umodal-adv-companies-slot"></div>`
+        : buildCheckboxList(companyItems, 'umodal-adv-companies', user ? user.adv_companies : [], 'onchange="window.updateAdvogadoCities()"');
+      // Empresas do advogado no padrão MlEmpresaFilter; sem o componente, cai na lista de checkboxes antiga.
+      window.userModalAdvCompanies = () => {
+          if (usaMlAdv && document.getElementById('umodal-adv-companies')) {
+              return window.MlMultiSel.get('umodal-adv-companies').filter(id => advCompanyIds.has(id));
+          }
+          return Array.from(document.querySelectorAll('input[name="umodal-adv-companies"]:checked')).map(cb => cb.value);
+      };
       const savedAdvCities = (user && Array.isArray(user.adv_cities)) ? user.adv_cities : [];
       const advCityItems = cities.concat(savedAdvCities.filter((c) => !cities.includes(c))).sort().map(c => ({ value: c, label: c }));
       const advCitiesHtml = buildCheckboxList(advCityItems, 'umodal-adv-cities', savedAdvCities);
@@ -1821,8 +1864,8 @@ const ConfigUsersApp = {
               const jaAdmin = typeof window.isCrmAdminProfileName === "function" && window.isCrmAdminProfileName(user && user.profile_name);
               if (!podeMarcar || jaAdmin) return "";
               return '<div style="margin: -4px 0 16px;">' +
-                switchField("umodal-ver-como-admin", !!(user && user.pode_ver_como_admin), "", "Pode ver como administrador") +
-                '<span style="font-size: 0.75rem; color: #9aa0a6; display: block; margin-top: 6px;">O perfil não muda. Ela entra na conta dela e pede para ver como administrador. Aí enxerga todos os acessos, até voltar ao perfil ou fechar o navegador.</span></div>';
+                switchField("umodal-ver-como-admin", !!(user && user.pode_ver_como_admin), "", "Pode assumir como administrador") +
+                '<span style="font-size: 0.75rem; color: #9aa0a6; display: block; margin-top: 6px;">O cadastro não muda. Ela entra na conta dela e clica em Assumir como administrador: passa a ter o papel de administrador de fato (vê e faz tudo), até voltar ao perfil ou fechar o navegador.</span></div>';
             })()}
 
             <div style="display: flex; gap: 16px; margin-bottom: 16px;">
@@ -1858,10 +1901,10 @@ const ConfigUsersApp = {
                
                <div style="display: flex; gap: 16px;">
                    <div style="flex: 1;">
-                      <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.8rem;">Empresas (Cobrança Interna)</label>
+                      ${usaMlAdv ? advCompaniesHtml : `<label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.8rem;">Empresas (Cobrança Interna)</label>
                       <div style="height: 150px; overflow-y: auto; border: 1px solid #e8eaed; border-radius: 6px; padding: 8px; background: #fff;">
                          ${advCompaniesHtml}
-                      </div>
+                      </div>`}
                    </div>
                    <div style="flex: 1;">
                       <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.8rem;">Cidades (Com Carteira Inadimplente)</label>
@@ -1926,6 +1969,20 @@ const ConfigUsersApp = {
       </div>
       `;
       document.body.insertAdjacentHTML('beforeend', modalHtml);
+      if (usaMlAdv && document.getElementById('umodal-adv-companies-slot')) {
+          window.MlMultiSel.montar({
+              id: 'umodal-adv-companies',
+              slot: 'umodal-adv-companies-slot',
+              label: 'Empresas (Cobrança Interna)',
+              largura: '100%',
+              emptyMeansAll: false,
+              emptyLabel: 'Selecione as empresas',
+              literalAll: true,
+              items: companyItems.map(i => ({ id: String(i.value), label: String(i.label).toUpperCase() })),
+              selectedIds: advCompaniesSel,
+              onChange: () => window.updateAdvogadoCities()
+          });
+      }
       this.syncDeptBox();
       this.preencherGestorRelacionamento(false);
       if (!this.isPagadoriaProfile(user && user.profile_name)) {
@@ -1977,7 +2034,9 @@ const ConfigUsersApp = {
       }
       const badgeColor = document.getElementById('umodal-badge-color') ? document.getElementById('umodal-badge-color').value : null;
 
-      const advCompanies = Array.from(document.querySelectorAll('input[name="umodal-adv-companies"]:checked')).map(el => el.value);
+      const advCompanies = typeof window.userModalAdvCompanies === "function"
+        ? window.userModalAdvCompanies()
+        : Array.from(document.querySelectorAll('input[name="umodal-adv-companies"]:checked')).map(el => el.value);
       const advCities = Array.from(document.querySelectorAll('input[name="umodal-adv-cities"]:checked')).map(el => el.value);
       const advCostCenters = Array.from(document.querySelectorAll('input[name="umodal-adv-costcenters"]:checked')).map(el => el.value);
 

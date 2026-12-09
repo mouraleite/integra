@@ -877,6 +877,28 @@ const ContabilEquiv = {
     return opts.join("");
   },
 
+  /** Empresa de origem/destino da linha i: seletor único padrão (MlSelectUnico, id único por linha).
+   *  O valor fica num input escondido com data-c, que é o que lerVinculos() lê. Sem o componente, volta o select. */
+  seletorEmpresa(i, lado, escolhida) {
+    if (!window.MlSelectUnico) {
+      return `<select data-c="${lado}" onchange="ContabilEquiv.trocarEmpresa(${i},'${lado}',this.value)">${this.opcoesEmpresa(escolhida)}</select>`;
+    }
+    const lista = this.state.companies || [];
+    const items = lista.map((c) => ({ id: String(c.id), label: String(c.nome || "") }));
+    if (escolhida && !items.some((c) => c.id === String(escolhida))) items.push({ id: String(escolhida), label: "(fora do cadastro)" });
+    return MlSelectUnico.html({ id: `ctb-eq-${lado}-${i}`, items, selectedId: String(escolhida || ""), placeholder: "Selecione", semSeta: true })
+      + `<input type="hidden" data-c="${lado}" value="${this.esc(escolhida || "")}">`;
+  },
+
+  ligarSeletoresEmpresa() {
+    if (!window.MlSelectUnico) return;
+    (this.state.vinculos || []).forEach((v, i) => {
+      ["origem", "destino"].forEach((lado) => {
+        MlSelectUnico.bind(`ctb-eq-${lado}-${i}`, { onSelect: (id) => this.trocarEmpresa(i, lado, id) });
+      });
+    });
+  },
+
   opcoesEmpresa(escolhida) {
     const opts = ['<option value="">Selecione</option>'];
     const lista = this.state.companies || [];
@@ -1151,8 +1173,8 @@ const ContabilEquiv = {
         ? (Number(pct).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%")
         : "sem vínculo";
       return `<tr data-i="${i}">
-        <td class="cc-nome"><select data-c="origem" onchange="ContabilEquiv.trocarEmpresa(${i},'origem',this.value)">${this.opcoesEmpresa(v.origem)}</select></td>
-        <td class="cc-nome"><select data-c="destino" onchange="ContabilEquiv.trocarEmpresa(${i},'destino',this.value)">${this.opcoesEmpresa(v.destino)}</select></td>
+        <td class="cc-nome">${this.seletorEmpresa(i, "origem", v.origem)}</td>
+        <td class="cc-nome">${this.seletorEmpresa(i, "destino", v.destino)}</td>
         <td class="is-center">${this.esc(pctTxt)}</td>
         <td><input type="text" data-c="debitoLucro" value="${this.esc(v.debitoLucro || "")}" placeholder="1.2.02.01.002" oninput="ContabilEquiv.agendarGravar()"></td>
         <td><input type="text" data-c="creditoLucro" value="${this.esc(v.creditoLucro || this.CONTA_LUCRO)}" placeholder="${this.esc(this.CONTA_LUCRO)}" oninput="ContabilEquiv.agendarGravar()"></td>
@@ -1208,6 +1230,7 @@ const ContabilEquiv = {
     const nova = root.querySelector(".cc-scroll");
     if (nova) nova.scrollTop = topo;
     if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
+    this.ligarSeletoresEmpresa();
   },
 
   hist(chave) {
