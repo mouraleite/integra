@@ -445,12 +445,8 @@
             const semRD = `<section class="com-tit-bloco is-vazio"><h4>Título a pagar da devolução</h4><p>${pb ? `O Sienge não trouxe o título ${this.esc(pb)}.` : `Sem título de devolução: a restituição deste distrato é ${this.detRs(restit)}${x ? ` (${this.fPc(x.pp * 100)} pago do contrato).` : '.'}`}</p></section>`;
             return {
               resumo: cardsBase.concat([{ rot: 'Restituição', val: this.detRs(restit) }, { rot: 'Distratado em', val: this.detData(c.cancellationDate) }]),
-              html: blocoR + semRD + (R ? '<h4 class="com-tit-h">Parcelas do título a receber <small>extrato do cliente no Sienge</small></h4>' : ''),
-              colunas: R ? this.detColsReceber() : [],
-              linhas: R ? R.linhas : [],
-              total: R && R.parc.length ? ['Total', '', '', this.detRs2(R.valor), this.detRs2(R.recebido), '', this.detRs2(R.saldo), ''] : null,
-              compacto: true,
-              vazio: rb ? 'O Sienge não trouxe as parcelas deste título no extrato do cliente.' : 'Contrato sem título no Sienge.'
+              // 09/12/2026 (pedido do Marcelo): sem título de devolução, a tela não mostra as parcelas do título a receber
+              html: blocoR + semRD + (rb ? '' : '<p class="ml-det-aviso">Contrato sem título no Sienge.</p>')
             };
           }
           const parc = ((inst && inst.results) || (Array.isArray(inst) ? inst : [])).slice();
