@@ -1528,7 +1528,7 @@ window.MutuoApp = {
     try {
       const r = api && typeof api.getCostCenters === "function" ? await api.getCostCenters(false) : [];
       this.ccSienge = (Array.isArray(r) ? r : (r && r.results) || []).map((c) => ({
-        id: String(c.id), name: String(c.name || c.description || "").trim(), companyId: String(c.companyId || (c.company && c.company.id) || "")
+        id: String(c.id), name: String(c.name || c.description || "").trim(), companyId: String(c.idCompany || c.companyId || (c.company && c.company.id) || "")
       })).filter((c) => c.id).sort((a, b) => Number(a.id) - Number(b.id));
     } catch (e) {
       this.ccSienge = [];
@@ -1864,9 +1864,13 @@ window.MutuoApp = {
     const empSel = this.EMPRESAS[d.empresa] || {};
     const ccTodos = (this.ccSienge || []).map((c) => ({ id: c.id, label: c.id + " - " + c.name, companyId: c.companyId }));
     (d.ccIds || []).forEach((n) => { if (!ccTodos.some((c) => c.id === String(n))) ccTodos.push({ id: String(n), label: String(n) }); });
-    // Centros de custo da empresa escolhida primeiro (os demais continuam na busca).
-    const ccItens = ccTodos.map((c) => Object.assign({}, c, { group: c.companyId && empSel.siengeId && c.companyId === String(empSel.siengeId) ? "Centros de custo da empresa" : "Outros centros de custo", order: c.companyId && empSel.siengeId && c.companyId === String(empSel.siengeId) ? 0 : 1 }))
-      .sort((a, b) => a.order - b.order || Number(a.id) - Number(b.id));
+    // Agrupados pela empresa do Sienge dona do centro de custo: primeiro a empresa escolhida, depois a Moura Leite (1)
+    // (no Acerto, as despesas ficam em centros de custo da Moura Leite), depois as demais.
+    const nomeEmpSienge = (id) => { const e = (this.empresasSienge || []).find((x) => x.id === String(id)); return id ? id + " - " + (e ? e.name.toUpperCase() : "EMPRESA " + id) : "Sem empresa"; };
+    const sidSel = String(empSel.siengeId || "");
+    const ordemEmp = (cid) => (cid && cid === sidSel ? 0 : cid === "1" ? 1 : 2);
+    const ccItens = ccTodos.map((c) => Object.assign({}, c, { group: "Empresa " + nomeEmpSienge(c.companyId), ord: ordemEmp(c.companyId) }))
+      .sort((a, b) => a.ord - b.ord || Number(a.companyId || 0) - Number(b.companyId || 0) || Number(a.id) - Number(b.id));
     const tit = d.titulo || {};
     const planos = (this.planosSienge || []).map((p) => ({ id: p.id, label: p.id + " - " + p.label }));
     return `<section class="search-filter-panel tvig-params mtd-cfg-painel" id="mtd-est-form">
@@ -1949,12 +1953,19 @@ window.MutuoApp = {
         this.renderConfig();
       },
       selectAll: () => {
-        // "Marcar todos" marca só os centros de custo da empresa escolhida.
+        // "Marcar todos" marca os que aparecem na busca (ex.: digite "ALTAVISTA"); sem busca, os da empresa escolhida.
+        const q = this.norm(this.estBusca);
         const sid = String((this.EMPRESAS[d.empresa] || {}).siengeId || "");
-        d.ccIds = (this.ccSienge || []).filter((x) => x.companyId === sid).map((x) => Number(x.id));
+        const novos = (this.ccSienge || []).filter((x) => (q ? this.norm(x.id + " " + x.name).indexOf(q) >= 0 : x.companyId === sid)).map((x) => Number(x.id));
+        d.ccIds = [...new Set((d.ccIds || []).map(Number).concat(novos))];
         this.renderConfig();
       },
-      selectNone: () => { d.ccIds = []; this.renderConfig(); }
+      selectNone: () => {
+        // Com busca, desmarca só os que aparecem; sem busca, desmarca todos.
+        const q = this.norm(this.estBusca);
+        d.ccIds = q ? (d.ccIds || []).filter((n) => this.norm(n + " " + this.nomeCcSienge(n)).indexOf(q) < 0) : [];
+        this.renderConfig();
+      }
     });
     liga("tcc", { toggleId: (id) => { d.titulo = Object.assign({}, d.titulo, { costCenterId: Number(id) }); this.estAberto = ""; this.renderConfig(); } });
     liga("tplano", { toggleId: (id) => { d.titulo = Object.assign({}, d.titulo, { paymentCategoriesId: String(id) }); this.estAberto = ""; this.renderConfig(); } });
