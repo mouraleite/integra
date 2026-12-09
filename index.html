@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=9fa6b4a7f5">
+  <link rel="stylesheet" href="css/style.css?v=ba4dbc44e3">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -3647,7 +3647,7 @@ Promitente comprador(a)</textarea>
 
           <div id="comercial-dashboard-content" style="display: none;">
             <div class="com-dash-kpis">
-              <article class="com-kpi com-kpi--venda">
+              <article class="com-kpi com-kpi--venda is-clicavel" tabindex="0" role="button" title="Ver o detalhe: vendas por produto e contrato" onclick="ComercialApp.detKpi('venda')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ComercialApp.detKpi('venda');}">
                 <h4>Vendas</h4>
                 <div class="com-kpi-split">
                   <div>
@@ -3663,7 +3663,7 @@ Promitente comprador(a)</textarea>
                 </div>
                 <div id="kpi-vendas-avg" class="com-kpi-avg"></div>
               </article>
-              <article class="com-kpi com-kpi--distrato">
+              <article class="com-kpi com-kpi--distrato is-clicavel" tabindex="0" role="button" title="Ver o detalhe: distratos por produto e contrato" onclick="ComercialApp.detKpi('distrato')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ComercialApp.detKpi('distrato');}">
                 <h4>Distratos</h4>
                 <div class="com-kpi-split">
                   <div>
@@ -3679,7 +3679,7 @@ Promitente comprador(a)</textarea>
                 </div>
                 <div id="kpi-distratos-avg" class="com-kpi-avg"></div>
               </article>
-              <article class="com-kpi com-kpi--var">
+              <article class="com-kpi com-kpi--var is-clicavel" tabindex="0" role="button" title="Ver o detalhe: vendas e distratos por produto e contrato" onclick="ComercialApp.detKpi('saldo')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ComercialApp.detKpi('saldo');}">
                 <h4>Saldo</h4>
                 <div class="com-kpi-split">
                   <div>
@@ -3695,7 +3695,7 @@ Promitente comprador(a)</textarea>
                 </div>
                 <div class="com-kpi-avg">vendas − distratos</div>
               </article>
-              <article class="com-kpi com-kpi--rel">
+              <article class="com-kpi com-kpi--rel is-clicavel" tabindex="0" role="button" title="Ver o detalhe: vendas e distratos por produto e contrato" onclick="ComercialApp.detKpi('saldo')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ComercialApp.detKpi('saldo');}">
                 <h4>Vendas por distrato</h4>
                 <div class="com-kpi-split">
                   <div>
@@ -3713,30 +3713,31 @@ Promitente comprador(a)</textarea>
               </article>
             </div>
 
-            <div class="com-dash-charts">
-              <div class="com-dash-card com-dash-card--wide">
+            <div class="com-resumo-grid">
+              <div class="com-dash-card com-resumo-graf">
                 <div class="com-dash-card-head">
-                  <h3>Vendas × Distratos</h3>
-                  <div id="comercial-chart-filter"></div>
+                  <h3 id="comercial-graf-titulo">Vendas × Distratos</h3>
+                  <div class="com-dash-card-tools">
+                    <div id="comercial-chart-filter"></div>
+                    <div class="com-seg" role="tablist" aria-label="Gráfico">
+                      <button type="button" class="is-on" data-graf="vd" onclick="ComercialApp.setGrafResumo('vd')">Vendas × distratos</button>
+                      <button type="button" data-graf="var" onclick="ComercialApp.setGrafResumo('var')">Saldo</button>
+                    </div>
+                  </div>
                 </div>
-                <div class="com-dash-chartbox">
+                <div class="com-dash-chartbox" data-graf="vd">
                   <canvas id="comercial-chart-vd"></canvas>
                   <div id="comercial-chart-tip" class="com-chart-tip" hidden></div>
                 </div>
-              </div>
-              <div class="com-dash-card com-dash-card--wide">
-                <h3>Variação</h3>
-                <div class="com-dash-chartbox">
+                <div class="com-dash-chartbox" data-graf="var" hidden>
                   <canvas id="comercial-chart-var"></canvas>
                   <div id="comercial-chart-var-tip" class="com-chart-tip com-chart-tip--var" hidden></div>
                 </div>
+                <p class="com-dash-dica">Clique numa barra para ver os produtos e os contratos do mês.</p>
               </div>
-            </div>
-
-            <div class="com-dash-bottom">
-              <div class="com-dash-card com-dash-table-wrap">
+              <div class="com-dash-card com-dash-table-wrap com-resumo-prod">
                 <div class="com-dash-card-head">
-                  <h3>Produto</h3>
+                  <h3>Por produto</h3>
                   <span class="com-dash-card-sub" id="comercial-produto-period">Filtro aplicado</span>
                 </div>
                 <div class="table-container com-prod-scroll">
@@ -3745,10 +3746,15 @@ Promitente comprador(a)</textarea>
                       <col class="com-col-prod">
                       <col class="com-col-n"><col class="com-col-n"><col class="com-col-n">
                       <col class="com-col-n"><col class="com-col-n"><col class="com-col-n">
+                      <col class="com-col-lupa">
                     </colgroup>
                     <thead id="comercial-table-head"></thead>
                     <tbody id="comercial-table-body"></tbody>
                   </table>
+                </div>
+                <div class="com-resumo-prod-pe">
+                  <span>Clique no produto para filtrar o gráfico · <i data-lucide="search"></i> abre o detalhe</span>
+                  <button type="button" class="com-link" onclick="ComercialApp.detTodosProdutos()">Ver todos os produtos →</button>
                 </div>
               </div>
             </div>
@@ -9307,6 +9313,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/suporte.js?v=eb7f564477"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=fb6b8755b6"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=6cee677729"></script>
+  <script defer src="js/nucleo/ml-detalhe.js?v=b033067801"></script>
   <script defer src="js/nucleo/escala-home-office.js?v=aedf18be1f"></script>
   <script defer src="js/nucleo/alerta-ponto.js?v=198238fc94"></script>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
@@ -9321,9 +9328,10 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=64beaffc53"></script>
   <script defer src="js/cobranca/lembretes-relatorios.js?v=dac757a0a1"></script>
   <script defer src="js/cobranca/compromissario.js?v=71ca6b68f1"></script>
-  <script defer src="js/comercial/comercial.js?v=25f1ebd7c5"></script>
+  <script defer src="js/comercial/comercial.js?v=9018221421"></script>
   <script defer src="js/comercial/comercial-abas.js?v=f8b69aa90b"></script>
   <script defer src="js/comercial/comercial-perfil.js?v=618c03d886"></script>
+  <script defer src="js/comercial/comercial-detalhe.js?v=d7ca1540be"></script>
   <script defer src="js/comercial/estoque-comercial.js?v=a4c5f748de"></script>
   <script defer src="js/nucleo/condicoes-pagamento.js?v=7209ba4d8d"></script>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>

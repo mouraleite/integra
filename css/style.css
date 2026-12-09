@@ -14131,3 +14131,76 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .remav-pag-btn.is-on { background: #1f6f43; border-color: #1f6f43; color: #fff; font-weight: 700; }
 .remav-pag-btn:disabled { opacity: 0.45; cursor: default; }
 .remav-pag-gap { padding: 0 4px; color: #94a3b8; }
+
+/* 09/12/2026: janela de detalhe com níveis (js/nucleo/ml-detalhe.js) */
+.ml-det { position: fixed; inset: 0; z-index: 9000; display: flex; justify-content: flex-end; }
+.ml-det[hidden] { display: none; }
+.ml-det-fundo { position: absolute; inset: 0; background: rgba(15, 23, 20, .42); }
+.ml-det-painel { position: relative; width: min(1040px, 94vw); height: 100%; background: #f8faf9; box-shadow: -8px 0 28px rgba(15, 23, 42, .18); display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 18px; box-sizing: border-box; }
+.ml-det-topo { display: flex; align-items: center; gap: 10px; }
+.ml-det-voltar { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #105436; font-weight: 700; cursor: pointer; }
+.ml-det-voltar svg, .ml-det-acoes svg { width: 16px; height: 16px; }
+.ml-det-acoes { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.ml-det-acoes .btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; margin: 0; }
+.ml-det-fechar { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; cursor: pointer; }
+.ml-det-trilha { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .82rem; }
+.ml-det-nivel { border: 0; border-radius: 999px; padding: 4px 12px; background: #e7f6ee; color: #105436; font-weight: 700; cursor: pointer; font-size: inherit; }
+.ml-det-nivel:hover { background: #d1efdf; }
+.ml-det-nivel.is-atual { background: #1b8253; color: #fff; cursor: default; }
+.ml-det-sep { color: #94a3b8; font-weight: 700; }
+.ml-det-corpo { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.ml-det-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.ml-det-num { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.ml-det-num span { font-size: .68rem; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: .03em; }
+.ml-det-num b { font-size: 1.15rem; color: #0f3d27; font-variant-numeric: tabular-nums; }
+.ml-det-aviso { margin: 0; font-size: .78rem; color: #64748b; }
+.ml-det-scroll { max-height: none; flex: 1; min-height: 0; }
+.ml-det-tabela td.is-right, .ml-det-tabela th.is-right { font-variant-numeric: tabular-nums; }
+.ml-det-tabela tr.ml-det-total td { background: #105436 !important; color: #fff !important; font-weight: 700; position: sticky; bottom: 0; }
+.ml-det-tabela tr.is-clicavel td:first-child { color: #105436; font-weight: 700; }
+.ml-det-lendo { display: flex; align-items: center; gap: 10px; padding: 40px; justify-content: center; color: #475569; }
+.ml-det-erro { padding: 20px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; color: #991b1b; }
+.ml-det-lupa { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: #1b8253; cursor: pointer; padding: 0; }
+.ml-det-lupa:hover { background: #e7f6ee; }
+.ml-det-lupa svg { width: 15px; height: 15px; }
+@media (max-width: 768px) {
+  .ml-det-painel { width: 100vw; padding: 10px; }
+  .ml-det-acoes .ml-det-excel { display: none; }
+}
+
+/* 09/12/2026: Dashboard Comercial numa tela — cartões mais baixos e clicáveis, gráfico e tabela lado a lado */
+.com-dash-kpis { gap: 12px; margin-bottom: 12px; }
+.com-kpi { min-height: 0; padding: 12px 16px 10px; }
+.com-kpi h4 { margin: 0 0 6px; font-size: .88rem; }
+.com-kpi-val { font-size: 1.85rem; }
+.com-kpi-comp { margin-top: 4px; font-size: .74rem; }
+.com-kpi-avg { margin-top: 6px; font-size: .7rem; }
+.com-kpi-split-lbl { margin-bottom: 3px; }
+.com-kpi.is-clicavel { cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.com-kpi.is-clicavel:hover, .com-kpi.is-clicavel:focus-visible { box-shadow: 0 4px 14px rgba(16, 84, 54, .16); transform: translateY(-1px); outline: none; }
+.com-kpi.is-clicavel h4::after { content: "ver detalhe ›"; float: right; font-size: .66rem; font-weight: 700; color: #1b8253; opacity: 0; transition: opacity .15s; }
+.com-kpi.is-clicavel:hover h4::after, .com-kpi.is-clicavel:focus-visible h4::after { opacity: 1; }
+.com-resumo-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+.com-resumo-grid .com-dash-card { display: flex; flex-direction: column; min-width: 0; }
+.com-resumo-graf .com-dash-chartbox { height: 268px; }
+.com-dash-chartbox[hidden] { display: none; }
+.com-dash-card-tools { display: flex; align-items: center; gap: 10px; }
+.com-seg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
+.com-seg button { border: 0; background: #fff; padding: 5px 12px; font-size: .74rem; font-weight: 700; color: #475569; cursor: pointer; white-space: nowrap; }
+.com-seg button + button { border-left: 1px solid #cbd5e1; }
+.com-seg button.is-on { background: #1b8253; color: #fff; }
+.com-dash-dica { margin: 4px 0 0; font-size: .7rem; color: #94a3b8; }
+.com-resumo-prod .com-prod-scroll { max-height: none; flex: 1; }
+.com-prod-table .com-col-lupa { width: 34px; }
+.com-prod-table .com-col-prod { width: 34%; }
+.com-td-lupa, .com-th-lupa { text-align: center; padding: 0 !important; }
+.com-prod-outros td.com-prod-name { color: #64748b; font-style: italic; }
+.com-resumo-prod-pe { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: .7rem; color: #94a3b8; }
+.com-resumo-prod-pe svg { width: 12px; height: 12px; vertical-align: -2px; }
+@media (max-width: 1180px) { .com-resumo-grid { grid-template-columns: 1fr; } }
+.com-det-tipo { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: .66rem; font-weight: 800; }
+.com-det-tipo.is-venda { background: #e0e7ff; color: #1e3a8a; }
+.com-det-tipo.is-dist { background: #fee2e2; color: #b91c1c; }
+.com-det-fraco { color: #94a3b8; }
+.com-config-btn { background: #fff !important; border: 1px solid #cbd5e1 !important; color: #105436 !important; }
+.com-config-btn:hover { background: #ecfdf5 !important; }

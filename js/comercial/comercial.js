@@ -950,6 +950,15 @@ const ComercialApp = {
     };
     const vd = document.getElementById('comercial-chart-vd');
     const vr = document.getElementById('comercial-chart-var');
+    // 09/12/2026: clique numa barra abre o detalhe do mês (produtos → contratos → ficha do cliente)
+    const clique = {
+      onClick: (evt, els, chart) => {
+        const hit = chart.getElementsAtEventForMode(evt, 'index', { intersect: false }, true)[0];
+        const s = hit ? serie[hit.index] : null;
+        if (s && typeof this.detMes === 'function') this.detMes(s.year, s.month);
+      },
+      onHover: (evt, els) => { if (evt && evt.native && evt.native.target) evt.native.target.style.cursor = els && els.length ? 'pointer' : 'default'; }
+    };
     if (vd) {
       this.state.charts.vd = new Chart(vd, {
         type: 'bar',
@@ -977,7 +986,7 @@ const ComercialApp = {
             }
           ]
         },
-        options: Object.assign({}, chartOpts, {
+        options: Object.assign({}, chartOpts, clique, {
           datasets: { bar: { categoryPercentage: 0.72, barPercentage: 0.86 } },
           plugins: Object.assign({}, chartOpts.plugins, {
             tooltip: {
@@ -1004,7 +1013,7 @@ const ComercialApp = {
             datalabelColor: varColor
           }]
         },
-        options: Object.assign({}, chartOpts, {
+        options: Object.assign({}, chartOpts, clique, {
           plugins: {
             legend: { display: false },
             tooltip: {
@@ -1021,6 +1030,18 @@ const ComercialApp = {
         ? `<span class="com-chart-chip">${this.esc(this.state.selectedProduct)} <button type="button" onclick="ComercialApp.selectProduct('')" title="Limpar filtro">×</button></span>`
         : '';
     }
+  },
+
+  /** 09/12/2026: no Resumo, um gráfico por vez (Vendas × distratos ou Saldo), lado a lado com a tabela por produto. */
+  setGrafResumo(g) {
+    this.state.grafResumo = g === 'var' ? 'var' : 'vd';
+    const on = this.state.grafResumo;
+    document.querySelectorAll('#comercial-dashboard-content .com-seg button').forEach((b) => b.classList.toggle('is-on', b.getAttribute('data-graf') === on));
+    document.querySelectorAll('#comercial-dashboard-content .com-dash-chartbox[data-graf]').forEach((b) => { b.hidden = b.getAttribute('data-graf') !== on; });
+    const t = document.getElementById('comercial-graf-titulo');
+    if (t) t.textContent = on === 'var' ? 'Saldo (vendas − distratos)' : 'Vendas × Distratos';
+    const ch = this.state.charts && this.state.charts[on === 'var' ? 'vr' : 'vd'];
+    if (ch) ch.resize();
   },
 
   esc(s) {
@@ -1206,8 +1227,9 @@ const ComercialApp = {
       thead.innerHTML = `
         <tr>
           ${this.thSort('name', 'Produto', 'com-th-prod', true)}
-          <th colspan="3" class="com-th-mensal">Mensal (período selecionado)</th>
+          <th colspan="3" class="com-th-mensal">Período</th>
           <th colspan="3" class="com-th-acum">Acumulado</th>
+          <th rowspan="2" class="com-th-lupa" aria-label="Detalhe"></th>
         </tr>
         <tr>
           ${this.thSort('vendas', 'Vendas', 'com-th-venda')}
@@ -1247,27 +1269,38 @@ const ComercialApp = {
       return `<td class="${cls}">${this.fmtInt(n)}</td>`;
     };
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;color:#64748b;">Nenhum dado no período.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:20px;color:#64748b;">Nenhum dado no período.</td></tr>';
       if (window.lucide) window.lucide.createIcons();
       return;
     }
     let totV = 0, totD = 0, totVY = 0, totDY = 0;
+    rows.forEach((r) => { totV += r.v; totD += r.d; totVY += r.vy; totDY += r.dy; });
     const selected = this.state.selectedProduct || '';
-    tbody.innerHTML = rows.map((r, i) => {
-      totV += r.v;
-      totD += r.d;
-      totVY += r.vy;
-      totDY += r.dy;
+    // 09/12/2026: o Resumo mostra os 8 primeiros (na ordem escolhida) e soma o resto em "Outros"; "Ver todos" abre o detalhe
+    const MAX = 8;
+    let vis = rows.slice(0, MAX);
+    const sel = selected && rows.findIndex((r) => r.name === selected) >= MAX ? rows.find((r) => r.name === selected) : null;
+    if (sel) vis = vis.slice(0, MAX - 1).concat(sel);
+    const resto = rows.filter((r) => !vis.includes(r));
+    const lupa = (r) => `<td class="com-td-lupa"><button type="button" class="ml-det-lupa" title="Detalhe de ${this.esc(this.prodLabel(r.id, r.name))}: meses e contratos" aria-label="Detalhe do produto" onclick="event.stopPropagation(); ComercialApp.detProduto(${this.esc(JSON.stringify(r.name))}, ${this.esc(JSON.stringify(String(r.id || '')))})"><i data-lucide="search"></i></button></td>`;
+    tbody.innerHTML = vis.map((r, i) => {
       const on = selected === r.name;
-      return `<tr class="com-prod-row${i % 2 ? ' is-alt' : ''}${on ? ' is-selected' : ''}" onclick="ComercialApp.selectProduct(${JSON.stringify(r.name)})">
+      return `<tr class="com-prod-row${i % 2 ? ' is-alt' : ''}${on ? ' is-selected' : ''}" onclick="ComercialApp.selectProduct(${this.esc(JSON.stringify(r.name))})">
         <td class="com-prod-name" title="${this.esc(this.prodLabel(r.id, r.name))}">${this.prodLabelHtml(r.id, r.name)}</td>
         ${num(r.v, 'venda')}${num(r.d, 'distrato')}${num(r.v - r.d, 'var')}
-        ${num(r.vy, 'venda')}${num(r.dy, 'distrato')}${num(r.vy - r.dy, 'var')}
+        ${num(r.vy, 'venda')}${num(r.dy, 'distrato')}${num(r.vy - r.dy, 'var')}${lupa(r)}
       </tr>`;
-    }).join('') + `<tr class="com-dash-total">
+    }).join('') + (resto.length ? (() => {
+      const o = resto.reduce((acc, r) => ({ v: acc.v + r.v, d: acc.d + r.d, vy: acc.vy + r.vy, dy: acc.dy + r.dy }), { v: 0, d: 0, vy: 0, dy: 0 });
+      return `<tr class="com-prod-row com-prod-outros" onclick="ComercialApp.detTodosProdutos()" title="Ver todos os produtos">
+        <td class="com-prod-name">Outros (${resto.length})</td>
+        ${num(o.v, 'venda')}${num(o.d, 'distrato')}${num(o.v - o.d, 'var')}
+        ${num(o.vy, 'venda')}${num(o.dy, 'distrato')}${num(o.vy - o.dy, 'var')}<td class="com-td-lupa"></td>
+      </tr>`;
+    })() : '') + `<tr class="com-dash-total">
         <td class="com-prod-name">Total</td>
         ${num(totV, 'venda')}${num(totD, 'distrato')}${num(totV - totD, 'var')}
-        ${num(totVY, 'venda')}${num(totDY, 'distrato')}${num(totVY - totDY, 'var')}
+        ${num(totVY, 'venda')}${num(totDY, 'distrato')}${num(totVY - totDY, 'var')}<td></td>
       </tr>`;
     if (window.lucide) window.lucide.createIcons();
   },
