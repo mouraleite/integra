@@ -26097,6 +26097,47 @@ async function renegMontarPdfAcordo(results, nomeArquivo, pixBytes) {
   return renegCarimbarAcordo(cru, results, "", { imprimirQr: false });
 }
 
+/**
+ * Confere, sem enviar nada, se o acordo do código pode ir para o Sienge (09/12/2026: o lançamento passou a
+ * precisar do OK do operador). Devolve { ok, motivo, detalhe, resumo, corpo }.
+ * Travas: prova de acordo com reparcelamento, não substituída, ainda não enviada e com o sinal pago
+ * (o termo só é gerado depois do sinal; a proposta concluída ou sinalPago confirmam).
+ */
+window.conferirReparcelamentoPorCodigo = async function(codigo) {
+  const vazio = { ok: false, motivo: "sem-reparcelamento" };
+  if (!codigo || !window.DadosNucleo) return vazio;
+  const prova = await window.DadosNucleo.tabela("documentos_autenticados").obter(codigo);
+  if (!prova || prova.tipo !== "acordo" || !prova.reparcelamento) return vazio;
+  if (prova.substituido) return { ok: false, motivo: "substituido" };
+  if (prova.reparcelamentoEnviado) return { ok: false, motivo: "ja-enviado" };
+  const corpo = prova.reparcelamento;
+  if (!(Number(corpo.billReceivableId) > 0) || !corpo.installments || !(corpo.paymentConditions || []).length) {
+    return { ok: false, motivo: "erro", detalhe: "O acordo não tem parcelas suficientes para o reparcelamento." };
+  }
+  try {
+    if (window.DadosCobranca) {
+      const lista = await window.DadosCobranca.tabela("reneg_propostas").listar({ filtros: [["codigo_auth", "eq", codigo]], limite: 1 });
+      const p = lista && lista[0];
+      if (p && !p.sinalPago && p.status !== "concluida") {
+        return { ok: false, motivo: "sinal-pendente", detalhe: "O sinal deste acordo ainda não aparece como pago. O lançamento no Sienge fica liberado depois do sinal." };
+      }
+    }
+  } catch (e) {}
+  const brl = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const dataBr = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 ? d[2] + "/" + d[1] + "/" + d[0] : String(iso || ""); };
+  const linhas = (corpo.paymentConditions || []).map((c) => {
+    const n = Number(c.installmentsNumber) || 0;
+    const total = Number(c.totalValue) || 0;
+    return (c.conditionTypeId === "SA" ? "Sinal" : "Condição " + c.conditionTypeId) + ": " + n + "x de " + brl(n ? total / n : total) + " a partir de " + dataBr(c.firstPayment) + " (total " + brl(total) + ")";
+  });
+  const resumo = [
+    "Cliente: " + (prova.cliente || "—"),
+    "Título " + corpo.billReceivableId + (prova.unidade ? " · " + prova.unidade : ""),
+    "Parcelas reparceladas: " + String(corpo.installments).split(",").length + " (" + corpo.installments + ")"
+  ].concat(linhas).join("\n");
+  return { ok: true, resumo: resumo, corpo: corpo, prova: prova };
+};
+
 window.subirReparcelamentoPorCodigo = async function(codigo) {
   const vazio = { ok: false, motivo: "sem-reparcelamento" };
   if (!codigo || !window.DadosNucleo) return vazio;
