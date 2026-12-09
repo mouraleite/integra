@@ -9,6 +9,7 @@ window.MutuoApp = {
   // feita à mão porque a geração do título falhou). A próxima ND do Integra parte daqui.
   ND_PISO: 49,
   MODELO_XLSX: "assets/modelos/nota-debito.xlsx",
+  LOGO_ND: "assets/marca/logo-nota-debito.png",
   MESES: ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"],
 
   EMPRESAS: {
@@ -494,7 +495,7 @@ window.MutuoApp = {
 
   async montarXlsx(nd) {
     if (typeof JSZip === "undefined") throw new Error("A biblioteca de planilhas (JSZip) não carregou. Atualize a página.");
-    const resp = await fetch(this.MODELO_XLSX + "?v=1", { cache: "no-store" });
+    const resp = await fetch(this.MODELO_XLSX + "?v=2", { cache: "no-store" });
     if (!resp.ok) throw new Error("Não encontrei o modelo da Nota de Débito (" + this.MODELO_XLSX + ").");
     const zip = await JSZip.loadAsync(await resp.arrayBuffer());
     let wb = await zip.file("xl/workbook.xml").async("string");
@@ -538,7 +539,21 @@ window.MutuoApp = {
     return zip.generateAsync({ type: "uint8array", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   },
 
-  montarPdf(nd) {
+  // Logo da Moura Leite do cabeçalho do PDF (lido uma vez; sem ele a ND sai sem logo).
+  async logoNd() {
+    if (this._logoNd !== undefined) return this._logoNd;
+    try {
+      const r = await fetch(this.LOGO_ND + "?v=1");
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const blob = await r.blob();
+      this._logoNd = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = erro; fr.readAsDataURL(blob); });
+    } catch (e) {
+      this._logoNd = null;
+    }
+    return this._logoNd;
+  },
+
+  montarPdf(nd, logo) {
     const JsPdf = window.jspdf && window.jspdf.jsPDF;
     if (!JsPdf) throw new Error("A biblioteca de PDF não carregou. Atualize a página.");
     const emp = this.EMPRESAS[nd.centro.empresa];
@@ -552,6 +567,9 @@ window.MutuoApp = {
     doc.rect(X, 18, W, 38);
     doc.line(135, 18, 135, 56);
     doc.line(135, 43, R, 43);
+    if (logo) {
+      try { doc.addImage(logo, "PNG", 16, 26.5, 15, 14.25); } catch (e) {}
+    }
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11.5);
     doc.text("MOURA LEITE DESENVOLVIMENTO &", 32, 25);
@@ -645,11 +663,12 @@ window.MutuoApp = {
     const hoje = this.hojeIso();
     const notas = [];
     let n = primeiroNumero;
+    const logo = await this.logoNd();
     for (const c of centros) {
       const valor = this.r2(this.totais[c.chave] || 0);
       if (valor <= 0) continue;
       const nd = { centro: c, numero: n++, valor, emissao: hoje, vencimento: hoje, descricao: this.descricao(c, comp), comp };
-      nd.pdf = this.montarPdf(nd);
+      nd.pdf = this.montarPdf(nd, logo);
       nd.xlsx = await this.montarXlsx(nd);
       nd.nomePdf = this.nomeArquivo(nd, "pdf");
       nd.nomeXlsx = this.nomeArquivo(nd, "xlsx");
