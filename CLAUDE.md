@@ -135,3 +135,15 @@ O painel do Power BI da Controladoria ("BALANÇO PATRIMONIAL.pbix") passou para 
 - Decisão do Marcelo: a fase (Em Andamento / Encerrado) das obras em Órion › Acompanhamento de empreendimentos vem da Engenharia, não é mais escolhida à mão (`OrionObrasApp.faseDaObra` em `js/orcamento/orion-obras.js`).
   - Obra no Acompanhamento de obra sem o botão **TVO ENTREGUE** (Custo da obra, `js/engenharia/tvo-entregue.js`) = Em Andamento; TVO entregue até hoje ou obra fora do Acompanhamento de obra = Encerrado. Vale para todos os centros da obra (inclusive os de parceria).
   - O campo `fase` gravado em `acompanhamento_obras` ficou no banco e só é usado se a leitura da Engenharia falhar.
+
+## Dashboard Comercial numa tela, com janela de detalhe (09/12/2026)
+
+Pedido do Marcelo: abas menos carregadas, que respondam sem rolar a tela, com filtros alinhados, detalhe em níveis até o cliente e prontas para o celular.
+- **Barra de filtros única** (`index.html` › `.com-barra`, `js/comercial/comercial.js`): Ano, Período (botão com atalhos e meses), Cidade, Empresa e Origem (`MlSelectUnico`), Atualizar e uma engrenagem com os cadastros (Lotes de venda externa, Contratos MEGA). Filtros ativos aparecem em etiquetas com × e "Limpar filtros".
+- **Formato das abas**: faixa de cartões clicáveis + 3 colunas (gráfico · ranking curto · composição com seletor). As listas longas foram para a janela de detalhe: VGV líquido por mês, contratos distratados, cancelamentos potenciais, as 18 colunas do estoque, o analítico de reservas e Perfil × distrato.
+- **Janela de detalhe** (`js/nucleo/ml-detalhe.js`, `MlDetalhe`): painel lateral com trilha de níveis, Voltar e Excel; pode ser usada por outras telas. Os níveis do Comercial ficam em `js/comercial/comercial-detalhe.js`.
+  - O último nível é a lista de contratos, com contrato, título e cliente. O nome do cliente só aparece na tela e não é gravado. Clicar abre a **Ficha do cliente** no título; o Voltar da ficha volta ao Dashboard no mesmo nível.
+  - Título e cliente dos distratos vêm do Sienge (`/sales-contracts/{id}`), até 250 contratos por lista.
+- **Celular** (menos de 768px): filtros no botão "Filtros", cartões 2 por linha, visuais 1 por linha.
+- Conferido na Vercel: os números de cada nível batem com os cartões (vendas, distratos, estoque, reservas, perfil). Cabe sem rolar em 1920×1080. Em 1366×768, Vendas e Estoque cabem; Resumo, Distratos e Perfil passam um pouco da dobra.
+- Falta: o seletor de empreendimento da aba Velocidade ainda não está na barra única; o download do Excel do detalhe não foi testado na tela.
