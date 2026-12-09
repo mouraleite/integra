@@ -1527,7 +1527,14 @@ const CartaoConciliacaoBase = {
         });
         linhas.forEach((ln) => {
           const ids = (ln.t.centrosCusto || []).map((cc) => String(cc.id));
-          abater(ln, (a) => String(a.d.empresaId || "") === String(ln.t.empresaId || "") && !a.ids.some((id) => ids.indexOf(id) >= 0), true);
+          // Só adiantamento do mesmo departamento da nota (anúncio é do Marketing; contrato do Comercial/vendas não serve).
+          const depsNota = (ln.t.departamentos || []).map((d) => this.depChave(d.nome || d.id)).filter(Boolean);
+          const depOk = (a) => {
+            const dep = this.depChave(a.d.depManual || a.d.departamento);
+            if (!dep) return false;
+            return depsNota.length ? depsNota.indexOf(dep) >= 0 : dep.indexOf("marketing") >= 0;
+          };
+          abater(ln, (a) => String(a.d.empresaId || "") === String(ln.t.empresaId || "") && !a.ids.some((id) => ids.indexOf(id) >= 0) && depOk(a), true);
         });
         const porDoc = new Map();
         linhas.forEach((ln) => ln.abates.forEach((x) => {
@@ -1593,8 +1600,8 @@ const CartaoConciliacaoBase = {
               <span>Sobra a abater do adiantamento: <b class="ccon-abt-destaque">${this.esc(real(pl.sobra))}</b></span>
             </div>
             ${pl.faltaNota > 0 ? `<p class="ccla-aviso">Faltam notas para ${this.esc(real(pl.faltaNota))} dos débitos do cartão: esse valor ainda não tem título no Sienge.</p>` : ""}
-            ${pl.outroCc > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.outroCc))} da sobra não tinha saldo de adiantamento no mesmo centro de custo: o Integra aponta o contrato mais antigo da mesma empresa com saldo (marcado "outro centro de custo").</p>` : ""}
-            ${pl.semSaldo > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.semSaldo))} da sobra não tem saldo de adiantamento nem em outro centro de custo da mesma empresa.</p>` : ""}
+            ${pl.outroCc > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.outroCc))} da sobra não tinha saldo de adiantamento no mesmo centro de custo: o Integra aponta o contrato mais antigo da mesma empresa e do mesmo departamento com saldo (marcado "outro centro de custo").</p>` : ""}
+            ${pl.semSaldo > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.semSaldo))} da sobra não tem saldo de adiantamento nem em outro centro de custo da mesma empresa e do mesmo departamento.</p>` : ""}
             ${notas ? `<div class="cc-scroll"><table class="cc-table ccon-table">
               <colgroup><col style="width:90px"><col><col style="width:28%"><col style="width:110px"><col style="width:130px"><col style="width:130px"></colgroup>
               <thead><tr><th class="is-center">Título</th><th>Nota</th><th>Centro de custo</th><th class="is-right">Valor</th><th class="is-right">Coberto pelo cartão</th><th class="is-right">Sobra</th></tr></thead>
@@ -1617,6 +1624,11 @@ const CartaoConciliacaoBase = {
         ${!d ? `<p class="ccla-aviso">Nenhum relatório de adiantamentos importado${g.erro ? " (" + this.esc(g.erro) + ")" : ""}. Importe na tela Contas a Pagar › Adiantamentos.</p>` : ""}
         ${corpo}
       </section>`;
+  },
+
+  /** Nome do departamento comparável: sem o número na frente ("12 - Marketing" → "marketing"). */
+  depChave(v) {
+    return this.chave(String(v || "").replace(/^\s*\d+\s*-\s*/, ""));
   },
 
   /** "14201 - Nome do centro de custo" (vários separados por " · "). */
