@@ -259,6 +259,14 @@ module.exports = async function handler(req, res) {
   try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
   const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, MAX_ITENS) : [];
   if (!itens.length) return responder(res, 400, { error: "Nada para enviar." });
+  const out = await enviarItens(itens, { por: String(req.integraEmail || "").toLowerCase(), base: baseUrl(req) });
+  return responder(res, 200, out);
+};
+
+/* 09/12/2026: o envio de cada parcela fica numa função, usada pela tela (handler acima) e pelo envio automático
+   do batimento das 7h (remessa-avulsa-auto). */
+async function enviarItens(itens, opts) {
+  opts = opts || {};
   // 02/12/2026: boleto já enviado por aqui não sai de novo pela remessa avulsa (o pedido "reenviar" é ignorado).
   const reenviar = false;
 
@@ -272,7 +280,7 @@ module.exports = async function handler(req, res) {
   };
   const cc = cfg.cc.split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
   const dia = agoraDia();
-  const por = String(req.integraEmail || "").toLowerCase();
+  const por = String(opts.por || "").toLowerCase();
   const resultados = [];
 
   for (const bruto of itens) {
@@ -323,7 +331,7 @@ module.exports = async function handler(req, res) {
       // 02/12/2026: igual à Central de e-mail, pede confirmação de entrega e de leitura e põe a imagem de rastreio
       // de abertura (id "ra-<título>_<parcela>", lido por /api/email-aberto).
       const tok = tokenAbertura("ra-" + id);
-      const base = baseUrl(req);
+      const base = opts.base || "";
       const pixel = tok && base
         ? "<img src=\"" + base + "/api/email-aberto?e=" + encodeURIComponent("ra-" + id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">"
         : "";
@@ -363,10 +371,12 @@ module.exports = async function handler(req, res) {
     }
     resultados.push(r);
   }
-  return responder(res, 200, { dia, resultados });
-};
+  return { dia, resultados };
+}
 
 module.exports.PADRAO = PADRAO;
+module.exports.enviarItens = enviarItens;
+module.exports.agoraDia = agoraDia;
 module.exports.aplicar = aplicar;
 module.exports.htmlDe = htmlDe;
 module.exports.lerDoc = lerDoc;

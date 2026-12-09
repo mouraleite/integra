@@ -42,6 +42,7 @@ const rotas = {
   "reembolso-batimento": require("./_lib/morning-warmup"),
   "antecipacoes-batimento": require("./_lib/morning-warmup"),
   "remessa-avulsa-batimento": require("./_lib/morning-warmup"),
+  "remessa-avulsa-auto": require("./_lib/morning-warmup"),
   "relatorio-inicio-semanal": require("./_lib/morning-warmup"),
   "relatorio-envio-teste": require("./_lib/morning-warmup"),
   "estoque-batimento": require("./_lib/estoque-batimento"),

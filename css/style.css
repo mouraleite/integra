@@ -14174,3 +14174,8 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .remav-pag-btn.is-on { background: #1f6f43; border-color: #1f6f43; color: #fff; font-weight: 700; }
 .remav-pag-btn:disabled { opacity: 0.45; cursor: default; }
 .remav-pag-gap { padding: 0 4px; color: #94a3b8; }
+
+/* Remessa avulsa › Configurações: opção do envio automático das 7h */
+.remav-cfg-auto { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 600; color: #1f2937; cursor: pointer; }
+.remav-cfg-auto input { width: 16px; height: 16px; accent-color: #1f6f43; }
+.remav-cfg-auto small { font-weight: 400; color: #64748b; }
