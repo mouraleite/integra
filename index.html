@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=1b5f4a025c">
+  <link rel="stylesheet" href="css/style.css?v=97a1d610ff">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1268,6 +1268,9 @@
             <li data-tab="orion-modelagem" data-module="sub_orion_geral_dfc_gerencial_acessar">
               <a onclick="switchTab('orion-modelagem', 'Modelagem Financeira (Órion)')">Modelagem Financeira</a>
             </li>
+            <li data-tab="orion-bp" data-module="sub_orion_geral_balanco_patrimonial_acessar">
+              <a onclick="switchTab('orion-bp', 'Balanço Patrimonial (Órion)')">Balanço Patrimonial</a>
+            </li>
             <li data-tab="orion-book" data-module="sub_orion_geral_book_resultados_acessar">
               <a onclick="switchTab('orion-book', 'Book de resultados (Órion)')">Book de resultados</a>
             </li>
@@ -1910,6 +1913,9 @@
       </section>
       <section id="tab-orion-dfc" class="tab-pane" style="display: none;">
         <div id="orion-dfc-root" style="padding: 16px;"></div>
+      </section>
+      <section id="tab-orion-bp" class="tab-pane" style="display: none;">
+        <div id="orion-bp-root" style="padding: 16px;"></div>
       </section>
       <section id="tab-orion-book" class="tab-pane" style="display: none;">
         <div id="orion-book-root" style="padding: 16px;"></div>
@@ -9248,7 +9254,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=a8570624be"></script>
   <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
-  <script defer src="js/nucleo/config-users.js?v=2f98f2639c"></script>
+  <script defer src="js/nucleo/config-users.js?v=76a4964f18"></script>
   <script defer src="js/nucleo/suporte.js?v=1c989ffe2b"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=6a946af464"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=4f7efa8871"></script>
@@ -9385,6 +9391,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-modelagem-real.js?v=65e84c950d"></script>
   <script defer src="js/orcamento/orion-book.js?v=b70dbcae30"></script>
   <script defer src="js/orcamento/orion-book-modelos.js?v=e48514a074"></script>
+  <script defer src="js/orcamento/orion-bp-carga.js?v=23766f6fe1"></script>
+  <script defer src="js/orcamento/orion-bp.js?v=d130520a46"></script>
   <script defer src="js/orcamento/orion-book-slides.js?v=f256b22233"></script>
   <script defer src="js/orcamento/orion-book-previa.js?v=80f993c24d"></script>
   <script defer src="js/orcamento/orion-book-cenarios.js?v=8129a0ba6e"></script>

@@ -574,7 +574,8 @@ const ConfigUsersApp = {
         { id: "orcado_realizado", label: "Orçado × Realizado" },
         { id: "viabilidades", label: "Viabilidades" },
         { id: "acompanhamento", label: "Acompanhamento de empreendimentos" },
-        { id: "book_resultados", label: "Book de resultados (diretoria, gerente financeiro; também sobe os modelos de apresentação)" }
+        { id: "book_resultados", label: "Book de resultados (diretoria, gerente financeiro; também sobe os modelos de apresentação)" },
+        { id: "balanco_patrimonial", label: "Balanço Patrimonial gerencial (só administrador sobe a carga do histórico)" }
       ] }]
     },
     {

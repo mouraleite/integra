@@ -14059,3 +14059,43 @@ div.cem-previa { white-space: normal; }
 .tvig-m2-resumo { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin: 4px 0 10px; font-size: 0.8rem; color: #475569; }
 .tvig-var-legenda { display: inline-flex; align-items: center; gap: 4px; color: #94a3b8; font-size: 0.72rem; }
 .tvig-var-legenda svg { width: 13px; height: 13px; }
+/* Órion › Balanço Patrimonial (09/12/2026) */
+.bp-tela h2 { margin: 0; font-size: 1.15rem; color: var(--color-primary, #105436); }
+.bp-fonte { margin: 2px 0 10px; font-size: 0.75rem; color: #64748b; }
+.bp-abas { margin-bottom: 12px; }
+.bp-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
+.bp-filtros label, .bp-inline { display: flex; flex-direction: column; gap: 4px; font-size: 0.68rem; font-weight: 700; color: #475569; text-transform: uppercase; }
+.bp-inline { flex-direction: row; align-items: center; gap: 10px; }
+.bp-filtros select, .bp-inline select { height: 40px; box-sizing: border-box; border: 1px solid #e2e8f0; border-radius: 6px; padding: 0 10px; font-size: 0.82rem; text-transform: none; }
+.bp-seg { display: inline-flex; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; height: 40px; box-sizing: border-box; }
+.bp-seg button { border: 0; background: #fff; padding: 0 14px; font: inherit; font-size: 0.78rem; font-weight: 600; color: #475569; cursor: pointer; text-transform: none; }
+.bp-seg button + button { border-left: 1px solid #e2e8f0; }
+.bp-seg button.is-on { background: var(--color-primary, #105436); color: #fff; }
+.bp-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+.bp-card h4 { margin: 0 0 10px; font-size: 0.9rem; color: #1c2e24; }
+.bp-card p { font-size: 0.8rem; color: #334155; line-height: 1.45; }
+.bp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.bp-kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.bp-kpi span { font-size: 0.7rem; font-weight: 700; color: #64748b; text-transform: uppercase; }
+.bp-kpi b { font-size: 1.2rem; color: #1c2e24; font-variant-numeric: tabular-nums; }
+.bp-kpi small { font-size: 0.72rem; color: #64748b; }
+.bp-kpi.is-destaque { border-color: #1b8253; background: #e7f6ee; }
+.bp-kpi.is-destaque b { color: #105436; }
+.bp-grid2 { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
+@media (max-width: 1100px) { .bp-grid2 { grid-template-columns: 1fr; } }
+.bp-graf { position: relative; height: 280px; }
+.bp-tab td.is-right, .bp-tab th.is-right { font-variant-numeric: tabular-nums; }
+.bp-tab tr.bp-sub td { background: #e7f6ee; color: #105436; font-weight: 700; }
+.bp-tab tr.bp-total td { background: #105436; color: #fff; font-weight: 700; }
+.bp-tab tr.bp-ativa td { background: #e7f6ee; font-weight: 600; }
+.bp-tab td.bp-quebra { white-space: normal; overflow: visible; text-overflow: clip; }
+.bp-nota { font-size: 0.72rem !important; color: #64748b !important; margin: 8px 0 0; }
+.bp-msg { color: #991b1b !important; font-weight: 600; }
+.bp-barra { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+.bp-barra .btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; box-sizing: border-box; padding: 0 16px; margin: 0; line-height: 1; white-space: nowrap; cursor: pointer; }
+.bp-barra .btn svg { width: 16px; height: 16px; }
+.bp-barra .btn.is-off { opacity: 0.5; pointer-events: none; }
+.bp-mini { height: 28px; padding: 0 10px; font-size: 0.72rem; }
+.bp-selo { display: inline-block; background: #105436; color: #fff; border-radius: 999px; padding: 2px 10px; font-size: 0.68rem; font-weight: 700; }
+.bp-dl dt { font-weight: 700; color: #105436; font-size: 0.82rem; margin-top: 8px; }
+.bp-dl dd { margin: 2px 0 0; font-size: 0.8rem; color: #334155; }
