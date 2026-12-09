@@ -374,7 +374,8 @@ const RemessaAvulsaApp = {
     let rows = this.state.linhas.filter((r) => !emp.size || emp.has(String(r.empresaId)));
     // 02/12/2026: parcela que ganhou boleto no Sienge fora do Integra (depois do batimento) sai da lista;
     // a que o Integra gerou e enviou continua, marcada como Enviado.
-    rows = rows.filter((r) => !(r.conf === "boleto" && !this.enviado(r)));
+    // 09/12/2026: a que o Integra gerou o boleto e o e-mail falhou também continua, com "Tentar de novo".
+    rows = rows.filter((r) => !(r.conf === "boleto" && !this.enviado(r) && !this.geradoPeloIntegra(r)));
     if (q) {
       rows = rows.filter((r) => {
         const blob = [r.conta, r.empresa, r.cc, r.empreendimento, r.titulo, r.parcela, r.clienteId, r.cliente].join(" ").toLowerCase();
@@ -1018,6 +1019,12 @@ const RemessaAvulsaApp = {
     if (this.state.aba === "config" && !this.state.cfg) this.carregarConfig();
     if (this.state.aba === "gerados") this.carregarGerados();
     this.render();
+  },
+
+  /** Boleto gerado pelo próprio Integra (remessa avulsa) que ainda não saiu por e-mail. */
+  geradoPeloIntegra(r) {
+    const e = this.state.envios[this.chave(r)];
+    return !!(e && (e.boletoGeradoEm || e.status === "erro" || e.status === "gerado"));
   },
 
   enviado(r) {
