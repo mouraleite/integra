@@ -108,10 +108,14 @@
 
     /** Nível "contratos": cada linha mostra contrato, título e cliente; abre a Ficha do cliente. */
     nivelContratos(titulo, pred, tipo, produto, filtro) {
+      return this.nivelItens(titulo, () => this.detContratos(pred, tipo, produto, filtro), produto);
+    },
+    /** Lista de contratos a partir de itens prontos [{c, tipo: 'venda'|'distrato'}] (usado também pela Velocidade). */
+    nivelItens(titulo, obter, produto) {
       return {
         titulo: titulo + ' · contratos',
         carregar: async () => {
-          const itens = this.detContratos(pred, tipo, produto, filtro);
+          const itens = obter();
           const sobra = await this.detEnriquecer(itens);
           const temV = itens.some((i) => i.tipo === 'venda'), temD = itens.some((i) => i.tipo === 'distrato');
           const data = (it) => (it.tipo === 'venda' ? this.diaDaVenda(it.c) : this.diaDoDistrato(it.c));

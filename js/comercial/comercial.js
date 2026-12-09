@@ -173,6 +173,7 @@ const ComercialApp = {
     const box = document.getElementById('comercial-ativos');
     if (!box) return;
     const st = this.state, esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    if (st.aba === 'velocidade') { box.innerHTML = '<span class="com-chip com-chip--fixo">Toda a história do empreendimento</span><span class="com-dash-dica" style="margin:0">O período e os filtros Cidade, Empresa e Origem não se aplicam à velocidade.</span>'; return; }
     const { year } = this.currentPeriod();
     const chips = [`<span class="com-chip com-chip--fixo">${esc(this.periodoTexto())} · ${year}</span>`];
     const emp = st.fEmpresa ? ((this.opcoesFiltros().empresas.find(([id]) => id === st.fEmpresa) || [])[1] || st.fEmpresa) : '';
@@ -1319,7 +1320,11 @@ const ComercialApp = {
     const head = document.querySelector('#tab-dashboard-comercial .com-dash-head');
     const load = document.getElementById('comercial-loading');
     const naVel = this.state.aba === 'velocidade';
-    if (head) head.hidden = naVel;
+    // 09/12/2026: a barra de filtros fica na Velocidade também; no lugar do período e dos filtros entra o empreendimento
+    if (head) head.hidden = false;
+    const barra = document.querySelector('#tab-dashboard-comercial .com-barra');
+    if (barra) barra.classList.toggle('is-vel', naVel);
+    this.renderAtivos();
     if (load) load.style.display = !naVel && this.state.loading && !this.state.loaded ? 'flex' : 'none';
     const naExtra = extras.includes(this.state.aba);
     const extra = document.getElementById('comercial-aba-extra');
@@ -1413,6 +1418,14 @@ const ComercialApp = {
     const alvo = String(this.state.selectedProduct).toUpperCase();
     const hit = this.empreendimentosVel().find((e) => e.label.endsWith(alvo) || e.label.indexOf(' - ' + alvo) >= 0);
     if (hit) this.state.velEmp = hit.id;
+  },
+
+  atualizarAba() {
+    if (this.state.aba === 'velocidade') {
+      if (this.state.velEmp) { delete this.state.velCache[this.state.velEmp]; this.carregarVelocidade(this.state.velEmp); }
+      return;
+    }
+    this.fetchData(true);
   },
 
   setVelEmp(id) {
@@ -1911,58 +1924,28 @@ const ComercialApp = {
     const root = document.getElementById('comercial-velocidade');
     if (!root || this.state.aba !== 'velocidade') return;
     const emps = this.empreendimentosVel();
-    const filtro = window.MlEmpresaFilter ? MlEmpresaFilter.html({
-      id: 'com-vel-emp',
-      label: 'Empreendimento',
-      items: emps,
-      selectedIds: this.state.velEmp ? [this.state.velEmp] : [],
-      open: this.state.velEmpOpen,
-      query: this.state.velEmpQuery,
-      single: true,
-      emptyMeansAll: false,
-      emptyLabel: 'Selecione o empreendimento',
-      nouns: {
-        singular: 'empreendimento',
-        plural: 'empreendimentos',
-        none: 'Nenhum empreendimento com venda',
-        noMatch: 'Nenhum empreendimento com esse nome.'
+    // 09/12/2026: seletor de empreendimento na barra única (padrão MlSelectUnico, 40px, mesma linha dos botões)
+    const slot = document.getElementById('comercial-vel-filtro');
+    if (slot && window.MlSelectUnico) {
+      const chave = emps.length + '|' + this.state.velEmp;
+      if (slot.dataset.chave !== chave) {
+        slot.dataset.chave = chave;
+        slot.innerHTML = MlSelectUnico.html({ id: 'com-vel-emp', label: 'Empreendimento', items: emps.map((e) => ({ id: String(e.id), label: e.label })), selectedId: this.state.velEmp || '', largura: '100%', placeholder: 'Selecione o empreendimento' });
+        MlSelectUnico.bind('com-vel-emp', { onSelect: (id) => this.setVelEmp(id) });
       }
-    }) : '';
+    }
     const pack = this.state.velEmp ? this.state.velCache[this.state.velEmp] : null;
-    const modelo = pack && pack.pronto && !pack.erro ? this.modeloVel(pack) : null;
-    const pos = pack && pack.posicao;
-    const nPos = (v) => pos && pos.pronto ? this.fmtInt(v) : '…';
-    const sit = modelo ? `
-      <div class="com-vel-sit">
-        <div><span>Ativos adimplentes</span><strong>${nPos(pos && pos.adimplentes)}</strong><small>posição de estoque</small></div>
-        <div><span>Quitados</span><strong>${nPos(pos && pos.quitados)}</strong><small>posição de estoque</small></div>
-        <div class="is-late"><span>Ativos inadimplentes</span><strong>${nPos(pos && pos.inadimplentes)}</strong><small>posição de estoque</small></div>
-      </div>` : '';
     const rastreio = `<div class="ml-load com-vel-load">
         <div class="loading-spinner" aria-hidden="true"></div>
         <div class="loading-status-text">Rastreando vendas e distratos</div>
         <div class="ml-load-track"><div class="loading-progress-bar"></div></div>
       </div>`;
-    let miolo = '<p class="com-vel-nota">Escolha um empreendimento que já tem contrato de venda. A velocidade usa toda a história dele.</p>';
+    let miolo = '<div class="com-vel-card"><p class="com-vel-nota">Escolha na barra acima um empreendimento que já tem contrato de venda. A velocidade usa toda a história dele.</p></div>';
     if (!this.state.velVendaIds) miolo = rastreio;
     else if (pack && !pack.pronto) miolo = rastreio;
     else if (pack && pack.erro) miolo = `<p class="com-vel-status">${this.esc(pack.erro)}</p>`;
     else if (pack && pack.pronto) miolo = this.htmlVelocidade(pack);
-    root.innerHTML = `
-      <div class="com-vel-top">
-        ${filtro}
-        ${sit}
-      </div>
-      ${miolo}`;
-    this.bindVelEmp();
-    if (this.state.velEmpOpen) {
-      const q = document.getElementById('com-vel-emp-search');
-      if (q) {
-        q.focus();
-        const n = q.value.length;
-        q.setSelectionRange(n, n);
-      }
-    }
+    root.innerHTML = miolo;
     if (window.lucide) window.lucide.createIcons();
     if (pack && pack.pronto && !pack.posicao && !pack._posicaoLoading) this.carregarPosicao(this.state.velEmp, this.state.velGen);
   },
@@ -1977,52 +1960,42 @@ const ComercialApp = {
       const p = pct(m.faixas[i]);
       return `<div class="com-vel-bar"><span>${nome}</span><i><b style="width:${p.toFixed(1)}%"></b></i><em>${this.fmtInt(m.faixas[i])} · ${this.fmtPctVel(comPlano ? p : null)}</em></div>`;
     }).join('');
+    const pos = pack.posicao;
+    const nPos = (v) => pos && pos.pronto ? this.fmtInt(v) : '…';
     const anos = [...new Set(Object.keys(m.meses).map((k) => k.slice(0, 4)))].sort();
-    if (anos.length && !Object.keys(this.state.velAberto).length) this.state.velAberto[anos[anos.length - 1]] = true;
-    const linha = (rotulo, v, d, cls, clique) => {
-      const saldo = v - d;
-      const parte = m.vendas > 0 ? (v / m.vendas) * 100 : null;
-      const vel = base > 0 ? (v / base) * 100 : null;
-      return `<tr class="${cls}"${clique ? ` onclick="ComercialApp.toggleAnoVel('${rotulo}')"` : ''}>
-        <td>${this.esc(rotulo)}</td>
-        <td>${this.fmtInt(v)}</td><td>${this.fmtInt(d)}</td><td>${this.fmtInt(saldo)}</td>
-        <td>${this.fmtPctVel(parte)}</td><td>${this.fmtPctVel(vel)}</td>
-      </tr>`;
-    };
-    let corpo = '';
-    anos.forEach((ano) => {
-      let v = 0;
-      let d = 0;
-      const chaves = Object.keys(m.meses).filter((k) => k.slice(0, 4) === ano).sort();
-      chaves.forEach((k) => { v += m.meses[k].v; d += m.meses[k].d; });
-      corpo += linha(ano, v, d, 'com-vel-ano', true);
-      if (this.state.velAberto[ano]) {
-        chaves.forEach((k) => {
-          const mes = COM_MESES[Number(k.slice(5, 7)) - 1] || k;
-          corpo += linha(mes, m.meses[k].v, m.meses[k].d, 'com-vel-mes', false);
-        });
-      }
-    });
-    corpo += linha('Total', m.vendas, m.distratos, 'com-vel-total', false);
+    const fN = (v) => this.fmtInt(v);
+    const linhasAno = anos.map((ano) => {
+      let v = 0, d = 0;
+      Object.keys(m.meses).filter((k) => k.slice(0, 4) === ano).forEach((k) => { v += m.meses[k].v; d += m.meses[k].d; });
+      return `<tr class="is-clicavel" tabindex="0" role="button" title="Ver os meses de ${ano}" onclick="ComercialApp.detVelAno('${ano}')" onkeydown="if(event.key==='Enter'){ComercialApp.detVelAno('${ano}');}"><td>${ano}</td><td>${fN(v)}</td><td>${fN(d)}</td><td>${fN(v - d)}</td><td>${this.fmtPctVel(base > 0 ? (v / base) * 100 : null)}</td></tr>`;
+    }).join('');
+    const card = (cls, t, v, nota) => `<article class="com-kpi ${cls}"><h4>${t}</h4><div class="com-kpi-val">${v}</div><div class="com-kpi-avg" title="${this.esc(nota)}">${nota}</div></article>`;
     return `
-      <div class="com-vel-kpis">
-        <article class="com-vel-kpi"><span>Total de lotes</span><strong>${m.lotes ? this.fmtInt(m.lotes) : '—'}</strong><small>${this.fmtInt(m.vendaveis)} vendáveis, fora permuta, mútuo e reserva técnica</small></article>
-        <article class="com-vel-kpi"><span>Lotes vendidos</span><strong>${this.fmtInt(m.vendas)}</strong><small>${this.fmtPctVel(vezes)} em relação aos lotes</small></article>
-        <article class="com-vel-kpi"><span>Estoque de lotes</span><strong>${m.lotes ? this.fmtInt(m.estoque) : '—'}</strong><small>Disponíveis agora</small></article>
+      <div class="com-dash-kpis com-dash-kpis--6">
+        ${card('com-kpi--neutro', 'Total de lotes', m.lotes ? fN(m.lotes) : '—', fN(m.vendaveis) + ' vendáveis (fora permuta, mútuo e reserva técnica)')}
+        ${card('com-kpi--venda', 'Lotes vendidos', fN(m.vendas), this.fmtPctVel(vezes) + ' em relação aos lotes')}
+        ${card('com-kpi--plano', 'Estoque de lotes', m.lotes ? fN(m.estoque) : '—', 'disponíveis agora')}
+        ${card('com-kpi--var', 'Ativos adimplentes', nPos(pos && pos.adimplentes), 'posição de estoque')}
+        ${card('com-kpi--rel', 'Quitados', nPos(pos && pos.quitados), 'posição de estoque')}
+        ${card('com-kpi--distrato', 'Ativos inadimplentes', nPos(pos && pos.inadimplentes), 'posição de estoque')}
       </div>
-      <div class="com-vel-grid">
+      <div class="com-tela3">
+        <div class="com-vel-card com-tela3-graf"><h3>Vendas por ano</h3><p>Velocidade = vendas do ano ÷ lotes vendáveis. Clique no ano para ver os meses e os contratos.</p>
+          <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><thead><tr><th>Ano</th><th>Vendas</th><th>Distratos</th><th>Saldo</th><th>Velocidade</th></tr></thead>
+          <tbody>${linhasAno || '<tr><td colspan="5">Nenhum contrato neste empreendimento.</td></tr>'}</tbody>
+          <tfoot><tr class="com-dash-total"><td>Total</td><td>${fN(m.vendas)}</td><td>${fN(m.distratos)}</td><td>${fN(m.vendas - m.distratos)}</td><td>${this.fmtPctVel(base > 0 ? (m.vendas / base) * 100 : null)}</td></tr></tfoot></table></div></div>
         <div class="com-vel-card">
           <h3>Quantas vezes o lote foi vendido</h3>
-          <p>A barra de cima é a quantidade de lotes. A de baixo é a quantidade de vendas. ${this.fmtPctVel(vezes)} significa que o mesmo lote entrou em mais de um contrato.</p>
+          <p>Lotes × vendas. ${this.fmtPctVel(vezes)} significa que o mesmo lote entrou em mais de um contrato.</p>
           <div class="com-vel-vezes">
             ${this.gaugeVel(vezes)}
             <div class="com-vel-metros">
               <div class="com-vel-metro">
-                <div class="com-vel-metro-top"><span>Lotes</span><strong>${this.fmtInt(m.lotes)}</strong></div>
+                <div class="com-vel-metro-top"><span>Lotes</span><strong>${fN(m.lotes)}</strong></div>
                 <i><b style="width:${(m.lotes / Math.max(m.lotes, m.vendas, 1) * 100).toFixed(1)}%"></b></i>
               </div>
               <div class="com-vel-metro${m.vendas > m.lotes ? ' is-over' : ''}">
-                <div class="com-vel-metro-top"><span>Vendas</span><strong>${this.fmtInt(m.vendas)}</strong></div>
+                <div class="com-vel-metro-top"><span>Vendas</span><strong>${fN(m.vendas)}</strong></div>
                 <i><b style="width:${(m.vendas / Math.max(m.lotes, m.vendas, 1) * 100).toFixed(1)}%"></b></i>
               </div>
             </div>
@@ -2030,19 +2003,46 @@ const ComercialApp = {
         </div>
         <div class="com-vel-card">
           <h3>Planos contratados</h3>
-          <p>Curto ${this.fmtInt(m.curto)} · ${this.fmtPctVel(pct(m.curto))}. Longo ${this.fmtInt(m.longo)} · ${this.fmtPctVel(pct(m.longo))}.${m.semPlano ? ' ' + this.fmtInt(m.semPlano) + ' contratos sem a quantidade de parcelas.' : ''}</p>
+          <p>Curto ${fN(m.curto)} · ${this.fmtPctVel(pct(m.curto))}. Longo ${fN(m.longo)} · ${this.fmtPctVel(pct(m.longo))}.${m.semPlano ? ' ' + fN(m.semPlano) + ' sem a quantidade de parcelas.' : ''}</p>
           <div class="com-vel-planos">${barras}</div>
         </div>
-      </div>
-      <div class="com-vel-card">
-        <p>Clique no ano para abrir os meses. A velocidade do mês é as vendas daquele mês divididas pelos lotes vendáveis.</p>
-        <div class="com-vel-scroll">
-          <table class="cc-table com-vel-table">
-            <thead><tr><th>Ano</th><th>Vendas</th><th>Distratos</th><th>Saldo</th><th>% do vendido</th><th>Velocidade</th></tr></thead>
-            <tbody>${corpo || '<tr><td colspan="6">Nenhum contrato neste empreendimento.</td></tr>'}</tbody>
-          </table>
-        </div>
       </div>`;
+  },
+
+  /* 09/12/2026: detalhe da Velocidade — ano → meses → contratos (mesma lista do resto do dashboard, com a Ficha do cliente) */
+  velItens(ym) {
+    const pack = this.state.velEmp ? this.state.velCache[this.state.velEmp] : null;
+    const out = [];
+    ((pack && pack.contratos) || []).forEach((c) => {
+      if (String(c.issueDate || c.contractDate || '').slice(0, ym.length) === ym) out.push({ c, tipo: 'venda' });
+      if (String(c.cancellationDate || '').slice(0, ym.length) === ym) out.push({ c, tipo: 'distrato' });
+    });
+    return out;
+  },
+  detVelAno(ano) {
+    const pack = this.state.velEmp ? this.state.velCache[this.state.velEmp] : null;
+    if (!pack || !pack.pronto || !window.MlDetalhe) return;
+    const m = this.modeloVel(pack), base = m.vendaveis || m.lotes;
+    const emp = (this.empreendimentosVel().find((e) => String(e.id) === String(this.state.velEmp)) || {}).label || this.state.velEmp;
+    const chaves = Object.keys(m.meses).filter((k) => k.slice(0, 4) === ano).sort();
+    let tv = 0, td = 0;
+    const linhas = chaves.map((k) => {
+      const x = m.meses[k]; tv += x.v; td += x.d;
+      const rot = (COM_MESES[Number(k.slice(5, 7)) - 1] || k) + '/' + ano;
+      return { cels: [rot, this.fmtInt(x.v), this.fmtInt(x.d), this.fmtInt(x.v - x.d), this.fmtPctVel(base > 0 ? (x.v / base) * 100 : null)],
+        abrir: () => MlDetalhe.descer(this.nivelItens(rot, () => this.velItens(k), emp)) };
+    });
+    MlDetalhe.abrir({
+      titulo: emp + ' · ' + ano,
+      conteudo: {
+        resumo: [{ rot: 'Vendas', val: this.fmtInt(tv) }, { rot: 'Distratos', val: this.fmtInt(td) }, { rot: 'Saldo', val: this.fmtInt(tv - td) }, { rot: 'Velocidade do ano', val: this.fmtPctVel(base > 0 ? (tv / base) * 100 : null) }],
+        aviso: 'Velocidade do mês = vendas do mês ÷ lotes vendáveis. Clique no mês para ver os contratos.',
+        colunas: [{ rot: 'Mês' }, { rot: 'Vendas', cls: 'is-right', larg: '90px' }, { rot: 'Distratos', cls: 'is-right', larg: '90px' }, { rot: 'Saldo', cls: 'is-right', larg: '90px' }, { rot: 'Velocidade', cls: 'is-right', larg: '100px' }],
+        linhas,
+        total: ['Total', this.fmtInt(tv), this.fmtInt(td), this.fmtInt(tv - td), this.fmtPctVel(base > 0 ? (tv / base) * 100 : null)],
+        vazio: 'Nenhum contrato neste ano.'
+      }
+    });
   }
 };
 

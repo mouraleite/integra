@@ -14286,3 +14286,16 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
   .com-tela3-t td, .com-tela3-t th { padding-left: 4px; padding-right: 4px; }
   .com-tela3-tab { max-height: none; }
 }
+
+/* 09/12/2026: aba Velocidade na barra única — o empreendimento entra no lugar do período e dos filtros */
+.com-vel-filtro { display: none; }
+.com-barra.is-vel > .com-campo, .com-barra.is-vel > .com-filtros-extra { display: none !important; }
+.com-barra.is-vel > .com-vel-filtro { display: block; flex: 1 1 420px; max-width: 620px; min-width: 0; }
+.com-barra.is-vel .com-filtros-toggle { display: none !important; }
+.com-dash-kpis--6 { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.com-dash-kpis--6 .com-kpi { padding: 10px 12px 8px; min-width: 0; }
+.com-dash-kpis--6 .com-kpi h4 { font-size: .8rem; }
+.com-dash-kpis--6 .com-kpi-val { font-size: 1.45rem; }
+.com-tela3 .com-vel-vezes { flex: 1; }
+@media (max-width: 1200px) { .com-dash-kpis--6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 768px) { .com-barra.is-vel > .com-vel-filtro { flex: 1 1 100%; max-width: none; } .com-dash-kpis--6 { grid-template-columns: 1fr 1fr !important; } }
