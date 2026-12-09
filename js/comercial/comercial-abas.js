@@ -1473,6 +1473,7 @@
       } else if (aba === 'estoque') { box.innerHTML = this.htmlAbaEstoque(); }
       else if (aba === 'vso') { box.innerHTML = this.htmlAbaVso(); this.graficosVso(); }
       else if (aba === 'reservas') { box.innerHTML = `<div class="com-visao">${this.acumSeg()}</div>` + this.htmlReservas(); this.graficosReservas(); }
+      this.moverBotoes();
       if (window.lucide) window.lucide.createIcons();
     }
   });

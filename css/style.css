@@ -14387,3 +14387,15 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .com-tela3.com-tela2 { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 .com-geral > .com-vel-card.com-tela3 { display: flex; flex-direction: column; grid-template-columns: none; gap: 0; }
 @media (max-width: 900px) { .com-tela3.com-tela2 { grid-template-columns: 1fr; } }
+
+/* 09/12/2026: botões da aba na linha das abas (descem de linha se não couberem) */
+.com-abas-linha { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 12px; border-bottom: 1px solid #e2e8f0; margin: 0 0 14px; }
+.com-abas-linha > .com-dash-tabs { margin: 0; border-bottom: 0; flex: 0 1 auto; min-width: max-content; }
+.com-aba-botoes { display: flex; gap: 8px; align-items: center; margin-left: auto; padding-bottom: 5px; }
+.com-aba-botoes:empty { display: none; }
+#comercial-aba-extra > .com-visao, #comercial-dashboard-content > .com-visao { display: none !important; }
+#comercial-aba-extra > .com-visao + * { margin-top: 0; }
+@media (max-width: 768px) {
+  .com-abas-linha > .com-dash-tabs { min-width: 0; flex: 1 1 100%; }
+  .com-aba-botoes { margin-left: 0; flex-wrap: wrap; }
+}

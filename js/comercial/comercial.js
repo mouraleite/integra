@@ -1186,6 +1186,7 @@ const ComercialApp = {
     set('comercial-produto-period', this.state.acum ? 'acum. ' + ytdLbl + ' · ' + agg.year : periodLbl + ' · ' + agg.year);
     set('com-resumo-botoes', this.acumSeg());
     this.aplicarAcum();
+    if (this.state.aba === 'resumo') this.moverBotoes();
     this.renderProdutoTable(agg);
 
     const upd = document.getElementById('comercial-updated');
@@ -1218,6 +1219,17 @@ const ComercialApp = {
   aplicarAcum() {
     const d = document.querySelector('#tab-dashboard-comercial .com-dash');
     if (d) d.classList.toggle('is-acum', !!this.state.acum);
+  },
+  /** 09/12/2026: os botões da aba ("mês | Acumulado", "Visão geral | …") ficam na linha das abas, à direita;
+   *  sem espaço, descem para a linha de baixo (nunca ficam por cima das abas). */
+  moverBotoes() {
+    const slot = document.getElementById('com-aba-botoes');
+    if (!slot) return;
+    const aba = this.state.aba;
+    const el = aba === 'resumo' ? document.getElementById('com-resumo-botoes')
+      : (this.ABAS_EXTRA || []).includes(aba) ? document.querySelector('#comercial-aba-extra > .com-visao') : null;
+    slot.innerHTML = el ? el.innerHTML : '';
+    if (el) { if (el.id) el.hidden = true; else el.remove(); }
   },
 
   sortValue(row, key) {
@@ -1343,6 +1355,8 @@ const ComercialApp = {
 
   setAba(id) {
     this.esconderContextoCliente();
+    const slotB = document.getElementById('com-aba-botoes');
+    if (slotB) slotB.innerHTML = '';
     // 07/12/2026: abas Vendas, Distratos e Estoque (comercial-abas.js) usam o mesmo período e filtros do Resumo
     const extras = this.ABAS_EXTRA || [];
     this.state.aba = id === 'velocidade' || extras.includes(id) ? id : 'resumo';
