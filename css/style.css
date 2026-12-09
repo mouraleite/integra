@@ -14314,15 +14314,15 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 @media (max-width: 768px) { .com-dash-kpis--3 { grid-template-columns: 1fr 1fr; } }
 
 /* 09/12/2026: Dashboard Comercial — Visão geral × Análise em Vendas, Distratos e Estoque */
-.com-visao { display: flex; margin: 0 0 10px; }
-.com-kpis-s .com-kpi { padding: 14px 16px 12px; }
-.com-kpi-s .com-kpi-val { font-size: 1.9rem; margin: 6px 0 4px; white-space: nowrap; }
+.com-visao { display: flex; margin: -4px 0 8px; }
+.com-kpis-s .com-kpi { padding: 10px 16px 9px; }
+.com-kpi-s .com-kpi-val { font-size: 1.75rem; margin: 2px 0 2px; white-space: nowrap; }
 .com-kpi-s-pe { font-size: .76rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .com-geral { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
 .com-geral > .com-vel-card { display: flex; flex-direction: column; }
-.com-geral .com-geral-chart { height: 280px; }
+.com-geral .com-geral-chart { height: 190px; }
 .com-top5-lista { flex: 1; }
-.com-top5-l { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid #e8eee9; font-size: .82rem; }
+.com-top5-l { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 5px 4px; border-bottom: 1px solid #e8eee9; font-size: .8rem; }
 .com-top5-l.is-clicavel { cursor: pointer; }
 .com-top5-l.is-clicavel:hover { background: #e7f6ee; }
 .com-top5-pos { width: 22px; height: 22px; border-radius: 50%; background: #e7f6ee; color: #105436; font-weight: 800; font-size: .7rem; display: flex; align-items: center; justify-content: center; }
@@ -14331,3 +14331,8 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .com-top5-val small { display: block; font-weight: 500; color: #64748b; font-size: .7rem; }
 .com-top5-cor { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 @media (max-width: 900px) { .com-geral { grid-template-columns: 1fr; } .com-kpi-s .com-kpi-val { font-size: 1.4rem; } }
+@media (min-width: 901px) {
+  #comercial-aba-extra { position: relative; }
+  #comercial-aba-extra > .com-visao { position: absolute; right: 0; top: -33px; margin: 0; z-index: 2; }
+  #comercial-aba-extra > .com-visao + * { margin-top: 8px; }
+}
