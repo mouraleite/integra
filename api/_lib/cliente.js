@@ -1026,7 +1026,8 @@ module.exports = async function handler(req, res) {
     if (acao === "sair") { await supabaseAdmin().from("cliente_sessoes").delete().eq("token_hash", s.token_hash); return responder(res, 200, { ok: true }); }
     if (acao === "cadastro") return responder(res, 200, await cadastro(s));
     if (acao === "cadastro-salvar") return responder(res, 200, await salvarCadastro(s, corpo, ip));
-    if (acao === "contratos") return responder(res, 200, Object.assign(await contratos(s), s.visto_por ? { previa: true, vistoPor: s.visto_por } : {}));
+    // 10/12/2026: documento (só números) vai junto para o botão "Copiar senha" do boleto (a senha do PDF é o CPF/CNPJ).
+    if (acao === "contratos") return responder(res, 200, Object.assign(await contratos(s), { documento: so(s.cpf) }, s.visto_por ? { previa: true, vistoPor: s.visto_por } : {}));
     if (acao === "extrato") { const o = await extrato(s, corpo); await registrar(s.cpf, "extrato", so(corpo.titulo), {}, ip, s); return responder(res, 200, o); }
     if (acao === "boleto") return responder(res, 200, await boleto(s, corpo, ip));
     if (acao === "informe") return responder(res, 200, await informe(s, corpo, ip));

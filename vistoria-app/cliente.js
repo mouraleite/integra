@@ -361,12 +361,24 @@
   function htmlBoletoPronto(o) {
     return `<div class="ok">${o.gerado ? "Boleto gerado" + (o.parcelas > 1 ? " com " + o.parcelas + " parcelas" : "") : "Boleto encontrado"}${o.vencimento ? " · vence em " + data(o.vencimento) : ""}.</div>
       ${o.linha ? `<div class="sub">Linha digitável</div><div class="linha-dig">${esc(o.linha)}</div>` : ""}
-      <div class="acoes">${o.linha ? `<button type="button" class="btn sec" id="bol-copiar">Copiar linha</button>` : ""}<button type="button" class="btn" id="bol-pdf">Abrir PDF</button></div>`;
+      <div class="acoes">${o.linha ? `<button type="button" class="btn sec" id="bol-copiar">Copiar linha</button>` : ""}<button type="button" class="btn" id="bol-pdf">Abrir PDF</button></div>
+      ${htmlSenhaBoleto()}`;
+  }
+  // 10/12/2026: o PDF do boleto pede senha: o CPF ou CNPJ do titular, só números. Botão copia sem pontos e traços.
+  const docSo = () => String((est.dados && est.dados.documento) || est.cpf || "").replace(/\D/g, "");
+  function htmlSenhaBoleto() {
+    return `<div class="senha-bol"><span>🔑 <b>Senha para abrir o boleto:</b> seu ${docSo().length === 14 ? "CNPJ" : "CPF"}, só os números (sem pontos e traços).</span>${docSo() ? `<button type="button" class="btn sec" data-copiar-senha>Copiar senha</button>` : ""}</div>`;
+  }
+  function ligarSenhaBoleto(raiz) {
+    raiz.querySelectorAll("[data-copiar-senha]").forEach((b) => {
+      b.onclick = async () => { try { await navigator.clipboard.writeText(docSo()); b.textContent = "Senha copiada ✓"; } catch (e) { b.textContent = "Não copiou"; } };
+    });
   }
   function ligarBoletoPronto(res, o) {
     const cp = res.querySelector("#bol-copiar");
     if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(o.linha); cp.textContent = "Copiado ✓"; } catch (e) { cp.textContent = "Não copiou"; } };
     res.querySelector("#bol-pdf").onclick = () => abrirPdf(o);
+    ligarSenhaBoleto(res);
     res.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
@@ -565,7 +577,7 @@
   const ctDe = (t) => ((est.dados && est.dados.contratos) || []).find((c) => String(c.titulo) === String(t)) || ((est.dados && est.dados.contratos) || [])[0];
   function htmlAcao(a, i, j) {
     const b = (txt, cls) => `<button type="button" class="btn ${cls || "sec"} ch-ac" data-chac="${i}|${j}">${txt}</button>`;
-    if (a.tipo === "boleto") return b("📄 Abrir boleto" + (a.vencimento ? " · vence " + data(a.vencimento) : ""), "");
+    if (a.tipo === "boleto") return b("📄 Abrir boleto" + (a.vencimento ? " · vence " + data(a.vencimento) : ""), "") + htmlSenhaBoleto();
     if (a.tipo === "boletos_vencidos") return b("Gerar boleto das vencidas", "");
     if (a.tipo === "antecipar") return b("Antecipar ou quitar");
     if (a.tipo === "canais") return b("📞 Canais de atendimento");
@@ -590,7 +602,7 @@
       const rest = () => { raiz.querySelector("#ch-rest").textContent = C.restantes != null && C.restantes <= 5 ? ` Restam ${C.restantes} mensagens hoje.` : ""; };
       const rolar = () => { lista.scrollTop = lista.scrollHeight; };
       const redesenhar = (digitando) => { lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
-      const ligarAcoes = () => lista.querySelectorAll("[data-chac]").forEach((b) => {
+      const ligarAcoes = () => { ligarSenhaBoleto(lista); lista.querySelectorAll("[data-chac]").forEach((b) => {
         const [i, j] = b.getAttribute("data-chac").split("|").map(Number);
         const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
         b.onclick = async () => {
@@ -605,7 +617,7 @@
             catch (e) { b.disabled = false; b.textContent = "Confirmar envio para a central"; alert(e.message); }
           }
         };
-      });
+      }); };
       const enviar = async (t) => {
         t = String(t || "").trim(); if (!t || ocupado) return;
         ocupado = true; raiz.querySelector("#ch-sug").innerHTML = ""; txt.value = ""; txt.style.height = "";

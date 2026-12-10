@@ -265,3 +265,6 @@ label.parc.sel { cursor: pointer; }
 .ch-form .btn { width: 46px; padding: 0; flex: none; }
 .ch-nota { font-size: .7rem; color: var(--suave); margin: 6px 0 0; text-align: center; }
 .versao-integra { color: var(--suave); font-size: .72rem; text-align: center; margin: 18px 0 6px; }
+.senha-bol { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #fffbeb; border: 1px solid #fde68a; font-size: .85rem; width: 100%; }
+.senha-bol span { flex: 1 1 200px; }
+.senha-bol .btn { height: 36px; font-size: .82rem; padding: 0 12px; }
