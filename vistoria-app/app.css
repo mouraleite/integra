@@ -227,3 +227,46 @@ b.pos { color: #15803d; }
 .es-lote.r { border-left-color: #b45309; } .es-lote.c { border-left-color: #4338ca; }
 .es-lote small { display: block; font-size: 0.62rem; color: var(--suave); }
 .nav-inf button { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.66rem; }
+/* 10/12/2026: velocímetros (graficos.js) e economia por etapa */
+.gv { text-align: center; }
+.gv svg { width: 100%; max-width: 170px; display: block; margin: 0 auto; }
+.gv.grande svg { max-width: 240px; }
+.gv-num { font-size: 15px; font-weight: 800; fill: var(--texto); }
+.gv.grande .gv-num { font-size: 16px; }
+.gv-rot { font-size: 0.74rem; font-weight: 700; color: var(--suave); margin-top: -2px; }
+.ob-gvs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.ob-gv { margin: 0; padding: 10px 8px 8px; }
+.ob-gv-kpi { text-align: center; font-size: 0.72rem; color: var(--suave); margin-top: 4px; }
+.ob-gv-kpi b { color: var(--texto); }
+.ob-faixa { font-size: 0.76rem; border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; line-height: 1.4; }
+.ob-faixa.bom { background: #f0fdf4; color: #166534; }
+.ob-faixa.ruim { background: #fef2f2; color: #991b1b; }
+.ob-eco-sub { margin: -2px 0 6px; }
+.ob-eco { padding: 8px 0; border-top: 1px solid #edf1ef; }
+.ob-eco-top { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; }
+.ob-eco-top i { font-style: normal; font-size: 0.62rem; font-weight: 700; background: #fef3c7; color: #92400e; border-radius: 6px; padding: 1px 5px; }
+.ob-eco-top b.bom, .ob-eco-tot b.bom { color: #15803d; }
+.ob-eco-top b.ruim, .ob-eco-tot b.ruim { color: #b91c1c; }
+.ob-eco-barra { position: relative; height: 8px; background: #f1f5f9; border-radius: 99px; margin: 5px 0 3px; }
+.ob-eco-barra::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: #94a3b8; }
+.ob-eco-barra i { position: absolute; top: 0; bottom: 0; border-radius: 99px; }
+.ob-eco-barra i.bom { background: #1b8253; }
+.ob-eco-barra i.ruim { background: #dc2626; }
+.ob-eco small { font-size: 0.68rem; color: var(--suave); }
+.ob-eco-tot { display: flex; justify-content: space-between; font-size: 0.84rem; padding-top: 8px; border-top: 1px solid var(--borda); }
+/* MKT: escolher 1 empreendimento */
+.mk-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 8px; scrollbar-width: none; }
+.mk-chips::-webkit-scrollbar { display: none; }
+.mk-chip { flex: none; border: 1px solid var(--borda); background: #fff; border-radius: 999px; padding: 7px 12px; font-size: 0.78rem; color: var(--texto); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.mk-chip b { color: var(--verde); }
+.mk-chip.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.mk-chip.on b { color: #fff; }
+.mk-gv { text-align: center; }
+.mk-gv .ob-nota { display: block; margin-top: 2px; }
+.mk-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--borda); }
+.mk-kpi { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.mk-kpi span { font-size: 0.64rem; color: var(--suave); }
+.mk-kpi b { font-size: 0.8rem; white-space: nowrap; }
+.mk-kpi b.neg { color: #b91c1c; }
+.mk-kpi b.pos { color: #15803d; }
+.mk-kpi small { font-size: 0.58rem; color: var(--suave); text-align: center; line-height: 1.2; }

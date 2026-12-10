@@ -4,7 +4,7 @@
  * (PDF da tela 0% pago): clientes 0% pago e devendo a entrada Webro, com NEX e cláusula suspensiva.
  * Fica em configuracoes "comercial/risco_cancelamento" (lib/risco-cancelamento-core.js). Aqui só lê; o botão
  * Atualizar pede ao servidor para refazer a conta na hora (/api/risco-cancelamento, com o login Microsoft).
- * Também entram os contratos com até 10% pago e NEX entregue (tipo "n"). Cada lote traz corretor e parcelas.
+ * Cada lote traz corretor e parcelas.
  * Barra de atraso mínimo e gráfico por mês previsto filtram a lista.
  */
 (function () {
@@ -20,14 +20,12 @@
   const FILTROS = [
     { id: "z", nome: "0% pago", f: (t) => t.tipo === "z" },
     { id: "w", nome: "Devendo entrada", f: (t) => t.tipo === "w" },
-    { id: "n", nome: "Até 10% pago + NEX entregue", f: (t) => t.tipo === "n" },
     { id: "nex", nome: "NEX em andamento", f: (t) => !!t.nex },
     { id: "susp", nome: "Cláusula suspensiva", f: (t) => !!t.susp }
   ];
   const SERIES = [
     { tipo: "z", nome: "0% pago", cor: "#dc2626" },
-    { tipo: "w", nome: "Devendo entrada", cor: "#f59e0b" },
-    { tipo: "n", nome: "Até 10% + NEX", cor: "#4f46e5" }
+    { tipo: "w", nome: "Devendo entrada", cor: "#f59e0b" }
   ];
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
@@ -86,7 +84,6 @@
 
   function linhaLote(t) {
     const tag = t.tipo === "z" ? `<i class="rk-t z">0% pago</i>`
-      : t.tipo === "n" ? `<i class="rk-t n">${esc(String(t.pctPago).replace(".", ","))}% pago</i>`
       : `<i class="rk-t w">Entrada</i>`;
     const extra = t.susp ? `<i class="rk-t susp">Cláusula</i>`
       : t.nex === "entregue" ? `<i class="rk-t nex">NEX entregue ${dm(t.nexData)}</i>`
@@ -108,8 +105,34 @@
     if (!cv || typeof window.Chart !== "function") return;
     const conta = (tipo, col) => lista.filter((t) => t.tipo === tipo && colunaDe(t, cols) === col).length;
     const usadas = cols.filter((c) => c.id !== "depois" || lista.some((t) => colunaDe(t, cols) === "depois"));
+    // Total de cada coluna escrito em cima da barra empilhada (só as séries visíveis).
+    const totalNaColuna = {
+      id: "rkTotal",
+      afterDatasetsDraw(ch) {
+        const ctx = ch.ctx;
+        const metas = ch.data.datasets.map((d, i) => ch.getDatasetMeta(i)).filter((m) => !m.hidden);
+        ch.data.labels.forEach((_, j) => {
+          let soma = 0, topo = Infinity, x = null;
+          metas.forEach((m) => {
+            const v = Number(ch.data.datasets[m.index].data[j]) || 0;
+            soma += v;
+            const el = m.data[j];
+            if (el && v) { topo = Math.min(topo, el.y); x = el.x; }
+          });
+          if (!soma || x == null) return;
+          ctx.save();
+          ctx.font = "bold 11px Roboto, Arial, sans-serif";
+          ctx.fillStyle = "#0f172a";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(String(soma), x, topo - 3);
+          ctx.restore();
+        });
+      }
+    };
     est.grafico = new window.Chart(cv.getContext("2d"), {
       type: "bar",
+      plugins: [totalNaColuna],
       data: {
         labels: usadas.map((c) => c.nome),
         datasets: SERIES.map((s) => ({
@@ -119,6 +142,7 @@
       },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
+        layout: { padding: { top: 18 } },
         plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } }, tooltip: { mode: "index", intersect: false } },
         scales: { x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10 } } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } } },
         onClick: (ev, els) => {
@@ -143,7 +167,7 @@
       return;
     }
     const D = est.dados;
-    const todos = (D.itens || []).filter((t) => !t.subj).map((t) => Object.assign({}, t, { dias: diasAte(t.cancela) }));
+    const todos = (D.itens || []).filter((t) => !t.subj && t.tipo !== "n").map((t) => Object.assign({}, t, { dias: diasAte(t.cancela) }));
     const cols = colunas();
     const comAtraso = todos.filter((t) => (Number(t.atraso) || 0) > est.minAtraso);
     const q = dobra(est.busca).trim();
@@ -193,7 +217,7 @@
       <div class="vd-busca"><input type="search" id="rk-busca" placeholder="Buscar empreendimento, cliente ou lote" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="rk-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>
       <div class="card rk-emps">${linhas || `<p class="rk-vazio">Nenhum lote com esse filtro.</p>`}</div>
       <details class="rk-regra"><summary>Como a data é prevista</summary>
-        0% pago = sinal não pago. Entrada = parcela de entrada Webro em atraso. Até 10% pago + NEX entregue = contrato com até 10% pago, NEX entregue com AR e nenhum pagamento depois da carta: cai 30 dias depois da entrega. NEX (notificação extrajudicial) entregue: cai 30 dias depois da entrega; NEX enviada: ≈ 45 dias depois do envio; sem NEX: a carta sai aos 31 dias de atraso e cai ≈ 45 dias depois. Cláusula suspensiva: suspende quando o atraso do sinal chega ao prazo do contrato. Sub judice fica fora. Mesma regra do relatório de início de contratos.
+        0% pago = sinal não pago. Entrada = parcela de entrada Webro em atraso. NEX (notificação extrajudicial) entregue: cai 30 dias depois da entrega; NEX enviada: ≈ 45 dias depois do envio; sem NEX: a carta sai aos 31 dias de atraso e cai ≈ 45 dias depois. Cláusula suspensiva: suspende quando o atraso do sinal chega ao prazo do contrato. Sub judice fica fora. Mesma regra do relatório de início de contratos.
       </details>`;
 
     raiz.querySelector("#rk-recalc").onclick = recalcular;

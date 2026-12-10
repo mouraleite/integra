@@ -105,9 +105,12 @@
     const lista = ETAPAS.map((e) => {
       const it = itens.find((x) => String(x.desc || "").toUpperCase().indexOf(e[0]) === 0);
       if (!it || !(num(it.total) > 0)) return null;
-      let c = 0;
-      for (let j = 0; j <= Math.min(i, (it.c || []).length - 1); j++) c += num(it.c[j]);
-      return { nome: e[1], orcado: num(it.total), comprometido: c, pct: c / num(it.total) * 100 };
+      let c = 0, pl = 0;
+      // Contratado: tudo o que já foi contratado (inclui parcelas futuras dos contratos assinados).
+      (it.c || []).forEach((v) => { c += num(v); });
+      for (let j = 0; j <= Math.min(i, (it.p || []).length - 1); j++) pl += num(it.p[j]);
+      // Economia do planejado: o que estava planejado até o mês do IDD menos o que foi contratado até lá.
+      return { nome: e[1], orcado: num(it.total), comprometido: c, planejado: pl, economia: pl - c, pct: c / num(it.total) * 100 };
     }).filter(Boolean);
     const per = /(\d{2})\/(\d{2})\/(\d{4}).*?(\d{2})\/(\d{2})\/(\d{4})/.exec(String(D.periodoObra || ""));
     const tot = ((D.idt && D.idt.linhas) || []).find((l) => l.unidade === "Obra") || {};
@@ -147,22 +150,26 @@
     }).join("");
   }
 
-  function htmlPrazo(o) {
+  function prazoCorrido(o) {
     const a = acompDe(o);
     const ET = est.etapas[o.cc];
+    const fim = (a && (a.cliente || a.tvo_cliente)) || (ET && ET.periodo && ET.periodo.fim) || "";
+    const ini = (ET && ET.periodo && ET.periodo.ini) || ((o.reg.dados.meses || [])[0] ? o.reg.dados.meses[0] + "-01" : "");
+    if (!(ini && fim && fim > ini)) return null;
+    const hoje = new Date().toISOString().slice(0, 10);
+    return { ini, fim, pct: Math.max(0, (Date.parse(hoje) - Date.parse(ini)) / (Date.parse(fim) - Date.parse(ini)) * 100) };
+  }
+
+  function htmlPrazo(o) {
+    const a = acompDe(o);
     const datas = a ? [
       ["Infraestrutura", a.infra], ["Lazer", a.lazer], ["Entrega ao cliente", a.cliente], ["TVO cliente", a.tvo_cliente],
       ["Licença de operação (LO)", a.lo], ["Prazo do contrato (TVO)", a.tvo_contrato]
     ].filter((x) => x[1]) : [];
     const hoje = new Date().toISOString().slice(0, 10);
     const prox = datas.filter((x) => x[1] >= hoje).sort((x, y) => x[1].localeCompare(y[1]))[0];
-    const fim = (a && (a.cliente || a.tvo_cliente)) || (ET && ET.periodo && ET.periodo.fim) || "";
-    const ini = (ET && ET.periodo && ET.periodo.ini) || ((o.reg.dados.meses || [])[0] ? o.reg.dados.meses[0] + "-01" : "");
-    let tempo = "";
-    if (ini && fim && fim > ini) {
-      const p = (Date.parse(hoje) - Date.parse(ini)) / (Date.parse(fim) - Date.parse(ini)) * 100;
-      tempo = `<div class="ob-tempo"><small>Prazo corrido até a entrega ao cliente: <b>${pct(Math.max(0, Math.min(100, p)), 0)}</b> (${dataBr(ini)} a ${dataBr(fim)})</small>${barra(p, "tempo")}</div>`;
-    }
+    const pc = prazoCorrido(o);
+    const tempo = pc ? `<div class="ob-tempo"><small>Início ${dataBr(pc.ini)} · entrega ao cliente ${dataBr(pc.fim)}</small></div>` : "";
     if (!datas.length && !tempo) return `<div class="card"><div class="vd-tit">Prazo</div><p class="ob-vazio">Datas ainda não cadastradas em Engenharia › Acompanhamento de obra.</p></div>`;
     return `<div class="card"><div class="vd-tit">Prazo de finalização</div>${tempo}
       <div class="ob-datas">${datas.map((x) => `<div class="${prox && x === prox ? "prox" : x[1] < hoje ? "passou" : ""}"><span>${esc(x[0])}${prox && x === prox ? " <i>próxima</i>" : ""}</span><b>${dataBr(x[1])}</b></div>`).join("")}</div></div>`;
@@ -170,36 +177,55 @@
 
   function htmlEtapas(o) {
     const ET = est.etapas[o.cc];
-    if (o.cc !== "13900") return `<div class="card"><div class="vd-tit">Etapas</div><p class="ob-vazio">Etapas ainda não cadastradas para esta obra.</p></div>`;
-    if (!ET || ET.carregando) return `<div class="card"><div class="vd-tit">Etapas</div><p class="ob-vazio">Carregando etapas…</p></div>`;
-    if (!ET.lista || !ET.lista.length) return `<div class="card"><div class="vd-tit">Etapas</div><p class="ob-vazio">Não foi possível ler as etapas desta obra.</p></div>`;
+    const tit = `<div class="vd-tit">Etapas e onde está a economia</div>`;
+    if (o.cc !== "13900") return `<div class="card">${tit}<p class="ob-vazio">Detalhe por etapa ainda não cadastrado para esta obra.</p></div>`;
+    if (!ET || ET.carregando) return `<div class="card">${tit}<p class="ob-vazio">Carregando etapas…</p></div>`;
+    if (!ET.lista || !ET.lista.length) return `<div class="card">${tit}<p class="ob-vazio">Não foi possível ler as etapas desta obra.</p></div>`;
     const feitas = ET.lista.filter((e) => e.pct >= 99.95).length;
-    return `<div class="card"><div class="vd-tit">Etapas · ${feitas} de ${ET.lista.length} concluídas</div>
-      ${ET.lista.map((e) => `<div class="ob-etapa${e.pct >= 99.95 ? " ok" : ""}"><div><span>${e.pct >= 99.95 ? "✔ " : ""}${esc(e.nome)}</span><b>${pct(Math.min(e.pct, 100), 0)}</b></div>${barra(e.pct)}</div>`).join("")}
-      <small class="ob-nota">Contratado até ${esc(String(ET.mes).toLowerCase())} ÷ orçado de cada etapa (IDD do Sienge)${ET.medido != null ? ` · medido da obra: ${pct(ET.medido, 1)}` : ""}.</small></div>`;
+    const l = ET.lista.slice().sort((a, b) => b.economia - a.economia);
+    const maior = Math.max(1, ...l.map((e) => Math.abs(e.economia)));
+    const total = l.reduce((t, e) => t + e.economia, 0);
+    const linha = (e) => {
+      const w = Math.abs(e.economia) / maior * 50;
+      const bom = e.economia >= 0;
+      const emContratacao = e.pct < 90;
+      return `<div class="ob-eco">
+        <div class="ob-eco-top"><span>${e.pct >= 99.95 ? "✔ " : ""}${esc(e.nome)}${emContratacao ? ` <i>em contratação</i>` : ""}</span><b class="${bom ? "bom" : "ruim"}">${bom ? "+" : "−"}${mi(Math.abs(e.economia))}</b></div>
+        <div class="ob-eco-barra"><i class="${bom ? "bom" : "ruim"}" style="${bom ? "left:50%" : "right:50%"};width:${w.toFixed(1)}%"></i></div>
+        <small>Contratado ${mi(e.comprometido)} de ${mi(e.planejado)} planejado · ${pct(Math.min(e.pct, 999), 0)} do orçado</small>
+      </div>`;
+    };
+    return `<div class="card">${tit}
+      <p class="ob-nota ob-eco-sub">${feitas} de ${ET.lista.length} etapas 100% contratadas. Verde = economia (contratou abaixo do planejado); vermelho = estouro.</p>
+      ${l.map(linha).join("")}
+      <div class="ob-eco-tot"><span>Total das etapas</span><b class="${total >= 0 ? "bom" : "ruim"}">${total >= 0 ? "economia de " : "estouro de "}${mi(Math.abs(total))}</b></div>
+      <small class="ob-nota">Planejado até ${esc(String(ET.mes).toLowerCase())}; contratado = total dos contratos já fechados (IDD do Sienge)${ET.medido != null ? ` · medido da obra: ${pct(ET.medido, 1)}` : ""}. "Em contratação": menos de 90% do orçado contratado, a economia ainda pode mudar.</small></div>`;
   }
 
   function htmlObra(o) {
-    const pcR = o.orcado ? o.realizado / o.orcado * 100 : 0;
+    const G = window.IntegraCelularGraf;
     const desvio = o.orcado - o.tendencia;
-    const fis = o.fisReal != null ? `<div class="card"><div class="vd-tit">Avanço físico em ${ym(o.ref)}</div>
-        <div class="ob-fis"><span>Realizado <b>${pct(o.fisReal, 1)}</b></span><span>Planejado <b>${pct(o.fisPlan, 1)}</b></span></div>
-        ${barra(o.fisReal)}<small class="ob-nota">${o.fisReal >= o.fisPlan ? "Em dia ou adiantada" : "Atrasada " + pct(o.fisPlan - o.fisReal, 1) + " em relação ao planejado"}.</small></div>` : "";
+    const pc = prazoCorrido(o);
+    const pcR = o.orcado ? o.realizado / o.orcado * 100 : null;
+    const pcP = o.orcado ? o.pago / o.orcado * 100 : null;
+    const verde = [[Infinity, "#1b8253"]];
+    const gauge = (v, opts, kpi) => `<div class="card ob-gv">${G ? G.velocimetro(v, opts) : ""}<div class="ob-gv-kpi">${kpi}</div></div>`;
+    const atrasoFis = o.fisReal != null && o.fisPlan != null ? o.fisPlan - o.fisReal : null;
     return `<button type="button" class="ob-voltar" id="ob-voltar">‹ Todas as obras</button>
       <h2 class="ob-tit">${esc(o.cc)} · ${esc(o.nome)}</h2>
-      <div class="ob-kpis">
-        <div class="vd-kpi destaque"><small>Custo da obra (orçado)</small><b>${mi(o.orcado)}</b></div>
-        <div class="vd-kpi"><small>Já pago</small><b>${mi(o.pago)}</b><span>${pct(o.orcado ? o.pago / o.orcado * 100 : 0, 0)} do custo</span></div>
-        <div class="vd-kpi"><small>Realizado</small><b>${mi(o.realizado)}</b><span>${pct(pcR, 0)} do custo</span></div>
-        <div class="vd-kpi"><small>A realizar</small><b>${mi(o.aRealizar)}</b><span>projeção do RAO</span></div>
+      <div class="ob-gvs">
+        ${gauge(o.fisReal, { rotulo: "Avanço físico", marca: o.fisPlan, faixas: [[Infinity, atrasoFis != null && atrasoFis > 2 ? "#f59e0b" : "#1b8253"]] },
+          o.fisPlan != null ? `planejado <b>${pct(o.fisPlan, 1)}</b>` : "")}
+        ${gauge(pcR, { rotulo: "Custo realizado", faixas: verde }, `<b>${mi(o.realizado)}</b> de ${mi(o.orcado)}`)}
+        ${gauge(pcP, { rotulo: "Pago", faixas: verde }, `<b>${mi(o.pago)}</b> pagos`)}
+        ${gauge(pc ? pc.pct : null, { rotulo: "Prazo corrido", faixas: [[90, "#1b8253"], [100, "#f59e0b"], [Infinity, "#dc2626"]] },
+          pc ? `entrega <b>${dataBr(pc.fim)}</b>` : "sem data de entrega")}
       </div>
-      <div class="card ob-tend"><span>Tendência (realizado + a realizar)</span><b>${mi(o.tendencia)}</b>
-        <small class="${desvio >= 0 ? "bom" : "ruim"}">${desvio >= 0 ? "economia de " : "estouro de "}${mi(Math.abs(desvio))} sobre o orçado</small></div>
-      ${fis}
+      <div class="ob-faixa ${desvio >= 0 ? "bom" : "ruim"}">Tendência <b>${mi(o.tendencia)}</b> · ${desvio >= 0 ? "economia" : "estouro"} de <b>${mi(Math.abs(desvio))}</b> sobre o orçado · a realizar ${mi(o.aRealizar)}</div>
+      ${htmlEtapas(o)}
       <div class="card"><div class="vd-tit">Planejado × realizado (acumulado)</div><div class="ob-graf-box"><canvas id="ob-chart"></canvas></div>
         <small class="ob-nota">Linha tracejada: projeção dos próximos meses.</small></div>
       ${htmlPrazo(o)}
-      ${htmlEtapas(o)}
       <p class="ob-rodape">Base: RAO de ${ym(o.ref)} (Engenharia › Custo da obra).</p>`;
   }
 

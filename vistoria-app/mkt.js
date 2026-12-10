@@ -52,51 +52,36 @@
     if (est.dados && est.dados.faltam && est.dados.faltam.length) setTimeout(() => { if (est.raiz && document.body.contains(est.raiz)) carregar(); }, 25000);
   }
 
-  function barra(p, cls) {
-    return `<div class="mk-barra ${cls || ""}"><i style="width:${Math.max(0, Math.min(100, num(p)))}%"></i></div>`;
-  }
-  const classeConsumo = (p) => (p == null ? "" : p > 100 ? "estourou" : p > 85 ? "alerta" : "");
-
   function limparGraficos() {
     est.graficos.forEach((g) => { try { g.destroy(); } catch (e) {} });
     est.graficos = [];
   }
 
-  function htmlLista(D) {
-    const l = (D.empreendimentos || []).filter((e) => !e.erro || e.verba != null);
-    const t = l.reduce((a, e) => ({ verba: a.verba + num(e.verba), realizado: a.realizado + num(e.realizado), comprometido: a.comprometido + num(e.comprometido) }), { verba: 0, realizado: 0, comprometido: 0 });
-    const disp = t.verba - t.realizado - t.comprometido;
-    const cons = t.verba > 0 ? (t.realizado + t.comprometido) / t.verba * 100 : 0;
-    const linhas = l.slice().sort((a, b) => num(b.consumoPct) - num(a.consumoPct)).map((e) => `<button type="button" class="card mk-item" data-emp="${esc(e.cc)}">
-        <div class="mk-item-top"><b>${esc(e.cc)} · ${esc(e.nome || "")}</b><span>›</span></div>
-        <div class="mk-item-num"><span>Verba <b>${mi(e.verba)}</b></span><span>Gasto <b>${mi(num(e.realizado) + num(e.comprometido))}</b></span><span>Disponível <b class="${num(e.saldo) < 0 ? "neg" : ""}">${mi(e.saldo)}</b></span></div>
-        ${barra(e.consumoPct, classeConsumo(e.consumoPct))}<small>${e.consumoPct == null ? "Sem VGV ou % cadastrado" : pct(e.consumoPct) + " da verba consumida"}${e.custoPorVenda != null ? " · " + mi(e.custoPorVenda) + " por venda" : ""}${e.erro ? " · última leitura falhou" : ""}</small>
-      </button>`).join("");
-    const faltam = (D.faltam || []).length;
-    return `<div class="card mk-topo">
-        <small>Verba de marketing ${esc(String(D.inicio || "").slice(0, 4))} · ${l.length} empreendimentos</small>
-        <b>${mi(t.verba)}</b>
-        ${barra(cons, classeConsumo(cons))}
-        <div class="mk-topo-num"><div><span>Realizado</span><b>${mi(t.realizado)}</b></div><div><span>Comprometido</span><b>${mi(t.comprometido)}</b></div><div><span>Disponível</span><b class="${disp < 0 ? "neg" : "pos"}">${mi(disp)}</b></div></div>
-      </div>
-      ${faltam ? `<p class="mk-aviso">Ainda calculando ${faltam} empreendimento(s). A lista se completa em instantes.</p>` : ""}
-      ${linhas || `<div class="aviso"><b>Nenhum empreendimento</b>Cadastre o % de marketing em Marketing › Configurações no computador.</div>`}
-      <details class="rk-regra"><summary>Como a conta é feita</summary>
-        Verba = VGV do empreendimento × % de marketing (Marketing › Configurações). Realizado = pagamentos e adiantamentos do ano, pela data da baixa, com os impostos retidos. Comprometido = títulos em aberto + previsões. PPC (pedido de compra) e PCT (contrato) só entram enquanto não têm nota; o que já virou nota sai do comprometido, porque o gasto passa a ser a própria nota. Disponível = verba − realizado − comprometido. Centro de custo de MARKETING entra inteiro; nos demais, só as contas do grupo 2.03.05 Marketing. Custo por venda = realizado desde a primeira venda do ano ÷ lotes vendidos menos distratos. Mesma conta da tela Marketing › Budget do computador.
-      </details>`;
+  const CHAVE_EMP = "integra-celular-mkt-emp";
+  const listaEmp = (D) => (D.empreendimentos || []).filter((e) => !e.erro || e.verba != null).slice().sort((a, b) => String(a.cc).localeCompare(String(b.cc), "pt-BR", { numeric: true }));
+  const nomeCurto = (n) => String(n || "").replace(/^[^-]*-\s*/, "").trim() || String(n || "");
+
+  function htmlChips(l, atual) {
+    return `<div class="mk-chips">${l.map((e) => `<button type="button" class="mk-chip${e.cc === atual ? " on" : ""}" data-emp="${esc(e.cc)}"><b>${esc(e.cc)}</b> ${esc(nomeCurto(e.nome))}</button>`).join("")}</div>`;
   }
 
-  function htmlEmp(e) {
+  function htmlEmp(e, D) {
+    const G = window.IntegraCelularGraf;
     const disp = num(e.saldo);
-    return `<button type="button" class="ob-voltar" id="mk-voltar">‹ Todos os empreendimentos</button>
-      <h2 class="ob-tit">${esc(e.cc)} · ${esc(e.nome || "")}</h2>
-      <div class="ob-kpis">
-        <div class="vd-kpi destaque"><small>Verba (budget)</small><b>${mi(e.verba)}</b><span>${pct(e.pct)} de ${mi(e.vgv)} de VGV</span></div>
-        <div class="vd-kpi"><small>Disponível</small><b class="${disp < 0 ? "neg" : "pos"}">${mi(disp)}</b><span>${e.consumoPct == null ? "" : pct(e.consumoPct) + " consumido"}</span></div>
-        <div class="vd-kpi"><small>Realizado</small><b>${mi(e.realizado)}</b><span>pago no ano</span></div>
-        <div class="vd-kpi"><small>Comprometido</small><b>${mi(e.comprometido)}</b><span>${num(e.previsto) ? "inclui " + mi(e.previsto) + " de previsão" : "títulos em aberto"}</span></div>
+    const faltaEste = (D.faltam || []).some((x) => String(x.cc || x) === String(e.cc));
+    const kpi = (rot, v, extra, cls) => `<div class="mk-kpi"><span>${rot}</span><b class="${cls || ""}">${v}</b>${extra ? `<small>${extra}</small>` : ""}</div>`;
+    return `<h2 class="ob-tit">${esc(e.cc)} · ${esc(e.nome || "")}</h2>
+      ${faltaEste ? `<p class="mk-aviso">Ainda calculando este empreendimento. Os números se completam em instantes.</p>` : ""}
+      <div class="card mk-gv">
+        ${G ? G.velocimetro(e.consumoPct, { rotulo: "Verba consumida", grande: true }) : ""}
+        <small class="ob-nota">${e.consumoPct == null ? "Sem VGV ou % de marketing cadastrado." : "Realizado + comprometido sobre a verba do ano."}${e.erro ? " Última leitura falhou." : ""}</small>
+        <div class="mk-kpis">
+          ${kpi("Verba", mi(e.verba), `${pct(e.pct)} do VGV`)}
+          ${kpi("Realizado", mi(e.realizado), "pago no ano")}
+          ${kpi("Comprometido", mi(e.comprometido), num(e.previsto) ? "inclui " + mi(e.previsto) + " previsto" : "em aberto")}
+          ${kpi("Disponível", mi(disp), "", disp < 0 ? "neg" : "pos")}
+        </div>
       </div>
-      <div class="card">${barra(e.consumoPct, classeConsumo(e.consumoPct))}<small class="ob-nota">Realizado + comprometido sobre a verba.</small></div>
       <div class="card"><div class="vd-tit">Custo ao longo do tempo</div><div class="mk-graf-box"><canvas id="mk-tempo"></canvas></div>
         <small class="ob-nota">Barras: gasto do mês. Linha: acumulado do ano × verba.</small></div>
       <div class="card mk-venda"><div class="vd-tit">Custo por venda</div>
@@ -104,7 +89,10 @@
         <div class="mk-graf-box"><canvas id="mk-venda"></canvas></div>
         <small class="ob-nota">${e.inicioCusto ? "Conta o gasto a partir de " + ym(e.inicioCusto) + ", mês da primeira venda do ano." : "Sem vendas no ano."}</small></div>
       ${(e.categorias || []).length ? `<div class="card"><div class="vd-tit">Onde a verba foi usada</div>${e.categorias.map((c) => `<div class="mk-cat"><span>${esc(c.nome)}</span><b>${mi(c.valor)}</b></div>`).join("")}</div>` : ""}
-      <p class="ob-rodape">Período: ${ym(String(est.dados.inicio || ""))} a ${ym(String(est.dados.fim || ""))} · calculado ${new Date(e.calculadoEm || est.dados.calculadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>`;
+      <details class="rk-regra"><summary>Como a conta é feita</summary>
+        Verba = VGV do empreendimento × % de marketing (Marketing › Configurações). Realizado = pagamentos e adiantamentos do ano, pela data da baixa, com os impostos retidos. Comprometido = títulos em aberto + previsões. PPC (pedido de compra) e PCT (contrato) só entram enquanto não têm nota; o que já virou nota sai do comprometido, porque o gasto passa a ser a própria nota. Disponível = verba − realizado − comprometido. Centro de custo de MARKETING entra inteiro; nos demais, só as contas do grupo 2.03.05 Marketing. Custo por venda = realizado desde a primeira venda do ano ÷ lotes vendidos menos distratos. Mesma conta da tela Marketing › Budget do computador.
+      </details>
+      <p class="ob-rodape">Período: ${ym(String(D.inicio || ""))} a ${ym(String(D.fim || ""))} · calculado ${new Date(e.calculadoEm || D.calculadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>`;
   }
 
   function graficos(e) {
@@ -173,14 +161,24 @@
     const em = new Date(D.calculadoEm);
     const hojeTxt = new Date().toDateString() === em.toDateString() ? "hoje" : em.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
     const topo = `<div class="vd-barra"><span>Atualizado ${hojeTxt} às ${em.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="mk-recalc">${est.recalculando ? "Calculando…" : "Atualizar"}</button></div>`;
-    const e = est.emp && (D.empreendimentos || []).find((x) => x.cc === est.emp);
-    if (e) {
-      raiz.innerHTML = topo + htmlEmp(e);
-      raiz.querySelector("#mk-voltar").onclick = () => { est.emp = ""; pintar(); };
-      graficos(e);
+    const l = listaEmp(D);
+    if (!est.emp) { try { est.emp = localStorage.getItem(CHAVE_EMP) || ""; } catch (x) {} }
+    const e = l.find((x) => x.cc === est.emp) || l[0];
+    if (!e) {
+      raiz.innerHTML = topo + `<div class="aviso"><b>Nenhum empreendimento</b>Cadastre o % de marketing em Marketing › Configurações no computador.</div>`;
     } else {
-      raiz.innerHTML = topo + htmlLista(D);
-      raiz.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = () => { est.emp = b.getAttribute("data-emp"); pintar(); window.scrollTo(0, 0); }; });
+      est.emp = e.cc;
+      raiz.innerHTML = topo + htmlChips(l, e.cc) + htmlEmp(e, D);
+      const on = raiz.querySelector(".mk-chip.on");
+      if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "center" });
+      raiz.querySelectorAll("[data-emp]").forEach((b) => {
+        b.onclick = () => {
+          est.emp = b.getAttribute("data-emp");
+          try { localStorage.setItem(CHAVE_EMP, est.emp); } catch (x) {}
+          pintar();
+        };
+      });
+      graficos(e);
     }
     raiz.querySelector("#mk-recalc").onclick = recalcular;
   }
