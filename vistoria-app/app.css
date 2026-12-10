@@ -1083,3 +1083,6 @@ html, body { overscroll-behavior-y: contain; }
 .ini-rk-per { display: block; text-align: right; font-size: .66rem; }
 .ini-rk-vazio { display: block; padding: 10px 2px; }
 .ini-rks.ini-rk { gap: 0; }
+.vd-tit-per { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.vd-tit-per .vd-link { font-size: 12px; white-space: nowrap; }
+.vd-graf .vd-dica { display: block; margin: -4px 0 6px; }

@@ -235,6 +235,8 @@
     const prods = Object.keys(g.produtos).map((nome) => Object.assign({ nome }, g.produtos[nome]))
       .filter((p) => p.vendas || p.distratos)
       .sort((a, b) => (ord.desc ? 1 : -1) * (valor(b, ord.campo) - valor(a, ord.campo)) || b.vendas - a.vendas);
+    const hj = A.todayParts();
+    const ehAtual = est.ano === hj.yNow && est.meses.length === 1 && est.meses[0] === hj.mNow;
     const th = (campo, rot) => `<th><button type="button" class="vd-ord${ord.campo === campo ? " on" : ""}" data-ord="${campo}">${rot}${ord.campo === campo ? (ord.desc ? " ▼" : " ▲") : ""}</button></th>`;
 
     raiz.innerHTML = `${filtrosHtml()}
@@ -252,8 +254,8 @@
             <div><em>No ano · ${esc(ytd)}</em><b class="${k.cls}">${int(k.a)}</b><span>${variacao(k.a, k.aa, k.inv)}</span></div>
           </div></div>`).join("")}
       </div>
-      <div class="card vd-graf"><div class="vd-tit">Vendas, distratos e saldo por mês</div><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
-      <div class="card"><div class="vd-tit">Por empreendimento · ${esc(periodo)}</div><small class="vd-dica">Toque no número de vendas ou distratos para ver o perfil.</small>
+      <div class="card vd-graf"><div class="vd-tit">Vendas, distratos e saldo por mês</div><small class="vd-dica">Toque num mês para ver os empreendimentos daquele mês.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
+      <div class="card" id="vd-tab-card"><div class="vd-tit vd-tit-per"><span>Por empreendimento · ${esc(periodo)}</span>${ehAtual ? "" : `<button type="button" class="vd-link" id="vd-volta-atual">Ver mês atual</button>`}</div><small class="vd-dica">Toque no número de vendas ou distratos para ver o perfil.</small>
         ${prods.length ? `<table class="vd-tab"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
           ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${int(p.vendas)}</button>` : `<span class="vd-num zero">0</span>`}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${int(p.distratos)}</button>` : `<span class="vd-num zero">0</span>`}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
         </tbody></table>` : `<div class="vazio">Nenhuma venda ou distrato no período.</div>`}
@@ -263,6 +265,8 @@
     raiz.querySelector("#vd-todos").onclick = () => { est.meses = A.availableMonths(est.ano); recarregar(false); };
     raiz.querySelector("#vd-atual").onclick = () => { const { yNow, mNow } = A.todayParts(); est.meses = [est.ano === yNow ? mNow : 12]; recarregar(false); };
     raiz.querySelector("#vd-atualizar").onclick = () => recarregar(true);
+    const va = raiz.querySelector("#vd-volta-atual");
+    if (va) va.onclick = () => raiz.querySelector("#vd-atual").click();
     ligarFiltros(raiz, A);
     raiz.querySelectorAll("[data-perfil]").forEach((b) => {
       b.onclick = () => { est.perfil = { tipo: b.getAttribute("data-perfil"), nome: b.getAttribute("data-nome") }; est.pfSel = {}; pintar(); window.scrollTo(0, 0); };
@@ -303,6 +307,22 @@
       };
     });
     desenhar(g.serie);
+    if (est.rolarTabela) {
+      est.rolarTabela = false;
+      const card = raiz.querySelector("#vd-tab-card");
+      if (card && card.scrollIntoView) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  // 10/12/2026: tocar num mês do gráfico filtra a tela (KPIs e tabela) por aquele mês. Tocar de novo volta ao mês atual.
+  function tocarMes(item) {
+    if (!item || !item.year || !item.month) return;
+    const A = C();
+    const so = est.ano === item.year && est.meses.length === 1 && est.meses[0] === item.month;
+    if (so) { const { yNow, mNow } = A.todayParts(); est.ano = yNow; est.meses = [mNow]; }
+    else { est.ano = item.year; est.meses = [item.month]; }
+    est.rolarTabela = true;
+    recarregar(false);
   }
 
   function ligarFiltros(raiz, A) {
@@ -565,7 +585,16 @@
       return g;
     };
     const fmt = (v) => (Number(v) || 0).toLocaleString("pt-BR");
+    const sel = (i) => s[i] && s[i].year === est.ano && est.meses.includes(s[i].month);
+    const apaga = (cor, fraca) => (c) => (sel(c.dataIndex) ? cor(c) : fraca);
     const barra = { borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: "bottom", categoryPercentage: 0.72, barPercentage: 0.9, maxBarThickness: 16, order: 1 };
+    // Clique direto no canvas: o onClick do Chart.js passa por um filtro por quadro e às vezes perde o toque.
+    cv.onclick = (ev) => {
+      const ch = est.grafico;
+      if (!ch) return;
+      const it = ch.getElementsAtEventForMode(ev, "index", { intersect: false }, false);
+      if (it && it.length) tocarMes(s[it[0].index]);
+    };
     est.grafico = new window.Chart(ctx, {
       type: "bar",
       data: {
@@ -574,14 +603,15 @@
           { label: "Saldo", data: s.map((x) => (Number(x.vendas) || 0) - (Number(x.distratos) || 0)), type: "line", order: 0,
             borderColor: "#334155", borderWidth: 2, borderDash: [5, 4], tension: 0.3, cubicInterpolationMode: "monotone", pointRadius: 3, pointHoverRadius: 5,
             pointBackgroundColor: "#fff", pointBorderColor: "#334155", pointBorderWidth: 2 },
-          Object.assign({ label: "Vendas", data: s.map((x) => Number(x.vendas) || 0), backgroundColor: grad("#1b8253", "#6cc59a"), hoverBackgroundColor: "#146c44" }, barra),
-          Object.assign({ label: "Distratos", data: s.map((x) => Number(x.distratos) || 0), backgroundColor: grad("#e11d48", "#fda4af"), hoverBackgroundColor: "#be123c" }, barra)
+          Object.assign({ label: "Vendas", data: s.map((x) => Number(x.vendas) || 0), backgroundColor: apaga(grad("#1b8253", "#6cc59a"), "rgba(27,130,83,.22)"), hoverBackgroundColor: "#146c44" }, barra),
+          Object.assign({ label: "Distratos", data: s.map((x) => Number(x.distratos) || 0), backgroundColor: apaga(grad("#e11d48", "#fda4af"), "rgba(225,29,72,.2)"), hoverBackgroundColor: "#be123c" }, barra)
         ]
       },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
         layout: { padding: { top: 4 } },
         interaction: { mode: "index", intersect: false },
+        onHover: (ev, els) => { const t = ev && ev.native && ev.native.target; if (t) t.style.cursor = els && els.length ? "pointer" : "default"; },
         plugins: {
           legend: { position: "top", align: "end", labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: "600" }, color: "#475569",
             generateLabels: (ch) => ch.data.datasets.map((d, i) => ({ text: d.label, datasetIndex: i, hidden: !ch.isDatasetVisible(i), fontColor: "#475569",
