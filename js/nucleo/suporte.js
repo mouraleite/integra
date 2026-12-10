@@ -66,6 +66,7 @@
         { id: "regra-cartao", label: "Cartão de Crédito" },
         { id: "regra-alcada", label: "Alçada para Desconto" },
         { id: "regra-honorarios-internos", label: "Honorários internos" },
+        { id: "regra-taxa-cessao", label: "Taxa de cessão" },
         { id: "regra-home-office", label: "Escala de home office" }
       ]},
       { id: "extrato", label: "Extrato" },

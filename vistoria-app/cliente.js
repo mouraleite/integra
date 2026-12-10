@@ -270,6 +270,7 @@
     const linha = (id, ic, tit, sub) => `<button type="button" class="acao-linha" ${id}><span class="al-ic">${ic}</span><span class="al-tx"><b>${tit}</b><small>${sub}</small></span><span class="al-seta">›</span></button>`;
     if (est.aba === "atendimento") return `<div class="lista-acoes">
         ${linha('id="g-atend"', "💬", "Abrir atendimento", "Central de relacionamento")}
+        ${linha('id="g-cessao"', "🔁", "Transferir titularidade", "Passar o lote para outra pessoa")}
         ${linha('id="g-pedidos"', "📬", "Meus pedidos", "Atendimentos e simulações")}
         ${linha('id="g-canais"', "📞", "Canais de atendimento", "Telefone, WhatsApp e e-mail")}
       </div>`;
@@ -319,6 +320,11 @@
     const t = document.getElementById("tentar"); if (t) t.onclick = carregar;
     const gi = document.getElementById("g-informe"); if (gi) gi.onclick = painelInforme;
     const gp = document.getElementById("g-pedidos"); if (gp) gp.onclick = painelPedidos;
+    const gcs = document.getElementById("g-cessao"); if (gcs) gcs.onclick = () => {
+      const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro);
+      if (L.length === 1) return painelCessao(L[0]);
+      if (L.length) escolherLote("Transferir titularidade", L, (c) => painelCessao(c));
+    };
     const ga = document.getElementById("g-atend"); if (ga) ga.onclick = () => painelAtendimento();
     const gc = document.getElementById("g-canais"); if (gc) gc.onclick = painelCanais;
     const gd = document.getElementById("g-dados"); if (gd) gd.onclick = painelDados;
@@ -757,13 +763,15 @@
   const PERGUNTA_VOLTA = {
     antecipar: "Conseguiu simular? Se ficou alguma dúvida ou não deu certo, me conte. Precisa de mais alguma coisa?",
     boletos_vencidos: "Conseguiu gerar o boleto? Se não deu certo, me conte. Precisa de mais alguma coisa?",
+    cessao: "Conseguiu enviar o pedido de transferência? Se ficou alguma dúvida, me conte. Precisa de mais alguma coisa?",
     vencimento: "Deu certo a troca do vencimento? Se ficou alguma dúvida, me conte. Precisa de mais alguma coisa?",
     canais: "Encontrou o contato que precisava? Posso ajudar em mais alguma coisa?",
     informe: "Conseguiu baixar o informe? Posso ajudar em mais alguma coisa?",
     outro: "Conseguiu o que precisava? Posso ajudar em mais alguma coisa?"
   };
-  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "📈 Reajuste da parcela", "📅 Trocar vencimento", "🤝 Renegociar dívida", "🏡 Financiar minha casa"];
+  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "📈 Reajuste da parcela", "📅 Trocar vencimento", "🔁 Transferir titularidade", "🤝 Renegociar dívida", "🏡 Financiar minha casa"];
   const SUG_VENC = "📅 Trocar vencimento";
+  const SUG_CESSAO = "🔁 Transferir titularidade";
   const SUG_REAJ = "📈 Reajuste da parcela";
   const SUG_RENEG = "🤝 Renegociar dívida";
   // Sugestão de financiamento: resposta pronta (sem IA), com um botão por lote para mandar a mensagem à central.
@@ -783,6 +791,7 @@
     if (a.tipo === "extrato") return b("📄 Baixar extrato", "");
     if (a.tipo === "canais") return b("📞 Canais de atendimento");
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
+    if (a.tipo === "cessao") return b("🔁 Transferir titularidade" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "vencimento") return b("📅 Trocar vencimento" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "reneg") return b("🤝 Ver propostas" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "financiamento") return b("💬 Receber orientações de financiamento" + (a.lote ? " · " + esc(a.lote) : ""), "");
@@ -834,6 +843,7 @@
             return depois("Abri o WhatsApp da central com a sua mensagem pronta, é só enviar. Nosso time vai te orientar sobre o financiamento. Precisa de mais alguma coisa?");
           }
           if (a.tipo === "reneg") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "boletos_vencidos"; return painelReneg(c); }
+          if (a.tipo === "cessao") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "cessao"; return painelCessao(c); }
           if (a.tipo === "vencimento") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "vencimento"; return painelVencimento(c); }
           if (["boletos_vencidos", "antecipar", "canais", "informe"].includes(a.tipo)) est.voltarChat = a.tipo;
           if (a.tipo === "boletos_vencidos") { const c = ctDe(a.titulo); return c && painelBoletos(c); }
@@ -855,6 +865,13 @@
           C.msgs.push({ papel: "user", texto: "Quero renegociar a minha dívida" }, atr.length
             ? { papel: "assistant", texto: "Vou olhar as condições do seu contrato e mostrar as propostas que estão liberadas para você. Você escolhe a entrada e as parcelas, e a nossa equipe de cobrança confirma.", acoes: atr.map((c) => ({ tipo: "reneg", titulo: c.titulo, lote: atr.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) }
             : { papel: "assistant", texto: "Boa notícia: você não tem parcelas em atraso, então não há dívida para renegociar. 🎉 Posso ajudar em mais alguma coisa?", acoes: [] });
+          guardarChat(C); ocupado = false; redesenhar(); return;
+        }
+        if (t === SUG_CESSAO) {
+          const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro);
+          C.msgs.push({ papel: "user", texto: "Quero transferir a titularidade do meu lote" }, L.length
+            ? { papel: "assistant", texto: "Claro! 🔁 A transferência de titularidade é feita por cessão de direitos. Para pedir, o contrato precisa estar em dia, inclusive com a parcela deste mês. Pelo botão abaixo você envia os dados e os documentos do novo titular para a análise de crédito: CNH (ou RG e CPF), comprovante de endereço e certidão de casamento ou de nascimento.", acoes: L.map((c) => ({ tipo: "cessao", titulo: c.titulo, lote: L.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) }
+            : { papel: "assistant", texto: "Não encontrei contrato para transferir. 😊 Posso ajudar em mais alguma coisa?", acoes: [] });
           guardarChat(C); ocupado = false; redesenhar(); return;
         }
         if (t === SUG_VENC) {
@@ -1078,6 +1095,94 @@
   };
   const pmtR = (v, t, n) => { n = Math.max(0, Math.round(n || 0)); if (!(v > 0) || n < 1) return 0; if (!(t > 0) || n === 1) return v / n; const f = Math.pow(1 + t, n); return v * (t * f) / (f - 1); };
   const r2c = (v) => Math.round(v * 100) / 100;
+  // 10/12/2026: transferência de titularidade (cessão de direitos). Documentos do novo titular para a análise de crédito:
+  // CNH (ou RG + CPF), comprovante de endereço e certidão. Foto reduzida no celular antes de enviar.
+  function reduzirArquivo(file) {
+    return new Promise((ok, falha) => {
+      const rd = new FileReader();
+      rd.onerror = () => falha(new Error("Não consegui ler o arquivo."));
+      if (!/^image\/(jpe?g|png|webp|heic|heif)/i.test(file.type)) {
+        if (file.type !== "application/pdf") return falha(new Error("Envie uma foto ou um PDF."));
+        if (file.size > 3.4 * 1024 * 1024) return falha(new Error("PDF grande demais (máximo 3,4 MB). Tire uma foto do documento."));
+        rd.onload = () => ok(String(rd.result)); return rd.readAsDataURL(file);
+      }
+      rd.onload = () => {
+        const img = new Image();
+        img.onerror = () => falha(new Error("Não consegui abrir a foto. Tente outra."));
+        img.onload = () => {
+          const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+          const cv = document.createElement("canvas"); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+          cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+          ok(cv.toDataURL("image/jpeg", 0.8));
+        };
+        img.src = String(rd.result);
+      };
+      rd.readAsDataURL(file);
+    });
+  }
+  async function painelCessao(c) {
+    painel("Transferir titularidade", `<div class="giro"></div><p class="sub" style="text-align:center">Vendo as condições do seu contrato…</p>`);
+    let R;
+    try { R = await api("cessao-opcoes", { titulo: c.titulo }); }
+    catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>${CANAIS}`, escritorio); }
+    const txTaxa = R.taxa ? `Há uma taxa de cessão de <b>${brl(R.taxa.valor).replace(/,00$/, "")}</b> (valor de ${esc(R.taxa.ano)}), cobrada pela equipe depois da análise.` : "Há uma taxa de cessão, que a equipe informa depois da análise.";
+    if (!R.pode) {
+      return corpoPainel(`<div class="${R.andamento ? "ok" : "erro"}">${esc(R.motivo)}</div>
+        ${R.andamento ? "" : `<div class="lista-acoes"><button type="button" class="acao-linha" id="cs-bol"><span class="al-ic">📄</span><span class="al-tx"><b>${R.atraso ? "Gerar boleto das vencidas" : "Ver o boleto deste mês"}</b></span><span class="al-seta">›</span></button></div>`}`, (raiz) => {
+        const b1 = raiz.querySelector("#cs-bol"); if (b1) b1.onclick = () => painelBoletos(c);
+      });
+    }
+    const st = { doc: "cnh", ec: "", feitos: {}, dados: { nome: "", cpf: "", email: "", celular: "" } };
+    const item = (tipo, nome, dica) => `<div class="cs-doc${st.feitos[tipo] ? " ok" : ""}" data-doc="${tipo}"><span>${st.feitos[tipo] ? "✅" : "📎"}</span><span class="cs-tx"><b>${nome}</b><small>${st.feitos[tipo] ? "Enviado · toque para trocar" : dica}</small></span>
+      <label class="btn sec cs-bt">${st.feitos[tipo] ? "Trocar" : "Enviar"}<input type="file" accept="image/*,application/pdf" data-up="${tipo}" hidden></label></div>`;
+    const html = () => `<p class="sub">A transferência de titularidade é feita por <b>cessão de direitos</b>: o lote passa para outra pessoa, que vira o novo titular do contrato. A equipe faz a análise de crédito do novo titular. ${txTaxa}</p>
+      <div class="grupo">Dados do novo titular</div>
+      <div class="campo"><label for="cs-nome">Nome completo</label><input id="cs-nome" autocomplete="off" value="${esc(st.dados.nome)}"></div>
+      <div class="campo"><label for="cs-cpf">CPF</label><input id="cs-cpf" inputmode="numeric" maxlength="14" value="${esc(st.dados.cpf)}"></div>
+      <div class="campo"><label for="cs-email">E-mail</label><input id="cs-email" type="email" autocomplete="off" value="${esc(st.dados.email)}"></div>
+      <div class="campo"><label for="cs-cel">Celular com DDD</label><input id="cs-cel" inputmode="tel" maxlength="15" value="${esc(st.dados.celular)}"></div>
+      <div class="campo"><label>Estado civil</label><div class="chips">${[["solteiro", "Solteiro(a)"], ["casado", "Casado(a)"], ["uniao_estavel", "União estável"], ["divorciado", "Divorciado(a)"], ["viuvo", "Viúvo(a)"]].map(([k, t]) => `<button type="button" data-ec="${k}" class="${st.ec === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
+      <div class="grupo">Documentos do novo titular</div>
+      <div class="chips" style="margin-bottom:8px"><button type="button" data-dc="cnh" class="${st.doc === "cnh" ? "on" : ""}">Tenho a CNH</button><button type="button" data-dc="rgcpf" class="${st.doc === "rgcpf" ? "on" : ""}">RG e CPF</button></div>
+      ${st.doc === "cnh" ? item("cnh", "CNH", "Foto da CNH aberta (frente e verso) ou o PDF da CNH digital") : item("rg", "RG", "Foto do RG (frente e verso)") + item("cpf", "CPF", "Foto do CPF")}
+      ${item("endereco", "Comprovante de endereço", "Conta de luz, água ou telefone recente")}
+      ${item("certidao", st.ec === "casado" ? "Certidão de casamento" : st.ec ? "Certidão de nascimento" : "Certidão de casamento ou nascimento", st.ec === "casado" ? "Foto ou PDF da certidão de casamento" : "Foto ou PDF da certidão")}
+      <button type="button" class="btn lg" id="cs-env">Enviar para análise</button><div id="cs-res"></div>
+      <p class="sub" style="font-size:.8rem">Seus documentos ficam guardados com segurança e são usados só para a análise da transferência.</p>`;
+    const guardar = (raiz) => { const v = (id) => (raiz.querySelector(id) || {}).value || ""; st.dados = { nome: v("#cs-nome"), cpf: v("#cs-cpf"), email: v("#cs-email"), celular: v("#cs-cel") }; };
+    const ligar = (raiz) => {
+      raiz.querySelectorAll("[data-ec]").forEach((b) => { b.onclick = () => { guardar(raiz); st.ec = b.getAttribute("data-ec"); corpoPainel(html(), ligar); }; });
+      raiz.querySelectorAll("[data-dc]").forEach((b) => { b.onclick = () => { guardar(raiz); st.doc = b.getAttribute("data-dc"); corpoPainel(html(), ligar); }; });
+      raiz.querySelectorAll("[data-up]").forEach((inp) => {
+        inp.onchange = async () => {
+          const f = inp.files && inp.files[0]; if (!f) return;
+          const tipo = inp.getAttribute("data-up"), box = inp.closest(".cs-doc"), sm = box.querySelector("small");
+          sm.textContent = "Enviando…";
+          try {
+            const b64 = await reduzirArquivo(f);
+            await api("cessao-arquivo", { rascunho: R.rascunho, tipo, nome: f.name, base64: b64 });
+            st.feitos[tipo] = true; guardar(raiz); corpoPainel(html(), ligar);
+          } catch (e) { sm.textContent = e.message || "Não foi possível enviar."; sm.style.color = "#b91c1c"; }
+        };
+      });
+      raiz.querySelector("#cs-env").onclick = async (ev) => {
+        guardar(raiz);
+        const bt = ev.currentTarget, res = raiz.querySelector("#cs-res");
+        const falta = !st.ec ? "Escolha o estado civil do novo titular." : st.doc === "cnh" ? (!st.feitos.cnh ? "Envie a CNH do novo titular." : "") : (!st.feitos.rg || !st.feitos.cpf ? "Envie o RG e o CPF do novo titular." : "");
+        const falta2 = falta || (!st.feitos.endereco ? "Envie o comprovante de endereço." : !st.feitos.certidao ? "Envie a certidão." : "");
+        if (falta2) { res.innerHTML = `<div class="erro">${esc(falta2)}</div>`; return; }
+        bt.disabled = true; bt.textContent = "Enviando…";
+        try {
+          const o = await api("cessao-enviar", { titulo: c.titulo, rascunho: R.rascunho, cessionario: Object.assign({ estadoCivil: st.ec }, st.dados) });
+          est.pedidos = null;
+          corpoPainel(`<div class="ok">Recebemos o seu pedido! ✅ Protocolo <b>${esc(o.protocolo)}</b>.</div>
+            <p class="sub">A nossa equipe vai fazer a análise de crédito do novo titular e responder em <b>Meus pedidos</b>. Se faltar alguma coisa, a gente avisa.</p>`);
+        } catch (e) { bt.disabled = false; bt.textContent = "Enviar para análise"; res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+      };
+    };
+    corpoPainel(html(), ligar);
+  }
+
   // 10/12/2026: troca de vencimento com as regras do Integra (10, 15 ou 20; em dia; vale a partir do mês que vem).
   async function painelVencimento(c) {
     painel("Trocar vencimento", `<div class="giro"></div><p class="sub" style="text-align:center">Vendo as regras do seu contrato…</p>`);
@@ -1195,7 +1300,7 @@
     try {
       const o = await api("pedidos");
       const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado" };
-      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
+      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
           ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
     } catch (e) { corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }

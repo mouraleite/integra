@@ -617,6 +617,7 @@
   function resumoPedidoCliente(p) {
     const d = p.detalhe || {};
     if (p.tipo === "atendimento") return "Atendimento · " + (d.assunto || "assunto não informado");
+    if (p.tipo === "cessao") { const c = d.cessionario || {}; return "Transferência para " + (c.nome || "novo titular") + (c.email ? " · " + c.email : "") + (c.celular ? " · " + c.celular : "") + (d.taxa ? " · taxa " + brl(d.taxa.valor) + " (" + d.taxa.ano + ")" : ""); }
     if (p.tipo === "antecipacao") return `${(d.parcelas || []).length} parcela(s) · ${brl(d.final != null ? d.final : d.original)} até ${dataBr(d.vencimento)}`;
     return `Atraso ${brl(d.total)} · entrada ${d.entradaPct || 0}% (${brl(d.entrada)})${d.parcelas ? ` + ${d.parcelas}x de ${brl(d.valorParcela)}` : " à vista"}`;
   }
@@ -626,9 +627,9 @@
     if (!L.length) return "";
     const novos = L.filter((p) => p.status === "novo").length;
     return `<div class="card m2-lista"><div class="m2-lista-tit"><b>📲 Pedidos da Área do cliente</b><span>${novos} novo${novos === 1 ? "" : "s"} · ${L.length - novos} em atendimento</span></div>
-      ${L.map((p) => `<button type="button" class="c3-mp" data-pc="${esc(p.id)}"><span><b>${p.tipo === "antecipacao" ? "⏩" : p.tipo === "atendimento" ? "💬" : "🤝"} ${esc(p.cliente || "Cliente")}</b><small>${esc([p.unidade, p.empreendimento, p.titulo ? "título " + p.titulo : ""].filter(Boolean).join(" · "))}</small></span><i class="${p.status === "novo" ? "" : "ok"}">${p.status === "novo" ? "Novo" : "Em atendimento"}</i></button>
-        ${est.pcAberto === p.id ? `<div class="c3-ped"><div class="c3-ped-top"><b>${p.tipo === "antecipacao" ? "Antecipação" : p.tipo === "atendimento" ? "Atendimento" : "Renegociação"}</b><span>${dataHora(p.criado_em)}${p.atendido_por ? " · " + esc(p.atendido_por) : ""}</span></div>
-          <div class="c3-ped-msg">${esc(resumoPedidoCliente(p))}${p.mensagem ? `<br><i>“${esc(p.mensagem)}”</i>` : ""}</div>
+      ${L.map((p) => `<button type="button" class="c3-mp" data-pc="${esc(p.id)}"><span><b>${p.tipo === "antecipacao" ? "⏩" : p.tipo === "atendimento" ? "💬" : p.tipo === "cessao" ? "🔁" : "🤝"} ${esc(p.cliente || "Cliente")}</b><small>${esc([p.unidade, p.empreendimento, p.titulo ? "título " + p.titulo : ""].filter(Boolean).join(" · "))}</small></span><i class="${p.status === "novo" ? "" : "ok"}">${p.status === "novo" ? "Novo" : "Em atendimento"}</i></button>
+        ${est.pcAberto === p.id ? `<div class="c3-ped"><div class="c3-ped-top"><b>${p.tipo === "antecipacao" ? "Antecipação" : p.tipo === "atendimento" ? "Atendimento" : p.tipo === "cessao" ? "Transferência de titularidade" : "Renegociação"}</b><span>${dataHora(p.criado_em)}${p.atendido_por ? " · " + esc(p.atendido_por) : ""}</span></div>
+          <div class="c3-ped-msg">${esc(resumoPedidoCliente(p))}${p.mensagem ? `<br><i>“${esc(p.mensagem)}”</i>` : ""}${p.tipo === "cessao" && p.detalhe && Array.isArray(p.detalhe.documentos) ? `<br>Documentos para a análise de crédito: ${p.detalhe.documentos.filter((x) => /^https:\/\//.test(x.url || "")).map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.nome)}</a>`).join(" · ")}` : ""}</div>
           <div class="c3-form">${p.status === "novo" ? `<button type="button" class="vd-link" data-pc-atender="${esc(p.id)}">Assumir atendimento</button>` : ""}
             <textarea id="pc-resp-${esc(p.id)}" rows="2" placeholder="Resposta para o cliente (aparece em Meus pedidos)"></textarea>
             <div style="display:flex;gap:8px;margin-top:6px"><button type="button" class="btn" data-pc-fim="${esc(p.id)}" data-st="concluido">Responder e concluir</button><button type="button" class="vd-link" data-pc-fim="${esc(p.id)}" data-st="recusado">Recusar</button></div></div></div>` : ""}`).join("")}

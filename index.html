@@ -1588,7 +1588,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2443 &nbsp;&middot;&nbsp; 10/12/2026
+            v1.0.2444 &nbsp;&middot;&nbsp; 10/12/2026
           </span>
         </div>
       </div>
@@ -5738,6 +5738,7 @@ Promitente comprador(a)</textarea>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-alcada')" id="btn-regra-alcada"><i data-lucide="badge-percent"></i> Alçada para Desconto</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-alcada-distrato')" id="btn-regra-alcada-distrato"><i data-lucide="file-minus"></i> Alçada para Distrato</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-honorarios-internos')" id="btn-regra-honorarios-internos"><i data-lucide="coins"></i> Honorários internos</button>
+                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-taxa-cessao')" id="btn-regra-taxa-cessao"><i data-lucide="repeat"></i> Taxa de cessão</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-home-office')" id="btn-regra-home-office"><i data-lucide="house"></i> Escala de home office</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-envio-relatorios')" id="btn-regra-envio-relatorios"><i data-lucide="mail"></i> Envio de relatórios</button>
             </div>
@@ -6316,6 +6317,9 @@ Promitente comprador(a)</textarea>
               <!-- ABA: Alçada para Distrato -->
               <div id="content-regra-alcada-distrato" class="regra-tab-content" style="display: none;"></div>
 
+              <div id="content-regra-taxa-cessao" class="regra-tab-content" style="display: none;">
+                <div id="taxa-cessao-box"></div>
+              </div>
               <div id="content-regra-honorarios-internos" class="regra-tab-content" style="display: none;">
                 <p class="hon-internos-intro">O valor entra no Firebase assim que o percentual é preenchido. O relatório Comissão interna usa os dois percentuais.</p>
                 <section class="alcada-card hon-internos-card">
@@ -9233,7 +9237,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2443"></script>
+  <script defer src="js/nucleo/data.js?v=2444"></script>
   <script defer src="js/nucleo/sienge-api.js?v=e43c0283e9"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
@@ -9242,7 +9246,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=9ffad13be0"></script>
+  <script defer src="js/nucleo/app.js?v=d0f84d2694"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=b9d3ac6de7"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
@@ -9270,7 +9274,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/financeiro/gerar-pagamento.js?v=9af2874c8d"></script>
     <script defer src="js/financeiro/cartao-conciliacao.js?v=1a15723e9d"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=2a63070ced"></script>
-    <script defer src="js/financeiro/cartao-config.js?v=2443"></script>
+    <script defer src="js/financeiro/cartao-config.js?v=2444"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=71344294aa"></script>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
@@ -9293,7 +9297,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=a8570624be"></script>
   <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
   <script defer src="js/nucleo/config-users.js?v=945d6085bc"></script>
-  <script defer src="js/nucleo/suporte.js?v=eb7f564477"></script>
+  <script defer src="js/nucleo/suporte.js?v=9c374fec79"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=fb6b8755b6"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=6cee677729"></script>
   <script defer src="js/nucleo/escala-home-office.js?v=aedf18be1f"></script>
@@ -9301,8 +9305,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=7088bae237"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2443"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2444"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=74a083ff85"></script>
+  <script defer src="js/cobranca/taxa-cessao.js?v=e449e78237"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
   <script defer src="js/cobranca/doc-assinatura.js?v=335d81792c"></script>
   <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=6ae89f5bd1"></script>

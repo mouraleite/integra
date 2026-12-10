@@ -338,3 +338,10 @@ main.com-nav { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 .acao-linha .al-tx b { display: block; font-size: .92rem; }
 .acao-linha .al-tx small { display: block; font-size: .74rem; color: var(--suave); }
 .acao-linha .al-seta { margin-left: auto; font-size: 1.4rem; color: var(--suave); }
+
+/* 10/12/2026: transferência de titularidade (documentos do novo titular) */
+.cs-doc { display: flex; align-items: center; gap: 10px; border: 1px solid #dbe7df; border-radius: 12px; padding: 10px 12px; margin: 8px 0; background: #fff; }
+.cs-doc.ok { border-color: #9fd3b4; background: #f3fbf6; }
+.cs-doc .cs-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cs-doc .cs-tx small { color: #64748b; font-size: .8rem; }
+.cs-doc .cs-bt { padding: 8px 12px; font-size: .85rem; cursor: pointer; white-space: nowrap; }

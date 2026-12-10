@@ -8442,6 +8442,9 @@ window.switchRegrasTab = function(tabId) {
   if (tabId === "regra-negociacao" && typeof window.paintRenegotiationBlockSummary === "function") {
     window.paintRenegotiationBlockSummary();
   }
+  if (tabId === "regra-taxa-cessao" && window.TaxaCessao && typeof window.TaxaCessao.render === "function") {
+    window.TaxaCessao.render();
+  }
   if (tabId === "regra-honorarios-internos" && typeof window.paintHonorariosInternosPct === "function") {
     window.paintHonorariosInternosPct();
   }

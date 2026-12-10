@@ -43,7 +43,7 @@ function lerCorpo(req) {
   return new Promise((ok) => {
     const partes = [];
     let tam = 0;
-    req.on("data", (c) => { tam += c.length; if (tam < 20000) partes.push(c); });
+    req.on("data", (c) => { tam += c.length; if (tam < 6e6) partes.push(c); }); // 10/12/2026: documentos da cessão (até ~3,5 MB em base64)
     req.on("end", () => { try { ok(JSON.parse(Buffer.concat(partes).toString("utf8") || "{}")); } catch (e) { ok({}); } });
     req.on("error", () => ok({}));
   });
@@ -1364,6 +1364,142 @@ async function vencimentoPedir(s, corpo, ip) {
   }
   return { ok: true, assinatura: extra.assinatura, email: email ? mascararEmail(email) : "", novo, original: regra.original };
 }
+/* ---------------- transferência de titularidade / cessão de direitos (10/12/2026) ----------------
+   Regras: cliente em dia, inclusive com a parcela do mês corrente; documentos do cessionário para a análise de
+   crédito (CNH, ou RG + CPF; comprovante de endereço; certidão de casamento ou de nascimento). Taxa de cessão em
+   Contas a receber > Configurações > Taxa de cessão (settings/taxa_cessao, { valores: { "2026": 1500 } }): o valor de
+   cada ano é o cadastrado; sem cadastro, o do ano anterior reajustado em dezembro pelo IPCA de 12 meses (dez a nov),
+   arredondado ao real, e vale de janeiro a dezembro. O pedido vai para cliente_pedidos (tipo cessao) e relacionamento@. */
+const DOCS_CESSAO = { cnh: "CNH", rg: "RG", cpf: "CPF", endereco: "Comprovante de endereço", certidao: "Certidão de casamento ou nascimento" };
+function taxaDoAno(valores, taxasIpca, ano) {
+  const anos = Object.keys(valores || {}).map(Number).filter((a) => a <= ano && Number(valores[a]) > 0).sort((a, b) => a - b);
+  if (!anos.length) return null;
+  const a0 = anos[anos.length - 1];
+  let valor = Math.round(Number(valores[a0])), ipcaPct = null;
+  for (let a = a0 + 1; a <= ano; a++) {
+    const r = acumulado12(taxasIpca || {}, 11, a - 1, 0); // 12 meses até novembro do ano anterior
+    if (!r.fechado) return { valor, ano: a - 1, vigenteDesde: a - 1, origem: a - 1 === a0 ? "cadastrado" : "calculado", ipcaPct, semIpca: true };
+    valor = Math.round(valor * (1 + r.pct / 100)); ipcaPct = r.pct;
+  }
+  return { valor, ano, origem: a0 === ano ? "cadastrado" : "calculado", ipcaPct };
+}
+async function taxaCessaoVigente(hoje) {
+  const cfg = await lerSettingJson("settings/taxa_cessao");
+  const ano = Number(String(hoje).slice(0, 4));
+  const valores = cfg.valores || {};
+  let taxas = {};
+  if (!(Number(valores[ano]) > 0)) { try { taxas = await serieBcb("433"); } catch (e) {} }
+  return taxaDoAno(valores, taxas, ano);
+}
+function regraCessao(b, lp, hoje) {
+  const fimMes = hoje.slice(0, 8) + String(new Date(Number(hoje.slice(0, 4)), Number(hoje.slice(5, 7)), 0).getDate()).padStart(2, "0");
+  const venc = (lp.abertas || []).filter((x) => x.venc && x.venc < hoje);
+  const doMes = (lp.abertas || []).filter((x) => x.venc && x.venc >= hoje && x.venc <= fimMes);
+  if (venc.length) return { motivo: "Para transferir a titularidade, o contrato precisa estar em dia: há " + (venc.length === 1 ? "1 parcela vencida" : venc.length + " parcelas vencidas") + ".", atraso: true };
+  if (doMes.length) return { motivo: "Para transferir a titularidade, a parcela deste mês (vence em " + brData(doMes[0].venc) + ") também precisa estar paga. Depois de pagar, é só voltar aqui. 😊", doMes: true };
+  return {};
+}
+const pastaCessao = (s, rascunho) => "cessao-cliente/" + sha(s.cpf).slice(0, 12) + "/" + String(rascunho).replace(/[^a-z0-9]/gi, "").slice(0, 24);
+async function cessaoEmAndamento(titulo) {
+  const r = await supabaseAdmin().from("cliente_pedidos").select("id").eq("tipo", "cessao").eq("titulo", String(titulo)).in("status", ["novo", "em_atendimento"]).limit(1);
+  return !!(r && r.data && r.data.length);
+}
+async function cessaoOpcoes(s, corpo) {
+  const titulo = so(corpo.titulo);
+  const b = await tituloDoCliente(s, titulo);
+  const lp = await lerParcelas(titulo);
+  const regra = regraCessao(b, lp, todayIsoSP());
+  let taxa = null;
+  try { taxa = await taxaCessaoVigente(todayIsoSP()); } catch (e) {}
+  if (regra.motivo) return { pode: false, motivo: regra.motivo, atraso: !!regra.atraso, taxa };
+  if (await cessaoEmAndamento(titulo)) return { pode: false, andamento: true, motivo: "Já recebemos um pedido de transferência deste contrato. A equipe está analisando e responde em Meus pedidos.", taxa };
+  return { pode: true, taxa, rascunho: crypto.randomBytes(9).toString("hex") };
+}
+function tipoArquivo(buf) {
+  if (buf.slice(0, 4).toString("latin1") === "%PDF") return ["pdf", "application/pdf"];
+  if (buf[0] === 0xff && buf[1] === 0xd8) return ["jpg", "image/jpeg"];
+  if (buf.slice(1, 4).toString("latin1") === "PNG") return ["png", "image/png"];
+  return null;
+}
+async function cessaoArquivo(s, corpo, ip) {
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
+  const tipo = String(corpo.tipo || "");
+  if (!DOCS_CESSAO[tipo] || !corpo.rascunho) throw Object.assign(new Error("Documento inválido."), { http: 400 });
+  if (await contarLog(s.cpf, "cessao_arquivo", 864e5) >= 30) throw Object.assign(new Error("Muitos envios hoje. Tente de novo amanhã ou fale com a central."), { http: 429 });
+  const buf = Buffer.from(String(corpo.base64 || "").replace(/^data:[^,]*,/, ""), "base64");
+  if (buf.length < 200) throw Object.assign(new Error("Arquivo vazio."), { http: 400 });
+  if (buf.length > 3.5 * 1024 * 1024) throw Object.assign(new Error("Arquivo grande demais (máximo 3,5 MB). Tire uma foto ou envie um PDF menor."), { http: 413 });
+  const t = tipoArquivo(buf);
+  if (!t) throw Object.assign(new Error("Envie uma foto (JPG ou PNG) ou um PDF."), { http: 415 });
+  const pasta = pastaCessao(s, corpo.rascunho);
+  const db = supabaseAdmin();
+  const ant = await db.storage.from("arquivos").list(pasta);
+  const velhos = ((ant && ant.data) || []).filter((f) => f.name.startsWith(tipo + ".")).map((f) => pasta + "/" + f.name);
+  if (velhos.length) await db.storage.from("arquivos").remove(velhos);
+  const up = await db.storage.from("arquivos").upload(pasta + "/" + tipo + "." + t[0], buf, { contentType: t[1], upsert: true });
+  if (up.error) throw Object.assign(new Error("Não foi possível guardar o arquivo agora. Tente de novo."), { http: 502 });
+  await registrar(s.cpf, "cessao_arquivo", null, { tipo }, ip);
+  return { ok: true, tipo };
+}
+async function cessaoEnviar(s, corpo, ip) {
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
+  const titulo = so(corpo.titulo);
+  if (await contarLog(s.cpf, "pedido", 864e5) >= MAX_PEDIDOS_DIA) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A equipe vai responder em breve."), { http: 429 });
+  const b = await tituloDoCliente(s, titulo);
+  const regra = regraCessao(b, await lerParcelas(titulo), todayIsoSP());
+  if (regra.motivo) throw Object.assign(new Error(regra.motivo), { http: 409 });
+  if (await cessaoEmAndamento(titulo)) throw Object.assign(new Error("Já existe um pedido de transferência deste contrato em análise."), { http: 409 });
+  const c = corpo.cessionario || {};
+  const cs = {
+    nome: String(c.nome || "").trim().replace(/\s+/g, " ").slice(0, 120), cpf: so(c.cpf), email: String(c.email || "").trim().toLowerCase().slice(0, 120),
+    celular: so(c.celular).slice(0, 13), estadoCivil: ["solteiro", "casado", "divorciado", "viuvo", "uniao_estavel"].includes(c.estadoCivil) ? c.estadoCivil : ""
+  };
+  const erro = (m) => { throw Object.assign(new Error(m), { http: 400 }); };
+  if (cs.nome.split(" ").length < 2) erro("Informe o nome completo do novo titular.");
+  if (!cpfValido(cs.cpf)) erro("O CPF do novo titular não é válido.");
+  if (cs.cpf === s.cpf) erro("O novo titular precisa ser outra pessoa.");
+  if (!emailOk(cs.email)) erro("Informe um e-mail válido do novo titular.");
+  if (cs.celular.length < 10) erro("Informe o celular do novo titular com DDD.");
+  if (!cs.estadoCivil) erro("Informe o estado civil do novo titular.");
+  const pasta = pastaCessao(s, corpo.rascunho || "");
+  const db = supabaseAdmin();
+  const lista = ((await db.storage.from("arquivos").list(pasta)).data) || [];
+  const tem = (t) => lista.find((f) => f.name.startsWith(t + "."));
+  if (!tem("cnh") && !(tem("rg") && tem("cpf"))) erro("Envie a CNH ou o RG e o CPF do novo titular.");
+  if (!tem("endereco")) erro("Envie o comprovante de endereço do novo titular.");
+  if (!tem("certidao")) erro("Envie a certidão de " + (cs.estadoCivil === "casado" ? "casamento" : "nascimento") + " do novo titular.");
+  const documentos = [];
+  for (const t of Object.keys(DOCS_CESSAO)) {
+    const f = tem(t); if (!f) continue;
+    const caminho = pasta + "/" + f.name;
+    const u = await db.storage.from("arquivos").createSignedUrl(caminho, 60 * 86400);
+    documentos.push({ tipo: t, nome: DOCS_CESSAO[t], caminho, url: (u.data && u.data.signedUrl) || "" });
+  }
+  let taxa = null;
+  try { taxa = await taxaCessaoVigente(todayIsoSP()); } catch (e) {}
+  const est = ((await db.from("estoque_comercial").select("enterprise_name, name").eq("receivable_bill_id", titulo).limit(5)).data) || [];
+  const emp = String((est[0] && est[0].enterprise_name) || "").trim(), uni = est.map((x) => x.name).filter(Boolean).join(", ");
+  const ins = await db.from("cliente_pedidos").insert({
+    tipo: "cessao", cpf: s.cpf, customer_id: String(b.customerId), cliente: s.nome || "", titulo, empreendimento: emp, unidade: uni,
+    detalhe: { cessionario: cs, taxa, documentos }, mensagem: String(corpo.mensagem || "").slice(0, 1000)
+  }).select("id").single();
+  if (ins.error) throw ins.error;
+  await registrar(s.cpf, "pedido", titulo, { tipo: "cessao", id: ins.data.id, docs: documentos.map((d) => d.tipo) }, ip);
+  if (graphMailConfigured()) {
+    const e = (v) => String(v || "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+    const EC = { solteiro: "Solteiro(a)", casado: "Casado(a)", divorciado: "Divorciado(a)", viuvo: "Viúvo(a)", uniao_estavel: "União estável" };
+    sendMail({ to: EMAIL_RELACIONAMENTO, replyTo: cs.email,
+      subject: "Área do cliente · Transferência de titularidade · Título " + titulo,
+      html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a"><p><b>Pedido de transferência de titularidade (cessão de direitos) pela Área do cliente.</b></p>
+        <p>Cedente: <b>${e(s.nome)}</b> · título ${e(titulo)}${emp ? " · " + e(emp) : ""}${uni ? " · " + e(uni) : ""}</p>
+        <p>Novo titular: <b>${e(cs.nome)}</b> · CPF ${e(cs.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4"))} · ${e(cs.email)} · ${e(cs.celular)} · ${e(EC[cs.estadoCivil])}</p>
+        <p>Documentos para a análise de crédito (links válidos por 60 dias):<br>${documentos.map((d) => `<a href="${e(d.url)}">${e(d.nome)}</a>`).join("<br>")}</p>
+        ${taxa ? `<p>Taxa de cessão vigente: <b>R$ ${e(Math.round(taxa.valor).toLocaleString("pt-BR"))},00</b> (${e(taxa.ano)}).</p>` : ""}
+        <p style="color:#64748b;font-size:12px">Responda pelo app (Cobrança › Pedidos da Área do cliente) para o cliente ver em Meus pedidos.</p></div>` })
+      .catch((x) => console.warn("[cliente] e-mail da cessão: " + x.message));
+  }
+  return { ok: true, id: ins.data.id, protocolo: String(ins.data.id).slice(0, 8).toUpperCase(), taxa };
+}
 async function vencimentosDoCliente(s) {
   const r = await supabaseAdmin().from("relacionamento_docs_assinatura").select("id, titulo, status, extra, created_at, lancado_em")
     .eq("tipo", "vencimento").filter("extra->>origem", "eq", "area_cliente").in("extra->>customerId", s.customer_ids.map(String)).order("created_at", { ascending: false }).limit(10);
@@ -1400,7 +1536,7 @@ async function meusPedidos(s) {
 /* ---------------- assistente de IA (Claude) ---------------- */
 let _ia = null;
 function ia() {
-  return _ia || (_ia = require("./cliente-ia").criar({ contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice }));
+  return _ia || (_ia = require("./cliente-ia").criar({ contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente }));
 }
 
 module.exports = async function handler(req, res) {
@@ -1444,6 +1580,9 @@ module.exports = async function handler(req, res) {
     if (acao === "alertas") return responder(res, 200, await alertas(s, corpo, ip));
     if (acao === "pedido") return responder(res, 200, await pedido(s, corpo, ip));
     if (acao === "pedidos") return responder(res, 200, await meusPedidos(s));
+    if (acao === "cessao-opcoes") return responder(res, 200, await cessaoOpcoes(s, corpo));
+    if (acao === "cessao-arquivo") return responder(res, 200, await cessaoArquivo(s, corpo, ip));
+    if (acao === "cessao-enviar") return responder(res, 200, await cessaoEnviar(s, corpo, ip));
     if (acao === "vencimento-opcoes") return responder(res, 200, await vencimentoOpcoes(s, corpo));
     if (acao === "vencimento-pedir") return responder(res, 200, await vencimentoPedir(s, corpo, ip));
     return responder(res, 400, { erro: "Ação inválida." });
@@ -1454,4 +1593,4 @@ module.exports = async function handler(req, res) {
   }
 };
 
-module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento };
+module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno };
