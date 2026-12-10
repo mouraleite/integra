@@ -54,12 +54,12 @@ function criarOrionAnalise(cfg) {
       .oan-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px; vertical-align:middle; }
       .oan-neg { color:#b91c1c; }
       /* visual da tela por área (10/12/2026): cartões, barra única e tabelas mais limpas */
-      .oan-card2 { border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; background:#fff; font-size:0.78rem; }
+      .oan-card2 { border:1px solid #e2e8f0; border-radius:12px; padding:16px 18px; background:#fff; font-size:0.85rem; }
       .oan-card2 .t { display:flex; justify-content:space-between; align-items:center; gap:8px; }
-      .oan-card2 .t b { font-size:0.85rem; color:#0f172a; } .oan-card2 .t .p { color:#64748b; margin-left:4px; }
-      .oan-card2 .v { font-size:1.45rem; font-weight:800; margin:8px 0 2px; color:#0f172a; font-variant-numeric:tabular-nums; }
-      .oan-card2 .r { color:#64748b; } .oan-card2 .d { font-weight:700; margin-top:6px; }
-      .oan-selo { border-radius:8px; padding:2px 8px; font-size:0.7rem; font-weight:700; white-space:nowrap; }
+      .oan-card2 .t b { font-size:0.95rem; font-weight:700; color:#0f172a; } .oan-card2 .t .p { color:#64748b; margin-left:6px; font-size:0.85rem; }
+      .oan-card2 .v { font-size:1.75rem; font-weight:600; margin:12px 0 4px; color:#0f172a; font-variant-numeric:tabular-nums; line-height:1.15; }
+      .oan-card2 .r { color:#64748b; font-size:0.82rem; } .oan-card2 .d { font-weight:600; margin-top:8px; font-size:0.9rem; }
+      .oan-selo { border-radius:8px; padding:4px 10px; font-size:0.75rem; font-weight:600; white-space:nowrap; }
       .oan-selo.verde { background:#e7f6ee; color:#105436; } .oan-selo.amarelo { background:#fef3c7; color:#92400e; } .oan-selo.vermelho { background:#fee2e2; color:#991b1b; } .oan-selo.azul { background:#e0f2fe; color:#075985; } .oan-selo.cinza { background:#f1f5f9; color:#475569; }
       .oan-c-verde { color:#15803d; } .oan-c-amarelo { color:#b45309; } .oan-c-vermelho { color:#b91c1c; } .oan-c-azul { color:#0369a1; } .oan-c-cinza { color:#64748b; }
       .oan-barra { display:flex; align-items:center; flex-wrap:wrap; gap:16px; margin:0 0 12px; padding:8px 12px; border:1px solid #e2e8f0; border-radius:12px; background:#fff; }
@@ -841,7 +841,7 @@ function criarOrionAnalise(cfg) {
         const pct = p.ref ? ` · ${Math.round((p.n / p.ref) * 100).toLocaleString("pt-BR")}% do ${refNome}` : "";
         const pv = p.ref ? `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs((v / Math.abs(p.ref)) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : "novo";
         const rot = d.modo && d.modo !== "real_fc" ? this.rotN(d) : this.ano;
-        return `<div class="oan-card2"><div class="t"><span><b>${t}</b><span class="p">${this.esc(sub)} · ${this.esc(rot)}</span></span><span class="oan-selo ${s.cor}">${this.esc(selo)}</span></div>
+        return `<div class="oan-card2"><div class="t"><span><b>${t}</b><span class="p">${this.esc(sub)}${d.modo && d.modo !== "real_fc" ? " · " + this.esc(rot) : ""}</span></span><span class="oan-selo ${s.cor}">${this.esc(selo)}</span></div>
           <div class="v" title="${this.R$(p.n)}">${mi(p.n)}</div>
           <div class="r" title="${this.R$(p.ref)}">${this.esc(this.rotRef(d))} ${mi(p.ref)}${this.esc(pct)}</div>
           <div class="d oan-c-${s.cor}" title="${this.R$(v)}">${v > 0 ? "▲" : v < 0 ? "▼" : ""} ${mi(Math.abs(v))} · ${pv}</div></div>`;
