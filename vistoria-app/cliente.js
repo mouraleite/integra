@@ -352,11 +352,23 @@
     f.className = "painel-fundo"; f.id = "painel";
     f.innerHTML = `<div class="painel"><div class="painel-cab"><b>${esc(titulo)}</b><button type="button" class="fechar" id="p-fechar" aria-label="Fechar">✕</button></div><div id="p-corpo">${html}</div></div>`;
     document.body.appendChild(f);
-    f.onclick = (e) => { if (e.target === f) fecharPainel(); };
-    document.getElementById("p-fechar").onclick = fecharPainel;
+    f.onclick = (e) => { if (e.target === f) fecharPeloUsuario(); };
+    document.getElementById("p-fechar").onclick = fecharPeloUsuario;
     if (ligar) ligar(document.getElementById("p-corpo"));
   }
   function fecharPainel() { const p = document.getElementById("painel"); if (p) p.remove(); }
+  // 10/12/2026: painel aberto por um botão do assistente (antecipar, boletos, canais...): ao fechar, volta para o
+  // chat e o assistente pergunta se o cliente conseguiu e se precisa de mais alguma coisa.
+  function fecharPeloUsuario() {
+    const p = document.getElementById("painel");
+    const eraChat = !!(p && p.classList.contains("chat"));
+    fecharPainel();
+    const v = est.voltarChat; est.voltarChat = null;
+    if (!v || eraChat) return;
+    const C = lerChat();
+    C.msgs.push({ papel: "assistant", texto: PERGUNTA_VOLTA[v] || PERGUNTA_VOLTA.outro, acoes: [] });
+    guardarChat(C); painelChat();
+  }
   const corpoPainel = (html, ligar) => { const c = document.getElementById("p-corpo"); if (!c) return; c.innerHTML = html; if (ligar) ligar(c); };
 
   function htmlBoletoPronto(o) {
@@ -569,6 +581,13 @@
      Conversa com o assistente de IA da Moura Leite (servidor: acao "chat"). Ele só lê os dados do cliente; o que muda
      algo (gerar boleto de vencidas, antecipar, abrir atendimento) aparece como botão e quem confirma é o cliente. */
   const CHAT_CHAVE = "ml-cliente-chat";
+  const PERGUNTA_VOLTA = {
+    antecipar: "Conseguiu simular? Se ficou alguma dúvida ou não deu certo, me conte. Precisa de mais alguma coisa?",
+    boletos_vencidos: "Conseguiu gerar o boleto? Se não deu certo, me conte. Precisa de mais alguma coisa?",
+    canais: "Encontrou o contato que precisava? Posso ajudar em mais alguma coisa?",
+    informe: "Conseguiu baixar o informe? Posso ajudar em mais alguma coisa?",
+    outro: "Conseguiu o que precisava? Posso ajudar em mais alguma coisa?"
+  };
   const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "Falar com um atendente"];
   function lerChat() {
     try { const o = JSON.parse(sessionStorage.getItem(CHAT_CHAVE) || "null"); if (o && o.dia === new Date().toDateString() && Array.isArray(o.msgs)) return o; } catch (e) {}
@@ -608,10 +627,12 @@
         const [i, j] = b.getAttribute("data-chac").split("|").map(Number);
         const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
         b.onclick = async () => {
-          if (a.tipo === "boleto") return abrirPdf(a);
+          const depois = (txt) => { if (C.msgs.some((m, k) => k > i && m.papel === "user")) return; C.msgs.push({ papel: "assistant", texto: txt, acoes: [] }); guardarChat(C); redesenhar(); };
+          if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números. Precisa de mais alguma coisa?"); }
+          if (a.tipo === "extrato") { const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b); return depois("Conseguiu baixar o extrato? Precisa de mais alguma coisa?"); }
+          if (["boletos_vencidos", "antecipar", "canais", "informe"].includes(a.tipo)) est.voltarChat = a.tipo;
           if (a.tipo === "boletos_vencidos") { const c = ctDe(a.titulo); return c && painelBoletos(c); }
           if (a.tipo === "antecipar") { const c = ctDe(a.titulo); return c && painelAntecipar(c); }
-          if (a.tipo === "extrato") { const c = ctDe(a.titulo); return c && baixarExtrato(c, b); }
           if (a.tipo === "canais") return painelCanais();
           if (a.tipo === "informe") return painelInforme();
           if (a.tipo === "atendimento") {
