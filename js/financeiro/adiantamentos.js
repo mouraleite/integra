@@ -987,6 +987,10 @@ const AdiantamentosApp = {
     const avisosRel = avisosLista.length
       ? `<div class="adto-alerta">${avisosLista.map((a) => this.esc(a)).join("<br>")}</div>` : "";
     const desatualizado = d && window.AdiantamentosAviso ? AdiantamentosAviso.motivoHoje(d) : "";
+    // Guarda a rolagem da lista para não voltar ao topo ao abrir/fechar um pedido ou mudar um filtro.
+    const rolAntes = root.querySelector(".cc-scroll");
+    const rolTopo = rolAntes ? rolAntes.scrollTop : 0;
+    const rolEsq = rolAntes ? rolAntes.scrollLeft : 0;
     root.innerHTML = `
       <style>
         #adiantamentos-root { padding:16px 18px 28px; }
@@ -1106,6 +1110,8 @@ const AdiantamentosApp = {
       }
     }
     if (window.lucide) lucide.createIcons();
+    const rolDepois = root.querySelector(".cc-scroll");
+    if (rolDepois && (rolTopo || rolEsq)) { rolDepois.scrollTop = rolTopo; rolDepois.scrollLeft = rolEsq; }
   }
 };
 
