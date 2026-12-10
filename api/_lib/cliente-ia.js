@@ -67,7 +67,10 @@ function criar(ctx) {
   async function orientacoes() {
     if (Date.now() - _ori.em < 5 * 60 * 1000) return _ori.txt;
     let txt = "";
-    try { txt = textoOrientacoes(lerSettingJson ? await lerSettingJson("settings/ia_orientacoes") : {}); }
+    try {
+      const [o, a] = lerSettingJson ? await Promise.all([lerSettingJson("settings/ia_orientacoes"), lerSettingJson("settings/ia_assuntos")]) : [{}, {}];
+      txt = [textoOrientacoes(o), textoAssuntos(a)].filter(Boolean).join("\n\n");
+    }
     catch (e) { console.warn("[cliente-ia] orientações: " + e.message); txt = _ori.txt; }
     _ori = { em: Date.now(), txt };
     return txt;
@@ -297,4 +300,37 @@ function textoOrientacoes(cfg) {
     Object.keys(grupos).map((k) => k + ":\n" + grupos[k].join("\n")).join("\n\n")).slice(0, 12000);
 }
 
-module.exports = { criar, ASSUNTO_IA, MAX_DIA, ROTEIRO, textoOrientacoes };
+/* Assuntos da Base de conhecimento (settings/ia_assuntos, 11/12/2026): a equipe escreve o contexto (como se treinasse
+   uma pessoa) e desenha um fluxo simples de etapas. Cada assunto ativo vira um botão no chat e entra aqui como texto. */
+const TIPO_ETAPA = { inicio: "Início", campo: "Perguntar ao cliente", decisao: "Decisão", doc_entrada: "Documento que o cliente envia", doc_gerado: "Documento que a Moura Leite gera", passo: "Passo", fim: "Fim" };
+const limpa = (v, n) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n);
+function assuntosAtivos(cfg) {
+  return (cfg && Array.isArray(cfg.itens) ? cfg.itens : []).filter((x) => x && x.ativo !== false && limpa(x.titulo, 60)).slice(0, 20);
+}
+function textoFluxo(etapas) {
+  const L = (Array.isArray(etapas) ? etapas : []).filter((e) => e && TIPO_ETAPA[e.tipo]).slice(0, 30);
+  const num = {}; L.forEach((e, i) => { num[e.id] = i + 1; });
+  return L.map((e, i) => {
+    let t = (i + 1) + ". " + TIPO_ETAPA[e.tipo] + (limpa(e.texto, 300) ? ": " + limpa(e.texto, 300) : "");
+    if (e.tipo === "decisao") {
+      const ir = (k) => (num[e[k]] ? "vá para a etapa " + num[e[k]] : (i + 2 <= L.length ? "siga para a etapa " + (i + 2) : "encerre"));
+      t += " Se SIM, " + ir("sim") + ". Se NÃO, " + ir("nao") + ".";
+    }
+    return t;
+  }).join("\n");
+}
+function textoAssuntos(cfg) {
+  const itens = assuntosAtivos(cfg);
+  if (!itens.length) return "";
+  return ("Assuntos que a equipe da Moura Leite ensinou (cada um aparece como botão no chat). Quando o cliente tratar de um deles, siga o contexto e o fluxo, uma etapa por vez, com as regras acima: " +
+    "\"Perguntar ao cliente\" é uma informação simples que você pergunta na conversa (nunca senha, código, cartão ou documento); " +
+    "\"Documento que o cliente envia\" você só explica qual é e como enviar (nunca pelo chat); \"Documento que a Moura Leite gera\" você explica o que ele recebe; " +
+    "quando o fluxo terminar em algo que a equipe precisa fazer, use abrir_atendimento com assunto \"Outro assunto\" e um resumo com o nome do assunto e o que o cliente respondeu.\n\n" +
+    itens.map((x) => "Assunto: " + limpa(x.titulo, 60) + "\nContexto: " + String(x.contexto || "").trim().slice(0, 3000) + (textoFluxo(x.etapas) ? "\nFluxo:\n" + textoFluxo(x.etapas) : "")).join("\n\n")).slice(0, 30000);
+}
+// Botões do chat: os assuntos ativos (título e ícone).
+function botoesAssuntos(cfg) {
+  return assuntosAtivos(cfg).sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0)).map((x) => ({ titulo: limpa(x.titulo, 60), icone: limpa(x.icone, 8) }));
+}
+
+module.exports = { criar, ASSUNTO_IA, MAX_DIA, ROTEIRO, textoOrientacoes, textoAssuntos, textoFluxo, botoesAssuntos };

@@ -1570,6 +1570,7 @@ module.exports = async function handler(req, res) {
       if (passouLimite("ia:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Muitas mensagens seguidas. Aguarde um minuto." });
       return responder(res, 200, await ia().chat(s, corpo, ip));
     }
+    if (acao === "chat-assuntos") return responder(res, 200, { assuntos: require("./cliente-ia").botoesAssuntos(await lerSettingJson("settings/ia_assuntos")) });
     if (acao === "chat-avaliar") {
       if (passouLimite("av:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
       return responder(res, 200, await ia().avaliar(s, corpo, ip));

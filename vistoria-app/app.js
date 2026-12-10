@@ -790,8 +790,11 @@
         <button type="button" class="gav-sair" id="sair">Sair</button>
       </aside>
       <main class="com-nav">${conteudo}</main>
-      <nav class="nav-inf">${htmlNav()}</nav>`;
+      <nav class="nav-inf">${htmlNav()}</nav>
+      <button type="button" class="pg-fab" id="pg-fab" aria-label="Pergunte ao Integra">✨<span>Pergunte</span></button>`;
     document.getElementById("sair").onclick = sair;
+    // 11/12/2026: Pergunte ao Integra (vistoria-app/pergunte.js): dúvida respondida pelo Claude com as permissões do perfil.
+    document.getElementById("pg-fab").onclick = () => { if (window.IntegraCelularPergunte) window.IntegraCelularPergunte.abrir(); };
     const gav = document.getElementById("gaveta"), fundo = document.getElementById("gav-fundo");
     const menu = (abrir) => { gav.classList.toggle("aberta", abrir); gav.setAttribute("aria-hidden", abrir ? "false" : "true"); fundo.hidden = !abrir; };
     document.getElementById("menu-abrir").onclick = () => menu(true);

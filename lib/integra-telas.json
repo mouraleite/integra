@@ -1,0 +1,1102 @@
+[
+{
+"tab": "construcao-home",
+"titulo": "Home",
+"menu": "Home",
+"permissao": "",
+"grupos": []
+},
+{
+"tab": "dashboard-comercial",
+"titulo": "Dashboard Comercial",
+"menu": "Comercial › Dashboard Comercial",
+"permissao": "sub_com_geral_dashboard_acessar",
+"grupos": [
+"mod_comercial"
+]
+},
+{
+"tab": "anexos",
+"titulo": "Assistente de Anexos",
+"menu": "Comercial › Assistente de Anexos",
+"permissao": "sub_com_geral_assistente_anexos_acessar",
+"grupos": [
+"mod_comercial"
+]
+},
+{
+"tab": "condicoes-pagamento",
+"titulo": "Condições de Pagamento",
+"menu": "Comercial › Condições de Pagamento",
+"permissao": "sub_com_geral_condicoes_pagamento_acessar",
+"grupos": [
+"mod_comercial"
+]
+},
+{
+"tab": "controle-comissao",
+"titulo": "Controle de comissão",
+"menu": "Comercial › Controle de comissão",
+"permissao": "sub_com_geral_controle_comissao_acessar",
+"grupos": [
+"mod_comercial"
+]
+},
+{
+"tab": "estoque-comercial",
+"titulo": "Posição de estoque",
+"menu": "Comercial › Posição de estoque",
+"permissao": "sub_com_geral_estoque_acessar",
+"grupos": [
+"mod_comercial"
+]
+},
+{
+"tab": "tabelas-vigentes",
+"titulo": "Tabelas vigentes",
+"menu": "Comercial › Tabelas vigentes",
+"permissao": "sub_com_geral_tabelas_vigentes_acessar",
+"grupos": [
+"mod_comercial"
+]
+},
+{
+"tab": "compras-dashboard",
+"titulo": "Dashboard",
+"menu": "Compras › Dashboard",
+"permissao": "sub_compras_geral_dashboard_acessar",
+"grupos": [
+"mod_compras"
+]
+},
+{
+"tab": "compras-controle",
+"titulo": "Controle financeiro",
+"menu": "Compras › Controle financeiro",
+"permissao": "sub_compras_geral_controle_financeiro_acessar",
+"grupos": [
+"mod_compras"
+]
+},
+{
+"tab": "compras-previsoes",
+"titulo": "Follow-up de previsões",
+"menu": "Compras › Follow-up de previsões",
+"permissao": "sub_compras_geral_previsoes_acessar",
+"grupos": [
+"mod_compras"
+]
+},
+{
+"tab": "compras-config",
+"titulo": "Calendário de vencimento de títulos a pagar",
+"menu": "Compras › Configurações",
+"permissao": "sub_compras_geral_config_acessar",
+"grupos": [
+"mod_compras"
+]
+},
+{
+"tab": "compromissario_prefeitura",
+"titulo": "Prefeitura",
+"menu": "Compromissário › Prefeitura",
+"permissao": "sub_compromissario_geral_prefeitura_acessar",
+"grupos": [
+"mod_compromissario"
+]
+},
+{
+"tab": "compromissario_associacoes",
+"titulo": "Associações",
+"menu": "Compromissário › Associações",
+"permissao": "sub_compromissario_geral_associacoes_acessar",
+"grupos": [
+"mod_compromissario"
+]
+},
+{
+"tab": "contabil",
+"titulo": "Contábil",
+"menu": "Contábil › DRE e Balanço",
+"permissao": "sub_contabil_geral_demonstracoes_acessar",
+"grupos": [
+"mod_contabil"
+]
+},
+{
+"tab": "estrutura-societaria",
+"titulo": "Organograma Societário",
+"menu": "Contábil › Organograma Societário",
+"permissao": "sub_contabil_geral_organograma_acessar",
+"grupos": [
+"mod_contabil"
+]
+},
+{
+"tab": "contabil-config",
+"titulo": "Configurações",
+"menu": "Contábil › Configurações",
+"permissao": "sub_contabil_geral_config_acessar",
+"grupos": [
+"mod_contabil"
+]
+},
+{
+"tab": "engenharia-caucao",
+"titulo": "Gestão de caução",
+"menu": "Engenharia › Gestão de caução",
+"permissao": "sub_eng_geral_caucao_acessar",
+"grupos": [
+"mod_eng"
+]
+},
+{
+"tab": "engenharia-custo-obra",
+"titulo": "Custo da obra",
+"menu": "Engenharia › Custo da obra",
+"permissao": "sub_eng_geral_custo_obra_acessar",
+"grupos": [
+"mod_eng"
+]
+},
+{
+"tab": "engenharia-acompanhamento",
+"titulo": "Acompanhamento de obra",
+"menu": "Engenharia › Acompanhamento de obra",
+"permissao": "sub_eng_geral_acompanhamento_acessar",
+"grupos": [
+"mod_eng"
+]
+},
+{
+"tab": "engenharia-config",
+"titulo": "Configurações",
+"menu": "Engenharia › Configurações",
+"permissao": "sub_eng_geral_config_acessar",
+"grupos": [
+"mod_eng"
+]
+},
+{
+"tab": "inadimplencia_dashboard",
+"titulo": "Dashboard (Histórico)",
+"menu": "Financeiro › Contas a Receber › Dashboard",
+"permissao": "sub_fin_cr_dashboard_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "dashboard",
+"titulo": "Fila de Cobrança",
+"menu": "Financeiro › Contas a Receber › Fila de Cobrança",
+"permissao": "sub_fin_cr_fila_cobranca_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "importar-acionamentos",
+"titulo": "Importar acionamentos",
+"menu": "Financeiro › Contas a Receber › Importar acionamentos",
+"permissao": "sub_fin_cr_importar_acionamentos_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "central-email",
+"titulo": "Central de e-mail",
+"menu": "Financeiro › Contas a Receber › Central de e-mail",
+"permissao": "sub_fin_cr_central_email_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "agenda",
+"titulo": "Agenda do Operador 0",
+"menu": "Financeiro › Contas a Receber › Agenda do Operador 0",
+"permissao": "sub_fin_cr_agenda_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "zeropaid",
+"titulo": "Clientes 0% Pago",
+"menu": "Financeiro › Contas a Receber › Clientes 0% Pago",
+"permissao": "sub_fin_cr_zero_paid_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "wesend",
+"titulo": "Notificações",
+"menu": "Financeiro › Contas a Receber › Notificações",
+"permissao": "sub_fin_cr_notificacoes_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "followup-cnd",
+"titulo": "Follow-up CND",
+"menu": "Financeiro › Contas a Receber › Follow-up CND",
+"permissao": "sub_fin_cr_followup_cnd_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "followup-cobranca",
+"titulo": "Follow-up Cobrança",
+"menu": "Financeiro › Contas a Receber › Follow-up Cobrança",
+"permissao": "sub_fin_cr_followup_cobranca_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "recebimentos-webro",
+"titulo": "Recebimentos Webro",
+"menu": "Financeiro › Contas a Receber › Recebimentos Webro",
+"permissao": "sub_fin_cr_recebimentos_webro_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "remessa-avulsa",
+"titulo": "Remessa avulsa",
+"menu": "Financeiro › Contas a Receber › Remessa avulsa",
+"permissao": "sub_fin_cr_remessa_avulsa_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "honorarios-externos",
+"titulo": "Honorários externos",
+"menu": "Financeiro › Contas a Receber › Honorários externos",
+"permissao": "sub_fin_cr_honorarios_externos_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "scod",
+"titulo": "Scod",
+"menu": "Financeiro › Contas a Receber › Scod",
+"permissao": "sub_fin_cr_scod_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "relatorios-cr",
+"titulo": "Relatórios",
+"menu": "Financeiro › Contas a Receber › Relatórios",
+"permissao": "sub_fin_cr_relatorios_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "configuracoes",
+"titulo": "Configurações",
+"menu": "Financeiro › Contas a Receber › Configurações",
+"permissao": "sub_fin_cr_configuracoes_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cr"
+]
+},
+{
+"tab": "contas-pagar",
+"titulo": "Contas a Pagar",
+"menu": "Financeiro › Contas a Pagar › Assistente de Contas a Pagar",
+"permissao": "sub_fin_cp_assistente_cp_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cp"
+]
+},
+{
+"tab": "gerar-pagamento",
+"titulo": "Gerar Pagamento",
+"menu": "Financeiro › Contas a Pagar › Gerar Pagamento",
+"permissao": "sub_fin_cp_gerar_pagamento_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cp"
+]
+},
+{
+"tab": "cartao-config",
+"titulo": "Configurações do cartão de crédito",
+"menu": "Financeiro › Contas a Pagar › Cartão de crédito › Configurações",
+"permissao": "sub_fin_cp_cartao_credito_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cp",
+"sub_fin_cp_cartao_credito_acessar"
+]
+},
+{
+"tab": "cartao-credito",
+"titulo": "Cartão de crédito",
+"menu": "Financeiro › Contas a Pagar › Cartão de crédito",
+"permissao": "sub_fin_cp_cartao_credito_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cp"
+]
+},
+{
+"tab": "adiantamentos",
+"titulo": "Adiantamentos",
+"menu": "Financeiro › Contas a Pagar › Adiantamentos",
+"permissao": "sub_fin_cp_adiantamentos_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cp"
+]
+},
+{
+"tab": "titulos-incompletos",
+"titulo": "Títulos incompletos",
+"menu": "Financeiro › Contas a Pagar › Títulos incompletos",
+"permissao": "sub_fin_cp_titulos_incompletos_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cp"
+]
+},
+{
+"tab": "consultar-titulo",
+"titulo": "Consultar título",
+"menu": "Financeiro › Contas a Pagar › Consultar título",
+"permissao": "sub_fin_cp_consultar_titulo_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cp"
+]
+},
+{
+"tab": "rydoo",
+"titulo": "Rydoo",
+"menu": "Financeiro › Contas a Pagar › Rydoo",
+"permissao": "sub_fin_cp_rydoo_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cp"
+]
+},
+{
+"tab": "investimento",
+"titulo": "Aplicações e Investimentos",
+"menu": "Financeiro › Caixa e Banco › Aplicações e Investimentos",
+"permissao": "sub_fin_cb_investimento_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cb"
+]
+},
+{
+"tab": "fluxo-caixa",
+"titulo": "Fluxo de caixa (DFC)",
+"menu": "Financeiro › Caixa e Banco › Fluxo de caixa (DFC)",
+"permissao": "sub_fin_cb_fluxo_caixa_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cb"
+]
+},
+{
+"tab": "fluxo-caixa-diario",
+"titulo": "Fluxo de caixa diário",
+"menu": "Financeiro › Caixa e Banco › Fluxo de caixa diário",
+"permissao": "sub_fin_cb_fluxo_caixa_diario_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cb"
+]
+},
+{
+"tab": "mutuo-config",
+"titulo": "Configurações do Mútuo",
+"menu": "Financeiro › Caixa e Banco › Mútuo › Configurações",
+"permissao": "sub_fin_cb_mutuo_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cb",
+"sub_fin_cb_mutuo_acessar"
+]
+},
+{
+"tab": "mutuo",
+"titulo": "Mútuo",
+"menu": "Financeiro › Caixa e Banco › Mútuo",
+"permissao": "sub_fin_cb_mutuo_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cb"
+]
+},
+{
+"tab": "resultado-caixa",
+"titulo": "Resultado de caixa",
+"menu": "Financeiro › Caixa e Banco › Resultado de caixa",
+"permissao": "sub_fin_cb_resultado_caixa_acessar",
+"grupos": [
+"mod_fin",
+"sub_fin_cb"
+]
+},
+{
+"tab": "antecipacoes",
+"titulo": "Antecipações",
+"menu": "Financeiro › Antecipações",
+"permissao": "sub_fin_antec_antecipacoes_acessar",
+"grupos": [
+"mod_fin"
+]
+},
+{
+"tab": "repactuacao-lote",
+"titulo": "Repactuação",
+"menu": "Financeiro › Repactuação",
+"permissao": "sub_fin_repac_repactuacao_acessar",
+"grupos": [
+"mod_fin"
+]
+},
+{
+"tab": "prestacao-contas",
+"titulo": "Nova prestação",
+"menu": "Parceiros e sócios › Gestão interna › Nova prestação",
+"permissao": "sub_fin_cp_prestacao_contas_acessar",
+"grupos": [
+"mod_parceiros",
+"sub_fin_pc"
+]
+},
+{
+"tab": "parametrizacao-parceiro",
+"titulo": "Configurações",
+"menu": "Parceiros e sócios › Gestão interna › Configurações",
+"permissao": "sub_fin_cp_parametrizacao_parceiro_acessar",
+"grupos": [
+"mod_parceiros",
+"sub_fin_pc"
+]
+},
+{
+"tab": "portal-parceiro",
+"titulo": "Portal do parceiro",
+"menu": "Parceiros e sócios › Portal do parceiro",
+"permissao": "sub_parc_portal_biblioteca_acessar",
+"grupos": [
+"mod_parceiros"
+]
+},
+{
+"tab": "financiamento",
+"titulo": "Financiamento",
+"menu": "Financiamento › Financiamento",
+"permissao": "sub_fin_finan_financiamento_acessar",
+"grupos": [
+"mod_financiamento"
+]
+},
+{
+"tab": "financiamento-config",
+"titulo": "Configurações",
+"menu": "Financiamento › Configurações",
+"permissao": "sub_financiamento_geral_config_acessar",
+"grupos": [
+"mod_financiamento"
+]
+},
+{
+"tab": "orion-carga",
+"titulo": "Carga do Órion",
+"menu": "Órion (transição) › Carga do Órion",
+"permissao": "sub_orion_geral_carga_acessar",
+"grupos": [
+"mod_orion"
+]
+},
+{
+"tab": "orion-carga-sharepoint",
+"titulo": "Carga SharePoint (Órion)",
+"menu": "Órion (transição) › Carga SharePoint",
+"permissao": "sub_orion_geral_carga_sharepoint_acessar",
+"grupos": [
+"mod_orion"
+]
+},
+{
+"tab": "orion-orcamentos",
+"titulo": "Orçamentos e forecasts (Órion)",
+"menu": "Órion (transição) › Orçamentos e forecasts",
+"permissao": "sub_orion_geral_orcamentos_acessar",
+"grupos": [
+"mod_orion"
+]
+},
+{
+"tab": "orion-resumo",
+"titulo": "Dashboard de orçamento (Órion)",
+"menu": "Órion (transição) › Dashboard de orçamento",
+"permissao": "sub_orion_geral_resumo_orcamento_acessar",
+"grupos": [
+"mod_orion"
+]
+},
+{
+"tab": "orion-oxr",
+"titulo": "Orçado × Realizado (Órion)",
+"menu": "Órion (transição) › Orçado × Realizado",
+"permissao": "sub_orion_geral_orcado_realizado_acessar",
+"grupos": [
+"mod_orion"
+]
+},
+{
+"tab": "orion-analise",
+"titulo": "Análise de orçamento (Órion)",
+"menu": "Órion (transição) › Análise de orçamento",
+"permissao": "sub_orion_geral_analise_orcamento_acessar",
+"grupos": [
+"mod_orion"
+]
+},
+{
+"tab": "orion-dfcv",
+"titulo": "DFC (Órion)",
+"menu": "Órion (transição) › DFC",
+"permissao": "sub_orion_geral_dfc_gerencial_acessar",
+"grupos": [
+"mod_orion"
+]
+},
+{
+"tab": "orion-dfc",
+"titulo": "DFC gerencial (Órion)",
+"menu": "Órion (transição) › DFC gerencial",
+"permissao": "sub_orion_geral_dfc_gerencial_acessar",
+"grupos": [
+"mod_orion"
+]
+},
+{
+"tab": "orion-modelagem",
+"titulo": "Modelagem Financeira (Órion)",
+"menu": "Órion (transição) › Modelagem Financeira",
+"permissao": "sub_orion_geral_dfc_gerencial_acessar",
+"grupos": [
+"mod_orion"
+]
+},
+{
+"tab": "orion-bp",
+"titulo": "Balanço Patrimonial (Órion)",
+"menu": "Órion (transição) › Balanço Patrimonial",
+"permissao": "sub_orion_geral_balanco_patrimonial_acessar",
+"grupos": [
+"mod_orion"
+]
+},
+{
+"tab": "orion-book",
+"titulo": "Book de resultados (Órion)",
+"menu": "Órion (transição) › Book de resultados",
+"permissao": "sub_orion_geral_book_resultados_acessar",
+"grupos": [
+"mod_orion"
+]
+},
+{
+"tab": "construcao-fiscal",
+"titulo": "Calcular impostos",
+"menu": "Fiscal › Calcular impostos",
+"permissao": "sub_fiscal_geral_fiscal_acessar",
+"grupos": [
+"mod_fiscal"
+]
+},
+{
+"tab": "fiscal-enviar-nota",
+"titulo": "Enviar nota",
+"menu": "Fiscal › Enviar nota",
+"permissao": "sub_fiscal_geral_enviar_nota_acessar",
+"grupos": [
+"mod_fiscal"
+]
+},
+{
+"tab": "fiscal-inserir-nota",
+"titulo": "Validar nota",
+"menu": "Fiscal › Validar nota",
+"permissao": "sub_fiscal_geral_inserir_nota_acessar",
+"grupos": [
+"mod_fiscal"
+]
+},
+{
+"tab": "fiscal-rastrear-pedido",
+"titulo": "Rastrear pedido",
+"menu": "Fiscal › Rastrear pedido",
+"permissao": "sub_fiscal_geral_rastrear_pedido_acessar",
+"grupos": [
+"mod_fiscal"
+]
+},
+{
+"tab": "participacoes",
+"titulo": "Prestação contas Ellenco",
+"menu": "Gerencial › Prestação contas Ellenco",
+"permissao": "sub_part_geral_participacoes_acessar",
+"grupos": [
+"mod_gerencial"
+]
+},
+{
+"tab": "subjudice",
+"titulo": "Cobrança Sub judice",
+"menu": "Jurídico › Cobrança Sub judice",
+"permissao": "sub_fin_cr_sub_judice_acessar",
+"grupos": [
+"mod_juridico"
+]
+},
+{
+"tab": "mapa-juridico",
+"titulo": "Mapa Jurídico",
+"menu": "Jurídico › Mapa Jurídico",
+"permissao": "sub_jur_geral_mapa_juridico_acessar",
+"grupos": [
+"mod_juridico"
+]
+},
+{
+"tab": "processo-contra",
+"titulo": "Novo processo",
+"menu": "Jurídico › Novo processo",
+"permissao": "sub_jur_geral_processo_contra_acessar",
+"grupos": [
+"mod_juridico"
+]
+},
+{
+"tab": "pagar-reembolso",
+"titulo": "Pagar reembolso",
+"menu": "Jurídico › Pagar reembolso",
+"permissao": "sub_fin_cr_pagar_reembolso_acessar",
+"grupos": [
+"mod_juridico"
+]
+},
+{
+"tab": "reintegracao-posse",
+"titulo": "Reintegração de posse",
+"menu": "Jurídico › Reintegração de posse",
+"permissao": "sub_jur_geral_reintegracao_posse_acessar",
+"grupos": [
+"mod_juridico"
+]
+},
+{
+"tab": "juridico-config",
+"titulo": "Configurações",
+"menu": "Jurídico › Configurações",
+"permissao": "sub_jur_geral_configuracoes_acessar",
+"grupos": [
+"mod_juridico"
+]
+},
+{
+"tab": "marketing-budget",
+"titulo": "Budget",
+"menu": "Marketing › Budget",
+"permissao": "sub_mkt_geral_budget_acessar",
+"grupos": [
+"mod_mkt"
+]
+},
+{
+"tab": "marketing-config",
+"titulo": "Configurações",
+"menu": "Marketing › Configurações",
+"permissao": "sub_mkt_geral_config_acessar",
+"grupos": [
+"mod_mkt"
+]
+},
+{
+"tab": "orcamento-novo",
+"titulo": "Novo orçamento",
+"menu": "Orçamento › Novo orçamento",
+"permissao": "sub_orc_geral_novo_orcamento_acessar",
+"grupos": [
+"mod_orc"
+]
+},
+{
+"tab": "orcamento-forecast",
+"titulo": "Novo forecast",
+"menu": "Orçamento › Novo forecast",
+"permissao": "sub_orc_geral_novo_forecast_acessar",
+"grupos": [
+"mod_orc"
+]
+},
+{
+"tab": "orcamento",
+"titulo": "Acompanhamento",
+"menu": "Orçamento › Acompanhamento",
+"permissao": "sub_fin_orc_orcamento_acessar",
+"grupos": [
+"mod_orc"
+]
+},
+{
+"tab": "orcamento-area",
+"titulo": "Acompanhamento por área",
+"menu": "Orçamento › Acompanhamento por área",
+"permissao": "sub_orc_geral_acompanhamento_area_acessar",
+"grupos": [
+"mod_orc"
+]
+},
+{
+"tab": "projetos-landbank",
+"titulo": "Landbank",
+"menu": "Projetos › Landbank",
+"permissao": "mod_projetos",
+"grupos": [
+"mod_projetos"
+]
+},
+{
+"tab": "relacionamento_gestao",
+"titulo": "Buscar Cliente",
+"menu": "Relacionamento › Buscar Cliente",
+"permissao": "sub_rel_geral_buscar_cliente_acessar",
+"grupos": [
+"mod_rel"
+]
+},
+{
+"tab": "relacionamento_assinaturas",
+"titulo": "Documentos para assinar",
+"menu": "Relacionamento › Documentos para assinar",
+"permissao": "sub_rel_geral_documentos_assinar_acessar",
+"grupos": [
+"mod_rel"
+]
+},
+{
+"tab": "relacionamento_registro",
+"titulo": "Registro",
+"menu": "Relacionamento › Registro",
+"permissao": "sub_rel_geral_registro_acessar",
+"grupos": [
+"mod_rel"
+]
+},
+{
+"tab": "relacionamento_obras",
+"titulo": "Previsão de obras",
+"menu": "Relacionamento › Previsão de obras",
+"permissao": "sub_rel_geral_previsao_obras_acessar",
+"grupos": [
+"mod_rel"
+]
+},
+{
+"tab": "relacionamento_base_conhecimento",
+"titulo": "Base de conhecimento",
+"menu": "Relacionamento › Base de conhecimento",
+"permissao": "sub_rel_geral_base_conhecimento_acessar",
+"grupos": [
+"mod_rel"
+]
+},
+{
+"tab": "imagem-satelite",
+"titulo": "Imagem de Satélite",
+"menu": "Relacionamento › Imagem de Satélite",
+"permissao": "sub_rel_geral_imagem_satelite_acessar",
+"grupos": [
+"mod_rel"
+]
+},
+{
+"tab": "orion-obras",
+"titulo": "Acompanhamento de empreendimentos",
+"menu": "Viabilidade › Acompanhamento de empreendimentos",
+"permissao": "sub_orion_geral_acompanhamento_acessar",
+"grupos": [
+"mod_viabilidade"
+]
+},
+{
+"tab": "orion-obras-dfc",
+"titulo": "DFC de empreendimentos",
+"menu": "Viabilidade › DFC de empreendimentos",
+"permissao": "sub_orion_geral_acompanhamento_acessar",
+"grupos": [
+"mod_viabilidade"
+]
+},
+{
+"tab": "orion-viabilidades",
+"titulo": "Viabilidades",
+"menu": "Viabilidade › Viabilidades",
+"permissao": "sub_orion_geral_viabilidades_acessar",
+"grupos": [
+"mod_viabilidade"
+]
+},
+{
+"tab": "viabilidade-config",
+"titulo": "Configurações da viabilidade",
+"menu": "Viabilidade › Configurações",
+"permissao": "sub_viab_geral_config_acessar",
+"grupos": [
+"mod_viabilidade"
+]
+},
+{
+"tab": "vistoria",
+"titulo": "Vistoria (link)",
+"menu": "Vistoria › Vistoria (link)",
+"permissao": "mod_vistoria",
+"grupos": [
+"mod_vistoria"
+]
+},
+{
+"tab": "vistoria-app",
+"titulo": "Vistoria (app)",
+"menu": "Vistoria › Vistoria (app)",
+"permissao": "mod_vistoria",
+"grupos": [
+"mod_vistoria"
+]
+},
+{
+"tab": "auditoria",
+"titulo": "Auditoria do Sistema",
+"menu": "Segurança › Auditoria do Sistema",
+"permissao": "sub_seg_geral_auditoria_acessar",
+"grupos": [
+"mod_seg"
+]
+},
+{
+"tab": "auditoria-login",
+"titulo": "Auditoria do Login Sienge",
+"menu": "Segurança › Auditoria do Login Sienge",
+"permissao": "sub_seg_geral_auditoria_login_acessar",
+"grupos": [
+"mod_seg"
+]
+},
+{
+"tab": "consumo-api",
+"titulo": "Consumo de API",
+"menu": "Segurança › Consumo de API",
+"permissao": "sub_seg_geral_consumo_api_acessar",
+"grupos": [
+"mod_seg"
+]
+},
+{
+"tab": "usuarios-online",
+"titulo": "Usuários online",
+"menu": "Segurança › Usuários online",
+"permissao": "sub_seg_geral_usuarios_online_acessar",
+"grupos": [
+"mod_seg"
+]
+},
+{
+"tab": "alertas-popup",
+"titulo": "Alertas automáticos",
+"menu": "Segurança › Alertas automáticos",
+"permissao": "sub_seg_geral_alertas_popup_acessar",
+"grupos": [
+"mod_seg"
+]
+},
+{
+"tab": "suporte",
+"titulo": "Suporte",
+"menu": "Suporte",
+"permissao": "mod_suporte",
+"grupos": []
+},
+{
+"tab": "centros-custo",
+"titulo": "Centros de Custo",
+"menu": "Configurações gerais › Centro de Custo",
+"permissao": "sub_cfg_apoio_centro_custo_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "doc-padrao",
+"titulo": "Documentos Padrões",
+"menu": "Configurações gerais › Documentos Padrões",
+"permissao": "sub_cfg_apoio_doc_padrao_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "parametrizacoes",
+"titulo": "Empresas",
+"menu": "Configurações gerais › Empresas",
+"permissao": "sub_cfg_apoio_empresas_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "indexadores",
+"titulo": "Indexadores",
+"menu": "Configurações gerais › Indexadores",
+"permissao": "sub_cfg_apoio_indexadores_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "orion-premissas",
+"titulo": "Premissas compartilhadas",
+"menu": "Configurações gerais › Premissas compartilhadas",
+"permissao": "sub_cfg_apoio_premissas_viabilidade_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "orion-percentuais",
+"titulo": "Percentuais dos empreendimentos",
+"menu": "Configurações gerais › Percentuais dos empreendimentos",
+"permissao": "sub_cfg_apoio_premissas_viabilidade_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "orion-fechamento",
+"titulo": "Fechamento de meses",
+"menu": "Configurações gerais › Fechamento de meses",
+"permissao": "sub_cfg_apoio_fechamento_meses_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "orion-departamentos",
+"titulo": "Departamentos do orçamento",
+"menu": "Configurações gerais › Departamentos do orçamento",
+"permissao": "sub_cfg_apoio_departamentos_orcamento_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "motivos-cancelamento",
+"titulo": "Motivos de cancelamento",
+"menu": "Configurações gerais › Motivos de cancelamento",
+"permissao": "sub_cfg_apoio_motivos_cancelamento_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "plano-financeiro",
+"titulo": "Plano Financeiro e Visões",
+"menu": "Configurações gerais › Plano Financeiro e Visões",
+"permissao": "sub_cfg_apoio_plano_financeiro_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "preambles",
+"titulo": "Preâmbulos",
+"menu": "Configurações gerais › Preâmbulos",
+"permissao": "sub_cfg_apoio_preambulos_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "upload-mapa",
+"titulo": "Projeto Urbanístico",
+"menu": "Configurações gerais › Projeto Urbanístico",
+"permissao": "sub_cfg_apoio_upload_mapa_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "config-tags",
+"titulo": "Tags de Anexos",
+"menu": "Configurações gerais › Tags de Anexos",
+"permissao": "sub_cfg_apoio_tags_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "documentos-sienge",
+"titulo": "Tipos de Documento",
+"menu": "Configurações gerais › Tipos de Documento",
+"permissao": "sub_cfg_apoio_documentos_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "upload-kmz",
+"titulo": "Upload de KMZ",
+"menu": "Configurações gerais › Upload de KMZ",
+"permissao": "sub_cfg_apoio_upload_kmz_acessar",
+"grupos": [
+"mod_cfg"
+]
+},
+{
+"tab": "config-users",
+"titulo": "Usuários e Perfis",
+"menu": "Configurações gerais › Usuários e Perfis",
+"permissao": "sub_cfg_apoio_usuarios_acessar",
+"grupos": [
+"mod_cfg"
+]
+}
+]

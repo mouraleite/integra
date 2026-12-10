@@ -4,10 +4,25 @@
    - Roteiro do assistente: o que ele segue para falar com o cliente (api/_lib/cliente-ia.js, ROTEIRO, lido pela rota
      /api/ia-base) e, em cada seção, as dicas, orientações e correções da equipe (settings/ia_orientacoes). O assistente
      lê as orientações ativas em até 5 minutos.
+   - Assuntos do chat (11/12/2026): a equipe cria um assunto (vira botão no chat da Área do cliente), escreve o contexto
+     como se treinasse uma pessoa e desenha um fluxo simples (início, perguntar ao cliente, decisão, documento que o
+     cliente envia, documento gerado, passo, fim). Fica em settings/ia_assuntos e o assistente segue em até 5 minutos.
    - Monitor do Conecta (só administrador): conversas do dia no Dommus sem resposta ou com cliente irritado
      (conecta_monitor, preenchida pela rotina a cada 2 horas no horário comercial ou pelo botão "Rodar agora"). */
 (function () {
   const CHAVE_ORI = "ia_orientacoes";
+  const CHAVE_ASS = "ia_assuntos";
+  // Tipos de etapa do fluxo (o mesmo nome do texto que o assistente lê em api/_lib/cliente-ia.js, TIPO_ETAPA).
+  const ETAPAS = {
+    inicio: { nome: "Início", ic: "▶", dica: "Ex.: Cliente quer saber como emitir a certidão" },
+    campo: { nome: "Perguntar ao cliente", ic: "✎", dica: "Ex.: Qual o loteamento e o número do lote?" },
+    decisao: { nome: "Decisão", ic: "◆", dica: "Ex.: O contrato está quitado?" },
+    doc_entrada: { nome: "Documento que o cliente envia", ic: "📥", dica: "Ex.: Comprovante de endereço atualizado" },
+    doc_gerado: { nome: "Documento gerado", ic: "📄", dica: "Ex.: Termo de quitação, enviado por e-mail em até 5 dias úteis" },
+    passo: { nome: "Passo", ic: "▢", dica: "Ex.: Explicar que a análise leva até 2 dias úteis" },
+    fim: { nome: "Fim", ic: "■", dica: "Ex.: Abrir atendimento para a central" }
+  };
+  const novoId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const TIPOS = { dica: "Dica", orientacao: "Orientação", correcao: "Correção" };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const dataHora = (v) => { const d = new Date(v); return isNaN(d) ? "" : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
@@ -54,6 +69,38 @@
   #bc-root .bc-n0 { border-left: 4px solid #cbd5e1; } #bc-root .bc-n1 { border-left: 4px solid #facc15; }
   #bc-root .bc-n2 { border-left: 4px solid #f97316; } #bc-root .bc-n3 { border-left: 4px solid #dc2626; }
   #bc-root .bc-semresp { color: #b91c1c; font-weight: 700; }
+  #bc-root .bc-ass-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr); gap: 14px; align-items: start; }
+  @media (max-width: 900px) { #bc-root .bc-ass-grid { grid-template-columns: 1fr; } }
+  #bc-root .bc-campo { display: grid; gap: 4px; margin-bottom: 10px; font-size: .82rem; color: #334155; font-weight: 600; }
+  #bc-root .bc-campo input, #bc-root .bc-campo textarea, #bc-root .bc-etapa input, #bc-root .bc-etapa select { font: inherit; font-size: .86rem; font-weight: 400; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 8px; }
+  #bc-root .bc-etapa { display: grid; grid-template-columns: 26px 1fr auto; gap: 6px; align-items: start; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px; margin-bottom: 6px; background: #fff; }
+  #bc-root .bc-etapa .n { font-weight: 700; color: #64748b; text-align: center; padding-top: 6px; }
+  #bc-root .bc-etapa .lin { display: flex; gap: 6px; flex-wrap: wrap; }
+  #bc-root .bc-etapa .lin > * { flex: 1 1 160px; }
+  #bc-root .bc-etapa .mini { border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; padding: 3px 7px; cursor: pointer; font-size: .8rem; }
+  #bc-root .bc-paleta { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
+  #bc-root .bc-fx { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 8px; position: sticky; top: 8px; }
+  #bc-root .bc-fx h5 { margin: 0 0 8px; text-align: center; color: #334155; }
+  #bc-root .bc-fx-n { margin: 0 auto; max-width: 250px; padding: 8px 12px; text-align: center; font-size: .8rem; color: #0f172a; border: 2px solid #94a3b8; background: #fff; border-radius: 6px; position: relative; }
+  #bc-root .bc-fx-n small { display: block; font-size: .66rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .03em; }
+  #bc-root .bc-fx-n .num { position: absolute; left: -10px; top: -10px; background: #0f172a; color: #fff; border-radius: 99px; font-size: .65rem; width: 20px; height: 20px; line-height: 20px; }
+  #bc-root .bc-fx-n.inicio, #bc-root .bc-fx-n.fim { border-radius: 999px; border-color: #16a34a; background: #f0fdf4; }
+  #bc-root .bc-fx-n.fim { border-color: #475569; background: #f1f5f9; }
+  #bc-root .bc-fx-n.campo { border-color: #2563eb; background: #eff6ff; }
+  #bc-root .bc-fx-n.passo { border-color: #64748b; }
+  #bc-root .bc-fx-n.doc_entrada, #bc-root .bc-fx-n.doc_gerado { border-radius: 4px 4px 45% 45% / 4px 4px 14px 14px; padding-bottom: 14px; border-color: #7c3aed; background: #f5f3ff; }
+  #bc-root .bc-fx-n.doc_gerado { border-color: #0891b2; background: #ecfeff; }
+  #bc-root .bc-fx-dz { margin: 0 auto; width: 210px; height: 110px; position: relative; }
+  #bc-root .bc-fx-dz::before { content: ""; position: absolute; inset: 0; background: #f59e0b; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+  #bc-root .bc-fx-dz::after { content: ""; position: absolute; inset: 3px 5px; background: #fffbeb; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+  #bc-root .bc-fx-dz div { position: absolute; inset: 22px 40px; z-index: 1; display: flex; align-items: center; justify-content: center; text-align: center; font-size: .74rem; line-height: 1.15; overflow: hidden; }
+  #bc-root .bc-fx-dz .num { position: absolute; left: 50px; top: 8px; z-index: 2; background: #0f172a; color: #fff; border-radius: 99px; font-size: .65rem; width: 20px; height: 20px; line-height: 20px; text-align: center; }
+  #bc-root .bc-fx-ramos { display: flex; justify-content: center; gap: 10px; font-size: .74rem; margin: 2px 0; }
+  #bc-root .bc-fx-ramos span { background: #fff; border: 1px solid #e2e8f0; border-radius: 99px; padding: 1px 8px; }
+  #bc-root .bc-fx-ramos .s { color: #166534; } #bc-root .bc-fx-ramos .nn { color: #b91c1c; }
+  #bc-root .bc-fx-seta { text-align: center; color: #94a3b8; line-height: 1; margin: 2px 0; font-size: 1rem; }
+  #bc-root .bc-ass-card { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
+  #bc-root .bc-ass-card.off { opacity: .55; }
   #bc-root .bc-vazio { color: #64748b; padding: 18px; text-align: center; background: #f8fafc; border-radius: 10px; }`;
 
   const App = {
@@ -67,11 +114,13 @@
     filtroAv: "detratores",
     editando: null,
     rascunho: null,
+    ass: { itens: [] },
+    assEd: null,
 
     raiz() { return document.getElementById("base-conhecimento-root"); },
 
     async carregar() {
-      const tarefas = [this.carregarRoteiro(), this.carregarOri(), this.carregarAvaliacoes()];
+      const tarefas = [this.carregarRoteiro(), this.carregarOri(), this.carregarAvaliacoes(), this.carregarAss()];
       if (ehAdmin()) tarefas.push(this.carregarMonitor());
       await Promise.all(tarefas);
     },
@@ -88,6 +137,13 @@
         this.ori = Object.assign({ itens: [] }, (snap && snap.exists && snap.exists() && snap.data()) || {});
         if (!Array.isArray(this.ori.itens)) this.ori.itens = [];
       } catch (e) { console.warn("[Base de conhecimento]", e); }
+    },
+    async carregarAss() {
+      try {
+        const snap = await DadosNucleo.lerSetting(CHAVE_ASS);
+        this.ass = Object.assign({ itens: [] }, (snap && snap.exists && snap.exists() && snap.data()) || {});
+        if (!Array.isArray(this.ass.itens)) this.ass.itens = [];
+      } catch (e) { console.warn("[Base de conhecimento] assuntos", e); }
     },
     async carregarAvaliacoes() {
       try {
@@ -119,10 +175,11 @@
       raiz.innerHTML = `<div id="bc-root">
         <div class="bc-abas">
           <button class="bc-aba${this.aba === "avaliacoes" ? " on" : ""}" data-bcaba="avaliacoes">⭐ Avaliações${det ? ` <span style="color:#dc2626">(${det} detrator${det > 1 ? "es" : ""})</span>` : ""}</button>
+          <button class="bc-aba${this.aba === "assuntos" ? " on" : ""}" data-bcaba="assuntos">🧩 Assuntos do chat</button>
           <button class="bc-aba${this.aba === "roteiro" ? " on" : ""}" data-bcaba="roteiro">📘 Roteiro do assistente</button>
           ${admin ? `<button class="bc-aba${this.aba === "monitor" ? " on" : ""}" data-bcaba="monitor">💬 Monitor do Conecta</button>` : ""}
         </div>
-        <div id="bc-corpo">${this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes()}</div>
+        <div id="bc-corpo">${this.aba === "assuntos" ? this.htmlAssuntos() : this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes()}</div>
       </div>`;
       this.ligar();
     },
@@ -182,6 +239,128 @@
         }).join("")}`;
     },
 
+    // ---------- Assuntos do chat ----------
+    htmlFluxo(etapas) {
+      const L = (etapas || []).filter((e) => ETAPAS[e.tipo]);
+      if (!L.length) return `<div class="bc-meta" style="text-align:center">Adicione etapas para desenhar o fluxo.</div>`;
+      const num = {}; L.forEach((e, i) => { num[e.id] = i + 1; });
+      const destino = (e, k, i) => num[e[k]] ? "etapa " + num[e[k]] : (i + 2 <= L.length ? "etapa " + (i + 2) : "fim");
+      return L.map((e, i) => {
+        const t = esc(e.texto || "") || `<span class="bc-meta">(sem texto)</span>`;
+        const no = e.tipo === "decisao"
+          ? `<div class="bc-fx-dz"><span class="num">${i + 1}</span><div>${t}</div></div><div class="bc-fx-ramos"><span class="s">Sim → ${destino(e, "sim", i)}</span><span class="nn">Não → ${destino(e, "nao", i)}</span></div>`
+          : `<div class="bc-fx-n ${e.tipo}"><span class="num">${i + 1}</span><small>${ETAPAS[e.tipo].ic} ${esc(ETAPAS[e.tipo].nome)}</small>${t}</div>`;
+        return no + (i < L.length - 1 && e.tipo !== "fim" ? `<div class="bc-fx-seta">↓</div>` : i < L.length - 1 ? `<div class="bc-fx-seta" style="height:10px"></div>` : "");
+      }).join("");
+    },
+    htmlAssuntos() {
+      if (this.assEd) return this.htmlAssEditor();
+      const L = this.ass.itens || [];
+      return `<p class="bc-aviso">Cada assunto ativo vira um botão no chat da Área do cliente. Escreva o contexto como se estivesse treinando uma pessoa nova e desenhe um fluxo simples: o assistente segue o fluxo, uma etapa por vez, em até 5 minutos depois de salvar.</p>
+        <div class="bc-bts" style="margin:0 0 10px"><button class="bc-bt pri" data-bcassnovo>+ Novo assunto</button></div>
+        ${L.length ? L.map((a) => `<div class="bc-card bc-ass-card${a.ativo === false ? " off" : ""}">
+          <div style="min-width:0"><b style="font-size:1rem">${esc((a.icone ? a.icone + " " : "") + a.titulo)}</b>
+            <div class="bc-meta">${(a.etapas || []).length} etapa(s) · ${esc(a.por || "")} · ${esc(dataHora(a.em))}${a.ativo === false ? " · desativado (não aparece no chat)" : " · aparece no chat"}</div>
+            <div class="bc-texto" style="margin-top:6px;max-height:4.6em;overflow:hidden">${esc(a.contexto || "")}</div></div>
+          <div class="bc-bts" style="margin:0;flex-shrink:0"><button class="bc-bt" data-bcasseditar="${esc(a.id)}">Editar</button><button class="bc-bt" data-bcassativo="${esc(a.id)}">${a.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcassremover="${esc(a.id)}">Remover</button></div>
+        </div>`).join("") : `<div class="bc-vazio">Nenhum assunto ainda. Crie o primeiro: ele aparece como botão no chat do cliente.</div>`}`;
+    },
+    htmlAssEditor() {
+      const a = this.assEd, L = a.etapas;
+      const opcoes = (e, k) => `<option value="">Próxima etapa</option>` + L.map((x, j) => x.id === e.id ? "" : `<option value="${esc(x.id)}"${e[k] === x.id ? " selected" : ""}>${j + 1}. ${esc(ETAPAS[x.tipo].nome)}${x.texto ? ": " + esc(String(x.texto).slice(0, 30)) : ""}</option>`).join("");
+      return `<div class="bc-ass-grid">
+        <div>
+          <div class="bc-card">
+            <div style="display:grid;grid-template-columns:90px 1fr;gap:10px">
+              <label class="bc-campo">Ícone<input data-bcassf="icone" maxlength="4" value="${esc(a.icone || "")}" placeholder="📄"></label>
+              <label class="bc-campo">Nome do assunto (o botão no chat)<input data-bcassf="titulo" maxlength="60" value="${esc(a.titulo || "")}" placeholder="Ex.: Certidão negativa de débitos"></label>
+            </div>
+            <label class="bc-campo">Contexto: explique como se estivesse treinando uma pessoa nova<textarea data-bcassf="contexto" rows="7" maxlength="3000" placeholder="O que é este assunto, quando o cliente pede, regras, prazos, o que pode e o que não pode prometer, para onde encaminhar...">${esc(a.contexto || "")}</textarea></label>
+          </div>
+          <div class="bc-card">
+            <h4 style="margin:0 0 4px;color:#14532d">Fluxo (etapas)</h4>
+            <div class="bc-meta">Simples: comece no Início, termine no Fim. Na Decisão, escolha para onde vai o Sim e o Não.</div>
+            <div class="bc-paleta">${Object.entries(ETAPAS).map(([k, v]) => `<button class="bc-bt" data-bcassadd="${k}">${v.ic} ${esc(v.nome)}</button>`).join("")}</div>
+            ${L.map((e, i) => `<div class="bc-etapa" data-bcetapa="${esc(e.id)}">
+              <span class="n">${i + 1}</span>
+              <div style="display:grid;gap:6px">
+                <div class="lin"><select data-bcetf="tipo">${Object.entries(ETAPAS).map(([k, v]) => `<option value="${k}"${e.tipo === k ? " selected" : ""}>${v.ic} ${esc(v.nome)}</option>`).join("")}</select></div>
+                <input data-bcetf="texto" maxlength="300" value="${esc(e.texto || "")}" placeholder="${esc(ETAPAS[e.tipo].dica)}">
+                ${e.tipo === "decisao" ? `<div class="lin"><label class="bc-meta">Se SIM, vai para<select data-bcetf="sim">${opcoes(e, "sim")}</select></label><label class="bc-meta">Se NÃO, vai para<select data-bcetf="nao">${opcoes(e, "nao")}</select></label></div>` : ""}
+              </div>
+              <div style="display:grid;gap:4px"><button class="mini" data-bcetmov="-1" title="Subir"${i === 0 ? " disabled" : ""}>↑</button><button class="mini" data-bcetmov="1" title="Descer"${i === L.length - 1 ? " disabled" : ""}>↓</button><button class="mini" data-bcetrem title="Remover" style="color:#b91c1c">✕</button></div>
+            </div>`).join("")}
+          </div>
+          <div class="bc-bts"><button class="bc-bt pri" data-bcasssalvar>Salvar assunto</button><button class="bc-bt" data-bcasscancelar>Cancelar</button>
+            <label class="bc-meta" style="display:flex;gap:6px;align-items:center;margin-left:auto"><input type="checkbox" data-bcassf="ativo"${a.ativo === false ? "" : " checked"}> Ativo (aparece no chat)</label></div>
+        </div>
+        <div class="bc-fx"><h5>Desenho do fluxo</h5><div id="bc-fx-desenho">${this.htmlFluxo(L)}</div></div>
+      </div>`;
+    },
+    redesenharFluxo() { const d = document.getElementById("bc-fx-desenho"); if (d && this.assEd) d.innerHTML = this.htmlFluxo(this.assEd.etapas); },
+    ligarAssuntos(r) {
+      const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
+      on("[data-bcassnovo]", () => {
+        this.assEd = { id: "", titulo: "", icone: "", contexto: "", ativo: true, etapas: [{ id: novoId("e"), tipo: "inicio", texto: "" }, { id: novoId("e"), tipo: "fim", texto: "" }] };
+        this.render();
+      });
+      on("[data-bcasseditar]", (b) => { const a = (this.ass.itens || []).find((x) => x.id === b.getAttribute("data-bcasseditar")); if (a) { this.assEd = JSON.parse(JSON.stringify(a)); if (!Array.isArray(this.assEd.etapas)) this.assEd.etapas = []; this.render(); } });
+      on("[data-bcassativo]", (b) => this.alterarAss(b.getAttribute("data-bcassativo"), (x) => { x.ativo = x.ativo === false; }));
+      on("[data-bcassremover]", (b) => { if (confirm("Remover este assunto? Ele sai do chat do cliente.")) this.alterarAss(b.getAttribute("data-bcassremover"), null); });
+      if (!this.assEd) return;
+      const a = this.assEd;
+      r.querySelectorAll("[data-bcassf]").forEach((el) => {
+        const k = el.getAttribute("data-bcassf");
+        el.oninput = el.onchange = () => { a[k] = el.type === "checkbox" ? el.checked : el.value; };
+      });
+      const etapaDe = (el) => { const box = el.closest("[data-bcetapa]"); return box ? a.etapas.find((x) => x.id === box.getAttribute("data-bcetapa")) : null; };
+      r.querySelectorAll("[data-bcetf]").forEach((el) => {
+        const k = el.getAttribute("data-bcetf");
+        if (k === "texto") el.oninput = () => { const e = etapaDe(el); if (e) { e.texto = el.value; this.redesenharFluxo(); } };
+        else el.onchange = () => { const e = etapaDe(el); if (!e) return; e[k] = el.value; if (k === "tipo" && e.tipo !== "decisao") { delete e.sim; delete e.nao; } k === "tipo" ? this.render() : this.redesenharFluxo(); };
+      });
+      on("[data-bcassadd]", (b) => {
+        if (a.etapas.length >= 30) return toast("Use no máximo 30 etapas: o fluxo precisa ser simples.", "warning");
+        const tipo = b.getAttribute("data-bcassadd"), nova = { id: novoId("e"), tipo, texto: "" };
+        // Entra antes do Fim, se o último for o Fim (e o novo não for outro Fim).
+        const ult = a.etapas[a.etapas.length - 1];
+        if (ult && ult.tipo === "fim" && tipo !== "fim") a.etapas.splice(a.etapas.length - 1, 0, nova); else a.etapas.push(nova);
+        this.render();
+        setTimeout(() => { const i = document.querySelector(`[data-bcetapa="${nova.id}"] [data-bcetf="texto"]`); if (i) i.focus(); }, 30);
+      });
+      on("[data-bcetmov]", (b) => { const e = etapaDe(b), i = a.etapas.indexOf(e), j = i + Number(b.getAttribute("data-bcetmov")); if (i < 0 || j < 0 || j >= a.etapas.length) return; [a.etapas[i], a.etapas[j]] = [a.etapas[j], a.etapas[i]]; this.render(); });
+      on("[data-bcetrem]", (b) => { const e = etapaDe(b); if (!e) return; a.etapas = a.etapas.filter((x) => x !== e); a.etapas.forEach((x) => { if (x.sim === e.id) delete x.sim; if (x.nao === e.id) delete x.nao; }); this.render(); });
+      on("[data-bcasscancelar]", () => { this.assEd = null; this.render(); });
+      on("[data-bcasssalvar]", (b) => this.salvarAss(b));
+    },
+    async gravarAss(itens) {
+      const novo = { itens, por: usuario(), em: new Date().toISOString() };
+      await DadosNucleo.gravarSetting(CHAVE_ASS, novo);
+      this.ass = novo;
+    },
+    async salvarAss(b) {
+      const a = this.assEd;
+      a.titulo = String(a.titulo || "").trim(); a.icone = String(a.icone || "").trim(); a.contexto = String(a.contexto || "").trim();
+      a.etapas = a.etapas.map((e) => Object.assign({}, e, { texto: String(e.texto || "").trim() }));
+      if (a.titulo.length < 3) return toast("Dê um nome ao assunto (é o botão que aparece no chat).", "warning");
+      if (a.contexto.length < 20) return toast("Escreva o contexto: explique o assunto como se treinasse uma pessoa nova.", "warning");
+      if (a.etapas.some((e) => e.tipo !== "inicio" && e.tipo !== "fim" && !e.texto)) return toast("Escreva o texto de cada etapa (ou remova as vazias).", "warning");
+      const outros = (this.ass.itens || []).filter((x) => x.id !== a.id);
+      if (outros.some((x) => String(x.titulo || "").trim().toLowerCase() === a.titulo.toLowerCase())) return toast("Já existe um assunto com esse nome.", "warning");
+      if (!a.id && outros.length >= 20) return toast("Use no máximo 20 assuntos.", "warning");
+      const item = Object.assign({}, a, { id: a.id || novoId("a"), por: usuario(), em: new Date().toISOString(), ordem: a.ordem != null ? a.ordem : outros.length });
+      const itens = a.id ? (this.ass.itens || []).map((x) => (x.id === a.id ? item : x)) : outros.concat(item);
+      b.disabled = true;
+      try { await this.gravarAss(itens); this.assEd = null; this.render(); toast("Assunto salvo. Aparece no chat e o assistente segue em até 5 minutos."); }
+      catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
+    },
+    async alterarAss(id, fn) {
+      let itens = (this.ass.itens || []).map((x) => Object.assign({}, x));
+      if (fn) { const x = itens.find((i) => i.id === id); if (!x) return; fn(x); x.por = usuario(); x.em = new Date().toISOString(); }
+      else itens = itens.filter((i) => i.id !== id);
+      try { await this.gravarAss(itens); this.render(); } catch (e) { toast("Não foi possível salvar: " + (e.message || e), "error"); }
+    },
+
     htmlMonitor() {
       const L = this.monitor;
       const sem = L.filter((x) => x.sem_resposta && !x.tratado), irr = L.filter((x) => x.irritacao >= 2 && !x.tratado);
@@ -215,7 +394,8 @@
     ligar() {
       const r = this.raiz(); if (!r) return;
       const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
-      on("[data-bcaba]", (b) => { this.aba = b.getAttribute("data-bcaba"); this.editando = null; this.render(); });
+      on("[data-bcaba]", (b) => { this.aba = b.getAttribute("data-bcaba"); this.editando = null; this.assEd = null; this.render(); });
+      if (this.aba === "assuntos") this.ligarAssuntos(r);
       on("[data-bcfav]", (b) => { this.filtroAv = b.getAttribute("data-bcfav"); this.render(); });
       on("[data-bcfmon]", (b) => { this.filtroMon = b.getAttribute("data-bcfmon"); this.render(); });
       on("[data-bcnova]", (b) => { this.editando = { secao: b.getAttribute("data-bcnova") }; this.render(); this.focar(); });

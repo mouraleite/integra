@@ -808,6 +808,10 @@
     const falta = n && n <= 3 ? `<div class="ch-av-falta"><textarea id="ch-falta-${i}" rows="2" maxlength="1000" placeholder="O que faltou na resposta? (opcional)"></textarea><button type="button" class="btn" data-chavenv="${i}">Enviar</button></div>` : "";
     return `<div class="ch-av"><span>Esta resposta ajudou?</span><span class="ch-ests">${estrelas}</span>${falta}</div>`;
   }
+  // 11/12/2026: assuntos criados pela equipe na Base de conhecimento viram botões no início da conversa.
+  let assuntosChat = null;
+  const htmlSug = () => SUGESTOES.concat((assuntosChat || []).map((a) => (a.icone ? a.icone + " " : "") + a.titulo).filter((t) => SUGESTOES.indexOf(t) < 0))
+    .map((t) => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join("");
   function painelChat() {
     const C = lerChat();
     let ocupado = false;
@@ -816,7 +820,7 @@
       : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${htmlAval(m, i)}</div>`).join("")
       : `<div class="ch-msg ia">Olá, ${esc(primeiro(est.nome) || "tudo bem")}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?</div>`;
     painel("Assistente Moura Leite", `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
-      <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : SUGESTOES.map((t) => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+      <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : htmlSug()}</div>
       <div class="ch-fim" id="ch-fim"${C.msgs.length ? "" : " hidden"}><button type="button" class="ch-fim-bt" id="ch-fim-bt">✓ Finalizar atendimento</button></div>
       <form class="ch-form" id="ch-form"><textarea id="ch-txt" rows="1" maxlength="1500" placeholder="Escreva a sua dúvida"></textarea><button type="submit" class="btn" id="ch-env" aria-label="Enviar">➤</button></form>
       <p class="ch-nota">Assistente com inteligência artificial: pode errar. Valores são simulações do dia; para fechar, fale com a central.<span id="ch-rest"></span></p>`, (raiz) => {
@@ -931,7 +935,16 @@
       raiz.querySelector("#ch-form").onsubmit = (e) => { e.preventDefault(); enviar(txt.value); };
       txt.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(txt.value); } };
       txt.oninput = () => { txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
-      raiz.querySelectorAll("[data-sug]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sug")); });
+      const ligarSug = () => raiz.querySelectorAll("[data-sug]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sug")); });
+      ligarSug();
+      if (assuntosChat === null) {
+        assuntosChat = [];
+        api("chat-assuntos").then((o) => {
+          assuntosChat = Array.isArray(o.assuntos) ? o.assuntos : [];
+          const sug = raiz.querySelector("#ch-sug");
+          if (sug && !C.msgs.length && assuntosChat.length && sug.isConnected) { sug.innerHTML = htmlSug(); ligarSug(); }
+        }).catch(() => { assuntosChat = null; });
+      }
       ligarAcoes(); rest(); rolar();
     });
   }
