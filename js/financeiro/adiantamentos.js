@@ -126,7 +126,7 @@ const AdiantamentosApp = {
     const ct = s.match(/^CT\s*\/?\s*(\d+)/i);
     if (ct) return { tipo: "Contrato", numero: String(Number(ct[1])), rotulo: "CT " + Number(ct[1]) };
     const n = s.match(/(\d+)/);
-    if (n) return { tipo: "Pedido", numero: String(Number(n[1])), rotulo: "Pedido " + Number(n[1]) };
+    if (n) return { tipo: "Pedido", numero: String(Number(n[1])), rotulo: "PPC " + Number(n[1]) };
     return { tipo: "Outro", numero: s, rotulo: s || "—" };
   },
 
@@ -304,6 +304,8 @@ const AdiantamentosApp = {
         const snap = await DadosNucleo.lerConfig(this.DOC[1], this.DOC[0]);
         dados = snap && snap.exists && snap.exists() ? snap.data() : null;
       }
+      // Pedido aparece como "PPC 29261" (pedido da Dani, 10/12/2026); relatórios gravados antes diziam "Pedido".
+      if (dados && Array.isArray(dados.docs)) dados.docs.forEach((x) => { if (x.tipo === "Pedido") x.rotulo = "PPC " + x.numero; });
       s.dados = dados && Array.isArray(dados.docs) ? dados : null;
       s.carregado = true;
     } catch (e) {
