@@ -353,3 +353,41 @@ b.pos { color: #15803d; }
 .vd-pf-lin i b { display: block; height: 100%; background: #1b8253; border-radius: 99px; }
 .vd-pf-lin em { font-style: normal; font-size: 0.72rem; font-weight: 700; white-space: nowrap; min-width: 58px; text-align: right; }
 .vd-pf-nota { display: block; font-size: 0.66rem; color: var(--suave); margin-top: 4px; }
+/* Obras 10/12/2026: custo da obra, prazo com trator, esboço do loteamento, economia em lista */
+.ob-custo { margin: 0; padding: 10px 12px; display: flex; flex-direction: column; justify-content: center; }
+.ob-custo small { font-size: 0.72rem; font-weight: 700; color: var(--suave); }
+.ob-custo > b { font-size: 1.3rem; line-height: 1.1; }
+.ob-custo > span { font-size: 0.66rem; color: var(--suave); margin-bottom: 6px; }
+.ob-custo div { font-size: 0.7rem; color: var(--suave); display: flex; justify-content: space-between; gap: 4px; }
+.ob-custo div b { color: var(--texto); }
+.ob-custo div.bom b { color: #15803d; } .ob-custo div.ruim b { color: #b91c1c; }
+.ob-pista { position: relative; height: 16px; background: repeating-linear-gradient(90deg, #e2e8f0 0 10px, #f1f5f9 10px 20px); border-radius: 99px; margin: 44px 34px 10px 0; }
+.ob-pista-fill { position: absolute; left: 0; top: 0; bottom: 0; background: #1b8253; border-radius: 99px; }
+.ob-prazo.alerta .ob-pista-fill { background: #f59e0b; } .ob-prazo.ruim .ob-pista-fill { background: #dc2626; }
+.ob-pista-trator { position: absolute; bottom: 13px; transform: translateX(-12%); width: 58px; }
+.ob-trator { width: 58px; height: 40px; display: block; }
+.ob-roda { transform-box: fill-box; transform-origin: center; animation: ob-gira 1.2s linear infinite; }
+.ob-roda.r2 { animation-duration: 0.7s; }
+@keyframes ob-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ob-roda { animation: none; } }
+.ob-bandeira { position: absolute; right: -28px; top: -3px; font-size: 16px; }
+.ob-prazo-inf { display: flex; justify-content: space-between; gap: 6px; font-size: 0.66rem; color: var(--suave); line-height: 1.35; }
+.ob-prazo-inf b { color: var(--texto); font-size: 0.78rem; }
+.ob-prazo-inf .c { text-align: center; } .ob-prazo-inf .d { text-align: right; }
+.ob-lote-num { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; }
+.ob-lote-num b { font-size: 1.6rem; color: #15803d; line-height: 1; }
+.ob-lote-num span { font-size: 0.74rem; color: var(--suave); }
+.ob-lote { width: 100%; height: auto; display: block; }
+.ob-lote .lt.ok { fill: #22a06b; } .ob-lote .lt.falta { fill: #fff; } .ob-lote .lt.atr { fill: #fde68a; }
+.ob-lote-leg { margin-top: 6px; }
+.ob-lote-leg i.ok { background: #22a06b; } .ob-lote-leg i.falta { background: #fff; border: 1px solid #cbd5e1; } .ob-lote-leg i.atr { background: #fde68a; }
+.ob-eco-tot2 { display: grid; grid-template-columns: 1fr auto; align-items: baseline; border-radius: 10px; padding: 10px 12px; margin-bottom: 4px; }
+.ob-eco-tot2.bom { background: #f0fdf4; } .ob-eco-tot2.ruim { background: #fef2f2; }
+.ob-eco-tot2 span { font-size: 0.78rem; font-weight: 700; color: var(--suave); }
+.ob-eco-tot2 b { font-size: 1.3rem; } .ob-eco-tot2.bom b { color: #15803d; } .ob-eco-tot2.ruim b { color: #b91c1c; }
+.ob-eco-tot2 small { grid-column: 1 / -1; font-size: 0.66rem; color: var(--suave); }
+.ob-eco2 { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid #edf1ef; font-size: 0.8rem; }
+.ob-eco2 b { font-weight: 600; }
+.ob-eco2 i { font-style: normal; font-size: 0.6rem; font-weight: 700; background: #fef3c7; color: #92400e; border-radius: 6px; padding: 1px 5px; }
+.ob-eco2 small { display: block; font-size: 0.66rem; color: var(--suave); margin-top: 2px; }
+.ob-eco2 > span { font-weight: 800; white-space: nowrap; } .ob-eco2 > span.bom { color: #15803d; } .ob-eco2 > span.ruim { color: #b91c1c; }

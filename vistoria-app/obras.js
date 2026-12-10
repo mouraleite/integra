@@ -171,7 +171,7 @@
     const pc = prazoCorrido(o);
     const tempo = pc ? `<div class="ob-tempo"><small>Início ${dataBr(pc.ini)} · entrega ao cliente ${dataBr(pc.fim)}</small></div>` : "";
     if (!datas.length && !tempo) return `<div class="card"><div class="vd-tit">Prazo</div><p class="ob-vazio">Datas ainda não cadastradas em Engenharia › Acompanhamento de obra.</p></div>`;
-    return `<div class="card"><div class="vd-tit">Prazo de finalização</div>${tempo}
+    return `<div class="card"><div class="vd-tit">Datas da obra</div>
       <div class="ob-datas">${datas.map((x) => `<div class="${prox && x === prox ? "prox" : x[1] < hoje ? "passou" : ""}"><span>${esc(x[0])}${prox && x === prox ? " <i>próxima</i>" : ""}</span><b>${dataBr(x[1])}</b></div>`).join("")}</div></div>`;
   }
 
@@ -183,29 +183,75 @@
     if (!ET.lista || !ET.lista.length) return `<div class="card">${tit}<p class="ob-vazio">Não foi possível ler as etapas desta obra.</p></div>`;
     const feitas = ET.lista.filter((e) => e.pct >= 99.95).length;
     const l = ET.lista.slice().sort((a, b) => b.economia - a.economia);
-    const maior = Math.max(1, ...l.map((e) => Math.abs(e.economia)));
     const total = l.reduce((t, e) => t + e.economia, 0);
     const linha = (e) => {
-      const w = Math.abs(e.economia) / maior * 50;
       const bom = e.economia >= 0;
-      const emContratacao = e.pct < 90;
-      return `<div class="ob-eco">
-        <div class="ob-eco-top"><span>${e.pct >= 99.95 ? "✔ " : ""}${esc(e.nome)}${emContratacao ? ` <i>em contratação</i>` : ""}</span><b class="${bom ? "bom" : "ruim"}">${bom ? "+" : "−"}${mi(Math.abs(e.economia))}</b></div>
-        <div class="ob-eco-barra"><i class="${bom ? "bom" : "ruim"}" style="${bom ? "left:50%" : "right:50%"};width:${w.toFixed(1)}%"></i></div>
-        <small>Contratado ${mi(e.comprometido)} de ${mi(e.planejado)} planejado · ${pct(Math.min(e.pct, 999), 0)} do orçado</small>
+      return `<div class="ob-eco2">
+        <div><b>${e.pct >= 99.95 ? "✔ " : ""}${esc(e.nome)}</b>${e.pct < 90 ? ` <i>em contratação</i>` : ""}
+          <small>Contratado ${mi(e.comprometido)} de ${mi(e.planejado)} planejado · ${pct(Math.min(e.pct, 999), 0)} do orçado</small></div>
+        <span class="${bom ? "bom" : "ruim"}">${bom ? "+" : "−"}${mi(Math.abs(e.economia))}</span>
       </div>`;
     };
     return `<div class="card">${tit}
-      <p class="ob-nota ob-eco-sub">${feitas} de ${ET.lista.length} etapas 100% contratadas. Verde = economia (contratou abaixo do planejado); vermelho = estouro.</p>
+      <div class="ob-eco-tot2 ${total >= 0 ? "bom" : "ruim"}"><span>${total >= 0 ? "Economia" : "Estouro"} nas etapas</span><b>${mi(Math.abs(total))}</b><small>${feitas} de ${ET.lista.length} etapas 100% contratadas</small></div>
       ${l.map(linha).join("")}
-      <div class="ob-eco-tot"><span>Total das etapas</span><b class="${total >= 0 ? "bom" : "ruim"}">${total >= 0 ? "economia de " : "estouro de "}${mi(Math.abs(total))}</b></div>
-      <small class="ob-nota">Planejado até ${esc(String(ET.mes).toLowerCase())}; contratado = total dos contratos já fechados (IDD do Sienge)${ET.medido != null ? ` · medido da obra: ${pct(ET.medido, 1)}` : ""}. "Em contratação": menos de 90% do orçado contratado, a economia ainda pode mudar.</small></div>`;
+      <small class="ob-nota">Verde = contratou abaixo do planejado; vermelho = acima. Planejado até ${esc(String(ET.mes).toLowerCase())}; contratado = total dos contratos já fechados (IDD do Sienge)${ET.medido != null ? ` · medido da obra: ${pct(ET.medido, 1)}` : ""}. "Em contratação": menos de 90% do orçado contratado, a economia ainda pode mudar.</small></div>`;
+  }
+
+  /** Barra do prazo com um trator puxando a obra (a roda gira). */
+  function htmlTrator(o) {
+    const pc = prazoCorrido(o);
+    if (!pc) return `<div class="card ob-prazo"><div class="vd-tit">Prazo da obra</div><p class="ob-vazio">Sem data de entrega cadastrada em Engenharia › Acompanhamento de obra.</p></div>`;
+    const v = pc.pct, pos = Math.max(0, Math.min(100, v));
+    const cls = v > 100 ? "ruim" : v > 90 ? "alerta" : "";
+    const hoje = Date.now(), fim = Date.parse(pc.fim);
+    const dias = Math.round((fim - hoje) / 864e5);
+    const trator = `<svg class="ob-trator" viewBox="0 0 64 44" aria-hidden="true">
+        <rect x="20" y="10" width="16" height="16" rx="2" fill="#f59e0b"/><rect x="23" y="13" width="10" height="8" rx="1" fill="#e0f2fe"/>
+        <rect x="8" y="22" width="44" height="10" rx="3" fill="#f59e0b"/><rect x="44" y="14" width="3" height="9" fill="#475569"/>
+        <rect x="0" y="27" width="10" height="2" fill="#475569"/>
+        <g class="ob-roda r1"><circle cx="20" cy="33" r="10" fill="#1f2937"/><circle cx="20" cy="33" r="4" fill="#94a3b8"/><path d="M20 23v20M10 33h20M13 26l14 14M27 26L13 40" stroke="#475569" stroke-width="1.6"/></g>
+        <g class="ob-roda r2"><circle cx="48" cy="37" r="6" fill="#1f2937"/><circle cx="48" cy="37" r="2.4" fill="#94a3b8"/><path d="M48 31v12M42 37h12" stroke="#475569" stroke-width="1.4"/></g>
+      </svg>`;
+    return `<div class="card ob-prazo ${cls}"><div class="vd-tit">Prazo da obra</div>
+      <div class="ob-pista"><div class="ob-pista-fill" style="width:${pos.toFixed(1)}%"></div><div class="ob-pista-trator" style="left:${pos.toFixed(1)}%">${trator}</div><span class="ob-bandeira">🏁</span></div>
+      <div class="ob-prazo-inf"><span>Início<br><b>${dataBr(pc.ini)}</b></span><span class="c"><b>${pct(v, 0)}</b> do prazo<br>${dias >= 0 ? `faltam ${dias} dias` : `${-dias} dias além da entrega`}</span><span class="d">Entrega ao cliente<br><b>${dataBr(pc.fim)}</b></span></div></div>`;
+  }
+
+  /** Esboço de um loteamento: os lotes ficam prontos (verdes) na proporção do avanço físico do RAO. */
+  function htmlLoteamento(o) {
+    if (o.fisReal == null) return "";
+    const COLS = 3, LINHAS = 2, POR_LADO = 6;
+    const qW = 84, qH = 64, rua = 14, x0 = 12, y0 = 12;
+    const total = COLS * LINHAS * POR_LADO * 2;
+    const prontos = Math.round(Math.max(0, Math.min(100, o.fisReal)) / 100 * total);
+    const plan = o.fisPlan != null ? Math.round(Math.max(0, Math.min(100, o.fisPlan)) / 100 * total) : 0;
+    let n = 0, lotes = "", quadras = "";
+    for (let r = 0; r < LINHAS; r++) for (let c = 0; c < COLS; c++) {
+      const qx = x0 + c * (qW + rua), qy = y0 + r * (qH + rua);
+      quadras += `<rect x="${qx - 2}" y="${qy - 2}" width="${qW + 4}" height="${qH + 4}" rx="3" fill="#cbd5e1"/>`;
+      const lw = qW / POR_LADO, lh = qH / 2;
+      for (let fila = 0; fila < 2; fila++) for (let k = 0; k < POR_LADO; k++) {
+        const cls = n < prontos ? "ok" : n < plan ? "atr" : "falta";
+        lotes += `<rect class="lt ${cls}" x="${(qx + k * lw + 0.8).toFixed(1)}" y="${(qy + fila * lh + 0.8).toFixed(1)}" width="${(lw - 1.6).toFixed(1)}" height="${(lh - 1.6).toFixed(1)}" rx="1.2"/>`;
+        n++;
+      }
+    }
+    const W = x0 * 2 + COLS * qW + (COLS - 1) * rua, H = y0 * 2 + LINHAS * qH + (LINHAS - 1) * rua;
+    const atras = plan > prontos;
+    return `<div class="card"><div class="vd-tit">Quanto da obra está pronto</div>
+      <div class="ob-lote-num"><b>${pct(o.fisReal, 1)}</b><span>pronto${o.fisPlan != null ? ` · planejado ${pct(o.fisPlan, 1)}` : ""}</span></div>
+      <svg class="ob-lote" viewBox="0 0 ${W} ${H}" role="img" aria-label="Esboço do loteamento: ${pct(o.fisReal, 1)} pronto">
+        <rect x="0" y="0" width="${W}" height="${H}" rx="8" fill="#e5e7eb"/>
+        ${quadras}${lotes}
+      </svg>
+      <div class="es-leg ob-lote-leg"><span><i class="ok"></i>Pronto</span>${atras ? `<span><i class="atr"></i>Deveria estar pronto</span>` : ""}<span><i class="falta"></i>A fazer</span></div>
+      <small class="ob-nota">Desenho ilustrativo: os lotes ficam verdes na proporção do avanço físico do RAO.</small></div>`;
   }
 
   function htmlObra(o) {
     const G = window.IntegraCelularGraf;
     const desvio = o.orcado - o.tendencia;
-    const pc = prazoCorrido(o);
     const pcR = o.orcado ? o.realizado / o.orcado * 100 : null;
     const pcP = o.orcado ? o.pago / o.orcado * 100 : null;
     const verde = [[Infinity, "#1b8253"]];
@@ -218,51 +264,16 @@
           o.fisPlan != null ? `planejado <b>${pct(o.fisPlan, 1)}</b>` : "")}
         ${gauge(pcR, { rotulo: "Custo realizado", faixas: verde }, `<b>${mi(o.realizado)}</b> de ${mi(o.orcado)}`)}
         ${gauge(pcP, { rotulo: "Pago", faixas: verde }, `<b>${mi(o.pago)}</b> pagos`)}
-        ${gauge(pc ? pc.pct : null, { rotulo: "Prazo corrido", faixas: [[90, "#1b8253"], [100, "#f59e0b"], [Infinity, "#dc2626"]] },
-          pc ? `entrega <b>${dataBr(pc.fim)}</b>` : "sem data de entrega")}
+        <div class="card ob-custo"><small>Custo da obra</small><b>${mi(o.orcado)}</b><span>orçado</span>
+          <div>Tendência <b>${mi(o.tendencia)}</b></div>
+          <div class="${desvio >= 0 ? "bom" : "ruim"}">${desvio >= 0 ? "Economia" : "Estouro"} <b>${mi(Math.abs(desvio))}</b></div>
+          <div>A realizar <b>${mi(o.aRealizar)}</b></div></div>
       </div>
-      <div class="ob-faixa ${desvio >= 0 ? "bom" : "ruim"}">Tendência <b>${mi(o.tendencia)}</b> · ${desvio >= 0 ? "economia" : "estouro"} de <b>${mi(Math.abs(desvio))}</b> sobre o orçado · a realizar ${mi(o.aRealizar)}</div>
+      ${htmlTrator(o)}
+      ${htmlLoteamento(o)}
       ${htmlEtapas(o)}
-      <div class="card"><div class="vd-tit">Planejado × realizado (acumulado)</div><div class="ob-graf-box"><canvas id="ob-chart"></canvas></div>
-        <small class="ob-nota">Linha tracejada: projeção dos próximos meses.</small></div>
       ${htmlPrazo(o)}
       <p class="ob-rodape">Base: RAO de ${ym(o.ref)} (Engenharia › Custo da obra).</p>`;
-  }
-
-  function desenharGrafico(o) {
-    if (est.grafico) { try { est.grafico.destroy(); } catch (e) {} est.grafico = null; }
-    const cv = est.raiz && est.raiz.querySelector("#ob-chart");
-    if (!cv || typeof window.Chart !== "function") return;
-    const s = o.eco;
-    const usados = s.pontos.filter((p) => p.prev || p.valor || p.real);
-    let ap = s.anterior.prev, av = s.anterior.valor;
-    const plan = [], real = [], proj = [];
-    usados.forEach((p, i) => {
-      ap += p.prev; av += p.valor;
-      plan.push(Math.round(ap));
-      real.push(p.real ? Math.round(av) : null);
-      const ultimoReal = p.real && !(usados[i + 1] && usados[i + 1].real);
-      proj.push(!p.real || ultimoReal ? Math.round(av) : null);
-    });
-    const fmt = (v) => (!v ? "0" : v >= 1e6 ? (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi" : Math.round(v / 1e3) + " mil");
-    est.grafico = new window.Chart(cv.getContext("2d"), {
-      type: "line",
-      data: {
-        labels: usados.map((p) => ym(p.k)),
-        datasets: [
-          { label: "Planejado", data: plan, borderColor: "#94a3b8", backgroundColor: "#94a3b8", pointRadius: 0, borderWidth: 2, tension: 0.2 },
-          { label: "Realizado", data: real, borderColor: "#105436", backgroundColor: "#105436", pointRadius: 0, borderWidth: 2.5, tension: 0.2 },
-          { label: "Projetado", data: proj, borderColor: "#1b8253", backgroundColor: "#1b8253", borderDash: [5, 4], pointRadius: 0, borderWidth: 2, tension: 0.2 }
-        ]
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
-        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } },
-          tooltip: { callbacks: { label: (c) => c.raw == null ? null : `${c.dataset.label}: ${rs(c.raw)}` } } },
-        scales: { x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 6 } },
-          y: { beginAtZero: true, ticks: { font: { size: 10 }, callback: fmt } } }
-      }
-    });
   }
 
   function pintar() {
@@ -284,7 +295,6 @@
     }
     raiz.innerHTML = htmlObra(o);
     raiz.querySelector("#ob-voltar").onclick = () => { est.obra = ""; pintar(); };
-    desenharGrafico(o);
   }
 
   function abrir(raiz) {
