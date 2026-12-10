@@ -27,10 +27,10 @@
     { id: "vendas", nome: "Vendas", icone: "📈", texto: "Vendas e distratos do mês e do ano",
       pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
     // 10/12/2026: lotes com risco de a venda cair (0% pago, entrada, NEX, cláusula suspensiva). Mesma permissão do Dashboard Comercial.
-    { id: "risco", nome: "Risco", icone: "⚠️", texto: "Lotes em risco de distrato: 0% pago, entrada, NEX e cláusula suspensiva",
+    { id: "risco", nome: "Risco", icone: '<svg class="ic-svg" viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(-9 4 21)"><path d="M4 3h7l-1.5 3 2 3-2 3 2 3-2 3 1.5 3H4z" fill="#fff" stroke="#475569" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 7h3M6 10h3M6 13h2.5M6 16h3" stroke="#94a3b8" stroke-width="1.1" stroke-linecap="round"/></g><g transform="rotate(9 20 21)"><path d="M13.5 3H20v18h-6.5l1.5-3-2-3 2-3-2-3 2-3z" fill="#fff" stroke="#475569" stroke-width="1.3" stroke-linejoin="round"/><path d="M15.5 7H18M15.5 10H18M15.5 13H18M15.5 16H17" stroke="#94a3b8" stroke-width="1.1" stroke-linecap="round"/></g><path d="M11.8 1.5l.6 2.2M13.6 2l-.4 2" stroke="#dc2626" stroke-width="1.2" stroke-linecap="round"/></svg>', texto: "Lotes em risco de distrato: 0% pago, entrada, NEX e cláusula suspensiva",
       pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
     // 10/12/2026: custo, pagamentos, prazo e etapas das obras (RAO). Quem tem Custo da obra ou Acompanhamento de obra.
-    { id: "obras", nome: "Obras", icone: "🏗️", texto: "Custo da obra, quanto já foi pago, prazo e etapas",
+    { id: "obras", nome: "Obras", icone: "🚚", texto: "Custo da obra, quanto já foi pago, prazo e etapas",
       pode: (u, perms) => ["sub_eng_geral_custo_obra", "sub_eng_geral_acompanhamento", "sub_eng_geral_rao"].some((b) => temAcao(perms, b)) },
     // 10/12/2026: budget de marketing (verba = VGV × %), comprometido, custo no tempo e por venda. Mesma permissão do Budget.
     { id: "mkt", nome: "MKT", icone: "📣", texto: "Budget de marketing: verba disponível, comprometido e custo por venda",

@@ -437,3 +437,4 @@ b.pos { color: #15803d; }
 .gav-sec small { display: block; text-transform: none; letter-spacing: 0; font-weight: 600; margin-top: 2px; }
 .gav-vazio, .gav-aviso { margin: 6px 18px; font-size: .82rem; color: var(--suave); }
 .gav-aviso { color: #b54708; font-weight: 700; }
+.ic-svg { width: 1.15em; height: 1.15em; display: inline-block; vertical-align: -0.2em; }
