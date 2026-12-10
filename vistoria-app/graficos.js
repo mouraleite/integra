@@ -6,6 +6,7 @@
  *   opts.cor     cor fixa; sem ela usa opts.faixas [[até, cor], …] (padrão: verde até 85, laranja até 100, vermelho)
  *   opts.texto   texto do centro no lugar do "%"
  *   opts.grande  versão maior (tela do MKT)
+ *   opts.extremos [texto da esquerda, texto da direita] embaixo das pontas do arco (ex.: ["0%", "4%"])
  */
 (function () {
   "use strict";
@@ -42,6 +43,7 @@
         ${f > 0.001 ? `<path d="${arco(0, f, 48)}" fill="none" stroke="${corFinal}" stroke-width="12" stroke-linecap="round"/>` : ""}
         ${marca}
         <text x="60" y="58" text-anchor="middle" class="gv-num">${esc(texto)}</text>
+        ${o.extremos ? `<text x="12" y="69.5" text-anchor="middle" class="gv-ext">${esc(o.extremos[0])}</text><text x="108" y="69.5" text-anchor="middle" class="gv-ext">${esc(o.extremos[1])}</text>` : ""}
       </svg>${o.rotulo ? `<div class="gv-rot">${esc(o.rotulo)}</div>` : ""}</div>`;
   }
 

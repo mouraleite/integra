@@ -2,13 +2,14 @@
  * Integra no celular › MKT (10/12/2026).
  * Budget de marketing por empreendimento, calculado no servidor todo dia às 7h com a mesma conta da tela
  * Marketing › Budget do computador (lib/marketing-budget-core.js): verba = VGV × %, realizado, comprometido
- * (em aberto + previsão), verba disponível, custo ao longo do tempo e custo por venda. Período: o ano corrente.
+ * (em aberto + previsão), verba disponível, custo ao longo do tempo e gasto por conta com os pagamentos e as notas.
+ * Período: desde a primeira despesa de marketing do empreendimento.
  * Fica em configuracoes "marketing/budget_celular"; aqui só lê. Atualizar pede ao servidor para refazer a conta.
  */
 (function () {
   "use strict";
 
-  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", emp: "", graficos: [] };
+  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", emp: "", graficos: [], catAberta: "", mostrarTudo: false, notas: {}, zip: "", zipTxt: "" };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const rs = (n) => num(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -33,6 +34,7 @@
     }
     est.carregando = false;
     pintar();
+    vigiar();
   }
 
   async function recalcular() {
@@ -48,8 +50,14 @@
     }
     est.recalculando = false;
     await carregar();
-    // O servidor faz os empreendimentos em partes; enquanto faltar algum, lê de novo daqui a pouco.
-    if (est.dados && est.dados.faltam && est.dados.faltam.length) setTimeout(() => { if (est.raiz && document.body.contains(est.raiz)) carregar(); }, 25000);
+  }
+
+  // O servidor faz os empreendimentos em partes; enquanto faltar algum, lê de novo a cada 20 s.
+  function vigiar() {
+    clearTimeout(est.timer);
+    if (est.dados && est.dados.faltam && est.dados.faltam.length) {
+      est.timer = setTimeout(() => { if (est.raiz && document.body.contains(est.raiz) && !est.zip) carregar(); else vigiar(); }, 20000);
+    }
   }
 
   function limparGraficos() {
@@ -60,56 +68,219 @@
   const CHAVE_EMP = "integra-celular-mkt-emp";
   const listaEmp = (D) => (D.empreendimentos || []).filter((e) => !e.erro || e.verba != null).slice().sort((a, b) => String(a.cc).localeCompare(String(b.cc), "pt-BR", { numeric: true }));
   const nomeCurto = (n) => String(n || "").replace(/^[^-]*-\s*/, "").trim() || String(n || "");
+  const dataBr = (d) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(2, 4) : "—");
+  const pctVgv = (v) => num(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
 
   function htmlChips(l, atual) {
     return `<div class="mk-chips">${l.map((e) => `<button type="button" class="mk-chip${e.cc === atual ? " on" : ""}" data-emp="${esc(e.cc)}"><b>${esc(e.cc)}</b> ${esc(nomeCurto(e.nome))}</button>`).join("")}</div>`;
   }
 
-  function htmlEmp(e, D) {
+  function htmlVerba(e) {
+    const verba = num(e.verba), real = num(e.realizado), comp = num(e.comprometido), disp = num(e.saldo);
+    const base = Math.max(verba, real + comp, 1);
+    const wR = real / base * 100, wC = comp / base * 100;
+    const estourou = real + comp > verba && verba > 0;
+    return `<div class="card mk-verba">
+        <small>Verba de marketing</small>
+        <b class="mk-verba-num">${mi(verba)}</b>
+        <span class="mk-verba-sub">${pct(e.pct)} de ${mi(e.vgv)} de VGV${e.inicioMkt ? " · desde " + ym(e.inicioMkt) : ""}</span>
+        <div class="mk-enche${estourou ? " estourou" : ""}"><i class="r" style="width:${wR.toFixed(2)}%"></i><i class="c" style="left:${wR.toFixed(2)}%;width:${wC.toFixed(2)}%"></i>${estourou ? `<em style="left:${(verba / base * 100).toFixed(2)}%"></em>` : ""}</div>
+        <div class="mk-verba-leg">
+          <span><i class="r"></i>Realizado <b>${mi(real)}</b></span>
+          <span><i class="c"></i>Comprometido <b>${mi(comp)}</b></span>
+          <span>Disponível <b class="${disp < 0 ? "neg" : "pos"}">${mi(disp)}</b></span>
+        </div>
+      </div>`;
+  }
+
+  function htmlGauge(e) {
     const G = window.IntegraCelularGraf;
-    const disp = num(e.saldo);
+    if (!G || !(num(e.vgv) > 0) || !(num(e.pct) > 0)) return "";
+    const real = num(e.realizado) / num(e.vgv) * 100;
+    const comp = (num(e.realizado) + num(e.comprometido)) / num(e.vgv) * 100;
+    const escala = (v) => v / num(e.pct) * 100;
+    return `<div class="card mk-gv">
+        ${G.velocimetro(escala(real), { texto: pctVgv(real), rotulo: "do VGV já realizado · limite " + pct(e.pct), grande: true, marca: num(e.comprometido) ? Math.min(100, escala(comp)) : null, extremos: ["0%", pct(e.pct)] })}
+        ${num(e.comprometido) ? `<small class="ob-nota">Marca preta: realizado + comprometido (${pctVgv(comp)} do VGV).</small>` : ""}
+      </div>`;
+  }
+
+  function htmlCategorias(e) {
+    const cats = (e.categorias || []).filter((c) => num(c.realizado) > 0 || num(c.comprometido) > 0);
+    if (!cats.length) return "";
+    const total = cats.reduce((t, c) => t + num(c.realizado), 0) || 1;
+    const maior = Math.max(1, ...cats.map((c) => num(c.realizado)));
+    const visiveis = est.mostrarTudo ? cats : cats.slice(0, 5);
+    const linha = (c) => {
+      const aberta = est.catAberta === c.nome;
+      return `<div class="mk-conta${aberta ? " aberta" : ""}">
+        <button type="button" class="mk-conta-btn" data-cat="${esc(c.nome)}">
+          <div class="mk-conta-top"><span>${esc(c.nome)}</span><b>${mi(c.realizado)}</b></div>
+          <div class="mk-conta-barra"><i style="width:${(num(c.realizado) / maior * 100).toFixed(1)}%"></i></div>
+          <small>${pct(num(c.realizado) / total * 100)} do gasto${num(c.comprometido) ? " · + " + mi(c.comprometido) + " comprometido" : ""} · ${(c.pagamentos || []).length} pagamento(s) ${aberta ? "▴" : "▾"}</small>
+        </button>
+        ${aberta ? htmlPagamentos(c) : ""}
+      </div>`;
+    };
+    return `<div class="card"><div class="vd-tit">Gasto por conta</div>
+      ${visiveis.map(linha).join("")}
+      ${cats.length > 5 ? `<button type="button" class="mk-mais" id="mk-mais">${est.mostrarTudo ? "Mostrar só as 5 maiores" : "Mostrar mais (" + (cats.length - 5) + ")"}</button>` : ""}
+      <small class="ob-nota">Toque numa conta para ver os pagamentos e baixar as notas.</small></div>`;
+  }
+
+  function htmlPagamentos(c) {
+    const pags = c.pagamentos || [];
+    if (!pags.length) return `<p class="mk-pag-vazio">Nenhum pagamento ainda; só valores comprometidos.</p>`;
+    const st = (t) => est.notas[t] || "";
+    return `<div class="mk-pags">
+      <button type="button" class="mk-zip" data-zip="${esc(c.nome)}">${est.zip === c.nome ? esc(est.zipTxt || "Baixando…") : "⬇ Baixar todas as notas (.zip)"}</button>
+      ${pags.map((p) => `<div class="mk-pag">
+        <div class="mk-pag-top"><b>${esc(p[3] || "Sem fornecedor")}</b><b>${rs2(p[6])}</b></div>
+        <div class="mk-pag-inf"><span>Pago ${dataBr(p[2])} · Título ${esc(p[0])}${p[1] ? "/" + esc(p[1]) : ""} · ${esc([p[4], p[5]].filter(Boolean).join(" ") || "sem documento")}</span>
+          <button type="button" class="mk-nota" data-nota="${esc(p[0])}" data-nome="${esc(nomeArquivo(p))}" ${st(p[0]) === "baixando" ? "disabled" : ""}>${st(p[0]) === "baixando" ? "…" : st(p[0]) === "sem" ? "sem nota" : st(p[0]) === "erro" ? "tentar de novo" : "Nota"}</button></div>
+      </div>`).join("")}
+    </div>`;
+  }
+  const rs2 = (n) => num(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  // Sem acento: o Chrome do Android perde o nome do arquivo baixado quando ele tem acento.
+  const limpa = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+  // Mesmo padrão do zip do computador: "NFS 129 - FORNECEDOR".
+  const nomeArquivo = (p) => (limpa([p[4], p[5]].filter(Boolean).join(" ")) || "Título " + p[0]) + " - " + limpa(p[3] || "sem credor");
+
+  /* ---------- Notas: anexos do título no Sienge, pelo proxy do Integra (as credenciais ficam no servidor). ---------- */
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function chamarSienge(path) {
+    const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+    const esperas = [1500, 4000, 9000];
+    for (let t = 0; ; t++) {
+      let res = null;
+      try { res = await fetch("/api/sienge-proxy" + path, { headers: token ? { "X-Integra-Token": token } : {} }); } catch (e) { res = null; }
+      const st = res ? res.status : 0;
+      const tipo = res ? String(res.headers.get("content-type") || "") : "";
+      const htmlNoArquivo = res && res.ok && /\/attachments\/[^/]+$/.test(path) && /json|text\/html/i.test(tipo);
+      if (res && res.ok && !htmlNoArquivo) return res;
+      if (res && !(st === 429 || st === 408 || st >= 500) && !htmlNoArquivo) return res;
+      if (t >= esperas.length) return res;
+      await espera(esperas[t]);
+    }
+  }
+  /** Arquivos da nota de um título: [{ nome, blob }]; [] = sem anexo; null = falhou. */
+  async function arquivosDoTitulo(titulo, nomeBase) {
+    const lr = await chamarSienge("/bills/" + encodeURIComponent(titulo) + "/attachments");
+    if (lr && lr.status === 404) return [];
+    if (!lr || !lr.ok) return null;
+    const data = await lr.json().catch(() => null);
+    if (!data) return null;
+    const anexos = ((data && data.results) || []).map((a) => ({ id: a.attachmentid != null ? a.attachmentid : a.attachmentId, name: String(a.name || "anexo.pdf"), description: String(a.description || "").trim() }))
+      .filter((a) => a.id != null && a.id !== "");
+    const out = [];
+    for (const a of anexos) {
+      const res = await chamarSienge("/bills/" + encodeURIComponent(titulo) + "/attachments/" + encodeURIComponent(a.id));
+      const tipo = res ? String(res.headers.get("content-type") || "") : "";
+      if (!res || !res.ok || /json|text\/html/i.test(tipo)) return null;
+      const ext = ((a.name.match(/\.([a-z0-9]{2,5})$/i) || [, "pdf"])[1]).toLowerCase();
+      const extra = anexos.length > 1 && a.description && !/^pdf$/i.test(a.description) ? " - " + limpa(a.description) : "";
+      out.push({ nome: (nomeBase + extra).slice(0, 150) + "." + ext, blob: await res.blob() });
+    }
+    return out;
+  }
+  function entregar(arquivos) {
+    const files = arquivos.map((a) => new File([a.blob], a.nome, { type: a.blob.type || "application/octet-stream" }));
+    if (navigator.canShare && navigator.share && navigator.canShare({ files })) {
+      return navigator.share({ files, title: files.length === 1 ? files[0].name : "Notas" }).catch(() => {});
+    }
+    files.forEach((f) => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(f); a.download = f.name;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 60000);
+    });
+  }
+  async function baixarNota(titulo, nome) {
+    est.notas[titulo] = "baixando"; pintarContas();
+    const arq = await arquivosDoTitulo(titulo, nome).catch(() => null);
+    est.notas[titulo] = arq == null ? "erro" : !arq.length ? "sem" : "";
+    pintarContas();
+    if (arq && arq.length) await entregar(arq);
+  }
+  function carregarJsZip() {
+    if (window.JSZip) return Promise.resolve();
+    return new Promise((ok, falha) => {
+      const s = document.createElement("script");
+      s.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+      s.onload = ok; s.onerror = () => falha(new Error("Não foi possível carregar o compactador."));
+      document.head.appendChild(s);
+    });
+  }
+  async function baixarZip(cat) {
+    if (est.zip) return;
+    const e = empAtual();
+    const c = e && (e.categorias || []).find((x) => x.nome === cat);
+    if (!c) return;
+    const porTitulo = new Map();
+    (c.pagamentos || []).forEach((p) => { if (!porTitulo.has(String(p[0]))) porTitulo.set(String(p[0]), p); });
+    const lista = [...porTitulo.values()];
+    if (lista.length > 60 && !confirm(lista.length + " títulos: o download pode demorar alguns minutos. Continuar?")) return;
+    est.zip = cat; est.zipTxt = "Preparando…"; pintarContas();
+    try {
+      await carregarJsZip();
+      const zip = new window.JSZip();
+      const usados = new Set();
+      let feitos = 0, sem = 0, falhas = 0;
+      for (const p of lista) {
+        est.zipTxt = `Baixando… ${feitos} de ${lista.length}`; pintarContas();
+        const arq = await arquivosDoTitulo(p[0], nomeArquivo(p)).catch(() => null);
+        if (arq == null) falhas++; else if (!arq.length) sem++;
+        (arq || []).forEach((a) => {
+          let n = a.nome, i = 2;
+          while (usados.has(n.toLowerCase())) n = a.nome.replace(/(\.[^.]+)$/, ` (${i++})$1`);
+          usados.add(n.toLowerCase());
+          zip.file(n, a.blob);
+        });
+        feitos++;
+        await espera(400);
+      }
+      if (!Object.keys(zip.files).length) { alert("Nenhuma nota anexada nesses títulos."); return; }
+      const blob = await zip.generateAsync({ type: "blob" });
+      await entregar([{ nome: limpa("Notas " + e.cc + " - " + cat) + ".zip", blob }]);
+      if (sem || falhas) alert((sem ? sem + " título(s) sem nota anexada. " : "") + (falhas ? falhas + " não baixaram (Sienge ocupado); tente de novo." : ""));
+    } catch (err) {
+      alert("Não foi possível baixar as notas: " + ((err && err.message) || err));
+    } finally {
+      est.zip = ""; est.zipTxt = ""; pintarContas();
+    }
+  }
+
+  function htmlEmp(e, D) {
     const faltaEste = (D.faltam || []).some((x) => String(x.cc || x) === String(e.cc));
-    const kpi = (rot, v, extra, cls) => `<div class="mk-kpi"><span>${rot}</span><b class="${cls || ""}">${v}</b>${extra ? `<small>${extra}</small>` : ""}</div>`;
     return `<h2 class="ob-tit">${esc(e.cc)} · ${esc(e.nome || "")}</h2>
       ${faltaEste ? `<p class="mk-aviso">Ainda calculando este empreendimento. Os números se completam em instantes.</p>` : ""}
-      <div class="card mk-gv">
-        ${G ? G.velocimetro(e.consumoPct, { rotulo: "Verba consumida", grande: true }) : ""}
-        <small class="ob-nota">${e.consumoPct == null ? "Sem VGV ou % de marketing cadastrado." : "Realizado + comprometido sobre a verba do ano."}${e.erro ? " Última leitura falhou." : ""}</small>
-        <div class="mk-kpis">
-          ${kpi("Verba", mi(e.verba), `${pct(e.pct)} do VGV`)}
-          ${kpi("Realizado", mi(e.realizado), "pago no ano")}
-          ${kpi("Comprometido", mi(e.comprometido), num(e.previsto) ? "inclui " + mi(e.previsto) + " previsto" : "em aberto")}
-          ${kpi("Disponível", mi(disp), "", disp < 0 ? "neg" : "pos")}
-        </div>
-      </div>
+      ${e.consumoPct == null ? `<p class="mk-aviso">Sem VGV ou % de marketing cadastrado: a verba fica zerada.</p>` : ""}
+      ${htmlVerba(e)}
+      ${htmlGauge(e)}
+      <div id="mk-contas">${htmlCategorias(e)}</div>
       <div class="card"><div class="vd-tit">Custo ao longo do tempo</div><div class="mk-graf-box"><canvas id="mk-tempo"></canvas></div>
-        <small class="ob-nota">Barras: gasto do mês. Linha: acumulado do ano × verba.</small></div>
-      <div class="card mk-venda"><div class="vd-tit">Custo por venda</div>
-        <div class="mk-venda-num"><div><span>Custo por lote vendido</span><b>${e.custoPorVenda != null ? mi(e.custoPorVenda) : "—"}</b></div><div><span>Lotes vendidos</span><b>${num(e.unidades)}</b><small>${num(e.vendas)} vendas − ${num(e.distratos)} distratos</small></div></div>
-        <div class="mk-graf-box"><canvas id="mk-venda"></canvas></div>
-        <small class="ob-nota">${e.inicioCusto ? "Conta o gasto a partir de " + ym(e.inicioCusto) + ", mês da primeira venda do ano." : "Sem vendas no ano."}</small></div>
-      ${(e.categorias || []).length ? `<div class="card"><div class="vd-tit">Onde a verba foi usada</div>${e.categorias.map((c) => `<div class="mk-cat"><span>${esc(c.nome)}</span><b>${mi(c.valor)}</b></div>`).join("")}</div>` : ""}
+        <small class="ob-nota">Barras: pago no mês. Linha: acumulado × verba.</small></div>
       <details class="rk-regra"><summary>Como a conta é feita</summary>
-        Verba = VGV do empreendimento × % de marketing (Marketing › Configurações). Realizado = pagamentos e adiantamentos do ano, pela data da baixa, com os impostos retidos. Comprometido = títulos em aberto + previsões. PPC (pedido de compra) e PCT (contrato) só entram enquanto não têm nota; o que já virou nota sai do comprometido, porque o gasto passa a ser a própria nota. Disponível = verba − realizado − comprometido. Centro de custo de MARKETING entra inteiro; nos demais, só as contas do grupo 2.03.05 Marketing. Custo por venda = realizado desde a primeira venda do ano ÷ lotes vendidos menos distratos. Mesma conta da tela Marketing › Budget do computador.
+        Verba = VGV × % de marketing (Marketing › Configurações), contada desde a primeira despesa de marketing do empreendimento. Realizado = tudo o que foi pago desde então, com os impostos retidos. Comprometido = títulos em aberto e previsões; PPC e PCT que já viraram nota saem, porque o gasto passa a ser a nota. Disponível = verba − realizado − comprometido. Centro de custo de MARKETING entra inteiro; nos demais, só as contas do grupo 2.03.05 Marketing.
       </details>
-      <p class="ob-rodape">Período: ${ym(String(D.inicio || ""))} a ${ym(String(D.fim || ""))} · calculado ${new Date(e.calculadoEm || D.calculadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>`;
+      <p class="ob-rodape">${e.inicioMkt ? "Desde " + ym(e.inicioMkt) + " · " : ""}calculado ${new Date(e.calculadoEm || D.calculadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>`;
   }
 
   function graficos(e) {
     if (typeof window.Chart !== "function") return;
     const hojeYm = new Date().toISOString().slice(0, 7);
-    const meses = (e.meses || []).filter((m) => m.ym <= hojeYm || m.realizado || m.comprometido || m.previsao);
+    const meses = (e.meses || []).filter((m) => m.ym <= hojeYm);
     const fmt = (v) => (!v ? "0" : Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi" : Math.round(v / 1e3) + " mil");
     let acc = 0;
-    const acumulado = meses.map((m) => (acc += num(m.realizado) + num(m.comprometido) + num(m.previsao)));
+    const acumulado = meses.map((m) => (acc += num(m.realizado)));
     const cv1 = est.raiz.querySelector("#mk-tempo");
     if (cv1) est.graficos.push(new window.Chart(cv1.getContext("2d"), {
       data: {
         labels: meses.map((m) => ym(m.ym)),
         datasets: [
-          { type: "bar", label: "Realizado", data: meses.map((m) => m.realizado), backgroundColor: "#105436", stack: "g", borderRadius: 3, yAxisID: "y" },
-          { type: "bar", label: "Comprometido", data: meses.map((m) => num(m.comprometido) + num(m.previsao)), backgroundColor: "#f59e0b", stack: "g", borderRadius: 3, yAxisID: "y" },
-          { type: "line", label: "Acumulado", data: acumulado, borderColor: "#1b8253", backgroundColor: "#1b8253", pointRadius: 2, borderWidth: 2, yAxisID: "y2" },
+          { type: "bar", label: "Pago no mês", data: meses.map((m) => m.realizado), backgroundColor: "#105436", borderRadius: 3, yAxisID: "y" },
+          { type: "line", label: "Acumulado", data: acumulado, borderColor: "#1b8253", backgroundColor: "#1b8253", pointRadius: 0, borderWidth: 2, yAxisID: "y2" },
           { type: "line", label: "Verba", data: meses.map(() => e.verba), borderColor: "#dc2626", borderDash: [5, 4], pointRadius: 0, borderWidth: 1.5, yAxisID: "y2" }
         ]
       },
@@ -117,32 +288,34 @@
         responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
         plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${rs(c.raw)}` } } },
         scales: {
-          x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } },
-          y: { stacked: true, beginAtZero: true, position: "left", ticks: { font: { size: 10 }, callback: fmt } },
-          y2: { beginAtZero: true, position: "right", grid: { display: false }, ticks: { font: { size: 10 }, callback: fmt } }
-        }
-      }
-    }));
-    const cv2 = est.raiz.querySelector("#mk-venda");
-    if (cv2) est.graficos.push(new window.Chart(cv2.getContext("2d"), {
-      data: {
-        labels: meses.map((m) => ym(m.ym)),
-        datasets: [
-          { type: "bar", label: "Lotes vendidos", data: meses.map((m) => num(m.vendas) - num(m.distratos)), backgroundColor: "#93c5fd", borderRadius: 3, yAxisID: "y" },
-          { type: "line", label: "Custo por lote (acumulado)", data: meses.map((m) => m.custoUnidade), borderColor: "#105436", backgroundColor: "#105436", pointRadius: 2, borderWidth: 2, spanGaps: true, yAxisID: "y2" }
-        ]
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
-        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } },
-          tooltip: { callbacks: { label: (c) => (c.dataset.yAxisID === "y2" ? `${c.dataset.label}: ${c.raw == null ? "—" : rs(c.raw)}` : `${c.dataset.label}: ${c.raw}`) } } },
-        scales: {
           x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } },
-          y: { beginAtZero: true, position: "left", ticks: { precision: 0, font: { size: 10 } } },
+          y: { beginAtZero: true, position: "left", ticks: { font: { size: 10 }, callback: fmt } },
           y2: { beginAtZero: true, position: "right", grid: { display: false }, ticks: { font: { size: 10 }, callback: fmt } }
         }
       }
     }));
+  }
+
+  function empAtual() {
+    const D = est.dados;
+    return D && listaEmp(D).find((x) => x.cc === est.emp);
+  }
+
+  // Redesenha só a lista de contas (não refaz o gráfico).
+  function pintarContas() {
+    const box = est.raiz && est.raiz.querySelector("#mk-contas");
+    const e = empAtual();
+    if (!box || !e) return;
+    box.innerHTML = htmlCategorias(e);
+    ligarContas();
+  }
+  function ligarContas() {
+    const r = est.raiz;
+    r.querySelectorAll("[data-cat]").forEach((b) => { b.onclick = () => { const n = b.getAttribute("data-cat"); est.catAberta = est.catAberta === n ? "" : n; pintarContas(); }; });
+    const mais = r.querySelector("#mk-mais");
+    if (mais) mais.onclick = () => { est.mostrarTudo = !est.mostrarTudo; pintarContas(); };
+    r.querySelectorAll("[data-nota]").forEach((b) => { b.onclick = () => baixarNota(b.getAttribute("data-nota"), b.getAttribute("data-nome")); });
+    r.querySelectorAll("[data-zip]").forEach((b) => { b.onclick = () => baixarZip(b.getAttribute("data-zip")); });
   }
 
   function pintar() {
@@ -169,16 +342,16 @@
     } else {
       est.emp = e.cc;
       raiz.innerHTML = topo + htmlChips(l, e.cc) + htmlEmp(e, D);
-      const on = raiz.querySelector(".mk-chip.on");
-      if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "center" });
       raiz.querySelectorAll("[data-emp]").forEach((b) => {
         b.onclick = () => {
           est.emp = b.getAttribute("data-emp");
+          est.catAberta = ""; est.mostrarTudo = false;
           try { localStorage.setItem(CHAVE_EMP, est.emp); } catch (x) {}
           pintar();
         };
       });
       graficos(e);
+      ligarContas();
     }
     raiz.querySelector("#mk-recalc").onclick = recalcular;
   }
