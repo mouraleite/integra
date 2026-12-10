@@ -1028,8 +1028,16 @@ const CentralEmailApp = {
       if (susp) { ws.checked = true; ws.disabled = true; } else ws.disabled = false;
       const nx = document.getElementById("cem-nex");
       if (nx) { if (susp) nx.checked = false; nx.disabled = susp; }
+      // 10/12/2026: na suspensão o anexo é a carta de suspensão, não a NEX: troca a opção mostrada.
       const w = document.getElementById("cem-nex-wrap");
-      if (w && susp) w.hidden = false;
+      if (w) w.hidden = susp || !ws.checked;
+      const cw = document.getElementById("cem-carta-wrap");
+      if (cw) cw.hidden = !susp;
+      const wd = document.getElementById("cem-whats-dica");
+      if (wd) {
+        if (!wd.dataset.txt) wd.dataset.txt = wd.innerHTML;
+        wd.innerHTML = susp ? "Na suspensão a carta vai só por e-mail, pela WeSend." : wd.dataset.txt;
+      }
       if (susp && typeof this.trocarWhats === "function") this.trocarWhats();
     }
     const tagW = document.getElementById("cem-tag");
@@ -2680,6 +2688,9 @@ const CentralEmailApp = {
                 </label>
                 <label class="cem-radio" id="cem-nex-wrap"${atual && atual.wesend ? "" : " hidden"} title="Gera a notificação extrajudicial do cliente (a mesma da Central de Notificações) e anexa em PDF. A NEX entra no histórico do cliente.">
                   <input type="checkbox" id="cem-nex"${atual && atual.anexarNex ? " checked" : ""} onchange="CentralEmailApp.trocarWhats(); CentralEmailApp.atualizarPreview()"> Anexar a notificação extrajudicial (NEX) em PDF
+                </label>
+                <label class="cem-radio cem-carta-susp" id="cem-carta-wrap" hidden title="Na suspensão, o e-mail leva sempre a carta de suspensão do contrato em PDF (a mesma gerada ao clicar em Efetivar suspensão). A NEX não vai junto.">
+                  <input type="checkbox" checked disabled> Anexar a carta de suspensão do contrato em PDF
                 </label>
               </div>
               <div class="cem6-rodape">
