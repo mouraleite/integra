@@ -1039,7 +1039,7 @@ const AdiantamentosApp = {
         #adiantamentos-root tr.adto-total td { background:#105436; color:#fff; font-weight:700; }
         #adiantamentos-root .adto-emp { font-weight:500; color:#64748b; font-size:0.72rem; margin-left:14px; }
         #adiantamentos-root .adto-credor { font-size:0.8rem; }
-        #adiantamentos-root .adto-table th.adto-val, #adiantamentos-root .adto-table td.adto-val { padding-right:18px; font-variant-numeric:tabular-nums; }
+        #adiantamentos-root .adto-table th.adto-val, #adiantamentos-root .adto-table td.adto-val { padding-right:18px; font-variant-numeric:tabular-nums; white-space:nowrap; }
         #adiantamentos-root .adto-table > tbody > tr > td:first-child, #adiantamentos-root .adto-table > thead > tr > th:first-child { padding-left:6px; padding-right:2px; text-overflow:clip; }
         #adiantamentos-root .adto-table > tbody > tr > td:last-child { text-overflow:clip; }
         #adiantamentos-root tr.adto-grupo td { padding-top:12px; padding-bottom:6px; border-top:6px solid #fff; }
@@ -1094,7 +1094,7 @@ const AdiantamentosApp = {
         <table class="cc-table is-confortavel adto-table">
           <colgroup>
             <col style="width:32px"><col style="width:120px"><col style="width:20%"><col><col style="width:122px"><col style="width:122px"><col style="width:122px">
-            <col style="width:122px"><col style="width:140px"><col style="width:84px"><col style="width:76px">
+            <col style="width:134px"><col style="width:140px"><col style="width:84px"><col style="width:76px">
           </colgroup>
           <thead><tr>
             <th></th><th>Pedido / contrato</th><th class="adto-th-filtro-th">${f.ccHtml}</th><th>Departamento</th>
