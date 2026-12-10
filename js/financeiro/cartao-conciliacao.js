@@ -882,8 +882,8 @@ const CartaoConciliacaoBase = {
       [...grupo.values()].forEach((x) => res[x.id].titulos.forEach((t) => notas.set(t.chave, t)));
       const somaNotas = [...notas.values()].reduce((n, t) => n + t.valor, 0);
       r.compartilhada = grupo.size;
-      r.motivo = "Nota dividida entre " + grupo.size + " compras: compras " + this.brl(somaCompras) + " · nota(s) " + this.brl(somaNotas)
-        + (Math.abs(somaCompras - somaNotas) > 1 ? " · diferença " + this.brl(somaCompras - somaNotas) : "");
+      r.divisao = { compras: somaCompras, notas: somaNotas };
+      r.motivo = "Nota dividida entre " + grupo.size + " compras";
     });
     const livres = () => titulos.filter((t) => !usados.has(t.chave));
     // 1b) reembolso de viagem: todas as compras do portador (ex.: Alisson) contra um título REEM no nome dele
@@ -1327,6 +1327,13 @@ const CartaoConciliacaoBase = {
     return Math.abs(d) <= 1 ? 0 : d;
   },
 
+  /** Nota dividida entre várias compras: soma das compras, valor da nota e quanto sobra ou falta. */
+  divisaoHtml(dv) {
+    const d = dv.notas - dv.compras;
+    const txt = Math.abs(d) <= 1 ? "fecha certinho" : (d > 0 ? "sobra de nota " + this.brl(d) : "falta nota " + this.brl(-d));
+    return `<div class="ccon-divisao${Math.abs(d) <= 1 ? " is-ok" : d > 0 ? " is-sobra" : " is-falta"}">Compras ${this.esc(this.brl(dv.compras))} · nota ${this.esc(this.brl(dv.notas))} · <strong>${this.esc(txt)}</strong></div>`;
+  },
+
   difHtml(d) {
     if (d == null) return "";
     if (!d) return `<span class="ccla-fx">—</span>`;
@@ -1436,7 +1443,7 @@ const CartaoConciliacaoBase = {
         <td class="is-right">${this.esc(this.brl(l.valor))}</td>
         <td class="is-right ccon-dif-td">${this.difHtml(this.diferenca(l, r))}</td>
         <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}</td>
-        <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}</td>
+        <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}${r.divisao ? this.divisaoHtml(r.divisao) : ""}</td>
         <td class="is-right tvig-acoes">${botoes}</td>
       </tr>`;
       return tr + (s.aberto === l.id ? this.painelHtml(l, u) : "");
@@ -1526,7 +1533,8 @@ const CartaoConciliacaoBase = {
         const vinc = vinculadas.filter((l) => this.plataformaAnuncio(l.estabelecimento) === plat);
         const notasVinc = new Map();
         vinc.forEach((l) => u.res[l.id].titulos.forEach((t) => {
-          if (this.plataformaAnuncio(t.credor) === plat && !t.pago && !notasUsadas.has(t.chave)) notasVinc.set(t.chave, t);
+          // Nota vinculada entra mesmo se o Sienge já a mostra como paga: o que importa é o valor da nota contra o cartão.
+          if (this.plataformaAnuncio(t.credor) === plat && !notasUsadas.has(t.chave)) notasVinc.set(t.chave, t);
         }));
         const vincOk = vinc.filter((l) => u.res[l.id].titulos.some((t) => notasVinc.has(t.chave)));
         const livres = u.sobra.filter((t) => t.tipo === "cartao" && !t.pago && !notasUsadas.has(t.chave) && !notasVinc.has(t.chave)
@@ -1842,6 +1850,10 @@ const CartaoConciliacaoBase = {
       .ccon-th-filtro .ml-emp-filter-btn{height:24px;min-height:24px;padding:0 6px;font-size:.72rem;font-weight:500;border:none;border-radius:4px;background:rgba(255,255,255,.92);color:#0f172a;}
       .ccon-th-filtro .ml-emp-filter-panel{text-transform:none;font-weight:400;}
       .ccon-th-filtro .ml-emp-filter-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+      .ccon-divisao{margin-top:3px;font-size:.72rem;color:#475569;white-space:normal;}
+      .ccon-divisao.is-sobra strong{color:#b45309;}
+      .ccon-divisao.is-falta strong{color:#b91c1c;}
+      .ccon-divisao.is-ok strong{color:#105436;}
       .ccon-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 10px;}
       .ccon-kpis .ccom-kpi{padding:10px 12px;border-left:4px solid #1b8253;}
       .ccon-kpis .ccom-kpi strong{font-size:1.1rem;margin-top:4px;}
