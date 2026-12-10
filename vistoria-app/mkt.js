@@ -504,8 +504,12 @@
     const faltaEste = (D.faltam || []).some((x) => String(x.cc || x) === String(e.cc));
     const corpo = est.aba === "gastos" ? `<div id="mk-contas">${htmlGastos(e)}</div>`
       : est.aba === "previsoes" ? htmlPrevisoes(e)
-      : htmlVerba(e) + htmlGauge(e) + `<div class="card"><div class="vd-tit">Custo ao longo do tempo</div><div class="mk-graf-box"><canvas id="mk-tempo"></canvas></div>
-          <small class="ob-nota">Barras: pago no mês. Linha: acumulado × verba.</small></div>
+      : htmlVerba(e) + htmlGauge(e) + `<div class="card"><div class="vd-tit">Custo ao longo do tempo</div>
+          <div class="mk-graf-sub">Gasto acumulado × verba total do empreendimento</div>
+          <div class="mk-graf-box grande"><canvas id="mk-tempo"></canvas></div>
+          <small class="ob-nota">A linha vermelha é a verba do empreendimento inteiro (o teto do total gasto), não um limite por mês.</small>
+          <div class="mk-graf-sub">Pago em cada mês</div>
+          <div class="mk-graf-box"><canvas id="mk-mes"></canvas></div></div>
         <details class="rk-regra"><summary>Como a conta é feita</summary>
           Verba = VGV × % de marketing (Marketing › Configurações), contada desde a primeira despesa de marketing do empreendimento. Realizado = tudo o que foi pago desde então, com os impostos retidos. Comprometido = títulos em aberto e previsões; PPC e PCT que já viraram nota saem, porque o gasto passa a ser a nota. Disponível = verba − realizado − comprometido. Centro de custo de MARKETING entra inteiro; nos demais, só as contas do grupo 2.03.05 Marketing.
         </details>`;
@@ -523,24 +527,46 @@
     const fmt = (v) => (!v ? "0" : Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi" : Math.round(v / 1e3) + " mil");
     let acc = 0;
     const acumulado = meses.map((m) => (acc += num(m.realizado)));
+    const verba = num(e.verba);
     const cv1 = est.raiz.querySelector("#mk-tempo");
+    // 10/12/2026: acumulado e verba num gráfico só (mesma escala), e o pago do mês em outro. Antes a linha da verba
+    // ficava junto das barras do mês e parecia um teto mensal.
+    const rotuloVerba = {
+      id: "mkRotuloVerba",
+      afterDatasetsDraw(ch) {
+        if (!verba) return;
+        const y = ch.scales.y.getPixelForValue(verba), a = ch.chartArea, c = ch.ctx;
+        c.save(); c.font = "600 10px sans-serif"; c.fillStyle = "#b42318"; c.textAlign = "left"; c.textBaseline = "bottom";
+        c.fillText("Verba total " + fmt(verba), a.left + 4, y - 3); c.restore();
+      }
+    };
     if (cv1) est.graficos.push(new window.Chart(cv1.getContext("2d"), {
       data: {
         labels: meses.map((m) => ym(m.ym)),
         datasets: [
-          { type: "bar", label: "Pago no mês", data: meses.map((m) => m.realizado), backgroundColor: "#105436", borderRadius: 3, yAxisID: "y" },
-          { type: "line", label: "Acumulado", data: acumulado, borderColor: "#1b8253", backgroundColor: "#1b8253", pointRadius: 0, borderWidth: 2, yAxisID: "y2" },
-          { type: "line", label: "Verba", data: meses.map(() => e.verba), borderColor: "#dc2626", borderDash: [5, 4], pointRadius: 0, borderWidth: 1.5, yAxisID: "y2" }
+          { type: "line", label: "Gasto acumulado", data: acumulado, borderColor: "#105436", backgroundColor: "rgba(16,84,54,.14)", fill: true, pointRadius: 2, pointHoverRadius: 4, borderWidth: 2.5, tension: 0.2 },
+          ...(verba ? [{ type: "line", label: "Verba total (teto do empreendimento)", data: meses.map(() => verba), borderColor: "#dc2626", borderDash: [6, 4], pointRadius: 0, pointHoverRadius: 0, borderWidth: 1.5, fill: false }] : [])
         ]
       },
+      plugins: [rotuloVerba],
       options: {
         responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
-        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${rs(c.raw)}` } } },
+        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } },
+          tooltip: { filter: (c) => c.datasetIndex === 0, callbacks: { label: (c) => `Acumulado: ${rs(c.raw)}`, afterLabel: (c) => verba ? `${(c.raw / verba * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% da verba total` : "" } } },
         scales: {
           x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } },
-          y: { beginAtZero: true, position: "left", ticks: { font: { size: 10 }, callback: fmt } },
-          y2: { beginAtZero: true, position: "right", grid: { display: false }, ticks: { font: { size: 10 }, callback: fmt } }
+          y: { beginAtZero: true, suggestedMax: verba ? verba * 1.08 : undefined, ticks: { font: { size: 10 }, callback: fmt } }
         }
+      }
+    }));
+    const cv2 = est.raiz.querySelector("#mk-mes");
+    if (cv2) est.graficos.push(new window.Chart(cv2.getContext("2d"), {
+      type: "bar",
+      data: { labels: meses.map((m) => ym(m.ym)), datasets: [{ label: "Pago no mês", data: meses.map((m) => m.realizado), backgroundColor: "#1b8253", borderRadius: 3 }] },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `Pago no mês: ${rs(c.raw)}` } } },
+        scales: { x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } }, y: { beginAtZero: true, ticks: { font: { size: 10 }, callback: fmt } } }
       }
     }));
   }
@@ -610,10 +636,14 @@
     if (!est.emp) { try { est.emp = localStorage.getItem(CHAVE_EMP) || ""; } catch (x) {} }
     const e = l.find((x) => x.cc === est.emp) || l[0];
     if (!e) {
-      raiz.innerHTML = topo + `<div class="aviso"><b>Nenhum empreendimento</b>Cadastre o % de marketing em Marketing › Configurações no computador.</div>`;
+      const comErro = (D.empreendimentos || []).filter((x) => x && x.erro);
+      raiz.innerHTML = topo + (comErro.length
+        ? `<div class="aviso"><b>O Sienge não respondeu</b>No último cálculo o Sienge deu erro (${esc(comErro[0].erro)}) em ${comErro.length} empreendimento${comErro.length === 1 ? "" : "s"}, e ainda não havia um cálculo anterior para mostrar. ${est.recalculando ? "Calculando de novo…" : "Toque em Atualizar para tentar de novo (leva cerca de 1 minuto)."}</div>`
+        : `<div class="aviso"><b>Nenhum empreendimento</b>Cadastre o % de marketing em Marketing › Configurações no computador.</div>`);
     } else {
       est.emp = e.cc;
-      raiz.innerHTML = topo + htmlSeletor(l, e.cc) + htmlEmp(e, D);
+      const velho = e.erro ? `<p class="cp-erro">O Sienge deu erro (${esc(e.erro)}) na última atualização. Mostrando o cálculo de ${e.calculadoEm ? new Date(e.calculadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "antes"}.</p>` : "";
+      raiz.innerHTML = topo + velho + htmlSeletor(l, e.cc) + htmlEmp(e, D);
       const ir = (cc) => {
         if (!cc || cc === est.emp) return;
         est.emp = cc;

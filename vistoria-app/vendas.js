@@ -80,17 +80,36 @@
       for (let m = 1; m <= ult; m++) if (!mapa.has(y + "-" + m)) faltam.push({ year: y, month: m });
     }
     if (!faltam.length) progresso(80);
-    // 3 meses por vez para não estourar o limite do Sienge no celular.
-    for (let i = 0; i < faltam.length; i += 3) {
-      const lote = await Promise.all(faltam.slice(i, i + 3).map(async (m) => {
+    // 2 meses por vez para não estourar o limite do Sienge no celular. 10/12/2026: sem engolir erro (o
+    // paginasSienge do computador troca erro do Sienge por lista vazia e a tela mostrava vendas e distratos zerados).
+    // Mês que falhou fica de fora e a tela avisa; o resto aparece.
+    const paginas = async (base) => {
+      let out = [], off = 0;
+      for (;;) {
+        const r = await window.siengeFetchWithRetry(base + "&limit=200&offset=" + off, 5);
+        const l = (r && r.results) || [];
+        out = out.concat(l);
+        if (l.length < 200) return out;
+        off += 200;
+      }
+    };
+    const falhas = [];
+    for (let i = 0; i < faltam.length; i += 2) {
+      const lote = await Promise.all(faltam.slice(i, i + 2).map(async (m) => {
         const ini = `${m.year}-${String(m.month).padStart(2, "0")}-01`;
         const fim = `${m.year}-${String(m.month).padStart(2, "0")}-${String(new Date(m.year, m.month, 0).getDate()).padStart(2, "0")}`;
-        const [a, c, q, d] = await Promise.all([
-          A.paginasSienge(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`),
-          A.paginasSienge(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`),
-          A.paginasSienge(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`),
-          A.paginasSienge(`/sales-contracts?situation=3&initialCancelDate=${ini}&finalCancelDate=${fim}`)
-        ]);
+        let a, c, q, d;
+        try {
+          [a, c, q, d] = await Promise.all([
+            paginas(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+            paginas(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+            paginas(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+            paginas(`/sales-contracts?situation=3&initialCancelDate=${ini}&finalCancelDate=${fim}`)
+          ]);
+        } catch (e) {
+          falhas.push(m);
+          return null;
+        }
         const vistos = new Set();
         const vendas = a.concat(c).concat(q).filter((x) => {
           const id = String(x && x.id != null ? x.id : "");
@@ -100,9 +119,12 @@
         });
         return { year: m.year, month: m.month, vendas, distratos: d };
       }));
-      lote.forEach((r) => mapa.set(r.year + "-" + r.month, r));
+      lote.forEach((r) => { if (r) mapa.set(r.year + "-" + r.month, r); });
       progresso(Math.round(((i + lote.length) / faltam.length) * 100));
     }
+    const NOMES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+    est.aviso = falhas.length ? "O Sienge não respondeu para " + falhas.map((m) => NOMES[m.month - 1] + "/" + String(m.year).slice(2)).join(", ") + ": esses meses ficaram de fora. Toque em Atualizar para tentar de novo." : "";
+    if (falhas.length && falhas.length === faltam.length && !mapa.size) throw new Error("O Sienge não respondeu. Toque em Tentar de novo.");
     A.state.rawMonths = [...mapa.values()].sort((x, y) => x.year - y.year || x.month - y.month);
     // Mês atual veio do batimento de hoje: só falta o que entrou depois das 7h.
     if (mapa.get(mesHoje) && !faltam.some((m) => m.year + "-" + m.month === mesHoje)) A.mesclarDia(hoje, await A.buscarDia(hoje));
@@ -209,6 +231,7 @@
 
     raiz.innerHTML = `${filtrosHtml()}
       <div class="vd-barra"><span>Atualizado às ${est.atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="vd-atualizar">Atualizar</button></div>
+      ${est.aviso ? `<p class="cp-erro">${esc(est.aviso)}</p>` : ""}
       <div class="vd-kpis">
         ${[
           /* 09/12/2026: 3 cartões (vendas, distratos e saldo), cada um com o período escolhido e o ano. */

@@ -933,3 +933,7 @@ body.mk-vis-aberto { overflow: hidden; }
 .vd-avisar-tx { display: block; margin-top: 4px; color: #64748b; }
 .vd-toast { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 9999; border: 0; border-radius: 12px; padding: 13px 16px; background: #105436; color: #fff; font: inherit; font-weight: 700; font-size: .88rem; text-align: left; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
 .vd-toast.ruim { background: #b42318; }
+.mk-graf-box.grande { height: 320px; }
+.mk-graf-sub { font-size: .76rem; font-weight: 700; color: #475569; margin: 10px 0 4px; }
+/* 10/12/2026: puxar a tela para baixo não recarrega o app; só o botão Atualizar. */
+html, body { overscroll-behavior-y: contain; }

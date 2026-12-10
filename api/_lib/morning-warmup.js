@@ -431,7 +431,11 @@ async function runMarketingBudget(opts) {
       continue;
     } catch (err) {
       erros[e.id] = String((err && err.message) || err).slice(0, 200);
-      feitos[e.id] = Object.assign({ cc: e.id, nome: e.nome, erro: erros[e.id] }, (ant.empreendimentos || []).find((x) => x && x.cc === e.id && !x.erro) || {});
+      // 10/12/2026: Sienge fora (502) não apaga o que já estava calculado: mantém o último resultado com dados
+      // (mesmo que já marcado com erro numa tentativa anterior) e só anota o erro. Antes, a 2ª falha seguida
+      // gravava o empreendimento vazio e a tela do celular ficava em branco.
+      const ultimo = (ant.empreendimentos || []).find((x) => x && x.cc === e.id && Array.isArray(x.categorias));
+      feitos[e.id] = Object.assign({}, ultimo || { cc: e.id, nome: e.nome }, { erro: erros[e.id], erroEm: new Date().toISOString() });
     }
     feitosAgora++;
   }
