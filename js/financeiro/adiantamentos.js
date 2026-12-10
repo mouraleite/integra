@@ -796,12 +796,11 @@ const AdiantamentosApp = {
     });
   },
 
-  /** Primeiro centro de custo e "+N" quando o pedido/contrato é rateado (lista completa ao passar o mouse). */
+  /** Primeiro centro de custo; quando o pedido/contrato é rateado, a lista completa aparece ao passar o mouse. */
   ccCelula(d) {
     const lista = String(d.centroCusto || "").split(" · ").map((x) => x.trim()).filter(Boolean);
     if (!lista.length) return "";
-    const mais = lista.length > 1 ? ` <span class="adto-mais">+${lista.length - 1}</span>` : "";
-    return `<span class="adto-cc-txt">${this.esc(lista[0])}</span>${mais}`;
+    return `<span class="adto-cc-txt">${this.esc(lista[0])}</span>`;
   },
 
   /** Observação do movimento; realocação sempre leva "Realocação de saldo para baixa manual" (pedido da Dani, 10/12/2026). */
@@ -861,7 +860,7 @@ const AdiantamentosApp = {
       <td class="is-right">${d.realocado ? this.esc(this.moeda(d.realocado)) : "—"}</td>
       <td class="is-right"><strong>${this.esc(this.moeda(d.saldo))}</strong></td>
       <td class="is-center">${desde}</td>
-      <td class="is-center"${!ultAbat && base ? ` title="Sem abatimento: dias desde o adiantamento de ${this.esc(this.dataBr(base))}"` : ""}>${dias != null && base ? dias + (velho ? ` <span class="cc-selo-alerta">+60</span>` : "") : "—"}</td>
+      <td class="is-center"${!ultAbat && base ? ` title="Sem abatimento: dias desde o adiantamento de ${this.esc(this.dataBr(base))}"` : ""}>${dias != null && base ? dias : "—"}</td>
       <td class="is-center">${this.pagoNoCartao(d) ? `<span class="adto-tag" title="Adiantamento pago no cartão de crédito (forma de pagamento do título no Sienge)">Cartão</span>` : (d.cartao ? `<span class="adto-tag" title="A observação fala de cartão / mídia digital">Cartão</span>` : "")}</td>
     </tr>`;
     if (aberto) {
@@ -1042,8 +1041,7 @@ const AdiantamentosApp = {
         #adiantamentos-root .adto-table > tbody > tr > td:last-child { text-overflow:clip; }
         #adiantamentos-root tr.adto-grupo td { padding-top:12px; padding-bottom:6px; border-top:6px solid #fff; }
         #adiantamentos-root tr.adto-grupo:first-child td { border-top:0; }
-        #adiantamentos-root td .adto-cc-txt { display:inline-block; max-width:calc(100% - 34px); overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
-        #adiantamentos-root .adto-mais { display:inline-block; margin-left:4px; padding:0 6px; border-radius:999px; background:#e7f6ee; color:#105436; font-size:0.68rem; font-weight:700; vertical-align:bottom; }
+        #adiantamentos-root td .adto-cc-txt { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
         #adiantamentos-root .adto-movs th, #adiantamentos-root .adto-movs td { padding:5px 8px; font-size:0.74rem; }
         #adiantamentos-root tr.adto-det > td { white-space:normal; overflow:visible; background:#f8fafc; padding:8px 10px 12px; }
         #adiantamentos-root .adto-movs td.adto-obs { white-space:normal; overflow:visible; text-overflow:clip; }
