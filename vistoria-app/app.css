@@ -299,3 +299,37 @@ b.pos { color: #15803d; }
 .mk-nota { flex: none; border: 1px solid var(--borda); background: #fff; border-radius: 6px; padding: 4px 9px; font-size: 0.68rem; font-weight: 700; color: var(--verde); }
 .mk-nota:disabled { opacity: 0.6; }
 .mk-pag-vazio { font-size: 0.72rem; color: var(--suave); margin: 0 0 8px; }
+/* Risco 10/12/2026: data do distrato com rótulo */
+.rk-lote-dt { min-width: 92px; }
+.rk-lote-dt small { display: block; line-height: 1.25; }
+.rk-lote-dt .rk-dt-rot { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.02em; }
+/* Estoque 10/12/2026: % do total e espelho de vendas */
+.es-card small { display: block; font-size: 0.62rem; color: var(--suave); margin-top: 2px; }
+.es-lin .rk-emp-n small { display: block; font-size: 0.6rem; font-weight: 600; color: var(--suave); }
+.es-t.v { background: #e2e8f0; color: #475569; }
+.es-barra { display: flex; height: 6px; border-radius: 99px; overflow: hidden; background: #e2e8f0; margin-top: 6px; }
+.es-barra i { display: block; height: 100%; }
+.es-barra i.v, .es-u.v, .es-leg i.v { background: #94a3b8; }
+.es-barra i.d, .es-u.d, .es-leg i.d { background: #16a34a; }
+.es-barra i.r, .es-u.r, .es-leg i.r { background: #f59e0b; }
+.es-barra i.c, .es-u.c, .es-leg i.c { background: #6366f1; }
+.es-barra i.x, .es-u.x, .es-leg i.x { background: #a855f7; }
+.es-resumo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0 8px; }
+.es-resumo div { background: #fff; border: 1px solid var(--borda); border-radius: 10px; padding: 6px; text-align: center; }
+.es-resumo b { display: block; font-size: 1.05rem; }
+.es-resumo span { font-size: 0.6rem; color: var(--suave); line-height: 1.2; display: block; }
+.es-resumo .v b { color: #475569; } .es-resumo .d b { color: #15803d; } .es-resumo .r b { color: #b45309; } .es-resumo .c b { color: #4338ca; } .es-resumo .x b { color: #7e22ce; }
+.es-leg { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.66rem; color: var(--suave); margin-bottom: 6px; }
+.es-leg i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+.es-sel { font-size: 0.74rem; background: #fff; border: 1px solid var(--borda); border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; }
+.es-sel.muted { color: var(--suave); }
+.es-espelho { max-height: 60vh; overflow-y: auto; }
+.es-quadra { margin-bottom: 8px; }
+.es-q-nome { font-size: 0.7rem; font-weight: 700; color: var(--texto); margin-bottom: 3px; }
+.es-q-nome small { font-weight: 500; color: var(--suave); }
+.es-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); gap: 3px; }
+.es-u { border: 0; border-radius: 4px; height: 26px; padding: 0; font-size: 0.6rem; font-weight: 700; color: #fff; font-family: inherit; }
+.es-u.v { color: #f8fafc; }
+.es-u.apagado { opacity: 0.25; }
+.es-u.sel { outline: 2px solid #0f172a; outline-offset: 1px; }
+.es-mais { width: 100%; padding: 10px; border: 0; border-top: 1px solid var(--borda); background: #fff; color: var(--verde); font-weight: 700; font-size: 0.78rem; }

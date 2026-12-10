@@ -1,9 +1,10 @@
 /*
  * Integra no celular › Estoque (10/12/2026).
- * Lotes disponíveis, em reserva técnica e reservados, por empreendimento. Lê estoque_comercial (posição do Sienge
- * gravada todo dia pelo batimento do estoque), com a regra da tela Comercial › Posição de estoque
- * (EstoqueComercialApp.STOCK_MAP / codigoEfetivo): D disponível, R reserva técnica, C reservada; lote livre que ainda
- * tem contrato ativo (quitado, adimplente ou inadimplente) conta como vendido e não aparece.
+ * Por empreendimento: total de lotes, quanto está disponível, em reserva técnica e reservado (e o % de cada um no
+ * total), e o espelho de vendas, lote a lote, por quadra. Lê estoque_comercial (posição do Sienge gravada todo dia
+ * pelo batimento do estoque), com a regra da tela Comercial › Posição de estoque (EstoqueComercialApp.STOCK_MAP /
+ * codigoEfetivo): D disponível, R reserva técnica, C reservada; lote livre que ainda tem contrato ativo (quitado,
+ * adimplente ou inadimplente) conta como vendido. V, T (transferida) e O (pré-contrato) = vendido.
  */
 (function () {
   "use strict";
@@ -13,35 +14,42 @@
     { id: "R", nome: "Reserva técnica", um: "Reserva técnica", cor: "r" },
     { id: "C", nome: "Reservados", um: "Reservado", cor: "c" }
   ];
-  const est = { raiz: null, carregando: false, erro: "", lotes: null, atualizado: "", filtro: "", busca: "", abertos: {} };
+  const SITUACAO = { V: "Vendido", D: "Disponível", R: "Reserva técnica", C: "Reservado", E: "Permuta", M: "Mútuo", P: "Proposta", L: "Locado", G: "Terceiros" };
+  const est = { raiz: null, carregando: false, erro: "", lotes: null, atualizado: "", filtro: "", busca: "", abertos: {}, esgotados: false, lote: {} };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
+  const pc = (n, t) => (t ? (n / t * 100).toLocaleString("pt-BR", { maximumFractionDigits: n / t * 100 < 10 ? 1 : 0 }) : "0") + "%";
   const dobra = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
   const pronto = () => (window.sb ? Promise.resolve() : new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true })));
 
-  // Mesma ideia de codigoEfetivo: livre no Sienge mas com contrato ativo = vendido.
+  // Mesma ideia de codigoEfetivo: livre no Sienge mas com contrato ativo = vendido. Transferida e pré-contrato = vendido.
   function codigo(l) {
     const raw = String(l.commercial_stock || "").trim().toUpperCase();
     const rel = String(l.rel_fin || "").toLowerCase();
     if (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente") return "V";
-    return raw;
+    if (raw === "T" || raw === "O") return "V";
+    return raw || "?";
   }
+  const classe = (t) => (t === "V" ? "v" : t === "D" ? "d" : t === "R" ? "r" : t === "C" ? "c" : "x");
 
   async function carregar() {
     est.carregando = true; est.erro = ""; pintar();
     try {
       await pronto();
       const out = [];
-      for (let de = 0; de < 20000; de += 1000) {
-        const r = await window.sb.from("estoque_comercial")
-          .select("id, enterprise_id, enterprise_name, name, commercial_stock, area, rel_fin, quitado, date")
-          .in("commercial_stock", TIPOS.map((t) => t.id)).order("id").range(de, de + 999);
-        if (r.error) throw r.error;
-        out.push(...(r.data || []));
-        if (!r.data || r.data.length < 1000) break;
+      const pagina = (de) => window.sb.from("estoque_comercial")
+        .select("id, enterprise_id, enterprise_name, name, commercial_stock, area, rel_fin, quitado, date")
+        .order("id").range(de, de + 999);
+      // Cerca de 12 mil lotes: lê de 4 em 4 páginas em paralelo.
+      for (let de = 0, fim = false; !fim && de < 60000; de += 4000) {
+        const rs = await Promise.all([0, 1, 2, 3].map((i) => pagina(de + i * 1000)));
+        for (const r of rs) {
+          if (r.error) throw r.error;
+          if (!fim) out.push(...(r.data || []));
+          if (!r.data || r.data.length < 1000) fim = true;
+        }
       }
-      est.lotes = out.map((l) => ({ id: l.id, cc: String(l.enterprise_id || ""), emp: String(l.enterprise_name || l.enterprise_id || "N/D").trim(), nome: String(l.name || l.id), area: Number(l.area) || 0, tipo: codigo(l), dia: l.date }))
-        .filter((l) => TIPOS.some((t) => t.id === l.tipo));
+      est.lotes = out.map((l) => ({ id: String(l.id), cc: String(l.enterprise_id || ""), emp: String(l.enterprise_name || l.enterprise_id || "N/D").trim(), nome: String(l.name || l.id).replace(/\s+/g, ""), area: Number(l.area) || 0, tipo: codigo(l) }));
       est.atualizado = out.reduce((m, l) => (l.date && l.date > m ? l.date : m), "");
     } catch (e) {
       est.erro = (e && e.message) || String(e);
@@ -51,6 +59,46 @@
   }
 
   const ordemNome = (a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true });
+  // Quadra = tudo antes do último "-" (ex.: "D-104" → D; "25-F-05" → 25-F); lote = o resto.
+  function quadraDe(nome) {
+    const i = nome.lastIndexOf("-");
+    return i > 0 ? { q: nome.slice(0, i), n: nome.slice(i + 1) } : { q: "", n: nome };
+  }
+
+  function barraEmp(l) {
+    const t = l.length;
+    const n = (k) => l.filter((x) => classe(x.tipo) === k).length;
+    return `<span class="es-barra">${["v", "d", "r", "c", "x"].map((k) => { const v = n(k); return v ? `<i class="${k}" style="width:${(v / t * 100).toFixed(2)}%"></i>` : ""; }).join("")}</span>`;
+  }
+
+  function htmlEspelho(k, l) {
+    const t = l.length;
+    const n = (tp) => l.filter((x) => x.tipo === tp).length;
+    const vend = n("V");
+    const outros = t - vend - n("D") - n("R") - n("C");
+    const resumo = `<div class="es-resumo">
+        <div><b>${int(t)}</b><span>lotes no total</span></div>
+        <div class="v"><b>${int(vend)}</b><span>vendidos · ${pc(vend, t)}</span></div>
+        <div class="d"><b>${int(n("D"))}</b><span>disponíveis · ${pc(n("D"), t)}</span></div>
+        <div class="r"><b>${int(n("R"))}</b><span>reserva técnica · ${pc(n("R"), t)}</span></div>
+        <div class="c"><b>${int(n("C"))}</b><span>reservados · ${pc(n("C"), t)}</span></div>
+        ${outros ? `<div class="x"><b>${int(outros)}</b><span>outros (permuta etc.) · ${pc(outros, t)}</span></div>` : ""}
+      </div>`;
+    const quadras = {};
+    l.slice().sort(ordemNome).forEach((x) => { const { q } = quadraDe(x.nome); (quadras[q] = quadras[q] || []).push(x); });
+    const sel = est.lote[k] || "";
+    const x = sel && l.find((y) => y.id === sel);
+    const det = x ? `<div class="es-sel">Lote <b>${esc(x.nome)}</b> · ${esc(SITUACAO[x.tipo] || x.tipo)}${x.area ? ` · ${int(x.area)} m²` : ""}</div>`
+      : `<div class="es-sel muted">Toque num lote para ver a situação e a área.</div>`;
+    const grade = Object.keys(quadras).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })).map((q) => `<div class="es-quadra">
+        <div class="es-q-nome">${q ? "Quadra " + esc(q) : "Lotes"} <small>${int(quadras[q].filter((y) => y.tipo === "D").length)} disp. de ${int(quadras[q].length)}</small></div>
+        <div class="es-grade">${quadras[q].map((y) => `<button type="button" class="es-u ${classe(y.tipo)}${est.filtro && y.tipo !== est.filtro ? " apagado" : ""}${sel === y.id ? " sel" : ""}" data-lote="${esc(y.id)}" data-k="${esc(k)}">${esc(quadraDe(y.nome).n)}</button>`).join("")}</div>
+      </div>`).join("");
+    return `${resumo}
+      <div class="es-leg"><span><i class="v"></i>Vendido</span><span><i class="d"></i>Disponível</span><span><i class="r"></i>Reserva técnica</span><span><i class="c"></i>Reservado</span>${outros ? `<span><i class="x"></i>Outros</span>` : ""}</div>
+      ${det}
+      <div class="es-espelho">${grade}</div>`;
+  }
 
   function pintar() {
     const raiz = est.raiz;
@@ -63,44 +111,54 @@
       return;
     }
     const q = dobra(est.busca).trim();
-    const base = q ? est.lotes.filter((l) => [l.emp, l.cc, l.nome].some((x) => dobra(x).indexOf(q) >= 0)) : est.lotes;
-    const lista = est.filtro ? base.filter((l) => l.tipo === est.filtro) : base;
-    const cont = (arr, t) => arr.filter((l) => l.tipo === t).length;
-
-    const cards = TIPOS.map((t) => `<button type="button" class="es-card ${t.cor}${est.filtro === t.id ? " on" : ""}" data-f="${t.id}"><b>${int(cont(base, t.id))}</b><span>${esc(t.nome)}</span></button>`).join("");
-
     const grupos = {};
-    lista.forEach((l) => { const k = l.cc + "|" + l.emp; (grupos[k] = grupos[k] || []).push(l); });
-    const chaves = Object.keys(grupos).sort((a, b) => grupos[b].length - grupos[a].length || a.localeCompare(b, "pt-BR", { numeric: true }));
-    const linhas = chaves.map((k) => {
+    est.lotes.forEach((l) => { const k = l.cc + "|" + l.emp; (grupos[k] = grupos[k] || []).push(l); });
+    let chaves = Object.keys(grupos);
+    if (q) chaves = chaves.filter((k) => dobra(k).indexOf(q) >= 0 || grupos[k].some((l) => dobra(l.nome).indexOf(q) >= 0));
+    const cont = (arr, t) => arr.filter((l) => l.tipo === t).length;
+    const todos = chaves.reduce((a, k) => a.concat(grupos[k]), []);
+    const total = todos.length;
+
+    const cards = TIPOS.map((t) => `<button type="button" class="es-card ${t.cor}${est.filtro === t.id ? " on" : ""}" data-f="${t.id}"><b>${int(cont(todos, t.id))}</b><span>${esc(t.nome)}</span><small>${pc(cont(todos, t.id), total)} de ${int(total)}</small></button>`).join("");
+
+    const temEstoque = (k) => grupos[k].some((l) => l.tipo === "D" || l.tipo === "R" || l.tipo === "C");
+    const passa = (k) => (est.filtro ? cont(grupos[k], est.filtro) > 0 : temEstoque(k));
+    const visiveis = chaves.filter((k) => passa(k) || (q && chaves.length <= 3))
+      .sort((a, b) => cont(grupos[b], "D") - cont(grupos[a], "D") || a.localeCompare(b, "pt-BR", { numeric: true }));
+    const esgotados = est.filtro ? [] : chaves.filter((k) => visiveis.indexOf(k) < 0).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+
+    const linha = (k) => {
       const l = grupos[k];
       const [cc, nome] = k.split("|");
-      const aberto = !!est.abertos[k] || (q && chaves.length <= 3);
-      const tags = TIPOS.map((t) => { const n = cont(l, t.id); return n ? `<i class="es-t ${t.cor}">${int(n)} ${t.id === "D" ? "disp." : t.id === "R" ? "res. técnica" : "reserv."}</i>` : ""; }).join("");
-      const lotes = aberto ? TIPOS.map((t) => {
-        const deste = l.filter((x) => x.tipo === t.id).sort(ordemNome);
-        if (!deste.length) return "";
-        return `<div class="es-sub">${esc(t.nome)} · ${int(deste.length)}</div><div class="es-lotes">${deste.map((x) => `<span class="es-lote ${t.cor}"><b>${esc(x.nome)}</b>${x.area ? `<small>${int(x.area)} m²</small>` : ""}</span>`).join("")}</div>`;
-      }).join("") : "";
+      const aberto = !!est.abertos[k] || (q && chaves.length <= 2);
+      const d = cont(l, "D"), r = cont(l, "R"), c = cont(l, "C");
+      const tags = [d ? `<i class="es-t d">${int(d)} disp. · ${pc(d, l.length)}</i>` : "", r ? `<i class="es-t r">${int(r)} res. técnica · ${pc(r, l.length)}</i>` : "", c ? `<i class="es-t c">${int(c)} reserv. · ${pc(c, l.length)}</i>` : ""].join("") || `<i class="es-t v">100% vendido</i>`;
       return `<div class="rk-emp-box">
-        <button type="button" class="rk-emp-lin" data-emp="${esc(k)}"><span class="rk-emp-nome">${esc(cc)} · ${esc(nome)}<span class="es-tags">${tags}</span></span><b class="rk-emp-n">${int(l.length)}</b><span class="rk-seta">${aberto ? "▴" : "▾"}</span></button>
-        ${aberto ? `<div class="es-corpo">${lotes}</div>` : ""}
+        <button type="button" class="rk-emp-lin es-lin" data-emp="${esc(k)}"><span class="rk-emp-nome">${esc(cc)} · ${esc(nome)}<span class="es-tags">${tags}</span>${barraEmp(l)}</span><b class="rk-emp-n">${int(l.length)}<small>lotes</small></b><span class="rk-seta">${aberto ? "▴" : "▾"}</span></button>
+        ${aberto ? `<div class="es-corpo">${htmlEspelho(k, l)}</div>` : ""}
       </div>`;
-    }).join("");
+    };
 
     const dia = est.atualizado ? est.atualizado.slice(8, 10) + "/" + est.atualizado.slice(5, 7) : "";
     raiz.innerHTML = `
       <div class="vd-barra"><span>Posição do Sienge${dia ? " de " + dia : ""}</span><button type="button" id="es-recarregar">Recarregar</button></div>
       <div class="es-cards">${cards}</div>
       <div class="vd-busca"><input type="search" id="es-busca" placeholder="Buscar empreendimento ou lote" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="es-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>
-      <div class="card rk-emps">${linhas || `<p class="rk-vazio">Nenhum lote com esse filtro.</p>`}</div>
+      <div class="card rk-emps">${visiveis.map(linha).join("") || `<p class="rk-vazio">Nenhum empreendimento com esse filtro.</p>`}
+        ${esgotados.length ? (est.esgotados ? esgotados.map(linha).join("") : "") + `<button type="button" class="es-mais" id="es-esgotados">${est.esgotados ? "Esconder os 100% vendidos" : `Ver os ${int(esgotados.length)} empreendimentos 100% vendidos`}</button>` : ""}
+      </div>
       <details class="rk-regra"><summary>De onde vem</summary>
-        Situação comercial da unidade no Sienge, gravada todo dia às 7h (Comercial › Posição de estoque). Disponível = D; Reserva técnica = R; Reservado = C. Lote livre no Sienge que ainda tem contrato ativo conta como vendido e não aparece aqui.
+        Situação comercial da unidade no Sienge, gravada todo dia às 7h (Comercial › Posição de estoque). Disponível = D; Reserva técnica = R; Reservado = C; vendido = V, transferida ou pré-contrato. Lote livre no Sienge que ainda tem contrato ativo conta como vendido. % = sobre o total de lotes do empreendimento.
       </details>`;
 
     raiz.querySelector("#es-recarregar").onclick = carregar;
     raiz.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { const f = b.getAttribute("data-f"); est.filtro = est.filtro === f ? "" : f; pintar(); }; });
     raiz.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-emp"); est.abertos[k] = !est.abertos[k]; pintar(); }; });
+    raiz.querySelectorAll("[data-lote]").forEach((b) => {
+      b.onclick = () => { const k = b.getAttribute("data-k"), id = b.getAttribute("data-lote"); est.lote[k] = est.lote[k] === id ? "" : id; pintar(); };
+    });
+    const eg = raiz.querySelector("#es-esgotados");
+    if (eg) eg.onclick = () => { est.esgotados = !est.esgotados; pintar(); };
     const busca = raiz.querySelector("#es-busca");
     let espera = null;
     busca.oninput = () => {

@@ -29,9 +29,9 @@
   ];
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
-  // Colunas do gráfico: "Vencido" (prazo já passou), o mês atual e os 5 seguintes; depois disso entra em "Depois".
+  // Colunas do gráfico: o mês atual (com quem já pode ser distratado: prazo passou) e os 5 seguintes; depois, "Depois".
   function colunas() {
-    const h = new Date(); const cols = [{ id: "venc", nome: "Vencido" }];
+    const h = new Date(); const cols = [];
     for (let i = 0; i < 6; i++) {
       const d = new Date(h.getFullYear(), h.getMonth() + i, 1);
       cols.push({ id: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), nome: MESES[d.getMonth()] + "/" + String(d.getFullYear()).slice(2) });
@@ -41,7 +41,7 @@
   }
   function colunaDe(t, cols) {
     if (t.dias == null) return null;
-    if (t.dias <= 0) return "venc";
+    if (t.dias <= 0) return cols[0].id; // prazo já passou: pode efetivar o distrato agora, entra no mês atual
     const ym = String(t.cancela || "").slice(0, 7);
     return cols.some((c) => c.id === ym) ? ym : "depois";
   }
@@ -90,12 +90,14 @@
       : t.nex === "enviada" ? `<i class="rk-t nex">NEX enviada ${dm(t.nexData)}</i>` : "";
     const atraso = t.atraso != null ? `<i class="rk-t at">${int(t.atraso)} dias de atraso</i>` : "";
     const cls = t.dias == null ? "" : t.dias <= 0 ? "ja" : t.dias <= 30 ? "d30" : "";
-    const quando = t.dias == null ? "—" : t.dias <= 0 ? (t.susp ? "suspender já" : "prazo vencido") : `${t.estimado ? "≈ " : ""}${dm(t.cancela)}`;
+    const quando = t.dias == null ? "sem data" : t.dias <= 0 ? (t.susp ? "Já pode suspender" : "Já pode distratar") : `${t.estimado ? "≈ " : ""}${dm(t.cancela)}`;
+    const rotulo = t.dias == null || t.dias <= 0 ? "" : t.susp ? "Pode suspender em" : "Pode distratar em";
+    const falta = t.dias == null ? "" : t.dias <= 0 ? (t.dias < 0 ? `prazo venceu há ${int(-t.dias)} dia${t.dias === -1 ? "" : "s"}` : "prazo vence hoje") : `daqui a ${int(t.dias)} dia${t.dias === 1 ? "" : "s"}`;
     const parc = t.parcelas ? `${int(t.parcelas)} parcelas${t.parcelasTxt ? ` (${esc(t.parcelasTxt)})` : ""}` : "";
     const det = [t.corretor ? `Corretor: ${esc(t.corretor)}` : "", parc].filter(Boolean).map((x) => `<em>${x}</em>`).join("");
     return `<div class="rk-lote ${cls}">
       <div class="rk-lote-tx"><b>${esc(t.unidade || "—")}</b><span>${esc(t.cliente || "")}</span>${det}<div>${tag}${extra}${atraso}</div></div>
-      <div class="rk-lote-dt"><b>${esc(quando)}</b>${t.dias != null && t.dias > 0 ? `<small>${int(t.dias)} dias</small>` : ""}</div>
+      <div class="rk-lote-dt">${rotulo ? `<small class="rk-dt-rot">${rotulo}</small>` : ""}<b>${esc(quando)}</b>${falta ? `<small>${falta}</small>` : ""}</div>
     </div>`;
   }
 
@@ -211,7 +213,7 @@
         <small>${est.minAtraso ? `${int(comAtraso.length)} lotes com mais de ${int(est.minAtraso)} dias de atraso` : "Arraste para ver só quem tem mais dias de atraso"}</small>
       </div>
       <div class="card rk-graf"><div class="vd-tit">Quantos podem cair por mês</div><div class="rk-graf-box"><canvas id="rk-chart"></canvas></div>
-        <small class="rk-graf-dica">${colMes ? `Mostrando só ${esc(colMes.nome)}. <button type="button" id="rk-mes-x">Ver todos os meses</button>` : "Toque numa barra para ver os lotes daquele mês."}</small></div>
+        <small class="rk-graf-dica">${colMes ? `Mostrando só ${esc(colMes.nome)}. <button type="button" id="rk-mes-x">Ver todos os meses</button>` : `Toque numa barra para ver os lotes daquele mês. ${esc(cols[0].nome)} inclui quem já pode ser distratado agora (o prazo já passou).`}</small></div>
       <div class="rk-chips">${chips}</div>
       <p class="rk-legenda">NEX = notificação extrajudicial: a carta que avisa o cliente que o contrato será cancelado se a dívida não for paga no prazo.</p>
       <div class="vd-busca"><input type="search" id="rk-busca" placeholder="Buscar empreendimento, cliente ou lote" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="rk-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>
