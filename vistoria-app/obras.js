@@ -12,7 +12,7 @@
 
   const est = { raiz: null, carregando: false, erro: "", obras: null, acomp: {}, obra: "", grafico: null, etapas: {},
     // 10/12/2026: caução da obra (base diária da Gestão de caução) e seleção para liberar.
-    cau: null, cauSel: {}, cauBusy: false, cauMsg: "",
+    cau: null, cauSel: {}, cauBusy: false, cauMsg: "", cauF: "", cauAb: "", cauOrig: {},
     // 10/12/2026: obra pedida pela home (abre direto o painel) e edição das datas do Acompanhamento de obra.
     pedido: "", editDatas: false, salvandoDatas: false, erroDatas: "" };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -370,27 +370,34 @@
     const tit = naAba ? "" : `<button type="button" class="ob-cau-mini aberto" id="ob-cau-abrir"><span>Caução</span><small>${resumoTx}</small><i>▴</i></button>`;
     const hoje = hojeIso(), limite = somaDias(hoje, C.prorroga.antes);
     const sel = l.filter((r) => est.cauSel[chaveCau(r)]);
+    // 10/12/2026: KPIs viram filtro (pendente / já liberada) de uma tabela só; tocar na linha mostra a nota de origem.
+    const f = est.cauF;
+    const vis = l.filter((r) => !f || (f === "lib" ? estaLiberada(r) : !estaLiberada(r)));
     const linha = (r) => {
       const k = chaveCau(r), lib = estaLiberada(r), h = C.lib[k] || {};
       const perto = !lib && r.vencimento && r.vencimento <= limite;
       const emissaoFut = r.emissao && String(r.emissao).slice(0, 10) > hoje;
-      return `<label class="ob-cau-lin${lib ? " lib" : ""}">
-        <input type="checkbox" data-cau="${esc(k)}" ${est.cauSel[k] ? "checked" : ""} ${est.cauBusy ? "disabled" : ""}>
-        <span class="ob-cau-tx"><b>${esc(r.credor || "—")}</b>
-          <small>Título ${esc(r.titulo)}/${esc(r.parcela)}${r.documento ? ` · doc ${esc(r.documento)}` : ""}</small>
-          <small>Vence <b class="${perto ? "perto" : ""}">${dataBr(r.vencimento)}</b>${perto ? ` · será prorrogada em ${C.prorroga.dias} dias ao liberar` : ""}</small>
-          ${lib ? `<i class="ob-cau-tag ok">Liberada ${h.at ? dataBr(String(h.at).slice(0, 10)) : ""}${h.user ? " · " + esc(h.user) : ""}</i>` : `<i class="ob-cau-tag pend">Pendente</i>`}
-          ${emissaoFut ? `<i class="ob-cau-tag alerta">Emissão ${dataBr(r.emissao)} depois de hoje: confira com o financeiro</i>` : ""}
-        </span>
-        <span class="ob-cau-v">${rs(r.valorAjustado != null ? r.valorAjustado : r.valor)}</span>
-      </label>`;
+      const ab = est.cauAb === k;
+      return `<div class="ob-cau-lin${lib ? " lib" : ""}${ab ? " aberta" : ""}">
+        <input type="checkbox" data-cau="${esc(k)}" ${est.cauSel[k] ? "checked" : ""} ${est.cauBusy ? "disabled" : ""} aria-label="Selecionar">
+        <button type="button" class="ob-cau-corpo" data-cau-ab="${esc(k)}">
+          <span class="ob-cau-tx"><b>${esc(r.credor || "—")}</b>
+            <small>Título ${esc(r.titulo)}/${esc(r.parcela)} · vence <b class="${perto ? "perto" : ""}">${dataBr(r.vencimento)}</b></small>
+            ${lib ? `<i class="ob-cau-tag ok">Liberada ${h.at ? dataBr(String(h.at).slice(0, 10)) : ""}${h.user ? " · " + esc(h.user) : ""}</i>` : `<i class="ob-cau-tag pend">Pendente</i>`}${perto ? `<i class="ob-cau-tag alerta">prorroga ${C.prorroga.dias} dias ao liberar</i>` : ""}
+            ${emissaoFut ? `<i class="ob-cau-tag alerta">Emissão ${dataBr(r.emissao)} depois de hoje: confira com o financeiro</i>` : ""}
+          </span>
+          <span class="ob-cau-v">${rs(r.valorAjustado != null ? r.valorAjustado : r.valor)}<i>${ab ? "▴" : "▾"}</i></span>
+        </button>
+        ${ab ? htmlOrigem(r) : ""}
+      </div>`;
     };
     const selPend = sel.filter((r) => !estaLiberada(r)).length, selLib = sel.filter(estaLiberada).length;
+    const kpi = (id, tit, lista, cls) => `<button type="button" class="${cls}${f === id ? " on" : ""}" data-cau-f="${id}"><small>${tit}</small><b class="${id === "lib" ? "ok" : ""}">${rs(soma(lista))}</b><span>${lista.length} parcela${lista.length === 1 ? "" : "s"}${f === id ? " · filtrando" : ""}</span></button>`;
     return `<div class="card ob-cau aberta">${tit}
-      <div class="ob-cau-res"><div><small>Pendente de liberar</small><b>${rs(soma(pend))}</b><span>${pend.length} parcela${pend.length === 1 ? "" : "s"}</span></div>
-        <div><small>Já liberada</small><b class="ok">${rs(soma(libs))}</b><span>${libs.length} parcela${libs.length === 1 ? "" : "s"}</span></div></div>
+      <div class="ob-cau-res">${kpi("pend", "Pendente de liberar", pend, "")}${kpi("lib", "Já liberada", libs, "lib")}</div>
       ${est.cauMsg ? `<p class="ob-cau-msg">${esc(est.cauMsg)}</p>` : ""}
-      <div class="ob-cau-lista">${pend.map(linha).join("")}${libs.length ? `<div class="ob-cau-sep">Já liberadas</div>${libs.map(linha).join("")}` : ""}</div>
+      <div class="ob-cau-cab"><span>${f === "pend" ? "Pendentes de liberar" : f === "lib" ? "Já liberadas" : "Todas as cauções"} · ${vis.length}</span>${f ? `<button type="button" class="vd-link" data-cau-f="">Ver todas</button>` : `<small>Toque na linha para ver a nota de origem</small>`}</div>
+      <div class="ob-cau-lista">${vis.map(linha).join("") || `<p class="ob-vazio">Nenhuma caução aqui.</p>`}</div>
       <div class="ob-cau-acoes">
         <button type="button" class="btn" id="ob-cau-liberar" ${selPend && !est.cauBusy ? "" : "disabled"}>${est.cauBusy ? "Gravando…" : `Liberar para pagamento${selPend ? ` (${selPend})` : ""}`}</button>
         <button type="button" class="btn sec" id="ob-cau-retirar" ${selLib && !est.cauBusy ? "" : "disabled"}>Retirar liberação${selLib ? ` (${selLib})` : ""}</button>
@@ -398,15 +405,67 @@
       <small class="ob-nota">Mesma regra da Gestão de caução do Integra: vencimento em até ${C.prorroga.antes} dias é prorrogado em ${C.prorroga.dias} dias no Sienge e liberado; os demais são liberados com o vencimento atual. Base de ${dataBr(C.data)}.</small></div>`;
   }
 
-  async function sienge(metodo, caminho, corpo) {
-    const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
-    const r = await fetch("/api/sienge-proxy" + caminho, { method: metodo, headers: Object.assign({ Accept: "application/json", "Content-Type": "application/json" }, token ? { "X-Integra-Token": token } : {}), body: JSON.stringify(corpo) });
-    if (!r.ok) { const t = await r.text().catch(() => ""); throw new Error("Sienge respondeu " + r.status + (t ? ": " + t.slice(0, 160) : "")); }
-    return r.text();
+  /* 10/12/2026: nota de origem da caução. A caução (CAU) nasce da medição do contrato: a nota é o título do mesmo
+     credor com o mesmo contrato e a mesma medição (documento de nota, não previsão nem outra CAU). Sem medição no
+     título, vale a nota do mesmo credor emitida no mesmo dia. Lido do Sienge sob demanda e guardado no aparelho. */
+  const CH_ORIG = "integra-celular-caucao-origem-v1";
+  const NAO_NOTA = { CAU: 1, PRV: 1, PRVC: 1, PRVR: 1, PCT: 1, PPC: 1, PRCOMC: 1, PRDIST: 1, PFATDIR: 1, PFINBAN: 1, PFPCC: 1, PFPC: 1, CT: 1 };
+  const codDoc = (b) => String((b && b.documentIdentificationId) || "").trim().toUpperCase();
+  const contratoDe = (b) => String((b && (b.contractNumber != null ? b.contractNumber : "")) || "").trim().replace(/^0+/, "");
+  async function buscarOrigem(r) {
+    const k = String(r.titulo);
+    let cache = {};
+    try { cache = JSON.parse(localStorage.getItem(CH_ORIG) || "{}") || {}; } catch (e) { cache = {}; }
+    if (cache[k] && cache[k].v === 1) { est.cauOrig[k] = cache[k]; pintar(); return; }
+    est.cauOrig[k] = { lendo: true }; pintar();
+    try {
+      if (typeof window.siengeFetchWithRetry !== "function") throw new Error("Sienge indisponível no app.");
+      const cau = await window.siengeFetchWithRetry("/bills/" + encodeURIComponent(k), 2);
+      const credor = cau && cau.creditorId != null ? cau.creditorId : r.creditorId;
+      const emissao = String((cau && cau.issueDate) || r.emissao || "").slice(0, 10);
+      const contrato = contratoDe(cau), medicao = cau && cau.measurementNumber != null ? String(cau.measurementNumber) : "";
+      if (!credor || !emissao) throw new Error("título sem credor ou emissão");
+      const ini = somaDias(emissao, -45), fim = somaDias(emissao, 45);
+      const L = [];
+      for (let off = 0; off < 1000; off += 200) {
+        const d = await window.siengeFetchWithRetry(`/bills?startDate=${ini}&endDate=${fim}&creditorId=${encodeURIComponent(credor)}&limit=200&offset=${off}`, 2);
+        const rs_ = (d && d.results) || [];
+        L.push(...rs_);
+        if (rs_.length < 200) break;
+      }
+      const cands = L.filter((b) => b && String(b.id) !== k && !NAO_NOTA[codDoc(b)]);
+      const pontos = (b) => {
+        let p = 0;
+        if (contrato && contratoDe(b) === contrato) p += 4;
+        if (medicao && String(b.measurementNumber) === medicao) p += 4;
+        if (String(b.issueDate || "").slice(0, 10) === emissao) p += 2;
+        return p;
+      };
+      const melhor = cands.map((b) => ({ b, p: pontos(b) })).filter((x) => x.p >= (contrato && medicao ? 8 : 2))
+        .sort((a, b) => b.p - a.p || Math.abs(new Date(a.b.issueDate) - new Date(emissao)) - Math.abs(new Date(b.b.issueDate) - new Date(emissao)))[0];
+      const o = melhor ? { v: 1, id: String(melhor.b.id), doc: codDoc(melhor.b), num: String(melhor.b.documentNumber || ""), valor: Number(melhor.b.totalInvoiceAmount) || 0,
+        emissao: String(melhor.b.issueDate || "").slice(0, 10), contrato, medicao, certeza: melhor.p >= 8 ? "medicao" : "data" } : { v: 1, nada: true, contrato, medicao };
+      est.cauOrig[k] = o;
+      cache[k] = o;
+      try { localStorage.setItem(CH_ORIG, JSON.stringify(cache)); } catch (e) {}
+    } catch (e) {
+      est.cauOrig[k] = { erro: (e && e.message) || String(e) };
+    }
+    pintar();
   }
-  function payload(r, due) { // = installmentPayload
-    return { dueDate: due, interestAmount: 0, fineAmount: 0, monetaryCorrectionAmount: 0, amount: Number(r.valor) || 0, discountAmount: 0, installmentId: Number(r.installmentId != null ? r.installmentId : r.parcela) || 1 };
+  function htmlOrigem(r) {
+    const o = est.cauOrig[String(r.titulo)];
+    if (!o || o.lendo) return `<div class="ob-cau-orig"><small>Buscando a nota de origem no Sienge…</small></div>`;
+    if (o.erro) return `<div class="ob-cau-orig"><small>Não foi possível buscar a nota de origem (${esc(o.erro)}).</small> <button type="button" class="vd-link" data-cau-orig-de-novo="${esc(r.titulo)}">Tentar de novo</button></div>`;
+    const ctx = [o.contrato ? "contrato " + o.contrato : "", o.medicao ? "medição " + o.medicao : ""].filter(Boolean).join(" · ");
+    if (o.nada) return `<div class="ob-cau-orig"><small>Nota de origem não encontrada no Sienge${ctx ? " (" + esc(ctx) + ")" : ""}.${r.documento ? " Documento da caução: " + esc(r.documento) + "." : ""}</small></div>`;
+    return `<div class="ob-cau-orig">
+      <div><small>Nota de origem</small><b>${esc(o.doc)} ${esc(o.num || o.id)}</b><span>Título ${esc(o.id)} · emissão ${dataBr(o.emissao)}${o.valor ? " · " + rs(o.valor) : ""}</span>
+        ${ctx ? `<span>${esc(ctx)}${o.certeza === "data" ? " · ligada pela data de emissão" : ""}</span>` : o.certeza === "data" ? `<span>ligada pelo credor e pela data de emissão</span>` : ""}</div>
+      <button type="button" class="ob-cau-vernota" data-cau-nota="${esc(o.id)}" data-cau-nome="${esc((o.doc + " " + (o.num || o.id) + " " + (r.credor || "")).trim())}">Ver nota</button>
+    </div>`;
   }
+
   function auditar(r, resumo, status, extra) { // = logCaucao (auditoria_logs)
     try {
       const u = (window.IntegraCelular && window.IntegraCelular.usuario()) || {};
@@ -538,6 +597,19 @@
     const ed = raiz.querySelector("#ob-dt-editar"); if (ed) ed.onclick = () => { est.editDatas = true; est.erroDatas = ""; pintar(); };
     const sv = raiz.querySelector("#ob-dt-salvar"); if (sv) sv.onclick = () => salvarDatas(o);
     const cn = raiz.querySelector("#ob-dt-cancelar"); if (cn) cn.onclick = () => { est.editDatas = false; pintar(); };
+    raiz.querySelectorAll("[data-cau-f]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-cau-f"); est.cauF = est.cauF === v ? "" : v; pintar(); }; });
+    raiz.querySelectorAll("[data-cau-ab]").forEach((b) => { b.onclick = () => {
+      const k = b.getAttribute("data-cau-ab");
+      est.cauAb = est.cauAb === k ? "" : k;
+      const r = est.cauAb && est.cau && est.cau.rows.find((x) => chaveCau(x) === k);
+      if (r && !est.cauOrig[String(r.titulo)]) buscarOrigem(r); else pintar();
+    }; });
+    raiz.querySelectorAll("[data-cau-orig-de-novo]").forEach((b) => { b.onclick = () => { const t = b.getAttribute("data-cau-orig-de-novo"); const r = est.cau.rows.find((x) => String(x.titulo) === t); delete est.cauOrig[t]; if (r) buscarOrigem(r); }; });
+    raiz.querySelectorAll("[data-cau-nota]").forEach((b) => { b.onclick = () => {
+      const M = window.IntegraCelularMkt;
+      if (M && M.verNota) M.verNota(b.getAttribute("data-cau-nota"), b.getAttribute("data-cau-nome"));
+      else alert("Visualizador de notas indisponível. Atualize o app.");
+    }; });
     raiz.querySelectorAll("[data-cau]").forEach((c) => { c.onchange = () => { const k = c.getAttribute("data-cau"); if (c.checked) est.cauSel[k] = true; else delete est.cauSel[k]; pintar(); }; });
     const cab = raiz.querySelector("#ob-cau-abrir"); if (cab) cab.onclick = () => { est.cauAberto = !est.cauAberto; pintar(); };
     const lib = raiz.querySelector("#ob-cau-liberar"); if (lib) lib.onclick = () => liberarCaucao(o);

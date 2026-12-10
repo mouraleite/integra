@@ -727,5 +727,16 @@
     carregar();
   }
 
-  window.IntegraCelularMkt = { abrir, _est: est };
+  // 10/12/2026: abre a nota de um título no visualizador (usado também pela caução da obra).
+  async function verNota(titulo, nome) {
+    const v = abrirVis(titulo);
+    const arq = await arquivosDoTitulo(titulo, limpa(nome || "Nota " + titulo)).catch(() => null);
+    if (vis !== v) return;
+    if (!arq || !arq.length) {
+      v.el.querySelector(".mk-vis-corpo").innerHTML = `<p class="mk-vis-aviso">${arq ? "Este título não tem nota anexada no Sienge." : "Não foi possível buscar a nota no Sienge agora. Feche e tente de novo."}</p>`;
+      return;
+    }
+    await mostrarNoVis(v, arq);
+  }
+  window.IntegraCelularMkt = { abrir, verNota, _est: est };
 })();

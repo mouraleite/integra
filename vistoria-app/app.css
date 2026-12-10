@@ -1006,3 +1006,25 @@ html, body { overscroll-behavior-y: contain; }
 .mk-pv-dt small { font-size: .64rem; color: var(--suave); font-weight: 600; }
 .mk-pv-dt.venc, .mk-pv-dt.venc small { color: #b42318; }
 .mk-pv-dt.logo small { color: #b45309; }
+/* Caução da obra: KPIs filtram uma tabela só; nota de origem ao tocar */
+.ob-cau-res > button { flex: 1; text-align: left; font: inherit; color: inherit; background: #fff7ed; border: 2px solid transparent; border-radius: 10px; padding: 8px 10px; }
+.ob-cau-res > button.lib { background: #ecfdf3; }
+.ob-cau-res > button.on { border-color: #c2410c; }
+.ob-cau-res > button.lib.on { border-color: #15803d; }
+.ob-cau-res > button small { display: block; font-size: .7rem; color: var(--suave); font-weight: 700; }
+.ob-cau-res > button b { display: block; font-size: 1.15rem; color: #c2410c; }
+.ob-cau-res > button b.ok { color: #15803d; }
+.ob-cau-res > button span { font-size: .7rem; color: var(--suave); }
+.ob-cau-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: .78rem; font-weight: 800; color: var(--texto); padding: 2px 2px 6px; }
+.ob-cau-cab small { font-size: .68rem; color: var(--suave); font-weight: 600; }
+.ob-cau-lin { flex-wrap: wrap; }
+.ob-cau-corpo { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: flex-start; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; }
+.ob-cau-v { display: flex; flex-direction: column; align-items: flex-end; }
+.ob-cau-v i { font-style: normal; font-size: .7rem; color: var(--suave); font-weight: 400; margin-top: 2px; }
+.ob-cau-lin.aberta { background: #f8fafc; }
+.ob-cau-orig { flex-basis: 100%; margin: 6px 0 2px 30px; padding: 8px 10px; border-radius: 8px; background: #fff; border: 1px solid var(--borda); display: flex; align-items: center; gap: 10px; font-size: .75rem; }
+.ob-cau-orig > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ob-cau-orig > div small { font-size: .64rem; font-weight: 800; text-transform: uppercase; color: var(--suave); }
+.ob-cau-orig > div b { font-size: .86rem; }
+.ob-cau-orig > div span { color: var(--suave); font-size: .7rem; }
+.ob-cau-vernota { flex: none; border: 1px solid var(--verde); background: var(--verde); color: #fff; border-radius: 8px; padding: 8px 12px; font: inherit; font-size: .78rem; font-weight: 700; }
