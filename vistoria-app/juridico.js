@@ -171,9 +171,22 @@
         </div></div>`).join("") || `<p class="m2-vazio">Nenhum cliente aqui.</p>`}
         ${lista.length > est.mostrar ? `<button type="button" class="mk-mais" id="jr-mais">Mostrar mais (${lista.length - est.mostrar})</button>` : ""}
       </div>` : ""}
-      ${D.ccs.length ? `<div class="card"><div class="vd-tit">Sub judice por empreendimento</div>
-        ${D.ccs.slice(0, 12).map((c) => `<div class="m2-det-lin"><span>${esc(D.nomes[c.id] || c.id)} · ${c.clientes} cliente${c.clientes === 1 ? "" : "s"}</span><b>${curto(c.valor)}</b></div>`).join("")}
-      </div>` : ""}`;
+      ${htmlPorEmp(D)}`;
+  }
+
+  // 10/12/2026: uma linha por empreendimento (nome numa linha só, cortado com …), barra do valor e % do total sub judice.
+  function htmlPorEmp(D) {
+    if (!D.ccs.length) return "";
+    const tot = D.ccs.reduce((t, c) => t + c.valor, 0) || 1, maior = Math.max(1, ...D.ccs.map((c) => c.valor));
+    const n = est.verEmp ? D.ccs.length : 8;
+    return `<div class="card jr-emp"><div class="m2-lista-tit"><b>Sub judice por empreendimento</b><span>${D.ccs.length}</span></div>
+      ${D.ccs.slice(0, n).map((c, i) => { const nome = D.nomes[c.id] || "Empreendimento " + c.id; const p = c.valor / tot * 100; return `<div class="jr-emp-lin">
+        <div class="jr-emp-top"><span class="jr-emp-pos">${i + 1}</span><span class="jr-emp-nome" title="${esc(nome)}">${esc(nome)}</span><b>${curto(c.valor)}</b></div>
+        <div class="jr-emp-barra"><i style="width:${(c.valor / maior * 100).toFixed(1)}%"></i></div>
+        <div class="jr-emp-inf"><span>${esc(c.id)} · ${c.clientes} cliente${c.clientes === 1 ? "" : "s"} · ${c.titulos} título${c.titulos === 1 ? "" : "s"}</span><span>${p.toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}% do total</span></div>
+      </div>`; }).join("")}
+      ${D.ccs.length > 8 ? `<button type="button" class="mk-mais" id="jr-ver-emp">${est.verEmp ? "Mostrar só os 8 maiores" : `Ver todos os ${D.ccs.length}`}</button>` : ""}
+    </div>`;
   }
 
   function htmlProcessos(D) {
@@ -224,6 +237,7 @@
     });
     const fe = raiz.querySelector("#jr-fechar"); if (fe) fe.onclick = () => { est.fase = ""; est.verClientes = false; pintar(); };
     const mais = raiz.querySelector("#jr-mais"); if (mais) mais.onclick = () => { est.mostrar += 30; pintar(); };
+    const ve = raiz.querySelector("#jr-ver-emp"); if (ve) ve.onclick = () => { est.verEmp = !est.verEmp; pintar(); };
   }
 
   function abrir(raiz) {

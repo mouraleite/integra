@@ -1028,3 +1028,13 @@ html, body { overscroll-behavior-y: contain; }
 .ob-cau-orig > div b { font-size: .86rem; }
 .ob-cau-orig > div span { color: var(--suave); font-size: .7rem; }
 .ob-cau-vernota { flex: none; border: 1px solid var(--verde); background: var(--verde); color: #fff; border-radius: 8px; padding: 8px 12px; font: inherit; font-size: .78rem; font-weight: 700; }
+/* Jurídico: sub judice por empreendimento */
+.jr-emp-lin { padding: 9px 0; border-top: 1px solid #f1f5f9; }
+.jr-emp-top { display: flex; align-items: center; gap: 8px; }
+.jr-emp-pos { flex: none; width: 20px; height: 20px; border-radius: 50%; background: #ede9fe; color: #5b21b6; font-size: .66rem; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.jr-emp-nome { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .84rem; font-weight: 700; color: var(--texto); }
+.jr-emp-top > b { flex: none; font-size: .88rem; color: #5b21b6; }
+.jr-emp-barra { height: 6px; background: #f1f5f9; border-radius: 4px; margin: 6px 0 4px 28px; overflow: hidden; }
+.jr-emp-barra i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #a78bfa, #6d28d9); }
+.jr-emp-inf { display: flex; justify-content: space-between; gap: 8px; margin-left: 28px; font-size: .68rem; color: var(--suave); white-space: nowrap; }
+.jr-emp-inf span:first-child { overflow: hidden; text-overflow: ellipsis; }
