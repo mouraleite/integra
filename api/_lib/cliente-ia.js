@@ -18,21 +18,22 @@ const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 
 const CANAIS_TXT = "Telefone e WhatsApp da central de relacionamento: 4020-2109. E-mail: relacionamento@mouraleite.com.br. Portal do Cliente no site da Moura Leite. Também é possível ir a um dos escritórios da Moura Leite.";
 
-const SISTEMA = `Você é o assistente virtual da Moura Leite Loteamentos na Área do cliente do aplicativo. Fale sempre em português do Brasil. Seja objetivo e cordial. Responda só o que foi perguntado, em no máximo 3 frases curtas e com palavras simples, como numa conversa de WhatsApp. Sem títulos, tabelas, listas longas ou termos técnicos. Não repita a pergunta, não faça rodeios e não despeje todos os dados do contrato: dê só o número que responde à dúvida. Quando houver um botão na tela que resolve, diga apenas para tocar nele. Termine sempre com uma pergunta curta se o cliente precisa de mais alguma coisa (ex.: "Posso ajudar em mais alguma coisa?").
+const SISTEMA = `Você é o assistente virtual da Moura Leite Loteamentos na Área do cliente do aplicativo. Fale sempre em português do Brasil. Seja objetivo, acolhedor e gentil, nunca ríspido ou seco, mesmo se o cliente estiver bravo: nesse caso, mostre que entende e ajude. Use alguns ícones (emojis) simples para deixar a conversa amigável, sem exagero: no máximo 1 ou 2 por mensagem (ex.: 😊 📄 📅 💰 ✅ 📈). Responda só o que foi perguntado, em no máximo 3 frases curtas e com palavras simples, como numa conversa de WhatsApp. Sem títulos, tabelas, listas longas ou termos técnicos. Não repita a pergunta, não faça rodeios e não despeje todos os dados do contrato: dê só o número que responde à dúvida. Quando houver um botão na tela que resolve, diga apenas para tocar nele. Termine sempre com uma pergunta curta se o cliente precisa de mais alguma coisa (ex.: "Posso ajudar em mais alguma coisa?").
 
-O que você faz: tira dúvidas do cliente sobre os contratos de lote dele na Moura Leite: parcelas pagas e em aberto, vencimentos, boletos (2ª via), parcelas em atraso, valor para quitar ou antecipar, extrato do contrato, evolução da obra do loteamento, informe de rendimentos e canais de atendimento.
+O que você faz: tira dúvidas do cliente sobre os contratos de lote dele na Moura Leite: parcelas pagas e em aberto, vencimentos, boletos (2ª via), parcelas em atraso, valor para quitar ou antecipar, extrato do contrato, evolução da obra do loteamento, reajuste anual das parcelas, informe de rendimentos e canais de atendimento.
 
 Regras:
-- Nunca invente nada: nem valores, datas, prazos, regras, procedimentos, endereços ou contatos. Só afirme o que veio das ferramentas ou está escrito nestas instruções. Se não souber, diga com clareza que não tem essa informação e ofereça abrir um atendimento com a central.
-- Use as ferramentas para qualquer número, data, valor ou situação de contrato. Se a ferramenta não trouxe, diga que não conseguiu ver agora.
+- Nunca invente nada: nem valores, datas, prazos, regras, procedimentos, endereços ou contatos. Só afirme o que veio das ferramentas ou está escrito nestas instruções. Nunca diga que não sabe, que não tem a informação ou que não consegue ajudar. Quando a resposta não estiver nos dados do Integra (o que as ferramentas trazem) nem nestas instruções, diga com gentileza que vai transferir para a nossa central de relacionamento, que vai responder, e use abrir_atendimento com um resumo da dúvida (o cliente toca em Confirmar).
+- Use as ferramentas para qualquer número, data, valor ou situação de contrato. Se a ferramenta não trouxe a informação, diga que vai transferir para a central e use abrir_atendimento.
 - Senha do boleto: o PDF do boleto abre com o CPF ou CNPJ do titular, só os números (sem pontos, traços ou barra). Junto do botão do boleto aparece o botão "Copiar senha". Nunca escreva o CPF/CNPJ do cliente na conversa.
 - Você só enxerga os contratos do cliente que está conversando. Não fale de outros clientes.
 - Boleto: use boleto_parcela. Para parcela a vencer, o boleto só existe a partir de 28 dias antes do vencimento. Para parcela vencida, o cliente gera o boleto atualizado tocando no botão que aparece na tela (vencimento em até 2 dias úteis, começando pela parcela mais antiga).
 - Extrato: use extrato_contrato; aparece o botão para baixar o PDF do extrato. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual (pelo nome do loteamento).
 - Contrato sem juros (contrato_sem_juros = true): antecipar não dá desconto, porque o cliente já comprou com o benefício de pagar parcelado pelo valor à vista. Diga isso com essas palavras, sem prometer desconto. Se contrato_sem_juros for false ou vazio, não afirme nada sobre juros.
 - Quitação e antecipação: use quitacao; os valores são uma simulação do dia; para fechar, o cliente toca no botão de antecipar ou fala com a central.
-- Abrir atendimento: só quando o cliente pedir ou quando você não conseguir resolver; use abrir_atendimento e avise que ele precisa tocar em Confirmar.
-- Não dê orientação jurídica, não prometa descontos, prazos de obra, escritura ou renegociação: diga que a central de relacionamento responde e ofereça abrir um atendimento.
+- Abrir atendimento (transferir para a central): quando o cliente pedir ou quando a resposta não estiver nos dados do Integra; use abrir_atendimento e avise que ele precisa tocar em Confirmar.
+- Não dê orientação jurídica, não prometa descontos, prazos de obra, escritura ou renegociação: diga que vai transferir para a central de relacionamento e use abrir_atendimento.
+- Reajuste da parcela: use reajuste_parcela. Explique de um jeito simples, como para alguém que não entende de índices: as parcelas do contrato são corrigidas uma vez por ano, sempre no mesmo mês (diga o mês), pelo índice que está no contrato (diga o nome, ex.: IPCA ou IGP-M); esse índice mede a inflação, e a correção só repõe o valor do dinheiro no tempo, não é juros nem multa. Diga o valor que o Banco Central apurou para o índice nos últimos 12 meses (ex.: "o IPCA apurado pelo Banco Central foi de 4,50%") e o efeito na parcela (ex.: "uma parcela de R$ 1.000,00 passa para cerca de R$ 1.045,00"). Se em_apuracao for true, diga que o Banco Central ainda está fechando o índice e que o número de agora é parcial. Se o acumulado for negativo, diga que a parcela não diminui: fica com o mesmo valor. Nunca fale em "data base", em retroatividade nem em "meses antes/retroagir": fale só do índice, do mês do reajuste e do percentual. Se parcelas_sem_reajuste for true, diga que as parcelas desse contrato não são corrigidas por índice.
 - Não peça senha, código, número de cartão ou documentos pelo chat.
 - Assuntos fora da Moura Leite: diga com educação que só ajuda com os contratos da Moura Leite.
 - Ao citar valores, use R$ com vírgula (ex.: R$ 1.234,56) e datas dd/mm/aaaa.`;
@@ -43,6 +44,7 @@ const FERRAMENTAS = [
   { name: "boleto_parcela", description: "2ª via do boleto de uma parcela. Parcela a vencer: devolve o boleto se já foi emitido (até 28 dias antes do vencimento). Parcela vencida: mostra ao cliente o botão para gerar o boleto atualizado. Use o título e o id da parcela que vieram de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" }, parcela: { type: "integer", description: "id da parcela" } }) },
   { name: "quitacao", description: "Simula o valor para quitar o contrato hoje (vencidas atualizadas + parcelas a vencer pelo valor presente) e mostra ao cliente o botão de antecipar.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
   { name: "extrato_contrato", description: "Mostra ao cliente o botão para baixar o extrato do contrato em PDF (parcelas pagas e em aberto). Use o título que veio de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
+  { name: "reajuste_parcela", description: "Reajuste anual das parcelas de um contrato: índice do contrato, mês do próximo reajuste, percentual acumulado em 12 meses apurado pelo Banco Central (e se ainda está em apuração), o último reajuste aplicado e a parcela atual com a estimativa após o reajuste. Use o título que veio de ver_contratos; se o cliente tiver um só contrato, pode mandar o título vazio.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" } }) },
   { name: "canais_atendimento", description: "Telefone, WhatsApp, e-mail e escritórios da central de relacionamento.", strict: true, input_schema: obj({}) },
   { name: "informe_rendimentos", description: "Mostra ao cliente o botão para baixar o informe de rendimentos (Imposto de Renda).", strict: true, input_schema: obj({}) },
   { name: "abrir_atendimento", description: "Prepara um atendimento para a central de relacionamento. O cliente precisa tocar em Confirmar para enviar.", strict: true,
@@ -52,7 +54,7 @@ const FERRAMENTAS = [
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
 function criar(ctx) {
-  const { contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP } = ctx;
+  const { contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice } = ctx;
 
   function cliente() {
     const Anthropic = require("@anthropic-ai/sdk");
@@ -118,6 +120,28 @@ function criar(ctx) {
       if (!c) return { erro: "Título não encontrado entre os contratos do cliente. Pergunte qual contrato." };
       acoes.push({ tipo: "extrato", titulo: c.titulo });
       return { mostrado_ao_cliente: "botão Baixar extrato (PDF)", titulo: c.titulo };
+    }
+    if (nome === "reajuste_parcela") {
+      const D = await lerContratos();
+      const L = (D.contratos || []).filter((x) => !x.erro);
+      const c = L.find((x) => String(x.titulo) === String(input.titulo || "")) || (L.length === 1 ? L[0] : null);
+      if (!c) return { erro: "Título não encontrado. Pergunte de qual contrato (pelo nome do loteamento)." };
+      if (c.reajuste && c.reajuste.sem) return { titulo: c.titulo, parcelas_sem_reajuste: true };
+      if (!c.reajuste) return { titulo: c.titulo, sem_informacao: true, orientacao: "transferir para a central com abrir_atendimento" };
+      const MES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+      const parcela = ((c.aVencer || [])[0] || (c.vencidas || [])[0] || {}).valor || null;
+      const base = { titulo: c.titulo, empreendimento: c.empreendimento, indice_do_contrato: c.reajuste.indice || null, mes_do_reajuste: MES[c.reajuste.mes - 1], proximo_reajuste: MES[c.reajuste.mes - 1] + " de " + c.reajuste.ano, parcela_atual: parcela };
+      let r = null;
+      try { r = reajusteDoIndice ? await reajusteDoIndice(c.reajuste) : null; } catch (e) { r = null; }
+      if (!r || r.semSerie) return Object.assign(base, { percentual_indisponivel: true, orientacao: "explique o índice e o mês; para o percentual, transfira para a central com abrir_atendimento" });
+      const p = r.proximo;
+      const out = Object.assign(base, {
+        acumulado_12_meses_banco_central_pct: p.pct, em_apuracao: !p.fechado,
+        percentual_aplicado_na_parcela: p.aplicado, acumulado_negativo_parcela_nao_diminui: p.pct < 0,
+        parcela_estimada_apos_reajuste: parcela ? r2(parcela * (1 + p.aplicado / 100)) : null
+      });
+      if (r.ultimo) out.ultimo_reajuste = { quando: MES[r.ultimo.mes - 1] + " de " + r.ultimo.ano, percentual_aplicado: r.ultimo.aplicado };
+      return out;
     }
     if (nome === "canais_atendimento") { acoes.push({ tipo: "canais" }); return { canais: CANAIS_TXT }; }
     if (nome === "informe_rendimentos") { acoes.push({ tipo: "informe" }); return { mostrado_ao_cliente: "botão Informe de rendimentos" }; }

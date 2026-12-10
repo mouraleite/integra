@@ -761,7 +761,8 @@
     informe: "Conseguiu baixar o informe? Posso ajudar em mais alguma coisa?",
     outro: "Conseguiu o que precisava? Posso ajudar em mais alguma coisa?"
   };
-  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "🤝 Renegociar dívida", "🏡 Financiar minha casa"];
+  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "📈 Reajuste da parcela", "🤝 Renegociar dívida", "🏡 Financiar minha casa"];
+  const SUG_REAJ = "📈 Reajuste da parcela";
   const SUG_RENEG = "🤝 Renegociar dívida";
   // Sugestão de financiamento: resposta pronta (sem IA), com um botão por lote para mandar a mensagem à central.
   const SUG_FIN = "🏡 Financiar minha casa";
@@ -852,6 +853,7 @@
             : { papel: "assistant", texto: "Boa notícia: você não tem parcelas em atraso, então não há dívida para renegociar. 🎉 Posso ajudar em mais alguma coisa?", acoes: [] });
           guardarChat(C); ocupado = false; redesenhar(); return;
         }
+        if (t === SUG_REAJ) t = "Tenho uma dúvida sobre o reajuste da minha parcela. Como funciona?";
         if (t === SUG_FIN) {
           const L = (est.dados && est.dados.contratos) || [];
           const abertos = L.filter((c) => !ehQuitado(c) && !c.erro);

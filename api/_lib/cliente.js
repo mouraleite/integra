@@ -370,16 +370,66 @@ function indexadorDe(parcelas) {
   return corrige.length ? { id: corrige[0].id, nome: corrige[0].nome, real: false } : { id: "0", nome: "REAL", real: true };
 }
 let indicesSienge = null;
+async function lerIndicesSienge() {
+  if (!indicesSienge) {
+    const j = await siengeGet("/indexers?limit=200");
+    indicesSienge = new Map(((j && j.results) || []).map((x) => [String(x.id), { nome: String(x.name || x.description || "").trim(), retro: Number(x.revenueRetroactivity) || 0 }]));
+  }
+  return indicesSienge;
+}
 async function nomeDoIndice(id, nome) {
   const n = String(nome || "").replace(/^\s*\d{1,2}\s*[-–]\s*/, "").trim();
   if (n && !/^\d+$/.test(n)) return n;
-  try {
-    if (!indicesSienge) {
-      const j = await siengeGet("/indexers?limit=200");
-      indicesSienge = new Map(((j && j.results) || []).map((x) => [String(x.id), String(x.name || x.description || "").trim()]));
-    }
-    return indicesSienge.get(String(id)) || "";
-  } catch (e) { return ""; }
+  try { const x = (await lerIndicesSienge()).get(String(id)); return (x && x.nome) || ""; } catch (e) { return ""; }
+}
+async function retroDoIndice(id) {
+  try { const x = (await lerIndicesSienge()).get(String(id)); return x ? x.retro : 0; } catch (e) { return 0; }
+}
+// 10/12/2026: quanto o índice do contrato acumulou, com a mesma conta da aba Repactuações do Integra
+// (js/cobranca/repactuacoes.js): 12 meses da série do Banco Central (SGS) até o mês de referência do índice
+// (mês do reajuste + revenueRetroactivity do indexador no Sienge). Acumulado negativo não reduz a parcela.
+const SERIE_BCB = [[/INCC[\s-]*DI/, "192"], [/INCC/, "7456"], [/IGP[\s-]*M/, "189"], [/IPCA/, "433"]];
+const serieDoIndice = (nome) => { const n = String(nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); const a = SERIE_BCB.find(([re]) => re.test(n)); return a ? a[1] : null; };
+const seriesBcb = new Map();
+async function serieBcb(cod) {
+  const c = seriesBcb.get(cod);
+  if (c && Date.now() - c.em < 6 * 3600000) return c.taxas;
+  const sgs = require("./bcb-sgs");
+  const d0 = new Date(Date.now() - 40 * 31 * 86400000);
+  const ini = "01/" + String(d0.getUTCMonth() + 1).padStart(2, "0") + "/" + d0.getUTCFullYear();
+  let L = null;
+  try { L = await sgs.fetchBcb(cod, ini); } catch (e) {}
+  if (!L) { try { L = await sgs.fetchIpea(cod, ini); } catch (e) {} }
+  if (!L || !L.length) throw new Error("Série do Banco Central indisponível");
+  const taxas = {};
+  L.forEach((x) => { const p = String(x.data || "").split("/"); const v = parseFloat(x.valor); if (p.length === 3 && Number.isFinite(v)) taxas[p[2] + "-" + p[1]] = v; });
+  seriesBcb.set(cod, { em: Date.now(), taxas });
+  return taxas;
+}
+function acumulado12(taxas, mesAjuste, anoAjuste, retro) {
+  let m = mesAjuste + retro, a = anoAjuste;
+  while (m < 1) { m += 12; a--; }
+  while (m > 12) { m -= 12; a++; }
+  let mult = 1, n = 0, ultimo = "";
+  for (let i = 0; i < 12; i++) {
+    let mm = m - i, aa = a;
+    while (mm < 1) { mm += 12; aa--; }
+    const k = aa + "-" + String(mm).padStart(2, "0");
+    if (taxas[k] !== undefined) { mult *= 1 + taxas[k] / 100; n++; if (!ultimo || k > ultimo) ultimo = k; }
+  }
+  const pct = Math.round((mult - 1) * 10000) / 100;
+  return { pct, aplicado: pct < 0 ? 0 : pct, mesesApurados: n, fechado: n === 12, ultimoMesApurado: ultimo };
+}
+async function reajusteDoIndice(r) {
+  if (!r || r.sem || !r.indice || !r.mes || !r.ano) return null;
+  const cod = serieDoIndice(r.indice);
+  if (!cod) return { indice: r.indice, mes: r.mes, ano: r.ano, semSerie: true };
+  const taxas = await serieBcb(cod);
+  const retro = Number(r.retro) || 0;
+  const proximo = Object.assign({ mes: r.mes, ano: r.ano }, acumulado12(taxas, r.mes, r.ano, retro));
+  const anoAnt = r.ano - 1;
+  const ultimo = r.anoVenda && anoAnt > r.anoVenda ? Object.assign({ mes: r.mes, ano: anoAnt }, acumulado12(taxas, r.mes, anoAnt, retro)) : null;
+  return { indice: r.indice, proximo, ultimo: ultimo && ultimo.fechado ? ultimo : null };
 }
 function proximoReajuste(dataVenda, hoje) {
   const p = String(dataVenda || "").slice(0, 10).split("-").map(Number);
@@ -598,7 +648,7 @@ async function contratos(s) {
         const dv = v.saleDate || v.contractDate || v.issueDate || v.emissionDate || v.date || "";
         const prox = proximoReajuste(dv, hoje);
         const indice = await nomeDoIndice(lp.indexador.id, lp.indexador.nome);
-        if (prox) c.reajuste = Object.assign({ indice }, prox);
+        if (prox) c.reajuste = Object.assign({ indice, retro: await retroDoIndice(lp.indexador.id), anoVenda: Number(String(dv).slice(0, 4)) || null }, prox);
       }
     }
     const venc = p.filter((x) => x.venc && x.venc < hoje).map((x) => Object.assign(x, encargos(x.valor, x.venc, hoje)));
@@ -1194,7 +1244,7 @@ async function meusPedidos(s) {
 /* ---------------- assistente de IA (Claude) ---------------- */
 let _ia = null;
 function ia() {
-  return _ia || (_ia = require("./cliente-ia").criar({ contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP }));
+  return _ia || (_ia = require("./cliente-ia").criar({ contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice }));
 }
 
 module.exports = async function handler(req, res) {
@@ -1246,4 +1296,4 @@ module.exports = async function handler(req, res) {
   }
 };
 
-module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg };
+module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice };
