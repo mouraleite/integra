@@ -66,7 +66,7 @@
   }
 
   /** Empresa de cada empreendimento: lista de empreendimentos do Sienge (companyId), guardada no aparelho por 1 dia. */
-  const CHAVE_EMPRESAS = "integra-celular-estoque-empresas";
+  const CHAVE_EMPRESAS = "integra-celular-estoque-empresas-v2";
   async function carregarEmpresas() {
     try {
       const c = JSON.parse(localStorage.getItem(CHAVE_EMPRESAS) || "null");
@@ -89,7 +89,8 @@
       }
       try {
         const r = await window.siengeFetchWithRetry("/companies?limit=200");
-        ((r && r.results) || []).forEach((x) => { if (x && x.id != null) nomes[String(x.id)] = String(x.tradeName || x.name || nomes[String(x.id)] || ""); });
+        // 10/12/2026: nome completo da empresa (razão social do Sienge), não o nome fantasia nem o nome que vem no empreendimento.
+        ((r && r.results) || []).forEach((x) => { if (x && x.id != null) nomes[String(x.id)] = String(x.name || x.companyName || x.tradeName || nomes[String(x.id)] || "").trim(); });
       } catch (e) {}
       est.empresas = { em: Date.now(), porCc, nomes };
       try { localStorage.setItem(CHAVE_EMPRESAS, JSON.stringify(est.empresas)); } catch (e) {}
