@@ -618,13 +618,14 @@
     r.querySelectorAll("[data-zip]").forEach((b) => { b.onclick = () => baixarZip(b.getAttribute("data-zip")); });
   }
 
+  const htmlGirando = (txt) => `<div class="carregando"><div class="giro"></div>${esc(txt)}<small style="display:block;margin-top:6px">Pode levar cerca de 1 minuto. A tela atualiza sozinha.</small></div>`;
   function pintar() {
     const raiz = est.raiz;
     if (!raiz) return;
     limparGraficos();
     if (!est.dados) {
-      raiz.innerHTML = est.carregando
-        ? `<div class="carregando"><div class="giro"></div>Buscando o budget de marketing…</div>`
+      raiz.innerHTML = est.carregando || est.recalculando
+        ? htmlGirando(est.recalculando ? "Calculando o budget de marketing no Sienge…" : "Buscando o budget de marketing…")
         : `<div class="aviso"><b>${est.erro ? "Não foi possível carregar" : "Budget ainda não calculado"}</b>${esc(est.erro || "Ele é calculado todo dia às 7h. Toque em Atualizar para calcular agora (leva cerca de 1 minuto).")}<br><br><button type="button" class="btn" id="mk-recalc">${est.recalculando ? "Calculando…" : "Atualizar"}</button></div>`;
       const b = raiz.querySelector("#mk-recalc");
       if (b) b.onclick = recalcular;
@@ -637,7 +638,11 @@
     const l = listaEmp(D);
     if (!est.emp) { try { est.emp = localStorage.getItem(CHAVE_EMP) || ""; } catch (x) {} }
     const e = l.find((x) => x.cc === est.emp) || l[0];
-    if (!e) {
+    // 10/12/2026: enquanto o servidor calcula (Atualizar, recálculo automático ou partes que faltam), círculo girando
+    // no lugar do aviso de "nenhum empreendimento".
+    if (!e && (est.recalculando || est.carregando || (D.faltam && D.faltam.length))) {
+      raiz.innerHTML = htmlGirando("Calculando o budget de marketing no Sienge…");
+    } else if (!e) {
       const comErro = (D.empreendimentos || []).filter((x) => x && x.erro);
       raiz.innerHTML = topo + (comErro.length
         ? `<div class="aviso"><b>O Sienge não respondeu</b>No último cálculo o Sienge deu erro (${esc(comErro[0].erro)}) em ${comErro.length} empreendimento${comErro.length === 1 ? "" : "s"}, e ainda não havia um cálculo anterior para mostrar. ${est.recalculando ? "Calculando de novo…" : "Toque em Atualizar para tentar de novo (leva cerca de 1 minuto)."}</div>`
@@ -677,7 +682,7 @@
       raiz.querySelectorAll("[data-mais-prev]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-mais-prev"); est.mostrarPrev[k] = (est.mostrarPrev[k] || 30) + 30; pintar(); }; });
       if (est.aba === "gastos") ligarContas();
     }
-    raiz.querySelector("#mk-recalc").onclick = recalcular;
+    const bRec = raiz.querySelector("#mk-recalc"); if (bRec) bRec.onclick = recalcular;
   }
 
   function abrir(raiz) {
