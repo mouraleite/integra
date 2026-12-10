@@ -11,7 +11,7 @@ function criarOrionAnalise(cfg) {
   ano: String(new Date().getFullYear()),
   cfg,
   tipo: cfg.tipoFixo || "DESPESAS", diretoria: "", dept: "TODOS", versao: "", base: cfg.grupoPermitido ? "orcamento_ano" : "orcamento", corte: null,
-  ver: "real_fc", planos: [], plAberto: false, plBusca: "", diretorias: [], dirAberto: false, dirBusca: "", maisAberto: false, _req: 0, grupo: "", grupos: [], grpAberto: false, grpBusca: "", cc: "", ccs: [], ccAberto: false, ccBusca: "",
+  ver: "real_fc", planos: [], plAberto: false, plBusca: "", diretorias: [], dirAberto: false, dirBusca: "", maisAberto: false, visao: "individual", _req: 0, grupo: "", grupos: [], grpAberto: false, grpBusca: "", cc: "", ccs: [], ccAberto: false, ccBusca: "",
   empresas: [], empAberto: false, empBusca: "",
   series: { n: true, ref: true, n_mldu: false, ref_mldu: false }, colunas: "mensal",
   cabs: { orcamentos: null, forecasts: null },
@@ -118,6 +118,7 @@ function criarOrionAnalise(cfg) {
       if (["orcamento_ano", "orcamento", "forecast", "realizado_ant"].indexOf(pr.base) >= 0) this.base = pr.base;
       if (["real_fc", "forecast", "orcamento"].indexOf(pr.ver) >= 0) this.ver = pr.ver;
       this.maisAberto = !!pr.maisAberto;
+      this.aplicarVisao(pr.visao === "consolidada" ? "consolidada" : "individual");
       return this.calcular();
     }
     this.render();
@@ -152,7 +153,7 @@ function criarOrionAnalise(cfg) {
   /** Última escolha da tela por área, guardada no navegador (departamento, comparação, o que ver, sanfona). */
   guardarPrefs() {
     if (!cfg.grupoPermitido) return;
-    try { localStorage.setItem("oan-area-prefs", JSON.stringify({ dept: this.dept, base: this.base, ver: this.ver, maisAberto: !!this.maisAberto })); } catch (e) { /* sem localStorage */ }
+    try { localStorage.setItem("oan-area-prefs", JSON.stringify({ dept: this.dept, base: this.base, ver: this.ver, maisAberto: !!this.maisAberto, visao: this.visao })); } catch (e) { /* sem localStorage */ }
   },
   lerPrefs() { try { return JSON.parse(localStorage.getItem("oan-area-prefs") || "null") || null; } catch (e) { return null; } },
   /** Departamento do cadastro em que o usuário está (lista de e-mails do departamento). */
@@ -162,6 +163,13 @@ function criarOrionAnalise(cfg) {
     const d = (this.cadDep.departamentos || []).find((x) => x.ativo !== false && (x.usuarios || []).map((u) => String(u).toLowerCase()).indexOf(email) >= 0);
     return d ? String(d.id) : "";
   },
+  /** Visão Individual (cheio, 100% da empresa) ou Consolidada (MLDU, % de consolidação do cadastro de Empresas). Só redesenha. */
+  aplicarVisao(v) {
+    this.visao = v === "consolidada" ? "consolidada" : "individual";
+    const m = this.visao === "consolidada";
+    this.series = Object.assign({}, this.series, { n: !m, ref: !m, n_mldu: m, ref_mldu: m });
+  },
+  setVisao(v) { this.aplicarVisao(v); this.guardarPrefs(); this.render(); },
   alternarMais() { this.maisAberto = !this.maisAberto; this.guardarPrefs(); this.render(); },
   /** Tira um filtro pela etiqueta (×). */
   tirarFiltro(campo, id) {
@@ -613,7 +621,10 @@ function criarOrionAnalise(cfg) {
 
   htmlCards(a) {
     const d = this.dados;
-    const card = (t, sub, p) => {
+    const mld = cfg.grupoPermitido && this.visao === "consolidada";
+    const card = (t, sub, p0) => {
+      const p = mld ? { n: p0.n_mldu, ref: p0.ref_mldu } : p0;
+      if (mld) t += " MLDU";
       const v = p.n - p.ref;
       return `<div class="oan-card"><div style="display:flex;justify-content:space-between"><div><b>${t}</b><div style="color:#64748b">${sub}</div></div>${this.farol(p.n, p.ref)}</div>
         <div class="l"><span>${d.modo && d.modo !== "real_fc" ? this.esc(this.rotN(d)) : this.esc(this.ano)}</span><span class="big">${this.R$(p.n)}</span></div>
@@ -630,7 +641,7 @@ function criarOrionAnalise(cfg) {
     const refT = this.rotRef(d);
     const blocos = [];
     if (S.n || S.ref) blocos.push({ n: "n", r: "ref", tn: this.rotN(d), tr: refT, tv: "VAR" });
-    if (S.n_mldu || S.ref_mldu) blocos.push({ n: "n_mldu", r: "ref_mldu", tn: "MLDU REAL", tr: "MLDU " + refT, tv: "VAR MLDU" });
+    if (S.n_mldu || S.ref_mldu) blocos.push({ n: "n_mldu", r: "ref_mldu", tn: "MLDU " + this.rotN(d), tr: "MLDU " + refT, tv: "VAR MLDU" });
     const colsMes = blocos.reduce((s, b) => s + (S[b.n] ? 1 : 0) + (S[b.r] ? 1 : 0) + 1, 0);
     const c = d.corte;
     const per = this.colunas === "acumulado"
@@ -665,7 +676,7 @@ function criarOrionAnalise(cfg) {
     const btnS = (k, t) => `<button type="button" class="btn ${S[k] ? "btn-primary" : "btn-secondary"}" style="height:28px;padding:0 10px;font-size:0.7rem" onclick="${NOME}.alternarSerie('${k}')">${t}</button>`;
     const exib = `<div class="oan-nav" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:6px 0 10px;padding:8px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc"><b style="font-size:0.78rem;color:#105436;margin-right:6px">EXIBIÇÃO</b><span style="font-size:0.7rem;color:#64748b">vale para as duas tabelas</span>
         <span style="margin-left:auto"></span><span style="font-size:0.7rem;color:#64748b">COLUNAS</span><button type="button" class="btn ${this.colunas === "mensal" ? "btn-primary" : "btn-secondary"}" style="height:28px;padding:0 10px;font-size:0.7rem" onclick="${NOME}.set('colunas', 'mensal')">Mês a mês</button><button type="button" class="btn ${this.colunas === "acumulado" ? "btn-primary" : "btn-secondary"}" style="height:28px;padding:0 10px;font-size:0.7rem" onclick="${NOME}.set('colunas', 'acumulado')">YTD · YTG · FY</button>
-        <span style="margin-left:10px;font-size:0.7rem;color:#64748b">SÉRIES</span>${btnS("n", this.ano + " cheio")}${btnS("ref", refT + " cheio")}${btnS("n_mldu", this.ano + " MLDU")}${btnS("ref_mldu", refT + " MLDU")}</div>`;
+        ${cfg.grupoPermitido ? "" : `<span style="margin-left:10px;font-size:0.7rem;color:#64748b">SÉRIES</span>${btnS("n", this.ano + " cheio")}${btnS("ref", refT + " cheio")}${btnS("n_mldu", this.ano + " MLDU")}${btnS("ref_mldu", refT + " MLDU")}`}</div>`;
     const tit = (titulo, sub, qual) => `<div class="oan-nav" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 0 6px"><b>${titulo}</b><span style="font-size:0.7rem;color:#64748b">${sub}</span>
         <span style="margin-left:auto"></span>${qual ? `<button type="button" class="btn btn-secondary" style="height:28px;font-size:0.7rem" onclick="${NOME}.expandir(true, '${qual}')">Expandir</button><button type="button" class="btn btn-secondary" style="height:28px;font-size:0.7rem" onclick="${NOME}.expandir(false, '${qual}')">Recolher</button>` : ""}</div>`;
     const tabela = (itens, cab, soRaiz, total) => `<div class="cc-scroll" style="max-height:68vh"><table class="cc-table oan-tab or-larga">
@@ -785,7 +796,7 @@ function criarOrionAnalise(cfg) {
     return `<div class="oaf">
       <div class="oaf-topo">
         <div class="oaf-frase">
-          <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">de</span>${per}<span class="oaf-w">em</span>${plHtml}<span class="oaf-w">·</span>${verSel}<span class="oaf-w">comparado com</span>${refSel}</div>
+          <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">de</span>${per}<span class="oaf-w">em</span>${plHtml}<span class="oaf-w">·</span>${verSel}<span class="oaf-w">comparado com</span>${refSel}<span class="oaf-w">· Visão</span><select class="oaf-sel" title="Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas)" onchange="${NOME}.setVisao(this.value)"><option value="individual" ${this.visao !== "consolidada" ? "selected" : ""}>Individual</option><option value="consolidada" ${this.visao === "consolidada" ? "selected" : ""}>Consolidada</option></select></div>
         </div>
         <div class="oaf-acao">${atualizar}</div>
       </div>

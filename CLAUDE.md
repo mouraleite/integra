@@ -158,6 +158,7 @@ Pedido do Marcelo: a tela vai ser usada no dia a dia por assistentes, analistas 
   - O realizado do ano anterior segue a mesma regra do realizado da tela: Sienge, Visão DFC, contas que começam com 2. Com departamento, vale o departamento do título (`buscarRapidoDept`, gravado).
 - **Plano financeiro** na frase (`planos`, vários, com busca, Marcar todos e Limpar): filtra na tela, sem recalcular.
 - **Mais filtros** numa sanfona: Diretoria (várias, `diretorias`), Empresa, Grupo e Empreendimento, todos no mesmo padrão. Filtros ativos aparecem em etiquetas com × e "Limpar filtros".
+- **Visão** (`visao`, no fim da frase, pedido do Marcelo em 10/12/2026): Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas). Muda a tabela e os cartões, sem recalcular. Os botões "SÉRIES" saíram da tela por área (continuam no Acompanhamento geral).
 - Campos de 40px alinhados; nomes e rótulos sem cortar.
 
 ## Departamento no orçado 2027 (10/12/2026)
