@@ -113,7 +113,58 @@
     catch (e) { est.erro = e.message; }
     est.carregando = false;
     if (est.token) pintar();
-    if (est.dados && est.dados.contratos && est.dados.contratos.length) carregarAlertas();
+    if (est.dados && est.dados.contratos && est.dados.contratos.length) { verQuitacoes(); carregarAlertas(); }
+  }
+
+  /* ---------------- aviso de quitação (10/12/2026) ----------------
+     Quando um contrato passa a quitado, o cliente recebe uma notificação no celular (se permitiu) e um cartão
+     de parabéns na tela inicial. Cada título é avisado uma vez só neste aparelho. */
+  const CHAVE_QT = "integra-cliente-quitados-v1";
+  const lidosQt = () => { try { return JSON.parse(localStorage.getItem(CHAVE_QT) || "[]"); } catch (e) { return []; } };
+  const ehQuitado = (c) => c.situacao === "quitado" && !c.qtdAVencer && !(c.vencidas || []).length;
+  const nomeLote = (c) => (c.empreendimento || "seu loteamento") + (c.unidades && c.unidades.length ? " · " + c.unidades.join(", ") : "");
+  let regSw = null;
+  function registrarSw() {
+    if (!("serviceWorker" in navigator)) return Promise.resolve(null);
+    if (!regSw) regSw = navigator.serviceWorker.register("/vistoria-app/sw.js", { scope: "/vistoria-app/" })
+      .then(() => navigator.serviceWorker.ready).catch(() => null);
+    return regSw;
+  }
+  async function notificar(titulo, corpo, tag) {
+    if (!("Notification" in window) || Notification.permission !== "granted") return false;
+    const opc = { body: corpo, tag, icon: "/vistoria-app/icone-192.png?v=2", badge: "/vistoria-app/badge-96.png", data: { url: "/vistoria-app/cliente.html" } };
+    try { const r = await registrarSw(); if (r && r.showNotification) { await r.showNotification(titulo, opc); return true; } } catch (e) {}
+    try { new Notification(titulo, opc); return true; } catch (e) { return false; }
+  }
+  function verQuitacoes() {
+    const lidos = lidosQt();
+    const novos = est.dados.contratos.filter((c) => ehQuitado(c) && lidos.indexOf(c.titulo) < 0);
+    est.quitacoes = novos;
+    if (!novos.length || est.previa) return;
+    let avisados = []; try { avisados = JSON.parse(localStorage.getItem(CHAVE_QT + "-notif") || "[]"); } catch (e) {}
+    novos.filter((c) => avisados.indexOf(c.titulo) < 0).forEach(async (c) => {
+      if (await notificar("Parabéns! Seu lote está quitado 🎉", "Você quitou " + nomeLote(c) + ". Obrigado por confiar na Moura Leite!", "quitado-" + c.titulo)) {
+        avisados.push(c.titulo); try { localStorage.setItem(CHAVE_QT + "-notif", JSON.stringify(avisados)); } catch (e) {}
+      }
+    });
+  }
+  function fecharQuitacao(t) {
+    if (!est.previa) { const l = lidosQt(); if (l.indexOf(t) < 0) l.push(t); try { localStorage.setItem(CHAVE_QT, JSON.stringify(l)); } catch (e) {} }
+    est.quitacoes = (est.quitacoes || []).filter((c) => c.titulo !== t);
+    pintar();
+  }
+  function htmlQuitacoes() {
+    const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
+    const ativar = podeAtivar && (est.dados.contratos || []).some((c) => !ehQuitado(c))
+      ? `<button type="button" class="btn sec" id="g-notif">🔔 Receber avisos no celular</button>` : "";
+    const cards = (est.quitacoes || []).map((c) => `<div class="quitado-card">
+        <div class="qc-ic">🎉</div>
+        <b>Parabéns! Seu lote está quitado.</b>
+        <p>${esc(nomeLote(c))}${c.quitadoEm ? " · quitado em " + data(c.quitadoEm) : ""}</p>
+        <small>Obrigado por confiar na Moura Leite. Para a escritura, fale com a nossa central pelos canais abaixo.</small>
+        <button type="button" class="btn" data-qt-ok="${esc(c.titulo)}">Obrigado!</button>
+      </div>`).join("");
+    return cards + ativar;
   }
 
   // Monitor de vencimento: parcelas dos próximos dias; sem boleto, o servidor gera e avisa.
@@ -147,7 +198,7 @@
     if (est.carregando) corpo = `<div class="giro"></div><p class="sub" style="text-align:center">Buscando os seus contratos…</p>`;
     else if (est.erro) corpo = `<div class="erro">${esc(est.erro)}</div><button type="button" class="btn sec" id="tentar">Tentar de novo</button>`;
     else if (D) {
-      corpo = `${htmlAlertas()}<div class="geral">
+      corpo = `${htmlQuitacoes()}${htmlAlertas()}<div class="geral">
           <button type="button" class="acao" id="g-atend"><span class="ic">💬</span><b>Abrir atendimento</b><small>Central de relacionamento</small></button>
           <button type="button" class="acao" id="g-pedidos"><span class="ic">📬</span><b>Meus pedidos</b><small>Atendimentos e simulações</small></button>
           <button type="button" class="acao" id="g-informe"><span class="ic">📑</span><b>Informe de rendimentos</b><small>Para o Imposto de Renda</small></button>
@@ -164,6 +215,13 @@
     const gp = document.getElementById("g-pedidos"); if (gp) gp.onclick = painelPedidos;
     const ga = document.getElementById("g-atend"); if (ga) ga.onclick = () => painelAtendimento();
     const gc = document.getElementById("g-canais"); if (gc) gc.onclick = painelCanais;
+    app.querySelectorAll("[data-qt-ok]").forEach((b) => { b.onclick = () => fecharQuitacao(b.getAttribute("data-qt-ok")); });
+    const gn = document.getElementById("g-notif");
+    if (gn) gn.onclick = async () => {
+      try { await registrarSw(); await Notification.requestPermission(); } catch (e) {}
+      if (Notification.permission === "granted") notificar("Avisos ligados", "Vamos avisar você por aqui sobre vencimentos e quando o seu lote for quitado.", "avisos-ligados");
+      pintar();
+    };
     app.querySelectorAll("[data-al-bol]").forEach((b) => {
       b.onclick = async () => {
         const [t, p] = b.getAttribute("data-al-bol").split("|");

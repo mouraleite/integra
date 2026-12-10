@@ -153,3 +153,12 @@ label.parc.sel { cursor: pointer; }
 .parc .an-vl small.sem { color: #94a3b8; font-weight: 600; }
 .resumo div.dsc-lin { color: var(--verde2); }
 .resumo div > :last-child { white-space: nowrap; padding-left: 8px; }
+
+/* 10/12/2026: parabéns pela quitação */
+.quitado-card { text-align: center; background: linear-gradient(160deg, #ecfdf5, #e0f2fe); border: 1px solid #a7f3d0; border-radius: 18px; padding: 18px 16px; margin-bottom: 12px; }
+.quitado-card .qc-ic { font-size: 2.4rem; line-height: 1; margin-bottom: 6px; }
+.quitado-card b { display: block; font-size: 1.05rem; color: var(--verde); }
+.quitado-card p { margin: 6px 0 4px; font-weight: 700; font-size: .9rem; }
+.quitado-card small { display: block; color: var(--suave); font-size: .78rem; margin-bottom: 12px; }
+.quitado-card .btn { width: auto; padding: 0 22px; }
+#g-notif { margin-bottom: 12px; }

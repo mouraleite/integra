@@ -359,7 +359,7 @@ async function contratos(s) {
   const db = supabaseAdmin();
   const ids = s.customer_ids;
   if (!ids.length) return { nome: s.nome, contratos: [] };
-  const est = await db.from("estoque_comercial").select("enterprise_name, enterprise_id, name, receivable_bill_id, contract_number, rel_fin, customer_id, received_amount").in("customer_id", ids.map(Number).filter(Boolean));
+  const est = await db.from("estoque_comercial").select("enterprise_name, enterprise_id, name, receivable_bill_id, contract_number, rel_fin, quitacao_date, customer_id, received_amount").in("customer_id", ids.map(Number).filter(Boolean));
   const porTitulo = new Map();
   (est.data || []).forEach((r) => {
     const k = String(r.receivable_bill_id || "");
@@ -368,6 +368,7 @@ async function contratos(s) {
     if (r.name && !o.unidades.includes(r.name)) o.unidades.push(r.name);
     o.recebido = Math.max(Number(o.recebido) || 0, Number(r.received_amount) || 0);
     if (r.enterprise_id && !o.empId) o.empId = String(r.enterprise_id);
+    if (r.quitacao_date && !o.quitadoEm) o.quitadoEm = String(r.quitacao_date).slice(0, 10);
     porTitulo.set(k, o);
   });
   // Títulos do Sienge (pega os que ainda não estão no estoque, ex.: outros produtos).
