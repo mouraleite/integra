@@ -1066,7 +1066,7 @@ const AdiantamentosApp = {
         <table class="cc-table adto-table">
           <colgroup>
             <col style="width:28px"><col style="width:110px"><col style="width:18%"><col style="width:72px"><col><col style="width:105px"><col style="width:105px"><col style="width:100px">
-            <col style="width:115px"><col style="width:110px"><col style="width:70px"><col style="width:62px">
+            <col style="width:115px"><col style="width:142px"><col style="width:70px"><col style="width:62px">
           </colgroup>
           <thead><tr>
             <th></th><th>Pedido / contrato</th><th class="adto-th-filtro-th">${f.ccHtml}</th><th class="is-center">Tipo</th><th>Departamento</th>
