@@ -789,11 +789,19 @@ const AdiantamentosApp = {
       if (s.departamento !== "TODOS" && (d.departamento || "Sem departamento") !== s.departamento) return false;
       if (s.centros && s.centros.length && !this.ccsDoDoc(d).some((c) => s.centros.indexOf(c) >= 0)) return false;
       if (q) {
-        const blob = this.fold([d.credorId, d.credor, d.rotulo, d.original, d.departamento, d.centroCusto, d.movimentos.map((m) => m.documento + " " + m.obs).join(" ")].join(" "));
+        const blob = this.fold([d.credorId, d.credor, d.rotulo, d.original, d.departamento, d.centroCusto, d.movimentos.map((m) => m.documento + " " + this.obsTexto(m)).join(" ")].join(" "));
         if (blob.indexOf(q) < 0) return false;
       }
       return true;
     });
+  },
+
+  /** Observação do movimento; realocação sempre leva "Realocação de saldo para baixa manual" (pedido da Dani, 10/12/2026). */
+  obsTexto(m) {
+    const obs = String((m && m.obs) || "").trim();
+    if (this.classe(m && m.tipo) !== "realocado") return obs;
+    const fixo = "Realocação de saldo para baixa manual";
+    return obs && obs.indexOf(fixo) < 0 ? fixo + " · " + obs : (obs || fixo);
   },
 
   /** Data do último abatimento do pedido/contrato (pedido da Dani, 10/12/2026). */
@@ -866,7 +874,7 @@ const AdiantamentosApp = {
           <td class="is-right">${this.sinal(m.tipo) > 0 ? "" : "−"}${this.esc(this.moeda(m.valor))}</td>
           <td class="is-right">${m.saldo != null ? this.esc(this.moeda(m.saldo)) : "—"}</td>
           <td>${pgCol(m, i)}</td>
-          <td class="adto-obs">${this.esc(m.obs)}</td>
+          <td class="adto-obs">${this.esc(this.obsTexto(m))}</td>
         </tr>`).join("");
       html += `<tr class="adto-det"><td></td><td colspan="11">
         ${d.saldoInicial ? `<p class="adto-dica">Saldo vindo de antes de ${this.dataBr(this.state.dados.aPartirDe)}: <strong>${this.esc(this.moeda(d.saldoInicial))}</strong></p>` : ""}
@@ -926,7 +934,7 @@ const AdiantamentosApp = {
     });
     const mov = [["Credor", "Pedido/Contrato", "Data", "Vencto", "Documento", "Tipo do mov.", "Valor", "Saldo", "Observação"]];
     lista.forEach((d) => d.movimentos.forEach((m) => {
-      mov.push([d.credorId + " - " + d.credor, d.rotulo, this.dataBr(m.data), m.venc ? this.dataBr(m.venc) : "", m.documento, m.tipo, m.valor, m.saldo, m.obs]);
+      mov.push([d.credorId + " - " + d.credor, d.rotulo, this.dataBr(m.data), m.venc ? this.dataBr(m.venc) : "", m.documento, m.tipo, m.valor, m.saldo, this.obsTexto(m)]);
     }));
     const wb = XLSX.utils.book_new();
     const ws1 = XLSX.utils.aoa_to_sheet(linhas);
