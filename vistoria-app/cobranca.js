@@ -58,7 +58,7 @@
   const dobra = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const faixaDe = (dias) => FAIXAS.find((f) => dias >= f.de && dias <= f.ate) || null;
   const faixaPorId = (id) => FAIXAS.find((f) => f.id === id) || SEM_DATA;
-  const corPct = (p) => (p >= 5 ? "ruim" : p >= 2 ? "aviso" : "");
+  const corPct = (p) => (p >= 5 ? "ruim" : p >= 2 ? "atencao" : "");
 
   async function supa() {
     if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
@@ -445,16 +445,50 @@
     }
     pintar();
   }
+  // 10/12/2026: extrato com plano B. O título do estoque pode ter sido reparcelado/renegociado ou estar em nome de
+  // outro cliente, e aí o Sienge responde 422. Tenta o mesmo título com renegociações e, depois, os títulos do
+  // cliente que batem com a unidade/contrato/empreendimento (mesma regra do acharTituloCliente do computador).
+  const urlExtrato = (cid, t, reneg) => `/customer-financial-statements/pdf?customerId=${encodeURIComponent(cid)}&billReceivableId=${encodeURIComponent(t)}&includeSubJudice=true&includeRemadeInstallments=${reneg ? "S" : "N"}&includeRenegotiation=${reneg ? "S" : "N"}`;
+  async function pdfDoExtrato(cid, t, reneg) {
+    const r = await window.siengeFetchWithRetry(urlExtrato(cid, t, reneg), 3);
+    const x = (r && r.results && r.results[0]) || (Array.isArray(r) ? r[0] : r) || {};
+    return x.urlReport || x.value || "";
+  }
+  async function titulosAlternativos(c) {
+    const r = await window.siengeFetchWithRetry(`/accounts-receivable/receivable-bills?customerId=${encodeURIComponent(c.cid)}&limit=100&offset=0`, 2);
+    const L = (r && (r.results || r)) || [];
+    const arr = (Array.isArray(L) ? L : []).map((b) => ({ b, id: String(b.receivableBillId || b.id || "") })).filter((x) => x.id && x.id !== c.titulo);
+    const docNum = (b) => String(b.documentNumber || "").toUpperCase().replace(/^(CTCV|CT|CV)\s*/, "").trim();
+    const unid = c.unidades.map((u) => String(u).trim().toUpperCase());
+    const pontos = (b) => (c.contrato && docNum(b) === String(c.contrato).trim() ? 4 : 0)
+      + (unid.indexOf(String(b.unit || b.unitName || "").trim().toUpperCase()) >= 0 ? 2 : 0)
+      + (String(b.costCenterId || b.enterpriseId || "") === c.emp ? 1 : 0);
+    const bons = arr.map((x) => ({ id: x.id, p: pontos(x.b) })).filter((x) => x.p > 0).sort((a, b) => b.p - a.p).map((x) => x.id);
+    return bons.length ? bons : arr.length === 1 ? [arr[0].id] : [];
+  }
   async function baixarExtrato(c, btn) {
     const txt = btn ? btn.textContent : "";
     if (btn) { btn.disabled = true; btn.textContent = "Gerando extrato…"; }
     try {
       if (typeof window.siengeFetchWithRetry !== "function") throw new Error("Sienge indisponível no app.");
-      const r = await window.siengeFetchWithRetry(`/customer-financial-statements/pdf?customerId=${encodeURIComponent(c.cid)}&billReceivableId=${encodeURIComponent(c.titulo)}&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N`, 3);
-      const x = r && r.results && r.results[0];
-      const url = x && (x.urlReport || x.value);
-      if (!url) throw new Error("O Sienge não gerou o extrato.");
-      const nome = `Extrato ${c.emp} ${c.unidades.join(" ")} ｜ Título ${c.titulo} ｜ ${c.cliente}.pdf`.replace(/\s+/g, " ");
+      let url = "", titulo = c.titulo, primeiro = null;
+      const recusa = (e) => e && (e.status === 422 || e.status === 400 || e.status === 404);
+      const tenta = async (t, reneg) => {
+        try { url = await pdfDoExtrato(c.cid, t, reneg); if (url) titulo = t; }
+        catch (e) { if (!recusa(e)) throw e; if (!primeiro) primeiro = e; }
+        return !!url;
+      };
+      if (!(await tenta(c.titulo, false)) && !(await tenta(c.titulo, true))) {
+        if (btn) btn.textContent = "Procurando o título no Sienge…";
+        let alt = [];
+        try { alt = await titulosAlternativos(c); } catch (e) {}
+        for (const t of alt) { if (await tenta(t, false) || await tenta(t, true)) break; }
+      }
+      if (!url) {
+        const msg = primeiro ? primeiro.message : "O Sienge não gerou o extrato.";
+        throw new Error(`${msg}. Título ${c.titulo} · cliente ${c.cid}`);
+      }
+      const nome = `Extrato ${c.emp} ${c.unidades.join(" ")} ｜ Título ${titulo} ｜ ${c.cliente}.pdf`.replace(/\s+/g, " ");
       const a = document.createElement("a");
       a.href = "/api/proxy-download?url=" + encodeURIComponent(url) + "&filename=" + encodeURIComponent(nome);
       a.download = nome;

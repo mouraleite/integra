@@ -142,7 +142,7 @@
     if (p.restam === 0) return "Vence hoje";
     return `Vence em ${plural(p.restam, "dia", "dias")}`;
   }
-  const sinal = (p) => (p.vencida ? "ruim" : p.restam != null && p.restam <= 3 ? "aviso" : "ok");
+  const sinal = (p) => (p.vencida ? "ruim" : p.restam != null && p.restam <= 3 ? "atencao" : "ok");
   const somaParc = (l) => l.reduce((t, o) => t + o.val, 0);
 
   const FILTROS = [
@@ -189,7 +189,7 @@
     const emps = Object.keys(porEmp).sort((a, b) => porEmp[b].n - porEmp[a].n || a.localeCompare(b, "pt-BR"));
     const htmlEmp = emps.length ? `<div class="card f2-bloco"><div class="f2-tit"><b>Por empreendimento</b></div>
         ${emps.map((e) => `<button type="button" class="f2-emp" data-ir-emp="${esc(e)}"><span>${esc(e)}</span>
-          <span class="f2-emp-n">${porEmp[e].v ? `<i class="m2-chip ruim">${porEmp[e].v} venc.</i>` : ""}${porEmp[e].pv ? `<i class="m2-chip aviso">${porEmp[e].pv} c/ parcela</i>` : ""}<b>${porEmp[e].n}</b>›</span></button>`).join("")}</div>` : "";
+          <span class="f2-emp-n">${porEmp[e].v ? `<i class="m2-chip ruim">${porEmp[e].v} venc.</i>` : ""}${porEmp[e].pv ? `<i class="m2-chip atencao">${porEmp[e].pv} c/ parcela</i>` : ""}<b>${porEmp[e].n}</b>›</span></button>`).join("")}</div>` : "";
     return kpis + htmlLib + htmlAt + htmlEmp;
   }
   function miniLinha(p) {
@@ -218,7 +218,7 @@
     const chips = [];
     if (p.liberacao) chips.push(`<i class="m2-chip ok">💰 liberação</i>`);
     if (p.parcVenc.length) chips.push(`<i class="m2-chip ruim">${plural(p.parcVenc.length, "parcela vencida", "parcelas vencidas")}</i>`);
-    if (p.parc30.length) chips.push(`<i class="m2-chip aviso">${p.parc30.length} vence${p.parc30.length > 1 ? "m" : ""} em 30 dias</i>`);
+    if (p.parc30.length) chips.push(`<i class="m2-chip atencao">${p.parc30.length} vence${p.parc30.length > 1 ? "m" : ""} em 30 dias</i>`);
     const prog = p.pos >= 0 ? (p.pos / total * 100) : 0;
     return `<div class="m2-item${ab ? " aberto" : ""}" id="fi-p-${esc(p.chave).replace(/[^a-zA-Z0-9_-]/g, "_")}">
       <button type="button" class="m2-lin" data-proc="${esc(p.chave)}">

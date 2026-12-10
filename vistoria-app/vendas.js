@@ -29,8 +29,16 @@
           const t = await r.text();
           return t && t.trim() ? JSON.parse(t) : {};
         }
-        ultimo = new Error("Sienge respondeu " + r.status);
+        // 10/12/2026: junta a mensagem do Sienge ao erro (antes só aparecia o código, ex.: 422).
+        let detalhe = "";
+        try {
+          const tx = (await r.text()) || "";
+          let j = null; try { j = JSON.parse(tx); } catch (e) {}
+          detalhe = String((j && (j.clientMessage || j.developerMessage || j.message || j.error)) || tx).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300);
+        } catch (e) {}
+        ultimo = new Error("Sienge respondeu " + r.status + (detalhe ? " — " + detalhe : ""));
         ultimo.status = r.status;
+        ultimo.detalhe = detalhe;
         if (!(r.status === 429 || r.status >= 500) || i === max - 1) break;
         await new Promise((ok) => setTimeout(ok, 1500 * (i + 1)));
       }

@@ -654,7 +654,7 @@ button.ini-obra { width: 100%; background: transparent; border: 0; border-top: 1
 .m2-kpi.ruim b { color: #b42318; }
 .m2-kpi.on { outline: 2px solid var(--verde); background: var(--claro); }
 .m2-chip { display: inline-block; font-style: normal; font-size: 0.64rem; font-weight: 700; border-radius: 99px; padding: 1px 7px; background: #f1f5f9; color: #334155; white-space: nowrap; }
-.m2-chip.ruim { background: #fee2e2; color: #991b1b; } .m2-chip.aviso { background: #fef3c7; color: #92400e; } .m2-chip.ok { background: #dcfce7; color: #166534; }
+.m2-chip.ruim { background: #fee2e2; color: #991b1b; } .m2-chip.atencao { background: #fef3c7; color: #92400e; } .m2-chip.ok { background: #dcfce7; color: #166534; }
 .m2-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .m2-dest { border-left: 4px solid #1b8253; } .m2-dest.ruim { border-left-color: #dc2626; }
 .m2-mini { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid #edf1ef; }
@@ -677,7 +677,7 @@ button.ini-obra { width: 100%; background: transparent; border: 0; border-top: 1
 .m2-lin { width: 100%; display: flex; gap: 10px; border: 0; background: #fff; padding: 10px 12px; text-align: left; font: inherit; color: inherit; }
 .m2-item.aberto .m2-lin, .m2-item.aberto .cb-emp { background: var(--claro); }
 .m2-sinal { flex: none; width: 4px; border-radius: 4px; background: #cbd5e1; align-self: stretch; }
-.m2-sinal.ok { background: #16a34a; } .m2-sinal.aviso { background: #f59e0b; } .m2-sinal.ruim { background: #dc2626; }
+.m2-sinal.ok { background: #16a34a; } .m2-sinal.atencao { background: #f59e0b; } .m2-sinal.ruim { background: #dc2626; }
 .m2-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .m2-tx b { font-size: 0.86rem; } .m2-tx small { font-size: 0.7rem; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m2-et { font-size: 0.76rem; color: #334155; margin-top: 2px; }
@@ -691,7 +691,7 @@ button.ini-obra { width: 100%; background: transparent; border: 0; border-top: 1
 .cb-total-num { display: block; font-size: 1.8rem; font-weight: 800; color: #b42318; line-height: 1.15; }
 .cb-pct { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 10px; background: #fff7f5; border-radius: 10px; font-size: 0.78rem; color: #334155; }
 .cb-pct small { font-size: 0.68rem; color: var(--suave); }
-.cb-pct-num { font-size: 1.5rem; font-weight: 800; color: #15803d; } .cb-pct-num.aviso { color: #b45309; } .cb-pct-num.ruim { color: #b42318; }
+.cb-pct-num { font-size: 1.5rem; font-weight: 800; color: #15803d; } .cb-pct-num.atencao { color: #b45309; } .cb-pct-num.ruim { color: #b42318; }
 .cb-quit { display: flex; align-items: center; gap: 8px; font-size: 0.76rem; color: #334155; margin-top: 8px; }
 .cb-quit input { width: 18px; height: 18px; accent-color: var(--verde); }
 .cb-aging { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
@@ -705,7 +705,7 @@ button.ini-obra { width: 100%; background: transparent; border: 0; border-top: 1
 .cb-emp { display: block; width: 100%; border: 0; background: #fff; padding: 10px 12px; text-align: left; font: inherit; color: inherit; }
 .cb-emp-top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 .cb-emp-top > span { display: flex; flex-direction: column; min-width: 0; } .cb-emp-top b { font-size: 0.84rem; } .cb-emp-top small { font-size: 0.68rem; color: var(--suave); }
-.cb-emp-pct { font-size: 1rem !important; color: #15803d; } .cb-emp-pct.aviso { color: #b45309; } .cb-emp-pct.ruim { color: #b42318; }
+.cb-emp-pct { font-size: 1rem !important; color: #15803d; } .cb-emp-pct.atencao { color: #b45309; } .cb-emp-pct.ruim { color: #b42318; }
 .cb-emp-inf { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--suave); } .cb-emp-inf b { color: #334155; }
 .gav-auto { display: inline-block; margin-left: 6px; font-size: 0.6rem; font-weight: 700; color: var(--suave); background: #f1f5f9; border-radius: 99px; padding: 1px 6px; vertical-align: middle; }
 /* MKT 10/12/2026: abas (Resumo, Gastos, No tempo) e filtros da aba Gastos */

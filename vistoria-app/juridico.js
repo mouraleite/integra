@@ -164,7 +164,7 @@
       </div>
       ${sel || est.verClientes ? `<div class="card m2-lista"><div class="m2-lista-tit"><b>${esc(sel === "__venc" ? "Prazo da fase vencido" : sel || "Todos os clientes sub judice")}</b><span>${lista.length}</span><button type="button" id="jr-fechar">Fechar</button></div>
         ${lista.slice(0, est.mostrar).map((c) => `<div class="m2-item"><div class="m2-lin estatico">
-          <span class="m2-sinal ${c.status === "VENCIDO" ? "ruim" : c.status === "NO_PRAZO" && c.restam <= 5 ? "aviso" : c.status === "SEM" ? "" : "ok"}"></span>
+          <span class="m2-sinal ${c.status === "VENCIDO" ? "ruim" : c.status === "NO_PRAZO" && c.restam <= 5 ? "atencao" : c.status === "SEM" ? "" : "ok"}"></span>
           <span class="m2-tx"><b>${esc(c.nome)}</b><small>${esc(nomeCc(c.cc))} · ${c.titulos} título${c.titulos === 1 ? "" : "s"} · ${curto(c.valor)}</small>
             <span class="m2-et">${esc(c.fase)}</span>
             <span class="m2-prazo ${c.status === "VENCIDO" ? "ruim" : ""}">${c.prazo ? "Prazo " + dataBr(c.prazo) + " · " : ""}${esc(prazoTxt(c))}</span></span>
