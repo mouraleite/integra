@@ -236,10 +236,11 @@ function criarOrionAnalise(cfg) {
       for (const c of ref.docs) brutoRef.push({ c, ls: await this.lerLinhas(base === "forecast" ? "forecasts" : "orcamentos", c) });
       const corte = this.corteAtual();
       // empresas: as de todos os documentos lidos (com departamento, o realizado dele pode estar em centros sem orçado
-      // dele) e as dos centros do departamento no cadastro
+      // dele) e as dos centros de todos os departamentos do cadastro — o mesmo conjunto para qualquer departamento:
+      // uma leitura só do Sienge (fica guardada) e o mesmo rateio das contas comuns
       const ccs = [];
       brutoFc.concat(brutoRef).forEach((x) => x.ls.forEach((l) => ccs.push(String(l.cc).replace(/\D/g, ""))));
-      if (depts) ((this.cadDep && this.cadDep.departamentos) || []).filter((d) => depts.indexOf(String(d.id)) >= 0).forEach((d) => (d.ccs || []).forEach((c) => ccs.push(String(c).replace(/\D/g, ""))));
+      if (depts) ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => (d.ccs || []).forEach((c) => ccs.push(String(c).replace(/\D/g, ""))));
       const empresas = R.empresasDosCcs([...new Set(ccs)]);
       let real = { alocacoes: [], movimentos: 0 }, realDept = false;
       if (corte >= 1 && empresas.length) {
