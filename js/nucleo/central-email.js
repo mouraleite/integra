@@ -1151,7 +1151,7 @@ const CentralEmailApp = {
     const lista = this.whatsEd.templates;
     const atualT = lista.find((t) => String(t.templateId) === String(this.whatsEd.templateId));
     if (atualT) this.whatsEd.templateNome = atualT.template;
-    sel.innerHTML = `<option value="">Escolha o template</option>` + lista.map((t) => `<option value="${this.esc(t.templateId)}"${String(t.templateId) === String(this.whatsEd.templateId) ? " selected" : ""}>${this.esc(t.template)}</option>`).join("");
+    sel.innerHTML = `<option value="">Escolha o template</option>` + lista.map((t) => `<option value="${this.esc(t.templateId)}"${String(t.templateId) === String(this.whatsEd.templateId) ? " selected" : ""}>${this.esc(t.template)}${t.temAnexo ? "" : " (sem anexo)"}</option>`).join("");
     this.pintarVarsWhats();
   },
 
@@ -1169,6 +1169,7 @@ const CentralEmailApp = {
     if (!box) return;
     const t = (this.whatsEd.templates || []).find((x) => String(x.templateId) === String(this.whatsEd.templateId));
     if (!t) { box.innerHTML = ""; return; }
+    const semAnexo = t.temAnexo ? "" : `<p class="cem2-nota" style="color:#b45309;">⚠️ Na WeSend este template está sem anexo: a NEX em PDF pode não ir junto no WhatsApp. Confira o cadastro do template na WeSend.</p>`;
     const vars = this.whatsEd.vars;
     const palpite = (cod) => {
       const n = this.norm(cod);
@@ -1176,7 +1177,7 @@ const CentralEmailApp = {
       return achou ? achou[0] : (/nome/.test(n) ? "nome" : "");
     };
     (t.variaveis || []).forEach((cod) => { if (!vars[cod]) vars[cod] = palpite(cod); });
-    box.innerHTML = (t.layout ? `<pre class="cem3-whats-layout">${this.esc(t.layout)}</pre>` : "")
+    box.innerHTML = semAnexo + (t.layout ? `<pre class="cem3-whats-layout">${this.esc(t.layout)}</pre>` : "")
       + (t.variaveis || []).map((cod) => `<label class="cem3-inline">${this.esc(cod)} ←
         <select class="cem-campo" onchange="CentralEmailApp.whatsEd.vars['${this.esc(cod).replace(/'/g, "")}']=this.value">
           <option value="">(vazio)</option>${this.CAMPOS_WHATS.map(([k, rot]) => `<option value="${k}"${vars[cod] === k ? " selected" : ""}>${this.esc(rot)}</option>`).join("")}
