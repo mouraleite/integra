@@ -22,7 +22,13 @@ window.DommusWhats = {
     const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
     const headers = { "Content-Type": "application/json" };
     if (token) headers["X-Integra-Token"] = token;
-    const res = await fetch("/api/dommus", { method: "POST", headers, body: JSON.stringify(corpo || {}) });
+    let res;
+    try {
+      res = await fetch("/api/dommus", { method: "POST", headers, body: JSON.stringify(corpo || {}) });
+    } catch (e) {
+      // 10/12/2026: "Failed to fetch" = o pedido nem chegou ao Integra (conexão caiu ou página desatualizada).
+      throw new Error("Não foi possível falar com o Integra (conexão ou página desatualizada). Recarregue a página com Ctrl+Shift+R e tente de novo. Nada foi enviado.");
+    }
     const body = await res.json().catch(() => null);
     if (!res.ok) throw new Error((body && body.error) || ("HTTP " + res.status));
     return body || {};
@@ -42,10 +48,28 @@ window.DommusWhats = {
       primeiro_nome: this.titulo(nome.split(/\s+/)[0] || ""),
       nome: this.titulo(nome),
       unidade: String(o.unidade || c.unitName || c.unitId || "").trim(),
-      empreendimento: String(c.enterpriseName || c.costCenterName || "").trim(),
+      empreendimento: this.nomeEmpreendimento(c.enterpriseName || c.costCenterName
+        || this.nomeDoCentro(c.costCenterId || (window.AppState && window.AppState.currentCostCenterId))),
       cidade: String(c.city || "").trim(),
       titulo: String(o.saleId || c.saleId || "").trim()
     };
+  },
+
+  /* 10/12/2026: a fila (rawClientList) só traz o código do centro de custo; o nome vem do cache do Sienge ou da tabela fixa. */
+  nomeDoCentro(id) {
+    const cc = id && typeof window.findCachedCostCenter === "function" ? window.findCachedCostCenter(id) : null;
+    const nome = String((cc && cc.name) || "").trim();
+    if (nome && !/^C\.C\.\s/i.test(nome)) return nome;
+    return (id && typeof window.knownCostCenterName === "function" && window.knownCostCenterName(id)) || "";
+  },
+
+  // "14704 - TATUÍ - RESERVA DOS RAMOS - RESIDENCIAL" → "Reserva dos Ramos" (sem código, cidade e tipo do centro de custo).
+  nomeEmpreendimento(bruto) {
+    let p = String(bruto || "").replace(/^(?:\d+\s*-\s*)+/, "").replace(/^C\.C\.\s*\d*\s*/i, "").split(/\s+-\s+/).map((x) => x.trim()).filter(Boolean);
+    while (p.length > 1 && /^(RESIDENCIAL|COMERCIAL|PARCERIA|PROJETOS|SPA|LOTEAMENTO)$/i.test(p[p.length - 1])) p.pop();
+    if (p.length > 1) p = p.slice(1);
+    return p.join(" - ").toLowerCase().replace(/(^|\s)(\S)/g, (m, e, l) => e + l.toUpperCase())
+      .replace(/\s(De|Da|Do|Das|Dos|E)(?=\s)/g, (m) => m.toLowerCase());
   },
 
   abrirDe(el) {
