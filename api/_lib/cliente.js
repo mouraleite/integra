@@ -116,6 +116,12 @@ async function registrar(cpf, acao, titulo, detalhe, ip, s) {
   try { await supabaseAdmin().from("cliente_log").insert({ cpf, acao, titulo: titulo || null, detalhe: detalhe || {}, ip: ip || null }); } catch (e) {}
 }
 
+async function contarLogDesde(cpf, acao, desdeEpoch) {
+  const r = await supabaseAdmin().from("cliente_log").select("id", { count: "exact", head: true })
+    .eq("cpf", cpf).eq("acao", acao).gte("criado_em", new Date(desdeEpoch).toISOString());
+  return r.count || 0;
+}
+
 async function contarLog(cpf, acao, desdeMs) {
   const r = await supabaseAdmin().from("cliente_log").select("id", { count: "exact", head: true })
     .eq("cpf", cpf).eq("acao", acao).gte("criado_em", new Date(Date.now() - desdeMs).toISOString());
@@ -762,7 +768,7 @@ async function pedido(s, corpo, ip) {
 
 // Atendimento aberto pelo cliente para a central de relacionamento (10/12/2026): grava em cliente_pedidos (aparece na
 // Cobrança do celular) e avisa relacionamento@ por e-mail, com o e-mail do cliente para resposta.
-const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"];
+const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto", "Atendimento pelo assistente"];
 const EMAIL_RELACIONAMENTO = "relacionamento@mouraleite.com.br";
 
 /* 10/12/2026: Meus dados (e-mail, telefones e endereço do cadastro do Sienge).
@@ -985,6 +991,12 @@ async function meusPedidos(s) {
   return { pedidos: r.data || [] };
 }
 
+/* ---------------- assistente de IA (Claude) ---------------- */
+let _ia = null;
+function ia() {
+  return _ia || (_ia = require("./cliente-ia").criar({ contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP }));
+}
+
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() === "OPTIONS") return responder(res, 204, {});
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { erro: "Use POST." });
@@ -1007,6 +1019,10 @@ module.exports = async function handler(req, res) {
     }
     const s = await sessaoDe(req);
     if (!s) return responder(res, 401, { erro: "Sua sessão terminou. Entre de novo.", sair: true });
+    if (acao === "chat") {
+      if (passouLimite("ia:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Muitas mensagens seguidas. Aguarde um minuto." });
+      return responder(res, 200, await ia().chat(s, corpo, ip));
+    }
     if (acao === "sair") { await supabaseAdmin().from("cliente_sessoes").delete().eq("token_hash", s.token_hash); return responder(res, 200, { ok: true }); }
     if (acao === "cadastro") return responder(res, 200, await cadastro(s));
     if (acao === "cadastro-salvar") return responder(res, 200, await salvarCadastro(s, corpo, ip));

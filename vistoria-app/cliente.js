@@ -209,7 +209,7 @@
     if (est.carregando) corpo = `<div class="giro"></div><p class="sub" style="text-align:center">Buscando os seus contratos…</p>`;
     else if (est.erro) corpo = `<div class="erro">${esc(est.erro)}</div><button type="button" class="btn sec" id="tentar">Tentar de novo</button>`;
     else if (D) {
-      corpo = `${htmlQuitacoes()}${htmlAlertas()}<div class="geral">
+      corpo = `${htmlQuitacoes()}${htmlAlertas()}<button type="button" class="ia-chamar" id="g-ia"><span class="ia-av">🤖</span><span><b>Falar com o assistente</b><small>Tire dúvidas sobre boletos, parcelas e o seu contrato, a qualquer hora</small></span><span class="ia-seta">›</span></button><div class="geral">
           <button type="button" class="acao" id="g-atend"><span class="ic">💬</span><b>Abrir atendimento</b><small>Central de relacionamento</small></button>
           <button type="button" class="acao" id="g-pedidos"><span class="ic">📬</span><b>Meus pedidos</b><small>Atendimentos e simulações</small></button>
           <button type="button" class="acao" id="g-informe"><span class="ic">📑</span><b>Informe de rendimentos</b><small>Para o Imposto de Renda</small></button>
@@ -221,7 +221,8 @@
     app.innerHTML = `<header><img src="/vistoria-app/icone-192.png?v=2" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">${est.previa ? "Fechar" : "Sair"}</button></header>
       ${est.teste && !est.previa ? `<div class="faixa-previa">🧪 <b>Modo de teste</b>: este CPF entrou sem o código por e-mail.</div>` : ""}
       ${est.previa ? `<div class="faixa-previa">👁 <b>Visualização da equipe</b>: você está vendo o que o cliente vê. Boleto novo e envio de pedidos ficam desligados.</div>` : ""}
-      <main><div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>${corpo}</main>`;
+      <main><div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>${corpo}<p class="versao-integra" id="versao">${est.versao ? "Versão " + esc(est.versao) : ""}</p></main>`;
+    if (!est.versao) fetch("/versao.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => { if (v && v.versao) { est.versao = v.versao; const el = document.getElementById("versao"); if (el) el.textContent = "Versão " + v.versao; } }).catch(() => {});
     document.getElementById("sair").onclick = () => sair();
     const t = document.getElementById("tentar"); if (t) t.onclick = carregar;
     const gi = document.getElementById("g-informe"); if (gi) gi.onclick = painelInforme;
@@ -229,6 +230,7 @@
     const ga = document.getElementById("g-atend"); if (ga) ga.onclick = () => painelAtendimento();
     const gc = document.getElementById("g-canais"); if (gc) gc.onclick = painelCanais;
     const gd = document.getElementById("g-dados"); if (gd) gd.onclick = painelDados;
+    const gia = document.getElementById("g-ia"); if (gia) gia.onclick = painelChat;
     app.querySelectorAll("[data-qt-ok]").forEach((b) => { b.onclick = () => fecharQuitacao(b.getAttribute("data-qt-ok")); });
     const gn = document.getElementById("g-notif");
     if (gn) gn.onclick = async () => {
@@ -549,6 +551,80 @@
     });
   }
   function painelCanais() { painel("Canais de atendimento", CANAIS, escritorio); }
+
+  /* ---------------- assistente (10/12/2026) ----------------
+     Conversa com o assistente de IA da Moura Leite (servidor: acao "chat"). Ele só lê os dados do cliente; o que muda
+     algo (gerar boleto de vencidas, antecipar, abrir atendimento) aparece como botão e quem confirma é o cliente. */
+  const CHAT_CHAVE = "ml-cliente-chat";
+  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "Falar com um atendente"];
+  function lerChat() {
+    try { const o = JSON.parse(sessionStorage.getItem(CHAT_CHAVE) || "null"); if (o && o.dia === new Date().toDateString() && Array.isArray(o.msgs)) return o; } catch (e) {}
+    return { dia: new Date().toDateString(), msgs: [], restantes: null };
+  }
+  function guardarChat(c) { try { sessionStorage.setItem(CHAT_CHAVE, JSON.stringify({ dia: c.dia, msgs: c.msgs.slice(-40), restantes: c.restantes })); } catch (e) {} }
+  const ctDe = (t) => ((est.dados && est.dados.contratos) || []).find((c) => String(c.titulo) === String(t)) || ((est.dados && est.dados.contratos) || [])[0];
+  function htmlAcao(a, i, j) {
+    const b = (txt, cls) => `<button type="button" class="btn ${cls || "sec"} ch-ac" data-chac="${i}|${j}">${txt}</button>`;
+    if (a.tipo === "boleto") return b("📄 Abrir boleto" + (a.vencimento ? " · vence " + data(a.vencimento) : ""), "");
+    if (a.tipo === "boletos_vencidos") return b("Gerar boleto das vencidas", "");
+    if (a.tipo === "antecipar") return b("Antecipar ou quitar");
+    if (a.tipo === "canais") return b("📞 Canais de atendimento");
+    if (a.tipo === "informe") return b("📑 Informe de rendimentos");
+    if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para a central${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.</div>` : `<div class="ch-at"><small>${esc(a.assunto)}</small><p>${esc(a.mensagem)}</p>${b("Confirmar envio para a central", "")}</div>`;
+    return "";
+  }
+  const textoIa = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+  function painelChat() {
+    const C = lerChat();
+    let ocupado = false;
+    const htmlMsgs = () => C.msgs.length ? C.msgs.map((m, i) => m.papel === "user"
+      ? `<div class="ch-msg eu">${esc(m.texto)}</div>`
+      : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}</div>`).join("")
+      : `<div class="ch-msg ia">Olá, ${esc(primeiro(est.nome) || "tudo bem")}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?</div>`;
+    painel("Assistente Moura Leite", `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
+      <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : SUGESTOES.map((t) => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+      <form class="ch-form" id="ch-form"><textarea id="ch-txt" rows="1" maxlength="1500" placeholder="Escreva a sua dúvida"></textarea><button type="submit" class="btn" id="ch-env" aria-label="Enviar">➤</button></form>
+      <p class="ch-nota">Assistente com inteligência artificial: pode errar. Valores são simulações do dia; para fechar, fale com a central.<span id="ch-rest"></span></p>`, (raiz) => {
+      document.getElementById("painel").classList.add("chat");
+      const lista = raiz.querySelector("#ch-lista"), txt = raiz.querySelector("#ch-txt");
+      const rest = () => { raiz.querySelector("#ch-rest").textContent = C.restantes != null && C.restantes <= 5 ? ` Restam ${C.restantes} mensagens hoje.` : ""; };
+      const rolar = () => { lista.scrollTop = lista.scrollHeight; };
+      const redesenhar = (digitando) => { lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
+      const ligarAcoes = () => lista.querySelectorAll("[data-chac]").forEach((b) => {
+        const [i, j] = b.getAttribute("data-chac").split("|").map(Number);
+        const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
+        b.onclick = async () => {
+          if (a.tipo === "boleto") return abrirPdf(a);
+          if (a.tipo === "boletos_vencidos") { const c = ctDe(a.titulo); return c && painelBoletos(c); }
+          if (a.tipo === "antecipar") { const c = ctDe(a.titulo); return c && painelAntecipar(c); }
+          if (a.tipo === "canais") return painelCanais();
+          if (a.tipo === "informe") return painelInforme();
+          if (a.tipo === "atendimento") {
+            b.disabled = true; b.textContent = "Enviando…";
+            try { const o = await api("atendimento", { assunto: a.assunto, mensagem: a.mensagem, titulo: a.titulo || "" }); a.feito = true; a.protocolo = o.protocolo || ""; est.pedidos = null; guardarChat(C); redesenhar(); }
+            catch (e) { b.disabled = false; b.textContent = "Confirmar envio para a central"; alert(e.message); }
+          }
+        };
+      });
+      const enviar = async (t) => {
+        t = String(t || "").trim(); if (!t || ocupado) return;
+        ocupado = true; raiz.querySelector("#ch-sug").innerHTML = ""; txt.value = ""; txt.style.height = "";
+        const hist = C.msgs.filter((m) => !m.erro).slice(-20).map((m) => ({ papel: m.papel, texto: m.texto }));
+        C.msgs.push({ papel: "user", texto: t }); redesenhar(true);
+        try {
+          const o = await api("chat", { mensagem: t, historico: hist });
+          C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [] });
+          if (o.restantes != null) C.restantes = o.restantes;
+        } catch (e) { C.msgs.push({ papel: "assistant", texto: e.message || "Não consegui responder agora.", erro: true, acoes: [{ tipo: "canais" }] }); }
+        guardarChat(C); ocupado = false; redesenhar(); txt.focus();
+      };
+      raiz.querySelector("#ch-form").onsubmit = (e) => { e.preventDefault(); enviar(txt.value); };
+      txt.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(txt.value); } };
+      txt.oninput = () => { txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
+      raiz.querySelectorAll("[data-sug]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sug")); });
+      ligarAcoes(); rest(); rolar();
+    });
+  }
 
   const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"];
   function painelAtendimento() {

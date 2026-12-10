@@ -1,0 +1,186 @@
+/*
+ * Área do cliente (10/12/2026): assistente de IA (Claude Opus 5.5) que atende o cliente.
+ * - Roda aqui, na rota /api/cliente (Messages API + ferramentas), com a sessão do cliente: só vê os dados dele.
+ * - As ferramentas só LEEM (contratos, parcelas, 2ª via já emitida, quitação, canais). O que muda algo (gerar boleto
+ *   de vencidas, abrir atendimento) volta como uma "ação" com botão na tela: quem confirma é o cliente.
+ * - Até MAX_DIA mensagens do cliente por dia; na seguinte, passa para um atendente (abre o atendimento na central).
+ * - Cada mensagem fica no cliente_log ("chat") com tokens e custo estimado.
+ * - Chave ANTHROPIC_API_KEY só na Vercel.
+ */
+"use strict";
+
+const MODELO = "claude-opus-5-5";
+const MAX_DIA = 20;
+const MAX_VOLTAS = 4;
+const ASSUNTO_IA = "Atendimento pelo assistente";
+// US$ por milhão de tokens (Claude Opus 5.5): entrada, saída, leitura de cache, escrita de cache (1,25x).
+const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
+
+const CANAIS_TXT = "Telefone e WhatsApp da central de relacionamento: 4020-2109. E-mail: relacionamento@mouraleite.com.br. Portal do Cliente no site da Moura Leite. Também é possível ir a um dos escritórios da Moura Leite.";
+
+const SISTEMA = `Você é o assistente virtual da Moura Leite Loteamentos na Área do cliente do aplicativo. Fale sempre em português do Brasil, com frases curtas, simples e cordiais, como numa conversa de WhatsApp (sem títulos nem tabelas; listas curtas só quando ajudar).
+
+O que você faz: tira dúvidas do cliente sobre os contratos de lote dele na Moura Leite: parcelas pagas e em aberto, vencimentos, boletos (2ª via), parcelas em atraso, valor para quitar ou antecipar, evolução da obra do loteamento, informe de rendimentos e canais de atendimento.
+
+Regras:
+- Use as ferramentas para qualquer número, data, valor ou situação de contrato. Nunca invente nem estime valores; se a ferramenta não trouxe, diga que não conseguiu ver agora.
+- Você só enxerga os contratos do cliente que está conversando. Não fale de outros clientes.
+- Boleto: use boleto_parcela. Para parcela a vencer, o boleto só existe a partir de 28 dias antes do vencimento. Para parcela vencida, o cliente gera o boleto atualizado tocando no botão que aparece na tela (vencimento em até 2 dias úteis, começando pela parcela mais antiga).
+- Quitação e antecipação: use quitacao; os valores são uma simulação do dia; para fechar, o cliente toca no botão de antecipar ou fala com a central.
+- Abrir atendimento: só quando o cliente pedir ou quando você não conseguir resolver; use abrir_atendimento e avise que ele precisa tocar em Confirmar.
+- Não dê orientação jurídica, não prometa descontos, prazos de obra, escritura ou renegociação: diga que a central de relacionamento responde e ofereça abrir um atendimento.
+- Não peça senha, código, número de cartão ou documentos pelo chat.
+- Assuntos fora da Moura Leite: diga com educação que só ajuda com os contratos da Moura Leite.
+- Ao citar valores, use R$ com vírgula (ex.: R$ 1.234,56) e datas dd/mm/aaaa.`;
+
+const obj = (props, req) => ({ type: "object", properties: props, required: req || Object.keys(props), additionalProperties: false });
+const FERRAMENTAS = [
+  { name: "ver_contratos", description: "Lista os contratos (títulos) do cliente com empreendimento, lote, situação, valor do contrato, quanto já pagou e o %, parcelas vencidas (com dias de atraso e encargos estimados), próximas parcelas a vencer, boletos já emitidos e o andamento da obra. Use antes de responder sobre parcelas, valores ou boletos.", strict: true, input_schema: obj({}) },
+  { name: "boleto_parcela", description: "2ª via do boleto de uma parcela. Parcela a vencer: devolve o boleto se já foi emitido (até 28 dias antes do vencimento). Parcela vencida: mostra ao cliente o botão para gerar o boleto atualizado. Use o título e o id da parcela que vieram de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" }, parcela: { type: "integer", description: "id da parcela" } }) },
+  { name: "quitacao", description: "Simula o valor para quitar o contrato hoje (vencidas atualizadas + parcelas a vencer pelo valor presente) e mostra ao cliente o botão de antecipar.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
+  { name: "canais_atendimento", description: "Telefone, WhatsApp, e-mail e escritórios da central de relacionamento.", strict: true, input_schema: obj({}) },
+  { name: "informe_rendimentos", description: "Mostra ao cliente o botão para baixar o informe de rendimentos (Imposto de Renda).", strict: true, input_schema: obj({}) },
+  { name: "abrir_atendimento", description: "Prepara um atendimento para a central de relacionamento. O cliente precisa tocar em Confirmar para enviar.", strict: true,
+    input_schema: obj({ assunto: { type: "string", enum: ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"] }, mensagem: { type: "string", description: "Resumo do pedido do cliente, em 1 a 3 frases" }, titulo: { type: "string", description: "Número do título, ou vazio" } }) }
+];
+
+const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
+function criar(ctx) {
+  const { contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP } = ctx;
+
+  function cliente() {
+    const Anthropic = require("@anthropic-ai/sdk");
+    const A = Anthropic.default || Anthropic;
+    return new A({ maxRetries: 2, timeout: 45000 });
+  }
+
+  // Histórico vindo do app (só texto): alterna usuário/assistente, começa no usuário, no máximo 10 trocas.
+  function historico(h) {
+    const L = (Array.isArray(h) ? h : []).slice(-20)
+      .map((m) => ({ role: m && m.papel === "assistant" ? "assistant" : "user", content: String((m && m.texto) || "").slice(0, 1500).trim() }))
+      .filter((m) => m.content);
+    const out = [];
+    L.forEach((m) => { if (out.length && out[out.length - 1].role === m.role) out[out.length - 1].content += "\n" + m.content; else out.push(m); });
+    while (out.length && out[0].role !== "user") out.shift();
+    while (out.length && out[out.length - 1].role === "user") out.pop(); // a mensagem nova entra depois
+    return out;
+  }
+
+  async function executar(s, nome, input, cache, acoes, ip) {
+    const hoje = todayIsoSP();
+    const lerContratos = async () => (cache.contratos = cache.contratos || await contratos(s));
+    if (nome === "ver_contratos") {
+      const D = await lerContratos();
+      return (D.contratos || []).map((c) => ({
+        titulo: c.titulo, empreendimento: c.empreendimento, lotes: c.unidades, situacao: c.situacao || "",
+        valor_contrato: c.valorContrato || null, ja_pago: r2(c.pago), pct_pago: c.pct != null ? c.pct : null,
+        parcelas_vencidas: (c.vencidas || []).slice(0, 8).map((x) => ({ id: x.id, vencimento: x.venc, valor: x.valor, dias_atraso: x.dias, multa_e_juros_estimados: r2(x.multa + x.juros) })),
+        qtd_vencidas: (c.vencidas || []).length, total_vencido: c.totalVencido, encargos_estimados: c.totalEncargos,
+        proximas_a_vencer: (c.aVencer || []).slice(0, 4).map((x) => ({ id: x.id, vencimento: x.venc, valor: x.valor })),
+        qtd_a_vencer: c.qtdAVencer, total_a_vencer: c.totalAVencer,
+        boletos_emitidos: (c.boletos || []).map((x) => ({ id: x.id, vencimento: x.venc, valor: x.valor })),
+        obra_pct_concluida: c.obra && c.obra.pct != null ? c.obra.pct : null, quitado_em: c.quitadoEm || null,
+        erro: c.erro || undefined
+      }));
+    }
+    if (nome === "boleto_parcela") {
+      const D = await lerContratos();
+      const c = (D.contratos || []).find((x) => String(x.titulo) === String(input.titulo));
+      if (!c) return { erro: "Título não encontrado entre os contratos do cliente." };
+      const venc = (c.vencidas || []).find((x) => x.id === Number(input.parcela));
+      if (venc) {
+        acoes.push({ tipo: "boletos_vencidos", titulo: c.titulo });
+        return { parcela_vencida: true, mostrado_ao_cliente: "botão Gerar boleto das parcelas vencidas", regra: "começa pela vencida mais antiga; vencimento em 1 ou 2 dias úteis" };
+      }
+      try {
+        const o = await boleto(s, { titulo: c.titulo, parcela: Number(input.parcela) }, ip);
+        acoes.push({ tipo: "boleto", url: o.url, linha: o.linha || "", arquivo: o.arquivo, vencimento: o.vencimento });
+        return { boleto_disponivel: true, vencimento: o.vencimento, linha_digitavel: o.linha || "", mostrado_ao_cliente: "botão Baixar boleto" };
+      } catch (e) { return { boleto_disponivel: false, motivo: String(e.message || e).slice(0, 200) }; }
+    }
+    if (nome === "quitacao") {
+      const q = await quitacao(s, { titulo: String(input.titulo || "") });
+      acoes.push({ tipo: "antecipar", titulo: String(input.titulo || "") });
+      return { data: hoje, total_para_quitar_hoje: q.quitacao, vencidas_atualizadas: q.totalVencidas, a_vencer_valor_original: q.totalAVencer, a_vencer_valor_presente: q.totalAVencerVp, qtd_vencidas: (q.vencidas || []).length, qtd_a_vencer: (q.aVencer || []).length, observacao: "simulação do dia; o cliente fecha pelo botão de antecipar ou com a central" };
+    }
+    if (nome === "canais_atendimento") { acoes.push({ tipo: "canais" }); return { canais: CANAIS_TXT }; }
+    if (nome === "informe_rendimentos") { acoes.push({ tipo: "informe" }); return { mostrado_ao_cliente: "botão Informe de rendimentos" }; }
+    if (nome === "abrir_atendimento") {
+      acoes.push({ tipo: "atendimento", assunto: String(input.assunto || "Outro assunto"), mensagem: String(input.mensagem || "").slice(0, 1500), titulo: String(input.titulo || "").replace(/\D/g, "") });
+      return { preparado: true, mostrado_ao_cliente: "botão Confirmar envio para a central" };
+    }
+    return { erro: "Ferramenta desconhecida." };
+  }
+
+  function custo(u) {
+    if (!u) return 0;
+    const v = ((u.input_tokens || 0) * PRECO.in + (u.output_tokens || 0) * PRECO.out + (u.cache_read_input_tokens || 0) * PRECO.cacheLe + (u.cache_creation_input_tokens || 0) * PRECO.cacheGrava) / 1e6;
+    return Math.round(v * 1e6) / 1e6;
+  }
+
+  async function chat(s, corpo, ip) {
+    const texto = String(corpo.mensagem || "").trim().slice(0, 1500);
+    if (!texto) throw Object.assign(new Error("Escreva a sua mensagem."), { http: 400 });
+    const meiaNoite = Date.parse(todayIsoSP() + "T00:00:00-03:00");
+    const feitas = await contarLogDesde(s.cpf, "chat", meiaNoite);
+    // Passou do limite do dia: vai para um atendente humano (abre o atendimento uma vez por dia).
+    if (feitas >= MAX_DIA) {
+      const jaPassou = await contarLogDesde(s.cpf, "chat_humano", meiaNoite);
+      let protocolo = "";
+      if (!jaPassou && !s.visto_por) {
+        const ultimas = (Array.isArray(corpo.historico) ? corpo.historico : []).filter((m) => m && m.papel !== "assistant").slice(-6).map((m) => "- " + String(m.texto || "").slice(0, 200));
+        const resumo = ("Cliente passou de " + MAX_DIA + " mensagens com o assistente hoje e pediu atendimento humano. Últimas mensagens:\n" + ultimas.concat("- " + texto.slice(0, 200)).join("\n")).slice(0, 1500);
+        try { const o = await atendimento(s, { assunto: ASSUNTO_IA, mensagem: resumo }, ip); protocolo = o.protocolo || ""; } catch (e) { console.warn("[cliente-ia] atendimento humano: " + e.message); }
+        await registrar(s.cpf, "chat_humano", null, { protocolo }, ip, s);
+      }
+      return {
+        resposta: protocolo
+          ? "Para continuar, vou passar você para um atendente da central de relacionamento. Abri o atendimento (protocolo " + protocolo + ") e a resposta chega em Meus pedidos e no seu e-mail. Se preferir, fale agora pelos canais abaixo."
+          : "Para continuar, fale com um atendente da central de relacionamento pelos canais abaixo.",
+        acoes: [{ tipo: "canais" }], humano: true, restantes: 0
+      };
+    }
+    if (!process.env.ANTHROPIC_API_KEY) throw Object.assign(new Error("O assistente está indisponível no momento. Use os canais de atendimento."), { http: 503 });
+
+    const messages = historico(corpo.historico).concat({ role: "user", content: texto });
+    const cache = {}, acoes = [], uso = [];
+    const api = cliente();
+    let resposta = "", recusou = false;
+    for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
+      const r = await api.beta.messages.create({
+        model: MODELO, max_tokens: 4000,
+        betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+        output_config: { effort: "low" },
+        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }],
+        tools: FERRAMENTAS,
+        messages
+      });
+      uso.push(r.usage);
+      if (r.stop_reason === "refusal") { recusou = true; break; }
+      const usos = r.content.filter((b) => b.type === "tool_use");
+      const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+      if (r.stop_reason !== "tool_use" || !usos.length || volta === MAX_VOLTAS) { resposta = txt; break; }
+      messages.push({ role: "assistant", content: r.content });
+      const resultados = [];
+      for (const b of usos) {
+        let out;
+        try { out = await executar(s, b.name, b.input || {}, cache, acoes, ip); }
+        catch (e) { out = { erro: String((e && e.message) || e).slice(0, 200) }; }
+        resultados.push({ type: "tool_result", tool_use_id: b.id, content: JSON.stringify(out) });
+      }
+      messages.push({ role: "user", content: resultados });
+    }
+    if (recusou || !resposta) resposta = "Não consegui responder isso por aqui. Posso abrir um atendimento com a central de relacionamento, ou você pode falar pelos canais de atendimento.";
+    const tok = uso.reduce((t, u) => { t.in += (u && u.input_tokens) || 0; t.out += (u && u.output_tokens) || 0; t.cache += (u && u.cache_read_input_tokens) || 0; t.usd += custo(u); return t; }, { in: 0, out: 0, cache: 0, usd: 0 });
+    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo) }, ip, s);
+    // Ações sem repetição (o mesmo botão uma vez só).
+    const vistas = new Set();
+    const unicas = acoes.filter((a) => { const k = a.tipo + "|" + (a.titulo || "") + "|" + (a.url || ""); if (vistas.has(k)) return false; vistas.add(k); return true; });
+    return { resposta, acoes: unicas, restantes: Math.max(0, MAX_DIA - feitas - 1) };
+  }
+
+  return { chat };
+}
+
+module.exports = { criar, ASSUNTO_IA, MAX_DIA };

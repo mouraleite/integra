@@ -301,6 +301,7 @@
     return `<div class="ola">Olá, ${esc(primeiroNome(estado.usuario.nome))}</div>
       ${htmlResumo()}
       ${podeMod("vendas") || podeMod("obras") ? "" : `<p class="rodape-ini">Abra o menu ☰ para ver os módulos liberados para você.</p>`}
+      ${versaoIntegra ? htmlVersao() : `<span data-versao></span>`}
       ${dicaInstalar()}`;
   }
 
@@ -694,8 +695,18 @@
         (B.auto.length ? `<p class="gav-vazio">Sem ★, a barra completa sozinha com os módulos que você mais usa. Toque na ☆ para fixar.</p>` : "");
     return item(INICIO, false) + cab + `<div class="gav-favs" id="gav-favs">${corpoFav}</div>` +
       (outros.length && !organizando ? `<div class="gav-sec">Outros módulos</div>` + outros.map((m) => item(m, false)).join("") : "") +
-      `<p class="gav-aviso" id="gav-aviso" hidden></p>`;
+      `<p class="gav-aviso" id="gav-aviso" hidden></p>` + htmlVersao();
   }
+
+  /* 10/12/2026: versão do Integra (a mesma do rodapé do sistema), lida de /versao.json, que sobe a cada versão. */
+  let versaoIntegra = null;
+  const htmlVersao = () => versaoIntegra ? `<p class="versao-integra">Integra v${esc(versaoIntegra.versao)}${versaoIntegra.data ? " · " + esc(versaoIntegra.data) : ""}</p>` : "";
+  fetch("/versao.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => {
+    if (!v || !v.versao) return;
+    versaoIntegra = v;
+    document.querySelectorAll("[data-versao]").forEach((el) => { el.outerHTML = htmlVersao(); });
+    const g = document.querySelector(".versao-integra"); if (!g) { const gv = document.getElementById("gav-aviso"); if (gv) gv.insertAdjacentHTML("afterend", htmlVersao()); }
+  }).catch(() => {});
 
   /** Repinta só o menu e a barra de baixo (sem recarregar a tela aberta). */
   function pintarMenus() {
