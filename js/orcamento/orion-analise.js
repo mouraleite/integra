@@ -321,8 +321,33 @@ function criarOrionAnalise(cfg) {
 
   corteAtual() { return this.corte != null ? Number(this.corte) : this.C().corteForecast(this.fechamento || [], this.ano); },
 
-  /** Departamentos do filtro: um, ou os da diretoria, ou todos. */
+  /** Acesso por departamento (decisão do Marcelo, 10/12/2026): cada pessoa vê só os departamentos em que o e-mail dela
+   * está no cadastro de Departamentos (lista "usuarios"); quem está em todos os departamentos de uma diretoria vê a
+   * diretoria; administrador vê todos. Devolve null = todos, [] = nenhum, senão os ids. Só na tela por área.
+   * _emailTeste (só pelo console) simula outro usuário para conferir a trava; ele só restringe, nunca libera. */
+  deptsPermitidos() {
+    if (!cfg.grupoPermitido || !this.cadDep) return null;
+    if (!this._emailTeste && this.ehAdmin()) return null;
+    const email = String(this._emailTeste || (window.OrionStore && OrionStore.usuario && OrionStore.usuario()) || "").trim().toLowerCase();
+    if (!email) return [];
+    return (this.cadDep.departamentos || []).filter((d) => d.ativo !== false && (d.usuarios || []).map((u) => String(u).trim().toLowerCase()).indexOf(email) >= 0).map((d) => String(d.id));
+  },
+  /** Diretorias que a pessoa pode escolher: as que têm todos os departamentos ativos na lista dela (null = todas). */
+  diretoriasPermitidas() {
+    const perm = this.deptsPermitidos();
+    const lista = ((this.cadDep && this.cadDep.departamentos) || []).filter((d) => d.ativo !== false);
+    const todas = [...new Set(lista.map((x) => x.diretoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    if (!perm) return todas;
+    return todas.filter((dir) => lista.filter((d) => d.diretoria === dir).every((d) => perm.indexOf(String(d.id)) >= 0));
+  },
+
+  /** Departamentos do filtro: um, ou os da diretoria, ou todos — sempre cortados pelo acesso da pessoa (deptsPermitidos). */
   deptsFiltro() {
+    const l = this.deptsFiltroBruto(), perm = this.deptsPermitidos();
+    if (!perm) return l;
+    return l ? l.filter((id) => perm.indexOf(String(id)) >= 0) : perm.slice();
+  },
+  deptsFiltroBruto() {
     if (this.dept && this.dept !== "TODOS") return [String(this.dept)];
     const dirs = (this.diretorias || []).filter((x) => x !== "__nenhum__");
     if ((this.diretorias || []).length && this.cadDep) return (this.cadDep.departamentos || []).filter((d) => dirs.indexOf(String(d.diretoria || "")) >= 0).map((d) => String(d.id));
@@ -490,6 +515,14 @@ function criarOrionAnalise(cfg) {
   async calcular() {
     const C = this.C(), R = this.R();
     const req = ++this._req; // vale o último pedido (a tela por área recalcula a cada escolha)
+    if (cfg.grupoPermitido) {
+      // acesso por departamento (10/12/2026): sem departamento no cadastro, nada é lido nem mostrado
+      const perm = this.deptsPermitidos();
+      this.semAcesso = !!(perm && !perm.length);
+      if (this.semAcesso) { this.carregando = false; this.dados = null; this.render(); return; }
+      if (perm && (this.dept === "TODOS" ? perm.length === 1 : perm.indexOf(String(this.dept)) < 0)) this.dept = perm.length === 1 ? perm[0] : "TODOS";
+      if (perm) { const okDir = this.diretoriasPermitidas(); this.diretorias = (this.diretorias || []).filter((x) => okDir.indexOf(x) >= 0); }
+    }
     this.carregando = true; this.erro = ""; this.dados = null; this.render();
     try {
       if (!R) throw new Error("Arquivo do realizado não carregou. Recarregue a página.");
@@ -1049,9 +1082,14 @@ function criarOrionAnalise(cfg) {
     const mesesMin = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
     const curto = (v) => { const m = String(v || "").match(/(\d+)\s*\+\s*(\d+)/); return m ? `${m[1]}+${m[2]}` : C.rotuloVersao(v, "forecast"); };
     // departamento (uma escolha, com busca)
-    const depsAtivos = (this.cadDep && this.cadDep.departamentos || []).filter((x) => x.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    const nomeDep = this.dept && this.dept !== "TODOS" ? ((depsAtivos.find((x) => String(x.id) === String(this.dept)) || {}).nome || "Todos os departamentos") : "Todos os departamentos";
-    const depHtml = window.MlSelectUnico ? window.MlSelectUnico.html({ id: NOME + "-dep", items: depsAtivos.map((x) => ({ id: String(x.id), label: x.nome })), selectedId: this.dept && this.dept !== "TODOS" ? String(this.dept) : "TODOS", todos: { id: "TODOS", label: "Todos os departamentos" }, semId: true, semSeta: true, placeholder: "Digite o departamento", largura: `calc(${Math.max(12, nomeDep.length)}ch + 48px)` }) : "";
+    // acesso por departamento (10/12/2026): a lista só traz os departamentos da pessoa; com um só, o campo fica travado
+    const perm = this.deptsPermitidos();
+    const depsAtivos = (this.cadDep && this.cadDep.departamentos || []).filter((x) => x.ativo !== false && (!perm || perm.indexOf(String(x.id)) >= 0)).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    const rotTodos = perm ? "Todos os meus" : "Todos os departamentos";
+    const nomeDep = this.dept && this.dept !== "TODOS" ? ((depsAtivos.find((x) => String(x.id) === String(this.dept)) || {}).nome || rotTodos) : rotTodos;
+    const depHtml = perm && depsAtivos.length === 1
+      ? `<span class="oaf-fake" style="color:#0f172a;background:#f1f5f9" title="Você vê só o seu departamento (cadastro de Departamentos)">${esc(depsAtivos[0].nome)}</span>`
+      : window.MlSelectUnico ? window.MlSelectUnico.html({ id: NOME + "-dep", items: depsAtivos.map((x) => ({ id: String(x.id), label: x.nome })), selectedId: this.dept && this.dept !== "TODOS" ? String(this.dept) : "TODOS", todos: { id: "TODOS", label: rotTodos }, semId: true, semSeta: true, placeholder: "Digite o departamento", largura: `calc(${Math.max(12, nomeDep.length)}ch + 48px)` }) : "";
     // período
     // ano (uma escolha) e meses (vários, com Marcar todos e Desmarcar todos; só os marcados entram nos totais)
     const ra = this.resolverAnos();
@@ -1086,7 +1124,7 @@ function criarOrionAnalise(cfg) {
     const verAtual = this.ver === "orcamento" ? "orcamento|" : `${this.ver === "forecast" ? "forecast" : "real_fc"}|${versaoAtual}`;
     const verSel = `<select class="oaf-sel" title="O que ver" onchange="${NOME}.setVer(this.value)">${optVer.map(([v, t]) => `<option value="${esc(v)}" ${v === verAtual ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
     // sanfona: diretoria, empresa, grupo, empreendimento
-    const diretorias = [...new Set((this.cadDep && this.cadDep.departamentos || []).map((x) => x.diretoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const diretorias = this.diretoriasPermitidas();
     const dirHtml = window.MlEmpresaFilter ? this.rotuloFiltro(window.MlEmpresaFilter.html({ id: NOME + "-dir", label: "Diretoria", items: diretorias.map((x) => ({ id: x, label: x })), keepOrder: true, selectedIds: this.diretorias.length ? this.diretorias : diretorias.slice(), open: !!this.dirAberto, query: this.dirBusca || "", emptyMeansAll: true, nouns: { singular: "diretoria", plural: "diretorias", noMatch: "Nenhuma diretoria com esse nome." } }),
       !this.diretorias.length ? "Todas" : this.diretorias[0] === "__nenhum__" ? "Nenhuma" : this.diretorias.length === 1 ? this.diretorias[0] : `${this.diretorias.length} diretorias`) : "";
     const fake = (rot) => `<div class="ml-emp-filter-label">${rot}</div><div class="oaf-fake oaf-fake-larga">Todos</div>`;
@@ -1170,7 +1208,7 @@ function criarOrionAnalise(cfg) {
     }
     multi("-mes", "meses", "mesAberto", "mesBusca", ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], (v) => { this.meses = v; this.guardarPrefs(); this.render(); });
     if (this.dados) multi("-pl", "planos", "plAberto", "plBusca", this.planosDaTela().map((x) => x.id));
-    const diretorias = [...new Set(((this.cadDep && this.cadDep.departamentos) || []).map((x) => x.diretoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const diretorias = this.diretoriasPermitidas();
     multi("-dir", "diretorias", "dirAberto", "dirBusca", diretorias, (v) => this.set("diretorias", v));
   },
 
@@ -1179,6 +1217,10 @@ function criarOrionAnalise(cfg) {
     if (!root) return;
     if (window.OrionFiltros) window.OrionFiltros.estilosGrade();
     if (!this.C()) { root.innerHTML = `<div style="padding:12px;color:#991b1b">Arquivo de cálculo não carregou. Recarregue a página.</div>`; return; }
+    if (cfg.grupoPermitido && this.semAcesso) {
+      root.innerHTML = `<div style="padding:18px 20px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:12px;font-size:0.9rem"><b>Seu usuário não está em nenhum departamento.</b><br>Peça à Controladoria para incluir seu e-mail no cadastro de Departamentos. Esta tela mostra só os números do seu departamento.</div>`;
+      return;
+    }
     const C = this.C();
     const todos = (this.cabs.orcamentos || []).concat(this.cabs.forecasts || []);
     const anos = [...new Set(todos.map((c) => c.ano))].sort((a, b) => b - a);
