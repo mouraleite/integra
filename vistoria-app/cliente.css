@@ -142,6 +142,7 @@ label.parc.sel { cursor: pointer; }
 .obra-etapas .et small { color: var(--suave); }
 .canais { display: grid; gap: 8px; margin-top: 6px; }
 .canal-duplo > span:last-child { flex: 1; min-width: 0; }
+.canal .esc-txt { display: block; color: var(--texto); font-size: .84rem; margin: 2px 0 4px; word-break: normal; }
 .canal-acoes { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .btn-canal { flex: 1; min-width: 110px; text-align: center; padding: 9px 10px; border-radius: 10px; background: var(--claro); color: var(--verde); font-weight: 700; font-size: .88rem; text-decoration: none; border: 1px solid #bfe0cc; }
 .btn-canal.wa { background: #e7f8ee; color: #128c4a; border-color: #b8e8cb; }

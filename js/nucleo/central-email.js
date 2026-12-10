@@ -169,7 +169,8 @@ const CentralEmailApp = {
   CAIXAS_ENVIO: [
     { valor: "", rotulo: "Caixa padrão do Integra" },
     { valor: "recebimentos@mouraleite.com.br", rotulo: "recebimentos@mouraleite.com.br" },
-    { valor: "controladoria@mouraleite.com.br", rotulo: "controladoria@mouraleite.com.br" }
+    { valor: "controladoria@mouraleite.com.br", rotulo: "controladoria@mouraleite.com.br" },
+    { valor: "financeiro@mouraleite.com.br", rotulo: "financeiro@mouraleite.com.br" }
   ],
 
   caixaValida(v) {

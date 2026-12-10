@@ -402,10 +402,21 @@
         <span class="canal-acoes"><a class="btn-canal" href="tel:40202109">📞 Ligar</a><a class="btn-canal wa" href="https://wa.me/5540202109" target="_blank" rel="noopener">💬 WhatsApp</a></span></span></div>
       <a class="canal" href="mailto:relacionamento@mouraleite.com.br"><span class="ic">✉️</span><span><b>relacionamento@mouraleite.com.br</b><small>E-mail</small></span></a>
       <a class="canal" href="https://www.mouraleite.com.br/portaldocliente/" target="_blank" rel="noopener"><span class="ic">🌐</span><span><b>Portal do Cliente</b><small>mouraleite.com.br</small></span></a>
-      <div class="canal canal-duplo"><span class="ic">🏢</span><span><b>Escritórios Moura Leite</b><small>Se preferir, procure um dos nossos escritórios. Veja como chegar:</small>
-        <span class="canal-acoes"><a class="btn-canal" href="https://www.google.com/maps/search/?api=1&amp;query=Moura%20Leite%20Loteamentos" target="_blank" rel="noopener">🗺️ Google Maps</a><a class="btn-canal waze" href="https://waze.com/ul?q=Moura%20Leite%20Loteamentos&amp;navigate=yes" target="_blank" rel="noopener">🚗 Waze</a></span></span></div>
+      <div class="canal canal-duplo"><span class="ic">🏢</span><span><b>Escritórios Moura Leite</b><small class="esc-end">Se preferir, venha ao nosso escritório. Veja como chegar:</small>
+        <span class="canal-acoes"><a class="btn-canal esc-maps" href="https://www.google.com/maps/search/?api=1&amp;query=Moura%20Leite%20Loteamentos" target="_blank" rel="noopener">🗺️ Google Maps</a><a class="btn-canal waze esc-waze" href="https://waze.com/ul?q=Moura%20Leite%20Loteamentos&amp;navigate=yes" target="_blank" rel="noopener">🚗 Waze</a></span></span></div>
     </div>`;
-  function painelCanais() { painel("Canais de atendimento", CANAIS); }
+  // 10/12/2026: o endereço do escritório vem do site oficial (rota "escritorio"); sem ele, os botões buscam no mapa.
+  function escritorio(raiz) {
+    const pinta = (o) => {
+      if (!o || !raiz.isConnected) return;
+      raiz.querySelectorAll(".esc-maps").forEach((a) => { if (o.maps) a.href = o.maps; });
+      raiz.querySelectorAll(".esc-waze").forEach((a) => { if (o.waze) a.href = o.waze; });
+      if (o.endereco) raiz.querySelectorAll(".esc-end").forEach((x) => { x.innerHTML = `<b class="esc-txt">${esc(o.endereco)}</b>Veja como chegar:`; });
+    };
+    if (est.escritorio) return pinta(est.escritorio);
+    api("escritorio").then((o) => { est.escritorio = o; pinta(o); }).catch(() => {});
+  }
+  function painelCanais() { painel("Canais de atendimento", CANAIS, escritorio); }
 
   const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"];
   function painelAtendimento() {
@@ -416,6 +427,7 @@
       <div class="campo"><label>Mensagem</label><textarea id="at-msg" rows="4" maxlength="1500" placeholder="Conte o que você precisa"></textarea></div>
       <button type="button" class="btn lg" id="at-ok">Enviar para a central</button><div id="at-res"></div>
       <div class="grupo">Prefere falar agora?</div>${CANAIS}`, (raiz) => {
+      escritorio(raiz);
       const ok = raiz.querySelector("#at-ok");
       ok.onclick = async () => {
         ok.disabled = true; ok.textContent = "Enviando…";

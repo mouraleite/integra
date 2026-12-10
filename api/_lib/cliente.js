@@ -776,6 +776,8 @@ module.exports = async function handler(req, res) {
       const [st, obj] = await previa(req, corpo, ip);
       return responder(res, st, obj);
     }
+    // 10/12/2026: endereço do escritório lido do site oficial (para "como chegar" nos canais de atendimento).
+    if (acao === "escritorio") return responder(res, 200, await require("./escritorio-oficial").buscar());
     if (acao === "codigo" || acao === "entrar") {
       if (passouLimite("l:" + ip, 8, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas tentativas. Aguarde alguns minutos." });
       const [st, obj] = acao === "codigo" ? await pedirCodigo(corpo, ip) : await entrar(corpo, ip);
