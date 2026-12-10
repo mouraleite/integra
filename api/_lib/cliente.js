@@ -158,9 +158,26 @@ async function emailAtual(cli) {
   return (cli.map((c) => String(c.email || "").trim()).find(emailOk) || "").toLowerCase();
 }
 
+// 10/12/2026: modo de teste. CPFs em CLIENTE_TESTE_CPFS (variável da Vercel, separados por vírgula) entram sem o
+// código por e-mail; os demais seguem com o código. Nenhum CPF fica no código.
+function cpfDeTeste(cpf) {
+  return !!cpf && String(process.env.CLIENTE_TESTE_CPFS || "").split(/[\s,;]+/).map(so).filter((x) => x.length === 11).includes(cpf);
+}
+async function entrarTeste(cpf, ip) {
+  const cli = await clientesDoCpf(cpf);
+  if (!cli.length) return [404, { erro: "Este CPF de teste não tem cadastro de cliente no Sienge." }];
+  const token = crypto.randomBytes(32).toString("base64url");
+  const nome = String((cli[0] && cli[0].name) || "").trim();
+  const ins = await supabaseAdmin().from("cliente_sessoes").insert({ token_hash: sha(token), cpf, customer_ids: cli.map((c) => String(c.id)), nome, expira_em: new Date(Date.now() + SESSAO_MS).toISOString(), ip });
+  if (ins.error) throw ins.error;
+  await registrar(cpf, "entrou_teste", null, {}, ip);
+  return [200, { ok: true, token, nome, teste: true }];
+}
+
 async function pedirCodigo(corpo, ip) {
   const cpf = so(corpo.cpf);
   if (!cpfValido(cpf)) return [400, { erro: "CPF inválido." }];
+  if (cpfDeTeste(cpf)) return [200, { ok: true, semCodigo: true }];
   const db = supabaseAdmin();
   const desde15 = new Date(Date.now() - 15 * 60 * 1000).toISOString(), desdeDia = new Date(Date.now() - 864e5).toISOString();
   const [c15, cDia] = await Promise.all([
@@ -195,6 +212,7 @@ async function pedirCodigo(corpo, ip) {
 
 async function entrar(corpo, ip) {
   const cpf = so(corpo.cpf), codigo = so(corpo.codigo);
+  if (cpfValido(cpf) && cpfDeTeste(cpf)) return entrarTeste(cpf, ip);
   if (!cpfValido(cpf) || codigo.length !== 6) return [400, { erro: "CPF ou código inválido." }];
   const db = supabaseAdmin();
   const r = await db.from("cliente_otp").select("id, codigo_hash, sal, expira_em, tentativas, usado").eq("cpf", cpf).order("criado_em", { ascending: false }).limit(1);
@@ -746,6 +764,139 @@ async function pedido(s, corpo, ip) {
 // Cobrança do celular) e avisa relacionamento@ por e-mail, com o e-mail do cliente para resposta.
 const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"];
 const EMAIL_RELACIONAMENTO = "relacionamento@mouraleite.com.br";
+
+/* 10/12/2026: Meus dados (e-mail, telefones e endereço do cadastro do Sienge).
+   Lê de GET /customers/{id}. Salvar grava direto no Sienge só com CLIENTE_CADASTRO_SIENGE=1 (depois que a escrita de
+   clientes for liberada para o usuário da API); desligado ou se o Sienge recusar, vira pedido "Atualização de cadastro"
+   para a equipe, com o antes e o depois. E-mail novo só depois de confirmar o código enviado a ele.
+   Caminhos de escrita a conferir na documentação do Sienge (ajustar aqui se forem outros). */
+const CADASTRO_SIENGE = {
+  email: (id) => ["PATCH", "/customers/" + encodeURIComponent(id)],
+  telefones: (id) => ["PUT", "/customers/" + encodeURIComponent(id) + "/phones"],
+  endereco: (id) => ["PUT", "/customers/" + encodeURIComponent(id) + "/addresses"]
+};
+const TIPOS_FONE = ["Celular", "Residencial", "Comercial"];
+const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
+function lerCadastro(j) {
+  const fones = (Array.isArray(j && j.phones) ? j.phones : []).map((p) => {
+    let d = so(p.areaCode || p.ddd || ""), n = so(p.number || p.phoneNumber || "");
+    if (!d && n.length >= 10) { d = n.slice(0, 2); n = n.slice(2); }
+    const t = String(p.type || p.phoneType || p.description || "").trim();
+    return { ddd: d.replace(/^0+/, "").slice(-2), numero: n, tipo: TIPOS_FONE.find((x) => x.toLowerCase() === t.toLowerCase()) || (n.length === 9 ? "Celular" : "Residencial"), principal: !!(p.main || p.principal) };
+  }).filter((p) => p.numero.length >= 8).slice(0, 5);
+  const a = (Array.isArray(j && j.addresses) && j.addresses[0]) || {};
+  const tipoRua = String(a.streetTypeDescription || a.streetType || "").trim();
+  const rua0 = String(a.street || a.streetName || "").trim();
+  const rua = tipoRua && rua0 && !/^(residencial|comercial|outros|correspond)/i.test(tipoRua) && !rua0.toLowerCase().startsWith(tipoRua.toLowerCase()) ? tipoRua + " " + rua0 : rua0;
+  return {
+    email: String((j && j.email) || "").trim().toLowerCase(),
+    telefones: fones,
+    endereco: { cep: so(a.postalCode || a.zipCode || ""), rua, numero: String(a.number || "").trim(), complemento: String(a.complement || "").trim(), bairro: String(a.neighborhood || a.district || "").trim(), cidade: String(a.cityName || a.city || "").trim(), uf: String(a.stateAcronym || a.state || a.stateName || "").trim().toUpperCase().slice(0, 2) }
+  };
+}
+async function cadastro(s) {
+  const id = s.customer_ids[0];
+  if (!id) throw Object.assign(new Error("Cadastro não encontrado."), { http: 404 });
+  const j = await siengeGet("/customers/" + encodeURIComponent(id));
+  return Object.assign(lerCadastro(j), { gravaDireto: process.env.CLIENTE_CADASTRO_SIENGE === "1" });
+}
+async function siengeEscrever(metodo, caminho, corpo) {
+  const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const r = await fetch(SIENGE + caminho, { method: metodo, headers: { Authorization: auth, Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(corpo), signal: ctl.signal });
+    const tx = await r.text();
+    if (r.ok) return true;
+    let motivo = "";
+    try { const j = JSON.parse(tx); motivo = String(j.clientMessage || j.developerMessage || j.message || "").slice(0, 200); } catch (e) {}
+    throw Object.assign(new Error("Sienge " + r.status + (motivo ? ": " + motivo : "")), { status: r.status });
+  } finally { clearTimeout(t); }
+}
+// Código para confirmar o e-mail novo: o servidor assina (HMAC) CPF + e-mail + validade + código; nada fica guardado.
+const chaveEmail = () => crypto.createHash("sha256").update("cliente-troca-email:" + (process.env.SUPABASE_SERVICE_ROLE_KEY || "")).digest();
+const assinarEmail = (cpf, email, exp, codigo) => crypto.createHmac("sha256", chaveEmail()).update([cpf, email, exp, codigo].join("|")).digest("base64url");
+function validarCadastro(bloco, d) {
+  const erro = (m) => { throw Object.assign(new Error(m), { http: 400 }); };
+  if (bloco === "email") {
+    const e = String(d.email || "").trim().toLowerCase();
+    if (!emailOk(e) || e.length > 120) erro("Confira o e-mail.");
+    return { email: e };
+  }
+  if (bloco === "telefones") {
+    const l = (Array.isArray(d.telefones) ? d.telefones : []).slice(0, 3).map((p) => ({ ddd: so(p.ddd).slice(0, 2), numero: so(p.numero).slice(0, 9), tipo: TIPOS_FONE.includes(p.tipo) ? p.tipo : "Celular", principal: !!p.principal })).filter((p) => p.numero);
+    if (!l.length) erro("Informe pelo menos um telefone.");
+    l.forEach((p) => { if (p.ddd.length !== 2 || p.numero.length < 8) erro("Confira o DDD e o número do telefone."); });
+    if (!l.some((p) => p.principal)) l[0].principal = true;
+    return { telefones: l };
+  }
+  if (bloco === "endereco") {
+    const a = d.endereco || {};
+    const o = { cep: so(a.cep).slice(0, 8), rua: String(a.rua || "").trim().slice(0, 120), numero: String(a.numero || "").trim().slice(0, 15), complemento: String(a.complemento || "").trim().slice(0, 60), bairro: String(a.bairro || "").trim().slice(0, 80), cidade: String(a.cidade || "").trim().slice(0, 80), uf: String(a.uf || "").trim().toUpperCase().slice(0, 2) };
+    if (o.cep.length !== 8) erro("Confira o CEP.");
+    if (!o.rua || !o.numero || !o.bairro || !o.cidade) erro("Preencha rua, número, bairro e cidade.");
+    if (!UFS.includes(o.uf)) erro("Confira o estado (UF).");
+    return { endereco: o };
+  }
+  erro("Escolha o que quer alterar.");
+}
+function textoCadastro(bloco, v) {
+  if (!v) return "(não lido)";
+  if (bloco === "email") return v.email || "(vazio)";
+  if (bloco === "telefones") return (v.telefones || []).map((p) => "(" + p.ddd + ") " + p.numero + " " + p.tipo + (p.principal ? " · principal" : "")).join("; ") || "(vazio)";
+  const a = v.endereco || {};
+  return [a.rua && a.numero ? a.rua + ", " + a.numero : a.rua, a.complemento, a.bairro, a.cidade && a.uf ? a.cidade + "/" + a.uf : a.cidade, a.cep ? "CEP " + a.cep.replace(/(\d{5})(\d{3})/, "$1-$2") : ""].filter(Boolean).join(" · ") || "(vazio)";
+}
+function corpoSienge(bloco, v) {
+  if (bloco === "email") return { email: v.email };
+  if (bloco === "telefones") return v.telefones.map((p) => ({ type: p.tipo, areaCode: p.ddd, number: p.numero, main: p.principal }));
+  const a = v.endereco;
+  return { type: "Residencial", streetName: a.rua, number: a.numero, complement: a.complemento, neighborhood: a.bairro, city: a.cidade, state: a.uf, zipCode: a.cep };
+}
+async function salvarCadastro(s, corpo, ip) {
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
+  const bloco = String(corpo.bloco || "");
+  const novo = validarCadastro(bloco, corpo.dados || {});
+  if (await contarLog(s.cpf, "cadastro", 864e5) >= 5) throw Object.assign(new Error("Você já fez 5 alterações hoje. Tente de novo amanhã."), { http: 429 });
+  const id = s.customer_ids[0];
+  if (bloco === "email") {
+    const exp = Date.now() + OTP_MS;
+    if (!corpo.codigo) {
+      if (!graphMailConfigured()) throw Object.assign(new Error("Envio de e-mail indisponível no momento."), { http: 503 });
+      const codigo = String(crypto.randomInt(0, 1e6)).padStart(6, "0");
+      await sendMail({ to: novo.email, subject: "Confirme seu e-mail: " + codigo, html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#0f172a">
+        <p>Para trocar o e-mail do seu cadastro na Moura Leite, use o código:</p>
+        <p style="font-size:30px;font-weight:700;letter-spacing:6px;color:#105436">${codigo}</p>
+        <p>Ele vale por 10 minutos. Se não foi você que pediu, ignore este e-mail.</p></div>` });
+      await registrar(s.cpf, "cadastro_codigo", null, {}, ip, s);
+      return { confirmar: true, email: novo.email, prova: exp + "." + assinarEmail(s.cpf, novo.email, exp, codigo) };
+    }
+    const [expTx, ass] = String(corpo.prova || "").split(".");
+    const esperado = assinarEmail(s.cpf, novo.email, Number(expTx), so(corpo.codigo));
+    const certo = Number(expTx) > Date.now() && !!ass && ass.length === esperado.length && crypto.timingSafeEqual(Buffer.from(ass), Buffer.from(esperado));
+    if (!certo) throw Object.assign(new Error("Código errado ou vencido. Confira ou peça um novo."), { http: 400 });
+  }
+  let antes = null;
+  try { antes = lerCadastro(await siengeGet("/customers/" + encodeURIComponent(id))); } catch (e) { /* segue sem o antes */ }
+  let motivo = "";
+  if (process.env.CLIENTE_CADASTRO_SIENGE === "1") {
+    try {
+      const [metodo, caminho] = CADASTRO_SIENGE[bloco](id);
+      await siengeEscrever(metodo, caminho, corpoSienge(bloco, novo));
+      if (bloco === "email") supabaseAdmin().from("sienge_customers").update({ email: novo.email, atualizado_em: new Date().toISOString() }).eq("id", String(id)).then(() => {}, () => {});
+      await registrar(s.cpf, "cadastro", null, { bloco, gravado: true }, ip, s);
+      return { ok: true, gravado: true };
+    } catch (e) { motivo = String(e.message || e).slice(0, 200); console.warn("[cliente] cadastro no Sienge: " + motivo); }
+  }
+  const nomes = { email: "E-mail", telefones: "Telefones", endereco: "Endereço" };
+  const msg = "Pedido de atualização de cadastro (" + nomes[bloco] + "), feito pelo cliente na Área do cliente.\n"
+    + "Antes: " + textoCadastro(bloco, antes) + "\nDepois: " + textoCadastro(bloco, novo)
+    + (bloco === "email" ? "\nO cliente confirmou o e-mail novo com o código enviado a ele." : "")
+    + (motivo ? "\n(O Sienge não aceitou a gravação automática: " + motivo + ")" : "");
+  await atendimento(s, { assunto: "Atualização de cadastro", mensagem: msg }, ip);
+  await registrar(s.cpf, "cadastro", null, { bloco, gravado: false }, ip, s);
+  return { ok: true, pedido: true };
+}
 async function atendimento(s, corpo, ip) {
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
   const assunto = ASSUNTOS.includes(corpo.assunto) ? corpo.assunto : "";
@@ -857,6 +1008,8 @@ module.exports = async function handler(req, res) {
     const s = await sessaoDe(req);
     if (!s) return responder(res, 401, { erro: "Sua sessão terminou. Entre de novo.", sair: true });
     if (acao === "sair") { await supabaseAdmin().from("cliente_sessoes").delete().eq("token_hash", s.token_hash); return responder(res, 200, { ok: true }); }
+    if (acao === "cadastro") return responder(res, 200, await cadastro(s));
+    if (acao === "cadastro-salvar") return responder(res, 200, await salvarCadastro(s, corpo, ip));
     if (acao === "contratos") return responder(res, 200, Object.assign(await contratos(s), s.visto_por ? { previa: true, vistoPor: s.visto_por } : {}));
     if (acao === "extrato") { const o = await extrato(s, corpo); await registrar(s.cpf, "extrato", so(corpo.titulo), {}, ip, s); return responder(res, 200, o); }
     if (acao === "boleto") return responder(res, 200, await boleto(s, corpo, ip));

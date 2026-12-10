@@ -221,3 +221,17 @@ label.parc.sel { cursor: pointer; }
 .an-fim p { color: var(--suave); font-size: .9rem; line-height: 1.45; }
 .an-check { width: 64px; height: 64px; border-radius: 50%; background: var(--verde2); color: #fff; font-size: 2rem; display: grid; place-items: center; margin: 0 auto; }
 .an-vazio { text-align: center; color: var(--suave); padding: 24px 8px; }
+
+/* 10/12/2026: Meus dados */
+.acao.larga { grid-column: 1 / -1; }
+.dd-bloco { border: 1px solid #e5ece8; border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+.dd-cab { display: flex; align-items: center; gap: 8px; }
+.dd-cab b { flex: 1; color: var(--verde); font-size: .92rem; }
+.dd-val { margin-top: 6px; font-size: .9rem; line-height: 1.5; word-break: break-word; }
+.dd-fone { display: grid; grid-template-columns: 58px 1fr 110px; gap: 6px; align-items: center; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px dashed #e5ece8; }
+.dd-fone input, .dd-fone select, .campo input:not([type=range]) { width: 100%; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; font: inherit; background: #fff; }
+.dd-pri { grid-column: 1 / 3; font-size: .8rem; color: var(--suave); display: flex; align-items: center; gap: 6px; }
+.dd-rem { justify-self: end; color: var(--vermelho); }
+.dd-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dd-2 .campo { margin: 6px 0; }
+.dd-cod { font-size: 1.4rem; letter-spacing: 6px; text-align: center; }
