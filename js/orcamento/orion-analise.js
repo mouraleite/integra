@@ -81,10 +81,22 @@ function criarOrionAnalise(cfg) {
       .oan-area .oan-cod { font-family:inherit; font-size:0.66rem; color:#94a3b8; }
       .oan-area thead { z-index:6; }
       .oan-area tbody tr:not(.oan-empresa):not(.oan-grupo):not(.oan-centro):not(.oan-total) td:first-child { background:#fff !important; }
-      .oan-area tbody tr:not(.oan-empresa):not(.oan-grupo):not(.oan-centro):not(.oan-total):nth-child(even) td:first-child { background:#f7faf8 !important; }
       .oan-area tbody tr:not(.oan-total):hover td:first-child { background:#e7f6ee !important; }
       .oan-area tbody td:first-child { z-index:2 !important; }
       .oan-area tbody tr.oan-total td:first-child { z-index:5 !important; }
+      /* 10/12/2026: o estilo antigo das linhas (cinza, negrito, barra verde em cada célula) não vale na tela por área */
+      .oan-area.oan-tab th { text-transform:none; }
+      .oan-area.oan-tab tbody tr.oan-empresa td, .oan-area.oan-tab tbody tr.oan-grupo td, .oan-area.oan-tab tbody tr.oan-centro td { background:#fff !important; border-left:0; font-weight:400; }
+      .oan-area.oan-tab tbody tr.oan-empresa td:first-child { font-weight:600; }
+      .oan-area.oan-tab tbody tr.oan-grupo td, .oan-area.oan-tab tbody tr.oan-centro td { background:#f3faf6 !important; font-weight:600; }
+      .oan-area.oan-tab tbody tr:not(.oan-total):hover td { background:#e7f6ee !important; }
+      .oan-area.oan-tab tbody td.oan-ini { border-left:2px solid #94a3b8 !important; }
+      .oan-area.oan-tab td.oan-c-verde { color:#15803d !important; } .oan-area.oan-tab td.oan-c-amarelo { color:#b45309 !important; } .oan-area.oan-tab td.oan-c-vermelho { color:#b91c1c !important; } .oan-area.oan-tab td.oan-c-azul { color:#0369a1 !important; } .oan-area.oan-tab td.oan-c-cinza { color:#64748b !important; }
+      .oan-area.oan-tab tbody td.oan-z { color:#cbd5e1 !important; }
+      .oan-area.oan-tab tbody tr.oan-total td.oan-c-verde { color:#bbf7d0 !important; } .oan-area.oan-tab tbody tr.oan-total td.oan-c-vermelho { color:#fecaca !important; } .oan-area.oan-tab tbody tr.oan-total td.oan-c-amarelo { color:#fde68a !important; } .oan-area.oan-tab tbody tr.oan-total td.oan-c-azul { color:#bae6fd !important; } .oan-area.oan-tab tbody tr.oan-total td.oan-c-cinza { color:#e2e8f0 !important; } .oan-area.oan-tab tbody tr.oan-total td.oan-z { color:#6b9e86 !important; }
+      .oan-bloco { border:1px solid #e2e8f0; border-radius:12px; background:#fff; padding:4px 12px 12px; margin-top:12px; }
+      .oan-bloco .oan-sec { margin:8px 0 8px; }
+      .oan-busca { padding-left:30px !important; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M21 21l-4.3-4.3'/%3E%3C/svg%3E") no-repeat 10px center; }
       .oan-area tr.oan-total td { position:sticky; bottom:0; z-index:3; }
       .oan-area tr.oan-total td:first-child { z-index:5; }
       .oan-area tr.oan-total td.oan-c-verde { color:#bbf7d0 !important; } .oan-area tr.oan-total td.oan-c-vermelho { color:#fecaca !important; } .oan-area tr.oan-total td.oan-c-amarelo { color:#fde68a !important; } .oan-area tr.oan-total td.oan-c-azul { color:#bae6fd !important; }
@@ -864,8 +876,11 @@ function criarOrionAnalise(cfg) {
       : this.colunas === "acumulado"
       ? [{ t: c ? `YTD (jan–${this.MESES[c - 1].toLowerCase()})` : "YTD", k: "ytd" }, { t: c < 12 ? `YTG (${this.MESES[c].toLowerCase()}–dez)` : "YTG", k: "ytg" }, { t: "FY", k: "fy" }]
       : this.MESES.map((m, i) => ({ t: m, i })).concat([{ t: "FY", k: "fy" }]);
-    const cab1 = per.map((p) => `<th class="oan-mes" colspan="${colsMes}">${p.t}</th>`).join("");
-    const sub = blocos.map((b) => `${S[b.n] ? `<th class="is-right">${b.tn}</th>` : ""}${S[b.r] ? `<th class="is-right">${b.tr}</th>` : ""}<th class="is-right">${b.tv}</th>`).join("");
+    const areaCab = !!cfg.grupoPermitido;
+    // tela por área (10/12/2026): "Real 26 / Orç 27 / Var" e meses "Jan", como na imagem aprovada
+    const curto = (t) => !areaCab ? t : String(t).replace(/\b(\d{2})(\d{2})\b/g, "$2").toLowerCase().replace(/(^|\s)(\S)/g, (m, a, c) => a + c.toUpperCase()).replace(/Mldu/g, "MLDU").replace(/\bFc\b/g, "FC");
+    const cab1 = per.map((p) => `<th class="oan-mes" colspan="${colsMes}">${areaCab && p.i != null ? p.t.charAt(0) + p.t.slice(1).toLowerCase() : p.t}</th>`).join("");
+    const sub = blocos.map((b) => `${S[b.n] ? `<th class="is-right">${curto(b.tn)}</th>` : ""}${S[b.r] ? `<th class="is-right">${curto(b.tr)}</th>` : ""}<th class="is-right">${curto(b.tv)}</th>`).join("");
     const cab2 = new Array(per.length).fill(sub).join("");
     const area = !!cfg.grupoPermitido, C = this.C();
     // tela por área (10/12/2026): zero vira "–", R$ mil opcional, VAR com seta e a cor do semáforo, meses alternados
@@ -960,12 +975,12 @@ function criarOrionAnalise(cfg) {
         const vazio = q ? `Nada encontrado para "${this.esc(this.busca[qual])}".` : itens.length ? "Todas as linhas estão zeradas nos meses mostrados." : `Sem ${d.tipo === "RECEITAS" ? "receitas" : "despesas"} para os filtros.`;
         const topo = `<div class="oan-sec"><button type="button" class="oan-sec-t" onclick="${NOME}.recolherTabela('${qual}')" title="${rec ? "Mostrar" : "Esconder"} a tabela">${rec ? "▸" : "▾"} <b>${titulo}</b></button><span class="oan-sec-s">${cont} · ${sub}</span><span style="margin-left:auto"></span>
           ${!rec && !soRaiz ? `<input id="oan-busca-${qual}" class="oan-busca" type="search" placeholder="Buscar ${qual === "produto" ? "produto" : "centro"} ou plano" value="${this.esc(this.busca[qual] || "")}" oninput="${NOME}.buscar('${qual}', this.value)">
-          <button type="button" class="btn btn-outline oan-mini" onclick="${NOME}.expandir(true, '${qual}')">Expandir</button><button type="button" class="btn btn-outline oan-mini" onclick="${NOME}.expandir(false, '${qual}')">Recolher</button>` : ""}</div>`;
-        if (rec) return topo;
-        return topo + `<div class="cc-scroll" style="max-height:68vh"><table class="cc-table oan-tab or-larga oan-area">
+          <button type="button" class="btn btn-outline oan-mini" onclick="${NOME}.expandir(true, '${qual}')">⤢ Expandir</button><button type="button" class="btn btn-outline oan-mini" onclick="${NOME}.expandir(false, '${qual}')">⤡ Recolher</button>` : ""}</div>`;
+        if (rec) return `<div class="oan-bloco">${topo}</div>`;
+        return `<div class="oan-bloco">` + topo + `<div class="cc-scroll" style="max-height:68vh"><table class="cc-table oan-tab or-larga oan-area">
           <thead><tr><th rowspan="2" style="position:sticky;left:0;z-index:3;min-width:300px">${cab} <small style="font-weight:400;opacity:.85">· ${this.emMil ? "R$ mil" : "R$"}</small></th>${cab1}</tr><tr>${cab2}</tr></thead>
           <tbody>${corpo || `<tr><td colspan="99" style="text-align:center;padding:30px;white-space:normal">${vazio}</td></tr>`}
-            <tr class="oan-total"><td style="position:sticky;left:0;background:#105436">TOTAL</td>${celulas(total || a.total)}</tr></tbody></table></div>`;
+            <tr class="oan-total"><td style="position:sticky;left:0;background:#105436">TOTAL</td>${celulas(total || a.total)}</tr></tbody></table></div></div>`;
       };
       return barra + secao("Por empresa", "total de cada empresa", "empresa", a.empresas, "EMPRESA", true)
         + secao("Por produto", "centros de custo do tipo Loteamento ou Incorporação · produto › grupo › plano", "produto", a.produtos || [], "PRODUTO / GRUPO", false, a.total_produtos)
