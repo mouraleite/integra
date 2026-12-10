@@ -270,11 +270,12 @@
     const aberto = (c.totalVencido || 0) + (c.totalAVencer || 0);
     const pago = Number(c.pago) || 0;
     if (!(pago > 0) && !(aberto > 0)) return "";
-    const pct = pago + aberto > 0 ? pago / (pago + aberto) * 100 : 0;
+    // 10/12/2026: % igual ao da ficha do cliente (pago ÷ valor do contrato), quando o servidor manda.
+    const pct = c.pct != null ? Number(c.pct) : pago + aberto > 0 ? pago / (pago + aberto) * 100 : 0;
     const G = window.IntegraCelularGraf;
     if (!G) return "";
     return `<div class="ct-pago">${G.velocimetro(pct, { cor: "#1b8253", texto: pct.toLocaleString("pt-BR", { maximumFractionDigits: pct >= 10 ? 0 : 1 }) + "% pago", extremos: ["0%", "100%"] })}
-      <div class="ct-pago-nums"><div><small>Já pago</small><b>${brl(pago)}</b></div><div><small>Em aberto</small><b>${brl(aberto)}</b></div></div></div>`;
+      <div class="ct-pago-nums">${c.valorContrato ? `<div><small>Valor do contrato</small><b>${brl(c.valorContrato)}</b></div>` : ""}<div><small>Já pago</small><b>${brl(pago)}</b></div><div><small>Em aberto</small><b>${brl(aberto)}</b></div></div></div>`;
   }
 
   // Evolução da obra, resumida e sem datas.

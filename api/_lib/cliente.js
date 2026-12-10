@@ -283,9 +283,16 @@ async function parcelasAbertas(billId) { return (await lerParcelas(billId)).aber
 
 // Parcelas do título: abertas (para boletos/antecipação) e o valor já pago (velocímetro do contrato).
 async function lerParcelas(billId) {
-  const j = await siengeGet("/accounts-receivable/receivable-bills/" + so(billId) + "/installments?limit=200");
-  const lista = (j && (j.results || j)) || [];
-  const todas = Array.isArray(lista) ? lista : [];
+  // 10/12/2026: paginado (limit 200 + offset). Contrato com mais de 200 parcelas perdia as últimas.
+  const todas = [];
+  for (let offset = 0; offset < 4000; offset += 200) {
+    const j = await siengeGet("/accounts-receivable/receivable-bills/" + so(billId) + "/installments?limit=200&offset=" + offset);
+    const rows = (j && (j.results || (Array.isArray(j) ? j : null))) || [];
+    if (!rows.length) break;
+    todas.push(...rows);
+    const total = j && j.resultSetMetadata && Number(j.resultSetMetadata.count);
+    if (rows.length < 200 || (Number.isFinite(total) && todas.length >= total)) break;
+  }
   let pago = 0;
   todas.forEach((i) => {
     const recs = Array.isArray(i.receipts) ? i.receipts : [];
@@ -296,6 +303,41 @@ async function lerParcelas(billId) {
   });
   return { abertas: abertasDe(todas), pago: Math.round(pago * 100) / 100 };
 }
+// Pago do contrato como na ficha do cliente do computador (js/nucleo/app.js, KPIs da ficha), a partir do extrato
+// do cliente (/customer-financial-statements): contrato = Σ valor original das parcelas; pago = Σ recebido − Σ desconto,
+// sem as baixas de distrato/cancelamento; % = pago ÷ contrato.
+function ehBaixa(rec) {
+  const t = String((rec && (rec.type || rec.receiptType || rec.receiptTypeId || rec.typeId)) || "").trim().toLowerCase();
+  const x = String((rec && (rec.typeName || rec.receiptTypeName || rec.description || rec.historic || rec.history)) || "").toLowerCase();
+  const b = (t + " " + x).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (b.includes("distrato") || b.includes("cancel")) return true;
+  return t === "3" || t === "7";
+}
+async function extratoDoCliente(customerId) {
+  const j = await siengeGet("/customer-financial-statements?customerId=" + encodeURIComponent(customerId) + "&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N");
+  const mapa = new Map();
+  ((j && j.results) || []).forEach((it) => (((it && it.billsReceivable) || [])).forEach((b) => {
+    const k = String(b.billReceivableId || b.receivableBillId || "");
+    if (k && !mapa.has(k)) mapa.set(k, b);
+  }));
+  return mapa;
+}
+function pagoDoExtrato(b) {
+  if (!b || !Array.isArray(b.installments) || !b.installments.length) return null;
+  let contrato = 0, recebido = 0, desconto = 0;
+  b.installments.forEach((i) => {
+    contrato += Number(i.originalValue) || 0;
+    (Array.isArray(i.receipts) ? i.receipts : []).forEach((r) => {
+      if (ehBaixa(r)) return;
+      recebido += Number(r.receiptValue) || 0;
+      desconto += Number(r.discountValue) || 0;
+    });
+  });
+  const pago = Math.max(0, recebido - desconto);
+  const r2 = (v) => Math.round(v * 100) / 100;
+  return { valorContrato: r2(contrato), pago: r2(pago), pct: contrato > 0.009 ? Math.min(100, Math.round(pago / contrato * 1000) / 10) : null };
+}
+
 function abertasDe(lista) {
   return lista.filter((i) => {
     const aberta = i.installmentSituation == null || Number(i.installmentSituation) === 1;
@@ -384,6 +426,11 @@ async function contratos(s) {
   }
   const hoje = todayIsoSP();
   const obras = await obrasMapa().catch(() => null);
+  const extrato = new Map();
+  for (const cid of ids) {
+    try { (await extratoDoCliente(cid)).forEach((v, k) => { if (!extrato.has(k)) extrato.set(k, v); }); }
+    catch (e) { console.warn("[cliente] customer-financial-statements: " + e.message); }
+  }
   const lista = [];
   for (const c of [...porTitulo.values()].filter((c) => c.situacao !== "distratado").slice(0, 8)) {
     let p = [], pago = 0;
@@ -397,8 +444,9 @@ async function contratos(s) {
     for (const x of perto) {
       try { const sv = await bol.segundaVia(c.titulo, x.id); if (sv && sv.url) boletos.push(x); } catch (e) { /* sem boleto emitido */ }
     }
+    const ex = pagoDoExtrato(extrato.get(String(c.titulo)));
     lista.push(Object.assign(c, {
-      pago: pago || c.recebido || 0, obra: obraDe(obras, c.empId, hoje), boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
+      pago: ex ? ex.pago : (pago || c.recebido || 0), valorContrato: ex ? ex.valorContrato : null, pct: ex ? ex.pct : null, obra: obraDe(obras, c.empId, hoje), boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
       vencidas: venc, aVencer: aVencer.slice(0, 24), qtdAVencer: aVencer.length,
       totalVencido: Math.round(venc.reduce((t, x) => t + x.valor, 0) * 100) / 100,
       totalEncargos: Math.round(venc.reduce((t, x) => t + x.multa + x.juros, 0) * 100) / 100,
