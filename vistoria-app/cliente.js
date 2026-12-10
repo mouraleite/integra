@@ -761,7 +761,8 @@
     informe: "Conseguiu baixar o informe? Posso ajudar em mais alguma coisa?",
     outro: "Conseguiu o que precisava? Posso ajudar em mais alguma coisa?"
   };
-  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "🏡 Financiar minha casa"];
+  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "🤝 Renegociar dívida", "🏡 Financiar minha casa"];
+  const SUG_RENEG = "🤝 Renegociar dívida";
   // Sugestão de financiamento: resposta pronta (sem IA), com um botão por lote para mandar a mensagem à central.
   const SUG_FIN = "🏡 Financiar minha casa";
   const TEXTO_FIN = "Que ótimo! Financiar a construção da sua casa é uma ótima oportunidade para realizar o sonho da casa própria. 🏡\n\nVocê já tem o projeto aprovado na prefeitura? Se ainda não tiver, sem problemas: nosso time vai te orientar em cada passo.\n\nToque abaixo para receber as orientações de financiamento pelo WhatsApp da nossa central.";
@@ -779,6 +780,7 @@
     if (a.tipo === "extrato") return b("📄 Baixar extrato", "");
     if (a.tipo === "canais") return b("📞 Canais de atendimento");
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
+    if (a.tipo === "reneg") return b("🤝 Ver propostas" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "financiamento") return b("💬 Receber orientações de financiamento" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para a central${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.</div>` : `<div class="ch-at"><small>${esc(a.assunto)}</small><p>${esc(a.mensagem)}</p>${b("Confirmar envio para a central", "")}</div>`;
     return "";
@@ -827,6 +829,7 @@
             if (w) w.location.href = url; else location.href = url;
             return depois("Abri o WhatsApp da central com a sua mensagem pronta, é só enviar. Nosso time vai te orientar sobre o financiamento. Precisa de mais alguma coisa?");
           }
+          if (a.tipo === "reneg") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "boletos_vencidos"; return painelReneg(c); }
           if (["boletos_vencidos", "antecipar", "canais", "informe"].includes(a.tipo)) est.voltarChat = a.tipo;
           if (a.tipo === "boletos_vencidos") { const c = ctDe(a.titulo); return c && painelBoletos(c); }
           if (a.tipo === "antecipar") { const c = ctDe(a.titulo); return c && painelAntecipar(c); }
@@ -842,6 +845,13 @@
       const enviar = async (t) => {
         t = String(t || "").trim(); if (!t || ocupado) return;
         ocupado = true; raiz.querySelector("#ch-sug").innerHTML = ""; txt.value = ""; txt.style.height = "";
+        if (t === SUG_RENEG) {
+          const atr = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && (c.vencidas || []).length);
+          C.msgs.push({ papel: "user", texto: "Quero renegociar a minha dívida" }, atr.length
+            ? { papel: "assistant", texto: "Vou olhar as condições do seu contrato e mostrar as propostas que estão liberadas para você. Você escolhe a entrada e as parcelas, e a nossa equipe de cobrança confirma.", acoes: atr.map((c) => ({ tipo: "reneg", titulo: c.titulo, lote: atr.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) }
+            : { papel: "assistant", texto: "Boa notícia: você não tem parcelas em atraso, então não há dívida para renegociar. 🎉 Posso ajudar em mais alguma coisa?", acoes: [] });
+          guardarChat(C); ocupado = false; redesenhar(); return;
+        }
         if (t === SUG_FIN) {
           const L = (est.dados && est.dados.contratos) || [];
           const abertos = L.filter((c) => !ehQuitado(c) && !c.erro);
@@ -1045,48 +1055,88 @@
     render();
   }
 
-  // Simulação de acordo: atraso + multa 2% + juros 1% a.m. (estimado); entrada mínima 30%; saldo em até 12x
-  // com juros de 0,9489% a.m. (tabela Price), mesma taxa do simulador do Integra quando o contrato não tem juros.
-  const TAXA = 0.009489;
-  function painelReneg(c) {
-    const total = Math.round((c.totalVencido + c.totalEncargos) * 100) / 100;
-    const st = { ent: 30, n: 6 };
+  /* 10/12/2026: renegociação com as regras do Integra (servidor: reneg-propostas). O cliente vê só as modalidades
+     liberadas para o contrato dele, simula o sinal e as parcelas e manda o pedido; a cobrança confirma. */
+  const RENEG_NOMES = {
+    somar: ["Somar às próximas parcelas", "Depois do sinal, o saldo vira algumas parcelas, cada uma somada a uma das próximas que vão vencer. As outras parcelas continuam iguais."],
+    diluir: ["Diluir nas parcelas que faltam", "Depois do sinal, o saldo é repartido entre todas as parcelas que ainda vão vencer. Cada uma fica um pouco maior."],
+    deslocar: ["Acordo separado", "Depois do sinal, o saldo vira um acordo com parcelas próprias, e as parcelas do contrato passam para depois dele."],
+    cartao: ["Cartão de crédito", "O valor em atraso no cartão, em até 12 vezes, sem entrada. A central manda o link de pagamento."]
+  };
+  const pmtR = (v, t, n) => { n = Math.max(0, Math.round(n || 0)); if (!(v > 0) || n < 1) return 0; if (!(t > 0) || n === 1) return v / n; const f = Math.pow(1 + t, n); return v * (t * f) / (f - 1); };
+  const r2c = (v) => Math.round(v * 100) / 100;
+  async function painelReneg(c) {
+    painel("Renegociar dívida", `<div class="giro"></div><p class="sub" style="text-align:center">Vendo as condições do seu contrato…</p>`);
+    let R;
+    try { R = await api("reneg-propostas", { titulo: c.titulo }); }
+    catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>${CANAIS}`, escritorio); }
+    if (R.semAtraso) return corpoPainel(`<div class="ok">Você está em dia neste contrato. 🎉 Não há parcelas em atraso para renegociar.</div>`);
+    const cab = `<div class="resumo"><div><span>Parcelas em atraso (${R.qtdVencidas})</span><b>${brl(R.totalVencido)}</b></div>
+        <div><span>Multa e juros (estimado)</span><b>${brl(R.encargos)}</b></div>
+        <div class="tot"><span>Total em atraso</span><span>${brl(R.total)}</span></div></div>`;
+    const enviar = async (raiz, bt, detalhe) => {
+      bt.disabled = true; const t0 = bt.textContent; bt.textContent = "Enviando…";
+      try {
+        await api("pedido", { tipo: "renegociacao", titulo: c.titulo, mensagem: (raiz.querySelector("#rn-msg") || {}).value || "", detalhe });
+        raiz.querySelector("#rn-res").innerHTML = `<div class="ok">Pedido enviado. A equipe de cobrança vai confirmar a proposta e responder por aqui, em Meus pedidos.</div>`;
+        bt.textContent = "Pedido enviado ✓"; est.pedidos = null;
+      } catch (e) { bt.disabled = false; bt.textContent = t0; alert(e.message); }
+    };
+    if (R.bloqueado || !R.propostas.length) {
+      return corpoPainel(`${cab}<p class="sub">${esc(R.motivoBloqueio || "Para este contrato, a renegociação é avaliada pela nossa equipe.")}</p>
+        <div class="campo"><label>Mensagem (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Conte como você consegue pagar"></textarea></div>
+        <button type="button" class="btn lg" id="rn-pedir">Pedir uma proposta à equipe</button><div id="rn-res"></div>
+        <div class="grupo">Prefere falar agora?</div>${CANAIS}`, (raiz) => {
+        escritorio(raiz);
+        raiz.querySelector("#rn-pedir").onclick = (ev) => enviar(raiz, ev.currentTarget, { modalidade: "avaliacao", total: R.total, totalVencido: R.totalVencido, encargos: R.encargos, bloqueado: !!R.bloqueado });
+      });
+    }
+    const st = { mod: R.propostas[0].mod, sinal: {}, n: {} };
+    R.propostas.forEach((p) => { st.sinal[p.mod] = p.sinalMin || 0; });
     const calc = () => {
-      const entrada = Math.round(total * st.ent / 100 * 100) / 100;
-      const saldo = Math.max(0, total - entrada);
-      const n = st.ent >= 100 ? 0 : st.n;
-      const pmt = n ? saldo * TAXA / (1 - Math.pow(1 + TAXA, -n)) : 0;
-      return { entrada, saldo, n, pmt: Math.round(pmt * 100) / 100, total };
+      const p = R.propostas.find((x) => x.mod === st.mod);
+      if (p.mod === "cartao") return { p, sinal: 0, saldo: R.total, n: 12, parcela: 0 };
+      const pct = st.sinal[p.mod];
+      const sinal = r2c(R.total * pct / 100), saldo = r2c(R.total - sinal);
+      let n, nMin = 1, nMax = 1;
+      if (p.mod === "somar") { nMax = p.maxParcelas; n = Math.min(Math.max(st.n.somar || nMax, 1), nMax); }
+      else if (p.mod === "diluir") { n = p.parcelas; nMin = nMax = n; }
+      else {
+        const teto = R.parcelaAtual * (p.tetoPct || 110) / 100;
+        nMin = teto > 0.009 ? Math.max(1, Math.ceil((saldo - 0.004) / teto)) : 1;
+        let g = 0; while (g++ < 240 && pmtR(saldo, R.taxa, nMin) > teto + 0.009) nMin++;
+        nMax = Math.max(nMin, 36); n = Math.min(Math.max(st.n.deslocar || nMin, nMin), nMax);
+      }
+      return { p, pct, sinal, saldo, n, nMin, nMax, parcela: r2c(pmtR(saldo, R.taxa, n)) };
     };
     const html = () => {
-      const r = calc();
-      return `<div class="resumo"><div><span>Parcelas em atraso (${c.vencidas.length})</span><b>${brl(c.totalVencido)}</b></div>
-          <div><span>Multa e juros (estimado)</span><b>${brl(c.totalEncargos)}</b></div>
-          <div class="tot"><span>Total em atraso</span><span>${brl(total)}</span></div></div>
-        <div class="campo"><label><span>Entrada</span><b>${st.ent}% · ${brl(r.entrada)}</b></label><input type="range" id="rn-ent" min="30" max="100" step="5" value="${st.ent}"></div>
-        ${st.ent < 100 ? `<div class="campo"><label><span>Saldo em</span><b>${st.n}x de ${brl(r.pmt)}</b></label><div class="chips">${[2, 3, 4, 6, 8, 10, 12].map((n) => `<button type="button" data-n="${n}" class="${n === st.n ? "on" : ""}">${n}x</button>`).join("")}</div></div>` : ""}
-        <div class="resumo"><div><span>Entrada (vence em até 7 dias)</span><b>${brl(r.entrada)}</b></div>${r.n ? `<div><span>${r.n} parcelas mensais</span><b>${brl(r.pmt)}</b></div>` : ""}</div>
-        <p class="nota">Simulação estimada. A proposta final (valores, prazo e eventual desconto) é feita pela equipe de cobrança, conforme as regras do seu contrato.</p>
+      const r = calc(), p = r.p, nm = RENEG_NOMES[p.mod];
+      const linha = p.mod === "somar" ? `${r.n} parcela${r.n === 1 ? "" : "s"} de <b>${brl(r.parcela)}</b>, somada${r.n === 1 ? "" : "s"} às próximas ${r.n === 1 ? "parcela" : r.n + " parcelas"}`
+        : p.mod === "diluir" ? `Cada uma das <b>${r.n}</b> parcelas que faltam fica <b>${brl(r.parcela)}</b> maior`
+        : p.mod === "deslocar" ? `Acordo de <b>${r.n}x de ${brl(r.parcela)}</b>; depois dele, voltam as parcelas do contrato`
+        : `<b>${brl(R.total)}</b> em até 12x no cartão, sem entrada`;
+      return `${cab}<p class="sub" style="margin:4px 0 6px">Estas são as condições liberadas para o seu contrato:</p>
+        <div class="chips">${R.propostas.map((x) => `<button type="button" data-mod="${x.mod}" class="${x.mod === st.mod ? "on" : ""}">${esc(RENEG_NOMES[x.mod][0])}</button>`).join("")}</div>
+        <p class="sub">${esc(nm[1])}</p>
+        ${p.mod !== "cartao" ? `<div class="campo"><label><span>Entrada (sinal)</span><b>${r.pct}% · ${brl(r.sinal)}</b></label>${p.sinalMax > p.sinalMin ? `<input type="range" id="rn-ent" min="${p.sinalMin}" max="${p.sinalMax}" step="5" value="${r.pct}">` : ""}</div>` : ""}
+        ${(p.mod === "somar" || p.mod === "deslocar") && r.nMax > r.nMin ? `<div class="campo"><label><span>Parcelas</span><b>${r.n}x</b></label><input type="range" id="rn-n" min="${r.nMin}" max="${r.nMax}" step="1" value="${r.n}"></div>` : ""}
+        <div class="resumo">${p.mod !== "cartao" ? `<div><span>Entrada (vence em até 7 dias)</span><b>${brl(r.sinal)}</b></div>` : ""}<div style="display:block;white-space:normal;line-height:1.45">${linha}</div></div>
+        <p class="nota">Simulação com ${R.taxaDoContrato ? "a taxa do seu contrato" : "taxa de"} ${(R.taxa * 100).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% ao mês. A proposta final é confirmada pela equipe de cobrança.</p>
         <div class="campo"><label>Mensagem (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Ex.: prefiro pagar todo dia 10"></textarea></div>
-        <button type="button" class="btn lg" id="rn-pedir">Enviar pedido de renegociação</button><div id="rn-res"></div>`;
+        <button type="button" class="btn lg" id="rn-pedir">Quero esta proposta</button><div id="rn-res"></div>`;
     };
     const ligar = (raiz) => {
-      const ent = raiz.querySelector("#rn-ent");
-      ent.oninput = () => { st.ent = Number(ent.value); const msg = raiz.querySelector("#rn-msg").value; corpoPainel(html(), ligar); document.getElementById("rn-msg").value = msg; };
-      raiz.querySelectorAll("[data-n]").forEach((b) => { b.onclick = () => { st.n = Number(b.getAttribute("data-n")); const msg = raiz.querySelector("#rn-msg").value; corpoPainel(html(), ligar); document.getElementById("rn-msg").value = msg; }; });
-      raiz.querySelector("#rn-pedir").onclick = async (ev) => {
-        const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Enviando…";
+      const redesenha = () => { const m = raiz.querySelector("#rn-msg").value; corpoPainel(html(), ligar); document.getElementById("rn-msg").value = m; };
+      raiz.querySelectorAll("[data-mod]").forEach((b) => { b.onclick = () => { st.mod = b.getAttribute("data-mod"); redesenha(); }; });
+      const ent = raiz.querySelector("#rn-ent"); if (ent) ent.oninput = () => { st.sinal[st.mod] = Number(ent.value); redesenha(); };
+      const rn = raiz.querySelector("#rn-n"); if (rn) rn.oninput = () => { st.n[st.mod] = Number(rn.value); redesenha(); };
+      raiz.querySelector("#rn-pedir").onclick = (ev) => {
         const r = calc();
-        try {
-          await api("pedido", { tipo: "renegociacao", titulo: c.titulo, mensagem: raiz.querySelector("#rn-msg").value,
-            detalhe: { totalVencido: c.totalVencido, encargos: c.totalEncargos, total: r.total, entradaPct: st.ent, entrada: r.entrada, parcelas: r.n, valorParcela: r.pmt, taxaMes: TAXA, vencidas: c.vencidas.map((p) => ({ id: p.id, venc: p.venc, valor: p.valor })) } });
-          raiz.querySelector("#rn-res").innerHTML = `<div class="ok">Pedido enviado. A equipe de cobrança vai responder por aqui, em Meus pedidos.</div>`;
-          bt.textContent = "Pedido enviado ✓";
-          est.pedidos = null;
-        } catch (e) { bt.disabled = false; bt.textContent = "Enviar pedido de renegociação"; alert(e.message); }
+        enviar(raiz, ev.currentTarget, { modalidade: r.p.mod, modalidadeNome: RENEG_NOMES[r.p.mod][0], total: R.total, totalVencido: R.totalVencido, encargos: R.encargos,
+          entradaPct: r.pct || 0, entrada: r.sinal, saldo: r.saldo, parcelas: r.n, valorParcela: r.parcela, taxaMes: R.taxa, pctPago: R.pctPago, pmp: R.pmp, acordos: R.acordos });
       };
     };
-    painel("Simular renegociação", html(), ligar);
+    corpoPainel(html(), ligar);
   }
 
   async function painelPedidos() {

@@ -331,7 +331,7 @@ async function lerParcelas(billId) {
   // Não usa o valor pago: quem quitou várias parcelas de uma vez pagou um total que distorce a conta.
   const ultima = todas.filter((i) => i.dueDate).sort((x, y) => String(y.dueDate).localeCompare(String(x.dueDate)))[0];
   const ultimaOriginal = ultima ? Math.round((Number(ultima.originalValue || ultima.value) || 0) * 100) / 100 : 0;
-  return { abertas, pago: Math.round(pago * 100) / 100, qtdPagas, qtdParcelas: qtdPagas + abertas.length, indexador: indexadorDe(todas), ultimaOriginal };
+  return { abertas, pago: Math.round(pago * 100) / 100, qtdPagas, qtdParcelas: qtdPagas + abertas.length, indexador: indexadorDe(todas), ultimaOriginal, todas };
 }
 
 // 10/12/2026: reajuste do contrato, com a mesma regra da aba Repactuações do Integra (js/cobranca/repactuacoes.js,
@@ -813,6 +813,140 @@ async function simularAntecipacao(s, corpo) {
   };
 }
 
+/* ---------------- renegociação pelas regras do Integra (10/12/2026) ----------------
+   Mesmas regras da tela Renegociar do Integra (js/nucleo/app.js: RENEG_MODALIDADE_PADRAO, renegModalidadesConfig,
+   renegModalidadePermitida, renegContarAcordos, renegContractMonthlyRate, renegPricePmt), lidas de
+   configuracoes.crm_moura_negotiation_rules. O cliente simula e manda o pedido; a cobrança confirma. */
+const RENEG_PADRAO = {
+  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30 },
+  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, tetoParcelaPct: 110 },
+  somar: { pctPagoMax: 30, sinalMin: 30, maxParcelas: 6 }
+};
+const RENEG_TAXA_SEM_JUROS = 0.009489;
+async function regrasReneg() {
+  const mods = JSON.parse(JSON.stringify(RENEG_PADRAO));
+  let bloqueio = 24;
+  try {
+    const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", "crm_moura_negotiation_rules").maybeSingle();
+    let v = r && r.data && r.data.valor;
+    if (typeof v === "string") v = JSON.parse(v);
+    const salvas = (v && v.modalidades) || {};
+    Object.keys(mods).forEach((k) => Object.keys(Object.assign({}, mods[k], salvas[k] || {})).forEach((f) => {
+      const n = Number((salvas[k] || {})[f]); if (Number.isFinite(n)) mods[k][f] = n;
+    }));
+    const b = parseInt(v && v.bloqueio_meses, 10); if (Number.isFinite(b) && b >= 0) bloqueio = b;
+  } catch (e) { /* usa o padrão do Integra */ }
+  return { mods, bloqueio };
+}
+function taxaMensalNorm(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (n <= 0.05) return n;
+  if (n <= 5) return n / 100;
+  if (n <= 15) return n / 1000;
+  return null;
+}
+function modaTaxa(l) {
+  const bag = {}; let best = null, n = 0;
+  l.forEach((r) => { const k = r.toFixed(5); bag[k] = (bag[k] || 0) + 1; if (bag[k] > n) { n = bag[k]; best = Number(k); } });
+  return best;
+}
+function taxaReneg(todas) {
+  const t = [];
+  (todas || []).forEach((i) => [i && i.interestPercentage, i && i.interestRate].forEach((v) => { const r = taxaMensalNorm(v); if (r != null) t.push(r); }));
+  const price = t.filter((r) => r >= 0.005 && r <= 0.0095);
+  if (price.length) return { taxa: modaTaxa(price), doContrato: true };
+  const semMora = t.filter((r) => Math.abs(r - 0.01) > 0.0004);
+  if (semMora.length) return { taxa: modaTaxa(semMora), doContrato: true };
+  return { taxa: RENEG_TAXA_SEM_JUROS, doContrato: false };
+}
+function serieAcordo(i) {
+  const code = String(i.conditionType || i.paymentConditionType || i.installmentType || i.tipo || "").trim().toUpperCase().replace(/\s+/g, "");
+  const nome = String(i.conditionTypeName || i.paymentConditionTypeName || i.typeName || i.installmentTypeName || "").toUpperCase();
+  if (/^(SA|A\d*)$/.test(code) || code === "AC" || code === "ACO" || nome.indexOf("ACORDO") >= 0) return /^(SA|A\d*)$/.test(code) ? code : (code || nome || "ACORDO");
+  return "";
+}
+function pmpDoExtrato(b) {
+  if (!b || !Array.isArray(b.installments)) return 0;
+  let soma = 0, n = 0;
+  b.installments.forEach((i) => {
+    const venc = String(i.dueDate || "").slice(0, 10);
+    let ult = "";
+    (Array.isArray(i.receipts) ? i.receipts : []).forEach((r) => {
+      if (ehBaixa(r)) return;
+      const d = String(r.receiptDate || r.paymentDate || r.creditDate || r.date || "").slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d > ult) ult = d;
+    });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(venc) || !ult) return;
+    const dias = Math.round((Date.parse(ult + "T12:00:00Z") - Date.parse(venc + "T12:00:00Z")) / 864e5);
+    if (dias >= -3000 && dias <= 3000) { soma += dias; n++; }
+  });
+  return n ? Math.round(soma / n) : 0;
+}
+function pmtReneg(valor, taxa, n) {
+  const q = Math.max(0, Math.round(Number(n) || 0));
+  if (!(valor > 0) || q < 1) return 0;
+  if (!(taxa > 0) || q === 1) return valor / q;
+  const f = Math.pow(1 + taxa, q);
+  return valor * (taxa * f) / (f - 1);
+}
+function mesesDesde(iso, hoje) {
+  const a = new Date(iso + "T12:00:00Z"), b = new Date(hoje + "T12:00:00Z");
+  let m = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth());
+  if (b.getUTCDate() < a.getUTCDate()) m--;
+  return Math.max(0, m);
+}
+function avaliarReneg({ todas, abertas, extratoB, regras, hoje }) {
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const vencidas = abertas.filter((x) => x.venc && x.venc < hoje).map((x) => Object.assign({}, x, encargos(x.valor, x.venc, hoje)));
+  if (!vencidas.length) return { semAtraso: true };
+  const futuras = abertas.filter((x) => !x.venc || x.venc >= hoje);
+  const totalVencido = r2(vencidas.reduce((t, x) => t + x.valor, 0));
+  const enc = r2(vencidas.reduce((t, x) => t + x.multa + x.juros, 0));
+  const ex = pagoDoExtrato(extratoB);
+  const pctPago = ex && ex.pct != null ? ex.pct : 0;
+  const pmp = pmpDoExtrato(extratoB);
+  const series = new Set(); (todas || []).forEach((i) => { const s = serieAcordo(i); if (s) series.add(s); });
+  const acordos = series.size;
+  const { taxa, doContrato } = taxaReneg(todas);
+  // Acordo quebrado: parcela de acordo vencida e em aberto. Bloqueia por bloqueio_meses contados do início do acordo.
+  const idsVenc = new Set(vencidas.map((x) => String(x.id)));
+  let inicioQuebrado = "";
+  (todas || []).forEach((i) => {
+    if (!serieAcordo(i) || !idsVenc.has(String(i.installmentId))) return;
+    const s = serieAcordo(i);
+    const ini = (todas || []).filter((x) => serieAcordo(x) === s).map((x) => String(x.dueDate || "").slice(0, 10)).filter(Boolean).sort()[0] || "";
+    if (ini && ini > inicioQuebrado) inicioQuebrado = ini;
+  });
+  const bloqueado = !!inicioQuebrado && mesesDesde(inicioQuebrado, hoje) < regras.bloqueio;
+  const m = regras.mods;
+  const perm = {
+    deslocar: pctPago > m.deslocar.pctPagoMin && acordos <= m.deslocar.maxAcordos,
+    somar: pctPago < m.somar.pctPagoMax
+  };
+  perm.diluir = (acordos === 0 && pctPago > m.diluir.pctPagoMin && pmp <= m.diluir.pmpMax) || perm.deslocar;
+  const parcelaAtual = futuras.length ? futuras[0].valor : (vencidas[vencidas.length - 1].valor || 0);
+  const propostas = [];
+  if (perm.somar && futuras.length) propostas.push({ mod: "somar", sinalMin: m.somar.sinalMin || 0, sinalMax: m.somar.sinalMax || 100, maxParcelas: Math.max(1, Math.min(m.somar.maxParcelas || 6, futuras.length)) });
+  if (perm.diluir && futuras.length) propostas.push({ mod: "diluir", sinalMin: m.diluir.sinalMin || 0, sinalMax: m.diluir.sinalMax || 100, parcelas: futuras.length });
+  if (perm.deslocar) propostas.push({ mod: "deslocar", sinalMin: m.deslocar.sinalMin || 0, sinalMax: m.deslocar.sinalMax || 100, tetoPct: m.deslocar.tetoParcelaPct || 110 });
+  propostas.push({ mod: "cartao", maxParcelas: 12 });
+  return {
+    total: r2(totalVencido + enc), totalVencido, encargos: enc, qtdVencidas: vencidas.length,
+    pctPago, pmp, acordos, taxa, taxaDoContrato: doContrato, futuras: futuras.length, parcelaAtual: r2(parcelaAtual),
+    bloqueado, motivoBloqueio: bloqueado ? "Seu contrato tem um acordo anterior em atraso. Nesse caso a renegociação é avaliada pela nossa equipe." : "",
+    propostas: bloqueado ? [] : propostas
+  };
+}
+async function propostasReneg(s, corpo) {
+  const b = await tituloDoCliente(s, corpo.titulo);
+  const id = so(corpo.titulo);
+  const [lp, regras] = await Promise.all([lerParcelas(id), regrasReneg()]);
+  let extratoB = null;
+  try { extratoB = (await extratoDoCliente(b.customerId)).get(id) || null; } catch (e) { /* sem extrato: % pago 0 */ }
+  return avaliarReneg({ todas: lp.todas, abertas: lp.abertas, extratoB, regras, hoje: todayIsoSP() });
+}
+
 async function pedido(s, corpo, ip) {
   const tipo = corpo.tipo === "renegociacao" ? "renegociacao" : corpo.tipo === "antecipacao" ? "antecipacao" : "";
   if (!tipo) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
@@ -1099,6 +1233,7 @@ module.exports = async function handler(req, res) {
     if (acao === "informe") return responder(res, 200, await informe(s, corpo, ip));
     if (acao === "antecipacao") return responder(res, 200, await simularAntecipacao(s, corpo));
     if (acao === "quitacao") return responder(res, 200, await quitacao(s, corpo));
+    if (acao === "reneg-propostas") return responder(res, 200, await propostasReneg(s, corpo));
     if (acao === "atendimento") return responder(res, 200, await atendimento(s, corpo, ip));
     if (acao === "alertas") return responder(res, 200, await alertas(s, corpo, ip));
     if (acao === "pedido") return responder(res, 200, await pedido(s, corpo, ip));
@@ -1111,4 +1246,4 @@ module.exports = async function handler(req, res) {
   }
 };
 
-module.exports._teste = { cpfValido, mascararEmail, encargos };
+module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg };
