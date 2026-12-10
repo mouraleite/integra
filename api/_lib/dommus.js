@@ -85,7 +85,8 @@ async function gravarConfig(novo) {
     situacao: String(novo && novo.situacao != null ? novo.situacao : atual.situacao).replace(/\D/g, ""),
     deParaAtendentes: deParaLimpo,
     anotarNoConecta: novo && novo.anotarNoConecta != null ? !!novo.anotarNoConecta : atual.anotarNoConecta,
-    atendimentoRef: digitos((novo && novo.atendimentoRef) || atual.atendimentoRef || "").slice(0, 20) || null
+    // "Processo" do Conecta vem com zeros na frente (00358): o número do atendimento na API é 358.
+    atendimentoRef: digitos((novo && novo.atendimentoRef) || atual.atendimentoRef || "").replace(/^0+/, "").slice(0, 20) || null
   };
   const r = await sb().from("configuracoes").upsert({ chave: "dommus_config", valor }, { onConflict: "chave" });
   if (r && r.error) throw new Error(r.error.message);
@@ -376,7 +377,22 @@ async function handler(req, res) {
         }
       }
       if (!ref) throw new Error("Nenhum atendimento do número da empresa nos últimos 30 dias para ler os templates. Faça um primeiro envio ou informe o número na configuração.");
-      const lista = await etapa("Templates do WhatsApp (GET /atendimento/" + ref + "/whatsapp/templates)", () => dommus.templates(ref));
+      let lista;
+      try {
+        lista = await etapa("Templates do WhatsApp (GET /atendimento/" + ref + "/whatsapp/templates)", () => dommus.templates(ref));
+      } catch (e) {
+        // 10/12/2026: número de referência que não existe no Conecta (404): tenta um atendimento recente da lista;
+        // se não der, pede o "Processo" de um atendimento de WhatsApp (a tela mostra o campo para corrigir).
+        if (!/HTTP 404|não encontrado/i.test(String(e.message))) throw e;
+        let outro = "";
+        try { outro = await atendimentoReferencia({ contatoOrigem: cfg.contatoOrigem }); } catch (x) {}
+        if (outro && outro !== ref) {
+          lista = await etapa("Templates do WhatsApp (GET /atendimento/" + outro + "/whatsapp/templates)", () => dommus.templates(outro));
+          await gravarConfig({ atendimentoRef: outro }).catch(() => {});
+          return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })) });
+        }
+        throw new Error("O atendimento de referência " + ref + " não existe no Conecta (404). Informe o número do Processo de um atendimento de WhatsApp do número da empresa (ex.: 00358).");
+      }
       if (!cfg.atendimentoRef) await gravarConfig({ atendimentoRef: ref }).catch(() => {});
       return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })) });
     }
