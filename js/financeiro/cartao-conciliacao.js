@@ -1362,7 +1362,7 @@ const CartaoConciliacaoBase = {
     const s = this.state;
     const marcados = new Set(s.painel.marcados);
     const q = this.chave(s.painel.busca);
-    // Títulos já usados em outras compras continuam na lista (a mesma nota pode cobrir várias compras), marcados e no fim.
+    // Títulos já usados em outras compras continuam na lista (a mesma nota pode cobrir várias compras), com aviso.
     const dosOutros = new Map();
     const porId = new Map(u.compras.map((x) => [x.id, x]));
     Object.keys(u.res).forEach((id) => {
@@ -1370,9 +1370,11 @@ const CartaoConciliacaoBase = {
       u.res[id].titulos.forEach((t) => dosOutros.set(t.chave, (dosOutros.get(t.chave) || []).concat([porId.get(id)])));
     });
     const ondeMais = (t) => (dosOutros.get(t.chave) || []).map((x) => this.dataBr(x.data).slice(0, 5) + " " + x.estabelecimento + " " + this.brl(x.valor)).join("; ");
+    // Previsões só aparecem para vincular quando "Mostrar também previsões" está marcado.
     const titulos = ((s.sienge && s.sienge.titulos) || [])
+      .filter((t) => marcados.has(t.chave) || s.mostrarPrevisoes || !(t.tipo === "previsao" || t.docPrevisao))
       .filter((t) => marcados.has(t.chave) || !q || this.chave([t.titulo, t.credor, t.documento, (t.valor / 100).toFixed(2).replace(".", ",")].join(" ")).indexOf(q) >= 0)
-      .sort((a, b) => (marcados.has(b.chave) - marcados.has(a.chave)) || (dosOutros.has(a.chave) - dosOutros.has(b.chave)) || (this.depBate(l, b) - this.depBate(l, a)) || (this.parecido(l.estabelecimento, b.credor) - this.parecido(l.estabelecimento, a.credor)) || (Math.abs(a.valor - l.valor) - Math.abs(b.valor - l.valor)));
+      .sort((a, b) => (marcados.has(b.chave) - marcados.has(a.chave)) || (this.depBate(l, b) - this.depBate(l, a)) || (this.parecido(l.estabelecimento, b.credor) - this.parecido(l.estabelecimento, a.credor)) || (Math.abs(a.valor - l.valor) - Math.abs(b.valor - l.valor)));
     const soma = ((s.sienge && s.sienge.titulos) || []).filter((t) => marcados.has(t.chave)).reduce((n, t) => n + t.valor, 0);
     const dif = soma - l.valor;
     const linhas = titulos.slice(0, 80).map((t) => `<label class="ccon-op">
