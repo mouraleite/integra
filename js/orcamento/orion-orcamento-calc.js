@@ -689,7 +689,9 @@
     const ccs = new Set([...folhas.values()].map((f) => f.cc)), planos = new Set([...folhas.values()].map((f) => f.plano));
     (o.n_real || []).forEach((a) => {
       const cc = dig(a.cc), pl = dig(a.plano), m = Number(a.mes);
-      if (!ccs.has(cc) || !planos.has(pl) || !(m >= 1 && m <= corte)) return;
+      if (!(m >= 1 && m <= corte)) return;
+      // o.realSemRef (Acompanhamento por área com departamento): o realizado do departamento entra mesmo sem orçado/forecast no par
+      if (!o.realSemRef && (!ccs.has(cc) || !planos.has(pl))) return;
       folha(cc, pl).real[m - 1] += centavos(sinalReal * Number(a.valor));
     });
     const z = () => new Array(12).fill(0);

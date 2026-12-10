@@ -337,17 +337,28 @@ OrionRealizado.detalhe = function (res, filtro, sinal) {
       documento: [m.documentIdentificationId || m.documentId, m.documentIdentificationNumber || m.documentNumber].filter(Boolean).join(" "),
       doc_nome: m.documentIdentificationName || m.documentIdentificationId || m.documentId || m.title || "",
       doc_numero: String(m.documentIdentificationNumber || m.documentNumber || ""),
-      autorizacao: (() => { // departamento do título (departamentsCosts de maior rateio; senão authorizations), como o Órion
-        let melhor = null;
-        (m.departamentsCosts || m.departmentsCosts || []).forEach((d) => { const n = String((d && (d.name || d.departmentName)) || "").trim(); const r = Number(d && d.rate) || 0; if (n && (!melhor || r > melhor.r)) melhor = { n, r }; });
-        if (melhor) return melhor.n;
-        const au = (m.authorizations || []).find((x) => x && (x.name || x.departmentName));
-        return au ? String(au.name || au.departmentName).trim() : "";
-      })(),
+      autorizacao: (OrionRealizado.departamentoSienge(m) || {}).nome || "", // departamento do título, como o Órion
       titulo: m.billId || "",
       parcela: m.installmentNumber || m.installmentId || "",
       empresa: a.empresa, cc: a.cc, plano: a.plano, mes: a.mes, valor: a.valor * s
     };
   }).sort((x, y) => (x.data < y.data ? -1 : x.data > y.data ? 1 : 0));
+};
+/** Departamento do título no Sienge, como o Órion (sienge_outcome_parse.authorization_name): o de maior rateio em
+ * departamentCosts (nome do campo no movimento bancário; departamentsCosts no /outcome); senão o 1º de authorizations.
+ * Devolve { id, nome } ou null (ex.: transferência, tarifa sem título). */
+OrionRealizado.departamentoSienge = function (m) {
+  if (!m) return null;
+  let melhor = null;
+  (m.departamentCosts || m.departamentsCosts || m.departmentsCosts || m.departmentCosts || []).forEach((d) => {
+    if (!d) return;
+    const nome = String(d.name || d.departamentName || d.departmentName || "").trim();
+    const id = d.id != null ? d.id : (d.departamentId != null ? d.departamentId : d.departmentId);
+    const r = Number(d.rate) || 0;
+    if ((nome || id != null) && (!melhor || r > melhor.r)) melhor = { id: id == null ? "" : String(id), nome, r };
+  });
+  if (melhor) return { id: melhor.id, nome: melhor.nome };
+  const au = (m.authorizations || []).find((x) => x && (x.name || x.departmentName));
+  return au ? { id: "", nome: String(au.name || au.departmentName).trim() } : null;
 };
 window.OrionRealizado = OrionRealizado;
