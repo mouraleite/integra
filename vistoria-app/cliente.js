@@ -132,7 +132,7 @@
   }
   async function notificar(titulo, corpo, tag) {
     if (!("Notification" in window) || Notification.permission !== "granted") return false;
-    const opc = { body: corpo, tag, icon: "/vistoria-app/icone-192.png?v=2", badge: "/vistoria-app/badge-96.png", data: { url: "/vistoria-app/cliente.html" } };
+    const opc = { body: corpo, tag, icon: "/vistoria-app/icone-192.png?v=2", badge: "/vistoria-app/badge-96.png?v=2", data: { url: "/vistoria-app/cliente.html" } };
     try { const r = await registrarSw(); if (r && r.showNotification) { await r.showNotification(titulo, opc); return true; } } catch (e) {}
     try { new Notification(titulo, opc); return true; } catch (e) { return false; }
   }
