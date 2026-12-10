@@ -177,8 +177,9 @@ function criarOrionAnalise(cfg) {
       if (r.sienge_department_id != null && r.sienge_department_id !== "") porSienge[String(r.sienge_department_id)] = alvo;
       if (r.nome_sienge) porNomeSienge[norm(r.nome_sienge)] = alvo;
     });
-    return (mov) => {
-      const s = R && typeof R.departamentoSienge === "function" ? R.departamentoSienge(mov) : null;
+    // recebe o departamento do Sienge ({id, nome}, do resumo gravado) ou o próprio movimento
+    return (x) => {
+      const s = x && x.nome != null && x.departamentCosts == null && x.authorizations == null ? x : (R && typeof R.departamentoSienge === "function" ? R.departamentoSienge(x) : null);
       if (!s) return resto;
       return porSienge[s.id] || porNomeSienge[norm(s.nome)] || porNome[norm(s.nome)] || resto;
     };
@@ -343,19 +344,21 @@ function criarOrionAnalise(cfg) {
       const empresas = R.empresasDosCcs([...new Set(ccs)]);
       let real = { alocacoes: [], movimentos: 0 }, realDept = false;
       if (corte >= 1 && empresas.length) {
-        this.passo = `Lendo o realizado de jan a ${this.MESES[corte - 1].toLowerCase()}/${ano} (${empresas.length} empresa(s))${depts ? " com o departamento de cada título — pode levar alguns minutos" : ""}…`; this.render();
-        if (depts && this.cadDep) {
-          // o resumo gravado não tem o título: com departamento, lê os movimentos do Sienge e filtra pelo departamento do título
-          const r = await R.buscar(ano, corte, empresas);
-          const deptDe = this.deptDoRealizado(), lista = r.lista || [], memo = new Map();
-          const dDo = (i) => { if (!memo.has(i)) memo.set(i, deptDe(lista[i])); return memo.get(i); };
+        const comDept = !!(depts && this.cadDep && typeof R.buscarRapidoDept === "function");
+        const gravadoDept = comDept && typeof R.temResumoDept === "function" ? await R.temResumoDept(ano, empresas) : false;
+        this.passo = `Lendo o realizado de jan a ${this.MESES[corte - 1].toLowerCase()}/${ano} (${empresas.length} empresa(s))${comDept ? (gravadoDept ? " com o departamento de cada título" : " com o departamento de cada título — na primeira vez pode levar alguns minutos; depois fica gravado") : ""}…`; this.render();
+        if (comDept) {
+          // resumo gravado com o departamento do Sienge de cada título (10/12/2026); só os meses que faltam vão ao Sienge
+          const r = await R.buscarRapidoDept(ano, corte, empresas);
+          const deptDe = this.deptDoRealizado(), memo = new Map();
+          const dDo = (a) => { const k = a.dep ? a.dep.id + "|" + a.dep.nome : ""; if (!memo.has(k)) memo.set(k, deptDe(a.dep)); return memo.get(k); };
           if (r26 && ano === 2026) {
             // contas comuns: peso de cada departamento = o que ele pagou da conta ÷ o total pago da conta (jan até o corte)
             const soma = {};
             r.alocacoes.forEach((a) => {
               const pl = String(a.plano == null ? "" : a.plano).replace(/\D/g, "");
               if (!r26.rateadas.has(pl)) return;
-              const d = dDo(a.i), x = soma[pl] = soma[pl] || {};
+              const d = dDo(a), x = soma[pl] = soma[pl] || {};
               x[d] = (x[d] || 0) - (Number(a.valor) || 0);
             });
             Object.keys(soma).forEach((pl) => {
@@ -364,7 +367,7 @@ function criarOrionAnalise(cfg) {
             });
           }
           const al = r.alocacoes.filter((a) => {
-            const d = dDo(a.i);
+            const d = dDo(a);
             return depts.indexOf(d) >= 0;
           });
           real = Object.assign({}, r, { alocacoes: al });
