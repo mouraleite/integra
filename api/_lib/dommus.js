@@ -93,12 +93,46 @@ async function gravarConfig(novo) {
   return valor;
 }
 
+/* 10/12/2026: o WhatsApp oficial sai sempre do número fixo da central (4020-2109, telefone público). O formato exato
+   vem dos atendimentos do Conecta; tipo de atendimento e situação inicial vêm do atendimento de referência
+   (COD ATENDIMENTO configurado, ex.: 139869). Completa uma vez e grava; não precisa configurar na Central de e-mail. */
+const NUMERO_FIXO = "40202109";
+const idOuNum = (v) => digitos(v && typeof v === "object" ? (v.id != null ? v.id : v.codigo) : v);
+async function completarConfig(cfg) {
+  const novo = {};
+  if (fim8(cfg.contatoOrigem) !== NUMERO_FIXO) {
+    let achado = "";
+    try {
+      const lista = await dommus.atendimentos(hojeIso(-30), hojeIso(), {});
+      const a = lista.find((x) => fim8(x.contato_origem) === NUMERO_FIXO);
+      achado = a ? digitos(a.contato_origem) : "";
+    } catch (e) { console.warn("[dommus] número fixo: " + e.message); }
+    novo.contatoOrigem = achado || "55" + NUMERO_FIXO;
+  }
+  if (!cfg.tipoAtendimento || !cfg.situacao) {
+    let ref = cfg.atendimentoRef ? String(cfg.atendimentoRef) : "";
+    if (!ref) { try { ref = await atendimentoReferencia({ contatoOrigem: novo.contatoOrigem || cfg.contatoOrigem }); } catch (e) {} }
+    if (ref) {
+      try {
+        const at = await dommus.atendimento(ref);
+        const t = idOuNum(at && (at.tipo_atendimento != null ? at.tipo_atendimento : at.id_tipo_atendimento));
+        const st = idOuNum(at && (at.situacao != null ? at.situacao : at.id_situacao));
+        if (!cfg.tipoAtendimento && t) novo.tipoAtendimento = t;
+        if (!cfg.situacao && st) novo.situacao = st;
+      } catch (e) { console.warn("[dommus] atendimento de referência " + ref + ": " + e.message); }
+    }
+  }
+  if (!Object.keys(novo).length) return cfg;
+  try { await gravarConfig(novo); } catch (e) { console.warn("[dommus] gravar config: " + e.message); }
+  return Object.assign({}, cfg, novo);
+}
+
 function exigirConfig(cfg) {
   const falta = [];
-  if (!cfg.contatoOrigem) falta.push("número da empresa (contato de origem)");
   if (!cfg.tipoAtendimento) falta.push("tipo de atendimento");
   if (!cfg.situacao) falta.push("situação inicial");
-  if (falta.length) throw new Error("Configure o Dommus na Central de e-mail (aba WhatsApp Dommus): " + falta.join(", ") + ".");
+  if (falta.length) throw new Error("Não achei " + falta.join(" e ") + " no atendimento de referência do Conecta"
+    + (cfg.atendimentoRef ? " (COD ATENDIMENTO " + cfg.atendimentoRef + ")" : "") + ". Confira o código em Configurar Dommus e tente de novo.");
 }
 
 async function souAdmin(req) {
@@ -176,7 +210,7 @@ async function gravarOcorrencia(linha) {
 /* Envio para um cliente (Central ou Agenda). o: { customerId, titulo, templateId, templateNome, tags, anexo, promiseDate,
    origem: "agenda"|"central", autor, atendenteEmail, operadorRetorno, envioId } */
 async function enviarParaCliente(o) {
-  const cfg = await lerConfig();
+  const cfg = await completarConfig(await lerConfig());
   exigirConfig(cfg);
   const avisos = [];
   const cli = await clienteDe(o.customerId);
@@ -389,14 +423,14 @@ async function handler(req, res) {
         if (outro && outro !== ref) {
           lista = await etapa("Templates do WhatsApp (GET /atendimento/" + outro + "/whatsapp/templates)", () => dommus.templates(outro));
           await gravarConfig({ atendimentoRef: outro }).catch(() => {});
-          return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })) });
+          return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })), numero: "4020-2109" });
         }
         // O "Processo" que aparece na tela do Conecta (ex.: 00358) não é o id da API: o 358 também deu 404.
         const lst = porque ? " A busca automática de atendimentos também falhou: " + porque + "." : (outro ? "" : " A busca automática não achou atendimentos do número da empresa nos últimos 30 dias.");
         throw new Error("O número " + ref + " não é um id de atendimento da API do Dommus (404)." + lst + " Use o COD ATENDIMENTO (1ª coluna do Filtro de pesquisa do Conecta, ex.: 146547) de um atendimento de WhatsApp do número da empresa, não o COD PROCESSO, e informe esse número aqui.");
       }
       if (!cfg.atendimentoRef) await gravarConfig({ atendimentoRef: ref }).catch(() => {});
-      return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })) });
+      return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })), numero: "4020-2109" });
     }
     if (acao === "enviar") {
       const quem = String(req.integraEmail || "").toLowerCase();

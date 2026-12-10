@@ -104,6 +104,7 @@ window.DommusWhats = {
         <button type="button" class="tvig-ico" style="margin-left:auto" data-x>✕</button></div>
       <div class="cxr-mcorpo dmw-corpo">
         <label class="dmw-rot">Template aprovado<select id="dmw-tpl" class="cem-campo"><option value="">Carregando…</option></select></label>
+        <p class="cxr-sub" style="margin:4px 0 0">📱 Sai do número fixo da central: <b>4020-2109</b> · template aprovado no Conecta Dommus.</p>
         <div id="dmw-vars"></div>
         <label class="dmw-rot">Retorno na agenda<input id="dmw-retorno" class="cem-campo" type="date" value="${this.esc(retornoPadrao)}"></label>
         <label class="dmw-rot">PDF para mandar depois do template (opcional)<input id="dmw-pdf" type="file" accept="application/pdf"></label>
