@@ -311,7 +311,7 @@ const AdiantamentosApp = {
     if (s.dados) {
       // Lista de departamentos para a escolha manual; e refaz os achados pelo critério antigo (título ADTO).
       this.catalogoDepartamentos().then(() => this.render());
-      const semCc = (x) => (x.tipo === "Pedido" || x.tipo === "Contrato") && !x.ccBuscadoEm;
+      const semCc = (x) => (x.tipo === "Pedido" || x.tipo === "Contrato") && (!x.ccBuscadoEm || !x.pgBuscadoEm);
       if (s.dados.docs.some((x) => semCc(x) || (!x.depManual && (x.depOrigem === "ADTO" || x.depOrigem === "previsão" || (x.departamento && !x.depOrigem))))) {
         this.buscarDepartamentos(false);
       }
@@ -362,6 +362,7 @@ const AdiantamentosApp = {
         anterior[d.chave] = d.saldo;
         if (d.departamento || d.depManual) deps[d.chave] = { departamento: d.departamento, titulos: d.titulos || [], depOrigem: d.depOrigem || "", depTodos: d.depTodos || [], depManual: d.depManual || "" };
         if (d.ccBuscadoEm) deps[d.chave] = Object.assign(deps[d.chave] || {}, { centroCusto: d.centroCusto || "", ccBuscadoEm: d.ccBuscadoEm });
+        if (d.pgBuscadoEm) deps[d.chave] = Object.assign(deps[d.chave] || {}, { adtoTitulos: d.adtoTitulos || [], pgBuscadoEm: d.pgBuscadoEm });
       });
     }
     lido.docs.forEach((d) => {
@@ -496,6 +497,33 @@ const AdiantamentosApp = {
     return "";
   },
 
+  /** Formas de pagamento das parcelas do título (GET /bills/{id}/installments → paymentType). */
+  async formasDePagamento(billId) {
+    this._formasPg = this._formasPg || {};
+    if (this._formasPg[billId]) return this._formasPg[billId];
+    const r = await window.siengeFetchWithRetry("/bills/" + encodeURIComponent(billId) + "/installments", 2);
+    const lista = (r && r.results) || (Array.isArray(r) ? r : []);
+    const formas = [...new Set(lista.map((p) => String((p && p.paymentType) || "").trim()).filter(Boolean))];
+    this._formasPg[billId] = formas;
+    return formas;
+  },
+
+  /** Título ADTO de um movimento de adiantamento: mesmo valor, sem repetir título. */
+  titulosDosMovimentos(d) {
+    const livres = (d.adtoTitulos || []).slice();
+    const mapa = new Map();
+    d.movimentos.forEach((m, i) => {
+      if (this.classe(m.tipo) !== "adiantado") return;
+      const k = livres.findIndex((t) => Math.abs(t.valor - m.valor) < 0.01);
+      if (k >= 0) { mapa.set(i, livres[k]); livres.splice(k, 1); }
+    });
+    return mapa;
+  },
+
+  pagoNoCartao(d) {
+    return (d.adtoTitulos || []).some((t) => (t.formas || []).some((f) => /cart[aã]o/i.test(f)));
+  },
+
   async departamentoDoContrato(doc, catalogo) {
     const r = await window.siengeFetchWithRetry("/supply-contracts?documentId=CT&contractNumber=" + encodeURIComponent(doc.numero), 2);
     let lista = (r && r.results) || (r && r.contractNumber != null ? [r] : []);
@@ -539,8 +567,9 @@ const AdiantamentosApp = {
         const nums = this.numerosDoDocumento(b.documentNumber);
         alvo.forEach((doc) => {
           if (nums.indexOf(doc.numero) < 0) return;
-          const a = achados[doc.chave] = achados[doc.chave] || { deps: {}, ccs: {}, titulos: new Set() };
+          const a = achados[doc.chave] = achados[doc.chave] || { deps: {}, ccs: {}, titulos: new Set(), adtos: {} };
           a.titulos.add(String(b.billId));
+          if (tipo === "ADTO") a.adtos[String(b.billId)] = { billId: String(b.billId), documento: String(b.documentNumber || "").trim(), valor: Number(b.originalAmount) || 0, emissao: b.issueDate || "" };
           (b.paymentsCategories || []).forEach((c) => {
             if (!c || c.costCenterId == null || c.costCenterId === "") return;
             const id = String(c.costCenterId);
@@ -561,7 +590,7 @@ const AdiantamentosApp = {
       const a = achados[k];
       const ordem = Object.keys(a.deps).sort((x, y) => (a.deps[y].qtd - a.deps[x].qtd) || (a.deps[y].valor - a.deps[x].valor));
       const ccs = Object.keys(a.ccs).sort((x, y) => (a.ccs[y].qtd - a.ccs[x].qtd) || x.localeCompare(y));
-      out[k] = { departamento: ordem[0] || "", todos: ordem, titulos: [...a.titulos],
+      out[k] = { departamento: ordem[0] || "", todos: ordem, titulos: [...a.titulos], adtos: Object.values(a.adtos),
         centroCusto: ccs.map((id) => (a.ccs[id].nome ? id + " - " + a.ccs[id].nome : id)).join(" · ") };
     });
     return { porDoc: out, falha };
@@ -580,7 +609,9 @@ const AdiantamentosApp = {
     const alvo = d.docs.filter((x) => !x.depManual && (todos || !x.departamento || !x.depOrigem || x.depOrigem === "ADTO" || x.depOrigem === "previsão"));
     // Centro de custo: buscado uma vez por pedido/contrato (de novo só no Atualizar).
     const alvoCc = d.docs.filter((x) => (x.tipo === "Pedido" || x.tipo === "Contrato") && (todos || !x.ccBuscadoEm));
-    if (!alvo.length && !alvoCc.length) return;
+    // Forma de pagamento dos títulos ADTO (cartão de crédito etc.): uma vez por pedido/contrato.
+    const alvoPg = d.docs.filter((x) => (x.tipo === "Pedido" || x.tipo === "Contrato") && (todos || !x.pgBuscadoEm));
+    if (!alvo.length && !alvoCc.length && !alvoPg.length) return;
     s.dep.buscando = true;
     s.erro = "";
     this.render();
@@ -619,7 +650,7 @@ const AdiantamentosApp = {
       } catch (e) { ccResto.push(doc); }
     }
     let falha = "";
-    const varrer = [...new Set(resto.concat(ccResto))];
+    const varrer = [...new Set(resto.concat(ccResto, alvoPg))];
     if (varrer.length) {
       const r = await this.departamentosPelosTitulos(varrer, catalogo);
       falha = r.falha;
@@ -628,6 +659,20 @@ const AdiantamentosApp = {
         doc.centroCusto = (a && a.centroCusto) || "";
         if (!falha || doc.centroCusto) doc.ccBuscadoEm = new Date().toISOString();
       });
+      n = 0;
+      for (const doc of alvoPg) {
+        n += 1;
+        s.dep.progresso = "Buscando a forma de pagamento dos adiantamentos… " + doc.rotulo + " (" + n + " de " + alvoPg.length + ")";
+        this.pintarProgresso();
+        const a = r.porDoc[doc.chave];
+        const titulos = (a && a.adtos) || [];
+        let erro = false;
+        for (const t of titulos) {
+          try { t.formas = await this.formasDePagamento(t.billId); } catch (e) { t.formas = []; erro = true; }
+        }
+        doc.adtoTitulos = titulos;
+        if (!erro && (!falha || titulos.length)) doc.pgBuscadoEm = new Date().toISOString();
+      }
       resto.forEach((doc) => {
         const a = r.porDoc[doc.chave];
         doc.departamento = a ? a.departamento : "";
@@ -775,23 +820,32 @@ const AdiantamentosApp = {
       <td class="is-center">${desde}</td>
       <td class="is-center"${!ultAbat && base ? ` title="Sem abatimento: dias desde o adiantamento de ${this.esc(this.dataBr(base))}"` : ""}>${dias != null && base ? dias + (velho ? ` <span class="cc-selo-alerta">+60</span>` : "") : "—"}</td>
       <td class="is-right">${this.variacao(d)}</td>
-      <td class="is-center">${d.cartao ? `<span class="adto-tag" title="A observação fala de cartão / mídia digital">Cartão</span>` : ""}</td>
+      <td class="is-center">${this.pagoNoCartao(d) ? `<span class="adto-tag" title="Adiantamento pago no cartão de crédito (forma de pagamento do título no Sienge)">Cartão</span>` : (d.cartao ? `<span class="adto-tag" title="A observação fala de cartão / mídia digital">Cartão</span>` : "")}</td>
     </tr>`;
     if (aberto) {
-      const movs = d.movimentos.map((m) => `<tr>
+      const titMov = this.titulosDosMovimentos(d);
+      const pgCol = (m, i) => {
+        if (this.classe(m.tipo) !== "adiantado") return "—";
+        const t = titMov.get(i);
+        if (!t) return `<span class="adto-cinza">${d.pgBuscadoEm ? "não achado" : (this.state.dep.buscando ? "buscando…" : "—")}</span>`;
+        const f = (t.formas || []).join(" / ") || "não informado";
+        return `<span title="Título ${this.esc(t.billId)} no Sienge">${/cart[aã]o/i.test(f) ? `<span class="adto-tag">${this.esc(f)}</span>` : this.esc(f)}</span>`;
+      };
+      const movs = d.movimentos.map((m, i) => `<tr>
           <td>${this.dataBr(m.data)}</td>
           <td>${m.venc ? this.dataBr(m.venc) : "—"}</td>
           <td>${this.esc(m.documento || "—")}</td>
           <td>${this.esc(m.tipo)}</td>
           <td class="is-right">${this.sinal(m.tipo) > 0 ? "" : "−"}${this.esc(this.moeda(m.valor))}</td>
           <td class="is-right">${m.saldo != null ? this.esc(this.moeda(m.saldo)) : "—"}</td>
+          <td>${pgCol(m, i)}</td>
           <td class="adto-obs">${this.esc(m.obs)}</td>
         </tr>`).join("");
       html += `<tr class="adto-det"><td></td><td colspan="12">
         ${d.saldoInicial ? `<p class="adto-dica">Saldo vindo de antes de ${this.dataBr(this.state.dados.aPartirDe)}: <strong>${this.esc(this.moeda(d.saldoInicial))}</strong></p>` : ""}
         <table class="cc-table adto-movs">
-          <colgroup><col style="width:80px"><col style="width:80px"><col style="width:150px"><col style="width:130px"><col style="width:110px"><col style="width:110px"><col></colgroup>
-          <thead><tr><th>Data</th><th>Vencto</th><th>Documento</th><th>Tipo do mov.</th><th class="is-right">Valor</th><th class="is-right">Saldo</th><th>Observação</th></tr></thead>
+          <colgroup><col style="width:80px"><col style="width:80px"><col style="width:150px"><col style="width:130px"><col style="width:110px"><col style="width:110px"><col style="width:140px"><col></colgroup>
+          <thead><tr><th>Data</th><th>Vencto</th><th>Documento</th><th>Tipo do mov.</th><th class="is-right">Valor</th><th class="is-right">Saldo</th><th>Pagamento</th><th>Observação</th></tr></thead>
           <tbody>${movs}</tbody>
         </table>
         <p class="adto-dica adto-depsel">Departamento: <strong>${this.esc(d.departamento || "não achado")}</strong>${this.origemTexto(d) ? " · " + this.esc(this.origemTexto(d)) : ""}.
