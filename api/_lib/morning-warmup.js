@@ -410,7 +410,9 @@ async function runMarketingBudget(opts) {
   const ant = (docR.data && docR.data.valor) || {};
   const mesmoDia = ant.dia === hoje && ant.inicio === inicio && ant.regra === MKT_REGRA && !(opts && opts.refazer);
   const feitos = {};
-  if (mesmoDia) (ant.empreendimentos || []).forEach((x) => { if (x && x.cc) feitos[x.cc] = x; });
+  // 10/12/2026: empreendimento que ficou com erro do Sienge é calculado de novo na próxima chamada (a rotina de
+  // hora em hora refaz quando o Sienge volta); o último resultado bom continua guardado até lá.
+  if (mesmoDia) (ant.empreendimentos || []).forEach((x) => { if (x && x.cc && !x.erro) feitos[x.cc] = x; });
   const ents = cfgs.map((c) => {
     const id = String(c.id), o = obra.get(id) || {};
     const vgv = Number(o.vgv) > 0 ? Number(o.vgv) : (Number((ccv.get(id) || {}).valor_vgv) || 0);
@@ -526,7 +528,14 @@ async function comercialBatimentoHandler(req, res) {
         for (let t = 0; t < 3 && !res; t++) {
           try {
             const r = await fetch(`${SIENGE_API_BASE}${path}${sep}limit=200&offset=${off}`, { headers: { Authorization: SIENGE_AUTH, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
-            if (r.status === 429 || r.status >= 500) { ultimo = new Error("Sienge " + r.status); await new Promise((ok) => setTimeout(ok, 1500 * (t + 1))); continue; }
+            if (r.status === 429) {
+              // Limite de chamadas do Sienge: espera o que ele pedir (Retry-After) ou 5 s.
+              ultimo = new Error("Sienge 429 (limite de chamadas)");
+              const ra = Number(r.headers.get("retry-after"));
+              await new Promise((ok) => setTimeout(ok, Math.min(Number.isFinite(ra) && ra > 0 ? ra * 1000 : 5000, 10000)));
+              continue;
+            }
+            if (r.status >= 500) { ultimo = new Error("Sienge " + r.status); await new Promise((ok) => setTimeout(ok, 1500 * (t + 1))); continue; }
             if (!r.ok) throw new Error("Sienge " + r.status);
             const tx = await r.text();
             res = tx ? JSON.parse(tx) : {};

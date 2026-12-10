@@ -37,9 +37,11 @@
     est.carregando = false;
     pintar();
     vigiar();
-    if (formatoAntigo(est.dados) && !est.autoRefeito && !est.recalculando) { est.autoRefeito = true; recalcular(true); }
+    // 10/12/2026: cálculo que só tem erro do Sienge (nenhum empreendimento com dados) também é refeito ao abrir, uma vez.
+    if ((formatoAntigo(est.dados) || soErro(est.dados)) && !est.autoRefeito && !est.recalculando) { est.autoRefeito = true; recalcular(true); }
   }
 
+  const soErro = (D) => !!(D && (D.empreendimentos || []).length && (D.empreendimentos || []).every((e) => e && e.erro && !Array.isArray(e.categorias)));
   // Documento gravado antes de 10/12/2026: contas só com {nome, valor}, sem a lista de pagamentos.
   function formatoAntigo(D) {
     // 10/12/2026: também sem a lista de previsões pendentes (aba Previsões).
