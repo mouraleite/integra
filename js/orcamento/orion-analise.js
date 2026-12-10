@@ -137,10 +137,12 @@ function criarOrionAnalise(cfg) {
     const doGrupo = (pl) => {
       let g = R ? R.grupoDe(pl) : null, n = 0;
       while (g && n++ < 20) {
-        const cod = String((grupos[g] || {}).code || (grupos[g] || {}).codigo || "").trim();
-        const k = chaves.find((x) => cod === x || cod.indexOf(x + ".") === 0);
+        const x = grupos[g] || {};
+        // código do grupo: campo code/codigo; na Visão DFC do Integra ele vem no nome ("05.04 PESSOAL") e no id ("g_05_04")
+        const cod = String(x.code || x.codigo || (String(x.name || x.nome || "").match(/^\d+(\.\d+)*/) || [""])[0] || String(g).replace(/^g_/, "").replace(/_/g, ".")).trim();
+        const k = chaves.find((c) => cod === c || cod.indexOf(c + ".") === 0);
         if (k) return RG.grupos[k];
-        g = (grupos[g] || {}).parentId;
+        g = x.parentId;
       }
       return "";
     };
