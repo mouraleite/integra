@@ -1093,7 +1093,7 @@ const AdiantamentosApp = {
       <div class="cc-scroll">
         <table class="cc-table is-confortavel adto-table">
           <colgroup>
-            <col style="width:32px"><col style="width:120px"><col style="width:20%"><col><col style="width:122px"><col style="width:122px"><col style="width:122px">
+            <col style="width:32px"><col style="width:112px"><col style="width:17%"><col><col style="width:122px"><col style="width:122px"><col style="width:122px">
             <col style="width:134px"><col style="width:140px"><col style="width:84px"><col style="width:76px">
           </colgroup>
           <thead><tr>
