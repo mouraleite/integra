@@ -15,7 +15,9 @@
     { id: "C", nome: "Reservados", um: "Reservado", cor: "c" }
   ];
   const SITUACAO = { V: "Vendido", D: "Disponível", R: "Reserva técnica", C: "Reservado", E: "Permuta", M: "Mútuo", P: "Proposta", L: "Locado", G: "Terceiros" };
-  const est = { raiz: null, carregando: false, erro: "", lotes: null, atualizado: "", filtro: "", busca: "", abertos: {}, esgotados: false, lote: {} };
+  const est = { raiz: null, carregando: false, erro: "", lotes: null, atualizado: "", filtro: "", busca: "", abertos: {}, esgotados: false, lote: {},
+    // 10/12/2026: filtros escondidos (empresa, empreendimento, cidade), como em Vendas.
+    filtrosAbertos: false, fEmpresa: "", fEmp: "", fCidade: "", empresas: null };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
   const pc = (n, t) => (t ? (n / t * 100).toLocaleString("pt-BR", { maximumFractionDigits: n / t * 100 < 10 ? 1 : 0 }) : "0") + "%";
@@ -56,6 +58,60 @@
     }
     est.carregando = false;
     pintar();
+    if (est.lotes && !est.empresas) carregarEmpresas();
+  }
+
+  /** Empresa de cada empreendimento: lista de empreendimentos do Sienge (companyId), guardada no aparelho por 1 dia. */
+  const CHAVE_EMPRESAS = "integra-celular-estoque-empresas";
+  async function carregarEmpresas() {
+    try {
+      const c = JSON.parse(localStorage.getItem(CHAVE_EMPRESAS) || "null");
+      if (c && Date.now() - c.em < 864e5 && c.porCc) { est.empresas = c; pintar(); return; }
+    } catch (e) {}
+    if (typeof window.siengeFetchWithRetry !== "function") return;
+    try {
+      const porCc = {}, nomes = {};
+      for (let off = 0; off < 5000; off += 200) {
+        const r = await window.siengeFetchWithRetry(`/enterprises?limit=200&offset=${off}`);
+        const l = (r && r.results) || [];
+        l.forEach((e) => {
+          if (!e || e.id == null) return;
+          const id = e.companyId != null ? e.companyId : (e.idCompany != null ? e.idCompany : (e.company && e.company.id));
+          if (id == null || id === "") return;
+          porCc[String(e.id)] = String(id);
+          if (e.companyName && !nomes[String(id)]) nomes[String(id)] = String(e.companyName);
+        });
+        if (l.length < 200) break;
+      }
+      try {
+        const r = await window.siengeFetchWithRetry("/companies?limit=200");
+        ((r && r.results) || []).forEach((x) => { if (x && x.id != null) nomes[String(x.id)] = String(x.tradeName || x.name || nomes[String(x.id)] || ""); });
+      } catch (e) {}
+      est.empresas = { em: Date.now(), porCc, nomes };
+      try { localStorage.setItem(CHAVE_EMPRESAS, JSON.stringify(est.empresas)); } catch (e) {}
+    } catch (e) {
+      est.empresas = { em: Date.now(), porCc: {}, nomes: {}, erro: (e && e.message) || String(e) };
+    }
+    pintar();
+  }
+  const cidadeDe = (nome) => (String(nome || "").includes(" - ") ? String(nome).split(" - ")[0] : String(nome || "")).trim().toUpperCase() || "OUTROS";
+  const empresaDoCc = (cc) => (est.empresas && est.empresas.porCc[String(cc)]) || "";
+
+  function painelFiltros(grupos) {
+    const opt = (v, rot, atual) => `<option value="${esc(v)}" ${v === atual ? "selected" : ""}>${esc(rot)}</option>`;
+    const chaves = Object.keys(grupos);
+    const empIds = [...new Set(chaves.map((k) => empresaDoCc(k.split("|")[0])).filter(Boolean))].sort((a, b) => (Number(a) || 9e9) - (Number(b) || 9e9));
+    const cidades = [...new Set(chaves.map((k) => cidadeDe(k.split("|")[1])))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const emps = chaves.filter((k) => (!est.fEmpresa || empresaDoCc(k.split("|")[0]) === est.fEmpresa) && (!est.fCidade || cidadeDe(k.split("|")[1]) === est.fCidade))
+      .sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+    const nomeEmp = (id) => id + " - " + ((est.empresas && est.empresas.nomes[id]) || "Empresa " + id);
+    return `<div class="card vd-fpainel">
+      <label>Empresa${!est.empresas ? " <small>(carregando…)</small>" : est.empresas.erro ? " <small>(indisponível agora)</small>" : ""}<select id="es-f-empresa" ${empIds.length ? "" : "disabled"}>${opt("", "Todas as empresas", est.fEmpresa)}${empIds.map((id) => opt(id, nomeEmp(id), est.fEmpresa)).join("")}</select></label>
+      <label>Empreendimento<select id="es-f-emp">${opt("", "Todos os empreendimentos", est.fEmp)}${emps.map((k) => opt(k, k.replace("|", " · "), est.fEmp)).join("")}</select></label>
+      <label>Cidade<select id="es-f-cidade">${opt("", "Todas as cidades", est.fCidade)}${cidades.map((c) => opt(c, c, est.fCidade)).join("")}</select></label>
+      <div class="vd-busca"><input type="search" id="es-busca" placeholder="Buscar empreendimento ou lote" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="es-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>
+      ${[est.fEmpresa, est.fEmp, est.fCidade, est.busca].some(Boolean) ? `<button type="button" class="vd-link" id="es-f-limpar">Limpar filtros</button>` : ""}
+    </div>`;
   }
 
   const ordemNome = (a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true });
@@ -97,7 +153,7 @@
     return `${resumo}
       <div class="es-leg"><span><i class="v"></i>Vendido</span><span><i class="d"></i>Disponível</span><span><i class="r"></i>Reserva técnica</span><span><i class="c"></i>Reservado</span>${outros ? `<span><i class="x"></i>Outros</span>` : ""}</div>
       ${det}
-      <div class="es-espelho">${grade}</div>`;
+      <div class="es-espelho"><div class="es-esp-tit">Espelho dos lotes (terrenos), por quadra</div>${grade}</div>`;
   }
 
   function pintar() {
@@ -114,6 +170,9 @@
     const grupos = {};
     est.lotes.forEach((l) => { const k = l.cc + "|" + l.emp; (grupos[k] = grupos[k] || []).push(l); });
     let chaves = Object.keys(grupos);
+    if (est.fEmpresa) chaves = chaves.filter((k) => empresaDoCc(k.split("|")[0]) === est.fEmpresa);
+    if (est.fCidade) chaves = chaves.filter((k) => cidadeDe(k.split("|")[1]) === est.fCidade);
+    if (est.fEmp) chaves = chaves.filter((k) => k === est.fEmp);
     if (q) chaves = chaves.filter((k) => dobra(k).indexOf(q) >= 0 || grupos[k].some((l) => dobra(l.nome).indexOf(q) >= 0));
     const cont = (arr, t) => arr.filter((l) => l.tipo === t).length;
     const todos = chaves.reduce((a, k) => a.concat(grupos[k]), []);
@@ -123,14 +182,14 @@
 
     const temEstoque = (k) => grupos[k].some((l) => l.tipo === "D" || l.tipo === "R" || l.tipo === "C");
     const passa = (k) => (est.filtro ? cont(grupos[k], est.filtro) > 0 : temEstoque(k));
-    const visiveis = chaves.filter((k) => passa(k) || (q && chaves.length <= 3))
+    const visiveis = chaves.filter((k) => passa(k) || (q && chaves.length <= 3) || k === est.fEmp)
       .sort((a, b) => cont(grupos[b], "D") - cont(grupos[a], "D") || a.localeCompare(b, "pt-BR", { numeric: true }));
     const esgotados = est.filtro ? [] : chaves.filter((k) => visiveis.indexOf(k) < 0).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
 
     const linha = (k) => {
       const l = grupos[k];
       const [cc, nome] = k.split("|");
-      const aberto = !!est.abertos[k] || (q && chaves.length <= 2);
+      const aberto = !!est.abertos[k] || (q && chaves.length <= 2) || (!!est.fEmp && chaves.length === 1);
       const d = cont(l, "D"), r = cont(l, "R"), c = cont(l, "C");
       const tags = [d ? `<i class="es-t d">${int(d)} disp. · ${pc(d, l.length)}</i>` : "", r ? `<i class="es-t r">${int(r)} res. técnica · ${pc(r, l.length)}</i>` : "", c ? `<i class="es-t c">${int(c)} reserv. · ${pc(c, l.length)}</i>` : ""].join("") || `<i class="es-t v">100% vendido</i>`;
       return `<div class="rk-emp-box">
@@ -139,11 +198,12 @@
       </div>`;
     };
 
+    const nFiltros = [est.fEmpresa, est.fEmp, est.fCidade, est.busca].filter(Boolean).length;
     const dia = est.atualizado ? est.atualizado.slice(8, 10) + "/" + est.atualizado.slice(5, 7) : "";
     raiz.innerHTML = `
-      <div class="vd-barra"><span>Posição do Sienge${dia ? " de " + dia : ""}</span><button type="button" id="es-recarregar">Recarregar</button></div>
+      <div class="vd-barra"><span>Posição do Sienge${dia ? " de " + dia : ""}</span><span class="es-acoes"><button type="button" class="vd-fbtn${nFiltros ? " on" : ""}" id="es-fbtn">Filtros${nFiltros ? " (" + nFiltros + ")" : ""} ${est.filtrosAbertos ? "▴" : "▾"}</button><button type="button" id="es-recarregar">Recarregar</button></span></div>
+      ${est.filtrosAbertos ? painelFiltros(grupos) : ""}
       <div class="es-cards">${cards}</div>
-      <div class="vd-busca"><input type="search" id="es-busca" placeholder="Buscar empreendimento ou lote" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="es-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>
       <div class="card rk-emps">${visiveis.map(linha).join("") || `<p class="rk-vazio">Nenhum empreendimento com esse filtro.</p>`}
         ${esgotados.length ? (est.esgotados ? esgotados.map(linha).join("") : "") + `<button type="button" class="es-mais" id="es-esgotados">${est.esgotados ? "Esconder os 100% vendidos" : `Ver os ${int(esgotados.length)} empreendimentos 100% vendidos`}</button>` : ""}
       </div>
@@ -157,11 +217,17 @@
     raiz.querySelectorAll("[data-lote]").forEach((b) => {
       b.onclick = () => { const k = b.getAttribute("data-k"), id = b.getAttribute("data-lote"); est.lote[k] = est.lote[k] === id ? "" : id; pintar(); };
     });
+    const fb = raiz.querySelector("#es-fbtn");
+    if (fb) fb.onclick = () => { est.filtrosAbertos = !est.filtrosAbertos; pintar(); };
+    const sel = (id, campo) => { const el = raiz.querySelector(id); if (el) el.onchange = () => { est[campo] = el.value; if (campo !== "fEmp") est.fEmp = ""; if (campo === "fEmp" && el.value) est.abertos[el.value] = true; pintar(); }; };
+    sel("#es-f-empresa", "fEmpresa"); sel("#es-f-emp", "fEmp"); sel("#es-f-cidade", "fCidade");
+    const lf = raiz.querySelector("#es-f-limpar");
+    if (lf) lf.onclick = () => { est.fEmpresa = ""; est.fEmp = ""; est.fCidade = ""; est.busca = ""; pintar(); };
     const eg = raiz.querySelector("#es-esgotados");
     if (eg) eg.onclick = () => { est.esgotados = !est.esgotados; pintar(); };
     const busca = raiz.querySelector("#es-busca");
     let espera = null;
-    busca.oninput = () => {
+    if (busca) busca.oninput = () => {
       clearTimeout(espera);
       espera = setTimeout(() => {
         const pos = busca.selectionStart;

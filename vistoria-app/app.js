@@ -36,7 +36,7 @@
     { id: "mkt", nome: "MKT", icone: "📣", texto: "Budget de marketing: verba disponível, comprometido e custo por venda",
       pode: (u, perms) => temAcao(perms, "sub_mkt_geral_budget") },
     // 10/12/2026: lotes disponíveis, em reserva técnica e reservados. Mesma permissão da Posição de estoque.
-    { id: "estoque", nome: "Estoque", icone: "🏘️", texto: "Lotes disponíveis, em reserva técnica e reservados",
+    { id: "estoque", nome: "Estoque", icone: "🗺️", texto: "Lotes disponíveis, em reserva técnica e reservados",
       pode: (u, perms) => temAcao(perms, "sub_com_geral_estoque") || temAcao(perms, "sub_com_geral_dashboard") }
   ];
   const liberados = () => MODULOS.filter((m) => estado.admin || m.pode(estado.usuario, estado.perms));
