@@ -11,7 +11,7 @@ function criarOrionAnalise(cfg) {
   ano: String(new Date().getFullYear()),
   cfg,
   tipo: cfg.tipoFixo || "DESPESAS", diretoria: "", dept: "TODOS", versao: "", base: cfg.grupoPermitido ? "orcamento_ano" : "orcamento", corte: null,
-  ver: "real_fc", planos: [], plAberto: false, plBusca: "", diretorias: [], dirAberto: false, dirBusca: "", maisAberto: false, visao: "individual", meses: [], mesAberto: false, mesBusca: "", _req: 0, grupo: "", grupos: [], grpAberto: false, grpBusca: "", cc: "", ccs: [], ccAberto: false, ccBusca: "",
+  ver: "real_fc", planos: [], plAberto: false, plBusca: "", diretorias: [], dirAberto: false, dirBusca: "", maisAberto: false, visao: "individual", meses: [], mesAberto: false, mesBusca: "", anos: [], anoAberto: false, anoBusca: "", anoRefSel: null, _req: 0, grupo: "", grupos: [], grpAberto: false, grpBusca: "", cc: "", ccs: [], ccAberto: false, ccBusca: "",
   empresas: [], empAberto: false, empBusca: "",
   series: { n: true, ref: true, n_mldu: false, ref_mldu: false }, colunas: "mensal",
   cabs: { orcamentos: null, forecasts: null },
@@ -119,7 +119,9 @@ function criarOrionAnalise(cfg) {
       if (["real_fc", "forecast", "orcamento"].indexOf(pr.ver) >= 0) this.ver = pr.ver;
       this.maisAberto = !!pr.maisAberto;
       const anosOk = [...new Set(this.cabs.forecasts.concat(this.cabs.orcamentos).map((c) => String(c.ano)))];
-      if (pr.ano && anosOk.indexOf(String(pr.ano)) >= 0 && String(pr.ano) !== String(this.ano)) { this.ano = String(pr.ano); this.versao = ""; }
+      const okAnos = this.anosLista().map(String);
+      this.anos = (Array.isArray(pr.anos) ? pr.anos : pr.ano ? [pr.ano] : []).map(String).filter((a) => okAnos.indexOf(a) >= 0);
+      void anosOk;
       this.meses = Array.isArray(pr.meses) ? pr.meses.map(String).filter((x) => x === "__nenhum__" || (Number(x) >= 1 && Number(x) <= 12)) : [];
       this.corte = null;
       this.aplicarVisao(pr.visao === "consolidada" ? "consolidada" : "individual");
@@ -145,6 +147,32 @@ function criarOrionAnalise(cfg) {
     if (!a || String(a) === String(this.ano)) return;
     this.ano = String(a); this.versao = ""; this.corte = null;
     this.guardarPrefs(); this.calcular();
+  },
+  /** Ano do último mês fechado (hoje: o ano corrente, se já fechou algum mês dele; senão o anterior). */
+  anoAtual() {
+    const y = new Date().getFullYear(), C = this.C();
+    return C && C.corteForecast(this.fechamento || [], y) > 0 ? y : y - 1;
+  },
+  /** Anos da lista: os que têm orçado ou forecast, mais o anterior ao mais antigo (para comparar com o realizado). */
+  anosLista() {
+    const l = [...new Set((this.cabs.forecasts || []).concat(this.cabs.orcamentos || []).map((c) => Number(c.ano)).filter(Boolean))];
+    if (!l.length) l.push(Number(this.ano));
+    l.push(Math.min(...l) - 1);
+    return [...new Set(l)].sort((a, b) => b - a);
+  },
+  /** Anos marcados → ano visto, ano da referência e tipo da referência (10/12/2026, pedido do Marcelo):
+   * o visto é o marcado mais perto do ano atual; outro ano mais novo = orçado dele, mais velho = realizado dele;
+   * um ano só = orçado do mesmo ano (com "Orçado" em O que ver, o realizado do ano anterior). */
+  resolverAnos() {
+    const atual = this.anoAtual();
+    let sel = (this.anos || []).map(Number).filter(Boolean).sort((a, b) => a - b);
+    if (!sel.length) sel = [this.anosLista().indexOf(atual) >= 0 ? atual : Number(this.ano)];
+    const visto = sel.slice().sort((a, b) => Math.abs(a - atual) - Math.abs(b - atual) || a - b)[0];
+    const outros = sel.filter((a) => a !== visto);
+    if (!outros.length) return this.ver === "orcamento" ? { visto, ref: visto - 1, base: "realizado_ant", sel } : { visto, ref: visto, base: "orcamento_ano", sel };
+    const novos = outros.filter((a) => a > visto), velhos = outros.filter((a) => a < visto);
+    const ref = novos.length ? novos[0] : velhos[velhos.length - 1];
+    return { visto, ref, base: ref > visto ? "orcamento" : "realizado_ant", sel };
   },
   /** Meses marcados da tela por área: null = ano inteiro; [] = nenhum; senão a lista (1 a 12). */
   mesesSel() {
@@ -178,7 +206,7 @@ function criarOrionAnalise(cfg) {
   /** Última escolha da tela por área, guardada no navegador (departamento, comparação, o que ver, sanfona). */
   guardarPrefs() {
     if (!cfg.grupoPermitido) return;
-    try { localStorage.setItem("oan-area-prefs", JSON.stringify({ dept: this.dept, base: this.base, ver: this.ver, maisAberto: !!this.maisAberto, visao: this.visao, ano: String(this.ano), meses: this.meses })); } catch (e) { /* sem localStorage */ }
+    try { localStorage.setItem("oan-area-prefs", JSON.stringify({ dept: this.dept, base: this.base, ver: this.ver, maisAberto: !!this.maisAberto, visao: this.visao, anos: this.anos, meses: this.meses })); } catch (e) { /* sem localStorage */ }
   },
   lerPrefs() { try { return JSON.parse(localStorage.getItem("oan-area-prefs") || "null") || null; } catch (e) { return null; } },
   /** Departamento do cadastro em que o usuário está (lista de e-mails do departamento). */
@@ -402,10 +430,15 @@ function criarOrionAnalise(cfg) {
     this.carregando = true; this.erro = ""; this.dados = null; this.render();
     try {
       if (!R) throw new Error("Arquivo do realizado não carregou. Recarregue a página.");
+      if (cfg.grupoPermitido) {
+        const ra = this.resolverAnos();
+        if (String(ra.visto) !== String(this.ano)) { this.ano = String(ra.visto); this.versao = ""; }
+        this.base = ra.base; this.anoRefSel = ra.ref;
+      }
       const base = ["forecast", "orcamento_ano", "realizado_ant"].indexOf(this.base) >= 0 ? this.base : "orcamento";
       // o que ver (tela por área): realizado + forecast (padrão), o forecast inteiro ou o orçado do ano
       const modo = cfg.grupoPermitido && ["forecast", "orcamento"].indexOf(this.ver) >= 0 ? this.ver : "real_fc";
-      const ano = Number(this.ano), anoRef = base === "orcamento_ano" ? ano : base === "realizado_ant" ? ano - 1 : ano + 1, tipo = this.tipo === "RECEITAS" ? "RECEITAS" : "DESPESAS", nomeT = tipo === "RECEITAS" ? "receitas" : "despesas";
+      const ano = Number(this.ano), anoRef = cfg.grupoPermitido && this.anoRefSel ? Number(this.anoRefSel) : base === "orcamento_ano" ? ano : base === "realizado_ant" ? ano - 1 : ano + 1, tipo = this.tipo === "RECEITAS" ? "RECEITAS" : "DESPESAS", nomeT = tipo === "RECEITAS" ? "receitas" : "despesas";
       const depts = this.deptsFiltro();
       const doDept = (c) => !depts || depts.indexOf(String(c.departamento ? c.departamento.id : "")) >= 0;
       // 2026: orçado e forecast estão no Corporativo; divide linha a linha pela regra da Controladoria (REGRA_2026)
@@ -783,7 +816,14 @@ function criarOrionAnalise(cfg) {
     const depHtml = window.MlSelectUnico ? window.MlSelectUnico.html({ id: NOME + "-dep", items: depsAtivos.map((x) => ({ id: String(x.id), label: x.nome })), selectedId: this.dept && this.dept !== "TODOS" ? String(this.dept) : "TODOS", todos: { id: "TODOS", label: "Todos os departamentos" }, semId: true, semSeta: true, placeholder: "Digite o departamento", largura: `calc(${Math.max(12, nomeDep.length)}ch + 48px)` }) : "";
     // período
     // ano (uma escolha) e meses (vários, com Marcar todos e Desmarcar todos; só os marcados entram nos totais)
-    const anoHtml = window.MlSelectUnico ? window.MlSelectUnico.html({ id: NOME + "-ano", items: o.anos.map((a) => ({ id: String(a), label: String(a) })), selectedId: String(ano), semId: true, semSeta: true, placeholder: "Ano", largura: "calc(6ch + 48px)" }) : "";
+    const ra = this.resolverAnos();
+    let anoHtml = "";
+    if (window.MlEmpresaFilter) {
+      const lista = this.anosLista();
+      anoHtml = window.MlEmpresaFilter.html({ id: NOME + "-ano", label: "Ano", items: lista.map((a) => ({ id: String(a), label: String(a) })), keepOrder: true, selectedIds: ra.sel.map(String), open: !!this.anoAberto, query: this.anoBusca || "", emptyMeansAll: false, nouns: { singular: "ano", plural: "anos", noMatch: "Nenhum ano." } });
+      anoHtml = this.rotuloFiltro(anoHtml, ra.sel.length === 1 ? String(ra.sel[0]) : ra.sel.length === 2 ? `${ra.sel[0]} e ${ra.sel[1]}` : `${ra.sel.length} anos`);
+      if (ra.sel.length > 2) anoHtml += `<span class="oaf-w" title="A tela compara dois anos: o mais perto do ano atual e o seguinte (ou o anterior)">usando ${Math.min(ra.visto, ra.ref)} × ${Math.max(ra.visto, ra.ref)}</span>`;
+    }
     const msSel = this.mesesSel();
     let mesHtml = "";
     if (window.MlEmpresaFilter) {
@@ -807,9 +847,6 @@ function criarOrionAnalise(cfg) {
     const versaoAtual = this.versao || (o.vs[0] ? o.vs[0].descricao : "");
     const verAtual = this.ver === "orcamento" ? "orcamento|" : `${this.ver === "forecast" ? "forecast" : "real_fc"}|${versaoAtual}`;
     const verSel = `<select class="oaf-sel" title="O que ver" onchange="${NOME}.setVer(this.value)">${optVer.map(([v, t]) => `<option value="${esc(v)}" ${v === verAtual ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
-    // comparado com
-    const optRef = [["orcamento_ano", `Orçado ${ano}`], ["realizado_ant", `Realizado ${ano - 1}`], ["orcamento", `Orçado ${ano + 1}`], ["forecast", `Forecast ${ano + 1}`]].filter(([v]) => !(this.ver === "orcamento" && v === "orcamento_ano"));
-    const refSel = `<select class="oaf-sel" title="Comparado com" onchange="${NOME}.set('base', this.value)">${optRef.map(([v, t]) => `<option value="${v}" ${v === this.base ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
     // sanfona: diretoria, empresa, grupo, empreendimento
     const diretorias = [...new Set((this.cadDep && this.cadDep.departamentos || []).map((x) => x.diretoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
     const dirHtml = window.MlEmpresaFilter ? this.rotuloFiltro(window.MlEmpresaFilter.html({ id: NOME + "-dir", label: "Diretoria", items: diretorias.map((x) => ({ id: x, label: x })), keepOrder: true, selectedIds: this.diretorias.length ? this.diretorias : diretorias.slice(), open: !!this.dirAberto, query: this.dirBusca || "", emptyMeansAll: true, nouns: { singular: "diretoria", plural: "diretorias", noMatch: "Nenhuma diretoria com esse nome." } }),
@@ -837,7 +874,7 @@ function criarOrionAnalise(cfg) {
     return `<div class="oaf">
       <div class="oaf-topo">
         <div class="oaf-frase">
-          <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">em</span>${per}<span class="oaf-w">em</span>${plHtml}<span class="oaf-w">·</span>${verSel}<span class="oaf-w">comparado com</span>${refSel}<span class="oaf-w">· Visão</span><select class="oaf-sel" title="Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas)" onchange="${NOME}.setVisao(this.value)"><option value="individual" ${this.visao !== "consolidada" ? "selected" : ""}>Individual</option><option value="consolidada" ${this.visao === "consolidada" ? "selected" : ""}>Consolidada</option></select></div>
+          <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">em</span>${per}<span class="oaf-w">em</span>${plHtml}<span class="oaf-w">·</span>${verSel}<span class="oaf-w">· Visão</span><select class="oaf-sel" title="Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas)" onchange="${NOME}.setVisao(this.value)"><option value="individual" ${this.visao !== "consolidada" ? "selected" : ""}>Individual</option><option value="consolidada" ${this.visao === "consolidada" ? "selected" : ""}>Consolidada</option></select></div>
         </div>
         <div class="oaf-acao">${atualizar}</div>
       </div>
@@ -877,8 +914,21 @@ function criarOrionAnalise(cfg) {
         selectNone: () => fixa(["__nenhum__"])
       });
     };
-    if (window.MlSelectUnico && document.getElementById(NOME + "-ano")) {
-      window.MlSelectUnico.bind(NOME + "-ano", { onSelect: (id) => this.setAno(String(id)) });
+    if (window.MlEmpresaFilter && document.getElementById(NOME + "-ano")) {
+      const todosAnos = this.anosLista().map(String);
+      const muda = (l) => { this.anos = l; this.guardarPrefs(); this.calcular(); };
+      window.MlEmpresaFilter.bind(NOME + "-ano", {
+        toggleOpen: () => { this.anoAberto = !this.anoAberto; this.render(); },
+        close: () => { this.anoAberto = false; setTimeout(() => this.render(), 0); },
+        setQuery: (q) => { this.anoBusca = q; this.render(); this.focarBusca(NOME + "-ano"); },
+        toggleId: (id, on) => {
+          const l = this.resolverAnos().sel.map(String).filter((x) => x !== String(id));
+          if (on) l.push(String(id));
+          muda(l); // nenhum marcado = ano atual sozinho
+        },
+        selectAll: () => muda(todosAnos.slice()),
+        selectNone: () => muda([])
+      });
     }
     multi("-mes", "meses", "mesAberto", "mesBusca", ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], (v) => { this.meses = v; this.guardarPrefs(); this.render(); });
     if (this.dados) multi("-pl", "planos", "plAberto", "plBusca", this.planosDaTela().map((x) => x.id));
