@@ -556,43 +556,10 @@
         lista.forEach((t) => { t.dias = t.cancela ? diasAte(t.cancela) : null; });
         this.state.potenciais = lista; this.state.potEm = new Date();
         this.state.potStatus = 'ok';
-        this.salvarRiscoCelular(lista);
       } catch (e) {
         this.state.potStatus = 'erro'; this.state.potErro = e && e.message ? e.message : String(e);
       }
       if (this.state.aba === 'distratos') this.renderExtra();
-    },
-    /**
-     * 10/12/2026: guarda o resultado para o Integra no celular (tela "Risco de distrato" do gerente comercial).
-     * Fica em configuracoes, chave "comercial/risco_cancelamento"; só o necessário para achar o lote (sem CPF).
-     */
-    async salvarRiscoCelular(lista) {
-      try {
-        if (!window.DadosNucleo || typeof window.DadosNucleo.gravarConfig !== 'function') return;
-        const W = window;
-        const ccNome = (id) => { const n = typeof W.getCostCenterName === 'function' ? W.getCostCenterName(id) : ''; return String(n || id || 'N/D').replace(/^(?:C\.C\.\s*)?(?:\d+\s*-\s*)+/i, '').trim().toUpperCase(); };
-        const u = W.AppState && W.AppState.currentUser;
-        const itens = lista.map((t) => {
-          const c = t.c || {};
-          return {
-            cc: String(c.costCenterId || ''), emp: ccNome(c.costCenterId),
-            unidade: String(c.unitName || c.unit || c.units || ''),
-            contrato: String(c.realSaleId || c.contractNumber || c.saleCode || c.saleId || ''),
-            cliente: String(c.customerName || ''), corretor: String(c.brokerName || ''),
-            tipo: t.tipo, nex: t.nex || '', susp: !!t.susp, subj: !!t.subj,
-            cancela: t.cancela || '', dias: t.dias == null ? null : t.dias,
-            atraso: Math.max(Number(c.maxDaysDelay) || 0, Number(c.sinalDaysDelay) || 0),
-            valor: Math.round((Number(c.overdueValue) || 0) * 100) / 100
-          };
-        });
-        await W.DadosNucleo.gravarConfig('risco_cancelamento', {
-          calculadoEm: new Date().toISOString(),
-          calculadoPor: u ? String(u.name || u.email || '') : '',
-          itens
-        }, {}, 'comercial');
-      } catch (e) {
-        console.warn('[comercial] não gravou o risco de distrato para o celular:', e);
-      }
     },
     htmlPotenciais() {
       const st = this.state;

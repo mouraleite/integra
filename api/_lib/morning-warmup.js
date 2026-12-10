@@ -6,6 +6,7 @@ const { aplicarFila, normalizarOutcome, chaveTitulo } = require("../../lib/titul
 const { runReembolsoBatimento } = require("../../lib/reembolso-batimento");
 const { runAntecipacoesBatimento } = require("../../lib/antecipacoes-batimento");
 const { runRemessaAvulsaBatimento } = require("../../lib/remessa-avulsa-batimento");
+const riscoCore = require("../../lib/risco-cancelamento-core");
 
 const SIENGE_DOMAIN = "mouraleite";
 // Usuário e senha da API do Sienge ficam nas variáveis da Vercel, nunca no código.
@@ -76,6 +77,118 @@ async function distratoFollowupHandler(req, res) {
     return res.status(200).json(out);
   } catch (e) {
     return res.status(500).json({ error: String((e && e.message) || e) });
+  }
+}
+
+/**
+ * 10/12/2026: risco de distrato para o Integra no celular (gerente comercial). Mesma regra do relatório de início de
+ * contratos (0% pago + entrada Webro, NEX e cláusula suspensiva), calculada aqui a partir do cache de cobrança do dia.
+ * Grava em configuracoes "comercial/risco_cancelamento"; o app só lê. Roda depois do finalize das 7h e no botão
+ * "Atualizar" do app (login do Integra).
+ */
+async function runRiscoCancelamento() {
+  const sb = sbAdmin();
+  const hoje = todayIsoSP();
+  const inicio = Date.now();
+  const dia = await cob().lerBlocosDia(hoje);
+  if (!dia || !dia.ficha || !(dia.lista || []).length) return { ok: false, motivo: "cache de cobrança do dia ainda não fechou" };
+  const bills = dia.lista || [];
+  let pares = dia.ficha.paidMap;
+  if (typeof pares === "string") { try { pares = JSON.parse(pares); } catch (e) { pares = []; } }
+  const pagos = new Map((Array.isArray(pares) ? pares : []).filter((p) => p && p[0]).map((p) => [String(p[0]).replace(/^B-/i, "").split("-")[0], Number(p[1])]));
+
+  const [cond, ccs, cartas, notas] = await Promise.all([
+    sb.from("condicoes_pagamento").select("id, parcela_webro"),
+    sb.from("centros_custo").select("id, clausula_suspensiva_ativa, clausula_suspensiva_dias, updated_at").eq("clausula_suspensiva_ativa", true),
+    sb.from("nex_letters").select("customer_id, sale_id, titulo, unit_label, date, status, delivered_at, lost_pay_iso, created_at, extra").limit(20000),
+    sb.from("customer_notes").select("customer_id, canal, status, promise_status, promise_date, sale_id, extra").ilike("canal", "%webro%").limit(20000)
+  ]);
+  [cond, ccs, cartas, notas].forEach((r) => { if (r.error) throw new Error(r.error.message); });
+  const flags = {};
+  (cond.data || []).forEach((r) => { flags[String(r.id)] = { parcelaWebro: r.parcela_webro === true }; });
+  const centros = {};
+  (ccs.data || []).forEach((r) => {
+    centros[String(r.id)] = { clausula_suspensiva_ativa: true, clausula_suspensiva_dias: r.clausula_suspensiva_dias, updatedAt: Date.parse(r.updated_at || "") || 0 };
+  });
+
+  // Centro com cláusula suspensiva e sem SI no cache: confere o tipo das parcelas no extrato do Sienge (como o navegador).
+  const conferir = bills.filter((b) => riscoCore.precisaConferirSinal(b, centros));
+  const porCliente = new Map();
+  conferir.forEach((b) => { const k = String(b.customerId || ""); if (!k) return; if (!porCliente.has(k)) porCliente.set(k, []); porCliente.get(k).push(b); });
+  let conferidos = 0;
+  for (const [cid, lista] of porCliente) {
+    if (Date.now() - inicio > 25000) break;
+    try {
+      const fs = await siengePorCaminho(`/customer-financial-statements?customerId=${encodeURIComponent(cid)}&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N`);
+      const res = (fs && (fs.results || fs.data)) || (Array.isArray(fs) ? fs : []);
+      const contratos = res.flatMap((it) => (it && it.billsReceivable) ? it.billsReceivable : []);
+      lista.forEach((b) => {
+        const ids = [b.id, b.saleId, b.receivableBillId].map(riscoCore.tituloId).filter(Boolean);
+        const hit = contratos.find((c) => ids.indexOf(riscoCore.tituloId(c.billReceivableId || c.receivableBillId || c.id)) >= 0);
+        if (hit && Array.isArray(hit.installments)) riscoCore.aplicarTiposExtrato(b, hit.installments);
+      });
+      conferidos++;
+    } catch (e) {}
+  }
+
+  let nomesCc = {}, nomesEmp = {};
+  try {
+    (await fetchAllPages("/cost-centers")).forEach((c) => {
+      nomesCc[String(c.id)] = String(c.name || "").replace(/^(?:C\.C\.\s*)?(?:\d+\s*-\s*)+/i, "").trim().toUpperCase();
+    });
+  } catch (e) {}
+  try { (await fetchAllPages("/companies")).forEach((c) => { nomesEmp[String(c.id)] = String(c.name || c.tradeName || "").trim(); }); } catch (e) {}
+
+  const out = riscoCore.calcularRisco({
+    hoje, bills, flags, centros, pagos,
+    cartas: (cartas.data || []).map((r) => ({
+      customerId: r.customer_id, titulo: r.titulo, saleId: r.sale_id, unitLabel: r.unit_label, date: r.date,
+      createdAt: r.created_at, status: r.status, deliveredAt: r.delivered_at, lostPayIso: r.lost_pay_iso,
+      teste: !!(r.extra && (r.extra.testeWesend || r.extra.teste_wesend))
+    })),
+    notas: (notas.data || []).map((r) => ({
+      customerId: r.customer_id, canal: r.canal, status: r.status, promiseStatus: r.promise_status, promiseDate: r.promise_date,
+      saleId: r.sale_id, webroRecebido: !!(r.extra && r.extra.webroRecebido), receivedAt: (r.extra && r.extra.receivedAt) || ""
+    })),
+    nomeCc: (id) => nomesCc[String(id)] || ("C.C. " + id),
+    nomeEmpresa: (id) => nomesEmp[String(id)] || String(id || "")
+  });
+  const doc = { calculadoEm: new Date().toISOString(), origem: "servidor", dia: hoje, totais: out.totais, itens: out.itens };
+  const g = await sb.rpc("gravar_configuracoes", { p_valores: { "comercial/risco_cancelamento": doc } });
+  if (g.error) throw new Error(g.error.message);
+  return { ok: true, dia: hoje, totais: out.totais, titulosDoDia: bills.length, conferidosNoSienge: conferidos, deConferir: porCliente.size, ms: Date.now() - inicio };
+}
+
+async function riscoCancelamentoHandler(req, res) {
+  if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return res.status(204).end();
+  }
+  // Rotina das 7h (CRON_SECRET) ou o botão "Atualizar" do app (login conferido no gateway).
+  if (!authorized(req) && !req.integraEmail) return res.status(401).json({ error: "Faça login no Integra." });
+  try {
+    const out = await runRiscoCancelamento();
+    console.log("[risco-cancelamento]", JSON.stringify(Object.assign({ por: req.integraEmail || "rotina" }, out.totais || out)));
+    return res.status(200).json(out);
+  } catch (e) {
+    console.error("[risco-cancelamento]", e);
+    return res.status(500).json({ error: String((e && e.message) || e) });
+  }
+}
+
+/** Depois do finalize: o risco de distrato usa o cache do dia. Chamada abandonada; a rotina segue sozinha. */
+async function dispararRiscoCancelamento(req) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  try {
+    await fetch(`${originFromReq(req)}/api/risco-cancelamento`, {
+      method: "POST",
+      headers: { Authorization: req.headers.authorization || "" },
+      signal: ctrl.signal
+    });
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1708,6 +1821,7 @@ async function handler(req, res) {
   if (String(req.url || "").indexOf("caucao-batimento") >= 0) return caucaoHandler(req, res);
   if (String(req.url || "").indexOf("valor-receber") >= 0) return valorReceberHandler(req, res);
   if (String(req.url || "").indexOf("distrato-followup") >= 0) return distratoFollowupHandler(req, res);
+  if (String(req.url || "").indexOf("risco-cancelamento") >= 0) return riscoCancelamentoHandler(req, res);
   if (String(req.url || "").indexOf("titulos-incompletos") >= 0) return titulosIncompletosHandler(req, res);
   if (req.method === "OPTIONS") {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -1993,6 +2107,7 @@ async function handler(req, res) {
       await saveState({ date: today, step: "done" });
       log.push(`finalize: ${bills.length} títulos, ${numChunks} chunks`);
       await dispararEstoque(req);
+      await dispararRiscoCancelamento(req);
       try {
         const snapMsg = await salvarSnapshotCobranca(today, bills);
         log.push("dashboard cobrança: " + snapMsg);
