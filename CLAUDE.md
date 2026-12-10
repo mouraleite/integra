@@ -162,7 +162,7 @@ Pedido do Marcelo: abas menos carregadas, que respondam sem rolar a tela, com fi
 - O orçado 2026 e os forecasts de 2026 estão num documento só, no departamento **Corporativo (residual)**, como no Órion (Carga inicial e Carga SharePoint). No Órion, um departamento sozinho (ex.: Controladoria) também dava zero em 2026.
 - Decisão do Marcelo: em Orçamento › Acompanhamento por área, com departamento ou diretoria escolhidos e ano 2026, cada linha do Corporativo vai para um departamento só (`REGRA_2026` e `regra2026()` em `js/orcamento/orion-analise.js`):
   1. exceções por conta: Contratos PJ → Pessoas; Conselho → Conselho; softwares, consultorias, viagens, refeição, veículos, combustíveis, cobrança e afins → Controladoria;
-  2. grupo da Visão DFC: 04.01 Repasses, 11.01 Dividendos e 11.03 Aportes → Tesouraria; 04.03 Obras → Engenharia Obras; 04.02 Projetos → Projetos planejamento; 05.01 Comerciais → Vendas; 05.02 Marketing → Marketing; 05.03 Administrativas → Serviços; 05.04 Pessoal → Pessoas;
+  2. grupo da Visão DFC: 04.01 Repasses, 04.05 Aquisição de novas áreas, 05.06 Não operacionais, 11.01 Dividendos e 11.03 Aportes → Tesouraria; 01.04 Cancelamentos de vendas → Gestão de Contratos; 05.11 Manutenção → Engenharia Obras; 04.03 Obras → Engenharia Obras; 04.02 Projetos → Projetos planejamento; 05.01 Comerciais → Vendas; 05.02 Marketing → Marketing; 05.03 Administrativas → Serviços; 05.04 Pessoal → Pessoas;
   3. conta liberada na matriz de Departamentos para um departamento só (Controladoria, Financeiro e Tesouraria não contam: têm quase todas as contas);
   4. o resto → Controladoria.
 - Documento que já é de um departamento fica inteiro nele. A soma dos departamentos = Todos. O orçado 2027 segue como antes (próxima etapa).
