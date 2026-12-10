@@ -30708,7 +30708,7 @@ window.distPermutaRenderBooks = function() {
     const rowHtml = (r, i) => `
       <tr style="border-bottom:1px solid #fed7aa;background:${i % 2 ? "#fff7ed" : "#fff"};">
         <td style="padding:6px;text-align:center;">
-          <input type="checkbox" class="dist-permuta-inst-check" data-bill="${distPermutaEsc(book.billId)}" data-idx="${i}" ${r.checked ? "checked" : ""} onchange="onDistratoPermutaInstToggle()">
+          <input type="checkbox" class="dist-permuta-inst-check" data-bill="${distPermutaEsc(book.billId)}" data-idx="${i}" ${r.checked ? "checked" : ""} onchange="onDistratoPermutaInstCheck(this)">
         </td>
         <td style="padding:6px;font-weight:700;">
           ${distPermutaEsc(r.number)}
@@ -30740,7 +30740,8 @@ window.distPermutaRenderBooks = function() {
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" data-bill="${distPermutaEsc(book.billId)}" onclick="desmarcarParcelasPermuta(this.getAttribute('data-bill'))" style="background:#fff;border:1px solid #ea580c;color:#c2410c;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">Desmarcar todos</button>
-            <button type="button" data-bill="${distPermutaEsc(book.billId)}" onclick="marcarParcelasPermutaAteRestituicao(this.getAttribute('data-bill'))" style="background:#ea580c;border:none;color:#fff;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">Marcar o restante neste título</button>
+            <button type="button" data-bill="${distPermutaEsc(book.billId)}" onclick="marcarParcelasPermutaDoFim(this.getAttribute('data-bill'))" title="Vencidas e as a vencer da última para as anteriores" style="background:#fff;border:1px solid #ea580c;color:#c2410c;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">Marcar as últimas</button>
+            <button type="button" data-bill="${distPermutaEsc(book.billId)}" onclick="marcarParcelasPermutaAteRestituicao(this.getAttribute('data-bill'))" title="Da primeira para as próximas" style="background:#ea580c;border:none;color:#fff;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">Marcar as primeiras</button>
           </div>
         </div>
         <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
@@ -30824,13 +30825,13 @@ window.onDistratoPermutaInstToggle = function() {
   const books = distPermutaBookList();
   const groups = books.map((book) => ({
     billId: book.billId,
-    items: (book.installments || []).map((inst, idx) => {
+    items: distPermutaOrdemAbate((book.installments || []).map((inst, idx) => {
       const chk = document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
       inst.checked = chk ? !!chk.checked : !!inst.checked;
       inst.billId = book.billId;
       inst.unit = book.unit;
       return inst;
-    })
+    }))
   }));
   const applied = window.distPermutaAplicarTeto(groups, distPermutaTargetRefund());
   books.forEach((book) => {
@@ -30921,6 +30922,86 @@ function distPermutaNotaParcial(inst) {
   return "Abate " + distPermutaFmt(inst.abatidoVp) + " (" + (r.ratio * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "% do valor presente). Fica em aberto "
     + distPermutaFmt(r.restoOriginal) + " do valor original de " + distPermutaFmt(r.original) + " (" + distPermutaFmt(r.restoVp) + " a valor presente).";
 }
+
+/* Parcelas da permuta: como na quitação, só sequenciais a partir da primeira e/ou da última, sem pular,
+   e parcela a vencer só com todas as vencidas marcadas. flags/overdue na ordem de vencimento. */
+function distPermutaSelecaoErro(flags, overdue) {
+  const blocos = [];
+  for (let i = 0; i < flags.length; i++) {
+    if (!flags[i]) continue;
+    let j = i;
+    while (j < flags.length && flags[j]) j++;
+    blocos.push([i, j - 1]);
+    i = j - 1;
+  }
+  const n = flags.length;
+  const ok = !blocos.length
+    || (blocos.length === 1 && (blocos[0][0] === 0 || blocos[0][1] === n - 1))
+    || (blocos.length === 2 && blocos[0][0] === 0 && blocos[1][1] === n - 1);
+  if (!ok) return "As parcelas precisam ser sequenciais: da primeira para as próximas e/ou da última para as anteriores, sem pular.";
+  const temAVencer = flags.some((f, i) => f && !overdue[i]);
+  if (temAVencer && overdue.some((o, i) => o && !flags[i])) return "Há parcelas vencidas em aberto. Marque todas as vencidas antes das parcelas a vencer.";
+  return "";
+}
+
+// Ordem de abatimento: o bloco do início, da primeira para as próximas; depois o do fim, da última para as anteriores.
+// Assim a parcela abatida em parte fica sempre na ponta de dentro do bloco e a seleção continua sequencial.
+function distPermutaOrdemAbate(lista) {
+  let k = 0;
+  while (k < lista.length && lista[k].checked) k++;
+  return lista.slice(0, k).concat(lista.slice(k).reverse());
+}
+
+window.onDistratoPermutaInstCheck = function(el) {
+  const billId = el.getAttribute("data-bill");
+  const book = distPermutaBookList().find((b) => String(b.billId) === String(billId));
+  if (book) {
+    const rows = book.installments || [];
+    const flags = rows.map((r, idx) => {
+      const chk = document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
+      return chk ? !!chk.checked : !!r.checked;
+    });
+    const erro = distPermutaSelecaoErro(flags, rows.map((r) => !!r.overdue));
+    if (erro) {
+      el.checked = !el.checked;
+      alert(erro);
+      return;
+    }
+  }
+  window.onDistratoPermutaInstToggle();
+};
+
+// Marca do fim: todas as vencidas e as a vencer da última para as anteriores até cobrir a restituição.
+window.marcarParcelasPermutaDoFim = function(billId) {
+  const books = distPermutaBookList();
+  const target = distPermutaTargetRefund();
+  let usadoOutros = 0;
+  books.forEach((book) => {
+    if (String(book.billId) === String(billId)) return;
+    (book.installments || []).forEach((inst) => { if (inst.checked) usadoOutros += Number(inst.abatidoVp || inst.vp) || 0; });
+  });
+  let budget = Math.max(0, Math.round((target - usadoOutros) * 100) / 100);
+  const book = books.find((b) => String(b.billId) === String(billId));
+  if (!book) return;
+  const rows = book.installments || [];
+  const marcar = new Set();
+  rows.forEach((r, idx) => {
+    if (!r.overdue) return;
+    marcar.add(idx);
+    budget = Math.round((budget - (Number(r.vp) || 0)) * 100) / 100;
+  });
+  for (let idx = rows.length - 1; idx >= 0; idx--) {
+    if (rows[idx].overdue || budget <= 0.009) continue;
+    marcar.add(idx);
+    budget = Math.round((budget - (Number(rows[idx].vp) || 0)) * 100) / 100;
+  }
+  rows.forEach((inst, idx) => {
+    inst.checked = marcar.has(idx);
+    const chk = document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
+    if (chk) chk.checked = inst.checked;
+  });
+  window.onDistratoPermutaInstToggle();
+};
 
 window.desmarcarParcelasPermuta = function(billId) {
   distPermutaBookList().forEach((book) => {
