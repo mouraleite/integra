@@ -7,6 +7,7 @@ const { runReembolsoBatimento } = require("../../lib/reembolso-batimento");
 const { runAntecipacoesBatimento } = require("../../lib/antecipacoes-batimento");
 const { runRemessaAvulsaBatimento } = require("../../lib/remessa-avulsa-batimento");
 const riscoCore = require("../../lib/risco-cancelamento-core");
+const mktCore = require("../../lib/marketing-budget-core");
 
 const SIENGE_DOMAIN = "mouraleite";
 // Usuário e senha da API do Sienge ficam nas variáveis da Vercel, nunca no código.
@@ -238,6 +239,176 @@ async function dispararRiscoCancelamento(req) {
   } catch (e) {
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * 10/12/2026: Marketing › Budget para o Integra no celular (lib/marketing-budget-core.js). Mesma conta da tela do
+ * computador, no período padrão dela (janeiro a dezembro do ano corrente), para os empreendimentos com % em
+ * marketing_budget_config. Grava configuracoes "marketing/budget_celular"; o app só lê. Cada chamada faz os
+ * empreendimentos que couberem em ~40 s e chama a próxima até acabar (rotina das 7h e botão Atualizar do app).
+ */
+const MKT_DOC = "marketing/budget_celular";
+
+async function outcomeMkt(tipo, start, end, ccId, depth) {
+  const url = `${SIENGE_BULK_BASE}/bulk-data/v1/outcome?startDate=${encodeURIComponent(start)}&endDate=${encodeURIComponent(end)}`
+    + `&selectionType=${tipo}&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false&withBankMovements=true`
+    + `&costCentersId=${encodeURIComponent(ccId)}`;
+  try {
+    const payload = await siengeFetchOnce(url);
+    return (payload && payload.data) || (Array.isArray(payload) ? payload : []);
+  } catch (err) {
+    const status = Number(err && err.status);
+    if (status === 404) return [];
+    if (status === 429 && depth < 5) {
+      await new Promise((r) => setTimeout(r, 2500 * (depth + 1)));
+      return outcomeMkt(tipo, start, end, ccId, depth + 1);
+    }
+    if (status !== 507 || depth > 6 || start >= end) throw err;
+    const mid = new Date(Date.parse(start + "T12:00:00Z") + Math.floor((Date.parse(end + "T12:00:00Z") - Date.parse(start + "T12:00:00Z")) / 2)).toISOString().slice(0, 10);
+    const next = addDaysIso(mid, 1);
+    if (!(mid >= start && mid < end && next <= end)) throw err;
+    return (await outcomeMkt(tipo, start, mid, ccId, depth + 1)).concat(await outcomeMkt(tipo, next, end, ccId, depth + 1));
+  }
+}
+
+async function vendasMkt(cc, inicio, fim) {
+  const q = `enterpriseId=${encodeURIComponent(cc)}`;
+  const pedir = (extra) => fetchAllPages(`/sales-contracts?${q}&${extra}`).catch(() => []);
+  const [emitidos, cancelados, quitados, distratos] = await Promise.all([
+    pedir(`situation=2&initialIssueDate=${inicio}&finalIssueDate=${fim}`),
+    pedir(`situation=3&initialIssueDate=${inicio}&finalIssueDate=${fim}`),
+    pedir(`situation=4&initialIssueDate=${inicio}&finalIssueDate=${fim}`),
+    pedir(`situation=3&initialCancelDate=${inicio}&finalCancelDate=${fim}`)
+  ]);
+  const doEmp = (c) => !c.enterpriseId || String(c.enterpriseId) === String(cc);
+  const unir = (l) => { const m = new Map(); l.filter((c) => c && c.id != null && doEmp(c)).forEach((c) => m.set(String(c.id), mktCore.slimVenda(c))); return [...m.values()]; };
+  const vendas = unir(emitidos.concat(cancelados, quitados));
+  const dist = unir(distratos);
+  const porId = new Map(dist.map((d) => [d.id, d]));
+  vendas.forEach((v) => { const d = porId.get(v.id); if (d) { v.situacao = "Cancelado"; if (!v.dataCancel) v.dataCancel = d.dataCancel || d.data; } });
+  return { vendas, distratos: dist };
+}
+
+/** PPC em aberto que já teve entrega com nota sai da verba (tirarPpcQueVirouNota do computador). PCT fica como está. */
+async function pedidosComNota(chaves, limiteMs) {
+  const cobertos = [];
+  const ppc = chaves.filter((k) => k.indexOf("PPC:") === 0);
+  for (let i = 0; i < ppc.length && Date.now() < limiteMs; i += 4) {
+    await Promise.all(ppc.slice(i, i + 4).map(async (k) => {
+      try {
+        const d = await siengePorCaminho(`/purchase-invoices/deliveries-attended?purchaseOrderId=${encodeURIComponent(k.slice(4))}&limit=200`);
+        const l = (d && d.results) || (Array.isArray(d) ? d : []);
+        if (l.length) cobertos.push(k);
+      } catch (e) {}
+    }));
+  }
+  return cobertos;
+}
+
+async function calcularEmpreendimentoMkt(e, ctx) {
+  const bills = [];
+  await Promise.all(e.ccs.map(async (cc) => {
+    const [p, d] = await Promise.all([outcomeMkt("P", ctx.inicio, ctx.fim, cc, 0), outcomeMkt("D", ctx.inicio, ctx.fim, cc, 0)]);
+    bills.push(...p, ...d);
+  }));
+  let rows = mktCore.montarGastos(mktCore.mesclarTitulos(bills), e.ccs, ctx.inicio, ctx.fim, ctx.hoje);
+  const ped = mktCore.pedidosAbertos(rows);
+  const notas = await pedidosComNota(ped.abertos, ctx.limite);
+  rows = mktCore.tirarPedidosCobertos(rows, ped.cobertos.concat(notas));
+  const { vendas, distratos } = await vendasMkt(e.id, ctx.inicio, ctx.fim);
+  const r = mktCore.resumo({ rows, vgv: e.vgv, pct: e.pct, vendas, distratos, grupo: ctx.grupo, inicio: ctx.inicio, fim: ctx.fim });
+  return Object.assign({ cc: e.id, nome: e.nome, ccs: e.ccs, vgv: e.vgv, pct: e.pct, titulos: bills.length, calculadoEm: new Date().toISOString() }, r);
+}
+
+async function runMarketingBudget(opts) {
+  const sb = sbAdmin();
+  const t0 = Date.now();
+  const hoje = todayIsoSP();
+  const ano = hoje.slice(0, 4);
+  const inicio = `${ano}-01-01`, fim = `${ano}-12-31`;
+  const [cfgR, visR, docR] = await Promise.all([
+    sb.from("marketing_budget_config").select("id, ccs, pct"),
+    sb.from("configuracoes").select("valor").eq("chave", "crm_plano_visoes_v2").maybeSingle(),
+    sb.from("configuracoes").select("valor").eq("chave", MKT_DOC).maybeSingle()
+  ]);
+  if (cfgR.error) throw new Error(cfgR.error.message);
+  const cfgs = (cfgR.data || []).filter((c) => c.id !== "_categorias" && c.pct != null && c.pct !== "" && Number.isFinite(Number(c.pct)));
+  const ids = cfgs.map((c) => String(c.id));
+  const [vgvR, ccR] = await Promise.all([
+    sb.from("obra_vgv").select("id, nome, vgv").in("id", ids),
+    sb.from("centros_custo").select("id, valor_vgv").in("id", ids)
+  ]);
+  const obra = new Map((vgvR.data || []).map((l) => [String(l.id), l]));
+  const ccv = new Map((ccR.data || []).map((l) => [String(l.id), l]));
+  let visoes = visR.data && visR.data.valor;
+  if (typeof visoes === "string") { try { visoes = JSON.parse(visoes); } catch (e) { visoes = []; } }
+  const ctx = { hoje, inicio, fim, grupo: mktCore.grupoMarketing(visoes), limite: t0 + 40000 };
+
+  // Retoma o dia: o que já foi calculado hoje fica; recomeça do zero num dia novo ou com opts.refazer.
+  const ant = (docR.data && docR.data.valor) || {};
+  const mesmoDia = ant.dia === hoje && ant.inicio === inicio && !(opts && opts.refazer);
+  const feitos = {};
+  if (mesmoDia) (ant.empreendimentos || []).forEach((x) => { if (x && x.cc) feitos[x.cc] = x; });
+  const ents = cfgs.map((c) => {
+    const id = String(c.id), o = obra.get(id) || {};
+    const vgv = Number(o.vgv) > 0 ? Number(o.vgv) : (Number((ccv.get(id) || {}).valor_vgv) || 0);
+    const ccs = [...new Set((Array.isArray(c.ccs) && c.ccs.length ? c.ccs : [id]).map(String))];
+    return { id, nome: o.nome || "", vgv, pct: Number(c.pct), ccs };
+  });
+  const pend = ents.filter((e) => !feitos[e.id]);
+  const erros = (mesmoDia && ant.erros) || {};
+  let feitosAgora = 0;
+  for (const e of pend) {
+    if (Date.now() - t0 > 30000 && feitosAgora) break; // deixa folga para gravar; o resto vai na próxima chamada
+    try {
+      feitos[e.id] = await calcularEmpreendimentoMkt(e, ctx);
+      delete erros[e.id];
+    } catch (err) {
+      erros[e.id] = String((err && err.message) || err).slice(0, 200);
+      feitos[e.id] = Object.assign({ cc: e.id, nome: e.nome, erro: erros[e.id] }, (ant.empreendimentos || []).find((x) => x && x.cc === e.id && !x.erro) || {});
+    }
+    feitosAgora++;
+  }
+  const faltam = ents.filter((e) => !feitos[e.id]).map((e) => e.id);
+  const doc = {
+    calculadoEm: new Date().toISOString(), dia: hoje, inicio, fim, regra: "VGV × % (Marketing › Budget)",
+    completo: !faltam.length, faltam, erros,
+    empreendimentos: ents.map((e) => feitos[e.id]).filter(Boolean)
+  };
+  const g = await sb.rpc("gravar_configuracoes", { p_valores: { [MKT_DOC]: doc } });
+  if (g.error) throw new Error(g.error.message);
+  return { ok: true, dia: hoje, feitosAgora, faltam: faltam.length, erros: Object.keys(erros).length, ms: Date.now() - t0 };
+}
+
+async function dispararMarketing(req) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  const h = { Authorization: req.headers.authorization || "" };
+  if (req.headers["x-integra-token"]) h["X-Integra-Token"] = req.headers["x-integra-token"];
+  try {
+    await fetch(`${originFromReq(req)}/api/marketing-budget-celular`, { method: "POST", headers: h, signal: ctrl.signal });
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function marketingBudgetHandler(req, res) {
+  if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return res.status(204).end();
+  }
+  if (!authorized(req) && !req.integraEmail) return res.status(401).json({ error: "Faça login no Integra." });
+  try {
+    const refazer = String((req.query && req.query.refazer) || "") === "1";
+    const out = await runMarketingBudget({ refazer });
+    console.log("[marketing-budget]", JSON.stringify(Object.assign({ por: req.integraEmail || "rotina" }, out)));
+    if (out.faltam) await dispararMarketing(req);
+    return res.status(200).json(out);
+  } catch (e) {
+    console.error("[marketing-budget]", e);
+    return res.status(500).json({ error: String((e && e.message) || e) });
   }
 }
 
@@ -1871,6 +2042,7 @@ async function handler(req, res) {
   if (String(req.url || "").indexOf("valor-receber") >= 0) return valorReceberHandler(req, res);
   if (String(req.url || "").indexOf("distrato-followup") >= 0) return distratoFollowupHandler(req, res);
   if (String(req.url || "").indexOf("risco-cancelamento") >= 0) return riscoCancelamentoHandler(req, res);
+  if (String(req.url || "").indexOf("marketing-budget-celular") >= 0) return marketingBudgetHandler(req, res);
   if (String(req.url || "").indexOf("titulos-incompletos") >= 0) return titulosIncompletosHandler(req, res);
   if (req.method === "OPTIONS") {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -2157,6 +2329,7 @@ async function handler(req, res) {
       log.push(`finalize: ${bills.length} títulos, ${numChunks} chunks`);
       await dispararEstoque(req);
       await dispararRiscoCancelamento(req);
+      await dispararMarketing(req);
       try {
         const snapMsg = await salvarSnapshotCobranca(today, bills);
         log.push("dashboard cobrança: " + snapMsg);

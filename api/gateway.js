@@ -47,6 +47,7 @@ const rotas = {
   "relatorio-envio-teste": require("./_lib/morning-warmup"),
   // Risco de distrato do Integra no celular: rotina das 7h (CRON_SECRET) e botão Atualizar do app (login).
   "risco-cancelamento": require("./_lib/morning-warmup"),
+  "marketing-budget-celular": require("./_lib/morning-warmup"),
   "estoque-batimento": require("./_lib/estoque-batimento"),
   "rydoo-email": require("./_lib/rydoo-email"),
   // Login Microsoft -> token do Supabase. Confere o login dentro da própria rota (sempre bloqueia).
@@ -75,7 +76,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email"
 ]);
 
 module.exports.config = {

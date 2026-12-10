@@ -31,7 +31,10 @@
       pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
     // 10/12/2026: custo, pagamentos, prazo e etapas das obras (RAO). Quem tem Custo da obra ou Acompanhamento de obra.
     { id: "obras", nome: "Obras", icone: "🏗️", texto: "Custo da obra, quanto já foi pago, prazo e etapas",
-      pode: (u, perms) => ["sub_eng_geral_custo_obra", "sub_eng_geral_acompanhamento", "sub_eng_geral_rao"].some((b) => temAcao(perms, b)) }
+      pode: (u, perms) => ["sub_eng_geral_custo_obra", "sub_eng_geral_acompanhamento", "sub_eng_geral_rao"].some((b) => temAcao(perms, b)) },
+    // 10/12/2026: budget de marketing (verba = VGV × %), comprometido, custo no tempo e por venda. Mesma permissão do Budget.
+    { id: "mkt", nome: "MKT", icone: "📣", texto: "Budget de marketing: verba disponível, comprometido e custo por venda",
+      pode: (u, perms) => temAcao(perms, "sub_mkt_geral_budget") }
   ];
   const liberados = () => MODULOS.filter((m) => estado.admin || m.pode(estado.usuario, estado.perms));
   let msalApp = null;
@@ -281,7 +284,7 @@
       ${dicaInstalar()}`;
   }
 
-  const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras" };
+  const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing" };
 
   /** Monta a tela atual: cabeçalho, conteúdo e o menu inferior (Início + módulos liberados). */
   function pintar() {
@@ -292,6 +295,7 @@
     else if (estado.tela === "vendas") conteudo = `<div id="vd-root"></div>`;
     else if (estado.tela === "risco") conteudo = `<div id="rk-root"></div>`;
     else if (estado.tela === "obras") conteudo = `<div id="ob-root"></div>`;
+    else if (estado.tela === "mkt") conteudo = `<div id="mk-root"></div>`;
     else conteudo = htmlInicio();
     const novas = estado.carregouVistorias ? contarNovas() : 0;
     const nav = [{ id: "inicio", nome: "Início", icone: "🏠" }].concat(mods).map((m) => `<button type="button" data-ir="${m.id}" class="${estado.tela === m.id ? "on" : ""}">
@@ -338,6 +342,9 @@
     }
     if (estado.tela === "obras" && window.IntegraCelularObras) {
       window.IntegraCelularObras.abrir(document.getElementById("ob-root"));
+    }
+    if (estado.tela === "mkt" && window.IntegraCelularMkt) {
+      window.IntegraCelularMkt.abrir(document.getElementById("mk-root"));
     }
   }
 

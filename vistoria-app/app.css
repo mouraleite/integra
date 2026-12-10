@@ -181,3 +181,31 @@ header img { padding: 0 !important; background: transparent !important; }
 .ob-etapa.ok span { color: var(--verde); font-weight: 700; }
 .ob-vazio { font-size: 0.8rem; color: var(--suave); margin: 0; }
 .ob-rodape { font-size: 0.72rem; color: var(--suave); text-align: center; margin: 6px 0 20px; }
+/* 10/12/2026: MKT (mkt.js) */
+.mk-barra { height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin: 6px 0 2px; }
+.mk-barra i { display: block; height: 100%; background: var(--verde2); border-radius: 99px; }
+.mk-barra.alerta i { background: #f59e0b; }
+.mk-barra.estourou i { background: #dc2626; }
+.mk-topo small { display: block; color: var(--suave); font-size: 0.74rem; font-weight: 700; }
+.mk-topo > b { display: block; font-size: 1.9rem; line-height: 1.15; }
+.mk-topo-num { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.mk-topo-num span { display: block; font-size: 0.68rem; color: var(--suave); font-weight: 600; }
+.mk-topo-num b { font-size: 0.92rem; }
+b.neg { color: #b91c1c; }
+b.pos { color: #15803d; }
+.mk-aviso { font-size: 0.76rem; color: #92400e; background: #fef3c7; border-radius: 10px; padding: 8px 10px; margin: 0 0 10px; }
+.mk-item { display: block; width: 100%; text-align: left; font: inherit; color: var(--texto); }
+.mk-item-top { display: flex; justify-content: space-between; gap: 8px; }
+.mk-item-top b { font-size: 0.86rem; }
+.mk-item-top span { color: var(--suave); font-size: 1.2rem; line-height: 1; }
+.mk-item-num { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px; font-size: 0.72rem; color: var(--suave); }
+.mk-item-num b { color: var(--texto); font-size: 0.84rem; }
+.mk-item small { display: block; font-size: 0.7rem; color: var(--suave); margin-top: 4px; }
+.mk-graf-box { position: relative; height: 220px; }
+.mk-venda-num { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.mk-venda-num span { display: block; font-size: 0.7rem; color: var(--suave); font-weight: 600; }
+.mk-venda-num b { font-size: 1.1rem; }
+.mk-venda-num small { display: block; font-size: 0.68rem; color: var(--suave); }
+.mk-cat { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; padding: 6px 0; border-top: 1px solid #edf1ef; }
+.mk-cat span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-item-num b.neg { color: #b91c1c; }
