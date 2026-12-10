@@ -1283,7 +1283,7 @@ const CentralEmailApp = {
       <label>Tipo de atendimento${campoLista("dm-tipo", t.tipos, atual.tipoAtendimento)}</label>
       <label>Situação inicial${campoLista("dm-sit", t.situacoes, atual.situacao)}</label>
       <label class="cem2-span">De-para de atendentes (um por linha: e-mail do Integra = e-mail ou id no Conecta)<textarea id="dm-depara" class="cem-campo" rows="3">${this.esc(Object.entries(atual.deParaAtendentes || {}).map(([k, v]) => k + " = " + v).join("\n"))}</textarea></label>
-      <label class="cem2-span">Número de um atendimento qualquer do Conecta (para ler os templates aprovados; só é preciso se o usuário da API não puder listar atendimentos)<input id="dm-ref" class="cem-campo" inputmode="numeric" value="${this.esc(atual.atendimentoRef || "")}" placeholder="ex.: 00358 (o número do Processo de um atendimento de WhatsApp no Conecta)"></label>
+      <label class="cem2-span">Número de um atendimento qualquer do Conecta (para ler os templates aprovados; só é preciso se o usuário da API não puder listar atendimentos)<input id="dm-ref" class="cem-campo" inputmode="numeric" value="${this.esc(atual.atendimentoRef || "")}" placeholder="id de API de um atendimento de WhatsApp (o suporte do Dommus informa)"></label>
       <label class="cem-radio cem2-span"><input type="checkbox" id="dm-anotar"${atual.anotarNoConecta ? " checked" : ""}> Anotar no atendimento do Conecta o título de cada envio do Integra</label>
     </div>`;
     const ov = document.createElement("div");

@@ -382,16 +382,18 @@ async function handler(req, res) {
         lista = await etapa("Templates do WhatsApp (GET /atendimento/" + ref + "/whatsapp/templates)", () => dommus.templates(ref));
       } catch (e) {
         // 10/12/2026: número de referência que não existe no Conecta (404): tenta um atendimento recente da lista;
-        // se não der, pede o "Processo" de um atendimento de WhatsApp (a tela mostra o campo para corrigir).
+        // se não der, explica o motivo e pede o id de API ao Dommus (a tela mostra o campo para corrigir).
         if (!/HTTP 404|não encontrado/i.test(String(e.message))) throw e;
-        let outro = "";
-        try { outro = await atendimentoReferencia({ contatoOrigem: cfg.contatoOrigem }); } catch (x) {}
+        let outro = "", porque = "";
+        try { outro = await atendimentoReferencia({ contatoOrigem: cfg.contatoOrigem }); } catch (x) { porque = String((x && x.message) || x); console.warn("[dommus] listar atendimentos: " + porque); }
         if (outro && outro !== ref) {
           lista = await etapa("Templates do WhatsApp (GET /atendimento/" + outro + "/whatsapp/templates)", () => dommus.templates(outro));
           await gravarConfig({ atendimentoRef: outro }).catch(() => {});
           return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })) });
         }
-        throw new Error("O atendimento de referência " + ref + " não existe no Conecta (404). Informe o número do Processo de um atendimento de WhatsApp do número da empresa (ex.: 00358).");
+        // O "Processo" que aparece na tela do Conecta (ex.: 00358) não é o id da API: o 358 também deu 404.
+        const lst = porque ? " A busca automática de atendimentos também falhou: " + porque + "." : (outro ? "" : " A busca automática não achou atendimentos do número da empresa nos últimos 30 dias.");
+        throw new Error("O número " + ref + " não é um id de atendimento da API do Dommus (404). O número do Processo que aparece no Conecta não serve." + lst + " Peça ao suporte do Dommus o id de API de um atendimento de WhatsApp do número da empresa (ou a liberação da listagem de atendimentos para o usuário da API) e informe esse id aqui.");
       }
       if (!cfg.atendimentoRef) await gravarConfig({ atendimentoRef: ref }).catch(() => {});
       return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })) });

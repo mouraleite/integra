@@ -121,12 +121,12 @@ window.DommusWhats = {
         msg.textContent = "Não consegui ler os templates: " + texto;
         // Sem permissão para listar atendimentos: o administrador informa aqui um atendimento do Conecta.
         const admin = typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin();
-        if (admin && /listar atendimentos|atendimento de referência|não encontrado/i.test(texto) && !ov.querySelector("#dmw-ref")) {
+        if (admin && /listar atendimentos|atendimento de referência|id de atendimento|não encontrado/i.test(texto) && !ov.querySelector("#dmw-ref")) {
           const box = document.createElement("div");
           box.id = "dmw-ref";
           box.style.cssText = "background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin-top:6px";
-          box.innerHTML = `<div class="cxr-sub" style="margin-bottom:6px">No Conecta, abra qualquer atendimento de WhatsApp do número da empresa e copie o número do <b>Processo</b> dele (ex.: 00358). Basta fazer uma vez.</div>
-            <div style="display:flex;gap:6px"><input class="cem-campo" inputmode="numeric" placeholder="Processo do atendimento no Conecta (ex.: 00358)" style="flex:1">
+          box.innerHTML = `<div class="cxr-sub" style="margin-bottom:6px">Informe o <b>id de API</b> de um atendimento de WhatsApp do número da empresa (o suporte do Dommus passa esse número; o Processo que aparece no Conecta não serve). Basta fazer uma vez.</div>
+            <div style="display:flex;gap:6px"><input class="cem-campo" inputmode="numeric" placeholder="id de API do atendimento (passado pelo Dommus)" style="flex:1">
             <button type="button" class="btn btn-primary btn-sm">Salvar e carregar templates</button></div>`;
           msg.after(box);
           box.querySelector("button").addEventListener("click", async (ev) => {
