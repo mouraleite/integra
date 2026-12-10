@@ -460,83 +460,129 @@
 
   // Antecipação (10/12/2026): mesmos números da aba Quitação da ficha do cliente. Vencidas entram atualizadas;
   // a vencer pelo valor presente (VP) do Sienge. Escolha em bloco: as próximas e/ou as últimas, sem pular nenhuma.
-  function selValida(lista, sel) {
-    const f = lista.map((p) => sel.has(p.id));
-    const bl = [];
-    for (let i = 0; i < f.length; i++) { if (!f[i]) continue; let k = i; while (k < f.length && f[k]) k++; bl.push([i, k - 1]); i = k - 1; }
-    if (!bl.length) return true;
-    if (bl.length === 1) return bl[0][0] === 0 || bl[0][1] === f.length - 1;
-    return bl.length === 2 && bl[0][0] === 0 && bl[1][1] === f.length - 1;
-  }
   function painelAntecipar(c) {
-    painel("Antecipar parcelas", `<div class="giro"></div><p class="sub" style="text-align:center">Calculando o valor de quitação…</p>`);
+    painel("Antecipar parcelas", `<div class="giro"></div><p class="sub" style="text-align:center">Calculando o seu desconto…</p>`);
     api("quitacao", { titulo: c.titulo }).then((q) => antecipar(c, q)).catch((e) => corpoPainel(`<div class="erro">${esc(e.message)}</div>`));
   }
+  // 10/12/2026: tela em passos (escolher → conferir → enviado). O cliente escolhe "últimas", "próximas" ou "todas" e
+  // quantas parcelas; a seleção é sempre seguida, como a regra da quitação no Sienge pede.
   function antecipar(c, q) {
-    const sel = new Set();
     const lista = q.aVencer || [];
-    let aviso = "";
-    const marcar = (ids) => { sel.clear(); ids.forEach((id) => sel.add(id)); aviso = ""; corpoPainel(html(), ligar); };
-    const html = () => {
-      const esc2 = lista.filter((p) => sel.has(p.id));
-      const orig = q.totalVencidas + esc2.reduce((t, p) => t + p.valor, 0);
-      const fin = q.totalVencidas + esc2.reduce((t, p) => t + p.vp, 0);
-      return `<div class="resumo"><div><span>Valor para quitar o contrato hoje</span><b>${brl(q.quitacao)}</b></div>
-          <div><span>${lista.length} parcela${lista.length === 1 ? "" : "s"} a vencer (sem desconto)</span><span>${brl(q.totalAVencer)}</span></div>
-          ${q.vencidas.length ? `<div><span>${q.vencidas.length} em atraso, com multa e juros</span><span>${brl(q.totalVencidas)}</span></div>` : ""}</div>
-        <p class="sub">Escolha as parcelas: as próximas e/ou as últimas, sem pular nenhuma.${q.vencidas.length ? " As parcelas em atraso entram junto." : ""}</p>
-        <div class="chips" style="margin:8px 0"><button type="button" data-m="todas">Quitar tudo</button><button type="button" data-m="prox">Próximas 6</button><button type="button" data-m="ult">Últimas 6</button><button type="button" data-m="limpa">Limpar</button></div>
-        ${aviso ? `<div class="erro">${esc(aviso)}</div>` : ""}
-        ${q.vencidas.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>em atraso · ${p.dias} dias</small></div><div class="vl">${brl(p.vp)}</div><input type="checkbox" checked disabled></div>`).join("")}
-        ${lista.map((p) => `<label class="parc sel"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
-          <div class="vl an-vl"><small class="orig">parcela ${brl(p.valor)}</small>${p.valor - p.vp > 0.009 ? `<small class="desc">desconto − ${brl(p.valor - p.vp)} (${(Math.round((p.valor - p.vp) / p.valor * 1000) / 10).toLocaleString("pt-BR")}%)</small>` : `<small class="sem">sem desconto</small>`}<span>${brl(p.vp)}</span></div><input type="checkbox" data-p="${p.id}" ${sel.has(p.id) ? "checked" : ""}></label>`).join("")}
-        <div class="barra-fixa"><div class="resumo"><div><span>Valor original de ${esc2.length} parcela${esc2.length === 1 ? "" : "s"}</span><span>${brl(orig - q.totalVencidas)}</span></div>
-          ${q.vencidas.length ? `<div><span>Parcelas em atraso (com multa e juros)</span><span>${brl(q.totalVencidas)}</span></div>` : ""}
-          <div class="dsc-lin"><span>Seu desconto pela antecipação${orig - q.totalVencidas > 0 && orig - fin > 0.009 ? " (" + (Math.round((orig - fin) / (orig - q.totalVencidas) * 1000) / 10).toLocaleString("pt-BR") + "%)" : ""}</span><b>− ${brl(Math.max(0, orig - fin))}</b></div>
-          <div class="tot"><span>Total hoje</span><span>${brl(fin)}</span></div></div>
-          <button type="button" class="btn lg" id="an-sim" ${esc2.length ? "" : "disabled"}>Quero antecipar ${esc2.length} parcela${esc2.length === 1 ? "" : "s"}</button></div>
-        <div id="an-res"></div>`;
+    const vencidas = q.vencidas || [];
+    const pct = (a, b) => (b > 0 ? (Math.round(a / b * 1000) / 10).toLocaleString("pt-BR") : "0") + "%";
+    const s1 = (n, a, b) => n + " " + (n === 1 ? a : b);
+    let modo = lista.length > 6 ? "ult" : "todas";
+    let n = Math.min(6, lista.length);
+    const escolhidas = () => (modo === "todas" ? lista : modo === "prox" ? lista.slice(0, n) : lista.slice(-n));
+    const contas = () => {
+      const e = escolhidas();
+      const orig = e.reduce((t, p) => t + p.valor, 0);
+      const fin = e.reduce((t, p) => t + p.vp, 0);
+      return { e, orig, desc: Math.max(0, orig - fin), total: q.totalVencidas + fin };
     };
-    const ligar = (raiz) => {
-      raiz.querySelectorAll("[data-p]").forEach((i) => {
-        i.onchange = () => {
-          const id = Number(i.getAttribute("data-p"));
-          i.checked ? sel.add(id) : sel.delete(id);
-          if (!selValida(lista, sel)) { i.checked ? sel.delete(id) : sel.add(id); aviso = "Escolha parcelas seguidas: as próximas e/ou as últimas, sem pular nenhuma."; }
-          else aviso = "";
-          corpoPainel(html(), ligar);
-        };
-      });
-      raiz.querySelectorAll("[data-m]").forEach((b) => {
-        b.onclick = () => {
-          const m = b.getAttribute("data-m");
-          marcar(m === "todas" ? lista.map((p) => p.id) : m === "prox" ? lista.slice(0, 6).map((p) => p.id) : m === "ult" ? lista.slice(-6).map((p) => p.id) : []);
-        };
-      });
-      const b = raiz.querySelector("#an-sim");
-      b.onclick = async () => {
-        b.disabled = true; b.textContent = "Conferindo…";
-        const res = raiz.querySelector("#an-res");
-        try {
-          const o = await api("antecipacao", { titulo: c.titulo, parcelas: [...sel] });
-          res.innerHTML = `<div class="ok">Valor original: <b>${brl(o.original)}</b> · seu desconto: <b>${brl(o.desconto || 0)}</b> · total de hoje: <b>${brl(o.final)}</b>.</div>
-            <p class="nota">Valor calculado hoje pelo valor presente das parcelas, o mesmo da quitação no nosso sistema. A equipe de cobrança confirma e envia o boleto.</p>
-            <div class="campo"><label>Mensagem (opcional)</label><textarea id="an-msg" rows="2" maxlength="500"></textarea></div>
-            <button type="button" class="btn lg" id="an-pedir">Enviar pedido de antecipação</button>`;
-          res.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          res.querySelector("#an-pedir").onclick = async (ev) => {
-            const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Enviando…";
-            try {
-              await api("pedido", { tipo: "antecipacao", titulo: c.titulo, detalhe: o, mensagem: res.querySelector("#an-msg").value });
-              res.innerHTML = `<div class="ok">Pedido enviado. A equipe de cobrança vai responder por aqui, em Meus pedidos.</div>`;
-              est.pedidos = null;
-            } catch (e) { bt.disabled = false; bt.textContent = "Enviar pedido de antecipação"; alert(e.message); }
-          };
-        } catch (e) { res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
-        b.disabled = false; b.textContent = "Quero antecipar " + sel.size + " parcela" + (sel.size === 1 ? "" : "s");
+    if (!lista.length) {
+      corpoPainel(`<div class="an-vazio">Não há parcelas a vencer para antecipar neste contrato.</div>`);
+      return;
+    }
+    const opcao = (m, t, sub) => `<button type="button" class="an-op ${modo === m ? "on" : ""}" data-m="${m}"><b>${t}</b><small>${sub}</small></button>`;
+    const htmlDin = () => {
+      const k = contas();
+      return `<div class="an-card">
+          <small>Você paga hoje</small>
+          <div class="an-total">${brl(k.total)}</div>
+          ${k.desc > 0.009 ? `<div class="an-eco">🎉 Você economiza <b>${brl(k.desc)}</b> (${pct(k.desc, k.orig)})</div>` : `<div class="an-eco sem">Essas parcelas ainda não têm desconto.</div>`}
+          <div class="an-detalhe">${s1(k.e.length, "parcela", "parcelas")} de ${data(k.e[0].venc)}${k.e.length > 1 ? " a " + data(k.e[k.e.length - 1].venc) : ""}<br>
+            sem desconto seria <s>${brl(k.orig + q.totalVencidas)}</s>${vencidas.length ? ` · inclui ${brl(q.totalVencidas)} em atraso` : ""}</div>
+        </div>
+        <details class="an-lista"><summary>Ver as ${s1(k.e.length, "parcela escolhida", "parcelas escolhidas")}</summary>
+          ${k.e.map((p) => `<div class="an-lin"><div><b>${data(p.venc)}</b><small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
+            <div class="an-lin-v">${p.valor - p.vp > 0.009 ? `<s>${brl(p.valor)}</s> <em>−${pct(p.valor - p.vp, p.valor)}</em>` : ""}<b>${brl(p.vp)}</b></div></div>`).join("")}
+        </details>
+        <div class="an-rodape"><button type="button" class="btn lg" id="an-seguir">Continuar · ${brl(k.total)}</button></div>`;
+    };
+    const htmlEscolher = () => {
+      return `<p class="an-intro">Pague antes do vencimento e ganhe desconto. Escolha abaixo e veja na hora quanto você economiza.</p>
+        ${vencidas.length ? `<div class="an-alerta">⚠️ ${s1(vencidas.length, "parcela em atraso entra", "parcelas em atraso entram")} junto: <b>${brl(q.totalVencidas)}</b> com multa e juros.</div>` : ""}
+        <div class="an-passo">1. Quais parcelas?</div>
+        <div class="an-ops">
+          ${opcao("ult", "Últimas", "mais desconto")}
+          ${opcao("prox", "Próximas", "alivia os próximos meses")}
+          ${opcao("todas", "Todas", "quita o contrato")}
+        </div>
+        ${modo === "todas" ? "" : `<div class="an-passo">2. Quantas?</div>
+        <div class="an-qtd">
+          <button type="button" class="an-mm" data-d="-1" ${n <= 1 ? "disabled" : ""} aria-label="Menos uma">−</button>
+          <div class="an-n"><b>${n}</b><small>${n === 1 ? "parcela" : "parcelas"} de ${lista.length}</small></div>
+          <button type="button" class="an-mm" data-d="1" ${n >= lista.length ? "disabled" : ""} aria-label="Mais uma">+</button>
+        </div>
+        <input type="range" class="an-range" min="1" max="${lista.length}" value="${n}" aria-label="Quantidade de parcelas">`}
+        <div id="an-din">${htmlDin()}</div>`;
+    };
+    const ligarEscolher = (raiz) => {
+      raiz.querySelectorAll("[data-m]").forEach((b) => { b.onclick = () => { modo = b.getAttribute("data-m"); if (modo !== "todas" && n > lista.length) n = lista.length; render(); }; });
+      raiz.querySelectorAll("[data-d]").forEach((b) => { b.onclick = () => { n = Math.max(1, Math.min(lista.length, n + Number(b.getAttribute("data-d")))); render(); }; });
+      const r = raiz.querySelector(".an-range");
+      if (r) r.oninput = () => {
+        // Só a parte dos valores muda: redesenhar tudo soltaria o controle no meio do arrasto.
+        n = Number(r.value) || 1;
+        raiz.querySelector(".an-n b").textContent = n;
+        raiz.querySelector(".an-n small").textContent = (n === 1 ? "parcela" : "parcelas") + " de " + lista.length;
+        raiz.querySelectorAll("[data-d]").forEach((b) => { b.disabled = Number(b.getAttribute("data-d")) < 0 ? n <= 1 : n >= lista.length; });
+        const din = raiz.querySelector("#an-din"), det = din.querySelector(".an-lista"), aberta = det && det.open;
+        din.innerHTML = htmlDin();
+        if (aberta) din.querySelector(".an-lista").open = true;
+        din.querySelector("#an-seguir").onclick = conferir;
       };
+      raiz.querySelector("#an-seguir").onclick = conferir;
     };
-    corpoPainel(html(), ligar);
+    const render = () => {
+      const d0 = document.querySelector("#p-corpo .an-lista"), aberta = d0 && d0.open;
+      corpoPainel(htmlEscolher(), ligarEscolher);
+      if (aberta) { const d = document.querySelector("#p-corpo .an-lista"); if (d) d.open = true; }
+    };
+    const conferir = async (ev) => {
+      const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Conferindo o valor…";
+      const k = contas();
+      try {
+        const o = await api("antecipacao", { titulo: c.titulo, parcelas: k.e.map((p) => p.id) });
+        corpoPainel(`<div class="an-passo">Confira o seu pedido</div>
+          <div class="an-card">
+            <small>Total a pagar</small>
+            <div class="an-total">${brl(o.final)}</div>
+            ${(o.desconto || 0) > 0.009 ? `<div class="an-eco">🎉 Desconto de <b>${brl(o.desconto)}</b></div>` : ""}
+          </div>
+          <div class="an-conf">
+            <div><span>Contrato</span><b>${esc(c.empreendimento || "título " + c.titulo)}${c.unidades && c.unidades.length ? " · " + esc(c.unidades.join(", ")) : ""}</b></div>
+            <div><span>Parcelas antecipadas</span><b>${k.e.length} · ${data(k.e[0].venc)}${k.e.length > 1 ? " a " + data(k.e[k.e.length - 1].venc) : ""}</b></div>
+            ${vencidas.length ? `<div><span>Parcelas em atraso</span><b>${vencidas.length} · ${brl(q.totalVencidas)}</b></div>` : ""}
+            <div><span>Valor sem desconto</span><b>${brl(o.original)}</b></div>
+          </div>
+          <div class="campo"><label>Quer deixar um recado? (opcional)</label><textarea id="an-msg" rows="2" maxlength="500" placeholder="Ex.: prefiro pagar até sexta-feira"></textarea></div>
+          <p class="nota">O valor é de hoje, calculado pelo valor presente das parcelas. A equipe de cobrança confere e envia o boleto para você.</p>
+          <div class="acoes an-acoes"><button type="button" class="btn sec" id="an-voltar">Voltar</button><button type="button" class="btn" id="an-pedir">Enviar pedido</button></div>`, (raiz) => {
+          raiz.querySelector("#an-voltar").onclick = () => render();
+          raiz.querySelector("#an-pedir").onclick = async (e2) => {
+            const b2 = e2.currentTarget; b2.disabled = true; b2.textContent = "Enviando…";
+            try {
+              await api("pedido", { tipo: "antecipacao", titulo: c.titulo, detalhe: o, mensagem: raiz.querySelector("#an-msg").value });
+              est.pedidos = null;
+              corpoPainel(`<div class="an-fim"><div class="an-check">✓</div><b>Pedido enviado!</b>
+                <p>A equipe de cobrança vai conferir e mandar o boleto de <b>${brl(o.final)}</b>. A resposta aparece em <b>Meus pedidos</b>.</p>
+                <div class="acoes an-acoes"><button type="button" class="btn sec" id="an-fechar">Fechar</button><button type="button" class="btn" id="an-ped">Ver meus pedidos</button></div></div>`, (r3) => {
+                r3.querySelector("#an-fechar").onclick = fecharPainel;
+                r3.querySelector("#an-ped").onclick = painelPedidos;
+              });
+            } catch (e) { b2.disabled = false; b2.textContent = "Enviar pedido"; alert(e.message); }
+          };
+        });
+        const pn = document.querySelector("#painel .painel"); if (pn) pn.scrollTop = 0;
+      } catch (e) {
+        bt.disabled = false; bt.textContent = "Continuar · " + brl(k.total);
+        const box = document.createElement("div"); box.className = "erro"; box.textContent = e.message;
+        bt.parentNode.insertBefore(box, bt);
+      }
+    };
+    render();
   }
 
   // Simulação de acordo: atraso + multa 2% + juros 1% a.m. (estimado); entrada mínima 30%; saldo em até 12x
