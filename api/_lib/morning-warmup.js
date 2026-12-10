@@ -290,20 +290,65 @@ async function vendasMkt(cc, inicio, fim) {
   return { vendas, distratos: dist };
 }
 
-/** PPC em aberto que já teve entrega com nota sai da verba (tirarPpcQueVirouNota do computador). PCT fica como está. */
-async function pedidosComNota(chaves, limiteMs) {
-  const cobertos = [];
-  const ppc = chaves.filter((k) => k.indexOf("PPC:") === 0);
-  for (let i = 0; i < ppc.length && Date.now() < limiteMs; i += 4) {
-    await Promise.all(ppc.slice(i, i + 4).map(async (k) => {
+/**
+ * PPC e PCT que já viraram nota saem da verba inteira (tirarPpcQueVirouNota do computador): o realizado deles é a nota.
+ * PPC: notas da entrega do pedido (deliveries-attended e purchase-invoices). PCT: títulos de nota do mesmo contrato
+ * do credor desde a primeira medição. O que já virou nota fica guardado em configuracoes "marketing/pedidos_nota"
+ * (não volta atrás); o que ainda não virou é conferido de novo a cada dia.
+ */
+const MKT_PEDIDOS = "marketing/pedidos_nota";
+
+async function ppcTemNota(pedido) {
+  const data = await siengePorCaminho(`/purchase-invoices/deliveries-attended?purchaseOrderId=${encodeURIComponent(pedido)}&limit=200`).catch(() => null);
+  if (mktCore.notasFromDeliveries(data, pedido).length) return true;
+  const rows = (data && data.results) || (Array.isArray(data) ? data : []);
+  const seqs = [...new Set(rows.map((r) => r && r.sequentialNumber).filter((v) => v != null && v !== "").map(String))];
+  for (const seq of seqs) {
+    const inv = await siengePorCaminho(`/purchase-invoices/${encodeURIComponent(seq)}`).catch(() => null);
+    if (inv && (String(inv.number || "").trim() || (inv.billId != null && inv.billId !== ""))) return true;
+  }
+  return false;
+}
+
+async function pctTemNota(titulo, hoje) {
+  const bill = await siengePorCaminho(`/bills/${encodeURIComponent(titulo)}`).catch(() => null);
+  const contract = String((bill && bill.contractNumber) || "").trim();
+  const companyId = bill && (bill.companyId || bill.debtorId);
+  const creditorId = bill && bill.creditorId;
+  if (!contract || !companyId || !creditorId) return false;
+  const med = await siengePorCaminho(`/supply-contracts/measurements/all?documentId=CT&contractNumber=${encodeURIComponent(contract)}&companyId=${encodeURIComponent(companyId)}&limit=200`).catch(() => null);
+  const datas = ((med && med.results) || []).map((m) => String((m && m.measurementDate) || "").slice(0, 10)).filter(Boolean).sort();
+  const inicio = datas[0] || String(bill.issueDate || "").slice(0, 10);
+  if (!inicio) return false;
+  let offset = 0;
+  for (let pagina = 0; pagina < 8; pagina++) {
+    const d = await siengePorCaminho(`/bills?startDate=${encodeURIComponent(inicio)}&endDate=${encodeURIComponent(hoje)}&creditorId=${encodeURIComponent(creditorId)}&limit=200&offset=${offset}`);
+    const rows = (d && d.results) || [];
+    if (mktCore.notasDoContrato(rows, contract, titulo).length) return true;
+    const count = d && d.resultSetMetadata ? Number(d.resultSetMetadata.count) : 0;
+    offset += rows.length;
+    if (!rows.length || rows.length < 200 || (count && offset >= count)) break;
+  }
+  return false;
+}
+
+/** Devolve as chaves com nota e quantas ficaram sem conferir por falta de tempo. */
+async function pedidosComNota(chaves, ctx) {
+  const memo = ctx.pedidos;
+  const falta = chaves.filter((k) => !(memo[k] && (memo[k].nota || memo[k].dia === ctx.hoje)));
+  for (let i = 0; i < falta.length && Date.now() < ctx.limite; i += 4) {
+    await Promise.all(falta.slice(i, i + 4).map(async (k) => {
       try {
-        const d = await siengePorCaminho(`/purchase-invoices/deliveries-attended?purchaseOrderId=${encodeURIComponent(k.slice(4))}&limit=200`);
-        const l = (d && d.results) || (Array.isArray(d) ? d : []);
-        if (l.length) cobertos.push(k);
-      } catch (e) {}
+        const nota = k.indexOf("PPC:") === 0 ? await ppcTemNota(k.slice(4)) : await pctTemNota(k.slice(4), ctx.hoje);
+        memo[k] = { nota, dia: ctx.hoje };
+      } catch (e) {
+        memo[k] = { nota: false, dia: ctx.hoje, erro: true }; // não trava a rotina; confere de novo amanhã
+      }
+      ctx.pedidosMudou = true;
     }));
   }
-  return cobertos;
+  const semConferir = chaves.filter((k) => !(memo[k] && (memo[k].nota || memo[k].dia === ctx.hoje))).length;
+  return { cobertos: chaves.filter((k) => memo[k] && memo[k].nota), semConferir };
 }
 
 async function calcularEmpreendimentoMkt(e, ctx) {
@@ -314,8 +359,9 @@ async function calcularEmpreendimentoMkt(e, ctx) {
   }));
   let rows = mktCore.montarGastos(mktCore.mesclarTitulos(bills), e.ccs, ctx.inicio, ctx.fim, ctx.hoje);
   const ped = mktCore.pedidosAbertos(rows);
-  const notas = await pedidosComNota(ped.abertos, ctx.limite);
-  rows = mktCore.tirarPedidosCobertos(rows, ped.cobertos.concat(notas));
+  const notas = await pedidosComNota(ped.abertos, ctx);
+  if (notas.semConferir) return { pendente: true, semConferir: notas.semConferir }; // continua na próxima chamada
+  rows = mktCore.tirarPedidosCobertos(rows, ped.cobertos.concat(notas.cobertos));
   const { vendas, distratos } = await vendasMkt(e.id, ctx.inicio, ctx.fim);
   const r = mktCore.resumo({ rows, vgv: e.vgv, pct: e.pct, vendas, distratos, grupo: ctx.grupo, inicio: ctx.inicio, fim: ctx.fim });
   return Object.assign({ cc: e.id, nome: e.nome, ccs: e.ccs, vgv: e.vgv, pct: e.pct, titulos: bills.length, calculadoEm: new Date().toISOString() }, r);
@@ -327,10 +373,11 @@ async function runMarketingBudget(opts) {
   const hoje = todayIsoSP();
   const ano = hoje.slice(0, 4);
   const inicio = `${ano}-01-01`, fim = `${ano}-12-31`;
-  const [cfgR, visR, docR] = await Promise.all([
+  const [cfgR, visR, docR, pedR] = await Promise.all([
     sb.from("marketing_budget_config").select("id, ccs, pct"),
     sb.from("configuracoes").select("valor").eq("chave", "crm_plano_visoes_v2").maybeSingle(),
-    sb.from("configuracoes").select("valor").eq("chave", MKT_DOC).maybeSingle()
+    sb.from("configuracoes").select("valor").eq("chave", MKT_DOC).maybeSingle(),
+    sb.from("configuracoes").select("valor").eq("chave", MKT_PEDIDOS).maybeSingle()
   ]);
   if (cfgR.error) throw new Error(cfgR.error.message);
   const cfgs = (cfgR.data || []).filter((c) => c.id !== "_categorias" && c.pct != null && c.pct !== "" && Number.isFinite(Number(c.pct)));
@@ -343,7 +390,7 @@ async function runMarketingBudget(opts) {
   const ccv = new Map((ccR.data || []).map((l) => [String(l.id), l]));
   let visoes = visR.data && visR.data.valor;
   if (typeof visoes === "string") { try { visoes = JSON.parse(visoes); } catch (e) { visoes = []; } }
-  const ctx = { hoje, inicio, fim, grupo: mktCore.grupoMarketing(visoes), limite: t0 + 40000 };
+  const ctx = { hoje, inicio, fim, grupo: mktCore.grupoMarketing(visoes), limite: t0 + 40000, pedidos: (pedR.data && pedR.data.valor) || {}, pedidosMudou: false };
 
   // Retoma o dia: o que já foi calculado hoje fica; recomeça do zero num dia novo ou com opts.refazer.
   const ant = (docR.data && docR.data.valor) || {};
@@ -362,8 +409,12 @@ async function runMarketingBudget(opts) {
   for (const e of pend) {
     if (Date.now() - t0 > 30000 && feitosAgora) break; // deixa folga para gravar; o resto vai na próxima chamada
     try {
-      feitos[e.id] = await calcularEmpreendimentoMkt(e, ctx);
+      const r = await calcularEmpreendimentoMkt(e, ctx);
+      feitosAgora++;
+      if (r.pendente) break; // faltou tempo para conferir as notas dos pedidos; a próxima chamada continua daqui
+      feitos[e.id] = r;
       delete erros[e.id];
+      continue;
     } catch (err) {
       erros[e.id] = String((err && err.message) || err).slice(0, 200);
       feitos[e.id] = Object.assign({ cc: e.id, nome: e.nome, erro: erros[e.id] }, (ant.empreendimentos || []).find((x) => x && x.cc === e.id && !x.erro) || {});
@@ -376,7 +427,9 @@ async function runMarketingBudget(opts) {
     completo: !faltam.length, faltam, erros,
     empreendimentos: ents.map((e) => feitos[e.id]).filter(Boolean)
   };
-  const g = await sb.rpc("gravar_configuracoes", { p_valores: { [MKT_DOC]: doc } });
+  const valores = { [MKT_DOC]: doc };
+  if (ctx.pedidosMudou) valores[MKT_PEDIDOS] = ctx.pedidos;
+  const g = await sb.rpc("gravar_configuracoes", { p_valores: valores });
   if (g.error) throw new Error(g.error.message);
   return { ok: true, dia: hoje, feitosAgora, faltam: faltam.length, erros: Object.keys(erros).length, ms: Date.now() - t0 };
 }
