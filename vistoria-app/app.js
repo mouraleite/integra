@@ -368,6 +368,7 @@
   function htmlResumo() {
     let h = "";
     if (podeMod("vendas")) h += htmlVendasHome();
+    if (podeMod("cobranca")) h += htmlCobrancaHome();
     if (podeMod("obras")) {
       const o = resumo.obras;
       let corpo = `<div class="ini-giro"></div>`;
@@ -385,6 +386,26 @@
     }
     h += htmlMacro();
     return h;
+  }
+
+  /* 10/12/2026: contratos ativos e inadimplência na home (mesma conta da tela de Cobrança). */
+  function htmlCobrancaHome() {
+    const c = resumo.cob;
+    const tit = `<button type="button" class="ini-tit ini-tit-link" data-ir="cobranca">💸 Contratos e inadimplência ›</button>`;
+    if (!c) return `<div class="ini-card ini-cob">${tit}<div class="ini-giro"></div></div>`;
+    if (c.erro) return `<div class="ini-card ini-cob">${tit}<small class="ini-erro">Não foi possível ler a carteira agora.</small></div>`;
+    const n = (v) => Math.round(Number(v) || 0).toLocaleString("pt-BR");
+    const p = (v) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
+    const curto = (v) => { v = Number(v) || 0; const a = Math.abs(v); return a >= 1e6 ? "R$ " + (v / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " mi" : a >= 1e3 ? "R$ " + Math.round(v / 1e3).toLocaleString("pt-BR") + " mil" : "R$ " + Math.round(v).toLocaleString("pt-BR"); };
+    const cor = c.pct == null ? "" : c.pct >= 5 ? "ruim" : c.pct >= 2 ? "atencao" : "bom";
+    const pc = c.contratos ? c.inad / c.contratos * 100 : null;
+    return `<div class="ini-card ini-cob">${tit}
+      <div class="ini-cob-grade">
+        <div class="ini-cob-it"><small>Contratos ativos</small><b>${n(c.contratos)}</b><em>${n(c.contratos - c.inad)} em dia</em></div>
+        <div class="ini-cob-it"><small>Em atraso</small><b class="neg">${n(c.inad)}</b><em>${p(pc)} dos contratos</em></div>
+        <div class="ini-cob-it"><small>Valor em atraso</small><b>${curto(c.atraso)}</b><em>interna ${curto(c.int.v)} · ⚖ ${curto(c.sj.v)}</em></div>
+        <div class="ini-cob-it pct ${cor}"><small>Inadimplência</small><b>${p(c.pct)}</b><em>da carteira</em></div>
+      </div></div>`;
   }
 
   /* 10/12/2026: macro indicadores na home (Banco Central, pela rota /api/bcb-sgs dos Indexadores): dólar (PTAX venda),
@@ -566,6 +587,14 @@
       if (!resumo.vendas || resumo.vendas.erro) resumo.vendas = { erro: true };
       resumo.quando = Date.now() - 4 * 60e3; // tenta de novo em 1 minuto
     })().then(pinta));
+    if (podeMod("cobranca") && window.IntegraCelularCobranca && window.IntegraCelularCobranca.resumoHome) {
+      const CHAVE_COB = "integra-celular-home-cob-v1";
+      if (!resumo.cob) { try { const c = JSON.parse(localStorage.getItem(CHAVE_COB) || "null"); if (c && c.dia === iso(new Date()) && c.c) { resumo.cob = c.c; pinta(); } } catch (e) {} }
+      tarefas.push(window.IntegraCelularCobranca.resumoHome().then((c) => {
+        resumo.cob = c;
+        try { localStorage.setItem(CHAVE_COB, JSON.stringify({ dia: iso(new Date()), c })); } catch (e) {}
+      }, (e) => { console.warn("[home] cobrança: " + ((e && e.message) || e)); if (!resumo.cob) resumo.cob = { erro: true }; }).then(pinta));
+    }
     if (macroVisivel() && !resumo.macro) {
       try { const c = JSON.parse(localStorage.getItem(CHAVE_MACRO) || "null"); if (c && c.dia === iso(new Date()) && c.m) { resumo.macro = c.m; pinta(); } } catch (e) {}
     }

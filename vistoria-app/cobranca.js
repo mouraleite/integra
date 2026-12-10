@@ -80,6 +80,23 @@
     est.carregando = true; est.erro = "";
     pintar();
     try {
+      est.dados = await lerDados();
+      est.hist = null;
+    } catch (e) {
+      est.erro = (e && e.message) || String(e);
+    }
+    est.carregando = false;
+    pintar();
+  }
+
+  // 10/12/2026: leitura separada da tela para a home usar a mesma conta (resumoHome).
+  let lendoDados = null;
+  function lerDados() {
+    if (!lendoDados) lendoDados = lerDadosAgora().finally(() => { lendoDados = null; });
+    return lendoDados;
+  }
+  async function lerDadosAgora() {
+    {
       const sb = await supa();
       const [ativos, quit, inad, distr] = await Promise.all([
         todas(() => sb.from("estoque_comercial").select("id, enterprise_id, enterprise_name, rel_fin, received_amount, kpi_vencidas, receivable_bill_id, contract_number, contract_id, atualizado_em").in("rel_fin", ["adimplente", "inadimplente"]).order("id")),
@@ -163,13 +180,23 @@
       const lista = Object.keys(emp).map((k) => emp[k]).filter((e) => e.contratos || e.recebidoQuit || e.recebidoDist);
       lista.forEach((e) => { if (!e.nome) e.nome = "Empreendimento " + e.id; });
       lista.forEach((e) => { if (!e.fx) e.fx = { i: {}, s: {} }; });
-      est.dados = { lidoEm: Date.now(), em, emp: lista, clientes, quitDatas, hoje, sjData: snap ? String(snap.date || "").slice(0, 10) : "" };
-      est.hist = null;
-    } catch (e) {
-      est.erro = (e && e.message) || String(e);
+      return { lidoEm: Date.now(), em, emp: lista, clientes, quitDatas, hoje, sjData: snap ? String(snap.date || "").slice(0, 10) : "" };
     }
-    est.carregando = false;
-    pintar();
+  }
+
+  /* 10/12/2026: macro números para a home: contratos ativos, em atraso, valor em atraso e % da carteira
+     (mesma conta da tela, sem filtros: recebido dos ativos + distratos do mês; quitados fora) e a divisão
+     cobrança interna × sub judice. */
+  async function resumoHome() {
+    if (!est.dados || Date.now() - est.dados.lidoEm > 30 * 60000) est.dados = await lerDados();
+    const D = est.dados;
+    const t = { contratos: 0, inad: 0, atraso: 0, recebido: 0 };
+    D.emp.forEach((e) => { t.contratos += e.contratos; t.inad += e.inad; t.atraso += e.atraso; t.recebido += e.recebido + e.recebidoDist; });
+    t.pct = t.recebido + t.atraso > 0 ? t.atraso / (t.recebido + t.atraso) * 100 : null;
+    t.sj = { n: 0, v: 0 }; t.int = { n: 0, v: 0 };
+    D.clientes.forEach((c) => { const o = c.sj ? t.sj : t.int; o.n++; o.v += c.valor; });
+    t.em = D.em || "";
+    return t;
   }
 
   const recebidoDe = (e) => e.recebido + e.recebidoDist + (est.quitados ? e.recebidoQuit : 0);
@@ -837,5 +864,5 @@
     carregar(false);
   }
 
-  window.IntegraCelularCobranca = { abrir, _est: est, _faixaDe: faixaDe };
+  window.IntegraCelularCobranca = { abrir, resumoHome, _est: est, _faixaDe: faixaDe };
 })();
