@@ -70,6 +70,7 @@ function criarOrionAnalise(cfg) {
       if (anos.length && anos.indexOf(Number(this.ano)) < 0) this.ano = String(anos[0]);
       this.fechamento = (await window.OrionStore.ler("fechamento_meses", [])).itens || [];
       this.cadDep = (await window.OrionStore.ler("departamentos", null)).itens || null;
+      if (cfg.grupoPermitido) this.dep2027 = await window.OrionStore.ler("departamento_orcamento_2027", null); // departamento das linhas do orçado 2027
     } catch (e) { this.erro = e.message || String(e); }
     this.render();
   },
@@ -183,6 +184,65 @@ function criarOrionAnalise(cfg) {
     };
   },
 
+  ehAdmin() {
+    try { return typeof window.isCrmSuperAdmin === "function" && !!window.isCrmSuperAdmin(); } catch (e) { return false; }
+  },
+
+  /** De-para dos departamentos da planilha de compilação para o cadastro (decisão do Marcelo, 10/12/2026). */
+  DEPARA_PLANILHA_2027: { engenharia: "Engenharia Obras", pagadoria: "Tesouraria", relacionamento: "Atendimento ao Cliente", projetos: "Projetos planejamento" },
+
+  /** Monta os pares centro de custo × conta → { idDepto: fração } a partir das linhas da aba Importação da compilação
+   * (colunas CÓDIGO, CONTA, Departamento e Valor Ajustado/Valor). Só despesas; não guarda valores em reais. */
+  montarDep2027(linhas) {
+    const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+    const porNome = {};
+    ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => { porNome[norm(d.nome)] = String(d.id); });
+    const cab = (linhas[0] || []).map(norm);
+    const col = (nomes) => cab.findIndex((c) => nomes.indexOf(c) >= 0);
+    const iCc = col(["codigo"]), iConta = col(["conta"]), iDep = col(["departamento"]), iVa = col(["valor ajustado"]), iV = col(["valor"]);
+    if (iCc < 0 || iConta < 0 || iDep < 0 || (iVa < 0 && iV < 0)) throw new Error("A planilha precisa da aba Importação com as colunas CÓDIGO, CONTA, Departamento e Valor.");
+    const soma = {}, semCadastro = new Set();
+    linhas.slice(1).forEach((r) => {
+      const cc = String(r[iCc] == null ? "" : r[iCc]).replace(/\D/g, ""), conta = String(r[iConta] == null ? "" : r[iConta]).replace(/\D/g, "");
+      if (!cc || !conta || conta.charAt(0) === "1") return; // receitas não têm departamento
+      const nome = String(r[iDep] || "").trim(); if (!nome) return;
+      const id = porNome[norm(this.DEPARA_PLANILHA_2027[norm(nome)] || nome)];
+      if (!id) { semCadastro.add(nome); return; }
+      const v = Math.abs(Number(iVa >= 0 && r[iVa] !== "" && r[iVa] != null ? r[iVa] : r[iV]) || 0);
+      const k = `${cc}|${conta}`, x = soma[k] = soma[k] || {};
+      x[id] = (x[id] || 0) + v;
+    });
+    if (semCadastro.size) throw new Error(`Departamento(s) da planilha sem par no cadastro: ${[...semCadastro].join(", ")}.`);
+    const pares = [];
+    Object.keys(soma).sort().forEach((k) => {
+      const [cc, conta] = k.split("|"), x = soma[k], t = Object.values(x).reduce((s, v) => s + v, 0), ids = Object.keys(x);
+      const deptos = {};
+      if (t > 0) ids.filter((d) => x[d] > 0).forEach((d) => { deptos[d] = Math.round((x[d] / t) * 1e6) / 1e6; });
+      else if (ids.length === 1) deptos[ids[0]] = 1;
+      if (Object.keys(deptos).length) pares.push({ cc, conta, deptos });
+    });
+    return pares;
+  },
+
+  async carregarDep2027(arquivo) {
+    if (!arquivo) return;
+    try {
+      if (!this.ehAdmin()) throw new Error("Só administrador carrega os departamentos do orçado.");
+      if (!window.XLSX) throw new Error("Leitor de planilhas não carregou. Recarregue a página.");
+      const wb = window.XLSX.read(await arquivo.arrayBuffer(), { type: "array" });
+      const aba = wb.SheetNames.find((n) => /^importa/i.test(String(n).normalize("NFD").replace(/[\u0300-\u036f]/g, "")));
+      if (!aba) throw new Error("A planilha não tem a aba Importação.");
+      const pares = this.montarDep2027(window.XLSX.utils.sheet_to_json(wb.Sheets[aba], { header: 1, raw: true, defval: "" }));
+      if (!pares.length) throw new Error("Nenhuma linha de despesa com departamento na aba Importação.");
+      const atual = await window.OrionStore.ler("departamento_orcamento_2027", null);
+      if (!window.confirm(`Gravar o departamento de ${pares.length} pares centro de custo × conta do orçado 2027 (arquivo ${arquivo.name})? Os valores do orçamento não mudam.`)) return;
+      await window.OrionStore.gravar("departamento_orcamento_2027", { origem: arquivo.name, pares }, atual.versao);
+      this.dep2027 = await window.OrionStore.ler("departamento_orcamento_2027", null);
+      this.erro = ""; this.render();
+      window.alert(`Departamentos do orçado 2027 gravados (${pares.length} pares). Clique em Calcular.`);
+    } catch (e) { this.erro = e.message || String(e); this.render(); }
+  },
+
   async lerLinhas(col, cab) {
     const fc = this.fc(), blocos = [];
     for (let b = 0; b < (cab.blocos || 1); b++) {
@@ -203,7 +263,12 @@ function criarOrionAnalise(cfg) {
       const doDept = (c) => !depts || depts.indexOf(String(c.departamento ? c.departamento.id : "")) >= 0;
       // 2026: orçado e forecast estão no Corporativo; divide linha a linha pela regra da Controladoria (REGRA_2026)
       const r26 = depts && this.cadDep ? this.regra2026() : null;
-      const porLinha = (a) => !!r26 && a === 2026;
+      // 2027: o orçamento do Integra (V2) também está num documento só ("Orçamento do Integra"); o departamento de cada
+      // linha vem do cadastro departamento_orcamento_2027 (planilha de compilação com departamentos), senão da regra de 2026
+      const porLinha = (a) => !!r26 && (a === 2026 || a === 2027);
+      const mapa27 = {};
+      (((this.dep2027 && this.dep2027.itens) || {}).pares || []).forEach((x) => { mapa27[`${String(x.cc).replace(/\D/g, "")}|${String(x.conta).replace(/\D/g, "")}`] = x.deptos || {}; });
+      const idsCad = new Set(((this.cadDep && this.cadDep.departamentos) || []).map((d) => String(d.id)));
       const fcN = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: this.versao, tipos: [tipo] });
       let ref, refDesc;
       if (base === "forecast") { ref = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "forecast", versao: fcN.versao, tipos: [tipo] }); refDesc = `forecast ${anoRef} (${ref.versao || "—"})`; }
@@ -215,10 +280,13 @@ function criarOrionAnalise(cfg) {
       const filtra = (a, c, ls) => {
         if (!porLinha(a)) return ls;
         const dd = String(c.departamento ? c.departamento.id : "");
-        if (dd && !r26.residual.has(dd)) return depts.indexOf(dd) >= 0 ? ls : [];
+        // documento de um departamento do cadastro fica inteiro nele; o residual e o do Integra (departamento fora do cadastro) vão linha a linha
+        if (dd && !r26.residual.has(dd) && !c.integra && idsCad.has(dd)) return depts.indexOf(dd) >= 0 ? ls : [];
         const out = [];
         ls.forEach((l) => {
           const pl = String(l.plano == null ? "" : l.plano).replace(/\D/g, "");
+          const m27 = a === 2027 ? mapa27[`${String(l.cc).replace(/\D/g, "")}|${pl}`] : null;
+          if (m27) { const w = depts.reduce((s, d) => s + (Number(m27[d]) || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; }
           const p = r26.rateadas.has(pl) ? pesos[pl] : null;
           if (p) { const w = depts.reduce((s, d) => s + (p[d] || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; }
           if (depts.indexOf(r26.dept(l.plano)) >= 0) out.push(l);
@@ -484,7 +552,7 @@ function criarOrionAnalise(cfg) {
         <div class="ofg-f"><label class="ml-emp-filter-label">Corte YTD</label><select class="idx-select" onchange="${NOME}.set('corte', this.value)">${this.MESES.map((m, i) => op(i + 1, m.charAt(0) + m.slice(1).toLowerCase(), corte)).join("")}</select></div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Comparar com</label><select class="idx-select" onchange="${NOME}.set('base', this.value)">${op("orcamento", "Orçado " + (Number(this.ano) + 1) + " (próximo ano)", this.base)}${op("forecast", "Forecast " + (Number(this.ano) + 1) + " (mesma versão)", this.base)}${op("orcamento_ano", "Orçado " + this.ano + " (mesmo ano)", this.base)}</select></div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Versão do forecast</label><select class="idx-select" onchange="${NOME}.set('versao', this.value)">${vs.map((v, i) => op(v.descricao, this.C().rotuloVersao(v.descricao, "forecast"), this.versao || (i === 0 ? v.descricao : ""))).join("") || "<option>sem forecast</option>"}</select></div>
-        <div class="ofg-acao"><button type="button" class="btn btn-primary" ${this.carregando || !this.cabs.forecasts ? "disabled" : ""} onclick="${NOME}.calcular()">${this.carregando ? "Calculando..." : "Calcular"}</button></div>
+        <div class="ofg-acao">${cfg.grupoPermitido && this.ehAdmin() ? `<label class="btn btn-secondary" style="margin-right:8px;cursor:pointer" title="Planilha 'Compilação de orçamentos com Deptos - 2027' (aba Importação, coluna Departamento). Só diz o departamento de cada centro de custo × conta: os valores continuam os do orçamento 2027 do Integra.${this.dep2027 && this.dep2027.versao ? " Última carga: " + this.esc(this.dep2027.atualizadoPor || "") + (this.dep2027.atualizadoEm ? " em " + this.dep2027.atualizadoEm.toLocaleString("pt-BR") : "") : ""}">Departamentos do orçado 2027<input type="file" accept=".xlsx,.xlsm" style="display:none" onchange="${NOME}.carregarDep2027(this.files[0]); this.value=''"></label>` : ""}<button type="button" class="btn btn-primary" ${this.carregando || !this.cabs.forecasts ? "disabled" : ""} onclick="${NOME}.calcular()">${this.carregando ? "Calculando..." : "Calcular"}</button></div>
       </div>
       ${this.erro ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:12px">${this.esc(this.erro)}</div>` : ""}
       ${this.dados && this.dados.avisos.length ? `<div style="padding:8px 12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;margin-bottom:10px;font-size:0.78rem">${this.dados.avisos.map((x) => this.esc(x)).join("<br>")}</div>` : ""}
