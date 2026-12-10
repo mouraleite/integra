@@ -85,3 +85,4 @@ main { padding: 14px 16px 40px; max-width: 640px; margin: 0 auto; }
 .pedido { padding: 10px 0; border-bottom: 1px solid #eef2f0; font-size: .88rem; }
 .pedido:last-child { border-bottom: 0; }
 .pedido .resp { background: var(--claro); border-radius: 8px; padding: 8px; margin-top: 6px; font-size: .84rem; }
+.faixa-previa { background: #fef3c7; color: #78350f; font-size: .82rem; padding: 9px 16px; border-bottom: 1px solid #fde68a; }

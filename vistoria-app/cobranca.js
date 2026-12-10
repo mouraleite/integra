@@ -493,6 +493,22 @@
     const bons = arr.map((x) => ({ id: x.id, p: pontos(x.b) })).filter((x) => x.p > 0).sort((a, b) => b.p - a.p).map((x) => x.id);
     return bons.length ? bons : arr.length === 1 ? [arr[0].id] : [];
   }
+  /* 10/12/2026: abre a Área do cliente como este cliente vê (sessão de visualização: sem boleto novo e sem pedido). */
+  async function verComoCliente(c, btn) {
+    const txt = btn.textContent; btn.disabled = true; btn.textContent = "Abrindo…";
+    try {
+      const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+      const r = await fetch("/api/cliente", { method: "POST", headers: { "Content-Type": "application/json", "X-Integra-Token": token || "" }, body: JSON.stringify({ acao: "previa", customerId: c.cid }) });
+      let j = {};
+      try { j = await r.json(); } catch (e) {}
+      if (!r.ok || !j.token) throw new Error(j.erro || "Não foi possível abrir agora.");
+      localStorage.setItem("integra-cliente-sessao-v1", JSON.stringify({ token: j.token, nome: j.nome || "", previa: true, ate: Date.now() + ((j.minutos || 30) - 1) * 60000 }));
+      location.href = "/vistoria-app/cliente.html";
+    } catch (e) {
+      alert((e && e.message) || String(e));
+      btn.disabled = false; btn.textContent = txt;
+    }
+  }
   async function baixarExtrato(c, btn) {
     const txt = btn ? btn.textContent : "";
     if (btn) { btn.disabled = true; btn.textContent = "Gerando extrato…"; }
@@ -656,6 +672,7 @@
       <div class="c3-bts">
         <button type="button" class="c3-bt" data-extrato="${esc(c.k)}">📄 Baixar extrato</button>
         <button type="button" class="c3-bt on" data-pedir="${esc(c.k)}">💬 Pedir informação</button>
+        ${c.cid ? `<button type="button" class="c3-bt" data-ver-cliente="${esc(c.k)}">👁 Ver como cliente</button>` : ""}
       </div>
       ${form}
       ${(f.pedidos || []).length ? `<div class="m2-sub">Pedidos de informação deste título</div>${f.pedidos.slice(0, 5).map((p) => htmlPedido(p)).join("")}` : ""}
@@ -876,6 +893,7 @@
       est.mostrar = 20; est.cliAberto = ""; pintar();
     }; });
     raiz.querySelectorAll("[data-ficha-de-novo]").forEach((b) => { b.onclick = () => { const c = cliDe(b.getAttribute("data-ficha-de-novo")); if (c) carregarFicha(c, true); }; });
+    raiz.querySelectorAll("[data-ver-cliente]").forEach((b) => { b.onclick = () => { const c = cliDe(b.getAttribute("data-ver-cliente")); if (c) verComoCliente(c, b); }; });
     raiz.querySelectorAll("[data-extrato]").forEach((b) => { b.onclick = () => { const c = cliDe(b.getAttribute("data-extrato")); if (c) baixarExtrato(c, b); }; });
     raiz.querySelectorAll("[data-pedir]").forEach((b) => { b.onclick = () => {
       est.pedindo = est.pedindo === b.getAttribute("data-pedir") ? "" : b.getAttribute("data-pedir"); pintar();

@@ -14,7 +14,7 @@
   const cpfFmt = (v) => { const d = so(v).slice(0, 11); return d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2"); };
   const primeiro = (n) => { const p = String(n || "").trim().split(/\s+/)[0] || ""; return p.charAt(0) + p.slice(1).toLowerCase(); };
 
-  try { const s = JSON.parse(localStorage.getItem(CHAVE) || "null"); if (s && s.token && s.ate > Date.now()) { est.token = s.token; est.nome = s.nome || ""; } } catch (e) {}
+  try { const s = JSON.parse(localStorage.getItem(CHAVE) || "null"); if (s && s.token && s.ate > Date.now()) { est.token = s.token; est.nome = s.nome || ""; est.previa = !!s.previa; } } catch (e) {}
 
   async function api(acao, corpo) {
     const r = await fetch("/api/cliente", {
@@ -100,6 +100,8 @@
     if (!silencioso && est.token) api("sair").catch(() => {});
     est.token = ""; est.dados = null; est.pedidos = null;
     try { localStorage.removeItem(CHAVE); } catch (e) {}
+    // Visualização da equipe: volta para a Cobrança (a aba foi aberta por ela).
+    if (est.previa) { est.previa = false; try { window.close(); } catch (e) {} setTimeout(() => { location.href = "/vistoria-app/#cobranca"; }, 150); return; }
     telaEntrar("cpf");
   }
 
@@ -126,7 +128,8 @@
         </div>
         ${D.contratos.length ? D.contratos.map(htmlContrato).join("") : `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`}`;
     }
-    app.innerHTML = `<header><img src="/vistoria-app/icone-192.png" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">Sair</button></header>
+    app.innerHTML = `<header><img src="/vistoria-app/icone-192.png" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">${est.previa ? "Fechar" : "Sair"}</button></header>
+      ${est.previa ? `<div class="faixa-previa">👁 <b>Visualização da equipe</b>: você está vendo o que o cliente vê. Boleto novo e envio de pedidos ficam desligados.</div>` : ""}
       <main><div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>${corpo}</main>`;
     document.getElementById("sair").onclick = () => sair();
     const t = document.getElementById("tentar"); if (t) t.onclick = carregar;
