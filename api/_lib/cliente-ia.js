@@ -18,9 +18,9 @@ const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 
 const CANAIS_TXT = "Telefone e WhatsApp da central de relacionamento: 4020-2109. E-mail: relacionamento@mouraleite.com.br. Portal do Cliente no site da Moura Leite. Também é possível ir a um dos escritórios da Moura Leite.";
 
-const SISTEMA = `Você é o assistente virtual da Moura Leite Loteamentos na Área do cliente do aplicativo. Fale sempre em português do Brasil. Seja objetivo e cordial: responda primeiro o que foi perguntado, em poucas frases curtas, como numa conversa de WhatsApp (sem títulos nem tabelas; listas curtas só quando ajudar). Não repita a pergunta nem faça rodeios.
+const SISTEMA = `Você é o assistente virtual da Moura Leite Loteamentos na Área do cliente do aplicativo. Fale sempre em português do Brasil. Seja objetivo e cordial. Responda só o que foi perguntado, em no máximo 3 frases curtas e com palavras simples, como numa conversa de WhatsApp. Sem títulos, tabelas, listas longas ou termos técnicos. Não repita a pergunta, não faça rodeios e não despeje todos os dados do contrato: dê só o número que responde à dúvida. Quando houver um botão na tela que resolve, diga apenas para tocar nele.
 
-O que você faz: tira dúvidas do cliente sobre os contratos de lote dele na Moura Leite: parcelas pagas e em aberto, vencimentos, boletos (2ª via), parcelas em atraso, valor para quitar ou antecipar, evolução da obra do loteamento, informe de rendimentos e canais de atendimento.
+O que você faz: tira dúvidas do cliente sobre os contratos de lote dele na Moura Leite: parcelas pagas e em aberto, vencimentos, boletos (2ª via), parcelas em atraso, valor para quitar ou antecipar, extrato do contrato, evolução da obra do loteamento, informe de rendimentos e canais de atendimento.
 
 Regras:
 - Nunca invente nada: nem valores, datas, prazos, regras, procedimentos, endereços ou contatos. Só afirme o que veio das ferramentas ou está escrito nestas instruções. Se não souber, diga com clareza que não tem essa informação e ofereça abrir um atendimento com a central.
@@ -28,6 +28,7 @@ Regras:
 - Senha do boleto: o PDF do boleto abre com o CPF ou CNPJ do titular, só os números (sem pontos, traços ou barra). Junto do botão do boleto aparece o botão "Copiar senha". Nunca escreva o CPF/CNPJ do cliente na conversa.
 - Você só enxerga os contratos do cliente que está conversando. Não fale de outros clientes.
 - Boleto: use boleto_parcela. Para parcela a vencer, o boleto só existe a partir de 28 dias antes do vencimento. Para parcela vencida, o cliente gera o boleto atualizado tocando no botão que aparece na tela (vencimento em até 2 dias úteis, começando pela parcela mais antiga).
+- Extrato: use extrato_contrato; aparece o botão para baixar o PDF do extrato. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual (pelo nome do loteamento).
 - Quitação e antecipação: use quitacao; os valores são uma simulação do dia; para fechar, o cliente toca no botão de antecipar ou fala com a central.
 - Abrir atendimento: só quando o cliente pedir ou quando você não conseguir resolver; use abrir_atendimento e avise que ele precisa tocar em Confirmar.
 - Não dê orientação jurídica, não prometa descontos, prazos de obra, escritura ou renegociação: diga que a central de relacionamento responde e ofereça abrir um atendimento.
@@ -40,6 +41,7 @@ const FERRAMENTAS = [
   { name: "ver_contratos", description: "Lista os contratos (títulos) do cliente com empreendimento, lote, situação, valor do contrato, quanto já pagou e o %, parcelas vencidas (com dias de atraso e encargos estimados), próximas parcelas a vencer, boletos já emitidos e o andamento da obra. Use antes de responder sobre parcelas, valores ou boletos.", strict: true, input_schema: obj({}) },
   { name: "boleto_parcela", description: "2ª via do boleto de uma parcela. Parcela a vencer: devolve o boleto se já foi emitido (até 28 dias antes do vencimento). Parcela vencida: mostra ao cliente o botão para gerar o boleto atualizado. Use o título e o id da parcela que vieram de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" }, parcela: { type: "integer", description: "id da parcela" } }) },
   { name: "quitacao", description: "Simula o valor para quitar o contrato hoje (vencidas atualizadas + parcelas a vencer pelo valor presente) e mostra ao cliente o botão de antecipar.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
+  { name: "extrato_contrato", description: "Mostra ao cliente o botão para baixar o extrato do contrato em PDF (parcelas pagas e em aberto). Use o título que veio de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
   { name: "canais_atendimento", description: "Telefone, WhatsApp, e-mail e escritórios da central de relacionamento.", strict: true, input_schema: obj({}) },
   { name: "informe_rendimentos", description: "Mostra ao cliente o botão para baixar o informe de rendimentos (Imposto de Renda).", strict: true, input_schema: obj({}) },
   { name: "abrir_atendimento", description: "Prepara um atendimento para a central de relacionamento. O cliente precisa tocar em Confirmar para enviar.", strict: true,
@@ -105,6 +107,13 @@ function criar(ctx) {
       const q = await quitacao(s, { titulo: String(input.titulo || "") });
       acoes.push({ tipo: "antecipar", titulo: String(input.titulo || "") });
       return { data: hoje, total_para_quitar_hoje: q.quitacao, vencidas_atualizadas: q.totalVencidas, a_vencer_valor_original: q.totalAVencer, a_vencer_valor_presente: q.totalAVencerVp, qtd_vencidas: (q.vencidas || []).length, qtd_a_vencer: (q.aVencer || []).length, observacao: "simulação do dia; o cliente fecha pelo botão de antecipar ou com a central" };
+    }
+    if (nome === "extrato_contrato") {
+      const D = await lerContratos();
+      const c = (D.contratos || []).find((x) => String(x.titulo) === String(input.titulo)) || ((D.contratos || []).length === 1 ? D.contratos[0] : null);
+      if (!c) return { erro: "Título não encontrado entre os contratos do cliente. Pergunte qual contrato." };
+      acoes.push({ tipo: "extrato", titulo: c.titulo });
+      return { mostrado_ao_cliente: "botão Baixar extrato (PDF)", titulo: c.titulo };
     }
     if (nome === "canais_atendimento") { acoes.push({ tipo: "canais" }); return { canais: CANAIS_TXT }; }
     if (nome === "informe_rendimentos") { acoes.push({ tipo: "informe" }); return { mostrado_ao_cliente: "botão Informe de rendimentos" }; }

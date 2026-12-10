@@ -580,6 +580,7 @@
     if (a.tipo === "boleto") return b("📄 Abrir boleto" + (a.vencimento ? " · vence " + data(a.vencimento) : ""), "") + htmlSenhaBoleto();
     if (a.tipo === "boletos_vencidos") return b("Gerar boleto das vencidas", "");
     if (a.tipo === "antecipar") return b("Antecipar ou quitar");
+    if (a.tipo === "extrato") return b("📄 Baixar extrato", "");
     if (a.tipo === "canais") return b("📞 Canais de atendimento");
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
     if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para a central${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.</div>` : `<div class="ch-at"><small>${esc(a.assunto)}</small><p>${esc(a.mensagem)}</p>${b("Confirmar envio para a central", "")}</div>`;
@@ -609,6 +610,7 @@
           if (a.tipo === "boleto") return abrirPdf(a);
           if (a.tipo === "boletos_vencidos") { const c = ctDe(a.titulo); return c && painelBoletos(c); }
           if (a.tipo === "antecipar") { const c = ctDe(a.titulo); return c && painelAntecipar(c); }
+          if (a.tipo === "extrato") { const c = ctDe(a.titulo); return c && baixarExtrato(c, b); }
           if (a.tipo === "canais") return painelCanais();
           if (a.tipo === "informe") return painelInforme();
           if (a.tipo === "atendimento") {
