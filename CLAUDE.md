@@ -162,6 +162,7 @@ Pedido do Marcelo: a tela vai ser usada no dia a dia por assistentes, analistas 
 - **Mais filtros** numa sanfona: Diretoria (várias, `diretorias`), Empresa, Grupo e Empreendimento, todos no mesmo padrão. Filtros ativos aparecem em etiquetas com × e "Limpar filtros".
 - **Visão** (`visao`, no fim da frase, pedido do Marcelo em 10/12/2026): Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas). Muda a tabela e os cartões, sem recalcular. Os botões "SÉRIES" saíram da tela por área (continuam no Acompanhamento geral).
 - Campos de 40px alinhados; nomes e rótulos sem cortar.
+- **Títulos do plano** (pedido do Marcelo, 10/12/2026): com "Realizado + forecast", clicar num plano (Por produto / Por centro de custo) abre `abrirPlano` numa janela no centro (`MlDetalhe.abrir(nivel, { centro: true })`): meses com realizado (mês, títulos, valor; só se houver mais de um) → títulos do mês (pagamento, credor, documento, título/parcela, departamento, valor) → título (`MlTituloPagar.nivel`, `js/nucleo/ml-titulo-pagar.js`: cadastro, apropriação, parcelas e anexos com "Abrir"). Os títulos vêm de `OrionRealizado.buscar` só das empresas daquele centro, na hora (`titulosDoPlano`), com os filtros da célula (meses até o corte e marcados, departamento do título). Quem acessa a tela vê títulos e anexos (decisão do Marcelo); o botão do Consultar título só aparece com a permissão.
 
 ## Departamento no orçado 2027 (10/12/2026)
 

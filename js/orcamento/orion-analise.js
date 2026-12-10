@@ -642,6 +642,84 @@ function criarOrionAnalise(cfg) {
     });
   },
 
+  /** Títulos pagos (realizado) de um centro × plano, com os mesmos filtros da tabela: meses até o corte e marcados,
+   * departamento do título e sinal da tela. Lê os movimentos do caixa só das empresas desse centro no realizado
+   * (OrionRealizado.buscar fica guardado na memória). Devolve as linhas de OrionRealizado.detalhe. */
+  async titulosDoPlano(cc, plano) {
+    const d = this.dados, R = this.R();
+    const ano = Number(this.ano), corte = d.corte;
+    const empresas = [...new Set((d.real.alocacoes || []).filter((a) => String(a.cc) === cc && String(a.plano) === plano).map((a) => String(a.empresa)).filter(Boolean))];
+    if (!empresas.length || !(corte >= 1)) return [];
+    const res = await R.buscar(ano, corte, empresas);
+    const ms = this.mesesSel(), depts = d.realDept ? this.deptsFiltro() : null, deptDe = depts ? this.deptDoRealizado() : null;
+    const lista = res.lista || [];
+    const sinal = d.tipo === "RECEITAS" ? 1 : -1;
+    return R.detalhe(res, (a) => String(a.cc) === cc && String(a.plano) === plano && a.mes >= 1 && a.mes <= corte
+      && (!ms || ms.indexOf(a.mes) >= 0)
+      && (!depts || depts.indexOf(deptDe(lista[a.i] || {})) >= 0), sinal);
+  },
+
+  /** Clique no plano (Por produto / Por centro de custo): janela no centro com os meses (se houver mais de um),
+   * os títulos do mês e o título com parcelas e anexos (pedido do Marcelo, 10/12/2026). */
+  abrirPlano(id, nomePlano) {
+    if (!window.MlDetalhe || !window.MlTituloPagar || !this.dados) return;
+    const p = String(id).split("|"), cc = p[1], plano = p[3];
+    const nomeCc = this.nomeCc(cc) || "";
+    const R = this.R(), esc = (x) => this.esc(x);
+    const rs = (v) => "R$ " + Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const dt = (s) => (s ? String(s).slice(0, 10).split("-").reverse().join("/") : "—");
+    const mm = this.MESES.map((m) => m.toLowerCase());
+    const ano = this.ano;
+    const nomesPl = new Map(this.planosDaTela().map((x) => [x.id, String(x.label || "").replace(/^\d+\s*-\s*/, "")]));
+    const nomePl = (cod) => nomesPl.get(String(cod)) || "";
+    const titPlano = `${plano} ${nomePlano || nomePl(plano)} · ${cc}${nomeCc ? " - " + nomeCc : ""}`;
+    let promessa = null;
+    const titulos = () => (promessa = promessa || this.titulosDoPlano(cc, plano));
+    const nivelTitulos = (mes, rot) => ({
+      titulo: rot,
+      carregar: async () => {
+        const l = (await titulos()).filter((t) => mes == null || t.mes === mes);
+        const tot = l.reduce((s, t) => s + t.valor, 0);
+        return {
+          aviso: esc(titPlano),
+          colunas: [{ rot: "Pagamento", cls: "is-center", larg: "100px" }, { rot: "Credor" }, { rot: "Documento", larg: "150px" }, { rot: "Título / parcela", cls: "is-center", larg: "120px" }, { rot: "Departamento", larg: "170px" }, { rot: "Valor", cls: "is-right", larg: "130px" }],
+          linhas: l.map((t) => ({
+            cels: [dt(t.data), esc(t.credor || "—"), esc(t.documento || "—"), esc(t.titulo ? t.titulo + (t.parcela ? " / " + t.parcela : "") : "—"), esc(t.autorizacao || "—"), rs(t.valor)],
+            abrir: t.titulo ? () => MlDetalhe.descer(MlTituloPagar.nivel(t.titulo, { titulo: "Título " + t.titulo, credor: t.credor, nomePlano: nomePl })) : null,
+            title: t.titulo ? "" : "Pagamento sem título no Sienge"
+          })),
+          total: l.length ? ["Total", "", "", "", "", rs(tot)] : null,
+          vazio: "Nenhum título pago neste período.",
+          excel: `Titulos ${plano} ${cc} ${rot}`
+        };
+      }
+    });
+    MlDetalhe.abrir({
+      titulo: `${plano} ${nomePlano || nomePl(plano)}`.trim(),
+      carregar: async () => {
+        const l = await titulos();
+        const porMes = {};
+        l.forEach((t) => { const k = t.mes; (porMes[k] = porMes[k] || { n: 0, v: 0 }); porMes[k].n++; porMes[k].v += t.valor; });
+        const meses = Object.keys(porMes).map(Number).sort((a, b) => a - b);
+        if (meses.length === 1) {
+          // um mês só: vai direto para os títulos
+          const n = MlDetalhe.pilha[0];
+          setTimeout(() => { if (MlDetalhe.pilha[0] === n && MlDetalhe.pilha.length === 1) MlDetalhe.descer(nivelTitulos(meses[0], `${mm[meses[0] - 1]}/${ano}`)); }, 0);
+        }
+        const tot = l.reduce((s, t) => s + t.valor, 0);
+        return {
+          aviso: esc(titPlano) + " · realizado pago no Sienge, até o último mês fechado",
+          colunas: [{ rot: "Mês" }, { rot: "Títulos", cls: "is-right", larg: "100px" }, { rot: "Realizado", cls: "is-right", larg: "160px" }],
+          linhas: meses.map((m) => ({ cels: [`${mm[m - 1]}/${ano}`, String(porMes[m].n), rs(porMes[m].v)], abrir: () => MlDetalhe.descer(nivelTitulos(m, `${mm[m - 1]}/${ano}`)) })),
+          total: meses.length ? ["Total", String(l.length), rs(tot)] : null,
+          vazio: "Nenhum título pago neste plano no período (os meses de forecast não têm títulos).",
+          excel: `Meses ${plano} ${cc}`
+        };
+      }
+    }, { centro: true });
+    void R;
+  },
+
   /** Produto = centro de custo do tipo Loteamento (Aberto ou Fechado) ou Incorporação no cadastro de Centros de Custo. */
   ehProduto(cc) { return /loteamento|incorpora/i.test(this.tipoCc(cc)); },
 
@@ -735,7 +813,10 @@ function criarOrionAnalise(cfg) {
       const tem = !soRaiz && x.filhos && x.filhos.length;
       const ab = !!this.abertos[x.id];
       const cls = nivel === 0 && x.tipo !== "total" ? "oan-empresa" : ({ empresa: "oan-empresa", grupo: "oan-grupo", centro: "oan-centro" }[x.tipo] || "");
-      let out = `<tr class="${cls}" ${tem ? `onclick="${NOME}.alternar('${this.esc(x.id)}')"` : ""}><td style="position:sticky;left:0;background:inherit;z-index:1;padding-left:${8 + nivel * 16}px">${tem ? (ab ? "▾ " : "▸ ") : ""}<span class="oan-cod">${this.esc(x.codigo)}</span>${this.esc(x.nome)}</td>${celulas(x)}</tr>`;
+      // plano (tela por área, com realizado): clicar abre os meses e os títulos do Sienge (10/12/2026)
+      const clicPlano = !tem && x.tipo === "plano" && cfg.grupoPermitido && d.modo === "real_fc" && /^E\|/.test(String(x.id || ""));
+      const acao = tem ? `onclick="${NOME}.alternar('${this.esc(x.id)}')"` : clicPlano ? `onclick="${NOME}.abrirPlano(${this.esc(JSON.stringify(String(x.id)))}, ${this.esc(JSON.stringify(String(x.nome || "")))})" title="Ver os títulos pagos"` : "";
+      let out = `<tr class="${cls}${clicPlano ? " oan-plano-clic" : ""}" ${acao}><td style="position:sticky;left:0;background:inherit;z-index:1;padding-left:${8 + nivel * 16}px">${tem ? (ab ? "▾ " : "▸ ") : ""}<span class="oan-cod">${this.esc(x.codigo)}</span>${this.esc(x.nome)}${clicPlano ? `<span class="oan-lupa" aria-hidden="true">↗</span>` : ""}</td>${celulas(x)}</tr>`;
       if (tem && ab) x.filhos.forEach((y) => { out += linha(y, nivel + 1, soRaiz); });
       return out;
     };

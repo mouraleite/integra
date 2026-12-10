@@ -14188,6 +14188,53 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .remav-pag-btn:disabled { opacity: 0.45; cursor: default; }
 .remav-pag-gap { padding: 0 4px; color: #94a3b8; }
 
+/* 09/12/2026: janela de detalhe com níveis (js/nucleo/ml-detalhe.js) */
+.ml-det { position: fixed; inset: 0; z-index: 9000; display: flex; justify-content: flex-end; }
+.ml-det[hidden] { display: none; }
+.ml-det-fundo { position: absolute; inset: 0; background: rgba(15, 23, 20, .42); }
+.ml-det-painel { position: relative; width: min(1040px, 94vw); height: 100%; background: #f8faf9; box-shadow: -8px 0 28px rgba(15, 23, 42, .18); display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 18px; box-sizing: border-box; }
+.ml-det-topo { display: flex; align-items: center; gap: 10px; }
+.ml-det-voltar { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #105436; font-weight: 700; cursor: pointer; }
+.ml-det-voltar svg, .ml-det-acoes svg { width: 16px; height: 16px; }
+.ml-det-acoes { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.ml-det-acoes .btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; margin: 0; }
+.ml-det-fechar { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; cursor: pointer; }
+.ml-det-trilha { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .82rem; }
+.ml-det-nivel { border: 0; border-radius: 999px; padding: 4px 12px; background: #e7f6ee; color: #105436; font-weight: 700; cursor: pointer; font-size: inherit; }
+.ml-det-nivel:hover { background: #d1efdf; }
+.ml-det-nivel.is-atual { background: #1b8253; color: #fff; cursor: default; }
+.ml-det-sep { color: #94a3b8; font-weight: 700; }
+.ml-det-corpo { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.ml-det-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.ml-det-num { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.ml-det-num span { font-size: .68rem; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: .03em; }
+.ml-det-num b { font-size: 1.15rem; color: #0f3d27; font-variant-numeric: tabular-nums; }
+.ml-det-aviso { margin: 0; font-size: .78rem; color: #64748b; }
+.ml-det-scroll { max-height: none; flex: 1; min-height: 0; }
+.ml-det-tabela td.is-right, .ml-det-tabela th.is-right { font-variant-numeric: tabular-nums; }
+.ml-det-tabela tr.ml-det-total td { background: #105436 !important; color: #fff !important; font-weight: 700; position: sticky; bottom: 0; }
+.ml-det-tabela tr.is-clicavel td:first-child { color: #105436; font-weight: 700; }
+.ml-det-lendo { display: flex; align-items: center; gap: 10px; padding: 40px; justify-content: center; color: #475569; }
+.ml-det-erro { padding: 20px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; color: #991b1b; }
+.ml-det-lupa { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: #1b8253; cursor: pointer; padding: 0; }
+.ml-det-lupa:hover { background: #e7f6ee; }
+/* 10/12/2026: janela no centro (MlDetalhe.abrir(nivel, { centro: true })) e título a pagar com anexos (js/nucleo/ml-titulo-pagar.js) */
+.ml-det.is-centro { justify-content: center; align-items: center; }
+.ml-det.is-centro .ml-det-painel { width: min(1320px, 84vw); height: 86vh; border-radius: 14px; box-shadow: 0 18px 48px rgba(15, 23, 42, .28); }
+.mtp-h { margin: 14px 0 6px; font-size: .8rem; font-weight: 800; color: #105436; }
+.mtp-anexos { display: flex; flex-direction: column; gap: 6px; }
+.mtp-anexo { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 10px; font-size: .8rem; }
+.mtp-anexo small { color: #64748b; }
+.mtp-anexo .mtp-abrir { height: 30px; padding: 0 14px; margin: 0; display: inline-flex; align-items: center; }
+tr.oan-plano-clic { cursor: pointer; }
+tr.oan-plano-clic:hover td { background: #e7f6ee !important; }
+.oan-lupa { color: #1b8253; margin-left: 6px; font-size: .75rem; }
+.ml-det-lupa svg { width: 15px; height: 15px; }
+@media (max-width: 768px) {
+  .ml-det-painel { width: 100vw; padding: 10px; }
+  .ml-det-acoes .ml-det-excel { display: none; }
+}
+
 /* Remessa avulsa › Configurações: opção do envio automático das 7h */
 .remav-cfg-auto { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 600; color: #1f2937; cursor: pointer; }
 .remav-cfg-auto input { width: 16px; height: 16px; accent-color: #1f6f43; }
