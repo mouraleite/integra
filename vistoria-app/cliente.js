@@ -126,7 +126,7 @@
           <button type="button" class="acao" id="g-informe"><span class="ic">📑</span><b>Informe de rendimentos</b><small>Para o Imposto de Renda</small></button>
           <button type="button" class="acao" id="g-pedidos"><span class="ic">📬</span><b>Meus pedidos</b><small>Antecipação e renegociação</small></button>
         </div>
-        ${D.contratos.length ? D.contratos.map(htmlContrato).join("") : `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`}`;
+        ${D.contratos.length ? htmlContratos(D.contratos) : `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`}`;
     }
     app.innerHTML = `<header><img src="/vistoria-app/icone-192.png" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">${est.previa ? "Fechar" : "Sair"}</button></header>
       ${est.previa ? `<div class="faixa-previa">👁 <b>Visualização da equipe</b>: você está vendo o que o cliente vê. Boleto novo e envio de pedidos ficam desligados.</div>` : ""}
@@ -135,6 +135,9 @@
     const t = document.getElementById("tentar"); if (t) t.onclick = carregar;
     const gi = document.getElementById("g-informe"); if (gi) gi.onclick = painelInforme;
     const gp = document.getElementById("g-pedidos"); if (gp) gp.onclick = painelPedidos;
+    app.querySelectorAll("[data-sel]").forEach((b) => {
+      b.onclick = () => { est.sel = b.getAttribute("data-sel"); pintar(); const c = document.getElementById("ct-atual"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); };
+    });
     app.querySelectorAll("[data-ac]").forEach((b) => {
       b.onclick = () => {
         const c = D.contratos.find((x) => x.titulo === b.getAttribute("data-t"));
@@ -147,6 +150,37 @@
     });
   }
 
+  // Vários contratos (10/12/2026): resumo no topo + lista para escolher; abaixo só o contrato escolhido.
+  // Ordem: em atraso primeiro, depois em dia, quitados no fim.
+  const peso = (c) => (c.vencidas.length ? 0 : c.qtdAVencer ? 1 : 2);
+  function htmlContratos(lista) {
+    const ord = lista.slice().sort((a, b) => peso(a) - peso(b) || String(a.empreendimento).localeCompare(String(b.empreendimento)));
+    if (ord.length === 1) return htmlContrato(ord[0]);
+    if (!ord.some((c) => c.titulo === est.sel)) est.sel = ord[0].titulo;
+    const atr = ord.filter((c) => c.vencidas.length).length;
+    const lista2 = ord.map((c) => {
+      const cor = c.vencidas.length ? "atr" : c.qtdAVencer ? "ok" : "qt";
+      const txt = c.vencidas.length ? c.vencidas.length + " em atraso" : c.qtdAVencer ? "Em dia" : "Quitado";
+      return `<button type="button" class="ct-item${c.titulo === est.sel ? " on" : ""}" data-sel="${esc(c.titulo)}">
+        <span class="pt ${cor}"></span><span class="tx"><b>${esc(c.empreendimento || "Contrato " + c.titulo)}</b><small>${esc(c.unidades.join(", ") || "título " + c.titulo)}</small></span>
+        <span class="st ${cor}">${txt}</span></button>`;
+    }).join("");
+    return `<div class="card ct-lista"><div class="ct-lista-cab"><b>Seus contratos (${ord.length})</b><span>${atr ? `<em class="neg">${atr} com parcela em atraso</em>` : "todos em dia"}</span></div>${lista2}</div>
+      <div id="ct-atual">${htmlContrato(ord.find((c) => c.titulo === est.sel))}</div>`;
+  }
+
+  // Velocímetro do quanto já foi pago do contrato (mesmo desenho do MKT).
+  function htmlPago(c) {
+    const aberto = (c.totalVencido || 0) + (c.totalAVencer || 0);
+    const pago = Number(c.pago) || 0;
+    if (!(pago > 0) && !(aberto > 0)) return "";
+    const pct = pago + aberto > 0 ? pago / (pago + aberto) * 100 : 0;
+    const G = window.IntegraCelularGraf;
+    if (!G) return "";
+    return `<div class="ct-pago">${G.velocimetro(pct, { cor: "#1b8253", texto: pct.toLocaleString("pt-BR", { maximumFractionDigits: pct >= 10 ? 0 : 1 }) + "% pago", extremos: ["0%", "100%"] })}
+      <div class="ct-pago-nums"><div><small>Já pago</small><b>${brl(pago)}</b></div><div><small>Em aberto</small><b>${brl(aberto)}</b></div></div></div>`;
+  }
+
   function htmlContrato(c) {
     const atraso = c.vencidas.length > 0;
     const prox = c.aVencer[0];
@@ -154,6 +188,7 @@
       : atraso ? `<span class="selo atr">${c.vencidas.length} em atraso</span>` : `<span class="selo ok">Em dia</span>`;
     return `<div class="card">
       <div class="ct-cab"><div><div class="ct-emp">${esc(c.empreendimento || "Contrato")}</div><div class="ct-uni">${esc(c.unidades.join(", "))}${c.contrato ? " · contrato " + esc(c.contrato) : ""} · título ${esc(c.titulo)}</div></div>${selo}</div>
+      ${c.erro ? "" : htmlPago(c)}
       ${c.erro ? `<div class="erro">${esc(c.erro)}</div>` : `<div class="ct-nums">
         ${atraso ? `<div><small>Em atraso</small><b class="neg">${brl(c.totalVencido)}</b><em>+ ${brl(c.totalEncargos)} de multa e juros (estimado)</em></div>` : `<div><small>Próxima parcela</small><b>${prox ? brl(prox.valor) : "—"}</b><em>${prox ? "vence em " + data(prox.venc) : "sem parcelas a vencer"}</em></div>`}
         <div><small>A vencer</small><b>${brl(c.totalAVencer)}</b><em>${c.qtdAVencer} parcela${c.qtdAVencer === 1 ? "" : "s"}</em></div>
@@ -188,35 +223,69 @@
   function fecharPainel() { const p = document.getElementById("painel"); if (p) p.remove(); }
   const corpoPainel = (html, ligar) => { const c = document.getElementById("p-corpo"); if (!c) return; c.innerHTML = html; if (ligar) ligar(c); };
 
+  function htmlBoletoPronto(o) {
+    return `<div class="ok">${o.gerado ? "Boleto gerado" + (o.parcelas > 1 ? " com " + o.parcelas + " parcelas" : "") : "Boleto encontrado"}${o.vencimento ? " · vence em " + data(o.vencimento) : ""}.</div>
+      ${o.linha ? `<div class="sub">Linha digitável</div><div class="linha-dig">${esc(o.linha)}</div>` : ""}
+      <div class="acoes">${o.linha ? `<button type="button" class="btn sec" id="bol-copiar">Copiar linha</button>` : ""}<button type="button" class="btn" id="bol-pdf">Abrir PDF</button></div>`;
+  }
+  function ligarBoletoPronto(res, o) {
+    const cp = res.querySelector("#bol-copiar");
+    if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(o.linha); cp.textContent = "Copiado ✓"; } catch (e) { cp.textContent = "Não copiou"; } };
+    res.querySelector("#bol-pdf").onclick = () => abrirPdf(o);
+    res.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  // Boletos (10/12/2026): vencidas como na Simulação de vencidas da ficha: marca em sequência a partir da mais
+  // antiga e gera um boleto só, com vencimento em 1 ou 2 dias úteis. A vencer: só as já emitidas, até 28 dias.
   function painelBoletos(c) {
-    const linha = (p, venc) => `<div class="parc"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
-      <div class="vl">${brl(p.valor)}${venc ? `<small>${p.dias} dias em atraso</small>` : ""}</div>
-      <button type="button" class="btn ${venc ? "" : "sec"}" data-bol="${p.id}">${venc ? "Atualizar" : "2ª via"}</button></div>`;
     const bols = Array.isArray(c.boletos) ? c.boletos : [];
-    const html = `${c.vencidas.length ? `<div class="grupo">Vencidas</div>${c.vencidas.map((p) => linha(p, true)).join("")}<p class="nota">O boleto da parcela vencida sai com vencimento no próximo dia útil, com multa e juros do contrato.</p>` : ""}
-      ${bols.length ? `<div class="grupo">A vencer</div>${bols.map((p) => linha(p, false)).join("")}` : ""}
+    const venc = c.vencidas || [];
+    const st = { n: venc.length ? 1 : 0, dias: 1 };
+    const atual = (p) => (p.valor || 0) + (p.multa || 0) + (p.juros || 0);
+    const html = () => {
+      const tot = venc.slice(0, st.n).reduce((t, p) => t + atual(p), 0);
+      return `${venc.length ? `<div class="grupo">Vencidas</div>
+        <p class="sub" style="margin:2px 0 4px">Marque em sequência, a partir da mais antiga. Sai um boleto só, com multa e juros do contrato.</p>
+        ${venc.map((p, k) => `<label class="parc sel"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) + " · " : ""}${p.dias} dias em atraso</small></div>
+          <div class="vl">${brl(atual(p))}<small>original ${brl(p.valor)}</small></div><input type="checkbox" data-vk="${k}" ${k < st.n ? "checked" : ""}></label>`).join("")}
+        <div class="grupo">Vencimento do boleto</div>
+        <div class="chips"><button type="button" data-dias="1" class="${st.dias === 1 ? "on" : ""}">Próximo dia útil</button><button type="button" data-dias="2" class="${st.dias === 2 ? "on" : ""}">Em 2 dias úteis</button></div>
+        <div class="resumo"><div class="tot"><span>${st.n} parcela${st.n === 1 ? "" : "s"} (estimado)</span><span>${brl(tot)}</span></div></div>
+        <button type="button" class="btn lg" id="bol-gerar" ${st.n ? "" : "disabled"}>Gerar boleto de ${st.n} parcela${st.n === 1 ? "" : "s"}</button>
+        <p class="nota">Valor estimado com multa de 2% e juros de 1% ao mês. O valor exato vem no boleto.</p>` : ""}
+      ${bols.length ? `<div class="grupo">A vencer</div>${bols.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
+        <div class="vl">${brl(p.valor)}</div><button type="button" class="btn sec" data-bol="${p.id}">2ª via</button></div>`).join("")}` : ""}
       ${c.aVencer.length && !bols.length ? `<p class="sub">Nenhum boleto a vencer disponível agora. O boleto aparece aqui quando já foi emitido e faltam até 28 dias para o vencimento${c.proxBoleto ? " (próxima parcela vence em " + data(c.proxBoleto) + ")" : ""}.</p>` : ""}
-      ${!c.vencidas.length && !c.aVencer.length ? `<p class="sub">Não há parcelas em aberto.</p>` : ""}
+      ${!venc.length && !c.aVencer.length ? `<p class="sub">Não há parcelas em aberto.</p>` : ""}
       <div id="bol-res"></div>`;
-    painel("Boletos · " + (c.empreendimento || "título " + c.titulo), html, (raiz) => {
+    };
+    const ligar = (raiz) => {
+      raiz.querySelectorAll("[data-vk]").forEach((i) => {
+        i.onchange = () => { const k = Number(i.getAttribute("data-vk")); st.n = i.checked ? k + 1 : k; corpoPainel(html(), ligar); };
+      });
+      raiz.querySelectorAll("[data-dias]").forEach((b) => { b.onclick = () => { st.dias = Number(b.getAttribute("data-dias")); corpoPainel(html(), ligar); }; });
+      const g = raiz.querySelector("#bol-gerar");
+      if (g) g.onclick = async () => {
+        const txt = g.textContent; g.disabled = true; g.textContent = "Gerando no banco… (até 20 s)";
+        const res = raiz.querySelector("#bol-res");
+        try {
+          const ids = venc.slice(0, st.n).map((p) => p.id);
+          const o = await api("boleto", { titulo: c.titulo, parcela: ids[0], parcelas: ids, dias: st.dias });
+          res.innerHTML = htmlBoletoPronto(o); ligarBoletoPronto(res, o);
+        } catch (e) { res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; res.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+        g.disabled = false; g.textContent = txt;
+      };
       raiz.querySelectorAll("[data-bol]").forEach((b) => {
         b.onclick = async () => {
-          const txt = b.textContent; b.disabled = true; b.textContent = "Gerando…";
+          const txt = b.textContent; b.disabled = true; b.textContent = "Buscando…";
           const res = raiz.querySelector("#bol-res");
-          try {
-            const o = await api("boleto", { titulo: c.titulo, parcela: b.getAttribute("data-bol") });
-            res.innerHTML = `<div class="ok">${o.gerado ? "Boleto atualizado gerado" : "Boleto encontrado"}${o.vencimento ? " · vence em " + data(o.vencimento) : ""}.</div>
-              ${o.linha ? `<div class="sub">Linha digitável</div><div class="linha-dig">${esc(o.linha)}</div>` : ""}
-              <div class="acoes">${o.linha ? `<button type="button" class="btn sec" id="bol-copiar">Copiar linha</button>` : ""}<button type="button" class="btn" id="bol-pdf">Abrir PDF</button></div>`;
-            const cp = res.querySelector("#bol-copiar");
-            if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(o.linha); cp.textContent = "Copiado ✓"; } catch (e) { cp.textContent = "Não copiou"; } };
-            res.querySelector("#bol-pdf").onclick = () => abrirPdf(o);
-            res.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          } catch (e) { res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+          try { const o = await api("boleto", { titulo: c.titulo, parcela: b.getAttribute("data-bol") }); res.innerHTML = htmlBoletoPronto(o); ligarBoletoPronto(res, o); }
+          catch (e) { res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
           b.disabled = false; b.textContent = txt;
         };
       });
-    });
+    };
+    painel("Boletos · " + (c.empreendimento || "título " + c.titulo), html(), ligar);
   }
 
   function painelInforme() {
@@ -246,46 +315,84 @@
     });
   }
 
+  // Antecipação (10/12/2026): mesmos números da aba Quitação da ficha do cliente. Vencidas entram atualizadas;
+  // a vencer pelo valor presente (VP) do Sienge. Escolha em bloco: as próximas e/ou as últimas, sem pular nenhuma.
+  function selValida(lista, sel) {
+    const f = lista.map((p) => sel.has(p.id));
+    const bl = [];
+    for (let i = 0; i < f.length; i++) { if (!f[i]) continue; let k = i; while (k < f.length && f[k]) k++; bl.push([i, k - 1]); i = k - 1; }
+    if (!bl.length) return true;
+    if (bl.length === 1) return bl[0][0] === 0 || bl[0][1] === f.length - 1;
+    return bl.length === 2 && bl[0][0] === 0 && bl[1][1] === f.length - 1;
+  }
   function painelAntecipar(c) {
+    painel("Antecipar parcelas", `<div class="giro"></div><p class="sub" style="text-align:center">Calculando o valor de quitação…</p>`);
+    api("quitacao", { titulo: c.titulo }).then((q) => antecipar(c, q)).catch((e) => corpoPainel(`<div class="erro">${esc(e.message)}</div>`));
+  }
+  function antecipar(c, q) {
     const sel = new Set();
-    const html = () => `<p class="sub">Escolha as parcelas que quer antecipar.${c.vencidas.length ? " As parcelas em atraso entram junto." : ""}</p>
-      ${c.vencidas.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>em atraso</small></div><div class="vl">${brl(p.valor)}</div><input type="checkbox" checked disabled></div>`).join("")}
-      <div class="chips" style="margin:8px 0"><button type="button" id="an-todas">Marcar todas</button><button type="button" id="an-ult">Próximas 6</button><button type="button" id="an-limpa">Limpar</button></div>
-      ${c.aVencer.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : ""}</small></div><div class="vl">${brl(p.valor)}</div><input type="checkbox" data-p="${p.id}" ${sel.has(p.id) ? "checked" : ""}></div>`).join("")}
-      ${c.qtdAVencer > c.aVencer.length ? `<p class="nota">Aparecem as próximas ${c.aVencer.length} parcelas. Para quitar o contrato inteiro, envie o pedido e a cobrança calcula.</p>` : ""}
-      <button type="button" class="btn lg" id="an-sim" ${sel.size ? "" : "disabled"}>Simular ${sel.size} parcela${sel.size === 1 ? "" : "s"}</button>
-      <div id="an-res"></div>`;
+    const lista = q.aVencer || [];
+    let aviso = "";
+    const marcar = (ids) => { sel.clear(); ids.forEach((id) => sel.add(id)); aviso = ""; corpoPainel(html(), ligar); };
+    const html = () => {
+      const esc2 = lista.filter((p) => sel.has(p.id));
+      const orig = q.totalVencidas + esc2.reduce((t, p) => t + p.valor, 0);
+      const fin = q.totalVencidas + esc2.reduce((t, p) => t + p.vp, 0);
+      return `<div class="resumo"><div><span>Valor para quitar o contrato hoje</span><b>${brl(q.quitacao)}</b></div>
+          <div><span>${lista.length} parcela${lista.length === 1 ? "" : "s"} a vencer (sem desconto)</span><span>${brl(q.totalAVencer)}</span></div>
+          ${q.vencidas.length ? `<div><span>${q.vencidas.length} em atraso, com multa e juros</span><span>${brl(q.totalVencidas)}</span></div>` : ""}</div>
+        <p class="sub">Escolha as parcelas: as próximas e/ou as últimas, sem pular nenhuma.${q.vencidas.length ? " As parcelas em atraso entram junto." : ""}</p>
+        <div class="chips" style="margin:8px 0"><button type="button" data-m="todas">Quitar tudo</button><button type="button" data-m="prox">Próximas 6</button><button type="button" data-m="ult">Últimas 6</button><button type="button" data-m="limpa">Limpar</button></div>
+        ${aviso ? `<div class="erro">${esc(aviso)}</div>` : ""}
+        ${q.vencidas.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>em atraso · ${p.dias} dias</small></div><div class="vl">${brl(p.vp)}</div><input type="checkbox" checked disabled></div>`).join("")}
+        ${lista.map((p) => `<label class="parc sel"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
+          <div class="vl">${brl(p.vp)}${p.vp < p.valor - 0.009 ? `<small class="dsc">de ${brl(p.valor)}</small>` : ""}</div><input type="checkbox" data-p="${p.id}" ${sel.has(p.id) ? "checked" : ""}></label>`).join("")}
+        <div class="barra-fixa"><div class="resumo"><div><span>${esc2.length} parcela${esc2.length === 1 ? "" : "s"}${q.vencidas.length ? " + atrasadas" : ""}</span><span>${brl(orig)}</span></div>
+          ${orig - fin > 0.009 ? `<div><span>Desconto pela antecipação</span><b>− ${brl(orig - fin)}</b></div>` : ""}
+          <div class="tot"><span>Total hoje</span><span>${brl(fin)}</span></div></div>
+          <button type="button" class="btn lg" id="an-sim" ${esc2.length ? "" : "disabled"}>Quero antecipar ${esc2.length} parcela${esc2.length === 1 ? "" : "s"}</button></div>
+        <div id="an-res"></div>`;
+    };
     const ligar = (raiz) => {
-      raiz.querySelectorAll("[data-p]").forEach((i) => { i.onchange = () => { const id = Number(i.getAttribute("data-p")); i.checked ? sel.add(id) : sel.delete(id); corpoPainel(html(), ligar); }; });
-      raiz.querySelector("#an-todas").onclick = () => { c.aVencer.forEach((p) => sel.add(p.id)); corpoPainel(html(), ligar); };
-      raiz.querySelector("#an-ult").onclick = () => { sel.clear(); c.aVencer.slice(0, 6).forEach((p) => sel.add(p.id)); corpoPainel(html(), ligar); };
-      raiz.querySelector("#an-limpa").onclick = () => { sel.clear(); corpoPainel(html(), ligar); };
+      raiz.querySelectorAll("[data-p]").forEach((i) => {
+        i.onchange = () => {
+          const id = Number(i.getAttribute("data-p"));
+          i.checked ? sel.add(id) : sel.delete(id);
+          if (!selValida(lista, sel)) { i.checked ? sel.delete(id) : sel.add(id); aviso = "Escolha parcelas seguidas: as próximas e/ou as últimas, sem pular nenhuma."; }
+          else aviso = "";
+          corpoPainel(html(), ligar);
+        };
+      });
+      raiz.querySelectorAll("[data-m]").forEach((b) => {
+        b.onclick = () => {
+          const m = b.getAttribute("data-m");
+          marcar(m === "todas" ? lista.map((p) => p.id) : m === "prox" ? lista.slice(0, 6).map((p) => p.id) : m === "ult" ? lista.slice(-6).map((p) => p.id) : []);
+        };
+      });
       const b = raiz.querySelector("#an-sim");
       b.onclick = async () => {
-        b.disabled = true; b.textContent = "Simulando…";
+        b.disabled = true; b.textContent = "Conferindo…";
         const res = raiz.querySelector("#an-res");
         try {
           const o = await api("antecipacao", { titulo: c.titulo, parcelas: [...sel] });
-          const total = o.final != null ? o.final : o.original;
-          res.innerHTML = `<div class="resumo"><div><span>${o.parcelas.length} parcela${o.parcelas.length === 1 ? "" : "s"} (valor de hoje)</span><b>${brl(o.original)}</b></div>
-              ${o.desconto ? `<div><span>Desconto pela antecipação</span><b>− ${brl(o.desconto)}</b></div>` : ""}
-              <div class="tot"><span>Para pagar até ${data(o.vencimento)}</span><span>${brl(total)}</span></div></div>
-            <p class="nota">Simulação feita agora no nosso sistema. O valor final e um eventual desconto são confirmados pela equipe de cobrança, que envia o boleto.</p>
+          res.innerHTML = `<div class="ok">Total de hoje: <b>${brl(o.final)}</b>${o.desconto ? " (desconto de " + brl(o.desconto) + ")" : ""}.</div>
+            <p class="nota">Valor calculado hoje pelo valor presente das parcelas, o mesmo da quitação no nosso sistema. A equipe de cobrança confirma e envia o boleto.</p>
             <div class="campo"><label>Mensagem (opcional)</label><textarea id="an-msg" rows="2" maxlength="500"></textarea></div>
-            <button type="button" class="btn lg" id="an-pedir">Quero antecipar: enviar pedido</button>`;
+            <button type="button" class="btn lg" id="an-pedir">Enviar pedido de antecipação</button>`;
+          res.scrollIntoView({ behavior: "smooth", block: "nearest" });
           res.querySelector("#an-pedir").onclick = async (ev) => {
             const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Enviando…";
             try {
               await api("pedido", { tipo: "antecipacao", titulo: c.titulo, detalhe: o, mensagem: res.querySelector("#an-msg").value });
               res.innerHTML = `<div class="ok">Pedido enviado. A equipe de cobrança vai responder por aqui, em Meus pedidos.</div>`;
               est.pedidos = null;
-            } catch (e) { bt.disabled = false; bt.textContent = "Quero antecipar: enviar pedido"; alert(e.message); }
+            } catch (e) { bt.disabled = false; bt.textContent = "Enviar pedido de antecipação"; alert(e.message); }
           };
         } catch (e) { res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
-        b.disabled = false; b.textContent = "Simular de novo";
+        b.disabled = false; b.textContent = "Quero antecipar " + sel.size + " parcela" + (sel.size === 1 ? "" : "s");
       };
     };
-    painel("Antecipar parcelas", html(), ligar);
+    corpoPainel(html(), ligar);
   }
 
   // Simulação de acordo: atraso + multa 2% + juros 1% a.m. (estimado); entrada mínima 30%; saldo em até 12x

@@ -9,8 +9,10 @@
  * - Sienge lido aqui no servidor com as credenciais da Vercel; o cliente nunca recebe acesso a ele. Os PDFs
  *   (extrato, boleto, informe) saem como link do próprio Sienge, aberto pelo /api/proxy-download.
  * - Antecipação e renegociação: só simulação + pedido para a cobrança (cliente_pedidos). Nada é registrado no Sienge.
- * - Boleto de parcela vencida: reaproveita a 2ª via válida; senão gera o atualizado (mesma rotina da Central de
- *   e-mail, lib/boleto-cobranca), no máximo 3 por CPF por dia.
+ * - Boleto de parcelas vencidas: em sequência a partir da mais antiga, num boleto só, vencimento em 1 ou 2 dias
+ *   úteis; reaproveita a 2ª via válida de uma parcela só; no máximo 3 boletos gerados por CPF por dia.
+ * - Boleto a vencer: só já emitido e a até 28 dias do vencimento.
+ * - Antecipação: números da aba Quitação da ficha (vencidas atualizadas + VP do Sienge das a vencer).
  */
 "use strict";
 
@@ -84,7 +86,8 @@ async function siengeGet(caminho) {
   const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
   let ultimo;
   for (let i = 0; i < 4; i++) {
-    const r = await fetch(SIENGE + caminho, { headers: { Authorization: auth, Accept: "application/json" } });
+    const base = caminho.startsWith("/bulk-data/") ? SIENGE.replace(/\/v1$/, "") : SIENGE;
+    const r = await fetch(base + caminho, { headers: { Authorization: auth, Accept: "application/json" } });
     const t = await r.text();
     if (r.ok) return t ? JSON.parse(t) : {};
     let motivo = "";
@@ -276,10 +279,25 @@ async function tituloDoCliente(s, billId) {
   return b;
 }
 
-async function parcelasAbertas(billId) {
+async function parcelasAbertas(billId) { return (await lerParcelas(billId)).abertas; }
+
+// Parcelas do título: abertas (para boletos/antecipação) e o valor já pago (velocímetro do contrato).
+async function lerParcelas(billId) {
   const j = await siengeGet("/accounts-receivable/receivable-bills/" + so(billId) + "/installments?limit=200");
   const lista = (j && (j.results || j)) || [];
-  return (Array.isArray(lista) ? lista : []).filter((i) => {
+  const todas = Array.isArray(lista) ? lista : [];
+  let pago = 0;
+  todas.forEach((i) => {
+    const recs = Array.isArray(i.receipts) ? i.receipts : [];
+    let v = recs.reduce((t, r) => t + (Number(r.receiptValue || r.value || r.netReceiptValue) || 0), 0);
+    if (!(v > 0.009)) v = Number(i.receiptValue) || 0;
+    if (!(v > 0.009) && Number(i.installmentSituation) === 2) v = Number(i.originalValue || i.value) || 0;
+    pago += v;
+  });
+  return { abertas: abertasDe(todas), pago: Math.round(pago * 100) / 100 };
+}
+function abertasDe(lista) {
+  return lista.filter((i) => {
     const aberta = i.installmentSituation == null || Number(i.installmentSituation) === 1;
     return aberta && i.installmentId != null && saldo(i) > 0.009;
   }).map((i) => ({ id: Number(i.installmentId), venc: String(i.dueDate || "").slice(0, 10), valor: Math.round(saldo(i) * 100) / 100, boleto: i.generatedBillet === true, n: i.installmentNumber || null, tipo: String(i.conditionType || i.paymentTerm || "") }))
@@ -301,13 +319,14 @@ async function contratos(s) {
   const db = supabaseAdmin();
   const ids = s.customer_ids;
   if (!ids.length) return { nome: s.nome, contratos: [] };
-  const est = await db.from("estoque_comercial").select("enterprise_name, name, receivable_bill_id, contract_number, rel_fin, customer_id").in("customer_id", ids.map(Number).filter(Boolean));
+  const est = await db.from("estoque_comercial").select("enterprise_name, name, receivable_bill_id, contract_number, rel_fin, customer_id, received_amount").in("customer_id", ids.map(Number).filter(Boolean));
   const porTitulo = new Map();
   (est.data || []).forEach((r) => {
     const k = String(r.receivable_bill_id || "");
     if (!k) return;
     const o = porTitulo.get(k) || { titulo: k, empreendimento: String(r.enterprise_name || "").trim(), unidades: [], contrato: String(r.contract_number || ""), situacao: r.rel_fin || "" };
     if (r.name && !o.unidades.includes(r.name)) o.unidades.push(r.name);
+    o.recebido = Math.max(Number(o.recebido) || 0, Number(r.received_amount) || 0);
     porTitulo.set(k, o);
   });
   // Títulos do Sienge (pega os que ainda não estão no estoque, ex.: outros produtos).
@@ -324,8 +343,8 @@ async function contratos(s) {
   const hoje = todayIsoSP();
   const lista = [];
   for (const c of [...porTitulo.values()].filter((c) => c.situacao !== "distratado").slice(0, 8)) {
-    let p = [];
-    try { p = await parcelasAbertas(c.titulo); } catch (e) { c.erro = "Não foi possível ler as parcelas agora."; }
+    let p = [], pago = 0;
+    try { const lp = await lerParcelas(c.titulo); p = lp.abertas; pago = lp.pago; } catch (e) { c.erro = "Não foi possível ler as parcelas agora."; }
     const venc = p.filter((x) => x.venc && x.venc < hoje).map((x) => Object.assign(x, encargos(x.valor, x.venc, hoje)));
     const aVencer = p.filter((x) => !x.venc || x.venc >= hoje);
     // 10/12/2026: na lista de boletos só entram parcelas a vencer em até 28 dias com boleto já emitido no banco.
@@ -336,7 +355,7 @@ async function contratos(s) {
       try { const sv = await bol.segundaVia(c.titulo, x.id); if (sv && sv.url) boletos.push(x); } catch (e) { /* sem boleto emitido */ }
     }
     lista.push(Object.assign(c, {
-      boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
+      pago: pago || c.recebido || 0, boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
       vencidas: venc, aVencer: aVencer.slice(0, 24), qtdAVencer: aVencer.length,
       totalVencido: Math.round(venc.reduce((t, x) => t + x.valor, 0) * 100) / 100,
       totalEncargos: Math.round(venc.reduce((t, x) => t + x.multa + x.juros, 0) * 100) / 100,
@@ -366,6 +385,7 @@ async function extrato(s, corpo) {
 }
 
 const DIAS_BOLETO = 28;
+const ESPERA_BOLETO_MS = Number(process.env.CLIENTE_ESPERA_BOLETO_MS) || 2500;
 function maisDias(iso, n) { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 
 async function boleto(s, corpo, ip) {
@@ -381,19 +401,38 @@ async function boleto(s, corpo, ip) {
     if (sv && sv.url) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip, s); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: p.venc }; }
     throw Object.assign(new Error("O boleto desta parcela ainda não foi emitido. Ele fica disponível perto do vencimento."), { http: 422 });
   }
-  // Vencida: 2ª via ainda válida no banco? Senão, gera o boleto atualizado.
-  if (sv && sv.url && sv.linha) {
+  // Vencidas (10/12/2026, mesma regra da Simulação de vencidas da ficha): parcelas em sequência a partir da mais
+  // antiga, num boleto só, com vencimento em 1 ou 2 dias úteis (no máximo 2).
+  const vencidas = (await parcelasAbertas(billId)).filter((x) => x.venc && x.venc < hoje);
+  const ids = (Array.isArray(corpo.parcelas) && corpo.parcelas.length ? corpo.parcelas : [instId]).map((x) => Number(so(x)));
+  const escolhidas = vencidas.slice(0, ids.length);
+  if (!escolhidas.length || escolhidas.some((x, k) => !ids.includes(x.id)) || new Set(ids).size !== ids.length)
+    throw Object.assign(new Error("Escolha as parcelas vencidas em sequência, começando pela mais antiga."), { http: 400 });
+  const dias = Number(corpo.dias) === 2 ? 2 : 1;
+  if (ids.length === 1 && sv && sv.url && sv.linha) {
     const v = bol.linhaValida(sv.linha, p.venc, hoje);
-    if (v && v >= hoje) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip, s); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: v }; }
+    if (v && v >= hoje && v <= addBusinessDaysIso(hoje, 2)) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip, s); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: v }; }
   }
-  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA + " Esta parcela vencida não tem boleto válido; o cliente geraria um atualizado aqui."), { http: 403 });
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA + " O cliente geraria aqui o boleto das parcelas vencidas escolhidas."), { http: 403 });
   if (await contarLog(s.cpf, "boleto_gerado", 864e5) >= MAX_BOLETOS_DIA) throw Object.assign(new Error("Você já gerou " + MAX_BOLETOS_DIA + " boletos hoje. Para outro, fale com a cobrança."), { http: 429 });
   const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
-  const sienge = { installmentId: instId, dueDate: p.venc };
-  const g = await bol.gerarBoletoParcelaMaisAntiga({ billId, costCenterId: cc, diasUteis: 1, parcelas: [sienge], hojeIso: hoje });
-  await registrar(s.cpf, "boleto_gerado", billId, { parcela: instId, vencimento: g.vencimento }, ip);
-  const sv2 = await bol.segundaVia(billId, instId).catch(() => null);
-  return { url: (sv2 && sv2.url) || "", pdf: sv2 && sv2.url ? undefined : g.buf.toString("base64"), linha: g.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: g.vencimento, gerado: true };
+  const { companyId, conta } = await bol.contaDoCentroCusto(cc);
+  const vencimento = addBusinessDaysIso(hoje, dias);
+  await siengePost("/overdue-receivable-bill", {
+    receivableBillId: Number(billId), companyId, checkingAccountId: conta, newDueDate: vencimento,
+    interestPercentage: 1, finePercentage: 2, insurancepercentage: 0, correctAnnualInstallment: false,
+    groupedInstalments: escolhidas.length > 1, installments: escolhidas.map((x) => ({ installmentId: x.id }))
+  });
+  await registrar(s.cpf, "boleto_gerado", billId, { parcelas: escolhidas.map((x) => x.id), vencimento }, ip);
+  // O registro leva alguns segundos: tenta a 2ª via algumas vezes. O boleto já foi gerado; não gera de novo.
+  let sv2 = null;
+  for (let t = 0; t < 5 && !(sv2 && sv2.url); t++) {
+    await new Promise((ok) => setTimeout(ok, ESPERA_BOLETO_MS));
+    sv2 = await bol.segundaVia(billId, escolhidas[0].id).catch(() => null);
+  }
+  if (!sv2 || !sv2.url) throw Object.assign(new Error("Boleto gerado. Ele leva alguns minutos para ficar disponível: abra Boletos de novo daqui a pouco."), { http: 409 });
+  const total = Math.round(escolhidas.reduce((t, x) => { const e = encargos(x.valor, x.venc, hoje); return t + x.valor + e.multa + e.juros; }, 0) * 100) / 100;
+  return { url: sv2.url, linha: sv2.linha, arquivo: "boleto-" + billId + "-" + escolhidas[0].id + ".pdf", vencimento, gerado: true, parcelas: escolhidas.length, estimado: total };
 }
 
 async function informe(s, corpo, ip) {
@@ -420,28 +459,76 @@ async function informe(s, corpo, ip) {
   return { arquivos: out, ano };
 }
 
-async function simularAntecipacao(s, corpo) {
-  const b = await tituloDoCliente(s, corpo.titulo);
-  const billId = so(corpo.titulo);
+// Valor de quitação, como na aba Quitação da ficha do cliente (10/12/2026):
+//  - vencidas: saldo + multa 2% + juros 1% a.m. pro rata (mesma base da Simulação de vencidas);
+//  - a vencer: valor presente (VP) do Sienge, bulk-data customer-debt-balance com calculatePresentValue=true.
+async function quitacaoDoTitulo(b, billId) {
   const abertas = await parcelasAbertas(billId);
   const hoje = todayIsoSP();
-  const pedidas = new Set((Array.isArray(corpo.parcelas) ? corpo.parcelas : []).map((x) => Number(so(x))));
-  // Regra do Integra: antes de antecipar parcelas a vencer, entram todas as vencidas.
-  const sel = abertas.filter((p) => pedidas.has(p.id) || (p.venc && p.venc < hoje));
-  if (!sel.some((p) => p.venc >= hoje)) throw Object.assign(new Error("Escolha ao menos uma parcela a vencer para antecipar."), { http: 400 });
-  const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
-  const { companyId, conta } = await bol.contaDoCentroCusto(cc);
-  const venc = addBusinessDaysIso(hoje, 3);
-  const r = await siengePost("/prepayment-slip-register/simulate", {
-    companyId: String(companyId), installments: sel.map((p) => ({ billId: billId, installmentId: p.id })), accountNumber: conta,
-    newDueDate: venc, groupBy: "CUSTOMER", matchDueDate: "ALL", percentPresentValue: 0, calculatePresentValue: true, correctAnnualInstallment: true
+  let debt = [];
+  try {
+    const q = "/bulk-data/v1/customer-debt-balance?startDueDate=2000-01-01&endDueDate=2060-12-31&billReceivableId=" + encodeURIComponent(billId)
+      + "&calculatePresentValue=true&includeAdministrativeRateAmount=false&includeInsuranceAmount=false&correctAnnualInstallment=false"
+      + "&includeReceiptsByAdvanceRebate=false&includeConditionalDiscountValid=false&calculateAdditionsUserInformation=false&calculateAdditionsValue=true"
+      + (b && b.companyId ? "&companyId=" + encodeURIComponent(b.companyId) : "");
+    const r = await siengeGet(q);
+    ((r && (r.data || r.results)) || []).forEach((it) => {
+      if (it && Array.isArray(it.installments)) it.installments.forEach((x) => debt.push(x)); else if (it) debt.push(it);
+    });
+  } catch (e) { console.warn("[cliente] customer-debt-balance " + billId + ": " + e.message); }
+  const porId = new Map(debt.filter((x) => x.installmentId != null).map((x) => [Number(x.installmentId), x]));
+  const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : null; };
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const vencidas = [], aVencer = [];
+  abertas.forEach((p) => {
+    if (p.venc && p.venc < hoje) {
+      const e = encargos(p.valor, p.venc, hoje);
+      vencidas.push({ id: p.id, n: p.n, venc: p.venc, valor: p.valor, dias: e.dias, encargos: r2(e.multa + e.juros), vp: r2(p.valor + e.multa + e.juros), vencida: true });
+      return;
+    }
+    const d = porId.get(p.id) || {};
+    const corr = n(d.correctedValue) ?? n(d.currentBalance) ?? n(d.updatedValue) ?? p.valor;
+    const pv = n(d.presentValue) ?? n(d.presentValueAmount) ?? n(d.correctedPresentValue);
+    const vp = pv != null && pv > 0.009 ? pv : corr;
+    aVencer.push({ id: p.id, n: p.n, venc: p.venc, valor: r2(corr || p.valor), vp: r2(vp || p.valor), vpSienge: pv != null && pv > 0.009 });
   });
-  const pega = (...ks) => { for (const k of ks) if (r && r[k] != null && Number.isFinite(Number(r[k]))) return Number(r[k]); return null; };
-  const orig = pega("originalValue", "totalOriginalValue", "grossValue", "totalValue");
-  const fin = pega("finalValue", "presentValue", "netValue", "totalPresentValue");
+  const soma = (l, k) => r2(l.reduce((t, x) => t + (x[k] || 0), 0));
   return {
-    parcelas: sel.map((p) => ({ id: p.id, venc: p.venc, valor: p.valor })), vencimento: venc,
-    original: orig != null ? orig : sel.reduce((t, p) => t + p.valor, 0), final: fin, desconto: orig != null && fin != null ? Math.max(0, orig - fin) : null
+    vencidas, aVencer, vpDoSienge: aVencer.some((x) => x.vpSienge),
+    totalVencidas: soma(vencidas, "vp"), totalAVencer: soma(aVencer, "valor"), totalAVencerVp: soma(aVencer, "vp"),
+    quitacao: r2(soma(vencidas, "vp") + soma(aVencer, "vp"))
+  };
+}
+
+async function quitacao(s, corpo) {
+  const b = await tituloDoCliente(s, corpo.titulo);
+  return quitacaoDoTitulo(b, so(corpo.titulo));
+}
+
+// Seleção válida da aba Quitação: todas as vencidas e, das a vencer, um bloco do início e/ou um do fim, sem buracos.
+function selecaoValida(lista, sel) {
+  const f = lista.map((x) => sel.has(x.id));
+  const blocos = [];
+  for (let i = 0; i < f.length; i++) { if (!f[i]) continue; let k = i; while (k < f.length && f[k]) k++; blocos.push([i, k - 1]); i = k - 1; }
+  if (!blocos.length) return false;
+  if (blocos.length === 1) return blocos[0][0] === 0 || blocos[0][1] === f.length - 1;
+  return blocos.length === 2 && blocos[0][0] === 0 && blocos[1][1] === f.length - 1;
+}
+
+async function simularAntecipacao(s, corpo) {
+  const b = await tituloDoCliente(s, corpo.titulo);
+  const q = await quitacaoDoTitulo(b, so(corpo.titulo));
+  const pedidas = new Set((Array.isArray(corpo.parcelas) ? corpo.parcelas : []).map((x) => Number(so(x))));
+  const sel = q.aVencer.filter((p) => pedidas.has(p.id));
+  if (!sel.length) throw Object.assign(new Error("Escolha ao menos uma parcela a vencer para antecipar."), { http: 400 });
+  if (!selecaoValida(q.aVencer, pedidas)) throw Object.assign(new Error("Escolha parcelas seguidas: as próximas e/ou as últimas, sem pular nenhuma."), { http: 400 });
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const original = r2(q.totalVencidas + sel.reduce((t, p) => t + p.valor, 0));
+  const final = r2(q.totalVencidas + sel.reduce((t, p) => t + p.vp, 0));
+  return {
+    parcelas: q.vencidas.map((p) => ({ id: p.id, venc: p.venc, valor: p.vp, vencida: true })).concat(sel.map((p) => ({ id: p.id, venc: p.venc, valor: p.valor, vp: p.vp }))),
+    vencidas: q.totalVencidas, original, final, desconto: Math.max(0, r2(original - final)), vencimento: todayIsoSP(),
+    quitacao: q.quitacao, todas: sel.length === q.aVencer.length
   };
 }
 
@@ -496,6 +583,7 @@ module.exports = async function handler(req, res) {
     if (acao === "boleto") return responder(res, 200, await boleto(s, corpo, ip));
     if (acao === "informe") return responder(res, 200, await informe(s, corpo, ip));
     if (acao === "antecipacao") return responder(res, 200, await simularAntecipacao(s, corpo));
+    if (acao === "quitacao") return responder(res, 200, await quitacao(s, corpo));
     if (acao === "pedido") return responder(res, 200, await pedido(s, corpo, ip));
     if (acao === "pedidos") return responder(res, 200, await meusPedidos(s));
     return responder(res, 400, { erro: "Ação inválida." });
