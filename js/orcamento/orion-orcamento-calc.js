@@ -692,6 +692,8 @@
       if (!(m >= 1 && m <= corte)) return;
       // o.realSemRef (Acompanhamento por área com departamento): o realizado do departamento entra mesmo sem orçado/forecast no par
       if (!o.realSemRef && (!ccs.has(cc) || !planos.has(pl))) return;
+      // sem par no orçado, só contas do tipo da tela (ex.: despesas começam com 2; aporte recebido não entra)
+      if (o.realSemRef && typeof o.realPlanoOk === "function" && !(ccs.has(cc) && planos.has(pl)) && !o.realPlanoOk(pl)) return;
       folha(cc, pl).real[m - 1] += centavos(sinalReal * Number(a.valor));
     });
     const z = () => new Array(12).fill(0);
