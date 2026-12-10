@@ -311,26 +311,59 @@
   const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
+  /* 10/12/2026: cartão de vendas da home. Escolhe o período (hoje, semana, mês); mostra vendidos, distratos e saldo
+     com uma barra de proporção, o saldo dos três períodos e o ranking dos 3 empreendimentos que mais venderam e
+     mais distrataram no período. Empreendimento nas duas listas ganha o selo "⇄ vende e distrata" com o saldo dele. */
+  const PERIODOS = [["hoje", "Hoje"], ["semana", "Semana"], ["mes", "Mês"]];
+  function htmlVendasHome() {
+    const v = resumo.vendas, per = resumo.per || "mes";
+    const tit = `<button type="button" class="ini-tit ini-tit-link" data-ir="vendas">🏷️ Vendas e distratos ›</button>`;
+    if (!v) return `<div class="ini-card ini-vd">${tit}<div class="ini-giro"></div></div>`;
+    if (v.erro) return `<div class="ini-card ini-vd">${tit}<small class="ini-erro">Não foi possível ler o Sienge agora. Tento de novo em instantes.</small></div>`;
+    const sinal = (n) => (n > 0 ? "+" + n : String(n));
+    const cls = (n) => (n > 0 ? "pos" : n < 0 ? "neg" : "");
+    const vend = v.vendas[per] || 0, dist = v.distratos[per] || 0, saldo = vend - dist, tot = vend + dist;
+    const abas = PERIODOS.map(([id, rot]) => {
+      const s = (v.vendas[id] || 0) - (v.distratos[id] || 0);
+      return `<button type="button" class="ini-vd-aba${id === per ? " on" : ""}" data-per="${id}">${rot}<small class="${cls(s)}">${sinal(s)}</small></button>`;
+    }).join("");
+    const barra = tot ? `<div class="ini-vd-barra"><i class="v" style="width:${(vend / tot * 100).toFixed(1)}%"></i><i class="d" style="width:${(dist / tot * 100).toFixed(1)}%"></i></div>`
+      : `<div class="ini-vd-barra vazia"></div>`;
+    const emp = (v.emp && v.emp[per]) || {};
+    const lista = (k) => Object.keys(emp).filter((id) => emp[id][k] > 0)
+      .sort((a, b) => emp[b][k] - emp[a][k] || (k === "v" ? emp[a].d - emp[b].d : emp[a].v - emp[b].v) || emp[a].nome.localeCompare(emp[b].nome, "pt-BR"))
+      .slice(0, 3);
+    const topV = lista("v"), topD = lista("d");
+    const nosDois = new Set(topV.filter((id) => topD.indexOf(id) >= 0));
+    const rank = (ids, k, rot, cor) => {
+      if (!ids.length) return `<div class="ini-rk ${cor}"><div class="ini-rk-t">${rot}</div><small class="ini-sub">${k === "v" ? "Nenhuma venda" : "Nenhum distrato"} no período</small></div>`;
+      const max = emp[ids[0]][k] || 1;
+      return `<div class="ini-rk ${cor}"><div class="ini-rk-t">${rot}</div>${ids.map((id, i) => {
+        const e = emp[id], dois = nosDois.has(id), s = e.v - e.d;
+        return `<div class="ini-rk-l${dois ? " dois" : ""}"><span class="ini-rk-n">${i + 1}</span>
+          <span class="ini-rk-c"><span class="ini-rk-nome">${esc(e.nome)}</span>
+            <span class="ini-rk-bar"><i style="width:${(e[k] / max * 100).toFixed(1)}%"></i></span>
+            ${dois ? `<span class="ini-rk-dois">⇄ ${k === "v" ? `também distratou ${e.d}` : `também vendeu ${e.v}`} · saldo <b class="${cls(s)}">${sinal(s)}</b></span>` : ""}</span>
+          <b class="ini-rk-q">${e[k]}</b></div>`;
+      }).join("")}</div>`;
+    };
+    const nomePer = per === "hoje" ? "hoje" : per === "semana" ? "na semana (desde " + esc(v.desde) + ")" : "no mês";
+    return `<div class="ini-card ini-vd">${tit}
+      <div class="ini-vd-abas">${abas}</div>
+      <div class="ini-vd-nums">
+        <div class="v"><b>${vend}</b><span>vendidos</span></div>
+        <div class="d"><b>${dist}</b><span>distratos</span></div>
+        <div class="s ${cls(saldo)}"><b>${sinal(saldo)}</b><span>saldo</span></div>
+      </div>
+      ${barra}
+      <div class="ini-rks">${rank(topV, "v", "🏆 Mais vendem " + nomePer, "v")}${rank(topD, "d", "⚠️ Mais distratam " + nomePer, "d")}</div>
+      ${nosDois.size ? `<small class="ini-sub ini-rk-leg"><i></i> Em amarelo: o mesmo empreendimento está entre os que mais vendem e os que mais distratam.</small>` : ""}
+    </div>`;
+  }
+
   function htmlResumo() {
     let h = "";
-    if (podeMod("vendas")) {
-      const v = resumo.vendas;
-      const num = (n) => v ? (v.erro ? "–" : n) : `<span class="ini-giro"></span>`;
-      const linha = (rot, k, cls) => `<span class="ini-rot ${cls}">${rot}</span>` +
-        ["hoje", "semana", "mes"].map((p) => `<b class="${cls}">${num(v && v[k][p])}</b>`).join("");
-      // Saldo = vendidos − distratados no período (pode ficar negativo).
-      const linhaSaldo = () => `<span class="ini-rot ini-s">Saldo</span>` + ["hoje", "semana", "mes"].map((p) => {
-        if (!v || v.erro) return `<b class="ini-s">${num(0)}</b>`;
-        const n = (v.vendas[p] || 0) - (v.distratos[p] || 0);
-        return `<b class="ini-s ${n < 0 ? "neg" : n > 0 ? "pos" : ""}">${n > 0 ? "+" + n : n}</b>`;
-      }).join("");
-      h += `<button type="button" class="ini-card" data-ir="vendas">
-        <span class="ini-tit">🏷️ Lotes vendidos e distratados</span>
-        <span class="ini-tab"><span></span><small>Hoje</small><small>Semana</small><small>Mês</small>
-          ${linha("Vendidos", "vendas", "ini-v")}${linha("Distratos", "distratos", "ini-d")}${linhaSaldo()}</span>
-        ${v && v.erro ? `<small class="ini-erro">Não foi possível ler o Sienge agora. Tento de novo em instantes.</small>` : v ? `<small class="ini-sub">Semana desde segunda, ${esc(v.desde)} · mês desde o dia 1º</small>` : ""}
-      </button>`;
-    }
+    if (podeMod("vendas")) h += htmlVendasHome();
     if (podeMod("obras")) {
       const o = resumo.obras;
       let corpo = `<div class="ini-giro"></div>`;
@@ -374,7 +407,12 @@
     const l4 = await todas(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`);
     const canc = await todas(`/sales-contracts?situation=3&initialCancelDate=${iso(desde)}&finalCancelDate=${fim}`);
     const contar = (lista, diaDe) => {
-      const vistos = new Set(), r = { hoje: 0, semana: 0, mes: 0 };
+      const vistos = new Set(), r = { hoje: 0, semana: 0, mes: 0, emp: { hoje: {}, semana: {}, mes: {} } };
+      const soma = (p, c, q) => {
+        const e = A.resolveEnterprise(c), id = String(e.enterpriseId || e.name || "?");
+        const o = r.emp[p][id] || (r.emp[p][id] = { nome: e.name && e.name !== id ? e.name : (A.prodLabel ? A.prodLabel(id, e.name) : id), n: 0 });
+        o.n += q;
+      };
       lista.forEach((c) => {
         const id = String(c && c.id != null ? c.id : "");
         if (!id || vistos.has(id)) return;
@@ -382,15 +420,24 @@
         const d = diaDe(c);
         if (!d || d > dHoje) return;
         const q = A.contractQty(c);
-        if (d === dHoje) r.hoje += q;
-        if (d >= dSeg) r.semana += q;
-        if (d >= dMes) r.mes += q;
+        if (d === dHoje) { r.hoje += q; soma("hoje", c, q); }
+        if (d >= dSeg) { r.semana += q; soma("semana", c, q); }
+        if (d >= dMes) { r.mes += q; soma("mes", c, q); }
       });
       return r;
     };
+    const vendas = contar(l2.concat(l3, l4), (c) => A.diaDaVenda(c)), distratos = contar(canc, (c) => A.diaDoDistrato(c));
+    // Por empreendimento e período: { id: { nome, v, d } }.
+    const emp = {};
+    ["hoje", "semana", "mes"].forEach((p) => {
+      const o = emp[p] = {};
+      [[vendas, "v"], [distratos, "d"]].forEach(([r, k]) => Object.keys(r.emp[p]).forEach((id) => {
+        const x = o[id] || (o[id] = { nome: r.emp[p][id].nome, v: 0, d: 0 });
+        x[k] += r.emp[p][id].n;
+      }));
+    });
     return {
-      vendas: contar(l2.concat(l3, l4), (c) => A.diaDaVenda(c)),
-      distratos: contar(canc, (c) => A.diaDoDistrato(c)),
+      vendas, distratos, emp,
       desde: String(seg.getDate()).padStart(2, "0") + "/" + String(seg.getMonth() + 1).padStart(2, "0")
     };
   }
@@ -611,6 +658,7 @@
     raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
     ligarMenus();
     if (estado.tela === "inicio") carregarResumo();
+    raiz.querySelectorAll("[data-per]").forEach((b) => { b.onclick = () => { resumo.per = b.getAttribute("data-per"); pintar(); }; });
     raiz.querySelectorAll("[data-obra-ini]").forEach((b) => {
       b.onclick = () => { if (window.IntegraCelularObras) window.IntegraCelularObras.abrirObra(b.getAttribute("data-obra-ini")); irPara("obras"); };
     });

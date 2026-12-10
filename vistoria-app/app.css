@@ -750,3 +750,41 @@ button.ini-obra { width: 100%; background: transparent; border: 0; border-top: 1
 .ob-p3.ruim .ob-p3-top b { color: #b91c1c; } .ob-p3.ruim .ob-p3-barra i { background: #dc2626; }
 .ob-p3-pe { display: flex; justify-content: space-between; margin-top: 6px; font-size: 0.72rem; color: var(--suave); }
 .ob-p3-pe span:last-child { font-weight: 700; color: #334155; }
+
+/* 10/12/2026: cartão de vendas da home (período, números, barra e ranking por empreendimento). */
+.ini-vd { gap: 10px; }
+.ini-vd-abas { display: flex; background: #f1f4f2; border-radius: 10px; padding: 3px; gap: 3px; }
+.ini-vd-aba { flex: 1; border: 0; background: transparent; border-radius: 8px; padding: 6px 2px; font: inherit; font-size: .8rem; font-weight: 700; color: var(--suave); display: flex; flex-direction: column; align-items: center; line-height: 1.15; cursor: pointer; }
+.ini-vd-aba small { font-size: .7rem; font-weight: 700; color: var(--suave); }
+.ini-vd-aba small.pos { color: #15803d; } .ini-vd-aba small.neg { color: #b42318; }
+.ini-vd-aba.on { background: #fff; color: var(--texto); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.ini-vd-nums { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.ini-vd-nums > div { border-radius: 12px; padding: 8px 4px 6px; display: flex; flex-direction: column; align-items: center; }
+.ini-vd-nums b { font-size: 1.75rem; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.ini-vd-nums span { font-size: .72rem; font-weight: 700; color: var(--suave); }
+.ini-vd-nums .v { background: #ecf7f0; } .ini-vd-nums .v b { color: #15803d; }
+.ini-vd-nums .d { background: #fdf1f0; } .ini-vd-nums .d b { color: #b42318; }
+.ini-vd-nums .s { background: #fff; border: 1.5px solid var(--borda); }
+.ini-vd-nums .s.pos { border-color: #b7d9c4; } .ini-vd-nums .s.pos b { color: #15803d; }
+.ini-vd-nums .s.neg { border-color: #f3c3bd; } .ini-vd-nums .s.neg b { color: #b42318; }
+.ini-vd-barra { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: #e5ece8; gap: 2px; }
+.ini-vd-barra i { display: block; height: 100%; }
+.ini-vd-barra i.v { background: #22a05b; } .ini-vd-barra i.d { background: #f87171; }
+.ini-rks { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid #eef1ef; padding-top: 8px; }
+.ini-rk-t { font-size: .78rem; font-weight: 800; margin-bottom: 4px; }
+.ini-rk.v .ini-rk-t { color: #15803d; } .ini-rk.d .ini-rk-t { color: #b42318; }
+.ini-rk-l { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; }
+.ini-rk-l.dois { background: #fff7e0; box-shadow: inset 3px 0 0 #f59e0b; }
+.ini-rk-n { flex: 0 0 20px; height: 20px; border-radius: 50%; background: #eef1ef; font-size: .7rem; font-weight: 800; display: flex; align-items: center; justify-content: center; color: var(--suave); }
+.ini-rk.v .ini-rk-l:first-of-type .ini-rk-n { background: #15803d; color: #fff; }
+.ini-rk.d .ini-rk-l:first-of-type .ini-rk-n { background: #b42318; color: #fff; }
+.ini-rk-c { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ini-rk-nome { font-size: .8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ini-rk-bar { display: block; height: 5px; background: #eef1ef; border-radius: 99px; overflow: hidden; }
+.ini-rk-bar i { display: block; height: 100%; border-radius: 99px; }
+.ini-rk.v .ini-rk-bar i { background: #22a05b; } .ini-rk.d .ini-rk-bar i { background: #f87171; }
+.ini-rk-dois { font-size: .68rem; color: #92400e; font-weight: 600; }
+.ini-rk-dois b.pos { color: #15803d; } .ini-rk-dois b.neg { color: #b42318; }
+.ini-rk-q { font-size: 1.05rem; font-variant-numeric: tabular-nums; min-width: 24px; text-align: right; }
+.ini-rk.v .ini-rk-q { color: #15803d; } .ini-rk.d .ini-rk-q { color: #b42318; }
+.ini-rk-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #fff7e0; border: 1px solid #f59e0b; vertical-align: -1px; }
