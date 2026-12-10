@@ -127,6 +127,34 @@ async function clientesDoCpf(cpf) {
   return r.data || [];
 }
 
+/* 10/12/2026: o e-mail do código vem do cadastro do Sienge na hora (o espelho sienge_customers só é atualizado
+   às 7h: quem trocou o e-mail no Sienge durante o dia recebia no endereço antigo). Sem resposta do Sienge, usa o espelho. */
+const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || "").trim());
+async function emailDoSienge(id) {
+  const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(SIENGE + "/customers/" + encodeURIComponent(id), { headers: { Authorization: auth, Accept: "application/json" }, signal: ctl.signal });
+    if (!r.ok) return null;
+    const t2 = await r.text();
+    const j = t2 ? JSON.parse(t2) : {};
+    return { email: String((j && j.email) || "").trim().toLowerCase() };
+  } catch (e) { return null; } finally { clearTimeout(t); }
+}
+async function emailAtual(cli) {
+  for (const c of cli.slice(0, 3)) {
+    const vivo = await emailDoSienge(c.id);
+    if (!vivo) continue; // Sienge não respondeu: tenta o próximo / espelho
+    if (String(c.email || "").trim().toLowerCase() !== vivo.email) {
+      supabaseAdmin().from("sienge_customers").update({ email: vivo.email || null, atualizado_em: new Date().toISOString() }).eq("id", String(c.id)).then(() => {}, () => {});
+      c.email = vivo.email;
+    }
+    if (emailOk(vivo.email)) return vivo.email;
+  }
+  return (cli.map((c) => String(c.email || "").trim()).find(emailOk) || "").toLowerCase();
+}
+
 async function pedirCodigo(corpo, ip) {
   const cpf = so(corpo.cpf);
   if (!cpfValido(cpf)) return [400, { erro: "CPF inválido." }];
@@ -138,7 +166,7 @@ async function pedirCodigo(corpo, ip) {
   ]);
   if ((c15.count || 0) >= 3 || (cDia.count || 0) >= 8) return [429, { erro: "Muitos códigos pedidos para este CPF. Tente de novo mais tarde." }];
   const cli = await clientesDoCpf(cpf);
-  const email = (cli.map((c) => String(c.email || "").trim()).find((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) || "").toLowerCase();
+  const email = await emailAtual(cli);
   if (!cli.length || !email) {
     await registrar(cpf, "codigo_sem_email", null, { achou: cli.length > 0 }, ip);
     return [200, { ok: false, semEmail: true, msg: "Não encontramos um e-mail cadastrado para este CPF. Fale com a nossa equipe de cobrança para atualizar o cadastro." }];
