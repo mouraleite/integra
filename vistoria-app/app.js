@@ -41,6 +41,15 @@
     // 10/12/2026: follow-up de Compras: pedidos autorizados no Sienge ainda sem nota. Quem tem algum menu de Compras.
     { id: "compras", nome: "Compras", icone: "🛒", texto: "Pedidos de compra autorizados que ainda não receberam nota",
       pode: (u, perms) => ["sub_compras_geral_dashboard", "sub_compras_geral_controle_financeiro", "sub_compras_geral_previsoes"].some((b) => temAcao(perms, b)) },
+    // 10/12/2026: processos de financiamento bancário: etapas vencidas, liberação dos recursos, parcelas do cliente.
+    { id: "financiamento", nome: "Financiamento", icone: "🏦", texto: "Processos em andamento, etapas vencidas, liberação dos recursos e parcelas",
+      pode: (u, perms) => perms.mod_financiamento === true || ["sub_fin_finan_financiamento", "sub_financiamento_geral_config", "sub_financiamento_geral"].some((b) => temAcao(perms, b)) },
+    // 10/12/2026: total em atraso, aging e % de atraso (atraso ÷ (recebido + atraso)) por empreendimento.
+    { id: "cobranca", nome: "Cobrança", icone: "💸", texto: "Total em atraso, aging e % de atraso por empreendimento",
+      pode: (u, perms) => ["sub_fin_cr_dashboard", "sub_fin_cr_fila_cobranca"].some((b) => temAcao(perms, b)) },
+    // 10/12/2026: sub judice por fase, prazos vencidos, processos contra e custas judiciais.
+    { id: "juridico", nome: "Jurídico", icone: "⚖️", texto: "Cobrança judicial por fase, prazos vencidos, processos e custas",
+      pode: (u, perms) => perms.mod_juridico === true || ["sub_fin_cr_sub_judice", "sub_jur_geral_processo_contra", "sub_jur_geral_mapa_juridico", "sub_fin_cr_pagar_reembolso", "sub_jur_geral_reintegracao_posse"].some((b) => temAcao(perms, b)) },
     // 10/12/2026: resumo da parceria (vendas, distratos, estoque, recebíveis, inadimplência). Interno: menu Parceiros.
     // O próprio parceiro (e-mail de fora) entra só aqui, pelo /api/parceiro (modo parceiro, abaixo).
     { id: "parceiros", nome: "Parceiros", icone: "🤝", texto: "Vendas, estoque, recebíveis e inadimplência de cada parceria",
@@ -424,7 +433,7 @@
     resumo.lendo = false;
   }
 
-  const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", compras: "Compras", parceiros: "Parceiros" };
+  const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", cobranca: "Cobrança", juridico: "Jurídico" };
 
   /* 10/12/2026: até 4 favoritos na barra de baixo (além do Início). A pessoa marca ★ no menu ☰ e muda a ordem com
      os botões ▲ ▼ (arrastar não era prático no celular). Fica guardado neste aparelho, por usuário. Sem escolha ainda: os 4 primeiros módulos. */
@@ -540,6 +549,9 @@
     else if (estado.tela === "estoque") conteudo = `<div id="es-root"></div>`;
     else if (estado.tela === "compras") conteudo = `<div id="cp-root"></div>`;
     else if (estado.tela === "parceiros") conteudo = `<div id="pc-root"></div>`;
+    else if (estado.tela === "financiamento") conteudo = `<div id="fi-root"></div>`;
+    else if (estado.tela === "cobranca") conteudo = `<div id="cb-root"></div>`;
+    else if (estado.tela === "juridico") conteudo = `<div id="jr-root"></div>`;
     else conteudo = htmlInicio();
     raiz.innerHTML = `<header>
         <button type="button" class="menu-btn" id="menu-abrir" aria-label="Abrir menu">☰</button>
@@ -591,6 +603,15 @@
     }
     if (estado.tela === "compras" && window.IntegraCelularCompras) {
       window.IntegraCelularCompras.abrir(document.getElementById("cp-root"));
+    }
+    if (estado.tela === "financiamento" && window.IntegraCelularFinanciamento) {
+      window.IntegraCelularFinanciamento.abrir(document.getElementById("fi-root"));
+    }
+    if (estado.tela === "cobranca" && window.IntegraCelularCobranca) {
+      window.IntegraCelularCobranca.abrir(document.getElementById("cb-root"));
+    }
+    if (estado.tela === "juridico" && window.IntegraCelularJuridico) {
+      window.IntegraCelularJuridico.abrir(document.getElementById("jr-root"));
     }
     if (estado.tela === "parceiros" && window.IntegraCelularParceiros) {
       window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: false, admin: estado.admin });
