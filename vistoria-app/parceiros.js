@@ -1,0 +1,253 @@
+/*
+ * Integra no celular › Parceiros (10/12/2026).
+ * Resumo de uma parceria: vendas e distratos (mês e ano), posição do estoque, fluxo de recebíveis até o fim
+ * da carteira (valor nominal) e inadimplência. Tudo vem pronto do /api/parceiro (contas no servidor,
+ * lib/parceiro-core.js); esta tela não lê Sienge nem banco, por isso serve também ao parceiro de fora.
+ * - Parceiro (e-mail de fora, convidado no Entra ID): vê só as parcerias liberadas para ele.
+ * - Interno com o menu Parceiros: escolhe qualquer parceria. ADMINISTRADOR: libera e-mails de parceiros.
+ */
+(function () {
+  "use strict";
+
+  const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const est = { raiz: null, opts: {}, eu: null, erro: "", sel: "", dados: {}, carregando: false, graficos: [], acessos: null, msgAcesso: "", empAberto: "" };
+  const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
+  const brl = (n) => "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const curto = (n) => {
+    const v = Number(n) || 0, a = Math.abs(v);
+    if (a >= 1e6) return "R$ " + (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " mi";
+    if (a >= 1e3) return "R$ " + (v / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 0 }) + " mil";
+    return brl(v);
+  };
+  const pc = (n, t) => (t ? (n / t * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "0") + "%";
+  const mesRot = (ym) => MESES[Number(String(ym).slice(5, 7)) - 1] + "/" + String(ym).slice(2, 4);
+  const dataBr = (s) => (s && s.length >= 10 ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : "");
+
+  async function api(caminho, corpo) {
+    const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+    const r = await fetch("/api/parceiro" + caminho, {
+      method: corpo ? "POST" : "GET",
+      headers: Object.assign({ Accept: "application/json" }, token ? { "X-Integra-Token": token } : {}, corpo ? { "Content-Type": "application/json" } : {}),
+      body: corpo ? JSON.stringify(corpo) : undefined
+    });
+    let j = {};
+    try { j = await r.json(); } catch (e) {}
+    if (!r.ok) { const er = new Error(j.error || "Erro " + r.status); er.status = r.status; throw er; }
+    return j;
+  }
+
+  async function carregarEu() {
+    est.carregando = true; est.erro = ""; pintar();
+    try {
+      est.eu = await api("?acao=eu");
+      const ids = (est.eu.parcerias || []).map((p) => p.id);
+      if (!est.sel || ids.indexOf(est.sel) < 0) est.sel = ids.length === 1 ? ids[0] : "";
+    } catch (e) {
+      est.erro = e.message; est.eu = null;
+    }
+    est.carregando = false;
+    pintar();
+    if (est.sel) carregarResumo(false);
+  }
+
+  async function carregarResumo(novo) {
+    const id = est.sel;
+    if (!id) return;
+    est.dados[id] = Object.assign({}, est.dados[id] || {}, { carregando: true, erro: "" });
+    pintar();
+    try {
+      const d = await api("?acao=resumo&parceria=" + encodeURIComponent(id) + (novo ? "&novo=1" : ""));
+      est.dados[id] = { d };
+    } catch (e) {
+      est.dados[id] = { erro: e.message, d: (est.dados[id] || {}).d };
+    }
+    pintar();
+    if (est.eu && est.eu.admin) carregarAcessos();
+  }
+
+  async function carregarAcessos() {
+    if (!est.sel) return;
+    try { est.acessos = (await api("?acao=acessos&parceria=" + encodeURIComponent(est.sel))).acessos || []; }
+    catch (e) { est.acessos = null; est.msgAcesso = e.message; }
+    pintarAcessos();
+  }
+
+  async function gravarAcesso(email, ativo) {
+    est.msgAcesso = "Gravando…"; pintarAcessos();
+    try {
+      await api("?acao=acesso", { email, parceria: est.sel, ativo });
+      est.msgAcesso = ativo ? `Liberado. ${email} já pode entrar (precisa estar convidado no Entra ID).` : `Acesso de ${email} desligado.`;
+      await carregarAcessos();
+    } catch (e) { est.msgAcesso = e.message; pintarAcessos(); }
+  }
+
+  // ---------- cartões ----------
+  function htmlVendas(v) {
+    const ano = new Date().getFullYear();
+    const emps = (v.empreendimentos || []).filter((e) => e.vendasAno || e.distratosAno);
+    return `<section class="card pc-card">
+      <h3>Vendas e distratos</h3>
+      <div class="pc-kpis">
+        <div><small>Vendas no mês</small><b>${int(v.mes.vendas)}</b><span>${curto(v.mes.vgv)}</span></div>
+        <div><small>Vendas em ${ano}</small><b>${int(v.ano.vendas)}</b><span>${curto(v.ano.vgv)}</span></div>
+        <div class="ruim"><small>Distratos no mês</small><b>${int(v.mes.distratos)}</b><span>${curto(v.mes.valorDistratos)}</span></div>
+        <div class="ruim"><small>Distratos em ${ano}</small><b>${int(v.ano.distratos)}</b><span>${curto(v.ano.valorDistratos)}</span></div>
+      </div>
+      <div class="pc-graf"><canvas id="pc-g-vendas"></canvas></div>
+      ${emps.length > 1 ? `<table class="pc-tab"><thead><tr><th>Empreendimento</th><th>Vend. mês</th><th>Vend. ano</th><th>Distr. ano</th></tr></thead>
+        <tbody>${emps.map((e) => `<tr><td>${esc(e.nome)}</td><td>${int(e.vendasMes)}</td><td>${int(e.vendasAno)}</td><td class="${e.distratosAno ? "ruim" : ""}">${int(e.distratosAno)}</td></tr>`).join("")}</tbody></table>` : ""}
+    </section>`;
+  }
+
+  function htmlEstoque(e) {
+    const t = e.total;
+    const barra = (x) => `<span class="es-barra">${["V", "D", "R", "C"].map((k) => (x[k] ? `<i class="${k.toLowerCase()}" style="width:${(x[k] / x.total * 100).toFixed(2)}%"></i>` : "")).join("")}${x.outros ? `<i class="x" style="width:${(x.outros / x.total * 100).toFixed(2)}%"></i>` : ""}</span>`;
+    return `<section class="card pc-card">
+      <h3>Posição do estoque</h3>
+      <div class="es-resumo">
+        <div><b>${int(t.total)}</b><span>lotes no total</span></div>
+        <div class="v"><b>${int(t.V)}</b><span>vendidos · ${pc(t.V, t.total)}</span></div>
+        <div class="d"><b>${int(t.D)}</b><span>disponíveis · ${pc(t.D, t.total)}</span></div>
+        <div class="r"><b>${int(t.R)}</b><span>reserva técnica · ${pc(t.R, t.total)}</span></div>
+        <div class="c"><b>${int(t.C)}</b><span>reservados · ${pc(t.C, t.total)}</span></div>
+      </div>
+      ${barra(t)}
+      <div class="es-leg"><span><i class="v"></i>Vendido</span><span><i class="d"></i>Disponível</span><span><i class="r"></i>Reserva técnica</span><span><i class="c"></i>Reservado</span></div>
+      ${(e.empreendimentos || []).length > 1 ? `<div class="pc-emps">${e.empreendimentos.map((x) => `<div class="pc-emp"><div class="pc-emp-tit"><b>${esc(x.nome)}</b><span>${int(x.D)} disp. de ${int(x.total)}</span></div>${barra(x)}</div>`).join("")}</div>` : ""}
+    </section>`;
+  }
+
+  function htmlRecebiveis(r) {
+    return `<section class="card pc-card">
+      <h3>Fluxo de recebíveis</h3>
+      <div class="pc-kpis">
+        <div><small>A receber até o fim</small><b>${curto(r.aVencer)}</b><span>${int(r.contratos)} contratos</span></div>
+        <div><small>Última parcela</small><b>${r.ultima ? MESES[Number(r.ultima.slice(5, 7)) - 1] + "/" + r.ultima.slice(0, 4) : "—"}</b><span>${int((r.meses || []).length)} meses</span></div>
+        <div class="ruim"><small>Vencido em aberto</small><b>${curto(r.vencido)}</b><span>fora do fluxo</span></div>
+      </div>
+      <div class="pc-graf"><canvas id="pc-g-receb"></canvas></div>
+      <p class="pc-nota">Valor nominal das parcelas em aberto (sem correção), por mês de vencimento. Não conta quitados nem distratados.</p>
+    </section>`;
+  }
+
+  function htmlInad(i) {
+    const max = Math.max(1, ...(i.faixas || []).map((f) => f.valor));
+    return `<section class="card pc-card">
+      <h3>Inadimplência</h3>
+      <div class="pc-kpis">
+        <div class="ruim"><small>Valor vencido</small><b>${curto(i.valor)}</b><span>${pc(i.valor, i.carteira)} da carteira</span></div>
+        <div class="ruim"><small>Contratos em atraso</small><b>${int(i.lotes)}</b><span>${String(i.pctLotes).replace(".", ",")}% de ${int(i.ativos)}</span></div>
+      </div>
+      <div class="pc-faixas">${(i.faixas || []).map((f) => `<div class="pc-faixa"><span>${esc(f.nome)}</span><span class="pc-fbar"><i style="width:${(f.valor / max * 100).toFixed(1)}%"></i></span><b>${curto(f.valor)}</b><small>${int(f.lotes)}</small></div>`).join("")}</div>
+      ${(i.empreendimentos || []).length > 1 ? `<table class="pc-tab"><thead><tr><th>Empreendimento</th><th>Contratos</th><th>Vencido</th></tr></thead><tbody>${i.empreendimentos.map((e) => `<tr><td>${esc(e.nome)}</td><td>${int(e.lotes)}</td><td>${curto(e.valor)}</td></tr>`).join("")}</tbody></table>` : ""}
+      <p class="pc-nota">Atraso = dias desde a parcela vencida mais antiga de cada contrato.</p>
+    </section>`;
+  }
+
+  function htmlAcessos() {
+    if (!(est.eu && est.eu.admin) || !est.sel) return "";
+    const lista = est.acessos;
+    return `<section class="card pc-card" id="pc-acessos">
+      <h3>Acessos dos parceiros <small>só administrador</small></h3>
+      ${lista === null ? `<p class="muted">Carregando…</p>` : lista.length ? `<ul class="pc-acs">${lista.map((a) => `<li class="${a.ativo ? "" : "off"}"><span>${esc(a.email)}<small>${a.ativo ? "liberado" : "desligado"}${a.criado_por ? " · por " + esc(a.criado_por) : ""}</small></span><button type="button" class="vd-link" data-ac="${esc(a.email)}" data-on="${a.ativo ? "0" : "1"}">${a.ativo ? "Desligar" : "Religar"}</button></li>`).join("")}</ul>` : `<p class="muted">Nenhum parceiro liberado nesta parceria.</p>`}
+      <div class="pc-novo"><input type="email" id="pc-email" placeholder="e-mail do parceiro" autocomplete="off"><button type="button" class="btn" id="pc-liberar">Liberar</button></div>
+      ${est.msgAcesso ? `<p class="pc-nota">${esc(est.msgAcesso)}</p>` : ""}
+      <p class="pc-nota">O parceiro precisa ser convidado como usuário externo no Entra ID da Moura Leite. Depois ele entra em integra-mouraleite.vercel.app/vistoria-app com o e-mail dele e vê só esta parceria.</p>
+    </section>`;
+  }
+  function pintarAcessos() {
+    const box = est.raiz && est.raiz.querySelector("#pc-acessos");
+    if (!box) return;
+    box.outerHTML = htmlAcessos();
+    ligarAcessos();
+  }
+  function ligarAcessos() {
+    const r = est.raiz;
+    if (!r) return;
+    const b = r.querySelector("#pc-liberar");
+    if (b) b.onclick = () => { const e = String((r.querySelector("#pc-email") || {}).value || "").trim().toLowerCase(); if (e) gravarAcesso(e, true); };
+    r.querySelectorAll("[data-ac]").forEach((x) => { x.onclick = () => gravarAcesso(x.getAttribute("data-ac"), x.getAttribute("data-on") === "1"); });
+  }
+
+  function graficos(d) {
+    est.graficos.forEach((g) => { try { g.destroy(); } catch (e) {} });
+    est.graficos = [];
+    if (typeof window.Chart !== "function") return;
+    const fmt = (v) => (!v ? "0" : Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi" : Math.round(v / 1e3) + " mil");
+    const base = (tick) => ({
+      responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } } },
+      scales: { x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } }, y: { beginAtZero: true, ticks: { font: { size: 10 }, callback: tick } } }
+    });
+    const cv1 = est.raiz.querySelector("#pc-g-vendas");
+    if (cv1) {
+      const m = d.vendas.meses || [];
+      est.graficos.push(new window.Chart(cv1.getContext("2d"), {
+        type: "bar",
+        data: { labels: m.map((x) => mesRot(x.mes)), datasets: [
+          { label: "Vendas", data: m.map((x) => x.vendas), backgroundColor: "#105436", borderRadius: 3 },
+          { label: "Distratos", data: m.map((x) => x.distratos), backgroundColor: "#dc2626", borderRadius: 3 }
+        ] },
+        options: base((v) => (Number.isInteger(v) ? v : ""))
+      }));
+    }
+    const cv2 = est.raiz.querySelector("#pc-g-receb");
+    if (cv2) {
+      const m = d.recebiveis.meses || [];
+      const o = base(fmt);
+      o.plugins.legend.display = false;
+      o.plugins.tooltip = { callbacks: { label: (c) => brl(c.raw) } };
+      est.graficos.push(new window.Chart(cv2.getContext("2d"), {
+        type: "bar",
+        data: { labels: m.map((x) => mesRot(x.mes)), datasets: [{ label: "A receber", data: m.map((x) => x.valor), backgroundColor: "#1b8253", borderRadius: 2 }] },
+        options: o
+      }));
+    }
+  }
+
+  function pintar() {
+    const raiz = est.raiz;
+    if (!raiz) return;
+    if (!est.eu) {
+      raiz.innerHTML = est.carregando ? `<div class="carregando"><div class="giro"></div>Abrindo o portal do parceiro…</div>`
+        : `<div class="aviso"><b>${est.opts.parceiro ? "Acesso de parceiro não liberado" : "Não foi possível abrir"}</b>${esc(est.erro)}<br><br><button type="button" class="btn" id="pc-de-novo">Tentar de novo</button></div>`;
+      const b = raiz.querySelector("#pc-de-novo");
+      if (b) b.onclick = carregarEu;
+      return;
+    }
+    const ps = est.eu.parcerias || [];
+    if (!ps.length) { raiz.innerHTML = `<div class="aviso"><b>Nenhuma parceria</b>Não há parceria liberada para ${esc(est.eu.email)}.</div>`; return; }
+    const seletor = ps.length > 1 ? `<div class="card pc-sel"><select id="pc-parceria"><option value="">Escolha a parceria</option>${ps.map((p) => `<option value="${esc(p.id)}" ${p.id === est.sel ? "selected" : ""}>${esc(p.nome)}</option>`).join("")}</select></div>` : "";
+    const atual = est.dados[est.sel] || {};
+    const d = atual.d;
+    let corpo = "";
+    if (!est.sel) corpo = `<p class="rk-vazio">Escolha uma parceria para ver o resumo.</p>`;
+    else if (!d && atual.carregando !== false && !atual.erro) corpo = `<div class="carregando"><div class="giro"></div>Montando o resumo da parceria…<small>Leva até 1 minuto na primeira vez.</small></div>`;
+    else if (!d) corpo = `<div class="aviso"><b>Não foi possível montar o resumo</b>${esc(atual.erro)}<br><br><button type="button" class="btn" id="pc-resumo-novo">Tentar de novo</button></div>`;
+    else {
+      corpo = `<div class="vd-barra"><span>${esc(d.parceria.nome)}${d.posicaoEm ? " · posição de " + dataBr(d.posicaoEm) : ""}</span><button type="button" id="pc-atualizar">${atual.carregando ? "Atualizando…" : "Atualizar"}</button></div>
+        ${atual.erro ? `<p class="cp-erro">${esc(atual.erro)}</p>` : ""}
+        ${htmlVendas(d.vendas)}${htmlEstoque(d.estoque)}${htmlRecebiveis(d.recebiveis)}${htmlInad(d.inadimplencia)}${htmlAcessos()}
+        <details class="rk-regra"><summary>De onde vem</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
+    }
+    raiz.innerHTML = seletor + corpo;
+    const s = raiz.querySelector("#pc-parceria");
+    if (s) s.onchange = () => { est.sel = s.value; est.acessos = null; est.msgAcesso = ""; pintar(); if (est.sel && !(est.dados[est.sel] || {}).d) carregarResumo(false); else if (est.eu.admin) carregarAcessos(); };
+    const at = raiz.querySelector("#pc-atualizar");
+    if (at) at.onclick = () => carregarResumo(true);
+    const rn = raiz.querySelector("#pc-resumo-novo");
+    if (rn) rn.onclick = () => carregarResumo(true);
+    ligarAcessos();
+    if (d) graficos(d);
+  }
+
+  function abrir(raiz, opts) {
+    est.raiz = raiz;
+    est.opts = opts || {};
+    if (est.eu) { pintar(); return; }
+    carregarEu();
+  }
+
+  window.IntegraCelularParceiros = { abrir, _est: est };
+})();

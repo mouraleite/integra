@@ -64,7 +64,10 @@ const rotas = {
   // Protegido pelo id da vistoria + conferências na própria rota (status, caminho das fotos, limite por IP).
   "vistoria-publica": require("./_lib/vistoria-publica"),
   // Arquivos do bucket privado (link /arquivo?p=...): confere o token do Supabase (cookie) dentro da própria rota.
-  "arquivo": require("./_lib/arquivo")
+  "arquivo": require("./_lib/arquivo"),
+  // Portal do parceiro no celular: fica FORA do ROTAS_COM_LOGIN de propósito (lá só entra @mouraleite).
+  // Confere o login Microsoft dentro da própria rota e só libera e-mail cadastrado em parceiros_acesso.
+  "parceiro": require("./_lib/parceiro")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");

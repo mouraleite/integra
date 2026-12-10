@@ -16,7 +16,7 @@
   };
   const URL_APP = window.location.origin + "/vistoria-app/";
   const raiz = document.getElementById("raiz");
-  const estado = { aba: "novas", tela: "inicio", conta: null, usuario: null, perms: {}, admin: false, vistorias: [], carregouVistorias: false };
+  const estado = { parceiro: false, aba: "novas", tela: "inicio", conta: null, usuario: null, perms: {}, admin: false, vistorias: [], carregouVistorias: false };
 
   /* Módulos do app. pode(): mesma regra do menu do Integra (perfil em public.perfis; administrador vê tudo).
      Para um módulo novo: incluir aqui e criar a tela (como vendas.js). */
@@ -37,7 +37,14 @@
       pode: (u, perms) => temAcao(perms, "sub_mkt_geral_budget") },
     // 10/12/2026: lotes disponíveis, em reserva técnica e reservados. Mesma permissão da Posição de estoque.
     { id: "estoque", nome: "Estoque", icone: "🗺️", texto: "Lotes disponíveis, em reserva técnica e reservados",
-      pode: (u, perms) => temAcao(perms, "sub_com_geral_estoque") || temAcao(perms, "sub_com_geral_dashboard") }
+      pode: (u, perms) => temAcao(perms, "sub_com_geral_estoque") || temAcao(perms, "sub_com_geral_dashboard") },
+    // 10/12/2026: follow-up de Compras: pedidos autorizados no Sienge ainda sem nota. Quem tem algum menu de Compras.
+    { id: "compras", nome: "Compras", icone: "🛒", texto: "Pedidos de compra autorizados que ainda não receberam nota",
+      pode: (u, perms) => ["sub_compras_geral_dashboard", "sub_compras_geral_controle_financeiro", "sub_compras_geral_previsoes"].some((b) => temAcao(perms, b)) },
+    // 10/12/2026: resumo da parceria (vendas, distratos, estoque, recebíveis, inadimplência). Interno: menu Parceiros.
+    // O próprio parceiro (e-mail de fora) entra só aqui, pelo /api/parceiro (modo parceiro, abaixo).
+    { id: "parceiros", nome: "Parceiros", icone: "🤝", texto: "Vendas, estoque, recebíveis e inadimplência de cada parceria",
+      pode: (u, perms) => perms.mod_parceiros === true || Object.keys(perms || {}).some((k) => k.indexOf("sub_parc_portal_") === 0 && perms[k] === true) }
   ];
   // 10/12/2026: telas consultam permissões finas (ex.: liberar caução) e quem está usando.
   window.IntegraCelular = {
@@ -46,7 +53,8 @@
     resumoVelho: () => { resumo.quando = 0; },
     usuario: () => estado.usuario || {}
   };
-  const liberados = () => MODULOS.filter((m) => estado.admin || m.pode(estado.usuario, estado.perms));
+  const liberados = () => (estado.parceiro ? MODULOS.filter((m) => m.id === "parceiros")
+    : MODULOS.filter((m) => estado.admin || m.pode(estado.usuario, estado.perms)));
   let msalApp = null;
 
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -410,7 +418,7 @@
     resumo.lendo = false;
   }
 
-  const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes" };
+  const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", compras: "Compras", parceiros: "Parceiros" };
 
   /* 10/12/2026: até 4 favoritos na barra de baixo (além do Início). A pessoa marca ★ no menu ☰ e muda a ordem com
      os botões ▲ ▼ (arrastar não era prático no celular). Fica guardado neste aparelho, por usuário. Sem escolha ainda: os 4 primeiros módulos. */
@@ -489,7 +497,21 @@
   }
 
   /** Monta a tela atual: cabeçalho, conteúdo e o menu inferior (Início + módulos liberados). */
+  /** Modo parceiro (e-mail de fora da empresa): só o portal da parceria, sem menu, sem Sienge e sem banco. */
+  function pintarParceiro() {
+    estado.tela = "parceiros";
+    raiz.innerHTML = `<header>
+        <img src="/vistoria-app/icone-192.png" alt="">
+        <div class="tit"><b>Portal do parceiro</b><span>${esc(estado.usuario.email)}</span></div>
+        <button type="button" id="sair">Sair</button>
+      </header>
+      <main><div id="pc-root"></div></main>`;
+    document.getElementById("sair").onclick = sair;
+    if (window.IntegraCelularParceiros) window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: true });
+  }
+
   function pintar() {
+    if (estado.parceiro) { pintarParceiro(); return; }
     const mods = liberados();
     if (estado.tela !== "inicio" && !mods.some((m) => m.id === estado.tela)) estado.tela = "inicio";
     let conteudo = "";
@@ -499,6 +521,8 @@
     else if (estado.tela === "obras") conteudo = `<div id="ob-root"></div>`;
     else if (estado.tela === "mkt") conteudo = `<div id="mk-root"></div>`;
     else if (estado.tela === "estoque") conteudo = `<div id="es-root"></div>`;
+    else if (estado.tela === "compras") conteudo = `<div id="cp-root"></div>`;
+    else if (estado.tela === "parceiros") conteudo = `<div id="pc-root"></div>`;
     else conteudo = htmlInicio();
     raiz.innerHTML = `<header>
         <button type="button" class="menu-btn" id="menu-abrir" aria-label="Abrir menu">☰</button>
@@ -548,6 +572,12 @@
     if (estado.tela === "estoque" && window.IntegraCelularEstoque) {
       window.IntegraCelularEstoque.abrir(document.getElementById("es-root"));
     }
+    if (estado.tela === "compras" && window.IntegraCelularCompras) {
+      window.IntegraCelularCompras.abrir(document.getElementById("cp-root"));
+    }
+    if (estado.tela === "parceiros" && window.IntegraCelularParceiros) {
+      window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: false, admin: estado.admin });
+    }
   }
 
   /** Troca de aba pelo endereço (#vistoria, #vendas): o botão Voltar do celular também funciona. */
@@ -557,7 +587,7 @@
     window.location.hash = alvo === "#" ? "" : alvo;
   }
   window.addEventListener("hashchange", () => {
-    if (!estado.usuario) return;
+    if (!estado.usuario || estado.parceiro) return;
     estado.tela = String(window.location.hash || "").replace(/^#/, "") || "inicio";
     abrirTela();
   });
@@ -609,6 +639,13 @@
     }
     if (!estado.conta) { telaEntrar(); return; }
     const email = String(estado.conta.username || "").trim().toLowerCase();
+    // 10/12/2026: parceiro (convidado no Entra ID, e-mail de fora): só o portal da parceria, pelo /api/parceiro.
+    if (!/@mouraleite\.com(\.br)?$/.test(email)) {
+      estado.parceiro = true;
+      estado.usuario = { email, nome: estado.conta.name || email };
+      pintarParceiro();
+      return;
+    }
     try {
       await esperarDados();
       const u = await lerUsuario(email);
