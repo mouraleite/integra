@@ -328,7 +328,15 @@ async function contratos(s) {
     try { p = await parcelasAbertas(c.titulo); } catch (e) { c.erro = "Não foi possível ler as parcelas agora."; }
     const venc = p.filter((x) => x.venc && x.venc < hoje).map((x) => Object.assign(x, encargos(x.valor, x.venc, hoje)));
     const aVencer = p.filter((x) => !x.venc || x.venc >= hoje);
+    // 10/12/2026: na lista de boletos só entram parcelas a vencer em até 28 dias com boleto já emitido no banco.
+    const limite = maisDias(hoje, DIAS_BOLETO);
+    const perto = aVencer.filter((x) => x.venc && x.venc <= limite).slice(0, 4);
+    const boletos = [];
+    for (const x of perto) {
+      try { const sv = await bol.segundaVia(c.titulo, x.id); if (sv && sv.url) boletos.push(x); } catch (e) { /* sem boleto emitido */ }
+    }
     lista.push(Object.assign(c, {
+      boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
       vencidas: venc, aVencer: aVencer.slice(0, 24), qtdAVencer: aVencer.length,
       totalVencido: Math.round(venc.reduce((t, x) => t + x.valor, 0) * 100) / 100,
       totalEncargos: Math.round(venc.reduce((t, x) => t + x.multa + x.juros, 0) * 100) / 100,
@@ -357,6 +365,9 @@ async function extrato(s, corpo) {
   throw Object.assign(new Error("O extrato deste contrato não está disponível agora." + (ultimo && ultimo.motivo ? " (" + ultimo.motivo + ")" : "")), { http: 422 });
 }
 
+const DIAS_BOLETO = 28;
+function maisDias(iso, n) { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+
 async function boleto(s, corpo, ip) {
   const b = await tituloDoCliente(s, corpo.titulo);
   const billId = so(corpo.titulo), instId = Number(so(corpo.parcela));
@@ -366,6 +377,7 @@ async function boleto(s, corpo, ip) {
   let sv = null;
   try { sv = await bol.segundaVia(billId, instId); } catch (e) { if (!(e.status === 422 || e.status === 404)) throw e; }
   if (p.venc >= hoje) {
+    if (p.venc > maisDias(hoje, DIAS_BOLETO)) throw Object.assign(new Error("O boleto fica disponível a partir de " + DIAS_BOLETO + " dias antes do vencimento."), { http: 422 });
     if (sv && sv.url) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip, s); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: p.venc }; }
     throw Object.assign(new Error("O boleto desta parcela ainda não foi emitido. Ele fica disponível perto do vencimento."), { http: 422 });
   }

@@ -192,8 +192,10 @@
     const linha = (p, venc) => `<div class="parc"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
       <div class="vl">${brl(p.valor)}${venc ? `<small>${p.dias} dias em atraso</small>` : ""}</div>
       <button type="button" class="btn ${venc ? "" : "sec"}" data-bol="${p.id}">${venc ? "Atualizar" : "2ª via"}</button></div>`;
+    const bols = Array.isArray(c.boletos) ? c.boletos : [];
     const html = `${c.vencidas.length ? `<div class="grupo">Vencidas</div>${c.vencidas.map((p) => linha(p, true)).join("")}<p class="nota">O boleto da parcela vencida sai com vencimento no próximo dia útil, com multa e juros do contrato.</p>` : ""}
-      ${c.aVencer.length ? `<div class="grupo">A vencer</div>${c.aVencer.slice(0, 6).map((p) => linha(p, false)).join("")}` : ""}
+      ${bols.length ? `<div class="grupo">A vencer</div>${bols.map((p) => linha(p, false)).join("")}` : ""}
+      ${c.aVencer.length && !bols.length ? `<p class="sub">Nenhum boleto a vencer disponível agora. O boleto aparece aqui quando já foi emitido e faltam até 28 dias para o vencimento${c.proxBoleto ? " (próxima parcela vence em " + data(c.proxBoleto) + ")" : ""}.</p>` : ""}
       ${!c.vencidas.length && !c.aVencer.length ? `<p class="sub">Não há parcelas em aberto.</p>` : ""}
       <div id="bol-res"></div>`;
     painel("Boletos · " + (c.empreendimento || "título " + c.titulo), html, (raiz) => {
