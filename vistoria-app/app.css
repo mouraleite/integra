@@ -29,7 +29,7 @@ main.com-nav { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
 .vd-filtros select { height: 36px; border-radius: 8px; border: 1px solid var(--borda); padding: 0 8px; font-weight: 700; background: #fff; color: var(--texto); }
 .vd-link { height: 36px; border: 1px solid var(--borda); background: #fff; border-radius: 8px; padding: 0 10px; font-weight: 600; color: var(--verde); font-size: 0.82rem; }
 .vd-meses { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 10px; }
-.vd-mes { height: 34px; border-radius: 8px; border: 1px solid var(--borda); background: #fff; font-weight: 700; font-size: 0.8rem; color: var(--texto); text-transform: capitalize; }
+.vd-mes { height: 34px; border-radius: 8px; border: 1px solid var(--borda); background: #fff; font-weight: 700; font-size: 0.8rem; color: var(--texto); }
 .vd-mes.on { background: var(--verde); border-color: var(--verde); color: #fff; }
 .vd-mes:disabled { opacity: .35; }
 .vd-barra { display: flex; justify-content: space-between; align-items: center; margin: 0 2px 10px; color: var(--suave); font-size: 0.8rem; }
@@ -979,3 +979,30 @@ html, body { overscroll-behavior-y: contain; }
 .c3-mp small { color: #64748b; font-size: .72rem; }
 .c3-mp i { font-style: normal; font-size: .7rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; white-space: nowrap; }
 .c3-mp i.ok { background: #dcfce7; color: #166534; }
+/* MKT: previsões (só PPC e PCT), agrupadas por mês */
+.mk-pv-chips { margin: 0 0 10px; }
+.mk-pv-chips .mk-chip-venc:not(.on) { border-color: #f3c3bd; color: #b42318; }
+.mk-pv-card { padding-top: 10px; }
+.mk-pv-grupo { margin-top: 12px; }
+.mk-pv-gtop { display: flex; justify-content: space-between; align-items: baseline; font-size: .8rem; font-weight: 700; color: var(--texto); }
+.mk-pv-gtop i { font-style: normal; font-size: .68rem; color: var(--suave); background: #f1f5f9; border-radius: 999px; padding: 1px 7px; margin-left: 4px; }
+.mk-pv-gtop.venc { color: #b42318; }
+.mk-pv-gbar { height: 4px; background: #f1f5f9; border-radius: 4px; margin: 5px 0 4px; overflow: hidden; }
+.mk-pv-gbar i { display: block; height: 100%; background: #f59e0b; border-radius: 4px; }
+.mk-pv-gbar.venc i { background: #ef4444; }
+.mk-pv { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid #f1f5f9; }
+.mk-pv:last-child { border-bottom: 0; }
+.mk-pv.venc { box-shadow: inset 3px 0 0 #f87171; padding-left: 9px; }
+.mk-pv-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mk-pv-tx b { font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-pv-tx small { font-size: .72rem; color: var(--suave); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mk-pv-tit { color: #94a3b8 !important; }
+.mk-pv-doc { font-style: normal; font-weight: 700; font-size: .64rem; padding: 1px 6px; border-radius: 5px; }
+.mk-pv-doc.ppc { background: #e0ecff; color: #1e40af; }
+.mk-pv-doc.pct { background: #f3e8ff; color: #6b21a8; }
+.mk-pv-dir { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; white-space: nowrap; }
+.mk-pv-dir > b { font-size: .88rem; }
+.mk-pv-dt { display: flex; flex-direction: column; align-items: flex-end; font-size: .72rem; color: var(--texto); }
+.mk-pv-dt small { font-size: .64rem; color: var(--suave); font-weight: 600; }
+.mk-pv-dt.venc, .mk-pv-dt.venc small { color: #b42318; }
+.mk-pv-dt.logo small { color: #b45309; }

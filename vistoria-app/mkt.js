@@ -469,32 +469,72 @@
   // 10/12/2026: "No tempo" foi para baixo do velocímetro, no Resumo; aba nova de previsões pendentes.
   const ABAS = [["resumo", "Resumo"], ["gastos", "Gastos"], ["previsoes", "Previsões"]];
   const ehPedido = (x) => x[4] === "PPC" || x[4] === "PCT";
+  // 10/12/2026: só PPC e PCT (pedidos e contratos que ainda não viraram título de nota). Filtro por situação/tipo,
+  // agrupado por mês de vencimento, com dias de atraso ou dias para vencer.
+  const MESES_L = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
   function htmlPrevisoes(e) {
     if (!Array.isArray(e.pendentes)) return `<div class="card"><p class="mk-pag-vazio">${est.recalculando ? "Atualizando as previsões no servidor…" : "As previsões chegam na próxima atualização. Toque em Atualizar lá em cima."}</p></div>`;
-    const l = e.pendentes;
-    if (!l.length) return `<div class="card"><p class="mk-pag-vazio">Nenhuma previsão pendente de pagamento.</p></div>`;
+    const todos = e.pendentes.filter(ehPedido);
+    if (!todos.length) return `<div class="card"><p class="mk-pag-vazio">Nenhum PPC ou PCT a pagar.</p></div>`;
     const soma = (a) => a.reduce((t, x) => t + num(x[6]), 0);
-    const venc = l.filter((x) => x[8]);
-    const ped = l.filter(ehPedido), outras = l.filter((x) => !ehPedido(x));
-    const ordem = (a) => a.slice().sort((x, y) => (y[8] - x[8]) || String(x[2]).localeCompare(String(y[2])));
-    const linha = (x) => `<div class="mk-pag mk-prev${x[8] ? " venc" : ""}">
-        <div class="mk-pag-top"><b>${esc(x[3] || "Sem fornecedor")}</b><b>${rs2(x[6])}</b></div>
-        <div class="mk-pag-inf"><span><i class="mk-doc">${esc(x[4] || "—")}${x[5] ? " " + esc(x[5]) : ""}</i> · ${esc(x[7])}<br>Título ${esc(x[0])}${x[1] ? "/" + esc(x[1]) : ""}</span>
-          <span class="mk-prev-d">${x[2] ? dataBr(x[2]) : "sem data"}<small>${x[8] ? "vencida" : "vence"}</small></span></div>
+    const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+    const dias = (x) => x[2] ? Math.round((new Date(String(x[2]).slice(0, 10) + "T12:00:00") - hoje) / 864e5) : null;
+    const venc = todos.filter((x) => x[8]);
+    const em30 = todos.filter((x) => !x[8] && dias(x) != null && dias(x) <= 30);
+    const f = est.prevF || "";
+    const l = todos.filter((x) => !f || (f === "venc" ? x[8] : f === "30" ? (!x[8] && dias(x) != null && dias(x) <= 30) : x[4] === f));
+    const chip = (id, txt, n) => `<button type="button" class="f2-chip${f === id ? " on" : ""}${id === "venc" ? " mk-chip-venc" : ""}" data-prev-f="${id}">${txt} <i>${n}</i></button>`;
+    // Grupos: vencidas primeiro, depois mês a mês do vencimento.
+    const grupos = [];
+    const porChave = {};
+    l.slice().sort((a, b) => (b[8] - a[8]) || String(a[2] || "9").localeCompare(String(b[2] || "9")) || num(b[6]) - num(a[6])).forEach((x) => {
+      const k = x[8] ? "venc" : x[2] ? String(x[2]).slice(0, 7) : "sem";
+      let g = porChave[k];
+      if (!g) {
+        const mes = k.length === 7 ? MESES_L[+k.slice(5, 7) - 1] : "";
+        const nome = k === "venc" ? "Vencidos" : k === "sem" ? "Sem data" : mes.charAt(0).toUpperCase() + mes.slice(1) + " de " + k.slice(0, 4);
+        g = porChave[k] = { k, nome, itens: [] };
+        grupos.push(g);
+      }
+      g.itens.push(x);
+    });
+    const maior = Math.max(1, ...grupos.map((g) => soma(g.itens)));
+    const quando = (x) => {
+      const d = dias(x);
+      if (d == null) return `<span class="mk-pv-dt">sem data</span>`;
+      const txt = d < 0 ? `${-d} dia${d === -1 ? "" : "s"} de atraso` : d === 0 ? "vence hoje" : `em ${d} dia${d === 1 ? "" : "s"}`;
+      return `<span class="mk-pv-dt${x[8] ? " venc" : d <= 7 ? " logo" : ""}"><b>${dataBr(x[2])}</b><small>${txt}</small></span>`;
+    };
+    const linha = (x) => `<div class="mk-pv${x[8] ? " venc" : ""}">
+        <div class="mk-pv-tx"><b>${esc(x[3] || "Sem fornecedor")}</b>
+          <small><i class="mk-pv-doc ${x[4] === "PCT" ? "pct" : "ppc"}">${esc(x[4])}${x[5] ? " " + esc(x[5]) : ""}</i>${esc(x[7] || "")}</small>
+          <small class="mk-pv-tit">Título ${esc(x[0])}${x[1] ? "/" + esc(x[1]) : ""}</small></div>
+        <div class="mk-pv-dir"><b>${rs2(x[6])}</b>${quando(x)}</div>
       </div>`;
-    const bloco = (tit, sub, a, id) => `<div class="card mk-pags-card">
-        <div class="mk-pags-tit"><b>${tit}</b><b>${rs2(soma(a))}</b></div>
-        <small class="ob-nota">${sub}</small>
-        ${a.length ? ordem(a).slice(0, est.mostrarPrev[id] || 30).map(linha).join("") : `<p class="mk-pag-vazio">Nenhum.</p>`}
-        ${a.length > (est.mostrarPrev[id] || 30) ? `<button type="button" class="mk-mais" data-mais-prev="${id}">Mostrar mais (${a.length - (est.mostrarPrev[id] || 30)})</button>` : ""}
+    const lim = est.mostrarPrev.ped || 40;
+    let usados = 0;
+    const corpo = grupos.map((g) => {
+      if (usados >= lim) return "";
+      const itens = g.itens.slice(0, lim - usados); usados += itens.length;
+      return `<div class="mk-pv-grupo">
+        <div class="mk-pv-gtop${g.k === "venc" ? " venc" : ""}"><span>${esc(g.nome)} <i>${g.itens.length}</i></span><b>${rs2(soma(g.itens))}</b></div>
+        <div class="mk-pv-gbar${g.k === "venc" ? " venc" : ""}"><i style="width:${(soma(g.itens) / maior * 100).toFixed(1)}%"></i></div>
+        ${itens.map(linha).join("")}
       </div>`;
+    }).join("");
+    const n = (fn) => todos.filter(fn).length;
     return `<div class="mk-prev-kpis">
-        <div><b>${mi(soma(l))}</b><span>${l.length} previs${l.length === 1 ? "ão" : "ões"} a pagar</span></div>
-        <div class="${venc.length ? "venc" : ""}"><b>${mi(soma(venc))}</b><span>${venc.length} vencida${venc.length === 1 ? "" : "s"}</span></div>
-        <div class="ped"><b>${mi(soma(ped))}</b><span>${ped.length} PPC/PCT sem título</span></div>
+        <div><b>${mi(soma(todos))}</b><span>${todos.length} PPC/PCT a pagar</span></div>
+        <div class="${venc.length ? "venc" : ""}"><b>${mi(soma(venc))}</b><span>${venc.length} vencido${venc.length === 1 ? "" : "s"}</span></div>
+        <div class="ped"><b>${mi(soma(em30))}</b><span>${em30.length} em 30 dias</span></div>
       </div>
-      ${bloco(`PPC e PCT sem título a pagar · ${ped.length}`, "Pedidos (PPC) e contratos (PCT) que ainda não viraram título de nota no contas a pagar. Vencidas primeiro.", ped, "ped")}
-      ${bloco(`Outras previsões · ${outras.length}`, "Previsões (PRV e outras) ainda não pagas. Vencidas primeiro.", outras, "out")}`;
+      <div class="f2-chips mk-pv-chips">${chip("", "Todos", todos.length)}${chip("venc", "Vencidos", venc.length)}${chip("30", "Próx. 30 dias", em30.length)}${n((x) => x[4] === "PPC") ? chip("PPC", "PPC", n((x) => x[4] === "PPC")) : ""}${n((x) => x[4] === "PCT") ? chip("PCT", "PCT", n((x) => x[4] === "PCT")) : ""}</div>
+      <div class="card mk-pv-card">
+        <div class="mk-pags-tit"><b>${l.length} a pagar</b><b>${rs2(soma(l))}</b></div>
+        <small class="ob-nota">Pedidos (PPC) e contratos (PCT) que ainda não viraram título de nota no contas a pagar.</small>
+        ${corpo || `<p class="mk-pag-vazio">Nenhum com esse filtro.</p>`}
+        ${l.length > lim ? `<button type="button" class="mk-mais" data-mais-prev="ped">Mostrar mais (${l.length - lim})</button>` : ""}
+      </div>`;
   }
   function htmlEmp(e, D) {
     const faltaEste = (D.faltam || []).some((x) => String(x.cc || x) === String(e.cc));
@@ -673,7 +713,8 @@
       raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { est.aba = b.getAttribute("data-aba"); est.painel = ""; pintar(); }; });
       if (est.aba === "tempo") est.aba = "resumo";
       if (est.aba === "resumo") graficos(e);
-      raiz.querySelectorAll("[data-mais-prev]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-mais-prev"); est.mostrarPrev[k] = (est.mostrarPrev[k] || 30) + 30; pintar(); }; });
+      raiz.querySelectorAll("[data-mais-prev]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-mais-prev"); est.mostrarPrev[k] = (est.mostrarPrev[k] || 40) + 40; pintar(); }; });
+      raiz.querySelectorAll("[data-prev-f]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-prev-f"); est.prevF = est.prevF === v ? "" : v; est.mostrarPrev = {}; pintar(); }; });
       if (est.aba === "gastos") ligarContas();
     }
     const bRec = raiz.querySelector("#mk-recalc"); if (bRec) bRec.onclick = recalcular;
