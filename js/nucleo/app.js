@@ -15096,7 +15096,9 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
           <td style="white-space: nowrap; text-align: center; width: 1%;" data-aging-fila="${String(client.customerId)}-${String(client.saleId)}">
             <div style="display: flex; align-items: center; justify-content: center;">
               ${(() => {
-                  const agingInner = (typeof window.clientTemPropostaParaConfessao === "function" && window.clientTemPropostaParaConfessao(client) && typeof window.getPropostaConfissaoAgingHtml === "function")
+                  const agingInner = (typeof window.clientTemPropostaPermuta === "function" && window.clientTemPropostaPermuta(client))
+                  ? window.getPropostaPermutaAgingHtml(client)
+                  : (typeof window.clientTemPropostaParaConfessao === "function" && window.clientTemPropostaParaConfessao(client) && typeof window.getPropostaConfissaoAgingHtml === "function")
                   ? window.getPropostaConfissaoAgingHtml(client)
                   : (typeof window.clientTemPropostaAguardandoSinal === "function" && window.clientTemPropostaAguardandoSinal(client) && typeof window.getPropostaSinalAgingHtml === "function")
                   ? window.getPropostaSinalAgingHtml(client)
@@ -30595,6 +30597,7 @@ window.loadDistratoPermutaContracts = async function() {
           <span>${distPermutaEsc(o.label)}</span>
         </label>`).join("");
     }
+    if (typeof window.distPermutaMostrarProposta === "function") window.distPermutaMostrarProposta();
   } catch (e) {
     console.error("Erro ao listar contratos para permuta:", e);
     selectEl.innerHTML = `<option value="">Erro ao buscar contratos</option>`;
@@ -31105,6 +31108,317 @@ window.marcarParcelasPermutaAteRestituicao = function(billId) {
     });
   });
   window.onDistratoPermutaInstToggle();
+};
+
+/* ---------- Proposta de distrato com permuta (10/12/2026) ----------
+   "Gravar proposta" gera a memória de cálculo em PDF, grava a proposta numa ocorrência do cliente (com o PDF anexado)
+   e ela vale por 3 dias úteis: nesse prazo a tela do distrato oferece restaurar a seleção e a fila mostra a tag
+   "Negociação Distrato Permuta". A proposta fica no campo permutaProposta da ocorrência (vai para extra no banco). */
+const PERMUTA_PROP_DIAS_UTEIS = 3;
+
+function distPermutaTituloAtual() {
+  return String((g_distSale && (g_distSale.receivableBillId || g_distSale.id)) || "").replace(/^B-/i, "").split("-")[0];
+}
+
+function distPermutaTituloDe(saleId) {
+  return String(saleId || "").replace(/^B-/i, "").split("-")[0];
+}
+
+/** Proposta de permuta ainda no prazo para o título: { nota, p } ou null. */
+window.distPermutaPropostaVigente = function(customerId, titulo) {
+  const notas = (window.AppState && AppState.notes && AppState.notes[String(customerId)]) || [];
+  const hoje = renegIsoHoje();
+  const t = distPermutaTituloDe(titulo);
+  let melhor = null;
+  notas.forEach((n) => {
+    const p = n && n.permutaProposta;
+    if (!p || p.descartada || distPermutaTituloDe(p.titulo) !== t) return;
+    if (!p.validaAte || String(p.validaAte) < hoje) return;
+    if (!melhor || String(n.date || "") > String(melhor.nota.date || "")) melhor = { nota: n, p: p };
+  });
+  return melhor;
+};
+
+window.clientTemPropostaPermuta = function(client) {
+  if (!client) return false;
+  return !!window.distPermutaPropostaVigente(client.customerId, client.saleId);
+};
+
+window.getPropostaPermutaAgingHtml = function(client) {
+  const v = window.distPermutaPropostaVigente(client.customerId, client.saleId);
+  const ate = v ? renegIsoBr(v.p.validaAte) : "";
+  return `<span style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #ea580c; background-color: #fff7ed; color: #9a3412; font-weight: 700;" title="Proposta de distrato com permuta gravada${v ? " em " + renegIsoBr(String(v.nota.date || "").slice(0, 10)) : ""}. Vale até ${ate}.">
+    <i data-lucide="repeat" style="width: 14px; height: 14px;"></i> Negociação Distrato Permuta${ate ? " · até " + ate : ""}
+  </span>`;
+};
+
+function distPermutaPropostaDados() {
+  const st = window._distPermutaState || {};
+  const sel = st.selection || {};
+  const books = distPermutaBookList();
+  const res = AppState.currentDistratoResult || {};
+  const livros = books.map((b) => {
+    const marcadas = (b.installments || []).filter((i) => i.checked);
+    return {
+      billId: String(b.billId),
+      unit: b.unit || "",
+      saldoPresente: Math.round((Number(b.saldoPresente) || 0) * 100) / 100,
+      parcelas: marcadas.map((i) => {
+        const r = i.parcial ? distPermutaRestoParcial(i) : null;
+        return {
+          number: String(i.number), due: String(i.due || "").slice(0, 10), overdue: !!i.overdue,
+          original: Math.round((Number(i.original || i.balance) || 0) * 100) / 100,
+          vp: Math.round((Number(i.vp) || 0) * 100) / 100,
+          abatido: Math.round((Number(i.abatidoVp) || 0) * 100) / 100,
+          parcial: !!i.parcial,
+          novoValor: r ? r.restoOriginal : 0
+        };
+      })
+    };
+  }).filter((l) => l.parcelas.length);
+  return {
+    titulo: distPermutaTituloAtual(),
+    customerId: String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || ""),
+    restituicao: Math.round((Number(distPermutaTargetRefund()) || 0) * 100) / 100,
+    selecionadoVp: Math.round((Number(sel.selectedVp) || 0) * 100) / 100,
+    falta: Math.max(0, Math.round((Number(sel.falta) || 0) * 100) / 100),
+    sobraDinheiro: Math.round((Number(sel.cash) || 0) * 100) / 100,
+    calculo: {
+      totalPaid: Number(res.totalPaid) || 0,
+      totalMulta: Number(res.totalMulta) || 0,
+      outrasDeducoes: Number(res.outrasDeducoes) || 0,
+      restituicaoTotal: Number(res.restituicaoTotal) || 0,
+      refundNet: Number(res.refundNet) || 0
+    },
+    livros: livros
+  };
+}
+
+function distPermutaMemoriaHtml(d, validaAte) {
+  const f = (v) => distPermutaFmt(v);
+  const esc = distPermutaEsc;
+  const unit = (AppState.units && g_distSale && g_distSale.unitId && AppState.units[g_distSale.unitId]) || {};
+  const cab = typeof window.cabecalhoCalculoDistrato === "function" ? window.cabecalhoCalculoDistrato(g_distSale, unit) : {};
+  const unidade = String((g_distSale && (g_distSale.unitName || g_distSale.unitId)) || unit.name || "").replace(/^U-/i, "");
+  const linha = (rot, val, cor) => `<tr><td style="padding:4px 6px;border-bottom:1px solid #ddd;">${rot}</td><td style="padding:4px 6px;border-bottom:1px solid #ddd;text-align:right;${cor ? "color:" + cor + ";" : ""}">${val}</td></tr>`;
+  const c = d.calculo || {};
+  const calc = [
+    c.totalPaid ? linha("Valor total pago pelo cliente", f(c.totalPaid)) : "",
+    c.totalMulta ? linha("Multa e fruição (Lei do Distrato)", "- " + f(c.totalMulta), "#b91c1c") : "",
+    c.outrasDeducoes ? linha("Outras deduções (IPTU, água, luz, comissão, taxas)", "- " + f(c.outrasDeducoes), "#b91c1c") : "",
+    c.restituicaoTotal ? linha("Restituição pela Lei do Distrato", f(c.restituicaoTotal)) : ""
+  ].join("");
+  let resumoResiduo = [];
+  const tabelas = d.livros.map((l) => {
+    const totAbat = l.parcelas.reduce((s, p) => s + p.abatido, 0);
+    const linhas = l.parcelas.map((p) => {
+      if (p.parcial) resumoResiduo.push({ titulo: l.billId, p: p });
+      return `<tr>
+        <td style="padding:3px 6px;border-bottom:1px solid #e5e7eb;">${esc(p.number)}${p.overdue ? " (vencida)" : ""}</td>
+        <td style="padding:3px 6px;border-bottom:1px solid #e5e7eb;text-align:center;">${distPermutaFmtDate(p.due)}</td>
+        <td style="padding:3px 6px;border-bottom:1px solid #e5e7eb;text-align:right;">${f(p.original)}</td>
+        <td style="padding:3px 6px;border-bottom:1px solid #e5e7eb;text-align:right;">${f(p.vp)}</td>
+        <td style="padding:3px 6px;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:bold;">${f(p.abatido)}${p.parcial ? "*" : ""}</td>
+      </tr>`;
+    }).join("");
+    return `<div style="margin:14px 0 4px;font-weight:bold;">Título ${esc(l.billId)}${l.unit ? " · unidade " + esc(l.unit) : ""} · saldo presente ${f(l.saldoPresente)}</div>
+      <table style="width:100%;border-collapse:collapse;font-size:9.5pt;">
+        <tr style="background:#f1f5f9;font-weight:bold;"><td style="padding:4px 6px;border-bottom:1px solid #000;">Parcela</td><td style="padding:4px 6px;border-bottom:1px solid #000;text-align:center;">Vencimento</td><td style="padding:4px 6px;border-bottom:1px solid #000;text-align:right;">Valor original</td><td style="padding:4px 6px;border-bottom:1px solid #000;text-align:right;">Valor presente</td><td style="padding:4px 6px;border-bottom:1px solid #000;text-align:right;">Abatido</td></tr>
+        ${linhas}
+        <tr style="font-weight:bold;"><td colspan="4" style="padding:4px 6px;text-align:right;">Total abatido no título</td><td style="padding:4px 6px;text-align:right;">${f(totAbat)}</td></tr>
+      </table>`;
+  }).join("");
+  const residuo = resumoResiduo.map((r) => `<p style="margin:6px 0;">* Parcela de resíduo ${esc(r.p.number)} do título ${esc(r.titulo)}: valor original ${f(r.p.original)} − abatido ${f(r.p.abatido)} = <strong>${f(r.p.novoValor)}</strong>, que passa a ser o valor da parcela.</p>`).join("");
+  const fecho = d.sobraDinheiro > 0.009
+    ? `A restituição quita os títulos da permuta e sobra ${f(d.sobraDinheiro)}, devolvidos em dinheiro.`
+    : (d.falta > 0.009 ? `Falta alocar ${f(d.falta)} da restituição.` : "A restituição foi integralmente abatida nas parcelas acima, sem excedente.");
+  return `<div style="font-family:'Times New Roman',serif;color:#111;font-size:10.5pt;line-height:1.4;">
+    <div style="text-align:center;margin-bottom:14px;">
+      <div style="font-size:14pt;font-weight:bold;">MEMÓRIA DE CÁLCULO · PROPOSTA DE DISTRATO COM PERMUTA</div>
+      ${cab.companyName ? `<div style="font-size:11pt;margin-top:3px;">${esc(cab.companyName)}</div>` : ""}
+      ${cab.enterpriseName ? `<div style="font-size:10.5pt;font-weight:bold;margin-top:2px;">${esc(cab.enterpriseName)}</div>` : ""}
+      <div style="font-size:9.5pt;color:#444;margin-top:3px;">Gerada em ${new Date().toLocaleString("pt-BR")} · válida até ${renegIsoBr(validaAte)} (${PERMUTA_PROP_DIAS_UTEIS} dias úteis)</div>
+    </div>
+    <div style="padding:6px 0;border-top:1px solid #000;border-bottom:1px solid #000;margin-bottom:12px;">
+      <strong>Cliente:</strong> ${esc((g_distCustomer && g_distCustomer.name) || "")}<br>
+      <strong>Título do distrato:</strong> ${esc(d.titulo)}${unidade ? " · <strong>Unidade:</strong> " + esc(unidade) : ""}
+    </div>
+    <div style="font-weight:bold;font-size:11pt;margin-bottom:4px;">1. Cálculo do distrato</div>
+    <table style="width:100%;border-collapse:collapse;">${calc}
+      <tr style="font-weight:bold;background:#f1f5f9;"><td style="padding:6px;border-top:1px solid #000;border-bottom:1px solid #000;">Restituição negociada (usada na permuta)</td><td style="padding:6px;border-top:1px solid #000;border-bottom:1px solid #000;text-align:right;">${f(d.restituicao)}</td></tr>
+    </table>
+    <div style="font-weight:bold;font-size:11pt;margin:16px 0 2px;">2. Parcelas abatidas na permuta (a valor presente)</div>
+    <div style="font-size:9.5pt;color:#333;">Vencidas pelo valor atualizado e a vencer com o desconto comercial. Parcelas em sequência, da primeira e/ou da última.</div>
+    ${tabelas}
+    ${residuo}
+    <div style="font-weight:bold;font-size:11pt;margin:16px 0 4px;">3. Resumo</div>
+    <table style="width:100%;border-collapse:collapse;">
+      ${linha("Restituição negociada", f(d.restituicao))}
+      ${linha("Total abatido a valor presente", f(d.selecionadoVp))}
+      ${d.sobraDinheiro > 0.009 ? linha("Devolução em dinheiro", f(d.sobraDinheiro)) : ""}
+      ${d.falta > 0.009 ? linha("Falta alocar", f(d.falta), "#b91c1c") : ""}
+    </table>
+    <p style="margin:10px 0 0;">${fecho}</p>
+    <p style="margin:18px 0 0;font-size:9pt;color:#444;font-style:italic;text-align:center;">Proposta válida até ${renegIsoBr(validaAte)}. Depois dessa data os valores presentes e atualizados precisam ser recalculados. Este documento é uma memória de cálculo e não substitui o termo de distrato.</p>
+  </div>`;
+}
+
+async function distPermutaGerarPdf(html) {
+  if (!window.jspdf || typeof window.pintarElementoComoTextoPdf !== "function") throw new Error("Gerador de PDF indisponível.");
+  const pdf = new window.jspdf.jsPDF("p", "mm", "a4");
+  if (typeof window.prepararFontesPdf === "function") await window.prepararFontesPdf(pdf);
+  const el = document.createElement("div");
+  el.style.cssText = "position:fixed;left:-13000px;top:0;width:794px;background:#fff;box-sizing:border-box;padding:4px 20px;color:#111;";
+  el.innerHTML = html;
+  document.body.appendChild(el);
+  try {
+    window.pintarElementoComoTextoPdf(pdf, el, { margem: 12 });
+  } finally {
+    el.remove();
+  }
+  return pdf;
+}
+
+window.gravarPropostaPermuta = async function(btn) {
+  const isPermuta = !!(document.getElementById("dist-permuta-toggle") && document.getElementById("dist-permuta-toggle").checked);
+  if (!isPermuta || !g_distSale || !g_distCustomer) { alert("Abra o distrato com permuta a partir de um contrato."); return; }
+  const d = distPermutaPropostaDados();
+  if (!d.livros.length) { alert("Marque as parcelas da permuta antes de gravar a proposta."); return; }
+  if (!d.customerId) { alert("Cliente não identificado."); return; }
+  const hoje = renegIsoHoje();
+  const validaAte = renegMaisDiasUteis(hoje, PERMUTA_PROP_DIAS_UTEIS);
+  const msg = "Gravar a proposta de distrato com permuta do título " + d.titulo + "?\n\n"
+    + "Restituição " + distPermutaFmt(d.restituicao) + " abatida em " + d.livros.reduce((s, l) => s + l.parcelas.length, 0) + " parcela(s)"
+    + (d.falta > 0.009 ? " (falta alocar " + distPermutaFmt(d.falta) + ")" : "") + ".\n"
+    + "A proposta vale até " + renegIsoBr(validaAte) + " (" + PERMUTA_PROP_DIAS_UTEIS + " dias úteis), fica registrada nas ocorrências com a memória de cálculo em PDF e aparece na fila como Negociação Distrato Permuta.";
+  const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+  if (!ok) return;
+  const btnHtml = btn ? btn.innerHTML : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Gravando…"; }
+  try {
+    const pdf = await distPermutaGerarPdf(distPermutaMemoriaHtml(d, validaAte));
+    const nome = "Proposta de permuta | Título " + d.titulo + " | " + renegIsoBr(hoje).replace(/\//g, "-") + ".pdf";
+    const blob = pdf.output("blob");
+    const occId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+    let anexos = [];
+    try {
+      anexos = await window.uploadOccurrenceAnexosToFirebase(d.customerId, occId, [new File([blob], nome, { type: "application/pdf" })]);
+    } catch (e) {
+      console.warn("[Permuta] PDF da proposta não subiu", e);
+    }
+    const user = AppState.currentUser || {};
+    const parcelasTxt = d.livros.map((l) => {
+      const nums = l.parcelas.map((p) => p.number + (p.parcial ? " (resíduo: novo valor " + distPermutaFmt(p.novoValor) + ")" : "")).join(", ");
+      return "título " + l.billId + ": parcelas " + nums;
+    }).join("; ");
+    const texto = "Proposta de distrato com permuta gravada - título " + d.titulo + ".\n"
+      + "Restituição negociada " + distPermutaFmt(d.restituicao) + "; abatido a valor presente " + distPermutaFmt(d.selecionadoVp)
+      + (d.falta > 0.009 ? "; falta alocar " + distPermutaFmt(d.falta) : "") + (d.sobraDinheiro > 0.009 ? "; devolução em dinheiro " + distPermutaFmt(d.sobraDinheiro) : "") + ".\n"
+      + "Parcelas: " + parcelasTxt + ".\n"
+      + "Proposta válida até " + renegIsoBr(validaAte) + " (" + PERMUTA_PROP_DIAS_UTEIS + " dias úteis)." + (anexos.length ? " Memória de cálculo anexada." : "");
+    const cid = d.customerId;
+    if (!AppState.notes) AppState.notes = {};
+    const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+    const nota = {
+      id: occId,
+      date: new Date().toISOString(),
+      author: user.name || user.nome || user.email || "Operador",
+      canal: "Integra",
+      iniciativa: "Ativo",
+      text: texto,
+      saleId: d.titulo,
+      receivableBillId: d.titulo,
+      promiseStatus: null,
+      promiseDate: null,
+      attachments: anexos,
+      updatedAt: new Date().toISOString(),
+      permutaProposta: Object.assign({}, d, { criadaEm: new Date().toISOString(), validaAte: validaAte, criadaPor: user.email || user.name || "" })
+    };
+    lista.unshift(nota);
+    if (window.saveNotesToFirebase) await window.saveNotesToFirebase(cid);
+    if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.target = "_blank"; a.rel = "noopener";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    window.distPermutaMostrarProposta();
+    if (typeof window.renderFilaCobranca === "function") { try { window.renderFilaCobranca(); } catch (e) {} }
+    alert("Proposta gravada e registrada nas ocorrências" + (anexos.length ? " com a memória de cálculo em PDF" : " (o PDF não subiu: baixe pela aba aberta)") + ". Vale até " + renegIsoBr(validaAte) + ".");
+  } catch (e) {
+    console.error("Erro ao gravar a proposta de permuta", e);
+    alert("Não consegui gravar a proposta: " + ((e && e.message) || e));
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = btnHtml; }
+  }
+};
+
+/** Mostra a proposta gravada no prazo e oferece restaurar ou descartar. */
+window.distPermutaMostrarProposta = function() {
+  const box = document.getElementById("dist-permuta-proposta-box");
+  if (!box) return;
+  const cid = String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || "");
+  const v = cid ? window.distPermutaPropostaVigente(cid, distPermutaTituloAtual()) : null;
+  if (!v) { box.hidden = true; box.innerHTML = ""; return; }
+  const p = v.p;
+  const anexo = (v.nota.attachments || [])[0];
+  box.hidden = false;
+  box.innerHTML = `<strong>Proposta de permuta gravada em ${renegIsoBr(String(v.nota.date || "").slice(0, 10))}${p.criadaPor ? " por " + distPermutaEsc(p.criadaPor) : ""}, válida até ${renegIsoBr(p.validaAte)}.</strong>
+    Restituição ${distPermutaFmt(p.restituicao)} · abatido ${distPermutaFmt(p.selecionadoVp)} em ${(p.livros || []).map((l) => "título " + distPermutaEsc(l.billId)).join(", ")}.
+    <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary btn-sm" onclick="restaurarPropostaPermuta()">Restaurar proposta</button>
+      ${anexo && anexo.url ? `<a class="btn btn-secondary btn-sm" href="${String(anexo.url).replace(/"/g, "&quot;")}" target="_blank" rel="noopener">Ver PDF da proposta</a>` : ""}
+      <button type="button" class="btn btn-secondary btn-sm" onclick="descartarPropostaPermuta()">Descartar proposta</button>
+    </div>`;
+  if (window.lucide) { try { lucide.createIcons(); } catch (e) {} }
+};
+
+window.restaurarPropostaPermuta = async function() {
+  const cid = String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || "");
+  const v = window.distPermutaPropostaVigente(cid, distPermutaTituloAtual());
+  if (!v) { alert("Não há proposta de permuta no prazo para este título."); return; }
+  const p = v.p;
+  const st = window._distPermutaState || (window._distPermutaState = {});
+  for (const l of (p.livros || [])) {
+    const chk = document.querySelector('input[data-bill="' + l.billId + '"][onchange*="onDistratoPermutaBookToggle"]');
+    if (chk) chk.checked = true;
+    if (!st.books || !st.books[l.billId] || st.books[l.billId].error) await window.onDistratoPermutaBookToggle(l.billId, true);
+  }
+  const faltando = [];
+  (p.livros || []).forEach((l) => {
+    const book = st.books && st.books[l.billId];
+    if (!book) { faltando.push("título " + l.billId); return; }
+    const nums = new Set(l.parcelas.map((x) => String(x.number)));
+    (book.installments || []).forEach((inst, idx) => {
+      inst.checked = nums.has(String(inst.number));
+      const c = document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
+      if (c) c.checked = inst.checked;
+    });
+    const achadas = (book.installments || []).filter((i) => nums.has(String(i.number))).length;
+    if (achadas < nums.size) faltando.push((nums.size - achadas) + " parcela(s) do título " + l.billId + " não estão mais em aberto");
+  });
+  window.distPermutaRenderBooks();
+  window.onDistratoPermutaInstToggle();
+  const difRest = Math.abs((Number(distPermutaTargetRefund()) || 0) - (Number(p.restituicao) || 0));
+  const avisos = [];
+  if (difRest > 0.05) avisos.push("A restituição na tela (" + distPermutaFmt(distPermutaTargetRefund()) + ") é diferente da gravada (" + distPermutaFmt(p.restituicao) + "). Confira o cálculo do distrato.");
+  if (faltando.length) avisos.push("Atenção: " + faltando.join("; ") + ".");
+  alert("Proposta restaurada: parcelas marcadas como gravadas em " + renegIsoBr(String(v.nota.date || "").slice(0, 10)) + "." + (avisos.length ? "\n\n" + avisos.join("\n") : ""));
+};
+
+window.descartarPropostaPermuta = async function() {
+  const cid = String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || "");
+  const v = window.distPermutaPropostaVigente(cid, distPermutaTituloAtual());
+  if (!v) return;
+  const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Descartar a proposta de permuta gravada? A tag sai da fila.") : confirm("Descartar a proposta de permuta gravada? A tag sai da fila.");
+  if (!ok) return;
+  const user = AppState.currentUser || {};
+  v.nota.permutaProposta = Object.assign({}, v.p, { descartada: true, descartadaEm: new Date().toISOString(), descartadaPor: user.email || user.name || "" });
+  v.nota.updatedAt = new Date().toISOString();
+  v.nota.text = String(v.nota.text || "") + "\nProposta descartada em " + new Date().toLocaleDateString("pt-BR") + (user.name ? " por " + user.name : "") + ".";
+  if (window.saveNotesToFirebase) await window.saveNotesToFirebase(cid);
+  if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+  window.distPermutaMostrarProposta();
 };
 
 window.toggleDistratoPermuta = function() {
