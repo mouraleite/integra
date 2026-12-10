@@ -113,7 +113,7 @@ function criarOrionAnalise(cfg) {
       "2030602": "Controladoria", "2030606": "Controladoria", "2030603": "Controladoria", "2030403": "Controladoria", // veículos, combustíveis, cobrança
       "2030210": "Controladoria", "2030211": "Controladoria", "2030218": "Controladoria", "2030702": "Controladoria"
     },
-    grupos: { "04.03": "Engenharia Obras", "04.02": "Projetos planejamento", "05.01": "Vendas", "05.02": "Marketing", "05.03": "Serviços", "05.04": "Pessoas" },
+    grupos: { "04.01": "Tesouraria", "11.01": "Tesouraria", "11.03": "Tesouraria", "04.03": "Engenharia Obras", "04.02": "Projetos planejamento", "05.01": "Vendas", "05.02": "Marketing", "05.03": "Serviços", "05.04": "Pessoas" },
     amplos: ["Controladoria", "Financeiro", "Tesouraria"],
     resto: "Controladoria"
   },
@@ -216,10 +216,9 @@ function criarOrionAnalise(cfg) {
         return ls.filter((l) => depts.indexOf(r26.dept(l.plano)) >= 0);
       };
       const avisos = [];
-      if (porLinha(ano) || porLinha(anoRef)) avisos.push("Orçado e forecast de 2026 divididos entre os departamentos pelo grupo da DFC e pela conta (regra da Controladoria de 10/12/2026); o que não tem dono fica na Controladoria.");
       if (r26 && r26.faltam.length && (porLinha(ano) || porLinha(anoRef))) avisos.push(`Departamento(s) da regra de 2026 não achado(s) no cadastro: ${r26.faltam.join(", ")} — as contas deles ficam na Controladoria.`);
       if (!fcN.docs.length) avisos.push(`Não há forecast de ${nomeT} de ${ano} — o YTG fica zerado.`);
-      if (!ref.docs.length) avisos.push(base === "forecast" ? `Não há forecast de ${nomeT} em ${anoRef} com a descrição «${fcN.versao}».` : `Não há orçamento de ${nomeT} de ${anoRef} — a referência fica zerada.`);
+      if (!ref.docs.length && !cfg.grupoPermitido) avisos.push(base === "forecast" ? `Não há forecast de ${nomeT} em ${anoRef} com a descrição «${fcN.versao}».` : `Não há orçamento de ${nomeT} de ${anoRef} — a referência fica zerada.`);
       this.passo = "Lendo forecast e referência…"; this.render();
       const nfc = [], refL = [];
       for (const c of fcN.docs) nfc.push(...filtra(ano, c, await this.lerLinhas("forecasts", c)));
@@ -241,16 +240,12 @@ function criarOrionAnalise(cfg) {
           const r = await R.buscar(ano, corte, empresas);
           const deptDe = this.deptDoRealizado(), lista = r.lista || [], memo = new Map();
           const dDo = (i) => { if (!memo.has(i)) memo.set(i, deptDe(lista[i])); return memo.get(i); };
-          let semDept = 0;
-          const resto = deptDe(null);
           const al = r.alocacoes.filter((a) => {
             const d = dDo(a.i);
-            if (d === resto && !(window.OrionRealizado.departamentoSienge(lista[a.i]))) semDept += Math.abs(Number(a.valor) || 0);
             return depts.indexOf(d) >= 0;
           });
           real = Object.assign({}, r, { alocacoes: al });
           realDept = true;
-          avisos.push("Realizado pelo departamento do título no Sienge (maior rateio), pelo de-para do cadastro de Departamentos; título sem departamento fica na Controladoria." + (depts.indexOf(resto) >= 0 && semDept ? ` Nesta seleção entram R$ ${Math.round(semDept).toLocaleString("pt-BR")} de movimentos sem departamento no Sienge.` : ""));
         } else {
           real = typeof R.buscarRapido === "function" ? await R.buscarRapido(ano, corte, empresas) : await R.buscar(ano, corte, empresas); // meses fechados gravados
         }
@@ -447,7 +442,7 @@ function criarOrionAnalise(cfg) {
     const nomeT = this.tipo === "RECEITAS" ? "Receita" : "Despesa";
     const a = this.dados ? this.montar() : null;
     root.innerHTML = `
-      <div style="font-size:0.8rem;color:#475569;margin-bottom:10px">YTD real ${this.esc(this.ano)}, YTG forecast, FY contra ${this.base === "forecast" ? "forecast " + (Number(this.ano) + 1) : this.base === "orcamento_ano" ? "orçado " + this.esc(this.ano) + " (mesmo ano: realizado × orçado de jan até o corte; forecast × orçado no restante)" : "orçado " + (Number(this.ano) + 1)}. Cheio e MLDU lado a lado. ${nomeT} positiva.${cfg.grupoPermitido ? " Só os grupos 04 Custos e 05 Despesas da Visão DFC." : ""}</div>
+      ${cfg.grupoPermitido ? "" : `<div style="font-size:0.8rem;color:#475569;margin-bottom:10px">YTD real ${this.esc(this.ano)}, YTG forecast, FY contra ${this.base === "forecast" ? "forecast " + (Number(this.ano) + 1) : this.base === "orcamento_ano" ? "orçado " + this.esc(this.ano) + " (mesmo ano: realizado × orçado de jan até o corte; forecast × orçado no restante)" : "orçado " + (Number(this.ano) + 1)}. Cheio e MLDU lado a lado. ${nomeT} positiva.${cfg.grupoPermitido ? " Só os grupos 04 Custos e 05 Despesas da Visão DFC." : ""}</div>`}
       <div class="ofg">
         <div class="ofg-sec">O que analisar</div>
         ${cfg.tipoFixo ? "" : `<div class="ofg-f"><label class="ml-emp-filter-label">Tipo</label><select class="idx-select" onchange="${NOME}.set('tipo', this.value)">${op("DESPESAS", "Despesas", this.tipo)}${op("RECEITAS", "Receitas", this.tipo)}</select></div>`}
