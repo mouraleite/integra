@@ -52,8 +52,39 @@ window.DommusWhats = {
         || this.nomeDoCentro(c.costCenterId || (window.AppState && window.AppState.currentCostCenterId))),
       cidade: String(c.city || "").trim(),
       titulo: String(o.saleId || c.saleId || "").trim(),
-      vencimento: this.vencimentoMaisAntigo(c)
+      vencimento: (o.daFicha && this.vencimentoDaFicha()) || this.vencimentoMaisAntigo(c)
     };
+  },
+
+  // 10/12/2026: na ficha, a data vem da parcela vencida em aberto mais antiga do contrato aberto (dd/mm/aaaa).
+  vencimentoDaFicha() {
+    const lista = (window.AppState && window.AppState.currentContractInstallments) || [];
+    const hoje = this.isoMais(0);
+    const venc = lista.filter((i) => Number(i.installmentSituation) === 1 && i.dueDate && String(i.dueDate).slice(0, 10) < hoje)
+      .map((i) => String(i.dueDate).slice(0, 10)).sort()[0];
+    return venc ? venc.slice(8, 10) + "/" + venc.slice(5, 7) + "/" + venc.slice(0, 4) : "";
+  },
+
+  /* 10/12/2026: a lista de templates do Dommus não traz o texto, então as variáveis nem sempre vêm do servidor.
+     Usa as que o Dommus já cobrou antes neste navegador (guardadas quando ele recusa) e, para os templates
+     de atraso, a data da parcela vencida ([[data_generica]]). */
+  tagsSalvas(id) {
+    try { return JSON.parse(localStorage.getItem("dmw-tags-" + id) || "[]"); } catch (e) { return []; }
+  },
+  salvarTags(id, tags) {
+    try { localStorage.setItem("dmw-tags-" + id, JSON.stringify(tags)); } catch (e) {}
+  },
+  tagsDoTemplate(t) {
+    if (!t) return [];
+    if (Array.isArray(t.tags) && t.tags.length) return t.tags;
+    const out = this.tagsSalvas(t.id).slice();
+    if (/atras|vencid|em aberto/i.test(String(t.nome || "")) && out.indexOf("data_generica") < 0) out.push("data_generica");
+    return out;
+  },
+  // "...as tags: [data_generica, outra] não foram preenchidas" → ["data_generica", "outra"]
+  tagsFaltando(texto) {
+    const m = String(texto || "").match(/tags?\s*:?\s*\[([^\]]+)\]\s*n[ãa]o\s+foram\s+preenchid/i);
+    return m ? m[1].split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean) : [];
   },
 
   // Vencimento da parcela em aberto mais antiga: hoje menos os dias de atraso do cliente na fila (dd/mm/aaaa).
@@ -103,7 +134,7 @@ window.DommusWhats = {
   abrirDaFicha() {
     const st = window.AppState || {};
     if (!st.selectedCustomerId) return;
-    this.abrir({ customerId: st.selectedCustomerId, saleId: st.selectedSaleId || st.selectedTitulo || "" });
+    this.abrir({ customerId: st.selectedCustomerId, saleId: st.selectedSaleId || st.selectedTitulo || "", daFicha: true });
   },
 
   isoMais(dias) {
@@ -115,6 +146,7 @@ window.DommusWhats = {
   async abrir(o) {
     if (this.EM_BREVE) return this.avisarEmBreve();
     if (!o || !o.customerId) return;
+    const DW = this;
     const dados = this.dadosCliente(o);
     const antigo = document.getElementById("dmw-modal");
     if (antigo) antigo.remove();
@@ -164,11 +196,13 @@ window.DommusWhats = {
       const previa = ov.querySelector("#dmw-previa");
       previa.hidden = !(t && t.texto);
       previa.textContent = t && t.texto ? t.texto : "";
-      tagsDoTemplate = t && Array.isArray(t.tags) ? t.tags : [];
+      const doServidor = !!(t && Array.isArray(t.tags) && t.tags.length);
+      tagsDoTemplate = this.tagsDoTemplate(t);
       if (!tagsDoTemplate.length) return;
       lerVars();
       const antes = Object.assign({}, vars);
-      Object.keys(vars).forEach((k) => delete vars[k]);
+      // Com as tags do servidor, só elas; sem elas, mantém as variáveis padrão e acrescenta as conhecidas.
+      if (doServidor) Object.keys(vars).forEach((k) => delete vars[k]);
       tagsDoTemplate.forEach((k) => { vars[k] = antes[k] || this.valorDaTag(k, dados) || ""; });
       pintarVars();
     });
@@ -211,8 +245,9 @@ window.DommusWhats = {
       }
     };
     await carregar();
-    ov.querySelector("#dmw-ok").addEventListener("click", async (ev) => {
-      const btn = ev.currentTarget;
+    let tentouDeNovo = false;
+    ov.querySelector("#dmw-ok").addEventListener("click", async function enviar(ev) {
+      const btn = ov.querySelector("#dmw-ok");
       msg.textContent = "";
       if (!sel.value) { msg.textContent = "Escolha o template."; return; }
       lerVars();
@@ -231,7 +266,7 @@ window.DommusWhats = {
       btn.disabled = true;
       btn.textContent = "Enviando…";
       try {
-        const r = await this.chamar({
+        const r = await DW.chamar({
           acao: "enviar", origem: "agenda", customerId: o.customerId, titulo: dados.titulo, templateId: sel.value,
           templateNome: sel.options[sel.selectedIndex].text, tags, anexo, promiseDate: ov.querySelector("#dmw-retorno").value,
           autor: String(user.name || "").replace(/ no usuário .+$/i, "")
@@ -242,9 +277,24 @@ window.DommusWhats = {
         if (typeof window.showToast === "function") window.showToast(txt, "success");
         else alert(txt);
       } catch (e) {
-        msg.textContent = (e && e.message) || String(e);
+        const texto = (e && e.message) || String(e);
         btn.disabled = false;
         btn.textContent = "Enviar WhatsApp";
+        // O Dommus disse quais variáveis faltaram: guarda para este template, preenche e tenta de novo uma vez.
+        const faltam = DW.tagsFaltando(texto);
+        if (faltam.length) {
+          const salvas = DW.tagsSalvas(sel.value);
+          faltam.forEach((k) => { if (salvas.indexOf(k) < 0) salvas.push(k); if (tagsDoTemplate.indexOf(k) < 0) tagsDoTemplate.push(k); });
+          DW.salvarTags(sel.value, salvas);
+          lerVars();
+          faltam.forEach((k) => { if (!String(vars[k] || "").trim()) vars[k] = DW.valorDaTag(k, dados) || ""; });
+          pintarVars();
+          const vazias = faltam.filter((k) => !String(vars[k] || "").trim());
+          if (!vazias.length && !tentouDeNovo) { tentouDeNovo = true; msg.textContent = "Preenchi " + faltam.join(", ") + " e estou enviando de novo…"; return enviar(); }
+          msg.textContent = vazias.length ? "O template pede: " + vazias.join(", ") + ". Preencha e envie de novo." : texto;
+          return;
+        }
+        msg.textContent = texto;
       }
     });
   }
