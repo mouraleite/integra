@@ -1535,8 +1535,13 @@ async function meusPedidos(s) {
 
 /* ---------------- assistente de IA (Claude) ---------------- */
 let _ia = null;
+// Avaliação por estrelas das respostas do assistente (Base de conhecimento no Relacionamento).
+async function gravarAvaliacao(linha) {
+  const r = await supabaseAdmin().from("cliente_ia_avaliacoes").insert(linha);
+  if (r.error) throw new Error("Não foi possível registrar a avaliação.");
+}
 function ia() {
-  return _ia || (_ia = require("./cliente-ia").criar({ contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente }));
+  return _ia || (_ia = require("./cliente-ia").criar({ contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente, lerSettingJson, gravarAvaliacao }));
 }
 
 module.exports = async function handler(req, res) {
@@ -1564,6 +1569,10 @@ module.exports = async function handler(req, res) {
     if (acao === "chat") {
       if (passouLimite("ia:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Muitas mensagens seguidas. Aguarde um minuto." });
       return responder(res, 200, await ia().chat(s, corpo, ip));
+    }
+    if (acao === "chat-avaliar") {
+      if (passouLimite("av:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      return responder(res, 200, await ia().avaliar(s, corpo, ip));
     }
     if (acao === "sair") { await supabaseAdmin().from("cliente_sessoes").delete().eq("token_hash", s.token_hash); return responder(res, 200, { ok: true }); }
     if (acao === "cadastro") return responder(res, 200, await cadastro(s));

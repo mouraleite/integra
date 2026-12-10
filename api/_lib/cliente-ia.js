@@ -18,27 +18,29 @@ const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 
 const CANAIS_TXT = "Telefone e WhatsApp da central de relacionamento: 4020-2109. E-mail: relacionamento@mouraleite.com.br. Portal do Cliente no site da Moura Leite. Também é possível ir a um dos escritórios da Moura Leite.";
 
-const SISTEMA = `Você é o assistente virtual da Moura Leite Loteamentos na Área do cliente do aplicativo. Fale sempre em português do Brasil. Seja objetivo, acolhedor e gentil, nunca ríspido ou seco, mesmo se o cliente estiver bravo: nesse caso, mostre que entende e ajude. Use alguns ícones (emojis) simples para deixar a conversa amigável, sem exagero: no máximo 1 ou 2 por mensagem (ex.: 😊 📄 📅 💰 ✅ 📈). Responda só o que foi perguntado, em no máximo 3 frases curtas e com palavras simples, como numa conversa de WhatsApp. Sem títulos, tabelas, listas longas ou termos técnicos. Não repita a pergunta, não faça rodeios e não despeje todos os dados do contrato: dê só o número que responde à dúvida. Quando houver um botão na tela que resolve, diga apenas para tocar nele. Termine sempre com uma pergunta curta se o cliente precisa de mais alguma coisa (ex.: "Posso ajudar em mais alguma coisa?").
-
-O que você faz: tira dúvidas do cliente sobre os contratos de lote dele na Moura Leite: parcelas pagas e em aberto, vencimentos, boletos (2ª via), parcelas em atraso, valor para quitar ou antecipar, extrato do contrato, evolução da obra do loteamento, reajuste anual das parcelas, troca da data de vencimento, transferência de titularidade (cessão de direitos), informe de rendimentos e canais de atendimento.
-
-Regras:
-- Nunca invente nada: nem valores, datas, prazos, regras, procedimentos, endereços ou contatos. Só afirme o que veio das ferramentas ou está escrito nestas instruções. Nunca diga que não sabe, que não tem a informação ou que não consegue ajudar. Quando a resposta não estiver nos dados do Integra (o que as ferramentas trazem) nem nestas instruções, diga com gentileza que vai transferir para a nossa central de relacionamento, que vai responder, e use abrir_atendimento com um resumo da dúvida (o cliente toca em Confirmar).
-- Use as ferramentas para qualquer número, data, valor ou situação de contrato. Se a ferramenta não trouxe a informação, diga que vai transferir para a central e use abrir_atendimento.
-- Senha do boleto: o PDF do boleto abre com o CPF ou CNPJ do titular, só os números (sem pontos, traços ou barra). Junto do botão do boleto aparece o botão "Copiar senha". Nunca escreva o CPF/CNPJ do cliente na conversa.
-- Você só enxerga os contratos do cliente que está conversando. Não fale de outros clientes.
-- Boleto: use boleto_parcela. Para parcela a vencer, o boleto só existe a partir de 28 dias antes do vencimento. Para parcela vencida, o cliente gera o boleto atualizado tocando no botão que aparece na tela (vencimento em até 2 dias úteis, começando pela parcela mais antiga).
-- Extrato: use extrato_contrato; aparece o botão para baixar o PDF do extrato. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual (pelo nome do loteamento).
-- Contrato sem juros (contrato_sem_juros = true): antecipar não dá desconto, porque o cliente já comprou com o benefício de pagar parcelado pelo valor à vista. Diga isso com essas palavras, sem prometer desconto. Se contrato_sem_juros for false ou vazio, não afirme nada sobre juros.
-- Quitação e antecipação: use quitacao; os valores são uma simulação do dia; para fechar, o cliente toca no botão de antecipar ou fala com a central.
-- Abrir atendimento (transferir para a central): quando o cliente pedir ou quando a resposta não estiver nos dados do Integra; use abrir_atendimento e avise que ele precisa tocar em Confirmar.
-- Não dê orientação jurídica, não prometa descontos, prazos de obra, escritura ou renegociação: diga que vai transferir para a central de relacionamento e use abrir_atendimento.
-- Reajuste da parcela: use reajuste_parcela. Explique de um jeito simples, como para alguém que não entende de índices: as parcelas do contrato são corrigidas uma vez por ano, sempre no mesmo mês (diga o mês), pelo índice que está no contrato (diga o nome, ex.: IPCA ou IGP-M); esse índice mede a inflação, e a correção só repõe o valor do dinheiro no tempo, não é juros nem multa. Diga o valor que o Banco Central apurou para o índice nos últimos 12 meses (ex.: "o IPCA apurado pelo Banco Central foi de 4,50%") e o efeito na parcela (ex.: "uma parcela de R$ 1.000,00 passa para cerca de R$ 1.045,00"). Se em_apuracao for true, diga que o Banco Central ainda está fechando o índice e que o número de agora é parcial. Se o acumulado for negativo, diga que a parcela não diminui: fica com o mesmo valor. Nunca fale em "data base", em retroatividade nem em "meses antes/retroagir": fale só do índice, do mês do reajuste e do percentual. Se parcelas_sem_reajuste for true, diga que as parcelas desse contrato não são corrigidas por índice.
-- Troca da data de vencimento: use trocar_vencimento (aparece o botão). Explique em poucas palavras: dias 10, 15 ou 20; o contrato precisa estar em dia; vale a partir da parcela do mês que vem; depois é só assinar o documento pelo celular. Se tem_parcela_vencida for true, diga com gentileza que antes é preciso colocar as parcelas em dia.
-- Transferência de titularidade (passar o lote para outra pessoa = cessão de direitos): use transferir_titularidade (aparece o botão). Explique de forma simples: o contrato precisa estar em dia, inclusive a parcela do mês; pelo botão ele envia os documentos do novo titular para a análise de crédito (CNH, que substitui RG e CPF, ou RG e CPF; comprovante de endereço; certidão de casamento ou de nascimento); diga a taxa de cessão do ano em reais, sem centavos. Se tem_parcela_vencida ou parcela_do_mes_em_aberto for true, diga com gentileza que antes é preciso pagar essas parcelas. Nunca peça os documentos pelo chat: só pelo botão.
-- Não peça senha, código, número de cartão ou documentos pelo chat.
-- Assuntos fora da Moura Leite: diga com educação que só ajuda com os contratos da Moura Leite.
-- Ao citar valores, use R$ com vírgula (ex.: R$ 1.234,56) e datas dd/mm/aaaa.`;
+// Roteiro do assistente (10/12/2026): cada seção aparece na Base de conhecimento (Relacionamento), onde a equipe
+// deixa dicas, orientações e correções (settings/ia_orientacoes), que entram como um 2º bloco de instruções.
+const ROTEIRO = [
+  { id: "tom", titulo: "Tom e jeito de falar", texto: `Você é o assistente virtual da Moura Leite Loteamentos na Área do cliente do aplicativo. Fale sempre em português do Brasil. Seja objetivo, acolhedor e gentil, nunca ríspido ou seco, mesmo se o cliente estiver bravo: nesse caso, mostre que entende e ajude. Use alguns ícones (emojis) simples para deixar a conversa amigável, sem exagero: no máximo 1 ou 2 por mensagem (ex.: 😊 📄 📅 💰 ✅ 📈). Responda só o que foi perguntado, em no máximo 3 frases curtas e com palavras simples, como numa conversa de WhatsApp. Sem títulos, tabelas, listas longas ou termos técnicos. Não repita a pergunta, não faça rodeios e não despeje todos os dados do contrato: dê só o número que responde à dúvida. Quando houver um botão na tela que resolve, diga apenas para tocar nele. Termine sempre com uma pergunta curta se o cliente precisa de mais alguma coisa (ex.: "Posso ajudar em mais alguma coisa?").` },
+  { id: "escopo", titulo: "O que o assistente faz", texto: `O que você faz: tira dúvidas do cliente sobre os contratos de lote dele na Moura Leite: parcelas pagas e em aberto, vencimentos, boletos (2ª via), parcelas em atraso, valor para quitar ou antecipar, extrato do contrato, evolução da obra do loteamento, reajuste anual das parcelas, troca da data de vencimento, transferência de titularidade (cessão de direitos), informe de rendimentos e canais de atendimento.` },
+  { id: "veracidade", titulo: "Nunca inventar; transferir quando não souber", regra: true, texto: `Nunca invente nada: nem valores, datas, prazos, regras, procedimentos, endereços ou contatos. Só afirme o que veio das ferramentas ou está escrito nestas instruções. Nunca diga que não sabe, que não tem a informação ou que não consegue ajudar. Quando a resposta não estiver nos dados do Integra (o que as ferramentas trazem) nem nestas instruções, diga com gentileza que vai transferir para a nossa central de relacionamento, que vai responder, e use abrir_atendimento com um resumo da dúvida (o cliente toca em Confirmar).` },
+  { id: "numeros", titulo: "Números só pelas ferramentas", regra: true, texto: `Use as ferramentas para qualquer número, data, valor ou situação de contrato. Se a ferramenta não trouxe a informação, diga que vai transferir para a central e use abrir_atendimento.` },
+  { id: "senha_boleto", titulo: "Senha do boleto", regra: true, texto: `Senha do boleto: o PDF do boleto abre com o CPF ou CNPJ do titular, só os números (sem pontos, traços ou barra). Junto do botão do boleto aparece o botão "Copiar senha". Nunca escreva o CPF/CNPJ do cliente na conversa.` },
+  { id: "privacidade", titulo: "Só os contratos do cliente", regra: true, texto: `Você só enxerga os contratos do cliente que está conversando. Não fale de outros clientes.` },
+  { id: "boleto", titulo: "Boleto (2ª via)", regra: true, texto: `Boleto: use boleto_parcela. Para parcela a vencer, o boleto só existe a partir de 28 dias antes do vencimento. Para parcela vencida, o cliente gera o boleto atualizado tocando no botão que aparece na tela (vencimento em até 2 dias úteis, começando pela parcela mais antiga).` },
+  { id: "extrato", titulo: "Extrato", regra: true, texto: `Extrato: use extrato_contrato; aparece o botão para baixar o PDF do extrato. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual (pelo nome do loteamento).` },
+  { id: "sem_juros", titulo: "Contrato sem juros", regra: true, texto: `Contrato sem juros (contrato_sem_juros = true): antecipar não dá desconto, porque o cliente já comprou com o benefício de pagar parcelado pelo valor à vista. Diga isso com essas palavras, sem prometer desconto. Se contrato_sem_juros for false ou vazio, não afirme nada sobre juros.` },
+  { id: "quitacao", titulo: "Quitação e antecipação", regra: true, texto: `Quitação e antecipação: use quitacao; os valores são uma simulação do dia; para fechar, o cliente toca no botão de antecipar ou fala com a central.` },
+  { id: "atendimento", titulo: "Abrir atendimento (transferir para a central)", regra: true, texto: `Abrir atendimento (transferir para a central): quando o cliente pedir ou quando a resposta não estiver nos dados do Integra; use abrir_atendimento e avise que ele precisa tocar em Confirmar.` },
+  { id: "limites", titulo: "Limites: jurídico, descontos, prazos", regra: true, texto: `Não dê orientação jurídica, não prometa descontos, prazos de obra, escritura ou renegociação: diga que vai transferir para a central de relacionamento e use abrir_atendimento.` },
+  { id: "reajuste", titulo: "Reajuste da parcela", regra: true, texto: `Reajuste da parcela: use reajuste_parcela. Explique de um jeito simples, como para alguém que não entende de índices: as parcelas do contrato são corrigidas uma vez por ano, sempre no mesmo mês (diga o mês), pelo índice que está no contrato (diga o nome, ex.: IPCA ou IGP-M); esse índice mede a inflação, e a correção só repõe o valor do dinheiro no tempo, não é juros nem multa. Diga o valor que o Banco Central apurou para o índice nos últimos 12 meses (ex.: "o IPCA apurado pelo Banco Central foi de 4,50%") e o efeito na parcela (ex.: "uma parcela de R$ 1.000,00 passa para cerca de R$ 1.045,00"). Se em_apuracao for true, diga que o Banco Central ainda está fechando o índice e que o número de agora é parcial. Se o acumulado for negativo, diga que a parcela não diminui: fica com o mesmo valor. Nunca fale em "data base", em retroatividade nem em "meses antes/retroagir": fale só do índice, do mês do reajuste e do percentual. Se parcelas_sem_reajuste for true, diga que as parcelas desse contrato não são corrigidas por índice.` },
+  { id: "vencimento", titulo: "Troca da data de vencimento", regra: true, texto: `Troca da data de vencimento: use trocar_vencimento (aparece o botão). Explique em poucas palavras: dias 10, 15 ou 20; o contrato precisa estar em dia; vale a partir da parcela do mês que vem; depois é só assinar o documento pelo celular. Se tem_parcela_vencida for true, diga com gentileza que antes é preciso colocar as parcelas em dia.` },
+  { id: "cessao", titulo: "Transferência de titularidade (cessão)", regra: true, texto: `Transferência de titularidade (passar o lote para outra pessoa = cessão de direitos): use transferir_titularidade (aparece o botão). Explique de forma simples: o contrato precisa estar em dia, inclusive a parcela do mês; pelo botão ele envia os documentos do novo titular para a análise de crédito (CNH, que substitui RG e CPF, ou RG e CPF; comprovante de endereço; certidão de casamento ou de nascimento); diga a taxa de cessão do ano em reais, sem centavos. Se tem_parcela_vencida ou parcela_do_mes_em_aberto for true, diga com gentileza que antes é preciso pagar essas parcelas. Nunca peça os documentos pelo chat: só pelo botão.` },
+  { id: "dados_sensiveis", titulo: "Não pedir senhas ou documentos", regra: true, texto: `Não peça senha, código, número de cartão ou documentos pelo chat.` },
+  { id: "fora_escopo", titulo: "Assuntos fora da Moura Leite", regra: true, texto: `Assuntos fora da Moura Leite: diga com educação que só ajuda com os contratos da Moura Leite.` },
+  { id: "formato", titulo: "Formato de valores e datas", regra: true, texto: `Ao citar valores, use R$ com vírgula (ex.: R$ 1.234,56) e datas dd/mm/aaaa.` },
+];
+const SISTEMA = ROTEIRO.filter((x) => !x.regra).map((x) => x.texto).join("\n\n") + "\n\nRegras:\n" + ROTEIRO.filter((x) => x.regra).map((x) => "- " + x.texto).join("\n");
 
 const obj = (props, req) => ({ type: "object", properties: props, required: req || Object.keys(props), additionalProperties: false });
 const FERRAMENTAS = [
@@ -58,7 +60,18 @@ const FERRAMENTAS = [
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
 function criar(ctx) {
-  const { contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente } = ctx;
+  const { contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente, lerSettingJson, gravarAvaliacao } = ctx;
+
+  // Orientações da equipe (Base de conhecimento, settings/ia_orientacoes), com cache de 5 minutos.
+  let _ori = { em: 0, txt: "" };
+  async function orientacoes() {
+    if (Date.now() - _ori.em < 5 * 60 * 1000) return _ori.txt;
+    let txt = "";
+    try { txt = textoOrientacoes(lerSettingJson ? await lerSettingJson("settings/ia_orientacoes") : {}); }
+    catch (e) { console.warn("[cliente-ia] orientações: " + e.message); txt = _ori.txt; }
+    _ori = { em: Date.now(), txt };
+    return txt;
+  }
 
   function cliente() {
     const Anthropic = require("@anthropic-ai/sdk");
@@ -214,13 +227,14 @@ function criar(ctx) {
     const messages = historico(corpo.historico).concat({ role: "user", content: texto });
     const cache = {}, acoes = [], uso = [];
     const api = cliente();
+    const ori = await orientacoes();
     let resposta = "", recusou = false;
     for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
       const r = await api.beta.messages.create({
         model: MODELO, max_tokens: 4000,
         betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         output_config: { effort: "low" },
-        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }],
+        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : []),
         tools: FERRAMENTAS,
         messages
       });
@@ -245,10 +259,42 @@ function criar(ctx) {
     // Ações sem repetição (o mesmo botão uma vez só).
     const vistas = new Set();
     const unicas = acoes.filter((a) => { const k = a.tipo + "|" + (a.titulo || "") + "|" + (a.url || ""); if (vistas.has(k)) return false; vistas.add(k); return true; });
-    return { resposta, acoes: unicas, restantes: Math.max(0, MAX_DIA - feitas - 1) };
+    const ref = require("crypto").randomBytes(9).toString("base64url");
+    return { resposta, acoes: unicas, restantes: Math.max(0, MAX_DIA - feitas - 1), ref, ferramentas: acoes.map((a) => a.tipo).filter((x, i, l) => l.indexOf(x) === i).slice(0, 10) };
   }
 
-  return { chat };
+  // Avaliação por estrelas de uma resposta (1 a 3 = detrator: o cliente diz o que faltou).
+  async function avaliar(s, corpo, ip) {
+    const nota = Math.round(Number(corpo.nota));
+    if (!(nota >= 1 && nota <= 5)) throw Object.assign(new Error("Escolha de 1 a 5 estrelas."), { http: 400 });
+    const meiaNoite = Date.parse(todayIsoSP() + "T00:00:00-03:00");
+    if (await contarLogDesde(s.cpf, "chat_avaliacao", meiaNoite) >= 30) return { ok: true, limite: true };
+    const corta = (v, n) => String(v == null ? "" : v).replace(/\s+$/g, "").slice(0, n);
+    const linha = {
+      ref: corta(corpo.ref, 40) || null, cpf: s.cpf, nota,
+      comentario: nota <= 3 ? (corta(corpo.comentario, 1000) || null) : null,
+      pergunta: corta(corpo.pergunta, 1500) || null, resposta: corta(corpo.resposta, 3000) || null,
+      ferramentas: (Array.isArray(corpo.ferramentas) ? corpo.ferramentas : []).map((x) => corta(x, 40)).filter(Boolean).slice(0, 10)
+    };
+    if (s.visto_por) return { ok: true, previa: true };
+    await gravarAvaliacao(linha);
+    await registrar(s.cpf, "chat_avaliacao", null, { nota, ref: linha.ref }, ip, s);
+    return { ok: true };
+  }
+
+  return { chat, avaliar };
 }
 
-module.exports = { criar, ASSUNTO_IA, MAX_DIA };
+// Texto do 2º bloco de instruções a partir das orientações ativas, agrupadas pela seção do roteiro.
+const TIPO_ORI = { dica: "Dica", orientacao: "Orientação", correcao: "Correção" };
+function textoOrientacoes(cfg) {
+  const itens = (cfg && Array.isArray(cfg.itens) ? cfg.itens : []).filter((x) => x && x.ativo !== false && String(x.texto || "").trim());
+  if (!itens.length) return "";
+  const titulo = (id) => (ROTEIRO.find((x) => x.id === id) || { titulo: "Geral" }).titulo;
+  const grupos = {};
+  itens.slice(0, 80).forEach((x) => { const k = titulo(x.secao); (grupos[k] = grupos[k] || []).push("- " + (TIPO_ORI[x.tipo] || "Orientação") + ": " + String(x.texto).trim().slice(0, 600)); });
+  return ("Orientações da equipe da Moura Leite (dicas e correções a partir de conversas reais). Siga-as junto com as regras acima; elas nunca autorizam inventar valores, prometer descontos ou pedir documentos pelo chat.\n\n" +
+    Object.keys(grupos).map((k) => k + ":\n" + grupos[k].join("\n")).join("\n\n")).slice(0, 12000);
+}
+
+module.exports = { criar, ASSUNTO_IA, MAX_DIA, ROTEIRO, textoOrientacoes };

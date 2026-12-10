@@ -4193,6 +4193,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_assinaturas": "Documentos para assinar",
     "relacionamento_registro": "Registro",
     "relacionamento_obras": "Previsão de obras",
+    "relacionamento_base_conhecimento": "Base de conhecimento",
     "relacionamento_quitacao": "Termo de quitação",
     "condicoes-pagamento": "Condições de Pagamento",
     "tabelas-vigentes": "Tabelas vigentes",
@@ -4308,6 +4309,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_assinaturas": "pen-line",
     "relacionamento_registro": "scroll-text",
     "relacionamento_obras": "hard-hat",
+    "relacionamento_base_conhecimento": "book-open",
     "relacionamento_quitacao": "badge-check",
     "condicoes-pagamento": "file-text",
     "tabelas-vigentes": "table",
@@ -8444,6 +8446,9 @@ window.switchRegrasTab = function(tabId) {
   }
   if (tabId === "regra-taxa-cessao" && window.TaxaCessao && typeof window.TaxaCessao.render === "function") {
     window.TaxaCessao.render();
+  }
+  if (tabId === "regra-score-cliente" && window.ScoreConfig && typeof window.ScoreConfig.render === "function") {
+    window.ScoreConfig.render();
   }
   if (tabId === "regra-honorarios-internos" && typeof window.paintHonorariosInternosPct === "function") {
     window.paintHonorariosInternosPct();
@@ -17882,6 +17887,8 @@ function formatCpfCnpj(val) {
 
     
     let allBillsInstsArrays = [];
+    // 10/12/2026: score 0 a 1000 (js/nucleo/score-cliente.js): situação de cada contrato e dias de cada parcela paga.
+    const scoreContratos = [];
     // Redundant API calls removed: all KPI and PMP aggregation is now done efficiently via the debitBalance loop below which contains the exact receipts array.
     
     debitBalance.forEach(contract => {
@@ -17892,6 +17899,8 @@ function formatCpfCnpj(val) {
       const dueInsts = contract.dueInstallments || installments.filter(i => !i.receipts || i.receipts.length === 0);
       const paidInsts = contract.paidInstallments || installments.filter(i => i.receipts && i.receipts.length > 0);
       const allInsts = [...dueInsts, ...paidInsts];
+      let sitScore = "adimplente";
+      const parcelasScore = [];
       
       let isDistrato = false;
       allInsts.forEach(inst => {
@@ -17909,8 +17918,10 @@ function formatCpfCnpj(val) {
 
       if ((isDistrato || (rbContract && rbContract.active === false)) && kpiOpenBal <= 0.009 && !(rbContract && rbContract.payOffDate)) {
          distratosCount++;
+         sitScore = "distratado";
       } else if (rbContract && rbContract.payOffDate) {
          globalQuitadoCount++;
+         sitScore = "quitado";
       } else {
          let contractHasOverdue = false;
          dueInsts.forEach(inst => {
@@ -17923,6 +17934,7 @@ function formatCpfCnpj(val) {
          });
          if (contractHasOverdue) {
             globalInadimplentesCount++;
+            sitScore = "inadimplente";
          } else {
             globalAdimplentesCount++;
          }
@@ -18011,7 +18023,9 @@ function formatCpfCnpj(val) {
             }
             
             if (diffDays >= -3000 && diffDays <= 3000) {
-               totalPMPDays += diffDays;
+               // 10/12/2026: antecipação conta como dia 0 no PMP (a quitação antecipada não esconde os atrasos).
+               totalPMPDays += Math.max(0, diffDays);
+               parcelasScore.push(diffDays);
                totalPaidInstCount++;
                if (diffDays > 0) paidInDelayCount++;
                else paidOnTimeCount++;
@@ -18028,15 +18042,20 @@ function formatCpfCnpj(val) {
                
                // Monitorar últimos 6 meses
                if (dueSafe >= sixMonthsAgo) {
-                  recentPMPDays += diffDays;
+                  recentPMPDays += Math.max(0, diffDays);
                   recentPaidCount++;
                }
             }
          }
       });
+      scoreContratos.push({ situacao: sitScore, parcelas: parcelasScore });
     });
     
     const mediaPMP = totalPaidInstCount > 0 ? Math.round(totalPMPDays / totalPaidInstCount) : 0;
+    const scoreRes = window.ScoreCliente ? window.ScoreCliente.calcular(scoreContratos) : { score: 500, faixa: "Regular", risco: "medium", composicao: [], gradiente: "" };
+    const scoreComposicaoHtml = scoreRes.composicao.length
+      ? `<div style="margin-top:8px;font-size:0.8rem;color:#475569;line-height:1.5"><b>Como chegou em ${scoreRes.score}:</b> começa em ${scoreRes.pesos ? scoreRes.pesos.base : 500}; ${scoreRes.composicao.map((c) => c.texto + " (" + (c.pontos > 0 ? "+" : "") + c.pontos + ")").join("; ")}.</div>`
+      : "";
     
     // --- ATUALIZAR ABA COMPORTAMENTO ---
     const pct = (val) => totalPaidInstCount > 0 ? Math.round((val / totalPaidInstCount) * 100) + "%" : "0%";
@@ -18085,7 +18104,9 @@ function formatCpfCnpj(val) {
        window.currentCustomerStats = {
            pmp: mediaPMPGlobal,
            totalPaidInstCount: totalPaidInstCount,
-           globalOverdueCount: globalOverdueCount
+           globalOverdueCount: globalOverdueCount,
+           score: scoreRes.score,
+           faixa: scoreRes.faixa
        };
        
        const pmpColor = mediaPMP <= 0 ? 'var(--color-success)' : (mediaPMP <= 15 ? 'var(--color-primary)' : 'var(--color-danger)');
@@ -18121,15 +18142,10 @@ function formatCpfCnpj(val) {
        let negotiationTips = [];
        let newSaleRisk = "";
        
-       let score = 0;
-       score += (globalQuitadoCount * 10);
-       score += (globalAdimplentesCount * 5);
-       score -= (distratosCount * 20);
+       // 10/12/2026: score único de 0 a 1000 (js/nucleo/score-cliente.js), o mesmo do cartão e do banner "Perfil Analítico".
+       const score = scoreRes.score;
        
-       let inadiPenalty = mediaPMPGlobal > 30 ? 15 : 5;
-       score -= (globalInadimplentesCount * inadiPenalty);
-       
-       if (mediaPMPGlobal <= 5 && globalOverdueCount >= 3 && totalPaidInstCount >= 1) {
+       if (distratosCount === 0 && scoreRes.faixa !== "Risco alto" && mediaPMPGlobal <= 5 && globalOverdueCount >= 3 && totalPaidInstCount >= 1) {
            profileTitle = "Anomalia Financeira (Quebra de Padrão)";
            profileDesc = `Atenção: Quebra de padrão identificada! O cliente possui um excelente histórico de pagamentos (PMP Global: ${mediaPMPGlobal} dias e ${totalPaidInstCount} parcelas já pagas), porém apresenta ${globalOverdueCount} vencimentos recentes. Isso é um forte indício de um problema ou imprevisto externo (perda de renda, saúde, etc), não caracterizando má fé.`;
            negotiationTips = [
@@ -18138,27 +18154,27 @@ function formatCpfCnpj(val) {
                "NÃO utilize réguas de cobrança agressivas ou ameaça de negativação precipitada para este perfil."
            ];
            newSaleRisk = `<span style="color: #f59e0b; font-weight: 800;">RISCO TEMPORÃRIO (ANOMALIA)</span>: O cliente tem excelente potencial futuro, mas o momento atual exige cuidado. Aguarde a resolução do problema pontual antes de propor novas vendas.`;
-       } else if (score <= -15) {
+       } else if (scoreRes.faixa === "Risco alto") {
            profileTitle = "Risco Alto (Contumaz / Distratos / Inadimplência Crônica)";
-           profileDesc = `O comportamento financeiro deste cliente sinaliza um padrão crítico. Com um score comercial de ${score} pontos, o histórico apresenta distratos ou inadimplência crônica. A ausência de pontualidade e o alto número de dias em atraso (PMP Global: ${mediaPMPGlobal} dias) refletem severa dificuldade em honrar compromissos no curto e médio prazo.`;
+           profileDesc = `O comportamento financeiro deste cliente sinaliza um padrão crítico. Com um score de ${score} pontos (de 0 a 1000), o histórico apresenta distratos ou inadimplência crônica. A ausência de pontualidade e o alto número de dias em atraso (PMP Global: ${mediaPMPGlobal} dias) refletem severa dificuldade em honrar compromissos no curto e médio prazo.`;
            negotiationTips = [
                "Aja com celeridade e rigor. Cumpra os prazos contratuais estritamente para acionamento de assessorias de cobrança e negativação.",
                "Não conceda descontos de juros/multa sem um pagamento à vista real e compensado. Promessas verbais têm altíssimo risco de quebra.",
                "Inicie internamente a avaliação de viabilidade de distrato/retomada do bem atual antes que a dívida acumule mais."
            ];
            newSaleRisk = `<span style="color: var(--color-danger); font-weight: 800;">RISCO ALTO (NÃO RECOMENDADO)</span>: A venda de um novo lote para este cliente é fortemente desaconselhada. O histórico refléte falta de compromisso ou severa incapacidade financeira, o que pode gerar passivo imobiliário e altos custos jurídicos no futuro.`;
-       } else if (score >= -14 && score < 0) {
-           profileTitle = "Risco Moderado (Atrasos Frequentes / Renegociador)";
-           profileDesc = `O cliente apresenta instabilidade no fluxo de pagamento. O score comercial é ${score} pontos. Embora haja esforço para quitação (PMP Global: ${mediaPMPGlobal} dias), o perfil indica desorganização financeira crônica ou priorização de outras despesas em detrimento das parcelas do lote.`;
+       } else if (scoreRes.faixa === "Atenção") {
+           profileTitle = "Atenção (Atrasos Frequentes)";
+           profileDesc = `O cliente apresenta instabilidade no fluxo de pagamento. O score é ${score} pontos (de 0 a 1000). Embora haja esforço para quitação (PMP Global: ${mediaPMPGlobal} dias), o perfil indica desorganização financeira crônica ou priorização de outras despesas em detrimento das parcelas do lote.`;
            negotiationTips = [
                "Inicie a régua de cobrança de forma firme logo nos primeiros dias de atraso, não deixando a dívida 'esfriar'.",
                "Ao renegociar, exija uma entrada (sinal) significativa. A probabilidade de quebra de promessa é considerável.",
                "Investigue a raiz do problema para sugerir repactuações reais que caibam no fluxo de caixa atual do cliente."
            ];
            newSaleRisk = `<span style="color: #f59e0b; font-weight: 800;">RISCO MODERADO (EXIGE CAUTELA)</span>: A venda de um novo lote é possível, mas exige análise de crédito rigorosa (comprovação de renda recente) e a cobrança de um valor de entrada muito maior para mitigar riscos de inadimplência.`;
-       } else if (score >= 0 && score <= 9) {
+       } else if (scoreRes.faixa === "Regular") {
            profileTitle = "Pagador Regular (Ativo / Atrasos Curtos)";
-           profileDesc = `Cliente com perfil ativo e positivo (Score: ${score} pontos). Os pequenos atrasos identificados no histórico (PMP Global: ${mediaPMPGlobal} dias) geralmente são fruto de leves desencontros no fluxo de caixa (ex: desalinhamento entre o dia do salário e o vencimento do boleto) ou meros esquecimentos.`;
+           profileDesc = `Cliente com perfil ativo e positivo (score: ${score} pontos, de 0 a 1000). Os pequenos atrasos identificados no histórico (PMP Global: ${mediaPMPGlobal} dias) geralmente são fruto de leves desencontros no fluxo de caixa (ex: desalinhamento entre o dia do salário e o vencimento do boleto) ou meros esquecimentos.`;
            negotiationTips = [
                "Programe lembretes preventivos (SMS/WhatsApp) dias antes e no próprio dia do vencimento para educar o cliente.",
                "Aborde de forma prestativa nos primeiros dias de atraso: 'Podemos ajudar com a 2ª via?'. Evite notificações agressivas.",
@@ -18166,8 +18182,8 @@ function formatCpfCnpj(val) {
            ];
            newSaleRisk = `<span style="color: var(--color-primary); font-weight: 800;">RISCO BAIXO / CONTROLADO</span>: Cliente perfeitamente apto para aquisição de novo lote. Recomenda-se apenas mapear a data exata de recebimento de renda do cliente e alinhar o vencimento do novo contrato com essa data.`;
        } else {
-           profileTitle = "Pagador Excelente (Títulos Quitados / Alto Compromisso)";
-           profileDesc = `Perfil exemplar e de altíssima confiabilidade! Com excelente score comercial de ${score} pontos, o cliente liquida suas obrigações sistematicamente em dia ou tem histórico de lotes quitados (PMP Global: ${mediaPMPGlobal} dias), demonstrando extrema organização pessoal e capacidade financeira. O risco de inadimplência é virtualmente nulo.`;
+           profileTitle = scoreRes.faixa === "Excelente" ? "Pagador Excelente (Títulos Quitados / Alto Compromisso)" : "Bom Pagador (Em Dia / Compromisso)";
+           profileDesc = `Perfil de alta confiabilidade! Com score de ${score} pontos (de 0 a 1000), o cliente liquida suas obrigações sistematicamente em dia ou tem histórico de lotes quitados (PMP Global: ${mediaPMPGlobal} dias), demonstrando extrema organização pessoal e capacidade financeira. O risco de inadimplência é virtualmente nulo.`;
            negotiationTips = [
                "Ofereça condições exclusivas ou descontos para antecipação de novas parcelas. Há alta chance de aceite.",
                "Em caso de atraso esporádico (raro), não envie cobranças padrão. Envie uma mensagem pessoal amigável verificando se houve esquecimento.",
@@ -18195,23 +18211,10 @@ function formatCpfCnpj(val) {
        const scoreCardContainer = document.getElementById("customer-score-card");
        if (scorePointsEl && scoreLabelEl && scoreCardContainer) {
            scorePointsEl.textContent = score;
-           if (score >= 10) {
-               scoreLabelEl.textContent = "Excelente";
-               scoreLabelEl.style.backgroundColor = "rgba(40, 167, 69, 0.8)";
-               scoreCardContainer.style.background = "linear-gradient(135deg, #105436, #1a7a50)";
-           } else if (score >= 0) {
-               scoreLabelEl.textContent = "Regular";
-               scoreLabelEl.style.backgroundColor = "rgba(23, 162, 184, 0.8)";
-               scoreCardContainer.style.background = "linear-gradient(135deg, #0d6efd, #0dcaf0)";
-           } else if (score >= -14) {
-               scoreLabelEl.textContent = "Moderado";
-               scoreLabelEl.style.backgroundColor = "rgba(255, 193, 7, 0.8)";
-               scoreCardContainer.style.background = "linear-gradient(135deg, #fd7e14, #ffc107)";
-           } else {
-               scoreLabelEl.textContent = "Risco Alto";
-               scoreLabelEl.style.backgroundColor = "rgba(220, 53, 69, 0.8)";
-               scoreCardContainer.style.background = "linear-gradient(135deg, #dc3545, #b02a37)";
-           }
+           scoreLabelEl.textContent = scoreRes.faixa;
+           scoreLabelEl.style.backgroundColor = "rgba(255, 255, 255, 0.22)";
+           if (scoreRes.gradiente) scoreCardContainer.style.background = scoreRes.gradiente;
+           scoreCardContainer.title = "Score de 0 a 1000. " + scoreRes.composicao.map((c) => c.texto + " (" + (c.pontos > 0 ? "+" : "") + c.pontos + ")").join("; ");
        }
 
        distRow.innerHTML = `
@@ -18231,6 +18234,7 @@ function formatCpfCnpj(val) {
                  </div>
                  <h3 style="margin: 0 0 10px 0; font-size: 1.2rem; color: #1e293b;">${profileTitle}</h3>
                  <p style="margin: 0; font-size: 0.9rem; color: #475569; line-height: 1.6;">${profileDesc}</p>
+                 ${scoreComposicaoHtml}
                </div>
 
                <!-- Análise Comercial -->
@@ -19573,44 +19577,22 @@ function formatCpfCnpj(val) {
     // === FIM NOVA LÓGICA ===
     
     // Perfil de Risco (Varredura Completa do Cliente)
+    // 10/12/2026: o banner segue o mesmo score de 0 a 1000 da aba Comportamento (antes tinha regra própria e podia contradizer).
     const chronicBanner = document.getElementById("chronic-debtor-analysis-banner");
     if (chronicBanner) {
-      let riskLevel = "low";
-      let profileName = "Bom Pagador";
-      let descText = "O cliente apresenta excelente histórico de pagamento.";
-      let iconName = "check-circle";
-      
       const totalPagamentos = paidOnTimeCount + paidInDelayCount;
       const pctEmDia = totalPagamentos > 0 ? Math.round((paidOnTimeCount / totalPagamentos) * 100) : 0;
-      
-      if (mediaPMP <= 5 && globalOverdueCount >= 3 && totalPagamentos >= 1) {
-        riskLevel = "medium";
-        profileName = "Anomalia Financeira (Quebra de Padrão)";
-        descText = `Atenção: Cliente excelente apresentando anomalia recente. Possui histórico muito positivo (PMP Global de ${mediaPMP} dias e ${totalPagamentos} parcelas pagas), porém está com ${globalOverdueCount} vencimentos atuais. Abordagem deve ser consultiva para entender o imprevisto.`;
-        iconName = "info";
-      } else if (distratosCount > 0 || globalOverdueCount >= 5 || mediaPMP > 45 || reparcelamentosCount > 1) {
-        riskLevel = "high";
-        profileName = "Risco Alto (Contumaz / Distratos)";
-        const distratoStr = distratosCount > 0 ? `Possui ${distratosCount} contrato(s) cancelado/distrato, ` : 'Possui ';
-        descText = `Atenção: Cliente problemático. ${distratoStr}${globalOverdueCount} parcelas vencidas e ${reparcelamentosCount} renegociação(ões). Pagou em dia ${pctEmDia}% das vezes. PMP Global: ${mediaPMP} dias.`;
-        iconName = "octagon-alert";
-      } else if (reparcelamentosCount > 0 || globalOverdueCount > 0 || mediaPMP > 10) {
-        riskLevel = "medium";
-        const perfilTitle = reparcelamentosCount > 0 ? "Renegociador Frequente" : "Atraso Pontual";
-        profileName = perfilTitle;
-        const emDiaStr = totalPagamentos > 0 ? `. Pagou em dia: ${pctEmDia}% (${paidOnTimeCount} de ${totalPagamentos})` : '';
-        descText = `Perfil de ${perfilTitle.toLowerCase()}. Fez ${reparcelamentosCount} renegociação(ões). Possui ${globalOverdueCount} atrasos no momento. PMP Global: ${mediaPMP} dias${emDiaStr}.`;
-        iconName = "alert-triangle";
-      } else if (globalQuitadoCount > 0) {
-        profileName = "Bom Pagador VIP (Contratos Quitados)";
-        const emDiaStrVip = totalPagamentos > 0 ? ` e paga ${pctEmDia}% das vezes em dia` : '';
-        descText = `Excelente! O cliente possui ${globalQuitadoCount} contrato(s) totalmente quitado(s)${emDiaStrVip}. PMP Global: ${mediaPMP} dias.`;
-        iconName = "shield-check";
-      } else {
-        const emDiaStrOk = totalPagamentos > 0 ? `Já pagou ${paidOnTimeCount} parcelas em dia (${pctEmDia}% de pontualidade). ` : '';
-        descText = `Cliente com histórico positivo. ${emDiaStrOk}PMP Global: ${mediaPMP} dias.`;
-      }
-      
+      const riskLevel = scoreRes.risco || "medium";
+      const iconName = riskLevel === "high" ? "octagon-alert" : riskLevel === "medium" ? "alert-triangle" : (globalQuitadoCount > 0 ? "shield-check" : "check-circle");
+      const profileName = scoreRes.faixa + " (score " + scoreRes.score + " de 1000)";
+      const partes = [];
+      if (totalPagamentos > 0) partes.push(`Pagou em dia ${pctEmDia}% das vezes (${paidOnTimeCount} de ${totalPagamentos})`);
+      else partes.push("Ainda sem parcelas pagas no histórico");
+      if (globalQuitadoCount > 0) partes.push(`${globalQuitadoCount} lote(s) quitado(s)`);
+      if (globalOverdueCount > 0) partes.push(`${globalOverdueCount} parcela(s) vencida(s) hoje`);
+      if (distratosCount > 0) partes.push(`${distratosCount} distrato(s)`);
+      partes.push(`PMP: ${mediaPMP} dias`);
+      const descText = partes.join(" · ") + ".";
       const badgeClass = riskLevel === "high" ? "risk-high" : riskLevel === "medium" ? "risk-medium" : "risk-low";
       // Follow-up do gestor: PMP e renegociações do mesmo Perfil Analítico da ficha.
       AppState.currentFichaPerfil = {
@@ -19618,7 +19600,9 @@ function formatCpfCnpj(val) {
         pmp: mediaPMP,
         renegociacoes: reparcelamentosCount,
         pctEmDia: totalPagamentos > 0 ? pctEmDia : null,
-        perfil: profileName
+        perfil: profileName,
+        score: scoreRes.score,
+        faixa: scoreRes.faixa
       };
 
       chronicBanner.innerHTML = `

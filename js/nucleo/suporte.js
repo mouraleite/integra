@@ -67,6 +67,7 @@
         { id: "regra-alcada", label: "Alçada para Desconto" },
         { id: "regra-honorarios-internos", label: "Honorários internos" },
         { id: "regra-taxa-cessao", label: "Taxa de cessão" },
+        { id: "regra-score-cliente", label: "Score do cliente" },
         { id: "regra-home-office", label: "Escala de home office" }
       ]},
       { id: "extrato", label: "Extrato" },
@@ -125,7 +126,8 @@
       { id: "buscar", label: "Buscar Cliente" },
       { id: "autorizacao", label: "Autorização de escritura" },
       { id: "terceiros", label: "Autorização de terceiros" },
-      { id: "vencimento", label: "Alteração de vencimento" }
+      { id: "vencimento", label: "Alteração de vencimento" },
+      { id: "base_conhecimento", label: "Base de conhecimento" }
     ]},
     { id: "compromissario", label: "Compromissário", subs: [
       { id: "prefeitura", label: "Prefeitura" },
@@ -215,6 +217,7 @@
     relacionamento_gestao: { modulo: "relacionamento", subitem: "buscar" },
     relacionamento_autorizacao: { modulo: "relacionamento", subitem: "autorizacao" },
     relacionamento_cessao: { modulo: "relacionamento", subitem: "cessao" },
+    relacionamento_base_conhecimento: { modulo: "relacionamento", subitem: "base_conhecimento" },
     compromissario_prefeitura: { modulo: "compromissario", subitem: "prefeitura" },
     compromissario_associacoes: { modulo: "compromissario", subitem: "associacoes" },
     auditoria: { modulo: "seguranca", subitem: "auditoria" },

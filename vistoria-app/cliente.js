@@ -799,12 +799,21 @@
     return "";
   }
   const textoIa = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+  // 10/12/2026: avaliação por estrelas das respostas do assistente (1 a 3 = pede o que faltou; vai para a Base de conhecimento).
+  function htmlAval(m, i) {
+    if (!m.ref || m.erro) return "";
+    if (m.aval && m.aval.enviada) return `<div class="ch-av ok">${m.aval.nota >= 4 ? "Obrigado pela avaliação! 💚" : "Obrigado! Vamos usar a sua opinião para melhorar. 💚"}</div>`;
+    const n = (m.aval && m.aval.nota) || 0;
+    const estrelas = [1, 2, 3, 4, 5].map((k) => `<button type="button" class="ch-est${k <= n ? " on" : ""}" data-chav="${i}|${k}" aria-label="${k} estrela${k > 1 ? "s" : ""}">${k <= n ? "★" : "☆"}</button>`).join("");
+    const falta = n && n <= 3 ? `<div class="ch-av-falta"><textarea id="ch-falta-${i}" rows="2" maxlength="1000" placeholder="O que faltou na resposta? (opcional)"></textarea><button type="button" class="btn" data-chavenv="${i}">Enviar</button></div>` : "";
+    return `<div class="ch-av"><span>Esta resposta ajudou?</span><span class="ch-ests">${estrelas}</span>${falta}</div>`;
+  }
   function painelChat() {
     const C = lerChat();
     let ocupado = false;
     const htmlMsgs = () => C.msgs.length ? C.msgs.map((m, i) => m.papel === "user"
       ? `<div class="ch-msg eu">${esc(m.texto)}</div>`
-      : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}</div>`).join("")
+      : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${htmlAval(m, i)}</div>`).join("")
       : `<div class="ch-msg ia">Olá, ${esc(primeiro(est.nome) || "tudo bem")}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?</div>`;
     painel("Assistente Moura Leite", `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
       <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : SUGESTOES.map((t) => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join("")}</div>
@@ -826,7 +835,28 @@
         setTimeout(() => { const p = document.getElementById("painel"); if (p && p.classList.contains("chat")) fecharPainel(); }, 2500);
       };
       const redesenhar = (digitando) => { if (fim) fim.hidden = !C.msgs.length; lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
-      const ligarAcoes = () => { ligarSenhaBoleto(lista); lista.querySelectorAll("[data-chac]").forEach((b) => {
+      const enviarAval = async (i, nota, comentario) => {
+        const m = C.msgs[i]; if (!m || !m.ref) return;
+        const ant = C.msgs.slice(0, i).reverse().find((x) => x.papel === "user");
+        m.aval = { nota, enviada: true }; guardarChat(C); redesenhar();
+        try { await api("chat-avaliar", { ref: m.ref, nota, comentario: comentario || "", pergunta: ant ? ant.texto : "", resposta: m.texto, ferramentas: m.ferramentas || [] }); }
+        catch (e) { m.aval = { nota }; guardarChat(C); redesenhar(); alert(e.message || "Não foi possível enviar a avaliação."); }
+      };
+      const ligarAval = () => {
+        lista.querySelectorAll("[data-chav]").forEach((b) => { b.onclick = () => {
+          const [i, k] = b.getAttribute("data-chav").split("|").map(Number);
+          const m = C.msgs[i]; if (!m) return;
+          if (k >= 4) return enviarAval(i, k, "");
+          m.aval = { nota: k }; guardarChat(C); redesenhar();
+          const ta = lista.querySelector("#ch-falta-" + i); if (ta) ta.focus();
+        }; });
+        lista.querySelectorAll("[data-chavenv]").forEach((b) => { b.onclick = () => {
+          const i = Number(b.getAttribute("data-chavenv")); const m = C.msgs[i]; if (!m || !m.aval) return;
+          const ta = lista.querySelector("#ch-falta-" + i);
+          enviarAval(i, m.aval.nota, ta ? ta.value.trim() : "");
+        }; });
+      };
+      const ligarAcoes = () => { ligarAval(); ligarSenhaBoleto(lista); lista.querySelectorAll("[data-chac]").forEach((b) => {
         const [i, j] = b.getAttribute("data-chac").split("|").map(Number);
         const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
         b.onclick = async () => {
@@ -893,7 +923,7 @@
         C.msgs.push({ papel: "user", texto: t }); redesenhar(true);
         try {
           const o = await api("chat", { mensagem: t, historico: hist });
-          C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [] });
+          C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [], ref: o.ref || "", ferramentas: o.ferramentas || [] });
           if (o.restantes != null) C.restantes = o.restantes;
         } catch (e) { C.msgs.push({ papel: "assistant", texto: e.message || "Não consegui responder agora.", erro: true, acoes: [{ tipo: "canais" }] }); }
         guardarChat(C); ocupado = false; redesenhar(); txt.focus();

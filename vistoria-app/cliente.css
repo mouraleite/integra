@@ -345,3 +345,12 @@ main.com-nav { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 .cs-doc .cs-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cs-doc .cs-tx small { color: #64748b; font-size: .8rem; }
 .cs-doc .cs-bt { padding: 8px 12px; font-size: .85rem; cursor: pointer; white-space: nowrap; }
+/* 10/12/2026: avaliação por estrelas das respostas do assistente */
+.ch-av { margin-top: 8px; padding-top: 6px; border-top: 1px dashed rgba(0,0,0,.12); font-size: .8rem; color: var(--cinza, #64748b); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.ch-av.ok { color: var(--verde); }
+.ch-ests { display: inline-flex; gap: 2px; }
+.ch-est { background: none; border: 0; padding: 0 2px; font-size: 1.25rem; line-height: 1; color: #cbd5e1; cursor: pointer; }
+.ch-est.on { color: #f59e0b; }
+.ch-av-falta { width: 100%; display: flex; gap: 6px; align-items: flex-end; margin-top: 4px; }
+.ch-av-falta textarea { flex: 1; font: inherit; font-size: .85rem; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 10px; resize: none; }
+.ch-av-falta .btn { padding: 6px 12px; font-size: .8rem; }
