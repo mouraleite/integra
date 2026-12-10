@@ -135,3 +135,14 @@ O painel do Power BI da Controladoria ("BALANÇO PATRIMONIAL.pbix") passou para 
 - Decisão do Marcelo: a fase (Em Andamento / Encerrado) das obras em Órion › Acompanhamento de empreendimentos vem da Engenharia, não é mais escolhida à mão (`OrionObrasApp.faseDaObra` em `js/orcamento/orion-obras.js`).
   - Obra no Acompanhamento de obra sem o botão **TVO ENTREGUE** (Custo da obra, `js/engenharia/tvo-entregue.js`) = Em Andamento; TVO entregue até hoje ou obra fora do Acompanhamento de obra = Encerrado. Vale para todos os centros da obra (inclusive os de parceria).
   - O campo `fase` gravado em `acompanhamento_obras` ficou no banco e só é usado se a leitura da Engenharia falhar.
+
+
+## Departamento no orçado e no forecast de 2026 (10/12/2026)
+
+- O orçado 2026 e os forecasts de 2026 estão num documento só, no departamento **Corporativo (residual)**, como no Órion (Carga inicial e Carga SharePoint). No Órion, um departamento sozinho (ex.: Controladoria) também dava zero em 2026.
+- Decisão do Marcelo: em Orçamento › Acompanhamento por área, com departamento ou diretoria escolhidos e ano 2026, cada linha do Corporativo vai para um departamento só (`REGRA_2026` e `regra2026()` em `js/orcamento/orion-analise.js`):
+  1. exceções por conta: Contratos PJ → Pessoas; Conselho → Conselho; softwares, consultorias, viagens, refeição, veículos, combustíveis, cobrança e afins → Controladoria;
+  2. grupo da Visão DFC: 04.03 Obras → Engenharia; 04.02 Projetos → Projetos planejamento; 05.01 Comerciais → Vendas; 05.02 Marketing → Marketing; 05.04 Pessoal → Pessoas;
+  3. conta liberada na matriz de Departamentos para um departamento só (Controladoria, Financeiro e Tesouraria não contam: têm quase todas as contas);
+  4. o resto → Controladoria.
+- Documento que já é de um departamento fica inteiro nele. A soma dos departamentos = Todos. O orçado 2027 e o realizado seguem como antes (próximas etapas).
