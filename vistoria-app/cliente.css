@@ -267,3 +267,11 @@ label.parc.sel { cursor: pointer; }
 .ia-flutua:hover, .ia-flutua:active { opacity: 1; transform: scale(1.04); }
 .ia-flutua svg { width: 26px; height: 26px; }
 main { padding-bottom: 80px; }
+
+/* 10/12/2026: convite quitar o lote + financiar a casa própria */
+.casa-card { display: flex; gap: 12px; align-items: flex-start; margin: 12px 0; padding: 14px; border-radius: 14px; background: linear-gradient(135deg, #e9f5ee, #fdf6e3); border: 1px solid #cfe3d6; }
+.casa-card .cc-ic { font-size: 1.8rem; line-height: 1; }
+.casa-card .cc-txt { display: flex; flex-direction: column; gap: 6px; }
+.casa-card b { font-size: .95rem; color: #105436; }
+.casa-card small { color: var(--texto); font-size: .8rem; line-height: 1.35; }
+.casa-card .cc-wa { align-self: flex-start; margin-top: 2px; text-decoration: none; }

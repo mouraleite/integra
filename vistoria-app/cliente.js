@@ -164,6 +164,15 @@
     const msg = "Olá! " + (nome ? "Sou " + nome + ". " : "") + "Meu lote " + nomeLote(c) + " (título " + c.titulo + ") está quitado e gostaria de falar sobre a escritura.";
     return "https://wa.me/5540202109?text=" + encodeURIComponent(msg);
   }
+  // 10/12/2026: convite para quitar o lote e financiar a casa própria (só para quem tem lote em aberto).
+  function htmlCasaPropria() {
+    if (!(est.dados.contratos || []).some((c) => !ehQuitado(c))) return "";
+    const nome = primeiro(est.nome) || "";
+    const msg = "Olá! " + (nome ? "Sou " + nome + ". " : "") + "Quero saber como quitar o meu lote e financiar a construção da minha casa própria.";
+    return `<div class="casa-card"><div class="cc-ic">🏡</div><div class="cc-txt"><b>Quite seu lote e financie sua casa própria</b>
+      <small>Você sabia que pode quitar o seu lote e fazer o financiamento da sua casa própria? A gente te orienta em cada passo.</small>
+      <a class="btn cc-wa" href="https://wa.me/5540202109?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">💬 Fale conosco</a></div></div>`;
+  }
   function htmlQuitacoes() {
     const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
     const ativar = podeAtivar && (est.dados.contratos || []).some((c) => !ehQuitado(c))
@@ -216,6 +225,7 @@
           <button type="button" class="acao" id="g-canais"><span class="ic">📞</span><b>Canais de atendimento</b><small>Telefone, WhatsApp e e-mail</small></button>
           <button type="button" class="acao larga" id="g-dados"><span class="ic">👤</span><b>Meus dados</b><small>E-mail, telefones e endereço</small></button>
         </div>
+        ${htmlCasaPropria()}
         ${D.contratos.length ? htmlContratos(D.contratos) : `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`}`;
     }
     app.innerHTML = `<header><img src="/vistoria-app/icone-192.png?v=2" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">${est.previa ? "Fechar" : "Sair"}</button></header>
