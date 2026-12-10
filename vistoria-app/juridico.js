@@ -5,7 +5,6 @@
  *   - Fase judicial de cada cliente sub judice: última nota "Judicial" (jud_notes), com prazo vencido ou não,
  *     mesma regra de getClientJudicialPhaseInfo no computador (prazo da nota ou entrada + dias da fase);
  *   - Processos contra / movidos pela empresa (processos_contra): em andamento, etapas vencidas, valor da causa;
- *   - Custas judiciais (custas_judiciais): total do ano, reembolsos programados e pagos.
  */
 (function () {
   "use strict";
@@ -60,14 +59,13 @@
     try {
       const sb = await supa();
       const hoje = hojeIso(), ano = hoje.slice(0, 4);
-      const [snapR, cfgR, pcR, flR, cuR] = await Promise.all([
+      const [snapR, cfgR, pcR, flR] = await Promise.all([
         sb.from("inadimplencia_snapshots").select("date, subjudice_value, subjudice_count, subjudice_customers, subjudice_detail, total_value").order("date", { ascending: false }).limit(1),
         sb.from("configuracoes").select("chave, valor").in("chave", ["crm_moura_judiciais"]),
         sb.from("processos_contra").select("id, polo_empresa, autor_nome, reu_nome, valor_causa, motivo, motivo_id, processo, created_at, extra"),
-        sb.from("fluxos_processo").select("id, nome, etapas"),
-        sb.from("custas_judiciais").select("id, data, valor, bill_id, reem_pago, pago_em, cost_center_id").gte("data", ano + "-01-01")
+        sb.from("fluxos_processo").select("id, nome, etapas")
       ]);
-      [snapR, cfgR, pcR, flR, cuR].forEach((r) => { if (r.error) throw new Error(r.error.message); });
+      [snapR, cfgR, pcR, flR].forEach((r) => { if (r.error) throw new Error(r.error.message); });
 
       // Sub judice
       const snap = (snapR.data || [])[0] || {};
@@ -125,17 +123,8 @@
           encerrado, etapa: et ? et.nome : "", limite, vencida: !!limite && limite < hoje };
       });
 
-      // Custas judiciais do ano
-      const custas = (cuR.data || []);
-      const cu = { total: 0, n: custas.length, prog: 0, progN: 0, pago: 0, pagoN: 0, semTit: 0, semTitN: 0 };
-      custas.forEach((c) => {
-        const v = num(c.valor);
-        cu.total += v;
-        if (!String(c.bill_id || "").trim()) { cu.semTit += v; cu.semTitN++; } else if (c.reem_pago) { cu.pago += v; cu.pagoN++; } else { cu.prog += v; cu.progN++; }
-      });
-
       est.dados = { em: new Date().toISOString(), snapData: snap.date || "", sj: { valor: num(snap.subjudice_value), titulos: num(snap.subjudice_count), clientes: num(snap.subjudice_customers), atrasoTotal: num(snap.total_value) },
-        clientes, ccs, processos, custas: cu, ano, nomes };
+        clientes, ccs, processos, ano, nomes };
     } catch (e) {
       est.erro = (e && e.message) || String(e);
     }
@@ -205,19 +194,6 @@
       </div>`;
   }
 
-  function htmlCustas(D) {
-    const c = D.custas;
-    return `<div class="card"><div class="vd-tit">Custas judiciais em ${esc(D.ano)}</div>
-        ${!c.n ? `<p class="m2-vazio">Nenhuma custa lançada no ano.</p>` : `
-        <div class="m2-kpis tres">
-          <div class="m2-kpi"><b>${curto(c.total)}</b><span>${c.n} lançamento${c.n === 1 ? "" : "s"}</span></div>
-          <div class="m2-kpi"><b>${curto(c.prog)}</b><span>${c.progN} reembolso${c.progN === 1 ? "" : "s"} programado${c.progN === 1 ? "" : "s"}</span></div>
-          <div class="m2-kpi"><b>${curto(c.pago)}</b><span>${c.pagoN} pago${c.pagoN === 1 ? "" : "s"}</span></div>
-        </div>
-        ${c.semTitN ? `<small class="ob-nota">${c.semTitN} custa${c.semTitN === 1 ? "" : "s"} (${curto(c.semTit)}) ainda sem título de reembolso.</small>` : ""}`}
-      </div>`;
-  }
-
   function pintar() {
     const raiz = est.raiz;
     if (!raiz) return;
@@ -234,9 +210,8 @@
       ${est.erro ? `<p class="cp-erro">${esc(est.erro)}</p>` : ""}
       ${htmlSubjudice(D)}
       ${htmlProcessos(D)}
-      ${htmlCustas(D)}
       <details class="rk-regra"><summary>De onde vêm os números</summary>
-        Sub judice: clientes em cobrança judicial no Sienge, no retrato diário do Dashboard de inadimplência. Fase: a última nota judicial do cliente (Mapa jurídico); o prazo é o da nota ou a entrada na fase + os dias da fase. Processos: Jurídico › Processo contra. Custas: Jurídico › Custas judiciais (programado = título de reembolso criado e ainda não pago).
+        Sub judice: clientes em cobrança judicial no Sienge, no retrato diário do Dashboard de inadimplência. Fase: a última nota judicial do cliente (Mapa jurídico); o prazo é o da nota ou a entrada na fase + os dias da fase. Processos: Jurídico › Processo contra.
       </details>`;
     raiz.querySelector("#jr-atu").onclick = carregar;
     raiz.querySelectorAll("[data-fase]").forEach((b) => {
