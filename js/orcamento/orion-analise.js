@@ -84,6 +84,7 @@ function criarOrionAnalise(cfg) {
       .oan-area tbody tr:not(.oan-empresa):not(.oan-grupo):not(.oan-centro):not(.oan-total):nth-child(even) td:first-child { background:#f7faf8 !important; }
       .oan-area tbody tr:not(.oan-total):hover td:first-child { background:#e7f6ee !important; }
       .oan-area tbody td:first-child { z-index:2 !important; }
+      .oan-area tbody tr.oan-total td:first-child { z-index:5 !important; }
       .oan-area tr.oan-total td { position:sticky; bottom:0; z-index:3; }
       .oan-area tr.oan-total td:first-child { z-index:5; }
       .oan-area tr.oan-total td.oan-c-verde { color:#bbf7d0 !important; } .oan-area tr.oan-total td.oan-c-vermelho { color:#fecaca !important; } .oan-area tr.oan-total td.oan-c-amarelo { color:#fde68a !important; } .oan-area tr.oan-total td.oan-c-azul { color:#bae6fd !important; }
