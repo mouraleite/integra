@@ -91,6 +91,10 @@
     {
       "path": "/api/dommus-rotina",
       "schedule": "20,50 * * * *"
+    },
+    {
+      "path": "/api/remessa-avulsa-auto",
+      "schedule": "55 11-20 * * *"
     }
   ]
 }

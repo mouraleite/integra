@@ -2065,6 +2065,15 @@ async function remessaAvulsaAutoHandler(req, res) {
     const envios = await email.listarEnvios();
     const enviado = new Set(envios.filter((e) => e.status === "enviado").map((e) => String(e.titulo) + "_" + String(e.parcela)));
     const tentados = new Set(est.tentados || []);
+    // 10/12/2026: erro passageiro (ex.: 429 "API rate limit exceeded" do Sienge) não encerra a parcela no dia:
+    // as rodadas de hora em hora (cron) tentam de novo, até 5 vezes por dia, enquanto ela estiver apta.
+    const MAX_RETENTAR = 5;
+    est.retentar = est.retentar || {};
+    envios.forEach((e) => {
+      const k = String(e.titulo) + "_" + String(e.parcela);
+      if (e.status === "erro" && e.tipo !== "vencida" && email.erroPassageiro(e.erro) && (est.retentar[k] || 0) < MAX_RETENTAR) tentados.delete(k);
+    });
+    const marcarPassageiro = (k) => { tentados.delete(k); est.retentar[k] = (est.retentar[k] || 0) + 1; if (est.retentar[k] >= MAX_RETENTAR) tentados.add(k); };
     const aptos = (bat.linhas || []).filter((r) => {
       const k = String(r.titulo) + "_" + String(r.parcela);
       return r && r.titulo && r.parcela && r.clienteId && String(r.vencimento || "") >= hoje && !enviado.has(k) && !tentados.has(k);
@@ -2083,7 +2092,8 @@ async function remessaAvulsaAutoHandler(req, res) {
         try { venc = await email.vencidasDoTitulo(r.titulo, hoje); } catch (e) {
           // Sem conferir as vencidas, não envia (evita o boleto do mês com parcela vencida em aberto).
           console.warn("[remessa-avulsa-auto] vencidas " + r.titulo + ": " + e.message);
-          tentados.add(String(r.titulo) + "_" + String(r.parcela));
+          if (email.erroPassageiro(e.message)) marcarPassageiro(String(r.titulo) + "_" + String(r.parcela));
+          else tentados.add(String(r.titulo) + "_" + String(r.parcela));
           est.erros = (est.erros || 0) + 1;
           est.ultimosErros = [{ titulo: r.titulo, parcela: r.parcela, erro: "Não conferiu as parcelas vencidas no Sienge: " + String(e.message).slice(0, 150) }].concat(est.ultimosErros || []).slice(0, 20);
           continue;
@@ -2095,7 +2105,8 @@ async function remessaAvulsaAutoHandler(req, res) {
       }
       const out = direto.length ? await email.enviarItens(direto, { por: "batimento-automatico", base: originFromReq(req) }) : { resultados: [] };
       (out.resultados || []).forEach((x) => {
-        tentados.add(String(x.titulo) + "_" + String(x.parcela));
+        if (x.status === "erro" && email.erroPassageiro(x.erro)) marcarPassageiro(String(x.titulo) + "_" + String(x.parcela));
+        else tentados.add(String(x.titulo) + "_" + String(x.parcela));
         if (x.status === "enviado") est.enviados = (est.enviados || 0) + 1;
         else if (x.status !== "ja-enviado") {
           est.erros = (est.erros || 0) + 1;

@@ -261,7 +261,7 @@
           </div></div>`).join("")}
       </div>
       <div class="card vd-graf"><div class="vd-graf-cab"><div class="vd-tit">Vendas, distratos e saldo por mês</div>
-        <div class="vd-nav"><button type="button" id="vd-mes-ant" aria-label="Mês anterior" ${podeAnt ? "" : "disabled"}>‹</button><b>${esc(rotSel)}</b><button type="button" id="vd-mes-prox" aria-label="Próximo mês" ${podeProx ? "" : "disabled"}>›</button></div></div><small class="vd-dica">Toque num mês para ver os empreendimentos daquele mês.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
+        <div class="vd-nav"><button type="button" id="vd-mes-ant" aria-label="Mês anterior" ${podeAnt ? "" : "disabled"}>‹</button><b>${esc(rotSel)}</b><button type="button" id="vd-mes-prox" aria-label="Próximo mês" ${podeProx ? "" : "disabled"}>›</button></div></div><small class="vd-dica">Arraste no gráfico ou toque num mês para ver os empreendimentos.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
       <div class="card" id="vd-tab-card"><div class="vd-tit vd-tit-per"><span>Por empreendimento · ${esc(periodo)}</span>${ehAtual ? "" : `<button type="button" class="vd-link" id="vd-volta-atual">Ver mês atual</button>`}</div><small class="vd-dica">Toque no número de vendas ou distratos para ver o perfil.</small>
         ${prods.length ? `<table class="vd-tab"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
           ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${int(p.vendas)}</button>` : `<span class="vd-num zero">0</span>`}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${int(p.distratos)}</button>` : `<span class="vd-num zero">0</span>`}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
@@ -282,6 +282,14 @@
     };
     raiz.querySelector("#vd-mes-ant").onclick = () => andar(-1);
     raiz.querySelector("#vd-mes-prox").onclick = () => andar(1);
+    const rot = raiz.querySelector(".vd-nav b");
+    if (rot) {
+      rot.style.touchAction = "pan-y";
+      let x0 = null;
+      rot.addEventListener("pointerdown", (ev) => { x0 = ev.clientX; });
+      rot.addEventListener("pointerup", (ev) => { if (x0 == null) return; const dx = ev.clientX - x0; x0 = null; if (Math.abs(dx) > 30) andar(dx < 0 ? 1 : -1); });
+      rot.addEventListener("pointercancel", () => { x0 = null; });
+    }
     const va = raiz.querySelector("#vd-volta-atual");
     if (va) va.onclick = () => raiz.querySelector("#vd-atual").click();
     ligarFiltros(raiz, A);
@@ -602,13 +610,14 @@
       return g;
     };
     const fmt = (v) => (Number(v) || 0).toLocaleString("pt-BR");
-    const sel = (i) => s[i] && s[i].year === est.ano && est.meses.includes(s[i].month);
+    const sel = (i) => (est.arrIdx != null ? i === est.arrIdx : s[i] && s[i].year === est.ano && est.meses.includes(s[i].month));
     const apaga = (cor, fraca) => (c) => (sel(c.dataIndex) ? cor(c) : fraca);
     const barra = { borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: "bottom", categoryPercentage: 0.72, barPercentage: 0.9, maxBarThickness: 16, order: 1 };
     // Clique direto no canvas: o onClick do Chart.js passa por um filtro por quadro e às vezes perde o toque.
     cv.onclick = (ev) => {
       const ch = est.grafico;
       if (!ch) return;
+      if (est.semClique && Date.now() - est.semClique < 400) return;
       const it = ch.getElementsAtEventForMode(ev, "index", { intersect: false }, false);
       if (it && it.length) tocarMes(s[it[0].index]);
     };
@@ -646,6 +655,60 @@
         }
       }
     });
+    ligarArrasto(cv, s);
+  }
+
+  // 10/12/2026: arrastar o dedo no gráfico troca o mês enquanto arrasta (destaque, balão e rótulo); ao soltar, aplica.
+  const NM_ARR = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  function ligarArrasto(cv, s) {
+    cv.style.touchAction = "pan-y";
+    let a = null;
+    const idxDe = (ev) => {
+      const ch = est.grafico;
+      if (!ch || !ch.scales || !ch.scales.x) return -1;
+      const r = cv.getBoundingClientRect();
+      const v = ch.scales.x.getValueForPixel(ev.clientX - r.left);
+      return Math.max(0, Math.min(s.length - 1, Math.round(Number(v) || 0)));
+    };
+    const mostrar = (i) => {
+      const ch = est.grafico;
+      if (!ch || i === est.arrIdx) return;
+      est.arrIdx = i;
+      ch.update("none");
+      try { ch.tooltip.setActiveElements([0, 1, 2].map((d) => ({ datasetIndex: d, index: i })), { x: 0, y: 0 }); ch.update("none"); } catch (e) {}
+      const b = est.raiz && est.raiz.querySelector(".vd-nav b");
+      if (b && s[i]) b.textContent = NM_ARR[s[i].month - 1] + "/" + String(s[i].year).slice(2);
+      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
+    };
+    cv.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      a = { x0: ev.clientX, y0: ev.clientY, id: ev.pointerId, ativo: false };
+    });
+    cv.addEventListener("pointermove", (ev) => {
+      if (!a || ev.pointerId !== a.id) return;
+      if (!a.ativo) {
+        const dx = Math.abs(ev.clientX - a.x0), dy = Math.abs(ev.clientY - a.y0);
+        if (dy > dx && dy > 8) { a = null; return; }
+        if (dx < 6) return;
+        a.ativo = true;
+        try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
+      }
+      ev.preventDefault();
+      mostrar(idxDe(ev));
+    });
+    const fim = (ev, cancelou) => {
+      if (!a || ev.pointerId !== a.id) return;
+      const foi = a.ativo; a = null;
+      if (!foi) return;
+      est.semClique = Date.now();
+      const it = s[est.arrIdx];
+      est.arrIdx = null;
+      if (cancelou || !it || !it.year || !it.month) { if (est.grafico) est.grafico.update("none"); return; }
+      est.ano = it.year; est.meses = [it.month];
+      recarregar(false);
+    };
+    cv.addEventListener("pointerup", (ev) => fim(ev, false));
+    cv.addEventListener("pointercancel", (ev) => fim(ev, true));
   }
 
   // 10/12/2026: aviso quando a busca termina. A pessoa pode sair da tela ou do app; ao terminar, aparece uma
@@ -686,7 +749,7 @@
     if (document.hidden && podeNotificar() && Notification.permission === "granted") {
       try {
         const reg = await navigator.serviceWorker.ready;
-        await reg.showNotification(titulo, { body: corpo, tag: "integra-vendas", icon: "/vistoria-app/icone-192.png", badge: "/vistoria-app/badge-96.png", data: { url: "/vistoria-app/#vendas" } });
+        await reg.showNotification(titulo, { body: corpo, tag: "integra-vendas", icon: "/vistoria-app/icone-192.png?v=2", badge: "/vistoria-app/badge-96.png?v=2", data: { url: "/vistoria-app/#vendas" } });
         mostrou = true;
       } catch (e) {}
     }
