@@ -335,18 +335,19 @@
       .slice(0, 3);
     const topV = lista("v"), topD = lista("d");
     const nosDois = new Set(topV.filter((id) => topD.indexOf(id) >= 0));
-    const rank = (ids, k, rot, cor) => {
-      if (!ids.length) return `<div class="ini-rk ${cor}"><div class="ini-rk-t">${rot}</div><small class="ini-sub">${k === "v" ? "Nenhuma venda" : "Nenhum distrato"} no período</small></div>`;
+    // 10/12/2026: um ranking por vez (abas Mais vendem / Mais distratam), linhas mais arejadas.
+    const rank = (ids, k) => {
+      if (!ids.length) return `<small class="ini-sub ini-rk-vazio">${k === "v" ? "Nenhuma venda" : "Nenhum distrato"} no período.</small>`;
       const max = emp[ids[0]][k] || 1;
-      return `<div class="ini-rk ${cor}"><div class="ini-rk-t">${rot}</div>${ids.map((id, i) => {
+      return ids.map((id, i) => {
         const e = emp[id], dois = nosDois.has(id), s = e.v - e.d;
-        return `<div class="ini-rk-l${dois ? " dois" : ""}"><span class="ini-rk-n">${i + 1}</span>
-          <span class="ini-rk-c"><span class="ini-rk-nome">${esc(e.nome)}</span>
+        return `<div class="ini-rk2"><span class="ini-rk-n">${i + 1}</span>
+          <span class="ini-rk2-c"><span class="ini-rk2-top"><span class="ini-rk-nome">${esc(e.nome)}</span><b class="ini-rk-q">${e[k]}</b></span>
             <span class="ini-rk-bar"><i style="width:${(e[k] / max * 100).toFixed(1)}%"></i></span>
-            ${dois ? `<span class="ini-rk-dois">⇄ ${k === "v" ? `também distratou ${e.d}` : `também vendeu ${e.v}`} · saldo <b class="${cls(s)}">${sinal(s)}</b></span>` : ""}</span>
-          <b class="ini-rk-q">${e[k]}</b></div>`;
-      }).join("")}</div>`;
+            ${dois ? `<span class="ini-rk-dois">⇄ ${k === "v" ? `também distratou ${e.d}` : `também vendeu ${e.v}`} · saldo <b class="${cls(s)}">${sinal(s)}</b></span>` : ""}</span></div>`;
+      }).join("");
     };
+    const rk = resumo.rk === "d" ? "d" : "v";
     const nomePer = per === "hoje" ? "hoje" : per === "semana" ? "na semana (desde " + esc(v.desde) + ")" : "no mês";
     return `<div class="ini-card ini-vd">${tit}
       <div class="ini-vd-abas">${abas}</div>
@@ -356,8 +357,11 @@
         <div class="s ${cls(saldo)}"><b>${sinal(saldo)}</b><span>saldo</span></div>
       </div>
       ${barra}
-      <div class="ini-rks">${rank(topV, "v", "🏆 Mais vendem " + nomePer, "v")}${rank(topD, "d", "⚠️ Mais distratam " + nomePer, "d")}</div>
-      ${nosDois.size ? `<small class="ini-sub ini-rk-leg"><i></i> Em amarelo: o mesmo empreendimento está entre os que mais vendem e os que mais distratam.</small>` : ""}
+      <div class="ini-rks ini-rk ${rk}">
+        <div class="ini-rk-abas"><button type="button" class="${rk === "v" ? "on v" : ""}" data-rk="v">🏆 Mais vendem</button><button type="button" class="${rk === "d" ? "on d" : ""}" data-rk="d">⚠️ Mais distratam</button></div>
+        ${rank(rk === "v" ? topV : topD, rk)}
+        <small class="ini-sub ini-rk-per">Top 3 ${nomePer}</small>
+      </div>
     </div>`;
   }
 
@@ -691,6 +695,7 @@
     ligarMenus();
     if (estado.tela === "inicio") carregarResumo();
     raiz.querySelectorAll("[data-per]").forEach((b) => { b.onclick = () => { resumo.per = b.getAttribute("data-per"); pintar(); }; });
+    raiz.querySelectorAll("[data-rk]").forEach((b) => { b.onclick = () => { resumo.rk = b.getAttribute("data-rk"); pintar(); }; });
     raiz.querySelectorAll("[data-obra-ini]").forEach((b) => {
       b.onclick = () => { if (window.IntegraCelularObras) window.IntegraCelularObras.abrirObra(b.getAttribute("data-obra-ini")); irPara("obras"); };
     });

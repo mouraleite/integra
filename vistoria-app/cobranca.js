@@ -564,7 +564,7 @@
     const L = est.meusPedidos;
     if (!L.length) return "";
     const resp = L.filter((p) => p.status === "respondido").length;
-    return `<div class="card m2-lista"><div class="m2-lista-tit"><b>Meus pedidos de informação</b><span>${resp} respondido${resp === 1 ? "" : "s"} · ${L.length - resp} aguardando</span></div>
+    return `<div class="card m2-lista"><div class="m2-lista-tit"><b>Meus pedidos</b><span>${resp} respondido${resp === 1 ? "" : "s"} · ${L.length - resp} aguardando</span></div>
       ${L.slice(0, 10).map((p) => `<button type="button" class="c3-mp" data-mp="${esc(p.id)}"><span><b>${esc(p.cliente || "Cliente")}</b><small>${esc([p.unidade, p.empreendimento].filter(Boolean).join(" · "))}</small></span><i class="${p.status === "respondido" ? "ok" : ""}">${p.status === "respondido" ? "Respondido" : "Aguardando"}</i></button>
         ${est.pedAberto === p.id ? htmlPedido(p) : ""}`).join("")}
     </div>`;
@@ -598,26 +598,26 @@
     // Divisão interna × sub judice com o filtro de aging (sem o da carteira).
     const soma = (sj) => D.clientes.filter((c) => c.sj === sj && passaAging(c.faixa)).reduce((t, c) => { t.v += c.valor; t.n++; return t; }, { v: 0, n: 0 });
     const i = soma(false), s = soma(true), tot = i.v + s.v || 1;
-    return `<div class="card c3-cart">
+    return `<div class="c3-cart">
       <button type="button" class="${est.carteira === "i" ? "on" : ""}" data-carteira="i"><small>Cobrança interna</small><b>${curto(i.v)}</b><span>${int(i.n)} cliente${i.n === 1 ? "" : "s"} · ${pct(i.v / tot * 100)}</span></button>
       <button type="button" class="sj ${est.carteira === "s" ? "on" : ""}" data-carteira="s"><small>⚖ Sub judice</small><b>${curto(s.v)}</b><span>${int(s.n)} cliente${s.n === 1 ? "" : "s"} · ${pct(s.v / tot * 100)}</span></button>
       <div class="c3-cart-barra"><i style="width:${(i.v / tot * 100).toFixed(1)}%"></i></div>
-      ${D.sjData ? `<small class="ob-nota">Sub judice pelo Sienge (fila de ${dataBr(D.sjData)}) e pelas marcações do Integra. Toque para filtrar.</small>` : ""}
     </div>`;
   }
 
   // ---------- pedaços ----------
+  // 10/12/2026: KPIs em destaque (cartão verde-escuro): atraso, % da carteira, recebido e contratos.
   function htmlTotal(t, titulo) {
-    return `<div class="card cb-total">
-      <small>${esc(titulo)}${est.aging ? ` · <b class="c2-ag-tag">${esc(nomeAging())}</b>` : ""}</small>
-      <b class="cb-total-num">${curto(t.atraso)}</b>
-      <div class="cb-pct"><span class="cb-pct-num ${corPct(t.pct)}">${pct(t.pct)}</span><span>da carteira em atraso<br><small>${curto(t.atraso)} ÷ (${curto(t.recebido)} recebido + ${curto(t.atraso)})</small></span></div>
-      <div class="m2-kpis tres">
-        <div class="m2-kpi"><b>${curto(t.recebido)}</b><span>Recebido</span></div>
-        <div class="m2-kpi ruim"><b>${int(t.inad)}</b><span>Contratos em atraso</span></div>
-        <div class="m2-kpi"><b>${pct(t.contratos ? t.inad / t.contratos * 100 : 0)}</b><span>dos ${int(t.contratos)} contratos</span></div>
+    const pctC = t.contratos ? t.inad / t.contratos * 100 : 0;
+    return `<div class="c4-hero">
+      <div class="c4-hero-top"><div><small>${esc(titulo)}</small><b class="c4-hero-v">${curto(t.atraso)}</b></div>
+        <div class="c4-hero-pct ${corPct(t.pct)}"><b>${pct(t.pct)}</b><small>da carteira</small></div></div>
+      <div class="c4-hero-kpis">
+        <div><b>${curto(t.recebido)}</b><span>recebido</span></div>
+        <div><b>${int(t.inad)}</b><span>contratos em atraso</span></div>
+        <div><b>${pct(pctC)}</b><span>dos ${int(t.contratos)} contratos</span></div>
       </div>
-      ${t.recebidoDist > 0 ? `<small class="ob-nota">Recebido inclui ${curto(t.recebidoDist)} de ${int(t.distratosMes)} contrato${t.distratosMes === 1 ? "" : "s"} distratado${t.distratosMes === 1 ? "" : "s"} neste mês (sai no mês que vem).</small>` : ""}
+      ${t.recebidoDist > 0 ? `<small class="c4-hero-nota">Recebido inclui ${curto(t.recebidoDist)} de ${int(t.distratosMes)} distrato${t.distratosMes === 1 ? "" : "s"} deste mês.</small>` : ""}
     </div>`;
   }
   // Faixas de atraso; cada uma abre o nível seguinte (clientes daquela faixa).
@@ -634,10 +634,19 @@
       </button>`).join("")}</div></div>`;
   }
   const nomeAging = () => est.aging === "31" ? "31 dias ou mais" : est.aging ? faixaPorId(est.aging).nome : "Todos";
+  // 10/12/2026: filtros discretos: uma linha com o resumo; tocar abre carteira, aging e quitados.
   function htmlFiltroAging() {
-    return `<div class="c2-agf"><span>Carteira</span>${CARTEIRAS.map((c) => `<button type="button" class="f2-chip${est.carteira === c.id ? " on" : ""}${c.id === "s" ? " sj" : ""}" data-carteira="${c.id}">${esc(c.nome)}</button>`).join("")}</div>
-      <div class="c2-agf"><span>Aging</span>${FILTROS_AGING.map((f) => `<button type="button" class="f2-chip${est.aging === f.id ? " on" : ""}${f.id === "31" ? " op" : ""}" data-aging="${f.id}">${esc(f.nome)}</button>`).join("")}</div>
-      ${est.aging === "31" ? `<small class="ob-nota c2-agf-nota">Corte do resultado operacional: só valores e contratos com 31 dias de atraso ou mais.</small>` : ""}`;
+    const n = (est.carteira ? 1 : 0) + (est.aging ? 1 : 0) + (est.quitados ? 1 : 0);
+    const res = [est.carteira ? CARTEIRAS.find((c) => c.id === est.carteira).nome : "", est.aging ? nomeAging() : "", est.quitados ? "com quitados" : ""].filter(Boolean);
+    return `<div class="c4-fbar"><button type="button" class="c4-fbtn${n ? " on" : ""}" id="cb-fbtn">Filtros${n ? ` <i>${n}</i>` : ""} <span>${est.fAberto ? "▴" : "▾"}</span></button>
+        <span class="c4-fres">${res.length ? res.map(esc).join(" · ") : "Toda a carteira · todos os atrasos"}</span>
+        ${n ? `<button type="button" class="c4-flimpa" id="cb-flimpa">Limpar</button>` : ""}</div>
+      ${est.fAberto ? `<div class="c4-fpainel">
+        <div class="c2-agf"><span>Carteira</span>${CARTEIRAS.map((c) => `<button type="button" class="f2-chip${est.carteira === c.id ? " on" : ""}" data-carteira="${c.id}">${esc(c.nome)}</button>`).join("")}</div>
+        <div class="c2-agf"><span>Aging</span>${FILTROS_AGING.map((f) => `<button type="button" class="f2-chip${est.aging === f.id ? " on" : ""}" data-aging="${f.id}">${esc(f.nome)}</button>`).join("")}</div>
+        ${est.aging === "31" ? `<small class="ob-nota">31+ dias: corte do resultado operacional.</small>` : ""}
+        <label class="cb-quit"><input type="checkbox" id="cb-quit" ${est.quitados ? "checked" : ""}> Somar os contratos quitados no recebido</label>
+      </div>` : ""}`;
   }
   const clientesFiltro = (D, emp) => D.clientes.filter((c) => (!emp || c.emp === emp) && passaAging(c.faixa) && passaCarteira(c));
 
@@ -658,13 +667,10 @@
     const maiorPct = Math.max(1, ...ord.map((e) => pctDe(e) || 0));
     const ordBtn = (k, txt) => `<button type="button" class="${est.ordemEmp === k ? "on" : ""}" data-ordem-emp="${k}">${txt}</button>`;
     return `${htmlFiltroAging()}
-      ${htmlCarteira(D)}
       ${htmlTotal(t, est.carteira === "s" ? "Sub judice em atraso" : est.carteira === "i" ? "Cobrança interna em atraso" : "Total em atraso")}
-      <label class="cb-quit c2-quit"><input type="checkbox" id="cb-quit" ${est.quitados ? "checked" : ""}> Somar os contratos quitados no recebido</label>
+      ${htmlCarteira(D)}
       <button type="button" class="c2-todos" data-ir="clientes">👥 Ver os ${int(clientesFiltro(D).length)} clientes em atraso <span>›</span></button>
       ${htmlAging(t.faixas, t.atraso, "Aging do atraso")}
-      ${htmlMeusPedidos()}
-      ${htmlHist()}
       <div class="card m2-lista">
         <div class="m2-lista-tit"><b>Empreendimentos</b><span>${ord.length}</span></div>
         <div class="cb-ordem">Ordenar: ${ordBtn("pct", "% atraso")}${ordBtn("valor", "Valor")}${ordBtn("nome", "Nome")}</div>
@@ -674,7 +680,9 @@
           <span class="cb-emp-inf"><span>Atraso <b>${curto(a.v)}</b></span><span>Recebido <b>${curto(recebidoDe(e))}</b></span></span>
         </button>`; }).join("")}
         ${ord.length > est.mostrarEmp ? `<button type="button" class="mk-mais" id="cb-mais-emp">Mostrar mais (${ord.length - est.mostrarEmp})</button>` : ""}
-      </div>`;
+      </div>
+      ${htmlMeusPedidos()}
+      ${est.histAberto ? htmlHist() : `<button type="button" class="c4-hist-btn" id="cb-hist-abrir">📈 Histórico: contratos ativos × valor em atraso <span>›</span></button>`}`;
   }
   // Nível 1: um empreendimento
   function htmlEmp(D, e) {
@@ -765,6 +773,9 @@
     raiz.querySelector("#cb-atu").onclick = () => carregar(true);
     const q = raiz.querySelector("#cb-quit");
     if (q) q.onchange = (ev) => { est.quitados = ev.target.checked; try { localStorage.setItem(CHAVE_QUIT, est.quitados ? "1" : "0"); } catch (e) {} pintar(); };
+    const fb = raiz.querySelector("#cb-fbtn"); if (fb) fb.onclick = () => { est.fAberto = !est.fAberto; pintar(); };
+    const fl = raiz.querySelector("#cb-flimpa"); if (fl) fl.onclick = () => { est.carteira = ""; est.aging = ""; est.quitados = false; try { localStorage.setItem(CHAVE_AGING, ""); localStorage.setItem(CHAVE_QUIT, "0"); } catch (e) {} est.nivel.faixa = ""; pintar(); };
+    const ha = raiz.querySelector("#cb-hist-abrir"); if (ha) ha.onclick = () => { est.histAberto = true; pintar(); };
     raiz.querySelectorAll("[data-aging]").forEach((b) => { b.onclick = () => {
       est.aging = b.getAttribute("data-aging");
       try { localStorage.setItem(CHAVE_AGING, est.aging); } catch (e) {}
