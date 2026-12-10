@@ -1523,7 +1523,23 @@ const CartaoConciliacaoBase = {
     const n = this.chave(nome);
     if (/\b(facebk|facebook|meta platforms|adyen|dlocal)\b/.test(n)) return "facebook";
     if (/\bgoogle\b/.test(n) && !/\b(cloud|workspace|gsuite)\b/.test(n)) return "google";
+    if (/\btik ?tok\b|\bbytedance\b/.test(n)) return "tiktok";
+    if (/\blinkedin\b/.test(n)) return "linkedin";
     return "";
+  },
+
+  /** Fornecedores de mídia, na ordem em que aparecem no abatimento. */
+  PLATAFORMAS: { facebook: "Facebook (Adyen / Dlocal)", google: "Google", tiktok: "TikTok", linkedin: "LinkedIn" },
+
+  /**
+   * Cartões do abatimento. Clara: os cartões com centros de custo nas Configurações. Itaú (Dani, 10/12/2026): um
+   * cartão só para a empresa, então entra a fatura inteira (todos os portadores e centros de custo), separada por
+   * fornecedor de mídia.
+   */
+  cartoesAbatimento() {
+    const c = this.cfg();
+    if (c.banco === "itau") return [{ chave: "", portador: c.rotulo, final: "", nome: c.conta ? "conta " + c.conta : "", centros: [], ids: [], todos: true }];
+    return this.cartoesComCentros();
   },
 
   /** Cartões com centros de custo marcados nas Configurações. */
@@ -1564,7 +1580,7 @@ const CartaoConciliacaoBase = {
   },
 
   abatimentos(u) {
-    const cartoes = this.cartoesComCentros();
+    const cartoes = this.cartoesAbatimento();
     if (!cartoes.length || !this.state.fatura) return [];
     const g = window._cartaoAdto || {};
     const adto = ((g.dados && g.dados.docs) || []).filter((d) => d && d.saldo > 0.005 && this.plataformaAnuncio(d.credor))
@@ -1572,13 +1588,13 @@ const CartaoConciliacaoBase = {
       .sort((a, b) => String(a.d.abertoDesde || "9999").localeCompare(String(b.d.abertoDesde || "9999")));
     const notasUsadas = new Set();
     return cartoes.map((c) => {
-      const doCartao = u.compras.filter((l) => String(l.final) === c.final && u.res[l.id] && this.plataformaAnuncio(l.estabelecimento));
+      const doCartao = u.compras.filter((l) => (c.todos || String(l.final) === c.final) && u.res[l.id] && this.plataformaAnuncio(l.estabelecimento));
       const compras = doCartao.filter((l) => u.res[l.id].situacao === "sem");
       // Compras já vinculadas a nota da mesma plataforma (inclusive uma nota dividida entre várias compras): a nota
       // pode ter sobrado (abate do adiantamento) ou faltado (adiantamento para fechar a fatura). Dani, 10/12/2026.
       const vinculadas = doCartao.filter((l) => { const r = u.res[l.id]; return r.situacao !== "sem" && r.titulos.length && !/^reembolso/.test(String(r.como || "")); });
       if (!compras.length && !vinculadas.length && !u.sobra.length) return null;
-      const plats = ["facebook", "google"].map((plat) => {
+      const plats = Object.keys(this.PLATAFORMAS).map((plat) => {
         const deb = compras.filter((l) => this.plataformaAnuncio(l.estabelecimento) === plat);
         const debSem = deb.reduce((n, l) => n + l.valor, 0);
         const vinc = vinculadas.filter((l) => this.plataformaAnuncio(l.estabelecimento) === plat);
@@ -1590,7 +1606,7 @@ const CartaoConciliacaoBase = {
         const vincOk = vinc.filter((l) => u.res[l.id].titulos.some((t) => notasVinc.has(t.chave)));
         const livres = u.sobra.filter((t) => t.tipo === "cartao" && !t.pago && !notasUsadas.has(t.chave) && !notasVinc.has(t.chave)
           && this.plataformaAnuncio(t.credor) === plat && !/^ADTO\b/i.test(String(t.documento || ""))
-          && (t.centrosCusto || []).some((cc) => c.ids.indexOf(String(cc.id)) >= 0));
+          && (c.todos || (t.centrosCusto || []).some((cc) => c.ids.indexOf(String(cc.id)) >= 0)));
         if (!deb.length && !livres.length && !notasVinc.size) return null;
         const notas = [...notasVinc.values()].concat(livres);
         notas.forEach((t) => notasUsadas.add(t.chave));
@@ -1677,7 +1693,7 @@ const CartaoConciliacaoBase = {
   },
 
   abatimentoHtml(u) {
-    if (!this.cartoesComCentros().length) return "";
+    if (!this.cartoesAbatimento().length) return "";
     const g = window._cartaoAdto;
     if (!g || (!g.lido && !g.carregando)) {
       this.carregarAdiantamentos().then(() => this.render());
@@ -1686,13 +1702,14 @@ const CartaoConciliacaoBase = {
     if (g.carregando) return `<section class="ccon-sobra"><h4>Abatimento de adiantamento</h4><p class="ccla-info">Lendo o relatório de adiantamentos…</p></section>`;
     const blocos = this.abatimentos(u);
     if (!blocos.length) return "";
-    const nomePlat = { facebook: "Facebook (Adyen / Dlocal)", google: "Google" };
+    const nomePlat = this.PLATAFORMAS;
     const real = (v) => this.brl(v);
     const corpo = blocos.map(({ c, plats }) => {
-      const tit = `${this.esc(c.portador)} •••• ${this.esc(c.final)}${c.nome ? " · " + this.esc(c.nome) : ""}`;
+      const tit = c.todos ? `${this.esc(c.portador)}${c.nome ? " · " + this.esc(c.nome) : ""}`
+        : `${this.esc(c.portador)} •••• ${this.esc(c.final)}${c.nome ? " · " + this.esc(c.nome) : ""}`;
       const ccs = c.centros.map((x) => x.id + (x.nome ? " - " + x.nome : "")).join(" · ");
       return `<div class="ccon-abt-cartao">
-        <h5>${tit} <small title="${this.esc(ccs)}">CC ${this.esc(c.ids.join(", "))}</small></h5>
+        <h5>${tit} ${c.todos ? `<small>fatura inteira, por fornecedor de mídia · cada nota abate o adiantamento do centro de custo dela</small>` : `<small title="${this.esc(ccs)}">CC ${this.esc(c.ids.join(", "))}</small>`}</h5>
         ${plats.map((pl) => {
           const notas = pl.notas.map((ln) => `<tr>
               <td class="is-center">${this.esc(ln.t.titulo)}/${this.esc(ln.t.parcela)}</td>
