@@ -435,16 +435,47 @@
 
   const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", cobranca: "Cobrança", juridico: "Jurídico" };
 
-  /* 10/12/2026: até 4 favoritos na barra de baixo (além do Início). A pessoa marca ★ no menu ☰ e muda a ordem com
-     os botões ▲ ▼ (arrastar não era prático no celular). Fica guardado neste aparelho, por usuário. Sem escolha ainda: os 4 primeiros módulos. */
+  /* 10/12/2026: a barra de baixo tem sempre 4 módulos (além do Início), ou todos se a pessoa tiver menos.
+     Primeiro os que ela marcou com ★ no menu ☰ (na ordem do "Organizar"); as vagas que sobram são preenchidas
+     sozinhas com os módulos em que ela passa mais tempo (medido neste aparelho, por usuário). */
   const MAX_FAV = 4;
-  const chaveFav = () => "integra-celular-favoritos:" + String((estado.usuario && estado.usuario.email) || "").toLowerCase();
+  const email = () => String((estado.usuario && estado.usuario.email) || "").toLowerCase();
+  const chaveFav = () => "integra-celular-favoritos:" + email();
+  const chaveUso = () => "integra-celular-uso:" + email();
   function favoritos() {
     const ids = liberados().map((m) => m.id);
     let lista = null;
     try { lista = JSON.parse(localStorage.getItem(chaveFav()) || "null"); } catch (e) { lista = null; }
-    if (!Array.isArray(lista)) lista = ids.slice(0, MAX_FAV);
+    if (!Array.isArray(lista)) lista = [];
     return lista.filter((id, i) => ids.includes(id) && lista.indexOf(id) === i).slice(0, MAX_FAV);
+  }
+
+  // Tempo de uso por módulo (ms), só com o app aberto na tela; cada trecho conta no máximo 30 min.
+  function lerUso() { try { return JSON.parse(localStorage.getItem(chaveUso()) || "{}") || {}; } catch (e) { return {}; } }
+  const uso = { tela: null, desde: 0, rank: null };
+  function marcarUso() {
+    if (uso.tela && uso.tela !== "inicio" && uso.desde && estado.usuario) {
+      const ms = Math.min(Date.now() - uso.desde, 30 * 60000);
+      if (ms > 1000) { const u = lerUso(); u[uso.tela] = (u[uso.tela] || 0) + ms; try { localStorage.setItem(chaveUso(), JSON.stringify(u)); } catch (e) {} }
+    }
+    uso.tela = document.hidden || !estado.usuario || estado.parceiro ? null : estado.tela;
+    uso.desde = Date.now();
+  }
+  document.addEventListener("visibilitychange", marcarUso);
+  window.addEventListener("pagehide", marcarUso);
+  // A ordem automática é calculada uma vez por abertura do app, para a barra não mudar enquanto a pessoa usa.
+  function rankUso() {
+    if (!uso.rank) {
+      const u = lerUso(), ids = MODULOS.map((m) => m.id);
+      uso.rank = ids.slice().sort((a, b) => (u[b] || 0) - (u[a] || 0) || ids.indexOf(a) - ids.indexOf(b));
+    }
+    return uso.rank;
+  }
+  /** A barra de baixo: favoritos + os mais usados até completar 4. auto = ids preenchidos sozinhos. */
+  function barra() {
+    const favs = favoritos(), ids = liberados().map((m) => m.id);
+    const auto = rankUso().filter((id) => ids.includes(id) && !favs.includes(id)).slice(0, Math.max(0, MAX_FAV - favs.length));
+    return { favs, auto, todos: favs.concat(auto) };
   }
   function guardarFav(lista) { try { localStorage.setItem(chaveFav(), JSON.stringify(lista.slice(0, MAX_FAV))); } catch (e) {} }
   const INICIO = { id: "inicio", nome: "Início", icone: "🏠" };
@@ -452,7 +483,7 @@
   function htmlNav() {
     const novas = estado.carregouVistorias ? contarNovas() : 0;
     const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
-    return [INICIO].concat(favoritos().map((id) => porId[id])).map((m) => `<button type="button" data-ir="${m.id}" class="${estado.tela === m.id ? "on" : ""}">
+    return [INICIO].concat(barra().todos.map((id) => porId[id])).map((m) => `<button type="button" data-ir="${m.id}" class="${estado.tela === m.id ? "on" : ""}">
         <span class="nav-ic">${m.icone}</span>${esc(m.nome)}${m.id === "vistoria" && novas ? `<span class="nav-qtd">${novas}</span>` : ""}
       </button>`).join("");
   }
@@ -466,9 +497,9 @@
     const favs = favoritos();
     if (favs.length < 2) organizando = false;
     const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
-    const item = (m, fav) => `<div class="gav-linha" data-mod="${m.id}">
+    const item = (m, fav, auto) => `<div class="gav-linha" data-mod="${m.id}">
         <button type="button" data-ir="${m.id}" class="gav-item${estado.tela === m.id ? " on" : ""}">
-          <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd">${novas}</span>` : ""}
+          <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}${auto ? `<small class="gav-auto">mais usado</small>` : ""}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd">${novas}</span>` : ""}
         </button>
         ${m.id === "inicio" ? "" : `<button type="button" class="gav-estrela${fav ? " on" : ""}" data-fav="${m.id}" aria-label="${fav ? "Tirar dos favoritos" : "Pôr nos favoritos"}">${fav ? "★" : "☆"}</button>`}
       </div>`;
@@ -477,11 +508,12 @@
         <button type="button" class="gav-seta" data-mover="${m.id}" data-dir="-1" aria-label="Subir ${esc(m.nome)}"${pos === 0 ? " disabled" : ""}>${SETA(-1)}</button>
         <button type="button" class="gav-seta" data-mover="${m.id}" data-dir="1" aria-label="Descer ${esc(m.nome)}"${pos === favs.length - 1 ? " disabled" : ""}>${SETA(1)}</button>
       </div>`;
-    const outros = liberados().filter((m) => !favs.includes(m.id));
-    const cab = `<div class="gav-sec gav-sec-fav"><span>Barra de baixo <small>${favs.length} de ${MAX_FAV}</small></span>${favs.length >= 2 ? `<button type="button" class="gav-org${organizando ? " on" : ""}" id="gav-org">${organizando ? "Pronto" : "Organizar"}</button>` : ""}</div>`;
-    const corpoFav = !favs.length ? `<p class="gav-vazio">Toque na ☆ de um módulo para pôr na barra de baixo.</p>`
-      : organizando ? `<div class="gav-ordem">${favs.map((id, i) => ordem(porId[id], i)).join("")}</div><p class="gav-vazio">As setas mudam a ordem na barra de baixo.</p>`
-      : favs.map((id) => item(porId[id], true)).join("");
+    const B = barra();
+    const outros = liberados().filter((m) => !B.todos.includes(m.id));
+    const cab = `<div class="gav-sec gav-sec-fav"><span>Barra de baixo <small>${favs.length ? favs.length + " escolhido" + (favs.length > 1 ? "s" : "") : "automática"}</small></span>${favs.length >= 2 ? `<button type="button" class="gav-org${organizando ? " on" : ""}" id="gav-org">${organizando ? "Pronto" : "Organizar"}</button>` : ""}</div>`;
+    const corpoFav = organizando ? `<div class="gav-ordem">${favs.map((id, i) => ordem(porId[id], i)).join("")}</div><p class="gav-vazio">As setas mudam a ordem na barra de baixo.</p>`
+      : favs.map((id) => item(porId[id], true)).join("") + B.auto.map((id) => item(porId[id], false, true)).join("") +
+        (B.auto.length ? `<p class="gav-vazio">Sem ★, a barra completa sozinha com os módulos que você mais usa. Toque na ☆ para fixar.</p>` : "");
     return item(INICIO, false) + cab + `<div class="gav-favs" id="gav-favs">${corpoFav}</div>` +
       (outros.length && !organizando ? `<div class="gav-sec">Outros módulos</div>` + outros.map((m) => item(m, false)).join("") : "") +
       `<p class="gav-aviso" id="gav-aviso" hidden></p>`;
@@ -500,7 +532,7 @@
     raiz.querySelectorAll("[data-fav]").forEach((b) => {
       b.onclick = () => {
         const id = b.getAttribute("data-fav"), favs = favoritos();
-        if (favs.includes(id)) guardarFav(favs.filter((x) => x !== id));
+        if (favs.includes(id)) { guardarFav(favs.filter((x) => x !== id)); uso.rank = null; }
         else if (favs.length >= MAX_FAV) {
           const av = document.getElementById("gav-aviso");
           if (av) { av.textContent = `A barra tem até ${MAX_FAV} favoritos. Tire a ★ de um para pôr outro.`; av.hidden = false; }
@@ -631,6 +663,7 @@
   });
 
   async function abrirTela() {
+    marcarUso();
     if (estado.tela === "vistoria" && !estado.carregouVistorias) {
       raiz.querySelector("main") && (raiz.querySelector("main").innerHTML = `<div class="carregando"><div class="giro"></div>Carregando vistorias…</div>`);
       try { await carregarVistorias(); } catch (e) { telaAviso("Não foi possível carregar as vistorias", (e && e.message) || String(e)); return; }

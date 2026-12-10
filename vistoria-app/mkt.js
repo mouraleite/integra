@@ -127,7 +127,6 @@
     const pVgv = valor / num(e.vgv) * 100;
     const escala = (v) => v / num(e.vgv) * 100 / num(e.pct) * 100;
     const daVerba = escala(valor);
-    const nome = s.r && s.c ? "realizado + comprometido" : s.r ? "realizado" : "comprometido";
     const sobra = num(e.verba) - valor;
     const partes = [];
     if (s.r) partes.push({ v: escala(real), cor: daVerba > 100 ? "#dc2626" : "#1b8253" });
@@ -136,7 +135,7 @@
     return `<div class="card mk-gv">
         <div class="mk-gv-tit"><div class="vd-tit" style="margin:0">Uso do VGV</div></div>
         <div class="mk-tg">${botao("r", "Realizado")}${botao("c", "Comprometido")}</div>
-        ${G.velocimetro(daVerba, { texto: pctVgv(pVgv) + " do VGV", rotulo: nome + " · " + pct(daVerba) + " da verba · limite " + pct(e.pct), grande: true, partes, extremos: ["0%", pct(e.pct)] })}
+        ${G.velocimetro(daVerba, { texto: pctVgv(pVgv) + " do VGV", grande: true, partes, extremos: ["0%", pct(e.pct)] })}
         <div class="mk-gv-kpis">
           <div><span>Marcado</span><b>${mi(valor)}</b></div>
           <div><span>Verba</span><b>${mi(e.verba)}</b></div>
@@ -227,11 +226,9 @@
     }
     return out;
   }
+  // 10/12/2026: baixa direto (sem a janela de compartilhar do celular).
   function entregar(arquivos) {
     const files = arquivos.map((a) => new File([a.blob], a.nome, { type: a.blob.type || "application/octet-stream" }));
-    if (navigator.canShare && navigator.share && navigator.canShare({ files })) {
-      return navigator.share({ files, title: files.length === 1 ? files[0].name : "Notas" }).catch(() => {});
-    }
     files.forEach((f) => {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(f); a.download = f.name;
@@ -239,12 +236,26 @@
       setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 60000);
     });
   }
+  /* 10/12/2026: a nota abre como PDF numa aba nova (antes pedia para compartilhar). A aba é aberta já no toque,
+     senão o celular bloqueia; quando o arquivo chega, ela vai para o PDF. Mais de um anexo: o 1º abre, os outros baixam. */
   async function baixarNota(titulo, nome) {
+    let aba = null;
+    try {
+      aba = window.open("", "_blank");
+      if (aba) aba.document.write('<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Nota</title><p style="font:16px sans-serif;padding:24px;color:#334155">Abrindo a nota…</p>');
+    } catch (e) { aba = null; }
     est.notas[titulo] = "baixando"; pintarContas();
     const arq = await arquivosDoTitulo(titulo, nome).catch(() => null);
     est.notas[titulo] = arq == null ? "erro" : !arq.length ? "sem" : "";
     pintarContas();
-    if (arq && arq.length) await entregar(arq);
+    if (!arq || !arq.length) { if (aba) aba.close(); return; }
+    const [primeiro, ...resto] = arq;
+    const tipo = /\.pdf$/i.test(primeiro.nome) ? "application/pdf" : (primeiro.blob.type || "application/octet-stream");
+    const url = URL.createObjectURL(new File([primeiro.blob], primeiro.nome, { type: tipo }));
+    setTimeout(() => URL.revokeObjectURL(url), 10 * 60000);
+    if (aba && !aba.closed) aba.location.href = url;
+    else entregar([primeiro]);
+    if (resto.length) entregar(resto);
   }
   function carregarJsZip() {
     if (window.JSZip) return Promise.resolve();

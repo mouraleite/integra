@@ -696,3 +696,4 @@ button.ini-obra { width: 100%; background: transparent; border: 0; border-top: 1
 .cb-emp-top > span { display: flex; flex-direction: column; min-width: 0; } .cb-emp-top b { font-size: 0.84rem; } .cb-emp-top small { font-size: 0.68rem; color: var(--suave); }
 .cb-emp-pct { font-size: 1rem !important; color: #15803d; } .cb-emp-pct.aviso { color: #b45309; } .cb-emp-pct.ruim { color: #b42318; }
 .cb-emp-inf { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--suave); } .cb-emp-inf b { color: #334155; }
+.gav-auto { display: inline-block; margin-left: 6px; font-size: 0.6rem; font-weight: 700; color: var(--suave); background: #f1f5f9; border-radius: 99px; padding: 1px 6px; vertical-align: middle; }
