@@ -295,3 +295,32 @@ main { padding-bottom: 80px; }
 .ch-fim { display: flex; justify-content: center; padding: 6px 0 2px; }
 .ch-fim[hidden], .ch-form[hidden] { display: none; }
 .ch-fim-bt { font: inherit; font-size: .85rem; font-weight: 700; color: var(--verde); background: #eef7f1; border: 1px solid #cfe3d7; border-radius: 999px; padding: 8px 16px; }
+
+/* 10/12/2026: abas no rodapé (Início, Contratos, Atendimento, Minha conta) */
+main.com-nav { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+.abas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 14; display: grid; grid-template-columns: repeat(4, 1fr); background: rgba(255,255,255,.96); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-top: 1px solid var(--borda); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 18px rgba(15,23,42,.06); }
+.aba { display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: 0; padding: 4px 2px; font: inherit; font-size: .7rem; font-weight: 600; color: var(--suave); }
+.aba-ic { position: relative; display: grid; place-items: center; width: 52px; height: 30px; border-radius: 999px; transition: background .2s; }
+.aba svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.aba.on { color: var(--verde); }
+.aba.on .aba-ic { background: var(--claro); }
+.aba-bad { position: absolute; top: -2px; right: 6px; min-width: 17px; height: 17px; border-radius: 999px; background: var(--vermelho); color: #fff; font-style: normal; font-size: .62rem; font-weight: 800; display: grid; place-items: center; padding: 0 4px; border: 2px solid #fff; }
+.ia-flutua { bottom: calc(84px + env(safe-area-inset-bottom)); }
+.aba-tit { font-size: 1.3rem; color: var(--verde); margin: 4px 0 12px; }
+.sec-tit { font-size: .78rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--suave); margin: 16px 2px 8px; }
+.res-lista { display: flex; flex-direction: column; gap: 8px; }
+.res-ct { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; font: inherit; color: var(--texto); background: #fff; border: 1px solid #e5ece8; border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+.res-ct:active { background: #f1f8f4; }
+.res-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.res-tx b { font-size: .92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res-tx small { color: var(--suave); font-size: .78rem; }
+.res-tx small b { color: var(--texto); font-size: .8rem; }
+.res-ct .st { flex: none; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: 4px 10px; }
+.ia-card { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; font: inherit; color: #fff; border: 0; border-radius: 16px; padding: 16px; margin-bottom: 12px; background: linear-gradient(135deg, var(--verde), var(--verde2)); box-shadow: 0 6px 18px rgba(16,84,54,.25); }
+.ia-card-ic { font-size: 1.8rem; }
+.ia-card b { display: block; font-size: 1rem; }
+.ia-card small { display: block; font-size: .8rem; opacity: .9; margin-top: 2px; }
+.ia-card-seta { margin-left: auto; font-size: 1.6rem; opacity: .8; }
+.larga-bt { width: 100%; margin-top: 10px; }
+.btn.sec.sair-bt { color: var(--vermelho); border-color: #f3d0d0; }
+.res-ct .st.k-ok { background: var(--claro); color: var(--verde); } .res-ct .st.k-atr { background: #fee2e2; color: var(--vermelho); } .res-ct .st.k-qt { background: #e0e7ff; color: #3730a3; }

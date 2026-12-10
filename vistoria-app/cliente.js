@@ -102,7 +102,7 @@
   }
   function sair(silencioso) {
     if (!silencioso && est.token) api("sair").catch(() => {});
-    est.token = ""; est.dados = null; est.pedidos = null; est.senhaOk = false;
+    est.token = ""; est.dados = null; est.pedidos = null; est.senhaOk = false; est.aba = "inicio"; try { sessionStorage.removeItem("ml-cliente-aba"); } catch (e) {}
     try { localStorage.removeItem(CHAVE); } catch (e) {}
     // Visualização da equipe: volta para a Cobrança (a aba foi aberta por ela).
     if (est.previa) { est.previa = false; try { window.close(); } catch (e) {} setTimeout(() => { location.href = "/vistoria-app/#cobranca"; }, 150); return; }
@@ -184,7 +184,7 @@
         <small>Obrigado por confiar na Moura Leite! Agora é hora da escritura: fale com a nossa central e a gente te orienta em cada passo.</small>
         <div class="qc-acoes"><a class="btn qc-wa" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">💬 Falar sobre a escritura</a><button type="button" class="btn sec" data-qt-ok="${esc(c.titulo)}">Obrigado!</button></div>
       </div>`).join("");
-    return cards + ativar;
+    return cards; // 10/12/2026: o botão de avisos foi para a aba Minha conta.
   }
 
   // Monitor de vencimento: parcelas dos próximos dias; sem boleto, o servidor gera e avisa.
@@ -211,6 +211,60 @@
     }).join("");
   }
 
+  /* 10/12/2026: a Área do cliente em abas (barra fixa no rodapé): Início, Contratos, Atendimento e Minha conta. */
+  const ABAS = [
+    { id: "inicio", tit: "Início", ic: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>' },
+    { id: "contratos", tit: "Contratos", ic: '<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>' },
+    { id: "atendimento", tit: "Atendimento", ic: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z"/>' },
+    { id: "conta", tit: "Minha conta", ic: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>' }
+  ];
+  try { est.aba = sessionStorage.getItem("ml-cliente-aba") || "inicio"; } catch (e) { est.aba = "inicio"; }
+  function irAba(aba, titulo) {
+    if (!ABAS.some((a) => a.id === aba)) return;
+    est.aba = aba; if (titulo) est.sel = titulo;
+    try { sessionStorage.setItem("ml-cliente-aba", aba); } catch (e) {}
+    pintar(); window.scrollTo({ top: 0 });
+  }
+  function htmlNav(D) {
+    const atr = (D.contratos || []).filter((c) => (c.vencidas || []).length).length;
+    return `<nav class="abas" aria-label="Seções">${ABAS.map((a) => `<button type="button" class="aba${est.aba === a.id ? " on" : ""}" data-aba="${a.id}"${est.aba === a.id ? ' aria-current="page"' : ""}>
+      <span class="aba-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${a.ic}</svg>${a.id === "contratos" && atr ? `<i class="aba-bad">${atr}</i>` : ""}</span><span>${a.tit}</span></button>`).join("")}</nav>`;
+  }
+  function htmlAba(D) {
+    const semContrato = `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`;
+    const atalho = (id, ic, tit, sub, extra) => `<button type="button" class="acao${extra || ""}" ${id}><span class="ic">${ic}</span><b>${tit}</b><small>${sub}</small></button>`;
+    if (est.aba === "contratos") return D.contratos.length ? htmlContratos(D.contratos) : semContrato;
+    if (est.aba === "atendimento") return `<button type="button" class="ia-card" data-ia><span class="ia-card-ic">🤖</span><span><b>Fale com o assistente</b><small>Tira dúvidas, manda boleto, extrato e simula a quitação na hora.</small></span><span class="ia-card-seta">›</span></button>
+      <div class="geral">
+        ${atalho('id="g-atend"', "💬", "Abrir atendimento", "Central de relacionamento")}
+        ${atalho('id="g-pedidos"', "📬", "Meus pedidos", "Atendimentos e simulações")}
+        ${atalho('id="g-canais"', "📞", "Canais de atendimento", "Telefone, WhatsApp e e-mail", " larga")}
+      </div>${htmlCasaPropria()}`;
+    if (est.aba === "conta") {
+      const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
+      return `<div class="geral">
+        ${atalho('id="g-dados"', "👤", "Atualizar meus dados", "E-mail, telefones e endereço", " larga")}
+        ${atalho('id="g-informe"', "📑", "Informe de rendimentos", "Para o Imposto de Renda", " larga")}
+      </div>${podeAtivar ? `<button type="button" class="btn sec larga-bt" id="g-notif">🔔 Receber avisos no celular</button>` : ""}
+      <button type="button" class="btn sec larga-bt sair-bt" id="sair2">${est.previa ? "Fechar visualização" : "Sair da Área do cliente"}</button>`;
+    }
+    // Início: avisos, resumo de cada contrato (toque abre na aba Contratos) e atalhos.
+    const ord = D.contratos.slice().sort((a, b) => peso(a) - peso(b));
+    const resumo = ord.map((c) => {
+      const atr = (c.vencidas || []).length, prox = (c.aVencer || [])[0];
+      const st = atr ? `<span class="st k-atr">${atr} em atraso</span>` : c.qtdAVencer ? `<span class="st k-ok">Em dia</span>` : `<span class="st k-qt">Quitado</span>`;
+      const linha = atr ? `<b class="neg">${brl(c.totalVencido)}</b> em atraso` : prox ? `Próxima: <b>${brl(prox.valor)}</b> em ${data(prox.venc)}` : "Sem parcelas a vencer";
+      return `<button type="button" class="res-ct" data-aba="contratos" data-t="${esc(c.titulo)}"><span class="res-tx"><b>${esc(c.empreendimento || "Contrato " + c.titulo)}</b><small>${esc((c.unidades || []).join(", ") || "título " + c.titulo)}</small><small>${linha}</small></span>${st}</button>`;
+    }).join("");
+    return `${htmlQuitacoes()}${htmlAlertas()}
+      ${D.contratos.length ? `<div class="sec-tit">Seus contratos</div><div class="res-lista">${resumo}</div>` : semContrato}
+      <div class="sec-tit">Acesso rápido</div>
+      <div class="geral">
+        ${atalho('data-aba="contratos"', "🧾", "Boletos e extrato", "Na aba Contratos")}
+        ${atalho("data-ia", "🤖", "Assistente", "Respostas na hora")}
+      </div>${htmlCasaPropria()}`;
+  }
+
   function pintar() {
     if (!est.token) return telaEntrar("cpf");
     const D = est.dados;
@@ -218,23 +272,17 @@
     if (est.carregando) corpo = `<div class="giro"></div><p class="sub" style="text-align:center">Buscando os seus contratos…</p>`;
     else if (est.erro) corpo = `<div class="erro">${esc(est.erro)}</div><button type="button" class="btn sec" id="tentar">Tentar de novo</button>`;
     else if (D) {
-      corpo = `${htmlQuitacoes()}${htmlAlertas()}<div class="geral">
-          <button type="button" class="acao" id="g-atend"><span class="ic">💬</span><b>Abrir atendimento</b><small>Central de relacionamento</small></button>
-          <button type="button" class="acao" id="g-pedidos"><span class="ic">📬</span><b>Meus pedidos</b><small>Atendimentos e simulações</small></button>
-          <button type="button" class="acao" id="g-informe"><span class="ic">📑</span><b>Informe de rendimentos</b><small>Para o Imposto de Renda</small></button>
-          <button type="button" class="acao" id="g-canais"><span class="ic">📞</span><b>Canais de atendimento</b><small>Telefone, WhatsApp e e-mail</small></button>
-          <button type="button" class="acao larga" id="g-dados"><span class="ic">👤</span><b>Atualizar meus dados</b><small>E-mail, telefones e endereço</small></button>
-        </div>
-        ${htmlCasaPropria()}
-        ${D.contratos.length ? htmlContratos(D.contratos) : `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`}`;
+      corpo = htmlAba(D);
     }
     app.innerHTML = `<header><img src="/vistoria-app/icone-192.png?v=2" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">${est.previa ? "Fechar" : "Sair"}</button></header>
       ${est.teste && !est.previa ? `<div class="faixa-previa">🧪 <b>Modo de teste</b>: este CPF entrou sem o código por e-mail.</div>` : ""}
       ${est.previa ? `<div class="faixa-previa">👁 <b>Visualização da equipe</b>: você está vendo o que o cliente vê. Boleto novo e envio de pedidos ficam desligados.</div>` : ""}
       ${D && !est.carregando && !est.erro ? `<button type="button" class="ia-flutua" id="g-ia" aria-label="Falar com o assistente" title="Falar com o assistente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="currentColor"/><circle cx="8.5" cy="9.5" r="1.1" fill="#105436"/><circle cx="12" cy="9.5" r="1.1" fill="#105436"/><circle cx="15.5" cy="9.5" r="1.1" fill="#105436"/></svg></button>` : ""}
-      <main><div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>${corpo}<p class="versao-integra" id="versao">${est.versao ? "Versão " + esc(est.versao) : ""}</p></main>`;
+      <main class="${D && !est.carregando && !est.erro ? "com-nav" : ""}">${!D || est.aba === "inicio" ? `<div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>` : `<h2 class="aba-tit">${esc(ABAS.find((a) => a.id === est.aba).tit)}</h2>`}${corpo}<p class="versao-integra" id="versao">${est.versao ? "Versão " + esc(est.versao) : ""}</p></main>
+      ${D && !est.carregando && !est.erro ? htmlNav(D) : ""}`;
     if (!est.versao) fetch("/versao.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => { if (v && v.versao) { est.versao = v.versao; const el = document.getElementById("versao"); if (el) el.textContent = "Versão " + v.versao; } }).catch(() => {});
     document.getElementById("sair").onclick = () => sair();
+    const s2 = document.getElementById("sair2"); if (s2) s2.onclick = () => sair();
     const t = document.getElementById("tentar"); if (t) t.onclick = carregar;
     const gi = document.getElementById("g-informe"); if (gi) gi.onclick = painelInforme;
     const gp = document.getElementById("g-pedidos"); if (gp) gp.onclick = painelPedidos;
@@ -242,6 +290,8 @@
     const gc = document.getElementById("g-canais"); if (gc) gc.onclick = painelCanais;
     const gd = document.getElementById("g-dados"); if (gd) gd.onclick = painelDados;
     const gia = document.getElementById("g-ia"); if (gia) gia.onclick = painelChat;
+    app.querySelectorAll("[data-ia]").forEach((b) => { b.onclick = painelChat; });
+    app.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => irAba(b.getAttribute("data-aba"), b.getAttribute("data-t")); });
     app.querySelectorAll("[data-qt-ok]").forEach((b) => { b.onclick = () => fecharQuitacao(b.getAttribute("data-qt-ok")); });
     const gn = document.getElementById("g-notif");
     if (gn) gn.onclick = async () => {
