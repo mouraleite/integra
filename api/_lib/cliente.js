@@ -327,7 +327,11 @@ async function lerParcelas(billId) {
     if (v > 0.009 && !(saldo(i) > 0.009 && (i.installmentSituation == null || Number(i.installmentSituation) === 1))) qtdPagas++;
   });
   const abertas = abertasDe(todas);
-  return { abertas, pago: Math.round(pago * 100) / 100, qtdPagas, qtdParcelas: qtdPagas + abertas.length, indexador: indexadorDe(todas) };
+  // 10/12/2026: valor ORIGINAL da última parcela do contrato (maior vencimento), para o convite de recompra do lote quitado.
+  // Não usa o valor pago: quem quitou várias parcelas de uma vez pagou um total que distorce a conta.
+  const ultima = todas.filter((i) => i.dueDate).sort((x, y) => String(y.dueDate).localeCompare(String(x.dueDate)))[0];
+  const ultimaOriginal = ultima ? Math.round((Number(ultima.originalValue || ultima.value) || 0) * 100) / 100 : 0;
+  return { abertas, pago: Math.round(pago * 100) / 100, qtdPagas, qtdParcelas: qtdPagas + abertas.length, indexador: indexadorDe(todas), ultimaOriginal };
 }
 
 // 10/12/2026: reajuste do contrato, com a mesma regra da aba Repactuações do Integra (js/cobranca/repactuacoes.js,
@@ -564,7 +568,7 @@ async function contratos(s) {
   for (const c of [...porTitulo.values()].filter((c) => c.situacao !== "distratado").slice(0, 8)) {
     let p = [], pago = 0, lp = null;
     try { lp = await lerParcelas(c.titulo); p = lp.abertas; pago = lp.pago; } catch (e) { c.erro = "Não foi possível ler as parcelas agora."; }
-    if (lp) { c.qtdParcelas = lp.qtdParcelas; c.qtdPagas = lp.qtdPagas; }
+    if (lp) { c.qtdParcelas = lp.qtdParcelas; c.qtdPagas = lp.qtdPagas; c.ultimaParcela = lp.ultimaOriginal || 0; }
     c.reajuste = null;
     if (lp && lp.indexador && p.length) {
       if (lp.indexador.real) c.reajuste = { sem: true };

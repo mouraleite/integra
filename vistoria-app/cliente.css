@@ -175,6 +175,10 @@ label.parc.sel { cursor: pointer; }
 .quitado-card .btn { width: auto; padding: 0 22px; }
 .quitado-card .qc-acoes { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .quitado-card .qc-wa { background: #128c4a; text-decoration: none; }
+.quitado-card .qc-invest { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #a7f3d0; }
+.quitado-card .qc-invest b { color: #0f3d5e; font-size: .95rem; }
+.quitado-card .qc-invest small { margin: 4px 0 10px; }
+.quitado-card .qc-inv { background: #0f3d5e; text-decoration: none; }
 #g-notif { margin-bottom: 12px; }
 
 /* 10/12/2026: antecipação em passos (escolher → conferir → enviado) */

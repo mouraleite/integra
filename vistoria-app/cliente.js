@@ -152,11 +152,6 @@
       }
     });
   }
-  function fecharQuitacao(t) {
-    if (!est.previa) { const l = lidosQt(); if (l.indexOf(t) < 0) l.push(t); try { localStorage.setItem(CHAVE_QT, JSON.stringify(l)); } catch (e) {} }
-    est.quitacoes = (est.quitacoes || []).filter((c) => c.titulo !== t);
-    pintar();
-  }
   // 10/12/2026: WhatsApp da central com a mensagem pronta sobre a escritura do lote quitado.
   function linkEscritura(c) {
     const n1 = String(est.nome || "").trim().split(/\s+/)[0] || "";
@@ -173,16 +168,30 @@
       <small>Você sabia que pode quitar o seu lote e fazer o financiamento da sua casa própria? A gente te orienta em cada passo.</small>
       <a class="btn cc-wa" href="https://wa.me/5540202109?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">💬 Fale conosco</a></div></div>`;
   }
+  // 10/12/2026: convite de recompra para quem quitou (WhatsApp da Morada IA). O valor é o ORIGINAL da última parcela
+  // (c.ultimaParcela, do servidor), não o valor pago: quem quitou várias parcelas de uma vez distorceria a conta.
+  const titulo = (t) => String(t || "").toLowerCase().replace(/(^|[\s\-/(])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\b(D[aeo]s?|E)\b/g, (m) => m.toLowerCase()).replace(/\b[IVX][ivx]+\b/g, (m) => m.toUpperCase());
+  function linkRecompra(c) {
+    const partes = String(c.empreendimento || "").split(/\s+[-–]\s+/);
+    const cidade = partes.length > 1 ? titulo(partes[0]) : "";
+    const emp = titulo(partes.length > 1 ? partes.slice(1).join(" - ") : partes[0]);
+    const lote = (c.unidades || []).join(", ");
+    const nome = titulo(String(est.nome || "").trim());
+    const msg = (nome ? "Sou " + nome + ", " : "") + "quitei meu lote" + (lote ? " " + lote : "") + (emp ? " do empreendimento " + emp : "") + (cidade ? ", em " + cidade + "," : "") +
+      " e gostaria de avaliar uma nova aquisição." + (c.ultimaParcela > 0 ? " O valor da minha última parcela foi de " + brl(c.ultimaParcela) + "." : "") + " oportunidade_recompra";
+    return "https://wa.me/5514999007571?text=" + encodeURIComponent(msg);
+  }
   function htmlQuitacoes() {
-    const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
-    const ativar = podeAtivar && (est.dados.contratos || []).some((c) => !ehQuitado(c))
-      ? `<button type="button" class="btn sec" id="g-notif">🔔 Receber avisos no celular</button>` : "";
-    const cards = (est.quitacoes || []).map((c) => `<div class="quitado-card">
+    // 10/12/2026: sem o botão "Obrigado!": o cartão fica para todo lote quitado, com a escritura e o convite de recompra.
+    const cards = (est.dados.contratos || []).filter(ehQuitado).map((c) => `<div class="quitado-card">
         <div class="qc-ic">🎉</div>
         <b>Parabéns! Seu lote está quitado.</b>
         <p>${esc(nomeLote(c))}${c.quitadoEm ? " · quitado em " + data(c.quitadoEm) : ""}</p>
         <small>Obrigado por confiar na Moura Leite! Agora é hora da escritura: fale com a nossa central e a gente te orienta em cada passo.</small>
-        <div class="qc-acoes"><a class="btn qc-wa" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">💬 Falar sobre a escritura</a><button type="button" class="btn sec" data-qt-ok="${esc(c.titulo)}">Obrigado!</button></div>
+        <div class="qc-acoes"><a class="btn qc-wa" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">💬 Falar sobre a escritura</a></div>
+        <div class="qc-invest"><b>💼 Que tal virar um investidor?</b>
+          <small>Agora que você quitou seu lote, que tal aproveitar a oportunidade de virar um investidor e adquirir outro lote? Fale com nosso time de especialistas e vire um investidor Moura Leite.</small>
+          <a class="btn qc-inv" href="${esc(linkRecompra(c))}" target="_blank" rel="noopener">💬 Falar com um especialista</a></div>
       </div>`).join("");
     return cards; // 10/12/2026: o botão de avisos foi para a aba Minha conta.
   }
@@ -260,8 +269,7 @@
       ${D.contratos.length ? `<div class="sec-tit">Seus contratos</div><div class="res-lista">${resumo}</div>` : semContrato}
       <div class="sec-tit">Acesso rápido</div>
       <div class="geral">
-        ${atalho('data-aba="contratos"', "🧾", "Boletos e extrato", "Na aba Contratos")}
-        ${atalho("data-ia", "🤖", "Assistente", "Respostas na hora")}
+        ${atalho('data-aba="contratos"', "🧾", "Boletos e extrato", "Na aba Contratos", " larga")}
       </div>${htmlCasaPropria()}`;
   }
 
@@ -292,7 +300,6 @@
     const gia = document.getElementById("g-ia"); if (gia) gia.onclick = painelChat;
     app.querySelectorAll("[data-ia]").forEach((b) => { b.onclick = painelChat; });
     app.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => irAba(b.getAttribute("data-aba"), b.getAttribute("data-t")); });
-    app.querySelectorAll("[data-qt-ok]").forEach((b) => { b.onclick = () => fecharQuitacao(b.getAttribute("data-qt-ok")); });
     const gn = document.getElementById("g-notif");
     if (gn) gn.onclick = async () => {
       try { await registrarSw(); await Notification.requestPermission(); } catch (e) {}
