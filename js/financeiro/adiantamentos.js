@@ -745,6 +745,29 @@ const AdiantamentosApp = {
     this.render();
   },
 
+  /** Limpa busca, empresa, departamento, centro de custo e ordenação. */
+  limparFiltros() {
+    const s = this.state;
+    s.busca = ""; s.empresa = "TODAS"; s.departamento = "TODOS"; s.centros = []; s.ccAberto = false; s.ccBusca = ""; s.ordem = null;
+    this.render();
+  },
+
+  /** Seta do cabeçalho "Último abatimento": mais antigo primeiro → mais recente primeiro → sem ordenação. */
+  alternarOrdem() {
+    const o = this.state.ordem;
+    this.state.ordem = !o ? { campo: "abat", dir: 1 } : (o.dir > 0 ? { campo: "abat", dir: -1 } : null);
+    this.render();
+  },
+
+  /** Compara pelo último abatimento; "sem abatimento" fica sempre no fim. */
+  compararAbat(a, b, dir) {
+    const x = this.ultimoAbatimento(a), y = this.ultimoAbatimento(b);
+    if (!x && !y) return 0;
+    if (!x) return 1;
+    if (!y) return -1;
+    return x.localeCompare(y) * dir;
+  },
+
   alternar(chave) {
     const a = this.state.abertos;
     if (a[chave]) delete a[chave]; else a[chave] = true;
@@ -869,11 +892,13 @@ const AdiantamentosApp = {
       if (!grupos.has(k)) grupos.set(k, []);
       grupos.get(k).push(d);
     });
-    const ordem = [...grupos.values()].sort((a, b) => b.reduce((x, d) => x + d.saldo, 0) - a.reduce((x, d) => x + d.saldo, 0));
+    const ord = this.state.ordem;
+    [...grupos.values()].forEach((docs) => docs.sort((a, b) => (ord ? this.compararAbat(a, b, ord.dir) : 0) || b.saldo - a.saldo));
+    const ordem = [...grupos.values()].sort((a, b) => (ord ? this.compararAbat(a[0], b[0], ord.dir) : 0)
+      || b.reduce((x, d) => x + d.saldo, 0) - a.reduce((x, d) => x + d.saldo, 0));
     let html = "";
     let total = 0;
     ordem.forEach((docs) => {
-      docs.sort((a, b) => b.saldo - a.saldo);
       const soma = docs.reduce((a, d) => a + d.saldo, 0);
       total += soma;
       const c = docs[0];
@@ -925,13 +950,13 @@ const AdiantamentosApp = {
     const ccs = [...new Set(docs.reduce((a, d) => a.concat(this.ccsDoDoc(d)), []))]
       .sort((a, b) => (parseInt(a, 10) || Infinity) - (parseInt(b, 10) || Infinity) || a.localeCompare(b, "pt-BR"));
     const ccHtml = window.MlEmpresaFilter
-      ? `<div class="adto-f-sel adto-f-cc">${MlEmpresaFilter.html({
+      ? `<span class="adto-th-filtro-box"><span style="white-space:nowrap;">Centro de custo</span>${MlEmpresaFilter.html({
         id: "adto-cc", label: "Centro de custo", items: ccs.map((x) => ({ id: x, label: x })),
         selectedIds: (s.centros || []).filter((x) => ccs.indexOf(x) >= 0), open: !!s.ccAberto, query: s.ccBusca || "",
-        emptyMeansAll: true, emptyLabel: "Todos os centros de custo", literalAll: true,
+        emptyMeansAll: true, emptyLabel: "Todos", literalAll: true, extraClass: "adto-th-filtro",
         nouns: { singular: "centro de custo", plural: "centros de custo", none: "Nenhum centro de custo" }
-      })}</div>`
-      : "";
+      })}</span>`
+      : "Centro de custo";
     return { empHtml, depHtml, ccHtml };
   },
 
@@ -958,8 +983,18 @@ const AdiantamentosApp = {
         #adiantamentos-root .adto-bar input[type="search"] { height:40px; box-sizing:border-box; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font:inherit; font-size:0.85rem; min-width:240px; background:#fff; color:#0f172a; }
         #adiantamentos-root .adto-f-sel { flex:0 1 260px; min-width:220px; }
         #adiantamentos-root .adto-f-sel label { display:block; font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin:0 0 4px; }
-        #adiantamentos-root .adto-f-cc { flex:0 1 300px; }
-        #adiantamentos-root .adto-f-cc .ml-emp-filter-label { font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin:0 0 4px; }
+        #adiantamentos-root .adto-th-filtro-box { display:flex; align-items:center; gap:6px; }
+        #adiantamentos-root .adto-th-filtro.ml-emp-filter { flex:1 1 auto; min-width:60px; max-width:200px; position:static; }
+        #adiantamentos-root .adto-th-filtro .ml-emp-filter-label { display:none; }
+        #adiantamentos-root .cc-scroll:has(.adto-th-filtro.is-open) { position:relative; z-index:60; }
+        #adiantamentos-root thead:has(.adto-th-filtro.is-open), #adiantamentos-root .adto-th-filtro-th:has(.adto-th-filtro.is-open) { z-index:61 !important; }
+        #adiantamentos-root .adto-th-filtro .ml-emp-filter-btn { height:24px; min-height:24px; padding:0 6px; font-size:.72rem; font-weight:500; border:none; border-radius:4px; background:rgba(255,255,255,.92); color:#0f172a; }
+        #adiantamentos-root .adto-th-filtro .ml-emp-filter-panel { text-transform:none; font-weight:400; }
+        #adiantamentos-root .adto-th-filtro .ml-emp-filter-item span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #adiantamentos-root .adto-th-sort { cursor:pointer; user-select:none; white-space:nowrap; }
+        #adiantamentos-root .adto-th-sort:hover { background:#146b42; }
+        #adiantamentos-root .adto-sort-ico { width:12px; height:12px; margin-left:4px; vertical-align:-1px; opacity:.6; }
+        #adiantamentos-root .adto-th-sort.is-sorted .adto-sort-ico { opacity:1; }
         #adiantamentos-root .adto-check { display:flex; align-items:center; gap:6px; height:40px; font-size:0.82rem; color:#334155; }
         #adiantamentos-root .adto-info { margin:10px 0 0; color:#64748b; font-size:0.78rem; line-height:1.5; }
         #adiantamentos-root .adto-erro { margin-top:10px; color:#b91c1c; font-size:0.85rem; }
@@ -996,7 +1031,7 @@ const AdiantamentosApp = {
           <div><label class="adto-lbl" for="adto-q">Buscar</label><input id="adto-q" type="search" placeholder="Credor, pedido, contrato ou observação" value="${this.esc(s.busca)}" oninput="AdiantamentosApp.state.busca=this.value; clearTimeout(AdiantamentosApp._t); AdiantamentosApp._t=setTimeout(()=>{AdiantamentosApp.render(); const i=document.getElementById('adto-q'); if(i){i.focus(); i.setSelectionRange(i.value.length,i.value.length);}},300)"></div>
           ${f.empHtml}
           ${f.depHtml}
-          ${f.ccHtml}
+          <button type="button" class="btn btn-secondary" onclick="AdiantamentosApp.limparFiltros()" title="Limpa busca, empresa, departamento, centro de custo e ordenação"><i data-lucide="eraser"></i> Limpar filtros</button>
           <button type="button" class="btn btn-excel" onclick="AdiantamentosApp.exportar()"><i data-lucide="download"></i> Exportar em Excel</button>` : ""}
         </div>
         ${s.erro ? `<p class="adto-erro">${this.esc(s.erro)}</p>` : ""}
@@ -1027,9 +1062,9 @@ const AdiantamentosApp = {
             <col style="width:115px"><col style="width:110px"><col style="width:70px"><col style="width:62px">
           </colgroup>
           <thead><tr>
-            <th></th><th>Pedido / contrato</th><th>Centro de custo</th><th class="is-center">Tipo</th><th>Departamento</th>
+            <th></th><th>Pedido / contrato</th><th class="adto-th-filtro-th">${f.ccHtml}</th><th class="is-center">Tipo</th><th>Departamento</th>
             <th class="is-right">Adiantado</th><th class="is-right">Abatido</th><th class="is-right">Realocado</th><th class="is-right">Saldo em aberto</th>
-            <th class="is-center">Último abatimento</th><th class="is-center" title="Dias desde o último abatimento (sem abatimento: desde o adiantamento)">Dias</th><th class="is-center"></th>
+            <th class="is-center adto-th-sort${s.ordem ? " is-sorted" : ""}" onclick="AdiantamentosApp.alternarOrdem()" title="Ordenar pelo último abatimento">Último abatimento<i data-lucide="${!s.ordem ? "chevrons-up-down" : (s.ordem.dir > 0 ? "arrow-up" : "arrow-down")}" class="adto-sort-ico"></i></th><th class="is-center" title="Dias desde o último abatimento (sem abatimento: desde o adiantamento)">Dias</th><th class="is-center"></th>
           </tr></thead>
           <tbody>${this.corpo(lista)}</tbody>
         </table>
