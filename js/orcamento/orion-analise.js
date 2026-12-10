@@ -637,4 +637,4 @@ function criarOrionAnalise(cfg) {
 window.criarOrionAnalise = criarOrionAnalise;
 window.OrionAnaliseApp = criarOrionAnalise({ nome: "OrionAnaliseApp", root: "orion-analise-root" });
 // Acompanhamento de orçamento por Área: a mesma tela, só com os grupos 04 (Custos) e 05 (Despesas) e o tipo fixo em Despesas
-window.OrionAnaliseAreaApp = criarOrionAnalise({ nome: "OrionAnaliseAreaApp", root: "orion-analise-area-root", tipoFixo: "DESPESAS", grupoPermitido: (rotulo) => /^(0[45]|01\.04|11\.0[13])(\.|\s|$)/.test(String(rotulo || "").trim()) }); // 04 Custos, 05 Despesas, 01.04 Distratos, 11.01 Dividendos pagos e 11.03 Aportes (estão no orçado de despesas)
+window.OrionAnaliseAreaApp = criarOrionAnalise({ nome: "OrionAnaliseAreaApp", root: "orion-analise-area-root", tipoFixo: "DESPESAS", grupoPermitido: (rotulo) => /^(0[45]|01\.04)(\.|\s|$)/.test(String(rotulo || "").trim()) }); // 04 Custos, 05 Despesas, e 01.04 Distratos (11.01 Dividendos e 11.03 Aportes ficam fora, pedido do Marcelo)
