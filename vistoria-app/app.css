@@ -937,3 +937,45 @@ body.mk-vis-aberto { overflow: hidden; }
 .mk-graf-sub { font-size: .76rem; font-weight: 700; color: #475569; margin: 10px 0 4px; }
 /* 10/12/2026: puxar a tela para baixo não recarrega o app; só o botão Atualizar. */
 html, body { overscroll-behavior-y: contain; }
+/* Cobrança: carteira interna × sub judice e ficha do cliente */
+.c2-agf .f2-chip.sj:not(.on) { border-color: #7c3aed; color: #5b21b6; }
+.c3-cart { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.c3-cart > button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px; border: 1px solid #d1e7dd; border-radius: 10px; background: #f6fbf8; text-align: left; font: inherit; color: inherit; }
+.c3-cart > button.sj { border-color: #ddd6fe; background: #f7f5ff; }
+.c3-cart > button.on { outline: 2px solid #105436; }
+.c3-cart > button.sj.on { outline-color: #7c3aed; }
+.c3-cart > button small { font-size: .72rem; color: #64748b; font-weight: 700; }
+.c3-cart > button b { font-size: 1.1rem; }
+.c3-cart > button span { font-size: .72rem; color: #475569; }
+.c3-cart-barra { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: #7c3aed; overflow: hidden; }
+.c3-cart-barra i { display: block; height: 100%; background: #105436; }
+.c3-cart .ob-nota { grid-column: 1 / -1; }
+.c3-sj { font-style: normal; font-weight: 700; color: #6d28d9; }
+.c3-ficha { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #cbd5e1; display: flex; flex-direction: column; gap: 8px; }
+.c3-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.c3-tag { font-size: .72rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #e7f3ec; color: #105436; }
+.c3-tag.sj { background: #ede9fe; color: #5b21b6; }
+.c3-tag.op { background: #f1f5f9; color: #334155; }
+.c3-info { display: grid; grid-template-columns: 88px 1fr; gap: 8px; font-size: .82rem; align-items: start; }
+.c3-info b { font-size: .72rem; text-transform: uppercase; color: #94a3b8; padding-top: 1px; }
+.c3-info b.sim { color: #105436; }
+.c3-bts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.c3-bt { padding: 10px 8px; border-radius: 10px; border: 1px solid #105436; background: #fff; color: #105436; font: inherit; font-size: .82rem; font-weight: 700; }
+.c3-bt.on { background: #105436; color: #fff; }
+.c3-bt:disabled { opacity: .6; }
+.c3-form { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; }
+.c3-form label { display: flex; flex-direction: column; gap: 4px; font-size: .75rem; font-weight: 700; color: #475569; }
+.c3-form select, .c3-form textarea { font: inherit; font-size: .9rem; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-weight: 400; color: #0f172a; }
+.c3-form-bt { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.c3-ped { border: 1px solid #fde68a; background: #fffbeb; border-radius: 10px; padding: 8px 10px; font-size: .8rem; display: flex; flex-direction: column; gap: 4px; }
+.c3-ped.ok { border-color: #bbf7d0; background: #f0fdf4; }
+.c3-ped-top { display: flex; justify-content: space-between; gap: 8px; }
+.c3-ped-top span { color: #64748b; font-size: .72rem; text-align: right; }
+.c3-ped-msg { color: #334155; white-space: pre-wrap; }
+.c3-ped-resp { white-space: pre-wrap; padding: 6px 8px; background: #fff; border-radius: 8px; }
+.c3-ped-resp small { display: block; color: #64748b; font-size: .7rem; margin-bottom: 2px; }
+.c3-mp { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 8px 0; border: 0; border-top: 1px solid #f1f5f9; background: none; font: inherit; text-align: left; color: inherit; }
+.c3-mp span { display: flex; flex-direction: column; }
+.c3-mp small { color: #64748b; font-size: .72rem; }
+.c3-mp i { font-style: normal; font-size: .7rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; white-space: nowrap; }
+.c3-mp i.ok { background: #dcfce7; color: #166534; }
