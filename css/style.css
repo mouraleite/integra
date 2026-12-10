@@ -14175,6 +14175,17 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .ml-det-erro { padding: 20px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; color: #991b1b; }
 .ml-det-lupa { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: #1b8253; cursor: pointer; padding: 0; }
 .ml-det-lupa:hover { background: #e7f6ee; }
+/* 10/12/2026: janela no centro (MlDetalhe.abrir(nivel, { centro: true })) e título a pagar com anexos (js/nucleo/ml-titulo-pagar.js) */
+.ml-det.is-centro { justify-content: center; align-items: center; }
+.ml-det.is-centro .ml-det-painel { width: min(1320px, 84vw); height: 86vh; border-radius: 14px; box-shadow: 0 18px 48px rgba(15, 23, 42, .28); }
+.mtp-h { margin: 14px 0 6px; font-size: .8rem; font-weight: 800; color: #105436; }
+.mtp-anexos { display: flex; flex-direction: column; gap: 6px; }
+.mtp-anexo { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 10px; font-size: .8rem; }
+.mtp-anexo small { color: #64748b; }
+.mtp-anexo .mtp-abrir { height: 30px; padding: 0 14px; margin: 0; display: inline-flex; align-items: center; }
+tr.oan-plano-clic { cursor: pointer; }
+tr.oan-plano-clic:hover td { background: #e7f6ee !important; }
+.oan-lupa { color: #1b8253; margin-left: 6px; font-size: .75rem; }
 .ml-det-lupa svg { width: 15px; height: 15px; }
 @media (max-width: 768px) {
   .ml-det-painel { width: 100vw; padding: 10px; }

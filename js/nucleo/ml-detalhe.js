@@ -15,6 +15,7 @@
 //   excel: "nome-do-arquivo",                            // nome do arquivo (opcional)
 //   compacto: true                                       // tabela no padrão compacto (muitas colunas)
 // }
+// MlDetalhe.abrir(nivel, { centro: true }) abre como janela no centro da tela (sem painel lateral).
 // carregar pode devolver uma Promise; o resultado fica guardado, então Voltar não busca de novo.
 window.MlDetalhe = {
   pilha: [],
@@ -24,7 +25,9 @@ window.MlDetalhe = {
     return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   },
 
-  abrir(nivel) {
+  /** opts.centro = janela no centro da tela, por cima (10/12/2026, Acompanhamento por área); sem opts, painel lateral. */
+  abrir(nivel, opts) {
+    this._centro = !!(opts && opts.centro);
     this.pilha = [];
     this.descer(nivel);
   },
@@ -88,6 +91,7 @@ window.MlDetalhe = {
       this._tecla = (ev) => { if (ev.key === "Escape" && this.aberto()) this.voltar(); };
       document.addEventListener("keydown", this._tecla);
     }
+    el.classList.toggle("is-centro", !!this._centro);
     el.hidden = false;
     this.desenhar();
   },
