@@ -868,6 +868,23 @@ const CartaoConciliacaoBase = {
       lista.forEach((t) => { usados.add(t.chave); dono.set(t.chave, l.portador); });
       res[l.id] = { situacao: lista.length ? "confirmado" : "sem", titulos: lista, como: lista.length ? "manual" : "semTitulo", por: m.por, em: m.em };
     });
+    // Mesma nota vinculada à mão em mais de uma compra (ex.: uma NF do Facebook para várias cobranças do cartão).
+    const porNota = new Map();
+    compras.forEach((l) => { const r = res[l.id]; if (r && r.como === "manual") r.titulos.forEach((t) => porNota.set(t.chave, (porNota.get(t.chave) || []).concat([l]))); });
+    compras.forEach((l) => {
+      const r = res[l.id];
+      if (!r || r.como !== "manual") return;
+      const grupo = new Map();
+      r.titulos.forEach((t) => (porNota.get(t.chave) || []).forEach((x) => grupo.set(x.id, x)));
+      if (grupo.size < 2) return;
+      const somaCompras = [...grupo.values()].reduce((n, x) => n + x.valor, 0);
+      const notas = new Map();
+      [...grupo.values()].forEach((x) => res[x.id].titulos.forEach((t) => notas.set(t.chave, t)));
+      const somaNotas = [...notas.values()].reduce((n, t) => n + t.valor, 0);
+      r.compartilhada = grupo.size;
+      r.motivo = "Nota dividida entre " + grupo.size + " compras: compras " + this.brl(somaCompras) + " · nota(s) " + this.brl(somaNotas)
+        + (Math.abs(somaCompras - somaNotas) > 1 ? " · diferença " + this.brl(somaCompras - somaNotas) : "");
+    });
     const livres = () => titulos.filter((t) => !usados.has(t.chave));
     // 1b) reembolso de viagem: todas as compras do portador (ex.: Alisson) contra um título REEM no nome dele
     const reembolsos = [];
@@ -1302,7 +1319,7 @@ const CartaoConciliacaoBase = {
    * (acréscimo ao pagar o título); negativo: debitou menos (desconto). Com IOF, vale a comparação mais próxima.
    */
   diferenca(l, r) {
-    if (!r || !r.titulos || !r.titulos.length || /^reembolso/.test(String(r.como || "")) || r.titulos.some((t) => t.reembolso)) return null;
+    if (!r || !r.titulos || !r.titulos.length || r.compartilhada || /^reembolso/.test(String(r.como || "")) || r.titulos.some((t) => t.reembolso)) return null;
     const soma = r.titulos.reduce((n, t) => n + t.valor, 0);
     const semIof = l.valor - soma;
     const comIof = l.valor + (l.iof || 0) - soma;
@@ -1345,18 +1362,24 @@ const CartaoConciliacaoBase = {
     const s = this.state;
     const marcados = new Set(s.painel.marcados);
     const q = this.chave(s.painel.busca);
-    const dosOutros = new Set();
-    Object.keys(u.res).forEach((id) => { if (id !== l.id) u.res[id].titulos.forEach((t) => dosOutros.add(t.chave)); });
-    const titulos = ((s.sienge && s.sienge.titulos) || []).filter((t) => marcados.has(t.chave) || !dosOutros.has(t.chave))
+    // Títulos já usados em outras compras continuam na lista (a mesma nota pode cobrir várias compras), marcados e no fim.
+    const dosOutros = new Map();
+    const porId = new Map(u.compras.map((x) => [x.id, x]));
+    Object.keys(u.res).forEach((id) => {
+      if (id === l.id || !porId.has(id)) return;
+      u.res[id].titulos.forEach((t) => dosOutros.set(t.chave, (dosOutros.get(t.chave) || []).concat([porId.get(id)])));
+    });
+    const ondeMais = (t) => (dosOutros.get(t.chave) || []).map((x) => this.dataBr(x.data).slice(0, 5) + " " + x.estabelecimento + " " + this.brl(x.valor)).join("; ");
+    const titulos = ((s.sienge && s.sienge.titulos) || [])
       .filter((t) => marcados.has(t.chave) || !q || this.chave([t.titulo, t.credor, t.documento, (t.valor / 100).toFixed(2).replace(".", ",")].join(" ")).indexOf(q) >= 0)
-      .sort((a, b) => (marcados.has(b.chave) - marcados.has(a.chave)) || (this.depBate(l, b) - this.depBate(l, a)) || (this.parecido(l.estabelecimento, b.credor) - this.parecido(l.estabelecimento, a.credor)) || (Math.abs(a.valor - l.valor) - Math.abs(b.valor - l.valor)));
+      .sort((a, b) => (marcados.has(b.chave) - marcados.has(a.chave)) || (dosOutros.has(a.chave) - dosOutros.has(b.chave)) || (this.depBate(l, b) - this.depBate(l, a)) || (this.parecido(l.estabelecimento, b.credor) - this.parecido(l.estabelecimento, a.credor)) || (Math.abs(a.valor - l.valor) - Math.abs(b.valor - l.valor)));
     const soma = ((s.sienge && s.sienge.titulos) || []).filter((t) => marcados.has(t.chave)).reduce((n, t) => n + t.valor, 0);
     const dif = soma - l.valor;
     const linhas = titulos.slice(0, 80).map((t) => `<label class="ccon-op">
         <input type="checkbox" ${marcados.has(t.chave) ? "checked" : ""} onchange="${this.NOME}.marcar('${this.esc(t.chave)}', this.checked)">
         <span class="ccon-op-tit">${this.esc(t.titulo)}/${this.esc(t.parcela)}</span>
         <span class="ccon-op-cred" title="${this.esc(t.credor)}">${this.esc(t.credor)}</span>
-        <span class="ccla-fx">${this.esc(t.documento)} · emp. ${this.esc(t.empresaId)}${(t.departamentos || []).length ? " · " + this.esc(t.departamentos.map((d) => d.nome || d.id).join(", ")) : ""}${this.depBate(l, t) ? "" : ` · <b class="ccon-outra-data">outro departamento</b>`} · emissão ${this.esc(this.dataBr(t.emissao))}${t.tipo === "previsao" || t.docPrevisao ? " · previsão" : ""}${t.foraData ? ` · <b class="ccon-outra-data">vence ${this.esc(this.dataBr(t.vencimento))}</b>` : ""}${t.outroCartao ? ` · <b class="ccon-outra-data">${this.esc(t.outroCartao)}</b>` : ""}</span>
+        <span class="ccla-fx">${this.esc(t.documento)} · emp. ${this.esc(t.empresaId)}${(t.departamentos || []).length ? " · " + this.esc(t.departamentos.map((d) => d.nome || d.id).join(", ")) : ""}${this.depBate(l, t) ? "" : ` · <b class="ccon-outra-data">outro departamento</b>`} · emissão ${this.esc(this.dataBr(t.emissao))}${t.tipo === "previsao" || t.docPrevisao ? " · previsão" : ""}${t.foraData ? ` · <b class="ccon-outra-data">vence ${this.esc(this.dataBr(t.vencimento))}</b>` : ""}${t.outroCartao ? ` · <b class="ccon-outra-data">${this.esc(t.outroCartao)}</b>` : ""}${dosOutros.has(t.chave) ? ` · <b class="ccon-outra-data" title="${this.esc(ondeMais(t))}">já vinculado a: ${this.esc(ondeMais(t))}</b>` : ""}</span>
         <span class="ccon-op-val">${this.esc(this.brl(t.valor))}</span>
       </label>`).join("");
     return `<tr class="ccon-painel-tr"><td colspan="8">
@@ -1365,7 +1388,7 @@ const CartaoConciliacaoBase = {
           <input type="search" class="ccla-campo" id="ccon-busca-painel" placeholder="Buscar título, credor, documento ou valor…" value="${this.esc(s.painel.busca)}" oninput="${this.NOME}.setBuscaPainel(this.value)">
           <span class="ccon-soma${Math.abs(dif) <= 1 ? " is-ok" : ""}">Marcados: <strong>${this.esc(this.brl(soma))}</strong> · compra ${this.esc(this.brl(l.valor))}${Math.abs(dif) > 1 && marcados.size ? " · diferença " + this.esc(this.brl(dif)) : ""}</span>
         </div>
-        <div class="ccon-ops">${linhas || `<p class="ccla-vazio">Nenhum título livre com essa busca.</p>`}</div>
+        <div class="ccon-ops">${linhas || `<p class="ccla-vazio">Nenhum título com essa busca.</p>`}</div>
         <div class="ccon-painel-acoes">
           <button type="button" class="btn btn-primary" onclick="${this.NOME}.salvarVinculo('${this.esc(l.id)}')"><i data-lucide="check"></i> ${marcados.size ? "Salvar vínculo" : "Marcar sem título"}</button>
           ${s.manual[l.id] ? `<button type="button" class="btn btn-secondary" onclick="${this.NOME}.desfazer('${this.esc(l.id)}')"><i data-lucide="rotate-ccw"></i> Voltar ao automático</button>` : ""}
