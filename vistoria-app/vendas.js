@@ -547,31 +547,47 @@
     if (!cv || typeof window.Chart !== "function") return;
     // No celular cabe bem os últimos 12 meses.
     const s = serie.slice(-12);
-    // 10/12/2026: vendas para cima, distratos para baixo (negativos) e o saldo (vendas − distratos) como linha.
-    const abs = (v) => Math.abs(Number(v) || 0).toLocaleString("pt-BR");
-    est.grafico = new window.Chart(cv.getContext("2d"), {
+    // 10/12/2026: vendas e distratos lado a lado, os dois para cima (comparar o volume), e o saldo como linha.
+    const ctx = cv.getContext("2d");
+    const grad = (topo, base) => (c) => {
+      const a = c.chart.chartArea;
+      if (!a) return topo;
+      const g = ctx.createLinearGradient(0, a.bottom, 0, a.top);
+      g.addColorStop(0, base); g.addColorStop(1, topo);
+      return g;
+    };
+    const fmt = (v) => (Number(v) || 0).toLocaleString("pt-BR");
+    const barra = { borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: "bottom", categoryPercentage: 0.72, barPercentage: 0.9, maxBarThickness: 16, order: 1 };
+    est.grafico = new window.Chart(ctx, {
       type: "bar",
       data: {
         labels: s.map((x) => x.label),
         datasets: [
           { label: "Saldo", data: s.map((x) => (Number(x.vendas) || 0) - (Number(x.distratos) || 0)), type: "line", order: 0,
-            borderColor: "#0f172a", borderWidth: 2, tension: 0.35, pointRadius: 3.5, pointHoverRadius: 5,
-            pointBackgroundColor: "#fff", pointBorderColor: "#0f172a", pointBorderWidth: 2 },
-          { label: "Vendas", data: s.map((x) => Number(x.vendas) || 0), backgroundColor: "#1b8253", borderRadius: 6, borderSkipped: false, stack: "m", order: 1, maxBarThickness: 22 },
-          { label: "Distratos", data: s.map((x) => -(Number(x.distratos) || 0)), backgroundColor: "#f87171", borderRadius: 6, borderSkipped: false, stack: "m", order: 1, maxBarThickness: 22 }
+            borderColor: "#334155", borderWidth: 2, borderDash: [5, 4], tension: 0.3, cubicInterpolationMode: "monotone", pointRadius: 3, pointHoverRadius: 5,
+            pointBackgroundColor: "#fff", pointBorderColor: "#334155", pointBorderWidth: 2 },
+          Object.assign({ label: "Vendas", data: s.map((x) => Number(x.vendas) || 0), backgroundColor: grad("#1b8253", "#6cc59a"), hoverBackgroundColor: "#146c44" }, barra),
+          Object.assign({ label: "Distratos", data: s.map((x) => Number(x.distratos) || 0), backgroundColor: grad("#e11d48", "#fda4af"), hoverBackgroundColor: "#be123c" }, barra)
         ]
       },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
+        layout: { padding: { top: 4 } },
         interaction: { mode: "index", intersect: false },
         plugins: {
-          legend: { position: "top", align: "end", labels: { usePointStyle: true, pointStyle: "rectRounded", boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: "600" }, color: "#475569" } },
-          tooltip: { backgroundColor: "#0f172a", padding: 10, cornerRadius: 8, callbacks: { label: (c) => ` ${c.dataset.label}: ${c.dataset.label === "Saldo" ? (c.raw > 0 ? "+" : "") + c.raw.toLocaleString("pt-BR") : abs(c.raw)}` } }
+          legend: { position: "top", align: "end", labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: "600" }, color: "#475569",
+            generateLabels: (ch) => ch.data.datasets.map((d, i) => ({ text: d.label, datasetIndex: i, hidden: !ch.isDatasetVisible(i), fontColor: "#475569",
+              pointStyle: d.type === "line" ? "line" : "rectRounded", strokeStyle: d.type === "line" ? "#334155" : "transparent", lineWidth: d.type === "line" ? 2 : 0,
+              fillStyle: d.label === "Vendas" ? "#1b8253" : d.label === "Distratos" ? "#e11d48" : "#334155" })) } },
+          tooltip: { backgroundColor: "#0f172a", padding: 10, cornerRadius: 8, boxPadding: 4, usePointStyle: true,
+            itemSort: (a, b) => (a.dataset.type === "line") - (b.dataset.type === "line"),
+            callbacks: { label: (c) => ` ${c.dataset.label}: ${c.dataset.label === "Saldo" ? (c.raw > 0 ? "+" : "") + fmt(c.raw) : fmt(c.raw)}`,
+              labelColor: (c) => ({ borderColor: "transparent", backgroundColor: c.dataset.label === "Vendas" ? "#34d399" : c.dataset.label === "Distratos" ? "#fb7185" : "#cbd5e1" }) } }
         },
         scales: {
-          x: { stacked: true, grid: { display: false }, border: { display: false }, ticks: { font: { size: 10 }, color: "#64748b", maxRotation: 0, autoSkip: true } },
-          y: { stacked: true, grid: { color: (c) => (c.tick && c.tick.value === 0 ? "#94a3b8" : "#eef2f6") }, border: { display: false },
-            ticks: { precision: 0, font: { size: 10 }, color: "#94a3b8", maxTicksLimit: 6, callback: (v) => abs(v) } }
+          x: { grid: { display: false }, border: { display: false }, ticks: { font: { size: 10 }, color: "#64748b", maxRotation: 0, autoSkip: true } },
+          y: { beginAtZero: true, grace: "8%", grid: { color: (c) => (c.tick && c.tick.value === 0 ? "#cbd5e1" : "#f1f5f9") }, border: { display: false },
+            ticks: { precision: 0, font: { size: 10 }, color: "#94a3b8", maxTicksLimit: 6, callback: (v) => fmt(v) } }
         }
       }
     });
