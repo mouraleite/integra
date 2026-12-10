@@ -168,6 +168,18 @@ Pedido do Marcelo: abas menos carregadas, que respondam sem rolar a tela, com fi
 - Documento que já é de um departamento fica inteiro nele. A soma dos departamentos = Todos. O orçado 2027 segue como antes (próxima etapa).
 - **Realizado por departamento** (decisão do Marcelo, 10/12/2026): com departamento ou diretoria escolhidos, o realizado é só o dos títulos daquele departamento no Sienge. O movimento bancário já traz `departamentCosts`; vale o de maior rateio (`OrionRealizado.departamentoSienge`), convertido pelo de-para do cadastro de Departamentos (`deptDoRealizado` em `orion-analise.js`). Sem departamento → Controladoria. Com departamento, usa o resumo gravado com o departamento do Sienge de cada título (`OrionRealizado.buscarRapidoDept`, 10/12/2026, pedido do Marcelo: mesmo padrão do `buscarRapido`). Os meses fechados ficam em `orion_realizado_resumo/e<empresa>_<ano>_dep`, e o último mês do ano atual em `_dep_vivo`, por até 3 horas. Grava o id e o nome do departamento do Sienge, sem título nem cliente; o de-para do cadastro vale na hora. Só a 1ª leitura de cada ano vai ao Sienge inteira (de 1,5 a 3 min). O realizado sem orçado aparece (`realSemRef` em `analiseOrcamentoAnual`). Na tela por área entram os grupos 04, 05 e 01.04 Distratos (11.01 Dividendos e 11.03 Aportes saíram da tela, pedido do Marcelo em 10/12/2026); sem orçado, o realizado só entra em conta de despesa (código começa com 2). "Todos" lê as mesmas empresas (as do orçado e as dos centros de todos os departamentos) e também mostra o realizado sem orçado: Todos = soma dos departamentos no orçado, no forecast e no realizado (conferido em 10/12/2026, jan–jul/26). Não aparecem a frase de explicação do topo nem os avisos da regra e de "não há orçamento" (pedido do Marcelo). Conferido em 10/12/2026: a soma dos departamentos = Todos.
 
+## Filtros da tela por área (10/12/2026)
+
+Pedido do Marcelo: a tela vai ser usada no dia a dia por assistentes, analistas e gerentes das áreas, e precisa ser simples. A barra (`htmlFiltrosArea` em `js/orcamento/orion-analise.js`; só na tela por área, o Acompanhamento geral não mudou) é uma frase:
+"Ver [departamento] de [jan a mês/ano] em [planos] / [o que ver] comparado com [referência]", mais o botão Atualizar.
+- **Sem botão Calcular**: qualquer escolha recalcula sozinha (vale o último pedido, `_req`). A tela abre na última escolha (`localStorage` "oan-area-prefs"); se não houver, no departamento do usuário (e-mail na lista `usuarios` do cadastro de Departamentos); senão, em Todos.
+- **O que ver** (`ver`): "Realizado + forecast X" (padrão, o cálculo de sempre), "Forecast X" (a versão inteira, como foi gravada) ou "Orçado [ano]". Em forecast e orçado, o realizado não é lido; os meses até o corte vêm da própria linha, e o YTD/YTG continua pelo período.
+- **Comparado com** (`base`): Orçado do ano (padrão), **Realizado do ano anterior** (`realizado_ant`), Orçado e Forecast do ano seguinte.
+  - O realizado do ano anterior segue a mesma regra do realizado da tela: Sienge, Visão DFC, contas que começam com 2. Com departamento, vale o departamento do título (`buscarRapidoDept`, gravado).
+- **Plano financeiro** na frase (`planos`, vários, com busca, Marcar todos e Limpar): filtra na tela, sem recalcular.
+- **Mais filtros** numa sanfona: Diretoria (várias, `diretorias`), Empresa, Grupo e Empreendimento, todos no mesmo padrão. Filtros ativos aparecem em etiquetas com × e "Limpar filtros".
+- Campos de 40px alinhados; nomes e rótulos sem cortar.
+
 ## Departamento no orçado 2027 (10/12/2026)
 
 - O orçamento 2027 do Integra (V2, Aprovado, 03/12/2026) é a aba "Importação" de "Base para importação - 2027.xlsm" (bate ao centavo), mas foi gravado sem departamento, no "Orçamento do Integra" (fora do cadastro).

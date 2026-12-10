@@ -10,7 +10,8 @@ function criarOrionAnalise(cfg) {
   return {
   ano: String(new Date().getFullYear()),
   cfg,
-  tipo: cfg.tipoFixo || "DESPESAS", diretoria: "", dept: "TODOS", versao: "", base: "orcamento", corte: null, grupo: "", grupos: [], grpAberto: false, grpBusca: "", cc: "", ccs: [], ccAberto: false, ccBusca: "",
+  tipo: cfg.tipoFixo || "DESPESAS", diretoria: "", dept: "TODOS", versao: "", base: cfg.grupoPermitido ? "orcamento_ano" : "orcamento", corte: null,
+  ver: "real_fc", planos: [], plAberto: false, plBusca: "", diretorias: [], dirAberto: false, dirBusca: "", maisAberto: false, _req: 0, grupo: "", grupos: [], grpAberto: false, grpBusca: "", cc: "", ccs: [], ccAberto: false, ccBusca: "",
   empresas: [], empAberto: false, empBusca: "",
   series: { n: true, ref: true, n_mldu: false, ref_mldu: false }, colunas: "mensal",
   cabs: { orcamentos: null, forecasts: null },
@@ -52,6 +53,43 @@ function criarOrionAnalise(cfg) {
       .oan-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px; vertical-align:middle; }
       .oan-neg { color:#b91c1c; }
       .oan-nav .btn, .oan-nav span { white-space:nowrap; }
+      /* barra em frase da tela por área (10/12/2026): campos de 40px alinhados, textos sem cortar */
+      .oaf { border:1px solid #e2e8f0; border-radius:10px; background:#fff; padding:14px 16px; margin-bottom:12px; box-sizing:border-box; }
+      .oaf-topo { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
+      .oaf-frase { display:flex; flex-direction:column; gap:10px; min-width:0; }
+      .oaf-linha { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+      .oaf-w { font-size:0.9rem; color:#475569; white-space:nowrap; }
+      .oaf select.oaf-sel { height:40px; box-sizing:border-box; border:1px solid #cbd5e1; border-radius:8px; padding:0 10px 0 12px; font-size:0.88rem; font-weight:600; color:#0f172a; background-color:#fff; width:auto; min-width:0; max-width:none; cursor:pointer; margin:0; }
+      .oaf select.oaf-sel:focus { outline:none; border-color:#105436; box-shadow:0 0 0 3px rgba(16,84,54,.12); }
+      .oaf .ml-sel input { font-weight:600; text-overflow:clip; }
+      .oaf-fake { display:inline-flex; align-items:center; height:40px; box-sizing:border-box; padding:0 12px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; color:#94a3b8; font-size:0.88rem; font-weight:600; white-space:nowrap; }
+      .oaf-fake-larga { display:flex; width:100%; }
+      .oaf .ml-emp-filter-btn { height:40px; min-height:40px; box-sizing:border-box; border-color:#cbd5e1; border-radius:8px; font-weight:600; }
+      .oaf-frase .ml-emp-filter { width:auto; min-width:0; max-width:none; flex:none; }
+      .oaf-frase .ml-emp-filter-label { display:none; }
+      .oaf-frase .ml-emp-filter-btn span { overflow:visible; text-overflow:clip; }
+      .oaf .ml-emp-filter-panel { width:max-content; min-width:max(100%, 320px); max-width:min(640px, 90vw); }
+      .oaf .ml-emp-filter-item span { white-space:nowrap; overflow:visible; text-overflow:clip; }
+      .oaf-acao { display:flex; gap:8px; flex-shrink:0; }
+      .oaf-acao .btn.oaf-atualizar { height:40px; min-height:40px; margin:0; padding:0 16px; display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; white-space:nowrap; }
+      .oaf-acao .btn svg { width:16px; height:16px; flex-shrink:0; }
+      .oaf-sanf { margin-top:12px; border:1px solid #e2e8f0; border-radius:8px; }
+      .oaf-sanf-cab { width:100%; display:flex; align-items:center; gap:8px; padding:9px 12px; background:#f8fafc; border:0; border-radius:8px; cursor:pointer; font-size:0.8rem; color:#64748b; text-align:left; flex-wrap:wrap; }
+      .oaf-sanf-cab b { color:#105436; font-size:0.84rem; }
+      .oaf-seta { color:#105436; width:12px; display:inline-block; }
+      .oaf-badge { background:#e7f6ee; color:#105436; border-radius:10px; padding:1px 8px; font-size:0.72rem; font-weight:700; }
+      .oaf-sanf-corpo { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px 14px; padding:12px; align-items:end; border-top:1px solid #e2e8f0; }
+      .oaf-campo { min-width:0; position:relative; }
+      .oaf-sanf-corpo .ml-emp-filter { width:100%; max-width:none; min-width:0; flex:none; }
+      .oaf-sanf-corpo .ml-emp-filter-label { white-space:nowrap; }
+      .oaf-sanf-corpo select.idx-select { width:100% !important; height:40px; box-sizing:border-box; }
+      .oaf-chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px; font-size:0.75rem; }
+      .oaf-chips-t { color:#64748b; }
+      .oaf-chip { border:0; background:#e7f6ee; color:#105436; border-radius:12px; padding:3px 10px; font-size:0.75rem; font-weight:600; cursor:pointer; white-space:nowrap; }
+      .oaf-chip:hover { background:#d1eedd; }
+      .oaf-limpar { border:0; background:none; color:#1b8253; text-decoration:underline; cursor:pointer; font-size:0.75rem; padding:3px 4px; }
+      @media (max-width: 1100px) { .oaf-sanf-corpo { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+      @media (max-width: 700px) { .oaf-topo { flex-direction:column; } .oaf-sanf-corpo { grid-template-columns:1fr; } }
     `;
     document.head.appendChild(st);
   },
@@ -72,11 +110,74 @@ function criarOrionAnalise(cfg) {
       this.cadDep = (await window.OrionStore.ler("departamentos", null)).itens || null;
       if (cfg.grupoPermitido) this.dep2027 = await window.OrionStore.ler("departamento_orcamento_2027", null); // departamento das linhas do orçado 2027
     } catch (e) { this.erro = e.message || String(e); }
+    if (cfg.grupoPermitido && !this.erro) {
+      // abre na última escolha; senão no departamento do usuário (cadastro de Departamentos), senão em Todos
+      const pr = this.lerPrefs() || {};
+      const ids = new Set(((this.cadDep && this.cadDep.departamentos) || []).filter((d) => d.ativo !== false).map((d) => String(d.id)));
+      this.dept = pr.dept && (pr.dept === "TODOS" || ids.has(String(pr.dept))) ? String(pr.dept) : (this.deptDoUsuario() || "TODOS");
+      if (["orcamento_ano", "orcamento", "forecast", "realizado_ant"].indexOf(pr.base) >= 0) this.base = pr.base;
+      if (["real_fc", "forecast", "orcamento"].indexOf(pr.ver) >= 0) this.ver = pr.ver;
+      this.maisAberto = !!pr.maisAberto;
+      return this.calcular();
+    }
     this.render();
   },
 
   limpar() { this.dados = null; this.abertos = {}; this.render(); },
-  set(campo, v) { this[campo] = v; if (["ano"].indexOf(campo) >= 0) { this.versao = ""; this.corte = null; } if (campo === "diretoria") this.dept = "TODOS"; if (campo === "tipo") { this.versao = ""; this.grupo = ""; this.grupos = []; this.cc = ""; this.ccs = []; } if (["tipo", "ano", "dept", "diretoria", "versao", "base", "corte"].indexOf(campo) >= 0) this.limpar(); else this.render(); },
+  set(campo, v) {
+    this[campo] = v;
+    if (["ano"].indexOf(campo) >= 0) { this.versao = ""; this.corte = null; }
+    if (campo === "diretoria" || campo === "diretorias") this.dept = "TODOS";
+    if (campo === "tipo") { this.versao = ""; this.grupo = ""; this.grupos = []; this.cc = ""; this.ccs = []; }
+    if (["tipo", "ano", "dept", "diretoria", "diretorias", "versao", "base", "corte", "ver"].indexOf(campo) >= 0) {
+      // tela por área (10/12/2026): sem botão Calcular, recalcula sozinha
+      if (cfg.grupoPermitido) { this.guardarPrefs(); this.calcular(); } else this.limpar();
+    } else this.render();
+  },
+  /** Período da tela por área: "ano|mês de corte". */
+  setPeriodo(v) {
+    const [a, m] = String(v || "").split("|");
+    if (a && a !== String(this.ano)) { this.ano = a; this.versao = ""; }
+    this.corte = Number(m) || null;
+    this.guardarPrefs(); this.calcular();
+  },
+  /** O que ver: "real_fc|versão" (realizado + forecast), "forecast|versão" ou "orcamento|" (orçado do ano). */
+  setVer(v) {
+    const i = String(v || "").indexOf("|"), modo = i >= 0 ? v.slice(0, i) : v, versao = i >= 0 ? v.slice(i + 1) : "";
+    this.ver = ["real_fc", "forecast", "orcamento"].indexOf(modo) >= 0 ? modo : "real_fc";
+    if (versao) this.versao = versao;
+    if (this.ver === "orcamento" && this.base === "orcamento_ano") this.base = "realizado_ant"; // não compara o orçado com ele mesmo
+    this.guardarPrefs(); this.calcular();
+  },
+  /** Última escolha da tela por área, guardada no navegador (departamento, comparação, o que ver, sanfona). */
+  guardarPrefs() {
+    if (!cfg.grupoPermitido) return;
+    try { localStorage.setItem("oan-area-prefs", JSON.stringify({ dept: this.dept, base: this.base, ver: this.ver, maisAberto: !!this.maisAberto })); } catch (e) { /* sem localStorage */ }
+  },
+  lerPrefs() { try { return JSON.parse(localStorage.getItem("oan-area-prefs") || "null") || null; } catch (e) { return null; } },
+  /** Departamento do cadastro em que o usuário está (lista de e-mails do departamento). */
+  deptDoUsuario() {
+    const email = String((window.OrionStore && OrionStore.usuario && OrionStore.usuario()) || "").trim().toLowerCase();
+    if (!email || !this.cadDep) return "";
+    const d = (this.cadDep.departamentos || []).find((x) => x.ativo !== false && (x.usuarios || []).map((u) => String(u).toLowerCase()).indexOf(email) >= 0);
+    return d ? String(d.id) : "";
+  },
+  alternarMais() { this.maisAberto = !this.maisAberto; this.guardarPrefs(); this.render(); },
+  /** Tira um filtro pela etiqueta (×). */
+  tirarFiltro(campo, id) {
+    const l = (this[campo] || []).filter((x) => String(x) !== String(id) && x !== "__nenhum__" && x !== "__nenhuma__");
+    this[campo] = l;
+    if (campo === "ccs") this.cc = "";
+    this.abertos = {};
+    if (campo === "diretorias") { this.dept = "TODOS"; this.guardarPrefs(); return this.calcular(); }
+    this.render();
+  },
+  limparFiltros() {
+    const recalc = (this.diretorias || []).length > 0;
+    this.planos = []; this.empresas = []; this.grupos = []; this.ccs = []; this.cc = ""; this.diretorias = []; this.abertos = {};
+    if (recalc) { this.dept = "TODOS"; return this.calcular(); }
+    this.render();
+  },
   alternarSerie(k) { this.series[k] = !this.series[k]; this.render(); },
   alternar(id) { this.abertos[id] = !this.abertos[id]; this.render(); },
   /** Expandir / Recolher de uma tabela só: qual = "produto" (Por produto) ou "centro" (Por centro de custo); as duas usam ids "E|". */
@@ -99,6 +200,8 @@ function criarOrionAnalise(cfg) {
   /** Departamentos do filtro: um, ou os da diretoria, ou todos. */
   deptsFiltro() {
     if (this.dept && this.dept !== "TODOS") return [String(this.dept)];
+    const dirs = (this.diretorias || []).filter((x) => x !== "__nenhum__");
+    if ((this.diretorias || []).length && this.cadDep) return (this.cadDep.departamentos || []).filter((d) => dirs.indexOf(String(d.diretoria || "")) >= 0).map((d) => String(d.id));
     if (!this.diretoria || !this.cadDep) return null;
     return (this.cadDep.departamentos || []).filter((d) => String(d.diretoria || "") === this.diretoria).map((d) => String(d.id));
   },
@@ -262,11 +365,14 @@ function criarOrionAnalise(cfg) {
 
   async calcular() {
     const C = this.C(), R = this.R();
+    const req = ++this._req; // vale o último pedido (a tela por área recalcula a cada escolha)
     this.carregando = true; this.erro = ""; this.dados = null; this.render();
     try {
       if (!R) throw new Error("Arquivo do realizado não carregou. Recarregue a página.");
-      const base = this.base === "forecast" || this.base === "orcamento_ano" ? this.base : "orcamento";
-      const ano = Number(this.ano), anoRef = base === "orcamento_ano" ? ano : ano + 1, tipo = this.tipo === "RECEITAS" ? "RECEITAS" : "DESPESAS", nomeT = tipo === "RECEITAS" ? "receitas" : "despesas";
+      const base = ["forecast", "orcamento_ano", "realizado_ant"].indexOf(this.base) >= 0 ? this.base : "orcamento";
+      // o que ver (tela por área): realizado + forecast (padrão), o forecast inteiro ou o orçado do ano
+      const modo = cfg.grupoPermitido && ["forecast", "orcamento"].indexOf(this.ver) >= 0 ? this.ver : "real_fc";
+      const ano = Number(this.ano), anoRef = base === "orcamento_ano" ? ano : base === "realizado_ant" ? ano - 1 : ano + 1, tipo = this.tipo === "RECEITAS" ? "RECEITAS" : "DESPESAS", nomeT = tipo === "RECEITAS" ? "receitas" : "despesas";
       const depts = this.deptsFiltro();
       const doDept = (c) => !depts || depts.indexOf(String(c.departamento ? c.departamento.id : "")) >= 0;
       // 2026: orçado e forecast estão no Corporativo; divide linha a linha pela regra da Controladoria (REGRA_2026)
@@ -290,8 +396,10 @@ function criarOrionAnalise(cfg) {
       Object.keys(this.TIMES_2027).forEach((cc) => { const id = idDe(this.TIMES_2027[cc]); if (id) time27[cc] = id; });
       this.DIRETORES_2027.forEach((cc) => { const id = idDe(this.REGRA_2026.resto); if (id) dir27[cc] = id; });
       const fcN = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: this.versao, tipos: [tipo] });
+      const principal = modo === "orcamento" ? C.documentosVigentes((this.cabs.orcamentos || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "orcamento", tipos: [tipo] }) : fcN;
       let ref, refDesc;
-      if (base === "forecast") { ref = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "forecast", versao: fcN.versao, tipos: [tipo] }); refDesc = `forecast ${anoRef} (${ref.versao || "—"})`; }
+      if (base === "realizado_ant") { ref = { docs: [] }; refDesc = `realizado ${anoRef}`; }
+      else if (base === "forecast") { ref = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "forecast", versao: fcN.versao, tipos: [tipo] }); refDesc = `forecast ${anoRef} (${ref.versao || "—"})`; }
       else { ref = C.documentosVigentes((this.cabs.orcamentos || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "orcamento", tipos: [tipo] }); refDesc = `orçado ${anoRef}${base === "orcamento_ano" ? " (mesmo ano)" : ""}`; }
       // documento de um departamento (não Corporativo) fica inteiro nele; o do Corporativo vai pela regra
       // pesos[conta] = { depto: fração } do realizado de 2026 (contas comuns rateadas, decisão do Marcelo de 10/12/2026)
@@ -327,11 +435,11 @@ function criarOrionAnalise(cfg) {
       const avisos = [];
       if (r26 && r26.faltam.length && (porLinha(ano) || porLinha(anoRef))) avisos.push(`Departamento(s) da regra de 2026 não achado(s) no cadastro: ${r26.faltam.join(", ")} — as contas deles ficam na Controladoria.`);
       if (!fcN.docs.length) avisos.push(`Não há forecast de ${nomeT} de ${ano} — o YTG fica zerado.`);
-      if (!ref.docs.length && !cfg.grupoPermitido) avisos.push(base === "forecast" ? `Não há forecast de ${nomeT} em ${anoRef} com a descrição «${fcN.versao}».` : `Não há orçamento de ${nomeT} de ${anoRef} — a referência fica zerada.`);
+      if (!ref.docs.length && !cfg.grupoPermitido && base !== "realizado_ant") avisos.push(base === "forecast" ? `Não há forecast de ${nomeT} em ${anoRef} com a descrição «${fcN.versao}».` : `Não há orçamento de ${nomeT} de ${anoRef} — a referência fica zerada.`);
       this.passo = "Lendo forecast e referência…"; this.render();
       // lê as linhas sem filtrar; a divisão por departamento vem depois do realizado (pesos das contas comuns)
       const brutoFc = [], brutoRef = [];
-      for (const c of fcN.docs) brutoFc.push({ c, ls: await this.lerLinhas("forecasts", c) });
+      for (const c of principal.docs) brutoFc.push({ c, ls: await this.lerLinhas(modo === "orcamento" ? "orcamentos" : "forecasts", c) });
       for (const c of ref.docs) brutoRef.push({ c, ls: await this.lerLinhas(base === "forecast" ? "forecasts" : "orcamentos", c) });
       const corte = this.corteAtual();
       // empresas: as de todos os documentos lidos (com departamento, o realizado dele pode estar em centros sem orçado
@@ -343,7 +451,9 @@ function criarOrionAnalise(cfg) {
       if (depts || cfg.grupoPermitido) ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => (d.ccs || []).forEach((c) => ccs.push(String(c).replace(/\D/g, ""))));
       const empresas = R.empresasDosCcs([...new Set(ccs)]);
       let real = { alocacoes: [], movimentos: 0 }, realDept = false;
-      if (corte >= 1 && empresas.length) {
+      // forecast ou orçado: o realizado só é lido para o rateio das contas comuns de 2026 (com departamento)
+      const precisaReal = modo === "real_fc" || (!!r26 && ano === 2026);
+      if (precisaReal && corte >= 1 && empresas.length) {
         const comDept = !!(depts && this.cadDep && typeof R.buscarRapidoDept === "function");
         const gravadoDept = comDept && typeof R.temResumoDept === "function" ? await R.temResumoDept(ano, empresas) : false;
         this.passo = `Lendo o realizado de jan a ${this.MESES[corte - 1].toLowerCase()}/${ano} (${empresas.length} empresa(s))${comDept ? (gravadoDept ? " com o departamento de cada título" : " com o departamento de cada título — na primeira vez pode levar alguns minutos; depois fica gravado") : ""}…`; this.render();
@@ -376,11 +486,35 @@ function criarOrionAnalise(cfg) {
           real = typeof R.buscarRapido === "function" ? await R.buscarRapido(ano, corte, empresas) : await R.buscar(ano, corte, empresas); // meses fechados gravados
         }
       }
+      if (modo !== "real_fc") { real = { alocacoes: [], movimentos: 0 }; realDept = false; }
       const nfc = [], refL = [];
       brutoFc.forEach((x) => nfc.push(...filtra(ano, x.c, x.ls)));
-      brutoRef.forEach((x) => refL.push(...filtra(anoRef, x.c, x.ls)));
-      this.dados = { base, tipo, nfc, refL, real, realDept, corte, empresas, versao: fcN.versao, refDesc, anoRef, avisos };
-    } catch (e) { this.erro = e.message || String(e); }
+      if (base === "realizado_ant") {
+        // referência = realizado do ano anterior (pedido do Marcelo, 10/12/2026), pela mesma regra do realizado da tela;
+        // com departamento, pelo departamento do título no Sienge (resumo gravado)
+        if (empresas.length) {
+          const comDept = !!(depts && this.cadDep && typeof R.buscarRapidoDept === "function");
+          this.passo = `Lendo o realizado de ${anoRef} (${empresas.length} empresa(s))${comDept ? " com o departamento de cada título — na primeira vez pode levar alguns minutos; depois fica gravado" : ""}…`; this.render();
+          let al;
+          if (comDept) {
+            const r = await R.buscarRapidoDept(anoRef, 12, empresas), deptDe = this.deptDoRealizado(), memo = new Map();
+            al = r.alocacoes.filter((a) => { const k = a.dep ? a.dep.id + "|" + a.dep.nome : ""; if (!memo.has(k)) memo.set(k, deptDe(a.dep)); return depts.indexOf(memo.get(k)) >= 0; });
+          } else al = (await (typeof R.buscarRapido === "function" ? R.buscarRapido(anoRef, 12, empresas) : R.buscar(anoRef, 12, empresas))).alocacoes;
+          const sinal = tipo === "RECEITAS" ? 1 : -1, contaOk = tipo === "RECEITAS" ? /^1/ : /^2/, mapaRef = new Map();
+          al.forEach((a) => {
+            const cc = String(a.cc).replace(/\D/g, ""), pl = String(a.plano).replace(/\D/g, ""), m = Number(a.mes);
+            if (!contaOk.test(pl) || !(m >= 1 && m <= 12)) return;
+            const k = cc + "|" + pl;
+            if (!mapaRef.has(k)) mapaRef.set(k, { cc, plano: pl, plano_nome: a.nome || "", m: new Array(12).fill(0) });
+            mapaRef.get(k).m[m - 1] += Math.round(sinal * (Number(a.valor) || 0) * 100);
+          });
+          mapaRef.forEach((l) => refL.push(l));
+        }
+      } else brutoRef.forEach((x) => refL.push(...filtra(anoRef, x.c, x.ls)));
+      if (req !== this._req) return; // outro cálculo começou depois deste
+      this.dados = { base, modo, tipo, nfc, refL, real, realDept, corte, empresas, versao: modo === "orcamento" ? "" : fcN.versao, refDesc, anoRef, avisos };
+    } catch (e) { if (req !== this._req) return; this.erro = e.message || String(e); }
+    if (req !== this._req) return;
     this.carregando = false; this.passo = "";
     this.render();
   },
@@ -400,6 +534,21 @@ function criarOrionAnalise(cfg) {
     // filtro de empreendimentos (vários): vazio = todos
     const ccSel = this.ccs.length ? this.ccs.map(String) : (this.cc ? [String(this.cc)] : []);
     if (ccSel.length) { const k = new Set(ccSel); nfc = nfc.filter((l) => k.has(String(l.cc).replace(/\D/g, ""))); refL = refL.filter((l) => k.has(String(l.cc).replace(/\D/g, ""))); }
+    // filtro de planos financeiros (vários; tela por área): vazio = todos
+    if ((this.planos || []).length) {
+      const k = new Set(this.planos.map(String)), okp = (x) => k.has(String(x.plano == null ? "" : x.plano).replace(/\D/g, ""));
+      nfc = nfc.filter(okp); refL = refL.filter(okp); al = al.filter(okp);
+    }
+    // ver o forecast inteiro ou o orçado do ano: os meses até o corte vêm da própria linha (YTD/YTG continuam pelo período)
+    if (d.modo && d.modo !== "real_fc") {
+      const mapaE = F.mapaCcEmpresa(), sg = d.tipo === "RECEITAS" ? 1 : -1;
+      al = [];
+      nfc.forEach((l) => (l.m || []).forEach((v, i) => {
+        if (i >= d.corte || !Number(v)) return;
+        const cc = String(l.cc).replace(/\D/g, "");
+        al.push({ cc, plano: String(l.plano == null ? "" : l.plano).replace(/\D/g, ""), mes: i + 1, valor: (sg * Number(v)) / 100, empresa: mapaE[cc] || "" });
+      }));
+    }
     const grupos = {};
     (R.grupos() || []).forEach((g) => { if (g && g.id) grupos[g.id] = g; });
     // filtro de grupos (vários): escolher um grupo-pai (ex.: 05 DESPESAS) traz todos os filhos (05.01, 05.02…).
@@ -458,13 +607,17 @@ function criarOrionAnalise(cfg) {
   },
   R$(c) { const C = this.C(); const v = C.reais(c); const t = Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 }); return `${v < -0.5 ? "-" : ""}R$ ${t}`; },
 
+  /** Nomes curtos do que se vê e da referência (cartões e cabeçalho da tabela). */
+  rotRef(d) { return (d.base === "forecast" ? "FC " : d.base === "realizado_ant" ? "REAL " : "ORÇ ") + d.anoRef; },
+  rotN(d) { return d.modo === "forecast" ? "FC " + this.ano : d.modo === "orcamento" ? "ORÇ " + this.ano : "REAL " + this.ano; },
+
   htmlCards(a) {
     const d = this.dados;
     const card = (t, sub, p) => {
       const v = p.n - p.ref;
       return `<div class="oan-card"><div style="display:flex;justify-content:space-between"><div><b>${t}</b><div style="color:#64748b">${sub}</div></div>${this.farol(p.n, p.ref)}</div>
-        <div class="l"><span>${this.esc(this.ano)}</span><span class="big">${this.R$(p.n)}</span></div>
-        <div class="l"><span>${d.base === "forecast" ? "FC" : "ORÇ"} ${d.anoRef}</span><span>${this.R$(p.ref)}</span></div>
+        <div class="l"><span>${d.modo && d.modo !== "real_fc" ? this.esc(this.rotN(d)) : this.esc(this.ano)}</span><span class="big">${this.R$(p.n)}</span></div>
+        <div class="l"><span>${this.esc(this.rotRef(d))}</span><span>${this.R$(p.ref)}</span></div>
         <div class="l"><span>VAR</span><span class="${(d.tipo === "RECEITAS" ? v < 0 : v > 0) ? "oan-neg" : ""}">${this.R$(v)} ${p.ref ? ((v / Math.abs(p.ref)) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%" : "100,0%"}</span></div></div>`;
     };
     const t = a.total.per, c = d.corte;
@@ -474,9 +627,9 @@ function criarOrionAnalise(cfg) {
   htmlTabela(a) {
     const d = this.dados;
     const S = this.series;
-    const refT = (d.base === "forecast" ? "FC " : "ORÇ ") + d.anoRef;
+    const refT = this.rotRef(d);
     const blocos = [];
-    if (S.n || S.ref) blocos.push({ n: "n", r: "ref", tn: "REAL " + this.ano, tr: refT, tv: "VAR" });
+    if (S.n || S.ref) blocos.push({ n: "n", r: "ref", tn: this.rotN(d), tr: refT, tv: "VAR" });
     if (S.n_mldu || S.ref_mldu) blocos.push({ n: "n_mldu", r: "ref_mldu", tn: "MLDU REAL", tr: "MLDU " + refT, tv: "VAR MLDU" });
     const colsMes = blocos.reduce((s, b) => s + (S[b.n] ? 1 : 0) + (S[b.r] ? 1 : 0) + 1, 0);
     const c = d.corte;
@@ -547,6 +700,137 @@ function criarOrionAnalise(cfg) {
     try { inp.setSelectionRange(n, n); } catch (e) {}
   },
 
+  /** Planos financeiros que a tela oferece: os do cálculo (orçado, forecast, referência e realizado), dentro dos grupos
+   * da tela (e dos grupos escolhidos, quando houver). Devolve [{ id, label }] por código. */
+  planosDaTela() {
+    const d = this.dados, R = this.R();
+    if (!d || !R) return [];
+    const nomes = new Map();
+    const add = (pl, n) => { const k = String(pl == null ? "" : pl).replace(/\D/g, ""); if (!k) return; if (!nomes.has(k) || (!nomes.get(k) && n)) nomes.set(k, n || ""); };
+    d.nfc.concat(d.refL).forEach((l) => add(l.plano, l.plano_nome));
+    (d.real.alocacoes || []).forEach((a) => add(a.plano, a.nome));
+    const grupos = {};
+    (R.grupos() || []).forEach((g) => { if (g && g.id) grupos[g.id] = g; });
+    const permitidos = this.gruposDaTela(Object.values(grupos)).map((g) => String(g.id));
+    const escolhidos = (this.grupos || []).filter((x) => x !== "__nenhum__");
+    const sel = new Set(escolhidos.length ? escolhidos.filter((x) => permitidos.indexOf(x) >= 0) : permitidos);
+    const dentro = (gid) => { let g = gid, n = 0; while (g && n++ < 20) { if (sel.has(String(g))) return true; g = (grupos[g] || {}).parentId; } return false; };
+    const contaOk = (this.dados.tipo === "RECEITAS") ? /^1/ : /^2/;
+    return [...nomes.entries()].filter(([pl]) => contaOk.test(pl) && dentro(R.grupoDe(pl)))
+      .sort((x, y) => x[0].localeCompare(y[0], "pt-BR", { numeric: true }))
+      .map(([pl, n]) => ({ id: pl, label: `${pl} - ${n || ""}`.trim() }));
+  },
+
+  /** Troca o texto do botão de um MlEmpresaFilter (ex.: "Todos" → "Todos os planos"). */
+  rotuloFiltro(html, texto) {
+    return html.replace(/(<button type="button" class="ml-emp-filter-btn"[^>]*>\s*<span title=")[^"]*(">)[^<]*(<\/span>)/, (m, a, b, c) => a + this.esc(texto) + b + this.esc(texto) + c);
+  },
+
+  /** Barra de filtros da tela por área (10/12/2026, pedido do Marcelo): uma frase com departamento, período, plano,
+   * o que ver e com o que comparar; Diretoria, Empresa, Grupo e Empreendimento numa sanfona; etiquetas com ×. */
+  htmlFiltrosArea(o) {
+    const C = this.C(), ano = Number(this.ano), d = this.dados;
+    const esc = (x) => this.esc(x);
+    const mesesMin = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+    const curto = (v) => { const m = String(v || "").match(/(\d+)\s*\+\s*(\d+)/); return m ? `${m[1]}+${m[2]}` : C.rotuloVersao(v, "forecast"); };
+    // departamento (uma escolha, com busca)
+    const depsAtivos = (this.cadDep && this.cadDep.departamentos || []).filter((x) => x.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    const nomeDep = this.dept && this.dept !== "TODOS" ? ((depsAtivos.find((x) => String(x.id) === String(this.dept)) || {}).nome || "Todos os departamentos") : "Todos os departamentos";
+    const depHtml = window.MlSelectUnico ? window.MlSelectUnico.html({ id: NOME + "-dep", items: depsAtivos.map((x) => ({ id: String(x.id), label: x.nome })), selectedId: this.dept && this.dept !== "TODOS" ? String(this.dept) : "TODOS", todos: { id: "TODOS", label: "Todos os departamentos" }, semId: true, semSeta: true, placeholder: "Digite o departamento", largura: `calc(${Math.max(12, nomeDep.length)}ch + 48px)` }) : "";
+    // período
+    const per = `<select class="oaf-sel" title="Período" onchange="${NOME}.setPeriodo(this.value)">${o.anos.map((a) => `<optgroup label="${a}">${mesesMin.map((m, i) => `<option value="${a}|${i + 1}" ${Number(a) === ano && i + 1 === o.corte ? "selected" : ""}>${i === 0 ? "jan" : "jan a " + m}/${a}</option>`).join("")}</optgroup>`).join("")}</select>`;
+    // plano financeiro (vários, com busca, Marcar todos e Limpar)
+    let plHtml = `<span class="oaf-fake">Todos os planos</span>`;
+    if (d && window.MlEmpresaFilter) {
+      const itens = this.planosDaTela(), sel = (this.planos || []).filter((x) => x !== "__nenhum__");
+      plHtml = window.MlEmpresaFilter.html({ id: NOME + "-pl", label: "Plano financeiro", items: itens, keepOrder: true, selectedIds: this.planos.length ? this.planos : itens.map((x) => x.id), open: !!this.plAberto, query: this.plBusca || "", emptyMeansAll: true, nouns: { singular: "plano", plural: "planos", noMatch: "Nenhum plano com esse código ou nome." } });
+      const txt = !this.planos.length ? "Todos os planos" : this.planos[0] === "__nenhum__" ? "Nenhum plano" : sel.length === 1 ? ((itens.find((x) => x.id === sel[0]) || { label: sel[0] }).label) : `${sel.length} planos`;
+      plHtml = this.rotuloFiltro(plHtml, txt);
+    }
+    // o que ver
+    const optVer = [];
+    o.vs.forEach((v) => optVer.push([`real_fc|${v.descricao}`, `Realizado + forecast ${curto(v.descricao)}`]));
+    o.vs.forEach((v) => optVer.push([`forecast|${v.descricao}`, `Forecast ${curto(v.descricao)}`]));
+    optVer.push(["orcamento|", `Orçado ${ano}`]);
+    const versaoAtual = this.versao || (o.vs[0] ? o.vs[0].descricao : "");
+    const verAtual = this.ver === "orcamento" ? "orcamento|" : `${this.ver === "forecast" ? "forecast" : "real_fc"}|${versaoAtual}`;
+    const verSel = `<select class="oaf-sel" title="O que ver" onchange="${NOME}.setVer(this.value)">${optVer.map(([v, t]) => `<option value="${esc(v)}" ${v === verAtual ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+    // comparado com
+    const optRef = [["orcamento_ano", `Orçado ${ano}`], ["realizado_ant", `Realizado ${ano - 1}`], ["orcamento", `Orçado ${ano + 1}`], ["forecast", `Forecast ${ano + 1}`]].filter(([v]) => !(this.ver === "orcamento" && v === "orcamento_ano"));
+    const refSel = `<select class="oaf-sel" title="Comparado com" onchange="${NOME}.set('base', this.value)">${optRef.map(([v, t]) => `<option value="${v}" ${v === this.base ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+    // sanfona: diretoria, empresa, grupo, empreendimento
+    const diretorias = [...new Set((this.cadDep && this.cadDep.departamentos || []).map((x) => x.diretoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const dirHtml = window.MlEmpresaFilter ? this.rotuloFiltro(window.MlEmpresaFilter.html({ id: NOME + "-dir", label: "Diretoria", items: diretorias.map((x) => ({ id: x, label: x })), keepOrder: true, selectedIds: this.diretorias.length ? this.diretorias : diretorias.slice(), open: !!this.dirAberto, query: this.dirBusca || "", emptyMeansAll: true, nouns: { singular: "diretoria", plural: "diretorias", noMatch: "Nenhuma diretoria com esse nome." } }),
+      !this.diretorias.length ? "Todas" : this.diretorias[0] === "__nenhum__" ? "Nenhuma" : this.diretorias.length === 1 ? this.diretorias[0] : `${this.diretorias.length} diretorias`) : "";
+    const fake = (rot) => `<div class="ml-emp-filter-label">${rot}</div><div class="oaf-fake oaf-fake-larga">Todos</div>`;
+    // etiquetas dos filtros ativos
+    const chips = [];
+    const chip = (campo, id, txt) => chips.push(`<button type="button" class="oaf-chip" title="Tirar este filtro" onclick="${NOME}.tirarFiltro('${campo}', ${esc(JSON.stringify(String(id)))})">${esc(txt)} <span aria-hidden="true">×</span></button>`);
+    const ok = (l) => (l || []).filter((x) => x !== "__nenhum__" && x !== "__nenhuma__");
+    if (d) {
+      const pls = this.planosDaTela();
+      ok(this.planos).forEach((id) => chip("planos", id, "Plano: " + ((pls.find((x) => x.id === id) || { label: id }).label)));
+    }
+    ok(this.diretorias).forEach((id) => chip("diretorias", id, "Diretoria: " + id));
+    ok(this.empresas).forEach((id) => chip("empresas", id, `Empresa: ${id} - ${String((window.OrionFiltros && window.OrionFiltros.nomeEmpresa(id)) || "").toUpperCase()}`));
+    if (d) {
+      const R = this.R(), gr = {};
+      (R.grupos() || []).forEach((g) => { if (g && g.id) gr[g.id] = g; });
+      ok(this.grupos).forEach((id) => { const g = gr[id] || {}; chip("grupos", id, "Grupo: " + `${g.code || g.codigo || ""} ${g.name || g.nome || id}`.trim()); });
+    }
+    const nomesCc = (this.cadDep && this.cadDep.nomesCc) || {};
+    ok(this.ccs).forEach((id) => chip("ccs", id, `Empreendimento: ${id} - ${nomesCc[id] || this.nomeCc(id) || ""}`.trim()));
+    const nMais = ok(this.diretorias).length + ok(this.empresas).length + ok(this.grupos).length + ok(this.ccs).length;
+    const atualizar = `<button type="button" class="btn btn-primary cc-atualizar oaf-atualizar" title="Ler de novo" ${this.carregando ? "disabled" : ""} onclick="${NOME}.calcular()"><i data-lucide="refresh-cw"></i> ${this.carregando ? "Atualizando…" : "Atualizar"}</button>`;
+    return `<div class="oaf">
+      <div class="oaf-topo">
+        <div class="oaf-frase">
+          <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">de</span>${per}<span class="oaf-w">em</span>${plHtml}</div>
+          <div class="oaf-linha">${verSel}<span class="oaf-w">comparado com</span>${refSel}</div>
+        </div>
+        <div class="oaf-acao">${atualizar}</div>
+      </div>
+      <div class="oaf-sanf">
+        <button type="button" class="oaf-sanf-cab" onclick="${NOME}.alternarMais()" aria-expanded="${this.maisAberto ? "true" : "false"}"><span class="oaf-seta">${this.maisAberto ? "▾" : "▸"}</span><b>Mais filtros</b><span>Diretoria · Empresa · Grupo · Empreendimento</span>${nMais ? `<span class="oaf-badge">${nMais} ativo${nMais > 1 ? "s" : ""}</span>` : ""}</button>
+        ${this.maisAberto ? `<div class="oaf-sanf-corpo">
+          <div class="oaf-campo">${dirHtml}</div>
+          <div class="oaf-campo" id="oan-emp">${o.empSlot || fake("Empresa")}</div>
+          <div class="oaf-campo">${d ? o.grpHtml : fake("Grupo")}</div>
+          <div class="oaf-campo">${d ? o.ccHtml : fake("Empreendimento")}</div>
+        </div>` : ""}
+      </div>
+      ${chips.length ? `<div class="oaf-chips"><span class="oaf-chips-t">Filtros ativos:</span>${chips.join("")}<button type="button" class="oaf-limpar" onclick="${NOME}.limparFiltros()">Limpar filtros</button></div>` : ""}
+    </div>`;
+  },
+
+  /** Liga os campos da barra da tela por área depois de cada render. */
+  ligarFiltrosArea() {
+    if (window.lucide && typeof window.lucide.createIcons === "function") { try { window.lucide.createIcons(); } catch (e) { /* sem ícone */ } }
+    if (window.MlSelectUnico && document.getElementById(NOME + "-dep")) {
+      window.MlSelectUnico.bind(NOME + "-dep", { onSelect: (id) => { if (String(id) !== String(this.dept)) this.set("dept", String(id)); } });
+    }
+    const multi = (sufixo, campo, aberto, busca, todos, aoMudar) => {
+      if (!window.MlEmpresaFilter || !document.getElementById(NOME + sufixo)) return;
+      const atuais = () => (this[campo].length ? this[campo].slice() : todos.slice());
+      const fixa = (l) => { const v = l.length >= todos.length ? [] : l; if (aoMudar) return aoMudar(v); this[campo] = v; this.abertos = {}; this.render(); };
+      window.MlEmpresaFilter.bind(NOME + sufixo, {
+        toggleOpen: () => { this[aberto] = !this[aberto]; this.render(); },
+        close: () => { this[aberto] = false; setTimeout(() => this.render(), 0); },
+        setQuery: (q) => { this[busca] = q; this.render(); this.focarBusca(NOME + sufixo); },
+        toggleId: (id, on) => {
+          const l = atuais().filter((x) => x !== "__nenhum__" && x !== String(id));
+          if (on) l.push(String(id));
+          fixa(l.length ? l : ["__nenhum__"]);
+        },
+        selectAll: () => fixa(todos.slice()),
+        selectNone: () => fixa(["__nenhum__"])
+      });
+    };
+    if (this.dados) multi("-pl", "planos", "plAberto", "plBusca", this.planosDaTela().map((x) => x.id));
+    const diretorias = [...new Set(((this.cadDep && this.cadDep.departamentos) || []).map((x) => x.diretoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    multi("-dir", "diretorias", "dirAberto", "dirBusca", diretorias, (v) => this.set("diretorias", v));
+  },
+
   render() {
     const root = this.root();
     if (!root) return;
@@ -570,16 +854,19 @@ function criarOrionAnalise(cfg) {
     const seg = (campo, v, t, atual) => `<button type="button" class="btn ${atual === v ? "btn-primary" : "btn-secondary"}" onclick="${NOME}.set('${campo}', '${v}')">${t}</button>`;
     const nomeT = this.tipo === "RECEITAS" ? "Receita" : "Despesa";
     const a = this.dados ? this.montar() : null;
+    const grpHtml = `${this.dados && window.MlEmpresaFilter ? window.MlEmpresaFilter.html({ id: NOME + "-grp", label: "Grupo", items: grupos.map((g) => ({ id: String(g.id), label: `${g.code || g.codigo || ""} ${g.name || g.nome || g.id}`.trim() })), selectedIds: this.grupos.length ? this.grupos : grupos.map((g) => String(g.id)), open: !!this.grpAberto, query: this.grpBusca || "", emptyMeansAll: true }) : `<label class="ml-emp-filter-label">Grupo</label><div class="ofg-fake">Todos · calcule para filtrar</div>`}`;
+    const ccHtml = `${this.dados && window.MlEmpresaFilter ? window.MlEmpresaFilter.html({ id: NOME + "-cc", label: "Empreendimento", items: ccsDados.map((c) => ({ id: c, label: `${c} - ${nomesCc[c] || this.nomeCc(c) || ""}` })), selectedIds: this.ccs.length ? this.ccs : ccsDados.slice(), open: !!this.ccAberto, query: this.ccBusca || "", emptyMeansAll: true, nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." } }) : this.dados ? `<label class="ml-emp-filter-label">Empreendimento</label><select class="idx-select" onchange="${NOME}.set('ccs', this.value ? [this.value] : [])">${op("", "Todos", this.ccs[0] || "")}${ccsDados.map((c) => op(c, `${c} - ${nomesCc[c] || ""}`, this.ccs[0] || "")).join("")}</select>` : `<label class="ml-emp-filter-label">Empreendimento</label><div class="ofg-fake">Todos · calcule para filtrar</div>`}`;
     root.innerHTML = `
       ${cfg.grupoPermitido ? "" : `<div style="font-size:0.8rem;color:#475569;margin-bottom:10px">YTD real ${this.esc(this.ano)}, YTG forecast, FY contra ${this.base === "forecast" ? "forecast " + (Number(this.ano) + 1) : this.base === "orcamento_ano" ? "orçado " + this.esc(this.ano) + " (mesmo ano: realizado × orçado de jan até o corte; forecast × orçado no restante)" : "orçado " + (Number(this.ano) + 1)}. Cheio e MLDU lado a lado. ${nomeT} positiva.${cfg.grupoPermitido ? " Só os grupos 04 Custos e 05 Despesas da Visão DFC." : ""}</div>`}
+      ${cfg.grupoPermitido ? this.htmlFiltrosArea({ anos, deps, vs, corte, grupos, ccsDados, empSlot, grpHtml, ccHtml }) : `
       <div class="ofg">
         <div class="ofg-sec">O que analisar</div>
         ${cfg.tipoFixo ? "" : `<div class="ofg-f"><label class="ml-emp-filter-label">Tipo</label><select class="idx-select" onchange="${NOME}.set('tipo', this.value)">${op("DESPESAS", "Despesas", this.tipo)}${op("RECEITAS", "Receitas", this.tipo)}</select></div>`}
         <div class="ofg-f"><label class="ml-emp-filter-label">Diretoria</label><select class="idx-select" onchange="${NOME}.set('diretoria', this.value)">${op("", "Todas", this.diretoria)}${diretorias.map((x) => op(x, x, this.diretoria)).join("")}</select></div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Departamento</label><select class="idx-select" onchange="${NOME}.set('dept', this.value)">${op("TODOS", "Todos", this.dept)}${deps.map((d) => op(d.id, d.nome, this.dept)).join("")}</select></div>
         <div class="ofg-f" id="oan-emp">${empSlot || `<label class="ml-emp-filter-label">Empresa</label><div class="ofg-fake" title="A lista de empresas aparece depois de calcular">Todas · calcule para filtrar</div>`}</div>
-        <div class="ofg-f">${this.dados && window.MlEmpresaFilter ? window.MlEmpresaFilter.html({ id: NOME + "-grp", label: "Grupo", items: grupos.map((g) => ({ id: String(g.id), label: `${g.code || g.codigo || ""} ${g.name || g.nome || g.id}`.trim() })), selectedIds: this.grupos.length ? this.grupos : grupos.map((g) => String(g.id)), open: !!this.grpAberto, query: this.grpBusca || "", emptyMeansAll: true }) : `<label class="ml-emp-filter-label">Grupo</label><div class="ofg-fake">Todos · calcule para filtrar</div>`}</div>
-        <div class="ofg-f">${this.dados && window.MlEmpresaFilter ? window.MlEmpresaFilter.html({ id: NOME + "-cc", label: "Empreendimento", items: ccsDados.map((c) => ({ id: c, label: `${c} - ${nomesCc[c] || this.nomeCc(c) || ""}` })), selectedIds: this.ccs.length ? this.ccs : ccsDados.slice(), open: !!this.ccAberto, query: this.ccBusca || "", emptyMeansAll: true, nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." } }) : this.dados ? `<label class="ml-emp-filter-label">Empreendimento</label><select class="idx-select" onchange="${NOME}.set('ccs', this.value ? [this.value] : [])">${op("", "Todos", this.ccs[0] || "")}${ccsDados.map((c) => op(c, `${c} - ${nomesCc[c] || ""}`, this.ccs[0] || "")).join("")}</select>` : `<label class="ml-emp-filter-label">Empreendimento</label><div class="ofg-fake">Todos · calcule para filtrar</div>`}</div>
+        <div class="ofg-f">${grpHtml}</div>
+        <div class="ofg-f">${ccHtml}</div>
         <div class="ofg-sec">Período e comparação</div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Ano</label><select class="idx-select" onchange="${NOME}.set('ano', this.value)">${anos.map((x) => op(x, x, this.ano)).join("")}</select></div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Corte YTD</label><select class="idx-select" onchange="${NOME}.set('corte', this.value)">${this.MESES.map((m, i) => op(i + 1, m.charAt(0) + m.slice(1).toLowerCase(), corte)).join("")}</select></div>
@@ -587,11 +874,13 @@ function criarOrionAnalise(cfg) {
         <div class="ofg-f"><label class="ml-emp-filter-label">Versão do forecast</label><select class="idx-select" onchange="${NOME}.set('versao', this.value)">${vs.map((v, i) => op(v.descricao, this.C().rotuloVersao(v.descricao, "forecast"), this.versao || (i === 0 ? v.descricao : ""))).join("") || "<option>sem forecast</option>"}</select></div>
         <div class="ofg-acao"><button type="button" class="btn btn-primary" ${this.carregando || !this.cabs.forecasts ? "disabled" : ""} onclick="${NOME}.calcular()">${this.carregando ? "Calculando..." : "Calcular"}</button></div>
       </div>
+      `}
       ${this.erro ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:12px">${this.esc(this.erro)}</div>` : ""}
       ${this.dados && this.dados.avisos.length ? `<div style="padding:8px 12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;margin-bottom:10px;font-size:0.78rem">${this.dados.avisos.map((x) => this.esc(x)).join("<br>")}</div>` : ""}
       ${this.carregando ? `<div style="text-align:center;padding:30px;color:#64748b;"><div class="spinner" style="margin:0 auto 15px;"></div><p>${this.esc(this.passo || "Calculando…")}</p></div>` : ""}
-      ${a ? this.htmlCards(a) + `<div style="font-size:0.7rem;color:#64748b;margin:-4px 0 8px">SEMÁFORO <span class="oan-dot" style="background:#cbd5e1"></span>Imaterial (&lt; R$ 5 mil) <span class="oan-dot" style="background:#10b981"></span>Favorável ou ≤ 5% <span class="oan-dot" style="background:#fbbf24"></span>Atenção (≤ 10%) <span class="oan-dot" style="background:#ef4444"></span>Acima do limite <span class="oan-dot" style="background:#0ea5e9"></span>Novo · Referência: ${this.esc(this.dados.refDesc)} · forecast ${this.esc(this.dados.versao || "—")} · ${this.dados.real.movimentos} movimentos do caixa${a.semGrupo && !cfg.grupoPermitido ? ` · <b style="color:#92400e">${a.semGrupo} linha(s) com conta sem grupo na Visão DFC: aparecem no grupo "99 FORA DA VISÃO DFC" (ajuste em Configurações gerais › Plano Financeiro e Visões)</b>` : ""}</div>` + this.htmlTabela(a) : (this.carregando ? "" : `<div style="font-size:0.8rem;color:#64748b">Escolha os filtros e clique em Calcular. O realizado é lido do Sienge na hora (até o corte).</div>`)}`;
+      ${a ? this.htmlCards(a) + `<div style="font-size:0.7rem;color:#64748b;margin:-4px 0 8px">SEMÁFORO <span class="oan-dot" style="background:#cbd5e1"></span>Imaterial (&lt; R$ 5 mil) <span class="oan-dot" style="background:#10b981"></span>Favorável ou ≤ 5% <span class="oan-dot" style="background:#fbbf24"></span>Atenção (≤ 10%) <span class="oan-dot" style="background:#ef4444"></span>Acima do limite <span class="oan-dot" style="background:#0ea5e9"></span>Novo · Referência: ${this.esc(this.dados.refDesc)} · forecast ${this.esc(this.dados.versao || "—")} · ${this.dados.real.movimentos} movimentos do caixa${a.semGrupo && !cfg.grupoPermitido ? ` · <b style="color:#92400e">${a.semGrupo} linha(s) com conta sem grupo na Visão DFC: aparecem no grupo "99 FORA DA VISÃO DFC" (ajuste em Configurações gerais › Plano Financeiro e Visões)</b>` : ""}</div>` + this.htmlTabela(a) : (this.carregando || cfg.grupoPermitido ? "" : `<div style="font-size:0.8rem;color:#64748b">Escolha os filtros e clique em Calcular. O realizado é lido do Sienge na hora (até o corte).</div>`)}`;
     if (this.dados && window.OrionFiltros) window.OrionFiltros.bind(this, NOME, this.dados.empresas);
+    if (cfg.grupoPermitido) this.ligarFiltrosArea();
     if (this.dados && window.MlEmpresaFilter && document.getElementById(NOME + "-cc")) {
       const todosCc = ccsDados.slice();
       const atuaisCc = () => (this.ccs.length ? this.ccs.slice() : todosCc.slice());
