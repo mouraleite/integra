@@ -95,9 +95,10 @@ main { padding: 14px 16px 40px; max-width: 640px; margin: 0 auto; }
 .gv-num { font-size: 1.35rem; font-weight: 800; color: var(--texto); line-height: 1.1; margin-top: 4px; }
 .gv-rot { font-size: .76rem; font-weight: 600; color: var(--suave); margin-top: 2px; }
 .ct-pago { margin: 12px 0 4px; }
-.ct-pago-nums { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 8px; text-align: center; }
-.ct-pago-nums small { display: block; color: var(--suave); font-size: .72rem; font-weight: 700; }
-.ct-pago-nums b { font-size: .98rem; }
+.ct-pago-nums { display: grid; gap: 0; margin: 10px 4px 0; border-top: 1px solid #e5ece8; }
+.ct-pago-nums > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 8px 2px; border-bottom: 1px solid #e5ece8; }
+.ct-pago-nums small { color: var(--suave); font-size: .84rem; font-weight: 600; }
+.ct-pago-nums b { font-size: 1rem; white-space: nowrap; }
 .ct-lista { padding: 10px 10px 6px; }
 .ct-lista-cab { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 4px 8px; }
 .ct-lista-cab b { color: var(--verde); }
@@ -140,6 +141,11 @@ label.parc.sel { cursor: pointer; }
 .obra-etapas .et b { display: block; margin-top: 3px; font-size: .74rem; }
 .obra-etapas .et small { color: var(--suave); }
 .canais { display: grid; gap: 8px; margin-top: 6px; }
+.canal-duplo > span:last-child { flex: 1; min-width: 0; }
+.canal-acoes { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.btn-canal { flex: 1; min-width: 110px; text-align: center; padding: 9px 10px; border-radius: 10px; background: var(--claro); color: var(--verde); font-weight: 700; font-size: .88rem; text-decoration: none; border: 1px solid #bfe0cc; }
+.btn-canal.wa { background: #e7f8ee; color: #128c4a; border-color: #b8e8cb; }
+.btn-canal.waze { background: #e8f6fd; color: #0a6c94; border-color: #bfe3f3; }
 .canal { display: flex; align-items: center; gap: 10px; border: 1px solid #dbe7df; border-radius: 12px; padding: 10px 12px; text-decoration: none; color: var(--texto); background: #fbfdfc; }
 .canal .ic { font-size: 1.2rem; }
 .canal b { display: block; font-size: .9rem; word-break: break-all; }

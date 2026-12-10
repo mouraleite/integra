@@ -398,10 +398,12 @@
   }
 
   const CANAIS = `<div class="canais">
-      <a class="canal" href="tel:40202109"><span class="ic">📞</span><span><b>4020-2109</b><small>Telefone e WhatsApp · central de relacionamento</small></span></a>
+      <div class="canal canal-duplo"><span class="ic">📞</span><span><b>4020-2109</b><small>Telefone e WhatsApp · central de relacionamento</small>
+        <span class="canal-acoes"><a class="btn-canal" href="tel:40202109">📞 Ligar</a><a class="btn-canal wa" href="https://wa.me/5540202109" target="_blank" rel="noopener">💬 WhatsApp</a></span></span></div>
       <a class="canal" href="mailto:relacionamento@mouraleite.com.br"><span class="ic">✉️</span><span><b>relacionamento@mouraleite.com.br</b><small>E-mail</small></span></a>
       <a class="canal" href="https://www.mouraleite.com.br/portaldocliente/" target="_blank" rel="noopener"><span class="ic">🌐</span><span><b>Portal do Cliente</b><small>mouraleite.com.br</small></span></a>
-      <div class="canal"><span class="ic">🏢</span><span><b>Escritórios Moura Leite</b><small>Se preferir, procure um dos nossos escritórios.</small></span></div>
+      <div class="canal canal-duplo"><span class="ic">🏢</span><span><b>Escritórios Moura Leite</b><small>Se preferir, procure um dos nossos escritórios. Veja como chegar:</small>
+        <span class="canal-acoes"><a class="btn-canal" href="https://www.google.com/maps/search/?api=1&amp;query=Moura%20Leite%20Loteamentos" target="_blank" rel="noopener">🗺️ Google Maps</a><a class="btn-canal waze" href="https://waze.com/ul?q=Moura%20Leite%20Loteamentos&amp;navigate=yes" target="_blank" rel="noopener">🚗 Waze</a></span></span></div>
     </div>`;
   function painelCanais() { painel("Canais de atendimento", CANAIS); }
 
