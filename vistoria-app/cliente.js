@@ -270,7 +270,8 @@
       ${D.contratos.length ? `<div class="sec-tit">Seus contratos</div><div class="res-lista">${resumo}</div>` : semContrato}
       <div class="sec-tit">Acesso rápido</div>
       <div class="geral">
-        ${atalho('data-aba="contratos"', "🧾", "Boletos e extrato", "Na aba Contratos", " larga")}
+        ${atalho('id="g-boleto"', "🧾", "Boleto", "2ª via ou atualizado")}
+        ${atalho('id="g-extrato"', "📄", "Extrato", "PDF do contrato")}
       </div>${htmlCasaPropria()}`;
   }
 
@@ -298,6 +299,8 @@
     const ga = document.getElementById("g-atend"); if (ga) ga.onclick = () => painelAtendimento();
     const gc = document.getElementById("g-canais"); if (gc) gc.onclick = painelCanais;
     const gd = document.getElementById("g-dados"); if (gd) gd.onclick = painelDados;
+    const gb = document.getElementById("g-boleto"); if (gb) gb.onclick = () => rapidoBoleto();
+    const ge = document.getElementById("g-extrato"); if (ge) ge.onclick = () => rapidoExtrato(ge);
     const gia = document.getElementById("g-ia"); if (gia) gia.onclick = painelChat;
     app.querySelectorAll("[data-ia]").forEach((b) => { b.onclick = painelChat; });
     app.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => irAba(b.getAttribute("data-aba"), b.getAttribute("data-t")); });
@@ -406,8 +409,30 @@
     </div>`;
   }
 
+  /* 10/12/2026: Acesso rápido do Início. Boleto e extrato sem sair da tela: com um contrato vai direto; com mais de
+     um, pergunta de qual lote num painel e gera ali mesmo. */
+  function escolherLote(titulo, lista, fazer) {
+    painel(titulo, `<p class="sub" style="margin:0 0 10px">De qual lote?</p><div class="lista-acoes">${lista.map((c) => `<button type="button" class="acao-linha" data-lote="${esc(c.titulo)}">
+        <span class="al-ic">🏡</span><span class="al-tx"><b>${esc((c.unidades || []).join(", ") || "Título " + c.titulo)}</b><small>${esc(c.empreendimento || "")}${ehQuitado(c) ? " · quitado" : ""}</small></span><span class="al-seta">›</span></button>`).join("")}</div>`,
+      (r) => r.querySelectorAll("[data-lote]").forEach((b) => { b.onclick = () => fazer(est.dados.contratos.find((x) => x.titulo === b.getAttribute("data-lote")), b); }));
+  }
+  function rapidoBoleto() {
+    const lista = (est.dados.contratos || []).filter((c) => !c.erro && ((c.vencidas || []).length || c.qtdAVencer));
+    if (!lista.length) return painel("Boleto", `<p class="sub">Você não tem parcelas em aberto. 🎉</p>`);
+    if (lista.length === 1) return painelBoletos(lista[0]);
+    escolherLote("Boleto", lista, (c) => painelBoletos(c));
+  }
+  function rapidoExtrato(btn) {
+    const lista = (est.dados.contratos || []).filter((c) => !c.erro);
+    if (!lista.length) return;
+    if (lista.length === 1) return baixarExtrato(lista[0], btn);
+    escolherLote("Extrato", lista, (c, b) => baixarExtrato(c, b));
+  }
+
   async function baixarExtrato(c, b) {
-    const txt = b.innerHTML; b.disabled = true; b.innerHTML = `<span class="ic">⏳</span><b>Gerando…</b><small>aguarde</small>`;
+    const txt = b.innerHTML; b.disabled = true;
+    const sm = b.classList.contains("acao-linha") && b.querySelector(".al-tx small");
+    if (sm) sm.textContent = "⏳ Gerando o extrato…"; else b.innerHTML = `<span class="ic">⏳</span><b>Gerando…</b><small>aguarde</small>`;
     try { abrirPdf(await api("extrato", { titulo: c.titulo })); }
     catch (e) { alert(e.message); }
     b.disabled = false; b.innerHTML = txt;
