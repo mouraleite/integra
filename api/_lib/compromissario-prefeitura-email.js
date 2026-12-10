@@ -8,6 +8,7 @@
      /api/email-aberto). As confirmações entram na mesma conferência da Central (central-email-confirmacoes);
    - grava o envio em compromissario_prefeitura_envios/<id> (configuracoes), com os caminhos dos anexos para consulta.
    POST { acao: "enviar", id, destino ("prefeitura" | "associacao"), cidade, para, assunto, texto, anexos: [{ nome, caminho, tipo }], itens: [{ id, unidade, tipo }] }
+   POST { acao: "registrar", id, destino, cidade, competencia, dia, itens } -> notificação feita fora do Integra (sem e-mail)
    POST { acao: "listar", destino, competencia?, cidade? } -> { envios } (só os do destino pedido)
    POST { acao: "status", ids: [...] } -> { envios: { id: { ...registro sem o corpo } } }
    POST { acao: "ver", id } -> { envio } (com o corpo do e-mail) */
@@ -212,6 +213,30 @@ async function enviar(req, res, corpo) {
   return responder(res, 200, { ok: true, envio: resumo(registro), remetente, remetenteLiberado: remetente === REMETENTE, motivoPadrao });
 }
 
+// Notificação feita fora do Integra (competências retroativas): só registra a data, sem e-mail.
+async function registrarManual(req, res, corpo) {
+  const id = String(corpo.id || "");
+  if (!ID_OK.test(id)) return responder(res, 400, { error: "Identificador do registro inválido." });
+  const dia = String(corpo.dia || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia > new Date().toISOString().slice(0, 10)) {
+    return responder(res, 400, { error: "Data da notificação inválida." });
+  }
+  const itens = (Array.isArray(corpo.itens) ? corpo.itens : []).slice(0, 200).map((x) => ({
+    id: String((x && x.id) || "").slice(0, 60), unidade: String((x && x.unidade) || "").slice(0, 80), tipo: String((x && x.tipo) || "").slice(0, 40)
+  }));
+  if (!itens.length) return responder(res, 400, { error: "Nenhum movimento informado." });
+  const ja = await lerDoc(id);
+  if (ja) return responder(res, 200, { ok: true, envio: resumo(ja) });
+  const registro = {
+    status: "enviado", manual: true, em: dia + "T12:00:00.000Z", dia, registradoEm: new Date().toISOString(),
+    por: String(req.integraEmail || "").toLowerCase().slice(0, 120), destino: destinoDe(corpo.destino),
+    cidade: String(corpo.cidade || "").slice(0, 120), competencia: String(corpo.competencia || "").slice(0, 7),
+    de: "", caixa: "", cc: "", para: "", assunto: "", anexos: [], itens, erro: ""
+  };
+  await gravarDoc(id, registro);
+  return responder(res, 200, { ok: true, envio: resumo(registro) });
+}
+
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });
   let corpo;
@@ -219,6 +244,7 @@ module.exports = async function handler(req, res) {
   const acao = String((corpo && corpo.acao) || "");
   try {
     if (acao === "enviar") return await enviar(req, res, corpo);
+    if (acao === "registrar") return await registrarManual(req, res, corpo);
     if (acao === "status") {
       const ids = (Array.isArray(corpo.ids) ? corpo.ids : []).map(String).filter((x) => ID_OK.test(x)).slice(0, 300);
       const envios = {};

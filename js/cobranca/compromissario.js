@@ -186,6 +186,8 @@ const CompromissarioApp = {
   USA_REQUERIMENTO: true,
   USA_COPIAS: false,
   EMAIL_EXEMPLO: 'protocolo@cidade.sp.gov.br',
+  /** Última competência (AAAA-MM) com o botão "Já notificado"; vazio = sem o botão. */
+  NOTIFICACAO_RETROATIVA_ATE: '',
   T: { org: 'prefeitura', orgs: 'prefeituras', Org: 'Prefeitura', Orgs: 'Prefeituras', grupo: 'Cidade', grupos: 'Cidades' },
 
   state: compromissarioInitialState(),
@@ -1258,8 +1260,15 @@ const CompromissarioApp = {
     this.renderFollowupTab({ skipHydrate: true });
   },
 
+  canalLabel(f) {
+    if (f && f.channel === 'portal') return 'Portal';
+    if (f && f.channel === 'manual') return 'Fora do Integra';
+    return 'E-mail';
+  },
+
   followupEmailStatusText(f) {
     if (!f) return '';
+    if (f.channel === 'manual') return 'Notificado fora do Integra';
     if (!f.envioId) {
       return f.channel === 'email' ? 'Sem registro' : (f.channel === 'portal' ? 'Portal' : '—');
     }
@@ -1303,7 +1312,7 @@ const CompromissarioApp = {
         f.city || '',
         f.type || '',
         f.unit || f.contractLabel || f.id || '',
-        f.channel === 'portal' ? 'Portal' : 'E-mail',
+        this.canalLabel(f),
         this.followupEmailStatusText(f),
         f.protocol || '',
         f.status === 'concluido' ? 'Concluído' : 'Aguardando ' + this.T.org,
@@ -1358,14 +1367,14 @@ const CompromissarioApp = {
         <td class="cc-nome"><strong>${this.escHtml(f.city || '—')}</strong></td>
         <td>${this.escHtml(f.type || '—')}</td>
         <td title="${this.escHtml(unidade)}">${this.escHtml(unidade)}</td>
-        <td>${this.escHtml(f.channel === 'portal' ? 'Portal' : 'E-mail')}</td>
+        <td>${this.escHtml(this.canalLabel(f))}</td>
         <td class="comp-fu-email">${this.followupEmailHtml(f)}</td>
         <td class="comp-fu-prot">
           <input type="text" class="comp-fu-input" value="${this.escHtml(f.protocol || '')}" placeholder="Nº protocolo"
             onchange="${this.G}.setMovementProtocol('${this.escHtml(f.id)}', this.value)">
         </td>
         <td><span class="comp-pref-pill ${done ? 'is-ok' : 'is-wait'}">${done ? 'Concluído' : 'Aguardando ' + this.T.org}</span></td>
-        <td class="is-right">${f.envioId ? `<button type="button" class="tvig-ico" title="Ver e-mail e anexos" onclick="${this.G}.verEnvioPrefeitura('${this.escHtml(f.envioId)}')"><i data-lucide="mail" style="width:16px;height:16px;"></i></button>` : ''}${done ? '' : `<button type="button" class="tvig-ico" title="Marcar como concluído" onclick="${this.G}.markFollowupDone('${this.escHtml(f.id)}')"><i data-lucide="circle-check" style="width:16px;height:16px;"></i></button>`}</td>
+        <td class="is-right">${f.envioId && f.channel !== 'manual' ? `<button type="button" class="tvig-ico" title="Ver e-mail e anexos" onclick="${this.G}.verEnvioPrefeitura('${this.escHtml(f.envioId)}')"><i data-lucide="mail" style="width:16px;height:16px;"></i></button>` : ''}${done ? '' : `<button type="button" class="tvig-ico" title="Marcar como concluído" onclick="${this.G}.markFollowupDone('${this.escHtml(f.id)}')"><i data-lucide="circle-check" style="width:16px;height:16px;"></i></button>`}</td>
       </tr>`;
     }).join('') : `<tr><td colspan="9" style="text-align:center;padding:30px;white-space:normal;">${this.escHtml(emptyMsg)}</td></tr>`;
     const pendentes = rows.filter((f) => f.status !== 'concluido').length;
@@ -1434,6 +1443,7 @@ const CompromissarioApp = {
   /* 08/12/2026: situação do e-mail enviado pelo Integra (como na Central de e-mail): enviado, entregue, aberto
      (rastreio), lido (recibo de leitura) ou não entregue. Os dados vêm de compromissario_prefeitura_envios. */
   followupEmailHtml(f) {
+    if (f.channel === 'manual') return '<span class="comp-fu-mail is-off" title="Registrado pelo botão Já notificado (competência retroativa).">Notificado fora do Integra</span>';
     if (!f.envioId) return f.channel === 'email' ? '<span class="comp-fu-mail is-off" title="Enviado antes de 08/12/2026 pelo rascunho do Outlook: sem registro.">Sem registro</span>' : '—';
     const e = (this.state.envios || {})[f.envioId];
     if (!e) return '<span class="comp-fu-mail is-off">Carregando…</span>';
@@ -1915,7 +1925,7 @@ const CompromissarioApp = {
       type: String(row.tipo || 'Movimento'),
       contractLabel: String(row.id || id),
       unit: String(row.unidade || ''),
-      channel: 'email',
+      channel: envio.manual ? 'manual' : 'email',
       protocol: '',
       notifiedAt: envio.em || new Date().toISOString(),
       status: 'aguardando',
@@ -2172,6 +2182,11 @@ const CompromissarioApp = {
       const viaPortal = this.cityUsesPortal(cityCfg);
       actionHtml = `<button type="button" class="comp-mov-btn ${already ? 'is-done' : 'is-notify'}" onclick="${this.G}.sendEmail('${id}')" title="${already ? 'Comunicação já realizada' : 'Iniciar Comunicação'}">
               <i data-lucide="${already ? 'check-check' : (viaPortal ? 'external-link' : 'mail')}" style="width: 14px;"></i> ${already ? 'Notificado' : (viaPortal ? 'Portal' : 'Notificar')}
+            </button>`;
+    }
+    if (!skipNotify && !already && this.competenciaRetroativa()) {
+      actionHtml += `<button type="button" class="comp-mov-btn is-done" onclick="${this.G}.openNotificadoManual('${id}')" title="Notificação feita fora do Integra: informe a data para registrar no Follow-up">
+              <i data-lucide="calendar-check" style="width: 14px;"></i> Já notificado
             </button>`;
     }
     const viaPortal = this.cityUsesPortal(cityCfg);
@@ -4361,6 +4376,101 @@ const CompromissarioApp = {
     }
   },
 
+  /** Competências até NOTIFICACAO_RETROATIVA_ATE aceitam registrar notificação feita fora do Integra. */
+  competenciaRetroativa() {
+    const ate = String(this.NOTIFICACAO_RETROATIVA_ATE || '');
+    const mes = this.competenciaValue();
+    return !!(ate && mes && mes <= ate);
+  },
+
+  openNotificadoManual(id) {
+    const c = (this.state.contracts || []).find((x) => String(x.id) === String(id));
+    if (!c) return;
+    const existing = document.getElementById('comp-manual-modal');
+    if (existing) existing.remove();
+    const hoje = new Date();
+    const hojeIso = new Date(hoje.getTime() - hoje.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    document.body.insertAdjacentHTML('beforeend', `
+      <div id="comp-manual-modal" class="modal-overlay active" style="z-index:10000;">
+        <div class="modal-box" style="width:min(460px,94vw);padding:0;display:flex;flex-direction:column;" onclick="event.stopPropagation()">
+          <div class="modal-header" style="margin:0;padding:16px 20px;">
+            <h3 style="margin:0;font-size:1.05rem;">Já notificado — ${this.escHtml(this.cityOfContract(c))}</h3>
+            <button type="button" class="btn btn-fechar" id="comp-manual-x">Fechar</button>
+          </div>
+          <div style="padding:18px 20px;display:flex;flex-direction:column;gap:12px;">
+            <p class="comp-pref-help" style="margin:0;">
+              Unidade <strong>${this.escHtml(this.unitNameOf(c) || String(c.id))}</strong> (${this.escHtml(c._movementType || c._operationType || 'Movimento')}).
+              Informe a data em que a ${this.T.org} foi notificada. O movimento fica como notificado e entra no Follow-up para acompanhamento. Nenhum e-mail é enviado.
+            </p>
+            <div>
+              <label class="tvig-comp-label" for="comp-manual-dia">Data da notificação</label>
+              <input type="date" id="comp-manual-dia" class="form-control comp-cfg-input" max="${hojeIso}">
+              <p id="comp-manual-err" style="display:none;margin:6px 0 0;font-size:0.78rem;color:#b91c1c;">Informe uma data até hoje.</p>
+            </div>
+          </div>
+          <div class="tvig-editor-foot">
+            <button type="button" class="btn btn-cancel" id="comp-manual-cancel">Cancelar</button>
+            <button type="button" class="btn btn-primary" id="comp-manual-ok">Confirmar</button>
+          </div>
+        </div>
+      </div>`);
+    const modal = document.getElementById('comp-manual-modal');
+    const input = document.getElementById('comp-manual-dia');
+    const err = document.getElementById('comp-manual-err');
+    const btnOk = document.getElementById('comp-manual-ok');
+    const fechar = () => { if (modal) modal.remove(); };
+    const confirmar = async () => {
+      const dia = String((input && input.value) || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia > hojeIso) {
+        if (err) err.style.display = 'block';
+        if (input) input.focus();
+        return;
+      }
+      if (btnOk) { btnOk.disabled = true; btnOk.textContent = 'Gravando…'; }
+      const ok = await this.registrarNotificacaoManual(c, dia);
+      if (ok) fechar();
+      else if (btnOk) { btnOk.disabled = false; btnOk.textContent = 'Confirmar'; }
+    };
+    document.getElementById('comp-manual-x').onclick = fechar;
+    document.getElementById('comp-manual-cancel').onclick = fechar;
+    if (btnOk) btnOk.onclick = confirmar;
+    if (input) {
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); confirmar(); }
+        if (ev.key === 'Escape') fechar();
+      });
+      setTimeout(() => { try { input.focus(); } catch (e) {} }, 0);
+    }
+  },
+
+  async registrarNotificacaoManual(c, dia) {
+    const id = 'cp-' + dia.replace(/-/g, '') + '-m' + Math.random().toString(36).slice(2, 10);
+    const cidade = this.cityOfContract(c);
+    try {
+      const res = await fetch('/api/compromissario-prefeitura-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          acao: 'registrar', id, destino: this.DESTINO, cidade, competencia: this.competenciaValue(), dia,
+          itens: [{ id: String(c.id), unidade: this.unitNameOf(c) || '', tipo: c._movementType || c._operationType || '' }]
+        })
+      });
+      let j = {};
+      try { j = await res.json(); } catch (e) {}
+      if (!res.ok || !j.ok) throw new Error(j.error || ('Falha ao registrar (' + res.status + ').'));
+      if (j.envio) this.state.envios = Object.assign(this.state.envios || {}, { [id]: Object.assign({ id }, j.envio) });
+      this.markNotifiedId(c.id, true);
+      localStorage.setItem(this.NOTIFIED_LS_KEY, JSON.stringify(this.state.notifiedContracts));
+      this.recordFollowup(c, { channel: 'manual', city: cidade, status: 'aguardando', envioId: id, notifiedAt: dia + 'T12:00:00.000Z' });
+      this.renderTable();
+      return true;
+    } catch (e) {
+      alert('Não foi possível registrar a notificação: ' + ((e && e.message) || e));
+      return false;
+    }
+  },
+
   askPortalProtocol(cityName, movementId) {
     // Mantido por compatibilidade: o fluxo atual usa openPortalProtocolModal (obrigatório).
     return movementId ? this.protocolOf(movementId) : '';
@@ -5119,6 +5229,7 @@ const CompromissarioAssocApp = Object.assign(Object.create(CompromissarioApp), {
   USA_REQUERIMENTO: false,
   USA_COPIAS: true,
   EMAIL_EXEMPLO: 'administracao@associacao.com.br',
+  NOTIFICACAO_RETROATIVA_ATE: '2026-11',
   T: { org: 'associação', orgs: 'associações', Org: 'Associação', Orgs: 'Associações', grupo: 'Loteamento', grupos: 'Loteamentos' },
   state: compromissarioInitialState(),
 
