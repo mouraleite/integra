@@ -217,7 +217,7 @@
         <small>${est.minAtraso ? `${int(comAtraso.length)} lotes com mais de ${int(est.minAtraso)} dias de atraso` : "Arraste para ver só quem tem mais dias de atraso"}</small>
       </div>
       <div class="card rk-graf"><div class="vd-tit">Quantos podem cair por mês</div><div class="rk-graf-box"><canvas id="rk-chart"></canvas></div>
-        <small class="rk-graf-dica">${colMes ? `Mostrando só ${esc(colMes.nome)}. <button type="button" id="rk-mes-x">Ver todos os meses</button>` : `Toque numa barra para ver os lotes daquele mês, ou na legenda para ver só 0% pago ou só entrada. ${esc(cols[0].nome)} inclui quem já pode ser distratado agora (o prazo já passou).`}</small></div>
+        <small class="rk-graf-dica">${colMes ? `Mostrando só ${esc(colMes.nome)}. <button type="button" id="rk-mes-x">Ver todos os meses</button>` : ""}</small></div>
       <div class="rk-chips">${chips}</div>
       <p class="rk-legenda">NEX = notificação extrajudicial: a carta que avisa o cliente que o contrato será cancelado se a dívida não for paga no prazo.</p>
       <div class="vd-busca"><input type="search" id="rk-busca" placeholder="Buscar empreendimento, cliente ou lote" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="rk-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>

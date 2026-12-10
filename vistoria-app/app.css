@@ -727,3 +727,15 @@ button.ini-obra { width: 100%; background: transparent; border: 0; border-top: 1
 .mk-plano.on { background: var(--claro); border-radius: 8px; padding-left: 8px; padding-right: 8px; }
 .mk-pags-card { padding: 10px 12px; }
 .mk-pags-tit { display: flex; justify-content: space-between; font-size: 0.88rem; margin-bottom: 6px; }
+/* Obras 10/12/2026: prazo mais limpo (dias, uma barra, duas datas) */
+.ob-p3-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; margin-bottom: 10px; }
+.ob-p3-top > div { display: flex; align-items: baseline; gap: 6px; }
+.ob-p3-top b { font-size: 2rem; line-height: 1; color: var(--verde); letter-spacing: -0.02em; }
+.ob-p3-top span { font-size: 0.82rem; color: var(--suave); font-weight: 600; }
+.ob-p3-top em { font-style: normal; font-size: 0.74rem; font-weight: 700; color: #475569; background: #f1f5f9; border-radius: 99px; padding: 2px 8px; white-space: nowrap; }
+.ob-p3-barra { height: 10px; background: #e8efeb; border-radius: 99px; overflow: hidden; }
+.ob-p3-barra i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #86efac, #1b8253); }
+.ob-p3.alerta .ob-p3-top b { color: #c2410c; } .ob-p3.alerta .ob-p3-barra i { background: linear-gradient(90deg, #fcd34d, #ea580c); }
+.ob-p3.ruim .ob-p3-top b { color: #b91c1c; } .ob-p3.ruim .ob-p3-barra i { background: #dc2626; }
+.ob-p3-pe { display: flex; justify-content: space-between; margin-top: 6px; font-size: 0.72rem; color: var(--suave); }
+.ob-p3-pe span:last-child { font-weight: 700; color: #334155; }

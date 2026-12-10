@@ -217,7 +217,7 @@
             <div><em>No ano · ${esc(ytd)}</em><b class="${k.cls}">${int(k.a)}</b><span>${variacao(k.a, k.aa, k.inv)}</span></div>
           </div></div>`).join("")}
       </div>
-      <div class="card vd-graf"><div class="vd-tit">Vendas × Distratos por mês</div><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
+      <div class="card vd-graf"><div class="vd-tit">Vendas, distratos e saldo por mês</div><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
       <div class="card"><div class="vd-tit">Por empreendimento · ${esc(periodo)}</div><small class="vd-dica">Toque no número de vendas ou distratos para ver o perfil.</small>
         ${prods.length ? `<table class="vd-tab"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
           ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${int(p.vendas)}</button>` : `<span class="vd-num zero">0</span>`}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${int(p.distratos)}</button>` : `<span class="vd-num zero">0</span>`}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
@@ -520,20 +520,32 @@
     if (!cv || typeof window.Chart !== "function") return;
     // No celular cabe bem os últimos 12 meses.
     const s = serie.slice(-12);
+    // 10/12/2026: vendas para cima, distratos para baixo (negativos) e o saldo (vendas − distratos) como linha.
+    const abs = (v) => Math.abs(Number(v) || 0).toLocaleString("pt-BR");
     est.grafico = new window.Chart(cv.getContext("2d"), {
       type: "bar",
       data: {
         labels: s.map((x) => x.label),
         datasets: [
-          { label: "Vendas", data: s.map((x) => x.vendas), backgroundColor: "#1b8253", borderRadius: 4 },
-          { label: "Distratos", data: s.map((x) => x.distratos), backgroundColor: "#ef4444", borderRadius: 4 },
-          { label: "Líquido", data: s.map((x) => x.variacao), type: "line", borderColor: "#0f172a", backgroundColor: "#0f172a", tension: 0.3, pointRadius: 2 }
+          { label: "Saldo", data: s.map((x) => (Number(x.vendas) || 0) - (Number(x.distratos) || 0)), type: "line", order: 0,
+            borderColor: "#0f172a", borderWidth: 2, tension: 0.35, pointRadius: 3.5, pointHoverRadius: 5,
+            pointBackgroundColor: "#fff", pointBorderColor: "#0f172a", pointBorderWidth: 2 },
+          { label: "Vendas", data: s.map((x) => Number(x.vendas) || 0), backgroundColor: "#1b8253", borderRadius: 6, borderSkipped: false, stack: "m", order: 1, maxBarThickness: 22 },
+          { label: "Distratos", data: s.map((x) => -(Number(x.distratos) || 0)), backgroundColor: "#f87171", borderRadius: 6, borderSkipped: false, stack: "m", order: 1, maxBarThickness: 22 }
         ]
       },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
-        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } } },
-        scales: { x: { ticks: { font: { size: 10 } } }, y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } } }
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { position: "top", align: "end", labels: { usePointStyle: true, pointStyle: "rectRounded", boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: "600" }, color: "#475569" } },
+          tooltip: { backgroundColor: "#0f172a", padding: 10, cornerRadius: 8, callbacks: { label: (c) => ` ${c.dataset.label}: ${c.dataset.label === "Saldo" ? (c.raw > 0 ? "+" : "") + c.raw.toLocaleString("pt-BR") : abs(c.raw)}` } }
+        },
+        scales: {
+          x: { stacked: true, grid: { display: false }, border: { display: false }, ticks: { font: { size: 10 }, color: "#64748b", maxRotation: 0, autoSkip: true } },
+          y: { stacked: true, grid: { color: (c) => (c.tick && c.tick.value === 0 ? "#94a3b8" : "#eef2f6") }, border: { display: false },
+            ticks: { precision: 0, font: { size: 10 }, color: "#94a3b8", maxTicksLimit: 6, callback: (v) => abs(v) } }
+        }
       }
     });
   }

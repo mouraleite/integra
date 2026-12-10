@@ -259,32 +259,18 @@
     const a = [187, 247, 208], b = [21, 128, 61];
     return "rgb(" + a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(",") + ")";
   }
+  // 10/12/2026: mais limpo: quantos dias faltam, uma barra só (até hoje) e as duas datas nas pontas.
   function htmlPrazoBarra(o) {
     const pc = prazoCorrido(o);
-    if (!pc) return `<div class="card ob-p2"><div class="vd-tit">Prazo da obra</div><p class="ob-vazio">Sem data de entrega cadastrada em Engenharia › Acompanhamento de obra.</p></div>`;
+    if (!pc) return `<div class="card ob-p3"><div class="vd-tit">Prazo da obra</div><p class="ob-vazio">Sem data de entrega cadastrada. Cadastre na aba Datas.</p></div>`;
     const v = pc.pct, pos = Math.max(0, Math.min(100, v));
     const dias = Math.round((Date.parse(pc.fim) - Date.now()) / 864e5);
-    const N = 20;
-    const blocos = Array.from({ length: N }, (_, k) => {
-      const ini = k * 100 / N, fim = (k + 1) * 100 / N;
-      const cheio = pos >= fim ? 1 : pos <= ini ? 0 : (pos - ini) / (fim - ini);
-      const cor = v > 100 ? "#dc2626" : corEscala(k / (N - 1));
-      return `<i><b style="width:${(cheio * 100).toFixed(0)}%;background:${cor}"></b></i>`;
-    }).join("");
-    const t0 = Date.parse(pc.ini), t1 = Date.parse(pc.fim);
-    const escala = [0, 25, 50, 75, 100].map((p) => {
-      const d = new Date(t0 + (t1 - t0) * p / 100);
-      return `<span style="left:${p}%"><em></em>${MESES[d.getMonth()]}/${String(d.getFullYear()).slice(2)}</span>`;
-    }).join("");
     const cls = v > 100 ? "ruim" : v > 90 ? "alerta" : "";
-    return `<div class="card ob-p2 ${cls}"><div class="vd-tit">Prazo da obra</div>
-      <div class="ob-p2-top"><b>${pct(v, 0)}</b><span>do prazo corrido</span><strong>${dias >= 0 ? `faltam ${dias} dias` : `${-dias} dias além da entrega`}</strong></div>
-      <div class="ob-p2-area">
-        <div class="ob-p2-hoje" style="left:${pos.toFixed(1)}%"><small>hoje</small></div>
-        <div class="ob-p2-trilho">${blocos}</div>
-        <div class="ob-p2-escala">${escala}</div>
-      </div>
-      <div class="ob-p2-pe"><span>Início <b>${dataBr(pc.ini)}</b></span><span>Entrega ao cliente <b>${dataBr(pc.fim)}</b></span></div></div>`;
+    return `<div class="card ob-p3 ${cls}">
+      <div class="ob-p3-top"><div><b>${Math.abs(dias).toLocaleString("pt-BR")}</b><span>${dias >= 0 ? "dias para a entrega" : "dias de atraso na entrega"}</span></div><em>${pct(v, 0)} do prazo</em></div>
+      <div class="ob-p3-barra"><i style="width:${pos.toFixed(1)}%"></i></div>
+      <div class="ob-p3-pe"><span>${dataBr(pc.ini)}</span><span>Entrega ${dataBr(pc.fim)}</span></div>
+    </div>`;
   }
 
   /** Esboço de um loteamento: os lotes ficam prontos (verdes) na proporção do avanço físico do RAO. */
@@ -363,9 +349,14 @@
     pintar();
   }
 
-  function htmlCaucao(o) {
+  function htmlCaucao(o, naAba) {
     if (!podeCaucao()) return "";
     const C = est.cau;
+    if (naAba) {
+      if (!C || C.lendo) return `<div class="carregando"><div class="giro"></div>Buscando as cauções…</div>`;
+      if (C.erro) return `<div class="aviso"><b>Não foi possível carregar as cauções</b>${esc(C.erro)}</div>`;
+      if (!C.rows.some((r) => cauDaObra(r, o.cc))) return `<div class="card"><p class="ob-vazio">Nenhuma caução em aberto nesta obra.</p></div>`;
+    }
     // 10/12/2026: discreta. Fechada é só uma linha com o total pendente; tocar abre a lista e as liberações.
     const linhaFechada = (txt) => `<button type="button" class="ob-cau-mini" id="ob-cau-abrir"><span>Caução</span><small>${txt}</small><i>${est.cauAberto ? "▴" : "▾"}</i></button>`;
     if (!C || C.lendo) return linhaFechada("carregando…");
@@ -375,8 +366,8 @@
     const pend = l.filter((r) => !estaLiberada(r)), libs = l.filter(estaLiberada);
     const soma = (x) => x.reduce((t, r) => t + num(r.valorAjustado != null ? r.valorAjustado : r.valor), 0);
     const resumoTx = `${rs(soma(pend))} pendente${pend.length ? ` · ${pend.length} parcela${pend.length === 1 ? "" : "s"}` : ""}`;
-    if (!est.cauAberto) return linhaFechada(resumoTx);
-    const tit = `<button type="button" class="ob-cau-mini aberto" id="ob-cau-abrir"><span>Caução</span><small>${resumoTx}</small><i>▴</i></button>`;
+    if (!est.cauAberto && !naAba) return linhaFechada(resumoTx);
+    const tit = naAba ? "" : `<button type="button" class="ob-cau-mini aberto" id="ob-cau-abrir"><span>Caução</span><small>${resumoTx}</small><i>▴</i></button>`;
     const hoje = hojeIso(), limite = somaDias(hoje, C.prorroga.antes);
     const sel = l.filter((r) => est.cauSel[chaveCau(r)]);
     const linha = (r) => {
@@ -501,15 +492,20 @@
     </div>`;
   }
 
+  // 10/12/2026: abas na obra: Resumo (custo, prazo, etapas), Datas (ver e editar) e Caução (quem tem a permissão).
+  function abasDaObra() {
+    return [["resumo", "Resumo"], ["datas", "Datas"]].concat(podeCaucao() ? [["caucao", "Caução"]] : []);
+  }
   function htmlObra(o) {
+    const abas = abasDaObra();
+    if (!abas.some((x) => x[0] === est.aba)) est.aba = "resumo";
+    const corpo = est.aba === "datas" ? htmlPrazo(o)
+      : est.aba === "caucao" ? htmlCaucao(o, true)
+      : htmlCusto(o) + htmlPrazoBarra(o) + htmlLoteamento(o) + htmlEtapas(o);
     return `<button type="button" class="ob-voltar" id="ob-voltar">‹ Todas as obras</button>
       <h2 class="ob-tit">${esc(o.cc)} · ${esc(o.nome)}</h2>
-      ${htmlCusto(o)}
-      ${htmlPrazoBarra(o)}
-      ${htmlLoteamento(o)}
-      ${htmlEtapas(o)}
-      ${htmlPrazo(o)}
-      ${htmlCaucao(o)}
+      <div class="mk-abas" role="tablist">${abas.map(([k, t]) => `<button type="button" role="tab" class="${est.aba === k ? "on" : ""}" data-ob-aba="${k}" aria-selected="${est.aba === k}">${t}</button>`).join("")}</div>
+      ${corpo}
       <p class="ob-rodape">Base: RAO de ${ym(o.ref)} (Engenharia › Custo da obra).</p>`;
   }
 
@@ -536,7 +532,8 @@
       return;
     }
     raiz.innerHTML = htmlObra(o);
-    raiz.querySelector("#ob-voltar").onclick = () => { est.obra = ""; est.cauSel = {}; est.cauMsg = ""; est.editDatas = false; pintar(); };
+    raiz.querySelectorAll("[data-ob-aba]").forEach((b) => { b.onclick = () => { est.aba = b.getAttribute("data-ob-aba"); est.editDatas = false; pintar(); }; });
+    raiz.querySelector("#ob-voltar").onclick = () => { est.obra = ""; est.cauSel = {}; est.cauMsg = ""; est.editDatas = false; est.aba = "resumo"; pintar(); };
     if (podeCaucao() && !est.cau) carregarCaucao();
     const ed = raiz.querySelector("#ob-dt-editar"); if (ed) ed.onclick = () => { est.editDatas = true; est.erroDatas = ""; pintar(); };
     const sv = raiz.querySelector("#ob-dt-salvar"); if (sv) sv.onclick = () => salvarDatas(o);
