@@ -30712,7 +30712,7 @@ window.distPermutaRenderBooks = function() {
         </td>
         <td style="padding:6px;font-weight:700;">
           ${distPermutaEsc(r.number)}
-          <div class="dist-permuta-parcial-note" data-bill="${distPermutaEsc(book.billId)}" data-idx="${i}" style="font-size:0.68rem;font-weight:700;color:#9a3412;">${r.parcial && r.checked ? distPermutaEsc("Abatimento parcial de " + distPermutaFmt(r.abatidoVp) + " (" + ((Number(r.ratio) || 0) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "% do valor presente) para fechar a restituição.") : ""}</div>
+          <div class="dist-permuta-parcial-note" data-bill="${distPermutaEsc(book.billId)}" data-idx="${i}" style="font-size:0.68rem;font-weight:700;color:#9a3412;">${r.parcial && r.checked ? distPermutaEsc(distPermutaNotaParcial(r)) : ""}</div>
         </td>
         <td style="padding:6px;text-align:center;">${distPermutaFmtDate(r.due)}</td>
         <td style="padding:6px;text-align:right;">${distPermutaFmt(r.original || r.balance)}</td>
@@ -30738,7 +30738,10 @@ window.distPermutaRenderBooks = function() {
             <div style="font-size:1.05rem;font-weight:800;color:#0f172a;">${distPermutaFmt(book.saldoPresente)}</div>
             <div style="font-size:0.72rem;color:#9a3412;margin-top:2px;">Vencidas atualizadas ${distPermutaFmt(book.vencidasAtualizado)} + a vencer a VP ${distPermutaFmt(book.aVencerVp)}</div>
           </div>
-          <button type="button" data-bill="${distPermutaEsc(book.billId)}" onclick="marcarParcelasPermutaAteRestituicao(this.getAttribute('data-bill'))" style="background:#ea580c;border:none;color:#fff;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">Marcar o restante neste título</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" data-bill="${distPermutaEsc(book.billId)}" onclick="desmarcarParcelasPermuta(this.getAttribute('data-bill'))" style="background:#fff;border:1px solid #ea580c;color:#c2410c;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">Desmarcar todos</button>
+            <button type="button" data-bill="${distPermutaEsc(book.billId)}" onclick="marcarParcelasPermutaAteRestituicao(this.getAttribute('data-bill'))" style="background:#ea580c;border:none;color:#fff;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">Marcar o restante neste título</button>
+          </div>
         </div>
         <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
           <thead>
@@ -30838,8 +30841,7 @@ window.onDistratoPermutaInstToggle = function() {
       const note = document.querySelector('.dist-permuta-parcial-note[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
       if (note) {
         if (inst.parcial && inst.checked) {
-          const pct = (Number(inst.ratio) || 0) * 100;
-          note.textContent = "Abatimento parcial de " + distPermutaFmt(inst.abatidoVp) + " (" + pct.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "% do valor presente) para fechar a restituição.";
+          note.textContent = distPermutaNotaParcial(inst);
         } else {
           note.textContent = "";
         }
@@ -30864,6 +30866,13 @@ window.onDistratoPermutaInstToggle = function() {
   if (sdEl) sdEl.textContent = distPermutaFmt(saldoPresente);
   if (metaEl) metaEl.textContent = distPermutaFmt(target);
   if (selEl) selEl.textContent = distPermutaFmt(sum);
+  const parcEl = document.getElementById("dist-permuta-parcial-resumo");
+  if (parcEl) {
+    parcEl.textContent = applied.selected.filter((p) => p.parcial).map((p) => {
+      const r = distPermutaRestoParcial(p);
+      return "Parcela " + p.number + " do título " + p.billId + ": fica em aberto " + distPermutaFmt(r.restoOriginal) + " (valor original) · " + distPermutaFmt(r.restoVp) + " a valor presente";
+    }).join(" | ");
+  }
   if (saldoEl) {
     if (!books.length) {
       saldoEl.style.color = "#9a3412";
@@ -30893,6 +30902,36 @@ window.onDistratoPermutaInstToggle = function() {
   if (AppState.currentDistratoResult) AppState.currentDistratoResult.permutaAbatimento = st.selection;
   if (typeof updateDistratoRefundScheduleAmounts === "function") updateDistratoRefundScheduleAmounts();
   if (typeof window.syncDistratoPermutaAbatimentoUi === "function") window.syncDistratoPermutaAbatimentoUi();
+};
+
+// Nota da parcela abatida em parte: quanto abate e quanto dela fica em aberto (mesma proporção do abatimento).
+function distPermutaRestoParcial(inst) {
+  const ratio = Math.min(1, Math.max(0, Number(inst.ratio) || 0));
+  const original = Number(inst.original || inst.balance) || 0;
+  return {
+    ratio: ratio,
+    original: original,
+    restoOriginal: Math.round(original * (1 - ratio) * 100) / 100,
+    restoVp: Math.max(0, Math.round(((Number(inst.vp) || 0) - (Number(inst.abatidoVp) || 0)) * 100) / 100)
+  };
+}
+
+function distPermutaNotaParcial(inst) {
+  const r = distPermutaRestoParcial(inst);
+  return "Abate " + distPermutaFmt(inst.abatidoVp) + " (" + (r.ratio * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "% do valor presente). Fica em aberto "
+    + distPermutaFmt(r.restoOriginal) + " do valor original de " + distPermutaFmt(r.original) + " (" + distPermutaFmt(r.restoVp) + " a valor presente).";
+}
+
+window.desmarcarParcelasPermuta = function(billId) {
+  distPermutaBookList().forEach((book) => {
+    if (billId && String(book.billId) !== String(billId)) return;
+    (book.installments || []).forEach((inst, idx) => {
+      const chk = document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
+      if (chk) chk.checked = false;
+      inst.checked = false;
+    });
+  });
+  window.onDistratoPermutaInstToggle();
 };
 
 window.marcarParcelasPermutaAteRestituicao = function(billId) {
