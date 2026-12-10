@@ -100,7 +100,7 @@ async function runRiscoCancelamento() {
   const [cond, ccs, cartas, notas] = await Promise.all([
     sb.from("condicoes_pagamento").select("id, parcela_webro"),
     sb.from("centros_custo").select("id, clausula_suspensiva_ativa, clausula_suspensiva_dias, updated_at").eq("clausula_suspensiva_ativa", true),
-    sb.from("nex_letters").select("customer_id, sale_id, titulo, unit_label, date, status, delivered_at, lost_pay_iso, created_at, extra").limit(20000),
+    sb.from("nex_letters").select("customer_id, sale_id, titulo, unit_label, date, status, delivered_at, lost_pay_iso, created_at, ar_digital, extra").limit(20000),
     sb.from("customer_notes").select("customer_id, canal, status, promise_status, promise_date, sale_id, extra").ilike("canal", "%webro%").limit(20000)
   ]);
   [cond, ccs, cartas, notas].forEach((r) => { if (r.error) throw new Error(r.error.message); });
@@ -117,7 +117,7 @@ async function runRiscoCancelamento() {
   conferir.forEach((b) => { const k = String(b.customerId || ""); if (!k) return; if (!porCliente.has(k)) porCliente.set(k, []); porCliente.get(k).push(b); });
   let conferidos = 0;
   for (const [cid, lista] of porCliente) {
-    if (Date.now() - inicio > 25000) break;
+    if (Date.now() - inicio > 15000) break;
     try {
       const fs = await siengePorCaminho(`/customer-financial-statements?customerId=${encodeURIComponent(cid)}&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N`);
       const res = (fs && (fs.results || fs.data)) || (Array.isArray(fs) ? fs : []);
@@ -139,12 +139,25 @@ async function runRiscoCancelamento() {
   } catch (e) {}
   try { (await fetchAllPages("/companies")).forEach((c) => { nomesEmp[String(c.id)] = String(c.name || c.tradeName || "").trim(); }); } catch (e) {}
 
+  // Título → contrato de venda, valor e quanto já recebeu (estoque comercial, uma linha por unidade).
+  const titulosDia = [...new Set(bills.map((b) => riscoCore.tituloId(b.saleId)).filter(Boolean))];
+  const estoque = new Map();
+  for (let i = 0; i < titulosDia.length; i += 300) {
+    const r = await sb.from("estoque_comercial").select("receivable_bill_id, contract_id, contract_value, received_amount").in("receivable_bill_id", titulosDia.slice(i, i + 300));
+    if (r.error) throw new Error(r.error.message);
+    (r.data || []).forEach((l) => {
+      estoque.set(String(l.receivable_bill_id), { contratoId: l.contract_id, valor: Number(l.contract_value) || 0, pago: Number(l.received_amount) || 0 });
+    });
+  }
+
   const out = riscoCore.calcularRisco({
     hoje, bills, flags, centros, pagos,
+    contratoDoTitulo: (t) => estoque.get(String(t)) || null,
     cartas: (cartas.data || []).map((r) => ({
       customerId: r.customer_id, titulo: r.titulo, saleId: r.sale_id, unitLabel: r.unit_label, date: r.date,
       createdAt: r.created_at, status: r.status, deliveredAt: r.delivered_at, lostPayIso: r.lost_pay_iso,
-      teste: !!(r.extra && (r.extra.testeWesend || r.extra.teste_wesend))
+      teste: !!(r.extra && (r.extra.testeWesend || r.extra.teste_wesend)),
+      arDigital: !!(r.ar_digital && (typeof r.ar_digital !== "object" || Object.keys(r.ar_digital).length))
     })),
     notas: (notas.data || []).map((r) => ({
       customerId: r.customer_id, canal: r.canal, status: r.status, promiseStatus: r.promise_status, promiseDate: r.promise_date,
@@ -153,10 +166,46 @@ async function runRiscoCancelamento() {
     nomeCc: (id) => nomesCc[String(id)] || ("C.C. " + id),
     nomeEmpresa: (id) => nomesEmp[String(id)] || String(id || "")
   });
+  // Corretor e parcelas do contrato (Sienge /sales-contracts/{id}). As condições do contrato não mudam: ficam guardadas
+  // em "comercial/risco_contratos" e só os contratos novos são lidos (até ~20 s por vez; o resto entra na próxima).
+  let guardados = {};
+  try {
+    const g0 = await sb.from("configuracoes").select("valor").eq("chave", "comercial/risco_contratos").maybeSingle();
+    guardados = (g0.data && g0.data.valor && typeof g0.data.valor === "object") ? g0.data.valor : {};
+  } catch (e) {}
+  const faltam = [...new Set(out.itens.map((t) => t.contratoId).filter((id) => id && !guardados[id]))];
+  let lidos = 0;
+  for (let i = 0; i < faltam.length && Date.now() - inicio < 45000; i += 6) {
+    await Promise.all(faltam.slice(i, i + 6).map(async (id) => {
+      try {
+        const c = await siengePorCaminho(`/sales-contracts/${encodeURIComponent(id)}`);
+        const pc = riscoCore.parcelasDoContrato(c && c.paymentConditions);
+        guardados[id] = { corretorId: riscoCore.corretorDoContrato(c), parcelas: pc.total, parcelasTxt: pc.texto };
+        lidos++;
+      } catch (e) {}
+    }));
+  }
+  if (lidos) {
+    try { await sb.rpc("gravar_configuracoes", { p_valores: { "comercial/risco_contratos": guardados } }); } catch (e) {}
+  }
+  const idsCorretor = [...new Set(out.itens.map((t) => guardados[t.contratoId] && guardados[t.contratoId].corretorId).filter(Boolean))];
+  const nomesCorretor = {};
+  for (let i = 0; i < idsCorretor.length; i += 300) {
+    const r = await sb.from("sienge_creditors").select("id, name, trade_name").in("id", idsCorretor.slice(i, i + 300));
+    (r.data || []).forEach((l) => { nomesCorretor[String(l.id)] = String(l.name || l.trade_name || "").trim(); });
+  }
+  out.itens.forEach((t) => {
+    const g = guardados[t.contratoId];
+    if (!g) return;
+    t.corretor = (g.corretorId && nomesCorretor[g.corretorId]) || "";
+    t.parcelas = g.parcelas || 0;
+    t.parcelasTxt = g.parcelasTxt || "";
+  });
+
   const doc = { calculadoEm: new Date().toISOString(), origem: "servidor", dia: hoje, totais: out.totais, itens: out.itens };
   const g = await sb.rpc("gravar_configuracoes", { p_valores: { "comercial/risco_cancelamento": doc } });
   if (g.error) throw new Error(g.error.message);
-  return { ok: true, dia: hoje, totais: out.totais, titulosDoDia: bills.length, conferidosNoSienge: conferidos, deConferir: porCliente.size, ms: Date.now() - inicio };
+  return { ok: true, dia: hoje, totais: out.totais, titulosDoDia: bills.length, conferidosNoSienge: conferidos, deConferir: porCliente.size, contratosLidos: lidos, contratosFaltando: faltam.length - lidos, ms: Date.now() - inicio };
 }
 
 async function riscoCancelamentoHandler(req, res) {

@@ -4,11 +4,13 @@
  * (PDF da tela 0% pago): clientes 0% pago e devendo a entrada Webro, com NEX e cláusula suspensiva.
  * Fica em configuracoes "comercial/risco_cancelamento" (lib/risco-cancelamento-core.js). Aqui só lê; o botão
  * Atualizar pede ao servidor para refazer a conta na hora (/api/risco-cancelamento, com o login Microsoft).
+ * Também entram os contratos com até 10% pago e NEX entregue (tipo "n"). Cada lote traz corretor e parcelas.
+ * Barra de atraso mínimo e gráfico por mês previsto filtram a lista.
  */
 (function () {
   "use strict";
 
-  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", filtro: "", busca: "", abertos: {} };
+  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", filtro: "", busca: "", abertos: {}, minAtraso: 0, mes: "", grafico: null };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
   const rs = (n) => (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -18,10 +20,33 @@
   const FILTROS = [
     { id: "z", nome: "0% pago", f: (t) => t.tipo === "z" },
     { id: "w", nome: "Devendo entrada", f: (t) => t.tipo === "w" },
+    { id: "n", nome: "Até 10% pago + NEX entregue", f: (t) => t.tipo === "n" },
     { id: "nex", nome: "NEX em andamento", f: (t) => !!t.nex },
-    { id: "susp", nome: "Cláusula suspensiva", f: (t) => !!t.susp },
-    { id: "30", nome: "Cai em até 30 dias", f: (t) => t.dias != null && t.dias <= 30 }
+    { id: "susp", nome: "Cláusula suspensiva", f: (t) => !!t.susp }
   ];
+  const SERIES = [
+    { tipo: "z", nome: "0% pago", cor: "#dc2626" },
+    { tipo: "w", nome: "Devendo entrada", cor: "#f59e0b" },
+    { tipo: "n", nome: "Até 10% + NEX", cor: "#4f46e5" }
+  ];
+  const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+  // Colunas do gráfico: "Vencido" (prazo já passou), o mês atual e os 5 seguintes; depois disso entra em "Depois".
+  function colunas() {
+    const h = new Date(); const cols = [{ id: "venc", nome: "Vencido" }];
+    for (let i = 0; i < 6; i++) {
+      const d = new Date(h.getFullYear(), h.getMonth() + i, 1);
+      cols.push({ id: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), nome: MESES[d.getMonth()] + "/" + String(d.getFullYear()).slice(2) });
+    }
+    cols.push({ id: "depois", nome: "Depois" });
+    return cols;
+  }
+  function colunaDe(t, cols) {
+    if (t.dias == null) return null;
+    if (t.dias <= 0) return "venc";
+    const ym = String(t.cancela || "").slice(0, 7);
+    return cols.some((c) => c.id === ym) ? ym : "depois";
+  }
 
   async function carregar() {
     est.carregando = true; est.erro = "";
@@ -60,16 +85,50 @@
   }
 
   function linhaLote(t) {
-    const tag = t.tipo === "z" ? `<i class="rk-t z">0% pago</i>` : `<i class="rk-t w">Entrada</i>`;
+    const tag = t.tipo === "z" ? `<i class="rk-t z">0% pago</i>`
+      : t.tipo === "n" ? `<i class="rk-t n">${esc(String(t.pctPago).replace(".", ","))}% pago</i>`
+      : `<i class="rk-t w">Entrada</i>`;
     const extra = t.susp ? `<i class="rk-t susp">Cláusula</i>`
       : t.nex === "entregue" ? `<i class="rk-t nex">NEX entregue ${dm(t.nexData)}</i>`
       : t.nex === "enviada" ? `<i class="rk-t nex">NEX enviada ${dm(t.nexData)}</i>` : "";
+    const atraso = t.atraso != null ? `<i class="rk-t at">${int(t.atraso)} dias de atraso</i>` : "";
     const cls = t.dias == null ? "" : t.dias <= 0 ? "ja" : t.dias <= 30 ? "d30" : "";
     const quando = t.dias == null ? "—" : t.dias <= 0 ? (t.susp ? "suspender já" : "prazo vencido") : `${t.estimado ? "≈ " : ""}${dm(t.cancela)}`;
+    const parc = t.parcelas ? `${int(t.parcelas)} parcelas${t.parcelasTxt ? ` (${esc(t.parcelasTxt)})` : ""}` : "";
+    const det = [t.corretor ? `Corretor: ${esc(t.corretor)}` : "", parc].filter(Boolean).map((x) => `<em>${x}</em>`).join("");
     return `<div class="rk-lote ${cls}">
-      <div class="rk-lote-tx"><b>${esc(t.unidade || "—")}</b><span>${esc(t.cliente || "")}</span><div>${tag}${extra}</div></div>
+      <div class="rk-lote-tx"><b>${esc(t.unidade || "—")}</b><span>${esc(t.cliente || "")}</span>${det}<div>${tag}${extra}${atraso}</div></div>
       <div class="rk-lote-dt"><b>${esc(quando)}</b>${t.dias != null && t.dias > 0 ? `<small>${int(t.dias)} dias</small>` : ""}</div>
     </div>`;
+  }
+
+  function desenharGrafico(lista, cols) {
+    if (est.grafico) { try { est.grafico.destroy(); } catch (e) {} est.grafico = null; }
+    const cv = est.raiz && est.raiz.querySelector("#rk-chart");
+    if (!cv || typeof window.Chart !== "function") return;
+    const conta = (tipo, col) => lista.filter((t) => t.tipo === tipo && colunaDe(t, cols) === col).length;
+    const usadas = cols.filter((c) => c.id !== "depois" || lista.some((t) => colunaDe(t, cols) === "depois"));
+    est.grafico = new window.Chart(cv.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels: usadas.map((c) => c.nome),
+        datasets: SERIES.map((s) => ({
+          label: s.nome, data: usadas.map((c) => conta(s.tipo, c.id)), borderRadius: 4,
+          backgroundColor: usadas.map((c) => (est.mes && est.mes !== c.id ? s.cor + "55" : s.cor))
+        }))
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
+        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } }, tooltip: { mode: "index", intersect: false } },
+        scales: { x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10 } } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } } },
+        onClick: (ev, els) => {
+          if (!els || !els.length) return;
+          const id = usadas[els[0].index].id;
+          est.mes = est.mes === id ? "" : id;
+          setTimeout(pintar, 0); // o Chart.js ainda está no meio do clique; redesenhar depois
+        }
+      }
+    });
   }
 
   function pintar() {
@@ -85,19 +144,21 @@
     }
     const D = est.dados;
     const todos = (D.itens || []).filter((t) => !t.subj).map((t) => Object.assign({}, t, { dias: diasAte(t.cancela) }));
+    const cols = colunas();
+    const comAtraso = todos.filter((t) => (Number(t.atraso) || 0) > est.minAtraso);
     const q = dobra(est.busca).trim();
-    const base = q ? todos.filter((t) => [t.emp, t.unidade, t.cliente, t.empresa].some((x) => dobra(x).indexOf(q) >= 0)) : todos;
+    const base0 = q ? comAtraso.filter((t) => [t.emp, t.unidade, t.cliente, t.empresa].some((x) => dobra(x).indexOf(q) >= 0)) : comAtraso;
     const fAt = FILTROS.find((f) => f.id === est.filtro);
-    const lista = fAt ? base.filter(fAt.f) : base;
-    const ja = base.filter((t) => t.dias != null && t.dias <= 0).length;
-    const d30 = base.filter((t) => t.dias != null && t.dias > 0 && t.dias <= 30).length;
-    const valor = base.reduce((s, t) => s + (Number(t.valor) || 0), 0);
+    const base = fAt ? base0.filter(fAt.f) : base0;
+    const lista = est.mes ? base.filter((t) => colunaDe(t, cols) === est.mes) : base;
+    const colMes = cols.find((c) => c.id === est.mes);
+    const valor = lista.reduce((s, t) => s + (Number(t.valor) || 0), 0);
 
     const em = new Date(D.calculadoEm);
     const hojeTxt = new Date().toDateString() === em.toDateString() ? "hoje" : em.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
     const quando = `Atualizado ${hojeTxt} às ${em.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
 
-    const chips = FILTROS.map((f) => `<button type="button" class="rk-chip${est.filtro === f.id ? " on" : ""}" data-f="${f.id}">${esc(f.nome)} <b>${int(base.filter(f.f).length)}</b></button>`).join("");
+    const chips = FILTROS.map((f) => `<button type="button" class="rk-chip${est.filtro === f.id ? " on" : ""}" data-f="${f.id}">${esc(f.nome)} <b>${int(base0.filter(f.f).length)}</b></button>`).join("");
 
     const grupos = {};
     lista.forEach((t) => { const k = t.emp || t.cc || "N/D"; (grupos[k] = grupos[k] || []).push(t); });
@@ -118,17 +179,30 @@
     raiz.innerHTML = `
       <div class="vd-barra"><span>${esc(quando)}</span><button type="button" id="rk-recalc">${est.recalculando ? "Calculando…" : "Atualizar"}</button></div>
       <div class="card rk-resumo">
-        <div><small>Lotes em risco de distrato</small><b>${int(base.length)}</b><span>${rs(valor)} em atraso</span></div>
-        <div class="rk-resumo-d"><div class="ja"><b>${int(ja)}</b>prazo vencido</div><div class="d30"><b>${int(d30)}</b>em até 30 dias</div></div>
+        <div><small>Lotes em risco de distrato${colMes ? ` · ${esc(colMes.nome)}` : ""}</small><b>${int(lista.length)}</b><span>${rs(valor)} em atraso</span></div>
       </div>
+      <div class="card rk-atraso">
+        <label for="rk-min">Atraso mínimo: <b id="rk-min-v">${est.minAtraso ? int(est.minAtraso) + " dias" : "todos"}</b></label>
+        <input type="range" id="rk-min" min="0" max="180" step="5" value="${est.minAtraso}">
+        <small>${est.minAtraso ? `${int(comAtraso.length)} lotes com mais de ${int(est.minAtraso)} dias de atraso` : "Arraste para ver só quem tem mais dias de atraso"}</small>
+      </div>
+      <div class="card rk-graf"><div class="vd-tit">Quantos podem cair por mês</div><div class="rk-graf-box"><canvas id="rk-chart"></canvas></div>
+        <small class="rk-graf-dica">${colMes ? `Mostrando só ${esc(colMes.nome)}. <button type="button" id="rk-mes-x">Ver todos os meses</button>` : "Toque numa barra para ver os lotes daquele mês."}</small></div>
       <div class="rk-chips">${chips}</div>
+      <p class="rk-legenda">NEX = notificação extrajudicial: a carta que avisa o cliente que o contrato será cancelado se a dívida não for paga no prazo.</p>
       <div class="vd-busca"><input type="search" id="rk-busca" placeholder="Buscar empreendimento, cliente ou lote" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="rk-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>
       <div class="card rk-emps">${linhas || `<p class="rk-vazio">Nenhum lote com esse filtro.</p>`}</div>
       <details class="rk-regra"><summary>Como a data é prevista</summary>
-        0% pago = sinal não pago. Entrada = parcela de entrada Webro em atraso. NEX entregue: cai 30 dias depois da entrega; NEX enviada: ≈ 45 dias depois do envio; sem NEX: a carta sai aos 31 dias de atraso e cai ≈ 45 dias depois. Cláusula suspensiva: suspende quando o atraso do sinal chega ao prazo do contrato. Sub judice fica fora. Mesma regra do relatório de início de contratos.
+        0% pago = sinal não pago. Entrada = parcela de entrada Webro em atraso. Até 10% pago + NEX entregue = contrato com até 10% pago, NEX entregue com AR e nenhum pagamento depois da carta: cai 30 dias depois da entrega. NEX (notificação extrajudicial) entregue: cai 30 dias depois da entrega; NEX enviada: ≈ 45 dias depois do envio; sem NEX: a carta sai aos 31 dias de atraso e cai ≈ 45 dias depois. Cláusula suspensiva: suspende quando o atraso do sinal chega ao prazo do contrato. Sub judice fica fora. Mesma regra do relatório de início de contratos.
       </details>`;
 
     raiz.querySelector("#rk-recalc").onclick = recalcular;
+    desenharGrafico(base, cols);
+    const mesX = raiz.querySelector("#rk-mes-x");
+    if (mesX) mesX.onclick = () => { est.mes = ""; pintar(); };
+    const min = raiz.querySelector("#rk-min");
+    min.oninput = () => { const v = raiz.querySelector("#rk-min-v"); if (v) v.textContent = +min.value ? int(+min.value) + " dias" : "todos"; };
+    min.onchange = () => { est.minAtraso = +min.value || 0; pintar(); };
     raiz.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { const f = b.getAttribute("data-f"); est.filtro = est.filtro === f ? "" : f; pintar(); }; });
     raiz.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-emp"); est.abertos[k] = !est.abertos[k]; pintar(); }; });
     const busca = raiz.querySelector("#rk-busca");
