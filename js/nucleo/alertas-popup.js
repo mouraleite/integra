@@ -33,14 +33,15 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real também aparecem Lembrar Mais Tarde e Marcar como Concluído neste Mês.</p>`
     },
     {
-      id: "remessa-avulsa",
-      nome: "Boletos avulsos para gerar",
-      quando: "No login, nos dias em que o batimento das 7h da Remessa avulsa encontra parcelas do mês sem boleto. Não abre no primeiro dia útil do mês (dia da remessa mensal). Lembrar mais tarde esconde até a próxima entrada; Abrir Remessa avulsa não mostra mais naquele dia.",
-      logica: "O batimento das 7h lê o extrato do mês: parcelas sem boleto e sem recebimento, situação Normal, condição Parcelas Mensais ou Parcela Acordo, sem financiamento em aberto. O back office gera o boleto avulso no Sienge e envia por e-mail na Remessa avulsa, pela caixa e com o texto da aba Configurações.",
-      quem: "Operador de cobrança back office com acesso à Remessa avulsa. Administrador não recebe.",
-      titulo: "Boletos avulsos para gerar",
-      corpo: `<p>O batimento das 7h encontrou <b>12 parcela(s)</b> deste mês sem boleto gerado.</p>
-        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Lembrar mais tarde e Abrir Remessa avulsa.</p>`
+      id: "remessa-vencida",
+      nome: "Boleto da parcela em aberto (OK do administrador)",
+      quando: "No login, quando o envio automático das 7h da Remessa avulsa achou cliente com parcela vencida em aberto. Decidir mais tarde esconde até a próxima entrada.",
+      logica: "O título apto (parcela do mês sem boleto) que tem parcela vencida em aberto não recebe o boleto do mês. Com até 30 dias de atraso, o Integra propõe um boleto só das vencidas, com vencimento em até 7 dias úteis e no máximo no 31º dia de atraso. Aprovar e enviar gera no Sienge e manda o e-mail com o texto da parcela em aberto (aba Configurações).",
+      quem: "Administrador.",
+      titulo: "Boleto da parcela em aberto: aguardando seu OK",
+      corpo: `<p>O envio automático das 7h achou <b>1 cliente</b> com parcela vencida em aberto.</p>
+        <div class="apa-item"><strong>Cliente de exemplo</strong><span>Título 10426 · parcela 218 venceu 15/11 · boleto proposto vence 17/12</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Aprovar e enviar, Não enviar e Decidir mais tarde.</p>`
     },
     {
       id: "vistoria-resultado",
@@ -302,7 +303,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-avulsa", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "home-office"],
+  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "home-office"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,

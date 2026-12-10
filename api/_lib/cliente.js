@@ -9,8 +9,10 @@
  * - Sienge lido aqui no servidor com as credenciais da Vercel; o cliente nunca recebe acesso a ele. Os PDFs
  *   (extrato, boleto, informe) saem como link do próprio Sienge, aberto pelo /api/proxy-download.
  * - Antecipação e renegociação: só simulação + pedido para a cobrança (cliente_pedidos). Nada é registrado no Sienge.
- * - Boleto de parcela vencida: reaproveita a 2ª via válida; senão gera o atualizado (mesma rotina da Central de
- *   e-mail, lib/boleto-cobranca), no máximo 3 por CPF por dia.
+ * - Boleto de parcelas vencidas: em sequência a partir da mais antiga, num boleto só, vencimento em 1 ou 2 dias
+ *   úteis; reaproveita a 2ª via válida de uma parcela só; no máximo 3 boletos gerados por CPF por dia.
+ * - Boleto a vencer: só já emitido e a até 28 dias do vencimento.
+ * - Antecipação: números da aba Quitação da ficha (vencidas atualizadas + VP do Sienge das a vencer).
  */
 "use strict";
 
@@ -19,12 +21,15 @@ const { supabaseAdmin } = require("../../lib/supabase-admin");
 const { sendMail, graphMailConfigured } = require("../../lib/graph-mail");
 const bol = require("../../lib/boleto-cobranca");
 const { addBusinessDaysIso, todayIsoSP } = require("../../lib/br-calendar");
+const { verificarToken, cadastrosAtivos } = require("../../lib/integra-auth");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const SESSAO_MS = 2 * 60 * 60 * 1000;
 const OTP_MS = 10 * 60 * 1000;
 const MAX_BOLETOS_DIA = 3;
 const MAX_PEDIDOS_DIA = 5;
+const PREVIA_MS = 30 * 60 * 1000;
+const MSG_PREVIA = "Visualização da equipe: aqui não se gera boleto novo nem se envia pedido.";
 
 function responder(res, status, obj) {
   res.statusCode = status;
@@ -81,7 +86,8 @@ async function siengeGet(caminho) {
   const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
   let ultimo;
   for (let i = 0; i < 4; i++) {
-    const r = await fetch(SIENGE + caminho, { headers: { Authorization: auth, Accept: "application/json" } });
+    const base = caminho.startsWith("/bulk-data/") ? SIENGE.replace(/\/v1$/, "") : SIENGE;
+    const r = await fetch(base + caminho, { headers: { Authorization: auth, Accept: "application/json" } });
     const t = await r.text();
     if (r.ok) return t ? JSON.parse(t) : {};
     let motivo = "";
@@ -105,7 +111,8 @@ async function siengePost(caminho, corpo) {
   return t ? JSON.parse(t) : {};
 }
 
-async function registrar(cpf, acao, titulo, detalhe, ip) {
+async function registrar(cpf, acao, titulo, detalhe, ip, s) {
+  if (s && s.visto_por) detalhe = Object.assign({}, detalhe || {}, { visto_por: s.visto_por });
   try { await supabaseAdmin().from("cliente_log").insert({ cpf, acao, titulo: titulo || null, detalhe: detalhe || {}, ip: ip || null }); } catch (e) {}
 }
 
@@ -123,6 +130,34 @@ async function clientesDoCpf(cpf) {
   return r.data || [];
 }
 
+/* 10/12/2026: o e-mail do código vem do cadastro do Sienge na hora (o espelho sienge_customers só é atualizado
+   às 7h: quem trocou o e-mail no Sienge durante o dia recebia no endereço antigo). Sem resposta do Sienge, usa o espelho. */
+const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || "").trim());
+async function emailDoSienge(id) {
+  const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(SIENGE + "/customers/" + encodeURIComponent(id), { headers: { Authorization: auth, Accept: "application/json" }, signal: ctl.signal });
+    if (!r.ok) return null;
+    const t2 = await r.text();
+    const j = t2 ? JSON.parse(t2) : {};
+    return { email: String((j && j.email) || "").trim().toLowerCase() };
+  } catch (e) { return null; } finally { clearTimeout(t); }
+}
+async function emailAtual(cli) {
+  for (const c of cli.slice(0, 3)) {
+    const vivo = await emailDoSienge(c.id);
+    if (!vivo) continue; // Sienge não respondeu: tenta o próximo / espelho
+    if (String(c.email || "").trim().toLowerCase() !== vivo.email) {
+      supabaseAdmin().from("sienge_customers").update({ email: vivo.email || null, atualizado_em: new Date().toISOString() }).eq("id", String(c.id)).then(() => {}, () => {});
+      c.email = vivo.email;
+    }
+    if (emailOk(vivo.email)) return vivo.email;
+  }
+  return (cli.map((c) => String(c.email || "").trim()).find(emailOk) || "").toLowerCase();
+}
+
 async function pedirCodigo(corpo, ip) {
   const cpf = so(corpo.cpf);
   if (!cpfValido(cpf)) return [400, { erro: "CPF inválido." }];
@@ -134,7 +169,7 @@ async function pedirCodigo(corpo, ip) {
   ]);
   if ((c15.count || 0) >= 3 || (cDia.count || 0) >= 8) return [429, { erro: "Muitos códigos pedidos para este CPF. Tente de novo mais tarde." }];
   const cli = await clientesDoCpf(cpf);
-  const email = (cli.map((c) => String(c.email || "").trim()).find((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) || "").toLowerCase();
+  const email = await emailAtual(cli);
   if (!cli.length || !email) {
     await registrar(cpf, "codigo_sem_email", null, { achou: cli.length > 0 }, ip);
     return [200, { ok: false, semEmail: true, msg: "Não encontramos um e-mail cadastrado para este CPF. Fale com a nossa equipe de cobrança para atualizar o cadastro." }];
@@ -186,10 +221,51 @@ async function sessaoDe(req) {
   const t = String((req.headers || {})["x-cliente-token"] || "").trim();
   if (!t || t.length < 20) return null;
   const db = supabaseAdmin();
-  const r = await db.from("cliente_sessoes").select("cpf, customer_ids, nome, expira_em").eq("token_hash", sha(t)).maybeSingle();
+  const r = await db.from("cliente_sessoes").select("cpf, customer_ids, nome, expira_em, visto_por").eq("token_hash", sha(t)).maybeSingle();
   if (r.error || !r.data || Date.parse(r.data.expira_em) < Date.now()) return null;
   db.from("cliente_sessoes").update({ ultimo_uso: new Date().toISOString() }).eq("token_hash", sha(t)).then(() => {}, () => {});
   return Object.assign({ token_hash: sha(t) }, r.data);
+}
+
+/* "Ver como cliente" (10/12/2026): a equipe da cobrança abre a Área do cliente de um cliente, a partir da ficha.
+   Login Microsoft @mouraleite conferido aqui (verificarToken), cadastro ativo e permissão de Cobrança (ou
+   ADMINISTRADOR). A sessão leva visto_por: não gera boleto nem envia pedido, e tudo fica no registro. */
+const PERMS_PREVIA = ["sub_fin_cr_dashboard", "sub_fin_cr_fila_cobranca"];
+const normal = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+async function podeVerComoCliente(email) {
+  const cad = await cadastrosAtivos(email);
+  if (!Array.isArray(cad) || !cad.length) return false;
+  if (cad.some((x) => normal(x.perfil) === "ADMINISTRADOR")) return true;
+  const perfis = [...new Set(cad.map((x) => String(x.perfil || "").trim()).filter(Boolean))];
+  if (!perfis.length) return false;
+  const r = await supabaseAdmin().from("perfis").select("permissoes").in("nome", perfis);
+  if (r.error) throw r.error;
+  return (r.data || []).some((p) => {
+    const perms = (p && p.permissoes) || {};
+    return PERMS_PREVIA.some((b) => ["_acessar", "_visualizar", "_editar"].some((a) => perms[b + a] === true));
+  });
+}
+async function previa(req, corpo, ip) {
+  const tok = String((req.headers || {})["x-integra-token"] || "");
+  if (!tok) return [401, { erro: "Entre com a sua conta Microsoft da Moura Leite." }];
+  const login = await verificarToken(tok).catch(() => ({ ok: false }));
+  if (!login.ok) return [401, { erro: "Login da Moura Leite não confirmado." }];
+  const email = String(login.email || "").toLowerCase();
+  if (!(await podeVerComoCliente(email))) return [403, { erro: "Sem permissão de Cobrança para ver como cliente." }];
+  const cid = so(corpo.customerId);
+  if (!cid) return [400, { erro: "Cliente inválido." }];
+  const db = supabaseAdmin();
+  const c = await db.from("sienge_customers").select("id, name, cpf").eq("id", cid).maybeSingle();
+  if (c.error) throw c.error;
+  if (!c.data) return [404, { erro: "Cliente não encontrado no cadastro." }];
+  const cpf = so(c.data.cpf);
+  const ids = cpf ? (await clientesDoCpf(cpf)).map((x) => String(x.id)) : [String(c.data.id)];
+  if (!ids.includes(String(c.data.id))) ids.push(String(c.data.id));
+  const token = crypto.randomBytes(32).toString("base64url");
+  const ins = await db.from("cliente_sessoes").insert({ token_hash: sha(token), cpf: cpf || "id:" + cid, customer_ids: ids, nome: String(c.data.name || "").trim(), expira_em: new Date(Date.now() + PREVIA_MS).toISOString(), ip, visto_por: email });
+  if (ins.error) throw ins.error;
+  await registrar(cpf || "id:" + cid, "previa", null, { visto_por: email, customerId: cid }, ip);
+  return [200, { ok: true, token, nome: String(c.data.name || "").trim(), previa: true, minutos: PREVIA_MS / 60000 }];
 }
 
 /* ---------------- títulos do cliente ---------------- */
@@ -203,10 +279,25 @@ async function tituloDoCliente(s, billId) {
   return b;
 }
 
-async function parcelasAbertas(billId) {
+async function parcelasAbertas(billId) { return (await lerParcelas(billId)).abertas; }
+
+// Parcelas do título: abertas (para boletos/antecipação) e o valor já pago (velocímetro do contrato).
+async function lerParcelas(billId) {
   const j = await siengeGet("/accounts-receivable/receivable-bills/" + so(billId) + "/installments?limit=200");
   const lista = (j && (j.results || j)) || [];
-  return (Array.isArray(lista) ? lista : []).filter((i) => {
+  const todas = Array.isArray(lista) ? lista : [];
+  let pago = 0;
+  todas.forEach((i) => {
+    const recs = Array.isArray(i.receipts) ? i.receipts : [];
+    let v = recs.reduce((t, r) => t + (Number(r.receiptValue || r.value || r.netReceiptValue) || 0), 0);
+    if (!(v > 0.009)) v = Number(i.receiptValue) || 0;
+    if (!(v > 0.009) && Number(i.installmentSituation) === 2) v = Number(i.originalValue || i.value) || 0;
+    pago += v;
+  });
+  return { abertas: abertasDe(todas), pago: Math.round(pago * 100) / 100 };
+}
+function abertasDe(lista) {
+  return lista.filter((i) => {
     const aberta = i.installmentSituation == null || Number(i.installmentSituation) === 1;
     return aberta && i.installmentId != null && saldo(i) > 0.009;
   }).map((i) => ({ id: Number(i.installmentId), venc: String(i.dueDate || "").slice(0, 10), valor: Math.round(saldo(i) * 100) / 100, boleto: i.generatedBillet === true, n: i.installmentNumber || null, tipo: String(i.conditionType || i.paymentTerm || "") }))
@@ -224,17 +315,60 @@ function encargos(valor, venc, hoje) {
   return { dias, multa: Math.round(valor * 0.02 * 100) / 100, juros: Math.round(valor * 0.01 * dias / 30 * 100) / 100 };
 }
 
+// Evolução da obra para o cliente (10/12/2026): resumida e sem datas. % concluído = físico real do último RAO
+// (arredondado de 5 em 5); fases pela ordem do Acompanhamento de obra: as que já passaram do previsto aparecem como
+// concluídas, a seguinte como em andamento e as demais como próximas. Nenhuma data sai para o cliente.
+async function obrasMapa() {
+  const db = supabaseAdmin();
+  const [a, r] = await Promise.all([
+    db.from("engenharia_acompanhamento").select("id, infra, lazer, cliente"),
+    db.from("engenharia_rao").select("obra_cc, ref_mes, dados").order("ref_mes", { ascending: false })
+  ]);
+  const acomp = {};
+  (a.data || []).forEach((x) => { acomp[String(x.id)] = x; });
+  const fis = {};
+  (r.data || []).forEach((x) => {
+    const cc = String(x.obra_cc);
+    if (fis[cc] != null) return;
+    const d = x.dados || {}, i = (d.meses || []).indexOf(x.ref_mes);
+    const v = i >= 0 && d.fisico && Array.isArray(d.fisico.real) ? Number(d.fisico.real[i]) : NaN;
+    if (Number.isFinite(v)) fis[cc] = v;
+  });
+  return { acomp, fis };
+}
+function obraDe(m, empId, hoje) {
+  if (!m || !empId) return null;
+  const a = m.acomp[empId];
+  const cc = Object.keys(m.fis).find((k) => k === empId) || Object.keys(m.fis).find((k) => k.slice(0, 3) === empId.slice(0, 3));
+  const f = cc != null ? m.fis[cc] : null;
+  if (!a && f == null) return null;
+  const fases = [["infra", "Infraestrutura"], ["lazer", "Área de lazer"], ["cliente", "Liberação dos lotes"]].filter(([k]) => a && a[k]);
+  let andamento = false;
+  const etapas = fases.map(([k, nome]) => {
+    const passou = String(a[k]).slice(0, 10) < hoje;
+    if (passou && !andamento) return { nome, st: "ok" };
+    if (!andamento) { andamento = true; return { nome, st: "andamento" }; }
+    return { nome, st: "proxima" };
+  });
+  const pct = f == null ? null : Math.max(0, Math.min(100, Math.round(f / 5) * 5));
+  if (pct === 100 && etapas.every((e) => e.st === "ok")) return { pct: 100, etapas, concluida: true };
+  return { pct, etapas };
+}
+
 async function contratos(s) {
   const db = supabaseAdmin();
   const ids = s.customer_ids;
   if (!ids.length) return { nome: s.nome, contratos: [] };
-  const est = await db.from("estoque_comercial").select("enterprise_name, name, receivable_bill_id, contract_number, rel_fin, customer_id").in("customer_id", ids.map(Number).filter(Boolean));
+  const est = await db.from("estoque_comercial").select("enterprise_name, enterprise_id, name, receivable_bill_id, contract_number, rel_fin, quitacao_date, customer_id, received_amount").in("customer_id", ids.map(Number).filter(Boolean));
   const porTitulo = new Map();
   (est.data || []).forEach((r) => {
     const k = String(r.receivable_bill_id || "");
     if (!k) return;
     const o = porTitulo.get(k) || { titulo: k, empreendimento: String(r.enterprise_name || "").trim(), unidades: [], contrato: String(r.contract_number || ""), situacao: r.rel_fin || "" };
     if (r.name && !o.unidades.includes(r.name)) o.unidades.push(r.name);
+    o.recebido = Math.max(Number(o.recebido) || 0, Number(r.received_amount) || 0);
+    if (r.enterprise_id && !o.empId) o.empId = String(r.enterprise_id);
+    if (r.quitacao_date && !o.quitadoEm) o.quitadoEm = String(r.quitacao_date).slice(0, 10);
     porTitulo.set(k, o);
   });
   // Títulos do Sienge (pega os que ainda não estão no estoque, ex.: outros produtos).
@@ -249,13 +383,22 @@ async function contratos(s) {
     } catch (e) { /* segue com o estoque */ }
   }
   const hoje = todayIsoSP();
+  const obras = await obrasMapa().catch(() => null);
   const lista = [];
   for (const c of [...porTitulo.values()].filter((c) => c.situacao !== "distratado").slice(0, 8)) {
-    let p = [];
-    try { p = await parcelasAbertas(c.titulo); } catch (e) { c.erro = "Não foi possível ler as parcelas agora."; }
+    let p = [], pago = 0;
+    try { const lp = await lerParcelas(c.titulo); p = lp.abertas; pago = lp.pago; } catch (e) { c.erro = "Não foi possível ler as parcelas agora."; }
     const venc = p.filter((x) => x.venc && x.venc < hoje).map((x) => Object.assign(x, encargos(x.valor, x.venc, hoje)));
     const aVencer = p.filter((x) => !x.venc || x.venc >= hoje);
+    // 10/12/2026: na lista de boletos só entram parcelas a vencer em até 28 dias com boleto já emitido no banco.
+    const limite = maisDias(hoje, DIAS_BOLETO);
+    const perto = aVencer.filter((x) => x.venc && x.venc <= limite).slice(0, 4);
+    const boletos = [];
+    for (const x of perto) {
+      try { const sv = await bol.segundaVia(c.titulo, x.id); if (sv && sv.url) boletos.push(x); } catch (e) { /* sem boleto emitido */ }
+    }
     lista.push(Object.assign(c, {
+      pago: pago || c.recebido || 0, obra: obraDe(obras, c.empId, hoje), boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
       vencidas: venc, aVencer: aVencer.slice(0, 24), qtdAVencer: aVencer.length,
       totalVencido: Math.round(venc.reduce((t, x) => t + x.valor, 0) * 100) / 100,
       totalEncargos: Math.round(venc.reduce((t, x) => t + x.multa + x.juros, 0) * 100) / 100,
@@ -284,6 +427,10 @@ async function extrato(s, corpo) {
   throw Object.assign(new Error("O extrato deste contrato não está disponível agora." + (ultimo && ultimo.motivo ? " (" + ultimo.motivo + ")" : "")), { http: 422 });
 }
 
+const DIAS_BOLETO = 28;
+const ESPERA_BOLETO_MS = Number(process.env.CLIENTE_ESPERA_BOLETO_MS) || 2500;
+function maisDias(iso, n) { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+
 async function boleto(s, corpo, ip) {
   const b = await tituloDoCliente(s, corpo.titulo);
   const billId = so(corpo.titulo), instId = Number(so(corpo.parcela));
@@ -293,21 +440,42 @@ async function boleto(s, corpo, ip) {
   let sv = null;
   try { sv = await bol.segundaVia(billId, instId); } catch (e) { if (!(e.status === 422 || e.status === 404)) throw e; }
   if (p.venc >= hoje) {
-    if (sv && sv.url) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: p.venc }; }
+    if (p.venc > maisDias(hoje, DIAS_BOLETO)) throw Object.assign(new Error("O boleto fica disponível a partir de " + DIAS_BOLETO + " dias antes do vencimento."), { http: 422 });
+    if (sv && sv.url) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip, s); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: p.venc }; }
     throw Object.assign(new Error("O boleto desta parcela ainda não foi emitido. Ele fica disponível perto do vencimento."), { http: 422 });
   }
-  // Vencida: 2ª via ainda válida no banco? Senão, gera o boleto atualizado.
-  if (sv && sv.url && sv.linha) {
+  // Vencidas (10/12/2026, mesma regra da Simulação de vencidas da ficha): parcelas em sequência a partir da mais
+  // antiga, num boleto só, com vencimento em 1 ou 2 dias úteis (no máximo 2).
+  const vencidas = (await parcelasAbertas(billId)).filter((x) => x.venc && x.venc < hoje);
+  const ids = (Array.isArray(corpo.parcelas) && corpo.parcelas.length ? corpo.parcelas : [instId]).map((x) => Number(so(x)));
+  const escolhidas = vencidas.slice(0, ids.length);
+  if (!escolhidas.length || escolhidas.some((x, k) => !ids.includes(x.id)) || new Set(ids).size !== ids.length)
+    throw Object.assign(new Error("Escolha as parcelas vencidas em sequência, começando pela mais antiga."), { http: 400 });
+  const dias = Number(corpo.dias) === 2 ? 2 : 1;
+  if (ids.length === 1 && sv && sv.url && sv.linha) {
     const v = bol.linhaValida(sv.linha, p.venc, hoje);
-    if (v && v >= hoje) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: v }; }
+    if (v && v >= hoje && v <= addBusinessDaysIso(hoje, 2)) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip, s); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: v }; }
   }
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA + " O cliente geraria aqui o boleto das parcelas vencidas escolhidas."), { http: 403 });
   if (await contarLog(s.cpf, "boleto_gerado", 864e5) >= MAX_BOLETOS_DIA) throw Object.assign(new Error("Você já gerou " + MAX_BOLETOS_DIA + " boletos hoje. Para outro, fale com a cobrança."), { http: 429 });
   const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
-  const sienge = { installmentId: instId, dueDate: p.venc };
-  const g = await bol.gerarBoletoParcelaMaisAntiga({ billId, costCenterId: cc, diasUteis: 1, parcelas: [sienge], hojeIso: hoje });
-  await registrar(s.cpf, "boleto_gerado", billId, { parcela: instId, vencimento: g.vencimento }, ip);
-  const sv2 = await bol.segundaVia(billId, instId).catch(() => null);
-  return { url: (sv2 && sv2.url) || "", pdf: sv2 && sv2.url ? undefined : g.buf.toString("base64"), linha: g.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: g.vencimento, gerado: true };
+  const { companyId, conta } = await bol.contaDoCentroCusto(cc);
+  const vencimento = addBusinessDaysIso(hoje, dias);
+  await siengePost("/overdue-receivable-bill", {
+    receivableBillId: Number(billId), companyId, checkingAccountId: conta, newDueDate: vencimento,
+    interestPercentage: 1, finePercentage: 2, insurancepercentage: 0, correctAnnualInstallment: false,
+    groupedInstalments: escolhidas.length > 1, installments: escolhidas.map((x) => ({ installmentId: x.id }))
+  });
+  await registrar(s.cpf, "boleto_gerado", billId, { parcelas: escolhidas.map((x) => x.id), vencimento }, ip);
+  // O registro leva alguns segundos: tenta a 2ª via algumas vezes. O boleto já foi gerado; não gera de novo.
+  let sv2 = null;
+  for (let t = 0; t < 5 && !(sv2 && sv2.url); t++) {
+    await new Promise((ok) => setTimeout(ok, ESPERA_BOLETO_MS));
+    sv2 = await bol.segundaVia(billId, escolhidas[0].id).catch(() => null);
+  }
+  if (!sv2 || !sv2.url) throw Object.assign(new Error("Boleto gerado. Ele leva alguns minutos para ficar disponível: abra Boletos de novo daqui a pouco."), { http: 409 });
+  const total = Math.round(escolhidas.reduce((t, x) => { const e = encargos(x.valor, x.venc, hoje); return t + x.valor + e.multa + e.juros; }, 0) * 100) / 100;
+  return { url: sv2.url, linha: sv2.linha, arquivo: "boleto-" + billId + "-" + escolhidas[0].id + ".pdf", vencimento, gerado: true, parcelas: escolhidas.length, estimado: total };
 }
 
 async function informe(s, corpo, ip) {
@@ -329,39 +497,88 @@ async function informe(s, corpo, ip) {
       if (u) out.push({ url: u, arquivo: "informe-" + ano + (emp.size > 1 ? "-" + comp : "") + ".pdf" });
     } catch (e) { if (!(e.status === 422 || e.status === 400 || e.status === 404)) throw e; }
   }
-  await registrar(s.cpf, "informe", null, { ano, n: out.length }, ip);
+  await registrar(s.cpf, "informe", null, { ano, n: out.length }, ip, s);
   if (!out.length) throw Object.assign(new Error("Não há informe de rendimentos de " + ano + " para o seu CPF."), { http: 404 });
   return { arquivos: out, ano };
 }
 
-async function simularAntecipacao(s, corpo) {
-  const b = await tituloDoCliente(s, corpo.titulo);
-  const billId = so(corpo.titulo);
+// Valor de quitação, como na aba Quitação da ficha do cliente (10/12/2026):
+//  - vencidas: saldo + multa 2% + juros 1% a.m. pro rata (mesma base da Simulação de vencidas);
+//  - a vencer: valor presente (VP) do Sienge, bulk-data customer-debt-balance com calculatePresentValue=true.
+async function quitacaoDoTitulo(b, billId) {
   const abertas = await parcelasAbertas(billId);
   const hoje = todayIsoSP();
-  const pedidas = new Set((Array.isArray(corpo.parcelas) ? corpo.parcelas : []).map((x) => Number(so(x))));
-  // Regra do Integra: antes de antecipar parcelas a vencer, entram todas as vencidas.
-  const sel = abertas.filter((p) => pedidas.has(p.id) || (p.venc && p.venc < hoje));
-  if (!sel.some((p) => p.venc >= hoje)) throw Object.assign(new Error("Escolha ao menos uma parcela a vencer para antecipar."), { http: 400 });
-  const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
-  const { companyId, conta } = await bol.contaDoCentroCusto(cc);
-  const venc = addBusinessDaysIso(hoje, 3);
-  const r = await siengePost("/prepayment-slip-register/simulate", {
-    companyId: String(companyId), installments: sel.map((p) => ({ billId: billId, installmentId: p.id })), accountNumber: conta,
-    newDueDate: venc, groupBy: "CUSTOMER", matchDueDate: "ALL", percentPresentValue: 0, calculatePresentValue: true, correctAnnualInstallment: true
+  let debt = [];
+  try {
+    const q = "/bulk-data/v1/customer-debt-balance?startDueDate=2000-01-01&endDueDate=2060-12-31&billReceivableId=" + encodeURIComponent(billId)
+      + "&calculatePresentValue=true&includeAdministrativeRateAmount=false&includeInsuranceAmount=false&correctAnnualInstallment=false"
+      + "&includeReceiptsByAdvanceRebate=false&includeConditionalDiscountValid=false&calculateAdditionsUserInformation=false&calculateAdditionsValue=true"
+      + (b && b.companyId ? "&companyId=" + encodeURIComponent(b.companyId) : "");
+    const r = await siengeGet(q);
+    ((r && (r.data || r.results)) || []).forEach((it) => {
+      if (it && Array.isArray(it.installments)) it.installments.forEach((x) => debt.push(x)); else if (it) debt.push(it);
+    });
+  } catch (e) { console.warn("[cliente] customer-debt-balance " + billId + ": " + e.message); }
+  const porId = new Map(debt.filter((x) => x.installmentId != null).map((x) => [Number(x.installmentId), x]));
+  const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : null; };
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const vencidas = [], aVencer = [];
+  abertas.forEach((p) => {
+    if (p.venc && p.venc < hoje) {
+      const e = encargos(p.valor, p.venc, hoje);
+      vencidas.push({ id: p.id, n: p.n, venc: p.venc, valor: p.valor, dias: e.dias, encargos: r2(e.multa + e.juros), vp: r2(p.valor + e.multa + e.juros), vencida: true });
+      return;
+    }
+    const d = porId.get(p.id) || {};
+    const corr = n(d.correctedValue) ?? n(d.currentBalance) ?? n(d.updatedValue) ?? p.valor;
+    const pv = n(d.presentValue) ?? n(d.presentValueAmount) ?? n(d.correctedPresentValue);
+    const vp = pv != null && pv > 0.009 ? pv : corr;
+    aVencer.push({ id: p.id, n: p.n, venc: p.venc, valor: r2(corr || p.valor), vp: r2(vp || p.valor), vpSienge: pv != null && pv > 0.009 });
   });
-  const pega = (...ks) => { for (const k of ks) if (r && r[k] != null && Number.isFinite(Number(r[k]))) return Number(r[k]); return null; };
-  const orig = pega("originalValue", "totalOriginalValue", "grossValue", "totalValue");
-  const fin = pega("finalValue", "presentValue", "netValue", "totalPresentValue");
+  const soma = (l, k) => r2(l.reduce((t, x) => t + (x[k] || 0), 0));
   return {
-    parcelas: sel.map((p) => ({ id: p.id, venc: p.venc, valor: p.valor })), vencimento: venc,
-    original: orig != null ? orig : sel.reduce((t, p) => t + p.valor, 0), final: fin, desconto: orig != null && fin != null ? Math.max(0, orig - fin) : null
+    vencidas, aVencer, vpDoSienge: aVencer.some((x) => x.vpSienge),
+    totalVencidas: soma(vencidas, "vp"), totalAVencer: soma(aVencer, "valor"), totalAVencerVp: soma(aVencer, "vp"),
+    quitacao: r2(soma(vencidas, "vp") + soma(aVencer, "vp"))
+  };
+}
+
+async function quitacao(s, corpo) {
+  const b = await tituloDoCliente(s, corpo.titulo);
+  return quitacaoDoTitulo(b, so(corpo.titulo));
+}
+
+// Seleção válida da aba Quitação: todas as vencidas e, das a vencer, um bloco do início e/ou um do fim, sem buracos.
+function selecaoValida(lista, sel) {
+  const f = lista.map((x) => sel.has(x.id));
+  const blocos = [];
+  for (let i = 0; i < f.length; i++) { if (!f[i]) continue; let k = i; while (k < f.length && f[k]) k++; blocos.push([i, k - 1]); i = k - 1; }
+  if (!blocos.length) return false;
+  if (blocos.length === 1) return blocos[0][0] === 0 || blocos[0][1] === f.length - 1;
+  return blocos.length === 2 && blocos[0][0] === 0 && blocos[1][1] === f.length - 1;
+}
+
+async function simularAntecipacao(s, corpo) {
+  const b = await tituloDoCliente(s, corpo.titulo);
+  const q = await quitacaoDoTitulo(b, so(corpo.titulo));
+  const pedidas = new Set((Array.isArray(corpo.parcelas) ? corpo.parcelas : []).map((x) => Number(so(x))));
+  const sel = q.aVencer.filter((p) => pedidas.has(p.id));
+  if (!sel.length) throw Object.assign(new Error("Escolha ao menos uma parcela a vencer para antecipar."), { http: 400 });
+  if (!selecaoValida(q.aVencer, pedidas)) throw Object.assign(new Error("Escolha parcelas seguidas: as próximas e/ou as últimas, sem pular nenhuma."), { http: 400 });
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const original = r2(q.totalVencidas + sel.reduce((t, p) => t + p.valor, 0));
+  const final = r2(q.totalVencidas + sel.reduce((t, p) => t + p.vp, 0));
+  return {
+    parcelas: q.vencidas.map((p) => ({ id: p.id, venc: p.venc, valor: p.vp, vencida: true })).concat(sel.map((p) => ({ id: p.id, venc: p.venc, valor: p.valor, vp: p.vp }))),
+    vencidas: q.totalVencidas, original, final, desconto: Math.max(0, r2(original - final)), vencimento: todayIsoSP(),
+    quitacao: q.quitacao, todas: sel.length === q.aVencer.length
   };
 }
 
 async function pedido(s, corpo, ip) {
   const tipo = corpo.tipo === "renegociacao" ? "renegociacao" : corpo.tipo === "antecipacao" ? "antecipacao" : "";
   if (!tipo) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
   const b = await tituloDoCliente(s, corpo.titulo);
   if (await contarLog(s.cpf, "pedido", 864e5) >= MAX_PEDIDOS_DIA) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A cobrança vai responder em breve."), { http: 429 });
   const est = await supabaseAdmin().from("estoque_comercial").select("enterprise_name, name").eq("receivable_bill_id", so(corpo.titulo)).limit(5);
@@ -377,8 +594,94 @@ async function pedido(s, corpo, ip) {
   return { ok: true, id: ins.data.id };
 }
 
+// Atendimento aberto pelo cliente para a central de relacionamento (10/12/2026): grava em cliente_pedidos (aparece na
+// Cobrança do celular) e avisa relacionamento@ por e-mail, com o e-mail do cliente para resposta.
+const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"];
+const EMAIL_RELACIONAMENTO = "relacionamento@mouraleite.com.br";
+async function atendimento(s, corpo, ip) {
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
+  const assunto = ASSUNTOS.includes(corpo.assunto) ? corpo.assunto : "";
+  const msg = String(corpo.mensagem || "").trim().slice(0, 1500);
+  if (!assunto) throw Object.assign(new Error("Escolha o assunto."), { http: 400 });
+  if (msg.length < 10) throw Object.assign(new Error("Conte em poucas palavras o que você precisa."), { http: 400 });
+  if (await contarLog(s.cpf, "atendimento", 864e5) >= 3) throw Object.assign(new Error("Você já abriu 3 atendimentos hoje. A equipe vai responder em breve."), { http: 429 });
+  let b = null, linhas = [];
+  if (so(corpo.titulo)) {
+    b = await tituloDoCliente(s, corpo.titulo);
+    linhas = ((await supabaseAdmin().from("estoque_comercial").select("enterprise_name, name").eq("receivable_bill_id", so(corpo.titulo)).limit(5)).data) || [];
+  }
+  const cli = ((await supabaseAdmin().from("sienge_customers").select("id, email").in("id", s.customer_ids).limit(5)).data) || [];
+  const emailCli = (cli.find((x) => x.email) || {}).email || "";
+  const emp = String((linhas[0] && linhas[0].enterprise_name) || "").trim(), uni = linhas.map((x) => x.name).filter(Boolean).join(", ");
+  let id = null, gravado = true;
+  const ins = await supabaseAdmin().from("cliente_pedidos").insert({
+    tipo: "atendimento", cpf: s.cpf, customer_id: String((b && b.customerId) || s.customer_ids[0] || ""), cliente: s.nome || "", titulo: so(corpo.titulo) || null,
+    empreendimento: emp, unidade: uni, detalhe: { assunto }, mensagem: msg
+  }).select("id").single();
+  if (ins.error) { gravado = false; console.warn("[cliente] atendimento sem gravar: " + ins.error.message); } else id = ins.data.id;
+  let enviado = false;
+  if (graphMailConfigured()) {
+    const e = (v) => String(v || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    try {
+      await sendMail({
+        to: EMAIL_RELACIONAMENTO, replyTo: emailCli || undefined,
+        subject: "Área do cliente · " + assunto + " · " + (s.nome || "cliente"),
+        html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a">
+          <p><b>Novo atendimento aberto pela Área do cliente.</b></p>
+          <p>Cliente: <b>${e(s.nome)}</b> (código Sienge ${e(s.customer_ids.join(", "))})${emailCli ? "<br>E-mail: " + e(emailCli) : ""}
+          ${so(corpo.titulo) ? "<br>Contrato: título " + e(so(corpo.titulo)) + (emp ? " · " + e(emp) : "") + (uni ? " · " + e(uni) : "") : ""}</p>
+          <p>Assunto: <b>${e(assunto)}</b></p><p style="white-space:pre-wrap;background:#f6f8f7;padding:10px;border-radius:8px">${e(msg)}</p>
+          <p style="color:#64748b;font-size:12px">${gravado ? "Responda pelo app (Cobrança › Pedidos da Área do cliente) para o cliente ver em Meus pedidos, ou responda este e-mail." : "Responda este e-mail para falar com o cliente."}</p></div>`
+      });
+      enviado = true;
+    } catch (x) { console.warn("[cliente] e-mail do atendimento: " + x.message); }
+  }
+  if (!gravado && !enviado) throw Object.assign(new Error("Não foi possível abrir o atendimento agora. Use os canais abaixo."), { http: 503 });
+  await registrar(s.cpf, "atendimento", so(corpo.titulo) || null, { assunto, id, gravado, enviado }, ip);
+  return { ok: true, id, protocolo: id ? String(id).slice(0, 8).toUpperCase() : "" };
+}
+
+// Monitor de vencimento (10/12/2026): ao abrir a área, confere as parcelas que vencem nos próximos ALERTA_DIAS dias.
+// Com boleto: avisa e deixa pronto. Sem boleto: gera no Sienge (boleto de antecipação com o vencimento da própria
+// parcela e sem desconto) e avisa. No máximo MAX_AUTO_DIA gerações por CPF por dia; na prévia da equipe não gera.
+const ALERTA_DIAS = 10, MAX_AUTO_DIA = 4;
+async function alertas(s, corpo, ip) {
+  const hoje = todayIsoSP(), limite = maisDias(hoje, ALERTA_DIAS);
+  const titulos = [...new Set((Array.isArray(corpo.titulos) ? corpo.titulos : []).map(so).filter(Boolean))].slice(0, 8);
+  const out = [];
+  let gerados = await contarLog(s.cpf, "boleto_auto", 864e5);
+  for (const t of titulos) {
+    let b;
+    try { b = await tituloDoCliente(s, t); } catch (e) { continue; }
+    const perto = (await parcelasAbertas(t)).filter((p) => p.venc && p.venc >= hoje && p.venc <= limite).slice(0, 2);
+    for (const p of perto) {
+      const dias = Math.round((Date.parse(p.venc + "T12:00:00Z") - Date.parse(hoje + "T12:00:00Z")) / 864e5);
+      const base = { titulo: t, parcela: p.id, venc: p.venc, valor: p.valor, dias };
+      let sv = await bol.segundaVia(t, p.id).catch(() => null);
+      if (sv && sv.url) { out.push(Object.assign(base, { st: "pronto" })); continue; }
+      if (s.visto_por || gerados >= MAX_AUTO_DIA) { out.push(Object.assign(base, { st: "sem_boleto" })); continue; }
+      try {
+        const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
+        const { companyId, conta } = await bol.contaDoCentroCusto(cc);
+        await siengePost("/prepayment-slip-register/", {
+          companyId: String(companyId), installments: [{ billId: String(t), installmentId: p.id }], accountNumber: conta,
+          newDueDate: p.venc, groupBy: "CUSTOMER", matchDueDate: "ALL", percentPresentValue: 0, calculatePresentValue: false, correctAnnualInstallment: false
+        });
+        gerados++;
+        await registrar(s.cpf, "boleto_auto", t, { parcela: p.id, vencimento: p.venc }, ip);
+        for (let k = 0; k < 4 && !(sv && sv.url); k++) { await new Promise((ok) => setTimeout(ok, ESPERA_BOLETO_MS)); sv = await bol.segundaVia(t, p.id).catch(() => null); }
+        out.push(Object.assign(base, { st: sv && sv.url ? "gerado" : "gerando" }));
+      } catch (e) {
+        console.warn("[cliente] boleto automático " + t + "/" + p.id + ": " + e.message);
+        out.push(Object.assign(base, { st: "sem_boleto" }));
+      }
+    }
+  }
+  return { alertas: out };
+}
+
 async function meusPedidos(s) {
-  const r = await supabaseAdmin().from("cliente_pedidos").select("id, tipo, titulo, status, resposta, criado_em, respondido_em").eq("cpf", s.cpf).order("criado_em", { ascending: false }).limit(20);
+  const r = await supabaseAdmin().from("cliente_pedidos").select("id, tipo, titulo, detalhe, status, resposta, criado_em, respondido_em").eq("cpf", s.cpf).order("criado_em", { ascending: false }).limit(20);
   if (r.error) throw r.error;
   return { pedidos: r.data || [] };
 }
@@ -391,6 +694,11 @@ module.exports = async function handler(req, res) {
   const corpo = await lerCorpo(req);
   const acao = String(corpo.acao || "");
   try {
+    if (acao === "previa") {
+      if (passouLimite("p:" + ip, 20, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas tentativas. Aguarde alguns minutos." });
+      const [st, obj] = await previa(req, corpo, ip);
+      return responder(res, st, obj);
+    }
     if (acao === "codigo" || acao === "entrar") {
       if (passouLimite("l:" + ip, 8, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas tentativas. Aguarde alguns minutos." });
       const [st, obj] = acao === "codigo" ? await pedirCodigo(corpo, ip) : await entrar(corpo, ip);
@@ -399,11 +707,14 @@ module.exports = async function handler(req, res) {
     const s = await sessaoDe(req);
     if (!s) return responder(res, 401, { erro: "Sua sessão terminou. Entre de novo.", sair: true });
     if (acao === "sair") { await supabaseAdmin().from("cliente_sessoes").delete().eq("token_hash", s.token_hash); return responder(res, 200, { ok: true }); }
-    if (acao === "contratos") return responder(res, 200, await contratos(s));
-    if (acao === "extrato") { const o = await extrato(s, corpo); await registrar(s.cpf, "extrato", so(corpo.titulo), {}, ip); return responder(res, 200, o); }
+    if (acao === "contratos") return responder(res, 200, Object.assign(await contratos(s), s.visto_por ? { previa: true, vistoPor: s.visto_por } : {}));
+    if (acao === "extrato") { const o = await extrato(s, corpo); await registrar(s.cpf, "extrato", so(corpo.titulo), {}, ip, s); return responder(res, 200, o); }
     if (acao === "boleto") return responder(res, 200, await boleto(s, corpo, ip));
     if (acao === "informe") return responder(res, 200, await informe(s, corpo, ip));
     if (acao === "antecipacao") return responder(res, 200, await simularAntecipacao(s, corpo));
+    if (acao === "quitacao") return responder(res, 200, await quitacao(s, corpo));
+    if (acao === "atendimento") return responder(res, 200, await atendimento(s, corpo, ip));
+    if (acao === "alertas") return responder(res, 200, await alertas(s, corpo, ip));
     if (acao === "pedido") return responder(res, 200, await pedido(s, corpo, ip));
     if (acao === "pedidos") return responder(res, 200, await meusPedidos(s));
     return responder(res, 400, { erro: "Ação inválida." });

@@ -41,7 +41,10 @@ const RemessaAvulsaApp = {
     remetente: "recebimentos@mouraleite.com.br",
     cc: "",
     assunto: "Boleto Mensal: <dtCobranca> | Moura Leite Loteamentos",
-    corpo: "Olá, <nmCliente>.\n\nSeu boleto referente a parcela de <dtCobranca> já está disponível em anexo.\nCidade e loteamento: <nmEmpreend> | Quadra/Lote: <nuUnidade>\n\n🔑 Como acessar o boleto:\n1. Abra o arquivo do boleto;\n2. Insira a senha solicitada (seu CPF ou CNPJ completo, sem pontos e traços);\n3. O pagamento pode ser realizado a partir de 1 hora após o recebimento deste e-mail.\n⚠️ Antes de concluir o pagamento, confira se os dados do beneficiário correspondem às informações do boleto.\n\n📲 Canais de atendimento Moura Leite:\nTelefone/WhatsApp: 4020-2109\nE-mail: relacionamento@mouraleite.com.br\nPortal do Cliente: https://www.mouraleite.com.br/portaldocliente/\n\n✨ Indique e Ganhe:\nAgora que você já conquistou seu lote, que tal indicar amigos e familiares? Seus indicados compram com desconto, e você recebe R$ 500 por venda concretizada.\nSaiba mais em mouraleite.com.br/indique-e-ganhe\n\nAtenciosamente,\n\nMoura Leite Loteamentos"
+    corpo: "Olá, <nmCliente>.\n\nSeu boleto referente a parcela de <dtCobranca> já está disponível em anexo.\nCidade e loteamento: <nmEmpreend> | Quadra/Lote: <nuUnidade>\n\n🔑 Como acessar o boleto:\n1. Abra o arquivo do boleto;\n2. Insira a senha solicitada (seu CPF ou CNPJ completo, sem pontos e traços);\n3. O pagamento pode ser realizado a partir de 1 hora após o recebimento deste e-mail.\n⚠️ Antes de concluir o pagamento, confira se os dados do beneficiário correspondem às informações do boleto.\n\n📲 Canais de atendimento Moura Leite:\nTelefone/WhatsApp: 4020-2109\nE-mail: relacionamento@mouraleite.com.br\nPortal do Cliente: https://www.mouraleite.com.br/portaldocliente/\n\n✨ Indique e Ganhe:\nAgora que você já conquistou seu lote, que tal indicar amigos e familiares? Seus indicados compram com desconto, e você recebe R$ 500 por venda concretizada.\nSaiba mais em mouraleite.com.br/indique-e-ganhe\n\nAtenciosamente,\n\nMoura Leite Loteamentos",
+    // 10/12/2026: boleto da parcela vencida (sai no lugar da do mês, com o OK do administrador).
+    assuntoVencida: "Boleto da parcela em aberto: vence em <dtCobranca> | Moura Leite Loteamentos",
+    corpoVencida: "Olá, <nmCliente>.\n\nIdentificamos o seu pagamento e agradecemos!\nPara que o seu contrato fique em dia, geramos o boleto da parcela em aberto (vencimento original <dtVencida>), que segue em anexo, com vencimento em <dtCobranca>.\nCidade e loteamento: <nmEmpreend> | Quadra/Lote: <nuUnidade>\n\n🔑 Como acessar o boleto:\n1. Abra o arquivo do boleto;\n2. Insira a senha solicitada (seu CPF ou CNPJ completo, sem pontos e traços);\n3. O pagamento pode ser realizado a partir de 1 hora após o recebimento deste e-mail.\n⚠️ Antes de concluir o pagamento, confira se os dados do beneficiário correspondem às informações do boleto.\n\n📲 Canais de atendimento Moura Leite:\nTelefone/WhatsApp: 4020-2109\nE-mail: relacionamento@mouraleite.com.br\nPortal do Cliente: https://www.mouraleite.com.br/portaldocliente/\n\n✨ Indique e Ganhe:\nAgora que você já conquistou seu lote, que tal indicar amigos e familiares? Seus indicados compram com desconto, e você recebe R$ 500 por venda concretizada.\nSaiba mais em mouraleite.com.br/indique-e-ganhe\n\nAtenciosamente,\n\nMoura Leite Loteamentos"
   },
 
   VARS_EMAIL: [
@@ -49,7 +52,8 @@ const RemessaAvulsaApp = {
     { token: "<dtCobranca>", label: "Vencimento da parcela" },
     { token: "<nmEmpreend>", label: "Empreendimento" },
     { token: "<nuUnidade>", label: "Quadra/Lote" },
-    { token: "<nmEmpresa>", label: "Empresa do título" }
+    { token: "<nmEmpresa>", label: "Empresa do título" },
+    { token: "<dtVencida>", label: "Vencimento da parcela em aberto (e-mail da vencida)" }
   ],
 
   CAIXAS: [
@@ -134,90 +138,106 @@ const RemessaAvulsaApp = {
     if (!this.state.cfg) this.carregarConfig();
   },
 
-  /* ---------- Pop-up do back office ----------
-     No login, em dia útil, quando o batimento das 7h de hoje achou parcelas sem boleto (fora o primeiro dia útil,
-     que é o da remessa mensal). "Lembrar mais tarde" esconde até a próxima entrada; "Abrir Remessa avulsa" leva
-     para a tela e não mostra mais hoje. Só para o operador de cobrança back office (administrador não recebe). */
-  AVISO_KEY: "crm_remav_aviso_",
-
-  async avisar(previa) {
-    const u = (window.AppState && AppState.currentUser) || null;
-    if (!previa) {
-      if (!(typeof window.isCobrancaBackOfficeUser === "function" && window.isCobrancaBackOfficeUser(u))) return;
-      if (typeof window.hasCrmPerm === "function" && !window.hasCrmPerm("sub_fin_cr_remessa_avulsa_acessar")) return;
-    }
-    const hoje = this.iso(new Date());
-    if (!previa) {
-      try {
-        if (localStorage.getItem(this.AVISO_KEY + hoje) === "1") return;
-        if (sessionStorage.getItem(this.AVISO_KEY + hoje) === "depois") return;
-      } catch (e) {}
-    }
-    let total = 0;
-    let quando = "";
+  /* ---------- 10/12/2026: OK do administrador para o boleto da parcela vencida ----------
+     O pop-up antigo do back office ("Boletos avulsos para gerar") foi retirado. Agora, quando o envio automático
+     das 7h acha um título com parcela vencida em aberto, ele não manda o boleto do mês: deixa uma pendência
+     (remessa_avulsa_envios, status aguardando_ok) com o boleto proposto das vencidas. No login, o administrador
+     vê a lista e decide: Aprovar e enviar (gera no Sienge e manda o e-mail) ou Não enviar. */
+  async avisarVencidas(previa) {
+    let lista;
     if (previa) {
-      total = 12;
-      quando = hoje.split("-").reverse().join("/") + " 07:02";
+      lista = [{ id: "10426_219", titulo: "10426", parcela: "219", cliente: "CLIENTE DE EXEMPLO", vencimento: "2026-12-15", atrasoDias: 24, vencimentoProposto: "2026-12-17",
+        vencidas: [{ parcela: "218", vencimento: "2026-11-15", valor: 998.04 }], linha: { empreendimento: "AVARÉ - RESERVA CENTRAL PARQUE", unidade: "Q1 L5" } }];
     } else {
-      // O banco pode ainda não estar pronto logo depois do login.
-      for (let i = 0; i < 20 && !(window.DadosNucleo && typeof window.DadosNucleo.lerConfig === "function"); i++) await new Promise((r) => setTimeout(r, 1000));
-      if (!window.DadosNucleo || typeof window.DadosNucleo.lerConfig !== "function") return;
+      const adm = typeof window.crmAdministradorReal === "function" ? window.crmAdministradorReal() : (typeof window.isCrmAdminProfileName === "function" && window.isCrmAdminProfileName(((window.AppState || {}).currentUser || {}).profile_name));
+      if (!adm) return;
+      if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("remessa-vencida")) return;
+      for (let i = 0; i < 20 && !(window.DadosNucleo && typeof window.DadosNucleo.listarDocs === "function"); i++) await new Promise((r) => setTimeout(r, 1000));
+      if (!window.DadosNucleo || typeof window.DadosNucleo.listarDocs !== "function") return;
       try {
-        // Supabase: o batimento das 7h fica em configuracoes (remessa_avulsa_batimento/atual).
-        const snap = await window.DadosNucleo.lerConfig("atual", "remessa_avulsa_batimento");
-        const existe = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists);
-        if (!existe) return;
-        const d = snap.data() || {};
-        if (d.date !== hoje || !d.done || d.pulado || !Array.isArray(d.linhas)) return;
-        total = Number(d.total) || d.linhas.length;
-        const at = d.at ? new Date(d.at) : null;
-        quando = at && !isNaN(at.getTime()) ? at.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "";
-      } catch (e) {
-        return;
-      }
+        const snap = await window.DadosNucleo.listarDocs("remessa_avulsa_envios");
+        lista = [];
+        snap.forEach((d) => { const x = d.data() || {}; if (x.status === "aguardando_ok") lista.push(Object.assign({ id: d.id }, x)); });
+      } catch (e) { return; }
+      try { if (sessionStorage.getItem("crm_remav_vencida_depois") === "1") return; } catch (e) {}
     }
-    if (!total) return;
-    this.abrirAviso(total, quando, !!previa);
+    if (!lista.length) return;
+    this.abrirVencidas(lista, !!previa);
   },
 
-  abrirAviso(total, quando, previa) {
-    if (!previa && typeof window.PopupAtivo === "function" && !window.PopupAtivo("remessa-avulsa")) return;
-    let pop = document.getElementById("remav-aviso");
+  vencidaItemHtml(x, previa) {
+    const L = x.linha || {};
+    const br = (iso) => String(iso || "").slice(0, 10).split("-").reverse().join("/");
+    const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const venc = (x.vencidas || []).map((v) => `parcela ${this.esc(v.parcela)} · venceu ${br(v.vencimento)} · ${brl(v.valor)}`).join("<br>");
+    return `<div class="remav-venc-item" data-id="${this.esc(x.id)}">
+      <div class="remav-venc-top"><b>${this.esc(x.cliente || "Cliente")}</b><span>Título ${this.esc(x.titulo)} · ${this.esc([L.empreendimento, L.unidade].filter(Boolean).join(" · "))}</span></div>
+      <div class="remav-venc-grid">
+        <div><small>Parcela do mês (não enviada)</small><b>${this.esc(x.parcela)} · vence ${br(x.vencimento)}</b></div>
+        <div><small>Em aberto (${this.esc(x.atrasoDias)} dias de atraso)</small><b>${venc}</b></div>
+        <div><small>Boleto proposto</small><b>vence ${br(x.vencimentoProposto)}</b><span>multa 2% + juros 1% a.m.</span></div>
+      </div>
+      <div class="remav-venc-acoes"><span class="remav-venc-msg"></span>
+        <button type="button" class="btn btn-outline" onclick="RemessaAvulsaApp.decidirVencida(this, false, ${previa ? "true" : "false"})">Não enviar</button>
+        <button type="button" class="btn btn-primary" onclick="RemessaAvulsaApp.decidirVencida(this, true, ${previa ? "true" : "false"})">Aprovar e enviar</button></div>
+    </div>`;
+  },
+
+  abrirVencidas(lista, previa) {
+    let pop = document.getElementById("remav-venc");
     if (pop) pop.remove();
     pop = document.createElement("div");
-    pop.id = "remav-aviso";
+    pop.id = "remav-venc";
     pop.className = "cem-modal";
-    pop.dataset.previa = previa ? "1" : "";
-    pop.innerHTML = `<div class="cem-card cem-card-aviso" role="dialog" aria-modal="true" aria-labelledby="remav-aviso-tit">
-      <div class="cem-head"><h3 id="remav-aviso-tit">Boletos avulsos para gerar</h3></div>
-      <div class="cem-body">
-        <p style="margin:0 0 10px;color:#334155;">O batimento das 7h${quando ? " (" + this.esc(quando) + ")" : ""} encontrou <b>${Number(total).toLocaleString("pt-BR")} parcela(s)</b> deste mês sem boleto gerado.</p>
-        <p style="margin:0;color:#475569;font-size:0.88rem;line-height:1.45;">Gere os boletos avulsos no Sienge e depois envie cada boleto por e-mail na Remessa avulsa, pela caixa <b>${this.esc(((this.state.cfg || this.CFG_PADRAO).remetente) || "padrão do Integra")}</b>, com o texto padrão.</p>
+    const cfg = this.state.cfg || this.CFG_PADRAO;
+    pop.innerHTML = `<div class="cem-card" role="dialog" aria-modal="true" aria-labelledby="remav-venc-tit" style="max-width:760px;width:96vw;">
+      <div class="cem-head"><h3 id="remav-venc-tit">Boleto da parcela em aberto: aguardando seu OK (${lista.length})</h3></div>
+      <div class="cem-body" style="max-height:66vh;overflow:auto;">
+        <p style="margin:0 0 10px;color:#334155;font-size:.9rem;">O envio automático das 7h achou ${lista.length === 1 ? "um cliente" : lista.length + " clientes"} com parcela vencida em aberto. Em vez da parcela do mês, sai o boleto da(s) vencida(s), com vencimento em até 7 dias úteis e sem passar do 31º dia de atraso. Nada foi gerado no Sienge ainda.</p>
+        <details style="margin:0 0 10px;"><summary style="cursor:pointer;color:#0f5132;font-weight:600;">Ver o texto do e-mail</summary>
+          <div style="white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;font-size:.82rem;margin-top:6px;">${this.esc(cfg.assuntoVencida || this.CFG_PADRAO.assuntoVencida)}\n\n${this.esc(cfg.corpoVencida || this.CFG_PADRAO.corpoVencida)}</div></details>
+        ${lista.map((x) => this.vencidaItemHtml(x, previa)).join("")}
       </div>
       <div class="cem-foot" style="justify-content:flex-end;gap:8px;">
-        <button type="button" class="btn btn-outline" onclick="RemessaAvulsaApp.avisoDepois()">Lembrar mais tarde</button>
-        <button type="button" class="btn btn-primary" onclick="RemessaAvulsaApp.avisoAbrir()">Abrir Remessa avulsa</button>
+        <button type="button" class="btn btn-outline" onclick="RemessaAvulsaApp.fecharVencidas(${previa ? "true" : "false"})">Decidir mais tarde</button>
       </div>
     </div>`;
     document.body.appendChild(pop);
   },
 
-  avisoFechar() {
-    const pop = document.getElementById("remav-aviso");
-    const previa = !!(pop && pop.dataset.previa === "1");
+  decidirDaLista(id) {
+    const e = ((this.gerados().lista) || []).find((x) => x.id === id) || (this.listaGerados() || []).find((x) => x.id === id);
+    if (e) this.abrirVencidas([e], false);
+  },
+
+  fecharVencidas(previa) {
+    const pop = document.getElementById("remav-venc");
     if (pop) pop.remove();
-    return previa;
+    if (!previa) { try { sessionStorage.setItem("crm_remav_vencida_depois", "1"); } catch (e) {} }
   },
 
-  avisoDepois() {
-    if (this.avisoFechar()) return;
-    try { sessionStorage.setItem(this.AVISO_KEY + this.iso(new Date()), "depois"); } catch (e) {}
-  },
-
-  avisoAbrir() {
-    if (this.avisoFechar()) return;
-    try { localStorage.setItem(this.AVISO_KEY + this.iso(new Date()), "1"); } catch (e) {}
-    if (typeof window.switchTab === "function") window.switchTab("remessa-avulsa", "Remessa avulsa");
+  async decidirVencida(btn, enviar, previa) {
+    const item = btn.closest(".remav-venc-item");
+    const msg = item.querySelector(".remav-venc-msg");
+    if (previa) { msg.textContent = "Prévia: nada é enviado."; return; }
+    if (enviar && !confirm("Gerar no Sienge o boleto da parcela em aberto e enviar ao cliente?")) return;
+    item.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    msg.textContent = enviar ? "Gerando e enviando…" : "Registrando…";
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      const res = await fetch("/api/remessa-avulsa-email", { method: "POST", headers, body: JSON.stringify({ acao: "aprovar-vencida", id: item.dataset.id, enviar }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j.error) throw new Error(j.error || ("HTTP " + res.status));
+      msg.textContent = enviar ? "Enviado para " + (j.para || "o cliente") + "." : "Não será enviado.";
+      item.style.opacity = ".55";
+      if (this.state.aba === "gerados" && typeof this.carregarGerados === "function") this.carregarGerados();
+    } catch (e) {
+      msg.textContent = (e && e.message) || "Falhou.";
+      item.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+    }
   },
 
   async carregarEmpresas() {
@@ -1217,7 +1237,9 @@ const RemessaAvulsaApp = {
       if (g.de && dia && dia < g.de) return false;
       if (g.ate && dia && dia > g.ate) return false;
       if (g.situacao === "enviado" && e.status !== "enviado") return false;
-      if (g.situacao === "erro" && e.status === "enviado") return false;
+      if (g.situacao === "erro" && e.status !== "erro") return false;
+      if (g.situacao === "aguardando_ok" && e.status !== "aguardando_ok") return false;
+      if (g.situacao === "vencida" && e.tipo !== "vencida") return false;
       if (q) {
         const blob = [e.titulo, e.parcela, e.cliente, e.clienteId, e.para, e.por].join(" ").toLowerCase();
         if (blob.indexOf(q) < 0) return false;
@@ -1237,6 +1259,8 @@ const RemessaAvulsaApp = {
             <option value=""${g.situacao === "" ? " selected" : ""}>Todas</option>
             <option value="enviado"${g.situacao === "enviado" ? " selected" : ""}>Enviado</option>
             <option value="erro"${g.situacao === "erro" ? " selected" : ""}>Com erro</option>
+            <option value="aguardando_ok"${g.situacao === "aguardando_ok" ? " selected" : ""}>Aguardando OK do administrador</option>
+            <option value="vencida"${g.situacao === "vencida" ? " selected" : ""}>Parcela em aberto (vencida)</option>
           </select></label>
           <label class="remav-campo remav-busca">Buscar<input type="search" placeholder="Título, cliente, e-mail ou operador" value="${this.esc(g.busca)}" oninput="RemessaAvulsaApp.filtroGerados('busca', this.value)"></label>
           <div class="remav-acoes">
@@ -1317,7 +1341,8 @@ const RemessaAvulsaApp = {
     if (kpis) {
       const card = (rotulo, valor, ico) => `<div class="remav-kpi"><span class="remav-kpi-ico"><i data-lucide="${ico}"></i></span><div><label>${rotulo}</label><strong>${Number(valor || 0).toLocaleString("pt-BR")}</strong></div></div>`;
       kpis.innerHTML = card("Envios", rows.length, "mail") + card("Boletos gerados pelo Integra", rows.filter((e) => e.boletoGeradoEm).length, "file-check")
-        + card("Com erro", rows.filter((e) => e.status !== "enviado").length, "alert-triangle");
+        + card("Com erro", rows.filter((e) => e.status === "erro").length, "alert-triangle")
+        + card("Aguardando OK", rows.filter((e) => e.status === "aguardando_ok").length, "shield-check");
     }
     const POR_PAG = 50;
     const totPag = Math.max(1, Math.ceil(rows.length / POR_PAG));
@@ -1342,10 +1367,18 @@ const RemessaAvulsaApp = {
     } else {
       body.innerHTML = rows.slice(ini, ini + POR_PAG).map((e) => {
         const ok = e.status === "enviado";
-        const boleto = e.boletoGeradoEm ? "Gerado pelo Integra · " + quando(e.boletoGeradoEm) : "Já existia no Sienge";
+        const venc = e.tipo === "vencida" ? (e.vencidas || []).map((v) => v.parcela).join(", ") : "";
+        const boleto = e.tipo === "vencida"
+          ? (e.status === "enviado" ? "Parcela em aberto (" + venc + ") · vence " + dataBr(e.vencimentoProposto) : e.status === "aguardando_ok" ? "Proposto: parcela em aberto (" + venc + ") · vence " + dataBr(e.vencimentoProposto) : "Parcela em aberto (" + venc + ") · não gerado")
+          : (e.boletoGeradoEm ? "Gerado pelo Integra · " + quando(e.boletoGeradoEm) : "Já existia no Sienge");
+        const adm = typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal();
         const sit = ok
           ? `<span class="remav-env is-ok">Enviado</span>`
-          : `<span class="remav-env is-vencido" title="${this.esc(e.erro || "")}">${this.esc(e.status === "enviando" ? "Enviando" : "Erro")}</span>`;
+          : e.status === "aguardando_ok"
+            ? (adm ? `<button type="button" class="remav-env-btn is-texto" onclick="RemessaAvulsaApp.decidirDaLista('${this.esc(e.id)}')">Aguardando OK · decidir</button>` : `<span class="remav-env" title="Só sai com o OK do administrador.">Aguardando OK</span>`)
+            : e.status === "descartado" ? `<span class="remav-env" title="${this.esc(e.erro || "")}">Não enviado</span>`
+            : e.status === "fora_regra" ? `<span class="remav-env is-vencido" title="${this.esc(e.erro || "")}">Fora da regra</span>`
+            : `<span class="remav-env is-vencido" title="${this.esc(e.erro || "")}">${this.esc(e.status === "enviando" ? "Enviando" : "Erro")}</span>`;
         return `<tr>
           <td>${this.esc(quando(e.em))}</td>
           <td class="is-center">${this.esc(e.titulo || "")}</td>
@@ -1552,6 +1585,8 @@ const RemessaAvulsaApp = {
           <label class="remav-cfg-auto remav-cfg-span" title="Depois do batimento das 7h, em dia útil (menos o primeiro dia útil do mês), o boleto vai sozinho por e-mail para cada parcela da lista com vencimento de hoje em diante e ainda sem envio."><input type="checkbox" id="remav-cfg-auto"${c.autoEnvio !== false ? " checked" : ""}> Enviar automaticamente no batimento das 7h <small>(menos no primeiro dia útil do mês)</small></label>
           <label class="remav-campo remav-cfg-span">Título do e-mail<input id="remav-cfg-assunto" value="${this.esc(c.assunto || "")}"></label>
           <label class="remav-campo remav-cfg-span">Corpo do e-mail<textarea id="remav-cfg-corpo" rows="18">${this.esc(c.corpo || "")}</textarea></label>
+          <label class="remav-campo remav-cfg-span">Título do e-mail da parcela em aberto <small>(cliente com parcela vencida; sai com o OK do administrador)</small><input id="remav-cfg-assunto-venc" value="${this.esc(c.assuntoVencida || this.CFG_PADRAO.assuntoVencida)}"></label>
+          <label class="remav-campo remav-cfg-span">Corpo do e-mail da parcela em aberto<textarea id="remav-cfg-corpo-venc" rows="12">${this.esc(c.corpoVencida || this.CFG_PADRAO.corpoVencida)}</textarea></label>
         </div>
         <aside class="remav-cfg-lado">
           <h4>Variáveis do Sienge</h4>
@@ -1650,6 +1685,8 @@ const RemessaAvulsaApp = {
       cc: cc.join(", "),
       assunto,
       corpo,
+      assuntoVencida: val("remav-cfg-assunto-venc").trim() || this.CFG_PADRAO.assuntoVencida,
+      corpoVencida: val("remav-cfg-corpo-venc").trim() ? val("remav-cfg-corpo-venc") : this.CFG_PADRAO.corpoVencida,
       atualizadoPor: String(u.name || u.email || ""),
       atualizadoEm: new Date().toISOString()
     };
@@ -1785,4 +1822,4 @@ window.RemessaAvulsaApp = RemessaAvulsaApp;
 
 // Prévia na Gestão de pop-ups: o mesmo pop-up, com número de exemplo; os botões só fecham.
 window.PopupPrevias = window.PopupPrevias || {};
-window.PopupPrevias["remessa-avulsa"] = function () { RemessaAvulsaApp.avisar(true); };
+window.PopupPrevias["remessa-vencida"] = function () { RemessaAvulsaApp.avisarVencidas(true); };

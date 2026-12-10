@@ -14426,3 +14426,16 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .remav-cfg-auto { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 600; color: #1f2937; cursor: pointer; }
 .remav-cfg-auto input { width: 16px; height: 16px; accent-color: #1f6f43; }
 .remav-cfg-auto small { font-weight: 400; color: #64748b; }
+
+/* 10/12/2026: Remessa avulsa · OK do administrador para o boleto da parcela em aberto */
+.remav-venc-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; background: #fff; }
+.remav-venc-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.remav-venc-top b { color: #0f172a; }
+.remav-venc-top span { color: #64748b; font-size: .82rem; }
+.remav-venc-grid { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 8px; margin: 8px 0; }
+.remav-venc-grid > div { background: #f8fafc; border-radius: 8px; padding: 8px; font-size: .82rem; }
+.remav-venc-grid small { display: block; color: #64748b; font-size: .72rem; font-weight: 600; }
+.remav-venc-grid span { display: block; color: #94a3b8; font-size: .72rem; }
+.remav-venc-acoes { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.remav-venc-msg { flex: 1; color: #475569; font-size: .82rem; }
+@media (max-width: 640px) { .remav-venc-grid { grid-template-columns: 1fr; } }

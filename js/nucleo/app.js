@@ -5666,8 +5666,8 @@ async function processSuccessfulLogin(loggedUser) {
       if (typeof window.checkNexDueAlerts === "function") {
         window.checkNexDueAlerts();
       }
-      if (window.RemessaAvulsaApp && typeof RemessaAvulsaApp.avisar === "function") {
-        RemessaAvulsaApp.avisar();
+      if (window.RemessaAvulsaApp && typeof RemessaAvulsaApp.avisarVencidas === "function") {
+        RemessaAvulsaApp.avisarVencidas();
       }
       if (window.LembretesRelatorios && typeof LembretesRelatorios.avisar === "function") {
         LembretesRelatorios.avisar();
