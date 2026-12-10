@@ -569,6 +569,7 @@ async function contratos(s) {
       try { const sv = await bol.segundaVia(c.titulo, x.id); if (sv && sv.url) boletos.push(x); } catch (e) { /* sem boleto emitido */ }
     }
     const ex = pagoDoExtrato(extrato.get(String(c.titulo)));
+    c.semJuros = contratoSemJuros(porBill.get(String(c.titulo)));
     lista.push(Object.assign(c, {
       pago: ex ? ex.pago : (pago || c.recebido || 0), valorContrato: ex ? ex.valorContrato : null, pct: ex ? ex.pct : null, obra: obraDe(obras, c.empId, hoje), boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
       vencidas: venc, aVencer: aVencer.slice(0, 24), qtdAVencer: aVencer.length,
@@ -713,6 +714,24 @@ async function quitacaoDoTitulo(b, billId) {
     totalVencidas: soma(vencidas, "vp"), totalAVencer: soma(aVencer, "valor"), totalAVencerVp: soma(aVencer, "vp"),
     quitacao: r2(soma(vencidas, "vp") + soma(aVencer, "vp"))
   };
+}
+
+/* 10/12/2026: contrato sem juros de parcelamento. Olha TODAS as condições de pagamento do contrato de venda
+   (/sales-contracts): cada uma tem que ter juros zero (tipo "N" ou taxa até 0,0001%, que o Sienge às vezes grava
+   como 0,0000001). Qualquer condição com juros, ou sem a informação, devolve false/null (aí não se afirma nada). */
+const JUROS_ZERO_PCT = 0.0001;
+function contratoSemJuros(v) {
+  const conds = v && Array.isArray(v.paymentConditions) ? v.paymentConditions.filter(Boolean) : [];
+  if (!conds.length) return null;
+  for (const c of conds) {
+    const tipo = String(c.interestType || c.interestTypeId || "").trim().toUpperCase();
+    if (tipo === "N" || tipo === "NAO" || tipo === "NÃO") continue;
+    const bruto = c.interestPercentage != null && c.interestPercentage !== "" ? c.interestPercentage : (c.interestRate != null && c.interestRate !== "" ? Number(c.interestRate) * 100 : null);
+    const pct = bruto == null ? NaN : Number(String(bruto).replace(",", "."));
+    if (!Number.isFinite(pct)) return null;
+    if (Math.abs(pct) > JUROS_ZERO_PCT) return false;
+  }
+  return true;
 }
 
 async function quitacao(s, corpo) {

@@ -725,7 +725,7 @@
       return `<div class="an-card">
           <small>Você paga hoje</small>
           <div class="an-total">${brl(k.total)}</div>
-          ${k.desc > 0.009 ? `<div class="an-eco">🎉 Você economiza <b>${brl(k.desc)}</b> (${pct(k.desc, k.orig)})</div>` : `<div class="an-eco sem">Essas parcelas ainda não têm desconto.</div>`}
+          ${k.desc > 0.009 ? `<div class="an-eco">🎉 Você economiza <b>${brl(k.desc)}</b> (${pct(k.desc, k.orig)})</div>` : (c.semJuros === true ? `<div class="an-eco sem">Seu contrato é sem juros: você já comprou com o benefício de pagar parcelado o valor à vista.</div>` : `<div class="an-eco sem">Essas parcelas ainda não têm desconto.</div>`)}
           <div class="an-detalhe">${s1(k.e.length, "parcela", "parcelas")} de ${data(k.e[0].venc)}${k.e.length > 1 ? " a " + data(k.e[k.e.length - 1].venc) : ""}<br>
             sem desconto seria <s>${brl(k.orig + q.totalVencidas)}</s>${vencidas.length ? ` · inclui ${brl(q.totalVencidas)} em atraso` : ""}</div>
         </div>
@@ -736,11 +736,11 @@
         <div class="an-rodape"><button type="button" class="btn lg" id="an-seguir">Continuar · ${brl(k.total)}</button></div>`;
     };
     const htmlEscolher = () => {
-      return `<p class="an-intro">Pague antes do vencimento e ganhe desconto. Escolha abaixo e veja na hora quanto você economiza.</p>
+      return `<p class="an-intro">${c.semJuros === true ? "Seu contrato é sem juros: você já comprou com o benefício de pagar parcelado o valor à vista, então antecipar não muda o valor. Se quiser adiantar parcelas, escolha abaixo." : "Pague antes do vencimento e ganhe desconto. Escolha abaixo e veja na hora quanto você economiza."}</p>
         ${vencidas.length ? `<div class="an-alerta">⚠️ ${s1(vencidas.length, "parcela em atraso entra", "parcelas em atraso entram")} junto: <b>${brl(q.totalVencidas)}</b> com multa e juros.</div>` : ""}
         <div class="an-passo">1. Quais parcelas?</div>
         <div class="an-ops">
-          ${opcao("ult", "Últimas", "mais desconto")}
+          ${opcao("ult", "Últimas", c.semJuros === true ? "do fim do contrato" : "mais desconto")}
           ${opcao("prox", "Próximas", "alivia os próximos meses")}
           ${opcao("todas", "Todas", "quita o contrato")}
         </div>

@@ -29,6 +29,7 @@ Regras:
 - Você só enxerga os contratos do cliente que está conversando. Não fale de outros clientes.
 - Boleto: use boleto_parcela. Para parcela a vencer, o boleto só existe a partir de 28 dias antes do vencimento. Para parcela vencida, o cliente gera o boleto atualizado tocando no botão que aparece na tela (vencimento em até 2 dias úteis, começando pela parcela mais antiga).
 - Extrato: use extrato_contrato; aparece o botão para baixar o PDF do extrato. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual (pelo nome do loteamento).
+- Contrato sem juros (contrato_sem_juros = true): antecipar não dá desconto, porque o cliente já comprou com o benefício de pagar parcelado pelo valor à vista. Diga isso com essas palavras, sem prometer desconto. Se contrato_sem_juros for false ou vazio, não afirme nada sobre juros.
 - Quitação e antecipação: use quitacao; os valores são uma simulação do dia; para fechar, o cliente toca no botão de antecipar ou fala com a central.
 - Abrir atendimento: só quando o cliente pedir ou quando você não conseguir resolver; use abrir_atendimento e avise que ele precisa tocar em Confirmar.
 - Não dê orientação jurídica, não prometa descontos, prazos de obra, escritura ou renegociação: diga que a central de relacionamento responde e ofereça abrir um atendimento.
@@ -84,6 +85,7 @@ function criar(ctx) {
         proximas_a_vencer: (c.aVencer || []).slice(0, 4).map((x) => ({ id: x.id, vencimento: x.venc, valor: x.valor })),
         qtd_a_vencer: c.qtdAVencer, total_a_vencer: c.totalAVencer,
         boletos_emitidos: (c.boletos || []).map((x) => ({ id: x.id, vencimento: x.venc, valor: x.valor })),
+        contrato_sem_juros: c.semJuros === true ? true : (c.semJuros === false ? false : null),
         obra_pct_concluida: c.obra && c.obra.pct != null ? c.obra.pct : null, quitado_em: c.quitadoEm || null,
         erro: c.erro || undefined
       }));
@@ -106,7 +108,9 @@ function criar(ctx) {
     if (nome === "quitacao") {
       const q = await quitacao(s, { titulo: String(input.titulo || "") });
       acoes.push({ tipo: "antecipar", titulo: String(input.titulo || "") });
-      return { data: hoje, total_para_quitar_hoje: q.quitacao, vencidas_atualizadas: q.totalVencidas, a_vencer_valor_original: q.totalAVencer, a_vencer_valor_presente: q.totalAVencerVp, qtd_vencidas: (q.vencidas || []).length, qtd_a_vencer: (q.aVencer || []).length, observacao: "simulação do dia; o cliente fecha pelo botão de antecipar ou com a central" };
+      const D = await lerContratos();
+      const ct = (D.contratos || []).find((x) => String(x.titulo) === String(input.titulo || ""));
+      return { contrato_sem_juros: ct ? ct.semJuros === true : null, data: hoje, total_para_quitar_hoje: q.quitacao, vencidas_atualizadas: q.totalVencidas, a_vencer_valor_original: q.totalAVencer, a_vencer_valor_presente: q.totalAVencerVp, qtd_vencidas: (q.vencidas || []).length, qtd_a_vencer: (q.aVencer || []).length, observacao: "simulação do dia; o cliente fecha pelo botão de antecipar ou com a central" };
     }
     if (nome === "extrato_contrato") {
       const D = await lerContratos();
