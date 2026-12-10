@@ -757,11 +757,13 @@
   const PERGUNTA_VOLTA = {
     antecipar: "Conseguiu simular? Se ficou alguma dúvida ou não deu certo, me conte. Precisa de mais alguma coisa?",
     boletos_vencidos: "Conseguiu gerar o boleto? Se não deu certo, me conte. Precisa de mais alguma coisa?",
+    vencimento: "Deu certo a troca do vencimento? Se ficou alguma dúvida, me conte. Precisa de mais alguma coisa?",
     canais: "Encontrou o contato que precisava? Posso ajudar em mais alguma coisa?",
     informe: "Conseguiu baixar o informe? Posso ajudar em mais alguma coisa?",
     outro: "Conseguiu o que precisava? Posso ajudar em mais alguma coisa?"
   };
-  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "📈 Reajuste da parcela", "🤝 Renegociar dívida", "🏡 Financiar minha casa"];
+  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "📈 Reajuste da parcela", "📅 Trocar vencimento", "🤝 Renegociar dívida", "🏡 Financiar minha casa"];
+  const SUG_VENC = "📅 Trocar vencimento";
   const SUG_REAJ = "📈 Reajuste da parcela";
   const SUG_RENEG = "🤝 Renegociar dívida";
   // Sugestão de financiamento: resposta pronta (sem IA), com um botão por lote para mandar a mensagem à central.
@@ -781,6 +783,7 @@
     if (a.tipo === "extrato") return b("📄 Baixar extrato", "");
     if (a.tipo === "canais") return b("📞 Canais de atendimento");
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
+    if (a.tipo === "vencimento") return b("📅 Trocar vencimento" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "reneg") return b("🤝 Ver propostas" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "financiamento") return b("💬 Receber orientações de financiamento" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para a central${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.</div>` : `<div class="ch-at"><small>${esc(a.assunto)}</small><p>${esc(a.mensagem)}</p>${b("Confirmar envio para a central", "")}</div>`;
@@ -831,6 +834,7 @@
             return depois("Abri o WhatsApp da central com a sua mensagem pronta, é só enviar. Nosso time vai te orientar sobre o financiamento. Precisa de mais alguma coisa?");
           }
           if (a.tipo === "reneg") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "boletos_vencidos"; return painelReneg(c); }
+          if (a.tipo === "vencimento") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "vencimento"; return painelVencimento(c); }
           if (["boletos_vencidos", "antecipar", "canais", "informe"].includes(a.tipo)) est.voltarChat = a.tipo;
           if (a.tipo === "boletos_vencidos") { const c = ctDe(a.titulo); return c && painelBoletos(c); }
           if (a.tipo === "antecipar") { const c = ctDe(a.titulo); return c && painelAntecipar(c); }
@@ -851,6 +855,13 @@
           C.msgs.push({ papel: "user", texto: "Quero renegociar a minha dívida" }, atr.length
             ? { papel: "assistant", texto: "Vou olhar as condições do seu contrato e mostrar as propostas que estão liberadas para você. Você escolhe a entrada e as parcelas, e a nossa equipe de cobrança confirma.", acoes: atr.map((c) => ({ tipo: "reneg", titulo: c.titulo, lote: atr.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) }
             : { papel: "assistant", texto: "Boa notícia: você não tem parcelas em atraso, então não há dívida para renegociar. 🎉 Posso ajudar em mais alguma coisa?", acoes: [] });
+          guardarChat(C); ocupado = false; redesenhar(); return;
+        }
+        if (t === SUG_VENC) {
+          const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && !ehQuitado(c));
+          C.msgs.push({ papel: "user", texto: "Quero trocar a data de vencimento" }, L.length
+            ? { papel: "assistant", texto: "Claro! 📅 Você pode escolher o dia 10, 15 ou 20. A troca vale a partir da parcela do mês que vem (a deste mês não muda) e o contrato precisa estar em dia. Depois é só assinar o documento pelo celular.", acoes: L.map((c) => ({ tipo: "vencimento", titulo: c.titulo, lote: L.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) }
+            : { papel: "assistant", texto: "Não encontrei contrato em aberto para trocar o vencimento. 😊 Posso ajudar em mais alguma coisa?", acoes: [] });
           guardarChat(C); ocupado = false; redesenhar(); return;
         }
         if (t === SUG_REAJ) t = "Tenho uma dúvida sobre o reajuste da minha parcela. Como funciona?";
@@ -1067,6 +1078,44 @@
   };
   const pmtR = (v, t, n) => { n = Math.max(0, Math.round(n || 0)); if (!(v > 0) || n < 1) return 0; if (!(t > 0) || n === 1) return v / n; const f = Math.pow(1 + t, n); return v * (t * f) / (f - 1); };
   const r2c = (v) => Math.round(v * 100) / 100;
+  // 10/12/2026: troca de vencimento com as regras do Integra (10, 15 ou 20; em dia; vale a partir do mês que vem).
+  async function painelVencimento(c) {
+    painel("Trocar vencimento", `<div class="giro"></div><p class="sub" style="text-align:center">Vendo as regras do seu contrato…</p>`);
+    let R;
+    try { R = await api("vencimento-opcoes", { titulo: c.titulo }); }
+    catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>${CANAIS}`, escritorio); }
+    if (!R.pode) {
+      return corpoPainel(`<div class="${R.andamento ? "ok" : "erro"}">${esc(R.motivo)}</div>
+        ${R.atraso ? `<div class="lista-acoes"><button type="button" class="acao-linha" id="vc-bol"><span class="al-ic">📄</span><span class="al-tx"><b>Gerar boleto das vencidas</b></span><span class="al-seta">›</span></button>
+        <button type="button" class="acao-linha" id="vc-ren"><span class="al-ic">🤝</span><span class="al-tx"><b>Renegociar</b></span><span class="al-seta">›</span></button></div>` : R.andamento ? "" : CANAIS}`, (raiz) => {
+        escritorio(raiz);
+        const b1 = raiz.querySelector("#vc-bol"), b2 = raiz.querySelector("#vc-ren");
+        if (b1) b1.onclick = () => painelBoletos(c);
+        if (b2) b2.onclick = () => painelReneg(c);
+      });
+    }
+    let dia = R.dias[0];
+    const html = () => `<p class="sub">Hoje a sua parcela vence todo dia <b>${R.diaAtual}</b>. Escolha o novo dia:</p>
+      <div class="chips">${R.dias.map((d) => `<button type="button" data-dia="${d}" class="${d === dia ? "on" : ""}">Dia ${d}</button>`).join("")}</div>
+      <div class="resumo"><div><span>Parcela de ${esc(R.mes)}</span><b>${data(R.original)} → ${data(R.novoPor[dia])}</b></div>
+        <div><span>Parcela deste mês</span><b>não muda</b></div></div>
+      <p class="sub">${R.assinatura === "clicksign" ? "Você vai receber o documento no e-mail <b>" + esc(R.email) + "</b> para assinar pelo celular (Clicksign)." : "A nossa equipe vai te enviar o documento para assinar."} Depois de assinado, a equipe lança o novo dia no sistema.</p>
+      <button type="button" class="btn lg" id="vc-ok">Confirmar e assinar</button><div id="vc-res"></div>`;
+    const ligar = (raiz) => {
+      raiz.querySelectorAll("[data-dia]").forEach((b) => { b.onclick = () => { dia = Number(b.getAttribute("data-dia")); corpoPainel(html(), ligar); }; });
+      raiz.querySelector("#vc-ok").onclick = async (ev) => {
+        const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Preparando o documento…";
+        try {
+          const o = await api("vencimento-pedir", { titulo: c.titulo, dia });
+          est.pedidos = null;
+          corpoPainel(`<div class="ok">Pronto! ✅ Pedido de troca para o dia <b>${dia}</b> registrado: a parcela de ${data(o.original)} passa para <b>${data(o.novo)}</b>.</div>
+            <p class="sub">${o.assinatura === "clicksign" ? "Enviamos o documento para o seu e-mail <b>" + esc(o.email) + "</b>. Abra o e-mail da Clicksign e assine pelo celular. Depois de assinado, a equipe lança o novo dia no sistema." : "A nossa equipe vai te enviar o documento para assinar e, depois, lançar o novo dia no sistema."} Acompanhe em Meus pedidos.</p>`);
+        } catch (e) { bt.disabled = false; bt.textContent = "Confirmar e assinar"; raiz.querySelector("#vc-res").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+      };
+    };
+    corpoPainel(html(), ligar);
+  }
+
   async function painelReneg(c) {
     painel("Renegociar dívida", `<div class="giro"></div><p class="sub" style="text-align:center">Vendo as condições do seu contrato…</p>`);
     let R;
@@ -1146,7 +1195,7 @@
     try {
       const o = await api("pedidos");
       const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado" };
-      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
+      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
           ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
     } catch (e) { corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }

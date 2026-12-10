@@ -1235,10 +1235,166 @@ async function alertas(s, corpo, ip) {
   return { alertas: out };
 }
 
+/* ---------------- troca de vencimento (10/12/2026) ----------------
+   Mesmas regras do modal "Alteração de vencimento" do Integra (js/cobranca/relacionamento.js): dias 10, 15 ou 20,
+   diferente do dia atual; cliente sem parcela vencida; contrato não quitado/distratado; vale a partir da parcela do mês
+   seguinte (o mês atual não muda, sem carência). O documento sai do modelo settings/docpadrao_vencimento e entra na aba
+   Assinaturas do Integra (relacionamento_docs_assinatura, tipo vencimento). Assinatura pela ClickSign automática só
+   com o modelo ligado em Documentos padrões e a ClickSign de produção (ou CPF de teste, na conta sandbox); senão a
+   equipe envia. O lançamento do novo dia no Sienge continua com a equipe. */
+const DIAS_VENC = [10, 15, 20];
+const MES_NOME = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const brData = (iso) => String(iso).slice(8, 10) + "/" + String(iso).slice(5, 7) + "/" + String(iso).slice(0, 4);
+async function lerSettingJson(chave) {
+  const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", chave).maybeSingle();
+  let v = r && r.data ? r.data.valor : null;
+  if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+  return v && typeof v === "object" ? v : {};
+}
+async function vencimentoEmAndamento(titulo) {
+  const r = await supabaseAdmin().from("relacionamento_docs_assinatura").select("id, status, extra, created_at")
+    .eq("tipo", "vencimento").eq("titulo", String(titulo)).eq("status", "aguardando").order("created_at", { ascending: false }).limit(5);
+  return ((r && r.data) || []).find((x) => x.extra && x.extra.origem === "area_cliente") || null;
+}
+function regraVencimento(b, lp, hoje, situacao) {
+  if (/distrat|cancel/i.test(String(situacao || ""))) return { motivo: "O contrato está distratado/cancelado." };
+  if (/quit/i.test(String(situacao || "")) || (b && b.payOffDate) || !(lp.abertas || []).length) return { motivo: "O contrato já está quitado. 🎉" };
+  const venc = lp.abertas.filter((x) => x.venc && x.venc < hoje);
+  if (venc.length) return { motivo: "Para trocar o vencimento, o contrato precisa estar em dia: há " + (venc.length === 1 ? "1 parcela vencida" : venc.length + " parcelas vencidas") + ".", atraso: true };
+  const h = hoje.split("-").map(Number);
+  const prox = h[1] === 12 ? (h[0] + 1) + "-01" : h[0] + "-" + String(h[1] + 1).padStart(2, "0");
+  const doMes = lp.abertas.filter((x) => String(x.venc || "").slice(0, 7) === prox).sort((a, c) => String(a.venc).localeCompare(String(c.venc)))[0];
+  if (!doMes) return { motivo: "Não há parcela no mês que vem para começar a troca. Fale com a nossa central." };
+  const original = String(doMes.venc).slice(0, 10);
+  const diaAtual = Number(original.slice(8, 10));
+  const ult = new Date(Number(prox.slice(0, 4)), Number(prox.slice(5, 7)), 0).getDate();
+  const dias = DIAS_VENC.filter((d) => d !== diaAtual);
+  const novoPor = {};
+  dias.forEach((d) => { novoPor[d] = prox + "-" + String(Math.min(d, ult)).padStart(2, "0"); });
+  return { original, diaAtual, dias, novoPor, mes: MES_NOME[Number(prox.slice(5, 7)) - 1] };
+}
+async function assinaturaAutomatica(s) {
+  const cfg = await lerSettingJson("settings/docpadrao_assinatura");
+  const ligado = !!(cfg.vencimento && cfg.vencimento.ativo);
+  const producao = !/sandbox/i.test(require("./clicksign").HOST);
+  return ligado && (producao || cpfDeTeste(s.cpf));
+}
+async function dadosVencimento(s, titulo) {
+  const b = await tituloDoCliente(s, titulo);
+  const lp = await lerParcelas(titulo);
+  const est = ((await supabaseAdmin().from("estoque_comercial").select("enterprise_name, name, rel_fin").eq("receivable_bill_id", so(titulo)).limit(5)).data) || [];
+  const regra = regraVencimento(b, lp, todayIsoSP(), est.map((x) => x.rel_fin).filter(Boolean).join(" "));
+  return { b, est, regra };
+}
+async function vencimentoOpcoes(s, corpo) {
+  const titulo = so(corpo.titulo);
+  const { regra } = await dadosVencimento(s, titulo);
+  if (regra.motivo) return { pode: false, motivo: regra.motivo, atraso: !!regra.atraso };
+  const ja = await vencimentoEmAndamento(titulo);
+  if (ja) return { pode: false, andamento: true, motivo: "Você já pediu a troca de vencimento deste contrato" + (ja.extra.novo ? " (para " + brData(ja.extra.novo) + ")" : "") + ". " + (ja.extra.assinatura === "clicksign" && !ja.extra.assinadoEm ? "Falta assinar o documento que enviamos para o seu e-mail." : "A equipe está finalizando.") };
+  const auto = await assinaturaAutomatica(s);
+  let email = "";
+  if (auto) { try { email = mascararEmail(await emailAtual(await clientesDoCpf(s.cpf))); } catch (e) {} }
+  return { pode: true, original: regra.original, diaAtual: regra.diaAtual, dias: regra.dias, novoPor: regra.novoPor, mes: regra.mes, assinatura: auto && email ? "clicksign" : "equipe", email };
+}
+async function vencimentoPedir(s, corpo, ip) {
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
+  const titulo = so(corpo.titulo), dia = Number(corpo.dia);
+  if (await contarLog(s.cpf, "pedido", 864e5) >= MAX_PEDIDOS_DIA) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A equipe vai responder em breve."), { http: 429 });
+  const { b, est, regra } = await dadosVencimento(s, titulo);
+  if (regra.motivo) throw Object.assign(new Error(regra.motivo), { http: 409 });
+  if (!regra.dias.includes(dia)) throw Object.assign(new Error("Escolha o dia 10, 15 ou 20 (diferente do dia de hoje)."), { http: 400 });
+  if (await vencimentoEmAndamento(titulo)) throw Object.assign(new Error("Já existe um pedido de troca de vencimento deste contrato em andamento."), { http: 409 });
+  const novo = regra.novoPor[dia];
+  const empTxt = String((est[0] && est[0].enterprise_name) || "").trim();
+  const partes = empTxt.split(/\s+[-–]\s+/);
+  const cidade = partes.length > 1 ? partes[0] : "";
+  const emp = partes.length > 1 ? partes.slice(1).join(" - ") : empTxt;
+  const unidade = est.map((x) => x.name).filter(Boolean).join(", ") || "____";
+  const cli = await clientesDoCpf(s.cpf);
+  const nome = String(s.nome || (cli[0] && cli[0].name) || "").trim().toUpperCase();
+  const doc = s.cpf.length === 11 ? s.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : s.cpf;
+  const modelo = await lerSettingJson("settings/docpadrao_vencimento");
+  const corpoModelo = String(modelo["doc-vencimento-corpo"] || "");
+  if (!corpoModelo.trim()) throw Object.assign(new Error("O documento de troca de vencimento não está disponível agora. Fale com a nossa central."), { http: 503 });
+  const hoje = todayIsoSP();
+  const vars = {
+    TITULO: titulo, UNIDADE: unidade, UNIDADE_NOME: unidade, NOME_CLIENTE: nome, NOME: nome, CPF_CNPJ: doc, CPF_CLIENTE: doc,
+    DIA_NOVO_VENCIMENTO: String(dia).padStart(2, "0"), DATA_VENCIMENTO_ORIGINAL: brData(regra.original), DATA_NOVO_VENCIMENTO: brData(novo),
+    EMPREENDIMENTO: emp || "____", CIDADE_LOTEAMENTO: cidade || "____", CIDADE_ATUAL: cidade || "____", DATA_HOJE: brData(hoje)
+  };
+  const texto = corpoModelo.replace(/\{\{\s*([A-Z0-9_]+)\s*\}\}/g, (m, k) => (vars[k] != null ? vars[k] : "____"));
+  const tituloDoc = String(modelo["doc-vencimento-title"] || "ALTERAÇÃO DE VENCIMENTO");
+  const pdf = require("../../lib/pdf-texto").pdfTexto({ titulo: tituloDoc, corpo: texto });
+  const id = "cli-venc-" + titulo + "-" + Date.now().toString(36);
+  const arquivo = "Alteração de vencimento | Título " + titulo + " | " + nome + ".pdf";
+  const caminho = "assinaturas/" + id + ".pdf";
+  let pdfUrl = "";
+  try {
+    const up = await supabaseAdmin().storage.from("arquivos").upload(caminho, pdf, { contentType: "application/pdf", upsert: true });
+    if (!up.error) { const u = await supabaseAdmin().storage.from("arquivos").createSignedUrl(caminho, 180 * 86400); pdfUrl = (u.data && u.data.signedUrl) || ""; }
+  } catch (e) { console.warn("[cliente] PDF do vencimento: " + e.message); }
+  const extra = { origem: "area_cliente", customerId: String(b.customerId), dia, original: regra.original, novo, assinatura: "equipe", pdfCaminho: caminho };
+  let email = "";
+  if (await assinaturaAutomatica(s)) {
+    try {
+      email = await emailAtual(cli);
+      if (email) {
+        const o = await require("./clicksign").enviarParaAssinatura({ nome: tituloDoc + " · Título " + titulo, filename: arquivo.replace(/[\\/:*?"<>|]/g, " "), base64: pdf.toString("base64"),
+          signatario: { nome, email, cpf: s.cpf }, mensagem: "Olá! Este é o documento da troca de vencimento do seu contrato com a Moura Leite. É só assinar pelo celular." });
+        Object.assign(extra, { assinatura: "clicksign", envelopeId: o.envelopeId, clicksignTeste: o.teste, enviadoEm: new Date().toISOString() });
+      }
+    } catch (e) { extra.erroClicksign = String(e.message || e).slice(0, 300); console.warn("[cliente] ClickSign vencimento: " + extra.erroClicksign); }
+  }
+  const agora = new Date().toISOString();
+  const ins = await supabaseAdmin().from("relacionamento_docs_assinatura").insert({
+    id, tipo: "vencimento", tipo_label: "Alteração de vencimento", status: "aguardando", cliente: nome, titulo, unidade,
+    arquivo, pdf_url: pdfUrl, user_id: "area-cliente", user_name: "Área do cliente", user_email: "", created_at: agora, extra
+  });
+  if (ins.error) throw ins.error;
+  await registrar(s.cpf, "pedido", titulo, { tipo: "vencimento", id, dia, assinatura: extra.assinatura }, ip);
+  if (graphMailConfigured()) {
+    const e = (v) => String(v || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    sendMail({ to: EMAIL_RELACIONAMENTO, subject: "Área do cliente · Troca de vencimento · Título " + titulo,
+      html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a"><p><b>Pedido de troca de vencimento pela Área do cliente.</b></p>
+        <p>Cliente: <b>${e(nome)}</b> · título ${e(titulo)}${emp ? " · " + e(emp) : ""} · ${e(unidade)}</p>
+        <p>Novo dia: <b>${dia}</b>. A parcela de ${e(brData(regra.original))} passa para <b>${e(brData(novo))}</b>.</p>
+        <p>${extra.assinatura === "clicksign" ? "Documento enviado ao cliente pela ClickSign" + (extra.clicksignTeste ? " (conta de teste)" : "") + ". Depois de assinado, lance o novo dia no Sienge." : "Envie o documento para o cliente assinar e depois lance o novo dia no Sienge."} O documento está no Integra, aba Assinaturas.</p></div>` })
+      .catch((x) => console.warn("[cliente] e-mail do vencimento: " + x.message));
+  }
+  return { ok: true, assinatura: extra.assinatura, email: email ? mascararEmail(email) : "", novo, original: regra.original };
+}
+async function vencimentosDoCliente(s) {
+  const r = await supabaseAdmin().from("relacionamento_docs_assinatura").select("id, titulo, status, extra, created_at, lancado_em")
+    .eq("tipo", "vencimento").filter("extra->>origem", "eq", "area_cliente").in("extra->>customerId", s.customer_ids.map(String)).order("created_at", { ascending: false }).limit(10);
+  const L = (r && r.data) || [];
+  let n = 0;
+  for (const v of L) {
+    const x = v.extra || {};
+    if (v.status !== "aguardando" || x.assinatura !== "clicksign" || x.assinadoEm || !x.envelopeId || n++ >= 3) continue;
+    try {
+      const st = await require("./clicksign").situacaoEnvelope(x.envelopeId);
+      if (st === "closed") {
+        x.assinadoEm = new Date().toISOString();
+        await supabaseAdmin().from("relacionamento_docs_assinatura").update({ extra: x }).eq("id", v.id);
+      } else if (st === "canceled" || st === "refused") x.situacaoClicksign = st;
+    } catch (e) {}
+  }
+  return L.map((v) => {
+    const x = v.extra || {};
+    const sit = v.status === "lancado" ? "concluido" : v.status === "baixado" ? "recusado" : "em_atendimento";
+    const resp = v.status === "lancado" ? "Pronto! O novo vencimento já está no sistema." : v.status === "baixado" ? "Pedido cancelado pela equipe." :
+      x.assinatura === "clicksign" && !x.assinadoEm ? "Falta a sua assinatura: abra o e-mail da ClickSign e assine pelo celular." :
+      x.assinadoEm ? "Documento assinado. A equipe vai lançar o novo vencimento." : "A equipe vai enviar o documento para você assinar.";
+    return { id: v.id, tipo: "vencimento", titulo: v.titulo, status: sit, resposta: resp, criado_em: v.created_at, detalhe: { dia: x.dia, original: x.original, novo: x.novo } };
+  });
+}
 async function meusPedidos(s) {
   const r = await supabaseAdmin().from("cliente_pedidos").select("id, tipo, titulo, detalhe, status, resposta, criado_em, respondido_em").eq("cpf", s.cpf).order("criado_em", { ascending: false }).limit(20);
   if (r.error) throw r.error;
-  return { pedidos: r.data || [] };
+  let venc = [];
+  try { venc = await vencimentosDoCliente(s); } catch (e) { console.warn("[cliente] vencimentos: " + e.message); }
+  return { pedidos: venc.concat(r.data || []).sort((x, y) => String(y.criado_em).localeCompare(String(x.criado_em))).slice(0, 20) };
 }
 
 /* ---------------- assistente de IA (Claude) ---------------- */
@@ -1288,6 +1444,8 @@ module.exports = async function handler(req, res) {
     if (acao === "alertas") return responder(res, 200, await alertas(s, corpo, ip));
     if (acao === "pedido") return responder(res, 200, await pedido(s, corpo, ip));
     if (acao === "pedidos") return responder(res, 200, await meusPedidos(s));
+    if (acao === "vencimento-opcoes") return responder(res, 200, await vencimentoOpcoes(s, corpo));
+    if (acao === "vencimento-pedir") return responder(res, 200, await vencimentoPedir(s, corpo, ip));
     return responder(res, 400, { erro: "Ação inválida." });
   } catch (e) {
     const st = e && e.http ? e.http : 500;
@@ -1296,4 +1454,4 @@ module.exports = async function handler(req, res) {
   }
 };
 
-module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice };
+module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento };

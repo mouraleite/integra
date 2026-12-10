@@ -206,3 +206,41 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 502, { error: e && e.message ? e.message : "Falha ao falar com a ClickSign." });
   }
 };
+
+/* 10/12/2026: envio direto pelo servidor (Área do cliente): abre o envelope, guarda o PDF, cadastra o cliente como
+   signatário (CPF conferido na assinatura, token por e-mail), ativa e manda o pedido de assinatura por e-mail.
+   Sem CLICKSIGN_HOST, a conta é a de teste (sandbox). */
+async function enviarParaAssinatura(o) {
+  const token = String(process.env.CLICKSIGN_ACCESS_TOKEN || "").trim();
+  if (!token) throw new Error("ClickSign sem chave no servidor.");
+  const ok = (r, msg) => { if (r.status < 200 || r.status >= 300) throw new Error(detalhe(r.json, msg)); return r.json && r.json.data; };
+  const prazo = new Date(Date.now() + (o.prazoDias || 15) * 864e5);
+  const env = ok(await click("POST", "/api/v3/envelopes", token, { data: { type: "envelopes", attributes: {
+    name: String(o.nome).slice(0, 180), locale: "pt-BR", auto_close: true, remind_interval: 3, block_after_refusal: true,
+    deadline_at: prazo.toISOString().slice(0, 10) + "T12:00:00.000-03:00" } } }), "A ClickSign não abriu o envelope.");
+  const id = env.id;
+  const doc = ok(await click("POST", "/api/v3/envelopes/" + id + "/documents", token, { data: { type: "documents", attributes: {
+    filename: o.filename, content_base64: "data:application/pdf;base64," + o.base64 } } }), "A ClickSign não guardou o PDF.");
+  const s = o.signatario || {};
+  const cpf = String(s.cpf || "").replace(/\D/g, "");
+  const attrs = { name: String(s.nome).slice(0, 120), email: s.email, refusable: true, group: 1,
+    communicate_events: { signature_request: "email", signature_reminder: "email", document_signed: "email" } };
+  if (cpf.length === 11) Object.assign(attrs, { has_documentation: true, documentation: cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") });
+  const sig = ok(await click("POST", "/api/v3/envelopes/" + id + "/signers", token, { data: { type: "signers", attributes: attrs } }), "A ClickSign não cadastrou o signatário.");
+  const rel = { document: { data: { type: "documents", id: doc.id } }, signer: { data: { type: "signers", id: sig.id } } };
+  ok(await click("POST", "/api/v3/envelopes/" + id + "/requirements", token, { data: { type: "requirements", attributes: { action: "agree", role: "party" }, relationships: rel } }), "A ClickSign não gravou o papel do signatário.");
+  ok(await click("POST", "/api/v3/envelopes/" + id + "/requirements", token, { data: { type: "requirements", attributes: { action: "provide_evidence", auth: "email" }, relationships: rel } }), "A ClickSign não gravou a autenticação do signatário.");
+  ok(await click("PATCH", "/api/v3/envelopes/" + id, token, { data: { id, type: "envelopes", attributes: { status: "running" } } }), "A ClickSign não ativou o envelope.");
+  try { await click("POST", "/api/v3/envelopes/" + id + "/notifications", token, { data: { type: "notifications", attributes: { message: o.mensagem || "" } } }); } catch (e) {}
+  return { envelopeId: id, documentId: doc.id, signerId: sig.id, teste: /sandbox/i.test(HOST), host: HOST };
+}
+// Situação do envelope: running (aguardando), closed (assinado), canceled/refused etc.
+async function situacaoEnvelope(id) {
+  const token = String(process.env.CLICKSIGN_ACCESS_TOKEN || "").trim();
+  if (!token || !id) return "";
+  const r = await click("GET", "/api/v3/envelopes/" + encodeURIComponent(id), token);
+  return r.status === 200 && r.json && r.json.data ? String(r.json.data.attributes && r.json.data.attributes.status || "") : "";
+}
+module.exports.enviarParaAssinatura = enviarParaAssinatura;
+module.exports.situacaoEnvelope = situacaoEnvelope;
+module.exports.HOST = HOST;

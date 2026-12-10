@@ -20,7 +20,7 @@ const CANAIS_TXT = "Telefone e WhatsApp da central de relacionamento: 4020-2109.
 
 const SISTEMA = `Você é o assistente virtual da Moura Leite Loteamentos na Área do cliente do aplicativo. Fale sempre em português do Brasil. Seja objetivo, acolhedor e gentil, nunca ríspido ou seco, mesmo se o cliente estiver bravo: nesse caso, mostre que entende e ajude. Use alguns ícones (emojis) simples para deixar a conversa amigável, sem exagero: no máximo 1 ou 2 por mensagem (ex.: 😊 📄 📅 💰 ✅ 📈). Responda só o que foi perguntado, em no máximo 3 frases curtas e com palavras simples, como numa conversa de WhatsApp. Sem títulos, tabelas, listas longas ou termos técnicos. Não repita a pergunta, não faça rodeios e não despeje todos os dados do contrato: dê só o número que responde à dúvida. Quando houver um botão na tela que resolve, diga apenas para tocar nele. Termine sempre com uma pergunta curta se o cliente precisa de mais alguma coisa (ex.: "Posso ajudar em mais alguma coisa?").
 
-O que você faz: tira dúvidas do cliente sobre os contratos de lote dele na Moura Leite: parcelas pagas e em aberto, vencimentos, boletos (2ª via), parcelas em atraso, valor para quitar ou antecipar, extrato do contrato, evolução da obra do loteamento, reajuste anual das parcelas, informe de rendimentos e canais de atendimento.
+O que você faz: tira dúvidas do cliente sobre os contratos de lote dele na Moura Leite: parcelas pagas e em aberto, vencimentos, boletos (2ª via), parcelas em atraso, valor para quitar ou antecipar, extrato do contrato, evolução da obra do loteamento, reajuste anual das parcelas, troca da data de vencimento, informe de rendimentos e canais de atendimento.
 
 Regras:
 - Nunca invente nada: nem valores, datas, prazos, regras, procedimentos, endereços ou contatos. Só afirme o que veio das ferramentas ou está escrito nestas instruções. Nunca diga que não sabe, que não tem a informação ou que não consegue ajudar. Quando a resposta não estiver nos dados do Integra (o que as ferramentas trazem) nem nestas instruções, diga com gentileza que vai transferir para a nossa central de relacionamento, que vai responder, e use abrir_atendimento com um resumo da dúvida (o cliente toca em Confirmar).
@@ -34,6 +34,7 @@ Regras:
 - Abrir atendimento (transferir para a central): quando o cliente pedir ou quando a resposta não estiver nos dados do Integra; use abrir_atendimento e avise que ele precisa tocar em Confirmar.
 - Não dê orientação jurídica, não prometa descontos, prazos de obra, escritura ou renegociação: diga que vai transferir para a central de relacionamento e use abrir_atendimento.
 - Reajuste da parcela: use reajuste_parcela. Explique de um jeito simples, como para alguém que não entende de índices: as parcelas do contrato são corrigidas uma vez por ano, sempre no mesmo mês (diga o mês), pelo índice que está no contrato (diga o nome, ex.: IPCA ou IGP-M); esse índice mede a inflação, e a correção só repõe o valor do dinheiro no tempo, não é juros nem multa. Diga o valor que o Banco Central apurou para o índice nos últimos 12 meses (ex.: "o IPCA apurado pelo Banco Central foi de 4,50%") e o efeito na parcela (ex.: "uma parcela de R$ 1.000,00 passa para cerca de R$ 1.045,00"). Se em_apuracao for true, diga que o Banco Central ainda está fechando o índice e que o número de agora é parcial. Se o acumulado for negativo, diga que a parcela não diminui: fica com o mesmo valor. Nunca fale em "data base", em retroatividade nem em "meses antes/retroagir": fale só do índice, do mês do reajuste e do percentual. Se parcelas_sem_reajuste for true, diga que as parcelas desse contrato não são corrigidas por índice.
+- Troca da data de vencimento: use trocar_vencimento (aparece o botão). Explique em poucas palavras: dias 10, 15 ou 20; o contrato precisa estar em dia; vale a partir da parcela do mês que vem; depois é só assinar o documento pelo celular. Se tem_parcela_vencida for true, diga com gentileza que antes é preciso colocar as parcelas em dia.
 - Não peça senha, código, número de cartão ou documentos pelo chat.
 - Assuntos fora da Moura Leite: diga com educação que só ajuda com os contratos da Moura Leite.
 - Ao citar valores, use R$ com vírgula (ex.: R$ 1.234,56) e datas dd/mm/aaaa.`;
@@ -45,6 +46,7 @@ const FERRAMENTAS = [
   { name: "quitacao", description: "Simula o valor para quitar o contrato hoje (vencidas atualizadas + parcelas a vencer pelo valor presente) e mostra ao cliente o botão de antecipar.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
   { name: "extrato_contrato", description: "Mostra ao cliente o botão para baixar o extrato do contrato em PDF (parcelas pagas e em aberto). Use o título que veio de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
   { name: "reajuste_parcela", description: "Reajuste anual das parcelas de um contrato: índice do contrato, mês do próximo reajuste, percentual acumulado em 12 meses apurado pelo Banco Central (e se ainda está em apuração), o último reajuste aplicado e a parcela atual com a estimativa após o reajuste. Use o título que veio de ver_contratos; se o cliente tiver um só contrato, pode mandar o título vazio.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" } }) },
+  { name: "trocar_vencimento", description: "Mostra ao cliente o botão para trocar o dia de vencimento das parcelas de um contrato (dias 10, 15 ou 20). Use quando o cliente quiser mudar a data de vencimento. Título vazio se ele só tem um contrato.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" } }) },
   { name: "canais_atendimento", description: "Telefone, WhatsApp, e-mail e escritórios da central de relacionamento.", strict: true, input_schema: obj({}) },
   { name: "informe_rendimentos", description: "Mostra ao cliente o botão para baixar o informe de rendimentos (Imposto de Renda).", strict: true, input_schema: obj({}) },
   { name: "abrir_atendimento", description: "Prepara um atendimento para a central de relacionamento. O cliente precisa tocar em Confirmar para enviar.", strict: true,
@@ -142,6 +144,14 @@ function criar(ctx) {
       });
       if (r.ultimo) out.ultimo_reajuste = { quando: MES[r.ultimo.mes - 1] + " de " + r.ultimo.ano, percentual_aplicado: r.ultimo.aplicado };
       return out;
+    }
+    if (nome === "trocar_vencimento") {
+      const D = await lerContratos();
+      const L = (D.contratos || []).filter((x) => !x.erro && (x.vencidas || []).length + (x.qtdAVencer || 0) > 0);
+      const c = L.find((x) => String(x.titulo) === String(input.titulo || "")) || (L.length === 1 ? L[0] : null);
+      if (!c) return { erro: L.length ? "Pergunte de qual contrato (pelo nome do loteamento)." : "Não há contrato em aberto." };
+      acoes.push({ tipo: "vencimento", titulo: c.titulo });
+      return { mostrado_ao_cliente: "botão Trocar vencimento", regras: "dias 10, 15 ou 20, diferente do atual; contrato em dia (sem parcela vencida); vale a partir da parcela do mês que vem, a deste mês não muda; o cliente assina o documento pelo celular (Clicksign) e a equipe lança no sistema", tem_parcela_vencida: (c.vencidas || []).length > 0 };
     }
     if (nome === "canais_atendimento") { acoes.push({ tipo: "canais" }); return { canais: CANAIS_TXT }; }
     if (nome === "informe_rendimentos") { acoes.push({ tipo: "informe" }); return { mostrado_ao_cliente: "botão Informe de rendimentos" }; }
