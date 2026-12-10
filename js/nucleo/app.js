@@ -20046,7 +20046,17 @@ function renderCustomerOccurrences() {
     const isWebroBaixa = !!(occ.webroBaixa || (typeof window.isWebroBaixaCanal === "function" && window.isWebroBaixaCanal(occ.canal)));
     const isReuniaoSemanal = !!(typeof window.isReuniaoSemanalTerceirizadaCanal === "function" && window.isReuniaoSemanalTerceirizadaCanal(occ.canal));
     const isFollowupGestor = !!(typeof window.isFollowUpGestorCanal === "function" && window.isFollowUpGestorCanal(occ.canal));
-    if (isNexLocked) {
+    // 10/12/2026: WhatsApp oficial (Conecta Dommus): disparo de template, recusa e resposta do cliente com destaque.
+    const isDommus = String(occ.origem || "") === "dommus" || String(occ.canal || "") === "WhatsApp Dommus" || String(occ.id || "").indexOf("dommus-") === 0;
+    const dommusFalha = isDommus && (String(occ.id || "").indexOf("dommus-falha-") === 0 || /^WHATSAPP DOMMUS N[ÃA]O ENVIADO/i.test(String(occ.text || "")));
+    const dommusResposta = isDommus && !dommusFalha && occ.iniciativa === "Receptivo";
+    if (isDommus && !isNexLocked) {
+      card.style.setProperty('position', 'relative', 'important');
+      card.style.setProperty('background-color', dommusFalha ? '#fef2f2' : '#effaf3', 'important');
+      card.style.setProperty('border', '1px solid ' + (dommusFalha ? '#fecaca' : '#a7e8c0'), 'important');
+      card.style.setProperty('border-left', '5px solid ' + (dommusFalha ? '#dc2626' : (dommusResposta ? '#075e54' : '#128c7e')), 'important');
+      card.style.setProperty('box-shadow', '0 1px 4px rgba(18,140,126,0.12)', 'important');
+    } else if (isNexLocked) {
       card.style.setProperty('position', 'relative', 'important');
       card.style.setProperty('background-color', '#fef2f2', 'important');
       card.style.setProperty('border', '1px solid #fecaca', 'important');
@@ -20095,9 +20105,10 @@ function renderCustomerOccurrences() {
       else if (isFollowupGestor) canalIcon = 'clipboard-list';
       else if (isWebroBaixa) canalIcon = 'banknote';
       else if (isNexLocked) canalIcon = 'mail';
-      const canalTagBg = isReuniaoSemanal ? '#e0e7ff' : (isFollowupGestor ? '#fae8ff' : 'rgba(0,0,0,0.05)');
-      const canalTagColor = isReuniaoSemanal ? '#3730a3' : (isFollowupGestor ? '#86198f' : (isWebroBaixa ? '#166534' : 'var(--color-text-muted)'));
-      const canalTagWeight = (isReuniaoSemanal || isWebroBaixa || isFollowupGestor) ? '700' : '400';
+      if (isDommus) canalIcon = 'message-circle';
+      const canalTagBg = isDommus ? '#dcfce7' : (isReuniaoSemanal ? '#e0e7ff' : (isFollowupGestor ? '#fae8ff' : 'rgba(0,0,0,0.05)'));
+      const canalTagColor = isDommus ? '#075e54' : (isReuniaoSemanal ? '#3730a3' : (isFollowupGestor ? '#86198f' : (isWebroBaixa ? '#166534' : 'var(--color-text-muted)')));
+      const canalTagWeight = (isDommus || isReuniaoSemanal || isWebroBaixa || isFollowupGestor) ? '700' : '400';
       tagsHtml += `<span style="background: ${canalTagBg}; padding: 2px 6px; border-radius: 4px; font-size: 0.65rem; color: ${canalTagColor}; font-weight: ${canalTagWeight};"><i data-lucide="${canalIcon}" style="width: 10px; height: 10px; display: inline-block; margin-right: 2px;"></i>${occ.canal}</span>`;
     }
     if (occ.iniciativa) {
@@ -20242,6 +20253,24 @@ function renderCustomerOccurrences() {
     }
     
     let mainText = occ.text;
+    // WhatsApp Dommus: faixa no topo e a mensagem num balão, sem as linhas em branco repetidas do template (só na tela).
+    let dommusFaixaHtml = "";
+    if (isDommus) {
+      const escD = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (ch) => "&#" + ch.charCodeAt(0) + ";");
+      const bruto = String(occ.text || "").replace(/\r/g, "");
+      const cab = bruto.match(/^WHATSAPP DOMMUS\s*(?:N[ÃA]O ENVIADO\s*)?(\([^)]*\))?\s*(ENVIADO PARA\s+[^:]*)?\s*:\s*/i);
+      const detalhe = cab ? [cab[1] || "", cab[2] && !/^N/i.test(cab[2]) ? cab[2].replace(/^ENVIADO PARA/i, "para").trim() : ""].filter(Boolean).join(" ") : "";
+      const corpo = (cab ? bruto.slice(cab[0].length) : bruto).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+      const faixaCor = dommusFalha ? "#dc2626" : (dommusResposta ? "#075e54" : "#128c7e");
+      const faixaTxt = dommusFalha ? "⚠️ WhatsApp Dommus · NÃO ENVIADO" : (dommusResposta ? "💬 Resposta do cliente pelo WhatsApp Dommus" : "📲 WhatsApp oficial Dommus · Disparo de template · ENVIADO");
+      dommusFaixaHtml = `<div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; background:${faixaCor}; color:#fff; border-radius:6px; padding:5px 10px; margin:2px 0 6px; font-size:0.75rem; font-weight:700;">
+          <span style="display:inline-flex; align-items:center; gap:5px;"><i data-lucide="message-circle" style="width:13px; height:13px;"></i>${faixaTxt}</span>
+          ${detalhe ? `<span style="font-weight:600; opacity:0.95;">${escD(detalhe)}</span>` : ""}
+        </div>`;
+      mainText = dommusFalha
+        ? `<span style="color:#991b1b;">${escD(corpo)}</span>`
+        : `<div style="background:#dcf8c6; border:1px solid #b7e4a1; border-radius:10px; padding:8px 10px; color:#1f2937; line-height:1.45;">${escD(corpo)}</div>`;
+    }
     if (isCancelled) {
       mainText = `<del style="color: var(--color-text-muted);">${mainText}</del>`;
     }
@@ -20295,6 +20324,7 @@ function renderCustomerOccurrences() {
           </button>` : ''}
         </div>
       </div>
+      ${dommusFaixaHtml}
       <div class="timeline-card-body" style="white-space: pre-wrap; font-size:0.8rem; margin-top: 2px; margin-bottom: 4px; ${isNotaInterna ? 'line-height: 24px; background-image: repeating-linear-gradient(transparent, transparent 23px, rgba(245,158,11,0.2) 23px, rgba(245,158,11,0.2) 24px); background-attachment: local; padding: 0 4px;' : ''}">${pastTextsHtml}${mainText}</div>
       ${typeof window.occurrenceAttachmentsHtml === "function" ? window.occurrenceAttachmentsHtml(occ) : ""}
       ${editInfoHtml}
