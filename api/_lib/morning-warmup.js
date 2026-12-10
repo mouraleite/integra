@@ -2075,7 +2075,25 @@ async function remessaAvulsaAutoHandler(req, res) {
     while (i < aptos.length && Date.now() - inicio < AUTO_BUDGET_MS) {
       const lote = aptos.slice(i, i + 3).map((r) => Object.assign({}, r, { conta: r.conta || contas[String(r.cc)] || "" }));
       i += lote.length;
-      const out = await email.enviarItens(lote, { por: "batimento-automatico", base: originFromReq(req) });
+      // 10/12/2026: título com parcela vencida em aberto não recebe o boleto do mês: vira pendência do boleto da
+      // vencida, que só sai com o OK do administrador (pop-up no Integra). Adimplente segue direto.
+      const direto = [];
+      for (const r of lote) {
+        let venc = [];
+        try { venc = await email.vencidasDoTitulo(r.titulo, hoje); } catch (e) {
+          // Sem conferir as vencidas, não envia (evita o boleto do mês com parcela vencida em aberto).
+          console.warn("[remessa-avulsa-auto] vencidas " + r.titulo + ": " + e.message);
+          tentados.add(String(r.titulo) + "_" + String(r.parcela));
+          est.erros = (est.erros || 0) + 1;
+          est.ultimosErros = [{ titulo: r.titulo, parcela: r.parcela, erro: "Não conferiu as parcelas vencidas no Sienge: " + String(e.message).slice(0, 150) }].concat(est.ultimosErros || []).slice(0, 20);
+          continue;
+        }
+        if (!venc.length) { direto.push(r); continue; }
+        const st = await email.criarPendenciaVencida(r, venc, hoje);
+        tentados.add(String(r.titulo) + "_" + String(r.parcela));
+        est.pendentesOk = (est.pendentesOk || 0) + (st === "aguardando_ok" ? 1 : 0);
+      }
+      const out = direto.length ? await email.enviarItens(direto, { por: "batimento-automatico", base: originFromReq(req) }) : { resultados: [] };
       (out.resultados || []).forEach((x) => {
         tentados.add(String(x.titulo) + "_" + String(x.parcela));
         if (x.status === "enviado") est.enviados = (est.enviados || 0) + 1;
