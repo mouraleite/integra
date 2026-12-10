@@ -53,7 +53,8 @@ const RemessaAvulsaApp = {
     { token: "<nmEmpreend>", label: "Empreendimento" },
     { token: "<nuUnidade>", label: "Quadra/Lote" },
     { token: "<nmEmpresa>", label: "Empresa do título" },
-    { token: "<dtVencida>", label: "Vencimento da parcela em aberto (e-mail da vencida)" }
+    { token: "<dtVencida>", label: "Vencimento da parcela em aberto (e-mail da vencida)" },
+    { token: "<extrato>", label: "Extrato do contrato (vai em anexo, em PDF)" }
   ],
 
   CAIXAS: [
@@ -1649,11 +1650,12 @@ const RemessaAvulsaApp = {
     const r = this.state.linhas[0] || { cliente: "MARIA JOSE DE OLIVEIRA", vencimento: "2026-12-10", empreendimento: "ITU - TERRAS DE ITU", unidade: "Q 12 L 08", empresa: "MOURA LEITE DESENVOLVIMENTO E URBANIZAÇÃO LTDA" };
     const nome = String(r.cliente || "").toLowerCase().split(/\s+/).map((p, i) => (i > 0 && /^(de|da|do|das|dos|e)$/.test(p) ? p : p.charAt(0).toUpperCase() + p.slice(1))).join(" ");
     const venc = this.state.cfgModelo === "venc";
-    const v = { "<nmCliente>": nome, "<dtVencida>": "10/11/2026", "<dtCobranca>": this.fmtData(r.vencimento), "<nmEmpreend>": r.empreendimento || "—", "<nuUnidade>": r.unidade || "—", "<nmEmpresa>": r.empresa || "—" };
+    const v = { "<nmCliente>": nome, "<dtVencida>": "10/11/2026", "<dtCobranca>": this.fmtData(r.vencimento), "<nmEmpreend>": r.empreendimento || "—", "<nuUnidade>": r.unidade || "—", "<nmEmpresa>": r.empresa || "—", "<extrato>": "O extrato do seu contrato segue em anexo." };
     const aplicar = (s) => { let t = String(s || ""); Object.keys(v).forEach((k) => { t = t.split(k).join(v[k]); }); return t; };
     const assunto = aplicar((document.getElementById(venc ? "remav-cfg-assunto-venc" : "remav-cfg-assunto") || {}).value);
     const corpo = aplicar((document.getElementById(venc ? "remav-cfg-corpo-venc" : "remav-cfg-corpo") || {}).value);
-    box.innerHTML = `<div class="remav-cfg-previa-tit"><b>Título:</b> ${this.esc(assunto)}</div><div>${this.esc(corpo).replace(/\r?\n/g, "<br>")}</div><div class="remav-cfg-anexo">📎 Boleto ${this.esc(r.titulo || "12345")}-${this.esc(r.parcela || "4")}.pdf</div>`;
+    const temExtrato = /<extrato>/.test((document.getElementById(venc ? "remav-cfg-corpo-venc" : "remav-cfg-corpo") || {}).value || "");
+    box.innerHTML = `<div class="remav-cfg-previa-tit"><b>Título:</b> ${this.esc(assunto)}</div><div>${this.esc(corpo).replace(/\r?\n/g, "<br>")}</div><div class="remav-cfg-anexo">📎 Boleto ${this.esc(r.titulo || "12345")}-${this.esc(r.parcela || "4")}.pdf</div>${temExtrato ? `<div class="remav-cfg-anexo">📎 Extrato ${this.esc(r.titulo || "12345")}.pdf</div>` : ""}`;
   },
 
   inserirVar(token) {

@@ -259,6 +259,39 @@ function aplicar(texto, it) {
   return s;
 }
 
+/* 10/12/2026: variável <extrato>. Com ela no texto, o e-mail leva também o extrato do contrato em PDF (o mesmo da
+   Área do cliente, /customer-financial-statements/pdf) e a variável vira uma frase avisando. Se o Sienge não devolver o
+   extrato, o boleto sai igual e a frase aponta a Área do cliente. */
+const FRASE_EXTRATO = "O extrato do seu contrato segue em anexo.";
+async function extratoPdf(clienteId, titulo) {
+  const base = "/customer-financial-statements/pdf?customerId=" + encodeURIComponent(clienteId) + "&billReceivableId=" + encodeURIComponent(titulo) + "&includeSubJudice=true";
+  for (const x of ["N", "S"]) {
+    let j;
+    try { j = await siengeJson(base + "&includeRemadeInstallments=" + x + "&includeRenegotiation=" + x); }
+    catch (e) { if (e && (e.status === 422 || e.status === 400)) continue; throw e; }
+    const r0 = (j && Array.isArray(j.results) && j.results[0]) || j || {};
+    const u = String(r0.urlReport || r0.url || r0.value || "");
+    if (!/^https:\/\/[^/]*sienge\.com\.br\//i.test(u)) continue;
+    const r = await fetch(u);
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (!r.ok || buf.slice(0, 5).toString() !== "%PDF-" || buf.length > 8 * 1024 * 1024) continue;
+    return buf;
+  }
+  return null;
+}
+async function comExtrato(texto, it, base) {
+  if (String(texto || "").indexOf("<extrato>") < 0) return { texto, anexos: [] };
+  let buf = null;
+  try { if (it.clienteId && it.titulo) buf = await extratoPdf(it.clienteId, it.titulo); }
+  catch (e) { console.warn("[remessa-avulsa-email] extrato " + it.titulo + ": " + String((e && e.message) || e).slice(0, 160)); }
+  const frase = buf ? FRASE_EXTRATO
+    : "O extrato do seu contrato está disponível na Área do cliente: " + (base || "https://integra-mouraleite.vercel.app") + "/vistoria-app/cliente.html";
+  return {
+    texto: String(texto).split("<extrato>").join(frase),
+    anexos: buf ? [{ name: "Extrato " + it.titulo + ".pdf", contentType: "application/pdf", contentBytes: buf.toString("base64") }] : []
+  };
+}
+
 function htmlDe(corpo) {
   return "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;\">"
     + esc(corpo).replace(/\*\*([^*\r\n]+?)\*\*/g, "<strong>$1</strong>").replace(/\r?\n/g, "<br>") + "</div>";
@@ -384,7 +417,8 @@ async function enviarItens(itens, opts) {
         });
       });
       const assunto = aplicar(cfg.assunto, it).replace(/[\r\n]+/g, " ").trim().slice(0, 250);
-      const texto = aplicar(cfg.corpo, it);
+      const ext = await comExtrato(aplicar(cfg.corpo, it), it, opts.base);
+      const texto = ext.texto;
       // 02/12/2026: igual à Central de e-mail, pede confirmação de entrega e de leitura e põe a imagem de rastreio
       // de abertura (id "ra-<título>_<parcela>", lido por /api/email-aberto).
       const tok = tokenAbertura("ra-" + id);
@@ -398,7 +432,7 @@ async function enviarItens(itens, opts) {
         cc: cc.join(","),
         subject: assunto,
         html: htmlDe(texto) + pixel,
-        attachments: [{ name: "Boleto " + it.titulo + "-" + it.parcela + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") }],
+        attachments: [{ name: "Boleto " + it.titulo + "-" + it.parcela + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") }].concat(ext.anexos),
         confirmarEntrega: true,
         confirmarLeitura: true
       });
@@ -537,11 +571,12 @@ async function enviarVencida(id, opts) {
   if (!boleto) throw Object.assign(new Error("Boleto da vencida gerado no Sienge, mas a 2ª via ainda não ficou disponível. Aprove de novo em alguns minutos: o e-mail sai com o boleto já gerado."), { http: 202 });
   const dados2 = Object.assign({}, it, { vencimento: v.vencimento, vencidas });
   const assunto = aplicar(String(salvo.assuntoVencida || PADRAO_VENCIDA.assunto), dados2).replace(/[\r\n]+/g, " ").trim().slice(0, 250);
-  const texto = aplicar(String(salvo.corpoVencida || PADRAO_VENCIDA.corpo), dados2);
+  const ext = await comExtrato(aplicar(String(salvo.corpoVencida || PADRAO_VENCIDA.corpo), dados2), it, opts.base);
+  const texto = ext.texto;
   const tok = tokenAbertura("ra-" + id);
   const pixel = tok && opts.base ? "<img src=\"" + opts.base + "/api/email-aberto?e=" + encodeURIComponent("ra-" + id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">" : "";
   await sendMail({ from: remetente, to: para.join(","), cc: cc.join(","), subject: assunto, html: htmlDe(texto) + pixel,
-    attachments: [{ name: "Boleto " + it.titulo + "-" + vencidas.map((x) => x.parcela).join("-") + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") }],
+    attachments: [{ name: "Boleto " + it.titulo + "-" + vencidas.map((x) => x.parcela).join("-") + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") }].concat(ext.anexos),
     confirmarEntrega: true, confirmarLeitura: true });
   await gravarDoc("remessa_avulsa_envios/" + id, Object.assign({}, doc, {
     status: "enviado", tipo: "vencida", em: new Date().toISOString(), por: opts.por, decididoPor: opts.por, decididoEm: new Date().toISOString(),
