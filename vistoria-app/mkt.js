@@ -82,7 +82,7 @@
       ${faltam ? `<p class="mk-aviso">Ainda calculando ${faltam} empreendimento(s). A lista se completa em instantes.</p>` : ""}
       ${linhas || `<div class="aviso"><b>Nenhum empreendimento</b>Cadastre o % de marketing em Marketing › Configurações no computador.</div>`}
       <details class="rk-regra"><summary>Como a conta é feita</summary>
-        Verba = VGV do empreendimento × % de marketing (Marketing › Configurações). Realizado = pagamentos e adiantamentos do ano, pela data da baixa, com os impostos retidos. Comprometido = títulos em aberto + previsões (pedidos e contratos ainda sem nota). Disponível = verba − realizado − comprometido. Centro de custo de MARKETING entra inteiro; nos demais, só as contas do grupo 2.03.05 Marketing. Custo por venda = realizado desde a primeira venda do ano ÷ lotes vendidos menos distratos. Mesma conta da tela Marketing › Budget do computador.
+        Verba = VGV do empreendimento × % de marketing (Marketing › Configurações). Realizado = pagamentos e adiantamentos do ano, pela data da baixa, com os impostos retidos. Comprometido = títulos em aberto + previsões. PPC (pedido de compra) e PCT (contrato) só entram enquanto não têm nota; o que já virou nota sai do comprometido, porque o gasto passa a ser a própria nota. Disponível = verba − realizado − comprometido. Centro de custo de MARKETING entra inteiro; nos demais, só as contas do grupo 2.03.05 Marketing. Custo por venda = realizado desde a primeira venda do ano ÷ lotes vendidos menos distratos. Mesma conta da tela Marketing › Budget do computador.
       </details>`;
   }
 
