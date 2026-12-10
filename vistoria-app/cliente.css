@@ -290,3 +290,8 @@ main { padding-bottom: 80px; }
 .senha-cpf-l { display: flex; gap: 6px; }
 .senha-cpf-l input { flex: 1; min-width: 0; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; font: inherit; font-size: 1.05rem; background: #fff; }
 .senha-cpf-err { color: var(--vermelho); }
+
+/* 10/12/2026: finalizar atendimento no chat */
+.ch-fim { display: flex; justify-content: center; padding: 6px 0 2px; }
+.ch-fim[hidden], .ch-form[hidden] { display: none; }
+.ch-fim-bt { font: inherit; font-size: .85rem; font-weight: 700; color: var(--verde); background: #eef7f1; border: 1px solid #cfe3d7; border-radius: 999px; padding: 8px 16px; }

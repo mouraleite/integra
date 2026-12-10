@@ -683,13 +683,24 @@
       : `<div class="ch-msg ia">Olá, ${esc(primeiro(est.nome) || "tudo bem")}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?</div>`;
     painel("Assistente Moura Leite", `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
       <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : SUGESTOES.map((t) => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+      <div class="ch-fim" id="ch-fim"${C.msgs.length ? "" : " hidden"}><button type="button" class="ch-fim-bt" id="ch-fim-bt">✓ Finalizar atendimento</button></div>
       <form class="ch-form" id="ch-form"><textarea id="ch-txt" rows="1" maxlength="1500" placeholder="Escreva a sua dúvida"></textarea><button type="submit" class="btn" id="ch-env" aria-label="Enviar">➤</button></form>
       <p class="ch-nota">Assistente com inteligência artificial: pode errar. Valores são simulações do dia; para fechar, fale com a central.<span id="ch-rest"></span></p>`, (raiz) => {
       document.getElementById("painel").classList.add("chat");
       const lista = raiz.querySelector("#ch-lista"), txt = raiz.querySelector("#ch-txt");
       const rest = () => { raiz.querySelector("#ch-rest").textContent = C.restantes != null && C.restantes <= 5 ? ` Restam ${C.restantes} mensagens hoje.` : ""; };
       const rolar = () => { lista.scrollTop = lista.scrollHeight; };
-      const redesenhar = (digitando) => { lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
+      const fim = raiz.querySelector("#ch-fim");
+      // 10/12/2026: "Finalizar atendimento" agradece, limpa a conversa (o limite do dia continua) e fecha o chat.
+      raiz.querySelector("#ch-fim-bt").onclick = () => {
+        if (ocupado) return;
+        ocupado = true; est.voltarChat = null;
+        lista.innerHTML += `<div class="ch-msg ia">Atendimento finalizado. Obrigado por falar com a Moura Leite${primeiro(est.nome) ? ", " + esc(primeiro(est.nome)) : ""}! Se precisar, é só tocar no balão de novo. 💚</div>`;
+        fim.hidden = true; raiz.querySelector("#ch-form").hidden = true; rolar();
+        C.msgs = []; guardarChat(C);
+        setTimeout(() => { const p = document.getElementById("painel"); if (p && p.classList.contains("chat")) fecharPainel(); }, 2500);
+      };
+      const redesenhar = (digitando) => { if (fim) fim.hidden = !C.msgs.length; lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
       const ligarAcoes = () => { ligarSenhaBoleto(lista); lista.querySelectorAll("[data-chac]").forEach((b) => {
         const [i, j] = b.getAttribute("data-chac").split("|").map(Number);
         const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
