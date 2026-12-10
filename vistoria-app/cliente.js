@@ -153,6 +153,13 @@
     est.quitacoes = (est.quitacoes || []).filter((c) => c.titulo !== t);
     pintar();
   }
+  // 10/12/2026: WhatsApp da central com a mensagem pronta sobre a escritura do lote quitado.
+  function linkEscritura(c) {
+    const n1 = String(est.nome || "").trim().split(/\s+/)[0] || "";
+    const nome = n1 ? n1.charAt(0).toUpperCase() + n1.slice(1).toLowerCase() : "";
+    const msg = "Olá! " + (nome ? "Sou " + nome + ". " : "") + "Meu lote " + nomeLote(c) + " (título " + c.titulo + ") está quitado e gostaria de falar sobre a escritura.";
+    return "https://wa.me/5540202109?text=" + encodeURIComponent(msg);
+  }
   function htmlQuitacoes() {
     const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
     const ativar = podeAtivar && (est.dados.contratos || []).some((c) => !ehQuitado(c))
@@ -161,8 +168,8 @@
         <div class="qc-ic">🎉</div>
         <b>Parabéns! Seu lote está quitado.</b>
         <p>${esc(nomeLote(c))}${c.quitadoEm ? " · quitado em " + data(c.quitadoEm) : ""}</p>
-        <small>Obrigado por confiar na Moura Leite. Para a escritura, fale com a nossa central pelos canais abaixo.</small>
-        <button type="button" class="btn" data-qt-ok="${esc(c.titulo)}">Obrigado!</button>
+        <small>Obrigado por confiar na Moura Leite! Agora é hora da escritura: fale com a nossa central e a gente te orienta em cada passo.</small>
+        <div class="qc-acoes"><a class="btn qc-wa" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">💬 Falar sobre a escritura</a><button type="button" class="btn sec" data-qt-ok="${esc(c.titulo)}">Obrigado!</button></div>
       </div>`).join("");
     return cards + ativar;
   }

@@ -173,6 +173,8 @@ label.parc.sel { cursor: pointer; }
 .quitado-card p { margin: 6px 0 4px; font-weight: 700; font-size: .9rem; }
 .quitado-card small { display: block; color: var(--suave); font-size: .78rem; margin-bottom: 12px; }
 .quitado-card .btn { width: auto; padding: 0 22px; }
+.quitado-card .qc-acoes { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.quitado-card .qc-wa { background: #128c4a; text-decoration: none; }
 #g-notif { margin-bottom: 12px; }
 
 /* 10/12/2026: antecipação em passos (escolher → conferir → enviado) */
