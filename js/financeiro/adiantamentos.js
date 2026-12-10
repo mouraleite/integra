@@ -39,7 +39,6 @@ const AdiantamentosApp = {
       centros: [],
       ccAberto: false,
       ccBusca: "",
-      zerados: false,
       abertos: {},
       dep: { buscando: false, progresso: "" }
     };
@@ -756,7 +755,7 @@ const AdiantamentosApp = {
     if (!s.dados) return [];
     const q = this.fold(s.busca);
     return s.dados.docs.filter((d) => {
-      if (!s.zerados && Math.abs(d.saldo) < 0.005) return false;
+      if (Math.abs(d.saldo) < 0.005) return false;
       if (s.empresa !== "TODAS" && d.empresaId !== s.empresa) return false;
       if (s.departamento !== "TODOS" && (d.departamento || "Sem departamento") !== s.departamento) return false;
       if (s.centros && s.centros.length && !this.ccsDoDoc(d).some((c) => s.centros.indexOf(c) >= 0)) return false;
@@ -997,7 +996,6 @@ const AdiantamentosApp = {
           ${f.empHtml}
           ${f.depHtml}
           ${f.ccHtml}
-          <label class="adto-check"><input type="checkbox" ${s.zerados ? "checked" : ""} onchange="AdiantamentosApp.set('zerados', this.checked)"> Mostrar zerados</label>
           <button type="button" class="btn btn-secondary" onclick="AdiantamentosApp.buscarDepartamentos(true)" ${s.dep.buscando ? "disabled" : ""} title="Busca de novo o departamento de todos os títulos ADTO no Sienge"><i data-lucide="refresh-cw"></i> Atualizar departamentos</button>
           <button type="button" class="btn btn-excel" onclick="AdiantamentosApp.exportar()"><i data-lucide="download"></i> Exportar em Excel</button>` : ""}
         </div>
