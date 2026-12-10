@@ -1661,11 +1661,12 @@ const CartaoConciliacaoBase = {
               <td class="is-right">${this.esc(real(Math.round(x.d.saldo * 100) - x.valor))}</td>
             </tr>`).join("");
           return `<div class="ccon-abt-plat">
-            <div class="ccon-abt-resumo">
-              <strong>${nomePlat[pl.plat]}</strong>
-              <span>Débitos do cartão: <b>${this.esc(real(pl.debito))}</b> (${pl.deb.length + pl.vinc.length}${pl.vinc.length ? ", " + pl.vinc.length + " já vinculada(s)" : ""})</span>
-              <span>Notas no Sienge: <b>${this.esc(real(pl.totalNotas))}</b> (${pl.notas.length})</span>
-              <span>Sobra a abater do adiantamento: <b class="ccon-abt-destaque">${this.esc(real(pl.sobra))}</b></span>
+            <p class="ccon-abt-plat-nome">${nomePlat[pl.plat]}</p>
+            <div class="ccon-kpis ccon-abt-kpis">
+              <div class="ccom-kpi"><span>Débitos do cartão</span><strong>${this.esc(real(pl.debito))}</strong><small>${pl.deb.length + pl.vinc.length} compra(s)${pl.vinc.length ? " · " + pl.vinc.length + " já vinculada(s)" : ""}${pl.deb.length ? " · " + pl.deb.length + " sem título" : ""}</small></div>
+              <div class="ccom-kpi"><span>Notas no Sienge</span><strong>${this.esc(real(pl.totalNotas))}</strong><small>${pl.notas.length} nota(s)${pl.notas.some((n) => n.vinculada) ? " · " + pl.notas.filter((n) => n.vinculada).length + " vinculada(s)" : ""}</small></div>
+              <div class="ccom-kpi${pl.sobra > 0 ? " ccla-kpi-alerta" : ""}"><span>Sobra a abater do adiantamento</span><strong>${this.esc(real(pl.sobra))}</strong><small>${pl.contratos.length ? pl.contratos.length + " contrato(s) para abater" : "nada a abater"}</small></div>
+              <div class="ccom-kpi${pl.faltaNota > 0 ? " ccon-kpi-erro" : ""}"><span>Falta nota (fazer adiantamento)</span><strong>${this.esc(real(Math.max(0, pl.faltaNota)))}</strong><small>${pl.faltaNota > 0 ? "a nota da diferença vem no próximo mês" : "as notas cobrem o cartão"}</small></div>
             </div>
             ${pl.faltaNota > 0 ? `<p class="ccla-aviso">Faltam notas para ${this.esc(real(pl.faltaNota))} dos débitos do cartão: faça um adiantamento desse valor para fechar a fatura; a nota da diferença vem no próximo mês.</p>` : ""}
             ${pl.outroCc > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.outroCc))} da sobra não tinha saldo de adiantamento no mesmo centro de custo: o Integra aponta o contrato mais antigo da mesma empresa e do mesmo departamento com saldo (marcado "outro centro de custo").</p>` : ""}
@@ -1864,6 +1865,8 @@ const CartaoConciliacaoBase = {
       .ccon-abt h5{margin:14px 0 6px;font-size:.88rem;color:#105436;}
       .ccon-abt h5 small{font-weight:500;color:#64748b;margin-left:6px;}
       .ccon-abt-plat{margin:0 0 12px;}
+      .ccon-abt-plat-nome{margin:6px 0 4px;font-size:.82rem;font-weight:700;color:#105436;}
+      .ccon-abt-kpis{margin:0 0 6px;}
       .ccon-abt-resumo{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;font-size:.8rem;color:#334155;margin:4px 0 6px;}
       .ccon-abt-destaque{color:#b45309;}
       .ccon-abt-outro{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;font-size:.66rem;font-weight:700;background:#fff7ed;color:#9a3412;white-space:nowrap;}
