@@ -328,3 +328,13 @@ main.com-nav { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 .larga-bt { width: 100%; margin-top: 10px; }
 .btn.sec.sair-bt { color: var(--vermelho); border-color: #f3d0d0; }
 .res-ct .st.k-ok { background: var(--claro); color: var(--verde); } .res-ct .st.k-atr { background: #fee2e2; color: var(--vermelho); } .res-ct .st.k-qt { background: #e0e7ff; color: #3730a3; }
+
+/* 10/12/2026: aba Atendimento em lista compacta */
+.lista-acoes { background: #fff; border: 1px solid #dbe7df; border-radius: 14px; overflow: hidden; margin-bottom: 12px; }
+.acao-linha { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 0; background: transparent; text-align: left; font: inherit; color: var(--texto); }
+.acao-linha + .acao-linha { border-top: 1px solid #eef3ef; }
+.acao-linha:active { background: #f3f8f5; }
+.acao-linha .al-ic { flex: none; width: 36px; height: 36px; border-radius: 50%; background: #e8f5ee; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; }
+.acao-linha .al-tx b { display: block; font-size: .92rem; }
+.acao-linha .al-tx small { display: block; font-size: .74rem; color: var(--suave); }
+.acao-linha .al-seta { margin-left: auto; font-size: 1.4rem; color: var(--suave); }

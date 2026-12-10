@@ -243,12 +243,13 @@
     const semContrato = `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`;
     const atalho = (id, ic, tit, sub, extra) => `<button type="button" class="acao${extra || ""}" ${id}><span class="ic">${ic}</span><b>${tit}</b><small>${sub}</small></button>`;
     if (est.aba === "contratos") return D.contratos.length ? htmlContratos(D.contratos) : semContrato;
-    if (est.aba === "atendimento") return `<button type="button" class="ia-card" data-ia><span class="ia-card-ic">🤖</span><span><b>Fale com o assistente</b><small>Tira dúvidas, manda boleto, extrato e simula a quitação na hora.</small></span><span class="ia-card-seta">›</span></button>
-      <div class="geral">
-        ${atalho('id="g-atend"', "💬", "Abrir atendimento", "Central de relacionamento")}
-        ${atalho('id="g-pedidos"', "📬", "Meus pedidos", "Atendimentos e simulações")}
-        ${atalho('id="g-canais"', "📞", "Canais de atendimento", "Telefone, WhatsApp e e-mail", " larga")}
-      </div>${htmlCasaPropria()}`;
+    // 10/12/2026: sem o cartão do assistente (já tem o balão) e sem o da casa própria (já está no Início); lista compacta.
+    const linha = (id, ic, tit, sub) => `<button type="button" class="acao-linha" ${id}><span class="al-ic">${ic}</span><span class="al-tx"><b>${tit}</b><small>${sub}</small></span><span class="al-seta">›</span></button>`;
+    if (est.aba === "atendimento") return `<div class="lista-acoes">
+        ${linha('id="g-atend"', "💬", "Abrir atendimento", "Central de relacionamento")}
+        ${linha('id="g-pedidos"', "📬", "Meus pedidos", "Atendimentos e simulações")}
+        ${linha('id="g-canais"', "📞", "Canais de atendimento", "Telefone, WhatsApp e e-mail")}
+      </div>`;
     if (est.aba === "conta") {
       const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
       return `<div class="geral">
