@@ -383,7 +383,65 @@
       }).join("") : `<small class="ini-sub">Sem obras no Acompanhamento de obras</small>`;
       h += `<div class="ini-card ini-card-obras"><button type="button" class="ini-tit ini-tit-link" data-ir="obras">🚜 Obras: concluído e entrega ao cliente (TVO) ›</button>${corpo}</div>`;
     }
+    h += htmlMacro();
     return h;
+  }
+
+  /* 10/12/2026: macro indicadores na home (Banco Central, pela rota /api/bcb-sgs dos Indexadores): dólar (PTAX venda),
+     Selic meta e IPCA, IGP-M e IPC-DI acumulados em 12 meses. O olhinho mostra ou esconde (fica guardado no aparelho). */
+  const CHAVE_MACRO = "integra-celular-macro-v1", CHAVE_MACRO_VER = "integra-celular-macro-ver";
+  const macroVisivel = () => { try { return localStorage.getItem(CHAVE_MACRO_VER) !== "0"; } catch (e) { return true; } };
+  function htmlMacro() {
+    const ver = macroVisivel();
+    const olho = `<button type="button" class="ini-macro-olho" id="ini-macro-olho" aria-label="${ver ? "Esconder" : "Mostrar"} indicadores" title="${ver ? "Esconder" : "Mostrar"} indicadores">${ver
+      ? `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>`
+      : `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`}</button>`;
+    const cab = `<div class="ini-macro-cab"><span class="ini-tit">📊 Indicadores</span>${olho}</div>`;
+    if (!ver) return `<div class="ini-card ini-macro fechado">${cab}</div>`;
+    const m = resumo.macro;
+    let corpo = `<div class="ini-giro"></div>`;
+    if (m && m.erro) corpo = `<small class="ini-erro">Não foi possível ler o Banco Central agora.</small>`;
+    else if (m) corpo = `<div class="ini-macro-grade">${m.itens.map((x) => `<div class="ini-macro-it${x.destaque ? " dest" : ""}"><small>${esc(x.nome)}</small><b>${x.valor == null ? "—" : esc(x.valor)}</b><em>${esc(x.ref || "")}</em></div>`).join("")}</div>
+      <small class="ini-macro-fonte">Fonte: Banco Central (SGS). Índices de preço: acumulado dos últimos 12 meses publicados.</small>`;
+    return `<div class="ini-card ini-macro">${cab}${corpo}</div>`;
+  }
+
+  async function lerMacro() {
+    const D = window.IndexadoresDados;
+    const serie = async (codigo, ini) => {
+      if (D && D.serie) return D.serie(codigo, ini);
+      const r = await fetch(`/api/bcb-sgs?code=${codigo}&dataInicial=${encodeURIComponent(ini)}`);
+      if (!r.ok) return null;
+      const j = await r.json();
+      return Array.isArray(j) && j.length ? j : null;
+    };
+    const br = (d) => String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear();
+    const hoje = new Date();
+    const dDiario = new Date(hoje); dDiario.setDate(hoje.getDate() - 20);
+    const dMensal = new Date(hoje.getFullYear(), hoje.getMonth() - 16, 1);
+    const num = (v) => Number(String(v).replace(",", "."));
+    const fmt = (v, c) => v.toLocaleString("pt-BR", { minimumFractionDigits: c, maximumFractionDigits: c });
+    const mesRef = (d) => { const p = String(d).split("/"); return MESES[Number(p[1]) - 1] + "/" + String(p[2]).slice(2); };
+    const diaRef = (d) => String(d).slice(0, 5);
+    const [dol, selic, ipca, igpm, ipcdi] = await Promise.all([
+      serie(1, br(dDiario)), serie(432, br(dDiario)), serie(433, br(dMensal)), serie(189, br(dMensal)), serie(191, br(dMensal))
+    ].map((p) => p.catch(() => null)));
+    const acum = (nome, l) => {
+      const ok = (l || []).filter((r) => Number.isFinite(num(r.valor)));
+      if (ok.length < 12) return { nome, valor: null, ref: "indisponível" };
+      const u = ok.slice(-12);
+      const v = (u.reduce((a, r) => a * (1 + num(r.valor) / 100), 1) - 1) * 100;
+      return { nome, valor: fmt(v, 2) + "%", ref: "12m até " + mesRef(u[11].data) };
+    };
+    const ultimo = (l) => { const ok = (l || []).filter((r) => Number.isFinite(num(r.valor))); return ok.length ? ok[ok.length - 1] : null; };
+    const d = ultimo(dol), s = ultimo(selic);
+    const itens = [
+      { nome: "Dólar (PTAX)", valor: d ? "R$ " + fmt(num(d.valor), 4) : null, ref: d ? "venda em " + diaRef(d.data) : "indisponível", destaque: true },
+      { nome: "Selic", valor: s ? fmt(num(s.valor), 2) + "% a.a." : null, ref: s ? "meta em " + diaRef(s.data) : "indisponível", destaque: true },
+      acum("IPCA", ipca), acum("IGP-M", igpm), acum("IPC-DI", ipcdi)
+    ];
+    if (itens.every((x) => x.valor == null)) throw new Error("sem dados");
+    return { itens };
   }
 
   async function lerVendasSemana() {
@@ -508,6 +566,13 @@
       if (!resumo.vendas || resumo.vendas.erro) resumo.vendas = { erro: true };
       resumo.quando = Date.now() - 4 * 60e3; // tenta de novo em 1 minuto
     })().then(pinta));
+    if (macroVisivel() && !resumo.macro) {
+      try { const c = JSON.parse(localStorage.getItem(CHAVE_MACRO) || "null"); if (c && c.dia === iso(new Date()) && c.m) { resumo.macro = c.m; pinta(); } } catch (e) {}
+    }
+    if (macroVisivel()) tarefas.push(lerMacro().then((m) => {
+      resumo.macro = m;
+      try { localStorage.setItem(CHAVE_MACRO, JSON.stringify({ dia: iso(new Date()), m })); } catch (e) {}
+    }, () => { if (!resumo.macro) resumo.macro = { erro: true }; }).then(pinta));
     if (podeMod("obras")) tarefas.push((async () => {
       if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
       return lerEntregas();
@@ -695,6 +760,13 @@
     ligarMenus();
     if (estado.tela === "inicio") carregarResumo();
     raiz.querySelectorAll("[data-per]").forEach((b) => { b.onclick = () => { resumo.per = b.getAttribute("data-per"); pintar(); }; });
+    const olhoMacro = document.getElementById("ini-macro-olho");
+    if (olhoMacro) olhoMacro.onclick = () => {
+      const ver = !macroVisivel();
+      try { localStorage.setItem(CHAVE_MACRO_VER, ver ? "1" : "0"); } catch (e) {}
+      pintar();
+      if (ver && (!resumo.macro || resumo.macro.erro)) { resumo.macro = null; pintar(); lerMacro().then((m) => { resumo.macro = m; try { localStorage.setItem(CHAVE_MACRO, JSON.stringify({ dia: iso(new Date()), m })); } catch (e) {} }, () => { resumo.macro = { erro: true }; }).then(() => { if (estado.tela === "inicio") pintar(); }); }
+    };
     raiz.querySelectorAll("[data-rk]").forEach((b) => { b.onclick = () => { resumo.rk = b.getAttribute("data-rk"); pintar(); }; });
     raiz.querySelectorAll("[data-obra-ini]").forEach((b) => {
       b.onclick = () => { if (window.IntegraCelularObras) window.IntegraCelularObras.abrirObra(b.getAttribute("data-obra-ini")); irPara("obras"); };

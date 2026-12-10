@@ -1086,3 +1086,17 @@ html, body { overscroll-behavior-y: contain; }
 .vd-tit-per { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .vd-tit-per .vd-link { font-size: 12px; white-space: nowrap; }
 .vd-graf .vd-dica { display: block; margin: -4px 0 6px; }
+/* 10/12/2026: macro indicadores na home */
+.ini-macro-cab { display: flex; align-items: center; justify-content: space-between; }
+.ini-macro-olho { border: 0; background: #f1f5f3; color: #475569; width: 36px; height: 32px; border-radius: 10px; display: grid; place-items: center; padding: 0; cursor: pointer; }
+.ini-macro.fechado .ini-macro-olho { color: #94a3b8; }
+.ini-macro.fechado { padding-top: 8px; padding-bottom: 8px; }
+.ini-macro-grade { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.ini-macro-it { grid-column: span 2; background: #f6f8f7; border-radius: 12px; padding: 9px 8px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ini-macro-it.dest { grid-column: span 3; background: linear-gradient(135deg, #0f5132, #1b8253); color: #fff; }
+.ini-macro-it small { font-size: .7rem; font-weight: 700; color: #64748b; }
+.ini-macro-it b { font-size: 1.05rem; font-weight: 800; color: #0f172a; white-space: nowrap; }
+.ini-macro-it.dest b { font-size: 1.2rem; color: #fff; }
+.ini-macro-it em { font-style: normal; font-size: .64rem; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ini-macro-it.dest small, .ini-macro-it.dest em { color: #d1fae5; }
+.ini-macro-fonte { font-size: .64rem; color: #94a3b8; }

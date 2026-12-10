@@ -4,6 +4,7 @@ const https = require("https");
 const IPEA_BY_BCB = {
   "433": "PRECOS12_IPCAG12",
   "189": "IGP12_IGPMG12",
+  "191": "IGP12_IPCG12",
   "7456": "IGP12_INCCMG12",
   "192": "IGP12_INCCG12"
 };
