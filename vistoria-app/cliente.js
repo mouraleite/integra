@@ -113,6 +113,31 @@
     catch (e) { est.erro = e.message; }
     est.carregando = false;
     if (est.token) pintar();
+    if (est.dados && est.dados.contratos && est.dados.contratos.length) carregarAlertas();
+  }
+
+  // Monitor de vencimento: parcelas dos próximos dias; sem boleto, o servidor gera e avisa.
+  async function carregarAlertas() {
+    est.alertas = { lendo: true, lista: [] }; pintar();
+    try {
+      const t = est.dados.contratos.filter((c) => c.qtdAVencer).map((c) => c.titulo);
+      const o = t.length ? await api("alertas", { titulos: t }) : { alertas: [] };
+      est.alertas = { lista: o.alertas || [] };
+    } catch (e) { est.alertas = { lista: [] }; }
+    if (est.token) pintar();
+  }
+  function htmlAlertas() {
+    const A = est.alertas;
+    if (!A) return "";
+    if (A.lendo) return `<div class="alerta lendo"><span class="ic">🔔</span><span>Conferindo os próximos vencimentos…</span></div>`;
+    return A.lista.map((a) => {
+      const c = (est.dados.contratos || []).find((x) => x.titulo === a.titulo) || {};
+      const quando = a.dias === 0 ? "vence hoje" : a.dias === 1 ? "vence amanhã" : "vence em " + a.dias + " dias";
+      const txt = a.st === "pronto" ? "O boleto já está disponível." : a.st === "gerado" ? "Geramos o boleto para você agora." : a.st === "gerando" ? "Geramos o boleto; ele fica disponível em alguns minutos." : "O boleto ainda não está disponível. Fale com a nossa central pelos canais abaixo.";
+      const ok = a.st === "pronto" || a.st === "gerado";
+      return `<div class="alerta ${a.dias <= 2 ? "urg" : ""}"><span class="ic">🔔</span><span><b>Parcela de ${brl(a.valor)} ${quando}</b><small>${esc(c.empreendimento || "título " + a.titulo)} · ${esc(txt)}</small></span>
+        ${ok ? `<button type="button" class="btn" data-al-bol="${esc(a.titulo)}|${esc(a.parcela)}">Boleto</button>` : ""}</div>`;
+    }).join("");
   }
 
   function pintar() {
@@ -122,9 +147,11 @@
     if (est.carregando) corpo = `<div class="giro"></div><p class="sub" style="text-align:center">Buscando os seus contratos…</p>`;
     else if (est.erro) corpo = `<div class="erro">${esc(est.erro)}</div><button type="button" class="btn sec" id="tentar">Tentar de novo</button>`;
     else if (D) {
-      corpo = `<div class="geral">
+      corpo = `${htmlAlertas()}<div class="geral">
+          <button type="button" class="acao" id="g-atend"><span class="ic">💬</span><b>Abrir atendimento</b><small>Central de relacionamento</small></button>
+          <button type="button" class="acao" id="g-pedidos"><span class="ic">📬</span><b>Meus pedidos</b><small>Atendimentos e simulações</small></button>
           <button type="button" class="acao" id="g-informe"><span class="ic">📑</span><b>Informe de rendimentos</b><small>Para o Imposto de Renda</small></button>
-          <button type="button" class="acao" id="g-pedidos"><span class="ic">📬</span><b>Meus pedidos</b><small>Antecipação e renegociação</small></button>
+          <button type="button" class="acao" id="g-canais"><span class="ic">📞</span><b>Canais de atendimento</b><small>Telefone, WhatsApp e e-mail</small></button>
         </div>
         ${D.contratos.length ? htmlContratos(D.contratos) : `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`}`;
     }
@@ -135,6 +162,17 @@
     const t = document.getElementById("tentar"); if (t) t.onclick = carregar;
     const gi = document.getElementById("g-informe"); if (gi) gi.onclick = painelInforme;
     const gp = document.getElementById("g-pedidos"); if (gp) gp.onclick = painelPedidos;
+    const ga = document.getElementById("g-atend"); if (ga) ga.onclick = () => painelAtendimento();
+    const gc = document.getElementById("g-canais"); if (gc) gc.onclick = painelCanais;
+    app.querySelectorAll("[data-al-bol]").forEach((b) => {
+      b.onclick = async () => {
+        const [t, p] = b.getAttribute("data-al-bol").split("|");
+        const txt = b.textContent; b.disabled = true; b.textContent = "…";
+        try { const o = await api("boleto", { titulo: t, parcela: p }); painel("Boleto", `<div id="bol-res">${htmlBoletoPronto(o)}</div>`, (r) => ligarBoletoPronto(r.querySelector("#bol-res"), o)); }
+        catch (e) { alert(e.message); }
+        b.disabled = false; b.textContent = txt;
+      };
+    });
     app.querySelectorAll("[data-sel]").forEach((b) => {
       b.onclick = () => { est.sel = b.getAttribute("data-sel"); pintar(); const c = document.getElementById("ct-atual"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); };
     });
@@ -159,7 +197,7 @@
     if (!ord.some((c) => c.titulo === est.sel)) est.sel = ord[0].titulo;
     const atr = ord.filter((c) => c.vencidas.length).length;
     const lista2 = ord.map((c) => {
-      const cor = c.vencidas.length ? "atr" : c.qtdAVencer ? "ok" : "qt";
+      const cor = c.vencidas.length ? "k-atr" : c.qtdAVencer ? "k-ok" : "k-qt";
       const txt = c.vencidas.length ? c.vencidas.length + " em atraso" : c.qtdAVencer ? "Em dia" : "Quitado";
       return `<button type="button" class="ct-item${c.titulo === est.sel ? " on" : ""}" data-sel="${esc(c.titulo)}">
         <span class="pt ${cor}"></span><span class="tx"><b>${esc(c.empreendimento || "Contrato " + c.titulo)}</b><small>${esc(c.unidades.join(", ") || "título " + c.titulo)}</small></span>
@@ -181,6 +219,17 @@
       <div class="ct-pago-nums"><div><small>Já pago</small><b>${brl(pago)}</b></div><div><small>Em aberto</small><b>${brl(aberto)}</b></div></div></div>`;
   }
 
+  // Evolução da obra, resumida e sem datas.
+  function htmlObra(o) {
+    if (!o) return "";
+    if (o.concluida) return `<div class="obra"><div class="obra-cab"><b>🏗️ Obra do loteamento</b><span>Concluída</span></div></div>`;
+    const ic = { ok: "✓", andamento: "●", proxima: "○" }, tx = { ok: "concluída", andamento: "em andamento", proxima: "próxima etapa" };
+    return `<div class="obra"><div class="obra-cab"><b>🏗️ Obra do loteamento</b>${o.pct != null ? `<span>${o.pct}% concluída</span>` : ""}</div>
+      ${o.pct != null ? `<div class="obra-barra"><i style="width:${o.pct}%"></i></div>` : ""}
+      ${o.etapas.length ? `<div class="obra-etapas">${o.etapas.map((e) => `<div class="et k-${e.st}"><span>${ic[e.st]}</span><b>${esc(e.nome)}</b><small>${tx[e.st]}</small></div>`).join("")}</div>` : ""}
+    </div>`;
+  }
+
   function htmlContrato(c) {
     const atraso = c.vencidas.length > 0;
     const prox = c.aVencer[0];
@@ -189,6 +238,7 @@
     return `<div class="card">
       <div class="ct-cab"><div><div class="ct-emp">${esc(c.empreendimento || "Contrato")}</div><div class="ct-uni">${esc(c.unidades.join(", "))}${c.contrato ? " · contrato " + esc(c.contrato) : ""} · título ${esc(c.titulo)}</div></div>${selo}</div>
       ${c.erro ? "" : htmlPago(c)}
+      ${htmlObra(c.obra)}
       ${c.erro ? `<div class="erro">${esc(c.erro)}</div>` : `<div class="ct-nums">
         ${atraso ? `<div><small>Em atraso</small><b class="neg">${brl(c.totalVencido)}</b><em>+ ${brl(c.totalEncargos)} de multa e juros (estimado)</em></div>` : `<div><small>Próxima parcela</small><b>${prox ? brl(prox.valor) : "—"}</b><em>${prox ? "vence em " + data(prox.venc) : "sem parcelas a vencer"}</em></div>`}
         <div><small>A vencer</small><b>${brl(c.totalAVencer)}</b><em>${c.qtdAVencer} parcela${c.qtdAVencer === 1 ? "" : "s"}</em></div>
@@ -286,6 +336,38 @@
       });
     };
     painel("Boletos · " + (c.empreendimento || "título " + c.titulo), html(), ligar);
+  }
+
+  const CANAIS = `<div class="canais">
+      <a class="canal" href="tel:40202109"><span class="ic">📞</span><span><b>4020-2109</b><small>Telefone e WhatsApp · central de relacionamento</small></span></a>
+      <a class="canal" href="mailto:relacionamento@mouraleite.com.br"><span class="ic">✉️</span><span><b>relacionamento@mouraleite.com.br</b><small>E-mail</small></span></a>
+      <a class="canal" href="https://www.mouraleite.com.br/portaldocliente/" target="_blank" rel="noopener"><span class="ic">🌐</span><span><b>Portal do Cliente</b><small>mouraleite.com.br</small></span></a>
+      <div class="canal"><span class="ic">🏢</span><span><b>Escritórios Moura Leite</b><small>Se preferir, procure um dos nossos escritórios.</small></span></div>
+    </div>`;
+  function painelCanais() { painel("Canais de atendimento", CANAIS); }
+
+  const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"];
+  function painelAtendimento() {
+    const L = (est.dados && est.dados.contratos) || [];
+    painel("Abrir atendimento", `<p class="sub">Sua mensagem vai para a central de relacionamento. A resposta aparece em Meus pedidos e no seu e-mail.</p>
+      <div class="campo"><label>Assunto</label><select id="at-ass">${ASSUNTOS.map((a) => `<option>${esc(a)}</option>`).join("")}</select></div>
+      ${L.length ? `<div class="campo"><label>Contrato</label><select id="at-ct">${L.length > 1 ? `<option value="">Todos / não se aplica</option>` : ""}${L.map((c) => `<option value="${esc(c.titulo)}" ${c.titulo === est.sel ? "selected" : ""}>${esc((c.empreendimento || "Contrato") + (c.unidades.length ? " · " + c.unidades.join(", ") : ""))}</option>`).join("")}</select></div>` : ""}
+      <div class="campo"><label>Mensagem</label><textarea id="at-msg" rows="4" maxlength="1500" placeholder="Conte o que você precisa"></textarea></div>
+      <button type="button" class="btn lg" id="at-ok">Enviar para a central</button><div id="at-res"></div>
+      <div class="grupo">Prefere falar agora?</div>${CANAIS}`, (raiz) => {
+      const ok = raiz.querySelector("#at-ok");
+      ok.onclick = async () => {
+        ok.disabled = true; ok.textContent = "Enviando…";
+        const res = raiz.querySelector("#at-res");
+        try {
+          const ct = raiz.querySelector("#at-ct");
+          const o = await api("atendimento", { assunto: raiz.querySelector("#at-ass").value, titulo: ct ? ct.value : "", mensagem: raiz.querySelector("#at-msg").value });
+          res.innerHTML = `<div class="ok">Atendimento aberto${o.protocolo ? " · protocolo <b>" + esc(o.protocolo) + "</b>" : ""}. A central vai responder por aqui e no seu e-mail.</div>`;
+          raiz.querySelector("#at-msg").value = ""; est.pedidos = null;
+        } catch (e) { res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+        ok.disabled = false; ok.textContent = "Enviar para a central";
+      };
+    });
   }
 
   function painelInforme() {
@@ -444,7 +526,7 @@
     try {
       const o = await api("pedidos");
       const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado" };
-      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : "🤝 Renegociação"}</b> · título ${esc(p.titulo)}
+      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
           ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
     } catch (e) { corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }

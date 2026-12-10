@@ -315,11 +315,51 @@ function encargos(valor, venc, hoje) {
   return { dias, multa: Math.round(valor * 0.02 * 100) / 100, juros: Math.round(valor * 0.01 * dias / 30 * 100) / 100 };
 }
 
+// Evolução da obra para o cliente (10/12/2026): resumida e sem datas. % concluído = físico real do último RAO
+// (arredondado de 5 em 5); fases pela ordem do Acompanhamento de obra: as que já passaram do previsto aparecem como
+// concluídas, a seguinte como em andamento e as demais como próximas. Nenhuma data sai para o cliente.
+async function obrasMapa() {
+  const db = supabaseAdmin();
+  const [a, r] = await Promise.all([
+    db.from("engenharia_acompanhamento").select("id, infra, lazer, cliente"),
+    db.from("engenharia_rao").select("obra_cc, ref_mes, dados").order("ref_mes", { ascending: false })
+  ]);
+  const acomp = {};
+  (a.data || []).forEach((x) => { acomp[String(x.id)] = x; });
+  const fis = {};
+  (r.data || []).forEach((x) => {
+    const cc = String(x.obra_cc);
+    if (fis[cc] != null) return;
+    const d = x.dados || {}, i = (d.meses || []).indexOf(x.ref_mes);
+    const v = i >= 0 && d.fisico && Array.isArray(d.fisico.real) ? Number(d.fisico.real[i]) : NaN;
+    if (Number.isFinite(v)) fis[cc] = v;
+  });
+  return { acomp, fis };
+}
+function obraDe(m, empId, hoje) {
+  if (!m || !empId) return null;
+  const a = m.acomp[empId];
+  const cc = Object.keys(m.fis).find((k) => k === empId) || Object.keys(m.fis).find((k) => k.slice(0, 3) === empId.slice(0, 3));
+  const f = cc != null ? m.fis[cc] : null;
+  if (!a && f == null) return null;
+  const fases = [["infra", "Infraestrutura"], ["lazer", "Área de lazer"], ["cliente", "Liberação dos lotes"]].filter(([k]) => a && a[k]);
+  let andamento = false;
+  const etapas = fases.map(([k, nome]) => {
+    const passou = String(a[k]).slice(0, 10) < hoje;
+    if (passou && !andamento) return { nome, st: "ok" };
+    if (!andamento) { andamento = true; return { nome, st: "andamento" }; }
+    return { nome, st: "proxima" };
+  });
+  const pct = f == null ? null : Math.max(0, Math.min(100, Math.round(f / 5) * 5));
+  if (pct === 100 && etapas.every((e) => e.st === "ok")) return { pct: 100, etapas, concluida: true };
+  return { pct, etapas };
+}
+
 async function contratos(s) {
   const db = supabaseAdmin();
   const ids = s.customer_ids;
   if (!ids.length) return { nome: s.nome, contratos: [] };
-  const est = await db.from("estoque_comercial").select("enterprise_name, name, receivable_bill_id, contract_number, rel_fin, customer_id, received_amount").in("customer_id", ids.map(Number).filter(Boolean));
+  const est = await db.from("estoque_comercial").select("enterprise_name, enterprise_id, name, receivable_bill_id, contract_number, rel_fin, customer_id, received_amount").in("customer_id", ids.map(Number).filter(Boolean));
   const porTitulo = new Map();
   (est.data || []).forEach((r) => {
     const k = String(r.receivable_bill_id || "");
@@ -327,6 +367,7 @@ async function contratos(s) {
     const o = porTitulo.get(k) || { titulo: k, empreendimento: String(r.enterprise_name || "").trim(), unidades: [], contrato: String(r.contract_number || ""), situacao: r.rel_fin || "" };
     if (r.name && !o.unidades.includes(r.name)) o.unidades.push(r.name);
     o.recebido = Math.max(Number(o.recebido) || 0, Number(r.received_amount) || 0);
+    if (r.enterprise_id && !o.empId) o.empId = String(r.enterprise_id);
     porTitulo.set(k, o);
   });
   // Títulos do Sienge (pega os que ainda não estão no estoque, ex.: outros produtos).
@@ -341,6 +382,7 @@ async function contratos(s) {
     } catch (e) { /* segue com o estoque */ }
   }
   const hoje = todayIsoSP();
+  const obras = await obrasMapa().catch(() => null);
   const lista = [];
   for (const c of [...porTitulo.values()].filter((c) => c.situacao !== "distratado").slice(0, 8)) {
     let p = [], pago = 0;
@@ -355,7 +397,7 @@ async function contratos(s) {
       try { const sv = await bol.segundaVia(c.titulo, x.id); if (sv && sv.url) boletos.push(x); } catch (e) { /* sem boleto emitido */ }
     }
     lista.push(Object.assign(c, {
-      pago: pago || c.recebido || 0, boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
+      pago: pago || c.recebido || 0, obra: obraDe(obras, c.empId, hoje), boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
       vencidas: venc, aVencer: aVencer.slice(0, 24), qtdAVencer: aVencer.length,
       totalVencido: Math.round(venc.reduce((t, x) => t + x.valor, 0) * 100) / 100,
       totalEncargos: Math.round(venc.reduce((t, x) => t + x.multa + x.juros, 0) * 100) / 100,
@@ -551,8 +593,94 @@ async function pedido(s, corpo, ip) {
   return { ok: true, id: ins.data.id };
 }
 
+// Atendimento aberto pelo cliente para a central de relacionamento (10/12/2026): grava em cliente_pedidos (aparece na
+// Cobrança do celular) e avisa relacionamento@ por e-mail, com o e-mail do cliente para resposta.
+const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"];
+const EMAIL_RELACIONAMENTO = "relacionamento@mouraleite.com.br";
+async function atendimento(s, corpo, ip) {
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
+  const assunto = ASSUNTOS.includes(corpo.assunto) ? corpo.assunto : "";
+  const msg = String(corpo.mensagem || "").trim().slice(0, 1500);
+  if (!assunto) throw Object.assign(new Error("Escolha o assunto."), { http: 400 });
+  if (msg.length < 10) throw Object.assign(new Error("Conte em poucas palavras o que você precisa."), { http: 400 });
+  if (await contarLog(s.cpf, "atendimento", 864e5) >= 3) throw Object.assign(new Error("Você já abriu 3 atendimentos hoje. A equipe vai responder em breve."), { http: 429 });
+  let b = null, linhas = [];
+  if (so(corpo.titulo)) {
+    b = await tituloDoCliente(s, corpo.titulo);
+    linhas = ((await supabaseAdmin().from("estoque_comercial").select("enterprise_name, name").eq("receivable_bill_id", so(corpo.titulo)).limit(5)).data) || [];
+  }
+  const cli = ((await supabaseAdmin().from("sienge_customers").select("id, email").in("id", s.customer_ids).limit(5)).data) || [];
+  const emailCli = (cli.find((x) => x.email) || {}).email || "";
+  const emp = String((linhas[0] && linhas[0].enterprise_name) || "").trim(), uni = linhas.map((x) => x.name).filter(Boolean).join(", ");
+  let id = null, gravado = true;
+  const ins = await supabaseAdmin().from("cliente_pedidos").insert({
+    tipo: "atendimento", cpf: s.cpf, customer_id: String((b && b.customerId) || s.customer_ids[0] || ""), cliente: s.nome || "", titulo: so(corpo.titulo) || null,
+    empreendimento: emp, unidade: uni, detalhe: { assunto }, mensagem: msg
+  }).select("id").single();
+  if (ins.error) { gravado = false; console.warn("[cliente] atendimento sem gravar: " + ins.error.message); } else id = ins.data.id;
+  let enviado = false;
+  if (graphMailConfigured()) {
+    const e = (v) => String(v || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    try {
+      await sendMail({
+        to: EMAIL_RELACIONAMENTO, replyTo: emailCli || undefined,
+        subject: "Área do cliente · " + assunto + " · " + (s.nome || "cliente"),
+        html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a">
+          <p><b>Novo atendimento aberto pela Área do cliente.</b></p>
+          <p>Cliente: <b>${e(s.nome)}</b> (código Sienge ${e(s.customer_ids.join(", "))})${emailCli ? "<br>E-mail: " + e(emailCli) : ""}
+          ${so(corpo.titulo) ? "<br>Contrato: título " + e(so(corpo.titulo)) + (emp ? " · " + e(emp) : "") + (uni ? " · " + e(uni) : "") : ""}</p>
+          <p>Assunto: <b>${e(assunto)}</b></p><p style="white-space:pre-wrap;background:#f6f8f7;padding:10px;border-radius:8px">${e(msg)}</p>
+          <p style="color:#64748b;font-size:12px">${gravado ? "Responda pelo app (Cobrança › Pedidos da Área do cliente) para o cliente ver em Meus pedidos, ou responda este e-mail." : "Responda este e-mail para falar com o cliente."}</p></div>`
+      });
+      enviado = true;
+    } catch (x) { console.warn("[cliente] e-mail do atendimento: " + x.message); }
+  }
+  if (!gravado && !enviado) throw Object.assign(new Error("Não foi possível abrir o atendimento agora. Use os canais abaixo."), { http: 503 });
+  await registrar(s.cpf, "atendimento", so(corpo.titulo) || null, { assunto, id, gravado, enviado }, ip);
+  return { ok: true, id, protocolo: id ? String(id).slice(0, 8).toUpperCase() : "" };
+}
+
+// Monitor de vencimento (10/12/2026): ao abrir a área, confere as parcelas que vencem nos próximos ALERTA_DIAS dias.
+// Com boleto: avisa e deixa pronto. Sem boleto: gera no Sienge (boleto de antecipação com o vencimento da própria
+// parcela e sem desconto) e avisa. No máximo MAX_AUTO_DIA gerações por CPF por dia; na prévia da equipe não gera.
+const ALERTA_DIAS = 10, MAX_AUTO_DIA = 4;
+async function alertas(s, corpo, ip) {
+  const hoje = todayIsoSP(), limite = maisDias(hoje, ALERTA_DIAS);
+  const titulos = [...new Set((Array.isArray(corpo.titulos) ? corpo.titulos : []).map(so).filter(Boolean))].slice(0, 8);
+  const out = [];
+  let gerados = await contarLog(s.cpf, "boleto_auto", 864e5);
+  for (const t of titulos) {
+    let b;
+    try { b = await tituloDoCliente(s, t); } catch (e) { continue; }
+    const perto = (await parcelasAbertas(t)).filter((p) => p.venc && p.venc >= hoje && p.venc <= limite).slice(0, 2);
+    for (const p of perto) {
+      const dias = Math.round((Date.parse(p.venc + "T12:00:00Z") - Date.parse(hoje + "T12:00:00Z")) / 864e5);
+      const base = { titulo: t, parcela: p.id, venc: p.venc, valor: p.valor, dias };
+      let sv = await bol.segundaVia(t, p.id).catch(() => null);
+      if (sv && sv.url) { out.push(Object.assign(base, { st: "pronto" })); continue; }
+      if (s.visto_por || gerados >= MAX_AUTO_DIA) { out.push(Object.assign(base, { st: "sem_boleto" })); continue; }
+      try {
+        const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
+        const { companyId, conta } = await bol.contaDoCentroCusto(cc);
+        await siengePost("/prepayment-slip-register/", {
+          companyId: String(companyId), installments: [{ billId: String(t), installmentId: p.id }], accountNumber: conta,
+          newDueDate: p.venc, groupBy: "CUSTOMER", matchDueDate: "ALL", percentPresentValue: 0, calculatePresentValue: false, correctAnnualInstallment: false
+        });
+        gerados++;
+        await registrar(s.cpf, "boleto_auto", t, { parcela: p.id, vencimento: p.venc }, ip);
+        for (let k = 0; k < 4 && !(sv && sv.url); k++) { await new Promise((ok) => setTimeout(ok, ESPERA_BOLETO_MS)); sv = await bol.segundaVia(t, p.id).catch(() => null); }
+        out.push(Object.assign(base, { st: sv && sv.url ? "gerado" : "gerando" }));
+      } catch (e) {
+        console.warn("[cliente] boleto automático " + t + "/" + p.id + ": " + e.message);
+        out.push(Object.assign(base, { st: "sem_boleto" }));
+      }
+    }
+  }
+  return { alertas: out };
+}
+
 async function meusPedidos(s) {
-  const r = await supabaseAdmin().from("cliente_pedidos").select("id, tipo, titulo, status, resposta, criado_em, respondido_em").eq("cpf", s.cpf).order("criado_em", { ascending: false }).limit(20);
+  const r = await supabaseAdmin().from("cliente_pedidos").select("id, tipo, titulo, detalhe, status, resposta, criado_em, respondido_em").eq("cpf", s.cpf).order("criado_em", { ascending: false }).limit(20);
   if (r.error) throw r.error;
   return { pedidos: r.data || [] };
 }
@@ -584,6 +712,8 @@ module.exports = async function handler(req, res) {
     if (acao === "informe") return responder(res, 200, await informe(s, corpo, ip));
     if (acao === "antecipacao") return responder(res, 200, await simularAntecipacao(s, corpo));
     if (acao === "quitacao") return responder(res, 200, await quitacao(s, corpo));
+    if (acao === "atendimento") return responder(res, 200, await atendimento(s, corpo, ip));
+    if (acao === "alertas") return responder(res, 200, await alertas(s, corpo, ip));
     if (acao === "pedido") return responder(res, 200, await pedido(s, corpo, ip));
     if (acao === "pedidos") return responder(res, 200, await meusPedidos(s));
     return responder(res, 400, { erro: "Ação inválida." });
