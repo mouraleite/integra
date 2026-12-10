@@ -32,6 +32,8 @@
     if (raw === "T" || raw === "O") return "V";
     return raw || "?";
   }
+  const AREA_BRUTA_M2 = 20000;
+  const areaBruta = (l) => (Number(l.area) || 0) >= AREA_BRUTA_M2;
   const classe = (t) => (t === "V" ? "v" : t === "D" ? "d" : t === "R" ? "r" : t === "C" ? "c" : "x");
 
   async function carregar() {
@@ -51,7 +53,9 @@
           if (!r.data || r.data.length < 1000) fim = true;
         }
       }
-      est.lotes = out.map((l) => ({ id: String(l.id), cc: String(l.enterprise_id || ""), emp: String(l.enterprise_name || l.enterprise_id || "N/D").trim(), nome: String(l.name || l.id).replace(/\s+/g, ""), area: Number(l.area) || 0, tipo: codigo(l) }));
+      // 10/12/2026: sem as unidades de área bruta (a gleba inteira cadastrada como uma unidade, ex.: 206.110 m²).
+      // Não são lotes à venda; o maior lote comercial cadastrado tem ~7.500 m². Corte: 20.000 m².
+      est.lotes = out.filter((l) => !areaBruta(l)).map((l) => ({ id: String(l.id), cc: String(l.enterprise_id || ""), emp: String(l.enterprise_name || l.enterprise_id || "N/D").trim(), nome: String(l.name || l.id).replace(/\s+/g, ""), area: Number(l.area) || 0, tipo: codigo(l) }));
       est.atualizado = out.reduce((m, l) => (l.date && l.date > m ? l.date : m), "");
     } catch (e) {
       est.erro = (e && e.message) || String(e);
@@ -247,5 +251,5 @@
     carregar();
   }
 
-  window.IntegraCelularEstoque = { abrir, _est: est, _codigo: codigo };
+  window.IntegraCelularEstoque = { abrir, _est: est, _codigo: codigo, _areaBruta: areaBruta };
 })();

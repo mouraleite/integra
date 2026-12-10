@@ -442,24 +442,33 @@
       </button>`).join("");
   }
 
+  /* 10/12/2026: menu limpo (ícone, nome e ★). A ordem da barra de baixo muda no modo "Organizar": setas discretas
+     em cada favorito; "Pronto" volta ao menu normal. */
+  let organizando = false;
+  const SETA = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d < 0 ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   function htmlGaveta() {
     const novas = estado.carregouVistorias ? contarNovas() : 0;
     const favs = favoritos();
+    if (favs.length < 2) organizando = false;
     const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
-    const item = (m, fav, pos) => `<div class="gav-linha${fav ? " fav" : ""}" data-mod="${m.id}">
-        ${fav ? `<span class="gav-pos">${pos + 1}</span>` : ""}
+    const item = (m, fav) => `<div class="gav-linha" data-mod="${m.id}">
         <button type="button" data-ir="${m.id}" class="gav-item${estado.tela === m.id ? " on" : ""}">
           <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd">${novas}</span>` : ""}
         </button>
-        ${fav ? `<button type="button" class="gav-mover" data-mover="${m.id}" data-dir="-1" aria-label="Subir"${pos === 0 ? " disabled" : ""}>▲</button>
-          <button type="button" class="gav-mover" data-mover="${m.id}" data-dir="1" aria-label="Descer"${pos === favs.length - 1 ? " disabled" : ""}>▼</button>` : ""}
         ${m.id === "inicio" ? "" : `<button type="button" class="gav-estrela${fav ? " on" : ""}" data-fav="${m.id}" aria-label="${fav ? "Tirar dos favoritos" : "Pôr nos favoritos"}">${fav ? "★" : "☆"}</button>`}
       </div>`;
+    const ordem = (m, pos) => `<div class="gav-ord">
+        <span class="gav-pos">${pos + 1}</span><span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}</span>
+        <button type="button" class="gav-seta" data-mover="${m.id}" data-dir="-1" aria-label="Subir ${esc(m.nome)}"${pos === 0 ? " disabled" : ""}>${SETA(-1)}</button>
+        <button type="button" class="gav-seta" data-mover="${m.id}" data-dir="1" aria-label="Descer ${esc(m.nome)}"${pos === favs.length - 1 ? " disabled" : ""}>${SETA(1)}</button>
+      </div>`;
     const outros = liberados().filter((m) => !favs.includes(m.id));
-    return item(INICIO, false) +
-      `<div class="gav-sec">Favoritos na barra de baixo <small>${favs.length}/${MAX_FAV} · ▲ ▼ mudam a ordem</small></div>
-       <div class="gav-favs" id="gav-favs">${favs.length ? favs.map((id, i) => item(porId[id], true, i)).join("") : `<p class="gav-vazio">Toque na ☆ de um módulo para pôr na barra de baixo.</p>`}</div>` +
-      (outros.length ? `<div class="gav-sec">Outros módulos</div>` + outros.map((m) => item(m, false)).join("") : "") +
+    const cab = `<div class="gav-sec gav-sec-fav"><span>Barra de baixo <small>${favs.length} de ${MAX_FAV}</small></span>${favs.length >= 2 ? `<button type="button" class="gav-org${organizando ? " on" : ""}" id="gav-org">${organizando ? "Pronto" : "Organizar"}</button>` : ""}</div>`;
+    const corpoFav = !favs.length ? `<p class="gav-vazio">Toque na ☆ de um módulo para pôr na barra de baixo.</p>`
+      : organizando ? `<div class="gav-ordem">${favs.map((id, i) => ordem(porId[id], i)).join("")}</div><p class="gav-vazio">As setas mudam a ordem na barra de baixo.</p>`
+      : favs.map((id) => item(porId[id], true)).join("");
+    return item(INICIO, false) + cab + `<div class="gav-favs" id="gav-favs">${corpoFav}</div>` +
+      (outros.length && !organizando ? `<div class="gav-sec">Outros módulos</div>` + outros.map((m) => item(m, false)).join("") : "") +
       `<p class="gav-aviso" id="gav-aviso" hidden></p>`;
   }
 
@@ -485,6 +494,8 @@
         pintarMenus();
       };
     });
+    const org = document.getElementById("gav-org");
+    if (org) org.onclick = () => { organizando = !organizando; pintarMenus(); };
     raiz.querySelectorAll("[data-mover]").forEach((b) => {
       b.onclick = () => {
         const favs = favoritos(), i = favs.indexOf(b.getAttribute("data-mover")), j = i + Number(b.getAttribute("data-dir"));

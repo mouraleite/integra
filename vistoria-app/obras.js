@@ -233,13 +233,12 @@
 
   function htmlEtapas(o) {
     const ET = est.etapas[o.cc];
-    const tit = `<div class="vd-tit">Etapas e onde está a economia</div>`;
+    const tit = `<div class="vd-tit">Etapas: contratado × planejado</div>`;
     if (o.cc !== "13900") return `<div class="card">${tit}<p class="ob-vazio">Detalhe por etapa ainda não cadastrado para esta obra.</p></div>`;
     if (!ET || ET.carregando) return `<div class="card">${tit}<p class="ob-vazio">Carregando etapas…</p></div>`;
     if (!ET.lista || !ET.lista.length) return `<div class="card">${tit}<p class="ob-vazio">Não foi possível ler as etapas desta obra.</p></div>`;
     const feitas = ET.lista.filter((e) => e.pct >= 99.95).length;
     const l = ET.lista.slice().sort((a, b) => b.economia - a.economia);
-    const total = l.reduce((t, e) => t + e.economia, 0);
     const linha = (e) => {
       const bom = e.economia >= 0;
       return `<div class="ob-eco2">
@@ -249,14 +248,13 @@
       </div>`;
     };
     return `<div class="card">${tit}
-      <div class="ob-eco-tot2 ${total >= 0 ? "bom" : "ruim"}"><span>${total >= 0 ? "Economia" : "Estouro"} nas etapas</span><b>${sinal(-total)}</b><small>${feitas} de ${ET.lista.length} etapas 100% contratadas</small></div>
+      <p class="ob-eco-ref">${feitas} de ${ET.lista.length} etapas 100% contratadas. A economia prevista da obra é a do topo (RAO); aqui está a diferença de cada etapa entre o contratado e o planejado até ${esc(String(ET.mes).toLowerCase())}.</p>
       ${l.map(linha).join("")}
-      <small class="ob-nota">Negativo (verde) = economia: contratou abaixo do planejado. Positivo (vermelho) = gastou mais que o planejado. Planejado até ${esc(String(ET.mes).toLowerCase())}; contratado = total dos contratos já fechados (IDD do Sienge)${ET.medido != null ? ` · medido da obra: ${pct(ET.medido, 1)}` : ""}. "Em contratação": menos de 90% do orçado contratado, a economia ainda pode mudar.</small></div>`;
+      <small class="ob-nota">Negativo (verde) = contratou abaixo do planejado. Positivo (vermelho) = gastou mais que o planejado. Planejado até ${esc(String(ET.mes).toLowerCase())}; contratado = total dos contratos já fechados (IDD do Sienge)${ET.medido != null ? ` · medido da obra: ${pct(ET.medido, 1)}` : ""}. "Em contratação": menos de 90% do orçado contratado, a economia ainda pode mudar.</small></div>`;
   }
 
   /* 10/12/2026: barra do prazo em blocos que vão ficando verdes (mais escuro perto da entrega), com escala de datas
-     embaixo e o caminhão marcando hoje. */
-  const CAMINHAO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 6.5l11 2.6V15H3.2z" fill="#f59e0b" stroke="#b45309" stroke-width="1" stroke-linejoin="round"/><path d="M13.5 9h4.6l3.4 4.2V17h-8z" fill="#facc15" stroke="#a16207" stroke-width="1" stroke-linejoin="round"/><path d="M14.7 10.2h3l2.2 2.8h-5.2z" fill="#bae6fd"/><rect x="1.8" y="15" width="20.2" height="2.2" rx=".6" fill="#475569"/><circle cx="6" cy="18.6" r="2.4" fill="#1f2937"/><circle cx="6" cy="18.6" r=".9" fill="#cbd5e1"/><circle cx="18" cy="18.6" r="2.4" fill="#1f2937"/><circle cx="18" cy="18.6" r=".9" fill="#cbd5e1"/></svg>';
+     embaixo e um traço marcando hoje. */
   function corEscala(t) { // 0 = verde claro, 1 = verde escuro
     const a = [187, 247, 208], b = [21, 128, 61];
     return "rgb(" + a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(",") + ")";
@@ -282,7 +280,7 @@
     return `<div class="card ob-p2 ${cls}"><div class="vd-tit">Prazo da obra</div>
       <div class="ob-p2-top"><b>${pct(v, 0)}</b><span>do prazo corrido</span><strong>${dias >= 0 ? `faltam ${dias} dias` : `${-dias} dias além da entrega`}</strong></div>
       <div class="ob-p2-area">
-        <div class="ob-p2-hoje" style="left:${pos.toFixed(1)}%"><span class="ob-p2-ic">${CAMINHAO}</span><small>hoje</small></div>
+        <div class="ob-p2-hoje" style="left:${pos.toFixed(1)}%"><small>hoje</small></div>
         <div class="ob-p2-trilho">${blocos}</div>
         <div class="ob-p2-escala">${escala}</div>
       </div>
@@ -368,13 +366,17 @@
   function htmlCaucao(o) {
     if (!podeCaucao()) return "";
     const C = est.cau;
-    const tit = `<div class="vd-tit">Caução pendente</div>`;
-    if (!C || C.lendo) return `<div class="card ob-cau">${tit}<p class="ob-vazio">Carregando a caução da obra…</p></div>`;
-    if (C.erro) return `<div class="card ob-cau">${tit}<p class="ob-vazio">${esc(C.erro)}</p></div>`;
+    // 10/12/2026: discreta. Fechada é só uma linha com o total pendente; tocar abre a lista e as liberações.
+    const linhaFechada = (txt) => `<button type="button" class="ob-cau-mini" id="ob-cau-abrir"><span>Caução</span><small>${txt}</small><i>${est.cauAberto ? "▴" : "▾"}</i></button>`;
+    if (!C || C.lendo) return linhaFechada("carregando…");
+    if (C.erro) return linhaFechada(esc(C.erro));
     const l = C.rows.filter((r) => cauDaObra(r, o.cc)).sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)));
-    if (!l.length) return `<div class="card ob-cau">${tit}<p class="ob-vazio">Nenhuma caução em aberto nesta obra.</p></div>`;
+    if (!l.length) return linhaFechada("nenhuma em aberto");
     const pend = l.filter((r) => !estaLiberada(r)), libs = l.filter(estaLiberada);
     const soma = (x) => x.reduce((t, r) => t + num(r.valorAjustado != null ? r.valorAjustado : r.valor), 0);
+    const resumoTx = `${rs(soma(pend))} pendente${pend.length ? ` · ${pend.length} parcela${pend.length === 1 ? "" : "s"}` : ""}`;
+    if (!est.cauAberto) return linhaFechada(resumoTx);
+    const tit = `<button type="button" class="ob-cau-mini aberto" id="ob-cau-abrir"><span>Caução</span><small>${resumoTx}</small><i>▴</i></button>`;
     const hoje = hojeIso(), limite = somaDias(hoje, C.prorroga.antes);
     const sel = l.filter((r) => est.cauSel[chaveCau(r)]);
     const linha = (r) => {
@@ -393,7 +395,7 @@
       </label>`;
     };
     const selPend = sel.filter((r) => !estaLiberada(r)).length, selLib = sel.filter(estaLiberada).length;
-    return `<div class="card ob-cau">${tit}
+    return `<div class="card ob-cau aberta">${tit}
       <div class="ob-cau-res"><div><small>Pendente de liberar</small><b>${rs(soma(pend))}</b><span>${pend.length} parcela${pend.length === 1 ? "" : "s"}</span></div>
         <div><small>Já liberada</small><b class="ok">${rs(soma(libs))}</b><span>${libs.length} parcela${libs.length === 1 ? "" : "s"}</span></div></div>
       ${est.cauMsg ? `<p class="ob-cau-msg">${esc(est.cauMsg)}</p>` : ""}
@@ -505,9 +507,9 @@
       ${htmlCusto(o)}
       ${htmlPrazoBarra(o)}
       ${htmlLoteamento(o)}
-      ${htmlCaucao(o)}
       ${htmlEtapas(o)}
       ${htmlPrazo(o)}
+      ${htmlCaucao(o)}
       <p class="ob-rodape">Base: RAO de ${ym(o.ref)} (Engenharia › Custo da obra).</p>`;
   }
 
@@ -540,6 +542,7 @@
     const sv = raiz.querySelector("#ob-dt-salvar"); if (sv) sv.onclick = () => salvarDatas(o);
     const cn = raiz.querySelector("#ob-dt-cancelar"); if (cn) cn.onclick = () => { est.editDatas = false; pintar(); };
     raiz.querySelectorAll("[data-cau]").forEach((c) => { c.onchange = () => { const k = c.getAttribute("data-cau"); if (c.checked) est.cauSel[k] = true; else delete est.cauSel[k]; pintar(); }; });
+    const cab = raiz.querySelector("#ob-cau-abrir"); if (cab) cab.onclick = () => { est.cauAberto = !est.cauAberto; pintar(); };
     const lib = raiz.querySelector("#ob-cau-liberar"); if (lib) lib.onclick = () => liberarCaucao(o);
     const ret = raiz.querySelector("#ob-cau-retirar"); if (ret) ret.onclick = () => retirarCaucao(o);
   }
