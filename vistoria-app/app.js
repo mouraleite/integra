@@ -28,7 +28,10 @@
       pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
     // 10/12/2026: lotes com risco de a venda cair (0% pago, entrada, NEX, cláusula suspensiva). Mesma permissão do Dashboard Comercial.
     { id: "risco", nome: "Risco", icone: "⚠️", texto: "Lotes em risco de distrato: 0% pago, entrada, NEX e cláusula suspensiva",
-      pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") }
+      pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
+    // 10/12/2026: custo, pagamentos, prazo e etapas das obras (RAO). Quem tem Custo da obra ou Acompanhamento de obra.
+    { id: "obras", nome: "Obras", icone: "🏗️", texto: "Custo da obra, quanto já foi pago, prazo e etapas",
+      pode: (u, perms) => ["sub_eng_geral_custo_obra", "sub_eng_geral_acompanhamento", "sub_eng_geral_rao"].some((b) => temAcao(perms, b)) }
   ];
   const liberados = () => MODULOS.filter((m) => estado.admin || m.pode(estado.usuario, estado.perms));
   let msalApp = null;
@@ -278,7 +281,7 @@
       ${dicaInstalar()}`;
   }
 
-  const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato" };
+  const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras" };
 
   /** Monta a tela atual: cabeçalho, conteúdo e o menu inferior (Início + módulos liberados). */
   function pintar() {
@@ -288,6 +291,7 @@
     if (estado.tela === "vistoria") conteudo = htmlVistoria();
     else if (estado.tela === "vendas") conteudo = `<div id="vd-root"></div>`;
     else if (estado.tela === "risco") conteudo = `<div id="rk-root"></div>`;
+    else if (estado.tela === "obras") conteudo = `<div id="ob-root"></div>`;
     else conteudo = htmlInicio();
     const novas = estado.carregouVistorias ? contarNovas() : 0;
     const nav = [{ id: "inicio", nome: "Início", icone: "🏠" }].concat(mods).map((m) => `<button type="button" data-ir="${m.id}" class="${estado.tela === m.id ? "on" : ""}">
@@ -331,6 +335,9 @@
     }
     if (estado.tela === "risco" && window.IntegraCelularRisco) {
       window.IntegraCelularRisco.abrir(document.getElementById("rk-root"));
+    }
+    if (estado.tela === "obras" && window.IntegraCelularObras) {
+      window.IntegraCelularObras.abrir(document.getElementById("ob-root"));
     }
   }
 
