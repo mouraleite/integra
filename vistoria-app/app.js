@@ -273,18 +273,9 @@
   }
 
   function htmlInicio() {
-    const mods = liberados();
     return `<div class="ola">Olá, ${esc(primeiroNome(estado.usuario.nome))}</div>
       ${htmlResumo()}
-      <div class="mods">${mods.map((m) => {
-        const qtd = m.id === "vistoria" && estado.carregouVistorias ? contarNovas() : 0;
-        return `<button type="button" class="mod" data-ir="${m.id}">
-          <span class="mod-ic">${m.icone}</span>
-          <span class="mod-tx"><b>${esc(m.nome)}</b><small>${esc(m.texto)}</small></span>
-          ${qtd ? `<span class="qtd">${qtd}</span>` : ""}
-        </button>`;
-      }).join("")}</div>
-      <p class="rodape-ini">Mais menus do Integra vão chegar aqui aos poucos.</p>
+      ${podeMod("vendas") || podeMod("obras") ? "" : `<p class="rodape-ini">Abra o menu ☰ para ver os módulos liberados para você.</p>`}
       ${dicaInstalar()}`;
   }
 
@@ -392,6 +383,98 @@
 
   const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes" };
 
+  /* 10/12/2026: até 4 favoritos na barra de baixo (além do Início). A pessoa marca ★ no menu ☰ e arrasta pela alça
+     ⠿ para mudar a ordem. Fica guardado neste aparelho, por usuário. Sem escolha ainda: os 4 primeiros módulos. */
+  const MAX_FAV = 4;
+  const chaveFav = () => "integra-celular-favoritos:" + String((estado.usuario && estado.usuario.email) || "").toLowerCase();
+  function favoritos() {
+    const ids = liberados().map((m) => m.id);
+    let lista = null;
+    try { lista = JSON.parse(localStorage.getItem(chaveFav()) || "null"); } catch (e) { lista = null; }
+    if (!Array.isArray(lista)) lista = ids.slice(0, MAX_FAV);
+    return lista.filter((id, i) => ids.includes(id) && lista.indexOf(id) === i).slice(0, MAX_FAV);
+  }
+  function guardarFav(lista) { try { localStorage.setItem(chaveFav(), JSON.stringify(lista.slice(0, MAX_FAV))); } catch (e) {} }
+  const INICIO = { id: "inicio", nome: "Início", icone: "🏠" };
+
+  function htmlNav() {
+    const novas = estado.carregouVistorias ? contarNovas() : 0;
+    const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
+    return [INICIO].concat(favoritos().map((id) => porId[id])).map((m) => `<button type="button" data-ir="${m.id}" class="${estado.tela === m.id ? "on" : ""}">
+        <span class="nav-ic">${m.icone}</span>${esc(m.nome)}${m.id === "vistoria" && novas ? `<span class="nav-qtd">${novas}</span>` : ""}
+      </button>`).join("");
+  }
+
+  function htmlGaveta() {
+    const novas = estado.carregouVistorias ? contarNovas() : 0;
+    const favs = favoritos();
+    const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
+    const item = (m, fav) => `<div class="gav-linha${fav ? " fav" : ""}" data-mod="${m.id}">
+        ${fav ? `<span class="gav-alca" aria-label="Arrastar para mudar a ordem">⠿</span>` : ""}
+        <button type="button" data-ir="${m.id}" class="gav-item${estado.tela === m.id ? " on" : ""}">
+          <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd">${novas}</span>` : ""}
+        </button>
+        ${m.id === "inicio" ? "" : `<button type="button" class="gav-estrela${fav ? " on" : ""}" data-fav="${m.id}" aria-label="${fav ? "Tirar dos favoritos" : "Pôr nos favoritos"}">${fav ? "★" : "☆"}</button>`}
+      </div>`;
+    const outros = liberados().filter((m) => !favs.includes(m.id));
+    return item(INICIO, false) +
+      `<div class="gav-sec">Favoritos na barra de baixo <small>${favs.length}/${MAX_FAV} · arraste ⠿ para ordenar</small></div>
+       <div class="gav-favs" id="gav-favs">${favs.length ? favs.map((id) => item(porId[id], true)).join("") : `<p class="gav-vazio">Toque na ☆ de um módulo para pôr na barra de baixo.</p>`}</div>` +
+      (outros.length ? `<div class="gav-sec">Outros módulos</div>` + outros.map((m) => item(m, false)).join("") : "") +
+      `<p class="gav-aviso" id="gav-aviso" hidden></p>`;
+  }
+
+  /** Repinta só o menu e a barra de baixo (sem recarregar a tela aberta). */
+  function pintarMenus() {
+    const lista = document.getElementById("gav-lista"), nav = raiz.querySelector(".nav-inf");
+    if (lista) lista.innerHTML = htmlGaveta();
+    if (nav) nav.innerHTML = htmlNav();
+    ligarMenus();
+  }
+
+  function ligarMenus() {
+    raiz.querySelectorAll("#gav-lista [data-ir], .nav-inf [data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
+    raiz.querySelectorAll("[data-fav]").forEach((b) => {
+      b.onclick = () => {
+        const id = b.getAttribute("data-fav"), favs = favoritos();
+        if (favs.includes(id)) guardarFav(favs.filter((x) => x !== id));
+        else if (favs.length >= MAX_FAV) {
+          const av = document.getElementById("gav-aviso");
+          if (av) { av.textContent = `A barra tem até ${MAX_FAV} favoritos. Tire a ★ de um para pôr outro.`; av.hidden = false; }
+          return;
+        } else guardarFav(favs.concat(id));
+        pintarMenus();
+      };
+    });
+    const caixa = document.getElementById("gav-favs");
+    if (!caixa) return;
+    caixa.querySelectorAll(".gav-alca").forEach((alca) => {
+      alca.onpointerdown = (ev) => {
+        ev.preventDefault();
+        const linha = alca.closest(".gav-linha");
+        linha.classList.add("arrastando");
+        // escuta no documento: mover a linha no DOM solta a captura do ponteiro
+        const mover = (e) => {
+          const irmaos = [...caixa.querySelectorAll(".gav-linha")].filter((x) => x !== linha);
+          const depois = irmaos.find((x) => { const r = x.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+          if (depois) { if (linha.nextElementSibling !== depois) caixa.insertBefore(linha, depois); }
+          else if (caixa.lastElementChild !== linha) caixa.appendChild(linha);
+        };
+        const soltar = () => {
+          document.removeEventListener("pointermove", mover);
+          document.removeEventListener("pointerup", soltar);
+          document.removeEventListener("pointercancel", soltar);
+          linha.classList.remove("arrastando");
+          guardarFav([...caixa.querySelectorAll(".gav-linha")].map((x) => x.getAttribute("data-mod")));
+          pintarMenus();
+        };
+        document.addEventListener("pointermove", mover);
+        document.addEventListener("pointerup", soltar);
+        document.addEventListener("pointercancel", soltar);
+      };
+    });
+  }
+
   /** Monta a tela atual: cabeçalho, conteúdo e o menu inferior (Início + módulos liberados). */
   function pintar() {
     const mods = liberados();
@@ -404,15 +487,6 @@
     else if (estado.tela === "mkt") conteudo = `<div id="mk-root"></div>`;
     else if (estado.tela === "estoque") conteudo = `<div id="es-root"></div>`;
     else conteudo = htmlInicio();
-    const novas = estado.carregouVistorias ? contarNovas() : 0;
-    const nav = [{ id: "inicio", nome: "Início", icone: "🏠" }].concat(mods).map((m) => `<button type="button" data-ir="${m.id}" class="${estado.tela === m.id ? "on" : ""}">
-        <span class="nav-ic">${m.icone}</span>${esc(m.nome)}${m.id === "vistoria" && novas ? `<span class="nav-qtd">${novas}</span>` : ""}
-      </button>`).join("");
-
-    /* 09/12/2026: menu lateral (☰) com Início, os módulos liberados e Sair. Módulo novo em MODULOS entra sozinho. */
-    const itensMenu = [{ id: "inicio", nome: "Início", icone: "🏠" }].concat(mods).map((m) => `<button type="button" data-ir="${m.id}" class="gav-item${estado.tela === m.id ? " on" : ""}">
-        <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd">${novas}</span>` : ""}
-      </button>`).join("");
     raiz.innerHTML = `<header>
         <button type="button" class="menu-btn" id="menu-abrir" aria-label="Abrir menu">☰</button>
         <img src="/vistoria-app/icone-192.png" alt="">
@@ -425,11 +499,11 @@
           <div><b>${esc(estado.usuario.nome || "Integra")}</b><span>${esc(estado.usuario.email)}</span></div>
           <button type="button" class="gav-fechar" id="gav-fechar" aria-label="Fechar menu">✕</button>
         </div>
-        <div class="gav-lista">${itensMenu}</div>
+        <div class="gav-lista" id="gav-lista">${htmlGaveta()}</div>
         <button type="button" class="gav-sair" id="sair">Sair</button>
       </aside>
       <main class="com-nav">${conteudo}</main>
-      <nav class="nav-inf">${nav}</nav>`;
+      <nav class="nav-inf">${htmlNav()}</nav>`;
     document.getElementById("sair").onclick = sair;
     const gav = document.getElementById("gaveta"), fundo = document.getElementById("gav-fundo");
     const menu = (abrir) => { gav.classList.toggle("aberta", abrir); gav.setAttribute("aria-hidden", abrir ? "false" : "true"); fundo.hidden = !abrir; };
@@ -437,6 +511,7 @@
     document.getElementById("gav-fechar").onclick = () => menu(false);
     fundo.onclick = () => menu(false);
     raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
+    ligarMenus();
     if (estado.tela === "inicio") carregarResumo();
     if (estado.tela === "vistoria") {
       document.getElementById("atualizar").onclick = recarregar;

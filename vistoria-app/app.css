@@ -425,3 +425,15 @@ b.pos { color: #15803d; }
 .ini-tab > b.ini-v { color: var(--verde); }
 .ini-rot { text-align: left; font-size: .85rem; font-weight: 700; }
 .ini-rot.ini-d { color: #b42318; }
+/* Menu ☰ com favoritos (10/12/2026) */
+.gav-linha { display: flex; align-items: center; background: #fff; }
+.gav-linha .gav-item { flex: 1; min-width: 0; }
+.gav-linha.fav .gav-item { padding-left: 6px; }
+.gav-alca { padding: 13px 4px 13px 14px; color: var(--suave); font-size: 1.2rem; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.gav-linha.arrastando { background: var(--claro); box-shadow: 0 4px 14px rgba(0,0,0,.15); position: relative; z-index: 1; }
+.gav-estrela { border: 0; background: transparent; font-size: 1.35rem; padding: 10px 16px 10px 8px; color: #b0b8b3; }
+.gav-estrela.on { color: #e3a008; }
+.gav-sec { padding: 14px 18px 4px; font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); border-top: 1px solid var(--borda); margin-top: 6px; }
+.gav-sec small { display: block; text-transform: none; letter-spacing: 0; font-weight: 600; margin-top: 2px; }
+.gav-vazio, .gav-aviso { margin: 6px 18px; font-size: .82rem; color: var(--suave); }
+.gav-aviso { color: #b54708; font-weight: 700; }
