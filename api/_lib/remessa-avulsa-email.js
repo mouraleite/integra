@@ -127,7 +127,13 @@ function siengeAuth() {
 }
 
 async function siengeJson(caminho) {
-  const r = await fetch(SIENGE + caminho, { headers: { Authorization: siengeAuth(), Accept: "application/json" } });
+  // 10/12/2026: limite de chamadas do Sienge (429) ou instabilidade (5xx): espera e tenta de novo (até 3 vezes).
+  let r;
+  for (let i = 0; i < 4; i++) {
+    r = await fetch(SIENGE + caminho, { headers: { Authorization: siengeAuth(), Accept: "application/json" } });
+    if (!(r.status === 429 || r.status >= 500) || i === 3) break;
+    await new Promise((ok) => setTimeout(ok, Number(process.env.REMAV_ESPERA_429_MS || 2500) * (i + 1)));
+  }
   if (r.status === 404) return null;
   if (!r.ok) {
     // Leva o motivo que o Sienge devolve (ex.: 422 = parcela sem boleto gerado).
@@ -263,6 +269,11 @@ function agoraDia() {
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" })
     .formatToParts(new Date()).forEach((x) => { p[x.type] = x.value; });
   return p.year + "-" + p.month + "-" + p.day;
+}
+
+// Erro passageiro (limite de chamadas, Sienge fora do ar, rede): o envio automático tenta de novo mais tarde.
+function erroPassageiro(msg) {
+  return /\b(429|50[0-9])\b|rate limit|timeout|timed out|ECONN|ETIMEDOUT|fetch failed|socket hang up|network/i.test(String(msg || ""));
 }
 
 module.exports = async function handler(req, res) {
@@ -552,3 +563,4 @@ module.exports.htmlDe = htmlDe;
 module.exports.lerDoc = lerDoc;
 module.exports.listarEnvios = listarEnvios;
 module.exports.gravarCamposEnvio = gravarCamposEnvio;
+module.exports.erroPassageiro = erroPassageiro;

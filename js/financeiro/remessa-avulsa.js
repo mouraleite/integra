@@ -1370,7 +1370,7 @@ const RemessaAvulsaApp = {
         const venc = e.tipo === "vencida" ? (e.vencidas || []).map((v) => v.parcela).join(", ") : "";
         const boleto = e.tipo === "vencida"
           ? (e.status === "enviado" ? "Parcela em aberto (" + venc + ") · vence " + dataBr(e.vencimentoProposto) : e.status === "aguardando_ok" ? "Proposto: parcela em aberto (" + venc + ") · vence " + dataBr(e.vencimentoProposto) : "Parcela em aberto (" + venc + ") · não gerado")
-          : (e.boletoGeradoEm ? "Gerado pelo Integra · " + quando(e.boletoGeradoEm) : "Já existia no Sienge");
+          : (e.boletoGeradoEm ? "Gerado pelo Integra · " + quando(e.boletoGeradoEm) : e.status === "erro" ? (/\b(429|50\d)\b|rate limit|timeout|fetch failed/i.test(String(e.erro || "")) ? "Não enviado · o Sienge estava sobrecarregado; nova tentativa automática" : "Não enviado") : "Já existia no Sienge");
         const adm = typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal();
         const sit = ok
           ? `<span class="remav-env is-ok">Enviado</span>`
