@@ -586,6 +586,46 @@
       ${ok ? `<div class="c3-ped-resp"><small>${esc(p.respondido_por || p.operador || "")} · ${dataHora(p.respondido_em)}</small>${esc(p.resposta || "")}</div>` : ""}
     </div>`;
   }
+  /* 10/12/2026: pedidos da Área do cliente (antecipação e renegociação simuladas pelo próprio cliente). */
+  async function carregarPedidosCliente() {
+    if (est.pedCli || est.lendoPedCli) return;
+    est.lendoPedCli = true;
+    try {
+      const sb = await supa();
+      const r = await sb.from("cliente_pedidos").select("id, tipo, cliente, customer_id, titulo, empreendimento, unidade, detalhe, mensagem, status, atendido_por, resposta, criado_em").in("status", ["novo", "em_atendimento"]).order("criado_em", { ascending: true }).limit(50);
+      est.pedCli = (r && r.data) || [];
+    } catch (e) { est.pedCli = []; }
+    est.lendoPedCli = false;
+    pintar();
+  }
+  function resumoPedidoCliente(p) {
+    const d = p.detalhe || {};
+    if (p.tipo === "antecipacao") return `${(d.parcelas || []).length} parcela(s) · ${brl(d.final != null ? d.final : d.original)} até ${dataBr(d.vencimento)}`;
+    return `Atraso ${brl(d.total)} · entrada ${d.entradaPct || 0}% (${brl(d.entrada)})${d.parcelas ? ` + ${d.parcelas}x de ${brl(d.valorParcela)}` : " à vista"}`;
+  }
+  function htmlPedidosCliente() {
+    if (!est.pedCli) { setTimeout(carregarPedidosCliente, 0); return ""; }
+    const L = est.pedCli;
+    if (!L.length) return "";
+    const novos = L.filter((p) => p.status === "novo").length;
+    return `<div class="card m2-lista"><div class="m2-lista-tit"><b>📲 Pedidos da Área do cliente</b><span>${novos} novo${novos === 1 ? "" : "s"} · ${L.length - novos} em atendimento</span></div>
+      ${L.map((p) => `<button type="button" class="c3-mp" data-pc="${esc(p.id)}"><span><b>${p.tipo === "antecipacao" ? "⏩" : "🤝"} ${esc(p.cliente || "Cliente")}</b><small>${esc([p.unidade, p.empreendimento, "título " + p.titulo].filter(Boolean).join(" · "))}</small></span><i class="${p.status === "novo" ? "" : "ok"}">${p.status === "novo" ? "Novo" : "Em atendimento"}</i></button>
+        ${est.pcAberto === p.id ? `<div class="c3-ped"><div class="c3-ped-top"><b>${p.tipo === "antecipacao" ? "Antecipação" : "Renegociação"}</b><span>${dataHora(p.criado_em)}${p.atendido_por ? " · " + esc(p.atendido_por) : ""}</span></div>
+          <div class="c3-ped-msg">${esc(resumoPedidoCliente(p))}${p.mensagem ? `<br><i>“${esc(p.mensagem)}”</i>` : ""}</div>
+          <div class="c3-form">${p.status === "novo" ? `<button type="button" class="vd-link" data-pc-atender="${esc(p.id)}">Assumir atendimento</button>` : ""}
+            <textarea id="pc-resp-${esc(p.id)}" rows="2" placeholder="Resposta para o cliente (aparece em Meus pedidos)"></textarea>
+            <div style="display:flex;gap:8px;margin-top:6px"><button type="button" class="btn" data-pc-fim="${esc(p.id)}" data-st="concluido">Responder e concluir</button><button type="button" class="vd-link" data-pc-fim="${esc(p.id)}" data-st="recusado">Recusar</button></div></div></div>` : ""}`).join("")}
+    </div>`;
+  }
+  async function atualizarPedidoCliente(id, campos) {
+    try {
+      const sb = await supa();
+      const r = await sb.from("cliente_pedidos").update(campos).eq("id", id);
+      if (r.error) throw new Error(r.error.message);
+      est.pedCli = null; est.pcAberto = "";
+      carregarPedidosCliente();
+    } catch (e) { alert("Não foi possível salvar: " + ((e && e.message) || e)); }
+  }
   function htmlMeusPedidos() {
     if (!est.meusPedidos) { setTimeout(carregarMeusPedidos, 0); return ""; }
     const L = est.meusPedidos;
@@ -708,6 +748,7 @@
         </button>`; }).join("")}
         ${ord.length > est.mostrarEmp ? `<button type="button" class="mk-mais" id="cb-mais-emp">Mostrar mais (${ord.length - est.mostrarEmp})</button>` : ""}
       </div>
+      ${htmlPedidosCliente()}
       ${htmlMeusPedidos()}
       ${est.histAberto ? htmlHist() : `<button type="button" class="c4-hist-btn" id="cb-hist-abrir">📈 Histórico: contratos ativos × valor em atraso <span>›</span></button>`}`;
   }
@@ -842,6 +883,18 @@
     }; });
     raiz.querySelectorAll("[data-ped-cancelar]").forEach((b) => { b.onclick = () => { est.pedindo = ""; pintar(); }; });
     raiz.querySelectorAll("[data-ped-enviar]").forEach((b) => { b.onclick = () => { const c = cliDe(b.getAttribute("data-ped-enviar")); if (c && !est.enviando) enviarPedido(c); }; });
+    raiz.querySelectorAll("[data-pc]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-pc"); est.pcAberto = est.pcAberto === k ? "" : k; pintar(); }; });
+    const eu = () => { const u = (window.IntegraCelular && window.IntegraCelular.usuario && window.IntegraCelular.usuario()) || {}; return u.nome || u.email || ""; };
+    raiz.querySelectorAll("[data-pc-atender]").forEach((b) => { b.onclick = () => atualizarPedidoCliente(b.getAttribute("data-pc-atender"), { status: "em_atendimento", atendido_por: eu() }); });
+    raiz.querySelectorAll("[data-pc-fim]").forEach((b) => {
+      b.onclick = () => {
+        const id = b.getAttribute("data-pc-fim"), st = b.getAttribute("data-st");
+        const t = raiz.querySelector("#pc-resp-" + id);
+        const resp = String((t && t.value) || "").trim();
+        if (!resp) { alert("Escreva a resposta para o cliente."); return; }
+        atualizarPedidoCliente(id, { status: st, resposta: resp, respondido_em: new Date().toISOString(), atendido_por: eu() });
+      };
+    });
     raiz.querySelectorAll("[data-mp]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-mp"); est.pedAberto = est.pedAberto === k ? "" : k; pintar(); }; });
     const me = raiz.querySelector("#cb-mais-emp"); if (me) me.onclick = () => { est.mostrarEmp += 15; pintar(); };
     const mc = raiz.querySelector("#cb-mais"); if (mc) mc.onclick = () => { est.mostrar += 20; pintar(); };

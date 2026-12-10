@@ -1113,3 +1113,4 @@ html, body { overscroll-behavior-y: contain; }
 .ini-cob-it.pct.bom b { color: #86efac; }
 .ini-cob-it.pct.atencao b { color: #fde68a; }
 .ini-cob-it.pct.ruim b { color: #fecaca; }
+.link-cliente { display: block; margin: 18px auto 0; color: #1b8253; font-weight: 700; text-decoration: none; font-size: .92rem; }

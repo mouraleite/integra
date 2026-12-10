@@ -133,6 +133,7 @@
       <p>Entre com a sua conta Microsoft da Moura Leite.</p>
       <button type="button" class="btn grande" id="entrar">Entrar com Microsoft</button>
       ${erro ? `<div class="erro">${esc(erro)}</div>` : ""}
+      <a class="link-cliente" href="/vistoria-app/cliente.html">Sou cliente: entrar na Área do cliente ›</a>
       ${dicaInstalar()}
     </div>`;
     document.getElementById("entrar").onclick = entrar;

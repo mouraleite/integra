@@ -69,7 +69,10 @@ const rotas = {
   "arquivo": require("./_lib/arquivo"),
   // Portal do parceiro no celular: fica FORA do ROTAS_COM_LOGIN de propósito (lá só entra @mouraleite).
   // Confere o login Microsoft dentro da própria rota e só libera e-mail cadastrado em parceiros_acesso.
-  "parceiro": require("./_lib/parceiro")
+  "parceiro": require("./_lib/parceiro"),
+  // Área do cliente (comprador): fica FORA do ROTAS_COM_LOGIN de propósito. Login por CPF + código enviado ao
+  // e-mail do Sienge, sessão própria e conferência do dono de cada título dentro da própria rota.
+  "cliente": require("./_lib/cliente")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
