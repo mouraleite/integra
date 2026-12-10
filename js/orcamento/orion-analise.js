@@ -113,7 +113,7 @@ function criarOrionAnalise(cfg) {
       "2030602": "Controladoria", "2030606": "Controladoria", "2030603": "Controladoria", "2030403": "Controladoria", // veículos, combustíveis, cobrança
       "2030210": "Controladoria", "2030211": "Controladoria", "2030218": "Controladoria", "2030702": "Controladoria"
     },
-    grupos: { "04.03": "Engenharia", "04.02": "Projetos planejamento", "05.01": "Vendas", "05.02": "Marketing", "05.03": "Serviços", "05.04": "Pessoas" },
+    grupos: { "04.03": "Engenharia Obras", "04.02": "Projetos planejamento", "05.01": "Vendas", "05.02": "Marketing", "05.03": "Serviços", "05.04": "Pessoas" },
     amplos: ["Controladoria", "Financeiro", "Tesouraria"],
     resto: "Controladoria"
   },
