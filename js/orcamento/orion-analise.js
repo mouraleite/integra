@@ -158,6 +158,29 @@ function criarOrionAnalise(cfg) {
     return { dept, residual, faltam: [...faltam] };
   },
 
+  /** Realizado por departamento (decisão do Marcelo, 10/12/2026): o departamento do título que vem no movimento bancário
+   * do Sienge (maior rateio), pelo de-para do cadastro de Departamentos (id do Sienge, senão o nome); sem departamento
+   * ou fora do de-para → Controladoria. Devolve (movimento) → id do departamento do Integra. */
+  deptDoRealizado() {
+    const R = this.R();
+    const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+    const lista = (this.cadDep && this.cadDep.departamentos) || [];
+    const porNome = {};
+    lista.forEach((d) => { porNome[norm(d.nome)] = String(d.id); });
+    const resto = porNome[norm(this.REGRA_2026.resto)] || "";
+    const porSienge = {}, porNomeSienge = {};
+    ((this.cadDep && this.cadDep.depara) || []).forEach((r) => {
+      const alvo = r.departamento == null || r.departamento === "" ? resto : String(r.departamento);
+      if (r.sienge_department_id != null && r.sienge_department_id !== "") porSienge[String(r.sienge_department_id)] = alvo;
+      if (r.nome_sienge) porNomeSienge[norm(r.nome_sienge)] = alvo;
+    });
+    return (mov) => {
+      const s = R && typeof R.departamentoSienge === "function" ? R.departamentoSienge(mov) : null;
+      if (!s) return resto;
+      return porSienge[s.id] || porNomeSienge[norm(s.nome)] || porNome[norm(s.nome)] || resto;
+    };
+  },
+
   async lerLinhas(col, cab) {
     const fc = this.fc(), blocos = [];
     for (let b = 0; b < (cab.blocos || 1); b++) {
@@ -184,7 +207,9 @@ function criarOrionAnalise(cfg) {
       if (base === "forecast") { ref = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "forecast", versao: fcN.versao, tipos: [tipo] }); refDesc = `forecast ${anoRef} (${ref.versao || "—"})`; }
       else { ref = C.documentosVigentes((this.cabs.orcamentos || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "orcamento", tipos: [tipo] }); refDesc = `orçado ${anoRef}${base === "orcamento_ano" ? " (mesmo ano)" : ""}`; }
       // documento de um departamento (não Corporativo) fica inteiro nele; o do Corporativo vai pela regra
+      const ccsTodos = new Set();
       const filtra = (a, c, ls) => {
+        ls.forEach((l) => ccsTodos.add(String(l.cc).replace(/\D/g, "")));
         if (!porLinha(a)) return ls;
         const dd = String(c.departamento ? c.departamento.id : "");
         if (dd && !r26.residual.has(dd)) return depts.indexOf(dd) >= 0 ? ls : [];
@@ -201,13 +226,36 @@ function criarOrionAnalise(cfg) {
       for (const c of ref.docs) refL.push(...filtra(anoRef, c, await this.lerLinhas(base === "forecast" ? "forecasts" : "orcamentos", c)));
       const corte = this.corteAtual();
       const ccs = [...new Set(nfc.concat(refL).map((l) => String(l.cc).replace(/\D/g, "")))];
-      const empresas = R.empresasDosCcs(ccs);
-      let real = { alocacoes: [], movimentos: 0 };
-      if (corte >= 1 && empresas.length) {
-        this.passo = `Lendo o realizado de jan a ${this.MESES[corte - 1].toLowerCase()}/${ano} (${empresas.length} empresa(s))…`; this.render();
-        real = typeof R.buscarRapido === "function" ? await R.buscarRapido(ano, corte, empresas) : await R.buscar(ano, corte, empresas); // meses fechados gravados
+      // com departamento: o realizado do departamento pode estar em centros sem orçado dele; lê as empresas de todos os
+      // documentos lidos e dos centros do departamento no cadastro
+      if (depts) {
+        ccsTodos.forEach((c) => ccs.push(c));
+        ((this.cadDep && this.cadDep.departamentos) || []).filter((d) => depts.indexOf(String(d.id)) >= 0).forEach((d) => (d.ccs || []).forEach((c) => ccs.push(String(c).replace(/\D/g, ""))));
       }
-      this.dados = { base, tipo, nfc, refL, real, corte, empresas, versao: fcN.versao, refDesc, anoRef, avisos };
+      const empresas = R.empresasDosCcs([...new Set(ccs)]);
+      let real = { alocacoes: [], movimentos: 0 }, realDept = false;
+      if (corte >= 1 && empresas.length) {
+        this.passo = `Lendo o realizado de jan a ${this.MESES[corte - 1].toLowerCase()}/${ano} (${empresas.length} empresa(s))${depts ? " com o departamento de cada título — pode levar alguns minutos" : ""}…`; this.render();
+        if (depts && this.cadDep) {
+          // o resumo gravado não tem o título: com departamento, lê os movimentos do Sienge e filtra pelo departamento do título
+          const r = await R.buscar(ano, corte, empresas);
+          const deptDe = this.deptDoRealizado(), lista = r.lista || [], memo = new Map();
+          const dDo = (i) => { if (!memo.has(i)) memo.set(i, deptDe(lista[i])); return memo.get(i); };
+          let semDept = 0;
+          const resto = deptDe(null);
+          const al = r.alocacoes.filter((a) => {
+            const d = dDo(a.i);
+            if (d === resto && !(window.OrionRealizado.departamentoSienge(lista[a.i]))) semDept += Math.abs(Number(a.valor) || 0);
+            return depts.indexOf(d) >= 0;
+          });
+          real = Object.assign({}, r, { alocacoes: al });
+          realDept = true;
+          avisos.push("Realizado pelo departamento do título no Sienge (maior rateio), pelo de-para do cadastro de Departamentos; título sem departamento fica na Controladoria." + (depts.indexOf(resto) >= 0 && semDept ? ` Nesta seleção entram R$ ${Math.round(semDept).toLocaleString("pt-BR")} de movimentos sem departamento no Sienge.` : ""));
+        } else {
+          real = typeof R.buscarRapido === "function" ? await R.buscarRapido(ano, corte, empresas) : await R.buscar(ano, corte, empresas); // meses fechados gravados
+        }
+      }
+      this.dados = { base, tipo, nfc, refL, real, realDept, corte, empresas, versao: fcN.versao, refDesc, anoRef, avisos };
     } catch (e) { this.erro = e.message || String(e); }
     this.carregando = false; this.passo = "";
     this.render();
@@ -247,7 +295,7 @@ function criarOrionAnalise(cfg) {
     }
     const mapa = F.mapaCcEmpresa();
     return C.analiseOrcamentoAnual({
-      n_fc: nfc, ref: refL, n_real: al, corte: d.corte, sinal: d.tipo === "RECEITAS" ? 1 : -1, manterGrupo, mostrarSemGrupo: !permitidos,
+      n_fc: nfc, ref: refL, n_real: al, corte: d.corte, realSemRef: !!d.realDept, sinal: d.tipo === "RECEITAS" ? 1 : -1, manterGrupo, mostrarSemGrupo: !permitidos,
       grupoDe: (p) => { const gid = R.grupoDe(p); if (!gid) return null; const g = grupos[gid] || {}; return { id: gid, nome: g.name || g.nome || gid, codigo: g.code || g.codigo || "" }; },
       nomeCc: (cc) => this.nomeCc(cc),
       ehProduto: (cc) => this.ehProduto(cc),
