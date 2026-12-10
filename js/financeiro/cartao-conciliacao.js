@@ -1512,25 +1512,60 @@ const CartaoConciliacaoBase = {
       .sort((a, b) => String(a.d.abertoDesde || "9999").localeCompare(String(b.d.abertoDesde || "9999")));
     const notasUsadas = new Set();
     return cartoes.map((c) => {
-      const compras = u.compras.filter((l) => String(l.final) === c.final && u.res[l.id] && u.res[l.id].situacao === "sem" && this.plataformaAnuncio(l.estabelecimento));
-      if (!compras.length && !u.sobra.length) return null;
+      const doCartao = u.compras.filter((l) => String(l.final) === c.final && u.res[l.id] && this.plataformaAnuncio(l.estabelecimento));
+      const compras = doCartao.filter((l) => u.res[l.id].situacao === "sem");
+      // Compras já vinculadas a nota da mesma plataforma (inclusive uma nota dividida entre várias compras): a nota
+      // pode ter sobrado (abate do adiantamento) ou faltado (adiantamento para fechar a fatura). Dani, 10/12/2026.
+      const vinculadas = doCartao.filter((l) => { const r = u.res[l.id]; return r.situacao !== "sem" && r.titulos.length && !/^reembolso/.test(String(r.como || "")); });
+      if (!compras.length && !vinculadas.length && !u.sobra.length) return null;
       const plats = ["facebook", "google"].map((plat) => {
         const deb = compras.filter((l) => this.plataformaAnuncio(l.estabelecimento) === plat);
-        const debito = deb.reduce((n, l) => n + l.valor, 0);
-        const notas = u.sobra.filter((t) => t.tipo === "cartao" && !t.pago && !notasUsadas.has(t.chave)
+        const debSem = deb.reduce((n, l) => n + l.valor, 0);
+        const vinc = vinculadas.filter((l) => this.plataformaAnuncio(l.estabelecimento) === plat);
+        const notasVinc = new Map();
+        vinc.forEach((l) => u.res[l.id].titulos.forEach((t) => {
+          if (this.plataformaAnuncio(t.credor) === plat && !t.pago && !notasUsadas.has(t.chave)) notasVinc.set(t.chave, t);
+        }));
+        const vincOk = vinc.filter((l) => u.res[l.id].titulos.some((t) => notasVinc.has(t.chave)));
+        const livres = u.sobra.filter((t) => t.tipo === "cartao" && !t.pago && !notasUsadas.has(t.chave) && !notasVinc.has(t.chave)
           && this.plataformaAnuncio(t.credor) === plat && !/^ADTO\b/i.test(String(t.documento || ""))
           && (t.centrosCusto || []).some((cc) => c.ids.indexOf(String(cc.id)) >= 0));
-        if (!deb.length && !notas.length) return null;
+        if (!deb.length && !livres.length && !notasVinc.size) return null;
+        const notas = [...notasVinc.values()].concat(livres);
         notas.forEach((t) => notasUsadas.add(t.chave));
+        const debVinc = vincOk.reduce((n, l) => n + l.valor, 0);
+        const debito = debSem + debVinc;
         const totalNotas = notas.reduce((n, t) => n + t.valor, 0);
         const cobre = Math.min(debito, totalNotas);
-        // Divide o cartão entre as notas na proporção do valor; o arredondamento fica na última.
-        let distribuido = 0;
-        const linhas = notas.map((t, i) => {
-          const parte = i === notas.length - 1 ? cobre - distribuido : Math.round(cobre * t.valor / (totalNotas || 1));
-          distribuido += parte;
-          return { t, cartao: parte, sobra: t.valor - parte, abates: [], semSaldo: 0 };
+        // 1º cada nota vinculada é coberta pelas compras dela (nota dividida: na proporção do valor das notas do grupo);
+        // 2º o que sobrar de compra (sem título ou vinculada a mais que a nota) cobre o saldo das notas, na proporção.
+        const linhas = notas.map((t) => ({ t, cartao: 0, sobra: 0, abates: [], semSaldo: 0, vinculada: notasVinc.has(t.chave) }));
+        const porChave = new Map(linhas.map((ln) => [ln.t.chave, ln]));
+        let restoCompras = debSem;
+        vincOk.forEach((l) => {
+          const dela = u.res[l.id].titulos.map((t) => porChave.get(t.chave)).filter(Boolean);
+          const tot = dela.reduce((n, ln) => n + ln.t.valor, 0);
+          let falta = l.valor;
+          dela.forEach((ln, i) => {
+            const livre = ln.t.valor - ln.cartao;
+            const quer = i === dela.length - 1 ? falta : Math.round(l.valor * ln.t.valor / (tot || 1));
+            const v = Math.max(0, Math.min(livre, quer, falta));
+            ln.cartao += v;
+            falta -= v;
+          });
+          restoCompras += falta;
         });
+        const saldoNotas = linhas.reduce((n, ln) => n + (ln.t.valor - ln.cartao), 0);
+        const usar = Math.min(restoCompras, saldoNotas);
+        let distribuido = 0;
+        const comSaldo = linhas.filter((ln) => ln.t.valor - ln.cartao > 0);
+        comSaldo.forEach((ln, i) => {
+          const livre = ln.t.valor - ln.cartao;
+          const v = i === comSaldo.length - 1 ? usar - distribuido : Math.min(livre, Math.round(usar * livre / (saldoNotas || 1)));
+          ln.cartao += v;
+          distribuido += v;
+        });
+        linhas.forEach((ln) => { ln.sobra = ln.t.valor - ln.cartao; });
         // Sobra de cada nota: abate do adiantamento mais antigo da mesma plataforma e do mesmo centro de custo.
         // O que não couber vai para o mais antigo da mesma plataforma e da mesma empresa, em outro centro de
         // custo (Dani, 09/12/2026), marcado na tela como "outro centro de custo".
@@ -1568,7 +1603,7 @@ const CartaoConciliacaoBase = {
         }));
         const outroCc = linhas.reduce((n, ln) => n + ln.abates.filter((x) => x.outroCc).reduce((m, x) => m + x.valor, 0), 0);
         return {
-          plat, deb, debito, notas: linhas, totalNotas, cobre,
+          plat, deb, vinc: vincOk, debSem, debVinc, debito, notas: linhas, totalNotas, cobre,
           faltaNota: debito - cobre,
           sobra: linhas.reduce((n, ln) => n + ln.sobra, 0),
           semSaldo: linhas.reduce((n, ln) => n + ln.semSaldo, 0),
@@ -1600,7 +1635,7 @@ const CartaoConciliacaoBase = {
         ${plats.map((pl) => {
           const notas = pl.notas.map((ln) => `<tr>
               <td class="is-center">${this.esc(ln.t.titulo)}/${this.esc(ln.t.parcela)}</td>
-              <td title="${this.esc(ln.t.credor)}">${this.esc(ln.t.credor)} <small class="ccla-fx">${this.esc(ln.t.documento)}</small></td>
+              <td title="${this.esc(ln.t.credor)}">${this.esc(ln.t.credor)} <small class="ccla-fx">${this.esc(ln.t.documento)}</small>${ln.vinculada ? ` <span class="ccon-abt-outro" title="Nota já vinculada a compra(s) do cartão">vinculada</span>` : ""}</td>
               <td title="${this.esc(this.centroCustoTexto(ln.t))}">${this.esc(this.centroCustoTexto(ln.t))}</td>
               <td class="is-right">${this.esc(real(ln.t.valor))}</td>
               <td class="is-right">${this.esc(real(ln.cartao))}</td>
@@ -1618,11 +1653,11 @@ const CartaoConciliacaoBase = {
           return `<div class="ccon-abt-plat">
             <div class="ccon-abt-resumo">
               <strong>${nomePlat[pl.plat]}</strong>
-              <span>Débitos do cartão sem título: <b>${this.esc(real(pl.debito))}</b> (${pl.deb.length})</span>
+              <span>Débitos do cartão: <b>${this.esc(real(pl.debito))}</b> (${pl.deb.length + pl.vinc.length}${pl.vinc.length ? ", " + pl.vinc.length + " já vinculada(s)" : ""})</span>
               <span>Notas no Sienge: <b>${this.esc(real(pl.totalNotas))}</b> (${pl.notas.length})</span>
               <span>Sobra a abater do adiantamento: <b class="ccon-abt-destaque">${this.esc(real(pl.sobra))}</b></span>
             </div>
-            ${pl.faltaNota > 0 ? `<p class="ccla-aviso">Faltam notas para ${this.esc(real(pl.faltaNota))} dos débitos do cartão: esse valor ainda não tem título no Sienge.</p>` : ""}
+            ${pl.faltaNota > 0 ? `<p class="ccla-aviso">Faltam notas para ${this.esc(real(pl.faltaNota))} dos débitos do cartão: faça um adiantamento desse valor para fechar a fatura; a nota da diferença vem no próximo mês.</p>` : ""}
             ${pl.outroCc > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.outroCc))} da sobra não tinha saldo de adiantamento no mesmo centro de custo: o Integra aponta o contrato mais antigo da mesma empresa e do mesmo departamento com saldo (marcado "outro centro de custo").</p>` : ""}
             ${pl.semSaldo > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.semSaldo))} da sobra não tem saldo de adiantamento nem em outro centro de custo da mesma empresa e do mesmo departamento.</p>` : ""}
             ${notas ? `<div class="cc-scroll"><table class="cc-table ccon-table">
