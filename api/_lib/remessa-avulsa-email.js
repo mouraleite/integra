@@ -7,7 +7,7 @@
    - envia pela caixa configurada (padrão recebimentos@mouraleite.com.br), com o boleto em anexo;
    - grava o envio em remessa_avulsa_envios/<título>_<parcela>. A mesma parcela não sai duas vezes (02/12/2026: sem reenvio). */
 
-const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
+const { graphMailConfigured, sendMail, caixasPermitidas } = require("../../lib/graph-mail");
 const { dados } = require("../../lib/dados-servidor");
 
 /* Supabase: a configuração (config/remessa_avulsa_email) e cada envio (remessa_avulsa_envios/<título>_<parcela>)
@@ -253,12 +253,37 @@ function agoraDia() {
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });
   if (!graphMailConfigured()) return responder(res, 503, { error: "O envio de e-mail do Microsoft 365 não está configurado na Vercel." });
-  if (!process.env.SIENGE_API_USER || !process.env.SIENGE_API_PASSWORD) return responder(res, 503, { error: "Credenciais do Sienge não configuradas." });
-
   let corpo;
   try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
+  /* 09/12/2026: "Testar caixas de envio": um e-mail curto de cada caixa liberada, só para quem está logado. */
+  if (corpo && corpo.acao === "testar-caixas") {
+    const para = String(req.integraEmail || "").trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+$/.test(para)) return responder(res, 401, { error: "Faça login de novo." });
+    const caixas = caixasPermitidas();
+    const resultados = [];
+    for (const caixa of caixas) {
+      try {
+        await sendMail({ from: caixa, to: para, subject: "Teste de envio do Integra - " + caixa,
+          html: "<p>Teste de envio do Integra pela caixa <b>" + caixa + "</b> em " + new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) + ".</p><p>Se chegou, esta caixa está enviando.</p>" });
+        resultados.push({ caixa, ok: true });
+      } catch (e) {
+        resultados.push({ caixa, ok: false, erro: String((e && e.message) || e).slice(0, 300) });
+      }
+    }
+    console.log("[remessa-avulsa-email] teste de caixas " + JSON.stringify(resultados.map((r) => r.caixa + ":" + (r.ok ? "ok" : r.erro))));
+    return responder(res, 200, { para, resultados });
+  }
+  if (!process.env.SIENGE_API_USER || !process.env.SIENGE_API_PASSWORD) return responder(res, 503, { error: "Credenciais do Sienge não configuradas." });
   const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, MAX_ITENS) : [];
   if (!itens.length) return responder(res, 400, { error: "Nada para enviar." });
+  const out = await enviarItens(itens, { por: String(req.integraEmail || "").toLowerCase(), base: baseUrl(req) });
+  return responder(res, 200, out);
+};
+
+/* 09/12/2026: o envio de cada parcela fica numa função, usada pela tela (handler acima) e pelo envio automático
+   do batimento das 7h (remessa-avulsa-auto). */
+async function enviarItens(itens, opts) {
+  opts = opts || {};
   // 02/12/2026: boleto já enviado por aqui não sai de novo pela remessa avulsa (o pedido "reenviar" é ignorado).
   const reenviar = false;
 
@@ -272,7 +297,7 @@ module.exports = async function handler(req, res) {
   };
   const cc = cfg.cc.split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
   const dia = agoraDia();
-  const por = String(req.integraEmail || "").toLowerCase();
+  const por = String(opts.por || "").toLowerCase();
   const resultados = [];
 
   for (const bruto of itens) {
@@ -323,7 +348,7 @@ module.exports = async function handler(req, res) {
       // 02/12/2026: igual à Central de e-mail, pede confirmação de entrega e de leitura e põe a imagem de rastreio
       // de abertura (id "ra-<título>_<parcela>", lido por /api/email-aberto).
       const tok = tokenAbertura("ra-" + id);
-      const base = baseUrl(req);
+      const base = opts.base || "";
       const pixel = tok && base
         ? "<img src=\"" + base + "/api/email-aberto?e=" + encodeURIComponent("ra-" + id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">"
         : "";
@@ -363,10 +388,12 @@ module.exports = async function handler(req, res) {
     }
     resultados.push(r);
   }
-  return responder(res, 200, { dia, resultados });
-};
+  return { dia, resultados };
+}
 
 module.exports.PADRAO = PADRAO;
+module.exports.enviarItens = enviarItens;
+module.exports.agoraDia = agoraDia;
 module.exports.aplicar = aplicar;
 module.exports.htmlDe = htmlDe;
 module.exports.lerDoc = lerDoc;

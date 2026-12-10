@@ -23041,6 +23041,8 @@ window.pintarPedidosLiberacaoReneg = function() {
   }
   if (!painel || painel.hidden) return;
   if (!admin) { painel.hidden = true; return; }
+  // 09/12/2026: liberado (ou recusado) o último pedido, a janela fecha sozinha em vez de ficar em "Nenhum pedido pendente".
+  if (!pendentes.length) { painel.hidden = true; return; }
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   // 02/12/2026: janela larga com a situação de hoje, a proposta simulada, as renegociações anteriores,
   // as fotos da construção e o extrato.
@@ -26080,14 +26082,36 @@ async function renegTextoPdf(bytes) {
   return text;
 }
 
-function renegValidarPdfPix(texto, sinal) {
+/* 09/12/2026: a conta que o QR Code tem de usar é a do centro de custo do título (a mesma da Remessa avulsa:
+   conta cadastrada em Centros de custo, com a regra da parceria). Devolve { cc, numero, texto } ou null. */
+async function renegContaEsperada() {
+  const sale = g_renegSale || {};
+  const cc = String(sale.costCenterId || sale.enterpriseId || "").replace(/\D/g, "");
+  if (!cc) return null;
+  const app = window.RemessaAvulsaApp;
+  if (!app || typeof app.mapaContas !== "function") return { cc: cc, numero: "", texto: "" };
+  let mapa = {};
+  try { mapa = (await app.mapaContas()) || {}; } catch (e) { mapa = {}; }
+  const texto = String(mapa[cc] || "");
+  const m = /C\/C:\s*([\d.\-\s]+)/i.exec(texto);
+  return { cc: cc, numero: m ? m[1].replace(/\D/g, "") : "", texto: texto };
+}
+
+function renegValidarPdfPix(texto, sinal, conta) {
   const cru = String(texto || "");
   const n = cru.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").toLowerCase();
   if (n.indexOf("dados do qr code") < 0 || n.indexOf("pix copia e cola") < 0) {
     return "Este arquivo não é o PDF do QR Code gerado pelo banco. Envie o PDF do Itaú, com os dados do QR Code e o Pix copia e cola.";
   }
-  if (n.indexOf("moura leite") < 0) {
-    return "O recebedor deste QR Code não é a Moura Leite. Envie o PDF gerado na conta da Moura Leite.";
+  if (conta && conta.numero) {
+    // A conta do PDF (ex.: 99370-0) tem de ser a do centro de custo do título.
+    const d = conta.numero;
+    const re = new RegExp("(^|\\D)" + d.slice(0, -1).split("").join("[.\\s]?") + "[-.\\s]?" + d.slice(-1) + "(\\D|$)");
+    if (!re.test(cru)) {
+      return "A conta deste QR Code não é a do centro de custo " + conta.cc + " do título (" + conta.texto.replace("Agencia", "Agência") + "). Gere o QR Code nessa conta e envie o PDF de novo.";
+    }
+  } else if (n.indexOf("moura leite") < 0) {
+    return "O centro de custo " + ((conta && conta.cc) || "do título") + " não tem conta cadastrada em Centros de custo, e o recebedor deste QR Code não é a Moura Leite. Cadastre a conta do centro de custo ou envie o PDF gerado na conta da Moura Leite.";
   }
   if (n.indexOf("chave pix") < 0) {
     return "Não encontrei a chave Pix neste PDF.";
@@ -26252,8 +26276,8 @@ function renegPedirPdfPix() {
       gerar.disabled = true;
       f.arrayBuffer().then(function(buf) {
         const sinal = window.AppState && AppState.currentRenegResult ? Number(AppState.currentRenegResult.sinalValue) || 0 : 0;
-        return renegTextoPdf(buf).then(function(texto) {
-          const erro = renegValidarPdfPix(texto, sinal);
+        return Promise.all([renegTextoPdf(buf), renegContaEsperada()]).then(function(r) {
+          const erro = renegValidarPdfPix(r[0], sinal, r[1]);
           if (erro) throw new Error(erro);
           fechar(buf);
         });
@@ -26272,7 +26296,7 @@ async function renegMontarPdfAcordo(results, nomeArquivo, pixBytes) {
   const cru = new Uint8Array(pdf.output("arraybuffer"));
   if (pixBytes) {
     const textoPix = await renegTextoPdf(pixBytes);
-    const erroPix = renegValidarPdfPix(textoPix, Number(results && results.sinalValue) || 0);
+    const erroPix = renegValidarPdfPix(textoPix, Number(results && results.sinalValue) || 0, await renegContaEsperada());
     if (erroPix) throw new Error(erroPix);
   }
   return renegCarimbarAcordo(cru, results, "", { imprimirQr: false });

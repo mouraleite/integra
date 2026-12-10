@@ -37,6 +37,7 @@ const RemessaAvulsaApp = {
   /* Texto padrão do e-mail do boleto (o mesmo do Sienge). O servidor usa o mesmo padrão quando a configuração
      ainda não foi gravada (api/_lib/remessa-avulsa-email.js). Variáveis no formato do Sienge. */
   CFG_PADRAO: {
+    autoEnvio: true,
     remetente: "recebimentos@mouraleite.com.br",
     cc: "",
     assunto: "Boleto Mensal: <dtCobranca> | Moura Leite Loteamentos",
@@ -436,6 +437,13 @@ const RemessaAvulsaApp = {
       }
       const alerta = !this.state.conferindo && this.state.linhas.some((r) => r.conf === "paga" || r.conf === "saiu");
       box.innerHTML = `<span class="remav-tag${alerta ? " is-erro" : " is-info"}"><i data-lucide="${this.state.conferindo ? "loader" : "clock"}" style="width:13px;height:13px;"></i> Batimento das 7h · ${this.esc(this.state.batimentoEm)}${this.esc(conf)}.</span>`;
+      const au = this.state.auto;
+      if (au) {
+        const txt = "Envio automático: " + Number(au.enviados || 0) + " enviado(s), " + Number(au.erros || 0) + " com erro"
+          + (Number(au.falta || 0) > 0 ? ", " + au.falta + " ainda na fila" : "") + (au.falhaGeral ? " · falha: " + au.falhaGeral : "") + ".";
+        const dica = (au.ultimosErros || []).map((x) => x.titulo + "/" + x.parcela + ": " + x.erro).join("\n");
+        box.innerHTML += ` <span class="remav-tag${Number(au.erros || 0) || au.falhaGeral ? " is-erro" : " is-info"}" title="${this.esc(dica)}"><i data-lucide="send" style="width:13px;height:13px;"></i> ${this.esc(txt)}</span>`;
+      }
     } else {
       box.innerHTML = "";
     }
@@ -760,6 +768,13 @@ const RemessaAvulsaApp = {
       this.state.batimentoEm = quando && !isNaN(quando.getTime())
         ? quando.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })
         : this.fmtData(data.date);
+      // 09/12/2026: andamento do envio automático das 7h (remessa_avulsa_batimento/auto).
+      try {
+        const sa = await window.DadosNucleo.lerConfig("auto", "remessa_avulsa_batimento");
+        const ex = sa && (typeof sa.exists === "function" ? sa.exists() : sa.exists);
+        const au = ex ? (sa.data() || {}) : null;
+        this.state.auto = au && au.date === data.date ? au : null;
+      } catch (e) { this.state.auto = null; }
       this.render();
       // 02/12/2026: confere na hora com o Sienge o que mudou desde as 7h (pagas, boletos gerados, novas).
       this.conferir();
@@ -1340,7 +1355,7 @@ const RemessaAvulsaApp = {
           <td title="${this.esc(boleto)}">${this.esc(boleto)}</td>
           <td title="${this.esc(e.para || "")}">${this.esc(e.para || "—")}</td>
           ${this.celulasConfirmacao(e, quando)}
-          <td title="${this.esc(e.por || "")}">${this.esc(e.por || "—")}</td>
+          <td title="${this.esc(e.por || "")}">${this.esc(e.por === "batimento-automatico" ? "Automático (7h)" : (e.por || "—"))}</td>
           <td class="is-center">${sit}${!ok && e.erro ? `<div class="remav-ger-motivo" title="${this.esc(e.erro)}">${this.esc(e.erro)}</div>` : ""}</td>
         </tr>`;
       }).join("");
@@ -1534,6 +1549,7 @@ const RemessaAvulsaApp = {
         <div class="remav-cfg-grade">
           <label class="remav-campo">Enviar de<select id="remav-cfg-de">${caixas}</select></label>
           <label class="remav-campo">Cópia (CC)<input id="remav-cfg-cc" value="${this.esc(c.cc || "")}" placeholder="Separe por vírgula"></label>
+          <label class="remav-cfg-auto remav-cfg-span" title="Depois do batimento das 7h, em dia útil (menos o primeiro dia útil do mês), o boleto vai sozinho por e-mail para cada parcela da lista com vencimento de hoje em diante e ainda sem envio."><input type="checkbox" id="remav-cfg-auto"${c.autoEnvio !== false ? " checked" : ""}> Enviar automaticamente no batimento das 7h <small>(menos no primeiro dia útil do mês)</small></label>
           <label class="remav-campo remav-cfg-span">Título do e-mail<input id="remav-cfg-assunto" value="${this.esc(c.assunto || "")}"></label>
           <label class="remav-campo remav-cfg-span">Corpo do e-mail<textarea id="remav-cfg-corpo" rows="18">${this.esc(c.corpo || "")}</textarea></label>
         </div>
@@ -1548,6 +1564,7 @@ const RemessaAvulsaApp = {
       <div class="remav-cfg-rodape">
         <span>${c.atualizadoPor ? "Última alteração: " + this.esc(c.atualizadoPor) + (c.atualizadoEm ? " · " + this.esc(new Date(c.atualizadoEm).toLocaleString("pt-BR")) : "") : "Texto padrão do Sienge (ainda não alterado)."} O boleto vai em anexo, em PDF.</span>
         <div>
+          <button type="button" class="btn btn-outline" title="Manda um e-mail de teste de cada caixa liberada (integra@, financeiro@, recebimentos@, controladoria@...) só para você" onclick="RemessaAvulsaApp.testarCaixas(this)"><i data-lucide="mail-check" style="width:14px;height:14px;"></i> Testar caixas de envio</button>
           <button type="button" class="btn btn-outline" onclick="RemessaAvulsaApp.restaurarConfig()">Restaurar texto do Sienge</button>
           <button type="button" class="btn btn-primary" onclick="RemessaAvulsaApp.salvarConfig()"><i data-lucide="save" style="width:14px;height:14px;"></i> Salvar</button>
         </div>
@@ -1596,6 +1613,22 @@ const RemessaAvulsaApp = {
     this.previaConfig();
   },
 
+  async testarCaixas(btn) {
+    const rot = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Testando…"; }
+    try {
+      const res = await fetch("/api/remessa-avulsa-email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "testar-caixas" }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || ("HTTP " + res.status));
+      const linhas = (body.resultados || []).map((r) => (r.ok ? "✓ " : "✗ ") + r.caixa + (r.ok ? ": enviou" : ": " + r.erro));
+      alert("Teste enviado para " + (body.para || "você") + ":\n\n" + (linhas.join("\n") || "Nenhuma caixa liberada."));
+    } catch (e) {
+      alert("Não consegui testar: " + ((e && e.message) || e));
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = rot; if (window.lucide) lucide.createIcons(); }
+    }
+  },
+
   async salvarConfig() {
     const val = (id) => String((document.getElementById(id) || {}).value || "");
     const assunto = val("remav-cfg-assunto").trim();
@@ -1613,6 +1646,7 @@ const RemessaAvulsaApp = {
     const u = (window.AppState && AppState.currentUser) || {};
     const dados = {
       remetente: val("remav-cfg-de").trim().toLowerCase(),
+      autoEnvio: !!((document.getElementById("remav-cfg-auto") || {}).checked),
       cc: cc.join(", "),
       assunto,
       corpo,

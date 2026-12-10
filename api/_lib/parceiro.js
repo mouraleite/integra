@@ -1,0 +1,283 @@
+/*
+ * /api/parceiro: Integra no celular › Parceiros (10/12/2026).
+ * Único caminho do parceiro (e-mail de fora da empresa, convidado no Entra ID) para dentro do Integra.
+ * - Confere o login Microsoft (assinatura, aplicativo e tenant) com verificarTokenParceiro, SEM exigir @mouraleite.
+ * - Parceiro: só entra se o e-mail estiver ativo em public.parceiros_acesso, e só vê as parcerias ligadas a ele.
+ * - Interno (@mouraleite, ativo no Integra): ADMINISTRADOR ou perfil com permissão de Parceiros vê todas.
+ * - Devolve só números somados (vendas, distratos, estoque, recebíveis, inadimplência). Nenhum nome, CPF ou
+ *   contato de cliente. Sienge e banco são lidos aqui no servidor; o parceiro nunca recebe acesso a eles.
+ * - POST acao=acesso (só ADMINISTRADOR interno): liga/desliga um e-mail de uma parceria, com registro na auditoria.
+ * Fica fora do ROTAS_COM_LOGIN do gateway de propósito (lá só entra @mouraleite): a conferência é feita aqui.
+ */
+"use strict";
+
+const { verificarTokenParceiro, cadastrosAtivos, acessoPermitidoNaFaseDeTeste } = require("../../lib/integra-auth");
+const { supabaseAdmin } = require("../../lib/supabase-admin");
+const core = require("../../lib/parceiro-core");
+
+const SIENGE_BASE = "https://api.sienge.com.br/mouraleite/public/api/v1";
+const CACHE_MS = 30 * 60 * 1000;
+const cache = new Map();
+
+function responder(res, status, obj) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(obj));
+}
+
+function lerCorpo(req) {
+  if (req.body && typeof req.body === "object") return Promise.resolve(req.body);
+  return new Promise((ok) => {
+    const partes = [];
+    let tam = 0;
+    req.on("data", (c) => { tam += c.length; if (tam < 20000) partes.push(c); });
+    req.on("end", () => { try { ok(JSON.parse(Buffer.concat(partes).toString("utf8") || "{}")); } catch (e) { ok({}); } });
+    req.on("error", () => ok({}));
+  });
+}
+
+function parametros(req) {
+  const u = new URL(String(req.url || ""), "http://x");
+  return u.searchParams;
+}
+
+const normal = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
+const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || ""));
+
+/** Quem é e o que pode ver: { tipo: "interno"|"parceiro", admin, parcerias: [ids] | "todas" } ou null. */
+async function quemPode(login) {
+  const db = supabaseAdmin();
+  const email = String(login.email || "").toLowerCase().trim();
+  if (login.interno) {
+    if (!acessoPermitidoNaFaseDeTeste(email)) return null;
+    const cad = await cadastrosAtivos(email);
+    if (!Array.isArray(cad) || !cad.length) return null;
+    const admin = cad.some((x) => normal(x.perfil) === "ADMINISTRADOR");
+    if (admin) return { tipo: "interno", admin: true, parcerias: "todas" };
+    const perfis = [...new Set(cad.map((x) => String(x.perfil || "").trim()).filter(Boolean))];
+    if (!perfis.length) return null;
+    const r = await db.from("perfis").select("permissoes").in("nome", perfis);
+    if (r.error) throw r.error;
+    const pode = (r.data || []).some((p) => {
+      const perms = (p && p.permissoes) || {};
+      return perms.mod_parceiros === true || Object.keys(perms).some((k) => k.indexOf("sub_parc_portal_") === 0 && perms[k] === true);
+    });
+    return pode ? { tipo: "interno", admin: false, parcerias: "todas" } : null;
+  }
+  const r = await db.from("parceiros_acesso").select("parceria_id").eq("email", email).eq("ativo", true);
+  if (r.error) throw r.error;
+  const ids = [...new Set((r.data || []).map((x) => String(x.parceria_id)))];
+  return ids.length ? { tipo: "parceiro", admin: false, parcerias: ids } : null;
+}
+
+async function lerParcerias(ids) {
+  let q = supabaseAdmin().from("parcerias").select("id, company_id, company_name, partner_name, kind, obra_code, obras, cost_centers, ordem").order("ordem");
+  if (Array.isArray(ids)) q = q.in("id", ids);
+  const r = await q;
+  if (r.error) throw r.error;
+  return r.data || [];
+}
+
+async function siengeGet(caminho) {
+  const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
+  let ultimo;
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(SIENGE_BASE + caminho, { headers: { Authorization: auth, Accept: "application/json" } });
+    if (r.ok) { const t = await r.text(); return t ? JSON.parse(t) : {}; }
+    ultimo = new Error("Sienge " + r.status);
+    if (!(r.status === 429 || r.status >= 500)) break;
+    await new Promise((ok) => setTimeout(ok, 1500 * (i + 1)));
+  }
+  throw ultimo;
+}
+
+async function paginasSienge(base) {
+  const out = [];
+  for (let off = 0; off < 20000; off += 200) {
+    const r = await siengeGet(base + "&limit=200&offset=" + off);
+    const l = (r && r.results) || [];
+    out.push(...l);
+    if (l.length < 200) break;
+  }
+  return out;
+}
+
+async function lerLotes(ids) {
+  const out = [];
+  for (const id of ids) {
+    for (let de = 0; de < 50000; de += 1000) {
+      const r = await supabaseAdmin().from("estoque_comercial")
+        .select("id, enterprise_id, enterprise_name, commercial_stock, area, rel_fin, quitado, kpi_vencidas, kpi_a_vencer, open_parcelas, receivable_bill_id, contract_number, contract_id, date")
+        .eq("enterprise_id", id).order("id").range(de, de + 999);
+      if (r.error) throw r.error;
+      out.push(...(r.data || []));
+      if (!r.data || r.data.length < 1000) break;
+    }
+  }
+  return out;
+}
+
+/* 10/12/2026: vendas e distratos do ano. Antes vinham do Sienge filtrados por empreendimento (enterpriseId), e o
+   Sienge respondia 502, o que derrubava o resumo inteiro. Agora: batimento do banco (comercial_batimento, uma linha
+   por mês, gravado às 7h) filtrado aqui, mais o dia de hoje do Sienge. Sem batimento do ano, tenta o Sienge mês a mês;
+   se o Sienge falhar, o resumo sai sem as vendas e com um aviso, em vez de erro. */
+const empDoContrato = (c) => {
+  const u = (c && (c.salesContractUnits || c.units) || [])[0] || {};
+  return String((c && (c.enterpriseId || c.costCenterId)) || u.enterpriseId || u.costCenterId || "");
+};
+async function lerVendasDistratos(emps, hoje) {
+  const set = new Set(emps.map(String));
+  const ano = Number(hoje.slice(0, 4));
+  const vendas = [], distratos = [];
+  const doEmp = (c) => set.has(empDoContrato(c));
+  const marca = (c) => Object.assign({}, c, { enterpriseId: empDoContrato(c) });
+  const r = await supabaseAdmin().from("comercial_batimento").select("id, vendas, distratos").or(`ano.eq.${ano},id.eq.${ano - 1}-12`);
+  const linhas = (r && !r.error && r.data) || [];
+  const meses = new Set(linhas.map((l) => l.id));
+  const mesHoje = hoje.slice(0, 7);
+  linhas.forEach((l) => {
+    (l.vendas || []).filter(doEmp).forEach((c) => { if (String(c.contractDate || c.issueDate || "").slice(0, 10) !== hoje) vendas.push(marca(c)); });
+    (l.distratos || []).filter(doEmp).forEach((c) => { if (String(c.cancellationDate || "").slice(0, 10) !== hoje) distratos.push(marca(c)); });
+  });
+  // Meses do ano que faltam no banco (o mês atual sempre se completa com o dia de hoje abaixo).
+  const faltam = [];
+  for (let m = 1; m <= Number(hoje.slice(5, 7)); m++) {
+    const id = ano + "-" + String(m).padStart(2, "0");
+    if (!meses.has(id)) faltam.push(id);
+  }
+  let aviso = "";
+  const periodo = async (ini, fim) => {
+    const [a, c, q, d] = await Promise.all([
+      paginasSienge(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+      paginasSienge(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+      paginasSienge(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+      paginasSienge(`/sales-contracts?situation=3&initialCancelDate=${ini}&finalCancelDate=${fim}`)
+    ]);
+    vendas.push(...a.concat(c, q).filter(doEmp).map(marca));
+    distratos.push(...d.filter(doEmp).map(marca));
+  };
+  try {
+    const passados = faltam.filter((id) => id !== mesHoje);
+    // Muitos meses sem batimento (a rotina das 7h ainda não rodou): não segura o resumo esperando o Sienge.
+    if (passados.length > 2) aviso = "As vendas dos meses anteriores ainda estão sendo preparadas. Volte em alguns minutos.";
+    for (const id of passados.length > 2 ? [] : passados) {
+      const [y, m] = id.split("-").map(Number);
+      await periodo(id + "-01", id + "-" + String(new Date(y, m, 0).getDate()).padStart(2, "0"));
+    }
+    // Mês atual: do banco até ontem (se tiver) + hoje do Sienge; sem o mês no banco, o mês inteiro do Sienge.
+    await periodo(meses.has(mesHoje) ? hoje : mesHoje + "-01", hoje);
+  } catch (e) {
+    console.warn("[parceiro] vendas do Sienge: " + (e && e.message));
+    aviso = linhas.length ? "As vendas de hoje ainda não entraram (o Sienge não respondeu agora)." : "Não foi possível ler as vendas no Sienge agora. Os demais números estão atualizados.";
+  }
+  return { vendas, distratos, aviso };
+}
+
+async function montarResumo(parceria, hoje) {
+  const centros = core.centrosDaParceria(parceria);
+  const lotes = await lerLotes(centros.map((c) => c.id));
+  // Empreendimentos = centros que têm lotes (os de "PARCERIA", "OBRAS", "MARKETING"... não têm).
+  const emps = [...new Set(lotes.map((l) => String(l.enterprise_id)))];
+  const { vendas, distratos, aviso } = await lerVendasDistratos(emps, hoje);
+  const nomes = {};
+  lotes.forEach((l) => { nomes[String(l.enterprise_id)] = String(l.enterprise_name || l.enterprise_id).trim(); });
+  const vd = core.vendasDistratos(vendas.map((x) => Object.assign(x, { enterpriseName: nomes[String(x.enterpriseId)] || x.enterpriseName })),
+    distratos.map((x) => Object.assign(x, { enterpriseName: nomes[String(x.enterpriseId)] || x.enterpriseName })), hoje);
+  const posicao = lotes.reduce((m, l) => (l.date && String(l.date) > m ? String(l.date) : m), "");
+  return {
+    parceria: { id: parceria.id, nome: core.nomeParceria(parceria), empresa: parceria.company_name || "" },
+    empreendimentos: emps.map((id) => ({ id, nome: nomes[id] })),
+    vendas: vd,
+    avisoVendas: aviso || "",
+    estoque: core.resumoEstoque(lotes),
+    recebiveis: core.recebiveis(lotes, hoje),
+    inadimplencia: core.inadimplencia(lotes, hoje),
+    posicaoEm: posicao.slice(0, 10),
+    geradoEm: new Date().toISOString()
+  };
+}
+
+async function registrarAuditoria(por, detalhe) {
+  try {
+    const agora = new Date().toISOString();
+    await supabaseAdmin().from("auditoria_logs").insert({
+      id: "parc_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8), timestamp: agora, user_email: por,
+      action: "parceiros_acesso", module: "parceiros", status: "ok",
+      summary: (detalhe.ativo ? "Liberou " : "Desligou ") + detalhe.email + " na parceria " + detalhe.parceria,
+      details: detalhe, extra: {}, criado_em: agora, atualizado_em: agora
+    });
+  } catch (e) {}
+}
+
+module.exports = async function handler(req, res) {
+  const metodo = String(req.method || "GET").toUpperCase();
+  if (metodo === "OPTIONS") return responder(res, 204, {});
+  const login = await verificarTokenParceiro(req);
+  if (!login.ok) {
+    console.warn("[parceiro] " + JSON.stringify({ motivo: login.motivo, email: login.email || "" }));
+    return responder(res, 401, { error: "Faça login para ver o portal do parceiro." });
+  }
+  let pode;
+  try { pode = await quemPode(login); } catch (e) {
+    console.error("[parceiro] erro ao conferir acesso: " + (e && e.message));
+    return responder(res, 503, { error: "Não foi possível conferir o seu acesso agora. Tente de novo." });
+  }
+  if (!pode) {
+    console.warn("[parceiro] " + JSON.stringify({ motivo: "sem-acesso", email: login.email }));
+    return responder(res, 403, { error: "Seu acesso ao portal do parceiro ainda não foi liberado. Fale com a Moura Leite." });
+  }
+  const q = parametros(req);
+  const acao = q.get("acao") || "eu";
+  try {
+    if (metodo === "GET" && acao === "eu") {
+      const lista = await lerParcerias(pode.parcerias === "todas" ? null : pode.parcerias);
+      return responder(res, 200, {
+        email: login.email, tipo: pode.tipo, admin: pode.admin,
+        parcerias: lista.map((p) => ({ id: p.id, nome: core.nomeParceria(p), empresa: p.company_name || "", tipo: p.kind || "" }))
+      });
+    }
+    if (metodo === "GET" && acao === "resumo") {
+      const id = String(q.get("parceria") || "");
+      if (!id || (pode.parcerias !== "todas" && pode.parcerias.indexOf(id) < 0)) return responder(res, 403, { error: "Parceria não liberada para você." });
+      const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10); // dia de Brasília
+      const c = cache.get(id);
+      if (c && Date.now() - c.em < CACHE_MS && q.get("novo") !== "1") return responder(res, 200, c.dados);
+      const [p] = await lerParcerias([id]);
+      if (!p) return responder(res, 404, { error: "Parceria não encontrada." });
+      const dados = await montarResumo(p, hoje);
+      cache.set(id, { em: Date.now(), dados });
+      return responder(res, 200, dados);
+    }
+    if (acao === "acessos" || acao === "acesso") {
+      if (!(pode.tipo === "interno" && pode.admin)) return responder(res, 403, { error: "Só o administrador do Integra libera acessos de parceiros." });
+      const db = supabaseAdmin();
+      if (metodo === "GET") {
+        const id = String(q.get("parceria") || "");
+        const r = await db.from("parceiros_acesso").select("email, ativo, criado_por, criado_em").eq("parceria_id", id).order("email");
+        if (r.error) throw r.error;
+        return responder(res, 200, { acessos: r.data || [] });
+      }
+      if (metodo === "POST") {
+        const b = await lerCorpo(req);
+        const email = String(b.email || "").toLowerCase().trim();
+        const id = String(b.parceria || "");
+        const ativo = b.ativo !== false;
+        if (!emailOk(email) || !id) return responder(res, 400, { error: "Informe um e-mail válido e a parceria." });
+        if (/@mouraleite\.com(\.br)?$/.test(email)) return responder(res, 400, { error: "E-mail da Moura Leite não precisa de acesso de parceiro: use o perfil no Integra." });
+        const [p] = await lerParcerias([id]);
+        if (!p) return responder(res, 404, { error: "Parceria não encontrada." });
+        const r = await db.from("parceiros_acesso").upsert({ email, parceria_id: id, ativo, criado_por: login.email, criado_em: new Date().toISOString() }, { onConflict: "email,parceria_id" });
+        if (r.error) throw r.error;
+        await registrarAuditoria(login.email, { email, parceria: id, ativo });
+        return responder(res, 200, { ok: true });
+      }
+    }
+    return responder(res, 400, { error: "Pedido inválido." });
+  } catch (e) {
+    console.error("[parceiro] " + acao + ": " + (e && e.message));
+    return responder(res, 502, { error: "Não foi possível montar o resumo agora. Tente de novo em instantes." });
+  }
+};
+
+module.exports._interno = { quemPode, montarResumo };

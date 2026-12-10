@@ -5,17 +5,51 @@
   "description": "Integra no celular: vistorias, vendas e outros menus do dia a dia.",
   "lang": "pt-BR",
   "start_url": "/vistoria-app/",
-  "scope": "/",
+  "scope": "/vistoria-app/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#ffffff",
+  "background_color": "#105436",
   "theme_color": "#105436",
   "icons": [
-    { "src": "/vistoria-app/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/vistoria-app/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+    {
+      "src": "/vistoria-app/icone-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/vistoria-app/icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/vistoria-app/icone-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "Vistorias", "url": "/vistoria-app/#vistoria", "icons": [{ "src": "/vistoria-app/icone-192.png", "sizes": "192x192" }] },
-    { "name": "Vendas", "url": "/vistoria-app/#vendas", "icons": [{ "src": "/vistoria-app/icone-192.png", "sizes": "192x192" }] }
+    {
+      "name": "Vistorias",
+      "url": "/vistoria-app/#vistoria",
+      "icons": [
+        {
+          "src": "/vistoria-app/icone-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Vendas",
+      "url": "/vistoria-app/#vendas",
+      "icons": [
+        {
+          "src": "/vistoria-app/icone-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
   ]
 }

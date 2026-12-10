@@ -1043,6 +1043,9 @@ const CentralEmailApp = {
       tagW.disabled = susp;
       this.pintarDicaTag();
     }
+    // 09/12/2026: ao efetivar a suspensão não há prazo de retorno.
+    const ret = document.getElementById("cem-retorno-wrap");
+    if (ret) ret.hidden = susp;
     const dias = document.getElementById("cem-dias-wrap");
     if (dias) {
       dias.hidden = !inad || susp;
@@ -2605,7 +2608,7 @@ const CentralEmailApp = {
               <p class="cem2-nota" id="cem-gatilho-nota"></p>
               <div class="cem2-grade cem2-g3">
                 <label id="cem-dias-wrap"><span class="cem3-rot-dias">Dias depois de vencido</span><input id="cem-dias" class="cem-campo" type="number" min="0" step="1" value="${atual ? atual.diasVencido : 5}"></label>
-                <label title="No envio, a régua grava a ocorrência em Ocorrências e Promessas com esta data de retorno. Até lá o título não entra na fila nova da Agenda do operador.">Dias para retorno<input id="cem-retorno" class="cem-campo" type="number" min="0" max="90" step="1" value="${atual ? atual.diasRetorno : 5}"></label>
+                <label id="cem-retorno-wrap"${gatilho === "suspensao" ? " hidden" : ""} title="No envio, a régua grava a ocorrência em Ocorrências e Promessas com esta data de retorno. Até lá o título não entra na fila nova da Agenda do operador.">Dias para retorno<input id="cem-retorno" class="cem-campo" type="number" min="0" max="90" step="1" value="${atual ? atual.diasRetorno : 5}"></label>
                 <label id="cem-diaspag-wrap" title="Só envia quando o último pagamento do cliente tiver pelo menos esta quantidade de dias. Vazio ou 0: envia sem olhar a data do pagamento." style="${atual && this.ehTagComPagto(atual.tag) && pubAtual.situacao === "inadimplentes" ? "" : "display:none;"}">Dias depois do pagamento<input id="cem-dias-pag" class="cem-campo" type="number" min="0" max="30" step="1" placeholder="Ex.: 10" value="${atual && Number(atual.diasPagamento) > 0 ? Number(atual.diasPagamento) : ""}"></label>
               </div>
               </div>
