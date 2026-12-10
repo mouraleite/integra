@@ -125,8 +125,8 @@ window.DommusWhats = {
           const box = document.createElement("div");
           box.id = "dmw-ref";
           box.style.cssText = "background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin-top:6px";
-          box.innerHTML = `<div class="cxr-sub" style="margin-bottom:6px">Informe o <b>id de API</b> de um atendimento de WhatsApp do número da empresa (o suporte do Dommus passa esse número; o Processo que aparece no Conecta não serve). Basta fazer uma vez.</div>
-            <div style="display:flex;gap:6px"><input class="cem-campo" inputmode="numeric" placeholder="id de API do atendimento (passado pelo Dommus)" style="flex:1">
+          box.innerHTML = `<div class="cxr-sub" style="margin-bottom:6px">Informe o <b>COD ATENDIMENTO</b> de um atendimento de WhatsApp do número da empresa: 1ª coluna do Filtro de pesquisa do Conecta (ex.: 146547). O COD PROCESSO não serve. Basta fazer uma vez.</div>
+            <div style="display:flex;gap:6px"><input class="cem-campo" inputmode="numeric" placeholder="COD ATENDIMENTO (ex.: 146547)" style="flex:1">
             <button type="button" class="btn btn-primary btn-sm">Salvar e carregar templates</button></div>`;
           msg.after(box);
           box.querySelector("button").addEventListener("click", async (ev) => {

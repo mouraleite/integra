@@ -85,7 +85,7 @@ async function gravarConfig(novo) {
     situacao: String(novo && novo.situacao != null ? novo.situacao : atual.situacao).replace(/\D/g, ""),
     deParaAtendentes: deParaLimpo,
     anotarNoConecta: novo && novo.anotarNoConecta != null ? !!novo.anotarNoConecta : atual.anotarNoConecta,
-    // "Processo" do Conecta vem com zeros na frente (00358): o número do atendimento na API é 358.
+    // Id do atendimento na API = COD ATENDIMENTO do Filtro de pesquisa do Conecta (ex.: 146547). O COD PROCESSO (ex.: 358) dá 404.
     atendimentoRef: digitos((novo && novo.atendimentoRef) || atual.atendimentoRef || "").replace(/^0+/, "").slice(0, 20) || null
   };
   const r = await sb().from("configuracoes").upsert({ chave: "dommus_config", valor }, { onConflict: "chave" });
@@ -393,7 +393,7 @@ async function handler(req, res) {
         }
         // O "Processo" que aparece na tela do Conecta (ex.: 00358) não é o id da API: o 358 também deu 404.
         const lst = porque ? " A busca automática de atendimentos também falhou: " + porque + "." : (outro ? "" : " A busca automática não achou atendimentos do número da empresa nos últimos 30 dias.");
-        throw new Error("O número " + ref + " não é um id de atendimento da API do Dommus (404). O número do Processo que aparece no Conecta não serve." + lst + " Peça ao suporte do Dommus o id de API de um atendimento de WhatsApp do número da empresa (ou a liberação da listagem de atendimentos para o usuário da API) e informe esse id aqui.");
+        throw new Error("O número " + ref + " não é um id de atendimento da API do Dommus (404)." + lst + " Use o COD ATENDIMENTO (1ª coluna do Filtro de pesquisa do Conecta, ex.: 146547) de um atendimento de WhatsApp do número da empresa, não o COD PROCESSO, e informe esse número aqui.");
       }
       if (!cfg.atendimentoRef) await gravarConfig({ atendimentoRef: ref }).catch(() => {});
       return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })) });
