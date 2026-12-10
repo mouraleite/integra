@@ -93,7 +93,7 @@
     const quando = t.dias == null ? "sem data" : t.dias <= 0 ? (t.susp ? "Já pode suspender" : "Já pode distratar") : `${t.estimado ? "≈ " : ""}${dm(t.cancela)}`;
     const rotulo = t.dias == null || t.dias <= 0 ? "" : t.susp ? "Pode suspender em" : "Pode distratar em";
     const falta = t.dias == null ? "" : t.dias <= 0 ? (t.dias < 0 ? `prazo venceu há ${int(-t.dias)} dia${t.dias === -1 ? "" : "s"}` : "prazo vence hoje") : `daqui a ${int(t.dias)} dia${t.dias === 1 ? "" : "s"}`;
-    const parc = t.parcelas ? `${int(t.parcelas)} parcelas${t.parcelasTxt ? ` (${esc(t.parcelasTxt)})` : ""}` : "";
+    const parc = t.parcelas ? `${int(t.parcelas)}x` : ""; // só o total (ex.: 180x), sem o detalhe das condições
     const det = [t.corretor ? `Corretor: ${esc(t.corretor)}` : "", parc].filter(Boolean).map((x) => `<em>${x}</em>`).join("");
     return `<div class="rk-lote ${cls}">
       <div class="rk-lote-tx"><b>${esc(t.unidade || "—")}</b><span>${esc(t.cliente || "")}</span>${Number(t.valor) ? `<strong class="rk-valor">${rs(t.valor)} <small>em atraso</small></strong>` : ""}${det}<div>${tag}${extra}${atraso}</div></div>
