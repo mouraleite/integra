@@ -1442,7 +1442,7 @@ const CartaoConciliacaoBase = {
         <span class="ccla-fx">${this.esc(t.documento)} · emp. ${this.esc(t.empresaId)}${(t.departamentos || []).length ? " · " + this.esc(t.departamentos.map((d) => d.nome || d.id).join(", ")) : ""}${this.depBate(l, t) ? "" : ` · <b class="ccon-outra-data">outro departamento</b>`}${this.ccBate(l, t) ? "" : ` · <b class="ccon-outra-data">centro de custo de outro cartão</b>`} · emissão ${this.esc(this.dataBr(t.emissao))}${t.tipo === "previsao" || t.docPrevisao ? " · previsão" : ""}${t.foraData ? ` · <b class="ccon-outra-data">vence ${this.esc(this.dataBr(t.vencimento))}</b>` : ""}${t.outroCartao ? ` · <b class="ccon-outra-data">${this.esc(t.outroCartao)}</b>` : ""}${dosOutros.has(t.chave) ? ` · <b class="ccon-outra-data" title="${this.esc(ondeMais(t))}">já vinculado a: ${this.esc(ondeMais(t))}</b>` : ""}</span>
         <span class="ccon-op-val">${this.esc(this.brl(t.valor))}</span>
       </label>`).join("");
-    return `<tr class="ccon-painel-tr"><td colspan="8">
+    return `<tr class="ccon-painel-tr"><td colspan="9">
       <div class="ccon-painel">
         <div class="ccon-painel-topo">
           <input type="search" class="ccla-campo" id="ccon-busca-painel" placeholder="Buscar título, credor, documento ou valor…" value="${this.esc(s.painel.busca)}" oninput="${this.NOME}.setBuscaPainel(this.value)">
@@ -1482,7 +1482,7 @@ const CartaoConciliacaoBase = {
       || a.data.localeCompare(b.data) || a.estabelecimento.localeCompare(b.estabelecimento));
     const linhas = lista.map((l) => {
       const r = resDe(l);
-      const extra = [l.parcela ? "parcela " + l.parcela : "", l.moeda ? l.moeda + " " + l.valorMoeda : "", l.iof ? "IOF " + this.brl(l.iof) : ""].filter(Boolean).join(" · ");
+      const extra = [l.parcela ? "parcela " + l.parcela : "", l.moeda ? l.moeda + " " + l.valorMoeda : ""].filter(Boolean).join(" · ");
       const acoes = [];
       if ((r.situacao === "conferir" || r.situacao === "ok") && !this.temPrevisao(r.titulos)) acoes.push({ icone: "check", title: "Confirmar este vínculo", onclick: `${this.NOME}.confirmar('${this.esc(l.id)}')` });
       if (r.situacao !== "estorno") acoes.push({ tipo: "editar", title: "Escolher os títulos desta compra", onclick: `${this.NOME}.abrir('${this.esc(l.id)}')` });
@@ -1492,6 +1492,7 @@ const CartaoConciliacaoBase = {
         <td title="${this.esc(l.estabelecimento + (extra ? " · " + extra : ""))}">${this.esc(l.estabelecimento)}${extra ? ` <small class="ccla-fx">${this.esc(extra)}</small>` : ""}</td>
         <td title="${this.esc(l.portador + (this.nomeCartao(l) ? " · " + this.nomeCartao(l) : ""))}">${this.esc(l.portador)} <small class="ccla-fx">•••• ${this.esc(l.final)}</small>${this.nomeCartao(l) ? ` <small class="ccon-nome-cartao">${this.esc(this.nomeCartao(l))}</small>` : ""}</td>
         <td class="is-right">${this.esc(this.brl(l.valor))}</td>
+        <td class="is-right">${l.iof ? this.esc(this.brl(l.iof)) : `<span class="ccla-fx">—</span>`}</td>
         <td class="is-right ccon-dif-td">${this.difHtml(this.diferenca(l, r))}</td>
         <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}</td>
         <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}${r.divisao ? this.divisaoHtml(r.divisao) : ""}</td>
@@ -1501,9 +1502,9 @@ const CartaoConciliacaoBase = {
     }).join("");
     return `<div class="cc-scroll ccon-scroll">
         <table class="cc-table ccon-table">
-          <colgroup><col style="width:84px"><col style="width:20%"><col style="width:14%"><col style="width:96px"><col style="width:104px"><col style="width:150px"><col><col style="width:84px"></colgroup>
-          <thead><tr>${this.thOrdem("data", "Data", "is-center")}<th>Estabelecimento</th><th>Portador</th>${this.thOrdem("valor", "Valor", "is-right")}<th class="is-right" title="Cartão menos título: acréscimo ou desconto a informar no pagamento do título">Diferença</th><th>Situação</th><th>Título(s) no Sienge</th><th class="is-right">Ações</th></tr></thead>
-          <tbody>${linhas || `<tr><td colspan="8" style="text-align:center;padding:30px;white-space:normal;">Nenhuma compra para exibir com esses filtros.</td></tr>`}</tbody>
+          <colgroup><col style="width:84px"><col style="width:20%"><col style="width:14%"><col style="width:96px"><col style="width:84px"><col style="width:104px"><col style="width:150px"><col><col style="width:84px"></colgroup>
+          <thead><tr>${this.thOrdem("data", "Data", "is-center")}<th>Estabelecimento</th><th>Portador</th>${this.thOrdem("valor", "Valor", "is-right")}<th class="is-right" title="IOF cobrado à parte na fatura (compra no exterior)">IOF</th><th class="is-right" title="Cartão menos título: acréscimo ou desconto a informar no pagamento do título">Diferença</th><th>Situação</th><th>Título(s) no Sienge</th><th class="is-right">Ações</th></tr></thead>
+          <tbody>${linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;white-space:normal;">Nenhuma compra para exibir com esses filtros.</td></tr>`}</tbody>
         </table>
       </div>`;
   },
