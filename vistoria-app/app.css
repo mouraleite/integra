@@ -340,6 +340,17 @@ b.pos { color: #15803d; }
 .es-leg i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
 .es-sel { font-size: 0.74rem; background: #fff; border: 1px solid var(--borda); border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; }
 .es-sel.muted { color: var(--suave); }
+.es-rt-tit { font-size: 0.8rem; margin-bottom: 8px; }
+.es-rt-tit b { color: #b45309; font-size: 0.95rem; }
+.es-rt-q { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; border-top: 1px solid var(--borda); }
+.es-rt-qn { flex: 0 0 52px; font-size: 0.72rem; font-weight: 600; color: var(--suave); padding-top: 6px; }
+.es-rt-lotes { display: flex; flex-wrap: wrap; gap: 4px; }
+.es-rt-lotes .es-u { min-width: 34px; }
+.es-nota { margin-top: 8px; }
+.es-nota-c { margin-top: 4px; }
+.es-nota-c .muted { color: var(--suave); }
+.es-nota-txt { white-space: pre-wrap; font-size: 0.8rem; line-height: 1.35; }
+.es-nota-de-novo { border: 1px solid var(--borda); background: #fff; border-radius: 6px; font-size: 0.72rem; padding: 2px 8px; }
 .es-espelho { max-height: 60vh; overflow-y: auto; }
 .es-quadra { margin-bottom: 8px; }
 .es-q-nome { font-size: 0.7rem; font-weight: 700; color: var(--texto); margin-bottom: 3px; }

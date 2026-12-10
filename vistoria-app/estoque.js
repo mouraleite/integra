@@ -17,7 +17,9 @@
   const SITUACAO = { V: "Vendido", D: "Disponível", R: "Reserva técnica", C: "Reservado", E: "Permuta", M: "Mútuo", P: "Proposta", L: "Locado", G: "Terceiros" };
   const est = { raiz: null, carregando: false, erro: "", lotes: null, atualizado: "", filtro: "", busca: "", abertos: {}, esgotados: false, lote: {},
     // 10/12/2026: filtros escondidos (empresa, empreendimento, cidade), como em Vendas.
-    filtrosAbertos: false, fEmpresa: "", fEmp: "", fCidade: "", empresas: null };
+    filtrosAbertos: false, fEmpresa: "", fEmp: "", fCidade: "", empresas: null,
+    // 10/12/2026: observação do lote no Sienge (campo note de /units/{id}), lida só ao tocar num lote da reserva técnica.
+    notas: {} };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
   const pc = (n, t) => (t ? (n / t * 100).toLocaleString("pt-BR", { maximumFractionDigits: n / t * 100 < 10 ? 1 : 0 }) : "0") + "%";
@@ -132,7 +134,52 @@
     return `<span class="es-barra">${["v", "d", "r", "c", "x"].map((k) => { const v = n(k); return v ? `<i class="${k}" style="width:${(v / t * 100).toFixed(2)}%"></i>` : ""; }).join("")}</span>`;
   }
 
+  // Observação do lote cadastrada no Sienge. O id da unidade em estoque_comercial é o id do Sienge (batimento).
+  async function buscarNota(x) {
+    if (est.notas[x.id] && !est.notas[x.id].erro) { pintar(); return; }
+    est.notas[x.id] = { carregando: true };
+    pintar();
+    try {
+      if (typeof window.siengeFetchWithRetry !== "function") throw new Error("Sienge indisponível");
+      let u = null;
+      try { u = await window.siengeFetchWithRetry("/units/" + encodeURIComponent(x.id), 2); } catch (e) { u = null; }
+      if (!u || u.id == null) {
+        const r = await window.siengeFetchWithRetry(`/units?limit=10&offset=0&enterpriseId=${encodeURIComponent(x.cc)}&name=${encodeURIComponent(x.nome)}&additionalData=NONE`, 2);
+        u = r && r.results && r.results[0];
+      }
+      est.notas[x.id] = { texto: String((u && (u.note || u.observation)) || "").trim() };
+    } catch (e) {
+      est.notas[x.id] = { erro: "Não foi possível ler a observação no Sienge." };
+    }
+    pintar();
+  }
+
+  function htmlNota(x) {
+    const n = est.notas[x.id];
+    const corpo = !n || n.carregando ? `<span class="muted">Buscando a observação no Sienge…</span>`
+      : n.erro ? `<span class="muted">${esc(n.erro)}</span> <button type="button" class="es-nota-de-novo" data-nota="${esc(x.id)}">Tentar de novo</button>`
+      : n.texto ? `<div class="es-nota-txt">${esc(n.texto)}</div>` : `<span class="muted">Sem observação no Sienge.</span>`;
+    return `<div class="es-sel es-nota">Lote <b>${esc(x.nome)}</b>${x.area ? ` · ${int(x.area)} m²` : ""}<div class="es-nota-c">${corpo}</div></div>`;
+  }
+
+  // Reserva técnica: só os lotes R, por quadra, sem o espelho inteiro. Toque mostra a observação do Sienge.
+  function htmlReserva(k, l) {
+    const rs = l.filter((x) => x.tipo === "R").sort(ordemNome);
+    const quadras = {};
+    rs.forEach((x) => { const { q } = quadraDe(x.nome); (quadras[q] = quadras[q] || []).push(x); });
+    const sel = est.lote[k] || "";
+    const x = sel && rs.find((y) => y.id === sel);
+    const linhas = Object.keys(quadras).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })).map((q) => `<div class="es-rt-q">
+        <span class="es-rt-qn">${q ? (/^\d/.test(q) ? "Qd " : "") + esc(q) : "Lotes"}</span>
+        <span class="es-rt-lotes">${quadras[q].map((y) => `<button type="button" class="es-u r${sel === y.id ? " sel" : ""}" data-lote="${esc(y.id)}" data-k="${esc(k)}">${esc(quadraDe(y.nome).n)}</button>`).join("")}</span>
+      </div>`).join("");
+    return `<div class="es-rt-tit"><b>${int(rs.length)}</b> em reserva técnica · ${pc(rs.length, l.length)} dos ${int(l.length)} lotes</div>
+      ${linhas}
+      ${x ? htmlNota(x) : `<div class="es-sel muted">Toque num lote para ver a observação do Sienge.</div>`}`;
+  }
+
   function htmlEspelho(k, l) {
+    if (est.filtro === "R") return htmlReserva(k, l);
     const t = l.length;
     const n = (tp) => l.filter((x) => x.tipo === tp).length;
     const vend = n("V");
@@ -220,7 +267,13 @@
     raiz.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { const f = b.getAttribute("data-f"); est.filtro = est.filtro === f ? "" : f; pintar(); }; });
     raiz.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-emp"); est.abertos[k] = !est.abertos[k]; pintar(); }; });
     raiz.querySelectorAll("[data-lote]").forEach((b) => {
-      b.onclick = () => { const k = b.getAttribute("data-k"), id = b.getAttribute("data-lote"); est.lote[k] = est.lote[k] === id ? "" : id; pintar(); };
+      b.onclick = () => { const k = b.getAttribute("data-k"), id = b.getAttribute("data-lote"); est.lote[k] = est.lote[k] === id ? "" : id;
+        const x = est.filtro === "R" && est.lote[k] && est.lotes.find((y) => y.id === id);
+        if (x) buscarNota(x); else pintar();
+      };
+    });
+    raiz.querySelectorAll("[data-nota]").forEach((b) => {
+      b.onclick = () => { const x = est.lotes.find((y) => y.id === b.getAttribute("data-nota")); if (x) buscarNota(x); };
     });
     const fb = raiz.querySelector("#es-fbtn");
     if (fb) fb.onclick = () => { est.filtrosAbertos = !est.filtrosAbertos; pintar(); };
