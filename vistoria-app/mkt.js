@@ -267,13 +267,7 @@
         </button>${ab ? htmlDoPlano(x.c.nome) : ""}</div>`; }).join("") || `<p class="mk-pag-vazio">Nada pago com esses filtros.</p>`}
         ${barras.length > est.nPlanos ? `<button type="button" class="mk-mais" id="mk-mais-planos">Ver mais ${Math.min(5, barras.length - est.nPlanos)} planos (${barras.length - est.nPlanos} restantes)</button>`
           : barras.length > 5 ? `<button type="button" class="mk-mais" id="mk-menos-planos">Mostrar só os 5 maiores</button>` : ""}
-        <small class="ob-nota">Toque num plano para ver as notas dele logo abaixo.</small>
-      </div>
-      <div class="card mk-pags-card">
-        <div class="mk-pags-tit"><b>${lista.length} pagamento${lista.length === 1 ? "" : "s"}</b><b>${rs2(total)}</b></div>
-        ${lista.length ? zipBtn("", "⬇ Baixar as notas destes pagamentos (.zip)") : ""}
-        ${ord.slice(0, est.mostrarPag).map((x) => htmlPag(x, true)).join("") || `<p class="mk-pag-vazio">Nenhum pagamento com esses filtros.</p>`}
-        ${ord.length > est.mostrarPag ? `<button type="button" class="mk-mais" id="mk-mais-pag">Mostrar mais (${ord.length - est.mostrarPag})</button>` : ""}
+        <small class="ob-nota">Toque num plano financeiro para ver os pagamentos e as notas dele.</small>
       </div>`;
   }
   const dobra = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
