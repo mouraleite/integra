@@ -9,7 +9,9 @@
 (function () {
   "use strict";
 
-  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", emp: "", graficos: [], notas: {}, zip: "", zipTxt: "", gv: null, autoRefeito: false, aba: "resumo", f: null, painel: "", buscaCred: "", mostrarPag: 40 };
+  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", emp: "", graficos: [], notas: {}, zip: "", zipTxt: "", gv: null, autoRefeito: false, aba: "resumo", f: null, painel: "", buscaCred: "", mostrarPag: 40,
+    // 10/12/2026: filtros recolhidos; plano aberto mostra as notas logo abaixo da barra dele.
+    fAberto: false, planoAberto: "", mostrarPl: 20, zipOnde: "" };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const rs = (n) => num(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -213,7 +215,36 @@
     const rotSel = (l, todos) => !l.length ? todos : l.length === 1 ? l[0] : l.length + " selecionados";
     const ordBtn = (k, t) => `<button type="button" class="${f.ordem === k ? "on" : ""}" data-ordem="${k}">${t}${f.ordem === k ? (f.dir < 0 ? " ↓" : " ↑") : ""}</button>`;
     const st = (t) => est.notas[t] || "";
-    return `<div class="card mk-filtros">
+    const ordena = (l) => l.slice().sort((a, b) => f.ordem === "valor"
+      ? f.dir * (num(a.p[6]) - num(b.p[6])) || String(b.p[2]).localeCompare(String(a.p[2]))
+      : f.dir * String(a.p[2]).localeCompare(String(b.p[2])) || num(b.p[6]) - num(a.p[6]));
+    const htmlPag = ({ p, plano }, comPlano) => `<div class="mk-pag">
+          <div class="mk-pag-top"><b>${esc(p[3] || "Sem fornecedor")}</b><b>${rs2(p[6])}</b></div>
+          <div class="mk-pag-inf"><span>Pago ${dataBr(p[2])}${comPlano ? " · " + esc(plano) : ""}<br>Título ${esc(p[0])}${p[1] ? "/" + esc(p[1]) : ""} · ${esc([p[4], p[5]].filter(Boolean).join(" ") || "sem documento")}</span>
+            <button type="button" class="mk-nota" data-nota="${esc(p[0])}" data-nome="${esc(nomeArquivo(p))}" ${st(p[0]) === "baixando" ? "disabled" : ""}>${st(p[0]) === "baixando" ? "…" : st(p[0]) === "sem" ? "sem nota" : st(p[0]) === "erro" ? "tentar de novo" : "Nota"}</button></div>
+        </div>`;
+    const zipBtn = (onde, txt) => `<button type="button" class="mk-zip" data-zip="${esc(onde)}">${est.zip && est.zipOnde === onde ? esc(est.zipTxt || "Baixando…") : txt}</button>`;
+    // Pagamentos do plano aberto, logo abaixo da barra (seguem credor e período).
+    const htmlDoPlano = (nome) => {
+      const l = ordena(filtrar(e, true).filter((x) => x.plano === nome));
+      if (!l.length) return `<div class="mk-pl-notas"><p class="mk-pag-vazio">Nenhum pagamento neste plano com esses filtros.</p></div>`;
+      return `<div class="mk-pl-notas">
+        <div class="mk-pl-notas-top"><span>${l.length} pagamento${l.length === 1 ? "" : "s"} · ${rs2(l.reduce((t, x) => t + num(x.p[6]), 0))}</span>${zipBtn(nome, "⬇ Notas (.zip)")}</div>
+        ${l.slice(0, est.mostrarPl).map((x) => htmlPag(x, false)).join("")}
+        ${l.length > est.mostrarPl ? `<button type="button" class="mk-mais" id="mk-mais-pl">Mostrar mais (${l.length - est.mostrarPl})</button>` : ""}
+        <button type="button" class="mk-pl-fechar" data-pl-barra="${esc(nome)}">Fechar ▴</button>
+      </div>`;
+    };
+    const nF = f.planos.length + f.credores.length + (f.de || f.ate ? 1 : 0);
+    const resumoF = [f.planos.length ? rotSel(f.planos, "") : "", f.credores.length ? rotSel(f.credores, "") : "",
+      f.de || f.ate ? (f.de ? dataBr(f.de) : "…") + " a " + (f.ate ? dataBr(f.ate) : "hoje") : ""].filter(Boolean);
+    return `<div class="mk-fbar">
+        <button type="button" class="mk-fbtn${nF ? " on" : ""}" id="mk-fbtn">Filtros${nF ? ` <i>${nF}</i>` : ""} ${est.fAberto ? "▴" : "▾"}</button>
+        <span class="mk-f-ordem">${ordBtn("data", "Data")}${ordBtn("valor", "Valor")}</span>
+        ${temFiltro() ? `<button type="button" class="mk-f-limpar" id="mk-limpar">Limpar</button>` : ""}
+      </div>
+      ${!est.fAberto && resumoF.length ? `<div class="mk-f-resumo">${resumoF.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
+      ${est.fAberto ? `<div class="card mk-filtros">
         <div class="mk-f-lin">
           <button type="button" class="mk-f-sel${f.planos.length ? " on" : ""}" data-painel="planos"><small>Plano financeiro</small><b>${esc(rotSel(f.planos, "Todos"))}</b></button>
           <button type="button" class="mk-f-sel${f.credores.length ? " on" : ""}" data-painel="credores"><small>Credor</small><b>${esc(rotSel(f.credores, "Todos"))}</b></button>
@@ -223,24 +254,19 @@
           <label><small>De</small><input type="date" id="mk-de" value="${esc(f.de)}"></label>
           <label><small>Até</small><input type="date" id="mk-ate" value="${esc(f.ate)}"></label>
         </div>
-        <div class="mk-f-ordem"><span>Ordenar</span>${ordBtn("data", "Data")}${ordBtn("valor", "Valor")}${temFiltro() ? `<button type="button" class="mk-f-limpar" id="mk-limpar">Limpar filtros</button>` : ""}</div>
-      </div>
+      </div>` : ""}
       <div class="card"><div class="vd-tit">Gasto por plano financeiro</div>
-        ${barras.map((x) => `<button type="button" class="mk-conta-btn mk-plano${f.planos.includes(x.c.nome) ? " on" : ""}" data-pl-barra="${esc(x.c.nome)}">
-          <div class="mk-conta-top"><span>${f.planos.includes(x.c.nome) ? "✓ " : ""}${esc(x.c.nome)}</span><b>${mi(x.v)}</b></div>
+        ${barras.map((x) => { const ab = est.planoAberto === x.c.nome; return `<div class="mk-pl${ab ? " aberto" : ""}"><button type="button" class="mk-conta-btn mk-plano${ab ? " on" : ""}" data-pl-barra="${esc(x.c.nome)}">
+          <div class="mk-conta-top"><span>${esc(x.c.nome)}</span><b>${mi(x.v)} <em class="mk-pl-seta">${ab ? "▴" : "▾"}</em></b></div>
           <div class="mk-conta-barra"><i style="width:${(x.v / maior * 100).toFixed(1)}%"></i></div>
           <small>${pct(x.v / somaB * 100)} do gasto${semFiltroExtra && num(x.c.comprometido) ? " · + " + mi(x.c.comprometido) + " comprometido" : ""}</small>
-        </button>`).join("") || `<p class="mk-pag-vazio">Nada pago com esses filtros.</p>`}
-        <small class="ob-nota">Toque num plano para filtrar os pagamentos por ele.</small>
+        </button>${ab ? htmlDoPlano(x.c.nome) : ""}</div>`; }).join("") || `<p class="mk-pag-vazio">Nada pago com esses filtros.</p>`}
+        <small class="ob-nota">Toque num plano para ver as notas dele logo abaixo.</small>
       </div>
       <div class="card mk-pags-card">
         <div class="mk-pags-tit"><b>${lista.length} pagamento${lista.length === 1 ? "" : "s"}</b><b>${rs2(total)}</b></div>
-        ${lista.length ? `<button type="button" class="mk-zip" data-zip="1">${est.zip ? esc(est.zipTxt || "Baixando…") : "⬇ Baixar as notas destes pagamentos (.zip)"}</button>` : ""}
-        ${ord.slice(0, est.mostrarPag).map(({ p, plano }) => `<div class="mk-pag">
-          <div class="mk-pag-top"><b>${esc(p[3] || "Sem fornecedor")}</b><b>${rs2(p[6])}</b></div>
-          <div class="mk-pag-inf"><span>Pago ${dataBr(p[2])} · ${esc(plano)}<br>Título ${esc(p[0])}${p[1] ? "/" + esc(p[1]) : ""} · ${esc([p[4], p[5]].filter(Boolean).join(" ") || "sem documento")}</span>
-            <button type="button" class="mk-nota" data-nota="${esc(p[0])}" data-nome="${esc(nomeArquivo(p))}" ${st(p[0]) === "baixando" ? "disabled" : ""}>${st(p[0]) === "baixando" ? "…" : st(p[0]) === "sem" ? "sem nota" : st(p[0]) === "erro" ? "tentar de novo" : "Nota"}</button></div>
-        </div>`).join("") || `<p class="mk-pag-vazio">Nenhum pagamento com esses filtros.</p>`}
+        ${lista.length ? zipBtn("", "⬇ Baixar as notas destes pagamentos (.zip)") : ""}
+        ${ord.slice(0, est.mostrarPag).map((x) => htmlPag(x, true)).join("") || `<p class="mk-pag-vazio">Nenhum pagamento com esses filtros.</p>`}
         ${ord.length > est.mostrarPag ? `<button type="button" class="mk-mais" id="mk-mais-pag">Mostrar mais (${ord.length - est.mostrarPag})</button>` : ""}
       </div>`;
   }
@@ -328,14 +354,15 @@
       document.head.appendChild(s);
     });
   }
-  async function baixarZip() {
+  async function baixarZip(plano) {
     if (est.zip) return;
     const e = empAtual();
     if (!e) return;
     const f = filtro();
-    const cat = f.planos.length === 1 ? f.planos[0] : temFiltro() ? "filtro" : "todas";
+    const cat = plano || (f.planos.length === 1 ? f.planos[0] : temFiltro() ? "filtro" : "todas");
     const porTitulo = new Map();
-    filtrar(e).forEach(({ p }) => { if (!porTitulo.has(String(p[0]))) porTitulo.set(String(p[0]), p); });
+    est.zipOnde = plano || "";
+    (plano ? filtrar(e, true).filter((x) => x.plano === plano) : filtrar(e)).forEach(({ p }) => { if (!porTitulo.has(String(p[0]))) porTitulo.set(String(p[0]), p); });
     const lista = [...porTitulo.values()];
     if (lista.length > 60 && !confirm(lista.length + " títulos: o download pode demorar alguns minutos. Continuar?")) return;
     est.zip = cat; est.zipTxt = "Preparando…"; pintarContas();
@@ -435,7 +462,14 @@
     r.querySelectorAll("[data-fechar-painel]").forEach((b) => { b.onclick = () => { est.painel = ""; pintarContas(); }; });
     r.querySelectorAll("[data-todos]").forEach((b) => { b.onclick = () => { f[b.getAttribute("data-todos")] = []; muda(); }; });
     r.querySelectorAll("[data-pl]").forEach((b) => { b.onchange = () => { alterna(f.planos, b.getAttribute("data-pl")); muda(); }; });
-    r.querySelectorAll("[data-pl-barra]").forEach((b) => { b.onclick = () => { alterna(f.planos, b.getAttribute("data-pl-barra")); muda(); }; });
+    r.querySelectorAll("[data-pl-barra]").forEach((b) => { b.onclick = () => {
+      const k = b.getAttribute("data-pl-barra"), fechando = est.planoAberto === k;
+      est.planoAberto = fechando ? "" : k; est.mostrarPl = 20; pintarContas();
+      const alvo = r.querySelector(".mk-pl.aberto") || (fechando && [...r.querySelectorAll("[data-pl-barra]")].find((x) => x.getAttribute("data-pl-barra") === k));
+      if (alvo && alvo.getBoundingClientRect().top < 60) alvo.scrollIntoView({ block: "start", behavior: "smooth" });
+    }; });
+    const fb = r.querySelector("#mk-fbtn"); if (fb) fb.onclick = () => { est.fAberto = !est.fAberto; if (!est.fAberto) est.painel = ""; pintarContas(); };
+    const maisPl = r.querySelector("#mk-mais-pl"); if (maisPl) maisPl.onclick = () => { est.mostrarPl += 20; pintarContas(); };
     const ligarCred = () => r.querySelectorAll("[data-cr]").forEach((b) => { b.onchange = () => { alterna(f.credores, b.getAttribute("data-cr")); muda(); }; });
     ligarCred();
     const busca = r.querySelector("#mk-busca-cred");
@@ -447,7 +481,7 @@
     const limpar = r.querySelector("#mk-limpar"); if (limpar) limpar.onclick = () => { est.f = filtroVazio(); est.painel = ""; muda(); };
     const mais = r.querySelector("#mk-mais-pag"); if (mais) mais.onclick = () => { est.mostrarPag += 40; pintarContas(); };
     r.querySelectorAll("[data-nota]").forEach((b) => { b.onclick = () => baixarNota(b.getAttribute("data-nota"), b.getAttribute("data-nome")); });
-    r.querySelectorAll("[data-zip]").forEach((b) => { b.onclick = () => baixarZip(); });
+    r.querySelectorAll("[data-zip]").forEach((b) => { b.onclick = () => baixarZip(b.getAttribute("data-zip")); });
   }
 
   function pintar() {
@@ -477,7 +511,7 @@
       const ir = (cc) => {
         if (!cc || cc === est.emp) return;
         est.emp = cc;
-        est.f = null; est.painel = ""; est.mostrarPag = 40;
+        est.f = null; est.painel = ""; est.mostrarPag = 40; est.planoAberto = ""; est.fAberto = false;
         try { localStorage.setItem(CHAVE_EMP, est.emp); } catch (x) {}
         pintar();
       };

@@ -788,3 +788,21 @@ button.ini-obra { width: 100%; background: transparent; border: 0; border-top: 1
 .ini-rk-q { font-size: 1.05rem; font-variant-numeric: tabular-nums; min-width: 24px; text-align: right; }
 .ini-rk.v .ini-rk-q { color: #15803d; } .ini-rk.d .ini-rk-q { color: #b42318; }
 .ini-rk-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #fff7e0; border: 1px solid #f59e0b; vertical-align: -1px; }
+
+/* 10/12/2026: MKT › Gastos com filtros recolhidos e notas do plano logo abaixo da barra. */
+.mk-fbar { display: flex; align-items: center; gap: 6px; margin: 0 2px 8px; }
+.mk-fbtn { border: 1px solid var(--borda); background: #fff; border-radius: 99px; padding: 5px 12px; font: inherit; font-size: .78rem; font-weight: 700; color: #334155; }
+.mk-fbtn.on { border-color: var(--verde); color: var(--verde); background: var(--claro); }
+.mk-fbtn i { font-style: normal; background: var(--verde); color: #fff; border-radius: 99px; padding: 0 6px; font-size: .7rem; }
+.mk-fbar .mk-f-ordem { margin: 0; display: flex; gap: 4px; }
+.mk-fbar .mk-f-ordem button { padding: 4px 10px; }
+.mk-fbar .mk-f-limpar { margin-left: auto; border: 0; background: none; color: #b42318; font-size: .76rem; font-weight: 600; padding: 4px 2px; }
+.mk-f-resumo { display: flex; flex-wrap: wrap; gap: 4px; margin: -2px 2px 8px; }
+.mk-f-resumo span { font-size: .68rem; background: var(--claro); color: var(--verde); border-radius: 99px; padding: 2px 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-pl { border-radius: 10px; }
+.mk-pl.aberto { background: #f6f9f7; margin: 0 -8px; padding: 0 8px 6px; }
+.mk-pl-seta { font-style: normal; color: var(--suave); font-size: .7rem; margin-left: 2px; }
+.mk-pl-notas { border-left: 3px solid var(--verde); padding-left: 8px; margin: 2px 0 4px; }
+.mk-pl-notas-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: .74rem; color: var(--suave); font-weight: 600; margin-bottom: 4px; }
+.mk-pl-notas-top .mk-zip { width: auto; margin: 0; padding: 4px 10px; font-size: .72rem; }
+.mk-pl-fechar { display: block; width: 100%; border: 0; background: none; color: var(--suave); font-size: .74rem; padding: 6px 0 2px; }
