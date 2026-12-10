@@ -88,6 +88,7 @@
     const emps = (v.empreendimentos || []).filter((e) => e.vendasAno || e.distratosAno);
     return `<section class="card pc-card">
       <h3>Vendas e distratos</h3>
+      ${v.aviso ? `<p class="pc-aviso">${esc(v.aviso)}</p>` : ""}
       <div class="pc-kpis">
         <div><small>Vendas no mês</small><b>${int(v.mes.vendas)}</b><span>${curto(v.mes.vgv)}</span></div>
         <div><small>Vendas em ${ano}</small><b>${int(v.ano.vendas)}</b><span>${curto(v.ano.vgv)}</span></div>
@@ -228,7 +229,7 @@
     else {
       corpo = `<div class="vd-barra"><span>${esc(d.parceria.nome)}${d.posicaoEm ? " · posição de " + dataBr(d.posicaoEm) : ""}</span><button type="button" id="pc-atualizar">${atual.carregando ? "Atualizando…" : "Atualizar"}</button></div>
         ${atual.erro ? `<p class="cp-erro">${esc(atual.erro)}</p>` : ""}
-        ${htmlVendas(d.vendas)}${htmlEstoque(d.estoque)}${htmlRecebiveis(d.recebiveis)}${htmlInad(d.inadimplencia)}${htmlAcessos()}
+        ${htmlVendas(Object.assign({}, d.vendas, { aviso: d.avisoVendas }))}${htmlEstoque(d.estoque)}${htmlRecebiveis(d.recebiveis)}${htmlInad(d.inadimplencia)}${htmlAcessos()}
         <details class="rk-regra"><summary>De onde vem</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
     }
     raiz.innerHTML = seletor + corpo;
