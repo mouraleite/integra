@@ -230,6 +230,7 @@ function criarOrionAnalise(cfg) {
     return pares;
   },
 
+  /** Sem botão na tela desde 10/12/2026 (pedido do Marcelo): se a compilação mudar, recolocar o botão ao lado do Calcular. */
   async carregarDep2027(arquivo) {
     if (!arquivo) return;
     try {
@@ -581,7 +582,7 @@ function criarOrionAnalise(cfg) {
         <div class="ofg-f"><label class="ml-emp-filter-label">Corte YTD</label><select class="idx-select" onchange="${NOME}.set('corte', this.value)">${this.MESES.map((m, i) => op(i + 1, m.charAt(0) + m.slice(1).toLowerCase(), corte)).join("")}</select></div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Comparar com</label><select class="idx-select" onchange="${NOME}.set('base', this.value)">${op("orcamento", "Orçado " + (Number(this.ano) + 1) + " (próximo ano)", this.base)}${op("forecast", "Forecast " + (Number(this.ano) + 1) + " (mesma versão)", this.base)}${op("orcamento_ano", "Orçado " + this.ano + " (mesmo ano)", this.base)}</select></div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Versão do forecast</label><select class="idx-select" onchange="${NOME}.set('versao', this.value)">${vs.map((v, i) => op(v.descricao, this.C().rotuloVersao(v.descricao, "forecast"), this.versao || (i === 0 ? v.descricao : ""))).join("") || "<option>sem forecast</option>"}</select></div>
-        <div class="ofg-acao">${cfg.grupoPermitido && this.ehAdmin() ? `<label class="btn btn-secondary" style="margin-right:8px;cursor:pointer" title="Planilha 'Compilação de orçamentos com Deptos - 2027' (aba Importação, coluna Departamento). Só diz o departamento de cada centro de custo × conta: os valores continuam os do orçamento 2027 do Integra.${this.dep2027 && this.dep2027.versao ? " Última carga: " + this.esc(this.dep2027.atualizadoPor || "") + (this.dep2027.atualizadoEm ? " em " + this.dep2027.atualizadoEm.toLocaleString("pt-BR") : "") : ""}">Departamentos do orçado 2027<input type="file" accept=".xlsx,.xlsm" style="display:none" onchange="${NOME}.carregarDep2027(this.files[0]); this.value=''"></label>` : ""}<button type="button" class="btn btn-primary" ${this.carregando || !this.cabs.forecasts ? "disabled" : ""} onclick="${NOME}.calcular()">${this.carregando ? "Calculando..." : "Calcular"}</button></div>
+        <div class="ofg-acao"><button type="button" class="btn btn-primary" ${this.carregando || !this.cabs.forecasts ? "disabled" : ""} onclick="${NOME}.calcular()">${this.carregando ? "Calculando..." : "Calcular"}</button></div>
       </div>
       ${this.erro ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:12px">${this.esc(this.erro)}</div>` : ""}
       ${this.dados && this.dados.avisos.length ? `<div style="padding:8px 12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;margin-bottom:10px;font-size:0.78rem">${this.dados.avisos.map((x) => this.esc(x)).join("<br>")}</div>` : ""}
