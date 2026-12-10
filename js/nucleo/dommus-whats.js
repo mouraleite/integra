@@ -51,8 +51,31 @@ window.DommusWhats = {
       empreendimento: this.nomeEmpreendimento(c.enterpriseName || c.costCenterName
         || this.nomeDoCentro(c.costCenterId || (window.AppState && window.AppState.currentCostCenterId))),
       cidade: String(c.city || "").trim(),
-      titulo: String(o.saleId || c.saleId || "").trim()
+      titulo: String(o.saleId || c.saleId || "").trim(),
+      vencimento: this.vencimentoMaisAntigo(c)
     };
+  },
+
+  // Vencimento da parcela em aberto mais antiga: hoje menos os dias de atraso do cliente na fila (dd/mm/aaaa).
+  vencimentoMaisAntigo(c) {
+    const dias = Number(c && c.maxDaysDelay) || 0;
+    if (!(dias > 0)) return "";
+    const d = new Date();
+    d.setDate(d.getDate() - dias);
+    return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear();
+  },
+
+  // Valor de uma variável do template pelo nome dela no Conecta.
+  valorDaTag(k, dados) {
+    const n = String(k || "").toLowerCase();
+    if (/^(nome|primeiro_nome|primeiro_nome_cliente|nome_primeiro)$/.test(n)) return dados.primeiro_nome;
+    if (/^(nome_cliente|nome_completo|cliente)$/.test(n)) return dados.nome;
+    if (/^(empreendimento|loteamento)$/.test(n)) return dados.empreendimento;
+    if (/^(unidade|lote)$/.test(n)) return dados.unidade;
+    if (/^(titulo|contrato)$/.test(n)) return dados.titulo;
+    if (/^(cidade)$/.test(n)) return dados.cidade;
+    if (/^(data_generica|data|data_vencimento|vencimento)$/.test(n)) return dados.vencimento;
+    return "";
   },
 
   /* 10/12/2026: a fila (rawClientList) só traz o código do centro de custo; o nome vem do cache do Sienge ou da tabela fixa. */
@@ -105,6 +128,7 @@ window.DommusWhats = {
       <div class="cxr-mcorpo dmw-corpo">
         <label class="dmw-rot">Template aprovado<select id="dmw-tpl" class="cem-campo"><option value="">Carregando…</option></select></label>
         <p class="cxr-sub" style="margin:4px 0 0">📱 Sai do número fixo da central: <b>4020-2109</b> · template aprovado no Conecta Dommus.</p>
+        <p id="dmw-previa" class="cxr-sub" style="margin:6px 0 0;white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:6px 8px" hidden></p>
         <div id="dmw-vars"></div>
         <label class="dmw-rot">Retorno na agenda<input id="dmw-retorno" class="cem-campo" type="date" value="${this.esc(retornoPadrao)}"></label>
         <label class="dmw-rot">PDF para mandar depois do template (opcional)<input id="dmw-pdf" type="file" accept="application/pdf"></label>
@@ -133,6 +157,21 @@ window.DommusWhats = {
       });
     };
     pintarVars();
+    // Ao escolher o template: as variáveis passam a ser as dele, já preenchidas com os dados do cliente.
+    let tagsDoTemplate = [];
+    sel.addEventListener("change", () => {
+      const t = (this.templates || []).find((x) => String(x.id) === String(sel.value));
+      const previa = ov.querySelector("#dmw-previa");
+      previa.hidden = !(t && t.texto);
+      previa.textContent = t && t.texto ? t.texto : "";
+      tagsDoTemplate = t && Array.isArray(t.tags) ? t.tags : [];
+      if (!tagsDoTemplate.length) return;
+      lerVars();
+      const antes = Object.assign({}, vars);
+      Object.keys(vars).forEach((k) => delete vars[k]);
+      tagsDoTemplate.forEach((k) => { vars[k] = antes[k] || this.valorDaTag(k, dados) || ""; });
+      pintarVars();
+    });
     const carregar = async () => {
       try {
         if (!this.templates) this.templates = (await this.chamar({ acao: "templates" })).templates || [];
@@ -179,6 +218,8 @@ window.DommusWhats = {
       lerVars();
       const tags = {};
       Object.entries(vars).forEach(([k, v]) => { if (k) tags[k] = v; });
+      const vazias = tagsDoTemplate.filter((k) => !String(tags[k] == null ? "" : tags[k]).trim());
+      if (vazias.length) { msg.textContent = "Preencha: " + vazias.join(", ") + "."; return; }
       let anexo = null;
       const f = ov.querySelector("#dmw-pdf").files[0];
       if (f) {

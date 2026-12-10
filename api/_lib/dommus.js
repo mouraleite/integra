@@ -311,6 +311,25 @@ async function testar() {
   return saida;
 }
 
+/* 10/12/2026: variáveis do template entre colchetes duplos ([[data_generica]]): o Dommus recusa o envio se faltar alguma.
+   O formato do template não é documentado, então procura no objeto inteiro. */
+function resumoTemplate(t) {
+  const bruto = JSON.stringify(t || {});
+  const tags = [];
+  (bruto.match(/\[\[\s*([\w.-]+)\s*\]\]/g) || []).forEach((m) => {
+    const k = m.replace(/[[\]\s]/g, "");
+    if (k && tags.indexOf(k) < 0) tags.push(k);
+  });
+  const campos = ["corpo", "texto", "conteudo", "mensagem", "body", "template", "text"];
+  let texto = "";
+  for (const c of campos) { if (t && typeof t[c] === "string" && t[c].trim()) { texto = t[c]; break; } }
+  if (!texto && t && Array.isArray(t.components)) {
+    const b = t.components.find((x) => x && typeof x.text === "string");
+    if (b) texto = b.text;
+  }
+  return { id: t.id, nome: t.nome, tags, texto: String(texto || "").slice(0, 1500) };
+}
+
 /* ---------- rotina: respostas do cliente e anexos pendentes ---------- */
 async function rotina() {
   const desde = new Date(Date.now() - 15 * 86400000).toISOString();
@@ -423,14 +442,14 @@ async function handler(req, res) {
         if (outro && outro !== ref) {
           lista = await etapa("Templates do WhatsApp (GET /atendimento/" + outro + "/whatsapp/templates)", () => dommus.templates(outro));
           await gravarConfig({ atendimentoRef: outro }).catch(() => {});
-          return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })), numero: "4020-2109" });
+          return responder(res, 200, { templates: lista.map(resumoTemplate), numero: "4020-2109" });
         }
         // O "Processo" que aparece na tela do Conecta (ex.: 00358) não é o id da API: o 358 também deu 404.
         const lst = porque ? " A busca automática de atendimentos também falhou: " + porque + "." : (outro ? "" : " A busca automática não achou atendimentos do número da empresa nos últimos 30 dias.");
         throw new Error("O número " + ref + " não é um id de atendimento da API do Dommus (404)." + lst + " Use o COD ATENDIMENTO (1ª coluna do Filtro de pesquisa do Conecta, ex.: 146547) de um atendimento de WhatsApp do número da empresa, não o COD PROCESSO, e informe esse número aqui.");
       }
       if (!cfg.atendimentoRef) await gravarConfig({ atendimentoRef: ref }).catch(() => {});
-      return responder(res, 200, { templates: lista.map((t) => ({ id: t.id, nome: t.nome })), numero: "4020-2109" });
+      return responder(res, 200, { templates: lista.map(resumoTemplate), numero: "4020-2109" });
     }
     if (acao === "enviar") {
       const quem = String(req.integraEmail || "").toLowerCase();
