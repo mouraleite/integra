@@ -209,3 +209,21 @@ b.pos { color: #15803d; }
 .mk-cat { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; padding: 6px 0; border-top: 1px solid #edf1ef; }
 .mk-cat span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-item-num b.neg { color: #b91c1c; }
+/* 10/12/2026: Estoque (estoque.js) */
+.es-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.es-card { border: 1px solid var(--borda); background: #fff; border-radius: 12px; padding: 10px 6px; text-align: center; font: inherit; color: var(--texto); }
+.es-card b { display: block; font-size: 1.5rem; line-height: 1.1; }
+.es-card span { font-size: 0.7rem; color: var(--suave); font-weight: 600; }
+.es-card.d b { color: #15803d; } .es-card.r b { color: #b45309; } .es-card.c b { color: #4338ca; }
+.es-card.on { border-width: 2px; }
+.es-card.d.on { border-color: #15803d; background: #f0fdf4; } .es-card.r.on { border-color: #b45309; background: #fffbeb; } .es-card.c.on { border-color: #4338ca; background: #eef2ff; }
+.es-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; white-space: normal; }
+.es-t { font-style: normal; font-size: 0.64rem; font-weight: 700; border-radius: 6px; padding: 1px 6px; }
+.es-t.d { background: #dcfce7; color: #15803d; } .es-t.r { background: #fef3c7; color: #b45309; } .es-t.c { background: #e0e7ff; color: #4338ca; }
+.es-corpo { background: #f8faf9; border-top: 1px solid var(--borda); padding: 6px 12px 10px; }
+.es-sub { font-size: 0.72rem; font-weight: 700; color: var(--suave); margin: 8px 0 6px; }
+.es-lotes { display: flex; flex-wrap: wrap; gap: 6px; }
+.es-lote { background: #fff; border: 1px solid var(--borda); border-left: 3px solid #15803d; border-radius: 8px; padding: 4px 8px; font-size: 0.78rem; }
+.es-lote.r { border-left-color: #b45309; } .es-lote.c { border-left-color: #4338ca; }
+.es-lote small { display: block; font-size: 0.62rem; color: var(--suave); }
+.nav-inf button { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.66rem; }
