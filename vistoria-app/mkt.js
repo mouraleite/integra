@@ -11,7 +11,7 @@
 
   const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", emp: "", graficos: [], notas: {}, zip: "", zipTxt: "", gv: null, autoRefeito: false, aba: "resumo", f: null, painel: "", buscaCred: "", mostrarPag: 40,
     // 10/12/2026: filtros recolhidos; plano aberto mostra as notas logo abaixo da barra dele.
-    fAberto: false, planoAberto: "", mostrarPl: 20, zipOnde: "" };
+    fAberto: false, planoAberto: "", mostrarPl: 20, zipOnde: "", nPlanos: 5 };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const rs = (n) => num(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -208,7 +208,8 @@
     // Barras por plano: seguem credor e período (não o filtro de plano, para dar para marcar outros).
     const porPlano = {};
     filtrar(e, true).forEach(({ p, plano }) => { porPlano[plano] = (porPlano[plano] || 0) + num(p[6]); });
-    const barras = cs.map((c) => ({ c, v: f.credores.length || f.de || f.ate ? (porPlano[c.nome] || 0) : num(c.realizado) })).filter((x) => x.v > 0 || (!f.credores.length && !f.de && !f.ate && num(x.c.comprometido) > 0));
+    const barras = cs.map((c) => ({ c, v: f.credores.length || f.de || f.ate ? (porPlano[c.nome] || 0) : num(c.realizado) })).filter((x) => x.v > 0 || (!f.credores.length && !f.de && !f.ate && num(x.c.comprometido) > 0))
+      .sort((a, b) => b.v - a.v || num(b.c.comprometido) - num(a.c.comprometido)); // mais expressivos primeiro
     const somaB = barras.reduce((t, x) => t + x.v, 0) || 1, maior = Math.max(1, ...barras.map((x) => x.v));
     const semFiltroExtra = !f.credores.length && !f.de && !f.ate;
 
@@ -256,11 +257,13 @@
         </div>
       </div>` : ""}
       <div class="card"><div class="vd-tit">Gasto por plano financeiro</div>
-        ${barras.map((x) => { const ab = est.planoAberto === x.c.nome; return `<div class="mk-pl${ab ? " aberto" : ""}"><button type="button" class="mk-conta-btn mk-plano${ab ? " on" : ""}" data-pl-barra="${esc(x.c.nome)}">
+        ${barras.slice(0, Math.max(est.nPlanos, barras.findIndex((x) => x.c.nome === est.planoAberto) + 1)).map((x) => { const ab = est.planoAberto === x.c.nome; return `<div class="mk-pl${ab ? " aberto" : ""}"><button type="button" class="mk-conta-btn mk-plano${ab ? " on" : ""}" data-pl-barra="${esc(x.c.nome)}">
           <div class="mk-conta-top"><span>${esc(x.c.nome)}</span><b>${mi(x.v)} <em class="mk-pl-seta">${ab ? "▴" : "▾"}</em></b></div>
           <div class="mk-conta-barra"><i style="width:${(x.v / maior * 100).toFixed(1)}%"></i></div>
           <small>${pct(x.v / somaB * 100)} do gasto${semFiltroExtra && num(x.c.comprometido) ? " · + " + mi(x.c.comprometido) + " comprometido" : ""}</small>
         </button>${ab ? htmlDoPlano(x.c.nome) : ""}</div>`; }).join("") || `<p class="mk-pag-vazio">Nada pago com esses filtros.</p>`}
+        ${barras.length > est.nPlanos ? `<button type="button" class="mk-mais" id="mk-mais-planos">Ver mais ${Math.min(5, barras.length - est.nPlanos)} planos (${barras.length - est.nPlanos} restantes)</button>`
+          : barras.length > 5 ? `<button type="button" class="mk-mais" id="mk-menos-planos">Mostrar só os 5 maiores</button>` : ""}
         <small class="ob-nota">Toque num plano para ver as notas dele logo abaixo.</small>
       </div>
       <div class="card mk-pags-card">
@@ -324,26 +327,97 @@
       setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 60000);
     });
   }
-  /* 10/12/2026: a nota abre como PDF numa aba nova (antes pedia para compartilhar). A aba é aberta já no toque,
-     senão o celular bloqueia; quando o arquivo chega, ela vai para o PDF. Mais de um anexo: o 1º abre, os outros baixam. */
+  /* 10/12/2026: a nota abre dentro do app, num visualizador por cima da tela (PDF desenhado com o pdf.js, imagem
+     como imagem). Antes abria numa aba nova com o arquivo da memória do app, e no celular (app instalado) essa aba
+     não enxerga o arquivo e dá erro. Botão Baixar salva o arquivo; Voltar do celular fecha. */
+  const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+  function carregarPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return new Promise((ok, falha) => {
+      const sc = document.createElement("script");
+      sc.src = PDFJS + "pdf.min.js";
+      sc.onload = () => { if (!window.pdfjsLib) return falha(new Error("leitor de PDF")); window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js"; ok(window.pdfjsLib); };
+      sc.onerror = () => falha(new Error("Não foi possível carregar o leitor de PDF."));
+      document.head.appendChild(sc);
+    });
+  }
+  let vis = null;
+  function fecharVis(doVoltar) {
+    if (!vis) return;
+    const v = vis; vis = null;
+    v.el.remove(); document.body.classList.remove("mk-vis-aberto");
+    v.urls.forEach((u) => URL.revokeObjectURL(u));
+    window.removeEventListener("popstate", v.pop);
+    if (!doVoltar && history.state && history.state.mkVis) history.back();
+  }
+  function abrirVis(titulo) {
+    fecharVis();
+    const el = document.createElement("div");
+    el.className = "mk-vis";
+    el.innerHTML = `<div class="mk-vis-top"><button type="button" class="mk-vis-x" aria-label="Fechar">✕</button><b class="mk-vis-nome">Nota do título ${esc(titulo)}</b><button type="button" class="mk-vis-baixar" disabled>Baixar</button></div>
+      <div class="mk-vis-corpo"><div class="carregando"><div class="giro"></div>Abrindo a nota…</div></div>`;
+    document.body.appendChild(el); document.body.classList.add("mk-vis-aberto");
+    const pop = () => fecharVis(true);
+    vis = { el, urls: [], pop, titulo };
+    try { history.pushState({ mkVis: 1 }, "", location.href); window.addEventListener("popstate", pop); } catch (e) {}
+    el.querySelector(".mk-vis-x").onclick = () => fecharVis();
+    return vis;
+  }
+  async function mostrarNoVis(v, arq) {
+    if (vis !== v) return;
+    const corpo = v.el.querySelector(".mk-vis-corpo");
+    v.el.querySelector(".mk-vis-nome").textContent = arq.length > 1 ? arq[0].nome + " (+" + (arq.length - 1) + ")" : arq[0].nome;
+    const bx = v.el.querySelector(".mk-vis-baixar");
+    bx.disabled = false; bx.onclick = () => entregar(arq);
+    corpo.innerHTML = "";
+    for (const a of arq) {
+      if (vis !== v) return;
+      const caixa = document.createElement("div");
+      caixa.className = "mk-vis-arq";
+      if (arq.length > 1) caixa.innerHTML = `<div class="mk-vis-arq-n">${esc(a.nome)}</div>`;
+      corpo.appendChild(caixa);
+      const ehPdf = /\.pdf$/i.test(a.nome) || /pdf/i.test(a.blob.type);
+      const ehImg = /\.(png|jpe?g|gif|webp|bmp)$/i.test(a.nome) || /^image\//i.test(a.blob.type);
+      if (ehImg) {
+        const u = URL.createObjectURL(a.blob); v.urls.push(u);
+        const img = document.createElement("img"); img.src = u; img.alt = a.nome; img.className = "mk-vis-pag";
+        caixa.appendChild(img);
+        continue;
+      }
+      if (!ehPdf) { caixa.insertAdjacentHTML("beforeend", `<p class="mk-vis-aviso">Este arquivo não tem visualização no celular. Toque em Baixar.</p>`); continue; }
+      try {
+        const lib = await carregarPdfJs();
+        const doc = await lib.getDocument({ data: new Uint8Array(await a.blob.arrayBuffer()) }).promise;
+        const larg = Math.min(corpo.clientWidth || window.innerWidth, 1000) - 16;
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        for (let n = 1; n <= doc.numPages; n++) {
+          if (vis !== v) return;
+          const pag = await doc.getPage(n);
+          const base = pag.getViewport({ scale: 1 });
+          const vp = pag.getViewport({ scale: larg / base.width * dpr });
+          const cv = document.createElement("canvas");
+          cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+          cv.className = "mk-vis-pag"; cv.style.width = larg + "px";
+          caixa.appendChild(cv);
+          await pag.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+        }
+      } catch (e) {
+        caixa.insertAdjacentHTML("beforeend", `<p class="mk-vis-aviso">Não deu para mostrar o PDF aqui (${esc((e && e.message) || "erro")}). Toque em Baixar para abrir no celular.</p>`);
+      }
+    }
+  }
   async function baixarNota(titulo, nome) {
-    let aba = null;
-    try {
-      aba = window.open("", "_blank");
-      if (aba) aba.document.write('<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Nota</title><p style="font:16px sans-serif;padding:24px;color:#334155">Abrindo a nota…</p>');
-    } catch (e) { aba = null; }
+    const v = abrirVis(titulo);
     est.notas[titulo] = "baixando"; pintarContas();
     const arq = await arquivosDoTitulo(titulo, nome).catch(() => null);
     est.notas[titulo] = arq == null ? "erro" : !arq.length ? "sem" : "";
     pintarContas();
-    if (!arq || !arq.length) { if (aba) aba.close(); return; }
-    const [primeiro, ...resto] = arq;
-    const tipo = /\.pdf$/i.test(primeiro.nome) ? "application/pdf" : (primeiro.blob.type || "application/octet-stream");
-    const url = URL.createObjectURL(new File([primeiro.blob], primeiro.nome, { type: tipo }));
-    setTimeout(() => URL.revokeObjectURL(url), 10 * 60000);
-    if (aba && !aba.closed) aba.location.href = url;
-    else entregar([primeiro]);
-    if (resto.length) entregar(resto);
+    if (vis !== v) return;
+    if (!arq || !arq.length) {
+      v.el.querySelector(".mk-vis-corpo").innerHTML = `<p class="mk-vis-aviso">${arq ? "Este título não tem nota anexada no Sienge." : "Não foi possível buscar a nota no Sienge agora. Feche e tente de novo."}</p>`;
+      return;
+    }
+    await mostrarNoVis(v, arq);
   }
   function carregarJsZip() {
     if (window.JSZip) return Promise.resolve();
@@ -469,6 +543,8 @@
       if (alvo && alvo.getBoundingClientRect().top < 60) alvo.scrollIntoView({ block: "start", behavior: "smooth" });
     }; });
     const fb = r.querySelector("#mk-fbtn"); if (fb) fb.onclick = () => { est.fAberto = !est.fAberto; if (!est.fAberto) est.painel = ""; pintarContas(); };
+    const maisPlanos = r.querySelector("#mk-mais-planos"); if (maisPlanos) maisPlanos.onclick = () => { est.nPlanos += 5; pintarContas(); };
+    const menosPlanos = r.querySelector("#mk-menos-planos"); if (menosPlanos) menosPlanos.onclick = () => { est.nPlanos = 5; pintarContas(); };
     const maisPl = r.querySelector("#mk-mais-pl"); if (maisPl) maisPl.onclick = () => { est.mostrarPl += 20; pintarContas(); };
     const ligarCred = () => r.querySelectorAll("[data-cr]").forEach((b) => { b.onchange = () => { alterna(f.credores, b.getAttribute("data-cr")); muda(); }; });
     ligarCred();
@@ -511,7 +587,7 @@
       const ir = (cc) => {
         if (!cc || cc === est.emp) return;
         est.emp = cc;
-        est.f = null; est.painel = ""; est.mostrarPag = 40; est.planoAberto = ""; est.fAberto = false;
+        est.f = null; est.painel = ""; est.mostrarPag = 40; est.planoAberto = ""; est.fAberto = false; est.nPlanos = 5;
         try { localStorage.setItem(CHAVE_EMP, est.emp); } catch (x) {}
         pintar();
       };
