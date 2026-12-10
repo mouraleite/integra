@@ -1,7 +1,8 @@
 /*
- * App de vistorias (instalável no celular).
+ * Integra no celular (instalável no iPhone e no Android, sem loja). Começou como o app de vistorias.
  * - Entra com a conta Microsoft da Moura Leite (o mesmo aplicativo do Azure usado pelo Integra).
- * - Só libera quem está no cadastro de usuários do Integra, ativo e marcado como de construção.
+ * - Só libera quem está no cadastro de usuários do Integra e ativo. Cada aba segue o perfil do Integra
+ *   (MODULOS abaixo): Vistoria (marcado como de construção ou menu Vistoria) e Vendas (Dashboard Comercial).
  * - Dados no Supabase (supabase-client.js + dados-nucleo/dados-engenharia), com o token Microsoft deste app.
  * - Mostra as vistorias atribuídas a essa pessoa em "Vistoria (app)" no Integra (campo app.responsavelEmail).
  * - "Fazer vistoria" abre a mesma página de fotos do link (vistoria.html?id=...&app=1): o Integra valida igual.
@@ -15,7 +16,18 @@
   };
   const URL_APP = window.location.origin + "/vistoria-app/";
   const raiz = document.getElementById("raiz");
-  const estado = { aba: "novas", conta: null, usuario: null, vistorias: [] };
+  const estado = { aba: "novas", tela: "inicio", conta: null, usuario: null, perms: {}, admin: false, vistorias: [], carregouVistorias: false };
+
+  /* Módulos do app. pode(): mesma regra do menu do Integra (perfil em public.perfis; administrador vê tudo).
+     Para um módulo novo: incluir aqui e criar a tela (como vendas.js). */
+  const temAcao = (perms, base) => ["_acessar", "_visualizar", "_editar"].some((a) => perms[base + a] === true);
+  const MODULOS = [
+    { id: "vistoria", nome: "Vistoria", icone: "📷", texto: "Vistorias de lotes atribuídas a você",
+      pode: (u, perms) => !!u.check_construction || perms.mod_vistoria === true },
+    { id: "vendas", nome: "Vendas", icone: "📈", texto: "Vendas e distratos do mês e do ano",
+      pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") }
+  ];
+  const liberados = () => MODULOS.filter((m) => estado.admin || m.pode(estado.usuario, estado.perms));
   let msalApp = null;
 
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -81,22 +93,52 @@
   function telaEntrar(erro) {
     raiz.innerHTML = `<div class="entrar">
       <img src="/vistoria-app/icone-192.png" alt="">
-      <h1>Vistorias</h1>
-      <p>Entre com a sua conta Microsoft da Moura Leite para ver as vistorias atribuídas a você.</p>
+      <h1>Integra</h1>
+      <p>Entre com a sua conta Microsoft da Moura Leite.</p>
       <button type="button" class="btn grande" id="entrar">Entrar com Microsoft</button>
       ${erro ? `<div class="erro">${esc(erro)}</div>` : ""}
+      ${dicaInstalar()}
     </div>`;
     document.getElementById("entrar").onclick = entrar;
+    ligarInstalar();
   }
 
   function telaAviso(titulo, texto) {
     raiz.innerHTML = `<header>
         <img src="/vistoria-app/icone-192.png" alt="">
-        <div class="tit"><b>Vistorias</b><span>${esc(estado.conta ? estado.conta.username : "")}</span></div>
+        <div class="tit"><b>Integra</b><span>${esc(estado.conta ? estado.conta.username : "")}</span></div>
         <button type="button" id="sair">Sair</button>
       </header>
       <main><div class="aviso"><b>${esc(titulo)}</b>${esc(texto)}</div></main>`;
     document.getElementById("sair").onclick = sair;
+  }
+
+  /* Instalar na tela inicial: Android usa o aviso do Chrome (beforeinstallprompt); iPhone só pelo Safari › Compartilhar. */
+  let pedidoInstalar = null;
+  window.addEventListener("beforeinstallprompt", (ev) => { ev.preventDefault(); pedidoInstalar = ev; ligarInstalar(); });
+  const instalado = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+  const ehIphone = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  function dicaInstalar() {
+    if (instalado()) return "";
+    if (ehIphone()) {
+      return `<div class="instalar"><b>Instale na tela inicial</b>No Safari, toque em <span class="ic">Compartilhar</span> (quadrado com seta) e depois em <span class="ic">Adicionar à Tela de Início</span>.</div>`;
+    }
+    return `<div class="instalar" id="instalar-box"><b>Instale na tela inicial</b>
+      <span id="instalar-txt">No Chrome, toque no menu ⋮ e em <span class="ic">Instalar app</span> (ou "Adicionar à tela inicial").</span>
+      <button type="button" class="btn" id="instalar-btn" hidden>Instalar o Integra</button></div>`;
+  }
+  function ligarInstalar() {
+    const b = document.getElementById("instalar-btn");
+    if (!b || !pedidoInstalar) return;
+    b.hidden = false;
+    const t = document.getElementById("instalar-txt");
+    if (t) t.hidden = true;
+    b.onclick = async () => {
+      try { pedidoInstalar.prompt(); await pedidoInstalar.userChoice; } catch (e) {}
+      pedidoInstalar = null;
+      const box = document.getElementById("instalar-box");
+      if (box) box.remove();
+    };
   }
 
   async function entrar() {
@@ -136,6 +178,16 @@
     // where("app.responsavelEmail", "==", email) -> coluna achatada app_responsavel_email (mapas-engenharia.js).
     estado.vistorias = await window.DadosEngenharia.tabela("vistorias")
       .listar({ filtros: [["app_responsavel_email", "eq", estado.usuario.email]] });
+    estado.carregouVistorias = true;
+  }
+
+  /** Permissões do perfil do usuário (public.perfis.permissoes), as mesmas que montam o menu do Integra. */
+  async function lerPermissoes(perfil) {
+    const nome = String(perfil || "").trim();
+    if (!nome) return {};
+    const r = await window.sb.from("perfis").select("permissoes").eq("nome", nome).limit(1);
+    const linha = r && r.data && r.data[0];
+    return (linha && linha.permissoes && typeof linha.permissoes === "object") ? linha.permissoes : {};
   }
 
   function rotuloLote(v) {
@@ -143,7 +195,9 @@
     return unidade && !/^n\/d$/i.test(unidade) ? unidade : "Unidade não informada";
   }
 
-  function pintar() {
+  const contarNovas = () => estado.vistorias.filter((v) => v.status === "aguardando_fotos").length;
+
+  function htmlVistoria() {
     const novas = estado.vistorias.filter((v) => v.status === "aguardando_fotos")
       .sort((a, b) => String(a.cidade || "").localeCompare(String(b.cidade || ""), "pt")
         || String(a.empreendimento || "").localeCompare(String(b.empreendimento || ""), "pt")
@@ -184,25 +238,85 @@
       });
     }
 
-    raiz.innerHTML = `<header>
-        <img src="/vistoria-app/icone-192.png" alt="">
-        <div class="tit"><b>Olá, ${esc(primeiroNome(estado.usuario.nome))}</b><span>Minhas vistorias</span></div>
-        <button type="button" id="sair">Sair</button>
-      </header>
-      <main>
-        <div class="abas">
+    return `<div class="abas">
           <button type="button" data-aba="novas" class="${estado.aba === "novas" ? "on" : ""}">Novas<span class="qtd">${novas.length}</span></button>
           <button type="button" data-aba="feitas" class="${estado.aba === "feitas" ? "on" : ""}">Realizadas<span class="qtd">${feitas.length}</span></button>
         </div>
         <div class="barra"><span>Atualizado às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="atualizar">Atualizar</button></div>
-        ${corpo}
-      </main>`;
+        ${corpo}`;
+  }
+
+  function htmlInicio() {
+    const mods = liberados();
+    return `<div class="ola">Olá, ${esc(primeiroNome(estado.usuario.nome))}</div>
+      <div class="mods">${mods.map((m) => {
+        const qtd = m.id === "vistoria" && estado.carregouVistorias ? contarNovas() : 0;
+        return `<button type="button" class="mod" data-ir="${m.id}">
+          <span class="mod-ic">${m.icone}</span>
+          <span class="mod-tx"><b>${esc(m.nome)}</b><small>${esc(m.texto)}</small></span>
+          ${qtd ? `<span class="qtd">${qtd}</span>` : ""}
+        </button>`;
+      }).join("")}</div>
+      <p class="rodape-ini">Mais menus do Integra vão chegar aqui aos poucos.</p>
+      ${dicaInstalar()}`;
+  }
+
+  const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas" };
+
+  /** Monta a tela atual: cabeçalho, conteúdo e o menu inferior (Início + módulos liberados). */
+  function pintar() {
+    const mods = liberados();
+    if (estado.tela !== "inicio" && !mods.some((m) => m.id === estado.tela)) estado.tela = "inicio";
+    let conteudo = "";
+    if (estado.tela === "vistoria") conteudo = htmlVistoria();
+    else if (estado.tela === "vendas") conteudo = `<div id="vd-root"></div>`;
+    else conteudo = htmlInicio();
+    const novas = estado.carregouVistorias ? contarNovas() : 0;
+    const nav = [{ id: "inicio", nome: "Início", icone: "🏠" }].concat(mods).map((m) => `<button type="button" data-ir="${m.id}" class="${estado.tela === m.id ? "on" : ""}">
+        <span class="nav-ic">${m.icone}</span>${esc(m.nome)}${m.id === "vistoria" && novas ? `<span class="nav-qtd">${novas}</span>` : ""}
+      </button>`).join("");
+
+    raiz.innerHTML = `<header>
+        <img src="/vistoria-app/icone-192.png" alt="">
+        <div class="tit"><b>${esc(TITULOS[estado.tela] || "Integra")}</b><span>${esc(estado.usuario.email)}</span></div>
+        <button type="button" id="sair">Sair</button>
+      </header>
+      <main class="com-nav">${conteudo}</main>
+      <nav class="nav-inf">${nav}</nav>`;
     document.getElementById("sair").onclick = sair;
-    document.getElementById("atualizar").onclick = recarregar;
-    raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { estado.aba = b.getAttribute("data-aba"); pintar(); }; });
+    raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
+    if (estado.tela === "vistoria") {
+      document.getElementById("atualizar").onclick = recarregar;
+      raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { estado.aba = b.getAttribute("data-aba"); pintar(); }; });
+    }
+    if (estado.tela === "vendas" && window.IntegraCelularVendas) {
+      window.IntegraCelularVendas.abrir(document.getElementById("vd-root"));
+    }
+  }
+
+  /** Troca de aba pelo endereço (#vistoria, #vendas): o botão Voltar do celular também funciona. */
+  function irPara(tela) {
+    const alvo = tela && tela !== "inicio" ? "#" + tela : "#";
+    if (window.location.hash === alvo || (alvo === "#" && !window.location.hash)) { estado.tela = tela || "inicio"; abrirTela(); return; }
+    window.location.hash = alvo === "#" ? "" : alvo;
+  }
+  window.addEventListener("hashchange", () => {
+    if (!estado.usuario) return;
+    estado.tela = String(window.location.hash || "").replace(/^#/, "") || "inicio";
+    abrirTela();
+  });
+
+  async function abrirTela() {
+    if (estado.tela === "vistoria" && !estado.carregouVistorias) {
+      raiz.querySelector("main") && (raiz.querySelector("main").innerHTML = `<div class="carregando"><div class="giro"></div>Carregando vistorias…</div>`);
+      try { await carregarVistorias(); } catch (e) { telaAviso("Não foi possível carregar as vistorias", (e && e.message) || String(e)); return; }
+    }
+    pintar();
+    window.scrollTo(0, 0);
   }
 
   async function recarregar() {
+    if (estado.tela !== "vistoria") { try { await carregarVistorias(); } catch (e) {} pintar(); return; }
     const b = document.getElementById("atualizar");
     if (b) { b.disabled = true; b.textContent = "Atualizando…"; }
     try {
@@ -243,20 +357,33 @@
       await esperarDados();
       const u = await lerUsuario(email);
       const ativo = u && (!u.status || String(u.status).toUpperCase() !== "INATIVO");
-      if (!u || !ativo || !u.check_construction) {
-        telaAviso("Acesso não liberado", "Seu usuário não está liberado como vistoriador no Integra. Peça ao administrador para marcar o seu cadastro como de construção.");
+      if (!u || !ativo) {
+        telaAviso("Acesso não liberado", "Seu usuário não está ativo no Integra. Peça ao administrador para liberar o seu cadastro.");
         return;
       }
-      estado.usuario = { email: String(u.email || email).toLowerCase(), nome: u.name || estado.conta.name || email };
-      await carregarVistorias();
-      pintar();
+      estado.usuario = Object.assign({}, u, { email: String(u.email || email).toLowerCase(), nome: u.name || estado.conta.name || email });
+      const perfil = u.profile_name || u.perfil || "";
+      estado.admin = String(perfil).trim().toUpperCase() === "ADMINISTRADOR";
+      try { estado.perms = await lerPermissoes(perfil); } catch (e) { estado.perms = {}; }
+      const mods = liberados();
+      if (!mods.length) {
+        telaAviso("Acesso não liberado", "Seu perfil no Integra ainda não tem nenhum menu liberado para o celular (Vistoria ou Dashboard Comercial). Peça ao administrador.");
+        return;
+      }
+      // Só um módulo (ex.: vistoriador): abre direto nele, como o app de vistorias fazia.
+      const pedido = String(window.location.hash || "").replace(/^#/, "");
+      estado.tela = mods.some((m) => m.id === pedido) ? pedido : (mods.length === 1 ? mods[0].id : "inicio");
+      if (mods.some((m) => m.id === "vistoria")) { try { await carregarVistorias(); } catch (e) {} }
+      await abrirTela();
     } catch (e) {
-      telaAviso("Não foi possível carregar as vistorias", (e && e.message) || String(e));
+      telaAviso("Não foi possível abrir o Integra", (e && e.message) || String(e));
     }
   }
 
   // Volta para o app (por exemplo, depois de enviar uma vistoria): atualiza a lista.
-  window.addEventListener("pageshow", (ev) => { if (ev.persisted && estado.usuario) recarregar(); });
+  window.addEventListener("pageshow", (ev) => {
+    if (ev.persisted && estado.usuario && liberados().some((m) => m.id === "vistoria")) recarregar();
+  });
 
   iniciar();
 })();

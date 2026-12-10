@@ -43,6 +43,7 @@ function slimUnit(u) {
     enterpriseId: u.enterpriseId || u.costCenterId || "",
     costCenterId: u.costCenterId || u.enterpriseId || "",
     enterpriseName: u.enterpriseName || "",
+    name: u.name || "",
     privateArea: u.privateArea || u.indexedPrivateArea || u.totalArea || u.area || 0
   };
 }
@@ -59,7 +60,24 @@ function slimContract(c) {
     totalArea: c.totalArea || c.privateArea || c.indexedPrivateArea || 0,
     issueDate: String(c.issueDate || c.contractDate || c.saleDate || "").slice(0, 10),
     cancellationDate: String(c.cancellationDate || c.cancelDate || "").slice(0, 10),
-    salesContractUnits: units
+    salesContractUnits: units,
+    // 07/12/2026: campos do Dashboard Comercial (mesmo critério do Power BI: data do contrato, VGV, plano, motivo e devolução)
+    number: c.number || "",
+    contractDate: String(c.contractDate || "").slice(0, 10),
+    situation: c.situation || "",
+    companyId: c.companyId != null ? c.companyId : "",
+    companyName: c.companyName || "",
+    value: Number(c.value) || 0,
+    totalSellingValue: Number(c.totalSellingValue) || 0,
+    cancellationReason: c.cancellationReason || "",
+    cancellationPayableBillId: c.cancellationPayableBillId || null,
+    totalCancellationAmount: Number(c.totalCancellationAmount) || 0,
+    paymentConditions: (c.paymentConditions || []).map((x) => ({
+      installmentsNumber: Number(x && x.installmentsNumber) || 0,
+      totalValue: Number(x && x.totalValue) || 0,
+      totalValueInterest: Number(x && x.totalValueInterest) || 0,
+      amountPaid: Number(x && x.amountPaid) || 0
+    }))
   };
 }
 

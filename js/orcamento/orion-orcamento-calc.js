@@ -760,7 +760,21 @@
       // nome do centro: o das linhas; sem ele (linha só do realizado), o cadastro de centros de custo (o.nomeCc)
       if (gs.length) empreendimentos.push(no("centro", "E|" + cc, nome || (o.nomeCc && o.nomeCc(cc)) || cc, cc, gs));
     });
-    return { empresas, empreendimentos, total: no("total", "total", "Total", "", empresas), corte, semGrupo };
+    // o.ehProduto(cc): separa os centros em "produto" (tipo Loteamento no cadastro de Centros de Custo) e os demais.
+    // Cada centro fica numa empresa só (o.empresaDe é pelo centro), então produto + demais = total de cada empresa.
+    const ehP = typeof o.ehProduto === "function" ? (cc) => !!o.ehProduto(cc) : () => true;
+    const produtos = empreendimentos.filter((x) => ehP(x.codigo)), centros = empreendimentos.filter((x) => !ehP(x.codigo));
+    const empDoCc = new Map([...porCc.values()].map((x) => [x.cc, x.e]));
+    const conferencia = empresas.map((e) => {
+      const dela = empreendimentos.filter((x) => String((empDoCc.get(x.codigo) || {}).id) === String(e.id));
+      const sp = dela.filter((x) => ehP(x.codigo)), sc = dela.filter((x) => !ehP(x.codigo));
+      const fy = (l, k) => l.reduce((t, x) => t + x.per.fy[k], 0);
+      const r = { id: e.id, nome: e.nome, empresa_n: e.per.fy.n, empresa_ref: e.per.fy.ref, produto_n: fy(sp, "n"), produto_ref: fy(sp, "ref"), centro_n: fy(sc, "n"), centro_ref: fy(sc, "ref") };
+      r.ok = Math.abs(r.produto_n + r.centro_n - r.empresa_n) < 0.5 && Math.abs(r.produto_ref + r.centro_ref - r.empresa_ref) < 0.5;
+      return r;
+    });
+    return { empresas, empreendimentos, produtos, centros, conferencia,
+      total: no("total", "total", "Total", "", empresas), total_produtos: no("total", "total_p", "Total", "", produtos), total_centros: no("total", "total_c", "Total", "", centros), corte, semGrupo };
   }
 
   /**

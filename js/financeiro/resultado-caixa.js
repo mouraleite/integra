@@ -3202,7 +3202,7 @@ const ResultadoCaixaApp = {
             <i data-lucide="image"></i> Copiar para o PowerPoint
           </button>
           <button type="button" class="rcx-arq-btn" title="Copia as linhas da tabela (só os valores) para colar no relatório em Excel: clique na célula B da primeira linha e Ctrl+V." onclick="ResultadoCaixaApp.copiarExcel(this)">
-            <i data-lucide="sheet"></i> Copiar para o Excel
+            <i data-lucide="file-spreadsheet"></i> Copiar para o Excel
           </button>` : ""}
           <button type="button" class="rcx-arq-btn${this.arqsAberto ? " is-on" : ""}" onclick="ResultadoCaixaApp.toggleArqs()">
             <i data-lucide="files"></i> Arquivos <span class="ml-tab-count">${qtdArq}</span>
@@ -4025,8 +4025,8 @@ const ResultadoCaixaApp = {
       cinzaFcf: "#C9C9C9", cinzaSaldo: "#D9D9D9", pos: "#00A651", neg: "#FF0000", texto: "#000000", borda: "#1D5A36" };
     const FONTE = "Calibri, 'Segoe UI', Arial, sans-serif";
     const mi = (v) => (Number(v) || 0) / 1000000;
-    const n3 = (v) => mi(v).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    const m1 = (v) => mi(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " M";
+    const n3 = (v) => mi(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // 09/12/2026: 2 casas, igual à tela
+    const m1 = (v) => mi(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " M";
     const soma = (meses, de, ate, k) => { let t = 0; for (let i = de; i <= ate; i++) t += Number((meses[i - 1] || {})[k]) || 0; return t; };
 
     // Mesmo modelo da tabela da tela: linhas do DFC, saldo inicial, variação de caixa e saldo final.
@@ -4045,7 +4045,8 @@ const ResultadoCaixaApp = {
     const TW = CW.conta + nNum * CW.n + CW.tOrc + CW.tFc;
     const X0 = Math.max(0, (W - TW) / 2);
     const RH = 26.4, HDR = 53, TOPO = 183, GAP = 9;
-    const nLinhas = M.linhas.length + 3;
+    const EXP = this.linhasCaixaExport(M, dados);
+    const nLinhas = EXP.length + 3;
     const H = Math.ceil(TOPO + HDR + nLinhas * RH + GAP + 4);
     const cv = document.createElement("canvas");
     cv.width = W * S; cv.height = H * S;
@@ -4083,11 +4084,11 @@ const ResultadoCaixaApp = {
       txt("Saldo inicial", cx(0), 49, { tam: 14, al: "center" });
       txt("Variação de Caixa", cx(1), 49, { tam: 14, al: "center" });
       txt("Saldo Final", cx(2), 49, { tam: 14, al: "center" });
-      txt(m1(abertura), cx(0), 92, { tam: 44, cor: COR.cinzaNum, al: "center" });
-      txt(m1(varTotal), cx(1), 92, { peso: "bold", tam: 44, cor: varTotal >= 0 ? COR.pos : COR.neg, al: "center" });
-      txt(m1(fim), cx(2), 92, { tam: 44, cor: COR.cinzaNum, al: "center" });
+      txt(m1(abertura), cx(0), 92, { tam: 40, cor: COR.cinzaNum, al: "center" });
+      txt(m1(varTotal), cx(1), 92, { peso: "bold", tam: 40, cor: varTotal >= 0 ? COR.pos : COR.neg, al: "center" });
+      txt(m1(fim), cx(2), 92, { tam: 40, cor: COR.cinzaNum, al: "center" });
       txt("100%", cx(0), 132, { peso: "bold", tam: 18, cor: COR.cinzaNum, al: "center" });
-      const pctTxt = Math.round(pct).toLocaleString("pt-BR") + "%";
+      const pctTxt = pct.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
       const corPct = pct >= 0 ? COR.pos : COR.neg;
       g.font = "bold 18px " + FONTE;
       const lw = g.measureText(pctTxt).width;
@@ -4128,15 +4129,16 @@ const ResultadoCaixaApp = {
     let y = y0 + HDR;
     const linha = (nome, vals, estilo) => {
       if (estilo.fundo) { g.fillStyle = estilo.fundo; g.fillRect(xs[0], y, xs[xs.length - 1] - xs[0], RH); }
-      txt(nome, xs[0] + 4, y + RH / 2, { peso: "bold", tam: 12.5, cor: estilo.corNome || COR.texto });
-      vals.forEach((v, j) => txt(n3(v), xs[j + 2] - 5, y + RH / 2, { peso: "bold", tam: 12.5, cor: estilo.corNum || COR.texto, al: "right" }));
+      txt(nome, xs[0] + 4, y + RH / 2, { peso: estilo.peso || "bold", tam: estilo.tam || 12.5, cor: estilo.corNome || COR.texto });
+      vals.forEach((v, j) => txt(n3(v), xs[j + 2] - 5, y + RH / 2, { peso: estilo.peso || "bold", tam: estilo.tam || 12.5, cor: estilo.corNum || COR.texto, al: "right" }));
       y += RH;
     };
-    M.linhas.forEach((x, i) => {
-      const fcf = x.linha.tipo === "formula";
-      linha(String(x.linha.nome || "").toUpperCase(), x.vals, fcf
+    let par = 0;
+    EXP.forEach((x) => {
+      if (x.filha) { linha("     " + x.nome, x.vals, { fundo: "", peso: "normal", tam: 12 }); return; }
+      linha(x.nome, x.vals, x.fcf
         ? { fundo: COR.cinzaFcf, corNome: COR.verdeTxt, corNum: COR.verdeTxt }
-        : { fundo: i % 2 ? "" : COR.linhaClara });
+        : { fundo: par++ % 2 ? "" : COR.linhaClara });
     });
     y += GAP;
     linha("SALDO INICIAL", M.ini, { fundo: COR.cinzaSaldo, corNome: COR.verdeTxt, corNum: COR.verdeTxt });
@@ -4146,6 +4148,97 @@ const ResultadoCaixaApp = {
     g.strokeStyle = "#000000"; g.lineWidth = 1;
     [xs[iTot], xs[iTot + 1]].forEach((x) => { g.beginPath(); g.moveTo(x + 0.5, y0); g.lineTo(x + 0.5, y); g.stroke(); });
     return cv;
+  },
+
+  /**
+   * 09/12/2026: linhas que saem no PowerPoint e no Excel do Caixa ML: sem "03 Custos e despesas"
+   * e com "04 Custos" aberto no nível seguinte (repasses, projetos, obras, novas áreas...).
+   */
+  linhasCaixaExport(M, dados) {
+    const fold = (t) => this.fold(String(t || ""));
+    const todas = (dados && dados.linhas) || [];
+    const out = [];
+    M.linhas.forEach((x) => {
+      const nome = String(x.linha.nome || "").toUpperCase();
+      if (/^0?3\b/.test(nome.trim()) && /CUSTOS E DESPESAS/.test(fold(nome))) return;
+      const ehCustos = /^0?4\b/.test(nome.trim()) && /CUSTO/.test(fold(nome));
+      // 09/12/2026: no PowerPoint e no Excel os nomes saem sem o código (01, 02, 06 GCO...).
+      if (!ehCustos) { out.push({ nome: nome.replace(/^\s*[\d.]+\s*[-–]?\s*/, ""), vals: x.vals, fcf: x.linha.tipo === "formula" }); return; }
+      /* 09/12/2026: "04 Custos" não aparece; no lugar dele, as contas do nível seguinte, sem o código
+         e no mesmo alinhamento das demais linhas. */
+      const i0 = todas.indexOf(x.linha);
+      if (i0 < 0) return;
+      let nivel = null;
+      for (let i = i0 + 1; i < todas.length && todas[i].level > x.linha.level; i++) {
+        const f = todas[i];
+        if (nivel == null) nivel = f.level;
+        if (f.level !== nivel || !this.mlVisivel(f)) continue;
+        out.push({ nome: String(f.nome || "").toUpperCase().replace(/^\s*[\d.]+\s*[-–]?\s*/, ""), vals: M.valores(f.meses) });
+      }
+    });
+    return out;
+  },
+
+  /** Caixa ML: copia a tabela formatada (cores, negrito, números) para colar no Excel com Ctrl+V. */
+  copiarExcelCaixa(btn) {
+    const dados = this.mlDados;
+    const original = btn ? btn.innerHTML : "";
+    const avisar = (texto) => {
+      if (!btn) return;
+      btn.innerHTML = texto;
+      setTimeout(() => { btn.innerHTML = original; if (window.lucide) lucide.createIcons(); }, 3500);
+    };
+    if (!dados || !(dados.linhas || []).length) { alert("Abra a aba Caixa ML e espere carregar antes de copiar."); return; }
+    const sel = Number(this.mes) || 1;
+    const MES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+    const M = this.modeloCaixaMl(dados);
+    const EXP = this.linhasCaixaExport(M, dados);
+    const VERDE = "#1D5A36", LARANJA = "#E26B0A", VTXT = "#1E6B3A";
+    const F = "font-family:Calibri,Arial,sans-serif;font-size:11pt;";
+    const hd = (t, cor, extra) => `<td style="${F}background:${cor};color:#FFFFFF;font-weight:bold;text-align:center;${extra || ""}">${t}</td>`;
+    const vMi = (v) => Math.round((Number(v) || 0) / 10000) / 100;
+    const num = (v, st) => { const x = vMi(v); return `<td x:num="${x}" style="${F}mso-number-format:'0\\.00';text-align:right;${st}">${x.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>`; };
+    const sepTot = (j, n) => (j >= n - 2 ? "border-left:1px solid #000000;" : "");
+    const nNum = M.slots.length;
+    let h1 = hd("", VERDE), h2 = hd("Conta", VERDE, "text-align:left;");
+    if (sel > 1) { h1 += `<td colspan="3" style="${F}background:${VERDE};color:#FFFFFF;font-weight:bold;text-align:center;">ACUMULADO JAN - ${MES[sel - 2]}</td>`; h2 += ["ORÇ.", "REAL", "Var. $"].map((t) => hd(t, VERDE, "text-align:right;")).join(""); }
+    h1 += `<td colspan="3" style="${F}background:${VERDE};color:#FFFFFF;font-weight:bold;text-align:center;">${MES[sel - 1]}</td>`;
+    h2 += ["ORÇ.", "REAL", "Var. $"].map((t) => hd(t, VERDE, "text-align:right;")).join("");
+    M.futuros.forEach((m) => { h1 += hd(MES[m - 1], LARANJA); h2 += hd("", LARANJA); });
+    h1 += hd("TOTAL", VERDE, "border-left:1px solid #000000;") + hd("TOTAL", LARANJA, "border-left:1px solid #000000;");
+    h2 += hd("ORÇ.", VERDE, "border-left:1px solid #000000;") + hd("FORECAST", LARANJA, "border-left:1px solid #000000;");
+    const tr = (nome, vals, st, stNome) => `<tr><td style="${F}${st}${stNome || ""}">${caixaEsc(nome)}</td>${vals.map((v, j) => num(v, st + sepTot(j, nNum))).join("")}</tr>`;
+    const rows = [];
+    let par = 0;
+    EXP.forEach((x) => {
+      if (x.filha) { rows.push(tr(x.nome, x.vals, "background:#FFFFFF;color:#000000;", "padding-left:18px;mso-char-indent-count:2;")); return; }
+      const st = x.fcf ? `background:#C9C9C9;color:${VTXT};font-weight:bold;` : `background:${par++ % 2 ? "#FFFFFF" : "#F2F2F2"};color:#000000;font-weight:bold;`;
+      rows.push(tr(x.nome, x.vals, st));
+    });
+    rows.push(`<tr><td colspan="${nNum + 1}" style="${F}height:6px;"></td></tr>`);
+    rows.push(tr("SALDO INICIAL", M.ini, `background:#D9D9D9;color:${VTXT};font-weight:bold;`));
+    rows.push(tr("VARIAÇÃO DE CAIXA", M.variacao, "background:#FFFFFF;color:#000000;font-weight:bold;"));
+    rows.push(tr("SALDO FINAL", M.fim, `background:${VERDE};color:#FFFFFF;font-weight:bold;`));
+    const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table style="border-collapse:collapse;"><tr>${h1}</tr><tr>${h2}</tr>${rows.join("")}</table></body></html>`;
+    const fmt = (v) => vMi(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const tsv = EXP.map((x) => [x.nome].concat(x.vals.map(fmt)).join("\t"))
+      .concat([["SALDO INICIAL", M.ini], ["VARIAÇÃO DE CAIXA", M.variacao], ["SALDO FINAL", M.fim]].map((l) => [l[0]].concat(l[1].map(fmt)).join("\t"))).join("\r\n");
+    const fallback = () => {
+      const div = document.createElement("div");
+      div.innerHTML = html;
+      div.style.cssText = "position:fixed;left:-9999px;top:0";
+      document.body.appendChild(div);
+      const r = document.createRange(); r.selectNodeContents(div);
+      const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      s.removeAllRanges(); div.remove();
+      if (ok) avisar("Copiado! Cole no Excel (Ctrl+V)"); else alert("O navegador não deixou copiar. Tente de novo.");
+    };
+    if (navigator.clipboard && window.ClipboardItem) {
+      navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([tsv], { type: "text/plain" }) })])
+        .then(() => avisar("Copiado! Cole no Excel (Ctrl+V)")).catch(fallback);
+    } else fallback();
   },
 
   /**
@@ -4792,13 +4885,44 @@ const ResultadoCaixaApp = {
       let vals = valores(l.meses);
       let ajustado = false;
       if (temAjuste && ehDiv(l)) { vals = vals.map((v, i) => v + ajuste[i]); ajustado = true; }
-      return { linha: l, vals: vals, ajustado: ajustado };
+      return { linha: l, vals: vals, ajustado: ajustado, aporte: ajustado ? ajuste.slice() : null };
     });
     if (temAjuste && !linhas.some((x) => x.ajustado)) {
-      linhas.push({ linha: { id: "ajuste_div", nome: "Dividendos e aportes", level: 0, tipo: "", meses: [] }, vals: ajuste.slice(), ajustado: true });
+      linhas.push({ linha: { id: "ajuste_div", nome: "Dividendos e aportes", level: 0, tipo: "", meses: [] }, vals: ajuste.slice(), ajustado: true, aporte: ajuste.slice() });
     }
     return { sel: sel, futuros: futuros, slots: slots, valores: valores, linhas: linhas, ini: ini, fim: fim, variacao: variacao,
       abertura: abertura, totO: totO, totF: cor - abertura, ajuste: ajuste, temAjuste: temAjuste, saldoReal: bal(sel) != null };
+  },
+
+  recorteFcfMl(dados, ano) {
+    const fcf = ((dados && dados.linhas) || []).find((l) => l.id === "g_08");
+    if (!fcf) return "";
+    const sel = Number(this.mes) || 1;
+    const meses = fcf.meses || [];
+    const soma = (de, ate, k) => { let t = 0; for (let i = de; i <= ate; i++) t += Number((meses[i - 1] || {})[k]) || 0; return t; };
+    const MES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+    const aa = String(ano || "").slice(-2);
+    const realYtd = soma(1, sel, "r");
+    const blocos = [
+      { tag: "MÊS", per: ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"][sel - 1], rot: "REAL/" + aa, o: soma(sel, sel, "o"), r: soma(sel, sel, "r") },
+      { tag: "YTD", per: "JAN-" + MES[sel - 1], rot: "REAL/" + aa, o: soma(1, sel, "o"), r: realYtd },
+    ];
+    if (sel < 12) blocos.push({ tag: "YTG", per: sel + 1 === 12 ? "DEZ" : MES[sel] + "-DEZ", rot: "FORECAST", o: soma(sel + 1, 12, "o"), r: soma(sel + 1, 12, "f") });
+    blocos.push({ tag: "FY", per: "JAN-DEZ", rot: "FORECAST", o: soma(1, 12, "o"), r: realYtd + soma(sel + 1, 12, "f") });
+    const n = (v) => ((Number(v) || 0) / 1000000).toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+    const pct = (v, o) => (Math.abs(o) > 0.5 ? Math.round((v / o) * 100).toLocaleString("pt-BR") + "%" : "—");
+    const cel = (b) => {
+      const v = b.r - b.o;
+      return `<div class="rcx-fcf-bloco">
+        <div class="rcx-fcf-cab"><span>ORÇ/${caixaEsc(aa)}</span><span>${caixaEsc(b.rot)}</span></div>
+        <div class="rcx-fcf-per"><u>${caixaEsc(b.tag)}</u> <u>${caixaEsc(b.per)}</u></div>
+        <div class="rcx-fcf-val"><b>${n(b.o)}</b><b>${n(b.r)}</b></div>
+        <div class="rcx-fcf-var"><span class="rcx-fcf-rot">VAR.</span><span>${n(v)}</span></div>
+        <div class="rcx-fcf-var"><span class="rcx-fcf-rot">%</span><span>${pct(v, b.o)}</span></div>
+        <div class="rcx-fcf-pe">${caixaEsc(String(ano || ""))} x ORÇ/${caixaEsc(aa)}</div>
+      </div>`;
+    };
+    return `<div class="rcx-fcf"><h3>08 FCF - FLUXO DE CAIXA LIVRE <small>MLDU · R$ milhões</small></h3><div class="rcx-fcf-grade">${blocos.map(cel).join("")}</div></div>`;
   },
 
   aberturaMl(dados, escolhidas) {
@@ -4865,15 +4989,22 @@ const ResultadoCaixaApp = {
       if (nome) bag.nome = nome;
       return bag;
     };
+    /* 08/12/2026: alguns arquivos do orçamento trazem também o total do grupo (ex.: "01" além de "01.01"…"01.04").
+       Como o grupo já soma as contas filhas, o total do arquivo contava em dobro (orçado de set/26 dobrado). */
+    const temFilha = (codes, code) => codes.some((c2) => c2.length > code.length && c2.indexOf(code + ".") === 0);
     if (arq && arq.contas) {
+      const codsArq = Object.keys(arq.contas);
       Object.keys(arq.contas).forEach((code) => {
+        if (temFilha(codsArq, code)) return;
         const g = porCod[code];
         if (!g || !byId[g.id] || g.type === "formula") return;
         this.somarGuardado(byId[g.id], arq.contas[code].meses, "o");
       });
       Object.keys(arq.contasPorCc || {}).forEach((cc) => {
         const bloco = arq.contasPorCc[cc] || {};
+        const codsCc = Object.keys(bloco.contas || {});
         Object.keys(bloco.contas || {}).forEach((code) => {
+          if (temFilha(codsCc, code)) return;
           const g = porCod[code];
           if (!g || !byId[g.id] || g.type === "formula") return;
           const bag = porCc(byId[g.id], cc, bloco.nome);
@@ -4907,10 +5038,16 @@ const ResultadoCaixaApp = {
     forecastsAno.forEach((fcDoc) => {
       const por = fcDoc && fcDoc.porArquivo;
       if (por && typeof por === "object" && !Array.isArray(por)) {
-        Object.keys(por).forEach((nome) => {
-          const fatia = por[nome];
-          if (fatia && this.empresaDoArquivoMl(nome, fatia) === 1) fontesForecast.push({ doc: fatia, filtrarCc: false });
-        });
+        /* 09/12/2026: o mesmo mês tem o forecast de várias competências (ex.: dezembro enviado em set, out e nov).
+           Igual ao DFC 2027: entra só a competência mais recente (até a da tela). Antes somava todas e o forecast triplicava. */
+        const comp = this.chaveMes(ano, mes);
+        const itens = Object.keys(por)
+          .filter((nome) => por[nome] && this.empresaDoArquivoMl(nome, por[nome]) === 1)
+          .map((nome) => ({ nome: nome, fatia: por[nome], base: String(this.baseForecast(nome, por[nome]) || "") }));
+        let melhor = "";
+        itens.forEach((it) => { if (it.base <= comp && it.base > melhor) melhor = it.base; });
+        if (!melhor) itens.forEach((it) => { if (it.base > melhor) melhor = it.base; });
+        itens.forEach((it) => { if (it.base === melhor) fontesForecast.push({ doc: it.fatia, filtrarCc: false }); });
         return;
       }
       if (fcDoc && fcDoc.contas) fontesForecast.push({ doc: fcDoc, filtrarCc: true });
@@ -5163,22 +5300,48 @@ const ResultadoCaixaApp = {
     const mesOpts = this.MESES.map((nome, i) => `<option value="${i + 1}"${i + 1 === sel ? " selected" : ""}>${nome}</option>`).join("");
     const realOn = this.escala !== "milhoes";
     const seg = (on, rotulo, acao) => `<button type="button" class="${on ? "is-on" : ""}" onclick="${acao}">${rotulo}</button>`;
-    const barra = `<div class="rcx-toolbar">
-      <label class="rcx-field">Competência
-        <select class="rcx-select" onchange="ResultadoCaixaApp.setMes(this.value)">${mesOpts}</select>
-        <span class="rcx-ml-ano">${ano}</span>
+    const mesSel = this.MESES[sel - 1].toLowerCase();
+    const barra = `<div class="cc-toolbar rcx-toolbar rcx-ml-bar">
+      <label class="rcx-field">
+        <span class="ml-emp-filter-label">Competência</span>
+        <span class="rcx-ml-comp">
+          <select class="rcx-select" onchange="ResultadoCaixaApp.setMes(this.value)">${mesOpts}</select>
+          <span class="rcx-ml-ano" title="Exercício">${ano}</span>
+        </span>
       </label>
-      <div class="rcx-escala" role="group">
-        ${seg(realOn, "R$", "ResultadoCaixaApp.setEscala('real')")}
-        ${seg(!realOn, "R$ milhões", "ResultadoCaixaApp.setEscala('milhoes')")}
+      <div class="rcx-field">
+        <span class="ml-emp-filter-label">Valores em</span>
+        <div class="rcx-escala" role="group">
+          ${seg(realOn, "R$", "ResultadoCaixaApp.setEscala('real')")}
+          ${seg(!realOn, "R$ milhões", "ResultadoCaixaApp.setEscala('milhoes')")}
+        </div>
       </div>
-      <button type="button" class="rcx-arq-btn" onclick="ResultadoCaixaApp.carregarMl(true)">Atualizar</button>
-      ${this.mlDados && !this.mlLendo ? `<button type="button" class="rcx-arq-btn" title="Copia os cartões e a tabela no padrão do slide Fluxo de caixa MLDU. No PowerPoint, Ctrl+V." onclick="ResultadoCaixaApp.copiarImagemPpt(this)">
-        <i data-lucide="image"></i> Copiar para o PowerPoint
-      </button>` : ""}
+      <div class="cc-toolbar-actions">
+        <button type="button" class="rcx-arq-btn" title="Lê de novo o realizado do Sienge e o forecast" onclick="ResultadoCaixaApp.carregarMl(true)"${this.mlLendo ? " disabled" : ""}>
+          <i data-lucide="refresh-cw"></i> Atualizar
+        </button>
+        ${this.mlDados && !this.mlLendo ? `<button type="button" class="rcx-arq-btn" title="Copia os cartões e a tabela no padrão do slide Fluxo de caixa MLDU. No PowerPoint, Ctrl+V." onclick="ResultadoCaixaApp.copiarImagemPpt(this)">
+          <i data-lucide="image"></i> Copiar para o PowerPoint
+        </button>
+        <button type="button" class="rcx-arq-btn" title="Copia a tabela com a formatação do slide (sem 03 Custos e despesas e sem 04 Custos, com repasses, projetos, obras... no lugar). No Excel, clique na célula B e Ctrl+V." onclick="ResultadoCaixaApp.copiarExcelCaixa(this)">
+          <i data-lucide="sheet"></i> Copiar para o Excel
+        </button>` : ""}
+      </div>
     </div>
-    <p class="rcx-ajuda">Empresa 1 · ${ano} · valores ${realOn ? "em R$" : "em R$ milhões"}. Até ${this.MESES[sel - 1].toLowerCase()} o realizado vem do Sienge; depois, o forecast. Clique no nome de uma coluna para ver por centro de custo.</p>`;
-    if (this.mlLendo) return barra + this.loaderHtml();
+    <div class="rcx-ml-info">
+      <i data-lucide="info"></i>
+      <div>
+        <div class="rcx-ml-chips">
+          <span class="rcx-ml-chip">Empresa 1</span>
+          <span class="rcx-ml-chip">Exercício ${ano}</span>
+          <span class="rcx-ml-chip">${realOn ? "Valores em R$" : "Valores em R$ milhões"}</span>
+          <span class="rcx-ml-chip is-real">Realizado (Sienge) até ${mesSel}</span>
+          ${sel < 12 ? `<span class="rcx-ml-chip is-fcst">Forecast ${sel === 11 ? "em dez" : "de " + this.MESES[sel].toLowerCase() + " a dez"}</span>` : ""}
+        </div>
+        <p>Clique no nome de uma coluna (mês ou acumulado) para ver os valores por centro de custo.</p>
+      </div>
+    </div>`;
+    if (this.mlLendo) return barra + `<div class="rcx-ml-carga">${this.loaderHtml()}</div>`;
     if (this.mlErro) return barra + `<div class="rcx-erro">${caixaEsc(this.mlErro)}</div>`;
     const dados = this.mlDados;
     if (!dados) return barra;
@@ -5265,16 +5428,23 @@ const ResultadoCaixaApp = {
       const linha = x.linha;
       const aberto = !!abertos[linha.id];
       const temPlano = !linha.hasKids && (linha.planos || []).length > 0;
-      const podeAbrir = (linha.hasKids || temPlano) && !x.ajustado;
+      /* 09/12/2026: a diferença entre a variação dos saldos (contábil) e a soma das linhas é dinheiro que passou
+         entre empresas sem título a pagar/receber (uma paga a conta da outra, reembolso). Vira a linha
+         "Aporte entre empresas" dentro de Dividendos e aportes, fora do plano financeiro, e o grupo continua abrindo. */
+      const podeAbrir = linha.hasKids || temPlano || x.ajustado;
       const rot = String(linha.nome || "").toUpperCase();
+      const dica = x.ajustado ? ` title="Inclui o aporte entre empresas: movimentação entre empresas sem título (diferença entre a variação dos saldos e a soma das linhas)."` : "";
       const nome = podeAbrir
-        ? `<button type="button" class="rcx-ml-no" onclick="ResultadoCaixaApp.toggleNoMl('${linha.id}')">${aberto ? "▾" : "▸"} ${caixaEsc(rot)}</button>`
-        : `<span class="rcx-ml-no sem-seta"${x.ajustado ? ` title="Inclui a diferença entre a variação dos saldos e a soma das linhas, neste recorte."` : ""}>${caixaEsc(rot)}${x.ajustado ? " *" : ""}</span>`;
+        ? `<button type="button" class="rcx-ml-no" onclick="ResultadoCaixaApp.toggleNoMl('${linha.id}')"${dica}>${aberto ? "▾" : "▸"} ${caixaEsc(rot)}${x.ajustado ? " *" : ""}</button>`
+        : `<span class="rcx-ml-no sem-seta">${caixaEsc(rot)}</span>`;
       const cls = linha.tipo === "formula" ? "is-cx-fcf" : (i % 2 ? "" : "is-cx-par");
       linhas.push(`<tr class="is-cx-linha ${cls}"><th>${nome}</th>${linhaVals(x.vals)}</tr>`);
       if (!podeAbrir || !aberto) return;
       if (temPlano) planos(linha);
-      else desc(linha);
+      else if (linha.hasKids) desc(linha);
+      if (x.ajustado && x.aporte) {
+        linhas.push(`<tr class="is-n1 is-aporte-emp"><th><span class="rcx-ml-no" title="Movimentação entre empresas sem título a pagar ou a receber (uma empresa paga a conta da outra, reembolso). Fica fora do plano financeiro: é a diferença entre a variação dos saldos das contas e a soma das linhas.">Aporte entre empresas (sem título)</span></th>${linhaVals(x.aporte)}</tr>`);
+      }
     });
     linhas.push(`<tr class="is-cx-gap"><td colspan="${nCols}"></td></tr>`);
     linhas.push(`<tr class="is-cx-saldo"><th>SALDO INICIAL</th>${linhaVals(M.ini)}</tr>`);
@@ -5292,6 +5462,8 @@ const ResultadoCaixaApp = {
       </div></div>`;
     };
     const cartoes = `<div class="rcx-cx-cards">${cartao("ORÇAMENTO", M.totO)}${cartao("FORECAST", M.totF)}</div>`;
+    /* 09/12/2026: recorte da linha 08 FCF - Fluxo de caixa livre (orçado da MLDU, ID 1): mês, YTD, YTG e FY, em R$ milhões. */
+    const fcfHtml = this.recorteFcfMl(dados, ano);
     let painel = "";
     if (this.mlFatia) {
       const col = cols.find((c) => c.id === this.mlFatia);
@@ -5331,6 +5503,7 @@ const ResultadoCaixaApp = {
     return `${barra}
       ${avisos.map((t) => `<div class="rcx-aviso">${caixaEsc(t)}</div>`).join("")}
       ${cartoes}
+      ${fcfHtml}
       <div class="rcx-ml-scroll"><table class="rcx-ml rcx-ml-cx">
         <thead>
           <tr><th rowspan="2" class="is-cx">Conta</th>${head1}</tr>

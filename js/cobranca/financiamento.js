@@ -765,8 +765,8 @@ const FinanciamentoApp = {
               <input type="text" class="form-control" id="fin-filter-doc" placeholder="000.000.000-00" onkeydown="if((event.key==='Enter'||event.key==='Tab')&&this.value){event.preventDefault();FinanciamentoApp.buscar();}" oninput="if(typeof maskCpfCnpj==='function') maskCpfCnpj(this); FinanciamentoApp.toggleFilters()">
             </div>
             <div class="form-group" style="grid-column:1 / 3;margin:0;">
-              <label>Empreendimento</label>
-              <select class="form-control" id="fin-filter-emp" onchange="FinanciamentoApp.loadUnidades(this.value); FinanciamentoApp.toggleFilters();">
+              <div id="fin-filter-emp-slot"></div>
+              <select class="form-control" id="fin-filter-emp" style="display:none;" onchange="FinanciamentoApp.loadUnidades(this.value); FinanciamentoApp.toggleFilters();">
                 <option value="">Selecione...</option>
               </select>
             </div>
@@ -894,11 +894,21 @@ const FinanciamentoApp = {
     if (contrato) contrato.disabled = hasNome || hasTel || hasEmail || hasDoc || hasTitulo || hasEmp;
     if (emp) emp.disabled = hasNome || hasTel || hasEmail || hasDoc || hasTitulo || hasContrato;
     if (uni) uni.disabled = !hasEmp || hasNome || hasTel || hasEmail || hasDoc || hasTitulo || hasContrato;
+    const picker = this.empPicker();
+    if (picker) picker.render();
+  },
+
+  /** Empreendimento no padrão MlEmpresaFilter (escolha única: a busca usa empreendimento + unidade). */
+  empPicker() {
+    if (typeof window.mlEspelharSelect !== "function") return null;
+    return window.mlEspelharSelect({ id: "fin-emp-filter", selectId: "fin-filter-emp", slotId: "fin-filter-emp-slot", label: "Empreendimento" });
   },
 
   async populateEmpreendimentos() {
     const empSelect = document.getElementById("fin-filter-emp");
     if (!empSelect || !window.SiengeApiService) return;
+    const pickerIni = this.empPicker();
+    if (pickerIni) pickerIni.render();
     try {
       const keep = empSelect.value;
       let ccs = await SiengeApiService.getCostCenters();
@@ -918,6 +928,8 @@ const FinanciamentoApp = {
         `<option value="${c.id}">${c.id} - ${this.esc(c.name)}</option>`
       ).join("");
       if (keep && Array.from(empSelect.options).some((o) => String(o.value) === String(keep))) empSelect.value = keep;
+      const picker = this.empPicker();
+      if (picker) picker.render();
     } catch (e) {}
   },
 

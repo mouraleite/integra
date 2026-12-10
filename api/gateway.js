@@ -42,16 +42,21 @@ const rotas = {
   "reembolso-batimento": require("./_lib/morning-warmup"),
   "antecipacoes-batimento": require("./_lib/morning-warmup"),
   "remessa-avulsa-batimento": require("./_lib/morning-warmup"),
+  "remessa-avulsa-auto": require("./_lib/morning-warmup"),
   "relatorio-inicio-semanal": require("./_lib/morning-warmup"),
   "relatorio-envio-teste": require("./_lib/morning-warmup"),
   "estoque-batimento": require("./_lib/estoque-batimento"),
   "rydoo-email": require("./_lib/rydoo-email"),
   // Login Microsoft -> token do Supabase. Confere o login dentro da própria rota (sempre bloqueia).
   "supabase-token": require("./_lib/supabase-token"),
+  "orion-parecer": require("./_lib/orion-parecer"),
+  "orion-urbanistico-email": require("./_lib/orion-urbanistico-email"),
   // Publicar na produção: confere login + perfil ADMINISTRADOR dentro da própria rota.
   "publicar": require("./_lib/publicar"),
   // Blocos interligados do pedido de envio: confere o login dentro da própria rota (e responde ao CORS das bolhas).
   "envio-blocos": require("./_lib/envio-blocos"),
+  // Book de resultados: PowerPoint → PDF pelo Microsoft 365 (confere o login dentro da própria rota).
+  "book-pdf": require("./_lib/book-pdf"),
   // Link público da vistoria (cliente sem login): fica FORA do ROTAS_COM_LOGIN de propósito.
   // Protegido pelo id da vistoria + conferências na própria rota (status, caminho das fotos, limite por IP).
   "vistoria-publica": require("./_lib/vistoria-publica"),
@@ -68,7 +73,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "tag-aprovada-email", "reneg-liberacao-email"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email"
 ]);
 
 module.exports.config = {

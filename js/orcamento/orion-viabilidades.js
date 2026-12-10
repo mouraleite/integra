@@ -1,4 +1,4 @@
-/* Órion (transição) › Viabilidades — vindo do ML Órion (Viabilidades), com o mesmo motor de cálculo (orion-viabilidade-calc.js).
+/* Viabilidade › Viabilidades — vindo do ML Órion (Viabilidades), com o mesmo motor de cálculo (orion-viabilidade-calc.js).
  * Lista as viabilidades com os indicadores calculados na hora (cenário base ou um cenário das Premissas da viabilidade),
  * e o detalhe de cada uma: indicadores, DRE, fluxo de caixa mês a mês, visão do empreendedor e de cada parceiro,
  * dados físicos e datas. Troca de status (Em Andamento → Em Aprovação → Aprovado) para quem tem permissão de editar.
@@ -362,9 +362,8 @@ const OrionViabilidadesApp = {
     // tela igual à do Órion (orion-viabilidade-tela.js): sem filtros na lista e sem barra no detalhe; o cálculo é sempre o do cenário base
     const telaOrion = typeof this.htmlListaOrion === "function";
     if (telaOrion) this.cenario = "";
-    const barra = telaOrion ? (this.aberto ? "" : `<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px">
-          ${this.ehAdmin() ? `<button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionViabilidadesApp.escolher()">Importar do Órion</button><input type="file" id="ov-arquivos" accept=".json" multiple style="display:none" onchange="OrionViabilidadesApp.lerArquivos(this.files)">` : ""}
-          <button type="button" class="btn btn-primary cc-atualizar" style="height:40px" ${this.carregando ? "disabled" : ""} onclick="OrionViabilidadesApp.carregar()">Atualizar</button></div>`) : `
+    // 01/12/2026: na tela do Órion os botões (Atualizar e Nova viabilidade) ficam na barra da própria lista; saiu o "Importar do Órion".
+    const barra = telaOrion ? "" : `
       <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:12px">
         <div><label class="ml-emp-filter-label">Cenário</label><select class="idx-select" style="height:40px;min-width:180px" onchange="OrionViabilidadesApp.setCenario(this.value)">
           <option value="" ${this.cenario === "" ? "selected" : ""}>Base</option>

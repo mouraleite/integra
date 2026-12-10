@@ -912,11 +912,17 @@ const TabelasVigentesApp = {
   },
 
   linhasM2() {
-    const campo = this.state.m2Ordem || "cidade";
+    const campo = this.state.m2Ordem || "cc";
     const dir = this.state.m2Dir === "desc" ? -1 : 1;
     const linhas = (this.state.m2 && this.state.m2.linhas) || [];
     return linhas.slice().sort((a, b) => {
       if (campo === "cc") return (Number(a.cc) - Number(b.cc)) * dir;
+      if (campo === "var") {
+        const anos = this.anosM2();
+        const ya = String(anos[anos.length - 2]), yb = String(anos[anos.length - 1]);
+        const vr = (r) => { const x = Number(r.valores && r.valores[ya]); const y = Number(r.valores && r.valores[yb]); return x > 0 && isFinite(y) ? y / x - 1 : -9; };
+        return (vr(a) - vr(b)) * dir;
+      }
       if (/^\d{4}$/.test(campo)) {
         const av = Number(a.valores && a.valores[campo]);
         const bv = Number(b.valores && b.valores[campo]);
@@ -928,6 +934,25 @@ const TabelasVigentesApp = {
     });
   },
 
+  /* Nome padrão do centro de custo na base do Integra (AppState.cachedCostCenters), como em Tabelas vigentes. */
+  ccPadraoM2(id) {
+    const lista = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+    const cc = lista.find((c) => String(c && c.id) === String(id));
+    if (!cc) return null;
+    return { nome: String(cc.name || "").toUpperCase(), cidade: this.cityOfCc(cc) };
+  },
+
+  variacaoM2(antes, depois) {
+    const a = Number(antes), d = Number(depois);
+    if (!(isFinite(a) && a > 0 && isFinite(d))) return `<span class="tvig-var is-nd">—</span>`;
+    const pct = (d / a - 1) * 100;
+    const txt = (pct > 0 ? "+" : "") + pct.toFixed(2).replace(".", ",") + "%";
+    if (Math.abs(pct) < 0.005) return `<span class="tvig-var is-igual" title="Sem variação"><i data-lucide="minus"></i>${txt}</span>`;
+    const sobe = pct > 0;
+    const forte = Math.abs(pct) >= 10 ? " is-forte" : "";
+    return `<span class="tvig-var ${sobe ? "is-sobe" : "is-desce"}${forte}" title="${sobe ? "Aumento" : "Redução"} de ${txt}${forte ? " (acima de 10%)" : ""}"><i data-lucide="${sobe ? "trending-up" : "trending-down"}"></i>${txt}</span>`;
+  },
+
   renderM2() {
     const box = document.getElementById("tvig-aba-corpo");
     if (!box) return;
@@ -936,20 +961,35 @@ const TabelasVigentesApp = {
     const atual = this.anoAtual();
     const pedePct = atual >= 2027;
     const pctAno = this.state.m2.correcoes && this.state.m2.correcoes[String(atual)];
-    const th = (campo, label, centro) => `<th class="${centro ? "is-right" : ""}" onclick="TabelasVigentesApp.ordenarM2('${campo}')" style="cursor:pointer;user-select:none;">${this.esc(label)} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>`;
+    const anoA = String(anos[anos.length - 2]);
+    const anoB = String(anos[anos.length - 1]);
+    const th = (campo, label, cls) => `<th class="${cls || ""}" onclick="TabelasVigentesApp.ordenarM2('${campo}')" style="cursor:pointer;user-select:none;">${this.esc(label)} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>`;
     const linhas = this.linhasM2();
-    const corpo = linhas.map((r) => `
+    let somaVar = 0, nVar = 0;
+    const corpo = linhas.map((r) => {
+      const pad = this.ccPadraoM2(r.cc);
+      const nome = pad && pad.nome ? pad.nome : String(r.empreendimento || "").toUpperCase();
+      const cidade = (pad && pad.cidade && pad.cidade !== "SEM CIDADE") ? pad.cidade : this.fold(r.cidade || "");
+      // Observação da planilha que o nome padrão não traz (ex.: "somente QD P").
+      const obs = (String(r.empreendimento || "").match(/\(([^)]+)\)/) || [])[1] || "";
+      const va = r.valores && r.valores[anoA];
+      const vb = r.valores && r.valores[anoB];
+      if (Number(va) > 0 && isFinite(Number(vb))) { somaVar += (Number(vb) / Number(va) - 1) * 100; nVar++; }
+      return `
       <tr>
-        <td class="cc-nome" title="${this.esc(r.cidade)}">${this.esc(r.cidade)}</td>
-        <td class="cc-nome" title="${this.esc(r.empreendimento)}">${this.esc(r.empreendimento)}</td>
-        <td><strong>${this.esc(r.cc)}</strong></td>
-        ${anos.map((ano) => `<td class="is-right">${this.dinheiro(r.valores && r.valores[String(ano)])}</td>`).join("")}
+        <td class="tvig-cc-id">${this.esc(r.cc)}</td>
+        <td class="cc-nome" title="${this.esc(nome)}">${this.esc(nome)}${obs ? `<span class="tvig-cc-obs">${this.esc(obs)}</span>` : ""}</td>
+        <td><span class="tvig-cidade">${this.esc(cidade)}</span></td>
+        ${anos.map((ano) => `<td class="is-right tvig-valor${String(ano) === anoB ? " is-atual" : ""}">R$ ${this.dinheiro(r.valores && r.valores[String(ano)])}</td>`).join("")}
+        <td class="is-right">${this.variacaoM2(va, vb)}</td>
         ${pedePct ? `<td class="is-right aobra-acoes">
           <button type="button" class="tvig-ico" title="Ajustar ${atual}" onclick="TabelasVigentesApp.abrirM2Linha('${this.esc(r.id)}')">
             <i data-lucide="pencil" style="width:15px;height:15px;"></i>
           </button>
         </td>` : ""}
-      </tr>`).join("");
+      </tr>`;
+    }).join("");
+    const media = nVar ? (somaVar / nVar) : null;
     box.innerHTML = `
       <div class="cc-page">
         <div class="cc-toolbar">
@@ -961,23 +1001,30 @@ const TabelasVigentesApp = {
             <button type="button" class="btn btn-primary cc-atualizar" onclick="TabelasVigentesApp.aplicarCorrecaoM2()">Aplicar</button>
           </div>` : ""}
         </div>
+        <div class="tvig-m2-resumo">
+          <span><b>${linhas.length}</b> centros de custo</span>
+          ${media != null ? `<span>Variação média ${anoA} → ${anoB}: ${this.variacaoM2(100, 100 + media)}</span>` : ""}
+          <span class="tvig-var-legenda"><i data-lucide="trending-up"></i> aumento · <i data-lucide="trending-down"></i> redução · destaque acima de 10%</span>
+        </div>
         <div class="cc-scroll">
           <table class="cc-table tvig-m2-table">
             <colgroup>
-              <col style="width:16%"><col><col style="width:88px">
-              ${anos.map(() => '<col style="width:120px">').join("")}
+              <col style="width:80px"><col><col style="width:170px">
+              ${anos.map(() => '<col style="width:130px">').join("")}
+              <col style="width:120px">
               ${pedePct ? '<col style="width:52px">' : ""}
             </colgroup>
             <thead>
               <tr>
+                ${th("cc", "C.C.")}
+                ${th("empreendimento", "Centro de custo")}
                 ${th("cidade", "Cidade")}
-                ${th("empreendimento", "Empreendimento")}
-                ${th("cc", "Centro de custo")}
-                ${anos.map((ano) => th(String(ano), "Valor por m² " + ano, true)).join("")}
+                ${anos.map((ano) => th(String(ano), "Valor m² " + ano, "is-right")).join("")}
+                ${th("var", "Variação " + anoA.slice(2) + "→" + anoB.slice(2), "is-right")}
                 ${pedePct ? '<th class="is-right">Ações</th>' : ""}
               </tr>
             </thead>
-            <tbody>${corpo || `<tr><td colspan="${3 + anos.length}" style="text-align:center;padding:28px;">Nenhum valor cadastrado.</td></tr>`}</tbody>
+            <tbody>${corpo || `<tr><td colspan="${4 + anos.length}" style="text-align:center;padding:28px;">Nenhum valor cadastrado.</td></tr>`}</tbody>
           </table>
         </div>
       </div>

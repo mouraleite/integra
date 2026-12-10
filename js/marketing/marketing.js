@@ -380,11 +380,14 @@ const MarketingApp = {
           </div>
           <div style="padding:18px 20px;display:flex;flex-direction:column;gap:12px;">
             <input type="hidden" id="mkt-edit-id">
-            <div>
+            ${window.MlSelectUnico ? `<div>
+              <div id="mkt-cc-slot">${this.ccSelectHtml('')}</div>
+              <input type="hidden" id="mkt-cc-id" value="">
+            </div>` : `<div>
               <label style="font-size:0.8rem;font-weight:700;color:#475569;display:block;margin-bottom:4px;">Centro de custo *</label>
               <input id="mkt-cc-search" list="mkt-cc-list" placeholder="Digite o ID ou nome do empreendimento" style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;box-sizing:border-box;">
               <datalist id="mkt-cc-list">${ccOptions}</datalist>
-            </div>
+            </div>`}
             <div>
               <label style="font-size:0.8rem;font-weight:700;color:#475569;display:block;margin-bottom:4px;">Nome do evento *</label>
               <input id="mkt-event-name" placeholder="Ex.: Feirão Avaré 2026" style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;box-sizing:border-box;">
@@ -439,6 +442,23 @@ const MarketingApp = {
     }
   },
 
+  /** Centro de custo do evento: seletor único padrão (MlSelectUnico). extra = CC gravado que não está na lista. */
+  ccSelectHtml(selId, extra) {
+    const items = MarketingState.costCenters.map(c => ({ id: String(c.id), label: c.name || c.nome || 'Sem nome' }));
+    if (extra && extra.id && !items.some(i => i.id === String(extra.id))) items.push({ id: String(extra.id), label: extra.name || 'Sem nome' });
+    return MlSelectUnico.html({ id: 'mkt-cc', label: 'Centro de custo *', items, selectedId: String(selId || ''), placeholder: 'Digite o ID ou nome do empreendimento' });
+  },
+
+  pintarCcSelect(selId, extra) {
+    const slot = document.getElementById('mkt-cc-slot');
+    const hid = document.getElementById('mkt-cc-id');
+    if (!slot || !window.MlSelectUnico) return;
+    slot.innerHTML = this.ccSelectHtml(selId, extra);
+    if (hid) hid.value = String(selId || '');
+    if (window.lucide) window.lucide.createIcons();
+    MlSelectUnico.bind('mkt-cc', { onSelect: (id) => { const h = document.getElementById('mkt-cc-id'); if (h) h.value = String(id || ''); } });
+  },
+
   resolveCcFromInput(raw) {
     const val = String(raw || '').trim();
     if (!val) return null;
@@ -456,7 +476,8 @@ const MarketingApp = {
     const b = id ? MarketingState.budgets.find(x => x.id === id) : null;
     document.getElementById('mkt-modal-title').textContent = b ? 'Editar evento' : 'Novo evento';
     document.getElementById('mkt-edit-id').value = b ? b.id : '';
-    document.getElementById('mkt-cc-search').value = b ? this.ccLabel({ id: b.costCenterId, name: b.costCenterName }) : '';
+    if (document.getElementById('mkt-cc-slot')) this.pintarCcSelect(b ? b.costCenterId : '', b ? { id: b.costCenterId, name: b.costCenterName } : null);
+    else document.getElementById('mkt-cc-search').value = b ? this.ccLabel({ id: b.costCenterId, name: b.costCenterName }) : '';
     document.getElementById('mkt-event-name').value = b ? (b.eventName || '') : '';
     document.getElementById('mkt-start').value = b ? (b.startDate || '') : '';
     document.getElementById('mkt-end').value = b ? (b.endDate || '') : '';
@@ -472,7 +493,15 @@ const MarketingApp = {
 
   async saveBudget() {
     const editId = document.getElementById('mkt-edit-id').value;
-    const cc = this.resolveCcFromInput(document.getElementById('mkt-cc-search').value);
+    let cc = null;
+    const ccHid = document.getElementById('mkt-cc-id');
+    if (ccHid) {
+      const ccId = String(ccHid.value || '');
+      cc = MarketingState.costCenters.find(c => String(c.id) === ccId) || null;
+      // evento já gravado com um CC que não veio na lista: mantém o mesmo
+      const atual = editId ? MarketingState.budgets.find(b => b.id === editId) : null;
+      if (!cc && ccId && atual && String(atual.costCenterId) === ccId) cc = { id: ccId, name: atual.costCenterName || '' };
+    } else cc = this.resolveCcFromInput(document.getElementById('mkt-cc-search').value);
     const eventName = document.getElementById('mkt-event-name').value.trim();
     const planned = this.parseMoney(document.getElementById('mkt-planned').value);
     if (!cc) {

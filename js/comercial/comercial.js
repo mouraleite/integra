@@ -23,7 +23,10 @@ const ComercialApp = {
     velVendaIds: null,
     velAberto: {},
     velCache: {},
-    velGen: 0
+    velGen: 0,
+    // 07/12/2026: filtros do Resumo (como no Power BI) e lista de lotes de venda externa
+    fCidade: '', fEmpresa: '', fOrigem: '',
+    origemLotes: null
   },
 
   todayParts() {
@@ -73,7 +76,7 @@ const ComercialApp = {
     const { yNow, mNow } = this.todayParts();
     const yEl = document.getElementById('comercial-year');
     if (yEl && !yEl.options.length) {
-      for (let y = yNow; y >= yNow - 3; y--) {
+      for (let y = yNow; y >= 2017; y--) { // 07/12/2026: histórico desde 2017
         yEl.appendChild(new Option(String(y), String(y)));
       }
       yEl.value = String(yNow);
@@ -168,7 +171,7 @@ const ComercialApp = {
     const content = document.getElementById('comercial-dashboard-content');
     const btn = document.getElementById('comercial-btn-search');
     if (load) load.style.display = on && !this.state.loaded && this.state.aba !== 'velocidade' ? 'flex' : 'none';
-    if (content && this.state.loaded && this.state.aba !== 'velocidade') content.style.display = 'block';
+    if (content && this.state.loaded && this.state.aba === 'resumo') content.style.display = 'block';
     if (on) this.setLoadProgress(4);
     else this.stopLoadTicker();
     if (btn) {
@@ -220,7 +223,8 @@ const ComercialApp = {
   },
 
   diaDaVenda(c) {
-    return String((c && (c.issueDate || c.contractDate || c.saleDate)) || "").slice(0, 10);
+    // 07/12/2026: data da venda = data do contrato (contractDate), o mesmo critério do Power BI; sem ela, a emissão
+    return String((c && (c.contractDate || c.issueDate || c.saleDate)) || "").slice(0, 10);
   },
 
   diaDoDistrato(c) {
@@ -326,15 +330,18 @@ const ComercialApp = {
         this._loadCap = 70;
         const live = await this.buscarDia(hoje);
         this.mesclarDia(hoje, live);
-        this.state.loaded = true;
-        this.state.updatedAt = new Date();
-        this.stopLoadTicker();
-        this.setLoadProgress(100);
-        this.updateDashboardUI();
-        return;
+        if (this.hasCachedPeriod()) {
+          this.state.loaded = true;
+          this.state.updatedAt = new Date();
+          this.stopLoadTicker();
+          this.setLoadProgress(100);
+          this.updateDashboardUI();
+          return;
+        }
+        force = false; // 07/12/2026: anos fora do batimento (histórico) seguem abaixo, só os meses que faltam
       }
       this.setLoadText("Buscando vendas e distratos no Sienge…");
-      const monthsNeeded = [];
+      const monthsNeeded = [{ year: year - 2, month: 12 }]; // contrato de janeiro do ano anterior emitido em dezembro
       for (let y = year - 1; y <= year; y++) {
         const last = y === year ? maxMonth : 12;
         for (let m = 1; m <= last; m++) monthsNeeded.push({ year: y, month: m });
@@ -346,8 +353,11 @@ const ComercialApp = {
 
       const totalMeses = Math.max(monthsToFetch.length, 1);
       let mesesProntos = 0;
+      const { yNow: anoHoje, mNow: mesHoje } = this.todayParts();
+      const fechado = (m) => m.year * 12 + m.month < anoHoje * 12 + mesHoje - 1; // mês fechado há mais de um mês: vai para o histórico gravado
       const results = await Promise.all(monthsToFetch.map(async (m) => {
         try {
+          if (!force && fechado(m)) { const h = await this.lerHistorico(m); if (h) return h; }
           const firstDay = `${m.year}-${String(m.month).padStart(2, '0')}-01`;
           const lastDayObj = new Date(m.year, m.month, 0);
           const lastDay = `${m.year}-${String(m.month).padStart(2, '0')}-${String(lastDayObj.getDate()).padStart(2, '0')}`;
@@ -365,7 +375,9 @@ const ComercialApp = {
             seen.add(id);
             vendas.push(c);
           });
-          return { year: m.year, month: m.month, vendas, distratos };
+          const row = { year: m.year, month: m.month, vendas, distratos };
+          if (fechado(m)) this.gravarHistorico(row);
+          return row;
         } finally {
           mesesProntos += 1;
           this._loadCap = Math.min(96, 8 + (mesesProntos / totalMeses) * 88);
@@ -388,6 +400,167 @@ const ComercialApp = {
       this.setLoading(false);
     }
   },
+
+  /** 07/12/2026: contrato enxuto (só o que o Dashboard Comercial usa) para guardar os meses fechados do histórico. */
+  slimHist(c) {
+    return {
+      id: c.id, number: c.number || '', contractDate: String(c.contractDate || '').slice(0, 10), issueDate: String(c.issueDate || '').slice(0, 10),
+      cancellationDate: String(c.cancellationDate || '').slice(0, 10), situation: c.situation || '',
+      enterpriseId: c.enterpriseId || '', enterpriseName: c.enterpriseName || '', companyId: c.companyId != null ? c.companyId : '', companyName: c.companyName || '',
+      value: Number(c.value) || 0, totalSellingValue: Number(c.totalSellingValue) || 0,
+      cancellationReason: c.cancellationReason || '', cancellationPayableBillId: c.cancellationPayableBillId || null, totalCancellationAmount: Number(c.totalCancellationAmount) || 0,
+      salesContractUnits: (c.salesContractUnits || []).map((u) => ({ id: u.id, name: u.name || '' })),
+      paymentConditions: (c.paymentConditions || []).map((x) => ({ installmentsNumber: Number(x.installmentsNumber) || 0, totalValue: Number(x.totalValue) || 0, totalValueInterest: Number(x.totalValueInterest) || 0, amountPaid: Number(x.amountPaid) || 0 }))
+    };
+  },
+  async lerHistorico(m) {
+    const B = window.OrionBanco;
+    if (!B || !B.db) return null;
+    try {
+      const s = await B.getDoc(B.doc(B.db, 'comercial_historico', m.year + '-' + String(m.month).padStart(2, '0')));
+      const d = s && s.exists() ? s.data() : null;
+      return d && Array.isArray(d.vendas) ? { year: m.year, month: m.month, vendas: d.vendas, distratos: d.distratos || [] } : null;
+    } catch (e) { return null; }
+  },
+  async gravarHistorico(row) {
+    const B = window.OrionBanco;
+    if (!B || !B.db) return;
+    try {
+      await B.setDoc(B.doc(B.db, 'comercial_historico', row.year + '-' + String(row.month).padStart(2, '0')),
+        { ano: row.year, mes: row.month, gravadoEm: new Date().toISOString(), vendas: row.vendas.map((c) => this.slimHist(c)), distratos: row.distratos.map((c) => this.slimHist(c)) });
+    } catch (e) { /* sem gravar: lê do Sienge na próxima vez */ }
+  },
+
+  /** 07/12/2026: Reserva dos Ypês IV (14601) vem do MEGA, como no Power BI (lista de contratos do MEGA). */
+  async carregarMega() {
+    if (this.state.mega || this._lendoMega || !window.OrionStore) return;
+    this._lendoMega = true;
+    try { const r = await window.OrionStore.ler('comercial_mega_ypes4', null); this.state.mega = (r.itens && r.itens.contratos) || []; this.state.megaInfo = r.itens || {}; this.state.megaVersao = r.versao || 0; }
+    catch (e) { this.state.mega = null; }
+    this._lendoMega = false;
+    this._mesesTr = null;
+    if (this.state.loaded) this.updateDashboardUI();
+  },
+  contratosMega() {
+    return (this.state.mega || []).map(([contrato, quadra, lote, status, dtStatus, dtContrato, valor, m2]) => ({
+      id: 'MEGA-' + contrato, number: 'MEGA ' + contrato, contractDate: dtContrato, issueDate: dtContrato,
+      cancellationDate: status === 'Distratado' ? dtStatus : '', situation: status,
+      enterpriseId: '14601', enterpriseName: 'TATUÍ - RESERVA DOS YPÊS IV', companyId: 'MEGA', companyName: 'LOTEADORA YPÊS IV (MEGA)',
+      value: Number(valor) || 0, totalSellingValue: Number(valor) || 0, cancellationReason: '', cancellationPayableBillId: null, totalCancellationAmount: 0,
+      salesContractUnits: [{ id: 'MEGA-' + quadra + '-' + lote, name: quadra + '-' + lote }], paymentConditions: [], _mega: true, _m2: Number(m2) || 0
+    }));
+  },
+
+  /** 07/12/2026: contratos que o Power BI tira dos distratos (regularização de área do Reserva Central Parque e ajuste contábil). */
+  DISTRATOS_FORA: ['CV63538520', 'CV63548521', '9287', '9288'],
+
+  /** Quadra e lote da unidade do contrato ("F-073" → F | 73), para achar a origem da venda na lista de lotes. */
+  quadraLote(c) {
+    const u = ((c && (c.salesContractUnits || c.units)) || [])[0] || {};
+    const nome = String(u.name || '').trim();
+    const i = nome.indexOf('-');
+    if (i < 0) return null;
+    const q = nome.slice(0, i).trim().toUpperCase();
+    const l = nome.slice(i + 1).trim().split(/\s/)[0].replace(/^0+(?=\d)/, '');
+    return q && l ? { q, l } : null;
+  },
+  chaveLote(emp, q, l) { return String(emp || '').trim() + '|' + String(q || '').trim().toUpperCase() + '|' + String(l || '').trim().replace(/^0+(?=\d)/, ''); },
+  /** Origem da venda: "Externa" se o lote está na lista de lotes de parceria (Lotes.xlsx do BI), senão "Interna". */
+  origemDe(c) {
+    const lista = this.state.origemLotes;
+    if (!lista) return 'Interna';
+    if (!this._mapaOrigem || this._mapaOrigemDe !== lista) {
+      this._mapaOrigem = new Map(lista.map((x) => [this.chaveLote(x.emp, x.quadra, x.lote), x.origem || 'Externa']));
+      this._mapaOrigemDe = lista;
+    }
+    const { enterpriseId } = this.resolveEnterprise(c);
+    const ql = this.quadraLote(c);
+    return (ql && this._mapaOrigem.get(this.chaveLote(enterpriseId, ql.q, ql.l))) || 'Interna';
+  },
+  empresaDe(c) {
+    const id = String((c && (c.companyId != null ? c.companyId : c.internalCompanyId)) || '').trim();
+    const nome = String((c && c.companyName) || '').trim();
+    return { id: id || nome || 'N/D', nome: nome ? (id ? id + ' - ' + nome : nome) : id || 'N/D' };
+  },
+  async carregarOrigemLotes() {
+    if (this.state.origemLotes || this._lendoOrigem || !window.OrionStore) return;
+    this._lendoOrigem = true;
+    try { const r = await window.OrionStore.ler('comercial_origem_lotes', []); this.state.origemLotes = r.itens || []; }
+    catch (e) { this.state.origemLotes = null; }
+    this._lendoOrigem = false;
+    if (this.state.loaded) this.updateDashboardUI();
+  },
+  passaFiltros(c) {
+    const st = this.state;
+    if (st.fCidade && this.cityFromName(this.resolveEnterprise(c).name) !== st.fCidade) return false;
+    if (st.fEmpresa && this.empresaDe(c).id !== st.fEmpresa) return false;
+    if (st.fOrigem && this.origemDe(c) !== st.fOrigem) return false;
+    return true;
+  },
+  setFiltro(campo, v) { this.state[campo] = v || ''; this._mesesTr = null; this.updateDashboardUI(); },
+  /**
+   * 07/12/2026: os meses do batimento/Sienge reorganizados como no Power BI — venda no mês da data do contrato,
+   * distrato no mês do cancelamento, sem repetir contrato, sem os contratos que o BI tira e com os filtros do Resumo.
+   */
+  mesesTratados() {
+    const raw = this.state.rawMonths || [], st = this.state;
+    const chave = raw.length + '|' + raw.reduce((s, r) => s + (r.vendas || []).length + (r.distratos || []).length, 0) + '|' + st.fCidade + '|' + st.fEmpresa + '|' + st.fOrigem + '|' + (st.origemLotes ? st.origemLotes.length : -1) + '|' + (st.mega ? st.mega.length : -1);
+    if (this._mesesTr && this._mesesTrChave === chave) return this._mesesTr;
+    const mapa = new Map(), vistosV = new Set(), vistosD = new Set();
+    const linha = (y, m) => { const k = y + '-' + m; if (!mapa.has(k)) mapa.set(k, { year: y, month: m, vendas: [], distratos: [] }); return mapa.get(k); };
+    const ym = (d) => { const t = String(d || ''); return /^\d{4}-\d{2}/.test(t) ? [Number(t.slice(0, 4)), Number(t.slice(5, 7))] : null; };
+    const fora = new Set(this.DISTRATOS_FORA);
+    raw.forEach((r) => {
+      (r.vendas || []).forEach((c) => {
+        const id = String(c && c.id != null ? c.id : ''); if (!id || vistosV.has(id)) return; vistosV.add(id);
+        if (!this.passaFiltros(c)) return;
+        const d = ym(this.diaDaVenda(c)) || [r.year, r.month]; linha(d[0], d[1]).vendas.push(c);
+      });
+      (r.distratos || []).forEach((c) => {
+        const id = String(c && c.id != null ? c.id : ''); if (!id || vistosD.has(id)) return; vistosD.add(id);
+        if (fora.has(String(c.number || '').replace(/^CT\s*/i, '').trim())) return;
+        if (!this.passaFiltros(c)) return;
+        const d = ym(this.diaDoDistrato(c)) || [r.year, r.month]; linha(d[0], d[1]).distratos.push(c);
+      });
+    });
+    // Reserva dos Ypês IV (MEGA): venda no mês da data do contrato, distrato no mês do status "Distratado"
+    if (st.mega) {
+      const temMes = new Set(raw.map((r) => r.year + '-' + r.month));
+      this.contratosMega().forEach((c) => {
+        if (!this.passaFiltros(c)) return;
+        const v = ym(c.contractDate);
+        if (v && temMes.has(v[0] + '-' + v[1])) linha(v[0], v[1]).vendas.push(c);
+        const d = ym(c.cancellationDate);
+        if (d && temMes.has(d[0] + '-' + d[1])) linha(d[0], d[1]).distratos.push(c);
+      });
+    }
+    // mantém os meses do batimento mesmo vazios (para os gráficos)
+    raw.forEach((r) => linha(r.year, r.month));
+    this._mesesTr = [...mapa.values()].sort((a, b) => a.year - b.year || a.month - b.month);
+    this._mesesTrChave = chave;
+    return this._mesesTr;
+  },
+  /** Opções dos filtros Cidade e Empresa, a partir dos contratos lidos. */
+  opcoesFiltros() {
+    const cid = new Set(), emp = new Map();
+    (this.state.rawMonths || []).forEach((r) => (r.vendas || []).concat(r.distratos || []).forEach((c) => { cid.add(this.cityFromName(this.resolveEnterprise(c).name)); const e = this.empresaDe(c); emp.set(e.id, e.nome); }));
+    return { cidades: [...cid].filter(Boolean).sort((a, b) => a.localeCompare(b, 'pt-BR')), empresas: [...emp.entries()].sort((a, b) => (Number(a[0]) || 9e9) - (Number(b[0]) || 9e9) || a[1].localeCompare(b[1], 'pt-BR')) };
+  },
+  renderFiltrosExtra() {
+    const box = document.getElementById('comercial-filtros-extra');
+    if (!box) return;
+    const o = this.opcoesFiltros(), st = this.state;
+    const sel = (id, label, itens, atual, todos) => window.MlSelectUnico ? MlSelectUnico.html({ id, label, items: itens, selectedId: atual || '__T', todos: { id: '__T', label: todos }, largura: '100%', semId: true }) : '';
+    box.innerHTML = `${sel('com-f-cidade', 'Cidade', o.cidades.map((c) => ({ id: c, label: c })), st.fCidade, 'Todas as cidades')}
+      ${sel('com-f-empresa', 'Empresa', o.empresas.map(([id, n]) => ({ id, label: n })), st.fEmpresa, 'Todas as empresas')}
+      <label class="com-f-origem">Origem da venda<select class="idx-select" onchange="ComercialApp.setFiltro('fOrigem', this.value)"><option value="">Todas</option><option value="Interna" ${st.fOrigem === 'Interna' ? 'selected' : ''}>Interna</option><option value="Externa" ${st.fOrigem === 'Externa' ? 'selected' : ''}>Externa</option></select><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirOrigemLotes()">lotes de venda externa</button><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirMega()">contratos MEGA (Ypês IV)</button></label>
+      ${st.fCidade || st.fEmpresa || st.fOrigem ? `<button type="button" class="btn btn-secondary com-f-limpar" onclick="ComercialApp.limparFiltros()">Limpar filtros</button>` : ''}`;
+    if (window.MlSelectUnico) {
+      MlSelectUnico.bind('com-f-cidade', { onSelect: (id) => this.setFiltro('fCidade', id === '__T' ? '' : id) });
+      MlSelectUnico.bind('com-f-empresa', { onSelect: (id) => this.setFiltro('fEmpresa', id === '__T' ? '' : id) });
+    }
+  },
+  limparFiltros() { this.state.fCidade = ''; this.state.fEmpresa = ''; this.state.fOrigem = ''; this._mesesTr = null; this.updateDashboardUI(); },
 
   contractQty(contract) {
     const units = (contract && (contract.salesContractUnits || contract.units)) || [];
@@ -448,7 +621,7 @@ const ComercialApp = {
     let m2Venda = 0;
     let m2Dist = 0;
 
-    (this.state.rawMonths || []).forEach((res) => {
+    this.mesesTratados().forEach((res) => {
       const inPeriod = res.year === year && selected.has(res.month);
       const inPeriodPrev = res.year === year - 1 && selected.has(res.month);
       const inYear = res.year === year && res.month <= maxMonth;
@@ -670,7 +843,7 @@ const ComercialApp = {
     const vars = serie.map((s) => s.variacao);
     const vendaColor = '#1e3a8a';
     const distColor = '#ef4444';
-    const varColor = '#15803d';
+    const varColor = '#1b8253';
     const chartOpts = {
       responsive: true,
       maintainAspectRatio: false,
@@ -882,6 +1055,17 @@ const ComercialApp = {
     set('kpi-variacao-ytd', this.fmtInt(saldoYtd));
     set('kpi-variacao-ytd-comp', this.fmtPct(saldoYtd, saldoYtdAnt, false));
 
+    // 07/12/2026: vendas por distrato (nº de vendas para cada distrato), como no Power BI
+    const rel = (v, d) => (d > 0 ? v / d : v), fr = (x) => x.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    ['kpi-rel-period-lbl'].forEach((id) => set(id, periodLbl));
+    set('kpi-rel-ytd-lbl', `Acum. ${ytdLbl}`);
+    set('kpi-rel', fr(rel(agg.vendasPeriodo, agg.distratosPeriodo)));
+    set('kpi-rel-comp', `ano ant.: <b>${fr(rel(agg.vendasPeriodoAnt, agg.distratosPeriodoAnt))}</b>`);
+    set('kpi-rel-ytd', fr(rel(agg.vendasAno, agg.distratosAno)));
+    set('kpi-rel-ytd-comp', `ano ant.: <b>${fr(rel(agg.vendasAnoAnt, agg.distratosAnoAnt))}</b>`);
+    this.renderFiltrosExtra();
+    if (!this.state.origemLotes) this.carregarOrigemLotes();
+    if (!this.state.mega) this.carregarMega();
     set('comercial-produto-period', periodLbl + ' · ' + agg.year + '  ·  acum. ' + ytdLbl);
     this.renderProdutoTable(agg);
 
@@ -891,8 +1075,9 @@ const ComercialApp = {
     }
 
     const content = document.getElementById('comercial-dashboard-content');
-    if (content) content.style.display = this.state.aba === 'velocidade' ? 'none' : 'block';
+    if (content) content.style.display = this.state.aba === 'resumo' ? 'block' : 'none';
     if (this.state.aba === 'velocidade') this.renderVelocidade();
+    else if (this.ABAS_EXTRA && this.ABAS_EXTRA.includes(this.state.aba)) this.renderExtra();
     else this.renderCharts(agg);
     if (window.lucide) window.lucide.createIcons();
   },
@@ -1008,9 +1193,11 @@ const ComercialApp = {
   },
 
   setAba(id) {
-    this.state.aba = id === 'velocidade' ? 'velocidade' : 'resumo';
-    document.querySelectorAll('#comercial-abas .ml-tab').forEach((btn, i) => {
-      const on = (i === 0 && this.state.aba === 'resumo') || (i === 1 && this.state.aba === 'velocidade');
+    // 07/12/2026: abas Vendas, Distratos e Estoque (comercial-abas.js) usam o mesmo período e filtros do Resumo
+    const extras = this.ABAS_EXTRA || [];
+    this.state.aba = id === 'velocidade' || extras.includes(id) ? id : 'resumo';
+    document.querySelectorAll('#comercial-abas .ml-tab').forEach((btn) => {
+      const on = btn.getAttribute('data-aba') === this.state.aba;
       btn.classList.toggle('is-active', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     });
@@ -1021,9 +1208,13 @@ const ComercialApp = {
     const naVel = this.state.aba === 'velocidade';
     if (head) head.hidden = naVel;
     if (load) load.style.display = !naVel && this.state.loading && !this.state.loaded ? 'flex' : 'none';
-    if (resumo) resumo.style.display = !naVel && this.state.loaded ? 'block' : 'none';
+    const naExtra = extras.includes(this.state.aba);
+    const extra = document.getElementById('comercial-aba-extra');
+    if (resumo) resumo.style.display = this.state.aba === 'resumo' && this.state.loaded ? 'block' : 'none';
+    if (extra) extra.hidden = !naExtra;
     if (vel) vel.hidden = !naVel;
     if (naVel) this.abrirVelocidade();
+    else if (naExtra) this.renderExtra();
     else if (this.state.loaded) this.renderCharts(this.aggregate());
     if (window.lucide) window.lucide.createIcons();
   },
@@ -1077,6 +1268,31 @@ const ComercialApp = {
     this.renderVelocidade();
     if (this.state.velEmp) this.carregarVelocidade(this.state.velEmp);
     this.carregarIdsUnidade();
+    this.carregarResumoUn();
+  },
+
+  /** 07/12/2026: unidades e vendidas por obra, da Posição de estoque gravada (para o filtro mostrar só obras com vendas). */
+  async carregarResumoUn() {
+    if (this.state.velResumoUn || this._lendoResumoUn || !window.DadosEngenharia) return;
+    this._lendoResumoUn = true;
+    const resumo = {};
+    try {
+      const snap = await window.DadosEngenharia.lerEstoqueDocs({ semControle: true });
+      snap.forEach((d) => {
+        const data = d.data() || {};
+        if (d.id === '_meta' || !data.enterpriseId || !Array.isArray(data.units)) return;
+        const id = String(data.enterpriseId);
+        const rs = resumo[id] || (resumo[id] = { u: 0, v: 0, nome: String(data.enterpriseName || '') });
+        rs.u += data.units.length;
+        rs.v += data.units.filter((u) => String((u && u.commercialStock) || '').toUpperCase() === 'V' || !!(u && (u.contractId || u.contractNumber || u.quitado))).length;
+      });
+    } catch (e) {}
+    this._lendoResumoUn = false;
+    if (!Object.keys(resumo).length) return;
+    this.state.velResumoUn = resumo;
+    this._estoqueDocs = null;
+    if (this.state.velEmp && !this.empreendimentosVel().some((e) => e.id === String(this.state.velEmp))) this.state.velEmp = '';
+    if (this.state.aba === 'velocidade') this.renderVelocidade();
   },
 
   aplicarEmpDoResumo() {
@@ -1137,6 +1353,7 @@ const ComercialApp = {
       porUnidade(raw && (raw.units || (raw.data && raw.data.units)));
     } catch (e) {}
     const vendas = new Set();
+    const resumo = {};
     // Estoque no Supabase (uma linha por unidade; lerEstoqueDocs devolve agrupado por empreendimento como os docs cc_*).
     const D = window.DadosEngenharia;
     if (D) {
@@ -1147,6 +1364,10 @@ const ComercialApp = {
           if (d.id === '_meta' || !data.enterpriseId || !Array.isArray(data.units) || !data.units.length) return;
           const id = String(data.enterpriseId);
           ids.add(id);
+          // 07/12/2026: quantas unidades e vendidas cada obra tem (o filtro mostra só as obras com unidades e vendas)
+          const rs = resumo[id] || (resumo[id] = { u: 0, v: 0, nome: String(data.enterpriseName || '') });
+          rs.u += data.units.length;
+          rs.v += data.units.filter((u) => String((u && u.commercialStock) || '').toUpperCase() === 'V' || !!(u && (u.contractId || u.contractNumber || u.quitado))).length;
           const teveVenda = data.units.some((u) => {
             const stock = String((u && u.commercialStock) || '').toUpperCase();
             return stock === 'V' || stock === 'O' || !!(u && (u.contractId || u.contractNumber || u.quitado));
@@ -1156,6 +1377,7 @@ const ComercialApp = {
       } catch (e) {}
     }
     this._velUnidadeLoading = false;
+    if (Object.keys(resumo).length) this.state.velResumoUn = resumo;
     if (!this.state.velUnidadeIds || !this.state.velUnidadeIds.size) this.state.velUnidadeIds = ids;
     else ids.forEach((id) => this.state.velUnidadeIds.add(id));
     if (vendas.size) {
@@ -1195,6 +1417,20 @@ const ComercialApp = {
   },
 
   empreendimentosVel() {
+    // 07/12/2026: só as obras que têm unidades e vendas (o centro de custo do parceiro não tem unidades e sai da lista)
+    const rs = this.state.velResumoUn;
+    if (rs) {
+      const comContrato = new Set();
+      (this.state.rawMonths || []).forEach((r) => (r.vendas || []).forEach((c) => comContrato.add(String(this.resolveEnterprise(c).enterpriseId))));
+      const ccs = (window.AppState && AppState.cachedCostCenters) || [];
+      return Object.keys(rs).filter((id) => rs[id].u >= 5 && (rs[id].v > 0 || comContrato.has(id)))
+        .sort((a, b) => Number(b) - Number(a))
+        .map((id) => {
+          const cc = ccs.find((c) => String(c.id) === id);
+          const nome = String((cc && cc.name) || rs[id].nome || '').trim().toUpperCase();
+          return { id, label: id + ' - ' + nome };
+        });
+    }
     const unidades = this.state.velUnidadeIds;
     const vendas = this.state.velVendaIds;
     const comUnidade = unidades ? this.empreendimentosBase().filter((c) => unidades.has(String(c.id))) : [];

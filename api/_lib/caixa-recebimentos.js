@@ -345,11 +345,8 @@ async function quemE(req) {
 }
 
 async function souAdmin(req) {
-  try {
-    const { cadastrosAtivos } = require("../../lib/integra-auth");
-    const cad = await cadastrosAtivos(req.integraEmail || "");
-    return Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim() === "ADMINISTRADOR");
-  } catch (e) { return false; }
+  // Perfil ADMINISTRADOR ou "Assumir como administrador" ligado (lib/integra-auth.adminDoPedido).
+  try { return await require("../../lib/integra-auth").adminDoPedido(req); } catch (e) { return false; }
 }
 
 async function handler(req, res) {

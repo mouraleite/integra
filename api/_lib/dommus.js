@@ -101,11 +101,8 @@ function exigirConfig(cfg) {
 }
 
 async function souAdmin(req) {
-  try {
-    const { cadastrosAtivos } = require("../../lib/integra-auth");
-    const cad = await cadastrosAtivos(req.integraEmail || "");
-    return Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim() === "ADMINISTRADOR");
-  } catch (e) { return false; }
+  // Perfil ADMINISTRADOR ou "Assumir como administrador" ligado (lib/integra-auth.adminDoPedido).
+  try { return await require("../../lib/integra-auth").adminDoPedido(req); } catch (e) { return false; }
 }
 
 // Nome do operador (operadorRetorno / dono da carteira) -> e-mail do cadastro do Integra.
@@ -363,7 +360,10 @@ async function handler(req, res) {
       const etapa = async (nome, fn) => {
         try { return await fn(); } catch (e) {
           const acesso = e && (e.status === 401 || e.status === 403);
-          throw new Error(nome + ": " + e.message + (acesso ? " — o login funcionou, mas o usuário da API (DOMMUS_USUARIO) não tem permissão para este recurso no Conecta. Peça ao Dommus para liberar no perfil dele." : ""));
+          if (!acesso) throw new Error(nome + ": " + e.message);
+          // Detalhe técnico fica no log da Vercel; a tela recebe uma frase curta.
+          console.warn("[dommus] " + nome + ": " + e.message);
+          throw new Error("O Dommus recusou (" + nome + "): o login funcionou, mas o usuário da API ainda não tem permissão para os templates do WhatsApp no Conecta. Peça ao Dommus para liberar no perfil dele.");
         }
       };
       let ref = cfg.atendimentoRef ? String(cfg.atendimentoRef) : "";

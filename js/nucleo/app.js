@@ -9,6 +9,13 @@
       if (key === "crm_moura_notes") {
           window.agendaItemsCache = null;
       }
+      // 07/12/2026: o histórico do Nex é cópia do que está na nuvem (nex_letters); passando de ~2 milhões de
+      // caracteres ele enchia o armazenamento do navegador e o login da Microsoft não conseguia mais renovar.
+      // Grande assim, não guarda a cópia local (a tela lê da nuvem).
+      if (key === "crm_nex_history" && value && String(value).length > 2000000) {
+          try { localStorage.removeItem(key); } catch (e) {}
+          return;
+      }
       try {
       originalSetItem.apply(this, arguments);
       } catch (e) {
@@ -136,6 +143,8 @@ window.persistLargeCacheIfRoom = function(key, value) {
       });
     }
     headers.set("X-Integra-Token", token);
+    // "Assumir como administrador" ligado: o servidor confere no cadastro se a pessoa pode.
+    try { if (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) headers.set("X-Integra-Admin", "1"); } catch (e) {}
     args[1] = Object.assign({}, init, { headers: headers });
   }
 
@@ -158,7 +167,8 @@ window.persistLargeCacheIfRoom = function(key, value) {
     // 02/12/2026: API do Integra respondeu 401 (login Microsoft vencido) → aviso "Entrar de novo".
     try {
       if (resp && resp.status === 401 && crmIsOwnApiUrl(crmRequestUrl(args[0])) && window.MouraAuth && typeof window.MouraAuth.avisoLoginExpirado === "function") {
-        window.MouraAuth.avisoLoginExpirado(true);
+        let motivo = ""; try { motivo = resp.headers.get("X-Integra-Auth") || ""; } catch (e) {}
+        window.MouraAuth.avisoLoginExpirado(true, motivo ? motivo + " (" + String(crmRequestUrl(args[0]) || "").replace(/^https?:\/\/[^/]+/, "").slice(0, 40) + ")" : "");
       }
     } catch (e) {}
     return resp;
@@ -185,9 +195,13 @@ window.persistLargeCacheIfRoom = function(key, value) {
         const token = propria && auth && typeof auth.getIntegraTokenSync === "function"
           ? auth.getIntegraTokenSync()
           : "";
-        if (token) this.setRequestHeader("X-Integra-Token", token);
+        if (token) {
+          this.setRequestHeader("X-Integra-Token", token);
+          if (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) this.setRequestHeader("X-Integra-Admin", "1");
+        }
         // Login guardado vencido (página parada muito tempo): renova antes de enviar,
         // senão o servidor recusa a chamada quando o bloqueio sem login estiver ligado.
+        // 09/12/2026: só quando não havia token (antes o token ia duas vezes e o servidor recusava: anexos com 401).
         else if (propria && auth && typeof auth.getIntegraToken === "function") precisaRenovar = true;
       } catch (e) {}
       if (!precisaRenovar) return _xhrSend.apply(this, arguments);
@@ -197,7 +211,10 @@ window.persistLargeCacheIfRoom = function(key, value) {
         .then(() => window.MouraAuth.getIntegraToken())
         .catch(() => "")
         .then((novo) => {
-          try { if (novo) xhr.setRequestHeader("X-Integra-Token", novo); } catch (e) {}
+          try {
+            if (novo) xhr.setRequestHeader("X-Integra-Token", novo);
+            if (novo && typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) xhr.setRequestHeader("X-Integra-Admin", "1");
+          } catch (e) {}
           _xhrSend.apply(xhr, args);
         });
     };
@@ -3817,11 +3834,17 @@ window.bootEngenhariaCaucao = function () {
     "orcamento-acompanhamento": "orcamento", "resultado-caixa": "orcamento", "tabelas-vigentes": "orcamento",
     "marketing-eventos": "marketing", "construcao-marketing": "marketing", "marketing-budget": "marketing",
     "marketing-config": "marketing", "prestacao-contas": "marketing",
-    "participacoes": "participacoes", "mutuo": "mutuo", "contas-pagar": "contas-pagar",
+    "participacoes": "participacoes", "mutuo": "mutuo", "mutuo-config": "mutuo", "contas-pagar": "contas-pagar",
     "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
     "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "custo-obra",
     "relacionamento_obras": "previsao-obras", "consultar-titulo": "consultar-titulo",
-    "antecipacoes": "antecipacoes"
+    "antecipacoes": "antecipacoes",
+    // Órion (transição): usa a Visão DFC e a base 2027 do Orçamento (realizado, DFC, análise, orçamento do Integra)
+    "orion-carga": "orcamento", "orion-carga-sharepoint": "orcamento", "orion-orcamentos": "orcamento", "orion-resumo": "orcamento",
+    "orion-oxr": "orcamento", "orion-analitico": "orcamento", "orion-analise": "orcamento", "orion-analise-area": "orcamento", "orion-dfcv": "orcamento", "orion-dfc": "orcamento",
+    "orion-viabilidades": "orcamento", "orion-obras": "orcamento", "orion-obras-dfc": "orcamento", "orion-acompanhamento": "orcamento",
+    "orion-premissas": "orcamento", "orion-fechamento": "orcamento", "orion-departamentos": "orcamento",
+    "viabilidade-config": "orcamento", "orcamento-area": "orcamento"
   };
   var grupoPronto = {};
   var grupoEmCurso = {};
@@ -4084,12 +4107,14 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "contas-pagar": "Assistente de Contas a Pagar",
     "gerar-pagamento": "Gerar Pagamento",
     "cartao-credito": "Cartão de crédito",
+    "cartao-config": "Configurações do cartão de crédito",
     contabil: "Contábil",
     rydoo: "Rydoo",
     "pagar-reembolso": "Pagar reembolso",
     "processo-contra": "Novo processo",
     "reintegracao-posse": "Reintegração de posse",
     "titulos-incompletos": "Títulos incompletos",
+    adiantamentos: "Adiantamentos",
     "consultar-titulo": "Consultar título",
     "antecipacoes": "Antecipações",
     "config-tags": "Configuração de TAGs",
@@ -4106,6 +4131,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "fluxo-caixa": "Fluxo de caixa (DFC)",
     "fluxo-caixa-diario": "Fluxo de caixa diário",
     mutuo: "Mútuo",
+    "mutuo-config": "Configurações do Mútuo",
     "relatorios-cr": "Relatórios",
     "remessa-avulsa": "Remessa avulsa",
     "honorarios-externos": "Honorários externos",
@@ -4120,6 +4146,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "financiamento-config": "Configurações",
     "repactuacao-lote": "Repactuação",
     "parametrizacao-parceiro": "Configurações",
+    "portal-parceiro": "Portal do parceiro",
     "estrutura-societaria": "Organograma Societário",
     "participacoes": "Prestação contas Ellenco",
     "parametrizacoes": "Gestão de Empresas",
@@ -4136,9 +4163,24 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "fiscal-rastrear-pedido": "Rastrear pedido",
     "plano-financeiro": "Plano Financeiro e Visões",
     "indexadores": "Indexadores Financeiros",
-    "orion-viabilidades": "Viabilidade",
-    "orion-premissas": "Premissas da viabilidade",
+    "orion-premissas": "Premissas compartilhadas",
+    "viabilidade-config": "Configurações da viabilidade",
     "orion-fechamento": "Fechamento de meses",
+    "orion-orcamentos": "Orçamentos e forecasts (Órion)",
+    "orion-dfc": "DFC gerencial (Órion)",
+    "orion-dfcv": "DFC (Órion)",
+    "orion-viabilidades": "Viabilidades",
+    "orion-acompanhamento": "Viabilidade × realizado",
+    "orion-obras": "Acompanhamento de empreendimentos",
+    "orion-obras-dfc": "DFC de empreendimentos",
+    "orion-resumo": "Dashboard de orçamento (Órion)",
+    "orion-analitico": "Analítico de gastos (Órion)",
+    "orion-analise": "Análise de orçamento (Órion)",
+    "orion-analise-area": "Dashboard de orçamento (Órion)",
+    "orcamento-area": "Acompanhamento por área",
+    "orion-oxr": "Orçado × Realizado (Órion)",
+    "orion-carga": "Carga do Órion",
+    "orion-carga-sharepoint": "Carga SharePoint (Órion)",
     "orion-departamentos": "Departamentos do orçamento",
     "documentos-sienge": "Tipos de Documento",
     "compromissario_prefeitura": "Compromissário (Prefeituras)",
@@ -4195,12 +4237,14 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "contas-pagar": "landmark",
     "gerar-pagamento": "wallet",
     "cartao-credito": "credit-card",
+    "cartao-config": "settings",
     contabil: "book-open",
     rydoo: "receipt",
     "pagar-reembolso": "wallet",
     "processo-contra": "scale",
     "reintegracao-posse": "key",
     "titulos-incompletos": "file-warning",
+    adiantamentos: "banknote",
     "consultar-titulo": "file-search",
     "antecipacoes": "fast-forward",
     "config-tags": "tags",
@@ -4215,6 +4259,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "fluxo-caixa": "git-branch",
     "fluxo-caixa-diario": "calendar-clock",
     mutuo: "handshake",
+    "mutuo-config": "settings",
     "relatorios-cr": "file-bar-chart",
     "remessa-avulsa": "file-spreadsheet",
     "honorarios-externos": "scale",
@@ -4228,13 +4273,29 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "financiamento-config": "sliders",
     "repactuacao-lote": "refresh-cw",
     "parametrizacao-parceiro": "handshake",
+    "portal-parceiro": "library",
     "estrutura-societaria": "git-fork",
     "participacoes": "pie-chart",
     "plano-financeiro": "layout-list",
     "indexadores": "trending-up",
-    "orion-viabilidades": "building-2",
     "orion-premissas": "sliders-horizontal",
+    "viabilidade-config": "settings",
     "orion-fechamento": "calendar-check",
+    "orion-orcamentos": "orbit",
+    "orion-dfc": "bar-chart-3",
+    "orion-dfcv": "bar-chart-3",
+    "orion-viabilidades": "building-2",
+    "orion-acompanhamento": "activity",
+    "orion-obras": "layout-dashboard",
+    "orion-obras-dfc": "file-text",
+    "orion-resumo": "layout-dashboard",
+    "orion-analitico": "table-2",
+    "orion-analise": "list-tree",
+    "orion-analise-area": "layout-dashboard",
+    "orcamento-area": "layout-dashboard",
+    "orion-oxr": "scale",
+    "orion-carga": "upload",
+    "orion-carga-sharepoint": "folder-open",
     "orion-departamentos": "network",
     "documentos-sienge": "file-check",
     "compromissario_prefeitura": "building",
@@ -4301,6 +4362,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   
   const subAlert = document.getElementById("ctx-subjudice-alert");
   if (subAlert) subAlert.innerHTML = "";
+  const telaExtra = document.getElementById("topbar-tela-extra");
+  if (telaExtra) { telaExtra.innerHTML = ""; telaExtra.style.display = "none"; telaExtra.dataset.tela = ""; }
 
   // Auto-collapse accordion menus when a leaf item is clicked
   document.querySelectorAll(".nav-group.active").forEach(group => {
@@ -4467,10 +4530,14 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   } else if (tabId === "motivos-cancelamento") {
     if (typeof window.renderMotivosCancelamento === "function") window.renderMotivosCancelamento();
   } else if (tabId === "orion-viabilidades") {
-    // Viabilidade (vinda do Órion): menu Projetos.
+    // Módulo Viabilidade (09/12/2026; antes ficava no Órion e em Projetos).
     if (typeof OrionViabilidadesApp !== "undefined") OrionViabilidadesApp.init();
+  } else if (tabId === "viabilidade-config") {
+    // Viabilidade › Configurações: premissas só da viabilidade, obras acompanhadas e atalhos para as compartilhadas.
+    if (typeof ViabilidadeConfigApp !== "undefined") ViabilidadeConfigApp.init();
   } else if (tabId === "orion-premissas") {
-    if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init();
+    // Configurações gerais › Premissas compartilhadas (planos, índices projetados, funding e Importar do Órion).
+    if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init({ modo: "geral" });
   } else if (tabId === "orion-fechamento") {
     // Configurações gerais (vindas do Órion, branch Marcelo): Fechamento de meses e Departamentos do orçamento.
     // Os Índices de mercado saíram (30/11/2026): as taxas e o Focus ficam nos Indexadores.
@@ -4510,6 +4577,52 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof FluxoCaixaDiarioApp !== "undefined") FluxoCaixaDiarioApp.init();
   } else if (tabId === "mutuo") {
     if (typeof MutuoApp !== "undefined") MutuoApp.init();
+  } else if (tabId === "orion-premissas") {
+    if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init();
+  } else if (tabId === "orion-fechamento") {
+    if (typeof OrionFechamentoApp !== "undefined") OrionFechamentoApp.init();
+  } else if (tabId === "orion-orcamentos") {
+    if (typeof OrionOrcamentosApp !== "undefined") OrionOrcamentosApp.init();
+  } else if (tabId === "orion-dfc") {
+    if (typeof OrionDfcApp !== "undefined") OrionDfcApp.init();
+  } else if (tabId === "orion-dfcv") {
+    if (typeof OrionDfcVisaoApp !== "undefined") OrionDfcVisaoApp.init();
+  } else if (tabId === "orion-carga-sharepoint") {
+    if (typeof OrionCargaSharepointApp !== "undefined") OrionCargaSharepointApp.init();
+  } else if (tabId === "orion-carga") {
+    if (typeof OrionCargaApp !== "undefined") OrionCargaApp.init();
+  } else if (tabId === "orion-oxr") {
+    if (typeof OrionOxRApp !== "undefined") OrionOxRApp.init();
+  } else if (tabId === "orion-analise") {
+    if (typeof OrionAnaliseApp !== "undefined") OrionAnaliseApp.init();
+  } else if (tabId === "orion-analise-area") {
+    if (typeof OrionAnaliseAreaApp !== "undefined") OrionAnaliseAreaApp.init();
+  } else if (tabId === "orcamento-area") {
+    // Orçamento › Acompanhamento por área: a aba do Dashboard de orçamento, sozinha (09/12/2026).
+    if (typeof OrcamentoArea !== "undefined") OrcamentoArea.abrir();
+  } else if (tabId === "orion-analitico") {
+    if (typeof OrionAnaliticoApp !== "undefined") OrionAnaliticoApp.init();
+  } else if (tabId === "orion-resumo") {
+    if (typeof OrionResumoApp !== "undefined") OrionResumoApp.init();
+  } else if (tabId === "orion-obras-dfc") {
+    if (typeof OrionObrasDfcApp !== "undefined") OrionObrasDfcApp.init();
+  } else if (tabId === "orion-obras") {
+    if (typeof OrionObrasApp !== "undefined") OrionObrasApp.init();
+  } else if (tabId === "orion-acompanhamento") {
+    if (typeof OrionAcompanhamentoApp !== "undefined") OrionAcompanhamentoApp.init();
+  } else if (tabId === "orion-viabilidades") {
+    if (typeof OrionViabilidadesApp !== "undefined") OrionViabilidadesApp.init();
+  } else if (tabId === "orion-departamentos") {
+    if (typeof OrionDepartamentosApp !== "undefined") OrionDepartamentosApp.init();
+  } else if (tabId === "mutuo-config") {
+    // Tela aberta por outro caminho (ex.: recarregar a página): mostra o subitem no menu.
+    const subMut = document.getElementById("submenu-mutuo-config");
+    if (subMut && subMut.style.display === "none") {
+      subMut.style.display = "";
+      const setaMut = document.querySelector('[onclick*="submenu-mutuo-config"]');
+      if (setaMut) setaMut.classList.add("is-aberto");
+    }
+    if (typeof MutuoApp !== "undefined" && typeof MutuoApp.initConfig === "function") MutuoApp.initConfig();
   } else if (tabId === "resultado-caixa") {
     if (typeof ResultadoCaixaApp !== "undefined") ResultadoCaixaApp.init();
   } else if (tabId === "investimento") {
@@ -4548,8 +4661,19 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof GerarPagamentoApp !== "undefined") GerarPagamentoApp.init("lotes");
   } else if (tabId === "cartao-credito") {
     if (window.CartaoClaraApp && typeof CartaoClaraApp.init === "function") CartaoClaraApp.init();
+  } else if (tabId === "cartao-config") {
+    // Tela aberta por outro caminho (ex.: recarregar a página): mostra o subitem no menu.
+    const subCfg = document.getElementById("submenu-cartao-config");
+    if (subCfg && subCfg.style.display === "none") {
+      subCfg.style.display = "";
+      const seta = document.querySelector('[onclick*="submenu-cartao-config"]');
+      if (seta) seta.classList.add("is-aberto");
+    }
+    if (window.CartaoConfigApp && typeof CartaoConfigApp.init === "function") CartaoConfigApp.init();
   } else if (tabId === "parametrizacao-parceiro") {
     if (typeof ParametrizacaoParceiroApp !== "undefined") ParametrizacaoParceiroApp.init();
+  } else if (tabId === "portal-parceiro") {
+    if (window.PortalParceiroApp) PortalParceiroApp.init();
   } else if (tabId === "estrutura-societaria") {
     if (typeof SocietarioApp !== "undefined") SocietarioApp.init();
   } else if (tabId === "participacoes") {
@@ -4955,19 +5079,31 @@ function populateAuditUserFilter() {
   if (current && [...sel.options].some(function(o) { return o.value === current; })) sel.value = current;
 }
 
+/** Filtro de Empreendimento da Auditoria no padrão MlEmpresaFilter (vários; vazio ou todos = sem filtro). */
 function populateAuditCcDatalist() {
-  const list = document.getElementById("audit-cc-list");
-  if (!list) return;
+  const slot = document.getElementById("audit-filter-cc-slot");
+  if (!slot || !window.MlMultiSel) return;
   const ccs = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
-  if (!ccs.length) return;
-  list.innerHTML = ccs.map(function(cc) {
-    if (!cc) return "";
+  const items = [];
+  const vistos = new Set();
+  ccs.forEach(function(cc) {
+    if (!cc) return;
     const id = String(cc.id || cc.code || "").trim();
-    const name = String(cc.name || "").trim();
-    const label = [id, name].filter(Boolean).join(" - ");
-    if (!label) return "";
-    return '<option value="' + auditEsc(label) + '"></option>';
-  }).join("");
+    if (!id || vistos.has(id)) return;
+    vistos.add(id);
+    items.push({ id: id, label: id + " - " + String(cc.name || "").trim().toUpperCase(), name: String(cc.name || "").trim() });
+  });
+  const st = window.MlMultiSel._st["audit-filter-cc"];
+  if (st && document.getElementById("audit-filter-cc") && (st.items || []).length === items.length) return;
+  window.MlMultiSel.montar({
+    id: "audit-filter-cc",
+    slot: slot,
+    label: "Empreendimento",
+    largura: "100%",
+    items: items,
+    nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." },
+    onChange: function() { if (typeof window.renderAuditLogs === "function") window.renderAuditLogs(); }
+  });
 }
 
 window.renderAuditLogs = async function(forceReload) {
@@ -5002,7 +5138,13 @@ window.renderAuditLogs = async function(forceReload) {
 
   const actionFilter = (document.getElementById("audit-filter-action") || {}).value || "principais";
   const userQ = String((document.getElementById("audit-filter-user") || {}).value || "").trim().toLowerCase();
-  const ccQ = auditNorm((document.getElementById("audit-filter-cc") || {}).value);
+  const ccAtivos = window.MlMultiSel ? window.MlMultiSel.ativos("audit-filter-cc") : null;
+  const ccSet = ccAtivos ? new Set(ccAtivos.map(String)) : null;
+  const ccNomes = ccSet
+    ? new Set(((window.MlMultiSel._st["audit-filter-cc"] || {}).items || [])
+        .filter(function(it) { return ccSet.has(String(it.id)) && it.name; })
+        .map(function(it) { return auditNorm(it.name); }))
+    : null;
   const unitQ = auditNorm((document.getElementById("audit-filter-unit") || {}).value);
   const tituloQ = auditNorm((document.getElementById("audit-filter-titulo") || {}).value);
   const clienteQ = auditNorm((document.getElementById("audit-filter-cliente") || {}).value);
@@ -5032,9 +5174,13 @@ window.renderAuditLogs = async function(forceReload) {
       if (!t || t > toTs) return false;
     }
     const ctx = auditRowContext(row);
-    if (ccQ) {
-      const hay = auditNorm([ctx.enterpriseId, ctx.enterpriseName].join(" "));
-      if (hay.indexOf(ccQ) === -1) return false;
+    if (ccSet) {
+      const eid = String(ctx.enterpriseId == null ? "" : ctx.enterpriseId).trim();
+      if (eid) {
+        if (!ccSet.has(eid)) return false;
+      } else if (!ctx.enterpriseName || !ccNomes.has(auditNorm(ctx.enterpriseName))) {
+        return false;
+      }
     }
     if (unitQ) {
       const hay = auditNorm([ctx.unitId, ctx.unitName].join(" "));
@@ -5120,7 +5266,6 @@ window.clearAuditFilters = function() {
   const user = document.getElementById("audit-filter-user");
   const from = document.getElementById("audit-filter-from");
   const to = document.getElementById("audit-filter-to");
-  const cc = document.getElementById("audit-filter-cc");
   const unit = document.getElementById("audit-filter-unit");
   const titulo = document.getElementById("audit-filter-titulo");
   const cliente = document.getElementById("audit-filter-cliente");
@@ -5128,7 +5273,7 @@ window.clearAuditFilters = function() {
   if (user) user.value = "";
   if (from) from.value = "";
   if (to) to.value = "";
-  if (cc) cc.value = "";
+  if (window.MlMultiSel) window.MlMultiSel.set("audit-filter-cc", [], true);
   if (unit) unit.value = "";
   if (titulo) titulo.value = "";
   if (cliente) cliente.value = "";
@@ -7607,17 +7752,25 @@ window.findCrmRegisteredUser = function(userOrEmail) {
 
 window.CRM_TESTE_CONTA_KEY = "crm_teste_conta";
 
-window.crmAdministradorReal = function() {
+// Perfil ADMINISTRADOR no cadastro (não conta o "Assumir como administrador").
+window.crmAdminCadastrado = function() {
   const u = window.AppState && AppState.currentUser;
   if (!u) return false;
   const rec = typeof window.findCrmRegisteredUser === "function" ? window.findCrmRegisteredUser(u) : null;
   return !!(rec && window.isCrmAdminProfileName(rec.profile_name));
 };
 
+// Administrador de fato: perfil ADMINISTRADOR ou quem pode e ligou "Assumir como administrador" (09/12/2026).
+// Enquanto ligado, a pessoa tem tudo do administrador, também no servidor (cabeçalho X-Integra-Admin).
+window.crmAdministradorReal = function() {
+  if (window.crmAdminCadastrado()) return true;
+  return typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin();
+};
+
 window.CRM_VER_COMO_ADMIN_KEY = "crm_ver_como_admin";
 
 window.crmPodeVerComoAdmin = function() {
-  if (window.crmAdministradorReal()) return false;
+  if (window.crmAdminCadastrado()) return false;
   const u = window.AppState && AppState.currentUser;
   if (!u) return false;
   const rec = typeof window.findCrmRegisteredUser === "function" ? window.findCrmRegisteredUser(u) : null;
@@ -7654,11 +7807,11 @@ window.crmPintarVerComoAdmin = function() {
   if (!pode) return;
   const ligado = window.crmVerComoAdmin();
   const perfil = (typeof window.crmPerfilCadastrado === "function" && window.crmPerfilCadastrado(AppState.currentUser)) || "seu perfil";
-  btn.textContent = ligado ? "Voltar ao meu perfil" : "Ver como administrador";
+  btn.textContent = ligado ? "Voltar ao meu perfil" : "Assumir como administrador";
   btn.classList.toggle("is-on", !!ligado);
   btn.title = ligado
-    ? ("Você está vendo todos os acessos de administrador. Seu perfil continua " + perfil + ". Ao fechar o navegador, a próxima entrada volta só ao seu perfil.")
-    : ("Seu perfil continua " + perfil + ". Este botão mostra todos os acessos de administrador até você voltar ou fechar o navegador.");
+    ? ("Você está como administrador: pode ver e fazer tudo o que o administrador faz. Seu cadastro continua " + perfil + ". Ao fechar o navegador, a próxima entrada volta ao seu perfil.")
+    : ("Seu cadastro continua " + perfil + ". Este botão dá a você o papel de administrador (ver e fazer tudo) até você voltar ou fechar o navegador.");
 };
 
 window.crmBackOfficeReal = function() {
@@ -7979,6 +8132,35 @@ window.crmIniciarTesteConta = function() {
 window.permCoversMenuKey = function(perms, modKey) {
   if (!perms || !modKey) return false;
   if (perms[modKey] === true) return true;
+  // Módulo Viabilidade (09/12/2026): vale quem já tinha Viabilidades/Acompanhamento do Órion, o antigo menu Projetos
+  // (Viabilidade) ou a permissão das Premissas da viabilidade (vira a das Configurações do módulo).
+  // Orçamento › Acompanhamento por área (09/12/2026): vale também quem já abria a aba pelo Dashboard (Análise de orçamento).
+  if (modKey === "sub_orc_geral_acompanhamento_area_acessar" || modKey === "mod_orc") {
+    const area = Object.keys(perms).some((k) => perms[k] === true
+      && (k.indexOf("sub_orc_geral_acompanhamento_area_") === 0 || k.indexOf("sub_orion_geral_analise_orcamento_") === 0));
+    if (area) return true;
+    if (modKey === "sub_orc_geral_acompanhamento_area_acessar") return false;
+  }
+  if (modKey === "mod_viabilidade" || modKey === "sub_orion_geral_viabilidades_acessar"
+    || modKey === "sub_orion_geral_acompanhamento_acessar" || modKey === "sub_viab_geral_config_acessar") {
+    const algum = (pref) => Object.keys(perms).some((k) => k.indexOf(pref) === 0 && perms[k] === true);
+    const viab = algum("sub_orion_geral_viabilidades_") || perms.mod_projetos === true;
+    const acomp = algum("sub_orion_geral_acompanhamento_");
+    const cfg = algum("sub_viab_geral_config_") || algum("sub_cfg_apoio_premissas_viabilidade_");
+    if (modKey === "sub_orion_geral_viabilidades_acessar") return viab;
+    if (modKey === "sub_orion_geral_acompanhamento_acessar") return acomp;
+    if (modKey === "sub_viab_geral_config_acessar") return cfg;
+    return viab || acomp || cfg;
+  }
+  // Portal do parceiro (09/12/2026): quem vê a biblioteca ou publica em alguma área abre a tela.
+  if (modKey === "sub_parc_portal_biblioteca_acessar") {
+    return Object.keys(perms).some((k) => k.indexOf("sub_parc_portal_") === 0 && perms[k] === true);
+  }
+  if (modKey === "mod_parceiros") {
+    return perms.sub_fin_pc === true
+      || Object.keys(perms).some((k) => perms[k] === true && (k.indexOf("sub_parc_portal_") === 0
+        || k.indexOf("sub_fin_cp_prestacao_") === 0 || k.indexOf("sub_fin_cp_parametrizacao_parceiro_") === 0));
+  }
   if (modKey === "sub_eng_geral_caucao_acessar") {
     if (perms.sub_eng_geral_caucao_acessar === true
       || perms.sub_eng_geral_caucao_visualizar === true
@@ -9154,6 +9336,18 @@ async function loadAndApplyPermissions() {
     }
   });
 }
+
+/** Seta de um item do menu que tem subitens (ex.: Cartão de crédito › Configurações): abre/fecha sem trocar de tela. */
+function toggleSubNav(event, submenuId) {
+  if (event) { event.preventDefault(); event.stopPropagation(); }
+  const submenu = document.getElementById(submenuId);
+  if (!submenu) return;
+  const abrir = submenu.style.display === "none";
+  submenu.style.display = abrir ? "" : "none";
+  const seta = event && event.currentTarget;
+  if (seta && seta.classList) seta.classList.toggle("is-aberto", abrir);
+}
+window.toggleSubNav = toggleSubNav;
 
 function toggleNavMenu(event, submenuId) {
   if (event) {
@@ -22873,6 +23067,8 @@ window.pintarPedidosLiberacaoReneg = function() {
   }
   if (!painel || painel.hidden) return;
   if (!admin) { painel.hidden = true; return; }
+  // 09/12/2026: liberado (ou recusado) o último pedido, a janela fecha sozinha em vez de ficar em "Nenhum pedido pendente".
+  if (!pendentes.length) { painel.hidden = true; return; }
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   // 02/12/2026: janela larga com a situação de hoje, a proposta simulada, as renegociações anteriores,
   // as fotos da construção e o extrato.
@@ -25912,14 +26108,36 @@ async function renegTextoPdf(bytes) {
   return text;
 }
 
-function renegValidarPdfPix(texto, sinal) {
+/* 09/12/2026: a conta que o QR Code tem de usar é a do centro de custo do título (a mesma da Remessa avulsa:
+   conta cadastrada em Centros de custo, com a regra da parceria). Devolve { cc, numero, texto } ou null. */
+async function renegContaEsperada() {
+  const sale = g_renegSale || {};
+  const cc = String(sale.costCenterId || sale.enterpriseId || "").replace(/\D/g, "");
+  if (!cc) return null;
+  const app = window.RemessaAvulsaApp;
+  if (!app || typeof app.mapaContas !== "function") return { cc: cc, numero: "", texto: "" };
+  let mapa = {};
+  try { mapa = (await app.mapaContas()) || {}; } catch (e) { mapa = {}; }
+  const texto = String(mapa[cc] || "");
+  const m = /C\/C:\s*([\d.\-\s]+)/i.exec(texto);
+  return { cc: cc, numero: m ? m[1].replace(/\D/g, "") : "", texto: texto };
+}
+
+function renegValidarPdfPix(texto, sinal, conta) {
   const cru = String(texto || "");
   const n = cru.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").toLowerCase();
   if (n.indexOf("dados do qr code") < 0 || n.indexOf("pix copia e cola") < 0) {
     return "Este arquivo não é o PDF do QR Code gerado pelo banco. Envie o PDF do Itaú, com os dados do QR Code e o Pix copia e cola.";
   }
-  if (n.indexOf("moura leite") < 0) {
-    return "O recebedor deste QR Code não é a Moura Leite. Envie o PDF gerado na conta da Moura Leite.";
+  if (conta && conta.numero) {
+    // A conta do PDF (ex.: 99370-0) tem de ser a do centro de custo do título.
+    const d = conta.numero;
+    const re = new RegExp("(^|\\D)" + d.slice(0, -1).split("").join("[.\\s]?") + "[-.\\s]?" + d.slice(-1) + "(\\D|$)");
+    if (!re.test(cru)) {
+      return "A conta deste QR Code não é a do centro de custo " + conta.cc + " do título (" + conta.texto.replace("Agencia", "Agência") + "). Gere o QR Code nessa conta e envie o PDF de novo.";
+    }
+  } else if (n.indexOf("moura leite") < 0) {
+    return "O centro de custo " + ((conta && conta.cc) || "do título") + " não tem conta cadastrada em Centros de custo, e o recebedor deste QR Code não é a Moura Leite. Cadastre a conta do centro de custo ou envie o PDF gerado na conta da Moura Leite.";
   }
   if (n.indexOf("chave pix") < 0) {
     return "Não encontrei a chave Pix neste PDF.";
@@ -26084,8 +26302,8 @@ function renegPedirPdfPix() {
       gerar.disabled = true;
       f.arrayBuffer().then(function(buf) {
         const sinal = window.AppState && AppState.currentRenegResult ? Number(AppState.currentRenegResult.sinalValue) || 0 : 0;
-        return renegTextoPdf(buf).then(function(texto) {
-          const erro = renegValidarPdfPix(texto, sinal);
+        return Promise.all([renegTextoPdf(buf), renegContaEsperada()]).then(function(r) {
+          const erro = renegValidarPdfPix(r[0], sinal, r[1]);
           if (erro) throw new Error(erro);
           fechar(buf);
         });
@@ -26104,11 +26322,52 @@ async function renegMontarPdfAcordo(results, nomeArquivo, pixBytes) {
   const cru = new Uint8Array(pdf.output("arraybuffer"));
   if (pixBytes) {
     const textoPix = await renegTextoPdf(pixBytes);
-    const erroPix = renegValidarPdfPix(textoPix, Number(results && results.sinalValue) || 0);
+    const erroPix = renegValidarPdfPix(textoPix, Number(results && results.sinalValue) || 0, await renegContaEsperada());
     if (erroPix) throw new Error(erroPix);
   }
   return renegCarimbarAcordo(cru, results, "", { imprimirQr: false });
 }
+
+/**
+ * Confere, sem enviar nada, se o acordo do código pode ir para o Sienge (09/12/2026: o lançamento passou a
+ * precisar do OK do operador). Devolve { ok, motivo, detalhe, resumo, corpo }.
+ * Travas: prova de acordo com reparcelamento, não substituída, ainda não enviada e com o sinal pago
+ * (o termo só é gerado depois do sinal; a proposta concluída ou sinalPago confirmam).
+ */
+window.conferirReparcelamentoPorCodigo = async function(codigo) {
+  const vazio = { ok: false, motivo: "sem-reparcelamento" };
+  if (!codigo || !window.DadosNucleo) return vazio;
+  const prova = await window.DadosNucleo.tabela("documentos_autenticados").obter(codigo);
+  if (!prova || prova.tipo !== "acordo" || !prova.reparcelamento) return vazio;
+  if (prova.substituido) return { ok: false, motivo: "substituido" };
+  if (prova.reparcelamentoEnviado) return { ok: false, motivo: "ja-enviado" };
+  const corpo = prova.reparcelamento;
+  if (!(Number(corpo.billReceivableId) > 0) || !corpo.installments || !(corpo.paymentConditions || []).length) {
+    return { ok: false, motivo: "erro", detalhe: "O acordo não tem parcelas suficientes para o reparcelamento." };
+  }
+  try {
+    if (window.DadosCobranca) {
+      const lista = await window.DadosCobranca.tabela("reneg_propostas").listar({ filtros: [["codigo_auth", "eq", codigo]], limite: 1 });
+      const p = lista && lista[0];
+      if (p && !p.sinalPago && p.status !== "concluida") {
+        return { ok: false, motivo: "sinal-pendente", detalhe: "O sinal deste acordo ainda não aparece como pago. O lançamento no Sienge fica liberado depois do sinal." };
+      }
+    }
+  } catch (e) {}
+  const brl = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const dataBr = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 ? d[2] + "/" + d[1] + "/" + d[0] : String(iso || ""); };
+  const linhas = (corpo.paymentConditions || []).map((c) => {
+    const n = Number(c.installmentsNumber) || 0;
+    const total = Number(c.totalValue) || 0;
+    return (c.conditionTypeId === "SA" ? "Sinal" : "Condição " + c.conditionTypeId) + ": " + n + "x de " + brl(n ? total / n : total) + " a partir de " + dataBr(c.firstPayment) + " (total " + brl(total) + ")";
+  });
+  const resumo = [
+    "Cliente: " + (prova.cliente || "—"),
+    "Título " + corpo.billReceivableId + (prova.unidade ? " · " + prova.unidade : ""),
+    "Parcelas reparceladas: " + String(corpo.installments).split(",").length + " (" + corpo.installments + ")"
+  ].concat(linhas).join("\n");
+  return { ok: true, resumo: resumo, corpo: corpo, prova: prova };
+};
 
 window.subirReparcelamentoPorCodigo = async function(codigo) {
   const vazio = { ok: false, motivo: "sem-reparcelamento" };
@@ -38750,21 +39009,14 @@ async function loadWeSendTab() {
   const fTitulo = document.getElementById("wesend-filter-titulo")?.value || "";
   const fContrato = document.getElementById("wesend-filter-contrato")?.value || "";
   const fDoc = (document.getElementById("wesend-filter-doc")?.value || "").replace(/\D/g, "");
-  const fEmp = document.getElementById("wesend-filter-emp")?.value || "";
   const fUnidade = document.getElementById("wesend-filter-unidade")?.value || "";
   const fNome = (document.getElementById("wesend-filter-nome")?.value || "").toLowerCase();
   const fTelefone = (document.getElementById("wesend-filter-telefone")?.value || "").replace(/\D/g, "");
   const fEmail = (document.getElementById("wesend-filter-email")?.value || "").toLowerCase();
 
-  const empSelect = document.getElementById("wesend-filter-emp");
-  if (empSelect && empSelect.options.length <= 1 && costCenters.length) {
-    costCenters.forEach(cc => {
-      const opt = document.createElement("option");
-      opt.value = cc.id;
-      opt.textContent = cc.name;
-      empSelect.appendChild(opt);
-    });
-  }
+  if (typeof window.wesendMontarFiltroEmp === "function") window.wesendMontarFiltroEmp(costCenters);
+  const fEmpAtivos = window.MlMultiSel ? window.MlMultiSel.ativos("wesend-filter-emp") : null;
+  const fEmpSet = fEmpAtivos ? new Set(fEmpAtivos.map(String)) : null;
 
   const matchesFilters = (item) => {
     const unit = (AppState.units && AppState.units[item.unitId]) || {};
@@ -38776,7 +39028,7 @@ async function loadWeSendTab() {
       const doc = (customer.cpfCnpj || customer.cpf || "").replace(/\D/g, "");
       if (!doc.includes(fDoc)) return false;
     }
-    if (fEmp && String(costCenter.id || item.costCenterId) !== String(fEmp)) return false;
+    if (fEmpSet && !fEmpSet.has(String(costCenter.id || item.costCenterId))) return false;
     if (fUnidade && String(unit.id) !== String(fUnidade)) return false;
     if (fNome && !(item.customerName || "").toLowerCase().includes(fNome)) return false;
     if (fTelefone) {
@@ -44267,7 +44519,7 @@ window.clearWeSendSearch = function() {
     document.getElementById('wesend-filter-titulo').value = '';
     document.getElementById('wesend-filter-contrato').value = '';
     document.getElementById('wesend-filter-doc').value = '';
-    document.getElementById('wesend-filter-emp').value = '';
+    if (window.MlMultiSel) window.MlMultiSel.set('wesend-filter-emp', [], true);
     document.getElementById('wesend-filter-unidade').innerHTML = '<option value="">Selecione o emp...</option>';
     document.getElementById('wesend-filter-unidade').disabled = true;
     document.getElementById('wesend-filter-nome').value = '';
@@ -44282,6 +44534,26 @@ window.clearWeSendSearch = function() {
     if (objeto) { objeto.value = ''; objeto.disabled = false; }
     if (objetoVazio) objetoVazio.checked = false;
     loadWeSendTab();
+};
+
+/** Filtro de Empreendimento das Notificações no padrão MlEmpresaFilter (vários; 1 marcado carrega as unidades). */
+window.wesendMontarFiltroEmp = function(costCenters) {
+  if (!window.MlMultiSel || !document.getElementById("wesend-filter-emp-slot")) return;
+  const st = window.MlMultiSel._st["wesend-filter-emp"];
+  const lista = Array.isArray(costCenters) ? costCenters : [];
+  if (st && document.getElementById("wesend-filter-emp") && (st.items || []).length >= lista.length) return;
+  window.MlMultiSel.montar({
+    id: "wesend-filter-emp",
+    slot: "wesend-filter-emp-slot",
+    largura: "100%",
+    label: "Empreendimento",
+    items: lista.map(cc => ({ id: String(cc.id), label: String(cc.id) + " - " + String(cc.name || "").toUpperCase() })),
+    nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." },
+    onChange(ids) {
+      window.loadWeSendUnidades(ids.length === 1 ? ids[0] : "");
+      window.scheduleWeSendFilter();
+    }
+  });
 };
 
 window.loadWeSendUnidades = async function(cc) {
@@ -45029,6 +45301,7 @@ window.loadPreambleConfigData = async function() {
       if (empSelect.value) {
         window.loadCentrosCustoForPreamble();
       }
+      window.preambleRenderEmpresaPicker();
     }
   } catch(e) {
     console.error("Erro ao carregar companies/costcenters para preâmbulo", e);
@@ -45039,14 +45312,49 @@ window.loadPreambleConfigData = async function() {
   }
 };
 
+/** Empresa Vinculada no padrão MlSelectUnico; o <select id="preamble-empresa"> oculto segue como fonte do valor. */
+window.preambleRenderEmpresaPicker = function() {
+  const sel = document.getElementById("preamble-empresa");
+  const slot = document.getElementById("preamble-empresa-slot");
+  if (!sel || !slot || !window.MlSelectUnico) return;
+  const items = Array.from(sel.options)
+    .filter(o => o.value !== "")
+    .map(o => {
+      const txt = String(o.textContent || "").trim();
+      const pref = String(o.value) + " - ";
+      return { id: String(o.value), label: txt.indexOf(pref) === 0 ? txt.slice(pref.length) : txt };
+    });
+  slot.innerHTML = window.MlSelectUnico.html({
+    id: "preamble-empresa-ml",
+    label: "Empresa Vinculada",
+    items,
+    selectedId: sel.value || "",
+    placeholder: "Selecione a Empresa"
+  });
+  window.MlSelectUnico.bind("preamble-empresa-ml", {
+    onSelect: (id) => {
+      if (String(sel.value) === String(id)) return;
+      sel.value = String(id);
+      window.loadCentrosCustoForPreamble();
+    }
+  });
+  if (window.lucide) lucide.createIcons();
+};
+
+window.preambleCcMsgHtml = function(msg) {
+  return '<div class="ml-emp-filter-label" style="font-size: 0.72rem; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 6px;">Centros de Custo a vincular</div>'
+    + '<div style="color: #888; font-style: italic;">' + msg + '</div>';
+};
+
 window.loadCentrosCustoForPreamble = function(selectedIds = []) {
   const empSelect = document.getElementById("preamble-empresa");
   const ccListDiv = document.getElementById("preamble-cc-list");
   if (!empSelect || !ccListDiv) return;
   
   const empId = empSelect.value;
+  window._preambleCcVisiveis = [];
   if (!empId) {
-    ccListDiv.innerHTML = '<div style="color: #888; font-style: italic;">Selecione uma empresa primeiro.</div>';
+    ccListDiv.innerHTML = window.preambleCcMsgHtml("Selecione uma empresa primeiro.");
     return;
   }
   
@@ -45055,37 +45363,45 @@ window.loadCentrosCustoForPreamble = function(selectedIds = []) {
   let filteredCCs = allCCs.filter(cc => String(cc.idCompany) === String(empId) || String(cc.companyId) === String(empId));
   
   if (filteredCCs.length === 0) {
-    ccListDiv.innerHTML = '<div style="color: #888; font-style: italic;">Nenhum centro de custo associado a esta empresa (verifique se a API retorna companyId).</div>';
+    ccListDiv.innerHTML = window.preambleCcMsgHtml("Nenhum centro de custo associado a esta empresa (verifique se a API retorna companyId).");
     return;
   }
   
   // Ordenar conforme pedido: Empresa (já selecionada, então só CC do menor para maior)
   filteredCCs.sort((a, b) => a.id - b.id);
   
-  let html = '<div style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 250px; overflow-y: auto; padding-right: 5px;">';
-  filteredCCs.forEach(cc => {
-    // Verificar se já está vinculado a OUTRO preâmbulo
-    const currentEditId = document.getElementById("preamble-edit-id").value;
-    let vinculatedToOther = null;
-    if (AppState.preamblesList) {
-      vinculatedToOther = AppState.preamblesList.find(p => !p.deleted && p.id != currentEditId && p.centrosCustoIds && p.centrosCustoIds.includes(cc.id));
-    }
-    
-    const isChecked = window.currentPreambleSelectedCCs && window.currentPreambleSelectedCCs.includes(cc.id);
-    const disabled = vinculatedToOther ? 'disabled' : '';
-    const labelStyle = vinculatedToOther ? 'color: #aaa; text-decoration: line-through; background-color: #f5f5f5;' : 'background-color: #ffffff;';
-    const title = vinculatedToOther ? `Já vinculado ao Preâmbulo ${vinculatedToOther.id}` : '';
-    
-    html += `
-      <label style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid #ddd; border-radius: 12px; cursor: ${vinculatedToOther ? 'not-allowed' : 'pointer'}; ${labelStyle} transition: all 0.2s; box-shadow: 0 1px 2px rgba(0,0,0,0.05);" title="${title}" onmouseover="this.style.borderColor='#1b8253'" onmouseout="this.style.borderColor='#ddd'">
-        <input type="checkbox" class="preamble-cc-checkbox" value="${cc.id}" ${isChecked ? 'checked' : ''} ${disabled} onchange="window.togglePreambleCC(parseInt(this.value, 10), this.checked)" style="margin: 0; width: 12px; height: 12px;">
-        <span style="font-size: 0.8rem; font-weight: 500;">${cc.id}</span>
-      </label>
-    `;
+  window._preambleCcVisiveis = filteredCCs.map(cc => Number(cc.id)).filter(Number.isFinite);
+  const ccItems = filteredCCs.map(cc => {
+    const taken = window.preambleCcIdTakenByOther(cc.id);
+    const nome = String(cc.name || cc.nome || "").toUpperCase();
+    return {
+      id: String(cc.id),
+      label: String(cc.id) + (nome ? " - " + nome : "") + (taken ? " (JÁ NO PREÂMBULO " + taken.id + ")" : "")
+    };
   });
-  html += '</div>';
-  
-  ccListDiv.innerHTML = html;
+  const livres = () => (window._preambleCcVisiveis || []).filter(id => !window.preambleCcIdTakenByOther(id));
+  if (window.MlMultiSel) {
+    window.MlMultiSel.montar({
+      id: "preamble-cc-filtro",
+      slot: ccListDiv,
+      largura: "100%",
+      label: "Centros de Custo a vincular",
+      items: ccItems,
+      keepOrder: true,
+      emptyMeansAll: false,
+      emptyLabel: "Selecionar Centros de Custo",
+      countMode: true,
+      nouns: { singular: "centro de custo", plural: "centros de custo", noMatch: "Nenhum centro de custo com esse nome." },
+      getSelected: () => (window.currentPreambleSelectedCCs || []).map(String),
+      onToggle: (id, on) => {
+        // CC já vinculado a outro preâmbulo não pode ser marcado (antes era checkbox desabilitado)
+        if (on && window.preambleCcIdTakenByOther(id)) return;
+        window.togglePreambleCC(Number(id), on);
+      },
+      onAll: () => livres().forEach(id => window.togglePreambleCC(id, true)),
+      onNone: () => livres().forEach(id => window.togglePreambleCC(id, false))
+    });
+  }
   if (typeof window.expandPreambleSelectedCcChildren === "function") window.expandPreambleSelectedCcChildren();
   if (typeof window.updatePreambleSelectedBadges === "function") window.updatePreambleSelectedBadges();
 };
@@ -45117,11 +45433,7 @@ window.getPreambleCcChildren = function(ccId) {
   const mapped = (window.PREAMBLE_CC_CHILDREN && window.PREAMBLE_CC_CHILDREN[id]) || [];
   mapped.forEach(push);
   if (id % 100 === 0) push(id + 1);
-  const visible = new Set();
-  document.querySelectorAll(".preamble-cc-checkbox").forEach(cb => {
-    const n = Number(cb.value);
-    if (Number.isFinite(n)) visible.add(n);
-  });
+  const visible = new Set((window._preambleCcVisiveis || []).map(Number).filter(Number.isFinite));
   if (!visible.size && Array.isArray(AppState.cachedCostCenters)) {
     AppState.cachedCostCenters.forEach(cc => {
       const n = Number(cc && cc.id);
@@ -45130,15 +45442,13 @@ window.getPreambleCcChildren = function(ccId) {
   }
   return out.filter(childId => {
     if (!visible.has(childId)) return false;
-    const cb = document.querySelector(`.preamble-cc-checkbox[value="${childId}"]`);
-    if (cb && cb.disabled) return false;
     return !window.preambleCcIdTakenByOther(childId);
   });
 };
 
 window.syncPreambleCcCheckbox = function(ccId, checked) {
-  const cb = document.querySelector(`.preamble-cc-checkbox[value="${ccId}"]`);
-  if (cb && !cb.disabled) cb.checked = !!checked;
+  // O estado vive em currentPreambleSelectedCCs; só redesenha o filtro de CCs.
+  if (window.MlMultiSel && document.getElementById("preamble-cc-filtro")) window.MlMultiSel.atualizar("preamble-cc-filtro");
 };
 
 window.expandPreambleSelectedCcChildren = function() {
@@ -45177,11 +45487,9 @@ window.togglePreambleCC = function(ccId, isChecked) {
 };
 
 window.toggleAllPreambleCC = function(checked) {
-  const checkboxes = document.querySelectorAll('.preamble-cc-checkbox:not(:disabled)');
-  checkboxes.forEach(cb => {
-    cb.checked = checked;
-    window.togglePreambleCC(parseInt(cb.value, 10), checked);
-  });
+  (window._preambleCcVisiveis || [])
+    .filter(id => !window.preambleCcIdTakenByOther(id))
+    .forEach(id => window.togglePreambleCC(id, checked));
 };
 
 window.removePreambleSelectedCC = function(ccId) {
@@ -45191,6 +45499,7 @@ window.removePreambleSelectedCC = function(ccId) {
 };
 
 window.updatePreambleSelectedBadges = function() {
+  if (window.MlMultiSel && document.getElementById("preamble-cc-filtro")) window.MlMultiSel.atualizar("preamble-cc-filtro");
   const badgesContainer = document.getElementById("preamble-cc-selected-badges");
   if (!badgesContainer) return;
   
@@ -45209,16 +45518,7 @@ window.updatePreambleSelectedBadges = function() {
   badgesContainer.innerHTML = html;
 };
 
-// Fechar o dropdown de Centros de Custo ao clicar fora
-document.addEventListener('click', function(event) {
-  const dropdown = document.getElementById('preamble-cc-dropdown');
-  if (dropdown && (dropdown.hasAttribute('open') || dropdown.open)) {
-    if (!dropdown.contains(event.target)) {
-      dropdown.removeAttribute('open');
-      dropdown.open = false;
-    }
-  }
-}, true);
+// (o <details> de Centros de Custo virou MlEmpresaFilter, que já fecha ao clicar fora)
 
 window.openNewPreambleModal = async function() {
   window.currentPreambleSelectedCCs = [];
@@ -45239,9 +45539,11 @@ window.openNewPreambleModal = async function() {
   if (textEl) textEl.value = "";
   if (statusEl) statusEl.value = "Ativo";
   if (empSelect) empSelect.value = "";
+  window.preambleRenderEmpresaPicker();
   
   const ccListDiv = document.getElementById("preamble-cc-list");
-  if (ccListDiv) ccListDiv.innerHTML = '<div style="color: #888; font-style: italic;">Selecione uma empresa primeiro.</div>';
+  window._preambleCcVisiveis = [];
+  if (ccListDiv) ccListDiv.innerHTML = window.preambleCcMsgHtml("Selecione uma empresa primeiro.");
   
   const container = document.getElementById("preamble-responsibles-container");
   if (container) container.innerHTML = "";
@@ -45287,6 +45589,7 @@ window.selectPreambleForEdit = async function(id) {
     // Sempre chamamos loadCentrosCustoForPreamble para renderizar os checkboxes, 
     // passando os IDs que já estavam salvos neste preâmbulo.
     window.loadCentrosCustoForPreamble(p.centrosCustoIds || []);
+    window.preambleRenderEmpresaPicker();
   }
   
   const container = document.getElementById("preamble-responsibles-container");
@@ -53458,6 +53761,321 @@ window.toggleRelacionamentoFilters = function() {
   if (window.RelEmpPicker) window.RelEmpPicker.render();
 };
 
+/**
+ * Multi-seleção padrão (MlEmpresaFilter) com estado próprio — usado pelos filtros de Empresa / CC / Empreendimento.
+ * MlMultiSel.montar({ id, slot, label, items:[{id,label}], selectedIds, nouns, emptyLabel, onChange(ids) })
+ * Opcional: getItems(), getSelected(), onToggle(id,on), onAll(), onNone(), emptyMeansAll (padrão true), disabled,
+ *   largura ("100%" para ocupar o campo do formulário), literalAll (todos marcados mostra "N selecionado(s)").
+ * MlMultiSel.ativos(id) → null quando vazio ou todos marcados (= sem filtro); senão a lista de ids marcados.
+ */
+window.MlMultiSel = {
+  _st: {},
+
+  montar(cfg) {
+    if (!cfg || !cfg.id) return;
+    const prev = this._st[cfg.id];
+    const st = Object.assign({}, prev || {}, cfg);
+    const vivo = !!(prev && document.getElementById(cfg.id));
+    st.open = vivo ? !!prev.open : false;
+    st.query = vivo ? (prev.query || "") : "";
+    if (cfg.selectedIds) st.selected = cfg.selectedIds.map(String);
+    else if (!prev) st.selected = [];
+    this._st[cfg.id] = st;
+    this._bind(cfg.id);
+    this.render(cfg.id);
+  },
+
+  _items(id) {
+    const st = this._st[id];
+    if (!st) return [];
+    return (typeof st.getItems === "function" ? st.getItems() : st.items) || [];
+  },
+
+  get(id) {
+    const st = this._st[id];
+    if (!st) return [];
+    if (typeof st.getSelected === "function") return (st.getSelected() || []).map(String);
+    return (st.selected || []).slice();
+  },
+
+  /** Ids marcados que existem na lista; null = sem filtro (nada marcado ou todos marcados). */
+  ativos(id) {
+    const ids = new Set(this._items(id).map((x) => String(x.id)));
+    const sel = this.get(id).filter((x) => !ids.size || ids.has(x));
+    if (!sel.length) return null;
+    if (ids.size && sel.length >= ids.size) return null;
+    return sel;
+  },
+
+  set(id, ids, silent) {
+    const st = this._st[id];
+    if (!st) return;
+    st.selected = (ids || []).map(String);
+    this.atualizar(id);
+    if (!silent && typeof st.onChange === "function") st.onChange(this.get(id));
+  },
+
+  setItems(id, items) {
+    const st = this._st[id];
+    if (!st) return;
+    st.items = items || [];
+    const ok = new Set(st.items.map((x) => String(x.id)));
+    if (!st.getSelected) st.selected = (st.selected || []).filter((x) => ok.has(String(x)));
+    this.atualizar(id);
+  },
+
+  setDisabled(id, on) {
+    const st = this._st[id];
+    if (!st) return;
+    st.disabled = !!on;
+    if (on) { st.open = false; st.query = ""; }
+    this.atualizar(id);
+  },
+
+  _opts(id) {
+    const st = this._st[id];
+    return {
+      id,
+      label: st.label || "",
+      items: this._items(id),
+      selectedIds: this.get(id),
+      open: !!st.open,
+      query: st.query || "",
+      emptyMeansAll: st.emptyMeansAll !== false,
+      countMode: !!st.countMode,
+      nouns: st.nouns || null,
+      emptyLabel: st.emptyLabel || "",
+      extraClass: st.extraClass || "",
+      keepOrder: !!st.keepOrder,
+      literalAll: !!st.literalAll
+    };
+  },
+
+  _largura(id) {
+    const st = this._st[id];
+    const wrap = document.getElementById(id);
+    if (!st || !wrap || !st.largura) return;
+    wrap.style.width = st.largura;
+    wrap.style.maxWidth = "none";
+    wrap.style.minWidth = "0";
+    wrap.style.flex = "none";
+  },
+
+  _slot(id) {
+    const st = this._st[id];
+    if (!st) return null;
+    return typeof st.slot === "string" ? document.getElementById(st.slot) : st.slot;
+  },
+
+  render(id) {
+    const st = this._st[id];
+    const slot = this._slot(id);
+    if (!st || !slot || !window.MlEmpresaFilter) return;
+    slot.innerHTML = MlEmpresaFilter.html(this._opts(id));
+    this._largura(id);
+    const btn = slot.querySelector(".ml-emp-filter-btn");
+    if (btn) btn.disabled = !!st.disabled;
+    if (window.lucide) lucide.createIcons();
+  },
+
+  /** Atualiza botão e lista sem recriar o componente (mantém foco/rolagem). */
+  atualizar(id) {
+    const st = this._st[id];
+    if (!st || !window.MlEmpresaFilter) return;
+    const wrap = document.getElementById(id);
+    if (!wrap) { this.render(id); return; }
+    const o = this._opts(id);
+    wrap.classList.toggle("is-open", !!st.open);
+    const span = wrap.querySelector(".ml-emp-filter-btn span");
+    const txt = MlEmpresaFilter.buttonLabel(o.items, o.selectedIds, o.emptyMeansAll, o.countMode, o.nouns, o.emptyLabel, o.literalAll);
+    if (span) { span.textContent = txt; span.title = txt; }
+    const btn = wrap.querySelector(".ml-emp-filter-btn");
+    if (btn) btn.disabled = !!st.disabled;
+    const list = document.getElementById(id + "-list");
+    if (list) list.innerHTML = MlEmpresaFilter.listHtml(o);
+  },
+
+  _bind(id) {
+    if (!window.MlEmpresaFilter) return;
+    const self = this;
+    const changed = () => {
+      const st = self._st[id];
+      if (st && typeof st.onChange === "function") st.onChange(self.get(id));
+    };
+    MlEmpresaFilter.bind(id, {
+      toggleOpen() {
+        const st = self._st[id];
+        if (!st || st.disabled) return;
+        st.open = !st.open;
+        if (!st.open) st.query = "";
+        self.atualizar(id);
+        if (st.open) {
+          const inp = document.getElementById(id + "-search");
+          if (inp) { inp.value = ""; try { inp.focus(); } catch (e) {} }
+        }
+      },
+      close() {
+        const st = self._st[id];
+        if (!st) return;
+        st.open = false;
+        st.query = "";
+        const inp = document.getElementById(id + "-search");
+        if (inp) inp.value = "";
+        self.atualizar(id);
+      },
+      setQuery(q) {
+        const st = self._st[id];
+        if (!st) return;
+        st.query = q || "";
+        const list = document.getElementById(id + "-list");
+        if (list) list.innerHTML = MlEmpresaFilter.listHtml(self._opts(id));
+      },
+      toggleId(itemId, on) {
+        const st = self._st[id];
+        if (!st) return;
+        const sid = String(itemId);
+        if (typeof st.onToggle === "function") {
+          st.onToggle(sid, !!on);
+          self.atualizar(id);
+          return;
+        }
+        const cur = (st.selected || []).filter((x) => x !== sid);
+        st.selected = on ? cur.concat(sid) : cur;
+        self.atualizar(id);
+        changed();
+      },
+      selectAll() {
+        const st = self._st[id];
+        if (!st) return;
+        if (typeof st.onAll === "function") { st.onAll(); self.atualizar(id); return; }
+        st.selected = self._items(id).map((x) => String(x.id));
+        self.atualizar(id);
+        changed();
+      },
+      selectNone() {
+        const st = self._st[id];
+        if (!st) return;
+        if (typeof st.onNone === "function") { st.onNone(); self.atualizar(id); return; }
+        st.selected = [];
+        self.atualizar(id);
+        changed();
+      }
+    });
+  }
+};
+
+/**
+ * Escolha única no visual MlEmpresaFilter espelhando um <select> oculto (o select segue como fonte do valor
+ * e dispara o "change" de sempre). Mesmo padrão do RelEmpPicker (Buscar Cliente).
+ * window.mlEspelharSelect({ id, selectId, slotId, label, nouns, vazio }) → { render() }
+ */
+window.mlEspelharSelect = function(cfg) {
+  window._mlEspelhos = window._mlEspelhos || {};
+  if (window._mlEspelhos[cfg.id]) return window._mlEspelhos[cfg.id];
+  const p = {
+    open: false,
+    query: "",
+    bound: false,
+    select() { return document.getElementById(cfg.selectId); },
+    items() {
+      const sel = this.select();
+      if (!sel) return [];
+      return Array.from(sel.options)
+        .filter((o) => o.value !== "")
+        .map((o) => ({ id: String(o.value), label: String(o.textContent || "").trim().toUpperCase() }));
+    },
+    opts() {
+      const sel = this.select();
+      return {
+        id: cfg.id,
+        label: cfg.label || "Empreendimento",
+        items: this.items(),
+        selectedIds: sel && sel.value ? [String(sel.value)] : [],
+        open: this.open,
+        query: this.query,
+        single: true,
+        keepOrder: true,
+        emptyMeansAll: false,
+        nouns: cfg.nouns || { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." }
+      };
+    },
+    bind() {
+      if (this.bound || !window.MlEmpresaFilter) return;
+      this.bound = true;
+      const self = this;
+      MlEmpresaFilter.bind(cfg.id, {
+        toggleOpen() {
+          const sel = self.select();
+          if (sel && sel.disabled) return;
+          self.open = !self.open;
+          if (!self.open) self.query = "";
+          self.render();
+        },
+        close() { self.open = false; self.query = ""; self.render(); },
+        setQuery(q) {
+          self.query = q || "";
+          const list = document.getElementById(cfg.id + "-list");
+          if (list) list.innerHTML = MlEmpresaFilter.listHtml(self.opts());
+        },
+        toggleId(itemId, on) {
+          const sel = self.select();
+          if (!sel) return;
+          self.open = false;
+          self.query = "";
+          const novo = on ? String(itemId) : "";
+          if (String(sel.value) !== novo) {
+            sel.value = novo;
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          self.render();
+        },
+        selectNone() {
+          const sel = self.select();
+          if (!sel) return;
+          self.open = false;
+          if (sel.value !== "") {
+            sel.value = "";
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          self.render();
+        }
+      });
+    },
+    observar() {
+      const sel = this.select();
+      if (!sel || sel._mlEspelhoObs || typeof MutationObserver !== "function") return;
+      sel._mlEspelhoObs = true;
+      new MutationObserver(() => this.render()).observe(sel, { childList: true, attributes: true, attributeFilter: ["disabled"] });
+    },
+    render() {
+      const slot = document.getElementById(cfg.slotId);
+      const sel = this.select();
+      if (!slot || !sel || !window.MlEmpresaFilter) return;
+      this.bind();
+      this.observar();
+      if (sel.disabled) { this.open = false; this.query = ""; }
+      slot.innerHTML = MlEmpresaFilter.html(this.opts());
+      const wrap = document.getElementById(cfg.id);
+      if (wrap) { wrap.style.width = "100%"; wrap.style.maxWidth = "none"; wrap.style.minWidth = "0"; wrap.style.flex = "none"; }
+      const btn = slot.querySelector(".ml-emp-filter-btn");
+      if (btn) {
+        btn.disabled = !!sel.disabled;
+        if (!sel.value) {
+          const span = btn.querySelector("span");
+          if (span) span.textContent = this.items().length ? (cfg.vazio || "Selecione...") : "Carregando empreendimentos...";
+        }
+      }
+      if (window.lucide) lucide.createIcons();
+      if (this.open) {
+        const input = document.getElementById(cfg.id + "-search");
+        if (input) { input.focus(); const len = input.value.length; input.setSelectionRange(len, len); }
+      }
+    }
+  };
+  window._mlEspelhos[cfg.id] = p;
+  return p;
+};
+
 /** Empreendimento da Buscar Cliente no padrão Integra (busca + escolha única); o <select> oculto segue como fonte do valor. */
 window.RelEmpPicker = {
   id: "rel-emp-filter",
@@ -57055,59 +57673,8 @@ window.initAdvFiltersUI = function() {
             }
 
             // Lógica de cruzamento avançado (Empresa <-> CCusto <-> Cidade)
-            if (container && ['adv-dropdown-empresa-container', 'adv-dropdown-ccusto-container', 'adv-dropdown-cidade-container'].includes(container.id)) {
-                
-                const selEmp = Array.from(document.querySelectorAll('#adv-dropdown-empresa-container input[type="checkbox"]:checked')).map(cb => cb.value);
-                const selCc = Array.from(document.querySelectorAll('#adv-dropdown-ccusto-container input[type="checkbox"]:checked')).map(cb => cb.value);
-                const selCid = Array.from(document.querySelectorAll('#adv-dropdown-cidade-container input[type="checkbox"]:checked')).map(cb => cb.value);
-
-                const validEmp = new Set();
-                const validCc = new Set();
-                const validCid = new Set();
-
-                if (window.advFiltersMapLinks) {
-                    window.advFiltersMapLinks.forEach(link => {
-                        const matchEmp = selEmp.length === 0 || selEmp.includes(link.empresa);
-                        const matchCc = selCc.length === 0 || selCc.includes(link.ccusto);
-                        const matchCid = selCid.length === 0 || selCid.includes(link.cidade);
-
-                        if (matchCc && matchCid) validEmp.add(link.empresa);
-                        if (matchEmp && matchCid) validCc.add(link.ccusto);
-                        if (matchEmp && matchCc) validCid.add(link.cidade);
-                    });
-                }
-
-                const updateContainer = (id, validSet) => {
-                    const c = document.getElementById(id);
-                    if (!c) return;
-                    const searchInput = c.querySelector('.adv-dropdown-search input');
-                    const term = searchInput ? searchInput.value.toLowerCase() : '';
-                    
-                    c.querySelectorAll('.adv-dropdown-item').forEach(item => {
-                        const val = item.querySelector('input').value;
-                        const isGloballyEmpty = selEmp.length === 0 && selCc.length === 0 && selCid.length === 0;
-                        
-                        if (isGloballyEmpty || validSet.has(val)) {
-                            item.classList.remove('hidden-by-empresa');
-                            const text = item.querySelector('span').innerText.toLowerCase();
-                            item.style.display = (!term || text.includes(term)) ? 'flex' : 'none';
-                        } else {
-                            item.classList.add('hidden-by-empresa');
-                            item.style.display = 'none';
-                            const cb = item.querySelector('input');
-                            if (cb.checked) {
-                                cb.checked = false;
-                                const btnSpan = c.querySelector('.adv-dropdown-btn span');
-                                const count = c.querySelectorAll('input[type="checkbox"]:checked').length;
-                                if (btnSpan) btnSpan.innerText = count > 0 ? `${count} selecionado(s)` : 'Todos';
-                            }
-                        }
-                    });
-                };
-
-                updateContainer('adv-dropdown-empresa-container', validEmp);
-                updateContainer('adv-dropdown-ccusto-container', validCc);
-                updateContainer('adv-dropdown-cidade-container', validCid);
+            if (container && container.id === 'adv-dropdown-cidade-container') {
+                window.advFiltersCruzar();
             }
         }
     });
@@ -57116,6 +57683,60 @@ window.initAdvFiltersUI = function() {
 document.addEventListener('DOMContentLoaded', () => {
     window.initAdvFiltersUI();
 });
+
+/** Cruzamento Empresa <-> CCusto <-> Cidade. Empresa e CC usam MlEmpresaFilter (MlMultiSel); Cidade segue no dropdown antigo. */
+window.advFiltersCruzar = function() {
+    const MS = window.MlMultiSel;
+    const selEmp = MS ? MS.get('adv-filtro-empresa') : [];
+    const selCc = MS ? MS.get('adv-filtro-ccusto') : [];
+    const selCid = Array.from(document.querySelectorAll('#adv-dropdown-cidade-container input[type="checkbox"]:checked')).map(cb => cb.value);
+
+    const validEmp = new Set();
+    const validCc = new Set();
+    const validCid = new Set();
+    if (window.advFiltersMapLinks) {
+        window.advFiltersMapLinks.forEach(link => {
+            const matchEmp = selEmp.length === 0 || selEmp.includes(link.empresa);
+            const matchCc = selCc.length === 0 || selCc.includes(link.ccusto);
+            const matchCid = selCid.length === 0 || selCid.includes(link.cidade);
+            if (matchCc && matchCid) validEmp.add(link.empresa);
+            if (matchEmp && matchCid) validCc.add(link.ccusto);
+            if (matchEmp && matchCc) validCid.add(link.cidade);
+        });
+    }
+    const isGloballyEmpty = selEmp.length === 0 && selCc.length === 0 && selCid.length === 0;
+
+    // Itens fora do cruzamento somem da lista e são desmarcados (igual ao dropdown antigo).
+    if (MS) {
+        const empAll = window._advEmpItemsAll || [];
+        const ccAll = window._advCcItemsAll || [];
+        MS.setItems('adv-filtro-empresa', isGloballyEmpty ? empAll : empAll.filter(i => validEmp.has(String(i.id))));
+        MS.setItems('adv-filtro-ccusto', isGloballyEmpty ? ccAll : ccAll.filter(i => validCc.has(String(i.id))));
+    }
+
+    const c = document.getElementById('adv-dropdown-cidade-container');
+    if (!c) return;
+    const searchInput = c.querySelector('.adv-dropdown-search input');
+    const term = searchInput ? searchInput.value.toLowerCase() : '';
+    c.querySelectorAll('.adv-dropdown-item').forEach(item => {
+        const val = item.querySelector('input').value;
+        if (isGloballyEmpty || validCid.has(val)) {
+            item.classList.remove('hidden-by-empresa');
+            const text = item.querySelector('span').innerText.toLowerCase();
+            item.style.display = (!term || text.includes(term)) ? 'flex' : 'none';
+        } else {
+            item.classList.add('hidden-by-empresa');
+            item.style.display = 'none';
+            const cb = item.querySelector('input');
+            if (cb.checked) {
+                cb.checked = false;
+                const btnSpan = c.querySelector('.adv-dropdown-btn span');
+                const count = c.querySelectorAll('input[type="checkbox"]:checked').length;
+                if (btnSpan) btnSpan.innerText = count > 0 ? `${count} selecionado(s)` : 'Todos';
+            }
+        }
+    });
+};
 
 window.openAdvFiltersModal = function(context = 'fila') {
     window.currentAdvFilterContext = context;
@@ -57212,11 +57833,28 @@ window.openAdvFiltersModal = function(context = 'fila') {
         const opItems = Array.from(operators).sort().map(o => ({id: o, label: o}));
         renderDropdown('adv-dropdown-operador-container', opItems, window.advFilters.operador);
 
-        const compItems = Array.from(companies.entries()).map(([k,v]) => ({id: k, label: String(v).toUpperCase()})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
-        renderDropdown('adv-dropdown-empresa-container', compItems, window.advFilters.empresa);
-
-        const ccItems = Array.from(ccustos.entries()).map(([k,v]) => ({id: k, label: v.label, companyId: v.companyId})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
-        renderDropdown('adv-dropdown-ccusto-container', ccItems, window.advFilters.ccusto, true);
+        const compItems = Array.from(companies.entries()).map(([k,v]) => ({id: String(k), label: String(v).toUpperCase()})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
+        const ccItems = Array.from(ccustos.entries()).map(([k,v]) => ({id: String(k), label: String(v.label).toUpperCase(), companyId: v.companyId})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
+        window._advEmpItemsAll = compItems;
+        window._advCcItemsAll = ccItems;
+        if (window.MlMultiSel) {
+            const comum = { largura: '100%', literalAll: true, keepOrder: true, onChange: () => window.advFiltersCruzar() };
+            window.MlMultiSel.montar(Object.assign({
+                id: 'adv-filtro-empresa',
+                slot: 'adv-dropdown-empresa-container',
+                label: 'Empresas',
+                items: compItems,
+                selectedIds: (window.advFilters.empresa || []).map(String)
+            }, comum));
+            window.MlMultiSel.montar(Object.assign({
+                id: 'adv-filtro-ccusto',
+                slot: 'adv-dropdown-ccusto-container',
+                label: 'Centros de Custo',
+                items: ccItems,
+                selectedIds: (window.advFilters.ccusto || []).map(String),
+                nouns: { singular: 'centro de custo', plural: 'centros de custo', noMatch: 'Nenhum centro de custo com esse nome.' }
+            }, comum));
+        }
 
         const isSubjudiceCtx = context === 'subjudice';
         const isZeropaidCtx = context === 'zeropaid';
@@ -57311,8 +57949,7 @@ window.openAdvFiltersModal = function(context = 'fila') {
                 (window.advFilters.ccusto && window.advFilters.ccusto.length > 0) || 
                 (window.advFilters.cidade && window.advFilters.cidade.length > 0)) {
                 
-                const firstCb = document.querySelector('#adv-dropdown-empresa-container .adv-dropdown-item input[type="checkbox"]');
-                if (firstCb) firstCb.dispatchEvent(new Event('change', { bubbles: true }));
+                window.advFiltersCruzar();
             }
         }, 100);
         
@@ -57425,8 +58062,8 @@ window.applyAdvFilters = async function(keepOpen = false) {
     };
 
     window.advFilters.cidade = getDropdown('adv-dropdown-cidade-container');
-    window.advFilters.empresa = getDropdown('adv-dropdown-empresa-container');
-    window.advFilters.ccusto = getDropdown('adv-dropdown-ccusto-container');
+    window.advFilters.empresa = window.MlMultiSel ? window.MlMultiSel.get('adv-filtro-empresa') : [];
+    window.advFilters.ccusto = window.MlMultiSel ? window.MlMultiSel.get('adv-filtro-ccusto') : [];
     window.advFilters.operador = getDropdown('adv-dropdown-operador-container');
     
     // Sincronizar visualmente as abas de operador (filtros rápidos)
@@ -57593,6 +58230,11 @@ window.clearAdvFilters = function() {
     
     document.querySelectorAll('.adv-dropdown-container input[type="checkbox"]').forEach(cb => cb.checked = false);
     document.querySelectorAll('.adv-dropdown-btn span').forEach(s => s.innerText = 'Todos');
+    if (window.MlMultiSel) {
+        window.MlMultiSel.set('adv-filtro-empresa', [], true);
+        window.MlMultiSel.set('adv-filtro-ccusto', [], true);
+        window.advFiltersCruzar();
+    }
 
     window.applyAdvFilters(true);
 };
@@ -61381,7 +62023,7 @@ window.closeMapaJuridico = function() {
   }
 };
 
-window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
 window._mapaJuridicoEmpOpen = false;
 window._mapaJuridicoEmpQuery = "";
 window._mapaJuridicoCompanyOptions = [];
@@ -61414,6 +62056,7 @@ window.mapaJuridicoCompanyOf = function(c) {
 window.mapaJuridicoApplyCompanyFilter = function() {
   const f = window._mapaJuridicoFilters || (window._mapaJuridicoFilters = {});
   f.emp = "";
+  f.emps = [];
   window.mapaJuridicoFillEmpSelect();
   const keep = window.mapaJuridicoUniqueClients();
   if (f.customerId && !keep.some(c => String(c.customerId) === String(f.customerId))) {
@@ -61583,7 +62226,7 @@ window.mapaJuridicoClientMatches = function(c) {
   const owner = typeof window.mapaJuridicoCompanyOf === "function" ? window.mapaJuridicoCompanyOf(c) : String(c.companyId || "");
   if (companyIds.length && !companyIds.includes(owner)) return false;
   const cc = (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "";
-  if (f.emp && String(cc) !== String(f.emp)) return false;
+  if (!window.mapaJuridicoEmpMatch(cc)) return false;
   if (f.customerId && String(c.customerId) !== String(f.customerId)) return false;
   const q = String(f.q || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (q && !f.customerId) {
@@ -61649,22 +62292,45 @@ window.mapaJuridicoFillEmpSelect = function() {
   }
   const opts = Object.keys(map).map(id => ({ id, name: map[id] }))
     .sort((a, b) => String(a.name).localeCompare(String(b.name), "pt-BR"));
-  if (f.emp && !opts.some(o => String(o.id) === String(f.emp))) {
-    window._mapaJuridicoFilters.emp = "";
-  }
-  const current = window._mapaJuridicoFilters.emp || "";
-  sel.innerHTML = `<option value="">Todos</option>` + opts.map(o =>
-    `<option value="${String(o.id).replace(/"/g, "&quot;")}">${String(o.name).replace(/</g, "&lt;")}</option>`
-  ).join("");
-  sel.value = current;
+  const ok = new Set(opts.map(o => String(o.id)));
+  const ff = window._mapaJuridicoFilters;
+  ff.emps = (Array.isArray(ff.emps) ? ff.emps : (ff.emp ? [String(ff.emp)] : [])).map(String).filter(id => ok.has(id));
+  ff.emp = ff.emps.length === 1 ? ff.emps[0] : "";
+  if (!window.MlMultiSel) return;
+  window.MlMultiSel.montar({
+    id: "mapa-juridico-emp",
+    slot: sel,
+    label: "Empreendimento",
+    largura: "100%",
+    keepOrder: true,
+    items: opts.map(o => ({ id: String(o.id), label: String(o.name) })),
+    getSelected: () => ((window._mapaJuridicoFilters || {}).emps || []).map(String),
+    onToggle: (id, on) => {
+      const cur = ((window._mapaJuridicoFilters || {}).emps || []).map(String).filter(x => x !== String(id));
+      window.mapaJuridicoSetFilter("emps", on ? cur.concat(String(id)) : cur);
+    },
+    onAll: () => window.mapaJuridicoSetFilter("emps", opts.map(o => String(o.id))),
+    onNone: () => window.mapaJuridicoSetFilter("emps", []),
+    nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." }
+  });
+};
+
+/** Empreendimento do Mapa Jurídico (vários): vazio ou todos marcados = sem filtro. */
+window.mapaJuridicoEmpMatch = function(cc) {
+  const f = window._mapaJuridicoFilters || {};
+  const emps = Array.isArray(f.emps) ? f.emps.map(String) : (f.emp ? [String(f.emp)] : []);
+  if (!emps.length) return true;
+  const st = window.MlMultiSel && window.MlMultiSel._st["mapa-juridico-emp"];
+  const total = st && Array.isArray(st.items) ? st.items.length : 0;
+  if (total && emps.length >= total) return true;
+  return emps.indexOf(String(cc)) >= 0;
 };
 
 window.mapaJuridicoClearFilters = function() {
-  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoClientQuery = "";
   window._mapaJuridicoEmpOpen = false;
   window._mapaJuridicoEmpQuery = "";
-  const emp2 = document.getElementById("mapa-filtro-emp");
   const prazo = document.getElementById("mapa-filtro-prazo");
   const busca = document.getElementById("mapa-filtro-busca");
   const nDias = document.querySelector("#mapa-juridico-ndias-wrap input");
@@ -61676,7 +62342,6 @@ window.mapaJuridicoClearFilters = function() {
   if (nWrap) nWrap.style.display = "none";
   if (box) box.style.display = "none";
   window.mapaJuridicoFillEmpSelect();
-  if (emp2) emp2.value = "";
   if (typeof window.mapaJuridicoMountEmpresaFilter === "function") window.mapaJuridicoMountEmpresaFilter();
   window.mapaJuridicoRenderClientList();
   window.mapaJuridicoShowMap();
@@ -61684,14 +62349,20 @@ window.mapaJuridicoClearFilters = function() {
 };
 
 window.mapaJuridicoSetFilter = function(key, val) {
-  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoFilters[key] = val;
   if (key === "company") {
     window._mapaJuridicoFilters.companyIds = val ? [String(val)] : [];
     window._mapaJuridicoFilters.emp = "";
+    window._mapaJuridicoFilters.emps = [];
     window.mapaJuridicoFillEmpSelect();
   }
-  if (key === "company" || key === "emp") {
+  if (key === "emp") window._mapaJuridicoFilters.emps = val ? [String(val)] : [];
+  if (key === "emps") {
+    window._mapaJuridicoFilters.emps = (val || []).map(String);
+    window._mapaJuridicoFilters.emp = window._mapaJuridicoFilters.emps.length === 1 ? window._mapaJuridicoFilters.emps[0] : "";
+  }
+  if (key === "company" || key === "emp" || key === "emps") {
     const keep = window.mapaJuridicoUniqueClients();
     if (window._mapaJuridicoFilters.customerId && !keep.some(c => String(c.customerId) === String(window._mapaJuridicoFilters.customerId))) {
       window._mapaJuridicoFilters.customerId = "";
@@ -61752,7 +62423,7 @@ window.mapaJuridicoUniqueClients = function() {
     const owner = typeof window.mapaJuridicoCompanyOf === "function" ? window.mapaJuridicoCompanyOf(c) : String(c.companyId || "");
     if (companyIds.length && !companyIds.includes(owner)) return;
     const cc = (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "";
-    if (f.emp && String(cc) !== String(f.emp)) return;
+    if (!window.mapaJuridicoEmpMatch(cc)) return;
     const id = String(c.customerId);
     if (!seen.has(id)) seen.set(id, c);
   });
@@ -61799,7 +62470,7 @@ window.mapaJuridicoOpenClientList = function() {
 
 window.mapaJuridicoPickClient = function(id) {
   const sid = String(id || "");
-  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoFilters.customerId = sid;
   window._mapaJuridicoClientQuery = "";
   const input = document.getElementById("mapa-filtro-busca");
@@ -62992,7 +63663,7 @@ window.showMapaJuridicoOverlay = function(ui) {
   // Dentro da aba do menu (tela normal, sem Fechar); sem a aba, cai no modo janela antigo.
   const aba = document.getElementById("tab-mapa-juridico");
   const naTela = !!aba;
-  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoEmpOpen = false;
   window._mapaJuridicoEmpQuery = "";
   window._mapaJuridicoCompanyOptions = ui.companyOptions || [];
@@ -63037,6 +63708,7 @@ window.showMapaJuridicoOverlay = function(ui) {
       #mapa-juridico-overlay .mapa-filtros > .mapa-filtro-cliente { flex: 1.4 1 260px; }
       #mapa-filtro-empresa-wrap { position: relative; z-index: 42; overflow: visible; }
       #mapa-filtro-empresa-wrap .ml-emp-filter { width: 100%; max-width: none; min-width: 0; }
+      #mapa-filtro-emp { position: relative; z-index: 41; overflow: visible; }
       #mapa-juridico-overlay .mapa-filtro-rot {
         min-width: 0; display: block; font-size: 0.7rem; font-weight: 700; color: #64748b;
         text-transform: uppercase; letter-spacing: 0.04em;
@@ -63087,12 +63759,7 @@ window.showMapaJuridicoOverlay = function(ui) {
         </div>
         <div class="mapa-filtros">
           <div id="mapa-filtro-empresa-wrap"></div>
-          <label class="mapa-filtro-rot">Empreendimento
-            <select id="mapa-filtro-emp" onchange="mapaJuridicoSetFilter('emp', this.value)">
-              <option value="">Todos</option>
-              ${(ui.empOptions || []).map(o => `<option value="${String(o.id).replace(/"/g, "&quot;")}">${String(o.name).replace(/</g, "&lt;")}</option>`).join("")}
-            </select>
-          </label>
+          <div id="mapa-filtro-emp"></div>
           <label class="mapa-filtro-rot">Prazo da etapa
             <select id="mapa-filtro-prazo" onchange="mapaJuridicoSetFilter('prazo', this.value)">
               <option value="">Todos</option>

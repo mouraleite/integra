@@ -737,10 +737,97 @@
   }
 
   // Resumo em linguagem simples + detalhes técnicos recolhidos.
+  // 08/12/2026: assunto da alteração = o caminho da linha "Onde fica" (até dois níveis do menu, ex. "Órion › Book de resultados").
+  function assuntoDe(c) {
+    let onde = "";
+    String((c && c.corpo) || "").split("\n").some((l) => { const m = /^[\s\-•*]*onde( fica)?\s*:\s*(.+)$/i.exec(l); if (m) onde = m[2]; return !!m; });
+    let t = String(onde || "").split(/\s+e\s+|;|\(|\.(\s|$)/)[0] || "";
+    const partes = t.split(/\s*[›>]\s*/).map((x) => x.split(",")[0].trim()).filter(Boolean);
+    if (!partes.length) {
+      // Sem "Onde fica": o começo do título antes dos dois pontos ("Book de resultados: …" → "Book de resultados").
+      const m = /^([^:]{3,60}):\s/.exec(frase((c && c.titulo) || ""));
+      return m ? m[1].trim() : "Outros assuntos";
+    }
+    return partes.slice(0, 2).join(" › ");
+  }
+  // Alteração de manutenção (trazer a produção, corrigir conflito, só versão): não muda nada para quem usa.
+  function ehManutencao(c) {
+    return /^(traz as novidades da main|corrige marcas de conflito|merge\b)/i.test(String((c && c.titulo) || "").trim());
+  }
+  function htmlCobertas(itens, n, manut) {
+    if (!n) return "";
+    return `<details class="avsol-cobertas"><summary>${n} ${n === 1 ? "alteração recolhida" : "alterações recolhidas"} (${manut ? "manutenção ou já cobertas por outras mais novas" : "já cobertas por outras mais novas"}; continuam indo junto)</summary>
+      <ul class="avsol-lista avsol-cis">${itens}</ul></details>`;
+  }
+  /** Liga os botões "Por assunto / Em ordem" de uma lista de alterações. */
+  function ligarVisoes(caixa) {
+    if (!caixa) return;
+    caixa.querySelectorAll(".avsol-visao").forEach((b) => {
+      b.onclick = () => {
+        const v = b.getAttribute("data-visao");
+        const area = b.closest(".avsol-alteracoes") || caixa;
+        area.querySelectorAll(".avsol-visao").forEach((x) => x.classList.toggle("on", x === b));
+        area.querySelectorAll("[data-visao-lista]").forEach((ul) => { ul.style.display = ul.getAttribute("data-visao-lista") === v ? "" : "none"; });
+      };
+    });
+  }
+  /** Com a análise dos blocos: recolhe, em cada assunto, as alterações que só trocam versão ou que outras mais novas
+   *  substituíram por inteiro (todas as linhas delas foram mexidas de novo). Elas continuam no pedido. */
+  function marcarCobertas(caixa, a) {
+    if (!caixa || !a || !Array.isArray(a.blocos)) return;
+    const info = {};
+    a.blocos.forEach((b) => (b.commits || []).forEach((c) => {
+      if (c.soVersao) info[String(c.sha).slice(0, 12)] = "só troca a versão dos arquivos";
+      else if (c.coberto) info[String(c.sha).slice(0, 12)] = c.cobertoPor ? "substituída por: " + frase(c.cobertoPor) : "substituída por alterações mais novas";
+    }));
+    const area = caixa.querySelector('[data-visao-lista="assunto"]');
+    if (!area) return;
+    area.querySelectorAll(".avsol-grupo > details").forEach((g) => {
+      const vivos = g.querySelector(":scope > ul.avsol-cis");
+      if (!vivos) return;
+      const mover = Array.from(vivos.querySelectorAll(":scope > li.avsol-ci")).filter((x) => info[x.getAttribute("data-sha")]);
+      if (!mover.length) return;
+      let cob = g.querySelector(":scope > details.avsol-cobertas");
+      if (!cob) { g.insertAdjacentHTML("beforeend", htmlCobertas("", 1, false)); cob = g.querySelector(":scope > details.avsol-cobertas"); cob.querySelector("ul").innerHTML = ""; }
+      const ul = cob.querySelector("ul");
+      mover.forEach((x) => {
+        x.classList.add("coberta");
+        const cab = x.querySelector(".avsol-ci-cab strong");
+        if (cab && !x.querySelector(".avsol-motivo-cob")) cab.insertAdjacentHTML("afterend", `<span class="avsol-motivo-cob">${esc(info[x.getAttribute("data-sha")])}</span>`);
+        ul.appendChild(x);
+      });
+      const n = ul.querySelectorAll(":scope > li").length;
+      cob.querySelector("summary").textContent = n + (n === 1 ? " alteração recolhida" : " alterações recolhidas") + " (manutenção ou já cobertas por outras mais novas; continuam indo junto)";
+      if (!vivos.children.length) vivos.style.display = "none";
+    });
+  }
+
   function htmlVisual(r, extraTecnico, opts) {
     const t = (r && r.totais) || { commits: 0, arquivos: 0, mais: 0, menos: 0 };
     const tam = tamanhoDe(t);
-    const itens = ((r && r.commits) || []).map((c) => `<li class="avsol-ci" data-sha="${esc(c.sha)}">${htmlCommit(c, opts)}</li>`).join("");
+    const lista = (r && r.commits) || [];
+    // 08/12/2026: duas formas de ver a mesma lista: por assunto (padrão) e em ordem. Cada item guarda a posição (data-i)
+    // para o "Publicar até aqui" continuar valendo pela ordem das alterações.
+    const li = (c, i, extra) => `<li class="avsol-ci${extra || ""}" data-sha="${esc(c.sha)}" data-i="${i}">${htmlCommit(c, opts)}</li>`;
+    const itensOrdem = lista.map((c, i) => li(c, i)).join("");
+    const grupos = [];
+    const porNome = {};
+    lista.forEach((c, i) => {
+      const nome = assuntoDe(c);
+      if (!porNome[nome]) { porNome[nome] = { nome, itens: [], manut: [] }; grupos.push(porNome[nome]); }
+      (ehManutencao(c) ? porNome[nome].manut : porNome[nome].itens).push([c, i]);
+    });
+    const itensAssunto = grupos.map((g) => {
+      const n = g.itens.length + g.manut.length;
+      return `<li class="avsol-grupo"><details open data-assunto="${esc(g.nome)}"><summary><b>${esc(g.nome)}</b> <span class="avsol-meta2">${n} ${n === 1 ? "alteração" : "alterações"}</span></summary>
+        <ul class="avsol-lista avsol-cis">${g.itens.map(([c, i]) => li(c, i)).join("")}</ul>
+        ${htmlCobertas(g.manut.map(([c, i]) => li(c, i, " coberta")).join(""), g.manut.length, true)}
+      </details></li>`;
+    }).join("");
+    const itens = lista.length ? `<div class="avsol-visoes"><button type="button" class="avsol-visao on" data-visao="assunto">Por assunto</button><button type="button" class="avsol-visao" data-visao="ordem">Em ordem</button>
+      <span class="avsol-meta2">Os grupos são só para leitura: "Publicar até aqui" segue a ordem das alterações, e as alterações recolhidas continuam indo junto.</span></div>
+      <ul class="avsol-lista avsol-assuntos" data-visao-lista="assunto">${itensAssunto}</ul>
+      <ul class="avsol-lista avsol-cis" data-visao-lista="ordem" style="display:none">${itensOrdem}</ul>` : "";
     const rotulo = { added: ["novo", "novo"], removed: ["removido", "rem"], modified: ["alterado", "alt"], renamed: ["renomeado", "ren"] };
     const maior = Math.max(1, ...((r && r.arquivos) || []).map((f) => f.mais + f.menos));
     const arqs = ((r && r.arquivos) || []).slice().sort((a, b) => (b.mais + b.menos) - (a.mais + a.menos)).map((f) => {
@@ -756,7 +843,7 @@
       </div>`;
     }).join("");
     return `
-      ${itens ? `<div><div class="avsol-tit">${opts && opts.escolher ? "Alterações (da mais nova para a mais antiga): marque até onde publicar" : "Passo a passo do que foi feito"}</div><ul class="avsol-lista avsol-cis">${itens}</ul></div>` : ""}
+      ${itens ? `<div class="avsol-alteracoes"><div class="avsol-tit">${opts && opts.escolher ? "Alterações (da mais nova para a mais antiga): marque até onde publicar" : "Passo a passo do que foi feito"}</div>${itens}</div>` : ""}
       <div class="avsol-rodape">
         <span class="avsol-tam ${tam[1]}">Mudança ${tam[0]}</span>
         <span class="avsol-meta2">${num(t.commits)} ${t.commits === 1 ? "envio" : "envios"} • ${num(t.arquivos)} ${t.arquivos === 1 ? "arquivo" : "arquivos"} do sistema</span>
@@ -844,6 +931,16 @@
       ".avdev-barra.solic{background:#f0fdf4;border:1px solid #86efac;color:#14532d;}",
       ".avdev-btn.verde{background:#105436;border-color:#105436;color:#fff;}",
       ".avsol-cis{list-style:none;padding-left:0;gap:8px;}",
+      ".avsol-visoes{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 8px;}",
+      ".avsol-visao{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:3px 12px;font-size:.78rem;font-weight:700;color:#475569;cursor:pointer;}",
+      ".avsol-visao.on{background:#105436;border-color:#105436;color:#fff;}",
+      ".avsol-assuntos{list-style:none;padding-left:0;display:flex;flex-direction:column;gap:8px;}",
+      ".avsol-grupo > details{border:1px solid #d1fae5;border-radius:10px;padding:6px 10px;background:#f8fffb;}",
+      ".avsol-grupo > details > summary{cursor:pointer;padding:4px 0;color:#105436;}",
+      ".avsol-cobertas{margin-top:6px;}",
+      ".avsol-cobertas > summary{cursor:pointer;font-size:.78rem;color:#64748b;}",
+      ".avsol-ci.coberta{opacity:.7;background:#f8fafc;}",
+      ".avsol-motivo-cob{display:block;font-size:.74rem;color:#64748b;font-weight:600;}",
       ".avsol-ci{border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;}",
       ".avsol-ci.fica{opacity:.55;background:#f8fafc;}",
       ".avsol-ci.fica .avsol-ci-cab strong::after{content:' · fica para depois';font-weight:600;color:#94a3b8;font-size:.76rem;}",
@@ -1035,6 +1132,7 @@
         <button type="button" class="avdev-btn ok" id="avsol-enviar">${atualizando ? "Atualizar solicitação" : "Enviar para o administrador"}</button>
         <button type="button" class="avdev-btn" data-fechar>Cancelar</button>
       </div>`;
+    ligarVisoes(corpo);
     // Blocos interligados: o dev escolhe o que vai agora. Sem a análise, o pedido vai com tudo (como antes).
     let analise = null;
     const areaBlocos = corpo.querySelector("#avsol-blocos");
@@ -1054,6 +1152,7 @@
           return;
         }
         analise = a;
+        marcarCobertas(corpo, a);
         areaBlocos.innerHTML = htmlBlocos(a, {});
         areaBlocos.querySelectorAll("input[data-bloco]").forEach((cb) => { cb.onchange = rotuloEnviar; });
         rotuloEnviar();
@@ -1345,6 +1444,7 @@
       area.innerHTML = htmlBlocos(a, { permitidos })
         + (avisos.length ? `<div class="avsol-aviso">A produção mudou depois do pedido e ${avisos.length === 1 ? "um bloco agora depende" : "alguns blocos agora dependem"} de alterações que ficaram fora dele. Peça ao desenvolvedor para encaminhar de novo.</div>` : "");
       caixa._blocos = { a, area, permitidos };
+      marcarCobertas(caixa, a);
       caixa.querySelectorAll(".avsol-ate").forEach((el) => { el.style.display = "none"; });
       caixa.querySelectorAll(".avsol-ci.fica").forEach((el) => el.classList.remove("fica"));
       const rotulo = () => {
@@ -1368,7 +1468,7 @@
     const marcado = caixa.querySelector('input[name="avsol-ate-' + s.id + '"]:checked');
     const ate = marcado ? marcado.value : (cs[0] && cs[0].shaCompleto) || "";
     const k = Math.max(0, cs.findIndex((c) => c.shaCompleto === ate));
-    caixa.querySelectorAll(".avsol-ci").forEach((li, i) => li.classList.toggle("fica", i < k));
+    caixa.querySelectorAll(".avsol-ci").forEach((li, i) => { const n = li.hasAttribute("data-i") ? Number(li.getAttribute("data-i")) : i; li.classList.toggle("fica", n < k); });
     const btn = caixa.querySelector('[data-sol="aprovar"]');
     if (btn && !btn.disabled) btn.textContent = k > 0 ? "Aprovar e publicar " + (cs.length - k) + " de " + cs.length : "Aprovar e publicar";
     return { ate, k, parcial: k > 0 };
@@ -1540,6 +1640,7 @@
     fundo.querySelectorAll(".avsol-pedido").forEach((caixa) => {
       const s = lista.find((x) => x.id === caixa.getAttribute("data-id"));
       if (!s) return;
+      ligarVisoes(caixa);
       if (!s.semAlteracoesCodigo) ligarBlocosAdmin(caixa, s);
       if (escolhivel(s)) {
         caixa.querySelectorAll('input[name="avsol-ate-' + s.id + '"]').forEach((rd) => { rd.onchange = () => pintarEscolha(caixa, s); });

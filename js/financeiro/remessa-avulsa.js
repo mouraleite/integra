@@ -37,6 +37,7 @@ const RemessaAvulsaApp = {
   /* Texto padrão do e-mail do boleto (o mesmo do Sienge). O servidor usa o mesmo padrão quando a configuração
      ainda não foi gravada (api/_lib/remessa-avulsa-email.js). Variáveis no formato do Sienge. */
   CFG_PADRAO: {
+    autoEnvio: true,
     remetente: "recebimentos@mouraleite.com.br",
     cc: "",
     assunto: "Boleto Mensal: <dtCobranca> | Moura Leite Loteamentos",
@@ -374,7 +375,8 @@ const RemessaAvulsaApp = {
     let rows = this.state.linhas.filter((r) => !emp.size || emp.has(String(r.empresaId)));
     // 02/12/2026: parcela que ganhou boleto no Sienge fora do Integra (depois do batimento) sai da lista;
     // a que o Integra gerou e enviou continua, marcada como Enviado.
-    rows = rows.filter((r) => !(r.conf === "boleto" && !this.enviado(r)));
+    // 09/12/2026: a que o Integra gerou o boleto e o e-mail falhou também continua, com "Tentar de novo".
+    rows = rows.filter((r) => !(r.conf === "boleto" && !this.enviado(r) && !this.geradoPeloIntegra(r)));
     if (q) {
       rows = rows.filter((r) => {
         const blob = [r.conta, r.empresa, r.cc, r.empreendimento, r.titulo, r.parcela, r.clienteId, r.cliente].join(" ").toLowerCase();
@@ -435,6 +437,13 @@ const RemessaAvulsaApp = {
       }
       const alerta = !this.state.conferindo && this.state.linhas.some((r) => r.conf === "paga" || r.conf === "saiu");
       box.innerHTML = `<span class="remav-tag${alerta ? " is-erro" : " is-info"}"><i data-lucide="${this.state.conferindo ? "loader" : "clock"}" style="width:13px;height:13px;"></i> Batimento das 7h · ${this.esc(this.state.batimentoEm)}${this.esc(conf)}.</span>`;
+      const au = this.state.auto;
+      if (au) {
+        const txt = "Envio automático: " + Number(au.enviados || 0) + " enviado(s), " + Number(au.erros || 0) + " com erro"
+          + (Number(au.falta || 0) > 0 ? ", " + au.falta + " ainda na fila" : "") + (au.falhaGeral ? " · falha: " + au.falhaGeral : "") + ".";
+        const dica = (au.ultimosErros || []).map((x) => x.titulo + "/" + x.parcela + ": " + x.erro).join("\n");
+        box.innerHTML += ` <span class="remav-tag${Number(au.erros || 0) || au.falhaGeral ? " is-erro" : " is-info"}" title="${this.esc(dica)}"><i data-lucide="send" style="width:13px;height:13px;"></i> ${this.esc(txt)}</span>`;
+      }
     } else {
       box.innerHTML = "";
     }
@@ -759,6 +768,13 @@ const RemessaAvulsaApp = {
       this.state.batimentoEm = quando && !isNaN(quando.getTime())
         ? quando.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })
         : this.fmtData(data.date);
+      // 09/12/2026: andamento do envio automático das 7h (remessa_avulsa_batimento/auto).
+      try {
+        const sa = await window.DadosNucleo.lerConfig("auto", "remessa_avulsa_batimento");
+        const ex = sa && (typeof sa.exists === "function" ? sa.exists() : sa.exists);
+        const au = ex ? (sa.data() || {}) : null;
+        this.state.auto = au && au.date === data.date ? au : null;
+      } catch (e) { this.state.auto = null; }
       this.render();
       // 02/12/2026: confere na hora com o Sienge o que mudou desde as 7h (pagas, boletos gerados, novas).
       this.conferir();
@@ -843,6 +859,19 @@ const RemessaAvulsaApp = {
         if (!termos.has(chave)) termos.set(chave, []);
         termos.get(chave).push(termo);
       });
+      // 09/12/2026: boleto que o próprio Integra gerou e o e-mail não saiu continua na lista (para "Tentar de novo").
+      const pendentesIntegra = new Set();
+      try {
+        if (window.DadosNucleo && typeof window.DadosNucleo.listarDocs === "function") {
+          const snapEnv = await window.DadosNucleo.listarDocs("remessa_avulsa_envios");
+          snapEnv.forEach((d) => {
+            const v = d.data() || {};
+            if (v.status !== "enviado" && (v.boletoGeradoEm || v.status === "erro" || v.status === "gerado")) {
+              pendentesIntegra.add(String(v.titulo || "") + "|" + String(v.parcela || ""));
+            }
+          });
+        }
+      } catch (e) {}
       const vistos = new Set();
       const linhas = [];
       extrato.forEach((item) => {
@@ -862,11 +891,12 @@ const RemessaAvulsaApp = {
           const clienteId = String((cliObj && cliObj.id) || bill.clientId || bill.customerId || "");
           const cliente = String((cliObj && (cliObj.name || cliObj.tradeName)) || bill.clientName || "");
           (bill.installments || []).forEach((inst) => {
-            if (!inst || !this.boletoNaoGerado(inst) || !this.semRecebimento(inst)) return;
+            if (!inst || !this.semRecebimento(inst)) return;
             const venc = String(inst.dueDate || inst.originalDueDate || "").slice(0, 10);
             if (!venc || venc < de || venc > ate) return;
             const parcela = String(inst.id != null ? inst.id : (inst.installmentId != null ? inst.installmentId : ""));
             if (!parcela) return;
+            if (!this.boletoNaoGerado(inst) && !pendentesIntegra.has(titulo + "|" + parcela)) return;
             const lista = termos.get(titulo + "|" + parcela) || [];
             if (!lista.some((t) => this.condicaoElegivel(t.id, t.descricao))) return;
             const chave = titulo + "|" + parcela;
@@ -1020,6 +1050,12 @@ const RemessaAvulsaApp = {
     this.render();
   },
 
+  /** Boleto gerado pelo próprio Integra (remessa avulsa) que ainda não saiu por e-mail. */
+  geradoPeloIntegra(r) {
+    const e = this.state.envios[this.chave(r)];
+    return !!(e && (e.boletoGeradoEm || e.status === "erro" || e.status === "gerado"));
+  },
+
   enviado(r) {
     const e = this.state.envios[this.chave(r)];
     return !!(e && e.status === "enviado");
@@ -1153,7 +1189,17 @@ const RemessaAvulsaApp = {
   filtroGerados(campo, valor) {
     const g = this.gerados();
     g[campo] = String(valor || "");
+    g.pagina = 1;
     this.pintarGerados();
+  },
+
+  /** 09/12/2026: Boletos gerados de 50 em 50. */
+  paginaGerados(n) {
+    const g = this.gerados();
+    g.pagina = Math.max(1, Number(n) || 1);
+    this.pintarGerados();
+    const tab = document.querySelector(".remav-ger-tabela");
+    if (tab && tab.closest(".cc-scroll")) tab.closest(".cc-scroll").scrollTop = 0;
   },
 
   diaDoEnvio(e) {
@@ -1200,12 +1246,13 @@ const RemessaAvulsaApp = {
       </div>
       <div class="remav-resumo"><div id="remav-ger-kpis" class="remav-kpis"></div></div>
       <div class="cc-scroll remav-scroll">
-        <table class="cc-table remav-tabela">
+        <table class="cc-table remav-tabela remav-ger-tabela">
           <colgroup><col style="width:9%"><col style="width:5%"><col style="width:4%"><col><col style="width:7%"><col style="width:10%"><col style="width:13%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:10%"><col style="width:7%"></colgroup>
           <thead><tr><th>Enviado em</th><th class="is-center">Título</th><th class="is-center">Parcela</th><th>Cliente</th><th class="is-center">Vencimento</th><th>Boleto</th><th>Para</th><th class="is-center" title="Confirmação de entrega devolvida pelo servidor do cliente">Entrega</th><th class="is-center" title="Confirmação de leitura enviada pelo leitor de e-mail do cliente (quando ele aceita enviar)">Leitura</th><th class="is-center" title="Imagem de rastreio carregada ao abrir o e-mail">Abertura</th><th>Enviado por</th><th class="is-center">Situação</th></tr></thead>
           <tbody id="remav-ger-body"></tbody>
         </table>
-      </div>`;
+      </div>
+      <div id="remav-ger-pag" class="remav-ger-pag"></div>`;
   },
 
   /** Resume a mensagem de devolução do servidor de e-mail (caixa cheia, endereço inexistente…). */
@@ -1235,7 +1282,7 @@ const RemessaAvulsaApp = {
       // 02/12/2026: motivo da devolução visível na linha (o texto completo do servidor fica no título).
       const motivo = this.motivoNaoEntregue(e.naoEntregueMotivo);
       entrega = tag("Não entregue", "vencido", (e.naoEntregueMotivo || "") + " " + quando(e.naoEntregueEm))
-        + `<div style="font-size:0.62rem;color:#991b1b;font-weight:700;white-space:normal;line-height:1.2;margin-top:2px;" title="${this.esc(e.naoEntregueMotivo || "")}">${this.esc(motivo)}</div>`;
+        + `<div class="remav-ger-motivo" title="${this.esc(e.naoEntregueMotivo || "")}">${this.esc(motivo)}</div>`;
     }
     else if (e.entregaEm) entrega = tag(e.entregaTipo === "retransmitido" ? "No servidor" : "Entregue", "ok", quando(e.entregaEm));
     let leitura = tag("Sem confirmação", "", "O cliente ainda não confirmou a leitura (muitos leitores não enviam).");
@@ -1272,10 +1319,28 @@ const RemessaAvulsaApp = {
       kpis.innerHTML = card("Envios", rows.length, "mail") + card("Boletos gerados pelo Integra", rows.filter((e) => e.boletoGeradoEm).length, "file-check")
         + card("Com erro", rows.filter((e) => e.status !== "enviado").length, "alert-triangle");
     }
+    const POR_PAG = 50;
+    const totPag = Math.max(1, Math.ceil(rows.length / POR_PAG));
+    if (!g.pagina || g.pagina > totPag) g.pagina = Math.min(Math.max(1, g.pagina || 1), totPag);
+    const ini = (g.pagina - 1) * POR_PAG;
+    const pag = document.getElementById("remav-ger-pag");
+    if (pag) {
+      if (rows.length <= POR_PAG) pag.innerHTML = rows.length ? `<span>${rows.length.toLocaleString("pt-BR")} envio(s)</span>` : "";
+      else {
+        const b = (n, rot, off) => `<button type="button" class="remav-pag-btn${n === g.pagina ? " is-on" : ""}" ${off ? "disabled" : ""} onclick="RemessaAvulsaApp.paginaGerados(${n})">${rot}</button>`;
+        const nums = [];
+        for (let n = 1; n <= totPag; n++) {
+          if (n === 1 || n === totPag || Math.abs(n - g.pagina) <= 2) nums.push(b(n, n, false));
+          else if (nums[nums.length - 1] !== "…") nums.push("…");
+        }
+        pag.innerHTML = `<span>${(ini + 1).toLocaleString("pt-BR")}–${Math.min(ini + POR_PAG, rows.length).toLocaleString("pt-BR")} de ${rows.length.toLocaleString("pt-BR")}</span>
+          <div class="remav-pag-nums">${b(g.pagina - 1, "‹ Anterior", g.pagina <= 1)}${nums.map((x) => x === "…" ? `<span class="remav-pag-gap">…</span>` : x).join("")}${b(g.pagina + 1, "Próxima ›", g.pagina >= totPag)}</div>`;
+      }
+    }
     if (!rows.length) {
       body.innerHTML = `<tr><td colspan="12" style="text-align:center;padding:30px;">Nenhum boleto gerado ou enviado nesse período.</td></tr>`;
     } else {
-      body.innerHTML = rows.map((e) => {
+      body.innerHTML = rows.slice(ini, ini + POR_PAG).map((e) => {
         const ok = e.status === "enviado";
         const boleto = e.boletoGeradoEm ? "Gerado pelo Integra · " + quando(e.boletoGeradoEm) : "Já existia no Sienge";
         const sit = ok
@@ -1290,8 +1355,8 @@ const RemessaAvulsaApp = {
           <td title="${this.esc(boleto)}">${this.esc(boleto)}</td>
           <td title="${this.esc(e.para || "")}">${this.esc(e.para || "—")}</td>
           ${this.celulasConfirmacao(e, quando)}
-          <td title="${this.esc(e.por || "")}">${this.esc(e.por || "—")}</td>
-          <td class="is-center">${sit}${!ok && e.erro ? `<div style="font-size:0.62rem;color:#991b1b;white-space:normal;">${this.esc(e.erro)}</div>` : ""}</td>
+          <td title="${this.esc(e.por || "")}">${this.esc(e.por === "batimento-automatico" ? "Automático (7h)" : (e.por || "—"))}</td>
+          <td class="is-center">${sit}${!ok && e.erro ? `<div class="remav-ger-motivo" title="${this.esc(e.erro)}">${this.esc(e.erro)}</div>` : ""}</td>
         </tr>`;
       }).join("");
     }
@@ -1484,6 +1549,7 @@ const RemessaAvulsaApp = {
         <div class="remav-cfg-grade">
           <label class="remav-campo">Enviar de<select id="remav-cfg-de">${caixas}</select></label>
           <label class="remav-campo">Cópia (CC)<input id="remav-cfg-cc" value="${this.esc(c.cc || "")}" placeholder="Separe por vírgula"></label>
+          <label class="remav-cfg-auto remav-cfg-span" title="Depois do batimento das 7h, em dia útil (menos o primeiro dia útil do mês), o boleto vai sozinho por e-mail para cada parcela da lista com vencimento de hoje em diante e ainda sem envio."><input type="checkbox" id="remav-cfg-auto"${c.autoEnvio !== false ? " checked" : ""}> Enviar automaticamente no batimento das 7h <small>(menos no primeiro dia útil do mês)</small></label>
           <label class="remav-campo remav-cfg-span">Título do e-mail<input id="remav-cfg-assunto" value="${this.esc(c.assunto || "")}"></label>
           <label class="remav-campo remav-cfg-span">Corpo do e-mail<textarea id="remav-cfg-corpo" rows="18">${this.esc(c.corpo || "")}</textarea></label>
         </div>
@@ -1498,6 +1564,7 @@ const RemessaAvulsaApp = {
       <div class="remav-cfg-rodape">
         <span>${c.atualizadoPor ? "Última alteração: " + this.esc(c.atualizadoPor) + (c.atualizadoEm ? " · " + this.esc(new Date(c.atualizadoEm).toLocaleString("pt-BR")) : "") : "Texto padrão do Sienge (ainda não alterado)."} O boleto vai em anexo, em PDF.</span>
         <div>
+          <button type="button" class="btn btn-outline" title="Manda um e-mail de teste de cada caixa liberada (integra@, financeiro@, recebimentos@, controladoria@...) só para você" onclick="RemessaAvulsaApp.testarCaixas(this)"><i data-lucide="mail-check" style="width:14px;height:14px;"></i> Testar caixas de envio</button>
           <button type="button" class="btn btn-outline" onclick="RemessaAvulsaApp.restaurarConfig()">Restaurar texto do Sienge</button>
           <button type="button" class="btn btn-primary" onclick="RemessaAvulsaApp.salvarConfig()"><i data-lucide="save" style="width:14px;height:14px;"></i> Salvar</button>
         </div>
@@ -1546,6 +1613,22 @@ const RemessaAvulsaApp = {
     this.previaConfig();
   },
 
+  async testarCaixas(btn) {
+    const rot = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Testando…"; }
+    try {
+      const res = await fetch("/api/remessa-avulsa-email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "testar-caixas" }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || ("HTTP " + res.status));
+      const linhas = (body.resultados || []).map((r) => (r.ok ? "✓ " : "✗ ") + r.caixa + (r.ok ? ": enviou" : ": " + r.erro));
+      alert("Teste enviado para " + (body.para || "você") + ":\n\n" + (linhas.join("\n") || "Nenhuma caixa liberada."));
+    } catch (e) {
+      alert("Não consegui testar: " + ((e && e.message) || e));
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = rot; if (window.lucide) lucide.createIcons(); }
+    }
+  },
+
   async salvarConfig() {
     const val = (id) => String((document.getElementById(id) || {}).value || "");
     const assunto = val("remav-cfg-assunto").trim();
@@ -1563,6 +1646,7 @@ const RemessaAvulsaApp = {
     const u = (window.AppState && AppState.currentUser) || {};
     const dados = {
       remetente: val("remav-cfg-de").trim().toLowerCase(),
+      autoEnvio: !!((document.getElementById("remav-cfg-auto") || {}).checked),
       cc: cc.join(", "),
       assunto,
       corpo,

@@ -9,7 +9,7 @@
    - envia pela caixa do Microsoft 365 configurada (GRAPH_MAILBOX, a mesma do Rydoo);
    - registra em central_email_envios: no máximo um e-mail por régua, por cliente e título, por dia. */
 const https = require("https");
-const DOMMUS_EM_BREVE = true;
+const DOMMUS_EM_BREVE = false;
 const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
 const { dados, tabela } = require("../../lib/dados-servidor");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
@@ -149,12 +149,12 @@ async function gravarOcorrenciaEnvio(o) {
       + (o.nex ? ". NOTIFICAÇÃO EXTRAJUDICIAL (NEX) ANEXADA EM PDF" : "")
       + (o.boleto ? (o.boleto.gerado ? ". BOLETO GERADO PELO INTEGRA" : ". BOLETO VÁLIDO ANEXADO") + " COM VENCIMENTO EM " + dataBr(o.boleto.vencimento)
         + (o.boleto.linha ? " (LINHA " + o.boleto.linha + ")" : "") : "")
-      + ". RETORNO EM " + dataBr(o.retorno) + (o.operador ? " PARA " + String(o.operador).toUpperCase() : "") + ".").slice(0, 1500),
+      + (o.retorno ? ". RETORNO EM " + dataBr(o.retorno) : "") + (o.operador && o.retorno ? " PARA " + String(o.operador).toUpperCase() : "") + ".").slice(0, 1500),
     canal: o.wesend ? (o.nex ? "E-mail WeSend (NEX)" : "E-mail WeSend") : "E-mail automático",
     iniciativa: null,
     reminder: "",
-    promise_status: "Pendente",
-    promise_date: o.retorno,
+    promise_status: o.retorno ? "Pendente" : null,
+    promise_date: o.retorno || null,
     sale_id: String(o.titulo),
     receivable_bill_id: String(o.titulo),
     pinned: false,
@@ -368,11 +368,8 @@ function idEnvio(dia, templateId, customerId, titulo) {
 
 // Administrador? (conferido pelo cadastro do login, não pelo navegador)
 async function souAdminDe(req) {
-  try {
-    const { cadastrosAtivos } = require("../../lib/integra-auth");
-    const cad = await cadastrosAtivos(req.integraEmail || "");
-    return Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim() === "ADMINISTRADOR");
-  } catch (e) { return false; }
+  // Perfil ADMINISTRADOR ou "Assumir como administrador" ligado (lib/integra-auth.adminDoPedido).
+  try { return await require("../../lib/integra-auth").adminDoPedido(req); } catch (e) { return false; }
 }
 
 /* ---------- WhatsApp da WeSend ---------- */
@@ -877,7 +874,8 @@ module.exports = async function handler(req, res) {
       r.nex = !!nexB64;
       r.para = para.length;
       // O e-mail já saiu: falha ao gravar a ocorrência não muda o status do envio, só fica registrada.
-      const retorno = isoMais(dia, diasRetornoDo(t));
+      // 09/12/2026: suspensão não tem prazo de retorno: a ocorrência fica sem promessa.
+      const retorno = suspensao ? "" : isoMais(dia, diasRetornoDo(t));
       const emEnvio = new Date().toISOString();
       let ocorrencia = "";
       try {

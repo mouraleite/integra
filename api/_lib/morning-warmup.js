@@ -1,5 +1,5 @@
 const { dados, tabela, checar } = require("../../lib/dados-servidor");
-const { todayIsoSP } = require("../../lib/br-calendar");
+const { todayIsoSP, primeiroDiaUtilDoMesIso } = require("../../lib/br-calendar");
 const caucaoHandler = require("../../lib/caucao-batimento");
 const { marcarBaixados } = require("../../lib/distrato-followup-core");
 const { aplicarFila, normalizarOutcome, chaveTitulo } = require("../../lib/titulos-incompletos-batimento");
@@ -1417,10 +1417,123 @@ async function remessaAvulsaHandler(req, res) {
       bulkBase: SIENGE_BULK_BASE,
       getJson: siengeFetchOnce
     });
+    // 09/12/2026: batimento feito hoje (não pulado) → envio automático dos aptos.
+    if (out && out.ok && !out.skipped && !out.locked) await dispararUrlAbandonada(req, "/api/remessa-avulsa-auto");
     return res.status(200).json(out);
   } catch (e) {
     console.error("[remessa-avulsa]", e);
     return res.status(500).json({ error: String((e && e.message) || e) });
+  }
+}
+
+/* 09/12/2026: envio automático da remessa avulsa, logo depois do batimento das 7h.
+   Manda o boleto por e-mail a quem está apto na lista do batimento de hoje: vencimento de hoje em diante e
+   sem envio feito. Não roda no primeiro dia útil do mês (dia da remessa mensal) nem com a opção desligada em
+   Configurações (config/remessa_avulsa_email.autoEnvio === false). Envia em lotes de 3 até ~40 s e chama a si
+   mesma para continuar; o andamento fica em remessa_avulsa_batimento/auto. */
+const AUTO_BUDGET_MS = 40000;
+
+function soNumeros(v) { return String(v == null ? "" : v).replace(/\D/g, ""); }
+
+/** Conta corrente por centro de custo (cc_conta_parceria) com a regra da parceria da tela da Remessa avulsa:
+ *  obra com CC de parceria (mesma obra, mesma empresa, "parceria/parceiro" no nome e conta cadastrada) usa a conta dele. */
+async function contasRemessaAuto() {
+  const r = await sbAdmin().from("cc_conta_parceria").select("cc_id,conta_agencia,conta_numero");
+  const mapa = {};
+  ((r && r.data) || []).forEach((c) => {
+    if (!c || !c.conta_numero) return;
+    mapa[String(c.cc_id)] = "Agencia: " + String(c.conta_agencia || "").trim() + " C/C: " + String(c.conta_numero).trim();
+  });
+  let ccs = [];
+  try { ccs = await fetchAllPages("/cost-centers"); } catch (e) { ccs = []; }
+  const ehParceiro = (c) => /parce(ir|ri)/i.test(String((c && c.name) || ""));
+  const empresa = (c) => String((c && (c.idCompany || c.companyId)) || "");
+  const parceiros = ccs.filter(ehParceiro);
+  const saida = Object.assign({}, mapa);
+  ccs.forEach((cc) => {
+    const id = String(cc.id);
+    if (ehParceiro(cc) || id.length < 3) return;
+    const obra = id.slice(0, -2);
+    const par = parceiros.find((p) => String(p.id).slice(0, -2) === obra && String(p.id) !== id
+      && (!empresa(cc) || !empresa(p) || empresa(cc) === empresa(p)) && mapa[String(p.id)]);
+    if (par) saida[id] = mapa[String(par.id)];
+  });
+  return saida;
+}
+
+async function remessaAvulsaAutoHandler(req, res) {
+  if (!authorized(req)) return res.status(401).json({ error: "unauthorized" });
+  const N = dados().DadosNucleo;
+  const hoje = todayIsoSP();
+  try {
+    const email = require("./remessa-avulsa-email");
+    if (primeiroDiaUtilDoMesIso(hoje) === hoje) return res.status(200).json({ ok: true, skipped: "primeiro-dia-util" });
+    const cfg = (await email.lerDoc("config/remessa_avulsa_email")) || {};
+    if (cfg.autoEnvio === false) return res.status(200).json({ ok: true, skipped: "desligado" });
+    const snap = await N.lerConfig("atual", "remessa_avulsa_batimento", { fresco: true });
+    const bat = snap && snap.exists() ? (snap.data() || {}) : {};
+    if (bat.date !== hoje || !bat.done || bat.pulado) return res.status(200).json({ ok: true, skipped: "sem-batimento-de-hoje" });
+    const estSnap = await N.lerConfig("auto", "remessa_avulsa_batimento", { fresco: true });
+    let est = estSnap && estSnap.exists() ? (estSnap.data() || {}) : {};
+    if (est.date !== hoje) est = { date: hoje, inicio: new Date().toISOString(), tentados: [], enviados: 0, erros: 0, ultimosErros: [] };
+    if (Number(est.lockAte || 0) > Date.now()) return res.status(200).json({ ok: true, locked: true });
+    est.lockAte = Date.now() + AUTO_BUDGET_MS + 15000;
+    await N.gravarConfig("auto", est, null, "remessa_avulsa_batimento");
+
+    const envios = await email.listarEnvios();
+    const enviado = new Set(envios.filter((e) => e.status === "enviado").map((e) => String(e.titulo) + "_" + String(e.parcela)));
+    const tentados = new Set(est.tentados || []);
+    const aptos = (bat.linhas || []).filter((r) => {
+      const k = String(r.titulo) + "_" + String(r.parcela);
+      return r && r.titulo && r.parcela && r.clienteId && String(r.vencimento || "") >= hoje && !enviado.has(k) && !tentados.has(k);
+    });
+    const contas = aptos.length ? await contasRemessaAuto() : {};
+    const inicio = Date.now();
+    let i = 0;
+    while (i < aptos.length && Date.now() - inicio < AUTO_BUDGET_MS) {
+      const lote = aptos.slice(i, i + 3).map((r) => Object.assign({}, r, { conta: r.conta || contas[String(r.cc)] || "" }));
+      i += lote.length;
+      const out = await email.enviarItens(lote, { por: "batimento-automatico", base: originFromReq(req) });
+      (out.resultados || []).forEach((x) => {
+        tentados.add(String(x.titulo) + "_" + String(x.parcela));
+        if (x.status === "enviado") est.enviados = (est.enviados || 0) + 1;
+        else if (x.status !== "ja-enviado") {
+          est.erros = (est.erros || 0) + 1;
+          est.ultimosErros = [{ titulo: x.titulo, parcela: x.parcela, erro: String(x.erro || x.status || "").slice(0, 200) }].concat(est.ultimosErros || []).slice(0, 20);
+        }
+      });
+    }
+    const falta = aptos.length - i;
+    est.tentados = Array.from(tentados);
+    est.aptos = (est.aptos || 0) || aptos.length;
+    est.falta = falta;
+    est.em = new Date().toISOString();
+    est.lockAte = 0;
+    if (!falta) est.fim = est.em;
+    await N.gravarConfig("auto", est, null, "remessa_avulsa_batimento");
+    console.log("[remessa-avulsa-auto] " + JSON.stringify({ hoje, aptos: aptos.length, enviados: est.enviados, erros: est.erros, falta }));
+    if (falta > 0) dispararUrlAbandonada(req, "/api/remessa-avulsa-auto");
+    return res.status(200).json({ ok: true, enviados: est.enviados, erros: est.erros, falta });
+  } catch (e) {
+    console.error("[remessa-avulsa-auto]", e);
+    try {
+      const estSnap = await N.lerConfig("auto", "remessa_avulsa_batimento", { fresco: true });
+      const est = estSnap && estSnap.exists() ? (estSnap.data() || {}) : {};
+      await N.gravarConfig("auto", Object.assign({}, est, { lockAte: 0, falhaGeral: String((e && e.message) || e).slice(0, 200) }), null, "remessa_avulsa_batimento");
+    } catch (e2) {}
+    return res.status(500).json({ error: String((e && e.message) || e) });
+  }
+}
+
+/** Chamada abandonada para outra rota da mesma origem (a função segue sozinha). */
+async function dispararUrlAbandonada(req, caminho) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  try {
+    await fetch(`${originFromReq(req)}${caminho}`, { headers: { Authorization: req.headers.authorization || "" }, signal: ctrl.signal });
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1588,6 +1701,7 @@ async function dispararRelatorioInicioSemanal(req) {
 async function handler(req, res) {
   if (String(req.url || "").indexOf("relatorio-envio-teste") >= 0) return relatorioEnvioTesteHandler(req, res);
   if (String(req.url || "").indexOf("relatorio-inicio-semanal") >= 0) return relatorioInicioSemanalHandler(req, res);
+  if (String(req.url || "").indexOf("remessa-avulsa-auto") >= 0) return remessaAvulsaAutoHandler(req, res);
   if (String(req.url || "").indexOf("remessa-avulsa-batimento") >= 0) return remessaAvulsaHandler(req, res);
   if (String(req.url || "").indexOf("antecipacoes-batimento") >= 0) return antecipacoesBatimentoHandler(req, res);
   if (String(req.url || "").indexOf("reembolso-batimento") >= 0) return reembolsoBatimentoHandler(req, res);

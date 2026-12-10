@@ -731,11 +731,70 @@ const CartaoClaraApp = {
     </style>`;
   },
 
+  /** Abas de conciliação: modo → app e elemento da tela. */
+  CONCILIACOES: {
+    conciliacao: { app: "CartaoConciliacaoApp", root: "ccon-root" },
+    itau_ml: { app: "CartaoItauMlApp", root: "citml-root" },
+    itau_terras: { app: "CartaoItauTerrasApp", root: "citte-root" }
+  },
+
+  conciliacaoAtual() {
+    const c = this.CONCILIACOES[this.state.modo || "conciliacao"];
+    return c && window[c.app] ? { app: window[c.app], root: c.root } : null;
+  },
+
+  /** Aba "Auditoria (JSON da Clara)" desligada: depende do JSON da API da Clara, que o plano atual não cobre. */
+  AUDITORIA_ATIVA: false,
+
+  setModo(modo) {
+    this.state.modo = this.CONCILIACOES[modo] || (modo === "auditoria" && this.AUDITORIA_ATIVA) ? modo : "conciliacao";
+    this.render();
+    const c = this.conciliacaoAtual();
+    if (c) c.app.init();
+  },
+
+  /** Cartões do seletor do topo da tela (ao lado do título "Cartão de crédito"). */
+  cartoesSeletor() {
+    const itens = [{ id: "conciliacao", label: "Clara" }];
+    if (window.CartaoItauMlApp) itens.push({ id: "itau_ml", label: "Itaú Moura Leite · conta 99391" });
+    if (window.CartaoItauTerrasApp) itens.push({ id: "itau_terras", label: "Itaú Terras de Itu · conta 99248" });
+    if (this.AUDITORIA_ATIVA) itens.push({ id: "auditoria", label: "Auditoria (JSON da Clara)" });
+    return itens;
+  },
+
+  /** Põe o seletor de cartão no topo, só enquanto a tela Cartão de crédito está aberta. */
+  pintarSeletor() {
+    const slot = document.getElementById("topbar-tela-extra");
+    const tela = document.getElementById("tab-cartao-credito");
+    if (!slot || !tela || tela.style.display === "none" || !window.MlSelectUnico) return;
+    const m = this.state.modo || "conciliacao";
+    if (slot.dataset.tela === "cartao-credito" && slot.dataset.modo === m && document.getElementById("ccla-cartao-sel")) return;
+    slot.innerHTML = MlSelectUnico.html({ id: "ccla-cartao-sel", items: this.cartoesSeletor(), selectedId: m, semId: true, largura: "300px", semSeta: true });
+    slot.dataset.tela = "cartao-credito";
+    slot.dataset.modo = m;
+    slot.style.display = "flex";
+    MlSelectUnico.bind("ccla-cartao-sel", { onSelect: (v) => { if (v && v !== (this.state.modo || "conciliacao")) this.setModo(v); } });
+  },
+
+  modosHtml() {
+    return "";
+  },
+
   render(soCorpo) {
     const root = document.getElementById("cartao-credito-root");
     if (!root) return;
     const s = this.state;
     const base = s.base;
+    this.pintarSeletor();
+    const conc = this.conciliacaoAtual();
+    if (conc) {
+      if (!document.getElementById(conc.root)) {
+        root.innerHTML = `${this.estilos()}<div class="ccom-page">${this.modosHtml()}<div id="${conc.root}"></div></div>`;
+        if (window.lucide) lucide.createIcons();
+      }
+      conc.app.render();
+      return;
+    }
     if (soCorpo && document.getElementById("ccla-corpo") && base) {
       const foco = document.activeElement && document.activeElement.id;
       document.getElementById("ccla-corpo").innerHTML = this.corpoHtml();
@@ -763,6 +822,7 @@ const CartaoClaraApp = {
     else corpo = `<div id="ccla-corpo">${this.corpoHtml()}</div>`;
     root.innerHTML = `${this.estilos()}
       <div class="ccom-page">
+        ${window.CartaoConciliacaoApp ? this.modosHtml() : ""}
         <div class="search-filter-panel tvig-params ccom-params">
           <h3 class="tvig-section-title">Cartão de crédito Clara</h3>
           <div class="ccla-topo">${upload}${exportar}</div>
@@ -817,6 +877,8 @@ const CartaoClaraApp = {
 
   async init() {
     this.render();
+    const conc = this.conciliacaoAtual();
+    if (conc) conc.app.init();
     if (!this.state.carregado) {
       await this.carregar();
       this.render();

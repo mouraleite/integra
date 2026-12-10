@@ -63,6 +63,7 @@
     tela: "obras",
     obraSel: "",
     buscaObra: "",
+    empSel: [], empAberto: false, empBusca: "",
     sienge: { registros: [], carregado: false, erro: "" },
     siengeModal: null,
     aba: "resumo",
@@ -138,7 +139,7 @@
     },
 
     // Todas as obras: com RAO, com relatório do Sienge ou com dados já lidos.
-    listaObras: function() {
+    listaObras: function(semFiltro) {
       const rao = R();
       const m = new Map();
       const pega = function(cc, nome, emp) {
@@ -170,10 +171,12 @@
           o.realizado = real;
         }
       });
-      const emp = rao ? rao.state.empresa : "";
+      if (semFiltro) return [...m.values()].sort(function(a, b) { return a.cc.localeCompare(b.cc); });
+      // filtro de empresas (vários; vazio = todas). Dentro da obra não vale.
+      const emps = this.tela === "obra" ? [] : this.empresasFiltro();
       const q = this.buscaObra.trim().toLowerCase();
       return [...m.values()].filter(function(o) {
-        if (emp && o.empresa !== emp) return false;
+        if (emps.length && emps.indexOf(String(o.empresa || "")) < 0) return false;
         return !q || (o.cc + " " + o.nome).toLowerCase().indexOf(q) >= 0;
       }).sort(function(a, b) { return a.cc.localeCompare(b.cc); });
     },
@@ -186,7 +189,51 @@
       return [...m.entries()].map(function(e) { return { id: e[0], nome: e[1] }; }).sort(function(a, b) { return a.nome.localeCompare(b.nome, "pt-BR"); });
     },
 
-    setEmpresa: function(v) { const rao = R(); if (rao) { rao.state.empresa = v; rao.state.obras = []; } this.render(); },
+    /** Empresas marcadas no filtro; sem marcação, a empresa única do RaoObraApp (se houver). */
+    empresasFiltro: function() {
+      if (this.empSel.length) return this.empSel.map(String);
+      const rao = R();
+      return rao && rao.state.empresa ? [String(rao.state.empresa)] : [];
+    },
+    setEmpresa: function(v) { this.setEmpresas(v ? [String(v)] : []); },
+    /** Vários: rao.state.empresa fica com a empresa só quando há exatamente uma (comportamento antigo). */
+    setEmpresas: function(lista) {
+      const todos = this.empresas().map(function(e) { return String(e.id); });
+      this.empSel = (lista || []).length >= todos.length ? [] : (lista || []).map(String);
+      const rao = R();
+      if (rao) { rao.state.empresa = this.empSel.length === 1 ? this.empSel[0] : ""; rao.state.obras = []; }
+      this.render();
+    },
+    empFiltroOpts: function() {
+      const itens = this.empresas().map(function(e) { return { id: String(e.id), label: e.nome }; });
+      return {
+        id: "cob-emp-filtro", label: "Empresa", items: itens,
+        selectedIds: this.empresasFiltro().length ? this.empresasFiltro() : itens.map(function(i) { return i.id; }),
+        open: this.empAberto, query: this.empBusca, emptyMeansAll: true, keepOrder: true
+      };
+    },
+    ligarEmpFiltro: function() {
+      if (!window.MlEmpresaFilter || !document.getElementById("cob-emp-filtro")) return;
+      const self = this;
+      const todos = function() { return self.empresas().map(function(e) { return String(e.id); }); };
+      const atuais = function() { const l = self.empresasFiltro(); return l.length ? l.slice() : todos(); };
+      MlEmpresaFilter.bind("cob-emp-filtro", {
+        toggleOpen: function() { self.empAberto = !self.empAberto; if (!self.empAberto) self.empBusca = ""; self.render(); },
+        close: function() { self.empAberto = false; self.empBusca = ""; self.render(); },
+        setQuery: function(q) {
+          self.empBusca = q || "";
+          const list = document.getElementById("cob-emp-filtro-list");
+          if (list) list.innerHTML = MlEmpresaFilter.listHtml(self.empFiltroOpts());
+        },
+        toggleId: function(id, on) {
+          const l = atuais().filter(function(x) { return x !== String(id); });
+          if (on) l.push(String(id));
+          self.setEmpresas(l.length ? l : todos());
+        },
+        selectAll: function() { self.setEmpresas([]); },
+        selectNone: function() { self.setEmpresas([]); }
+      });
+    },
     setVisao: function(v) { const rao = R(); if (rao) rao.state.visao = v; this.render(); },
     setRef: function(v) { const rao = R(); if (rao) rao.state.ref = v; this.render(); },
     buscarObra: function(v) { this.buscaObra = String(v || ""); this._foco = "obra"; this.render(); },
@@ -316,6 +363,7 @@
         root.innerHTML = r.html;
         pc = r.pc;
       }
+      if (this.tela !== "obra") this.ligarEmpFiltro();
       const foco = this._foco;
       if (foco) {
         const el = document.getElementById(foco === "idd" ? "cob-busca-idd" : (foco === "obra" ? "cob-busca-obra" : "cob-busca-ppc"));
@@ -335,9 +383,11 @@
       const edit = this.podeEditar();
       const st = rao ? rao.state : { empresa: "", visao: "economico" };
       const barra = '<div class="rao-toolbar">'
-        + '<div class="rao-filtro"><label>Empresa</label><select class="form-control" onchange="CustoObraApp.setEmpresa(this.value)"><option value="">Todas as empresas</option>'
-        + this.empresas().map(function(e) { return '<option value="' + esc(e.id) + '"' + (e.id === st.empresa ? " selected" : "") + ">" + esc(e.nome) + "</option>"; }).join("")
-        + "</select></div>"
+        + (window.MlEmpresaFilter
+          ? '<div class="rao-filtro">' + MlEmpresaFilter.html(this.empFiltroOpts()) + "</div>"
+          : '<div class="rao-filtro"><label>Empresa</label><select class="form-control" onchange="CustoObraApp.setEmpresa(this.value)"><option value="">Todas as empresas</option>'
+            + this.empresas().map(function(e) { return '<option value="' + esc(e.id) + '"' + (e.id === st.empresa ? " selected" : "") + ">" + esc(e.nome) + "</option>"; }).join("")
+            + "</select></div>")
         + '<div class="rao-filtro"><label>Buscar obra</label><input id="cob-busca-obra" class="form-control" placeholder="Código ou nome" value="' + esc(this.buscaObra) + '" oninput="CustoObraApp.buscarObra(this.value)"></div>'
         + '<div class="rao-acoes">'
         + (edit ? '<button class="btn btn-outline" onclick="CustoObraApp.abrirSienge()"><i data-lucide="file-up"></i> Subir relatórios do Sienge</button>'
@@ -380,7 +430,7 @@
         }
       }
       const corpo = carregando && !obras.length ? '<div class="rao-vazio">Carregando as obras…</div>'
-        : (!obras.length ? '<div class="rao-vazio">Nenhuma obra ' + (this.buscaObra || st.empresa ? "neste filtro" : "com arquivos ainda") + "." + (edit ? " Use <b>Subir RAO</b> ou <b>Subir relatórios do Sienge</b>." : "") + "</div>"
+        : (!obras.length ? '<div class="rao-vazio">Nenhuma obra ' + (this.buscaObra || this.empresasFiltro().length ? "neste filtro" : "com arquivos ainda") + "." + (edit ? " Use <b>Subir RAO</b> ou <b>Subir relatórios do Sienge</b>." : "") + "</div>"
           : '<p class="cob-nota cob-nota-p">Escolha a obra para ver o resumo, o mês a mês, o desembolso e a caução.</p><div class="cob-obras">' + cards + "</div>");
       return {
         html: '<div class="rao-page cob-page">' + barra
@@ -411,6 +461,7 @@
           + (reg.arquivo_path ? ' · <button class="rao-link" onclick="RaoObraApp.baixarOriginal(\'' + esc(reg.arquivo_path) + '\')">baixar o RAO</button>' : "") : "")
         + "</small></div>"
         + '<div class="rao-acoes">'
+        + (window.TvoEntregue ? window.TvoEntregue.botaoHtml(cc) : "")
         + (regs.length > 1 ? '<div class="rao-filtro"><label>Mês do RAO</label><select class="form-control" onchange="CustoObraApp.setRef(this.value)"><option value="">Mais recente</option>'
           + regs.map(function(r) { return '<option value="' + esc(r.ref_mes) + '"' + (r.ref_mes === st.ref ? " selected" : "") + ">" + esc(rotMes(r.ref_mes)) + "</option>"; }).join("") + "</select></div>" : "")
         + (regs.length ? '<div class="rao-seg">'
@@ -465,14 +516,16 @@
       const m = this.siengeModal;
       if (!m) return;
       const ccs = (R() && R().state.ccs) || [];
-      const conhecidas = this.listaObras().map(function(o) { return '<option value="' + esc(o.cc) + '">' + esc(o.cc + " - " + (o.nome || "")) + "</option>"; }).join("");
+      const conhecidas = this.listaObras(!!window.MlSelectUnico).map(function(o) { return '<option value="' + esc(o.cc) + '">' + esc(o.cc + " - " + (o.nome || "")) + "</option>"; }).join("");
       const lista = ccs.filter(function(c) { return /^\d{5}$/.test(String(c.id)); }).slice(0, 800).map(function(c) { return '<option value="' + esc(c.id) + '">' + esc(c.id + " - " + (c.name || "")) + "</option>"; }).join("");
       const ov = document.createElement("div");
       ov.id = "cob-sienge";
       ov.className = "rao-ov";
       ov.innerHTML = '<div class="rao-modal"><div class="rao-modal-h"><b>Subir relatórios do Sienge</b><small>O arquivo fica guardado na obra. A leitura automática de cada relatório entra em breve.</small></div>'
         + '<div class="rao-modal-b cob-sienge-form">'
-        + '<label>Obra (centro de custo)<input class="form-control" list="cob-sienge-ccs" value="' + esc(m.obra) + '" placeholder="Ex.: 13900" onchange="CustoObraApp.campoSienge(\'obra\', this.value.replace(/\\D/g, \'\').slice(0, 5))"><datalist id="cob-sienge-ccs">' + conhecidas + lista + "</datalist></label>"
+        + (window.MlSelectUnico
+          ? MlSelectUnico.html({ id: "cob-sienge-obra", label: "Obra (centro de custo)", items: this.itensObraSienge(ccs, m.obra), selectedId: m.obra, placeholder: "Ex.: 13900 ou nome da obra" })
+          : '<label>Obra (centro de custo)<input class="form-control" list="cob-sienge-ccs" value="' + esc(m.obra) + '" placeholder="Ex.: 13900" onchange="CustoObraApp.campoSienge(\'obra\', this.value.replace(/\\D/g, \'\').slice(0, 5))"><datalist id="cob-sienge-ccs">' + conhecidas + lista + "</datalist></label>")
         + '<label>Relatório<select class="form-control" onchange="CustoObraApp.campoSienge(\'tipo\', this.value)">'
         + TIPOS_SIENGE.map(function(t) { return '<option value="' + t.id + '"' + (t.id === m.tipo ? " selected" : "") + ">" + esc(t.nome) + "</option>"; }).join("") + "</select></label>"
         + '<label>Mês de referência<input type="month" class="form-control" value="' + esc(m.ref) + '" onchange="CustoObraApp.campoSienge(\'ref\', this.value)"></label>'
@@ -483,7 +536,19 @@
         + '<button class="btn btn-primary" onclick="CustoObraApp.gravarSienge()"' + (m.gravando ? " disabled" : "") + ">" + (m.gravando ? '<span class="btn-spin"></span> Gravando…' : "Gravar") + "</button></div></div>";
       document.body.appendChild(ov);
       const self = this;
+      if (window.MlSelectUnico) {
+        try { if (window.lucide) window.lucide.createIcons({ root: ov }); } catch (e) {}
+        MlSelectUnico.bind("cob-sienge-obra", { onSelect: function(id) { self.campoSienge("obra", String(id || "").replace(/\D/g, "").slice(0, 5)); } });
+      }
       ov.addEventListener("click", function(ev) { if (ev.target === ov && !(self.siengeModal && self.siengeModal.gravando)) self.fecharSienge(); });
+    },
+    /** Obras do modal do Sienge: as já conhecidas na tela + os centros de custo de 5 dígitos (sem repetir). */
+    itensObraSienge: function(ccs, atual) {
+      const m = new Map();
+      this.listaObras(true).forEach(function(o) { if (o.cc) m.set(String(o.cc), o.nome || ""); });
+      (ccs || []).forEach(function(c) { const id = String(c.id); if (/^\d{5}$/.test(id) && !m.get(id)) m.set(id, c.name || ""); });
+      if (atual && !m.has(String(atual))) m.set(String(atual), "");
+      return [...m.entries()].sort(function(a, b) { return a[0].localeCompare(b[0]); }).map(function(e) { return { id: e[0], label: e[1] || "(sem nome)" }; });
     },
     gravarSienge: async function() {
       const m = this.siengeModal;

@@ -30,6 +30,7 @@ const ScodApp = {
     q: "",
     sit: "",
     emp: "",
+    emps: [],
     sort: { key: "total", dir: -1 },
     page: 0,
     open: {},
@@ -268,8 +269,9 @@ const ScodApp = {
     const s = this.state;
     const q = this.fold(s.q).trim();
     const qd = this.digits(q);
+    const empSet = this.empAtivos();
     return s.imoveis.filter((i) => {
-      if (s.emp && i.emp !== s.emp) return false;
+      if (empSet && !empSet.has(i.emp)) return false;
       if (!q) return true;
       const blob = this.fold(`${i.emp} ${i.quadraLote} ${i.inscricao} ${i.identificador} ${i.dono.nome} ${i.dono.codigo} ${i.comp.nome} ${i.comp.codigo} ${i.cidade} ${this.siengeTexto(i)}`);
       if (blob.includes(q)) return true;
@@ -301,9 +303,9 @@ const ScodApp = {
   filteredClientes() {
     const q = this.fold(this.state.q).trim();
     const qd = this.digits(q);
-    const emp = this.state.emp;
+    const empSet = this.empAtivos();
     return this.state.clientes.filter((c) => {
-      if (emp && !c.grupos.includes(emp)) return false;
+      if (empSet && !(c.grupos || []).some((g) => empSet.has(g))) return false;
       if (!q) return true;
       if (this.fold(c.nome).includes(q) || String(c.codigo).includes(q)) return true;
       return !!(qd && qd.length >= 4 && this.digits(c.documento).includes(qd));
@@ -329,9 +331,43 @@ const ScodApp = {
   },
 
   setEmp(v) {
-    this.state.emp = v;
+    this.setEmps(v ? [v] : []);
+  },
+
+  /** Empreendimentos marcados no filtro (MlEmpresaFilter). Vazio ou todos marcados = sem filtro. */
+  setEmps(ids) {
+    this.state.emps = (ids || []).map(String);
+    this.state.emp = this.state.emps.length === 1 ? this.state.emps[0] : "";
     this.state.page = 0;
     this.renderBody();
+  },
+
+  empLista() {
+    return [...new Set(this.state.imoveis.map((i) => i.emp).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt", { numeric: true }));
+  },
+
+  empAtivos() {
+    const todos = this.empLista();
+    const sel = (this.state.emps || []).filter((e) => todos.includes(e));
+    if (!sel.length || sel.length >= todos.length) return null;
+    return new Set(sel);
+  },
+
+  montarFiltroEmp(emps) {
+    if (!window.MlMultiSel || !document.getElementById("scod-emp-slot")) return;
+    const s = this.state;
+    window.MlMultiSel.montar({
+      id: "scod-emp-filtro",
+      slot: "scod-emp-slot",
+      label: "Empreendimento",
+      largura: "100%",
+      keepOrder: true,
+      items: emps.map((e) => ({ id: e, label: e })),
+      selectedIds: (s.emps || []).filter((e) => emps.includes(e)),
+      disabled: !s.consulted,
+      nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." },
+      onChange: (ids) => this.setEmps(ids)
+    });
   },
 
   toggleSort(key) {
@@ -654,7 +690,7 @@ const ScodApp = {
     const root = document.getElementById("scod-root");
     if (!root) return;
     const s = this.state;
-    const emps = [...new Set(s.imoveis.map((i) => i.emp).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt", { numeric: true }));
+    const emps = this.empLista();
     const tab = (v, label) => `<button type="button" class="scod-view${s.view === v ? " active" : ""}" onclick="ScodApp.setView('${v}')">${label}</button>`;
     root.innerHTML = `
       <style>
@@ -693,12 +729,9 @@ const ScodApp = {
         <div class="search-filter-panel tvig-params ccom-params">
           <h3 class="tvig-section-title">Scod · Controle de IPTU</h3>
           <p class="rweb-note">Imóveis cadastrados na SCOD com a situação e os débitos de IPTU. Clique em um imóvel para ver as parcelas; o botão CND gera a certidão. O cruzamento com o CRM usa o código Sienge do compromissário (ou do proprietário, quando não houver compromissário).</p>
-          <div class="ccom-filters" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <div class="ccom-filters" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
             <div class="scod-views">${tab("imoveis", "Imóveis")}${tab("proprietarios", "Proprietários")}</div>
-            <select class="scod-emp" onchange="ScodApp.setEmp(this.value)" ${s.consulted ? "" : "disabled"}>
-              <option value="">Todos os empreendimentos</option>
-              ${emps.map((e) => `<option value="${this.esc(e)}"${s.emp === e ? " selected" : ""}>${this.esc(e)}</option>`).join("")}
-            </select>
+            <div id="scod-emp-slot" style="width:280px;min-width:220px;"></div>
             <input type="search" class="scod-search" placeholder="Buscar empreendimento, quadra/lote, inscrição, proprietário, compromissário ou CPF/CNPJ" value="${this.esc(s.q)}" oninput="ScodApp.setQuery(this.value)" ${s.consulted ? "" : "disabled"}>
             <div class="tvig-filter-actions" style="display:flex;gap:8px;">
               <button type="button" class="btn btn-excel" onclick="ScodApp.exportExcel()" title="Exportar tabela atual para Excel" ${s.consulted ? "" : "disabled"}>
@@ -720,6 +753,7 @@ const ScodApp = {
         ${!s.loading && s.consulted ? this.resumoSiengeHtml() : ""}
         ${!s.loading && s.consulted ? '<div id="scod-body"></div>' : ""}
       </div>`;
+    this.montarFiltroEmp(emps);
     if (!s.loading && s.consulted) this.renderBody();
     if (window.lucide) lucide.createIcons();
   },

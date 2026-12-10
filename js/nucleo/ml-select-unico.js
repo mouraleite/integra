@@ -6,6 +6,7 @@
 //   html:  MlSelectUnico.html({ id: "x-emp", label: "Empresa", items: [{ id: "4", label: "TERRAS DE ITU ..." }],
 //                               selectedId: "4", todos: { id: "TODAS", label: "Todas as empresas" }, largura: "380px" })
 //   depois de pôr o html na tela:  MlSelectUnico.bind("x-emp", { onSelect: (id) => { ... } })
+//   semSeta: true  → sem o botão de seta ao lado; a lista abre ao clicar no campo (setinha discreta dentro dele).
 window.MlSelectUnico = {
   _cfg: {},
 
@@ -30,6 +31,9 @@ window.MlSelectUnico = {
       ".ml-sel-combo input:focus{outline:none;border-color:#105436;box-shadow:0 0 0 3px rgba(16,84,54,.12);}",
       ".ml-sel-seta{width:40px;height:40px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#105436;cursor:pointer;padding:0;}",
       ".ml-sel-seta:hover{background:#f1f5f9;}",
+      ".ml-sel-sem-seta .ml-sel-combo input{padding-right:34px;cursor:pointer;}",
+      ".ml-sel-sem-seta .ml-sel-combo input:focus{cursor:text;}",
+      ".ml-sel-chevron{position:absolute;right:11px;top:12px;width:16px;height:16px;color:#105436;pointer-events:none;}",
       ".ml-sel-lista{position:absolute;top:calc(100% + 4px);left:0;min-width:100%;width:max-content;max-width:min(720px,calc(100vw - 32px));background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 10px 24px rgba(15,23,42,.12);z-index:1200;max-height:300px;overflow-y:auto;overflow-x:hidden;}",
       ".ml-sel-item{padding:10px 12px;cursor:pointer;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;gap:10px;white-space:nowrap;}",
       ".ml-sel-item:last-child{border-bottom:0;}",
@@ -54,12 +58,15 @@ window.MlSelectUnico = {
     this.estilo();
     this._cfg[cfg.id] = cfg;
     const valor = this.texto(cfg, cfg.selectedId);
-    return `<div class="ml-sel" id="${this.esc(cfg.id)}" style="${cfg.largura ? "width:" + this.esc(cfg.largura) + ";" : ""}">
+    const seta = cfg.semSeta
+      ? `<svg class="ml-sel-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`
+      : `<button type="button" class="ml-sel-seta" title="Abrir lista" aria-label="Abrir lista"><i data-lucide="chevron-down" style="width:16px;height:16px;"></i></button>`;
+    return `<div class="ml-sel${cfg.semSeta ? " ml-sel-sem-seta" : ""}" id="${this.esc(cfg.id)}" style="${cfg.largura ? "width:" + this.esc(cfg.largura) + ";" : ""}">
       ${cfg.label ? `<label for="${this.esc(cfg.id)}-input">${this.esc(cfg.label)}</label>` : ""}
       <div class="ml-sel-combo">
         <input type="text" id="${this.esc(cfg.id)}-input" autocomplete="off" title="${this.esc(valor)}"
           placeholder="${this.esc(cfg.placeholder || "Digite ID, nome ou escolha na lista...")}" value="${this.esc(valor)}">
-        <button type="button" class="ml-sel-seta" title="Abrir lista" aria-label="Abrir lista"><i data-lucide="chevron-down" style="width:16px;height:16px;"></i></button>
+        ${seta}
         <div class="ml-sel-lista" hidden></div>
       </div>
     </div>`;
@@ -115,10 +122,15 @@ window.MlSelectUnico = {
       else if (e.key === "Escape") { fechar(); input.blur(); }
     });
     input.addEventListener("blur", () => setTimeout(fechar, 150));
-    seta.addEventListener("mousedown", (e) => e.preventDefault());
-    seta.addEventListener("click", () => {
-      if (lista.hidden) { input.focus(); montar(""); } else fechar();
-    });
+    if (seta) {
+      seta.addEventListener("mousedown", (e) => e.preventDefault());
+      seta.addEventListener("click", () => {
+        if (lista.hidden) { input.focus(); montar(""); } else fechar();
+      });
+    } else {
+      // Sem seta: clicar no campo já focado (depois de escolher) abre a lista de novo.
+      input.addEventListener("click", () => { if (lista.hidden) { input.select(); montar(""); } });
+    }
     lista.addEventListener("mousedown", (e) => {
       e.preventDefault();
       const item = e.target.closest(".ml-sel-item");
