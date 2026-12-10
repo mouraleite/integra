@@ -30871,7 +30871,7 @@ window.onDistratoPermutaInstToggle = function() {
   if (parcEl) {
     parcEl.textContent = applied.selected.filter((p) => p.parcial).map((p) => {
       const r = distPermutaRestoParcial(p);
-      return "Parcela " + p.number + " do título " + p.billId + ": fica em aberto " + distPermutaFmt(r.restoOriginal) + " (valor original) · " + distPermutaFmt(r.restoVp) + " a valor presente";
+      return "Parcela de resíduo " + p.number + " do título " + p.billId + ": " + distPermutaFmt(r.original) + " − " + distPermutaFmt(p.abatidoVp) + " abatido = " + distPermutaFmt(r.restoOriginal) + " (novo valor da parcela)";
     }).join(" | ");
   }
   if (saldoEl) {
@@ -30912,15 +30912,16 @@ function distPermutaRestoParcial(inst) {
   return {
     ratio: ratio,
     original: original,
-    restoOriginal: Math.round(original * (1 - ratio) * 100) / 100,
+    // Resíduo: valor da parcela (original) menos o que foi abatido. Esse passa a ser o valor da parcela.
+    restoOriginal: Math.max(0, Math.round((original - (Number(inst.abatidoVp) || 0)) * 100) / 100),
     restoVp: Math.max(0, Math.round(((Number(inst.vp) || 0) - (Number(inst.abatidoVp) || 0)) * 100) / 100)
   };
 }
 
 function distPermutaNotaParcial(inst) {
   const r = distPermutaRestoParcial(inst);
-  return "Abate " + distPermutaFmt(inst.abatidoVp) + " (" + (r.ratio * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "% do valor presente). Fica em aberto "
-    + distPermutaFmt(r.restoOriginal) + " do valor original de " + distPermutaFmt(r.original) + " (" + distPermutaFmt(r.restoVp) + " a valor presente).";
+  return "Abate " + distPermutaFmt(inst.abatidoVp) + ". Parcela de resíduo: " + distPermutaFmt(r.original) + " − " + distPermutaFmt(inst.abatidoVp)
+    + " = " + distPermutaFmt(r.restoOriginal) + " (novo valor da parcela).";
 }
 
 /* Parcelas da permuta: como na quitação, só sequenciais a partir da primeira e/ou da última, sem pular,
@@ -30952,22 +30953,41 @@ function distPermutaOrdemAbate(lista) {
   return lista.slice(0, k).concat(lista.slice(k).reverse());
 }
 
+// Clique numa parcela completa a sequência: marcar estende o bloco do início (até ela) ou o do fim (dela até a última),
+// o que estiver mais perto, e marca as vencidas junto; desmarcar tira ela e as que vêm depois dela no mesmo bloco.
 window.onDistratoPermutaInstCheck = function(el) {
   const billId = el.getAttribute("data-bill");
+  const idx = Number(el.getAttribute("data-idx"));
   const book = distPermutaBookList().find((b) => String(b.billId) === String(billId));
-  if (book) {
-    const rows = book.installments || [];
-    const flags = rows.map((r, idx) => {
-      const chk = document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
-      return chk ? !!chk.checked : !!r.checked;
-    });
-    const erro = distPermutaSelecaoErro(flags, rows.map((r) => !!r.overdue));
-    if (erro) {
-      el.checked = !el.checked;
-      alert(erro);
+  if (!book) { window.onDistratoPermutaInstToggle(); return; }
+  const rows = book.installments || [];
+  const n = rows.length;
+  const chkDe = (i) => document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + i + '"]');
+  const flags = rows.map((r, i) => (i === idx ? !el.checked : (chkDe(i) ? !!chkDe(i).checked : !!r.checked)));
+  let p = 0;
+  while (p < n && flags[p]) p++;
+  let q = n;
+  while (q > p && flags[q - 1]) q--;
+  if (el.checked) {
+    if (idx - p <= (q - 1) - idx || rows[idx].overdue) { for (let i = 0; i <= idx; i++) flags[i] = true; }
+    else { for (let i = idx; i < n; i++) flags[i] = true; rows.forEach((r, i) => { if (r.overdue) flags[i] = true; }); }
+  } else {
+    const aVencerMarcada = flags.some((f, i) => f && !rows[i].overdue);
+    if (rows[idx].overdue && aVencerMarcada) {
+      el.checked = true;
+      alert("Para tirar uma parcela vencida, desmarque antes as parcelas a vencer.");
       return;
     }
+    if (idx < p) { for (let i = idx; i < p; i++) flags[i] = false; }
+    else { for (let i = q; i <= idx; i++) flags[i] = false; }
   }
+  const erro = distPermutaSelecaoErro(flags, rows.map((r) => !!r.overdue));
+  if (erro) {
+    el.checked = !el.checked;
+    alert(erro);
+    return;
+  }
+  rows.forEach((r, i) => { r.checked = flags[i]; const c = chkDe(i); if (c) c.checked = flags[i]; });
   window.onDistratoPermutaInstToggle();
 };
 
@@ -32330,7 +32350,7 @@ function distPermutaTextoDocumento(extra) {
   const parcialTxt = insts.filter((p) => p.parcial).map((p) => {
     const pct = ((Number(p.ratio) || 0) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const valor = Number(p.abatidoVp) || 0;
-    return "Para fechar exatamente o valor da restituição, sem excedente, no título " + p.billId + (p.unit ? ", unidade " + p.unit : "") + ", a parcela " + p.number + ", com vencimento em " + distPermutaFmtDate(p.due) + ", será baixada parcialmente no valor presente de " + distPermutaValorComExtenso(valor) + ", correspondente a " + pct + "% do valor presente de " + distPermutaFmt(p.vp) + ".";
+    return "Para fechar exatamente o valor da restituição, sem excedente, no título " + p.billId + (p.unit ? ", unidade " + p.unit : "") + ", a parcela " + p.number + ", com vencimento em " + distPermutaFmtDate(p.due) + ", será baixada parcialmente no valor presente de " + distPermutaValorComExtenso(valor) + ", correspondente a " + pct + "% do valor presente de " + distPermutaFmt(p.vp) + ", passando a parcela a ter o valor de " + distPermutaValorComExtenso(distPermutaRestoParcial(p).restoOriginal) + ".";
   }).join(" ");
   const deducoesItens = [];
   const deb = extra || {};
