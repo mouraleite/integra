@@ -115,7 +115,8 @@
       { id: "estoque", label: "Posição de estoque" },
       { id: "anexos", label: "Assistente de Anexos" },
       { id: "condicoes", label: "Condições de Pagamento" },
-      { id: "tabelas", label: "Tabelas vigentes" }
+      { id: "tabelas", label: "Tabelas vigentes" },
+      { id: "black_list", label: "Black list" }
     ]},
     { id: "marketing", label: "Marketing", subs: [
       { id: "budget", label: "Budget" },
@@ -210,6 +211,7 @@
     anexos: { modulo: "comercial", subitem: "anexos" },
     "condicoes-pagamento": { modulo: "comercial", subitem: "condicoes" },
     "tabelas-vigentes": { modulo: "comercial", subitem: "tabelas" },
+    "comercial-black-list": { modulo: "comercial", subitem: "black_list" },
     "controle-comissao": { modulo: "comercial", subitem: "comissao" },
     "marketing-eventos": { modulo: "marketing", subitem: "eventos" },
     "marketing-budget": { modulo: "marketing", subitem: "budget" },

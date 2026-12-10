@@ -4197,6 +4197,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_quitacao": "Termo de quitação",
     "condicoes-pagamento": "Condições de Pagamento",
     "tabelas-vigentes": "Tabelas vigentes",
+    "comercial-black-list": "Black list",
     "vistoria": "Vistoria (link)",
     "vistoria-app": "Vistoria (app)",
     "controle-comissao": "Controle de comissão",
@@ -4313,6 +4314,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_quitacao": "badge-check",
     "condicoes-pagamento": "file-text",
     "tabelas-vigentes": "table",
+    "comercial-black-list": "user-x",
     "vistoria": "camera",
     "vistoria-app": "smartphone",
     "controle-comissao": "percent",
@@ -17887,8 +17889,6 @@ function formatCpfCnpj(val) {
 
     
     let allBillsInstsArrays = [];
-    // 10/12/2026: score 0 a 1000 (js/nucleo/score-cliente.js): situação de cada contrato e dias de cada parcela paga.
-    const scoreContratos = [];
     // Redundant API calls removed: all KPI and PMP aggregation is now done efficiently via the debitBalance loop below which contains the exact receipts array.
     
     debitBalance.forEach(contract => {
@@ -18048,11 +18048,15 @@ function formatCpfCnpj(val) {
             }
          }
       });
-      scoreContratos.push({ situacao: sitScore, parcelas: parcelasScore });
     });
     
     const mediaPMP = totalPaidInstCount > 0 ? Math.round(totalPMPDays / totalPaidInstCount) : 0;
-    const scoreRes = window.ScoreCliente ? window.ScoreCliente.calcular(scoreContratos) : { score: 500, faixa: "Regular", risco: "medium", composicao: [], gradiente: "" };
+    // Score 0 a 1000 (js/nucleo/score-cliente.js): a mesma conta da Black list do Comercial. Contratos e parcelas
+    // pelo Sienge (contratosDoSienge) e, desde 11/12/2026, o jurídico: sub judice hoje −180, já passou −150.
+    const scoreContratos = window.ScoreCliente ? window.ScoreCliente.contratosDoSienge(debitBalance, receivableBills) : [];
+    let scoreJuridico = { status: "", motivos: [] };
+    if (window.ScoreCliente) { try { scoreJuridico = await window.ScoreCliente.juridicoDoCliente(customerId, { contratos: scoreContratos }); } catch (e) { console.warn("[score] jurídico", e); } }
+    const scoreRes = window.ScoreCliente ? window.ScoreCliente.calcular(scoreContratos, null, { juridico: scoreJuridico.status }) : { score: 500, faixa: "Regular", risco: "medium", composicao: [], gradiente: "" };
     const scoreComposicaoHtml = scoreRes.composicao.length
       ? `<div style="margin-top:8px;font-size:0.8rem;color:#475569;line-height:1.5"><b>Como chegou em ${scoreRes.score}:</b> começa em ${scoreRes.pesos ? scoreRes.pesos.base : 500}; ${scoreRes.composicao.map((c) => c.texto + " (" + (c.pontos > 0 ? "+" : "") + c.pontos + ")").join("; ")}.</div>`
       : "";

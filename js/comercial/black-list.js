@@ -1,0 +1,267 @@
+/* 11/12/2026: Comercial > Black list.
+   A pessoa busca o cliente pelo CPF/CNPJ ou pelo nome (sienge_customers) e vê o diagnóstico completo, com o veredito
+   "vale a pena vender?":
+   - score de 0 a 1000 (js/nucleo/score-cliente.js, a mesma conta da ficha): parcelas pagas em dia/atrasadas,
+     lotes quitados/em dia/em atraso, distratos e o jurídico (sub judice hoje −180, já passou −150);
+   - contratos (estoque_comercial + Sienge), comportamento de pagamento, jurídico e processos contra a empresa;
+   - black list manual: quem tem a permissão de editar inclui o cliente com o motivo (settings/black_list).
+     Cliente na lista = venda não recomendada.
+   Permissão: sub_com_geral_black_list (acessar / editar). */
+(function () {
+  const CHAVE = "black_list";
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const so = (v) => String(v || "").replace(/\D/g, "");
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const dataBr = (v) => { if (!v) return ""; const s = String(v).slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.split("-").reverse().join("/") : ""; };
+  const doc = (c) => { const d = so(c.cpf) || so(c.cnpj); return d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : ""; };
+  const usuario = () => { const u = (window.AppState && AppState.currentUser) || {}; return u.name || u.nome || u.email || ""; };
+  const toast = (t, tipo) => { if (typeof window.showToast === "function") window.showToast(t, tipo || "success"); else alert(t); };
+  const podeEditar = () => {
+    try { if (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin()) return true; } catch (e) {}
+    return typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_com_geral_black_list_editar");
+  };
+  const SIT = { quitado: ["Quitado", "#15803d"], adimplente: ["Em dia", "#0d9488"], inadimplente: ["Em atraso", "#dc2626"], distratado: ["Distrato", "#64748b"] };
+  const COR = { sim: ["#15803d", "#f0fdf4", "✅"], cautela: ["#b45309", "#fffbeb", "⚠️"], nao: ["#b91c1c", "#fef2f2", "⛔"], novo: ["#1d4ed8", "#eff6ff", "🆕"] };
+
+  const CSS = `
+  #bl-root { max-width: 1180px; }
+  #bl-root .bl-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  #bl-root .bl-busca { display: flex; gap: 8px; }
+  #bl-root .bl-busca input { flex: 1; font: inherit; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 10px; }
+  #bl-root .bl-bt { border: 1px solid #cbd5e1; background: #fff; border-radius: 9px; padding: 8px 12px; font-weight: 600; cursor: pointer; font-size: .85rem; }
+  #bl-root .bl-bt.pri { background: #105436; border-color: #105436; color: #fff; }
+  #bl-root .bl-bt.rem { color: #b91c1c; border-color: #fecaca; }
+  #bl-root .bl-res { margin-top: 10px; display: grid; gap: 6px; }
+  #bl-root .bl-item { display: flex; justify-content: space-between; gap: 10px; align-items: center; text-align: left; border: 1px solid #e2e8f0; border-radius: 9px; padding: 8px 12px; background: #fff; cursor: pointer; font: inherit; }
+  #bl-root .bl-item:hover { background: #f8fafc; }
+  #bl-root .bl-meta { font-size: .78rem; color: #64748b; }
+  #bl-root .bl-tag { font-size: .7rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; color: #fff; white-space: nowrap; }
+  #bl-root .bl-grid { display: grid; grid-template-columns: 300px 1fr; gap: 12px; align-items: start; }
+  @media (max-width: 900px) { #bl-root .bl-grid { grid-template-columns: 1fr; } }
+  #bl-root .bl-score { border-radius: 12px; color: #fff; padding: 16px; text-align: center; }
+  #bl-root .bl-score b { font-size: 3rem; line-height: 1; display: block; }
+  #bl-root .bl-ver { border-radius: 12px; padding: 14px 16px; border: 2px solid; margin-bottom: 12px; }
+  #bl-root .bl-ver h3 { margin: 0 0 4px; font-size: 1.25rem; }
+  #bl-root .bl-ver ul { margin: 8px 0 0 18px; padding: 0; font-size: .88rem; }
+  #bl-root .bl-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+  #bl-root .bl-kpi { background: #f8fafc; border-radius: 9px; padding: 8px 10px; }
+  #bl-root .bl-kpi b { display: block; font-size: 1.15rem; color: #0f172a; }
+  #bl-root .bl-kpi span { font-size: .72rem; color: #64748b; }
+  #bl-root table { width: 100%; border-collapse: collapse; font-size: .84rem; }
+  #bl-root th { text-align: left; font-size: .72rem; color: #64748b; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; padding: 6px; }
+  #bl-root td { border-bottom: 1px solid #f1f5f9; padding: 6px; }
+  #bl-root .bl-comp li { font-size: .84rem; margin: 2px 0; }
+  #bl-root .bl-pos { color: #15803d; font-weight: 700; } #bl-root .bl-neg { color: #b91c1c; font-weight: 700; }
+  #bl-root h4 { margin: 0 0 8px; color: #105436; }
+  #bl-root .bl-vazio { color: #64748b; padding: 14px; text-align: center; background: #f8fafc; border-radius: 10px; }
+  #bl-root .bl-barra { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: #e2e8f0; margin: 6px 0 4px; }`;
+
+  const App = {
+    lista: { itens: [] },
+    resultados: null,
+    atual: null,
+    carregando: false,
+    busca: "",
+
+    raiz() { return document.getElementById("black-list-root"); },
+    naLista(id) { return (this.lista.itens || []).find((x) => String(x.customerId) === String(id)) || null; },
+
+    async carregarLista() {
+      try {
+        const snap = await DadosNucleo.lerSetting(CHAVE);
+        this.lista = Object.assign({ itens: [] }, (snap && snap.exists && snap.exists() && snap.data()) || {});
+        if (!Array.isArray(this.lista.itens)) this.lista.itens = [];
+      } catch (e) { console.warn("[Black list]", e); }
+    },
+
+    async buscar(txt) {
+      const t = String(txt || "").trim();
+      this.busca = t;
+      const d = so(t);
+      if (d.length < 11 && t.replace(/\s+/g, "").length < 3) return toast("Digite o CPF/CNPJ completo ou pelo menos 3 letras do nome.", "warning");
+      this.resultados = "carregando"; this.render();
+      try {
+        let q = window.sb.from("sienge_customers").select("id, name, cpf, cnpj, is_subjudice");
+        if (d.length === 11 || d.length === 14) q = q.or(`cpf.eq.${d},cnpj.eq.${d}`);
+        else q = q.ilike("name", "%" + t.replace(/[%_,()]/g, " ").trim().replace(/\s+/g, "%") + "%").order("name").limit(30);
+        const r = await q;
+        if (r.error) throw r.error;
+        this.resultados = r.data || [];
+        if (this.resultados.length === 1) return this.abrir(this.resultados[0]);
+      } catch (e) { this.resultados = []; toast("Não foi possível buscar: " + (e.message || e), "error"); }
+      this.render();
+    },
+
+    async abrir(cli) {
+      this.atual = { cli, carregando: true };
+      this.render();
+      const id = String(cli.id);
+      const S = typeof SiengeApiService !== "undefined" ? SiengeApiService : null;
+      try {
+        const [bills, fin, est] = await Promise.all([
+          S ? S.getReceivableBills(id).catch(() => ({ results: [] })) : { results: [] },
+          S ? S.getCustomerFinancialStatements(id).catch(() => ({ results: [] })) : { results: [] },
+          window.sb.from("estoque_comercial").select("receivable_bill_id, contract_number, enterprise_name, name, rel_fin, contract_value, received_amount, kpi_vencidas, outstanding_balance, quitacao_date, distrato_data, date").eq("customer_id", id).limit(100)
+        ]);
+        const rbs = Array.isArray(bills) ? bills : (bills && bills.results) || [];
+        const deb = ((fin && fin.results) || []).flatMap((x) => x.billsReceivable || []);
+        const contratos = ScoreCliente.contratosDoSienge(deb, rbs);
+        const jur = await ScoreCliente.juridicoDoCliente(id, { contratos });
+        const res = ScoreCliente.calcular(contratos, null, { juridico: jur.status });
+        const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, processosContra: jur.processosContra, blackList: this.naLista(id) });
+        if (this.atual && String(this.atual.cli.id) === id) this.atual = { cli, contratos, jur, res, ver, estoque: (est && est.data) || [], semSienge: !S || (!rbs.length && !deb.length) };
+      } catch (e) {
+        console.warn("[Black list] diagnóstico", e);
+        if (this.atual && String(this.atual.cli.id) === id) this.atual = { cli, erro: e.message || String(e) };
+      }
+      this.render();
+    },
+
+    htmlDiagnostico() {
+      const A = this.atual;
+      if (!A) return "";
+      const c = A.cli;
+      const cab = `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+        <div><h3 style="margin:0">${esc(c.name)}</h3><div class="bl-meta">${esc(doc(c))} · código ${esc(c.id)}</div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${typeof window.viewCustomerCard === "function" ? `<button class="bl-bt" data-blficha="${esc(c.id)}">Abrir ficha completa</button>` : ""}
+          ${podeEditar() ? (this.naLista(c.id) ? `<button class="bl-bt rem" data-blsair="${esc(c.id)}">Retirar da black list</button>` : `<button class="bl-bt rem" data-blentrar="${esc(c.id)}">⛔ Incluir na black list</button>`) : ""}
+        </div></div>`;
+      if (A.carregando) return `<div class="bl-card">${cab}<div class="bl-vazio">Montando o diagnóstico (contratos e parcelas no Sienge, jurídico e estoque)…</div></div>`;
+      if (A.erro) return `<div class="bl-card">${cab}<div class="bl-vazio">Não foi possível montar o diagnóstico: ${esc(A.erro)}</div></div>`;
+      const { res, ver, jur, contratos } = A;
+      const [cor, fundo, ic] = COR[ver.nivel];
+      const n = res.contagem;
+      const pagas = n.emDia + n.atraso7 + n.atraso30 + n.atraso90 + n.atrasoMais;
+      const todasP = contratos.filter((x) => x.situacao !== "distratado").flatMap((x) => x.parcelas);
+      const pmp = todasP.length ? Math.round(todasP.reduce((t, d) => t + Math.max(0, d), 0) / todasP.length) : 0;
+      const maior = todasP.reduce((m, d) => Math.max(m, d), 0);
+      const vencidasHoje = contratos.reduce((t, x) => t + (x.situacao === "inadimplente" ? x.vencidasHoje : 0), 0);
+      const maiorHoje = contratos.reduce((m, x) => Math.max(m, x.situacao === "inadimplente" ? x.maiorAtrasoHoje : 0), 0);
+      const barra = pagas ? [["emDia", "#16a34a"], ["atraso7", "#a3e635"], ["atraso30", "#facc15"], ["atraso90", "#f97316"], ["atrasoMais", "#dc2626"]]
+        .map(([k, cc]) => n[k] ? `<span title="${n[k]}" style="width:${(n[k] / pagas * 100).toFixed(2)}%;background:${cc}"></span>` : "").join("") : "";
+      // Contratos: estoque_comercial (empreendimento, lote, valores) com a situação do Sienge.
+      const porTitulo = {}; contratos.forEach((x) => { porTitulo[x.titulo] = x; });
+      const linhas = A.estoque.length ? A.estoque.map((e) => {
+        const s = porTitulo[String(e.receivable_bill_id)] || null;
+        const sit = s ? s.situacao : (e.rel_fin || "");
+        const [nome, cc] = SIT[sit] || [sit || "—", "#64748b"];
+        const pct = Number(e.contract_value) ? Math.min(100, Math.round((Number(e.received_amount) || 0) / Number(e.contract_value) * 100)) : null;
+        return `<tr><td>${esc(e.enterprise_name || "")}</td><td>${esc(e.name || "")}</td><td>${esc(e.receivable_bill_id || "")}</td>
+          <td><span class="bl-tag" style="background:${cc}">${esc(nome)}</span>${s && s.subJudice ? ` <span class="bl-tag" style="background:#7c2d12">Sub judice</span>` : ""}</td>
+          <td>${e.contract_value ? brl(e.contract_value) : "—"}</td><td>${pct != null ? pct + "%" : "—"}</td><td>${Number(e.kpi_vencidas) ? `<span class="bl-neg">${brl(e.kpi_vencidas)}</span>` : "—"}</td>
+          <td>${s ? s.parcelas.length : "—"}</td><td>${sit === "quitado" ? dataBr(e.quitacao_date) : sit === "distratado" ? dataBr(e.distrato_data) : ""}</td></tr>`;
+      }).join("") : contratos.map((s) => { const [nome, cc] = SIT[s.situacao] || [s.situacao, "#64748b"]; return `<tr><td>—</td><td>${esc(s.unidade)}</td><td>${esc(s.titulo)}</td><td><span class="bl-tag" style="background:${cc}">${esc(nome)}</span></td><td>—</td><td>—</td><td>—</td><td>${s.parcelas.length}</td><td></td></tr>`; }).join("");
+      const JUR = { sub_judice: ["🚨 No sub judice hoje", "#b91c1c"], passou: ["⚠️ Já passou pelo jurídico", "#b45309"], "": ["Sem registro no jurídico", "#15803d"] };
+      const [jt, jc] = JUR[jur.status] || JUR[""];
+      return `<div class="bl-card">${cab}
+        <div class="bl-ver" style="border-color:${cor};background:${fundo}">
+          <h3 style="color:${cor}">${ic} ${esc(ver.titulo)}</h3><div>${esc(ver.texto)}</div>
+          ${ver.motivos.length ? `<ul>${ver.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}
+          ${ver.bons.length ? `<div class="bl-meta" style="margin-top:6px">A favor: ${esc(ver.bons.join(" · "))}</div>` : ""}
+        </div>
+        <div class="bl-grid">
+          <div>
+            <div class="bl-score" style="background:${res.gradiente}"><small>Score do cliente</small><b>${res.score}</b><span>${esc(res.faixa)} · de 0 a 1000</span></div>
+            <div class="bl-card" style="margin-top:10px"><h4>Como chegou em ${res.score}</h4><ul class="bl-comp" style="margin:0;padding-left:18px">
+              <li>Começa em ${res.pesos.base}</li>
+              ${res.composicao.map((x) => `<li>${esc(x.texto)}: <span class="${x.pontos >= 0 ? "bl-pos" : "bl-neg"}">${x.pontos > 0 ? "+" : ""}${x.pontos}</span></li>`).join("")}
+            </ul></div>
+          </div>
+          <div>
+            <div class="bl-card"><h4>Comportamento de pagamento</h4>
+              <div class="bl-kpis">
+                <div class="bl-kpi"><b>${pagas}</b><span>Parcelas pagas</span></div>
+                <div class="bl-kpi"><b>${pagas ? Math.round(n.emDia / pagas * 100) + "%" : "—"}</b><span>Pagas em dia</span></div>
+                <div class="bl-kpi"><b>${pagas ? pmp + " dias" : "—"}</b><span>Atraso médio (PMP)</span></div>
+                <div class="bl-kpi"><b>${pagas ? maior + " dias" : "—"}</b><span>Maior atraso já pago</span></div>
+                <div class="bl-kpi"><b class="${vencidasHoje ? "bl-neg" : ""}">${vencidasHoje}</b><span>Parcelas vencidas hoje${maiorHoje ? " (até " + maiorHoje + " dias)" : ""}</span></div>
+              </div>
+              ${pagas ? `<div class="bl-barra">${barra}</div><div class="bl-meta">Em dia ${n.emDia} · 1–7 dias ${n.atraso7} · 8–30 ${n.atraso30} · 31–90 ${n.atraso90} · +90 ${n.atrasoMais}</div>` : ""}
+              ${A.semSienge ? `<div class="bl-meta" style="margin-top:6px">Sem contratos no Sienge para este cliente.</div>` : ""}
+            </div>
+            <div class="bl-card"><h4>Jurídico</h4>
+              <div style="font-weight:700;color:${jc}">${jt}</div>
+              ${jur.motivos.length ? `<ul style="margin:6px 0 0 18px;padding:0;font-size:.86rem">${jur.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}
+              ${jur.processosContra ? `<div style="margin-top:6px;color:#b91c1c;font-size:.86rem">⚖️ ${jur.processosContra} processo(s) do cliente contra a empresa.</div>` : ""}
+              ${this.naLista(c.id) ? `<div style="margin-top:6px;color:#b91c1c;font-size:.86rem">⛔ Na black list: ${esc(this.naLista(c.id).motivo || "")} <span class="bl-meta">(${esc(this.naLista(c.id).por || "")}, ${esc(dataBr(this.naLista(c.id).em))})</span></div>` : ""}
+            </div>
+          </div>
+        </div>
+        <div class="bl-card"><h4>Contratos</h4>
+          ${linhas ? `<div style="overflow-x:auto"><table><thead><tr><th>Empreendimento</th><th>Lote</th><th>Título</th><th>Situação</th><th>Valor</th><th>% pago</th><th>Vencido</th><th>Parcelas pagas</th><th>Quitação/distrato</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="bl-vazio">Nenhum contrato encontrado.</div>`}
+        </div>
+        <div class="bl-meta">Score e veredito pela regra de Contas a receber › Configurações › Score do cliente. Confira a ficha completa antes de decidir.</div>
+      </div>`;
+    },
+
+    render() {
+      const raiz = this.raiz(); if (!raiz) return;
+      if (!document.getElementById("bl-css")) { const st = document.createElement("style"); st.id = "bl-css"; st.textContent = CSS; document.head.appendChild(st); }
+      const R = this.resultados;
+      const L = this.lista.itens || [];
+      raiz.innerHTML = `<div id="bl-root">
+        <div class="bl-card">
+          <h4>Consultar cliente</h4>
+          <form class="bl-busca" id="bl-form"><input id="bl-txt" placeholder="CPF, CNPJ ou nome do cliente" value="${esc(this.busca)}" autocomplete="off"><button class="bl-bt pri" type="submit">Diagnosticar</button></form>
+          ${R === "carregando" ? `<div class="bl-vazio" style="margin-top:10px">Buscando…</div>` : Array.isArray(R) ? (R.length ? `<div class="bl-res">${R.map((c) => `<button type="button" class="bl-item" data-blabrir="${esc(c.id)}"><span><b>${esc(c.name)}</b><br><span class="bl-meta">${esc(doc(c))} · código ${esc(c.id)}</span></span>${this.naLista(c.id) ? `<span class="bl-tag" style="background:#111827">Black list</span>` : c.is_subjudice ? `<span class="bl-tag" style="background:#b91c1c">Sub judice</span>` : ""}</button>`).join("")}</div>` : `<div class="bl-vazio" style="margin-top:10px">Nenhum cliente encontrado.</div>`) : ""}
+        </div>
+        ${this.htmlDiagnostico()}
+        <div class="bl-card">
+          <h4>Clientes na black list (${L.length})</h4>
+          ${L.length ? `<table><thead><tr><th>Cliente</th><th>Motivo</th><th>Incluído por</th><th></th></tr></thead><tbody>${L.map((x) => `<tr><td><b>${esc(x.nome)}</b><div class="bl-meta">código ${esc(x.customerId)}</div></td><td>${esc(x.motivo || "")}</td><td>${esc(x.por || "")}<div class="bl-meta">${esc(dataBr(x.em))}</div></td><td><button class="bl-bt" data-blver="${esc(x.customerId)}">Ver diagnóstico</button></td></tr>`).join("")}</tbody></table>` : `<div class="bl-vazio">Ninguém na black list. ${podeEditar() ? "Consulte um cliente e use \"Incluir na black list\"." : ""}</div>`}
+        </div>
+      </div>`;
+      this.ligar();
+    },
+
+    ligar() {
+      const r = this.raiz(); if (!r) return;
+      const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
+      const form = r.querySelector("#bl-form");
+      form.onsubmit = (e) => { e.preventDefault(); this.buscar(r.querySelector("#bl-txt").value); };
+      on("[data-blabrir]", (b) => { const c = (Array.isArray(this.resultados) ? this.resultados : []).find((x) => String(x.id) === b.getAttribute("data-blabrir")); if (c) this.abrir(c); });
+      on("[data-blver]", (b) => { const x = this.naLista(b.getAttribute("data-blver")); if (x) { this.abrir({ id: x.customerId, name: x.nome, cpf: x.doc || "" }); window.scrollTo({ top: 0, behavior: "smooth" }); } });
+      on("[data-blficha]", (b) => window.viewCustomerCard(b.getAttribute("data-blficha")));
+      on("[data-blentrar]", () => this.incluir());
+      on("[data-blsair]", () => this.retirar());
+    },
+
+    async gravar(itens) {
+      const novo = { itens, por: usuario(), em: new Date().toISOString() };
+      await DadosNucleo.gravarSetting(CHAVE, novo);
+      this.lista = novo;
+    },
+    async incluir() {
+      const c = this.atual && this.atual.cli; if (!c || !podeEditar()) return;
+      const motivo = (prompt("Motivo para incluir " + c.name + " na black list:") || "").trim();
+      if (motivo.length < 5) return toast("Escreva o motivo (pelo menos 5 letras).", "warning");
+      try {
+        await this.carregarLista();
+        await this.gravar((this.lista.itens || []).filter((x) => String(x.customerId) !== String(c.id)).concat({ customerId: String(c.id), nome: c.name, doc: so(c.cpf) || so(c.cnpj), motivo: motivo.slice(0, 300), por: usuario(), em: new Date().toISOString() }));
+        toast("Cliente incluído na black list.");
+        this.abrir(c);
+      } catch (e) { toast("Não foi possível salvar: " + (e.message || e), "error"); }
+    },
+    async retirar() {
+      const c = this.atual && this.atual.cli; if (!c || !podeEditar()) return;
+      if (!confirm("Retirar " + c.name + " da black list?")) return;
+      try {
+        await this.carregarLista();
+        await this.gravar((this.lista.itens || []).filter((x) => String(x.customerId) !== String(c.id)));
+        toast("Cliente retirado da black list.");
+        this.abrir(c);
+      } catch (e) { toast("Não foi possível salvar: " + (e.message || e), "error"); }
+    },
+
+    async init() {
+      const r = this.raiz(); if (!r) return;
+      if (!this.lista.em) await this.carregarLista();
+      this.render();
+      const t = r.querySelector("#bl-txt"); if (t && !this.atual) t.focus();
+    }
+  };
+
+  window.BlackListApp = App;
+  document.addEventListener("tabChanged", (e) => { if (e.detail === "comercial-black-list") App.init(); });
+})();

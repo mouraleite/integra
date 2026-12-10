@@ -61,6 +61,15 @@
 ]
 },
 {
+"tab": "comercial-black-list",
+"titulo": "Black list",
+"menu": "Comercial › Black list",
+"permissao": "sub_com_geral_black_list_acessar",
+"grupos": [
+"mod_comercial"
+]
+},
+{
 "tab": "compras-dashboard",
 "titulo": "Dashboard",
 "menu": "Compras › Dashboard",

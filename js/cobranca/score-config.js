@@ -1,6 +1,6 @@
 /* 10/12/2026: Contas a receber > Configurações > Score do cliente.
    Pesos do score de 0 a 1000 da ficha do cliente (js/nucleo/score-cliente.js), em settings/score_cliente
-   ({ pesos: { base, emDia, atraso7, atraso30, atraso90, atrasoMais, quitado, adimplente, inadimplente, distrato }, por, em }).
+   ({ pesos: { base, emDia, atraso7, atraso30, atraso90, atrasoMais, quitado, adimplente, inadimplente, distrato, subJudice, passouJuridico }, por, em }).
    Campo vazio = vale o padrão. Editar exige hasFinCrAction("regras_cobranca", "editar"). */
 (function () {
   const CHAVE = "score_cliente";
@@ -15,7 +15,9 @@
     ["quitado", "Cada lote comprado e quitado"],
     ["adimplente", "Cada lote comprado e em dia"],
     ["inadimplente", "Cada contrato em atraso hoje"],
-    ["distrato", "Cada distrato"]
+    ["distrato", "Cada distrato"],
+    ["subJudice", "Cliente no sub judice hoje"],
+    ["passouJuridico", "Cliente que já passou pelo jurídico (vale um dos dois)"]
   ];
 
   const App = {
