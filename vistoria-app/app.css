@@ -821,3 +821,16 @@ body.mk-vis-aberto { overflow: hidden; }
 .mk-vis-arq-n { color: #e5e7eb; font-size: .75rem; align-self: flex-start; margin-top: 6px; }
 .mk-vis-pag { display: block; max-width: 100%; height: auto; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
 .mk-vis-aviso { color: #e5e7eb; text-align: center; font-size: .85rem; padding: 24px 12px; }
+
+/* 10/12/2026: MKT › Previsões pendentes. */
+.mk-prev-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.mk-prev-kpis > div { background: #fff; border: 1px solid var(--borda); border-radius: 12px; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.mk-prev-kpis b { font-size: 1rem; color: var(--texto); }
+.mk-prev-kpis span { font-size: .68rem; color: var(--suave); font-weight: 600; }
+.mk-prev-kpis .venc { border-color: #f3c3bd; background: #fdf1f0; } .mk-prev-kpis .venc b { color: #b42318; }
+.mk-prev-kpis .ped { border-color: #fcd9a6; background: #fff8ec; } .mk-prev-kpis .ped b { color: #b45309; }
+.mk-doc { font-style: normal; font-weight: 700; color: #334155; background: #eef2f6; border-radius: 4px; padding: 0 4px; }
+.mk-prev-d { display: flex; flex-direction: column; align-items: flex-end; font-size: .78rem; font-weight: 700; white-space: nowrap; color: var(--texto); }
+.mk-prev-d small { font-size: .64rem; color: var(--suave); font-weight: 600; }
+.mk-prev.venc .mk-prev-d, .mk-prev.venc .mk-prev-d small { color: #b42318; }
+.mk-prev.venc { box-shadow: inset 3px 0 0 #f87171; padding-left: 8px; }

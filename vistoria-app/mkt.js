@@ -11,7 +11,7 @@
 
   const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", emp: "", graficos: [], notas: {}, zip: "", zipTxt: "", gv: null, autoRefeito: false, aba: "resumo", f: null, painel: "", buscaCred: "", mostrarPag: 40,
     // 10/12/2026: filtros recolhidos; plano aberto mostra as notas logo abaixo da barra dele.
-    fAberto: false, planoAberto: "", mostrarPl: 20, zipOnde: "", nPlanos: 5 };
+    fAberto: false, planoAberto: "", mostrarPl: 20, zipOnde: "", nPlanos: 5, mostrarPrev: {} };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const rs = (n) => num(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -42,7 +42,8 @@
 
   // Documento gravado antes de 10/12/2026: contas só com {nome, valor}, sem a lista de pagamentos.
   function formatoAntigo(D) {
-    return !!(D && (D.empreendimentos || []).some((e) => (e.categorias || []).some((c) => !Array.isArray(c.pagamentos))));
+    // 10/12/2026: também sem a lista de previsões pendentes (aba Previsões).
+    return !!(D && (D.empreendimentos || []).some((e) => !Array.isArray(e.pendentes) || (e.categorias || []).some((c) => !Array.isArray(c.pagamentos))));
   }
 
   async function recalcular(silencioso) {
@@ -469,16 +470,45 @@
     }
   }
 
-  const ABAS = [["resumo", "Resumo"], ["gastos", "Gastos"], ["tempo", "No tempo"]];
+  // 10/12/2026: "No tempo" foi para baixo do velocímetro, no Resumo; aba nova de previsões pendentes.
+  const ABAS = [["resumo", "Resumo"], ["gastos", "Gastos"], ["previsoes", "Previsões"]];
+  const ehPedido = (x) => x[4] === "PPC" || x[4] === "PCT";
+  function htmlPrevisoes(e) {
+    if (!Array.isArray(e.pendentes)) return `<div class="card"><p class="mk-pag-vazio">${est.recalculando ? "Atualizando as previsões no servidor…" : "As previsões chegam na próxima atualização. Toque em Atualizar lá em cima."}</p></div>`;
+    const l = e.pendentes;
+    if (!l.length) return `<div class="card"><p class="mk-pag-vazio">Nenhuma previsão pendente de pagamento.</p></div>`;
+    const soma = (a) => a.reduce((t, x) => t + num(x[6]), 0);
+    const venc = l.filter((x) => x[8]);
+    const ped = l.filter(ehPedido), outras = l.filter((x) => !ehPedido(x));
+    const ordem = (a) => a.slice().sort((x, y) => (y[8] - x[8]) || String(x[2]).localeCompare(String(y[2])));
+    const linha = (x) => `<div class="mk-pag mk-prev${x[8] ? " venc" : ""}">
+        <div class="mk-pag-top"><b>${esc(x[3] || "Sem fornecedor")}</b><b>${rs2(x[6])}</b></div>
+        <div class="mk-pag-inf"><span><i class="mk-doc">${esc(x[4] || "—")}${x[5] ? " " + esc(x[5]) : ""}</i> · ${esc(x[7])}<br>Título ${esc(x[0])}${x[1] ? "/" + esc(x[1]) : ""}</span>
+          <span class="mk-prev-d">${x[2] ? dataBr(x[2]) : "sem data"}<small>${x[8] ? "vencida" : "vence"}</small></span></div>
+      </div>`;
+    const bloco = (tit, sub, a, id) => `<div class="card mk-pags-card">
+        <div class="mk-pags-tit"><b>${tit}</b><b>${rs2(soma(a))}</b></div>
+        <small class="ob-nota">${sub}</small>
+        ${a.length ? ordem(a).slice(0, est.mostrarPrev[id] || 30).map(linha).join("") : `<p class="mk-pag-vazio">Nenhum.</p>`}
+        ${a.length > (est.mostrarPrev[id] || 30) ? `<button type="button" class="mk-mais" data-mais-prev="${id}">Mostrar mais (${a.length - (est.mostrarPrev[id] || 30)})</button>` : ""}
+      </div>`;
+    return `<div class="mk-prev-kpis">
+        <div><b>${mi(soma(l))}</b><span>${l.length} previs${l.length === 1 ? "ão" : "ões"} a pagar</span></div>
+        <div class="${venc.length ? "venc" : ""}"><b>${mi(soma(venc))}</b><span>${venc.length} vencida${venc.length === 1 ? "" : "s"}</span></div>
+        <div class="ped"><b>${mi(soma(ped))}</b><span>${ped.length} PPC/PCT sem título</span></div>
+      </div>
+      ${bloco(`PPC e PCT sem título a pagar · ${ped.length}`, "Pedidos (PPC) e contratos (PCT) que ainda não viraram título de nota no contas a pagar. Vencidas primeiro.", ped, "ped")}
+      ${bloco(`Outras previsões · ${outras.length}`, "Previsões (PRV e outras) ainda não pagas. Vencidas primeiro.", outras, "out")}`;
+  }
   function htmlEmp(e, D) {
     const faltaEste = (D.faltam || []).some((x) => String(x.cc || x) === String(e.cc));
     const corpo = est.aba === "gastos" ? `<div id="mk-contas">${htmlGastos(e)}</div>`
-      : est.aba === "tempo" ? `<div class="card"><div class="vd-tit">Custo ao longo do tempo</div><div class="mk-graf-box"><canvas id="mk-tempo"></canvas></div>
+      : est.aba === "previsoes" ? htmlPrevisoes(e)
+      : htmlVerba(e) + htmlGauge(e) + `<div class="card"><div class="vd-tit">Custo ao longo do tempo</div><div class="mk-graf-box"><canvas id="mk-tempo"></canvas></div>
           <small class="ob-nota">Barras: pago no mês. Linha: acumulado × verba.</small></div>
         <details class="rk-regra"><summary>Como a conta é feita</summary>
           Verba = VGV × % de marketing (Marketing › Configurações), contada desde a primeira despesa de marketing do empreendimento. Realizado = tudo o que foi pago desde então, com os impostos retidos. Comprometido = títulos em aberto e previsões; PPC e PCT que já viraram nota saem, porque o gasto passa a ser a nota. Disponível = verba − realizado − comprometido. Centro de custo de MARKETING entra inteiro; nos demais, só as contas do grupo 2.03.05 Marketing.
-        </details>`
-      : htmlVerba(e) + htmlGauge(e);
+        </details>`;
     return `<div class="mk-abas" role="tablist">${ABAS.map(([k, t]) => `<button type="button" role="tab" class="${est.aba === k ? "on" : ""}" data-aba="${k}" aria-selected="${est.aba === k}">${t}</button>`).join("")}</div>
       ${faltaEste ? `<p class="mk-aviso">Ainda calculando este empreendimento. Os números se completam em instantes.</p>` : ""}
       ${e.consumoPct == null && est.aba === "resumo" ? `<p class="mk-aviso">Sem VGV ou % de marketing cadastrado: a verba fica zerada.</p>` : ""}
@@ -610,7 +640,9 @@
       });
       ligarGv();
       raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { est.aba = b.getAttribute("data-aba"); est.painel = ""; pintar(); }; });
-      if (est.aba === "tempo") graficos(e);
+      if (est.aba === "tempo") est.aba = "resumo";
+      if (est.aba === "resumo") graficos(e);
+      raiz.querySelectorAll("[data-mais-prev]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-mais-prev"); est.mostrarPrev[k] = (est.mostrarPrev[k] || 30) + 30; pintar(); }; });
       if (est.aba === "gastos") ligarContas();
     }
     raiz.querySelector("#mk-recalc").onclick = recalcular;
