@@ -25687,6 +25687,38 @@ function fundoCssPdf(css) {
   return [+m[1], +m[2], +m[3]];
 }
 
+// Liberation Serif (licença OFL, mesmas medidas da Times New Roman) embutida no PDF: o documento sai igual em
+// qualquer leitor. Sem ela o leitor troca a Times do PDF por outra fonte mais larga e as palavras grudam.
+const FONTES_PDF_SERIF = { normal: "Regular", bold: "Bold", italic: "Italic", bolditalic: "BoldItalic" };
+let _fontesPdfSerif = null;
+function carregarFontesPdfSerif() {
+  if (_fontesPdfSerif) return _fontesPdfSerif;
+  _fontesPdfSerif = Promise.all(Object.keys(FONTES_PDF_SERIF).map(async (estilo) => {
+    const r = await fetch("assets/fontes/LiberationSerif-" + FONTES_PDF_SERIF[estilo] + ".ttf");
+    if (!r.ok) throw new Error("fonte " + r.status);
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return { estilo: estilo, base64: btoa(bin) };
+  })).catch((e) => { _fontesPdfSerif = null; throw e; });
+  return _fontesPdfSerif;
+}
+window.prepararFontesPdf = async function(pdf) {
+  try {
+    const fontes = await carregarFontesPdfSerif();
+    fontes.forEach((f) => {
+      const arq = "LiberationSerif-" + FONTES_PDF_SERIF[f.estilo] + ".ttf";
+      pdf.addFileToVFS(arq, f.base64);
+      pdf.addFont(arq, "LibSerif", f.estilo);
+    });
+    pdf.__serifEmbutida = true;
+    return true;
+  } catch (e) {
+    console.warn("Fonte do PDF não carregou; segue com a Times padrão.", e);
+    return false;
+  }
+};
+
 function fonteCssPdf(st) {
   const fam = String(st.fontFamily || "").toLowerCase();
   const serif = /times|georgia|serif/.test(fam) && !/sans-serif/.test(fam);
@@ -25854,6 +25886,7 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
       if (paginaDe(w.top, w.height) !== p) return;
       const st = getComputedStyle(w.pai);
       const fonte = fonteCssPdf(st);
+      if (fonte.nome === "times" && pdf.__serifEmbutida) fonte.nome = "LibSerif";
       const px = (parseFloat(st.fontSize) || 14) * escalaCssPdf(w.pai);
       pdf.setFont(fonte.nome, fonte.estilo);
       pdf.setFontSize(Math.max(4, px * escala * 72 / 25.4));
@@ -25864,7 +25897,13 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
       let espaco = 0;
       const ls = parseFloat(st.letterSpacing);
       if (isFinite(ls)) espaco += ls * escala;
-      if (w.t.length > 1 && natural > 0) espaco += (alvo - natural) / (w.t.length - 1);
+      if (w.t.length > 1 && natural > 0) {
+        let ajuste = (alvo - natural) / (w.t.length - 1);
+        // Times: o leitor de PDF desenha com a Times New Roman, que já ocupa a largura medida na tela.
+        // Esticar as letras comia o espaço entre as palavras ("AVERBAÇÃODE"); aqui só aperta quando sobra.
+        if (fonte.nome === "times" && ajuste > 0) ajuste = 0;
+        espaco += ajuste;
+      }
       if (espaco < -0.35) espaco = -0.35;
       if (espaco > 0.8) espaco = 0.8;
       if (Math.abs(espaco) < 0.01) espaco = 0;
@@ -30747,11 +30786,11 @@ window.distPermutaRenderBooks = function() {
         <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
           <thead>
             <tr style="background:#9a3412;color:#fff;">
-              <th style="padding:8px;width:36px;"></th>
-              <th style="padding:8px;text-align:left;">Parcela</th>
-              <th style="padding:8px;text-align:center;">Vencimento</th>
-              <th style="padding:8px;text-align:right;">Valor original</th>
-              <th style="padding:8px;text-align:right;">Valor presente</th>
+              <th style="position:sticky;top:0;z-index:2;background:#9a3412;padding:8px;width:36px;"></th>
+              <th style="position:sticky;top:0;z-index:2;background:#9a3412;padding:8px;text-align:left;">Parcela</th>
+              <th style="position:sticky;top:0;z-index:2;background:#9a3412;padding:8px;text-align:center;">Vencimento</th>
+              <th style="position:sticky;top:0;z-index:2;background:#9a3412;padding:8px;text-align:right;">Valor original</th>
+              <th style="position:sticky;top:0;z-index:2;background:#9a3412;padding:8px;text-align:right;">Valor presente</th>
             </tr>
           </thead>
           <tbody>
