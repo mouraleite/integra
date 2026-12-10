@@ -11,7 +11,9 @@
   const est = { carregando: false, carregado: false, erro: "", ano: 0, meses: [], grafico: null, atualizadoEm: null, raiz: null,
     busca: "", ordem: { campo: "saldo", desc: true },
     // 10/12/2026: filtros (ficam escondidos atrás do botão Filtros) e perfil das vendas/distratos de um empreendimento.
-    filtrosAbertos: false, fEmpresa: "", fCidade: "", fEmp: "", perfil: null, clientes: {}, relFin: {}, lendoPerfil: false, vencFeito: {} };
+    filtrosAbertos: false, fEmpresa: "", fCidade: "", fEmp: "", perfil: null, clientes: {}, relFin: {}, lendoPerfil: false, vencFeito: {},
+    // 10/12/2026: atraso de hoje por lote (aging), lista do Risco e filtros do perfil (toque numa barra filtra as outras).
+    atrasoLote: {}, risco: null, pfSel: {} };
 
   // Sienge sem o sienge-api.js inteiro (ele é do computador): GET no proxy com o token e nova tentativa em 429/5xx.
   if (typeof window.siengeFetchWithRetry !== "function") {
@@ -218,7 +220,7 @@
       <div class="card vd-graf"><div class="vd-tit">Vendas × Distratos por mês</div><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
       <div class="card"><div class="vd-tit">Por empreendimento · ${esc(periodo)}</div><small class="vd-dica">Toque no número de vendas ou distratos para ver o perfil.</small>
         ${prods.length ? `<table class="vd-tab"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
-          ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${int(p.vendas)}</button>` : "0"}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${int(p.distratos)}</button>` : "0"}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
+          ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${int(p.vendas)}</button>` : `<span class="vd-num zero">0</span>`}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${int(p.distratos)}</button>` : `<span class="vd-num zero">0</span>`}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
         </tbody></table>` : `<div class="vazio">Nenhuma venda ou distrato no período.</div>`}
       </div>`;
 
@@ -228,7 +230,7 @@
     raiz.querySelector("#vd-atualizar").onclick = () => recarregar(true);
     ligarFiltros(raiz, A);
     raiz.querySelectorAll("[data-perfil]").forEach((b) => {
-      b.onclick = () => { est.perfil = { tipo: b.getAttribute("data-perfil"), nome: b.getAttribute("data-nome") }; pintar(); window.scrollTo(0, 0); };
+      b.onclick = () => { est.perfil = { tipo: b.getAttribute("data-perfil"), nome: b.getAttribute("data-nome") }; est.pfSel = {}; pintar(); window.scrollTo(0, 0); };
     });
     raiz.querySelectorAll("[data-ord]").forEach((b) => {
       b.onclick = () => {
@@ -341,6 +343,25 @@
           const m = {};
           (r.data || []).forEach((x) => { m[String(x.name || "").replace(/\s+/g, "").toUpperCase()] = x.quitado === true ? "quitado" : String(x.rel_fin || "").toLowerCase(); });
           est.relFin[id] = m;
+          // Aging de hoje: dias desde a parcela vencida mais antiga em aberto (Posição de estoque).
+          const r2 = await window.sb.from("estoque_comercial").select("name, kpi_vencidas, open_parcelas").eq("enterprise_id", id).eq("rel_fin", "inadimplente").limit(5000);
+          const at = {};
+          if (!r2.error) (r2.data || []).forEach((x) => {
+            const venc = (Array.isArray(x.open_parcelas) ? x.open_parcelas : []).filter((p) => p && p.overdue && p.due).map((p) => String(p.due).slice(0, 10)).sort();
+            const dias = venc.length ? Math.max(1, Math.round((Date.now() - new Date(venc[0] + "T12:00:00")) / 864e5)) : null;
+            at[String(x.name || "").replace(/\s+/g, "").toUpperCase()] = { dias, valor: Number(x.kpi_vencidas) || 0 };
+          });
+          est.atrasoLote[id] = at;
+        }
+        if (!est.risco) {
+          const m = {};
+          est.risco = m; // mesmo se falhar, não tenta em loop
+          const doc = window.DadosNucleo ? await window.DadosNucleo.lerConfig("risco_cancelamento", "comercial").catch(() => null) : null;
+          const d = doc && doc.exists() ? doc.data() : null;
+          est.riscoOk = !!(d && d.itens);
+          ((d && d.itens) || []).filter((t) => !t.subj && (t.tipo === "z" || t.tipo === "w")).forEach((t) => {
+            m[String(t.cc) + "|" + String(t.unidade || "").replace(/\s+/g, "").toUpperCase()] = t.tipo;
+          });
         }
       }
     } catch (e) {
@@ -350,12 +371,81 @@
     if (est.perfil) pintar();
   }
 
-  function blocoBarras(titulo, contagem, ordem, total, cores, nota) {
-    const itens = (ordem || Object.keys(contagem).sort((a, b) => contagem[b] - contagem[a])).filter((k) => contagem[k]);
+  /* 10/12/2026: perfil com filtro cruzado. Cada contrato vira um conjunto de atributos; tocar numa linha de um
+     bloco filtra os outros blocos (o próprio bloco continua mostrando todas as opções, com a escolhida em destaque). */
+  const FAIXAS_AGING = ["1 a 30 dias", "31 a 60 dias", "61 a 90 dias", "91 a 180 dias", "Mais de 180 dias"];
+  const faixaAging = (d) => (d <= 30 ? FAIXAS_AGING[0] : d <= 60 ? FAIXAS_AGING[1] : d <= 90 ? FAIXAS_AGING[2] : d <= 180 ? FAIXAS_AGING[3] : FAIXAS_AGING[4]);
+  const FT = ["Até 6 meses", "6 meses a 1 ano", "1 a 2 anos", "2 a 3 anos", "3 a 4 anos", "Mais de 4 anos", "Sem data"];
+  const CORES_SX = { Homem: "#2563eb", Mulher: "#db2777", "PJ (empresa)": "#7c3aed", "Não informado": "#94a3b8" };
+  const COR_AGING = { "Em dia": "#1b8253", "1 a 30 dias": "#f59e0b", "31 a 60 dias": "#ea580c", "61 a 90 dias": "#dc2626", "91 a 180 dias": "#b91c1c", "Mais de 180 dias": "#7f1d1d" };
+
+  function blocosDe(venda, quem) {
+    return venda ? [
+      { k: "plano", t: "Plano de pagamento", ordem: ["Plano curto (até 48x)", "Plano longo (acima de 48x)", "Sem parcelas informadas"], cores: { "Plano curto (até 48x)": "#1b8253", "Plano longo (acima de 48x)": "#1e3a8a" }, nota: "Soma das parcelas de todas as condições do contrato." },
+      { k: "sit", t: "Situação do pagamento hoje", ordem: ["Pagando em dia", "Em atraso", "Quitado", "Já distratado", "Sem informação"], cores: { "Pagando em dia": "#1b8253", "Em atraso": "#dc2626", Quitado: "#0f766e", "Já distratado": "#94a3b8" }, nota: "Situação do lote no Sienge (Posição de estoque de hoje)." },
+      { k: "aging", t: "Aging do atraso (quem está em atraso)", ordem: FAIXAS_AGING.concat("Sem data"), cores: COR_AGING, nota: "Dias desde a parcela vencida mais antiga ainda em aberto." },
+      { k: "risco", t: "Risco de cancelar", ordem: ["0% pago", "Devendo a entrada", "Sem risco"], cores: { "0% pago": "#dc2626", "Devendo a entrada": "#f59e0b", "Sem risco": "#1b8253" }, nota: "Pela lista do Risco de distrato (calculada todo dia às 7h)." },
+      { k: "sexo", t: `Quem ${quem}: homem, mulher ou PJ`, ordem: ["Homem", "Mulher", "PJ (empresa)", "Não informado"], cores: CORES_SX },
+      { k: "idade", t: "Idade na compra", ordem: FAIXAS_IDADE, nota: "Só pessoa física." },
+      { k: "civil", t: "Estado civil", nota: "Só pessoa física." }
+    ] : [
+      { k: "ini", t: "Iniciativa do distrato", ordem: ["Cliente", "Empresa", "ADM Ellenco", "Não especificado"], cores: { Cliente: "#f59e0b", Empresa: "#dc2626", "ADM Ellenco": "#7c3aed" } },
+      { k: "mot", t: "Motivo do cancelamento" },
+      { k: "tempo", t: "Tempo de contrato", ordem: FT, nota: "Da data do contrato até a data do cancelamento." },
+      { k: "adimp", t: "No cancelamento estava", ordem: ["Adimplente", "Inadimplente", "Sem informação", "Conferindo…"], cores: { Adimplente: "#1b8253", Inadimplente: "#dc2626", "Conferindo…": "#cbd5e1" }, nota: "Inadimplente = tinha parcela vencida e não paga na data do distrato." },
+      { k: "agingD", t: "Aging do atraso no cancelamento", ordem: ["Em dia"].concat(FAIXAS_AGING, ["Sem informação", "Conferindo…"]), cores: Object.assign({ "Conferindo…": "#cbd5e1" }, COR_AGING), nota: "Dias entre a parcela vencida mais antiga e a data do distrato." },
+      { k: "sexo", t: `Quem ${quem}: homem, mulher ou PJ`, ordem: ["Homem", "Mulher", "PJ (empresa)", "Não informado"], cores: CORES_SX },
+      { k: "idade", t: "Idade no distrato", ordem: FAIXAS_IDADE, nota: "Só pessoa física." },
+      { k: "civil", t: "Estado civil", nota: "Só pessoa física." }
+    ];
+  }
+
+  function atributos(A, c, venda) {
+    const at = {};
+    const id = clienteId(c);
+    const cli = id ? est.clientes[id] : null;
+    const dataRef = venda ? (c.contractDate || c.issueDate) : c.cancellationDate;
+    if (cli && /jur/i.test(String(cli.person_type || ""))) at.sexo = "PJ (empresa)";
+    else {
+      const sx = fold(cli && cli.sex);
+      at.sexo = sx.startsWith("masc") ? "Homem" : sx.startsWith("fem") ? "Mulher" : "Não informado";
+      at.civil = civil(cli && cli.civil_status);
+      at.idade = faixaIdade(cli && cli.birth_date, dataRef);
+    }
+    if (venda) {
+      const n = typeof A.parcelasTodas === "function" ? A.parcelasTodas(c) : ((c.paymentConditions || []).reduce((t, x) => t + (Number(x.installmentsNumber) || 0), 0));
+      at.plano = !n ? "Sem parcelas informadas" : n <= 48 ? "Plano curto (até 48x)" : "Plano longo (acima de 48x)";
+      const emp = String(A.resolveEnterprise(c).enterpriseId || ""), un = nomeUnidade(c);
+      const rel = (est.relFin[emp] || {})[un];
+      const cancel = String(c.situation) === "3" || /cancel/i.test(String(c.situation || "")) || !!c.cancellationDate;
+      at.sit = cancel ? "Já distratado" : rel === "quitado" ? "Quitado" : rel === "adimplente" ? "Pagando em dia" : rel === "inadimplente" ? "Em atraso" : "Sem informação";
+      if (at.sit === "Em atraso") {
+        const a = (est.atrasoLote[emp] || {})[un];
+        at.aging = a && a.dias ? faixaAging(a.dias) : "Sem data";
+        at._valor = a ? a.valor : 0;
+      }
+      if (!cancel && est.riscoOk) { const r = est.risco[emp + "|" + un]; at.risco = r === "z" ? "0% pago" : r === "w" ? "Devendo a entrada" : "Sem risco"; }
+    } else {
+      const x = A.infoDistrato ? A.infoDistrato(c) : null;
+      at.tempo = x && x.faixaT != null ? FT[x.faixaT] : "Sem data";
+      at.mot = x ? x.mot.descricao : "Não especificado";
+      at.ini = x ? (x.mot.iniciativa === "ADM Ellenco" ? "ADM Ellenco" : x.mot.iniciativa) : "Não especificado";
+      const v = A.vencidasDe ? A.vencidasDe(c) : null;
+      const conferindo = est.vencFeito[est.perfil.nome] ? "Sem informação" : "Conferindo…";
+      at.adimp = c._mega || !A.vencidasDe ? "Sem informação" : v == null ? conferindo : v.n < 0 ? "Sem informação" : v.n > 0 ? "Inadimplente" : "Adimplente";
+      const d = A.diasAtrasoDistrato ? A.diasAtrasoDistrato(c) : null;
+      at.agingD = c._mega || !A.diasAtrasoDistrato ? "Sem informação" : d == null ? conferindo : d < 0 ? "Sem informação" : d === 0 ? "Em dia" : faixaAging(d);
+    }
+    return at;
+  }
+
+  function blocoBarras(b, contagem, total, sel) {
+    const itens = (b.ordem || Object.keys(contagem).sort((x, y) => contagem[y] - contagem[x])).filter((k) => contagem[k] || sel === k);
     if (!itens.length) return "";
-    return `<div class="card vd-pf"><div class="vd-tit">${esc(titulo)}</div>
-      ${itens.map((k) => { const n = contagem[k], p = total ? n / total * 100 : 0; return `<div class="vd-pf-lin"><span>${esc(k)}</span><i><b style="width:${p.toFixed(1)}%;${cores && cores[k] ? "background:" + cores[k] : ""}"></b></i><em>${int(n)} · ${p.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</em></div>`; }).join("")}
-      ${nota ? `<small class="vd-pf-nota">${nota}</small>` : ""}</div>`;
+    return `<div class="card vd-pf${sel != null ? " com-sel" : ""}"><div class="vd-tit">${esc(b.t)}</div>
+      ${itens.map((k) => { const n = contagem[k] || 0, p = total ? n / total * 100 : 0; const cls = sel == null ? "" : sel === k ? " on" : " off";
+        return `<button type="button" class="vd-pf-lin${cls}" data-pk="${b.k}" data-pv="${esc(k)}"><span>${esc(k)}</span><i><b style="width:${p.toFixed(1)}%;${b.cores && b.cores[k] ? "background:" + b.cores[k] : ""}"></b></i><em>${int(n)} · ${p.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</em></button>`; }).join("")}
+      ${b.nota ? `<small class="vd-pf-nota">${b.nota}</small>` : ""}</div>`;
   }
 
   function pintarPerfil() {
@@ -363,77 +453,65 @@
     const venda = est.perfil.tipo === "v";
     const lista = contratosDoPerfil(A);
     const periodo = A.periodLabel(A.currentPeriod().months) + "/" + String(A.currentPeriod().year).slice(2);
-    const conta = () => ({});
-    const soma = (o, k) => { o[k] = (o[k] || 0) + 1; };
-    const sexo = conta(), est_civil = conta(), idade = conta(), extra1 = conta(), extra2 = conta(), extra3 = conta();
-    let semCadastro = 0;
     const precisaVenc = !venda && typeof A.carregarVencidas === "function";
-    lista.forEach((c) => {
-      const id = clienteId(c);
-      const cli = id ? est.clientes[id] : null;
-      const dataRef = venda ? (c.contractDate || c.issueDate) : c.cancellationDate;
-      if (id && !(id in est.clientes)) semCadastro++;
-      if (cli && /jur/i.test(String(cli.person_type || ""))) soma(sexo, "PJ (empresa)");
-      else {
-        const sx = fold(cli && cli.sex);
-        soma(sexo, sx.startsWith("masc") ? "Homem" : sx.startsWith("fem") ? "Mulher" : "Não informado");
-        soma(est_civil, civil(cli && cli.civil_status));
-        soma(idade, faixaIdade(cli && cli.birth_date, dataRef));
-      }
-      if (venda) {
-        const n = typeof A.parcelasTodas === "function" ? A.parcelasTodas(c) : ((c.paymentConditions || []).reduce((t, x) => t + (Number(x.installmentsNumber) || 0), 0));
-        soma(extra1, !n ? "Sem parcelas informadas" : n <= 48 ? "Plano curto (até 48x)" : "Plano longo (acima de 48x)");
-        const rel = (est.relFin[String(A.resolveEnterprise(c).enterpriseId || "")] || {})[nomeUnidade(c)];
-        const cancel = String(c.situation) === "3" || /cancel/i.test(String(c.situation || "")) || !!c.cancellationDate;
-        soma(extra2, cancel ? "Já distratado" : rel === "quitado" ? "Quitado" : rel === "adimplente" ? "Pagando em dia" : rel === "inadimplente" ? "Em atraso" : "Sem informação");
-      } else {
-        const x = A.infoDistrato ? A.infoDistrato(c) : null;
-        const FT = ["Até 6 meses", "6 meses a 1 ano", "1 a 2 anos", "2 a 3 anos", "3 a 4 anos", "Mais de 4 anos"];
-        soma(extra1, x && x.faixaT != null ? FT[x.faixaT] : "Sem data");
-        soma(extra2, x ? x.mot.descricao : "Não especificado");
-        soma(extra3, x ? (x.mot.iniciativa === "ADM Ellenco" ? "ADM Ellenco" : x.mot.iniciativa) : "Não especificado");
-        const v = A.vencidasDe ? A.vencidasDe(c) : null;
-        const ad = c._mega || !A.vencidasDe ? "Sem informação" : v == null ? (est.vencFeito[est.perfil.nome] ? "Sem informação" : "Conferindo…") : v.n < 0 ? "Sem informação" : v.n > 0 ? "Inadimplente" : "Adimplente";
-        soma(est_civil.__adimp || (est_civil.__adimp = {}), ad);
-      }
-    });
-    const adimp = est_civil.__adimp || {}; delete est_civil.__adimp;
-    const total = lista.length;
-    const pf = total - (sexo["PJ (empresa)"] || 0);
-    const CORES_SX = { Homem: "#2563eb", Mulher: "#db2777", "PJ (empresa)": "#7c3aed", "Não informado": "#94a3b8" };
-    const vencLendo = !venda && A.state.vencLendo;
-    const blocos = venda ? [
-      blocoBarras("Plano de pagamento", extra1, ["Plano curto (até 48x)", "Plano longo (acima de 48x)", "Sem parcelas informadas"], total, { "Plano curto (até 48x)": "#1b8253", "Plano longo (acima de 48x)": "#1e3a8a" }, "Soma das parcelas de todas as condições do contrato."),
-      blocoBarras("Situação do pagamento hoje", extra2, ["Pagando em dia", "Em atraso", "Quitado", "Já distratado", "Sem informação"], total, { "Pagando em dia": "#1b8253", "Em atraso": "#dc2626", Quitado: "#0f766e", "Já distratado": "#94a3b8" }, "Situação do lote no Sienge (Posição de estoque de hoje).")
-    ] : [
-      blocoBarras("Iniciativa do distrato", extra3, ["Cliente", "Empresa", "ADM Ellenco", "Não especificado"], total, { Cliente: "#f59e0b", Empresa: "#dc2626", "ADM Ellenco": "#7c3aed" }),
-      blocoBarras("Motivo do cancelamento", extra2, null, total, null),
-      blocoBarras("Tempo de contrato", extra1, ["Até 6 meses", "6 meses a 1 ano", "1 a 2 anos", "2 a 3 anos", "3 a 4 anos", "Mais de 4 anos", "Sem data"], total, null, "Da data do contrato até a data do cancelamento."),
-      blocoBarras("No cancelamento estava", adimp, ["Adimplente", "Inadimplente", "Sem informação", "Conferindo…"], total, { Adimplente: "#1b8253", Inadimplente: "#dc2626", "Conferindo…": "#cbd5e1" },
-        (vencLendo ? `Conferindo no Sienge as parcelas vencidas no cancelamento… faltam ${int(A.state.vencFalta)}. ` : "") + "Inadimplente = tinha parcela vencida e não paga na data do distrato.")
-    ];
+    const linhas = lista.map((c) => ({ c, at: atributos(A, c, venda) }));
+    const sel = est.pfSel;
+    const passa = (l, menos) => Object.keys(sel).every((k) => k === menos || l.at[k] === sel[k]);
+    const filtradas = linhas.filter((l) => passa(l, null));
+    const semCadastro = lista.filter((c) => { const id = clienteId(c); return id && !(id in est.clientes); }).length;
     const quem = venda ? "comprou" : "devolveu";
+    const blocos = blocosDe(venda, quem).map((b) => {
+      const base = linhas.filter((l) => passa(l, b.k) && l.at[b.k] != null);
+      const cont = {}; base.forEach((l) => { cont[l.at[b.k]] = (cont[l.at[b.k]] || 0) + 1; });
+      let html = blocoBarras(b, cont, base.length, sel[b.k]);
+      if (b.k === "adimp" && A.state.vencLendo) html = html.replace("</div>", `</div><small class="vd-pf-nota">Conferindo no Sienge as parcelas vencidas no cancelamento… faltam ${int(A.state.vencFalta)}.</small>`);
+      if (b.k === "aging" && html) {
+        const v = base.reduce((s, l) => s + (l.at._valor || 0), 0);
+        html = html.replace('<div class="vd-tit">', `<div class="vd-tit">`).replace(/<\/div>$/, `<small class="vd-pf-valor">${v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })} vencidos em aberto</small></div>`);
+      }
+      return html;
+    });
+    // Indicador: quantas das vendas (ainda ativas) estão com risco de cancelar.
+    let risco = "";
+    if (venda) {
+      const ativas = filtradas.filter((l) => l.at.risco != null);
+      const z = ativas.filter((l) => l.at.risco === "0% pago").length, w = ativas.filter((l) => l.at.risco === "Devendo a entrada").length;
+      const pct = ativas.length ? (z + w) / ativas.length * 100 : 0;
+      risco = est.riscoOk ? `<div class="card vd-risco${z + w ? " alerta" : ""}"><b>${pct.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</b>
+        <span><strong>das vendas com risco de cancelar</strong>${int(z)} com 0% pago · ${int(w)} devendo a entrada · de ${int(ativas.length)} vendas ativas</span></div>` : "";
+    }
+    const chips = Object.keys(sel).map((k) => `<button type="button" class="vd-pf-chip" data-tira="${k}">${esc(sel[k])} ✕</button>`).join("");
     raiz.innerHTML = `<button type="button" class="ob-voltar" id="vd-voltar">‹ Voltar para vendas e distratos</button>
       <h2 class="ob-tit">${venda ? "Perfil das vendas" : "Perfil dos distratos"}</h2>
-      <div class="card vd-pf-topo"><b>${int(total)}</b><span>${venda ? "vendas" : "distratos"} · ${esc(A.prodLabel(A.resolveEnterprise(lista[0] || {}).enterpriseId, est.perfil.nome))} · ${esc(periodo)}</span></div>
+      <div class="card vd-pf-topo"><b>${int(filtradas.length)}</b><span>${chips ? `de ${int(lista.length)} ` : ""}${venda ? "vendas" : "distratos"} · ${esc(A.prodLabel(A.resolveEnterprise(lista[0] || {}).enterpriseId, est.perfil.nome))} · ${esc(periodo)}</span></div>
+      ${chips ? `<div class="vd-pf-chips">${chips}<button type="button" class="vd-pf-chip limpar" id="vd-pf-limpar">Limpar filtros</button></div>` : `<small class="vd-dica">Toque numa linha para filtrar os outros gráficos.</small>`}
       ${est.lendoPerfil ? `<div class="carregando"><div class="giro"></div>Lendo o cadastro dos clientes…</div>` : ""}
       ${est.erroPerfil ? `<p class="mk-aviso">Não consegui ler tudo: ${esc(est.erroPerfil)}</p>` : ""}
+      ${risco}
       ${blocos.join("")}
-      ${blocoBarras(`Quem ${quem}: homem, mulher ou PJ`, sexo, ["Homem", "Mulher", "PJ (empresa)", "Não informado"], total, CORES_SX)}
-      ${blocoBarras("Idade" + (venda ? " na compra" : " no distrato"), idade, FAIXAS_IDADE, pf, null, "Só pessoa física.")}
-      ${blocoBarras("Estado civil", est_civil, null, pf, null, "Só pessoa física.")}
       <p class="ob-rodape">Cliente principal do contrato, pelo cadastro do Sienge gravado no Integra.${semCadastro ? ` ${int(semCadastro)} ainda sem cadastro lido.` : ""}</p>`;
-    raiz.querySelector("#vd-voltar").onclick = () => { est.perfil = null; est.erroPerfil = ""; pintar(); };
+    raiz.querySelector("#vd-voltar").onclick = () => { est.perfil = null; est.erroPerfil = ""; est.pfSel = {}; pintar(); };
+    raiz.querySelectorAll("[data-pk]").forEach((b) => {
+      b.onclick = () => {
+        const k = b.getAttribute("data-pk"), v = b.getAttribute("data-pv");
+        if (est.pfSel[k] === v) delete est.pfSel[k]; else est.pfSel[k] = v;
+        pintar();
+      };
+    });
+    raiz.querySelectorAll("[data-tira]").forEach((b) => { b.onclick = () => { delete est.pfSel[b.getAttribute("data-tira")]; pintar(); }; });
+    const limpar = raiz.querySelector("#vd-pf-limpar");
+    if (limpar) limpar.onclick = () => { est.pfSel = {}; pintar(); };
     const falta = lista.some((c) => { const id = clienteId(c); return id && !(id in est.clientes); })
-      || (venda && lista.some((c) => { const id = String(A.resolveEnterprise(c).enterpriseId || ""); return id && !est.relFin[id]; }));
+      || (venda && (!est.risco || lista.some((c) => { const id = String(A.resolveEnterprise(c).enterpriseId || ""); return id && !est.relFin[id]; })));
     if (falta && !est.lendoPerfil && !est.erroPerfil) carregarPerfil(A, lista);
     // Uma leitura por empreendimento (o que falhar fica "Sem informação" e tenta de novo na próxima abertura do app).
-    if (precisaVenc && !A.state.vencLendo && !est.vencFeito[est.perfil.nome] && lista.some((c) => !c._mega && A.vencidasDe(c) == null)) {
+    const semVenc = (c) => !c._mega && (A.vencidasDe(c) == null || (A.diasAtrasoDistrato && A.diasAtrasoDistrato(c) == null));
+    if (precisaVenc && !A.state.vencLendo && !est.vencFeito[est.perfil.nome] && lista.some(semVenc)) {
       const nome = est.perfil.nome;
       A.carregarVencidas(lista).catch(() => {}).then(() => { est.vencFeito[nome] = true; if (est.perfil && !venda) pintar(); });
     }
     clearTimeout(est.timerVenc);
-    if (vencLendo) est.timerVenc = setTimeout(() => { if (est.perfil && est.raiz && document.body.contains(est.raiz)) pintar(); }, 3000);
+    if (!venda && A.state.vencLendo) est.timerVenc = setTimeout(() => { if (est.perfil && est.raiz && document.body.contains(est.raiz)) pintar(); }, 3000);
   }
 
   function desenhar(serie) {

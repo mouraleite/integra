@@ -96,7 +96,7 @@
     const parc = t.parcelas ? `${int(t.parcelas)} parcelas${t.parcelasTxt ? ` (${esc(t.parcelasTxt)})` : ""}` : "";
     const det = [t.corretor ? `Corretor: ${esc(t.corretor)}` : "", parc].filter(Boolean).map((x) => `<em>${x}</em>`).join("");
     return `<div class="rk-lote ${cls}">
-      <div class="rk-lote-tx"><b>${esc(t.unidade || "—")}</b><span>${esc(t.cliente || "")}</span>${det}<div>${tag}${extra}${atraso}</div></div>
+      <div class="rk-lote-tx"><b>${esc(t.unidade || "—")}</b><span>${esc(t.cliente || "")}</span>${Number(t.valor) ? `<strong class="rk-valor">${rs(t.valor)} <small>em atraso</small></strong>` : ""}${det}<div>${tag}${extra}${atraso}</div></div>
       <div class="rk-lote-dt">${rotulo ? `<small class="rk-dt-rot">${rotulo}</small>` : ""}<b>${esc(quando)}</b>${falta ? `<small>${falta}</small>` : ""}</div>
     </div>`;
   }
@@ -138,6 +138,7 @@
       data: {
         labels: usadas.map((c) => c.nome),
         datasets: SERIES.map((s) => ({
+          hidden: (est.filtro === "z" || est.filtro === "w") && est.filtro !== s.tipo,
           label: s.nome, data: usadas.map((c) => conta(s.tipo, c.id)), borderRadius: 4,
           backgroundColor: usadas.map((c) => (est.mes && est.mes !== c.id ? s.cor + "55" : s.cor))
         }))
@@ -145,7 +146,9 @@
       options: {
         responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
         layout: { padding: { top: 18 } },
-        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } }, tooltip: { mode: "index", intersect: false } },
+        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } },
+          // Toque na legenda: filtra a tela inteira (números, chips e lista) por 0% pago ou entrada; de novo, tira.
+          onClick: (e, item) => { const tipo = SERIES[item.datasetIndex].tipo; est.filtro = est.filtro === tipo ? "" : tipo; setTimeout(pintar, 0); } }, tooltip: { mode: "index", intersect: false } },
         scales: { x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10 } } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } } },
         onClick: (ev, els) => {
           if (!els || !els.length) return;
@@ -205,7 +208,8 @@
     raiz.innerHTML = `
       <div class="vd-barra"><span>${esc(quando)}</span><button type="button" id="rk-recalc">${est.recalculando ? "Calculando…" : "Atualizar"}</button></div>
       <div class="card rk-resumo">
-        <div><small>Lotes em risco de distrato${colMes ? ` · ${esc(colMes.nome)}` : ""}</small><b>${int(lista.length)}</b><span>${rs(valor)} em atraso</span></div>
+        <div><small>Lotes em risco de distrato${colMes ? ` · ${esc(colMes.nome)}` : ""}${fAt ? ` · ${esc(fAt.nome)}` : ""}</small><b>${int(lista.length)}</b></div>
+        <div class="rk-resumo-valor"><small>Valor em atraso</small><b>${rs(valor)}</b></div>
       </div>
       <div class="card rk-atraso">
         <label for="rk-min">Atraso mínimo: <b id="rk-min-v">${est.minAtraso ? int(est.minAtraso) + " dias" : "todos"}</b></label>
@@ -213,7 +217,7 @@
         <small>${est.minAtraso ? `${int(comAtraso.length)} lotes com mais de ${int(est.minAtraso)} dias de atraso` : "Arraste para ver só quem tem mais dias de atraso"}</small>
       </div>
       <div class="card rk-graf"><div class="vd-tit">Quantos podem cair por mês</div><div class="rk-graf-box"><canvas id="rk-chart"></canvas></div>
-        <small class="rk-graf-dica">${colMes ? `Mostrando só ${esc(colMes.nome)}. <button type="button" id="rk-mes-x">Ver todos os meses</button>` : `Toque numa barra para ver os lotes daquele mês. ${esc(cols[0].nome)} inclui quem já pode ser distratado agora (o prazo já passou).`}</small></div>
+        <small class="rk-graf-dica">${colMes ? `Mostrando só ${esc(colMes.nome)}. <button type="button" id="rk-mes-x">Ver todos os meses</button>` : `Toque numa barra para ver os lotes daquele mês, ou na legenda para ver só 0% pago ou só entrada. ${esc(cols[0].nome)} inclui quem já pode ser distratado agora (o prazo já passou).`}</small></div>
       <div class="rk-chips">${chips}</div>
       <p class="rk-legenda">NEX = notificação extrajudicial: a carta que avisa o cliente que o contrato será cancelado se a dívida não for paga no prazo.</p>
       <div class="vd-busca"><input type="search" id="rk-busca" placeholder="Buscar empreendimento, cliente ou lote" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="rk-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>

@@ -1,7 +1,7 @@
 // Service worker do Integra no celular (/vistoria-app/).
 // Guarda só a "casca" do app para abrir rápido e mostrar um aviso sem internet. Os dados vêm sempre da rede.
 // Estratégia: rede primeiro; se falhar, usa a cópia guardada. Nada de /api/ nem de outros sites passa por aqui.
-const CACHE = "integra-celular-v22";
+const CACHE = "integra-celular-v23";
 const CASCA = ["/vistoria-app/", "/vistoria-app/icone-192.png"];
 
 self.addEventListener("install", (event) => {

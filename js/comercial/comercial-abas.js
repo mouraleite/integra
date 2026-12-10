@@ -422,36 +422,52 @@
       const v = (this.state.vencidas || {})[String(c.id)];
       return v == null ? null : { n: v, faixa: this.faixaVenc(v) };
     },
+    /* 10/12/2026: dias de atraso no cancelamento (aging): da parcela vencida mais antiga até a baixa do distrato.
+       Guardado à parte (com_venc_dias_v1) para não mexer no formato de com_venc_v1. 0 = em dia; -1 = sem título. */
+    diasAtrasoDistrato(c) {
+      if (c._mega) return null;
+      const d = (this.state.vencDias || {})[String(c.id)];
+      return d == null ? null : d;
+    },
     async carregarVencidas(lista) {
       const st = this.state;
       if (!st.vencidas) { try { st.vencidas = JSON.parse(localStorage.getItem('com_venc_v1') || '{}'); } catch (e) { st.vencidas = {}; } }
+      if (!st.vencDias) { try { st.vencDias = JSON.parse(localStorage.getItem('com_venc_dias_v1') || '{}'); } catch (e) { st.vencDias = {}; } }
       if (st.vencLendo) return;
-      const fila = lista.filter((c) => !c._mega && c.id != null && st.vencidas[String(c.id)] == null).map((c) => c.id);
+      const fila = lista.filter((c) => !c._mega && c.id != null && (st.vencidas[String(c.id)] == null || st.vencDias[String(c.id)] == null)).map((c) => c.id);
       if (!fila.length) return;
       st.vencLendo = true; st.vencFalta = fila.length;
+      const guardar = () => {
+        try { localStorage.setItem('com_venc_v1', JSON.stringify(st.vencidas)); } catch (e) { /* sem espaço */ }
+        try { localStorage.setItem('com_venc_dias_v1', JSON.stringify(st.vencDias)); } catch (e) { /* sem espaço */ }
+      };
       const um = async (id) => {
         const sc = await window.siengeFetchWithRetry('/sales-contracts/' + id);
         const rb = sc && sc.receivableBillId;
-        if (!rb) return -1;
+        if (!rb) return { n: -1, d: -1 };
         const ex = await window.siengeFetchWithRetry(`/bulk-data/v1/customer-extract-history?startDueDate=1996-01-01&endDueDate=2099-12-31&billReceivableId=${rb}&documentsId=CT&includeRemadeInstallments=false&includeCanceledInstallments=true&includeRevokedInstallments=true&includeRenegotiatedDischarge=false`);
-        let n = 0;
+        let n = 0, d = 0;
         ((ex && ex.data) || []).forEach((b) => (b.installments || []).forEach((i) => {
           const due = String(i.dueDate || '').slice(0, 10);
           const baixa = (i.receipts || []).filter((r) => r && /distrato/i.test(String(r.type || '')) && r.date).map((r) => String(r.date).slice(0, 10)).sort()[0];
-          if (baixa && due && due <= baixa) n++;
+          if (baixa && due && due <= baixa) {
+            n++;
+            const dias = Math.round((new Date(baixa + 'T12:00:00') - new Date(due + 'T12:00:00')) / 864e5);
+            if (dias > d) d = dias;
+          }
         }));
-        return n;
+        return { n, d };
       };
       const trab = async () => {
         while (fila.length) {
           const id = fila.shift();
-          try { st.vencidas[String(id)] = await um(id); } catch (e) { /* tenta de novo na próxima abertura */ }
+          try { const r = await um(id); st.vencidas[String(id)] = r.n; st.vencDias[String(id)] = r.d; } catch (e) { /* tenta de novo na próxima abertura */ }
           st.vencFalta = fila.length;
-          if (fila.length % 15 === 0) { try { localStorage.setItem('com_venc_v1', JSON.stringify(st.vencidas)); } catch (e) { /* sem espaço */ } if (st.aba === 'distratos') this.renderExtra(); }
+          if (fila.length % 15 === 0) { guardar(); if (st.aba === 'distratos') this.renderExtra(); }
         }
       };
       await Promise.all([trab(), trab(), trab()]);
-      try { localStorage.setItem('com_venc_v1', JSON.stringify(st.vencidas)); } catch (e) { /* sem espaço */ }
+      guardar();
       st.vencLendo = false; st.vencFalta = 0;
       if (st.aba === 'distratos') this.renderExtra();
     },
