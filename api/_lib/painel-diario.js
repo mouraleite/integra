@@ -172,7 +172,7 @@ async function saveVistoria(today, clients) {
   checar(await sb().from(VIS_COL).upsert({ id: today, date: today, clientes: clients, total: clients.length }, { onConflict: "id" }));
 }
 
-module.exports = async function advancePainelDiario(ctx) {
+async function advancePainelDiario(ctx) {
   const { req, res, today, started, log, fetchAllPages, continuar } = ctx;
   const budget = 42000;
   let state = null;
@@ -233,4 +233,8 @@ module.exports = async function advancePainelDiario(ctx) {
   }
 
   return res.status(200).json({ done: true, filaPronta: true, date: today, step: "painel", log: log });
-};
+}
+
+module.exports = advancePainelDiario;
+// 10/12/2026: peças usadas pela rotina própria do batimento comercial (comercial-batimento, em morning-warmup.js).
+Object.assign(module.exports, { fetchMonth, saveMonth, lerControle, gravarControle, monthsUntil });

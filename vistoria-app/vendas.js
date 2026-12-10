@@ -60,49 +60,52 @@
     A.state.year = est.ano;
     A.state.months = A.normalizeMonths(est.ano, est.meses);
     if (!forcar && est.carregado && A.hasCachedPeriod()) return;
-    let linhas = [];
-    try { linhas = await A.lerBatimento(); } catch (e) { linhas = []; }
-    if (linhas.length) {
-      A.state.rawMonths = linhas;
-      const hoje = A.hojeIso();
-      A.mesclarDia(hoje, await A.buscarDia(hoje));
-    } else {
-      // Sem batimento no banco: busca os meses no Sienge, como o computador faz.
-      const { year, maxMonth } = A.currentPeriod();
-      const tem = new Set((forcar ? [] : A.state.rawMonths || []).map((r) => r.year + "-" + r.month));
-      const faltam = [];
-      for (let y = year - 1; y <= year; y++) {
-        const ult = y === year ? maxMonth : 12;
-        for (let m = 1; m <= ult; m++) if (!tem.has(y + "-" + m)) faltam.push({ year: y, month: m });
-      }
-      const novos = [];
-      // 3 meses por vez para não estourar o limite do Sienge no celular.
-      for (let i = 0; i < faltam.length; i += 3) {
-        const lote = await Promise.all(faltam.slice(i, i + 3).map(async (m) => {
-          const ini = `${m.year}-${String(m.month).padStart(2, "0")}-01`;
-          const fim = `${m.year}-${String(m.month).padStart(2, "0")}-${String(new Date(m.year, m.month, 0).getDate()).padStart(2, "0")}`;
-          const [a, c, q, d] = await Promise.all([
-            A.paginasSienge(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`),
-            A.paginasSienge(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`),
-            A.paginasSienge(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`),
-            A.paginasSienge(`/sales-contracts?situation=3&initialCancelDate=${ini}&finalCancelDate=${fim}`)
-          ]);
-          const vistos = new Set();
-          const vendas = a.concat(c).concat(q).filter((x) => {
-            const id = String(x && x.id != null ? x.id : "");
-            if (!id || vistos.has(id)) return false;
-            vistos.add(id);
-            return true;
-          });
-          return { year: m.year, month: m.month, vendas, distratos: d };
-        }));
-        novos.push(...lote);
-        progresso(Math.round(((i + lote.length) / faltam.length) * 100));
-      }
-      const mapa = new Map((forcar ? [] : A.state.rawMonths || []).map((r) => [r.year + "-" + r.month, r]));
-      novos.forEach((r) => mapa.set(r.year + "-" + r.month, r));
-      A.state.rawMonths = [...mapa.values()].sort((x, y) => x.year - y.year || x.month - y.month);
+    // 10/12/2026: base = batimento do banco (comercial_batimento, gravado às 7h); do Sienge só os meses que faltam
+    // e o dia de hoje. Batimento de outro dia: o mês atual vem inteiro do Sienge. Tabela vazia: pede para preencher.
+    let linhas = [], meta = null;
+    try {
+      [linhas, meta] = await Promise.all([A.lerBatimento(), window.IntegraCelularVendas.metaBatimento()]);
+    } catch (e) { linhas = linhas || []; }
+    const hoje = A.hojeIso();
+    const emDia = !!(meta && meta.date === hoje && meta.done);
+    if (!emDia) window.IntegraCelularVendas.pedirBatimento();
+    const { year, maxMonth } = A.currentPeriod();
+    const mesHoje = Number(hoje.slice(0, 4)) + "-" + Number(hoje.slice(5, 7));
+    const mapa = new Map(linhas.map((r) => [r.year + "-" + r.month, r]));
+    if (!forcar) (A.state.rawMonths || []).forEach((r) => { const k = r.year + "-" + r.month; if (!mapa.has(k)) mapa.set(k, r); });
+    if (!emDia || forcar) mapa.delete(mesHoje);
+    const faltam = [];
+    for (let y = year - 1; y <= year; y++) {
+      const ult = y === year ? maxMonth : 12;
+      for (let m = 1; m <= ult; m++) if (!mapa.has(y + "-" + m)) faltam.push({ year: y, month: m });
     }
+    if (!faltam.length) progresso(80);
+    // 3 meses por vez para não estourar o limite do Sienge no celular.
+    for (let i = 0; i < faltam.length; i += 3) {
+      const lote = await Promise.all(faltam.slice(i, i + 3).map(async (m) => {
+        const ini = `${m.year}-${String(m.month).padStart(2, "0")}-01`;
+        const fim = `${m.year}-${String(m.month).padStart(2, "0")}-${String(new Date(m.year, m.month, 0).getDate()).padStart(2, "0")}`;
+        const [a, c, q, d] = await Promise.all([
+          A.paginasSienge(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+          A.paginasSienge(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+          A.paginasSienge(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+          A.paginasSienge(`/sales-contracts?situation=3&initialCancelDate=${ini}&finalCancelDate=${fim}`)
+        ]);
+        const vistos = new Set();
+        const vendas = a.concat(c).concat(q).filter((x) => {
+          const id = String(x && x.id != null ? x.id : "");
+          if (!id || vistos.has(id)) return false;
+          vistos.add(id);
+          return true;
+        });
+        return { year: m.year, month: m.month, vendas, distratos: d };
+      }));
+      lote.forEach((r) => mapa.set(r.year + "-" + r.month, r));
+      progresso(Math.round(((i + lote.length) / faltam.length) * 100));
+    }
+    A.state.rawMonths = [...mapa.values()].sort((x, y) => x.year - y.year || x.month - y.month);
+    // Mês atual veio do batimento de hoje: só falta o que entrou depois das 7h.
+    if (mapa.get(mesHoje) && !faltam.some((m) => m.year + "-" + m.month === mesHoje)) A.mesclarDia(hoje, await A.buscarDia(hoje));
     est.carregado = true;
     est.atualizadoEm = new Date();
   }
@@ -575,5 +578,22 @@
     await recarregar(!!forcar);
   }
 
-  window.IntegraCelularVendas = { abrir, _est: est };
+  // 10/12/2026: situação do batimento comercial (_meta) e pedido para o servidor preencher a tabela.
+  async function metaBatimento() {
+    if (!window.sb) return null;
+    const r = await window.sb.from("comercial_batimento").select("dados").eq("id", "_meta").maybeSingle();
+    return (r && r.data && r.data.dados) || null;
+  }
+  let pediu = 0;
+  async function pedirBatimento() {
+    if (Date.now() - pediu < 10 * 60e3) return;
+    pediu = Date.now();
+    try {
+      const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+      if (!token) return;
+      fetch("/api/comercial-batimento", { method: "POST", headers: { "X-Integra-Token": token } }).catch(() => {});
+    } catch (e) {}
+  }
+
+  window.IntegraCelularVendas = { abrir, _est: est, metaBatimento, pedirBatimento };
 })();

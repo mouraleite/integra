@@ -402,10 +402,33 @@
         off += 200;
       }
     };
-    const l2 = await todas(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`);
-    const l3 = await todas(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`);
-    const l4 = await todas(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`);
-    const canc = await todas(`/sales-contracts?situation=3&initialCancelDate=${iso(desde)}&finalCancelDate=${fim}`);
+    // 10/12/2026: com o batimento de hoje no banco (comercial_batimento, 7h), do Sienge só o dia de hoje.
+    let l2, l3 = [], l4 = [], canc;
+    const V = window.IntegraCelularVendas;
+    const meta = V && window.sb ? await V.metaBatimento().catch(() => null) : null;
+    if (meta && meta.date === dHoje && meta.done) {
+      const ids = [];
+      for (let d = new Date(busca.getFullYear(), busca.getMonth(), 1); d <= hoje; d.setMonth(d.getMonth() + 1)) ids.push(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"));
+      const r = await window.sb.from("comercial_batimento").select("vendas, distratos").in("id", ids);
+      if (r.error) throw r.error;
+      const doBanco = { v: [], d: [] };
+      (r.data || []).forEach((x) => { doBanco.v.push(...(x.vendas || [])); doBanco.d.push(...(x.distratos || [])); });
+      const [h2, h3, h4, hc] = await Promise.all([
+        todas(`/sales-contracts?situation=2&initialIssueDate=${dHoje}&finalIssueDate=${dHoje}`),
+        todas(`/sales-contracts?situation=3&initialIssueDate=${dHoje}&finalIssueDate=${dHoje}`),
+        todas(`/sales-contracts?situation=4&initialIssueDate=${dHoje}&finalIssueDate=${dHoje}`),
+        todas(`/sales-contracts?situation=3&initialCancelDate=${dHoje}&finalCancelDate=${dHoje}`)
+      ]);
+      // Hoje vem do Sienge (o batimento é das 7h); o resto, do banco.
+      l2 = h2.concat(h3, h4, doBanco.v.filter((c) => A.diaDaVenda(c) !== dHoje));
+      canc = hc.concat(doBanco.d.filter((c) => A.diaDoDistrato(c) !== dHoje));
+    } else {
+      if (V) V.pedirBatimento();
+      l2 = await todas(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`);
+      l3 = await todas(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`);
+      l4 = await todas(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`);
+      canc = await todas(`/sales-contracts?situation=3&initialCancelDate=${iso(desde)}&finalCancelDate=${fim}`);
+    }
     const contar = (lista, diaDe) => {
       const vistos = new Set(), r = { hoje: 0, semana: 0, mes: 0, emp: { hoje: {}, semana: {}, mes: {} } };
       const soma = (p, c, q) => {
@@ -464,12 +487,21 @@
     resumo.lendo = true; resumo.quando = Date.now();
     const pinta = () => { if (estado.tela === "inicio") pintar(); };
     const tarefas = [];
+    // 10/12/2026: mostra na hora o último resultado do dia guardado no aparelho e atualiza por trás.
+    const CHAVE_HOME = "integra-celular-home-vendas-v1";
+    if (podeMod("vendas") && !resumo.vendas) {
+      try { const c = JSON.parse(localStorage.getItem(CHAVE_HOME) || "null"); if (c && c.dia === iso(new Date()) && c.v) { resumo.vendas = c.v; pinta(); } } catch (e) {}
+    }
     if (podeMod("vendas")) tarefas.push((async () => {
       for (let i = 0; i < 3; i++) {
-        try { resumo.vendas = await lerVendasSemana(); return; }
+        try {
+          resumo.vendas = await lerVendasSemana();
+          try { localStorage.setItem(CHAVE_HOME, JSON.stringify({ dia: iso(new Date()), v: resumo.vendas })); } catch (e) {}
+          return;
+        }
         catch (e) { console.warn("[home] vendas: " + ((e && e.message) || e)); if (i < 2) await new Promise((ok) => setTimeout(ok, 4000 * (i + 1))); }
       }
-      resumo.vendas = { erro: true };
+      if (!resumo.vendas || resumo.vendas.erro) resumo.vendas = { erro: true };
       resumo.quando = Date.now() - 4 * 60e3; // tenta de novo em 1 minuto
     })().then(pinta));
     if (podeMod("obras")) tarefas.push((async () => {

@@ -469,6 +469,81 @@ async function dispararMarketing(req) {
   }
 }
 
+/* 10/12/2026: batimento de vendas e distratos (tabela comercial_batimento, uma linha por mês) numa rotina própria.
+   Antes ele só rodava no fim da fila das 7h (depois do controle financeiro), que não chegava ao fim, e a tabela
+   ficava vazia: a home e o módulo Vendas do celular (e o Dashboard Comercial) buscavam 2 anos de contratos no Sienge
+   a cada abertura. Começa às 7h junto com as outras rotinas e pode ser chamada pelo app (login). Do mês atual
+   para trás, 2 meses por vez, ~40 s por chamada; continua sozinha até fechar e grava _meta { date, done }. */
+const COM_ESTADO = "_cel_state";
+async function dispararComercial(req, passo) {
+  const n = Number(passo != null ? passo : (req.headers["x-com-passo"] || 0)) + 1;
+  if (n > 40) return;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  const segredo = process.env.CRON_SECRET || "";
+  const h = { Authorization: segredo ? `Bearer ${segredo}` : (req.headers.authorization || ""), "X-Com-Passo": String(n) };
+  try {
+    await fetch(`${originFromReq(req)}/api/comercial-batimento`, { method: "POST", headers: h, signal: ctrl.signal });
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function comercialBatimentoHandler(req, res) {
+  if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return res.status(204).end();
+  }
+  if (!authorized(req) && !req.integraEmail) return res.status(401).json({ error: "Faça login no Integra." });
+  const P = require("./painel-diario");
+  const today = todayIsoSP();
+  const started = Date.now();
+  const doApp = !authorized(req);
+  try {
+    const meta = await P.lerControle("_meta").catch(() => null);
+    if (meta && meta.date === today && meta.done) return res.status(200).json({ done: true, date: today });
+    let st = await P.lerControle(COM_ESTADO).catch(() => null);
+    if (!st || st.date !== today) st = { date: today, index: 0, months: P.monthsUntil(today).map((m) => m.id).reverse() };
+    // Pedido do app com outra chamada rodando agora: não duplica o trabalho.
+    if (doApp && st.em && Date.now() - st.em < 55000) return res.status(202).json({ done: false, rodando: true, index: st.index, total: st.months.length });
+    st.em = Date.now();
+    await P.gravarControle(COM_ESTADO, st);
+    const log = [];
+    while (st.index < st.months.length && Date.now() - started < 40000) {
+      const lote = st.months.slice(st.index, st.index + 2);
+      await Promise.all(lote.map(async (id) => {
+        const [y, m] = id.split("-").map(Number);
+        try {
+          const row = await P.fetchMonth(fetchAllPages, y, m);
+          await P.saveMonth(row);
+          log.push(id + ": " + row.vendas.length + "/" + row.distratos.length);
+        } catch (e) {
+          log.push(id + " falhou: " + e.message);
+        }
+      }));
+      st.index += lote.length;
+      st.em = Date.now();
+      await P.gravarControle(COM_ESTADO, st);
+    }
+    const done = st.index >= st.months.length;
+    if (done) {
+      st.em = 0;
+      await P.gravarControle(COM_ESTADO, st);
+      await P.gravarControle("_meta", { date: today, done: true, months: st.months, updatedAt: new Date().toISOString() });
+    } else {
+      st.em = 0;
+      await P.gravarControle(COM_ESTADO, st);
+      await dispararComercial(req);
+    }
+    console.log("[comercial-batimento]", JSON.stringify({ por: req.integraEmail || "rotina", index: st.index, total: st.months.length, log }));
+    return res.status(200).json({ done, index: st.index, total: st.months.length });
+  } catch (e) {
+    console.error("[comercial-batimento]", e);
+    return res.status(500).json({ error: e.message });
+  }
+}
+
 async function marketingBudgetHandler(req, res) {
   if (req.method === "OPTIONS") {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -2118,6 +2193,7 @@ async function handler(req, res) {
   if (String(req.url || "").indexOf("distrato-followup") >= 0) return distratoFollowupHandler(req, res);
   if (String(req.url || "").indexOf("risco-cancelamento") >= 0) return riscoCancelamentoHandler(req, res);
   if (String(req.url || "").indexOf("marketing-budget-celular") >= 0) return marketingBudgetHandler(req, res);
+  if (String(req.url || "").indexOf("comercial-batimento") >= 0) return comercialBatimentoHandler(req, res);
   if (String(req.url || "").indexOf("titulos-incompletos") >= 0) return titulosIncompletosHandler(req, res);
   if (req.method === "OPTIONS") {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -2128,6 +2204,7 @@ async function handler(req, res) {
   }
 
   await dispararCaucao(req);
+  await dispararComercial(req, 0);
   await dispararDistratoFollowup(req);
   await dispararCredores(req);
   await dispararValorReceber(req);
