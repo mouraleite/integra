@@ -181,6 +181,11 @@ const CompromissarioApp = {
   DESTINO: 'prefeitura',
   /** Mostra o empreendimento como subgrupo dentro de cada grupo da tela Notificar. */
   SUBGRUPO_EMP: true,
+  /** Opções do modal de parâmetros. */
+  USA_PORTAL: true,
+  USA_REQUERIMENTO: true,
+  USA_COPIAS: false,
+  EMAIL_EXEMPLO: 'protocolo@cidade.sp.gov.br',
   T: { org: 'prefeitura', orgs: 'prefeituras', Org: 'Prefeitura', Orgs: 'Prefeituras', grupo: 'Cidade', grupos: 'Cidades' },
 
   state: compromissarioInitialState(),
@@ -2082,7 +2087,8 @@ const CompromissarioApp = {
     const fromAnexos = !!(fileLoaded && this.state.files[id]._fromAnexos);
     const fileName = fileLoaded
       ? (fromAnexos ? `IntegrA: ${this.state.files[id].name}` : this.state.files[id].name)
-      : (String(label || '').toLowerCase().includes('cess') ? 'Anexe o PDF da cessão' : 'Buscando PDF / arraste aqui...');
+      : (String(label || '').toLowerCase().includes('cess') ? 'Anexe o PDF da cessão'
+        : (String(label || '').toLowerCase().includes('ades') ? 'Anexe o termo de adesão' : 'Buscando PDF / arraste aqui...'));
     const dropBorder = fileLoaded ? (fromAnexos ? '#0ea5e9' : '#10b981') : '#cbd5e1';
     const dropBg = fileLoaded ? (fromAnexos ? '#f0f9ff' : '#ecfdf5') : '#f8fafc';
     const dropColor = fileLoaded ? (fromAnexos ? '#0369a1' : '#047857') : '#64748b';
@@ -4000,7 +4006,7 @@ const CompromissarioApp = {
     list.forEach((m) => {
       this.movementDocs(m).forEach((doc) => {
         const id = String((doc.contract && doc.contract.id) || '');
-        if (!id || this.state.files[id]) return;
+        if (!id || doc.manual || this.state.files[id]) return;
         const payload = Object.assign({}, doc.contract, {
           _operationType: doc.kind === 'DISTRATO' ? 'Distrato' : (doc.kind === 'CESSAO' ? 'Cessão' : 'Venda'),
           enterpriseId: (doc.contract && doc.contract.enterpriseId) || m.enterpriseId || '',
@@ -4360,6 +4366,14 @@ const CompromissarioApp = {
     return movementId ? this.protocolOf(movementId) : '';
   },
 
+  emailsDaLista(txt) {
+    return String(txt || '').split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+  },
+
+  emailsInvalidos(txt) {
+    return this.emailsDaLista(txt).filter(e => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+  },
+
   cfgSid(city) {
     return this.normalizeCityKey(city).replace(/[^A-Z0-9]+/g, '_');
   },
@@ -4374,9 +4388,18 @@ const CompromissarioApp = {
     const sid = this.cfgSid(cityKey || city);
     const cityCfg = this.configOfCity(cityKey || city);
     const esc = this.escHtml(city);
-    const usePortal = this.cityUsesPortal(cityCfg);
+    const usePortal = this.USA_PORTAL && this.cityUsesPortal(cityCfg);
     const emailVal = (!this.looksLikeUrl(cityCfg.email) && String(cityCfg.email || '').trim()) || '';
     const portalVal = this.cityPortalUrl(cityCfg) || String(cityCfg.portalUrl || '').trim();
+    const copiasHtml = this.USA_COPIAS ? `
+            <div>
+              <label class="tvig-comp-label" for="cfg-cc-${sid}">Cópia (Cc)</label>
+              <input type="text" id="cfg-cc-${sid}" class="form-control comp-cfg-input" placeholder="Opcional. Vários e-mails separados por ; ou vírgula" value="${this.escHtml(cityCfg.cc || '')}" autocomplete="off" spellcheck="false">
+            </div>
+            <div>
+              <label class="tvig-comp-label" for="cfg-cco-${sid}">Cópia oculta (Cco)</label>
+              <input type="text" id="cfg-cco-${sid}" class="form-control comp-cfg-input" placeholder="Opcional. Vários e-mails separados por ; ou vírgula" value="${this.escHtml(cityCfg.cco || '')}" autocomplete="off" spellcheck="false">
+            </div>` : '';
     const modalHtml = `
       <div id="comp-config-modal" class="modal-overlay active" style="z-index:9999;">
         <div class="modal-box" style="width:min(860px,96vw);max-height:90vh;padding:0;display:flex;flex-direction:column;" onclick="event.stopPropagation()">
@@ -4385,16 +4408,21 @@ const CompromissarioApp = {
             <button type="button" class="btn btn-fechar" onclick="document.getElementById('comp-config-modal').remove()">Fechar</button>
           </div>
           <div style="padding:18px 24px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:16px;">
+            ${this.USA_PORTAL ? `
             <label class="moura-switch">
               <input type="checkbox" id="cfg-portal-${sid}" ${usePortal ? 'checked' : ''}
                 onchange="document.getElementById('portal-fields-${sid}').style.display=this.checked?'grid':'none';document.getElementById('email-field-${sid}').style.display=this.checked?'none':'block';">
               <span class="moura-switch-track" aria-hidden="true"></span>
               <span class="moura-switch-text">Usa portal online</span>
-            </label>
-            <div id="email-field-${sid}" style="display:${usePortal ? 'none' : 'block'};">
-              <label class="tvig-comp-label" for="cfg-email-${sid}">E-mail da ${this.T.org}</label>
-              <input type="text" id="cfg-email-${sid}" class="form-control comp-cfg-input" placeholder="Digite o e-mail (ex.: protocolo@cidade.sp.gov.br)" value="${this.escHtml(emailVal)}" autocomplete="off" spellcheck="false">
+            </label>` : ''}
+            <div id="email-field-${sid}" style="display:${usePortal ? 'none' : 'flex'};flex-direction:column;gap:14px;">
+              <div>
+                <label class="tvig-comp-label" for="cfg-email-${sid}">E-mail da ${this.T.org}</label>
+                <input type="text" id="cfg-email-${sid}" class="form-control comp-cfg-input" placeholder="Digite o e-mail (ex.: ${this.escHtml(this.EMAIL_EXEMPLO)})" value="${this.escHtml(emailVal)}" autocomplete="off" spellcheck="false">
+              </div>
+              ${copiasHtml}
             </div>
+            ${this.USA_PORTAL ? `
             <div id="portal-fields-${sid}" style="display:${usePortal ? 'grid' : 'none'};gap:14px;">
               <div>
                 <label class="tvig-comp-label" for="cfg-url-${sid}">URL do portal</label>
@@ -4408,13 +4436,14 @@ const CompromissarioApp = {
                 <label class="tvig-comp-label" for="cfg-senha-${sid}">Senha</label>
                 <input type="password" id="cfg-senha-${sid}" class="form-control comp-cfg-input" value="${this.escHtml(cityCfg.portalSenha || '')}">
               </div>
-            </div>
+            </div>` : ''}
+            ${this.USA_REQUERIMENTO ? `
             <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;color:#334155;font-weight:600;">
               <input type="checkbox" id="cfg-req-${sid}" ${cityCfg.reqEspecial ? 'checked' : ''} style="accent-color:#105436;width:16px;height:16px;"
                 onchange="document.getElementById('cfg-btn-tpl-${sid}').style.display=this.checked?'inline-flex':'none'">
               Exige requerimento
               <button type="button" id="cfg-btn-tpl-${sid}" class="btn btn-outline" style="display:${cityCfg.reqEspecial ? 'inline-flex' : 'none'};padding:4px 8px;font-size:0.72rem;" onclick="${this.G}.editTemplate('${esc.replace(/'/g, '&#39;')}')">Editar padrão</button>
-            </label>
+            </label>` : ''}
             <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;color:#334155;font-weight:600;">
               <input type="checkbox" id="cfg-agrupar-${sid}" ${cityCfg.agrupar ? 'checked' : ''} style="accent-color:#105436;width:16px;height:16px;">
               Agrupar em planilha
@@ -4475,17 +4504,30 @@ const CompromissarioApp = {
       if (emailEl) emailEl.focus();
       return;
     }
-    if (!hasPortal && email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      alert('Informe um e-mail válido (ex.: protocolo@cidade.sp.gov.br).');
+    if (!hasPortal && email && this.emailsInvalidos(email).length) {
+      alert('Informe um e-mail válido (ex.: ' + this.EMAIL_EXEMPLO + ').');
       if (emailEl) emailEl.focus();
       return;
+    }
+    const ccEl = q('cfg-cc-' + sid);
+    const ccoEl = q('cfg-cco-' + sid);
+    const cc = ccEl ? this.emailsDaLista(ccEl.value).join('; ') : '';
+    const cco = ccoEl ? this.emailsDaLista(ccoEl.value).join('; ') : '';
+    for (const [el, nome] of [[ccEl, 'Cópia (Cc)'], [ccoEl, 'Cópia oculta (Cco)']]) {
+      const ruins = el ? this.emailsInvalidos(el.value) : [];
+      if (ruins.length) {
+        alert('E-mail inválido em ' + nome + ': ' + ruins.join(', '));
+        el.focus();
+        return;
+      }
     }
 
     const configs = this.loadConfigs();
     const prev = configs[cityKey] || {};
     const nextCfg = {
       ...prev,
-      email: hasPortal ? (email || prev.email || '') : email,
+      ...(this.USA_COPIAS ? { cc, cco } : {}),
+      email: hasPortal ? (email || prev.email || '') : this.emailsDaLista(email).join('; '),
       reqEspecial: !!(reqEl && reqEl.checked),
       agrupar: !!(agruparEl && agruparEl.checked),
       ativo: true,
@@ -4933,14 +4975,21 @@ Botucatu, [DATA]
       return;
     }
     const semPdf = (o.contratos || []).filter((c) => !this.movementHasPdf(c)).length;
+    const cfgCopias = this.USA_COPIAS ? this.configOfCity(o.cidade) : {};
+    const cc = this.emailsDaLista(cfgCopias.cc).join('; ');
+    const cco = this.emailsDaLista(cfgCopias.cco).join('; ');
     const linhas = [
       'Enviar o e-mail para a ' + this.T.org + ' de ' + o.cidade + '?',
       '',
       'De: recebimentos@mouraleite.com.br',
-      'Para: ' + para,
+      'Para: ' + para
+    ];
+    if (cc) linhas.push('Cópia (Cc): ' + cc);
+    if (cco) linhas.push('Cópia oculta (Cco): ' + cco);
+    linhas.push(
       'Assunto: ' + o.assunto,
       'Anexos: ' + (arquivos.length ? arquivos.map((a) => a.nome).join(', ') : 'nenhum')
-    ];
+    );
     if (semPdf) linhas.push('', '⚠️ ' + semPdf + ' movimento(s) sem PDF carregado. Eles vão sem o documento.');
     if (o.requerimento) linhas.push('', '⚠️ A ' + this.T.org + ' de ' + o.cidade + ' exige REQUERIMENTO ESPECIAL. Ele não vai neste e-mail: gere e envie à parte.');
     if (!confirm(linhas.join('\n'))) return;
@@ -4965,7 +5014,7 @@ Botucatu, [DATA]
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify({
-          acao: 'enviar', id, destino: this.DESTINO, cidade: o.cidade, competencia: this.competenciaValue(), para, assunto: o.assunto, texto: o.texto, anexos,
+          acao: 'enviar', id, destino: this.DESTINO, cidade: o.cidade, competencia: this.competenciaValue(), para, cc, cco, assunto: o.assunto, texto: o.texto, anexos,
           itens: (o.contratos || []).map((c) => ({ id: String(c.id), unidade: this.unitNameOf(c) || '', tipo: c._movementType || c._operationType || '' }))
         })
       });
@@ -5066,6 +5115,10 @@ const CompromissarioAssocApp = Object.assign(Object.create(CompromissarioApp), {
   ROOT_ID: 'compromissario-associacoes-root',
   DESTINO: 'associacao',
   SUBGRUPO_EMP: false,
+  USA_PORTAL: false,
+  USA_REQUERIMENTO: false,
+  USA_COPIAS: true,
+  EMAIL_EXEMPLO: 'administracao@associacao.com.br',
   T: { org: 'associação', orgs: 'associações', Org: 'Associação', Orgs: 'Associações', grupo: 'Loteamento', grupos: 'Loteamentos' },
   state: compromissarioInitialState(),
 
@@ -5129,6 +5182,53 @@ const CompromissarioAssocApp = Object.assign(Object.create(CompromissarioApp), {
     const unitName = (c.salesContractUnits && c.salesContractUnits[0] && c.salesContractUnits[0].name) || '';
     if (!this.ccIsLoteamentoFechado(c.enterpriseId, unitName)) return false;
     return CompromissarioApp.shouldNotifyContract.call(this, c);
+  },
+
+  /** Venda, troca e cessão levam o termo de adesão à associação, menos em Boituva. */
+  exigeTermoAdesao(m) {
+    const tipo = (m && (m._movementType || m._operationType)) || 'Venda';
+    if (tipo === 'Distrato') return false;
+    return this.normalizeCityKey(CompromissarioApp.cityOfContract.call(this, m)) !== 'BOITUVA';
+  },
+
+  movementDocs(m) {
+    const docs = CompromissarioApp.movementDocs.call(this, m);
+    if (m && m.id != null && this.exigeTermoAdesao(m)) {
+      docs.push({ kind: 'ADESAO', manual: true, contract: { id: 'adesao-' + m.id }, label: 'Termo de adesão' });
+    }
+    return docs;
+  },
+
+  /** Rótulos dos anexos que faltam em venda/troca/cessão (todos são obrigatórios). */
+  docsFaltando(m) {
+    if (!this.exigeTermoAdesao(m)) return [];
+    return this.movementDocs(m)
+      .filter((d) => !this.state.files[String((d.contract && d.contract.id) || '')])
+      .map((d) => d.label);
+  },
+
+  sendEmail(id) {
+    const c = (this.state.contracts || []).find((x) => String(x.id) === String(id));
+    const faltam = c ? this.docsFaltando(c) : [];
+    if (faltam.length) {
+      alert('Anexe antes de notificar a associação: ' + faltam.join(' e ') + '.');
+      return;
+    }
+    return CompromissarioApp.sendEmail.call(this, id);
+  },
+
+  sendGroupedEmail(cityName) {
+    const cityKey = this.normalizeCityKey(cityName);
+    const pendentes = (this.state.contracts || [])
+      .filter((c) => this.normalizeCityKey(this.cityOfContract(c)) === cityKey)
+      .filter((c) => this.movementNeedsPrefectureNotify(c))
+      .filter((c) => this.docsFaltando(c).length);
+    if (pendentes.length) {
+      alert('Anexe o contrato/cessão e o termo de adesão em ' + pendentes.length + ' movimento(s) antes de notificar a associação: '
+        + pendentes.map((c) => 'unidade ' + (this.unitNameOf(c) || c.id)).join(', ') + '.');
+      return;
+    }
+    return CompromissarioApp.sendGroupedEmail.call(this, cityName);
   },
 
   buildCessaoMovements(monthVal) {

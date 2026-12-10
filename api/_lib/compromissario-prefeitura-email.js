@@ -155,14 +155,16 @@ async function enviar(req, res, corpo) {
     ? "<img src=\"" + base + "/api/email-aberto?e=" + encodeURIComponent(id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">"
     : "";
   const html = htmlDe(texto);
-  const msg = { to: para.join(","), subject: assunto, html: html + pixel, attachments: anexos, confirmarEntrega: true, confirmarLeitura: true };
+  const copia = emailsDe(corpo.cc).filter((e) => para.indexOf(e) < 0);
+  const cco = emailsDe(corpo.cco).filter((e) => para.indexOf(e) < 0 && copia.indexOf(e) < 0);
+  const msg = { to: para.join(","), cc: copia.join(","), bcc: cco.join(","), subject: assunto, html: html + pixel, attachments: anexos, confirmarEntrega: true, confirmarLeitura: true };
   const caixaPadrao = String(process.env.GRAPH_MAILBOX || "").trim().toLowerCase();
   const podeRecebimentos = caixasPermitidas().indexOf(REMETENTE) >= 0;
   let remetente = REMETENTE;
   let motivoPadrao = "";
-  let cc = [];
+  let cc = copia;
   const por = String(req.integraEmail || "").toLowerCase().slice(0, 120);
-  const ccRecebimentos = () => (para.indexOf(REMETENTE) >= 0 ? [] : [REMETENTE]);
+  const ccRecebimentos = () => (para.indexOf(REMETENTE) >= 0 || copia.indexOf(REMETENTE) >= 0 ? copia : copia.concat(REMETENTE));
   try {
     // Prefere recebimentos@; se não estiver liberada no Integra/Exchange, cai na caixa padrão com a recebimentos@ em cópia.
     if (podeRecebimentos) {
@@ -198,7 +200,7 @@ async function enviar(req, res, corpo) {
   const registro = {
     status: "enviado", em: agora, dia: agora.slice(0, 10), por, destino: destinoDe(corpo.destino),
     cidade: String(corpo.cidade || "").slice(0, 120), competencia: String(corpo.competencia || "").slice(0, 7),
-    de: remetente, caixa: remetente, cc: cc.join(", "), para: para.join(", "), assunto,
+    de: remetente, caixa: remetente, cc: cc.join(", "), cco: cco.join(", "), para: para.join(", "), assunto,
     texto, html: html.slice(0, 100000),
     anexos: anexosPedidos.map((a, i) => ({ nome: anexos[i] ? anexos[i].name : String(a.nome || ""), caminho: String(a.caminho), tipo: String(a.tipo || "") })),
     itens: (Array.isArray(corpo.itens) ? corpo.itens : []).slice(0, 200).map((x) => ({
