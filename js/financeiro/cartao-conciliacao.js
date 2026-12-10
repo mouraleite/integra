@@ -945,6 +945,39 @@ const CartaoConciliacaoBase = {
       if (p.t.outroCartao) motivos.push(p.t.outroCartao);
       res[p.l.id] = { situacao: firme ? "ok" : "conferir", titulos: [p.t], como: "valor", motivo: firme ? "" : motivos.join(" · ") };
     });
+    // 2b) uma nota para várias compras (ex.: Google Cloud cobra em partes no cartão e manda uma fatura só). Vem antes
+    // do valor próximo: soma exata vale mais que valor parecido.
+    // compras sem título do mesmo portador, com estabelecimento parecido com o credor, que somam o valor do título.
+    livres().filter((t) => t.tipo === "cartao" && !t.foraData && !t.outroCartao && t.valor > 0)
+      .sort((a, b) => b.valor - a.valor)
+      .forEach((t) => {
+        if (usados.has(t.chave)) return;
+        const cand = compras.filter((l) => !res[l.id] && this.parecido(l.estabelecimento, t.credor) >= 0.5 && this.depBate(l, t)
+          && l.valor < t.valor && (!t.emissao || this.difDias(l.data, t.emissao) <= 45));
+        const porPortador = {};
+        cand.forEach((l) => { (porPortador[l.portador] = porPortador[l.portador] || []).push(l); });
+        let achou = null;
+        Object.keys(porPortador).some((p) => {
+          const pool = porPortador[p].slice(0, 30);
+          if (pool.length < 2) return false;
+          const exato = this.combinacoes(t.valor, pool, 1);
+          const comIof = exato.length ? [] : this.combinacoes(t.valor, pool.map((l) => ({ l, valor: l.valor + (l.iof || 0) })), 1).map((c) => c.map((x) => x.l));
+          const lista = exato.length ? exato : comIof;
+          if (lista.length) achou = { grupo: lista[0], varias: lista.length > 1 };
+          return !!achou;
+        });
+        if (!achou) return;
+        usados.add(t.chave);
+        const ids = achou.grupo.map((l) => l.id);
+        const somaCompras = achou.grupo.reduce((n, l) => n + l.valor, 0);
+        achou.grupo.forEach((l) => {
+          res[l.id] = {
+            situacao: "conferir", titulos: [t], como: "somaCompras", grupo: ids, compartilhada: ids.length,
+            divisao: { compras: somaCompras, notas: t.valor },
+            motivo: ids.length + " compras somam o título " + t.titulo + "/" + t.parcela + (achou.varias ? " (há outras combinações)" : "")
+          };
+        });
+      });
     // 3) valor próximo com fornecedor parecido: cartão até 5% (mín. R$ 1,00), previsão até 25%
     const proximos = [];
     compras.forEach((l) => {
@@ -1194,7 +1227,10 @@ const CartaoConciliacaoBase = {
     await this.ajustarVencimento(r.titulos);
     const cache = {};
     r.titulos.forEach((t) => { cache[t.chave] = t; });
-    this.state.manual[id] = { titulos: r.titulos.map((t) => t.chave), cache, por: this.usuario(), em: new Date().toISOString() };
+    // Várias compras de uma nota só: confirma todas juntas (senão as outras perdem o título).
+    (r.grupo || [id]).forEach((x) => {
+      this.state.manual[x] = { titulos: r.titulos.map((t) => t.chave), cache, por: this.usuario(), em: new Date().toISOString() };
+    });
     await this.gravar();
     this.render();
   },
