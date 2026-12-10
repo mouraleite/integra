@@ -408,7 +408,7 @@
 
   function blocosDe(venda, quem) {
     return venda ? [
-      { k: "plano", t: "Plano de pagamento", ordem: ["Plano curto (até 48x)", "Plano longo (acima de 48x)", "Sem parcelas informadas"], cores: { "Plano curto (até 48x)": "#1b8253", "Plano longo (acima de 48x)": "#1e3a8a" }, nota: "Soma das parcelas de todas as condições do contrato." },
+      { k: "plano", t: "Plano de pagamento", ordem: ["Curto", "Longo", "Sem parcelas informadas"], cores: { "Curto": "#1b8253", "Longo": "#1e3a8a" }, nota: "Curto: até 48x. Longo: acima de 48x. Soma das parcelas de todas as condições do contrato." },
       { k: "sit", t: "Situação do pagamento hoje", ordem: ["Pagando em dia", "Em atraso", "Quitado", "Já distratado", "Sem informação"], cores: { "Pagando em dia": "#1b8253", "Em atraso": "#dc2626", Quitado: "#0f766e", "Já distratado": "#94a3b8" }, nota: "Situação do lote no Sienge (Posição de estoque de hoje)." },
       { k: "aging", t: "Aging do atraso (quem está em atraso)", ordem: FAIXAS_AGING.concat("Sem data"), cores: COR_AGING, nota: "Dias desde a parcela vencida mais antiga ainda em aberto." },
       { k: "risco", t: "Risco de cancelar", ordem: ["0% pago", "Devendo a entrada", "Sem risco"], cores: { "0% pago": "#dc2626", "Devendo a entrada": "#f59e0b", "Sem risco": "#1b8253" }, nota: "Pela lista do Risco de distrato (calculada todo dia às 7h)." },
@@ -441,7 +441,7 @@
     }
     if (venda) {
       const n = typeof A.parcelasTodas === "function" ? A.parcelasTodas(c) : ((c.paymentConditions || []).reduce((t, x) => t + (Number(x.installmentsNumber) || 0), 0));
-      at.plano = !n ? "Sem parcelas informadas" : n <= 48 ? "Plano curto (até 48x)" : "Plano longo (acima de 48x)";
+      at.plano = !n ? "Sem parcelas informadas" : n <= 48 ? "Curto" : "Longo";
       const emp = String(A.resolveEnterprise(c).enterpriseId || ""), un = nomeUnidade(c);
       const rel = (est.relFin[emp] || {})[un];
       const cancel = String(c.situation) === "3" || /cancel/i.test(String(c.situation || "")) || !!c.cancellationDate;
