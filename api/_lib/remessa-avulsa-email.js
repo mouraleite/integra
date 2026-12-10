@@ -3,11 +3,11 @@
    - busca a 2ª via no Sienge (/payment-slip-notification, a mesma do botão Boleto da Fila) e baixa o PDF;
    - pega o e-mail do cliente no cadastro do Sienge;
    - monta título e texto com a configuração da aba Configurações (config/remessa_avulsa_email), com as
-     variáveis do Sienge (<nmCliente>, <dtCobranca>, <nmEmpreend>, <nuUnidade>);
+     variáveis do Sienge (<nmCliente>, <dtCobranca>, <nmEmpreend>, <nuUnidade>, <nmEmpresa>);
    - envia pela caixa configurada (padrão recebimentos@mouraleite.com.br), com o boleto em anexo;
-   - grava o envio em remessa_avulsa_envios/<título>_<parcela>. A mesma parcela não sai duas vezes, salvo "reenviar". */
+   - grava o envio em remessa_avulsa_envios/<título>_<parcela>. A mesma parcela não sai duas vezes (02/12/2026: sem reenvio). */
 
-const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
+const { graphMailConfigured, sendMail, caixasPermitidas } = require("../../lib/graph-mail");
 const { dados } = require("../../lib/dados-servidor");
 
 /* Supabase: a configuração (config/remessa_avulsa_email) e cada envio (remessa_avulsa_envios/<título>_<parcela>)
@@ -21,6 +21,35 @@ async function lerDoc(caminho) {
 async function gravarDoc(caminho, obj) {
   const [colecao, id] = String(caminho).split("/");
   await dados().DadosNucleo.gravarConfig(id, obj, null, colecao);
+  return true;
+}
+
+/* Rastreio de abertura: a mesma assinatura da Central de e-mail (HMAC com o CRON_SECRET), com o id "ra-...". */
+function tokenAbertura(id) {
+  const segredo = process.env.CRON_SECRET || "";
+  if (!segredo) return "";
+  return require("crypto").createHmac("sha256", segredo).update("abertura:" + id).digest("hex").slice(0, 24);
+}
+
+function baseUrl(req) {
+  const h = (req && req.headers) || {};
+  const host = String(h["x-forwarded-host"] || h.host || "").split(",")[0].trim();
+  return /^[a-z0-9.-]+(:\d+)?$/i.test(host) ? "https://" + host : "";
+}
+
+/** Lista os envios da remessa avulsa (para casar as confirmações de entrega e leitura). */
+async function listarEnvios() {
+  const snap = await dados().DadosNucleo.listarDocs("remessa_avulsa_envios");
+  const lista = [];
+  snap.forEach((d) => lista.push(Object.assign({ id: d.id }, d.data() || {})));
+  return lista;
+}
+
+/** Junta campos ao envio já gravado (o gravarConfig substitui o documento inteiro). */
+async function gravarCamposEnvio(id, campos) {
+  const atual = await lerDoc("remessa_avulsa_envios/" + id);
+  if (!atual) return false;
+  await gravarDoc("remessa_avulsa_envios/" + id, Object.assign({}, atual, campos));
   return true;
 }
 
@@ -59,6 +88,19 @@ const PADRAO = {
   ].join("\n")
 };
 
+/* 10/12/2026: título apto na remessa, mas com parcela vencida em aberto: em vez da parcela do mês sai o boleto
+   da(s) vencida(s), depois do OK do administrador. Texto próprio (configurável em config/remessa_avulsa_email). */
+const PADRAO_VENCIDA = {
+  assunto: "Boleto da parcela em aberto: vence em <dtCobranca> | Moura Leite Loteamentos",
+  corpo: [
+    "Olá, <nmCliente>.",
+    "",
+    "Identificamos o seu pagamento e agradecemos!",
+    "Para que o seu contrato fique em dia, geramos o boleto da parcela em aberto (vencimento original <dtVencida>), que segue em anexo, com vencimento em <dtCobranca>.",
+    "Cidade e loteamento: <nmEmpreend> | Quadra/Lote: <nuUnidade>"
+  ].concat(PADRAO.corpo.split("\n").slice(4)).join("\n")
+};
+
 function responder(res, status, obj) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -85,9 +127,27 @@ function siengeAuth() {
 }
 
 async function siengeJson(caminho) {
-  const r = await fetch(SIENGE + caminho, { headers: { Authorization: siengeAuth(), Accept: "application/json" } });
+  // 10/12/2026: limite de chamadas do Sienge (429) ou instabilidade (5xx): espera e tenta de novo (até 3 vezes).
+  let r;
+  for (let i = 0; i < 4; i++) {
+    r = await fetch(SIENGE + caminho, { headers: { Authorization: siengeAuth(), Accept: "application/json" } });
+    if (!(r.status === 429 || r.status >= 500) || i === 3) break;
+    await new Promise((ok) => setTimeout(ok, Number(process.env.REMAV_ESPERA_429_MS || 2500) * (i + 1)));
+  }
   if (r.status === 404) return null;
-  if (!r.ok) throw new Error("Sienge respondeu " + r.status + " em " + caminho.split("?")[0]);
+  if (!r.ok) {
+    // Leva o motivo que o Sienge devolve (ex.: 422 = parcela sem boleto gerado).
+    let motivo = "";
+    try {
+      const b = await r.text();
+      const j = b ? JSON.parse(b) : null;
+      motivo = String((j && (j.clientMessage || j.developerMessage || j.message || (Array.isArray(j.errors) && j.errors.join("; ")))) || b || "").slice(0, 200);
+    } catch (e) {}
+    const err = new Error("Sienge respondeu " + r.status + " em " + caminho.split("?")[0] + (motivo ? ": " + motivo : ""));
+    err.status = r.status;
+    err.motivo = motivo;
+    throw err;
+  }
   const t = await r.text();
   return t ? JSON.parse(t) : null;
 }
@@ -97,9 +157,68 @@ async function emailsDoCliente(customerId) {
   return String((c && c.email) || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
 }
 
-/** 2ª via do boleto no Sienge. Sem boleto gerado o Sienge não devolve o link. */
-async function boletoPdf(titulo, parcela) {
-  const j = await siengeJson("/payment-slip-notification?billReceivableId=" + encodeURIComponent(titulo) + "&installmentId=" + encodeURIComponent(parcela));
+/** Conta corrente da linha ("Agencia: 000223 C/C: 99469-0" → "99469-0"). */
+function contaDaLinha(conta) {
+  const m = String(conta || "").match(/C\/C:\s*([\dXx-]+)/i);
+  return m ? m[1].trim() : "";
+}
+
+/**
+ * 02/12/2026: gera o boleto da parcela no Sienge (cobrança registrada no banco) pela API de cobrança de parcelas
+ * (/prepayment-slip-register, conector Recebimentos Instantâneos), igual ao boleto avulso do back office:
+ * um boleto por parcela, no vencimento original, valor cheio (sem valor presente), com a correção anual, pela
+ * conta corrente da linha (cadastrada no centro de custo).
+ */
+async function gerarBoletoSienge(it) {
+  const companyId = Number(it.empresaId);
+  const accountNumber = contaDaLinha(it.conta);
+  const venc = String(it.vencimento || "").slice(0, 10);
+  if (!companyId || !accountNumber) throw new Error("Sem empresa ou conta corrente cadastrada no centro de custo; o Integra não consegue gerar o boleto desta parcela (título " + it.titulo + ", parcela " + it.parcela + ").");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(venc)) throw new Error("Vencimento da parcela inválido para gerar o boleto.");
+  const corpo = {
+    companyId, accountNumber, newDueDate: venc,
+    installments: [{ billId: Number(it.titulo), installmentId: Number(it.parcela) }],
+    groupBy: "INSTALLMENT", matchDueDate: "ALL",
+    calculatePresentValue: false, percentPresentValue: 0, correctAnnualInstallment: true
+  };
+  const r = await fetch(SIENGE + "/prepayment-slip-register/", {
+    method: "POST",
+    headers: { Authorization: siengeAuth(), Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(corpo)
+  });
+  if (!r.ok) {
+    let motivo = "";
+    try { const b = await r.text(); const j = b ? JSON.parse(b) : null; motivo = String((j && (j.clientMessage || j.developerMessage)) || b || "").slice(0, 200); } catch (e) {}
+    throw new Error("O Sienge não gerou o boleto (título " + it.titulo + ", parcela " + it.parcela + ", HTTP " + r.status + ")" + (motivo ? ": " + motivo : "") + ". Nada foi enviado.");
+  }
+  return true;
+}
+
+/** 2ª via do boleto no Sienge. Sem boleto e com os dados da linha, gera o boleto primeiro (02/12/2026). */
+async function boletoPdf(titulo, parcela, it, aoGerar) {
+  const segundaVia = () => siengeJson("/payment-slip-notification?billReceivableId=" + encodeURIComponent(titulo) + "&installmentId=" + encodeURIComponent(parcela));
+  let j;
+  try {
+    j = await segundaVia();
+  } catch (e) {
+    if (!(e && e.status === 422)) throw e;
+    if (!it) {
+      throw new Error("O boleto desta parcela (título " + titulo + ", parcela " + parcela + ") já foi gerado pelo Integra, mas a 2ª via ainda não está disponível no Sienge, ou a parcela já foi paga. Nada foi enviado; tente de novo em alguns minutos."
+        + (e.motivo ? " Sienge: " + e.motivo : ""));
+    }
+    // Sem boleto: gera no Sienge e busca a 2ª via (o registro pode levar alguns segundos).
+    await gerarBoletoSienge(it);
+    if (typeof aoGerar === "function") { try { await aoGerar(); } catch (e3) {} }
+    let ultimo = e;
+    for (let tentativa = 0; tentativa < 5 && !j; tentativa++) {
+      await new Promise((res) => setTimeout(res, 2500));
+      try { j = await segundaVia(); } catch (e2) { ultimo = e2; if (!(e2 && e2.status === 422)) throw e2; }
+    }
+    if (!j) {
+      throw new Error("Boleto gerado no Sienge (título " + titulo + ", parcela " + parcela + "), mas a 2ª via ainda não ficou disponível. Clique em Tentar de novo em alguns minutos: o boleto não será gerado de novo."
+        + (ultimo && ultimo.motivo ? " Sienge: " + ultimo.motivo : ""));
+    }
+  }
   const item = j && Array.isArray(j.results) && j.results[0];
   const url = item && (item.urlReport || item.url);
   if (!url) throw new Error("O boleto desta parcela ainda não foi gerado no Sienge.");
@@ -129,7 +248,11 @@ function aplicar(texto, it) {
       : "cliente",
     "<dtCobranca>": dataBr(it.vencimento) || String(it.vencimento || ""),
     "<nmEmpreend>": String(it.empreendimento || "").trim() || "—",
-    "<nuUnidade>": String(it.unidade || "").trim() || "—"
+    "<nuUnidade>": String(it.unidade || "").trim() || "—",
+    // 02/12/2026: nome da empresa do título (beneficiário do boleto).
+    "<nmEmpresa>": String(it.empresa || "").trim() || "—",
+    // 10/12/2026: vencimento original da(s) parcela(s) em aberto (boleto da vencida).
+    "<dtVencida>": (it.vencidas || []).map((x) => dataBr(x.vencimento)).filter(Boolean).join(", ") || "—"
   };
   let s = String(texto || "");
   Object.keys(v).forEach((k) => { s = s.split(k).join(v[k]); });
@@ -148,16 +271,61 @@ function agoraDia() {
   return p.year + "-" + p.month + "-" + p.day;
 }
 
+// Erro passageiro (limite de chamadas, Sienge fora do ar, rede): o envio automático tenta de novo mais tarde.
+function erroPassageiro(msg) {
+  return /\b(429|50[0-9])\b|rate limit|timeout|timed out|ECONN|ETIMEDOUT|fetch failed|socket hang up|network/i.test(String(msg || ""));
+}
+
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });
   if (!graphMailConfigured()) return responder(res, 503, { error: "O envio de e-mail do Microsoft 365 não está configurado na Vercel." });
-  if (!process.env.SIENGE_API_USER || !process.env.SIENGE_API_PASSWORD) return responder(res, 503, { error: "Credenciais do Sienge não configuradas." });
-
   let corpo;
   try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
+  /* 09/12/2026: "Testar caixas de envio": um e-mail curto de cada caixa liberada, só para quem está logado. */
+  if (corpo && corpo.acao === "testar-caixas") {
+    const para = String(req.integraEmail || "").trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+$/.test(para)) return responder(res, 401, { error: "Faça login de novo." });
+    const caixas = caixasPermitidas();
+    const resultados = [];
+    for (const caixa of caixas) {
+      try {
+        await sendMail({ from: caixa, to: para, subject: "Teste de envio do Integra - " + caixa,
+          html: "<p>Teste de envio do Integra pela caixa <b>" + caixa + "</b> em " + new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) + ".</p><p>Se chegou, esta caixa está enviando.</p>" });
+        resultados.push({ caixa, ok: true });
+      } catch (e) {
+        resultados.push({ caixa, ok: false, erro: String((e && e.message) || e).slice(0, 300) });
+      }
+    }
+    console.log("[remessa-avulsa-email] teste de caixas " + JSON.stringify(resultados.map((r) => r.caixa + ":" + (r.ok ? "ok" : r.erro))));
+    return responder(res, 200, { para, resultados });
+  }
+  if (!process.env.SIENGE_API_USER || !process.env.SIENGE_API_PASSWORD) return responder(res, 503, { error: "Credenciais do Sienge não configuradas." });
+  /* 10/12/2026: OK do administrador para o boleto da parcela vencida (pendência criada pelo envio automático). */
+  if (corpo && corpo.acao === "aprovar-vencida") {
+    const quem = String(req.integraEmail || "").trim().toLowerCase();
+    if (!(await ehAdmin(quem))) return responder(res, 403, { error: "Só o administrador aprova este envio." });
+    const id = String(corpo.id || "").replace(/[^\d_]/g, "");
+    try {
+      const r = corpo.enviar === true
+        ? await enviarVencida(id, { por: quem, base: baseUrl(req) })
+        : await descartarVencida(id, quem, String(corpo.motivo || "").slice(0, 200));
+      return responder(res, 200, r);
+    } catch (e) {
+      return responder(res, e.http || 500, { error: String((e && e.message) || e).slice(0, 300) });
+    }
+  }
   const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, MAX_ITENS) : [];
   if (!itens.length) return responder(res, 400, { error: "Nada para enviar." });
-  const reenviar = corpo.reenviar === true;
+  const out = await enviarItens(itens, { por: String(req.integraEmail || "").toLowerCase(), base: baseUrl(req) });
+  return responder(res, 200, out);
+};
+
+/* 09/12/2026: o envio de cada parcela fica numa função, usada pela tela (handler acima) e pelo envio automático
+   do batimento das 7h (remessa-avulsa-auto). */
+async function enviarItens(itens, opts) {
+  opts = opts || {};
+  // 02/12/2026: boleto já enviado por aqui não sai de novo pela remessa avulsa (o pedido "reenviar" é ignorado).
+  const reenviar = false;
 
   const salvo = (await lerDoc("config/remessa_avulsa_email")) || {};
   const cfg = {
@@ -169,7 +337,7 @@ module.exports = async function handler(req, res) {
   };
   const cc = cfg.cc.split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
   const dia = agoraDia();
-  const por = String(req.integraEmail || "").toLowerCase();
+  const por = String(opts.por || "").toLowerCase();
   const resultados = [];
 
   for (const bruto of itens) {
@@ -180,7 +348,10 @@ module.exports = async function handler(req, res) {
       cliente: String((bruto && bruto.cliente) || "").slice(0, 200),
       empreendimento: String((bruto && bruto.empreendimento) || "").slice(0, 200),
       unidade: String((bruto && bruto.unidade) || "").slice(0, 120),
-      vencimento: String((bruto && bruto.vencimento) || "").slice(0, 10)
+      vencimento: String((bruto && bruto.vencimento) || "").slice(0, 10),
+      empresaId: String((bruto && bruto.empresaId) || "").replace(/\D/g, ""),
+      empresa: String((bruto && bruto.empresa) || "").slice(0, 200),
+      conta: String((bruto && bruto.conta) || "").slice(0, 80)
     };
     const r = { titulo: it.titulo, parcela: it.parcela };
     // Vencimento já passado: não envia (o operador contata o cliente para gerar o boleto em outra data).
@@ -192,6 +363,7 @@ module.exports = async function handler(req, res) {
     }
     const id = it.titulo + "_" + it.parcela;
     let ja = null;
+    let boletoGeradoEm = "";
     try {
       if (!it.titulo || !it.parcela || !it.clienteId) throw new Error("Título, parcela ou cliente faltando.");
       ja = await lerDoc("remessa_avulsa_envios/" + id);
@@ -203,24 +375,41 @@ module.exports = async function handler(req, res) {
       }
       const para = await emailsDoCliente(it.clienteId);
       if (!para.length) throw new Error("Cliente sem e-mail no cadastro do Sienge.");
-      const boleto = await boletoPdf(it.titulo, it.parcela);
+      // O boleto só é gerado uma vez: se já foi gerado por aqui, só busca a 2ª via.
+      boletoGeradoEm = (ja && ja.boletoGeradoEm) || "";
+      const boleto = await boletoPdf(it.titulo, it.parcela, boletoGeradoEm ? null : it, async () => {
+        boletoGeradoEm = new Date().toISOString();
+        await gravarDoc("remessa_avulsa_envios/" + id, {
+          dia, titulo: it.titulo, parcela: it.parcela, status: "gerado", boletoGeradoEm, boletoGeradoPor: por, em: boletoGeradoEm, por
+        });
+      });
       const assunto = aplicar(cfg.assunto, it).replace(/[\r\n]+/g, " ").trim().slice(0, 250);
       const texto = aplicar(cfg.corpo, it);
+      // 02/12/2026: igual à Central de e-mail, pede confirmação de entrega e de leitura e põe a imagem de rastreio
+      // de abertura (id "ra-<título>_<parcela>", lido por /api/email-aberto).
+      const tok = tokenAbertura("ra-" + id);
+      const base = opts.base || "";
+      const pixel = tok && base
+        ? "<img src=\"" + base + "/api/email-aberto?e=" + encodeURIComponent("ra-" + id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">"
+        : "";
       await sendMail({
         from: cfg.remetente,
         to: para.join(","),
         cc: cc.join(","),
         subject: assunto,
-        html: htmlDe(texto),
+        html: htmlDe(texto) + pixel,
         attachments: [{ name: "Boleto " + it.titulo + "-" + it.parcela + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") }],
-        confirmarEntrega: true
+        confirmarEntrega: true,
+        confirmarLeitura: true
       });
       r.status = "enviado";
       r.para = para.join(", ");
       await gravarDoc("remessa_avulsa_envios/" + id, {
         dia, titulo: it.titulo, parcela: it.parcela, clienteId: it.clienteId, cliente: it.cliente,
         vencimento: it.vencimento, status: "enviado", em: new Date().toISOString(), por,
-        de: cfg.remetente, para: para.join(", "), cc: cc.join(", "), assunto, erro: ""
+        de: cfg.remetente, caixa: String(cfg.remetente || process.env.GRAPH_MAILBOX || "").trim().toLowerCase(),
+        para: para.join(", "), cc: cc.join(", "), assunto, erro: "",
+        boletoGeradoEm: boletoGeradoEm || "", confirmacoesPedidas: true, rastreio: !!pixel
       });
     } catch (e) {
       r.status = "erro";
@@ -230,16 +419,148 @@ module.exports = async function handler(req, res) {
         // Falha num reenvio não apaga o registro do envio que já tinha dado certo.
         if (it.titulo && it.parcela && !(ja && ja.status === "enviado")) {
           await gravarDoc("remessa_avulsa_envios/" + id, {
-            dia, titulo: it.titulo, parcela: it.parcela, status: "erro", erro: r.erro, em: new Date().toISOString(), por
+            dia, titulo: it.titulo, parcela: it.parcela, status: "erro", erro: r.erro, em: new Date().toISOString(), por,
+            clienteId: it.clienteId, cliente: it.cliente, vencimento: it.vencimento,
+            boletoGeradoEm: boletoGeradoEm || ""
           });
         }
       } catch (e2) {}
     }
     resultados.push(r);
   }
-  return responder(res, 200, { dia, resultados });
+  return { dia, resultados };
+}
+
+/* ---------- 10/12/2026: parcela vencida antes da do mês ----------
+   Regra: o título apto (parcela do mês sem boleto) que tem parcela vencida em aberto não recebe o boleto do mês.
+   Com atraso de até 30 dias (contado do 1º dia útil a partir do vencimento), sai um boleto só das vencidas, com
+   vencimento em até 7 dias úteis e no máximo no 31º dia depois do vencimento (ex.: venceu 15/11, domingo, conta de
+   16/11: no máximo 17/12). Esses envios esperam o OK do administrador (pop-up no Integra). */
+const { addBusinessDaysIso } = require("../../lib/br-calendar");
+const bol = require("../../lib/boleto-cobranca");
+const MAX_UTEIS_VENCIDA = 7, LIMITE_ATRASO = 31;
+
+function somaDias(iso, n) { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function diasEntre(a, b) { return Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5); }
+const ehUtil = (iso) => addBusinessDaysIso(somaDias(iso, -1), 1) === iso;
+/** Vencimento do boleto da vencida: { vencimento, atraso, limite } ou { fora: motivo }. */
+function vencimentoDaVencida(vencMaisAntiga, hoje) {
+  const efetivo = addBusinessDaysIso(somaDias(vencMaisAntiga, -1), 1);
+  const atraso = Math.max(0, diasEntre(efetivo, hoje));
+  const limite = somaDias(efetivo, LIMITE_ATRASO);
+  let v = addBusinessDaysIso(hoje, MAX_UTEIS_VENCIDA);
+  if (v > limite) v = limite;
+  while (!ehUtil(v)) v = somaDias(v, -1);
+  if (v <= hoje) return { fora: "Atraso de " + atraso + " dias: passou do limite de " + LIMITE_ATRASO + " dias para o boleto da vencida.", atraso, limite };
+  return { vencimento: v, atraso, limite };
+}
+
+async function ehAdmin(email) {
+  if (!email) return false;
+  try {
+    const { cadastrosAtivos } = require("../../lib/integra-auth");
+    const cad = await cadastrosAtivos(email);
+    return Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase() === "ADMINISTRADOR");
+  } catch (e) { return false; }
+}
+
+const valorParcela = (i) => {
+  const v = [i.balanceDue, i.currentBalance, i.balance, i.correctedValueWithoutAdditions, i.originalValue, i.value].map(Number).find((x) => Number.isFinite(x));
+  return Math.round((v || 0) * 100) / 100;
 };
 
+/** Envio automático: a linha tem parcela vencida? Devolve as vencidas (mais antiga primeiro) ou []. */
+async function vencidasDoTitulo(titulo, hoje) {
+  const l = await bol.parcelasVencidas(titulo, hoje);
+  return l.map((i) => ({ parcela: String(i.installmentId), numero: i.installmentNumber || null, vencimento: String(i.dueDate || "").slice(0, 10), valor: valorParcela(i) }));
+}
+
+/** Grava a pendência (sem gerar nada no Sienge) para o OK do administrador. */
+async function criarPendenciaVencida(linha, vencidas, hoje) {
+  const id = String(linha.titulo) + "_" + String(linha.parcela);
+  const ja = await lerDoc("remessa_avulsa_envios/" + id);
+  if (ja && (ja.status === "enviado" || ja.status === "aguardando_ok" || ja.status === "descartado")) return ja.status;
+  const v = vencimentoDaVencida(vencidas[0].vencimento, hoje);
+  await gravarDoc("remessa_avulsa_envios/" + id, {
+    dia: hoje, titulo: String(linha.titulo), parcela: String(linha.parcela), clienteId: String(linha.clienteId || ""), cliente: linha.cliente || "",
+    vencimento: linha.vencimento || "", status: v.fora ? "fora_regra" : "aguardando_ok", tipo: "vencida", em: new Date().toISOString(), por: "batimento-automatico",
+    vencidas, atrasoDias: v.atraso, vencimentoProposto: v.vencimento || "", erro: v.fora || "",
+    linha: { titulo: linha.titulo, parcela: linha.parcela, clienteId: linha.clienteId, cliente: linha.cliente, empreendimento: linha.empreendimento, unidade: linha.unidade,
+      vencimento: linha.vencimento, empresaId: linha.empresaId, empresa: linha.empresa, conta: linha.conta, cc: linha.cc }
+  });
+  return v.fora ? "fora_regra" : "aguardando_ok";
+}
+
+async function descartarVencida(id, por, motivo) {
+  const doc = await lerDoc("remessa_avulsa_envios/" + id);
+  if (!doc || doc.status !== "aguardando_ok") throw Object.assign(new Error("Este envio não está aguardando OK."), { http: 409 });
+  await gravarDoc("remessa_avulsa_envios/" + id, Object.assign({}, doc, { status: "descartado", decididoPor: por, decididoEm: new Date().toISOString(), erro: motivo || "Não enviado pelo administrador." }));
+  return { ok: true, status: "descartado" };
+}
+
+/** OK do administrador: relê as vencidas, gera um boleto só delas (overdue-receivable-bill) e manda o e-mail. */
+async function enviarVencida(id, opts) {
+  const doc = await lerDoc("remessa_avulsa_envios/" + id);
+  if (!doc || doc.status !== "aguardando_ok") throw Object.assign(new Error("Este envio não está aguardando OK (pode já ter sido decidido)."), { http: 409 });
+  const it = Object.assign({}, doc.linha || {});
+  const hoje = agoraDia();
+  const vencidas = await vencidasDoTitulo(it.titulo, hoje);
+  if (!vencidas.length) throw Object.assign(new Error("O cliente já não tem parcela vencida em aberto: nada a enviar. A parcela do mês volta para o fluxo normal."), { http: 409 });
+  const v = vencimentoDaVencida(vencidas[0].vencimento, hoje);
+  if (v.fora) throw Object.assign(new Error(v.fora), { http: 409 });
+  const para = await emailsDoCliente(it.clienteId);
+  if (!para.length) throw Object.assign(new Error("Cliente sem e-mail no cadastro do Sienge."), { http: 409 });
+  const salvo = (await lerDoc("config/remessa_avulsa_email")) || {};
+  const remetente = String(salvo.remetente != null ? salvo.remetente : PADRAO.remetente).trim().toLowerCase();
+  const cc = String(salvo.cc || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_OK.test(e));
+  const companyId = Number(it.empresaId), conta = contaDaLinha(it.conta);
+  if (!companyId || !conta) throw Object.assign(new Error("Sem empresa ou conta corrente do centro de custo para gerar o boleto."), { http: 409 });
+  // Boleto já gerado numa aprovação anterior (2ª via demorou): não gera de novo, só busca e envia.
+  const jaGerado = !!(doc.boletoGeradoEm && String(doc.boletoGeradoEm).slice(0, 10) === hoje.slice(0, 10));
+  const r = jaGerado ? { ok: true } : await fetch(SIENGE + "/overdue-receivable-bill", {
+    method: "POST", headers: { Authorization: siengeAuth(), Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ receivableBillId: Number(it.titulo), companyId, checkingAccountId: conta, newDueDate: v.vencimento,
+      interestPercentage: 1, finePercentage: 2, insurancepercentage: 0, correctAnnualInstallment: false,
+      groupedInstalments: vencidas.length > 1, installments: vencidas.map((x) => ({ installmentId: Number(x.parcela) })) })
+  });
+  if (!r.ok) {
+    let motivo = ""; try { const b = await r.text(); const j = b ? JSON.parse(b) : null; motivo = String((j && (j.clientMessage || j.developerMessage)) || b || "").slice(0, 200); } catch (e) {}
+    throw Object.assign(new Error("O Sienge não gerou o boleto da vencida (HTTP " + r.status + ")" + (motivo ? ": " + motivo : "") + ". Nada foi enviado."), { http: 502 });
+  }
+  const geradoEm = jaGerado ? doc.boletoGeradoEm : new Date().toISOString();
+  if (!jaGerado) await gravarDoc("remessa_avulsa_envios/" + id, Object.assign({}, doc, { status: "aguardando_ok", boletoGeradoEm: geradoEm, vencimentoProposto: v.vencimento }));
+  let boleto = null;
+  for (let t = 0; t < 6 && !boleto; t++) {
+    await new Promise((ok) => setTimeout(ok, Number(process.env.REMAV_ESPERA_MS) || 2500));
+    try { boleto = await boletoPdf(it.titulo, vencidas[0].parcela, null); } catch (e) { if (!/422|ainda não|já foi gerado/i.test(String(e.message))) throw e; }
+  }
+  if (!boleto) throw Object.assign(new Error("Boleto da vencida gerado no Sienge, mas a 2ª via ainda não ficou disponível. Aprove de novo em alguns minutos: o e-mail sai com o boleto já gerado."), { http: 202 });
+  const dados2 = Object.assign({}, it, { vencimento: v.vencimento, vencidas });
+  const assunto = aplicar(String(salvo.assuntoVencida || PADRAO_VENCIDA.assunto), dados2).replace(/[\r\n]+/g, " ").trim().slice(0, 250);
+  const texto = aplicar(String(salvo.corpoVencida || PADRAO_VENCIDA.corpo), dados2);
+  const tok = tokenAbertura("ra-" + id);
+  const pixel = tok && opts.base ? "<img src=\"" + opts.base + "/api/email-aberto?e=" + encodeURIComponent("ra-" + id) + "&t=" + tok + "\" width=\"1\" height=\"1\" alt=\"\" style=\"display:block;width:1px;height:1px;border:0;\">" : "";
+  await sendMail({ from: remetente, to: para.join(","), cc: cc.join(","), subject: assunto, html: htmlDe(texto) + pixel,
+    attachments: [{ name: "Boleto " + it.titulo + "-" + vencidas.map((x) => x.parcela).join("-") + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") }],
+    confirmarEntrega: true, confirmarLeitura: true });
+  await gravarDoc("remessa_avulsa_envios/" + id, Object.assign({}, doc, {
+    status: "enviado", tipo: "vencida", em: new Date().toISOString(), por: opts.por, decididoPor: opts.por, decididoEm: new Date().toISOString(),
+    de: remetente, caixa: remetente, para: para.join(", "), cc: cc.join(", "), assunto, erro: "", vencidas, vencimentoProposto: v.vencimento,
+    boletoGeradoEm: doc.boletoGeradoEm || geradoEm, confirmacoesPedidas: true, rastreio: !!pixel
+  }));
+  return { ok: true, status: "enviado", para: para.join(", "), vencimento: v.vencimento };
+}
+
+module.exports.PADRAO_VENCIDA = PADRAO_VENCIDA;
+module.exports.vencimentoDaVencida = vencimentoDaVencida;
+module.exports.vencidasDoTitulo = vencidasDoTitulo;
+module.exports.criarPendenciaVencida = criarPendenciaVencida;
 module.exports.PADRAO = PADRAO;
+module.exports.enviarItens = enviarItens;
+module.exports.agoraDia = agoraDia;
 module.exports.aplicar = aplicar;
 module.exports.htmlDe = htmlDe;
+module.exports.lerDoc = lerDoc;
+module.exports.listarEnvios = listarEnvios;
+module.exports.gravarCamposEnvio = gravarCamposEnvio;
+module.exports.erroPassageiro = erroPassageiro;

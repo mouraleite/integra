@@ -2964,7 +2964,15 @@ const CessaoPopup = {
       if (!nome && String(c.associacao_nome || "").trim()) nome = String(c.associacao_nome).trim();
     });
     const atual = custom[ccId] || custom[String(ccId)] || custom[dig] || {};
-    if (String(atual.tipo_cc || "") === "Loteamento Fechado") fechado = true;
+    // 01/12/2026: o tipo do próprio centro manda. O prefixo de 3 dígitos junta empreendimentos diferentes
+    // (14304 Morada dos Ipês II, aberto, pegava o 14305 Reserva dos Ipês, fechado) e gerava termo de adesão indevido.
+    // Os irmãos só valem quando o centro não tem tipo cadastrado.
+    const tipoProprio = String(atual.tipo_cc || "").trim();
+    if (tipoProprio) {
+      const proprioFechado = tipoProprio === "Loteamento Fechado";
+      const nomeProprio = String(atual.associacao_nome || "").trim();
+      return { fechado: proprioFechado, nome: proprioFechado ? (nomeProprio || nome) : "" };
+    }
     if (!nome && String(atual.associacao_nome || "").trim()) nome = String(atual.associacao_nome).trim();
     return { fechado: fechado, nome: nome };
   },
@@ -3388,6 +3396,17 @@ const CessaoPopup = {
     }
   },
 
+  /** 03/12/2026: uma cessão em aberto por título. Se já houver, avisa e devolve true (não gera outra):
+      a anterior precisa ser excluída (até 24h depois de emitida, por quem gerou) ou baixada pelo administrador. */
+  async cessaoRepetida() {
+    const titulo = CessaoPopupState.titulo;
+    if (!titulo || !window.DocAssinaturaApp || typeof DocAssinaturaApp.documentoAbertoDoTitulo !== "function") return false;
+    const aberta = await DocAssinaturaApp.documentoAbertoDoTitulo(titulo, "cessao");
+    if (!aberta) return false;
+    alert(DocAssinaturaApp.avisoDocumentoAberto(aberta, "uma cessão de direitos", titulo));
+    return true;
+  },
+
   registrarAssinatura(arquivo, bytes) {
     if (!window.DocAssinaturaApp || typeof DocAssinaturaApp.registrar !== "function") return;
     const st = CessaoPopupState;
@@ -3423,6 +3442,7 @@ const CessaoPopup = {
       alert(erro);
       return;
     }
+    if (await this.cessaoRepetida()) return;
     CessaoPopupState.gerando = true;
     this.pintar();
     try {
@@ -3448,6 +3468,7 @@ const CessaoPopup = {
       alert(erro);
       return;
     }
+    if (await this.cessaoRepetida()) return;
     const signatarios = this.signatariosClick();
     if (!signatarios.length) {
       alert("Nenhuma pessoa desta cessão tem e-mail para a ClickSign. O documento não foi enviado.");

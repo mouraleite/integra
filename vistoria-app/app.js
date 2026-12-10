@@ -1,7 +1,8 @@
 /*
- * App de vistorias (instalável no celular).
+ * Integra no celular (instalável no iPhone e no Android, sem loja). Começou como o app de vistorias.
  * - Entra com a conta Microsoft da Moura Leite (o mesmo aplicativo do Azure usado pelo Integra).
- * - Só libera quem está no cadastro de usuários do Integra, ativo e marcado como de construção.
+ * - Só libera quem está no cadastro de usuários do Integra e ativo. Cada aba segue o perfil do Integra
+ *   (MODULOS abaixo): Vistoria (marcado como de construção ou menu Vistoria) e Vendas (Dashboard Comercial).
  * - Dados no Supabase (supabase-client.js + dados-nucleo/dados-engenharia), com o token Microsoft deste app.
  * - Mostra as vistorias atribuídas a essa pessoa em "Vistoria (app)" no Integra (campo app.responsavelEmail).
  * - "Fazer vistoria" abre a mesma página de fotos do link (vistoria.html?id=...&app=1): o Integra valida igual.
@@ -15,7 +16,54 @@
   };
   const URL_APP = window.location.origin + "/vistoria-app/";
   const raiz = document.getElementById("raiz");
-  const estado = { aba: "novas", conta: null, usuario: null, vistorias: [] };
+  const estado = { parceiro: false, aba: "novas", tela: "inicio", conta: null, usuario: null, perms: {}, admin: false, vistorias: [], carregouVistorias: false };
+
+  /* Módulos do app. pode(): mesma regra do menu do Integra (perfil em public.perfis; administrador vê tudo).
+     Para um módulo novo: incluir aqui e criar a tela (como vendas.js). */
+  const temAcao = (perms, base) => ["_acessar", "_visualizar", "_editar"].some((a) => perms[base + a] === true);
+  const MODULOS = [
+    { id: "vistoria", nome: "Vistoria", icone: "📷", texto: "Vistorias de lotes atribuídas a você",
+      pode: (u, perms) => !!u.check_construction || perms.mod_vistoria === true },
+    { id: "vendas", nome: "Vendas", icone: "📈", texto: "Vendas e distratos do mês e do ano",
+      pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
+    // 10/12/2026: lotes com risco de a venda cair (0% pago, entrada, NEX, cláusula suspensiva). Mesma permissão do Dashboard Comercial.
+    { id: "risco", nome: "Risco distrato", icone: '<svg class="ic-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5h10l4.5 4.5v13.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-17a1 1 0 0 1 1-1z" fill="#fff" stroke="#475569" stroke-width="1.3" stroke-linejoin="round"/><path d="M14 2.5V7h4.5" fill="#e2e8f0" stroke="#475569" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 9h7M6 12h8M6 15h5" stroke="#94a3b8" stroke-width="1.3" stroke-linecap="round"/><circle cx="17" cy="17" r="5.5" fill="#dc2626"/><path d="M14.8 14.8l4.4 4.4M19.2 14.8l-4.4 4.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>', texto: "Lotes em risco de distrato: 0% pago, entrada, NEX e cláusula suspensiva",
+      pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
+    // 10/12/2026: custo, pagamentos, prazo e etapas das obras (RAO). Quem tem Custo da obra ou Acompanhamento de obra.
+    { id: "obras", nome: "Obras", icone: '<svg class="ic-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 6.5l11 2.6V15H3.2z" fill="#f59e0b" stroke="#b45309" stroke-width="1" stroke-linejoin="round"/><path d="M4 9.2l7 1.6M3.6 12l7.6 1.3" stroke="#b45309" stroke-width=".7"/><path d="M13.5 9h4.6l3.4 4.2V17h-8z" fill="#facc15" stroke="#a16207" stroke-width="1" stroke-linejoin="round"/><path d="M14.7 10.2h3l2.2 2.8h-5.2z" fill="#bae6fd"/><rect x="1.8" y="15" width="20.2" height="2.2" rx=".6" fill="#475569"/><circle cx="6" cy="18.6" r="2.4" fill="#1f2937"/><circle cx="6" cy="18.6" r=".9" fill="#cbd5e1"/><circle cx="18" cy="18.6" r="2.4" fill="#1f2937"/><circle cx="18" cy="18.6" r=".9" fill="#cbd5e1"/></svg>', texto: "Custo da obra, quanto já foi pago, prazo e etapas",
+      pode: (u, perms) => ["sub_eng_geral_custo_obra", "sub_eng_geral_acompanhamento", "sub_eng_geral_rao"].some((b) => temAcao(perms, b)) },
+    // 10/12/2026: budget de marketing (verba = VGV × %), comprometido, custo no tempo e por venda. Mesma permissão do Budget.
+    { id: "mkt", nome: "MKT", icone: "📣", texto: "Budget de marketing: verba disponível, comprometido e custo por venda",
+      pode: (u, perms) => temAcao(perms, "sub_mkt_geral_budget") },
+    // 10/12/2026: lotes disponíveis, em reserva técnica e reservados. Mesma permissão da Posição de estoque.
+    { id: "estoque", nome: "Estoque", icone: "🗺️", texto: "Lotes disponíveis, em reserva técnica e reservados",
+      pode: (u, perms) => temAcao(perms, "sub_com_geral_estoque") || temAcao(perms, "sub_com_geral_dashboard") },
+    // 10/12/2026: follow-up de Compras: pedidos autorizados no Sienge ainda sem nota. Quem tem algum menu de Compras.
+    { id: "compras", nome: "Compras", icone: "🛒", texto: "Pedidos de compra autorizados que ainda não receberam nota",
+      pode: (u, perms) => ["sub_compras_geral_dashboard", "sub_compras_geral_controle_financeiro", "sub_compras_geral_previsoes"].some((b) => temAcao(perms, b)) },
+    // 10/12/2026: processos de financiamento bancário: etapas vencidas, liberação dos recursos, parcelas do cliente.
+    { id: "financiamento", nome: "Financiamento", icone: "🏦", texto: "Processos em andamento, etapas vencidas, liberação dos recursos e parcelas",
+      pode: (u, perms) => perms.mod_financiamento === true || ["sub_fin_finan_financiamento", "sub_financiamento_geral_config", "sub_financiamento_geral"].some((b) => temAcao(perms, b)) },
+    // 10/12/2026: total em atraso, aging e % de atraso (atraso ÷ (recebido + atraso)) por empreendimento.
+    { id: "cobranca", nome: "Cobrança", icone: "💸", texto: "Total em atraso, aging e % de atraso por empreendimento",
+      pode: (u, perms) => ["sub_fin_cr_dashboard", "sub_fin_cr_fila_cobranca"].some((b) => temAcao(perms, b)) },
+    // 10/12/2026: sub judice por fase, prazos vencidos, processos contra e custas judiciais.
+    { id: "juridico", nome: "Jurídico", icone: "⚖️", texto: "Cobrança judicial por fase, prazos vencidos, processos e custas",
+      pode: (u, perms) => perms.mod_juridico === true || ["sub_fin_cr_sub_judice", "sub_jur_geral_processo_contra", "sub_jur_geral_mapa_juridico", "sub_fin_cr_pagar_reembolso", "sub_jur_geral_reintegracao_posse"].some((b) => temAcao(perms, b)) },
+    // 10/12/2026: resumo da parceria (vendas, distratos, estoque, recebíveis, inadimplência). Interno: menu Parceiros.
+    // O próprio parceiro (e-mail de fora) entra só aqui, pelo /api/parceiro (modo parceiro, abaixo).
+    { id: "parceiros", nome: "Parceiros", icone: "🤝", texto: "Vendas, estoque, recebíveis e inadimplência de cada parceria",
+      pode: (u, perms) => perms.mod_parceiros === true || Object.keys(perms || {}).some((k) => k.indexOf("sub_parc_portal_") === 0 && perms[k] === true) }
+  ];
+  // 10/12/2026: telas consultam permissões finas (ex.: liberar caução) e quem está usando.
+  window.IntegraCelular = {
+    pode: (base) => !!(estado.admin || temAcao(estado.perms || {}, base)),
+    podeAcao: (chave) => !!(estado.admin || (estado.perms || {})[chave] === true),
+    resumoVelho: () => { resumo.quando = 0; },
+    usuario: () => estado.usuario || {}
+  };
+  const liberados = () => (estado.parceiro ? MODULOS.filter((m) => m.id === "parceiros")
+    : MODULOS.filter((m) => estado.admin || m.pode(estado.usuario, estado.perms)));
   let msalApp = null;
 
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -80,23 +128,68 @@
 
   function telaEntrar(erro) {
     raiz.innerHTML = `<div class="entrar">
-      <img src="/vistoria-app/icone-192.png" alt="">
-      <h1>Vistorias</h1>
-      <p>Entre com a sua conta Microsoft da Moura Leite para ver as vistorias atribuídas a você.</p>
+      <img src="/vistoria-app/icone-192.png?v=2" alt="">
+      <h1>Moura Leite</h1>
+      <p>Entre com a sua conta Microsoft da Moura Leite.</p>
       <button type="button" class="btn grande" id="entrar">Entrar com Microsoft</button>
       ${erro ? `<div class="erro">${esc(erro)}</div>` : ""}
+      <a class="link-cliente" href="/vistoria-app/cliente.html">Sou cliente: entrar na Área do cliente ›</a>
+      ${dicaInstalar()}
     </div>`;
     document.getElementById("entrar").onclick = entrar;
+    ligarInstalar();
   }
 
   function telaAviso(titulo, texto) {
     raiz.innerHTML = `<header>
-        <img src="/vistoria-app/icone-192.png" alt="">
-        <div class="tit"><b>Vistorias</b><span>${esc(estado.conta ? estado.conta.username : "")}</span></div>
+        <img src="/vistoria-app/icone-192.png?v=2" alt="">
+        <div class="tit"><b>Moura Leite</b><span>${esc(estado.conta ? estado.conta.username : "")}</span></div>
         <button type="button" id="sair">Sair</button>
       </header>
       <main><div class="aviso"><b>${esc(titulo)}</b>${esc(texto)}</div></main>`;
     document.getElementById("sair").onclick = sair;
+  }
+
+  /* Instalar na tela inicial: Android usa o aviso do Chrome (beforeinstallprompt); iPhone só pelo Safari › Compartilhar. */
+  let pedidoInstalar = null;
+  window.addEventListener("beforeinstallprompt", (ev) => { ev.preventDefault(); pedidoInstalar = ev; ligarInstalar(); });
+  const instalado = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+  const ehIphone = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  function dicaInstalar() {
+    if (instalado()) return "";
+    if (ehIphone()) {
+      return `<div class="instalar"><b>Instale na tela inicial</b>No Safari, toque em <span class="ic">Compartilhar</span> (quadrado com seta) e depois em <span class="ic">Adicionar à Tela de Início</span>.</div>`;
+    }
+    return `<div class="instalar" id="instalar-box"><b>Instale na tela inicial</b>
+      <span id="instalar-txt">No Chrome, toque no menu ⋮ e em <span class="ic">Instalar app</span> (ou "Adicionar à tela inicial").</span>
+      <button type="button" class="btn" id="instalar-btn" hidden>Instalar o Integra</button></div>`;
+  }
+  /* 09/12/2026: o texto do menu ⋮ fica sempre à vista; se o Chrome não abrir a janela, o botão explica o caminho manual. */
+  window.addEventListener("appinstalled", () => {
+    pedidoInstalar = null;
+    const box = document.getElementById("instalar-box");
+    if (box) box.remove();
+  });
+  function ligarInstalar() {
+    const b = document.getElementById("instalar-btn");
+    if (!b) return;
+    b.hidden = false;
+    b.onclick = async () => {
+      const manual = "Para instalar: no Chrome, toque no menu ⋮ (canto de cima, à direita) e em \"Instalar app\" ou \"Adicionar à tela inicial\".";
+      if (!pedidoInstalar) { alert(manual); return; }
+      const pedido = pedidoInstalar;
+      pedidoInstalar = null;
+      try {
+        await pedido.prompt();
+        const escolha = await pedido.userChoice;
+        if (escolha && escolha.outcome === "accepted") {
+          const box = document.getElementById("instalar-box");
+          if (box) box.remove();
+        }
+      } catch (e) {
+        alert(manual);
+      }
+    };
   }
 
   async function entrar() {
@@ -136,6 +229,16 @@
     // where("app.responsavelEmail", "==", email) -> coluna achatada app_responsavel_email (mapas-engenharia.js).
     estado.vistorias = await window.DadosEngenharia.tabela("vistorias")
       .listar({ filtros: [["app_responsavel_email", "eq", estado.usuario.email]] });
+    estado.carregouVistorias = true;
+  }
+
+  /** Permissões do perfil do usuário (public.perfis.permissoes), as mesmas que montam o menu do Integra. */
+  async function lerPermissoes(perfil) {
+    const nome = String(perfil || "").trim();
+    if (!nome) return {};
+    const r = await window.sb.from("perfis").select("permissoes").eq("nome", nome).limit(1);
+    const linha = r && r.data && r.data[0];
+    return (linha && linha.permissoes && typeof linha.permissoes === "object") ? linha.permissoes : {};
   }
 
   function rotuloLote(v) {
@@ -143,7 +246,9 @@
     return unidade && !/^n\/d$/i.test(unidade) ? unidade : "Unidade não informada";
   }
 
-  function pintar() {
+  const contarNovas = () => estado.vistorias.filter((v) => v.status === "aguardando_fotos").length;
+
+  function htmlVistoria() {
     const novas = estado.vistorias.filter((v) => v.status === "aguardando_fotos")
       .sort((a, b) => String(a.cidade || "").localeCompare(String(b.cidade || ""), "pt")
         || String(a.empreendimento || "").localeCompare(String(b.empreendimento || ""), "pt")
@@ -184,25 +289,578 @@
       });
     }
 
-    raiz.innerHTML = `<header>
-        <img src="/vistoria-app/icone-192.png" alt="">
-        <div class="tit"><b>Olá, ${esc(primeiroNome(estado.usuario.nome))}</b><span>Minhas vistorias</span></div>
-        <button type="button" id="sair">Sair</button>
-      </header>
-      <main>
-        <div class="abas">
+    return `<div class="abas">
           <button type="button" data-aba="novas" class="${estado.aba === "novas" ? "on" : ""}">Novas<span class="qtd">${novas.length}</span></button>
           <button type="button" data-aba="feitas" class="${estado.aba === "feitas" ? "on" : ""}">Realizadas<span class="qtd">${feitas.length}</span></button>
         </div>
         <div class="barra"><span>Atualizado às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="atualizar">Atualizar</button></div>
-        ${corpo}
-      </main>`;
+        ${corpo}`;
+  }
+
+  function htmlInicio() {
+    return `<div class="ola">Olá, ${esc(primeiroNome(estado.usuario.nome))}</div>
+      ${htmlResumo()}
+      ${podeMod("vendas") || podeMod("obras") ? "" : `<p class="rodape-ini">Abra o menu ☰ para ver os módulos liberados para você.</p>`}
+      ${dicaInstalar()}`;
+  }
+
+  /* 10/12/2026: na home, lotes vendidos e distratados hoje, na semana e no mês (Sienge, mesma conta do Dashboard Comercial: contratos
+     ativos, cancelados e quitados, data da venda = contractDate) e a entrega das obras ao cliente (TVO cliente do
+     Acompanhamento de obras). Cada cartão só aparece para quem tem o módulo. */
+  const resumo = { vendas: null, obras: null, lendo: false, quando: 0 };
+  const podeMod = (id) => liberados().some((m) => m.id === id);
+  const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+  /* 10/12/2026: cartão de vendas da home. Escolhe o período (hoje, semana, mês); mostra vendidos, distratos e saldo
+     com uma barra de proporção, o saldo dos três períodos e o ranking dos 3 empreendimentos que mais venderam e
+     mais distrataram no período. Empreendimento nas duas listas ganha o selo "⇄ vende e distrata" com o saldo dele. */
+  const PERIODOS = [["hoje", "Hoje"], ["semana", "Semana"], ["mes", "Mês"]];
+  function htmlVendasHome() {
+    const v = resumo.vendas, per = resumo.per || "mes";
+    const tit = `<button type="button" class="ini-tit ini-tit-link" data-ir="vendas">🏷️ Vendas e distratos ›</button>`;
+    if (!v) return `<div class="ini-card ini-vd">${tit}<div class="ini-giro"></div></div>`;
+    if (v.erro) return `<div class="ini-card ini-vd">${tit}<small class="ini-erro">Não foi possível ler o Sienge agora. Tento de novo em instantes.</small></div>`;
+    const sinal = (n) => (n > 0 ? "+" + n : String(n));
+    const cls = (n) => (n > 0 ? "pos" : n < 0 ? "neg" : "");
+    const vend = v.vendas[per] || 0, dist = v.distratos[per] || 0, saldo = vend - dist, tot = vend + dist;
+    const abas = PERIODOS.map(([id, rot]) => {
+      const s = (v.vendas[id] || 0) - (v.distratos[id] || 0);
+      return `<button type="button" class="ini-vd-aba${id === per ? " on" : ""}" data-per="${id}">${rot}<small class="${cls(s)}">${sinal(s)}</small></button>`;
+    }).join("");
+    const barra = tot ? `<div class="ini-vd-barra"><i class="v" style="width:${(vend / tot * 100).toFixed(1)}%"></i><i class="d" style="width:${(dist / tot * 100).toFixed(1)}%"></i></div>`
+      : `<div class="ini-vd-barra vazia"></div>`;
+    const emp = (v.emp && v.emp[per]) || {};
+    const lista = (k) => Object.keys(emp).filter((id) => emp[id][k] > 0)
+      .sort((a, b) => emp[b][k] - emp[a][k] || (k === "v" ? emp[a].d - emp[b].d : emp[a].v - emp[b].v) || emp[a].nome.localeCompare(emp[b].nome, "pt-BR"))
+      .slice(0, 3);
+    const topV = lista("v"), topD = lista("d");
+    const nosDois = new Set(topV.filter((id) => topD.indexOf(id) >= 0));
+    // 10/12/2026: um ranking por vez (abas Mais vendem / Mais distratam), linhas mais arejadas.
+    const rank = (ids, k) => {
+      if (!ids.length) return `<small class="ini-sub ini-rk-vazio">${k === "v" ? "Nenhuma venda" : "Nenhum distrato"} no período.</small>`;
+      const max = emp[ids[0]][k] || 1;
+      return ids.map((id, i) => {
+        const e = emp[id], dois = nosDois.has(id), s = e.v - e.d;
+        return `<div class="ini-rk2"><span class="ini-rk-n">${i + 1}</span>
+          <span class="ini-rk2-c"><span class="ini-rk2-top"><span class="ini-rk-nome">${esc(e.nome)}</span><b class="ini-rk-q">${e[k]}</b></span>
+            <span class="ini-rk-bar"><i style="width:${(e[k] / max * 100).toFixed(1)}%"></i></span>
+            ${dois ? `<span class="ini-rk-dois">⇄ ${k === "v" ? `também distratou ${e.d}` : `também vendeu ${e.v}`} · saldo <b class="${cls(s)}">${sinal(s)}</b></span>` : ""}</span></div>`;
+      }).join("");
+    };
+    const rk = resumo.rk === "d" ? "d" : "v";
+    const nomePer = per === "hoje" ? "hoje" : per === "semana" ? "na semana (desde " + esc(v.desde) + ")" : "no mês";
+    return `<div class="ini-card ini-vd">${tit}
+      <div class="ini-vd-abas">${abas}</div>
+      <div class="ini-vd-nums">
+        <div class="v"><b>${vend}</b><span>vendidos</span></div>
+        <div class="d"><b>${dist}</b><span>distratos</span></div>
+        <div class="s ${cls(saldo)}"><b>${sinal(saldo)}</b><span>saldo</span></div>
+      </div>
+      ${barra}
+      <div class="ini-rks ini-rk ${rk}">
+        <div class="ini-rk-abas"><button type="button" class="${rk === "v" ? "on v" : ""}" data-rk="v">🏆 Mais vendem</button><button type="button" class="${rk === "d" ? "on d" : ""}" data-rk="d">⚠️ Mais distratam</button></div>
+        ${rank(rk === "v" ? topV : topD, rk)}
+        <small class="ini-sub ini-rk-per">Top 3 ${nomePer}</small>
+      </div>
+    </div>`;
+  }
+
+  function htmlResumo() {
+    let h = "";
+    if (podeMod("vendas")) h += htmlVendasHome();
+    if (podeMod("cobranca")) h += htmlCobrancaHome();
+    if (podeMod("obras")) {
+      const o = resumo.obras;
+      let corpo = `<div class="ini-giro"></div>`;
+      if (o && o.erro) corpo = `<small class="ini-erro">Não foi possível ler as obras agora</small>`;
+      else if (o) corpo = o.lista.length ? o.lista.map((x) => {
+        const cls = x.dias == null ? "" : x.dias < 0 ? "pass" : x.dias <= 90 ? "perto" : "";
+        const quando = x.dias == null ? "sem data de TVO" : x.dias < 0 ? `prazo passou há ${-x.dias} dias` : x.dias === 0 ? "é hoje" : x.dias <= 90 ? `faltam ${x.dias} dias` : `faltam ${Math.round(x.dias / 30.44)} meses`;
+        const f = x.fis == null ? null : Math.max(0, Math.min(100, x.fis));
+        return `<button type="button" class="ini-obra ${cls}" data-obra-ini="${esc(x.id)}">
+          <span class="ini-obra-n">${esc(x.nome)}
+            ${f == null ? `<small class="ini-obra-sem">sem RAO</small>` : `<span class="ini-obra-bar"><i style="width:${f.toFixed(1)}%"></i></span><small class="ini-obra-pc"><b>${f.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</b> concluída</small>`}</span>
+          <span class="ini-obra-d"><b>${x.data || "—"}</b><small>${quando}</small></span></button>`;
+      }).join("") : `<small class="ini-sub">Sem obras no Acompanhamento de obras</small>`;
+      h += `<div class="ini-card ini-card-obras"><button type="button" class="ini-tit ini-tit-link" data-ir="obras">🚜 Obras: concluído e entrega ao cliente (TVO) ›</button>${corpo}</div>`;
+    }
+    h += htmlMacro();
+    return h;
+  }
+
+  /* 10/12/2026: contratos ativos e inadimplência na home (mesma conta da tela de Cobrança). */
+  function htmlCobrancaHome() {
+    const c = resumo.cob;
+    const tit = `<button type="button" class="ini-tit ini-tit-link" data-ir="cobranca">💸 Contratos e inadimplência ›</button>`;
+    if (!c) return `<div class="ini-card ini-cob">${tit}<div class="ini-giro"></div></div>`;
+    if (c.erro) return `<div class="ini-card ini-cob">${tit}<small class="ini-erro">Não foi possível ler a carteira agora.</small></div>`;
+    const n = (v) => Math.round(Number(v) || 0).toLocaleString("pt-BR");
+    const p = (v) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
+    const curto = (v) => { v = Number(v) || 0; const a = Math.abs(v); return a >= 1e6 ? "R$ " + (v / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " mi" : a >= 1e3 ? "R$ " + Math.round(v / 1e3).toLocaleString("pt-BR") + " mil" : "R$ " + Math.round(v).toLocaleString("pt-BR"); };
+    const cor = c.pct == null ? "" : c.pct >= 5 ? "ruim" : c.pct >= 2 ? "atencao" : "bom";
+    const pc = c.contratos ? c.inad / c.contratos * 100 : null;
+    return `<div class="ini-card ini-cob">${tit}
+      <div class="ini-cob-grade">
+        <div class="ini-cob-it"><small>Contratos ativos</small><b>${n(c.contratos)}</b><em>${n(c.contratos - c.inad)} em dia</em></div>
+        <div class="ini-cob-it"><small>Em atraso</small><b class="neg">${n(c.inad)}</b><em>${p(pc)} dos contratos</em></div>
+        <div class="ini-cob-it"><small>Valor em atraso</small><b>${curto(c.atraso)}</b><em>interna ${curto(c.int.v)} · ⚖ ${curto(c.sj.v)}</em></div>
+        <div class="ini-cob-it pct ${cor}"><small>Inadimplência</small><b>${p(c.pct)}</b><em>da carteira</em></div>
+      </div></div>`;
+  }
+
+  /* 10/12/2026: macro indicadores na home (Banco Central, pela rota /api/bcb-sgs dos Indexadores): dólar (PTAX venda),
+     Selic meta e IPCA, IGP-M e IPC-DI acumulados em 12 meses. O olhinho mostra ou esconde (fica guardado no aparelho). */
+  const CHAVE_MACRO = "integra-celular-macro-v1", CHAVE_MACRO_VER = "integra-celular-macro-ver";
+  const macroVisivel = () => { try { return localStorage.getItem(CHAVE_MACRO_VER) !== "0"; } catch (e) { return true; } };
+  function htmlMacro() {
+    const ver = macroVisivel();
+    const olho = `<button type="button" class="ini-macro-olho" id="ini-macro-olho" aria-label="${ver ? "Esconder" : "Mostrar"} indicadores" title="${ver ? "Esconder" : "Mostrar"} indicadores">${ver
+      ? `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>`
+      : `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`}</button>`;
+    const cab = `<div class="ini-macro-cab"><span class="ini-tit">📊 Indicadores</span>${olho}</div>`;
+    if (!ver) return `<div class="ini-card ini-macro fechado">${cab}</div>`;
+    const m = resumo.macro;
+    let corpo = `<div class="ini-giro"></div>`;
+    if (m && m.erro) corpo = `<small class="ini-erro">Não foi possível ler o Banco Central agora.</small>`;
+    else if (m) corpo = `<div class="ini-macro-grade">${m.itens.map((x) => `<div class="ini-macro-it${x.destaque ? " dest" : ""}"><small>${esc(x.nome)}</small><b>${x.valor == null ? "—" : esc(x.valor)}</b><em>${esc(x.ref || "")}</em></div>`).join("")}</div>
+      <small class="ini-macro-fonte">Fonte: Banco Central (SGS). Índices de preço: acumulado dos últimos 12 meses publicados.</small>`;
+    return `<div class="ini-card ini-macro">${cab}${corpo}</div>`;
+  }
+
+  async function lerMacro() {
+    const D = window.IndexadoresDados;
+    const serie = async (codigo, ini) => {
+      if (D && D.serie) return D.serie(codigo, ini);
+      const r = await fetch(`/api/bcb-sgs?code=${codigo}&dataInicial=${encodeURIComponent(ini)}`);
+      if (!r.ok) return null;
+      const j = await r.json();
+      return Array.isArray(j) && j.length ? j : null;
+    };
+    const br = (d) => String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear();
+    const hoje = new Date();
+    const dDiario = new Date(hoje); dDiario.setDate(hoje.getDate() - 20);
+    const dMensal = new Date(hoje.getFullYear(), hoje.getMonth() - 16, 1);
+    const num = (v) => Number(String(v).replace(",", "."));
+    const fmt = (v, c) => v.toLocaleString("pt-BR", { minimumFractionDigits: c, maximumFractionDigits: c });
+    const mesRef = (d) => { const p = String(d).split("/"); return MESES[Number(p[1]) - 1] + "/" + String(p[2]).slice(2); };
+    const diaRef = (d) => String(d).slice(0, 5);
+    const [dol, selic, ipca, igpm, ipcdi] = await Promise.all([
+      serie(1, br(dDiario)), serie(432, br(dDiario)), serie(433, br(dMensal)), serie(189, br(dMensal)), serie(191, br(dMensal))
+    ].map((p) => p.catch(() => null)));
+    const acum = (nome, l) => {
+      const ok = (l || []).filter((r) => Number.isFinite(num(r.valor)));
+      if (ok.length < 12) return { nome, valor: null, ref: "indisponível" };
+      const u = ok.slice(-12);
+      const v = (u.reduce((a, r) => a * (1 + num(r.valor) / 100), 1) - 1) * 100;
+      return { nome, valor: fmt(v, 2) + "%", ref: "12m até " + mesRef(u[11].data) };
+    };
+    const ultimo = (l) => { const ok = (l || []).filter((r) => Number.isFinite(num(r.valor))); return ok.length ? ok[ok.length - 1] : null; };
+    const d = ultimo(dol), s = ultimo(selic);
+    const itens = [
+      { nome: "Dólar (PTAX)", valor: d ? "R$ " + fmt(num(d.valor), 4) : null, ref: d ? "venda em " + diaRef(d.data) : "indisponível", destaque: true },
+      { nome: "Selic", valor: s ? fmt(num(s.valor), 2) + "% a.a." : null, ref: s ? "meta em " + diaRef(s.data) : "indisponível", destaque: true },
+      acum("IPCA", ipca), acum("IGP-M", igpm), acum("IPC-DI", ipcdi)
+    ];
+    if (itens.every((x) => x.valor == null)) throw new Error("sem dados");
+    return { itens };
+  }
+
+  async function lerVendasSemana() {
+    const A = window.ComercialApp;
+    if (!A || typeof window.siengeFetchWithRetry !== "function") throw new Error("sem Sienge");
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const seg = new Date(hoje); seg.setDate(hoje.getDate() - ((hoje.getDay() + 6) % 7));
+    const dia1 = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+    const desde = seg < dia1 ? seg : dia1; // semana pode começar no mês anterior
+    const busca = new Date(desde); busca.setDate(desde.getDate() - 15); // contrato pode ter data anterior à emissão
+    const ini = iso(busca), fim = iso(hoje), dHoje = iso(hoje), dSeg = iso(seg), dMes = iso(dia1);
+    // Uma consulta por vez e sem engolir erro (o paginasSienge troca erro por lista vazia e a home mostrava 0).
+    const todas = async (base) => {
+      let out = [], off = 0;
+      for (;;) {
+        const r = await window.siengeFetchWithRetry(base + "&limit=200&offset=" + off, 5);
+        const l = (r && r.results) || [];
+        out = out.concat(l);
+        if (l.length < 200) return out;
+        off += 200;
+      }
+    };
+    // 10/12/2026: com o batimento de hoje no banco (comercial_batimento, 7h), do Sienge só o dia de hoje.
+    let l2, l3 = [], l4 = [], canc;
+    const V = window.IntegraCelularVendas;
+    const meta = V && window.sb ? await V.metaBatimento().catch(() => null) : null;
+    if (meta && meta.date === dHoje && meta.done) {
+      const ids = [];
+      for (let d = new Date(busca.getFullYear(), busca.getMonth(), 1); d <= hoje; d.setMonth(d.getMonth() + 1)) ids.push(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"));
+      const r = await window.sb.from("comercial_batimento").select("vendas, distratos").in("id", ids);
+      if (r.error) throw r.error;
+      const doBanco = { v: [], d: [] };
+      (r.data || []).forEach((x) => { doBanco.v.push(...(x.vendas || [])); doBanco.d.push(...(x.distratos || [])); });
+      const [h2, h3, h4, hc] = await Promise.all([
+        todas(`/sales-contracts?situation=2&initialIssueDate=${dHoje}&finalIssueDate=${dHoje}`),
+        todas(`/sales-contracts?situation=3&initialIssueDate=${dHoje}&finalIssueDate=${dHoje}`),
+        todas(`/sales-contracts?situation=4&initialIssueDate=${dHoje}&finalIssueDate=${dHoje}`),
+        todas(`/sales-contracts?situation=3&initialCancelDate=${dHoje}&finalCancelDate=${dHoje}`)
+      ]);
+      // Hoje vem do Sienge (o batimento é das 7h); o resto, do banco.
+      l2 = h2.concat(h3, h4, doBanco.v.filter((c) => A.diaDaVenda(c) !== dHoje));
+      canc = hc.concat(doBanco.d.filter((c) => A.diaDoDistrato(c) !== dHoje));
+    } else {
+      if (V) V.pedirBatimento();
+      l2 = await todas(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`);
+      l3 = await todas(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`);
+      l4 = await todas(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`);
+      canc = await todas(`/sales-contracts?situation=3&initialCancelDate=${iso(desde)}&finalCancelDate=${fim}`);
+    }
+    const contar = (lista, diaDe) => {
+      const vistos = new Set(), r = { hoje: 0, semana: 0, mes: 0, emp: { hoje: {}, semana: {}, mes: {} } };
+      const soma = (p, c, q) => {
+        const e = A.resolveEnterprise(c), id = String(e.enterpriseId || e.name || "?");
+        const o = r.emp[p][id] || (r.emp[p][id] = { nome: e.name && e.name !== id ? e.name : (A.prodLabel ? A.prodLabel(id, e.name) : id), n: 0 });
+        o.n += q;
+      };
+      lista.forEach((c) => {
+        const id = String(c && c.id != null ? c.id : "");
+        if (!id || vistos.has(id)) return;
+        vistos.add(id);
+        const d = diaDe(c);
+        if (!d || d > dHoje) return;
+        const q = A.contractQty(c);
+        if (d === dHoje) { r.hoje += q; soma("hoje", c, q); }
+        if (d >= dSeg) { r.semana += q; soma("semana", c, q); }
+        if (d >= dMes) { r.mes += q; soma("mes", c, q); }
+      });
+      return r;
+    };
+    const vendas = contar(l2.concat(l3, l4), (c) => A.diaDaVenda(c)), distratos = contar(canc, (c) => A.diaDoDistrato(c));
+    // Por empreendimento e período: { id: { nome, v, d } }.
+    const emp = {};
+    ["hoje", "semana", "mes"].forEach((p) => {
+      const o = emp[p] = {};
+      [[vendas, "v"], [distratos, "d"]].forEach(([r, k]) => Object.keys(r.emp[p]).forEach((id) => {
+        const x = o[id] || (o[id] = { nome: r.emp[p][id].nome, v: 0, d: 0 });
+        x[k] += r.emp[p][id].n;
+      }));
+    });
+    return {
+      vendas, distratos, emp,
+      desde: String(seg.getDate()).padStart(2, "0") + "/" + String(seg.getMonth() + 1).padStart(2, "0")
+    };
+  }
+
+  async function lerEntregas() {
+    if (!window.IntegraCelularObras || !window.IntegraCelularObras.dadosHome) throw new Error("sem obras");
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const lista = (await window.IntegraCelularObras.dadosHome()).map((x) => {
+      let data = "", dias = null;
+      if (/^\d{4}-\d{2}-\d{2}/.test(String(x.tvo || ""))) {
+        const [a, m, d] = String(x.tvo).slice(0, 10).split("-").map(Number);
+        data = String(d).padStart(2, "0") + "/" + MESES[m - 1] + "/" + a;
+        dias = Math.round((new Date(a, m - 1, d) - hoje) / 864e5);
+      }
+      return Object.assign({}, x, { data, dias });
+    }).filter((x) => x.fis != null || (x.dias != null && x.dias > -180))
+      // da obra mais avançada para a mais recente; sem RAO no fim
+      .sort((a, b) => (b.fis == null ? -1 : b.fis) - (a.fis == null ? -1 : a.fis) || (a.dias == null ? 9e9 : a.dias) - (b.dias == null ? 9e9 : b.dias));
+    return { lista };
+  }
+
+  async function carregarResumo(forcar) {
+    if (resumo.lendo || (!forcar && Date.now() - resumo.quando < 5 * 60e3)) return;
+    resumo.lendo = true; resumo.quando = Date.now();
+    const pinta = () => { if (estado.tela === "inicio") pintar(); };
+    const tarefas = [];
+    // 10/12/2026: mostra na hora o último resultado do dia guardado no aparelho e atualiza por trás.
+    const CHAVE_HOME = "integra-celular-home-vendas-v1";
+    if (podeMod("vendas") && !resumo.vendas) {
+      try { const c = JSON.parse(localStorage.getItem(CHAVE_HOME) || "null"); if (c && c.dia === iso(new Date()) && c.v) { resumo.vendas = c.v; pinta(); } } catch (e) {}
+    }
+    if (podeMod("vendas")) tarefas.push((async () => {
+      for (let i = 0; i < 3; i++) {
+        try {
+          resumo.vendas = await lerVendasSemana();
+          try { localStorage.setItem(CHAVE_HOME, JSON.stringify({ dia: iso(new Date()), v: resumo.vendas })); } catch (e) {}
+          return;
+        }
+        catch (e) { console.warn("[home] vendas: " + ((e && e.message) || e)); if (i < 2) await new Promise((ok) => setTimeout(ok, 4000 * (i + 1))); }
+      }
+      if (!resumo.vendas || resumo.vendas.erro) resumo.vendas = { erro: true };
+      resumo.quando = Date.now() - 4 * 60e3; // tenta de novo em 1 minuto
+    })().then(pinta));
+    if (podeMod("cobranca") && window.IntegraCelularCobranca && window.IntegraCelularCobranca.resumoHome) {
+      const CHAVE_COB = "integra-celular-home-cob-v1";
+      if (!resumo.cob) { try { const c = JSON.parse(localStorage.getItem(CHAVE_COB) || "null"); if (c && c.dia === iso(new Date()) && c.c) { resumo.cob = c.c; pinta(); } } catch (e) {} }
+      tarefas.push(window.IntegraCelularCobranca.resumoHome().then((c) => {
+        resumo.cob = c;
+        try { localStorage.setItem(CHAVE_COB, JSON.stringify({ dia: iso(new Date()), c })); } catch (e) {}
+      }, (e) => { console.warn("[home] cobrança: " + ((e && e.message) || e)); if (!resumo.cob) resumo.cob = { erro: true }; }).then(pinta));
+    }
+    if (macroVisivel() && !resumo.macro) {
+      try { const c = JSON.parse(localStorage.getItem(CHAVE_MACRO) || "null"); if (c && c.dia === iso(new Date()) && c.m) { resumo.macro = c.m; pinta(); } } catch (e) {}
+    }
+    if (macroVisivel()) tarefas.push(lerMacro().then((m) => {
+      resumo.macro = m;
+      try { localStorage.setItem(CHAVE_MACRO, JSON.stringify({ dia: iso(new Date()), m })); } catch (e) {}
+    }, () => { if (!resumo.macro) resumo.macro = { erro: true }; }).then(pinta));
+    if (podeMod("obras")) tarefas.push((async () => {
+      if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
+      return lerEntregas();
+    })().then((o) => { resumo.obras = o; }, () => { resumo.obras = { erro: true }; }).then(pinta));
+    await Promise.all(tarefas);
+    resumo.lendo = false;
+  }
+
+  const TITULOS = { inicio: "Moura Leite", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", cobranca: "Cobrança", juridico: "Jurídico" };
+
+  /* 10/12/2026: a barra de baixo tem sempre 4 módulos (além do Início), ou todos se a pessoa tiver menos.
+     Primeiro os que ela marcou com ★ no menu ☰ (na ordem do "Organizar"); as vagas que sobram são preenchidas
+     sozinhas com os módulos em que ela passa mais tempo (medido neste aparelho, por usuário). */
+  const MAX_FAV = 4;
+  const email = () => String((estado.usuario && estado.usuario.email) || "").toLowerCase();
+  const chaveFav = () => "integra-celular-favoritos:" + email();
+  const chaveUso = () => "integra-celular-uso:" + email();
+  function favoritos() {
+    const ids = liberados().map((m) => m.id);
+    let lista = null;
+    try { lista = JSON.parse(localStorage.getItem(chaveFav()) || "null"); } catch (e) { lista = null; }
+    if (!Array.isArray(lista)) lista = [];
+    return lista.filter((id, i) => ids.includes(id) && lista.indexOf(id) === i).slice(0, MAX_FAV);
+  }
+
+  // Tempo de uso por módulo (ms), só com o app aberto na tela; cada trecho conta no máximo 30 min.
+  function lerUso() { try { return JSON.parse(localStorage.getItem(chaveUso()) || "{}") || {}; } catch (e) { return {}; } }
+  const uso = { tela: null, desde: 0, rank: null };
+  function marcarUso() {
+    if (uso.tela && uso.tela !== "inicio" && uso.desde && estado.usuario) {
+      const ms = Math.min(Date.now() - uso.desde, 30 * 60000);
+      if (ms > 1000) { const u = lerUso(); u[uso.tela] = (u[uso.tela] || 0) + ms; try { localStorage.setItem(chaveUso(), JSON.stringify(u)); } catch (e) {} }
+    }
+    uso.tela = document.hidden || !estado.usuario || estado.parceiro ? null : estado.tela;
+    uso.desde = Date.now();
+  }
+  document.addEventListener("visibilitychange", marcarUso);
+  window.addEventListener("pagehide", marcarUso);
+  // A ordem automática é calculada uma vez por abertura do app, para a barra não mudar enquanto a pessoa usa.
+  function rankUso() {
+    if (!uso.rank) {
+      const u = lerUso(), ids = MODULOS.map((m) => m.id);
+      uso.rank = ids.slice().sort((a, b) => (u[b] || 0) - (u[a] || 0) || ids.indexOf(a) - ids.indexOf(b));
+    }
+    return uso.rank;
+  }
+  /** A barra de baixo: favoritos + os mais usados até completar 4. auto = ids preenchidos sozinhos. */
+  function barra() {
+    const favs = favoritos(), ids = liberados().map((m) => m.id);
+    const auto = rankUso().filter((id) => ids.includes(id) && !favs.includes(id)).slice(0, Math.max(0, MAX_FAV - favs.length));
+    return { favs, auto, todos: favs.concat(auto) };
+  }
+  function guardarFav(lista) { try { localStorage.setItem(chaveFav(), JSON.stringify(lista.slice(0, MAX_FAV))); } catch (e) {} }
+  const INICIO = { id: "inicio", nome: "Início", icone: "🏠" };
+
+  function htmlNav() {
+    const novas = estado.carregouVistorias ? contarNovas() : 0;
+    const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
+    return [INICIO].concat(barra().todos.map((id) => porId[id])).map((m) => `<button type="button" data-ir="${m.id}" class="${estado.tela === m.id ? "on" : ""}">
+        <span class="nav-ic">${m.icone}</span>${esc(m.nome)}${m.id === "vistoria" && novas ? `<span class="nav-qtd">${novas}</span>` : ""}
+      </button>`).join("");
+  }
+
+  /* 10/12/2026: menu limpo (ícone, nome e ★). A ordem da barra de baixo muda no modo "Organizar": setas discretas
+     em cada favorito; "Pronto" volta ao menu normal. */
+  let organizando = false;
+  const SETA = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d < 0 ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  function htmlGaveta() {
+    const novas = estado.carregouVistorias ? contarNovas() : 0;
+    const favs = favoritos();
+    if (favs.length < 2) organizando = false;
+    const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
+    const item = (m, fav, auto) => `<div class="gav-linha" data-mod="${m.id}">
+        <button type="button" data-ir="${m.id}" class="gav-item${estado.tela === m.id ? " on" : ""}">
+          <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}${auto ? `<small class="gav-auto">mais usado</small>` : ""}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd">${novas}</span>` : ""}
+        </button>
+        ${m.id === "inicio" ? "" : `<button type="button" class="gav-estrela${fav ? " on" : ""}" data-fav="${m.id}" aria-label="${fav ? "Tirar dos favoritos" : "Pôr nos favoritos"}">${fav ? "★" : "☆"}</button>`}
+      </div>`;
+    const ordem = (m, pos) => `<div class="gav-ord">
+        <span class="gav-pos">${pos + 1}</span><span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}</span>
+        <button type="button" class="gav-seta" data-mover="${m.id}" data-dir="-1" aria-label="Subir ${esc(m.nome)}"${pos === 0 ? " disabled" : ""}>${SETA(-1)}</button>
+        <button type="button" class="gav-seta" data-mover="${m.id}" data-dir="1" aria-label="Descer ${esc(m.nome)}"${pos === favs.length - 1 ? " disabled" : ""}>${SETA(1)}</button>
+      </div>`;
+    const B = barra();
+    const outros = liberados().filter((m) => !B.todos.includes(m.id));
+    const cab = `<div class="gav-sec gav-sec-fav"><span>Barra de baixo <small>${favs.length ? favs.length + " escolhido" + (favs.length > 1 ? "s" : "") : "automática"}</small></span>${favs.length >= 2 ? `<button type="button" class="gav-org${organizando ? " on" : ""}" id="gav-org">${organizando ? "Pronto" : "Organizar"}</button>` : ""}</div>`;
+    const corpoFav = organizando ? `<div class="gav-ordem">${favs.map((id, i) => ordem(porId[id], i)).join("")}</div><p class="gav-vazio">As setas mudam a ordem na barra de baixo.</p>`
+      : favs.map((id) => item(porId[id], true)).join("") + B.auto.map((id) => item(porId[id], false, true)).join("") +
+        (B.auto.length ? `<p class="gav-vazio">Sem ★, a barra completa sozinha com os módulos que você mais usa. Toque na ☆ para fixar.</p>` : "");
+    return item(INICIO, false) + cab + `<div class="gav-favs" id="gav-favs">${corpoFav}</div>` +
+      (outros.length && !organizando ? `<div class="gav-sec">Outros módulos</div>` + outros.map((m) => item(m, false)).join("") : "") +
+      `<p class="gav-aviso" id="gav-aviso" hidden></p>`;
+  }
+
+  /** Repinta só o menu e a barra de baixo (sem recarregar a tela aberta). */
+  function pintarMenus() {
+    const lista = document.getElementById("gav-lista"), nav = raiz.querySelector(".nav-inf");
+    if (lista) lista.innerHTML = htmlGaveta();
+    if (nav) nav.innerHTML = htmlNav();
+    ligarMenus();
+  }
+
+  function ligarMenus() {
+    raiz.querySelectorAll("#gav-lista [data-ir], .nav-inf [data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
+    raiz.querySelectorAll("[data-fav]").forEach((b) => {
+      b.onclick = () => {
+        const id = b.getAttribute("data-fav"), favs = favoritos();
+        if (favs.includes(id)) { guardarFav(favs.filter((x) => x !== id)); uso.rank = null; }
+        else if (favs.length >= MAX_FAV) {
+          const av = document.getElementById("gav-aviso");
+          if (av) { av.textContent = `A barra tem até ${MAX_FAV} favoritos. Tire a ★ de um para pôr outro.`; av.hidden = false; }
+          return;
+        } else guardarFav(favs.concat(id));
+        pintarMenus();
+      };
+    });
+    const org = document.getElementById("gav-org");
+    if (org) org.onclick = () => { organizando = !organizando; pintarMenus(); };
+    raiz.querySelectorAll("[data-mover]").forEach((b) => {
+      b.onclick = () => {
+        const favs = favoritos(), i = favs.indexOf(b.getAttribute("data-mover")), j = i + Number(b.getAttribute("data-dir"));
+        if (i < 0 || j < 0 || j >= favs.length) return;
+        [favs[i], favs[j]] = [favs[j], favs[i]];
+        guardarFav(favs);
+        pintarMenus();
+      };
+    });
+  }
+
+  /** Monta a tela atual: cabeçalho, conteúdo e o menu inferior (Início + módulos liberados). */
+  /** Modo parceiro (e-mail de fora da empresa): só o portal da parceria, sem menu, sem Sienge e sem banco. */
+  function pintarParceiro() {
+    estado.tela = "parceiros";
+    raiz.innerHTML = `<header>
+        <img src="/vistoria-app/icone-192.png?v=2" alt="">
+        <div class="tit"><b>Portal do parceiro</b><span>${esc(estado.usuario.email)}</span></div>
+        <button type="button" id="sair">Sair</button>
+      </header>
+      <main><div id="pc-root"></div></main>`;
     document.getElementById("sair").onclick = sair;
-    document.getElementById("atualizar").onclick = recarregar;
-    raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { estado.aba = b.getAttribute("data-aba"); pintar(); }; });
+    if (window.IntegraCelularParceiros) window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: true });
+  }
+
+  function pintar() {
+    if (estado.parceiro) { pintarParceiro(); return; }
+    const mods = liberados();
+    if (estado.tela !== "inicio" && !mods.some((m) => m.id === estado.tela)) estado.tela = "inicio";
+    let conteudo = "";
+    if (estado.tela === "vistoria") conteudo = htmlVistoria();
+    else if (estado.tela === "vendas") conteudo = `<div id="vd-root"></div>`;
+    else if (estado.tela === "risco") conteudo = `<div id="rk-root"></div>`;
+    else if (estado.tela === "obras") conteudo = `<div id="ob-root"></div>`;
+    else if (estado.tela === "mkt") conteudo = `<div id="mk-root"></div>`;
+    else if (estado.tela === "estoque") conteudo = `<div id="es-root"></div>`;
+    else if (estado.tela === "compras") conteudo = `<div id="cp-root"></div>`;
+    else if (estado.tela === "parceiros") conteudo = `<div id="pc-root"></div>`;
+    else if (estado.tela === "financiamento") conteudo = `<div id="fi-root"></div>`;
+    else if (estado.tela === "cobranca") conteudo = `<div id="cb-root"></div>`;
+    else if (estado.tela === "juridico") conteudo = `<div id="jr-root"></div>`;
+    else conteudo = htmlInicio();
+    raiz.innerHTML = `<header>
+        <button type="button" class="menu-btn" id="menu-abrir" aria-label="Abrir menu">☰</button>
+        <img src="/vistoria-app/icone-192.png?v=2" alt="">
+        <div class="tit"><b>${esc(TITULOS[estado.tela] || "Moura Leite")}</b><span>${esc(estado.usuario.email)}</span></div>
+      </header>
+      <div class="gav-fundo" id="gav-fundo" hidden></div>
+      <aside class="gaveta" id="gaveta" aria-hidden="true">
+        <div class="gav-topo">
+          <img src="/vistoria-app/icone-192.png?v=2" alt="">
+          <div><b>${esc(estado.usuario.nome || "Integra")}</b><span>${esc(estado.usuario.email)}</span></div>
+          <button type="button" class="gav-fechar" id="gav-fechar" aria-label="Fechar menu">✕</button>
+        </div>
+        <div class="gav-lista" id="gav-lista">${htmlGaveta()}</div>
+        <button type="button" class="gav-sair" id="sair">Sair</button>
+      </aside>
+      <main class="com-nav">${conteudo}</main>
+      <nav class="nav-inf">${htmlNav()}</nav>`;
+    document.getElementById("sair").onclick = sair;
+    const gav = document.getElementById("gaveta"), fundo = document.getElementById("gav-fundo");
+    const menu = (abrir) => { gav.classList.toggle("aberta", abrir); gav.setAttribute("aria-hidden", abrir ? "false" : "true"); fundo.hidden = !abrir; };
+    document.getElementById("menu-abrir").onclick = () => menu(true);
+    document.getElementById("gav-fechar").onclick = () => menu(false);
+    fundo.onclick = () => menu(false);
+    raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
+    ligarMenus();
+    if (estado.tela === "inicio") carregarResumo();
+    raiz.querySelectorAll("[data-per]").forEach((b) => { b.onclick = () => { resumo.per = b.getAttribute("data-per"); pintar(); }; });
+    const olhoMacro = document.getElementById("ini-macro-olho");
+    if (olhoMacro) olhoMacro.onclick = () => {
+      const ver = !macroVisivel();
+      try { localStorage.setItem(CHAVE_MACRO_VER, ver ? "1" : "0"); } catch (e) {}
+      pintar();
+      if (ver && (!resumo.macro || resumo.macro.erro)) { resumo.macro = null; pintar(); lerMacro().then((m) => { resumo.macro = m; try { localStorage.setItem(CHAVE_MACRO, JSON.stringify({ dia: iso(new Date()), m })); } catch (e) {} }, () => { resumo.macro = { erro: true }; }).then(() => { if (estado.tela === "inicio") pintar(); }); }
+    };
+    raiz.querySelectorAll("[data-rk]").forEach((b) => { b.onclick = () => { resumo.rk = b.getAttribute("data-rk"); pintar(); }; });
+    raiz.querySelectorAll("[data-obra-ini]").forEach((b) => {
+      b.onclick = () => { if (window.IntegraCelularObras) window.IntegraCelularObras.abrirObra(b.getAttribute("data-obra-ini")); irPara("obras"); };
+    });
+    if (estado.tela === "vistoria") {
+      document.getElementById("atualizar").onclick = recarregar;
+      raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { estado.aba = b.getAttribute("data-aba"); pintar(); }; });
+    }
+    if (estado.tela === "vendas" && window.IntegraCelularVendas) {
+      window.IntegraCelularVendas.abrir(document.getElementById("vd-root"));
+    }
+    if (estado.tela === "risco" && window.IntegraCelularRisco) {
+      window.IntegraCelularRisco.abrir(document.getElementById("rk-root"));
+    }
+    if (estado.tela === "obras" && window.IntegraCelularObras) {
+      window.IntegraCelularObras.abrir(document.getElementById("ob-root"));
+    }
+    if (estado.tela === "mkt" && window.IntegraCelularMkt) {
+      window.IntegraCelularMkt.abrir(document.getElementById("mk-root"));
+    }
+    if (estado.tela === "estoque" && window.IntegraCelularEstoque) {
+      window.IntegraCelularEstoque.abrir(document.getElementById("es-root"));
+    }
+    if (estado.tela === "compras" && window.IntegraCelularCompras) {
+      window.IntegraCelularCompras.abrir(document.getElementById("cp-root"));
+    }
+    if (estado.tela === "financiamento" && window.IntegraCelularFinanciamento) {
+      window.IntegraCelularFinanciamento.abrir(document.getElementById("fi-root"));
+    }
+    if (estado.tela === "cobranca" && window.IntegraCelularCobranca) {
+      window.IntegraCelularCobranca.abrir(document.getElementById("cb-root"));
+    }
+    if (estado.tela === "juridico" && window.IntegraCelularJuridico) {
+      window.IntegraCelularJuridico.abrir(document.getElementById("jr-root"));
+    }
+    if (estado.tela === "parceiros" && window.IntegraCelularParceiros) {
+      window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: false, admin: estado.admin });
+    }
+  }
+
+  /** Troca de aba pelo endereço (#vistoria, #vendas): o botão Voltar do celular também funciona. */
+  function irPara(tela) {
+    const alvo = tela && tela !== "inicio" ? "#" + tela : "#";
+    if (window.location.hash === alvo || (alvo === "#" && !window.location.hash)) { estado.tela = tela || "inicio"; abrirTela(); return; }
+    window.location.hash = alvo === "#" ? "" : alvo;
+  }
+  window.addEventListener("hashchange", () => {
+    if (!estado.usuario || estado.parceiro) return;
+    estado.tela = String(window.location.hash || "").replace(/^#/, "") || "inicio";
+    abrirTela();
+  });
+
+  async function abrirTela() {
+    marcarUso();
+    if (estado.tela === "vistoria" && !estado.carregouVistorias) {
+      raiz.querySelector("main") && (raiz.querySelector("main").innerHTML = `<div class="carregando"><div class="giro"></div>Carregando vistorias…</div>`);
+      try { await carregarVistorias(); } catch (e) { telaAviso("Não foi possível carregar as vistorias", (e && e.message) || String(e)); return; }
+    }
+    pintar();
+    window.scrollTo(0, 0);
   }
 
   async function recarregar() {
+    if (estado.tela !== "vistoria") { try { await carregarVistorias(); } catch (e) {} pintar(); return; }
     const b = document.getElementById("atualizar");
     if (b) { b.disabled = true; b.textContent = "Atualizando…"; }
     try {
@@ -239,24 +897,44 @@
     }
     if (!estado.conta) { telaEntrar(); return; }
     const email = String(estado.conta.username || "").trim().toLowerCase();
+    // 10/12/2026: parceiro (convidado no Entra ID, e-mail de fora): só o portal da parceria, pelo /api/parceiro.
+    if (!/@mouraleite\.com(\.br)?$/.test(email)) {
+      estado.parceiro = true;
+      estado.usuario = { email, nome: estado.conta.name || email };
+      pintarParceiro();
+      return;
+    }
     try {
       await esperarDados();
       const u = await lerUsuario(email);
       const ativo = u && (!u.status || String(u.status).toUpperCase() !== "INATIVO");
-      if (!u || !ativo || !u.check_construction) {
-        telaAviso("Acesso não liberado", "Seu usuário não está liberado como vistoriador no Integra. Peça ao administrador para marcar o seu cadastro como de construção.");
+      if (!u || !ativo) {
+        telaAviso("Acesso não liberado", "Seu usuário não está ativo no Integra. Peça ao administrador para liberar o seu cadastro.");
         return;
       }
-      estado.usuario = { email: String(u.email || email).toLowerCase(), nome: u.name || estado.conta.name || email };
-      await carregarVistorias();
-      pintar();
+      estado.usuario = Object.assign({}, u, { email: String(u.email || email).toLowerCase(), nome: u.name || estado.conta.name || email });
+      const perfil = u.profile_name || u.perfil || "";
+      estado.admin = String(perfil).trim().toUpperCase() === "ADMINISTRADOR";
+      try { estado.perms = await lerPermissoes(perfil); } catch (e) { estado.perms = {}; }
+      const mods = liberados();
+      if (!mods.length) {
+        telaAviso("Acesso não liberado", "Seu perfil no Integra ainda não tem nenhum menu liberado para o celular (Vistoria ou Dashboard Comercial). Peça ao administrador.");
+        return;
+      }
+      // Só um módulo (ex.: vistoriador): abre direto nele, como o app de vistorias fazia.
+      const pedido = String(window.location.hash || "").replace(/^#/, "");
+      estado.tela = mods.some((m) => m.id === pedido) ? pedido : (mods.length === 1 ? mods[0].id : "inicio");
+      if (mods.some((m) => m.id === "vistoria")) { try { await carregarVistorias(); } catch (e) {} }
+      await abrirTela();
     } catch (e) {
-      telaAviso("Não foi possível carregar as vistorias", (e && e.message) || String(e));
+      telaAviso("Não foi possível abrir o Integra", (e && e.message) || String(e));
     }
   }
 
   // Volta para o app (por exemplo, depois de enviar uma vistoria): atualiza a lista.
-  window.addEventListener("pageshow", (ev) => { if (ev.persisted && estado.usuario) recarregar(); });
+  window.addEventListener("pageshow", (ev) => {
+    if (ev.persisted && estado.usuario && liberados().some((m) => m.id === "vistoria")) recarregar();
+  });
 
   iniciar();
 })();

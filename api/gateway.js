@@ -6,7 +6,21 @@ const rotas = {
   "github-leitura": require("./_lib/github-leitura"),
   "central-email-enviar": require("./_lib/central-email-enviar"),
   "remessa-avulsa-email": require("./_lib/remessa-avulsa-email"),
+  "compromissario-prefeitura-email": require("./_lib/compromissario-prefeitura-email"),
+  "tag-aprovada-email": require("./_lib/tag-aprovada-email"),
+  "reneg-liberacao-email": require("./_lib/reneg-liberacao-email"),
   "central-email-confirmacoes": require("./_lib/central-email-confirmacoes"),
+  // Público adimplentes/quitados da Central de e-mail (Posição de Estoque do Comercial).
+  "central-email-publico": require("./_lib/central-email-publico"),
+  // Rotina automática (cron a cada 30 min): lê confirmações e respostas dos clientes. Fora do ROTAS_COM_LOGIN:
+  // protegida pelo CRON_SECRET dentro da própria rota.
+  "central-email-respostas": require("./_lib/central-email-confirmacoes"),
+  // Caixa recebimentos@: respostas de clientes na home do operador (login) e rotina de leitura (cron, CRON_SECRET).
+  "caixa-recebimentos": require("./_lib/caixa-recebimentos"),
+  "caixa-recebimentos-rotina": require("./_lib/caixa-recebimentos"),
+  // Dommus Conecta (WhatsApp oficial): envio pela Central e pela Agenda (login) e rotina das respostas (cron).
+  "dommus": require("./_lib/dommus"),
+  "dommus-rotina": require("./_lib/dommus"),
   // Imagem de rastreio de abertura: pública (leitor de e-mail do cliente), protegida pela assinatura do id.
   "email-aberto": require("./_lib/email-aberto"),
   "sienge-builder-proxy": require("./_lib/sienge-builder-proxy"),
@@ -28,17 +42,37 @@ const rotas = {
   "reembolso-batimento": require("./_lib/morning-warmup"),
   "antecipacoes-batimento": require("./_lib/morning-warmup"),
   "remessa-avulsa-batimento": require("./_lib/morning-warmup"),
+  "remessa-avulsa-auto": require("./_lib/morning-warmup"),
+  "relatorio-inicio-semanal": require("./_lib/morning-warmup"),
+  "relatorio-envio-teste": require("./_lib/morning-warmup"),
+  // Risco de distrato do Integra no celular: rotina das 7h (CRON_SECRET) e botão Atualizar do app (login).
+  "risco-cancelamento": require("./_lib/morning-warmup"),
+  "marketing-budget-celular": require("./_lib/morning-warmup"),
+  // 10/12/2026: batimento de vendas e distratos (comercial_batimento): rotina das 7h e pedido do app (login).
+  "comercial-batimento": require("./_lib/morning-warmup"),
   "estoque-batimento": require("./_lib/estoque-batimento"),
   "rydoo-email": require("./_lib/rydoo-email"),
   // Login Microsoft -> token do Supabase. Confere o login dentro da própria rota (sempre bloqueia).
   "supabase-token": require("./_lib/supabase-token"),
+  "orion-parecer": require("./_lib/orion-parecer"),
+  "orion-urbanistico-email": require("./_lib/orion-urbanistico-email"),
   // Publicar na produção: confere login + perfil ADMINISTRADOR dentro da própria rota.
   "publicar": require("./_lib/publicar"),
+  // Blocos interligados do pedido de envio: confere o login dentro da própria rota (e responde ao CORS das bolhas).
+  "envio-blocos": require("./_lib/envio-blocos"),
+  // Book de resultados: PowerPoint → PDF pelo Microsoft 365 (confere o login dentro da própria rota).
+  "book-pdf": require("./_lib/book-pdf"),
   // Link público da vistoria (cliente sem login): fica FORA do ROTAS_COM_LOGIN de propósito.
   // Protegido pelo id da vistoria + conferências na própria rota (status, caminho das fotos, limite por IP).
   "vistoria-publica": require("./_lib/vistoria-publica"),
   // Arquivos do bucket privado (link /arquivo?p=...): confere o token do Supabase (cookie) dentro da própria rota.
-  "arquivo": require("./_lib/arquivo")
+  "arquivo": require("./_lib/arquivo"),
+  // Portal do parceiro no celular: fica FORA do ROTAS_COM_LOGIN de propósito (lá só entra @mouraleite).
+  // Confere o login Microsoft dentro da própria rota e só libera e-mail cadastrado em parceiros_acesso.
+  "parceiro": require("./_lib/parceiro"),
+  // Área do cliente (comprador): fica FORA do ROTAS_COM_LOGIN de propósito. Login por CPF + código enviado ao
+  // e-mail do Sienge, sessão própria e conferência do dono de cada título dentro da própria rota.
+  "cliente": require("./_lib/cliente")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
@@ -48,9 +82,9 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 // proxy-download fica fora: o boleto/extrato abre numa aba nova, que não leva o login. Ele só aceita
 // links do próprio Sienge (que já trazem a chave do relatório), então não serve de passagem para outros sites.
 const ROTAS_COM_LOGIN = new Set([
-  "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "remessa-avulsa-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
+  "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email"
 ]);
 
 module.exports.config = {

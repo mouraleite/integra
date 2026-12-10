@@ -607,7 +607,7 @@ function toRad(Value) {
     const irParaApp = (ev) => {
         if (ev) { ev.preventDefault(); ev.stopImmediatePropagation(); }
         if (watchId) navigator.geolocation.clearWatch(watchId);
-        window.location.href = '/vistoria-app/';
+        window.location.href = '/vistoria-app/#vistoria';
     };
     document.addEventListener('DOMContentLoaded', () => {
         const voltar = document.getElementById('btn-voltar');

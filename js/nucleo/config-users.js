@@ -88,6 +88,17 @@ window.currentUserCityRuleIds = function() {
   const rules = (typeof AppState !== "undefined" && AppState.rules)
     || (window.AppState && window.AppState.rules)
     || {};
+  // Chamada uma vez por cliente no dashboard/fila: o resultado fica em cache por 3 s (mesmo usuário, mesmas regras).
+  const u = window.crmUsuarioEfetivo();
+  const quem = u ? String(u.email || "") + "|" + String(u.name || "") + "|" + String(u.sienge_user || "") : "";
+  const c = window._crmCidadesUsuarioCache;
+  if (c && c.quem === quem && c.rules === rules && Date.now() - c.t < 3000) return c.ids;
+  const ids = window._currentUserCityRuleIdsCalcular(rules);
+  window._crmCidadesUsuarioCache = { quem, rules, ids, t: Date.now() };
+  return ids;
+};
+
+window._currentUserCityRuleIdsCalcular = function(rules) {
   const ids = new Set();
   Object.keys(rules).forEach(function(key) {
     if (String(key).indexOf("CID_") !== 0) return;
@@ -236,6 +247,12 @@ const ConfigUsersApp = {
       savedPerms.mod_orc = true;
       savedPerms.sub_orc_geral = true;
     }
+    if (!savedPerms.mod_parceiros && Object.keys(savedPerms).some((k) => savedPerms[k] === true && (
+      k === "sub_fin_pc" || k.indexOf("sub_fin_cp_prestacao_") === 0
+      || k.indexOf("sub_fin_cp_parametrizacao_parceiro_") === 0 || k.indexOf("sub_parc_portal_") === 0
+    ))) {
+      savedPerms.mod_parceiros = true;
+    }
     if (!savedPerms.mod_financiamento && (
       savedPerms.sub_fin_finan === true
       || savedPerms.sub_fin_finan_financiamento_acessar === true
@@ -250,6 +267,28 @@ const ConfigUsersApp = {
       || savedPerms.sub_soc_geral_estrutura_societaria_acessar === true
     )) {
       savedPerms.mod_gerencial = true;
+    }
+    // Orçamento › Acompanhamento por área: quem abria a aba pelo Dashboard de orçamento (Análise de orçamento) continua vendo.
+    ["acessar", "visualizar", "editar"].forEach((flag) => {
+      if (savedPerms["sub_orc_geral_acompanhamento_area_" + flag] == null && savedPerms["sub_orion_geral_analise_orcamento_" + flag] === true) {
+        savedPerms["sub_orc_geral_acompanhamento_area_" + flag] = true;
+        savedPerms.mod_orc = true;
+        savedPerms.sub_orc_geral = true;
+      }
+    });
+    // Módulo Viabilidade: Projetos › Viabilidade dava a tela; Premissas da viabilidade dá as Configurações do módulo.
+    if (savedPerms.mod_projetos === true && savedPerms.sub_orion_geral_viabilidades_acessar == null) {
+      savedPerms.sub_orion_geral_viabilidades_acessar = true;
+      savedPerms.sub_orion_geral_viabilidades_visualizar = true;
+    }
+    ["acessar", "visualizar", "editar"].forEach((flag) => {
+      if (savedPerms["sub_viab_geral_config_" + flag] == null && savedPerms["sub_cfg_apoio_premissas_viabilidade_" + flag] === true) savedPerms["sub_viab_geral_config_" + flag] = true;
+    });
+    if (!savedPerms.mod_viabilidade && Object.keys(savedPerms).some((k) => savedPerms[k] === true && (
+      k.indexOf("sub_orion_geral_viabilidades_") === 0 || k.indexOf("sub_orion_geral_acompanhamento_") === 0 || k.indexOf("sub_viab_geral_config_") === 0
+    ))) {
+      savedPerms.mod_viabilidade = true;
+      savedPerms.sub_viab_geral = true;
     }
     if (!savedPerms.mod_vistoria && (
       savedPerms.sub_vist_tela
@@ -406,14 +445,25 @@ const ConfigUsersApp = {
       name: "Engenharia", icon: "hard-hat", key: "mod_eng",
       submodules: [{ name: "Engenharia", key: "sub_eng_geral", actions: [
         { id: "caucao", label: "Gestão de caução", permBase: "sub_eng_geral_caucao" },
-        { id: "custo_obra", label: "Custo obra", permBase: "sub_eng_geral_custo_obra" },
+        { id: "custo_obra", label: "Custo da obra", permBase: "sub_eng_geral_custo_obra" },
         { id: "acompanhamento", label: "Acompanhamento de obra", permBase: "sub_eng_geral_acompanhamento" },
+        { id: "rao", label: "Custo da obra — enviar RAO e relatórios", permBase: "sub_eng_geral_rao" },
         { id: "config", label: "Configurações", permBase: "sub_eng_geral_config" }
       ] }]
     },
     {
       name: "Projetos", icon: "folder", key: "mod_projetos", direct: true,
       submodules: []
+    },
+    {
+      // Viabilidade (09/12/2026): saiu do Órion e de Projetos. As chaves de Viabilidades e Acompanhamento continuam as
+      // do Órion (sub_orion_geral_*), para não perder o que cada perfil já tinha.
+      name: "Viabilidade", icon: "building-2", key: "mod_viabilidade",
+      submodules: [{ name: "Viabilidade", key: "sub_viab_geral", actions: [
+        { id: "viabilidades", label: "Viabilidades", permBase: "sub_orion_geral_viabilidades" },
+        { id: "acompanhamento", label: "Acompanhamento e DFC de empreendimentos", permBase: "sub_orion_geral_acompanhamento" },
+        { id: "config", label: "Configurações (premissas da viabilidade e obras acompanhadas)", permBase: "sub_viab_geral_config" }
+      ] }]
     },
     {
       name: "Vistoria", icon: "camera", key: "mod_vistoria", direct: true,
@@ -445,6 +495,7 @@ const ConfigUsersApp = {
             { id: "followup_cobranca", label: "Follow-up Cobrança", permBase: "sub_fin_cr_followup_cobranca" },
             { id: "recebimentos_webro", label: "Recebimentos Webro" },
             { id: "remessa_avulsa", label: "Remessa avulsa", permBase: "sub_fin_cr_remessa_avulsa" },
+            { id: "honorarios_externos", label: "Honorários externos", permBase: "sub_fin_cr_honorarios_externos" },
             { id: "scod", label: "Scod" },
             { id: "relatorios", label: "Relatórios" },
             { id: "configuracoes", label: "Configurações" }
@@ -456,16 +507,10 @@ const ConfigUsersApp = {
             { id: "assistente_cp", label: "Assistente de Contas a Pagar" },
             { id: "gerar_pagamento", label: "Gerar Pagamento", permBase: "sub_fin_cp_gerar_pagamento" },
             { id: "cartao_credito", label: "Cartão de crédito", permBase: "sub_fin_cp_cartao_credito" },
+            { id: "adiantamentos", label: "Adiantamentos", permBase: "sub_fin_cp_adiantamentos" },
             { id: "titulos_incompletos", label: "Títulos incompletos", permBase: "sub_fin_cp_titulos_incompletos" },
             { id: "consultar_titulo", label: "Consultar título", permBase: "sub_fin_cp_consultar_titulo" },
             { id: "rydoo", label: "Rydoo", permBase: "sub_fin_cp_rydoo" }
-          ]
-        },
-        {
-          name: "Prestação de contas", key: "sub_fin_pc",
-          actions: [
-            { id: "nova_prestacao", label: "Nova prestação", permBase: "sub_fin_cp_prestacao_contas" },
-            { id: "config", label: "Configurações", permBase: "sub_fin_cp_parametrizacao_parceiro" }
           ]
         },
         {
@@ -485,6 +530,32 @@ const ConfigUsersApp = {
         {
           name: "Repactuação", key: "sub_fin_repac",
           actions: [{ id: "repactuacao", label: "Repactuação" }]
+        }
+      ]
+    },
+    {
+      // 09/12/2026: a prestação de contas saiu do Financeiro. As chaves de permissão continuam as mesmas.
+      name: "Parceiros e sócios", icon: "handshake", key: "mod_parceiros",
+      submodules: [
+        {
+          name: "Gestão interna", key: "sub_fin_pc",
+          actions: [
+            { id: "nova_prestacao", label: "Nova prestação", permBase: "sub_fin_cp_prestacao_contas" },
+            { id: "gerar_titulos", label: "Gerar títulos de distribuição no Sienge", permBase: "sub_fin_cp_prestacao_titulos" },
+            { id: "config", label: "Configurações", permBase: "sub_fin_cp_parametrizacao_parceiro" }
+          ]
+        },
+        {
+          name: "Portal do parceiro", key: "sub_parc_portal",
+          actions: [
+            { id: "biblioteca", label: "Biblioteca (ver documentos)", permBase: "sub_parc_portal_biblioteca" },
+            { id: "pub_novos_negocios", label: "Publicar · Novos Negócios e Jurídico (pasta 01)", permBase: "sub_parc_portal_pub_novos_negocios" },
+            { id: "pub_projetos", label: "Publicar · Projetos (pasta 02)", permBase: "sub_parc_portal_pub_projetos" },
+            { id: "pub_comercial", label: "Publicar · Comercial (pastas 03 e 04)", permBase: "sub_parc_portal_pub_comercial" },
+            { id: "pub_financeiro", label: "Publicar · Financeiro (pasta 05)", permBase: "sub_parc_portal_pub_financeiro" },
+            { id: "pub_engenharia", label: "Publicar · Engenharia (pasta 06)", permBase: "sub_parc_portal_pub_engenharia" },
+            { id: "pub_gerente", label: "Publicar · Gerente de conta (pasta 07)", permBase: "sub_parc_portal_pub_gerente" }
+          ]
         }
       ]
     },
@@ -519,7 +590,24 @@ const ConfigUsersApp = {
       submodules: [{ name: "Orçamento", key: "sub_orc_geral", actions: [
         { id: "novo_orcamento", label: "Novo orçamento", permBase: "sub_orc_geral_novo_orcamento" },
         { id: "novo_forecast", label: "Novo forecast", permBase: "sub_orc_geral_novo_forecast" },
-        { id: "acompanhamento", label: "Acompanhamento", permBase: "sub_fin_orc_orcamento" }
+        { id: "acompanhamento", label: "Acompanhamento", permBase: "sub_fin_orc_orcamento" },
+        { id: "acompanhamento_area", label: "Acompanhamento por área", permBase: "sub_orc_geral_acompanhamento_area" }
+      ] }]
+    },
+    {
+      name: "Órion (transição)", icon: "orbit", key: "mod_orion",
+      submodules: [{ name: "Órion (transição)", key: "sub_orion_geral", actions: [
+        { id: "carga", label: "Carga do Órion (só administrador grava)" },
+        { id: "carga_sharepoint", label: "Carga SharePoint (forecasts do relatório 2653; só administrador grava)" },
+        { id: "orcamentos", label: "Orçamentos e forecasts" },
+        { id: "aprovar_orcamentos", label: "Aprovar orçamentos e forecasts" },
+        { id: "resumo_orcamento", label: "Resumo do orçamento" },
+        { id: "analitico_gastos", label: "Analítico de gastos" },
+        { id: "analise_orcamento", label: "Análise de orçamento" },
+        { id: "dfc_gerencial", label: "DFC e DFC gerencial" },
+        { id: "orcado_realizado", label: "Orçado × Realizado" },
+        { id: "book_resultados", label: "Book de resultados (diretoria, gerente financeiro; também sobe os modelos de apresentação)" },
+        { id: "balanco_patrimonial", label: "Balanço Patrimonial gerencial (só administrador sobe a carga do histórico)" }
       ] }]
     },
     {
@@ -598,6 +686,9 @@ const ConfigUsersApp = {
             { id: "doc_padrao", label: "Documentos Padrões" },
             { id: "empresas", label: "Empresas" },
             { id: "indexadores", label: "Indexadores" },
+            { id: "premissas_viabilidade", label: "Premissas compartilhadas e percentuais dos empreendimentos" },
+            { id: "fechamento_meses", label: "Fechamento de meses" },
+            { id: "departamentos_orcamento", label: "Departamentos do orçamento" },
             { id: "motivos_cancelamento", label: "Motivos de cancelamento" },
             { id: "plano_financeiro", label: "Plano Financeiro e Visões" },
             { id: "preambulos", label: "Preâmbulos" },
@@ -1608,8 +1699,7 @@ const ConfigUsersApp = {
       };
 
       window.updateAdvogadoCities = () => {
-          const selectedCompanyCheckboxes = document.querySelectorAll('input[name="umodal-adv-companies"]:checked');
-          const selectedCompanyIds = Array.from(selectedCompanyCheckboxes).map(cb => cb.value);
+          const selectedCompanyIds = window.userModalAdvCompanies();
           let allowedCities = [];
           
           if (selectedCompanyIds.length > 0 && currentAppState && currentAppState.cachedCostCenters) {
@@ -1653,7 +1743,19 @@ const ConfigUsersApp = {
       
       const cityItems = cities.map(c => ({ value: c, label: c }));
 
-      const advCompaniesHtml = buildCheckboxList(companyItems, 'umodal-adv-companies', user ? user.adv_companies : [], 'onchange="window.updateAdvogadoCities()"');
+      const usaMlAdv = !!window.MlMultiSel;
+      const advCompanyIds = new Set(companyItems.map(i => String(i.value)));
+      const advCompaniesSel = ((user && Array.isArray(user.adv_companies)) ? user.adv_companies : []).map(String).filter(id => advCompanyIds.has(id));
+      const advCompaniesHtml = usaMlAdv
+        ? `<div id="umodal-adv-companies-slot"></div>`
+        : buildCheckboxList(companyItems, 'umodal-adv-companies', user ? user.adv_companies : [], 'onchange="window.updateAdvogadoCities()"');
+      // Empresas do advogado no padrão MlEmpresaFilter; sem o componente, cai na lista de checkboxes antiga.
+      window.userModalAdvCompanies = () => {
+          if (usaMlAdv && document.getElementById('umodal-adv-companies')) {
+              return window.MlMultiSel.get('umodal-adv-companies').filter(id => advCompanyIds.has(id));
+          }
+          return Array.from(document.querySelectorAll('input[name="umodal-adv-companies"]:checked')).map(cb => cb.value);
+      };
       const savedAdvCities = (user && Array.isArray(user.adv_cities)) ? user.adv_cities : [];
       const advCityItems = cities.concat(savedAdvCities.filter((c) => !cities.includes(c))).sort().map(c => ({ value: c, label: c }));
       const advCitiesHtml = buildCheckboxList(advCityItems, 'umodal-adv-cities', savedAdvCities);
@@ -1762,8 +1864,8 @@ const ConfigUsersApp = {
               const jaAdmin = typeof window.isCrmAdminProfileName === "function" && window.isCrmAdminProfileName(user && user.profile_name);
               if (!podeMarcar || jaAdmin) return "";
               return '<div style="margin: -4px 0 16px;">' +
-                switchField("umodal-ver-como-admin", !!(user && user.pode_ver_como_admin), "", "Pode ver como administrador") +
-                '<span style="font-size: 0.75rem; color: #9aa0a6; display: block; margin-top: 6px;">O perfil não muda. Ela entra na conta dela e pede para ver como administrador. Aí enxerga todos os acessos, até voltar ao perfil ou fechar o navegador.</span></div>';
+                switchField("umodal-ver-como-admin", !!(user && user.pode_ver_como_admin), "", "Pode assumir como administrador") +
+                '<span style="font-size: 0.75rem; color: #9aa0a6; display: block; margin-top: 6px;">O cadastro não muda. Ela entra na conta dela e clica em Assumir como administrador: passa a ter o papel de administrador de fato (vê e faz tudo), até voltar ao perfil ou fechar o navegador.</span></div>';
             })()}
 
             <div style="display: flex; gap: 16px; margin-bottom: 16px;">
@@ -1799,10 +1901,10 @@ const ConfigUsersApp = {
                
                <div style="display: flex; gap: 16px;">
                    <div style="flex: 1;">
-                      <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.8rem;">Empresas (Cobrança Interna)</label>
+                      ${usaMlAdv ? advCompaniesHtml : `<label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.8rem;">Empresas (Cobrança Interna)</label>
                       <div style="height: 150px; overflow-y: auto; border: 1px solid #e8eaed; border-radius: 6px; padding: 8px; background: #fff;">
                          ${advCompaniesHtml}
-                      </div>
+                      </div>`}
                    </div>
                    <div style="flex: 1;">
                       <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.8rem;">Cidades (Com Carteira Inadimplente)</label>
@@ -1867,6 +1969,20 @@ const ConfigUsersApp = {
       </div>
       `;
       document.body.insertAdjacentHTML('beforeend', modalHtml);
+      if (usaMlAdv && document.getElementById('umodal-adv-companies-slot')) {
+          window.MlMultiSel.montar({
+              id: 'umodal-adv-companies',
+              slot: 'umodal-adv-companies-slot',
+              label: 'Empresas (Cobrança Interna)',
+              largura: '100%',
+              emptyMeansAll: false,
+              emptyLabel: 'Selecione as empresas',
+              literalAll: true,
+              items: companyItems.map(i => ({ id: String(i.value), label: String(i.label).toUpperCase() })),
+              selectedIds: advCompaniesSel,
+              onChange: () => window.updateAdvogadoCities()
+          });
+      }
       this.syncDeptBox();
       this.preencherGestorRelacionamento(false);
       if (!this.isPagadoriaProfile(user && user.profile_name)) {
@@ -1918,7 +2034,9 @@ const ConfigUsersApp = {
       }
       const badgeColor = document.getElementById('umodal-badge-color') ? document.getElementById('umodal-badge-color').value : null;
 
-      const advCompanies = Array.from(document.querySelectorAll('input[name="umodal-adv-companies"]:checked')).map(el => el.value);
+      const advCompanies = typeof window.userModalAdvCompanies === "function"
+        ? window.userModalAdvCompanies()
+        : Array.from(document.querySelectorAll('input[name="umodal-adv-companies"]:checked')).map(el => el.value);
       const advCities = Array.from(document.querySelectorAll('input[name="umodal-adv-cities"]:checked')).map(el => el.value);
       const advCostCenters = Array.from(document.querySelectorAll('input[name="umodal-adv-costcenters"]:checked')).map(el => el.value);
 

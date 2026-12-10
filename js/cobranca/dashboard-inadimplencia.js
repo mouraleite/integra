@@ -880,10 +880,14 @@ const DashboardInadimplencia = (function() {
 
   function aggregateFromLive(clients, f) {
     let base = Array.isArray(clients) ? clients : [];
-    if (typeof window.filterOutHiddenWebro === 'function') {
+    // 02/12/2026: sem filtro, o card usa a mesma base do Sprint (a fila inteira), para fechar com o ponto do
+    // gráfico (o Sprint gravado). Antes ele tirava os Webro ocultos e os centros de custo fora da lista de
+    // empreendimentos, e o "Valor Total" não batia com o Fechamento.
+    const semFiltro = !hasAnyFilter(f);
+    if (!semFiltro && typeof window.filterOutHiddenWebro === 'function') {
       base = window.filterOutHiddenWebro(base, 'fila') || base;
     }
-    const filtered = base.filter(c => clientMatches(c, f));
+    const filtered = semFiltro ? base : base.filter(c => clientMatches(c, f));
     const aging = emptyAging();
     const agingCust = {
       d0_30: new Set(), d31_60: new Set(), d61_90: new Set(), d91_120: new Set(), d120p: new Set()
@@ -1229,9 +1233,15 @@ const DashboardInadimplencia = (function() {
 
     const bindOne = (id, key, openKey, qKey, items) => {
       MlEmpresaFilter.bind(id, {
+        // Abrir/fechar não muda os números: redesenha só a barra de filtros (não os gráficos).
         toggleOpen() {
           filterUi[openKey] = !filterUi[openKey];
-          paint({ keepScroll: true });
+          pintarSoFiltros();
+        },
+        close() {
+          if (!filterUi[openKey]) return;
+          filterUi[openKey] = false;
+          pintarSoFiltros();
         },
         setQuery(q) {
           filterUi[qKey] = q || "";
@@ -1301,11 +1311,26 @@ const DashboardInadimplencia = (function() {
     </div>`;
   }
 
+  let _opcoesFiltro = null;
+
+  function pintarSoFiltros() {
+    const atual = document.getElementById("dash-inad-filtros");
+    if (!atual || !_opcoesFiltro) { paint({ keepScroll: true }); return; }
+    const tmp = document.createElement("div");
+    tmp.innerHTML = renderFilterBar(_opcoesFiltro).trim();
+    const novo = tmp.firstElementChild;
+    atual.replaceWith(novo);
+    if (window.lucide) window.lucide.createIcons({ root: novo });
+    const busca = novo.querySelector(".ml-emp-filter.is-open .ml-emp-filter-search input");
+    if (busca) busca.focus({ preventScroll: true });
+  }
+
   function renderFilterBar(options) {
     const nomeOp = travarOperadora();
+    _opcoesFiltro = options;
     bindFilters(options);
     return `
-      <div class="dash-inad-filters" style="background:white;border-radius:8px;border:1px solid #e2e8f0;box-shadow:0 1px 3px rgba(0,0,0,0.05);padding:18px 20px;margin-bottom:22px;">
+      <div class="dash-inad-filters" id="dash-inad-filtros" style="background:white;border-radius:8px;border:1px solid #e2e8f0;box-shadow:0 1px 3px rgba(0,0,0,0.05);padding:18px 20px;margin-bottom:22px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
           <h3 style="margin:0;font-size:1rem;color:#1e293b;display:flex;align-items:center;gap:8px;">
             <i data-lucide="filter" style="width:18px;color:#105436;"></i> Filtros
@@ -1400,11 +1425,12 @@ const DashboardInadimplencia = (function() {
     });
     const rawValues = recentSnaps.map(s => filteredSnapshotMetric(s, f));
     const liveMetrics = getCurrentMetrics();
-    if (recentSnaps.length && liveMetrics) {
+    // Sem filtro, o último ponto é o gravado (valor e títulos do mesmo registro); com filtro, o ao vivo.
+    if (recentSnaps.length && liveMetrics && hasAnyFilter(f)) {
       if (isChartCount()) {
         const n = metricsQuantity(liveMetrics);
         if (n > 0) rawValues[rawValues.length - 1] = n;
-      } else if (hasAnyFilter(f) && liveMetrics.total_value > 0.01) {
+      } else if (liveMetrics.total_value > 0.01) {
         rawValues[rawValues.length - 1] = liveMetrics.total_value;
       }
     }
@@ -1499,9 +1525,9 @@ const DashboardInadimplencia = (function() {
                 if (snap && snap.is_month_close) label += ' (Fechamento)';
                 if (hasAnyFilter(f)) label += ' · filtrado';
                 else if (!isChartCount()) {
-                  const isLast = i === rawValues.length - 1;
-                  const liveN = (isLast && liveMetrics) ? Number(liveMetrics.total_count) || 0 : 0;
-                  const n = liveN > 0 ? liveN : Number(snap && snap.total_count) || 0;
+                  // Títulos do mesmo registro do valor (antes vinha a contagem ao vivo no último ponto).
+                  const base = sprintBaseline(snap);
+                  const n = Number(base && base.titles) || Number(snap && snap.total_count) || 0;
                   if (n > 0) label += ` · ${n.toLocaleString('pt-BR')} títulos`;
                 }
                 return label;
@@ -1986,7 +2012,9 @@ const DashboardInadimplencia = (function() {
     return [];
   }
 
-  async function gerarRelatorioDiarioPdf() {
+  // opts.janela: aba já aberta no clique (lembrete do Sprint diário). Devolve o texto do Teams quando gera.
+  async function gerarRelatorioDiarioPdf(opts) {
+    opts = opts || {};
     let fila = await listaDaFilaParaSprint();
     if (!fila.length) {
       alert("A fila de cobrança de hoje ainda não está carregada. Abra a Fila de cobrança e espere ela terminar de montar.");
@@ -2716,13 +2744,15 @@ tr.tot td{background:#fff7ed!important;font-weight:800;color:#c2410c;border-top:
 <div style="background: #fff7ed; border-bottom: 3px solid #ea580c; padding: 4px 10px; border-radius: 6px; margin-top: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); height: 8px;"></div>
 </body></html>`;
 
-    const win = window.open('', '_blank');
+    const win = opts.janela && !opts.janela.closed ? opts.janela : window.open('', '_blank');
     if (!win) {
       alert("Navegador bloqueou a abertura da nova aba! Por favor, libere os pop-ups.");
       return;
     }
+    win.document.open();
     win.document.write(html);
     win.document.close();
+    return teamsText;
   }
 
   return {

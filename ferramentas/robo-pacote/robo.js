@@ -212,6 +212,7 @@ async function executarFila(lotes, usuario, email) {
   }
 }
 
+// 08/12/2026: estas funções tinham saído junto com o passo de unidades (05/12) e o robô caía no primeiro pedido.
 function loteValido(l) {
   if (!l || typeof l !== "object") return "Lote não informado.";
   if (!/^[\w-]{4,80}$/.test(String(l.id || ""))) return "Identificação do lote inválida.";
@@ -340,7 +341,7 @@ server.on("error", (e) => {
 server.listen(cfg.PORTA, cfg.HOST, () => {
   console.log("");
   console.log(`ROBÔ DO SIENGE LIGADO (${new Date().toLocaleString("pt-BR")})`);
-  console.log("O Integra (crm-gestao.vercel.app) pega o código do robô sozinho.");
+  console.log("O Integra (integra-mouraleite.vercel.app) pega o código do robô sozinho.");
   console.log(`Se algum dia pedir, o código é: ${TOKEN}`);
   console.log(passos.PRONTO
     ? "Pronto para gerar e aprovar lotes pedidos pelo Integra neste computador."

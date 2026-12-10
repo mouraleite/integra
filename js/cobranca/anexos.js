@@ -484,6 +484,48 @@ async function anexosMultipartBody(fileBlob, filename) {
   return { body, contentType: `multipart/form-data; boundary=${boundary}`, fileName: safeName };
 }
 
+function anexosExtrairMensagemErroCorpo(corpo) {
+  if (corpo == null) return "";
+  if (typeof corpo === "string") {
+    const texto = corpo.trim();
+    if (!texto) return "";
+    try {
+      return anexosExtrairMensagemErroCorpo(JSON.parse(texto)) || texto.slice(0, 400);
+    } catch (e) {
+      return texto.slice(0, 400);
+    }
+  }
+  if (typeof corpo !== "object") return String(corpo).slice(0, 400);
+  const direto = corpo.error || corpo.clientMessage || corpo.developerMessage || corpo.message || corpo.detail || corpo.title;
+  if (direto) return String(direto).trim().slice(0, 400);
+  if (Array.isArray(corpo.errors) && corpo.errors.length) {
+    return corpo.errors.map((item) => {
+      if (item == null) return "";
+      if (typeof item === "string") return item;
+      return item.message || item.clientMessage || item.developerMessage || item.error || "";
+    }).filter(Boolean).join("; ").slice(0, 400);
+  }
+  return "";
+}
+
+async function anexosMensagemErroHttp(res) {
+  const status = res && res.status != null ? res.status : "?";
+  let msg = "";
+  try {
+    const texto = await res.text();
+    msg = anexosExtrairMensagemErroCorpo(texto);
+  } catch (e) {
+    msg = "";
+  }
+  return msg ? ("HTTP " + status + " - " + msg) : ("HTTP " + status);
+}
+
+function anexosMensagemErroXhr(xhr) {
+  const status = xhr && xhr.status != null ? xhr.status : "?";
+  const msg = anexosExtrairMensagemErroCorpo(xhr && xhr.responseText);
+  return msg ? ("HTTP " + status + " - " + msg) : ("HTTP " + status);
+}
+
 // A Vercel recusa requisições acima de ~4,5 MB (HTTP 413). Acima deste tamanho o arquivo
 // vai primeiro para o Firebase Storage e o servidor (/api/sienge-upload) leva ao Sienge.
 const ANEXOS_LIMITE_PROXY = 4 * 1024 * 1024;
@@ -1619,18 +1661,17 @@ function renderAnexosModule(opts) {
         <div class="anexos-filters-grid ${AnexosState.contexto === 'Cliente' ? 'is-cliente' : 'is-unidade'} ${AnexosState.periodoOpen ? 'is-periodo-locked' : ''}">
           ${AnexosState.contexto !== 'Cliente' ? `
             <div class="form-group anexos-field" style="margin:0;">
-              <label>Centro de Custo (Empreendimento)</label>
+              <label for="anexos-cc">Centro de Custo (Empreendimento)</label>
               <div class="anexos-cc-combo">
-                <input type="text" id="anexos-cc" class="form-control anexos-ctrl" placeholder="${AnexosState.periodoOpen ? 'Clique no lote do mapa abaixo…' : 'Digite ID, nome ou escolha na lista...'}"
+                <div id="anexos-cc-slot" data-cc-display="${String(ccDisplay).replace(/"/g, '&quot;')}" style="flex:1;min-width:0;">
+                  ${window.MlSelectUnico ? '' : `<input type="text" id="anexos-cc" class="form-control anexos-ctrl" placeholder="${AnexosState.periodoOpen ? 'Clique no lote do mapa abaixo…' : 'Digite ID, nome ou escolha na lista...'}"
                   value="${String(ccDisplay).replace(/"/g, '&quot;')}"
                   ${AnexosState.periodoOpen ? 'disabled' : ''}
                   onfocus="AnexosApp.openCostCenterList()"
                   oninput="AnexosApp.handleCostCenterAutocomplete(this.value)"
                   onkeydown="if(event.key==='Enter'){event.preventDefault();AnexosApp.buscarUnidades();}"
-                  autocomplete="off">
-                <button type="button" class="btn btn-outline anexos-ctrl anexos-cc-chevron" title="Abrir lista" onclick="AnexosApp.toggleCostCenterList()" ${AnexosState.periodoOpen ? 'disabled' : ''}>
-                  <i data-lucide="chevron-down" style="width:16px;height:16px;"></i>
-                </button>
+                  autocomplete="off" style="width:100%;">`}
+                </div>
                 <button type="button" class="btn btn-primary anexos-ctrl anexos-buscar-btn anexos-buscar-btn-cc ${AnexosState.unidadesLoading ? 'is-loading' : ''}" id="anexos-btn-buscar-cc" onclick="AnexosApp.buscarUnidades()" ${AnexosState.periodoOpen || AnexosState.unidadesLoading ? 'disabled' : ''}>
                   ${anexosBuscarBtnHtml(AnexosState.unidadesLoading, 'Buscar')}
                 </button>
@@ -1861,6 +1902,7 @@ function renderAnexosModule(opts) {
   }
 
   AnexosApp.bindEvents();
+  AnexosApp.montarCcSelect();
   anexosCreateIcons(root);
   AnexosApp.loadTagsAtivas();
   if (!AnexosState.enterprisesLoadStarted) {
@@ -2739,16 +2781,65 @@ const AnexosApp = {
 
   async loadEnterprisesInBackground() {
     if (AnexosState.enterprisesLoaded) return;
-    try {
-      const svc = window.SiengeApiService;
-      if (!svc) return;
-      const raw = typeof svc.getCostCenters === "function"
-        ? await svc.getCostCenters()
-        : (typeof svc.getEnterprises === "function" ? await svc.getEnterprises() : []);
-      AnexosState.enterprises = AnexosApp.filterEnterprisesForAnexos(raw);
-      AnexosState.enterprisesLoaded = true;
-    } catch(e) {
-      console.error("Erro ao carregar empreendimentos:", e);
+    if (AnexosState._enterprisesPromise) return AnexosState._enterprisesPromise;
+    AnexosState._enterprisesPromise = (async () => {
+      try {
+        const svc = window.SiengeApiService;
+        if (!svc) return;
+        const raw = typeof svc.getCostCenters === "function"
+          ? await svc.getCostCenters()
+          : (typeof svc.getEnterprises === "function" ? await svc.getEnterprises() : []);
+        AnexosState.enterprises = AnexosApp.filterEnterprisesForAnexos(raw);
+        AnexosState.enterprisesLoaded = true;
+      } catch(e) {
+        console.error("Erro ao carregar empreendimentos:", e);
+      }
+    })();
+    try { await AnexosState._enterprisesPromise; } finally { AnexosState._enterprisesPromise = null; }
+  },
+
+  /** Itens do Centro de Custo (MlSelectUnico): empreendimentos do Anexos + o CC atual, se não estiver na lista. */
+  ccSelectItems() {
+    const lista = AnexosApp.filterEnterprisesForAnexos(AnexosState.enterprises || []).slice()
+      .sort((a, b) => Number(a.id) - Number(b.id))
+      .map(e => ({ id: String(e.id), label: String(e.name || '') }));
+    const cur = String(AnexosState.cc || '');
+    if (cur && !lista.some(i => i.id === cur)) lista.unshift({ id: cur, label: String(AnexosState.ccName || '') });
+    return lista;
+  },
+
+  /** Centro de Custo no padrão MlSelectUnico. O campo de texto mantém o id "anexos-cc" (lido no resto do módulo). */
+  montarCcSelect() {
+    const slot = document.getElementById('anexos-cc-slot');
+    if (!slot || !window.MlSelectUnico) return;
+    const display = slot.getAttribute('data-cc-display') || '';
+    slot.innerHTML = window.MlSelectUnico.html({
+      id: 'anexos-cc-ml',
+      items: AnexosApp.ccSelectItems(),
+      selectedId: String(AnexosState.cc || ''),
+      placeholder: AnexosState.periodoOpen ? 'Clique no lote do mapa abaixo…' : 'Digite ID, nome ou escolha na lista...'
+    });
+    window.MlSelectUnico.bind('anexos-cc-ml', {
+      onSelect: (id) => {
+        const cfg = window.MlSelectUnico._cfg['anexos-cc-ml'] || {};
+        const it = (cfg.items || []).find(i => String(i.id) === String(id));
+        AnexosApp.selectCostCenter(String(id), it ? it.label : '');
+      }
+    });
+    const input = slot.querySelector('input');
+    if (input) {
+      input.id = 'anexos-cc';
+      input.value = display;
+      input.title = display;
+      if (AnexosState.periodoOpen) input.disabled = true;
+    }
+    const seta = slot.querySelector('.ml-sel-seta');
+    if (seta && AnexosState.periodoOpen) seta.disabled = true;
+    if (!AnexosState.enterprisesLoaded) {
+      AnexosApp.loadEnterprisesInBackground().then(() => {
+        const cfg = window.MlSelectUnico._cfg['anexos-cc-ml'];
+        if (cfg && document.getElementById('anexos-cc-ml')) cfg.items = AnexosApp.ccSelectItems();
+      });
     }
   },
 
@@ -4227,6 +4318,27 @@ const AnexosApp = {
     this._authQueue = (this._authQueue || Promise.resolve()).then(() => this.checarAutenticacao(fileObj)).catch(() => {});
   },
 
+  /** Lança o acordo no Sienge com o OK do operador (antes subia sozinho ao anexar o termo assinado). */
+  async lancarReparcelamento(fileId) {
+    const f = (AnexosState.files || []).find((x) => String(x.id) === String(fileId));
+    const rp = f && f.reparcelamento;
+    if (!rp || rp.estado !== "pronto" || rp.enviando) return;
+    const conf = await window.conferirReparcelamentoPorCodigo(rp.codigo);
+    if (!conf || !conf.ok) {
+      f.reparcelamento = { estado: (conf && conf.motivo) || "erro", detalhe: (conf && conf.detalhe) || "" };
+      this.renderFilesList();
+      return;
+    }
+    if (!window.confirm("Lançar este acordo no Sienge (reparcelamento)?\n\n" + conf.resumo + "\n\nConfira antes: depois de lançado, só dá para desfazer no Sienge.")) return;
+    rp.enviando = true;
+    this.renderFilesList();
+    const r = await window.subirReparcelamentoPorCodigo(rp.codigo);
+    f.reparcelamento = r && r.ok
+      ? { estado: "enviado" }
+      : { estado: (r && r.motivo) || "erro", detalhe: (r && r.detalhe) || "" };
+    this.renderFilesList();
+  },
+
   async checarAutenticacao(fileObj) {
     if (!fileObj || fileObj.ext !== "pdf" || !fileObj.file) return;
     try {
@@ -4264,10 +4376,11 @@ const AnexosApp = {
       if (ehAcordo && typeof window.subirReparcelamentoPorCodigo === "function") {
         if (fileObj.autenticacao && fileObj.autenticacao.estado === "original") {
           fileObj.reparcelamento = { estado: "aguarda", detalhe: "QR do acordo lido. O reparcelamento sobe quando entrar o documento assinado." };
-        } else {
-          const r = await window.subirReparcelamentoPorCodigo(lido.codigo);
+        } else if (typeof window.conferirReparcelamentoPorCodigo === "function") {
+          // 09/12/2026: não lança mais sozinho. Confere e espera o OK do operador ("Lançar no Sienge").
+          const r = await window.conferirReparcelamentoPorCodigo(lido.codigo);
           fileObj.reparcelamento = r && r.ok
-            ? { estado: "enviado" }
+            ? { estado: "pronto", codigo: lido.codigo, resumo: r.resumo }
             : { estado: (r && r.motivo) || "erro", detalhe: (r && r.detalhe) || "" };
         }
       }
@@ -4513,10 +4626,14 @@ const AnexosApp = {
               const repTxt = !rp ? ""
                 : (rp.estado === "enviado" ? "Reparcelamento enviado ao Sienge"
                   : (rp.estado === "ja-enviado" ? "Reparcelamento já estava no Sienge"
+                    : (rp.estado === "sinal-pendente" ? (rp.detalhe || "O sinal ainda não aparece como pago.")
                     : (rp.estado === "aguarda" ? (rp.detalhe || "QR do acordo lido. O reparcelamento sobe quando entrar o documento assinado.")
                       : (rp.estado === "substituido" ? "Esta proposta foi substituída. O reparcelamento não foi enviado."
-                        : (rp.detalhe || "O reparcelamento não foi enviado.")))));
-              const rep = repTxt ? `<div style="font-size:0.72rem;color:#0f172a;text-align:right;max-width:240px;">${escTag(repTxt)}</div>` : "";
+                        : (rp.detalhe || "O reparcelamento não foi enviado."))))));
+              const rep = rp && rp.estado === "pronto"
+                ? `<div style="font-size:0.72rem;color:#0f172a;text-align:right;max-width:260px;">Termo assinado. Confira e lance o acordo no Sienge.</div>
+                   <button type="button" class="btn btn-primary" style="padding:4px 10px;font-size:0.75rem;height:auto;" onclick="AnexosApp.lancarReparcelamento('${f.id}')" ${rp.enviando ? "disabled" : ""}>${rp.enviando ? "Lançando…" : "Lançar no Sienge"}</button>`
+                : (repTxt ? `<div style="font-size:0.72rem;color:#0f172a;text-align:right;max-width:240px;">${escTag(repTxt)}</div>` : "");
               if (a.estado === "conferindo") return `<span class="badge" style="background:#e2e8f0;color:#334155;white-space:nowrap;">Conferindo autenticidade</span>`;
               if (a.estado === "original") return `<span class="badge badge-success" style="white-space:nowrap;">Original do Integra</span>${linha ? `<div style="font-size:0.72rem;color:#105436;text-align:right;max-width:240px;">${linha}</div>` : ""}${rep}`;
               if (a.estado === "alterado") return `<span class="badge badge-danger" style="white-space:nowrap;">Arquivo alterado</span>${linha ? `<div style="font-size:0.72rem;color:#991b1b;text-align:right;max-width:240px;">${linha}</div>` : ""}${rep}`;
@@ -5339,7 +5456,7 @@ const AnexosApp = {
               }
               resolve();
             } else {
-              reject(new Error(`HTTP ${xhr.status}`));
+              reject(new Error(anexosMensagemErroXhr(xhr)));
             }
           };
 
@@ -5603,17 +5720,18 @@ window.anexosUploadCustomerAttachment = async function(customerId, file, tagLabe
       body: multipart.body
     });
   if (!res.ok) {
+    const erroHttp = await anexosMensagemErroHttp(res);
     if (typeof window.logCrmAudit === "function") {
       window.logCrmAudit({
         action: "ANEXO_ERRO",
         module: "GED / Anexos",
         status: "erro",
         customerId: id,
-        summary: "Falha no anexo de distrato · HTTP " + res.status,
-        details: { tag: tag, fileName: nomeFinalArquivo, destino: "Cliente", context: "distrato", httpStatus: res.status }
+        summary: "Falha no anexo de distrato · " + erroHttp,
+        details: { tag: tag, fileName: nomeFinalArquivo, destino: "Cliente", context: "distrato", httpStatus: res.status, apiMessage: erroHttp }
       });
     }
-    throw new Error("HTTP " + res.status);
+    throw new Error(erroHttp);
   }
   if (typeof window.logCrmAudit === "function") {
     window.logCrmAudit({
@@ -5755,6 +5873,7 @@ window.anexosUploadUnitAttachment = async function(opts) {
   const o = opts || {};
   const file = o.file;
   if (!file) throw new Error("Arquivo não informado.");
+  const context = o.context || "unidade";
   const tag = String(o.tagLabel || "DOC").replace(/[\\/]+/g, " ").trim();
   const dateIso = String(o.dateIso || "").trim();
   let cc = String(o.costCenterId || "").trim();
@@ -5789,7 +5908,9 @@ window.anexosUploadUnitAttachment = async function(opts) {
   const extRaw = (file.name && file.name.includes(".")) ? file.name.split(".").pop() : (file.type === "application/pdf" ? "pdf" : "pdf");
   const extFinal = String(extRaw || "pdf").toLowerCase() === "jpeg" ? "jpg" : String(extRaw || "pdf").toLowerCase();
   const unitNameStr = String(unitName).replace(/-/g, " ");
-  const nomeFinalArquivo = anexosSafeFileName(`${cc} ${unitNameStr} - ${tag}${dataSuffix}.${extFinal}`);
+  const nomeOriginal = context === "financiamento" ? String(file.name || "").replace(/\.[^.]+$/, "").trim() : "";
+  const tagArquivo = nomeOriginal ? `${tag} - ${nomeOriginal}` : tag;
+  const nomeFinalArquivo = anexosSafeFileName(`${cc} ${unitNameStr} - ${tagArquivo}${dataSuffix}.${extFinal}`);
   const descricaoSienge = `${dataIsoDot} - ${tag}`.replace(/\s+/g, " ").trim();
   const apiUrl = anexosApiUrl(`/sienge-proxy/units/${encodeURIComponent(siengeUnitId)}/attachments?description=${encodeURIComponent(descricaoSienge)}`);
   const reserva = await anexosReservarEnvioUnidade(siengeUnitId, nomeFinalArquivo, {
@@ -5819,9 +5940,9 @@ window.anexosUploadUnitAttachment = async function(opts) {
     anexosSoltarEnvioUnidade(siengeUnitId, nomeFinalArquivo);
     throw eRede;
   }
-  const context = o.context || "unidade";
   if (!res.ok) {
     anexosSoltarEnvioUnidade(siengeUnitId, nomeFinalArquivo);
+    const erroHttp = await anexosMensagemErroHttp(res);
     if (typeof window.logCrmAudit === "function") {
       window.logCrmAudit({
         action: "ANEXO_ERRO",
@@ -5831,11 +5952,11 @@ window.anexosUploadUnitAttachment = async function(opts) {
         enterpriseId: cc,
         unitId: siengeUnitId,
         unitName: unitName,
-        summary: "Falha no anexo da unidade · HTTP " + res.status,
-        details: { tag: tag, fileName: nomeFinalArquivo, destino: "Unidade", context: context, httpStatus: res.status }
+        summary: "Falha no anexo da unidade · " + erroHttp,
+        details: { tag: tag, fileName: nomeFinalArquivo, destino: "Unidade", context: context, httpStatus: res.status, apiMessage: erroHttp }
       });
     }
-    throw new Error("HTTP " + res.status);
+    throw new Error(erroHttp);
   }
   if (typeof window.logCrmAudit === "function") {
     const rotuloCliente = (window.AuditService && typeof AuditService.customerLabel === "function" && sale.customerId)

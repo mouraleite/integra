@@ -10,8 +10,9 @@
    no cadastro de usuários. Precisa da variável GITHUB_PUBLICAR_TOKEN na Vercel (token do GitHub
    com permissão "Contents: Read and write" só no repositório integra). */
 const https = require("https");
-const { conferirAcesso, cadastrosAtivos } = require("../../lib/integra-auth");
+const { conferirAcesso, adminDoPedido } = require("../../lib/integra-auth");
 const { tabela } = require("../../lib/dados-servidor");
+const { analisarBranch, conferirEscolha, publicarBlocos } = require("../../lib/blocos-envio");
 
 const REPO = "mouraleite/integra";
 const BRANCHES_TESTE = ["develop", "Marcelo", "lucelia", "isabella_garcia", "israel"];
@@ -30,7 +31,7 @@ function lerBody(req) {
     let tamanho = 0;
     req.on("data", (c) => {
       tamanho += c.length;
-      if (tamanho > 20000) { reject(new Error("Pedido grande demais.")); req.destroy(); return; }
+      if (tamanho > 40000) { reject(new Error("Pedido grande demais.")); req.destroy(); return; }
       chunks.push(c);
     });
     req.on("end", () => {
@@ -78,13 +79,6 @@ function normal(s) {
   return String(s || "").trim().toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
-// Administrador = algum cadastro ativo com esse e-mail (public.usuarios) tem o perfil ADMINISTRADOR.
-async function ehAdministrador(email) {
-  const ativos = await cadastrosAtivos(email);
-  if (!ativos || !ativos.length) return false;
-  return ativos.some((u) => normal(u.perfil) === "ADMINISTRADOR");
-}
-
 function hojeBrasil() {
   const p = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date());
   return p; // dd/mm/aaaa
@@ -109,7 +103,7 @@ module.exports = async function handler(req, res) {
 
   const acesso = await conferirAcesso(req);
   if (!acesso.ok || acesso.motivo !== "ok") return responder(res, 401, { error: "Faça login no Integra para publicar." });
-  if (!(await ehAdministrador(acesso.email))) return responder(res, 403, { error: "Só o administrador pode publicar na produção." });
+  if (!(await adminDoPedido(req, acesso.email))) return responder(res, 403, { error: "Só o administrador pode publicar na produção." });
   if (!process.env.GITHUB_PUBLICAR_TOKEN) {
     return responder(res, 503, { error: "A publicação automática ainda não está configurada (falta GITHUB_PUBLICAR_TOKEN na Vercel).", naoConfigurado: true });
   }
@@ -134,9 +128,40 @@ module.exports = async function handler(req, res) {
     return responder(res, 409, { error: "O que foi pedido não está mais na branch " + branch + ". Peça para o desenvolvedor encaminhar de novo." });
   }
 
+  const quem = String(sol.solicitante && (sol.solicitante.nome || sol.solicitante.email) || "desenvolvedor");
+
+  // Publicar só alguns blocos: "shas" são as alterações escolhidas (blocos inteiros, conferidos de novo aqui).
+  const shas = Array.isArray(body && body.shas) ? body.shas.map((x) => String(x || "").trim()) : null;
+  let mensagem = "";
+  let parcial = false;
+  let alvo = sha;
+  if (shas) {
+    if (!shas.length || shas.length > 400 || shas.some((x) => !/^[0-9a-f]{40}$/.test(x))) return responder(res, 400, { error: "Escolha de blocos inválida." });
+    const doPedido = Array.isArray(sol.escolhidos) && sol.escolhidos.length ? new Set(sol.escolhidos) : null;
+    if (doPedido && shas.some((x) => !doPedido.has(x))) return responder(res, 400, { error: "A escolha tem alterações que não fazem parte deste pedido." });
+    let r = null;
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      let analise;
+      try { analise = await analisarBranch(github, sha); } catch (e) { return responder(res, 502, { error: e.message }); }
+      if (analise.naoSeparavel) return responder(res, 409, { error: analise.motivo || "Este pedido só pode ir inteiro." });
+      const problemas = conferirEscolha(analise, shas);
+      if (problemas.length) return responder(res, 409, { error: problemas.join(" "), problemas });
+      parcial = shas.length < analise.commits.length;
+      mensagem = "Publica " + shas.length + " alteração(ões) de " + branch + " na produção (pedido de " + quem + ", aprovado por " + acesso.email + ")";
+      try {
+        r = await publicarBlocos(github, analise, shas, mensagem);
+        break;
+      } catch (e) {
+        if (e && e.corrida && tentativa === 0) continue;
+        return responder(res, 409, { error: e.message, conflito: !e.corrida });
+      }
+    }
+    if (!r) return responder(res, 409, { error: "A produção mudou durante a publicação. Tente de novo." });
+    return terminar(res, { branch, parcial, publicados: shas });
+  }
+
   // Publicar só até um ponto: "ate" é uma alteração do próprio pedido; vai ela e todas as anteriores.
   const ate = String((body && body.ate) || "").trim();
-  let alvo = sha;
   if (ate && ate !== sha) {
     if (!/^[0-9a-f]{40}$/.test(ate)) return responder(res, 400, { error: "Ponto de publicação inválido." });
     const cmpAte = await github("GET", "/compare/" + ate + "..." + sha);
@@ -145,10 +170,8 @@ module.exports = async function handler(req, res) {
     }
     alvo = ate;
   }
-  const parcial = alvo !== sha;
-
-  const quem = String(sol.solicitante && (sol.solicitante.nome || sol.solicitante.email) || "desenvolvedor");
-  const mensagem = "Junta " + branch + (parcial ? " até " + alvo.slice(0, 7) : "") + " na produção (pedido de " + quem + ", aprovado por " + acesso.email + ")";
+  parcial = alvo !== sha;
+  mensagem = "Junta " + branch + (parcial ? " até " + alvo.slice(0, 7) : "") + " na produção (pedido de " + quem + ", aprovado por " + acesso.email + ")";
   // 1) junta na main
   let merge = await github("POST", "/merges", { base: "main", head: alvo, commit_message: mensagem });
   // Conflito com a produção: se depois do pedido a branch só recebeu atualizações com a produção
@@ -176,7 +199,11 @@ module.exports = async function handler(req, res) {
     console.warn("[publicar] merge", merge.status, merge.texto && merge.texto.slice(0, 300));
     return responder(res, 502, { error: "O GitHub não aceitou juntar na produção (código " + merge.status + ")." });
   }
+  return terminar(res, { branch, parcial, ate: alvo });
+};
 
+/** Depois de juntar na main: versão, tag e avanço das bolhas. */
+async function terminar(res, extra) {
   // 2) sobe a versão do index.html (tenta 3 vezes se alguém publicar ao mesmo tempo)
   let versao = "";
   let commitFinal = "";
@@ -219,5 +246,7 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  return responder(res, 200, { publicado: true, versao, commit: commitFinal, branch, testes, parcial, ate: alvo });
-};
+  return responder(res, 200, Object.assign({ publicado: true, versao, commit: commitFinal, testes }, extra));
+}
+
+module.exports.github = github;

@@ -334,9 +334,14 @@
   // DFC (Orçamento › Novo orçamento)
 
   // Doc no formato atual ({ fileName, savedAt (ms), year, n, payload: "<JSON das linhas>", partes: [] }) ou null.
+  // As linhas vêm em leitura própria, paginada: embutidas no select do cabeçalho o banco devolve no máximo 1.000
+  // (a V2 de 2027 tem 1.033 e perdia as últimas).
   async function lerOrcamentoDfc(id) {
-    const l = checar(await sb().from(M.dfc_orcamento.tabela).select("*, dfc_orcamento_linhas(*)").eq("id", String(id)).maybeSingle());
-    return l ? M.montarOrcamentoDfc(l) : null;
+    const l = checar(await sb().from(M.dfc_orcamento.tabela).select("*").eq("id", String(id)).maybeSingle());
+    if (!l) return null;
+    const linhas = await B.lerTudo(() => sb().from(M.dfc_orcamento_linhas.tabela).select("*")
+      .eq("dfc_orcamento_id", String(id)).order("ordem", { ascending: true }));
+    return M.montarOrcamentoDfc(l, linhas);
   }
 
   // RPC gravar_dfc_orcamento(p_id text, p_file_name text, p_saved_at timestamptz, p_year integer, p_linhas jsonb).
@@ -351,9 +356,15 @@
 
   // Doc "c<empresa>" no formato atual ({ empresa, fim, ate, v, em, n, payload: "<JSON das linhas compactas>",
   // partes: [] }) ou null.
+  // Itens em leitura própria, paginada: embutidos no select do cabeçalho o banco devolvia só os 1.000 primeiros
+  // (a empresa 1 tem 6.071 e a venda de lotes ficava de fora do realizado do DFC, 30/11/2026).
   async function lerRealizadoDfc(empresa) {
-    const l = checar(await sb().from(M.dfc_realizado.tabela).select("*, dfc_realizado_itens(*)").eq("id", "c" + empresa).maybeSingle());
-    return l ? M.montarRealizadoDfc(l) : null;
+    const id = "c" + empresa;
+    const l = checar(await sb().from(M.dfc_realizado.tabela).select("*").eq("id", id).maybeSingle());
+    if (!l) return null;
+    const itens = await B.lerTudo(() => sb().from(M.dfc_realizado_itens.tabela).select("*")
+      .eq("dfc_realizado_id", id).order("ordem", { ascending: true }));
+    return M.montarRealizadoDfc(l, itens);
   }
 
   // RPC gravar_dfc_realizado(p_empresa text, p_fim date, p_ate date, p_itens jsonb). itens: objetos

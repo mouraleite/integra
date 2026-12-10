@@ -4,12 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#105436">
-  <title>Vistorias · Moura Leite</title>
-  <link rel="manifest" href="/vistoria-app/manifest.webmanifest">
-  <link rel="icon" type="image/png" href="/vistoria-app/icone-192.png">
-  <link rel="apple-touch-icon" href="/vistoria-app/icone-192.png">
+  <title>Moura Leite Loteamentos</title>
+  <link rel="manifest" href="/vistoria-app/manifest.webmanifest?v=2">
+  <link rel="icon" type="image/png" href="/vistoria-app/icone-192.png?v=2">
+  <link rel="apple-touch-icon" href="/vistoria-app/icone-192.png?v=2">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Vistorias">
+  <meta name="apple-mobile-web-app-title" content="Moura Leite">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="/vistoria-app/app.css?v=cd54121ef0">
   <style>
     :root { --verde: #105436; --verde2: #1b8253; --claro: #e7f6ee; --texto: #0f172a; --suave: #64748b; --borda: #e2e8f0; --fundo: #f4f7f5; --laranja: #d97706; --roxo: #7c3aed; }
     * { box-sizing: border-box; }
@@ -63,6 +66,21 @@
   <script defer src="/js/nucleo/dados-nucleo.js?v=1"></script>
   <script defer src="/js/engenharia/mapas-engenharia.js?v=1"></script>
   <script defer src="/js/engenharia/dados-engenharia.js?v=1"></script>
-  <script defer src="/vistoria-app/app.js?v=2"></script>
+  <!-- Vendas: Chart.js + a mesma conta do Dashboard Comercial do Integra (comercial.js) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script defer src="/js/comercial/comercial.js?v=26df4f9e4e"></script>
+  <script defer src="/js/comercial/comercial-abas.js?v=ef45a03e0f"></script>
+  <script defer src="/vistoria-app/vendas.js?v=0946a3501c"></script>
+  <script defer src="/vistoria-app/risco.js?v=d99a3e91ac"></script>
+  <script defer src="/vistoria-app/graficos.js?v=eb6d109099"></script>
+  <script defer src="/vistoria-app/obras.js?v=362fdbaeb8"></script>
+  <script defer src="/vistoria-app/mkt.js?v=1c349d85ae"></script>
+  <script defer src="/vistoria-app/estoque.js?v=219c1ec7f3"></script>
+  <script defer src="/vistoria-app/compras.js?v=8aa92c8584"></script>
+  <script defer src="/vistoria-app/financiamento.js?v=434d9e7d12"></script>
+  <script defer src="/vistoria-app/cobranca.js?v=9d89aeab16"></script>
+  <script defer src="/vistoria-app/juridico.js?v=3d95a68828"></script>
+  <script defer src="/vistoria-app/parceiros.js?v=9b4c6c2d81"></script>
+  <script defer src="/vistoria-app/app.js?v=6533642131"></script>
 </body>
 </html>

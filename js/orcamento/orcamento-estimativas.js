@@ -393,17 +393,113 @@ const OrcamentoImpostosApp = {
 
   /* Índice 0 é janeiro de 2027. PIS e COFINS vêm do forecast de dezembro de 2026.
      IRPJ e CSLL vêm do forecast de outubro, novembro e dezembro de 2026. */
+  /* 03/12/2026: mesma fonte do DFC 2027 — mês fechado vem do realizado (caixa e banco) e o mês em aberto do
+     forecast mais recente salvo no fechamento de caixa. Antes só valia o forecast "da competência" de cada mês;
+     empresa sem esse arquivo (ex.: SPE 36) ficava com dez/26 e out–dez/26 zerados. */
   bases2026() {
     const app = window.ResultadoCaixaApp;
+    const dfc = typeof OrcamentoDfcApp !== "undefined" ? OrcamentoDfcApp : null;
     const out = {};
-    if (app && typeof app.basesForecast === "function") {
-      ["2026-10", "2026-11", "2026-12"].forEach((ym) => {
-        const bag = app.basesForecast(ym);
-        if (bag) out[ym] = bag;
-      });
-    }
+    const ini = dfc && typeof dfc.inicioForecast === "function" ? dfc.inicioForecast() : 12;
+    const real = dfc && Array.isArray(dfc._lancamentos2026) && dfc._lancamentos2026.length ? dfc._lancamentos2026 : null;
+    const fontes = {};
+    ["2026-10", "2026-11", "2026-12"].forEach((ym, k) => {
+      const i = 9 + k;
+      let bag = null;
+      let fonte = "";
+      if (i < ini && real) { bag = this.basesRealizado(real, i); fonte = "realizado"; }
+      if (!bag && i >= ini && dfc && app && app.forecasts) { bag = this.basesForecastRecente(app, dfc, ym); fonte = "forecast"; }
+      if (!bag && app && typeof app.basesForecast === "function") { bag = app.basesForecast(ym); fonte = "forecast"; }
+      if (bag) { out[ym] = bag; fontes[ym] = fonte; }
+    });
     this.baseCarteira21(out);
+    this._fontes2026 = fontes;
     return out;
+  },
+
+  novaBaseEmpresa() {
+    return {
+      vendas: 0, servicos: 0, financeiras: 0, redV: 0, redS: 0, redF: 0,
+      deds: { redV: new Map(), redS: new Map(), redF: new Map() }
+    };
+  },
+
+  /* Soma um lançamento na base fiscal da empresa. comSinal: o valor já vem com o sinal do DFC (realizado). */
+  somarNaBase(porEmp, emp, cc, ccn, code, cn, valor, comSinal, cfg) {
+    const est = OrcEst;
+    emp = String(emp || "").replace(/\D/g, "");
+    valor = Number(valor) || 0;
+    if (!emp || !valor) return;
+    if (est.entraNoImposto && !est.entraNoImposto(cc, ccn, emp)) return;
+    const cl = est.classe({ e: emp, conta: code, cn: cn || "" }, cfg);
+    if (!cl) return;
+    let s = comSinal ? valor : est.sinal(est.grupoEfetivo ? est.grupoEfetivo(code, cn || "") : est.grupo(code, cn || ""), code, cn || "", valor);
+    if (cl.red && s > 0) s = -Math.abs(s);
+    const row = porEmp[emp] || (porEmp[emp] = this.novaBaseEmpresa());
+    row[cl.bucket] += s;
+    if (cl.red && s) {
+      const chave = cl.bucket === "servicos" ? "redS" : (cl.bucket === "financeiras" ? "redF" : "redV");
+      row[chave] += s;
+      const k = String(code) + "|" + String(cc);
+      const item = row.deds[chave].get(k) || {
+        conta: String(code || ""),
+        nome: String(cn || "").replace(/\s+/g, " ").trim(),
+        cc: String(cc || ""),
+        cn: String(ccn || "").replace(/\s+/g, " ").trim(),
+        v: 0
+      };
+      item.v += s;
+      row.deds[chave].set(k, item);
+    }
+  },
+
+  fecharBases(porEmp) {
+    const ids = Object.keys(porEmp);
+    if (!ids.length) return null;
+    ids.forEach((emp) => {
+      const row = porEmp[emp];
+      ["redV", "redS", "redF"].forEach((chave) => {
+        row.deds[chave] = [...row.deds[chave].values()].filter((x) => Math.abs(x.v) >= 0.5);
+      });
+    });
+    return porEmp;
+  },
+
+  basesRealizado(lancamentos, i) {
+    const cfg = OrcEst.taxConfig();
+    const porEmp = {};
+    lancamentos.forEach((c) => {
+      if (!c || Number(c.i) !== i) return;
+      this.somarNaBase(porEmp, c.companyId, c.cc, c.ccn, c.code, c.cn, c.v, true, cfg);
+    });
+    return this.fecharBases(porEmp);
+  },
+
+  basesForecastRecente(app, dfc, ym) {
+    const doc = app.forecasts && app.forecasts[ym];
+    if (!doc || typeof dfc.arquivosDoForecast !== "function") return null;
+    const cfg = OrcEst.taxConfig();
+    const porEmp = {};
+    const mesNum = String(Number(ym.slice(5, 7)));
+    dfc.arquivosDoForecast(doc).forEach((arq) => {
+      if (!arq) return;
+      const empArq = (typeof dfc.empresaDoArquivo === "function" ? dfc.empresaDoArquivo(arq) : "") || "";
+      Object.keys(arq.contas || {}).forEach((cc) => {
+        const nomeCc = (arq.nomes || {})[cc] || "";
+        const emp = empArq || (typeof app.empresaDoCentro === "function" ? app.empresaDoCentro(cc, nomeCc) : "");
+        Object.keys(arq.contas[cc] || {}).forEach((code) => {
+          const info = arq.contas[cc][code] || {};
+          const meses = info.meses || {};
+          let valor = Number(meses[ym]);
+          if (!Number.isFinite(valor)) {
+            const cel = meses[ym] || meses[mesNum];
+            valor = cel && typeof cel === "object" ? Number(cel.r != null ? cel.r : cel.o) : Number(cel);
+          }
+          this.somarNaBase(porEmp, emp, cc, nomeCc, code, info.nome || "", valor, false, cfg);
+        });
+      });
+    });
+    return this.fecharBases(porEmp);
   },
 
   /* A empresa 21 não está no forecast de caixa. Outubro a dezembro de 2026 vêm da carteira enviada. */
@@ -649,7 +745,18 @@ const OrcamentoImpostosApp = {
       if (typeof app.montarVista === "function") app.montarVista();
     } catch (e) {}
     if (token !== this._fcToken) return;
-    const body = document.getElementById("orc-imp-body");
+    let body = document.getElementById("orc-imp-body");
+    if (body) this.paintCorpo();
+    // 03/12/2026: out e nov/26 vêm do realizado de caixa e banco (o mesmo do DFC 2027). Se o DFC ainda não leu, lê aqui.
+    const dfc = typeof OrcamentoDfcApp !== "undefined" ? OrcamentoDfcApp : null;
+    if (!dfc || typeof dfc.buscarCaixa2026 !== "function") return;
+    if (Array.isArray(dfc._lancamentos2026) && dfc._lancamentos2026.length) return;
+    try {
+      if (typeof window.garantirVisoesDaNuvem === "function") await window.garantirVisoesDaNuvem(false);
+      await dfc.buscarCaixa2026(false);
+    } catch (e) {}
+    if (token !== this._fcToken) return;
+    body = document.getElementById("orc-imp-body");
     if (body) this.paintCorpo();
   },
 
@@ -754,7 +861,7 @@ const OrcamentoImpostosApp = {
           </tr></tfoot>
         </table>
       </div>
-      <p class="orc-est-nota">Janeiro de 2027 usa o forecast de 2026. Receita de centro de custo de parceiro, e de centro com o imposto desmarcado, fica de fora. Na SPE 36, o imposto incide sobre a receita inteira: a parte do parceiro entra na base. A taxa de cessão entra como carteira, na mesma presunção da venda de lotes. Na empresa 3, a administração de carteira de recebíveis entra na venda de lotes. A coluna Vendas é a receita integral. As redutoras ficam à parte e entram abatidas na base do imposto. Passe o mouse na redutora para ver as deduções, e no PIS, no COFINS, no IRPJ e na CSLL para ver a conta.</p>`;
+      <p class="orc-est-nota">Janeiro de 2027 usa 2026 como no DFC 2027: o realizado de caixa e banco nos meses fechados e o forecast mais recente no mês em aberto. Receita de centro de custo de parceiro, e de centro com o imposto desmarcado, fica de fora. Na SPE 36, o imposto incide sobre a receita inteira: a parte do parceiro entra na base. A taxa de cessão entra como carteira, na mesma presunção da venda de lotes. Na empresa 3, a administração de carteira de recebíveis entra na venda de lotes. A coluna Vendas é a receita integral. As redutoras ficam à parte e entram abatidas na base do imposto. Passe o mouse na redutora para ver as deduções, e no PIS, no COFINS, no IRPJ e na CSLL para ver a conta.</p>`;
     const tab = body.querySelector(".orc-imp-tab");
     if (tab) tab.addEventListener("click", (ev) => {
       const el = ev.target.closest("[data-est-id]");
@@ -1180,7 +1287,7 @@ const OrcamentoImpostosApp = {
     title.value = {
       richText: [
         { font: { name: "Calibri", size: 14, bold: true, color: { argb: "FF475569" } }, text: "Impostos\n" },
-        { font: { name: "Calibri", size: 9, color: { argb: "FF64748B" } }, text: "A pagar em 2027. PIS e COFINS no mês seguinte. IRPJ e CSLL no mês seguinte ao trimestre. Janeiro inclui o forecast de 2026." }
+        { font: { name: "Calibri", size: 9, color: { argb: "FF64748B" } }, text: "A pagar em 2027. PIS e COFINS no mês seguinte. IRPJ e CSLL no mês seguinte ao trimestre. Janeiro inclui o realizado e o forecast mais recente de 2026." }
       ]
     };
     inv.excelPaint(title, { fill: "FFFFFFFF", align: { vertical: "middle", horizontal: "left", wrapText: true, indent: 8 } });
@@ -2353,6 +2460,49 @@ const OrcamentoRepassesApp = {
     return String(nome || "Sócio");
   },
 
+  /** Centros de custo da obra (ou da sociedade) que entram na conta: seleção múltipla padrão (MlEmpresaFilter).
+   *  Marcado = inAccount; o valor gravado é o mesmo das antigas caixinhas. */
+  paintCcsObra(centros, sociedade) {
+    const box = document.getElementById("orc-rep-ccs-box");
+    if (!box || !window.MlEmpresaFilter) return;
+    const chave = centros.map((c) => String(c.id)).join(",");
+    if (this._ccsChave !== chave) { this._ccsChave = chave; this.ccsAberto = false; this.ccsBusca = ""; }
+    const items = centros.map((c) => ({ id: String(c.id), label: String(c.id) + (c.name ? " — " + c.name : "") }));
+    const opts = () => ({
+      id: "orc-rep-ccs",
+      label: sociedade ? "Centros de custo da sociedade" : "Centros de custo da obra",
+      items,
+      selectedIds: centros.filter((c) => c.inAccount !== false).map((c) => String(c.id)),
+      open: !!this.ccsAberto,
+      query: this.ccsBusca || "",
+      keepOrder: true,
+      emptyMeansAll: false,
+      emptyLabel: "Nenhum centro marcado",
+      nouns: { singular: "centro de custo", plural: "centros de custo", none: "Nenhum centro de custo", noMatch: "Nenhum centro de custo com esse nome." }
+    });
+    box.innerHTML = MlEmpresaFilter.html(opts());
+    const marcarTodos = (on) => {
+      centros.forEach((c) => { c.inAccount = !!on; });
+      const app = this.appPar();
+      if (app && typeof app.persist === "function") app.persist();
+      this.ccsAberto = true;
+      this.paintCorpo();
+    };
+    MlEmpresaFilter.bind("orc-rep-ccs", {
+      toggleOpen: () => { this.ccsAberto = !this.ccsAberto; if (!this.ccsAberto) this.ccsBusca = ""; this.paintCcsObra(centros, sociedade); },
+      close: () => { this.ccsAberto = false; this.ccsBusca = ""; this.paintCcsObra(centros, sociedade); },
+      setQuery: (q) => {
+        this.ccsBusca = q || "";
+        const list = document.getElementById("orc-rep-ccs-list");
+        if (list) list.innerHTML = MlEmpresaFilter.listHtml(opts());
+      },
+      toggleId: (id, on) => { this.ccsAberto = true; this.marcarCc(id, on); },
+      selectAll: () => marcarTodos(true),
+      selectNone: () => marcarTodos(false)
+    });
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+  },
+
   marcarCc(ccId, on) {
     const part = this.partAtual();
     const app = this.appPar();
@@ -2475,7 +2625,9 @@ const OrcamentoRepassesApp = {
           <button type="button" role="tab" aria-selected="${visao === "terrenista" ? "true" : "false"}" class="ml-tab${visao === "terrenista" ? " is-active" : ""}" data-rep-visao="terrenista"><i data-lucide="landmark"></i> Terrenista</button>
           <button type="button" role="tab" aria-selected="${visao === "empreendedor" ? "true" : "false"}" class="ml-tab${visao === "empreendedor" ? " is-active" : ""}" data-rep-visao="empreendedor"><i data-lucide="users"></i> Empreendedor</button>
         </div>`
-      : (centros.length
+      : (centros.length && window.MlEmpresaFilter
+      ? "" // pintado por paintCcsObra (filtro padrão MlEmpresaFilter)
+      : centros.length
       ? centros.map((c) => {
         const on = c.inAccount !== false;
         const nome = c.name ? " — " + c.name : "";
@@ -2490,7 +2642,7 @@ const OrcamentoRepassesApp = {
     body.innerHTML = `
       <div class="ml-tabs orc-rep-tabs" role="tablist">${abas}</div>
       ${sociedade ? "" : (obras ? `<div class="ml-tabs orc-rep-obras" role="tablist">${obras}</div>` : `<p class="orc-est-nota">Esta prestação ainda não tem obra.</p>`)}
-      <div class="orc-rep-ccs">${marcas}</div>
+      <div class="orc-rep-ccs" id="orc-rep-ccs-box">${marcas}</div>
       <div class="orc-rep-resumo">
         <span><strong>${OrcEst.esc(card.nome)}</strong> <span class="orc-rep-sub">${OrcEst.esc((card.companyId ? card.companyId + " — " : "") + card.empresa)}</span> ${rateio}</span>
         <span class="orc-rep-valor"><span>${sociedade || visao === "empreendedor" ? "Variação — distribuição" : (visao === "terrenista" || card.centroParceiro || card.rateio || card.extra ? "Variação — repasse" : "Variação — total da obra")}</span><b>${OrcEst.money(this.soma(card.variacao))}</b></span>
@@ -2516,6 +2668,7 @@ const OrcamentoRepassesApp = {
     body.querySelectorAll("[data-rep-visao]").forEach((btn) => {
       btn.addEventListener("click", () => this.setVisaoAracari(btn.getAttribute("data-rep-visao")));
     });
+    if (!aracari && centros.length && window.MlEmpresaFilter) this.paintCcsObra(centros, sociedade);
     body.querySelectorAll("[data-rep-cc]").forEach((el) => {
       el.addEventListener("change", () => this.marcarCc(el.getAttribute("data-rep-cc"), el.checked));
     });

@@ -162,11 +162,19 @@ let ccCache = { date: "", list: [] };
 async function loadCostCenters(today) {
   if (ccCache.date === today && ccCache.list.length) return ccCache.list;
   const list = [];
-  for (let offset = 0; offset < 10000; offset += 200) {
+  // O Sienge pode devolver menos que o limit por página: segue pelo total (resultSetMetadata.count), como a tela.
+  // Antes parava na primeira página "curta" e os centros dali para frente (ex.: 17701) ficavam sem nome,
+  // e sem nome a conferência não achava o centro da parceria (17702) para somar no título.
+  let total = null;
+  for (let offset = 0; offset < 10000;) {
     const res = await siengeFetchPath(`/cost-centers?limit=200&offset=${offset}`, 3);
     const rows = (res && res.results) || [];
     list.push(...rows);
-    if (rows.length < 200) break;
+    const meta = res && res.resultSetMetadata;
+    if (meta && meta.count != null) total = Number(meta.count);
+    if (!rows.length) break;
+    offset += rows.length;
+    if (total != null ? offset >= total : rows.length < 200) break;
   }
   ccCache = { date: today, list };
   return list;
@@ -417,6 +425,65 @@ function semVazio(value) {
   return JSON.parse(JSON.stringify(value == null ? null : value));
 }
 
+/* Pendências do batimento. Nada é descartado em silêncio: o que falhar (cliente no censo, empreendimento na
+   conferência, saldo, contratos) entra aqui e o dia só fecha quando a lista zera. Cada item volta a ser tentado
+   com espera crescente (2, 4, 8… até 30 min). A corrente segue sozinha; se parar, o cron de retomada continua. */
+const PEND_MAX_LISTA = 200;
+
+function pendChave(tipo, id) {
+  return String(tipo) + ":" + String(id);
+}
+
+function pendMarcar(state, tipo, id, erro) {
+  if (!state.pendentes || typeof state.pendentes !== "object") state.pendentes = {};
+  const k = pendChave(tipo, id);
+  const atual = state.pendentes[k] || { tipo, id: String(id), tentativas: 0, desde: new Date().toISOString() };
+  atual.tentativas = (Number(atual.tentativas) || 0) + 1;
+  atual.ultimaEm = new Date().toISOString();
+  atual.ultimoErro = String((erro && erro.message) || erro || "").slice(0, 200);
+  state.pendentes[k] = atual;
+}
+
+function pendResolver(state, tipo, id) {
+  if (state.pendentes) delete state.pendentes[pendChave(tipo, id)];
+}
+
+/** Espera antes de tentar de novo: 2^tentativas minutos, no máximo 30. */
+function pendVencida(p, agora) {
+  const ultima = Date.parse(p.ultimaEm || "");
+  if (!Number.isFinite(ultima)) return true;
+  const espera = Math.min(30, 2 ** Math.min(5, Number(p.tentativas) || 1)) * 60000;
+  return agora - ultima >= espera;
+}
+
+function pendLista(state) {
+  return Object.values(state.pendentes || {});
+}
+
+/** Todos os títulos do cliente (o Sienge devolve 100 por página; quem tem mais não pode ficar cortado). */
+async function fetchAllBills(customerId) {
+  const all = [];
+  for (let offset = 0; offset < 5000; offset += 100) {
+    const res = await siengeFetch(`${SIENGE_API_BASE}/accounts-receivable/receivable-bills?customerId=${encodeURIComponent(customerId)}&limit=100&offset=${offset}`, 3);
+    const rows = extractRows(res);
+    all.push(...rows);
+    if (rows.length < 100) break;
+  }
+  return { results: all };
+}
+
+/** Unidades de um empreendimento no Sienge (só para a situação comercial), 200 por página. */
+async function fetchUnitsSituacao(ccId) {
+  const all = [];
+  for (let offset = 0; offset < 20000; offset += 200) {
+    const res = await siengeFetch(`${SIENGE_API_BASE}/units?enterpriseId=${encodeURIComponent(ccId)}&limit=200&offset=${offset}&additionalData=NONE`, 3);
+    const rows = extractRows(res);
+    all.push(...rows);
+    if (rows.length < 200) break;
+  }
+  return all;
+}
+
 async function saveCc(ccId, allUnits) {
   const cc = String(ccId);
   const list = allUnits.filter((u) => String(u.enterpriseId) === cc);
@@ -516,7 +583,10 @@ async function handler(req, res) {
       // Forçar refaz a conferência de todos os empreendimentos com o Contas a Receber de agora (antes pulava os já vistos).
       state.obrasVistas = [];
       state.obraFalhas = {};
+      state.situacaoSeen = [];
     }
+    // Forçar também libera as pendências para nova tentativa na hora, sem esperar o intervalo.
+    if (force && state.pendentes) Object.values(state.pendentes).forEach((p) => { p.ultimaEm = null; });
     const continuacao = flag(req, "cont") === "1";
     if (!force && !continuacao && Number(state.passes) > 0) {
       const touched = Date.parse(state.touchedAt || "");
@@ -542,6 +612,58 @@ async function handler(req, res) {
       return terminar(res, 200, { done: false, date: today, message: "Sem estoque no banco. A posição não foi fechada para o dia poder tentar de novo." });
     }
 
+    // 08/12/2026: situação comercial dos lotes (disponível, vendido, reserva técnica…). Antes o batimento só cuidava da
+    // parte financeira e a situação só mudava numa releitura completa da Posição de estoque; lote vendido no Sienge
+    // continuava "Disponível" no Integra. Uma vez por dia, por empreendimento, relê as unidades no Sienge e troca só o
+    // commercialStock das unidades que já estão no banco (não cria nem apaga unidade; o financeiro fica como está).
+    if (!Array.isArray(state.situacaoSeen)) state.situacaoSeen = [];
+    const seenSit = new Set(state.situacaoSeen.map(String));
+    const ccsSit = [...new Set(units.map((u) => String(u.enterpriseId || "")).filter(Boolean))]
+      .filter((id) => !seenSit.has(id))
+      .sort((a, b) => Number(a) - Number(b));
+    if (ccsSit.length) {
+      const byU = new Map(units.map((u) => [String(u.id), u]));
+      let trocadas = 0;
+      for (const ccId of ccsSit) {
+        if (Date.now() - started >= BUDGET_MS) break;
+        try {
+          const vivos = await fetchUnitsSituacao(ccId);
+          let dirty = false;
+          vivos.forEach((v) => {
+            const u = byU.get(String(v.id));
+            const novo = String((v && v.commercialStock) || "").trim().toUpperCase();
+            if (!u || !novo || String(u.commercialStock || "").trim().toUpperCase() === novo) return;
+            byU.set(String(u.id), { ...u, commercialStock: novo, situacaoAt: today });
+            dirty = true;
+            trocadas += 1;
+          });
+          if (dirty) { units = [...byU.values()]; await saveCc(ccId, units); }
+          pendResolver(state, "situacao", ccId);
+        } catch (e) {
+          pendMarcar(state, "situacao", ccId, e);
+          log.push(`situação ${ccId}: ${(e && e.message) || e} (volta a ser tentado amanhã ou no forçar)`);
+        }
+        seenSit.add(String(ccId));
+      }
+      state.situacaoSeen = [...seenSit];
+      state.situacaoTrocadas = (Number(state.situacaoTrocadas) || 0) + trocadas;
+      const sitLeft = ccsSit.filter((id) => !seenSit.has(id)).length;
+      await gravarControle(STATE_ID, { ...state, done: false });
+      if (sitLeft > 0 && state.passes < 800) {
+        if (segueSozinho(req)) await continuarBatimento(req);
+        return terminar(res, 200, {
+          done: false,
+          phase: "situacao",
+          date: today,
+          pass: state.passes,
+          situacaoLeft: sitLeft,
+          trocadas,
+          message: `Atualizando a situação dos lotes no batimento diário. Faltam ${sitLeft} empreendimento(s).`,
+          log: log.slice(0, 30)
+        });
+      }
+    }
+
     if (!Array.isArray(state.contractsSeen)) state.contractsSeen = [];
     const seenCc = new Set(state.contractsSeen.map(String));
     const pendingCc = [...new Set(units.filter(needsContract).map((u) => String(u.enterpriseId || "")).filter(Boolean))]
@@ -564,8 +686,10 @@ async function handler(req, res) {
           });
           units = [...byUnit.values()];
           if (dirty) await saveCc(ccId, units);
+          pendResolver(state, "contratos", ccId);
         } catch (e) {
-          log.push(`contratos ${ccId}: ${(e && e.message) || e}`);
+          pendMarcar(state, "contratos", ccId, e);
+          log.push(`contratos ${ccId}: ${(e && e.message) || e} (fica pendente e volta a ser tentado)`);
         }
         seenCc.add(String(ccId));
         crossed += 1;
@@ -627,7 +751,14 @@ async function handler(req, res) {
         censusLeft: state.censusLeft || 0,
         obrasLeft: state.obrasLeft || 0,
         unitsSavedDate: done ? today : (state.unitsSavedDate || null),
-        snapshotAt: new Date().toISOString()
+        snapshotAt: new Date().toISOString(),
+        // Sinal único de "fechado": a Central de e-mail (adimplentes/quitados) e a tela de estoque leem este campo.
+        batimentoFechado: !!done,
+        fechadoEm: done ? new Date().toISOString() : null,
+        pendentesN: pendLista(state).length,
+        pendentes: pendLista(state).slice(0, PEND_MAX_LISTA).map((p) => ({
+          tipo: p.tipo, id: p.id, tentativas: p.tentativas, ultimoErro: p.ultimoErro, ultimaEm: p.ultimaEm
+        }))
       }, true);
       if (!done && state.passes % 20 !== 0) return null;
       return saveCaixaPosicao(nextUnits, today);
@@ -645,7 +776,7 @@ async function handler(req, res) {
       const mine = pendingByCust.get(String(customerId)) || [];
       if (!mine.length) return;
       const [billsRes, stmtRes] = await Promise.all([
-        siengeFetch(`${SIENGE_API_BASE}/accounts-receivable/receivable-bills?customerId=${encodeURIComponent(customerId)}&limit=100&offset=0`, 3),
+        fetchAllBills(customerId),
         siengeFetch(`${SIENGE_API_BASE}/customer-financial-statements?customerId=${encodeURIComponent(customerId)}&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N`, 3)
       ]);
       const classified = classifyCustomerUnits(mine, extractRows(billsRes), flattenStatements(stmtRes), { includeSettled: true, censusAt: today });
@@ -659,7 +790,7 @@ async function handler(req, res) {
       const mine = [...byId.values()].filter((u) => String(u.customerId) === String(customerId) && needsSaldo(u));
       if (!mine.length) return;
       const [billsRes, stmtRes] = await Promise.all([
-        siengeFetch(`${SIENGE_API_BASE}/accounts-receivable/receivable-bills?customerId=${encodeURIComponent(customerId)}&limit=100&offset=0`, 3),
+        fetchAllBills(customerId),
         siengeFetch(`${SIENGE_API_BASE}/customer-financial-statements?customerId=${encodeURIComponent(customerId)}&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N`, 3)
       ]);
       const classified = classifyCustomerUnits(mine, extractRows(billsRes), flattenStatements(stmtRes), { includeSettled: true, censusAt: today });
@@ -697,6 +828,41 @@ async function handler(req, res) {
     if (!Array.isArray(state.obrasVistas)) state.obrasVistas = [];
     const obrasVistas = new Set(state.obrasVistas.map(String));
     let geral = null;
+    // Quitados: em todo dia de semana são pulados (não mudam); no domingo a conferência passa por eles também.
+    const pularQuitados = new Date(today + "T12:00:00Z").getUTCDay() !== 0;
+
+    /** Confere um empreendimento. Erro sobe para quem chamou (vira pendência). Resultado vazio também é erro. */
+    const conferirObra = async (ccId) => {
+      if (conferencia) {
+        if (!geral) {
+          geral = await loadConferenciaGeral(today);
+          conferencia.setUnits([...byId.values()]);
+        }
+        const linha = await conferencia.conferir(ccId, { pularQuitados });
+        if (!linha) throw new Error("a conferência não devolveu resultado");
+        let n = 0;
+        conferencia.units().forEach((u) => {
+          if (!u || u.id == null || String(u.enterpriseId) !== String(ccId)) return;
+          byId.set(String(u.id), u);
+          n += 1;
+        });
+        geral.ccs = geral.ccs.filter((c) => String(c.ccId) !== String(ccId)).concat([linha]);
+        geral.falhas = geral.falhas.filter((id) => String(id) !== String(ccId));
+        log.push(`obra ${ccId}: conferida (${n} unidades, ${linha.semTitulo} sem título, ${linha.semUnidade.n} título(s) sem unidade, ${linha.reabertos} reaberta(s))`);
+        processed += n;
+      } else {
+        const rows = await extratoDaObra(ccId);
+        const aplicado = aplicarExtratoObra([...byId.values()], rows, ccId);
+        aplicado.units.forEach((u) => {
+          if (u && u.id != null) byId.set(String(u.id), u);
+        });
+        processed += aplicado.atualizadas;
+        log.push(`obra ${ccId}: ${aplicado.atualizadas} contratos, ${aplicado.semExtrato} sem título no extrato`);
+      }
+      dirtyCc.add(String(ccId));
+      obrasFeitas += 1;
+      pendResolver(state, "obra", ccId);
+    };
 
     if (censusQueue.length) {
       while (i < censusQueue.length && Date.now() - started < BUDGET_MS) {
@@ -708,13 +874,18 @@ async function handler(req, res) {
           if (r.status === "fulfilled") {
             seen.add(cid);
             delete state.censoFalhas[cid];
+            pendResolver(state, "censo", cid);
             processed += 1;
           } else {
-            // Cliente que falhou (ex.: 429 do Sienge) volta na próxima passada. Depois de 3 falhas segue sem ele, para o dia fechar.
+            // Cliente que falhou (ex.: 429 do Sienge) volta na próxima passada. Depois de 3 falhas sai da fila do censo
+            // para o restante andar, mas fica nas pendências: o dia não fecha sem ele.
             failed += 1;
             const nFail = (Number(state.censoFalhas[cid]) || 0) + 1;
             state.censoFalhas[cid] = nFail;
-            if (nFail >= 3) seen.add(cid);
+            if (nFail >= 3) {
+              seen.add(cid);
+              pendMarcar(state, "censo", cid, r.reason);
+            }
             log.push(`cliente ${cid}: ${(r.reason && r.reason.message) || r.reason}`);
           }
         });
@@ -729,32 +900,8 @@ async function handler(req, res) {
         // Um empreendimento grande leva até ~20s. Só começa outro se ainda couber antes dos 60s da Vercel.
         if (Date.now() - started >= (conferencia ? CONF_START_MS : BUDGET_MS)) break;
         try {
-          if (conferencia) {
-            const linha = await conferencia.conferir(ccId);
-            let n = 0;
-            conferencia.units().forEach((u) => {
-              if (!u || u.id == null || String(u.enterpriseId) !== String(ccId)) return;
-              byId.set(String(u.id), u);
-              n += 1;
-            });
-            if (linha) {
-              geral.ccs = geral.ccs.filter((c) => String(c.ccId) !== String(ccId)).concat([linha]);
-              geral.falhas = geral.falhas.filter((id) => String(id) !== String(ccId));
-              log.push(`obra ${ccId}: conferida (${n} unidades, ${linha.semTitulo} sem título, ${linha.semUnidade.n} título(s) sem unidade, ${linha.reabertos} reaberta(s))`);
-            }
-            processed += n;
-          } else {
-            const rows = await extratoDaObra(ccId);
-            const aplicado = aplicarExtratoObra([...byId.values()], rows, ccId);
-            aplicado.units.forEach((u) => {
-              if (u && u.id != null) byId.set(String(u.id), u);
-            });
-            processed += aplicado.atualizadas;
-            log.push(`obra ${ccId}: ${aplicado.atualizadas} contratos, ${aplicado.semExtrato} sem título no extrato`);
-          }
-          dirtyCc.add(String(ccId));
+          await conferirObra(ccId);
           obrasVistas.add(String(ccId));
-          obrasFeitas += 1;
           delete state.obraFalhas[String(ccId)];
         } catch (e) {
           failed += 1;
@@ -764,7 +911,8 @@ async function handler(req, res) {
           if (nFail >= 2) {
             obrasVistas.add(String(ccId));
             if (geral && !geral.falhas.includes(String(ccId))) geral.falhas.push(String(ccId));
-            log.push(`obra ${ccId}: segue sem ela depois de ${nFail} falhas, para o restante fechar`);
+            pendMarcar(state, "obra", ccId, e);
+            log.push(`obra ${ccId}: depois de ${nFail} falhas fica nas pendências (o restante segue; o dia só fecha quando ela passar)`);
           }
         }
       }
@@ -814,12 +962,16 @@ async function handler(req, res) {
           if (r.status === "fulfilled") {
             saldoSeen.add(cid);
             delete state.saldoFalhas[cid];
+            pendResolver(state, "saldo", cid);
             processed += 1;
           } else {
             failed += 1;
             const nFail = (Number(state.saldoFalhas[cid]) || 0) + 1;
             state.saldoFalhas[cid] = nFail;
-            if (nFail >= 2) saldoSeen.add(cid);
+            if (nFail >= 2) {
+              saldoSeen.add(cid);
+              pendMarcar(state, "saldo", cid, r.reason);
+            }
             log.push(`saldo ${cid}: ${(r.reason && r.reason.message) || r.reason}`);
           }
         });
@@ -828,12 +980,68 @@ async function handler(req, res) {
       saldoLeft = filaSaldo.filter((id) => !saldoSeen.has(String(id))).length;
     }
     state.saldoLeft = saldoLeft;
-    state.done = restCensus === 0 && restObras === 0 && saldoLeft === 0;
-    state.obrasPuladas = Object.keys(state.obraFalhas || {}).filter((id) => Number(state.obraFalhas[id]) >= 2);
+
+    // Nova tentativa das pendências (só depois das filas normais, e só as que já passaram da espera).
+    let pendAguardando = 0;
+    if (restCensus === 0 && restObras === 0 && saldoLeft === 0) {
+      const agora = Date.now();
+      for (const p of pendLista(state)) {
+        if (Date.now() - started >= CONF_START_MS) break;
+        if (!pendVencida(p, agora)) { pendAguardando += 1; continue; }
+        try {
+          if (p.tipo === "obra") {
+            await conferirObra(p.id);
+          } else if (p.tipo === "contratos") {
+            const maps = await fetchContractsForCc(p.id);
+            byId.forEach((u, key) => {
+              if (String(u.enterpriseId) !== String(p.id) || isSettledUnit(u)) return;
+              const info = pickSale(u, maps);
+              if (info) byId.set(key, applyContractInfo(u, info));
+            });
+            dirtyCc.add(String(p.id));
+            pendResolver(state, "contratos", p.id);
+          } else if (p.tipo === "situacao") {
+            const vivos = await fetchUnitsSituacao(p.id);
+            vivos.forEach((v) => {
+              const u = byId.get(String(v.id));
+              const novo = String((v && v.commercialStock) || "").trim().toUpperCase();
+              if (u && novo && String(u.commercialStock || "").trim().toUpperCase() !== novo) byId.set(String(u.id), { ...u, commercialStock: novo, situacaoAt: today });
+            });
+            dirtyCc.add(String(p.id));
+            pendResolver(state, "situacao", p.id);
+          } else if (p.tipo === "censo") {
+            await fetchCustomer(p.id);
+            pendResolver(state, "censo", p.id);
+          } else if (p.tipo === "saldo") {
+            await fetchSaldo(p.id);
+            pendResolver(state, "saldo", p.id);
+          } else {
+            pendResolver(state, p.tipo, p.id);
+          }
+          log.push(`pendência ${p.tipo} ${p.id}: resolvida na tentativa ${Number(p.tentativas) + 1}`);
+        } catch (e) {
+          failed += 1;
+          pendMarcar(state, p.tipo, p.id, e);
+          log.push(`pendência ${p.tipo} ${p.id}: falhou de novo (${(e && e.message) || e})`);
+        }
+      }
+      if (geral) {
+        try { await saveConferenciaGeral(geral); } catch (e) { /* o relatório volta a ser gravado na próxima passada */ }
+      }
+    }
+    const pendRestantes = pendLista(state);
+    state.pendentesN = pendRestantes.length;
+    // O dia só fecha sem nada para trás: filas vazias, nenhuma pendência e nenhuma obra com falha na conferência.
+    state.done = restCensus === 0 && restObras === 0 && saldoLeft === 0 && pendRestantes.length === 0
+      && !(geral && geral.falhas && geral.falhas.length);
+    state.obrasPuladas = pendRestantes.filter((p) => p.tipo === "obra").map((p) => String(p.id));
     const nextUnits = [...byId.values()];
     const n = await persistSnapshot(nextUnits, state.done);
 
-    if (!state.done && state.passes < 800 && segueSozinho(req)) await continuarBatimento(req);
+    // Só com pendências esperando a vez (nada vencido), não encadeia na hora: o cron de retomada volta em até 30 min.
+    const soEsperando = restCensus === 0 && restObras === 0 && saldoLeft === 0 && pendRestantes.length > 0
+      && pendRestantes.every((p) => !pendVencida(p, Date.now()));
+    if (!state.done && !soEsperando && state.passes < 800 && segueSozinho(req)) await continuarBatimento(req);
     return terminar(res, 200, {
       done: !!state.done,
       date: today,
@@ -848,6 +1056,8 @@ async function handler(req, res) {
       fichaLeft: restObras,
       obrasLeft: restObras,
       saldoLeft,
+      pendentes: pendRestantes.length,
+      pendentesAguardando: pendAguardando,
       dirtyCc: dirtyCc.size,
       caixaPosicao: n,
       message: state.done
@@ -856,7 +1066,9 @@ async function handler(req, res) {
           ? `Faltam ${restCensus} cliente(s) no censo.`
           : (restObras
             ? `Faltam ${restObras} empreendimento(s) na conferência de vencido e a vencer.`
-            : `Faltam ${saldoLeft} cliente(s) ainda sem saldo.`)),
+            : (saldoLeft
+              ? `Faltam ${saldoLeft} cliente(s) ainda sem saldo.`
+              : `${pendRestantes.length} pendência(s) aguardando nova tentativa. O dia só fecha quando todas passarem.`))),
       log: log.slice(0, 30)
     });
   } catch (error) {

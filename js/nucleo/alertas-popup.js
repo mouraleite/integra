@@ -2,6 +2,26 @@
 const AlertasPopupApp = {
   itens: [
     {
+      id: "lembrete-inicio-contratos",
+      nome: "Lembrete: Relatório de início de contratos",
+      lembrete: true,
+      quando: "No login, nos dias da semana parametrizados (padrão: segunda). Uma vez no dia: depois de gerado não volta, nem com Ctrl+F5 ou em outro computador. Lembrar mais tarde esconde até a próxima entrada.",
+      logica: "Gerar agora gera o Relatório de início de contratos (PDF) e deixa o resumo copiado para colar no Teams (Ctrl+V). O PDF fica salvo para o envio por e-mail. A marca de gerado fica no banco do Integra.",
+      quem: "Operador de cobrança ou back office, conforme a parametrização (engrenagem).",
+      titulo: "Relatório de início de contratos",
+      corpo: `<p>Hoje é dia de gerar o Relatório de início de contratos.</p>`
+    },
+    {
+      id: "lembrete-sprint-diario",
+      nome: "Lembrete: Sprint diário",
+      lembrete: true,
+      quando: "No login, nos dias da semana parametrizados (padrão: segunda a sexta). Uma vez no dia: depois de gerado não volta, nem com Ctrl+F5 ou em outro computador. Lembrar mais tarde esconde até a próxima entrada.",
+      logica: "Gerar agora abre o Sprint diário numa nova aba e deixa o texto copiado para colar no Teams (Ctrl+V). A marca de gerado fica no banco do Integra.",
+      quem: "Operador de cobrança ou back office, conforme a parametrização (engrenagem).",
+      titulo: "Sprint diário",
+      corpo: `<p>Hora do Sprint diário da inadimplência.</p>`
+    },
+    {
       id: "boletos-whatsapp",
       nome: "Lembrete de boletos no WhatsApp",
       quando: "No login, uma vez por mês, enquanto o mês não for marcado como concluído. Pode ser adiado por 15 min, 30 min, 1 h, 2 h, 3 h ou até amanhã.",
@@ -13,14 +33,15 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real também aparecem Lembrar Mais Tarde e Marcar como Concluído neste Mês.</p>`
     },
     {
-      id: "remessa-avulsa",
-      nome: "Boletos avulsos para gerar",
-      quando: "No login, nos dias em que o batimento das 7h da Remessa avulsa encontra parcelas do mês sem boleto. Não abre no primeiro dia útil do mês (dia da remessa mensal). Lembrar mais tarde esconde até a próxima entrada; Abrir Remessa avulsa não mostra mais naquele dia.",
-      logica: "O batimento das 7h lê o extrato do mês: parcelas sem boleto e sem recebimento, situação Normal, condição Parcelas Mensais ou Parcela Acordo, sem financiamento em aberto. O back office gera o boleto avulso no Sienge e envia por e-mail na Remessa avulsa, pela caixa e com o texto da aba Configurações.",
-      quem: "Operador de cobrança back office com acesso à Remessa avulsa. Administrador não recebe.",
-      titulo: "Boletos avulsos para gerar",
-      corpo: `<p>O batimento das 7h encontrou <b>12 parcela(s)</b> deste mês sem boleto gerado.</p>
-        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Lembrar mais tarde e Abrir Remessa avulsa.</p>`
+      id: "remessa-vencida",
+      nome: "Boleto da parcela em aberto (OK do administrador)",
+      quando: "No login, quando o envio automático das 7h da Remessa avulsa achou cliente com parcela vencida em aberto. Decidir mais tarde esconde até a próxima entrada.",
+      logica: "O título apto (parcela do mês sem boleto) que tem parcela vencida em aberto não recebe o boleto do mês. Com até 30 dias de atraso, o Integra propõe um boleto só das vencidas, com vencimento em até 7 dias úteis e no máximo no 31º dia de atraso. Aprovar e enviar gera no Sienge e manda o e-mail com o texto da parcela em aberto (aba Configurações).",
+      quem: "Administrador.",
+      titulo: "Boleto da parcela em aberto: aguardando seu OK",
+      corpo: `<p>O envio automático das 7h achou <b>1 cliente</b> com parcela vencida em aberto.</p>
+        <div class="apa-item"><strong>Cliente de exemplo</strong><span>Título 10426 · parcela 218 venceu 15/11 · boleto proposto vence 17/12</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Aprovar e enviar, Não enviar e Decidir mais tarde.</p>`
     },
     {
       id: "vistoria-resultado",
@@ -152,6 +173,29 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real o botão é Ciente.</p>`
     },
     {
+      id: "adiantamentos",
+      nome: "Atualizar o relatório de adiantamentos",
+      quando: "No login, toda segunda-feira (se for feriado, no próximo dia útil da semana) e um dia útil antes do vencimento de cada cartão de crédito (Clara e Itaú Terras de Itu dia 9, Itaú Moura Leite dia 17; vencimento em fim de semana ou feriado passa para o próximo dia útil). Some quando o relatório é importado naquele dia. Lembrar mais tarde esconde até a próxima entrada.",
+      logica: "O Sienge não tem API para o saldo de adiantamento. Alguém gera no Sienge o relatório Saldo de adiantamento vinculado do credor - Analítico e importa em Contas a Pagar > Adiantamentos, que separa o saldo em aberto por credor e por pedido ou contrato e busca o departamento no título ADTO.",
+      quem: "Quem tem acesso a Contas a Pagar > Adiantamentos. Administrador não recebe.",
+      titulo: "Atualizar o relatório de adiantamentos",
+      corpo: `<p>Hoje é dia de conferência semanal dos adiantamentos e véspera do vencimento do cartão Clara e Itaú Terras de Itu (09/12/2026).</p>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Lembrar mais tarde e Abrir Adiantamentos.</p>`
+    },
+    {
+      id: "mutuo-acerto",
+      nome: "Acerto do Mútuo do mês",
+      quando: "No login, a partir de 3 dias úteis antes do dia do acerto (dia 29; se não for dia útil, o dia útil anterior) até o fim do mês. Some quando as Notas de Débito do mês são geradas no Integra nas duas operações, ou quando alguém clica em Este mês não precisa. Lembrar mais tarde esconde até a próxima entrada.",
+      logica: "Confere no Histórico de Notas de Débito do Mútuo se o mês já tem ND gerada no Acerto de despesa entre empresas e no Mútuo entre empresas, e lista as que faltam. Depois do dia do acerto o título fica em vermelho. Este mês não precisa vale para todos até o mês seguinte.",
+      quem: "Quem pode editar o Mútuo (Caixa e Banco > Mútuo > Editar). Administrador não recebe.",
+      titulo: "Acerto do Mútuo de 12/2026",
+      corpo: `<p>O acerto do Mútuo é em <strong>29/12/2026</strong>.</p>
+        <p>Ainda sem Nota de Débito gerada neste mês:</p>
+        <div class="apa-item"><strong>Acerto de despesa entre empresas</strong></div>
+        <div class="apa-item"><strong>Mútuo entre empresas</strong></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Este mês não precisa, Lembrar mais tarde e Abrir Mútuo.</p>`
+    },
+    {
       id: "webro-repasse",
       nome: "Repasse Webro pendente",
       quando: "No login, quando há título com a tag Pendente Repasse Webro. Ciente dispensa o restante do dia.",
@@ -183,6 +227,36 @@ const AlertasPopupApp = {
       quem: "Quem gerou o documento, nos dias úteis 5 e 6. Do 7º dia útil em diante, a cada dois dias úteis, todas as pessoas do mesmo perfil de quem gerou, inclusive ela.",
       titulo: "Documento pendente no Sienge",
       corpo: `<p>O documento Cessão de direitos de ELISABETE FALCI, título 6526, foi emitido em 15/10/2026 e não foi concluído no Sienge ainda.</p>`
+    },
+    {
+      id: "incorporacao",
+      nome: "Títulos de incorporação: não cobrar",
+      quando: "Depois do login, quando a Fila de Cobrança carrega, e de novo a cada 30 minutos. Fechar dispensa no dia; título novo de incorporação abre de novo.",
+      logica: "Título de centro de custo do tipo Incorporação (fora dos lotes próprios de exceção do cadastro). Ele continua na Fila de Cobrança com a etiqueta Incorporação · não cobrar, não entra na agenda do dia e a baixa do pagamento acontece normalmente.",
+      quem: "O operador da cidade responsável pelo título.",
+      titulo: "Títulos de incorporação: não cobrar",
+      corpo: `<div class="apa-item"><strong>CLIENTE EXEMPLO</strong><span>Título 18500 · QD 02 LT 10 · BOTUCATU - CVA - MRV</span><span>12 dia(s) de atraso · R$ 1.850,00</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Não cobrar; a baixa acontece normalmente.</p>`
+    },
+    {
+      id: "cidade-sem-operador",
+      nome: "Cidade com carteira em atraso sem operador",
+      quando: "Depois do login, assim que a base de inadimplentes carrega, e de novo a cada 30 minutos. Fechar dispensa no dia; se aparecer outra cidade, abre de novo.",
+      logica: "Cruza os títulos em atraso com a Atribuição por Cidades (cidade tirada do centro de custo). Entra a cidade que não tem parametrização de cobrança ou que está sem operador. Esses títulos não caem na fila de nenhum operador.",
+      quem: "Administrador.",
+      titulo: "Cidade com carteira em atraso sem operador",
+      corpo: `<div class="apa-item"><strong>ITU</strong><span>Cidade sem operador responsável</span><span>35 título(s) em atraso · R$ 906.382,84</span><span>15300 - ITU - RESERVA ALTAVISTA I</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Abrir Atribuição de Operadores.</p>`
+    },
+    {
+      id: "baixa-documentos",
+      nome: "Pedido de baixa de documento",
+      quando: "No login e a cada 5 minutos, enquanto houver pedido de baixa aguardando. Fechar esconde os pedidos mostrados até a próxima entrada no Integra; pedido novo abre o aviso de novo.",
+      logica: "Em Documentos para assinar, só quem gerou o documento pode pedir a baixa (lixeira), sempre com justificativa. O pedido aguarda o administrador, que aprova ou recusa direto no pop-up (a recusa pede o motivo). Aprovada, o documento fica como Baixado, com quem pediu, quem decidiu e o porquê.",
+      quem: "Administrador.",
+      titulo: "Pedidos de baixa de documento",
+      corpo: `<div class="apa-item"><strong>Distrato · GABRIELA FRANCIELE PIRES DA ROCHA · título 17183</strong><span>Pedido por LETICIA PEREIRA DE OLIVEIRA em 01/12/2026 09:10</span><span>Justificativa: cliente desistiu do distrato</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real cada pedido tem Aprovar baixa e Recusar.</p>`
     },
     {
       id: "titulos-monitorados",
@@ -229,7 +303,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lotes", "fechamento-pagadoria", "remessa-avulsa", "titulos-incompletos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "home-office"],
+  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "home-office"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,
@@ -312,22 +386,32 @@ const AlertasPopupApp = {
             <input type="checkbox" ${ligado ? "checked" : ""} onchange="AlertasPopupApp.alternar('${item.id}', this.checked)">
             <span class="apa-chave-trilho"></span><span class="apa-chave-txt">${ligado ? "Ligado" : "Desligado"}</span></label>`
         : `<span class="apa-chave-fixo">Sempre ligado</span>`;
+      // Lembretes de relatório: mostram a parametrização atual e têm a engrenagem para mudar quem recebe e os dias.
+      const L = item.lembrete && window.LembretesRelatorios ? window.LembretesRelatorios : null;
+      const res = L && L._cfg ? L.resumo(item.id) : null;
+      const quem = res ? res.quem + " (parametrizável)" : item.quem;
+      const quando = res ? "Dias: " + res.dias + ". " + item.quando : item.quando;
       return `<tr class="${ligado ? "" : "is-desligado"}">
       <td class="apa-nome">${this.esc(item.nome)}</td>
-      <td>${this.esc(item.quando)}</td>
+      <td>${this.esc(quando)}</td>
       <td>${this.esc(item.logica)}</td>
-      <td>${this.esc(item.quem)}</td>
+      <td>${this.esc(quem)}</td>
       <td class="apa-situacao">${chave}</td>
       <td class="apa-acoes">
         <button type="button" class="tvig-ico" title="Visualizar" onclick="AlertasPopupApp.visualizar('${item.id}')">
           <i data-lucide="eye" style="width:15px;height:15px;"></i>
         </button>
+        ${L ? `<button type="button" class="tvig-ico" title="Parametrizar: quem recebe e dias da semana" onclick="LembretesRelatorios.configurar('${item.id}')">
+          <i data-lucide="settings" style="width:15px;height:15px;"></i>
+        </button>` : ""}
       </td>
     </tr>`;
     }).join("");
     if (!this._lidoNaTela) {
       this._lidoNaTela = true;
-      this.carregar().then(() => { if (document.getElementById("alertas-popup-root")) this.abrir(); });
+      const L = window.LembretesRelatorios;
+      Promise.all([this.carregar(), L ? L.esperarBanco().then((ok) => ok ? (L._cfg = null, L.config()) : null).catch(() => null) : null])
+        .then(() => { if (document.getElementById("alertas-popup-root")) this.abrir(); });
     }
     root.innerHTML = `<p class="apa-lead">Cada linha é um pop-up que abre sozinho quando a regra abaixo se cumpre. Visualizar mostra o aviso como a pessoa recebe, sem gravar ciente e sem disparar a regra. A coluna Situação liga ou desliga o pop-up para todos os usuários.</p>
       <div style="overflow:auto;">

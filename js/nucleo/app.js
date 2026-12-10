@@ -9,6 +9,13 @@
       if (key === "crm_moura_notes") {
           window.agendaItemsCache = null;
       }
+      // 07/12/2026: o histórico do Nex é cópia do que está na nuvem (nex_letters); passando de ~2 milhões de
+      // caracteres ele enchia o armazenamento do navegador e o login da Microsoft não conseguia mais renovar.
+      // Grande assim, não guarda a cópia local (a tela lê da nuvem).
+      if (key === "crm_nex_history" && value && String(value).length > 2000000) {
+          try { localStorage.removeItem(key); } catch (e) {}
+          return;
+      }
       try {
       originalSetItem.apply(this, arguments);
       } catch (e) {
@@ -136,6 +143,8 @@ window.persistLargeCacheIfRoom = function(key, value) {
       });
     }
     headers.set("X-Integra-Token", token);
+    // "Assumir como administrador" ligado: o servidor confere no cadastro se a pessoa pode.
+    try { if (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) headers.set("X-Integra-Admin", "1"); } catch (e) {}
     args[1] = Object.assign({}, init, { headers: headers });
   }
 
@@ -154,7 +163,15 @@ window.persistLargeCacheIfRoom = function(key, value) {
     }
     try { crmStampApiProfile(args); } catch (e) {}
     try { await crmStampIntegraToken(args); } catch (e) {}
-    return _origFetch.apply(this, args);
+    const resp = await _origFetch.apply(this, args);
+    // 02/12/2026: API do Integra respondeu 401 (login Microsoft vencido) → aviso "Entrar de novo".
+    try {
+      if (resp && resp.status === 401 && crmIsOwnApiUrl(crmRequestUrl(args[0])) && window.MouraAuth && typeof window.MouraAuth.avisoLoginExpirado === "function") {
+        let motivo = ""; try { motivo = resp.headers.get("X-Integra-Auth") || ""; } catch (e) {}
+        window.MouraAuth.avisoLoginExpirado(true, motivo ? motivo + " (" + String(crmRequestUrl(args[0]) || "").replace(/^https?:\/\/[^/]+/, "").slice(0, 40) + ")" : "");
+      }
+    } catch (e) {}
+    return resp;
   };
 
   if (typeof XMLHttpRequest !== "undefined") {
@@ -178,9 +195,13 @@ window.persistLargeCacheIfRoom = function(key, value) {
         const token = propria && auth && typeof auth.getIntegraTokenSync === "function"
           ? auth.getIntegraTokenSync()
           : "";
-        if (token) this.setRequestHeader("X-Integra-Token", token);
+        if (token) {
+          this.setRequestHeader("X-Integra-Token", token);
+          if (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) this.setRequestHeader("X-Integra-Admin", "1");
+        }
         // Login guardado vencido (página parada muito tempo): renova antes de enviar,
         // senão o servidor recusa a chamada quando o bloqueio sem login estiver ligado.
+        // 09/12/2026: só quando não havia token (antes o token ia duas vezes e o servidor recusava: anexos com 401).
         else if (propria && auth && typeof auth.getIntegraToken === "function") precisaRenovar = true;
       } catch (e) {}
       if (!precisaRenovar) return _xhrSend.apply(this, arguments);
@@ -190,7 +211,10 @@ window.persistLargeCacheIfRoom = function(key, value) {
         .then(() => window.MouraAuth.getIntegraToken())
         .catch(() => "")
         .then((novo) => {
-          try { if (novo) xhr.setRequestHeader("X-Integra-Token", novo); } catch (e) {}
+          try {
+            if (novo) xhr.setRequestHeader("X-Integra-Token", novo);
+            if (novo && typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) xhr.setRequestHeader("X-Integra-Admin", "1");
+          } catch (e) {}
           _xhrSend.apply(xhr, args);
         });
     };
@@ -688,6 +712,7 @@ const AppState = {
   companies: [],
   customers: {}, // Cache de clientes reais buscados do Sienge
   sales: [], // Cache de contratos reais buscados do Sienge
+  units: {}, // Unidades (preenchido na inicialização; vazio até lá para as telas não quebrarem, ex.: Clientes 0% pago)
   preambles: {},
   notes: {},
   judNotes: JSON.parse(localStorage.getItem("crm_moura_jud_notes") || "{}"),
@@ -2590,7 +2615,8 @@ window.syncQuitacaoSiTypesToFila = function(billId, insts) {
   });
 };
 
-window.enrichDefaulterBillsWithQuitacaoTypes = async function(bills) {
+// onProgress (opcional): (feitos, total) a cada grupo de clientes conferido, para a tela mostrar a barra.
+window.enrichDefaulterBillsWithQuitacaoTypes = async function(bills, onProgress) {
   if (!Array.isArray(bills) || !bills.length) return;
   bills.forEach(window.applyCachedParcelaTiposToBill);
   const need = bills.filter(window.billNeedsQuitacaoTipoEnrich);
@@ -2635,6 +2661,9 @@ window.enrichDefaulterBillsWithQuitacaoTypes = async function(bills) {
         } catch (e) {}
       }));
     }));
+    if (typeof onProgress === "function") {
+      try { onProgress(Math.min(i + conc, ranked.length), ranked.length); } catch (e) {}
+    }
   }
 };
 
@@ -3805,11 +3834,17 @@ window.bootEngenhariaCaucao = function () {
     "orcamento-acompanhamento": "orcamento", "resultado-caixa": "orcamento", "tabelas-vigentes": "orcamento",
     "marketing-eventos": "marketing", "construcao-marketing": "marketing", "marketing-budget": "marketing",
     "marketing-config": "marketing", "prestacao-contas": "marketing",
-    "participacoes": "participacoes", "mutuo": "mutuo", "contas-pagar": "contas-pagar",
+    "participacoes": "participacoes", "mutuo": "mutuo", "mutuo-config": "mutuo", "contas-pagar": "contas-pagar",
     "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
-    "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra",
+    "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "custo-obra",
     "relacionamento_obras": "previsao-obras", "consultar-titulo": "consultar-titulo",
-    "antecipacoes": "antecipacoes"
+    "antecipacoes": "antecipacoes",
+    // Órion (transição): usa a Visão DFC e a base 2027 do Orçamento (realizado, DFC, análise, orçamento do Integra)
+    "orion-carga": "orcamento", "orion-carga-sharepoint": "orcamento", "orion-orcamentos": "orcamento", "orion-resumo": "orcamento",
+    "orion-oxr": "orcamento", "orion-analitico": "orcamento", "orion-analise": "orcamento", "orion-analise-area": "orcamento", "orion-dfcv": "orcamento", "orion-dfc": "orcamento",
+    "orion-viabilidades": "orcamento", "orion-obras": "orcamento", "orion-obras-dfc": "orcamento", "orion-acompanhamento": "orcamento",
+    "orion-premissas": "orcamento", "orion-fechamento": "orcamento", "orion-departamentos": "orcamento",
+    "viabilidade-config": "orcamento", "orcamento-area": "orcamento"
   };
   var grupoPronto = {};
   var grupoEmCurso = {};
@@ -3882,11 +3917,15 @@ window.bootEngenhariaCaucao = function () {
 })();
 
 function switchTab(tabId, titleOverride, showLoader = false) {
+  // 07/12/2026: o RAO da obra entrou no Custo da obra (link ou favorito antigo cai lá).
+  if (tabId === "engenharia-rao") { tabId = "engenharia-custo-obra"; titleOverride = "Custo da obra"; }
   if (window._crmAcessoSoHome && tabId !== "construcao-home") {
     tabId = "construcao-home";
     titleOverride = "Home";
   }
   window._crmAbaPedida = tabId;
+  // 03/12/2026: última tela fora do mapa jurídico, para o Fechar do mapa voltar a ela.
+  if (tabId !== "mapa-juridico") window._crmAbaAntesMapa = [tabId, titleOverride];
   if (typeof window.crmGrupoSobDemandaPendente === "function") {
     const grupoSobDemanda = window.crmGrupoSobDemandaPendente(tabId);
     if (grupoSobDemanda) {
@@ -4072,12 +4111,14 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "contas-pagar": "Assistente de Contas a Pagar",
     "gerar-pagamento": "Gerar Pagamento",
     "cartao-credito": "Cartão de crédito",
+    "cartao-config": "Configurações do cartão de crédito",
     contabil: "Contábil",
     rydoo: "Rydoo",
     "pagar-reembolso": "Pagar reembolso",
     "processo-contra": "Novo processo",
     "reintegracao-posse": "Reintegração de posse",
     "titulos-incompletos": "Títulos incompletos",
+    adiantamentos: "Adiantamentos",
     "consultar-titulo": "Consultar título",
     "antecipacoes": "Antecipações",
     "config-tags": "Configuração de TAGs",
@@ -4094,8 +4135,10 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "fluxo-caixa": "Fluxo de caixa (DFC)",
     "fluxo-caixa-diario": "Fluxo de caixa diário",
     mutuo: "Mútuo",
+    "mutuo-config": "Configurações do Mútuo",
     "relatorios-cr": "Relatórios",
     "remessa-avulsa": "Remessa avulsa",
+    "honorarios-externos": "Honorários externos",
     "importar-acionamentos": "Importar acionamentos",
     "resultado-caixa": "Resultado de caixa",
     "orcamento-novo": "Novo orçamento",
@@ -4107,6 +4150,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "financiamento-config": "Configurações",
     "repactuacao-lote": "Repactuação",
     "parametrizacao-parceiro": "Configurações",
+    "portal-parceiro": "Portal do parceiro",
     "estrutura-societaria": "Organograma Societário",
     "participacoes": "Prestação contas Ellenco",
     "parametrizacoes": "Gestão de Empresas",
@@ -4123,6 +4167,25 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "fiscal-rastrear-pedido": "Rastrear pedido",
     "plano-financeiro": "Plano Financeiro e Visões",
     "indexadores": "Indexadores Financeiros",
+    "orion-premissas": "Premissas compartilhadas",
+    "viabilidade-config": "Configurações da viabilidade",
+    "orion-fechamento": "Fechamento de meses",
+    "orion-orcamentos": "Orçamentos e forecasts (Órion)",
+    "orion-dfc": "DFC gerencial (Órion)",
+    "orion-dfcv": "DFC (Órion)",
+    "orion-viabilidades": "Viabilidades",
+    "orion-acompanhamento": "Viabilidade × realizado",
+    "orion-obras": "Acompanhamento de empreendimentos",
+    "orion-obras-dfc": "DFC de empreendimentos",
+    "orion-resumo": "Dashboard de orçamento (Órion)",
+    "orion-analitico": "Analítico de gastos (Órion)",
+    "orion-analise": "Análise de orçamento (Órion)",
+    "orion-analise-area": "Dashboard de orçamento (Órion)",
+    "orcamento-area": "Acompanhamento por área",
+    "orion-oxr": "Orçado × Realizado (Órion)",
+    "orion-carga": "Carga do Órion",
+    "orion-carga-sharepoint": "Carga SharePoint (Órion)",
+    "orion-departamentos": "Departamentos do orçamento",
     "documentos-sienge": "Tipos de Documento",
     "compromissario_prefeitura": "Compromissário (Prefeituras)",
     "compromissario_associacoes": "Compromissário (Associações)",
@@ -4145,8 +4208,9 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "compras-previsoes": "Follow-up de previsões",
     "compras-config": "Calendário de vencimento de títulos a pagar",
     "engenharia-caucao": "Gestão de caução",
-    "engenharia-custo-obra": "Custo obra",
+    "engenharia-custo-obra": "Custo da obra",
     "engenharia-acompanhamento": "Acompanhamento de obra",
+    "engenharia-rao": "RAO da obra",
     "engenharia-config": "Configurações",
     "construcao-engenharia": "Gestão de caução",
     "construcao-compras": "Follow-up de previsões",
@@ -4177,12 +4241,14 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "contas-pagar": "landmark",
     "gerar-pagamento": "wallet",
     "cartao-credito": "credit-card",
+    "cartao-config": "settings",
     contabil: "book-open",
     rydoo: "receipt",
     "pagar-reembolso": "wallet",
     "processo-contra": "scale",
     "reintegracao-posse": "key",
     "titulos-incompletos": "file-warning",
+    adiantamentos: "banknote",
     "consultar-titulo": "file-search",
     "antecipacoes": "fast-forward",
     "config-tags": "tags",
@@ -4197,8 +4263,10 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "fluxo-caixa": "git-branch",
     "fluxo-caixa-diario": "calendar-clock",
     mutuo: "handshake",
+    "mutuo-config": "settings",
     "relatorios-cr": "file-bar-chart",
     "remessa-avulsa": "file-spreadsheet",
+    "honorarios-externos": "scale",
     "resultado-caixa": "scale",
     "orcamento-novo": "file-plus",
     "orcamento-forecast": "line-chart",
@@ -4209,10 +4277,30 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "financiamento-config": "sliders",
     "repactuacao-lote": "refresh-cw",
     "parametrizacao-parceiro": "handshake",
+    "portal-parceiro": "library",
     "estrutura-societaria": "git-fork",
     "participacoes": "pie-chart",
     "plano-financeiro": "layout-list",
     "indexadores": "trending-up",
+    "orion-premissas": "sliders-horizontal",
+    "viabilidade-config": "settings",
+    "orion-fechamento": "calendar-check",
+    "orion-orcamentos": "orbit",
+    "orion-dfc": "bar-chart-3",
+    "orion-dfcv": "bar-chart-3",
+    "orion-viabilidades": "building-2",
+    "orion-acompanhamento": "activity",
+    "orion-obras": "layout-dashboard",
+    "orion-obras-dfc": "file-text",
+    "orion-resumo": "layout-dashboard",
+    "orion-analitico": "table-2",
+    "orion-analise": "list-tree",
+    "orion-analise-area": "layout-dashboard",
+    "orcamento-area": "layout-dashboard",
+    "orion-oxr": "scale",
+    "orion-carga": "upload",
+    "orion-carga-sharepoint": "folder-open",
+    "orion-departamentos": "network",
     "documentos-sienge": "file-check",
     "compromissario_prefeitura": "building",
     "compromissario_associacoes": "users-round",
@@ -4237,6 +4325,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "engenharia-caucao": "shield-check",
     "engenharia-custo-obra": "hard-hat",
     "engenharia-acompanhamento": "building-2",
+    "engenharia-rao": "chart-column",
     "engenharia-config": "settings",
     "construcao-engenharia": "shield-check",
     "construcao-compras": "clipboard-list",
@@ -4277,6 +4366,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   
   const subAlert = document.getElementById("ctx-subjudice-alert");
   if (subAlert) subAlert.innerHTML = "";
+  const telaExtra = document.getElementById("topbar-tela-extra");
+  if (telaExtra) { telaExtra.innerHTML = ""; telaExtra.style.display = "none"; telaExtra.dataset.tela = ""; }
 
   // Auto-collapse accordion menus when a leaf item is clicked
   document.querySelectorAll(".nav-group.active").forEach(group => {
@@ -4310,6 +4401,13 @@ function switchTab(tabId, titleOverride, showLoader = false) {
       window.updateFilaCacheStatusIndicator();
     }
   } else if (tabId === "mapa-juridico") {
+    // O mapa é uma tela como as outras: se já foi montado, só aparece de novo (filtros mantidos).
+    const montado = document.querySelector("#tab-mapa-juridico #mapa-juridico-overlay");
+    const mesmaLista = window._mapaJuridicoCache && window._mapaJuridicoCache.generalList === window._subjudiceList;
+    if (montado && mesmaLista) {
+      montado.style.display = "flex";
+      return;
+    }
     window._abrirMapaJuridicoAoCarregar = true;
     if (window._subjudiceList && window._subjudiceList.length) {
       window._abrirMapaJuridicoAoCarregar = false;
@@ -4396,6 +4494,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (window.CustoObraApp && typeof window.CustoObraApp.init === "function") window.CustoObraApp.init();
   } else if (tabId === "engenharia-acompanhamento") {
     if (window.AcompanhamentoObraApp && typeof window.AcompanhamentoObraApp.init === "function") window.AcompanhamentoObraApp.init();
+  } else if (tabId === "engenharia-rao") {
+    if (window.RaoObraApp && typeof window.RaoObraApp.init === "function") window.RaoObraApp.init();
   } else if (tabId === "vistoria" || tabId === "vistoria-app") {
     try {
       // Vistoria (link) e Vistoria (app) usam a mesma tela; muda só o botão final (WhatsApp x app).
@@ -4436,6 +4536,21 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof ConfigTagsApp !== "undefined") ConfigTagsApp.loadTags();
   } else if (tabId === "motivos-cancelamento") {
     if (typeof window.renderMotivosCancelamento === "function") window.renderMotivosCancelamento();
+  } else if (tabId === "orion-viabilidades") {
+    // Módulo Viabilidade (09/12/2026; antes ficava no Órion e em Projetos).
+    if (typeof OrionViabilidadesApp !== "undefined") OrionViabilidadesApp.init();
+  } else if (tabId === "viabilidade-config") {
+    // Viabilidade › Configurações: premissas só da viabilidade, obras acompanhadas e atalhos para as compartilhadas.
+    if (typeof ViabilidadeConfigApp !== "undefined") ViabilidadeConfigApp.init();
+  } else if (tabId === "orion-premissas") {
+    // Configurações gerais › Premissas compartilhadas (planos, índices projetados, funding e Importar do Órion).
+    if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init({ modo: "geral" });
+  } else if (tabId === "orion-fechamento") {
+    // Configurações gerais (vindas do Órion, branch Marcelo): Fechamento de meses e Departamentos do orçamento.
+    // Os Índices de mercado saíram (30/11/2026): as taxas e o Focus ficam nos Indexadores.
+    if (typeof OrionFechamentoApp !== "undefined") OrionFechamentoApp.init();
+  } else if (tabId === "orion-departamentos") {
+    if (typeof OrionDepartamentosApp !== "undefined") OrionDepartamentosApp.init();
   } else if (tabId === "config-users") {
     if (typeof ConfigUsersApp !== "undefined") ConfigUsersApp.loadUsers();
   } else if (tabId === "suporte") {
@@ -4469,6 +4584,52 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof FluxoCaixaDiarioApp !== "undefined") FluxoCaixaDiarioApp.init();
   } else if (tabId === "mutuo") {
     if (typeof MutuoApp !== "undefined") MutuoApp.init();
+  } else if (tabId === "orion-premissas") {
+    if (typeof OrionPremissasApp !== "undefined") OrionPremissasApp.init();
+  } else if (tabId === "orion-fechamento") {
+    if (typeof OrionFechamentoApp !== "undefined") OrionFechamentoApp.init();
+  } else if (tabId === "orion-orcamentos") {
+    if (typeof OrionOrcamentosApp !== "undefined") OrionOrcamentosApp.init();
+  } else if (tabId === "orion-dfc") {
+    if (typeof OrionDfcApp !== "undefined") OrionDfcApp.init();
+  } else if (tabId === "orion-dfcv") {
+    if (typeof OrionDfcVisaoApp !== "undefined") OrionDfcVisaoApp.init();
+  } else if (tabId === "orion-carga-sharepoint") {
+    if (typeof OrionCargaSharepointApp !== "undefined") OrionCargaSharepointApp.init();
+  } else if (tabId === "orion-carga") {
+    if (typeof OrionCargaApp !== "undefined") OrionCargaApp.init();
+  } else if (tabId === "orion-oxr") {
+    if (typeof OrionOxRApp !== "undefined") OrionOxRApp.init();
+  } else if (tabId === "orion-analise") {
+    if (typeof OrionAnaliseApp !== "undefined") OrionAnaliseApp.init();
+  } else if (tabId === "orion-analise-area") {
+    if (typeof OrionAnaliseAreaApp !== "undefined") OrionAnaliseAreaApp.init();
+  } else if (tabId === "orcamento-area") {
+    // Orçamento › Acompanhamento por área: a aba do Dashboard de orçamento, sozinha (09/12/2026).
+    if (typeof OrcamentoArea !== "undefined") OrcamentoArea.abrir();
+  } else if (tabId === "orion-analitico") {
+    if (typeof OrionAnaliticoApp !== "undefined") OrionAnaliticoApp.init();
+  } else if (tabId === "orion-resumo") {
+    if (typeof OrionResumoApp !== "undefined") OrionResumoApp.init();
+  } else if (tabId === "orion-obras-dfc") {
+    if (typeof OrionObrasDfcApp !== "undefined") OrionObrasDfcApp.init();
+  } else if (tabId === "orion-obras") {
+    if (typeof OrionObrasApp !== "undefined") OrionObrasApp.init();
+  } else if (tabId === "orion-acompanhamento") {
+    if (typeof OrionAcompanhamentoApp !== "undefined") OrionAcompanhamentoApp.init();
+  } else if (tabId === "orion-viabilidades") {
+    if (typeof OrionViabilidadesApp !== "undefined") OrionViabilidadesApp.init();
+  } else if (tabId === "orion-departamentos") {
+    if (typeof OrionDepartamentosApp !== "undefined") OrionDepartamentosApp.init();
+  } else if (tabId === "mutuo-config") {
+    // Tela aberta por outro caminho (ex.: recarregar a página): mostra o subitem no menu.
+    const subMut = document.getElementById("submenu-mutuo-config");
+    if (subMut && subMut.style.display === "none") {
+      subMut.style.display = "";
+      const setaMut = document.querySelector('[onclick*="submenu-mutuo-config"]');
+      if (setaMut) setaMut.classList.add("is-aberto");
+    }
+    if (typeof MutuoApp !== "undefined" && typeof MutuoApp.initConfig === "function") MutuoApp.initConfig();
   } else if (tabId === "resultado-caixa") {
     if (typeof ResultadoCaixaApp !== "undefined") ResultadoCaixaApp.init();
   } else if (tabId === "investimento") {
@@ -4507,8 +4668,19 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof GerarPagamentoApp !== "undefined") GerarPagamentoApp.init("lotes");
   } else if (tabId === "cartao-credito") {
     if (window.CartaoClaraApp && typeof CartaoClaraApp.init === "function") CartaoClaraApp.init();
+  } else if (tabId === "cartao-config") {
+    // Tela aberta por outro caminho (ex.: recarregar a página): mostra o subitem no menu.
+    const subCfg = document.getElementById("submenu-cartao-config");
+    if (subCfg && subCfg.style.display === "none") {
+      subCfg.style.display = "";
+      const seta = document.querySelector('[onclick*="submenu-cartao-config"]');
+      if (seta) seta.classList.add("is-aberto");
+    }
+    if (window.CartaoConfigApp && typeof CartaoConfigApp.init === "function") CartaoConfigApp.init();
   } else if (tabId === "parametrizacao-parceiro") {
     if (typeof ParametrizacaoParceiroApp !== "undefined") ParametrizacaoParceiroApp.init();
+  } else if (tabId === "portal-parceiro") {
+    if (window.PortalParceiroApp) PortalParceiroApp.init();
   } else if (tabId === "estrutura-societaria") {
     if (typeof SocietarioApp !== "undefined") SocietarioApp.init();
   } else if (tabId === "participacoes") {
@@ -4914,19 +5086,31 @@ function populateAuditUserFilter() {
   if (current && [...sel.options].some(function(o) { return o.value === current; })) sel.value = current;
 }
 
+/** Filtro de Empreendimento da Auditoria no padrão MlEmpresaFilter (vários; vazio ou todos = sem filtro). */
 function populateAuditCcDatalist() {
-  const list = document.getElementById("audit-cc-list");
-  if (!list) return;
+  const slot = document.getElementById("audit-filter-cc-slot");
+  if (!slot || !window.MlMultiSel) return;
   const ccs = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
-  if (!ccs.length) return;
-  list.innerHTML = ccs.map(function(cc) {
-    if (!cc) return "";
+  const items = [];
+  const vistos = new Set();
+  ccs.forEach(function(cc) {
+    if (!cc) return;
     const id = String(cc.id || cc.code || "").trim();
-    const name = String(cc.name || "").trim();
-    const label = [id, name].filter(Boolean).join(" - ");
-    if (!label) return "";
-    return '<option value="' + auditEsc(label) + '"></option>';
-  }).join("");
+    if (!id || vistos.has(id)) return;
+    vistos.add(id);
+    items.push({ id: id, label: id + " - " + String(cc.name || "").trim().toUpperCase(), name: String(cc.name || "").trim() });
+  });
+  const st = window.MlMultiSel._st["audit-filter-cc"];
+  if (st && document.getElementById("audit-filter-cc") && (st.items || []).length === items.length) return;
+  window.MlMultiSel.montar({
+    id: "audit-filter-cc",
+    slot: slot,
+    label: "Empreendimento",
+    largura: "100%",
+    items: items,
+    nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." },
+    onChange: function() { if (typeof window.renderAuditLogs === "function") window.renderAuditLogs(); }
+  });
 }
 
 window.renderAuditLogs = async function(forceReload) {
@@ -4961,7 +5145,13 @@ window.renderAuditLogs = async function(forceReload) {
 
   const actionFilter = (document.getElementById("audit-filter-action") || {}).value || "principais";
   const userQ = String((document.getElementById("audit-filter-user") || {}).value || "").trim().toLowerCase();
-  const ccQ = auditNorm((document.getElementById("audit-filter-cc") || {}).value);
+  const ccAtivos = window.MlMultiSel ? window.MlMultiSel.ativos("audit-filter-cc") : null;
+  const ccSet = ccAtivos ? new Set(ccAtivos.map(String)) : null;
+  const ccNomes = ccSet
+    ? new Set(((window.MlMultiSel._st["audit-filter-cc"] || {}).items || [])
+        .filter(function(it) { return ccSet.has(String(it.id)) && it.name; })
+        .map(function(it) { return auditNorm(it.name); }))
+    : null;
   const unitQ = auditNorm((document.getElementById("audit-filter-unit") || {}).value);
   const tituloQ = auditNorm((document.getElementById("audit-filter-titulo") || {}).value);
   const clienteQ = auditNorm((document.getElementById("audit-filter-cliente") || {}).value);
@@ -4991,9 +5181,13 @@ window.renderAuditLogs = async function(forceReload) {
       if (!t || t > toTs) return false;
     }
     const ctx = auditRowContext(row);
-    if (ccQ) {
-      const hay = auditNorm([ctx.enterpriseId, ctx.enterpriseName].join(" "));
-      if (hay.indexOf(ccQ) === -1) return false;
+    if (ccSet) {
+      const eid = String(ctx.enterpriseId == null ? "" : ctx.enterpriseId).trim();
+      if (eid) {
+        if (!ccSet.has(eid)) return false;
+      } else if (!ctx.enterpriseName || !ccNomes.has(auditNorm(ctx.enterpriseName))) {
+        return false;
+      }
     }
     if (unitQ) {
       const hay = auditNorm([ctx.unitId, ctx.unitName].join(" "));
@@ -5079,7 +5273,6 @@ window.clearAuditFilters = function() {
   const user = document.getElementById("audit-filter-user");
   const from = document.getElementById("audit-filter-from");
   const to = document.getElementById("audit-filter-to");
-  const cc = document.getElementById("audit-filter-cc");
   const unit = document.getElementById("audit-filter-unit");
   const titulo = document.getElementById("audit-filter-titulo");
   const cliente = document.getElementById("audit-filter-cliente");
@@ -5087,7 +5280,7 @@ window.clearAuditFilters = function() {
   if (user) user.value = "";
   if (from) from.value = "";
   if (to) to.value = "";
-  if (cc) cc.value = "";
+  if (window.MlMultiSel) window.MlMultiSel.set("audit-filter-cc", [], true);
   if (unit) unit.value = "";
   if (titulo) titulo.value = "";
   if (cliente) cliente.value = "";
@@ -5401,6 +5594,8 @@ async function processSuccessfulLogin(loggedUser) {
     const cadastro = await window.crmEscolherCadastroDaConta(loggedUser);
     const validatedUser = validateAndLoadCrmUser(cadastro ? Object.assign({}, loggedUser, { email: cadastro.email }) : loggedUser);
     if (cadastro) validatedUser._emailConta = String(loggedUser.email || "").toLowerCase();
+    // Login compartilhado: o token do banco foi pedido antes da escolha; pede de novo já com o cadastro escolhido.
+    if (cadastro && typeof window.sbLimparToken === "function") window.sbLimparToken();
     AppState.currentUser = validatedUser;
     try {
       if (typeof window.downloadBackOfficePermsFromFirebase === "function") {
@@ -5478,8 +5673,11 @@ async function processSuccessfulLogin(loggedUser) {
       if (typeof window.checkNexDueAlerts === "function") {
         window.checkNexDueAlerts();
       }
-      if (window.RemessaAvulsaApp && typeof RemessaAvulsaApp.avisar === "function") {
-        RemessaAvulsaApp.avisar();
+      if (window.RemessaAvulsaApp && typeof RemessaAvulsaApp.avisarVencidas === "function") {
+        RemessaAvulsaApp.avisarVencidas();
+      }
+      if (window.LembretesRelatorios && typeof LembretesRelatorios.avisar === "function") {
+        LembretesRelatorios.avisar();
       }
       if (typeof window.checkDistratoPrazoMes === "function") {
         window.checkDistratoPrazoMes();
@@ -6668,17 +6866,20 @@ window.freeCrmLocalStorage = function() {
   } catch (e) {}
 };
 
-window.ensureCrmStorageRoom = function() {
-  const native = window._nativeLocalStorageSetItem;
+// 02/12/2026: folga opcional (bytes). O login da Microsoft (MSAL) grava a sessão no mesmo armazenamento; com ele
+// cheio, a renovação do login falhava e a janela da Microsoft ficava em branco. Antes do login, pede ~64 KB livres.
+window.ensureCrmStorageRoom = function(folgaBytes) {
+  const native = window._nativeLocalStorageSetItem || Storage.prototype.setItem;
   try {
     const uso = localStorage.getItem("crm_api_consumo_v1");
     if (uso && uso.length > 80000) localStorage.removeItem("crm_api_consumo_v1");
   } catch (e) {}
   if (typeof native !== "function") return;
   const probe = "__crm_quota_probe__";
+  const amostra = folgaBytes && folgaBytes > 1 ? "x".repeat(Math.min(Number(folgaBytes), 512 * 1024)) : "1";
   const cabe = function() {
     try {
-      native.call(localStorage, probe, "1");
+      native.call(localStorage, probe, amostra);
       localStorage.removeItem(probe);
       window._storageQuotaFull = false;
       return true;
@@ -6692,6 +6893,23 @@ window.ensureCrmStorageRoom = function() {
   ["crm_moura_notes", "crm_moura_jud_notes"].forEach(function(k) {
     try { localStorage.removeItem(k); } catch (e) {}
   });
+  if (cabe()) return;
+  // Ainda sem espaço: tira os caches (tudo que tem cópia na nuvem ou é refeito), do maior para o menor,
+  // sem tocar na sessão da Microsoft (msal.*) nem no login do Integra.
+  try {
+    const candidatos = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || /^msal\.|login|session|crm_users$/i.test(k)) continue;
+      if (!/cache|snapshot|historico|_bak|fila|defaulters|sienge/i.test(k)) continue;
+      candidatos.push({ k: k, n: (localStorage.getItem(k) || "").length });
+    }
+    candidatos.sort(function(a, b) { return b.n - a.n; });
+    for (const c of candidatos) {
+      try { localStorage.removeItem(c.k); } catch (e) {}
+      if (cabe()) return;
+    }
+  } catch (e) {}
   if (!cabe()) window._storageQuotaFull = true;
 };
 
@@ -7393,7 +7611,9 @@ window.applyPermissions = function(profileName) {
           item.style.display = "none";
           return;
         }
-        if (window.permCoversMenuKey(perms, modKey)) {
+        // Custo da obra: quem tinha o antigo "RAO da obra" continua vendo a tela unificada.
+        if (window.permCoversMenuKey(perms, modKey)
+          || (modKey === "sub_eng_geral_custo_obra_acessar" && window.permCoversMenuKey(perms, "sub_eng_geral_rao_acessar"))) {
           item.style.display = '';
         } else {
           item.style.display = 'none';
@@ -7505,14 +7725,23 @@ window.getCrmUsersList = function() {
   const live = (window.ConfigUsersApp && Array.isArray(window.ConfigUsersApp.users))
     ? window.ConfigUsersApp.users.filter(Boolean)
     : [];
-  let stored = [];
-  try { stored = JSON.parse(localStorage.getItem("crm_users") || "[]") || []; } catch (e) { stored = []; }
-  if (!Array.isArray(stored)) stored = [];
+  let raw = "";
+  try { raw = localStorage.getItem("crm_users") || "[]"; } catch (e) { raw = "[]"; }
   const nuvem = Array.isArray(window._crmUsersNuvem) ? window._crmUsersNuvem : [];
+  // Cache: a mesma lista é pedida milhares de vezes por render (permissões, "ver como", operador de cada cliente).
+  // Só recalcula quando muda alguma das três fontes (texto do localStorage, lista da nuvem ou a da tela de usuários).
+  const vivo = window.ConfigUsersApp && window.ConfigUsersApp.users;
+  const c = window._crmUsersListCache;
+  if (c && c.raw === raw && c.nuvem === nuvem && c.nuvemN === nuvem.length && c.vivo === vivo && c.vivoN === live.length) {
+    return c.lista.slice();
+  }
+  let stored = [];
+  try { stored = JSON.parse(raw) || []; } catch (e) { stored = []; }
+  if (!Array.isArray(stored)) stored = [];
   const unidos = window.crmUnirListasDeUsuarios([nuvem, stored, live]);
-  if (unidos.length) return unidos;
-  if (live.length) return live.slice();
-  return stored;
+  const lista = unidos.length ? unidos : (live.length ? live.slice() : stored);
+  window._crmUsersListCache = { raw, nuvem, nuvemN: nuvem.length, vivo, vivoN: live.length, lista };
+  return lista.slice();
 };
 
 window.isCrmAdminProfileName = function(name) {
@@ -7530,17 +7759,25 @@ window.findCrmRegisteredUser = function(userOrEmail) {
 
 window.CRM_TESTE_CONTA_KEY = "crm_teste_conta";
 
-window.crmAdministradorReal = function() {
+// Perfil ADMINISTRADOR no cadastro (não conta o "Assumir como administrador").
+window.crmAdminCadastrado = function() {
   const u = window.AppState && AppState.currentUser;
   if (!u) return false;
   const rec = typeof window.findCrmRegisteredUser === "function" ? window.findCrmRegisteredUser(u) : null;
   return !!(rec && window.isCrmAdminProfileName(rec.profile_name));
 };
 
+// Administrador de fato: perfil ADMINISTRADOR ou quem pode e ligou "Assumir como administrador" (09/12/2026).
+// Enquanto ligado, a pessoa tem tudo do administrador, também no servidor (cabeçalho X-Integra-Admin).
+window.crmAdministradorReal = function() {
+  if (window.crmAdminCadastrado()) return true;
+  return typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin();
+};
+
 window.CRM_VER_COMO_ADMIN_KEY = "crm_ver_como_admin";
 
 window.crmPodeVerComoAdmin = function() {
-  if (window.crmAdministradorReal()) return false;
+  if (window.crmAdminCadastrado()) return false;
   const u = window.AppState && AppState.currentUser;
   if (!u) return false;
   const rec = typeof window.findCrmRegisteredUser === "function" ? window.findCrmRegisteredUser(u) : null;
@@ -7577,11 +7814,11 @@ window.crmPintarVerComoAdmin = function() {
   if (!pode) return;
   const ligado = window.crmVerComoAdmin();
   const perfil = (typeof window.crmPerfilCadastrado === "function" && window.crmPerfilCadastrado(AppState.currentUser)) || "seu perfil";
-  btn.textContent = ligado ? "Voltar ao meu perfil" : "Ver como administrador";
+  btn.textContent = ligado ? "Voltar ao meu perfil" : "Assumir como administrador";
   btn.classList.toggle("is-on", !!ligado);
   btn.title = ligado
-    ? ("Você está vendo todos os acessos de administrador. Seu perfil continua " + perfil + ". Ao fechar o navegador, a próxima entrada volta só ao seu perfil.")
-    : ("Seu perfil continua " + perfil + ". Este botão mostra todos os acessos de administrador até você voltar ou fechar o navegador.");
+    ? ("Você está como administrador: pode ver e fazer tudo o que o administrador faz. Seu cadastro continua " + perfil + ". Ao fechar o navegador, a próxima entrada volta ao seu perfil.")
+    : ("Seu cadastro continua " + perfil + ". Este botão dá a você o papel de administrador (ver e fazer tudo) até você voltar ou fechar o navegador.");
 };
 
 window.crmBackOfficeReal = function() {
@@ -7661,10 +7898,22 @@ window.crmPodeVerOutrosPerfis = function() {
     || window.crmTerceirizadasAcompanhadas().length > 0;
 };
 
+/* Chamada milhares de vezes por render no "ver como" (filtro da carteira cliente a cliente): o resultado fica em
+   cache por 3 s. Trocar de usuário muda o sessionStorage, o que já invalida o cache. */
+window._crmImpCache = null;
 window.crmImpersonacaoAtual = function() {
   let raw = "";
   try { raw = sessionStorage.getItem(window.CRM_TESTE_CONTA_KEY) || ""; } catch (e) { raw = ""; }
   if (!raw) return null;
+  const meuEmail = String((window.AppState && AppState.currentUser && AppState.currentUser.email) || "").toLowerCase();
+  const c = window._crmImpCache;
+  if (c && c.raw === raw && c.meu === meuEmail && Date.now() - c.t < 3000) return c.alvo;
+  const alvo = window._crmImpersonacaoCalcular(raw);
+  window._crmImpCache = { raw, meu: meuEmail, alvo, t: Date.now() };
+  return alvo;
+};
+
+window._crmImpersonacaoCalcular = function(raw) {
   const admin = window.crmAdministradorReal();
   let salvo = null;
   try { salvo = JSON.parse(raw); } catch (e) { salvo = null; }
@@ -7890,6 +8139,35 @@ window.crmIniciarTesteConta = function() {
 window.permCoversMenuKey = function(perms, modKey) {
   if (!perms || !modKey) return false;
   if (perms[modKey] === true) return true;
+  // Módulo Viabilidade (09/12/2026): vale quem já tinha Viabilidades/Acompanhamento do Órion, o antigo menu Projetos
+  // (Viabilidade) ou a permissão das Premissas da viabilidade (vira a das Configurações do módulo).
+  // Orçamento › Acompanhamento por área (09/12/2026): vale também quem já abria a aba pelo Dashboard (Análise de orçamento).
+  if (modKey === "sub_orc_geral_acompanhamento_area_acessar" || modKey === "mod_orc") {
+    const area = Object.keys(perms).some((k) => perms[k] === true
+      && (k.indexOf("sub_orc_geral_acompanhamento_area_") === 0 || k.indexOf("sub_orion_geral_analise_orcamento_") === 0));
+    if (area) return true;
+    if (modKey === "sub_orc_geral_acompanhamento_area_acessar") return false;
+  }
+  if (modKey === "mod_viabilidade" || modKey === "sub_orion_geral_viabilidades_acessar"
+    || modKey === "sub_orion_geral_acompanhamento_acessar" || modKey === "sub_viab_geral_config_acessar") {
+    const algum = (pref) => Object.keys(perms).some((k) => k.indexOf(pref) === 0 && perms[k] === true);
+    const viab = algum("sub_orion_geral_viabilidades_") || perms.mod_projetos === true;
+    const acomp = algum("sub_orion_geral_acompanhamento_");
+    const cfg = algum("sub_viab_geral_config_") || algum("sub_cfg_apoio_premissas_viabilidade_");
+    if (modKey === "sub_orion_geral_viabilidades_acessar") return viab;
+    if (modKey === "sub_orion_geral_acompanhamento_acessar") return acomp;
+    if (modKey === "sub_viab_geral_config_acessar") return cfg;
+    return viab || acomp || cfg;
+  }
+  // Portal do parceiro (09/12/2026): quem vê a biblioteca ou publica em alguma área abre a tela.
+  if (modKey === "sub_parc_portal_biblioteca_acessar") {
+    return Object.keys(perms).some((k) => k.indexOf("sub_parc_portal_") === 0 && perms[k] === true);
+  }
+  if (modKey === "mod_parceiros") {
+    return perms.sub_fin_pc === true
+      || Object.keys(perms).some((k) => perms[k] === true && (k.indexOf("sub_parc_portal_") === 0
+        || k.indexOf("sub_fin_cp_prestacao_") === 0 || k.indexOf("sub_fin_cp_parametrizacao_parceiro_") === 0));
+  }
   if (modKey === "sub_eng_geral_caucao_acessar") {
     if (perms.sub_eng_geral_caucao_acessar === true
       || perms.sub_eng_geral_caucao_visualizar === true
@@ -8177,6 +8455,11 @@ window.switchRegrasTab = function(tabId) {
   if (tabId === "regra-home-office" && window.EscalaHomeOffice && typeof window.EscalaHomeOffice.render === "function") {
     window.EscalaHomeOffice.render();
   }
+  if (tabId === "regra-envio-relatorios" && window.RelatorioInicioSemanal && typeof window.RelatorioInicioSemanal.pintarConfig === "function") {
+    window.RelatorioInicioSemanal.cfgs = {};
+    window.RelatorioInicioSemanal.rascunho = {};
+    window.RelatorioInicioSemanal.pintarConfig();
+  }
   window.applyRulesModulePermissions();
   if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
 };
@@ -8400,6 +8683,14 @@ async function initializeApplication() {
       });
   };
 
+  // Ocorrência na agenda do operador: escrita por ele ou, no e-mail automático da Central, com o retorno
+  // marcado para ele (operadorRetorno = dono da carteira no envio). Só para Ocorrências e Promessas, não para
+  // contagem de contatos do operador.
+  window.occurrenceDoOperador = function(occ, operatorName) {
+    if (!occ) return false;
+    if (window.occurrenceAuthorMatchesOperator(occ.author, operatorName)) return true;
+    return !!occ.operadorRetorno && window.occurrenceAuthorMatchesOperator(occ.operadorRetorno, operatorName);
+  };
   window.occurrenceAuthorMatchesOperator = function(author, operatorName) {
       const normalize = str => String(str || "")
           .normalize("NFD")
@@ -8417,7 +8708,15 @@ async function initializeApplication() {
       const opTokens = o.split(" ").filter(t => t.length > 1);
       if (opTokens.length && opTokens.every(t => a.includes(t))) return true;
       try {
-          const users = JSON.parse(localStorage.getItem('crm_users') || '[]') || [];
+          // Lista lida do localStorage no máximo a cada 3 s (era um JSON.parse por comparação).
+          const cu = window._crmUsersLocalCache;
+          let users;
+          if (cu && Date.now() - cu.t < 3000) users = cu.lista;
+          else {
+            users = JSON.parse(localStorage.getItem('crm_users') || '[]') || [];
+            window._crmUsersLocalCache = { t: Date.now(), lista: users };
+          }
+          if (!Array.isArray(users)) users = [];
           const u = users.find(user => {
               const name = normalize(user.name);
               const sienge = normalize(user.sienge_user);
@@ -9044,6 +9343,18 @@ async function loadAndApplyPermissions() {
     }
   });
 }
+
+/** Seta de um item do menu que tem subitens (ex.: Cartão de crédito › Configurações): abre/fecha sem trocar de tela. */
+function toggleSubNav(event, submenuId) {
+  if (event) { event.preventDefault(); event.stopPropagation(); }
+  const submenu = document.getElementById(submenuId);
+  if (!submenu) return;
+  const abrir = submenu.style.display === "none";
+  submenu.style.display = abrir ? "" : "none";
+  const seta = event && event.currentTarget;
+  if (seta && seta.classList) seta.classList.toggle("is-aberto", abrir);
+}
+window.toggleSubNav = toggleSubNav;
 
 function toggleNavMenu(event, submenuId) {
   if (event) {
@@ -10969,7 +11280,8 @@ window.KNOWN_COST_CENTER_NAMES = {
   "12300": "CERQUEIRA CESAR - BELA VISTA 2",
   "13100": "BOITUVA - RESERVA DNA",
   "15200": "AVARÉ - QUINTA DO LAGO",
-  "15300": "AVARÉ - VILLA DO LAGO",
+  // 01/12/2026: 15300 é Itu (Terras de Itu). O nome antigo "AVARÉ - VILLA DO LAGO" jogava os títulos de Itu em Avaré.
+  "15300": "ITU - RESERVA ALTAVISTA I",
   "16100": "PARDINHO - NONA INES",
   "16200": "PARDINHO - NONA INES 2",
   "16103": "ITATINGA - NOVO HORIZONTE",
@@ -11097,12 +11409,14 @@ window.resolveCityRuleId = function(idCCusto, ccNameHint) {
     const ops = rule && typeof window.mergeCityOperatorValues === "function"
       ? window.mergeCityOperatorValues(rule.operator)
       : [];
-    return { city: city, ruleId: ruleId, hasOps: ops.length > 0 };
+    return { city: city, ruleId: ruleId, hasOps: ops.length > 0, hasRule: !!rule };
   };
   let chosen = pick(liveName || knownName);
   if (!chosen.hasOps && knownName && knownName !== liveName) {
     const alt = pick(knownName);
-    if (alt.hasOps || (!chosen.city && alt.city)) chosen = alt;
+    // O nome do Sienge manda: o nome fixo só entra quando o do Sienge não aponta para cidade cadastrada
+    // (01/12/2026: Itu sem operador caía em Avaré pelo nome fixo antigo do 15300).
+    if ((!chosen.city && alt.city) || (alt.hasOps && !chosen.hasRule)) chosen = alt;
   }
   if (!chosen.city) return { city: "", ruleId: null };
   return { city: chosen.city, ruleId: chosen.ruleId };
@@ -11214,6 +11528,24 @@ window.nexAgingSpecialHtml = function(client) {
     `;
   }
   return "";
+};
+
+/* Cliente pagando entrada Webro (tag Boleto WEBRO): mesma regra da aba "Elegíveis Pgto Entrada" das Notificações
+   (31+ dias de atraso depois do corte, sem NEX gerada). Com NEX já gerada, mostra "NEX enviada". Sub judice nem chega
+   aqui (a Fila trata antes). Fora da regra devolve "" e fica a tag Boleto WEBRO. */
+window.nexEntradaWebroTagHtml = function(client) {
+  if (!client) return "";
+  const days = Number(client.maxDaysDelay) || 0;
+  const entradaDays = 31;
+  const letter = typeof window.nexLetterForClient === "function" ? window.nexLetterForClient(client) : null;
+  const estilo = "margin: 0; padding: 2px 8px; font-size: 0.75rem; font-weight: 600; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;";
+  if (letter) {
+    const quando = (typeof window.nexFmtBr === "function") ? window.nexFmtBr(letter.date || letter.createdAt) : "";
+    return `<button class="btn btn-sm" onclick="event.stopPropagation(); window.openNexFollowup()" style="${estilo} background: #0f766e; color: #fff; border: 1px solid #0d5f58;" title="Pagando entrada Webro · NEX enviada${quando ? " em " + quando : ""}"><i data-lucide="mail-check" style="width: 14px; height: 14px;"></i> ${days} dias - NEX enviada</button>`;
+  }
+  if (days < entradaDays) return "";
+  if (typeof window.nexCrossedZeroAfterCutoff === "function" && !window.nexCrossedZeroAfterCutoff(days, entradaDays)) return "";
+  return `<button class="btn btn-sm" onclick="event.stopPropagation(); window.openNexElegiveisEntrada()" style="${estilo} background: #eab308; color: #fff; border: 1px solid #ca8a04;" title="Pagando entrada Webro com ${days} dias de atraso e sem NEX: abrir Notificações — Elegíveis Pgto Entrada"><i data-lucide="mail" style="width: 14px; height: 14px;"></i> ${days} dias - Enviar Nex</button>`;
 };
 
 window.webroOccurrenceWasReceived = function(occ, client) {
@@ -11357,11 +11689,11 @@ window.webroAgingTagHtml = function(client) {
     ? window.countBusinessDaysElapsedIso(baixa, today)
     : 0;
   const overdue = status === "PENDENTE";
-  const label = overdue ? "Pendente Repasse Webro" : "Aguardando Webro";
+  const label = typeof window.webroBaixaRotulo === "function" ? window.webroBaixaRotulo(client) : (overdue ? "Pendente Repasse Webro" : "Aguardando Webro");
   const days = Number(client && client.maxDaysDelay) || 0;
   const daysLabel = `${days} dia${days === 1 ? "" : "s"}`;
   const prazoIso = typeof window.addBusinessDaysIso === "function"
-    ? window.addBusinessDaysIso(baixa, 3)
+    ? window.addBusinessDaysIso(baixa, occ.webroRepassado ? 1 : 3)
     : baixa;
   const baixaBr = typeof window.formatIsoDateBr === "function"
     ? window.formatIsoDateBr(baixa)
@@ -11378,7 +11710,7 @@ window.webroAgingTagHtml = function(client) {
   const tipElapsed = String(elapsed);
   return `
     <div class="delay-badge" style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid ${border}; background-color: ${bg}; color: ${color}; font-weight: 600; cursor: help; white-space: nowrap;"
-      onmouseenter="if(window.showWebroAgingTooltip) window.showWebroAgingTooltip(event, '${tipBaixa}', '${tipPrazo}', ${tipElapsed}, ${overdue ? "true" : "false"})"
+      onmouseenter="if(window.showWebroAgingTooltip) window.showWebroAgingTooltip(event, '${tipBaixa}', '${tipPrazo}', ${tipElapsed}, ${overdue ? "true" : "false"}, ${occ.webroRepassado ? 1 : 3})"
       onmouseleave="if(window.hideWebroAgingTooltip) window.hideWebroAgingTooltip()">
       <i data-lucide="${icon}" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
       <span>${label} · ${daysLabel}</span>
@@ -11399,7 +11731,19 @@ window.getWebroBaixaStatus = function(client) {
   const elapsed = typeof window.countBusinessDaysElapsedIso === "function"
     ? window.countBusinessDaysElapsedIso(baixa, today)
     : 0;
-  return elapsed > 3 ? "PENDENTE" : "AGUARDANDO";
+  // 02/12/2026: comissão já repassada pela Webro (status "pago" no relatório) = o financeiro tem 1 dia útil para
+  // baixar a parcela. Comissão só disponível na Webro (ainda não repassada) = 3 dias úteis para o repasse.
+  const prazo = occ.webroRepassado ? 1 : 3;
+  return elapsed > prazo ? "PENDENTE" : "AGUARDANDO";
+};
+
+/** Rótulo da tag Webro: repasse da Webro (disponível) ou baixa do financeiro (Webro já pagou). */
+window.webroBaixaRotulo = function(client) {
+  const status = window.getWebroBaixaStatus(client);
+  if (!status) return "";
+  const occ = window.getActiveWebroBaixaOccurrence(client);
+  if (occ && occ.webroRepassado) return status === "PENDENTE" ? "Pendente Baixa Financeiro" : "Aguardando Baixa Financeiro";
+  return status === "PENDENTE" ? "Pendente Repasse Webro" : "Aguardando Webro";
 };
 
 /* ---------- Aguardando Pix Colenci ----------
@@ -11583,7 +11927,9 @@ window.filterOutHiddenWebro = function(list, context) {
   return list.filter(c => !window.getWebroBaixaStatus(c));
 };
 
-window.showWebroAgingTooltip = function(event, baixaBr, prazoBr, elapsedBiz, overdue) {
+window.showWebroAgingTooltip = function(event, baixaBr, prazoBr, elapsedBiz, overdue, prazoDias) {
+  const pd = Number(prazoDias) || 3;
+  const pdTxt = pd === 1 ? "1 dia útil" : pd + " dias úteis";
   let tooltip = document.getElementById("webro-aging-tooltip");
   if (!tooltip) {
     tooltip = document.createElement("div");
@@ -11592,8 +11938,8 @@ window.showWebroAgingTooltip = function(event, baixaBr, prazoBr, elapsedBiz, ove
     document.body.appendChild(tooltip);
   }
   const statusLine = overdue
-    ? `<div style="margin-top:8px;font-size:0.72rem;font-weight:700;color:#92400e;">Prazo de 3 dias úteis ultrapassado (${elapsedBiz} dia(s) útil(eis) desde a baixa).</div>`
-    : `<div style="margin-top:8px;font-size:0.72rem;color:#166534;">Dentro do prazo de 3 dias úteis (${elapsedBiz} decorrido(s)).</div>`;
+    ? `<div style="margin-top:8px;font-size:0.72rem;font-weight:700;color:#92400e;">Prazo de ${pdTxt} ultrapassado (${elapsedBiz} dia(s) útil(eis) desde a baixa).</div>`
+    : `<div style="margin-top:8px;font-size:0.72rem;color:#166534;">Dentro do prazo de ${pdTxt} (${elapsedBiz} decorrido(s)).</div>`;
   tooltip.innerHTML = `
     <div style="border-left:4px solid #f59e0b;padding:12px;background:#fff;border-radius:8px;">
       <div style="font-size:0.72rem;font-weight:700;color:#92400e;text-transform:uppercase;letter-spacing:0.03em;margin-bottom:8px;">Baixa Webro</div>
@@ -11804,6 +12150,10 @@ window.escolherEtapasFinanciamento = function(localRaw, localAt, cloudRaw, cloud
     if (localPadrao && cloud.length && !window.etapasFinanciamentoSaoPadrao(cloud)) chosen = pack(cloud, 0, "cloud");
     else chosen = pack(local, 0, "local");
   }
+  const migrada = typeof window.migrarEtapasFinanciamentoPadrao === "function"
+    ? window.migrarEtapasFinanciamentoPadrao(chosen.list)
+    : null;
+  if (migrada) chosen = pack(migrada, Date.now(), "local");
   if (cloudCheia.length !== cloud.length) {
     chosen.list = window.finEtapasSemExcluidas(chosen.list, tomb);
     chosen.at = Date.now();
@@ -12423,7 +12773,8 @@ window.filaCustomerNameCellHtml = function(client) {
         <span style="font-size:0.65rem;font-weight:700;color:#105436;text-transform:none;">Cliente principal: ${mainName}</span>
         <span style="font-size:0.65rem;font-weight:700;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:2px 6px;width:fit-content;text-transform:none;">Pesquisado: ${window.escapeHtmlText(String(hit.searchedName || "").toUpperCase())} (cliente secundário${hit.searchedPct != null ? " · " + window.formatBuyerPct(hit.searchedPct) : ""})</span>
       </div>`;
-  return `<div class="pc-fila-nome" data-pc-cli="${window.escapeHtmlText(id)}">${nome}${tag}</div>`;
+  const incorp = typeof window.incorporacaoTagHtml === "function" ? window.incorporacaoTagHtml(client) : "";
+  return `<div class="pc-fila-nome" data-pc-cli="${window.escapeHtmlText(id)}">${nome}${incorp}${tag}</div>`;
 };
 
 window.buyerRoleLabel = function(p, currentCustomerId) {
@@ -13495,6 +13846,9 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
     consolidated[key].overdueCharges += (interestVal + fineVal);
     consolidated[key].billCount += billCount;
     consolidated[key].billIds.push(bill.id || bill.receivableBillId);
+    // 03/12/2026: atraso de cada título, para o aging por quantidade de títulos no painel.
+    if (!consolidated[key].billDelays) consolidated[key].billDelays = {};
+    consolidated[key].billDelays[String(bill.id || bill.receivableBillId)] = Number(maxDelay) || 0;
     if (maxDelay > consolidated[key].maxDaysDelay) {
       consolidated[key].maxDaysDelay = maxDelay;
     }
@@ -13882,7 +14236,11 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
   window._subjudiceList = filteredSubjudice;
   if (window._abrirMapaJuridicoAoCarregar) {
     window._abrirMapaJuridicoAoCarregar = false;
-    setTimeout(() => { if (typeof window.openMapaJuridico === "function") window.openMapaJuridico(); }, 0);
+    // Só monta se o operador ainda está na tela do mapa (pode ter mudado de tela enquanto a fila carregava).
+    const abaMapa = document.getElementById("tab-mapa-juridico");
+    if (abaMapa && abaMapa.style.display !== "none") {
+      setTimeout(() => { if (typeof window.mapaJuridicoAbrirTela === "function") window.mapaJuridicoAbrirTela(); }, 0);
+    }
   }
 
   // --- SUB JUDICE KPIs ---
@@ -14353,12 +14711,20 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
     ccSummary.clientIds.add(c.customerId);
     
     if (c.billIds) {
+      if (!summary.billAging) summary.billAging = {};
+      if (!ccSummary.billAging) ccSummary.billAging = {};
       c.billIds.forEach(id => {
         summary.billIds.add(id);
         ccSummary.billIds.add(id);
+        // 03/12/2026: cada título vai para a faixa do seu próprio atraso (sub judice segue o cliente).
+        const dias = c.billDelays && c.billDelays[String(id)] != null ? c.billDelays[String(id)] : (c.maxDaysDelay || 0);
+        const faixa = c.subjudice === "S" ? "subjudice"
+          : dias <= 30 ? "b30" : dias <= 60 ? "b60" : dias <= 90 ? "b90" : dias <= 120 ? "b120" : "bAcima";
+        summary.billAging[id] = faixa;
+        ccSummary.billAging[id] = faixa;
       });
     }
-    
+
     const value = c.overdueValue + c.overdueCharges;
     summary.totalOverdue += value;
     ccSummary.totalOverdue += value;
@@ -14387,6 +14753,17 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
   });
 
   const compSummaryBody = document.getElementById("dashboard-company-summary-body");
+  // 03/12/2026: botão "Ver em" do aging — valores (como era) ou quantidade de títulos por faixa.
+  if (typeof window.trocarModoAgingEmpresa !== "function") {
+    window.trocarModoAgingEmpresa = function (modo) {
+      const m = modo === "titulos" ? "titulos" : "valor";
+      try { localStorage.setItem("integra_aging_empresa_modo", m); } catch (_) {}
+      const tab = document.getElementById("dashboard-company-summary-table");
+      if (tab) { tab.classList.toggle("is-titulos", m === "titulos"); tab.classList.toggle("is-valor", m !== "titulos"); }
+      document.querySelectorAll(".aging-modo-btn").forEach((b) => b.classList.toggle("is-ativo", b.getAttribute("data-aging-modo") === m));
+    };
+  }
+  try { window.trocarModoAgingEmpresa(localStorage.getItem("integra_aging_empresa_modo") || "valor"); } catch (_) {}
   if (compSummaryBody) {
     compSummaryBody.innerHTML = "";
     
@@ -14399,9 +14776,39 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
     let sumBracket120 = 0;
     let sumBracketAbove120 = 0;
 
+    // 03/12/2026: aging em valores (padrão) ou em quantidade de títulos — os dois vão na célula
+    // e o botão "Ver em" do cabeçalho troca a classe da tabela.
+    const FAIXAS_AGING = ["b30", "b60", "b90", "b120", "bAcima", "subjudice"];
+    const qtdAgingTotal = { b30: 0, b60: 0, b90: 0, b120: 0, bAcima: 0, subjudice: 0 };
+    const contarAging = (s) => {
+      const q = { b30: 0, b60: 0, b90: 0, b120: 0, bAcima: 0, subjudice: 0 };
+      const mapa = s.billAging || {};
+      Object.keys(mapa).forEach((id) => { if (q[mapa[id]] != null) q[mapa[id]]++; });
+      return q;
+    };
+    const agingQtdHtml = (n, total, color, nivel) => {
+      if (!n) return `<div style="text-align: center; color: #cbd5e1; font-weight: 500; font-size: 0.9rem;">-</div>`;
+      const pct = total > 0 ? (n / total * 100).toFixed(1) : 0;
+      const tam = nivel === "total" ? "0.9rem" : (nivel === "cc" ? "0.85rem" : "0.85rem");
+      const cor = nivel === "total" ? "#0f172a" : (nivel === "cc" ? "#64748b" : "#334155");
+      const peso = nivel === "total" ? 700 : 600;
+      return `
+        <div style="text-align: center; display: flex; flex-direction: column; align-items: center;">
+          <div style="font-weight: ${peso}; color: ${cor}; font-size: ${tam}; margin-bottom: 3px;">${n.toLocaleString('pt-BR')}</div>
+          ${nivel === "cc" ? "" : `<div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
+            <div style="width: 8px; height: 8px; border-radius: 50%; background-color: ${color}; opacity: 0.8;"></div>
+            <span style="font-size: ${nivel === "total" ? "0.75rem" : "0.7rem"}; color: ${nivel === "total" ? "#475569" : "#64748b"}; font-weight: ${nivel === "total" ? 600 : 500};">${pct}%</span>
+          </div>`}
+        </div>`;
+    };
+    const agingDuplo = (valorHtml, qtdHtml) => `<div class="aging-v">${valorHtml}</div><div class="aging-q">${qtdHtml}</div>`;
+    const CORES_AGING = { b30: '#10b981', b60: '#f59e0b', b90: '#f97316', b120: '#ef4444', bAcima: '#b91c1c', subjudice: '#6b7280' };
+
     Object.values(companySummary).forEach(summary => {
       const clientCount = summary.clientIds.size;
       if (clientCount === 0) return; // focar apenas nas com inadimplentes
+      const qtdEmp = contarAging(summary);
+      FAIXAS_AGING.forEach((f) => { qtdAgingTotal[f] += qtdEmp[f]; });
 
       sumTitles += summary.billIds.size;
       sumTotalOverdue += summary.totalOverdue;
@@ -14464,12 +14871,12 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
         <td style="text-align: center;">
             <strong style="font-size: 0.9rem; color: #0f172a;">R$ ${summary.totalOverdue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
         </td>
-        <td style="padding: 10px 4px;">${renderCell(summary.bracket30, pct30, '#10b981')}</td>
-        <td style="padding: 10px 4px;">${renderCell(summary.bracket60, pct60, '#f59e0b')}</td>
-        <td style="padding: 10px 4px;">${renderCell(summary.bracket90, pct90, '#f97316')}</td>
-        <td style="padding: 10px 4px;">${renderCell(summary.bracket120, pct120, '#ef4444')}</td>
-        <td style="padding: 10px 4px;">${renderCell(summary.bracketAbove120, pctAbove120, '#b91c1c')}</td>
-        <td style="padding: 10px 4px;">${renderCell(summary.subjudiceTotal, pctSubjudice, '#6b7280')}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.bracket30, pct30, '#10b981'), agingQtdHtml(qtdEmp.b30, summary.billIds.size, CORES_AGING.b30))}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.bracket60, pct60, '#f59e0b'), agingQtdHtml(qtdEmp.b60, summary.billIds.size, CORES_AGING.b60))}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.bracket90, pct90, '#f97316'), agingQtdHtml(qtdEmp.b90, summary.billIds.size, CORES_AGING.b90))}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.bracket120, pct120, '#ef4444'), agingQtdHtml(qtdEmp.b120, summary.billIds.size, CORES_AGING.b120))}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.bracketAbove120, pctAbove120, '#b91c1c'), agingQtdHtml(qtdEmp.bAcima, summary.billIds.size, CORES_AGING.bAcima))}</td>
+        <td style="padding: 10px 4px;">${agingDuplo(renderCell(summary.subjudiceTotal, pctSubjudice, '#6b7280'), agingQtdHtml(qtdEmp.subjudice, summary.billIds.size, CORES_AGING.subjudice))}</td>
       `;
       compSummaryBody.appendChild(row);
 
@@ -14483,6 +14890,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
             const ccPct120 = calcPct(cc.bracket120, cc.totalOverdue);
             const ccPctAbove120 = calcPct(cc.bracketAbove120, cc.totalOverdue);
             const ccPctSubjudice = calcPct(cc.subjudiceTotal, cc.totalOverdue);
+            const qtdCc = contarAging(cc);
 
             const ccRow = document.createElement("tr");
             ccRow.className = `cost-center-row cc-rows-${summary.id}`;
@@ -14498,12 +14906,12 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
               <td style="text-align: center;">
                   <strong style="color: #334155;">R$ ${cc.totalOverdue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               </td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.bracket30)}</td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.bracket60)}</td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.bracket90)}</td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.bracket120)}</td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.bracketAbove120)}</td>
-              <td style="padding: 6px 4px;">${renderPlainCell(cc.subjudiceTotal)}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.bracket30), agingQtdHtml(qtdCc.b30, cc.billIds.size, '', 'cc'))}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.bracket60), agingQtdHtml(qtdCc.b60, cc.billIds.size, '', 'cc'))}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.bracket90), agingQtdHtml(qtdCc.b90, cc.billIds.size, '', 'cc'))}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.bracket120), agingQtdHtml(qtdCc.b120, cc.billIds.size, '', 'cc'))}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.bracketAbove120), agingQtdHtml(qtdCc.bAcima, cc.billIds.size, '', 'cc'))}</td>
+              <td style="padding: 6px 4px;">${agingDuplo(renderPlainCell(cc.subjudiceTotal), agingQtdHtml(qtdCc.subjudice, cc.billIds.size, '', 'cc'))}</td>
             `;
             compSummaryBody.appendChild(ccRow);
         });
@@ -14549,12 +14957,12 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
         <td style="text-align: center; border-top: 2px solid #f97316;">
             <strong style="font-size: 1rem; color: #c2410c;">R$ ${sumTotalOverdue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
         </td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumBracket30, totalPct30, '#10b981')}</td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumBracket60, totalPct60, '#f59e0b')}</td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumBracket90, totalPct90, '#f97316')}</td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumBracket120, totalPct120, '#ef4444')}</td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumBracketAbove120, totalPctAbove120, '#b91c1c')}</td>
-        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${renderTotalCell(sumSubjudice, totalPctSubjudice, '#6b7280')}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumBracket30, totalPct30, '#10b981'), agingQtdHtml(qtdAgingTotal.b30, sumTitles, CORES_AGING.b30, 'total'))}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumBracket60, totalPct60, '#f59e0b'), agingQtdHtml(qtdAgingTotal.b60, sumTitles, CORES_AGING.b60, 'total'))}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumBracket90, totalPct90, '#f97316'), agingQtdHtml(qtdAgingTotal.b90, sumTitles, CORES_AGING.b90, 'total'))}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumBracket120, totalPct120, '#ef4444'), agingQtdHtml(qtdAgingTotal.b120, sumTitles, CORES_AGING.b120, 'total'))}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumBracketAbove120, totalPctAbove120, '#b91c1c'), agingQtdHtml(qtdAgingTotal.bAcima, sumTitles, CORES_AGING.bAcima, 'total'))}</td>
+        <td style="padding: 12px 4px; border-top: 2px solid #f97316;">${agingDuplo(renderTotalCell(sumSubjudice, totalPctSubjudice, '#6b7280'), agingQtdHtml(qtdAgingTotal.subjudice, sumTitles, CORES_AGING.subjudice, 'total'))}</td>
       `;
       compSummaryBody.appendChild(totalRow);
     }
@@ -14692,7 +15100,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
           <td style="white-space: nowrap; text-align: center; width: 1%;">
             <span class="badge" style="${getOperatorBadgeStyle(client.assignedOperator)}">${client.assignedOperator}</span>
           </td>
-          <td style="white-space: nowrap; text-align: center; width: 1%;">
+          <td style="white-space: nowrap; text-align: center; width: 1%;" data-aging-fila="${String(client.customerId)}-${String(client.saleId)}">
             <div style="display: flex; align-items: center; justify-content: center;">
               ${(() => {
                   const agingInner = (typeof window.clientTemPropostaParaConfessao === "function" && window.clientTemPropostaParaConfessao(client) && typeof window.getPropostaConfissaoAgingHtml === "function")
@@ -14730,6 +15138,11 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
                       if (typeof window.clientIsAnaliseInternaJuridico === "function" && window.clientIsAnaliseInternaJuridico(client, thresholdJuridico)
                         && typeof window.getAnaliseInternaJuridicoAgingHtml === "function") {
                           return window.getAnaliseInternaJuridicoAgingHtml(client, true);
+                      }
+                      // Pagando entrada Webro com 31+ dias e sem NEX: é elegível à NEX (aba "Elegíveis Pgto Entrada").
+                      if (typeof window.nexEntradaWebroTagHtml === "function") {
+                          const nexEntrada = window.nexEntradaWebroTagHtml(client);
+                          if (nexEntrada) return nexEntrada;
                       }
                       return window.getEntradaWebroAgingHtml(client);
                   }
@@ -15082,8 +15495,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }, 1500);
 
-  // Atualizar a cada 1 hora (3600000 ms)
+  // Atualizar a cada 1 hora (3600000 ms). De madrugada (antes do batimento das 7h) não atualiza:
+  // o notebook ligado à noite montava a fila do dia à meia-noite (02/12/2026).
   setInterval(async () => {
+    if (typeof window.filaAntesDoBatimento === "function" && window.filaAntesDoBatimento()) return;
     if (getSiengeApiMode() === 'real') {
        try {
          const bills = await SiengeApiService.getDefaulters();
@@ -15475,7 +15890,14 @@ function syncCobrancaJudicialTabs(originIsSubjudice, isAdvogado, saleObj) {
   );
   const passedJuridico = hasPassedJuridicoHistory(AppState.selectedCustomerId);
   const integra = typeof window.fichaSubjudiceIntegraAtivo === "function" && window.fichaSubjudiceIntegraAtivo();
-  const show = !!(originIsSubjudice || isAdvogado || clientSub || passedJuridico || integra);
+  const acesso = (typeof window.crmUsuarioEfetivo === "function" && window.crmUsuarioEfetivo()) || AppState.currentUser;
+  const perfil = (typeof window.crmPerfilCadastrado === "function" && window.crmPerfilCadastrado(acesso))
+    || (acesso && (acesso.profile_name || acesso.profile))
+    || "";
+  const perms = perfil && typeof window.readCrmProfilePerms === "function" ? window.readCrmProfilePerms(perfil) : {};
+  const acessoJuridico = (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin())
+    || (typeof window.permCoversMenuKey === "function" && window.permCoversMenuKey(perms, "mod_juridico"));
+  const show = !!(originIsSubjudice || isAdvogado || clientSub || passedJuridico || integra || acessoJuridico);
   const cobrancaJudicialBtn = document.getElementById("btn-tab-cobranca-judicial");
   if (cobrancaJudicialBtn) cobrancaJudicialBtn.style.display = show ? "" : "none";
   const anexosJuridicoBtn = document.getElementById("btn-anexos-juridico");
@@ -16698,7 +17120,14 @@ function formatCpfCnpj(val) {
     unitDetails = unitDetailsRes.results[0];
   }
 
-  const municipalReg = unitDetails?.realEstateRegistration || unitDetails?.realestateRegistration || "N/D";
+  let municipalReg = unitDetails?.realEstateRegistration || unitDetails?.realestateRegistration || "N/D";
+  // Sem inscrição na API: usa a base do Relatório de Unidades do Sienge (Localização), subida em SCOD > Inscrição imobiliária.
+  if (municipalReg === "N/D" && window.InscricaoUnidades && enterpriseId && unitName && unitName !== "N/D") {
+    try {
+      const daBase = await window.InscricaoUnidades.buscar(enterpriseId, unitName);
+      if (daBase) municipalReg = daBase;
+    } catch (e) {}
+  }
   const matricula = unitDetails?.legalRegistrationNumber || unitDetails?.legalregistrationnumber || "N/D";
   let privateArea = "N/D";
   if (typeof window.resolveUnitPrivateArea === "function") {
@@ -19525,7 +19954,12 @@ function goBackToDashboard() {
     const overlay = document.getElementById("mapa-juridico-overlay");
     if (overlay) {
       overlay.style.display = "flex";
-      window.activeAppTab = "subjudice";
+      // O mapa agora é a tela do menu: volta para ela (a tela já montada reaparece com os filtros).
+      if (overlay.closest("#tab-mapa-juridico") && typeof switchTab === "function") {
+        switchTab("mapa-juridico", "Mapa Jurídico");
+      } else {
+        window.activeAppTab = "subjudice";
+      }
       return;
     }
   }
@@ -19706,7 +20140,14 @@ function renderCustomerOccurrences() {
       const pdStr = new Date(occ.promiseDate + 'T12:00:00').toLocaleDateString('pt-BR');
       
       let statusHtml = '';
-      if (occ.systemUpdatedStatus) {
+      // Ocorrência do e-mail automático da Central: em vez de Pendente/Cumprido/Quebrado, mostra a situação do
+      // e-mail (enviado, entregue, lido, não entregue) e o botão para ver o e-mail que o cliente recebeu.
+      const envioEmailId = String(occ.origem || "") === "central-email"
+        ? String(occ.centralEmailEnvioId || (String(occ.id || "").indexOf("central-email-") === 0 ? String(occ.id).slice(14) : ""))
+        : "";
+      if (envioEmailId && window.CentralEmailApp && typeof window.CentralEmailApp.statusOcorrenciaHtml === "function") {
+        statusHtml = window.CentralEmailApp.statusOcorrenciaHtml(envioEmailId);
+      } else if (occ.systemUpdatedStatus) {
         const color = occ.promiseStatus === "Cumprido" ? "var(--color-success)" : "var(--color-danger)";
         statusHtml = `
           <span style="font-size: 0.75rem; font-weight: 700; color: ${color}; background: ${color}15; padding: 2px 8px; border-radius: 4px; border: 1px solid ${color}30;">
@@ -19726,7 +20167,7 @@ function renderCustomerOccurrences() {
         `;
       }
       
-      const promiseLabel = isCheckPay ? "Checar pagamento" : (isWebroBaixa ? "Baixa Webro" : "Promessa");
+      const promiseLabel = envioEmailId ? "Retorno" : (isCheckPay ? "Checar pagamento" : (isWebroBaixa ? "Baixa Webro" : "Promessa"));
       promiseInlineHtml = `
         <div style="display: flex; align-items: center; gap: 6px;">
           <span style="font-size:0.75rem; font-weight:700;">${promiseLabel}: ${pdStr}</span>
@@ -21517,6 +21958,13 @@ function renegIsoLocal(d) {
   return dt.getFullYear() + "-" + m + "-" + day;
 }
 
+/* 04/12/2026: com proposta gravada aguardando o aceite, multa e juros ficam na data em que ela foi gravada
+   (não mudam nos 2 dias do aceite). Sem proposta gravada, a data é hoje. */
+function renegDataRefEncargos() {
+  const iso = String(window._renegDataBaseIso || "");
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(iso + "T12:00:00") : new Date();
+}
+
 function renegLimiteDataSinal() {
   let regras = {};
   try { regras = JSON.parse(localStorage.getItem("crm_moura_regras_negociacao") || "{}") || {}; } catch (e) { regras = {}; }
@@ -21528,7 +21976,11 @@ function renegLimiteDataSinal() {
   max.setDate(max.getDate() + dias);
   if (max.getDay() === 6) max.setDate(max.getDate() + 2);
   else if (max.getDay() === 0) max.setDate(max.getDate() + 1);
-  return { min: renegIsoLocal(min), max: renegIsoLocal(max) };
+  // 04/12/2026: a proposta vale só até o fim do mês; o sinal não passa do último dia do mês.
+  let maxIso = renegIsoLocal(max);
+  const fim = renegFimDoMes(renegIsoLocal(min));
+  if (fim && maxIso > fim) maxIso = fim;
+  return { min: renegIsoLocal(min), max: maxIso };
 }
 
 function renegAplicarLimiteDataSinal(preferido) {
@@ -21588,20 +22040,29 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
     return;
   }
   window._renegSinalJaPago = false;
+  window._renegPropostaCongelada = null;
   g_renegCustomer = customer;
   g_renegSale = sale;
-  
+  window._renegBillsOrig = allUnpaidBills;
+  // Proposta gravada aguardando o aceite: encargos na data em que foi gravada.
+  window._renegDataBaseIso = "";
+  try {
+    renegLerPropostasLocais();
+    window._renegDataBaseIso = window.renegDataBaseDaProposta(renegPropostaAtual());
+  } catch (e) {}
+  const refEncargos = renegDataRefEncargos();
+
   // Calculate Multa and Juros manually as requested
   g_renegBills = allUnpaidBills.map(b => {
     let corrected = b.value || 0;
     let multa = 0;
     let juros = 0;
     let isOverdue = false;
-    
+
     if (b.dueDate) {
        const diffDays = typeof window.daysOverdueUntilTarget === "function"
-         ? window.daysOverdueUntilTarget(b, new Date())
-         : Math.floor((new Date() - new Date(b.dueDate + 'T12:00:00')) / (1000 * 60 * 60 * 24));
+         ? window.daysOverdueUntilTarget(b, refEncargos)
+         : Math.floor((refEncargos - new Date(b.dueDate + 'T12:00:00')) / (1000 * 60 * 60 * 24));
        
        if (diffDays > 0) {
          isOverdue = true;
@@ -21745,8 +22206,6 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
     const indexerDisplay = indexerCode ? `<span style="font-weight:700;color:#5d4037;">${indexerCode}</span>` : '—';
     const indexerNameDisplay = indexerName || '—';
 
-    const disabledAttr = selectable ? '' : 'disabled';
-    const checkedAttr = selectable ? 'checked' : '';
     const dueLabel = bill.dueDate
       ? new Date(bill.dueDate + 'T12:00:00').toLocaleDateString('pt-BR')
       : 'N/D';
@@ -21756,7 +22215,11 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
 
     row.innerHTML = `
       <td style="text-align: center; padding: 6px;">
-        <input type="checkbox" class="reneg-bill-check" value="${instId}" ${checkedAttr} ${disabledAttr} onclick="return false;" style="width: 15px; height: 15px; margin: 0; cursor: not-allowed;">
+        ${bill.isOverdue
+          ? `<input type="checkbox" class="reneg-bill-check" data-vencida="1" value="${instId}" checked onclick="return false;" title="Parcela vencida: entra obrigatoriamente no acordo" style="width: 15px; height: 15px; margin: 0; cursor: not-allowed;">`
+          : (selectable
+            ? `<input type="checkbox" class="reneg-bill-check" value="${instId}" checked onchange="calculateRenegotiation()" title="Parcela a vencer sugerida para o acordo: desmarque para deixar de fora" style="width: 15px; height: 15px; margin: 0; cursor: pointer;">`
+            : `<input type="checkbox" class="reneg-bill-check" value="${instId}" disabled onclick="return false;" style="width: 15px; height: 15px; margin: 0; cursor: not-allowed;">`)}
       </td>
       <td style="padding:6px;"><strong>${parcNum}</strong></td>
       <td style="padding:6px;">${dueLabel}${overdueBadge}</td>
@@ -21792,7 +22255,7 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
   
   if (typeof renegLerPropostasLocais === "function") renegLerPropostasLocais();
   const previaReneg = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
-  const previaAberta = !!(previaReneg && previaReneg.status !== "concluida" && previaReneg.status !== "expirada" && (previaReneg.sinalPago || (typeof window.renegPropostaEstaAtiva === "function" && window.renegPropostaEstaAtiva(previaReneg))));
+  const previaAberta = typeof window.renegPropostaVale === "function" && window.renegPropostaVale(previaReneg);
   window._renegChecandoProposta = !previaAberta;
   if (previaAberta && typeof renegAplicarPropostaNaTela === "function") renegAplicarPropostaNaTela(previaReneg, { silencioso: true, semCalculo: true });
   calculateRenegotiation();
@@ -21801,7 +22264,8 @@ function showRenegotiationView(customer, sale, allUnpaidBills) {
 
 function toggleAllRenegBills(checked) {
   const checkboxes = document.querySelectorAll('.reneg-bill-check:not([disabled])');
-  checkboxes.forEach(c => c.checked = checked);
+  // 04/12/2026: vencidas entram sempre no acordo; só as a vencer sugeridas podem ser desmarcadas.
+  checkboxes.forEach(c => { c.checked = c.dataset.vencida === "1" ? true : checked; });
   calculateRenegotiation();
 }
 
@@ -21983,6 +22447,11 @@ window.montarSeletorModalidade = function() {
     btn.setAttribute("aria-expanded", "false");
   };
   const escolher = (v) => {
+    if (v === "__proposta") {
+      const liP = lista.querySelector('li[data-value="__proposta"]');
+      if (liP) liP.click();
+      return;
+    }
     const opt = Array.from(sel.options).find((o) => o.value === v);
     const bloqueada = !!(opt && opt.disabled);
     window._renegSimularModalidade = bloqueada ? v : "";
@@ -22050,18 +22519,54 @@ window.sincronizarSeletorModalidade = function() {
   if (!wrap) return;
   const btn = wrap.querySelector(".rmod-btn");
   const opt = sel.options[sel.selectedIndex];
+  // 01/12/2026: proposta salva (sinal pago) vira a 1ª opção da lista: "Proposta restaurada". Escolher outra forma
+  // simula livremente; voltar nela restaura exatamente o combinado com o cliente.
+  const prop = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
+  const temProp = !!(prop && prop.cenario !== "cartao" && window.renegPropostaVale && window.renegPropostaVale(prop)
+    && window.renegPropostaProntaParaConfessao(prop));
+  const cong = window._renegPropostaCongelada;
+  const qtdAtual = Number(document.getElementById("reneg-installments-qty")?.value || 0);
+  const naProposta = !!(temProp && cong && cong.cenario === sel.value && (!qtdAtual || Number(cong.instQty) === qtdAtual));
+  const fmtR = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const rotuloProp = temProp ? "Proposta restaurada · " + renegIsoBr(String(prop.createdAt || "").slice(0, 10)) : "";
   if (btn) {
-    btn.textContent = opt ? opt.textContent : "";
-    btn.title = RENEG_MODALIDADES[sel.value] || "";
+    btn.textContent = naProposta ? rotuloProp : (opt ? opt.textContent : "");
+    btn.title = naProposta
+      ? "Proposta de " + renegIsoBr(String(prop.createdAt || "").slice(0, 10)) + ": sinal de " + fmtR(prop.sinalValue) + " pago e " + (Number(prop.instQty) || 0) + "× de " + fmtR(prop.installmentValue) + " (" + (opt ? opt.textContent : prop.cenario) + ")."
+      : (RENEG_MODALIDADES[sel.value] || "");
   }
   const lista = document.querySelector(".rmod-lista");
   if (lista) {
-    lista.querySelectorAll("li").forEach((li) => {
+    let liProp = lista.querySelector('li[data-value="__proposta"]');
+    if (temProp && !liProp) {
+      liProp = document.createElement("li");
+      liProp.setAttribute("role", "option");
+      liProp.dataset.value = "__proposta";
+      liProp.className = "rmod-proposta";
+      liProp.addEventListener("mousedown", (e) => e.preventDefault());
+      liProp.addEventListener("click", () => {
+        lista.hidden = true;
+        const dica = document.querySelector(".rmod-dica");
+        if (dica) dica.hidden = true;
+        const p = renegPropostaAtual();
+        if (p) renegAplicarPropostaNaTela(p, { silencioso: true });
+        window.sincronizarSeletorModalidade();
+      });
+      lista.insertBefore(liProp, lista.firstChild);
+    } else if (!temProp && liProp) {
+      liProp.remove();
+      liProp = null;
+    }
+    if (liProp) {
+      liProp.textContent = rotuloProp + " (" + (Number(prop.instQty) || 0) + "× de " + fmtR(prop.installmentValue) + ")";
+      liProp.classList.toggle("is-sel", naProposta);
+    }
+    lista.querySelectorAll("li:not(.rmod-proposta)").forEach((li) => {
       const opt = Array.from(sel.options).find((o) => o.value === li.dataset.value);
       const off = !!(opt && opt.disabled);
       li.classList.toggle("is-off", off);
       li.title = off ? (opt.title || "Esta modalidade não se aplica a este cliente.") : "";
-      const on = li.dataset.value === sel.value;
+      const on = li.dataset.value === sel.value && !naProposta;
       li.classList.toggle("is-sel", on);
       li.setAttribute("aria-selected", on ? "true" : "false");
     });
@@ -22081,6 +22586,229 @@ window.renegModalidadeFoiLiberada = function(mod) {
   return (window._renegPedidos || []).some((p) => p && p.status === "liberada" && String(p.titulo) === titulo && p.modalidade === mod);
 };
 
+// ---- Exceção ao bloqueio de renegociação (acordo quebrado há menos meses que o mínimo) — 02/12/2026 ----
+// O operador pede, com justificativa; o pedido vai para o gestor do cadastro dele (mesma fila, botão e e-mail da
+// liberação de modalidade, com modalidade "renegociar"). Liberado, o botão Renegociar destrava só para o título.
+window.RENEG_EXCECAO_MOD = "renegociar";
+
+window.renegExcecaoBloqueio = function(saleId) {
+  const t = String(saleId || "");
+  if (!t) return null;
+  const lista = (window._renegPedidos || []).filter((p) => p && p.modalidade === window.RENEG_EXCECAO_MOD && String(p.titulo) === t);
+  lista.sort((a, b) => (Number(b.criadoEm) || 0) - (Number(a.criadoEm) || 0));
+  return lista[0] || null;
+};
+
+window.renegAplicarBloqueioBotao = function() {
+  const ctx = window._renegBloqueioCtx;
+  const btn = document.getElementById("btn-renegotiate-page");
+  if (!ctx || !btn) return;
+  const ped = window.renegExcecaoBloqueio(ctx.saleId);
+  const liberado = !!(ped && ped.status === "liberada");
+  // 03/12/2026: bloqueado, a própria etiqueta do botão diz o que fazer (antes só aparecia ao passar o mouse).
+  if (btn._renegHtmlOriginal == null) btn._renegHtmlOriginal = btn.innerHTML;
+  const etiqueta = (icone, texto) => {
+    btn.innerHTML = `<i data-lucide="${icone}" style="width: 14px;"></i> ${texto}`;
+    if (window.lucide) { try { lucide.createIcons(); } catch (e) {} }
+  };
+  if (!ctx.bloqueado || liberado) {
+    window._renegotiationBlockedMsg = "";
+    btn.disabled = false;
+    btn.style.opacity = "1";
+    btn.style.cursor = "pointer";
+    btn.classList.remove("is-bloqueado");
+    btn.innerHTML = btn._renegHtmlOriginal;
+    if (window.lucide) { try { lucide.createIcons(); } catch (e) {} }
+    btn.title = ctx.bloqueado && liberado ? "Renegociação liberada como exceção" + (ped.decididoPor ? " por " + ped.decididoPor : "") + "." : "";
+    if (btn._renegExcecaoFn && btn.onclick === btn._renegExcecaoFn) btn.onclick = btn._renegOnclickOriginal || null;
+    return;
+  }
+  window._renegotiationBlockedMsg = ctx.msg;
+  btn.disabled = false;
+  btn.style.opacity = "1";
+  btn.style.cursor = "pointer";
+  btn.classList.add("is-bloqueado");
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const quem = gestor.nome ? "o gestor " + gestor.nome : "o administrador";
+  if (ped && ped.status === "pendente") etiqueta("clock", "Liberação pedida ao gestor");
+  else if (ped && ped.status === "recusada") etiqueta("lock", "Recusada · pedir de novo");
+  else etiqueta("lock", "Pedir liberação p/ renegociar");
+  btn.title = ctx.msg + (ped && ped.status === "pendente" ? " Pedido de liberação com " + quem + "." : " Clique para pedir liberação a " + quem + ".");
+  if (!btn._renegExcecaoFn) {
+    btn._renegExcecaoFn = (e) => { if (e) { e.preventDefault(); e.stopPropagation(); } window.pedirLiberacaoRenegociar(); return false; };
+  }
+  if (btn.onclick !== btn._renegExcecaoFn) {
+    btn._renegOnclickOriginal = btn.onclick;
+    btn.onclick = btn._renegExcecaoFn;
+  }
+};
+
+window.avisarGestorLiberacaoReneg = async function(id) {
+  try {
+    const auth = window.MouraAuth;
+    const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["X-Integra-Token"] = token;
+    const r = await fetch("/api/reneg-liberacao-email", { method: "POST", headers, body: JSON.stringify({ id }) });
+    const j = await r.json().catch(() => ({}));
+    if (j && j.error) console.warn("[Liberação] e-mail ao gestor", j.error);
+  } catch (e) {
+    console.warn("[Liberação] e-mail ao gestor", e);
+  }
+};
+
+window.pedirLiberacaoRenegociar = function() {
+  const ctx = window._renegBloqueioCtx;
+  if (!ctx || !ctx.saleId) return;
+  const ped = window.renegExcecaoBloqueio(ctx.saleId);
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const quem = gestor.nome ? "o gestor " + gestor.nome : "o administrador";
+  if (ped && ped.status === "pendente") {
+    alert(ctx.msg + "\n\nO pedido de liberação deste título já está com " + quem + ". Quando ele liberar, o botão Renegociar destrava.");
+    return;
+  }
+  let caixa = document.getElementById("reneg-excecao-justificativa");
+  if (!caixa) {
+    caixa = document.createElement("div");
+    caixa.id = "reneg-excecao-justificativa";
+    caixa.className = "reneg-pedido-justificativa";
+    // 03/12/2026: mesmo formato da janela do gestor — situação do cliente à esquerda, proposta e justificativa à direita.
+    const cpo = "width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;margin-top:3px;font-size:0.85rem;";
+    const sec = (t, corpo) => `<section style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;background:#fff;min-width:0;"><h4 style="margin:0 0 8px;font-size:0.76rem;text-transform:uppercase;letter-spacing:.03em;color:#105436;">${t}</h4>${corpo}</section>`;
+    caixa.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;width:min(980px,100%);max-height:92vh;display:flex;flex-direction:column;border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,0.25);">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:14px 18px;border-bottom:1px solid #e2e8f0;">
+        <div><strong style="font-size:1.05rem;color:#105436;">Pedir liberação para renegociar</strong>
+          <div data-exc-cab style="font-size:0.82rem;color:#475569;margin-top:2px;"></div></div>
+        <button type="button" class="btn btn-fechar" data-exc-fechar>Fechar</button>
+      </div>
+      <div style="overflow:auto;padding:14px 18px;background:#f8fbf9;">
+        <div data-exc-hoje style="margin-bottom:12px;"></div>
+        <div class="reneg-lib-grid">
+          <div class="reneg-lib-col">
+            ${sec("Por que está bloqueado", `<p data-exc-msg style="margin:0;color:#b91c1c;font-size:0.84rem;font-weight:600;"></p>`)}
+          </div>
+          <div class="reneg-lib-col">
+            ${sec("Proposta que o cliente quer pagar", `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+              <label style="font-size:0.78rem;color:#475569;">Entrada (R$)<input data-exc-entrada inputmode="decimal" placeholder="0,00" style="${cpo}"></label>
+              <label style="font-size:0.78rem;color:#475569;">Data da entrada<input data-exc-data type="date" style="${cpo}"></label>
+              <label style="font-size:0.78rem;color:#475569;">Nº de parcelas<input data-exc-parcelas inputmode="numeric" placeholder="ex.: 24" style="${cpo}"></label>
+              <label style="font-size:0.78rem;color:#475569;">Valor da parcela (R$)<input data-exc-valor inputmode="decimal" placeholder="0,00" style="${cpo}"></label>
+            </div><div data-exc-total style="margin-top:8px;font-size:0.82rem;color:#105436;font-weight:700;"></div>`)}
+            ${sec("O que o cliente quer e por quê", `<textarea data-exc-texto rows="5" placeholder="Ex.: perdeu o emprego, recebeu um trabalho novo e consegue pagar a entrada em 10/12; pede 24 parcelas..." style="${cpo}"></textarea>`)}
+          </div>
+        </div>
+        <p data-exc-ajuda style="margin:12px 0 0;color:#64748b;font-size:0.82rem;"></p>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #e2e8f0;">
+        <button type="button" class="btn btn-primary" data-exc-enviar>Enviar pedido ao gestor</button>
+      </div>
+    </div>`;
+    document.body.appendChild(caixa);
+    caixa.querySelector("[data-exc-fechar]").onclick = () => { caixa.hidden = true; };
+  }
+  const area = caixa.querySelector("[data-exc-texto]");
+  const ajuda = caixa.querySelector("[data-exc-ajuda]");
+  const textoAjuda = (ped && ped.status === "recusada" ? "O pedido anterior deste título foi recusado" + (ped.decididoPor ? " por " + ped.decididoPor : "") + ". " : "")
+    + "Escreva por que este cliente deve renegociar como exceção. " + (gestor.nome ? "O gestor " + gestor.nome : "O administrador") + " recebe o resumo do cliente por e-mail e no Integra e decide se libera.";
+  caixa.querySelector("[data-exc-msg]").textContent = ctx.msg;
+  ajuda.textContent = textoAjuda;
+  // Cabeçalho e "Como está hoje" com os números dos cartões da ficha do cliente.
+  const escE = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const cli = (typeof getCustomerFromState === "function" && getCustomerFromState(ctx.customerId)) || {};
+  caixa.querySelector("[data-exc-cab]").innerHTML = escE(cli.name || cli.customerName || "Cliente") + " · título " + escE(ctx.saleId)
+    + " · decide: <b>" + escE(gestor.nome || "administrador") + "</b>";
+  const kvE = window.renegKpisDoPedido({ customerId: ctx.customerId });
+  caixa.querySelector("[data-exc-hoje]").innerHTML = kvE.vivo
+    ? window.renegKpisHtml(kvE)
+    : `<p style="margin:0;color:#64748b;font-size:0.8rem;">Os números do contrato aparecem aqui com a ficha do cliente aberta.</p>`;
+  const totalEl = caixa.querySelector("[data-exc-total]");
+  const atualizarTotal = () => {
+    const ent = numBr(caixa.querySelector("[data-exc-entrada]").value);
+    const np = Math.round(numBr(caixa.querySelector("[data-exc-parcelas]").value));
+    const vp = numBr(caixa.querySelector("[data-exc-valor]").value);
+    totalEl.textContent = np > 0 && vp > 0 ? "Total do acordo: " + renegDinheiro(ent + np * vp) + (ent > 0 ? " (entrada " + renegDinheiro(ent) + " + " + np + "× " + renegDinheiro(vp) + ")" : " (" + np + "× " + renegDinheiro(vp) + ")") : "";
+  };
+  ["[data-exc-entrada]", "[data-exc-parcelas]", "[data-exc-valor]"].forEach((s) => { caixa.querySelector(s).oninput = atualizarTotal; });
+  totalEl.textContent = "";
+  area.value = "";
+  ["[data-exc-entrada]", "[data-exc-data]", "[data-exc-parcelas]", "[data-exc-valor]"].forEach((s) => { const el = caixa.querySelector(s); if (el) el.value = ""; });
+  caixa.hidden = false;
+  const enviar = caixa.querySelector("[data-exc-enviar]");
+  enviar.disabled = false;
+  const numBr = (s) => {
+    const t = String(s || "").trim().replace(/[^\d,.-]/g, "");
+    if (!t) return 0;
+    const v = t.indexOf(",") >= 0 ? Number(t.replace(/\./g, "").replace(",", ".")) : Number(t);
+    return Number.isFinite(v) ? v : 0;
+  };
+  enviar.onclick = async () => {
+    const texto = String(area.value || "").trim();
+    const entrada = numBr(caixa.querySelector("[data-exc-entrada]").value);
+    const dataEntrada = String(caixa.querySelector("[data-exc-data]").value || "");
+    const nParc = Math.round(numBr(caixa.querySelector("[data-exc-parcelas]").value));
+    const vParc = numBr(caixa.querySelector("[data-exc-valor]").value);
+    // 03/12/2026: o gestor decide olhando a proposta; parcelas e valor são obrigatórios (entrada pode ser zero).
+    if (!(nParc > 0) || !(vParc > 0)) {
+      ajuda.textContent = "Informe a proposta que o cliente quer pagar: número de parcelas e valor da parcela (a entrada pode ficar em branco).";
+      caixa.querySelector(nParc > 0 ? "[data-exc-valor]" : "[data-exc-parcelas]").focus();
+      return;
+    }
+    if (texto.length < 8) {
+      area.focus();
+      ajuda.textContent = "Escreva a justificativa deste título, com pelo menos uma frase, para o gestor avaliar.";
+      return;
+    }
+    enviar.disabled = true;
+    const sale = ((window.AppState && AppState.sales) || []).find((s) => String(s.receivableBillId || s.id) === ctx.saleId) || { receivableBillId: ctx.saleId };
+    const customer = (typeof getCustomerFromState === "function" && getCustomerFromState(ctx.customerId)) || { id: ctx.customerId };
+    const antesSale = g_renegSale;
+    const antesCustomer = g_renegCustomer;
+    let pedido;
+    try {
+      g_renegSale = sale;
+      g_renegCustomer = customer;
+      pedido = await window.montarResumoLiberacaoReneg(window.RENEG_EXCECAO_MOD, texto);
+    } catch (e) {
+      console.warn("[Exceção renegociação] resumo:", e);
+      const u = (window.AppState && AppState.currentUser) || {};
+      const g = window.renegGestorDe(u);
+      pedido = {
+        id: "p" + Date.now(), status: "pendente", criadoEm: Date.now(), customerId: ctx.customerId,
+        cliente: customer.name || customer.customerName || "", titulo: ctx.saleId, justificativa: texto,
+        operador: u.name || u.email || "", operadorEmail: String(u.email || "").toLowerCase(), gestorNome: g.nome, gestorEmail: g.email
+      };
+    } finally {
+      g_renegSale = antesSale;
+      g_renegCustomer = antesCustomer;
+    }
+    pedido.modalidade = window.RENEG_EXCECAO_MOD;
+    pedido.modalidadeNome = "Renegociação como exceção (acordo quebrado)";
+    pedido.motivoBloqueio = ctx.msg;
+    pedido.titulo = ctx.saleId;
+    const ab = window.AppState && AppState.currentContractKpis;
+    const saldoAtual = ab && String(ab._customerId || "") === String(ctx.customerId) ? (Number(ab.kpiVencidas) || 0) + (Number(ab.kpiAVencer) || 0) : 0;
+    pedido.proposta = {
+      cenario: "cliente",
+      informadaPeloOperador: true,
+      sinal: entrada,
+      sinalData: dataEntrada ? dataEntrada.split("-").reverse().join("/") : "",
+      parcelas: nParc,
+      valorParcela: vParc,
+      totalAcordo: entrada + nParc * vParc,
+      totalRenegociar: saldoAtual
+    };
+    caixa.hidden = true;
+    try {
+      await window.salvarPedidoLiberacaoReneg(pedido);
+    } catch (e) {
+      console.warn("Pedido gravado só neste navegador:", e);
+    }
+    window.avisarGestorLiberacaoReneg(pedido.id);
+    window.renegAplicarBloqueioBotao();
+    alert("Pedido enviado " + (pedido.gestorNome ? "ao gestor " + pedido.gestorNome : "ao administrador") + ". Quando ele liberar, o botão Renegociar deste título destrava.");
+  };
+};
+
 window.atualizarAlertaModalidadeReneg = function() {
   const box = document.getElementById("reneg-mod-alerta");
   const sel = document.getElementById("reneg-payment-method");
@@ -22095,9 +22823,11 @@ window.atualizarAlertaModalidadeReneg = function() {
   const pedidos = window._renegPedidos || [];
   const pendente = pedidos.some((p) => p && p.status === "pendente" && String(p.titulo) === titulo && p.modalidade === sel.value);
   const recusada = pedidos.some((p) => p && p.status === "recusada" && String(p.titulo) === titulo && p.modalidade === sel.value);
-  let extra = "Os valores abaixo são uma simulação: confira como ficariam. A proposta só é gerada depois que o administrador liberar esta modalidade.";
-  if (pendente) extra = "O pedido desta modalidade já está com o administrador. Os valores abaixo continuam como simulação.";
-  else if (recusada) extra = "O administrador recusou a liberação deste título. Os valores abaixo continuam como simulação.";
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const quemLibera = gestor.nome ? "o gestor (" + gestor.nome + ")" : "o administrador";
+  let extra = "Os valores abaixo são uma simulação: confira como ficariam. A proposta só é gerada depois que " + quemLibera + " liberar esta modalidade.";
+  if (pendente) extra = "O pedido desta modalidade já está com " + quemLibera + ". Os valores abaixo continuam como simulação.";
+  else if (recusada) extra = "A liberação deste título foi recusada. Os valores abaixo continuam como simulação.";
   if (txt) txt.textContent = opt.textContent + " não está liberada para este cliente. " + motivo + extra;
 };
 
@@ -22110,6 +22840,24 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
   const customer = g_renegCustomer || {};
   const sit = renegSituacaoContrato(sale);
   const customerId = customer.id || customer.customerId || (window.AppState && AppState.selectedCustomerId) || "";
+  // 03/12/2026: pagas, vencidas e a vencer vêm dos cartões da ficha do cliente (AppState.currentContractKpis), os mesmos
+  // que o operador vê; a conta própria do resumo somava parcelas que a ficha não considera e não fechava com ela.
+  const kpis = window.AppState && AppState.currentContractKpis;
+  if (kpis && String(kpis._customerId || "") === String(customerId)) {
+    sit.pago = Number(kpis.kpiLiquido) || Number(kpis.kpiPago) || 0;
+    sit.qtdParcelasPagas = Number(kpis.kpiQtdPagas) || 0;
+    sit.qtdVencidas = Number(kpis.kpiQtdVencidas) || 0;
+    sit.valorVencidas = Number(kpis.kpiVencidas) || 0;
+    sit.qtdAVencer = Number(kpis.kpiQtdAVencer) || 0;
+    sit.valorAVencer = Number(kpis.kpiAVencer) || 0;
+    sit.totalContrato = Number(kpis.kpiTotalContrato) || 0;
+    sit.qtdTotal = Number(kpis.kpiTotalQtd) || 0;
+    sit.kpiPago = Number(kpis.kpiPago) || 0;
+    sit.kpiAcrescimo = Number(kpis.kpiAcrescimo) || 0;
+    sit.kpiDesconto = Number(kpis.kpiDesconto) || 0;
+    sit.kpiVencidasOriginal = Number(kpis.kpiVencidasOriginal) || 0;
+    if (sit.totalContrato > 0.009) sit.pct = Math.round((sit.kpiPago / sit.totalContrato) * 100);
+  }
   const sales = ((window.AppState && AppState.sales) || []).filter((s) => window.saleBelongsToCustomer && window.saleBelongsToCustomer(s, customerId));
   const contratos = (sales.length ? sales : [sale]).filter(Boolean).map((s) => ({
     titulo: String(s.receivableBillId || s.id || ""),
@@ -22128,6 +22876,46 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
         unitName: sale.unitName
       });
       if (info && info.texto) construcao = info.texto;
+    }
+  } catch (e) {}
+  // 02/12/2026: fotos da construção (até 6), a proposta simulada e as renegociações anteriores vão no pedido,
+  // para o gestor decidir sem abrir a ficha.
+  let fotos = [];
+  try {
+    const sig = typeof window.filaLookupSignals === "function"
+      ? window.filaLookupSignals({ customerId: customerId, saleId: sale.receivableBillId || sale.id, costCenterId: sale.costCenterId || sale.enterpriseId, unitName: sale.unitName })
+      : null;
+    const docs = sig ? [sig.construction, sig.vazio, sig.pending].filter(Boolean) : [];
+    docs.forEach((d) => {
+      const lista = typeof window.relFotoEntries === "function" ? window.relFotoEntries(d) : [];
+      (lista || []).forEach((f) => { if (fotos.length < 6 && f && f.url) fotos.push({ url: f.url, label: f.label || "" }); });
+      const unica = typeof window.filaDocPhoto === "function" ? window.filaDocPhoto(d) : "";
+      if (unica && fotos.length < 6 && !fotos.some((f) => f.url === unica)) fotos.push({ url: unica, label: "" });
+    });
+  } catch (e) {}
+  const r = (window.AppState && AppState.currentRenegResult) || null;
+  const proposta = r ? {
+    cenario: r.cenario || modalidade,
+    sinal: Number(r.sinalValue) || 0,
+    sinalData: r.sinalDueStr || "",
+    totalRenegociar: Number(r.grossDebt) || 0,
+    parcelas: Number(r.instQty) || 0,
+    valorParcela: Number(r.installmentValue) || 0,
+    totalAcordo: Number(r.totalAcordo) || 0,
+    primeiraData: r.firstDueDate || "",
+    somadas: Array.isArray(r.somadas) ? r.somadas.slice(0, 12) : []
+  } : null;
+  const historico = [];
+  try {
+    const mapa = window._renegPropostasMap;
+    if (mapa && typeof mapa.forEach === "function") {
+      mapa.forEach((pp) => {
+        if (!pp || String(pp.customerId) !== String(customerId)) return;
+        historico.push({
+          data: String(pp.createdAt || "").slice(0, 10), titulo: pp.saleId || "", cenario: pp.cenario || "",
+          status: pp.status || "", parcelas: Number(pp.instQty) || 0, valorParcela: Number(pp.installmentValue) || 0, sinal: Number(pp.sinalValue) || 0
+        });
+      });
     }
   } catch (e) {}
   const user = (window.AppState && AppState.currentUser) || {};
@@ -22155,9 +22943,41 @@ window.montarResumoLiberacaoReneg = async function(modalidade, justificativa) {
     vencidasValor: sit.valorVencidas,
     aVencerQtd: sit.qtdAVencer,
     aVencerValor: sit.valorAVencer,
+    totalContrato: sit.totalContrato || 0,
+    totalQtd: sit.qtdTotal || 0,
+    kpiPago: sit.kpiPago || 0,
+    kpiAcrescimo: sit.kpiAcrescimo || 0,
+    kpiDesconto: sit.kpiDesconto || 0,
+    kpiVencidasOriginal: sit.kpiVencidasOriginal || 0,
     justificativa: justificativa,
-    operador: user.name || user.email || ""
+    fotos: fotos,
+    proposta: proposta,
+    historicoReneg: historico,
+    operador: user.name || user.email || "",
+    operadorEmail: String(user.email || "").toLowerCase(),
+    // 02/12/2026: o pedido vai para o gestor imediato do cadastro de quem pediu (Configurações > Usuários).
+    gestorNome: window.renegGestorDe(user).nome,
+    gestorEmail: window.renegGestorDe(user).email
   };
+};
+
+/** Gestor imediato do cadastro do usuário (manager_name / manager_email). */
+window.renegGestorDe = function(user) {
+  const rec = (typeof window.findCrmRegisteredUser === "function" && window.findCrmRegisteredUser(user)) || user || {};
+  return {
+    nome: String(rec.manager_name || (user && user.manager_name) || "").trim(),
+    email: String(rec.manager_email || (user && user.manager_email) || "").trim().toLowerCase()
+  };
+};
+
+/** Quem decide o pedido: o gestor indicado nele; sem gestor, o administrador. O administrador vê todos. */
+window.renegPedidoEhMeu = function(p) {
+  if (!p) return false;
+  const admin = (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
+  if (admin) return true;
+  const u = (window.AppState && AppState.currentUser) || {};
+  const meu = String(u.email || "").trim().toLowerCase();
+  return !!(meu && p.gestorEmail && String(p.gestorEmail).toLowerCase() === meu);
 };
 
 window._renegPedidos = [];
@@ -22166,11 +22986,61 @@ window.gravarPedidosLiberacaoLocal = function() {
   try { localStorage.setItem("crm_reneg_liberacao_pedidos", JSON.stringify(window._renegPedidos || [])); } catch (e) {}
 };
 
+// 03/12/2026: os 4 cartões da ficha (pagos, vencidos, a vencer, total) e o velocímetro "Pago do Contrato",
+// para os pop-ups de liberação. v: { pagasQtd, pagasValor, pagosOrig, pagosAcresc, pagosDesc, vencQtd, vencValor,
+// vencOrig, aVenQtd, aVenValor, totQtd, totValor, pct }.
+window.renegKpisHtml = function(v) {
+  const f = renegDinheiro;
+  const q = (n) => (Number(n) === 1 ? "1 parc." : (Number(n) || 0) + " parc.");
+  const pct = Math.max(0, Math.min(100, Math.round(Number(v.pct) || 0)));
+  const card = (cor, fundo, rot, qtd, valor, sub, corValor) => `<div style="flex:1 1 150px;min-width:0;border:1px solid #e2e8f0;border-left:4px solid ${cor};border-radius:8px;background:${fundo};padding:9px 11px;">
+      <div style="font-size:0.66rem;font-weight:800;text-transform:uppercase;color:${cor};letter-spacing:.02em;">${rot}</div>
+      <div style="font-size:0.95rem;font-weight:800;color:#1c2e24;margin-top:3px;white-space:nowrap;">${q(qtd)} <span style="color:${corValor || cor};">${f(valor)}</span></div>
+      ${sub ? `<div style="font-size:0.66rem;color:${cor === "#ea580c" ? "#c2410c" : "#64748b"};margin-top:2px;line-height:1.3;">${sub}</div>` : ""}
+    </div>`;
+  // Velocímetro: meia-lua cinza, arco colorido até o percentual pago (vermelho → laranja → verde).
+  const raio = 34, cx = 44, cy = 42, ang = Math.PI * (1 - pct / 100);
+  const px = (cx + raio * Math.cos(ang)).toFixed(1), py = (cy - raio * Math.sin(ang)).toFixed(1);
+  const corArco = pct < 30 ? "#ef4444" : (pct < 60 ? "#f59e0b" : "#16a34a");
+  const arco = pct > 0 ? `<path d="M ${cx - raio} ${cy} A ${raio} ${raio} 0 0 1 ${px} ${py}" fill="none" stroke="${corArco}" stroke-width="8" stroke-linecap="round"/>` : "";
+  const gauge = `<div style="flex:0 0 108px;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <svg width="88" height="50" viewBox="0 0 88 50" aria-hidden="true"><path d="M ${cx - raio} ${cy} A ${raio} ${raio} 0 0 1 ${cx + raio} ${cy}" fill="none" stroke="#e5ece8" stroke-width="8" stroke-linecap="round"/>${arco}
+        <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="15" font-weight="800" fill="#1c2e24">${pct}%</text></svg>
+      <div style="font-size:0.68rem;font-weight:700;color:#475569;">Pago do Contrato</div>
+    </div>`;
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;">
+    ${card("#16a34a", "#fff", "Valores pagos", v.pagasQtd, v.pagasValor, v.pagosOrig ? "Orig. " + f(v.pagosOrig) + " + Acrésc. " + f(v.pagosAcresc) + " - Desc. " + f(v.pagosDesc) : "")}
+    ${card("#ea580c", "#fff7ed", "Valores vencidos", v.vencQtd, v.vencValor, v.vencOrig ? "Orig. " + f(v.vencOrig) + " + Acrésc. " + f(Math.max(0, (Number(v.vencValor) || 0) - (Number(v.vencOrig) || 0))) : "")}
+    ${card("#2563eb", "#fff", "Valores a vencer", v.aVenQtd, v.aVenValor, "")}
+    ${card("#105436", "#fff", "Total contrato", v.totQtd, v.totValor, "", "#105436")}
+    ${gauge}
+  </div>`;
+};
+
+/** Números dos cartões para um pedido: da ficha aberta do mesmo cliente (na hora) ou os gravados no pedido. */
+window.renegKpisDoPedido = function(p) {
+  const k = window.AppState && AppState.currentContractKpis;
+  const n = (x) => Number(x) || 0;
+  if (k && String(k._customerId || "") === String(p.customerId || "")) {
+    const tot = n(k.kpiTotalContrato);
+    return { vivo: true, pagasQtd: n(k.kpiQtdPagas), pagasValor: n(k.kpiLiquido) || n(k.kpiPago), pagosOrig: n(k.kpiPago), pagosAcresc: n(k.kpiAcrescimo), pagosDesc: n(k.kpiDesconto),
+      vencQtd: n(k.kpiQtdVencidas), vencValor: n(k.kpiVencidas), vencOrig: n(k.kpiVencidasOriginal), aVenQtd: n(k.kpiQtdAVencer), aVenValor: n(k.kpiAVencer),
+      totQtd: n(k.kpiTotalQtd), totValor: tot, pct: tot > 0.009 ? (n(k.kpiPago) / tot) * 100 : n(p.pctPago) };
+  }
+  const pq = n(p.pagasQtd), vq = n(p.vencidasQtd), aq = n(p.aVencerQtd);
+  const pv = n(p.pagasValor), vv = n(p.vencidasValor), av = n(p.aVencerValor);
+  return { vivo: false, pagasQtd: pq, pagasValor: pv, pagosOrig: n(p.kpiPago), pagosAcresc: n(p.kpiAcrescimo), pagosDesc: n(p.kpiDesconto),
+    vencQtd: vq, vencValor: vv, vencOrig: n(p.kpiVencidasOriginal), aVenQtd: aq, aVenValor: av,
+    totQtd: n(p.totalQtd) || pq + vq + aq, totValor: n(p.totalContrato) || pv + vv + av, pct: n(p.pctPago) };
+};
+
 window.pintarPedidosLiberacaoReneg = function() {
+  // Pedido de exceção decidido com a ficha aberta: destrava (ou mantém) o botão Renegociar na hora.
+  if (typeof window.renegAplicarBloqueioBotao === "function") { try { window.renegAplicarBloqueioBotao(); } catch (e) {} }
   const fab = document.getElementById("reneg-pedido-fab");
   const painel = document.getElementById("reneg-pedido-painel");
-  const admin = (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
-  const pendentes = (window._renegPedidos || []).filter((p) => p && p.status === "pendente").sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+  const pendentes = (window._renegPedidos || []).filter((p) => p && p.status === "pendente" && window.renegPedidoEhMeu(p)).sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+  const admin = pendentes.length > 0 || (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
   if (fab) {
     fab.hidden = !(admin && pendentes.length);
     fab.classList.toggle("is-pisca", !!(admin && pendentes.length));
@@ -22178,34 +23048,183 @@ window.pintarPedidosLiberacaoReneg = function() {
   }
   if (!painel || painel.hidden) return;
   if (!admin) { painel.hidden = true; return; }
+  // 09/12/2026: liberado (ou recusado) o último pedido, a janela fecha sozinha em vez de ficar em "Nenhum pedido pendente".
+  if (!pendentes.length) { painel.hidden = true; return; }
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // 02/12/2026: janela larga com a situação de hoje, a proposta simulada, as renegociações anteriores,
+  // as fotos da construção e o extrato.
+  const dataBr = (iso) => { const s = String(iso || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.split("-").reverse().join("/") : (s || "—"); };
+  const nomesMod = { diluir: "diluir", somar: "somar", deslocar: "deslocar", cartao: "cartão" };
+  const tab = (linhas) => `<table class="cc-table" style="font-size:0.78rem;"><colgroup><col style="width:46%"><col></colgroup><tbody>${linhas.map((l) => `<tr><td>${l[0]}</td><td class="is-right" style="white-space:normal;"><b>${l[1]}</b></td></tr>`).join("")}</tbody></table>`;
   const cards = pendentes.map((p) => {
-    const contratos = (p.contratos || []).map((c) => esc((c.titulo || "Contrato") + (c.unidade ? " · " + c.unidade : "") + " · " + (c.situacao || "Em aberto"))).join("<br>");
     const id = String(p.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
-    return `<article class="reneg-pedido-card">
-      <p><strong>${esc(p.cliente || "Cliente")}</strong> · título ${esc(p.titulo || "—")}</p>
-      <p>${esc(p.modalidadeNome || p.modalidade || "")} · pedido de ${esc(p.operador || "operador")}</p>
-      <p>PMP: ${Number(p.pmp) || 0} dias</p>
-      <p>Contratos (${(p.contratos || []).length || 1}):<br>${contratos || "—"}</p>
-      <p>Já pagou: ${renegDinheiro(p.pago)}${p.pctPago != null ? " (" + (Number(p.pctPago) || 0) + "% do contrato)" : ""} · Saldo devedor: ${renegDinheiro(p.saldoDevedor)}</p>
-      <p>Construção: ${esc(p.construcao || "—")}</p>
-      <p>Acordos já feitos: ${Number(p.acordos) || 0}</p>
-      <p>Pagas: ${Number(p.pagasQtd) || 0} · ${renegDinheiro(p.pagasValor)}<br>Vencidas: ${Number(p.vencidasQtd) || 0} · ${renegDinheiro(p.vencidasValor)}<br>A vencer: ${Number(p.aVencerQtd) || 0} · ${renegDinheiro(p.aVencerValor)}</p>
-      <div class="reneg-pedido-just"><strong>Justificativa</strong><br>${esc(p.justificativa || "")}</div>
-      <div style="display:flex;gap:8px;margin-top:8px;">
-        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
+    const contratos = (p.contratos || []).map((c) => esc((c.titulo || "Contrato") + (c.unidade ? " · " + c.unidade : "") + " · " + (c.situacao || "Em aberto"))).join("<br>");
+    // 03/12/2026: mesmos números dos cartões da ficha (pagas, vencidas, a vencer, total). Com a ficha deste cliente
+    // aberta, lê dela na hora (corrige pedidos gravados antes, que usavam outra conta).
+    // 03/12/2026: cartões e velocímetro iguais aos da ficha, numa faixa acima das colunas.
+    const kv = window.renegKpisDoPedido(p);
+    const kpisHtml = window.renegKpisHtml(kv)
+      + (kv.vivo ? "" : `<p style="margin:6px 0 0;font-size:0.72rem;color:#94a3b8;">Números gravados no pedido. Com a ficha deste cliente aberta, aparecem os de agora.</p>`);
+    const hoje = tab([
+      ["Saldo devedor (vencidas + a vencer)", renegDinheiro(kv.vencValor + kv.aVenValor)],
+      ["PMP", (Number(p.pmp) || 0) + " dias"],
+      ["Contratos", contratos || "—"]
+    ]);
+    const pr = p.proposta;
+    const somadas = pr && Array.isArray(pr.somadas) && pr.somadas.length
+      ? pr.somadas.map((s) => esc(s.data) + ": " + renegDinheiro(s.original) + " → " + renegDinheiro(s.total)).join("<br>") : "";
+    const motivoBloq = p.modalidade === window.RENEG_EXCECAO_MOD
+      ? `<p style="margin:0 0 8px;font-size:0.8rem;color:#b91c1c;font-weight:600;">${esc(p.motivoBloqueio || "Renegociação bloqueada pela regra de acordo quebrado.")}</p>` : "";
+    const proposta = pr ? motivoBloq + tab([
+      ["Forma", pr.informadaPeloOperador ? "Proposta do cliente (informada pelo operador)" : "Acordo interno - " + esc(nomesMod[pr.cenario] || pr.cenario || p.modalidade)],
+      ["Total a renegociar", pr.totalRenegociar ? renegDinheiro(pr.totalRenegociar) : "—"],
+      ["Sinal", renegDinheiro(pr.sinal) + (pr.sinalData ? " até " + dataBr(pr.sinalData) : "")],
+      ["Parcelas do acordo", (pr.parcelas || 0) + "× de " + renegDinheiro(pr.valorParcela)],
+      ["Total do acordo", pr.totalAcordo ? renegDinheiro(pr.totalAcordo) : "—"]
+    ].concat(somadas ? [["Como ficam as parcelas", somadas]] : []))
+      : (p.modalidade === window.RENEG_EXCECAO_MOD
+        ? `<p style="margin:0 0 6px;font-size:0.82rem;color:#b91c1c;font-weight:600;">${esc(p.motivoBloqueio || "Renegociação bloqueada pela regra de acordo quebrado.")}</p><p style="margin:0;color:#475569;font-size:0.8rem;">O operador pede para renegociar este título como exceção. Liberado, o botão Renegociar destrava só para este título e a proposta é montada na ficha.</p>`
+        : `<p style="margin:0;color:#64748b;font-size:0.8rem;">A simulação não foi gravada neste pedido (pedido feito antes de 02/12/2026). Abra a ficha para simular.</p>`);
+    const hist = Array.isArray(p.historicoReneg) ? p.historicoReneg : [];
+    const reneg = `<p style="margin:0 0 6px;font-size:0.8rem;"><b>${Number(p.acordos) || 0}</b> acordo(s) no contrato (Sienge).</p>`
+      + (hist.length ? `<table class="cc-table" style="font-size:0.74rem;"><thead><tr><th>Data</th><th>Título</th><th>Forma</th><th class="is-right">Acordo</th><th>Situação</th></tr></thead><tbody>${hist.map((h) => `<tr><td>${dataBr(h.data)}</td><td>${esc(h.titulo)}</td><td>${esc(nomesMod[h.cenario] || h.cenario)}</td><td class="is-right">${h.parcelas}× ${renegDinheiro(h.valorParcela)}</td><td>${esc(h.status)}</td></tr>`).join("")}</tbody></table>`
+        : `<p style="margin:0;color:#64748b;font-size:0.78rem;">Nenhuma proposta de acordo anterior no Integra.</p>`);
+    const fotos = Array.isArray(p.fotos) && p.fotos.length
+      ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">${p.fotos.map((f) => `<a href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(f.label || "Foto")}"><img src="${esc(f.url)}" alt="${esc(f.label || "Foto")}" loading="lazy" style="width:120px;height:90px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;"></a>`).join("")}</div>`
+      : `<p style="margin:6px 0 0;color:#64748b;font-size:0.78rem;">Sem fotos registradas.</p>`;
+    const sec = (t, html) => `<section style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;background:#fff;min-width:0;"><h4 style="margin:0 0 8px;font-size:0.78rem;text-transform:uppercase;letter-spacing:.03em;color:#105436;">${t}</h4>${html}</section>`;
+    return `<article style="border:1px solid #cfe0d6;border-radius:12px;padding:14px;background:#f8fbf9;margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;margin-bottom:10px;">
+        <div>
+          <div style="font-size:1rem;font-weight:800;color:#105436;">${esc(p.cliente || "Cliente")} · título ${esc(p.titulo || "—")}</div>
+          <div style="font-size:0.82rem;color:#475569;margin-top:2px;">${esc(p.modalidadeNome || p.modalidade || "")} · pedido de ${esc(p.operador || "operador")}${p.criadoEm ? " em " + new Date(p.criadoEm).toLocaleString("pt-BR") : ""}${p.gestorNome || p.gestorEmail ? " · gestor " + esc(p.gestorNome || p.gestorEmail) : ""}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline" onclick="window.extratoPedidoLiberacao('${id}', this)"><i data-lucide="file-text" style="width:14px;height:14px;"></i> Visualizar Extrato</button>
+          <button type="button" class="btn btn-outline" onclick="window.fichaPedidoLiberacao('${id}')"><i data-lucide="user" style="width:14px;height:14px;"></i> Abrir ficha</button>
+        </div>
+      </div>
+      <div style="margin-bottom:12px;">${kpisHtml}</div>
+      <div class="reneg-lib-grid">
+        <div class="reneg-lib-col">
+          ${sec("Contrato", hoje)}
+          ${sec("Construção", `<div style="font-size:0.8rem;">${esc(p.construcao || "—")}</div>${fotos}`)}
+        </div>
+        <div class="reneg-lib-col">
+          ${sec(p.modalidade === window.RENEG_EXCECAO_MOD ? (pr ? "Proposta do cliente" : "Por que está bloqueado") : "Como fica a proposta", proposta)}
+          ${sec("Renegociações anteriores", reneg)}
+        </div>
+      </div>
+      <div style="margin-top:12px;background:#fff;border-left:4px solid #105436;border-radius:6px;padding:10px 12px;font-size:0.84rem;line-height:1.45;white-space:pre-wrap;"><b>Justificativa</b><br>${esc(p.justificativa || "")}</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
         <button type="button" class="btn btn-cancel" onclick="window.decidirLiberacaoReneg('${id}','recusada')">Recusar</button>
+        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
       </div>
     </article>`;
   }).join("");
-  painel.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;"><strong>Pedidos de liberação</strong><button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-pedido-painel').hidden=true">Fechar</button></div>${cards || "<p>Nenhum pedido pendente.</p>"}`;
+  painel.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;border-radius:14px;width:min(1180px,100%);max-height:92vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.25);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid #e2e8f0;">
+        <strong style="font-size:1.05rem;color:#105436;">Pedidos de liberação de acordo (${pendentes.length})</strong>
+        <button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-pedido-painel').hidden=true">Fechar</button>
+      </div>
+      <div style="overflow:auto;padding:14px 18px;">${cards || "<p>Nenhum pedido pendente.</p>"}</div>
+    </div>`;
+  if (window.lucide) lucide.createIcons();
+};
+
+window.extratoPedidoLiberacao = async function(id, btn) {
+  const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
+  if (!p || !window.SiengeApiService || typeof SiengeApiService.getCustomerFinancialStatementsPdf !== "function") return;
+  const janela = window.open("", "_blank");
+  const rot = btn ? btn.innerHTML : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Gerando extrato…"; }
+  try {
+    const res = await SiengeApiService.getCustomerFinancialStatementsPdf(p.customerId, p.titulo);
+    let url = null;
+    if (res && res.results && res.results.length) url = res.results[0].urlReport || res.results[0].value;
+    else if (Array.isArray(res) && res.length) url = res[0].urlReport || res[0].value || (typeof res[0] === "string" ? res[0] : null);
+    else if (res && (res.urlReport || res.value)) url = res.urlReport || res.value;
+    else if (typeof res === "string" && res.startsWith("http")) url = res;
+    if (!url) { if (janela) janela.close(); alert("Extrato em PDF não disponível para este título."); return; }
+    const nome = typeof window.buildFichaPdfFilename === "function"
+      ? window.buildFichaPdfFilename("Extrato", { contrato: p.unidade || "", titulo: p.titulo, nome: p.cliente || "Cliente" })
+      : "Extrato " + p.titulo + ".pdf";
+    if (typeof window.openNamedSiengePdf === "function") window.openNamedSiengePdf(url, nome, janela);
+    else if (janela) janela.location.href = url;
+  } catch (e) {
+    if (janela) janela.close();
+    alert("Ocorreu um erro ao gerar o extrato.");
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = rot; }
+  }
+};
+
+window.fichaPedidoLiberacao = function(id) {
+  const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
+  if (!p || typeof window.viewCustomerCard !== "function") return;
+  const painel = document.getElementById("reneg-pedido-painel");
+  if (painel) painel.hidden = true;
+  window.viewCustomerCard(p.customerId, p.titulo);
 };
 
 window.abrirPainelLiberacaoReneg = function() {
   const painel = document.getElementById("reneg-pedido-painel");
   if (!painel) return;
+  // 02/12/2026: o painel nasce dentro do cabeçalho; lá o position:fixed fica preso ao cabeçalho e a janela
+  // aparecia cortada em cima. No body ela cobre a tela e fica centralizada.
+  if (painel.parentElement !== document.body) document.body.appendChild(painel);
   painel.hidden = false;
   window.pintarPedidosLiberacaoReneg();
+};
+
+/* 03/12/2026: pedido de liberação e decisão do gestor ficam no registro de ocorrências do cliente (histórico).
+   Id fixo por pedido e etapa: gravar de novo não duplica. */
+window.registrarOcorrenciaLiberacaoReneg = function(pedido, etapa) {
+  try {
+    if (!pedido || !pedido.customerId || !window.AppState) return;
+    const cid = String(pedido.customerId);
+    if (!AppState.notes) AppState.notes = {};
+    const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+    const id = "reneg-lib-" + pedido.id + "-" + etapa;
+    if (lista.some((n) => n && n.id === id)) return;
+    const user = AppState.currentUser || {};
+    const brl = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const modalidade = pedido.modalidadeNome || pedido.modalidade || "";
+    let texto;
+    if (etapa === "pedido") {
+      const prop = pedido.proposta || {};
+      const linhas = ["Pedido de liberação de acordo - título " + (pedido.titulo || "—") + (modalidade ? " (" + modalidade + ")" : "")];
+      if (pedido.gestorNome) linhas.push("Enviado ao gestor " + pedido.gestorNome + ".");
+      if (prop.instQty || prop.parcelas) {
+        const qtd = prop.parcelas || prop.instQty;
+        const valor = prop.valorParcela || prop.installmentValue || prop.instValue;
+        const entrada = prop.sinal || prop.sinalValue || prop.entrada;
+        linhas.push("Proposta: " + (entrada ? "entrada de " + brl(entrada) + " + " : "") + qtd + "x" + (valor ? " de " + brl(valor) : "") + ".");
+      }
+      if (pedido.justificativa) linhas.push("Justificativa: " + pedido.justificativa);
+      texto = linhas.join("\n");
+    } else {
+      const quem = pedido.decididoPor || user.name || user.email || "";
+      texto = (etapa === "liberada" ? "Liberação de acordo APROVADA" : "Liberação de acordo RECUSADA")
+        + " - título " + (pedido.titulo || "—") + (modalidade ? " (" + modalidade + ")" : "")
+        + (quem ? "\nDecidido por " + quem + "." : "")
+        + (pedido.operador ? "\nPedido de " + pedido.operador + "." : "");
+    }
+    lista.unshift({
+      id: id,
+      date: new Date().toISOString(),
+      author: etapa === "pedido" ? (pedido.operador || user.name || user.email || "") : (pedido.decididoPor || user.name || user.email || ""),
+      canal: "Integra",
+      iniciativa: "Ativo",
+      text: texto,
+      saleId: pedido.titulo || "",
+      promiseStatus: null
+    });
+    if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+    if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+  } catch (e) {
+    console.warn("[Liberação] ocorrência", e);
+  }
 };
 
 window.salvarPedidoLiberacaoReneg = async function(pedido) {
@@ -22214,26 +23233,50 @@ window.salvarPedidoLiberacaoReneg = async function(pedido) {
   window.pintarPedidosLiberacaoReneg();
   if (!window.DadosCobranca) return false;
   await window.DadosCobranca.tabela("reneg_liberacao").gravar(pedido.id, pedido);
+  if (pedido.status === "pendente") window.registrarOcorrenciaLiberacaoReneg(pedido, "pedido");
   return true;
 };
 
 window.decidirLiberacaoReneg = async function(id, status) {
   const pedido = (window._renegPedidos || []).find((p) => p.id === id);
   if (!pedido) return;
+  if (window._decidindoLiberacao) return;
+  window._decidindoLiberacao = true;
+  const antes = { status: pedido.status, decididoEm: pedido.decididoEm, decididoPor: pedido.decididoPor };
   const user = (window.AppState && AppState.currentUser) || {};
   pedido.status = status;
   pedido.decididoEm = Date.now();
   pedido.decididoPor = user.name || user.email || "";
   window.gravarPedidosLiberacaoLocal();
   window.pintarPedidosLiberacaoReneg();
+  let gravou = false;
   try {
     if (window.DadosCobranca) {
-      // updateDoc -> gravar com merge (lê a linha e troca só estes campos).
-      await window.DadosCobranca.tabela("reneg_liberacao").gravar(id, { status: status, decididoEm: pedido.decididoEm, decididoPor: pedido.decididoPor }, { merge: true });
+      // UPDATE da linha (não upsert): o upsert passava pela regra de INSERT, que só aceita pedido pendente,
+      // e o gestor do pedido não conseguia decidir. Só o administrador passava.
+      const tab = window.DadosCobranca.tabela("reneg_liberacao");
+      const campos = { status: status, decididoEm: pedido.decididoEm, decididoPor: pedido.decididoPor };
+      if (typeof tab.atualizar === "function") await tab.atualizar(id, campos);
+      else await tab.gravar(id, campos, { merge: true });
+      // 03/12/2026: a gravação pode "passar" sem trocar a linha (o banco recusa a quem não pode decidir). Confere.
+      const lidos = await window.DadosCobranca.tabela("reneg_liberacao").listar();
+      const noBanco = (lidos || []).find((p) => p && p.id === id);
+      gravou = !!(noBanco && noBanco.status === status);
     }
   } catch (e) {
     console.warn("Falha ao atualizar a liberação:", e);
   }
+  window._decidindoLiberacao = false;
+  if (!gravou) {
+    // Volta como estava: sem isso a tela mostrava recusado/liberado e o Ctrl+F5 trazia o pedido de volta.
+    Object.assign(pedido, antes);
+    window.gravarPedidosLiberacaoLocal();
+    window.pintarPedidosLiberacaoReneg();
+    const msg = "Não foi possível gravar a decisão no banco: o seu usuário não tem permissão para decidir este pedido. Peça a um administrador.";
+    if (window.showToast) window.showToast(msg, "error"); else alert(msg);
+    return;
+  }
+  window.registrarOcorrenciaLiberacaoReneg(pedido, status);
   if (typeof renegAplicarFaixaModalidade === "function" && document.getElementById("reneg-payment-method")) renegAplicarFaixaModalidade();
 };
 
@@ -22247,7 +23290,7 @@ window.abrirPedidoLiberacaoReneg = function() {
     caixa.className = "reneg-pedido-justificativa";
     caixa.innerHTML = `<div style="background:#fff;width:min(480px,100%);border-radius:10px;padding:16px;">
       <h3 style="margin:0 0 8px;color:#105436;font-size:1rem;">Pedir liberação desta modalidade</h3>
-      <p style="margin:0 0 8px;color:#64748b;font-size:0.84rem;">Escreva por que este título precisa da modalidade que não está liberada. O administrador recebe o resumo do cliente.</p>
+      <p style="margin:0 0 8px;color:#64748b;font-size:0.84rem;">Escreva por que este título precisa da modalidade que não está liberada. O seu gestor imediato (do cadastro de usuário) recebe o resumo do cliente por e-mail e no Integra.</p>
       <textarea id="reneg-pedido-texto" rows="4" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;"></textarea>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
         <button type="button" class="btn btn-fechar" id="reneg-pedido-fechar">Fechar</button>
@@ -22268,6 +23311,13 @@ window.abrirPedidoLiberacaoReneg = function() {
       if (ajuda) ajuda.textContent = "Escreva a justificativa deste título, com pelo menos uma frase, para o administrador avaliar.";
       return;
     }
+    // 03/12/2026: o gestor decide olhando a proposta; sem simulação na tela, o pedido não sai.
+    const simul = window.AppState && AppState.currentRenegResult;
+    if (!simul || !(Number(simul.instQty) > 0)) {
+      const ajuda = caixa.querySelector("p");
+      if (ajuda) ajuda.textContent = "Simule a proposta nesta tela (entrada, parcelas e valor) antes de pedir a liberação: o gestor recebe a simulação junto com o pedido.";
+      return;
+    }
     const ja = (window._renegPedidos || []).find((p) => p.status === "pendente" && String(p.titulo) === window.renegTituloAtual() && p.modalidade === sel.value);
     if (ja) {
       caixa.hidden = true;
@@ -22281,8 +23331,19 @@ window.abrirPedidoLiberacaoReneg = function() {
     } catch (e) {
       console.warn("Pedido gravado só neste navegador:", e);
     }
+    const destino = pedido.gestorNome ? "ao gestor " + pedido.gestorNome : "ao administrador";
     const aviso = document.querySelector("#reneg-mod-alerta [data-reneg-alerta-txt]");
-    if (aviso) aviso.textContent = "Pedido enviado ao administrador, com o resumo deste cliente e a sua justificativa. Os valores continuam na tela para conferência.";
+    if (aviso) aviso.textContent = "Pedido enviado " + destino + ", com o resumo deste cliente e a sua justificativa. Os valores continuam na tela para conferência.";
+    // Aviso por e-mail ao gestor (o servidor lê o pedido no banco e manda para o gestor indicado nele).
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      fetch("/api/reneg-liberacao-email", { method: "POST", headers, body: JSON.stringify({ id: pedido.id }) })
+        .then((r) => r.json().catch(() => ({}))).then((j) => { if (j && j.error) console.warn("[Liberação] e-mail ao gestor", j.error); })
+        .catch((e) => console.warn("[Liberação] e-mail ao gestor", e));
+    } catch (e) {}
   };
 };
 
@@ -22311,6 +23372,30 @@ window.iniciarPedidosLiberacaoReneg = function() {
     let n = 0;
     const t = setInterval(() => { n += 1; if (ligar() || n > 20) clearInterval(t); }, 1500);
   }
+  // 02/12/2026: a 1ª leitura e a pintura do botão acontecem antes do login (sem usuário, ninguém é gestor nem
+  // administrador e o botão some; a leitura pode voltar vazia pela segurança do banco). O tempo real só relê quando
+  // um pedido muda. Quando o usuário logado aparece ou troca, relê os pedidos e repinta o botão.
+  let ultimoUsuario = "";
+  const reler = async () => {
+    if (!window.DadosCobranca) return;
+    try {
+      const nuvem = await window.DadosCobranca.tabela("reneg_liberacao").listar();
+      const ids = new Set(nuvem.map((p) => p.id));
+      const locais = (window._renegPedidos || []).filter((p) => p && p.status === "pendente" && !ids.has(p.id) && Date.now() - (p.criadoEm || 0) < 120000);
+      window._renegPedidos = nuvem.concat(locais);
+      window.gravarPedidosLiberacaoLocal();
+    } catch (e) {
+      console.warn("Pedidos de liberação (releitura):", e);
+    }
+    window.pintarPedidosLiberacaoReneg();
+  };
+  setInterval(() => {
+    const u = (window.AppState && AppState.currentUser) || {};
+    const chave = String(u.email || "").toLowerCase() + "|" + ((typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin()) ? "a" : "");
+    if (!u.email || chave === ultimoUsuario) return;
+    ultimoUsuario = chave;
+    reler();
+  }, 2000);
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => window.iniciarPedidosLiberacaoReneg());
 else window.iniciarPedidosLiberacaoReneg();
@@ -22320,8 +23405,8 @@ function renegFuturasOrdenadas(bills) {
 }
 
 window.RENEG_MODALIDADE_PADRAO = {
-  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30, sinalMax: 50 },
-  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, sinalMax: 50, tetoParcelaPct: 110 },
+  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30 },
+  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, tetoParcelaPct: 110 },
   somar: { pctPagoMax: 30, sinalMin: 30, maxParcelas: 6 }
 };
 
@@ -22409,10 +23494,11 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
       const maxVal = Math.round(bruto * (maximo / 100) * 100) / 100;
       if (centavos + 0.001 < minVal || centavos - 0.001 > maxVal) {
         ok = false;
-        aviso = "Esse valor sai da alçada. O sinal pode ir de " + minVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(piso) + "%) a " + maxVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(maximo) + "%). O mínimo da alçada é " + renegFmtPct(minimo) + "% e há 1% de folga para arredondar.";
+        aviso = "Esse valor sai da alçada. O sinal precisa ser de pelo menos " + minVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(piso) + "%)" + (maximo < 100 ? " e no máximo " + maxVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(maximo) + "%)" : "") + ". O mínimo da alçada é " + renegFmtPct(minimo) + "% e há 1% de folga para arredondar.";
       } else {
         valor = centavos;
         pct = bruto > 0.009 ? (valor / bruto) * 100 : 0;
+        renegMostrarPctDigitado(sel, pct);
       }
     }
   } else if (inp && document.activeElement !== inp) {
@@ -22423,10 +23509,10 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
       faixa.textContent = aviso;
       faixa.style.color = "#b91c1c";
     } else if (window._renegSinalModo === "valor" && bruto > 0.009) {
-      faixa.textContent = "Equivale a " + renegFmtPct(pct) + "% do total. Alçada de " + renegFmtPct(minimo) + "% a " + renegFmtPct(maximo) + "%, com folga até " + renegFmtPct(piso) + "% para valor fechado.";
+      faixa.textContent = "Equivale a " + renegFmtPct(pct) + "% do total. Alçada a partir de " + renegFmtPct(minimo) + "%, com folga até " + renegFmtPct(piso) + "% para valor fechado.";
       faixa.style.color = "#64748b";
     } else if (bruto > 0.009) {
-      faixa.textContent = "Pode digitar um valor fechado. A alçada aceita de " + renegFmtPct(minimo) + "% a " + renegFmtPct(maximo) + "% e, para arredondar, até " + renegFmtPct(piso) + "%.";
+      faixa.textContent = "Pode digitar um valor fechado. A alçada aceita a partir de " + renegFmtPct(minimo) + "%, sem teto, e, para arredondar, até " + renegFmtPct(piso) + "%.";
       faixa.style.color = "#64748b";
     } else {
       faixa.textContent = "";
@@ -22437,6 +23523,23 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
     valor = Math.round(bruto * (pct / 100) * 100) / 100;
   }
   return { pct: pct, valor: valor, ok: ok };
+}
+
+/* Valor digitado: a lista do Sinal (%) mostra o percentual que ele dá (ex.: 50,62%). */
+function renegMostrarPctDigitado(sel, pct) {
+  if (!sel) return;
+  const v = String(Math.round(pct * 100) / 100);
+  let opt = Array.from(sel.options).find((o) => o.value === v);
+  if (!opt) {
+    Array.from(sel.querySelectorAll("option[data-digitado]")).forEach((o) => o.remove());
+    opt = document.createElement("option");
+    opt.value = v;
+    opt.setAttribute("data-digitado", "1");
+    opt.textContent = renegFmtPct(pct) + "%";
+    const depois = Array.from(sel.options).find((o) => Number(o.value) > pct);
+    sel.insertBefore(opt, depois || null);
+  }
+  sel.value = v;
 }
 
 function renegPreencherSinal(min, max) {
@@ -22638,15 +23741,28 @@ function renegParcelasParaSinal() {
 }
 
 /** Data em que os recebimentos do contrato fecham o valor do sinal. */
+// 04/12/2026: a partir de quando um pagamento pode ser o sinal. Com proposta salva, desde o dia da proposta;
+// sem proposta, só os últimos 30 dias (pagamento antigo do contrato não é sinal de renegociação).
+function renegInicioJanelaSinal() {
+  const porDias = renegIsoLocal(new Date(Date.now() - RENEG_SINAL_DESCOBERTO_DIAS * 86400000));
+  try {
+    const p = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
+    const criada = p && String(p.createdAt || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(criada || "")) return criada < porDias ? criada : porDias;
+  } catch (e) {}
+  return porDias;
+}
+
 function renegDataPagamentoSinal(sinal, parcelas) {
   const alvo = Math.round((Number(sinal) || 0) * 100);
   if (!(alvo > 0)) return "";
+  const inicio = renegInicioJanelaSinal();
   const porData = new Map();
   (parcelas || []).forEach((inst) => {
     (inst.receipts || []).forEach((r) => {
       const v = renegValorRecibo(r);
       const d = renegIsoRecibo(r);
-      if (!(v > 0.009) || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+      if (!(v > 0.009) || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d < inicio) return;
       if (!porData.has(d)) porData.set(d, []);
       porData.get(d).push(Math.round(v * 100));
     });
@@ -22859,15 +23975,22 @@ function renegExplicarAbatimentoSinal(sinalValor) {
   return { sinal: sinal, data: data, dataBr: dataBr, linhas: linhas, porId: porId, texto: renegTextoAbatimento(sinal, dataBr, linhas) };
 }
 
-/** Sinal já pago no Sienge: no mesmo dia quitou uma parcela inteira e abateu a seguinte. */
+// Janela (em dias) em que um pagamento ainda pode ser o sinal de uma renegociação.
+const RENEG_SINAL_DESCOBERTO_DIAS = 30;
+
+/** Sinal já pago no Sienge: no mesmo dia quitou uma parcela inteira e abateu a seguinte (só nos últimos 30 dias). */
 function renegDescobrirSinalPago() {
   const parcelas = renegParcelasParaSinal();
   if (!parcelas.length) return null;
+  // 04/12/2026: só pagamentos recentes contam como sinal de renegociação (o sinal vence em poucos dias e a proposta
+  // expira logo depois). Antes olhava o contrato inteiro e um pagamento comum de 2023 (quitou uma parcela e abateu a
+  // seguinte) virava "sinal pago" na renegociação de hoje.
+  const limite = renegIsoLocal(new Date(Date.now() - RENEG_SINAL_DESCOBERTO_DIAS * 86400000));
   const datas = new Set();
   parcelas.forEach(function(inst) {
     (inst.receipts || []).forEach(function(r) {
       const d = renegIsoRecibo(r);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && renegValorRecibo(r) > 0.009) datas.add(d);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d >= limite && renegValorRecibo(r) > 0.009) datas.add(d);
     });
   });
   let melhor = null;
@@ -22911,12 +24034,14 @@ function renegDepoisDoAbatimento(bill, corte) {
   if (corte.integral) return { principal: 0, corrigido: 0 };
   const principalDepois = renegCentavos(Math.max(0, principalCheio - Math.min(corte.valor, principalCheio)));
   if (!(principalDepois > 0.009)) return { principal: 0, corrigido: 0 };
-  const dias = typeof window.daysOverdueUntilTarget === "function" ? window.daysOverdueUntilTarget(bill, new Date()) : 0;
+  const dias = typeof window.daysOverdueUntilTarget === "function" ? window.daysOverdueUntilTarget(bill, renegDataRefEncargos()) : 0;
   const ch = window.computeLateCharges(principalDepois, dias, 1);
   return { principal: principalDepois, corrigido: renegCentavos(principalDepois + (ch.multa || 0) + (ch.juros || 0)) };
 }
 
 function calculateRenegotiation() {
+  // Rótulo "Proposta restaurada" acompanha a forma e o número de parcelas escolhidos.
+  if (typeof window.sincronizarSeletorModalidade === "function") setTimeout(window.sincronizarSeletorModalidade, 0);
   const checkboxes = document.querySelectorAll('.reneg-bill-check:not([disabled])');
   const selectedIds = Array.from(checkboxes).filter(c => c.checked).map(c => c.value);
   
@@ -22954,7 +24079,8 @@ function calculateRenegotiation() {
   const cenario = renegCenarioAtual();
   const faixaMod = modsReneg[cenario] || {};
   const ruleSinalMin = cenario === "cartao" ? 0 : (Number(faixaMod.sinalMin) || 0);
-  const ruleSinalMax = cenario === "somar" || cenario === "cartao" ? 100 : (faixaMod.sinalMax != null ? Number(faixaMod.sinalMax) : 100);
+  // Sinal sem teto: acima do mínimo da alçada, qualquer valor é liberado.
+  const ruleSinalMax = 100;
   const ruleMaxParcelas = cenario === "somar" ? Math.max(1, Number(faixaMod.maxParcelas) || 6) : 360;
   if (cenario !== "cartao") renegPreencherSinal(ruleSinalMin, ruleSinalMax);
   const paymentMethod = cenario === "cartao" ? "cartao" : "interno";
@@ -23054,7 +24180,20 @@ function calculateRenegotiation() {
   const instQty = cenario === "diluir" ? futurasDestino.length : (Number(qtySelect.value) || 1);
 
   const debtBills = selectedBills;
-  const sinalValue = isCartao ? 0 : sinalValorInformado;
+  // 01/12/2026: com a proposta restaurada, o sinal é o da proposta, já pago (não um sinal novo pela alçada de hoje).
+  const congPrev = window._renegPropostaCongelada;
+  const congAtiva = !!(congPrev && !isCartao && congPrev.cenario === cenario && Number(congPrev.instQty) === Number(instQty)
+    && Number(congPrev.installmentValue) > 0 && Number(congPrev.sinalValue) > 0);
+  const sinalValue = isCartao ? 0 : (congAtiva ? Math.round(Number(congPrev.sinalValue) * 100) / 100 : sinalValorInformado);
+  const sinalPagoAchado = congAtiva ? renegDescobrirSinalPago() : null;
+  if (congAtiva) {
+    const faixaSinal = document.getElementById("reneg-sinal-faixa");
+    if (faixaSinal) {
+      faixaSinal.textContent = "Sinal da proposta de " + renegIsoBr(String(congPrev.createdAt || "").slice(0, 10)) + ", já pago"
+        + (sinalPagoAchado ? " em " + renegIsoBr(sinalPagoAchado.data) : "") + ". Não há sinal novo.";
+      faixaSinal.style.color = "#105436";
+    }
+  }
   const abatimentoSinal = isCartao ? null : renegExplicarAbatimentoSinal(sinalValue);
   let principal = 0;
   let updatedTotal = 0;
@@ -23074,8 +24213,13 @@ function calculateRenegotiation() {
   const adjustedCharges = charges - discountValue;
   const grossDebt = principal + adjustedCharges;
   
-  // O sinal já pago foi abatido nas parcelas (antes do recebimento). Não entra de novo na diluição.
-  const remainingAfterSinal = abatimentoSinal ? grossDebt : (grossDebt - sinalValue);
+  // Proposta paga e restaurada (01/12/2026): vale enquanto a forma e a quantidade forem as combinadas.
+  const congeladaBase = window._renegPropostaCongelada;
+  const congelada = congeladaBase && !isCartao && congeladaBase.cenario === cenario
+    && Number(congeladaBase.instQty) === Number(instQty) && Number(congeladaBase.installmentValue) > 0 ? congeladaBase : null;
+  // O sinal já pago foi abatido nas parcelas (antes do recebimento) ou já saiu como recebimento da parcela
+  // (proposta paga). Não entra de novo na conta.
+  const remainingAfterSinal = (abatimentoSinal || congelada) ? grossDebt : (grossDebt - sinalValue);
 
   // Taxa de cartão (repasse embutido na divisão, se configurado)
   let cardFee = {
@@ -23105,7 +24249,10 @@ function calculateRenegotiation() {
   }
   
   // Price: diluir, somar e deslocar usam a taxa do contrato (0,9489% a.m. quando o contrato é sem juros).
-  const installmentValue = instQty > 0 ? renegPricePmt(amountToFinance, interestRate, instQty) : 0;
+  // Com a proposta paga, a parcela é a combinada com o cliente (não o recálculo de hoje).
+  const installmentValue = congelada
+    ? Math.round(Number(congelada.installmentValue) * 100) / 100
+    : (instQty > 0 ? renegPricePmt(amountToFinance, interestRate, instQty) : 0);
 
   // Preencher resumo
   if (chargesEl) chargesEl.textContent = fmt(charges);
@@ -23136,6 +24283,8 @@ function calculateRenegotiation() {
   if (sinalRotuloEl) {
     if (abatimentoSinal) {
       sinalRotuloEl.innerHTML = "Sinal já abatido em " + abatimentoSinal.dataBr;
+    } else if (congelada) {
+      sinalRotuloEl.innerHTML = "&#10003; Sinal já pago (proposta de " + renegIsoBr(String(congelada.createdAt || "").slice(0, 10)) + ")";
     } else {
       sinalRotuloEl.innerHTML = "&minus; Sinal (<span id=\"reneg-header-sinal-pct\">" + renegFmtPct(sinalPct) + "</span>%)";
     }
@@ -23311,7 +24460,10 @@ function calculateRenegotiation() {
       rowNum++;
       const sinalDateDisplay = abatimentoSinal
         ? abatimentoSinal.dataBr
-        : (sinalDueStr ? new Date(sinalDueStr + 'T12:00:00').toLocaleDateString('pt-BR') : '–');
+        : (congAtiva && sinalPagoAchado
+          ? renegIsoBr(sinalPagoAchado.data)
+          : (sinalDueStr ? new Date(sinalDueStr + 'T12:00:00').toLocaleDateString('pt-BR') : '–'));
+      const sinalTag = (abatimentoSinal || congAtiva) ? "SINAL PAGO" : "SINAL";
       greenTotalParcelas++;
       greenTotalPagar += sinalValue;
       greenLastDate = sinalDateDisplay;
@@ -23320,7 +24472,7 @@ function calculateRenegotiation() {
       tr.innerHTML = diluirCols
         ? `
         <td style="padding:5px 8px; font-weight:700;">${rowNum}</td>
-        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">SINAL</span></td>
+        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">${sinalTag}</span></td>
         <td style="padding:5px 8px;">${sinalDateDisplay}</td>
         <td style="padding:5px 8px; text-align:right; color:var(--color-text-muted);">—</td>
         <td style="padding:5px 8px; text-align:right; color:var(--color-text-muted);">—</td>
@@ -23328,7 +24480,7 @@ function calculateRenegotiation() {
       `
         : `
         <td style="padding:5px 8px; font-weight:700;">${rowNum}</td>
-        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">SINAL</span></td>
+        <td style="padding:5px 8px;"><span style="background:var(--color-primary);color:#fff;border-radius:4px;padding:1px 6px;font-size:0.7rem;font-weight:700;">${sinalTag}</span></td>
         <td style="padding:5px 8px;">${sinalDateDisplay}</td>
         <td style="padding:5px 8px; text-align:right; font-weight:700; color:var(--color-primary);">${fmt(sinalValue)}</td>
       `;
@@ -23536,7 +24688,9 @@ function calculateRenegotiation() {
     if (greenSinalLabelEl && sinalPct > 0 && sinalValue > 0 && (abatimentoSinal || sinalDueStr)) {
       greenSinalLabelEl.textContent = abatimentoSinal
         ? `1 Sinal pago em ${abatimentoSinal.dataBr}`
-        : `1 Sinal em ${new Date(sinalDueStr + "T12:00:00").toLocaleDateString("pt-BR")}`;
+        : (congelada
+          ? `1 Sinal pago${sinalPagoAchado ? " em " + renegIsoBr(sinalPagoAchado.data) : ""} (proposta de ${renegIsoBr(String(congelada.createdAt || "").slice(0, 10))})`
+          : `1 Sinal em ${new Date(sinalDueStr + "T12:00:00").toLocaleDateString("pt-BR")}`);
     }
     if (greenAcordoLabelEl) greenAcordoLabelEl.textContent = periodo(diluidasResumo, nome);
     if (greenAcordoValEl) greenAcordoValEl.textContent = valorCada(diluidasResumo.map((d) => d.total));
@@ -23559,7 +24713,9 @@ function calculateRenegotiation() {
     grossDebt,
     sinalValue,
     sinalPct,
-    sinalDueStr,
+    // Proposta restaurada: a data do sinal é a do pagamento (não um vencimento novo).
+    sinalDueStr: (congAtiva && sinalPagoAchado) ? sinalPagoAchado.data : sinalDueStr,
+    sinalJaPago: !!(abatimentoSinal || congAtiva),
     newDebtBalance: grossDebt,
     instQty,
     installmentValue,
@@ -23579,6 +24735,17 @@ function calculateRenegotiation() {
       dataBr: abatimentoSinal.dataBr,
       texto: abatimentoSinal.texto,
       linhas: abatimentoSinal.linhas
+    } : null,
+    // Parcelas do contrato que recebem o acréscimo (somar/diluir), para o termo e a conferência com a proposta.
+    somadas: diluidasResumo.map((d) => ({ data: d.data, original: d.original, total: d.total })),
+    propostaRestaurada: congAtiva ? {
+      id: congPrev.id || "",
+      criadaEm: String(congPrev.createdAt || "").slice(0, 10),
+      sinal: Number(congPrev.sinalValue) || 0,
+      sinalPagoEm: sinalPagoAchado ? sinalPagoAchado.data : "",
+      cenario: congPrev.cenario,
+      instQty: Number(congPrev.instQty) || 0,
+      installmentValue: Number(congPrev.installmentValue) || 0
     } : null
   };
   window._renegSinalJaPago = !!abatimentoSinal;
@@ -23769,8 +24936,67 @@ function renegPropostaId(customerId, saleId) {
   return String(customerId || "0") + "_" + String(saleId || "0").replace(/[^\w.-]+/g, "-");
 }
 
+/* 04/12/2026: proposta gravada aguardando o aceite do cliente.
+   - "Gravar proposta" congela a proposta (valores, juros e multa do dia) e dá 2 dias úteis para o aceite.
+   - Aceita, aí sim sai a proposta com o QR Code (status "ativa", aguardando o sinal).
+   - Vale só até o fim do mês (a virada pode trazer repactuação) e só pode ser gravada a partir do 2º dia útil. */
+function renegEhDiaUtil(iso) {
+  const J = window.CentralEmailJanela;
+  if (J && typeof J.diaUtil === "function") return J.diaUtil(iso);
+  const d = new Date(String(iso).slice(0, 10) + "T12:00:00");
+  return d.getDay() !== 0 && d.getDay() !== 6;
+}
+
+function renegMaisDiasUteis(iso, n) {
+  let d = String(iso || "").slice(0, 10);
+  let conta = 0;
+  for (let guarda = 0; conta < n && guarda < 40; guarda++) {
+    d = renegIsoMaisDias(d, 1);
+    if (renegEhDiaUtil(d)) conta++;
+  }
+  return d;
+}
+
+function renegFimDoMes(iso) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})/);
+  if (!m) return "";
+  const d = new Date(Number(m[1]), Number(m[2]), 0, 12);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function renegSegundoDiaUtil(iso) {
+  let d = String(iso || "").slice(0, 7) + "-01";
+  let conta = renegEhDiaUtil(d) ? 1 : 0;
+  for (let guarda = 0; conta < 2 && guarda < 15; guarda++) {
+    d = renegIsoMaisDias(d, 1);
+    if (renegEhDiaUtil(d)) conta++;
+  }
+  return d;
+}
+
+window.renegJanelaProposta = function(hojeIso) {
+  const hoje = String(hojeIso || renegIsoHoje()).slice(0, 10);
+  const seg = renegSegundoDiaUtil(hoje);
+  return { ok: hoje >= seg, segundoDiaUtil: seg, fimDoMes: renegFimDoMes(hoje) };
+};
+
+window.renegPropostaGravadaVale = function(p) {
+  if (!p || p.status !== "aguardando_aceite" || p.sinalPago) return false;
+  const hoje = renegIsoHoje();
+  const ate = String(p.aceiteAte || p.expiraEm || "");
+  if (!ate || hoje > ate) return false;
+  return !p.validaAte || hoje <= String(p.validaAte);
+};
+
+/** Data dos encargos da proposta gravada (vale enquanto aguarda o aceite e, aceita, enquanto aguarda o sinal). */
+window.renegDataBaseDaProposta = function(p) {
+  if (!p || !p.dataBase) return "";
+  if (!window.renegPropostaGravadaVale(p) && !window.renegPropostaEstaAtiva(p)) return "";
+  return String(p.dataBase).slice(0, 10);
+};
+
 window.renegPropostaEstaAtiva = function(p) {
-  if (!p || p.sinalPago || p.status === "concluida" || p.status === "expirada") return false;
+  if (!p || p.sinalPago || p.status === "concluida" || p.status === "expirada" || p.status === "aguardando_aceite") return false;
   const limite = String(p.expiraEm || renegIsoMaisDias(p.sinalDue, 2) || "");
   return !!limite && renegIsoHoje() <= limite;
 };
@@ -23792,11 +25018,30 @@ window.clientTemPropostaAguardandoSinal = function(client) {
 window.clientTemPropostaParaConfessao = function(client) {
   if (!window.RENEG_MOSTRA_NA_FILA) return false;
   const p = window.renegPropostaDeCliente(client);
-  return window.renegPropostaProntaParaConfessao(p) && !!p.sinalPago;
+  return !!p && p.status !== "concluida" && window.renegPropostaProntaParaConfessao(p) && !!p.sinalPago;
+};
+
+/* 01/12/2026: proposta já concluída (termo gerado) com sinal pago continua valendo por 30 dias, para o termo
+   poder ser gerado de novo igual ao combinado. Antes, depois de concluída, a tela recalculava pelo sinal achado
+   e montava outro parcelamento (Sabrina, 14837: proposta 3× R$ 239,47 a partir de 20/12 virou 3× R$ 472,10). */
+window.renegPropostaConcluidaRecente = function(p) {
+  if (!p || p.status !== "concluida" || !p.sinalPago || p.cenario === "cartao") return false;
+  const quando = Date.parse(p.concluidaEm || p.concluida_em || "");
+  if (!Number.isFinite(quando)) return false;
+  return Date.now() - quando <= 30 * 86400000;
+};
+
+/** Proposta que vale na tela: ativa aguardando sinal, com sinal pago ou concluída há pouco (termo regerável). */
+window.renegPropostaVale = function(p) {
+  if (!p) return false;
+  if (window.renegPropostaConcluidaRecente(p)) return true;
+  if (p.status === "aguardando_aceite") return window.renegPropostaGravadaVale(p);
+  return p.status !== "concluida" && p.status !== "expirada" && (!!p.sinalPago || window.renegPropostaEstaAtiva(p));
 };
 
 window.renegPropostaProntaParaConfessao = function(p) {
-  if (!p || p.status === "concluida") return false;
+  if (window.renegPropostaConcluidaRecente(p)) return true;
+  if (!p || p.status === "concluida" || p.status === "aguardando_aceite") return false;
   if (p.sinalPago) return true;
   if (p.status === "expirada") return false;
   if (!window.renegPropostaEstaAtiva(p)) return false;
@@ -23852,6 +25097,8 @@ function renegAplicarPropostaNaTela(p, opts) {
   opts = opts || {};
   if (!p) return false;
   const pago = window.renegPropostaProntaParaConfessao(p);
+  // Proposta com sinal pago: o termo segue o combinado (sinal já recebido, mesma forma, mesmas parcelas e valor).
+  window._renegPropostaCongelada = pago && p.cenario !== "cartao" ? p : null;
   window._renegRestaurando = true;
   const sel = document.getElementById("reneg-payment-method");
   if (sel && p.cenario) {
@@ -23861,6 +25108,8 @@ function renegAplicarPropostaNaTela(p, opts) {
     if (typeof window.sincronizarSeletorModalidade === "function") window.sincronizarSeletorModalidade();
     if (typeof onRenegPaymentMethodChange === "function") onRenegPaymentMethodChange();
   }
+  const descontoEl = document.getElementById("reneg-discount-pct");
+  if (descontoEl && p.discountPct != null && p.discountPct !== "") descontoEl.value = String(p.discountPct);
   const sinalDue = document.getElementById("reneg-sinal-due");
   if (sinalDue && p.sinalDue) sinalDue.value = p.sinalDue;
   const firstDue = document.getElementById("reneg-first-due-date");
@@ -23886,7 +25135,7 @@ function renegAplicarPropostaNaTela(p, opts) {
     const wanted = new Set(p.selectedBillIds.map(String));
     document.querySelectorAll(".reneg-bill-check").forEach(function(c) {
       if (c.disabled) return;
-      c.checked = wanted.has(String(c.value));
+      c.checked = c.dataset.vencida === "1" || wanted.has(String(c.value));
     });
   }
   window._renegRestaurando = false;
@@ -23897,7 +25146,9 @@ function renegAplicarPropostaNaTela(p, opts) {
     window._renegPropostaAvisada = p.id;
     alert(pago
       ? "Este contrato tem uma proposta ativa e o sinal já consta como pago. Os dados foram restaurados para gerar o termo de confissão de dívida."
-      : "Este contrato tem uma proposta ativa aguardando o sinal até " + renegIsoBr(p.sinalDue) + ". Os dados foram restaurados. O termo de confissão só sai depois do pagamento.");
+      : (p.status === "aguardando_aceite"
+        ? "Este contrato tem uma proposta gravada em " + renegIsoBr(p.dataBase) + " aguardando o aceite do cliente até " + renegIsoBr(p.aceiteAte) + ". Os valores foram restaurados como gravados. Se o cliente aceitou, clique em \"Cliente aceitou: gerar proposta\"."
+        : "Este contrato tem uma proposta ativa aguardando o sinal até " + renegIsoBr(p.sinalDue) + ". Os dados foram restaurados. O termo de confissão só sai depois do pagamento."));
   }
   return true;
 }
@@ -24033,7 +25284,7 @@ window.renegMarcarSinaisPagos = async function(map) {
   const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
   const abertas = [];
   map.forEach(function(p) {
-    if (!p || p.sinalPago || p.status === "concluida") return;
+    if (!p || p.sinalPago || p.status === "concluida" || p.status === "aguardando_aceite") return;
     abertas.push(p);
   });
   for (let i = 0; i < abertas.length; i++) {
@@ -24131,13 +25382,121 @@ window.atualizarBotaoReneg = function() {
     label.textContent = "Verificando proposta…";
     return;
   }
-  label.textContent = pago ? "Gerar termo de confissão de dívida" : "Gerar proposta de acordo";
+  if (pago) label.textContent = "Gerar termo de confissão de dívida";
+  else if (window.renegPropostaGravadaVale(p)) label.textContent = "Cliente aceitou: gerar proposta com QR Code";
+  else if (window.renegPropostaEstaAtiva(p)) label.textContent = "Gerar proposta de acordo";
+  else label.textContent = "Gravar proposta";
 };
+
+/* 04/12/2026: descarta a proposta gravada (cliente recusou ou o operador quer gravar outra). */
+window.renegDescartarPropostaGravada = async function() {
+  const p = renegPropostaAtual();
+  if (!p || p.status !== "aguardando_aceite") return;
+  const ok = typeof window.mouraConfirm === "function"
+    ? await window.mouraConfirm("Descartar a proposta gravada em " + renegIsoBr(p.dataBase) + "? A tela volta a calcular com os valores de hoje.")
+    : confirm("Descartar a proposta gravada em " + renegIsoBr(p.dataBase) + "?");
+  if (!ok) return;
+  p.status = "expirada";
+  p.expiradaEm = new Date().toISOString();
+  p.descartadaEm = p.expiradaEm;
+  const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
+  if (tabReneg) {
+    try { await tabReneg.gravar(p.id, { status: "expirada", expiradaEm: p.expiradaEm, descartadaEm: p.descartadaEm }, { merge: true }); }
+    catch (e) { alert("Não consegui descartar a proposta: " + ((e && e.message) || e)); return; }
+  }
+  renegRegistrarOcorrenciaProposta(p, "descartada");
+  window._renegPropostaAvisada = null;
+  if (g_renegCustomer && g_renegSale && window._renegBillsOrig) showRenegotiationView(g_renegCustomer, g_renegSale, window._renegBillsOrig);
+};
+
+function renegRegistrarOcorrenciaProposta(p, etapa) {
+  try {
+    if (!p || !p.customerId || !window.AppState) return;
+    const cid = String(p.customerId);
+    if (!AppState.notes) AppState.notes = {};
+    const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+    const id = "reneg-prop-" + p.id + "-" + etapa + "-" + String(p.dataBase || renegIsoHoje()).replace(/-/g, "");
+    if (lista.some((n) => n && n.id === id)) return;
+    const user = AppState.currentUser || {};
+    const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const forma = p.cenario === "somar" ? "somadas às próximas parcelas" : (p.cenario === "diluir" ? "diluídas nas parcelas a vencer" : "em acordo separado");
+    const titulo = String(p.saleId || "").replace(/^B-/i, "").split("-")[0];
+    let texto;
+    if (etapa === "gravada") {
+      const res = p.resultados || {};
+      texto = "Proposta de acordo gravada - título " + (titulo || "—") + ".\n"
+        + "Sinal de " + brl(p.sinalValue) + " até " + renegIsoBr(p.sinalDue) + " + " + (Number(p.instQty) || 0) + "× de " + brl(p.installmentValue) + " " + forma + ".\n"
+        + (res.grossDebt ? "Total a renegociar " + brl(res.grossDebt) + " (multa e juros calculados em " + renegIsoBr(p.dataBase) + ", congelados na proposta).\n" : "")
+        + "Prazo para o cliente dar o aceite: até " + renegIsoBr(p.aceiteAte) + " (2 dias úteis). Proposta válida até " + renegIsoBr(p.validaAte) + ".";
+    } else if (etapa === "aceita") {
+      texto = "Cliente aceitou a proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " - título " + (titulo || "—") + ". Proposta com QR Code gerada; sinal de " + brl(p.sinalValue) + " até " + renegIsoBr(p.sinalDue) + ".";
+    } else {
+      texto = "Proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " descartada - título " + (titulo || "—") + ".";
+    }
+    lista.unshift({
+      id: id,
+      date: new Date().toISOString(),
+      author: user.name || user.nome || user.email || "",
+      canal: "Integra",
+      iniciativa: "Ativo",
+      text: texto,
+      saleId: titulo || "",
+      prazoAceite: etapa === "gravada" ? (p.aceiteAte || "") : "",
+      promiseStatus: null
+    });
+    if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+    if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+  } catch (e) {
+    console.warn("[Renegociação] ocorrência da proposta", e);
+  }
+}
+
+async function renegGravarPropostaAceite(results) {
+  const hoje = renegIsoHoje();
+  const jan = window.renegJanelaProposta(hoje);
+  if (!jan.ok) {
+    alert("A proposta de acordo só pode ser gravada a partir do 2º dia útil do mês (" + renegIsoBr(jan.segundoDiaUtil) + "), para já incluir a repactuação da virada do mês.");
+    return null;
+  }
+  let aceiteAte = renegMaisDiasUteis(hoje, 2);
+  if (aceiteAte > jan.fimDoMes) aceiteAte = jan.fimDoMes;
+  const fmtR = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const msg = "Gravar a proposta: sinal de " + fmtR(results.sinalValue) + " + " + (Number(results.instQty) || 0) + "× de " + fmtR(results.installmentValue) + "?\n\n"
+    + "Os valores (inclusive multa e juros de hoje) ficam congelados. O cliente tem até " + renegIsoBr(aceiteAte) + " para dar o aceite; "
+    + "a proposta vale até " + renegIsoBr(jan.fimDoMes) + ". Com o aceite, gere a proposta com o QR Code.";
+  const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+  if (!ok) return null;
+  let salva;
+  try {
+    salva = await renegSalvarProposta(results, { gravada: true, aceiteAte: aceiteAte, validaAte: jan.fimDoMes, dataBase: hoje });
+  } catch (e) {
+    alert("Não consegui gravar a proposta: " + ((e && e.message) || e));
+    return null;
+  }
+  window._renegDataBaseIso = hoje;
+  window._renegPropostaAvisada = salva.id;
+  renegRegistrarOcorrenciaProposta(salva, "gravada");
+  renegMontarAvisoProposta(salva, false);
+  window.atualizarBotaoReneg();
+  alert("Proposta gravada e registrada nas ocorrências. Prazo para o aceite do cliente: " + renegIsoBr(aceiteAte) + ".");
+  return salva;
+}
+
+/** Compara a tela com a proposta gravada (forma, sinal, parcelas e valor). Devolve a lista de diferenças. */
+function renegDiferencasDaGravada(results, p) {
+  const difs = [];
+  const fmtR = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  if (String(results.cenario || "") !== String(p.cenario || "")) difs.push("forma de pagamento");
+  if (Math.abs((Number(results.sinalValue) || 0) - (Number(p.sinalValue) || 0)) > 0.05) difs.push("sinal (" + fmtR(results.sinalValue) + " na tela, " + fmtR(p.sinalValue) + " gravado)");
+  if (Number(results.instQty) !== Number(p.instQty)) difs.push("quantidade de parcelas (" + results.instQty + " na tela, " + p.instQty + " gravada)");
+  if (Math.abs((Number(results.installmentValue) || 0) - (Number(p.installmentValue) || 0)) > 0.05) difs.push("valor da parcela (" + fmtR(results.installmentValue) + " na tela, " + fmtR(p.installmentValue) + " gravado)");
+  return difs;
+}
 
 function renegMontarAvisoProposta(p, pago) {
   const box = document.getElementById("reneg-proposta-aviso");
   if (!box) return;
-  const aberta = p && p.status !== "concluida" && p.status !== "expirada" && (p.sinalPago || window.renegPropostaEstaAtiva(p));
+  const aberta = window.renegPropostaVale(p);
   if (!aberta) {
     box.hidden = true;
     box.textContent = "";
@@ -24145,18 +25504,45 @@ function renegMontarAvisoProposta(p, pago) {
   }
   const prazo = renegIsoBr(p.sinalDue);
   const expira = renegIsoBr(p.expiraEm || renegIsoMaisDias(p.sinalDue, 2));
-  const valor = (Number(p.sinalValue) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const fmtR = function(v) { return (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); };
+  const valor = fmtR(p.sinalValue);
   box.hidden = false;
-  box.textContent = pago
-    ? ("Proposta ativa restaurada. O sinal de " + valor + " já aparece como pago. Pode gerar o termo de confissão de dívida.")
-    : ("Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".");
+  if (pago) {
+    // 01/12/2026: mostra a proposta, o sinal pago e como ficam as parcelas (o termo segue o combinado).
+    const conds = (p.reparcelamento && Array.isArray(p.reparcelamento.paymentConditions)) ? p.reparcelamento.paymentConditions : [];
+    const a1 = conds.find(function(c) { return c && c.conditionTypeId === "A1"; });
+    const forma = p.cenario === "somar" ? "somadas às próximas parcelas" : (p.cenario === "diluir" ? "diluídas nas parcelas que vão vencer" : "em acordo separado");
+    const desde = a1 && a1.firstPayment ? " a partir de " + renegIsoBr(a1.firstPayment) : "";
+    const cada = a1 && a1.installmentsNumber ? " (" + a1.installmentsNumber + "× de " + fmtR(Number(a1.totalValue) / Number(a1.installmentsNumber)) + " com a parcela original)" : "";
+    box.innerHTML = "<strong>&#10003; Proposta de " + renegIsoBr(String(p.createdAt || "").slice(0, 10)) + " restaurada · sinal de " + valor + " pago.</strong> "
+      + "Saldo do acordo: " + (Number(p.instQty) || 0) + "× de " + fmtR(p.installmentValue) + " " + forma + desde + cada + ". "
+      + "O termo de confissão segue o que foi combinado com o cliente."
+      + (p.status === "concluida" && p.concluidaEm ? " Termo já gerado em " + renegIsoBr(String(p.concluidaEm).slice(0, 10)) + "; se gerar de novo, sai igual." : "");
+    const conf = p.termoConferencia || (p.extra && p.extra.termoConferencia);
+    if (conf && Array.isArray(conf.itens)) {
+      const linhas = conf.itens.map(function(i) {
+        return (i.ok ? "&#10003; " : "&#9888; ") + i.campo + ": " + i.termo + (i.ok ? "" : " (proposta: " + i.proposta + ")");
+      }).join(" · ");
+      box.innerHTML += '<div style="margin-top:6px;font-size:0.92em;color:' + (conf.ok ? "#105436" : "#b45309") + ';"><strong>'
+        + (conf.ok ? "Termo conferido com a proposta" : "Termo diferente da proposta") + " em " + renegIsoBr(String(conf.em || "").slice(0, 10))
+        + ":</strong> " + linhas + "</div>";
+    }
+  } else if (p.status === "aguardando_aceite") {
+    box.innerHTML = "<strong>Proposta gravada em " + renegIsoBr(p.dataBase) + " aguardando o aceite do cliente até " + renegIsoBr(p.aceiteAte) + ".</strong> "
+      + "Sinal de " + valor + " até " + prazo + " + " + (Number(p.instQty) || 0) + "× de " + fmtR(p.installmentValue) + ". "
+      + "Multa e juros estão congelados na data da gravação. A proposta vale até " + renegIsoBr(p.validaAte) + ". "
+      + "Com o aceite, clique em \"Cliente aceitou: gerar proposta com QR Code\". "
+      + '<button type="button" class="btn btn-secondary" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;" onclick="renegDescartarPropostaGravada()">Descartar proposta gravada</button>';
+  } else {
+    box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
+  }
 };
 
 window.renegChecarPropostaAtiva = async function() {
   const seq = (window._renegChecagemSeq = (window._renegChecagemSeq || 0) + 1);
   renegLerPropostasLocais();
   const previa = renegPropostaAtual();
-  const previaAberta = !!(previa && previa.status !== "concluida" && previa.status !== "expirada" && (previa.sinalPago || window.renegPropostaEstaAtiva(previa)));
+  const previaAberta = window.renegPropostaVale(previa);
   window._renegChecandoProposta = !previaAberta;
   if (previaAberta) renegAplicarPropostaNaTela(previa, { silencioso: true });
   else if (typeof window.atualizarBotaoReneg === "function") window.atualizarBotaoReneg();
@@ -24164,14 +25550,25 @@ window.renegChecarPropostaAtiva = async function() {
   if (seq !== window._renegChecagemSeq) return;
   const p = renegPropostaAtual();
   const achado = renegDescobrirSinalPago();
-  const aberta = !!(p && p.status !== "concluida" && p.status !== "expirada" && (p.sinalPago || window.renegPropostaEstaAtiva(p)));
-  const propostaDoSinal = !!(aberta && achado && Math.abs((Number(p.sinalValue) || 0) - achado.valor) < 0.05 && (p.cenario === "diluir" || !p.cenario));
+  const aberta = window.renegPropostaVale(p);
+  // 01/12/2026: se o sinal pago é o da proposta (ou a proposta já consta paga), vale a proposta, em qualquer forma
+  // (somar, diluir, deslocar). Antes só valia para "diluir": a proposta "somar" da Sabrina (14837) virou diluição
+  // e o termo saiu com outro parcelamento.
+  const propostaDoSinal = !!(aberta && p.cenario !== "cartao" && (p.sinalPago || (achado && Math.abs((Number(p.sinalValue) || 0) - achado.valor) < 0.05)));
   if (achado && !propostaDoSinal && renegAplicarSinalDescoberto()) {
     window._renegChecandoProposta = false;
     window.atualizarBotaoReneg();
     return;
   }
   window._renegChecandoProposta = false;
+  // 04/12/2026: a data dos encargos acompanha a proposta gravada; se mudou (achou agora ou ela venceu), refaz a tela.
+  const baseCerta = window.renegDataBaseDaProposta(p);
+  if (baseCerta !== String(window._renegDataBaseIso || "") && g_renegCustomer && g_renegSale && window._renegBillsOrig && !window._renegRefazendo) {
+    window._renegRefazendo = true;
+    try { showRenegotiationView(g_renegCustomer, g_renegSale, window._renegBillsOrig); }
+    finally { window._renegRefazendo = false; }
+    return;
+  }
   if (!aberta) {
     renegMontarAvisoProposta(null, false);
     window.atualizarBotaoReneg();
@@ -24203,26 +25600,49 @@ async function renegSalvarProposta(results, extra) {
     .filter(function(c) { return c.checked; })
     .map(function(c) { return String(c.value); });
   const sinalDue = String(results.sinalDueStr || document.getElementById("reneg-sinal-due")?.value || "").slice(0, 10);
+  const gravada = !!(extra && extra.gravada);
+  // 04/12/2026: proposta aceita herda a data-base e a validade (fim do mês) da proposta gravada.
+  const anteriorProp = window._renegPropostasMap && window._renegPropostasMap.get(id);
+  const deGravada = !gravada && anteriorProp && anteriorProp.status === "aguardando_aceite" ? anteriorProp : null;
+  const validaAte = gravada ? extra.validaAte : ((deGravada && deGravada.validaAte) || renegFimDoMes(renegIsoHoje()));
+  let expiraEm = gravada ? extra.aceiteAte : renegIsoMaisDias(sinalDue, 2);
+  if (validaAte && expiraEm > validaAte) expiraEm = validaAte;
   const dados = {
     customerId: customerId,
     saleId: saleId,
     customerName: customer.name || "",
-    status: "ativa",
+    status: gravada ? "aguardando_aceite" : "ativa",
     sinalPago: false,
     cenario: results.cenario || results.paymentMethod,
     paymentMethod: results.paymentMethod,
     sinalPct: results.sinalPct,
     sinalValue: Number(results.sinalValue) || 0,
     sinalDue: sinalDue,
-    expiraEm: renegIsoMaisDias(sinalDue, 2),
+    expiraEm: expiraEm,
+    validaAte: validaAte,
     instQty: results.instQty,
     installmentValue: Number(results.installmentValue) || 0,
+    discountPct: Number(results.discountPct) || 0,
     firstDueDate: String(results.firstDueDate || "").slice(0, 10),
     selectedBillIds: selected,
     createdAt: new Date().toISOString(),
     createdBy: u.name || u.nome || "",
     createdByEmail: u.email || ""
   };
+  if (gravada) {
+    dados.dataBase = extra.dataBase;
+    dados.aceiteAte = extra.aceiteAte;
+    dados.gravadaEm = dados.createdAt;
+    dados.aceitaEm = null;
+    // Foto da proposta no dia: totais (com multa e juros) e o cronograma da tela.
+    try { dados.resultados = JSON.parse(JSON.stringify(results)); } catch (e) { dados.resultados = null; }
+    try { dados.cronograma = renegLerAgenda(); } catch (e) { dados.cronograma = null; }
+  } else if (deGravada) {
+    dados.dataBase = deGravada.dataBase || "";
+    dados.aceiteAte = deGravada.aceiteAte || "";
+    dados.gravadaEm = deGravada.gravadaEm || deGravada.createdAt || "";
+    dados.aceitaEm = dados.createdAt;
+  }
   await tabReneg.gravar(id, dados, { merge: true });
   dados.id = id;
   if (extra && extra.codigo) {
@@ -24249,10 +25669,14 @@ async function renegConcluirProposta() {
   p.status = "concluida";
   p.sinalPago = true;
   p.concluidaEm = new Date().toISOString();
+  // Conferência termo x proposta fica gravada na proposta (aparece no aviso da renegociação).
+  const conf = window._renegConferenciaTermo || null;
+  window._renegConferenciaTermo = null;
+  if (conf) p.termoConferencia = conf;
   if (tabReneg) {
-    await tabReneg.gravar(p.id, {
-      status: "concluida", sinalPago: true, concluidaEm: p.concluidaEm
-    }, { merge: true });
+    const patch = { status: "concluida", sinalPago: true, concluidaEm: p.concluidaEm };
+    if (conf) patch.termoConferencia = conf;
+    await tabReneg.gravar(p.id, patch, { merge: true });
   }
 }
 
@@ -24665,14 +26089,36 @@ async function renegTextoPdf(bytes) {
   return text;
 }
 
-function renegValidarPdfPix(texto, sinal) {
+/* 09/12/2026: a conta que o QR Code tem de usar é a do centro de custo do título (a mesma da Remessa avulsa:
+   conta cadastrada em Centros de custo, com a regra da parceria). Devolve { cc, numero, texto } ou null. */
+async function renegContaEsperada() {
+  const sale = g_renegSale || {};
+  const cc = String(sale.costCenterId || sale.enterpriseId || "").replace(/\D/g, "");
+  if (!cc) return null;
+  const app = window.RemessaAvulsaApp;
+  if (!app || typeof app.mapaContas !== "function") return { cc: cc, numero: "", texto: "" };
+  let mapa = {};
+  try { mapa = (await app.mapaContas()) || {}; } catch (e) { mapa = {}; }
+  const texto = String(mapa[cc] || "");
+  const m = /C\/C:\s*([\d.\-\s]+)/i.exec(texto);
+  return { cc: cc, numero: m ? m[1].replace(/\D/g, "") : "", texto: texto };
+}
+
+function renegValidarPdfPix(texto, sinal, conta) {
   const cru = String(texto || "");
   const n = cru.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").toLowerCase();
   if (n.indexOf("dados do qr code") < 0 || n.indexOf("pix copia e cola") < 0) {
     return "Este arquivo não é o PDF do QR Code gerado pelo banco. Envie o PDF do Itaú, com os dados do QR Code e o Pix copia e cola.";
   }
-  if (n.indexOf("moura leite") < 0) {
-    return "O recebedor deste QR Code não é a Moura Leite. Envie o PDF gerado na conta da Moura Leite.";
+  if (conta && conta.numero) {
+    // A conta do PDF (ex.: 99370-0) tem de ser a do centro de custo do título.
+    const d = conta.numero;
+    const re = new RegExp("(^|\\D)" + d.slice(0, -1).split("").join("[.\\s]?") + "[-.\\s]?" + d.slice(-1) + "(\\D|$)");
+    if (!re.test(cru)) {
+      return "A conta deste QR Code não é a do centro de custo " + conta.cc + " do título (" + conta.texto.replace("Agencia", "Agência") + "). Gere o QR Code nessa conta e envie o PDF de novo.";
+    }
+  } else if (n.indexOf("moura leite") < 0) {
+    return "O centro de custo " + ((conta && conta.cc) || "do título") + " não tem conta cadastrada em Centros de custo, e o recebedor deste QR Code não é a Moura Leite. Cadastre a conta do centro de custo ou envie o PDF gerado na conta da Moura Leite.";
   }
   if (n.indexOf("chave pix") < 0) {
     return "Não encontrei a chave Pix neste PDF.";
@@ -24837,8 +26283,8 @@ function renegPedirPdfPix() {
       gerar.disabled = true;
       f.arrayBuffer().then(function(buf) {
         const sinal = window.AppState && AppState.currentRenegResult ? Number(AppState.currentRenegResult.sinalValue) || 0 : 0;
-        return renegTextoPdf(buf).then(function(texto) {
-          const erro = renegValidarPdfPix(texto, sinal);
+        return Promise.all([renegTextoPdf(buf), renegContaEsperada()]).then(function(r) {
+          const erro = renegValidarPdfPix(r[0], sinal, r[1]);
           if (erro) throw new Error(erro);
           fechar(buf);
         });
@@ -24857,11 +26303,52 @@ async function renegMontarPdfAcordo(results, nomeArquivo, pixBytes) {
   const cru = new Uint8Array(pdf.output("arraybuffer"));
   if (pixBytes) {
     const textoPix = await renegTextoPdf(pixBytes);
-    const erroPix = renegValidarPdfPix(textoPix, Number(results && results.sinalValue) || 0);
+    const erroPix = renegValidarPdfPix(textoPix, Number(results && results.sinalValue) || 0, await renegContaEsperada());
     if (erroPix) throw new Error(erroPix);
   }
   return renegCarimbarAcordo(cru, results, "", { imprimirQr: false });
 }
+
+/**
+ * Confere, sem enviar nada, se o acordo do código pode ir para o Sienge (09/12/2026: o lançamento passou a
+ * precisar do OK do operador). Devolve { ok, motivo, detalhe, resumo, corpo }.
+ * Travas: prova de acordo com reparcelamento, não substituída, ainda não enviada e com o sinal pago
+ * (o termo só é gerado depois do sinal; a proposta concluída ou sinalPago confirmam).
+ */
+window.conferirReparcelamentoPorCodigo = async function(codigo) {
+  const vazio = { ok: false, motivo: "sem-reparcelamento" };
+  if (!codigo || !window.DadosNucleo) return vazio;
+  const prova = await window.DadosNucleo.tabela("documentos_autenticados").obter(codigo);
+  if (!prova || prova.tipo !== "acordo" || !prova.reparcelamento) return vazio;
+  if (prova.substituido) return { ok: false, motivo: "substituido" };
+  if (prova.reparcelamentoEnviado) return { ok: false, motivo: "ja-enviado" };
+  const corpo = prova.reparcelamento;
+  if (!(Number(corpo.billReceivableId) > 0) || !corpo.installments || !(corpo.paymentConditions || []).length) {
+    return { ok: false, motivo: "erro", detalhe: "O acordo não tem parcelas suficientes para o reparcelamento." };
+  }
+  try {
+    if (window.DadosCobranca) {
+      const lista = await window.DadosCobranca.tabela("reneg_propostas").listar({ filtros: [["codigo_auth", "eq", codigo]], limite: 1 });
+      const p = lista && lista[0];
+      if (p && !p.sinalPago && p.status !== "concluida") {
+        return { ok: false, motivo: "sinal-pendente", detalhe: "O sinal deste acordo ainda não aparece como pago. O lançamento no Sienge fica liberado depois do sinal." };
+      }
+    }
+  } catch (e) {}
+  const brl = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const dataBr = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 ? d[2] + "/" + d[1] + "/" + d[0] : String(iso || ""); };
+  const linhas = (corpo.paymentConditions || []).map((c) => {
+    const n = Number(c.installmentsNumber) || 0;
+    const total = Number(c.totalValue) || 0;
+    return (c.conditionTypeId === "SA" ? "Sinal" : "Condição " + c.conditionTypeId) + ": " + n + "x de " + brl(n ? total / n : total) + " a partir de " + dataBr(c.firstPayment) + " (total " + brl(total) + ")";
+  });
+  const resumo = [
+    "Cliente: " + (prova.cliente || "—"),
+    "Título " + corpo.billReceivableId + (prova.unidade ? " · " + prova.unidade : ""),
+    "Parcelas reparceladas: " + String(corpo.installments).split(",").length + " (" + corpo.installments + ")"
+  ].concat(linhas).join("\n");
+  return { ok: true, resumo: resumo, corpo: corpo, prova: prova };
+};
 
 window.subirReparcelamentoPorCodigo = async function(codigo) {
   const vazio = { ok: false, motivo: "sem-reparcelamento" };
@@ -25493,6 +26980,47 @@ async function renegLogoTermo() {
   }
 }
 
+/* 01/12/2026: frase da cláusula 3ª sobre o sinal. Com a proposta restaurada, diz que o sinal da proposta já foi
+   pago e explica a composição de cada parcela somada (original + acréscimo), para o termo bater com a proposta. */
+function renegFraseSinalTermo(results) {
+  if (!results) return "";
+  if (results.abatimentoSinal && results.abatimentoSinal.texto) return results.abatimentoSinal.texto;
+  const pr = results.propostaRestaurada;
+  if (!pr) return "";
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  let s = "O sinal de " + brl(pr.sinal) + ", previsto na proposta de acordo de " + renegIsoBr(pr.criadaEm) + ", foi pago"
+    + (pr.sinalPagoEm ? " em " + renegIsoBr(pr.sinalPagoEm) : "") + " e não integra o valor confessado.";
+  const somadas = Array.isArray(results.somadas) ? results.somadas : [];
+  if ((results.cenario === "somar" || results.cenario === "diluir") && somadas.length) {
+    const datas = somadas.map((d) => d.data).filter(Boolean);
+    const lista = datas.length > 1 ? datas.slice(0, -1).join(", ") + " e " + datas[datas.length - 1] : (datas[0] || "");
+    const orig = somadas[0] ? somadas[0].original : 0;
+    s += " O acordo de " + somadas.length + " parcela(s) de " + brl(results.installmentValue) + " é "
+      + (results.cenario === "somar" ? "somado" : "diluído") + " às parcelas do contrato com vencimento em " + lista
+      + ", que passam a ser de " + brl(orig) + " + " + brl(results.installmentValue) + " = " + brl((Number(orig) || 0) + (Number(results.installmentValue) || 0)) + " cada.";
+  }
+  return s;
+}
+
+/** Confere o termo com a proposta restaurada: forma, sinal, número e valor das parcelas e o 1º vencimento. */
+function renegConferirTermoComProposta(results, proposta) {
+  if (!results || !proposta) return null;
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const conds = (proposta.reparcelamento && Array.isArray(proposta.reparcelamento.paymentConditions)) ? proposta.reparcelamento.paymentConditions : [];
+  const a1 = conds.find((c) => c && c.conditionTypeId === "A1");
+  const primeiraProp = a1 && a1.firstPayment ? renegIsoBr(a1.firstPayment) : "";
+  const primeiraTermo = (results.somadas && results.somadas[0] && results.somadas[0].data) || "";
+  const igualV = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 0.02;
+  const itens = [
+    { campo: "Forma", proposta: proposta.cenario || "", termo: results.cenario || "", ok: proposta.cenario === results.cenario },
+    { campo: "Sinal", proposta: brl(proposta.sinalValue), termo: brl(results.sinalValue), ok: igualV(proposta.sinalValue, results.sinalValue) },
+    { campo: "Nº de parcelas", proposta: String(proposta.instQty || ""), termo: String(results.instQty || ""), ok: Number(proposta.instQty) === Number(results.instQty) },
+    { campo: "Valor de cada parcela do acordo", proposta: brl(proposta.installmentValue), termo: brl(results.installmentValue), ok: igualV(proposta.installmentValue, results.installmentValue) }
+  ];
+  if (primeiraProp && primeiraTermo) itens.push({ campo: "1º vencimento", proposta: primeiraProp, termo: primeiraTermo, ok: primeiraProp === primeiraTermo });
+  return { ok: itens.every((i) => i.ok), em: new Date().toISOString(), itens: itens };
+}
+
 async function renegTermoPdfSelecionavel(titulo, texto, testemunhas) {
   if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("Gerador de PDF indisponível.");
   const { jsPDF } = window.jspdf;
@@ -25581,26 +27109,45 @@ async function renegTermoPdfSelecionavel(titulo, texto, testemunhas) {
     pdf.text(doc.data, 105, y, { align: "center" });
     y += 12;
   }
+  // 01/12/2026: nomes lado a lado só quando cabem na faixa de cada um; senão, um embaixo do outro, cada um com
+  // a sua linha (antes os nomes longos dos credores se sobrepunham).
   grupos.forEach(function(g) {
-    cabe(22);
-    const varios = g.nomes.length > 1;
-    const linhaW = varios ? 150 : 92;
-    const x0 = (210 - linhaW) / 2;
     pdf.setDrawColor(17, 17, 17);
     pdf.setLineWidth(0.25);
-    pdf.line(x0, y, x0 + linhaW, y);
-    y += 5;
     pdf.setFont("times", "bold");
     pdf.setFontSize(11);
-    if (varios) {
-      const faixa = linhaW / g.nomes.length;
+    const n = g.nomes.length;
+    const larguraLado = 150;
+    const faixa = larguraLado / Math.max(1, n);
+    const ladoALado = n > 1 && g.nomes.every(function(nome) { return pdf.getTextWidth(nome) <= faixa - 6; });
+    if (ladoALado) {
+      cabe(22);
+      const x0 = (210 - larguraLado) / 2;
+      g.nomes.forEach(function(nome, i) {
+        pdf.line(x0 + faixa * i + 3, y, x0 + faixa * (i + 1) - 3, y);
+      });
+      y += 5;
       g.nomes.forEach(function(nome, i) {
         pdf.text(nome, x0 + faixa * i + faixa / 2, y, { align: "center" });
       });
+      y += 5;
     } else {
-      pdf.text(g.nomes[0], 105, y, { align: "center" });
+      g.nomes.forEach(function(nome, i) {
+        const linhasNome = pdf.splitTextToSize(String(nome || ""), largura);
+        cabe(12 + linhasNome.length * 5 + (i === n - 1 ? 5 : 0));
+        const maior = linhasNome.reduce(function(m, l) { return Math.max(m, pdf.getTextWidth(l)); }, 0);
+        const linhaW = Math.min(largura, Math.max(92, maior + 10));
+        const x0 = (210 - linhaW) / 2;
+        pdf.line(x0, y, x0 + linhaW, y);
+        y += 5;
+        pdf.setFont("times", "bold");
+        linhasNome.forEach(function(l) {
+          pdf.text(l, 105, y, { align: "center" });
+          y += 5;
+        });
+        if (i < n - 1) y += 9;
+      });
     }
-    y += 5;
     pdf.setFont("times", "italic");
     pdf.text(g.role, 105, y, { align: "center" });
     y += 14;
@@ -25664,6 +27211,21 @@ function generateAgreementPDF() {
   const pago = window.renegPropostaProntaParaConfessao(proposta) || !!(results && results.abatimentoSinal);
   const modo = pago ? "confissao" : "proposta";
   if (modo === "proposta") {
+    // 04/12/2026: sem proposta gravada, o botão grava a proposta (aguardando o aceite). Com o aceite, gera o PDF.
+    const gravadaVale = window.renegPropostaGravadaVale(proposta);
+    if (!gravadaVale && !window.renegPropostaEstaAtiva(proposta)) {
+      await renegGravarPropostaAceite(results);
+      return;
+    }
+    if (gravadaVale) {
+      const difs = renegDiferencasDaGravada(results, proposta);
+      if (difs.length) {
+        alert("A tela está diferente da proposta gravada em " + renegIsoBr(proposta.dataBase) + ": " + difs.join("; ") + ".\n\n"
+          + "Os valores gravados foram restaurados. Confira e clique de novo. Para propor outra condição, descarte a proposta gravada.");
+        renegAplicarPropostaNaTela(proposta, { silencioso: true });
+        return;
+      }
+    }
     const pix = await renegPedirPdfPix();
     if (!pix) return;
     const unitProp = (g_renegSale && AppState.units && AppState.units[g_renegSale.unitId]) || {};
@@ -25682,13 +27244,24 @@ function generateAgreementPDF() {
     let salva = null;
     try { salva = await renegSalvarProposta(results, { codigo: pack.codigo, reparcelamento: pack.reparcelamento }); }
     catch (e) { alert("O PDF da proposta foi baixado, mas não consegui gravar no banco: " + ((e && e.message) || e)); return; }
+    if (gravadaVale) renegRegistrarOcorrenciaProposta(salva, "aceita");
     renegMontarAvisoProposta(salva, false);
     window.atualizarBotaoReneg();
     return;
   }
+  // 01/12/2026: antes do termo, confere com a proposta (forma, sinal, parcelas, valor, 1º vencimento).
+  const conferencia = proposta && window.renegPropostaVale(proposta) ? renegConferirTermoComProposta(results, proposta) : null;
+  if (conferencia && !conferencia.ok) {
+    const difs = conferencia.itens.filter((i) => !i.ok).map((i) => "• " + i.campo + ": proposta " + i.proposta + " · termo " + i.termo).join("\n");
+    const msg = "O termo não está igual à proposta de " + renegIsoBr(String(proposta.createdAt || "").slice(0, 10)) + ":\n\n" + difs
+      + "\n\nPara seguir a proposta, escolha \"Proposta restaurada\" na forma de pagamento. Gerar assim mesmo?";
+    const seguir = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+    if (!seguir) return;
+  }
   const testemunhas = await renegPedirTestemunhas();
   if (!testemunhas) return;
   window._renegTestemunhasDoc = testemunhas;
+  window._renegConferenciaTermo = conferencia;
   if (typeof window.enrichCustomerForLegalDocs === "function" && g_renegCustomer) {
     g_renegCustomer = await window.enrichCustomerForLegalDocs(g_renegCustomer);
   }
@@ -25738,7 +27311,7 @@ function generateAgreementPDF() {
       .replace(/presente confiss[aã]o/gi, "presente proposta")
       .replace(/objeto da presente confiss[aã]o/gi, "objeto da presente proposta");
   }
-  const fraseAbatimento = (results.abatimentoSinal && results.abatimentoSinal.texto) ? results.abatimentoSinal.texto : "";
+  const fraseAbatimento = renegFraseSinalTermo(results);
   if (fraseAbatimento && textTemplate.indexOf(fraseAbatimento) < 0) {
     textTemplate = textTemplate.replace(/(CL[ÁA]USULA\s+3ª[^\n]*\n)/i, "$1" + fraseAbatimento + "\n");
   }
@@ -25765,7 +27338,8 @@ function generateAgreementPDF() {
     window.atualizarBotaoReneg();
   } else {
     await renegConcluirProposta();
-    renegMontarAvisoProposta(null, false);
+    const concluida = renegPropostaAtual();
+    renegMontarAvisoProposta(window.renegPropostaVale(concluida) ? concluida : null, !!concluida);
     window.atualizarBotaoReneg();
   }
   } finally {
@@ -25786,9 +27360,25 @@ function setPdfPrintLogo(enabled) {
 function closePdfModal() {
   const overlay = document.getElementById("pdf-view-overlay");
   if (!overlay) return;
+  if (window._pdfOverlayBloqueado) return;
   overlay.classList.remove("active");
   overlay.classList.remove("no-print-logo");
+  // Ações extras (ex.: salvar documento do Financiamento) só valem enquanto a janela está aberta.
+  window._pdfOverlayAcao = null;
+  const aviso = document.getElementById("pdf-overlay-status");
+  if (aviso) aviso.textContent = "";
+  const imprimir = document.getElementById("pdf-overlay-imprimir");
+  if (imprimir) imprimir.disabled = false;
+  if (window.FinanciamentoApp && typeof window.FinanciamentoApp.aoFecharPrevia === "function") {
+    window.FinanciamentoApp.aoFecharPrevia();
+  }
 }
+
+function pdfOverlayImprimir() {
+  if (typeof window._pdfOverlayAcao === "function") return window._pdfOverlayAcao();
+  return window.print();
+}
+window.pdfOverlayImprimir = pdfOverlayImprimir;
 
 window.nomeArquivoDemonstrativoDistrato = function() {
   const sale = (typeof g_distSale !== "undefined" && g_distSale) || {};
@@ -26246,7 +27836,53 @@ window.distratoNomeObraIgual = function(a, b) {
   return pa.length >= 8 && pa === pb;
 };
 
+/* 08/12/2026: Acompanhamento de obra (Engenharia, tabela engenharia_acompanhamento). Lido uma vez e guardado por 10 min;
+   ao chegar, repinta o cálculo do distrato aberto. */
+window.distratoObrasAcomp = function() {
+  const c = window._distObrasAcomp;
+  const velho = !c || (Date.now() - (c.em || 0) > 10 * 60 * 1000);
+  if (velho && !window._distObrasAcompLendo && window.DadosEngenharia && typeof window.DadosEngenharia.lerAcompanhamento === "function") {
+    window._distObrasAcompLendo = true;
+    window.DadosEngenharia.lerAcompanhamento().then((doc) => {
+      window._distObrasAcomp = { linhas: (doc && Array.isArray(doc.linhas)) ? doc.linhas : [], em: Date.now() };
+    }).catch((e) => {
+      console.warn("[Distrato] acompanhamento de obra", e);
+      window._distObrasAcomp = { linhas: (c && c.linhas) || [], em: Date.now() };
+    }).finally(() => {
+      window._distObrasAcompLendo = false;
+      if (typeof window.syncDistratoExpenseDocs === "function" && document.getElementById("dist-iptu")) window.syncDistratoExpenseDocs();
+    });
+  }
+  return (c && c.linhas) || [];
+};
+
+/* Obra em andamento pelo Acompanhamento de obra: alguma previsão de término (infraestrutura, lazer ou cliente) ainda não passou.
+   Devolve a maior data de término prevista (ISO) ou "". */
+window.distratoObraAcompAte = function(ids, linhas, hojeIso) {
+  const lista = Array.isArray(linhas) ? linhas : window.distratoObrasAcomp();
+  const hoje = hojeIso || new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const set = new Set((ids || []).map((x) => String(x || "").trim()).filter(Boolean));
+  let ate = "";
+  lista.forEach((l) => {
+    if (!l || !set.has(String(l.id || "").trim())) return;
+    ["infra", "lazer", "cliente"].forEach((k) => {
+      const d = String(l[k] || "").slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d >= hoje && d > ate) ate = d;
+    });
+  });
+  return ate;
+};
+
+window.distratoIdsObra = function() {
+  const ids = [];
+  const id = window.distratoCentroId();
+  if (id) ids.push(id);
+  try { (window.distratoCcCandidates().ids || []).forEach((x) => { if (ids.indexOf(x) < 0) ids.push(x); }); } catch (e) {}
+  return ids;
+};
+
 window.isDistratoObraEmAndamento = function() {
+  if (window.distratoObraAcompAte(window.distratoIdsObra())) return true;
   const obras = window.distratoObrasMap();
   const ligado = (entry) => entry === true || !!(entry && entry.isOn);
   const id = window.distratoCentroId();
@@ -26352,7 +27988,11 @@ window.syncDistratoExpenseDocs = function() {
     if (obraAndamento) setHint("dist-" + key + "-doc-hint", hint);
     return obraAndamento;
   };
-  if (!waiveExpense("iptu", "Obra em andamento: IPTU e CND dispensados.")) {
+  const ateObra = obraAndamento ? window.distratoObraAcompAte(window.distratoIdsObra()) : "";
+  const fmtObra = ateObra ? ateObra.slice(8, 10) + "/" + ateObra.slice(5, 7) + "/" + ateObra.slice(0, 4) : "";
+  if (!waiveExpense("iptu", ateObra
+    ? "Obra em andamento (Acompanhamento de obra, término previsto " + fmtObra + "): IPTU e CND dispensados."
+    : "Obra em andamento: IPTU e CND dispensados.")) {
     const iptu = window.parseDistratoCurrencyInput("dist-iptu");
     setHint("dist-iptu-doc-hint", iptu > 0.009
       ? "Com valor: anexe o extrato com os débitos"
@@ -29546,7 +31186,7 @@ function buildRenegAgreementExtraMap(results) {
       valorParcelaDoc += Number(moda);
     }
   }
-  const fraseAbatimento = (results.abatimentoSinal && results.abatimentoSinal.texto) ? results.abatimentoSinal.texto : "";
+  const fraseAbatimento = renegFraseSinalTermo(results);
   const map = {
     PARCELAS_ACORDO: String(results.instQty),
     DATA_PRIMEIRA_PARCELA: dataPrimeiraDiluida || (firstDue && !isNaN(firstDue.getTime())
@@ -29851,7 +31491,10 @@ window.enrichCustomerForLegalDocs = async function(customer) {
   const id = c.id || c.customerId;
   const needsRg = !window.pickCustomerRg(c);
   const needsAddr = isBlankLegalField(window.formatLegalCustomerAddress(c));
-  if (id && window.SiengeApiService && typeof SiengeApiService.getCustomer === "function" && (needsRg || needsAddr || isBlankLegalField(c.profession))) {
+  // Cônjuge sem nome válido no objeto da tela: busca o cadastro completo (o nome pode estar só lá).
+  const sp0 = c.spouse && typeof c.spouse === "object" ? c.spouse : null;
+  const needsSpouse = !window.legalSpouseRecord(c) && !!(sp0 || /casad|uni[aã]o/i.test(String(c.maritalStatus || c.civilStatus || "")));
+  if (id && window.SiengeApiService && typeof SiengeApiService.getCustomer === "function" && (needsRg || needsAddr || needsSpouse || isBlankLegalField(c.profession))) {
     try {
       const detail = await SiengeApiService.getCustomer(id);
       if (detail) {
@@ -30166,8 +31809,13 @@ window.buildLegalDocVarMap = function(customer, sale, unit, extras) {
 window.legalSpouseRecord = function(customer) {
   const c = customer || {};
   const sp = c.spouse && typeof c.spouse === "object" ? c.spouse : {};
-  const name = String(sp.name || sp.spouseName || c.spouseName || "").trim();
-  if (!name || name === "-" || name === "- X -" || /^n\/?d$/i.test(name)) return null;
+  // Nome sem letras ("." , "-", "- X -") no cadastro do Sienge não é cônjuge: o termo saía com "." na assinatura.
+  const valido = (v) => {
+    const t = String(v || "").trim();
+    return !!t && !/^n\/?d$/i.test(t) && /[A-Za-zÀ-ú]{2}/.test(t) && !/^-\s*x\s*-$/i.test(t);
+  };
+  const name = [sp.name, sp.spouseName, c.spouseName].map((v) => String(v || "").trim()).find(valido) || "";
+  if (!name) return null;
   return Object.assign({}, sp, { name: name });
 };
 
@@ -32778,8 +34426,8 @@ async function loadAgendaTab(showLoader = false) {
   if (selectedOperator !== "Todos") {
       agendaCustomerIds = agendaCustomerIds.filter(id => {
           const occList = AppState.notes[id] || AppState.notes[String(id)] || [];
-          return occList.some(occ => window.occurrenceAuthorMatchesOperator
-            ? window.occurrenceAuthorMatchesOperator(occ.author, selectedOperator)
+          return occList.some(occ => window.occurrenceDoOperador
+            ? window.occurrenceDoOperador(occ, selectedOperator)
             : normalizeStr(occ.author || "OUTROS") === selOp);
       });
   }
@@ -32880,7 +34528,7 @@ async function loadAgendaTab(showLoader = false) {
     const customer = customers[custId] || customers[custIdStr] || { name: 'Cliente ' + custIdStr };
     
     occList.forEach(occ => {
-      if (selectedOperator !== "Todos" && !window.occurrenceAuthorMatchesOperator(occ.author, selectedOperator)) return;
+      if (selectedOperator !== "Todos" && !window.occurrenceDoOperador(occ, selectedOperator)) return;
 
       // 1. Process Pending Promises for KPIs
       if (occ.promiseDate && occ.promiseStatus === "Pendente" && occ.status !== "Cancelada") {
@@ -33388,8 +35036,8 @@ window.collectAgendaDueItems = function(dateStr, opts) {
             if (!baseSale || !c.sale || c.sale === baseSale) { handledLater = true; break; }
           }
         }
-        if (selectedOperator !== 'Todos' && typeof window.occurrenceAuthorMatchesOperator === 'function'
-            && !window.occurrenceAuthorMatchesOperator(occ.author, selectedOperator)) return;
+        if (selectedOperator !== 'Todos' && typeof window.occurrenceDoOperador === 'function'
+            && !window.occurrenceDoOperador(occ, selectedOperator)) return;
         if (typeFilter !== 'todas') {
           if (typeFilter === 'promessa' && !occ.promiseDate && !occ.checkPaymentDate) return;
           if (typeFilter !== 'promessa' && String(occ.canal || '').toLowerCase() !== typeFilter) return;
@@ -33850,8 +35498,9 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
   const cacheKey = `${selectedOperator}_${dateKey}`;
   const unwrapQueueCache = (entry) => {
     if (!entry) return [];
-    if (Array.isArray(entry)) return entry;
-    return Array.isArray(entry.items) ? entry.items : [];
+    const itens = Array.isArray(entry) ? entry : (Array.isArray(entry.items) ? entry.items : []);
+    // A agenda já montada hoje também perde os títulos de incorporação.
+    return typeof window.tituloIncorporacao === "function" ? itens.filter(i => !window.tituloIncorporacao(i)) : itens;
   };
 
   const applyTouchedFilter = (queue) => {
@@ -33988,6 +35637,8 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
 
   let sourceList = (window.rawClientList && window.rawClientList.length) ? window.rawClientList : (window.clientList || []);
   let pool = sourceList.filter(item => opMatch(item.assignedOperator, selectedOperator));
+  // 01/12/2026: título de incorporação não entra na agenda do dia (não se cobra; a baixa segue normal).
+  if (typeof window.tituloIncorporacao === "function") pool = pool.filter(item => !window.tituloIncorporacao(item));
 
   pool = pool.filter(item => {
      let exclude = false;
@@ -34693,6 +36344,9 @@ window.fireConfetti = function() {
         <div style="color:var(--color-text-muted); font-size: 0.75rem;">
           Título: ${item.saleId} | Unidade: ${unidadeLinha}
         </div>
+        <button type="button" class="dmw-btn-agenda" title="Enviar template do WhatsApp oficial (Conecta Dommus) e registrar a ocorrência"
+          data-dm-cid="${item.customerId}" data-dm-titulo="${item.saleId}" data-dm-nome="${String(nomeLinha == null ? "" : nomeLinha).replace(/[&<>"']/g, (ch) => "&#" + ch.charCodeAt(0) + ";")}" data-dm-unidade="${String(unidadeLinha == null ? "" : unidadeLinha).replace(/[&<>"']/g, (ch) => "&#" + ch.charCodeAt(0) + ";")}"
+          onclick="window.DommusWhats && window.DommusWhats.abrirDe(this)"><i data-lucide="message-circle" style="width:13px;height:13px;"></i> WhatsApp</button>
       </td>
       <td style="font-size: 0.8rem; vertical-align: middle; padding-top: 8px; padding-bottom: 8px;">
         ${filaBadge}
@@ -36048,26 +37702,125 @@ function updateSidebarAgendaBadge() {
   }
 }
 
+/* Clientes 0% pago: enquanto espera (Sienge, conferência do sinal, montagem), a tabela mostra o círculo girando e a
+   barra preenchendo (padrão .ml-load). Antes a tabela ficava em branco durante a conferência do sinal e, se algo
+   falhasse, continuava em branco até abrir a Fila de Cobrança e voltar (30/11/2026). */
+// devagarSeg (opcional): sem progresso real para contar, a barra anda sozinha até 90% nesse tempo.
+function zeropaidCarregando(texto, pct, detalhe, devagarSeg) {
+  const body = document.getElementById("zeropaid-table-body");
+  if (!body) return;
+  let box = body.querySelector(".ml-load");
+  if (!box) {
+    body.innerHTML = `<tr><td colspan="11" style="padding:24px 8px;">
+      <div class="ml-load">
+        <div class="loading-spinner" aria-hidden="true"></div>
+        <span class="loading-status-text"></span>
+        <div class="ml-load-track"><div class="loading-progress-bar" style="width:3%"></div></div>
+        <span class="loading-time-text"></span>
+      </div>
+    </td></tr>`;
+    box = body.querySelector(".ml-load");
+  }
+  if (texto != null) box.querySelector(".loading-status-text").textContent = texto;
+  if (pct != null) {
+    const bar = box.querySelector(".loading-progress-bar");
+    bar.style.transition = "width 0.4s ease";
+    bar.style.width = Math.max(3, Math.min(100, Math.round(pct))) + "%";
+    if (devagarSeg > 0) {
+      void bar.offsetWidth;
+      bar.style.transition = "width " + devagarSeg + "s cubic-bezier(0.1, 0.6, 0.3, 1)";
+      bar.style.width = "90%";
+    }
+  }
+  if (detalhe != null) box.querySelector(".loading-time-text").textContent = detalhe;
+}
+window.zeropaidCarregando = zeropaidCarregando;
+
+function zeropaidErro(msg) {
+  const body = document.getElementById("zeropaid-table-body");
+  if (!body) return;
+  body.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:32px 12px;">
+    <div style="color:#991b1b;font-weight:700;margin-bottom:12px;">${String(msg || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>
+    <button type="button" class="btn btn-primary cc-atualizar" onclick="loadZeroPaidTab()"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Tentar de novo</button>
+  </td></tr>`;
+  if (window.lucide) lucide.createIcons();
+}
+
 async function loadZeroPaidTab() {
-    if (window._isZeroPaidLoading) {
+    // Trava de leitura: se uma leitura anterior ficou presa por mais de 2 minutos, ela é descartada.
+    if (window._isZeroPaidLoading && (Date.now() - (window._zeroPaidLoadingDesde || 0)) < 120000) {
       window._zeroSearchPending = true;
+      const body = document.getElementById("zeropaid-table-body");
+      if (body && !body.querySelector(".ml-load")) zeropaidCarregando("Carregando clientes 0% pago…", null, "");
       return;
     }
     window._isZeroPaidLoading = true;
-    try { await _loadZeroPaidTab_Impl(); }
+    window._zeroPaidLoadingDesde = Date.now();
+    window.travarBotaoRelatorioInicio("Carregando…");
+    let montou = false;
+    try { await _loadZeroPaidTab_Impl(); montou = true; }
+    catch (e) {
+      console.error("[0% pago] Falha ao montar a tela:", e);
+      if (window._siengeZeropaidIv) clearInterval(window._siengeZeropaidIv);
+      const si = document.getElementById("zeropaid-search-input");
+      if (si) { si.disabled = false; si.placeholder = si.dataset.originalPlaceholder || "Pesquise pelo título ou nome do cliente..."; }
+      zeropaidErro("Não consegui montar a lista de clientes 0% pago" + (e && e.message ? ": " + e.message : ".") + " Tente de novo.");
+    }
     finally {
       window._isZeroPaidLoading = false;
       if (window._zeroSearchPending) {
         window._zeroSearchPending = false;
         loadZeroPaidTab();
+      } else if (montou) {
+        window.prepararRelatorioInicioContratos();
+      } else {
+        window.travarBotaoRelatorioInicio(null);
       }
     }
 }
 
+/* 02/12/2026: o botão de gerar o relatório de início de contratos só libera depois que a tela 0% pago carregou e o
+   relatório foi preparado (fila, contratos, corretores e NEX). Assim o clique vai direto ao PDF e o resumo entra no
+   Ctrl+C (com a espera longa depois do clique, o navegador recusava a cópia). */
+window.travarBotaoRelatorioInicio = function(texto) {
+    const bx = document.getElementById("btn-gerar-inicio-excel");
+    if (bx) {
+        if (!bx.dataset.htmlOriginal) bx.dataset.htmlOriginal = bx.innerHTML;
+        bx.disabled = !!texto;
+        if (!texto) { bx.innerHTML = bx.dataset.htmlOriginal; }
+    }
+    const b = document.getElementById("btn-gerar-mapa-zeropaid");
+    if (!b) return;
+    if (!b.dataset.htmlOriginal) b.dataset.htmlOriginal = b.innerHTML;
+    if (texto) {
+        b.disabled = true;
+        b.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> ${texto}`;
+        b.title = "Aguarde: preparando os dados do relatório de início de contratos.";
+    } else {
+        b.disabled = false;
+        b.innerHTML = b.dataset.htmlOriginal;
+        b.title = "Relatório de início de contratos (PDF): 0% pago e entrada Webro, e o risco de distrato nos 3 empreendimentos com mais títulos";
+        if (window.lucide) window.lucide.createIcons();
+    }
+};
+
+window.prepararRelatorioInicioContratos = function() {
+    if (window._prepRelInicio) return window._prepRelInicio;
+    window.travarBotaoRelatorioInicio("Preparando…");
+    window._prepRelInicio = (async () => {
+        try { await window.gerarMapaZeropaidPDF({ soPreparar: true }); }
+        catch (e) { console.warn("Relatório de início de contratos: preparo", e); }
+    })().finally(() => {
+        window._prepRelInicio = null;
+        window.travarBotaoRelatorioInicio(null);
+    });
+    return window._prepRelInicio;
+};
+
 async function _loadZeroPaidTab_Impl() {
   const body = document.getElementById("zeropaid-table-body");
   if (!body) return;
-  body.innerHTML = "";
+  zeropaidCarregando("Carregando clientes 0% pago…", 5, "");
 
   const searchInput = document.getElementById("zeropaid-search-input");
   const searchValue = searchInput ? searchInput.value.trim() : "";
@@ -36091,17 +37844,8 @@ async function _loadZeroPaidTab_Impl() {
         searchIcon.setAttribute("data-lucide", "search");
         searchIcon.classList.add("lucide-pulse");
       }
-      body.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:40px; color:var(--color-text-muted);">
-        <div style="display:flex; flex-direction:column; align-items:center; gap:12px; width: 100%; max-width: 400px; margin: 0 auto;">
-          <div class="loading-spinner" style="width:32px; height:32px; border:3px solid rgba(16,84,54,0.15); border-top-color:var(--color-primary); border-radius:50%; animation:spin 0.8s linear infinite;"></div>
-          <span class="loading-status-text" style="font-weight: 500;">Buscando clientes inadimplentes na API do Sienge...</span>
-          <div style="width: 100%; background: #e2e8f0; border-radius: 8px; height: 10px; overflow: hidden; margin-top: 5px;">
-            <div class="loading-progress-bar" style="width: 0%; height: 100%; background: #10b981; transition: width 1s linear;"></div>
-          </div>
-          <span class="loading-time-text" style="font-size: 0.85rem; color: #64748b; margin-top: 4px;"></span>
-        </div>
-      </td></tr>`;
-      
+      zeropaidCarregando("Buscando clientes inadimplentes no Sienge…", 3, "", 90);
+
       const _st = Date.now();
       let _cId = '-';
       let _cIdx = 0;
@@ -36147,9 +37891,10 @@ async function _loadZeroPaidTab_Impl() {
       if(bar) { void bar.offsetWidth; bar.style.transition = 'width 1s cubic-bezier(0.4, 0, 0.2, 1)'; bar.style.width = '100%'; }
       const span = document.querySelector("#zeropaid-table-body .loading-status-text");
       if(span) span.textContent = "Busca concluída! Montando tabela...";
-      
+
       if (window._siengeZeropaidIv) clearInterval(window._siengeZeropaidIv);
-      await new Promise(resolve => setTimeout(resolve, 1200));
+      await new Promise(resolve => setTimeout(resolve, 300));
+      if (!Array.isArray(bills)) throw new Error("o Sienge não devolveu a lista de inadimplentes");
       AppState.defaultersBills = bills;
       AppState.defaultersLoaded = true;
       
@@ -36172,15 +37917,23 @@ async function _loadZeroPaidTab_Impl() {
   }
   const customers = getSiengeApiMode() === "simulado" ? window.MOCK_DATA.CUSTOMERS : AppState.customers;
 
+  if (!Array.isArray(bills)) bills = [];
   if (typeof window.enrichDefaulterBillsWithQuitacaoTypes === "function" && !window._filaSiEnriched) {
-    const precisaSi = (bills || []).some((b) => typeof window.billNeedsQuitacaoTipoEnrich === "function" && window.billNeedsQuitacaoTipoEnrich(b));
+    const precisaSi = bills.some((b) => typeof window.billNeedsQuitacaoTipoEnrich === "function" && window.billNeedsQuitacaoTipoEnrich(b));
     if (precisaSi) {
-      try { await window.enrichDefaulterBillsWithQuitacaoTypes(bills); } catch (e) {
+      zeropaidCarregando("Conferindo o sinal dos contratos no Sienge…", 10, "");
+      try {
+        await window.enrichDefaulterBillsWithQuitacaoTypes(bills, (feitos, total) => {
+          zeropaidCarregando(null, 10 + (85 * feitos) / Math.max(1, total), feitos + " de " + total + " clientes conferidos");
+        });
+      } catch (e) {
         console.warn("[SI] Falha ao vincular tipo da quitação (0% pago):", e);
       }
       window._filaSiEnriched = true;
     }
   }
+  zeropaidCarregando("Montando a tabela…", 97, "");
+  await new Promise((resolve) => setTimeout(resolve, 0));
   
   const consolidated = {};
   
@@ -36609,6 +38362,7 @@ async function _loadZeroPaidTab_Impl() {
   }
 
   if (typeof fetchMissingZeroPaidSales === 'function') {
+      zeropaidCarregando("Buscando as vendas que faltam no Sienge…", 98, zeroPaidList.length + " clientes 0% pago");
       await fetchMissingZeroPaidSales(zeroPaidList);
   }
 
@@ -36621,7 +38375,7 @@ async function _loadZeroPaidTab_Impl() {
   
   body.innerHTML = ""; // Clear table before appending
   zeroPaidList.forEach(client => {
-    const unit = AppState.units[client.unitId] || {};
+    const unit = (AppState.units && AppState.units[client.unitId]) || {};
     const formattedVal = (client.overdueValue + client.overdueCharges).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     
     const newBadgeHtml = '';
@@ -37232,21 +38986,14 @@ async function loadWeSendTab() {
   const fTitulo = document.getElementById("wesend-filter-titulo")?.value || "";
   const fContrato = document.getElementById("wesend-filter-contrato")?.value || "";
   const fDoc = (document.getElementById("wesend-filter-doc")?.value || "").replace(/\D/g, "");
-  const fEmp = document.getElementById("wesend-filter-emp")?.value || "";
   const fUnidade = document.getElementById("wesend-filter-unidade")?.value || "";
   const fNome = (document.getElementById("wesend-filter-nome")?.value || "").toLowerCase();
   const fTelefone = (document.getElementById("wesend-filter-telefone")?.value || "").replace(/\D/g, "");
   const fEmail = (document.getElementById("wesend-filter-email")?.value || "").toLowerCase();
 
-  const empSelect = document.getElementById("wesend-filter-emp");
-  if (empSelect && empSelect.options.length <= 1 && costCenters.length) {
-    costCenters.forEach(cc => {
-      const opt = document.createElement("option");
-      opt.value = cc.id;
-      opt.textContent = cc.name;
-      empSelect.appendChild(opt);
-    });
-  }
+  if (typeof window.wesendMontarFiltroEmp === "function") window.wesendMontarFiltroEmp(costCenters);
+  const fEmpAtivos = window.MlMultiSel ? window.MlMultiSel.ativos("wesend-filter-emp") : null;
+  const fEmpSet = fEmpAtivos ? new Set(fEmpAtivos.map(String)) : null;
 
   const matchesFilters = (item) => {
     const unit = (AppState.units && AppState.units[item.unitId]) || {};
@@ -37258,7 +39005,7 @@ async function loadWeSendTab() {
       const doc = (customer.cpfCnpj || customer.cpf || "").replace(/\D/g, "");
       if (!doc.includes(fDoc)) return false;
     }
-    if (fEmp && String(costCenter.id || item.costCenterId) !== String(fEmp)) return false;
+    if (fEmpSet && !fEmpSet.has(String(costCenter.id || item.costCenterId))) return false;
     if (fUnidade && String(unit.id) !== String(fUnidade)) return false;
     if (fNome && !(item.customerName || "").toLowerCase().includes(fNome)) return false;
     if (fTelefone) {
@@ -37624,7 +39371,17 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     }
     const empNameRaw = costCenter.name || sale.enterpriseName || sale.costCenterName || (rawSale && rawSale.costCenterName) || '';
     const empName = String(empNameRaw).replace(/^(?:C\.C\.\s*)?(?:\d+\s*-\s*)+/i, '').trim() || empNameRaw;
-    const companyId = sale.companyId || costCenter.companyId || (rawSale && rawSale.companyId);
+    // 07/12/2026: a Notificante é a empresa em que o centro de custo está cadastrado no Sienge
+    // (o cadastro pode trazer companyId, idCompany ou company.id). Sem empresa, caía no nome do centro de custo.
+    const nexEmpresaDoCc = (cc) => {
+        if (!cc) return '';
+        const v = cc.companyId != null && cc.companyId !== '' ? cc.companyId
+            : (cc.idCompany != null && cc.idCompany !== '' ? cc.idCompany : (cc.company && cc.company.id));
+        return v != null && v !== '' ? String(v) : '';
+    };
+    const ccCache = (ccId && typeof window.findCachedCostCenter === 'function') ? window.findCachedCostCenter(ccId) : null;
+    const companyId = nexEmpresaDoCc(costCenter) || nexEmpresaDoCc(ccCache)
+        || sale.companyId || (rawSale && rawSale.companyId) || '';
     const companyName = (typeof getCompanyName === 'function' && companyId)
         ? getCompanyName(companyId)
         : (costCenter.name || 'MOURA LEITE LOTEAMENTOS');
@@ -37820,6 +39577,23 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         return nexRound2(multa + juros);
     };
     const nexPositive = (v) => (nexHas(v) && nexNum(v) > 0.01 ? nexNum(v) : 0);
+    const nexNoPrazoDiaUtil = (due) => {
+        const iso = parseDueIso(due);
+        if (!iso) return false;
+        const util = (x) => (typeof window.isBusinessDayIso === "function"
+            ? window.isBusinessDayIso(x)
+            : ![0, 6].includes(new Date(x + "T12:00:00").getDay()));
+        const d = new Date(iso + "T12:00:00");
+        for (let i = 0; i < 10 && !util(d.toISOString().slice(0, 10)); i++) d.setDate(d.getDate() + 1);
+        const hoje = new Date();
+        const hojeIso = hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0") + "-" + String(hoje.getDate()).padStart(2, "0");
+        return d.toISOString().slice(0, 10) >= hojeIso;
+    };
+    // Parcela de condição Webro não tem multa nem juros (Condições de Pagamento › Parcela Webro).
+    const nexEhWebro = (inst) => {
+        try { return !!(inst && typeof window.installmentIsParcelaWebro === "function" && window.installmentIsParcelaWebro(inst)); }
+        catch (e) { return false; }
+    };
     const rowFromInstallment = (inst) => {
         const isPaid = inst.installmentSituation === 2 || inst.isValidReceipt === true
             || inst.status === 'PAID' || inst.status === 'Quitado';
@@ -37835,7 +39609,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             || nexPositive(inst.correctedValueWithoutAdditions);
         if (inst.currentBalance !== undefined && nexNum(inst.currentBalance) <= 0.01 && original > 0.01) return null;
         if (original <= 0.01 && !daysFromApi) return null;
-        return { due, days, daysFromApi, original };
+        return { due, days, daysFromApi, original, webro: nexEhWebro(inst) };
     };
 
     const parcelRows = [];
@@ -37850,9 +39624,10 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             if (!iso) return;
             const prev = byDue.get(iso);
             if (!prev) {
-                byDue.set(iso, { due: row.due, days: row.days, daysFromApi: !!row.daysFromApi, original: nexNum(row.original) });
+                byDue.set(iso, { due: row.due, days: row.days, daysFromApi: !!row.daysFromApi, original: nexNum(row.original), webro: !!row.webro });
                 return;
             }
+            if (row.webro) prev.webro = true;
             prev.original = Math.max(nexNum(prev.original), nexNum(row.original));
             if (row.daysFromApi && (!prev.daysFromApi || nexNum(row.days) < nexNum(prev.days))) {
                 prev.days = row.days;
@@ -37862,7 +39637,9 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             }
         });
         return [...byDue.values()].filter(r => nexNum(r.original) > 0.01).map(r => {
-            const correcao = nexCalcMora(r.original, r.days);
+            // Parcela vencida em sábado, domingo ou feriado pode ser paga no dia útil seguinte sem multa e juros
+            // (como no relatório do Sienge): enquanto esse dia não passou, a correção é zero.
+            const correcao = r.webro || nexNoPrazoDiaUtil(r.due) ? 0 : nexCalcMora(r.original, r.days);
             return { due: r.due, days: r.days, original: r.original, correcao, atualizado: nexRound2(nexNum(r.original) + correcao) };
         });
     };
@@ -37888,7 +39665,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             const days = calcDaysDelay(due, b.daysDelay);
             const original = nexPositive(b.originalValue) || nexPositive(b.value);
             if (days <= 0) return;
-            pushParcel({ due, days: days || nexNum(b.daysDelay), daysFromApi: nexHas(b.daysDelay) && nexNum(b.daysDelay) > 0, original });
+            pushParcel({ due, days: days || nexNum(b.daysDelay), daysFromApi: nexHas(b.daysDelay) && nexNum(b.daysDelay) > 0, original, webro: nexEhWebro(b) });
         }
     });
 
@@ -37926,7 +39703,9 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
                     fine: inst.fine,
                     fineAmount: inst.fineAmount
                 };
-                pushParcel(rowFromInstallment(mapped));
+                const row = rowFromInstallment(mapped);
+                if (row && !row.webro) row.webro = nexEhWebro(inst);
+                pushParcel(row);
             });
         } catch (e) {
             console.warn('[NEX] Falha ao montar tabela de parcelas', e);
@@ -37995,7 +39774,19 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         } catch (e) {}
     }
 
-    const templateStr = localStorage.getItem(letterKind === "cec" ? "crm_docpadrao_cec" : "crm_docpadrao_carta");
+    // 07/12/2026: o modelo salvo (Documentos padrão) só ia para o navegador ao abrir aquela tela; sem ele, a NEX
+    // usava o texto padrão da página. Busca no banco quando não está no navegador.
+    const chaveDocPadrao = letterKind === "cec" ? "cec" : "carta";
+    let templateStr = localStorage.getItem("crm_docpadrao_" + chaveDocPadrao);
+    if (!templateStr && window.DadosNucleo && typeof window.DadosNucleo.lerSetting === "function") {
+        try {
+            const snap = await window.DadosNucleo.lerSetting("docpadrao_" + chaveDocPadrao);
+            if (snap && snap.exists()) {
+                templateStr = JSON.stringify(snap.data());
+                localStorage.setItem("crm_docpadrao_" + chaveDocPadrao, templateStr);
+            }
+        } catch (e) {}
+    }
     let docHtml = '';
     
     let t = {};
@@ -38532,6 +40323,9 @@ window.nexLostValidityByPayment = function(item) {
 };
 
 window.nexIsLegallyValid = function(item) {
+  if (item && item.testeWesend) {
+    return { ok: false, teste: true, reason: "Teste da WeSend: não vale como notificação do cliente." };
+  }
   const lost = window.nexLostValidityByPayment(item);
   if (lost.lost) {
     return { ok: false, lostByPayment: true, reason: "Cliente pagou parcela depois do envio da NEX (" + window.nexFmtBr(lost.pay) + "). Carta sem validade jurídica." };
@@ -39322,6 +41116,12 @@ window.renderNexHistory = async function() {
   if (seq !== window._nexHistoryRenderSeq) return;
   const tituloAtual = AppState.currentReceivableBillId || AppState.selectedTitulo || saleId;
   window.syncCecButton((items || []).filter(it => !window.nexItemEhCec(it)));
+  // NEX por e-mail WeSend: uma ocorrência só (a do e-mail) e, entregue, o laudo vira o AR e sobe para o Sienge.
+  const nexWs = (items || []).filter(it => window.nexEhWesend(it));
+  if (nexWs.length) {
+    nexWs.forEach(it => window.syncNexOccurrenceNote(customerId, it));
+    window.nexSincronizarWesend(nexWs);
+  }
   if (!items.length) {
     root.innerHTML = `<div style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;padding:30px;text-align:center;color:#64748b;">
       <i data-lucide="inbox" style="width:48px;height:48px;color:#94a3b8;margin-bottom:12px;"></i>
@@ -39394,8 +41194,13 @@ window.renderNexHistory = async function() {
                 ? `<span title="Esta data é a mesma do AR Digital. Não pode ser alterada." style="font-weight:700;color:#166534;white-space:nowrap;">${window.nexFmtBr(entregaIso)}</span>`
                 : `<input type="date" value="${entregaIso}" onchange="window.updateNexDeliveredAt('${it.id}', this.value)" style="height:30px;border:1px solid #e2e8f0;border-radius:6px;padding:0 6px;font-size:0.8rem;">`
                   + (pdfIso && entregaIso && pdfIso !== entregaIso ? `<div style="font-size:0.68rem;color:#b45309;margin-top:2px;">No AR: ${window.nexFmtBr(pdfIso)}</div>` : ""));
+            const ehWs = window.nexEhWesend(it);
             const arCell = lostPay.lost
               ? "—"
+              : ehWs
+              ? (it.arDigital
+                ? `<button type="button" title="Laudo da WeSend com os carimbos do tempo (vale como AR Digital)${it.arDigital.siengeSent ? " · gravado no Sienge" : (it.arDigital.siengeErro ? " · não subiu para o Sienge: " + String(it.arDigital.siengeErro).replace(/"/g, "&quot;") : "")}" onclick="event.stopPropagation(); window.nexBaixarLaudoWesend('${it.id}', this)" style="border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.72rem;font-weight:700;">Laudo WeSend${it.arDigital.siengeSent ? " ✓ Sienge" : ""}${it.laudoJuridico ? " ✓ Jurídico" : ""}</button>${it.semValidadePagamento ? `<div style="font-size:0.68rem;color:#b91c1c;margin-top:2px;white-space:normal;">Sem validade jurídica: pagamento posterior${it.semValidadePagamento.pagamento ? " em " + window.nexFmtBr(it.semValidadePagamento.pagamento) : ""}</div>` : ""}`
+                : `<span title="Quando o e-mail for entregue, o laudo da WeSend entra aqui como AR Digital e sobe para o Sienge." style="font-size:0.72rem;color:#64748b;">Aguardando entrega</span>`)
               : (it.arDigital
                 ? `<button type="button" onclick="event.stopPropagation(); window.viewNexAr('${it.id}')" style="border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.72rem;font-weight:700;">Ver AR</button>`
                 : `<button type="button" onclick="event.stopPropagation(); window.uploadNexAr('${it.id}')" style="border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.72rem;font-weight:700;">Anexar AR</button>`);
@@ -39410,17 +41215,22 @@ window.renderNexHistory = async function() {
                 </button>
               </td>
               <td>
-                <input value="${trackingVal.replace(/"/g, "&quot;")}" placeholder="informe nº objeto"
+                ${ehWs ? `<span title="Enviada por e-mail pela WeSend, com carimbo do tempo. Não tem objeto dos Correios." style="display:inline-block;padding:4px 8px;border-radius:999px;background:#e0ecff;color:#1d4ed8;font-size:0.75rem;font-weight:800;">E-mail WeSend</span>` : `<input value="${trackingVal.replace(/"/g, "&quot;")}" placeholder="informe nº objeto"
                   onchange="window.updateNexTracking('${it.id}', this.value)"
-                  style="width:170px;height:30px;border:1px solid #e2e8f0;border-radius:6px;padding:0 8px;font-size:0.8rem;">
+                  style="width:170px;height:30px;border:1px solid #e2e8f0;border-radius:6px;padding:0 8px;font-size:0.8rem;">`}
               </td>
               <td style="text-align:center;">
-                <button type="button" title="Copiar objeto e abrir Correios" onclick="window.openNexCorreios('${it.id}')"
+                ${ehWs ? `<button type="button" title="Ver o envio na Central de e-mail" onclick="window.CentralEmailApp && window.CentralEmailApp.verEnvioPorId('${String(it.centralEmailEnvioId).replace(/'/g, "")}')"
+                  style="border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.75rem;font-weight:700;">Ver e-mail</button>` : `<button type="button" title="Copiar objeto e abrir Correios" onclick="window.openNexCorreios('${it.id}')"
                   style="border:1px solid #facc15;background:#fefce8;color:#854d0e;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:0.75rem;font-weight:700;">
                   Consultar
-                </button>
+                </button>`}
               </td>
-              <td>${window.nexStatusSelectHtml(it)}</td>
+              <td>${ehWs
+                ? (entregue
+                  ? `<span style="display:inline-block;padding:4px 8px;border-radius:4px;background:#dcfce7;color:#166534;font-size:0.78rem;font-weight:700;">ENTREGUE (WeSend)</span>`
+                  : `<span title="O status muda sozinho quando a WeSend confirmar a entrega do e-mail." style="display:inline-block;padding:4px 8px;border-radius:4px;background:#f1f5f9;color:#475569;font-size:0.78rem;font-weight:700;">Enviado · aguardando entrega</span>`)
+                : window.nexStatusSelectHtml(it)}</td>
               <td>${entregaCell}</td>
               <td style="white-space:nowrap;font-size:0.78rem;color:#475569;">${prazoTxt}</td>
               <td>
@@ -39989,7 +41799,8 @@ window.nexCollectAll = function() {
   const items = [];
   Object.keys(bag).forEach(k => {
     (Array.isArray(bag[k]) ? bag[k] : []).forEach(it => {
-      if (!it) return;
+      // Teste da WeSend: fica no histórico do cliente, mas não entra no follow up nem nas rotinas da NEX.
+      if (!it || it.testeWesend) return;
       const parts = String(k).split("_");
       const copy = Object.assign({}, it);
       if (copy.html) delete copy.html;
@@ -40078,6 +41889,175 @@ window.uploadNexAr = function(id, required) {
   });
 };
 
+/* ---------- NEX enviada por e-mail pela WeSend (Central de e-mail) ----------
+   Não tem objeto dos Correios: o rastreio é o da WeSend. Quando o e-mail é entregue ao destinatário, a carta
+   fica ENTREGUE na data da entrega, o laudo da WeSend (carimbos do tempo) vira o AR Digital e sobe para a
+   unidade no Sienge, como o AR dos Correios. */
+window.nexEhWesend = function(item) {
+  return !!(item && String(item.canal || "") === "E-mail WeSend" && item.centralEmailEnvioId);
+};
+
+window.nexEnvioWesend = async function(envioId) {
+  try {
+    if (window.DadosNucleo) {
+      const e = await window.DadosNucleo.tabela("central_email_envios").obter(String(envioId));
+      if (e) return e;
+    }
+  } catch (e) {}
+  return null;
+};
+
+window.nexIsoBrasilia = function(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+};
+
+// Laudo da WeSend como PDF (o zip traz o PDF do laudo; se não trouxer, vai o zip).
+window.nexLaudoWesendArquivo = async function(envioId, titulo) {
+  const app = window.CentralEmailApp;
+  if (!app || typeof app.chamarApi !== "function") throw new Error("Central de e-mail indisponível.");
+  const r = await app.chamarApi({ laudo: String(envioId) });
+  if (!r.ok || !r.body || !r.body.base64) throw new Error((r.body && r.body.error) || ("laudo HTTP " + r.status));
+  const bin = atob(r.body.base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const base = "Laudo WeSend NEX " + (titulo || "");
+  if (/pdf/i.test(String(r.body.tipo || "")) || (bytes[0] === 0x25 && bytes[1] === 0x50)) {
+    return new File([bytes], base + ".pdf", { type: "application/pdf" });
+  }
+  if (window.JSZip) {
+    try {
+      const zip = await window.JSZip.loadAsync(bytes);
+      const pdfs = Object.values(zip.files).filter(f => !f.dir && /\.pdf$/i.test(f.name));
+      pdfs.sort((a, b) => (/laudo/i.test(b.name) ? 1 : 0) - (/laudo/i.test(a.name) ? 1 : 0));
+      if (pdfs.length) {
+        const buf = await pdfs[0].async("uint8array");
+        return new File([buf], base + ".pdf", { type: "application/pdf" });
+      }
+    } catch (e) {}
+  }
+  return new File([bytes], base + ".zip", { type: "application/zip" });
+};
+
+window._nexWesendRodando = window._nexWesendRodando || {};
+window.nexSincronizarWesend = async function(lista) {
+  // Pendente: laudo ainda não está no Sienge, ou ainda falta decidir os Anexos Jurídico (30 dias com validade)
+  // ou a anotação de pagamento posterior.
+  const pend = (lista || []).filter(it => window.nexEhWesend(it) && !it.testeWesend && !window._nexWesendRodando[it.id]
+    && (!(it.arDigital && it.arDigital.siengeSent) || (!it.laudoJuridico && !it.semValidadePagamento)));
+  let mudou = false;
+  for (const it0 of pend) {
+    window._nexWesendRodando[it0.id] = true;
+    try {
+      const envio = await window.nexEnvioWesend(it0.centralEmailEnvioId);
+      if (!envio || !envio.entregaEm) continue;
+      const cid = String(it0.customerId || AppState.selectedCustomerId || "");
+      const sid = window.nexCanonicalTitulo(it0.titulo || it0.saleId);
+      const itens = (await window.loadNexHistory(cid, sid)) || [];
+      const ctx = { customerId: cid, saleId: sid, items: itens };
+      const item = itens.find(x => String(x.id) === String(it0.id));
+      if (!item) continue;
+      const entrega = window.nexIsoBrasilia(envio.entregaEm);
+      item.status = "ENTREGUE";
+      item.deliveredAt = entrega;
+      item.wesend = { envioId: String(item.centralEmailEnvioId), entregaEm: envio.entregaEm, wesendEmailId: String(envio.wesendEmailId || "") };
+      let arquivo = null;
+      const refazer = item.arDigital && item.arDigital.fonte === "wesend" && !item.arDigital.siengeSent;
+      if (refazer && envio.wesendEmailId) arquivo = await window.nexLaudoWesendArquivo(item.centralEmailEnvioId, item.titulo || ctx.saleId);
+      if (!item.arDigital && envio.wesendEmailId) {
+        arquivo = await window.nexLaudoWesendArquivo(item.centralEmailEnvioId, item.titulo || ctx.saleId);
+        const dataUrl = arquivo.size < 1500000 && /pdf$/i.test(arquivo.type) ? await new Promise((ok) => {
+          const fr = new FileReader(); fr.onload = () => ok(String(fr.result || "")); fr.onerror = () => ok(""); fr.readAsDataURL(arquivo);
+        }) : "";
+        item.arDigital = { fileName: arquivo.name, dataUrl, fonte: "wesend", uploadedAt: Date.now(), pdfDate: entrega, pdfDateChecked: true };
+      }
+      await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
+      mudou = true;
+      if (arquivo && item.arDigital) {
+        try {
+          const sent = await window.nexUploadToSiengeUnit(ctx.customerId, ctx.saleId, arquivo, ["AR DIGITAL", "AR Digital"], item, "nex-ar");
+          Object.assign(item.arDigital, { siengeSent: true, siengeFileName: sent && sent.fileName, siengeDescription: sent && sent.description, siengeAt: Date.now() });
+          await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
+          if (typeof window.nexToast === "function") window.nexToast("Laudo da WeSend (AR Digital) do título " + ctx.saleId + " gravado na unidade no Sienge.");
+        } catch (e) {
+          console.warn("[NEX WeSend] laudo no Sienge", e);
+          item.arDigital.siengeErro = String((e && e.message) || e).slice(0, 200);
+          await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
+        }
+      }
+      if (await window.nexWesendJuridico(item, ctx, envio)) mudou = true;
+    } catch (e) {
+      console.warn("[NEX WeSend] sincronizar", e);
+    } finally {
+      setTimeout(() => { delete window._nexWesendRodando[it0.id]; }, 10 * 60 * 1000);
+    }
+  }
+  if (mudou) {
+    if (typeof window.renderNexHistory === "function" && document.getElementById("nex-history-root")) window.renderNexHistory();
+  }
+  return mudou;
+};
+
+/* Pagamentos do título já conferidos (ficha aberta com as parcelas, ou a conferência gravada da NEX):
+   sem isso, não dá para dizer que a NEX segue com validade. */
+window.nexPagamentoConferido = function(item) {
+  try {
+    const key = window.nexPayKey(item.customerId, item.titulo || item.saleId);
+    const stored = key ? window.nexPayStore().get(key) : null;
+    if (stored && stored.checked) return true;
+  } catch (e) {}
+  return String((AppState && AppState.selectedCustomerId) || "") === String(item.customerId || "")
+    && !!(AppState.currentContractInstallments && AppState.currentContractInstallments.length);
+};
+
+/* NEX da WeSend depois da entrega:
+   - 30 dias cumpridos com validade jurídica: o laudo vai para os Anexos Jurídico do cliente (uma vez);
+   - pagamento depois do envio: fica anotado que a NEX está sem validade jurídica por pagamento posterior. */
+window.nexWesendJuridico = async function(item, ctx, envio) {
+  if (!item || !item.arDigital || item.laudoJuridico || item.semValidadePagamento) return false;
+  if (!window.nexPagamentoConferido(item)) return false;
+  const v = window.nexIsLegallyValid(item);
+  if (v.lostByPayment) {
+    const lost = window.nexLostValidityByPayment(item);
+    item.semValidadePagamento = { pagamento: lost.pay || "", em: new Date().toISOString() };
+    await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
+    const notas = AppState.notes && AppState.notes[ctx.customerId];
+    if (Array.isArray(notas)) {
+      notas.unshift({
+        date: new Date().toISOString(), author: "Central de e-mail (automático)", canal: "NEX", iniciativa: "Ativo",
+        text: "NEX enviada pela WeSend no título " + ctx.saleId + ": sem validade jurídica devido a pagamento posterior"
+          + (lost.pay ? " (" + window.nexFmtBr(lost.pay) + ")" : "") + ". O laudo da WeSend não vai para os Anexos Jurídico.",
+        saleId: ctx.saleId, promiseStatus: null, nexSemValidadeId: item.id
+      });
+      if (window.saveNotesToFirebase) window.saveNotesToFirebase(ctx.customerId);
+    }
+    return true;
+  }
+  if (!v.ok || typeof AnexosDB === "undefined" || !envio || !envio.wesendEmailId) return false;
+  const arq = await window.nexLaudoWesendArquivo(item.centralEmailEnvioId, ctx.saleId);
+  const ext = /pdf$/i.test(arq.type) ? "pdf" : "zip";
+  const nome = "LAUDO WESEND NEX " + ctx.saleId + "." + ext;
+  await AnexosDB.save(ctx.customerId, [{
+    file: new File([arq], nome, { type: arq.type }), originalName: nome, ext, size: arq.size,
+    tags: ["LAUDO WESEND NEX - TÍTULO " + ctx.saleId], uploadedAt: new Date().toISOString()
+  }]);
+  item.laudoJuridico = { em: new Date().toISOString(), arquivo: nome };
+  await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
+  if (typeof window.nexToast === "function") window.nexToast("NEX do título " + ctx.saleId + " com validade jurídica: laudo da WeSend enviado para os Anexos Jurídico.");
+  if (window.AnexosApp && typeof AnexosApp.renderAnexosJuridicoTab === "function" && String(AppState.selectedCustomerId) === String(ctx.customerId)) {
+    try { AnexosApp.renderAnexosJuridicoTab(); } catch (e) {}
+  }
+  return true;
+};
+
+window.nexBaixarLaudoWesend = function(id, btn) {
+  const ctx = window.nexFindItem(id);
+  const it = ctx.item || (window.nexCollectAll() || []).find(x => String(x.id) === String(id));
+  if (!it || !it.centralEmailEnvioId || !window.CentralEmailApp) return alert("Envio da WeSend não encontrado.");
+  return window.CentralEmailApp.baixarLaudo(it.centralEmailEnvioId, btn);
+};
+
 window.viewNexAr = async function(id) {
   let ctx = window.nexFindItem(id);
   if (!ctx.item) ctx = await window.nexResolveItem(id);
@@ -40105,6 +42085,18 @@ window.nexOccurrenceText = function(item) {
 window.syncNexOccurrenceNote = function(customerId, item) {
   if (!customerId || !item) return;
   if (!AppState.notes) AppState.notes = {};
+  // NEX enviada pela WeSend: a ocorrência é a do e-mail (Central de e-mail), que já cita a NEX anexa.
+  // Não cria a ocorrência travada da NEX e tira a que tiver sido criada antes.
+  if (window.nexEhWesend(item)) {
+    const lst = AppState.notes[customerId];
+    const i = Array.isArray(lst) ? lst.findIndex(x => x && x.nexLocked && String(x.nexId) === String(item.id)) : -1;
+    if (i >= 0) {
+      lst.splice(i, 1);
+      if (window.saveNotesToFirebase) window.saveNotesToFirebase(customerId);
+      if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === String(customerId)) renderCustomerOccurrences();
+    }
+    return;
+  }
   const list = AppState.notes[customerId] || (AppState.notes[customerId] = []);
   let occ = list.find(x => x.nexLocked && String(x.nexId) === String(item.id));
   const payload = {
@@ -40351,6 +42343,31 @@ window.incorporacaoUnitUsesNormalFlow = function(costCenterId, unitName, unitId)
   });
 };
 
+/* 01/12/2026: título de incorporação (centro de custo tipo Incorporação, fora dos lotes próprios de exceção).
+   Aparece na Fila de Cobrança com a etiqueta "Incorporação · não cobrar", não entra na fila do dia (agenda) e o
+   operador da cidade recebe aviso. A baixa do pagamento segue normal: nada aqui bloqueia o recebimento. */
+window.tituloIncorporacao = function(client) {
+  if (!client || typeof window.incorporacaoUnitUsesNormalFlow !== "function") return false;
+  const cc = client.costCenterId || client.idCCusto || "";
+  if (!cc) return false;
+  const unit = client.unitName || client.unidade || "";
+  const uid = client.siengeUnitId || client.unitId || "";
+  // Cache de 1 minuto: a fila chama isto em cada linha e o cadastro do centro vem do armazenamento local.
+  const agora = Date.now();
+  if (!window._incorpCache || agora - window._incorpCache.em > 60000) window._incorpCache = { em: agora, mapa: new Map() };
+  const k = String(cc) + "|" + unit + "|" + uid;
+  if (window._incorpCache.mapa.has(k)) return window._incorpCache.mapa.get(k);
+  let r = false;
+  try { r = !window.incorporacaoUnitUsesNormalFlow(cc, unit, uid); } catch (e) { r = false; }
+  window._incorpCache.mapa.set(k, r);
+  return r;
+};
+
+window.incorporacaoTagHtml = function(client) {
+  if (!window.tituloIncorporacao(client)) return "";
+  return `<span style="display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:1px 7px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:0.62rem;font-weight:800;vertical-align:1px;text-transform:none;" title="Título de incorporação: não cobrar. Não entra na agenda do dia; a baixa do pagamento acontece normalmente.">Incorporação · não cobrar</span>`;
+};
+
 window.nexHasLetter = function(customerId, saleId) {
   const cid = String(customerId || "");
   const sid = String(saleId || "").replace(/^B-/, "").split("-")[0];
@@ -40413,6 +42430,22 @@ window.repaintFilaAgingBadges = function() {
     if (!client || typeof window.nexAgingActionHtml !== "function") return;
     box.innerHTML = window.nexAgingActionHtml(client);
   });
+  /* 08/12/2026: a Fila principal desenha "N dias - Enviar Nex" antes de o histórico de NEX carregar. Quando ele chega,
+     refaz só essas etiquetas (0% pago e pagando entrada Webro): quem já tem NEX passa a mostrar "NEX enviada". */
+  document.querySelectorAll("[data-aging-fila]").forEach((el) => {
+    if (!/Enviar Nex/.test(el.innerHTML)) return;
+    const client = window.filaClientFromKey(el.getAttribute("data-aging-fila"));
+    const box = el.firstElementChild || el;
+    if (!client) return;
+    let html = "";
+    if (typeof window.clientHasPagamentoEntradaWebro === "function" && window.clientHasPagamentoEntradaWebro(client)) {
+      html = (typeof window.nexEntradaWebroTagHtml === "function" && window.nexEntradaWebroTagHtml(client))
+        || (typeof window.getEntradaWebroAgingHtml === "function" ? window.getEntradaWebroAgingHtml(client) : "");
+    } else if (typeof window.nexAgingActionHtml === "function") {
+      html = window.nexAgingActionHtml(client);
+    }
+    if (html) box.innerHTML = html;
+  });
   if (window.lucide) lucide.createIcons();
 };
 
@@ -40443,19 +42476,32 @@ window.filaDocPhoto = function(data) {
   return photos.length ? photos[0].url : "";
 };
 
+/* Uma vistoria/foto só vale para o cliente se a chave for o lote (centro de custo + unidade: lote revendido mantém a
+   casa do dono anterior) ou se a vistoria for do mesmo cliente. Título, contrato interno e código do cliente são
+   sequências diferentes do Sienge e os números coincidem: a busca de clientes mostrava a construção de outra pessoa
+   ("Casa pronta sem acabamento" no 17062, que não tem vistoria) (30/11/2026). */
+window.filaSignalDoCliente = function(doc, chave, client) {
+  if (!doc) return false;
+  if (String(chave || "").indexOf("unit:") === 0) return true;
+  const dc = String(doc.customerId || doc.customer_id || "").trim();
+  const cc = String((client && client.customerId) || "").trim();
+  return !dc || !cc || dc === cc;
+};
+
 window.filaLookupSignals = function(client) {
   const idx = window._filaSignals;
   const keys = window.filaClientSignalKeys(client);
   let pending = null;
   let construction = null;
   let vazio = null;
+  const ok = (doc, k) => window.filaSignalDoCliente(doc, k, client);
   keys.forEach((k) => {
     if (!idx) return;
-    if (!pending && idx.pending && idx.pending[k]) pending = idx.pending[k];
+    if (!pending && idx.pending && idx.pending[k] && ok(idx.pending[k], k)) pending = idx.pending[k];
     const built = idx.construction && idx.construction[k];
-    if (built && (!construction || String(built.date || built.createdAt || "") > String(construction.date || construction.createdAt || ""))) construction = built;
+    if (built && ok(built, k) && (!construction || String(built.date || built.createdAt || "") > String(construction.date || construction.createdAt || ""))) construction = built;
     const empty = idx.vazio && idx.vazio[k];
-    if (empty && (!vazio || String(empty.date || empty.createdAt || "") > String(vazio.date || vazio.createdAt || ""))) vazio = empty;
+    if (empty && ok(empty, k) && (!vazio || String(empty.date || empty.createdAt || "") > String(vazio.date || vazio.createdAt || ""))) vazio = empty;
   });
   return { pending: pending, construction: construction, vazio: vazio, ready: !!(idx && idx.ready) };
 };
@@ -40515,9 +42561,10 @@ window.relCollectAlbum = function(client) {
   keys.forEach((k) => {
     (idx.albums.byKey[k] || []).forEach((i) => {
       if (seen.has(i)) return;
-      seen.add(i);
       const doc = idx.albums.docs[i];
-      if (doc) docs.push(doc);
+      if (!doc || !window.filaSignalDoCliente(doc, k, client)) return;
+      seen.add(i);
+      docs.push(doc);
     });
   });
   const vistorias = docs.filter((d) => d._collection === "vistorias");
@@ -40596,6 +42643,49 @@ window.baixarTodasFotosConstrucao = async function() {
   }
 };
 
+// Foto da construção ampliada (clique na foto do pop-up Construção). Fecha com clique, Esc ou o X; as setas trocam de foto.
+window.ampliarFotoConstrucao = function(i) {
+  const list = window._relAlbumPhotos || [];
+  if (!list.length) return;
+  let atual = Math.max(0, Math.min(list.length - 1, Number(i) || 0));
+  const antigo = document.getElementById("rel-foto-zoom");
+  if (antigo) antigo.remove();
+  const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  const box = document.createElement("div");
+  box.id = "rel-foto-zoom";
+  box.style.cssText = "position:fixed;inset:0;z-index:100001;background:rgba(15,23,42,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;cursor:zoom-out;";
+  const seta = (lado, txt) => list.length > 1
+    ? `<button type="button" data-ir="${lado}" aria-label="${lado < 0 ? "Foto anterior" : "Próxima foto"}" style="position:absolute;top:50%;${lado < 0 ? "left" : "right"}:18px;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.9);color:#105436;font-size:1.4rem;font-weight:800;cursor:pointer;">${txt}</button>`
+    : "";
+  const pintar = () => {
+    const p = list[atual];
+    box.innerHTML = `<button type="button" data-fechar="1" aria-label="Fechar a foto ampliada" title="Fechar (Esc)" style="position:absolute;top:14px;right:18px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.9);color:#0f172a;font-size:1.2rem;font-weight:800;cursor:pointer;">✕</button>
+      ${seta(-1, "‹")}${seta(1, "›")}
+      <img src="${esc(p.url)}" alt="${esc(p.label)}" style="max-width:96vw;max-height:86vh;object-fit:contain;border-radius:8px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.4);">
+      <div style="display:flex;align-items:center;gap:12px;color:#fff;font-size:0.85rem;font-weight:700;">
+        <span>${esc(p.label)}${list.length > 1 ? " · " + (atual + 1) + " de " + list.length : ""}</span>
+        <button type="button" class="btn btn-outline btn-sm" data-baixar="1" style="background:#fff;">Baixar</button>
+      </div>`;
+  };
+  const fechar = () => { box.remove(); document.removeEventListener("keydown", tecla, true); };
+  const ir = (d) => { atual = (atual + d + list.length) % list.length; pintar(); };
+  const tecla = (ev) => {
+    if (ev.key === "Escape") { ev.stopPropagation(); fechar(); }
+    else if (ev.key === "ArrowLeft" && list.length > 1) ir(-1);
+    else if (ev.key === "ArrowRight" && list.length > 1) ir(1);
+  };
+  box.addEventListener("click", (ev) => {
+    const b = ev.target.closest ? ev.target.closest("button") : null;
+    if (b && b.dataset.ir) { ir(Number(b.dataset.ir)); return; }
+    if (b && b.dataset.baixar) { window.baixarFotoConstrucao(atual); return; }
+    if (ev.target.tagName === "IMG") return;
+    fechar();
+  });
+  document.addEventListener("keydown", tecla, true);
+  pintar();
+  document.body.appendChild(box);
+};
+
 window.openRelConstrucaoAlbum = function(el) {
   const td = el && el.closest ? el.closest("td") : null;
   const client = td ? window.filaClientFromKey(td.getAttribute("data-fila-key")) : null;
@@ -40622,7 +42712,7 @@ window.openRelConstrucaoAlbum = function(el) {
   const photosHtml = album.photos.length
     ? album.photos.map((p, i) => `
         <figure style="margin:0;display:flex;flex-direction:column;gap:8px;">
-          <img src="${p.url.replace(/"/g, "&quot;")}" alt="${esc(p.label)}" style="width:100%;height:220px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;">
+          <img src="${p.url.replace(/"/g, "&quot;")}" alt="${esc(p.label)}" title="Clique para ampliar" onclick="window.ampliarFotoConstrucao(${i})" style="width:100%;height:220px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;cursor:zoom-in;">
           <figcaption style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span style="font-size:0.82rem;font-weight:700;color:#334155;">${esc(p.label)}</span>
             <button type="button" class="btn btn-outline btn-sm" onclick="window.baixarFotoConstrucao(${i})">Baixar</button>
@@ -40780,6 +42870,29 @@ window.ensureFilaSignalsIndex = function() {
 window.hideFilaSignalTip = function() {
   const tip = document.getElementById("fila-signal-tip");
   if (tip) tip.style.display = "none";
+  window._filaTipAncora = null;
+  if (window._filaTipVigia) { clearInterval(window._filaTipVigia); window._filaTipVigia = null; }
+};
+
+// O balão só some no mouseleave; ao clicar e abrir a ficha o ícone sai da página sem esse evento e o balão
+// ficava preso na tela. Esconde também em clique, rolagem, tecla, troca de aba do navegador, ou quando o ícone
+// some / o mouse já não está sobre ele.
+window._filaTipVigiar = function(el) {
+  window._filaTipAncora = el;
+  if (!window._filaTipOuvintes) {
+    window._filaTipOuvintes = true;
+    const esconder = () => { if (window._filaTipAncora) window.hideFilaSignalTip(); };
+    ["click", "wheel", "scroll", "keydown"].forEach((ev) => document.addEventListener(ev, esconder, true));
+    document.addEventListener("visibilitychange", esconder);
+  }
+  if (!window._filaTipVigia) {
+    window._filaTipVigia = setInterval(() => {
+      const a = window._filaTipAncora;
+      let fora = !a || !a.isConnected;
+      if (!fora) { try { fora = !a.matches(":hover"); } catch (e) { fora = false; } }
+      if (fora) window.hideFilaSignalTip();
+    }, 400);
+  }
 };
 
 window.showFilaSignalTip = function(event, el) {
@@ -40848,6 +42961,7 @@ window.showFilaSignalTip = function(event, el) {
     : "background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,0.14);padding:10px;";
   tip.innerHTML = `<div style="${box}">${inner}</div>`;
   tip.style.display = "block";
+  window._filaTipVigiar(el);
   tip.style.maxWidth = "280px";
   let left = event.clientX + 12;
   let top = event.clientY + 12;
@@ -40881,6 +42995,8 @@ window.nexCorreiosCheckCount = function() {
 
 window.nexInFollowup = function(item) {
   if (!item) return false;
+  // Enviada pela WeSend: não tem objeto dos Correios; a entrega vem da própria WeSend.
+  if (window.nexEhWesend(item)) return false;
   if (window.nexLostValidityByPayment(item).lost) return false;
   if (String(item.status || "").trim()) return false;
   const sent = window.nexParseIso(item.date || item.createdAt);
@@ -40893,6 +43009,12 @@ window.nexInFollowup = function(item) {
 window.openNexElegiveisZero = function() {
   sessionStorage.setItem("wesendActivePanel", "elegiveis-zero");
   sessionStorage.setItem("wesendReturnPanel", "elegiveis-zero");
+  if (typeof switchTab === "function") switchTab("wesend", "Notificações");
+};
+
+window.openNexElegiveisEntrada = function() {
+  sessionStorage.setItem("wesendActivePanel", "elegiveis-entrada");
+  sessionStorage.setItem("wesendReturnPanel", "elegiveis-entrada");
   if (typeof switchTab === "function") switchTab("wesend", "Notificações");
 };
 
@@ -41982,9 +44104,11 @@ window.nexHtmlToPdfFile = async function(html, fileName) {
   wrap.innerHTML = html;
   document.body.appendChild(wrap);
   try {
-    if (window.RelacionamentoApp && typeof RelacionamentoApp._justificarPagina === "function") {
-      RelacionamentoApp._justificarPagina(wrap);
-    }
+    // 07/12/2026: sem justificar. O PDF em texto esticava as linhas curtas (data, "Ao Ilmo. Sr.", nome) e colava
+    // palavras ("dizerque", "tabelaabaixo"); a NEX sai alinhada à esquerda.
+    Array.from(wrap.querySelectorAll("*")).forEach((el) => {
+      if (String(el.style.textAlign || "").toLowerCase() === "justify") el.style.textAlign = "left";
+    });
     await Promise.all(Array.from(wrap.querySelectorAll("img")).map((img) => img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; })));
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF("p", "mm", "a4");
@@ -42372,7 +44496,7 @@ window.clearWeSendSearch = function() {
     document.getElementById('wesend-filter-titulo').value = '';
     document.getElementById('wesend-filter-contrato').value = '';
     document.getElementById('wesend-filter-doc').value = '';
-    document.getElementById('wesend-filter-emp').value = '';
+    if (window.MlMultiSel) window.MlMultiSel.set('wesend-filter-emp', [], true);
     document.getElementById('wesend-filter-unidade').innerHTML = '<option value="">Selecione o emp...</option>';
     document.getElementById('wesend-filter-unidade').disabled = true;
     document.getElementById('wesend-filter-nome').value = '';
@@ -42387,6 +44511,26 @@ window.clearWeSendSearch = function() {
     if (objeto) { objeto.value = ''; objeto.disabled = false; }
     if (objetoVazio) objetoVazio.checked = false;
     loadWeSendTab();
+};
+
+/** Filtro de Empreendimento das Notificações no padrão MlEmpresaFilter (vários; 1 marcado carrega as unidades). */
+window.wesendMontarFiltroEmp = function(costCenters) {
+  if (!window.MlMultiSel || !document.getElementById("wesend-filter-emp-slot")) return;
+  const st = window.MlMultiSel._st["wesend-filter-emp"];
+  const lista = Array.isArray(costCenters) ? costCenters : [];
+  if (st && document.getElementById("wesend-filter-emp") && (st.items || []).length >= lista.length) return;
+  window.MlMultiSel.montar({
+    id: "wesend-filter-emp",
+    slot: "wesend-filter-emp-slot",
+    largura: "100%",
+    label: "Empreendimento",
+    items: lista.map(cc => ({ id: String(cc.id), label: String(cc.id) + " - " + String(cc.name || "").toUpperCase() })),
+    nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." },
+    onChange(ids) {
+      window.loadWeSendUnidades(ids.length === 1 ? ids[0] : "");
+      window.scheduleWeSendFilter();
+    }
+  });
 };
 
 window.loadWeSendUnidades = async function(cc) {
@@ -42884,6 +45028,16 @@ window.renderOperatorSummary = function(summaryObj) {
   const summaryContainer = document.getElementById("operator-assignment-summary");
   if (!summaryContainer) return;
   
+  // 01/12/2026: com a Fila de Cobrança carregada, o resumo vira uma tabela de aging por operador
+  // (até 30, até 60, até 90, até 120 e acima de 120 dias), para ver o tipo de problema de cada carteira.
+  const agingHtml = typeof window.operatorAgingSummaryHtml === "function" ? window.operatorAgingSummaryHtml() : "";
+  if (agingHtml) {
+    summaryContainer.style.display = "block";
+    summaryContainer.innerHTML = agingHtml;
+    if (window.lucide) lucide.createIcons();
+    return;
+  }
+  summaryContainer.style.display = "flex";
   let summaryHtml = '<div style="width: 100%; font-weight: bold; color: var(--color-primary); margin-bottom: 5px;"><i data-lucide="users" style="width: 16px; height: 16px; margin-right: 5px; vertical-align: middle;"></i> Títulos Atribuídos por Operador</div>';
   if (Object.keys(summaryObj).length === 0) {
      summaryHtml += '<span>Nenhum título atribuído</span>';
@@ -42896,6 +45050,65 @@ window.renderOperatorSummary = function(summaryObj) {
   }
   summaryContainer.innerHTML = summaryHtml;
   lucide.createIcons();
+};
+
+/** Tabela de aging por operador, a partir da Fila de Cobrança (um título por cliente + venda). Vazio sem fila. */
+window.operatorAgingSummaryHtml = function() {
+  const lista = Array.isArray(window.rawClientList) ? window.rawClientList : [];
+  if (!lista.length) return "";
+  const faixas = [
+    { rot: "Até 30 dias", max: 30 },
+    { rot: "Até 60 dias", max: 60 },
+    { rot: "Até 90 dias", max: 90 },
+    { rot: "Até 120 dias", max: 120 },
+    { rot: "Acima 120 dias", max: Infinity }
+  ];
+  const ops = {};
+  const vistos = new Set();
+  lista.forEach((c) => {
+    if (!c) return;
+    const k = c.customerId + "-" + String(c.saleId || "").replace(/^B-/i, "").split("-")[0];
+    if (vistos.has(k)) return;
+    vistos.add(k);
+    let op = Array.isArray(c.assignedOperator) ? c.assignedOperator.join(", ") : String(c.assignedOperator || "").trim();
+    if (!op || op === "OUTROS") op = "NÃO ATRIBUÍDO";
+    op = op.toUpperCase();
+    const o = ops[op] = ops[op] || { op, n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })) };
+    const dias = Math.max(0, Number(c.maxDaysDelay) || 0);
+    const val = (Number(c.overdueValue) || 0) + (Number(c.overdueCharges) || 0);
+    const i = faixas.findIndex((f) => dias <= f.max);
+    o.n += 1; o.v += val;
+    o.f[i].n += 1; o.f[i].v += val;
+  });
+  const linhas = Object.values(ops).sort((a, b) => (a.op === "NÃO ATRIBUÍDO") - (b.op === "NÃO ATRIBUÍDO") || b.n - a.n);
+  if (!linhas.length) return "";
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const cel = (x, tot) => x.n
+    ? `<td class="is-right"><strong>${x.n}</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(x.v)} · ${tot ? Math.round((x.n / tot) * 100) : 0}%</small></td>`
+    : `<td class="is-right" style="color:#cbd5e1;">—</td>`;
+  const total = { n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })) };
+  linhas.forEach((o) => { total.n += o.n; total.v += o.v; o.f.forEach((x, i) => { total.f[i].n += x.n; total.f[i].v += x.v; }); });
+  return `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px;">
+      <div style="font-weight:bold;color:var(--color-primary);"><i data-lucide="users" style="width:16px;height:16px;margin-right:5px;vertical-align:middle;"></i> Títulos atribuídos por operador · aging</div>
+      <span style="font-size:.72rem;color:#64748b;">Posição da Fila de Cobrança · títulos por dias de atraso (maior atraso do título)</span>
+    </div>
+    <div class="cc-scroll" style="max-height:none;">
+      <table class="cc-table">
+        <colgroup><col style="width:24%"><col style="width:11%"><col><col><col><col><col></colgroup>
+        <thead><tr><th>Operador</th><th class="is-right">Títulos</th>${faixas.map((f) => `<th class="is-right">${f.rot}</th>`).join("")}</tr></thead>
+        <tbody>${linhas.map((o) => `<tr>
+          <td title="${esc(o.op)}" style="font-weight:700;${o.op === "NÃO ATRIBUÍDO" ? "color:#b91c1c;" : ""}">${esc(o.op)}</td>
+          <td class="is-right"><strong>${o.n}</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(o.v)}</small></td>
+          ${o.f.map((x) => cel(x, o.n)).join("")}
+        </tr>`).join("")}
+        <tr style="background:#105436;color:#fff;font-weight:700;">
+          <td style="color:#fff;">Total</td>
+          <td class="is-right" style="color:#fff;">${total.n}<small style="display:block;font-size:.66rem;opacity:.85;">R$ ${brl(total.v)}</small></td>
+          ${total.f.map((x) => `<td class="is-right" style="color:#fff;">${x.n || "—"}${x.n ? `<small style="display:block;font-size:.66rem;opacity:.85;">R$ ${brl(x.v)} · ${total.n ? Math.round((x.n / total.n) * 100) : 0}%</small>` : ""}</td>`).join("")}
+        </tr></tbody>
+      </table>
+    </div>`;
 };
 
 window.updateOperatorSummary = function() {
@@ -43065,6 +45278,7 @@ window.loadPreambleConfigData = async function() {
       if (empSelect.value) {
         window.loadCentrosCustoForPreamble();
       }
+      window.preambleRenderEmpresaPicker();
     }
   } catch(e) {
     console.error("Erro ao carregar companies/costcenters para preâmbulo", e);
@@ -43075,14 +45289,49 @@ window.loadPreambleConfigData = async function() {
   }
 };
 
+/** Empresa Vinculada no padrão MlSelectUnico; o <select id="preamble-empresa"> oculto segue como fonte do valor. */
+window.preambleRenderEmpresaPicker = function() {
+  const sel = document.getElementById("preamble-empresa");
+  const slot = document.getElementById("preamble-empresa-slot");
+  if (!sel || !slot || !window.MlSelectUnico) return;
+  const items = Array.from(sel.options)
+    .filter(o => o.value !== "")
+    .map(o => {
+      const txt = String(o.textContent || "").trim();
+      const pref = String(o.value) + " - ";
+      return { id: String(o.value), label: txt.indexOf(pref) === 0 ? txt.slice(pref.length) : txt };
+    });
+  slot.innerHTML = window.MlSelectUnico.html({
+    id: "preamble-empresa-ml",
+    label: "Empresa Vinculada",
+    items,
+    selectedId: sel.value || "",
+    placeholder: "Selecione a Empresa"
+  });
+  window.MlSelectUnico.bind("preamble-empresa-ml", {
+    onSelect: (id) => {
+      if (String(sel.value) === String(id)) return;
+      sel.value = String(id);
+      window.loadCentrosCustoForPreamble();
+    }
+  });
+  if (window.lucide) lucide.createIcons();
+};
+
+window.preambleCcMsgHtml = function(msg) {
+  return '<div class="ml-emp-filter-label" style="font-size: 0.72rem; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 6px;">Centros de Custo a vincular</div>'
+    + '<div style="color: #888; font-style: italic;">' + msg + '</div>';
+};
+
 window.loadCentrosCustoForPreamble = function(selectedIds = []) {
   const empSelect = document.getElementById("preamble-empresa");
   const ccListDiv = document.getElementById("preamble-cc-list");
   if (!empSelect || !ccListDiv) return;
   
   const empId = empSelect.value;
+  window._preambleCcVisiveis = [];
   if (!empId) {
-    ccListDiv.innerHTML = '<div style="color: #888; font-style: italic;">Selecione uma empresa primeiro.</div>';
+    ccListDiv.innerHTML = window.preambleCcMsgHtml("Selecione uma empresa primeiro.");
     return;
   }
   
@@ -43091,37 +45340,45 @@ window.loadCentrosCustoForPreamble = function(selectedIds = []) {
   let filteredCCs = allCCs.filter(cc => String(cc.idCompany) === String(empId) || String(cc.companyId) === String(empId));
   
   if (filteredCCs.length === 0) {
-    ccListDiv.innerHTML = '<div style="color: #888; font-style: italic;">Nenhum centro de custo associado a esta empresa (verifique se a API retorna companyId).</div>';
+    ccListDiv.innerHTML = window.preambleCcMsgHtml("Nenhum centro de custo associado a esta empresa (verifique se a API retorna companyId).");
     return;
   }
   
   // Ordenar conforme pedido: Empresa (já selecionada, então só CC do menor para maior)
   filteredCCs.sort((a, b) => a.id - b.id);
   
-  let html = '<div style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 250px; overflow-y: auto; padding-right: 5px;">';
-  filteredCCs.forEach(cc => {
-    // Verificar se já está vinculado a OUTRO preâmbulo
-    const currentEditId = document.getElementById("preamble-edit-id").value;
-    let vinculatedToOther = null;
-    if (AppState.preamblesList) {
-      vinculatedToOther = AppState.preamblesList.find(p => !p.deleted && p.id != currentEditId && p.centrosCustoIds && p.centrosCustoIds.includes(cc.id));
-    }
-    
-    const isChecked = window.currentPreambleSelectedCCs && window.currentPreambleSelectedCCs.includes(cc.id);
-    const disabled = vinculatedToOther ? 'disabled' : '';
-    const labelStyle = vinculatedToOther ? 'color: #aaa; text-decoration: line-through; background-color: #f5f5f5;' : 'background-color: #ffffff;';
-    const title = vinculatedToOther ? `Já vinculado ao Preâmbulo ${vinculatedToOther.id}` : '';
-    
-    html += `
-      <label style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid #ddd; border-radius: 12px; cursor: ${vinculatedToOther ? 'not-allowed' : 'pointer'}; ${labelStyle} transition: all 0.2s; box-shadow: 0 1px 2px rgba(0,0,0,0.05);" title="${title}" onmouseover="this.style.borderColor='#1b8253'" onmouseout="this.style.borderColor='#ddd'">
-        <input type="checkbox" class="preamble-cc-checkbox" value="${cc.id}" ${isChecked ? 'checked' : ''} ${disabled} onchange="window.togglePreambleCC(parseInt(this.value, 10), this.checked)" style="margin: 0; width: 12px; height: 12px;">
-        <span style="font-size: 0.8rem; font-weight: 500;">${cc.id}</span>
-      </label>
-    `;
+  window._preambleCcVisiveis = filteredCCs.map(cc => Number(cc.id)).filter(Number.isFinite);
+  const ccItems = filteredCCs.map(cc => {
+    const taken = window.preambleCcIdTakenByOther(cc.id);
+    const nome = String(cc.name || cc.nome || "").toUpperCase();
+    return {
+      id: String(cc.id),
+      label: String(cc.id) + (nome ? " - " + nome : "") + (taken ? " (JÁ NO PREÂMBULO " + taken.id + ")" : "")
+    };
   });
-  html += '</div>';
-  
-  ccListDiv.innerHTML = html;
+  const livres = () => (window._preambleCcVisiveis || []).filter(id => !window.preambleCcIdTakenByOther(id));
+  if (window.MlMultiSel) {
+    window.MlMultiSel.montar({
+      id: "preamble-cc-filtro",
+      slot: ccListDiv,
+      largura: "100%",
+      label: "Centros de Custo a vincular",
+      items: ccItems,
+      keepOrder: true,
+      emptyMeansAll: false,
+      emptyLabel: "Selecionar Centros de Custo",
+      countMode: true,
+      nouns: { singular: "centro de custo", plural: "centros de custo", noMatch: "Nenhum centro de custo com esse nome." },
+      getSelected: () => (window.currentPreambleSelectedCCs || []).map(String),
+      onToggle: (id, on) => {
+        // CC já vinculado a outro preâmbulo não pode ser marcado (antes era checkbox desabilitado)
+        if (on && window.preambleCcIdTakenByOther(id)) return;
+        window.togglePreambleCC(Number(id), on);
+      },
+      onAll: () => livres().forEach(id => window.togglePreambleCC(id, true)),
+      onNone: () => livres().forEach(id => window.togglePreambleCC(id, false))
+    });
+  }
   if (typeof window.expandPreambleSelectedCcChildren === "function") window.expandPreambleSelectedCcChildren();
   if (typeof window.updatePreambleSelectedBadges === "function") window.updatePreambleSelectedBadges();
 };
@@ -43153,11 +45410,7 @@ window.getPreambleCcChildren = function(ccId) {
   const mapped = (window.PREAMBLE_CC_CHILDREN && window.PREAMBLE_CC_CHILDREN[id]) || [];
   mapped.forEach(push);
   if (id % 100 === 0) push(id + 1);
-  const visible = new Set();
-  document.querySelectorAll(".preamble-cc-checkbox").forEach(cb => {
-    const n = Number(cb.value);
-    if (Number.isFinite(n)) visible.add(n);
-  });
+  const visible = new Set((window._preambleCcVisiveis || []).map(Number).filter(Number.isFinite));
   if (!visible.size && Array.isArray(AppState.cachedCostCenters)) {
     AppState.cachedCostCenters.forEach(cc => {
       const n = Number(cc && cc.id);
@@ -43166,15 +45419,13 @@ window.getPreambleCcChildren = function(ccId) {
   }
   return out.filter(childId => {
     if (!visible.has(childId)) return false;
-    const cb = document.querySelector(`.preamble-cc-checkbox[value="${childId}"]`);
-    if (cb && cb.disabled) return false;
     return !window.preambleCcIdTakenByOther(childId);
   });
 };
 
 window.syncPreambleCcCheckbox = function(ccId, checked) {
-  const cb = document.querySelector(`.preamble-cc-checkbox[value="${ccId}"]`);
-  if (cb && !cb.disabled) cb.checked = !!checked;
+  // O estado vive em currentPreambleSelectedCCs; só redesenha o filtro de CCs.
+  if (window.MlMultiSel && document.getElementById("preamble-cc-filtro")) window.MlMultiSel.atualizar("preamble-cc-filtro");
 };
 
 window.expandPreambleSelectedCcChildren = function() {
@@ -43213,11 +45464,9 @@ window.togglePreambleCC = function(ccId, isChecked) {
 };
 
 window.toggleAllPreambleCC = function(checked) {
-  const checkboxes = document.querySelectorAll('.preamble-cc-checkbox:not(:disabled)');
-  checkboxes.forEach(cb => {
-    cb.checked = checked;
-    window.togglePreambleCC(parseInt(cb.value, 10), checked);
-  });
+  (window._preambleCcVisiveis || [])
+    .filter(id => !window.preambleCcIdTakenByOther(id))
+    .forEach(id => window.togglePreambleCC(id, checked));
 };
 
 window.removePreambleSelectedCC = function(ccId) {
@@ -43227,6 +45476,7 @@ window.removePreambleSelectedCC = function(ccId) {
 };
 
 window.updatePreambleSelectedBadges = function() {
+  if (window.MlMultiSel && document.getElementById("preamble-cc-filtro")) window.MlMultiSel.atualizar("preamble-cc-filtro");
   const badgesContainer = document.getElementById("preamble-cc-selected-badges");
   if (!badgesContainer) return;
   
@@ -43245,16 +45495,7 @@ window.updatePreambleSelectedBadges = function() {
   badgesContainer.innerHTML = html;
 };
 
-// Fechar o dropdown de Centros de Custo ao clicar fora
-document.addEventListener('click', function(event) {
-  const dropdown = document.getElementById('preamble-cc-dropdown');
-  if (dropdown && (dropdown.hasAttribute('open') || dropdown.open)) {
-    if (!dropdown.contains(event.target)) {
-      dropdown.removeAttribute('open');
-      dropdown.open = false;
-    }
-  }
-}, true);
+// (o <details> de Centros de Custo virou MlEmpresaFilter, que já fecha ao clicar fora)
 
 window.openNewPreambleModal = async function() {
   window.currentPreambleSelectedCCs = [];
@@ -43275,9 +45516,11 @@ window.openNewPreambleModal = async function() {
   if (textEl) textEl.value = "";
   if (statusEl) statusEl.value = "Ativo";
   if (empSelect) empSelect.value = "";
+  window.preambleRenderEmpresaPicker();
   
   const ccListDiv = document.getElementById("preamble-cc-list");
-  if (ccListDiv) ccListDiv.innerHTML = '<div style="color: #888; font-style: italic;">Selecione uma empresa primeiro.</div>';
+  window._preambleCcVisiveis = [];
+  if (ccListDiv) ccListDiv.innerHTML = window.preambleCcMsgHtml("Selecione uma empresa primeiro.");
   
   const container = document.getElementById("preamble-responsibles-container");
   if (container) container.innerHTML = "";
@@ -43323,6 +45566,7 @@ window.selectPreambleForEdit = async function(id) {
     // Sempre chamamos loadCentrosCustoForPreamble para renderizar os checkboxes, 
     // passando os IDs que já estavam salvos neste preâmbulo.
     window.loadCentrosCustoForPreamble(p.centrosCustoIds || []);
+    window.preambleRenderEmpresaPicker();
   }
   
   const container = document.getElementById("preamble-responsibles-container");
@@ -44103,13 +46347,6 @@ window.saveNegotiationRules = function() {
         const n = Number(String(input.value || "").replace(",", "."));
         if (Number.isFinite(n)) mods[parts[0]][parts[1]] = n;
     });
-    ["diluir", "deslocar"].forEach((k) => {
-        if (mods[k].sinalMax < mods[k].sinalMin) {
-            const tmp = mods[k].sinalMin;
-            mods[k].sinalMin = mods[k].sinalMax;
-            mods[k].sinalMax = tmp;
-        }
-    });
     prev.modalidades = mods;
     prev.bloqueio_meses = window.getRenegotiationBlockMonths();
     prev.updatedAt = Date.now();
@@ -44194,12 +46431,89 @@ window.saveRulesConfig = function(scope) {
       window.saveNegotiationRules();
   }
   
+  // 02/12/2026: o acesso ao banco vence a cada hora. Se não estiver valendo, pede o login Microsoft já no clique
+  // (depois do clique o navegador bloqueia a janela) e renova o acesso antes de gravar. Sem isso a gravação saía
+  // sem login e o banco respondia "permission denied for table configuracoes".
+  let loginNoClique = Promise.resolve();
+  try {
+    const auth = window.MouraAuth;
+    if (typeof window.sbTokenValido === "function" && !window.sbTokenValido() && auth && typeof auth.getIntegraTokenInterativo === "function") {
+      loginNoClique = Promise.resolve(auth.getIntegraTokenInterativo()).catch(() => null);
+    }
+  } catch (e) {}
+  const garantirAcesso = async () => {
+    await loginNoClique;
+    if (typeof window.sbToken === "function") {
+      const t = await window.sbToken();
+      if (!t) throw new Error("SEM_ACESSO");
+    }
+  };
+
   if (window.forceUploadLocalConfig) {
-      window.forceUploadLocalConfig(true).then(() => {
+      // 01/12/2026: com outro envio em andamento, o forceUpload só marcava "enviar de novo" e voltava na hora;
+      // o aviso de sucesso aparecia sem nada ter subido. Agora espera o envio em andamento terminar e envia.
+      const esperarLivre = async () => {
+          const t0 = Date.now();
+          while (window._forceUploadBusy && Date.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 300));
+      };
+      // Escolhas da tela no momento do clique: é contra elas que a nuvem é conferida (o envio pode trocar AppState.rules).
+      const escolhas = {};
+      Object.keys(AppState.rules || {}).forEach((k) => {
+          const r = AppState.rules[k];
+          if (String(k).startsWith("CID_") && r && r.manual) escolhas[k] = { desc: r.desc, operator: r.operator };
+      });
+      // Confere na nuvem se cada cidade com operador escolhido aqui ficou gravada igual.
+      const conferirNuvem = async () => {
+          if (!window.DadosNucleo || typeof window.DadosNucleo.lerConfiguracao !== "function") return [];
+          // lerConfiguracao (pública) já devolve o valor, sem o envelope {valor} (01/12/2026: lia r.valor e dava tudo como faltando).
+          const r = await window.DadosNucleo.lerConfiguracao("crm_moura_rules");
+          let nuvem = r;
+          if (typeof nuvem === "string") { try { nuvem = JSON.parse(nuvem); } catch (e) { nuvem = {}; } }
+          nuvem = nuvem || {};
+          const norm = (v) => JSON.stringify((Array.isArray(v) ? v : (v ? [v] : [])).slice().sort());
+          return Object.keys(escolhas)
+            .filter((k) => !nuvem[k] || norm(nuvem[k].operator) !== norm(escolhas[k].operator))
+            .map((k) => escolhas[k].desc || k.replace(/^CID_/, ""));
+      };
+      // Botão em "Salvando…" até a nuvem confirmar (01/12/2026).
+      const btn = document.getElementById("btn-save-rules-config");
+      const btnHtml = btn ? btn.innerHTML : "";
+      if (btn) {
+          btn.disabled = true;
+          btn.style.opacity = "0.85";
+          btn.innerHTML = `<span style="width:15px;height:15px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;vertical-align:middle;margin-right:8px;"></span> Salvando na nuvem…`;
+      }
+      const soltarBtn = () => {
+          const b = document.getElementById("btn-save-rules-config") || btn;
+          if (!b) return;
+          b.disabled = false;
+          b.style.opacity = "";
+          b.innerHTML = btnHtml;
+          if (window.lucide) lucide.createIcons();
+      };
+      const semPermissao = (err) => /permission denied|SEM_ACESSO|JWT|401/i.test(String((err && err.message) || err || ""));
+      const enviar = () => garantirAcesso().then(esperarLivre).then(() => window.forceUploadLocalConfig(true, { lancarErro: true }));
+      enviar().catch((err) => {
+          // Acesso vencido no meio: renova uma vez e tenta de novo.
+          if (!semPermissao(err)) throw err;
+          if (typeof window.sbLimparToken === "function") window.sbLimparToken();
+          return enviar();
+      }).then(conferirNuvem).then((faltando) => {
+          soltarBtn();
+          if (faltando && faltando.length) {
+              alert("Atenção: a nuvem não confirmou o operador de: " + faltando.join(", ") + ". Clique em Salvar de novo.");
+              loadPreamblesConfigTab();
+              return;
+          }
           alert("Configurações do Motor de Regras salvas com sucesso na Nuvem!");
           loadPreamblesConfigTab();
       }).catch(err => {
-          alert("Erro ao salvar na nuvem: " + err.message);
+          soltarBtn();
+          if (semPermissao(err)) {
+              alert("Seu acesso ao Integra venceu e não renovou sozinho. As escolhas continuam na tela: saia e entre de novo no Integra (ou libere a janela de login da Microsoft) e clique em Salvar outra vez.");
+          } else {
+              alert("Erro ao salvar na nuvem: " + err.message);
+          }
           loadPreamblesConfigTab();
       });
   } else {
@@ -45806,7 +48120,7 @@ window.removerEtapaJudicial = function(id) {
   }
 };
 
-window.ETAPAS_FINANCIAMENTO_PADRAO = [
+window.ETAPAS_FINANCIAMENTO_PADRAO_ANTERIOR = [
   { id: "fin-01", nome: "Enviar Termo de Simulação para financiamento", dias: 1, descricao: "Envio ao cliente do termo contendo as condições preliminares e simulação do financiamento para análise." },
   { id: "fin-02", nome: "Aguardar retorno do cliente", dias: 15, descricao: "Período destinado à manifestação do cliente quanto ao interesse e aceitação das condições apresentadas." },
   { id: "fin-03", nome: "Validar projeto aprovado", dias: 3, descricao: "Conferência da aprovação do projeto e dos documentos necessários para prosseguimento do financiamento." },
@@ -45818,6 +48132,38 @@ window.ETAPAS_FINANCIAMENTO_PADRAO = [
   { id: "fin-11", nome: "Realizar quitação do contrato", dias: 1, descricao: "Baixa financeira e quitação do contrato do cliente após o recebimento dos recursos do financiamento." },
   { id: "fin-12", nome: "Emitir Termo de Quitação para Financiamento", dias: 2, descricao: "Emissão do documento formal que comprove a quitação das obrigações contratuais pela operação de financiamento." }
 ];
+
+window.ETAPAS_FINANCIAMENTO_PADRAO = [
+  { id: "fin-01", nome: "Termo de simulação do saldo devedor para efeito de Interveniente Quitante", dias: 1, descricao: "Envio ao cliente do termo contendo as condições preliminares e a simulação do financiamento para análise. Termo enviado pelo time de relacionamento." },
+  { id: "fin-02", nome: "Aguardar retorno do cliente", dias: 15, descricao: "Período destinado à manifestação do cliente quanto ao interesse e aceitação das condições apresentadas." },
+  { id: "fin-03", nome: "Validar projeto aprovado", dias: 3, descricao: "Conferência da aprovação do projeto e dos documentos necessários para prosseguimento do financiamento." },
+  { id: "fin-05", nome: "Declaração do Saldo Devedor para efeitos de Interveniente Quitante", dias: 3, descricao: "Emissão da declaração do saldo devedor para efeitos de interveniente quitante e envio ao cliente e à instituição financeira." },
+  { id: "fin-06", nome: "Aguardar análise", dias: 30, descricao: "Período destinado à análise da documentação pela instituição financeira." },
+  { id: "fin-07", nome: "Análise da Minuta de Financiamento", dias: 2, descricao: "Análise e conferência da minuta recebida, verificando informações, valores e condições contratuais." },
+  { id: "fin-08", nome: "Assinatura de Contrato (Diretoria/Procuradores)", dias: 1, descricao: "Coleta das assinaturas do contrato pela diretoria e pelos procuradores responsáveis." },
+  { id: "fin-10", nome: "Acompanhar desbloqueio do crédito", dias: 20, descricao: "Monitoramento da liberação dos recursos financeiros pela instituição financiadora." },
+  { id: "fin-11", nome: "Realizar quitação do contrato", dias: 1, descricao: "Baixa financeira e quitação do contrato do cliente após o recebimento dos recursos do financiamento." },
+  { id: "fin-12", nome: "Emitir Termo de quitação por financiamento bancário", dias: 2, descricao: "Emissão do documento formal que comprove a quitação das obrigações contratuais pela operação de financiamento bancário." }
+];
+
+window.migrarEtapasFinanciamentoPadrao = function(lista) {
+  const anterior = window.ETAPAS_FINANCIAMENTO_PADRAO_ANTERIOR || [];
+  if (!Array.isArray(lista) || lista.length !== anterior.length) return null;
+  const corresponde = anterior.every((padrao, i) => {
+    const etapa = lista[i];
+    return !!(etapa
+      && String(etapa.id) === String(padrao.id)
+      && String(etapa.nome || "") === String(padrao.nome)
+      && (parseInt(etapa.dias, 10) || 0) === (parseInt(padrao.dias, 10) || 0)
+      && String(etapa.descricao || "") === String(padrao.descricao)
+      && (etapa.parentId == null || etapa.parentId === ""));
+  });
+  if (!corresponde) return null;
+  return window.ETAPAS_FINANCIAMENTO_PADRAO.map((etapa, i) => Object.assign({}, etapa, {
+    parentId: null,
+    order: typeof lista[i].order === "number" ? lista[i].order : (i + 1) * 10
+  }));
+};
 
 window.ensureEtapasFinanciamento = function() {
   if (!Array.isArray(window.EtapasFinanciamentoState)) window.EtapasFinanciamentoState = [];
@@ -46107,6 +48453,8 @@ window.aplicarModoConfigFinanciamento = function() {
   if (!root || typeof window.hasCrmPerm !== "function") return;
   const canEdit = window.hasCrmPerm("sub_financiamento_geral_config_editar");
   root.querySelectorAll("input, select, textarea, button").forEach((el) => {
+    // As abas e a aba Bancos (js/cobranca/financiamento-bancos.js) cuidam da própria permissão.
+    if (el.hasAttribute("data-fin-cfg-aba") || el.closest("#fin-config-bancos")) return;
     el.disabled = !canEdit;
     el.style.pointerEvents = canEdit ? "" : "none";
   });
@@ -46845,12 +49193,17 @@ window.ajustarFraseAreaEscritura = function(texto) {
 
 /* Troca a frase fixa do cartório pela variável do centro de custo. */
 window.ajustarRegistroEscritura = function(texto) {
-  let s = String(texto || "");
+  // Todos os empreendimentos ficam em SP: o município sai com o estado ("BOITUVA/SP"),
+  // a não ser que o modelo já traga o estado logo depois da variável.
+  let s = String(texto || "").replace(
+    /\{\{\s*CIDADE_LOTEAMENTO\s*\}\}(?!\s*(?:\/|-|–)\s*SP\b|\s*\(SP\)|\s*,?\s*(?:Estado de )?S[ãa]o Paulo)/gi,
+    "{{CIDADE_LOTEAMENTO}}/SP"
+  );
   if (/\{\{\s*REGISTRO_IMOVEL\s*\}\}/.test(s)) return s;
   const longo = /(situado no Município de (?:\{\{CIDADE_LOTEAMENTO\}\}|[^,\n]+)),\s*registrado no [\s\S]*?,\s*(?=com as seguintes confrontações)/i;
   if (longo.test(s)) return s.replace(longo, "$1, {{REGISTRO_IMOVEL}}, ");
   return s.replace(
-    /(situado no Município de \{\{CIDADE_LOTEAMENTO\}\}),\s*(com as seguintes confrontações)/i,
+    /(situado no Município de \{\{CIDADE_LOTEAMENTO\}\}(?:\/SP)?),\s*(com as seguintes confrontações)/i,
     "$1, {{REGISTRO_IMOVEL}}, $2"
   );
 };
@@ -47078,6 +49431,16 @@ async function previewDocPadrao(tipo) {
     if (typeof applyDistratoConditionals === 'function') corpo = applyDistratoConditionals(corpo, { hasConjuge: true });
     let filled = await fillLegalPreview(corpo);
     const exemplosFin = {
+      EMPREENDIMENTO: 'JARDIM DOS IPÊS II',
+      UNIDADE_NOME: 'I-271',
+      TITULARES_CONTRATO: 'JOÃO DA SILVA – CPF/CNPJ: 123.456.789-00',
+      VALOR_COMERCIAL: '72.000,00 (setenta e dois mil reais)',
+      SALDO_DEVEDOR_PRESENTE: '48.320,15 (quarenta e oito mil, trezentos e vinte reais e quinze centavos)',
+      PERIODO_CONGELAMENTO_INICIO: '10/12/2026',
+      PERIODO_CONGELAMENTO_FIM: '10/02/2027',
+      VALIDADE: (function() { const d = new Date(); const u = new Date(d.getFullYear(), d.getMonth() + 1, 0); return u.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }) + ' - ' + u.toLocaleDateString('pt-BR'); })(),
+      QTD_PARCELAS_CONGELADAS: '3',
+      DATA_EMISSAO_EXTENSO: new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }),
       SALDO_DEVEDOR: 'R$ 48.320,15',
       SALDO_DEVEDOR_EXTENSO: 'quarenta e oito mil, trezentos e vinte reais e quinze centavos',
       SALDO_CORRIGIDO: 'R$ 51.040,00',
@@ -47730,6 +50093,20 @@ window.confirmSuspenderContrato = async function() {
   window.closeSuspenderContratoModal();
   window.mostrarCartaSuspensao(carta.html);
   toast("Suspensão efetivada. A carta de suspensão foi emitida, o título foi cancelado no Sienge e os documentos foram gravados na unidade.");
+  // E-mail ao cliente pelo template de suspensão da Central de e-mail (WeSend, carta anexa). Falha não desfaz a suspensão.
+  if (window.CentralEmailApp && typeof window.CentralEmailApp.enviarSuspensao === "function" && cartaFile) {
+    try {
+      const em = await window.CentralEmailApp.enviarSuspensao({
+        customerId: customerId, saleId: saleId, cartaFile: cartaFile,
+        cliente: { customerName: st.name, costCenterId: st.cc, unitName: st.unit, saleId: saleId }
+      });
+      if (em.status === "enviado") toast("E-mail de suspensão enviado ao cliente pela WeSend (template \"" + em.template + "\"), com a carta anexa.");
+      else if (em.status === "sem-template") toast("Suspensão sem e-mail ao cliente: " + em.erro, "erro");
+      else toast("A suspensão foi efetivada, mas o e-mail ao cliente não saiu: " + (em.erro || "erro"), "erro");
+    } catch (e) {
+      toast("A suspensão foi efetivada, mas o e-mail ao cliente não saiu: " + ((e && e.message) || e), "erro");
+    }
+  }
 };
 
 // ----------------------------------------------------
@@ -48054,7 +50431,7 @@ window.gerarTermoSuspensaoPdf = async function(customerId, saleId, opts) {
           "12300": "CERQUEIRA CESAR - BELA VISTA 2",
           "13100": "BOITUVA - RESERVA DNA",
           "15200": "AVARÉ - QUINTA DO LAGO",
-          "15300": "AVARÉ - VILLA DO LAGO",
+          "15300": "ITU - RESERVA ALTAVISTA I",
           "16100": "PARDINHO - NONA INES",
           "16200": "PARDINHO - NONA INES 2",
           "16103": "ITATINGA - NOVO HORIZONTE",
@@ -50348,6 +52725,9 @@ async function loadRenegotiationHistory(customerId, saleId) {
 
     // Limpar badges pendentes
     document.querySelectorAll(".renegotiation-warning-badge").forEach(el => el.remove());
+    // Começa desbloqueado; o trecho do acordo quebrado abaixo bloqueia quando for o caso (não herda o bloqueio do cliente anterior).
+    window._renegBloqueioCtx = { customerId: String(customerId || ""), saleId: String(saleId || ""), msg: "", bloqueado: false };
+    if (typeof window.renegAplicarBloqueioBotao === "function") window.renegAplicarBloqueioBotao();
 
     if (events.length > 0) {
         // Filtrar apenas eventos reais (api ou lacunas não-carência) para a data da "última renegociação"
@@ -50386,22 +52766,10 @@ async function loadRenegotiationHistory(customerId, saleId) {
                 let canBypass = profile === 'Supervisor' || profile === 'Gerente';
                 const blockMsg = `Nova renegociação bloqueada: acordo anterior quebrado há ${monthsAgo} ${monthsAgo === 1 ? "mês" : "meses"} (mínimo: ${blockMonths} meses).`;
 
-                if (btnRenegotiate) {
-                    if (monthsAgo < blockMonths && !canBypass) {
-                        window._renegotiationBlockedMsg = blockMsg;
-                        btnRenegotiate.disabled = true;
-                        btnRenegotiate.style.opacity = '0.5';
-                        btnRenegotiate.style.cursor = 'not-allowed';
-                        btnRenegotiate.title = blockMsg;
-                        btnRenegotiate.onclick = (e) => { e.preventDefault(); e.stopPropagation(); alert(blockMsg); return false; };
-                    } else {
-                        window._renegotiationBlockedMsg = "";
-                        btnRenegotiate.disabled = false;
-                        btnRenegotiate.style.opacity = '1';
-                        btnRenegotiate.style.cursor = 'pointer';
-                        btnRenegotiate.title = '';
-                    }
-                }
+                // 02/12/2026: bloqueado, o botão pede liberação ao gestor do cadastro do operador (exceção por título).
+                // Liberado pelo gestor, destrava só este título (renegAplicarBloqueioBotao).
+                window._renegBloqueioCtx = { customerId: String(customerId || ""), saleId: String(saleId || ""), msg: blockMsg, bloqueado: monthsAgo < blockMonths && !canBypass };
+                if (btnRenegotiate) window.renegAplicarBloqueioBotao();
 
                 const createBadge = () => {
                     const badge = document.createElement("button");
@@ -50420,12 +52788,16 @@ async function loadRenegotiationHistory(customerId, saleId) {
                     return badge;
                 };
 
-                if (btnRenegotiate) {
+                // 04/12/2026: passado o prazo mínimo entre acordos (hoje 24 meses), o acordo quebrado não trava mais
+                // nada e o aviso some da ficha e da renegociação.
+                const avisoQuebrado = monthsAgo < blockMonths;
+                if (btnRenegotiate && avisoQuebrado) {
                     const b1 = createBadge();
-                    b1.style.marginRight = "15px";
-                    btnRenegotiate.parentNode.insertBefore(b1, btnRenegotiate);
+                    // 03/12/2026: fica junto dos botões de informação, antes do separador das ações (Renegociar / Distrato).
+                    const sep = btnRenegotiate.parentNode.querySelector(".ficha-acoes-sep");
+                    btnRenegotiate.parentNode.insertBefore(b1, sep || btnRenegotiate);
                 }
-                if (btnBack) {
+                if (btnBack && avisoQuebrado) {
                     const b2 = createBadge();
                     btnBack.parentNode.insertBefore(b2, btnBack.nextSibling);
                 }
@@ -51364,6 +53736,321 @@ window.toggleRelacionamentoFilters = function() {
   if (emp) emp.disabled = hasNome || hasTel || hasEmail || hasDoc || hasTitulo || hasContrato;
   if (uni) uni.disabled = !hasEmp || hasNome || hasTel || hasEmail || hasDoc || hasTitulo || hasContrato;
   if (window.RelEmpPicker) window.RelEmpPicker.render();
+};
+
+/**
+ * Multi-seleção padrão (MlEmpresaFilter) com estado próprio — usado pelos filtros de Empresa / CC / Empreendimento.
+ * MlMultiSel.montar({ id, slot, label, items:[{id,label}], selectedIds, nouns, emptyLabel, onChange(ids) })
+ * Opcional: getItems(), getSelected(), onToggle(id,on), onAll(), onNone(), emptyMeansAll (padrão true), disabled,
+ *   largura ("100%" para ocupar o campo do formulário), literalAll (todos marcados mostra "N selecionado(s)").
+ * MlMultiSel.ativos(id) → null quando vazio ou todos marcados (= sem filtro); senão a lista de ids marcados.
+ */
+window.MlMultiSel = {
+  _st: {},
+
+  montar(cfg) {
+    if (!cfg || !cfg.id) return;
+    const prev = this._st[cfg.id];
+    const st = Object.assign({}, prev || {}, cfg);
+    const vivo = !!(prev && document.getElementById(cfg.id));
+    st.open = vivo ? !!prev.open : false;
+    st.query = vivo ? (prev.query || "") : "";
+    if (cfg.selectedIds) st.selected = cfg.selectedIds.map(String);
+    else if (!prev) st.selected = [];
+    this._st[cfg.id] = st;
+    this._bind(cfg.id);
+    this.render(cfg.id);
+  },
+
+  _items(id) {
+    const st = this._st[id];
+    if (!st) return [];
+    return (typeof st.getItems === "function" ? st.getItems() : st.items) || [];
+  },
+
+  get(id) {
+    const st = this._st[id];
+    if (!st) return [];
+    if (typeof st.getSelected === "function") return (st.getSelected() || []).map(String);
+    return (st.selected || []).slice();
+  },
+
+  /** Ids marcados que existem na lista; null = sem filtro (nada marcado ou todos marcados). */
+  ativos(id) {
+    const ids = new Set(this._items(id).map((x) => String(x.id)));
+    const sel = this.get(id).filter((x) => !ids.size || ids.has(x));
+    if (!sel.length) return null;
+    if (ids.size && sel.length >= ids.size) return null;
+    return sel;
+  },
+
+  set(id, ids, silent) {
+    const st = this._st[id];
+    if (!st) return;
+    st.selected = (ids || []).map(String);
+    this.atualizar(id);
+    if (!silent && typeof st.onChange === "function") st.onChange(this.get(id));
+  },
+
+  setItems(id, items) {
+    const st = this._st[id];
+    if (!st) return;
+    st.items = items || [];
+    const ok = new Set(st.items.map((x) => String(x.id)));
+    if (!st.getSelected) st.selected = (st.selected || []).filter((x) => ok.has(String(x)));
+    this.atualizar(id);
+  },
+
+  setDisabled(id, on) {
+    const st = this._st[id];
+    if (!st) return;
+    st.disabled = !!on;
+    if (on) { st.open = false; st.query = ""; }
+    this.atualizar(id);
+  },
+
+  _opts(id) {
+    const st = this._st[id];
+    return {
+      id,
+      label: st.label || "",
+      items: this._items(id),
+      selectedIds: this.get(id),
+      open: !!st.open,
+      query: st.query || "",
+      emptyMeansAll: st.emptyMeansAll !== false,
+      countMode: !!st.countMode,
+      nouns: st.nouns || null,
+      emptyLabel: st.emptyLabel || "",
+      extraClass: st.extraClass || "",
+      keepOrder: !!st.keepOrder,
+      literalAll: !!st.literalAll
+    };
+  },
+
+  _largura(id) {
+    const st = this._st[id];
+    const wrap = document.getElementById(id);
+    if (!st || !wrap || !st.largura) return;
+    wrap.style.width = st.largura;
+    wrap.style.maxWidth = "none";
+    wrap.style.minWidth = "0";
+    wrap.style.flex = "none";
+  },
+
+  _slot(id) {
+    const st = this._st[id];
+    if (!st) return null;
+    return typeof st.slot === "string" ? document.getElementById(st.slot) : st.slot;
+  },
+
+  render(id) {
+    const st = this._st[id];
+    const slot = this._slot(id);
+    if (!st || !slot || !window.MlEmpresaFilter) return;
+    slot.innerHTML = MlEmpresaFilter.html(this._opts(id));
+    this._largura(id);
+    const btn = slot.querySelector(".ml-emp-filter-btn");
+    if (btn) btn.disabled = !!st.disabled;
+    if (window.lucide) lucide.createIcons();
+  },
+
+  /** Atualiza botão e lista sem recriar o componente (mantém foco/rolagem). */
+  atualizar(id) {
+    const st = this._st[id];
+    if (!st || !window.MlEmpresaFilter) return;
+    const wrap = document.getElementById(id);
+    if (!wrap) { this.render(id); return; }
+    const o = this._opts(id);
+    wrap.classList.toggle("is-open", !!st.open);
+    const span = wrap.querySelector(".ml-emp-filter-btn span");
+    const txt = MlEmpresaFilter.buttonLabel(o.items, o.selectedIds, o.emptyMeansAll, o.countMode, o.nouns, o.emptyLabel, o.literalAll);
+    if (span) { span.textContent = txt; span.title = txt; }
+    const btn = wrap.querySelector(".ml-emp-filter-btn");
+    if (btn) btn.disabled = !!st.disabled;
+    const list = document.getElementById(id + "-list");
+    if (list) list.innerHTML = MlEmpresaFilter.listHtml(o);
+  },
+
+  _bind(id) {
+    if (!window.MlEmpresaFilter) return;
+    const self = this;
+    const changed = () => {
+      const st = self._st[id];
+      if (st && typeof st.onChange === "function") st.onChange(self.get(id));
+    };
+    MlEmpresaFilter.bind(id, {
+      toggleOpen() {
+        const st = self._st[id];
+        if (!st || st.disabled) return;
+        st.open = !st.open;
+        if (!st.open) st.query = "";
+        self.atualizar(id);
+        if (st.open) {
+          const inp = document.getElementById(id + "-search");
+          if (inp) { inp.value = ""; try { inp.focus(); } catch (e) {} }
+        }
+      },
+      close() {
+        const st = self._st[id];
+        if (!st) return;
+        st.open = false;
+        st.query = "";
+        const inp = document.getElementById(id + "-search");
+        if (inp) inp.value = "";
+        self.atualizar(id);
+      },
+      setQuery(q) {
+        const st = self._st[id];
+        if (!st) return;
+        st.query = q || "";
+        const list = document.getElementById(id + "-list");
+        if (list) list.innerHTML = MlEmpresaFilter.listHtml(self._opts(id));
+      },
+      toggleId(itemId, on) {
+        const st = self._st[id];
+        if (!st) return;
+        const sid = String(itemId);
+        if (typeof st.onToggle === "function") {
+          st.onToggle(sid, !!on);
+          self.atualizar(id);
+          return;
+        }
+        const cur = (st.selected || []).filter((x) => x !== sid);
+        st.selected = on ? cur.concat(sid) : cur;
+        self.atualizar(id);
+        changed();
+      },
+      selectAll() {
+        const st = self._st[id];
+        if (!st) return;
+        if (typeof st.onAll === "function") { st.onAll(); self.atualizar(id); return; }
+        st.selected = self._items(id).map((x) => String(x.id));
+        self.atualizar(id);
+        changed();
+      },
+      selectNone() {
+        const st = self._st[id];
+        if (!st) return;
+        if (typeof st.onNone === "function") { st.onNone(); self.atualizar(id); return; }
+        st.selected = [];
+        self.atualizar(id);
+        changed();
+      }
+    });
+  }
+};
+
+/**
+ * Escolha única no visual MlEmpresaFilter espelhando um <select> oculto (o select segue como fonte do valor
+ * e dispara o "change" de sempre). Mesmo padrão do RelEmpPicker (Buscar Cliente).
+ * window.mlEspelharSelect({ id, selectId, slotId, label, nouns, vazio }) → { render() }
+ */
+window.mlEspelharSelect = function(cfg) {
+  window._mlEspelhos = window._mlEspelhos || {};
+  if (window._mlEspelhos[cfg.id]) return window._mlEspelhos[cfg.id];
+  const p = {
+    open: false,
+    query: "",
+    bound: false,
+    select() { return document.getElementById(cfg.selectId); },
+    items() {
+      const sel = this.select();
+      if (!sel) return [];
+      return Array.from(sel.options)
+        .filter((o) => o.value !== "")
+        .map((o) => ({ id: String(o.value), label: String(o.textContent || "").trim().toUpperCase() }));
+    },
+    opts() {
+      const sel = this.select();
+      return {
+        id: cfg.id,
+        label: cfg.label || "Empreendimento",
+        items: this.items(),
+        selectedIds: sel && sel.value ? [String(sel.value)] : [],
+        open: this.open,
+        query: this.query,
+        single: true,
+        keepOrder: true,
+        emptyMeansAll: false,
+        nouns: cfg.nouns || { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." }
+      };
+    },
+    bind() {
+      if (this.bound || !window.MlEmpresaFilter) return;
+      this.bound = true;
+      const self = this;
+      MlEmpresaFilter.bind(cfg.id, {
+        toggleOpen() {
+          const sel = self.select();
+          if (sel && sel.disabled) return;
+          self.open = !self.open;
+          if (!self.open) self.query = "";
+          self.render();
+        },
+        close() { self.open = false; self.query = ""; self.render(); },
+        setQuery(q) {
+          self.query = q || "";
+          const list = document.getElementById(cfg.id + "-list");
+          if (list) list.innerHTML = MlEmpresaFilter.listHtml(self.opts());
+        },
+        toggleId(itemId, on) {
+          const sel = self.select();
+          if (!sel) return;
+          self.open = false;
+          self.query = "";
+          const novo = on ? String(itemId) : "";
+          if (String(sel.value) !== novo) {
+            sel.value = novo;
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          self.render();
+        },
+        selectNone() {
+          const sel = self.select();
+          if (!sel) return;
+          self.open = false;
+          if (sel.value !== "") {
+            sel.value = "";
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          self.render();
+        }
+      });
+    },
+    observar() {
+      const sel = this.select();
+      if (!sel || sel._mlEspelhoObs || typeof MutationObserver !== "function") return;
+      sel._mlEspelhoObs = true;
+      new MutationObserver(() => this.render()).observe(sel, { childList: true, attributes: true, attributeFilter: ["disabled"] });
+    },
+    render() {
+      const slot = document.getElementById(cfg.slotId);
+      const sel = this.select();
+      if (!slot || !sel || !window.MlEmpresaFilter) return;
+      this.bind();
+      this.observar();
+      if (sel.disabled) { this.open = false; this.query = ""; }
+      slot.innerHTML = MlEmpresaFilter.html(this.opts());
+      const wrap = document.getElementById(cfg.id);
+      if (wrap) { wrap.style.width = "100%"; wrap.style.maxWidth = "none"; wrap.style.minWidth = "0"; wrap.style.flex = "none"; }
+      const btn = slot.querySelector(".ml-emp-filter-btn");
+      if (btn) {
+        btn.disabled = !!sel.disabled;
+        if (!sel.value) {
+          const span = btn.querySelector("span");
+          if (span) span.textContent = this.items().length ? (cfg.vazio || "Selecione...") : "Carregando empreendimentos...";
+        }
+      }
+      if (window.lucide) lucide.createIcons();
+      if (this.open) {
+        const input = document.getElementById(cfg.id + "-search");
+        if (input) { input.focus(); const len = input.value.length; input.setSelectionRange(len, len); }
+      }
+    }
+  };
+  window._mlEspelhos[cfg.id] = p;
+  return p;
 };
 
 /** Empreendimento da Buscar Cliente no padrão Integra (busca + escolha única); o <select> oculto segue como fonte do valor. */
@@ -52830,6 +55517,9 @@ window.openGestaoDocumentoMenu = function(ctx) {
           <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('quitacao')">
             <i data-lucide="badge-check"></i> Termo de quitação
           </button>
+          <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('averbacao')">
+            <i data-lucide="stamp"></i> Averbação de quitação em matrícula
+          </button>
         </div>
         <footer>
           <button type="button" class="btn btn-cancel" onclick="closeGestaoDocumentoMenu()">Cancelar</button>
@@ -52839,7 +55529,7 @@ window.openGestaoDocumentoMenu = function(ctx) {
   }
   overlay._ctx = ctx || {};
   const list = overlay.querySelector(".moura-gestao-docs-list");
-  if (list && !list.querySelector("[onclick*=\"escolherGestaoDocumento('permuta')\"]")) {
+  if (list && !list.querySelector("[onclick*=\"escolherGestaoDocumento('averbacao')\"]")) {
     list.innerHTML = `
           <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('aditamento')">
             <i data-lucide="file-plus"></i> Aditamento
@@ -52861,6 +55551,9 @@ window.openGestaoDocumentoMenu = function(ctx) {
           </button>
           <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('quitacao')">
             <i data-lucide="badge-check"></i> Termo de quitação
+          </button>
+          <button type="button" class="moura-gestao-docs-item" onclick="escolherGestaoDocumento('averbacao')">
+            <i data-lucide="stamp"></i> Averbação de quitação em matrícula
           </button>`;
   }
   if (list) {
@@ -52890,6 +55583,9 @@ window._gestaoDocBloqueio = function(tipo, status) {
   if (!s) return "";
   if (tipo === "aditamento" && (quitado || distratado)) {
     return "O aditamento só pode ser feito em contrato ativo (status atual: " + status + ").";
+  }
+  if (tipo === "averbacao" && !quitado) {
+    return "A averbação de quitação só pode ser gerada para título quitado (status atual: " + status + ").";
   }
   if (tipo === "quitacao" && !quitado) {
     return "O termo de quitação só pode ser gerado para título quitado (status atual: " + status + ").";
@@ -53008,6 +55704,19 @@ window.escolherGestaoDocumento = function(tipo) {
 
   if ((tipo === "terceiros" || tipo === "vencimento") && window.RelacionamentoApp && typeof RelacionamentoApp.abrirDocModal === "function") {
     RelacionamentoApp.abrirDocModal(tipo, {
+      titulo: titulo && String(titulo) !== "—" ? (String(titulo).replace(/\D/g, "") || String(titulo)) : "",
+      contrato: contractNumber ? String(contractNumber).trim() : "",
+      nome: customerName ? String(customerName).trim() : "",
+      customerId: customerId,
+      contractId: contractId,
+      unidade: ctx.unidade || "",
+      empreendimento: ctx.empreendimento || "",
+      status: ctx.status || ""
+    });
+    return;
+  }
+  if (tipo === "averbacao" && window.RelacionamentoApp && typeof RelacionamentoApp.abrirAverbacaoDireto === "function") {
+    RelacionamentoApp.abrirAverbacaoDireto({
       titulo: titulo && String(titulo) !== "—" ? (String(titulo).replace(/\D/g, "") || String(titulo)) : "",
       contrato: contractNumber ? String(contractNumber).trim() : "",
       nome: customerName ? String(customerName).trim() : "",
@@ -54941,59 +57650,8 @@ window.initAdvFiltersUI = function() {
             }
 
             // Lógica de cruzamento avançado (Empresa <-> CCusto <-> Cidade)
-            if (container && ['adv-dropdown-empresa-container', 'adv-dropdown-ccusto-container', 'adv-dropdown-cidade-container'].includes(container.id)) {
-                
-                const selEmp = Array.from(document.querySelectorAll('#adv-dropdown-empresa-container input[type="checkbox"]:checked')).map(cb => cb.value);
-                const selCc = Array.from(document.querySelectorAll('#adv-dropdown-ccusto-container input[type="checkbox"]:checked')).map(cb => cb.value);
-                const selCid = Array.from(document.querySelectorAll('#adv-dropdown-cidade-container input[type="checkbox"]:checked')).map(cb => cb.value);
-
-                const validEmp = new Set();
-                const validCc = new Set();
-                const validCid = new Set();
-
-                if (window.advFiltersMapLinks) {
-                    window.advFiltersMapLinks.forEach(link => {
-                        const matchEmp = selEmp.length === 0 || selEmp.includes(link.empresa);
-                        const matchCc = selCc.length === 0 || selCc.includes(link.ccusto);
-                        const matchCid = selCid.length === 0 || selCid.includes(link.cidade);
-
-                        if (matchCc && matchCid) validEmp.add(link.empresa);
-                        if (matchEmp && matchCid) validCc.add(link.ccusto);
-                        if (matchEmp && matchCc) validCid.add(link.cidade);
-                    });
-                }
-
-                const updateContainer = (id, validSet) => {
-                    const c = document.getElementById(id);
-                    if (!c) return;
-                    const searchInput = c.querySelector('.adv-dropdown-search input');
-                    const term = searchInput ? searchInput.value.toLowerCase() : '';
-                    
-                    c.querySelectorAll('.adv-dropdown-item').forEach(item => {
-                        const val = item.querySelector('input').value;
-                        const isGloballyEmpty = selEmp.length === 0 && selCc.length === 0 && selCid.length === 0;
-                        
-                        if (isGloballyEmpty || validSet.has(val)) {
-                            item.classList.remove('hidden-by-empresa');
-                            const text = item.querySelector('span').innerText.toLowerCase();
-                            item.style.display = (!term || text.includes(term)) ? 'flex' : 'none';
-                        } else {
-                            item.classList.add('hidden-by-empresa');
-                            item.style.display = 'none';
-                            const cb = item.querySelector('input');
-                            if (cb.checked) {
-                                cb.checked = false;
-                                const btnSpan = c.querySelector('.adv-dropdown-btn span');
-                                const count = c.querySelectorAll('input[type="checkbox"]:checked').length;
-                                if (btnSpan) btnSpan.innerText = count > 0 ? `${count} selecionado(s)` : 'Todos';
-                            }
-                        }
-                    });
-                };
-
-                updateContainer('adv-dropdown-empresa-container', validEmp);
-                updateContainer('adv-dropdown-ccusto-container', validCc);
-                updateContainer('adv-dropdown-cidade-container', validCid);
+            if (container && container.id === 'adv-dropdown-cidade-container') {
+                window.advFiltersCruzar();
             }
         }
     });
@@ -55002,6 +57660,60 @@ window.initAdvFiltersUI = function() {
 document.addEventListener('DOMContentLoaded', () => {
     window.initAdvFiltersUI();
 });
+
+/** Cruzamento Empresa <-> CCusto <-> Cidade. Empresa e CC usam MlEmpresaFilter (MlMultiSel); Cidade segue no dropdown antigo. */
+window.advFiltersCruzar = function() {
+    const MS = window.MlMultiSel;
+    const selEmp = MS ? MS.get('adv-filtro-empresa') : [];
+    const selCc = MS ? MS.get('adv-filtro-ccusto') : [];
+    const selCid = Array.from(document.querySelectorAll('#adv-dropdown-cidade-container input[type="checkbox"]:checked')).map(cb => cb.value);
+
+    const validEmp = new Set();
+    const validCc = new Set();
+    const validCid = new Set();
+    if (window.advFiltersMapLinks) {
+        window.advFiltersMapLinks.forEach(link => {
+            const matchEmp = selEmp.length === 0 || selEmp.includes(link.empresa);
+            const matchCc = selCc.length === 0 || selCc.includes(link.ccusto);
+            const matchCid = selCid.length === 0 || selCid.includes(link.cidade);
+            if (matchCc && matchCid) validEmp.add(link.empresa);
+            if (matchEmp && matchCid) validCc.add(link.ccusto);
+            if (matchEmp && matchCc) validCid.add(link.cidade);
+        });
+    }
+    const isGloballyEmpty = selEmp.length === 0 && selCc.length === 0 && selCid.length === 0;
+
+    // Itens fora do cruzamento somem da lista e são desmarcados (igual ao dropdown antigo).
+    if (MS) {
+        const empAll = window._advEmpItemsAll || [];
+        const ccAll = window._advCcItemsAll || [];
+        MS.setItems('adv-filtro-empresa', isGloballyEmpty ? empAll : empAll.filter(i => validEmp.has(String(i.id))));
+        MS.setItems('adv-filtro-ccusto', isGloballyEmpty ? ccAll : ccAll.filter(i => validCc.has(String(i.id))));
+    }
+
+    const c = document.getElementById('adv-dropdown-cidade-container');
+    if (!c) return;
+    const searchInput = c.querySelector('.adv-dropdown-search input');
+    const term = searchInput ? searchInput.value.toLowerCase() : '';
+    c.querySelectorAll('.adv-dropdown-item').forEach(item => {
+        const val = item.querySelector('input').value;
+        if (isGloballyEmpty || validCid.has(val)) {
+            item.classList.remove('hidden-by-empresa');
+            const text = item.querySelector('span').innerText.toLowerCase();
+            item.style.display = (!term || text.includes(term)) ? 'flex' : 'none';
+        } else {
+            item.classList.add('hidden-by-empresa');
+            item.style.display = 'none';
+            const cb = item.querySelector('input');
+            if (cb.checked) {
+                cb.checked = false;
+                const btnSpan = c.querySelector('.adv-dropdown-btn span');
+                const count = c.querySelectorAll('input[type="checkbox"]:checked').length;
+                if (btnSpan) btnSpan.innerText = count > 0 ? `${count} selecionado(s)` : 'Todos';
+            }
+        }
+    });
+};
 
 window.openAdvFiltersModal = function(context = 'fila') {
     window.currentAdvFilterContext = context;
@@ -55098,11 +57810,28 @@ window.openAdvFiltersModal = function(context = 'fila') {
         const opItems = Array.from(operators).sort().map(o => ({id: o, label: o}));
         renderDropdown('adv-dropdown-operador-container', opItems, window.advFilters.operador);
 
-        const compItems = Array.from(companies.entries()).map(([k,v]) => ({id: k, label: String(v).toUpperCase()})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
-        renderDropdown('adv-dropdown-empresa-container', compItems, window.advFilters.empresa);
-
-        const ccItems = Array.from(ccustos.entries()).map(([k,v]) => ({id: k, label: v.label, companyId: v.companyId})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
-        renderDropdown('adv-dropdown-ccusto-container', ccItems, window.advFilters.ccusto, true);
+        const compItems = Array.from(companies.entries()).map(([k,v]) => ({id: String(k), label: String(v).toUpperCase()})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
+        const ccItems = Array.from(ccustos.entries()).map(([k,v]) => ({id: String(k), label: String(v.label).toUpperCase(), companyId: v.companyId})).sort((a,b)=> parseInt(a.id) - parseInt(b.id));
+        window._advEmpItemsAll = compItems;
+        window._advCcItemsAll = ccItems;
+        if (window.MlMultiSel) {
+            const comum = { largura: '100%', literalAll: true, keepOrder: true, onChange: () => window.advFiltersCruzar() };
+            window.MlMultiSel.montar(Object.assign({
+                id: 'adv-filtro-empresa',
+                slot: 'adv-dropdown-empresa-container',
+                label: 'Empresas',
+                items: compItems,
+                selectedIds: (window.advFilters.empresa || []).map(String)
+            }, comum));
+            window.MlMultiSel.montar(Object.assign({
+                id: 'adv-filtro-ccusto',
+                slot: 'adv-dropdown-ccusto-container',
+                label: 'Centros de Custo',
+                items: ccItems,
+                selectedIds: (window.advFilters.ccusto || []).map(String),
+                nouns: { singular: 'centro de custo', plural: 'centros de custo', noMatch: 'Nenhum centro de custo com esse nome.' }
+            }, comum));
+        }
 
         const isSubjudiceCtx = context === 'subjudice';
         const isZeropaidCtx = context === 'zeropaid';
@@ -55197,8 +57926,7 @@ window.openAdvFiltersModal = function(context = 'fila') {
                 (window.advFilters.ccusto && window.advFilters.ccusto.length > 0) || 
                 (window.advFilters.cidade && window.advFilters.cidade.length > 0)) {
                 
-                const firstCb = document.querySelector('#adv-dropdown-empresa-container .adv-dropdown-item input[type="checkbox"]');
-                if (firstCb) firstCb.dispatchEvent(new Event('change', { bubbles: true }));
+                window.advFiltersCruzar();
             }
         }, 100);
         
@@ -55311,8 +58039,8 @@ window.applyAdvFilters = async function(keepOpen = false) {
     };
 
     window.advFilters.cidade = getDropdown('adv-dropdown-cidade-container');
-    window.advFilters.empresa = getDropdown('adv-dropdown-empresa-container');
-    window.advFilters.ccusto = getDropdown('adv-dropdown-ccusto-container');
+    window.advFilters.empresa = window.MlMultiSel ? window.MlMultiSel.get('adv-filtro-empresa') : [];
+    window.advFilters.ccusto = window.MlMultiSel ? window.MlMultiSel.get('adv-filtro-ccusto') : [];
     window.advFilters.operador = getDropdown('adv-dropdown-operador-container');
     
     // Sincronizar visualmente as abas de operador (filtros rápidos)
@@ -55479,6 +58207,11 @@ window.clearAdvFilters = function() {
     
     document.querySelectorAll('.adv-dropdown-container input[type="checkbox"]').forEach(cb => cb.checked = false);
     document.querySelectorAll('.adv-dropdown-btn span').forEach(s => s.innerText = 'Todos');
+    if (window.MlMultiSel) {
+        window.MlMultiSel.set('adv-filtro-empresa', [], true);
+        window.MlMultiSel.set('adv-filtro-ccusto', [], true);
+        window.advFiltersCruzar();
+    }
 
     window.applyAdvFilters(true);
 };
@@ -55873,6 +58606,7 @@ window.SYNC_KEYS = [
     "crm_honorarios_internos_pct",
     "crm_compromissario_configs",
     "crm_compromissario_cessao_v1",
+    "crm_compromissario_empreendimentos_v1",
     "crm_compras_prazo_lancamento_v1",
     "crm_engenharia_acompanhamento_obra",
     "crm_moura_valor_padrao_m2",
@@ -56500,8 +59234,10 @@ window.storeEmpresasCustomMerged = function(merged) {
 };
 
 window.mergePlanoVisoes = function(localStr, cloudStr) {
-  const local = localStr || "";
-  const cloud = cloudStr || "";
+  // 02/12/2026: a nuvem pode vir como lista (jsonb), não texto; vira texto antes de comparar.
+  const texto = (v) => (v && typeof v === "object") ? JSON.stringify(v) : (v || "");
+  const local = texto(localStr);
+  const cloud = texto(cloudStr);
   if (!cloud) return local || "[]";
   if (!local) return cloud;
   const lN = window.planoVisoesAccountCount(local);
@@ -56529,10 +59265,14 @@ window.cityOpsLooksForcedDefault = function(op) {
 };
 
 window.mergeCityAssignmentRules = function(localStr, cloudStr) {
-  let local = {};
-  let cloud = {};
-  try { local = JSON.parse(localStr || "{}") || {}; } catch (e) { local = {}; }
-  try { cloud = JSON.parse(cloudStr || "{}") || {}; } catch (e) { cloud = {}; }
+  // 02/12/2026: no Supabase as regras ficam como objeto (jsonb), não texto. JSON.parse(objeto) falhava em silêncio,
+  // a nuvem era ignorada e a tela ficava com a cópia antiga do navegador (Itu voltava sem operador).
+  const ler = (v) => {
+    if (v && typeof v === "object") return v;
+    try { return JSON.parse(v || "{}") || {}; } catch (e) { return {}; }
+  };
+  const local = ler(localStr);
+  const cloud = ler(cloudStr);
   const merged = {};
   const cityBucket = {};
   const addCity = function(key, rule, source) {
@@ -56778,6 +59518,17 @@ window.syncGlobalConfigFromFirebase = async function() {
                 }
                 if (k === "crm_compromissario_cessao_v1" && typeof window.mergeCompromissarioCessao === "function") {
                     const merged = window.mergeCompromissarioCessao(localStorage.getItem(k), globalData[k] || "{}");
+                    if (merged && merged !== (localStorage.getItem(k) || "")) {
+                        _originalSetItem.call(localStorage, k, merged);
+                        changed = true;
+                    }
+                    if (merged && merged !== (globalData[k] || "") && window.forceUploadLocalConfig) {
+                        setTimeout(() => window.forceUploadLocalConfig(true), 1500);
+                    }
+                    return;
+                }
+                if (k === "crm_compromissario_empreendimentos_v1" && typeof window.mergeCompromissarioEmpreendimentos === "function") {
+                    const merged = window.mergeCompromissarioEmpreendimentos(localStorage.getItem(k), globalData[k] || "{}");
                     if (merged && merged !== (localStorage.getItem(k) || "")) {
                         _originalSetItem.call(localStorage, k, merged);
                         changed = true;
@@ -57040,7 +59791,9 @@ window.syncGlobalConfigFromFirebase = async function() {
                         return;
                     }
                     if (k === "crm_moura_rules") {
-                        const merged = window.mergeCityAssignmentRules(localStorage.getItem(k), globalData[k]);
+                        // Junta a nuvem com as regras da tela (não com o disco, que pode estar desatualizado).
+                        const localRegras = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : localStorage.getItem(k);
+                        const merged = window.mergeCityAssignmentRules(localRegras, globalData[k]);
                         if (merged !== localStorage.getItem(k)) {
                             _originalSetItem.call(localStorage, k, merged);
                             try { AppState.rules = JSON.parse(merged); } catch (e) {}
@@ -57217,7 +59970,8 @@ window.syncGlobalConfigFromFirebase = async function() {
     }
 };
 
-window.forceUploadLocalConfig = async function(silent = true) {
+window.forceUploadLocalConfig = async function(silent = true, opcoes) {
+    const lancarErro = !!(opcoes && opcoes.lancarErro);
     if (window._forceUploadBusy) {
         window._forceUploadAgain = true;
         return;
@@ -57248,6 +60002,10 @@ window.forceUploadLocalConfig = async function(silent = true) {
             const mergedProc = window.crmFinanciamentosMesclar(payload.crm_moura_financiamentos_proc || "{}", cloud.crm_moura_financiamentos_proc || "{}");
             if (mergedProc && mergedProc !== "{}") payload.crm_moura_financiamentos_proc = mergedProc;
           }
+          if (typeof window.visoesAtuaisTexto === "function") {
+            const vm = window.visoesAtuaisTexto();
+            if (vm) payload.crm_plano_visoes_v2 = vm;
+          }
           if (payload.crm_plano_visoes_v2 && cloud.crm_plano_visoes_v2) {
             payload.crm_plano_visoes_v2 = window.mergePlanoVisoes(payload.crm_plano_visoes_v2, cloud.crm_plano_visoes_v2);
           } else if (!payload.crm_plano_visoes_v2 && cloud.crm_plano_visoes_v2) {
@@ -57277,6 +60035,17 @@ window.forceUploadLocalConfig = async function(silent = true) {
               try { _originalSetItem.call(localStorage, "crm_compromissario_cessao_v1", payload.crm_compromissario_cessao_v1); } catch (e) {}
             } else if (!payload.crm_compromissario_cessao_v1 && cloud.crm_compromissario_cessao_v1) {
               payload.crm_compromissario_cessao_v1 = cloud.crm_compromissario_cessao_v1;
+            }
+          }
+          if (payload.crm_compromissario_empreendimentos_v1 || cloud.crm_compromissario_empreendimentos_v1) {
+            if (typeof window.mergeCompromissarioEmpreendimentos === "function") {
+              payload.crm_compromissario_empreendimentos_v1 = window.mergeCompromissarioEmpreendimentos(
+                payload.crm_compromissario_empreendimentos_v1 || "{}",
+                cloud.crm_compromissario_empreendimentos_v1 || "{}"
+              );
+              try { _originalSetItem.call(localStorage, "crm_compromissario_empreendimentos_v1", payload.crm_compromissario_empreendimentos_v1); } catch (e) {}
+            } else if (!payload.crm_compromissario_empreendimentos_v1 && cloud.crm_compromissario_empreendimentos_v1) {
+              payload.crm_compromissario_empreendimentos_v1 = cloud.crm_compromissario_empreendimentos_v1;
             }
           }
           if (payload.crm_compras_prazo_lancamento_v1 || cloud.crm_compras_prazo_lancamento_v1) {
@@ -57360,11 +60129,19 @@ window.forceUploadLocalConfig = async function(silent = true) {
               }
             } catch (e) {}
           }
+          const regrasMem = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : "";
+          if (regrasMem) payload.crm_moura_rules = regrasMem;
           if (payload.crm_moura_rules || cloud.crm_moura_rules) {
             payload.crm_moura_rules = window.mergeCityAssignmentRules(
               payload.crm_moura_rules || "{}",
               cloud.crm_moura_rules || "{}"
             );
+            // 01/12/2026: o envio leu as regras no início; se o operador foi trocado enquanto lia a nuvem, a cópia
+            // antiga sobrescrevia a escolha (Itu voltava sem operador). Junta de novo com as regras da tela agora.
+            try {
+              const agora = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : localStorage.getItem("crm_moura_rules");
+              if (agora) payload.crm_moura_rules = window.mergeCityAssignmentRules(agora, payload.crm_moura_rules);
+            } catch (e) {}
             try { _originalSetItem.call(localStorage, "crm_moura_rules", payload.crm_moura_rules); } catch (e) {}
             try { AppState.rules = JSON.parse(payload.crm_moura_rules); } catch (e) {}
           }
@@ -57410,6 +60187,7 @@ window.forceUploadLocalConfig = async function(silent = true) {
             console.log("Configurações locais enviadas para nuvem com sucesso.");
         }
     } catch(e) {
+        if (lancarErro) { window._forceUploadBusy = false; throw e; }
         if (!silent) alert("Erro ao enviar: " + e.message);
         else console.error("Erro ao enviar (forceUploadLocalConfig):", e);
     } finally {
@@ -57538,6 +60316,26 @@ function _originalSetItem(key, value) {
     }
 }
 window._originalSetItem = _originalSetItem;
+
+/* 01/12/2026: com o armazenamento do navegador cheio, gravar crm_moura_rules falhava sem aviso e os envios liam a cópia
+   antiga do disco: o operador escolhido na Atribuição por Cidades (Itu) sumia e a versão antiga voltava para a nuvem.
+   As regras que valem são as da memória da tela (AppState.rules); o disco só serve quando a memória ainda está vazia. */
+window.regrasAtuaisTexto = function() {
+    try {
+        const r = window.AppState && AppState.rules;
+        if (r && typeof r === "object" && Object.keys(r).some((k) => String(k).indexOf("CID_") === 0)) return JSON.stringify(r);
+    } catch (e) {}
+    try { return localStorage.getItem("crm_moura_rules") || ""; } catch (e) { return ""; }
+};
+
+/* Mesmo cuidado para as visões do DFC (Plano Financeiro e Visões): vale a memória da tela quando ela existe. */
+window.visoesAtuaisTexto = function() {
+    try {
+        const PF = typeof PlanoFinanceiroApp !== "undefined" ? PlanoFinanceiroApp : null;
+        if (PF && Array.isArray(PF.visoes) && PF.visoes.length) return JSON.stringify(PF.visoes);
+    } catch (e) {}
+    try { return localStorage.getItem("crm_plano_visoes_v2") || ""; } catch (e) { return ""; }
+};
 localStorage.setItem = function(key, value) {
     if (!_originalSetItem(key, value)) return;
     
@@ -57617,9 +60415,22 @@ localStorage.setItem = function(key, value) {
                     try {
                       const snap = await window.DadosNucleo.lerConfig("global");
                       const cloud = snap && snap.exists() ? (snap.data() || {}) : {};
+                      // 01/12/2026: este envio mandava as regras de cidade direto do disco, sem juntar com a nuvem.
+                      // Com o disco desatualizado (armazenamento cheio), apagava o operador recém-escolhido (Itu).
+                      if (typeof window.mergeCityAssignmentRules === "function") {
+                        const regrasMem = typeof window.regrasAtuaisTexto === "function" ? window.regrasAtuaisTexto() : (payload.crm_moura_rules || "");
+                        if (regrasMem || cloud.crm_moura_rules) {
+                          payload.crm_moura_rules = window.mergeCityAssignmentRules(regrasMem || "{}", cloud.crm_moura_rules || "{}");
+                          try { AppState.rules = JSON.parse(payload.crm_moura_rules); } catch (e) {}
+                        }
+                      }
                       if (typeof window.crmFinanciamentosMesclar === "function") {
                         const mergedProc = window.crmFinanciamentosMesclar(payload.crm_moura_financiamentos_proc || "{}", cloud.crm_moura_financiamentos_proc || "{}");
                         if (mergedProc && mergedProc !== "{}") payload.crm_moura_financiamentos_proc = mergedProc;
+                      }
+                      if (typeof window.visoesAtuaisTexto === "function") {
+                        const vm = window.visoesAtuaisTexto();
+                        if (vm) payload.crm_plano_visoes_v2 = vm;
                       }
                       if (payload.crm_plano_visoes_v2 && cloud.crm_plano_visoes_v2) {
                         payload.crm_plano_visoes_v2 = window.mergePlanoVisoes(payload.crm_plano_visoes_v2, cloud.crm_plano_visoes_v2);
@@ -57651,6 +60462,16 @@ localStorage.setItem = function(key, value) {
                           );
                         } else if (!payload.crm_compromissario_cessao_v1 && cloud.crm_compromissario_cessao_v1) {
                           payload.crm_compromissario_cessao_v1 = cloud.crm_compromissario_cessao_v1;
+                        }
+                      }
+                      if (payload.crm_compromissario_empreendimentos_v1 || cloud.crm_compromissario_empreendimentos_v1) {
+                        if (typeof window.mergeCompromissarioEmpreendimentos === "function") {
+                          payload.crm_compromissario_empreendimentos_v1 = window.mergeCompromissarioEmpreendimentos(
+                            payload.crm_compromissario_empreendimentos_v1 || "{}",
+                            cloud.crm_compromissario_empreendimentos_v1 || "{}"
+                          );
+                        } else if (!payload.crm_compromissario_empreendimentos_v1 && cloud.crm_compromissario_empreendimentos_v1) {
+                          payload.crm_compromissario_empreendimentos_v1 = cloud.crm_compromissario_empreendimentos_v1;
                         }
                       }
                       if (payload.crm_compras_prazo_lancamento_v1 || cloud.crm_compras_prazo_lancamento_v1) {
@@ -59171,9 +61992,15 @@ window.closeMapaJuridico = function() {
   window._mapaJuridicoReturn = false;
   const overlay = document.getElementById("mapa-juridico-overlay");
   if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+  // 03/12/2026: aberto pelo menu, a aba do mapa só tem o "Abrindo o mapa jurídico…"; ao fechar, volta à tela anterior.
+  const aba = document.getElementById("tab-mapa-juridico");
+  if (aba && aba.style.display !== "none" && typeof switchTab === "function") {
+    const antes = window._crmAbaAntesMapa || ["construcao-home", "Home"];
+    switchTab(antes[0] || "construcao-home", antes[1] || undefined);
+  }
 };
 
-window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
 window._mapaJuridicoEmpOpen = false;
 window._mapaJuridicoEmpQuery = "";
 window._mapaJuridicoCompanyOptions = [];
@@ -59206,6 +62033,7 @@ window.mapaJuridicoCompanyOf = function(c) {
 window.mapaJuridicoApplyCompanyFilter = function() {
   const f = window._mapaJuridicoFilters || (window._mapaJuridicoFilters = {});
   f.emp = "";
+  f.emps = [];
   window.mapaJuridicoFillEmpSelect();
   const keep = window.mapaJuridicoUniqueClients();
   if (f.customerId && !keep.some(c => String(c.customerId) === String(f.customerId))) {
@@ -59355,7 +62183,7 @@ window.mapaJuridicoMountEmpresaFilter = function() {
     open: !!window._mapaJuridicoEmpOpen,
     query: window._mapaJuridicoEmpQuery || "",
     emptyMeansAll: true,
-    extraClass: "ml-emp-filter--on-dark"
+    extraClass: ""
   });
   window.mapaJuridicoBindEmpresaFilterDom();
   if (window.lucide) lucide.createIcons();
@@ -59375,7 +62203,7 @@ window.mapaJuridicoClientMatches = function(c) {
   const owner = typeof window.mapaJuridicoCompanyOf === "function" ? window.mapaJuridicoCompanyOf(c) : String(c.companyId || "");
   if (companyIds.length && !companyIds.includes(owner)) return false;
   const cc = (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "";
-  if (f.emp && String(cc) !== String(f.emp)) return false;
+  if (!window.mapaJuridicoEmpMatch(cc)) return false;
   if (f.customerId && String(c.customerId) !== String(f.customerId)) return false;
   const q = String(f.q || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (q && !f.customerId) {
@@ -59441,22 +62269,45 @@ window.mapaJuridicoFillEmpSelect = function() {
   }
   const opts = Object.keys(map).map(id => ({ id, name: map[id] }))
     .sort((a, b) => String(a.name).localeCompare(String(b.name), "pt-BR"));
-  if (f.emp && !opts.some(o => String(o.id) === String(f.emp))) {
-    window._mapaJuridicoFilters.emp = "";
-  }
-  const current = window._mapaJuridicoFilters.emp || "";
-  sel.innerHTML = `<option value="">Todos</option>` + opts.map(o =>
-    `<option value="${String(o.id).replace(/"/g, "&quot;")}">${String(o.name).replace(/</g, "&lt;")}</option>`
-  ).join("");
-  sel.value = current;
+  const ok = new Set(opts.map(o => String(o.id)));
+  const ff = window._mapaJuridicoFilters;
+  ff.emps = (Array.isArray(ff.emps) ? ff.emps : (ff.emp ? [String(ff.emp)] : [])).map(String).filter(id => ok.has(id));
+  ff.emp = ff.emps.length === 1 ? ff.emps[0] : "";
+  if (!window.MlMultiSel) return;
+  window.MlMultiSel.montar({
+    id: "mapa-juridico-emp",
+    slot: sel,
+    label: "Empreendimento",
+    largura: "100%",
+    keepOrder: true,
+    items: opts.map(o => ({ id: String(o.id), label: String(o.name) })),
+    getSelected: () => ((window._mapaJuridicoFilters || {}).emps || []).map(String),
+    onToggle: (id, on) => {
+      const cur = ((window._mapaJuridicoFilters || {}).emps || []).map(String).filter(x => x !== String(id));
+      window.mapaJuridicoSetFilter("emps", on ? cur.concat(String(id)) : cur);
+    },
+    onAll: () => window.mapaJuridicoSetFilter("emps", opts.map(o => String(o.id))),
+    onNone: () => window.mapaJuridicoSetFilter("emps", []),
+    nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." }
+  });
+};
+
+/** Empreendimento do Mapa Jurídico (vários): vazio ou todos marcados = sem filtro. */
+window.mapaJuridicoEmpMatch = function(cc) {
+  const f = window._mapaJuridicoFilters || {};
+  const emps = Array.isArray(f.emps) ? f.emps.map(String) : (f.emp ? [String(f.emp)] : []);
+  if (!emps.length) return true;
+  const st = window.MlMultiSel && window.MlMultiSel._st["mapa-juridico-emp"];
+  const total = st && Array.isArray(st.items) ? st.items.length : 0;
+  if (total && emps.length >= total) return true;
+  return emps.indexOf(String(cc)) >= 0;
 };
 
 window.mapaJuridicoClearFilters = function() {
-  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoClientQuery = "";
   window._mapaJuridicoEmpOpen = false;
   window._mapaJuridicoEmpQuery = "";
-  const emp2 = document.getElementById("mapa-filtro-emp");
   const prazo = document.getElementById("mapa-filtro-prazo");
   const busca = document.getElementById("mapa-filtro-busca");
   const nDias = document.querySelector("#mapa-juridico-ndias-wrap input");
@@ -59465,10 +62316,9 @@ window.mapaJuridicoClearFilters = function() {
   if (prazo) prazo.value = "";
   if (busca) busca.value = "";
   if (nDias) nDias.value = 7;
-  if (nWrap) nWrap.style.visibility = "hidden";
+  if (nWrap) nWrap.style.display = "none";
   if (box) box.style.display = "none";
   window.mapaJuridicoFillEmpSelect();
-  if (emp2) emp2.value = "";
   if (typeof window.mapaJuridicoMountEmpresaFilter === "function") window.mapaJuridicoMountEmpresaFilter();
   window.mapaJuridicoRenderClientList();
   window.mapaJuridicoShowMap();
@@ -59476,14 +62326,20 @@ window.mapaJuridicoClearFilters = function() {
 };
 
 window.mapaJuridicoSetFilter = function(key, val) {
-  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoFilters[key] = val;
   if (key === "company") {
     window._mapaJuridicoFilters.companyIds = val ? [String(val)] : [];
     window._mapaJuridicoFilters.emp = "";
+    window._mapaJuridicoFilters.emps = [];
     window.mapaJuridicoFillEmpSelect();
   }
-  if (key === "company" || key === "emp") {
+  if (key === "emp") window._mapaJuridicoFilters.emps = val ? [String(val)] : [];
+  if (key === "emps") {
+    window._mapaJuridicoFilters.emps = (val || []).map(String);
+    window._mapaJuridicoFilters.emp = window._mapaJuridicoFilters.emps.length === 1 ? window._mapaJuridicoFilters.emps[0] : "";
+  }
+  if (key === "company" || key === "emp" || key === "emps") {
     const keep = window.mapaJuridicoUniqueClients();
     if (window._mapaJuridicoFilters.customerId && !keep.some(c => String(c.customerId) === String(window._mapaJuridicoFilters.customerId))) {
       window._mapaJuridicoFilters.customerId = "";
@@ -59493,7 +62349,7 @@ window.mapaJuridicoSetFilter = function(key, val) {
     window.mapaJuridicoRenderClientList();
   }
   const nWrap = document.getElementById("mapa-juridico-ndias-wrap");
-  if (nWrap) nWrap.style.visibility = window._mapaJuridicoFilters.prazo === "N_DIAS" ? "visible" : "hidden";
+  if (nWrap) nWrap.style.display = window._mapaJuridicoFilters.prazo === "N_DIAS" ? "" : "none";
   const phaseView = document.getElementById("mapa-juridico-view-phase");
   const inPhase = phaseView && phaseView.style.display !== "none";
   window.mapaJuridicoRenderStages();
@@ -59544,7 +62400,7 @@ window.mapaJuridicoUniqueClients = function() {
     const owner = typeof window.mapaJuridicoCompanyOf === "function" ? window.mapaJuridicoCompanyOf(c) : String(c.companyId || "");
     if (companyIds.length && !companyIds.includes(owner)) return;
     const cc = (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "";
-    if (f.emp && String(cc) !== String(f.emp)) return;
+    if (!window.mapaJuridicoEmpMatch(cc)) return;
     const id = String(c.customerId);
     if (!seen.has(id)) seen.set(id, c);
   });
@@ -59591,7 +62447,7 @@ window.mapaJuridicoOpenClientList = function() {
 
 window.mapaJuridicoPickClient = function(id) {
   const sid = String(id || "");
-  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  if (!window._mapaJuridicoFilters) window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoFilters.customerId = sid;
   window._mapaJuridicoClientQuery = "";
   const input = document.getElementById("mapa-filtro-busca");
@@ -60779,14 +63635,20 @@ window.exportMapaJuridicoPDF = async function() {
 
 
 window.showMapaJuridicoOverlay = function(ui) {
-  window.closeMapaJuridico();
-  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", q: "", customerId: "" };
+  const anterior = document.getElementById("mapa-juridico-overlay");
+  if (anterior && anterior.parentNode) anterior.parentNode.removeChild(anterior);
+  // Dentro da aba do menu (tela normal, sem Fechar); sem a aba, cai no modo janela antigo.
+  const aba = document.getElementById("tab-mapa-juridico");
+  const naTela = !!aba;
+  window._mapaJuridicoFilters = { prazo: "", nDias: 7, company: "", companyIds: [], emp: "", emps: [], q: "", customerId: "" };
   window._mapaJuridicoEmpOpen = false;
   window._mapaJuridicoEmpQuery = "";
   window._mapaJuridicoCompanyOptions = ui.companyOptions || [];
   const overlay = document.createElement("div");
   overlay.id = "mapa-juridico-overlay";
-  overlay.style.cssText = "position:fixed;inset:0;z-index:12000;background:#f8fafc;display:flex;flex-direction:column;font-family:Inter,Segoe UI,sans-serif;";
+  overlay.style.cssText = naTela
+    ? "position:relative;display:flex;flex-direction:column;width:100%;box-sizing:border-box;background:#f8fafc;border-radius:12px;overflow:visible;font-family:Inter,Segoe UI,sans-serif;"
+    : "position:fixed;inset:0;z-index:12000;background:#f8fafc;display:flex;flex-direction:column;font-family:Inter,Segoe UI,sans-serif;";
   overlay.innerHTML = `
     <style>
       #mapa-juridico-overlay .mapa-legenda-item { position: relative; }
@@ -60803,85 +63665,100 @@ window.showMapaJuridicoOverlay = function(ui) {
         z-index: 40;
         overflow: visible;
       }
+      #mapa-juridico-overlay .mapa-filtros-card {
+        background: #fff; border-radius: 8px; border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.05); padding: 18px 20px; overflow: visible;
+      }
       #mapa-juridico-overlay .mapa-filtros {
-        display: grid;
-        grid-template-columns: minmax(240px, 1.2fr) minmax(180px, 1.15fr) 170px 72px minmax(240px, 1.6fr) auto;
-        gap: 10px 12px;
-        align-items: end;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        align-items: flex-start;
         width: 100%;
         box-sizing: border-box;
         overflow: visible;
         position: relative;
         z-index: 41;
       }
+      #mapa-juridico-overlay .mapa-filtros > * { flex: 1 1 200px; min-width: 0; }
+      #mapa-juridico-overlay .mapa-filtros > #mapa-juridico-ndias-wrap { flex: 0 0 90px; }
+      #mapa-juridico-overlay .mapa-filtros > .mapa-filtro-cliente { flex: 1.4 1 260px; }
       #mapa-filtro-empresa-wrap { position: relative; z-index: 42; overflow: visible; }
-      #mapa-juridico-overlay .mapa-filtros label { min-width: 0; }
+      #mapa-filtro-empresa-wrap .ml-emp-filter { width: 100%; max-width: none; min-width: 0; }
+      #mapa-filtro-emp { position: relative; z-index: 41; overflow: visible; }
+      #mapa-juridico-overlay .mapa-filtro-rot {
+        min-width: 0; display: block; font-size: 0.7rem; font-weight: 700; color: #64748b;
+        text-transform: uppercase; letter-spacing: 0.04em;
+      }
       #mapa-juridico-overlay .mapa-filtros select,
-      #mapa-juridico-overlay .mapa-filtros input[type="search"],
+      #mapa-juridico-overlay .mapa-filtros input[type="number"],
       #mapa-juridico-overlay .mapa-filtros input[type="text"] {
         display: block;
         width: 100%;
-        height: 32px;
+        height: 34px;
+        margin-top: 6px;
         box-sizing: border-box;
         min-width: 0;
-        border: 1px solid #cfe3d6;
+        border: 1px solid #334155;
         border-radius: 6px;
-        padding: 0 8px;
-        font-size: 0.8rem;
+        padding: 0 10px;
+        font-size: 0.85rem;
+        font-weight: 700;
+        color: #0f172a;
         background: #fff;
+        text-transform: none;
+        letter-spacing: normal;
       }
+      #mapa-juridico-overlay .mapa-filtros input[type="text"] { font-weight: 500; }
       #mapa-filtro-clientes button:hover { background: #f8fafc !important; }
       @media (max-width: 900px) {
         #mapa-juridico-overlay .mapa-filtros { grid-template-columns: 1fr 1fr; }
-        #mapa-juridico-overlay .mapa-filtro-clear { grid-column: 1 / -1; justify-self: start; }
       }
     </style>
-    <div class="mapa-header" style="flex-shrink:0;background:linear-gradient(135deg,#0d4630 0%,#105436 48%,#1a7a50 100%);box-shadow:0 4px 16px rgba(16,84,54,0.28);overflow:visible;">
-      <div style="display:flex;align-items:center;gap:12px;padding:14px 18px 12px;">
-        <button type="button" class="btn btn-fechar" onclick="closeMapaJuridico()">Fechar</button>
-        <div style="flex:1;">
-          <div style="font-size:1.08rem;font-weight:800;color:#fff;letter-spacing:0.01em;">Mapa Jurídico — Fases processuais</div>
-          <div style="font-size:0.75rem;color:rgba(255,255,255,0.82);">${ui.nowLabel || ""}</div>
-        </div>
-        <button type="button" id="btn-mapa-juridico-pdf" onclick="exportMapaJuridicoPDF()" style="display:inline-flex;align-items:center;gap:6px;background:#fff;color:#105436;border:0;border-radius:8px;padding:8px 14px;font-weight:800;font-size:0.82rem;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.12);">
-          <i data-lucide="file-down" style="width:16px;"></i> Gerar PDF
-        </button>
-      </div>
-      <div class="mapa-filtros" style="padding:10px 18px 14px;background:rgba(255,255,255,0.08);">
-        <div id="mapa-filtro-empresa-wrap"></div>
-        <label style="font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);">Empreendimento
-          <select id="mapa-filtro-emp" onchange="mapaJuridicoSetFilter('emp', this.value)">
-            <option value="">Todos</option>
-            ${(ui.empOptions || []).map(o => `<option value="${String(o.id).replace(/"/g, "&quot;")}">${String(o.name).replace(/</g, "&lt;")}</option>`).join("")}
-          </select>
-        </label>
-        <label style="font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);">Prazo da etapa
-          <select id="mapa-filtro-prazo" onchange="mapaJuridicoSetFilter('prazo', this.value)">
-            <option value="">Todos</option>
-            <option value="VENCIDOS">Etapas vencidas</option>
-            <option value="MES">Vencem este mês</option>
-            <option value="N_DIAS">Vencem em N dias</option>
-          </select>
-        </label>
-        <label id="mapa-juridico-ndias-wrap" style="visibility:hidden;font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);">N dias
-          <input type="number" min="1" value="7" onchange="mapaJuridicoSetFilter('nDias', this.value)"
-            style="display:block;height:32px;width:100%;box-sizing:border-box;border:1px solid #cfe3d6;border-radius:6px;padding:0 8px;font-size:0.8rem;">
-        </label>
-        <label style="font-size:0.7rem;font-weight:700;color:rgba(255,255,255,0.88);position:relative;">Cliente sub judice
-          <div id="mapa-client-combo" style="position:relative;">
-            <input type="text" id="mapa-filtro-busca" placeholder="Clique para ver a lista de clientes..."
-              onfocus="mapaJuridicoOpenClientList()" oninput="mapaJuridicoSetSearch(this.value)" autocomplete="off">
-            <div id="mapa-filtro-clientes" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:90;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 12px 28px rgba(15,23,42,0.12);max-height:320px;overflow:auto;"></div>
+    <div class="mapa-header" style="flex-shrink:0;padding:16px 16px 0;overflow:visible;">
+      <div class="mapa-filtros-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            ${naTela ? "" : `<button type="button" class="btn btn-fechar" onclick="closeMapaJuridico()">Fechar</button>`}
+            <h3 style="margin:0;font-size:1rem;color:#1e293b;display:flex;align-items:center;gap:8px;">
+              <i data-lucide="filter" style="width:18px;color:#105436;"></i> Filtros
+            </h3>
+            <span style="font-size:0.75rem;color:#64748b;">Atualizado em ${ui.nowLabel || ""}</span>
           </div>
-        </label>
-        <div class="mapa-filtro-clear" style="padding-bottom:1px;">
-          <button type="button" onclick="mapaJuridicoClearFilters()" style="height:32px;display:inline-flex;align-items:center;gap:6px;background:#fff;color:#105436;border:0;border-radius:8px;padding:0 12px;font-weight:800;font-size:0.75rem;cursor:pointer;white-space:nowrap;">
-            <i data-lucide="eraser" style="width:14px;"></i> Limpar filtros
-          </button>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button type="button" id="btn-mapa-juridico-pdf" class="btn btn-primary" onclick="exportMapaJuridicoPDF()">
+              <i data-lucide="file-down" style="width:16px;"></i> Gerar PDF
+            </button>
+            <button type="button" class="btn btn-cancel" onclick="mapaJuridicoClearFilters()">
+              <i data-lucide="eraser" style="width:16px;"></i> Limpar filtros
+            </button>
+          </div>
+        </div>
+        <div class="mapa-filtros">
+          <div id="mapa-filtro-empresa-wrap"></div>
+          <div id="mapa-filtro-emp"></div>
+          <label class="mapa-filtro-rot">Prazo da etapa
+            <select id="mapa-filtro-prazo" onchange="mapaJuridicoSetFilter('prazo', this.value)">
+              <option value="">Todos</option>
+              <option value="VENCIDOS">Etapas vencidas</option>
+              <option value="MES">Vencem este mês</option>
+              <option value="N_DIAS">Vencem em N dias</option>
+            </select>
+          </label>
+          <label id="mapa-juridico-ndias-wrap" class="mapa-filtro-rot" style="display:none;">N dias
+            <input type="number" min="1" value="7" onchange="mapaJuridicoSetFilter('nDias', this.value)">
+          </label>
+          <label class="mapa-filtro-rot mapa-filtro-cliente" style="position:relative;">Cliente sub judice
+            <div id="mapa-client-combo" style="position:relative;">
+              <input type="text" id="mapa-filtro-busca" placeholder="Clique para ver a lista de clientes..."
+                onfocus="mapaJuridicoOpenClientList()" oninput="mapaJuridicoSetSearch(this.value)" autocomplete="off">
+              <div id="mapa-filtro-clientes" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:90;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 12px 28px rgba(15,23,42,0.12);max-height:320px;overflow:auto;"></div>
+            </div>
+          </label>
         </div>
       </div>
     </div>
-    <div style="flex:1;overflow:auto;padding:16px 16px 28px;">
+    <div style="flex:1;overflow:${naTela ? "visible" : "auto"};padding:16px 16px 28px;">
       <div id="mapa-juridico-view-map">
         <div id="mapa-juridico-stages-root"></div>
       </div>
@@ -60904,7 +63781,12 @@ window.showMapaJuridicoOverlay = function(ui) {
         </div>
       </div>
     </div>`;
-  document.body.appendChild(overlay);
+  if (naTela) {
+    aba.innerHTML = "";
+    aba.appendChild(overlay);
+  } else {
+    document.body.appendChild(overlay);
+  }
   if (typeof window.mapaJuridicoMountEmpresaFilter === "function") window.mapaJuridicoMountEmpresaFilter();
   if (window.lucide) lucide.createIcons();
   window.mapaJuridicoFillEmpSelect();
@@ -61084,7 +63966,13 @@ window.mapaJuridicoQtdTitulos = function(client) {
   return n > 0 ? n : 1;
 };
 
+// 03/12/2026: o mapa é uma tela do menu, não janela. Chamado de fora (ex.: botão do Sub judice), muda para a tela.
 window.openMapaJuridico = function() {
+  const aba = document.getElementById("tab-mapa-juridico");
+  if (aba && aba.style.display === "none" && typeof switchTab === "function") {
+    switchTab("mapa-juridico", "Mapa Jurídico");
+    return;
+  }
   return window.gerarMapaJuridicoPDF();
 };
 
@@ -61127,7 +64015,281 @@ window.resolveBrokerCreditorNames = async function(ids) {
     return cache;
 };
 
-window.gerarMapaZeropaidPDF = async function() {
+// 07/12/2026: relatório de início de contratos em Excel, com as linhas agrupadas (outline):
+// Empresa › Empreendimento › Cliente/título › parcelas vencidas. Recebe os títulos já calculados pelo relatório
+// (gerarMapaZeropaidPDF com { formato: "excel" }): { c, tipo: "z"|"w", cancela, estimado, susp, subj, nex, nexData, dias }.
+window.exportarInicioContratosExcel = async function(titulos, ctx) {
+    if (typeof ExcelJS === "undefined") throw new Error("A biblioteca do Excel não carregou. Recarregue a página.");
+    ctx = ctx || {};
+    const now = ctx.now || new Date();
+    const empLabel = ctx.empLabel || ((id) => String(id || "N/D"));
+    const ccIdOf = ctx.ccIdOf || ((c) => c.costCenterId || "N/D");
+    const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+    const toDate = (v) => {
+        if (!v) return null;
+        const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+        const b = String(v).match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+        if (b) return new Date(Date.UTC(+b[3], +b[2] - 1, +b[1]));
+        return null;
+    };
+    const empresaDe = (c) => {
+        const id = c.companyId;
+        if (id == null || id === "") return "EMPRESA N/D";
+        return String(typeof getCompanyName === "function" ? getCompanyName(id) : ("Empresa #" + id)).toUpperCase();
+    };
+    const vendaDe = (c) => c._vendaRel || (typeof window.matchZeroPaidSale === "function" ? window.matchZeroPaidSale(c) : null) || null;
+    const condCod = (p) => String(p.conditionTypeId || p.conditionType || p.paymentConditionType || p.paymentConditionTypeId || "").trim().toUpperCase();
+    const parcelasCompra = (venda) => {
+        const conds = (venda && (venda.paymentConditions || venda.conditions)) || [];
+        const partes = [];
+        let total = 0;
+        conds.forEach(p => {
+            const n = num(p.installmentsNumber || p.installments || p.numberOfInstallments);
+            if (!n) return;
+            total += n;
+            partes.push((condCod(p) || "?") + " " + n + "x");
+        });
+        return { total, texto: partes.join(" + ") };
+    };
+    const ehWebro = (inst) => typeof window.installmentIsParcelaWebro === "function" && window.installmentIsParcelaWebro(inst);
+    const valorParcela = (inst, webro) => {
+        const sem = num(inst.correctedValueWithoutAdditions) ?? num(inst.correctedValue) ?? num(inst.currentBalance) ?? num(inst.originalValue);
+        if (webro) return sem;
+        return num(inst.correctedValueWithAdditions) ?? num(inst.currentBalanceWithAddition) ?? sem;
+    };
+    const hojeUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const parcelasVencidas = (c) => {
+        const lista = typeof window.listInstallmentsForSiCheck === "function" ? (window.listInstallmentsForSiCheck(c) || []) : [];
+        return lista.map(inst => {
+            const venc = toDate(inst.dueDate || inst.due);
+            const webro = ehWebro(inst);
+            let dias = num(inst.daysOfDelay);
+            if (dias == null && venc) dias = Math.round((hojeUtc - venc.getTime()) / 86400000);
+            return { inst, venc, webro, dias, valor: valorParcela(inst, webro),
+                numero: inst.installmentNumber || inst.number || "", cond: String(inst.conditionType || inst.conditionTypeId || "").trim() };
+        }).filter(p => p.venc && p.venc.getTime() < hojeUtc)
+          .sort((a, b) => a.venc - b.venc);
+    };
+
+    // Agrupa: empresa › empreendimento › títulos.
+    const empresas = new Map();
+    titulos.forEach(t => {
+        const emp = empresaDe(t.c);
+        const ccKey = String(ccIdOf(t.c));
+        if (!empresas.has(emp)) empresas.set(emp, new Map());
+        const ccs = empresas.get(emp);
+        if (!ccs.has(ccKey)) ccs.set(ccKey, { nome: empLabel(t.c.costCenterId), titulos: [] });
+        ccs.get(ccKey).titulos.push(t);
+    });
+    const infos = new Map();
+    titulos.forEach(t => {
+        const pv = parcelasVencidas(t.c);
+        let total = pv.reduce((s, p) => s + (p.valor || 0), 0);
+        if (!pv.length) total = (Number(t.c.overdueValue) || 0) + (t.tipo === "w" ? 0 : (Number(t.c.overdueCharges) || 0));
+        infos.set(t, { pv, total });
+    });
+    const somaTit = (lista) => lista.reduce((s, t) => s + infos.get(t).total, 0);
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = "Integra";
+    const ws = wb.addWorksheet("Início de contratos", {
+        properties: { outlineProperties: { summaryBelow: false, summaryRight: false } },
+        views: [{ state: "frozen", ySplit: 6, showGridLines: false }]
+    });
+    const cols = [
+        { h: "Empresa / Empreendimento / Cliente", w: 46 },
+        { h: "Legenda", w: 15 },
+        { h: "Título", w: 10 },
+        { h: "Emissão", w: 13 },
+        { h: "Unidade", w: 16 },
+        { h: "Corretor", w: 28 },
+        { h: "Total de parcelas", w: 11 },
+        { h: "Parcela vencida", w: 22 },
+        { h: "Vencimento mais antigo", w: 13 },
+        { h: "Valor", w: 17 },
+        { h: "Dias de atraso", w: 9 },
+        { h: "Previsão de cancelamento", w: 14 },
+        { h: "Cancelamento", w: 30 }
+    ];
+    ws.columns = cols.map(c => ({ width: c.w }));
+    const NC = cols.length;
+    const fill = (argb) => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
+    const borda = { top: { style: "thin", color: { argb: "FFD9DEE5" } }, bottom: { style: "thin", color: { argb: "FFD9DEE5" } } };
+    const fmtData = "dd/mm/yyyy", fmtR = '"R$" #,##0.00';
+    const COR_ZERO = "FFFDE7D6", COR_ENTRADA = "FFE3F1E9";
+
+    const dd = (n) => String(n).padStart(2, "0");
+    const dataTxt = dd(now.getDate()) + "/" + dd(now.getMonth() + 1) + "/" + now.getFullYear();
+    ws.mergeCells(1, 1, 1, NC);
+    ws.getCell(1, 1).value = "Relatório de início de contratos: clientes 0% pago e parcela de entrada Webro";
+    ws.getCell(1, 1).font = { bold: true, size: 14, color: { argb: "FF14532D" } };
+    ws.mergeCells(2, 1, 2, NC);
+    ws.getCell(2, 1).value = "Gerado em " + dataTxt + " " + dd(now.getHours()) + ":" + dd(now.getMinutes())
+        + (ctx.operador && ctx.operador !== "TODOS" ? " · Operador: " + ctx.operador : "")
+        + " · " + titulos.length + " título(s). Use os botões 1, 2, 3 e 4 à esquerda para abrir os níveis.";
+    ws.getCell(2, 1).font = { size: 10, color: { argb: "FF475569" } };
+    const leg = [
+        ["0% pago", COR_ZERO, "cliente sem nenhum pagamento no contrato"],
+        ["Entrada Webro", COR_ENTRADA, "parcela de entrada paga pela Webro em aberto (sem juros e multa)"]
+    ];
+    leg.forEach((l, i) => {
+        const r = 3 + i;
+        ws.getCell(r, 2).value = l[0];
+        ws.getCell(r, 2).fill = fill(l[1]);
+        ws.getCell(r, 2).font = { bold: true, size: 10 };
+        ws.mergeCells(r, 3, r, NC);
+        ws.getCell(r, 3).value = "= " + l[2] + ".";
+        ws.getCell(r, 3).font = { size: 10, color: { argb: "FF475569" } };
+    });
+    const hr = ws.getRow(6);
+    cols.forEach((c, i) => {
+        const cell = hr.getCell(i + 1);
+        cell.value = c.h;
+        cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
+        cell.fill = fill("FF334155");
+        cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+    });
+    hr.height = 30;
+    ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6, column: NC } };
+
+    const linha = (valores, nivel, opts) => {
+        const r = ws.addRow(valores);
+        r.outlineLevel = nivel;
+        if (opts && opts.hidden) r.hidden = true;
+        for (let i = 1; i <= NC; i++) {
+            const cell = r.getCell(i);
+            cell.border = borda;
+            if (opts && opts.fill) cell.fill = fill(opts.fill);
+            if (opts && opts.font) cell.font = opts.font;
+        }
+        [4, 9, 12].forEach(i => { r.getCell(i).numFmt = fmtData; r.getCell(i).alignment = { horizontal: "center" }; });
+        r.getCell(10).numFmt = fmtR;
+        [2, 3, 7, 11].forEach(i => { r.getCell(i).alignment = { horizontal: "center" }; });
+        return r;
+    };
+    const ordenaNome = (a, b) => String(a).localeCompare(String(b), "pt-BR");
+    const vazio = () => new Array(NC).fill(null);
+
+    [...empresas.keys()].sort(ordenaNome).forEach(emp => {
+        const ccs = empresas.get(emp);
+        const todos = [].concat(...[...ccs.values()].map(x => x.titulos));
+        const v0 = vazio();
+        v0[0] = emp; v0[1] = todos.length + " título(s)"; v0[9] = somaTit(todos);
+        linha(v0, 0, { fill: "FF14532D", font: { bold: true, color: { argb: "FFFFFFFF" } } });
+        [...ccs.values()].sort((a, b) => ordenaNome(a.nome, b.nome)).forEach(cc => {
+            const v1 = vazio();
+            v1[0] = "   " + cc.nome; v1[1] = cc.titulos.length + " título(s)"; v1[9] = somaTit(cc.titulos);
+            linha(v1, 1, { fill: "FFD1FAE5", font: { bold: true, color: { argb: "FF14532D" } } });
+            const ord = cc.titulos.slice().sort((a, b) => ordenaNome(a.c.customerName || "", b.c.customerName || ""));
+            ord.forEach(t => {
+                const c = t.c;
+                const venda = vendaDe(c);
+                const info = infos.get(t);
+                const pc = parcelasCompra(venda);
+                const emissao = toDate((venda && (venda.issueDate || venda.contractDate || venda.saleDate)) || c.saleDate);
+                const v2 = vazio();
+                v2[0] = "      " + String(c.customerName || c.name || ("Cliente " + (c.customerId || ""))).trim();
+                v2[1] = t.tipo === "w" ? "Entrada Webro" : "0% pago";
+                v2[2] = num(c.saleId) ?? (c.saleId || "");
+                v2[3] = emissao;
+                v2[4] = c.unitName || "";
+                v2[5] = c.brokerName || "Sem corretor";
+                v2[6] = pc.total ? pc.total : (venda ? "—" : "contrato não lido");
+                v2[7] = info.pv.length ? info.pv.length + " vencida(s)" : "";
+                v2[8] = info.pv.length ? info.pv[0].venc : null;
+                v2[9] = info.total;
+                v2[10] = Number(c.maxDaysDelay) || (info.pv.length ? info.pv[0].dias : null);
+                // 07/12/2026: uma coluna só, "Cancelamento": via carta de cobrança (NEX) ou suspensão conforme contrato.
+                v2[11] = t.subj ? null : toDate(t.cancela);
+                v2[12] = t.subj ? "Sub judice: não cancela" : (t.susp ? "Suspensão conforme contrato" : "Via carta de cobrança");
+                const r2 = linha(v2, 2, { font: { bold: true } });
+                r2.getCell(2).fill = fill(t.tipo === "w" ? COR_ENTRADA : COR_ZERO);
+                if (t.estimado && !t.subj) r2.getCell(12).note = "Data estimada";
+                info.pv.forEach(p => {
+                    const v3 = vazio();
+                    v3[0] = "";
+                    v3[1] = p.webro ? "Entrada Webro" : (t.tipo === "w" ? "" : "0% pago");
+                    v3[7] = "Parcela " + (p.numero || "?") + (p.cond ? " (" + p.cond + ")" : "");
+                    v3[8] = p.venc;
+                    v3[9] = p.valor;
+                    v3[10] = p.dias;
+                    const r3 = linha(v3, 3, { hidden: true, font: { size: 10, color: { argb: "FF334155" } } });
+                    if (v3[1]) r3.getCell(2).fill = fill(p.webro ? COR_ENTRADA : COR_ZERO);
+                });
+            });
+        });
+    });
+    const vt = vazio();
+    vt[0] = "TOTAL"; vt[1] = titulos.length + " título(s)"; vt[9] = somaTit(titulos);
+    linha(vt, 0, { fill: "FF334155", font: { bold: true, color: { argb: "FFFFFFFF" } } });
+
+    const buf = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const nome = "Inicio_de_contratos_" + dataTxt.replace(/\//g, "-") + ".xlsx";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    return nome;
+};
+
+window.gerarMapaZeropaidPDF = async function(opts) {
+    // 02/12/2026: { soPreparar: true } = só monta a fila e lê contratos, corretores e NEX (a tela 0% pago faz isso
+    // ao carregar, com o botão travado), para o clique em gerar ir direto ao PDF e o resumo entrar no Ctrl+C.
+    const soPreparar = !!(opts && opts.soPreparar);
+    // 07/12/2026: { formato: "excel" } = mesmos dados, mas sai a planilha agrupada (empresa › empreendimento › cliente).
+    const soExcel = !soPreparar && !!(opts && opts.formato === "excel");
+    if (!soPreparar && window._prepRelInicio) {
+        try { await window._prepRelInicio; } catch (e) {}
+    }
+    // 01/12/2026: reserva a área de transferência ainda no clique (o navegador só deixa copiar logo após o clique);
+    // o texto-resumo entra nela quando o relatório termina. Sem isso, a cópia falhava e abria o pop-up.
+    if (!soPreparar && !soExcel && typeof window.reservarCopiaInicioContratos === "function") window.reservarCopiaInicioContratos();
+    // A entrada Webro vem da lista da Fila de Cobrança (rawClientList). Quem abre o 0% pago direto não passou pela
+    // Fila e a lista ficava vazia: o relatório saía com "Entrada Webro 0" (30/11/2026). Monta a Fila por baixo antes.
+    if (!(Array.isArray(window.rawClientList) && window.rawClientList.length) && typeof loadDashboardData === "function") {
+        const b0 = document.getElementById("btn-gerar-mapa-zeropaid");
+        const html0 = b0 ? b0.innerHTML : "";
+        if (b0) {
+            b0.disabled = true;
+            b0.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> Montando a fila…`;
+        }
+        try {
+            if (!window._isDefaultersLoading) await loadDashboardData(false);
+            const t0 = Date.now();
+            while (window._isDefaultersLoading && Date.now() - t0 < 120000) await new Promise((r) => setTimeout(r, 500));
+        } catch (e) {
+            console.warn("Relatório de início de contratos: a fila não montou; entrada Webro pode ficar de fora", e);
+        } finally {
+            if (b0) { b0.innerHTML = html0; b0.disabled = false; }
+        }
+    }
+    // 07/12/2026: o 0% pago vem da lista da tela Clientes 0% pago (window.zeroPaidList). Gerado pelo lembrete
+    // (pop-up) ou de outra tela, essa lista não existia e o relatório saía com "0% pago 0". Monta a lista por baixo.
+    if (!Array.isArray(window.zeroPaidList)) {
+        const b1 = document.getElementById("btn-gerar-mapa-zeropaid");
+        const html1 = b1 ? b1.innerHTML : "";
+        if (b1 && !soPreparar) {
+            b1.disabled = true;
+            b1.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> Buscando 0% pago…`;
+        }
+        try {
+            const t1 = Date.now();
+            while (window._isZeroPaidLoading && Date.now() - t1 < 180000) await new Promise((r) => setTimeout(r, 500));
+            if (!Array.isArray(window.zeroPaidList) && typeof _loadZeroPaidTab_Impl === "function") {
+                window._isZeroPaidLoading = true;
+                window._zeroPaidLoadingDesde = Date.now();
+                try { await _loadZeroPaidTab_Impl(); } finally { window._isZeroPaidLoading = false; }
+            }
+        } catch (e) {
+            console.warn("Relatório de início de contratos: a lista 0% pago não montou", e);
+        } finally {
+            if (b1 && !soPreparar) { b1.innerHTML = html1; b1.disabled = false; }
+        }
+    }
     const opFilter = window.activeZeroOperatorFilter
         || (typeof activeZeroOperatorFilter !== "undefined" ? activeZeroOperatorFilter : "TODOS");
     const normOp = (v) => (typeof window.normalizeOperatorName === "function")
@@ -61164,11 +64326,13 @@ window.gerarMapaZeropaidPDF = async function() {
         return true;
     }));
     if (!zeroList.length && !webroList.length) {
-        alert("Não há clientes 0% pago nem pagando entrada Webro para gerar o mapa.");
+        if (soPreparar) return false;
+        if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
+        alert("Não há clientes 0% pago nem pagando entrada Webro para gerar o relatório de início de contratos.");
         return;
     }
 
-    const btn = document.getElementById("btn-gerar-mapa-zeropaid");
+    const btn = document.getElementById(soExcel ? "btn-gerar-inicio-excel" : "btn-gerar-mapa-zeropaid");
     const oldHtml = btn ? btn.innerHTML : "";
     const restoreBtn = () => {
         if (!btn) return;
@@ -61177,9 +64341,7 @@ window.gerarMapaZeropaidPDF = async function() {
         if (window.lucide) window.lucide.createIcons();
     };
     if (btn) {
-        const lockedWidth = Math.max(btn.offsetWidth, 188);
-        btn.style.minWidth = lockedWidth + "px";
-        btn.style.width = lockedWidth + "px";
+        // Largura fixa vem do CSS (.zeropaid-toolbar-actions); aqui só troca o conteúdo.
         btn.innerHTML = `<span style="width:16px;height:16px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span>`;
         btn.disabled = true;
     }
@@ -61195,10 +64357,13 @@ window.gerarMapaZeropaidPDF = async function() {
     await yieldUI();
 
     let container = null;
+    let container2 = null;
     try {
         const all = zeroList.concat(webroList);
         const mergeSaleIntoClient = (c, saleObj) => {
             if (!saleObj) return;
+            c._contratoLido = true;
+            c._vendaRel = saleObj;
             if (!c.saleDate && (saleObj.saleDate || saleObj.contractDate)) c.saleDate = saleObj.saleDate || saleObj.contractDate;
             const bid = window.extractSaleBrokerId(saleObj);
             if (bid) c.brokerId = bid;
@@ -61208,16 +64373,30 @@ window.gerarMapaZeropaidPDF = async function() {
         all.forEach(c => mergeSaleIntoClient(c, window.matchZeroPaidSale(c)));
 
         const needFetch = all.filter(c => c && c.customerId && (!c.saleDate || (!c.brokerId && !c.brokerName)));
-        const fetchIds = [...new Set(needFetch.map(c => c.customerId))];
-        const limiteBusca = Date.now() + 25000;
+        // 01/12/2026: os de entrada Webro vinham depois de todos os 0% pago e ficavam de fora quando o tempo acabava
+        // (62 "contrato não lido" e "S/ data"). Intercala as duas listas e lê mais clientes ao mesmo tempo.
+        const idsZero = [...new Set(needFetch.filter(c => zeroList.includes(c)).map(c => c.customerId))];
+        const idsWeb = [...new Set(needFetch.filter(c => !zeroList.includes(c)).map(c => c.customerId))];
+        const intercalados = [];
+        for (let i = 0; i < Math.max(idsZero.length, idsWeb.length); i++) {
+            if (i < idsZero.length) intercalados.push(idsZero[i]);
+            if (i < idsWeb.length) intercalados.push(idsWeb[i]);
+        }
+        const fetchIds = [...new Set(intercalados)];
+        // Antes o limite era 25 s: com a entrada Webro (~100 clientes) metade ficava sem contrato lido e aparecia como
+        // "sem corretor" e "S/ data" (30/11/2026). Agora lê todos (até 3 min), mostrando o andamento no botão.
+        const limiteBusca = Date.now() + 300000;
+        const lidos = new Set();
         if (fetchIds.length && typeof SiengeApiService !== "undefined" && typeof SiengeApiService.getSales === "function") {
-            const batchSize = 6;
+            const batchSize = 14;
             for (let i = 0; i < fetchIds.length; i += batchSize) {
                 if (Date.now() > limiteBusca) break;
+                if (btn) btn.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> Contratos ${Math.min(i + batchSize, fetchIds.length)}/${fetchIds.length}`;
                 const batch = fetchIds.slice(i, i + batchSize);
                 await Promise.all(batch.map(async (custId) => {
                     try {
-                        const sales = await comPrazo(SiengeApiService.getSales(custId), 8000);
+                        const sales = await comPrazo(SiengeApiService.getSales(custId), 12000);
+                        lidos.add(String(custId));
                         if (!window.AppState.sales) window.AppState.sales = [];
                         sales.forEach(s => {
                             const idx = window.AppState.sales.findIndex(xs => String(xs.id) === String(s.id));
@@ -61246,6 +64425,12 @@ window.gerarMapaZeropaidPDF = async function() {
         all.forEach(c => {
             if (c.brokerId && brokerNames[c.brokerId]) c.brokerName = brokerNames[c.brokerId];
         });
+        if (soPreparar) {
+            try {
+                if (typeof window.hydrateNexHistoryBag === "function") await comPrazo(window.hydrateNexHistoryBag(), 15000);
+            } catch (e) { console.warn("Relatório de início de contratos: NEX não carregou inteira (preparo)", e); }
+            return true;
+        }
 
         const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, ch => ({
             "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -61318,13 +64503,17 @@ window.gerarMapaZeropaidPDF = async function() {
         const sz = stats(zeroList);
         const sw = stats(webroList);
 
-        // Cores do mapa: verde da marca nos cabeçalhos, vermelho para 0% pago e azul para entrada Webro.
-        const C_ZERO = "#dc2626";
-        const C_WEB = "#1d4ed8";
+        // 01/12/2026: mesmo padrão do Relatório de Antecipações. Faixa verde Moura Leite no topo, tabelas com cabeçalho
+        // verde e texto branco, laranja para 0% pago e verde para entrada Webro.
+        const C_ZERO = "#f37021";
+        const C_WEB = "#1b8253";
         const C_HEAD = "#105436";
-        const BG_ZERO = "#fef2f2";
-        const BG_WEB = "#eff6ff";
-        const zebra = (i) => i % 2 === 0 ? "#fff" : "#f3f8f5";
+        const HEAD_BG = "#f7faf8";
+        const TH_BG = "#1b8253";
+        const C_SUB = "#64748b";
+        const BG_ZERO = "#fff7ed";
+        const BG_WEB = "#f0faf4";
+        const zebra = (i) => i % 2 === 0 ? "#fff" : "#f7faf8";
         const ellipsisTd = "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
         const dot = (color) => `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${color};margin-right:4px;vertical-align:middle;"></span>`;
 
@@ -61365,16 +64554,17 @@ window.gerarMapaZeropaidPDF = async function() {
             </svg>`;
         };
 
-        const th = (label, align, extra) => `<th style="text-align:${align || "left"};padding:5px 7px;font-size:9px;font-weight:800;color:#fff;text-transform:uppercase;letter-spacing:0.3px;white-space:nowrap;${extra || ""}">${label}</th>`;
+        const th = (label, align, extra) => `<th style="text-align:${align || "left"};padding:5px 7px;font-size:9px;font-weight:800;color:#fff;letter-spacing:0.2px;white-space:nowrap;${extra || ""}">${label}</th>`;
+        const trHead = `background:${TH_BG};`;
         const totalTd = (v, align, extra) => `<td style="padding:6px 7px;border-top:2px solid ${C_HEAD};text-align:${align || "center"};font-weight:800;color:${C_HEAD};${extra || ""}">${v}</td>`;
         // Colunas 0% pago e entrada: fundo da cor da coluna em todas as linhas, alternando claro/escuro junto com a zebra.
-        const celZero = (v, i) => `<td style="padding:5px 7px;text-align:center;font-weight:800;color:${C_ZERO};background:${i % 2 === 0 ? "#fdf5f5" : "#fae6e6"};">${v || "-"}</td>`;
-        const celWeb = (v, i) => `<td style="padding:5px 7px;text-align:center;font-weight:800;color:${C_WEB};background:${i % 2 === 0 ? "#f4f8ff" : "#e4eefc"};">${v || "-"}</td>`;
+        const celZero = (v, i) => `<td style="padding:5px 7px;text-align:center;font-weight:800;color:#c2410c;background:${i % 2 === 0 ? "#fffaf5" : "#fff1e6"};">${v || "-"}</td>`;
+        const celWeb = (v, i) => `<td style="padding:5px 7px;text-align:center;font-weight:800;color:${C_HEAD};background:${i % 2 === 0 ? "#f6fbf8" : "#e8f5ee"};">${v || "-"}</td>`;
 
         const recencyTable = `
             <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;">
                 <colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>
-                <thead><tr style="background:${C_HEAD};">${th("Dias em atraso")}${th(`${dot("#fca5a5")}0% pago`, "center")}${th(`${dot("#93c5fd")}Entrada`, "center")}${th("Total", "center")}</tr></thead>
+                <thead><tr style="${trHead}">${th("Dias em atraso")}${th(`${dot("#fdba74")}0% pago`, "center")}${th(`${dot("#bbf7d0")}Entrada`, "center")}${th("Total", "center")}</tr></thead>
                 <tbody>
                     ${agingDefs.map((r, i) => `<tr style="background:${zebra(i)};">
                         <td style="padding:5px 7px;font-weight:700;color:#1e293b;">${esc(r.label)}</td>
@@ -61390,9 +64580,13 @@ window.gerarMapaZeropaidPDF = async function() {
             const map = {};
             const add = (list, side) => list.forEach(c => {
                 const k = keyFn(c);
-                if (!map[k]) map[k] = { key: k, ...labelFn(c), z: { cl: new Set(), t: 0 }, w: { cl: new Set(), t: 0 } };
+                if (!map[k]) map[k] = { key: k, ...labelFn(c), z: { cl: new Set(), t: 0 }, w: { cl: new Set(), t: 0 }, ds: 0, dn: 0 };
                 map[k][side].cl.add(String(c.customerId));
-                map[k][side].t += titleCount(c);
+                const nt = titleCount(c);
+                map[k][side].t += nt;
+                // Atraso médio em dias, ponderado pelo número de títulos.
+                map[k].ds += Math.max(0, Number(c.maxDaysDelay) || 0) * nt;
+                map[k].dn += nt;
             });
             add(zeroList, "z");
             add(webroList, "w");
@@ -61403,29 +64597,35 @@ window.gerarMapaZeropaidPDF = async function() {
             if (rows.length <= max) return rows;
             const rest = rows.slice(max - 1);
             const sum = (k) => rest.reduce((s, r) => s + r[k], 0);
-            return rows.slice(0, max - 1).concat([{ id: "", name: `${otherLabel} (${rest.length})`, isOther: true, zc: sum("zc"), zt: sum("zt"), wc: sum("wc"), wt: sum("wt") }]);
+            return rows.slice(0, max - 1).concat([{ id: "", name: `${otherLabel} (${rest.length})`, isOther: true, zc: sum("zc"), zt: sum("zt"), wc: sum("wc"), wt: sum("wt"), ds: sum("ds"), dn: sum("dn") }]);
         };
         const ccIdOf = (c) => (typeof getPrimaryCostCenter === "function" ? getPrimaryCostCenter(c.costCenterId) : c.costCenterId) || "N/D";
         const empRows = capRows(combine(ccIdOf, c => ({ id: ccIdOf(c), name: empLabel(c.costCenterId) })), 10, "OUTROS EMPREENDIMENTOS");
         const brokerRows = capRows(combine(
-            c => c.brokerId ? `id:${c.brokerId}` : (c.brokerName ? `n:${String(c.brokerName).trim().toUpperCase()}` : "sem"),
+            // "Sem corretor" só quando o contrato foi lido no Sienge e não tem corretor; se não deu para ler, fica separado.
+            c => c.brokerId ? `id:${c.brokerId}` : (c.brokerName ? `n:${String(c.brokerName).trim().toUpperCase()}` : (c._contratoLido ? "sem" : "naolido")),
             c => ({
                 id: c.brokerId || "",
-                name: c.brokerName ? String(c.brokerName).trim().toUpperCase() : (c.brokerId ? `CREDOR ${c.brokerId}` : "SEM CORRETOR NO CONTRATO"),
+                name: c.brokerName ? String(c.brokerName).trim().toUpperCase() : (c.brokerId ? `CREDOR ${c.brokerId}` : (c._contratoLido ? "SEM CORRETOR NO CONTRATO" : "CONTRATO NÃO LIDO NO SIENGE")),
                 isOther: !c.brokerId && !c.brokerName
             })
         ), 10, "OUTROS CORRETORES");
 
         const zt = sz.titles, wt = sw.titles;
         // Só títulos: 0% pago, entrada e total.
-        const splitTable = (rows, firstCols, firstHeads, emptyMsg) => `
+        // comAtraso: coluna "Atraso médio" (dias, ponderado pelos títulos) — 01/12/2026, quadro Por empreendimento.
+        const mediaDias = (ds, dn) => dn ? Math.round(ds / dn) + "d" : "-";
+        const splitTable = (rows, firstCols, firstHeads, emptyMsg, comAtraso) => {
+            const wNum = comAtraso ? 12 : 14;
+            const tds = rows.reduce((s, r) => s + (r.ds || 0), 0), tdn = rows.reduce((s, r) => s + (r.dn || 0), 0);
+            return `
             <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px;">
-                <colgroup>${firstCols}<col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup>
+                <colgroup>${firstCols}<col style="width:${wNum}%"><col style="width:${wNum}%"><col style="width:${wNum}%">${comAtraso ? `<col style="width:${wNum}%">` : ""}</colgroup>
                 <thead>
-                    <tr style="background:${C_HEAD};">${firstHeads.map(h => th(h[0], h[1])).join("")}
-                        ${th(`${dot("#fca5a5")}0% pago`, "center")}
-                        ${th(`${dot("#93c5fd")}Entrada`, "center")}
-                        ${th("Total", "center")}</tr>
+                    <tr style="${trHead}">${firstHeads.map(h => th(h[0], h[1])).join("")}
+                        ${th(`${dot("#fdba74")}0% pago`, "center")}
+                        ${th(`${dot("#bbf7d0")}Entrada`, "center")}
+                        ${th("Total", "center")}${comAtraso ? th("Atraso médio", "center") : ""}</tr>
                 </thead>
                 <tbody>
                     ${rows.map((r, i) => `<tr style="background:${zebra(i)};">
@@ -61433,51 +64633,56 @@ window.gerarMapaZeropaidPDF = async function() {
                         ${celZero(r.zt, i)}
                         ${celWeb(r.wt, i)}
                         <td style="padding:5px 7px;text-align:center;font-weight:800;color:#0f172a;">${(r.zt + r.wt) || "-"}</td>
-                    </tr>`).join("") || `<tr><td colspan="${firstHeads.length + 3}" style="padding:12px;text-align:center;color:#94a3b8;">${emptyMsg}</td></tr>`}
+                        ${comAtraso ? `<td style="padding:5px 7px;text-align:center;font-weight:700;color:#334155;white-space:nowrap;">${mediaDias(r.ds, r.dn)}</td>` : ""}
+                    </tr>`).join("") || `<tr><td colspan="${firstHeads.length + (comAtraso ? 4 : 3)}" style="padding:12px;text-align:center;color:#94a3b8;">${emptyMsg}</td></tr>`}
                     <tr style="background:#e7f6ee;">
                         <td colspan="${firstHeads.length}" style="padding:6px 7px;border-top:2px solid ${C_HEAD};font-weight:800;color:${C_HEAD};">Total de títulos</td>
-                        ${totalTd(zt, "center", `color:${C_ZERO};`)}${totalTd(wt, "center", `color:${C_WEB};`)}${totalTd(zt + wt)}
+                        ${totalTd(zt, "center", `color:${C_ZERO};`)}${totalTd(wt, "center", `color:${C_WEB};`)}${totalTd(zt + wt)}${comAtraso ? totalTd(mediaDias(tds, tdn)) : ""}
                     </tr>
                 </tbody>
             </table>`;
+        };
 
         const empTable = splitTable(
             empRows.map(r => ({ ...r, cells: `
                 <td style="padding:4px 6px;text-align:center;color:#64748b;">${esc(r.id)}</td>
                 <td style="padding:4px 6px;${ellipsisTd}font-weight:700;color:${r.isOther ? "#64748b" : "#1e293b"};" title="${esc(r.name)}">${esc(r.name)}</td>` })),
-            `<col style="width:12%"><col style="width:44%">`,
+            `<col style="width:11%"><col style="width:41%">`,
             [["ID", "center"], ["Empreendimento"]],
-            "Sem dados"
+            "Sem dados",
+            true
         );
         const brokerTable = splitTable(
             brokerRows.map(r => ({ ...r, cells: `
                 <td style="padding:4px 6px;text-align:center;color:#64748b;">${esc(r.id || "-")}</td>
                 <td style="padding:4px 6px;${ellipsisTd}font-weight:700;color:${r.isOther ? "#64748b" : "#1e293b"};" title="${esc(r.name)}">${esc(r.name)}</td>` })),
             `<col style="width:12%"><col style="width:44%">`,
-            [["ID credor", "center"], ["Corretor"]],
+            [["ID", "center"], ["Corretor"]],
             "Sem corretores no contrato"
         );
 
         const kpi = (label, value, color) => `
-            <div style="flex:1;min-width:0;padding:8px 12px;border-left:1px solid rgba(15,23,42,0.08);">
-                <div style="font-size:9px;font-weight:800;color:#475569;letter-spacing:0.4px;text-transform:uppercase;white-space:nowrap;">${label}</div>
-                <div style="font-size:20px;font-weight:800;color:${color || "#0f172a"};margin-top:2px;white-space:nowrap;">${value}</div>
+            <div style="flex:1;min-width:0;padding:8px 10px;border-left:1px solid #e2e8f0;overflow:hidden;">
+                <div style="font-size:8.5px;font-weight:800;color:${C_SUB};letter-spacing:0.3px;text-transform:uppercase;white-space:nowrap;">${label}</div>
+                <div style="font-size:16px;font-weight:800;color:${color || "#0f172a"};margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${value}</div>
             </div>`;
+        // Cartões no padrão do Relatório de Antecipações: fundo branco, borda fina, título colorido e número grande.
         const kpiGroup = (color, bg, title, sub, s, extra) => `
-            <div style="flex:1;min-width:0;display:flex;align-items:stretch;background:${bg};border:1px solid ${color}33;border-left:6px solid ${color};border-radius:10px;">
-                <div style="width:190px;flex-shrink:0;padding:8px 12px;display:flex;flex-direction:column;justify-content:center;">
-                    <div style="font-size:12px;font-weight:800;color:${color};text-transform:uppercase;letter-spacing:0.3px;">${title}</div>
-                    <div style="font-size:9px;color:#475569;margin-top:2px;line-height:1.35;">${sub}</div>
+            <div style="flex:1;min-width:0;display:flex;align-items:stretch;background:#fff;border:1px solid #e2e8f0;border-radius:6px;">
+                <div style="width:150px;flex-shrink:0;padding:8px 12px;display:flex;flex-direction:column;justify-content:center;overflow:hidden;">
+                    <div style="font-size:13px;font-weight:800;color:${color === C_ZERO ? "#c2410c" : C_HEAD};">${title}</div>
+                    <div style="font-size:9px;color:${C_SUB};margin-top:2px;line-height:1.35;">${sub}</div>
+                    <div style="height:4px;border-radius:2px;background:${color};margin-top:6px;width:60%;"></div>
                     ${extra || ""}
                 </div>
-                ${kpi("Títulos", s.titles, color)}
-                ${kpi("Valor em atraso", "R$ " + fmtInt(s.value))}
-                ${kpi("Atraso médio", s.avgDelay + " dias")}
+                ${kpi("Títulos", s.titles, "#1c2e24")}
+                ${kpi("Valor em atraso", "R$ " + fmtInt(s.value), "#1c2e24")}
+                ${kpi("Atraso médio", s.avgDelay + " dias", "#1c2e24")}
             </div>`;
         const quadro = (title, body, extra) => `
-            <div style="min-width:0;min-height:0;background:#fff;border:1px solid #d7e6dd;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;${extra || ""}">
-                <div style="background:${C_HEAD};color:#fff;padding:7px 12px;font-weight:800;font-size:11px;letter-spacing:0.4px;text-transform:uppercase;">${esc(title)}</div>
-                <div style="flex:1;min-height:0;padding:10px 12px;overflow:hidden;">${body}</div>
+            <div style="min-width:0;min-height:0;background:#fff;border:1px solid #e2e8f0;border-radius:6px;overflow:hidden;display:flex;flex-direction:column;${extra || ""}">
+                <div style="color:${C_HEAD};padding:8px 12px 0;font-weight:800;font-size:12px;">${esc(title)}</div>
+                <div style="flex:1;min-height:0;padding:8px 12px 10px;overflow:hidden;">${body}</div>
             </div>`;
 
         const legChip = (color, txt) => `<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:12px;background:#fff;border:1.5px solid ${color};color:${color};font-size:10px;font-weight:800;"><span style="width:12px;height:12px;border-radius:3px;background:${color};display:inline-block;"></span>${txt}</span>`;
@@ -61497,25 +64702,28 @@ window.gerarMapaZeropaidPDF = async function() {
             </div>`;
 
         const nowLabel = `${now.toLocaleDateString("pt-BR")} às ${now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+        // Rodapé das páginas (01/12/2026): identificação, uso interno e numeração.
+        // Página 1, resumo de cancelamentos (2) e uma página para cada 3 empreendimentos do top 6 (3 e 4).
+        const nTop = Math.min(6, empRows.filter(r => !r.isOther && r.key !== "N/D").length);
+        const totalPaginas = nTop ? 2 + Math.ceil(nTop / 3) : 1;
+        const rodape = (p) => `<div style="flex-shrink:0;margin-top:6px;display:flex;justify-content:space-between;align-items:center;font-size:8px;font-weight:700;color:${C_SUB};">
+                <span>Fonte: Fila de Cobrança e contratos do Sienge (Integra) · uso interno.</span>
+                <span>Página ${p} de ${totalPaginas}</span>
+            </div>`;
+        // Faixa verde do topo, como no Relatório de Antecipações, e a linha de filtros logo abaixo.
+        const faixaTopo = (titulo, filtros) => `<div style="flex-shrink:0;margin:-14px -18px 0;background:${C_HEAD};color:#fff;display:flex;justify-content:space-between;align-items:center;padding:13px 22px;">
+                <div style="font-size:17px;font-weight:800;">${esc(titulo)}</div>
+                <div style="font-size:10px;font-weight:700;">Moura Leite · gerado em ${now.toLocaleDateString("pt-BR")}</div>
+            </div>
+            <div style="flex-shrink:0;font-size:9.5px;color:${C_SUB};padding:7px 4px 9px;border-bottom:1px solid #e2e8f0;margin-bottom:9px;">${filtros}</div>`;
+        const operadorTxt = opFilter && opFilter !== "TODOS" ? "Operador: " + esc(opFilter) : "Operadores: todos";
         const logoUrl = "https://yt3.googleusercontent.com/rx0DOaXFXLF0HHeZtC_xI7vR23Y7Jxmm7gA6o_emTX6qFNIDo3J91z11ASXDNypT57crV1EPOQ=s900-c-k-c0x00ffffff-no-rj";
 
         container = document.createElement("div");
         container.style.cssText = "position:absolute;top:-9999px;left:-9999px;width:1122px;height:793px;background:#fff;padding:14px 18px;font-family:'Inter','Segoe UI',sans-serif;box-sizing:border-box;display:flex;flex-direction:column;";
         container.id = "mapa-zeropaid-pdf-container";
         container.innerHTML = `
-            <div style="display:flex;justify-content:space-between;align-items:center;background:linear-gradient(90deg, #105436 0%, #1b8253 100%);border-radius:10px;padding:8px 14px;margin-bottom:8px;flex-shrink:0;">
-                <div style="display:flex;align-items:center;gap:12px;">
-                    <img src="${logoUrl}" alt="Logo" style="height:34px;object-fit:contain;background:#fff;border-radius:6px;padding:2px;">
-                    <div>
-                        <h1 style="margin:0;color:#fff;font-size:17px;font-weight:800;">Mapa de início de contrato — 0% pago e entrada Webro</h1>
-                        <p style="margin:2px 0 0 0;color:#d1fae5;font-size:10px;">Posição em ${nowLabel} · em número de títulos · atraso médio: 0% pago ${sz.avgDelay} dias · entrada Webro ${sw.avgDelay} dias</p>
-                    </div>
-                </div>
-                <div style="text-align:right;color:#fff;">
-                    <div style="font-size:9px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase;color:#d1fae5;">Total de títulos</div>
-                    <div style="font-size:24px;font-weight:800;line-height:1;">${sz.titles + sw.titles}</div>
-                </div>
-            </div>
+            ${faixaTopo("Relatório de início de contratos", `${operadorTxt} · Posição em ${nowLabel} · Em número de títulos · Total de títulos: <b style="color:#1c2e24;">${sz.titles + sw.titles}</b> · 0% pago e entrada Webro em aberto`)}
             <div style="display:flex;gap:10px;margin-bottom:10px;flex-shrink:0;">
                 ${kpiGroup(C_ZERO, BG_ZERO, "0% pago", "Sem nenhuma receita no contrato", sz, "")}
                 ${kpiGroup(C_WEB, BG_WEB, "Entrada Webro", "Entrada em boleto Webro em aberto", sw, "")}
@@ -61525,12 +64733,13 @@ window.gerarMapaZeropaidPDF = async function() {
                 ${quadro("Por empreendimento", empTable)}
                 ${quadro("Corretor que fez a venda", brokerTable)}
             </div>
+            ${rodape(1)}
         `;
 
-        const { jsPDF } = window.jspdf;
-        const pdf = new jsPDF("l", "mm", "a4");
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = pdf.internal.pageSize.getHeight();
+        // No modo Excel o PDF não é montado (nem precisa da biblioteca).
+        const pdf = soExcel ? null : new window.jspdf.jsPDF("l", "mm", "a4");
+        const pdfWidth = pdf ? pdf.internal.pageSize.getWidth() : 0;
+        const pdfHeight = pdf ? pdf.internal.pageSize.getHeight() : 0;
         const fotografar = async (el, novaPagina) => {
             document.body.appendChild(el);
             await yieldUI();
@@ -61558,14 +64767,15 @@ window.gerarMapaZeropaidPDF = async function() {
                 return true;
             };
             try {
-                canvas = await comPrazo(html2canvas(el, { scale: 1.5, useCORS: true, backgroundColor: "#ffffff", logging: false, imageTimeout: 4000, ignoreElements: soOQuadro }), 20000);
+                // 01/12/2026: 2,5× (era 1,5×) para o texto sair nítido no PDF; prazo maior para a página mais pesada.
+                canvas = await comPrazo(html2canvas(el, { scale: 2.5, useCORS: true, backgroundColor: "#ffffff", logging: false, imageTimeout: 4000, ignoreElements: soOQuadro }), 40000);
             } finally {
                 if (liberouFonte) {
                     try { delete fonts.ready; } catch (e) {}
                 }
                 if (el.parentNode) document.body.removeChild(el);
             }
-            const imgData = canvas.toDataURL("image/jpeg", 0.92);
+            const imgData = canvas.toDataURL("image/jpeg", 0.96);
             const props = pdf.getImageProperties(imgData);
             const ratio = props.width / props.height;
             let w = pdfWidth;
@@ -61574,14 +64784,474 @@ window.gerarMapaZeropaidPDF = async function() {
             if (novaPagina) pdf.addPage("a4", "l");
             pdf.addImage(imgData, "JPEG", (pdfWidth - w) / 2, (pdfHeight - h) / 2, w, h);
         };
-        await fotografar(container, false);
-        // Só a página do resumo: a lista analítica dos clientes saiu do PDF.
-        pdf.save("Mapa_Clientes_0_Pago.pdf");
+        if (!soExcel) await fotografar(container, false);
+
+        // ---------------- Página 2: risco de distrato nos 3 empreendimentos com mais títulos em atraso ----------------
+        // Regra da previsão (30/11/2026): NEX entregue → distrato 30 dias depois da entrega; NEX enviada e ainda não
+        // entregue → ~15 dias para entregar + 30; sem NEX → quando o título atingir a régua da NEX, ~15 dias para
+        // entregar + 30. Cláusula suspensiva do empreendimento: o contrato pode ser suspenso quando o atraso do sinal
+        // chega aos dias do cadastro (sem NEX).
+        try {
+            if (typeof window.hydrateNexHistoryBag === "function") await comPrazo(window.hydrateNexHistoryBag(), 15000);
+        } catch (e) { console.warn("Relatório de início de contratos: NEX não carregou inteira", e); }
+        // 01/12/2026: página 2 = resumo da expectativa de cancelamento (todos os títulos); páginas 3 e 4 = do 1º ao 6º
+        // empreendimento com mais títulos em atraso, três por página.
+        const top3 = empRows.filter(r => !r.isOther && r.key !== "N/D").slice(0, 6);
+        let textoResumo = "";
+        let resumoCopiado = false;
+        if (top3.length || soExcel) {
+            const hoje = window.nexTodayIso ? window.nexTodayIso() : now.toISOString().slice(0, 10);
+            // Prazos da previsão sem cláusula suspensiva: NEX aos 31 dias de atraso, 15 dias de Correios e 30 dias de mora.
+            const DIAS_NEX = 31, DIAS_CORREIO = 15, DIAS_MORA = 30;
+            const fmtDm =(iso) => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "—";
+            const addD = (iso, n) => window.nexAddDays ? window.nexAddDays(iso, n) : iso;
+            const diasAte = (iso) => window.nexDaysBetween ? window.nexDaysBetween(hoje, iso) : null;
+            const isSubj = (c) => typeof window.clientIsSubjudice === "function" ? window.clientIsSubjudice(c) : (c.subjudice === "S" || c.subjudice === true);
+            const sinalDias = (c) => Math.max(Number(c.maxDaysDelay) || 0, Number(c.sinalDaysDelay) || 0,
+                (typeof window.clientSinalOverdueDays === "function" ? Number(window.clientSinalOverdueDays(c)) || 0 : 0));
+            const cfgSusp = (c) => typeof window.clausulaSuspensivaConfig === "function" ? (window.clausulaSuspensivaConfig(c.costCenterId, c.unitName) || {}) : {};
+            const diasSusp = (cfg) => typeof window.clausulaSuspensivaDias === "function" ? window.clausulaSuspensivaDias(cfg) : (Number(cfg.clausula_suspensiva_dias) || 30);
+
+            const risco = (c, tipo) => {
+                const r = { c, tipo, nex: "", nexData: "", cancela: "", estimado: false, susp: false, subj: false };
+                if (isSubj(c)) { r.subj = true; return r; }
+                const cfg = cfgSusp(c);
+                if (cfg.clausula_suspensiva_ativa && tipo === "z") {
+                    r.susp = true;
+                    const falta = diasSusp(cfg) - sinalDias(c);
+                    r.cancela = falta <= 0 ? hoje : addD(hoje, falta);
+                    return r;
+                }
+                const carta = typeof window.nexLetterForClient === "function" ? window.nexLetterForClient(c) : null;
+                if (carta) {
+                    const envio = window.nexParseIso ? window.nexParseIso(carta.date || carta.createdAt) : "";
+                    const entregue = window.nexIsEntregue && window.nexIsEntregue(carta.status);
+                    const entrega = entregue && window.nexParseIso ? window.nexParseIso(carta.deliveredAt) : "";
+                    if (entrega) { r.nex = "entregue"; r.nexData = entrega; r.cancela = addD(entrega, DIAS_MORA); }
+                    else { r.nex = "enviada"; r.nexData = envio; r.cancela = addD(envio || hoje, DIAS_CORREIO + DIAS_MORA); r.estimado = true; }
+                    return r;
+                }
+                // 01/12/2026: sem cláusula suspensiva e sem NEX, a regra é a mesma para 0% pago e entrada Webro:
+                // a NEX sai com 31 dias de atraso, +15 dias para os Correios entregarem e +30 dias para constituir em mora.
+                const ateNex = Math.max(0, DIAS_NEX - (Number(c.maxDaysDelay) || 0));
+                r.cancela = addD(hoje, ateNex + DIAS_CORREIO + DIAS_MORA);
+                r.estimado = true;
+                return r;
+            };
+
+            const montarBloco = (row) => {
+                const doCc = (c) => row.key === "*" || ccIdOf(c) === row.key;
+                const titulos = zeroList.filter(doCc).map(c => risco(c, "z"))
+                    .concat(webroList.filter(doCc).map(c => risco(c, "w")));
+                titulos.forEach(t => { t.dias = t.cancela ? diasAte(t.cancela) : null; });
+                // Ordem pedida (30/11/2026): maior atraso primeiro; empate, distrato mais próximo.
+                titulos.sort((a, b) => (Number(b.c.maxDaysDelay) || 0) - (Number(a.c.maxDaysDelay) || 0) || (a.dias == null ? 1e9 : a.dias) - (b.dias == null ? 1e9 : b.dias));
+                const cfg = titulos.length ? cfgSusp(titulos[0].c) : {};
+                // Por competência: mês do distrato/suspensão previsto ("Já" = prazo vencido ou suspender já).
+                const comp = {};
+                titulos.forEach(t => {
+                    if (t.subj || t.dias == null) return;
+                    const k = t.dias <= 0 ? "0000-00" : String(t.cancela).slice(0, 7);
+                    const x = comp[k] = comp[k] || { k, dist: 0, susp: 0 };
+                    if (t.susp) x.susp += 1; else x.dist += 1;
+                });
+                return {
+                    row, titulos, cfg, comp: Object.values(comp).sort((a, b) => a.k.localeCompare(b.k)),
+                    valor: titulos.reduce((s, t) => s + clientValue(t.c), 0),
+                    nSusp: titulos.filter(t => t.susp).length,
+                    nSuspJa: titulos.filter(t => t.susp && t.dias != null && t.dias <= 0).length,
+                    nNex: titulos.filter(t => t.nex).length,
+                    nEntregue: titulos.filter(t => t.nex === "entregue").length,
+                    nSemNex: titulos.filter(t => !t.nex && !t.susp && !t.subj).length,
+                    nVencido: titulos.filter(t => t.dias != null && t.dias <= 0).length,
+                    n15: titulos.filter(t => t.dias != null && t.dias > 0 && t.dias <= 15).length,
+                    n30: titulos.filter(t => t.dias != null && t.dias > 15 && t.dias <= 30).length,
+                    n60: titulos.filter(t => t.dias != null && t.dias > 30 && t.dias <= 60).length,
+                    nMais: titulos.filter(t => t.dias != null && t.dias > 60).length,
+                    nSubj: titulos.filter(t => t.subj).length,
+                    nDist: titulos.filter(t => !t.subj && !t.susp && t.dias != null).length,
+                    nEnviada: titulos.filter(t => t.nex === "enviada").length
+                };
+            };
+            const blocos = top3.map(montarBloco);
+            // Todos os títulos (resumo da página 2) e um bloco por empreendimento (tabela do resumo).
+            const geral = montarBloco({ key: "*", id: "", name: "Todos os empreendimentos", zt: sz.titles, wt: sw.titles });
+            const porEmpTodos = combine(ccIdOf, c => ({ id: ccIdOf(c), name: empLabel(c.costCenterId) }))
+                .filter(r => r.key !== "N/D").map(montarBloco);
+            if (soExcel) {
+                // 07/12/2026: contrato não lido pode ser título já excluído no Sienge e ainda na fila. Atualiza a fila
+                // uma vez e gera de novo; o que continuar sem contrato sai como "contrato não lido".
+                const naoLidos = zeroList.concat(webroList).filter(c => !c._contratoLido);
+                if (naoLidos.length && !(opts && opts._filaAtualizada) && typeof loadDashboardData === "function") {
+                    if (btn) btn.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> Atualizando a fila…`;
+                    if (window.SiengeApiService) { SiengeApiService._defaultersFetchGen = (SiengeApiService._defaultersFetchGen || 0) + 1; SiengeApiService._defaultersPromise = null; }
+                    AppState.defaultersBills = []; AppState.defaultersLoaded = false; AppState.dashboardRendered = false; window._isDefaultersLoading = false;
+                    await loadDashboardData(true);
+                    if (typeof loadZeroPaidTab === "function") await loadZeroPaidTab();
+                    restoreBtn();
+                    return await window.gerarMapaZeropaidPDF({ formato: "excel", _filaAtualizada: true });
+                }
+                await window.exportarInicioContratosExcel(geral.titulos, { now, hoje, operador: opFilter, empLabel, ccIdOf, clientValue });
+                return true;
+            }
+
+            const corDias = (d) => d == null ? "#94a3b8" : (d <= 0 ? "#b91c1c" : (d <= 15 ? "#c2410c" : (d <= 30 ? "#a16207" : "#475569")));
+            const fundoDias = (d) => d == null ? "transparent" : (d <= 0 ? "#fee2e2" : (d <= 15 ? "#ffedd5" : (d <= 30 ? "#fef9c3" : "transparent")));
+            const celNex = (t) => {
+                if (t.subj) return `<span style="color:#64748b;">Sub judice</span>`;
+                if (t.susp) return `<span style="color:#c2410c;font-weight:800;">Cláusula</span>`;
+                if (t.nex === "entregue") return `<span style="color:#105436;font-weight:800;">Entr. ${fmtDm(t.nexData)}</span>`;
+                if (t.nex === "enviada") return `<span style="color:#1d4ed8;font-weight:700;">Env. ${fmtDm(t.nexData)}</span>`;
+                return `<span style="color:#94a3b8;">Sem NEX</span>`;
+            };
+            const celDistrato = (t) => {
+                if (t.subj || t.dias == null) return `<span style="color:#94a3b8;">—</span>`;
+                // Cláusula suspensiva ainda dentro do prazo: mostra a data em que poderá ser suspenso.
+                const txt = t.dias <= 0 ? (t.susp ? "Suspender já" : "Prazo vencido")
+                    : (t.susp ? `Susp. ${fmtDm(t.cancela)} · ${t.dias}d` : `${t.estimado ? "≈" : ""}${fmtDm(t.cancela)} · ${t.dias}d`);
+                return `<span style="color:${corDias(t.dias)};font-weight:800;">${txt}</span>`;
+            };
+            // Primeiro e último nome (o nome com 3 palavras cortava no meio, ex.: "PATRICIA APARECIDA MACEDO").
+            const nomeCurto = (n) => {
+                const p = String(n || "").trim().split(/\s+/).filter(Boolean);
+                return p.length <= 2 ? p.join(" ") : p[0] + " " + p[p.length - 1];
+            };
+            const tabelaTitulos = (linhas) => {
+                const tdS = "padding:2px 4px;border-bottom:1px solid #eef2f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+                return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.4px;line-height:1.25;">
+                    <colgroup><col style="width:4px"><col><col style="width:36px"><col style="width:32px"><col style="width:54px"><col style="width:92px"></colgroup>
+                    <thead><tr style="${trHead}">
+                        <th></th>${th("Cliente · unidade")}${th("Título", "center")}${th("Atraso", "center")}${th("NEX", "center")}${th("Distrato previsto", "center")}
+                    </tr></thead>
+                    <tbody>${linhas.map((t, i) => `<tr style="background:${zebra(i)};">
+                        <td style="padding:0;background:${t.tipo === "z" ? C_ZERO : C_WEB};"></td>
+                        <td style="${tdS}font-weight:700;color:#1e293b;" title="${esc(t.c.customerName || "")}">${esc(nomeCurto(t.c.customerName))}<span style="font-weight:500;color:#64748b;"> · ${esc(t.c.unitName || "")}</span></td>
+                        <td style="${tdS}text-align:center;color:#334155;">${esc(String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0])}</td>
+                        <td style="${tdS}text-align:center;font-weight:700;color:#334155;">${Number(t.c.maxDaysDelay) || 0}d</td>
+                        <td style="${tdS}text-align:center;">${celNex(t)}</td>
+                        <td style="${tdS}text-align:center;background:${fundoDias(t.subj ? null : t.dias)};">${celDistrato(t)}</td>
+                    </tr>`).join("")}
+                    </tbody></table>`;
+            };
+            const MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+            const rotComp = (k) => k === "0000-00" ? "Já / vencido" : MESES_CURTOS[Number(k.slice(5, 7)) - 1] + "/" + k.slice(2, 4);
+            // Metodologia da previsão (01/12/2026): faixa com as etapas, no lugar do parágrafo corrido.
+            const etapa = (n, txt, cor) => `<span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><b style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:14px;padding:0 4px;border-radius:7px;background:${cor || C_HEAD};color:#fff;font-size:7.5px;">${n}</b>${txt}</span>`;
+            const seta = `<span style="color:#94a3b8;">→</span>`;
+            const metodologia = `<div style="display:flex;flex-direction:column;gap:3px;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <b style="color:${C_HEAD};text-transform:uppercase;letter-spacing:0.3px;min-width:118px;">Sem cláusula suspensiva</b>
+                    ${etapa(DIAS_NEX + "d", "de atraso: envio da NEX")}${seta}${etapa("+" + DIAS_CORREIO + "d", "entrega pelos Correios")}${seta}${etapa("+" + DIAS_MORA + "d", "prazo para constituir em mora")}${seta}<b style="color:#0f172a;">distrato</b>
+                    <span style="color:#64748b;">· NEX enviada: envio + ${DIAS_CORREIO} + ${DIAS_MORA} · NEX entregue: entrega + ${DIAS_MORA}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <b style="color:#c2410c;text-transform:uppercase;letter-spacing:0.3px;min-width:118px;">Cláusula suspensiva</b>
+                    <span>"Susp. dd/mm" = data em que o atraso do sinal atinge os dias do cadastro do empreendimento (vale para 0% pago).</span>
+                    <span style="color:#64748b;">· ≈ = data estimada · lista ordenada pelo maior atraso</span>
+                </div>
+            </div>`;
+            // 30/11/2026: o relatório passa a ter só 2 páginas. A página 2 tem 3 faixas (uma por empreendimento do top 3);
+            // em cada faixa, a 1ª coluna resume o empreendimento (títulos, 0% pago × entrada e distratos previstos por
+            // competência) e as colunas 2 e 3 listam os títulos mais atrasados que couberem.
+            // 11 por coluna (era 12): sobra espaço para a faixa de metodologia e o rodapé sem cortar a última linha.
+            // 01/12/2026: 10 por coluna, para a nota "+ N título(s) fora da lista" não ser cortada no fim da faixa.
+            const POR_COLUNA_FAIXA = 10;
+            const resumoFaixa = (b, i) => {
+                const suspTxt = b.cfg.clausula_suspensiva_ativa ? `Cláusula suspensiva: ${diasSusp(b.cfg)} dias` : "Sem cláusula suspensiva";
+                const comps = b.comp.slice(0, 7);
+                const maxC = Math.max(1, ...comps.map(x => x.dist + x.susp));
+                const totPrev = b.comp.reduce((s, x) => s + x.dist + x.susp, 0);
+                const totSusp = b.comp.reduce((s, x) => s + x.susp, 0);
+                // Suspensão por cláusula no laranja da paleta (01/12/2026: o âmbar destoava; a cláusula só vale para 0% pago).
+                const C_SUSP = "#f37021";
+                return `<div style="height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:7px 10px;overflow:hidden;">
+                    <div style="min-width:0;">
+                        <div style="font-size:8px;font-weight:800;color:${C_SUB};text-transform:uppercase;letter-spacing:0.3px;">${i + 1}º empreendimento · ID ${esc(b.row.id)}</div>
+                        <div style="font-size:13px;font-weight:800;color:${C_HEAD};line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(b.row.name)}</div>
+                        <div style="font-size:8px;color:${C_SUB};">${suspTxt}</div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
+                        <div style="background:${HEAD_BG};border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_SUB};text-transform:uppercase;">Títulos</div><div style="font-size:18px;font-weight:800;color:${C_HEAD};line-height:1.1;">${b.titulos.length}</div></div>
+                        <div style="background:${BG_ZERO};border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:#c2410c;text-transform:uppercase;">0% pago</div><div style="font-size:18px;font-weight:800;color:#c2410c;line-height:1.1;">${b.row.zt}</div></div>
+                        <div style="background:${BG_WEB};border-radius:6px;padding:4px 6px;"><div style="font-size:7.5px;font-weight:800;color:${C_HEAD};text-transform:uppercase;">Entrada</div><div style="font-size:18px;font-weight:800;color:${C_HEAD};line-height:1.1;">${b.row.wt}</div></div>
+                    </div>
+                    <div style="flex:1;min-height:0;display:flex;flex-direction:column;border:1px solid #e3ebe6;border-radius:6px;padding:5px 7px 4px;overflow:hidden;">
+                        <div style="flex-shrink:0;display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:4px;">
+                            <div style="font-size:8px;font-weight:800;color:${C_HEAD};text-transform:uppercase;white-space:nowrap;">Expectativa de distrato por competência</div>
+                            <div style="font-size:8px;color:${C_SUB};white-space:nowrap;"><b style="color:#0f172a;">${totPrev}</b> previstos${totSusp ? ` · <b style="color:${C_SUSP};">${totSusp}</b> por cláusula` : ""}</div>
+                        </div>
+                        ${comps.length ? `<div style="flex:1;min-height:0;display:flex;align-items:flex-end;gap:6px;padding-top:4px;overflow:hidden;">${comps.map(x => {
+                            // Mini coluna (30/11/2026): número em cima, barra dividida (distrato / suspensão por cláusula) e o mês embaixo.
+                            // 01/12/2026: barra mais baixa (máx. 30 px) para o número não encostar no título do quadro.
+                            const tot = x.dist + x.susp;
+                            const ja = x.k === "0000-00";
+                            const hTot = Math.max(3, Math.round((tot / maxC) * 30));
+                            const hSusp = tot ? Math.round((x.susp / tot) * hTot) : 0;
+                            return `<div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;${ja ? "background:#fef2f2;border-radius:5px;" : ""}padding:1px 0;">
+                                <div style="font-size:11px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};line-height:1.1;">${tot}</div>
+                                <div style="width:60%;max-width:28px;height:${hTot}px;margin-top:3px;display:flex;flex-direction:column;border-radius:3px 3px 0 0;overflow:hidden;">
+                                    ${hSusp ? `<div style="height:${hSusp}px;background:${C_SUSP};"></div>` : ""}
+                                    <div style="flex:1;background:${ja ? "#dc2626" : C_HEAD};"></div>
+                                </div>
+                                <div style="width:100%;border-top:1px solid #cbd5e1;margin-top:0;padding-top:2px;text-align:center;font-size:7.5px;font-weight:800;color:${ja ? "#b91c1c" : C_SUB};white-space:nowrap;">${ja ? "Já" : rotComp(x.k)}</div>
+                            </div>`;
+                        }).join("")}</div>
+                        <div style="flex-shrink:0;display:flex;gap:8px;align-items:center;font-size:7px;color:${C_SUB};margin-top:5px;white-space:nowrap;">
+                            <span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:${C_HEAD};display:inline-block;border-radius:1px;"></i>Distrato</span>
+                            ${totSusp ? `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:${C_SUSP};display:inline-block;border-radius:1px;"></i>Suspensão (cláusula)</span>` : ""}
+                            ${comps.some(x => x.k === "0000-00") ? `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:7px;height:7px;background:#dc2626;display:inline-block;border-radius:1px;"></i>Já / prazo vencido</span>` : ""}
+                            ${b.comp.length > comps.length ? `<span style="margin-left:auto;">+ ${b.comp.length - comps.length} competência(s) depois</span>` : ""}
+                        </div>`
+                        : `<div style="font-size:8px;color:${C_SUB};">Sem previsão (sub judice ou sem data).</div>`}
+                    </div>
+                </div>`;
+            };
+            const faixaHtml = (b, i) => {
+                const lista = b.titulos.slice(0, POR_COLUNA_FAIXA * 2);
+                const col2 = lista.slice(0, POR_COLUNA_FAIXA);
+                const col3 = lista.slice(POR_COLUNA_FAIXA);
+                const resto = b.titulos.length - lista.length;
+                return `<div style="flex:1 1 0;min-height:0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:stretch;overflow:hidden;">
+                    ${resumoFaixa(b, i)}
+                    <div style="min-width:0;overflow:hidden;">${col2.length ? tabelaTitulos(col2) : ""}</div>
+                    <div style="min-width:0;overflow:hidden;display:flex;flex-direction:column;">${col3.length ? tabelaTitulos(col3) : ""}${resto > 0 ? `<div style="margin-top:auto;font-size:7.5px;color:${C_SUB};text-align:right;padding-top:2px;">+ ${resto} título(s) com menor atraso fora da lista</div>` : ""}</div>
+                </div>`;
+            };
+            // 01/12/2026: texto-resumo (estilo do sprint diário) com os principais números e o que pode ser cancelado
+            // no mês corrente. Vai para a área de transferência (Ctrl+V) e no corpo do e-mail semanal.
+            try {
+                const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+                const mesAtual = hoje.slice(0, 7);
+                const mesNome = MESES_LONGOS[Number(mesAtual.slice(5, 7)) - 1] + "/" + mesAtual.slice(0, 4);
+                const brlT = (v) => "R$ " + fmtInt(v);
+                const gT = geral;
+                const vivos = gT.titulos.filter(t => !t.subj && t.dias != null);
+                const noMes = vivos.filter(t => t.dias <= 0 || String(t.cancela).slice(0, 7) === mesAtual)
+                    .sort((a, b) => (a.dias || 0) - (b.dias || 0));
+                // 01/12/2026: resumo simples, por empreendimento, sem listar título a título.
+                // Distrato = com NEX e prazo correndo; suspensão = pela cláusula do contrato.
+                const comNex = (t) => !t.susp && (t.nex === "entregue" || t.nex === "enviada");
+                const semNex = (t) => !t.susp && !comNex(t);
+                // 07/12/2026: o que já pode ser feito no dia da geração fica em destaque, no topo; o mês mostra
+                // só o que ainda está com prazo correndo.
+                const hojeLista = vivos.filter(t => t.dias <= 0);
+                const hojeDist = hojeLista.filter(t => !t.susp);
+                const hojeSusp = hojeLista.filter(t => t.susp);
+                const correndo = noMes.filter(t => t.dias > 0);
+                const nMesNex = correndo.filter(comNex).length;
+                const nMesSusp = correndo.filter(t => t.susp).length;
+                const nMesSemNex = correndo.filter(semNex).length;
+                const hojeDm = fmtDm(hoje);
+                const MAX_LIN = 10;
+                const linhaTit = (t) => "   • " + nomeCurto(t.c.customerName) + (t.c.unitName ? " · " + t.c.unitName : "")
+                    + " · tít. " + String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0] + " · " + empLabel(t.c.costCenterId);
+                const listar = (lista) => {
+                    lista.slice(0, MAX_LIN).forEach(t => linhasTxt.push(linhaTit(t)));
+                    if (lista.length > MAX_LIN) linhasTxt.push("   … e mais " + (lista.length - MAX_LIN));
+                };
+                const linhasTxt = [];
+                linhasTxt.push("📊 *Início de contratos · " + now.toLocaleDateString("pt-BR") + "*");
+                linhasTxt.push("Títulos em atraso: *" + gT.titulos.length + "* · " + brlT(sz.value + sw.value));
+                linhasTxt.push("");
+                if (hojeLista.length) {
+                    linhasTxt.push("🚨 *HOJE (" + hojeDm + "): " + hojeLista.length + " contrato(s) para agir*");
+                    if (hojeDist.length) {
+                        linhasTxt.push("⚖️ NEX cumpriu o prazo — pode distratar: *" + hojeDist.length + "*");
+                        listar(hojeDist);
+                    }
+                    if (hojeSusp.length) {
+                        linhasTxt.push("⏸️ Cláusula suspensiva — suspender: *" + hojeSusp.length + "*");
+                        listar(hojeSusp);
+                    }
+                } else {
+                    linhasTxt.push("✅ *Hoje (" + hojeDm + "): nenhum contrato para suspender nem distratar*");
+                }
+                linhasTxt.push("");
+                linhasTxt.push("🗓️ *Ainda em " + mesNome + " (prazo correndo): " + correndo.length + "*");
+                linhasTxt.push("Distrato (NEX com prazo correndo): *" + nMesNex + "*");
+                linhasTxt.push("Suspensão por cláusula: *" + nMesSusp + "*");
+                if (nMesSemNex) linhasTxt.push("Distrato ainda sem NEX: *" + nMesSemNex + "*");
+                const porEmpMes = new Map();
+                correndo.forEach(t => {
+                    const k = ccIdOf(t.c);
+                    if (!porEmpMes.has(k)) porEmpMes.set(k, []);
+                    porEmpMes.get(k).push(t);
+                });
+                if (porEmpMes.size) {
+                    linhasTxt.push("");
+                    linhasTxt.push("🏘️ *Por empreendimento (prazo correndo em " + mesNome + ")*");
+                    [...porEmpMes.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([k, lista]) => {
+                        const partes = [];
+                        const a = lista.filter(comNex).length, b = lista.filter(t => t.susp).length, c = lista.filter(semNex).length;
+                        if (a) partes.push(a + " distrato");
+                        if (b) partes.push(b + " suspensão");
+                        if (c) partes.push(c + " sem NEX");
+                        linhasTxt.push("• " + empLabel(lista[0].c.costCenterId) + ": *" + lista.length + "* (" + partes.join(" · ") + ")");
+                    });
+                }
+                textoResumo = linhasTxt.join("\n");
+            } catch (e) { console.warn("Relatório de início de contratos: texto-resumo", e); }
+            // 02/12/2026: copia o resumo assim que ele fica pronto, antes de montar as páginas do PDF (com a espera
+            // longa e o download, o navegador deixava de aceitar a cópia e o texto não ia para o Ctrl+C).
+            if (textoResumo && typeof window.copiarTextoInicioContratos === "function") {
+                window.copiarTextoInicioContratos(textoResumo);
+                resumoCopiado = true;
+            }
+
+            const legendaRodape = `<div style="flex-shrink:0;margin-top:6px;display:flex;align-items:center;gap:12px;font-size:7.5px;color:#475569;line-height:1.3;background:#f8faf9;border:1px solid #e3ebe6;border-radius:8px;padding:5px 10px;">
+                    <div style="display:flex;flex-direction:column;gap:3px;flex-shrink:0;padding-right:12px;border-right:1px solid #e3ebe6;">
+                        <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_ZERO};display:inline-block;border-radius:2px;"></span>0% pago</span>
+                        <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;"><span style="width:8px;height:8px;background:${C_WEB};display:inline-block;border-radius:2px;"></span>Entrada Webro</span>
+                    </div>
+                    <div style="min-width:0;flex:1;">${metodologia}</div>
+                </div>`;
+
+            // ---------- Página 2: expectativa de cancelamento de todos os títulos de início de contrato ----------
+            const C_SUSP_G = "#f37021";
+            const g = geral;
+            const prev = g.nDist + g.nSusp;
+            const em30 = g.nVencido + g.n15 + g.n30;
+            const valorPrev = g.titulos.filter(t => !t.subj && t.dias != null).reduce((s, t) => s + clientValue(t.c), 0);
+            const cartao = (rot, val, nota, cor, fundo) => `<div style="flex:1;min-width:0;background:${fundo || "#fff"};border:1px solid #e2e8f0;border-radius:6px;padding:9px 12px;">
+                    <div style="font-size:8.5px;font-weight:800;color:${C_SUB};text-transform:uppercase;letter-spacing:0.3px;white-space:nowrap;">${rot}</div>
+                    <div style="font-size:24px;font-weight:800;color:${cor || "#1c2e24"};line-height:1.15;margin-top:2px;">${val}</div>
+                    <div style="font-size:8.5px;color:${C_SUB};margin-top:2px;line-height:1.3;">${nota}</div>
+                </div>`;
+            const comps = g.comp.slice(0, 10);
+            const maxC = Math.max(1, ...comps.map(x => x.dist + x.susp));
+            const graficoComp = comps.length ? `<div style="display:flex;align-items:flex-end;gap:10px;height:170px;padding-top:6px;">${comps.map(x => {
+                    const tot = x.dist + x.susp;
+                    const ja = x.k === "0000-00";
+                    const h = Math.max(4, Math.round((tot / maxC) * 130));
+                    const hS = tot ? Math.round((x.susp / tot) * h) : 0;
+                    return `<div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;">
+                        <div style="font-size:12px;font-weight:800;color:${ja ? "#b91c1c" : "#0f172a"};">${tot}</div>
+                        <div style="width:58%;max-width:44px;height:${h}px;margin-top:3px;display:flex;flex-direction:column;border-radius:3px 3px 0 0;overflow:hidden;">
+                            ${hS ? `<div style="height:${hS}px;background:${C_SUSP_G};display:flex;align-items:center;justify-content:center;color:#fff;font-size:8.5px;font-weight:800;">${hS >= 12 ? x.susp : ""}</div>` : ""}
+                            <div style="flex:1;background:${ja ? "#dc2626" : C_HEAD};display:flex;align-items:center;justify-content:center;color:#fff;font-size:8.5px;font-weight:800;">${(h - hS) >= 12 && x.dist ? x.dist : ""}</div>
+                        </div>
+                        <div style="width:100%;border-top:1px solid #cbd5e1;padding-top:3px;text-align:center;font-size:8.5px;font-weight:800;color:${ja ? "#b91c1c" : C_SUB};white-space:nowrap;">${ja ? "Já / vencido" : rotComp(x.k)}</div>
+                    </div>`;
+                }).join("")}</div>` : `<p style="font-size:10px;color:${C_SUB};">Sem previsão de cancelamento.</p>`;
+            const thR = (t, al) => th(t, al || "center");
+            const tdC = (v, extra) => `<td style="padding:4px 6px;text-align:center;${extra || ""}">${v || "-"}</td>`;
+            const LIM_EMP = 13;
+            const linhasEmp = porEmpTodos.slice().sort((a, b) => (b.nDist + b.nSusp) - (a.nDist + a.nSusp) || b.titulos.length - a.titulos.length);
+            const visEmp = linhasEmp.length > LIM_EMP ? linhasEmp.slice(0, LIM_EMP - 1) : linhasEmp;
+            const restoEmp = linhasEmp.length > LIM_EMP ? linhasEmp.slice(LIM_EMP - 1) : [];
+            const somaB = (lista, k) => lista.reduce((s, b) => s + (typeof k === "function" ? k(b) : b[k]), 0);
+            const linhaEmp = (rot, id, lista, i, outro) => `<tr style="background:${zebra(i)};">
+                    <td style="padding:4px 6px;text-align:center;color:${C_SUB};">${esc(id || "")}</td>
+                    <td style="padding:4px 6px;${ellipsisTd}font-weight:700;color:${outro ? C_SUB : "#1e293b"};" title="${esc(rot)}">${esc(rot)}</td>
+                    ${tdC(somaB(lista, b => b.titulos.length), "font-weight:700;")}
+                    ${tdC(somaB(lista, "nDist"), `color:${C_HEAD};font-weight:800;`)}
+                    ${tdC(somaB(lista, "nSusp"), "color:#c2410c;font-weight:800;")}
+                    ${tdC(somaB(lista, "nVencido"), "color:#b91c1c;font-weight:800;background:#fef2f2;")}
+                    ${tdC(somaB(lista, b => b.n15 + b.n30), "color:#c2410c;font-weight:700;")}
+                    ${tdC(somaB(lista, "n60"))}
+                    ${tdC(somaB(lista, "nMais"))}
+                    <td style="padding:4px 6px;text-align:right;">R$ ${fmtInt(somaB(lista, b => b.titulos.filter(t => !t.subj && t.dias != null).reduce((s, t) => s + clientValue(t.c), 0)))}</td>
+                </tr>`;
+            const tabelaEmp = `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:9.5px;">
+                    <colgroup><col style="width:46px"><col><col style="width:52px"><col style="width:62px"><col style="width:70px"><col style="width:62px"><col style="width:64px"><col style="width:58px"><col style="width:58px"><col style="width:92px"></colgroup>
+                    <thead>
+                        <tr style="background:#e7f6ee;">
+                            <th colspan="5" style="border-bottom:1px solid #cfe5d8;"></th>
+                            <th colspan="4" style="text-align:center;padding:4px 6px;font-size:8.5px;font-weight:800;color:${C_HEAD};border-bottom:1px solid #cfe5d8;border-left:2px solid #fff;border-right:2px solid #fff;">Estimativa de quando o distrato pode ocorrer</th>
+                            <th style="border-bottom:1px solid #cfe5d8;"></th>
+                        </tr>
+                        <tr style="${trHead}">${thR("ID")}${th("Empreendimento")}${thR("Títulos")}${thR("Por NEX")}${thR("Suspensão")}${thR("Já / vencido")}${thR("Até 30 dias")}${thR("31 a 60 dias")}${thR("Acima de 60")}${thR("Valor em atraso", "right")}</tr>
+                    </thead>
+                    <tbody>${visEmp.map((b, i) => linhaEmp(b.row.name, b.row.id, [b], i, false)).join("")}
+                        ${restoEmp.length ? linhaEmp(`Demais empreendimentos (${restoEmp.length})`, "", restoEmp, visEmp.length, true) : ""}
+                        <tr style="background:#e7f6ee;font-weight:800;color:${C_HEAD};">
+                            <td colspan="2" style="padding:5px 6px;border-top:2px solid ${C_HEAD};">Total</td>
+                            ${[g.titulos.length, g.nDist, g.nSusp, g.nVencido, g.n15 + g.n30, g.n60, g.nMais].map(v => `<td style="padding:5px 6px;text-align:center;border-top:2px solid ${C_HEAD};">${v || "-"}</td>`).join("")}
+                            <td style="padding:5px 6px;text-align:right;border-top:2px solid ${C_HEAD};">R$ ${fmtInt(valorPrev)}</td>
+                        </tr>
+                    </tbody></table>`;
+            // 07/12/2026: faixa de destaque com o que pode ser feito no dia em que o relatório foi gerado.
+            const vencHoje = g.titulos.filter(t => !t.subj && t.dias != null && t.dias <= 0);
+            const nHojeDist = vencHoje.filter(t => !t.susp).length, nHojeSusp = vencHoje.filter(t => t.susp).length;
+            const faixaHoje = vencHoje.length
+                ? `<div style="flex-shrink:0;display:flex;align-items:center;gap:14px;background:#fef2f2;border:1.5px solid #dc2626;border-radius:6px;padding:6px 12px;margin-bottom:8px;font-size:12px;color:#7f1d1d;">
+                    <b style="font-size:13px;color:#b91c1c;">🚨 HOJE (${fmtDm(hoje)}): ${vencHoje.length} contrato(s) para agir</b>
+                    <span><b style="font-size:14px;color:#b91c1c;">${nHojeDist}</b> para distratar (NEX cumpriu o prazo)</span>
+                    <span><b style="font-size:14px;color:#c2410c;">${nHojeSusp}</b> para suspender (cláusula suspensiva)</span>
+                    <span style="margin-left:auto;font-size:9px;color:#991b1b;">Na lista: "Prazo vencido" e "Suspender já"</span>
+                </div>`
+                : `<div style="flex-shrink:0;background:#f0fdf4;border:1.5px solid #16a34a;border-radius:6px;padding:6px 12px;margin-bottom:8px;font-size:12px;font-weight:800;color:#166534;">✅ Hoje (${fmtDm(hoje)}): nenhum contrato para suspender nem distratar</div>`;
+            const pag2 = document.createElement("div");
+            pag2.style.cssText = container.style.cssText;
+            pag2.innerHTML = `
+                ${faixaTopo("Expectativa de cancelamento · início de contratos", `${operadorTxt} · Posição em ${nowLabel} · Todos os títulos de 0% pago e entrada Webro · cancelamento por distrato (NEX) ou por suspensão (cláusula suspensiva)`)}
+                ${faixaHoje}
+                <div style="display:flex;gap:10px;flex-shrink:0;margin-bottom:10px;">
+                    ${cartao("Títulos em atraso", g.titulos.length, `início de contrato (0% pago e entrada Webro)${g.nSubj ? ` · ${g.nSubj} sub judice fora` : ""}`)}
+                    ${cartao("Por distrato (NEX)", g.nDist, `${g.nEntregue} com NEX entregue · ${g.nEnviada} enviada · ${g.nSemNex} ainda sem NEX`, C_HEAD, "#f6fbf8")}
+                    ${cartao("Por suspensão (cláusula)", g.nSusp, `${g.nSuspJa} já podem ser suspensos`, "#c2410c", "#fff7ed")}
+                    ${cartao("Em até 30 dias", em30, `${g.nVencido} já com prazo vencido`, "#b91c1c", "#fef2f2")}
+                    ${cartao("Valor em atraso", "R$ " + fmtInt(valorPrev), "dos títulos previstos para cancelar")}
+                </div>
+                <div style="flex-shrink:0;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px 10px;margin-bottom:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <div style="color:${C_HEAD};font-weight:800;font-size:12px;">Cancelamentos previstos por competência</div>
+                        <div style="display:flex;gap:12px;font-size:8.5px;color:${C_SUB};align-items:center;">
+                            <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:9px;height:9px;background:${C_HEAD};display:inline-block;border-radius:2px;"></i>Distrato (NEX)</span>
+                            <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:9px;height:9px;background:${C_SUSP_G};display:inline-block;border-radius:2px;"></i>Suspensão (cláusula)</span>
+                            <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:9px;height:9px;background:#dc2626;display:inline-block;border-radius:2px;"></i>Já / prazo vencido</span>
+                        </div>
+                    </div>
+                    ${graficoComp}
+                </div>
+                <div style="flex:1;min-height:0;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;overflow:hidden;">
+                    <div style="color:${C_HEAD};font-weight:800;font-size:12px;margin-bottom:6px;">Por empreendimento · ordenado pelo número de cancelamentos previstos</div>
+                    ${tabelaEmp}
+                </div>
+                ${legendaRodape}
+                ${rodape(2)}`;
+            container2 = pag2;
+            await fotografar(pag2, true);
+
+            // ---------- Páginas 3 e 4: do 1º ao 6º empreendimento, três por página ----------
+            for (let ini = 0; ini < blocos.length; ini += 3) {
+                const parte = blocos.slice(ini, ini + 3);
+                const pg = document.createElement("div");
+                pg.style.cssText = container.style.cssText;
+                const faixaTxt = `${ini + 1}º ao ${ini + parte.length}º`;
+                pg.innerHTML = `
+                    ${faixaTopo(`Risco de distrato · ${faixaTxt} empreendimentos com mais títulos em atraso`, `${operadorTxt} · Posição em ${nowLabel} · Títulos nestes: <b style="color:#1c2e24;">${parte.reduce((s, b) => s + b.titulos.length, 0)}</b> · Distrato ou suspensão em até 30 dias: <b style="color:#b91c1c;">${parte.reduce((s, b) => s + b.nVencido + b.n15 + b.n30, 0)}</b> · clientes mais atrasados primeiro`)}
+                    <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;">
+                        ${parte.map((b, i) => faixaHtml(b, ini + i)).join("")}
+                        ${parte.length < 3 ? Array.from({ length: 3 - parte.length }, () => `<div style="flex:1 1 0;"></div>`).join("") : ""}
+                    </div>
+                    ${legendaRodape}
+                    ${rodape(3 + ini / 3)}`;
+                container2 = pg;
+                await fotografar(pg, true);
+            }
+        }
+        // 01/12/2026: nome com a data de geração; o arquivo fica salvo no Integra para o envio semanal (segunda, 7h).
+        const p2 = (n) => String(n).padStart(2, "0");
+        const dataArq = p2(now.getDate()) + "-" + p2(now.getMonth() + 1) + "-" + now.getFullYear();
+        const nomeArq = "Relatorio_Inicio_Contratos_" + dataArq + ".pdf";
+        pdf.save(nomeArq);
+        if (typeof window.salvarRelatorioInicioContratos === "function") {
+            window.salvarRelatorioInicioContratos(pdf.output("blob"), nomeArq, textoResumo, now.toISOString()).catch((e) => console.warn("Relatório de início de contratos: não salvou para o envio semanal", e));
+        }
+        // Igual ao Sprint diário: o resumo vai direto para a área de transferência (Ctrl+V no Teams), sem pop-up.
+        if (!resumoCopiado) {
+            if (textoResumo && typeof window.copiarTextoInicioContratos === "function") window.copiarTextoInicioContratos(textoResumo);
+            else if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
+        }
+        return true; // terminou (o lembrete de segunda usa para marcar como gerado)
     } catch (e) {
-        console.error("Erro ao gerar mapa 0% pago:", e);
-        alert("Ocorreu um erro ao gerar o PDF. " + ((e && e.message) || ""));
+        if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
+        console.error("Erro ao gerar o relatório de início de contratos:", e);
+        alert("Ocorreu um erro ao gerar o " + (soExcel ? "Excel" : "PDF") + ". " + ((e && e.message) || ""));
     } finally {
         if (container && container.parentNode) document.body.removeChild(container);
+        if (container2 && container2.parentNode) document.body.removeChild(container2);
         restoreBtn();
     }
 };

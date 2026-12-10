@@ -117,8 +117,10 @@ const CustasJudiciaisApp = {
   },
 
   limparUnidade(nome, ccId) {
-    let t = String(nome || "").replace(/\s+/g, " ").trim();
-    if (!t || t === "N/D" || t === "—" || t === "-" || /^carregando\b/i.test(t)) return "";
+    // 03/12/2026: o rótulo da ficha traz o texto do botão "Abrir Lote"; sem unidade ele ficava "ND Abrir Lote"
+    // e o reembolso não buscava a unidade de verdade.
+    let t = String(nome || "").replace(/\s+/g, " ").replace(/\s*Abrir Lote\s*$/i, "").trim();
+    if (!t || t === "N/D" || t === "ND" || t === "—" || t === "-" || /^carregando\b/i.test(t)) return "";
     const cc = String(ccId || "").replace(/\D/g, "");
     if (cc) t = t.replace(new RegExp("^" + cc + "\\s*[-–]\\s*", "i"), "").trim();
     if (!t || t === "N/D" || (cc && t.replace(/\D/g, "") === cc)) return "";

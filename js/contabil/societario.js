@@ -6,6 +6,13 @@ const SocietarioApp = {
   /** Restaura o organograma limpo (antes do Vincular parametrização). */
   SEED: "1857",
   FIRESTORE_DOC: "estrutura_societaria",
+  // Posição mensal (30/11/2026): retrato do organograma no fim de cada mês, em configuracoes
+  // "estrutura_societaria_posicoes/<AAAA-MM>". O mês corrente é regravado a cada alteração; quando o mês vira, o
+  // anterior fica congelado. Ver uma posição antiga é só leitura e marca as caixas que entraram naquele mês.
+  POS_COLECAO: "estrutura_societaria_posicoes",
+  posicoes: {},
+  verPosicao: "",
+  _graphAtual: null,
   graph: { hubId: "", entities: [], links: [], notes: [] },
   selectedId: null,
   selectedLinkId: null,
@@ -387,17 +394,144 @@ const SocietarioApp = {
       try { await ParametrizacaoParceiroApp.loadItems(); } catch (e) {}
     }
     await this.load();
+    await this.carregarPosicoes();
     this.render();
+  },
+
+  mesAtual() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+  },
+
+  fimDoMes(ym) {
+    const [y, m] = String(ym).split("-").map(Number);
+    const d = new Date(y, m, 0);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  },
+
+  rotuloPosicao(ym) {
+    return this.fimDoMes(ym).split("-").reverse().join("/");
+  },
+
+  async carregarPosicoes() {
+    if (!window.DadosNucleo || typeof window.DadosNucleo.listarDocs !== "function") return;
+    try {
+      const s = await window.DadosNucleo.listarDocs(this.POS_COLECAO);
+      (s && s.docs ? s.docs : []).forEach((d) => {
+        if (!d.exists()) return;
+        const v = d.data();
+        if (v && v.graph && Array.isArray(v.graph.entities)) this.posicoes[d.id] = v;
+      });
+    } catch (e) {
+      console.warn("[Societário] Posições mensais indisponíveis.", e);
+      return;
+    }
+    // Primeira abertura do mês: grava a posição do mês com o organograma de agora.
+    if (!this.posicoes[this.mesAtual()] && (this.graph.entities || []).length) this.gravarPosicaoMes();
+  },
+
+  gravarPosicaoMes() {
+    if (this.verPosicao || !window.DadosNucleo || typeof window.DadosNucleo.gravarConfig !== "function") return;
+    const ym = this.mesAtual();
+    const graph = JSON.parse(JSON.stringify(this.graph));
+    delete graph.updatedAt;
+    const u = (window.AppState && window.AppState.currentUser) || {};
+    const reg = { mes: ym, posicaoEm: this.fimDoMes(ym), atualizadoEm: new Date().toISOString(), por: String(u.name || u.nome || u.email || ""), graph };
+    this.posicoes[ym] = reg;
+    window.DadosNucleo.gravarConfig(ym, reg, {}, this.POS_COLECAO)
+      .catch((e) => console.warn("[Societário] Falha ao gravar a posição do mês", e));
+  },
+
+  /** "" = organograma atual (editável); "AAAA-MM" = posição salva daquele mês (só leitura). */
+  verPos(ym) {
+    if (!ym) {
+      if (this._graphAtual) this.graph = this._graphAtual;
+      this._graphAtual = null;
+      this.verPosicao = "";
+    } else {
+      const reg = this.posicoes[ym];
+      if (!reg) return;
+      if (!this.verPosicao) this._graphAtual = this.graph;
+      this.graph = this.normalize(JSON.parse(JSON.stringify(reg.graph)));
+      this.verPosicao = ym;
+    }
+    this.selectedId = null;
+    this.selectedLinkId = null;
+    this.panel = "none";
+    this.linkMode = false;
+    this.render();
+  },
+
+  /** Caixas que não existiam na posição do mês anterior salvo (pelo id da caixa ou pela empresa do cadastro). */
+  novasNaPosicao(ym) {
+    const ref = ym || this.mesAtual();
+    const anteriores = Object.keys(this.posicoes).filter((k) => k < ref).sort();
+    const ant = anteriores.length ? this.posicoes[anteriores[anteriores.length - 1]] : null;
+    if (!ant) return { ids: new Set(), desde: "" };
+    const ids = new Set((ant.graph.entities || []).map((e) => String(e.id)));
+    const emps = new Set((ant.graph.entities || []).map((e) => String(e.companyId || "")).filter(Boolean));
+    const novas = new Set();
+    (this.graph.entities || []).forEach((e) => {
+      if (ids.has(String(e.id))) return;
+      if (e.companyId && emps.has(String(e.companyId))) return;
+      novas.add(e.id);
+    });
+    return { ids: novas, desde: anteriores[anteriores.length - 1] };
+  },
+
+  /** Lista de seleção única (padrão MlSelectUnico): "Atual" e uma posição por mês, a mais recente primeiro. */
+  posicoesHtml() {
+    const meses = Object.keys(this.posicoes).sort().reverse();
+    const itens = [{ id: "__atual", label: "Atual (editável)" }].concat(meses.map((ym) => ({
+      id: ym,
+      label: "Posição em " + this.rotuloPosicao(ym) + (ym === this.mesAtual() ? " (mês em andamento)" : "")
+    })));
+    const sel = this.verPosicao || "__atual";
+    if (window.MlSelectUnico) {
+      return `<div style="margin-right:auto;">${MlSelectUnico.html({ id: "soc-posicao", label: "Posição", items: itens, selectedId: sel, semId: true, largura: "300px" })}</div>`;
+    }
+    return `<label style="margin-right:auto;display:flex;flex-direction:column;gap:4px;font-size:0.7rem;font-weight:700;color:#6d8c7c;">POSIÇÃO
+      <select onchange="SocietarioApp.verPos(this.value === '__atual' ? '' : this.value)" style="height:36px;min-width:300px;border:1px solid #cfe3d7;border-radius:8px;padding:0 10px;font-weight:600;color:#105436;">
+        ${itens.map((i) => `<option value="${i.id}"${i.id === sel ? " selected" : ""}>${this.esc(i.label)}</option>`).join("")}
+      </select></label>`;
+  },
+
+  bindPosicoes() {
+    if (!window.MlSelectUnico || !document.getElementById("soc-posicao")) return;
+    MlSelectUnico.bind("soc-posicao", { onSelect: (v) => this.verPos(!v || v === "__atual" ? "" : v) });
   },
 
   async load() {
     let seed = "";
     try { seed = localStorage.getItem(this.SEED_KEY) || ""; } catch (e) { seed = ""; }
     if (seed !== this.SEED) {
-      this.graph = this.defaultGraph();
-      this.ensurePositions();
-      this.persist();
-      try { localStorage.setItem(this.SEED_KEY, this.SEED); } catch (e) {}
+      // Navegador que nunca abriu a tela (ex.: endereço novo depois da virada para o Supabase): antes montava o
+      // organograma padrão e GRAVAVA por cima do salvo no banco (30/11/2026 apagou o arranjo de 10/11). Agora só usa
+      // o padrão se o banco também estiver vazio; o padrão nunca sobrescreve o que já existe.
+      let remoto = null;
+      let lido = false;
+      if (window.DadosNucleo) {
+        try {
+          const snap = await window.DadosNucleo.lerConfig(this.FIRESTORE_DOC);
+          lido = true;
+          if (snap.exists()) {
+            const data = snap.data();
+            const raw = data.graph || data;
+            if (raw && Array.isArray(raw.entities) && raw.entities.length) remoto = raw;
+          }
+        } catch (e) {
+          console.warn("[Societário] Banco de dados indisponível ao abrir pela primeira vez.", e);
+        }
+      }
+      this.graph = remoto ? this.normalize(remoto) : this.defaultGraph();
+      if (!remoto) {
+        this.ensurePositions();
+        try { localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.graph)); } catch (e) {}
+        if (lido) this.persist(); // só grava o padrão quando o banco respondeu e estava vazio
+      } else {
+        try { localStorage.setItem(this.STORAGE_KEY, JSON.stringify(remoto)); } catch (e) {}
+      }
+      if (remoto || lido) { try { localStorage.setItem(this.SEED_KEY, this.SEED); } catch (e) {} }
       this._pronto = true;
       return;
     }
@@ -454,6 +588,8 @@ const SocietarioApp = {
   },
 
   persist() {
+    // Vendo uma posição antiga: nada é gravado (o organograma atual fica guardado em _graphAtual).
+    if (this.verPosicao) return;
     const updatedAt = new Date().toISOString();
     this.graph.updatedAt = updatedAt;
     localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.graph));
@@ -463,6 +599,7 @@ const SocietarioApp = {
         updatedAt: updatedAt
       }).catch(e => console.warn("[Societário] Falha ao gravar no banco de dados", e));
     }
+    this.gravarPosicaoMes();
   },
 
   empresaParaCaixa(id) {
@@ -776,6 +913,7 @@ const SocietarioApp = {
         ${hub
           ? `<span class="soc-node-tag">Centro</span>`
           : `<span class="soc-node-kind" style="background:${kindBg};">${kind}</span>`}
+        ${this.verPosicao && this._novas && this._novas.has(ent.id) ? `<span style="position:absolute;top:-9px;right:-6px;background:#f59e0b;color:#1c1917;font-size:9px;font-weight:800;padding:1px 6px;border-radius:99px;box-shadow:0 1px 3px rgba(0,0,0,.2);">Nova</span>` : ""}
       </div>
       <div class="soc-port soc-port-bottom" data-id="${ent.id}" title="Arraste até outra caixa para ligar"></div>
     </div>`;
@@ -2194,7 +2332,7 @@ const SocietarioApp = {
   render() {
     const root = document.getElementById("estrutura-societaria-root");
     if (!root) return;
-    if (this.aba !== "parceria") this.sincronizarEmpresasCadastro();
+    if (this.aba !== "parceria" && !this.verPosicao) this.sincronizarEmpresasCadastro();
     if (this.aba === "parceria") {
       root.innerHTML = `<div class="soc-shell is-parceria">${this.abasHtml()}${this.parceriaHtml()}</div>`;
       if (window.lucide) lucide.createIcons();
@@ -2207,17 +2345,29 @@ const SocietarioApp = {
     const sy = wrap ? wrap.scrollTop : 0;
     const size = this.canvasSize();
     const linkBtn = this.linkMode ? " is-on" : "";
+    const novas = this.novasNaPosicao(this.verPosicao);
+    this._novas = novas.ids;
+    const nomesNovas = (this.graph.entities || []).filter((e) => novas.ids.has(e.id)).map((e) => this.nomeExibido(e));
+    const aviso = this.verPosicao
+      ? `<div style="margin:0 0 8px;padding:8px 12px;border:1px solid #fde68a;background:#fffbeb;border-radius:8px;font-size:0.8rem;color:#92400e;">
+          Vendo a <b>posição em ${this.esc(this.rotuloPosicao(this.verPosicao))}</b>${this.verPosicao === this.mesAtual() ? " (mês em andamento)" : ""} · só leitura.
+          ${novas.desde ? (nomesNovas.length ? ` Entraram desde ${this.esc(this.rotuloPosicao(novas.desde))}: <b>${nomesNovas.map((n) => this.esc(n)).join(", ")}</b> (marcadas como <b>Nova</b>).` : ` Nenhuma caixa nova desde ${this.esc(this.rotuloPosicao(novas.desde))}.`) : " Primeira posição registrada."}
+          <a href="javascript:void(0)" onclick="SocietarioApp.verPos('')" style="margin-left:6px;color:#105436;font-weight:700;">Voltar ao atual</a>
+        </div>`
+      : "";
     root.innerHTML = `
       <div class="soc-shell">${this.abasHtml()}
       <div class="soc-page">
-        <div class="soc-toolbar">
+        <div class="soc-toolbar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          ${this.posicoesHtml()}
           <div class="soc-toolbar-actions">
-            <button type="button" class="btn btn-outline btn-sm soc-btn-link${linkBtn}" onclick="SocietarioApp.openNewLink()" title="Cria a participação entre duas caixas. Também dá para arrastar o ponto de uma caixa até a outra.">Interligação</button>
+            ${this.verPosicao ? "" : `<button type="button" class="btn btn-outline btn-sm soc-btn-link${linkBtn}" onclick="SocietarioApp.openNewLink()" title="Cria a participação entre duas caixas. Também dá para arrastar o ponto de uma caixa até a outra.">Interligação</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="SocietarioApp.resetLayout()" title="Reposiciona as caixas. As ligações e os percentuais permanecem.">Reorganizar</button>
-            <button type="button" class="btn btn-primary btn-sm soc-save-pos" onclick="SocietarioApp.salvarPosicoes()" title="Grava o lugar de cada caixa. Ao abrir de novo, o organograma fica neste arranjo.">Salvar posições</button>
+            <button type="button" class="btn btn-primary btn-sm soc-save-pos" onclick="SocietarioApp.salvarPosicoes()" title="Grava o lugar de cada caixa. Ao abrir de novo, o organograma fica neste arranjo.">Salvar posições</button>`}
             <button type="button" class="btn btn-outline btn-sm soc-pdf-btn" onclick="SocietarioApp.exportarPdf()" title="Gera o PDF da estrutura da Moura Leite, com os sócios e as participações."><span class="soc-pdf-spin" aria-hidden="true"></span><span>PDF</span></button>
           </div>
         </div>
+        ${aviso}
         <div class="soc-body">
           <div class="soc-stage">
             <div id="soc-canvas-wrap" class="soc-canvas-wrap">
@@ -2242,6 +2392,7 @@ const SocietarioApp = {
       ${this.entityModalHtml()}
       ${this.linkModalHtml()}`;
     if (window.lucide) lucide.createIcons();
+    this.bindPosicoes();
     requestAnimationFrame(() => {
       const w = document.getElementById("soc-canvas-wrap");
       if (w) {

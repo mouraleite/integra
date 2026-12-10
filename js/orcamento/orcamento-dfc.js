@@ -660,9 +660,11 @@ const OrcamentoDfcApp = {
     return !!(snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists));
   },
 
-  async lerRealizadoSalvo(fim, empresas, ate) {
+  async lerRealizadoSalvo(fim, empresas, ate, antigos) {
     // dfc_realizado (+ _itens) no Supabase (window.DadosFinanceiro): o doc "c<empresa>" volta no formato atual
     // (payload = texto JSON das linhas compactas, partes = []).
+    // antigos (opcional): recebe o realizado do mesmo mês fechado lido em outro dia, para a tela mostrar na hora
+    // enquanto a leitura do caixa e banco de hoje não termina (antes ficava tudo em "–" por vários minutos).
     const D = window.DadosFinanceiro;
     const out = {};
     if (!D || !fim) return out;
@@ -670,12 +672,15 @@ const OrcamentoDfcApp = {
       const x = await D.lerRealizadoDfc(this.docRealizado(emp).slice(1));
       if (!x) return;
       if (String(x.fim || "") !== String(fim)) return;
-      if (String(x.ate || "") !== String(ate || fim)) return;
+      const doDia = String(x.ate || "") === String(ate || fim);
+      if (!doDia && !antigos) return;
       const texto = x.payload || "";
       let cru = [];
       try { cru = JSON.parse(texto || "[]"); } catch (e) { cru = []; }
       if (!Array.isArray(cru)) return;
-      out[String(emp)] = cru.map((r) => ({
+      const destino = doDia ? out : antigos;
+      if (!doDia) antigos.__ate = String(x.ate || x.fim || "");
+      destino[String(emp)] = cru.map((r) => ({
         companyId: String(emp),
         gid: r[0],
         code: r[1],
@@ -956,7 +961,35 @@ const OrcamentoDfcApp = {
     }
   },
 
-  async buscarCaixa2026() {
+  /* 01/12/2026: botão "Atualizar realizado". Ignora o realizado salvo (dfc_realizado) e os movimentos reaproveitados
+     do Fluxo de caixa, lê 2026 de novo no caixa e banco do Sienge, refaz a soma com a visão DFC atual (contas incluídas
+     depois entram) e grava por cima. */
+  async atualizarRealizado() {
+    if (this._atualizandoReal) return;
+    this._atualizandoReal = true;
+    const btn = document.getElementById("orc-dfc-atualizar-real");
+    const html = btn ? btn.innerHTML : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = `<span style="width:13px;height:13px;border:2px solid rgba(16,84,54,0.25);border-top-color:#105436;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;"></span> Atualizando…`;
+    }
+    try {
+      this._caixaChave = "";
+      this._lancamentos2026 = null;
+      this._movs2026 = [];
+      this._movsProntos = false;
+      this._movChave = "";
+      this._itens2026 = null;
+      await this.carregarBase(true);
+      if (window.showToast) window.showToast(this._caixaEstado === "erro" ? (this._caixaErro || "Não consegui atualizar o realizado.") : "Realizado de 2026 atualizado pelo caixa e banco do Sienge.", this._caixaEstado === "erro" ? "error" : "success");
+    } finally {
+      this._atualizandoReal = false;
+      const b = document.getElementById("orc-dfc-atualizar-real") || btn;
+      if (b) { b.disabled = false; b.innerHTML = html; if (window.lucide) lucide.createIcons(); }
+    }
+  },
+
+  async buscarCaixa2026(forcar) {
     const fluxo = window.FluxoCaixaApp;
     const api = window.SiengeApiService;
     const fim = this.fimRealizado2026();
@@ -973,18 +1006,26 @@ const OrcamentoDfcApp = {
       return;
     }
     const chave = empresas.slice().sort().join(",") + "|" + fim + "|" + ate;
-    if (this._caixaChave === chave && Array.isArray(this._lancamentos2026)) {
+    if (!forcar && this._caixaChave === chave && Array.isArray(this._lancamentos2026)) {
       this._caixaEstado = this._lancamentos2026.length ? "ok" : "vazio";
       return;
     }
     let salvos = {};
-    try { salvos = await this.lerRealizadoSalvo(fim, empresas, ate); } catch (e) { salvos = {}; }
+    const antigos = {};
+    try { salvos = await this.lerRealizadoSalvo(fim, empresas, ate, antigos); } catch (e) { salvos = {}; }
+    if (forcar) {
+      // O salvo vira só o que aparece na tela enquanto a leitura nova roda; todas as empresas são relidas.
+      Object.keys(salvos).forEach((id) => { if (!Object.prototype.hasOwnProperty.call(antigos, id)) antigos[id] = salvos[id]; });
+      salvos = {};
+    }
     // lendo = ainda há empresa sendo buscada no caixa e banco. Sem isso, a publicação do que já estava salvo
     // (vazio no primeiro acesso do dia) mostrava "não devolveu movimento" durante toda a leitura (27/11/2026).
-    const publicar = (aviso, lendo) => {
+    const publicar = (aviso, lendo, usarAntigos) => {
       const todos = [];
       empresas.forEach((id) => {
         if (Object.prototype.hasOwnProperty.call(salvos, id)) todos.push.apply(todos, salvos[id] || []);
+        // Enquanto a empresa é relida no caixa e banco, vale o que foi salvo no último dia lido.
+        else if ((lendo || usarAntigos) && Object.prototype.hasOwnProperty.call(antigos, id)) todos.push.apply(todos, antigos[id] || []);
       });
       this._lancamentos2026 = todos;
       this._caixaEstado = todos.length ? "ok" : (lendo ? "lendo" : "vazio");
@@ -994,14 +1035,20 @@ const OrcamentoDfcApp = {
       if (document.getElementById("orc-dfc-plan-box")) this.paintPlan();
     };
     const inicio = "2026-01-01";
-    const reuso = this.movimentosReusados(fluxo, empresas, inicio, ate);
+    const reuso = forcar ? { ids: new Set(), movs: [] } : this.movimentosReusados(fluxo, empresas, inicio, ate);
     const buscar = empresas.filter((id) => !reuso.ids.has(String(id)) && !Object.prototype.hasOwnProperty.call(salvos, id));
     if (!buscar.length && !reuso.ids.size) {
       publicar("");
       this._caixaChave = chave;
       return;
     }
-    if (buscar.length) publicar("O realizado salvo já está na tela.", true);
+    if (buscar.length) {
+      const temAntigo = buscar.some((id) => Object.prototype.hasOwnProperty.call(antigos, id));
+      const quando = antigos.__ate ? antigos.__ate.split("-").reverse().join("/") : "";
+      publicar(temAntigo
+        ? "Mostrando o realizado salvo" + (quando ? " em " + quando : "") + ". Atualizando no caixa e banco…"
+        : "O realizado salvo já está na tela.", true);
+    }
     if (typeof fluxo.ensureCategories === "function") {
       try { await fluxo.ensureCategories(); } catch (e) {}
     }
@@ -1030,7 +1077,9 @@ const OrcamentoDfcApp = {
         const motivo = limite
           ? "O Sienge está limitando as consultas de caixa e banco agora (muitas requisições ao mesmo tempo). Aguarde alguns minutos e abra a tela de novo."
           : (bruto || "Não consegui completar a leitura do caixa e banco.");
-        publicar(motivo);
+        // A leitura falhou: continua valendo o realizado salvo no último dia lido (se houver), com o motivo.
+        const temAntigo = buscar.some((id) => Object.prototype.hasOwnProperty.call(antigos, id));
+        publicar(temAntigo ? motivo + " A tela mostra o realizado salvo anteriormente." : motivo, false, true);
         // Sem nada salvo para mostrar: aparece o motivo, e não "não devolveu movimento".
         if (!(this._lancamentos2026 || []).length) {
           this._caixaEstado = "erro";
@@ -2003,6 +2052,11 @@ const OrcamentoDfcApp = {
   },
 
   render(root) {
+    // 01/12/2026: ao abrir o DFC 2027, avisa se há conta do plano sem vínculo na visão DFC Padrão.
+    if (typeof window.avisarContasPendentes === "function" && !this._avisoVinculo) {
+      this._avisoVinculo = true;
+      setTimeout(() => { window.avisarContasPendentes("DFC 2027").finally(() => { this._avisoVinculo = false; }); }, 600);
+    }
     this.garantir();
     this.selectedCompanyIds = ["1"];
     this.varRs = false;
@@ -2033,6 +2087,9 @@ const OrcamentoDfcApp = {
               <span class="moura-switch-text">Variação %</span>
             </label>
           </div>
+          <button type="button" class="btn btn-sm btn-outline" id="orc-dfc-atualizar-real" title="Busca de novo o realizado de 2026 no caixa e banco do Sienge e refaz a soma com a visão DFC atual" style="display:inline-flex;align-items:center;gap:6px;">
+            <i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Atualizar realizado
+          </button>
           <button type="button" class="btn btn-sm btn-excel" id="orc-dfc-excel" title="Exportar a tabela atual para Excel">
             <i data-lucide="download" style="width:14px;height:14px;"></i> Excel
           </button>
@@ -2071,6 +2128,8 @@ const OrcamentoDfcApp = {
     });
     const excelBtn = document.getElementById("orc-dfc-excel");
     if (excelBtn) excelBtn.addEventListener("click", () => this.exportExcel());
+    const realBtn = document.getElementById("orc-dfc-atualizar-real");
+    if (realBtn) realBtn.addEventListener("click", () => this.atualizarRealizado());
     const varRs = document.getElementById("orc-dfc-var-rs");
     const varPct = document.getElementById("orc-dfc-var-pct");
     if (varRs) varRs.addEventListener("change", () => { this.varRs = !!varRs.checked; this.paintBody(); });
@@ -2117,7 +2176,7 @@ const OrcamentoDfcApp = {
     if (typeof app.gravarForecastLocal === "function") app.gravarForecastLocal();
   },
 
-  async carregarBase() {
+  async carregarBase(forcar) {
     const token = (this._bToken = (this._bToken || 0) + 1);
     this._caixaEstado = "lendo";
     this._caixaErro = "";
@@ -2128,8 +2187,12 @@ const OrcamentoDfcApp = {
     }
     if (document.getElementById("orc-dfc-body")) this.paintBody();
     const forecastP = this.lerForecastsSalvos(app);
+    // A visão DFC usada para somar o realizado vem do Supabase (01/12/2026).
+    if (typeof window.garantirVisoesDaNuvem === "function") {
+      try { await window.garantirVisoesDaNuvem(!!forcar); } catch (e) {}
+    }
     try {
-      await this.buscarCaixa2026();
+      await this.buscarCaixa2026(!!forcar);
     } catch (e) {
       this._caixaEstado = "erro";
       this._caixaErro = (e && e.message) || "Falha ao ler o realizado de 2026 no caixa e banco.";
@@ -2791,7 +2854,23 @@ const OrcamentoDfcApp = {
     const origem = info.projetado
       ? ("CDI de " + (pedaco || "o último mês divulgado") + " projetado, " + taxa + "% a.m.")
       : ("CDI de " + (pedaco || "o mês") + ", " + taxa + "% a.m.");
-    return "80% de " + origem + " sobre o saldo inicial " + this.money(info.base) + ".";
+    const semRf = info.semRf
+      ? " Saldo sem a receita financeira orçada" + (Math.abs(Number(info.rfOrcada) || 0) >= 0.005 ? " do mês (" + this.money(info.rfOrcada) + ")" : "") + " e com a sugestão dos meses anteriores no caixa."
+      : "";
+    return "80% de " + origem + " sobre o saldo inicial " + this.money(info.base) + "." + semRf;
+  },
+
+  /* Receita financeira já orçada no arquivo (grupo 09.01), na visão filtrada: meses (orçado) e cmp (comparação/V1). */
+  receitaFinanceiraOrcada() {
+    const meses = Array(12).fill(0);
+    const cmp = Array(12).fill(0);
+    const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/^[\d.\s]+/, "").trim();
+    const linha = (this._linhasDfc || []).find((r) => r && (r.id === "g_09_01" || (!r.isAccount && /^RECEITAS? FINANCEIRAS?$/.test(norm(r.name)))));
+    if (linha) {
+      (linha.months || []).forEach((v, i) => { if (i < 12) meses[i] = Number(v) || 0; });
+      (linha.cmp || []).forEach((v, i) => { if (i < 12) cmp[i] = Number(v) || 0; });
+    }
+    return { meses: meses, cmp: cmp };
   },
 
   colsVar() {
@@ -2881,12 +2960,28 @@ const OrcamentoDfcApp = {
     };
     /* O ano corrente e o forecast já trazem o rendimento. A linha só entra no ano orçado. */
     if ((Number(par.anoEsq) >= 2027 || Number(par.anoDir) >= 2027) && !this._cdiPronto && !this._cdiBuscou) this.garantirCdi();
-    const ladoAplic = (serie, ano) => {
+    /* Receita financeira já orçada (09.01): sai do saldo usado na sugestão. No lugar dela, cada mês soma ao caixa
+       a própria sugestão do mês anterior. Assim o rendimento não conta duas vezes (o orçado e a sugestão). */
+    const rf = this.receitaFinanceiraOrcada();
+    const ladoAplic = (serie, ano, rfMeses) => {
       if (Number(ano) < 2027) return serie.map(() => null);
-      return serie.map((item, i) => this.rendimentoAplicacao(item.ini, ano, i));
+      const temRf = (rfMeses || []).some((v) => Math.abs(Number(v) || 0) >= 0.005);
+      if (!temRf) return serie.map((item, i) => this.rendimentoAplicacao(item.ini, ano, i));
+      const out = [];
+      let ini = Number(serie[0] && serie[0].ini) || 0;
+      for (let i = 0; i < serie.length; i++) {
+        const orcadoRf = Number(rfMeses[i]) || 0;
+        const info = this.rendimentoAplicacao(ini, ano, i);
+        info.semRf = true;
+        info.rfOrcada = orcadoRf;
+        out.push(info);
+        ini = ini + (Number(serie[i].variacao) || 0) - orcadoRf + (Number(info.valor) || 0);
+      }
+      return out;
     };
-    const esqA = ladoAplic(par.esq, par.anoEsq);
-    const dirA = ladoAplic(par.dir, par.anoDir);
+    const esqA = ladoAplic(par.esq, par.anoEsq, par.v1xv2 ? rf.cmp : null);
+    const dirA = ladoAplic(par.dir, par.anoDir, rf.meses);
+    const usouSemRf = [esqA, dirA].some((lista) => lista.some((info) => info && info.semRf));
     const somaA = (lista) => lista.reduce((s, info) => s + (Number(info && info.valor) || 0), 0);
     const totE = somaA(esqA);
     const totD = somaA(dirA);
@@ -2924,6 +3019,7 @@ const OrcamentoDfcApp = {
       alertaAplic = partesConf.some((c) => c.alerta);
       textoConf = partesConf.map((c) => c.texto).join(" ");
     }
+    if (usouSemRf) textoConf = (textoConf ? textoConf + " " : "") + "A receita financeira já orçada (09.01) ficou fora do saldo da sugestão, para o rendimento não contar duas vezes.";
     const aplic = `<tr class="orc-dfc-aplic${alertaAplic ? " is-alerta" : ""}"><td title="Sugestão de 80% do CDI sobre o saldo inicial. Estes são os valores para lançar no Excel.">Previsão de aplicação${textoConf ? `<small class="orc-dfc-aplic-aviso${alertaAplic ? " is-alerta" : ""}">${this.esc(textoConf)}</small>` : ""}</td>${cEsq}<td class="orc-dfc-sep" title="${mostraE ? "Soma da previsão" : ""}">${textoTot(esqA, totE, mostraE)}</td>${cDir}<td class="orc-dfc-sep" title="${mostraD ? "Soma da previsão" : ""}">${textoTot(dirA, totD, mostraD)}</td>${mostraE && mostraD ? this.htmlVars(totD, totE, par.v1xv2 ? "v1" : "") : varAplic()}</tr>`;
     const folga = `<tr class="orc-dfc-saldo-gap"><td colspan="${span}"></td></tr>`;
     return aplic + folga + linha("", "ini", true) + linha("Saldo final", "fim", false) + linha("Variação", "variacao", false);
@@ -3022,9 +3118,8 @@ const OrcamentoDfcApp = {
     if ((id === "2" || id === "12") && !temV2) return;
     this.versao = id === "12" ? "12" : (id === "2" ? "2" : "1");
     this._versaoEscolhida = true;
-    this.selectedCcIds = [];
-    this.selectedPlanIds = [];
-    this.selectedGrupoIds = [];
+    // 03/12/2026: trocar de versão mantém os filtros de empreendimento, plano e grupo (antes zerava tudo).
+    // Não poda: se o centro não tiver valores na outra versão, a tabela mostra zerado em vez de voltar a "Todos".
     const lead = document.getElementById("orc-dfc-lead");
     if (lead) lead.textContent = this.textoLead();
     this.paintVersao();
@@ -3152,6 +3247,13 @@ const OrcamentoDfcApp = {
     const box = document.getElementById("orc-dfc-cc-box");
     if (!box || !window.MlEmpresaFilter) return;
     const items = this.empreendimentos();
+    // 03/12/2026: empreendimento marcado que não tem lançamento nesta versão continua na lista (e no filtro).
+    this._ccNomes = this._ccNomes || {};
+    items.forEach((c) => { this._ccNomes[String(c.id)] = c.name; });
+    const naLista = new Set(items.map((c) => String(c.id)));
+    this.selectedCcIds.forEach((id) => {
+      if (!naLista.has(String(id))) items.push({ id: String(id), name: this._ccNomes[String(id)] || String(id) });
+    });
     box.innerHTML = MlEmpresaFilter.html({
       id: "orc-dfc-cc",
       label: "Empreendimentos",
@@ -4020,6 +4122,49 @@ const OrcamentoDfcApp = {
         });
       });
     });
+    // 08/12/2026: Saldo inicial, Saldo final e Variação (o quadro de caixa da tela) também vão para o Excel.
+    const par = opts.saldos;
+    if (par && Array.isArray(par.esq) && Array.isArray(par.dir) && par.esq.length >= 12 && par.dir.length >= 12) {
+      ws.addRow([]).height = 8;
+      [["Saldo inicial", "ini"], ["Saldo final", "fim"], ["Variação", "variacao"]].forEach(([nome, campo]) => {
+        const lado = (serie) => {
+          const a = Number(serie[0].ini) || 0;
+          const b = Number(serie[11].fim) || 0;
+          return campo === "ini" ? a : (campo === "fim" ? b : b - a);
+        };
+        const valores = [nome];
+        const kinds = ["text"];
+        par.esq.slice(0, 12).forEach((it) => { valores.push(Number(it[campo]) || 0); kinds.push("num"); });
+        const tot26 = lado(par.esq);
+        valores.push(tot26); kinds.push("num");
+        par.dir.slice(0, 12).forEach((it, i) => {
+          const o = Number(it[campo]) || 0;
+          const b = Number(par.esq[i][campo]) || 0;
+          valores.push(o); kinds.push("num");
+          if (this.varRs) { valores.push(o - b); kinds.push("num"); }
+          if (this.varPct) { valores.push(this.pctNum(o, b)); kinds.push("pct"); }
+        });
+        const tot27 = lado(par.dir);
+        valores.push(tot27); kinds.push("num");
+        if (this.varRs) { valores.push(tot27 - tot26); kinds.push("num"); }
+        if (this.varPct) { valores.push(this.pctNum(tot27, tot26)); kinds.push("pct"); }
+        const linha = ws.addRow([]);
+        valores.forEach((v, i) => {
+          const cell = linha.getCell(i + 1);
+          const kind = kinds[i];
+          const pct = kind === "pct";
+          cell.value = pct ? (v == null ? null : v) : v;
+          const cor = Number(v) < -0.005 ? "FFB91C1C" : "FF1E3A8A";
+          inv.excelPaint(cell, {
+            font: { size: 9, bold: true, color: { argb: i === 0 ? "FF1E3A8A" : cor } },
+            fill: "FFEEF2FF",
+            align: { horizontal: i === 0 ? "left" : "right", vertical: "middle" },
+            border: true,
+            numFmt: pct ? "0.0%" : (kind === "num" ? "#,##0.00" : undefined)
+          });
+        });
+      });
+    }
     const foot = ws.addRow([]);
     foot.height = 18;
     ws.mergeCells(foot.number, 1, foot.number, last);
@@ -4053,18 +4198,22 @@ const OrcamentoDfcApp = {
     let logo = null;
     try { logo = await inv.logoDataUrl(); } catch (e) { logo = null; }
     const prev = this.selectedCompanyIds.slice();
+    // Quadro de caixa (saldo inicial, final e variação) da seleção atual da tela.
+    let saldos = null;
+    try { if (this._saldoEstado === "ok") saldos = this.parSaldos(); } catch (e) { saldos = null; }
     try {
       if (this.visao === "2") {
         const pack = this.montarVisao2({ aberto: true });
         const ws = wb.addWorksheet(this.nomeAba("DFC", "visao 2", used), { views: [{ showGridLines: false }] });
-        this.preencherDfc(ws, inv, { empresa: { id: "", name: "Visão 2" }, rows: pack.rows, varias: false, visao2: true, logo: logo });
+        this.preencherDfc(ws, inv, { empresa: { id: "", name: "Visão 2" }, rows: pack.rows, varias: false, visao2: true, logo: logo, saldos: saldos });
       } else for (let i = 0; i < (todas ? empresas.length : 1); i++) {
         if (todas) this.selectedCompanyIds = [String(empresas[i].id)];
         const pack = this.montar({ aberto: true });
         const alvo = todas ? empresas[i] : alvos[0];
         const nome = todas ? this.nomeAba(alvo.id, alvo.name, used) : this.nomeAba("DFC", "2027", used);
         const ws = wb.addWorksheet(nome, { views: [{ showGridLines: false }] });
-        this.preencherDfc(ws, inv, { empresa: alvo, rows: pack.rows, varias: todas, logo: logo });
+        // Várias abas (uma por empresa): o quadro de caixa é o da seleção da tela, então vai só na aba da seleção única.
+        this.preencherDfc(ws, inv, { empresa: alvo, rows: pack.rows, varias: todas, logo: logo, saldos: todas ? null : saldos });
       }
     } finally {
       this.selectedCompanyIds = prev;

@@ -134,14 +134,23 @@ const TabelasVigentesApp = {
     return id.charAt(0) === "1" || id.charAt(0) === "2";
   },
 
-  ccHasUnits(cc) {
+  // withUnits: empreendimentos com unidade no estoque deste navegador (null = estoque parcial, não filtra).
+  ccHasUnits(cc, withUnits) {
     const id = String((cc && cc.id) || "").trim();
     if (!id) return false;
     const empty = this.readIdSet("crm_cc_ids_sem_unidade");
     if (empty.has(id)) return false;
-    const withUnits = this.unitsByEnterprise();
-    if (withUnits.size) return withUnits.has(id);
+    if (withUnits && withUnits.size) return withUnits.has(id);
     return true;
+  },
+
+  // Tipo do CC (Loteamento Aberto/Fechado ou Incorporação), gravado no Supabase e igual para todos os usuários.
+  tipoEmpreendimento(cc) {
+    let custom = {};
+    try { custom = JSON.parse(localStorage.getItem("crm_centros_custo_custom") || "{}") || {}; } catch (e) { custom = {}; }
+    const campos = custom[cc.id] || custom[String(cc.id)] || {};
+    const tipo = campos.tipo_cc || "";
+    return tipo === "Loteamento Aberto" || tipo === "Loteamento Fechado" || tipo === "Incorporação";
   },
 
   async loadCatalog() {
@@ -149,10 +158,16 @@ const TabelasVigentesApp = {
     if ((!list || !list.length) && window.SiengeApiService && typeof SiengeApiService.getCostCenters === "function") {
       try { list = await SiengeApiService.getCostCenters(false); } catch (e) { list = []; }
     }
-    if (window.EstoqueComercialApp && typeof EstoqueComercialApp.filterEmpreendimentosLikeRelacionamento === "function") {
-      try { list = EstoqueComercialApp.filterEmpreendimentosLikeRelacionamento(list || []); } catch (e) {}
-    }
-    const catalog = (list || []).filter((cc) => this.isEmpCc(cc) && this.ccHasUnits(cc)).map((cc) => {
+    // O estoque carregado no navegador pode estar parcial (carga interrompida, cache local cortado por falta de
+    // espaço): filtrar por ele escondia cidades e empreendimentos (ex.: Letícia via só Avaré). A base é o tipo do
+    // CC, que vem do banco; o filtro por unidades só entra quando o estoque local cobre ao menos metade da base.
+    let base = (list || []).filter((cc) => cc && this.isEmpCc(cc));
+    const tipados = base.filter((cc) => this.tipoEmpreendimento(cc));
+    if (tipados.length) base = tipados;
+    const comUnidade = this.unitsByEnterprise();
+    const cobertos = base.filter((cc) => comUnidade.has(String(cc.id))).length;
+    const usarUnidades = comUnidade.size && cobertos >= base.length * 0.5 ? comUnidade : null;
+    const catalog = base.filter((cc) => this.ccHasUnits(cc, usarUnidades)).map((cc) => {
       const city = this.cityOfCc(cc);
       return {
         id: String(cc.id),
@@ -639,12 +654,32 @@ const TabelasVigentesApp = {
     const monthEl = document.getElementById("tvig-filter-comp");
     if (monthEl) this.setCompetencia(monthEl.value);
     const comp = String(this.state.competencia || "").trim();
-    this.state.shown = (this.state.tables || []).filter((t) => {
-      if (comp && String(t.competencia || "") !== comp) return false;
+    const noFiltro = (this.state.tables || []).filter((t) => {
       if (cities.size && !cities.has(String(t.cityId || t.city))) return false;
       if (emps.size && !emps.has(String(t.enterpriseId))) return false;
       return true;
-    }).slice().sort((a, b) => String(b.competencia || "").localeCompare(String(a.competencia || ""))
+    });
+    // 01/12/2026: empreendimento sem tabela no mês de referência mostra a última cadastrada antes dele (ou a mais
+    // recente, se só houver depois), com aviso. Assim a consulta nunca fica vazia só porque o mês ainda não foi lançado.
+    let escolhidas = noFiltro;
+    this.state.semNoMes = [];
+    if (comp) {
+      const porEmp = new Map();
+      noFiltro.forEach((t) => {
+        const k = String(t.cityId || t.city || "") + "|" + String(t.enterpriseId || "");
+        if (!porEmp.has(k)) porEmp.set(k, []);
+        porEmp.get(k).push(t);
+      });
+      escolhidas = [];
+      porEmp.forEach((lista) => {
+        const doMes = lista.filter((t) => String(t.competencia || "") === comp);
+        if (doMes.length) { escolhidas.push(...doMes); return; }
+        const ord = lista.slice().sort((a, b) => String(b.competencia || "").localeCompare(String(a.competencia || "")));
+        const ultima = ord.find((t) => String(t.competencia || "") <= comp) || ord[0];
+        if (ultima) { escolhidas.push(ultima); this.state.semNoMes.push(ultima); }
+      });
+    }
+    this.state.shown = escolhidas.slice().sort((a, b) => String(b.competencia || "").localeCompare(String(a.competencia || ""))
       || String(a.city || "").localeCompare(String(b.city || ""), "pt-BR")
       || String(a.enterpriseName || "").localeCompare(String(b.enterpriseName || ""), "pt-BR"));
     this.state.consulted = true;
@@ -690,11 +725,17 @@ const TabelasVigentesApp = {
       box.innerHTML = `<div class="tvig-empty">Não há tabelas cadastradas${this.state.cityIds.length || this.state.empIds.length || this.state.competencia ? " para o filtro selecionado" : ""}.</div>`;
       return;
     }
-    box.innerHTML = `
+    const semNoMes = new Set((this.state.semNoMes || []).map((t) => t.id));
+    const aviso = semNoMes.size
+      ? `<div class="tvig-aviso-mes" role="status"><i data-lucide="alert-triangle" style="width:16px;height:16px;flex:none;"></i>
+          <span>${semNoMes.size === rows.length ? "Não há tabela cadastrada" : semNoMes.size + " empreendimento(s) sem tabela cadastrada"} para <strong>${this.esc(this.competenciaLabel(this.state.competencia))}</strong>.
+          Mostrando a última tabela cadastrada de cada um (marcada como <em>última cadastrada</em>).</span></div>`
+      : "";
+    box.innerHTML = aviso + `
       <div class="cc-scroll">
         <table class="cc-table tvig-cc-table">
           <colgroup>
-            <col style="width:108px"><col style="width:16%"><col><col style="width:180px"><col class="tvig-c-acao">
+            <col style="width:${semNoMes.size ? 210 : 108}px"><col style="width:16%"><col><col style="width:180px"><col class="tvig-c-acao">
           </colgroup>
           <thead>
             <tr>
@@ -712,24 +753,16 @@ const TabelasVigentesApp = {
               const emp = (t.enterpriseId ? t.enterpriseId + " - " : "") + (t.enterpriseName || "—");
               return `
               <tr>
-                <td>${this.esc(this.competenciaLabel(t.competencia))}</td>
+                <td title="${semNoMes.has(t.id) ? "Última tabela cadastrada: não há tabela para o mês de referência" : ""}">${this.esc(this.competenciaLabel(t.competencia))}${semNoMes.has(t.id) ? ' <span class="tvig-tag-ultima">última cadastrada</span>' : ""}</td>
                 <td class="cc-nome" title="${this.esc(cidade)}">${this.esc(cidade)}</td>
                 <td class="cc-nome" title="${this.esc(emp)}">${this.esc(emp)}</td>
                 <td title="${this.esc(autor)}">${this.esc(autor)}</td>
-                <td class="is-right tvig-acoes">
-                  <button type="button" class="tvig-ico" title="Visualizar" onclick="TabelasVigentesApp.openViewer('${this.esc(t.id)}')">
-                    <i data-lucide="eye" style="width:15px;height:15px;"></i>
-                  </button>
-                  <button type="button" class="tvig-ico" title="Editar" onclick="TabelasVigentesApp.openEditor('${this.esc(t.id)}')">
-                    <i data-lucide="pencil" style="width:15px;height:15px;"></i>
-                  </button>
-                  <button type="button" class="tvig-ico" title="Copiar" onclick="TabelasVigentesApp.copyTable('${this.esc(t.id)}')">
-                    <i data-lucide="copy" style="width:15px;height:15px;"></i>
-                  </button>
-                  <button type="button" class="tvig-ico is-danger" title="Excluir" onclick="TabelasVigentesApp.removeTable('${this.esc(t.id)}')">
-                    <i data-lucide="trash-2" style="width:15px;height:15px;"></i>
-                  </button>
-                </td>
+                <td class="is-right tvig-acoes">${window.botoesAcaoHtml([
+                  { tipo: "ver", onclick: "TabelasVigentesApp.openViewer('" + t.id + "')" },
+                  { tipo: "editar", onclick: "TabelasVigentesApp.openEditor('" + t.id + "')" },
+                  { tipo: "copiar", onclick: "TabelasVigentesApp.copyTable('" + t.id + "')" },
+                  { tipo: "excluir", onclick: "TabelasVigentesApp.removeTable('" + t.id + "')" }
+                ])}</td>
               </tr>`;
             }).join("")}
           </tbody>
@@ -879,11 +912,17 @@ const TabelasVigentesApp = {
   },
 
   linhasM2() {
-    const campo = this.state.m2Ordem || "cidade";
+    const campo = this.state.m2Ordem || "cc";
     const dir = this.state.m2Dir === "desc" ? -1 : 1;
     const linhas = (this.state.m2 && this.state.m2.linhas) || [];
     return linhas.slice().sort((a, b) => {
       if (campo === "cc") return (Number(a.cc) - Number(b.cc)) * dir;
+      if (campo === "var") {
+        const anos = this.anosM2();
+        const ya = String(anos[anos.length - 2]), yb = String(anos[anos.length - 1]);
+        const vr = (r) => { const x = Number(r.valores && r.valores[ya]); const y = Number(r.valores && r.valores[yb]); return x > 0 && isFinite(y) ? y / x - 1 : -9; };
+        return (vr(a) - vr(b)) * dir;
+      }
       if (/^\d{4}$/.test(campo)) {
         const av = Number(a.valores && a.valores[campo]);
         const bv = Number(b.valores && b.valores[campo]);
@@ -895,6 +934,25 @@ const TabelasVigentesApp = {
     });
   },
 
+  /* Nome padrão do centro de custo na base do Integra (AppState.cachedCostCenters), como em Tabelas vigentes. */
+  ccPadraoM2(id) {
+    const lista = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+    const cc = lista.find((c) => String(c && c.id) === String(id));
+    if (!cc) return null;
+    return { nome: String(cc.name || "").toUpperCase(), cidade: this.cityOfCc(cc) };
+  },
+
+  variacaoM2(antes, depois) {
+    const a = Number(antes), d = Number(depois);
+    if (!(isFinite(a) && a > 0 && isFinite(d))) return `<span class="tvig-var is-nd">—</span>`;
+    const pct = (d / a - 1) * 100;
+    const txt = (pct > 0 ? "+" : "") + pct.toFixed(2).replace(".", ",") + "%";
+    if (Math.abs(pct) < 0.005) return `<span class="tvig-var is-igual" title="Sem variação"><i data-lucide="minus"></i>${txt}</span>`;
+    const sobe = pct > 0;
+    const forte = Math.abs(pct) >= 10 ? " is-forte" : "";
+    return `<span class="tvig-var ${sobe ? "is-sobe" : "is-desce"}${forte}" title="${sobe ? "Aumento" : "Redução"} de ${txt}${forte ? " (acima de 10%)" : ""}"><i data-lucide="${sobe ? "trending-up" : "trending-down"}"></i>${txt}</span>`;
+  },
+
   renderM2() {
     const box = document.getElementById("tvig-aba-corpo");
     if (!box) return;
@@ -903,20 +961,35 @@ const TabelasVigentesApp = {
     const atual = this.anoAtual();
     const pedePct = atual >= 2027;
     const pctAno = this.state.m2.correcoes && this.state.m2.correcoes[String(atual)];
-    const th = (campo, label, centro) => `<th class="${centro ? "is-right" : ""}" onclick="TabelasVigentesApp.ordenarM2('${campo}')" style="cursor:pointer;user-select:none;">${this.esc(label)} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>`;
+    const anoA = String(anos[anos.length - 2]);
+    const anoB = String(anos[anos.length - 1]);
+    const th = (campo, label, cls) => `<th class="${cls || ""}" onclick="TabelasVigentesApp.ordenarM2('${campo}')" style="cursor:pointer;user-select:none;">${this.esc(label)} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>`;
     const linhas = this.linhasM2();
-    const corpo = linhas.map((r) => `
+    let somaVar = 0, nVar = 0;
+    const corpo = linhas.map((r) => {
+      const pad = this.ccPadraoM2(r.cc);
+      const nome = pad && pad.nome ? pad.nome : String(r.empreendimento || "").toUpperCase();
+      const cidade = (pad && pad.cidade && pad.cidade !== "SEM CIDADE") ? pad.cidade : this.fold(r.cidade || "");
+      // Observação da planilha que o nome padrão não traz (ex.: "somente QD P").
+      const obs = (String(r.empreendimento || "").match(/\(([^)]+)\)/) || [])[1] || "";
+      const va = r.valores && r.valores[anoA];
+      const vb = r.valores && r.valores[anoB];
+      if (Number(va) > 0 && isFinite(Number(vb))) { somaVar += (Number(vb) / Number(va) - 1) * 100; nVar++; }
+      return `
       <tr>
-        <td class="cc-nome" title="${this.esc(r.cidade)}">${this.esc(r.cidade)}</td>
-        <td class="cc-nome" title="${this.esc(r.empreendimento)}">${this.esc(r.empreendimento)}</td>
-        <td><strong>${this.esc(r.cc)}</strong></td>
-        ${anos.map((ano) => `<td class="is-right">${this.dinheiro(r.valores && r.valores[String(ano)])}</td>`).join("")}
+        <td class="tvig-cc-id">${this.esc(r.cc)}</td>
+        <td class="cc-nome" title="${this.esc(nome)}">${this.esc(nome)}${obs ? `<span class="tvig-cc-obs">${this.esc(obs)}</span>` : ""}</td>
+        <td><span class="tvig-cidade">${this.esc(cidade)}</span></td>
+        ${anos.map((ano) => `<td class="is-right tvig-valor${String(ano) === anoB ? " is-atual" : ""}">R$ ${this.dinheiro(r.valores && r.valores[String(ano)])}</td>`).join("")}
+        <td class="is-right">${this.variacaoM2(va, vb)}</td>
         ${pedePct ? `<td class="is-right aobra-acoes">
           <button type="button" class="tvig-ico" title="Ajustar ${atual}" onclick="TabelasVigentesApp.abrirM2Linha('${this.esc(r.id)}')">
             <i data-lucide="pencil" style="width:15px;height:15px;"></i>
           </button>
         </td>` : ""}
-      </tr>`).join("");
+      </tr>`;
+    }).join("");
+    const media = nVar ? (somaVar / nVar) : null;
     box.innerHTML = `
       <div class="cc-page">
         <div class="cc-toolbar">
@@ -928,23 +1001,30 @@ const TabelasVigentesApp = {
             <button type="button" class="btn btn-primary cc-atualizar" onclick="TabelasVigentesApp.aplicarCorrecaoM2()">Aplicar</button>
           </div>` : ""}
         </div>
+        <div class="tvig-m2-resumo">
+          <span><b>${linhas.length}</b> centros de custo</span>
+          ${media != null ? `<span>Variação média ${anoA} → ${anoB}: ${this.variacaoM2(100, 100 + media)}</span>` : ""}
+          <span class="tvig-var-legenda"><i data-lucide="trending-up"></i> aumento · <i data-lucide="trending-down"></i> redução · destaque acima de 10%</span>
+        </div>
         <div class="cc-scroll">
           <table class="cc-table tvig-m2-table">
             <colgroup>
-              <col style="width:16%"><col><col style="width:88px">
-              ${anos.map(() => '<col style="width:120px">').join("")}
+              <col style="width:80px"><col><col style="width:170px">
+              ${anos.map(() => '<col style="width:130px">').join("")}
+              <col style="width:120px">
               ${pedePct ? '<col style="width:52px">' : ""}
             </colgroup>
             <thead>
               <tr>
+                ${th("cc", "C.C.")}
+                ${th("empreendimento", "Centro de custo")}
                 ${th("cidade", "Cidade")}
-                ${th("empreendimento", "Empreendimento")}
-                ${th("cc", "Centro de custo")}
-                ${anos.map((ano) => th(String(ano), "Valor por m² " + ano, true)).join("")}
+                ${anos.map((ano) => th(String(ano), "Valor m² " + ano, "is-right")).join("")}
+                ${th("var", "Variação " + anoA.slice(2) + "→" + anoB.slice(2), "is-right")}
                 ${pedePct ? '<th class="is-right">Ações</th>' : ""}
               </tr>
             </thead>
-            <tbody>${corpo || `<tr><td colspan="${3 + anos.length}" style="text-align:center;padding:28px;">Nenhum valor cadastrado.</td></tr>`}</tbody>
+            <tbody>${corpo || `<tr><td colspan="${4 + anos.length}" style="text-align:center;padding:28px;">Nenhum valor cadastrado.</td></tr>`}</tbody>
           </table>
         </div>
       </div>

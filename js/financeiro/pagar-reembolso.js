@@ -5,7 +5,7 @@ const PagarReembolsoApp = {
   marcados: {},
   retornos: [],
   busca: "",
-  ocultarLiberados: false,
+  aba: "liberar",
   mlIni: "",
   mlFim: "",
   colIni: "",
@@ -72,16 +72,48 @@ const PagarReembolsoApp = {
     return true;
   },
 
-  visiveis() {
+  /* Data do reembolso da Moura Leite: dia em que pagou o título a pagar (Pago) ou o vencimento (Programado). */
+  dataReembolso(item) {
+    if (this.pendente(item)) return "";
+    const pago = item.reemPago ? String(item.pagoEm || "").slice(0, 10) : "";
+    return pago || String(item.dueDate || "").slice(0, 10);
+  },
+
+  /* Em qual aba o reembolso fica: A liberar (sem título a pagar), Programados ou Pagos. */
+  abaDe(item) {
+    if (this.pendente(item)) return "liberar";
+    return item.reemPago ? "pagos" : "programados";
+  },
+
+  /* Busca e datas, sem olhar a aba (serve para os contadores das abas). */
+  filtrados() {
     const q = this.fold(this.busca);
     return this.itens.filter((item) => {
-      if (this.ocultarLiberados && !this.pendente(item)) return false;
-      if (!this.noPeriodo(item.data, this.mlIni, this.mlFim)) return false;
-      if (!this.noPeriodo(item.pagoEm, this.colIni, this.colFim)) return false;
+      // Reembolso pago pela Moura Leite: data do título a pagar (a coluna "Reembolso").
+      if (!this.noPeriodo(this.dataReembolso(item), this.mlIni, this.mlFim)) return false;
+      // Custas pagas pela Colenci: "Data de pagamento das custas", digitada no lançamento.
+      if (!this.noPeriodo(item.data, this.colIni, this.colFim)) return false;
       if (!q) return true;
       const blob = this.fold([item.saleId, item.billId, item.customerName].filter(Boolean).join(" "));
       return blob.indexOf(q) >= 0;
     });
+  },
+
+  visiveis() {
+    return this.filtrados().filter((item) => this.abaDe(item) === this.aba);
+  },
+
+  abasHtml() {
+    const cont = { liberar: 0, programados: 0, pagos: 0 };
+    this.filtrados().forEach((item) => { cont[this.abaDe(item)]++; });
+    const defs = [
+      ["liberar", "A liberar", "file-clock"],
+      ["programados", "Programados", "calendar-clock"],
+      ["pagos", "Pagos", "circle-check-big"]
+    ];
+    return `<div class="ml-tabs pr-abas" role="tablist">${defs.map(([id, rotulo, icone]) =>
+      `<button type="button" role="tab" aria-selected="${this.aba === id}" class="ml-tab ${this.aba === id ? "is-active" : ""}" data-pr-aba="${id}"><i data-lucide="${icone}"></i> ${rotulo} <span class="ml-tab-count">${cont[id]}</span></button>`
+    ).join("")}</div>`;
   },
 
   situacao(item) {
@@ -105,6 +137,8 @@ const PagarReembolsoApp = {
   },
 
   init() {
+    // Quem só consulta não libera nada: abre direto nos programados.
+    if (!this.podeEditar() && this.aba === "liberar") this.aba = "programados";
     this.renderCasca();
     this.carregar();
   },
@@ -120,39 +154,39 @@ const PagarReembolsoApp = {
             <input type="text" id="pr-busca" class="search-input" placeholder="Pesquise pelo título ou nome do cliente..." style="font-style: italic;" autocomplete="off" value="${this.esc(this.busca)}">
             <i data-lucide="search" class="search-icon"></i>
           </div>
-          <label class="moura-switch">
-            <input type="checkbox" id="pr-ocultar" ${this.ocultarLiberados ? "checked" : ""}>
-            <span class="moura-switch-track" aria-hidden="true"></span>
-            <span class="moura-switch-text">Ocultar liberados</span>
-          </label>
           ${edita ? `<button type="button" class="btn btn-primary" id="pr-liberar">Liberar</button>` : ""}
         </div>
         <div class="pr-filtros">
-          <div class="pr-periodo">
-            <span>Pagas pela Moura Leite</span>
-            <label>De <input type="date" id="pr-ml-ini" value="${this.esc(this.mlIni)}"></label>
-            <label>Até <input type="date" id="pr-ml-fim" value="${this.esc(this.mlFim)}"></label>
+          <div class="pr-periodo" title="Data do reembolso: dia em que a Moura Leite pagou o título a pagar (ou o vencimento, se ainda programado)">
+            <span>Reembolso pago pela Moura Leite</span>
+            <div class="pr-datas">
+              <label>De <input type="date" id="pr-ml-ini" value="${this.esc(this.mlIni)}"></label>
+              <label>Até <input type="date" id="pr-ml-fim" value="${this.esc(this.mlFim)}"></label>
+            </div>
           </div>
-          <div class="pr-periodo">
-            <span>Pagas pela Colenci</span>
-            <label>De <input type="date" id="pr-col-ini" value="${this.esc(this.colIni)}"></label>
-            <label>Até <input type="date" id="pr-col-fim" value="${this.esc(this.colFim)}"></label>
+          <div class="pr-periodo" title="Data de pagamento das custas informada no lançamento das custas judiciais">
+            <span>Custas pagas pela Colenci</span>
+            <div class="pr-datas">
+              <label>De <input type="date" id="pr-col-ini" value="${this.esc(this.colIni)}"></label>
+              <label>Até <input type="date" id="pr-col-fim" value="${this.esc(this.colFim)}"></label>
+            </div>
           </div>
-          <button type="button" class="btn btn-excel pr-excel" id="pr-excel" title="Exportar tabela atual para Excel">
-            <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
-          </button>
+          <div class="pr-acoes">
+            <button type="button" class="btn btn-primary" id="pr-limpar" title="Limpar busca e datas">
+              <i data-lucide="eraser" style="width:14px;height:14px;"></i> Limpar
+            </button>
+            <button type="button" class="btn btn-excel pr-excel" id="pr-excel" title="Exportar tabela atual para Excel">
+              <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
+            </button>
+          </div>
         </div>
       </div>
+      <div id="pr-abas-box"></div>
       <div id="pr-lista"></div>`;
     const busca = document.getElementById("pr-busca");
-    const ocultar = document.getElementById("pr-ocultar");
     const liberar = document.getElementById("pr-liberar");
     if (busca) busca.addEventListener("input", () => {
       this.busca = busca.value || "";
-      this.pintar();
-    });
-    if (ocultar) ocultar.addEventListener("change", () => {
-      this.ocultarLiberados = ocultar.checked;
       this.pintar();
     });
     if (liberar) liberar.addEventListener("click", () => this.liberar());
@@ -166,7 +200,23 @@ const PagarReembolsoApp = {
     });
     const excel = document.getElementById("pr-excel");
     if (excel) excel.addEventListener("click", () => this.exportExcel());
+    const limpar = document.getElementById("pr-limpar");
+    if (limpar) limpar.addEventListener("click", () => this.limparFiltros());
     if (window.lucide && lucide.createIcons) lucide.createIcons();
+  },
+
+  /* Limpa busca e datas (não mexe na aba nem nas marcações). */
+  limparFiltros() {
+    this.busca = "";
+    this.mlIni = ""; this.mlFim = "";
+    this.colIni = ""; this.colFim = "";
+    const busca = document.getElementById("pr-busca");
+    if (busca) busca.value = "";
+    [["pr-ml-ini"], ["pr-ml-fim"], ["pr-col-ini"], ["pr-col-fim"]].forEach(([id]) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    this.pintar();
   },
 
   carga(texto, pct) {
@@ -336,6 +386,11 @@ const PagarReembolsoApp = {
     }
     if (!sale && contratos.length === 1) sale = contratos[0];
     if (sale && !item.customerName) item.customerName = sale.customerName || "";
+    // 03/12/2026: título sem centro de custo no Sienge (custas gravadas com centro "0"): usa o do contrato de venda.
+    if (sale && !String(item.costCenterId || "").replace(/\D/g, "").replace(/^0+$/, "")) {
+      const doContrato = centroDe(sale);
+      if (doContrato && !/^0+$/.test(doContrato)) item.costCenterId = doContrato;
+    }
     const achada = this.extrairUnidade(sale, centro);
     if (achada && (achada.name || achada.id)) return achada;
     const CJ = window.CustasJudiciaisApp;
@@ -348,14 +403,53 @@ const PagarReembolsoApp = {
   async completarUnidades(itens) {
     const CJ = window.CustasJudiciaisApp;
     const fc = this.fb();
-    await Promise.all(itens.map(async (item) => {
+    await Promise.all(itens.map((item) => this.completarUnidade(item, CJ, fc).catch((e) => {
+      console.warn("[Pagar reembolso] item " + item.id + " sem unidade/cliente completos:", e && e.message);
+    })));
+  },
+
+  /** 02/12/2026: custas gravadas sem empresa ou com centro de custo "0" travavam a seleção; completa pelo título no Sienge. */
+  async completarEmpresaCentro(item, fc) {
+    const vazio = (v) => !String(v == null ? "" : v).replace(/\D/g, "").replace(/^0+$/, "");
+    if (!vazio(item.companyId) && !vazio(item.costCenterId)) return;
+    const sid = String(item.saleId || "").replace(/\D/g, "");
+    if (!sid) return;
+    let bill = null;
+    try { bill = await this.get("/accounts-receivable/receivable-bills/" + encodeURIComponent(sid)); } catch (e) { bill = null; }
+    if (!bill) return;
+    const patch = {};
+    if (vazio(item.companyId)) {
+      const emp = String(bill.companyId || (bill.company && bill.company.id) || "").replace(/\D/g, "");
+      if (emp) patch.companyId = emp;
+    }
+    if (vazio(item.costCenterId)) {
+      const centro = String(bill.enterpriseId || (Array.isArray(bill.costCentersId) ? bill.costCentersId[0] : "") || bill.costCenterId || "").replace(/\D/g, "");
+      if (centro && !/^0+$/.test(centro)) patch.costCenterId = centro;
+    }
+    if (!item.customerId && (bill.customerId || bill.clientId)) patch.customerId = String(bill.customerId || bill.clientId);
+    if (!Object.keys(patch).length) return;
+    Object.assign(item, patch);
+    if (fc && item.id) {
+      try { await fc.gravar(item.id, patch, { merge: true }); } catch (e) {}
+    }
+  },
+
+  async completarUnidade(item, CJ, fc) {
+    await this.completarEmpresaCentro(item, fc);
+    {
+      if (/^0+$/.test(String(item.costCenterId || "").trim())) item.costCenterId = "";
       const cc = item.costCenterId;
       const gravada = CJ && typeof CJ.limparUnidade === "function" ? CJ.limparUnidade(item.unitName, cc) : String(item.unitName || "").replace(/^carregando\b/i, "").trim();
       let nome = gravada;
+      const semCentro = !String(item.costCenterId || "").replace(/\D/g, "");
       if (!nome && CJ && typeof CJ.unidadeConhecida === "function") nome = CJ.unidadeConhecida(item.customerId, item.saleId, cc);
-      if (!nome) {
+      if (!nome || semCentro) {
         const remota = await this.unidadeRemota(item);
-        if (remota && remota.name) nome = remota.name;
+        if (!nome && remota && remota.name) nome = remota.name;
+      }
+      // Centro achado pelo contrato: grava, para o reembolso poder ser liberado.
+      if (semCentro && item.costCenterId && fc && item.id) {
+        try { await fc.gravar(item.id, { costCenterId: item.costCenterId }, { merge: true }); } catch (e) {}
       }
       const cliente = await this.nomeCliente(item);
       if (cliente) item.customerName = cliente;
@@ -373,18 +467,31 @@ const PagarReembolsoApp = {
       try {
         await fc.gravar(item.id, patch, { merge: true });
       } catch (e) {}
-    }));
+    }
   },
 
   pintar() {
     const lista = document.getElementById("pr-lista");
     if (!lista) return;
+    const abasBox = document.getElementById("pr-abas-box");
+    if (abasBox) {
+      abasBox.innerHTML = this.abasHtml();
+      abasBox.querySelectorAll("[data-pr-aba]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this.aba = btn.getAttribute("data-pr-aba");
+          this.pintar();
+        });
+      });
+    }
+    const botaoLiberar = document.getElementById("pr-liberar");
+    if (botaoLiberar) botaoLiberar.style.display = this.aba === "liberar" ? "" : "none";
     const avisos = (this.retornos || []).map((r) => `<p class="pr-retorno${r.ok ? "" : " is-erro"}">${this.esc(r.texto)}</p>`).join("");
     const visiveis = this.visiveis();
     const prontos = visiveis.filter((item) => this.pronto(item));
     const todosOn = prontos.length > 0 && prontos.every((item) => this.marcados[item.id]);
     if (!visiveis.length) {
-      const vazio = this.itens.length ? "Nenhum reembolso encontrado." : "Não há reembolso.";
+      const vazios = { liberar: "Nenhuma custa aguardando liberação.", programados: "Nenhum reembolso programado.", pagos: "Nenhum reembolso pago." };
+      const vazio = !this.itens.length ? "Não há reembolso." : (this.filtrados().length ? vazios[this.aba] : "Nenhum reembolso encontrado com os filtros aplicados.");
       lista.innerHTML = avisos + `<div class="cc-scroll cj-scroll"><table class="cc-table cj-cc"><tbody><tr><td class="cj-vazio">${vazio}</td></tr></tbody></table></div>`;
       return;
     }
@@ -399,7 +506,7 @@ const PagarReembolsoApp = {
       const nAnexos = ((item.guias || []).length + (item.comprovantes || []).length + (item.anexos || []).length);
       const pagar = item.billId ? this.esc(item.billId) : "—";
       const sit = this.situacao(item);
-      const reembolso = liberado ? (this.dataBr(item.dueDate) || "—") : "—";
+      const reembolso = liberado ? (this.dataBr(this.dataReembolso(item)) || "—") : "—";
       const marca = edita
         ? `<input type="checkbox" data-pr="${this.esc(item.id)}" ${this.marcados[item.id] ? "checked" : ""} ${ok ? "" : "disabled"}>`
         : "";
@@ -480,7 +587,8 @@ const PagarReembolsoApp = {
     pop.innerHTML = `<div class="cj-pop-box pr-det-box">
       <div class="cj-pop-head"><h3>Reembolso do título ${this.esc(item.saleId || "—")}</h3><button type="button" class="btn btn-fechar" id="pr-det-fechar">Fechar</button></div>
       ${linha("Do que se trata", item.descricao || "—")}
-      ${linha("Quando a Colenci pagou", pago)}
+      ${linha("Custas pagas pela Colenci", this.dataBr(item.data) || "—")}
+      ${linha("Reembolso pago pela Moura Leite", pago)}
       ${linha("Liberação pela Moura Leite", liberacao)}
       ${linha("Quem entrou com o pedido", pedido)}
       ${linha("Quem liberou", item.liberatedBy || "—")}
@@ -735,14 +843,20 @@ const PagarReembolsoApp = {
       const achou = ((direto && direto.results) || []).find((u) => this.foldUnit(u.name) === alvo || this.foldUnit(u.commercialName) === alvo);
       if (achou) return achou;
     } catch (e) {}
+    /* 30/11/2026: um 400 do Sienge aqui (centro de custo sem unidades na API) derrubava a tela inteira com
+       "Não consegui ler os reembolsos". Agora só esse item fica com o nome de unidade que já tinha. */
     let offset = 0;
-    for (let g = 0; g < 15; g++) {
-      const data = await this.get("/units?limit=200&offset=" + offset + "&enterpriseId=" + encodeURIComponent(ccId) + "&additionalData=NONE");
-      const list = (data && data.results) || [];
-      const hit = list.find((u) => this.foldUnit(u.name) === alvo || this.foldUnit(u.commercialName) === alvo);
-      if (hit) return hit;
-      if (list.length < 200) break;
-      offset += list.length;
+    try {
+      for (let g = 0; g < 15; g++) {
+        const data = await this.get("/units?limit=200&offset=" + offset + "&enterpriseId=" + encodeURIComponent(ccId) + "&additionalData=NONE");
+        const list = (data && data.results) || [];
+        const hit = list.find((u) => this.foldUnit(u.name) === alvo || this.foldUnit(u.commercialName) === alvo);
+        if (hit) return hit;
+        if (list.length < 200) break;
+        offset += list.length;
+      }
+    } catch (e) {
+      console.warn("[Pagar reembolso] unidade do centro " + ccId + " não lida:", e && e.message);
     }
     return null;
   },
@@ -750,10 +864,17 @@ const PagarReembolsoApp = {
   numeroDocumento(grupo) {
     const sid = String(grupo[0].saleId || "");
     const usados = new Set(this.documentosUsados || []);
-    let doc = "custas titulo " + sid;
+    // 02/12/2026: o nº do documento no Sienge aceita no máximo 20 caracteres ("custas titulo 12871 2" tem 21 e dava
+    // "value too long for type character varying(20)"). O 1º continua "custas titulo <título>"; os seguintes viram
+    // "custas tit <título> <n>", sempre cortando o prefixo e nunca o título nem o número.
+    const caber = (prefixo, resto) => {
+      const r = String(resto);
+      return (prefixo.slice(0, Math.max(0, 20 - r.length)) + r).slice(-20);
+    };
+    let doc = caber("custas titulo ", sid);
     let n = 2;
     while (usados.has(doc)) {
-      doc = "custas titulo " + sid + " " + n;
+      doc = caber("custas tit ", sid + " " + n);
       n += 1;
     }
     return doc;

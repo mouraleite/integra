@@ -108,6 +108,11 @@
       const agoraMs = agora || Date.now();
       const proxima = { id: String(linha.id), nome: linha.nome || "", inseridoEm: agoraMs, historico: [] };
       DATAS.forEach((c) => { proxima[c.key] = String(linha[c.key] || ""); });
+      // 08/12/2026: TVO entregue (botão no Custo da obra) não é editado aqui: mantém o que já estava gravado.
+      ["tvoEntregue", "tvoEntreguePor", "tvoEntregueEm"].forEach((k) => {
+        const v = linha[k] !== undefined ? linha[k] : (anterior && anterior[k]);
+        if (v) proxima[k] = v;
+      });
       if (!anterior) return proxima;
       const historico = Array.isArray(anterior.historico) ? anterior.historico.map((h) => Object.assign({}, h)) : [];
       if (this.datasIguais(anterior, proxima)) proxima.inseridoEm = Number(anterior.inseridoEm) || this.hoje();
@@ -364,7 +369,8 @@
           return `
           <tr>
             <td class="aobra-emp" title="${this.esc(rotulo)}"><strong>${this.esc(rotulo)}</strong></td>
-            ${DATAS.map((c) => `<td class="is-center">${this.esc(this.dataBr(r[c.key]))}</td>`).join("")}
+            ${DATAS.map((c) => `<td class="is-center">${this.esc(this.dataBr(r[c.key]))}${c.key === "tvoCliente" && r.tvoEntregue
+              ? `<div style="margin-top:3px;"><span style="display:inline-block;padding:1px 7px;border-radius:999px;background:#dcfce7;color:#166534;font-size:0.68rem;font-weight:700;" title="${this.esc(r.tvoEntreguePor ? "Marcado por " + r.tvoEntreguePor : "")}">TVO entregue ${this.esc(this.dataBr(r.tvoEntregue))}</span></div>` : ""}</td>`).join("")}
             <td class="aobra-acoes">${edita ? `
               <button type="button" class="tvig-ico" title="Editar" onclick="AcompanhamentoObraApp.abrir('${this.esc(r.id)}')">
                 <i data-lucide="pencil" style="width:15px;height:15px;"></i>
@@ -441,7 +447,10 @@
             <button type="button" class="btn btn-fechar" onclick="AcompanhamentoObraApp.fechar()">Fechar</button>
           </div>
           <div class="aobra-form">
-            ${atual ? `<input type="hidden" id="aobra-id" value="${this.esc(atual.id)}">` : `<label class="aobra-campo">Empreendimento
+            ${atual ? `<input type="hidden" id="aobra-id" value="${this.esc(atual.id)}">` : window.MlSelectUnico ? `<div class="aobra-campo">
+              <div id="aobra-emp-slot">${this.htmlSelectEmp("")}</div>
+              <input type="hidden" id="aobra-id" value="">
+            </div>` : `<label class="aobra-campo">Empreendimento
               <div class="aobra-combo">
                 <input type="text" id="aobra-busca" placeholder="Digite ID, nome ou escolha na lista..." value="" autocomplete="off">
                 <input type="hidden" id="aobra-id" value="">
@@ -459,12 +468,44 @@
         </div>`;
       ov.classList.add("active");
       if (window.lucide) window.lucide.createIcons();
-      if (!atual) {
+      if (!atual && window.MlSelectUnico) {
+        // seletor padrão (MlSelectUnico): pinta já e de novo quando a lista de empreendimentos chegar
+        this.ligarSelectEmp();
+        this.listaEmpreendimentos().then(() => this.pintarSelectEmp()).catch(() => this.pintarSelectEmp());
+      } else if (!atual) {
         this.ligarBusca();
         const buscaInput = document.getElementById("aobra-busca");
         if (buscaInput) buscaInput.focus();
         this.listaEmpreendimentos().catch(() => {});
       }
+    },
+
+    htmlSelectEmp(sel) {
+      return window.MlSelectUnico.html({
+        id: "aobra-emp",
+        label: "Empreendimento",
+        items: (this._emps || []).map((e) => ({ id: String(e.id), label: this.nomeExibicao(e) })),
+        selectedId: sel,
+        placeholder: this._emps ? "Digite ID, nome ou escolha na lista..." : "Carregando empreendimentos..."
+      });
+    },
+
+    ligarSelectEmp() {
+      window.MlSelectUnico.bind("aobra-emp", {
+        onSelect: (id) => {
+          const hid = document.getElementById("aobra-id");
+          if (hid) hid.value = String(id || "");
+        }
+      });
+    },
+
+    pintarSelectEmp() {
+      const slot = document.getElementById("aobra-emp-slot");
+      if (!slot || !window.MlSelectUnico) return;
+      const hid = document.getElementById("aobra-id");
+      slot.innerHTML = this.htmlSelectEmp(hid ? String(hid.value || "") : "");
+      if (window.lucide) window.lucide.createIcons();
+      this.ligarSelectEmp();
     },
 
     ligarBusca() {

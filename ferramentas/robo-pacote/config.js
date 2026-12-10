@@ -19,7 +19,10 @@ module.exports = {
     /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i,
   ],
   // Só o endereço oficial do Integra recebe o código do robô sem digitar; o navegador não deixa outro site fingir esta origem.
+  // integra-mouraleite é o endereço oficial desde a virada para o Supabase (28/11/2026); crm-gestao fica até o
+  // site antigo sair do ar.
   ORIGENS_PAREAMENTO: [
+    /^https:\/\/integra-mouraleite\.vercel\.app$/i,
     /^https:\/\/crm-gestao\.vercel\.app$/i,
     /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i,
   ],

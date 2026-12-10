@@ -1903,6 +1903,124 @@ const MarketingBudgetApp = {
       </tr>`).join("");
   },
 
+  /* 08/12/2026: todos os anexos dos títulos da tabela (filtros atuais) em um .zip.
+     Nome de cada arquivo: tipo do documento, número da nota e credor (ex.: "NFS 129 - MAGISTER CURSOS.pdf"). */
+  async baixarAnexosZip(btn) {
+    if (typeof window.JSZip === "undefined") { alert("A biblioteca de zip não carregou. Atualize a página."); return; }
+    const lista = this.gastosView(this.resumo()).lista || [];
+    const porTitulo = new Map();
+    lista.forEach((x) => { if (x && x.titulo && !porTitulo.has(String(x.titulo))) porTitulo.set(String(x.titulo), x); });
+    const titulos = Array.from(porTitulo.values());
+    if (!titulos.length) { alert("Nenhum título na tabela com esses filtros."); return; }
+    if (titulos.length > 150 && !confirm(titulos.length + " títulos: o download pode demorar alguns minutos. Continuar?")) return;
+    const limpa = (t) => String(t || "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+    const base = (window.SIENGE_CONFIG && window.SIENGE_CONFIG.baseUrl) || "/api/sienge-proxy";
+    const headers = {};
+    if (typeof getBasicAuthHeader === "function") headers.Authorization = getBasicAuthHeader();
+    const zip = new window.JSZip();
+    const usados = new Set();
+    const semAnexo = [];
+    const falhas = [];
+    let feitos = 0;
+    const rotuloBtn = btn ? btn.innerHTML : "";
+    const progresso = () => { if (btn) btn.textContent = "Baixando… " + feitos + " de " + titulos.length; };
+    if (btn) btn.disabled = true;
+    progresso();
+    const nomeUnico = (nome, ext) => {
+      let n = nome + "." + ext;
+      let i = 2;
+      while (usados.has(n.toLowerCase())) n = nome + " (" + (i++) + ")." + ext;
+      usados.add(n.toLowerCase());
+      return n;
+    };
+    /* 08/12/2026: um título por vez, com pausa entre as chamadas e novas tentativas com espera crescente.
+       Em paralelo o Sienge limitava (429) e parte dos títulos não vinha no zip. */
+    const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+    let pausa = 600;
+    const temporario = (st) => st === 429 || st === 408 || st >= 500;
+    const chamar = async (path) => {
+      const esperas = [2000, 5000, 10000, 20000];
+      for (let t = 0; ; t++) {
+        await espera(pausa);
+        let res = null;
+        try { res = await fetch(base + path, { headers }); } catch (e) { res = null; }
+        const st = res ? res.status : 0;
+        const tipo = res ? String(res.headers.get("content-type") || "") : "";
+        const htmlNoArquivo = res && res.ok && /\/attachments\/[^/]+$/.test(path) && /json|text\/html/i.test(tipo);
+        if (res && res.ok && !htmlNoArquivo) return res;
+        if (res && !temporario(st) && !htmlNoArquivo) return res;
+        if (st === 429) pausa = Math.min(pausa * 2, 3000);
+        if (t >= esperas.length) return res;
+        if (btn) btn.textContent = "Aguardando o Sienge… " + feitos + " de " + titulos.length;
+        await espera(esperas[t]);
+        progresso();
+      }
+    };
+    const baixarTitulo = async (x) => {
+      const lr = await chamar("/bills/" + encodeURIComponent(x.titulo) + "/attachments");
+      if (lr && lr.status === 404) { semAnexo.push(x); return true; }
+      if (!lr || !lr.ok) return false;
+      const data = await lr.json().catch(() => null);
+      if (!data) return false;
+      const anexos = ((data && data.results) || []).map((a) => ({
+        id: a.attachmentid != null ? a.attachmentid : a.attachmentId,
+        name: String(a.name || "anexo.pdf"),
+        description: String(a.description || "").trim()
+      })).filter((a) => a.id != null && a.id !== "");
+      if (!anexos.length) { semAnexo.push(x); return true; }
+      const arquivos = [];
+      for (const a of anexos) {
+        const res = await chamar("/bills/" + encodeURIComponent(x.titulo) + "/attachments/" + encodeURIComponent(a.id));
+        const tipo = res ? String(res.headers.get("content-type") || "") : "";
+        if (!res || !res.ok || /json|text\/html/i.test(tipo)) return false;
+        arquivos.push({ a: a, blob: await res.blob() });
+      }
+      arquivos.forEach(({ a, blob }) => {
+        const ext = ((a.name.match(/\.([a-z0-9]{2,5})$/i) || [, "pdf"])[1]).toLowerCase();
+        const doc = limpa([x.docId, x.docNum].filter(Boolean).join(" ")) || ("Título " + x.titulo);
+        const extra = anexos.length > 1 && a.description && !/^pdf$/i.test(a.description) ? " - " + limpa(a.description) : "";
+        const nome = limpa(doc + " - " + (x.credor || "sem credor") + extra).slice(0, 150);
+        zip.file(nomeUnico(nome, ext), blob);
+      });
+      return true;
+    };
+    const pendentes = [];
+    try {
+      for (const x of titulos) {
+        let ok = false;
+        try { ok = await baixarTitulo(x); } catch (e) { ok = false; }
+        if (!ok) pendentes.push(x);
+        feitos++;
+        progresso();
+      }
+      if (pendentes.length) {
+        if (btn) btn.textContent = "Repetindo " + pendentes.length + " que falharam…";
+        await espera(15000);
+        pausa = Math.max(pausa, 1500);
+        for (const x of pendentes) {
+          let ok = false;
+          try { ok = await baixarTitulo(x); } catch (e) { ok = false; }
+          if (!ok) falhas.push(String(x.titulo));
+        }
+      }
+      const n = Object.keys(zip.files).length;
+      if (!n) { alert("Nenhum anexo encontrado nos " + titulos.length + " títulos da tabela."); return; }
+      const out = await zip.generateAsync({ type: "blob" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(out);
+      a.download = "anexos_marketing_" + new Date().toISOString().slice(0, 10) + ".zip";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+      const avisos = [];
+      if (semAnexo.length) avisos.push(semAnexo.length + " título(s) sem anexo no Sienge: " + semAnexo.slice(0, 15).map((x) => x.titulo).join(", ") + (semAnexo.length > 15 ? "…" : ""));
+      if (falhas.length) avisos.push("Não consegui baixar: " + falhas.slice(0, 15).join(", ") + (falhas.length > 15 ? "…" : ""));
+      if (avisos.length) alert(n + " arquivo(s) no zip.\n\n" + avisos.join("\n\n"));
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = rotuloBtn; if (window.lucide) window.lucide.createIcons(); }
+    }
+  },
+
   async exportarGastos() {
     const Inv = window.InvestimentoApp;
     let ExcelJS = window.ExcelJS;
@@ -2027,9 +2145,14 @@ const MarketingBudgetApp = {
     <div class="mkb-gastos-filtros">
       <div class="mkb-filtro" id="mkb-credor-slot">${filtro(this.GASTO_CREDOR, "Credor", view.credores, s.credoresSel, s.credorOpen, s.credorQuery, { singular: "credor", plural: "credores", none: "Nenhum credor", noMatch: "Nenhum credor com esse nome." })}</div>
       <div class="mkb-filtro" id="mkb-plano-slot">${filtro(this.GASTO_PLANO, "Plano financeiro", view.planos, s.planosSel, s.planoOpen, s.planoQuery, { singular: "plano financeiro", plural: "planos financeiros", none: "Nenhum plano financeiro", noMatch: "Nenhum plano financeiro com esse nome." })}</div>
-      <button type="button" class="btn btn-excel" onclick="MarketingBudgetApp.exportarGastos()" title="Exportar tabela atual para Excel">
-        <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
-      </button>
+      <div class="mkb-gastos-btns">
+        <button type="button" class="btn btn-outline" id="mkb-btn-zip" onclick="MarketingBudgetApp.baixarAnexosZip(this)" title="Baixa em um .zip os anexos (PDF) dos títulos da tabela, com o nome: tipo do documento, número da nota e credor">
+          <i data-lucide="folder-down" style="width:14px;height:14px;"></i> Baixar anexos (zip)
+        </button>
+        <button type="button" class="btn btn-excel" onclick="MarketingBudgetApp.exportarGastos()" title="Exportar tabela atual para Excel">
+          <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
+        </button>
+      </div>
     </div>
       <div class="mkb-tablewrap"><table class="mkb-table">
         <colgroup><col style="width:10%"><col style="width:12%"><col style="width:12%"><col style="width:22%"><col style="width:12%"><col style="width:20%"><col style="width:12%"></colgroup>
@@ -3240,7 +3363,8 @@ const MarketingBudgetApp = {
         #marketing-budget-root .mkb-filtro { width:auto; min-width:0; position:relative; z-index:5; }
         #marketing-budget-root .mkb-filtro .ml-emp-filter { width:100%; max-width:none; }
         #marketing-budget-root .mkb-filtro .ml-emp-filter-btn,
-        #marketing-budget-root .mkb-gastos-filtros .btn-excel { height:38px; min-height:38px; box-sizing:border-box; }
+        #marketing-budget-root .mkb-gastos-filtros .btn-excel, #marketing-budget-root .mkb-gastos-filtros .btn-outline { height:38px; min-height:38px; box-sizing:border-box; white-space:nowrap; }
+        #marketing-budget-root .mkb-gastos-btns { display:flex; gap:8px; align-items:end; }
         #marketing-budget-root .mkb-filtro .ml-emp-filter-list { max-height:280px; }
         #marketing-budget-root .mkb-sel-val { display:flex; flex-direction:column; align-items:flex-end; justify-content:center; gap:1px; min-width:190px; min-height:58px; padding:6px 14px; background:#fff; border:1px solid #e2e8f0; border-top:3px solid #105436; border-radius:10px; box-sizing:border-box; }
         #marketing-budget-root .mkb-sel-val span { font-size:0.68rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.02em; }

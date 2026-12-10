@@ -1946,9 +1946,23 @@ window.InserirNotaApp = {
         <div><label>Emissão</label><input type="date" value="${this.esc(f.emissao)}" onchange="InserirNotaApp.setCampo('emissao', this.value)"></div>
         <div><label>Data do movimento</label><input type="date" value="${this.esc(f.movimento)}" onchange="InserirNotaApp.setCampo('movimento', this.value)"></div>
         <div><label>Valor da nota</label><input value="${n && n.valor != null ? this.esc(n.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2 })) : ""}" placeholder="0,00" onchange="InserirNotaApp.setValorNota(this.value)"></div>
-        <div class="inf-span2"><label>Empresa</label><select onchange="InserirNotaApp.setCampo('companyId', this.value)">${empOpts.join("")}</select></div>
+        <div class="inf-span2">${window.MlSelectUnico ? MlSelectUnico.html({ id: "inf-empresa", label: "Empresa", items: this.itensEmpresa(), selectedId: f.companyId, placeholder: "Escolha a empresa…" }) : `<label>Empresa</label><select onchange="InserirNotaApp.setCampo('companyId', this.value)">${empOpts.join("")}</select>`}</div>
         <div class="inf-span4"><label>Observação</label><input value="${this.esc(f.notes)}" oninput="InserirNotaApp.setCampo('notes', this.value)"></div>
       </div>`;
+  },
+
+  /** Empresas do seletor único (MlSelectUnico); a empresa já escolhida fica na lista mesmo fora do cadastro. */
+  itensEmpresa() {
+    const s = this.state;
+    const f = s.form;
+    const l = s.empresas.slice().sort((a, b) => Number(a.id) - Number(b.id)).map((c) => ({ id: String(c.id), label: c.nome || "" }));
+    if (f.companyId && !l.some((c) => c.id === String(f.companyId))) l.push({ id: String(f.companyId), label: "(fora do cadastro)" });
+    return l;
+  },
+
+  ligarEmpresa() {
+    if (!window.MlSelectUnico || !document.getElementById("inf-empresa")) return;
+    MlSelectUnico.bind("inf-empresa", { onSelect: (id) => this.setCampo("companyId", id) });
   },
 
   itensHtml() {
@@ -2107,6 +2121,7 @@ window.InserirNotaApp = {
       ${fila ? `<div class="ml-tabs inf-tabs" id="inf-tabs" role="tablist">${this.abasHtml()}</div>` : ""}
       ${aba === "fila" ? this.filaHtml() : this.lancarHtml()}`;
     if (window.lucide) lucide.createIcons();
+    if (aba !== "fila") this.ligarEmpresa();
   },
 
   abasHtml() {

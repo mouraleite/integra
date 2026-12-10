@@ -2905,7 +2905,7 @@ const GerarPagamentoApp = {
     const massa = `<div class="gp-massa">
       <button type="button" class="btn btn-sm btn-outline" onclick="GerarPagamentoApp.marcarLotes(true)">Marcar todos os lotes</button>
       <button type="button" class="btn btn-sm btn-outline" onclick="GerarPagamentoApp.marcarLotes(false)">Desmarcar todos os lotes</button>
-      <button type="button" class="btn btn-sm btn-primary" title="Gera os lotes marcados de todas as empresas do período" onclick="GerarPagamentoApp.gerarLotesMarcados()">Gerar lotes marcados</button>
+      <button type="button" class="btn btn-sm btn-primary" title="${this.state.abaEmpresa ? "Gera os lotes marcados só desta empresa" : "Gera os lotes marcados de todas as empresas do período"}" onclick="GerarPagamentoApp.gerarLotesMarcados()">${this.state.abaEmpresa ? "Gerar lotes marcados desta empresa" : "Gerar lotes marcados (todas as empresas)"}</button>
     </div>`;
     return `<section class="gp-lotes-painel" style="margin-bottom:0;">
       <header class="gp-lotes-topo">
@@ -3083,9 +3083,14 @@ const GerarPagamentoApp = {
 
   async gerarLotesMarcados() {
     if (this.state.gerandoLote || this.state.roboLote) return;
-    const grupos = this.gruposDoPeriodo().filter((g) => g.key !== "__sem" && g.conta && g.itens.some((it) => it.marcado && !it.emLote && !it.bloqueio));
+    // Só o que está na tela: numa aba de empresa, só os lotes dela. Antes pegava todas as empresas do período e,
+    // como todo título entra marcado, gerava lotes de empresas que a pessoa não estava vendo (30/11/2026).
+    const emp = String(this.state.abaEmpresa || "");
+    const doPeriodo = this.gruposDoPeriodo();
+    const naTela = emp ? this.filtrarEmpresa(doPeriodo, emp) : doPeriodo;
+    const grupos = naTela.filter((g) => g.key !== "__sem" && g.conta && g.itens.some((it) => it.marcado && !it.emLote && !it.bloqueio));
     if (!grupos.length) {
-      const pendentes = this.lotesPendentesSienge();
+      const pendentes = this.lotesPendentesSienge().filter((l) => !emp || String(l.empresaConta || l.empresa_conta || l.companyId || "") === emp || !String(l.empresaConta || l.empresa_conta || l.companyId || ""));
       if (pendentes.length) {
         const pergunta = `Há ${pendentes.length} lote(s) salvos no Integra que ainda não fecharam no Sienge. Enviar e autorizar agora?`;
         const okPend = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
@@ -3448,13 +3453,45 @@ const GerarPagamentoApp = {
     corpo = Object.assign({}, corpo, { usuario: this.usuarioAtual(), usuarioEmail: email });
     let token = "";
     try { token = localStorage.getItem(this.ROBO_TOKEN_KEY) || ""; } catch (e) {}
+    // Nunca pede código: o robô entrega o código só ao endereço oficial do Integra (GET /parear). Sem código,
+    // liga o robô (ou baixa o instalador) e explica na faixa do robô (07/12/2026).
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       if (!token) token = await this.roboParear();
-      if (!token) {
-        token = String(prompt("Cole o código do robô do Sienge (fica no arquivo robo-token.txt da pasta robo-sienge deste computador):") || "").trim();
-        if (!token) return { ok: false, cancelado: true, erro: "Código do robô não informado." };
-        try { localStorage.setItem(this.ROBO_TOKEN_KEY, token); } catch (e) {}
+      if (!token && !this._roboDesatualizado && !this.enderecoOficial()) {
+        const msg = this.msgEnderecoErrado();
+        this.state.roboMsg = msg;
+        this.pintarRoboMsg();
+        return { ok: false, cancelado: true, erro: msg };
       }
+      if (!token && !this._roboDesatualizado && !(await this.roboNoAr())) {
+        if (await this.acessoLocalBloqueado()) {
+          this.state.roboMsg = this.MSG_ROBO_BLOQUEADO;
+          this.pintarRoboMsg();
+          return { ok: false, cancelado: true, erro: this.MSG_ROBO_BLOQUEADO };
+        }
+        await this.ligarRobo();
+        if (await this.roboNoAr()) token = await this.roboParear();
+        if (!token && !this._roboDesatualizado) {
+          return { ok: false, offline: true, erro: "O robô do Sienge não está ligado neste computador. Abra o arquivo \"Ligar robo do Sienge\" que o Integra baixou (barra de downloads do navegador), espere aparecer LIGADO e tente de novo." };
+        }
+      }
+      // Robô antigo (só pareava com o endereço velho): baixa a atualização e avisa na tela, sem pergunta.
+      if (!token && this._roboDesatualizado) {
+        this._roboDesatualizado = false;
+        if (!this.enderecoOficial()) {
+          const msgEnd = this.msgEnderecoErrado();
+          this.state.roboMsg = msgEnd;
+          this.pintarRoboMsg();
+          return { ok: false, cancelado: true, erro: msgEnd };
+        }
+        const msg = this.baixarInstaladorUmaVez()
+          ? "O robô deste computador precisa ser atualizado. A atualização foi baixada: abra o arquivo \"Ligar robo do Sienge\" (barra de downloads do navegador), espere aparecer LIGADO e tente de novo."
+          : "O robô deste computador ainda é o antigo, mesmo depois da atualização. Reinicie o computador (o robô novo liga sozinho com o Windows), abra o Integra e tente de novo. Não precisa instalar de novo.";
+        this.state.roboMsg = msg;
+        this.pintarRoboMsg();
+        return { ok: false, cancelado: true, erro: msg };
+      }
+      if (!token) return { ok: false, cancelado: true, erro: "Não consegui conectar ao robô do Sienge. Clique em Ligar robô no topo desta tela e tente de novo." };
       let resp;
       try {
         resp = await fetch(this.ROBO_URL + caminho, {
@@ -3470,13 +3507,15 @@ const GerarPagamentoApp = {
       try { localStorage.removeItem(this.ROBO_TOKEN_KEY); } catch (e) {}
       token = "";
     }
-    return { ok: false, erro: "O código do robô não confere. Confira o arquivo robo-token.txt na pasta robo-sienge." };
+    return { ok: false, erro: "Não consegui conectar ao robô do Sienge. Clique em Ligar robô no topo desta tela e tente de novo." };
   },
 
   /* O robô entrega o código só para o endereço oficial do Integra; assim ninguém precisa copiar e colar. */
   async roboParear() {
     try {
       const resp = await fetch(this.ROBO_URL + "/parear", { method: "GET" });
+      // 403 = o robô está ligado, mas é de antes do endereço novo do Integra (só aceitava crm-gestao). Precisa atualizar.
+      if (resp.status === 403) this._roboDesatualizado = true;
       if (!resp.ok) return "";
       const r = await resp.json();
       const token = r && r.ok ? String(r.token || "") : "";
@@ -3488,6 +3527,41 @@ const GerarPagamentoApp = {
       return "";
     }
   },
+
+  /* 08/12/2026: depois de instalar, o Integra pedia para instalar de novo, sem fim (Naiara). O robô pode estar
+     ligado e o navegador não deixar o site falar com ele (permissão "Acesso à rede local" do Edge/Chrome), ou o
+     Integra estar aberto por um endereço que não é o oficial (o robô só entrega o código ao oficial). Nesses casos
+     reinstalar não resolve: explica o que fazer e só baixa o instalador uma vez por tela aberta. */
+  ENDERECO_OFICIAL: "https://integra-mouraleite.vercel.app",
+  enderecoOficial() {
+    const o = String(window.location.origin || "");
+    return /^https:\/\/(integra-mouraleite|crm-gestao)\.vercel\.app$/i.test(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(o);
+  },
+  async acessoLocalBloqueado() {
+    try {
+      if (!navigator.permissions || !navigator.permissions.query) return false;
+      for (const name of ["local-network-access", "loopback-network"]) {
+        try {
+          const st = await navigator.permissions.query({ name });
+          if (st && st.state === "denied") return true;
+          if (st) return false;
+        } catch (e) {}
+      }
+    } catch (e) {}
+    return false;
+  },
+  MSG_ROBO_BLOQUEADO: "O navegador está bloqueando o Integra de falar com o robô deste computador. Clique no cadeado ao lado do endereço (integra-mouraleite.vercel.app) → Permissões do site → \"Acesso à rede local\" (ou \"Dispositivos na rede local\") → Permitir. Depois recarregue a página (F5) e clique em Ligar robô. Não precisa instalar de novo.",
+  msgEnderecoErrado() {
+    return "Esta tela está aberta pelo endereço " + window.location.host + ", e o robô só entrega o código ao endereço oficial. Abra " + this.ENDERECO_OFICIAL + " e gere o lote por lá. Não precisa instalar de novo.";
+  },
+  /** Baixa o instalador só uma vez por tela aberta; da segunda vez em diante explica o que conferir. */
+  baixarInstaladorUmaVez() {
+    if (this._roboInstaladorBaixado) return false;
+    this._roboInstaladorBaixado = true;
+    this.baixarInstaladorRobo();
+    return true;
+  },
+  MSG_JA_INSTALADO: "O instalador já foi baixado nesta tela. Se você já abriu o arquivo e apareceu \"Robo do Sienge automatico: LIGADO\", não instale de novo: recarregue a página (F5) e clique em Ligar robô. Se continuar, confira no cadeado ao lado do endereço se \"Acesso à rede local\" está permitido, ou reinicie o computador.",
 
   async roboNoAr() {
     try {
@@ -3551,14 +3625,26 @@ const GerarPagamentoApp = {
       }
     }
     if (!ligado) {
-      this.baixarInstaladorRobo();
-      this.state.roboMsg = "Abra o arquivo Ligar robo do Sienge que foi baixado. Na primeira vez ele instala o Node, sobe o robô e abre o Sienge. Depois é só clicar em Ligar robô.";
+      if (await this.acessoLocalBloqueado()) this.state.roboMsg = this.MSG_ROBO_BLOQUEADO;
+      else if (this.baixarInstaladorUmaVez()) this.state.roboMsg = "Abra o arquivo Ligar robo do Sienge que foi baixado. Na primeira vez ele instala o Node, sobe o robô e abre o Sienge. Depois é só clicar em Ligar robô.";
+      else this.state.roboMsg = this.MSG_JA_INSTALADO;
       this.state.roboLigando = false;
       this.pintarRoboMsg();
       return;
     }
-    await this.roboParear();
+    const tok = await this.roboParear();
     this._roboPreparou = true;
+    if (!tok && this._roboDesatualizado) {
+      // Ligado, mas recusou o código: endereço que não é o oficial ou robô antigo (baixa a atualização uma vez).
+      this._roboDesatualizado = false;
+      this._roboAvisouAtualizar = true;
+      if (!this.enderecoOficial()) this.state.roboMsg = this.msgEnderecoErrado();
+      else if (this.baixarInstaladorUmaVez()) this.state.roboMsg = "O robô deste computador é de antes do endereço novo do Integra. A atualização foi baixada: abra o arquivo \"Ligar robo do Sienge\" (barra de downloads do navegador), espere aparecer LIGADO e clique em Ligar robô de novo.";
+      else this.state.roboMsg = "O robô deste computador ainda é o antigo, mesmo depois da atualização. Reinicie o computador (o robô novo liga sozinho com o Windows), abra o Integra e clique em Ligar robô. Não precisa instalar de novo.";
+      this.state.roboLigando = false;
+      this.pintarRoboMsg();
+      return;
+    }
     this.state.roboMsg = jaEstava && !preparar
       ? "Robô ligado. O Integra já tem o código deste computador."
       : "Robô ligado. A janela do Sienge abriu para o login neste computador.";

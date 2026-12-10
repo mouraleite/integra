@@ -117,24 +117,57 @@ const ProcessoContraApp = {
     if (typeof window.startCustomerBackgroundSync === "function") window.startCustomerBackgroundSync(false, true);
   },
 
+  /* 01/12/2026: abas "Novo processo" e "Processos em andamento" (esteira, como no financiamento). Clicar num
+     processo abre a ficha com as etapas do fluxo (motivo) e o avanço de etapa. */
+  aba: "",
+  abertoId: "",
+
+  abaAtual() {
+    if (this.abertoId) return "andamento";
+    if (!this.podeEditar()) return "andamento";
+    return this.aba || (this.popup ? "novo" : "andamento");
+  },
+
+  setAba(id) {
+    this.aba = id === "novo" ? "novo" : "andamento";
+    this.abertoId = "";
+    this.popup = this.aba === "novo";
+    this.render();
+  },
+
+  abasTopoHtml() {
+    if (!this.podeEditar()) return "";
+    const aba = this.abaAtual();
+    const n = (this.itens || []).filter((it) => !this.encerrado(it)).length;
+    const tab = (id, icon, txt, count) => `<button type="button" role="tab" aria-selected="${aba === id}" class="ml-tab${aba === id ? " is-active" : ""}" data-pc-aba="${id}"><i data-lucide="${icon}"></i> ${txt}${count != null ? ` <span class="ml-tab-count">${count}</span>` : ""}</button>`;
+    return `<div class="ml-tabs pc-abas-topo" role="tablist">${tab("novo", "file-plus", "Novo processo")}${tab("andamento", "columns-3", "Processos em andamento", n)}</div>`;
+  },
+
   render() {
     const root = document.getElementById("processo-contra-root");
     if (!root) return;
     if (this.empresaId && String(this.empresaId) !== String(this.tituloEmpresa) && !this.empresas().some((c) => String(c.id) === String(this.empresaId))) this.empresaId = "";
     if (this.autorEmpresaId && !this.empresas().some((c) => String(c.id) === String(this.autorEmpresaId))) this.autorEmpresaId = "";
     const edita = this.podeEditar();
-    root.innerHTML = this.popup && edita
-      ? `<div class="pc-page">${this.htmlPopup()}</div>`
-      : `<div class="pc-page">
+    const aba = this.abaAtual();
+    this.popup = aba === "novo" && edita;
+    root.innerHTML = this.popup
+      ? `<div class="pc-page">${this.abasTopoHtml()}${this.htmlPopup()}</div>`
+      : (this.abertoId
+        ? `<div class="pc-page">${this.abasTopoHtml()}<div id="pc-detalhe">${this.detalheHtml()}</div></div>`
+        : `<div class="pc-page">
+        ${this.abasTopoHtml()}
         <div class="pc-lista-topo">
           <div class="search-box-wrapper pc-busca pc-filtro">
-            <input type="text" id="pc-filtro" class="search-input" placeholder="Número do processo ou motivo..." style="font-style: italic;" autocomplete="off" value="${this.esc(this.filtro)}">
+            <input type="text" id="pc-filtro" class="search-input" placeholder="Número do processo, parte ou motivo..." style="font-style: italic;" autocomplete="off" value="${this.esc(this.filtro)}">
             <i data-lucide="search" class="search-icon"></i>
           </div>
-          ${edita ? `<button type="button" class="btn btn-primary" id="pc-novo">Novo processo</button>` : ""}
+          ${edita ? `<button type="button" class="btn btn-primary" id="pc-novo" style="height:38px;display:inline-flex;align-items:center;gap:6px;"><i data-lucide="plus" style="width:15px;height:15px;"></i> Novo processo</button>` : ""}
         </div>
         <div id="pc-lista"></div>
-      </div>`;
+      </div>`);
+    root.querySelectorAll("[data-pc-aba]").forEach((b) => b.addEventListener("click", () => this.setAba(b.getAttribute("data-pc-aba"))));
+    this.ligarDetalhe();
     this.ligarPesquisa();
     const filtro = document.getElementById("pc-filtro");
     if (filtro) filtro.addEventListener("input", () => {
@@ -144,7 +177,7 @@ const ProcessoContraApp = {
     const num = document.getElementById("pc-numero");
     if (num) num.addEventListener("input", () => this.mascaraProcesso(num));
     const novo = document.getElementById("pc-novo");
-    if (novo) novo.addEventListener("click", () => { this.popup = true; this.render(); });
+    if (novo) novo.addEventListener("click", () => this.setAba("novo"));
     this.ligarMotivo();
     this.ligarPopup();
     const cancelar = document.getElementById("pc-cancelar");
@@ -196,6 +229,7 @@ const ProcessoContraApp = {
     this.empEmpresa.query = "";
     this.empAutor.open = false;
     this.empAutor.query = "";
+    this.aba = "andamento";
     this.render();
   },
 
@@ -306,22 +340,29 @@ const ProcessoContraApp = {
   },
 
   htmlPopup() {
-    const autorBusca = this.papelAutor === "cliente" ? `${this.htmlPesquisa()}${this.htmlFichaBloco()}` : `<div id="pc-autor-slot"></div>`;
-    const largo = true;
+    // Três blocos numerados, na ordem em que se preenche: quem processa, contra quem e os dados do processo.
+    const autorCliente = this.papelAutor === "cliente";
+    const sec = (n, titulo, dica) => `<div class="pc-sec"><h4><span>${n}</span> ${titulo}</h4>${dica ? `<small>${dica}</small>` : ""}</div>`;
     return `<div class="pc-tela pc-folha" id="pc-popup">
       <div class="pc-popup-corpo">
-        <div class="pc-partes${largo ? " is-stack" : ""}">
+        <div class="pc-partes is-stack">
           <section class="pc-parte">
-            <h4>Autor</h4>
-            ${this.htmlAbasAutor()}
-            ${autorBusca}
+            ${sec(1, "Autor", "Quem abre o processo")}
+            <div class="pc-autor-linha${autorCliente ? " is-cliente" : ""}">
+              ${this.htmlAbasAutor()}
+              ${autorCliente ? "" : `<div id="pc-autor-slot" class="pc-autor-slot"></div>`}
+            </div>
+            ${autorCliente ? `${this.htmlPesquisa()}${this.htmlFichaBloco()}` : ""}
           </section>
           <section class="pc-parte">
-            <h4>Réu</h4>
+            ${sec(2, "Réu", "Contra quem o processo é aberto")}
             ${this.htmlReu()}
           </section>
+          <section class="pc-parte">
+            ${sec(3, "Dados do processo", "Número, valor, motivo e o PDF")}
+            ${this.htmlDadosProcesso()}
+          </section>
         </div>
-        ${this.htmlDadosProcesso()}
       </div>
     </div>`;
   },
@@ -772,7 +813,8 @@ const ProcessoContraApp = {
       return `<option value="${this.esc(u.id)}"${sel}>${this.esc(u.name || u.id)}</option>`;
     }).join("");
     return `<div class="crm-card pc-pesq">
-      <div class="crm-card-header pc-pesq-head"><h3>Pesquisar</h3></div>
+      <div class="crm-card-header pc-pesq-head"><h3>Pesquisar cliente</h3>
+        <button type="button" class="btn btn-secondary pc-limpar" id="pcf-limpar" title="Nova busca / limpar"><i data-lucide="eraser" style="width:14px;"></i> Limpar</button></div>
       <div class="crm-card-content" style="padding-bottom:0;">
         <div class="pc-pesq-grid">
           <div class="form-group"><label>Título (Contas a Receber)</label>
@@ -785,9 +827,7 @@ const ProcessoContraApp = {
             <select class="form-control" id="pcf-filter-emp" style="display:none;"><option value="">Selecione...</option>${optsEmp}</select>
             <div id="pcf-emp-slot"></div></div>
           <div class="form-group"><label>Unidade</label>
-            <select class="form-control" id="pcf-filter-unidade"><option value="">Selecione o emp...</option>${optsUni}</select></div>
-          <div class="form-group" style="display:flex;align-items:flex-end;">
-            <button type="button" class="btn btn-primary" id="pcf-limpar" style="height:38px;width:100%;" title="Nova Busca / Limpar"><i data-lucide="eraser" style="width:14px;margin-right:6px;"></i> Limpar</button></div>
+            <select class="form-control" id="pcf-filter-unidade"><option value="">Escolha o empreendimento</option>${optsUni}</select></div>
           <div class="form-group" style="grid-column:1 / 2;"><label>Nome do Cliente</label>
             <div class="pc-drop"><input type="text" class="form-control" id="pcf-filter-nome" placeholder="Digite para buscar..." value="${this.esc(this.fNome)}" autocomplete="off"></div></div>
           <div class="form-group" style="grid-column:2 / 3;"><label>Telefone</label>
@@ -1153,7 +1193,7 @@ const ProcessoContraApp = {
     if (!cc) {
       this.unidades = [];
       if (sel) {
-        sel.innerHTML = `<option value="">Selecione o emp...</option>`;
+        sel.innerHTML = `<option value="">Escolha o empreendimento</option>`;
         sel.disabled = true;
       }
       this.travarFiltros();
@@ -1422,7 +1462,9 @@ const ProcessoContraApp = {
       if (box) box.innerHTML = `<p class="cj-nota">Não consegui ler os processos: ${this.esc((e && e.message) || e)}</p>`;
       return;
     }
-    this.pintarLista();
+    // Fora do formulário, redesenha tudo (contador da aba e ficha aberta); no formulário, só a lista.
+    if (!this.popup) this.render();
+    else this.pintarLista();
   },
 
   pintarLista() {
@@ -1443,31 +1485,228 @@ const ProcessoContraApp = {
       box.innerHTML = `<div class="cc-scroll"><table class="cc-table"><tbody><tr><td class="cj-vazio">Nenhum processo com esse número ou motivo.</td></tr></tbody></table></div>`;
       return;
     }
-    const linhas = visiveis.map((item) => {
-      const quando = this.quando(item.createdAt);
+    // Esteira (01/12/2026): em andamento primeiro, vencidos no topo; clicar na linha abre a ficha do processo.
+    const ordenados = visiveis.slice().sort((a, b) => {
+      const ea = this.encerrado(a) ? 1 : 0;
+      const eb = this.encerrado(b) ? 1 : 0;
+      if (ea !== eb) return ea - eb;
+      const va = this.etapaInfo(a).vencida ? 0 : 1;
+      const vb = this.etapaInfo(b).vencida ? 0 : 1;
+      if (va !== vb) return va - vb;
+      return String(b.atualizadoEm || b.createdAt || "").localeCompare(String(a.atualizadoEm || a.createdAt || ""));
+    });
+    const nVenc = ordenados.filter((it) => !this.encerrado(it) && this.etapaInfo(it).vencida).length;
+    const nAnd = ordenados.filter((it) => !this.encerrado(it)).length;
+    const linhas = ordenados.map((item) => {
+      const info = this.etapaInfo(item);
+      const fim = this.encerrado(item);
       const acao = edita
         ? `<button type="button" class="tvig-ico is-danger" title="Excluir" data-pc-del="${this.esc(item.id)}"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>`
         : "";
       const lados = this.nomesPartes(item);
-      return `<tr>
-        <td class="cc-nome">${this.esc(lados.autor)}</td>
+      const etapaTxt = fim ? `<span class="pc-chip is-fim">Encerrado</span>`
+        : (info.etapa ? `${this.esc((info.pos ? info.pos + ". " : "") + (info.etapa.nome || ""))}${info.vencida ? ` <span class="pc-chip is-venc">VENCIDA</span>` : ""}` : `<span style="color:#94a3b8;">Fluxo sem etapas</span>`);
+      return `<tr class="pc-linha${info.vencida && !fim ? " is-venc" : ""}" data-pc-abrir="${this.esc(item.id)}" title="Abrir o processo">
+        <td class="cc-nome"><strong>${this.esc(lados.autor)}</strong></td>
         <td class="cc-nome">${this.esc(lados.reu)}</td>
         <td>${this.esc(this.formatarProcesso(item.processo) || item.processo || "—")}</td>
         <td class="cc-nome">${this.esc(this.nomeMotivoItem(item))}</td>
+        <td class="cc-nome">${etapaTxt}</td>
+        <td>${info.limite && !fim ? this.esc(this.dataBr(info.limite)) : "—"}</td>
         <td>${this.esc(this.money(item.valorCausa))}</td>
-        <td class="pc-anexos-cell">${this.htmlAnexosItem(item)}</td>
-        <td class="cj-quem"><span class="cj-quem-linha">${this.esc(item.createdBy || "—")}${quando ? `<span class="cj-quando">${this.esc(quando)}</span>` : ""}</span></td>
+        <td>${this.esc(this.dataBr(item.atualizadoEm || item.createdAt))}</td>
         <td class="is-center">${acao}</td>
       </tr>`;
     }).join("");
-    box.innerHTML = `<div class="cc-scroll"><table class="cc-table cj-cc">
-      <thead><tr><th>Autor</th><th>Réu</th><th>Processo</th><th>Motivo</th><th>Valor da causa</th><th>Anexos</th><th>Aberto por</th><th class="is-center">Ações</th></tr></thead>
+    box.innerHTML = `<div class="crm-card" style="padding:0;overflow:hidden;">
+      <div class="pc-esteira-head"><h3>Processos em andamento</h3><span>${nAnd} em andamento${nVenc ? ` · <b style="color:#b91c1c;">${nVenc} vencido(s)</b>` : ""}</span></div>
+      <div class="cc-scroll" style="border:0;border-radius:0;"><table class="cc-table cj-cc">
+      <colgroup><col style="width:20%"><col style="width:16%"><col style="width:170px"><col style="width:14%"><col><col style="width:86px"><col style="width:110px"><col style="width:90px"><col style="width:60px"></colgroup>
+      <thead><tr><th>Autor</th><th>Réu</th><th>Processo</th><th>Motivo</th><th>Etapa</th><th>Prazo</th><th class="is-right">Valor da causa</th><th>Atualizado</th><th class="is-center">Ações</th></tr></thead>
       <tbody>${linhas}</tbody>
-    </table></div>`;
+    </table></div></div>`;
     box.querySelectorAll("[data-pc-del]").forEach((btn) => {
-      btn.addEventListener("click", () => this.excluir(btn.getAttribute("data-pc-del")));
+      btn.addEventListener("click", (ev) => { ev.stopPropagation(); this.excluir(btn.getAttribute("data-pc-del")); });
+    });
+    box.querySelectorAll("[data-pc-abrir]").forEach((tr) => {
+      tr.addEventListener("click", () => this.abrirProcesso(tr.getAttribute("data-pc-abrir")));
     });
     if (window.lucide && lucide.createIcons) lucide.createIcons();
+  },
+
+  // ---------- Esteira e ficha do processo (01/12/2026) ----------
+  dataBr(iso) {
+    const s = String(iso || "").slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.split("-").reverse().join("/") : "—";
+  },
+
+  encerrado(item) {
+    return !!item && (item.status === "encerrado" || !!item.encerradoEm);
+  },
+
+  /** Etapas do fluxo (motivo) em ordem: cada etapa raiz seguida das suas filhas, pela ordem do cadastro. */
+  etapasDoFluxo(fluxoId) {
+    const app = window.FluxosProcesso;
+    const fluxo = ((app && app.state && app.state.fluxos) || []).find((f) => String(f.id) === String(fluxoId));
+    const lista = (fluxo && Array.isArray(fluxo.etapas)) ? fluxo.etapas.filter((e) => e && e.id) : [];
+    if (!lista.length) return [];
+    const ids = new Set(lista.map((e) => String(e.id)));
+    const filhos = {};
+    lista.forEach((e, i) => {
+      const pai = e.parentId && ids.has(String(e.parentId)) && String(e.parentId) !== String(e.id) ? String(e.parentId) : "";
+      (filhos[pai] = filhos[pai] || []).push({ e, i });
+    });
+    Object.keys(filhos).forEach((k) => filhos[k].sort((a, b) => (Number(a.e.order) || 0) - (Number(b.e.order) || 0) || a.i - b.i));
+    const out = [];
+    const vistos = new Set();
+    const andar = (pai) => (filhos[pai] || []).forEach(({ e }) => {
+      if (vistos.has(String(e.id))) return;
+      vistos.add(String(e.id));
+      out.push(e);
+      andar(String(e.id));
+    });
+    andar("");
+    lista.forEach((e) => { if (!vistos.has(String(e.id))) out.push(e); });
+    return out;
+  },
+
+  somarDias(iso, dias) {
+    const d = new Date(String(iso || "").slice(0, 10) + "T12:00:00");
+    if (isNaN(d.getTime())) return "";
+    d.setDate(d.getDate() + (Number(dias) || 0));
+    return d.toISOString().slice(0, 10);
+  },
+
+  /** Etapa atual, posição, prazo (início da etapa + dias) e se venceu. */
+  etapaInfo(item) {
+    const etapas = this.etapasDoFluxo(item && item.motivoId);
+    let idx = etapas.findIndex((e) => String(e.id) === String(item && item.etapaAtualId || ""));
+    if (idx < 0 && etapas.length && !this.encerrado(item)) idx = 0;
+    const etapa = idx >= 0 ? etapas[idx] : null;
+    const inicio = (item && (item.etapaInicioEm || item.createdAt)) || "";
+    const dias = etapa ? Number(etapa.dias) || 0 : 0;
+    const limite = etapa && dias > 0 && inicio ? this.somarDias(inicio, dias) : "";
+    const hoje = new Date().toISOString().slice(0, 10);
+    return { etapas, idx, etapa, pos: idx >= 0 ? idx + 1 : 0, limite, vencida: !!(limite && limite < hoje) };
+  },
+
+  abrirProcesso(id) {
+    this.abertoId = String(id || "");
+    this.aba = "andamento";
+    this.popup = false;
+    this.render();
+    const box = document.querySelector(".pc-page");
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: "start" });
+  },
+
+  detalheHtml() {
+    const item = (this.itens || []).find((it) => String(it.id) === String(this.abertoId));
+    if (!item) return `<p class="cj-nota">Processo não encontrado. <button type="button" class="btn btn-outline" data-pc-voltar>Voltar para a lista</button></p>`;
+    const edita = this.podeEditar();
+    const info = this.etapaInfo(item);
+    const fim = this.encerrado(item);
+    const lados = this.nomesPartes(item);
+    const feitas = item.etapasConcluidas && typeof item.etapasConcluidas === "object" ? item.etapasConcluidas : {};
+    const linhas = info.etapas.map((e, i) => {
+      const feita = feitas[e.id];
+      const atual = !fim && i === info.idx;
+      const estado = feita ? "is-feita" : (atual ? (info.vencida ? "is-atual is-venc" : "is-atual") : "");
+      const marca = feita ? `<i data-lucide="check" style="width:14px;height:14px;"></i>` : String(i + 1);
+      const sub = feita
+        ? `Concluída em ${this.esc(this.quando(feita.em))}${feita.por ? " por " + this.esc(feita.por) : ""}`
+        : (atual ? `${Number(e.dias) ? Number(e.dias) + " dia(s) · prazo " + this.esc(this.dataBr(info.limite)) : "sem prazo"}${info.vencida ? " · <b>vencida</b>" : ""}` : (Number(e.dias) ? Number(e.dias) + " dia(s)" : ""));
+      return `<li class="pc-etapa ${estado}">
+          <span class="pc-etapa-num">${marca}</span>
+          <div class="pc-etapa-txt"><strong>${this.esc(e.nome || "Etapa")}</strong><small>${sub}</small>${e.descricao ? `<span class="pc-etapa-desc">${this.esc(String(e.descricao).trim())}</span>` : ""}</div>
+          ${atual && edita ? `<div class="pc-etapa-acoes">${i > 0 ? `<button type="button" class="btn btn-outline" data-pc-voltar-etapa>Voltar etapa</button>` : ""}<button type="button" class="btn btn-primary" data-pc-concluir="${this.esc(e.id)}">Concluir etapa</button></div>` : ""}
+        </li>`;
+    }).join("");
+    const campo = (rot, val) => `<div class="pc-dado"><span>${rot}</span><strong>${val}</strong></div>`;
+    return `<div class="pc-detalhe-topo">
+        <button type="button" class="btn btn-outline" data-pc-voltar style="height:38px;display:inline-flex;align-items:center;gap:6px;"><i data-lucide="arrow-left" style="width:15px;height:15px;"></i> Processos em andamento</button>
+        ${edita && !fim ? `<button type="button" class="btn btn-cancel" data-pc-encerrar style="height:38px;">Encerrar processo</button>` : ""}
+      </div>
+      <div class="crm-card pc-detalhe-card">
+        <div class="pc-esteira-head"><h3>Processo ${this.esc(this.formatarProcesso(item.processo) || item.processo || "")}</h3><span>${fim ? `<span class="pc-chip is-fim">Encerrado em ${this.esc(this.dataBr(item.encerradoEm))}</span>` : (info.etapa ? `Etapa ${info.pos} de ${info.etapas.length}${info.vencida ? ` · <span class="pc-chip is-venc">VENCIDA</span>` : ""}` : "")}</span></div>
+        <div class="pc-dados-grid">
+          ${campo("Autor", this.esc(lados.autor))}
+          ${campo("Réu", this.esc(lados.reu))}
+          ${campo("Motivo (fluxo)", this.esc(this.nomeMotivoItem(item)))}
+          ${campo("Valor da causa", this.esc(this.money(item.valorCausa)))}
+          ${campo("Aberto por", this.esc((item.createdBy || "—") + " · " + this.quando(item.createdAt)))}
+          ${campo("Anexos", this.htmlAnexosItem(item))}
+        </div>
+      </div>
+      <div class="crm-card pc-detalhe-card">
+        <div class="pc-esteira-head"><h3>Etapas do fluxo</h3><span>${info.etapas.length} etapa(s)</span></div>
+        ${info.etapas.length ? `<ol class="pc-etapas">${linhas}</ol>` : `<p class="cj-nota" style="padding:12px 16px;">O fluxo deste motivo ainda não tem etapas cadastradas (Configurações do jurídico › Fluxos de processo).</p>`}
+      </div>`;
+  },
+
+  ligarDetalhe() {
+    const root = document.getElementById("pc-detalhe");
+    if (!root) return;
+    root.querySelectorAll("[data-pc-voltar]").forEach((b) => b.addEventListener("click", () => { this.abertoId = ""; this.render(); }));
+    root.querySelectorAll("[data-pc-concluir]").forEach((b) => b.addEventListener("click", () => this.moverEtapa(1)));
+    root.querySelectorAll("[data-pc-voltar-etapa]").forEach((b) => b.addEventListener("click", () => this.moverEtapa(-1)));
+    root.querySelectorAll("[data-pc-encerrar]").forEach((b) => b.addEventListener("click", () => this.encerrarProcesso()));
+  },
+
+  async gravarItem(item, patch) {
+    const D = this.dados();
+    if (!D) throw new Error("O banco de dados não está disponível.");
+    const p = Object.assign({}, patch, { atualizadoEm: new Date().toISOString() });
+    await D.tabela("processos_contra").gravar(item.id, p, { merge: true });
+    Object.assign(item, p);
+  },
+
+  async moverEtapa(passo) {
+    const item = (this.itens || []).find((it) => String(it.id) === String(this.abertoId));
+    if (!item || !this.podeEditar() || this._movendo) return;
+    const info = this.etapaInfo(item);
+    if (!info.etapa) return;
+    const u = (window.AppState && AppState.currentUser) || {};
+    const por = u.name || u.nome || u.email || "";
+    const agora = new Date().toISOString();
+    const feitas = Object.assign({}, item.etapasConcluidas || {});
+    let proxima;
+    if (passo > 0) {
+      feitas[info.etapa.id] = { em: agora, por };
+      proxima = info.etapas[info.idx + 1] || null;
+      if (!proxima) {
+        const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Esta é a última etapa. Concluir e encerrar o processo?") : confirm("Concluir a última etapa e encerrar o processo?");
+        if (!ok) return;
+      }
+    } else {
+      proxima = info.etapas[info.idx - 1] || null;
+      if (!proxima) return;
+      delete feitas[proxima.id];
+    }
+    this._movendo = true;
+    try {
+      const patch = { etapasConcluidas: feitas, etapaAtualId: proxima ? proxima.id : info.etapa.id, etapaInicioEm: agora };
+      if (passo > 0 && !proxima) Object.assign(patch, { status: "encerrado", encerradoEm: agora });
+      await this.gravarItem(item, patch);
+    } catch (e) {
+      alert("Não consegui gravar a etapa: " + ((e && e.message) || e));
+    } finally {
+      this._movendo = false;
+    }
+    this.render();
+  },
+
+  async encerrarProcesso() {
+    const item = (this.itens || []).find((it) => String(it.id) === String(this.abertoId));
+    if (!item || !this.podeEditar()) return;
+    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Encerrar este processo? Ele sai de Processos em andamento.") : confirm("Encerrar este processo?");
+    if (!ok) return;
+    try {
+      await this.gravarItem(item, { status: "encerrado", encerradoEm: new Date().toISOString() });
+    } catch (e) {
+      alert("Não consegui encerrar: " + ((e && e.message) || e));
+      return;
+    }
+    this.render();
   },
 
   htmlAnexosItem(item) {
@@ -1568,6 +1807,8 @@ const ProcessoContraApp = {
       this.motivo = "";
     }
     this.pintarMotivoPainel();
+    // As etapas da esteira vêm dos fluxos: com eles carregados, a lista e a ficha mostram a etapa certa.
+    if (!this.popup && document.getElementById("processo-contra-root")) this.render();
   },
 
   lerValor(v) {
@@ -1958,11 +2199,19 @@ const ProcessoContraApp = {
         motivoId: escolhido.id,
         anexos: anexos,
         createdAt: new Date().toISOString(),
-        createdBy: u.name || u.nome || u.email || ""
+        createdBy: u.name || u.nome || u.email || "",
+        // Esteira: começa na primeira etapa do fluxo do motivo.
+        etapaAtualId: (this.etapasDoFluxo(escolhido.id)[0] || {}).id || "",
+        etapaInicioEm: new Date().toISOString(),
+        etapasConcluidas: {},
+        status: "andamento",
+        atualizadoEm: new Date().toISOString()
       });
       this.salvando = false;
       this.limpar();
       await this.carregar();
+      // Depois de abrir, o processo já aparece na esteira, com a ficha aberta na primeira etapa.
+      this.abrirProcesso(id);
     } catch (e) {
       this.salvando = false;
       this.render();

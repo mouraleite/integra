@@ -43,6 +43,7 @@ function slimUnit(u) {
     enterpriseId: u.enterpriseId || u.costCenterId || "",
     costCenterId: u.costCenterId || u.enterpriseId || "",
     enterpriseName: u.enterpriseName || "",
+    name: u.name || "",
     privateArea: u.privateArea || u.indexedPrivateArea || u.totalArea || u.area || 0
   };
 }
@@ -59,7 +60,24 @@ function slimContract(c) {
     totalArea: c.totalArea || c.privateArea || c.indexedPrivateArea || 0,
     issueDate: String(c.issueDate || c.contractDate || c.saleDate || "").slice(0, 10),
     cancellationDate: String(c.cancellationDate || c.cancelDate || "").slice(0, 10),
-    salesContractUnits: units
+    salesContractUnits: units,
+    // 07/12/2026: campos do Dashboard Comercial (mesmo critério do Power BI: data do contrato, VGV, plano, motivo e devolução)
+    number: c.number || "",
+    contractDate: String(c.contractDate || "").slice(0, 10),
+    situation: c.situation || "",
+    companyId: c.companyId != null ? c.companyId : "",
+    companyName: c.companyName || "",
+    value: Number(c.value) || 0,
+    totalSellingValue: Number(c.totalSellingValue) || 0,
+    cancellationReason: c.cancellationReason || "",
+    cancellationPayableBillId: c.cancellationPayableBillId || null,
+    totalCancellationAmount: Number(c.totalCancellationAmount) || 0,
+    paymentConditions: (c.paymentConditions || []).map((x) => ({
+      installmentsNumber: Number(x && x.installmentsNumber) || 0,
+      totalValue: Number(x && x.totalValue) || 0,
+      totalValueInterest: Number(x && x.totalValueInterest) || 0,
+      amountPaid: Number(x && x.amountPaid) || 0
+    }))
   };
 }
 
@@ -72,14 +90,16 @@ async function fetchPages(fetchAllPages, path) {
   }
 }
 
-async function fetchMonth(fetchAllPages, year, month) {
+// estrito (10/12/2026): erro do Sienge sobe em vez de virar lista vazia (senão o mês era gravado zerado).
+async function fetchMonth(fetchAllPages, year, month, estrito) {
   const first = year + "-" + pad(month) + "-01";
   const last = year + "-" + pad(month) + "-" + lastDay(year, month);
+  const pega = estrito ? (path) => fetchAllPages(path) : (path) => pega(path);
   const [ativas, canceladas, quitadas, distratos] = await Promise.all([
-    fetchPages(fetchAllPages, "/sales-contracts?situation=2&initialIssueDate=" + first + "&finalIssueDate=" + last),
-    fetchPages(fetchAllPages, "/sales-contracts?situation=3&initialIssueDate=" + first + "&finalIssueDate=" + last),
-    fetchPages(fetchAllPages, "/sales-contracts?situation=4&initialIssueDate=" + first + "&finalIssueDate=" + last),
-    fetchPages(fetchAllPages, "/sales-contracts?situation=3&initialCancelDate=" + first + "&finalCancelDate=" + last)
+    pega("/sales-contracts?situation=2&initialIssueDate=" + first + "&finalIssueDate=" + last),
+    pega("/sales-contracts?situation=3&initialIssueDate=" + first + "&finalIssueDate=" + last),
+    pega("/sales-contracts?situation=4&initialIssueDate=" + first + "&finalIssueDate=" + last),
+    pega("/sales-contracts?situation=3&initialCancelDate=" + first + "&finalCancelDate=" + last)
   ]);
   const seen = new Set();
   const vendas = [];
@@ -154,7 +174,7 @@ async function saveVistoria(today, clients) {
   checar(await sb().from(VIS_COL).upsert({ id: today, date: today, clientes: clients, total: clients.length }, { onConflict: "id" }));
 }
 
-module.exports = async function advancePainelDiario(ctx) {
+async function advancePainelDiario(ctx) {
   const { req, res, today, started, log, fetchAllPages, continuar } = ctx;
   const budget = 42000;
   let state = null;
@@ -215,4 +235,8 @@ module.exports = async function advancePainelDiario(ctx) {
   }
 
   return res.status(200).json({ done: true, filaPronta: true, date: today, step: "painel", log: log });
-};
+}
+
+module.exports = advancePainelDiario;
+// 10/12/2026: peças usadas pela rotina própria do batimento comercial (comercial-batimento, em morning-warmup.js).
+Object.assign(module.exports, { fetchMonth, saveMonth, lerControle, gravarControle, monthsUntil });
