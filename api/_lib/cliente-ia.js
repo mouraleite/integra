@@ -59,6 +59,41 @@ const FERRAMENTAS = [
 
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
+/* 11/12/2026: "Realize seu sonho da casa própria". Quando o cliente toca no botão do card (ou na sugestão do chat), o app
+   manda modo "financiamento": entra este 3º bloco de instruções e a ferramenta encaminhar_financiamento. O agente
+   acolhe, pergunta uma coisa por vez e, no fim, prepara o botão "Falar com nosso time" (pedido + WhatsApp da central). */
+const ASSUNTO_FIN = "Financiamento da casa própria";
+const ROTEIRO_FIN = `Modo especial agora: o cliente tocou em "Realize seu sonho da casa própria" e quer financiar a construção da casa no lote dele. A primeira mensagem (já enviada pelo app) foi "Vamos juntos construir esse sonho!" e a pergunta sobre simulação em correspondente.
+Seu papel: receber com entusiasmo e carinho, ir contextualizando e colher o máximo de informações para passar o cliente ao nosso time de financiamento. Comemore cada passo com o cliente (ex.: "Que ótimo!", "Isso ajuda muito!").
+Como conduzir:
+- Faça UMA pergunta por vez, curta, e reconheça a resposta anterior antes da próxima. Não faça questionário em lista.
+- Na primeira resposta do cliente, chame ver_contratos (sem mostrar os números). Se houver parcela vencida em qualquer contrato, não siga com o financiamento: explique com gentileza que, para financiar, primeiro é preciso regularizar o débito com a Moura Leite, e chame encaminhar_financiamento mesmo assim (ele mostra os botões de renegociação).
+- O que colher, nesta ordem, pulando o que o cliente já contou: (1) se já fez simulação em algum correspondente bancário ou banco, qual e o valor aproximado, se souber; (2) se já tem projeto aprovado na prefeitura (se não: se já tem arquiteto/engenheiro ou projeto em andamento); (3) renda familiar bruta aproximada e o tipo de renda (CLT, autônomo, servidor, aposentado); (4) se pretende usar FGTS; (5) quantas pessoas vão compor a renda; (6) como imagina a casa (tamanho, quartos) e quanto pretende investir na obra; (7) quando quer começar a construir; (8) melhor dia, horário e canal (ligação ou WhatsApp) para o nosso time falar com ele.
+- Se o cliente não souber ou não quiser responder, tudo bem: diga que o time ajuda nisso e siga para a próxima.
+- Quando tiver pelo menos 4 respostas, ou quando o cliente pedir para falar com alguém, chame encaminhar_financiamento com tudo o que ele contou e diga para tocar em "Falar com nosso time": o time recebe o resumo da conversa e continua o atendimento pelo WhatsApp.
+- Nunca prometa aprovação, taxa, valor de crédito, prazo ou banco. Não dê orientação jurídica. Se perguntarem algo técnico sobre o financiamento, diga que o nosso time explica tudo e continue colhendo os dados.
+- Neste modo, não precisa terminar com "Posso ajudar em mais alguma coisa?": termine com a próxima pergunta.`;
+const s200 = { type: "string", description: "O que o cliente respondeu, em poucas palavras; vazio se não informou" };
+const FERRAMENTA_FIN = { name: "encaminhar_financiamento", description: "Prepara o botão \"Falar com nosso time\" com o resumo da conversa de financiamento da casa própria. Se o cliente tiver parcela vencida, mostra os botões de renegociação em vez disso.", strict: true,
+  input_schema: { type: "object", additionalProperties: false, required: ["titulo", "simulacao", "projeto_prefeitura", "renda", "fgts", "composicao_renda", "casa", "inicio", "contato", "observacoes"], properties: {
+    titulo: { type: "string", description: "Número do título do lote onde vai construir (vazio se não souber)" },
+    simulacao: s200, projeto_prefeitura: s200, renda: s200, fgts: s200, composicao_renda: s200, casa: s200, inicio: s200, contato: s200,
+    observacoes: { type: "string", description: "Outras informações úteis para o time, em 1 ou 2 frases; vazio se não houver" } } } };
+const CAMPOS_FIN = [["simulacao", "Simulação em correspondente/banco"], ["projeto_prefeitura", "Projeto na prefeitura"], ["renda", "Renda familiar"], ["fgts", "FGTS"], ["composicao_renda", "Composição de renda"], ["casa", "Casa e investimento na obra"], ["inicio", "Quando quer começar"], ["contato", "Melhor contato"], ["observacoes", "Observações"]];
+const limpaFin = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n || 200);
+function dadosFinanciamento(input) {
+  const d = {};
+  CAMPOS_FIN.forEach(([k]) => { const v = limpaFin(input && input[k], k === "observacoes" ? 300 : 200); if (v) d[k] = v; });
+  return d;
+}
+function resumoFinanciamento(d, lote) {
+  const L = ["Cliente quer financiar a construção da casa própria (conversa com o assistente da Área do cliente)."];
+  if (lote) L.push("Lote: " + lote);
+  CAMPOS_FIN.forEach(([k, rot]) => L.push(rot + ": " + (d[k] || "não informou")));
+  return L.join("\n").slice(0, 1500);
+}
+
+
 function criar(ctx) {
   const { contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente, lerSettingJson, gravarAvaliacao } = ctx;
 
@@ -194,6 +229,22 @@ function criar(ctx) {
       acoes.push({ tipo: "atendimento", assunto: String(input.assunto || "Outro assunto"), mensagem: String(input.mensagem || "").slice(0, 1500), titulo: String(input.titulo || "").replace(/\D/g, "") });
       return { preparado: true, mostrado_ao_cliente: "botão Confirmar envio para a central" };
     }
+    if (nome === "encaminhar_financiamento") {
+      const D = await lerContratos();
+      const L = (D.contratos || []).filter((c) => !c.erro);
+      const atr = L.filter((c) => (c.vencidas || []).length);
+      if (atr.length) {
+        atr.forEach((c) => acoes.push({ tipo: "reneg", titulo: c.titulo, lote: atr.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" }));
+        return { bloqueado: true, motivo: "cliente com parcela vencida", orientacao: "explique que primeiro precisa regularizar o débito com a Moura Leite e diga para tocar em Ver propostas; depois de regularizar, o financiamento continua" };
+      }
+      const abertos = L.filter((c) => !(c.situacao === "quitado" && !c.qtdAVencer));
+      let c = L.find((x) => String(x.titulo) === String(input.titulo || "").replace(/\D/g, ""));
+      if (!c) c = abertos.length === 1 ? abertos[0] : (L.length === 1 ? L[0] : null);
+      const lote = c ? [(c.unidades || []).join(", "), c.empreendimento, "título " + c.titulo].filter(Boolean).join(" · ") : "";
+      const dados = dadosFinanciamento(input);
+      acoes.push({ tipo: "financiamento_time", titulo: c ? String(c.titulo) : "", mensagem: resumoFinanciamento(dados, lote), dados });
+      return { preparado: true, mostrado_ao_cliente: "botão Falar com nosso time", respostas_registradas: Object.keys(dados).length };
+    }
     return { erro: "Ferramenta desconhecida." };
   }
 
@@ -231,14 +282,15 @@ function criar(ctx) {
     const cache = {}, acoes = [], uso = [];
     const api = cliente();
     const ori = await orientacoes();
+    const fin = corpo.modo === "financiamento";
     let resposta = "", recusou = false;
     for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
       const r = await api.beta.messages.create({
         model: MODELO, max_tokens: 4000,
         betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         output_config: { effort: "low" },
-        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : []),
-        tools: FERRAMENTAS,
+        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : []),
+        tools: fin ? FERRAMENTAS.concat(FERRAMENTA_FIN) : FERRAMENTAS,
         messages
       });
       uso.push(r.usage);
@@ -258,7 +310,7 @@ function criar(ctx) {
     }
     if (recusou || !resposta) resposta = "Não consegui responder isso por aqui. Posso abrir um atendimento com a central de relacionamento, ou você pode falar pelos canais de atendimento.";
     const tok = uso.reduce((t, u) => { t.in += (u && u.input_tokens) || 0; t.out += (u && u.output_tokens) || 0; t.cache += (u && u.cache_read_input_tokens) || 0; t.usd += custo(u); return t; }, { in: 0, out: 0, cache: 0, usd: 0 });
-    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo) }, ip, s);
+    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined }, ip, s);
     // Ações sem repetição (o mesmo botão uma vez só).
     const vistas = new Set();
     const unicas = acoes.filter((a) => { const k = a.tipo + "|" + (a.titulo || "") + "|" + (a.url || ""); if (vistas.has(k)) return false; vistas.add(k); return true; });
@@ -333,4 +385,4 @@ function botoesAssuntos(cfg) {
   return assuntosAtivos(cfg).sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0)).map((x) => ({ titulo: limpa(x.titulo, 60), icone: limpa(x.icone, 8) }));
 }
 
-module.exports = { criar, ASSUNTO_IA, MAX_DIA, ROTEIRO, textoOrientacoes, textoAssuntos, textoFluxo, botoesAssuntos };
+module.exports = { criar, ASSUNTO_IA, ASSUNTO_FIN, ROTEIRO_FIN, FERRAMENTA_FIN, dadosFinanciamento, resumoFinanciamento, MAX_DIA, ROTEIRO, textoOrientacoes, textoAssuntos, textoFluxo, botoesAssuntos };

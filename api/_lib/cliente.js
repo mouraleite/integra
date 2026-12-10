@@ -1018,7 +1018,7 @@ async function pedido(s, corpo, ip) {
 
 // Atendimento aberto pelo cliente para a central de relacionamento (10/12/2026): grava em cliente_pedidos (aparece na
 // Cobrança do celular) e avisa relacionamento@ por e-mail, com o e-mail do cliente para resposta.
-const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto", "Atendimento pelo assistente"];
+const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto", "Atendimento pelo assistente", "Financiamento da casa própria"];
 const EMAIL_RELACIONAMENTO = "relacionamento@mouraleite.com.br";
 
 /* 10/12/2026: Meus dados (e-mail, telefones e endereço do cadastro do Sienge).
@@ -1161,17 +1161,27 @@ async function atendimento(s, corpo, ip) {
   if (msg.length < 10) throw Object.assign(new Error("Conte em poucas palavras o que você precisa."), { http: 400 });
   if (await contarLog(s.cpf, "atendimento", 864e5) >= 3) throw Object.assign(new Error("Você já abriu 3 atendimentos hoje. A equipe vai responder em breve."), { http: 429 });
   let b = null, linhas = [];
+  // 11/12/2026: "Realize seu sonho da casa própria": só para o título do próprio cliente e em dia (sem parcela vencida).
+  const fin = assunto === "Financiamento da casa própria";
+  if (fin && !so(corpo.titulo)) throw Object.assign(new Error("Escolha o lote onde você quer construir."), { http: 400 });
   if (so(corpo.titulo)) {
     b = await tituloDoCliente(s, corpo.titulo);
     linhas = ((await supabaseAdmin().from("estoque_comercial").select("enterprise_name, name").eq("receivable_bill_id", so(corpo.titulo)).limit(5)).data) || [];
+    if (fin && (await parcelasAbertas(so(corpo.titulo))).some((x) => x.venc && x.venc < todayIsoSP()))
+      throw Object.assign(new Error("Para seguir com o financiamento, primeiro é preciso regularizar as parcelas em atraso. Toque em Renegociar para ver as propostas."), { http: 409 });
   }
+  const dadosFin = {};
+  if (fin && corpo.financiamento && typeof corpo.financiamento === "object") Object.keys(corpo.financiamento).slice(0, 12).forEach((k) => {
+    const v = String(corpo.financiamento[k] == null ? "" : corpo.financiamento[k]).replace(/\s+/g, " ").trim().slice(0, 300);
+    if (/^[a-z_]{2,30}$/.test(k) && v) dadosFin[k] = v;
+  });
   const cli = ((await supabaseAdmin().from("sienge_customers").select("id, email").in("id", s.customer_ids).limit(5)).data) || [];
   const emailCli = (cli.find((x) => x.email) || {}).email || "";
   const emp = String((linhas[0] && linhas[0].enterprise_name) || "").trim(), uni = linhas.map((x) => x.name).filter(Boolean).join(", ");
   let id = null, gravado = true;
   const ins = await supabaseAdmin().from("cliente_pedidos").insert({
     tipo: "atendimento", cpf: s.cpf, customer_id: String((b && b.customerId) || s.customer_ids[0] || ""), cliente: s.nome || "", titulo: so(corpo.titulo) || null,
-    empreendimento: emp, unidade: uni, detalhe: { assunto }, mensagem: msg
+    empreendimento: emp, unidade: uni, detalhe: fin ? { assunto, financiamento: dadosFin } : { assunto }, mensagem: msg
   }).select("id").single();
   if (ins.error) { gravado = false; console.warn("[cliente] atendimento sem gravar: " + ins.error.message); } else id = ins.data.id;
   let enviado = false;

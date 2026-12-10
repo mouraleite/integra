@@ -160,13 +160,12 @@
     return "https://wa.me/5540202109?text=" + encodeURIComponent(msg);
   }
   // 10/12/2026: convite para quitar o lote e financiar a casa própria (só para quem tem lote em aberto).
+  // 11/12/2026: o botão "Realize seu sonho da casa própria" abre o assistente (iniciarSonho), não mais o WhatsApp direto.
   function htmlCasaPropria() {
     if (!(est.dados.contratos || []).some((c) => !ehQuitado(c))) return "";
-    const nome = primeiro(est.nome) || "";
-    const msg = "Olá! " + (nome ? "Sou " + nome + ". " : "") + "Quero saber como quitar o meu lote e financiar a construção da minha casa própria.";
     return `<div class="casa-card"><div class="cc-ic">🏡</div><div class="cc-txt"><b>Quite seu lote e financie sua casa própria</b>
       <small>Você sabia que pode quitar o seu lote e fazer o financiamento da sua casa própria? A gente te orienta em cada passo.</small>
-      <a class="btn cc-wa" href="https://wa.me/5540202109?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">💬 Fale conosco</a></div></div>`;
+      <button type="button" class="btn cc-wa" id="g-sonho">🏡 Realize seu sonho da casa própria</button></div></div>`;
   }
   // 10/12/2026: convite de recompra para quem quitou (WhatsApp da Morada IA). O valor é o ORIGINAL da última parcela
   // (c.ultimaParcela, do servidor), não o valor pago: quem quitou várias parcelas de uma vez distorceria a conta.
@@ -184,7 +183,7 @@
   /* 10/12/2026: financiamento da casa própria pelo WhatsApp da central (4020-2109): nome, lote, empreendimento,
      parcelas pagas e quanto falta para quitar a valor presente, sem juros (parcelas vencidas pelo valor original,
      sem multa e juros, e as a vencer trazidas a valor presente, como na simulação de quitação). */
-  async function linkFinanciamento(c) {
+  async function linkFinanciamento(c, protocolo) {
     const partes = String(c.empreendimento || "").split(/\s+[-–]\s+/);
     const cidade = partes.length > 1 ? titulo(partes[0]) : "";
     const emp = titulo(partes.length > 1 ? partes.slice(1).join(" - ") : partes[0]);
@@ -201,7 +200,7 @@
     }
     const pagas = Number(c.qtdPagas) || 0;
     const msg = "Olá!" + (nome ? " Sou " + nome + "." : "") + " Tenho o lote" + (lote ? " " + lote : "") + (emp ? " no empreendimento " + emp : "") + (cidade ? ", em " + cidade : "") + "." +
-      (pagas && !ehQuitado(c) ? " Já paguei " + pagas + " parcela" + (pagas === 1 ? "" : "s") + "." : "") + falta + " Quero saber mais sobre financiamento imobiliário.";
+      (pagas && !ehQuitado(c) ? " Já paguei " + pagas + " parcela" + (pagas === 1 ? "" : "s") + "." : "") + falta + " Quero realizar o sonho da casa própria e financiar a construção da minha casa." + (protocolo ? " Já conversei com o assistente da Área do cliente (protocolo " + protocolo + ")." : "");
     return "https://wa.me/5540202109?text=" + encodeURIComponent(msg);
   }
   function htmlQuitacoes() {
@@ -330,7 +329,8 @@
     const gd = document.getElementById("g-dados"); if (gd) gd.onclick = painelDados;
     const gb = document.getElementById("g-boleto"); if (gb) gb.onclick = () => rapidoBoleto();
     const ge = document.getElementById("g-extrato"); if (ge) ge.onclick = () => rapidoExtrato(ge);
-    const gia = document.getElementById("g-ia"); if (gia) gia.onclick = painelChat;
+    const gia = document.getElementById("g-ia"); if (gia) gia.onclick = () => painelChat();
+    const gso = document.getElementById("g-sonho"); if (gso) gso.onclick = () => iniciarSonho();
     app.querySelectorAll("[data-ia]").forEach((b) => { b.onclick = painelChat; });
     app.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => irAba(b.getAttribute("data-aba"), b.getAttribute("data-t")); });
     const gn = document.getElementById("g-notif");
@@ -769,19 +769,43 @@
     informe: "Conseguiu baixar o informe? Posso ajudar em mais alguma coisa?",
     outro: "Conseguiu o que precisava? Posso ajudar em mais alguma coisa?"
   };
-  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "📈 Reajuste da parcela", "📅 Trocar vencimento", "🔁 Transferir titularidade", "🤝 Renegociar dívida", "🏡 Financiar minha casa"];
+  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "📈 Reajuste da parcela", "📅 Trocar vencimento", "🔁 Transferir titularidade", "🤝 Renegociar dívida", "🏡 Realize seu sonho da casa própria"];
   const SUG_VENC = "📅 Trocar vencimento";
   const SUG_CESSAO = "🔁 Transferir titularidade";
   const SUG_REAJ = "📈 Reajuste da parcela";
   const SUG_RENEG = "🤝 Renegociar dívida";
-  // Sugestão de financiamento: resposta pronta (sem IA), com um botão por lote para mandar a mensagem à central.
-  const SUG_FIN = "🏡 Financiar minha casa";
-  const TEXTO_FIN = "Que ótimo! Financiar a construção da sua casa é uma ótima oportunidade para realizar o sonho da casa própria. 🏡\n\nVocê já tem o projeto aprovado na prefeitura? Se ainda não tiver, sem problemas: nosso time vai te orientar em cada passo.\n\nToque abaixo para receber as orientações de financiamento pelo WhatsApp da nossa central.";
+  /* 11/12/2026: "Realize seu sonho da casa própria" (card da home e sugestão do chat).
+     - Com parcela vencida: primeiro regularizar o débito com a Moura Leite (botões de renegociação).
+     - Em dia: o assistente entra no modo "financiamento" (servidor: cliente-ia.js, ROTEIRO_FIN), recebe com entusiasmo,
+       colhe os dados uma pergunta por vez e prepara "Falar com nosso time" (pedido com o resumo + WhatsApp da central).
+     - Sem lote em aberto (tudo quitado), o card e a sugestão não aparecem. */
+  const SUG_FIN = "🏡 Realize seu sonho da casa própria";
+  const ASSUNTO_FIN = "Financiamento da casa própria";
+  const temLoteAberto = () => ((est.dados && est.dados.contratos) || []).some((c) => !c.erro && !ehQuitado(c));
+  function msgsSonho(C) {
+    const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro);
+    const atr = L.filter((c) => (c.vencidas || []).length);
+    C.msgs.push({ papel: "user", texto: "Quero realizar o sonho da casa própria" });
+    if (atr.length) {
+      C.modo = null;
+      C.msgs.push({ papel: "assistant", texto: "Que bom que você quer construir a sua casa! 🏡 Para seguirmos com o financiamento, primeiro precisamos regularizar o seu débito com a Moura Leite. Vamos resolver isso agora? Toque abaixo para ver as propostas liberadas para você.",
+        acoes: atr.map((c) => ({ tipo: "reneg", titulo: c.titulo, lote: atr.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) });
+      return;
+    }
+    C.modo = "financiamento";
+    const nome = primeiro(est.nome);
+    C.msgs.push({ papel: "assistant", texto: "Vamos juntos construir esse sonho! 🏡✨ " + (nome ? nome + ", que" : "Que") + " alegria saber que você quer construir a sua casa. Vou te fazer algumas perguntas rápidas para o nosso time preparar o melhor caminho para você.\n\nPara começar: você já fez alguma simulação de financiamento em um correspondente bancário ou banco?", acoes: [] });
+  }
+  function iniciarSonho() {
+    const C = lerChat();
+    msgsSonho(C); guardarChat(C);
+    painelChat();
+  }
   function lerChat() {
     try { const o = JSON.parse(sessionStorage.getItem(CHAT_CHAVE) || "null"); if (o && o.dia === new Date().toDateString() && Array.isArray(o.msgs)) return o; } catch (e) {}
-    return { dia: new Date().toDateString(), msgs: [], restantes: null };
+    return { dia: new Date().toDateString(), msgs: [], restantes: null, modo: null };
   }
-  function guardarChat(c) { try { sessionStorage.setItem(CHAT_CHAVE, JSON.stringify({ dia: c.dia, msgs: c.msgs.slice(-40), restantes: c.restantes })); } catch (e) {} }
+  function guardarChat(c) { try { sessionStorage.setItem(CHAT_CHAVE, JSON.stringify({ dia: c.dia, msgs: c.msgs.slice(-40), restantes: c.restantes, modo: c.modo || null })); } catch (e) {} }
   const ctDe = (t) => ((est.dados && est.dados.contratos) || []).find((c) => String(c.titulo) === String(t)) || ((est.dados && est.dados.contratos) || [])[0];
   function htmlAcao(a, i, j) {
     const b = (txt, cls) => `<button type="button" class="btn ${cls || "sec"} ch-ac" data-chac="${i}|${j}">${txt}</button>`;
@@ -794,7 +818,9 @@
     if (a.tipo === "cessao") return b("🔁 Transferir titularidade" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "vencimento") return b("📅 Trocar vencimento" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "reneg") return b("🤝 Ver propostas" + (a.lote ? " · " + esc(a.lote) : ""), "");
-    if (a.tipo === "financiamento") return b("💬 Receber orientações de financiamento" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    if (a.tipo === "financiamento_time") return a.feito
+      ? `<div class="ok">Enviado para o nosso time${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.${a.wa ? ` <a href="${esc(a.wa)}" target="_blank" rel="noopener">Abrir o WhatsApp de novo</a>` : ""}</div>`
+      : b("💬 Falar com nosso time", "");
     if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para a central${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.</div>` : `<div class="ch-at"><small>${esc(a.assunto)}</small><p>${esc(a.mensagem)}</p>${b("Confirmar envio para a central", "")}</div>`;
     return "";
   }
@@ -810,7 +836,7 @@
   }
   // 11/12/2026: assuntos criados pela equipe na Base de conhecimento viram botões no início da conversa.
   let assuntosChat = null;
-  const htmlSug = () => SUGESTOES.concat((assuntosChat || []).map((a) => (a.icone ? a.icone + " " : "") + a.titulo).filter((t) => SUGESTOES.indexOf(t) < 0))
+  const htmlSug = () => SUGESTOES.filter((t) => t !== SUG_FIN || temLoteAberto()).concat((assuntosChat || []).map((a) => (a.icone ? a.icone + " " : "") + a.titulo).filter((t) => SUGESTOES.indexOf(t) < 0))
     .map((t) => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join("");
   function painelChat() {
     const C = lerChat();
@@ -835,7 +861,7 @@
         ocupado = true; est.voltarChat = null;
         lista.innerHTML += `<div class="ch-msg ia">Atendimento finalizado. Obrigado por falar com a Moura Leite${primeiro(est.nome) ? ", " + esc(primeiro(est.nome)) : ""}! Se precisar, é só tocar no balão de novo. 💚</div>`;
         fim.hidden = true; raiz.querySelector("#ch-form").hidden = true; rolar();
-        C.msgs = []; guardarChat(C);
+        C.msgs = []; C.modo = null; guardarChat(C);
         setTimeout(() => { const p = document.getElementById("painel"); if (p && p.classList.contains("chat")) fecharPainel(); }, 2500);
       };
       const redesenhar = (digitando) => { if (fim) fim.hidden = !C.msgs.length; lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
@@ -867,14 +893,26 @@
           const depois = (txt) => { if (C.msgs.some((m, k) => k > i && m.papel === "user")) return; C.msgs.push({ papel: "assistant", texto: txt, acoes: [] }); guardarChat(C); redesenhar(); };
           if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números. Precisa de mais alguma coisa?"); }
           if (a.tipo === "extrato") { const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b); return depois("Conseguiu baixar o extrato? Precisa de mais alguma coisa?"); }
-          if (a.tipo === "financiamento") {
-            const c = ctDe(a.titulo); if (!c) return;
+          if (a.tipo === "financiamento_time") {
+            if (a.feito) return;
+            const L = ((est.dados && est.dados.contratos) || []).filter((x) => !x.erro);
+            const c = (a.titulo && L.find((x) => String(x.titulo) === String(a.titulo))) || L.find((x) => !ehQuitado(x)) || L[0];
+            if (!c) return;
             const w = window.open("", "_blank"); // abre já no toque (o celular bloqueia janela aberta depois do await)
-            const txt0 = b.textContent; b.disabled = true; b.textContent = "Preparando a mensagem…";
-            const url = await linkFinanciamento(c);
-            b.disabled = false; b.textContent = txt0;
-            if (w) w.location.href = url; else location.href = url;
-            return depois("Abri o WhatsApp da central com a sua mensagem pronta, é só enviar. Nosso time vai te orientar sobre o financiamento. Precisa de mais alguma coisa?");
+            b.disabled = true; b.textContent = "Enviando para o nosso time…";
+            try {
+              const o = await api("atendimento", { assunto: ASSUNTO_FIN, mensagem: a.mensagem || "Cliente quer financiar a construção da casa própria.", titulo: c.titulo, financiamento: a.dados || {} });
+              a.feito = true; a.protocolo = o.protocolo || ""; est.pedidos = null; C.modo = null;
+              const url = await linkFinanciamento(c, a.protocolo);
+              a.wa = url; guardarChat(C);
+              if (w) w.location.href = url; else location.href = url;
+              redesenhar();
+              return depois("Prontinho! 🎉 Enviei o resumo da nossa conversa para o nosso time" + (a.protocolo ? " (protocolo " + a.protocolo + ")" : "") + " e abri o WhatsApp da central com a sua mensagem pronta, é só enviar. Vamos juntos nessa! 💚");
+            } catch (e) {
+              if (w) w.close();
+              b.disabled = false; b.textContent = "💬 Falar com nosso time"; alert(e.message);
+            }
+            return;
           }
           if (a.tipo === "reneg") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "boletos_vencidos"; return painelReneg(c); }
           if (a.tipo === "cessao") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "cessao"; return painelCessao(c); }
@@ -916,17 +954,11 @@
           guardarChat(C); ocupado = false; redesenhar(); return;
         }
         if (t === SUG_REAJ) t = "Tenho uma dúvida sobre o reajuste da minha parcela. Como funciona?";
-        if (t === SUG_FIN) {
-          const L = (est.dados && est.dados.contratos) || [];
-          const abertos = L.filter((c) => !ehQuitado(c) && !c.erro);
-          const lotes = (abertos.length ? abertos : L).map((c) => ({ tipo: "financiamento", titulo: c.titulo, lote: (abertos.length > 1 || (!abertos.length && L.length > 1)) ? (c.unidades || []).join(", ") || "título " + c.titulo : "" }));
-          C.msgs.push({ papel: "user", texto: "Quero financiar a minha casa" }, { papel: "assistant", texto: TEXTO_FIN, acoes: lotes });
-          guardarChat(C); ocupado = false; redesenhar(); return;
-        }
+        if (t === SUG_FIN) { msgsSonho(C); guardarChat(C); ocupado = false; redesenhar(); return; }
         const hist = C.msgs.filter((m) => !m.erro).slice(-20).map((m) => ({ papel: m.papel, texto: m.texto }));
         C.msgs.push({ papel: "user", texto: t }); redesenhar(true);
         try {
-          const o = await api("chat", { mensagem: t, historico: hist });
+          const o = await api("chat", Object.assign({ mensagem: t, historico: hist }, C.modo === "financiamento" ? { modo: "financiamento" } : {}));
           C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [], ref: o.ref || "", ferramentas: o.ferramentas || [] });
           if (o.restantes != null) C.restantes = o.restantes;
         } catch (e) { C.msgs.push({ papel: "assistant", texto: e.message || "Não consegui responder agora.", erro: true, acoes: [{ tipo: "canais" }] }); }
