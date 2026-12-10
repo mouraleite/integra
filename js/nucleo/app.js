@@ -58628,6 +58628,7 @@ window.SYNC_KEYS = [
     "crm_moura_alcada_distrato",
     "crm_honorarios_internos_pct",
     "crm_compromissario_configs",
+    "crm_compromissario_assoc_configs",
     "crm_compromissario_cessao_v1",
     "crm_compromissario_empreendimentos_v1",
     "crm_compras_prazo_lancamento_v1",
@@ -59528,7 +59529,7 @@ window.syncGlobalConfigFromFirebase = async function() {
                     }
                     return;
                 }
-                if (k === "crm_compromissario_configs" && typeof window.mergeCompromissarioConfigs === "function") {
+                if ((k === "crm_compromissario_configs" || k === "crm_compromissario_assoc_configs") && typeof window.mergeCompromissarioConfigs === "function") {
                     const merged = window.mergeCompromissarioConfigs(localStorage.getItem(k), globalData[k] || "{}");
                     if (merged && merged !== (localStorage.getItem(k) || "")) {
                         _originalSetItem.call(localStorage, k, merged);
@@ -60049,6 +60050,17 @@ window.forceUploadLocalConfig = async function(silent = true, opcoes) {
               payload.crm_compromissario_configs = cloud.crm_compromissario_configs;
             }
           }
+          if (payload.crm_compromissario_assoc_configs || cloud.crm_compromissario_assoc_configs) {
+            if (typeof window.mergeCompromissarioConfigs === "function") {
+              payload.crm_compromissario_assoc_configs = window.mergeCompromissarioConfigs(
+                payload.crm_compromissario_assoc_configs || "{}",
+                cloud.crm_compromissario_assoc_configs || "{}"
+              );
+              try { _originalSetItem.call(localStorage, "crm_compromissario_assoc_configs", payload.crm_compromissario_assoc_configs); } catch (e) {}
+            } else if (!payload.crm_compromissario_assoc_configs && cloud.crm_compromissario_assoc_configs) {
+              payload.crm_compromissario_assoc_configs = cloud.crm_compromissario_assoc_configs;
+            }
+          }
           if (payload.crm_compromissario_cessao_v1 || cloud.crm_compromissario_cessao_v1) {
             if (typeof window.mergeCompromissarioCessao === "function") {
               payload.crm_compromissario_cessao_v1 = window.mergeCompromissarioCessao(
@@ -60475,6 +60487,16 @@ localStorage.setItem = function(key, value) {
                           );
                         } else if (!payload.crm_compromissario_configs && cloud.crm_compromissario_configs) {
                           payload.crm_compromissario_configs = cloud.crm_compromissario_configs;
+                        }
+                      }
+                      if (payload.crm_compromissario_assoc_configs || cloud.crm_compromissario_assoc_configs) {
+                        if (typeof window.mergeCompromissarioConfigs === "function") {
+                          payload.crm_compromissario_assoc_configs = window.mergeCompromissarioConfigs(
+                            payload.crm_compromissario_assoc_configs || "{}",
+                            cloud.crm_compromissario_assoc_configs || "{}"
+                          );
+                        } else if (!payload.crm_compromissario_assoc_configs && cloud.crm_compromissario_assoc_configs) {
+                          payload.crm_compromissario_assoc_configs = cloud.crm_compromissario_assoc_configs;
                         }
                       }
                       if (payload.crm_compromissario_cessao_v1 || cloud.crm_compromissario_cessao_v1) {

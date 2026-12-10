@@ -7,7 +7,8 @@
    - pede confirmação de entrega e de leitura e põe a imagem de rastreio de abertura (id "cp-...", lido por
      /api/email-aberto). As confirmações entram na mesma conferência da Central (central-email-confirmacoes);
    - grava o envio em compromissario_prefeitura_envios/<id> (configuracoes), com os caminhos dos anexos para consulta.
-   POST { acao: "enviar", id, cidade, para, assunto, texto, anexos: [{ nome, caminho, tipo }], itens: [{ id, unidade, tipo }] }
+   POST { acao: "enviar", id, destino ("prefeitura" | "associacao"), cidade, para, assunto, texto, anexos: [{ nome, caminho, tipo }], itens: [{ id, unidade, tipo }] }
+   POST { acao: "listar", destino, competencia?, cidade? } -> { envios } (só os do destino pedido)
    POST { acao: "status", ids: [...] } -> { envios: { id: { ...registro sem o corpo } } }
    POST { acao: "ver", id } -> { envio } (com o corpo do e-mail) */
 "use strict";
@@ -105,6 +106,11 @@ async function baixarAnexo(caminho) {
   return Buffer.from(await r.data.arrayBuffer());
 }
 
+// Prefeitura ou associação de loteamento fechado; envio antigo sem o campo é da prefeitura.
+function destinoDe(v) {
+  return String(v || "").trim().toLowerCase() === "associacao" ? "associacao" : "prefeitura";
+}
+
 // O que a tela recebe no acompanhamento (sem o corpo do e-mail, que vem só no "ver").
 function resumo(d) {
   if (!d) return null;
@@ -184,13 +190,13 @@ async function enviar(req, res, corpo) {
       ? ("Acesso negado à caixa de e-mail no Microsoft 365. Peça ao administrador para liberar recebimentos@mouraleite.com.br (Mail.Send / Application Access Policy) e incluir em GRAPH_MAILBOXES_EXTRAS na Vercel. Detalhe: " + detalhe).slice(0, 400)
       : detalhe;
     try {
-      await gravarDoc(id, { status: "erro", erro, em: new Date().toISOString(), por, cidade: String(corpo.cidade || "").slice(0, 120), para: para.join(", "), assunto });
+      await gravarDoc(id, { status: "erro", erro, em: new Date().toISOString(), por, destino: destinoDe(corpo.destino), cidade: String(corpo.cidade || "").slice(0, 120), para: para.join(", "), assunto });
     } catch (e2) {}
     return responder(res, 502, { error: erro, precisaLiberarCaixa: acessoNegado, caixa: REMETENTE });
   }
   const agora = new Date().toISOString();
   const registro = {
-    status: "enviado", em: agora, dia: agora.slice(0, 10), por,
+    status: "enviado", em: agora, dia: agora.slice(0, 10), por, destino: destinoDe(corpo.destino),
     cidade: String(corpo.cidade || "").slice(0, 120), competencia: String(corpo.competencia || "").slice(0, 7),
     de: remetente, caixa: remetente, cc: cc.join(", "), para: para.join(", "), assunto,
     texto, html: html.slice(0, 100000),
@@ -224,10 +230,12 @@ module.exports = async function handler(req, res) {
     if (acao === "listar") {
       const competencia = String(corpo.competencia || "").slice(0, 7);
       const cidadeFold = String(corpo.cidade || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const destino = destinoDe(corpo.destino);
       const todos = await listarEnvios();
       const lista = [];
       for (const d of todos) {
         if (!d || d.status !== "enviado") continue;
+        if (destinoDe(d.destino) !== destino) continue;
         const comp = String(d.competencia || "").slice(0, 7);
         const emMes = String(d.em || d.dia || "").slice(0, 7);
         // Competência do movimento OU mês do envio (notificações feitas noutro mês ainda aparecem).

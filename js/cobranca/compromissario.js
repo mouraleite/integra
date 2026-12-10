@@ -140,15 +140,8 @@ window.mergeCompromissarioEmpreendimentos = function(localStr, cloudStr) {
   return JSON.stringify(out);
 };
 
-const CompromissarioApp = {
-  CESSAO_LS_KEY: 'crm_compromissario_cessao_v1',
-  CESSAO_WORKING_MONTH_KEY: 'crm_compromissario_cessao_working_month',
-  CESSAO_FILE_DB: 'crm_compromissario_cessao_files_v1',
-  CESSAO_PARSE_VERSION: 8,
-  FOLLOW_LS_KEY: 'crm_compromissario_followup_v1',
-  EMP_LS_KEY: 'crm_compromissario_empreendimentos_v1',
-
-  state: {
+function compromissarioInitialState() {
+  return {
     prefeituras: [],
     contracts: [],
     loading: false,
@@ -168,6 +161,57 @@ const CompromissarioApp = {
     followFilterTo: '',
     empFilterCity: '',
     configOpenCities: new Set()
+  };
+}
+
+const COMPROMISSARIO_ROOT_IDS = ['compromissario-prefeitura-root', 'compromissario-associacoes-root'];
+
+const CompromissarioApp = {
+  CESSAO_LS_KEY: 'crm_compromissario_cessao_v1',
+  CESSAO_WORKING_MONTH_KEY: 'crm_compromissario_cessao_working_month',
+  CESSAO_FILE_DB: 'crm_compromissario_cessao_files_v1',
+  CESSAO_PARSE_VERSION: 8,
+  FOLLOW_LS_KEY: 'crm_compromissario_followup_v1',
+  EMP_LS_KEY: 'crm_compromissario_empreendimentos_v1',
+  CFG_LS_KEY: 'crm_compromissario_configs',
+  NOTIFIED_LS_KEY: 'crm_compromissario_notified',
+  /** Nome global usado nos onclick do HTML gerado. */
+  G: 'CompromissarioApp',
+  ROOT_ID: 'compromissario-prefeitura-root',
+  DESTINO: 'prefeitura',
+  /** Mostra o empreendimento como subgrupo dentro de cada grupo da tela Notificar. */
+  SUBGRUPO_EMP: true,
+  T: { org: 'prefeitura', orgs: 'prefeituras', Org: 'Prefeitura', Orgs: 'Prefeituras', grupo: 'Cidade', grupos: 'Cidades' },
+
+  state: compromissarioInitialState(),
+
+  /** Elemento dentro da tela desta instância (Prefeitura e Associações usam os mesmos ids). */
+  el(id) {
+    const root = document.getElementById(this.ROOT_ID);
+    if (!root || !id) return null;
+    try {
+      return root.querySelector('#' + (window.CSS && CSS.escape ? CSS.escape(String(id)) : String(id)));
+    } catch (e) {
+      return null;
+    }
+  },
+
+  /** Raiz desta tela; esvazia a outra tela do Compromissário para não duplicar ids. */
+  claimRoot() {
+    const root = document.getElementById(this.ROOT_ID);
+    if (!root) return null;
+    const pane = root.closest('.tab-pane');
+    const hidden = !!(pane && pane.style.display === 'none');
+    const others = COMPROMISSARIO_ROOT_IDS
+      .filter((rid) => rid !== this.ROOT_ID)
+      .map((rid) => document.getElementById(rid))
+      .filter(Boolean);
+    if (hidden && others.some((o) => {
+      const p = o.closest('.tab-pane');
+      return o.innerHTML.trim() && !(p && p.style.display === 'none');
+    })) return null;
+    others.forEach((o) => { o.innerHTML = ''; });
+    return root;
   },
 
   normalizeCityKey(city) {
@@ -175,7 +219,7 @@ const CompromissarioApp = {
   },
 
   persistConfigs(configs, upload) {
-    localStorage.setItem('crm_compromissario_configs', JSON.stringify(configs || {}));
+    localStorage.setItem(this.CFG_LS_KEY, JSON.stringify(configs || {}));
     if (upload !== false && window.forceUploadLocalConfig) {
       return window.forceUploadLocalConfig(true);
     }
@@ -515,7 +559,7 @@ const CompromissarioApp = {
   },
 
   loadConfigs() {
-    const configsStr = localStorage.getItem('crm_compromissario_configs') || '{}';
+    const configsStr = localStorage.getItem(this.CFG_LS_KEY) || '{}';
     let raw = {};
     try {
       raw = JSON.parse(configsStr) || {};
@@ -549,7 +593,7 @@ const CompromissarioApp = {
     }
 
     if (changed) {
-      localStorage.setItem('crm_compromissario_configs', JSON.stringify(configs));
+      localStorage.setItem(this.CFG_LS_KEY, JSON.stringify(configs));
     }
     return configs;
   },
@@ -563,17 +607,19 @@ const CompromissarioApp = {
   },
 
   async init() {
-    this.state.notifiedContracts = JSON.parse(localStorage.getItem('crm_compromissario_notified') || '{}');
+    this.state.notifiedContracts = JSON.parse(localStorage.getItem(this.NOTIFIED_LS_KEY) || '{}');
     this.state.followups = this.loadFollowups();
     this.sanitizeFollowFilters();
     this.loadPrefeituras();
-    const root = document.getElementById('compromissario-prefeitura-root');
-    const monthEl = document.getElementById('comp-pref-month');
+    const root = document.getElementById(this.ROOT_ID);
+    const monthEl = this.el('comp-pref-month');
     const existingMonth = monthEl && monthEl.value ? monthEl.value : '';
     if (existingMonth) this.state.searchMonth = existingMonth;
     if (this.state.cessaoMonth) {
-      this.persistCessaoMonth();
-      this.scheduleCessaoReparse();
+      // Cessões são as mesmas na Prefeitura e nas Associações: relê do armazenamento (a outra tela pode ter declarado).
+      const m = this.state.cessaoMonth;
+      this.state.cessaoMonth = '';
+      this.ensureCessaoMonth(m);
     }
     if (root) this.renderPrefeituraShell();
     this.pushLocalConfigsToCloudIfNeeded();
@@ -702,7 +748,7 @@ const CompromissarioApp = {
   },
 
   avancarBuscarLancamentos() {
-    const el = document.getElementById('comp-pref-month');
+    const el = this.el('comp-pref-month');
     const month = String((el && el.value) || '').slice(0, 7);
     if (!/^\d{4}-\d{2}$/.test(month)) {
       alert('Informe a competência antes de buscar os lançamentos.');
@@ -754,7 +800,7 @@ const CompromissarioApp = {
   },
 
   syncPrefetchStatus() {
-    const el = document.getElementById('comp-prefetch-status');
+    const el = this.el('comp-prefetch-status');
     if (el) el.innerHTML = this.prefetchStatusHtml();
   },
 
@@ -803,7 +849,7 @@ const CompromissarioApp = {
   },
 
   renderPrefeituraShell() {
-    const root = document.getElementById('compromissario-prefeitura-root');
+    const root = this.claimRoot();
     if (!root) return;
 
     if (!this.state.cessaoMonth && !this.state.searchMonth) {
@@ -837,7 +883,7 @@ const CompromissarioApp = {
         <div class="ml-tabs comp-pref-tabs" role="tablist">
           ${tabs.map((t) => `
             <button type="button" role="tab" aria-selected="${tab === t.id}" class="ml-tab ${tab === t.id ? 'is-active' : ''} ${t.locked ? 'is-locked' : ''}"
-              ${t.locked ? 'disabled title="Informe a competência e conclua as etapas anteriores"' : ''} onclick="CompromissarioApp.setUiTab('${t.id}')"><i data-lucide="${t.icon}"></i> ${t.label}</button>
+              ${t.locked ? 'disabled title="Informe a competência e conclua as etapas anteriores"' : ''} onclick="${this.G}.setUiTab('${t.id}')"><i data-lucide="${t.icon}"></i> ${t.label}</button>
           `).join('')}
         </div>
         <div id="comp-pref-tab-body" class="comp-pref-tab-body"></div>
@@ -859,7 +905,7 @@ const CompromissarioApp = {
   },
 
   renderParametrosTab() {
-    const host = document.getElementById('comp-pref-tab-body');
+    const host = this.el('comp-pref-tab-body');
     if (!host) return;
     const month = this.competenciaValue();
     const configs = this.loadConfigs();
@@ -877,10 +923,10 @@ const CompromissarioApp = {
           <td><span class="comp-pref-pill ${ok ? 'is-ok' : 'is-warn'}">${this.escHtml(how)}</span></td>
           <td class="${ok ? '' : 'comp-pref-sem'}" title="${this.escHtml(detail)}">${this.escHtml(detail)}</td>
           <td class="is-right">
-            <button type="button" class="tvig-ico" title="Visualizar" onclick='CompromissarioApp.openCityConfig(${cityJs},"view")'>
+            <button type="button" class="tvig-ico" title="Visualizar" onclick='${this.G}.openCityConfig(${cityJs},"view")'>
               <i data-lucide="eye" style="width:15px;height:15px;"></i>
             </button>
-            <button type="button" class="tvig-ico" title="Editar" onclick='CompromissarioApp.openCityConfig(${cityJs},"edit")'>
+            <button type="button" class="tvig-ico" title="Editar" onclick='${this.G}.openCityConfig(${cityJs},"edit")'>
               <i data-lucide="pencil" style="width:15px;height:15px;"></i>
             </button>
           </td>
@@ -894,10 +940,10 @@ const CompromissarioApp = {
           <label class="tvig-comp-label" for="comp-pref-month">Mês de referência</label>
           <input type="month" id="comp-pref-month" class="tvig-comp-input" value="${this.escHtml(month)}"
             min="2020-01" max="2099-12"
-            onchange="CompromissarioApp.onMonthChange()">
+            onchange="${this.G}.onMonthChange()">
         </div>
         <button type="button" class="btn btn-primary cc-atualizar" ${month ? '' : 'disabled'}
-          onclick="CompromissarioApp.avancarBuscarLancamentos()">
+          onclick="${this.G}.avancarBuscarLancamentos()">
           Avançar <i data-lucide="arrow-right" style="width:14px;height:14px;"></i>
         </button>
         <div class="cc-toolbar-actions">
@@ -934,7 +980,7 @@ const CompromissarioApp = {
 
   /** Aba Configurações: por cidade → centros de custo / empreendimentos (habilitar notificar + data TVO). */
   renderConfiguracoesTab() {
-    const host = document.getElementById('comp-pref-tab-body');
+    const host = this.el('comp-pref-tab-body');
     if (!host) return;
     if (!this.state.configOpenCities) this.state.configOpenCities = new Set();
     if ((!this._ccComContrato || !this._acompObra) && !this._carregandoBasesPref) {
@@ -1008,7 +1054,7 @@ const CompromissarioApp = {
       return `
         <div style="margin-bottom:12px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;background:#fff;">
           <div style="padding:12px 15px;background:${open ? '#f0fdf4' : '#f8fafc'};border-bottom:1px solid #e2e8f0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;"
-            onclick='CompromissarioApp.toggleConfigCity(${cityJs})'>
+            onclick='${this.G}.toggleConfigCity(${cityJs})'>
             <h4 style="margin:0;font-size:0.95rem;color:#1e293b;display:flex;align-items:center;gap:8px;">
               <i data-lucide="building-2" style="width:16px;color:#105436;"></i>
               ${this.escHtml(group.label)}
@@ -1050,7 +1096,7 @@ const CompromissarioApp = {
         <div>
           <label class="tvig-comp-label" for="comp-emp-city">Cidade</label>
           <select id="comp-emp-city" class="tvig-comp-input" style="height:40px;min-width:180px;box-sizing:border-box;"
-            onchange="CompromissarioApp.setEmpFilterCity(this.value)">${empCityOpts}</select>
+            onchange="${this.G}.setEmpFilterCity(this.value)">${empCityOpts}</select>
         </div>
         <div class="cc-toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
           <span class="comp-pref-pill is-ok">${empEnabledN} vão para a prefeitura</span>
@@ -1063,7 +1109,7 @@ const CompromissarioApp = {
   },
 
   renderCessoesTab() {
-    const host = document.getElementById('comp-pref-tab-body');
+    const host = this.el('comp-pref-tab-body');
     if (!host) return;
     if (!this.competenciaValue()) {
       host.innerHTML = `<div class="comp-pref-card"><p>Informe a competência na aba Parâmetros.</p></div>`;
@@ -1077,17 +1123,17 @@ const CompromissarioApp = {
   },
 
   renderNotificarTab() {
-    const host = document.getElementById('comp-pref-tab-body');
+    const host = this.el('comp-pref-tab-body');
     if (!host) return;
     host.innerHTML = `
       <div class="comp-pref-card" style="margin-bottom:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div>
-            <h3 style="margin:0 0 4px;">Notificar prefeituras</h3>
-            <p class="comp-pref-help" style="margin:0;">Venda, distrato, troca e cessão da competência, agrupados por cidade.</p>
+            <h3 style="margin:0 0 4px;">Notificar ${this.T.orgs}</h3>
+            <p class="comp-pref-help" style="margin:0;">Venda, distrato, troca e cessão da competência, agrupados por ${this.T.grupo.toLowerCase()}.</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary" id="comp-pref-btn-search" onclick="CompromissarioApp.fetchContracts()">
+            <button type="button" class="btn btn-primary" id="comp-pref-btn-search" onclick="${this.G}.fetchContracts()">
               <i data-lucide="search" style="width:16px;"></i> <span>Carregar movimentos</span>
             </button>
           </div>
@@ -1236,7 +1282,7 @@ const CompromissarioApp = {
     }
     const aoa = [[
       'Data',
-      'Cidade',
+      this.T.grupo,
       'Tipo',
       'Unidade / contrato',
       'Canal',
@@ -1255,7 +1301,7 @@ const CompromissarioApp = {
         f.channel === 'portal' ? 'Portal' : 'E-mail',
         this.followupEmailStatusText(f),
         f.protocol || '',
-        f.status === 'concluido' ? 'Concluído' : 'Aguardando prefeitura',
+        f.status === 'concluido' ? 'Concluído' : 'Aguardando ' + this.T.org,
         f.month || this.competenciaValue() || '',
         f.envioId || ''
       ]);
@@ -1268,7 +1314,7 @@ const CompromissarioApp = {
   },
 
   renderFollowupTab(opts) {
-    const host = document.getElementById('comp-pref-tab-body');
+    const host = this.el('comp-pref-tab-body');
     if (!host) return;
     const options = opts || {};
     this.sanitizeFollowFilters();
@@ -1287,7 +1333,7 @@ const CompromissarioApp = {
     const rows = this.followupRowsFiltered();
     const cities = [...new Set(base.map((f) => String(f.city || '').trim()).filter(Boolean))]
       .sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    const cityOpts = ['<option value="">Todas as cidades</option>']
+    const cityOpts = ['<option value="">Todas</option>']
       .concat(cities.map((c) => {
         const sel = this.normalizeCityKey(c) === this.normalizeCityKey(this.state.followFilterCity || '') ? ' selected' : '';
         return `<option value="${this.escHtml(c)}"${sel}>${this.escHtml(c)}</option>`;
@@ -1311,10 +1357,10 @@ const CompromissarioApp = {
         <td class="comp-fu-email">${this.followupEmailHtml(f)}</td>
         <td class="comp-fu-prot">
           <input type="text" class="comp-fu-input" value="${this.escHtml(f.protocol || '')}" placeholder="Nº protocolo"
-            onchange="CompromissarioApp.setMovementProtocol('${this.escHtml(f.id)}', this.value)">
+            onchange="${this.G}.setMovementProtocol('${this.escHtml(f.id)}', this.value)">
         </td>
-        <td><span class="comp-pref-pill ${done ? 'is-ok' : 'is-wait'}">${done ? 'Concluído' : 'Aguardando prefeitura'}</span></td>
-        <td class="is-right">${f.envioId ? `<button type="button" class="tvig-ico" title="Ver e-mail e anexos" onclick="CompromissarioApp.verEnvioPrefeitura('${this.escHtml(f.envioId)}')"><i data-lucide="mail" style="width:16px;height:16px;"></i></button>` : ''}${done ? '' : `<button type="button" class="tvig-ico" title="Marcar como concluído" onclick="CompromissarioApp.markFollowupDone('${this.escHtml(f.id)}')"><i data-lucide="circle-check" style="width:16px;height:16px;"></i></button>`}</td>
+        <td><span class="comp-pref-pill ${done ? 'is-ok' : 'is-wait'}">${done ? 'Concluído' : 'Aguardando ' + this.T.org}</span></td>
+        <td class="is-right">${f.envioId ? `<button type="button" class="tvig-ico" title="Ver e-mail e anexos" onclick="${this.G}.verEnvioPrefeitura('${this.escHtml(f.envioId)}')"><i data-lucide="mail" style="width:16px;height:16px;"></i></button>` : ''}${done ? '' : `<button type="button" class="tvig-ico" title="Marcar como concluído" onclick="${this.G}.markFollowupDone('${this.escHtml(f.id)}')"><i data-lucide="circle-check" style="width:16px;height:16px;"></i></button>`}</td>
       </tr>`;
     }).join('') : `<tr><td colspan="9" style="text-align:center;padding:30px;white-space:normal;">${this.escHtml(emptyMsg)}</td></tr>`;
     const pendentes = rows.filter((f) => f.status !== 'concluido').length;
@@ -1324,31 +1370,31 @@ const CompromissarioApp = {
       <div class="cc-toolbar comp-fu-toolbar" style="flex-wrap:wrap;gap:12px;align-items:flex-end;">
         <div class="comp-fu-filters" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;flex:1;">
           <div>
-            <label class="tvig-comp-label" for="comp-fu-city">Cidade</label>
+            <label class="tvig-comp-label" for="comp-fu-city">${this.T.grupo}</label>
             <select id="comp-fu-city" class="tvig-comp-input" style="height:40px;min-width:180px;box-sizing:border-box;"
-              onchange="CompromissarioApp.setFollowupFilter('city', this.value)">${cityOpts}</select>
+              onchange="${this.G}.setFollowupFilter('city', this.value)">${cityOpts}</select>
           </div>
           <div>
             <label class="tvig-comp-label" for="comp-fu-from">Data de</label>
             <input type="text" id="comp-fu-from" class="tvig-comp-input" style="height:40px;box-sizing:border-box;width:128px;"
               inputmode="numeric" placeholder="dd/mm/aaaa" maxlength="10"
               value="${this.escHtml(this.formatFilterDate(this.state.followFilterFrom))}"
-              onchange="CompromissarioApp.setFollowupFilter('from', this.value)">
+              onchange="${this.G}.setFollowupFilter('from', this.value)">
           </div>
           <div>
             <label class="tvig-comp-label" for="comp-fu-to">Data até</label>
             <input type="text" id="comp-fu-to" class="tvig-comp-input" style="height:40px;box-sizing:border-box;width:128px;"
               inputmode="numeric" placeholder="dd/mm/aaaa" maxlength="10"
               value="${this.escHtml(this.formatFilterDate(this.state.followFilterTo))}"
-              onchange="CompromissarioApp.setFollowupFilter('to', this.value)">
+              onchange="${this.G}.setFollowupFilter('to', this.value)">
           </div>
-          <button type="button" class="btn" style="height:40px;box-sizing:border-box;" onclick="CompromissarioApp.limparFollowupFiltros()" ${filtrado ? '' : 'disabled'}>
+          <button type="button" class="btn" style="height:40px;box-sizing:border-box;" onclick="${this.G}.limparFollowupFiltros()" ${filtrado ? '' : 'disabled'}>
             Limpar
           </button>
-          <button type="button" class="btn btn-primary cc-atualizar" style="height:40px;box-sizing:border-box;" onclick="CompromissarioApp.atualizarFollowupEnvios()" title="Buscar de novo todos os e-mails enviados na produção">
+          <button type="button" class="btn btn-primary cc-atualizar" style="height:40px;box-sizing:border-box;" onclick="${this.G}.atualizarFollowupEnvios()" title="Buscar de novo todos os e-mails enviados na produção">
             <i data-lucide="refresh-cw" style="width:16px;height:16px;"></i> Atualizar
           </button>
-          <button type="button" class="btn btn-excel" style="height:40px;box-sizing:border-box;" onclick="CompromissarioApp.exportFollowupExcel()" ${rows.length ? '' : 'disabled'} title="Exportar tabela filtrada para Excel">
+          <button type="button" class="btn btn-excel" style="height:40px;box-sizing:border-box;" onclick="${this.G}.exportFollowupExcel()" ${rows.length ? '' : 'disabled'} title="Exportar tabela filtrada para Excel">
             <i data-lucide="download" style="width:16px;height:16px;"></i> Exportar em Excel
           </button>
         </div>
@@ -1359,7 +1405,7 @@ const CompromissarioApp = {
           ${filtrado && base.length !== rows.length ? `<span class="comp-pref-help" style="margin:0;">de ${base.length} no mês</span>` : ''}
         </div>
       </div>
-      <p class="comp-pref-help" style="margin:0 0 10px;">Todos os e-mails enviados da competência entram aqui. Use <strong>Atualizar</strong> se acabou de notificar. Quando a prefeitura confirmar, marque como concluído.</p>
+      <p class="comp-pref-help" style="margin:0 0 10px;">Todos os e-mails enviados da competência entram aqui. Use <strong>Atualizar</strong> se acabou de notificar. Quando a ${this.T.org} confirmar, marque como concluído.</p>
       <div class="cc-scroll">
         <table class="cc-table comp-fu-table">
           <colgroup>
@@ -1368,7 +1414,7 @@ const CompromissarioApp = {
           </colgroup>
           <thead>
             <tr>
-              <th>Data</th><th>Cidade</th><th>Tipo</th><th>Unidade / contrato</th>
+              <th>Data</th><th>${this.T.grupo}</th><th>Tipo</th><th>Unidade / contrato</th>
               <th>Canal</th><th>E-mail (recebimentos@)</th><th>Protocolo</th><th>Situação</th><th class="is-right">Ações</th>
             </tr>
           </thead>
@@ -1396,7 +1442,7 @@ const CompromissarioApp = {
     if (e.naoEntregueEm) marcas.push(`<span class="comp-fu-mail is-bad" title="${this.escHtml(e.naoEntregueMotivo || '')}">Não entregue</span>`);
     else if (e.entregaEm) marcas.push(`<span class="comp-fu-mail is-ok">Entregue ${this.escHtml(dt(e.entregaEm))}</span>`);
     if (e.leituraConfirmadaEm) marcas.push(`<span class="comp-fu-mail is-ok" title="Recibo de leitura do Outlook.">Lido ${this.escHtml(dt(e.leituraConfirmadaEm))}</span>`);
-    else if (e.primeiraAbertura) marcas.push(`<span class="comp-fu-mail is-ok" title="A prefeitura abriu o e-mail${Number(e.aberturas) > 1 ? ' (' + e.aberturas + ' vezes)' : ''}.">Visto ${this.escHtml(dt(e.primeiraAbertura))}</span>`);
+    else if (e.primeiraAbertura) marcas.push(`<span class="comp-fu-mail is-ok" title="A ${this.T.org} abriu o e-mail${Number(e.aberturas) > 1 ? ' (' + e.aberturas + ' vezes)' : ''}.">Visto ${this.escHtml(dt(e.primeiraAbertura))}</span>`);
     else marcas.push('<span class="comp-fu-mail is-off">Não aberto</span>');
     return marcas.join(' ');
   },
@@ -1461,7 +1507,7 @@ const CompromissarioApp = {
     const html = `
       <div id="comp-env-modal" class="comp-env-fundo" onclick="if(event.target===this)this.remove()">
         <div class="comp-env-caixa">
-          <div class="comp-env-cab"><h3>E-mail para a prefeitura de ${this.escHtml(e.cidade || '')}</h3>
+          <div class="comp-env-cab"><h3>E-mail para a ${this.T.org} de ${this.escHtml(e.cidade || '')}</h3>
             <button type="button" class="btn btn-fechar" onclick="document.getElementById('comp-env-modal').remove()">Fechar</button></div>
           <div class="comp-env-corpo">
             ${linha('De', this.escHtml(e.de || ''))}
@@ -1527,13 +1573,13 @@ const CompromissarioApp = {
   },
 
   paintNotificarLoading(text, pct) {
-    const tbody = document.getElementById('comp-pref-tbody');
-    const countLabel = document.getElementById('comp-pref-count');
+    const tbody = this.el('comp-pref-tbody');
+    const countLabel = this.el('comp-pref-count');
     if (countLabel) countLabel.textContent = 'Carregando…';
     if (!tbody) return;
     const w = Math.max(2, Math.min(100, Number(pct) || 0));
-    const bar = document.getElementById('comp-pref-load-bar');
-    const label = document.getElementById('comp-pref-load-text');
+    const bar = this.el('comp-pref-load-bar');
+    const label = this.el('comp-pref-load-text');
     if (!bar || !label) {
       tbody.innerHTML = this.notificarLoadingMarkup(text, w);
       return;
@@ -1916,7 +1962,7 @@ const CompromissarioApp = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ acao: 'listar', competencia: month })
+        body: JSON.stringify({ acao: 'listar', competencia: month, destino: this.DESTINO })
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || res.status);
@@ -1928,7 +1974,7 @@ const CompromissarioApp = {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({ acao: 'listar' })
+          body: JSON.stringify({ acao: 'listar', destino: this.DESTINO })
         });
         const jAll = await resAll.json().catch(() => ({}));
         if (resAll.ok && Array.isArray(jAll.envios)) {
@@ -1985,7 +2031,7 @@ const CompromissarioApp = {
         }
       });
 
-      localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts || {}));
+      localStorage.setItem(this.NOTIFIED_LS_KEY, JSON.stringify(this.state.notifiedContracts || {}));
       this.persistFollowups();
       this._enviosHydratedMonth = month;
       this._enviosHydratedAt = Date.now();
@@ -2047,16 +2093,16 @@ const CompromissarioApp = {
         <div
           id="comp-drop-${id}"
           style="border: 1.5px dashed ${dropBorder}; background: ${dropBg}; border-radius: 6px; padding: 8px 10px; font-size: 0.75rem; color: ${dropColor}; text-align: center; cursor: pointer; transition: all 0.2s;"
-          ondragover="CompromissarioApp.onDragOver(event, '${id}')"
-          ondragleave="CompromissarioApp.onDragLeave(event, '${id}')"
-          ondrop="CompromissarioApp.onDrop(event, '${id}')"
+          ondragover="${this.G}.onDragOver(event, '${id}')"
+          ondragleave="${this.G}.onDragLeave(event, '${id}')"
+          ondrop="${this.G}.onDrop(event, '${id}')"
           onclick="document.getElementById('comp-file-${id}').click()"
         >
           <i data-lucide="${dropIcon}" style="width: 14px; vertical-align: middle; margin-right: 4px;"></i>
           ${this.escHtml(fileName)}
         </div>
-        <input type="file" id="comp-file-${id}" style="display: none;" onchange="CompromissarioApp.onFileSelect(event, '${id}')">
-        ${fileLoaded ? `<button type="button" onclick="event.stopPropagation();CompromissarioApp.downloadStoredFile(CompromissarioApp.state.files['${id}'])" style="margin-top:4px;border:none;background:transparent;color:#0369a1;font-size:0.7rem;font-weight:600;cursor:pointer;padding:0;">Abrir PDF</button>` : ''}
+        <input type="file" id="comp-file-${id}" style="display: none;" onchange="${this.G}.onFileSelect(event, '${id}')">
+        ${fileLoaded ? `<button type="button" onclick="event.stopPropagation();${this.G}.downloadStoredFile(${this.G}.state.files['${id}'])" style="margin-top:4px;border:none;background:transparent;color:#0369a1;font-size:0.7rem;font-weight:600;cursor:pointer;padding:0;">Abrir PDF</button>` : ''}
       </div>`;
   },
 
@@ -2118,7 +2164,7 @@ const CompromissarioApp = {
             </button>`;
     } else {
       const viaPortal = this.cityUsesPortal(cityCfg);
-      actionHtml = `<button type="button" class="comp-mov-btn ${already ? 'is-done' : 'is-notify'}" onclick="CompromissarioApp.sendEmail('${id}')" title="${already ? 'Comunicação já realizada' : 'Iniciar Comunicação'}">
+      actionHtml = `<button type="button" class="comp-mov-btn ${already ? 'is-done' : 'is-notify'}" onclick="${this.G}.sendEmail('${id}')" title="${already ? 'Comunicação já realizada' : 'Iniciar Comunicação'}">
               <i data-lucide="${already ? 'check-check' : (viaPortal ? 'external-link' : 'mail')}" style="width: 14px;"></i> ${already ? 'Notificado' : (viaPortal ? 'Portal' : 'Notificar')}
             </button>`;
     }
@@ -2143,11 +2189,11 @@ const CompromissarioApp = {
           ${viaPortal ? `
             <input type="text" id="comp-proto-${id}" class="form-control" placeholder="Nº protocolo"
               value="${this.escHtml(this.protocolOf(id))}"
-              onchange="CompromissarioApp.setMovementProtocol('${id}', this.value)"
-              title="Protocolo do portal da prefeitura">
+              onchange="${this.G}.setMovementProtocol('${id}', this.value)"
+              title="Protocolo do portal da ${this.T.org}">
           ` : ''}
           ${cityCfg.reqEspecial ? `
-            <button type="button" class="comp-mov-btn is-req" onclick="CompromissarioApp.generateRequirement('${id}')" title="Gerar Documento de Requerimento Especial">
+            <button type="button" class="comp-mov-btn is-req" onclick="${this.G}.generateRequirement('${id}')" title="Gerar Documento de Requerimento Especial">
               <i data-lucide="file-text" style="width: 14px;"></i> Requerimento
             </button>
           ` : ''}
@@ -2575,7 +2621,7 @@ const CompromissarioApp = {
   },
 
   onMonthChange() {
-    const el = document.getElementById('comp-pref-month');
+    const el = this.el('comp-pref-month');
     let month = el ? String(el.value || '').slice(0, 7) : '';
     if (month && !/^\d{4}-\d{2}$/.test(month)) {
       const y = Number(String(month).slice(0, 4));
@@ -2636,8 +2682,8 @@ const CompromissarioApp = {
 
   syncCessaoGateUi() {
     const ready = this.isCessaoGateReady();
-    const btn = document.getElementById('comp-pref-btn-search');
-    const hint = document.getElementById('comp-cessao-gate-hint');
+    const btn = this.el('comp-pref-btn-search');
+    const hint = this.el('comp-cessao-gate-hint');
     if (btn) {
       btn.disabled = !ready;
       btn.style.opacity = ready ? '1' : '0.55';
@@ -2653,7 +2699,7 @@ const CompromissarioApp = {
   },
 
   captureCessaoScroll() {
-    const list = document.getElementById('comp-cessao-list');
+    const list = this.el('comp-cessao-list');
     const main = document.querySelector('.main-content');
     return {
       list: list ? list.scrollTop : 0,
@@ -2664,7 +2710,7 @@ const CompromissarioApp = {
 
   restoreCessaoScroll(saved, companyId) {
     const apply = () => {
-      const list = document.getElementById('comp-cessao-list');
+      const list = this.el('comp-cessao-list');
       const main = document.querySelector('.main-content');
       if (list && saved) list.scrollTop = saved.list || 0;
       if (main && saved) main.scrollTop = saved.main || 0;
@@ -2673,7 +2719,8 @@ const CompromissarioApp = {
         catch (e) { window.scrollTo(0, saved.win || 0); }
       }
       if (companyId) {
-        const el = document.querySelector('#comp-cessao-list input[name$="-' + companyId + '"]:checked');
+        const list = this.el('comp-cessao-list');
+        const el = list && list.querySelector('input[name$="-' + companyId + '"]:checked');
         if (el && typeof el.focus === 'function') {
           try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
         }
@@ -2684,7 +2731,7 @@ const CompromissarioApp = {
   },
 
   renderCessaoPanel(opts) {
-    const panel = document.getElementById('comp-cessao-panel');
+    const panel = this.el('comp-cessao-panel');
     if (!panel) return;
     const saved = this.captureCessaoScroll();
     const focusId = opts && opts.focusCompanyId;
@@ -2706,7 +2753,7 @@ const CompromissarioApp = {
       const uploadDisabled = status !== 'has' ? 'disabled' : '';
       const tone = status === 'none' ? 'is-none' : (status === 'has' && hasFile ? 'is-has' : (status === 'has' ? 'is-wait' : 'is-pending'));
       const fileInput = `<input type="file" id="comp-cessao-file-${c.id}" accept=".xlsx,.xls,.csv,.txt" ${uploadDisabled}
-                onchange="CompromissarioApp.onCessaoFile('${c.id}', event)">`;
+                onchange="${this.G}.onCessaoFile('${c.id}', event)">`;
       let relHtml = `
             <div class="comp-cessao-upload">
               ${fileInput}
@@ -2716,11 +2763,11 @@ const CompromissarioApp = {
         relHtml = `
             <div class="comp-cessao-upload">
               ${fileInput}
-              <button type="button" class="comp-cessao-xls" onclick="CompromissarioApp.openCessaoFile('${c.id}')" title="${this.escHtml(row.fileName || 'Abrir Excel')}">
+              <button type="button" class="comp-cessao-xls" onclick="${this.G}.openCessaoFile('${c.id}')" title="${this.escHtml(row.fileName || 'Abrir Excel')}">
                 <i data-lucide="file-spreadsheet"></i>
                 <span>Excel</span>
               </button>
-              <button type="button" class="tvig-ico is-danger" title="Remover relatório" onclick="CompromissarioApp.clearCessaoFile('${c.id}')">
+              <button type="button" class="tvig-ico is-danger" title="Remover relatório" onclick="${this.G}.clearCessaoFile('${c.id}')">
                 <i data-lucide="trash-2" style="width:15px;height:15px;"></i>
               </button>
             </div>`;
@@ -2741,9 +2788,9 @@ const CompromissarioApp = {
           <td class="comp-cessao-mes">
             <div class="comp-cessao-choice">
               <label><input type="radio" name="${radioName}" value="none" ${noneChecked} autocomplete="off"
-                onclick="CompromissarioApp.setCessaoStatus('${c.id}','none')"> Não teve</label>
+                onclick="${this.G}.setCessaoStatus('${c.id}','none')"> Não teve</label>
               <label><input type="radio" name="${radioName}" value="has" ${hasChecked} autocomplete="off"
-                onclick="CompromissarioApp.setCessaoStatus('${c.id}','has')"> Teve</label>
+                onclick="${this.G}.setCessaoStatus('${c.id}','has')"> Teve</label>
             </div>
           </td>
           <td class="comp-cessao-rel">${relHtml}</td>
@@ -2760,7 +2807,7 @@ const CompromissarioApp = {
           ${totalMonth ? `<span class="comp-pref-pill is-ok">${totalMonth} cessão(ões) no mês${citySummary.length ? ' · ' + citySummary.map(([city, n]) => this.escHtml(city) + ' (' + n + ')').join(', ') : ''}</span>` : ''}
           <span id="comp-prefetch-status">${this.prefetchStatusHtml()}</span>
         </div>
-        ${ready ? `<div class="cc-toolbar-actions"><button type="button" class="btn btn-primary cc-atualizar" onclick="CompromissarioApp.analisarMovimentacoes()">Analisar movimentações <i data-lucide="arrow-right" style="width:14px;height:14px;"></i></button></div>` : ''}
+        ${ready ? `<div class="cc-toolbar-actions"><button type="button" class="btn btn-primary cc-atualizar" onclick="${this.G}.analisarMovimentacoes()">Analisar movimentações <i data-lucide="arrow-right" style="width:14px;height:14px;"></i></button></div>` : ''}
       </div>
       <div class="cc-scroll" id="comp-cessao-list">
         ${companies.length ? `
@@ -3867,7 +3914,7 @@ const CompromissarioApp = {
     try { await this.carregarBasesPrefeitura(); } catch (e) {}
 
     const jaPronto = !force && this.prefetchPronto(monthVal);
-    const btn = document.getElementById('comp-pref-btn-search');
+    const btn = this.el('comp-pref-btn-search');
     if (btn) btn.disabled = true;
     if (jaPronto) this.startLoadTicker(62, 88, 'Processando arquivos das cessões…');
     else this.startLoadTicker(8, 58, 'Buscando vendas e distratos…');
@@ -3922,7 +3969,7 @@ const CompromissarioApp = {
       if (e && e.cancelled) return;
       console.error('[Compromissario] Erro ao buscar contratos', e);
       this.state.analisando = false;
-      const tbody = document.getElementById('comp-pref-tbody');
+      const tbody = this.el('comp-pref-tbody');
       if (tbody) {
         tbody.innerHTML = '<div style="text-align:center;padding:32px;color:#b91c1c;">Falha ao buscar os movimentos. Tente carregar de novo.</div>';
       }
@@ -3983,8 +4030,8 @@ const CompromissarioApp = {
   },
 
   renderTable() {
-    const tbody = document.getElementById('comp-pref-tbody');
-    const countLabel = document.getElementById('comp-pref-count');
+    const tbody = this.el('comp-pref-tbody');
+    const countLabel = this.el('comp-pref-count');
     if (!tbody || !countLabel) return;
 
     if (!this.state.contracts || this.state.contracts.length === 0) {
@@ -4023,7 +4070,7 @@ const CompromissarioApp = {
     });
 
     if (configsChanged) {
-      localStorage.setItem('crm_compromissario_configs', JSON.stringify(configs));
+      localStorage.setItem(this.CFG_LS_KEY, JSON.stringify(configs));
     }
 
     let html = '';
@@ -4039,7 +4086,7 @@ const CompromissarioApp = {
           <i data-lucide="alert-triangle" style="width: 20px; color: #ef4444; margin-top: 2px;"></i>
           <div>
             <h4 style="margin: 0 0 5px 0; color: #991b1b; font-size: 0.9rem;">Atenção: E-mails Não Cadastrados</h4>
-            <p style="margin: 0; color: #b91c1c; font-size: 0.8rem;">As seguintes prefeituras possuem movimentos na fila, mas não têm e-mail ou portal configurado: <strong>${missingEmails.join(', ')}</strong>. Ajuste na aba Parâmetros.</p>
+            <p style="margin: 0; color: #b91c1c; font-size: 0.8rem;">As seguintes ${this.T.orgs} possuem movimentos na fila, mas não têm e-mail ou portal configurado: <strong>${missingEmails.join(', ')}</strong>. Ajuste na aba Parâmetros.</p>
           </div>
         </div>
       `;
@@ -4070,7 +4117,7 @@ const CompromissarioApp = {
 
       html += `
         <div style="margin-bottom: 12px; border: 1px solid ${barBorder}; border-radius: 8px; overflow: hidden; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.02);">
-          <div style="padding: 12px 15px; background: ${barHeadBg}; border-bottom: 1px solid ${barHeadBorder}; cursor: pointer; display: flex; justify-content: space-between; align-items: center;" onclick="CompromissarioApp.toggleAccordion('${accId}')">
+          <div style="padding: 12px 15px; background: ${barHeadBg}; border-bottom: 1px solid ${barHeadBorder}; cursor: pointer; display: flex; justify-content: space-between; align-items: center;" onclick="${this.G}.toggleAccordion('${accId}')">
             <h4 style="margin: 0; font-size: 0.95rem; color: ${barTitle}; display: flex; align-items: center; gap: 8px;">
               <i data-lucide="${barIcon}" style="width: 16px; color: ${barIconColor};"></i> ${cityName}
             </h4>
@@ -4082,8 +4129,8 @@ const CompromissarioApp = {
           <div id="${accId}" style="display: ${isOpen ? 'block' : 'none'};">
             ${(configs[this.normalizeCityKey(cityName)] && configs[this.normalizeCityKey(cityName)].agrupar) ? `
               <div style="padding: 12px 15px; background: #f0fdf4; border-bottom: 1px solid #e2e8f0; text-align: right; display: flex; justify-content: space-between; align-items: center;">
-                <span style="font-size: 0.8rem; color: #166534; font-weight: 600;"><i data-lucide="info" style="width: 14px; vertical-align: middle;"></i> Modo de Envio em Lote ativado para esta cidade.</span>
-                <button onclick="CompromissarioApp.sendGroupedEmail('${cityName}')" style="background: #105436; color: #fff; border: none; border-radius: 6px; padding: 8px 15px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background 0.2s;" onmouseover="this.style.background='#166534'" onmouseout="this.style.background='#105436'" title="Abre a comunicação em lote">
+                <span style="font-size: 0.8rem; color: #166534; font-weight: 600;"><i data-lucide="info" style="width: 14px; vertical-align: middle;"></i> Modo de Envio em Lote ativado.</span>
+                <button onclick="${this.G}.sendGroupedEmail('${cityName}')" style="background: #105436; color: #fff; border: none; border-radius: 6px; padding: 8px 15px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background 0.2s;" onmouseover="this.style.background='#166534'" onmouseout="this.style.background='#105436'" title="Abre a comunicação em lote">
                   <i data-lucide="${this.cityUsesPortal(this.configOfCity(cityName)) ? 'external-link' : 'file-spreadsheet'}" style="width: 16px;"></i> ${this.cityUsesPortal(this.configOfCity(cityName)) ? 'Gerar Planilha e Acessar Portal' : 'Gerar Planilha e Notificar Todos'}
                 </button>
               </div>
@@ -4094,7 +4141,7 @@ const CompromissarioApp = {
         const empRows = empMap[empLabel] || [];
         const trocaN = empRows.filter((m) => m._movementType === 'Troca').length;
         html += `
-          <div style="padding: 10px 15px 8px; background: #f1f5f9; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+          <div style="padding: 10px 15px 8px; background: #f1f5f9; border-top: 1px solid #e2e8f0; display: ${this.SUBGRUPO_EMP || empLabels.length > 1 ? 'flex' : 'none'}; justify-content: space-between; align-items: center; gap: 10px;">
             <div style="font-size: 0.82rem; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px;">
               <i data-lucide="map-pin" style="width: 14px; color: #105436;"></i>
               ${this.escHtml(empLabel)}
@@ -4170,7 +4217,7 @@ const CompromissarioApp = {
             <div><strong>Agrupar em planilha:</strong> ${cfg.agrupar ? 'Sim' : 'Não'}</div>
           </div>
           <div style="padding:12px 18px;border-top:1px solid #e2e8f0;text-align:right;">
-            <button type="button" class="btn btn-primary" onclick='document.getElementById("comp-city-view-modal").remove();CompromissarioApp.openCityConfig(${cityJs},"edit")'>Editar</button>
+            <button type="button" class="btn btn-primary" onclick='document.getElementById("comp-city-view-modal").remove();${this.G}.openCityConfig(${cityJs},"edit")'>Editar</button>
           </div>
         </div>
       </div>`);
@@ -4242,7 +4289,7 @@ const CompromissarioApp = {
     const opts = o || {};
     const existing = document.getElementById('comp-portal-proto-modal');
     if (existing) existing.remove();
-    const city = String(opts.cityName || '').trim() || 'prefeitura';
+    const city = String(opts.cityName || '').trim() || this.T.org;
     const unidade = String(opts.unitLabel || '').trim();
     const qtd = Number(opts.qtd) || 1;
     const prev = String(opts.protocol || '').trim();
@@ -4255,7 +4302,7 @@ const CompromissarioApp = {
           </div>
           <div style="padding:18px 20px;display:flex;flex-direction:column;gap:12px;">
             <p class="comp-pref-help" style="margin:0;">
-              Esta prefeitura exige protocolo no site.
+              Esta ${this.T.org} exige protocolo no site.
               ${unidade ? ('Unidade: <strong>' + this.escHtml(unidade) + '</strong>.') : ''}
               ${qtd > 1 ? ('Serão registrados <strong>' + qtd + '</strong> movimentos no Follow-up com o mesmo protocolo.') : ''}
               Informe o número do protocolo para concluir a notificação.
@@ -4345,7 +4392,7 @@ const CompromissarioApp = {
               <span class="moura-switch-text">Usa portal online</span>
             </label>
             <div id="email-field-${sid}" style="display:${usePortal ? 'none' : 'block'};">
-              <label class="tvig-comp-label" for="cfg-email-${sid}">E-mail da prefeitura</label>
+              <label class="tvig-comp-label" for="cfg-email-${sid}">E-mail da ${this.T.org}</label>
               <input type="text" id="cfg-email-${sid}" class="form-control comp-cfg-input" placeholder="Digite o e-mail (ex.: protocolo@cidade.sp.gov.br)" value="${this.escHtml(emailVal)}" autocomplete="off" spellcheck="false">
             </div>
             <div id="portal-fields-${sid}" style="display:${usePortal ? 'grid' : 'none'};gap:14px;">
@@ -4366,7 +4413,7 @@ const CompromissarioApp = {
               <input type="checkbox" id="cfg-req-${sid}" ${cityCfg.reqEspecial ? 'checked' : ''} style="accent-color:#105436;width:16px;height:16px;"
                 onchange="document.getElementById('cfg-btn-tpl-${sid}').style.display=this.checked?'inline-flex':'none'">
               Exige requerimento
-              <button type="button" id="cfg-btn-tpl-${sid}" class="btn btn-outline" style="display:${cityCfg.reqEspecial ? 'inline-flex' : 'none'};padding:4px 8px;font-size:0.72rem;" onclick="CompromissarioApp.editTemplate('${esc.replace(/'/g, '&#39;')}')">Editar padrão</button>
+              <button type="button" id="cfg-btn-tpl-${sid}" class="btn btn-outline" style="display:${cityCfg.reqEspecial ? 'inline-flex' : 'none'};padding:4px 8px;font-size:0.72rem;" onclick="${this.G}.editTemplate('${esc.replace(/'/g, '&#39;')}')">Editar padrão</button>
             </label>
             <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;color:#334155;font-weight:600;">
               <input type="checkbox" id="cfg-agrupar-${sid}" ${cityCfg.agrupar ? 'checked' : ''} style="accent-color:#105436;width:16px;height:16px;">
@@ -4375,7 +4422,7 @@ const CompromissarioApp = {
           </div>
           <div class="tvig-editor-foot">
             <button type="button" class="btn btn-cancel" onclick="document.getElementById('comp-config-modal').remove()">Cancelar</button>
-            <button type="button" class="btn btn-primary" onclick="CompromissarioApp.saveConfigModal()">Salvar</button>
+            <button type="button" class="btn btn-primary" onclick="${this.G}.saveConfigModal()">Salvar</button>
           </div>
         </div>
       </div>
@@ -4406,7 +4453,7 @@ const CompromissarioApp = {
       return;
     }
     const sid = this.cfgSid(cityKey);
-    const q = (id) => modal.querySelector('#' + id) || document.getElementById(id);
+    const q = (id) => modal.querySelector('#' + id) || this.el(id);
     const emailEl = q('cfg-email-' + sid);
     const reqEl = q('cfg-req-' + sid);
     const agruparEl = q('cfg-agrupar-' + sid);
@@ -4424,7 +4471,7 @@ const CompromissarioApp = {
       return;
     }
     if (!hasPortal && !email) {
-      alert('Informe o e-mail da prefeitura antes de salvar.');
+      alert('Informe o e-mail da ' + this.T.org + ' antes de salvar.');
       if (emailEl) emailEl.focus();
       return;
     }
@@ -4452,7 +4499,7 @@ const CompromissarioApp = {
     configs[cityKey] = nextCfg;
 
     try {
-      localStorage.setItem('crm_compromissario_configs', JSON.stringify(configs));
+      localStorage.setItem(this.CFG_LS_KEY, JSON.stringify(configs));
       await this.persistConfigs(configs, true);
       // Regrava após o merge da nuvem para não perder o e-mail (ex.: Piraju).
       const after = this.loadConfigs();
@@ -4460,7 +4507,7 @@ const CompromissarioApp = {
       if (!String((after[cityKey] && after[cityKey].email) || '').trim() && nextCfg.email) {
         after[cityKey] = Object.assign({}, after[cityKey], { email: nextCfg.email, hasPortal: false, updatedAt: Date.now() });
       }
-      localStorage.setItem('crm_compromissario_configs', JSON.stringify(after));
+      localStorage.setItem(this.CFG_LS_KEY, JSON.stringify(after));
       const saved = after[cityKey] || {};
       if (!this.cityIsConfigured(saved)) {
         alert('O e-mail não ficou gravado. Digite de novo (não use só o texto cinza do campo) e clique em Salvar.');
@@ -4487,8 +4534,8 @@ const CompromissarioApp = {
   },
 
   toggleAccordion(id) {
-    const el = document.getElementById(id);
-    const icon = document.getElementById('icon-' + id);
+    const el = this.el(id);
+    const icon = this.el('icon-' + id);
     if (!el) return;
     if (el.style.display === 'none') {
       el.style.display = 'block';
@@ -4505,7 +4552,7 @@ const CompromissarioApp = {
   onDragOver(e, id) {
     e.preventDefault();
     e.stopPropagation();
-    const el = document.getElementById(`comp-drop-${id}`);
+    const el = this.el(`comp-drop-${id}`);
     if(el) {
       el.style.borderColor = '#3b82f6';
       el.style.background = '#eff6ff';
@@ -4557,12 +4604,12 @@ const CompromissarioApp = {
       return;
     }
     if ((c._movementType || c._operationType) === 'Cessão' && !this.movementHasPdf(c)) {
-      alert('Anexe o PDF da cessão de direitos antes de notificar a prefeitura.');
+      alert('Anexe o PDF da cessão de direitos antes de notificar a ' + this.T.org + '.');
       return;
     }
 
     if (this.isMovementNotified(c)) {
-      if (!confirm("Este contrato já foi notificado à prefeitura. Deseja notificar de novo?")) {
+      if (!confirm('Este contrato já foi notificado à ' + this.T.org + '. Deseja notificar de novo?')) {
         return;
       }
     }
@@ -4616,7 +4663,7 @@ const CompromissarioApp = {
     // Portal: exige nº de protocolo antes de concluir; já vai preenchido no Follow-up.
     if (portalUrl) {
       if (hasSpecialReq) {
-        alert('A prefeitura de ' + cityName + ' exige REQUERIMENTO ESPECIAL. Gere e anexe no portal junto com o PDF.');
+        alert('A ' + this.T.org + ' de ' + cityName + ' exige REQUERIMENTO ESPECIAL. Gere e anexe no portal junto com o PDF.');
       }
       this.openPortalProtocolModal({
         cityName,
@@ -4627,7 +4674,7 @@ const CompromissarioApp = {
         onConfirm: (protocol) => {
           this.downloadMovementFiles(c);
           this.state.notifiedContracts[id] = true;
-          localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
+          localStorage.setItem(this.NOTIFIED_LS_KEY, JSON.stringify(this.state.notifiedContracts));
           this.recordFollowup(c, {
             channel: 'portal',
             protocol,
@@ -4731,7 +4778,7 @@ Botucatu, [DATA]
       .replace(/\[TIPO_OPERACAO\]/g, textOp)}</textarea>
           </div>
           <div style="padding: 15px 20px; border-top: 1px solid #e2e8f0; text-align: right; background: #f8fafc; border-radius: 0 0 8px 8px; display: flex; justify-content: flex-end; gap: 10px;">
-            <button onclick="CompromissarioApp.copyRequirement()" style="padding: 8px 20px; background: #10b981; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 6px;">
+            <button onclick="${this.G}.copyRequirement()" style="padding: 8px 20px; background: #10b981; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 6px;">
               <i data-lucide="copy" style="width: 16px;"></i> Copiar Texto
             </button>
           </div>
@@ -4759,12 +4806,12 @@ Botucatu, [DATA]
       .filter((c) => this.movementNeedsPrefectureNotify(c));
 
     if (groupContracts.length === 0) {
-      alert('Não há movimentos desta cidade que precisem ser notificados à prefeitura.');
+      alert('Não há movimentos que precisem ser notificados à ' + this.T.org + '.');
       return;
     }
     const missingCessaoPdf = groupContracts.filter((c) => (c._movementType || c._operationType) === 'Cessão' && !this.movementHasPdf(c));
     if (missingCessaoPdf.length) {
-      alert('Anexe o PDF da cessão de direitos em ' + missingCessaoPdf.length + ' movimento(s) antes de notificar a prefeitura.');
+      alert('Anexe o PDF da cessão de direitos em ' + missingCessaoPdf.length + ' movimento(s) antes de notificar a ' + this.T.org + '.');
       return;
     }
 
@@ -4808,7 +4855,7 @@ Botucatu, [DATA]
 
     if (portalUrl) {
       if (hasSpecialReq) {
-        alert('A prefeitura de ' + cityName + ' exige REQUERIMENTO ESPECIAL. Gere e anexe no portal.');
+        alert('A ' + this.T.org + ' de ' + cityName + ' exige REQUERIMENTO ESPECIAL. Gere e anexe no portal.');
       }
       this.openPortalProtocolModal({
         cityName,
@@ -4829,7 +4876,7 @@ Botucatu, [DATA]
               notifiedAt: agora
             });
           });
-          localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
+          localStorage.setItem(this.NOTIFIED_LS_KEY, JSON.stringify(this.state.notifiedContracts));
           this.renderTable();
         }
       });
@@ -4871,12 +4918,12 @@ Botucatu, [DATA]
   async enviarEmailPrefeitura(o) {
     const para = String(o.para || '').trim();
     if (!para) {
-      alert(`A prefeitura de ${o.cidade} não tem e-mail configurado. Defina na aba Parâmetros.`);
+      alert(`A ${this.T.org} de ${o.cidade} não tem e-mail configurado. Defina na aba Parâmetros.`);
       return;
     }
     // Se "Para" veio como URL do portal, não confirma e-mail — o fluxo certo é o modal de protocolo.
     if (this.looksLikeUrl(para)) {
-      alert('A prefeitura de ' + o.cidade + ' usa portal online. Clique em Notificar/Portal e informe o número de protocolo.');
+      alert('A ' + this.T.org + ' de ' + o.cidade + ' usa portal online. Clique em Notificar/Portal e informe o número de protocolo.');
       return;
     }
     const arquivos = (o.arquivos || []).filter((a) => a && a.blob);
@@ -4887,7 +4934,7 @@ Botucatu, [DATA]
     }
     const semPdf = (o.contratos || []).filter((c) => !this.movementHasPdf(c)).length;
     const linhas = [
-      'Enviar o e-mail para a prefeitura de ' + o.cidade + '?',
+      'Enviar o e-mail para a ' + this.T.org + ' de ' + o.cidade + '?',
       '',
       'De: recebimentos@mouraleite.com.br',
       'Para: ' + para,
@@ -4895,7 +4942,7 @@ Botucatu, [DATA]
       'Anexos: ' + (arquivos.length ? arquivos.map((a) => a.nome).join(', ') : 'nenhum')
     ];
     if (semPdf) linhas.push('', '⚠️ ' + semPdf + ' movimento(s) sem PDF carregado. Eles vão sem o documento.');
-    if (o.requerimento) linhas.push('', '⚠️ A prefeitura de ' + o.cidade + ' exige REQUERIMENTO ESPECIAL. Ele não vai neste e-mail: gere e envie à parte.');
+    if (o.requerimento) linhas.push('', '⚠️ A ' + this.T.org + ' de ' + o.cidade + ' exige REQUERIMENTO ESPECIAL. Ele não vai neste e-mail: gere e envie à parte.');
     if (!confirm(linhas.join('\n'))) return;
 
     const id = 'cp-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 10);
@@ -4918,7 +4965,7 @@ Botucatu, [DATA]
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify({
-          acao: 'enviar', id, cidade: o.cidade, competencia: this.competenciaValue(), para, assunto: o.assunto, texto: o.texto, anexos,
+          acao: 'enviar', id, destino: this.DESTINO, cidade: o.cidade, competencia: this.competenciaValue(), para, assunto: o.assunto, texto: o.texto, anexos,
           itens: (o.contratos || []).map((c) => ({ id: String(c.id), unidade: this.unitNameOf(c) || '', tipo: c._movementType || c._operationType || '' }))
         })
       });
@@ -4930,14 +4977,14 @@ Botucatu, [DATA]
         this.state.notifiedContracts[c.id] = true;
         this.recordFollowup(c, { channel: 'email', city: o.cidade, status: 'aguardando', envioId: id, emailPara: para, notifiedAt: agora });
       });
-      localStorage.setItem('crm_compromissario_notified', JSON.stringify(this.state.notifiedContracts));
+      localStorage.setItem(this.NOTIFIED_LS_KEY, JSON.stringify(this.state.notifiedContracts));
       this.state.envios = Object.assign(this.state.envios || {}, { [id]: j.envio || {} });
       this._enviosHydratedMonth = '';
       this._enviosHydratedAt = 0;
       this.renderTable();
       alert(j.remetenteLiberado === false
         ? 'E-mail enviado, mas pela caixa padrão do Integra (' + (j.remetente || '') + '), com a recebimentos@ em cópia: a recebimentos@ ainda não está liberada para envio pelo Integra.\n' + (j.motivoPadrao || '')
-        : 'E-mail enviado para a prefeitura de ' + o.cidade + ' pela recebimentos@mouraleite.com.br. Acompanhe no Follow-up.');
+        : 'E-mail enviado para a ' + this.T.org + ' de ' + o.cidade + ' pela recebimentos@mouraleite.com.br. Acompanhe no Follow-up.');
     } catch (e) {
       alert('O e-mail não foi enviado: ' + ((e && e.message) || e));
     }
@@ -4981,7 +5028,7 @@ Botucatu, [DATA]`;
             <textarea id="comp-tpl-text" style="width: 100%; height: 350px; padding: 15px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: 'Times New Roman', serif; font-size: 0.95rem; resize: vertical; line-height: 1.5;">${templateText}</textarea>
           </div>
           <div style="padding: 15px 20px; border-top: 1px solid #e2e8f0; text-align: right; background: #f8fafc; border-radius: 0 0 8px 8px;">
-            <button onclick="CompromissarioApp.saveTemplate('${city}')" style="padding: 8px 20px; background: #105436; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">Salvar Padrão</button>
+            <button onclick="${this.G}.saveTemplate('${city}')" style="padding: 8px 20px; background: #105436; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">Salvar Padrão</button>
           </div>
         </div>
       </div>
@@ -5008,6 +5055,189 @@ Botucatu, [DATA]`;
   }
 };
 
+/* 10/12/2026: Associações usa o mesmo fluxo da Prefeitura (competência, cessões, notificar e follow-up), só com
+   os loteamentos fechados (tipo do centro de custo "Loteamento Fechado"). Cada loteamento tem o e-mail ou portal
+   da sua associação; parâmetros, notificados e follow-up ficam separados dos da prefeitura. */
+const CompromissarioAssocApp = Object.assign(Object.create(CompromissarioApp), {
+  G: 'CompromissarioAssocApp',
+  CFG_LS_KEY: 'crm_compromissario_assoc_configs',
+  NOTIFIED_LS_KEY: 'crm_compromissario_assoc_notified',
+  FOLLOW_LS_KEY: 'crm_compromissario_assoc_followup_v1',
+  ROOT_ID: 'compromissario-associacoes-root',
+  DESTINO: 'associacao',
+  SUBGRUPO_EMP: false,
+  T: { org: 'associação', orgs: 'associações', Org: 'Associação', Orgs: 'Associações', grupo: 'Loteamento', grupos: 'Loteamentos' },
+  state: compromissarioInitialState(),
+
+  ccIsLoteamentoFechado(enterpriseId, unitName) {
+    const id = String(enterpriseId == null ? '' : enterpriseId).trim();
+    if (!id || typeof window.nexCcConfig !== 'function') return false;
+    const cfg = window.nexCcConfig(id, unitName || '') || {};
+    return String(cfg.tipo_cc || '') === 'Loteamento Fechado';
+  },
+
+  /** Rótulo do loteamento (chave dos parâmetros da associação): "13600 - BOTUCATU - RESERVA CENTRAL PARQUE". */
+  loteamentoLabel(enterpriseId, fallbackName) {
+    const id = String(enterpriseId == null ? '' : enterpriseId).trim();
+    const cc = id ? this.findCostCenter(id) : null;
+    const name = String((cc && (cc.name || cc.nome)) || fallbackName || '').trim();
+    if (!id) return name.toUpperCase();
+    const semId = name.replace(new RegExp('^' + id + '\\s*-\\s*'), '').trim();
+    return (semId ? id + ' - ' + semId : id).toUpperCase();
+  },
+
+  /** Loteamentos fechados com unidade vendida, por cidade. */
+  listLoteamentosFechados() {
+    const list = (window.AppState && Array.isArray(window.AppState.cachedCostCenters))
+      ? window.AppState.cachedCostCenters
+      : [];
+    const comContrato = (this._ccComContrato && this._ccComContrato.ids.size) ? this._ccComContrato.ids : null;
+    const out = [];
+    list.forEach((cc) => {
+      const id = String((cc && cc.id) || '').trim();
+      if (!/^\d+$/.test(id)) return;
+      if (!this.ccIsLoteamentoFechado(id)) return;
+      if (comContrato && !comContrato.has(id)) return;
+      const name = String(cc.name || cc.nome || '').trim();
+      out.push({
+        id,
+        label: this.loteamentoLabel(id, name),
+        city: this.cityFromEnterprise(name) || this.cityFromEnterprise(id + ' - ' + name) || ''
+      });
+    });
+    return out.sort((a, b) => a.city.localeCompare(b.city, 'pt-BR') || Number(a.id) - Number(b.id));
+  },
+
+  /** Destinos da tela (no lugar das cidades): os loteamentos fechados e os já parametrizados. */
+  getCitiesWithAssignedOperator() {
+    const labels = new Map();
+    this.listLoteamentosFechados().forEach((l) => labels.set(this.normalizeCityKey(l.label), l.label));
+    Object.entries(this.loadConfigs() || {}).forEach(([key, cfg]) => {
+      if (!labels.has(key) && this.cityIsConfigured(cfg)) labels.set(key, String((cfg && cfg.label) || key).toUpperCase());
+    });
+    return Array.from(labels.values()).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+  },
+
+  cityOfContract(c) {
+    if (!c) return '';
+    if (c.enterpriseId != null && c.enterpriseId !== '') return this.loteamentoLabel(c.enterpriseId, c.enterpriseName);
+    return this.enterpriseLabel(c).toUpperCase();
+  },
+
+  shouldNotifyContract(c) {
+    if (!c) return false;
+    const unitName = (c.salesContractUnits && c.salesContractUnits[0] && c.salesContractUnits[0].name) || '';
+    if (!this.ccIsLoteamentoFechado(c.enterpriseId, unitName)) return false;
+    return CompromissarioApp.shouldNotifyContract.call(this, c);
+  },
+
+  buildCessaoMovements(monthVal) {
+    return CompromissarioApp.buildCessaoMovements.call(this, monthVal)
+      .filter((m) => this.ccIsLoteamentoFechado(m.enterpriseId, m._unitName));
+  },
+
+  /** Centros de custo e contratos do estoque, para listar os loteamentos fechados. */
+  ensureBasesAssoc() {
+    if (this._carregandoBasesAssoc) return;
+    const temCc = !!(window.AppState && Array.isArray(window.AppState.cachedCostCenters) && window.AppState.cachedCostCenters.length);
+    if (temCc && this._ccComContrato) return;
+    this._carregandoBasesAssoc = true;
+    const tarefas = [this.carregarBasesPrefeitura().catch(() => {})];
+    if (!temCc && window.SiengeApiService && typeof window.SiengeApiService.getCostCenters === 'function') {
+      tarefas.push(window.SiengeApiService.getCostCenters().then((lista) => {
+        if (window.AppState && Array.isArray(lista) && lista.length) window.AppState.cachedCostCenters = lista;
+      }).catch((e) => console.warn('[Compromissário] centros de custo', e)));
+    }
+    Promise.all(tarefas).finally(() => {
+      this._carregandoBasesAssoc = false;
+      if ((this.state.uiTab || 'parametros') === 'parametros') this.renderParametrosTab();
+    });
+  },
+
+  renderParametrosTab() {
+    const host = this.el('comp-pref-tab-body');
+    if (!host) return;
+    this.ensureBasesAssoc();
+    const month = this.competenciaValue();
+    const lots = this.listLoteamentosFechados();
+    const missing = lots.filter((l) => !this.cityIsConfigured(this.configOfCity(l.label)));
+    const carregando = !!this._carregandoBasesAssoc;
+    const rows = lots.map((l) => {
+      const cfg = this.configOfCity(l.label);
+      const ok = this.cityIsConfigured(cfg);
+      const how = this.cityNotifyLabel(cfg);
+      const detail = this.cityNotifyDetail(cfg);
+      const labelJs = JSON.stringify(l.label);
+      return `
+        <tr>
+          <td class="cc-nome"><strong>${this.escHtml(l.city || '—')}</strong></td>
+          <td class="cc-nome" title="${this.escHtml(l.label)}">${this.escHtml(l.label)}</td>
+          <td><span class="comp-pref-pill ${ok ? 'is-ok' : 'is-warn'}">${this.escHtml(how)}</span></td>
+          <td class="${ok ? '' : 'comp-pref-sem'}" title="${this.escHtml(detail)}">${this.escHtml(detail)}</td>
+          <td class="is-right">
+            <button type="button" class="tvig-ico" title="Visualizar" onclick='${this.G}.openCityConfig(${labelJs},"view")'>
+              <i data-lucide="eye" style="width:15px;height:15px;"></i>
+            </button>
+            <button type="button" class="tvig-ico" title="Editar" onclick='${this.G}.openCityConfig(${labelJs},"edit")'>
+              <i data-lucide="pencil" style="width:15px;height:15px;"></i>
+            </button>
+          </td>
+        </tr>`;
+    }).join('');
+    const okCount = lots.length - missing.length;
+    const vazio = carregando
+      ? 'Carregando os loteamentos fechados…'
+      : 'Nenhum loteamento fechado encontrado. Marque o tipo "Loteamento Fechado" no Centro de Custo.';
+
+    host.innerHTML = `
+      <div class="cc-toolbar">
+        <div class="tvig-filter-slot tvig-comp-slot">
+          <label class="tvig-comp-label" for="comp-pref-month">Mês de referência</label>
+          <input type="month" id="comp-pref-month" class="tvig-comp-input" value="${this.escHtml(month)}"
+            min="2020-01" max="2099-12"
+            onchange="${this.G}.onMonthChange()">
+        </div>
+        <button type="button" class="btn btn-primary cc-atualizar" ${month ? '' : 'disabled'}
+          onclick="${this.G}.avancarBuscarLancamentos()">
+          Avançar <i data-lucide="arrow-right" style="width:14px;height:14px;"></i>
+        </button>
+        <div class="cc-toolbar-actions">
+          ${lots.length ? `<span class="comp-pref-pill is-ok">${okCount} configurada(s)</span>` : ''}
+          ${missing.length ? `<span class="comp-pref-pill is-warn">${missing.length} sem configuração</span>` : ''}
+        </div>
+      </div>
+      ${missing.length ? `
+        <div class="comp-pref-alert">
+          <strong>Loteamentos sem e-mail da associação:</strong> ${this.escHtml(missing.map((l) => l.label).join(', '))}.
+          Defina o e-mail ou portal antes de notificar.
+        </div>` : ''}
+      <p class="comp-pref-help" style="margin:0 0 10px;">Só os loteamentos fechados de cada cidade (tipo <strong>Loteamento Fechado</strong> no Centro de Custo). Informe o e-mail ou portal da associação de cada um.</p>
+      ${lots.length ? `
+        <div class="cc-scroll">
+          <table class="cc-table comp-pref-table">
+            <colgroup>
+              <col style="width:16%"><col style="width:30%"><col style="width:150px"><col><col style="width:84px">
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Cidade</th>
+                <th>Loteamento</th>
+                <th>Forma de notificar</th>
+                <th>Destino</th>
+                <th class="is-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>` : `<p style="color:#64748b;margin:0;">${this.escHtml(vazio)}</p>`}
+    `;
+    if (window.lucide) window.lucide.createIcons();
+  }
+});
+
+window.CompromissarioApp = CompromissarioApp;
+window.CompromissarioAssocApp = CompromissarioAssocApp;
+
 // Auto-init when document ready or tab switched
 document.addEventListener('DOMContentLoaded', () => {
   CompromissarioApp.init();
@@ -5016,5 +5246,7 @@ document.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('tabChanged', (e) => {
   if (e.detail === 'compromissario_prefeitura') {
     CompromissarioApp.init();
+  } else if (e.detail === 'compromissario_associacoes') {
+    CompromissarioAssocApp.init();
   }
 });
