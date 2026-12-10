@@ -9,7 +9,7 @@
 (function () {
   "use strict";
 
-  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", emp: "", graficos: [], catAberta: "", mostrarTudo: false, notas: {}, zip: "", zipTxt: "", gv: null, autoRefeito: false };
+  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", emp: "", graficos: [], notas: {}, zip: "", zipTxt: "", gv: null, autoRefeito: false, aba: "resumo", f: null, painel: "", buscaCred: "", mostrarPag: 40 };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const rs = (n) => num(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -145,44 +145,106 @@
       </div>`;
   }
 
-  function htmlCategorias(e) {
-    const cats = (e.categorias || []).map((c) => (Array.isArray(c.pagamentos) || c.realizado != null ? c : { nome: c.nome, realizado: c.valor, comprometido: 0, antigo: true }))
-      .filter((c) => num(c.realizado) > 0 || num(c.comprometido) > 0);
-    if (!cats.length) return "";
-    const total = cats.reduce((t, c) => t + num(c.realizado), 0) || 1;
-    const maior = Math.max(1, ...cats.map((c) => num(c.realizado)));
-    const visiveis = est.mostrarTudo ? cats : cats.slice(0, 5);
-    const linha = (c) => {
-      const aberta = est.catAberta === c.nome;
-      return `<div class="mk-conta${aberta ? " aberta" : ""}">
-        <button type="button" class="mk-conta-btn" data-cat="${esc(c.nome)}">
-          <div class="mk-conta-top"><span>${esc(c.nome)}</span><b>${mi(c.realizado)}</b></div>
-          <div class="mk-conta-barra"><i style="width:${(num(c.realizado) / maior * 100).toFixed(1)}%"></i></div>
-          <small>${pct(num(c.realizado) / total * 100)} do gasto${num(c.comprometido) ? " · + " + mi(c.comprometido) + " comprometido" : ""} · ${c.antigo ? "pagamentos" : (c.pagamentos || []).length + " pagamento(s)"} ${aberta ? "▴" : "▾"}</small>
-        </button>
-        ${aberta ? htmlPagamentos(c) : ""}
-      </div>`;
-    };
-    return `<div class="card"><div class="vd-tit">Gasto por plano financeiro</div>
-      ${visiveis.map(linha).join("")}
-      ${cats.length > 5 ? `<button type="button" class="mk-mais" id="mk-mais">${est.mostrarTudo ? "Mostrar só as 5 maiores" : "Mostrar mais (" + (cats.length - 5) + ")"}</button>` : ""}
-      <small class="ob-nota">Toque numa conta para ver os pagamentos e baixar as notas.</small></div>`;
+  /* 10/12/2026: aba Gastos. Filtros: plano financeiro (vários), credor (vários), período (de/até) e ordem
+     (data ou valor). As barras por plano e a lista de pagamentos seguem os filtros. */
+  const filtroVazio = () => ({ planos: [], credores: [], de: "", ate: "", ordem: "data", dir: -1 });
+  const filtro = () => est.f || (est.f = filtroVazio());
+  const contas = (e) => (e.categorias || []).map((c) => (Array.isArray(c.pagamentos) || c.realizado != null ? c : { nome: c.nome, realizado: c.valor, comprometido: 0, antigo: true }))
+    .filter((c) => num(c.realizado) > 0 || num(c.comprometido) > 0);
+  // Todos os pagamentos do empreendimento: { p (formato curto), plano }.
+  const todosPags = (e) => contas(e).flatMap((c) => (c.pagamentos || []).map((p) => ({ p, plano: c.nome })));
+  function filtrar(e, semPlano, semCred) {
+    const f = filtro();
+    return todosPags(e).filter(({ p, plano }) =>
+      (semPlano || !f.planos.length || f.planos.includes(plano)) &&
+      (semCred || !f.credores.length || f.credores.includes(p[3] || "Sem fornecedor")) &&
+      (!f.de || String(p[2]) >= f.de) && (!f.ate || String(p[2]).slice(0, 10) <= f.ate));
+  }
+  const temFiltro = () => { const f = filtro(); return !!(f.planos.length || f.credores.length || f.de || f.ate); };
+
+  function htmlPainel(e) {
+    const f = filtro();
+    if (est.painel === "planos") {
+      const cs = contas(e);
+      return `<div class="mk-painel"><div class="mk-painel-top"><b>Plano financeiro</b><button type="button" data-todos="planos">${f.planos.length ? "Limpar" : "Todos"}</button></div>
+        ${cs.map((c) => `<label class="mk-chk"><input type="checkbox" data-pl="${esc(c.nome)}" ${f.planos.includes(c.nome) ? "checked" : ""}><span>${esc(c.nome)}</span><small>${mi(c.realizado)}</small></label>`).join("")}
+        <button type="button" class="btn mk-painel-ok" data-fechar-painel>Pronto</button></div>`;
+    }
+    if (est.painel === "credores") {
+      return `<div class="mk-painel"><div class="mk-painel-top"><b>Credor</b><button type="button" data-todos="credores">${f.credores.length ? "Limpar" : "Todos"}</button></div>
+        <input type="search" class="mk-busca" id="mk-busca-cred" placeholder="Buscar credor" value="${esc(est.buscaCred)}">
+        <div id="mk-cred-lista">${htmlCredores(e)}</div>
+        <button type="button" class="btn mk-painel-ok" data-fechar-painel>Pronto</button></div>`;
+    }
+    return "";
+  }
+  function htmlCredores(e) {
+    const f = filtro(), por = {};
+    // A lista de credores segue plano e período, mas não o próprio filtro de credor (para dar para marcar vários).
+    filtrar(e, false, true).forEach(({ p }) => { const k = p[3] || "Sem fornecedor"; por[k] = (por[k] || 0) + num(p[6]); });
+    f.credores.forEach((k) => { if (!(k in por)) por[k] = 0; });
+    const b = dobra(est.buscaCred);
+    const l = Object.keys(por).filter((k) => !b || dobra(k).includes(b) || f.credores.includes(k))
+      .sort((a, c) => (f.credores.includes(c) - f.credores.includes(a)) || por[c] - por[a]);
+    return l.length ? l.map((k) => `<label class="mk-chk"><input type="checkbox" data-cr="${esc(k)}" ${f.credores.includes(k) ? "checked" : ""}><span>${esc(k)}</span><small>${mi(por[k])}</small></label>`).join("")
+      : `<p class="mk-pag-vazio">Nenhum credor encontrado.</p>`;
   }
 
-  function htmlPagamentos(c) {
-    if (c.antigo) return `<p class="mk-pag-vazio">${est.recalculando ? "Atualizando a lista de pagamentos no servidor…" : "A lista de pagamentos chega na próxima atualização. Toque em Atualizar lá em cima."}</p>`;
-    const pags = c.pagamentos || [];
-    if (!pags.length) return `<p class="mk-pag-vazio">Nenhum pagamento ainda; só valores comprometidos.</p>`;
+  function htmlGastos(e) {
+    const cs = contas(e);
+    if (!cs.length) return `<div class="card"><p class="mk-pag-vazio">Nenhum gasto de marketing ainda.</p></div>`;
+    if (cs.some((c) => c.antigo)) return `<div class="card"><div class="vd-tit">Gasto por plano financeiro</div>
+      ${cs.map((c) => `<div class="mk-conta-top"><span>${esc(c.nome)}</span><b>${mi(c.realizado)}</b></div>`).join("")}
+      <p class="mk-pag-vazio">${est.recalculando ? "Atualizando a lista de pagamentos no servidor…" : "A lista de pagamentos chega na próxima atualização. Toque em Atualizar lá em cima."}</p></div>`;
+    const f = filtro();
+    const lista = filtrar(e);
+    const total = lista.reduce((t, x) => t + num(x.p[6]), 0);
+    const ord = lista.slice().sort((a, b) => f.ordem === "valor"
+      ? f.dir * (num(a.p[6]) - num(b.p[6])) || String(b.p[2]).localeCompare(String(a.p[2]))
+      : f.dir * String(a.p[2]).localeCompare(String(b.p[2])) || num(b.p[6]) - num(a.p[6]));
+
+    // Barras por plano: seguem credor e período (não o filtro de plano, para dar para marcar outros).
+    const porPlano = {};
+    filtrar(e, true).forEach(({ p, plano }) => { porPlano[plano] = (porPlano[plano] || 0) + num(p[6]); });
+    const barras = cs.map((c) => ({ c, v: f.credores.length || f.de || f.ate ? (porPlano[c.nome] || 0) : num(c.realizado) })).filter((x) => x.v > 0 || (!f.credores.length && !f.de && !f.ate && num(x.c.comprometido) > 0));
+    const somaB = barras.reduce((t, x) => t + x.v, 0) || 1, maior = Math.max(1, ...barras.map((x) => x.v));
+    const semFiltroExtra = !f.credores.length && !f.de && !f.ate;
+
+    const rotSel = (l, todos) => !l.length ? todos : l.length === 1 ? l[0] : l.length + " selecionados";
+    const ordBtn = (k, t) => `<button type="button" class="${f.ordem === k ? "on" : ""}" data-ordem="${k}">${t}${f.ordem === k ? (f.dir < 0 ? " ↓" : " ↑") : ""}</button>`;
     const st = (t) => est.notas[t] || "";
-    return `<div class="mk-pags">
-      <button type="button" class="mk-zip" data-zip="${esc(c.nome)}">${est.zip === c.nome ? esc(est.zipTxt || "Baixando…") : "⬇ Baixar todas as notas (.zip)"}</button>
-      ${pags.map((p) => `<div class="mk-pag">
-        <div class="mk-pag-top"><b>${esc(p[3] || "Sem fornecedor")}</b><b>${rs2(p[6])}</b></div>
-        <div class="mk-pag-inf"><span>Pago ${dataBr(p[2])} · Título ${esc(p[0])}${p[1] ? "/" + esc(p[1]) : ""} · ${esc([p[4], p[5]].filter(Boolean).join(" ") || "sem documento")}</span>
-          <button type="button" class="mk-nota" data-nota="${esc(p[0])}" data-nome="${esc(nomeArquivo(p))}" ${st(p[0]) === "baixando" ? "disabled" : ""}>${st(p[0]) === "baixando" ? "…" : st(p[0]) === "sem" ? "sem nota" : st(p[0]) === "erro" ? "tentar de novo" : "Nota"}</button></div>
-      </div>`).join("")}
-    </div>`;
+    return `<div class="card mk-filtros">
+        <div class="mk-f-lin">
+          <button type="button" class="mk-f-sel${f.planos.length ? " on" : ""}" data-painel="planos"><small>Plano financeiro</small><b>${esc(rotSel(f.planos, "Todos"))}</b></button>
+          <button type="button" class="mk-f-sel${f.credores.length ? " on" : ""}" data-painel="credores"><small>Credor</small><b>${esc(rotSel(f.credores, "Todos"))}</b></button>
+        </div>
+        ${htmlPainel(e)}
+        <div class="mk-f-lin mk-f-datas">
+          <label><small>De</small><input type="date" id="mk-de" value="${esc(f.de)}"></label>
+          <label><small>Até</small><input type="date" id="mk-ate" value="${esc(f.ate)}"></label>
+        </div>
+        <div class="mk-f-ordem"><span>Ordenar</span>${ordBtn("data", "Data")}${ordBtn("valor", "Valor")}${temFiltro() ? `<button type="button" class="mk-f-limpar" id="mk-limpar">Limpar filtros</button>` : ""}</div>
+      </div>
+      <div class="card"><div class="vd-tit">Gasto por plano financeiro</div>
+        ${barras.map((x) => `<button type="button" class="mk-conta-btn mk-plano${f.planos.includes(x.c.nome) ? " on" : ""}" data-pl-barra="${esc(x.c.nome)}">
+          <div class="mk-conta-top"><span>${f.planos.includes(x.c.nome) ? "✓ " : ""}${esc(x.c.nome)}</span><b>${mi(x.v)}</b></div>
+          <div class="mk-conta-barra"><i style="width:${(x.v / maior * 100).toFixed(1)}%"></i></div>
+          <small>${pct(x.v / somaB * 100)} do gasto${semFiltroExtra && num(x.c.comprometido) ? " · + " + mi(x.c.comprometido) + " comprometido" : ""}</small>
+        </button>`).join("") || `<p class="mk-pag-vazio">Nada pago com esses filtros.</p>`}
+        <small class="ob-nota">Toque num plano para filtrar os pagamentos por ele.</small>
+      </div>
+      <div class="card mk-pags-card">
+        <div class="mk-pags-tit"><b>${lista.length} pagamento${lista.length === 1 ? "" : "s"}</b><b>${rs2(total)}</b></div>
+        ${lista.length ? `<button type="button" class="mk-zip" data-zip="1">${est.zip ? esc(est.zipTxt || "Baixando…") : "⬇ Baixar as notas destes pagamentos (.zip)"}</button>` : ""}
+        ${ord.slice(0, est.mostrarPag).map(({ p, plano }) => `<div class="mk-pag">
+          <div class="mk-pag-top"><b>${esc(p[3] || "Sem fornecedor")}</b><b>${rs2(p[6])}</b></div>
+          <div class="mk-pag-inf"><span>Pago ${dataBr(p[2])} · ${esc(plano)}<br>Título ${esc(p[0])}${p[1] ? "/" + esc(p[1]) : ""} · ${esc([p[4], p[5]].filter(Boolean).join(" ") || "sem documento")}</span>
+            <button type="button" class="mk-nota" data-nota="${esc(p[0])}" data-nome="${esc(nomeArquivo(p))}" ${st(p[0]) === "baixando" ? "disabled" : ""}>${st(p[0]) === "baixando" ? "…" : st(p[0]) === "sem" ? "sem nota" : st(p[0]) === "erro" ? "tentar de novo" : "Nota"}</button></div>
+        </div>`).join("") || `<p class="mk-pag-vazio">Nenhum pagamento com esses filtros.</p>`}
+        ${ord.length > est.mostrarPag ? `<button type="button" class="mk-mais" id="mk-mais-pag">Mostrar mais (${ord.length - est.mostrarPag})</button>` : ""}
+      </div>`;
   }
+  const dobra = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
   const rs2 = (n) => num(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   // Sem acento: o Chrome do Android perde o nome do arquivo baixado quando ele tem acento.
   const limpa = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
@@ -266,13 +328,14 @@
       document.head.appendChild(s);
     });
   }
-  async function baixarZip(cat) {
+  async function baixarZip() {
     if (est.zip) return;
     const e = empAtual();
-    const c = e && (e.categorias || []).find((x) => x.nome === cat);
-    if (!c) return;
+    if (!e) return;
+    const f = filtro();
+    const cat = f.planos.length === 1 ? f.planos[0] : temFiltro() ? "filtro" : "todas";
     const porTitulo = new Map();
-    (c.pagamentos || []).forEach((p) => { if (!porTitulo.has(String(p[0]))) porTitulo.set(String(p[0]), p); });
+    filtrar(e).forEach(({ p }) => { if (!porTitulo.has(String(p[0]))) porTitulo.set(String(p[0]), p); });
     const lista = [...porTitulo.values()];
     if (lista.length > 60 && !confirm(lista.length + " títulos: o download pode demorar alguns minutos. Continuar?")) return;
     est.zip = cat; est.zipTxt = "Preparando…"; pintarContas();
@@ -305,18 +368,20 @@
     }
   }
 
+  const ABAS = [["resumo", "Resumo"], ["gastos", "Gastos"], ["tempo", "No tempo"]];
   function htmlEmp(e, D) {
     const faltaEste = (D.faltam || []).some((x) => String(x.cc || x) === String(e.cc));
-    return `${faltaEste ? `<p class="mk-aviso">Ainda calculando este empreendimento. Os números se completam em instantes.</p>` : ""}
-      ${e.consumoPct == null ? `<p class="mk-aviso">Sem VGV ou % de marketing cadastrado: a verba fica zerada.</p>` : ""}
-      ${htmlVerba(e)}
-      ${htmlGauge(e)}
-      <div id="mk-contas">${htmlCategorias(e)}</div>
-      <div class="card"><div class="vd-tit">Custo ao longo do tempo</div><div class="mk-graf-box"><canvas id="mk-tempo"></canvas></div>
-        <small class="ob-nota">Barras: pago no mês. Linha: acumulado × verba.</small></div>
-      <details class="rk-regra"><summary>Como a conta é feita</summary>
-        Verba = VGV × % de marketing (Marketing › Configurações), contada desde a primeira despesa de marketing do empreendimento. Realizado = tudo o que foi pago desde então, com os impostos retidos. Comprometido = títulos em aberto e previsões; PPC e PCT que já viraram nota saem, porque o gasto passa a ser a nota. Disponível = verba − realizado − comprometido. Centro de custo de MARKETING entra inteiro; nos demais, só as contas do grupo 2.03.05 Marketing.
-      </details>
+    const corpo = est.aba === "gastos" ? `<div id="mk-contas">${htmlGastos(e)}</div>`
+      : est.aba === "tempo" ? `<div class="card"><div class="vd-tit">Custo ao longo do tempo</div><div class="mk-graf-box"><canvas id="mk-tempo"></canvas></div>
+          <small class="ob-nota">Barras: pago no mês. Linha: acumulado × verba.</small></div>
+        <details class="rk-regra"><summary>Como a conta é feita</summary>
+          Verba = VGV × % de marketing (Marketing › Configurações), contada desde a primeira despesa de marketing do empreendimento. Realizado = tudo o que foi pago desde então, com os impostos retidos. Comprometido = títulos em aberto e previsões; PPC e PCT que já viraram nota saem, porque o gasto passa a ser a nota. Disponível = verba − realizado − comprometido. Centro de custo de MARKETING entra inteiro; nos demais, só as contas do grupo 2.03.05 Marketing.
+        </details>`
+      : htmlVerba(e) + htmlGauge(e);
+    return `<div class="mk-abas" role="tablist">${ABAS.map(([k, t]) => `<button type="button" role="tab" class="${est.aba === k ? "on" : ""}" data-aba="${k}" aria-selected="${est.aba === k}">${t}</button>`).join("")}</div>
+      ${faltaEste ? `<p class="mk-aviso">Ainda calculando este empreendimento. Os números se completam em instantes.</p>` : ""}
+      ${e.consumoPct == null && est.aba === "resumo" ? `<p class="mk-aviso">Sem VGV ou % de marketing cadastrado: a verba fica zerada.</p>` : ""}
+      ${corpo}
       <p class="ob-rodape">${e.inicioMkt ? "Desde " + ym(e.inicioMkt) + " · " : ""}calculado ${new Date(e.calculadoEm || D.calculadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>`;
   }
 
@@ -354,21 +419,35 @@
     return D && listaEmp(D).find((x) => x.cc === est.emp);
   }
 
-  // Redesenha só a lista de contas (não refaz o gráfico).
+  // Redesenha só a aba Gastos (mantém a rolagem da tela).
   function pintarContas() {
     const box = est.raiz && est.raiz.querySelector("#mk-contas");
     const e = empAtual();
     if (!box || !e) return;
-    box.innerHTML = htmlCategorias(e);
+    box.innerHTML = htmlGastos(e);
     ligarContas();
   }
   function ligarContas() {
-    const r = est.raiz;
-    r.querySelectorAll("[data-cat]").forEach((b) => { b.onclick = () => { const n = b.getAttribute("data-cat"); est.catAberta = est.catAberta === n ? "" : n; pintarContas(); }; });
-    const mais = r.querySelector("#mk-mais");
-    if (mais) mais.onclick = () => { est.mostrarTudo = !est.mostrarTudo; pintarContas(); };
+    const r = est.raiz, f = filtro(), e = empAtual();
+    const muda = () => { est.mostrarPag = 40; pintarContas(); };
+    const alterna = (l, v) => { const i = l.indexOf(v); if (i >= 0) l.splice(i, 1); else l.push(v); };
+    r.querySelectorAll("[data-painel]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-painel"); est.painel = est.painel === k ? "" : k; est.buscaCred = ""; pintarContas(); }; });
+    r.querySelectorAll("[data-fechar-painel]").forEach((b) => { b.onclick = () => { est.painel = ""; pintarContas(); }; });
+    r.querySelectorAll("[data-todos]").forEach((b) => { b.onclick = () => { f[b.getAttribute("data-todos")] = []; muda(); }; });
+    r.querySelectorAll("[data-pl]").forEach((b) => { b.onchange = () => { alterna(f.planos, b.getAttribute("data-pl")); muda(); }; });
+    r.querySelectorAll("[data-pl-barra]").forEach((b) => { b.onclick = () => { alterna(f.planos, b.getAttribute("data-pl-barra")); muda(); }; });
+    const ligarCred = () => r.querySelectorAll("[data-cr]").forEach((b) => { b.onchange = () => { alterna(f.credores, b.getAttribute("data-cr")); muda(); }; });
+    ligarCred();
+    const busca = r.querySelector("#mk-busca-cred");
+    if (busca) busca.oninput = () => { est.buscaCred = busca.value; const l = r.querySelector("#mk-cred-lista"); if (l && e) { l.innerHTML = htmlCredores(e); ligarCred(); } };
+    const de = r.querySelector("#mk-de"), ate = r.querySelector("#mk-ate");
+    if (de) de.onchange = () => { f.de = de.value; muda(); };
+    if (ate) ate.onchange = () => { f.ate = ate.value; muda(); };
+    r.querySelectorAll("[data-ordem]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-ordem"); if (f.ordem === k) f.dir = -f.dir; else { f.ordem = k; f.dir = -1; } pintarContas(); }; });
+    const limpar = r.querySelector("#mk-limpar"); if (limpar) limpar.onclick = () => { est.f = filtroVazio(); est.painel = ""; muda(); };
+    const mais = r.querySelector("#mk-mais-pag"); if (mais) mais.onclick = () => { est.mostrarPag += 40; pintarContas(); };
     r.querySelectorAll("[data-nota]").forEach((b) => { b.onclick = () => baixarNota(b.getAttribute("data-nota"), b.getAttribute("data-nome")); });
-    r.querySelectorAll("[data-zip]").forEach((b) => { b.onclick = () => baixarZip(b.getAttribute("data-zip")); });
+    r.querySelectorAll("[data-zip]").forEach((b) => { b.onclick = () => baixarZip(); });
   }
 
   function pintar() {
@@ -398,7 +477,7 @@
       const ir = (cc) => {
         if (!cc || cc === est.emp) return;
         est.emp = cc;
-        est.catAberta = ""; est.mostrarTudo = false;
+        est.f = null; est.painel = ""; est.mostrarPag = 40;
         try { localStorage.setItem(CHAVE_EMP, est.emp); } catch (x) {}
         pintar();
       };
@@ -420,8 +499,9 @@
         };
       });
       ligarGv();
-      graficos(e);
-      ligarContas();
+      raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { est.aba = b.getAttribute("data-aba"); est.painel = ""; pintar(); }; });
+      if (est.aba === "tempo") graficos(e);
+      if (est.aba === "gastos") ligarContas();
     }
     raiz.querySelector("#mk-recalc").onclick = recalcular;
   }

@@ -697,3 +697,33 @@ button.ini-obra { width: 100%; background: transparent; border: 0; border-top: 1
 .cb-emp-pct { font-size: 1rem !important; color: #15803d; } .cb-emp-pct.aviso { color: #b45309; } .cb-emp-pct.ruim { color: #b42318; }
 .cb-emp-inf { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--suave); } .cb-emp-inf b { color: #334155; }
 .gav-auto { display: inline-block; margin-left: 6px; font-size: 0.6rem; font-weight: 700; color: var(--suave); background: #f1f5f9; border-radius: 99px; padding: 1px 6px; vertical-align: middle; }
+/* MKT 10/12/2026: abas (Resumo, Gastos, No tempo) e filtros da aba Gastos */
+.mk-abas { display: flex; gap: 4px; background: #e9efeb; border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+.mk-abas button { flex: 1; border: 0; background: none; border-radius: 9px; padding: 8px 4px; font-size: 0.84rem; font-weight: 700; color: var(--suave); }
+.mk-abas button.on { background: #fff; color: var(--verde); box-shadow: 0 1px 3px rgba(15,23,42,.12); }
+.mk-filtros { padding: 10px; }
+.mk-f-lin { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mk-f-sel { text-align: left; border: 1px solid var(--borda); background: #fff; border-radius: 10px; padding: 6px 26px 6px 10px; position: relative; min-width: 0; font: inherit; color: inherit; }
+.mk-f-sel::after { content: ""; position: absolute; right: 10px; top: 50%; width: 6px; height: 6px; border-right: 2px solid var(--verde); border-bottom: 2px solid var(--verde); transform: translateY(-70%) rotate(45deg); }
+.mk-f-sel small, .mk-f-datas small { display: block; font-size: 0.62rem; color: var(--suave); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.mk-f-sel b { display: block; font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-f-sel.on { border-color: var(--verde); background: var(--claro); }
+.mk-f-datas { margin-top: 6px; }
+.mk-f-datas label { border: 1px solid var(--borda); border-radius: 10px; padding: 4px 8px; background: #fff; }
+.mk-f-datas input { width: 100%; border: 0; background: none; font-size: 0.86rem; padding: 2px 0; color: var(--texto); }
+.mk-f-ordem { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 0.72rem; color: var(--suave); flex-wrap: wrap; }
+.mk-f-ordem button { border: 1px solid var(--borda); background: #fff; border-radius: 99px; padding: 4px 12px; font-size: 0.76rem; color: #334155; font-weight: 600; }
+.mk-f-ordem button.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.mk-f-ordem .mk-f-limpar { margin-left: auto; border: 0; background: none; color: #b42318; padding: 4px 2px; }
+.mk-painel { margin-top: 8px; border: 1px solid var(--borda); border-radius: 10px; padding: 8px 10px; background: #fbfdfc; max-height: 340px; overflow: auto; }
+.mk-painel-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 0.82rem; position: sticky; top: -8px; background: #fbfdfc; padding: 4px 0; }
+.mk-painel-top button { border: 0; background: none; color: var(--verde); font-weight: 700; font-size: 0.76rem; }
+.mk-busca { width: 100%; height: 36px; border: 1px solid var(--borda); border-radius: 8px; padding: 0 10px; font-size: 16px; margin-bottom: 4px; box-sizing: border-box; }
+.mk-chk { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid #edf1ef; font-size: 0.8rem; }
+.mk-chk input { width: 18px; height: 18px; flex: none; accent-color: var(--verde); }
+.mk-chk span { flex: 1; min-width: 0; }
+.mk-chk small { color: var(--suave); font-size: 0.72rem; white-space: nowrap; }
+.mk-painel-ok { width: 100%; margin-top: 8px; }
+.mk-plano.on { background: var(--claro); border-radius: 8px; padding-left: 8px; padding-right: 8px; }
+.mk-pags-card { padding: 10px 12px; }
+.mk-pags-tit { display: flex; justify-content: space-between; font-size: 0.88rem; margin-bottom: 6px; }
