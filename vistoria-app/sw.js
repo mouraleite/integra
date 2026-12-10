@@ -1,7 +1,7 @@
 // Service worker do Integra no celular (/vistoria-app/).
 // Guarda só a "casca" do app para abrir rápido e mostrar um aviso sem internet. Os dados vêm sempre da rede.
 // Estratégia: rede primeiro; se falhar, usa a cópia guardada. Nada de /api/ nem de outros sites passa por aqui.
-const CACHE = "integra-celular-v43";
+const CACHE = "integra-celular-v44";
 const CASCA = ["/vistoria-app/", "/vistoria-app/icone-192.png"];
 
 self.addEventListener("install", (event) => {
@@ -28,4 +28,16 @@ self.addEventListener("fetch", (event) => {
   }).catch(() => caches.match(req, { ignoreSearch: req.mode === "navigate" }).then((r) => r || (req.mode === "navigate"
     ? new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;text-align:center;padding:30vh 20px;color:#105436"><h2>Sem internet</h2><p style="color:#64748b">O Integra precisa de internet. Verifique a conexão e abra de novo.</p><button onclick="location.reload()" style="padding:12px 20px;border:0;border-radius:10px;background:#105436;color:#fff;font-weight:700">Tentar de novo</button></body>', { headers: { "Content-Type": "text/html; charset=utf-8" } })
     : Response.error()))));
+});
+
+// 10/12/2026: toque na notificação (ex.: "Vendas e distratos atualizados") abre ou traz o app para a tela certa.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const alvo = (event.notification.data && event.notification.data.url) || "/vistoria-app/";
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((lista) => {
+    const aberto = lista.find((c) => c.url.indexOf("/vistoria-app/") >= 0);
+    // App já aberto: só troca a tela (sem recarregar, para não perder o que foi buscado).
+    if (aberto) { aberto.postMessage({ tipo: "integra-abrir", hash: new URL(alvo, self.location.origin).hash }); return aberto.focus().catch(() => null); }
+    return self.clients.openWindow(alvo);
+  }));
 });

@@ -57,7 +57,7 @@
       }
       // 10/12/2026: sem as unidades de área bruta (a gleba inteira cadastrada como uma unidade, ex.: 206.110 m²).
       // Não são lotes à venda; o maior lote comercial cadastrado tem ~7.500 m². Corte: 20.000 m².
-      est.lotes = out.filter((l) => !areaBruta(l)).map((l) => ({ id: String(l.id), cc: String(l.enterprise_id || ""), emp: String(l.enterprise_name || l.enterprise_id || "N/D").trim(), nome: String(l.name || l.id).replace(/\s+/g, ""), area: Number(l.area) || 0, tipo: codigo(l) }));
+      est.lotes = out.filter((l) => !areaBruta(l)).map((l) => ({ id: String(l.id), cc: String(l.enterprise_id || ""), emp: String(l.enterprise_name || l.enterprise_id || "N/D").trim(), nome: String(l.name || l.id).replace(/\s+/g, ""), nomeSienge: String(l.name || "").trim(), area: Number(l.area) || 0, tipo: codigo(l) }));
       est.atualizado = out.reduce((m, l) => (l.date && l.date > m ? l.date : m), "");
     } catch (e) {
       est.erro = (e && e.message) || String(e);
@@ -141,24 +141,45 @@
     pintar();
     try {
       if (typeof window.siengeFetchWithRetry !== "function") throw new Error("Sienge indisponível");
-      let u = null;
-      try { u = await window.siengeFetchWithRetry("/units/" + encodeURIComponent(x.id), 2); } catch (e) { u = null; }
-      if (!u || u.id == null) {
-        const r = await window.siengeFetchWithRetry(`/units?limit=10&offset=0&enterpriseId=${encodeURIComponent(x.cc)}&name=${encodeURIComponent(x.nome)}&additionalData=NONE`, 2);
-        u = r && r.results && r.results[0];
-      }
-      est.notas[x.id] = { texto: String((u && (u.note || u.observation)) || "").trim() };
+      // A observação (note) só vem na busca de unidades por nome (como em Vizinhos confrontantes no computador);
+      // medidas e confrontações do terreno só vêm no GET /units/{id}. Lê os dois.
+      const buscaNome = async (nome) => {
+        if (!nome) return null;
+        const r = await window.siengeFetchWithRetry(`/units?limit=10&offset=0&enterpriseId=${encodeURIComponent(x.cc)}&name=${encodeURIComponent(nome)}&additionalData=NONE`, 2);
+        const l = (r && r.results) || [];
+        return l.find((u) => String(u.id) === String(x.id)) || l.find((u) => String(u.name || "").replace(/\s+/g, "") === x.nome) || l[0] || null;
+      };
+      const [lista, cheio] = await Promise.all([
+        buscaNome(x.nomeSienge || x.nome).catch(() => null),
+        window.siengeFetchWithRetry("/units/" + encodeURIComponent(x.id), 2).catch(() => null)
+      ]);
+      if (!lista && !cheio) throw new Error("sem resposta");
+      const u = Object.assign({}, cheio || {}, lista || {});
+      const nota = String(u.note || u.observation || u.notes || (cheio && cheio.note) || "").replace(/\r\n?/g, "\n").trim();
+      est.notas[x.id] = { texto: nota, conf: confrontacoes(Object.assign({}, lista || {}, cheio || {})) };
     } catch (e) {
       est.notas[x.id] = { erro: "Não foi possível ler a observação no Sienge." };
     }
     pintar();
   }
 
+  /** Medidas e confrontações do terreno (frente, laterais, fundos, chanfro), como na Carta de quitação. */
+  function confrontacoes(ud) {
+    const src = (ud && (ud.landDetails || ud.landDetail)) || ud || {};
+    const num = (v) => { const n = Number(String(v == null ? "" : v).replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : 0; };
+    return [[src.front, src.frontLimit, "Frente", "para"], [src.leftSide, src.leftSideLimit, "Lado esquerdo", "confronta com"],
+      [src.rightSide, src.rightSideLimit, "Lado direito", "confronta com"], [src.back, src.backLimit, "Fundos", "confronta com"],
+      [src.chamfer, src.chamferLimit, "Chanfro", "confronta com"]]
+      .filter(([m]) => num(m))
+      .map(([m, lim, lado, lig]) => ({ lado, m: num(m), lim: String(lim || "").trim(), lig }));
+  }
+
   function htmlNota(x) {
     const n = est.notas[x.id];
     const corpo = !n || n.carregando ? `<span class="muted">Buscando a observação no Sienge…</span>`
       : n.erro ? `<span class="muted">${esc(n.erro)}</span> <button type="button" class="es-nota-de-novo" data-nota="${esc(x.id)}">Tentar de novo</button>`
-      : n.texto ? `<div class="es-nota-txt">${esc(n.texto)}</div>` : `<span class="muted">Sem observação no Sienge.</span>`;
+      : (n.texto ? `<div class="es-nota-tit">Observação</div><div class="es-nota-txt">${esc(n.texto)}</div>` : `<span class="muted">Sem observação no Sienge.</span>`) +
+        (n.conf && n.conf.length ? `<div class="es-nota-tit">Medidas e confrontações</div><ul class="es-conf">${n.conf.map((c) => `<li><b>${esc(c.lado)}</b> ${c.m.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m${c.lim ? ` · ${esc(c.lig)} ${esc(c.lim)}` : ""}</li>`).join("")}</ul>` : "");
     return `<div class="es-sel es-nota">Lote <b>${esc(x.nome)}</b>${x.area ? ` · ${int(x.area)} m²` : ""}<div class="es-nota-c">${corpo}</div></div>`;
   }
 

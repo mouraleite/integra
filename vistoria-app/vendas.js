@@ -13,7 +13,7 @@
     // 10/12/2026: filtros (ficam escondidos atrás do botão Filtros) e perfil das vendas/distratos de um empreendimento.
     filtrosAbertos: false, fEmpresa: "", fCidade: "", fEmp: "", perfil: null, clientes: {}, relFin: {}, lendoPerfil: false, vencFeito: {},
     // 10/12/2026: atraso de hoje por lote (aging), lista do Risco e filtros do perfil (toque numa barra filtra as outras).
-    atrasoLote: {}, risco: null, pfSel: {} };
+    atrasoLote: {}, risco: null, pfSel: {}, avisar: false };
 
   // Sienge sem o sienge-api.js inteiro (ele é do computador): GET no proxy com o token e nova tentativa em 429/5xx.
   if (typeof window.siengeFetchWithRetry !== "function") {
@@ -181,9 +181,10 @@
     if (!est.carregado) {
       raiz.innerHTML = est.erro
         ? `<div class="aviso"><b>Não foi possível carregar as vendas</b>${esc(est.erro)}<br><br><button type="button" class="btn" id="vd-tentar">Tentar de novo</button></div>`
-        : `<div class="carregando"><div class="giro"></div>Buscando vendas e distratos…<div class="vd-prog"><b></b></div><small>Na primeira vez pode levar até um minuto.</small></div>`;
+        : `<div class="carregando"><div class="giro"></div>Buscando vendas e distratos…<div class="vd-prog"><b></b></div><small>Na primeira vez pode levar até um minuto.</small>${htmlAvisar()}</div>`;
       const t = raiz.querySelector("#vd-tentar");
       if (t) t.onclick = () => abrir(raiz, true);
+      ligarAvisar(raiz);
       return;
     }
     A.state.year = est.ano;
@@ -553,6 +554,62 @@
     });
   }
 
+  // 10/12/2026: aviso quando a busca termina. A pessoa pode sair da tela ou do app; ao terminar, aparece uma
+  // notificação do aparelho (se ela permitiu) ou um aviso dentro do app. Tocar na notificação abre #vendas.
+  const podeNotificar = () => typeof window.Notification === "function" && "serviceWorker" in navigator;
+  function htmlAvisar() {
+    if (!podeNotificar()) return `<small class="vd-avisar-tx">Pode ir para outra tela: a busca continua e você vê um aviso quando terminar.</small>`;
+    if (Notification.permission === "denied") return `<small class="vd-avisar-tx">Pode ir para outra tela: a busca continua. As notificações do Integra estão bloqueadas no aparelho; libere nas configurações do navegador para receber o aviso fora do app.</small>`;
+    return est.avisar && Notification.permission === "granted"
+      ? `<div class="vd-avisar on">🔔 Combinado: avisamos quando terminar. Pode sair da tela ou do app.</div>`
+      : `<button type="button" class="vd-avisar" id="vd-avisar">🔔 Avisar quando terminar</button><small class="vd-avisar-tx">Pode sair da tela ou do app enquanto carrega.</small>`;
+  }
+  function ligarAvisar(raiz) {
+    const b = raiz.querySelector("#vd-avisar");
+    if (!b) return;
+    b.onclick = async () => {
+      try { if (Notification.permission === "default") await Notification.requestPermission(); } catch (e) {}
+      est.avisar = true;
+      pintar();
+    };
+  }
+  function toast(txt, ruim) {
+    const t = document.createElement("button");
+    t.type = "button";
+    t.className = "vd-toast" + (ruim ? " ruim" : "");
+    t.textContent = txt;
+    t.onclick = () => { t.remove(); if (window.location.hash !== "#vendas") window.location.hash = "#vendas"; };
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 8000);
+  }
+  async function avisarFim(ok) {
+    const naTela = !document.hidden && window.location.hash === "#vendas";
+    if (naTela && !est.avisar) return;
+    const titulo = ok ? "Vendas e distratos atualizados" : "Vendas e distratos não atualizaram";
+    const corpo = ok ? "Os dados foram atualizados com sucesso. Toque para abrir." : "Não foi possível buscar no Sienge. Toque para tentar de novo.";
+    est.avisar = false;
+    let mostrou = false;
+    if (document.hidden && podeNotificar() && Notification.permission === "granted") {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        await reg.showNotification(titulo, { body: corpo, tag: "integra-vendas", icon: "/vistoria-app/icone-192.png", badge: "/vistoria-app/icone-192.png", data: { url: "/vistoria-app/#vendas" } });
+        mostrou = true;
+      } catch (e) {}
+    }
+    if (!mostrou && !naTela) toast((ok ? "✓ " : "⚠ ") + titulo + " · abrir", !ok);
+    // Escondido sem permissão: o aviso fica para quando a pessoa voltar ao app.
+    if (!mostrou && document.hidden) document.addEventListener("visibilitychange", function volta() {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", volta);
+      if (window.location.hash !== "#vendas") toast((ok ? "✓ " : "⚠ ") + titulo + " · abrir", !ok);
+    });
+  }
+
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (ev) => {
+    const d = ev.data || {};
+    if (d.tipo === "integra-abrir" && d.hash && window.location.hash !== d.hash) window.location.hash = d.hash;
+  });
+
   async function recarregar(forcar) {
     if (est.carregando) return;
     const A = C();
@@ -569,6 +626,7 @@
     try { await buscar(forcar); } catch (e) { est.erro = (e && e.message) || String(e); }
     est.carregando = false;
     pintar();
+    avisarFim(!est.erro);
   }
 
   async function abrir(raiz, forcar) {
