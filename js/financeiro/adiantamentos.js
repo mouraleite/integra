@@ -311,7 +311,7 @@ const AdiantamentosApp = {
       // Lista de departamentos para a escolha manual; e refaz os achados pelo critério antigo (título ADTO).
       this.catalogoDepartamentos().then(() => this.render());
       const semCc = (x) => (x.tipo === "Pedido" || x.tipo === "Contrato") && (!x.ccBuscadoEm || !x.pgBuscadoEm);
-      if (s.dados.docs.some((x) => semCc(x) || (!x.depManual && (x.depOrigem === "ADTO" || x.depOrigem === "previsão" || (x.departamento && !x.depOrigem))))) {
+      if (s.dados.docs.some((x) => semCc(x) || (!x.depManual && !x.depBuscadoEm) || (!x.depManual && (x.depOrigem === "ADTO" || x.depOrigem === "previsão" || (x.departamento && !x.depOrigem))))) {
         this.buscarDepartamentos(false);
       }
     }
@@ -678,12 +678,13 @@ const AdiantamentosApp = {
         doc.depTodos = a ? a.todos : [];
         doc.titulos = a ? a.titulos : [];
         doc.depOrigem = a && a.departamento ? "titulos" : "";
-        doc.depBuscadoEm = new Date().toISOString();
+        // Se a leitura do Sienge falhou e nada foi achado, tenta de novo na próxima abertura.
+        if (!falha || doc.departamento) doc.depBuscadoEm = new Date().toISOString();
       });
     }
     s.dep.buscando = false;
     s.dep.progresso = "";
-    if (falha) s.erro = "Parte da busca no Sienge falhou (" + falha + "). Clique em Atualizar departamentos para tentar de novo.";
+    if (falha) s.erro = "Parte da busca no Sienge falhou (" + falha + "). Abra a tela de novo mais tarde para tentar outra vez.";
     try { await this.gravar(); } catch (e) { s.erro = "Achei os departamentos, mas não consegui gravar. " + ((e && e.message) || ""); }
     this.render();
   },
@@ -996,7 +997,6 @@ const AdiantamentosApp = {
           ${f.empHtml}
           ${f.depHtml}
           ${f.ccHtml}
-          <button type="button" class="btn btn-secondary" onclick="AdiantamentosApp.buscarDepartamentos(true)" ${s.dep.buscando ? "disabled" : ""} title="Busca de novo o departamento de todos os títulos ADTO no Sienge"><i data-lucide="refresh-cw"></i> Atualizar departamentos</button>
           <button type="button" class="btn btn-excel" onclick="AdiantamentosApp.exportar()"><i data-lucide="download"></i> Exportar em Excel</button>` : ""}
         </div>
         ${s.erro ? `<p class="adto-erro">${this.esc(s.erro)}</p>` : ""}
