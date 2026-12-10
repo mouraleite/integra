@@ -236,6 +236,12 @@
       .filter((p) => p.vendas || p.distratos)
       .sort((a, b) => (ord.desc ? 1 : -1) * (valor(b, ord.campo) - valor(a, ord.campo)) || b.vendas - a.vendas);
     const hj = A.todayParts();
+    // 10/12/2026: setas no gráfico para andar mês a mês sem usar o filtro de cima.
+    const NM = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+    const refMes = est.meses.length ? Math.max(...est.meses) : hj.mNow;
+    const rotSel = (est.meses.length === 1 ? NM[est.meses[0] - 1] : NM[Math.min(...est.meses) - 1] + "–" + NM[refMes - 1]) + "/" + String(est.ano).slice(2);
+    const podeProx = est.ano < hj.yNow || (est.ano === hj.yNow && refMes < hj.mNow);
+    const podeAnt = est.ano > hj.yNow - 3 || refMes > 1;
     const ehAtual = est.ano === hj.yNow && est.meses.length === 1 && est.meses[0] === hj.mNow;
     const th = (campo, rot) => `<th><button type="button" class="vd-ord${ord.campo === campo ? " on" : ""}" data-ord="${campo}">${rot}${ord.campo === campo ? (ord.desc ? " ▼" : " ▲") : ""}</button></th>`;
 
@@ -254,7 +260,8 @@
             <div><em>No ano · ${esc(ytd)}</em><b class="${k.cls}">${int(k.a)}</b><span>${variacao(k.a, k.aa, k.inv)}</span></div>
           </div></div>`).join("")}
       </div>
-      <div class="card vd-graf"><div class="vd-tit">Vendas, distratos e saldo por mês</div><small class="vd-dica">Toque num mês para ver os empreendimentos daquele mês.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
+      <div class="card vd-graf"><div class="vd-graf-cab"><div class="vd-tit">Vendas, distratos e saldo por mês</div>
+        <div class="vd-nav"><button type="button" id="vd-mes-ant" aria-label="Mês anterior" ${podeAnt ? "" : "disabled"}>‹</button><b>${esc(rotSel)}</b><button type="button" id="vd-mes-prox" aria-label="Próximo mês" ${podeProx ? "" : "disabled"}>›</button></div></div><small class="vd-dica">Toque num mês para ver os empreendimentos daquele mês.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
       <div class="card" id="vd-tab-card"><div class="vd-tit vd-tit-per"><span>Por empreendimento · ${esc(periodo)}</span>${ehAtual ? "" : `<button type="button" class="vd-link" id="vd-volta-atual">Ver mês atual</button>`}</div><small class="vd-dica">Toque no número de vendas ou distratos para ver o perfil.</small>
         ${prods.length ? `<table class="vd-tab"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
           ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${int(p.vendas)}</button>` : `<span class="vd-num zero">0</span>`}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${int(p.distratos)}</button>` : `<span class="vd-num zero">0</span>`}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
@@ -265,6 +272,16 @@
     raiz.querySelector("#vd-todos").onclick = () => { est.meses = A.availableMonths(est.ano); recarregar(false); };
     raiz.querySelector("#vd-atual").onclick = () => { const { yNow, mNow } = A.todayParts(); est.meses = [est.ano === yNow ? mNow : 12]; recarregar(false); };
     raiz.querySelector("#vd-atualizar").onclick = () => recarregar(true);
+    const andar = (d) => {
+      let m = refMes + d, y = est.ano;
+      if (m < 1) { m = 12; y--; }
+      if (m > 12) { m = 1; y++; }
+      if (y > hj.yNow || (y === hj.yNow && m > hj.mNow) || y < hj.yNow - 3) return;
+      est.ano = y; est.meses = [m];
+      recarregar(false);
+    };
+    raiz.querySelector("#vd-mes-ant").onclick = () => andar(-1);
+    raiz.querySelector("#vd-mes-prox").onclick = () => andar(1);
     const va = raiz.querySelector("#vd-volta-atual");
     if (va) va.onclick = () => raiz.querySelector("#vd-atual").click();
     ligarFiltros(raiz, A);
@@ -669,7 +686,7 @@
     if (document.hidden && podeNotificar() && Notification.permission === "granted") {
       try {
         const reg = await navigator.serviceWorker.ready;
-        await reg.showNotification(titulo, { body: corpo, tag: "integra-vendas", icon: "/vistoria-app/icone-192.png", badge: "/vistoria-app/icone-192.png", data: { url: "/vistoria-app/#vendas" } });
+        await reg.showNotification(titulo, { body: corpo, tag: "integra-vendas", icon: "/vistoria-app/icone-192.png", badge: "/vistoria-app/badge-96.png", data: { url: "/vistoria-app/#vendas" } });
         mostrou = true;
       } catch (e) {}
     }

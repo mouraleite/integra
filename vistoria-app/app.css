@@ -1114,3 +1114,10 @@ html, body { overscroll-behavior-y: contain; }
 .ini-cob-it.pct.atencao b { color: #fde68a; }
 .ini-cob-it.pct.ruim b { color: #fecaca; }
 .link-cliente { display: block; margin: 18px auto 0; color: #1b8253; font-weight: 700; text-decoration: none; font-size: .92rem; }
+/* 10/12/2026: setas de mês no gráfico de vendas */
+.vd-graf-cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.vd-graf-cab .vd-tit { margin-bottom: 4px; }
+.vd-nav { display: flex; align-items: center; gap: 4px; background: #f1f5f3; border-radius: 999px; padding: 3px; flex-shrink: 0; }
+.vd-nav b { font-size: .8rem; min-width: 52px; text-align: center; color: #0f172a; }
+.vd-nav button { width: 30px; height: 30px; border-radius: 50%; border: 0; background: #fff; color: var(--verde); font-size: 1.15rem; font-weight: 800; line-height: 1; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.vd-nav button:disabled { opacity: .35; box-shadow: none; }
