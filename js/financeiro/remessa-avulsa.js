@@ -1579,21 +1579,38 @@ const RemessaAvulsaApp = {
     if (!c) return `<div class="remav-painel"><p class="remav-vazio-txt">Carregando a configuração…</p></div>`;
     const caixas = this.CAIXAS.map((x) => `<option value="${this.esc(x.valor)}"${String(c.remetente || "") === x.valor ? " selected" : ""}>${this.esc(x.rotulo)}</option>`).join("");
     const vars = this.VARS_EMAIL.map((v) => `<button type="button" class="cem-var" title="Inserir ${this.esc(v.token)} no texto" onclick="RemessaAvulsaApp.inserirVar('${this.esc(v.token)}')">${this.esc(v.label)} <small>${this.esc(v.token)}</small></button>`).join("");
+    // 10/12/2026: dois modelos de e-mail, cada um no seu cartão (1 = boleto do mês; 2 = parcela em aberto).
+    const mod = this.state.cfgModelo === "venc" ? "venc" : "mes";
+    const aba = (id, n, tit, sub) => `<button type="button" class="remav-cfg-aba${mod === id ? " on" : ""}" onclick="RemessaAvulsaApp.trocarModelo('${id}')"><span class="remav-cfg-num">${n}</span><span><b>${tit}</b><small>${sub}</small></span></button>`;
     return `<div class="remav-painel remav-cfg">
-        <div class="remav-cfg-grade">
-          <label class="remav-campo">Enviar de<select id="remav-cfg-de">${caixas}</select></label>
-          <label class="remav-campo">Cópia (CC)<input id="remav-cfg-cc" value="${this.esc(c.cc || "")}" placeholder="Separe por vírgula"></label>
-          <label class="remav-cfg-auto remav-cfg-span" title="Depois do batimento das 7h, em dia útil (menos o primeiro dia útil do mês), o boleto vai sozinho por e-mail para cada parcela da lista com vencimento de hoje em diante e ainda sem envio."><input type="checkbox" id="remav-cfg-auto"${c.autoEnvio !== false ? " checked" : ""}> Enviar automaticamente no batimento das 7h <small>(menos no primeiro dia útil do mês)</small></label>
-          <label class="remav-campo remav-cfg-span">Título do e-mail<input id="remav-cfg-assunto" value="${this.esc(c.assunto || "")}"></label>
-          <label class="remav-campo remav-cfg-span">Corpo do e-mail<textarea id="remav-cfg-corpo" rows="18">${this.esc(c.corpo || "")}</textarea></label>
-          <label class="remav-campo remav-cfg-span">Título do e-mail da parcela em aberto <small>(cliente com parcela vencida; sai com o OK do administrador)</small><input id="remav-cfg-assunto-venc" value="${this.esc(c.assuntoVencida || this.CFG_PADRAO.assuntoVencida)}"></label>
-          <label class="remav-campo remav-cfg-span">Corpo do e-mail da parcela em aberto<textarea id="remav-cfg-corpo-venc" rows="12">${this.esc(c.corpoVencida || this.CFG_PADRAO.corpoVencida)}</textarea></label>
+        <div class="remav-cfg-esq">
+          <section class="remav-cfg-bloco">
+            <h4 class="remav-cfg-h">Envio <small>vale para os dois e-mails</small></h4>
+            <div class="remav-cfg-grade">
+              <label class="remav-campo">Enviar de<select id="remav-cfg-de">${caixas}</select></label>
+              <label class="remav-campo">Cópia (CC)<input id="remav-cfg-cc" value="${this.esc(c.cc || "")}" placeholder="Separe por vírgula"></label>
+            </div>
+          </section>
+          <div class="remav-cfg-abas" role="tablist">
+            ${aba("mes", "1", "E-mail do boleto do mês", "Parcela a vencer · envio automático às 7h")}
+            ${aba("venc", "2", "E-mail da parcela em aberto", "Cliente com parcela vencida · sai com o OK do administrador")}
+          </div>
+          <section class="remav-cfg-bloco remav-cfg-modelo" data-modelo="mes"${mod === "mes" ? "" : " hidden"}>
+            <label class="remav-cfg-auto" title="Depois do batimento das 7h, em dia útil (menos o primeiro dia útil do mês), o boleto vai sozinho por e-mail para cada parcela da lista com vencimento de hoje em diante e ainda sem envio."><input type="checkbox" id="remav-cfg-auto"${c.autoEnvio !== false ? " checked" : ""}> Enviar automaticamente no batimento das 7h <small>(menos no primeiro dia útil do mês)</small></label>
+            <label class="remav-campo">Título do e-mail<input id="remav-cfg-assunto" value="${this.esc(c.assunto || "")}"></label>
+            <label class="remav-campo">Corpo do e-mail<textarea id="remav-cfg-corpo" rows="18">${this.esc(c.corpo || "")}</textarea></label>
+          </section>
+          <section class="remav-cfg-bloco remav-cfg-modelo" data-modelo="venc"${mod === "venc" ? "" : " hidden"}>
+            <p class="remav-cfg-dica">Vai para o cliente que tem parcela vencida: o sistema propõe o boleto da parcela em aberto e o e-mail só sai depois do OK do administrador.</p>
+            <label class="remav-campo">Título do e-mail<input id="remav-cfg-assunto-venc" value="${this.esc(c.assuntoVencida || this.CFG_PADRAO.assuntoVencida)}"></label>
+            <label class="remav-campo">Corpo do e-mail<textarea id="remav-cfg-corpo-venc" rows="18">${this.esc(c.corpoVencida || this.CFG_PADRAO.corpoVencida)}</textarea></label>
+          </section>
         </div>
         <aside class="remav-cfg-lado">
           <h4>Variáveis do Sienge</h4>
           <p>Clique para inserir no corpo. No envio, cada uma vira o dado da parcela.</p>
           <div class="remav-cfg-vars">${vars}</div>
-          <h4>Prévia</h4>
+          <h4>Prévia <small id="remav-cfg-previa-mod">${mod === "venc" ? "· e-mail 2 (parcela em aberto)" : "· e-mail 1 (boleto do mês)"}</small></h4>
           <div id="remav-cfg-previa" class="remav-cfg-previa"></div>
         </aside>
       </div>
@@ -1607,8 +1624,18 @@ const RemessaAvulsaApp = {
       </div>`;
   },
 
+  /** Troca o modelo à vista (1 = boleto do mês, 2 = parcela em aberto) sem perder o que foi digitado. */
+  trocarModelo(id) {
+    this.state.cfgModelo = id === "venc" ? "venc" : "mes";
+    document.querySelectorAll(".remav-cfg-modelo").forEach((el) => { el.hidden = el.getAttribute("data-modelo") !== this.state.cfgModelo; });
+    document.querySelectorAll(".remav-cfg-aba").forEach((b, i) => b.classList.toggle("on", (i === 1) === (this.state.cfgModelo === "venc")));
+    const t = document.getElementById("remav-cfg-previa-mod");
+    if (t) t.textContent = this.state.cfgModelo === "venc" ? "· e-mail 2 (parcela em aberto)" : "· e-mail 1 (boleto do mês)";
+    this.previaConfig();
+  },
+
   ligarConfig() {
-    ["remav-cfg-assunto", "remav-cfg-corpo"].forEach((id) => {
+    ["remav-cfg-assunto", "remav-cfg-corpo", "remav-cfg-assunto-venc", "remav-cfg-corpo-venc"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.addEventListener("input", () => this.previaConfig());
     });
@@ -1621,15 +1648,16 @@ const RemessaAvulsaApp = {
     if (!box) return;
     const r = this.state.linhas[0] || { cliente: "MARIA JOSE DE OLIVEIRA", vencimento: "2026-12-10", empreendimento: "ITU - TERRAS DE ITU", unidade: "Q 12 L 08", empresa: "MOURA LEITE DESENVOLVIMENTO E URBANIZAÇÃO LTDA" };
     const nome = String(r.cliente || "").toLowerCase().split(/\s+/).map((p, i) => (i > 0 && /^(de|da|do|das|dos|e)$/.test(p) ? p : p.charAt(0).toUpperCase() + p.slice(1))).join(" ");
-    const v = { "<nmCliente>": nome, "<dtCobranca>": this.fmtData(r.vencimento), "<nmEmpreend>": r.empreendimento || "—", "<nuUnidade>": r.unidade || "—", "<nmEmpresa>": r.empresa || "—" };
+    const venc = this.state.cfgModelo === "venc";
+    const v = { "<nmCliente>": nome, "<dtVencida>": "10/11/2026", "<dtCobranca>": this.fmtData(r.vencimento), "<nmEmpreend>": r.empreendimento || "—", "<nuUnidade>": r.unidade || "—", "<nmEmpresa>": r.empresa || "—" };
     const aplicar = (s) => { let t = String(s || ""); Object.keys(v).forEach((k) => { t = t.split(k).join(v[k]); }); return t; };
-    const assunto = aplicar((document.getElementById("remav-cfg-assunto") || {}).value);
-    const corpo = aplicar((document.getElementById("remav-cfg-corpo") || {}).value);
+    const assunto = aplicar((document.getElementById(venc ? "remav-cfg-assunto-venc" : "remav-cfg-assunto") || {}).value);
+    const corpo = aplicar((document.getElementById(venc ? "remav-cfg-corpo-venc" : "remav-cfg-corpo") || {}).value);
     box.innerHTML = `<div class="remav-cfg-previa-tit"><b>Título:</b> ${this.esc(assunto)}</div><div>${this.esc(corpo).replace(/\r?\n/g, "<br>")}</div><div class="remav-cfg-anexo">📎 Boleto ${this.esc(r.titulo || "12345")}-${this.esc(r.parcela || "4")}.pdf</div>`;
   },
 
   inserirVar(token) {
-    const el = document.getElementById("remav-cfg-corpo");
+    const el = document.getElementById(this.state.cfgModelo === "venc" ? "remav-cfg-corpo-venc" : "remav-cfg-corpo");
     if (!el) return;
     const i = el.selectionStart || 0;
     const f = el.selectionEnd || 0;
@@ -1646,6 +1674,10 @@ const RemessaAvulsaApp = {
     const c = document.getElementById("remav-cfg-corpo");
     if (a) a.value = this.CFG_PADRAO.assunto;
     if (c) c.value = this.CFG_PADRAO.corpo;
+    const av = document.getElementById("remav-cfg-assunto-venc");
+    const cv = document.getElementById("remav-cfg-corpo-venc");
+    if (av) av.value = this.CFG_PADRAO.assuntoVencida;
+    if (cv) cv.value = this.CFG_PADRAO.corpoVencida;
     this.previaConfig();
   },
 

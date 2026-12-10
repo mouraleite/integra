@@ -14205,3 +14205,18 @@ tr.is-aporte-emp th .rcx-ml-no { font-style: italic; padding-left: 28px; }
 .remav-venc-acoes { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .remav-venc-msg { flex: 1; color: #475569; font-size: .82rem; }
 @media (max-width: 640px) { .remav-venc-grid { grid-template-columns: 1fr; } }
+/* 10/12/2026: Remessa avulsa > Configurações: envio comum + dois modelos (1 boleto do mês, 2 parcela em aberto). */
+.remav-cfg-esq { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.remav-cfg-bloco { border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.remav-cfg-h { margin: 0; font-size: 0.72rem; color: #105436; text-transform: uppercase; letter-spacing: 0.04em; }
+.remav-cfg-h small, .remav-cfg-lado h4 small { text-transform: none; letter-spacing: 0; font-weight: 600; color: #64748b; margin-left: 4px; }
+.remav-cfg-abas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.remav-cfg-aba { font: inherit; display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 12px; padding: 10px 12px; cursor: pointer; color: #1f2937; }
+.remav-cfg-aba b { display: block; font-size: 0.88rem; }
+.remav-cfg-aba small { display: block; font-size: 0.72rem; color: #64748b; margin-top: 2px; }
+.remav-cfg-aba.on { border-color: #1f6f43; background: #ecf7f0; box-shadow: inset 0 0 0 1px #1f6f43; }
+.remav-cfg-num { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #e2e8f0; color: #334155; font-weight: 800; font-size: 0.85rem; }
+.remav-cfg-aba.on .remav-cfg-num { background: #1f6f43; color: #fff; }
+.remav-cfg-dica { margin: 0; font-size: 0.78rem; color: #64748b; }
+.remav-cfg-modelo[hidden] { display: none; }
+@media (max-width: 700px) { .remav-cfg-abas { grid-template-columns: 1fr; } }
