@@ -424,6 +424,35 @@ async function contratos(s) {
       });
     } catch (e) { /* segue com o estoque */ }
   }
+  // 10/12/2026: título que não está no estoque (ex.: 14262) vinha sem empreendimento e unidade. Completa pelo
+  // contrato de venda do Sienge (/sales-contracts?customerId) e pelo nome do empreendimento no estoque.
+  const semNome = [...porTitulo.values()].filter((c) => !c.empreendimento);
+  if (semNome.length) {
+    const porBill = new Map();
+    for (const cid of ids) {
+      try {
+        const j = await siengeGet("/sales-contracts?customerId=" + encodeURIComponent(cid) + "&limit=100");
+        ((j && j.results) || []).forEach((v) => { const k = String(v.receivableBillId || ""); if (k && !porBill.has(k)) porBill.set(k, v); });
+      } catch (e) { /* sem contrato de venda */ }
+    }
+    const empIds = [...new Set(semNome.map((c) => porBill.get(c.titulo)).filter((v) => v && v.enterpriseId).map((v) => Number(v.enterpriseId)))];
+    const nomes = new Map();
+    if (empIds.length) {
+      try {
+        const r = await db.from("estoque_comercial").select("enterprise_id, enterprise_name").in("enterprise_id", empIds).limit(500);
+        ((r && r.data) || []).forEach((x) => { if (x.enterprise_name && !nomes.has(String(x.enterprise_id))) nomes.set(String(x.enterprise_id), String(x.enterprise_name).trim()); });
+      } catch (e) { /* sem nome */ }
+    }
+    semNome.forEach((c) => {
+      const v = porBill.get(c.titulo);
+      if (!v) return;
+      if (v.enterpriseId && !c.empId) c.empId = String(v.enterpriseId);
+      c.empreendimento = nomes.get(String(v.enterpriseId)) || String(v.enterpriseName || "").trim();
+      const uni = (Array.isArray(v.salesContractUnits) ? v.salesContractUnits : []).map((u) => String(u.name || "").trim()).filter(Boolean);
+      uni.forEach((u) => { if (!c.unidades.includes(u)) c.unidades.push(u); });
+      if (!c.contrato) c.contrato = String(v.number || v.contractNumber || "");
+    });
+  }
   const hoje = todayIsoSP();
   const obras = await obrasMapa().catch(() => null);
   const extrato = new Map();
@@ -747,6 +776,8 @@ module.exports = async function handler(req, res) {
       const [st, obj] = await previa(req, corpo, ip);
       return responder(res, st, obj);
     }
+    // 10/12/2026: endereço do escritório lido do site oficial (para "como chegar" nos canais de atendimento).
+    if (acao === "escritorio") return responder(res, 200, await require("./escritorio-oficial").buscar());
     if (acao === "codigo" || acao === "entrar") {
       if (passouLimite("l:" + ip, 8, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas tentativas. Aguarde alguns minutos." });
       const [st, obj] = acao === "codigo" ? await pedirCodigo(corpo, ip) : await entrar(corpo, ip);

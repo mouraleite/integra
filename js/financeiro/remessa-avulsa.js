@@ -58,6 +58,7 @@ const RemessaAvulsaApp = {
 
   CAIXAS: [
     { valor: "recebimentos@mouraleite.com.br", rotulo: "recebimentos@mouraleite.com.br" },
+    { valor: "financeiro@mouraleite.com.br", rotulo: "financeiro@mouraleite.com.br" },
     { valor: "", rotulo: "Caixa padrão do Integra" }
   ],
 
