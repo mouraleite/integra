@@ -333,3 +333,23 @@ b.pos { color: #15803d; }
 .es-u.apagado { opacity: 0.25; }
 .es-u.sel { outline: 2px solid #0f172a; outline-offset: 1px; }
 .es-mais { width: 100%; padding: 10px; border: 0; border-top: 1px solid var(--borda); background: #fff; color: var(--verde); font-weight: 700; font-size: 0.78rem; }
+/* Vendas 10/12/2026: filtros escondidos e perfil das vendas/distratos */
+.vd-fbtn { margin-left: auto; border: 1px solid var(--borda); background: #fff; border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 0.78rem; font-weight: 700; color: var(--verde); }
+.vd-fbtn.on { background: var(--claro); border-color: var(--verde); }
+.vd-fpainel { display: grid; gap: 8px; }
+.vd-fpainel label { display: grid; gap: 3px; font-size: 0.7rem; font-weight: 700; color: var(--suave); }
+.vd-fpainel select { width: 100%; padding: 9px 8px; border: 1px solid var(--borda); border-radius: 8px; background: #fff; font: inherit; font-size: 0.85rem; color: var(--texto); }
+.vd-fpainel .vd-busca { margin: 0; }
+.vd-fpainel .vd-link { justify-self: start; }
+.vd-dica { display: block; font-size: 0.68rem; color: var(--suave); margin: -4px 0 6px; }
+.vd-num { border: 1px solid var(--borda); background: #f8fafc; border-radius: 6px; padding: 2px 8px; font: inherit; font-weight: 700; color: var(--verde); text-decoration: underline; text-underline-offset: 2px; }
+.vd-num.neg { color: #b91c1c; }
+.vd-pf-topo { display: flex; align-items: baseline; gap: 8px; }
+.vd-pf-topo b { font-size: 1.8rem; line-height: 1; }
+.vd-pf-topo span { font-size: 0.78rem; color: var(--suave); }
+.vd-pf-lin { display: grid; grid-template-columns: minmax(0, 50%) 1fr auto; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.78rem; }
+.vd-pf-lin span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-pf-lin i { display: block; height: 10px; background: #f1f5f9; border-radius: 99px; overflow: hidden; }
+.vd-pf-lin i b { display: block; height: 100%; background: #1b8253; border-radius: 99px; }
+.vd-pf-lin em { font-style: normal; font-size: 0.72rem; font-weight: 700; white-space: nowrap; min-width: 58px; text-align: right; }
+.vd-pf-nota { display: block; font-size: 0.66rem; color: var(--suave); margin-top: 4px; }

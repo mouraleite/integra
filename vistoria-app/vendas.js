@@ -9,7 +9,9 @@
 
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const est = { carregando: false, carregado: false, erro: "", ano: 0, meses: [], grafico: null, atualizadoEm: null, raiz: null,
-    busca: "", ordem: { campo: "saldo", desc: true } };
+    busca: "", ordem: { campo: "saldo", desc: true },
+    // 10/12/2026: filtros (ficam escondidos atrás do botão Filtros) e perfil das vendas/distratos de um empreendimento.
+    filtrosAbertos: false, fEmpresa: "", fCidade: "", fEmp: "", perfil: null, clientes: {}, relFin: {}, lendoPerfil: false, vencFeito: {} };
 
   // Sienge sem o sienge-api.js inteiro (ele é do computador): GET no proxy com o token e nova tentativa em 429/5xx.
   if (typeof window.siengeFetchWithRetry !== "function") {
@@ -120,13 +122,35 @@
       const ok = permitidos.has(m);
       return `<button type="button" class="vd-mes${sel.has(m) ? " on" : ""}" data-mes="${m}" ${ok ? "" : "disabled"}>${n}</button>`;
     }).join("");
+    const nFiltros = [est.fEmpresa, est.fCidade, est.fEmp, est.busca].filter(Boolean).length;
     return `<div class="vd-filtros">
       <select id="vd-ano">${anos.join("")}</select>
       <button type="button" class="vd-link" id="vd-todos">Ano todo</button>
       <button type="button" class="vd-link" id="vd-atual">Mês atual</button>
+      <button type="button" class="vd-fbtn${nFiltros ? " on" : ""}" id="vd-fbtn">Filtros${nFiltros ? " (" + nFiltros + ")" : ""} ${est.filtrosAbertos ? "▴" : "▾"}</button>
     </div>
     <div class="vd-meses">${meses}</div>
-    <div class="vd-busca"><input type="search" id="vd-busca" list="vd-busca-ops" placeholder="Buscar empresa, cidade ou empreendimento" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="vd-busca-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>`;
+    ${est.filtrosAbertos ? painelFiltros(A) : ""}`;
+  }
+
+  /** Empresa, empreendimento e cidade (mesmos filtros do Dashboard Comercial do computador) + busca livre. */
+  function painelFiltros(A) {
+    const o = A.opcoesFiltros();
+    const emps = new Map();
+    (A.state.rawMonths || []).forEach((r) => (r.vendas || []).concat(r.distratos || []).forEach((c) => {
+      if (est.fEmpresa && A.empresaDe(c).id !== est.fEmpresa) return;
+      const { name, enterpriseId } = A.resolveEnterprise(c);
+      if (est.fCidade && A.cityFromName(name) !== est.fCidade) return;
+      if (name && !emps.has(name)) emps.set(name, A.prodLabel(enterpriseId, name));
+    }));
+    const opt = (v, rot, atual) => `<option value="${esc(v)}" ${v === atual ? "selected" : ""}>${esc(rot)}</option>`;
+    return `<div class="card vd-fpainel">
+      <label>Empresa<select id="vd-f-empresa">${opt("", "Todas as empresas", est.fEmpresa)}${o.empresas.map(([id, n]) => opt(String(id), n, est.fEmpresa)).join("")}</select></label>
+      <label>Empreendimento<select id="vd-f-emp">${opt("", "Todos os empreendimentos", est.fEmp)}${[...emps.entries()].sort((a, b) => a[1].localeCompare(b[1], "pt-BR", { numeric: true })).map(([n, r]) => opt(n, r, est.fEmp)).join("")}</select></label>
+      <label>Cidade<select id="vd-f-cidade">${opt("", "Todas as cidades", est.fCidade)}${o.cidades.map((c) => opt(c, c, est.fCidade)).join("")}</select></label>
+      <div class="vd-busca"><input type="search" id="vd-busca" list="vd-busca-ops" placeholder="Busca livre" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="vd-busca-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>
+      ${[est.fEmpresa, est.fCidade, est.fEmp, est.busca].some(Boolean) ? `<button type="button" class="vd-link" id="vd-f-limpar">Limpar filtros</button>` : ""}
+    </div>`;
   }
 
   /** Sugestões da busca: cidades, empresas e empreendimentos dos contratos lidos. */
@@ -161,6 +185,8 @@
     A.state.months = A.normalizeMonths(est.ano, est.meses);
     est.meses = A.state.months;
     A.state.fTexto = est.busca;
+    A.state.fEmpresa = est.fEmpresa; A.state.fCidade = est.fCidade; A.state.fEmpreendimento = est.fEmp;
+    if (est.perfil) { pintarPerfil(); return; }
     const g = A.aggregate();
     const periodo = A.periodLabel(g.months) + "/" + String(g.year).slice(2);
     const ytd = A.ytdLabel(g.maxMonth);
@@ -190,9 +216,9 @@
           </div></div>`).join("")}
       </div>
       <div class="card vd-graf"><div class="vd-tit">Vendas × Distratos por mês</div><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
-      <div class="card"><div class="vd-tit">Por empreendimento · ${esc(periodo)}</div>
+      <div class="card"><div class="vd-tit">Por empreendimento · ${esc(periodo)}</div><small class="vd-dica">Toque no número de vendas ou distratos para ver o perfil.</small>
         ${prods.length ? `<table class="vd-tab"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
-          ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${int(p.vendas)}</td><td class="neg">${int(p.distratos)}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
+          ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${int(p.vendas)}</button>` : "0"}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${int(p.distratos)}</button>` : "0"}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
         </tbody></table>` : `<div class="vazio">Nenhuma venda ou distrato no período.</div>`}
       </div>`;
 
@@ -200,6 +226,10 @@
     raiz.querySelector("#vd-todos").onclick = () => { est.meses = A.availableMonths(est.ano); recarregar(false); };
     raiz.querySelector("#vd-atual").onclick = () => { const { yNow, mNow } = A.todayParts(); est.meses = [est.ano === yNow ? mNow : 12]; recarregar(false); };
     raiz.querySelector("#vd-atualizar").onclick = () => recarregar(true);
+    ligarFiltros(raiz, A);
+    raiz.querySelectorAll("[data-perfil]").forEach((b) => {
+      b.onclick = () => { est.perfil = { tipo: b.getAttribute("data-perfil"), nome: b.getAttribute("data-nome") }; pintar(); window.scrollTo(0, 0); };
+    });
     raiz.querySelectorAll("[data-ord]").forEach((b) => {
       b.onclick = () => {
         const campo = b.getAttribute("data-ord");
@@ -236,6 +266,174 @@
       };
     });
     desenhar(g.serie);
+  }
+
+  function ligarFiltros(raiz, A) {
+    const fb = raiz.querySelector("#vd-fbtn");
+    if (fb) fb.onclick = () => { est.filtrosAbertos = !est.filtrosAbertos; pintar(); };
+    const mudou = () => { A._mesesTr = null; pintar(); };
+    const sel = (id, campo) => { const el = raiz.querySelector(id); if (el) el.onchange = () => { est[campo] = el.value; if (campo !== "fEmp") est.fEmp = ""; mudou(); }; };
+    sel("#vd-f-empresa", "fEmpresa"); sel("#vd-f-cidade", "fCidade"); sel("#vd-f-emp", "fEmp");
+    const lp = raiz.querySelector("#vd-f-limpar");
+    if (lp) lp.onclick = () => { est.fEmpresa = ""; est.fCidade = ""; est.fEmp = ""; est.busca = ""; mudou(); };
+  }
+
+  /* ---------- Perfil das vendas / distratos de um empreendimento no período (10/12/2026) ---------- */
+  const fold = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  function clienteId(c) {
+    const l = (c && (c.salesContractCustomers || c.customers)) || [];
+    const m = l.find((x) => x && (x.main === true || x.main === "true")) || l[0];
+    const id = m && (m.id != null ? m.id : m.customerId);
+    return id != null && id !== "" ? String(id) : "";
+  }
+  function civil(t) {
+    const f = fold(t);
+    if (!f) return "Não informado";
+    if (f.includes("uniao")) return "União estável";
+    if (f.includes("casad")) return "Casado(a)";
+    if (f.includes("solteir")) return "Solteiro(a)";
+    if (f.includes("divorc") || f.includes("separad")) return "Divorciado(a) / separado(a)";
+    if (f.includes("viuv")) return "Viúvo(a)";
+    return "Não informado";
+  }
+  const FAIXAS_IDADE = ["Até 25", "26 a 35", "36 a 45", "46 a 55", "56 a 65", "Mais de 65", "Não informada"];
+  function faixaIdade(nasc, em) {
+    const a = /^\d{4}-\d{2}-\d{2}/.test(String(nasc || "")) ? String(nasc).slice(0, 10) : "";
+    const b = String(em || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+    if (!a) return "Não informada";
+    let id = +b.slice(0, 4) - +a.slice(0, 4);
+    if (b.slice(5) < a.slice(5)) id--;
+    if (!(id > 0 && id < 110)) return "Não informada";
+    return id <= 25 ? FAIXAS_IDADE[0] : id <= 35 ? FAIXAS_IDADE[1] : id <= 45 ? FAIXAS_IDADE[2] : id <= 55 ? FAIXAS_IDADE[3] : id <= 65 ? FAIXAS_IDADE[4] : FAIXAS_IDADE[5];
+  }
+  const nomeUnidade = (c) => String((((c && (c.salesContractUnits || c.units)) || [])[0] || {}).name || "").replace(/\s+/g, "").toUpperCase();
+
+  function contratosDoPerfil(A) {
+    const { year, months } = A.currentPeriod();
+    const sel = new Set(months);
+    const out = [];
+    A.mesesTratados().forEach((r) => {
+      if (r.year !== year || !sel.has(r.month)) return;
+      (est.perfil.tipo === "v" ? r.vendas : r.distratos).forEach((c) => { if (A.resolveEnterprise(c).name === est.perfil.nome) out.push(c); });
+    });
+    return out;
+  }
+
+  /** Cadastro do cliente (sexo, estado civil, nascimento, PF/PJ) da tabela sienge_customers, e a situação do lote. */
+  async function carregarPerfil(A, lista) {
+    if (est.lendoPerfil) return;
+    est.lendoPerfil = true;
+    try {
+      if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
+      const faltam = [...new Set(lista.map(clienteId).filter((id) => id && !(id in est.clientes)))];
+      for (let i = 0; i < faltam.length; i += 200) {
+        const pedaco = faltam.slice(i, i + 200);
+        const r = await window.sb.from("sienge_customers").select("id, person_type, sex, civil_status, birth_date").in("id", pedaco);
+        if (r.error) throw r.error;
+        pedaco.forEach((id) => { est.clientes[id] = null; });
+        (r.data || []).forEach((x) => { est.clientes[String(x.id)] = x; });
+      }
+      if (est.perfil && est.perfil.tipo === "v") {
+        const ents = [...new Set(lista.map((c) => String(A.resolveEnterprise(c).enterpriseId || "")).filter((id) => id && !est.relFin[id]))];
+        for (const id of ents) {
+          const r = await window.sb.from("estoque_comercial").select("name, rel_fin, quitado").eq("enterprise_id", id).limit(5000);
+          if (r.error) throw r.error;
+          const m = {};
+          (r.data || []).forEach((x) => { m[String(x.name || "").replace(/\s+/g, "").toUpperCase()] = x.quitado === true ? "quitado" : String(x.rel_fin || "").toLowerCase(); });
+          est.relFin[id] = m;
+        }
+      }
+    } catch (e) {
+      est.erroPerfil = (e && e.message) || String(e);
+    }
+    est.lendoPerfil = false;
+    if (est.perfil) pintar();
+  }
+
+  function blocoBarras(titulo, contagem, ordem, total, cores, nota) {
+    const itens = (ordem || Object.keys(contagem).sort((a, b) => contagem[b] - contagem[a])).filter((k) => contagem[k]);
+    if (!itens.length) return "";
+    return `<div class="card vd-pf"><div class="vd-tit">${esc(titulo)}</div>
+      ${itens.map((k) => { const n = contagem[k], p = total ? n / total * 100 : 0; return `<div class="vd-pf-lin"><span>${esc(k)}</span><i><b style="width:${p.toFixed(1)}%;${cores && cores[k] ? "background:" + cores[k] : ""}"></b></i><em>${int(n)} · ${p.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</em></div>`; }).join("")}
+      ${nota ? `<small class="vd-pf-nota">${nota}</small>` : ""}</div>`;
+  }
+
+  function pintarPerfil() {
+    const A = C(), raiz = est.raiz;
+    const venda = est.perfil.tipo === "v";
+    const lista = contratosDoPerfil(A);
+    const periodo = A.periodLabel(A.currentPeriod().months) + "/" + String(A.currentPeriod().year).slice(2);
+    const conta = () => ({});
+    const soma = (o, k) => { o[k] = (o[k] || 0) + 1; };
+    const sexo = conta(), est_civil = conta(), idade = conta(), extra1 = conta(), extra2 = conta(), extra3 = conta();
+    let semCadastro = 0;
+    const precisaVenc = !venda && typeof A.carregarVencidas === "function";
+    lista.forEach((c) => {
+      const id = clienteId(c);
+      const cli = id ? est.clientes[id] : null;
+      const dataRef = venda ? (c.contractDate || c.issueDate) : c.cancellationDate;
+      if (id && !(id in est.clientes)) semCadastro++;
+      if (cli && /jur/i.test(String(cli.person_type || ""))) soma(sexo, "PJ (empresa)");
+      else {
+        const sx = fold(cli && cli.sex);
+        soma(sexo, sx.startsWith("masc") ? "Homem" : sx.startsWith("fem") ? "Mulher" : "Não informado");
+        soma(est_civil, civil(cli && cli.civil_status));
+        soma(idade, faixaIdade(cli && cli.birth_date, dataRef));
+      }
+      if (venda) {
+        const n = typeof A.parcelasTodas === "function" ? A.parcelasTodas(c) : ((c.paymentConditions || []).reduce((t, x) => t + (Number(x.installmentsNumber) || 0), 0));
+        soma(extra1, !n ? "Sem parcelas informadas" : n <= 48 ? "Plano curto (até 48x)" : "Plano longo (acima de 48x)");
+        const rel = (est.relFin[String(A.resolveEnterprise(c).enterpriseId || "")] || {})[nomeUnidade(c)];
+        const cancel = String(c.situation) === "3" || /cancel/i.test(String(c.situation || "")) || !!c.cancellationDate;
+        soma(extra2, cancel ? "Já distratado" : rel === "quitado" ? "Quitado" : rel === "adimplente" ? "Pagando em dia" : rel === "inadimplente" ? "Em atraso" : "Sem informação");
+      } else {
+        const x = A.infoDistrato ? A.infoDistrato(c) : null;
+        const FT = ["Até 6 meses", "6 meses a 1 ano", "1 a 2 anos", "2 a 3 anos", "3 a 4 anos", "Mais de 4 anos"];
+        soma(extra1, x && x.faixaT != null ? FT[x.faixaT] : "Sem data");
+        soma(extra2, x ? x.mot.descricao : "Não especificado");
+        soma(extra3, x ? (x.mot.iniciativa === "ADM Ellenco" ? "ADM Ellenco" : x.mot.iniciativa) : "Não especificado");
+        const v = A.vencidasDe ? A.vencidasDe(c) : null;
+        const ad = c._mega || !A.vencidasDe ? "Sem informação" : v == null ? (est.vencFeito[est.perfil.nome] ? "Sem informação" : "Conferindo…") : v.n < 0 ? "Sem informação" : v.n > 0 ? "Inadimplente" : "Adimplente";
+        soma(est_civil.__adimp || (est_civil.__adimp = {}), ad);
+      }
+    });
+    const adimp = est_civil.__adimp || {}; delete est_civil.__adimp;
+    const total = lista.length;
+    const pf = total - (sexo["PJ (empresa)"] || 0);
+    const CORES_SX = { Homem: "#2563eb", Mulher: "#db2777", "PJ (empresa)": "#7c3aed", "Não informado": "#94a3b8" };
+    const vencLendo = !venda && A.state.vencLendo;
+    const blocos = venda ? [
+      blocoBarras("Plano de pagamento", extra1, ["Plano curto (até 48x)", "Plano longo (acima de 48x)", "Sem parcelas informadas"], total, { "Plano curto (até 48x)": "#1b8253", "Plano longo (acima de 48x)": "#1e3a8a" }, "Soma das parcelas de todas as condições do contrato."),
+      blocoBarras("Situação do pagamento hoje", extra2, ["Pagando em dia", "Em atraso", "Quitado", "Já distratado", "Sem informação"], total, { "Pagando em dia": "#1b8253", "Em atraso": "#dc2626", Quitado: "#0f766e", "Já distratado": "#94a3b8" }, "Situação do lote no Sienge (Posição de estoque de hoje).")
+    ] : [
+      blocoBarras("Iniciativa do distrato", extra3, ["Cliente", "Empresa", "ADM Ellenco", "Não especificado"], total, { Cliente: "#f59e0b", Empresa: "#dc2626", "ADM Ellenco": "#7c3aed" }),
+      blocoBarras("Motivo do cancelamento", extra2, null, total, null),
+      blocoBarras("Tempo de contrato", extra1, ["Até 6 meses", "6 meses a 1 ano", "1 a 2 anos", "2 a 3 anos", "3 a 4 anos", "Mais de 4 anos", "Sem data"], total, null, "Da data do contrato até a data do cancelamento."),
+      blocoBarras("No cancelamento estava", adimp, ["Adimplente", "Inadimplente", "Sem informação", "Conferindo…"], total, { Adimplente: "#1b8253", Inadimplente: "#dc2626", "Conferindo…": "#cbd5e1" },
+        (vencLendo ? `Conferindo no Sienge as parcelas vencidas no cancelamento… faltam ${int(A.state.vencFalta)}. ` : "") + "Inadimplente = tinha parcela vencida e não paga na data do distrato.")
+    ];
+    const quem = venda ? "comprou" : "devolveu";
+    raiz.innerHTML = `<button type="button" class="ob-voltar" id="vd-voltar">‹ Voltar para vendas e distratos</button>
+      <h2 class="ob-tit">${venda ? "Perfil das vendas" : "Perfil dos distratos"}</h2>
+      <div class="card vd-pf-topo"><b>${int(total)}</b><span>${venda ? "vendas" : "distratos"} · ${esc(A.prodLabel(A.resolveEnterprise(lista[0] || {}).enterpriseId, est.perfil.nome))} · ${esc(periodo)}</span></div>
+      ${est.lendoPerfil ? `<div class="carregando"><div class="giro"></div>Lendo o cadastro dos clientes…</div>` : ""}
+      ${est.erroPerfil ? `<p class="mk-aviso">Não consegui ler tudo: ${esc(est.erroPerfil)}</p>` : ""}
+      ${blocos.join("")}
+      ${blocoBarras(`Quem ${quem}: homem, mulher ou PJ`, sexo, ["Homem", "Mulher", "PJ (empresa)", "Não informado"], total, CORES_SX)}
+      ${blocoBarras("Idade" + (venda ? " na compra" : " no distrato"), idade, FAIXAS_IDADE, pf, null, "Só pessoa física.")}
+      ${blocoBarras("Estado civil", est_civil, null, pf, null, "Só pessoa física.")}
+      <p class="ob-rodape">Cliente principal do contrato, pelo cadastro do Sienge gravado no Integra.${semCadastro ? ` ${int(semCadastro)} ainda sem cadastro lido.` : ""}</p>`;
+    raiz.querySelector("#vd-voltar").onclick = () => { est.perfil = null; est.erroPerfil = ""; pintar(); };
+    const falta = lista.some((c) => { const id = clienteId(c); return id && !(id in est.clientes); })
+      || (venda && lista.some((c) => { const id = String(A.resolveEnterprise(c).enterpriseId || ""); return id && !est.relFin[id]; }));
+    if (falta && !est.lendoPerfil && !est.erroPerfil) carregarPerfil(A, lista);
+    // Uma leitura por empreendimento (o que falhar fica "Sem informação" e tenta de novo na próxima abertura do app).
+    if (precisaVenc && !A.state.vencLendo && !est.vencFeito[est.perfil.nome] && lista.some((c) => !c._mega && A.vencidasDe(c) == null)) {
+      const nome = est.perfil.nome;
+      A.carregarVencidas(lista).catch(() => {}).then(() => { est.vencFeito[nome] = true; if (est.perfil && !venda) pintar(); });
+    }
+    clearTimeout(est.timerVenc);
+    if (vencLendo) est.timerVenc = setTimeout(() => { if (est.perfil && est.raiz && document.body.contains(est.raiz)) pintar(); }, 3000);
   }
 
   function desenhar(serie) {
