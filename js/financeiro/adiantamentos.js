@@ -819,7 +819,6 @@ const AdiantamentosApp = {
       <td class="is-right"><strong>${this.esc(this.moeda(d.saldo))}</strong></td>
       <td class="is-center">${desde}</td>
       <td class="is-center"${!ultAbat && base ? ` title="Sem abatimento: dias desde o adiantamento de ${this.esc(this.dataBr(base))}"` : ""}>${dias != null && base ? dias + (velho ? ` <span class="cc-selo-alerta">+60</span>` : "") : "—"}</td>
-      <td class="is-right">${this.variacao(d)}</td>
       <td class="is-center">${this.pagoNoCartao(d) ? `<span class="adto-tag" title="Adiantamento pago no cartão de crédito (forma de pagamento do título no Sienge)">Cartão</span>` : (d.cartao ? `<span class="adto-tag" title="A observação fala de cartão / mídia digital">Cartão</span>` : "")}</td>
     </tr>`;
     if (aberto) {
@@ -841,7 +840,7 @@ const AdiantamentosApp = {
           <td>${pgCol(m, i)}</td>
           <td class="adto-obs">${this.esc(m.obs)}</td>
         </tr>`).join("");
-      html += `<tr class="adto-det"><td></td><td colspan="12">
+      html += `<tr class="adto-det"><td></td><td colspan="11">
         ${d.saldoInicial ? `<p class="adto-dica">Saldo vindo de antes de ${this.dataBr(this.state.dados.aPartirDe)}: <strong>${this.esc(this.moeda(d.saldoInicial))}</strong></p>` : ""}
         <table class="cc-table adto-movs">
           <colgroup><col style="width:80px"><col style="width:80px"><col style="width:150px"><col style="width:130px"><col style="width:110px"><col style="width:110px"><col style="width:140px"><col></colgroup>
@@ -862,7 +861,7 @@ const AdiantamentosApp = {
 
   corpo(lista) {
     if (!lista.length) {
-      return `<tr><td colspan="13" style="text-align:center;padding:30px;white-space:normal;">Nenhum adiantamento para exibir.</td></tr>`;
+      return `<tr><td colspan="12" style="text-align:center;padding:30px;white-space:normal;">Nenhum adiantamento para exibir.</td></tr>`;
     }
     const grupos = new Map();
     lista.forEach((d) => {
@@ -879,10 +878,10 @@ const AdiantamentosApp = {
       total += soma;
       const c = docs[0];
       html += `<tr class="adto-grupo"><td></td><td colspan="7" title="${this.esc(c.credor + " · " + c.empresaId + " - " + c.empresa)}">${this.esc(c.credorId)} - ${this.esc(c.credor)} <span class="adto-emp">· ${this.esc(c.empresaId)} - ${this.esc(c.empresa)}</span></td>
-        <td class="is-right">${this.esc(this.moeda(soma))}</td><td colspan="4"></td></tr>`;
+        <td class="is-right">${this.esc(this.moeda(soma))}</td><td colspan="3"></td></tr>`;
       docs.forEach((d) => { html += this.linhaDoc(d); });
     });
-    html += `<tr class="adto-total"><td></td><td colspan="7">Total em aberto</td><td class="is-right">${this.esc(this.moeda(total))}</td><td colspan="4"></td></tr>`;
+    html += `<tr class="adto-total"><td></td><td colspan="7">Total em aberto</td><td class="is-right">${this.esc(this.moeda(total))}</td><td colspan="3"></td></tr>`;
     return html;
   },
 
@@ -1009,8 +1008,7 @@ const AdiantamentosApp = {
         ${avisosRel}
         ${d ? `<p class="adto-info">
           Relatório gerado no Sienge em ${this.esc(d.geradoEm ? this.dataHoraBr(d.geradoEm) : "—")} · movimentos a partir de ${this.dataBr(d.aPartirDe)} ·
-          importado ${d.importadoPor ? "por " + this.esc(d.importadoPor) + " " : ""}em ${this.esc(this.dataHoraBr(d.importadoEm))}
-          ${d.anterior ? ` · a coluna <strong>Desde a última</strong> compara com o relatório de ${this.esc(this.dataHoraBr(d.anteriorEm))}` : ""}.
+          importado ${d.importadoPor ? "por " + this.esc(d.importadoPor) + " " : ""}em ${this.esc(this.dataHoraBr(d.importadoEm))}.
           Clique na linha para ver os movimentos. Linha vermelha: saldo em aberto e mais de 60 dias sem abatimento.</p>` : ""}
       </div>
       ${s.carregando ? `<div class="adto-card"><div class="adto-vazio"><div class="loading-spinner"></div>Carregando…</div></div>` : !d ? `
@@ -1028,12 +1026,12 @@ const AdiantamentosApp = {
         <table class="cc-table adto-table">
           <colgroup>
             <col style="width:28px"><col style="width:110px"><col style="width:18%"><col style="width:72px"><col><col style="width:105px"><col style="width:105px"><col style="width:100px">
-            <col style="width:115px"><col style="width:110px"><col style="width:70px"><col style="width:110px"><col style="width:62px">
+            <col style="width:115px"><col style="width:110px"><col style="width:70px"><col style="width:62px">
           </colgroup>
           <thead><tr>
             <th></th><th>Pedido / contrato</th><th>Centro de custo</th><th class="is-center">Tipo</th><th>Departamento</th>
             <th class="is-right">Adiantado</th><th class="is-right">Abatido</th><th class="is-right">Realocado</th><th class="is-right">Saldo em aberto</th>
-            <th class="is-center">Último abatimento</th><th class="is-center" title="Dias desde o último abatimento (sem abatimento: desde o adiantamento)">Dias</th><th class="is-right">Desde a última</th><th class="is-center"></th>
+            <th class="is-center">Último abatimento</th><th class="is-center" title="Dias desde o último abatimento (sem abatimento: desde o adiantamento)">Dias</th><th class="is-center"></th>
           </tr></thead>
           <tbody>${this.corpo(lista)}</tbody>
         </table>
