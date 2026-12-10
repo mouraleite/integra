@@ -188,6 +188,12 @@ function criarOrionAnalise(cfg) {
     try { return typeof window.isCrmSuperAdmin === "function" && !!window.isCrmSuperAdmin(); } catch (e) { return false; }
   },
 
+  /** Centros "TIME | X" do orçamento 2027 → departamento X (decisão do Marcelo, 10/12/2026): na V2 cada departamento
+   * ganhou o seu centro TIME com os valores que orçou na compilação (antes no 70116, o "pote" de todos). */
+  TIMES_2027: { "70114": "Tesouraria", "70115": "Vendas", "70116": "Controladoria", "70119": "Marketing", "70120": "Engenharia Obras", "70121": "Pessoas", "70122": "Projetos planejamento", "70123": "Atendimento ao Cliente", "70125": "Serviços", "70126": "Engenharia Obras", "70127": "Conselho", "70130": "Novos Negócios" },
+  /** Centros dos diretores: o que não tem par na compilação (viagens, refeições) → Controladoria. */
+  DIRETORES_2027: ["70104", "70105", "70106", "70107"],
+
   /** De-para dos departamentos da planilha de compilação para o cadastro (decisão do Marcelo, 10/12/2026). */
   DEPARA_PLANILHA_2027: { engenharia: "Engenharia Obras", pagadoria: "Tesouraria", relacionamento: "Atendimento ao Cliente", projetos: "Projetos planejamento" },
 
@@ -275,6 +281,12 @@ function criarOrionAnalise(cfg) {
         Object.keys(x.deptos || {}).forEach((d) => s.add(String(d)));
       });
       const idsCad = new Set(((this.cadDep && this.cadDep.departamentos) || []).map((d) => String(d.id)));
+      const nomeId = {};
+      ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => { nomeId[String(d.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()] = String(d.id); });
+      const idDe = (n) => nomeId[String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()] || "";
+      const time27 = {}, dir27 = {};
+      Object.keys(this.TIMES_2027).forEach((cc) => { const id = idDe(this.TIMES_2027[cc]); if (id) time27[cc] = id; });
+      this.DIRETORES_2027.forEach((cc) => { const id = idDe(this.REGRA_2026.resto); if (id) dir27[cc] = id; });
       const fcN = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: this.versao, tipos: [tipo] });
       let ref, refDesc;
       if (base === "forecast") { ref = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "forecast", versao: fcN.versao, tipos: [tipo] }); refDesc = `forecast ${anoRef} (${ref.versao || "—"})`; }
@@ -292,10 +304,18 @@ function criarOrionAnalise(cfg) {
         ls.forEach((l) => {
           const pl = String(l.plano == null ? "" : l.plano).replace(/\D/g, "");
           const cc27 = String(l.cc).replace(/\D/g, "");
-          const m27 = a === 2027 ? mapa27[`${cc27}|${pl}`] : null;
-          // conta que mudou entre a compilação e a V2: centro de custo de um só departamento na compilação → esse departamento (decisão do Marcelo, 10/12/2026)
-          if (a === 2027 && !m27 && deptosDoCc27[cc27] && deptosDoCc27[cc27].size === 1) { if (depts.indexOf([...deptosDoCc27[cc27]][0]) >= 0) out.push(l); return; }
-          if (m27) { const w = depts.reduce((s, d) => s + (Number(m27[d]) || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; }
+          if (a === 2027) {
+            // orçado 2027 (decisões do Marcelo, 10/12/2026); os valores são sempre os da V2, só o departamento muda
+            const m27 = mapa27[`${cc27}|${pl}`];
+            const so = (d) => { if (d && depts.indexOf(d) >= 0) out.push(l); };
+            const ids27 = m27 ? Object.keys(m27).filter((d) => Number(m27[d]) > 0) : [];
+            if (ids27.length === 1) return so(ids27[0]); // 1) par da compilação com um departamento
+            if (time27[cc27]) return so(time27[cc27]); // 2) centro "TIME | X" → X (o 70116 era o pote de todos na compilação)
+            if (ids27.length > 1) { const w = depts.reduce((s, d) => s + (Number(m27[d]) || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; } // 3) proporção da compilação
+            if (deptosDoCc27[cc27] && deptosDoCc27[cc27].size === 1) return so([...deptosDoCc27[cc27]][0]); // 4) centro de um só departamento
+            if (dir27[cc27]) return so(dir27[cc27]); // 5) diretores → Controladoria
+            return so(r26.dept(l.plano)); // 6) regra de 2026, sem o rateio pelo realizado (contas comuns → Controladoria)
+          }
           const p = r26.rateadas.has(pl) ? pesos[pl] : null;
           if (p) { const w = depts.reduce((s, d) => s + (p[d] || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; }
           if (depts.indexOf(r26.dept(l.plano)) >= 0) out.push(l);
