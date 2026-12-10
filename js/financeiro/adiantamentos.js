@@ -154,6 +154,7 @@ const AdiantamentosApp = {
     let credor = { id: "", nome: "" };
     let atual = null;
     const totaisCredor = [];
+    const totaisEmpresa = [];
     const valores = (r) => (r || []).map((c, i) => ({ c, i })).filter((x) => x.c != null && String(x.c).trim() !== "");
     const idNome = (s) => {
       const m = String(s || "").match(/^\s*(\d+)\s*-\s*(.+)$/);
@@ -207,7 +208,11 @@ const AdiantamentosApp = {
       }
       if (rot.indexOf("total de adiantamentos") === 0) {
         const n = resto.map((x) => this.num(x)).filter((x) => Number.isFinite(x)).pop();
-        out.totalRelatorio = Number.isFinite(n) ? n : null;
+        // Com várias empresas, o Sienge traz um "Total de adiantamentos" no fim de cada empresa.
+        if (Number.isFinite(n)) {
+          totaisEmpresa.push({ empresaId: empresa && empresa.id, valor: n });
+          out.totalRelatorio = (out.totalRelatorio || 0) + n;
+        }
         return;
       }
       // Rodapé: "08/12/2026 - 10:49:04"
@@ -244,12 +249,12 @@ const AdiantamentosApp = {
         out.avisos.push("O saldo de " + t.credor + " no relatório é " + this.moeda(t.valor) + ", mas a soma dos pedidos/contratos deu " + this.moeda(soma) + ".");
       }
     });
-    if (out.totalRelatorio != null) {
-      const soma = out.docs.reduce((a, d) => a + d.saldo, 0);
-      if (Math.abs(soma - out.totalRelatorio) > 0.01) {
-        out.avisos.push("O total do relatório é " + this.moeda(out.totalRelatorio) + ", mas a soma lida deu " + this.moeda(soma) + ".");
+    totaisEmpresa.forEach((t) => {
+      const soma = out.docs.filter((d) => d.empresaId === t.empresaId).reduce((a, d) => a + d.saldo, 0);
+      if (Math.abs(soma - t.valor) > 0.01) {
+        out.avisos.push("O total da empresa " + t.empresaId + " no relatório é " + this.moeda(t.valor) + ", mas a soma lida deu " + this.moeda(soma) + ".");
       }
-    }
+    });
     return out;
   },
 
@@ -969,8 +974,10 @@ const AdiantamentosApp = {
     const lista = this.visiveis();
     const r = this.resumo(lista);
     const f = this.filtrosHtml();
-    const avisosRel = d && d.avisos && d.avisos.length
-      ? `<div class="adto-alerta">${d.avisos.map((a) => this.esc(a)).join("<br>")}</div>` : "";
+    // "O total do relatório é…" vinha da conferência antiga (somava todas as empresas contra o total de uma só).
+    const avisosLista = d && Array.isArray(d.avisos) ? d.avisos.filter((a) => String(a).indexOf("O total do relatório é") !== 0) : [];
+    const avisosRel = avisosLista.length
+      ? `<div class="adto-alerta">${avisosLista.map((a) => this.esc(a)).join("<br>")}</div>` : "";
     const desatualizado = d && window.AdiantamentosAviso ? AdiantamentosAviso.motivoHoje(d) : "";
     root.innerHTML = `
       <style>
