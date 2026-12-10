@@ -46,7 +46,7 @@
   function telaEntrar(passo, msg, erro) {
     est.passo = passo || "cpf";
     app.innerHTML = `<div class="entrar">
-      <img src="/vistoria-app/icone-192.png" alt="">
+      <img src="/vistoria-app/icone-192.png?v=2" alt="">
       <h1>Área do cliente</h1>
       ${est.passo === "cpf" ? `<p>Extrato, boletos, informe de rendimentos, antecipação e renegociação.</p>
         <label for="cpf">CPF do comprador</label>
@@ -155,7 +155,7 @@
         </div>
         ${D.contratos.length ? htmlContratos(D.contratos) : `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`}`;
     }
-    app.innerHTML = `<header><img src="/vistoria-app/icone-192.png" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">${est.previa ? "Fechar" : "Sair"}</button></header>
+    app.innerHTML = `<header><img src="/vistoria-app/icone-192.png?v=2" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">${est.previa ? "Fechar" : "Sair"}</button></header>
       ${est.previa ? `<div class="faixa-previa">👁 <b>Visualização da equipe</b>: você está vendo o que o cliente vê. Boleto novo e envio de pedidos ficam desligados.</div>` : ""}
       <main><div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>${corpo}</main>`;
     document.getElementById("sair").onclick = () => sair();

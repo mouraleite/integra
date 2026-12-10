@@ -128,8 +128,8 @@
 
   function telaEntrar(erro) {
     raiz.innerHTML = `<div class="entrar">
-      <img src="/vistoria-app/icone-192.png" alt="">
-      <h1>Integra</h1>
+      <img src="/vistoria-app/icone-192.png?v=2" alt="">
+      <h1>Moura Leite</h1>
       <p>Entre com a sua conta Microsoft da Moura Leite.</p>
       <button type="button" class="btn grande" id="entrar">Entrar com Microsoft</button>
       ${erro ? `<div class="erro">${esc(erro)}</div>` : ""}
@@ -142,8 +142,8 @@
 
   function telaAviso(titulo, texto) {
     raiz.innerHTML = `<header>
-        <img src="/vistoria-app/icone-192.png" alt="">
-        <div class="tit"><b>Integra</b><span>${esc(estado.conta ? estado.conta.username : "")}</span></div>
+        <img src="/vistoria-app/icone-192.png?v=2" alt="">
+        <div class="tit"><b>Moura Leite</b><span>${esc(estado.conta ? estado.conta.username : "")}</span></div>
         <button type="button" id="sair">Sair</button>
       </header>
       <main><div class="aviso"><b>${esc(titulo)}</b>${esc(texto)}</div></main>`;
@@ -611,7 +611,7 @@
     resumo.lendo = false;
   }
 
-  const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", cobranca: "Cobrança", juridico: "Jurídico" };
+  const TITULOS = { inicio: "Moura Leite", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", cobranca: "Cobrança", juridico: "Jurídico" };
 
   /* 10/12/2026: a barra de baixo tem sempre 4 módulos (além do Início), ou todos se a pessoa tiver menos.
      Primeiro os que ela marcou com ★ no menu ☰ (na ordem do "Organizar"); as vagas que sobram são preenchidas
@@ -737,7 +737,7 @@
   function pintarParceiro() {
     estado.tela = "parceiros";
     raiz.innerHTML = `<header>
-        <img src="/vistoria-app/icone-192.png" alt="">
+        <img src="/vistoria-app/icone-192.png?v=2" alt="">
         <div class="tit"><b>Portal do parceiro</b><span>${esc(estado.usuario.email)}</span></div>
         <button type="button" id="sair">Sair</button>
       </header>
@@ -765,13 +765,13 @@
     else conteudo = htmlInicio();
     raiz.innerHTML = `<header>
         <button type="button" class="menu-btn" id="menu-abrir" aria-label="Abrir menu">☰</button>
-        <img src="/vistoria-app/icone-192.png" alt="">
-        <div class="tit"><b>${esc(TITULOS[estado.tela] || "Integra")}</b><span>${esc(estado.usuario.email)}</span></div>
+        <img src="/vistoria-app/icone-192.png?v=2" alt="">
+        <div class="tit"><b>${esc(TITULOS[estado.tela] || "Moura Leite")}</b><span>${esc(estado.usuario.email)}</span></div>
       </header>
       <div class="gav-fundo" id="gav-fundo" hidden></div>
       <aside class="gaveta" id="gaveta" aria-hidden="true">
         <div class="gav-topo">
-          <img src="/vistoria-app/icone-192.png" alt="">
+          <img src="/vistoria-app/icone-192.png?v=2" alt="">
           <div><b>${esc(estado.usuario.nome || "Integra")}</b><span>${esc(estado.usuario.email)}</span></div>
           <button type="button" class="gav-fechar" id="gav-fechar" aria-label="Fechar menu">✕</button>
         </div>
