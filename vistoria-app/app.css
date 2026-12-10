@@ -524,3 +524,15 @@ button.vd-pf-lin.off { opacity: .45; }
 .ob-cau-msg { background: #f0f9ff; color: #075985; font-size: .78rem; border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }
 .ob-cau-acoes .btn { border: 1px solid var(--verde); background: var(--verde); color: #fff; border-radius: 10px; padding: 11px 8px; font: inherit; font-size: .82rem; font-weight: 800; }
 .ob-cau-acoes .btn.sec { background: #fff; color: var(--verde); }
+/* Home: obras com % concluído (10/12/2026) */
+.ini-tit-link { border: 0; background: transparent; padding: 0; text-align: left; font: inherit; font-weight: 800; color: var(--verde); font-size: .95rem; }
+button.ini-obra { width: 100%; background: transparent; border: 0; border-top: 1px solid #eef1ef; font: inherit; color: inherit; text-align: left; padding: 8px 0 6px; cursor: pointer; }
+.ini-obra-n { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ini-obra-bar { display: block; height: 7px; background: #e5ece8; border-radius: 99px; overflow: hidden; max-width: 190px; }
+.ini-obra-bar i { display: block; height: 100%; background: linear-gradient(90deg, #86efac, #15803d); border-radius: 99px; }
+.ini-obra-pc { font-size: .72rem; color: var(--suave); font-weight: 600; }
+.ini-obra-pc b { color: #15803d; }
+.ini-obra-sem { font-size: .7rem; color: var(--suave); }
+.ob-dt-editar { float: right; border: 1px solid var(--verde); background: #fff; color: var(--verde); border-radius: 8px; padding: 3px 9px; font: inherit; font-size: .72rem; font-weight: 700; }
+.ob-dt-campo { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid #eef2f0; font-size: .82rem; }
+.ob-dt-campo input { font: inherit; font-size: .85rem; padding: 6px 8px; border: 1px solid var(--borda); border-radius: 8px; }

@@ -42,6 +42,8 @@
   // 10/12/2026: telas consultam permissões finas (ex.: liberar caução) e quem está usando.
   window.IntegraCelular = {
     pode: (base) => !!(estado.admin || temAcao(estado.perms || {}, base)),
+    podeAcao: (chave) => !!(estado.admin || (estado.perms || {})[chave] === true),
+    resumoVelho: () => { resumo.quando = 0; },
     usuario: () => estado.usuario || {}
   };
   const liberados = () => MODULOS.filter((m) => estado.admin || m.pode(estado.usuario, estado.perms));
@@ -303,7 +305,7 @@
         <span class="ini-tit">🏷️ Lotes vendidos e distratados</span>
         <span class="ini-tab"><span></span><small>Hoje</small><small>Semana</small><small>Mês</small>
           ${linha("Vendidos", "vendas", "ini-v")}${linha("Distratos", "distratos", "ini-d")}</span>
-        ${v && v.erro ? `<small class="ini-erro">Não foi possível ler o Sienge agora</small>` : v ? `<small class="ini-sub">Semana desde segunda, ${esc(v.desde)} · mês desde o dia 1º</small>` : ""}
+        ${v && v.erro ? `<small class="ini-erro">Não foi possível ler o Sienge agora. Tento de novo em instantes.</small>` : v ? `<small class="ini-sub">Semana desde segunda, ${esc(v.desde)} · mês desde o dia 1º</small>` : ""}
       </button>`;
     }
     if (podeMod("obras")) {
@@ -311,13 +313,15 @@
       let corpo = `<div class="ini-giro"></div>`;
       if (o && o.erro) corpo = `<small class="ini-erro">Não foi possível ler as obras agora</small>`;
       else if (o) corpo = o.lista.length ? o.lista.map((x) => {
-        const cls = x.dias < 0 ? "pass" : x.dias <= 90 ? "perto" : "";
-        const quando = x.dias < 0 ? `prazo passou há ${-x.dias} dias` : x.dias === 0 ? "é hoje" : x.dias <= 90 ? `faltam ${x.dias} dias` : `faltam ${Math.round(x.dias / 30.44)} meses`;
-        return `<div class="ini-obra ${cls}"><span class="ini-obra-n">${esc(x.nome)}</span>
-          <span class="ini-obra-d"><b>${x.data}</b><small>${quando}</small></span></div>`;
-      }).join("") : `<small class="ini-sub">Sem data de TVO cliente no Acompanhamento de obras</small>`;
-      h += `<button type="button" class="ini-card" data-ir="obras">
-        <span class="ini-tit">🚜 Entrega das obras ao cliente (TVO)</span>${corpo}</button>`;
+        const cls = x.dias == null ? "" : x.dias < 0 ? "pass" : x.dias <= 90 ? "perto" : "";
+        const quando = x.dias == null ? "sem data de TVO" : x.dias < 0 ? `prazo passou há ${-x.dias} dias` : x.dias === 0 ? "é hoje" : x.dias <= 90 ? `faltam ${x.dias} dias` : `faltam ${Math.round(x.dias / 30.44)} meses`;
+        const f = x.fis == null ? null : Math.max(0, Math.min(100, x.fis));
+        return `<button type="button" class="ini-obra ${cls}" data-obra-ini="${esc(x.id)}">
+          <span class="ini-obra-n">${esc(x.nome)}
+            ${f == null ? `<small class="ini-obra-sem">sem RAO</small>` : `<span class="ini-obra-bar"><i style="width:${f.toFixed(1)}%"></i></span><small class="ini-obra-pc"><b>${f.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</b> concluída</small>`}</span>
+          <span class="ini-obra-d"><b>${x.data || "—"}</b><small>${quando}</small></span></button>`;
+      }).join("") : `<small class="ini-sub">Sem obras no Acompanhamento de obras</small>`;
+      h += `<div class="ini-card ini-card-obras"><button type="button" class="ini-tit ini-tit-link" data-ir="obras">🚜 Obras: concluído e entrega ao cliente (TVO) ›</button>${corpo}</div>`;
     }
     return h;
   }
@@ -331,12 +335,21 @@
     const desde = seg < dia1 ? seg : dia1; // semana pode começar no mês anterior
     const busca = new Date(desde); busca.setDate(desde.getDate() - 15); // contrato pode ter data anterior à emissão
     const ini = iso(busca), fim = iso(hoje), dHoje = iso(hoje), dSeg = iso(seg), dMes = iso(dia1);
-    const [l2, l3, l4, canc] = await Promise.all([
-      A.paginasSienge(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`),
-      A.paginasSienge(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`),
-      A.paginasSienge(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`),
-      A.paginasSienge(`/sales-contracts?situation=3&initialCancelDate=${iso(desde)}&finalCancelDate=${fim}`)
-    ]);
+    // Uma consulta por vez e sem engolir erro (o paginasSienge troca erro por lista vazia e a home mostrava 0).
+    const todas = async (base) => {
+      let out = [], off = 0;
+      for (;;) {
+        const r = await window.siengeFetchWithRetry(base + "&limit=200&offset=" + off, 5);
+        const l = (r && r.results) || [];
+        out = out.concat(l);
+        if (l.length < 200) return out;
+        off += 200;
+      }
+    };
+    const l2 = await todas(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`);
+    const l3 = await todas(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`);
+    const l4 = await todas(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`);
+    const canc = await todas(`/sales-contracts?situation=3&initialCancelDate=${iso(desde)}&finalCancelDate=${fim}`);
     const contar = (lista, diaDe) => {
       const vistos = new Set(), r = { hoje: 0, semana: 0, mes: 0 };
       lista.forEach((c) => {
@@ -360,15 +373,19 @@
   }
 
   async function lerEntregas() {
-    const r = await window.sb.from("engenharia_acompanhamento").select("id, nome, tvo_cliente");
-    if (r.error) throw r.error;
+    if (!window.IntegraCelularObras || !window.IntegraCelularObras.dadosHome) throw new Error("sem obras");
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-    const lista = (r.data || []).filter((l) => /^\d{4}-\d{2}-\d{2}/.test(String(l.tvo_cliente || ""))).map((l) => {
-      const [a, m, d] = String(l.tvo_cliente).slice(0, 10).split("-").map(Number);
-      const dt = new Date(a, m - 1, d);
-      const nome = String(l.nome || l.id).replace(/^[^-]+-\s*/, "");
-      return { nome: nome || String(l.id), data: String(d).padStart(2, "0") + "/" + MESES[m - 1] + "/" + a, dias: Math.round((dt - hoje) / 864e5), iso: l.tvo_cliente };
-    }).filter((x) => x.dias > -180).sort((a, b) => a.dias - b.dias);
+    const lista = (await window.IntegraCelularObras.dadosHome()).map((x) => {
+      let data = "", dias = null;
+      if (/^\d{4}-\d{2}-\d{2}/.test(String(x.tvo || ""))) {
+        const [a, m, d] = String(x.tvo).slice(0, 10).split("-").map(Number);
+        data = String(d).padStart(2, "0") + "/" + MESES[m - 1] + "/" + a;
+        dias = Math.round((new Date(a, m - 1, d) - hoje) / 864e5);
+      }
+      return Object.assign({}, x, { data, dias });
+    }).filter((x) => x.fis != null || (x.dias != null && x.dias > -180))
+      // da obra mais avançada para a mais recente; sem RAO no fim
+      .sort((a, b) => (b.fis == null ? -1 : b.fis) - (a.fis == null ? -1 : a.fis) || (a.dias == null ? 9e9 : a.dias) - (b.dias == null ? 9e9 : b.dias));
     return { lista };
   }
 
@@ -377,7 +394,14 @@
     resumo.lendo = true; resumo.quando = Date.now();
     const pinta = () => { if (estado.tela === "inicio") pintar(); };
     const tarefas = [];
-    if (podeMod("vendas")) tarefas.push(lerVendasSemana().then((v) => { resumo.vendas = v; }, () => { resumo.vendas = { erro: true }; }).then(pinta));
+    if (podeMod("vendas")) tarefas.push((async () => {
+      for (let i = 0; i < 3; i++) {
+        try { resumo.vendas = await lerVendasSemana(); return; }
+        catch (e) { console.warn("[home] vendas: " + ((e && e.message) || e)); if (i < 2) await new Promise((ok) => setTimeout(ok, 4000 * (i + 1))); }
+      }
+      resumo.vendas = { erro: true };
+      resumo.quando = Date.now() - 4 * 60e3; // tenta de novo em 1 minuto
+    })().then(pinta));
     if (podeMod("obras")) tarefas.push((async () => {
       if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
       return lerEntregas();
@@ -518,6 +542,9 @@
     raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
     ligarMenus();
     if (estado.tela === "inicio") carregarResumo();
+    raiz.querySelectorAll("[data-obra-ini]").forEach((b) => {
+      b.onclick = () => { if (window.IntegraCelularObras) window.IntegraCelularObras.abrirObra(b.getAttribute("data-obra-ini")); irPara("obras"); };
+    });
     if (estado.tela === "vistoria") {
       document.getElementById("atualizar").onclick = recarregar;
       raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { estado.aba = b.getAttribute("data-aba"); pintar(); }; });

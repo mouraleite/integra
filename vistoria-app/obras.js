@@ -12,7 +12,9 @@
 
   const est = { raiz: null, carregando: false, erro: "", obras: null, acomp: {}, obra: "", grafico: null, etapas: {},
     // 10/12/2026: caução da obra (base diária da Gestão de caução) e seleção para liberar.
-    cau: null, cauSel: {}, cauBusy: false, cauMsg: "" };
+    cau: null, cauSel: {}, cauBusy: false, cauMsg: "",
+    // 10/12/2026: obra pedida pela home (abre direto o painel) e edição das datas do Acompanhamento de obra.
+    pedido: "", editDatas: false, salvandoDatas: false, erroDatas: "" };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const rs = (n) => num(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -165,19 +167,68 @@
     return { ini, fim, pct: Math.max(0, (Date.parse(hoje) - Date.parse(ini)) / (Date.parse(fim) - Date.parse(ini)) * 100) };
   }
 
+  // Mesmas datas e rótulos do Acompanhamento de obra do Integra (engenharia-acompanhamento.js).
+  const DATAS_OBRA = [["infra", "infra", "Infraestrutura"], ["lazer", "lazer", "Lazer"], ["cliente", "cliente", "Entrega ao cliente"],
+    ["tvo_cliente", "tvoCliente", "TVO cliente"], ["lo", "lo", "Licença de operação (LO)"], ["tvo_contrato", "tvoContrato", "Prazo do contrato (TVO)"]];
+  const podeEditarDatas = () => !!(window.IntegraCelular && window.IntegraCelular.podeAcao && window.IntegraCelular.podeAcao("sub_eng_geral_acompanhamento_editar"));
+
   function htmlPrazo(o) {
     const a = acompDe(o);
-    const datas = a ? [
-      ["Infraestrutura", a.infra], ["Lazer", a.lazer], ["Entrega ao cliente", a.cliente], ["TVO cliente", a.tvo_cliente],
-      ["Licença de operação (LO)", a.lo], ["Prazo do contrato (TVO)", a.tvo_contrato]
-    ].filter((x) => x[1]) : [];
+    const datas = a ? DATAS_OBRA.map((d) => [d[2], a[d[0]]]).filter((x) => x[1]) : [];
     const hoje = new Date().toISOString().slice(0, 10);
     const prox = datas.filter((x) => x[1] >= hoje).sort((x, y) => x[1].localeCompare(y[1]))[0];
-    const pc = prazoCorrido(o);
-    const tempo = pc ? `<div class="ob-tempo"><small>Início ${dataBr(pc.ini)} · entrega ao cliente ${dataBr(pc.fim)}</small></div>` : "";
-    if (!datas.length && !tempo) return `<div class="card"><div class="vd-tit">Prazo</div><p class="ob-vazio">Datas ainda não cadastradas em Engenharia › Acompanhamento de obra.</p></div>`;
-    return `<div class="card"><div class="vd-tit">Datas da obra</div>
+    const editar = podeEditarDatas();
+    if (est.editDatas && editar) {
+      const base = a || {};
+      return `<div class="card ob-datas-ed"><div class="vd-tit">Editar datas da obra</div>
+        ${DATAS_OBRA.map((d) => `<label class="ob-dt-campo"><span>${esc(d[2])}</span><input type="date" data-dt="${d[0]}" value="${esc(String(base[d[0]] || "").slice(0, 10))}"></label>`).join("")}
+        ${est.erroDatas ? `<p class="mk-aviso">${esc(est.erroDatas)}</p>` : ""}
+        <div class="ob-cau-acoes"><button type="button" class="btn" id="ob-dt-salvar" ${est.salvandoDatas ? "disabled" : ""}>${est.salvandoDatas ? "Salvando…" : "Salvar"}</button><button type="button" class="btn sec" id="ob-dt-cancelar" ${est.salvandoDatas ? "disabled" : ""}>Cancelar</button></div>
+        <small class="ob-nota">Grava no Acompanhamento de obra do Integra (a data anterior fica no histórico).</small></div>`;
+    }
+    const botao = editar ? `<button type="button" class="ob-dt-editar" id="ob-dt-editar">Editar datas</button>` : "";
+    if (!datas.length) return `<div class="card"><div class="vd-tit">Datas da obra ${botao}</div><p class="ob-vazio">Datas ainda não cadastradas em Engenharia › Acompanhamento de obra.</p></div>`;
+    return `<div class="card"><div class="vd-tit">Datas da obra ${botao}</div>
       <div class="ob-datas">${datas.map((x) => `<div class="${prox && x === prox ? "prox" : x[1] < hoje ? "passou" : ""}"><span>${esc(x[0])}${prox && x === prox ? " <i>próxima</i>" : ""}</span><b>${dataBr(x[1])}</b></div>`).join("")}</div></div>`;
+  }
+
+  /** Grava as datas na mesma linha do Integra (engenharia_acompanhamento): a versão anterior vai para o histórico,
+      como o aplicarVersao do Acompanhamento de obra. */
+  async function salvarDatas(o) {
+    const raiz = est.raiz;
+    const novas = {};
+    raiz.querySelectorAll("[data-dt]").forEach((i) => { novas[i.getAttribute("data-dt")] = i.value || null; });
+    const a = acompDe(o);
+    const id = String((a && a.id) || o.cc);
+    est.salvandoDatas = true; est.erroDatas = ""; pintar();
+    try {
+      const r = await window.sb.from("engenharia_acompanhamento").select("*").eq("id", id).maybeSingle();
+      if (r.error) throw r.error;
+      const ant = r.data;
+      const linha = Object.assign({}, novas);
+      if (ant) {
+        const igual = DATAS_OBRA.every((d) => String(ant[d[0]] || "").slice(0, 10) === String(novas[d[0]] || ""));
+        if (!igual) {
+          const foto = { em: Date.parse(ant.inserido_em) || 0 };
+          DATAS_OBRA.forEach((d) => { foto[d[1]] = String(ant[d[0]] || "").slice(0, 10); });
+          linha.historico = (Array.isArray(ant.historico) ? ant.historico : []).concat(foto);
+          linha.inserido_em = new Date().toISOString();
+        }
+        const u = await window.sb.from("engenharia_acompanhamento").update(linha).eq("id", id).select("id, nome, infra, lazer, cliente, tvo_cliente, lo, tvo_contrato").maybeSingle();
+        if (u.error) throw u.error;
+        if (u.data) est.acomp[id] = u.data;
+      } else {
+        const ins = await window.sb.from("engenharia_acompanhamento").insert(Object.assign({ id, nome: o.reg.obra_nome || o.nome, inserido_em: new Date().toISOString(), historico: [] }, linha)).select("id, nome, infra, lazer, cliente, tvo_cliente, lo, tvo_contrato").maybeSingle();
+        if (ins.error) throw ins.error;
+        if (ins.data) est.acomp[id] = ins.data;
+      }
+      est.editDatas = false;
+      if (window.IntegraCelular && window.IntegraCelular.resumoVelho) window.IntegraCelular.resumoVelho();
+    } catch (e) {
+      est.erroDatas = "Não foi possível salvar: " + ((e && e.message) || e);
+    }
+    est.salvandoDatas = false;
+    pintar();
   }
 
   function htmlEtapas(o) {
@@ -471,6 +522,11 @@
       if (b) b.onclick = carregar;
       return;
     }
+    if (est.pedido) {
+      const alvo = est.obras.find((x) => x.cc === est.pedido) || est.obras.find((x) => { const a = acompDe(x); return a && String(a.id) === est.pedido; });
+      est.pedido = "";
+      if (alvo) { est.obra = alvo.cc; est.editDatas = false; carregarEtapas(alvo.cc); window.scrollTo(0, 0); }
+    }
     const o = est.obra && est.obras.find((x) => x.cc === est.obra);
     if (!o) {
       raiz.innerHTML = htmlLista();
@@ -478,8 +534,11 @@
       return;
     }
     raiz.innerHTML = htmlObra(o);
-    raiz.querySelector("#ob-voltar").onclick = () => { est.obra = ""; est.cauSel = {}; est.cauMsg = ""; pintar(); };
+    raiz.querySelector("#ob-voltar").onclick = () => { est.obra = ""; est.cauSel = {}; est.cauMsg = ""; est.editDatas = false; pintar(); };
     if (podeCaucao() && !est.cau) carregarCaucao();
+    const ed = raiz.querySelector("#ob-dt-editar"); if (ed) ed.onclick = () => { est.editDatas = true; est.erroDatas = ""; pintar(); };
+    const sv = raiz.querySelector("#ob-dt-salvar"); if (sv) sv.onclick = () => salvarDatas(o);
+    const cn = raiz.querySelector("#ob-dt-cancelar"); if (cn) cn.onclick = () => { est.editDatas = false; pintar(); };
     raiz.querySelectorAll("[data-cau]").forEach((c) => { c.onchange = () => { const k = c.getAttribute("data-cau"); if (c.checked) est.cauSel[k] = true; else delete est.cauSel[k]; pintar(); }; });
     const lib = raiz.querySelector("#ob-cau-liberar"); if (lib) lib.onclick = () => liberarCaucao(o);
     const ret = raiz.querySelector("#ob-cau-retirar"); if (ret) ret.onclick = () => retirarCaucao(o);
@@ -491,5 +550,29 @@
     carregar();
   }
 
-  window.IntegraCelularObras = { abrir, _est: est, _resumo: resumo, _calcularEtapas: calcularEtapas };
+  /** Home: abre direto o painel de uma obra (id do Acompanhamento ou centro de custo). */
+  function abrirObra(id) { est.pedido = String(id || ""); }
+
+  /** Home: % concluído (físico do RAO) e TVO cliente de cada obra. Usa a mesma carga da tela. */
+  async function dadosHome() {
+    if (!est.obras) {
+      const raiz = est.raiz; est.raiz = null; // não pintar em tela velha
+      await carregar();
+      if (!est.raiz) est.raiz = raiz; // a tela pode ter sido aberta enquanto lia
+      if (!est.obras) throw new Error(est.erro || "sem obras");
+    }
+    const usados = new Set();
+    const lista = est.obras.map((o) => {
+      const a = acompDe(o);
+      if (a) usados.add(String(a.id));
+      return { id: o.cc, nome: o.nome, fis: o.fisReal, tvo: a ? a.tvo_cliente : null };
+    });
+    Object.keys(est.acomp).filter((id) => !usados.has(id)).forEach((id) => {
+      const a = est.acomp[id];
+      lista.push({ id, nome: String(a.nome || id).replace(/^[^-]+-\s*/, ""), fis: null, tvo: a.tvo_cliente });
+    });
+    return lista;
+  }
+
+  window.IntegraCelularObras = { abrir, abrirObra, dadosHome, _est: est, _resumo: resumo, _calcularEtapas: calcularEtapas };
 })();
