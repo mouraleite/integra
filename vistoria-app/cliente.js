@@ -181,6 +181,29 @@
       " e gostaria de avaliar uma nova aquisição." + (c.ultimaParcela > 0 ? " O valor da minha última parcela foi de " + brl(c.ultimaParcela) + "." : "") + " oportunidade_recompra";
     return "https://wa.me/5514999007571?text=" + encodeURIComponent(msg);
   }
+  /* 10/12/2026: financiamento da casa própria pelo WhatsApp da central (4020-2109): nome, lote, empreendimento,
+     parcelas pagas e quanto falta para quitar a valor presente, sem juros (parcelas vencidas pelo valor original,
+     sem multa e juros, e as a vencer trazidas a valor presente, como na simulação de quitação). */
+  async function linkFinanciamento(c) {
+    const partes = String(c.empreendimento || "").split(/\s+[-–]\s+/);
+    const cidade = partes.length > 1 ? titulo(partes[0]) : "";
+    const emp = titulo(partes.length > 1 ? partes.slice(1).join(" - ") : partes[0]);
+    const lote = (c.unidades || []).join(", ");
+    const nome = titulo(String(est.nome || "").trim());
+    let falta = "";
+    if (ehQuitado(c)) falta = " Meu lote já está quitado.";
+    else {
+      try {
+        const q = await api("quitacao", { titulo: c.titulo });
+        const v = (q.vencidas || []).reduce((t, p) => t + (Number(p.valor) || 0), 0) + (q.aVencer || []).reduce((t, p) => t + (Number(p.vp != null ? p.vp : p.valor) || 0), 0);
+        if (v > 0.009) falta = " Faltam " + brl(v) + " para a quitação (valor presente, sem juros).";
+      } catch (e) { /* sem o valor, a mensagem vai sem ele */ }
+    }
+    const pagas = Number(c.qtdPagas) || 0;
+    const msg = "Olá!" + (nome ? " Sou " + nome + "." : "") + " Tenho o lote" + (lote ? " " + lote : "") + (emp ? " no empreendimento " + emp : "") + (cidade ? ", em " + cidade : "") + "." +
+      (pagas && !ehQuitado(c) ? " Já paguei " + pagas + " parcela" + (pagas === 1 ? "" : "s") + "." : "") + falta + " Quero saber mais sobre financiamento imobiliário.";
+    return "https://wa.me/5540202109?text=" + encodeURIComponent(msg);
+  }
   function htmlQuitacoes() {
     // 10/12/2026: sem o botão "Obrigado!": o cartão fica para todo lote quitado, com a escritura e o convite de recompra.
     const cards = (est.dados.contratos || []).filter(ehQuitado).map((c) => `<div class="quitado-card">
@@ -738,7 +761,10 @@
     informe: "Conseguiu baixar o informe? Posso ajudar em mais alguma coisa?",
     outro: "Conseguiu o que precisava? Posso ajudar em mais alguma coisa?"
   };
-  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "Falar com um atendente"];
+  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "🏡 Financiar minha casa"];
+  // Sugestão de financiamento: resposta pronta (sem IA), com um botão por lote para mandar a mensagem à central.
+  const SUG_FIN = "🏡 Financiar minha casa";
+  const TEXTO_FIN = "Que ótimo! Financiar a construção da sua casa é uma ótima oportunidade para realizar o sonho da casa própria. 🏡\n\nVocê já tem o projeto aprovado na prefeitura? Se ainda não tiver, sem problemas: nosso time vai te orientar em cada passo.\n\nToque abaixo para receber as orientações de financiamento pelo WhatsApp da nossa central.";
   function lerChat() {
     try { const o = JSON.parse(sessionStorage.getItem(CHAT_CHAVE) || "null"); if (o && o.dia === new Date().toDateString() && Array.isArray(o.msgs)) return o; } catch (e) {}
     return { dia: new Date().toDateString(), msgs: [], restantes: null };
@@ -753,6 +779,7 @@
     if (a.tipo === "extrato") return b("📄 Baixar extrato", "");
     if (a.tipo === "canais") return b("📞 Canais de atendimento");
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
+    if (a.tipo === "financiamento") return b("💬 Receber orientações de financiamento" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para a central${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.</div>` : `<div class="ch-at"><small>${esc(a.assunto)}</small><p>${esc(a.mensagem)}</p>${b("Confirmar envio para a central", "")}</div>`;
     return "";
   }
@@ -791,6 +818,15 @@
           const depois = (txt) => { if (C.msgs.some((m, k) => k > i && m.papel === "user")) return; C.msgs.push({ papel: "assistant", texto: txt, acoes: [] }); guardarChat(C); redesenhar(); };
           if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números. Precisa de mais alguma coisa?"); }
           if (a.tipo === "extrato") { const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b); return depois("Conseguiu baixar o extrato? Precisa de mais alguma coisa?"); }
+          if (a.tipo === "financiamento") {
+            const c = ctDe(a.titulo); if (!c) return;
+            const w = window.open("", "_blank"); // abre já no toque (o celular bloqueia janela aberta depois do await)
+            const txt0 = b.textContent; b.disabled = true; b.textContent = "Preparando a mensagem…";
+            const url = await linkFinanciamento(c);
+            b.disabled = false; b.textContent = txt0;
+            if (w) w.location.href = url; else location.href = url;
+            return depois("Abri o WhatsApp da central com a sua mensagem pronta, é só enviar. Nosso time vai te orientar sobre o financiamento. Precisa de mais alguma coisa?");
+          }
           if (["boletos_vencidos", "antecipar", "canais", "informe"].includes(a.tipo)) est.voltarChat = a.tipo;
           if (a.tipo === "boletos_vencidos") { const c = ctDe(a.titulo); return c && painelBoletos(c); }
           if (a.tipo === "antecipar") { const c = ctDe(a.titulo); return c && painelAntecipar(c); }
@@ -806,6 +842,13 @@
       const enviar = async (t) => {
         t = String(t || "").trim(); if (!t || ocupado) return;
         ocupado = true; raiz.querySelector("#ch-sug").innerHTML = ""; txt.value = ""; txt.style.height = "";
+        if (t === SUG_FIN) {
+          const L = (est.dados && est.dados.contratos) || [];
+          const abertos = L.filter((c) => !ehQuitado(c) && !c.erro);
+          const lotes = (abertos.length ? abertos : L).map((c) => ({ tipo: "financiamento", titulo: c.titulo, lote: (abertos.length > 1 || (!abertos.length && L.length > 1)) ? (c.unidades || []).join(", ") || "título " + c.titulo : "" }));
+          C.msgs.push({ papel: "user", texto: "Quero financiar a minha casa" }, { papel: "assistant", texto: TEXTO_FIN, acoes: lotes });
+          guardarChat(C); ocupado = false; redesenhar(); return;
+        }
         const hist = C.msgs.filter((m) => !m.erro).slice(-20).map((m) => ({ papel: m.papel, texto: m.texto }));
         C.msgs.push({ papel: "user", texto: t }); redesenhar(true);
         try {
