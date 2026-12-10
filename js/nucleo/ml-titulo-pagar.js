@@ -91,16 +91,20 @@ window.MlTituloPagar = {
     }
   },
 
-  /** Abre o título em Contas a Pagar › Consultar título (o botão só aparece para quem tem a permissão). */
+  /** Consultar título completo como mais um nível da mesma janela (10/12/2026, pedido do Marcelo: não sair da tela
+   * que abriu o detalhe). Usa ConsultarTituloApp.buscar e corpoHtml, os mesmos da tela Contas a Pagar › Consultar título. */
   consultar(id) {
-    const ir = () => {
-      if (window.MlDetalhe) window.MlDetalhe.esconder();
-      if (typeof window.switchTab === "function") window.switchTab("consultar-titulo", "Consultar título");
-      if (window.ConsultarTituloApp) window.ConsultarTituloApp.buscar(id);
-    };
-    if (!window.ConsultarTituloApp && typeof window.crmCarregarGrupoSobDemanda === "function") {
-      window.crmCarregarGrupoSobDemanda("consultar-titulo").then(ir, () => alert("Não foi possível abrir o Consultar título agora."));
-    } else ir();
+    if (!window.MlDetalhe) return;
+    window.MlDetalhe.descer({
+      titulo: "Consultar título " + id,
+      carregar: async () => {
+        if (!window.ConsultarTituloApp && typeof window.crmCarregarGrupoSobDemanda === "function") await window.crmCarregarGrupoSobDemanda("consultar-titulo");
+        const app = window.ConsultarTituloApp;
+        if (!app || typeof app.buscar !== "function" || typeof app.corpoHtml !== "function") return { aviso: "Não foi possível carregar o Consultar título agora." };
+        await app.buscar(id);
+        return { html: `<div class="ctit-page mtp-ctit">${app.corpoHtml()}</div>` };
+      }
+    });
   },
 
   /** Nível da janela de detalhe com o título a pagar. extras: { titulo, credor } (texto já conhecido, para o topo). */
@@ -159,7 +163,7 @@ window.MlTituloPagar = {
             : `<p class="ml-det-aviso">Título sem anexos no Sienge.</p>`);
         const li = document.querySelector('li[data-tab="consultar-titulo"]');
         const pode = (typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_fin_cp_consultar_titulo_acessar")) || !!(li && li.style.display !== "none");
-        const link = pode ? `<p class="com-tit-nota"><button type="button" class="com-link" onclick="MlTituloPagar.consultar('${this.esc(id)}')">Abrir em Contas a Pagar › Consultar título →</button></p>` : "";
+        const link = pode ? `<p class="com-tit-nota"><button type="button" class="com-link" onclick="MlTituloPagar.consultar('${this.esc(id)}')">Ver título completo (Consultar título) →</button></p>` : "";
         return {
           html: `<section class="com-tit-bloco">${campos}${apHtml}${anHtml}${link}</section><h4 class="com-tit-h">Parcelas</h4>`,
           colunas: [{ rot: "Parcela", cls: "is-center", larg: "80px" }, { rot: "Vencimento", cls: "is-center", larg: "110px" }, { rot: "Valor", cls: "is-right" }, { rot: "Forma de pagamento", larg: "180px" }, { rot: "Situação", larg: "150px" }],
