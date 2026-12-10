@@ -309,10 +309,16 @@
       const num = (n) => v ? (v.erro ? "–" : n) : `<span class="ini-giro"></span>`;
       const linha = (rot, k, cls) => `<span class="ini-rot ${cls}">${rot}</span>` +
         ["hoje", "semana", "mes"].map((p) => `<b class="${cls}">${num(v && v[k][p])}</b>`).join("");
+      // Saldo = vendidos − distratados no período (pode ficar negativo).
+      const linhaSaldo = () => `<span class="ini-rot ini-s">Saldo</span>` + ["hoje", "semana", "mes"].map((p) => {
+        if (!v || v.erro) return `<b class="ini-s">${num(0)}</b>`;
+        const n = (v.vendas[p] || 0) - (v.distratos[p] || 0);
+        return `<b class="ini-s ${n < 0 ? "neg" : n > 0 ? "pos" : ""}">${n > 0 ? "+" + n : n}</b>`;
+      }).join("");
       h += `<button type="button" class="ini-card" data-ir="vendas">
         <span class="ini-tit">🏷️ Lotes vendidos e distratados</span>
         <span class="ini-tab"><span></span><small>Hoje</small><small>Semana</small><small>Mês</small>
-          ${linha("Vendidos", "vendas", "ini-v")}${linha("Distratos", "distratos", "ini-d")}</span>
+          ${linha("Vendidos", "vendas", "ini-v")}${linha("Distratos", "distratos", "ini-d")}${linhaSaldo()}</span>
         ${v && v.erro ? `<small class="ini-erro">Não foi possível ler o Sienge agora. Tento de novo em instantes.</small>` : v ? `<small class="ini-sub">Semana desde segunda, ${esc(v.desde)} · mês desde o dia 1º</small>` : ""}
       </button>`;
     }

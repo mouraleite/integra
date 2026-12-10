@@ -229,11 +229,13 @@ b.pos { color: #15803d; }
 .nav-inf button { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.66rem; }
 /* 10/12/2026: velocímetros (graficos.js) e economia por etapa */
 .gv { text-align: center; }
-.gv svg { width: 100%; max-width: 170px; display: block; margin: 0 auto; }
-.gv.grande svg { max-width: 240px; }
-.gv-num { font-size: 15px; font-weight: 800; fill: var(--texto); }
-.gv.grande .gv-num { font-size: 16px; }
-.gv-rot { font-size: 0.74rem; font-weight: 700; color: var(--suave); margin-top: -2px; }
+.gv-arco { position: relative; width: 100%; max-width: 190px; margin: 0 auto; }
+.gv.grande .gv-arco { max-width: 260px; }
+.gv svg { width: 100%; display: block; }
+.gv-ext { display: flex; justify-content: space-between; padding: 0 2px; margin-top: 2px; font-size: 0.7rem; font-weight: 700; color: var(--suave); }
+.gv-num { font-size: 1.35rem; font-weight: 800; color: var(--texto); line-height: 1.1; margin-top: 4px; letter-spacing: -0.01em; }
+.gv.grande .gv-num { font-size: 1.9rem; }
+.gv-rot { font-size: 0.76rem; font-weight: 600; color: var(--suave); margin-top: 2px; line-height: 1.35; }
 .ob-gvs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
 .ob-gv { margin: 0; padding: 10px 8px 8px; }
 .ob-gv-kpi { text-align: center; font-size: 0.72rem; color: var(--suave); margin-top: 4px; }
@@ -254,16 +256,31 @@ b.pos { color: #15803d; }
 .ob-eco-barra i.ruim { background: #dc2626; }
 .ob-eco small { font-size: 0.68rem; color: var(--suave); }
 .ob-eco-tot { display: flex; justify-content: space-between; font-size: 0.84rem; padding-top: 8px; border-top: 1px solid var(--borda); }
-/* MKT: escolher 1 empreendimento */
-.mk-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.mk-chip { border: 1px solid var(--borda); background: #fff; border-radius: 999px; padding: 6px 10px; font-size: 0.74rem; color: var(--texto); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.mk-chip b { color: var(--verde); }
-.mk-chip.on { background: var(--verde); border-color: var(--verde); color: #fff; }
-.mk-chip.on b { color: #fff; }
+/* MKT: escolher 1 empreendimento (seletor com setas) e velocímetro com Realizado / Comprometido */
+.mk-sel { display: flex; align-items: stretch; gap: 6px; margin-bottom: 12px; }
+.mk-sel-seta { flex: 0 0 42px; border: 1px solid var(--borda); background: #fff; border-radius: 12px; color: var(--verde); font-size: 1.3rem; font-weight: 700; }
+.mk-sel-seta:disabled { color: #cbd5e1; }
+.mk-sel-box { position: relative; flex: 1; min-width: 0; background: #fff; border: 1px solid var(--borda); border-radius: 12px; padding: 6px 32px 6px 12px; box-shadow: 0 1px 2px rgba(15,23,42,.05); }
+.mk-sel-box::after { content: ""; position: absolute; right: 13px; top: 50%; width: 8px; height: 8px; border-right: 2px solid var(--verde); border-bottom: 2px solid var(--verde); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.mk-sel-box small { display: block; font-size: 0.66rem; color: var(--suave); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.mk-sel-nome { display: block; font-size: 0.95rem; font-weight: 800; color: var(--texto); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-sel-nome b { color: var(--verde); margin-right: 4px; }
+.mk-sel-box select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
 .mk-gv { text-align: center; }
-.mk-gv .ob-nota { display: block; margin-top: 2px; }
+.mk-gv-tit { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.mk-tg { display: flex; gap: 6px; justify-content: center; margin-bottom: 10px; }
+.mk-tg button { display: flex; align-items: center; gap: 6px; border: 1.5px solid var(--borda); background: #fff; color: var(--suave); border-radius: 999px; padding: 6px 12px 6px 8px; font-size: 0.78rem; font-weight: 700; }
+.mk-tg button i { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid #cbd5e1; display: grid; place-items: center; font-style: normal; font-size: 0.7rem; color: #fff; }
+.mk-tg button.on.r { border-color: #1b8253; color: #14532d; background: #f0f8f3; }
+.mk-tg button.on.r i { background: #1b8253; border-color: #1b8253; }
+.mk-tg button.on.c { border-color: #f59e0b; color: #92400e; background: #fffaf0; }
+.mk-tg button.on.c i { background: #f59e0b; border-color: #f59e0b; }
+.mk-gv-kpis { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #edf1ef; }
+.mk-gv-kpis span { font-size: 0.66rem; color: var(--suave); font-weight: 700; }
+.mk-gv-kpis b { display: block; font-size: 0.86rem; color: var(--texto); }
+.mk-gv-kpis b.neg { color: #b42318; } .mk-gv-kpis b.pos { color: var(--verde); }
+.mk-gv .ob-nota { display: block; margin-top: 6px; }
 /* MKT 10/12/2026: verba com barra que enche, velocímetro do % do VGV, gasto por conta com pagamentos */
-.gv-ext { font-size: 6px; fill: var(--suave); }
 .mk-verba small { font-size: 0.74rem; color: var(--suave); }
 .mk-verba-num { display: block; font-size: 1.7rem; font-weight: 800; color: var(--texto); line-height: 1.15; }
 .mk-verba-sub { display: block; font-size: 0.74rem; color: var(--suave); margin-bottom: 10px; }
@@ -425,6 +442,10 @@ b.pos { color: #15803d; }
 .ini-tab > b.ini-v { color: var(--verde); }
 .ini-rot { text-align: left; font-size: .85rem; font-weight: 700; }
 .ini-rot.ini-d { color: #b42318; }
+.ini-rot.ini-s { color: var(--texto); }
+.ini-tab > b.ini-s { background: #fff; border: 1.5px solid var(--borda); font-size: 1.3rem; padding: 5px 2px; }
+.ini-tab > b.ini-s.pos { color: var(--verde); border-color: #b7d9c4; }
+.ini-tab > b.ini-s.neg { color: #b42318; border-color: #f3c3bd; }
 /* Menu ☰ com favoritos (10/12/2026) */
 .gav-linha { display: flex; align-items: center; background: #fff; }
 .gav-linha .gav-item { flex: 1; min-width: 0; }

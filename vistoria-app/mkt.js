@@ -9,7 +9,7 @@
 (function () {
   "use strict";
 
-  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", emp: "", graficos: [], catAberta: "", mostrarTudo: false, notas: {}, zip: "", zipTxt: "" };
+  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", emp: "", graficos: [], catAberta: "", mostrarTudo: false, notas: {}, zip: "", zipTxt: "", gv: null, autoRefeito: false };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const rs = (n) => num(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -35,9 +35,15 @@
     est.carregando = false;
     pintar();
     vigiar();
+    if (formatoAntigo(est.dados) && !est.autoRefeito && !est.recalculando) { est.autoRefeito = true; recalcular(true); }
   }
 
-  async function recalcular() {
+  // Documento gravado antes de 10/12/2026: contas só com {nome, valor}, sem a lista de pagamentos.
+  function formatoAntigo(D) {
+    return !!(D && (D.empreendimentos || []).some((e) => (e.categorias || []).some((c) => !Array.isArray(c.pagamentos))));
+  }
+
+  async function recalcular(silencioso) {
     if (est.recalculando) return;
     est.recalculando = true; pintar();
     try {
@@ -46,7 +52,7 @@
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.ok === false) throw new Error(j.error || ("Servidor respondeu " + r.status));
     } catch (e) {
-      alert("Não foi possível atualizar agora: " + ((e && e.message) || e));
+      if (silencioso !== true) alert("Não foi possível atualizar agora: " + ((e && e.message) || e));
     }
     est.recalculando = false;
     await carregar();
@@ -71,8 +77,17 @@
   const dataBr = (d) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(2, 4) : "—");
   const pctVgv = (v) => num(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
 
-  function htmlChips(l, atual) {
-    return `<div class="mk-chips">${l.map((e) => `<button type="button" class="mk-chip${e.cc === atual ? " on" : ""}" data-emp="${esc(e.cc)}"><b>${esc(e.cc)}</b> ${esc(nomeCurto(e.nome))}</button>`).join("")}</div>`;
+  // Um empreendimento por vez: caixa com o nome (abre a lista do celular) e setas para o anterior / seguinte.
+  function htmlSeletor(l, atual) {
+    const i = l.findIndex((e) => e.cc === atual), e = l[i];
+    return `<div class="mk-sel">
+        <button type="button" class="mk-sel-seta" id="mk-ant" aria-label="Anterior" ${i <= 0 ? "disabled" : ""}>‹</button>
+        <label class="mk-sel-box"><small>Empreendimento · ${i + 1} de ${l.length}</small>
+          <span class="mk-sel-nome"><b>${esc(e.cc)}</b>${esc(e.nome || "")}</span>
+          <select id="mk-emp" aria-label="Empreendimento">${l.map((x) => `<option value="${esc(x.cc)}"${x.cc === atual ? " selected" : ""}>${esc(x.cc)} · ${esc(nomeCurto(x.nome))}</option>`).join("")}</select>
+        </label>
+        <button type="button" class="mk-sel-seta" id="mk-prox" aria-label="Seguinte" ${i >= l.length - 1 ? "disabled" : ""}>›</button>
+      </div>`;
   }
 
   function htmlVerba(e) {
@@ -93,20 +108,47 @@
       </div>`;
   }
 
+  const CHAVE_GV = "integra-celular-mkt-gv";
+  function selGv() {
+    if (!est.gv) {
+      est.gv = { r: true, c: true };
+      try { const x = JSON.parse(localStorage.getItem(CHAVE_GV) || "null"); if (x && (x.r || x.c)) est.gv = { r: !!x.r, c: !!x.c }; } catch (z) {}
+    }
+    return est.gv;
+  }
+
+  // Velocímetro: o que estiver marcado (realizado e/ou comprometido) em % do VGV, de 0 até o limite de marketing.
   function htmlGauge(e) {
     const G = window.IntegraCelularGraf;
     if (!G || !(num(e.vgv) > 0) || !(num(e.pct) > 0)) return "";
-    const real = num(e.realizado) / num(e.vgv) * 100;
-    const comp = (num(e.realizado) + num(e.comprometido)) / num(e.vgv) * 100;
-    const escala = (v) => v / num(e.pct) * 100;
+    const s = selGv();
+    const real = num(e.realizado), comp = num(e.comprometido);
+    const valor = (s.r ? real : 0) + (s.c ? comp : 0);
+    const pVgv = valor / num(e.vgv) * 100;
+    const escala = (v) => v / num(e.vgv) * 100 / num(e.pct) * 100;
+    const daVerba = escala(valor);
+    const nome = s.r && s.c ? "realizado + comprometido" : s.r ? "realizado" : "comprometido";
+    const sobra = num(e.verba) - valor;
+    const partes = [];
+    if (s.r) partes.push({ v: escala(real), cor: daVerba > 100 ? "#dc2626" : "#1b8253" });
+    if (s.c) partes.push({ v: escala(comp), cor: daVerba > 100 ? "#ef4444" : "#f59e0b", listra: true });
+    const botao = (k, rot, v) => `<button type="button" class="${k}${s[k] ? " on" : ""}" data-gv="${k}" aria-pressed="${s[k]}"><i>${s[k] ? "✓" : ""}</i>${rot}</button>`;
     return `<div class="card mk-gv">
-        ${G.velocimetro(escala(real), { texto: pctVgv(real), rotulo: "do VGV já realizado · limite " + pct(e.pct), grande: true, marca: num(e.comprometido) ? Math.min(100, escala(comp)) : null, extremos: ["0%", pct(e.pct)] })}
-        ${num(e.comprometido) ? `<small class="ob-nota">Marca preta: realizado + comprometido (${pctVgv(comp)} do VGV).</small>` : ""}
+        <div class="mk-gv-tit"><div class="vd-tit" style="margin:0">Uso do VGV</div></div>
+        <div class="mk-tg">${botao("r", "Realizado")}${botao("c", "Comprometido")}</div>
+        ${G.velocimetro(daVerba, { texto: pctVgv(pVgv) + " do VGV", rotulo: nome + " · " + pct(daVerba) + " da verba · limite " + pct(e.pct), grande: true, partes, extremos: ["0%", pct(e.pct)] })}
+        <div class="mk-gv-kpis">
+          <div><span>Marcado</span><b>${mi(valor)}</b></div>
+          <div><span>Verba</span><b>${mi(e.verba)}</b></div>
+          <div><span>${sobra < 0 ? "Acima" : "Sobra"}</span><b class="${sobra < 0 ? "neg" : "pos"}">${mi(Math.abs(sobra))}</b></div>
+        </div>
+        <small class="ob-nota">Marque Realizado e/ou Comprometido para ver quanto do VGV já foi usado.</small>
       </div>`;
   }
 
   function htmlCategorias(e) {
-    const cats = (e.categorias || []).filter((c) => num(c.realizado) > 0 || num(c.comprometido) > 0);
+    const cats = (e.categorias || []).map((c) => (Array.isArray(c.pagamentos) || c.realizado != null ? c : { nome: c.nome, realizado: c.valor, comprometido: 0, antigo: true }))
+      .filter((c) => num(c.realizado) > 0 || num(c.comprometido) > 0);
     if (!cats.length) return "";
     const total = cats.reduce((t, c) => t + num(c.realizado), 0) || 1;
     const maior = Math.max(1, ...cats.map((c) => num(c.realizado)));
@@ -117,18 +159,19 @@
         <button type="button" class="mk-conta-btn" data-cat="${esc(c.nome)}">
           <div class="mk-conta-top"><span>${esc(c.nome)}</span><b>${mi(c.realizado)}</b></div>
           <div class="mk-conta-barra"><i style="width:${(num(c.realizado) / maior * 100).toFixed(1)}%"></i></div>
-          <small>${pct(num(c.realizado) / total * 100)} do gasto${num(c.comprometido) ? " · + " + mi(c.comprometido) + " comprometido" : ""} · ${(c.pagamentos || []).length} pagamento(s) ${aberta ? "▴" : "▾"}</small>
+          <small>${pct(num(c.realizado) / total * 100)} do gasto${num(c.comprometido) ? " · + " + mi(c.comprometido) + " comprometido" : ""} · ${c.antigo ? "pagamentos" : (c.pagamentos || []).length + " pagamento(s)"} ${aberta ? "▴" : "▾"}</small>
         </button>
         ${aberta ? htmlPagamentos(c) : ""}
       </div>`;
     };
-    return `<div class="card"><div class="vd-tit">Gasto por conta</div>
+    return `<div class="card"><div class="vd-tit">Gasto por plano financeiro</div>
       ${visiveis.map(linha).join("")}
       ${cats.length > 5 ? `<button type="button" class="mk-mais" id="mk-mais">${est.mostrarTudo ? "Mostrar só as 5 maiores" : "Mostrar mais (" + (cats.length - 5) + ")"}</button>` : ""}
       <small class="ob-nota">Toque numa conta para ver os pagamentos e baixar as notas.</small></div>`;
   }
 
   function htmlPagamentos(c) {
+    if (c.antigo) return `<p class="mk-pag-vazio">${est.recalculando ? "Atualizando a lista de pagamentos no servidor…" : "A lista de pagamentos chega na próxima atualização. Toque em Atualizar lá em cima."}</p>`;
     const pags = c.pagamentos || [];
     if (!pags.length) return `<p class="mk-pag-vazio">Nenhum pagamento ainda; só valores comprometidos.</p>`;
     const st = (t) => est.notas[t] || "";
@@ -253,8 +296,7 @@
 
   function htmlEmp(e, D) {
     const faltaEste = (D.faltam || []).some((x) => String(x.cc || x) === String(e.cc));
-    return `<h2 class="ob-tit">${esc(e.cc)} · ${esc(e.nome || "")}</h2>
-      ${faltaEste ? `<p class="mk-aviso">Ainda calculando este empreendimento. Os números se completam em instantes.</p>` : ""}
+    return `${faltaEste ? `<p class="mk-aviso">Ainda calculando este empreendimento. Os números se completam em instantes.</p>` : ""}
       ${e.consumoPct == null ? `<p class="mk-aviso">Sem VGV ou % de marketing cadastrado: a verba fica zerada.</p>` : ""}
       ${htmlVerba(e)}
       ${htmlGauge(e)}
@@ -341,15 +383,32 @@
       raiz.innerHTML = topo + `<div class="aviso"><b>Nenhum empreendimento</b>Cadastre o % de marketing em Marketing › Configurações no computador.</div>`;
     } else {
       est.emp = e.cc;
-      raiz.innerHTML = topo + htmlChips(l, e.cc) + htmlEmp(e, D);
-      raiz.querySelectorAll("[data-emp]").forEach((b) => {
+      raiz.innerHTML = topo + htmlSeletor(l, e.cc) + htmlEmp(e, D);
+      const ir = (cc) => {
+        if (!cc || cc === est.emp) return;
+        est.emp = cc;
+        est.catAberta = ""; est.mostrarTudo = false;
+        try { localStorage.setItem(CHAVE_EMP, est.emp); } catch (x) {}
+        pintar();
+      };
+      const i = l.findIndex((x) => x.cc === e.cc);
+      raiz.querySelector("#mk-emp").onchange = (ev) => ir(ev.target.value);
+      raiz.querySelector("#mk-ant").onclick = () => l[i - 1] && ir(l[i - 1].cc);
+      raiz.querySelector("#mk-prox").onclick = () => l[i + 1] && ir(l[i + 1].cc);
+      const ligarGv = () => raiz.querySelectorAll("[data-gv]").forEach((b) => {
         b.onclick = () => {
-          est.emp = b.getAttribute("data-emp");
-          est.catAberta = ""; est.mostrarTudo = false;
-          try { localStorage.setItem(CHAVE_EMP, est.emp); } catch (x) {}
-          pintar();
+          const s = selGv(), k = b.getAttribute("data-gv");
+          if (s[k] && !s[k === "r" ? "c" : "r"]) return; // sempre fica um marcado
+          s[k] = !s[k];
+          try { localStorage.setItem(CHAVE_GV, JSON.stringify(s)); } catch (x) {}
+          const card = raiz.querySelector(".mk-gv");
+          const novo = document.createElement("div");
+          novo.innerHTML = htmlGauge(e);
+          card.replaceWith(novo.firstElementChild);
+          ligarGv();
         };
       });
+      ligarGv();
       graficos(e);
       ligarContas();
     }
