@@ -28407,6 +28407,8 @@ window.handleDistratoChoiceChange = function() {
 
   const penaltyLabel = document.getElementById("dist-penalty-label");
   if (penaltyLabel) penaltyLabel.textContent = isPermuta ? "Multa por permuta (10% do recebido)" : "Multa por Rescisão (10% do contrato)";
+  const basePermutaNota = document.getElementById("dist-base-permuta-nota");
+  if (basePermutaNota) basePermutaNota.style.display = isPermuta ? "block" : "none";
   const liquidaLabel = document.getElementById("dist-liquida-label");
   if (liquidaLabel) {
     liquidaLabel.textContent = isPermuta
@@ -31203,7 +31205,7 @@ function distPermutaMemoriaHtml(d, validaAte) {
   const linha = (rot, val, cor) => `<tr><td style="padding:4px 6px;border-bottom:1px solid #ddd;">${rot}</td><td style="padding:4px 6px;border-bottom:1px solid #ddd;text-align:right;${cor ? "color:" + cor + ";" : ""}">${val}</td></tr>`;
   const c = d.calculo || {};
   const calc = [
-    c.totalPaid ? linha("Valor total pago pelo cliente", f(c.totalPaid)) : "",
+    c.totalPaid ? linha("Valor total pago pelo cliente (valor original, sem os juros e multas pagos por atraso)", f(c.totalPaid)) : "",
     c.totalMulta ? linha("Multa e fruição (Lei do Distrato)", "- " + f(c.totalMulta), "#b91c1c") : "",
     c.outrasDeducoes ? linha("Outras deduções (IPTU, água, luz, comissão, taxas)", "- " + f(c.outrasDeducoes), "#b91c1c") : "",
     c.restituicaoTotal ? linha("Restituição pela Lei do Distrato", f(c.restituicaoTotal)) : ""
