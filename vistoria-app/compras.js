@@ -17,10 +17,15 @@
     { id: "c", nome: "31 a 60 dias", de: 31, ate: 60 },
     { id: "d", nome: "Mais de 60", de: 61, ate: 1e9 }
   ];
-  const MESES_JANELA = 12;
-  const CHAVE = "integra-celular-compras-v1";
+  // 10/12/2026: período grande travava a busca no Sienge. Padrão: do 1º dia do mês anterior ao último do mês seguinte.
+  const CHAVE = "integra-celular-compras-v2";
   const CHAVE_NOMES = "integra-celular-compras-nomes-v1";
-  const est = { raiz: null, carregando: false, erro: "", pedidos: null, em: 0, faixa: "", fObra: "", fForn: "", busca: "", aberto: "", itens: {}, nomes: { obra: {}, forn: {} }, mostrar: 30 };
+  const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  function periodoPadrao() {
+    const h = new Date();
+    return { ini: ymd(new Date(h.getFullYear(), h.getMonth() - 1, 1)), fim: ymd(new Date(h.getFullYear(), h.getMonth() + 2, 0)) };
+  }
+  const est = { periodo: periodoPadrao(), raiz: null, carregando: false, erro: "", pedidos: null, em: 0, faixa: "", fObra: "", fForn: "", busca: "", aberto: "", itens: {}, nomes: { obra: {}, forn: {} }, mostrar: 30 };
 
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
@@ -76,9 +81,7 @@
   }
 
   async function buscarPedidos() {
-    const fim = new Date(), ini = new Date();
-    ini.setMonth(ini.getMonth() - MESES_JANELA);
-    const janela = `startDate=${iso(ini)}&endDate=${iso(fim)}`;
+    const janela = `startDate=${est.periodo.ini}&endDate=${est.periodo.fim}`;
     let brutos = [];
     try {
       // Filtro pela situação no próprio Sienge (mais leve).
@@ -132,7 +135,7 @@
     if (!forcar) {
       try {
         const c = JSON.parse(localStorage.getItem(CHAVE) || "null");
-        if (c && Date.now() - c.em < 10 * 60e3 && Array.isArray(c.pedidos)) {
+        if (c && Date.now() - c.em < 10 * 60e3 && Array.isArray(c.pedidos) && c.ini === est.periodo.ini && c.fim === est.periodo.fim) {
           est.pedidos = c.pedidos.map((p) => Object.assign(p, { dias: diasDesde(p.data) })); est.em = c.em; pintar(); completarNomes(); return;
         }
       } catch (e) {}
@@ -142,7 +145,7 @@
       if (typeof window.siengeFetchWithRetry !== "function") throw new Error("Conexão com o Sienge não carregou. Abra o app de novo.");
       est.pedidos = await buscarPedidos();
       est.em = Date.now();
-      try { localStorage.setItem(CHAVE, JSON.stringify({ em: est.em, pedidos: est.pedidos })); } catch (e) {}
+      try { localStorage.setItem(CHAVE, JSON.stringify({ em: est.em, ini: est.periodo.ini, fim: est.periodo.fim, pedidos: est.pedidos })); } catch (e) {}
     } catch (e) {
       est.erro = (e && e.message) || String(e);
     }
@@ -204,14 +207,35 @@
     </div>`;
   }
 
+  function htmlPeriodo() {
+    return `<div class="card cp-periodo">
+        <label>De <input type="date" id="cp-ini" value="${esc(est.periodo.ini)}"></label>
+        <label>Até <input type="date" id="cp-fim" value="${esc(est.periodo.fim)}"></label>
+        <button type="button" id="cp-buscar">Buscar</button>
+        ${est.periodo.ini !== periodoPadrao().ini || est.periodo.fim !== periodoPadrao().fim ? `<button type="button" class="vd-link" id="cp-padrao">Voltar ao padrão</button>` : ""}
+        <small>Data do pedido. Padrão: mês anterior, atual e seguinte. Períodos longos deixam o Sienge lento.</small>
+      </div>`;
+  }
+  function ligarPeriodo(raiz) {
+    const novoPeriodo = (ini, fim) => {
+      if (!ini || !fim || ini > fim) { est.erro = "Período inválido: a data inicial tem de vir antes da final."; pintar(); return; }
+      est.periodo = { ini, fim }; est.pedidos = null; est.aberto = ""; est.mostrar = 30; carregar(true);
+    };
+    const b = raiz.querySelector("#cp-buscar");
+    if (b) b.onclick = () => novoPeriodo(raiz.querySelector("#cp-ini").value, raiz.querySelector("#cp-fim").value);
+    const pp = raiz.querySelector("#cp-padrao");
+    if (pp) pp.onclick = () => { const d = periodoPadrao(); novoPeriodo(d.ini, d.fim); };
+  }
+
   function pintar() {
     const raiz = est.raiz;
     if (!raiz) return;
     if (!est.pedidos) {
       raiz.innerHTML = est.carregando ? `<div class="carregando"><div class="giro"></div>Buscando os pedidos de compra no Sienge…</div>`
-        : `<div class="aviso"><b>Não foi possível carregar</b>${esc(est.erro)}<br><br><button type="button" class="btn" id="cp-de-novo">Tentar de novo</button></div>`;
+        : `<div class="aviso"><b>Não foi possível carregar</b>${esc(est.erro)}<br><br><button type="button" class="btn" id="cp-de-novo">Tentar de novo</button></div>${htmlPeriodo()}`;
       const b = raiz.querySelector("#cp-de-novo");
       if (b) b.onclick = () => carregar(true);
+      ligarPeriodo(raiz);
       return;
     }
     const base = filtrados(true);
@@ -242,7 +266,9 @@
     };
 
     raiz.innerHTML = `
-      <div class="vd-barra"><span>Pedidos autorizados sem nota · ${MESES_JANELA} meses${hora ? " · " + hora : ""}</span><button type="button" id="cp-recarregar">${est.carregando ? "Atualizando…" : "Atualizar"}</button></div>
+      <div class="vd-barra"><span>Pedidos autorizados sem nota${hora ? " · " + hora : ""}</span><button type="button" id="cp-recarregar">${est.carregando ? "Atualizando…" : "Atualizar"}</button></div>
+      ${htmlPeriodo()}
+      ${est.erro ? `<p class="cp-erro">${esc(est.erro)}</p>` : ""}
       <div class="cp-kpis">
         <div><b>${int(base.length)}</b><span>pedidos sem nota</span></div>
         <div><b>${brlCurto(soma(base))}</b><span>valor dos pedidos</span></div>
@@ -260,10 +286,11 @@
         ${vis.length > est.mostrar ? `<button type="button" class="es-mais" id="cp-mais">Mostrar mais ${int(Math.min(30, vis.length - est.mostrar))} de ${int(vis.length - est.mostrar)}</button>` : ""}
       </div>
       <details class="rk-regra"><summary>De onde vem</summary>
-        Pedidos de compra do Sienge feitos nos últimos ${MESES_JANELA} meses, autorizados e ainda não atendidos por nota (situação Pendente ou Parcialmente entregue). Dias = desde a data do pedido. Valor = total do pedido; ao abrir um pedido, aparece quanto falta entregar, item a item.
+        Pedidos de compra do Sienge com data entre ${dataBr(est.periodo.ini)} e ${dataBr(est.periodo.fim)}, autorizados e ainda não atendidos por nota (situação Pendente ou Parcialmente entregue). Dias = desde a data do pedido. Valor = total do pedido; ao abrir um pedido, aparece quanto falta entregar, item a item.
       </details>`;
 
     raiz.querySelector("#cp-recarregar").onclick = () => carregar(true);
+    ligarPeriodo(raiz);
     raiz.querySelectorAll("[data-faixa]").forEach((b) => { b.onclick = () => { const f = b.getAttribute("data-faixa"); est.faixa = est.faixa === f ? "" : f; est.mostrar = 30; pintar(); }; });
     raiz.querySelectorAll("[data-ped]").forEach((b) => {
       b.onclick = () => { const id = b.getAttribute("data-ped"); est.aberto = est.aberto === id ? "" : id; pintar(); if (est.aberto) carregarItens(id); };

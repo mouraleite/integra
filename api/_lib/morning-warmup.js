@@ -1053,6 +1053,57 @@ function mesclarNormalizados(bills) {
 }
 
 /** Posição do dia do Dashboard de cobrança, no mesmo formato que a tela grava ao abrir a fila. */
+/**
+ * 10/12/2026: carteira do dia pelo batimento do estoque (estoque_comercial), guardada junto do snapshot de
+ * inadimplência para o histórico "contratos ativos × valor em atraso" por fechamento (2º dia útil).
+ * Um contrato conta uma vez (título, nº ou id). Ativos = adimplentes + inadimplentes. Atraso 31+ = contratos cuja
+ * parcela vencida mais antiga tem 31 dias ou mais (o mesmo corte do resultado operacional). Recebido dos distratos
+ * = só os distratados no mês do snapshot (entram no denominador do índice só nesse mês).
+ */
+async function carteiraDoDia(today) {
+  const sb = sbAdmin();
+  const linhas = [];
+  for (let de = 0; de < 60000; de += 1000) {
+    const r = await sb.from("estoque_comercial")
+      .select("enterprise_id, rel_fin, received_amount, kpi_vencidas, receivable_bill_id, contract_number, contract_id, open_parcelas, distrato_data")
+      .in("rel_fin", ["adimplente", "inadimplente", "distratado"]).order("id").range(de, de + 999);
+    checar(r);
+    linhas.push(...(r.data || []));
+    if (!r.data || r.data.length < 1000) break;
+  }
+  const mes = today.slice(0, 7);
+  const t = { ativos: 0, inad: 0, inad31: 0, atraso: 0, atraso31: 0, recebido: 0, recebidoDistratoMes: 0, distratosMes: 0, emp: {} };
+  const vistos = new Set();
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const hoje = new Date(today + "T12:00:00");
+  linhas.forEach((r) => {
+    const k = String(r.receivable_bill_id || r.contract_number || r.contract_id || "");
+    if (!k || vistos.has(k)) return;
+    vistos.add(k);
+    const e = t.emp[r.enterprise_id] || (t.emp[r.enterprise_id] = { a: 0, i: 0, i31: 0, v: 0, v31: 0, r: 0, rd: 0 });
+    if (r.rel_fin === "distratado") {
+      if (String(r.distrato_data || "").slice(0, 7) === mes) { t.recebidoDistratoMes += n(r.received_amount); t.distratosMes++; e.rd += n(r.received_amount); }
+      return;
+    }
+    t.ativos++; e.a++;
+    t.recebido += n(r.received_amount); e.r += n(r.received_amount);
+    if (r.rel_fin !== "inadimplente") return;
+    const v = n(r.kpi_vencidas);
+    t.inad++; e.i++; t.atraso += v; e.v += v;
+    let mais = "";
+    (Array.isArray(r.open_parcelas) ? r.open_parcelas : []).forEach((o) => {
+      const due = String((o && o.due) || "").slice(0, 10);
+      if (due && due < today && (!mais || due < mais)) mais = due;
+    });
+    const dias = mais ? Math.round((hoje - new Date(mais + "T12:00:00")) / 864e5) : 0;
+    if (dias >= 31) { t.inad31++; e.i31++; t.atraso31 += v; e.v31 += v; }
+  });
+  Object.keys(t.emp).forEach((k) => { const e = t.emp[k]; ["v", "v31", "r", "rd"].forEach((c) => { e[c] = Math.round(e[c] * 100) / 100; }); });
+  ["atraso", "atraso31", "recebido", "recebidoDistratoMes"].forEach((c) => { t[c] = Math.round(t[c] * 100) / 100; });
+  t.em = new Date().toISOString();
+  return t;
+}
+
 async function salvarSnapshotCobranca(today, bills) {
   const lista = Array.isArray(bills) ? bills : [];
   if (!lista.length) return "sem títulos";
@@ -1195,6 +1246,9 @@ async function salvarSnapshotCobranca(today, bills) {
     payload.sprint_avg_delay = prev.sprint_avg_delay;
     payload.sprint_saved_at = prev.sprint_saved_at;
   }
+  try {
+    payload.extra = Object.assign({}, (prev && prev.extra && typeof prev.extra === "object") ? prev.extra : {}, { carteira: await carteiraDoDia(today) });
+  } catch (e) { /* sem a carteira o snapshot continua valendo */ }
   await snaps.gravar(today, payload, { merge: true });
   return lista.length + " títulos";
 }
