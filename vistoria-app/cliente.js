@@ -428,9 +428,10 @@
         ${aviso ? `<div class="erro">${esc(aviso)}</div>` : ""}
         ${q.vencidas.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>em atraso · ${p.dias} dias</small></div><div class="vl">${brl(p.vp)}</div><input type="checkbox" checked disabled></div>`).join("")}
         ${lista.map((p) => `<label class="parc sel"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
-          <div class="vl">${brl(p.vp)}${p.vp < p.valor - 0.009 ? `<small class="dsc">de ${brl(p.valor)}</small>` : ""}</div><input type="checkbox" data-p="${p.id}" ${sel.has(p.id) ? "checked" : ""}></label>`).join("")}
-        <div class="barra-fixa"><div class="resumo"><div><span>${esc2.length} parcela${esc2.length === 1 ? "" : "s"}${q.vencidas.length ? " + atrasadas" : ""}</span><span>${brl(orig)}</span></div>
-          ${orig - fin > 0.009 ? `<div><span>Desconto pela antecipação</span><b>− ${brl(orig - fin)}</b></div>` : ""}
+          <div class="vl an-vl"><small class="orig">parcela ${brl(p.valor)}</small>${p.valor - p.vp > 0.009 ? `<small class="desc">desconto − ${brl(p.valor - p.vp)} (${(Math.round((p.valor - p.vp) / p.valor * 1000) / 10).toLocaleString("pt-BR")}%)</small>` : `<small class="sem">sem desconto</small>`}<span>${brl(p.vp)}</span></div><input type="checkbox" data-p="${p.id}" ${sel.has(p.id) ? "checked" : ""}></label>`).join("")}
+        <div class="barra-fixa"><div class="resumo"><div><span>Valor original de ${esc2.length} parcela${esc2.length === 1 ? "" : "s"}</span><span>${brl(orig - q.totalVencidas)}</span></div>
+          ${q.vencidas.length ? `<div><span>Parcelas em atraso (com multa e juros)</span><span>${brl(q.totalVencidas)}</span></div>` : ""}
+          <div class="dsc-lin"><span>Seu desconto pela antecipação${orig - q.totalVencidas > 0 && orig - fin > 0.009 ? " (" + (Math.round((orig - fin) / (orig - q.totalVencidas) * 1000) / 10).toLocaleString("pt-BR") + "%)" : ""}</span><b>− ${brl(Math.max(0, orig - fin))}</b></div>
           <div class="tot"><span>Total hoje</span><span>${brl(fin)}</span></div></div>
           <button type="button" class="btn lg" id="an-sim" ${esc2.length ? "" : "disabled"}>Quero antecipar ${esc2.length} parcela${esc2.length === 1 ? "" : "s"}</button></div>
         <div id="an-res"></div>`;
@@ -457,7 +458,7 @@
         const res = raiz.querySelector("#an-res");
         try {
           const o = await api("antecipacao", { titulo: c.titulo, parcelas: [...sel] });
-          res.innerHTML = `<div class="ok">Total de hoje: <b>${brl(o.final)}</b>${o.desconto ? " (desconto de " + brl(o.desconto) + ")" : ""}.</div>
+          res.innerHTML = `<div class="ok">Valor original: <b>${brl(o.original)}</b> · seu desconto: <b>${brl(o.desconto || 0)}</b> · total de hoje: <b>${brl(o.final)}</b>.</div>
             <p class="nota">Valor calculado hoje pelo valor presente das parcelas, o mesmo da quitação no nosso sistema. A equipe de cobrança confirma e envia o boleto.</p>
             <div class="campo"><label>Mensagem (opcional)</label><textarea id="an-msg" rows="2" maxlength="500"></textarea></div>
             <button type="button" class="btn lg" id="an-pedir">Enviar pedido de antecipação</button>`;

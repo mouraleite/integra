@@ -144,3 +144,12 @@ label.parc.sel { cursor: pointer; }
 .canal .ic { font-size: 1.2rem; }
 .canal b { display: block; font-size: .9rem; word-break: break-all; }
 .canal small { display: block; color: var(--suave); font-size: .74rem; }
+
+/* antecipação: valor da parcela e desconto em cada linha */
+.parc .an-vl { display: flex; flex-direction: column; align-items: flex-end; }
+.parc .an-vl span { font-weight: 800; font-size: .98rem; }
+.parc .an-vl small.orig { color: var(--suave); font-weight: 600; }
+.parc .an-vl small.desc { color: var(--verde2); font-weight: 700; }
+.parc .an-vl small.sem { color: #94a3b8; font-weight: 600; }
+.resumo div.dsc-lin { color: var(--verde2); }
+.resumo div > :last-child { white-space: nowrap; padding-left: 8px; }
