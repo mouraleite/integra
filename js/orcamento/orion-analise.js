@@ -102,6 +102,60 @@ function criarOrionAnalise(cfg) {
     return (this.cadDep.departamentos || []).filter((d) => String(d.diretoria || "") === this.diretoria).map((d) => String(d.id));
   },
 
+  /** Regra de 2026 (decisão do Marcelo, 10/12/2026): o orçado e o forecast de 2026 estão no Corporativo e são divididos
+   * linha a linha: 1) exceções por conta; 2) grupo da Visão DFC; 3) conta liberada na matriz para um departamento só
+   * (sem contar Controladoria, Financeiro, Tesouraria e o residual, que têm quase todas); 4) o resto fica na Controladoria. */
+  REGRA_2026: {
+    contas: {
+      "2030124": "Pessoas", // Contratos Pessoas Jurídicas
+      "2030224": "Conselho",
+      "2030302": "Controladoria", "2030405": "Controladoria", "2030214": "Controladoria", "2030215": "Controladoria", // softwares, consultorias, viagens, refeição
+      "2030602": "Controladoria", "2030606": "Controladoria", "2030603": "Controladoria", "2030403": "Controladoria", // veículos, combustíveis, cobrança
+      "2030210": "Controladoria", "2030211": "Controladoria", "2030218": "Controladoria", "2030702": "Controladoria"
+    },
+    grupos: { "04.03": "Engenharia", "04.02": "Projetos planejamento", "05.01": "Vendas", "05.02": "Marketing", "05.04": "Pessoas" },
+    amplos: ["Controladoria", "Financeiro", "Tesouraria"],
+    resto: "Controladoria"
+  },
+
+  regra2026() {
+    const RG = this.REGRA_2026, R = this.R();
+    const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+    const lista = (this.cadDep && this.cadDep.departamentos) || [];
+    const porNome = {};
+    lista.forEach((d) => { porNome[norm(d.nome)] = String(d.id); });
+    const residual = new Set(lista.filter((d) => d.residual || norm(d.nome) === "corporativo").map((d) => String(d.id)));
+    const faltam = new Set();
+    const id = (nome) => { const k = porNome[norm(nome)]; if (!k) faltam.add(nome); return k || ""; };
+    const resto = id(RG.resto);
+    const fora = new Set(RG.amplos.map((n) => porNome[norm(n)]).filter(Boolean).concat([...residual]));
+    const donos = {};
+    lista.forEach((d) => { if (d.ativo === false || fora.has(String(d.id))) return; (d.planos || []).forEach((p) => { const k = String(p).replace(/\D/g, ""); (donos[k] = donos[k] || new Set()).add(String(d.id)); }); });
+    const grupos = {};
+    ((R && R.grupos()) || []).forEach((g) => { if (g && g.id) grupos[g.id] = g; });
+    const chaves = Object.keys(RG.grupos);
+    const doGrupo = (pl) => {
+      let g = R ? R.grupoDe(pl) : null, n = 0;
+      while (g && n++ < 20) {
+        const cod = String((grupos[g] || {}).code || (grupos[g] || {}).codigo || "").trim();
+        const k = chaves.find((x) => cod === x || cod.indexOf(x + ".") === 0);
+        if (k) return RG.grupos[k];
+        g = (grupos[g] || {}).parentId;
+      }
+      return "";
+    };
+    const cache = {};
+    const dept = (plano) => {
+      const pl = String(plano == null ? "" : plano).replace(/\D/g, "");
+      if (pl in cache) return cache[pl];
+      let d = RG.contas[pl] ? id(RG.contas[pl]) : "";
+      if (!d) { const nome = doGrupo(pl); if (nome) d = id(nome); }
+      if (!d && donos[pl] && donos[pl].size === 1) d = [...donos[pl]][0];
+      return (cache[pl] = d || resto);
+    };
+    return { dept, residual, faltam: [...faltam] };
+  },
+
   async lerLinhas(col, cab) {
     const fc = this.fc(), blocos = [];
     for (let b = 0; b < (cab.blocos || 1); b++) {
@@ -120,17 +174,29 @@ function criarOrionAnalise(cfg) {
       const ano = Number(this.ano), anoRef = base === "orcamento_ano" ? ano : ano + 1, tipo = this.tipo === "RECEITAS" ? "RECEITAS" : "DESPESAS", nomeT = tipo === "RECEITAS" ? "receitas" : "despesas";
       const depts = this.deptsFiltro();
       const doDept = (c) => !depts || depts.indexOf(String(c.departamento ? c.departamento.id : "")) >= 0;
-      const fcN = C.documentosVigentes((this.cabs.forecasts || []).filter(doDept), { ano, base: "forecast", versao: this.versao, tipos: [tipo] });
+      // 2026: orçado e forecast estão no Corporativo; divide linha a linha pela regra da Controladoria (REGRA_2026)
+      const r26 = depts && this.cadDep ? this.regra2026() : null;
+      const porLinha = (a) => !!r26 && a === 2026;
+      const fcN = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: this.versao, tipos: [tipo] });
       let ref, refDesc;
-      if (base === "forecast") { ref = C.documentosVigentes((this.cabs.forecasts || []).filter(doDept), { ano: anoRef, base: "forecast", versao: fcN.versao, tipos: [tipo] }); refDesc = `forecast ${anoRef} (${ref.versao || "—"})`; }
-      else { ref = C.documentosVigentes((this.cabs.orcamentos || []).filter(doDept), { ano: anoRef, base: "orcamento", tipos: [tipo] }); refDesc = `orçado ${anoRef}${base === "orcamento_ano" ? " (mesmo ano)" : ""}`; }
+      if (base === "forecast") { ref = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "forecast", versao: fcN.versao, tipos: [tipo] }); refDesc = `forecast ${anoRef} (${ref.versao || "—"})`; }
+      else { ref = C.documentosVigentes((this.cabs.orcamentos || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "orcamento", tipos: [tipo] }); refDesc = `orçado ${anoRef}${base === "orcamento_ano" ? " (mesmo ano)" : ""}`; }
+      // documento de um departamento (não Corporativo) fica inteiro nele; o do Corporativo vai pela regra
+      const filtra = (a, c, ls) => {
+        if (!porLinha(a)) return ls;
+        const dd = String(c.departamento ? c.departamento.id : "");
+        if (dd && !r26.residual.has(dd)) return depts.indexOf(dd) >= 0 ? ls : [];
+        return ls.filter((l) => depts.indexOf(r26.dept(l.plano)) >= 0);
+      };
       const avisos = [];
+      if (porLinha(ano) || porLinha(anoRef)) avisos.push("Orçado e forecast de 2026 divididos entre os departamentos pelo grupo da DFC e pela conta (regra da Controladoria de 10/12/2026); o que não tem dono fica na Controladoria.");
+      if (r26 && r26.faltam.length && (porLinha(ano) || porLinha(anoRef))) avisos.push(`Departamento(s) da regra de 2026 não achado(s) no cadastro: ${r26.faltam.join(", ")} — as contas deles ficam na Controladoria.`);
       if (!fcN.docs.length) avisos.push(`Não há forecast de ${nomeT} de ${ano} — o YTG fica zerado.`);
       if (!ref.docs.length) avisos.push(base === "forecast" ? `Não há forecast de ${nomeT} em ${anoRef} com a descrição «${fcN.versao}».` : `Não há orçamento de ${nomeT} de ${anoRef} — a referência fica zerada.`);
       this.passo = "Lendo forecast e referência…"; this.render();
       const nfc = [], refL = [];
-      for (const c of fcN.docs) nfc.push(...(await this.lerLinhas("forecasts", c)));
-      for (const c of ref.docs) refL.push(...(await this.lerLinhas(base === "forecast" ? "forecasts" : "orcamentos", c)));
+      for (const c of fcN.docs) nfc.push(...filtra(ano, c, await this.lerLinhas("forecasts", c)));
+      for (const c of ref.docs) refL.push(...filtra(anoRef, c, await this.lerLinhas(base === "forecast" ? "forecasts" : "orcamentos", c)));
       const corte = this.corteAtual();
       const ccs = [...new Set(nfc.concat(refL).map((l) => String(l.cc).replace(/\D/g, "")))];
       const empresas = R.empresasDosCcs(ccs);

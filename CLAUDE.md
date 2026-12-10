@@ -156,3 +156,13 @@ Pedido do Marcelo: abas menos carregadas, que respondam sem rolar a tela, com fi
 - O texto "Título … | unidade" ao lado do nome do dashboard era a barra da Ficha do cliente; o dashboard agora a esconde.
 - Em 1366×768, sem a faixa do ambiente de teste, a Visão geral fica entre 785 e 815 px de altura: passa um pouco da dobra (a Velocidade, cerca de 795 px).
 - Falta: o download do Excel do detalhe não foi testado na tela.
+
+## Departamento no orçado e no forecast de 2026 (10/12/2026)
+
+- O orçado 2026 e os forecasts de 2026 estão num documento só, no departamento **Corporativo (residual)**, como no Órion (Carga inicial e Carga SharePoint). No Órion, um departamento sozinho (ex.: Controladoria) também dava zero em 2026.
+- Decisão do Marcelo: em Orçamento › Acompanhamento por área, com departamento ou diretoria escolhidos e ano 2026, cada linha do Corporativo vai para um departamento só (`REGRA_2026` e `regra2026()` em `js/orcamento/orion-analise.js`):
+  1. exceções por conta: Contratos PJ → Pessoas; Conselho → Conselho; softwares, consultorias, viagens, refeição, veículos, combustíveis, cobrança e afins → Controladoria;
+  2. grupo da Visão DFC: 04.03 Obras → Engenharia; 04.02 Projetos → Projetos planejamento; 05.01 Comerciais → Vendas; 05.02 Marketing → Marketing; 05.04 Pessoal → Pessoas;
+  3. conta liberada na matriz de Departamentos para um departamento só (Controladoria, Financeiro e Tesouraria não contam: têm quase todas as contas);
+  4. o resto → Controladoria.
+- Documento que já é de um departamento fica inteiro nele. A soma dos departamentos = Todos. O orçado 2027 e o realizado seguem como antes (próximas etapas).
