@@ -240,7 +240,8 @@ function criarOrionAnalise(cfg) {
       // uma leitura só do Sienge (fica guardada) e o mesmo rateio das contas comuns
       const ccs = [];
       brutoFc.concat(brutoRef).forEach((x) => x.ls.forEach((l) => ccs.push(String(l.cc).replace(/\D/g, ""))));
-      if (depts) ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => (d.ccs || []).forEach((c) => ccs.push(String(c).replace(/\D/g, ""))));
+      // na tela por área vale também para "Todos", para Todos = soma dos departamentos
+      if (depts || cfg.grupoPermitido) ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => (d.ccs || []).forEach((c) => ccs.push(String(c).replace(/\D/g, ""))));
       const empresas = R.empresasDosCcs([...new Set(ccs)]);
       let real = { alocacoes: [], movimentos: 0 }, realDept = false;
       if (corte >= 1 && empresas.length) {
@@ -317,7 +318,7 @@ function criarOrionAnalise(cfg) {
     }
     const mapa = F.mapaCcEmpresa();
     return C.analiseOrcamentoAnual({
-      n_fc: nfc, ref: refL, n_real: al, corte: d.corte, realSemRef: !!d.realDept, realPlanoOk: d.tipo === "RECEITAS" ? null : (pl) => /^2/.test(String(pl)), sinal: d.tipo === "RECEITAS" ? 1 : -1, manterGrupo, mostrarSemGrupo: !permitidos,
+      n_fc: nfc, ref: refL, n_real: al, corte: d.corte, realSemRef: !!d.realDept || !!cfg.grupoPermitido, realPlanoOk: d.tipo === "RECEITAS" ? null : (pl) => /^2/.test(String(pl)), sinal: d.tipo === "RECEITAS" ? 1 : -1, manterGrupo, mostrarSemGrupo: !permitidos,
       grupoDe: (p) => { const gid = R.grupoDe(p); if (!gid) return null; const g = grupos[gid] || {}; return { id: gid, nome: g.name || g.nome || gid, codigo: g.code || g.codigo || "" }; },
       nomeCc: (cc) => this.nomeCc(cc),
       ehProduto: (cc) => this.ehProduto(cc),
