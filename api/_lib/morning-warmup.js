@@ -514,33 +514,65 @@ async function comercialBatimentoHandler(req, res) {
     st.em = Date.now();
     await P.gravarControle(COM_ESTADO, st);
     const log = [];
-    while (st.index < st.months.length && Date.now() - started < 40000) {
-      const lote = st.months.slice(st.index, st.index + 2);
-      await Promise.all(lote.map(async (id) => {
-        const [y, m] = id.split("-").map(Number);
-        try {
-          const row = await P.fetchMonth(fetchAllPages, y, m);
-          await P.saveMonth(row);
-          log.push(id + ": " + row.vendas.length + "/" + row.distratos.length);
-        } catch (e) {
-          log.push(id + " falhou: " + e.message);
+    // 10/12/2026: um mês por vez, Sienge com poucas tentativas e prazo por consulta (a função tem 60 s; com as
+    // esperas longas do siengeFetch ela era cortada no 1º mês e recomeçava sempre do zero). Mês que falha não é
+    // gravado (nada de mês zerado no banco): fica em st.falhas e é tentado de novo no fim da volta.
+    st.falhas = st.falhas || [];
+    const rapido = async (path) => {
+      const all = [];
+      const sep = path.includes("?") ? "&" : "?";
+      for (let off = 0, total = null; total == null || off < total; off += 200) {
+        let res, ultimo;
+        for (let t = 0; t < 3 && !res; t++) {
+          try {
+            const r = await fetch(`${SIENGE_API_BASE}${path}${sep}limit=200&offset=${off}`, { headers: { Authorization: SIENGE_AUTH, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+            if (r.status === 429 || r.status >= 500) { ultimo = new Error("Sienge " + r.status); await new Promise((ok) => setTimeout(ok, 1500 * (t + 1))); continue; }
+            if (!r.ok) throw new Error("Sienge " + r.status);
+            const tx = await r.text();
+            res = tx ? JSON.parse(tx) : {};
+          } catch (e) { ultimo = e; if (/Sienge 4\d\d/.test(e.message)) throw e; }
         }
-      }));
-      st.index += lote.length;
+        if (!res) throw ultimo || new Error("Sienge sem resposta");
+        const l = res.results || [];
+        all.push(...l);
+        if (total == null) total = res.resultSetMetadata && res.resultSetMetadata.count != null ? res.resultSetMetadata.count : l.length;
+        if (l.length < 200) break;
+      }
+      return all;
+    };
+    while (st.index < st.months.length && Date.now() - started < 35000) {
+      const id = st.months[st.index];
+      const [y, m] = id.split("-").map(Number);
+      try {
+        const row = await P.fetchMonth(rapido, y, m, true);
+        await P.saveMonth(row);
+        st.falhas = st.falhas.filter((x) => x !== id);
+        log.push(id + ": " + row.vendas.length + "/" + row.distratos.length);
+      } catch (e) {
+        if (st.falhas.indexOf(id) < 0) st.falhas.push(id);
+        log.push(id + " falhou: " + e.message);
+      }
+      st.index += 1;
       st.em = Date.now();
       await P.gravarControle(COM_ESTADO, st);
+    }
+    // Fim da volta com meses que falharam: tenta só eles mais uma vez (uma volta extra por dia).
+    if (st.index >= st.months.length && st.falhas.length && !st.repescagem) {
+      st.repescagem = true;
+      st.months = st.months.concat(st.falhas);
+      st.falhas = [];
     }
     const done = st.index >= st.months.length;
     if (done) {
       st.em = 0;
       await P.gravarControle(COM_ESTADO, st);
-      await P.gravarControle("_meta", { date: today, done: true, months: st.months, updatedAt: new Date().toISOString() });
+      await P.gravarControle("_meta", { date: today, done: true, falhas: st.falhas || [], months: st.months, updatedAt: new Date().toISOString() });
     } else {
       st.em = 0;
       await P.gravarControle(COM_ESTADO, st);
       await dispararComercial(req);
     }
-    console.log("[comercial-batimento]", JSON.stringify({ por: req.integraEmail || "rotina", index: st.index, total: st.months.length, log }));
+    console.log("[comercial-batimento]", JSON.stringify({ por: req.integraEmail || "rotina", index: st.index, total: st.months.length, falhas: st.falhas, log }));
     return res.status(200).json({ done, index: st.index, total: st.months.length });
   } catch (e) {
     console.error("[comercial-batimento]", e);

@@ -90,14 +90,16 @@ async function fetchPages(fetchAllPages, path) {
   }
 }
 
-async function fetchMonth(fetchAllPages, year, month) {
+// estrito (10/12/2026): erro do Sienge sobe em vez de virar lista vazia (senão o mês era gravado zerado).
+async function fetchMonth(fetchAllPages, year, month, estrito) {
   const first = year + "-" + pad(month) + "-01";
   const last = year + "-" + pad(month) + "-" + lastDay(year, month);
+  const pega = estrito ? (path) => fetchAllPages(path) : (path) => pega(path);
   const [ativas, canceladas, quitadas, distratos] = await Promise.all([
-    fetchPages(fetchAllPages, "/sales-contracts?situation=2&initialIssueDate=" + first + "&finalIssueDate=" + last),
-    fetchPages(fetchAllPages, "/sales-contracts?situation=3&initialIssueDate=" + first + "&finalIssueDate=" + last),
-    fetchPages(fetchAllPages, "/sales-contracts?situation=4&initialIssueDate=" + first + "&finalIssueDate=" + last),
-    fetchPages(fetchAllPages, "/sales-contracts?situation=3&initialCancelDate=" + first + "&finalCancelDate=" + last)
+    pega("/sales-contracts?situation=2&initialIssueDate=" + first + "&finalIssueDate=" + last),
+    pega("/sales-contracts?situation=3&initialIssueDate=" + first + "&finalIssueDate=" + last),
+    pega("/sales-contracts?situation=4&initialIssueDate=" + first + "&finalIssueDate=" + last),
+    pega("/sales-contracts?situation=3&initialCancelDate=" + first + "&finalCancelDate=" + last)
   ]);
   const seen = new Set();
   const vendas = [];
