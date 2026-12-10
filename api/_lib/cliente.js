@@ -420,6 +420,23 @@ function pagoDoExtrato(b) {
   return { valorContrato: r2(contrato), pago: r2(pago), pct: contrato > 0.009 ? Math.min(100, Math.round(pago / contrato * 1000) / 10) : null };
 }
 
+/* 10/12/2026: quantas parcelas já foram pagas, pelo extrato. A leitura de parcelas do título (lerParcelas) só traz as
+   em aberto, então a conta de pagas dava 0. Paga = teve recebimento e não está entre as abertas (ou, sem id para
+   comparar, o recebido cobre o valor da parcela). */
+function pagasDoExtrato(b, abertas) {
+  if (!b || !Array.isArray(b.installments) || !b.installments.length) return null;
+  const abertasIds = new Set((abertas || []).map((x) => String(x.id)));
+  let n = 0;
+  b.installments.forEach((i) => {
+    let liq = 0;
+    (Array.isArray(i.receipts) ? i.receipts : []).forEach((r) => { if (!ehBaixa(r)) liq += (Number(r.receiptValue) || 0) - (Number(r.discountValue) || 0); });
+    if (!(liq > 0.009)) return;
+    const id = i.installmentId != null ? String(i.installmentId) : "";
+    if (id ? !abertasIds.has(id) : liq >= (Number(i.originalValue) || 0) - 0.01) n++;
+  });
+  return n;
+}
+
 function abertasDe(lista) {
   return lista.filter((i) => {
     const aberta = i.installmentSituation == null || Number(i.installmentSituation) === 1;
@@ -569,6 +586,8 @@ async function contratos(s) {
       try { const sv = await bol.segundaVia(c.titulo, x.id); if (sv && sv.url) boletos.push(x); } catch (e) { /* sem boleto emitido */ }
     }
     const ex = pagoDoExtrato(extrato.get(String(c.titulo)));
+    const nPagas = lp ? pagasDoExtrato(extrato.get(String(c.titulo)), p) : null;
+    if (nPagas != null && nPagas > (c.qtdPagas || 0)) { c.qtdPagas = nPagas; c.qtdParcelas = nPagas + p.length; }
     c.semJuros = contratoSemJuros(porBill.get(String(c.titulo)));
     lista.push(Object.assign(c, {
       pago: ex ? ex.pago : (pago || c.recebido || 0), valorContrato: ex ? ex.valorContrato : null, pct: ex ? ex.pct : null, obra: obraDe(obras, c.empId, hoje), boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
