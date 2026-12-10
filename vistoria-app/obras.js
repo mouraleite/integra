@@ -10,7 +10,9 @@
 (function () {
   "use strict";
 
-  const est = { raiz: null, carregando: false, erro: "", obras: null, acomp: {}, obra: "", grafico: null, etapas: {} };
+  const est = { raiz: null, carregando: false, erro: "", obras: null, acomp: {}, obra: "", grafico: null, etapas: {},
+    // 10/12/2026: caução da obra (base diária da Gestão de caução) e seleção para liberar.
+    cau: null, cauSel: {}, cauBusy: false, cauMsg: "" };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const rs = (n) => num(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -133,6 +135,9 @@
   }
 
   /* ---- telas ---- */
+  // Economia aparece negativa (verde) e estouro positivo (vermelho): é a diferença de custo.
+  const sinal = (v) => (Math.abs(v) < 0.5 ? mi(0) : (v < 0 ? "−" : "+") + mi(Math.abs(v)));
+
   function barra(p, cls) {
     return `<div class="ob-barra ${cls || ""}"><i style="width:${Math.max(0, Math.min(100, num(p)))}%"></i></div>`;
   }
@@ -189,33 +194,48 @@
       return `<div class="ob-eco2">
         <div><b>${e.pct >= 99.95 ? "✔ " : ""}${esc(e.nome)}</b>${e.pct < 90 ? ` <i>em contratação</i>` : ""}
           <small>Contratado ${mi(e.comprometido)} de ${mi(e.planejado)} planejado · ${pct(Math.min(e.pct, 999), 0)} do orçado</small></div>
-        <span class="${bom ? "bom" : "ruim"}">${bom ? "+" : "−"}${mi(Math.abs(e.economia))}</span>
+        <span class="${bom ? "bom" : "ruim"}">${sinal(-e.economia)}</span>
       </div>`;
     };
     return `<div class="card">${tit}
-      <div class="ob-eco-tot2 ${total >= 0 ? "bom" : "ruim"}"><span>${total >= 0 ? "Economia" : "Estouro"} nas etapas</span><b>${mi(Math.abs(total))}</b><small>${feitas} de ${ET.lista.length} etapas 100% contratadas</small></div>
+      <div class="ob-eco-tot2 ${total >= 0 ? "bom" : "ruim"}"><span>${total >= 0 ? "Economia" : "Estouro"} nas etapas</span><b>${sinal(-total)}</b><small>${feitas} de ${ET.lista.length} etapas 100% contratadas</small></div>
       ${l.map(linha).join("")}
-      <small class="ob-nota">Verde = contratou abaixo do planejado; vermelho = acima. Planejado até ${esc(String(ET.mes).toLowerCase())}; contratado = total dos contratos já fechados (IDD do Sienge)${ET.medido != null ? ` · medido da obra: ${pct(ET.medido, 1)}` : ""}. "Em contratação": menos de 90% do orçado contratado, a economia ainda pode mudar.</small></div>`;
+      <small class="ob-nota">Negativo (verde) = economia: contratou abaixo do planejado. Positivo (vermelho) = gastou mais que o planejado. Planejado até ${esc(String(ET.mes).toLowerCase())}; contratado = total dos contratos já fechados (IDD do Sienge)${ET.medido != null ? ` · medido da obra: ${pct(ET.medido, 1)}` : ""}. "Em contratação": menos de 90% do orçado contratado, a economia ainda pode mudar.</small></div>`;
   }
 
-  /** Barra do prazo com um trator puxando a obra (a roda gira). */
-  function htmlTrator(o) {
+  /* 10/12/2026: barra do prazo em blocos que vão ficando verdes (mais escuro perto da entrega), com escala de datas
+     embaixo e o caminhão marcando hoje. */
+  const CAMINHAO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 6.5l11 2.6V15H3.2z" fill="#f59e0b" stroke="#b45309" stroke-width="1" stroke-linejoin="round"/><path d="M13.5 9h4.6l3.4 4.2V17h-8z" fill="#facc15" stroke="#a16207" stroke-width="1" stroke-linejoin="round"/><path d="M14.7 10.2h3l2.2 2.8h-5.2z" fill="#bae6fd"/><rect x="1.8" y="15" width="20.2" height="2.2" rx=".6" fill="#475569"/><circle cx="6" cy="18.6" r="2.4" fill="#1f2937"/><circle cx="6" cy="18.6" r=".9" fill="#cbd5e1"/><circle cx="18" cy="18.6" r="2.4" fill="#1f2937"/><circle cx="18" cy="18.6" r=".9" fill="#cbd5e1"/></svg>';
+  function corEscala(t) { // 0 = verde claro, 1 = verde escuro
+    const a = [187, 247, 208], b = [21, 128, 61];
+    return "rgb(" + a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(",") + ")";
+  }
+  function htmlPrazoBarra(o) {
     const pc = prazoCorrido(o);
-    if (!pc) return `<div class="card ob-prazo"><div class="vd-tit">Prazo da obra</div><p class="ob-vazio">Sem data de entrega cadastrada em Engenharia › Acompanhamento de obra.</p></div>`;
+    if (!pc) return `<div class="card ob-p2"><div class="vd-tit">Prazo da obra</div><p class="ob-vazio">Sem data de entrega cadastrada em Engenharia › Acompanhamento de obra.</p></div>`;
     const v = pc.pct, pos = Math.max(0, Math.min(100, v));
+    const dias = Math.round((Date.parse(pc.fim) - Date.now()) / 864e5);
+    const N = 20;
+    const blocos = Array.from({ length: N }, (_, k) => {
+      const ini = k * 100 / N, fim = (k + 1) * 100 / N;
+      const cheio = pos >= fim ? 1 : pos <= ini ? 0 : (pos - ini) / (fim - ini);
+      const cor = v > 100 ? "#dc2626" : corEscala(k / (N - 1));
+      return `<i><b style="width:${(cheio * 100).toFixed(0)}%;background:${cor}"></b></i>`;
+    }).join("");
+    const t0 = Date.parse(pc.ini), t1 = Date.parse(pc.fim);
+    const escala = [0, 25, 50, 75, 100].map((p) => {
+      const d = new Date(t0 + (t1 - t0) * p / 100);
+      return `<span style="left:${p}%"><em></em>${MESES[d.getMonth()]}/${String(d.getFullYear()).slice(2)}</span>`;
+    }).join("");
     const cls = v > 100 ? "ruim" : v > 90 ? "alerta" : "";
-    const hoje = Date.now(), fim = Date.parse(pc.fim);
-    const dias = Math.round((fim - hoje) / 864e5);
-    const trator = `<svg class="ob-trator" viewBox="0 0 64 44" aria-hidden="true">
-        <rect x="20" y="10" width="16" height="16" rx="2" fill="#f59e0b"/><rect x="23" y="13" width="10" height="8" rx="1" fill="#e0f2fe"/>
-        <rect x="8" y="22" width="44" height="10" rx="3" fill="#f59e0b"/><rect x="44" y="14" width="3" height="9" fill="#475569"/>
-        <rect x="0" y="27" width="10" height="2" fill="#475569"/>
-        <g class="ob-roda r1"><circle cx="20" cy="33" r="10" fill="#1f2937"/><circle cx="20" cy="33" r="4" fill="#94a3b8"/><path d="M20 23v20M10 33h20M13 26l14 14M27 26L13 40" stroke="#475569" stroke-width="1.6"/></g>
-        <g class="ob-roda r2"><circle cx="48" cy="37" r="6" fill="#1f2937"/><circle cx="48" cy="37" r="2.4" fill="#94a3b8"/><path d="M48 31v12M42 37h12" stroke="#475569" stroke-width="1.4"/></g>
-      </svg>`;
-    return `<div class="card ob-prazo ${cls}"><div class="vd-tit">Prazo da obra</div>
-      <div class="ob-pista"><div class="ob-pista-fill" style="width:${pos.toFixed(1)}%"></div><div class="ob-pista-trator" style="left:${pos.toFixed(1)}%">${trator}</div><span class="ob-bandeira">🏁</span></div>
-      <div class="ob-prazo-inf"><span>Início<br><b>${dataBr(pc.ini)}</b></span><span class="c"><b>${pct(v, 0)}</b> do prazo<br>${dias >= 0 ? `faltam ${dias} dias` : `${-dias} dias além da entrega`}</span><span class="d">Entrega ao cliente<br><b>${dataBr(pc.fim)}</b></span></div></div>`;
+    return `<div class="card ob-p2 ${cls}"><div class="vd-tit">Prazo da obra</div>
+      <div class="ob-p2-top"><b>${pct(v, 0)}</b><span>do prazo corrido</span><strong>${dias >= 0 ? `faltam ${dias} dias` : `${-dias} dias além da entrega`}</strong></div>
+      <div class="ob-p2-area">
+        <div class="ob-p2-hoje" style="left:${pos.toFixed(1)}%"><span class="ob-p2-ic">${CAMINHAO}</span><small>hoje</small></div>
+        <div class="ob-p2-trilho">${blocos}</div>
+        <div class="ob-p2-escala">${escala}</div>
+      </div>
+      <div class="ob-p2-pe"><span>Início <b>${dataBr(pc.ini)}</b></span><span>Entrega ao cliente <b>${dataBr(pc.fim)}</b></span></div></div>`;
   }
 
   /** Esboço de um loteamento: os lotes ficam prontos (verdes) na proporção do avanço físico do RAO. */
@@ -249,28 +269,192 @@
       <small class="ob-nota">Desenho ilustrativo: os lotes ficam verdes na proporção do avanço físico do RAO.</small></div>`;
   }
 
+  /* ---- Caução da obra: mesma base e mesmas regras da Gestão de caução do Integra (engenharia-caucao.js).
+     Liberar: vencimento até "antes" dias de hoje é prorrogado em "dias" no Sienge e liberado; o resto é liberado
+     mantendo o vencimento. A liberação vai para a mesma chave (crm_engenharia_caucao_liberados_v1), o ajuste de
+     vencimento para caucao_base_ajustes e o registro para a auditoria. ---- */
+  const CAU_LIB = "crm_engenharia_caucao_liberados_v1", CAU_PRORROGA = "crm_engenharia_caucao_prorrogacao_v1";
+  const hojeIso = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const somaDias = (iso, n) => { const d = new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)); d.setDate(d.getDate() + Number(n || 0)); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const chaveCau = (r) => String(r.titulo || "") + "|" + String(r.parcela || "");
+  const parseJ = (raw) => { if (!raw) return {}; if (typeof raw === "object") return raw; try { return JSON.parse(raw) || {}; } catch (e) { return {}; } };
+  function juntarLiberados(partes) { // = window.mergedCaucaoLiberados do Integra: vale o registro mais novo (at)
+    const out = {};
+    partes.forEach((raw) => { const o = parseJ(raw); Object.keys(o).forEach((k) => { const n = o[k], p = out[k]; if (!p || String((n && n.at) || "") >= String((p && p.at) || "")) out[k] = n; }); });
+    return out;
+  }
+  function prorrogacaoDe(raw) { // = parseCaucaoProrrogacao
+    const o = parseJ(raw); const lim = (n, a, b, f) => { const v = Number(n); return Number.isFinite(v) ? Math.min(b, Math.max(a, Math.round(v))) : f; };
+    return { antes: lim(o.antes != null ? o.antes : 10, 0, 365, 10), dias: lim(o.dias != null ? o.dias : 30, 1, 365, 30) };
+  }
+  const podeCaucao = () => !!(window.IntegraCelular && (window.IntegraCelular.pode("sub_eng_geral_caucao") || window.IntegraCelular.pode("sub_eng_geral_engenharia")));
+  const cauDaObra = (r, cc) => String(r.ccId || r.idObra || "") === cc;
+  const estaLiberada = (r) => { const h = est.cau && est.cau.lib[chaveCau(r)]; return !!(h && !h.removed); };
+
+  async function carregarCaucao() {
+    if (est.cau && est.cau.lendo) return;
+    est.cau = Object.assign({}, est.cau || {}, { lendo: true, erro: "" });
+    pintar();
+    try {
+      await pronto();
+      const DE = window.DadosEngenharia, DN = window.DadosNucleo;
+      if (!DE || !DN) throw new Error("Banco do Integra não carregou.");
+      const meta = await DE.lerMetaCaucao();
+      if (!meta || !meta.date) throw new Error("A base da caução ainda não foi gerada (rotina das 06:30).");
+      const base = await DE.lerBaseCaucao(meta.date);
+      const rows = (base && Array.isArray(base.rows) ? base.rows : []).filter((r) => r && !r.pago);
+      const aj = (await DE.lerAjustesCaucao().catch(() => ({}))) || {};
+      const desde = String(meta.geradoEm || "");
+      rows.forEach((r) => { const a = aj[chaveCau(r)]; if (a && a.vencimento && String(a.at || "") > desde) r.vencimento = a.vencimento; });
+      const [lib, pr] = await Promise.all([DN.lerConfiguracao(CAU_LIB).catch(() => ""), DN.lerConfiguracao(CAU_PRORROGA).catch(() => "")]);
+      est.cau = { lendo: false, erro: "", rows, lib: juntarLiberados([lib]), prorroga: prorrogacaoDe(pr), data: meta.date };
+    } catch (e) {
+      est.cau = { lendo: false, erro: (e && e.message) || String(e), rows: [], lib: {} };
+    }
+    pintar();
+  }
+
+  function htmlCaucao(o) {
+    if (!podeCaucao()) return "";
+    const C = est.cau;
+    const tit = `<div class="vd-tit">Caução pendente</div>`;
+    if (!C || C.lendo) return `<div class="card ob-cau">${tit}<p class="ob-vazio">Carregando a caução da obra…</p></div>`;
+    if (C.erro) return `<div class="card ob-cau">${tit}<p class="ob-vazio">${esc(C.erro)}</p></div>`;
+    const l = C.rows.filter((r) => cauDaObra(r, o.cc)).sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)));
+    if (!l.length) return `<div class="card ob-cau">${tit}<p class="ob-vazio">Nenhuma caução em aberto nesta obra.</p></div>`;
+    const pend = l.filter((r) => !estaLiberada(r)), libs = l.filter(estaLiberada);
+    const soma = (x) => x.reduce((t, r) => t + num(r.valorAjustado != null ? r.valorAjustado : r.valor), 0);
+    const hoje = hojeIso(), limite = somaDias(hoje, C.prorroga.antes);
+    const sel = l.filter((r) => est.cauSel[chaveCau(r)]);
+    const linha = (r) => {
+      const k = chaveCau(r), lib = estaLiberada(r), h = C.lib[k] || {};
+      const perto = !lib && r.vencimento && r.vencimento <= limite;
+      const emissaoFut = r.emissao && String(r.emissao).slice(0, 10) > hoje;
+      return `<label class="ob-cau-lin${lib ? " lib" : ""}">
+        <input type="checkbox" data-cau="${esc(k)}" ${est.cauSel[k] ? "checked" : ""} ${est.cauBusy ? "disabled" : ""}>
+        <span class="ob-cau-tx"><b>${esc(r.credor || "—")}</b>
+          <small>Título ${esc(r.titulo)}/${esc(r.parcela)}${r.documento ? ` · doc ${esc(r.documento)}` : ""}</small>
+          <small>Vence <b class="${perto ? "perto" : ""}">${dataBr(r.vencimento)}</b>${perto ? ` · será prorrogada em ${C.prorroga.dias} dias ao liberar` : ""}</small>
+          ${lib ? `<i class="ob-cau-tag ok">Liberada ${h.at ? dataBr(String(h.at).slice(0, 10)) : ""}${h.user ? " · " + esc(h.user) : ""}</i>` : `<i class="ob-cau-tag pend">Pendente</i>`}
+          ${emissaoFut ? `<i class="ob-cau-tag alerta">Emissão ${dataBr(r.emissao)} depois de hoje: confira com o financeiro</i>` : ""}
+        </span>
+        <span class="ob-cau-v">${rs(r.valorAjustado != null ? r.valorAjustado : r.valor)}</span>
+      </label>`;
+    };
+    const selPend = sel.filter((r) => !estaLiberada(r)).length, selLib = sel.filter(estaLiberada).length;
+    return `<div class="card ob-cau">${tit}
+      <div class="ob-cau-res"><div><small>Pendente de liberar</small><b>${rs(soma(pend))}</b><span>${pend.length} parcela${pend.length === 1 ? "" : "s"}</span></div>
+        <div><small>Já liberada</small><b class="ok">${rs(soma(libs))}</b><span>${libs.length} parcela${libs.length === 1 ? "" : "s"}</span></div></div>
+      ${est.cauMsg ? `<p class="ob-cau-msg">${esc(est.cauMsg)}</p>` : ""}
+      <div class="ob-cau-lista">${pend.map(linha).join("")}${libs.length ? `<div class="ob-cau-sep">Já liberadas</div>${libs.map(linha).join("")}` : ""}</div>
+      <div class="ob-cau-acoes">
+        <button type="button" class="btn" id="ob-cau-liberar" ${selPend && !est.cauBusy ? "" : "disabled"}>${est.cauBusy ? "Gravando…" : `Liberar para pagamento${selPend ? ` (${selPend})` : ""}`}</button>
+        <button type="button" class="btn sec" id="ob-cau-retirar" ${selLib && !est.cauBusy ? "" : "disabled"}>Retirar liberação${selLib ? ` (${selLib})` : ""}</button>
+      </div>
+      <small class="ob-nota">Mesma regra da Gestão de caução do Integra: vencimento em até ${C.prorroga.antes} dias é prorrogado em ${C.prorroga.dias} dias no Sienge e liberado; os demais são liberados com o vencimento atual. Base de ${dataBr(C.data)}.</small></div>`;
+  }
+
+  async function sienge(metodo, caminho, corpo) {
+    const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+    const r = await fetch("/api/sienge-proxy" + caminho, { method: metodo, headers: Object.assign({ Accept: "application/json", "Content-Type": "application/json" }, token ? { "X-Integra-Token": token } : {}), body: JSON.stringify(corpo) });
+    if (!r.ok) { const t = await r.text().catch(() => ""); throw new Error("Sienge respondeu " + r.status + (t ? ": " + t.slice(0, 160) : "")); }
+    return r.text();
+  }
+  function payload(r, due) { // = installmentPayload
+    return { dueDate: due, interestAmount: 0, fineAmount: 0, monetaryCorrectionAmount: 0, amount: Number(r.valor) || 0, discountAmount: 0, installmentId: Number(r.installmentId != null ? r.installmentId : r.parcela) || 1 };
+  }
+  function auditar(r, resumo, status, extra) { // = logCaucao (auditoria_logs)
+    try {
+      const u = (window.IntegraCelular && window.IntegraCelular.usuario()) || {};
+      const rec = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 9), timestamp: new Date().toISOString(), user: u.nome || u.name || "Desconhecido",
+        userEmail: String(u.email || "").toLowerCase(), action: "CAUCAO_LIBERACAO", module: "Engenharia", status: status || "ok", summary: resumo + " (app celular)",
+        customerId: "", customerLabel: r.credor || "", enterpriseId: r.ccId != null ? String(r.ccId) : "", enterpriseName: r.ccNome || "", unitId: "", unitName: "",
+        titleId: r.titulo != null ? String(r.titulo) : "", details: Object.assign({ parcela: r.parcela || "", documento: r.documento || "", valor: r.valorAjustado, credor: r.credor || "", empresa: r.companyId != null ? String(r.companyId) : "" }, extra || {}), endpoint: "", method: "" };
+      const linha = window.DadosNucleo.tabela("auditoria_logs").paraLinha(rec, rec.id);
+      window.sb.from("auditoria_logs").insert(linha).then(() => {}, () => {});
+    } catch (e) { /* auditoria não trava a liberação */ }
+  }
+  async function gravarLiberados() {
+    const mem = JSON.stringify(est.cau.lib);
+    const gravado = await window.DadosNucleo.trocarConfiguracao(CAU_LIB, (atual) => JSON.stringify(juntarLiberados([mem, atual || "{}"])));
+    est.cau.lib = juntarLiberados([gravado]);
+  }
+
+  async function liberarCaucao(o) {
+    const C = est.cau;
+    const rows = C.rows.filter((r) => cauDaObra(r, o.cc) && est.cauSel[chaveCau(r)] && !estaLiberada(r));
+    if (!rows.length) return;
+    const limite = somaDias(hojeIso(), C.prorroga.antes);
+    const prorrogar = rows.filter((r) => r.vencimento && r.vencimento <= limite), manter = rows.filter((r) => !(r.vencimento && r.vencimento <= limite));
+    const linhas = [];
+    if (prorrogar.length) linhas.push(`${prorrogar.length} caução(ões) com vencimento dentro de ${C.prorroga.antes} dias serão prorrogadas em ${C.prorroga.dias} dias e liberadas.`);
+    if (manter.length) linhas.push(`${manter.length} caução(ões) serão liberadas mantendo o vencimento atual.`);
+    if (!confirm("Liberar as cauções selecionadas?\n\n" + linhas.join("\n"))) return;
+    est.cauBusy = true; est.cauMsg = ""; pintar();
+    const agora = new Date().toISOString(), u = (window.IntegraCelular && window.IntegraCelular.usuario()) || {};
+    const quem = String(u.nome || u.name || u.email || "Operador").trim();
+    const marcar = (r) => { C.lib[chaveCau(r)] = { at: agora, user: quem, titulo: r.titulo, parcela: r.parcela, credor: r.credor, valor: r.valorAjustado, vencimento: r.vencimento }; };
+    const erros = [], ajustes = {};
+    let nP = 0, nL = 0;
+    const porTitulo = new Map();
+    prorrogar.forEach((r) => { const id = String(r.titulo); if (!porTitulo.has(id)) porTitulo.set(id, []); porTitulo.get(id).push(r); });
+    for (const [id, lista] of porTitulo.entries()) {
+      const caminho = "/bills/" + encodeURIComponent(id) + "/installments";
+      const novo = (r) => somaDias(r.vencimento, C.prorroga.dias);
+      try {
+        try { await sienge("PATCH", caminho, lista.map((r) => payload(r, novo(r)))); }
+        catch (e) { if (lista.length === 1) throw e; for (const r of lista) await sienge("PATCH", caminho, payload(r, novo(r))); }
+        lista.forEach((r) => {
+          const ant = r.vencimento; r.vencimento = novo(r); marcar(r); nP++;
+          ajustes[chaveCau(r)] = { vencimento: r.vencimento, at: agora };
+          auditar(r, `Caução liberada. Vencimento prorrogado de ${dataBr(ant)} para ${dataBr(r.vencimento)}.`, "ok", { vencimentoAnterior: ant, vencimentoNovo: r.vencimento, prorrogada: true });
+        });
+      } catch (e) {
+        const m = (e && e.message) || String(e);
+        erros.push("Título " + id + ": " + m);
+        lista.forEach((r) => auditar(r, "Falha ao liberar a caução. " + m, "erro", { vencimento: r.vencimento, erro: m }));
+      }
+    }
+    manter.forEach((r) => { marcar(r); nL++; auditar(r, `Caução liberada. Vencimento mantido em ${dataBr(r.vencimento)}.`, "ok", { vencimento: r.vencimento, prorrogada: false }); });
+    try { await gravarLiberados(); } catch (e) { erros.push("A liberação não ficou salva: " + ((e && e.message) || e) + ". Tente de novo."); }
+    if (Object.keys(ajustes).length) window.DadosEngenharia.registrarAjustesCaucao(ajustes).catch(() => {});
+    est.cauSel = {}; est.cauBusy = false;
+    est.cauMsg = [nP ? `${nP} prorrogada(s) em ${C.prorroga.dias} dias e liberada(s).` : "", nL ? `${nL} liberada(s) com o vencimento atual.` : "", erros.length ? "Falhas: " + erros.slice(0, 4).join(" · ") : ""].filter(Boolean).join(" ");
+    pintar();
+  }
+
+  async function retirarCaucao(o) {
+    const C = est.cau;
+    const rows = C.rows.filter((r) => cauDaObra(r, o.cc) && est.cauSel[chaveCau(r)] && estaLiberada(r));
+    if (!rows.length || !confirm(`Retirar a liberação de ${rows.length} caução(ões)? O vencimento no Sienge permanece.`)) return;
+    est.cauBusy = true; pintar();
+    const agora = new Date().toISOString();
+    rows.forEach((r) => { C.lib[chaveCau(r)] = { removed: true, at: agora, titulo: r.titulo, parcela: r.parcela }; auditar(r, "Liberação da caução retirada.", "ok", { removida: true }); });
+    let erro = "";
+    try { await gravarLiberados(); } catch (e) { erro = "Não ficou salvo: " + ((e && e.message) || e); }
+    est.cauSel = {}; est.cauBusy = false; est.cauMsg = erro || `Liberação retirada de ${rows.length} caução(ões).`;
+    pintar();
+  }
+
+  function htmlCusto(o) {
+    const dif = o.tendencia - o.orcado; // negativo = economia
+    const pcR = o.orcado ? o.realizado / o.orcado * 100 : 0, pcP = o.orcado ? o.pago / o.orcado * 100 : 0;
+    return `<div class="card ob-custo2">
+      <small>Custo da obra (orçado)</small><b class="ob-custo2-v">${mi(o.orcado)}</b>
+      <div class="ob-custo2-dif ${dif <= 0 ? "bom" : "ruim"}"><span>${dif <= 0 ? "Economia prevista" : "Estouro previsto"}</span><b>${sinal(dif)}</b><small>tendência ${mi(o.tendencia)}</small></div>
+      <div class="ob-custo2-bar"><span>Realizado <b>${mi(o.realizado)}</b> · ${pct(pcR, 0)}</span>${barra(pcR)}</div>
+      <div class="ob-custo2-bar"><span>Pago <b>${mi(o.pago)}</b> · ${pct(pcP, 0)}</span>${barra(pcP, "pago")}</div>
+      <div class="ob-custo2-pe">A realizar <b>${mi(o.aRealizar)}</b></div>
+    </div>`;
+  }
+
   function htmlObra(o) {
-    const G = window.IntegraCelularGraf;
-    const desvio = o.orcado - o.tendencia;
-    const pcR = o.orcado ? o.realizado / o.orcado * 100 : null;
-    const pcP = o.orcado ? o.pago / o.orcado * 100 : null;
-    const verde = [[Infinity, "#1b8253"]];
-    const gauge = (v, opts, kpi) => `<div class="card ob-gv">${G ? G.velocimetro(v, opts) : ""}<div class="ob-gv-kpi">${kpi}</div></div>`;
-    const atrasoFis = o.fisReal != null && o.fisPlan != null ? o.fisPlan - o.fisReal : null;
     return `<button type="button" class="ob-voltar" id="ob-voltar">‹ Todas as obras</button>
       <h2 class="ob-tit">${esc(o.cc)} · ${esc(o.nome)}</h2>
-      <div class="ob-gvs">
-        ${gauge(o.fisReal, { rotulo: "Avanço físico", marca: o.fisPlan, faixas: [[Infinity, atrasoFis != null && atrasoFis > 2 ? "#f59e0b" : "#1b8253"]] },
-          o.fisPlan != null ? `planejado <b>${pct(o.fisPlan, 1)}</b>` : "")}
-        ${gauge(pcR, { rotulo: "Custo realizado", faixas: verde }, `<b>${mi(o.realizado)}</b> de ${mi(o.orcado)}`)}
-        ${gauge(pcP, { rotulo: "Pago", faixas: verde }, `<b>${mi(o.pago)}</b> pagos`)}
-        <div class="card ob-custo"><small>Custo da obra</small><b>${mi(o.orcado)}</b><span>orçado</span>
-          <div>Tendência <b>${mi(o.tendencia)}</b></div>
-          <div class="${desvio >= 0 ? "bom" : "ruim"}">${desvio >= 0 ? "Economia" : "Estouro"} <b>${mi(Math.abs(desvio))}</b></div>
-          <div>A realizar <b>${mi(o.aRealizar)}</b></div></div>
-      </div>
-      ${htmlTrator(o)}
+      ${htmlCusto(o)}
+      ${htmlPrazoBarra(o)}
       ${htmlLoteamento(o)}
+      ${htmlCaucao(o)}
       ${htmlEtapas(o)}
       ${htmlPrazo(o)}
       <p class="ob-rodape">Base: RAO de ${ym(o.ref)} (Engenharia › Custo da obra).</p>`;
@@ -294,7 +478,11 @@
       return;
     }
     raiz.innerHTML = htmlObra(o);
-    raiz.querySelector("#ob-voltar").onclick = () => { est.obra = ""; pintar(); };
+    raiz.querySelector("#ob-voltar").onclick = () => { est.obra = ""; est.cauSel = {}; est.cauMsg = ""; pintar(); };
+    if (podeCaucao() && !est.cau) carregarCaucao();
+    raiz.querySelectorAll("[data-cau]").forEach((c) => { c.onchange = () => { const k = c.getAttribute("data-cau"); if (c.checked) est.cauSel[k] = true; else delete est.cauSel[k]; pintar(); }; });
+    const lib = raiz.querySelector("#ob-cau-liberar"); if (lib) lib.onclick = () => liberarCaucao(o);
+    const ret = raiz.querySelector("#ob-cau-retirar"); if (ret) ret.onclick = () => retirarCaucao(o);
   }
 
   function abrir(raiz) {

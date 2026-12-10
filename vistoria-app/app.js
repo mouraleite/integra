@@ -39,6 +39,11 @@
     { id: "estoque", nome: "Estoque", icone: "🗺️", texto: "Lotes disponíveis, em reserva técnica e reservados",
       pode: (u, perms) => temAcao(perms, "sub_com_geral_estoque") || temAcao(perms, "sub_com_geral_dashboard") }
   ];
+  // 10/12/2026: telas consultam permissões finas (ex.: liberar caução) e quem está usando.
+  window.IntegraCelular = {
+    pode: (base) => !!(estado.admin || temAcao(estado.perms || {}, base)),
+    usuario: () => estado.usuario || {}
+  };
   const liberados = () => MODULOS.filter((m) => estado.admin || m.pode(estado.usuario, estado.perms));
   let msalApp = null;
 
