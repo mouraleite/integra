@@ -441,6 +441,27 @@ function pagasDoExtrato(b, abertas) {
   return n;
 }
 
+/* 10/12/2026: última parcela paga pelo extrato (lerParcelas só traz as em aberto): o valor ORIGINAL da parcela paga de
+   maior vencimento (não o valor recebido, que distorce quando o cliente quita várias de uma vez) e a data do último
+   recebimento (data da quitação quando o estoque não tem). */
+function ultimaPagaDoExtrato(b) {
+  if (!b || !Array.isArray(b.installments) || !b.installments.length) return null;
+  let ult = null, dataRec = "";
+  b.installments.forEach((i) => {
+    let liq = 0;
+    (Array.isArray(i.receipts) ? i.receipts : []).forEach((r) => {
+      if (ehBaixa(r)) return;
+      liq += (Number(r.receiptValue) || 0) - (Number(r.discountValue) || 0);
+      const d = String(r.receiptDate || r.paymentDate || r.creditDate || r.date || "").slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d > dataRec) dataRec = d;
+    });
+    if (!(liq > 0.009)) return;
+    const venc = String(i.dueDate || "").slice(0, 10);
+    if (!ult || venc > ult.venc) ult = { venc, valor: Number(i.originalValue) || 0 };
+  });
+  return ult ? { valor: Math.round(ult.valor * 100) / 100, data: dataRec } : null;
+}
+
 function abertasDe(lista) {
   return lista.filter((i) => {
     const aberta = i.installmentSituation == null || Number(i.installmentSituation) === 1;
@@ -592,6 +613,9 @@ async function contratos(s) {
     const ex = pagoDoExtrato(extrato.get(String(c.titulo)));
     const nPagas = lp ? pagasDoExtrato(extrato.get(String(c.titulo)), p) : null;
     if (nPagas != null && nPagas > (c.qtdPagas || 0)) { c.qtdPagas = nPagas; c.qtdParcelas = nPagas + p.length; }
+    const up = ultimaPagaDoExtrato(extrato.get(String(c.titulo)));
+    if (up && up.valor > 0.009) c.ultimaParcela = up.valor;
+    if (up && up.data && !c.quitadoEm && c.situacao === "quitado" && !p.length) c.quitadoEm = up.data;
     c.semJuros = contratoSemJuros(porBill.get(String(c.titulo)));
     lista.push(Object.assign(c, {
       pago: ex ? ex.pago : (pago || c.recebido || 0), valorContrato: ex ? ex.valorContrato : null, pct: ex ? ex.pct : null, obra: obraDe(obras, c.empId, hoje), boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",

@@ -177,7 +177,7 @@
     const emp = titulo(partes.length > 1 ? partes.slice(1).join(" - ") : partes[0]);
     const lote = (c.unidades || []).join(", ");
     const nome = titulo(String(est.nome || "").trim());
-    const msg = (nome ? "Sou " + nome + ", " : "") + "quitei meu lote" + (lote ? " " + lote : "") + (emp ? " do empreendimento " + emp : "") + (cidade ? ", em " + cidade + "," : "") +
+    const msg = (nome ? "Sou " + nome + ", " : "") + "quitei meu lote" + (lote ? " " + lote : "") + (emp ? " do empreendimento " + emp : "") + (cidade ? ", em " + cidade : "") + (c.quitadoEm ? ", no dia " + data(c.quitadoEm) : "") + "," +
       " e gostaria de avaliar uma nova aquisição." + (c.ultimaParcela > 0 ? " O valor da minha última parcela foi de " + brl(c.ultimaParcela) + "." : "") + " oportunidade_recompra";
     return "https://wa.me/5514999007571?text=" + encodeURIComponent(msg);
   }
