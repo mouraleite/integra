@@ -4598,7 +4598,7 @@ const CompromissarioApp = {
     }
     if (!this.isEnterpriseNotifyEnabled(c.enterpriseId)) {
       const st = this.prefeituraStatus(c.enterpriseId);
-      alert('Este empreendimento ainda não precisa notificar a prefeitura: o TVO ainda não foi marcado como entregue'
+      alert('Este empreendimento ainda não precisa notificar a ' + this.T.org + ': o TVO ainda não foi marcado como entregue'
         + (st.tvo ? ' (previsão ' + this.formatFilterDate(st.tvo) + ')' : '')
         + '. A Engenharia marca no Custo da obra, botão TVO ENTREGUE.');
       return;
@@ -5136,11 +5136,28 @@ const CompromissarioAssocApp = Object.assign(Object.create(CompromissarioApp), {
       .filter((m) => this.ccIsLoteamentoFechado(m.enterpriseId, m._unitName));
   },
 
+  /** Situação da obra pelo Acompanhamento de obra (mesma regra da prefeitura). */
+  obraStatusAssoc(enterpriseId) {
+    const st = this.prefeituraStatus(enterpriseId);
+    if (!st.noAcomp) {
+      return { vai: true, texto: 'Obra entregue', tip: 'Fora do Acompanhamento de obra: vai para a associação.' };
+    }
+    if (st.vai) {
+      return { vai: true, texto: 'TVO entregue ' + (this.formatFilterDate(st.entregue) || ''), tip: 'TVO marcado como entregue no Custo da obra: vai para a associação.' };
+    }
+    const prev = this.formatFilterDate(st.tvo);
+    return {
+      vai: false,
+      texto: 'Obra não liberada' + (prev ? ' · TVO ' + prev : ''),
+      tip: 'TVO ainda não entregue: as trocas deste loteamento não vão para a associação.'
+    };
+  },
+
   /** Centros de custo e contratos do estoque, para listar os loteamentos fechados. */
   ensureBasesAssoc() {
     if (this._carregandoBasesAssoc) return;
     const temCc = !!(window.AppState && Array.isArray(window.AppState.cachedCostCenters) && window.AppState.cachedCostCenters.length);
-    if (temCc && this._ccComContrato) return;
+    if (temCc && this._ccComContrato && this._acompObra) return;
     this._carregandoBasesAssoc = true;
     const tarefas = [this.carregarBasesPrefeitura().catch(() => {})];
     if (!temCc && window.SiengeApiService && typeof window.SiengeApiService.getCostCenters === 'function') {
@@ -5161,6 +5178,7 @@ const CompromissarioAssocApp = Object.assign(Object.create(CompromissarioApp), {
     const month = this.competenciaValue();
     const lots = this.listLoteamentosFechados();
     const missing = lots.filter((l) => !this.cityIsConfigured(this.configOfCity(l.label)));
+    const aguardandoObra = lots.filter((l) => !this.obraStatusAssoc(l.id).vai).length;
     const carregando = !!this._carregandoBasesAssoc;
     const rows = lots.map((l) => {
       const cfg = this.configOfCity(l.label);
@@ -5168,10 +5186,12 @@ const CompromissarioAssocApp = Object.assign(Object.create(CompromissarioApp), {
       const how = this.cityNotifyLabel(cfg);
       const detail = this.cityNotifyDetail(cfg);
       const labelJs = JSON.stringify(l.label);
+      const obra = this.obraStatusAssoc(l.id);
       return `
         <tr>
           <td class="cc-nome"><strong>${this.escHtml(l.city || '—')}</strong></td>
           <td class="cc-nome" title="${this.escHtml(l.label)}">${this.escHtml(l.label)}</td>
+          <td title="${this.escHtml(obra.tip)}"><span class="comp-pref-pill ${obra.vai ? 'is-ok' : 'is-warn'}">${this.escHtml(obra.texto)}</span></td>
           <td><span class="comp-pref-pill ${ok ? 'is-ok' : 'is-warn'}">${this.escHtml(how)}</span></td>
           <td class="${ok ? '' : 'comp-pref-sem'}" title="${this.escHtml(detail)}">${this.escHtml(detail)}</td>
           <td class="is-right">
@@ -5204,6 +5224,7 @@ const CompromissarioAssocApp = Object.assign(Object.create(CompromissarioApp), {
         <div class="cc-toolbar-actions">
           ${lots.length ? `<span class="comp-pref-pill is-ok">${okCount} configurada(s)</span>` : ''}
           ${missing.length ? `<span class="comp-pref-pill is-warn">${missing.length} sem configuração</span>` : ''}
+          ${aguardandoObra ? `<span class="comp-pref-pill is-warn">${aguardandoObra} aguardando liberação da obra</span>` : ''}
         </div>
       </div>
       ${missing.length ? `
@@ -5211,17 +5232,18 @@ const CompromissarioAssocApp = Object.assign(Object.create(CompromissarioApp), {
           <strong>Loteamentos sem e-mail da associação:</strong> ${this.escHtml(missing.map((l) => l.label).join(', '))}.
           Defina o e-mail ou portal antes de notificar.
         </div>` : ''}
-      <p class="comp-pref-help" style="margin:0 0 10px;">Só os loteamentos fechados de cada cidade (tipo <strong>Loteamento Fechado</strong> no Centro de Custo). Informe o e-mail ou portal da associação de cada um.</p>
+      <p class="comp-pref-help" style="margin:0 0 10px;">Só os loteamentos fechados de cada cidade (tipo <strong>Loteamento Fechado</strong> no Centro de Custo). Informe o e-mail ou portal da associação de cada um. Como na prefeitura, obra no Acompanhamento de obra só vai para a associação depois do <strong>TVO entregue</strong> (botão no Custo da obra); obra fora do acompanhamento vai sempre.</p>
       ${lots.length ? `
         <div class="cc-scroll">
           <table class="cc-table comp-pref-table">
             <colgroup>
-              <col style="width:16%"><col style="width:30%"><col style="width:150px"><col><col style="width:84px">
+              <col style="width:13%"><col style="width:26%"><col style="width:190px"><col style="width:140px"><col><col style="width:84px">
             </colgroup>
             <thead>
               <tr>
                 <th>Cidade</th>
                 <th>Loteamento</th>
+                <th>Obra</th>
                 <th>Forma de notificar</th>
                 <th>Destino</th>
                 <th class="is-right">Ações</th>
