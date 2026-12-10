@@ -23,7 +23,7 @@ function criarOrionAnalise(cfg) {
   R() { return window.OrionRealizado; },
   fc() { return window.OrionBanco; },
   root() { return document.getElementById(cfg.root || "orion-analise-root"); },
-  /** Grupos da Visão DFC que esta tela oferece no filtro (a por Área: só 04 e 05 com os filhos). */
+  /** Grupos da Visão DFC que esta tela oferece no filtro (a por Área: 04, 05 e 01.04 Distratos, com os filhos). */
   gruposDaTela(lista) {
     const rot = (g) => `${g.code || g.codigo || ""} ${g.name || g.nome || g.id}`.trim();
     return typeof cfg.grupoPermitido === "function" ? lista.filter((g) => cfg.grupoPermitido(rot(g))) : lista;
@@ -278,7 +278,7 @@ function criarOrionAnalise(cfg) {
     let manterGrupo = null;
     const permitidos = typeof cfg.grupoPermitido === "function" ? this.gruposDaTela(Object.values(grupos)).map((g) => String(g.id)) : null;
     if (this.grupos.length || permitidos) {
-      // tela por Área: sem escolha vale "todos os grupos 04 e 05"; com escolha, só os escolhidos dentro deles
+      // tela por Área: sem escolha vale "todos os grupos 04, 05 e 01.04"; com escolha, só os escolhidos dentro deles
       const escolhidos = this.grupos.length ? this.grupos.map(String) : permitidos;
       const sel = new Set(permitidos ? escolhidos.filter((x) => permitidos.indexOf(x) >= 0) : escolhidos), cache = {};
       manterGrupo = (gid) => {
@@ -512,4 +512,4 @@ function criarOrionAnalise(cfg) {
 window.criarOrionAnalise = criarOrionAnalise;
 window.OrionAnaliseApp = criarOrionAnalise({ nome: "OrionAnaliseApp", root: "orion-analise-root" });
 // Acompanhamento de orçamento por Área: a mesma tela, só com os grupos 04 (Custos) e 05 (Despesas) e o tipo fixo em Despesas
-window.OrionAnaliseAreaApp = criarOrionAnalise({ nome: "OrionAnaliseAreaApp", root: "orion-analise-area-root", tipoFixo: "DESPESAS", grupoPermitido: (rotulo) => /^0[45](\.|\s|$)/.test(String(rotulo || "").trim()) });
+window.OrionAnaliseAreaApp = criarOrionAnalise({ nome: "OrionAnaliseAreaApp", root: "orion-analise-area-root", tipoFixo: "DESPESAS", grupoPermitido: (rotulo) => /^(0[45]|01\.04)(\.|\s|$)/.test(String(rotulo || "").trim()) }); // 04 Custos, 05 Despesas e 01.04 Distratos (estão no orçado de despesas)
