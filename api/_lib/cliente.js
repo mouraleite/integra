@@ -293,15 +293,73 @@ async function lerParcelas(billId) {
     const total = j && j.resultSetMetadata && Number(j.resultSetMetadata.count);
     if (rows.length < 200 || (Number.isFinite(total) && todas.length >= total)) break;
   }
-  let pago = 0;
+  let pago = 0, qtdPagas = 0;
   todas.forEach((i) => {
     const recs = Array.isArray(i.receipts) ? i.receipts : [];
     let v = recs.reduce((t, r) => t + (Number(r.receiptValue || r.value || r.netReceiptValue) || 0), 0);
     if (!(v > 0.009)) v = Number(i.receiptValue) || 0;
     if (!(v > 0.009) && Number(i.installmentSituation) === 2) v = Number(i.originalValue || i.value) || 0;
     pago += v;
+    if (v > 0.009 && !(saldo(i) > 0.009 && (i.installmentSituation == null || Number(i.installmentSituation) === 1))) qtdPagas++;
   });
-  return { abertas: abertasDe(todas), pago: Math.round(pago * 100) / 100 };
+  const abertas = abertasDe(todas);
+  return { abertas, pago: Math.round(pago * 100) / 100, qtdPagas, qtdParcelas: qtdPagas + abertas.length, indexador: indexadorDe(todas) };
+}
+
+// 10/12/2026: reajuste do contrato, com a mesma regra da aba Repactuações do Integra (js/cobranca/repactuacoes.js,
+// readIndexerRef/pickContractIndexer/isRealIndexer): o índice mais comum nas parcelas que não seja REAL/0; o reajuste
+// cai todo ano no mês da venda, a partir do ano seguinte.
+function ehIndiceReal(id, nome) {
+  const sid = id == null || id === "" ? "" : String(id).trim();
+  const n = String(nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+  return sid === "0" || n === "0" || n === "REAL" || n.endsWith(" - REAL") || /^0\s*[-–]\s*REAL$/.test(n);
+}
+function indiceDaParcela(o) {
+  if (!o) return null;
+  const ni = o.indexer && typeof o.indexer === "object" ? o.indexer : null;
+  const cd = o.condition && typeof o.condition === "object" ? o.condition : null;
+  let id = [o.indexerId, o.idIndexer, o.indexadorId, o.correctionIndexerId, o.monetaryCorrectionIndexerId, o.mainIndexerId, o.indexerCode, ni && ni.id, ni && ni.indexerId, cd && cd.indexerId, cd && cd.idIndexer, typeof o.indexer !== "object" ? o.indexer : null]
+    .find((v) => v != null && v !== "");
+  let nome = o.indexerName || o.indexerDescription || o.correctionIndexerName || (ni && (ni.description || ni.name)) || (cd && (cd.indexerName || cd.indexerDescription)) || "";
+  if (typeof nome === "object") nome = nome.name || nome.description || "";
+  if ((id == null || id === "") && nome) { const m = String(nome).match(/^\s*(\d{1,2})\s*[-–]/); if (m) id = m[1]; }
+  if ((id == null || id === "") && !nome) return null;
+  return { id: id == null || id === "" ? null : String(id), nome: String(nome || "") };
+}
+function indexadorDe(parcelas) {
+  const cont = new Map();
+  (parcelas || []).forEach((p) => {
+    const r = indiceDaParcela(p);
+    if (!r) return;
+    const k = r.id != null ? r.id : r.nome;
+    const o = cont.get(k) || { id: r.id, nome: r.nome, n: 0 };
+    o.n++; if (!o.nome && r.nome) o.nome = r.nome;
+    cont.set(k, o);
+  });
+  const todos = [...cont.values()];
+  if (!todos.length) return null;
+  const corrige = todos.filter((x) => !ehIndiceReal(x.id, x.nome)).sort((a, b) => b.n - a.n);
+  return corrige.length ? { id: corrige[0].id, nome: corrige[0].nome, real: false } : { id: "0", nome: "REAL", real: true };
+}
+let indicesSienge = null;
+async function nomeDoIndice(id, nome) {
+  const n = String(nome || "").replace(/^\s*\d{1,2}\s*[-–]\s*/, "").trim();
+  if (n && !/^\d+$/.test(n)) return n;
+  try {
+    if (!indicesSienge) {
+      const j = await siengeGet("/indexers?limit=200");
+      indicesSienge = new Map(((j && j.results) || []).map((x) => [String(x.id), String(x.name || x.description || "").trim()]));
+    }
+    return indicesSienge.get(String(id)) || "";
+  } catch (e) { return ""; }
+}
+function proximoReajuste(dataVenda, hoje) {
+  const p = String(dataVenda || "").slice(0, 10).split("-").map(Number);
+  if (!(p[0] > 1990) || !(p[1] >= 1 && p[1] <= 12)) return null;
+  const h = String(hoje).split("-").map(Number);
+  let ano = p[0] + 1;
+  while (ano < h[0] || (ano === h[0] && p[1] < h[1])) ano++;
+  return { mes: p[1], ano };
 }
 // Pago do contrato como na ficha do cliente do computador (js/nucleo/app.js, KPIs da ficha), a partir do extrato
 // do cliente (/customer-financial-statements): contrato = Σ valor original das parcelas; pago = Σ recebido − Σ desconto,
@@ -426,15 +484,16 @@ async function contratos(s) {
   }
   // 10/12/2026: título que não está no estoque (ex.: 14262) vinha sem empreendimento e unidade. Completa pelo
   // contrato de venda do Sienge (/sales-contracts?customerId) e pelo nome do empreendimento no estoque.
+  // 10/12/2026: o contrato de venda também dá a data da venda, base do mês do reajuste anual.
+  const porBill = new Map();
+  for (const cid of ids) {
+    try {
+      const j = await siengeGet("/sales-contracts?customerId=" + encodeURIComponent(cid) + "&limit=100");
+      ((j && j.results) || []).forEach((v) => { const k = String(v.receivableBillId || ""); if (k && !porBill.has(k)) porBill.set(k, v); });
+    } catch (e) { /* sem contrato de venda */ }
+  }
   const semNome = [...porTitulo.values()].filter((c) => !c.empreendimento);
   if (semNome.length) {
-    const porBill = new Map();
-    for (const cid of ids) {
-      try {
-        const j = await siengeGet("/sales-contracts?customerId=" + encodeURIComponent(cid) + "&limit=100");
-        ((j && j.results) || []).forEach((v) => { const k = String(v.receivableBillId || ""); if (k && !porBill.has(k)) porBill.set(k, v); });
-      } catch (e) { /* sem contrato de venda */ }
-    }
     const empIds = [...new Set(semNome.map((c) => porBill.get(c.titulo)).filter((v) => v && v.enterpriseId).map((v) => Number(v.enterpriseId)))];
     const nomes = new Map();
     if (empIds.length) {
@@ -462,8 +521,20 @@ async function contratos(s) {
   }
   const lista = [];
   for (const c of [...porTitulo.values()].filter((c) => c.situacao !== "distratado").slice(0, 8)) {
-    let p = [], pago = 0;
-    try { const lp = await lerParcelas(c.titulo); p = lp.abertas; pago = lp.pago; } catch (e) { c.erro = "Não foi possível ler as parcelas agora."; }
+    let p = [], pago = 0, lp = null;
+    try { lp = await lerParcelas(c.titulo); p = lp.abertas; pago = lp.pago; } catch (e) { c.erro = "Não foi possível ler as parcelas agora."; }
+    if (lp) { c.qtdParcelas = lp.qtdParcelas; c.qtdPagas = lp.qtdPagas; }
+    c.reajuste = null;
+    if (lp && lp.indexador && p.length) {
+      if (lp.indexador.real) c.reajuste = { sem: true };
+      else {
+        const v = porBill.get(String(c.titulo)) || {};
+        const dv = v.saleDate || v.contractDate || v.issueDate || v.emissionDate || v.date || "";
+        const prox = proximoReajuste(dv, hoje);
+        const indice = await nomeDoIndice(lp.indexador.id, lp.indexador.nome);
+        if (prox) c.reajuste = Object.assign({ indice }, prox);
+      }
+    }
     const venc = p.filter((x) => x.venc && x.venc < hoje).map((x) => Object.assign(x, encargos(x.valor, x.venc, hoje)));
     const aVencer = p.filter((x) => !x.venc || x.venc >= hoje);
     // 10/12/2026: na lista de boletos só entram parcelas a vencer em até 28 dias com boleto já emitido no banco.

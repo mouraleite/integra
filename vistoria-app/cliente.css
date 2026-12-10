@@ -99,6 +99,11 @@ main { padding: 14px 16px 40px; max-width: 640px; margin: 0 auto; }
 .ct-pago-nums > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 8px 2px; border-bottom: 1px solid #e5ece8; }
 .ct-pago-nums small { color: var(--suave); font-size: .84rem; font-weight: 600; }
 .ct-pago-nums b { font-size: 1rem; white-space: nowrap; }
+.ct-pago-nums .ct-qtd { display: block; font-style: normal; font-weight: 500; font-size: .74rem; color: #94a3b8; margin-top: 1px; }
+.ct-reaj { display: flex; gap: 10px; align-items: flex-start; background: #f5f8ff; border: 1px solid #dbe4f7; border-radius: 12px; padding: 10px 12px; margin: 10px 4px 0; }
+.ct-reaj > span { font-size: 1.15rem; line-height: 1.2; }
+.ct-reaj b { display: block; font-size: .9rem; color: #1e3a8a; }
+.ct-reaj small { display: block; color: var(--suave); font-size: .78rem; margin-top: 2px; line-height: 1.35; }
 .ct-lista { padding: 10px 10px 6px; }
 .ct-lista-cab { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 4px 8px; }
 .ct-lista-cab b { color: var(--verde); }

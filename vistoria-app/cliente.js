@@ -275,7 +275,17 @@
     const G = window.IntegraCelularGraf;
     if (!G) return "";
     return `<div class="ct-pago">${G.velocimetro(pct, { cor: "#1b8253", texto: pct.toLocaleString("pt-BR", { maximumFractionDigits: pct >= 10 ? 0 : 1 }) + "% pago", extremos: ["0%", "100%"] })}
-      <div class="ct-pago-nums">${c.valorContrato ? `<div><small>Valor do contrato</small><b>${brl(c.valorContrato)}</b></div>` : ""}<div><small>Já pago</small><b>${brl(pago)}</b></div><div><small>Em aberto</small><b>${brl(aberto)}</b></div></div></div>`;
+      <div class="ct-pago-nums">${c.valorContrato ? `<div><small>Valor do contrato${qtd(c.qtdParcelas)}</small><b>${brl(c.valorContrato)}</b></div>` : ""}<div><small>Já pago${qtd(c.qtdPagas)}</small><b>${brl(pago)}</b></div><div><small>Em aberto${qtd(c.qtdParcelas != null ? (c.vencidas || []).length + (c.qtdAVencer || 0) : null)}</small><b>${brl(aberto)}</b></div></div>
+      ${htmlReajuste(c.reajuste)}</div>`;
+  }
+  // 10/12/2026: número de parcelas ao lado de cada valor e o próximo reajuste do contrato.
+  function qtd(n) { return n != null && n >= 0 ? `<em class="ct-qtd">${n} ${n === 1 ? "parcela" : "parcelas"}</em>` : ""; }
+  const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  function htmlReajuste(r) {
+    if (!r) return "";
+    if (r.sem) return `<div class="ct-reaj"><span>📌</span><div><b>Parcelas sem reajuste</b><small>O valor das parcelas não é corrigido por índice.</small></div></div>`;
+    const quando = MESES[r.mes - 1] + " de " + r.ano;
+    return `<div class="ct-reaj"><span>📈</span><div><b>Próximo reajuste: ${esc(quando)}</b><small>As parcelas são corrigidas uma vez por ano${r.indice ? " pelo " + esc(r.indice) : ""}, sempre em ${MESES[r.mes - 1]}.</small></div></div>`;
   }
 
   // Evolução da obra, resumida e sem datas.
