@@ -171,7 +171,8 @@ Pedido do Marcelo: abas menos carregadas, que respondam sem rolar a tela, com fi
 ## Filtros da tela por área (10/12/2026)
 
 Pedido do Marcelo: a tela vai ser usada no dia a dia por assistentes, analistas e gerentes das áreas, e precisa ser simples. A barra (`htmlFiltrosArea` em `js/orcamento/orion-analise.js`; só na tela por área, o Acompanhamento geral não mudou) é uma frase:
-"Ver [departamento] de [jan a mês/ano] em [planos] / [o que ver] comparado com [referência]", mais o botão Atualizar.
+"Ver [departamento] em [ano] meses [meses] em [planos] · [o que ver] comparado com [referência] · Visão [Individual/Consolidada]", mais o botão Atualizar.
+- **Ano e Meses** (pedido do Marcelo, 10/12/2026, no lugar do campo único "jan a mês/ano"): Ano com uma escolha (`setAno`); Meses com várias (`meses`, Marcar todos e Desmarcar todos). Só os meses marcados entram nos totais (`o.meses` em `analiseOrcamentoAnual`; sem a opção, as outras telas seguem com os 12 meses). O corte é sempre o último mês fechado: YTD = marcados até o corte, YTG = marcados depois, "Período" = todos os marcados (com o ano inteiro, continua "FY"). Marcar meses não relê nada.
 - **Sem botão Calcular**: qualquer escolha recalcula sozinha (vale o último pedido, `_req`). A tela abre na última escolha (`localStorage` "oan-area-prefs"); se não houver, no departamento do usuário (e-mail na lista `usuarios` do cadastro de Departamentos); senão, em Todos.
 - **O que ver** (`ver`): "Realizado + forecast X" (padrão, o cálculo de sempre), "Forecast X" (a versão inteira, como foi gravada) ou "Orçado [ano]". Em forecast e orçado, o realizado não é lido; os meses até o corte vêm da própria linha, e o YTD/YTG continua pelo período.
 - **Comparado com** (`base`): Orçado do ano (padrão), **Realizado do ano anterior** (`realizado_ant`), Orçado e Forecast do ano seguinte.

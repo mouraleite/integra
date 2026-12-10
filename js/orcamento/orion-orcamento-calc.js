@@ -703,7 +703,9 @@
     };
     const somaSeries = (lista) => { const out = { n: z(), ref: z(), n_mldu: z(), ref_mldu: z() }; lista.forEach((x) => ["n", "ref", "n_mldu", "ref_mldu"].forEach((k) => x[k].forEach((v, i) => { out[k][i] += v; }))); return out; };
     const periodos = (x) => {
-      const p = (de, ate) => { const o2 = {}; ["n", "ref", "n_mldu", "ref_mldu"].forEach((k) => { o2[k] = x[k].slice(de, ate).reduce((a, b) => a + b, 0); }); return o2; };
+      // o.meses (opcional, 1 a 12): só os meses marcados entram nos totais (Acompanhamento por área)
+      const mk = Array.isArray(o.meses) ? new Set(o.meses.map(Number)) : null;
+      const p = (de, ate) => { const o2 = {}; ["n", "ref", "n_mldu", "ref_mldu"].forEach((k) => { o2[k] = x[k].slice(de, ate).reduce((a, b, j) => a + (!mk || mk.has(de + j + 1) ? b : 0), 0); }); return o2; };
       return { ytd: p(0, corte), ytg: p(corte, 12), fy: p(0, 12) };
     };
     const no = (tipo, id, nome, codigo, filhos, base) => { const x = base || somaSeries(filhos); return Object.assign({ tipo, id, nome, codigo, filhos: filhos || [] }, x, { per: periodos(x) }); };
