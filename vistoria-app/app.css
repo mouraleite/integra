@@ -429,8 +429,10 @@ b.pos { color: #15803d; }
 .gav-linha { display: flex; align-items: center; background: #fff; }
 .gav-linha .gav-item { flex: 1; min-width: 0; }
 .gav-linha.fav .gav-item { padding-left: 6px; }
-.gav-alca { padding: 13px 4px 13px 14px; color: var(--suave); font-size: 1.2rem; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-.gav-linha.arrastando { background: var(--claro); box-shadow: 0 4px 14px rgba(0,0,0,.15); position: relative; z-index: 1; }
+.gav-pos { width: 22px; height: 22px; margin-left: 12px; border-radius: 50%; background: var(--claro); color: var(--verde, #1f5f3f); font-size: .8rem; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; }
+.gav-mover { border: 1px solid #d5dbd7; background: #fff; border-radius: 8px; width: 40px; height: 40px; margin-left: 4px; font-size: .95rem; color: #333; flex: none; }
+.gav-mover:active:not(:disabled) { background: var(--claro); }
+.gav-mover:disabled { opacity: .3; }
 .gav-estrela { border: 0; background: transparent; font-size: 1.35rem; padding: 10px 16px 10px 8px; color: #b0b8b3; }
 .gav-estrela.on { color: #e3a008; }
 .gav-sec { padding: 14px 18px 4px; font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); border-top: 1px solid var(--borda); margin-top: 6px; }

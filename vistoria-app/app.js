@@ -412,8 +412,8 @@
 
   const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes" };
 
-  /* 10/12/2026: até 4 favoritos na barra de baixo (além do Início). A pessoa marca ★ no menu ☰ e arrasta pela alça
-     ⠿ para mudar a ordem. Fica guardado neste aparelho, por usuário. Sem escolha ainda: os 4 primeiros módulos. */
+  /* 10/12/2026: até 4 favoritos na barra de baixo (além do Início). A pessoa marca ★ no menu ☰ e muda a ordem com
+     os botões ▲ ▼ (arrastar não era prático no celular). Fica guardado neste aparelho, por usuário. Sem escolha ainda: os 4 primeiros módulos. */
   const MAX_FAV = 4;
   const chaveFav = () => "integra-celular-favoritos:" + String((estado.usuario && estado.usuario.email) || "").toLowerCase();
   function favoritos() {
@@ -438,17 +438,19 @@
     const novas = estado.carregouVistorias ? contarNovas() : 0;
     const favs = favoritos();
     const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
-    const item = (m, fav) => `<div class="gav-linha${fav ? " fav" : ""}" data-mod="${m.id}">
-        ${fav ? `<span class="gav-alca" aria-label="Arrastar para mudar a ordem">⠿</span>` : ""}
+    const item = (m, fav, pos) => `<div class="gav-linha${fav ? " fav" : ""}" data-mod="${m.id}">
+        ${fav ? `<span class="gav-pos">${pos + 1}</span>` : ""}
         <button type="button" data-ir="${m.id}" class="gav-item${estado.tela === m.id ? " on" : ""}">
           <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd">${novas}</span>` : ""}
         </button>
+        ${fav ? `<button type="button" class="gav-mover" data-mover="${m.id}" data-dir="-1" aria-label="Subir"${pos === 0 ? " disabled" : ""}>▲</button>
+          <button type="button" class="gav-mover" data-mover="${m.id}" data-dir="1" aria-label="Descer"${pos === favs.length - 1 ? " disabled" : ""}>▼</button>` : ""}
         ${m.id === "inicio" ? "" : `<button type="button" class="gav-estrela${fav ? " on" : ""}" data-fav="${m.id}" aria-label="${fav ? "Tirar dos favoritos" : "Pôr nos favoritos"}">${fav ? "★" : "☆"}</button>`}
       </div>`;
     const outros = liberados().filter((m) => !favs.includes(m.id));
     return item(INICIO, false) +
-      `<div class="gav-sec">Favoritos na barra de baixo <small>${favs.length}/${MAX_FAV} · arraste ⠿ para ordenar</small></div>
-       <div class="gav-favs" id="gav-favs">${favs.length ? favs.map((id) => item(porId[id], true)).join("") : `<p class="gav-vazio">Toque na ☆ de um módulo para pôr na barra de baixo.</p>`}</div>` +
+      `<div class="gav-sec">Favoritos na barra de baixo <small>${favs.length}/${MAX_FAV} · ▲ ▼ mudam a ordem</small></div>
+       <div class="gav-favs" id="gav-favs">${favs.length ? favs.map((id, i) => item(porId[id], true, i)).join("") : `<p class="gav-vazio">Toque na ☆ de um módulo para pôr na barra de baixo.</p>`}</div>` +
       (outros.length ? `<div class="gav-sec">Outros módulos</div>` + outros.map((m) => item(m, false)).join("") : "") +
       `<p class="gav-aviso" id="gav-aviso" hidden></p>`;
   }
@@ -475,31 +477,13 @@
         pintarMenus();
       };
     });
-    const caixa = document.getElementById("gav-favs");
-    if (!caixa) return;
-    caixa.querySelectorAll(".gav-alca").forEach((alca) => {
-      alca.onpointerdown = (ev) => {
-        ev.preventDefault();
-        const linha = alca.closest(".gav-linha");
-        linha.classList.add("arrastando");
-        // escuta no documento: mover a linha no DOM solta a captura do ponteiro
-        const mover = (e) => {
-          const irmaos = [...caixa.querySelectorAll(".gav-linha")].filter((x) => x !== linha);
-          const depois = irmaos.find((x) => { const r = x.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
-          if (depois) { if (linha.nextElementSibling !== depois) caixa.insertBefore(linha, depois); }
-          else if (caixa.lastElementChild !== linha) caixa.appendChild(linha);
-        };
-        const soltar = () => {
-          document.removeEventListener("pointermove", mover);
-          document.removeEventListener("pointerup", soltar);
-          document.removeEventListener("pointercancel", soltar);
-          linha.classList.remove("arrastando");
-          guardarFav([...caixa.querySelectorAll(".gav-linha")].map((x) => x.getAttribute("data-mod")));
-          pintarMenus();
-        };
-        document.addEventListener("pointermove", mover);
-        document.addEventListener("pointerup", soltar);
-        document.addEventListener("pointercancel", soltar);
+    raiz.querySelectorAll("[data-mover]").forEach((b) => {
+      b.onclick = () => {
+        const favs = favoritos(), i = favs.indexOf(b.getAttribute("data-mover")), j = i + Number(b.getAttribute("data-dir"));
+        if (i < 0 || j < 0 || j >= favs.length) return;
+        [favs[i], favs[j]] = [favs[j], favs[i]];
+        guardarFav(favs);
+        pintarMenus();
       };
     });
   }
