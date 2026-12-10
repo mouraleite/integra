@@ -275,6 +275,7 @@
   function htmlInicio() {
     const mods = liberados();
     return `<div class="ola">Olá, ${esc(primeiroNome(estado.usuario.nome))}</div>
+      ${htmlResumo()}
       <div class="mods">${mods.map((m) => {
         const qtd = m.id === "vistoria" && estado.carregouVistorias ? contarNovas() : 0;
         return `<button type="button" class="mod" data-ir="${m.id}">
@@ -285,6 +286,92 @@
       }).join("")}</div>
       <p class="rodape-ini">Mais menus do Integra vão chegar aqui aos poucos.</p>
       ${dicaInstalar()}`;
+  }
+
+  /* 10/12/2026: na home, lotes vendidos hoje e na semana (Sienge, mesma conta do Dashboard Comercial: contratos
+     ativos, cancelados e quitados, data da venda = contractDate) e a entrega das obras ao cliente (TVO cliente do
+     Acompanhamento de obras). Cada cartão só aparece para quem tem o módulo. */
+  const resumo = { vendas: null, obras: null, lendo: false, quando: 0 };
+  const podeMod = (id) => liberados().some((m) => m.id === id);
+  const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+  function htmlResumo() {
+    let h = "";
+    if (podeMod("vendas")) {
+      const v = resumo.vendas;
+      const num = (n) => v ? (v.erro ? "–" : n) : `<span class="ini-giro"></span>`;
+      h += `<button type="button" class="ini-card" data-ir="vendas">
+        <span class="ini-tit">🏷️ Lotes vendidos</span>
+        <span class="ini-nums"><span><b>${num(v && v.hoje)}</b><small>hoje</small></span>
+        <span><b>${num(v && v.semana)}</b><small>na semana</small></span></span>
+        ${v && v.erro ? `<small class="ini-erro">Não foi possível ler o Sienge agora</small>` : v ? `<small class="ini-sub">Semana desde segunda, ${esc(v.desde)}</small>` : ""}
+      </button>`;
+    }
+    if (podeMod("obras")) {
+      const o = resumo.obras;
+      let corpo = `<div class="ini-giro"></div>`;
+      if (o && o.erro) corpo = `<small class="ini-erro">Não foi possível ler as obras agora</small>`;
+      else if (o) corpo = o.lista.length ? o.lista.map((x) => {
+        const cls = x.dias < 0 ? "pass" : x.dias <= 90 ? "perto" : "";
+        const quando = x.dias < 0 ? `prazo passou há ${-x.dias} dias` : x.dias === 0 ? "é hoje" : x.dias <= 90 ? `faltam ${x.dias} dias` : `faltam ${Math.round(x.dias / 30.44)} meses`;
+        return `<div class="ini-obra ${cls}"><span class="ini-obra-n">${esc(x.nome)}</span>
+          <span class="ini-obra-d"><b>${x.data}</b><small>${quando}</small></span></div>`;
+      }).join("") : `<small class="ini-sub">Sem data de TVO cliente no Acompanhamento de obras</small>`;
+      h += `<button type="button" class="ini-card" data-ir="obras">
+        <span class="ini-tit">🚜 Entrega das obras ao cliente (TVO)</span>${corpo}</button>`;
+    }
+    return h;
+  }
+
+  async function lerVendasSemana() {
+    const A = window.ComercialApp;
+    if (!A || typeof window.siengeFetchWithRetry !== "function") throw new Error("sem Sienge");
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const seg = new Date(hoje); seg.setDate(hoje.getDate() - ((hoje.getDay() + 6) % 7));
+    const busca = new Date(seg); busca.setDate(seg.getDate() - 15); // contrato pode ter data anterior à emissão
+    const ini = iso(busca), fim = iso(hoje), dHoje = iso(hoje), dSeg = iso(seg);
+    const listas = await Promise.all([2, 3, 4].map((s) => A.paginasSienge(`/sales-contracts?situation=${s}&initialIssueDate=${ini}&finalIssueDate=${fim}`)));
+    const vistos = new Set();
+    let nHoje = 0, nSemana = 0;
+    [].concat(...listas).forEach((c) => {
+      const id = String(c && c.id != null ? c.id : "");
+      if (!id || vistos.has(id)) return;
+      vistos.add(id);
+      const d = A.diaDaVenda(c);
+      if (!d || d < dSeg || d > dHoje) return;
+      const q = A.contractQty(c);
+      nSemana += q;
+      if (d === dHoje) nHoje += q;
+    });
+    return { hoje: nHoje, semana: nSemana, desde: String(seg.getDate()).padStart(2, "0") + "/" + String(seg.getMonth() + 1).padStart(2, "0") };
+  }
+
+  async function lerEntregas() {
+    const r = await window.sb.from("engenharia_acompanhamento").select("id, nome, tvo_cliente");
+    if (r.error) throw r.error;
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const lista = (r.data || []).filter((l) => /^\d{4}-\d{2}-\d{2}/.test(String(l.tvo_cliente || ""))).map((l) => {
+      const [a, m, d] = String(l.tvo_cliente).slice(0, 10).split("-").map(Number);
+      const dt = new Date(a, m - 1, d);
+      const nome = String(l.nome || l.id).replace(/^[^-]+-\s*/, "");
+      return { nome: nome || String(l.id), data: String(d).padStart(2, "0") + "/" + MESES[m - 1] + "/" + a, dias: Math.round((dt - hoje) / 864e5), iso: l.tvo_cliente };
+    }).filter((x) => x.dias > -180).sort((a, b) => a.dias - b.dias);
+    return { lista };
+  }
+
+  async function carregarResumo(forcar) {
+    if (resumo.lendo || (!forcar && Date.now() - resumo.quando < 5 * 60e3)) return;
+    resumo.lendo = true; resumo.quando = Date.now();
+    const pinta = () => { if (estado.tela === "inicio") pintar(); };
+    const tarefas = [];
+    if (podeMod("vendas")) tarefas.push(lerVendasSemana().then((v) => { resumo.vendas = v; }, () => { resumo.vendas = { erro: true }; }).then(pinta));
+    if (podeMod("obras")) tarefas.push((async () => {
+      if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
+      return lerEntregas();
+    })().then((o) => { resumo.obras = o; }, () => { resumo.obras = { erro: true }; }).then(pinta));
+    await Promise.all(tarefas);
+    resumo.lendo = false;
   }
 
   const TITULOS = { inicio: "Integra", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes" };
@@ -334,6 +421,7 @@
     document.getElementById("gav-fechar").onclick = () => menu(false);
     fundo.onclick = () => menu(false);
     raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
+    if (estado.tela === "inicio") carregarResumo();
     if (estado.tela === "vistoria") {
       document.getElementById("atualizar").onclick = recarregar;
       raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { estado.aba = b.getAttribute("data-aba"); pintar(); }; });

@@ -400,3 +400,21 @@ b.pos { color: #15803d; }
 .es-u.v { background: #a8a29e; }
 .es-barra i.v, .es-leg i.v { background: #a8a29e; }
 .es-u.sel { outline: 2px solid #0f172a; outline-offset: 1px; }
+
+/* Home: vendidos hoje/semana e entrega das obras (10/12/2026) */
+.ini-card { display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: left; background: #fff; border: 1px solid #e3e8e4; border-radius: 14px; padding: 12px 14px; margin: 0 0 10px; font: inherit; color: inherit; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+.ini-tit { font-weight: 800; color: var(--verde); font-size: .95rem; }
+.ini-nums { display: flex; gap: 10px; }
+.ini-nums > span { flex: 1; display: flex; flex-direction: column; align-items: center; background: #f2f7f3; border-radius: 10px; padding: 8px 4px; }
+.ini-nums b { font-size: 1.7rem; line-height: 1.1; color: var(--verde); }
+.ini-nums small, .ini-sub { color: var(--suave); font-size: .78rem; }
+.ini-erro { color: #b42318; font-size: .8rem; }
+.ini-obra { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid #eef1ef; padding-top: 7px; }
+.ini-obra-n { font-size: .85rem; font-weight: 600; }
+.ini-obra-d { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+.ini-obra-d b { font-size: .85rem; }
+.ini-obra-d small { font-size: .72rem; color: var(--suave); }
+.ini-obra.perto .ini-obra-d small { color: #b54708; font-weight: 700; }
+.ini-obra.pass .ini-obra-d small { color: #b42318; font-weight: 700; }
+.ini-giro { display: inline-block; width: 18px; height: 18px; border: 3px solid #d7e5da; border-top-color: var(--verde); border-radius: 50%; animation: ini-gira 0.9s linear infinite; }
+@keyframes ini-gira { to { transform: rotate(360deg); } }
