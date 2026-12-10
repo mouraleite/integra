@@ -288,7 +288,7 @@
       ${dicaInstalar()}`;
   }
 
-  /* 10/12/2026: na home, lotes vendidos hoje e na semana (Sienge, mesma conta do Dashboard Comercial: contratos
+  /* 10/12/2026: na home, lotes vendidos e distratados hoje, na semana e no mês (Sienge, mesma conta do Dashboard Comercial: contratos
      ativos, cancelados e quitados, data da venda = contractDate) e a entrega das obras ao cliente (TVO cliente do
      Acompanhamento de obras). Cada cartão só aparece para quem tem o módulo. */
   const resumo = { vendas: null, obras: null, lendo: false, quando: 0 };
@@ -301,11 +301,13 @@
     if (podeMod("vendas")) {
       const v = resumo.vendas;
       const num = (n) => v ? (v.erro ? "–" : n) : `<span class="ini-giro"></span>`;
+      const linha = (rot, k, cls) => `<span class="ini-rot ${cls}">${rot}</span>` +
+        ["hoje", "semana", "mes"].map((p) => `<b class="${cls}">${num(v && v[k][p])}</b>`).join("");
       h += `<button type="button" class="ini-card" data-ir="vendas">
-        <span class="ini-tit">🏷️ Lotes vendidos</span>
-        <span class="ini-nums"><span><b>${num(v && v.hoje)}</b><small>hoje</small></span>
-        <span><b>${num(v && v.semana)}</b><small>na semana</small></span></span>
-        ${v && v.erro ? `<small class="ini-erro">Não foi possível ler o Sienge agora</small>` : v ? `<small class="ini-sub">Semana desde segunda, ${esc(v.desde)}</small>` : ""}
+        <span class="ini-tit">🏷️ Lotes vendidos e distratados</span>
+        <span class="ini-tab"><span></span><small>Hoje</small><small>Semana</small><small>Mês</small>
+          ${linha("Vendidos", "vendas", "ini-v")}${linha("Distratos", "distratos", "ini-d")}</span>
+        ${v && v.erro ? `<small class="ini-erro">Não foi possível ler o Sienge agora</small>` : v ? `<small class="ini-sub">Semana desde segunda, ${esc(v.desde)} · mês desde o dia 1º</small>` : ""}
       </button>`;
     }
     if (podeMod("obras")) {
@@ -329,22 +331,36 @@
     if (!A || typeof window.siengeFetchWithRetry !== "function") throw new Error("sem Sienge");
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
     const seg = new Date(hoje); seg.setDate(hoje.getDate() - ((hoje.getDay() + 6) % 7));
-    const busca = new Date(seg); busca.setDate(seg.getDate() - 15); // contrato pode ter data anterior à emissão
-    const ini = iso(busca), fim = iso(hoje), dHoje = iso(hoje), dSeg = iso(seg);
-    const listas = await Promise.all([2, 3, 4].map((s) => A.paginasSienge(`/sales-contracts?situation=${s}&initialIssueDate=${ini}&finalIssueDate=${fim}`)));
-    const vistos = new Set();
-    let nHoje = 0, nSemana = 0;
-    [].concat(...listas).forEach((c) => {
-      const id = String(c && c.id != null ? c.id : "");
-      if (!id || vistos.has(id)) return;
-      vistos.add(id);
-      const d = A.diaDaVenda(c);
-      if (!d || d < dSeg || d > dHoje) return;
-      const q = A.contractQty(c);
-      nSemana += q;
-      if (d === dHoje) nHoje += q;
-    });
-    return { hoje: nHoje, semana: nSemana, desde: String(seg.getDate()).padStart(2, "0") + "/" + String(seg.getMonth() + 1).padStart(2, "0") };
+    const dia1 = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+    const desde = seg < dia1 ? seg : dia1; // semana pode começar no mês anterior
+    const busca = new Date(desde); busca.setDate(desde.getDate() - 15); // contrato pode ter data anterior à emissão
+    const ini = iso(busca), fim = iso(hoje), dHoje = iso(hoje), dSeg = iso(seg), dMes = iso(dia1);
+    const [l2, l3, l4, canc] = await Promise.all([
+      A.paginasSienge(`/sales-contracts?situation=2&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+      A.paginasSienge(`/sales-contracts?situation=3&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+      A.paginasSienge(`/sales-contracts?situation=4&initialIssueDate=${ini}&finalIssueDate=${fim}`),
+      A.paginasSienge(`/sales-contracts?situation=3&initialCancelDate=${iso(desde)}&finalCancelDate=${fim}`)
+    ]);
+    const contar = (lista, diaDe) => {
+      const vistos = new Set(), r = { hoje: 0, semana: 0, mes: 0 };
+      lista.forEach((c) => {
+        const id = String(c && c.id != null ? c.id : "");
+        if (!id || vistos.has(id)) return;
+        vistos.add(id);
+        const d = diaDe(c);
+        if (!d || d > dHoje) return;
+        const q = A.contractQty(c);
+        if (d === dHoje) r.hoje += q;
+        if (d >= dSeg) r.semana += q;
+        if (d >= dMes) r.mes += q;
+      });
+      return r;
+    };
+    return {
+      vendas: contar(l2.concat(l3, l4), (c) => A.diaDaVenda(c)),
+      distratos: contar(canc, (c) => A.diaDoDistrato(c)),
+      desde: String(seg.getDate()).padStart(2, "0") + "/" + String(seg.getMonth() + 1).padStart(2, "0")
+    };
   }
 
   async function lerEntregas() {
