@@ -796,6 +796,14 @@ const AdiantamentosApp = {
     });
   },
 
+  /** Primeiro centro de custo e "+N" quando o pedido/contrato é rateado (lista completa ao passar o mouse). */
+  ccCelula(d) {
+    const lista = String(d.centroCusto || "").split(" · ").map((x) => x.trim()).filter(Boolean);
+    if (!lista.length) return "";
+    const mais = lista.length > 1 ? ` <span class="adto-mais">+${lista.length - 1}</span>` : "";
+    return `<span class="adto-cc-txt">${this.esc(lista[0])}</span>${mais}`;
+  },
+
   /** Observação do movimento; realocação sempre leva "Realocação de saldo para baixa manual" (pedido da Dani, 10/12/2026). */
   obsTexto(m) {
     const obs = String((m && m.obs) || "").trim();
@@ -846,7 +854,7 @@ const AdiantamentosApp = {
     let html = `<tr class="is-clicavel${velho ? " is-alerta" : ""}" tabindex="0" role="button" onclick='AdiantamentosApp.alternar(${jsChave})' onkeydown='if(event.key==="Enter"||event.key===" "){event.preventDefault();AdiantamentosApp.alternar(${jsChave});}'>
       <td class="is-center"><i data-lucide="${aberto ? "chevron-down" : "chevron-right"}" style="width:13px;height:13px;vertical-align:middle;"></i></td>
       <td title="${this.esc(d.original)}"><strong>${this.esc(d.rotulo)}</strong></td>
-      <td title="${this.esc(d.centroCusto || "")}">${d.centroCusto ? this.esc(d.centroCusto) : `<span class="adto-cinza">${this.state.dep.buscando && !d.ccBuscadoEm ? "buscando…" : (d.ccBuscadoEm ? "não achado" : "—")}</span>`}</td>
+      <td title="${this.esc(String(d.centroCusto || "").split(" · ").join("\n"))}">${d.centroCusto ? this.ccCelula(d) : `<span class="adto-cinza">${this.state.dep.buscando && !d.ccBuscadoEm ? "buscando…" : (d.ccBuscadoEm ? "não achado" : "—")}</span>`}</td>
       <td class="is-center">${this.esc(d.tipo)}</td>
       <td title="${this.esc(d.departamento || "")}">${d.departamento ? this.esc(d.departamento) : `<span class="adto-cinza">${this.state.dep.buscando ? "buscando…" : (d.depBuscadoEm ? "não achado" : "—")}</span>`}</td>
       <td class="is-right">${this.esc(this.moeda(d.adiantado))}</td>
@@ -915,7 +923,7 @@ const AdiantamentosApp = {
       const soma = docs.reduce((a, d) => a + d.saldo, 0);
       total += soma;
       const c = docs[0];
-      html += `<tr class="adto-grupo"><td></td><td colspan="7" title="${this.esc(c.credor + " · " + c.empresaId + " - " + c.empresa)}">${this.esc(c.credorId)} - ${this.esc(c.credor)} <span class="adto-emp">· ${this.esc(c.empresaId)} - ${this.esc(c.empresa)}</span></td>
+      html += `<tr class="adto-grupo"><td></td><td colspan="7" title="${this.esc(c.credor + " · " + c.empresaId + " - " + c.empresa)}"><span class="adto-credor">${this.esc(c.credorId)} - ${this.esc(c.credor)}</span><span class="adto-emp">Empresa ${this.esc(c.empresaId)} - ${this.esc(c.empresa)}</span></td>
         <td class="is-right">${this.esc(this.moeda(soma))}</td><td colspan="3"></td></tr>`;
       docs.forEach((d) => { html += this.linhaDoc(d); });
     });
@@ -1029,7 +1037,13 @@ const AdiantamentosApp = {
         #adiantamentos-root .adto-table td { font-variant-numeric:tabular-nums; }
         #adiantamentos-root tr.adto-grupo td { background:#e7f6ee; color:#105436; font-weight:700; }
         #adiantamentos-root tr.adto-total td { background:#105436; color:#fff; font-weight:700; }
-        #adiantamentos-root .adto-emp { font-weight:500; color:#475569; }
+        #adiantamentos-root .adto-emp { font-weight:500; color:#64748b; font-size:0.72rem; margin-left:14px; }
+        #adiantamentos-root .adto-credor { font-size:0.8rem; }
+        #adiantamentos-root tr.adto-grupo td { padding-top:12px; padding-bottom:6px; border-top:6px solid #fff; }
+        #adiantamentos-root tr.adto-grupo:first-child td { border-top:0; }
+        #adiantamentos-root td .adto-cc-txt { display:inline-block; max-width:calc(100% - 34px); overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
+        #adiantamentos-root .adto-mais { display:inline-block; margin-left:4px; padding:0 6px; border-radius:999px; background:#e7f6ee; color:#105436; font-size:0.68rem; font-weight:700; vertical-align:bottom; }
+        #adiantamentos-root .adto-movs th, #adiantamentos-root .adto-movs td { padding:5px 8px; font-size:0.74rem; }
         #adiantamentos-root tr.adto-det > td { white-space:normal; overflow:visible; background:#f8fafc; padding:8px 10px 12px; }
         #adiantamentos-root .adto-movs td.adto-obs { white-space:normal; overflow:visible; text-overflow:clip; }
         #adiantamentos-root .adto-dica { margin:4px 0 8px; font-size:0.76rem; color:#475569; }
@@ -1075,9 +1089,9 @@ const AdiantamentosApp = {
         <div class="adto-kpi${r.velhosQtd ? " is-alerta" : ""}"><span>Mais de 60 dias sem abatimento</span><strong>${this.esc(this.moeda(r.velhosValor))}</strong><small>${r.velhosQtd} pedido(s)/contrato(s)</small></div>
       </div>
       <div class="cc-scroll">
-        <table class="cc-table adto-table">
+        <table class="cc-table is-confortavel adto-table">
           <colgroup>
-            <col style="width:28px"><col style="width:110px"><col style="width:18%"><col style="width:72px"><col><col style="width:105px"><col style="width:105px"><col style="width:100px">
+            <col style="width:30px"><col style="width:120px"><col style="width:22%"><col style="width:72px"><col><col style="width:105px"><col style="width:105px"><col style="width:100px">
             <col style="width:115px"><col style="width:142px"><col style="width:70px"><col style="width:62px">
           </colgroup>
           <thead><tr>
