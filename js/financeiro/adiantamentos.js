@@ -857,10 +857,10 @@ const AdiantamentosApp = {
       <td title="${this.esc(d.original)}"><strong>${this.esc(d.rotulo)}</strong></td>
       <td title="${this.esc(String(d.centroCusto || "").split(" · ").join("\n"))}">${d.centroCusto ? this.ccCelula(d) : `<span class="adto-cinza">${this.state.dep.buscando && !d.ccBuscadoEm ? "buscando…" : (d.ccBuscadoEm ? "não achado" : "—")}</span>`}</td>
       <td title="${this.esc(d.departamento || "")}">${d.departamento ? this.esc(d.departamento) : `<span class="adto-cinza">${this.state.dep.buscando ? "buscando…" : (d.depBuscadoEm ? "não achado" : "—")}</span>`}</td>
-      <td class="is-right">${this.esc(this.moeda(d.adiantado))}</td>
-      <td class="is-right">${this.esc(this.moeda(d.abatido))}</td>
-      <td class="is-right">${d.realocado ? this.esc(this.moeda(d.realocado)) : "—"}</td>
-      <td class="is-right"><strong>${this.esc(this.moeda(d.saldo))}</strong></td>
+      <td class="is-right adto-val">${this.esc(this.moeda(d.adiantado))}</td>
+      <td class="is-right adto-val">${this.esc(this.moeda(d.abatido))}</td>
+      <td class="is-right adto-val">${d.realocado ? this.esc(this.moeda(d.realocado)) : "—"}</td>
+      <td class="is-right adto-val"><strong>${this.esc(this.moeda(d.saldo))}</strong></td>
       <td class="is-center">${desde}</td>
       <td class="is-center"${!ultAbat && base ? ` title="Sem abatimento: dias desde o adiantamento de ${this.esc(this.dataBr(base))}"` : ""}>${dias != null && base ? dias : "—"}</td>
       <td class="is-center">${this.pagoNoCartao(d) ? `<span class="adto-tag" title="Adiantamento pago no cartão de crédito (forma de pagamento do título no Sienge)">Cartão</span>` : (d.cartao ? `<span class="adto-tag" title="A observação fala de cartão / mídia digital">Cartão</span>` : "")}</td>
@@ -924,10 +924,10 @@ const AdiantamentosApp = {
       total += soma;
       const c = docs[0];
       html += `<tr class="adto-grupo"><td></td><td colspan="6" title="${this.esc(c.credor + " · " + c.empresaId + " - " + c.empresa)}"><span class="adto-credor">${this.esc(c.credorId)} - ${this.esc(c.credor)}</span><span class="adto-emp">Empresa ${this.esc(c.empresaId)} - ${this.esc(c.empresa)}</span></td>
-        <td class="is-right">${this.esc(this.moeda(soma))}</td><td colspan="3"></td></tr>`;
+        <td class="is-right adto-val">${this.esc(this.moeda(soma))}</td><td colspan="3"></td></tr>`;
       docs.forEach((d) => { html += this.linhaDoc(d); });
     });
-    html += `<tr class="adto-total"><td></td><td colspan="6">Total em aberto</td><td class="is-right">${this.esc(this.moeda(total))}</td><td colspan="3"></td></tr>`;
+    html += `<tr class="adto-total"><td></td><td colspan="6">Total em aberto</td><td class="is-right adto-val">${this.esc(this.moeda(total))}</td><td colspan="3"></td></tr>`;
     return html;
   },
 
@@ -935,7 +935,7 @@ const AdiantamentosApp = {
     const lista = this.visiveis();
     if (!lista.length) { alert("Não há adiantamentos para exportar."); return; }
     if (!window.XLSX) { alert("A biblioteca de Excel não carregou. Recarregue a página."); return; }
-    const linhas = [["Empresa", "Credor", "Pedido/Contrato", "Centro de custo", "Tipo", "Departamento", "Adiantado", "Abatido", "Realocado", "Saldo em aberto", "Último abatimento", "Dias", "Último movimento"]];
+    const linhas = [["Empresa", "Credor", "Pedido/Contrato", "Centro de custo", "Tipo", "Departamento", "Adiantamento", "Abatimento", "Realocação", "Saldo em aberto", "Último abatimento", "Dias", "Último movimento"]];
     lista.forEach((d) => {
       linhas.push([d.empresaId + " - " + d.empresa, d.credorId + " - " + d.credor, d.rotulo, d.centroCusto || "", d.tipo, d.departamento || "",
         d.adiantado, d.abatido, d.realocado, d.saldo, this.ultimoAbatimento(d) ? this.dataBr(this.ultimoAbatimento(d)) : "", d.saldo > 0.005 && this.baseDias(d) ? this.dias(this.baseDias(d)) : "", this.dataBr(d.ultimoMov)]);
@@ -1039,6 +1039,7 @@ const AdiantamentosApp = {
         #adiantamentos-root tr.adto-total td { background:#105436; color:#fff; font-weight:700; }
         #adiantamentos-root .adto-emp { font-weight:500; color:#64748b; font-size:0.72rem; margin-left:14px; }
         #adiantamentos-root .adto-credor { font-size:0.8rem; }
+        #adiantamentos-root .adto-table th.adto-val, #adiantamentos-root .adto-table td.adto-val { padding-right:18px; font-variant-numeric:tabular-nums; }
         #adiantamentos-root .adto-table > tbody > tr > td:first-child, #adiantamentos-root .adto-table > thead > tr > th:first-child { padding-left:6px; padding-right:2px; text-overflow:clip; }
         #adiantamentos-root .adto-table > tbody > tr > td:last-child { text-overflow:clip; }
         #adiantamentos-root tr.adto-grupo td { padding-top:12px; padding-bottom:6px; border-top:6px solid #fff; }
@@ -1092,12 +1093,12 @@ const AdiantamentosApp = {
       <div class="cc-scroll">
         <table class="cc-table is-confortavel adto-table">
           <colgroup>
-            <col style="width:32px"><col style="width:120px"><col style="width:20%"><col><col style="width:100px"><col style="width:100px"><col style="width:92px">
-            <col style="width:115px"><col style="width:134px"><col style="width:84px"><col style="width:76px">
+            <col style="width:32px"><col style="width:120px"><col style="width:20%"><col><col style="width:122px"><col style="width:122px"><col style="width:122px">
+            <col style="width:122px"><col style="width:140px"><col style="width:84px"><col style="width:76px">
           </colgroup>
           <thead><tr>
             <th></th><th>Pedido / contrato</th><th class="adto-th-filtro-th">${f.ccHtml}</th><th>Departamento</th>
-            <th class="is-right">Adiantado</th><th class="is-right">Abatido</th><th class="is-right">Realocado</th><th class="is-right">Saldo em aberto</th>
+            <th class="is-right adto-val">Adiantamento</th><th class="is-right adto-val">Abatimento</th><th class="is-right adto-val">Realocação</th><th class="is-right adto-val">Saldo em aberto</th>
             <th class="is-center adto-th-sort${s.ordem ? " is-sorted" : ""}" onclick="AdiantamentosApp.alternarOrdem()" title="Ordenar pelo último abatimento">Último abatimento<i data-lucide="${!s.ordem ? "chevrons-up-down" : (s.ordem.dir > 0 ? "arrow-up" : "arrow-down")}" class="adto-sort-ico"></i></th><th class="is-center" title="Dias desde o último abatimento (sem abatimento: desde o adiantamento)">Dias</th><th class="is-center"></th>
           </tr></thead>
           <tbody>${this.corpo(lista)}</tbody>
