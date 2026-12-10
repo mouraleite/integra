@@ -57,7 +57,7 @@ function criarOrionAnalise(cfg) {
       .oaf { border:1px solid #e2e8f0; border-radius:10px; background:#fff; padding:14px 16px; margin-bottom:12px; box-sizing:border-box; }
       .oaf-topo { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
       .oaf-frase { display:flex; flex-direction:column; gap:10px; min-width:0; }
-      .oaf-linha { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+      .oaf-linha { display:flex; flex-wrap:wrap; align-items:center; gap:8px; row-gap:10px; }
       .oaf-w { font-size:0.9rem; color:#475569; white-space:nowrap; }
       .oaf select.oaf-sel { height:40px; box-sizing:border-box; border:1px solid #cbd5e1; border-radius:8px; padding:0 10px 0 12px; font-size:0.88rem; font-weight:600; color:#0f172a; background-color:#fff; width:auto; min-width:0; max-width:none; cursor:pointer; margin:0; }
       .oaf select.oaf-sel:focus { outline:none; border-color:#105436; box-shadow:0 0 0 3px rgba(16,84,54,.12); }
@@ -785,8 +785,7 @@ function criarOrionAnalise(cfg) {
     return `<div class="oaf">
       <div class="oaf-topo">
         <div class="oaf-frase">
-          <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">de</span>${per}<span class="oaf-w">em</span>${plHtml}</div>
-          <div class="oaf-linha">${verSel}<span class="oaf-w">comparado com</span>${refSel}</div>
+          <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">de</span>${per}<span class="oaf-w">em</span>${plHtml}<span class="oaf-w">·</span>${verSel}<span class="oaf-w">comparado com</span>${refSel}</div>
         </div>
         <div class="oaf-acao">${atualizar}</div>
       </div>
