@@ -723,9 +723,19 @@ const AdiantamentosApp = {
     });
   },
 
+  /** Data do último abatimento do pedido/contrato (pedido da Dani, 10/12/2026). */
+  ultimoAbatimento(d) {
+    return (d.movimentos || []).filter((m) => this.classe(m.tipo) === "abatido" && m.data).map((m) => m.data).sort().pop() || "";
+  },
+
+  /** Base da contagem de dias: último abatimento; sem abatimento, o adiantamento mais antigo em aberto. */
+  baseDias(d) {
+    return this.ultimoAbatimento(d) || d.abertoDesde || "";
+  },
+
   resumo(lista) {
     const abertos = lista.filter((d) => d.saldo > 0.005);
-    const velhos = abertos.filter((d) => (this.dias(d.abertoDesde) || 0) > 60);
+    const velhos = abertos.filter((d) => (this.dias(this.baseDias(d)) || 0) > 60);
     return {
       saldo: abertos.reduce((a, d) => a + d.saldo, 0),
       credores: new Set(abertos.map((d) => d.empresaId + "|" + d.credorId)).size,
@@ -746,9 +756,11 @@ const AdiantamentosApp = {
 
   linhaDoc(d) {
     const aberto = !!this.state.abertos[d.chave];
-    const dias = this.dias(d.abertoDesde);
+    const ultAbat = this.ultimoAbatimento(d);
+    const base = this.baseDias(d);
+    const dias = d.saldo > 0.005 ? this.dias(base) : null;
     const velho = d.saldo > 0.005 && dias != null && dias > 60;
-    const desde = d.abertoDesde ? (d.abertoAntes ? "antes de " : "") + this.dataBr(d.abertoDesde) : "—";
+    const desde = ultAbat ? this.dataBr(ultAbat) : `<span class="adto-cinza" title="Nenhuma nota abateu este adiantamento no período do relatório">sem abatimento</span>`;
     const jsChave = this.esc(JSON.stringify(d.chave));
     let html = `<tr class="is-clicavel${velho ? " is-alerta" : ""}" tabindex="0" role="button" onclick='AdiantamentosApp.alternar(${jsChave})' onkeydown='if(event.key==="Enter"||event.key===" "){event.preventDefault();AdiantamentosApp.alternar(${jsChave});}'>
       <td class="is-center"><i data-lucide="${aberto ? "chevron-down" : "chevron-right"}" style="width:13px;height:13px;vertical-align:middle;"></i></td>
@@ -761,7 +773,7 @@ const AdiantamentosApp = {
       <td class="is-right">${d.realocado ? this.esc(this.moeda(d.realocado)) : "—"}</td>
       <td class="is-right"><strong>${this.esc(this.moeda(d.saldo))}</strong></td>
       <td class="is-center">${desde}</td>
-      <td class="is-center">${dias != null && d.abertoDesde ? dias + (velho ? ` <span class="cc-selo-alerta">+60</span>` : "") : "—"}</td>
+      <td class="is-center"${!ultAbat && base ? ` title="Sem abatimento: dias desde o adiantamento de ${this.esc(this.dataBr(base))}"` : ""}>${dias != null && base ? dias + (velho ? ` <span class="cc-selo-alerta">+60</span>` : "") : "—"}</td>
       <td class="is-right">${this.variacao(d)}</td>
       <td class="is-center">${d.cartao ? `<span class="adto-tag" title="A observação fala de cartão / mídia digital">Cartão</span>` : ""}</td>
     </tr>`;
@@ -824,10 +836,10 @@ const AdiantamentosApp = {
     const lista = this.visiveis();
     if (!lista.length) { alert("Não há adiantamentos para exportar."); return; }
     if (!window.XLSX) { alert("A biblioteca de Excel não carregou. Recarregue a página."); return; }
-    const linhas = [["Empresa", "Credor", "Pedido/Contrato", "Centro de custo", "Tipo", "Departamento", "Adiantado", "Abatido", "Realocado", "Saldo em aberto", "Aberto desde", "Dias em aberto", "Último movimento"]];
+    const linhas = [["Empresa", "Credor", "Pedido/Contrato", "Centro de custo", "Tipo", "Departamento", "Adiantado", "Abatido", "Realocado", "Saldo em aberto", "Último abatimento", "Dias", "Último movimento"]];
     lista.forEach((d) => {
       linhas.push([d.empresaId + " - " + d.empresa, d.credorId + " - " + d.credor, d.rotulo, d.centroCusto || "", d.tipo, d.departamento || "",
-        d.adiantado, d.abatido, d.realocado, d.saldo, d.abertoDesde ? this.dataBr(d.abertoDesde) : "", d.abertoDesde ? this.dias(d.abertoDesde) : "", this.dataBr(d.ultimoMov)]);
+        d.adiantado, d.abatido, d.realocado, d.saldo, this.ultimoAbatimento(d) ? this.dataBr(this.ultimoAbatimento(d)) : "", d.saldo > 0.005 && this.baseDias(d) ? this.dias(this.baseDias(d)) : "", this.dataBr(d.ultimoMov)]);
     });
     const mov = [["Credor", "Pedido/Contrato", "Data", "Vencto", "Documento", "Tipo do mov.", "Valor", "Saldo", "Observação"]];
     lista.forEach((d) => d.movimentos.forEach((m) => {
@@ -945,7 +957,7 @@ const AdiantamentosApp = {
           Relatório gerado no Sienge em ${this.esc(d.geradoEm ? this.dataHoraBr(d.geradoEm) : "—")} · movimentos a partir de ${this.dataBr(d.aPartirDe)} ·
           importado ${d.importadoPor ? "por " + this.esc(d.importadoPor) + " " : ""}em ${this.esc(this.dataHoraBr(d.importadoEm))}
           ${d.anterior ? ` · a coluna <strong>Desde a última</strong> compara com o relatório de ${this.esc(this.dataHoraBr(d.anteriorEm))}` : ""}.
-          Clique na linha para ver os movimentos. Linha vermelha: saldo em aberto há mais de 60 dias.</p>` : ""}
+          Clique na linha para ver os movimentos. Linha vermelha: saldo em aberto e mais de 60 dias sem abatimento.</p>` : ""}
       </div>
       ${s.carregando ? `<div class="adto-card"><div class="adto-vazio"><div class="loading-spinner"></div>Carregando…</div></div>` : !d ? `
       <div class="adto-card"><div class="adto-vazio">
@@ -956,7 +968,7 @@ const AdiantamentosApp = {
         <div class="adto-kpi"><span>Saldo em aberto</span><strong>${this.esc(this.moeda(r.saldo))}</strong><small>com os filtros atuais</small></div>
         <div class="adto-kpi"><span>Credores com saldo</span><strong>${r.credores}</strong></div>
         <div class="adto-kpi"><span>Pedidos / contratos em aberto</span><strong>${r.docs}</strong></div>
-        <div class="adto-kpi${r.velhosQtd ? " is-alerta" : ""}"><span>Em aberto há mais de 60 dias</span><strong>${this.esc(this.moeda(r.velhosValor))}</strong><small>${r.velhosQtd} pedido(s)/contrato(s)</small></div>
+        <div class="adto-kpi${r.velhosQtd ? " is-alerta" : ""}"><span>Mais de 60 dias sem abatimento</span><strong>${this.esc(this.moeda(r.velhosValor))}</strong><small>${r.velhosQtd} pedido(s)/contrato(s)</small></div>
       </div>
       <div class="cc-scroll">
         <table class="cc-table adto-table">
@@ -967,7 +979,7 @@ const AdiantamentosApp = {
           <thead><tr>
             <th></th><th>Pedido / contrato</th><th>Centro de custo</th><th class="is-center">Tipo</th><th>Departamento</th>
             <th class="is-right">Adiantado</th><th class="is-right">Abatido</th><th class="is-right">Realocado</th><th class="is-right">Saldo em aberto</th>
-            <th class="is-center">Aberto desde</th><th class="is-center">Dias</th><th class="is-right">Desde a última</th><th class="is-center"></th>
+            <th class="is-center">Último abatimento</th><th class="is-center" title="Dias desde o último abatimento (sem abatimento: desde o adiantamento)">Dias</th><th class="is-right">Desde a última</th><th class="is-center"></th>
           </tr></thead>
           <tbody>${this.corpo(lista)}</tbody>
         </table>
