@@ -267,7 +267,13 @@ function criarOrionAnalise(cfg) {
       // linha vem do cadastro departamento_orcamento_2027 (planilha de compilação com departamentos), senão da regra de 2026
       const porLinha = (a) => !!r26 && (a === 2026 || a === 2027);
       const mapa27 = {};
-      (((this.dep2027 && this.dep2027.itens) || {}).pares || []).forEach((x) => { mapa27[`${String(x.cc).replace(/\D/g, "")}|${String(x.conta).replace(/\D/g, "")}`] = x.deptos || {}; });
+      const deptosDoCc27 = {}; // centro de custo → departamentos que ele tem na compilação
+      (((this.dep2027 && this.dep2027.itens) || {}).pares || []).forEach((x) => {
+        const cc = String(x.cc).replace(/\D/g, "");
+        mapa27[`${cc}|${String(x.conta).replace(/\D/g, "")}`] = x.deptos || {};
+        const s = deptosDoCc27[cc] = deptosDoCc27[cc] || new Set();
+        Object.keys(x.deptos || {}).forEach((d) => s.add(String(d)));
+      });
       const idsCad = new Set(((this.cadDep && this.cadDep.departamentos) || []).map((d) => String(d.id)));
       const fcN = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: this.versao, tipos: [tipo] });
       let ref, refDesc;
@@ -285,7 +291,10 @@ function criarOrionAnalise(cfg) {
         const out = [];
         ls.forEach((l) => {
           const pl = String(l.plano == null ? "" : l.plano).replace(/\D/g, "");
-          const m27 = a === 2027 ? mapa27[`${String(l.cc).replace(/\D/g, "")}|${pl}`] : null;
+          const cc27 = String(l.cc).replace(/\D/g, "");
+          const m27 = a === 2027 ? mapa27[`${cc27}|${pl}`] : null;
+          // conta que mudou entre a compilação e a V2: centro de custo de um só departamento na compilação → esse departamento (decisão do Marcelo, 10/12/2026)
+          if (a === 2027 && !m27 && deptosDoCc27[cc27] && deptosDoCc27[cc27].size === 1) { if (depts.indexOf([...deptosDoCc27[cc27]][0]) >= 0) out.push(l); return; }
           if (m27) { const w = depts.reduce((s, d) => s + (Number(m27[d]) || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; }
           const p = r26.rateadas.has(pl) ? pesos[pl] : null;
           if (p) { const w = depts.reduce((s, d) => s + (p[d] || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; }
