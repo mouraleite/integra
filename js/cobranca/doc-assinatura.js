@@ -452,11 +452,20 @@ const DocAssinaturaApp = {
     this.abrirPopupBaixas(lista, true);
   },
 
+  processadoHoje(r) {
+    if (!r || this.emAberto(r)) return false;
+    const quando = r.status === "lancado" ? (r.lancadoEm || r.lancado_em) : (r.baixa && (r.baixa.decididoEm || r.baixa.em));
+    if (!quando) return false;
+    const d = new Date(typeof quando === "number" ? quando : String(quando));
+    return !Number.isNaN(d.getTime()) && d.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) === this.hojeIso();
+  },
+
   situacaoHtml(r) {
-    if (r.status === "lancado") return `<span class="docs-sit is-feito">Lançado no Sienge</span>`;
+    const hoje = this.processadoHoje(r) ? ` <span class="docs-hoje">hoje</span>` : "";
+    if (r.status === "lancado") return `<span class="docs-sit is-feito">Lançado no Sienge</span>${hoje}`;
     if (r.status === "baixado") {
       const b = r.baixa || {};
-      return `<span class="docs-sit is-feito" title="${this.esc("Baixa aprovada por " + (b.decididoPor || "administrador") + ". Justificativa: " + (b.justificativa || ""))}">Baixado</span>`;
+      return `<span class="docs-sit is-feito" title="${this.esc("Baixa aprovada por " + (b.decididoPor || "administrador") + ". Justificativa: " + (b.justificativa || ""))}">Baixado</span>` + hoje;
     }
     const b = r.baixa;
     if (b && b.status === "pendente") {
@@ -890,6 +899,7 @@ const DocAssinaturaApp = {
 
   async carregar() {
     this.carregando = true;
+    this.atualizando = true;
     this.aviso = "";
     this.pintar();
     let nuvem = [];
@@ -907,7 +917,10 @@ const DocAssinaturaApp = {
     if (nuvem.length || !this.aviso) this.gravarLocal(this.itens);
     this.carregando = false;
     this.pintar();
-    this.reconciliarDistratos();
+    try { await this.reconciliarDistratos(); } catch (e) {}
+    this.atualizando = false;
+    this.atualizadoEm = Date.now();
+    if (document.getElementById("docs-ass-body")) this.pintar();
   },
 
   abrir() {
@@ -918,6 +931,13 @@ const DocAssinaturaApp = {
       root.innerHTML = `<div id="docs-ass-body"></div>`;
     }
     this.carregar();
+    // Com a tela aberta, confere de novo no Sienge a cada 5 minutos.
+    if (!this._timer) {
+      this._timer = setInterval(() => {
+        const tab = document.getElementById("tab-relacionamento_assinaturas");
+        if (tab && tab.style.display !== "none" && !this.atualizando && !document.hidden) this.carregar();
+      }, 5 * 60 * 1000);
+    }
   },
 
   setVista(id) {
@@ -946,7 +966,8 @@ const DocAssinaturaApp = {
 
   visiveis() {
     return this.itens.filter((row) => {
-      if (row && !this.emAberto(row) && !this.mostrarFinalizados) return false;
+      // 11/12/2026: o que foi processado hoje continua na lista (com o selo "hoje"), mesmo sem "Mostrar finalizados".
+      if (row && !this.emAberto(row) && !this.mostrarFinalizados && !this.processadoHoje(row)) return false;
       if (this.tipo && row.tipo !== this.tipo) return false;
       if (this.vista === "meus" && !this.mesmoUsuario(row)) return false;
       return true;
@@ -1534,7 +1555,10 @@ const DocAssinaturaApp = {
     const opts = `<option value="">Todos os documentos</option>` + this.TIPOS.map((t) => `<option value="${t.id}"${this.tipo === t.id ? " selected" : ""}>${this.esc(t.label)}</option>`).join("");
     const rows = this.ordenar(this.visiveis());
     const pedidosBaixa = this.souAdmin() ? (this.itens || []).filter((r) => r && this.emAberto(r) && r.baixa && r.baixa.status === "pendente").length : 0;
-    const aviso = (this.aviso ? `<p class="docs-aviso">${this.esc(this.aviso)}</p>` : "")
+    const nHoje = (this.itens || []).filter((r) => this.processadoHoje(r)).length;
+    const hora = this.atualizadoEm ? new Date(this.atualizadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+    const faixa = `<p class="docs-atualiza">${this.atualizando ? "⏳ Conferindo no Sienge o que já foi lançado…" : (hora ? "✓ Atualizado às " + hora : "")}${!this.atualizando ? ` · processados hoje: <b>${nHoje}</b>` : ""}${!this.atualizando ? ` <button type="button" onclick="DocAssinaturaApp.carregar()">Atualizar agora</button>` : ""}</p>`;
+    const aviso = faixa + (this.aviso ? `<p class="docs-aviso">${this.esc(this.aviso)}</p>` : "")
       + (pedidosBaixa ? `<p class="docs-aviso" style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;"><strong>${pedidosBaixa} ${pedidosBaixa === 1 ? "pedido" : "pedidos"} de baixa</strong> aguardando sua aprovação (situação "Baixa pedida").</p>` : "");
     const grupos = new Map();
     rows.forEach((r) => {

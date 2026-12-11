@@ -9930,6 +9930,9 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .tvig-ico:hover { background: #ecfdf3; }
 .tvig-ico:disabled { opacity: 0.35; cursor: default; }
 .docs-aviso { margin: 0 0 10px; color: #9a3412; font-size: 0.82rem; }
+.docs-atualiza { margin: 0 0 10px; color: #475569; font-size: 0.8rem; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.docs-atualiza button { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 2px 10px; font: inherit; font-weight: 600; color: #166534; cursor: pointer; }
+.docs-hoje { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: #dcfce7; color: #166534; font-size: .7rem; font-weight: 700; }
 .docs-bar { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .docs-bar .ml-tabs { flex: 1 1 auto; margin-bottom: 0; }
 .docs-finalizados { align-self: flex-end; height: 36px; }
