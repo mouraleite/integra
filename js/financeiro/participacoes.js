@@ -1315,17 +1315,11 @@ const ParticipacoesApp = {
             <tbody>
               ${mx.creditors.map((c) => {
                 const enc = encodeURIComponent(c.credor);
-                const flagEnc = encodeURIComponent(c.groupKey);
-                const flagged = this.avaliarEntry(c.groupKey);
                 return `<tr class="${this.detail && this.detail.groupKey === c.groupKey ? "is-on" : ""}">
                   <td class="part-matrix-sticky part-matrix-credor" title="Ver todos os lançamentos de ${this.esc(c.credor)}">
                     <div class="part-credor-line">
-                      <label class="part-avaliar" title="Avaliar: incluir este credor no PPT">
-                        <input type="checkbox" ${flagged ? "checked" : ""} onclick="event.stopPropagation()" onchange="ParticipacoesApp.setAvaliar('${flagEnc}', this.checked)">
-                      </label>
                       <button type="button" class="part-matrix-credor-btn" title="${this.esc(c.credor)}" onclick="ParticipacoesApp.openMatrixDetail('${enc}','')">${this.esc(c.credor)}</button>
                     </div>
-                    ${flagged ? `<input class="part-duvida" placeholder="Dúvida para o slide" value="${this.esc(flagged.duvida || "")}" oninput="ParticipacoesApp.setDuvida('${flagEnc}', this.value)">` : ""}
                   </td>
                   ${mx.months.map((m) => {
                     const cell = c.cells[m];
@@ -1336,7 +1330,6 @@ const ParticipacoesApp = {
                     return `<td class="part-matrix-cell">
                       <button type="button" class="part-matrix-btn" onclick="ParticipacoesApp.openMatrixDetail('${enc}','${this.esc(m)}')" title="${n} lançamento(s) — clique para detalhar">
                         <span class="part-matrix-val">${this.fmt(cell.total)}</span>
-                        ${n > 1 ? `<span class="part-matrix-n">${n}</span>` : ""}
                       </button>
                     </td>`;
                   }).join("")}
@@ -2260,7 +2253,6 @@ const ParticipacoesApp = {
     const isMatriz = this.groupBy === "matriz";
     const mxInfo = temEmpresa && isMatriz ? this.matrixData() : null;
     const credCount = mxInfo ? mxInfo.creditors.length : 0;
-    const canPpt = !!(mxInfo && mxInfo.creditors.some((c) => this.avaliarEntry(c.groupKey)));
     const cap = (s) => String(s || "").replace(/^\s*\S/, (ch) => ch.toUpperCase());
     const alertBox = (cls, msg) => `<div class="part-alert ${cls}">${this.esc(msg)}</div>`;
 
@@ -2305,7 +2297,6 @@ const ParticipacoesApp = {
             </div>
             <div class="part-summary-actions">
               ${this.fileName ? `<a class="btn btn-outline part-btn-sm" href="${this.fileLink(this.fileName)}" target="_blank" rel="noopener"><i data-lucide="file-text" style="width:14px;height:14px;"></i> Abrir PDF</a>` : ""}
-              ${isMatriz ? `<button type="button" class="btn btn-outline part-btn-sm" onclick="ParticipacoesApp.exportPpt()" ${canPpt ? "" : "disabled"} title="${canPpt ? "Um slide por credor. Se o credor tiver mais de uma nota, cada nota sai em um slide." : "Marque credores na matriz para gerar o PPT"}"><i data-lucide="presentation" style="width:14px;height:14px;"></i> Gerar PPT</button>` : ""}
               <span class="part-summary-total">${this.fmt(total)}</span>
             </div>
           </div>
