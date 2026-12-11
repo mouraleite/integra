@@ -3921,6 +3921,8 @@ window.bootEngenhariaCaucao = function () {
   window.crmCarregarGrupoSobDemanda = carregarGrupo;
 })();
 
+// 11/12/2026: última tela antes do F5 (lida antes do boot, que pode passar pela Home e sobrescrever).
+try { window._crmTelaAoCarregar = sessionStorage.getItem("crm_ultima_tela"); } catch (e) {}
 function switchTab(tabId, titleOverride, showLoader = false) {
   // 07/12/2026: o RAO da obra entrou no Custo da obra (link ou favorito antigo cai lá).
   if (tabId === "engenharia-rao") { tabId = "engenharia-custo-obra"; titleOverride = "Custo da obra"; }
@@ -4238,6 +4240,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     acessos: "Acessos"
   }
   document.dispatchEvent(new CustomEvent('tabChanged', { detail: tabId }));
+  // 11/12/2026: guarda a tela aberta nesta aba do navegador; ao atualizar (F5 / Ctrl+F5) o Integra volta para ela.
+  try { if (!window._crmAcessoSoHome) sessionStorage.setItem("crm_ultima_tela", JSON.stringify({ tab: tabId, titulo: titleOverride || "" })); } catch (e) {}
   
   const iconMap = {
     dashboard: "list-todo",
@@ -5682,7 +5686,22 @@ async function processSuccessfulLogin(loggedUser) {
     try {
       const abertas = [...document.querySelectorAll(".tab-pane")].filter((t) => getComputedStyle(t).display !== "none");
       const naHome = !abertas.length || abertas.every((t) => t.id === "tab-construcao-home");
-      if (naHome && typeof switchTab === "function") switchTab("construcao-home", "Home");
+      if (naHome && typeof switchTab === "function") {
+        // 11/12/2026: depois de atualizar a página, reabre a última tela desta aba do navegador (se ainda está no menu da pessoa).
+        let ult = null;
+        try { ult = JSON.parse(window._crmTelaAoCarregar || "null"); } catch (e) {}
+        window._crmTelaAoCarregar = null;
+        const item = ult && ult.tab && ult.tab !== "construcao-home" && !window._crmAcessoSoHome && document.getElementById("tab-" + ult.tab)
+          ? document.querySelector('[data-tab="' + ult.tab + '"]') : null;
+        // Sem permissão o menu esconde o li[data-module] (style.display = "none"): nesse caso fica na Home.
+        let visivel = true;
+        for (let el = item; el && el !== document.body; el = el.parentElement) {
+          if (el.matches && el.matches("li[data-module]") && el.style.display === "none") { visivel = false; break; }
+        }
+        if (ult && document.getElementById("tab-" + (ult.tab || "")) && ult.tab !== "construcao-home" && !window._crmAcessoSoHome && visivel) {
+          try { switchTab(ult.tab, ult.titulo || undefined); } catch (e) { switchTab("construcao-home", "Home"); }
+        } else switchTab("construcao-home", "Home");
+      }
     } catch (e) {}
     if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
     setTimeout(() => {
