@@ -282,7 +282,7 @@ const HomeDashboard = {
       const notes = (window.AppState && AppState.notes && AppState.notes[item.customerId]) || [];
       let done = false;
       notes.forEach(n => {
-        if (n.promiseDate >= today && n.promiseStatus === 'Pendente' && n.status !== 'Cancelada') {
+        if (n.promiseDate >= today && (typeof window.retornoAberto === 'function' ? window.retornoAberto(n) : (n.promiseStatus === 'Pendente' && n.status !== 'Cancelada'))) {
           if (!n.saleId || String(n.saleId) === String(item.saleId)) done = true;
         }
         if (n.date && String(n.date).slice(0, 10) >= latest && n.author && this.normalizeOperatorKey(n.author).includes(this.normalizeOperatorKey(opName).split(' ')[0])) {

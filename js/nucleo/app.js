@@ -20045,7 +20045,7 @@ function renderCustomerOccurrences() {
       if (isCancelled && window.currentHistoryFilters.includes('Cancelado')) return true;
       const isReuniao = typeof window.isReuniaoSemanalTerceirizadaCanal === "function"
         && window.isReuniaoSemanalTerceirizadaCanal(occ.canal);
-      if (!isCancelled && !isReuniao && window.currentHistoryFilters.includes(occ.promiseStatus)) return true;
+      if (!isCancelled && !isReuniao && window.promessaComBoleto(occ) && window.currentHistoryFilters.includes(occ.promiseStatus)) return true;
       if (!isCancelled && occ.canal === 'Nota interna' && window.currentHistoryFilters.includes('Nota interna')) return true;
       if (!isCancelled && isReuniao && window.currentHistoryFilters.includes('Reunião Semanal')) return true;
       return false;
@@ -20200,23 +20200,25 @@ function renderCustomerOccurrences() {
         const color = occ.promiseStatus === "Cumprido" ? "var(--color-success)" : "var(--color-danger)";
         statusHtml = `
           <span style="font-size: 0.75rem; font-weight: 700; color: ${color}; background: ${color}15; padding: 2px 8px; border-radius: 4px; border: 1px solid ${color}30;">
-            ${occ.promiseStatus === "Cumprido" ? "\u2705 Cumprido" : "\u274C Quebrado"}
+            ${occ.promiseStatus === "Cumprido" ? "\u2705 Boleto pago" : "\u274C Boleto não pago"}
           </span>
           <span style="font-size: 0.7rem; color: var(--color-text-muted); font-style: italic; margin-left: 6px;">
             (Alterado automaticamente pelo sistema)
           </span>
         `;
+      } else if (!window.promessaComBoleto(occ)) {
+        statusHtml = "";
       } else {
         statusHtml = `
           <select class="filter-select" style="padding:2px 6px; font-size:0.7rem; height: 22px; border-radius: 4px; border: 1px solid #ccc; background: white;" onchange="updatePromiseStatus('${occ.date}', this.value, '${occ.id || ""}')">
-            <option value="Pendente" ${occ.promiseStatus === 'Pendente' ? 'selected' : ''}>\uD83D\uDFE1 Pendente</option>
-            <option value="Cumprido" ${occ.promiseStatus === 'Cumprido' ? 'selected' : ''}>\uD83D\uDFE2 Cumprido</option>
-            <option value="Quebrado" ${occ.promiseStatus === 'Quebrado' ? 'selected' : ''}>\uD83D\uDD34 Quebrado</option>
+            <option value="Pendente" ${occ.promiseStatus === 'Pendente' ? 'selected' : ''}>\uD83D\uDFE1 Aguardando pagamento</option>
+            <option value="Cumprido" ${occ.promiseStatus === 'Cumprido' ? 'selected' : ''}>\uD83D\uDFE2 Pago</option>
+            <option value="Quebrado" ${occ.promiseStatus === 'Quebrado' ? 'selected' : ''}>\uD83D\uDD34 Não pago</option>
           </select>
         `;
       }
       
-      const promiseLabel = envioEmailId ? "Retorno" : (isCheckPay ? "Checar pagamento" : (isWebroBaixa ? "Baixa Webro" : "Promessa"));
+      const promiseLabel = envioEmailId ? "Retorno" : (isCheckPay ? "Checar pagamento" : (isWebroBaixa ? "Baixa Webro" : (window.promessaComBoleto(occ) ? "Boleto do Integra" : "📅 Retorno")));
       promiseInlineHtml = `
         <div style="display: flex; align-items: center; gap: 6px;">
           <span style="font-size:0.75rem; font-weight:700;">${promiseLabel}: ${pdStr}</span>
@@ -21047,7 +21049,8 @@ async function saveCustomerOccurrence() {
     text: text,
     // Pix Colenci não usa a data de promessa: senão a rotina de promessas marcaria "Quebrado" depois do prazo.
     promiseDate: (canal === "Nota interna" || isProposalReneg || isReuniaoSemanal || isColenciPix) ? null : promiseDate,
-    promiseStatus: (canal === "Nota interna" || isProposalReneg || isReuniaoSemanal || isColenciPix || !promiseDate) ? null : "Pendente",
+    // 11/12/2026: ocorrência comum não tem mais Pendente/Cumprido/Quebrado (só o boleto do Integra): a data é o retorno.
+    promiseStatus: null,
     reminder: (canal === "Nota interna" || isProposalReneg || isWebroBaixa || isReuniaoSemanal || isColenciPix) ? null : reminder,
     canal: canal,
     iniciativa: (canal === "Nota interna" || isProposalReneg || isWebroBaixa || isReuniaoSemanal || isColenciPix) ? null : iniciativa,
@@ -35190,7 +35193,8 @@ async function loadAgendaTab(showLoader = false) {
       if (selectedOperator !== "Todos" && !window.occurrenceDoOperador(occ, selectedOperator)) return;
 
       // 1. Process Pending Promises for KPIs
-      if (occ.promiseDate && occ.promiseStatus === "Pendente" && occ.status !== "Cancelada") {
+      // 11/12/2026: retorno sem boleto não acumula como atrasado (sem Pendente/Cumprido/Quebrado); o boleto do Integra sim.
+      if (window.retornoAberto(occ) && (window.promessaComBoleto(occ) || occ.promiseDate >= todayStr)) {
         totalPending++;
         
         const pParts = occ.promiseDate.split("-");
@@ -35770,6 +35774,7 @@ window.collectAgendaDueItems = function(dateStr, opts) {
           occIndex: index,
           agendaAlert: occ.agendaAlert,
           isResolved: handledLater || occ.promiseStatus === "Cumprido" || occ.promiseStatus === "Resolvido",
+          comBoleto: window.promessaComBoleto(occ),
           isFila: false,
           occId: occ.id || ""
         };
@@ -35915,7 +35920,7 @@ window.marcarResolvidoNaAgenda = function(item, operator, dateKey, todayStr) {
       ? window.notaDoMesmoTitulo(n, item)
       : (!n.saleId || String(n.saleId) === String(item.saleId));
     if (!mesmo) return;
-    if ((window.promiseDateKey(n.promiseDate) >= dateKey) && n.promiseStatus === "Pendente" && n.status !== "Cancelada") exclude = true;
+    if ((window.promiseDateKey(n.promiseDate) >= dateKey) && window.retornoAberto(n)) exclude = true;
     if (n.date && String(n.date).startsWith(todayStr) && window.occurrenceAuthorMatchesOperator(n.author, operator)) exclude = true;
     if (window.notaResolveFilaDoDia && window.notaResolveFilaDoDia(n, item, dateKey, todayStr)) exclude = true;
   });
@@ -36001,6 +36006,25 @@ window.agendaPendente = function(item) {
   if (!item || item.isResolved) return false;
   const st = item.promiseStatus || "";
   return st !== "Cumprido" && st !== "Resolvido" && st !== "Cancelada";
+};
+
+/** 11/12/2026: Pendente/Cumprido/Quebrado só existe na promessa com boleto gerado pelo Integra
+    (checar pagamento, boleto de quitação). Nas outras ocorrências a data é só o retorno na Agenda. */
+window.promessaComBoleto = function(occ) {
+  if (!occ) return false;
+  return !!(occ.checkPayment || occ.boletoDueDate || /^quitacao-boleto-/.test(String(occ.id || "")));
+};
+
+/** Pendência de promessa (conta nos atrasados e no badge): só a promessa com boleto do Integra ainda "Pendente". */
+window.promessaPendente = function(occ) {
+  return !!(occ && occ.promiseDate && occ.status !== "Cancelada" && occ.promiseStatus === "Pendente" && window.promessaComBoleto(occ));
+};
+
+/** Retorno marcado na ocorrência (com ou sem boleto) que ainda não foi fechado: aparece na Agenda no dia. */
+window.retornoAberto = function(occ) {
+  if (!occ || !occ.promiseDate || occ.status === "Cancelada") return false;
+  if (window.promessaComBoleto(occ)) return occ.promiseStatus === "Pendente";
+  return occ.promiseStatus !== "Cumprido" && occ.promiseStatus !== "Resolvido" && occ.promiseStatus !== "Quebrado";
 };
 
 /** Item ainda em aberto na agenda do dia: fila nova ou retorno agendado. */
@@ -36171,7 +36195,7 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
              ? window.notaDoMesmoTitulo(n, item)
              : (!n.saleId || String(n.saleId) === String(item.saleId));
            if (!mesmo) return;
-           if ((window.promiseDateKey(n.promiseDate) >= dateKey) && n.promiseStatus === "Pendente" && n.status !== "Cancelada") {
+           if ((window.promiseDateKey(n.promiseDate) >= dateKey) && window.retornoAberto(n)) {
               exclude = true;
            }
            if (n.date && n.date.startsWith(todayStr) && window.occurrenceAuthorMatchesOperator(n.author, selectedOperator)) {
@@ -36267,7 +36291,7 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
          let exclude = false;
          const notes = AppState.notes[item.customerId] || [];
          notes.forEach(n => {
-           if ((window.promiseDateKey(n.promiseDate) >= dateKey) && n.promiseStatus === "Pendente" && n.status !== "Cancelada") {
+           if ((window.promiseDateKey(n.promiseDate) >= dateKey) && window.retornoAberto(n)) {
               if (!n.saleId || String(n.saleId) === String(item.saleId)) exclude = true;
            }
            if (n.date && n.date >= latestPrevDate && n.author && n.author.toLowerCase().includes(selectedOperator.toLowerCase())) {
@@ -36303,7 +36327,7 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
      let exclude = false;
      const notes = AppState.notes[item.customerId] || [];
      notes.forEach(n => {
-       if ((window.promiseDateKey(n.promiseDate) >= dateKey) && n.promiseStatus === "Pendente" && n.status !== "Cancelada") {
+       if ((window.promiseDateKey(n.promiseDate) >= dateKey) && window.retornoAberto(n)) {
           if (!n.saleId || String(n.saleId) === String(item.saleId)) {
               exclude = true;
           }
@@ -36950,7 +36974,7 @@ window.fireConfetti = function() {
   }
   
   dayItems.forEach(item => {
-    let statusColor = "#f59e0b"; // Pendente (warning)
+    let statusColor = item.comBoleto === false ? "#94a3b8" : "#f59e0b"; // retorno sem boleto: cinza; boleto pendente: amarelo
     if (item.promiseStatus === "Cumprido") statusColor = "var(--color-success)";
     if (item.promiseStatus === "Quebrado") statusColor = "var(--color-danger)";
 
@@ -37078,10 +37102,10 @@ window.showAgendaTooltip = function(event, custId, occIndex) {
       ${typeof window.occurrenceAttachmentsHtml === "function" ? window.occurrenceAttachmentsHtml(occ) : ""}
       <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--color-border); padding-top: 8px;">
         <div style="display: flex; align-items: center; gap: 6px;">
-          <span style="font-size:0.75rem; font-weight:700;">Promessa: ${occ.promiseDate.split('-').reverse().join('/')}</span>
-          <span style="font-size: 0.75rem; font-weight: 700; color: var(--color-${colorStatus}); background: var(--color-${colorStatus})15; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--color-${colorStatus})30;">
+          <span style="font-size:0.75rem; font-weight:700;">${window.promessaComBoleto(occ) ? "Boleto do Integra" : "Retorno"}: ${occ.promiseDate.split('-').reverse().join('/')}</span>
+          ${window.promessaComBoleto(occ) && occ.promiseStatus ? `<span style="font-size: 0.75rem; font-weight: 700; color: var(--color-${colorStatus}); background: var(--color-${colorStatus})15; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--color-${colorStatus})30;">
             ${occ.promiseStatus}
-          </span>
+          </span>` : ""}
         </div>
       </div>
     </div>
@@ -38349,7 +38373,8 @@ function updateSidebarAgendaBadge() {
   
   Object.entries(AppState.notes).forEach(([custIdStr, occList]) => {
     occList.forEach(occ => {
-      if (occ.promiseDate && occ.promiseStatus === "Pendente" && occ.status !== "Cancelada" && occ.promiseDate <= todayStr) {
+      // 11/12/2026: retorno sem boleto conta só no dia; promessa com boleto conta até ser marcada.
+      if (occ.promiseDate <= todayStr && (window.promessaPendente(occ) || (window.retornoAberto(occ) && !window.promessaComBoleto(occ) && occ.promiseDate === todayStr))) {
         todayCount++;
       }
     });
@@ -56954,8 +56979,9 @@ window.checkAndAutomatePromises = function() {
       // Ignorar canceladas
       if (occ.status === "Cancelada") return;
       
-      // Processar apenas Pendentes ou Quebradas (pois uma quebrada pode virar Cumprida se pagar)
-      if (occ.promiseStatus === "Pendente" || occ.promiseStatus === "Quebrado") {
+      // Processar apenas Pendentes ou Quebradas (pois uma quebrada pode virar Cumprida se pagar).
+      // 11/12/2026: só a promessa com boleto do Integra tem status.
+      if (window.promessaComBoleto(occ) && (occ.promiseStatus === "Pendente" || occ.promiseStatus === "Quebrado")) {
         
         // 1. Validar se pagou as parcelas prometidas
         if (occ.promisedInstallments && occ.promisedInstallments.length > 0) {

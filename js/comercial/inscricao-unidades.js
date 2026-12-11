@@ -60,21 +60,51 @@ window.InscricaoUnidades = {
     return String(v == null ? "" : v).toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^0+/, "");
   },
 
-  // Índices montados uma vez por base: inscrição → [{ empId, empNome, unidade }] e unidades por empreendimento.
+  /* 11/12/2026: a Localização às vezes vem com texto na frente ("IMÓVEL 71148 - 04.0455.0019",
+     "imóvel 78448  04.0667.0001"). Pega o último trecho numérico (com . / -) de 6 dígitos ou mais. */
+  extrairInscricao(loc) {
+    const s = String(loc == null ? "" : loc);
+    const trechos = s.match(/\d[\d.\/-]*\d/g) || [];
+    const bons = trechos.filter((t) => t.replace(/\D/g, "").length >= 6);
+    return bons.length ? bons[bons.length - 1] : s.trim();
+  },
+
+  // Número do "IMÓVEL n" da Localização (cadastro da prefeitura), quando houver.
+  numeroImovel(loc) {
+    const m = String(loc == null ? "" : loc).match(/im[oó]vel\s*(\d{3,})/i);
+    return m ? m[1] : "";
+  },
+
+  // Quadra e lote sem zeros, tirados de uma inscrição "SS.QQQQ.LLLL" (04.0580.0016 → "580|16").
+  qlDaInscricao(insc) {
+    const seg = String(insc || "").split(/[.\/-]/).filter(Boolean);
+    if (seg.length !== 3) return "";
+    const z = (x) => String(x).replace(/^0+/, "") || "0";
+    return z(seg[1]) + "|" + z(seg[2]);
+  },
+
+  // Índices montados uma vez por base: inscrição → [{ empId, empNome, unidade }], "IMÓVEL n" e quadra|lote por empreendimento.
   indice() {
     const base = this.st.base;
     if (!base) return null;
     if (this._idx && this._idx.base === base) return this._idx;
     const porInscricao = new Map();
+    const porImovel = new Map();
+    const porQL = new Map();
+    const push = (m, k, v) => { if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
     Object.entries(base.empreendimentos || {}).forEach(([empId, emp]) => {
-      Object.entries((emp && emp.unidades) || {}).forEach(([unidade, insc]) => {
-        const k = this.normInscricao(insc);
-        if (!k) return;
-        if (!porInscricao.has(k)) porInscricao.set(k, []);
-        porInscricao.get(k).push({ empId, empNome: emp.nome || "", unidade });
+      const ql = new Map();
+      Object.entries((emp && emp.unidades) || {}).forEach(([unidade, loc]) => {
+        const insc = this.extrairInscricao(loc);
+        const v = { empId, empNome: emp.nome || "", unidade };
+        push(porInscricao, this.normInscricao(insc), v);
+        push(porImovel, this.numeroImovel(loc), v);
+        const k = this.qlDaInscricao(insc);
+        if (k) ql.set(k, unidade);
       });
+      porQL.set(empId, ql);
     });
-    this._idx = { base, porInscricao };
+    this._idx = { base, porInscricao, porImovel, porQL };
     return this._idx;
   },
 
@@ -83,27 +113,57 @@ window.InscricaoUnidades = {
     return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/^\s*\d+\s*-\s*/, "").replace(/[^A-Z0-9]+/g, " ").trim();
   },
 
-  /* Acha a unidade do Sienge de um imóvel da SCOD. Primeiro pela inscrição; se não achar, pelo
-     empreendimento (nome parecido com o grupo/centro de custo) + quadra e lote ("A" + "1" → "A-01").
-     Devolve { empId, empNome, unidade, por: "inscrição" | "quadra/lote", ambiguo } ou null. */
+  /* Acha a unidade do Sienge de um imóvel da SCOD, nesta ordem:
+     1) inscrição (sem pontuação nem zeros à esquerda, sem o "IMÓVEL n" da Localização);
+     2) número do "IMÓVEL n" igual ao identificador da SCOD;
+     3) empreendimento (código no grupo da SCOD, "13300-LIVIA"; senão nome + cidade) e então
+        a quadra/lote da SCOD contra a quadra/lote da inscrição do Sienge, ou a unidade "A-01".
+     Devolve { empId, empNome, unidade, por, ambiguo } ou null. */
   cruzarScod(im) {
     const idx = this.indice();
     if (!idx) return null;
     const k = this.normInscricao(im && im.inscricao);
+    const codGrupo = (String((im && (im.grupo || im.centro_de_custo)) || "").match(/^\s*(\d{4,6})/) || [])[1] || "";
     const achados = k ? idx.porInscricao.get(k) : null;
-    if (achados && achados.length) return Object.assign({ por: "inscrição", ambiguo: achados.length > 1 }, achados[0]);
-    const grupo = this.dobrar((im && (im.grupo || im.centro_de_custo)) || "");
-    const q = String((im && im.quadra) || "").trim().toUpperCase();
-    const l = String((im && im.lote) || "").trim().toUpperCase();
-    if (!grupo || !l) return null;
-    const emps = Object.entries(idx.base.empreendimentos || {}).filter(([, e]) => {
-      const n = this.dobrar(e && e.nome);
-      return n && (n === grupo || n.includes(grupo) || grupo.includes(n));
-    });
-    if (emps.length !== 1) return null;
-    const [empId, emp] = emps[0];
+    if (achados && achados.length) {
+      // Empreendimento antigo e novo com a mesma inscrição: fica o do código do grupo da SCOD.
+      const doGrupo = achados.filter((a) => a.empId === codGrupo);
+      const lista = doGrupo.length ? doGrupo : achados;
+      return Object.assign({ por: "inscrição", ambiguo: lista.length > 1 }, lista[0]);
+    }
+    const ident = String((im && im.identificador) || "").replace(/\D/g, "").replace(/^0+/, "");
+    const porIm = ident ? idx.porImovel.get(ident) : null;
+    if (porIm && porIm.length === 1) return Object.assign({ por: "imóvel", ambiguo: false }, porIm[0]);
+    const emps = idx.base.empreendimentos || {};
+    const grupoRaw = String((im && (im.grupo || im.centro_de_custo)) || "");
+    const cod = (grupoRaw.match(/^\s*(\d{4,6})/) || [])[1];
+    let empId = cod && emps[cod] ? cod : "";
+    if (!empId) {
+      const grupo = this.dobrar(grupoRaw);
+      const cidade = this.dobrar(im && im.cidade);
+      if (!grupo) return null;
+      let cands = Object.entries(emps).filter(([, e]) => {
+        const n = this.dobrar(e && e.nome);
+        return n && (n === grupo || n.includes(grupo) || grupo.includes(n));
+      });
+      if (cands.length > 1 && cidade) cands = cands.filter(([, e]) => this.dobrar(e && e.nome).indexOf(cidade) === 0);
+      if (cands.length > 1) {
+        const exato = cands.filter(([, e]) => this.dobrar(e && e.nome).replace(/^.*? /, "") === grupo || this.dobrar(String(e && e.nome).split(" - ").slice(1).join(" - ")) === grupo);
+        if (exato.length === 1) cands = exato;
+      }
+      if (cands.length !== 1) return null;
+      empId = cands[0][0];
+    }
+    const emp = emps[empId];
+    const z = (x) => String(x || "").trim().toUpperCase().replace(/^0+(?=.)/, "");
+    const q = z(im && im.quadra);
+    const l = z(im && im.lote);
+    if (!l) return null;
+    const ql = idx.porQL.get(empId);
+    if (ql && q && ql.has(q + "|" + l)) return { empId, empNome: emp.nome || "", unidade: ql.get(q + "|" + l), por: "quadra/lote da inscrição", ambiguo: false };
     const pad = (x) => (/^\d+$/.test(x) ? x.padStart(2, "0") : x);
-    const tentativas = q ? [q + "-" + pad(l), pad(q) + "-" + pad(l), q + "-" + l, q + l] : [pad(l), l];
+    const pad3 = (x) => (/^\d+$/.test(x) ? x.padStart(3, "0") : x);
+    const tentativas = q ? [q + "-" + pad(l), pad(q) + "-" + pad(l), q + "-" + l, q + l, q + "-" + pad3(l), pad(q) + "-" + pad3(l)] : [pad(l), l];
     const unidade = tentativas.map((t) => this.chaveUnidade(t)).find((t) => emp.unidades && emp.unidades[t] != null);
     return unidade ? { empId, empNome: emp.nome || "", unidade, por: "quadra/lote", ambiguo: false } : null;
   },
