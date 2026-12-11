@@ -817,13 +817,14 @@ function criarOrionAnalise(cfg) {
   /** Títulos pagos (realizado) de um centro × plano, com os mesmos filtros da tabela: meses até o corte e marcados,
    * departamento do título e sinal da tela. Lê os movimentos do caixa só das empresas desse centro no realizado
    * (OrionRealizado.buscar fica guardado na memória). Devolve as linhas de OrionRealizado.detalhe. */
-  async titulosDoPlano(cc, plano) {
+  async titulosDoPlano(cc, plano, ref) {
     const d = this.dados, R = this.R();
-    const ano = Number(this.ano), corte = d.corte;
-    const empresas = [...new Set((d.real.alocacoes || []).filter((a) => String(a.cc) === cc && String(a.plano) === plano).map((a) => String(a.empresa)).filter(Boolean))];
+    // ref = títulos do realizado do ano de referência (comparação "ano anterior"), o ano inteiro (11/12/2026)
+    const ano = Number(ref ? d.anoRef : this.ano), corte = ref ? 12 : d.corte;
+    const empresas = ref ? R.empresasDosCcs([cc]) : [...new Set((d.real.alocacoes || []).filter((a) => String(a.cc) === cc && String(a.plano) === plano).map((a) => String(a.empresa)).filter(Boolean))];
     if (!empresas.length || !(corte >= 1)) return [];
     const res = await R.buscar(ano, corte, empresas);
-    const ms = this.mesesSel(), depts = d.realDept ? this.deptsFiltro() : null, deptDe = depts ? this.deptDoRealizado() : null;
+    const ms = this.mesesSel(), depts = ref ? (this.cadDep ? this.deptsFiltro() : null) : d.realDept ? this.deptsFiltro() : null, deptDe = depts ? this.deptDoRealizado() : null;
     const lista = res.lista || [];
     const sinal = d.tipo === "RECEITAS" ? 1 : -1;
     return R.detalhe(res, (a) => String(a.cc) === cc && String(a.plano) === plano && a.mes >= 1 && a.mes <= corte
@@ -844,7 +845,7 @@ function criarOrionAnalise(cfg) {
       if (!no) return;
       const D = Object.assign({}, this.desviosResumo(a), { per: "fy" });
       const cc = String(id).split("|")[1] || "";
-      MlDetalhe.abrir(this.nivelMesesRapido(D, `${no.codigo || ""} ${nomePlano || no.nome || ""} · ${cc}`.trim(), no), { centro: true });
+      MlDetalhe.abrir(this.nivelMesesRapido(D, `${no.codigo || ""} ${nomePlano || no.nome || ""} · ${cc}`.trim(), no, cc, String(id).split("|")[3] || "", nomePlano || no.nome), { centro: true });
       return;
     }
     MlDetalhe.abrir(this.nivelPlano(id, nomePlano), { centro: true });
@@ -852,19 +853,20 @@ function criarOrionAnalise(cfg) {
 
   /** 1º nível dos títulos de um plano × centro (meses → títulos → título), para a janela do plano (abrirPlano) e para a
    * janela de análise rápida do Resumo (MlDetalhe.descer). id = "E|centro|grupo|plano". */
-  nivelPlano(id, nomePlano) {
+  nivelPlano(id, nomePlano, opts) {
+    const op = opts || {};
     const p = String(id).split("|"), cc = p[1], plano = p[3];
     const nomeCc = this.nomeCc(cc) || "";
     const R = this.R(), esc = (x) => this.esc(x);
     const rs = (v) => "R$ " + Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const dt = (s) => (s ? String(s).slice(0, 10).split("-").reverse().join("/") : "—");
     const mm = this.MESES.map((m) => m.toLowerCase());
-    const ano = this.ano;
+    const ano = op.ref ? this.dados.anoRef : this.ano;
     const nomesPl = new Map(this.planosDaTela().map((x) => [x.id, String(x.label || "").replace(/^\d+\s*-\s*/, "")]));
     const nomePl = (cod) => nomesPl.get(String(cod)) || "";
     const titPlano = `${plano} ${nomePlano || nomePl(plano)} · ${cc}${nomeCc ? " - " + nomeCc : ""}`;
     let promessa = null;
-    const titulos = () => (promessa = promessa || this.titulosDoPlano(cc, plano));
+    const titulos = () => (promessa = promessa || this.titulosDoPlano(cc, plano, !!op.ref));
     const nivelTitulos = (mes, rot) => ({
       titulo: rot,
       carregar: async () => {
@@ -879,11 +881,12 @@ function criarOrionAnalise(cfg) {
             title: t.titulo ? "" : "Pagamento sem título no Sienge"
           })),
           total: l.length ? ["Total", "", "", "", "", rs(tot)] : null,
-          vazio: "Nenhum título pago neste período.",
+          vazio: op.ref ? `Nenhum título pago em ${rot}.` : "Nenhum título pago neste período.",
           excel: `Titulos ${plano} ${cc} ${rot}`
         };
       }
     });
+    if (op.mes) return nivelTitulos(op.mes, `Títulos ${mm[op.mes - 1]}/${ano}`);
     return {
       titulo: `${plano} ${nomePlano || nomePl(plano)}`.trim(),
       carregar: async () => {
@@ -1412,18 +1415,21 @@ function criarOrionAnalise(cfg) {
   },
   /** Fora do "Realizado + forecast" não há títulos: a janela rápida desce para os meses do período, com os valores da
    * tela (pedido do Marcelo, 11/12/2026: no modo Orçado a janela parava no centro/plano). ag = nó somado (12 meses). */
-  nivelMesesRapido(D, titulo, ag) {
+  nivelMesesRapido(D, titulo, ag, cc, plano, nomePlano) {
+    const d = this.dados, comRef = d.base === "realizado_ant" && !!window.MlTituloPagar && !!cc && !!plano, aaR = String(d.anoRef).slice(2);
     const kN = D.mld ? "n_mldu" : "n", kR = D.mld ? "ref_mldu" : "ref";
     const mm = this.MESES.map((m) => m.toLowerCase()), aa = String(this.ano).slice(2);
     const ls = this.listaMesesPeriodo(D).map((m) => { const n = (ag[kN] || [])[m - 1] || 0, ref = (ag[kR] || [])[m - 1] || 0; return { m, n, ref, v: n - ref }; })
-      .filter((y) => this.fmMil(y.n) !== "–" || this.fmMil(y.ref) !== "–");
+      .filter((y) => this.fmMil(y.n) !== "–" || this.fmMil(y.ref) !== "–" || (comRef && y.ref));
     const tn = ls.reduce((t, y) => t + y.n, 0), tr = ls.reduce((t, y) => t + y.ref, 0);
     return {
       titulo,
       conteudo: {
-        aviso: `${this.esc(titulo)} · ${this.esc(this.rotPeriodoRapida(D))} · os títulos pagos só aparecem com "Realizado + forecast"`,
+        aviso: `${this.esc(titulo)} · ${this.esc(this.rotPeriodoRapida(D))}` + (comRef ? ` · clique num mês para ver os títulos pagos de ${D.colR} (mesmo mês de ${d.anoRef})` : " · os títulos pagos só aparecem com \"Realizado + forecast\" ou comparando com o ano anterior"),
         colunas: this.colunasRapida(D, "Mês", false),
-        linhas: ls.map((y) => ({ cels: this.celsRapida(D, y, `${mm[y.m - 1]}/${aa}`) })),
+        linhas: ls.map((y) => ({ cels: this.celsRapida(D, y, `${mm[y.m - 1]}/${aa}`),
+          abrir: comRef && y.ref ? () => MlDetalhe.descer(this.nivelPlano(`E|${cc}||${plano}`, nomePlano, { ref: true, mes: y.m })) : null,
+          title: comRef ? (y.ref ? `Ver os títulos pagos de ${mm[y.m - 1]}/${aaR}` : `Sem realizado em ${mm[y.m - 1]}/${aaR}`) : "" })),
         total: ls.length ? this.celsRapida(D, { n: tn, ref: tr, v: tn - tr }, "Total") : null,
         vazio: "Nada para mostrar neste período.",
         excel: "Meses " + titulo
@@ -1487,7 +1493,7 @@ function criarOrionAnalise(cfg) {
     const ccDe = (f) => { const p = String(f.id).split("|"); return p.length >= 4 ? p[p.length - 3] : ""; }; // ".|cc|grupo|plano"
     const planoDe = (f) => { const p = String(f.id).split("|"); return p[p.length - 1]; };
     const abrirPl = (cc, plano, nome, y) => (real && cc && plano ? () => MlDetalhe.descer(this.nivelPlano(`E|${cc}||${plano}`, nome))
-      : y && y.no ? () => MlDetalhe.descer(this.nivelMesesRapido(D, `${plano} ${nome || ""} · ${cc}`.trim(), y.no)) : null);
+      : y && y.no ? () => MlDetalhe.descer(this.nivelMesesRapido(D, `${plano} ${nome || ""} · ${cc}`.trim(), y.no, String(cc), String(plano), nome)) : null);
     let nomeCol, filhos, abrir;
     const no = x.no;
     if (qual === "empresa") {
