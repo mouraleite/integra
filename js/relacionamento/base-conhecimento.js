@@ -25,6 +25,10 @@
     passo: { nome: "Passo", ic: "▢", dica: "Ex.: Explicar que a análise leva até 2 dias úteis" },
     fim: { nome: "Fim", ic: "■", dica: "Ex.: Abrir atendimento para a central" }
   };
+  // Tempo para processar a etapa (e.prazo = {n, un}). O mesmo texto vai para o assistente (api/_lib/cliente-ia.js).
+  const UN_PRAZO = { min: ["minuto", "minutos"], h: ["hora", "horas"], du: ["dia útil", "dias úteis"], d: ["dia", "dias"] };
+  const textoPrazo = (p) => { const n = p && Number(p.n); if (!(n > 0) || !UN_PRAZO[p.un]) return ""; return String(n).replace(".", ",") + " " + UN_PRAZO[p.un][n === 1 ? 0 : 1]; };
+  const CSS_ESC = (v) => (window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/"/g, '\\"'));
   const novoId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const TIPOS = { dica: "Dica", orientacao: "Orientação", correcao: "Correção" };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -84,10 +88,33 @@
   #bc-root .bc-etapa .lin { display: flex; gap: 6px; flex-wrap: wrap; }
   #bc-root .bc-etapa .lin > * { flex: 1 1 160px; }
   #bc-root .bc-etapa .mini { border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; padding: 3px 7px; cursor: pointer; font-size: .8rem; }
-  #bc-root .bc-paleta { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
+  #bc-root .bc-etapa { transition: box-shadow .2s, border-color .2s; }
+  #bc-root .bc-etapa.atual { border-color: #16a34a; box-shadow: 0 0 0 2px #dcfce7; }
+  #bc-root .bc-etapa.alvo { border-color: #f59e0b; box-shadow: 0 0 0 4px #fde68a; }
+  #bc-root .bc-etapa .prazo { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  #bc-root .bc-etapa .prazo input { width: 70px; flex: 0 0 auto; }
+  #bc-root .bc-etapa .prazo select { flex: 0 0 auto; }
+  #bc-root .bc-addbar { display: none; grid-column: 1 / -1; gap: 6px; flex-wrap: wrap; align-items: flex-start; border-top: 1px dashed #cbd5e1; padding-top: 6px; margin-top: 2px; }
+  #bc-root .bc-etapa.atual .bc-addbar { display: flex; }
+  #bc-root .bc-menu { position: relative; }
+  #bc-root .bc-menu > summary { list-style: none; cursor: pointer; }
+  #bc-root .bc-menu > summary::-webkit-details-marker { display: none; }
+  #bc-root .bc-menu > div { position: absolute; z-index: 5; top: 100%; left: 0; margin-top: 4px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 8px 20px rgba(15,23,42,.12); padding: 4px; display: grid; min-width: 220px; }
+  #bc-root .bc-menu > div button { text-align: left; background: none; border: 0; padding: 7px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: .84rem; }
+  #bc-root .bc-menu > div button:hover { background: #f1f5f9; }
+  #bc-root .bc-bt.add { font-size: .8rem; padding: 5px 10px; color: #14532d; border-color: #bbf7d0; background: #f0fdf4; }
   #bc-root .bc-fx { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 8px; position: sticky; top: 8px; }
   #bc-root .bc-fx h5 { margin: 0 0 8px; text-align: center; color: #334155; }
-  #bc-root .bc-fx-n { margin: 0 auto; max-width: 250px; padding: 8px 12px; text-align: center; font-size: .8rem; color: #0f172a; border: 2px solid #94a3b8; background: #fff; border-radius: 6px; position: relative; }
+  #bc-root #bc-fx-desenho { position: relative; }
+  #bc-root .bc-fx-svg { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+  #bc-root .bc-fx-item { position: relative; margin: 0 auto 30px; cursor: pointer; display: flex; flex-direction: column; align-items: center; }
+  #bc-root .bc-fx-item:last-of-type { margin-bottom: 4px; }
+  #bc-root .bc-fx-item:hover .bc-fx-n { box-shadow: 0 0 0 3px #e2e8f0; }
+  #bc-root .bc-fx-item.on .bc-fx-n { box-shadow: 0 0 0 3px #bbf7d0; }
+  #bc-root .bc-fx-item:hover .bc-fx-dz::before, #bc-root .bc-fx-item.on .bc-fx-dz::before { background: #d97706; }
+  #bc-root .bc-fx-tempo { display: inline-block; margin-top: 4px; font-size: .68rem; font-weight: 600; color: #92400e; background: #fef3c7; border-radius: 99px; padding: 1px 8px; }
+  #bc-root .bc-fx-total { margin-top: 10px; text-align: center; font-size: .76rem; color: #334155; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+  #bc-root .bc-fx-n { width: 230px; box-sizing: border-box; margin: 0 auto; max-width: 250px; padding: 8px 12px; text-align: center; font-size: .8rem; color: #0f172a; border: 2px solid #94a3b8; background: #fff; border-radius: 6px; position: relative; }
   #bc-root .bc-fx-n small { display: block; font-size: .66rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .03em; }
   #bc-root .bc-fx-n .num { position: absolute; left: -10px; top: -10px; background: #0f172a; color: #fff; border-radius: 99px; font-size: .65rem; width: 20px; height: 20px; line-height: 20px; }
   #bc-root .bc-fx-n.inicio, #bc-root .bc-fx-n.fim { border-radius: 999px; border-color: #16a34a; background: #f0fdf4; }
@@ -101,10 +128,6 @@
   #bc-root .bc-fx-dz::after { content: ""; position: absolute; inset: 3px 5px; background: #fffbeb; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
   #bc-root .bc-fx-dz div { position: absolute; inset: 22px 40px; z-index: 1; display: flex; align-items: center; justify-content: center; text-align: center; font-size: .74rem; line-height: 1.15; overflow: hidden; }
   #bc-root .bc-fx-dz .num { position: absolute; left: 50px; top: 8px; z-index: 2; background: #0f172a; color: #fff; border-radius: 99px; font-size: .65rem; width: 20px; height: 20px; line-height: 20px; text-align: center; }
-  #bc-root .bc-fx-ramos { display: flex; justify-content: center; gap: 10px; font-size: .74rem; margin: 2px 0; }
-  #bc-root .bc-fx-ramos span { background: #fff; border: 1px solid #e2e8f0; border-radius: 99px; padding: 1px 8px; }
-  #bc-root .bc-fx-ramos .s { color: #166534; } #bc-root .bc-fx-ramos .nn { color: #b91c1c; }
-  #bc-root .bc-fx-seta { text-align: center; color: #94a3b8; line-height: 1; margin: 2px 0; font-size: 1rem; }
   #bc-root .bc-ass-card { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
   #bc-root .bc-ass-card.off { opacity: .55; }
   #bc-root .bc-vazio { color: #64748b; padding: 18px; text-align: center; background: #f8fafc; border-radius: 10px; }`;
@@ -259,18 +282,85 @@
     },
 
     // ---------- Assuntos do chat ----------
+    // Destinos de cada etapa: [{para: índice, tipo: "segue"|"sim"|"nao"}]. Sem escolha, segue para a etapa de baixo.
+    ligacoes(L) {
+      const idx = {}; L.forEach((e, i) => { idx[e.id] = i; });
+      const alvo = (e, k, i) => (idx[e[k]] != null ? idx[e[k]] : (i + 1 < L.length ? i + 1 : -1));
+      const out = [];
+      L.forEach((e, i) => {
+        if (e.tipo === "fim") return;
+        if (e.tipo === "decisao") { [["sim", "sim"], ["nao", "nao"]].forEach(([k, t]) => { const j = alvo(e, k, i); if (j >= 0) out.push({ de: i, para: j, tipo: t }); }); }
+        else { const j = alvo(e, "prox", i); if (j >= 0) out.push({ de: i, para: j, tipo: "segue" }); }
+      });
+      return out;
+    },
+    // Soma o tempo do caminho principal (do Início, seguindo o Sim nas decisões), por unidade.
+    tempoTotal(L) {
+      const idx = {}; L.forEach((e, i) => { idx[e.id] = i; });
+      const soma = {}, visto = new Set();
+      let i = 0;
+      while (i >= 0 && i < L.length && !visto.has(i)) {
+        visto.add(i); const e = L[i];
+        if (e.prazo && Number(e.prazo.n) > 0 && UN_PRAZO[e.prazo.un]) soma[e.prazo.un] = (soma[e.prazo.un] || 0) + Number(e.prazo.n);
+        if (e.tipo === "fim") break;
+        const k = e.tipo === "decisao" ? "sim" : "prox";
+        i = idx[e[k]] != null ? idx[e[k]] : i + 1;
+      }
+      return ["d", "du", "h", "min"].filter((u) => soma[u]).map((u) => textoPrazo({ n: soma[u], un: u })).join(" + ");
+    },
     htmlFluxo(etapas) {
       const L = (etapas || []).filter((e) => ETAPAS[e.tipo]);
       if (!L.length) return `<div class="bc-meta" style="text-align:center">Adicione etapas para desenhar o fluxo.</div>`;
-      const num = {}; L.forEach((e, i) => { num[e.id] = i + 1; });
-      const destino = (e, k, i) => num[e[k]] ? "etapa " + num[e[k]] : (i + 2 <= L.length ? "etapa " + (i + 2) : "fim");
-      return L.map((e, i) => {
+      const atual = this.etapaAtual;
+      const nos = L.map((e, i) => {
         const t = esc(e.texto || "") || `<span class="bc-meta">(sem texto)</span>`;
-        const no = e.tipo === "decisao"
-          ? `<div class="bc-fx-dz"><span class="num">${i + 1}</span><div>${t}</div></div><div class="bc-fx-ramos"><span class="s">Sim → ${destino(e, "sim", i)}</span><span class="nn">Não → ${destino(e, "nao", i)}</span></div>`
-          : `<div class="bc-fx-n ${e.tipo}"><span class="num">${i + 1}</span><small>${ETAPAS[e.tipo].ic} ${esc(ETAPAS[e.tipo].nome)}</small>${t}</div>`;
-        return no + (i < L.length - 1 && e.tipo !== "fim" ? `<div class="bc-fx-seta">↓</div>` : i < L.length - 1 ? `<div class="bc-fx-seta" style="height:10px"></div>` : "");
+        const tempo = textoPrazo(e.prazo) ? `<span class="bc-fx-tempo">⏱ ${esc(textoPrazo(e.prazo))}</span>` : "";
+        const forma = e.tipo === "decisao"
+          ? `<div class="bc-fx-dz bc-fx-forma"><span class="num">${i + 1}</span><div>${t}</div></div>${tempo}`
+          : `<div class="bc-fx-n bc-fx-forma ${e.tipo}"><span class="num">${i + 1}</span><small>${ETAPAS[e.tipo].ic} ${esc(ETAPAS[e.tipo].nome)}</small>${t}${tempo ? "<br>" + tempo : ""}</div>`;
+        return `<div class="bc-fx-item${e.id === atual ? " on" : ""}" data-bcfxir="${esc(e.id)}" title="Clique para editar a etapa ${i + 1}">${forma}</div>`;
       }).join("");
+      const total = this.tempoTotal(L);
+      return `<svg class="bc-fx-svg" aria-hidden="true"></svg>${nos}${total ? `<div class="bc-fx-total">⏱ Tempo total estimado (caminho do Sim): <b>${esc(total)}</b></div>` : ""}`;
+    },
+    // Desenha as setas por cima dos nós, medindo onde cada um ficou.
+    desenharSetas() {
+      const box = document.getElementById("bc-fx-desenho"); if (!box || !this.assEd) return;
+      const svg = box.querySelector(".bc-fx-svg"); if (!svg) return;
+      const L = (this.assEd.etapas || []).filter((e) => ETAPAS[e.tipo]);
+      const base = box.getBoundingClientRect();
+      const formas = L.map((e) => { const it = box.querySelector(`[data-bcfxir="${CSS_ESC(e.id)}"] .bc-fx-forma`); if (!it) return null; const r = it.getBoundingClientRect(); return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, dz: e.tipo === "decisao" }; });
+      if (formas.some((f) => !f)) return;
+      const W = box.clientWidth, H = box.scrollHeight;
+      svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      const dir = Math.max(...formas.map((f) => f.x + f.w)), esq = Math.min(...formas.map((f) => f.x));
+      const COR = { segue: "#64748b", sim: "#16a34a", nao: "#dc2626" };
+      let lanesD = 0, lanesE = 0;
+      const partes = [`<defs>${Object.entries(COR).map(([k, c]) => `<marker id="bc-ah-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`).join("")}</defs>`];
+      const rot = (x, y, txt, c, anc) => `<text x="${x}" y="${y}" font-size="11" font-weight="700" fill="${c}" text-anchor="${anc || "middle"}" paint-order="stroke" stroke="#f8fafc" stroke-width="3">${txt}</text>`;
+      this.ligacoes(L).sort((a, b) => Math.abs(a.para - a.de) - Math.abs(b.para - b.de)).forEach((l) => {
+        const a = formas[l.de], b = formas[l.para], c = COR[l.tipo];
+        const linha = (d) => partes.push(`<path d="${d}" fill="none" stroke="${c}" stroke-width="1.6" marker-end="url(#bc-ah-${l.tipo})"/>`);
+        if (l.para === l.de + 1 && !(l.tipo === "nao" && formas[l.de].dz && this.ligacoes(L).some((o) => o.de === l.de && o.tipo === "sim" && o.para === l.para))) {
+          const x = a.x + a.w / 2;
+          linha(`M${x},${a.y + a.h} L${x},${b.y - 1}`);
+          if (l.tipo !== "segue") partes.push(rot(x + 6, a.y + a.h + 14, l.tipo === "sim" ? "Sim" : "Não", c, "start"));
+          return;
+        }
+        const pelaEsq = l.tipo === "nao";
+        const lane = pelaEsq ? lanesE++ : lanesD++;
+        const sy = a.y + a.h / 2, ty = b.y + Math.min(b.h / 2, 16) + (pelaEsq ? 4 : -4);
+        if (pelaEsq) {
+          const sx = a.x, tx = b.x, cx = esq - 16 - lane * 10;
+          linha(`M${sx},${sy} L${cx},${sy} L${cx},${ty} L${tx - 1},${ty}`);
+          partes.push(rot(sx - 6, sy - 5, "Não", c, "end"));
+        } else {
+          const sx = a.x + a.w, tx = b.x + b.w, cx = dir + 16 + lane * 10;
+          linha(`M${sx},${sy} L${cx},${sy} L${cx},${ty} L${tx + 1},${ty}`);
+          if (l.tipo === "sim") partes.push(rot(sx + 6, sy - 5, "Sim", c, "start"));
+        }
+      });
+      svg.innerHTML = partes.join("");
     },
     htmlAssuntos() {
       if (this.assEd) return this.htmlAssEditor();
@@ -286,6 +376,8 @@
     },
     htmlAssEditor() {
       const a = this.assEd, L = a.etapas;
+      if (!L.some((e) => e.id === this.etapaAtual)) { const sem = L.filter((e) => e.tipo !== "fim"); this.etapaAtual = sem.length ? sem[sem.length - 1].id : (L[0] && L[0].id); }
+      const atual = this.etapaAtual;
       const opcoes = (e, k) => `<option value="">Próxima etapa</option>` + L.map((x, j) => x.id === e.id ? "" : `<option value="${esc(x.id)}"${e[k] === x.id ? " selected" : ""}>${j + 1}. ${esc(ETAPAS[x.tipo].nome)}${x.texto ? ": " + esc(String(x.texto).slice(0, 30)) : ""}</option>`).join("");
       return `<div class="bc-ass-grid">
         <div>
@@ -298,16 +390,23 @@
           </div>
           <div class="bc-card">
             <h4 style="margin:0 0 4px;color:#14532d">Fluxo (etapas)</h4>
-            <div class="bc-meta">Simples: comece no Início, termine no Fim. Na Decisão, escolha para onde vai o Sim e o Não.</div>
-            <div class="bc-paleta">${Object.entries(ETAPAS).map(([k, v]) => `<button class="bc-bt" data-bcassadd="${k}">${v.ic} ${esc(v.nome)}</button>`).join("")}</div>
-            ${L.map((e, i) => `<div class="bc-etapa" data-bcetapa="${esc(e.id)}">
+            <div class="bc-meta">Comece no Início e termine no Fim. Clique numa etapa para adicionar a próxima logo abaixo dela. Na Decisão, escolha para onde vai o Sim e o Não.</div>
+            <div style="height:8px"></div>
+            ${L.map((e, i) => `<div class="bc-etapa${e.id === atual ? " atual" : ""}" data-bcetapa="${esc(e.id)}">
               <span class="n">${i + 1}</span>
               <div style="display:grid;gap:6px">
                 <div class="lin"><select data-bcetf="tipo">${Object.entries(ETAPAS).map(([k, v]) => `<option value="${k}"${e.tipo === k ? " selected" : ""}>${v.ic} ${esc(v.nome)}</option>`).join("")}</select></div>
                 <input data-bcetf="texto" maxlength="300" value="${esc(e.texto || "")}" placeholder="${esc(ETAPAS[e.tipo].dica)}">
                 ${e.tipo === "decisao" ? `<div class="lin"><label class="bc-meta">Se SIM, vai para<select data-bcetf="sim">${opcoes(e, "sim")}</select></label><label class="bc-meta">Se NÃO, vai para<select data-bcetf="nao">${opcoes(e, "nao")}</select></label></div>` : ""}
+                ${e.tipo !== "decisao" && e.tipo !== "fim" ? `<div class="lin"><label class="bc-meta">Depois, vai para<select data-bcetf="prox">${opcoes(e, "prox")}</select></label></div>` : ""}
+                ${e.tipo !== "inicio" && e.tipo !== "fim" ? `<div class="prazo bc-meta">⏱ Tempo para processar<input type="number" min="0" max="999" step="1" data-bcetf="prazo_n" value="${e.prazo && Number(e.prazo.n) > 0 ? esc(e.prazo.n) : ""}" placeholder="—"><select data-bcetf="prazo_un">${Object.entries(UN_PRAZO).map(([k, v]) => `<option value="${k}"${((e.prazo && e.prazo.un) || "du") === k ? " selected" : ""}>${v[1]}</option>`).join("")}</select></div>` : ""}
               </div>
               <div style="display:grid;gap:4px"><button class="mini" data-bcetmov="-1" title="Subir"${i === 0 ? " disabled" : ""}>↑</button><button class="mini" data-bcetmov="1" title="Descer"${i === L.length - 1 ? " disabled" : ""}>↓</button><button class="mini" data-bcetrem title="Remover" style="color:#b91c1c">✕</button></div>
+              ${e.tipo !== "fim" ? `<div class="bc-addbar">
+                <details class="bc-menu"><summary class="bc-bt add">+ Próxima etapa ▾</summary><div>${["passo", "campo", "fim"].map((k) => `<button data-bcassadd="${k}">${ETAPAS[k].ic} ${esc(ETAPAS[k].nome)}</button>`).join("")}</div></details>
+                <details class="bc-menu"><summary class="bc-bt add">+ Documento ▾</summary><div>${["doc_entrada", "doc_gerado"].map((k) => `<button data-bcassadd="${k}">${ETAPAS[k].ic} ${esc(ETAPAS[k].nome)}</button>`).join("")}</div></details>
+                <button class="bc-bt add" data-bcassadd="decisao">◆ + Decisão</button>
+              </div>` : ""}
             </div>`).join("")}
           </div>
           <div class="bc-bts"><button class="bc-bt pri" data-bcasssalvar>Salvar assunto</button><button class="bc-bt" data-bcasscancelar>Cancelar</button>
@@ -316,7 +415,12 @@
         <div class="bc-fx"><h5>Desenho do fluxo</h5><div id="bc-fx-desenho">${this.htmlFluxo(L)}</div></div>
       </div>`;
     },
-    redesenharFluxo() { const d = document.getElementById("bc-fx-desenho"); if (d && this.assEd) d.innerHTML = this.htmlFluxo(this.assEd.etapas); },
+    redesenharFluxo() { const d = document.getElementById("bc-fx-desenho"); if (d && this.assEd) { d.innerHTML = this.htmlFluxo(this.assEd.etapas); this.desenharSetas(); } },
+    marcarAtual(id) {
+      this.etapaAtual = id;
+      document.querySelectorAll("#bc-root [data-bcetapa]").forEach((x) => x.classList.toggle("atual", x.getAttribute("data-bcetapa") === id));
+      document.querySelectorAll("#bc-root [data-bcfxir]").forEach((x) => x.classList.toggle("on", x.getAttribute("data-bcfxir") === id));
+    },
     ligarAssuntos(r) {
       const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
       on("[data-bcassnovo]", () => {
@@ -336,20 +440,46 @@
       r.querySelectorAll("[data-bcetf]").forEach((el) => {
         const k = el.getAttribute("data-bcetf");
         if (k === "texto") el.oninput = () => { const e = etapaDe(el); if (e) { e.texto = el.value; this.redesenharFluxo(); } };
-        else el.onchange = () => { const e = etapaDe(el); if (!e) return; e[k] = el.value; if (k === "tipo" && e.tipo !== "decisao") { delete e.sim; delete e.nao; } k === "tipo" ? this.render() : this.redesenharFluxo(); };
+        else if (k === "prazo_n" || k === "prazo_un") el.oninput = el.onchange = () => {
+          const e = etapaDe(el); if (!e) return; const box = el.closest(".prazo");
+          const n = Number(box.querySelector('[data-bcetf="prazo_n"]').value), un = box.querySelector('[data-bcetf="prazo_un"]').value;
+          if (n > 0) e.prazo = { n: Math.min(999, Math.round(n * 10) / 10), un }; else delete e.prazo;
+          this.redesenharFluxo();
+        };
+        else el.onchange = () => {
+          const e = etapaDe(el); if (!e) return; e[k] = el.value; if (!e[k]) delete e[k];
+          if (k === "tipo") { if (e.tipo !== "decisao") { delete e.sim; delete e.nao; } if (e.tipo === "decisao" || e.tipo === "fim") delete e.prox; if (e.tipo === "inicio" || e.tipo === "fim") delete e.prazo; }
+          k === "tipo" ? this.render() : this.redesenharFluxo();
+        };
       });
+      r.querySelectorAll("[data-bcetapa]").forEach((box) => { box.addEventListener("focusin", () => this.marcarAtual(box.getAttribute("data-bcetapa"))); box.addEventListener("mousedown", () => this.marcarAtual(box.getAttribute("data-bcetapa"))); });
+      const desenho = r.querySelector("#bc-fx-desenho");
+      // mousedown: se um campo estava em edição, o change dele redesenha o fluxo antes do click (o nó clicado some).
+      if (desenho) desenho.onmousedown = (ev) => {
+        const it = ev.target.closest("[data-bcfxir]"); if (!it) return;
+        const id = it.getAttribute("data-bcfxir"), box = r.querySelector(`[data-bcetapa="${CSS_ESC(id)}"]`); if (!box) return;
+        this.marcarAtual(id);
+        box.scrollIntoView({ behavior: "smooth", block: "center" });
+        box.classList.add("alvo"); setTimeout(() => box.classList.remove("alvo"), 1500);
+        const inp = box.querySelector('[data-bcetf="texto"]'); if (inp) setTimeout(() => inp.focus({ preventScroll: true }), 350);
+      };
+      requestAnimationFrame(() => this.desenharSetas());
+      if (!this._resizeFx) { this._resizeFx = true; window.addEventListener("resize", () => { if (this.assEd) this.desenharSetas(); }); }
       on("[data-bcassadd]", (b) => {
         if (a.etapas.length >= 30) return toast("Use no máximo 30 etapas: o fluxo precisa ser simples.", "warning");
         const tipo = b.getAttribute("data-bcassadd"), nova = { id: novoId("e"), tipo, texto: "" };
-        // Entra antes do Fim, se o último for o Fim (e o novo não for outro Fim).
-        const ult = a.etapas[a.etapas.length - 1];
-        if (ult && ult.tipo === "fim" && tipo !== "fim") a.etapas.splice(a.etapas.length - 1, 0, nova); else a.etapas.push(nova);
+        // Entra logo depois da etapa em que a pessoa está.
+        const box = b.closest("[data-bcetapa]"), ref = box ? a.etapas.find((x) => x.id === box.getAttribute("data-bcetapa")) : null;
+        const i = ref ? a.etapas.indexOf(ref) : -1;
+        if (i >= 0) a.etapas.splice(i + 1, 0, nova);
+        else { const ult = a.etapas[a.etapas.length - 1]; if (ult && ult.tipo === "fim" && tipo !== "fim") a.etapas.splice(a.etapas.length - 1, 0, nova); else a.etapas.push(nova); }
+        this.etapaAtual = nova.id;
         this.render();
         setTimeout(() => { const i = document.querySelector(`[data-bcetapa="${nova.id}"] [data-bcetf="texto"]`); if (i) i.focus(); }, 30);
       });
       on("[data-bcetmov]", (b) => { const e = etapaDe(b), i = a.etapas.indexOf(e), j = i + Number(b.getAttribute("data-bcetmov")); if (i < 0 || j < 0 || j >= a.etapas.length) return; [a.etapas[i], a.etapas[j]] = [a.etapas[j], a.etapas[i]]; this.render(); });
-      on("[data-bcetrem]", (b) => { const e = etapaDe(b); if (!e) return; a.etapas = a.etapas.filter((x) => x !== e); a.etapas.forEach((x) => { if (x.sim === e.id) delete x.sim; if (x.nao === e.id) delete x.nao; }); this.render(); });
-      on("[data-bcasscancelar]", () => { this.assEd = null; this.render(); });
+      on("[data-bcetrem]", (b) => { const e = etapaDe(b); if (!e) return; a.etapas = a.etapas.filter((x) => x !== e); a.etapas.forEach((x) => { if (x.sim === e.id) delete x.sim; if (x.nao === e.id) delete x.nao; if (x.prox === e.id) delete x.prox; }); this.render(); });
+      on("[data-bcasscancelar]", () => { this.assEd = null; this.etapaAtual = null; this.render(); });
       on("[data-bcasssalvar]", (b) => this.salvarAss(b));
     },
     async gravarAss(itens) {

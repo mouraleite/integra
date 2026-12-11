@@ -76,7 +76,7 @@
         <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" id="sim-reiniciar">Reiniciar conversa</button><button type="button" class="btn btn-outline btn-sm" id="sim-fechar">Fechar</button></div></div>
       <div class="sim-aviso">🧪 Simulação: nada é enviado ao cliente. Boleto, pedidos e atendimento ficam só aqui. O chat usa a IA de verdade (com custo), sem gastar o limite diário do cliente.</div>
       <div class="sim-corpo">
-        <div class="sim-cel"><div class="sim-cel-moldura"><div class="sim-cel-notch"></div><iframe id="sim-frame" title="App do cliente" allow="microphone; autoplay"></iframe></div></div>
+        <div class="sim-cel" id="sim-cel"><div class="sim-zoom"><button type="button" data-simzoom="-1" title="Diminuir">−</button><span id="sim-zoom-v"></span><button type="button" data-simzoom="1" title="Aumentar">+</button><button type="button" data-simzoom="0" title="Ajustar à tela" style="padding:0 10px">Ajustar</button></div><div class="sim-cel-moldura" id="sim-moldura"><div class="sim-cel-notch"></div><iframe id="sim-frame" title="App do cliente" allow="microphone; autoplay"></iframe></div></div>
         <div class="sim-bast"><div class="sim-bast-tit">Bastidores do assistente</div>
           <div class="sim-log" id="sim-log"><div class="sim-vazio">Abra o assistente (balão verde) no celular ao lado e faça uma pergunta. Aqui aparece o que a IA consultou, quanto tempo levou, as respostas sugeridas e o que iria para a central.</div></div></div>
       </div></div>`;
@@ -85,6 +85,25 @@
     document.getElementById("sim-fechar").onclick = fechar;
     document.getElementById("sim-reiniciar").onclick = () => { document.getElementById("sim-log").innerHTML = `<div class="sim-vazio">Conversa reiniciada.</div>`; iniciar(); };
     window.addEventListener("message", aoMensagem);
+    // Tamanho do celular: o app roda na largura de um celular (390 px) ampliado em 120% (letras maiores), na altura
+    // toda da janela. A pessoa ajusta com − / + (fica gravado neste navegador); "Ajustar" volta para 120%.
+    const CH = "integra-sim-zoom";
+    const ajustar = () => {
+      const cel = document.getElementById("sim-cel"), mol = document.getElementById("sim-moldura"); if (!cel || !mol) return;
+      const z = Number(localStorage.getItem(CH)) || 1.2;
+      mol.style.zoom = z.toFixed(2);
+      // A altura acompanha a janela: o celular ocupa toda a altura disponível no tamanho escolhido.
+      mol.style.height = Math.max(480, Math.floor((cel.clientHeight - 44) / z)) + "px";
+      document.getElementById("sim-zoom-v").textContent = Math.round(z * 100) + "%";
+    };
+    m.querySelectorAll("[data-simzoom]").forEach((b) => { b.onclick = () => {
+      const d = Number(b.getAttribute("data-simzoom")), mol = document.getElementById("sim-moldura");
+      if (!d) localStorage.removeItem(CH);
+      else localStorage.setItem(CH, String(Math.max(0.8, Math.min(1.8, (Number(mol.style.zoom) || 1) + d * 0.1))));
+      ajustar();
+    }; });
+    window.addEventListener("resize", ajustar);
+    requestAnimationFrame(ajustar);
     iniciar();
   };
 })();

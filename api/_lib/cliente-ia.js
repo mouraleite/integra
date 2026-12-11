@@ -399,7 +399,12 @@ function textoFluxo(etapas) {
     if (e.tipo === "decisao") {
       const ir = (k) => (num[e[k]] ? "vá para a etapa " + num[e[k]] : (i + 2 <= L.length ? "siga para a etapa " + (i + 2) : "encerre"));
       t += " Se SIM, " + ir("sim") + ". Se NÃO, " + ir("nao") + ".";
+    } else if (e.tipo !== "fim" && num[e.prox] && num[e.prox] !== i + 2) {
+      t += L[num[e.prox] - 1].tipo === "fim" ? " Depois, siga para a etapa " + num[e.prox] + " (fim)." : " Depois, vá para a etapa " + num[e.prox] + ".";
     }
+    const pz = e.prazo && Number(e.prazo.n);
+    const UN = { min: ["minuto", "minutos"], h: ["hora", "horas"], du: ["dia útil", "dias úteis"], d: ["dia", "dias"] };
+    if (pz > 0 && UN[e.prazo.un]) t += " (prazo para processar: " + String(pz).replace(".", ",") + " " + UN[e.prazo.un][pz === 1 ? 0 : 1] + "; informe ao cliente quando ele perguntar)";
     return t;
   }).join("\n");
 }
