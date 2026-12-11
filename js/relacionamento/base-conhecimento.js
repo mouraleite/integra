@@ -363,29 +363,43 @@
 
     htmlMonitor() {
       const L = this.monitor;
-      const sem = L.filter((x) => x.sem_resposta && !x.tratado), irr = L.filter((x) => x.irritacao >= 2 && !x.tratado);
-      const lista = (this.filtroMon === "sem" ? sem : this.filtroMon === "irritados" ? irr : L).slice().sort((a, b) =>
-        (a.tratado - b.tratado) || (b.irritacao - a.irritacao) || (b.sem_resposta - a.sem_resposta) || String(b.ultima_msg_em).localeCompare(String(a.ultima_msg_em)));
+      const semAt = (x) => x.atendimento === "sem_atendimento";
+      const irritado = (x) => (x.irritacao || 0) >= 2 || x.sentimento === "irritado";
+      const sem = L.filter((x) => (x.sem_resposta || semAt(x)) && !x.tratado), irr = L.filter((x) => irritado(x) && !x.tratado);
+      const crit = L.filter((x) => x.auditoria === "critico" && !x.tratado), cont = L.filter((x) => x.sentimento === "contente");
+      const F = { sem, irritados: irr, criticos: crit, contentes: cont };
+      const peso = (x) => (x.auditoria === "critico" ? 2 : 0) + (semAt(x) ? 1 : 0);
+      const lista = (F[this.filtroMon] || L).slice().sort((a, b) =>
+        (a.tratado - b.tratado) || (b.irritacao - a.irritacao) || (peso(b) - peso(a)) || (b.sem_resposta - a.sem_resposta) || String(b.ultima_msg_em).localeCompare(String(a.ultima_msg_em)));
+      const SENT = { contente: "😊 Contente", neutro: "😐 Neutro", insatisfeito: "😕 Insatisfeito", irritado: "😠 Irritado" };
+      const AUD = { saudavel: ["✅ Atendimento saudável", "#15803d"], atencao: ["⚠️ Atenção no atendimento", "#b45309"], critico: ["🚨 Atendimento crítico", "#b91c1c"] };
+      const CAT = { financeiro: "Financeiro", boleto: "Boleto", quitacao: "Quitação", contrato: "Contrato", obra: "Obra", escritura: "Escritura", distrato: "Distrato", juridico: "Jurídico", venda: "Venda", outros: "Outros" };
       const u = this.ultima;
       const NIVEL = ["Calmo", "Incomodado", "Irritado", "Muito irritado"];
       const espera = (m) => m >= 60 ? Math.floor(m / 60) + "h" + String(m % 60).padStart(2, "0") : m + " min";
-      return `<p class="bc-aviso">Conversas de hoje no Dommus Conecta, lidas pela IA (Claude) a cada 2 horas no horário comercial (8h às 18h, segunda a sábado). Sem resposta = a última mensagem é do cliente há mais de 30 minutos. Só o administrador vê esta aba.
+      return `<p class="bc-aviso">Conversas de hoje no Dommus Conecta, lidas pela IA (Claude) a cada 2 horas no horário comercial (8h às 18h, segunda a sábado). Sem resposta = a última mensagem é do cliente há mais de 30 minutos; sem atendimento = a empresa ainda não respondeu nada na conversa. A auditoria avalia o atendimento da equipe (pergunta ignorada, informação financeira duvidosa, resposta mecânica), separada do humor do cliente. Só o administrador vê esta aba.
           ${u ? `<br>Última rodada: <b>${esc(dataHora(u.em))}</b> · ${u.conversas || 0} conversas, ${u.analisadas || 0} lidas pela IA${u.custo_usd ? " · custo US$ " + Number(u.custo_usd).toFixed(3) : ""}${u.erros ? " · " + u.erros + " erro(s)" : ""}` : "<br>Ainda não rodou hoje."}</p>
         <div class="bc-kpis">
           <div class="bc-kpi"><b>${L.length}</b><span>Conversas hoje</span></div>
           <div class="bc-kpi"><b style="color:#dc2626">${sem.length}</b><span>Sem resposta</span></div>
           <div class="bc-kpi"><b style="color:#ea580c">${irr.length}</b><span>Irritados</span></div>
+          <div class="bc-kpi"><b style="color:#b91c1c">${crit.length}</b><span>Atendimento crítico</span></div>
+          <div class="bc-kpi"><b style="color:#15803d">${cont.length}</b><span>Contentes</span></div>
         </div>
         <div class="bc-filtros">
           <button class="bc-filtro${this.filtroMon === "todos" ? " on" : ""}" data-bcfmon="todos">Todas</button>
           <button class="bc-filtro${this.filtroMon === "sem" ? " on" : ""}" data-bcfmon="sem">🔴 Sem resposta</button>
           <button class="bc-filtro${this.filtroMon === "irritados" ? " on" : ""}" data-bcfmon="irritados">😠 Irritados</button>
+          <button class="bc-filtro${this.filtroMon === "criticos" ? " on" : ""}" data-bcfmon="criticos">🚨 Atendimento crítico</button>
+          <button class="bc-filtro${this.filtroMon === "contentes" ? " on" : ""}" data-bcfmon="contentes">😊 Contentes</button>
           <button class="bc-bt pri" data-bcrodar style="margin-left:auto">Rodar agora</button>
         </div>
         ${lista.length ? lista.map((x) => `<div class="bc-card bc-n${x.irritacao || 0}${x.tratado ? " tratado" : ""}">
           <div><b>${esc(x.contato || "Contato")}</b> <span class="bc-meta">${esc(x.telefone || "")}${x.responsavel ? " · com " + esc(x.responsavel) : ""}${x.situacao ? " · " + esc(x.situacao) : ""} · última mensagem ${esc(dataHora(x.ultima_msg_em))} (${x.ultima_direcao === "cliente" ? "cliente" : "empresa"})</span></div>
-          <div style="margin-top:4px">${x.sem_resposta ? `<span class="bc-semresp">🔴 Sem resposta há ${espera(x.minutos_sem_resposta || 0)}</span> · ` : ""}<b>${NIVEL[x.irritacao || 0]}</b>${x.motivo ? ": " + esc(x.motivo) : ""}</div>
-          ${x.resumo ? `<div class="bc-meta" style="margin-top:4px">Assunto: ${esc(x.resumo)}</div>` : ""}
+          <div style="margin-top:4px">${semAt(x) ? `<span class="bc-semresp">⚪ Sem atendimento${x.minutos_sem_resposta ? " há " + espera(x.minutos_sem_resposta) : ""}</span> · ` : x.sem_resposta ? `<span class="bc-semresp">🔴 Sem resposta há ${espera(x.minutos_sem_resposta || 0)}</span> · ` : ""}<b>${x.sentimento ? SENT[x.sentimento] || esc(x.sentimento) : NIVEL[x.irritacao || 0]}</b>${x.motivo ? ": " + esc(x.motivo) : ""}</div>
+          ${x.prova ? `<div class="bc-meta" style="margin-top:4px;font-style:italic">“${esc(x.prova)}”</div>` : ""}
+          ${x.auditoria && AUD[x.auditoria] ? `<div style="margin-top:4px;font-size:.84rem;color:${AUD[x.auditoria][1]}">${AUD[x.auditoria][0]}${x.auditoria_motivo ? ": " + esc(x.auditoria_motivo) : ""}</div>` : ""}
+          ${x.resumo ? `<div class="bc-meta" style="margin-top:4px">${x.categoria ? "<b>" + esc(CAT[x.categoria] || x.categoria) + "</b> · " : ""}Assunto: ${esc(x.resumo)}</div>` : ""}
           ${x.sugestao ? `<div style="margin-top:4px;font-size:.86rem">👉 ${esc(x.sugestao)}</div>` : ""}
           <div class="bc-bts">${x.tratado ? `<span class="bc-meta">✅ tratado por ${esc(x.tratado_por || "")}</span>` : `<button class="bc-bt" data-bcmtrat="${esc(x.id)}">Marcar tratado</button>`}</div>
         </div>`).join("") : `<div class="bc-vazio">${L.length ? "Nada neste filtro. 🎉" : "Nenhuma conversa analisada hoje ainda. Toque em Rodar agora."}</div>`}`;

@@ -5,7 +5,17 @@
      desde a última análise (hash das mensagens).
    - Resultado na tabela conecta_monitor (só o administrador lê, Relacionamento > Base de conhecimento > Monitor).
    Rotas: conecta-monitor-rotina (cron a cada 2h no horário comercial, CRON_SECRET) e conecta-monitor
-   (POST { acao: "rodar" }, só administrador). Chaves (Dommus, Anthropic) só na Vercel. */
+   (POST { acao: "rodar" }, só administrador). Chaves (Dommus, Anthropic) só na Vercel.
+   11/12/2026, referências do projeto Sentinela (analyzer.py), adaptadas para o pós-venda:
+   - sentimento (contente, neutro, insatisfeito, irritado) além da irritação 0 a 3;
+   - atendimento sem IA: "sem_atendimento" (a empresa ainda não respondeu nada), "sem_resposta" (a última mensagem
+     é do cliente há mais de 30 min), "aguardando_cliente" e "em_dia";
+   - auditoria da conversa separada do humor do cliente: crítico (pergunta ou pedido de atendente ignorado,
+     informação financeira inventada, mensagem repetida), atenção (resposta mecânica, sem continuidade) e saudável;
+   - prova: um trecho curto copiado da conversa que justifica a nota;
+   - sugestão só depois de conferir o que a equipe já fez (para não mandar repetir o que já foi feito);
+   - proibido inventar valores, datas ou condições financeiras na sugestão.
+   As colunas novas vêm da migration 202612112000; sem ela, grava só as colunas antigas. */
 "use strict";
 const crypto = require("crypto");
 const dommus = require("../../lib/dommus");
@@ -15,6 +25,7 @@ const MODELO = "claude-opus-5-5";
 const MAX_CONVERSAS = 60;
 const LOTE = 10;
 const MIN_SEM_RESPOSTA = 30;
+const COLUNAS_NOVAS = ["sentimento", "atendimento", "auditoria", "auditoria_motivo", "categoria", "prova"];
 const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 
 const sb = () => supabaseAdmin();
@@ -59,9 +70,12 @@ function situacao(msgs, agora) {
   const L = msgs.map((m) => ({ quem: direcaoDe(m), em: quando(m.criado_em || m.data || m.data_hora), texto: textoDe(m) }))
     .filter((m) => Number.isFinite(m.em)).sort((a, b) => a.em - b.em);
   const ult = L[L.length - 1];
-  if (!ult) return { L, ultima: null, direcao: "", minutos: 0, semResposta: false };
+  if (!ult) return { L, ultima: null, direcao: "", minutos: 0, semResposta: false, atendimento: "" };
   const minutos = ult.quem === "cliente" ? Math.max(0, Math.round((agora - ult.em) / 60000)) : 0;
-  return { L, ultima: ult.em, direcao: ult.quem, minutos, semResposta: ult.quem === "cliente" && minutos >= MIN_SEM_RESPOSTA };
+  const semResposta = ult.quem === "cliente" && minutos >= MIN_SEM_RESPOSTA;
+  const empresaFalou = L.some((m) => m.quem === "empresa");
+  const atendimento = !empresaFalou ? "sem_atendimento" : semResposta ? "sem_resposta" : ult.quem === "empresa" ? "aguardando_cliente" : "em_dia";
+  return { L, ultima: ult.em, direcao: ult.quem, minutos, semResposta, atendimento };
 }
 function transcricao(L) {
   const hora = (t) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(new Date(t));
@@ -69,18 +83,42 @@ function transcricao(L) {
   while (linhas.join("\n").length > 4000 && linhas.length > 4) linhas = linhas.slice(1);
   return linhas.join("\n");
 }
+// Trecho de prova sem CPF/CNPJ, e-mail ou telefone.
+function limparProva(t) {
+  return String(t || "").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[e-mail]").replace(/\(?\d[\d.\-\/() ]{7,}\d/g, "[número]").slice(0, 200);
+}
 const hashDe = (L) => crypto.createHash("sha1").update(L.map((m) => m.quem + m.em + m.texto).join("|")).digest("hex").slice(0, 20);
 
+const SENTIMENTOS = ["contente", "neutro", "insatisfeito", "irritado"];
+const AUDITORIAS = ["saudavel", "atencao", "critico"];
+const CATEGORIAS = ["financeiro", "boleto", "quitacao", "contrato", "obra", "escritura", "distrato", "juridico", "venda", "outros"];
 const ESQUEMA = {
   type: "object", additionalProperties: false, required: ["conversas"],
-  properties: { conversas: { type: "array", items: { type: "object", additionalProperties: false, required: ["id", "irritacao", "motivo", "resumo", "sugestao"],
-    properties: { id: { type: "string" }, irritacao: { type: "integer", description: "0 calmo, 1 incomodado, 2 irritado, 3 muito irritado/ameaçando reclamar" },
-      motivo: { type: "string" }, resumo: { type: "string" }, sugestao: { type: "string" } } } } }
+  properties: { conversas: { type: "array", items: { type: "object", additionalProperties: false,
+    required: ["id", "acoes_ja_feitas", "sentimento", "irritacao", "motivo", "prova", "auditoria", "auditoria_motivo", "categoria", "resumo", "sugestao"],
+    properties: { id: { type: "string" },
+      acoes_ja_feitas: { type: "string", description: "O que a equipe já fez ou prometeu nesta conversa (rascunho para não repetir na sugestão)." },
+      sentimento: { type: "string", enum: SENTIMENTOS },
+      irritacao: { type: "integer", description: "0 calmo, 1 incomodado, 2 irritado, 3 muito irritado/ameaçando reclamar" },
+      motivo: { type: "string" }, prova: { type: "string" },
+      auditoria: { type: "string", enum: AUDITORIAS }, auditoria_motivo: { type: "string" },
+      categoria: { type: "string", enum: CATEGORIAS },
+      resumo: { type: "string" }, sugestao: { type: "string" } } } } }
 };
 const SISTEMA = "Você analisa conversas de WhatsApp entre clientes compradores de lotes e a central de relacionamento da Moura Leite Loteamentos. " +
   "Para cada conversa, devolva: irritacao (0 = calmo; 1 = incomodado ou impaciente; 2 = irritado, reclama, cobra resposta; 3 = muito irritado, ofende, ameaça Procon/Reclame Aqui/processo ou distrato), " +
   "motivo (o que deixou o cliente assim, em até 15 palavras; vazio se irritacao = 0), resumo (o assunto em uma frase curta) e sugestao (o próximo passo para a equipe, em uma frase curta e prática). " +
-  "Considere só o que está escrito; não invente fatos. Escreva em português do Brasil. Nunca copie CPF, e-mail ou números de documento no texto.";
+  "Considere só o que está escrito; não invente fatos. Escreva em português do Brasil. Nunca copie CPF, e-mail ou números de documento no texto.\n\n" +
+  "Campos e regras (siga nesta ordem):\n" +
+  "1. acoes_ja_feitas: antes de sugerir, liste o que a EMPRESA já fez ou prometeu na conversa (mandou boleto, explicou valor, pediu documento, prometeu retorno, transferiu para setor). Rascunho curto.\n" +
+  "2. sentimento do CLIENTE, pelo tom das mensagens dele: contente (agradece, elogia, resolvido), neutro (só pergunta ou informa), insatisfeito (reclama, cobra, demonstra frustração sem agressividade), irritado (agressivo, ofende, ameaça). Coerência: irritado combina com irritacao 2 ou 3; contente e neutro com irritacao 0.\n" +
+  "3. prova: um trecho curto (até 20 palavras) copiado literalmente de uma mensagem do cliente que justifica o sentimento; vazio se neutro. Tire números de documento, e-mail e telefone do trecho.\n" +
+  "4. auditoria do ATENDIMENTO da empresa, independente do humor do cliente: " +
+  "critico = o cliente perguntou algo ou pediu atendente/humano e a empresa ignorou ou respondeu outra coisa; a empresa informou valor, data, desconto ou condição financeira que parece inventada ou contraditória; mensagens automáticas repetidas sem resolver. " +
+  "atencao = a empresa respondeu de forma mecânica ou genérica, prometeu retorno e não voltou, ou a conversa parou sem encaminhamento. " +
+  "saudavel = respondeu o que foi perguntado, com próximo passo claro. Se a empresa ainda não falou, use atencao. auditoria_motivo: em até 15 palavras.\n" +
+  "5. categoria do assunto: financeiro (parcelas, valores, reajuste), boleto (2ª via, boleto não chegou), quitacao (antecipação ou quitação), contrato, obra (andamento, infraestrutura), escritura, distrato (desistência ou cancelamento), juridico (processo, Procon, advogado), venda (interesse em comprar), outros.\n" +
+  "6. sugestao: o próximo passo prático para a equipe, sem repetir o que está em acoes_ja_feitas. Nunca invente valores, datas, descontos ou condições: se precisar de um número, mande conferir no Integra/Sienge. Se o cliente está sem resposta, a sugestão é responder já, dizendo o quê.";
 
 function custo(u) {
   if (!u) return 0;
@@ -104,9 +142,13 @@ async function analisarLote(itens, api) {
   ((j && Array.isArray(j.conversas)) ? j.conversas : []).forEach((c) => {
     if (!c || !itens.some((x) => x.id === String(c.id))) return;
     const n = Math.round(Number(c.irritacao));
+    const um = (v, lista, padrao) => lista.includes(String(v || "")) ? String(v) : padrao;
     porId[String(c.id)] = {
       irritacao: n >= 0 && n <= 3 ? n : 0,
-      motivo: String(c.motivo || "").slice(0, 200), resumo: String(c.resumo || "").slice(0, 300), sugestao: String(c.sugestao || "").slice(0, 300)
+      motivo: String(c.motivo || "").slice(0, 200), resumo: String(c.resumo || "").slice(0, 300), sugestao: String(c.sugestao || "").slice(0, 300),
+      sentimento: um(c.sentimento, SENTIMENTOS, "neutro"), auditoria: um(c.auditoria, AUDITORIAS, "atencao"),
+      auditoria_motivo: String(c.auditoria_motivo || "").slice(0, 200), categoria: um(c.categoria, CATEGORIAS, "outros"),
+      prova: limparProva(c.prova)
     };
   });
   return { porId, usd: custo(r.usage) };
@@ -122,12 +164,13 @@ async function rodar(opts) {
   const o = opts || {};
   const D = o.dommus || dommus, banco = o.banco || sb(), agora = o.agora || Date.now();
   const hoje = o.hoje || hojeIso();
-  const resumo = { conversas: 0, analisadas: 0, semResposta: 0, irritados: 0, erros: 0, custo_usd: 0 };
+  const resumo = { conversas: 0, analisadas: 0, semResposta: 0, semAtendimento: 0, irritados: 0, contentes: 0, criticos: 0, erros: 0, custo_usd: 0 };
   const lista = await D.atendimentos(hoje, hoje, {});
   const ids = lista.map((a) => ({ a, id: idDe(a) })).filter((x) => x.id).slice(0, MAX_CONVERSAS);
   resumo.conversas = ids.length;
   if (!ids.length) return resumo;
-  const ant = await banco.from("conecta_monitor").select("atendimento_id, hash, irritacao, motivo, resumo, sugestao").in("atendimento_id", ids.map((x) => String(x.id)));
+  let ant = await banco.from("conecta_monitor").select("atendimento_id, hash, irritacao, motivo, resumo, sugestao, " + COLUNAS_NOVAS.join(", ")).in("atendimento_id", ids.map((x) => String(x.id)));
+  if (ant && ant.error) ant = await banco.from("conecta_monitor").select("atendimento_id, hash, irritacao, motivo, resumo, sugestao").in("atendimento_id", ids.map((x) => String(x.id)));
   const porAnt = new Map(((ant && ant.data) || []).map((x) => [String(x.atendimento_id), x]));
   const linhas = [], paraIa = [];
   // A função tem 60 s: busca as conversas de 10 em 10 e chama a IA em paralelo.
@@ -151,9 +194,12 @@ async function rodar(opts) {
       situacao: String((base.situacao && (base.situacao.nome || base.situacao.descricao)) || base.situacao_nome || base.situacao || "").slice(0, 60) || null,
       responsavel: String((base.atendente && (base.atendente.nome || base.atendente)) || base.nome_atendente || base.usuario_responsavel || "").slice(0, 120) || null,
       ultima_msg_em: new Date(st.ultima).toISOString(), ultima_direcao: st.direcao,
-      minutos_sem_resposta: st.minutos, sem_resposta: st.semResposta, hash: h
+      minutos_sem_resposta: st.minutos, sem_resposta: st.semResposta, atendimento: st.atendimento, hash: h
     };
-    if (velho && velho.hash === h) Object.assign(linha, { irritacao: velho.irritacao || 0, motivo: velho.motivo, resumo: velho.resumo, sugestao: velho.sugestao });
+    if (velho && velho.hash === h) {
+      Object.assign(linha, { irritacao: velho.irritacao || 0, motivo: velho.motivo, resumo: velho.resumo, sugestao: velho.sugestao });
+      ["sentimento", "auditoria", "auditoria_motivo", "categoria", "prova"].forEach((k) => { if (velho[k] !== undefined) linha[k] = velho[k]; });
+    }
     else paraIa.push({ id: String(id), contato: linha.contato || "", transcricao: transcricao(st.L), linha });
     linhas.push(linha);
   }
@@ -169,11 +215,22 @@ async function rodar(opts) {
       } catch (e) { resumo.erros++; console.warn("[conecta-monitor] IA: " + String(e.message || e).slice(0, 200)); }
     }));
   }
-  linhas.forEach((l) => { if (l.sem_resposta) resumo.semResposta++; if ((l.irritacao || 0) >= 2) resumo.irritados++; });
+  linhas.forEach((l) => {
+    if (l.sem_resposta) resumo.semResposta++;
+    if (l.atendimento === "sem_atendimento") resumo.semAtendimento++;
+    if ((l.irritacao || 0) >= 2 || l.sentimento === "irritado") resumo.irritados++;
+    if (l.sentimento === "contente") resumo.contentes++;
+    if (l.auditoria === "critico") resumo.criticos++;
+  });
   if (linhas.length) {
     // Sem hash quando a IA não analisou: na próxima rodada tenta de novo.
     linhas.forEach((l) => { if (l.irritacao == null && !l.analisado_em) l.hash = null; });
-    const up = await banco.from("conecta_monitor").upsert(linhas, { onConflict: "atendimento_id" });
+    let up = await banco.from("conecta_monitor").upsert(linhas, { onConflict: "atendimento_id" });
+    // Banco ainda sem a migration 202612112000: grava só as colunas antigas.
+    if (up && up.error && /column|coluna|schema cache/i.test(up.error.message || "")) {
+      const velhas = linhas.map((l) => { const c = Object.assign({}, l); COLUNAS_NOVAS.forEach((k) => delete c[k]); return c; });
+      up = await banco.from("conecta_monitor").upsert(velhas, { onConflict: "atendimento_id" });
+    }
     if (up && up.error) throw new Error(up.error.message);
   }
   resumo.custo_usd = Math.round(resumo.custo_usd * 1e5) / 1e5;
@@ -201,4 +258,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-module.exports._teste = { situacao, transcricao, hashDe, rodar, quando };
+module.exports._teste = { situacao, transcricao, hashDe, rodar, quando, limparProva, analisarLote };
