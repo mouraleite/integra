@@ -2449,7 +2449,12 @@ window.clientAppliesClausulaSuspensiva = function(client) {
     ? window.clientSinalOverdueDays(client)
     : (Number(client.sinalDaysDelay) || 0);
   const days = Math.max(Number(sinal) || 0, Number(client.sinalDaysDelay) || 0, Number(client.maxDaysDelay) || 0);
-  return days >= minDays;
+  if (days < minDays) return false;
+  // 11/12/2026 (Michelle): pagamento feito pela Webro, aguardando o repasse ou a baixa do financeiro, tem prioridade
+  // sobre a cláusula suspensiva (com a Baixa Webro registrada ou só no relatório da Webro).
+  if (typeof window.getActiveWebroBaixaOccurrence === "function" && window.getActiveWebroBaixaOccurrence(client)) return false;
+  if (typeof window.clientPagoNaWebro === "function" && window.clientPagoNaWebro(client)) return false;
+  return true;
 };
 
 window.clientShowsSuspenderAction = function(client) {
@@ -11989,7 +11994,11 @@ window.wrapAgingWithWebro = function(client, innerHtml) {
   const colenci = typeof window.colenciPixTagHtml === "function" ? window.colenciPixTagHtml(client) : "";
   if (colenci) return colenci;
   const webro = typeof window.webroAgingTagHtml === "function" ? window.webroAgingTagHtml(client) : "";
-  if (!webro) return innerHtml || "";
+  if (!webro) {
+    // Sem a Baixa Webro registrada, mas pago no relatório da Webro: mostra o pagamento (prioridade sobre a suspensiva).
+    const rel = window.WebroPagamentos && typeof window.WebroPagamentos.tagHtml === "function" ? window.WebroPagamentos.tagHtml(client) : "";
+    return rel || innerHtml || "";
+  }
   // Substitui a badge de aging: mesma forma, com tag Webro + dias de atraso
   return webro;
 };
@@ -50624,6 +50633,15 @@ window.suspenderAtualizarCampos = function() {
 };
 
 window.openSuspenderContratoModal = function(customerId, saleId) {
+  const cli = [].concat(window.rawClientList || [], window.zeroPaidList || [], window.clientList || [])
+    .find((c) => c && String(c.customerId) === String(customerId) && String(c.saleId) === String(saleId));
+  const webro = cli && typeof window.clientPagoNaWebro === "function" ? window.clientPagoNaWebro(cli) : null;
+  if (webro) {
+    const quando = webro.pagamento ? " em " + webro.pagamento.split("-").reverse().join("/") : "";
+    const msg = "Este cliente pagou pela Webro" + quando + ". " + (webro.repassado ? "A Webro já repassou: aguarde a baixa do financeiro." : "Aguarde o repasse da Webro.") + " O pagamento tem prioridade sobre a cláusula suspensiva.";
+    if (typeof window.mouraAlert === "function") window.mouraAlert(msg); else alert(msg);
+    return;
+  }
   const overlay = window.ensureSuspenderContratoModal();
   const ctx = window.suspenderContexto(customerId, saleId);
   window._suspenderContrato = ctx;
