@@ -535,6 +535,15 @@
 ]
 },
 {
+"tab": "financiamento-potencial",
+"titulo": "Financiamentos em potencial",
+"menu": "Financiamento › Financiamentos em potencial",
+"permissao": "sub_fin_finan_potencial_acessar",
+"grupos": [
+"mod_financiamento"
+]
+},
+{
 "tab": "financiamento-config",
 "titulo": "Configurações",
 "menu": "Financiamento › Configurações",

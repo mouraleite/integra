@@ -258,6 +258,7 @@ const ConfigUsersApp = {
       || savedPerms.sub_fin_finan_financiamento_acessar === true
       || savedPerms.sub_fin_finan_financiamento_visualizar === true
       || savedPerms.sub_fin_finan_financiamento_editar === true
+      || ["acessar", "visualizar", "editar"].some((a) => savedPerms["sub_fin_finan_potencial_" + a] === true)
     )) {
       savedPerms.mod_financiamento = true;
       savedPerms.sub_financiamento_geral = true;
@@ -563,6 +564,7 @@ const ConfigUsersApp = {
       name: "Financiamento", icon: "landmark", key: "mod_financiamento",
       submodules: [{ name: "Financiamento", key: "sub_financiamento_geral", actions: [
         { id: "financiamento", label: "Financiamento", permBase: "sub_fin_finan_financiamento" },
+        { id: "potencial", label: "Financiamentos em potencial", permBase: "sub_fin_finan_potencial" },
         { id: "config", label: "Configurações", permBase: "sub_financiamento_geral_config" }
       ] }]
     },

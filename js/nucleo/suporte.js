@@ -91,6 +91,7 @@
     ]},
     { id: "financiamento", label: "Financiamento", subs: [
       { id: "financiamento", label: "Financiamento" },
+      { id: "potencial", label: "Financiamentos em potencial" },
       { id: "config", label: "Configurações" }
     ]},
     { id: "juridico", label: "Jurídico", subs: [
@@ -212,6 +213,7 @@
     "condicoes-pagamento": { modulo: "comercial", subitem: "condicoes" },
     "tabelas-vigentes": { modulo: "comercial", subitem: "tabelas" },
     "comercial-black-list": { modulo: "comercial", subitem: "black_list" },
+    "financiamento-potencial": { modulo: "financiamento", subitem: "potencial" },
     "controle-comissao": { modulo: "comercial", subitem: "comissao" },
     "marketing-eventos": { modulo: "marketing", subitem: "eventos" },
     "marketing-budget": { modulo: "marketing", subitem: "budget" },
