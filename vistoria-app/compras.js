@@ -425,10 +425,33 @@
     pintar();
   }
 
+  const valorTit = (r) => (r.saldo != null && r.saldo > 0 ? r.saldo : r.amount);
+  const plural = (n, um, varios) => int(n) + " " + (n === 1 ? um : varios);
+
   function linhaTitulo(r) {
-    const quando = r.vencida ? `venceu há ${int(-r.dias)} dia${-r.dias === 1 ? "" : "s"}` : r.dias === 0 ? "vence hoje" : `vence em ${int(r.dias)} dia${r.dias === 1 ? "" : "s"}`;
-    return `<div class="ci-item"><div class="ci-item-tx"><b>${esc(r.credor || "Credor não informado")}</b><small>${esc(r.doc)}${r.numero ? " " + esc(r.numero) : ""} · título ${esc(r.id)}${r.parcela ? "/" + esc(r.parcela) : ""}</small></div>
-      <div class="ci-item-val"><b>${brlCurto(r.saldo != null && r.saldo > 0 ? r.saldo : r.amount)}</b><small class="${r.vencida ? "ruim" : "aten"}">${dataBr(r.due)} · ${quando}</small></div></div>`;
+    const quando = r.vencida ? `há ${plural(-r.dias, "dia", "dias")}` : r.dias === 0 ? "hoje" : `em ${plural(r.dias, "dia", "dias")}`;
+    return `<div class="cx-it">
+      <span class="cx-dot ${r.vencida ? "ruim" : "aten"}"></span>
+      <div class="cx-it-tx"><b>${esc(r.credor || "Credor não informado")}</b><small>${esc(r.doc)}${r.numero ? " " + esc(r.numero) : ""} · vence ${dataBr(r.due)}</small></div>
+      <div class="cx-it-val"><b>${brlCurto(valorTit(r))}</b><small class="${r.vencida ? "ruim" : "aten"}">${r.vencida ? "venceu " : "vence "}${quando}</small></div>
+    </div>`;
+  }
+
+  /** Barra do prazo médio de pagamento com a marca da política. */
+  function barraPrazo(g, r, alvo) {
+    const v = r.pag;
+    const max = Math.max(alvo * 1.6, v || 0, 1);
+    const pct = v == null ? 0 : Math.min(100, (v / max) * 100);
+    const marca = Math.min(100, (alvo / max) * 100);
+    const ok = v != null && v >= alvo;
+    return `<div class="cx-pz">
+      <div class="cx-pz-top">
+        <span class="cx-pz-g">${g}<small>${plural(r.n, "nota", "notas")}</small></span>
+        <span class="cx-pz-v ${v == null ? "" : ok ? "bom" : "aten"}">${v == null ? "sem pagamento" : dias1(v).replace(" d", " dias")}</span>
+      </div>
+      <div class="cx-pz-barra"><i class="${ok ? "bom" : "aten"}" style="width:${pct.toFixed(1)}%"></i><em style="left:${marca.toFixed(1)}%"></em></div>
+      <div class="cx-pz-rod"><span>Lançamento em ${dias1(r.lanc).replace(" d", " dias")}</span><span>política ${alvo} dias</span></div>
+    </div>`;
   }
 
   function pintarInicio() {
@@ -437,54 +460,68 @@
     const hora = ini.em ? new Date(ini.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
     const pend = ini.pend || [];
     const venc = pend.filter((r) => r.vencida), avenc = pend.filter((r) => !r.vencida);
-    const soma = (l) => l.reduce((s, r) => s + (r.saldo != null && r.saldo > 0 ? r.saldo : r.amount), 0);
-    const carregandoTx = `<div class="carregando pequeno"><div class="giro"></div>Buscando no Sienge…</div>`;
+    const soma = (l) => l.reduce((s, r) => s + valorTit(r), 0);
+    const esqueleto = `<div class="cx-esq"><i></i><i></i><i></i></div>`;
+    const mesesOpc = IND().meses(ymd(new Date()).slice(0, 7), 6).reverse();
 
+    // Contas a pagar
     let blocoPend;
     if (ini.pend) {
       const lista = ini.ver === "vencidas" ? venc : ini.ver === "avencer" ? avenc : null;
-      blocoPend = `<div class="ci-pend">
-          <button type="button" class="ci-pend-b ${venc.length ? "ruim" : "ok"}${ini.ver === "vencidas" ? " on" : ""}" data-ver="vencidas"><b>${int(venc.length)}</b><span>vencidas</span><small>${brlCurto(soma(venc))}</small></button>
-          <button type="button" class="ci-pend-b ${avenc.length ? "aten" : "ok"}${ini.ver === "avencer" ? " on" : ""}" data-ver="avencer"><b>${int(avenc.length)}</b><span>vencem em 7 dias</span><small>${brlCurto(soma(avenc))}</small></button>
-        </div>
-        ${lista ? `<div class="card ci-lista">${lista.slice(0, 60).map(linhaTitulo).join("") || `<p class="rk-vazio">Nada aqui. 👍</p>`}${lista.length > 60 ? `<p class="muted">+ ${int(lista.length - 60)} títulos</p>` : ""}</div>` : ""}`;
-    } else blocoPend = ini.carregando ? carregandoTx : `<p class="cp-erro">${esc(ini.erroPend)}</p>`;
+      const tile = (id, rot, l, cls) => `<button type="button" class="cx-tile ${l.length ? cls : "zero"}${ini.ver === id ? " on" : ""}" data-ver="${id}">
+          <span class="cx-tile-rot">${rot}</span><b>${brlCurto(soma(l))}</b><small>${l.length ? plural(l.length, "título", "títulos") : "nenhum título"}</small></button>`;
+      blocoPend = `<div class="cx-tiles">${tile("vencidas", "Vencidas", venc, "ruim")}${tile("avencer", "Próximos 7 dias", avenc, "aten")}</div>
+        ${lista ? `<div class="cx-lista">${lista.slice(0, 60).map(linhaTitulo).join("") || `<p class="cx-vazio">Nenhum título aqui.</p>`}${lista.length > 60 ? `<p class="cx-vazio">+ ${int(lista.length - 60)} títulos</p>` : ""}</div>` : ""}`;
+    } else blocoPend = ini.carregando ? esqueleto : `<p class="cx-erro">${esc(ini.erroPend)}</p>`;
 
+    // Prazos das notas
     let blocoInd;
     if (ini.docs) {
-      const linhas = IND().GRUPOS.map((g) => {
-        const r = IND().resumo(ini.docs.filter((d) => d.grupo === g));
-        const alvo = ini.pol.grupos[g].prazo;
-        const cor = r.pag == null ? "" : r.pag >= alvo ? "bom" : "ruim";
-        return `<div class="ci-lin"><div class="ci-lin-g"><b>${g}</b><small>${int(r.n)} nota${r.n === 1 ? "" : "s"}</small></div>
-          <div class="ci-lin-v"><small>Lançamento</small><strong>${dias1(r.lanc)}</strong></div>
-          <div class="ci-lin-v ${cor}"><small>Pagamento</small><strong>${dias1(r.pag)}</strong><em>meta ${alvo} d</em></div></div>`;
-      }).join("");
+      const barras = IND().GRUPOS.map((g) => barraPrazo(g, IND().resumo(ini.docs.filter((d) => d.grupo === g)), ini.pol.grupos[g].prazo)).join("");
       const antes = ini.docs.filter((d) => d.antes).sort((a, b) => b.diasAntes - a.diasAntes);
       const credores = [...new Set(antes.map((d) => d.credor || "—"))].sort((a, b) => a.localeCompare(b, "pt-BR"));
       if (ini.credor && credores.indexOf(ini.credor) < 0) ini.credor = "";
       const vis = ini.credor ? antes.filter((d) => (d.credor || "—") === ini.credor) : antes;
       const aberto = ini.ver === "antes";
-      blocoInd = `<div class="card ci-ind">${linhas}</div>
-        ${antes.length ? `<button type="button" class="ci-alerta${aberto ? " on" : ""}" data-ver="antes"><span>⚠️</span><span><b>${int(antes.length)} nota${antes.length === 1 ? "" : "s"} paga${antes.length === 1 ? "" : "s"} antes do mínimo</b><small>7 dias úteis após o lançamento · toque para ver</small></span><i>${aberto ? "▴" : "▾"}</i></button>`
-          : `<div class="ci-ok">✓ Nenhuma nota paga antes do mínimo de 7 dias úteis.</div>`}
-        ${aberto && antes.length ? `<div class="card ci-lista">
-          ${credores.length > 1 ? `<select id="ci-credor" class="ci-sel"><option value="">Todos os credores (${credores.length})</option>${credores.map((c) => `<option value="${esc(c)}" ${c === ini.credor ? "selected" : ""}>${esc(c)} (${antes.filter((d) => (d.credor || "—") === c).length})</option>`).join("")}</select>` : ""}
-          ${vis.map((d) => `<div class="ci-item"><div class="ci-item-tx"><b>${esc(d.credor || "—")}</b><small>${esc(d.grupo)} ${esc(d.numero || d.doc)} · lançada ${dataBr(d.registered)} · paga ${dataBr(d.pago1)}</small></div>
-            <div class="ci-item-val"><b>${brlCurto(d.valor)}</b><small class="ruim">${int(d.diasAntes)} dia${d.diasAntes === 1 ? "" : "s"} antes</small></div></div>`).join("")}
+      blocoInd = `${barras}
+        ${antes.length ? `<button type="button" class="cx-alerta${aberto ? " on" : ""}" data-ver="antes">
+            <span class="cx-alerta-ic">!</span><span class="cx-alerta-tx"><b>${plural(antes.length, "nota paga", "notas pagas")} antes do mínimo</b><small>Menos de 7 dias úteis após o lançamento</small></span><i>${aberto ? "Ocultar" : "Ver"}</i></button>`
+          : `<div class="cx-ok">Nenhuma nota paga antes do mínimo.</div>`}
+        ${aberto && antes.length ? `<div class="cx-lista">
+          ${credores.length > 1 ? `<select id="ci-credor" class="cx-sel"><option value="">Todos os credores (${credores.length})</option>${credores.map((c) => `<option value="${esc(c)}" ${c === ini.credor ? "selected" : ""}>${esc(c)} (${antes.filter((d) => (d.credor || "—") === c).length})</option>`).join("")}</select>` : ""}
+          ${vis.map((d) => `<div class="cx-it"><span class="cx-dot ruim"></span><div class="cx-it-tx"><b>${esc(d.credor || "—")}</b><small>${esc(d.grupo)} ${esc(d.numero || d.doc)} · lançada ${dataBr(d.registered)} · paga ${dataBr(d.pago1)}</small></div>
+            <div class="cx-it-val"><b>${brlCurto(d.valor)}</b><small class="ruim">${plural(d.diasAntes, "dia", "dias")} antes</small></div></div>`).join("")}
         </div>` : ""}`;
-    } else blocoInd = ini.carregando ? carregandoTx : `<p class="cp-erro">${esc(ini.erroInd)}</p>`;
+    } else blocoInd = ini.carregando ? esqueleto : `<p class="cx-erro">${esc(ini.erroInd)}</p>`;
 
-    const mesesOpc = IND().meses(ymd(new Date()).slice(0, 7), 6).reverse();
     raiz.innerHTML = `
-      <div class="vd-barra"><span>📍 ${esc(escopo())}</span><button type="button" id="ci-atualizar">${ini.carregando ? "Atualizando…" : "Atualizar"}</button></div>
-      <h3 class="ci-h">Pendências da área <small>títulos a pagar</small></h3>
-      ${blocoPend}
-      <h3 class="ci-h">Prazos das notas <select id="ci-mes" class="ci-mes">${mesesOpc.map((m) => `<option value="${m}" ${m === ini.mes ? "selected" : ""}>${nomeMes(m)}</option>`).join("")}</select></h3>
-      ${blocoInd}
-      <button type="button" class="ci-link" id="ci-pedidos"><span>📦</span><span>Pedidos de compra sem nota</span><i>›</i></button>
-      <details class="rk-regra"><summary>Como é calculado</summary>
-        Notas lançadas no Sienge no mês. Lançamento = dias da emissão até o lançamento. Pagamento = dias da emissão até o 1º pagamento (meta da política: ${ini.pol ? `NFE ${ini.pol.grupos.NFE.prazo}, NFS ${ini.pol.grupos.NFS.prazo}, NFJ ${ini.pol.grupos.NFJ.prazo}` : "NFE 30, NFS 15, NFJ 15"} dias). Antes do mínimo = pago antes do calendário de Compras › Configurações (7 dias úteis após o lançamento). Pendências = títulos a pagar sem pagamento, vencidos ou vencendo nos próximos 7 dias.${hora ? " Atualizado às " + hora + "." : ""}
+      <div class="cx-hero">
+        <div class="cx-hero-top">
+          <div><small>Compras</small><b>${esc(escopo())}</b></div>
+          <button type="button" class="cx-hero-at" id="ci-atualizar" aria-label="Atualizar">${ini.carregando ? "…" : "↻"}</button>
+        </div>
+        <div class="cx-hero-num">
+          <div><span>Em aberto até 7 dias</span><b>${ini.pend ? brlCurto(soma(pend)) : "—"}</b><small>${ini.pend ? plural(pend.length, "título", "títulos") : ""}</small></div>
+          <div><span>Notas em ${nomeMes(ini.mes)}</span><b>${ini.docs ? int(ini.docs.length) : "—"}</b><small>${ini.docs ? brlCurto(ini.docs.reduce((t, d) => t + (Number(d.valor) || 0), 0)) : ""}</small></div>
+        </div>
+        <div class="cx-hero-rod">${ini.carregando ? "Atualizando com o Sienge…" : hora ? "Atualizado às " + hora : ""}</div>
+      </div>
+
+      <section class="cx-sec">
+        <div class="cx-sec-h"><div><b>Contas a pagar da área</b><small>Toque para ver os títulos</small></div></div>
+        ${blocoPend}
+      </section>
+
+      <section class="cx-sec">
+        <div class="cx-sec-h"><div><b>Prazo de pagamento das notas</b><small>Dias da emissão até o pagamento</small></div>
+          <select id="ci-mes" class="cx-mes">${mesesOpc.map((m) => `<option value="${m}" ${m === ini.mes ? "selected" : ""}>${nomeMes(m)}</option>`).join("")}</select></div>
+        ${blocoInd}
+      </section>
+
+      <button type="button" class="cx-link" id="ci-pedidos"><span class="cx-link-ic">📦</span><span class="cx-link-tx"><b>Pedidos de compra sem nota</b><small>Autorizados e ainda não atendidos</small></span><i>›</i></button>
+
+      <details class="cx-regra"><summary>Como é calculado</summary>
+        Notas lançadas no Sienge no mês escolhido. A barra mostra a média de dias entre a emissão e o 1º pagamento; o traço é o prazo da política (${ini.pol ? `NFE ${ini.pol.grupos.NFE.prazo}, NFS ${ini.pol.grupos.NFS.prazo} e NFJ ${ini.pol.grupos.NFJ.prazo} dias` : "NFE 30, NFS 15 e NFJ 15 dias"}): verde quando paga no prazo da política, laranja quando paga antes. "Antes do mínimo" = pago antes do calendário de Compras › Configurações. Contas a pagar = títulos sem pagamento, vencidos ou vencendo nos próximos 7 dias.
       </details>`;
 
     raiz.querySelector("#ci-atualizar").onclick = () => carregarInicio(true);
