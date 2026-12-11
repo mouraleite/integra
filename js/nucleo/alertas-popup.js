@@ -131,16 +131,6 @@ const AlertasPopupApp = {
         <div class="apa-item"><strong>110880 · Fornecedor exemplo</strong><span>Vence em 12/11/2026 · sem lote atual</span></div>`
     },
     {
-      id: "home-office",
-      nome: "Home office de amanhã",
-      quando: "No login, no dia anterior ao home office da pessoa. Uma vez para aquela data.",
-      logica: "A escala é segunda, quinta e sexta, em rodízio de três semanas. Feriado nesse dia passa para a quarta. Se alguém do time está ausente naquele dia, ninguém fica de home office e o aviso não abre.",
-      quem: "Letícia, Michelle ou Lucélia, somente quando o próximo dia da escala é o dela.",
-      titulo: "Home office",
-      corpo: `<p>Amanhã, quinta-feira 05/11/2026, você fica em home office.</p>
-        <p>O almoço é das <strong>12h30–13h42</strong>.</p>`
-    },
-    {
       id: "ponto-sexta",
       nome: "Pendências no cartão de ponto",
       quando: "No login, na sexta-feira. Se a sexta for feriado, no dia útil anterior. Só nesse dia. Ciente dispensa o restante do dia, inclusive depois de Ctrl+F5 ou em outro computador.",
@@ -303,7 +293,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "home-office"],
+  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,

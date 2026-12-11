@@ -860,8 +860,9 @@ const HomeDashboard = {
     }
     const pintar = () => {
       const eu = escala.chaveNome(user && (user.name || user.nome));
-      box.style.display = "block";
-      box.innerHTML = escala.htmlHome(eu);
+      const html = escala.htmlHome(eu);
+      box.style.display = html ? "block" : "none";
+      box.innerHTML = html;
     };
     if (escala.state && escala.state.pronto) pintar();
     else if (typeof escala.carregar === "function") escala.carregar().then(pintar).catch(() => {});

@@ -5707,9 +5707,6 @@ async function processSuccessfulLogin(loggedUser) {
       if (window.GerarPagamentoApp && typeof window.GerarPagamentoApp.agendarConferenciaLotes === "function") {
         window.GerarPagamentoApp.agendarConferenciaLotes();
       }
-      if (window.EscalaHomeOffice && typeof window.EscalaHomeOffice.avisar === "function") {
-        window.EscalaHomeOffice.avisar();
-      }
       if (window.FinanciamentoApp && typeof window.FinanciamentoApp.agendarAlertaEsteira === "function") {
         window.FinanciamentoApp.agendarAlertaEsteira();
       }

@@ -14494,3 +14494,58 @@ tr.oan-plano-clic:hover td { background: #e7f6ee !important; }
 .fcnd-mini { font-size:.74rem; color:#64748b; white-space:nowrap; }
 .fcnd-vazio { text-align:center; padding:28px !important; color:#64748b; }
 @media (max-width:1100px) { .fcnd-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+
+/* Férias e ausências do time (substitui a escala de home office) */
+.aus-page { display:flex; flex-direction:column; gap:14px; }
+.aus-intro { margin:0; font-size:.85rem; color:#64748b; }
+.aus-kpis { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.aus-kpi { display:flex; align-items:center; gap:12px; background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; }
+.aus-kpi > span { font-size:1.5rem; }
+.aus-kpi b { display:block; font-size:1.4rem; color:#0f172a; line-height:1.1; }
+.aus-kpi small { display:block; font-size:.78rem; font-weight:600; color:#475569; }
+.aus-kpi em { display:block; font-style:normal; font-size:.72rem; color:#94a3b8; }
+.aus-card { padding:14px 16px; }
+.aus-card h4 { margin:0 0 10px; font-size:.95rem; color:#1e293b; }
+.aus-card-hd { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
+.aus-card-hd h4 { margin:0; }
+.aus-form { display:grid; grid-template-columns:2fr 1.3fr 1fr 1fr 2fr auto; gap:10px; align-items:end; }
+.aus-form label { display:flex; flex-direction:column; gap:4px; font-size:.72rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:.03em; }
+.aus-form input, .aus-form select { height:36px; border:1px solid #cbd5e1; border-radius:8px; padding:0 10px; font:inherit; font-size:.85rem; text-transform:none; letter-spacing:0; color:#0f172a; background:#fff; }
+.aus-form .btn { height:36px; display:inline-flex; align-items:center; gap:6px; }
+.aus-form .btn svg { width:15px; height:15px; }
+.aus-status { margin:8px 0 0; font-size:.82rem; min-height:1em; }
+.aus-status.is-ok { color:#105436; }
+.aus-status.is-erro { color:#b42318; }
+.aus-cal { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; }
+.aus-cal-h { font-size:.72rem; font-weight:700; color:#64748b; text-transform:uppercase; text-align:center; }
+.aus-dia { min-height:62px; border:1px solid #e2e8f0; border-radius:8px; padding:5px 6px; display:flex; flex-direction:column; gap:3px; background:#fff; }
+.aus-dia.is-hoje { border-color:#1e7d52; box-shadow:0 0 0 2px rgba(30,125,82,.15); }
+.aus-dia.is-passado { opacity:.5; }
+.aus-dia.is-feriado { background:#f8fafc; }
+.aus-dia-n { font-size:.72rem; font-weight:700; color:#475569; }
+.aus-fer { font-size:.68rem; color:#94a3b8; font-style:italic; }
+.aus-tag, .aus-chip { display:inline-block; border-radius:999px; padding:1px 8px; font-size:.72rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.aus-m-ferias { background:#dbeafe; color:#1d4ed8; }
+.aus-m-atestado { background:#ffedd5; color:#c2410c; }
+.aus-m-dayoff { background:#f3e8ff; color:#7e22ce; }
+.aus-m-emenda { background:#fef9c3; color:#a16207; }
+.aus-m-licenca { background:#fce7f3; color:#be185d; }
+.aus-m-outro { background:#f1f5f9; color:#334155; }
+.aus-abas { display:flex; gap:6px; }
+.aus-aba { border:1px solid #e2e8f0; background:#fff; border-radius:999px; padding:4px 12px; font:inherit; font-size:.78rem; cursor:pointer; color:#334155; }
+.aus-aba.is-on { background:#1e7d52; border-color:#1e7d52; color:#fff; }
+.aus-pessoa { display:flex; align-items:center; gap:8px; }
+.aus-av { width:26px; height:26px; border-radius:50%; background:#1e7d52; color:#fff; font-size:.68rem; font-weight:700; display:grid; place-items:center; flex:none; }
+.aus-uteis { display:block; font-size:.7rem; color:#94a3b8; }
+.aus-st { display:inline-block; border-radius:999px; padding:2px 9px; font-size:.72rem; font-weight:700; font-style:normal; white-space:nowrap; }
+.aus-st-agora { background:#fdecec; color:#b42318; }
+.aus-st-breve { background:#fff4e0; color:#b45309; }
+.aus-st-fim { background:#f1f5f9; color:#64748b; }
+.aus-l-fim { opacity:.65; }
+.aus-obs { font-size:.78rem; color:#64748b; white-space:normal; }
+.aus-vazio { text-align:center; padding:22px !important; color:#64748b; }
+.aus-home { display:flex; flex-direction:column; gap:6px; padding-bottom:8px; }
+.aus-home-it { display:flex; align-items:center; gap:10px; font-size:.85rem; color:#334155; padding:6px 8px; border-radius:8px; background:#f8fafc; }
+.aus-home-it.is-eu { background:#effaf4; }
+.aus-home-it em { margin-left:auto; }
+@media (max-width:1100px) { .aus-form { grid-template-columns:1fr 1fr; } }
