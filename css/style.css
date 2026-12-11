@@ -14685,3 +14685,17 @@ a.pc-arq:hover { border-color: #105436; }
 .mapa-chip-x { padding: 0 7px; color: #94a3b8; border-left: 1px solid #e2e8f0 !important; }
 .mapa-chip-x:hover { color: #b91c1c; background: #fef2f2; }
 @media (max-width: 760px) { .mapa-det { grid-template-columns: 1fr; } }
+
+/* 11/12/2026: contratos do cônjuge (aba Cônjuge e Outros Contratos). */
+.conj-tit { margin: 0 0 10px; font-size: .95rem; color: var(--color-primary); border-bottom: 1px solid var(--color-border); padding-bottom: 5px; }
+.conj-tabela-wrap { overflow-x: auto; }
+.conj-tabela { font-size: .84rem; width: 100%; }
+.conj-tabela th, .conj-tabela td { padding: 8px; white-space: nowrap; }
+.conj-tabela .is-center { text-align: center; }
+.conj-tabela .is-right { text-align: right; }
+.conj-quit { display: block; font-size: .7rem; color: #64748b; margin-top: 2px; }
+.conj-venc { color: #b91c1c; font-weight: 700; }
+.conj-vazio { font-size: .85rem; color: var(--color-text-muted); }
+.conj-outros { border-top: 2px dashed #cbd5e1; padding-top: 14px; }
+.conj-sep { display: inline-flex; align-items: center; gap: 6px; background: #fdf2f8; color: #9d174d; border: 1px solid #fbcfe8; border-radius: 999px; padding: 4px 12px; font-size: .8rem; font-weight: 700; margin-bottom: 10px; }
+.conj-corpo { font-size: .85rem; color: var(--color-text-muted); }

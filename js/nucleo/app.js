@@ -16091,6 +16091,84 @@ function hideGlobalFichaLoader() {
   if (el) el.style.display = "none";
 }
 
+/* 11/12/2026: contratos do cônjuge (aba Cônjuge e Outros Contratos). Acha o cliente do cônjuge no espelho do Sienge
+   (sienge_customers, pelo CPF) e lê os títulos dele como na ficha: receivable-bills + extrato, com a situação do score. */
+const _conjugeCache = {};
+function escapeHtmlSafe(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+window.contratosDoConjuge = function(cpf) {
+  const doc = String(cpf || "").replace(/\D/g, "");
+  if (!doc) return Promise.resolve({ ids: [], contratos: [] });
+  if (_conjugeCache[doc]) return _conjugeCache[doc];
+  _conjugeCache[doc] = (async () => {
+    let ids = [];
+    try {
+      if (window.sb) {
+        const col = doc.length === 14 ? "cnpj" : "cpf";
+        const r = await window.sb.from("sienge_customers").select("id, name").eq(col, doc).limit(5);
+        ids = ((r && r.data) || []).map((x) => ({ id: x.id, nome: x.name }));
+      }
+    } catch (e) { ids = []; }
+    const contratos = [];
+    for (const c of ids) {
+      const [billsRes, finRes] = await Promise.all([
+        SiengeApiService.getReceivableBills(c.id).catch(() => ({ results: [] })),
+        SiengeApiService.getCustomerFinancialStatements(c.id).catch(() => ({ results: [] }))
+      ]);
+      const rbs = (billsRes && billsRes.results) || [];
+      const deb = ((finRes && finRes.results) || []).flatMap((x) => x.billsReceivable || []);
+      const score = window.ScoreCliente && typeof ScoreCliente.contratosDoSienge === "function" ? ScoreCliente.contratosDoSienge(deb, rbs) : [];
+      const hoje = new Date().toISOString().slice(0, 10);
+      rbs.forEach((rb) => {
+        const doc2 = String(rb.documentId || "").trim();
+        if (doc2 && doc2 !== "CT") return;
+        const id = String(rb.receivableBillId);
+        const d = deb.find((x) => String(x.billReceivableId || x.receivableBillId) === id) || {};
+        const inst = d.installments || [];
+        const due = d.dueInstallments || inst.filter((i) => !i.receipts || !i.receipts.length);
+        const paid = d.paidInstallments || inst.filter((i) => i.receipts && i.receipts.length);
+        const venc = due.filter((i) => i.dueDate && String(i.dueDate).slice(0, 10) < hoje);
+        const sc = score.find((k) => String(k.titulo) === id) || {};
+        contratos.push({
+          clienteId: c.id, clienteNome: c.nome, titulo: id, unidade: rb.unityName || sc.unidade || "",
+          emissao: String(rb.issueDate || "").slice(0, 10), quitadoEm: String(rb.payOffDate || "").slice(0, 10),
+          situacao: sc.situacao || (rb.payOffDate ? "quitado" : venc.length ? "inadimplente" : "adimplente"),
+          subJudice: !!rb.subjudice, pagas: paid.length, vencidas: venc.length, aVencer: due.length - venc.length,
+          saldo: due.reduce((t, i) => t + (Number(i.currentBalance) || 0), 0)
+        });
+      });
+    }
+    return { ids, contratos };
+  })().catch(() => { delete _conjugeCache[doc]; return { ids: [], contratos: [], erro: true }; });
+  return _conjugeCache[doc];
+};
+window.conjugeContratosHtml = function(r, nome, compacto) {
+  const esc = escapeHtmlSafe;
+  if (!r || r.erro) return `<span class="conj-vazio">Não foi possível buscar os contratos do cônjuge agora.</span>`;
+  if (!r.ids.length) return `<span class="conj-vazio">O cônjuge não está cadastrado como cliente no Sienge.</span>`;
+  if (!r.contratos.length) return `<span class="conj-vazio">O cônjuge não tem contrato de lote no Sienge.</span>`;
+  const SIT = { quitado: ["Quitado", "badge-success"], adimplente: ["Em dia", "badge-info"], inadimplente: ["Em atraso", "badge-danger"], distratado: ["Distrato", "badge-secondary"] };
+  const br = (iso) => (iso ? iso.split("-").reverse().join("/") : "—");
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const linhas = r.contratos.map((k) => {
+    const st = k.subJudice ? ["Sub judice", "badge-warning"] : (SIT[k.situacao] || [k.situacao, "badge-secondary"]);
+    return `<tr>
+      <td><strong>${esc(k.titulo)}</strong></td>
+      <td>${esc(k.unidade || "—")}</td>
+      <td class="is-center">${br(k.emissao)}</td>
+      <td class="is-center"><span class="badge ${st[1]}">${esc(st[0])}</span>${k.quitadoEm ? `<small class="conj-quit">em ${br(k.quitadoEm)}</small>` : ""}</td>
+      <td class="is-center">${k.pagas}</td>
+      <td class="is-center${k.vencidas ? " conj-venc" : ""}">${k.vencidas}</td>
+      <td class="is-center">${k.aVencer}</td>
+      <td class="is-right">${k.situacao === "quitado" ? "—" : brl(k.saldo)}</td>
+      <td class="is-center"><button type="button" class="btn btn-outline btn-sm" onclick="viewCustomerCard(${Number(k.clienteId)}, ${Number(k.titulo)})">Abrir ficha</button></td>
+    </tr>`;
+  }).join("");
+  return `${compacto ? "" : `<h4 class="conj-tit">Contratos do cônjuge${nome ? " · " + esc(nome) : ""}</h4>`}
+    <div class="conj-tabela-wrap"><table class="custom-table conj-tabela">
+      <thead><tr><th>Título</th><th>Unidade</th><th class="is-center">Venda</th><th class="is-center">Situação</th><th class="is-center">Pagas</th><th class="is-center">Vencidas</th><th class="is-center">A vencer</th><th class="is-right">Saldo</th><th></th></tr></thead>
+      <tbody>${linhas}</tbody></table></div>`;
+};
+
 async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
   if (typeof window.currentUserCanViewCustomer === "function" && !window.currentUserCanViewCustomer(customerId)) {
     alert("Você só pode visualizar clientes atribuídos à sua carteira.");
@@ -16817,35 +16895,11 @@ function formatCpfCnpj(val) {
       `;
       // Buscar contratos do cônjuge
       if (sp.cpf) {
-        SiengeApiService.getCurrentDebitBalance(sp.cpf).then(debitRes => {
+        window.contratosDoConjuge(sp.cpf).then((r) => {
            const container = document.getElementById("spouse-contracts-container");
            if (!container) return;
-           if (debitRes && debitRes.results && debitRes.results.length > 0) {
-              let tableRows = debitRes.results.map(r => `
-                <tr>
-                  <td style="padding: 8px;">${r.billReceivableId || r.documentId || 'N/D'}</td>
-                  <td style="padding: 8px; text-align: center;">${r.paidInstallments || 0}</td>
-                  <td style="padding: 8px; text-align: center;">${r.dueInstallments || 0}</td>
-                  <td style="padding: 8px; text-align: center;">${r.payableInstallments || 0}</td>
-                </tr>
-              `).join('');
-              container.innerHTML = `
-                <h4 style="margin-bottom: 10px; font-size: 0.95rem; color: var(--color-primary); border-bottom: 1px solid var(--color-border); padding-bottom: 5px;">Contratos Vinculados ao Cônjuge (Extrato de Débitos)</h4>
-                <table class="custom-table" style="font-size: 0.85rem; width: 100%;">
-                  <thead style="background: rgba(0,0,0,0.02);">
-                    <tr>
-                      <th style="padding: 8px;">Título/Documento</th>
-                      <th style="padding: 8px; text-align: center;">Parc. Pagas</th>
-                      <th style="padding: 8px; text-align: center;">Parc. Vencidas</th>
-                      <th style="padding: 8px; text-align: center;">Parc. A Vencer</th>
-                    </tr>
-                  </thead>
-                  <tbody>${tableRows}</tbody>
-                </table>
-              `;
-           } else {
-              container.innerHTML = `<span style="font-size: 0.85rem; color: var(--color-text-muted);">Não foram encontrados outros contratos vinculados a este CPF no momento.</span>`;
-           }
+           container.innerHTML = window.conjugeContratosHtml(r, sp.name);
+           if (window.lucide) lucide.createIcons();
         });
       } else {
          const container = document.getElementById("spouse-contracts-container");
@@ -17873,6 +17927,19 @@ function formatCpfCnpj(val) {
         });
         
         setTimeout(() => lucide.createIcons(), 100);
+      }
+      // 11/12/2026: lotes do cônjuge, separados dos do cliente.
+      const spOutros = (AppState.customers[customerId] || {}).spouse;
+      if (spOutros && spOutros.cpf) {
+        const box = document.createElement("div");
+        box.className = "conj-outros";
+        box.innerHTML = `<div class="conj-sep"><i data-lucide="heart-handshake" style="width:16px;height:16px"></i> Lotes do cônjuge · ${escapeHtmlSafe(spOutros.name || "")}</div><div class="conj-corpo">Buscando os contratos do cônjuge…</div>`;
+        otherContractsContainer.appendChild(box);
+        window.contratosDoConjuge(spOutros.cpf).then((r) => {
+          if (!box.isConnected) return;
+          box.querySelector(".conj-corpo").innerHTML = window.conjugeContratosHtml(r, spOutros.name, true);
+          if (window.lucide) lucide.createIcons();
+        });
       }
     }
     
