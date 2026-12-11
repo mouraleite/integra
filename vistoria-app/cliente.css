@@ -300,6 +300,7 @@ main { padding-bottom: 80px; }
 .ch-fim[hidden], .ch-form[hidden] { display: none; }
 /* 11/12/2026: voz no assistente */
 .ch-form .ch-mic { font-size: 1.15rem; }
+.ch-mic.on { font-size: .8rem !important; font-weight: 700; width: auto !important; min-width: 46px; padding: 0 8px !important; }
 .ch-form .ch-mic.on { background: #dc2626; color: #fff; border-color: #dc2626; animation: ch-pulso 1.2s infinite; }
 @keyframes ch-pulso { 0% { box-shadow: 0 0 0 0 rgba(220,38,38,.45); } 70% { box-shadow: 0 0 0 10px rgba(220,38,38,0); } 100% { box-shadow: 0 0 0 0 rgba(220,38,38,0); } }
 .ch-ouvir { display: inline-block; margin-top: 6px; background: none; border: 1px solid var(--borda); border-radius: 999px; padding: 3px 10px; font-size: .8rem; color: var(--verde); cursor: pointer; }

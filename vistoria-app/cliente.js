@@ -845,6 +845,16 @@
       speechSynthesis.speak(u);
     });
   }
+  /* 11/12/2026: a fala do cliente vai até 1 minuto. O botão mostra o tempo que falta e, aos 60 s, para sozinho
+     (o que foi dito até ali é enviado). Devolve a função que desliga o relógio. */
+  const MAX_FALA_S = 60;
+  function limitarFala(rec, bt) {
+    const ini = Date.now();
+    const mostrar = () => { const f = Math.max(0, MAX_FALA_S - Math.floor((Date.now() - ini) / 1000)); bt.textContent = "⏹ " + Math.floor(f / 60) + ":" + String(f % 60).padStart(2, "0"); };
+    mostrar();
+    const t = setInterval(() => { mostrar(); if (Date.now() - ini >= MAX_FALA_S * 1000) { clearInterval(t); try { rec.stop(); } catch (e) {} } }, 250);
+    return () => clearInterval(t);
+  }
   // No iPhone a fala só sai depois de um toque: o toque no microfone "destrava" a síntese.
   function destravarFala() { destravarAudio(); if (!temFala()) return; try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
 
@@ -1005,7 +1015,7 @@
             pararFala();
             const base = ta.value.trim(); let final = "";
             const rec = new Reconhecimento(); bt._rec = rec;
-            rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = false;
+            rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true;
             rec.onresult = (ev) => {
               let parcial = "";
               for (let k = ev.resultIndex; k < ev.results.length; k++) { const r = ev.results[k]; if (r.isFinal) final += r[0].transcript + " "; else parcial += r[0].transcript; }
@@ -1013,10 +1023,11 @@
             };
             rec.onerror = (ev) => { if (ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed")) alert("Para falar, permita o uso do microfone para este app nas configurações do celular."); };
             rec.onend = () => {
+              if (bt._relogio) bt._relogio(); bt._relogio = null;
               bt._rec = null; bt.classList.remove("on"); bt.textContent = "🎤";
               a.complemento = ta.value.trim(); if (final.trim()) a.complementoVoz = true; guardarChat(C);
             };
-            try { rec.start(); bt.classList.add("on"); bt.textContent = "⏹"; } catch (e) { bt._rec = null; alert("Não foi possível usar o microfone agora. Escreva o complemento."); }
+            try { rec.start(); bt.classList.add("on"); bt._relogio = limitarFala(rec, bt); } catch (e) { bt._rec = null; alert("Não foi possível usar o microfone agora. Escreva o complemento."); }
           };
         }); lista.querySelectorAll("[data-chac]").forEach((b) => {
         const [i, j] = b.getAttribute("data-chac").split("|").map(Number);
@@ -1111,14 +1122,15 @@
       const mic = raiz.querySelector("#ch-mic");
       if (mic && Reconhecimento) {
         let rec = null, final = "", parcial = "";
-        const fimMic = () => { rec = null; mic.classList.remove("on"); mic.textContent = "🎤"; txt.placeholder = "Escreva ou fale 🎤"; };
+        let relogio = null;
+        const fimMic = () => { if (relogio) relogio(); relogio = null; rec = null; mic.classList.remove("on"); mic.textContent = "🎤"; txt.placeholder = "Escreva ou fale 🎤"; };
         mic.onclick = () => {
           if (rec) { try { rec.stop(); } catch (e) {} return; }
           if (ocupado) return;
           pararFala(); destravarFala();
           final = ""; parcial = ""; txt.value = "";
           rec = new Reconhecimento();
-          rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+          rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
           rec.onresult = (ev) => {
             parcial = "";
             for (let k = ev.resultIndex; k < ev.results.length; k++) {
@@ -1137,7 +1149,7 @@
             fimMic();
             if (dito) enviar(dito, { voz: true });
           };
-          try { rec.start(); mic.classList.add("on"); mic.textContent = "⏹"; txt.placeholder = "Ouvindo… fale a sua dúvida"; }
+          try { rec.start(); mic.classList.add("on"); relogio = limitarFala(rec, mic); txt.placeholder = "Ouvindo… toque em ⏹ para enviar (até 1 minuto)"; }
           catch (e) { fimMic(); alert("Não foi possível usar o microfone agora. Escreva a sua dúvida."); }
         };
       }
