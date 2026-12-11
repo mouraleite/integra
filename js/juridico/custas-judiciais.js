@@ -43,6 +43,7 @@ const CustasJudiciaisApp = {
   },
 
   chave() {
+    if (this.ctxExt) return { cid: String(this.ctxExt.cid || "").replace(/\D/g, ""), sid: String(this.ctxExt.sid || "").replace(/\D/g, "") };
     const cid = String((window.AppState && AppState.selectedCustomerId) || "").replace(/\D/g, "");
     const bruto = String((window.AppState && (AppState.selectedSaleId || AppState.selectedContractId || AppState.currentReceivableBillId)) || "");
     const sid = bruto.replace(/^B-/i, "").split("-")[0].replace(/\D/g, "");
@@ -110,6 +111,7 @@ const CustasJudiciaisApp = {
   },
 
   processoAtual() {
+    if (this.ctxExt) return String(this.ctxExt.processo || "").trim();
     const el = document.getElementById("jud-process-number");
     const digitado = el ? el.value : "";
     if (typeof window.processoJudicialTexto === "function") return window.processoJudicialTexto(digitado);
@@ -173,6 +175,10 @@ const CustasJudiciaisApp = {
   },
 
   contextoTitulo() {
+    if (this.ctxExt) {
+      const x = this.ctxExt;
+      return { companyId: String(x.companyId || ""), companyName: x.companyName || "", costCenterId: String(x.costCenterId || ""), unitName: x.unitName || "", customerName: x.customerName || "" };
+    }
     const st = window.AppState || {};
     const chave = this.chave();
     const lista = st.defaultersList || [];
@@ -210,16 +216,28 @@ const CustasJudiciaisApp = {
     this.guias = [];
     this.comprovantes = [];
     this.rascunho = null;
+    // 11/12/2026: a ficha só consulta; as custas são incluídas em Financeiro › Pagar reembolso.
+    this.ctxExt = null;
     root.innerHTML = `<div class="cj-topo">
-        <p class="cj-nota">Clique na linha para editar. Custa com título a pagar não é alterada.</p>
-        <button type="button" class="btn btn-primary" id="cj-nova">Nova custa</button>
+        <p class="cj-nota">Consulta. Para incluir ou corrigir custas, use Pagar reembolso (botão "Incluir custas").</p>
       </div>
       <div id="cj-lista"></div>`;
-    const nova = document.getElementById("cj-nova");
-    if (nova) nova.addEventListener("click", () => this.nova());
     this.pintarLista();
     const geracao = (this._geracao = (this._geracao || 0) + 1);
     this.carregar(geracao);
+  },
+
+  /* 11/12/2026: inclusão/edição fora da ficha (Pagar reembolso). ctx = { cid, sid, processoContraId, companyId,
+     companyName, costCenterId, unitName, customerName, processo, aoSalvar }. */
+  incluirCom(ctx, item) {
+    this.ctxExt = Object.assign({}, ctx || {});
+    if (item) {
+      this.itens = [item];
+      this.editar(item.id);
+    } else {
+      this.itens = [];
+      this.nova();
+    }
   },
 
   nova() {
@@ -399,11 +417,11 @@ const CustasJudiciaisApp = {
       const liberado = item.liberatedBy || "";
       const quandoLib = this.quando(item.liberatedAt);
       const sit = this.situacao(item);
-      const acoes = travado
+      const acoes = this.somenteConsulta !== false
         ? ""
-        : `<button type="button" class="tvig-ico" title="Editar" data-cj-editar="${this.esc(item.id)}"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>
+        : travado ? "" : `<button type="button" class="tvig-ico" title="Editar" data-cj-editar="${this.esc(item.id)}"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>
            <button type="button" class="tvig-ico is-danger" title="Excluir" data-cj-excluir="${this.esc(item.id)}"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>`;
-      return `<tr class="cj-linha${travado ? " is-travada" : ""}" ${travado ? "" : `data-cj-linha="${this.esc(item.id)}"`} title="${travado ? "Título a pagar gerado. Esta custa não pode ser editada." : "Clique para editar"}">
+      return `<tr class="cj-linha${travado ? " is-travada" : ""}" data-cj-linha="${this.esc(item.id)}" title="Clique para ver os anexos">
         <td>${this.esc(this.dataBr(item.data) || "—")}</td>
         <td><span class="pr-status ${sit.classe}">${this.esc(sit.rotulo)}</span></td>
         <td class="cc-nome" title="${this.esc(item.descricao || "")}">${this.esc(item.descricao || "—")}</td>
@@ -430,7 +448,8 @@ const CustasJudiciaisApp = {
     lista.querySelectorAll("[data-cj-linha]").forEach((tr) => {
       tr.addEventListener("click", (ev) => {
         if (ev.target.closest("a, button")) return;
-        this.editar(tr.getAttribute("data-cj-linha"));
+        const it = this.itens.find((x) => x.id === tr.getAttribute("data-cj-linha"));
+        if (it) this.abrirPainelAnexos(it.guias, it.comprovantes, it.anexos);
       });
     });
     lista.querySelectorAll("[data-cj-anexos]").forEach((btn) => {
@@ -692,6 +711,7 @@ const CustasJudiciaisApp = {
     this.comprovantesTirar = [];
     this.anexosTirar = [];
     this.tipos = [];
+    this.ctxExt = null;
     this.esconderSalvando();
   },
 
@@ -740,7 +760,8 @@ const CustasJudiciaisApp = {
     this.mostrarSalvando();
     try {
       const novo = !atual;
-      const id = novo ? (chave.cid + "_" + chave.sid + "_" + Date.now()) : atual.id;
+      const ext = this.ctxExt;
+      const id = novo ? (chave.sid ? (chave.cid + "_" + chave.sid + "_" + Date.now()) : ("pc_" + String((ext && ext.processoContraId) || "x").replace(/[^\w-]/g, "") + "_" + Date.now())) : atual.id;
       const guias = guiasAtuais;
       const comprovantes = compAtuais;
       const anexos = anexosAtuais.concat(await this.subir(this.anexos, id, "anexo"));
@@ -764,6 +785,7 @@ const CustasJudiciaisApp = {
         updatedAt: new Date().toISOString(),
         updatedBy: this.usuario()
       };
+      if (ext && ext.processoContraId) payload.processoContraId = String(ext.processoContraId);
       if (novo) {
         payload.createdAt = payload.updatedAt;
         payload.createdBy = payload.updatedBy;
@@ -778,8 +800,14 @@ const CustasJudiciaisApp = {
           return fc.deleteObject(fc.ref(window.firebaseStorage, a.path)).catch(function() {});
         }));
       }
-      this.fecharModal();
-      await this.carregar();
+      if (ext) {
+        const cb = ext.aoSalvar;
+        this.fecharModal();
+        if (typeof cb === "function") await cb(id);
+      } else {
+        this.fecharModal();
+        await this.carregar();
+      }
     } catch (e) {
       this.esconderSalvando();
       alert("Não consegui salvar a custa: " + ((e && e.message) || e));
@@ -808,7 +836,13 @@ const CustasJudiciaisApp = {
         }));
       }
       await tab.excluir(id);
-      await this.carregar();
+      const ext = this.ctxExt;
+      if (ext) {
+        this.ctxExt = null;
+        if (typeof ext.aoSalvar === "function") await ext.aoSalvar(id);
+      } else {
+        await this.carregar();
+      }
     } catch (e) {
       alert("Não consegui excluir a custa: " + ((e && e.message) || e));
     }
@@ -817,8 +851,31 @@ const CustasJudiciaisApp = {
 
 window.CustasJudiciaisApp = CustasJudiciaisApp;
 
+// 11/12/2026: a aba (só consulta) também aparece para quem já tem custas, mesmo fora do sub judice.
+window._custasPorCliente = window._custasPorCliente || {};
+window.clienteTemCustas = function(customerId) {
+  const cid = String(customerId || "").replace(/\D/g, "");
+  if (!cid) return false;
+  const c = window._custasPorCliente;
+  if (c[cid] === true || c[cid] === false) return c[cid];
+  if (c[cid] === "lendo") return false;
+  const tab = window.DadosCobranca && window.DadosCobranca.tabela("custas_judiciais");
+  if (!tab) return false;
+  c[cid] = "lendo";
+  tab.listar({ filtros: [["customer_id", "eq", cid]] }).then((snap) => {
+    let n = 0;
+    snap.forEach(() => { n++; });
+    c[cid] = n > 0;
+    const atual = String((window.AppState && AppState.selectedCustomerId) || "").replace(/\D/g, "");
+    const btn = document.getElementById("btn-tab-custas-judiciais");
+    if (n > 0 && btn && atual === cid) btn.style.display = "";
+  }).catch(() => { c[cid] = false; });
+  return false;
+};
+
 window.custasJudiciaisDeveMostrar = function(originIsSubjudice) {
   if (originIsSubjudice) return true;
+  if (window.clienteTemCustas(window.AppState && AppState.selectedCustomerId)) return true;
   if (typeof window.fichaSubjudiceIntegraAtivo === "function" && window.fichaSubjudiceIntegraAtivo()) return true;
   if (typeof window.isCurrentlySubjudice === "function") {
     const cid = window.AppState && AppState.selectedCustomerId;
