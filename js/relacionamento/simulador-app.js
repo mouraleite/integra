@@ -1,7 +1,8 @@
 /* Simulador do App (11/12/2026), só administrador: abre a Área do cliente de um cliente da base dentro do Integra,
    sem entrar na conta dele, para testar o assistente. À esquerda o celular (o app de verdade num iframe, com a sessão
    vigiada da equipe: nada de boleto, pedido ou atendimento real); à direita, os bastidores do que a IA fez.
-   Botão "📱 App" em Relacionamento › Buscar Cliente (js/nucleo/app.js). Servidor: /api/cliente acao "previa" com
+   Botão "📱 App" em Relacionamento › Buscar Cliente (js/nucleo/app.js) e "📱 Simular no app" na Base de conhecimento
+   (js/relacionamento/base-conhecimento.js). Servidor: /api/cliente acao "previa" com
    simulador: true (exige ADMINISTRADOR). */
 (function () {
   "use strict";

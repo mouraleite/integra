@@ -11,7 +11,9 @@
      (conecta_monitor, preenchida pela rotina a cada 2 horas no horário comercial ou pelo botão "Rodar agora").
      11/12/2026: lido pela rota /api/conecta-monitor (acao listar). O administrador vê tudo; o supervisor, a sua área
      (cobrança ou relacionamento, pelo perfil do atendente no cadastro). Nota do atendimento (IA), nota do cliente
-     (pesquisa) e rascunho de resposta da IA que o operador revisa e envia pelo Conecta. */
+     (pesquisa) e rascunho de resposta da IA que o operador revisa e envia pelo Conecta.
+   - 11/12/2026: botão "📱 Simular no app" (só administrador) ao lado das abas: busca o cliente por nome, CPF, código ou
+     título e abre o Simulador do App (js/relacionamento/simulador-app.js) para testar assuntos e roteiro. */
 (function () {
   const CHAVE_ORI = "ia_orientacoes";
   const CHAVE_ASS = "ia_assuntos";
@@ -230,10 +232,62 @@
           <button class="bc-aba${this.aba === "avaliacoes" ? " on" : ""}" data-bcaba="avaliacoes">⭐ Avaliações${det ? ` <span style="color:#dc2626">(${det} detrator${det > 1 ? "es" : ""})</span>` : ""}</button>
           <button class="bc-aba${this.aba === "assuntos" ? " on" : ""}" data-bcaba="assuntos">🧩 Assuntos do chat</button>
           <button class="bc-aba${this.aba === "roteiro" ? " on" : ""}" data-bcaba="roteiro">📘 Roteiro do assistente</button>
+          ${this.podeSimular() ? `<button class="bc-bt${this.sim.aberto ? " pri" : ""}" data-bcsim style="margin-left:auto;align-self:center">📱 Simular no app</button>` : ""}
         </div>
+        ${this.podeSimular() && this.sim.aberto ? this.htmlSimular() : ""}
         <div id="bc-corpo">${this.aba === "assuntos" ? this.htmlAssuntos() : this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes()}</div>
       </div>`;
       this.ligar();
+    },
+
+    // ---------- Simulador do App (11/12/2026) ----------
+    sim: { aberto: false, termo: "", buscando: false, lista: null, erro: "" },
+    podeSimular() { return ehAdmin() && typeof window.abrirSimuladorApp === "function"; },
+    htmlSimular() {
+      const S = this.sim;
+      const doc = (c) => { const d = String(c.cpf || c.cnpj || "").replace(/\D/g, ""); return d.length === 11 ? "CPF ***." + d.slice(3, 6) + ".***-**" : d.length === 14 ? "CNPJ " + d.slice(0, 2) + ".***.***/" + d.slice(8, 12) + "-**" : ""; };
+      const lista = S.buscando ? `<div class="bc-meta" style="margin-top:8px">Buscando…</div>`
+        : S.erro ? `<div style="margin-top:8px;color:#b91c1c;font-size:.86rem">${esc(S.erro)}</div>`
+        : S.lista ? (S.lista.length ? `<div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${S.lista.map((c) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;background:#fff">
+              <div><b>${esc(c.name || "Cliente " + c.id)}</b> <span class="bc-meta">· código ${esc(c.id)}${doc(c) ? " · " + esc(doc(c)) : ""}${c.titulo ? " · título " + esc(c.titulo) + (c.unidade ? " · " + esc(c.unidade) : "") : ""}</span></div>
+              <button class="bc-bt pri" data-bcsimabrir="${esc(c.id)}">Simular</button></div>`).join("")}</div>`
+          : `<div class="bc-meta" style="margin-top:8px">Nenhum cliente encontrado.</div>`) : "";
+      return `<div id="bc-sim" style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:12px;margin-bottom:14px">
+        <div style="font-weight:700;margin-bottom:6px">📱 Simular o app de um cliente</div>
+        <div class="bc-meta" style="margin-bottom:8px">Abre a Área do cliente dele aqui dentro, para testar os assuntos e o roteiro do assistente. Nada é enviado ao cliente.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="bc-sim-termo" type="text" value="${esc(S.termo)}" placeholder="Nome, CPF, código ou título do cliente" style="flex:1;min-width:240px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px">
+          <button class="bc-bt pri" data-bcsimbuscar>Buscar</button></div>${lista}</div>`;
+    },
+    async buscarSimular() {
+      const inp = document.getElementById("bc-sim-termo");
+      const t = String((inp && inp.value) || "").trim();
+      const S = this.sim; S.termo = t; S.erro = ""; S.lista = null;
+      if (t.length < 2) { S.erro = "Digite ao menos 2 letras ou o número do título."; return this.render(); }
+      S.buscando = true; this.render();
+      try {
+        const base = window.BlackListApp && typeof window.BlackListApp.buscarNaBase === "function" ? await window.BlackListApp.buscarNaBase(t) : [];
+        const lista = base.slice(0, 20);
+        // Número: também pode ser o título (receivable bill) do cliente.
+        if (/^\d+$/.test(t)) {
+          let cid = "", unidade = "";
+          try { if (typeof window.relSiengeGet === "function") { const b = await window.relSiengeGet("/accounts-receivable/receivable-bills/" + encodeURIComponent(t)); cid = b && b.customerId ? String(b.customerId) : ""; } } catch (e) {}
+          if (window.sb) {
+            try { const r = await window.sb.from("estoque_comercial").select("customer_id, name").eq("receivable_bill_id", Number(t)).limit(1); const x = r && r.data && r.data[0]; if (x && x.customer_id) { if (!cid) cid = String(x.customer_id); if (String(x.customer_id) === cid) unidade = x.name || ""; } } catch (e) {}
+          }
+          if (cid) {
+            const G = (window.GlobalCustomerCache && Array.isArray(window.GlobalCustomerCache.data)) ? window.GlobalCustomerCache.data : [];
+            const c = G.find((x) => x && String(x.id) === cid) || {};
+            const ja = lista.find((x) => String(x.id) === cid);
+            if (ja) { ja.titulo = t; ja.unidade = unidade; }
+            else lista.unshift({ id: cid, name: c.name || "", cpf: c.cpf || "", cnpj: c.cnpj || "", titulo: t, unidade });
+          }
+        }
+        S.lista = lista;
+      } catch (e) { S.erro = "Não foi possível buscar: " + (e.message || e); }
+      S.buscando = false;
+      this.render();
+      if (S.lista && S.lista.length === 1) window.abrirSimuladorApp(S.lista[0].id, S.lista[0].name);
     },
 
     htmlAvaliacoes() {
@@ -610,6 +664,11 @@
     ligar() {
       const r = this.raiz(); if (!r) return;
       const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
+      on("[data-bcsim]", () => { this.sim.aberto = !this.sim.aberto; this.render(); if (this.sim.aberto) { const i = document.getElementById("bc-sim-termo"); if (i) i.focus(); } });
+      on("[data-bcsimbuscar]", () => this.buscarSimular());
+      on("[data-bcsimabrir]", (b) => { const id = b.getAttribute("data-bcsimabrir"); const c = (this.sim.lista || []).find((x) => String(x.id) === id) || {}; window.abrirSimuladorApp(id, c.name || ""); });
+      const simInp = document.getElementById("bc-sim-termo");
+      if (simInp) simInp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.buscarSimular(); } };
       on("[data-bcaba]", (b) => { this.aba = b.getAttribute("data-bcaba"); this.editando = null; this.assEd = null; this.render(); });
       if (this.aba === "assuntos") this.ligarAssuntos(r);
       on("[data-bcfav]", (b) => { this.filtroAv = b.getAttribute("data-bcfav"); this.render(); });
