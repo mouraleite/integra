@@ -310,7 +310,7 @@
         const produto = (a && a[4]) || (x.D.cad[obra] && x.D.cad[obra][0]) || '';
         const emp = (a && a[2]) || x.empDoCc(obra) || x.empDoCc(o.centro);
         const v = Math.round(soma(Object.values(o.meses || {})) * 100) / 100;
-        if (!(v > 0.5)) return;
+        if (!(v > 0.5)) { if (a && a[5]) this.aviso(avisos, `Obra ${obra}: sem saldo de obra a realizar no Sienge (leitura de ${dt(o.lidoEm)}: orçamento de obra todo pago ou lançado); saiu do balanço.`); return; }
         if (!emp) return this.aviso(avisos, `Obra ${obra}: sem empresa no cadastro; ficou fora dos totais.`);
         ob.push([emp, obra, produto, -v, `Sienge ${dt(o.lidoEm)}`]);
         const lido = String(o.lidoEm || '').slice(0, 10);
