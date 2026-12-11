@@ -118,7 +118,7 @@ function criarOrionAnalise(cfg) {
       .oan-res-h { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:2px 0 8px; }
       .oan-res-h b { font-size:0.95rem; color:#0f172a; }
       .oan-res-s { font-size:0.75rem; color:#64748b; }
-      .oan-res-g { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; }
+      .oan-res-g { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; align-items:start; }
       .oan-res-t col.cv { width:76px; } .oan-res-t col.cp { width:52px; } .oan-res-t col.cn, .oan-res-t col.cr { width:68px; }
       /* até 1800 px (notebook): as 4 tabelas numa linha, só nome, Var e % (Real+FC e Orç ficam no Detalhamento) */
       @media (max-width: 1799px) { .oan-res-t col.cn, .oan-res-t col.cr { width:0; } .oan-res-t th:nth-child(2), .oan-res-t th:nth-child(3), .oan-res-t tr.r td:nth-child(2), .oan-res-t tr.r td:nth-child(3) { display:none; } .oan-res-t col.cv { width:66px; } .oan-res-t col.cp { width:44px; } .oan-res-t td, .oan-res-t th { padding-left:6px; padding-right:6px; } }
@@ -1127,10 +1127,13 @@ function criarOrionAnalise(cfg) {
 
   /** Aba Resumo (11/12/2026, imagem aprovada pelo Marcelo): 4 tabelas com os maiores desvios do período escolhido
    * (YTD, YTG ou FY) por empresa, produto, centro de custo e plano financeiro. Só entra diferença a partir de R$ 5 mil
-   * (o "imaterial" do semáforo); 3 acima e 3 abaixo da referência. "3m" = acima da referência nos 3 últimos meses
+   * (o "imaterial" do semáforo); os maiores acima e abaixo da referência (quantos: RES_QTD). "3m" = acima da referência nos 3 últimos meses
    * fechados seguidos. Os números são os mesmos do Detalhamento (mesmo montar(), mesma Visão e mesmos filtros). */
-  /** Desvios do Resumo: os 3 itens acima e os 3 abaixo da referência em cada dimensão, no período e na Visão escolhidos.
-   * A tabela do Resumo e a janela de análise rápida usam esta mesma conta (são sempre os mesmos 3 itens). */
+  /** Desvios do Resumo: os maiores itens acima e abaixo (RES_QTD) da referência em cada dimensão, no período e na Visão escolhidos.
+   * A tabela do Resumo e a janela de análise rápida usam esta mesma conta (são sempre os mesmos itens). */
+  /** Quantos itens acima e abaixo cada tabela do Resumo mostra (11/12/2026, pedido do Marcelo): o bloco "Maiores desvios"
+   * inteiro cabe em 768 px de altura (notebook) quando o usuário rola até ele; a tabela mais alta (plano, 10 + 10) dá ~650 px. */
+  RES_QTD: { empresa: 3, produto: 7, centro: 7, plano: 10 },
   desviosResumo(a) {
     const d = this.dados, C = this.C();
     const mld = this.visao === "consolidada";
@@ -1170,8 +1173,9 @@ function criarOrionAnalise(cfg) {
       return { nome: x.tipo === "plano" ? nomePl(String(x.codigo), x.nome) : x.nome, codigo: x.codigo, n, ref, v: n - ref, m3, no: x };
     };
     const dim = (titulo, qual, itens) => {
+      const N = this.RES_QTD[qual] || 3;
       const lista = itens.map(conv);
-      return { titulo, qual, acima: lista.filter((x) => x.v >= LIM).sort((p, q) => q.v - p.v).slice(0, 3), abaixo: lista.filter((x) => x.v <= -LIM).sort((p, q) => p.v - q.v).slice(0, 3) };
+      return { titulo, qual, acima: lista.filter((x) => x.v >= LIM).sort((p, q) => q.v - p.v).slice(0, N), abaixo: lista.filter((x) => x.v <= -LIM).sort((p, q) => p.v - q.v).slice(0, N) };
     };
     const t = a.total.per[per];
     return { a, per, rotP, refNome, colN, colR, com3m, mesesTxt, mld, conv, totalV: (t[kN] || 0) - (t[kR] || 0),
@@ -1229,7 +1233,7 @@ function criarOrionAnalise(cfg) {
   },
 
   /** Janela de análise rápida (11/12/2026, pedido do Marcelo): abre sobre o Resumo, sem ir ao Detalhamento. 1º nível = só os
-   * 3 itens que aparecem no Resumo naquela faixa (decisão do Marcelo); depois desce por todos os filhos até o título:
+   * itens que aparecem no Resumo naquela faixa (decisão do Marcelo); depois desce por todos os filhos até o título:
    * empresa → centros/produtos → planos → meses → títulos → título; produto/centro → planos → …; plano → centros → ….
    * idx (opcional) = já abre no item clicado. Usa a janela de níveis MlDetalhe (trilha, Voltar, Excel). */
   abrirRapida(qual, lado, idx) {

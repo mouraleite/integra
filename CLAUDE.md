@@ -203,16 +203,16 @@ Pedido do Marcelo: a tela abre num painel executivo que responde sem rolar e sem
 - **Abas `Resumo | Detalhamento`** (`htmlAbasArea`, `setAba`, estado `aba`): o Detalhamento é a tela de antes. A última aba fica em `oan-area-prefs`. À direita das abas aparecem "Realizado até mês/aa" e a hora do último cálculo (`calcEm`).
 - Os filtros e os cartões YTD/YTG/FY são os mesmos nas duas abas, sem calcular de novo. No Resumo os cartões ficam mais baixos (classe `oan-res-on` na raiz).
 - **Maiores desvios** (`htmlResumo`): seletor YTD/YTG/FY (`resPer`) e 4 tabelas: Empresas, Produtos, Centros de custo e Plano financeiro. O plano é a soma das folhas `plano` de Por produto + Por centro, pelo código.
-  - Cada tabela mostra 3 itens acima e 3 abaixo da referência. Só entram diferenças a partir de R$ 5 mil (`SEMAFORO_IMATERIAL`); a cor vem do `semaforo`, e o rodapé dá a soma de cada faixa.
+  - Quantos itens acima e abaixo da referência (`RES_QTD`, 11/12/2026): Empresas 3, Produtos 7, Centros 7, Plano 10. O bloco "Maiores desvios" não precisa caber junto com os filtros: ele cabe inteiro em 768 px de altura (notebook) quando o usuário rola até ele (~650 px com o plano 10 + 10). Só entram diferenças a partir de R$ 5 mil (`SEMAFORO_IMATERIAL`); a cor vem do `semaforo`, e o rodapé dá a soma de cada faixa.
   - Etiqueta **3m** = acima da referência nos 3 últimos meses fechados (só com "Realizado + forecast").
   - Valores em R$ mil, na Visão escolhida (Individual ou MLDU).
 - **Janela de análise rápida** (11/12/2026, pedido do Marcelo): clicar na faixa "▲ Acima / ▼ Abaixo do orçado" ou numa linha **não sai do Resumo**. Abre a janela de níveis `MlDetalhe` no centro (`abrirRapida`):
-  - 1º nível (`nivelRapido`): **só os 3 itens que aparecem no Resumo naquela faixa** (decisão do Marcelo), com nome completo e "Do desvio". A troca Acima/Abaixo fica na própria janela e há um link "Ver no Detalhamento ›".
+  - 1º nível (`nivelRapido`): **só os itens que aparecem no Resumo naquela faixa** (decisão do Marcelo), com nome completo e "Do desvio". A troca Acima/Abaixo fica na própria janela e há um link "Ver no Detalhamento ›".
   - Níveis seguintes (`nivelItemRapido`), todos os filhos ordenados pela diferença: empresa → centros da própria empresa → planos; produto/centro → planos; plano → centros. O plano × centro abre `nivelPlano` (meses → títulos → título), o mesmo da janela do plano (`abrirPlano`), só com "Realizado + forecast".
-  - A conta dos 3 itens é uma só (`desviosResumo`), para a tabela do Resumo e a janela sempre baterem.
+  - A conta dos itens é uma só (`desviosResumo`), para a tabela do Resumo e a janela sempre baterem.
 - "ver todas ›" abre o Detalhamento na tabela certa (`irDetalhe`; o plano busca em Por produto e Por centro).
 - Em telas a partir de 1800 px de largura, o nome no Resumo quebra em até 2 linhas em vez de cortar.
-- As 4 tabelas ficam numa linha (2×2 abaixo de 1200 px de largura). Abaixo de 1800 px, as colunas Real+FC e Orç saem do Resumo (ficam na dica da linha), para caber em 1366×768. Plano sem nome na folha: o nome vem de `planosDaTela`. Medido em 1920×1080: a tela termina em 953 px, sem rolar. Ajustes para o notebook, só no Resumo:
+- As 4 tabelas ficam numa linha (2×2 abaixo de 1200 px de largura). Abaixo de 1800 px, as colunas Real+FC e Orç saem do Resumo (ficam na dica da linha), para caber no notebook. Plano sem nome na folha: o nome vem de `planosDaTela`. Com 3 itens por tabela a tela cabia sem rolar; desde 11/12/2026 só o bloco "Maiores desvios" precisa caber na altura. Ajustes para o notebook, só no Resumo:
   - cartões mais baixos (referência e variação numa linha);
   - "Mais filtros" fechado vira um botão ao lado de Atualizar (`maisCompacto` em `htmlFiltrosArea`);
   - empresas com nome curto (`curtoEmpresa`, sem SPE/LTDA/"Empreendimentos Imobiliários"…; o nome completo fica na dica da linha).
