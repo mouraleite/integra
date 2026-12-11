@@ -11,29 +11,29 @@
         var u = raw ? JSON.parse(raw) : null;
         if (u && u.email && u.isAuthenticated !== false && sessionStorage.getItem("crm_aba_encerrada") !== "1") {
           document.documentElement.classList.add("crm-retomando");
-          window.crmFimRetomada = function () { document.documentElement.classList.remove("crm-retomando"); };
           setTimeout(function () { if (window.crmFimRetomada) window.crmFimRetomada(); }, 25000);
         }
       } catch (e) {}
-      if (!window.crmFimRetomada) window.crmFimRetomada = function () {};
+      window.crmFimRetomada = function () { document.documentElement.classList.remove("crm-retomando"); };
     })();
   </script>
   <style>
     html.crm-retomando #login-modal-overlay { background: #f4f6f5 !important; }
     html.crm-retomando #login-modal-overlay > * { visibility: hidden !important; }
-    /* Árvore do Integra: apagada ao fundo e a colorida "crescendo" das raízes para a copa, em loop. */
-    html.crm-retomando #login-modal-overlay::before { content: ""; position: fixed; left: 50%; top: 50%; width: 300px; height: 186px; margin: -140px 0 0 -150px;
-      background: url("assets/integra/arvore.png") center / contain no-repeat; filter: grayscale(1); opacity: .16; visibility: visible; }
-    html.crm-retomando body::after { content: ""; position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 300px; height: 186px; margin: -140px 0 0 -150px;
+    /* Árvore do Integra (440 px): apagada ao fundo e a colorida "crescendo" das raízes para a copa, em loop.
+       A capa (body::before) fica por cima de tudo até o sistema terminar de carregar; aí cai na Home. */
+    html.crm-retomando body::before { content: "Abrindo o Integra…"; position: fixed; inset: 0; z-index: 2147483646; display: flex; align-items: center; justify-content: center;
+      padding-top: 210px; box-sizing: border-box; pointer-events: all;
+      background: linear-gradient(rgba(244,246,245,.86), rgba(244,246,245,.86)), url("assets/integra/arvore.png") center calc(50% - 64px) / 440px 272px no-repeat, #f4f6f5;
+      font: 600 16px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; color: #105436; letter-spacing: .02em;
+      animation: crmTexto 1.8s ease-in-out infinite; }
+    html.crm-retomando body::after { content: ""; position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 440px; height: 272px; margin: -200px 0 0 -220px; max-width: 86vw;
       background: url("assets/integra/arvore.png") center / contain no-repeat; pointer-events: none;
       animation: crmCresce 1.8s cubic-bezier(.45,.05,.35,1) infinite, crmBrilho 1.8s ease-in-out infinite; }
-    html.crm-retomando #login-modal-overlay::after { content: "Abrindo o Integra…"; position: fixed; left: 50%; top: 50%; transform: translate(-50%, 64px);
-      font: 600 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; color: #105436; letter-spacing: .02em; visibility: visible;
-      animation: crmTexto 1.8s ease-in-out infinite; }
     @keyframes crmCresce { 0% { clip-path: inset(100% 0 0 0); opacity: 1; } 70% { clip-path: inset(0 0 0 0); opacity: 1; } 88% { clip-path: inset(0 0 0 0); opacity: 1; } 100% { clip-path: inset(0 0 0 0); opacity: 0; } }
     @keyframes crmBrilho { 0%, 55% { filter: drop-shadow(0 0 0 rgba(34,197,94,0)); } 78% { filter: drop-shadow(0 0 10px rgba(34,197,94,.55)); } 100% { filter: drop-shadow(0 0 0 rgba(34,197,94,0)); } }
     @keyframes crmTexto { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
-    @media (prefers-reduced-motion: reduce) { html.crm-retomando body::after, html.crm-retomando #login-modal-overlay::after { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { html.crm-retomando body::after, html.crm-retomando body::before { animation: none; } }
   </style>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">

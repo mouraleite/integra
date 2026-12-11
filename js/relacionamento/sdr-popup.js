@@ -155,6 +155,33 @@
         const snap = window.DadosNucleo && await window.DadosNucleo.lerConfig("sdr_regra");
         this.regra = (snap && snap.exists && snap.exists() && snap.data()) || null;
       } catch (e) { this.regra = null; }
+      try {
+        const sv = window.DadosNucleo && await window.DadosNucleo.lerConfig("sdr_votos");
+        this.votos = (sv && sv.exists && sv.exists() && sv.data()) || {};
+      } catch (e) { this.votos = this.votos || {}; }
+    },
+
+    /* 11/12/2026: aprovação cliente a cliente ("Concorda com a classificação? Sim / Não"), gravada na nuvem. */
+    async votar(k, voto, nome, nivel) {
+      this.votos = this.votos || {};
+      const atual = this.votos[k];
+      let reg = null;
+      if (!(atual && atual.voto === voto)) {
+        let motivo = "";
+        if (voto === "nao") {
+          motivo = prompt("Por que não concorda com a classificação de " + (nome || "este cliente") + "? (opcional)", "");
+          if (motivo === null) return false;
+        }
+        reg = { voto, nome: nome || "", nivel: nivel || "", motivo: String(motivo || "").trim().slice(0, 300), por: usuario(), em: new Date().toISOString() };
+      }
+      if (!window.DadosNucleo || typeof window.DadosNucleo.gravarConfig !== "function") { alert("Banco indisponível."); return false; }
+      const novo = Object.assign({}, this.votos);
+      if (reg) novo[k] = reg; else delete novo[k];
+      try {
+        await window.DadosNucleo.gravarConfig("sdr_votos", novo);
+        this.votos = novo;
+        return true;
+      } catch (e) { alert("Não foi possível gravar: " + (e.message || e)); return false; }
     },
 
     /* ---------- Diagnóstico em PDF (11/12/2026): dados do cliente, como foi a compra e a classificação ---------- */
@@ -166,6 +193,7 @@
       const porCli = new Map();
       todos.forEach((x) => { const k = x.cliente_id ? "id:" + x.cliente_id : "n:" + (x.cliente_nome || x.id); if (!porCli.has(k)) porCli.set(k, []); porCli.get(k).push(x); });
       const clientes = [...porCli.values()].map((xs) => ({ x: xs[0], xs, a: xs[0].analise || { nivel: "?" } }));
+      const votos = (this.votos && typeof this.votos === "object") ? this.votos : {};
       const ordem = { sim: 0, cautela: 1, novo: 2, nao: 3, "?": 4 };
       clientes.sort((p, q) => (ordem[p.a.nivel] ?? 5) - (ordem[q.a.nivel] ?? 5) || (Number(q.a.score) || 0) - (Number(p.a.score) || 0));
       const cont = { sim: 0, cautela: 0, novo: 0, nao: 0, "?": 0 };
@@ -242,7 +270,12 @@
             <div class="pq"><h4>${tituloPorque[a.nivel] || ""}</h4><ul>${porque(c).map(([i, t]) => `<li><span>${i}</span>${esc(t)}</li>`).join("")}</ul></div>
             <div class="cps"><h4>Como foi a compra</h4>${compras || `<p class="mu">Sem contratos no Sienge.</p>`}</div>
           </div>
-          <footer>Concorda com a classificação? <span>☐ Sim</span><span>☐ Não</span></footer>
+          ${(() => {
+            const k = c.x.cliente_id ? "id:" + c.x.cliente_id : "n:" + (c.x.cliente_nome || c.x.id);
+            const v = votos[k] || null;
+            const marca = (q, rot) => `<button type="button" class="vt${v && v.voto === q ? " on " + q : ""}" data-vt="${q}" data-k="${esc(k)}" data-nome="${esc(c.x.cliente_nome || "")}" data-nivel="${esc(a.nivel)}">${v && v.voto === q ? "☑" : "☐"} ${rot}</button>`;
+            return `<footer>Concorda com a classificação? ${marca("sim", "Sim")}${marca("nao", "Não")}<span class="vt-quem">${v ? esc("por " + (v.por || "") + " em " + dataBr(v.em) + (v.motivo ? " · " + v.motivo : "")) : ""}</span></footer>`;
+          })()}
         </article>`;
       };
       const vaiSdr = (cont.sim || 0) + (cont.cautela || 0) + (cont.novo || 0);
@@ -285,13 +318,20 @@
         .bar{display:flex;height:11px;border-radius:9px;overflow:hidden;background:#e2e8f0}.bar i{display:block;height:100%}.bar.vazia{opacity:.5}
         .bar-leg{display:block;font-size:10px;color:#64748b;margin-top:2px}
         .sit{font-size:10px;font-weight:800;border:1.5px solid;border-radius:999px;padding:1px 8px;white-space:nowrap}
-        .cli footer{border-top:1px solid #eef2f7;padding:7px 14px;font-size:11.5px;color:#475569;display:flex;gap:16px}
+        .cli footer{border-top:1px solid #eef2f7;padding:7px 14px;font-size:11.5px;color:#475569;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+        .cli footer .vt{font:inherit;font-weight:600;color:#475569;background:#fff;border:1px solid #cbd5e1;border-radius:999px;padding:3px 12px;cursor:pointer}
+        .cli footer .vt:hover{border-color:#0f172a;color:#0f172a}
+        .cli footer .vt.on.sim{background:#dcfce7;border-color:#16a34a;color:#15803d}
+        .cli footer .vt.on.nao{background:#fee2e2;border-color:#dc2626;color:#b91c1c}
+        .cli footer .vt-quem{margin-left:auto;font-size:10.5px;color:#94a3b8}
+        @media print{.cli footer .vt{border:0;padding:0;background:none!important}}
         .mu,.g-sem{color:#94a3b8;font-size:11px}
         @page{size:A4;margin:10mm}@media print{body{background:#fff}.folha{width:auto;margin:0;padding:0}}`;
       return { css, corpo: `<div class="folha">${capa}${clientes.map(cartao).join("")}</div>`, clientes: clientes.length, cont };
     },
 
     async diagnostico() {
+      await this.lerRegra();
       const d = this.htmlDiagnostico();
       this._diag = d;
       const ov = document.createElement("div");
@@ -309,6 +349,28 @@
       const fr = ov.querySelector("[data-dfr]");
       const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Diagnóstico SDR</title><style>${d.css}</style></head><body>${d.corpo}</body></html>`;
       fr.srcdoc = html;
+      fr.addEventListener("load", () => {
+        const doc = fr.contentDocument;
+        if (!doc) return;
+        doc.addEventListener("click", async (ev) => {
+          const b = ev.target.closest && ev.target.closest("[data-vt]");
+          if (!b) return;
+          const k = b.getAttribute("data-k"), voto = b.getAttribute("data-vt");
+          b.disabled = true;
+          const ok = await this.votar(k, voto, b.getAttribute("data-nome"), b.getAttribute("data-nivel"));
+          b.disabled = false;
+          if (!ok) return;
+          const v = (this.votos || {})[k];
+          const ft = b.closest("footer");
+          ft.querySelectorAll("[data-vt]").forEach((x) => {
+            const q = x.getAttribute("data-vt"), on = !!(v && v.voto === q);
+            x.className = "vt" + (on ? " on " + q : "");
+            x.textContent = (on ? "☑ " : "☐ ") + (q === "sim" ? "Sim" : "Não");
+          });
+          const quem = ft.querySelector(".vt-quem");
+          if (quem) quem.textContent = v ? "por " + (v.por || "") + " em " + dataBr(v.em) + (v.motivo ? " · " + v.motivo : "") : "";
+        });
+      });
       ov.querySelector("[data-dx]").onclick = () => ov.remove();
       ov.querySelector("[data-dpdf]").onclick = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { alert("Não foi possível abrir a impressão: " + (e.message || e)); } };
       ov.querySelector("[data-dapr]").onclick = async () => {

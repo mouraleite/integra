@@ -5661,8 +5661,10 @@ async function processSuccessfulLogin(loggedUser) {
     await window.crmPedirAdvogadoAtuando();
 
     const overlay = document.getElementById("login-modal-overlay");
+    // 11/12/2026: a árvore do Integra fica por cima até o sistema terminar de carregar (no máximo 8 s) e aí cai na Home.
+    document.documentElement.classList.add("crm-retomando");
+    const capaLimite = setTimeout(() => { if (typeof window.crmFimRetomada === "function") window.crmFimRetomada(); }, 8000);
     if (overlay) overlay.classList.remove("active");
-    if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
     const loginVideo = document.getElementById("login-bg-video");
     if (loginVideo) loginVideo.pause();
     renderUserSession();
@@ -5676,6 +5678,13 @@ async function processSuccessfulLogin(loggedUser) {
     } catch (initErr) {
       console.error("Erro ao inicializar o sistema após o login:", initErr);
     }
+    clearTimeout(capaLimite);
+    try {
+      const abertas = [...document.querySelectorAll(".tab-pane")].filter((t) => getComputedStyle(t).display !== "none");
+      const naHome = !abertas.length || abertas.every((t) => t.id === "tab-construcao-home");
+      if (naHome && typeof switchTab === "function") switchTab("construcao-home", "Home");
+    } catch (e) {}
+    if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
     setTimeout(() => {
       if (typeof window.checkMonthlyBilletAlerts === "function") {
         window.checkMonthlyBilletAlerts();
