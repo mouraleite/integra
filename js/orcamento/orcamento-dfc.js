@@ -1664,6 +1664,22 @@ const OrcamentoDfcApp = {
     return { rows: this.linhasVisiveis(rows), fora: foraLista };
   },
 
+  /* 10/12/2026 (pedido do Marcelo): Expandir tudo abre todas as linhas que têm filhos; Recolher tudo deixa só os
+     grupos principais. Vale para a visão aberta (1 ou 2). */
+  expandirTudo(abrir) {
+    const v2 = this.visao === "2";
+    const set = v2 ? this.expanded2 : this.expanded;
+    set.clear();
+    if (v2) this._expand2Inited = true; else this._expandInited = true;
+    if (abrir) {
+      try {
+        const pack = v2 ? this.montarVisao2({ aberto: true }) : this.montar({ aberto: true });
+        (pack.rows || []).forEach((r) => { if (r && r.hasKids && r.id) set.add(r.id); });
+      } catch (e) { console.warn("Expandir tudo:", e); }
+    }
+    this.paintBody();
+  },
+
   toggle(id) {
     const set = this.visao === "2" ? this.expanded2 : this.expanded;
     if (set.has(id)) set.delete(id);
@@ -2093,6 +2109,12 @@ const OrcamentoDfcApp = {
           <button type="button" class="btn btn-sm btn-excel" id="orc-dfc-excel" title="Exportar a tabela atual para Excel">
             <i data-lucide="download" style="width:14px;height:14px;"></i> Excel
           </button>
+          <button type="button" class="btn btn-sm btn-outline" id="orc-dfc-expandir" title="Abrir todos os grupos, contas e centros de custo" style="display:inline-flex;align-items:center;gap:6px;">
+            <i data-lucide="chevrons-down" style="width:14px;height:14px;"></i> Expandir tudo
+          </button>
+          <button type="button" class="btn btn-sm btn-outline" id="orc-dfc-recolher" title="Fechar tudo e deixar só os grupos principais" style="display:inline-flex;align-items:center;gap:6px;">
+            <i data-lucide="chevrons-up" style="width:14px;height:14px;"></i> Recolher tudo
+          </button>
           <div id="orc-dfc-versoes"></div>
           <button type="button" class="orc-dfc-up" id="orc-dfc-up"><i data-lucide="upload"></i> Subir V2</button>
           <input id="orc-dfc-file" type="file" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
@@ -2128,6 +2150,10 @@ const OrcamentoDfcApp = {
     });
     const excelBtn = document.getElementById("orc-dfc-excel");
     if (excelBtn) excelBtn.addEventListener("click", () => this.exportExcel());
+    const expBtn = document.getElementById("orc-dfc-expandir");
+    if (expBtn) expBtn.addEventListener("click", () => this.expandirTudo(true));
+    const recBtn = document.getElementById("orc-dfc-recolher");
+    if (recBtn) recBtn.addEventListener("click", () => this.expandirTudo(false));
     const realBtn = document.getElementById("orc-dfc-atualizar-real");
     if (realBtn) realBtn.addEventListener("click", () => this.atualizarRealizado());
     const varRs = document.getElementById("orc-dfc-var-rs");

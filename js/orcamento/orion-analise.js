@@ -10,12 +10,14 @@ function criarOrionAnalise(cfg) {
   return {
   ano: String(new Date().getFullYear()),
   cfg,
-  tipo: cfg.tipoFixo || "DESPESAS", diretoria: "", dept: "TODOS", versao: "", base: "orcamento", corte: null, grupo: "", grupos: [], grpAberto: false, grpBusca: "", cc: "", ccs: [], ccAberto: false, ccBusca: "",
+  tipo: cfg.tipoFixo || "DESPESAS", diretoria: "", dept: "TODOS", versao: "", base: cfg.grupoPermitido ? "orcamento_ano" : "orcamento", corte: null,
+  ver: "real_fc", planos: [], plAberto: false, plBusca: "", diretorias: [], dirAberto: false, dirBusca: "", maisAberto: false, visao: "individual", meses: [], mesAberto: false, mesBusca: "", anos: [], anoAberto: false, anoBusca: "", anoRefSel: null, _req: 0, grupo: "", grupos: [], grpAberto: false, grpBusca: "", cc: "", ccs: [], ccAberto: false, ccBusca: "",
   empresas: [], empAberto: false, empBusca: "",
   series: { n: true, ref: true, n_mldu: false, ref_mldu: false }, colunas: "mensal",
   cabs: { orcamentos: null, forecasts: null },
   cadDep: null, fechamento: [],
   dados: null, abertos: {}, carregando: false, erro: "", passo: "",
+  escondeZero: true, emMil: false, busca: {}, recolhidas: {}, // visual da tela por área (10/12/2026)
   COL: { orcamentos: { cab: "orion_orcamentos", itens: "orion_orcamento_itens" }, forecasts: { cab: "orion_forecasts", itens: "orion_forecast_itens" } },
   MESES: ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"],
 
@@ -23,7 +25,7 @@ function criarOrionAnalise(cfg) {
   R() { return window.OrionRealizado; },
   fc() { return window.OrionBanco; },
   root() { return document.getElementById(cfg.root || "orion-analise-root"); },
-  /** Grupos da Visão DFC que esta tela oferece no filtro (a por Área: só 04 e 05 com os filhos). */
+  /** Grupos da Visão DFC que esta tela oferece no filtro (a por Área: 04, 05 e 01.04 Distratos, com os filhos). */
   gruposDaTela(lista) {
     const rot = (g) => `${g.code || g.codigo || ""} ${g.name || g.nome || g.id}`.trim();
     return typeof cfg.grupoPermitido === "function" ? lista.filter((g) => cfg.grupoPermitido(rot(g))) : lista;
@@ -51,7 +53,92 @@ function criarOrionAnalise(cfg) {
       .oan-card .big { font-size:1.05rem; font-weight:800; }
       .oan-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px; vertical-align:middle; }
       .oan-neg { color:#b91c1c; }
+      /* visual da tela por área (10/12/2026): cartões, barra única e tabelas mais limpas */
+      .oan-card2 { border:1px solid #e2e8f0; border-radius:12px; padding:16px 18px; background:#fff; font-size:0.85rem; }
+      .oan-card2 .t { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+      .oan-card2 .t b { font-size:0.95rem; font-weight:700; color:#0f172a; } .oan-card2 .t .p { color:#64748b; margin-left:6px; font-size:0.85rem; }
+      .oan-card2 .v { font-size:1.75rem; font-weight:600; margin:12px 0 4px; color:#0f172a; font-variant-numeric:tabular-nums; line-height:1.15; }
+      .oan-card2 .r { color:#64748b; font-size:0.82rem; } .oan-card2 .d { font-weight:600; margin-top:8px; font-size:0.9rem; }
+      .oan-selo { border-radius:8px; padding:4px 10px; font-size:0.75rem; font-weight:600; white-space:nowrap; }
+      .oan-selo.verde { background:#e7f6ee; color:#105436; } .oan-selo.amarelo { background:#fef3c7; color:#92400e; } .oan-selo.vermelho { background:#fee2e2; color:#991b1b; } .oan-selo.azul { background:#e0f2fe; color:#075985; } .oan-selo.cinza { background:#f1f5f9; color:#475569; }
+      .oan-c-verde { color:#15803d; } .oan-c-amarelo { color:#b45309; } .oan-c-vermelho { color:#b91c1c; } .oan-c-azul { color:#0369a1; } .oan-c-cinza { color:#64748b; }
+      .oan-barra { display:flex; align-items:center; flex-wrap:wrap; gap:16px; margin:0 0 12px; padding:8px 12px; border:1px solid #e2e8f0; border-radius:12px; background:#fff; }
+      .oan-seg { display:inline-flex; border:1px solid #cbd5e1; border-radius:8px; overflow:hidden; }
+      .oan-seg button { border:0; background:#fff; padding:0 12px; height:32px; font-size:0.75rem; font-weight:600; color:#334155; cursor:pointer; white-space:nowrap; }
+      .oan-seg button.on { background:#105436; color:#fff; }
+      .oan-leg { margin-left:auto; font-size:0.72rem; color:#64748b; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+      .oan-info { display:inline-flex; width:18px; height:18px; border-radius:50%; border:1px solid #94a3b8; align-items:center; justify-content:center; font-size:0.68rem; font-weight:800; color:#475569; cursor:help; }
+      .oan-sec { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:16px 0 6px; }
+      .oan-sec-t { border:0; background:none; padding:0; font-size:0.95rem; color:#0f172a; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+      .oan-sec-s { font-size:0.7rem; color:#64748b; }
+      .oan-busca { height:32px; box-sizing:border-box; border:1px solid #cbd5e1; border-radius:8px; padding:0 10px; font-size:0.75rem; width:230px; margin:0; }
+      .oan-sec .btn.oan-mini { height:32px; padding:0 12px; font-size:0.72rem; margin:0; display:inline-flex; align-items:center; }
+      .oan-area .oan-z { color:#cbd5e1 !important; }
+      .oan-area th.oan-mes { border-left:2px solid #64748b; }
+      .oan-area td.oan-ini { border-left:2px solid #94a3b8; }
+      .oan-area td.oan-alt { box-shadow:inset 0 0 0 999px rgba(16,84,54,.04); }
+      .oan-area td.oan-var { font-weight:700; }
+      .oan-area .oan-cod { font-family:inherit; font-size:0.66rem; color:#94a3b8; }
+      .oan-area thead { z-index:6; }
+      .oan-area tbody tr:not(.oan-empresa):not(.oan-grupo):not(.oan-centro):not(.oan-total) td:first-child { background:#fff !important; }
+      .oan-area tbody tr:not(.oan-total):hover td:first-child { background:#e7f6ee !important; }
+      .oan-area tbody td:first-child { z-index:2 !important; }
+      .oan-area tbody tr.oan-total td:first-child { z-index:5 !important; }
+      /* 10/12/2026: o estilo antigo das linhas (cinza, negrito, barra verde em cada célula) não vale na tela por área */
+      .oan-area.oan-tab th { text-transform:none; }
+      .oan-area.oan-tab tbody tr.oan-empresa td, .oan-area.oan-tab tbody tr.oan-grupo td, .oan-area.oan-tab tbody tr.oan-centro td { background:#fff !important; border-left:0; font-weight:400; }
+      .oan-area.oan-tab tbody tr.oan-empresa td:first-child { font-weight:600; }
+      .oan-area.oan-tab tbody tr.oan-grupo td, .oan-area.oan-tab tbody tr.oan-centro td { background:#f3faf6 !important; font-weight:600; }
+      .oan-area.oan-tab tbody tr:not(.oan-total):hover td { background:#e7f6ee !important; }
+      .oan-area.oan-tab tbody td.oan-ini { border-left:2px solid #94a3b8 !important; }
+      .oan-area.oan-tab td.oan-c-verde { color:#15803d !important; } .oan-area.oan-tab td.oan-c-amarelo { color:#b45309 !important; } .oan-area.oan-tab td.oan-c-vermelho { color:#b91c1c !important; } .oan-area.oan-tab td.oan-c-azul { color:#0369a1 !important; } .oan-area.oan-tab td.oan-c-cinza { color:#64748b !important; }
+      .oan-area.oan-tab tbody td.oan-z { color:#cbd5e1 !important; }
+      .oan-area.oan-tab tbody tr.oan-total td.oan-c-verde { color:#bbf7d0 !important; } .oan-area.oan-tab tbody tr.oan-total td.oan-c-vermelho { color:#fecaca !important; } .oan-area.oan-tab tbody tr.oan-total td.oan-c-amarelo { color:#fde68a !important; } .oan-area.oan-tab tbody tr.oan-total td.oan-c-azul { color:#bae6fd !important; } .oan-area.oan-tab tbody tr.oan-total td.oan-c-cinza { color:#e2e8f0 !important; } .oan-area.oan-tab tbody tr.oan-total td.oan-z { color:#6b9e86 !important; }
+      .oan-bloco { border:1px solid #e2e8f0; border-radius:12px; background:#fff; padding:4px 12px 12px; margin-top:12px; }
+      .oan-bloco .oan-sec { margin:8px 0 8px; }
+      .oan-busca { padding-left:30px !important; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M21 21l-4.3-4.3'/%3E%3C/svg%3E") no-repeat 10px center; }
+      .oan-area tr.oan-total td { position:sticky; bottom:0; z-index:3; }
+      .oan-area tr.oan-total td:first-child { z-index:5; }
+      .oan-area tr.oan-total td.oan-c-verde { color:#bbf7d0 !important; } .oan-area tr.oan-total td.oan-c-vermelho { color:#fecaca !important; } .oan-area tr.oan-total td.oan-c-amarelo { color:#fde68a !important; } .oan-area tr.oan-total td.oan-c-azul { color:#bae6fd !important; }
+      .oan-area tr.oan-total td.oan-z { color:#6b9e86 !important; }
       .oan-nav .btn, .oan-nav span { white-space:nowrap; }
+      /* barra em frase da tela por área (10/12/2026): campos de 40px alinhados, textos sem cortar */
+      .oaf { border:1px solid #e2e8f0; border-radius:10px; background:#fff; padding:14px 16px; margin-bottom:12px; box-sizing:border-box; }
+      .oaf-topo { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
+      .oaf-frase { display:flex; flex-direction:column; gap:10px; min-width:0; }
+      .oaf-linha { display:flex; flex-wrap:wrap; align-items:center; gap:8px; row-gap:10px; }
+      .oaf-w { font-size:0.9rem; color:#475569; white-space:nowrap; }
+      .oaf select.oaf-sel { height:40px; box-sizing:border-box; border:1px solid #cbd5e1; border-radius:8px; padding:0 10px 0 12px; font-size:0.88rem; font-weight:600; color:#0f172a; background-color:#fff; width:auto; min-width:0; max-width:none; cursor:pointer; margin:0; }
+      .oaf select.oaf-sel:focus { outline:none; border-color:#105436; box-shadow:0 0 0 3px rgba(16,84,54,.12); }
+      .oaf .ml-sel input { font-weight:600; text-overflow:clip; }
+      .oaf-fake { display:inline-flex; align-items:center; height:40px; box-sizing:border-box; padding:0 12px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; color:#94a3b8; font-size:0.88rem; font-weight:600; white-space:nowrap; }
+      .oaf-fake-larga { display:flex; width:100%; }
+      .oaf .ml-emp-filter-btn { height:40px; min-height:40px; box-sizing:border-box; border-color:#cbd5e1; border-radius:8px; font-weight:600; }
+      .oaf-frase .ml-emp-filter { width:auto; min-width:0; max-width:none; flex:none; }
+      .oaf-frase .ml-emp-filter-label { display:none; }
+      .oaf-frase .ml-emp-filter-btn span { overflow:visible; text-overflow:clip; }
+      .oaf .ml-emp-filter-panel { width:max-content; min-width:max(100%, 320px); max-width:min(640px, 90vw); }
+      .oaf .ml-emp-filter-item span { white-space:nowrap; overflow:visible; text-overflow:clip; }
+      .oaf-acao { display:flex; gap:8px; flex-shrink:0; }
+      .oaf-acao .btn.oaf-atualizar { height:40px; min-height:40px; margin:0; padding:0 16px; display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; white-space:nowrap; }
+      .oaf-acao .btn svg { width:16px; height:16px; flex-shrink:0; }
+      .oaf-sanf { margin-top:12px; border:1px solid #e2e8f0; border-radius:8px; }
+      .oaf-sanf-cab { width:100%; display:flex; align-items:center; gap:8px; padding:9px 12px; background:#f8fafc; border:0; border-radius:8px; cursor:pointer; font-size:0.8rem; color:#64748b; text-align:left; flex-wrap:wrap; }
+      .oaf-sanf-cab b { color:#105436; font-size:0.84rem; }
+      .oaf-seta { color:#105436; width:12px; display:inline-block; }
+      .oaf-badge { background:#e7f6ee; color:#105436; border-radius:10px; padding:1px 8px; font-size:0.72rem; font-weight:700; }
+      .oaf-sanf-corpo { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px 14px; padding:12px; align-items:end; border-top:1px solid #e2e8f0; }
+      .oaf-campo { min-width:0; position:relative; }
+      .oaf-sanf-corpo .ml-emp-filter { width:100%; max-width:none; min-width:0; flex:none; }
+      .oaf-sanf-corpo .ml-emp-filter-label { white-space:nowrap; }
+      .oaf-sanf-corpo select.idx-select { width:100% !important; height:40px; box-sizing:border-box; }
+      .oaf-chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px; font-size:0.75rem; }
+      .oaf-chips-t { color:#64748b; }
+      .oaf-chip { border:0; background:#e7f6ee; color:#105436; border-radius:12px; padding:3px 10px; font-size:0.75rem; font-weight:600; cursor:pointer; white-space:nowrap; }
+      .oaf-chip:hover { background:#d1eedd; }
+      .oaf-limpar { border:0; background:none; color:#1b8253; text-decoration:underline; cursor:pointer; font-size:0.75rem; padding:3px 4px; }
+      @media (max-width: 1100px) { .oaf-sanf-corpo { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+      @media (max-width: 700px) { .oaf-topo { flex-direction:column; } .oaf-sanf-corpo { grid-template-columns:1fr; } }
     `;
     document.head.appendChild(st);
   },
@@ -70,14 +157,153 @@ function criarOrionAnalise(cfg) {
       if (anos.length && anos.indexOf(Number(this.ano)) < 0) this.ano = String(anos[0]);
       this.fechamento = (await window.OrionStore.ler("fechamento_meses", [])).itens || [];
       this.cadDep = (await window.OrionStore.ler("departamentos", null)).itens || null;
+      if (cfg.grupoPermitido) this.dep2027 = await window.OrionStore.ler("departamento_orcamento_2027", null); // departamento das linhas do orçado 2027
     } catch (e) { this.erro = e.message || String(e); }
+    if (cfg.grupoPermitido && !this.erro) {
+      // abre na última escolha; senão no departamento do usuário (cadastro de Departamentos), senão em Todos
+      const pr = this.lerPrefs() || {};
+      const ids = new Set(((this.cadDep && this.cadDep.departamentos) || []).filter((d) => d.ativo !== false).map((d) => String(d.id)));
+      this.dept = pr.dept && (pr.dept === "TODOS" || ids.has(String(pr.dept))) ? String(pr.dept) : (this.deptDoUsuario() || "TODOS");
+      if (["orcamento_ano", "orcamento", "forecast", "realizado_ant"].indexOf(pr.base) >= 0) this.base = pr.base;
+      if (["real_fc", "forecast", "orcamento"].indexOf(pr.ver) >= 0) this.ver = pr.ver;
+      this.maisAberto = !!pr.maisAberto;
+      const anosOk = [...new Set(this.cabs.forecasts.concat(this.cabs.orcamentos).map((c) => String(c.ano)))];
+      const okAnos = this.anosLista().map(String);
+      this.anos = (Array.isArray(pr.anos) ? pr.anos : pr.ano ? [pr.ano] : []).map(String).filter((a) => okAnos.indexOf(a) >= 0);
+      void anosOk;
+      this.meses = Array.isArray(pr.meses) ? pr.meses.map(String).filter((x) => x === "__nenhum__" || (Number(x) >= 1 && Number(x) <= 12)) : [];
+      this.escondeZero = pr.escondeZero !== false;
+      this.emMil = !!pr.emMil;
+      this.corte = null;
+      this.aplicarVisao(pr.visao === "consolidada" ? "consolidada" : "individual");
+      return this.calcular();
+    }
     this.render();
   },
 
   limpar() { this.dados = null; this.abertos = {}; this.render(); },
-  set(campo, v) { this[campo] = v; if (["ano"].indexOf(campo) >= 0) { this.versao = ""; this.corte = null; } if (campo === "diretoria") this.dept = "TODOS"; if (campo === "tipo") { this.versao = ""; this.grupo = ""; this.grupos = []; this.cc = ""; this.ccs = []; } if (["tipo", "ano", "dept", "diretoria", "versao", "base", "corte"].indexOf(campo) >= 0) this.limpar(); else this.render(); },
+  set(campo, v) {
+    this[campo] = v;
+    if (["ano"].indexOf(campo) >= 0) { this.versao = ""; this.corte = null; }
+    if (campo === "diretoria" || campo === "diretorias") this.dept = "TODOS";
+    if (campo === "tipo") { this.versao = ""; this.grupo = ""; this.grupos = []; this.cc = ""; this.ccs = []; }
+    if (["tipo", "ano", "dept", "diretoria", "diretorias", "versao", "base", "corte", "ver"].indexOf(campo) >= 0) {
+      // tela por área (10/12/2026): sem botão Calcular, recalcula sozinha
+      if (cfg.grupoPermitido) { this.guardarPrefs(); this.calcular(); } else this.limpar();
+    } else this.render();
+  },
+  /** Período da tela por área: "ano|mês de corte". */
+  /** Ano da tela por área (uma escolha); o corte é sempre o último mês fechado. */
+  setAno(a) {
+    if (!a || String(a) === String(this.ano)) return;
+    this.ano = String(a); this.versao = ""; this.corte = null;
+    this.guardarPrefs(); this.calcular();
+  },
+  /** Ano do último mês fechado (hoje: o ano corrente, se já fechou algum mês dele; senão o anterior). */
+  anoAtual() {
+    const y = new Date().getFullYear(), C = this.C();
+    return C && C.corteForecast(this.fechamento || [], y) > 0 ? y : y - 1;
+  },
+  /** Anos da lista: os que têm orçado ou forecast, mais o anterior ao mais antigo (para comparar com o realizado). */
+  anosLista() {
+    const l = [...new Set((this.cabs.forecasts || []).concat(this.cabs.orcamentos || []).map((c) => Number(c.ano)).filter(Boolean))];
+    if (!l.length) l.push(Number(this.ano));
+    l.push(Math.min(...l) - 1);
+    return [...new Set(l)].sort((a, b) => b - a);
+  },
+  /** Anos marcados → ano visto, ano da referência e tipo da referência (10/12/2026, pedido do Marcelo):
+   * o visto é o marcado mais perto do ano atual; outro ano mais novo = orçado dele, mais velho = realizado dele;
+   * um ano só = orçado do mesmo ano (com "Orçado" em O que ver, o realizado do ano anterior). */
+  resolverAnos() {
+    const atual = this.anoAtual();
+    let sel = (this.anos || []).map(Number).filter(Boolean).sort((a, b) => a - b);
+    if (!sel.length) sel = [this.anosLista().indexOf(atual) >= 0 ? atual : Number(this.ano)];
+    const visto = sel.slice().sort((a, b) => Math.abs(a - atual) - Math.abs(b - atual) || a - b)[0];
+    const outros = sel.filter((a) => a !== visto);
+    if (!outros.length) return this.ver === "orcamento" ? { visto, ref: visto - 1, base: "realizado_ant", sel } : { visto, ref: visto, base: "orcamento_ano", sel };
+    const novos = outros.filter((a) => a > visto), velhos = outros.filter((a) => a < visto);
+    const ref = novos.length ? novos[0] : velhos[velhos.length - 1];
+    return { visto, ref, base: ref > visto ? "orcamento" : "realizado_ant", sel };
+  },
+  /** Meses marcados da tela por área: null = ano inteiro; [] = nenhum; senão a lista (1 a 12). */
+  mesesSel() {
+    if (!cfg.grupoPermitido || !this.meses.length) return null;
+    if (this.meses[0] === "__nenhum__") return [];
+    return this.meses.map(Number).filter((m) => m >= 1 && m <= 12).sort((a, b) => a - b);
+  },
+  /** Resumo de uma lista de meses: "jul", "jan a jul", "jan, mar" ou "3 meses". */
+  rotMeses(l, vazio) {
+    const mm = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+    if (!l.length) return vazio || "—";
+    if (l.length === 1) return mm[l[0] - 1];
+    const seguidos = l.every((m, i) => !i || m === l[i - 1] + 1);
+    if (seguidos) return `${mm[l[0] - 1]} a ${mm[l[l.length - 1] - 1]}`;
+    return l.length === 2 ? `${mm[l[0] - 1]}, ${mm[l[1] - 1]}` : `${l.length} meses`;
+  },
+  setPeriodo(v) {
+    const [a, m] = String(v || "").split("|");
+    if (a && a !== String(this.ano)) { this.ano = a; this.versao = ""; }
+    this.corte = Number(m) || null;
+    this.guardarPrefs(); this.calcular();
+  },
+  /** O que ver: "real_fc|versão" (realizado + forecast), "forecast|versão" ou "orcamento|" (orçado do ano). */
+  setVer(v) {
+    const i = String(v || "").indexOf("|"), modo = i >= 0 ? v.slice(0, i) : v, versao = i >= 0 ? v.slice(i + 1) : "";
+    this.ver = ["real_fc", "forecast", "orcamento"].indexOf(modo) >= 0 ? modo : "real_fc";
+    if (versao) this.versao = versao;
+    if (this.ver === "orcamento" && this.base === "orcamento_ano") this.base = "realizado_ant"; // não compara o orçado com ele mesmo
+    this.guardarPrefs(); this.calcular();
+  },
+  /** Última escolha da tela por área, guardada no navegador (departamento, comparação, o que ver, sanfona). */
+  guardarPrefs() {
+    if (!cfg.grupoPermitido) return;
+    try { localStorage.setItem("oan-area-prefs", JSON.stringify({ dept: this.dept, base: this.base, ver: this.ver, maisAberto: !!this.maisAberto, visao: this.visao, anos: this.anos, meses: this.meses, escondeZero: !!this.escondeZero, emMil: !!this.emMil })); } catch (e) { /* sem localStorage */ }
+  },
+  lerPrefs() { try { return JSON.parse(localStorage.getItem("oan-area-prefs") || "null") || null; } catch (e) { return null; } },
+  /** Departamento do cadastro em que o usuário está (lista de e-mails do departamento). */
+  deptDoUsuario() {
+    const email = String((window.OrionStore && OrionStore.usuario && OrionStore.usuario()) || "").trim().toLowerCase();
+    if (!email || !this.cadDep) return "";
+    const d = (this.cadDep.departamentos || []).find((x) => x.ativo !== false && (x.usuarios || []).map((u) => String(u).toLowerCase()).indexOf(email) >= 0);
+    return d ? String(d.id) : "";
+  },
+  /** Visão Individual (cheio, 100% da empresa) ou Consolidada (MLDU, % de consolidação do cadastro de Empresas). Só redesenha. */
+  aplicarVisao(v) {
+    this.visao = v === "consolidada" ? "consolidada" : "individual";
+    const m = this.visao === "consolidada";
+    this.series = Object.assign({}, this.series, { n: !m, ref: !m, n_mldu: m, ref_mldu: m });
+  },
+  setVisao(v) { this.aplicarVisao(v); this.guardarPrefs(); this.render(); },
+  alternarMais() { this.maisAberto = !this.maisAberto; this.guardarPrefs(); this.render(); },
+  /** Tira um filtro pela etiqueta (×). */
+  tirarFiltro(campo, id) {
+    const l = (this[campo] || []).filter((x) => String(x) !== String(id) && x !== "__nenhum__" && x !== "__nenhuma__");
+    this[campo] = l;
+    if (campo === "ccs") this.cc = "";
+    this.abertos = {};
+    if (campo === "diretorias") { this.dept = "TODOS"; this.guardarPrefs(); return this.calcular(); }
+    this.render();
+  },
+  limparFiltros() {
+    const recalc = (this.diretorias || []).length > 0;
+    this.planos = []; this.empresas = []; this.grupos = []; this.ccs = []; this.cc = ""; this.diretorias = []; this.abertos = {};
+    if (recalc) { this.dept = "TODOS"; return this.calcular(); }
+    this.render();
+  },
   alternarSerie(k) { this.series[k] = !this.series[k]; this.render(); },
   alternar(id) { this.abertos[id] = !this.abertos[id]; this.render(); },
+  /** Visual da tela por área (10/12/2026): chaves da barra, recolher uma tabela e buscar dentro dela (só redesenha). */
+  setOpcao(k, v) { this[k] = !!v; this.guardarPrefs(); this.render(); },
+  recolherTabela(q) { this.recolhidas = Object.assign({}, this.recolhidas, { [q]: !this.recolhidas[q] }); this.render(); },
+  buscar(q, v) {
+    this.busca = Object.assign({}, this.busca, { [q]: String(v || "") });
+    clearTimeout(this._tBusca);
+    this._tBusca = setTimeout(() => {
+      this.render();
+      const el = document.getElementById("oan-busca-" + q);
+      if (el) { el.focus(); const n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) { /* sem cursor */ } }
+    }, 250);
+  },
   /** Expandir / Recolher de uma tabela só: qual = "produto" (Por produto) ou "centro" (Por centro de custo); as duas usam ids "E|". */
   expandir(abrir, qual) {
     const m = this.dados ? this.montar() : null;
@@ -95,11 +321,186 @@ function criarOrionAnalise(cfg) {
 
   corteAtual() { return this.corte != null ? Number(this.corte) : this.C().corteForecast(this.fechamento || [], this.ano); },
 
-  /** Departamentos do filtro: um, ou os da diretoria, ou todos. */
+  /** Acesso por departamento (decisão do Marcelo, 10/12/2026): cada pessoa vê só os departamentos em que o e-mail dela
+   * está no cadastro de Departamentos (lista "usuarios"); quem está em todos os departamentos de uma diretoria vê a
+   * diretoria; administrador vê todos. Devolve null = todos, [] = nenhum, senão os ids. Só na tela por área.
+   * _emailTeste (só pelo console) simula outro usuário para conferir a trava; ele só restringe, nunca libera. */
+  deptsPermitidos() {
+    if (!cfg.grupoPermitido || !this.cadDep) return null;
+    if (!this._emailTeste && this.ehAdmin()) return null;
+    const email = String(this._emailTeste || (window.OrionStore && OrionStore.usuario && OrionStore.usuario()) || "").trim().toLowerCase();
+    if (!email) return [];
+    return (this.cadDep.departamentos || []).filter((d) => d.ativo !== false && (d.usuarios || []).map((u) => String(u).trim().toLowerCase()).indexOf(email) >= 0).map((d) => String(d.id));
+  },
+  /** Diretorias que a pessoa pode escolher: as que têm todos os departamentos ativos na lista dela (null = todas). */
+  diretoriasPermitidas() {
+    const perm = this.deptsPermitidos();
+    const lista = ((this.cadDep && this.cadDep.departamentos) || []).filter((d) => d.ativo !== false);
+    const todas = [...new Set(lista.map((x) => x.diretoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    if (!perm) return todas;
+    return todas.filter((dir) => lista.filter((d) => d.diretoria === dir).every((d) => perm.indexOf(String(d.id)) >= 0));
+  },
+
+  /** Departamentos do filtro: um, ou os da diretoria, ou todos — sempre cortados pelo acesso da pessoa (deptsPermitidos). */
   deptsFiltro() {
+    const l = this.deptsFiltroBruto(), perm = this.deptsPermitidos();
+    if (!perm) return l;
+    return l ? l.filter((id) => perm.indexOf(String(id)) >= 0) : perm.slice();
+  },
+  deptsFiltroBruto() {
     if (this.dept && this.dept !== "TODOS") return [String(this.dept)];
+    const dirs = (this.diretorias || []).filter((x) => x !== "__nenhum__");
+    if ((this.diretorias || []).length && this.cadDep) return (this.cadDep.departamentos || []).filter((d) => dirs.indexOf(String(d.diretoria || "")) >= 0).map((d) => String(d.id));
     if (!this.diretoria || !this.cadDep) return null;
     return (this.cadDep.departamentos || []).filter((d) => String(d.diretoria || "") === this.diretoria).map((d) => String(d.id));
+  },
+
+  /** Regra de 2026 (decisão do Marcelo, 10/12/2026): o orçado e o forecast de 2026 estão no Corporativo e são divididos
+   * linha a linha: 1) exceções por conta; 2) grupo da Visão DFC; 3) conta liberada na matriz para um departamento só
+   * (sem contar Controladoria, Financeiro, Tesouraria e o residual, que têm quase todas); 4) o resto fica na Controladoria. */
+  REGRA_2026: {
+    contas: {
+      "2030124": "Pessoas", // Contratos Pessoas Jurídicas
+      "2030224": "Conselho",
+      "2030302": "Controladoria", "2030405": "Controladoria", "2030214": "Controladoria", "2030215": "Controladoria", // softwares, consultorias, viagens, refeição
+      "2030602": "Controladoria", "2030606": "Controladoria", "2030603": "Controladoria", "2030403": "Controladoria", // veículos, combustíveis, cobrança
+      "2030210": "Controladoria", "2030211": "Controladoria", "2030218": "Controladoria", "2030702": "Controladoria"
+    },
+    grupos: { "04.01": "Tesouraria", "04.05": "Tesouraria", "05.06": "Tesouraria", "11.01": "Tesouraria", "11.03": "Tesouraria", "01.04": "Gestão de Contratos", "05.11": "Engenharia Obras", "04.03": "Engenharia Obras", "04.02": "Projetos planejamento", "05.01": "Vendas", "05.02": "Marketing", "05.03": "Serviços", "05.04": "Pessoas" },
+    amplos: ["Controladoria", "Financeiro", "Tesouraria"],
+    resto: "Controladoria"
+  },
+
+  regra2026() {
+    const RG = this.REGRA_2026, R = this.R();
+    const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+    const lista = (this.cadDep && this.cadDep.departamentos) || [];
+    const porNome = {};
+    lista.forEach((d) => { porNome[norm(d.nome)] = String(d.id); });
+    const residual = new Set(lista.filter((d) => d.residual || norm(d.nome) === "corporativo").map((d) => String(d.id)));
+    const faltam = new Set();
+    const id = (nome) => { const k = porNome[norm(nome)]; if (!k) faltam.add(nome); return k || ""; };
+    const resto = id(RG.resto);
+    const fora = new Set(RG.amplos.map((n) => porNome[norm(n)]).filter(Boolean).concat([...residual]));
+    const donos = {};
+    lista.forEach((d) => { if (d.ativo === false || fora.has(String(d.id))) return; (d.planos || []).forEach((p) => { const k = String(p).replace(/\D/g, ""); (donos[k] = donos[k] || new Set()).add(String(d.id)); }); });
+    const grupos = {};
+    ((R && R.grupos()) || []).forEach((g) => { if (g && g.id) grupos[g.id] = g; });
+    const chaves = Object.keys(RG.grupos);
+    const doGrupo = (pl) => {
+      let g = R ? R.grupoDe(pl) : null, n = 0;
+      while (g && n++ < 20) {
+        const x = grupos[g] || {};
+        // código do grupo: campo code/codigo; na Visão DFC do Integra ele vem no nome ("05.04 PESSOAL") e no id ("g_05_04")
+        const cod = String(x.code || x.codigo || (String(x.name || x.nome || "").match(/^\d+(\.\d+)*/) || [""])[0] || String(g).replace(/^g_/, "").replace(/_/g, ".")).trim();
+        const k = chaves.find((c) => cod === c || cod.indexOf(c + ".") === 0);
+        if (k) return RG.grupos[k];
+        g = x.parentId;
+      }
+      return "";
+    };
+    const cache = {};
+    const dept = (plano) => {
+      const pl = String(plano == null ? "" : plano).replace(/\D/g, "");
+      if (pl in cache) return cache[pl];
+      let d = RG.contas[pl] ? id(RG.contas[pl]) : "";
+      if (!d) { const nome = doGrupo(pl); if (nome) d = id(nome); }
+      if (!d && donos[pl] && donos[pl].size === 1) d = [...donos[pl]][0];
+      return (cache[pl] = d || resto);
+    };
+    // contas comuns que a regra mandou para a Controladoria: rateadas pelo realizado de cada departamento (calcular)
+    const rateadas = new Set(Object.keys(RG.contas).filter((c) => norm(RG.contas[c]) === norm(RG.resto)));
+    return { dept, residual, faltam: [...faltam], rateadas };
+  },
+
+  /** Realizado por departamento (decisão do Marcelo, 10/12/2026): o departamento do título que vem no movimento bancário
+   * do Sienge (maior rateio), pelo de-para do cadastro de Departamentos (id do Sienge, senão o nome); sem departamento
+   * ou fora do de-para → Controladoria. Devolve (movimento) → id do departamento do Integra. */
+  deptDoRealizado() {
+    const R = this.R();
+    const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+    const lista = (this.cadDep && this.cadDep.departamentos) || [];
+    const porNome = {};
+    lista.forEach((d) => { porNome[norm(d.nome)] = String(d.id); });
+    const resto = porNome[norm(this.REGRA_2026.resto)] || "";
+    const porSienge = {}, porNomeSienge = {};
+    ((this.cadDep && this.cadDep.depara) || []).forEach((r) => {
+      const alvo = r.departamento == null || r.departamento === "" ? resto : String(r.departamento);
+      if (r.sienge_department_id != null && r.sienge_department_id !== "") porSienge[String(r.sienge_department_id)] = alvo;
+      if (r.nome_sienge) porNomeSienge[norm(r.nome_sienge)] = alvo;
+    });
+    // recebe o departamento do Sienge ({id, nome}, do resumo gravado) ou o próprio movimento
+    return (x) => {
+      const s = x && x.nome != null && x.departamentCosts == null && x.authorizations == null ? x : (R && typeof R.departamentoSienge === "function" ? R.departamentoSienge(x) : null);
+      if (!s) return resto;
+      return porSienge[s.id] || porNomeSienge[norm(s.nome)] || porNome[norm(s.nome)] || resto;
+    };
+  },
+
+  ehAdmin() {
+    try { return typeof window.isCrmSuperAdmin === "function" && !!window.isCrmSuperAdmin(); } catch (e) { return false; }
+  },
+
+  /** Centros "TIME | X" do orçamento 2027 → departamento X (decisão do Marcelo, 10/12/2026): na V2 cada departamento
+   * ganhou o seu centro TIME com os valores que orçou na compilação (antes no 70116, o "pote" de todos). */
+  TIMES_2027: { "70114": "Tesouraria", "70115": "Vendas", "70116": "Controladoria", "70119": "Marketing", "70120": "Engenharia Obras", "70121": "Pessoas", "70122": "Projetos planejamento", "70123": "Atendimento ao Cliente", "70125": "Serviços", "70126": "Engenharia Obras", "70127": "Conselho", "70130": "Novos Negócios" },
+  /** Centros dos diretores: o que não tem par na compilação (viagens, refeições) → Controladoria. */
+  DIRETORES_2027: ["70104", "70105", "70106", "70107"],
+
+  /** De-para dos departamentos da planilha de compilação para o cadastro (decisão do Marcelo, 10/12/2026). */
+  DEPARA_PLANILHA_2027: { engenharia: "Engenharia Obras", pagadoria: "Tesouraria", relacionamento: "Atendimento ao Cliente", projetos: "Projetos planejamento" },
+
+  /** Monta os pares centro de custo × conta → { idDepto: fração } a partir das linhas da aba Importação da compilação
+   * (colunas CÓDIGO, CONTA, Departamento e Valor Ajustado/Valor). Só despesas; não guarda valores em reais. */
+  montarDep2027(linhas) {
+    const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+    const porNome = {};
+    ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => { porNome[norm(d.nome)] = String(d.id); });
+    const cab = (linhas[0] || []).map(norm);
+    const col = (nomes) => cab.findIndex((c) => nomes.indexOf(c) >= 0);
+    const iCc = col(["codigo"]), iConta = col(["conta"]), iDep = col(["departamento"]), iVa = col(["valor ajustado"]), iV = col(["valor"]);
+    if (iCc < 0 || iConta < 0 || iDep < 0 || (iVa < 0 && iV < 0)) throw new Error("A planilha precisa da aba Importação com as colunas CÓDIGO, CONTA, Departamento e Valor.");
+    const soma = {}, semCadastro = new Set();
+    linhas.slice(1).forEach((r) => {
+      const cc = String(r[iCc] == null ? "" : r[iCc]).replace(/\D/g, ""), conta = String(r[iConta] == null ? "" : r[iConta]).replace(/\D/g, "");
+      if (!cc || !conta || conta.charAt(0) === "1") return; // receitas não têm departamento
+      const nome = String(r[iDep] || "").trim(); if (!nome) return;
+      const id = porNome[norm(this.DEPARA_PLANILHA_2027[norm(nome)] || nome)];
+      if (!id) { semCadastro.add(nome); return; }
+      const v = Math.abs(Number(iVa >= 0 && r[iVa] !== "" && r[iVa] != null ? r[iVa] : r[iV]) || 0);
+      const k = `${cc}|${conta}`, x = soma[k] = soma[k] || {};
+      x[id] = (x[id] || 0) + v;
+    });
+    if (semCadastro.size) throw new Error(`Departamento(s) da planilha sem par no cadastro: ${[...semCadastro].join(", ")}.`);
+    const pares = [];
+    Object.keys(soma).sort().forEach((k) => {
+      const [cc, conta] = k.split("|"), x = soma[k], t = Object.values(x).reduce((s, v) => s + v, 0), ids = Object.keys(x);
+      const deptos = {};
+      if (t > 0) ids.filter((d) => x[d] > 0).forEach((d) => { deptos[d] = Math.round((x[d] / t) * 1e6) / 1e6; });
+      else if (ids.length === 1) deptos[ids[0]] = 1;
+      if (Object.keys(deptos).length) pares.push({ cc, conta, deptos });
+    });
+    return pares;
+  },
+
+  /** Sem botão na tela desde 10/12/2026 (pedido do Marcelo): se a compilação mudar, recolocar o botão ao lado do Calcular. */
+  async carregarDep2027(arquivo) {
+    if (!arquivo) return;
+    try {
+      if (!this.ehAdmin()) throw new Error("Só administrador carrega os departamentos do orçado.");
+      if (!window.XLSX) throw new Error("Leitor de planilhas não carregou. Recarregue a página.");
+      const wb = window.XLSX.read(await arquivo.arrayBuffer(), { type: "array" });
+      const aba = wb.SheetNames.find((n) => /^importa/i.test(String(n).normalize("NFD").replace(/[\u0300-\u036f]/g, "")));
+      if (!aba) throw new Error("A planilha não tem a aba Importação.");
+      const pares = this.montarDep2027(window.XLSX.utils.sheet_to_json(wb.Sheets[aba], { header: 1, raw: true, defval: "" }));
+      if (!pares.length) throw new Error("Nenhuma linha de despesa com departamento na aba Importação.");
+      const atual = await window.OrionStore.ler("departamento_orcamento_2027", null);
+      if (!window.confirm(`Gravar o departamento de ${pares.length} pares centro de custo × conta do orçado 2027 (arquivo ${arquivo.name})? Os valores do orçamento não mudam.`)) return;
+      await window.OrionStore.gravar("departamento_orcamento_2027", { origem: arquivo.name, pares }, atual.versao);
+      this.dep2027 = await window.OrionStore.ler("departamento_orcamento_2027", null);
+      this.erro = ""; this.render();
+      window.alert(`Departamentos do orçado 2027 gravados (${pares.length} pares). Clique em Calcular.`);
+    } catch (e) { this.erro = e.message || String(e); this.render(); }
   },
 
   async lerLinhas(col, cab) {
@@ -113,34 +514,169 @@ function criarOrionAnalise(cfg) {
 
   async calcular() {
     const C = this.C(), R = this.R();
+    const req = ++this._req; // vale o último pedido (a tela por área recalcula a cada escolha)
+    if (cfg.grupoPermitido) {
+      // acesso por departamento (10/12/2026): sem departamento no cadastro, nada é lido nem mostrado
+      const perm = this.deptsPermitidos();
+      this.semAcesso = !!(perm && !perm.length);
+      if (this.semAcesso) { this.carregando = false; this.dados = null; this.render(); return; }
+      if (perm && (this.dept === "TODOS" ? perm.length === 1 : perm.indexOf(String(this.dept)) < 0)) this.dept = perm.length === 1 ? perm[0] : "TODOS";
+      if (perm) { const okDir = this.diretoriasPermitidas(); this.diretorias = (this.diretorias || []).filter((x) => okDir.indexOf(x) >= 0); }
+    }
     this.carregando = true; this.erro = ""; this.dados = null; this.render();
     try {
       if (!R) throw new Error("Arquivo do realizado não carregou. Recarregue a página.");
-      const base = this.base === "forecast" || this.base === "orcamento_ano" ? this.base : "orcamento";
-      const ano = Number(this.ano), anoRef = base === "orcamento_ano" ? ano : ano + 1, tipo = this.tipo === "RECEITAS" ? "RECEITAS" : "DESPESAS", nomeT = tipo === "RECEITAS" ? "receitas" : "despesas";
+      if (cfg.grupoPermitido) {
+        const ra = this.resolverAnos();
+        if (String(ra.visto) !== String(this.ano)) { this.ano = String(ra.visto); this.versao = ""; }
+        this.base = ra.base; this.anoRefSel = ra.ref;
+      }
+      const base = ["forecast", "orcamento_ano", "realizado_ant"].indexOf(this.base) >= 0 ? this.base : "orcamento";
+      // o que ver (tela por área): realizado + forecast (padrão), o forecast inteiro ou o orçado do ano
+      const modo = cfg.grupoPermitido && ["forecast", "orcamento"].indexOf(this.ver) >= 0 ? this.ver : "real_fc";
+      const ano = Number(this.ano), anoRef = cfg.grupoPermitido && this.anoRefSel ? Number(this.anoRefSel) : base === "orcamento_ano" ? ano : base === "realizado_ant" ? ano - 1 : ano + 1, tipo = this.tipo === "RECEITAS" ? "RECEITAS" : "DESPESAS", nomeT = tipo === "RECEITAS" ? "receitas" : "despesas";
       const depts = this.deptsFiltro();
       const doDept = (c) => !depts || depts.indexOf(String(c.departamento ? c.departamento.id : "")) >= 0;
-      const fcN = C.documentosVigentes((this.cabs.forecasts || []).filter(doDept), { ano, base: "forecast", versao: this.versao, tipos: [tipo] });
+      // 2026: orçado e forecast estão no Corporativo; divide linha a linha pela regra da Controladoria (REGRA_2026)
+      const r26 = depts && this.cadDep ? this.regra2026() : null;
+      // 2027: o orçamento do Integra (V2) também está num documento só ("Orçamento do Integra"); o departamento de cada
+      // linha vem do cadastro departamento_orcamento_2027 (planilha de compilação com departamentos), senão da regra de 2026
+      const porLinha = (a) => !!r26 && (a === 2026 || a === 2027);
+      const mapa27 = {};
+      const deptosDoCc27 = {}; // centro de custo → departamentos que ele tem na compilação
+      (((this.dep2027 && this.dep2027.itens) || {}).pares || []).forEach((x) => {
+        const cc = String(x.cc).replace(/\D/g, "");
+        mapa27[`${cc}|${String(x.conta).replace(/\D/g, "")}`] = x.deptos || {};
+        const s = deptosDoCc27[cc] = deptosDoCc27[cc] || new Set();
+        Object.keys(x.deptos || {}).forEach((d) => s.add(String(d)));
+      });
+      const idsCad = new Set(((this.cadDep && this.cadDep.departamentos) || []).map((d) => String(d.id)));
+      const nomeId = {};
+      ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => { nomeId[String(d.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()] = String(d.id); });
+      const idDe = (n) => nomeId[String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()] || "";
+      const time27 = {}, dir27 = {};
+      Object.keys(this.TIMES_2027).forEach((cc) => { const id = idDe(this.TIMES_2027[cc]); if (id) time27[cc] = id; });
+      this.DIRETORES_2027.forEach((cc) => { const id = idDe(this.REGRA_2026.resto); if (id) dir27[cc] = id; });
+      const fcN = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: this.versao, tipos: [tipo] });
+      const principal = modo === "orcamento" ? C.documentosVigentes((this.cabs.orcamentos || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "orcamento", tipos: [tipo] }) : fcN;
       let ref, refDesc;
-      if (base === "forecast") { ref = C.documentosVigentes((this.cabs.forecasts || []).filter(doDept), { ano: anoRef, base: "forecast", versao: fcN.versao, tipos: [tipo] }); refDesc = `forecast ${anoRef} (${ref.versao || "—"})`; }
-      else { ref = C.documentosVigentes((this.cabs.orcamentos || []).filter(doDept), { ano: anoRef, base: "orcamento", tipos: [tipo] }); refDesc = `orçado ${anoRef}${base === "orcamento_ano" ? " (mesmo ano)" : ""}`; }
+      if (base === "realizado_ant") { ref = { docs: [] }; refDesc = `realizado ${anoRef}`; }
+      else if (base === "forecast") { ref = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "forecast", versao: fcN.versao, tipos: [tipo] }); refDesc = `forecast ${anoRef} (${ref.versao || "—"})`; }
+      else { ref = C.documentosVigentes((this.cabs.orcamentos || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "orcamento", tipos: [tipo] }); refDesc = `orçado ${anoRef}${base === "orcamento_ano" ? " (mesmo ano)" : ""}`; }
+      // documento de um departamento (não Corporativo) fica inteiro nele; o do Corporativo vai pela regra
+      // pesos[conta] = { depto: fração } do realizado de 2026 (contas comuns rateadas, decisão do Marcelo de 10/12/2026)
+      let pesos = {};
+      const escala = (l, w) => { const n = Object.assign({}, l); if (Array.isArray(l.m)) n.m = l.m.map((v) => (Number(v) || 0) * w); ["total", "total_orion"].forEach((k) => { if (typeof l[k] === "number") n[k] = l[k] * w; }); return n; };
+      const filtra = (a, c, ls) => {
+        if (!porLinha(a)) return ls;
+        const dd = String(c.departamento ? c.departamento.id : "");
+        // documento de um departamento do cadastro fica inteiro nele; o residual e o do Integra (departamento fora do cadastro) vão linha a linha
+        if (dd && !r26.residual.has(dd) && !c.integra && idsCad.has(dd)) return depts.indexOf(dd) >= 0 ? ls : [];
+        const out = [];
+        ls.forEach((l) => {
+          const pl = String(l.plano == null ? "" : l.plano).replace(/\D/g, "");
+          const cc27 = String(l.cc).replace(/\D/g, "");
+          if (a === 2027) {
+            // orçado 2027 (decisões do Marcelo, 10/12/2026); os valores são sempre os da V2, só o departamento muda
+            const m27 = mapa27[`${cc27}|${pl}`];
+            const so = (d) => { if (d && depts.indexOf(d) >= 0) out.push(l); };
+            const ids27 = m27 ? Object.keys(m27).filter((d) => Number(m27[d]) > 0) : [];
+            if (ids27.length === 1) return so(ids27[0]); // 1) par da compilação com um departamento
+            if (time27[cc27]) return so(time27[cc27]); // 2) centro "TIME | X" → X (o 70116 era o pote de todos na compilação)
+            if (ids27.length > 1) { const w = depts.reduce((s, d) => s + (Number(m27[d]) || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; } // 3) proporção da compilação
+            if (deptosDoCc27[cc27] && deptosDoCc27[cc27].size === 1) return so([...deptosDoCc27[cc27]][0]); // 4) centro de um só departamento
+            if (dir27[cc27]) return so(dir27[cc27]); // 5) diretores → Controladoria
+            return so(r26.dept(l.plano)); // 6) regra de 2026, sem o rateio pelo realizado (contas comuns → Controladoria)
+          }
+          const p = r26.rateadas.has(pl) ? pesos[pl] : null;
+          if (p) { const w = depts.reduce((s, d) => s + (p[d] || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; }
+          if (depts.indexOf(r26.dept(l.plano)) >= 0) out.push(l);
+        });
+        return out;
+      };
       const avisos = [];
+      if (r26 && r26.faltam.length && (porLinha(ano) || porLinha(anoRef))) avisos.push(`Departamento(s) da regra de 2026 não achado(s) no cadastro: ${r26.faltam.join(", ")} — as contas deles ficam na Controladoria.`);
       if (!fcN.docs.length) avisos.push(`Não há forecast de ${nomeT} de ${ano} — o YTG fica zerado.`);
-      if (!ref.docs.length) avisos.push(base === "forecast" ? `Não há forecast de ${nomeT} em ${anoRef} com a descrição «${fcN.versao}».` : `Não há orçamento de ${nomeT} de ${anoRef} — a referência fica zerada.`);
+      if (!ref.docs.length && !cfg.grupoPermitido && base !== "realizado_ant") avisos.push(base === "forecast" ? `Não há forecast de ${nomeT} em ${anoRef} com a descrição «${fcN.versao}».` : `Não há orçamento de ${nomeT} de ${anoRef} — a referência fica zerada.`);
       this.passo = "Lendo forecast e referência…"; this.render();
-      const nfc = [], refL = [];
-      for (const c of fcN.docs) nfc.push(...(await this.lerLinhas("forecasts", c)));
-      for (const c of ref.docs) refL.push(...(await this.lerLinhas(base === "forecast" ? "forecasts" : "orcamentos", c)));
+      // lê as linhas sem filtrar; a divisão por departamento vem depois do realizado (pesos das contas comuns)
+      const brutoFc = [], brutoRef = [];
+      for (const c of principal.docs) brutoFc.push({ c, ls: await this.lerLinhas(modo === "orcamento" ? "orcamentos" : "forecasts", c) });
+      for (const c of ref.docs) brutoRef.push({ c, ls: await this.lerLinhas(base === "forecast" ? "forecasts" : "orcamentos", c) });
       const corte = this.corteAtual();
-      const ccs = [...new Set(nfc.concat(refL).map((l) => String(l.cc).replace(/\D/g, "")))];
-      const empresas = R.empresasDosCcs(ccs);
-      let real = { alocacoes: [], movimentos: 0 };
-      if (corte >= 1 && empresas.length) {
-        this.passo = `Lendo o realizado de jan a ${this.MESES[corte - 1].toLowerCase()}/${ano} (${empresas.length} empresa(s))…`; this.render();
-        real = typeof R.buscarRapido === "function" ? await R.buscarRapido(ano, corte, empresas) : await R.buscar(ano, corte, empresas); // meses fechados gravados
+      // empresas: as de todos os documentos lidos (com departamento, o realizado dele pode estar em centros sem orçado
+      // dele) e as dos centros de todos os departamentos do cadastro — o mesmo conjunto para qualquer departamento:
+      // uma leitura só do Sienge (fica guardada) e o mesmo rateio das contas comuns
+      const ccs = [];
+      brutoFc.concat(brutoRef).forEach((x) => x.ls.forEach((l) => ccs.push(String(l.cc).replace(/\D/g, ""))));
+      // na tela por área vale também para "Todos", para Todos = soma dos departamentos
+      if (depts || cfg.grupoPermitido) ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => (d.ccs || []).forEach((c) => ccs.push(String(c).replace(/\D/g, ""))));
+      const empresas = R.empresasDosCcs([...new Set(ccs)]);
+      let real = { alocacoes: [], movimentos: 0 }, realDept = false;
+      // forecast ou orçado: o realizado só é lido para o rateio das contas comuns de 2026 (com departamento)
+      const precisaReal = modo === "real_fc" || (!!r26 && ano === 2026);
+      if (precisaReal && corte >= 1 && empresas.length) {
+        const comDept = !!(depts && this.cadDep && typeof R.buscarRapidoDept === "function");
+        const gravadoDept = comDept && typeof R.temResumoDept === "function" ? await R.temResumoDept(ano, empresas) : false;
+        this.passo = `Lendo o realizado de jan a ${this.MESES[corte - 1].toLowerCase()}/${ano} (${empresas.length} empresa(s))${comDept ? (gravadoDept ? " com o departamento de cada título" : " com o departamento de cada título — na primeira vez pode levar alguns minutos; depois fica gravado") : ""}…`; this.render();
+        if (comDept) {
+          // resumo gravado com o departamento do Sienge de cada título (10/12/2026); só os meses que faltam vão ao Sienge
+          const r = await R.buscarRapidoDept(ano, corte, empresas);
+          const deptDe = this.deptDoRealizado(), memo = new Map();
+          const dDo = (a) => { const k = a.dep ? a.dep.id + "|" + a.dep.nome : ""; if (!memo.has(k)) memo.set(k, deptDe(a.dep)); return memo.get(k); };
+          if (r26 && ano === 2026) {
+            // contas comuns: peso de cada departamento = o que ele pagou da conta ÷ o total pago da conta (jan até o corte)
+            const soma = {};
+            r.alocacoes.forEach((a) => {
+              const pl = String(a.plano == null ? "" : a.plano).replace(/\D/g, "");
+              if (!r26.rateadas.has(pl)) return;
+              const d = dDo(a), x = soma[pl] = soma[pl] || {};
+              x[d] = (x[d] || 0) - (Number(a.valor) || 0);
+            });
+            Object.keys(soma).forEach((pl) => {
+              const pos = Object.entries(soma[pl]).filter(([, v]) => v > 0), t = pos.reduce((s, [, v]) => s + v, 0);
+              if (t > 0) { pesos[pl] = {}; pos.forEach(([d, v]) => { pesos[pl][d] = v / t; }); }
+            });
+          }
+          const al = r.alocacoes.filter((a) => {
+            const d = dDo(a);
+            return depts.indexOf(d) >= 0;
+          });
+          real = Object.assign({}, r, { alocacoes: al });
+          realDept = true;
+        } else {
+          real = typeof R.buscarRapido === "function" ? await R.buscarRapido(ano, corte, empresas) : await R.buscar(ano, corte, empresas); // meses fechados gravados
+        }
       }
-      this.dados = { base, tipo, nfc, refL, real, corte, empresas, versao: fcN.versao, refDesc, anoRef, avisos };
-    } catch (e) { this.erro = e.message || String(e); }
+      if (modo !== "real_fc") { real = { alocacoes: [], movimentos: 0 }; realDept = false; }
+      const nfc = [], refL = [];
+      brutoFc.forEach((x) => nfc.push(...filtra(ano, x.c, x.ls)));
+      if (base === "realizado_ant") {
+        // referência = realizado do ano anterior (pedido do Marcelo, 10/12/2026), pela mesma regra do realizado da tela;
+        // com departamento, pelo departamento do título no Sienge (resumo gravado)
+        if (empresas.length) {
+          const comDept = !!(depts && this.cadDep && typeof R.buscarRapidoDept === "function");
+          this.passo = `Lendo o realizado de ${anoRef} (${empresas.length} empresa(s))${comDept ? " com o departamento de cada título — na primeira vez pode levar alguns minutos; depois fica gravado" : ""}…`; this.render();
+          let al;
+          if (comDept) {
+            const r = await R.buscarRapidoDept(anoRef, 12, empresas), deptDe = this.deptDoRealizado(), memo = new Map();
+            al = r.alocacoes.filter((a) => { const k = a.dep ? a.dep.id + "|" + a.dep.nome : ""; if (!memo.has(k)) memo.set(k, deptDe(a.dep)); return depts.indexOf(memo.get(k)) >= 0; });
+          } else al = (await (typeof R.buscarRapido === "function" ? R.buscarRapido(anoRef, 12, empresas) : R.buscar(anoRef, 12, empresas))).alocacoes;
+          const sinal = tipo === "RECEITAS" ? 1 : -1, contaOk = tipo === "RECEITAS" ? /^1/ : /^2/, mapaRef = new Map();
+          al.forEach((a) => {
+            const cc = String(a.cc).replace(/\D/g, ""), pl = String(a.plano).replace(/\D/g, ""), m = Number(a.mes);
+            if (!contaOk.test(pl) || !(m >= 1 && m <= 12)) return;
+            const k = cc + "|" + pl;
+            if (!mapaRef.has(k)) mapaRef.set(k, { cc, plano: pl, plano_nome: a.nome || "", m: new Array(12).fill(0) });
+            mapaRef.get(k).m[m - 1] += Math.round(sinal * (Number(a.valor) || 0) * 100);
+          });
+          mapaRef.forEach((l) => refL.push(l));
+        }
+      } else brutoRef.forEach((x) => refL.push(...filtra(anoRef, x.c, x.ls)));
+      if (req !== this._req) return; // outro cálculo começou depois deste
+      this.dados = { base, modo, tipo, nfc, refL, real, realDept, corte, empresas, versao: modo === "orcamento" ? "" : fcN.versao, refDesc, anoRef, avisos };
+    } catch (e) { if (req !== this._req) return; this.erro = e.message || String(e); }
+    if (req !== this._req) return;
     this.carregando = false; this.passo = "";
     this.render();
   },
@@ -160,6 +696,21 @@ function criarOrionAnalise(cfg) {
     // filtro de empreendimentos (vários): vazio = todos
     const ccSel = this.ccs.length ? this.ccs.map(String) : (this.cc ? [String(this.cc)] : []);
     if (ccSel.length) { const k = new Set(ccSel); nfc = nfc.filter((l) => k.has(String(l.cc).replace(/\D/g, ""))); refL = refL.filter((l) => k.has(String(l.cc).replace(/\D/g, ""))); }
+    // filtro de planos financeiros (vários; tela por área): vazio = todos
+    if ((this.planos || []).length) {
+      const k = new Set(this.planos.map(String)), okp = (x) => k.has(String(x.plano == null ? "" : x.plano).replace(/\D/g, ""));
+      nfc = nfc.filter(okp); refL = refL.filter(okp); al = al.filter(okp);
+    }
+    // ver o forecast inteiro ou o orçado do ano: os meses até o corte vêm da própria linha (YTD/YTG continuam pelo período)
+    if (d.modo && d.modo !== "real_fc") {
+      const mapaE = F.mapaCcEmpresa(), sg = d.tipo === "RECEITAS" ? 1 : -1;
+      al = [];
+      nfc.forEach((l) => (l.m || []).forEach((v, i) => {
+        if (i >= d.corte || !Number(v)) return;
+        const cc = String(l.cc).replace(/\D/g, "");
+        al.push({ cc, plano: String(l.plano == null ? "" : l.plano).replace(/\D/g, ""), mes: i + 1, valor: (sg * Number(v)) / 100, empresa: mapaE[cc] || "" });
+      }));
+    }
     const grupos = {};
     (R.grupos() || []).forEach((g) => { if (g && g.id) grupos[g.id] = g; });
     // filtro de grupos (vários): escolher um grupo-pai (ex.: 05 DESPESAS) traz todos os filhos (05.01, 05.02…).
@@ -167,7 +718,7 @@ function criarOrionAnalise(cfg) {
     let manterGrupo = null;
     const permitidos = typeof cfg.grupoPermitido === "function" ? this.gruposDaTela(Object.values(grupos)).map((g) => String(g.id)) : null;
     if (this.grupos.length || permitidos) {
-      // tela por Área: sem escolha vale "todos os grupos 04 e 05"; com escolha, só os escolhidos dentro deles
+      // tela por Área: sem escolha vale "todos os grupos 04, 05 e 01.04"; com escolha, só os escolhidos dentro deles
       const escolhidos = this.grupos.length ? this.grupos.map(String) : permitidos;
       const sel = new Set(permitidos ? escolhidos.filter((x) => permitidos.indexOf(x) >= 0) : escolhidos), cache = {};
       manterGrupo = (gid) => {
@@ -179,12 +730,90 @@ function criarOrionAnalise(cfg) {
     }
     const mapa = F.mapaCcEmpresa();
     return C.analiseOrcamentoAnual({
-      n_fc: nfc, ref: refL, n_real: al, corte: d.corte, sinal: d.tipo === "RECEITAS" ? 1 : -1, manterGrupo, mostrarSemGrupo: !permitidos,
+      n_fc: nfc, ref: refL, n_real: al, corte: d.corte, meses: this.mesesSel() || undefined, realSemRef: !!d.realDept || !!cfg.grupoPermitido, realPlanoOk: d.tipo === "RECEITAS" ? null : (pl) => /^2/.test(String(pl)), sinal: d.tipo === "RECEITAS" ? 1 : -1, manterGrupo, mostrarSemGrupo: !permitidos,
       grupoDe: (p) => { const gid = R.grupoDe(p); if (!gid) return null; const g = grupos[gid] || {}; return { id: gid, nome: g.name || g.nome || gid, codigo: g.code || g.codigo || "" }; },
       nomeCc: (cc) => this.nomeCc(cc),
       ehProduto: (cc) => this.ehProduto(cc),
       empresaDe: (cc) => { const id = mapa[cc] || "_sem"; return { id, nome: id === "_sem" ? "SEM EMPRESA NO CADASTRO" : String(F.nomeEmpresa(id) || "Empresa " + id).toUpperCase(), fator: this.fatorMldu(id) }; }
     });
+  },
+
+  /** Títulos pagos (realizado) de um centro × plano, com os mesmos filtros da tabela: meses até o corte e marcados,
+   * departamento do título e sinal da tela. Lê os movimentos do caixa só das empresas desse centro no realizado
+   * (OrionRealizado.buscar fica guardado na memória). Devolve as linhas de OrionRealizado.detalhe. */
+  async titulosDoPlano(cc, plano) {
+    const d = this.dados, R = this.R();
+    const ano = Number(this.ano), corte = d.corte;
+    const empresas = [...new Set((d.real.alocacoes || []).filter((a) => String(a.cc) === cc && String(a.plano) === plano).map((a) => String(a.empresa)).filter(Boolean))];
+    if (!empresas.length || !(corte >= 1)) return [];
+    const res = await R.buscar(ano, corte, empresas);
+    const ms = this.mesesSel(), depts = d.realDept ? this.deptsFiltro() : null, deptDe = depts ? this.deptDoRealizado() : null;
+    const lista = res.lista || [];
+    const sinal = d.tipo === "RECEITAS" ? 1 : -1;
+    return R.detalhe(res, (a) => String(a.cc) === cc && String(a.plano) === plano && a.mes >= 1 && a.mes <= corte
+      && (!ms || ms.indexOf(a.mes) >= 0)
+      && (!depts || depts.indexOf(deptDe(lista[a.i] || {})) >= 0), sinal);
+  },
+
+  /** Clique no plano (Por produto / Por centro de custo): janela no centro com os meses (se houver mais de um),
+   * os títulos do mês e o título com parcelas e anexos (pedido do Marcelo, 10/12/2026). */
+  abrirPlano(id, nomePlano) {
+    if (!window.MlDetalhe || !window.MlTituloPagar || !this.dados) return;
+    const p = String(id).split("|"), cc = p[1], plano = p[3];
+    const nomeCc = this.nomeCc(cc) || "";
+    const R = this.R(), esc = (x) => this.esc(x);
+    const rs = (v) => "R$ " + Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const dt = (s) => (s ? String(s).slice(0, 10).split("-").reverse().join("/") : "—");
+    const mm = this.MESES.map((m) => m.toLowerCase());
+    const ano = this.ano;
+    const nomesPl = new Map(this.planosDaTela().map((x) => [x.id, String(x.label || "").replace(/^\d+\s*-\s*/, "")]));
+    const nomePl = (cod) => nomesPl.get(String(cod)) || "";
+    const titPlano = `${plano} ${nomePlano || nomePl(plano)} · ${cc}${nomeCc ? " - " + nomeCc : ""}`;
+    let promessa = null;
+    const titulos = () => (promessa = promessa || this.titulosDoPlano(cc, plano));
+    const nivelTitulos = (mes, rot) => ({
+      titulo: rot,
+      carregar: async () => {
+        const l = (await titulos()).filter((t) => mes == null || t.mes === mes);
+        const tot = l.reduce((s, t) => s + t.valor, 0);
+        return {
+          aviso: esc(titPlano),
+          colunas: [{ rot: "Pagamento", cls: "is-center", larg: "100px" }, { rot: "Credor" }, { rot: "Documento", larg: "150px" }, { rot: "Título / parcela", cls: "is-center", larg: "120px" }, { rot: "Departamento", larg: "170px" }, { rot: "Valor", cls: "is-right", larg: "130px" }],
+          linhas: l.map((t) => ({
+            cels: [dt(t.data), esc(t.credor || "—"), esc(t.documento || "—"), esc(t.titulo ? t.titulo + (t.parcela ? " / " + t.parcela : "") : "—"), esc(t.autorizacao || "—"), rs(t.valor)],
+            abrir: t.titulo ? () => MlDetalhe.descer(MlTituloPagar.nivel(t.titulo, { titulo: "Título " + t.titulo, credor: t.credor, nomePlano: nomePl })) : null,
+            title: t.titulo ? "" : "Pagamento sem título no Sienge"
+          })),
+          total: l.length ? ["Total", "", "", "", "", rs(tot)] : null,
+          vazio: "Nenhum título pago neste período.",
+          excel: `Titulos ${plano} ${cc} ${rot}`
+        };
+      }
+    });
+    MlDetalhe.abrir({
+      titulo: `${plano} ${nomePlano || nomePl(plano)}`.trim(),
+      carregar: async () => {
+        const l = await titulos();
+        const porMes = {};
+        l.forEach((t) => { const k = t.mes; (porMes[k] = porMes[k] || { n: 0, v: 0 }); porMes[k].n++; porMes[k].v += t.valor; });
+        const meses = Object.keys(porMes).map(Number).sort((a, b) => a - b);
+        if (meses.length === 1) {
+          // um mês só: vai direto para os títulos
+          const n = MlDetalhe.pilha[0];
+          setTimeout(() => { if (MlDetalhe.pilha[0] === n && MlDetalhe.pilha.length === 1) MlDetalhe.descer(nivelTitulos(meses[0], `${mm[meses[0] - 1]}/${ano}`)); }, 0);
+        }
+        const tot = l.reduce((s, t) => s + t.valor, 0);
+        return {
+          aviso: esc(titPlano) + " · realizado pago no Sienge, até o último mês fechado",
+          colunas: [{ rot: "Mês" }, { rot: "Títulos", cls: "is-right", larg: "100px" }, { rot: "Realizado", cls: "is-right", larg: "160px" }],
+          linhas: meses.map((m) => ({ cels: [`${mm[m - 1]}/${ano}`, String(porMes[m].n), rs(porMes[m].v)], abrir: () => MlDetalhe.descer(nivelTitulos(m, `${mm[m - 1]}/${ano}`)) })),
+          total: meses.length ? ["Total", String(l.length), rs(tot)] : null,
+          vazio: "Nenhum título pago neste plano no período (os meses de forecast não têm títulos).",
+          excel: `Meses ${plano} ${cc}`
+        };
+      }
+    }, { centro: true });
+    void R;
   },
 
   /** Produto = centro de custo do tipo Loteamento (Aberto ou Fechado) ou Incorporação no cadastro de Centros de Custo. */
@@ -218,35 +847,102 @@ function criarOrionAnalise(cfg) {
   },
   R$(c) { const C = this.C(); const v = C.reais(c); const t = Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 }); return `${v < -0.5 ? "-" : ""}R$ ${t}`; },
 
+  /** Nomes curtos do que se vê e da referência (cartões e cabeçalho da tabela). */
+  rotRef(d) { return (d.base === "forecast" ? "FC " : d.base === "realizado_ant" ? "REAL " : "ORÇ ") + d.anoRef; },
+  rotN(d) { return d.modo === "forecast" ? "FC " + this.ano : d.modo === "orcamento" ? "ORÇ " + this.ano : "REAL " + this.ano; },
+
   htmlCards(a) {
     const d = this.dados;
-    const card = (t, sub, p) => {
+    const mld = cfg.grupoPermitido && this.visao === "consolidada";
+    const C = this.C();
+    const mi = (c) => {
+      const v = C.reais(c), a = Math.abs(v), s = v < -0.5 ? "-" : "";
+      if (a >= 1e6) return `${s}R$ ${(a / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} mi`;
+      if (a >= 1e3) return `${s}R$ ${(a / 1e3).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mil`;
+      return `${s}R$ ${a.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}`;
+    };
+    const card = (t, sub, p0) => {
+      const p = mld ? { n: p0.n_mldu, ref: p0.ref_mldu } : p0;
+      if (mld) t += " MLDU";
       const v = p.n - p.ref;
+      if (cfg.grupoPermitido) {
+        // tela por área (10/12/2026): selo em palavras, número em R$ mi, referência e variação com seta e cor
+        const s = C.semaforo(p.n, p.ref, d.tipo);
+        const despesa = d.tipo !== "RECEITAS";
+        const refNome = d.base === "realizado_ant" ? "ano anterior" : d.base === "forecast" ? "forecast" : "orçado";
+        const selo = s.cor === "verde" ? ((despesa ? v <= 0 : v >= 0) ? (despesa ? "Abaixo do " : "Acima do ") + refNome : "Dentro da tolerância") : s.titulo;
+        const pct = p.ref ? ` · ${Math.round((p.n / p.ref) * 100).toLocaleString("pt-BR")}% do ${refNome}` : "";
+        const pv = p.ref ? `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs((v / Math.abs(p.ref)) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : "novo";
+        const rot = d.modo && d.modo !== "real_fc" ? this.rotN(d) : this.ano;
+        return `<div class="oan-card2"><div class="t"><span><b>${t}</b><span class="p">${this.esc(sub)}${d.modo && d.modo !== "real_fc" ? " · " + this.esc(rot) : ""}</span></span><span class="oan-selo ${s.cor}">${this.esc(selo)}</span></div>
+          <div class="v" title="${this.R$(p.n)}">${mi(p.n)}</div>
+          <div class="r" title="${this.R$(p.ref)}">${this.esc(this.rotRef(d))} ${mi(p.ref)}${this.esc(pct)}</div>
+          <div class="d oan-c-${s.cor}" title="${this.R$(v)}">${v > 0 ? "▲" : v < 0 ? "▼" : ""} ${mi(Math.abs(v))} · ${pv}</div></div>`;
+      }
       return `<div class="oan-card"><div style="display:flex;justify-content:space-between"><div><b>${t}</b><div style="color:#64748b">${sub}</div></div>${this.farol(p.n, p.ref)}</div>
-        <div class="l"><span>${this.esc(this.ano)}</span><span class="big">${this.R$(p.n)}</span></div>
-        <div class="l"><span>${d.base === "forecast" ? "FC" : "ORÇ"} ${d.anoRef}</span><span>${this.R$(p.ref)}</span></div>
+        <div class="l"><span>${d.modo && d.modo !== "real_fc" ? this.esc(this.rotN(d)) : this.esc(this.ano)}</span><span class="big">${this.R$(p.n)}</span></div>
+        <div class="l"><span>${this.esc(this.rotRef(d))}</span><span>${this.R$(p.ref)}</span></div>
         <div class="l"><span>VAR</span><span class="${(d.tipo === "RECEITAS" ? v < 0 : v > 0) ? "oan-neg" : ""}">${this.R$(v)} ${p.ref ? ((v / Math.abs(p.ref)) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%" : "100,0%"}</span></div></div>`;
     };
-    const t = a.total.per, c = d.corte;
+    const t = a.total.per, c = d.corte, ms = this.mesesSel();
+    if (cfg.grupoPermitido && !ms) return `<div class="oan-cards">${card("YTD", c ? `jan a ${this.MESES[c - 1].toLowerCase()}` : "—", t.ytd)}${card("YTG", c < 12 ? `${this.MESES[c].toLowerCase()} a dez` : "—", t.ytg)}${card("FY", "ano inteiro", t.fy)}</div>`;
+    if (ms) {
+      const ate = ms.filter((m) => m <= c), dep = ms.filter((m) => m > c);
+      return `<div class="oan-cards">${card("YTD", this.rotMeses(ate), t.ytd)}${card("YTG", this.rotMeses(dep), t.ytg)}${card("Período", this.rotMeses(ms, "nenhum mês"), t.fy)}</div>`;
+    }
     return `<div class="oan-cards">${card("YTD", c ? `jan–${this.MESES[c - 1].toLowerCase()}` : "—", t.ytd)}${card("YTG", c < 12 ? `${this.MESES[c].toLowerCase()}–dez` : "—", t.ytg)}${card("FY", "YTD + YTG", t.fy)}</div>`;
   },
 
   htmlTabela(a) {
     const d = this.dados;
     const S = this.series;
-    const refT = (d.base === "forecast" ? "FC " : "ORÇ ") + d.anoRef;
+    const refT = this.rotRef(d);
     const blocos = [];
-    if (S.n || S.ref) blocos.push({ n: "n", r: "ref", tn: "REAL " + this.ano, tr: refT, tv: "VAR" });
-    if (S.n_mldu || S.ref_mldu) blocos.push({ n: "n_mldu", r: "ref_mldu", tn: "MLDU REAL", tr: "MLDU " + refT, tv: "VAR MLDU" });
+    if (S.n || S.ref) blocos.push({ n: "n", r: "ref", tn: this.rotN(d), tr: refT, tv: "VAR" });
+    if (S.n_mldu || S.ref_mldu) blocos.push({ n: "n_mldu", r: "ref_mldu", tn: "MLDU " + this.rotN(d), tr: "MLDU " + refT, tv: "VAR MLDU" });
     const colsMes = blocos.reduce((s, b) => s + (S[b.n] ? 1 : 0) + (S[b.r] ? 1 : 0) + 1, 0);
-    const c = d.corte;
-    const per = this.colunas === "acumulado"
+    const c = d.corte, ms = this.mesesSel();
+    const per = ms
+      ? (this.colunas === "acumulado"
+        ? [{ t: `YTD (${this.rotMeses(ms.filter((m) => m <= c))})`, k: "ytd" }, { t: `YTG (${this.rotMeses(ms.filter((m) => m > c))})`, k: "ytg" }, { t: `PERÍODO (${this.rotMeses(ms, "nenhum mês")})`, k: "fy" }]
+        : this.MESES.map((m, i) => ({ t: m, i })).filter((p) => ms.indexOf(p.i + 1) >= 0).concat([{ t: "PERÍODO", k: "fy" }]))
+      : this.colunas === "acumulado"
       ? [{ t: c ? `YTD (jan–${this.MESES[c - 1].toLowerCase()})` : "YTD", k: "ytd" }, { t: c < 12 ? `YTG (${this.MESES[c].toLowerCase()}–dez)` : "YTG", k: "ytg" }, { t: "FY", k: "fy" }]
       : this.MESES.map((m, i) => ({ t: m, i })).concat([{ t: "FY", k: "fy" }]);
-    const cab1 = per.map((p) => `<th class="oan-mes" colspan="${colsMes}">${p.t}</th>`).join("");
-    const sub = blocos.map((b) => `${S[b.n] ? `<th class="is-right">${b.tn}</th>` : ""}${S[b.r] ? `<th class="is-right">${b.tr}</th>` : ""}<th class="is-right">${b.tv}</th>`).join("");
+    const areaCab = !!cfg.grupoPermitido;
+    // tela por área (10/12/2026): "Real 26 / Orç 27 / Var" e meses "Jan", como na imagem aprovada
+    const curto = (t) => !areaCab ? t : String(t).replace(/\b(\d{2})(\d{2})\b/g, "$2").toLowerCase().replace(/(^|\s)(\S)/g, (m, a, c) => a + c.toUpperCase()).replace(/Mldu/g, "MLDU").replace(/\bFc\b/g, "FC");
+    const cab1 = per.map((p) => `<th class="oan-mes" colspan="${colsMes}">${areaCab && p.i != null ? p.t.charAt(0) + p.t.slice(1).toLowerCase() : p.t}</th>`).join("");
+    const sub = blocos.map((b) => `${S[b.n] ? `<th class="is-right">${curto(b.tn)}</th>` : ""}${S[b.r] ? `<th class="is-right">${curto(b.tr)}</th>` : ""}<th class="is-right">${curto(b.tv)}</th>`).join("");
     const cab2 = new Array(per.length).fill(sub).join("");
+    const area = !!cfg.grupoPermitido, C = this.C();
+    // tela por área (10/12/2026): zero vira "–", R$ mil opcional, VAR com seta e a cor do semáforo, meses alternados
+    const fm = (c) => {
+      const v = C.reais(c || 0), a = Math.abs(v);
+      if (a < 0.5) return null;
+      return (v < 0 ? "-" : "") + (this.emMil ? (a / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : a.toLocaleString("pt-BR", { maximumFractionDigits: 0 }));
+    };
+    const val = (x, p, k) => (p.k ? x.per[p.k][k] : x[k][p.i]) || 0;
+    const zero = (x) => per.every((p) => blocos.every((b) => Math.abs(C.reais(val(x, p, b.n))) < 0.5 && Math.abs(C.reais(val(x, p, b.r))) < 0.5));
+    const celulasArea = (x) => {
+      let h = "";
+      per.forEach((p, pi) => {
+        const alt = pi % 2 ? " oan-alt" : "";
+        blocos.forEach((b, bi) => {
+          const n = val(x, p, b.n), r = val(x, p, b.r);
+          let ini = bi === 0 ? " oan-ini" : "";
+          const td = (v) => { const c = ini; ini = ""; const t = fm(v); return t == null ? `<td class="is-right oan-z${c}${alt}">–</td>` : `<td class="is-right${c}${alt}${C.reais(v) < -0.5 ? " oan-neg" : ""}">${t}</td>`; };
+          if (S[b.n]) h += td(n);
+          if (S[b.r]) h += td(r);
+          const dv = n - r, t = fm(dv);
+          if (t == null) h += `<td class="is-right oan-z${ini}${alt}">–</td>`;
+          else { const sm = C.semaforo(n, r, d.tipo); h += `<td class="is-right oan-var oan-c-${sm.cor}${ini}${alt}" title="${this.esc(sm.titulo)}">${dv > 0 ? "▲" : "▼"} ${t.replace(/^-/, "")}</td>`; }
+        });
+      });
+      return h;
+    };
     const celulas = (x) => {
+      if (area) return celulasArea(x);
       let h = "";
       for (const p of per) {
         blocos.forEach((b, bi) => {
@@ -261,24 +957,69 @@ function criarOrionAnalise(cfg) {
       }
       return h;
     };
-    const linha = (x, nivel, soRaiz) => {
+    // ctx (tela por área): busca (q, casa, vis), linhas zeradas escondidas (conta) e "dentro" de um achado da busca
+    const linha = (x, nivel, soRaiz, ctx) => {
+      ctx = ctx || {};
+      if (area && this.escondeZero && zero(x)) { if (ctx.conta) ctx.conta.esc++; return ""; }
+      if (area && ctx.q && !ctx.dentro && !ctx.vis.has(x.id)) return "";
+      const proprio = !!(area && ctx.q && !ctx.dentro && ctx.casa(x));
       const tem = !soRaiz && x.filhos && x.filhos.length;
-      const ab = !!this.abertos[x.id];
+      const ab = !!this.abertos[x.id] || !!(area && ctx.q && !ctx.dentro && !proprio && tem);
       const cls = nivel === 0 && x.tipo !== "total" ? "oan-empresa" : ({ empresa: "oan-empresa", grupo: "oan-grupo", centro: "oan-centro" }[x.tipo] || "");
-      let out = `<tr class="${cls}" ${tem ? `onclick="${NOME}.alternar('${this.esc(x.id)}')"` : ""}><td style="position:sticky;left:0;background:inherit;z-index:1;padding-left:${8 + nivel * 16}px">${tem ? (ab ? "▾ " : "▸ ") : ""}<span class="oan-cod">${this.esc(x.codigo)}</span>${this.esc(x.nome)}</td>${celulas(x)}</tr>`;
-      if (tem && ab) x.filhos.forEach((y) => { out += linha(y, nivel + 1, soRaiz); });
+      // plano (tela por área, com realizado): clicar abre os meses e os títulos do Sienge (10/12/2026)
+      const clicPlano = !tem && x.tipo === "plano" && cfg.grupoPermitido && d.modo === "real_fc" && /^E\|/.test(String(x.id || ""));
+      const acao = tem ? `onclick="${NOME}.alternar('${this.esc(x.id)}')"` : clicPlano ? `onclick="${NOME}.abrirPlano(${this.esc(JSON.stringify(String(x.id)))}, ${this.esc(JSON.stringify(String(x.nome || "")))})" title="Ver os títulos pagos"` : "";
+      let out = `<tr class="${cls}${clicPlano ? " oan-plano-clic" : ""}" ${acao}><td style="position:sticky;left:0;background:inherit;z-index:1;padding-left:${8 + nivel * 16}px">${tem ? (ab ? "▾ " : "▸ ") : ""}<span class="oan-cod">${this.esc(x.codigo)}</span>${this.esc(x.nome)}${clicPlano ? `<span class="oan-lupa" aria-hidden="true">↗</span>` : ""}</td>${celulas(x)}</tr>`;
+      if (tem && ab) x.filhos.forEach((y) => { out += linha(y, nivel + 1, soRaiz, Object.assign({}, ctx, { dentro: ctx.dentro || proprio, conta: null })); });
       return out;
     };
     const btnS = (k, t) => `<button type="button" class="btn ${S[k] ? "btn-primary" : "btn-secondary"}" style="height:28px;padding:0 10px;font-size:0.7rem" onclick="${NOME}.alternarSerie('${k}')">${t}</button>`;
     const exib = `<div class="oan-nav" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:6px 0 10px;padding:8px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc"><b style="font-size:0.78rem;color:#105436;margin-right:6px">EXIBIÇÃO</b><span style="font-size:0.7rem;color:#64748b">vale para as duas tabelas</span>
         <span style="margin-left:auto"></span><span style="font-size:0.7rem;color:#64748b">COLUNAS</span><button type="button" class="btn ${this.colunas === "mensal" ? "btn-primary" : "btn-secondary"}" style="height:28px;padding:0 10px;font-size:0.7rem" onclick="${NOME}.set('colunas', 'mensal')">Mês a mês</button><button type="button" class="btn ${this.colunas === "acumulado" ? "btn-primary" : "btn-secondary"}" style="height:28px;padding:0 10px;font-size:0.7rem" onclick="${NOME}.set('colunas', 'acumulado')">YTD · YTG · FY</button>
-        <span style="margin-left:10px;font-size:0.7rem;color:#64748b">SÉRIES</span>${btnS("n", this.ano + " cheio")}${btnS("ref", refT + " cheio")}${btnS("n_mldu", this.ano + " MLDU")}${btnS("ref_mldu", refT + " MLDU")}</div>`;
+        ${cfg.grupoPermitido ? "" : `<span style="margin-left:10px;font-size:0.7rem;color:#64748b">SÉRIES</span>${btnS("n", this.ano + " cheio")}${btnS("ref", refT + " cheio")}${btnS("n_mldu", this.ano + " MLDU")}${btnS("ref_mldu", refT + " MLDU")}`}</div>`;
     const tit = (titulo, sub, qual) => `<div class="oan-nav" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 0 6px"><b>${titulo}</b><span style="font-size:0.7rem;color:#64748b">${sub}</span>
         <span style="margin-left:auto"></span>${qual ? `<button type="button" class="btn btn-secondary" style="height:28px;font-size:0.7rem" onclick="${NOME}.expandir(true, '${qual}')">Expandir</button><button type="button" class="btn btn-secondary" style="height:28px;font-size:0.7rem" onclick="${NOME}.expandir(false, '${qual}')">Recolher</button>` : ""}</div>`;
     const tabela = (itens, cab, soRaiz, total) => `<div class="cc-scroll" style="max-height:68vh"><table class="cc-table oan-tab or-larga">
         <thead><tr><th rowspan="2" style="position:sticky;left:0;z-index:3;min-width:300px">${cab}</th>${cab1}</tr><tr>${cab2}</tr></thead>
         <tbody>${itens.map((e) => linha(e, 0, soRaiz)).join("") || `<tr><td colspan="99" style="text-align:center;padding:30px">Sem ${d.tipo === "RECEITAS" ? "receitas" : "despesas"} para os filtros.</td></tr>`}
           <tr class="oan-total"><td style="position:sticky;left:0;background:#105436">TOTAL</td>${celulas(total || a.total)}</tr></tbody></table></div>`;
+    if (area) {
+      const dd = this.dados, ms2 = this.mesesSel();
+      const info = `Referência: ${dd.refDesc || "—"} · forecast ${dd.versao || "—"} · ${dd.real.movimentos} movimentos do caixa`;
+      const chave = (k, t) => `<label class="moura-switch"><input type="checkbox" ${this[k] ? "checked" : ""} onchange="${NOME}.setOpcao('${k}', this.checked)"><span class="moura-switch-track" aria-hidden="true"></span><span class="moura-switch-text">${t}</span></label>`;
+      const barra = `<div class="oan-barra"><span class="oan-seg"><button type="button" class="${this.colunas === "mensal" ? "on" : ""}" onclick="${NOME}.set('colunas', 'mensal')">Mês a mês</button><button type="button" class="${this.colunas === "acumulado" ? "on" : ""}" onclick="${NOME}.set('colunas', 'acumulado')">YTD · YTG · ${ms2 ? "Período" : "FY"}</button></span>
+        ${chave("escondeZero", "Esconder linhas zeradas")}${chave("emMil", "Valores em R$ mil")}
+        <span class="oan-leg">Cores da variação: <span class="oan-c-verde">favorável</span>·<span class="oan-c-amarelo">atenção (até 10%)</span>·<span class="oan-c-vermelho">acima do limite</span>·<span class="oan-c-azul">novo</span>·<span class="oan-c-cinza">imaterial (menos de R$ 5 mil)</span><span class="oan-info" title="${this.esc(info)}">i</span></span></div>`;
+      const nomes = { empresa: ["empresa", "empresas"], produto: ["produto", "produtos"], centro: ["centro", "centros"] };
+      const secao = (titulo, sub, qual, itens, cab, soRaiz, total) => {
+        const rec = !!this.recolhidas[qual];
+        const q = soRaiz ? "" : String(this.busca[qual] || "").trim().toLowerCase();
+        const ctx = { conta: { esc: 0 } };
+        if (q) {
+          ctx.q = q;
+          ctx.casa = (x) => (String(x.codigo || "") + " " + String(x.nome || "")).toLowerCase().indexOf(q) >= 0;
+          ctx.vis = new Set();
+          const anda = (x) => { let ok = ctx.casa(x); (x.filhos || []).forEach((y) => { if (anda(y)) ok = true; }); if (ok) ctx.vis.add(x.id); return ok; };
+          itens.forEach(anda);
+        }
+        const corpo = rec ? "" : itens.map((e) => linha(e, 0, soRaiz, ctx)).join("");
+        const nm = nomes[qual];
+        const cont = `${itens.length} ${itens.length === 1 ? nm[0] : nm[1]}${ctx.conta.esc ? ` · ${ctx.conta.esc} sem valor escondido${ctx.conta.esc > 1 ? "s" : ""}` : ""}`;
+        const vazio = q ? `Nada encontrado para "${this.esc(this.busca[qual])}".` : itens.length ? "Todas as linhas estão zeradas nos meses mostrados." : `Sem ${d.tipo === "RECEITAS" ? "receitas" : "despesas"} para os filtros.`;
+        const topo = `<div class="oan-sec"><button type="button" class="oan-sec-t" onclick="${NOME}.recolherTabela('${qual}')" title="${rec ? "Mostrar" : "Esconder"} a tabela">${rec ? "▸" : "▾"} <b>${titulo}</b></button><span class="oan-sec-s">${cont} · ${sub}</span><span style="margin-left:auto"></span>
+          ${!rec && !soRaiz ? `<input id="oan-busca-${qual}" class="oan-busca" type="search" placeholder="Buscar ${qual === "produto" ? "produto" : "centro"} ou plano" value="${this.esc(this.busca[qual] || "")}" oninput="${NOME}.buscar('${qual}', this.value)">
+          <button type="button" class="btn btn-outline oan-mini" onclick="${NOME}.expandir(true, '${qual}')">⤢ Expandir</button><button type="button" class="btn btn-outline oan-mini" onclick="${NOME}.expandir(false, '${qual}')">⤡ Recolher</button>` : ""}</div>`;
+        if (rec) return `<div class="oan-bloco">${topo}</div>`;
+        return `<div class="oan-bloco">` + topo + `<div class="cc-scroll" style="max-height:68vh"><table class="cc-table oan-tab or-larga oan-area">
+          <thead><tr><th rowspan="2" style="position:sticky;left:0;z-index:3;min-width:300px">${cab} <small style="font-weight:400;opacity:.85">· ${this.emMil ? "R$ mil" : "R$"}</small></th>${cab1}</tr><tr>${cab2}</tr></thead>
+          <tbody>${corpo || `<tr><td colspan="99" style="text-align:center;padding:30px;white-space:normal">${vazio}</td></tr>`}
+            <tr class="oan-total"><td style="position:sticky;left:0;background:#105436">TOTAL</td>${celulas(total || a.total)}</tr></tbody></table></div></div>`;
+      };
+      return barra + secao("Por empresa", "total de cada empresa", "empresa", a.empresas, "EMPRESA", true)
+        + secao("Por produto", "centros de custo do tipo Loteamento ou Incorporação · produto › grupo › plano", "produto", a.produtos || [], "PRODUTO / GRUPO", false, a.total_produtos)
+        + secao("Por centro de custo", "demais centros (Corporativo, Sócios, Frota, Diretoria…) · centro › grupo › plano", "centro", a.centros || [], "CENTRO DE CUSTO / GRUPO", false, a.total_centros)
+        + this.htmlConferencia(a);
+    }
     // Por empresa: só o total de cada empresa (o detalhe por grupo e plano fica na tabela Por empreendimento)
     return exib + tit("Por empresa", "total de cada empresa", "") + tabela(a.empresas, "EMPRESA", true)
       + tit("Por produto", "centros de custo do tipo Loteamento ou Incorporação no cadastro de Centros de Custo · PRODUTO › GRUPO › PLANO", "produto")
@@ -307,11 +1048,179 @@ function criarOrionAnalise(cfg) {
     try { inp.setSelectionRange(n, n); } catch (e) {}
   },
 
+  /** Planos financeiros que a tela oferece: os do cálculo (orçado, forecast, referência e realizado), dentro dos grupos
+   * da tela (e dos grupos escolhidos, quando houver). Devolve [{ id, label }] por código. */
+  planosDaTela() {
+    const d = this.dados, R = this.R();
+    if (!d || !R) return [];
+    const nomes = new Map();
+    const add = (pl, n) => { const k = String(pl == null ? "" : pl).replace(/\D/g, ""); if (!k) return; if (!nomes.has(k) || (!nomes.get(k) && n)) nomes.set(k, n || ""); };
+    d.nfc.concat(d.refL).forEach((l) => add(l.plano, l.plano_nome));
+    (d.real.alocacoes || []).forEach((a) => add(a.plano, a.nome));
+    const grupos = {};
+    (R.grupos() || []).forEach((g) => { if (g && g.id) grupos[g.id] = g; });
+    const permitidos = this.gruposDaTela(Object.values(grupos)).map((g) => String(g.id));
+    const escolhidos = (this.grupos || []).filter((x) => x !== "__nenhum__");
+    const sel = new Set(escolhidos.length ? escolhidos.filter((x) => permitidos.indexOf(x) >= 0) : permitidos);
+    const dentro = (gid) => { let g = gid, n = 0; while (g && n++ < 20) { if (sel.has(String(g))) return true; g = (grupos[g] || {}).parentId; } return false; };
+    const contaOk = (this.dados.tipo === "RECEITAS") ? /^1/ : /^2/;
+    return [...nomes.entries()].filter(([pl]) => contaOk.test(pl) && dentro(R.grupoDe(pl)))
+      .sort((x, y) => x[0].localeCompare(y[0], "pt-BR", { numeric: true }))
+      .map(([pl, n]) => ({ id: pl, label: `${pl} - ${n || ""}`.trim() }));
+  },
+
+  /** Troca o texto do botão de um MlEmpresaFilter (ex.: "Todos" → "Todos os planos"). */
+  rotuloFiltro(html, texto) {
+    return html.replace(/(<button type="button" class="ml-emp-filter-btn"[^>]*>\s*<span title=")[^"]*(">)[^<]*(<\/span>)/, (m, a, b, c) => a + this.esc(texto) + b + this.esc(texto) + c);
+  },
+
+  /** Barra de filtros da tela por área (10/12/2026, pedido do Marcelo): uma frase com departamento, período, plano,
+   * o que ver e com o que comparar; Diretoria, Empresa, Grupo e Empreendimento numa sanfona; etiquetas com ×. */
+  htmlFiltrosArea(o) {
+    const C = this.C(), ano = Number(this.ano), d = this.dados;
+    const esc = (x) => this.esc(x);
+    const mesesMin = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+    const curto = (v) => { const m = String(v || "").match(/(\d+)\s*\+\s*(\d+)/); return m ? `${m[1]}+${m[2]}` : C.rotuloVersao(v, "forecast"); };
+    // departamento (uma escolha, com busca)
+    // acesso por departamento (10/12/2026): a lista só traz os departamentos da pessoa; com um só, o campo fica travado
+    const perm = this.deptsPermitidos();
+    const depsAtivos = (this.cadDep && this.cadDep.departamentos || []).filter((x) => x.ativo !== false && (!perm || perm.indexOf(String(x.id)) >= 0)).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    const rotTodos = perm ? "Todos os meus" : "Todos os departamentos";
+    const nomeDep = this.dept && this.dept !== "TODOS" ? ((depsAtivos.find((x) => String(x.id) === String(this.dept)) || {}).nome || rotTodos) : rotTodos;
+    const depHtml = perm && depsAtivos.length === 1
+      ? `<span class="oaf-fake" style="color:#0f172a;background:#f1f5f9" title="Você vê só o seu departamento (cadastro de Departamentos)">${esc(depsAtivos[0].nome)}</span>`
+      : window.MlSelectUnico ? window.MlSelectUnico.html({ id: NOME + "-dep", items: depsAtivos.map((x) => ({ id: String(x.id), label: x.nome })), selectedId: this.dept && this.dept !== "TODOS" ? String(this.dept) : "TODOS", todos: { id: "TODOS", label: rotTodos }, semId: true, semSeta: true, placeholder: "Digite o departamento", largura: `calc(${Math.max(12, nomeDep.length)}ch + 48px)` }) : "";
+    // período
+    // ano (uma escolha) e meses (vários, com Marcar todos e Desmarcar todos; só os marcados entram nos totais)
+    const ra = this.resolverAnos();
+    let anoHtml = "";
+    if (window.MlEmpresaFilter) {
+      const lista = this.anosLista();
+      anoHtml = window.MlEmpresaFilter.html({ id: NOME + "-ano", label: "Ano", items: lista.map((a) => ({ id: String(a), label: String(a) })), keepOrder: true, selectedIds: ra.sel.map(String), open: !!this.anoAberto, query: this.anoBusca || "", emptyMeansAll: false, nouns: { singular: "ano", plural: "anos", noMatch: "Nenhum ano." } });
+      anoHtml = this.rotuloFiltro(anoHtml, ra.sel.length === 1 ? String(ra.sel[0]) : ra.sel.length === 2 ? `${ra.sel[0]} e ${ra.sel[1]}` : `${ra.sel.length} anos`);
+      if (ra.sel.length > 2) anoHtml += `<span class="oaf-w" title="A tela compara dois anos: o mais perto do ano atual e o seguinte (ou o anterior)">usando ${Math.min(ra.visto, ra.ref)} × ${Math.max(ra.visto, ra.ref)}</span>`;
+    }
+    const msSel = this.mesesSel();
+    let mesHtml = "";
+    if (window.MlEmpresaFilter) {
+      mesHtml = window.MlEmpresaFilter.html({ id: NOME + "-mes", label: "Meses", items: mesesMin.map((m, i) => ({ id: String(i + 1), label: m })), keepOrder: true, selectedIds: this.meses.length ? this.meses : mesesMin.map((m, i) => String(i + 1)), open: !!this.mesAberto, query: this.mesBusca || "", emptyMeansAll: true, nouns: { singular: "mês", plural: "meses", noMatch: "Nenhum mês com esse nome." } });
+      mesHtml = this.rotuloFiltro(mesHtml, msSel ? this.rotMeses(msSel, "Nenhum mês") : "Ano inteiro");
+    }
+    const per = anoHtml + `<span class="oaf-w">meses</span>` + mesHtml;
+    // plano financeiro (vários, com busca, Marcar todos e Limpar)
+    let plHtml = `<span class="oaf-fake">Todos os planos</span>`;
+    if (d && window.MlEmpresaFilter) {
+      const itens = this.planosDaTela(), sel = (this.planos || []).filter((x) => x !== "__nenhum__");
+      plHtml = window.MlEmpresaFilter.html({ id: NOME + "-pl", label: "Plano financeiro", items: itens, keepOrder: true, selectedIds: this.planos.length ? this.planos : itens.map((x) => x.id), open: !!this.plAberto, query: this.plBusca || "", emptyMeansAll: true, nouns: { singular: "plano", plural: "planos", noMatch: "Nenhum plano com esse código ou nome." } });
+      const txt = !this.planos.length ? "Todos os planos" : this.planos[0] === "__nenhum__" ? "Nenhum plano" : sel.length === 1 ? ((itens.find((x) => x.id === sel[0]) || { label: sel[0] }).label) : `${sel.length} planos`;
+      plHtml = this.rotuloFiltro(plHtml, txt);
+    }
+    // o que ver
+    const optVer = [];
+    o.vs.forEach((v) => optVer.push([`real_fc|${v.descricao}`, `Realizado + forecast ${curto(v.descricao)}`]));
+    o.vs.forEach((v) => optVer.push([`forecast|${v.descricao}`, `Forecast ${curto(v.descricao)}`]));
+    optVer.push(["orcamento|", `Orçado ${ano}`]);
+    const versaoAtual = this.versao || (o.vs[0] ? o.vs[0].descricao : "");
+    const verAtual = this.ver === "orcamento" ? "orcamento|" : `${this.ver === "forecast" ? "forecast" : "real_fc"}|${versaoAtual}`;
+    const verSel = `<select class="oaf-sel" title="O que ver" onchange="${NOME}.setVer(this.value)">${optVer.map(([v, t]) => `<option value="${esc(v)}" ${v === verAtual ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+    // sanfona: diretoria, empresa, grupo, empreendimento
+    const diretorias = this.diretoriasPermitidas();
+    const dirHtml = window.MlEmpresaFilter ? this.rotuloFiltro(window.MlEmpresaFilter.html({ id: NOME + "-dir", label: "Diretoria", items: diretorias.map((x) => ({ id: x, label: x })), keepOrder: true, selectedIds: this.diretorias.length ? this.diretorias : diretorias.slice(), open: !!this.dirAberto, query: this.dirBusca || "", emptyMeansAll: true, nouns: { singular: "diretoria", plural: "diretorias", noMatch: "Nenhuma diretoria com esse nome." } }),
+      !this.diretorias.length ? "Todas" : this.diretorias[0] === "__nenhum__" ? "Nenhuma" : this.diretorias.length === 1 ? this.diretorias[0] : `${this.diretorias.length} diretorias`) : "";
+    const fake = (rot) => `<div class="ml-emp-filter-label">${rot}</div><div class="oaf-fake oaf-fake-larga">Todos</div>`;
+    // etiquetas dos filtros ativos
+    const chips = [];
+    const chip = (campo, id, txt) => chips.push(`<button type="button" class="oaf-chip" title="Tirar este filtro" onclick="${NOME}.tirarFiltro('${campo}', ${esc(JSON.stringify(String(id)))})">${esc(txt)} <span aria-hidden="true">×</span></button>`);
+    const ok = (l) => (l || []).filter((x) => x !== "__nenhum__" && x !== "__nenhuma__");
+    if (d) {
+      const pls = this.planosDaTela();
+      ok(this.planos).forEach((id) => chip("planos", id, "Plano: " + ((pls.find((x) => x.id === id) || { label: id }).label)));
+    }
+    ok(this.diretorias).forEach((id) => chip("diretorias", id, "Diretoria: " + id));
+    ok(this.empresas).forEach((id) => chip("empresas", id, `Empresa: ${id} - ${String((window.OrionFiltros && window.OrionFiltros.nomeEmpresa(id)) || "").toUpperCase()}`));
+    if (d) {
+      const R = this.R(), gr = {};
+      (R.grupos() || []).forEach((g) => { if (g && g.id) gr[g.id] = g; });
+      ok(this.grupos).forEach((id) => { const g = gr[id] || {}; chip("grupos", id, "Grupo: " + `${g.code || g.codigo || ""} ${g.name || g.nome || id}`.trim()); });
+    }
+    const nomesCc = (this.cadDep && this.cadDep.nomesCc) || {};
+    ok(this.ccs).forEach((id) => chip("ccs", id, `Empreendimento: ${id} - ${nomesCc[id] || this.nomeCc(id) || ""}`.trim()));
+    const nMais = ok(this.diretorias).length + ok(this.empresas).length + ok(this.grupos).length + ok(this.ccs).length;
+    const atualizar = `<button type="button" class="btn btn-primary cc-atualizar oaf-atualizar" title="Ler de novo" ${this.carregando ? "disabled" : ""} onclick="${NOME}.calcular()"><i data-lucide="refresh-cw"></i> ${this.carregando ? "Atualizando…" : "Atualizar"}</button>`;
+    return `<div class="oaf">
+      <div class="oaf-topo">
+        <div class="oaf-frase">
+          <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">em</span>${per}<span class="oaf-w">em</span>${plHtml}<span class="oaf-w">·</span>${verSel}<span class="oaf-w">· Visão</span><select class="oaf-sel" title="Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas)" onchange="${NOME}.setVisao(this.value)"><option value="individual" ${this.visao !== "consolidada" ? "selected" : ""}>Individual</option><option value="consolidada" ${this.visao === "consolidada" ? "selected" : ""}>Consolidada</option></select></div>
+        </div>
+        <div class="oaf-acao">${atualizar}</div>
+      </div>
+      <div class="oaf-sanf">
+        <button type="button" class="oaf-sanf-cab" onclick="${NOME}.alternarMais()" aria-expanded="${this.maisAberto ? "true" : "false"}"><span class="oaf-seta">${this.maisAberto ? "▾" : "▸"}</span><b>Mais filtros</b><span>Diretoria · Empresa · Grupo · Empreendimento</span>${nMais ? `<span class="oaf-badge">${nMais} ativo${nMais > 1 ? "s" : ""}</span>` : ""}</button>
+        ${this.maisAberto ? `<div class="oaf-sanf-corpo">
+          <div class="oaf-campo">${dirHtml}</div>
+          <div class="oaf-campo" id="oan-emp">${o.empSlot || fake("Empresa")}</div>
+          <div class="oaf-campo">${d ? o.grpHtml : fake("Grupo")}</div>
+          <div class="oaf-campo">${d ? o.ccHtml : fake("Empreendimento")}</div>
+        </div>` : ""}
+      </div>
+      ${chips.length ? `<div class="oaf-chips"><span class="oaf-chips-t">Filtros ativos:</span>${chips.join("")}<button type="button" class="oaf-limpar" onclick="${NOME}.limparFiltros()">Limpar filtros</button></div>` : ""}
+    </div>`;
+  },
+
+  /** Liga os campos da barra da tela por área depois de cada render. */
+  ligarFiltrosArea() {
+    if (window.lucide && typeof window.lucide.createIcons === "function") { try { window.lucide.createIcons(); } catch (e) { /* sem ícone */ } }
+    if (window.MlSelectUnico && document.getElementById(NOME + "-dep")) {
+      window.MlSelectUnico.bind(NOME + "-dep", { onSelect: (id) => { if (String(id) !== String(this.dept)) this.set("dept", String(id)); } });
+    }
+    const multi = (sufixo, campo, aberto, busca, todos, aoMudar) => {
+      if (!window.MlEmpresaFilter || !document.getElementById(NOME + sufixo)) return;
+      const atuais = () => (this[campo].length ? this[campo].slice() : todos.slice());
+      const fixa = (l) => { const v = l.length >= todos.length ? [] : l; if (aoMudar) return aoMudar(v); this[campo] = v; this.abertos = {}; this.render(); };
+      window.MlEmpresaFilter.bind(NOME + sufixo, {
+        toggleOpen: () => { this[aberto] = !this[aberto]; this.render(); },
+        close: () => { this[aberto] = false; setTimeout(() => this.render(), 0); },
+        setQuery: (q) => { this[busca] = q; this.render(); this.focarBusca(NOME + sufixo); },
+        toggleId: (id, on) => {
+          const l = atuais().filter((x) => x !== "__nenhum__" && x !== String(id));
+          if (on) l.push(String(id));
+          fixa(l.length ? l : ["__nenhum__"]);
+        },
+        selectAll: () => fixa(todos.slice()),
+        selectNone: () => fixa(["__nenhum__"])
+      });
+    };
+    if (window.MlEmpresaFilter && document.getElementById(NOME + "-ano")) {
+      const todosAnos = this.anosLista().map(String);
+      const muda = (l) => { this.anos = l; this.guardarPrefs(); this.calcular(); };
+      window.MlEmpresaFilter.bind(NOME + "-ano", {
+        toggleOpen: () => { this.anoAberto = !this.anoAberto; this.render(); },
+        close: () => { this.anoAberto = false; setTimeout(() => this.render(), 0); },
+        setQuery: (q) => { this.anoBusca = q; this.render(); this.focarBusca(NOME + "-ano"); },
+        toggleId: (id, on) => {
+          const l = this.resolverAnos().sel.map(String).filter((x) => x !== String(id));
+          if (on) l.push(String(id));
+          muda(l); // nenhum marcado = ano atual sozinho
+        },
+        selectAll: () => muda(todosAnos.slice()),
+        selectNone: () => muda([])
+      });
+    }
+    multi("-mes", "meses", "mesAberto", "mesBusca", ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], (v) => { this.meses = v; this.guardarPrefs(); this.render(); });
+    if (this.dados) multi("-pl", "planos", "plAberto", "plBusca", this.planosDaTela().map((x) => x.id));
+    const diretorias = this.diretoriasPermitidas();
+    multi("-dir", "diretorias", "dirAberto", "dirBusca", diretorias, (v) => this.set("diretorias", v));
+  },
+
   render() {
     const root = this.root();
     if (!root) return;
     if (window.OrionFiltros) window.OrionFiltros.estilosGrade();
     if (!this.C()) { root.innerHTML = `<div style="padding:12px;color:#991b1b">Arquivo de cálculo não carregou. Recarregue a página.</div>`; return; }
+    if (cfg.grupoPermitido && this.semAcesso) {
+      root.innerHTML = `<div style="padding:18px 20px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:12px;font-size:0.9rem"><b>Seu usuário não está em nenhum departamento.</b><br>Peça à Controladoria para incluir seu e-mail no cadastro de Departamentos. Esta tela mostra só os números do seu departamento.</div>`;
+      return;
+    }
     const C = this.C();
     const todos = (this.cabs.orcamentos || []).concat(this.cabs.forecasts || []);
     const anos = [...new Set(todos.map((c) => c.ano))].sort((a, b) => b - a);
@@ -330,16 +1239,19 @@ function criarOrionAnalise(cfg) {
     const seg = (campo, v, t, atual) => `<button type="button" class="btn ${atual === v ? "btn-primary" : "btn-secondary"}" onclick="${NOME}.set('${campo}', '${v}')">${t}</button>`;
     const nomeT = this.tipo === "RECEITAS" ? "Receita" : "Despesa";
     const a = this.dados ? this.montar() : null;
+    const grpHtml = `${this.dados && window.MlEmpresaFilter ? window.MlEmpresaFilter.html({ id: NOME + "-grp", label: "Grupo", items: grupos.map((g) => ({ id: String(g.id), label: `${g.code || g.codigo || ""} ${g.name || g.nome || g.id}`.trim() })), selectedIds: this.grupos.length ? this.grupos : grupos.map((g) => String(g.id)), open: !!this.grpAberto, query: this.grpBusca || "", emptyMeansAll: true }) : `<label class="ml-emp-filter-label">Grupo</label><div class="ofg-fake">Todos · calcule para filtrar</div>`}`;
+    const ccHtml = `${this.dados && window.MlEmpresaFilter ? window.MlEmpresaFilter.html({ id: NOME + "-cc", label: "Empreendimento", items: ccsDados.map((c) => ({ id: c, label: `${c} - ${nomesCc[c] || this.nomeCc(c) || ""}` })), selectedIds: this.ccs.length ? this.ccs : ccsDados.slice(), open: !!this.ccAberto, query: this.ccBusca || "", emptyMeansAll: true, nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." } }) : this.dados ? `<label class="ml-emp-filter-label">Empreendimento</label><select class="idx-select" onchange="${NOME}.set('ccs', this.value ? [this.value] : [])">${op("", "Todos", this.ccs[0] || "")}${ccsDados.map((c) => op(c, `${c} - ${nomesCc[c] || ""}`, this.ccs[0] || "")).join("")}</select>` : `<label class="ml-emp-filter-label">Empreendimento</label><div class="ofg-fake">Todos · calcule para filtrar</div>`}`;
     root.innerHTML = `
-      <div style="font-size:0.8rem;color:#475569;margin-bottom:10px">YTD real ${this.esc(this.ano)}, YTG forecast, FY contra ${this.base === "forecast" ? "forecast " + (Number(this.ano) + 1) : this.base === "orcamento_ano" ? "orçado " + this.esc(this.ano) + " (mesmo ano: realizado × orçado de jan até o corte; forecast × orçado no restante)" : "orçado " + (Number(this.ano) + 1)}. Cheio e MLDU lado a lado. ${nomeT} positiva.${cfg.grupoPermitido ? " Só os grupos 04 Custos e 05 Despesas da Visão DFC." : ""}</div>
+      ${cfg.grupoPermitido ? "" : `<div style="font-size:0.8rem;color:#475569;margin-bottom:10px">YTD real ${this.esc(this.ano)}, YTG forecast, FY contra ${this.base === "forecast" ? "forecast " + (Number(this.ano) + 1) : this.base === "orcamento_ano" ? "orçado " + this.esc(this.ano) + " (mesmo ano: realizado × orçado de jan até o corte; forecast × orçado no restante)" : "orçado " + (Number(this.ano) + 1)}. Cheio e MLDU lado a lado. ${nomeT} positiva.${cfg.grupoPermitido ? " Só os grupos 04 Custos e 05 Despesas da Visão DFC." : ""}</div>`}
+      ${cfg.grupoPermitido ? this.htmlFiltrosArea({ anos, deps, vs, corte, grupos, ccsDados, empSlot, grpHtml, ccHtml }) : `
       <div class="ofg">
         <div class="ofg-sec">O que analisar</div>
         ${cfg.tipoFixo ? "" : `<div class="ofg-f"><label class="ml-emp-filter-label">Tipo</label><select class="idx-select" onchange="${NOME}.set('tipo', this.value)">${op("DESPESAS", "Despesas", this.tipo)}${op("RECEITAS", "Receitas", this.tipo)}</select></div>`}
         <div class="ofg-f"><label class="ml-emp-filter-label">Diretoria</label><select class="idx-select" onchange="${NOME}.set('diretoria', this.value)">${op("", "Todas", this.diretoria)}${diretorias.map((x) => op(x, x, this.diretoria)).join("")}</select></div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Departamento</label><select class="idx-select" onchange="${NOME}.set('dept', this.value)">${op("TODOS", "Todos", this.dept)}${deps.map((d) => op(d.id, d.nome, this.dept)).join("")}</select></div>
         <div class="ofg-f" id="oan-emp">${empSlot || `<label class="ml-emp-filter-label">Empresa</label><div class="ofg-fake" title="A lista de empresas aparece depois de calcular">Todas · calcule para filtrar</div>`}</div>
-        <div class="ofg-f">${this.dados && window.MlEmpresaFilter ? window.MlEmpresaFilter.html({ id: NOME + "-grp", label: "Grupo", items: grupos.map((g) => ({ id: String(g.id), label: `${g.code || g.codigo || ""} ${g.name || g.nome || g.id}`.trim() })), selectedIds: this.grupos.length ? this.grupos : grupos.map((g) => String(g.id)), open: !!this.grpAberto, query: this.grpBusca || "", emptyMeansAll: true }) : `<label class="ml-emp-filter-label">Grupo</label><div class="ofg-fake">Todos · calcule para filtrar</div>`}</div>
-        <div class="ofg-f">${this.dados && window.MlEmpresaFilter ? window.MlEmpresaFilter.html({ id: NOME + "-cc", label: "Empreendimento", items: ccsDados.map((c) => ({ id: c, label: `${c} - ${nomesCc[c] || this.nomeCc(c) || ""}` })), selectedIds: this.ccs.length ? this.ccs : ccsDados.slice(), open: !!this.ccAberto, query: this.ccBusca || "", emptyMeansAll: true, nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." } }) : this.dados ? `<label class="ml-emp-filter-label">Empreendimento</label><select class="idx-select" onchange="${NOME}.set('ccs', this.value ? [this.value] : [])">${op("", "Todos", this.ccs[0] || "")}${ccsDados.map((c) => op(c, `${c} - ${nomesCc[c] || ""}`, this.ccs[0] || "")).join("")}</select>` : `<label class="ml-emp-filter-label">Empreendimento</label><div class="ofg-fake">Todos · calcule para filtrar</div>`}</div>
+        <div class="ofg-f">${grpHtml}</div>
+        <div class="ofg-f">${ccHtml}</div>
         <div class="ofg-sec">Período e comparação</div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Ano</label><select class="idx-select" onchange="${NOME}.set('ano', this.value)">${anos.map((x) => op(x, x, this.ano)).join("")}</select></div>
         <div class="ofg-f"><label class="ml-emp-filter-label">Corte YTD</label><select class="idx-select" onchange="${NOME}.set('corte', this.value)">${this.MESES.map((m, i) => op(i + 1, m.charAt(0) + m.slice(1).toLowerCase(), corte)).join("")}</select></div>
@@ -347,11 +1259,13 @@ function criarOrionAnalise(cfg) {
         <div class="ofg-f"><label class="ml-emp-filter-label">Versão do forecast</label><select class="idx-select" onchange="${NOME}.set('versao', this.value)">${vs.map((v, i) => op(v.descricao, this.C().rotuloVersao(v.descricao, "forecast"), this.versao || (i === 0 ? v.descricao : ""))).join("") || "<option>sem forecast</option>"}</select></div>
         <div class="ofg-acao"><button type="button" class="btn btn-primary" ${this.carregando || !this.cabs.forecasts ? "disabled" : ""} onclick="${NOME}.calcular()">${this.carregando ? "Calculando..." : "Calcular"}</button></div>
       </div>
+      `}
       ${this.erro ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:12px">${this.esc(this.erro)}</div>` : ""}
       ${this.dados && this.dados.avisos.length ? `<div style="padding:8px 12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;margin-bottom:10px;font-size:0.78rem">${this.dados.avisos.map((x) => this.esc(x)).join("<br>")}</div>` : ""}
       ${this.carregando ? `<div style="text-align:center;padding:30px;color:#64748b;"><div class="spinner" style="margin:0 auto 15px;"></div><p>${this.esc(this.passo || "Calculando…")}</p></div>` : ""}
-      ${a ? this.htmlCards(a) + `<div style="font-size:0.7rem;color:#64748b;margin:-4px 0 8px">SEMÁFORO <span class="oan-dot" style="background:#cbd5e1"></span>Imaterial (&lt; R$ 5 mil) <span class="oan-dot" style="background:#10b981"></span>Favorável ou ≤ 5% <span class="oan-dot" style="background:#fbbf24"></span>Atenção (≤ 10%) <span class="oan-dot" style="background:#ef4444"></span>Acima do limite <span class="oan-dot" style="background:#0ea5e9"></span>Novo · Referência: ${this.esc(this.dados.refDesc)} · forecast ${this.esc(this.dados.versao || "—")} · ${this.dados.real.movimentos} movimentos do caixa${a.semGrupo && !cfg.grupoPermitido ? ` · <b style="color:#92400e">${a.semGrupo} linha(s) com conta sem grupo na Visão DFC: aparecem no grupo "99 FORA DA VISÃO DFC" (ajuste em Configurações gerais › Plano Financeiro e Visões)</b>` : ""}</div>` + this.htmlTabela(a) : (this.carregando ? "" : `<div style="font-size:0.8rem;color:#64748b">Escolha os filtros e clique em Calcular. O realizado é lido do Sienge na hora (até o corte).</div>`)}`;
+      ${a ? this.htmlCards(a) + (cfg.grupoPermitido ? "" : `<div style="font-size:0.7rem;color:#64748b;margin:-4px 0 8px">SEMÁFORO <span class="oan-dot" style="background:#cbd5e1"></span>Imaterial (&lt; R$ 5 mil) <span class="oan-dot" style="background:#10b981"></span>Favorável ou ≤ 5% <span class="oan-dot" style="background:#fbbf24"></span>Atenção (≤ 10%) <span class="oan-dot" style="background:#ef4444"></span>Acima do limite <span class="oan-dot" style="background:#0ea5e9"></span>Novo · Referência: ${this.esc(this.dados.refDesc)} · forecast ${this.esc(this.dados.versao || "—")} · ${this.dados.real.movimentos} movimentos do caixa${a.semGrupo && !cfg.grupoPermitido ? ` · <b style="color:#92400e">${a.semGrupo} linha(s) com conta sem grupo na Visão DFC: aparecem no grupo "99 FORA DA VISÃO DFC" (ajuste em Configurações gerais › Plano Financeiro e Visões)</b>` : ""}</div>`) + this.htmlTabela(a) : (this.carregando || cfg.grupoPermitido ? "" : `<div style="font-size:0.8rem;color:#64748b">Escolha os filtros e clique em Calcular. O realizado é lido do Sienge na hora (até o corte).</div>`)}`;
     if (this.dados && window.OrionFiltros) window.OrionFiltros.bind(this, NOME, this.dados.empresas);
+    if (cfg.grupoPermitido) this.ligarFiltrosArea();
     if (this.dados && window.MlEmpresaFilter && document.getElementById(NOME + "-cc")) {
       const todosCc = ccsDados.slice();
       const atuaisCc = () => (this.ccs.length ? this.ccs.slice() : todosCc.slice());
@@ -401,4 +1315,4 @@ function criarOrionAnalise(cfg) {
 window.criarOrionAnalise = criarOrionAnalise;
 window.OrionAnaliseApp = criarOrionAnalise({ nome: "OrionAnaliseApp", root: "orion-analise-root" });
 // Acompanhamento de orçamento por Área: a mesma tela, só com os grupos 04 (Custos) e 05 (Despesas) e o tipo fixo em Despesas
-window.OrionAnaliseAreaApp = criarOrionAnalise({ nome: "OrionAnaliseAreaApp", root: "orion-analise-area-root", tipoFixo: "DESPESAS", grupoPermitido: (rotulo) => /^0[45](\.|\s|$)/.test(String(rotulo || "").trim()) });
+window.OrionAnaliseAreaApp = criarOrionAnalise({ nome: "OrionAnaliseAreaApp", root: "orion-analise-area-root", tipoFixo: "DESPESAS", grupoPermitido: (rotulo) => /^(0[45]|01\.04)(\.|\s|$)/.test(String(rotulo || "").trim()) }); // 04 Custos, 05 Despesas, e 01.04 Distratos (11.01 Dividendos e 11.03 Aportes ficam fora, pedido do Marcelo)
