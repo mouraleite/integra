@@ -42,7 +42,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=01d302dee7">
+  <link rel="stylesheet" href="css/style.css?v=568dad0aae">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1647,7 +1647,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2490 &nbsp;&middot;&nbsp; 11/12/2026
+            v1.0.2499 &nbsp;&middot;&nbsp; 11/12/2026
           </span>
         </div>
       </div>
@@ -2376,7 +2376,35 @@
           .dpa-sim-erro { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px 10px; color: #b91c1c; }
           .dpa-sim-sit { display: flex; align-items: center; gap: 10px; }
           .dpa-sim-sit span { font-weight: 600; color: #0f172a; }
+          .dpa-sim-quem { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+          .dpa-sim-quem li { padding: 0 !important; display: inline !important; font-size: .76rem; counter-increment: none !important; }
+          .dpa-sim-quem li::before { display: none !important; }
+          .dpa-sim-etapa { display: inline-flex; width: 16px; height: 16px; border-radius: 50%; background: #dbeafe; color: #1d4ed8; font-size: .66rem; font-weight: 700; align-items: center; justify-content: center; }
+          .dpa-sim-tab { width: 100%; border-collapse: collapse; font-size: .78rem; }
+          .dpa-sim-tab td { padding: 5px 6px; border-bottom: 1px solid #f1f5f9; }
+          .dpa-sim-tab td small { display: block; color: #94a3b8; font-size: .7rem; }
+          .dpa-sim-tab b.ok { color: #105436; } .dpa-sim-tab b.vez { color: #b45309; } .dpa-sim-tab b.fila { color: #94a3b8; }
           .dpa-sim-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+          .dpa-cfg { margin: -8px 0 16px; padding: 12px 14px; border: 1px solid #bfdbfe; border-top: 0; border-radius: 0 0 10px 10px; background: #fff; font-size: .8rem; color: #334155; }
+          .dpa-cfg-topo { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+          .dpa-cfg-topo b { color: #1e293b; font-size: .84rem; }
+          .dpa-cfg-topo small, .dpa-cfg-geral small { color: #64748b; font-size: .72rem; line-height: 1.35; }
+          .dpa-cfg-tab { width: 100%; border-collapse: collapse; }
+          .dpa-cfg-tab th { text-align: left; font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: #94a3b8; padding: 4px 6px; border-bottom: 1px solid #e2e8f0; }
+          .dpa-cfg-tab td { padding: 5px 6px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+          .dpa-cfg-tab input, .dpa-cfg-tab select, .dpa-cfg-geral input, .dpa-cfg-geral select { height: 28px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px; font-size: .78rem; box-sizing: border-box; }
+          .dpa-cfg-etapa { width: 48px; } .dpa-cfg-prazo { width: 56px; }
+          .dpa-cfg-nome { width: 44%; margin-right: 4px; } .dpa-cfg-email { width: 52%; }
+          .dpa-cfg-ficha { color: #64748b; font-style: italic; }
+          .dpa-cfg-acoes { white-space: nowrap; text-align: right; }
+          .dpa-cfg-acoes button { border: 1px solid #e2e8f0; background: #fff; border-radius: 5px; width: 24px; height: 24px; cursor: pointer; color: #475569; margin-left: 2px; }
+          .dpa-cfg-acoes button:hover { border-color: #105436; color: #105436; }
+          .dpa-cfg-add { margin: 8px 0 12px; border: 1px dashed #94a3b8; background: #f8fafc; color: #334155; border-radius: 6px; padding: 4px 10px; font-size: .76rem; cursor: pointer; }
+          .dpa-cfg-geral { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+          .dpa-cfg-geral label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; color: #1e293b; }
+          .dpa-cfg-geral label span { font-weight: 400; } .dpa-cfg-prazo-geral { width: 64px; }
+          .dpa-cfg-rodape { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 12px; }
+          .dpa-cfg-msg { font-size: .76rem; color: #92400e; } .dpa-cfg-msg.is-erro { color: #b91c1c; } .dpa-cfg-msg.is-ok { color: #105436; }
           .dpa-chave { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; flex-shrink: 0; user-select: none; }
           .dpa-chave input { position: absolute; opacity: 0; width: 0; height: 0; }
           .dpa-trilho { position: relative; width: 40px; height: 22px; border-radius: 999px; background: #cbd5e1; transition: background 0.15s; }
@@ -3675,6 +3703,7 @@ Promitente comprador(a)</textarea>
 
       <!-- TAB: COMPROMISSÁRIO - ASSOCIAÇÕES -->
       <section id="tab-compromissario_associacoes" class="tab-pane" style="display: none;">
+        <div id="compromissario-associacoes-root"></div>
       </section>
 
       <!-- TAB: DASHBOARD COMERCIAL -->
@@ -7186,11 +7215,20 @@ Promitente comprador(a)</textarea>
                               </div>
                               <div style="flex: 1; min-width: 120px;">
                                  <label style="font-size: 0.75rem; font-weight: bold; margin-bottom: 5px; display: block;">Nº Parcelas</label>
-                                 <input type="number" id="reneg-installments" class="form-control" style="width: 100%;" min="3" max="5" value="3" oninput="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation()">
+                                 <input type="number" id="reneg-installments" class="form-control" style="width: 100%;" min="1" max="60" value="3" oninput="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation()">
                               </div>
                               <div style="flex: 1; min-width: 120px;">
                                  <label style="font-size: 0.75rem; font-weight: bold; margin-bottom: 5px; display: block;">Data 1º Vencimento</label>
                                  <input type="date" id="reneg-first-date" class="form-control" style="width: 100%;" onchange="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation()">
+                              </div>
+                           </div>
+                           <div class="reneg-especial-box" style="margin-bottom: 10px;">
+                              <label style="display:flex;align-items:center;gap:6px;font-size:0.78rem;font-weight:700;cursor:pointer;margin:0;">
+                                 <input type="checkbox" id="reneg-especial" onchange="var m=document.getElementById('reneg-especial-motivo-row');if(m)m.style.display=this.checked?'block':'none';if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation()">
+                                 Condição especial de renegociação <span style="font-weight:400;color:#64748b;">(fora da regra de 30–50% de entrada e 3 a 5 parcelas)</span>
+                              </label>
+                              <div id="reneg-especial-motivo-row" style="display:none;margin-top:6px;">
+                                 <input type="text" id="reneg-especial-motivo" class="form-control" maxlength="200" placeholder="Motivo da condição especial (obrigatório). Ex.: acordo em audiência, autorizado pela diretoria" style="width:100%;font-size:0.8rem;">
                               </div>
                            </div>
                            <div style="font-size: 0.8rem; background: white; padding: 10px; border-radius: 4px; border: 1px dashed #ccc; margin-bottom: 10px; line-height: 1.6;">
@@ -7411,11 +7449,20 @@ Promitente comprador(a)</textarea>
                               </div>
                               <div style="flex: 1; min-width: 120px;">
                                  <label style="font-size: 0.75rem; font-weight: bold; margin-bottom: 5px; display: block;">Nº Parcelas</label>
-                                 <input type="number" id="jud-reneg-installments" class="form-control" style="width: 100%;" min="3" max="5" value="3" oninput="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation('jud-')">
+                                 <input type="number" id="jud-reneg-installments" class="form-control" style="width: 100%;" min="1" max="60" value="3" oninput="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation('jud-')">
                               </div>
                               <div style="flex: 1; min-width: 120px;">
                                  <label style="font-size: 0.75rem; font-weight: bold; margin-bottom: 5px; display: block;">Data 1º Vencimento</label>
                                  <input type="date" id="jud-reneg-first-date" class="form-control" style="width: 100%;" onchange="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation('jud-')">
+                              </div>
+                           </div>
+                           <div class="reneg-especial-box" style="margin-bottom: 10px;">
+                              <label style="display:flex;align-items:center;gap:6px;font-size:0.78rem;font-weight:700;cursor:pointer;margin:0;">
+                                 <input type="checkbox" id="jud-reneg-especial" onchange="var m=document.getElementById('jud-reneg-especial-motivo-row');if(m)m.style.display=this.checked?'block':'none';if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation('jud-')">
+                                 Condição especial de renegociação <span style="font-weight:400;color:#64748b;">(fora da regra de 30–50% de entrada e 3 a 5 parcelas)</span>
+                              </label>
+                              <div id="jud-reneg-especial-motivo-row" style="display:none;margin-top:6px;">
+                                 <input type="text" id="jud-reneg-especial-motivo" class="form-control" maxlength="200" placeholder="Motivo da condição especial (obrigatório). Ex.: acordo em audiência, autorizado pela diretoria" style="width:100%;font-size:0.8rem;">
                               </div>
                            </div>
                            <div style="font-size: 0.8rem; background: white; padding: 10px; border-radius: 4px; border: 1px dashed #ccc; margin-bottom: 10px; line-height: 1.6;">
@@ -9373,7 +9420,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2490"></script>
+  <script defer src="js/nucleo/data.js?v=2499"></script>
   <script defer src="js/nucleo/sienge-api.js?v=e43c0283e9"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
@@ -9382,9 +9429,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=c380237e61"></script>
+  <script defer src="js/nucleo/app.js?v=c683f711a0"></script>
   <script defer src="js/nucleo/mapa-empreendimentos.js?v=5131e0def8"></script>
-  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=787fa1c41c"></script>
+  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=ec16c7257a"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=c0e8b4484f"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=e3d7463a0c"></script>
@@ -9403,7 +9450,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/caixa-respostas.js?v=76584dc0d5"></script>
   <script defer src="js/nucleo/dommus-whats.js?v=5ccc005de5"></script>
   <script defer src="js/nucleo/home-dashboard.js?v=9bd56c7317"></script>
-  <script defer src="js/nucleo/home-geral.js?v=60bddc07ba"></script>
+  <script defer src="js/nucleo/home-geral.js?v=dc58ab794b"></script>
   <script defer src="js/cobranca/anexos.js?v=0b8fe7b03b"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=a3bba8c442"></script>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=3f6d4ddbf5"></script>
@@ -9412,7 +9459,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/financeiro/gerar-pagamento.js?v=9af2874c8d"></script>
     <script defer src="js/financeiro/cartao-conciliacao.js?v=3f910a9f14"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=2a63070ced"></script>
-    <script defer src="js/financeiro/cartao-config.js?v=2490"></script>
+    <script defer src="js/financeiro/cartao-config.js?v=2499"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=71344294aa"></script>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
@@ -9445,28 +9492,27 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=7088bae237"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2490"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2499"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=74a083ff85"></script>
   <script defer src="js/cobranca/taxa-cessao.js?v=e449e78237"></script>
-  <script defer src="js/relacionamento/base-conhecimento.js?v=33269d68c9"></script>
+  <script defer src="js/relacionamento/base-conhecimento.js?v=1a82d40f4f"></script>
   <script defer src="js/relacionamento/simulador-app.js?v=7b6ac5c1f8"></script>
   <script defer src="js/configuracoes/app-cliente.js?v=c5097121ef"></script>
   <script defer src="js/nucleo/score-cliente.js?v=bce53be789"></script>
   <script defer src="js/comercial/black-list.js?v=7937172cef"></script>
   <script defer src="js/cobranca/score-config.js?v=ac4fa74260"></script>
-  <script defer src="js/relacionamento/sdr-popup.js?v=cf2dff3ce5"></script>
+  <script defer src="js/relacionamento/sdr-popup.js?v=b6f86007ad"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
   <script defer src="js/cobranca/doc-assinatura.js?v=e4ce8db074"></script>
   <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=6ae89f5bd1"></script>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=64beaffc53"></script>
   <script defer src="js/cobranca/lembretes-relatorios.js?v=dac757a0a1"></script>
-  <script defer src="js/cobranca/compromissario.js?v=71ca6b68f1"></script>
-  <script defer src="js/comercial/comercial.js?v=feaeeaf216"></script>
-  <script defer src="js/comercial/comercial-abas.js?v=02b9155814"></script>
-  <script defer src="js/comercial/comercial-perfil.js?v=0129e59cb4"></script>
-  <script defer src="js/comercial/comercial-detalhe.js?v=7cc976007b"></script>
-  <script defer src="js/comercial/estoque-comercial.js?v=a4c5f748de"></script>
+  <script defer src="js/cobranca/compromissario.js?v=a17c9d1f55"></script>
+  <script defer src="js/comercial/comercial.js?v=26df4f9e4e"></script>
+  <script defer src="js/comercial/comercial-abas.js?v=ef45a03e0f"></script>
+  <script defer src="js/comercial/comercial-perfil.js?v=c034de9352"></script>
+  <script defer src="js/comercial/estoque-comercial.js?v=13770a0550"></script>
   <script defer src="js/nucleo/condicoes-pagamento.js?v=7209ba4d8d"></script>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=00f740025a"></script>
@@ -9491,7 +9537,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script defer src="js/financeiro/fluxo-caixa.js?v=44f77ad16f"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-2027.js?v=eceb14cc8f"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc.js?v=b5244fd58f"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc.js?v=fd21ab8923"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-aportes.js?v=ba792d4803"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-slides.js?v=7d6dccf9d1"></script>
   <script defer src="js/financeiro/caixa-diario.js?v=a4c38bdc8a"></script>
@@ -9523,7 +9569,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-viabilidade-edicao.js?v=09afd1615a"></script>
   <script defer src="js/orcamento/orion-viabilidade-fotos.js?v=e1a27ff5ec"></script>
   <script defer src="js/orcamento/orion-viabilidade-documentos.js?v=568b8dbb84"></script>
-  <script defer src="js/orcamento/orion-viabilidade-tela.js?v=c3433068ac"></script>
+  <script defer src="js/orcamento/orion-viabilidade-tela.js?v=0a6c6c2314"></script>
   <script defer src="js/orcamento/orion-viabilidade-tela2.js?v=3c9cacda03"></script>
   <script defer src="js/fiscal/fiscal-inserir-nota.js?v=5cce74098b"></script>
   <script defer src="js/fiscal/fiscal-enviar-nota.js?v=cae3411087"></script>
@@ -9565,9 +9611,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-dash-planos.js?v=270a874b65"></script>
   <script defer src="js/orcamento/orcamento-area.js?v=d4a96d0dd6"></script>
   <script defer src="js/orcamento/orion-acompanhamento.js?v=e595254b25"></script>
-  <script defer src="js/orcamento/orion-acompanhamento-calc.js?v=40cc4ebcbd"></script>
-  <script defer src="js/orcamento/orion-obras.js?v=475eaa7d0c"></script>
-  <script defer src="js/orcamento/orion-obras-tela.js?v=aac0836067"></script>
+  <script defer src="js/orcamento/orion-acompanhamento-calc.js?v=9296a35830"></script>
+  <script defer src="js/orcamento/orion-obras.js?v=db4e6ce568"></script>
+  <script defer src="js/orcamento/orion-obras-tela.js?v=2499"></script>
   <script defer src="js/orcamento/viabilidade-config.js?v=88683b6cfe"></script>
   <script defer src="js/orcamento/orion-obras-viabilidade.js?v=ff9f59751f"></script>
   <script defer src="js/orcamento/orion-urbanistico.js?v=d2c9dc4adb"></script>
@@ -9586,8 +9632,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-book.js?v=e3dc7641a3"></script>
   <script defer src="js/orcamento/orion-book-modelos.js?v=4664186cb1"></script>
   <script defer src="js/orcamento/orion-bp-carga.js?v=43636c4664"></script>
-  <script defer src="js/orcamento/orion-bp-calc.js?v=66b95aae36"></script>
-  <script defer src="js/orcamento/orion-bp.js?v=1fa922c6fe"></script>
+  <script defer src="js/orcamento/orion-bp-calc.js?v=b9599508aa"></script>
+  <script defer src="js/orcamento/orion-bp.js?v=05eeb27426"></script>
   <script defer src="js/orcamento/orion-book-slides.js?v=2e7ea5556f"></script>
   <script defer src="js/orcamento/orion-book-previa.js?v=29002d6371"></script>
   <script defer src="js/orcamento/orion-book-cenarios.js?v=76cf40fdfd"></script>

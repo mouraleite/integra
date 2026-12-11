@@ -1141,7 +1141,15 @@ async function cadastro(s) {
   const j = await siengeGet("/customers/" + encodeURIComponent(id));
   const conf = await ultimaConfirmacao(s.cpf).catch(() => null);
   return Object.assign(lerCadastro(j), { gravaDireto: process.env.CLIENTE_CADASTRO_SIENGE === "1",
-    confirmadoEm: conf || "", confirmar: !s.visto_por && (!conf || Date.now() - Date.parse(conf) >= 365 * 864e5) });
+    confirmadoEm: conf || "", confirmar: precisaConferir(conf, s) });
+}
+// 11/12/2026: a conferência conta a partir de hoje: quem nunca atualizou tem 11/12/2026 como base,
+// e só é perguntado (no chat) depois de 12 meses sem atualizar os dados.
+const INICIO_CONFERENCIA = "2026-12-11T00:00:00-03:00";
+function precisaConferir(conf, s, agora) {
+  if (s && s.visto_por) return false;
+  const base = Math.max(Date.parse(conf || "") || 0, Date.parse(INICIO_CONFERENCIA));
+  return (agora || Date.now()) - base >= 365 * 864e5;
 }
 // 11/12/2026: a cada 12 meses o cliente confirma e-mail, telefones e endereço (no chat e em Minha conta).
 // Conta como confirmação o "Está tudo certo" (dados_confirmados) e qualquer alteração de cadastro feita pelo cliente.
@@ -1858,5 +1866,5 @@ module.exports = async function handler(req, res) {
   }
 };
 
-module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno };
+module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno, precisaConferir };
 module.exports.limparFotosVerificacao = () => ident().limparFotosAntigas();
