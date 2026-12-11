@@ -208,7 +208,7 @@ Pedido do Marcelo: a tela abre num painel executivo que responde sem rolar e sem
   - Valores em R$ mil, na Visão escolhida (Individual ou MLDU).
 - **Janela de análise rápida** (11/12/2026, pedido do Marcelo): clicar na faixa "▲ Acima / ▼ Abaixo do orçado" ou numa linha **não sai do Resumo**. Abre a janela de níveis `MlDetalhe` no centro (`abrirRapida`):
   - 1º nível (`nivelRapido`): **só os itens que aparecem no Resumo naquela faixa** (decisão do Marcelo), com nome completo e "Do desvio". A troca Acima/Abaixo fica na própria janela e há um link "Ver no Detalhamento ›".
-  - Níveis seguintes (`nivelItemRapido`), todos os filhos ordenados pela diferença: empresa → centros da própria empresa → planos; produto/centro → planos; plano → centros. O plano × centro abre `nivelPlano` (meses → títulos → título), o mesmo da janela do plano (`abrirPlano`), só com "Realizado + forecast".
+  - Níveis seguintes (`nivelItemRapido`), só os filhos com valor em Real+FC (os só com orçado ficam de fora e são contados no aviso), ordenados pela diferença: empresa → centros da própria empresa → planos; produto/centro → planos; plano → centros. O plano × centro abre `nivelPlano` (meses → títulos → título), o mesmo da janela do plano (`abrirPlano`), só com "Realizado + forecast".
   - A conta dos itens é uma só (`desviosResumo`), para a tabela do Resumo e a janela sempre baterem.
 - "ver todas ›" abre o Detalhamento na tabela certa (`irDetalhe`; o plano busca em Por produto e Por centro).
 - Em telas a partir de 1800 px de largura, o nome no Resumo quebra em até 2 linhas em vez de cortar.

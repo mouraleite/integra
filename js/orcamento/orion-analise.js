@@ -1312,7 +1312,9 @@ function criarOrionAnalise(cfg) {
       return [...m.values()];
     };
     const folhasDe = (no) => { const out = []; const anda = (y) => { if (y.tipo === "plano") out.push(y); else (y.filhos || []).forEach(anda); }; anda(no); return out; };
-    const ord = (l) => l.filter((y) => y.n || y.ref).sort((p, q) => (lado === "abaixo" ? p.v - q.v : q.v - p.v));
+    // só os que têm valor no período (Real+FC, a partir de R$ 500); os só com orçado ficam de fora (pedido do Marcelo, 11/12/2026)
+    let semReal = 0;
+    const ord = (l) => l.filter((y) => { const tem = this.fmMil(y.n) !== "–"; if (!tem && this.fmMil(y.ref) !== "–") semReal++; return tem; }).sort((p, q) => (lado === "abaixo" ? p.v - q.v : q.v - p.v));
     const ccDe = (f) => { const p = String(f.id).split("|"); return p.length >= 4 ? p[p.length - 3] : ""; }; // ".|cc|grupo|plano"
     const planoDe = (f) => { const p = String(f.id).split("|"); return p[p.length - 1]; };
     const abrirPl = (cc, plano, nome) => (real && cc && plano ? () => MlDetalhe.descer(this.nivelPlano(`E|${cc}||${plano}`, nome)) : null);
@@ -1342,7 +1344,7 @@ function criarOrionAnalise(cfg) {
       titulo: qual === "empresa" ? this.curtoEmpresa(x.nome) : titulo,
       conteudo: {
         resumo: [{ rot: D.colN, val: this.fmMil(x.n) === "–" ? "–" : `R$ ${this.fmMil(x.n)} mil` }, { rot: D.colR, val: this.fmMil(x.ref) === "–" ? "–" : `R$ ${this.fmMil(x.ref)} mil` }, { rot: "Diferença", val: `${varTxt} <small style="font-size:.8rem">mil · ${this.pctVar(x)}</small>` }],
-        aviso: `${this.esc(titulo)} · ${this.esc(this.rotPeriodoRapida(D))}${fim}`,
+        aviso: `${this.esc(titulo)} · ${this.esc(this.rotPeriodoRapida(D))}${fim}${semReal ? ` · ${semReal} só com ${this.esc(D.colR)} (sem ${this.esc(D.colN)}) não aparece${semReal > 1 ? "m" : ""}` : ""}`,
         colunas: this.colunasRapida(D, nomeCol, false),
         linhas: filhos.map((y) => ({ cels: this.celsRapida(D, y, this.esc(`${y.codigo} - ${y.nome}`)), abrir: abrir(y) })),
         vazio: "Nada para mostrar neste período.",
