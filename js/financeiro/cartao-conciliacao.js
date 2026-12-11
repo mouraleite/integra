@@ -2223,11 +2223,14 @@ const CartaoConciliacaoBase = {
       </label>`;
     const fechs = s.fechamentos || [];
     const selFech = fechs.length && window.MlSelectUnico
-      ? `<div class="ccla-f-sel ccon-fech-sel">${MlSelectUnico.html({ id: this.ROOT + "-fech", label: "Fatura", items: [{ id: "__atual", label: "Atual" + ((s.vendo ? (s.atualGuardada && s.atualGuardada.fatura) : f) ? " · venc. " + this.dataBr(((s.vendo ? s.atualGuardada.fatura : f) || {}).vencimento) : "") }]
-        .concat(fechs.map((x) => ({ id: x.vencimento, label: "Fechamento · venc. " + this.dataBr(x.vencimento) }))), selectedId: s.vendo || "__atual", semId: true, semSeta: true })}</div>`
+      ? `${MlSelectUnico.html({ id: this.ROOT + "-fech", largura: "250px", items: [{ id: "__atual", label: "Fatura atual" + ((s.vendo ? (s.atualGuardada && s.atualGuardada.fatura) : f) ? " · venc. " + this.dataBr(((s.vendo ? s.atualGuardada.fatura : f) || {}).vencimento) : "") }]
+        .concat(fechs.map((x) => ({ id: x.vencimento, label: "Fechamento · venc. " + this.dataBr(x.vencimento) }))), selectedId: s.vendo || "__atual", semId: true, semSeta: true })}`
       : "";
+    // O filtro da fatura fica no topo da tela, ao lado do seletor do cartão.
+    const slotFech = document.getElementById("topbar-cartao-fatura");
+    if (slotFech) slotFech.innerHTML = selFech;
     const topo = `<div class="ccon-topo">
-        ${selFech}
+        ${slotFech ? "" : (selFech ? `<div class="ccla-f-sel ccon-fech-sel">${selFech}</div>` : "")}
         ${s.vendo ? "" : upload}
         ${f ? `<div class="ccon-venc"><label class="ccon-rot">Vencimento da fatura</label><input type="date" class="ccla-campo" value="${this.esc(f.vencimento)}" ${s.vendo ? "disabled" : ""} onchange="${this.NOME}.setVencimento(this.value)"></div>
         <button type="button" class="btn btn-primary cc-atualizar" ${s.sienge.buscando || !f.vencimento ? "disabled" : ""} onclick="${this.NOME}.buscarSienge()"><i data-lucide="refresh-cw"></i> Buscar no Sienge</button>

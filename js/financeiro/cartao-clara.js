@@ -769,7 +769,9 @@ const CartaoClaraApp = {
     if (!slot || !tela || tela.style.display === "none" || !window.MlSelectUnico) return;
     const m = this.state.modo || "conciliacao";
     if (slot.dataset.tela === "cartao-credito" && slot.dataset.modo === m && document.getElementById("ccla-cartao-sel")) return;
-    slot.innerHTML = MlSelectUnico.html({ id: "ccla-cartao-sel", items: this.cartoesSeletor(), selectedId: m, semId: true, largura: "300px", semSeta: true });
+    // Ao lado do cartão, a conciliação põe o filtro da fatura (atual ou fechamentos anteriores).
+    slot.innerHTML = MlSelectUnico.html({ id: "ccla-cartao-sel", items: this.cartoesSeletor(), selectedId: m, semId: true, largura: "300px", semSeta: true })
+      + `<div id="topbar-cartao-fatura" style="display:flex;align-items:center;margin-left:12px;"></div>`;
     slot.dataset.tela = "cartao-credito";
     slot.dataset.modo = m;
     slot.style.display = "flex";
