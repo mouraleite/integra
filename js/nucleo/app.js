@@ -4111,7 +4111,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     contabil: "Contábil",
     rydoo: "Rydoo",
     "pagar-reembolso": "Pagar reembolso",
-    "processo-contra": "Novo processo",
+    "processo-contra": "Processos",
     "reintegracao-posse": "Reintegração de posse",
     "titulos-incompletos": "Títulos incompletos",
     adiantamentos: "Adiantamentos",

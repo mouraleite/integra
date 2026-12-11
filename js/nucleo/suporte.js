@@ -98,7 +98,7 @@
       { id: "subjudice", label: "Cobrança Sub judice" },
       { id: "mapa_juridico", label: "Mapa Jurídico" },
       { id: "pagar_reembolso", label: "Pagar reembolso" },
-      { id: "processo_contra", label: "Novo processo" },
+      { id: "processo_contra", label: "Processos" },
       { id: "reintegracao_posse", label: "Reintegração de posse" },
       { id: "configuracoes", label: "Configurações" }
     ]},
