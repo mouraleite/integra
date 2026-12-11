@@ -14,6 +14,7 @@
   const PESOS = {
     base: 500, emDia: 2, atraso7: -1, atraso30: -3, atraso90: -6, atrasoMais: -10,
     quitado: 60, adimplente: 30, inadimplente: -40, distrato: -120,
+    // 11/12/2026: distrato de quem estava em dia na data do distrato perde metade (calculado a partir de "distrato").
     subJudice: -180, passouJuridico: -150
   };
   const FAIXAS = [
@@ -31,6 +32,7 @@
       if (!o || typeof o !== "object") return;
       Object.keys(PESOS).forEach((k) => { const v = Number(o[k]); if (o[k] !== "" && o[k] != null && Number.isFinite(v)) p[k] = v; });
     });
+    p.distratoEmDia = Math.round(p.distrato / 2);
     return p;
   }
   const faixaDe = (score) => FAIXAS.find((f) => score >= f.min);
@@ -40,10 +42,10 @@
   // info.juridico: "sub_judice" (está no sub judice hoje) | "passou" (já passou pelo jurídico) | vazio.
   function calcular(contratos, extra, info) {
     const p = pesos(extra);
-    const n = { emDia: 0, atraso7: 0, atraso30: 0, atraso90: 0, atrasoMais: 0, quitado: 0, adimplente: 0, inadimplente: 0, distrato: 0 };
+    const n = { emDia: 0, atraso7: 0, atraso30: 0, atraso90: 0, atrasoMais: 0, quitado: 0, adimplente: 0, inadimplente: 0, distrato: 0, distratoEmDia: 0 };
     (contratos || []).forEach((c) => {
       const sit = String((c && c.situacao) || "").toLowerCase();
-      if (sit === "distratado" || sit === "distrato") { n.distrato++; return; }
+      if (sit === "distratado" || sit === "distrato") { if (c && c.distratoEmDia === true) n.distratoEmDia++; else n.distrato++; return; }
       if (sit === "acessorio") { /* título acessório: não é lote, só a pontualidade conta */ }
       else if (sit === "quitado") n.quitado++;
       else if (sit === "inadimplente") n.inadimplente++;
@@ -62,7 +64,8 @@
       emDia: "parcela(s) paga(s) em dia ou antecipada(s)", atraso7: "parcela(s) paga(s) com 1 a 7 dias de atraso",
       atraso30: "parcela(s) paga(s) com 8 a 30 dias de atraso", atraso90: "parcela(s) paga(s) com 31 a 90 dias de atraso",
       atrasoMais: "parcela(s) paga(s) com mais de 90 dias de atraso", quitado: "lote(s) quitado(s)",
-      adimplente: "lote(s) em dia", inadimplente: "contrato(s) em atraso hoje", distrato: "distrato(s)",
+      adimplente: "lote(s) em dia", inadimplente: "contrato(s) em atraso hoje", distrato: "distrato(s) com parcela vencida na data do distrato",
+      distratoEmDia: "distrato(s) com o cliente em dia na data do distrato (metade dos pontos)",
       subJudice: "Cliente no sub judice hoje", passouJuridico: "Cliente já passou pelo jurídico"
     };
     const jur = String((info && info.juridico) || "");
@@ -122,6 +125,21 @@
       else if ((distr || (rb && rb.active === false)) && saldo(todas) <= 0.009 && !(rb && rb.payOffDate)) situacao = "distratado";
       else if (rb && rb.payOffDate) situacao = "quitado";
       else if (vencidasHoje) situacao = "inadimplente";
+      // 11/12/2026: no distrato, o cliente estava em dia? Data do distrato = baixa por distrato mais recente. Parcela vencida
+      // naquela data = vencimento antes dela sem recebimento genuíno (que não seja a baixa) até a data.
+      let distratoData = "", distratoEmDia = null, distratoVencidas = 0;
+      if (situacao === "distratado") {
+        todas.forEach((i) => (i.receipts || []).forEach((r) => { const d = String(r.receiptDate || r.date || r.paymentDate || "").slice(0, 10); if (ehBaixa(r) && d > distratoData) distratoData = d; }));
+        if (distratoData) {
+          todas.forEach((i) => {
+            const v = String(i.dueDate || "").slice(0, 10);
+            if (!v || v >= distratoData) return;
+            const pago = (i.receipts || []).some((r) => { const d = String(r.receiptDate || r.date || r.paymentDate || "").slice(0, 10); return !ehBaixa(r) && d && d <= distratoData; });
+            if (!pago) distratoVencidas++;
+          });
+          distratoEmDia = distratoVencidas === 0;
+        }
+      }
       const parcelas = [];
       if (situacao !== "distratado") paid.forEach((i) => {
         if (!i.dueDate) return;
@@ -146,7 +164,8 @@
         if (rec <= new Date("2025-12-31T23:59:59") && dias > 0) dias -= 1;
         if (dias >= -3000 && dias <= 3000) parcelas.push(dias);
       });
-      return { titulo: String(cId || ""), situacao, parcelas, subJudice: !!(rb && rb.subjudice), vencidasHoje, maiorAtrasoHoje, unidade: (rb && rb.unityName) || "" };
+      return { titulo: String(cId || ""), situacao, parcelas, subJudice: !!(rb && rb.subjudice), vencidasHoje, maiorAtrasoHoje, unidade: (rb && rb.unityName) || "",
+        documento: String((rb && rb.documentId) || "").trim(), distratoData, distratoEmDia, distratoVencidas };
     });
   }
 
@@ -201,23 +220,35 @@
     d = d || {};
     const n = (res && res.contagem) || {};
     const nao = [], cautela = [], bons = [];
-    const semHistorico = !n.quitado && !n.adimplente && !n.inadimplente && !n.distrato;
+    const distratos = (n.distrato || 0) + (n.distratoEmDia || 0);
+    const semHistorico = !n.quitado && !n.adimplente && !n.inadimplente && !distratos;
+    const obs = [];
     if (d.blackList) nao.push("está na black list do Comercial" + (d.blackList.motivo ? ": " + d.blackList.motivo : ""));
     if (d.juridico === "sub_judice") nao.push("está no sub judice (cobrança judicial) hoje");
     if (n.inadimplente) nao.push(n.inadimplente + " contrato(s) com parcela em atraso hoje");
     if (res && !semHistorico && res.score < 450 && !n.inadimplente && d.juridico !== "sub_judice") nao.push("score " + res.score + " (" + res.faixa + ")");
     if (d.juridico === "passou") cautela.push("já passou pelo jurídico");
-    if (n.distrato) cautela.push(n.distrato + " distrato(s)");
+    // 11/12/2026: distrato só pesa no veredito se for a maior parte do histórico; senão vira observação.
+    if (distratos) {
+      const txt = distratos + " distrato(s)" + (n.distratoEmDia ? " (" + n.distratoEmDia + " com o cliente em dia na data)" : "");
+      if (distratos >= (n.quitado || 0) + (n.adimplente || 0)) cautela.push(txt); else obs.push(txt);
+    }
+    // Título acessório (sinal, taxa, renegociação) com parcela vencida há mais de 90 dias.
+    (d.contratos || []).forEach((c) => {
+      if (!c || c.situacao !== "acessorio" || !c.vencidasHoje) return;
+      const t = "título " + c.titulo + (c.documento ? " (" + c.documento + ", não é lote)" : " (não é lote)") + " com " + c.vencidasHoje + " parcela(s) vencida(s) há até " + c.maiorAtrasoHoje + " dias";
+      if (c.maiorAtrasoHoje > 90) cautela.push(t); else obs.push(t);
+    });
     if (d.processosContra) cautela.push(d.processosContra + " processo(s) do cliente contra a empresa");
     if (n.atraso90 || n.atrasoMais) cautela.push(((n.atraso90 || 0) + (n.atrasoMais || 0)) + " parcela(s) paga(s) com mais de 30 dias de atraso");
     if (res && !semHistorico && res.score >= 450 && res.score < 650) cautela.push("score " + res.score + " (" + res.faixa + ")");
     if (n.quitado) bons.push(n.quitado + " lote(s) quitado(s)");
     if (n.emDia) bons.push(n.emDia + " parcela(s) paga(s) em dia");
     if (n.adimplente) bons.push(n.adimplente + " lote(s) em dia");
-    if (nao.length) return { nivel: "nao", titulo: "Venda não recomendada", texto: "Só vender à vista ou depois de regularizar. Converse com o gestor antes de fechar.", motivos: nao.concat(cautela), bons };
-    if (semHistorico && !cautela.length) return { nivel: "novo", titulo: "Cliente sem histórico de compra", texto: "Sem contratos na Moura Leite: siga a análise de crédito padrão.", motivos: [], bons };
-    if (cautela.length) return { nivel: "cautela", titulo: "Vender com cautela", texto: "Pode vender com garantias: entrada maior, prazo menor ou análise de crédito reforçada, com aprovação do gestor.", motivos: cautela, bons };
-    return { nivel: "sim", titulo: "Pode vender", texto: "Bom pagador na Moura Leite. Venda liberada nas condições normais.", motivos: [], bons };
+    if (nao.length) return { nivel: "nao", titulo: "Venda não recomendada", texto: "Só vender à vista ou depois de regularizar. Converse com o gestor antes de fechar.", motivos: nao.concat(cautela), bons, obs };
+    if (semHistorico && !cautela.length) return { nivel: "novo", titulo: "Cliente sem histórico de compra", texto: "Sem contratos na Moura Leite: siga a análise de crédito padrão.", motivos: [], bons, obs };
+    if (cautela.length) return { nivel: "cautela", titulo: "Vender com cautela", texto: "Pode vender com garantias: entrada maior, prazo menor ou análise de crédito reforçada, com aprovação do gestor.", motivos: cautela, bons, obs };
+    return { nivel: "sim", titulo: "Pode vender", texto: "Bom pagador na Moura Leite. Venda liberada nas condições normais.", motivos: [], bons, obs };
   }
 
   return { PESOS, FAIXAS, calcular, pesos, carregarPesos, definirPesos, faixaDe, contratosDoSienge, juridicoDoCliente, vereditoVenda };

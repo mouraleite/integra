@@ -52,7 +52,7 @@
       const jur = await SC.juridicoDoCliente(id, { contratos });
       const res = SC.calcular(contratos, null, { juridico: jur.status });
       const naLista = bl.find((x) => String(x.customerId) === String(id)) || null;
-      const ver = SC.vereditoVenda(res, { juridico: jur.status, processosContra: jur.processosContra, blackList: naLista });
+      const ver = SC.vereditoVenda(res, { juridico: jur.status, processosContra: jur.processosContra, blackList: naLista, contratos });
       return { nivel: ver.nivel, titulo: ver.titulo, motivos: ver.motivos || [], score: res.score, faixa: res.faixa };
     },
     async analisar(L) {

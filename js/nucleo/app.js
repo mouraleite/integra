@@ -49919,7 +49919,7 @@ async function previewDocPadrao(tipo) {
   const btnSimHtml = btnSim ? btnSim.innerHTML : '';
   if (btnSim) { btnSim.disabled = true; btnSim.textContent = 'Gerando…'; }
   const win = window.open('', '_blank');
-  if (win) { try { win.document.write('<!DOCTYPE html><title>Gerando PDF…</title><p style="font-family:sans-serif;padding:40px;color:#475569;">Gerando o PDF de prévia…</p>'); } catch (e) {} }
+  if (win) { try { win.document.write('<!DOCTYPE html><title>Gerando PDF…</title><p style="font-family:sans-serif;padding:40px;color:#475569;">Gerando o PDF…</p>'); } catch (e) {} }
   try {
     await previewDocPadraoGerar(tipo, win);
   } catch (e) {
@@ -49943,19 +49943,19 @@ function docPadraoExemploVars() {
     UNIDADE: 'Q-12 L-07',
     QUADRA: 'Q',
     LOTE: '07',
-    NOME_CLIENTE: 'FULANO DE TAL (EXEMPLO)',
+    NOME_CLIENTE: 'JOSÉ DA SILVA',
     CPF_CLIENTE: '000.000.000-00',
     CPF_CNPJ: '000.000.000-00',
-    NOME_CONJUGE: 'CICLANA DE TAL (EXEMPLO)',
+    NOME_CONJUGE: 'MARIA DA SILVA',
     CPF_CONJUGE: '000.000.000-00',
-    ENDERECO_CLIENTE: 'RUA EXEMPLO, 100 – CENTRO',
+    ENDERECO_CLIENTE: 'RUA DAS FLORES, 100 – CENTRO',
     CEP_CLIENTE: '18600-000',
     CIDADE_CLIENTE: 'Botucatu',
     ESTADO_CLIENTE: 'SP',
-    EMPRESA_NOME: 'EMPREENDIMENTO EXEMPLO SPE LTDA',
+    EMPRESA_NOME: 'JARDIM DAS FLORES EMPREENDIMENTOS SPE LTDA',
     EMPRESA_CNPJ: '00.000.000/0001-00',
     DATA_CONTRATO_ORIGINAL: '10/03/2024',
-    EMPREENDIMENTO: 'LOTEAMENTO EXEMPLO',
+    EMPREENDIMENTO: 'JARDIM DAS FLORES',
     VALOR_TOTAL: 'R$ 2.301,96',
     VALOR_DEVIDO: 'R$ 2.301,96',
     QTD_PARCELAS_VENCIDAS: '2',
@@ -50057,7 +50057,7 @@ async function previewDocPadraoGerar(tipo, win) {
     const inst1 = document.getElementById('doc-boleto-inst1')?.value || '';
     const inst2 = document.getElementById('doc-boleto-inst2')?.value || '';
     const obs = document.getElementById('doc-boleto-obs')?.value || '';
-    content = `<h2>Prévia de Instruções do Boleto</h2><p><strong>Instrução 1:</strong> ${inst1}</p><p><strong>Instrução 2:</strong> ${inst2}</p><p><strong>Observações:</strong> ${obs}</p>`;
+    content = `<h2>Instruções do Boleto</h2><p><strong>Instrução 1:</strong> ${inst1}</p><p><strong>Instrução 2:</strong> ${inst2}</p><p><strong>Observações:</strong> ${obs}</p>`;
   } else if (tipo === 'carta') {
     const assunto = document.getElementById('doc-carta-assunto')?.value || '';
     const corpo = document.getElementById('doc-carta-corpo')?.value || '';
@@ -50182,11 +50182,13 @@ async function previewDocPadraoGerar(tipo, win) {
     trocou = true;
     return exemplo[key];
   });
-  if (trocou) content = '<p style="font-size:12px;color:#64748b;">Na prévia, os dados do cliente e do contrato são um exemplo. No documento real entram os dados do Sienge.</p>' + content;
-  const rodape = '<hr><p style="font-size:12px;color:#999;">Prévia gerada pelo Integra Moura Leite — Documentos Padrões</p>';
+  // 11/12/2026: o PDF vai para aprovação de modelo (ex.: Meta), então não leva aviso de prévia nem rodapé.
+  void trocou;
+  content = String(content).replace(/<p style="font-size:12px;color:#64748b;">[\s\S]*?<\/p>/g, '');
+  const rodape = '';
   let pdf = null, erroPdf = null;
   try { pdf = await docPadraoHtmlParaPdf(content + rodape); } catch (e) { erroPdf = e; console.warn('[Documentos padrões] PDF', e); }
-  const nomeArq = 'Previa-' + String(label).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-') + '.pdf';
+  const nomeArq = 'Modelo-' + String(label).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-') + '.pdf';
   if (pdf) {
     const url = URL.createObjectURL(pdf.output('blob'));
     if (win && !win.closed) win.location.href = url;
@@ -55570,10 +55572,17 @@ window.searchRelacionamento = async function() {
               : "";
             // 11/12/2026: Simulador do App (só administrador): a tela do app deste cliente, sem entrar na conta dele.
             const simAppHtml = (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin() && typeof window.abrirSimuladorApp === "function")
-              ? `<div style="display:flex;justify-content:flex-end;margin:0 18px 6px;"><button type="button" class="btn btn-outline btn-sm" id="rel-sim-app" title="Simular a tela do app deste cliente (teste, só administrador)" style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="smartphone" style="width:15px;height:15px;"></i> App</button></div>`
+              ? `<button type="button" class="btn btn-outline btn-sm" id="rel-sim-app" title="Simular a tela do app deste cliente (teste, só administrador)" style="display:inline-flex;align-items:center;gap:6px;background:#fff;"><i data-lucide="smartphone" style="width:15px;height:15px;"></i> App</button>`
               : "";
+            // 11/12/2026: o botão do App fica na barra "Dados do cliente" (cabeçalho do cartão), e não acima dos dados.
+            const cabDados = customerCard ? customerCard.querySelector('.crm-card-header') : null;
+            if (cabDados) {
+              cabDados.style.display = 'flex'; cabDados.style.alignItems = 'center'; cabDados.style.justifyContent = 'space-between'; cabDados.style.gap = '10px';
+              const velho = cabDados.querySelector('#rel-sim-app'); if (velho) velho.remove();
+              if (simAppHtml) cabDados.insertAdjacentHTML('beforeend', simAppHtml);
+            }
             infoContainer.innerHTML = `
-              ${simAppHtml}
+              ${cabDados ? "" : simAppHtml}
               ${secondaryBannerHtml}
               <div class="cessao-customer-grid" style="padding:16px 18px;">
                   <div class="cessao-customer-field cessao-customer-field--wide">

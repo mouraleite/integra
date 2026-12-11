@@ -323,13 +323,17 @@
   // 10/12/2026: convite de recompra para quem quitou (WhatsApp da Morada IA). O valor é o ORIGINAL da última parcela
   // (c.ultimaParcela, do servidor), não o valor pago: quem quitou várias parcelas de uma vez distorceria a conta.
   const titulo = (t) => String(t || "").toLowerCase().replace(/(^|[\s\-/(])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\b(D[aeo]s?|E)\b/g, (m) => m.toLowerCase()).replace(/\b[IVX][ivx]+\b/g, (m) => m.toUpperCase());
-  function linkRecompra(c) {
+  function linkRecompra(c, qtdQuitados) {
     const partes = String(c.empreendimento || "").split(/\s+[-–]\s+/);
     const cidade = partes.length > 1 ? titulo(partes[0]) : "";
     const emp = titulo(partes.length > 1 ? partes.slice(1).join(" - ") : partes[0]);
     const lote = (c.unidades || []).join(", ");
     const nome = titulo(String(est.nome || "").trim());
-    const msg = (nome ? "Sou " + nome + ", " : "") + "quitei meu lote" + (lote ? " " + lote : "") + (emp ? " do empreendimento " + emp : "") + (cidade ? ", em " + cidade : "") + (c.quitadoEm ? ", no dia " + data(c.quitadoEm) : "") + "," +
+    // 11/12/2026: quem já quitou 2 ou mais lotes volta a investir (cliente recorrente).
+    const msg = qtdQuitados >= 2
+      ? (nome ? "Sou " + nome + ", " : "") + "já quitei " + qtdQuitados + " lotes com a Moura Leite (o mais recente" + (lote ? " é o " + lote : "") + (emp ? " do " + emp : "") + (cidade ? ", em " + cidade : "") + ")" +
+        " e quero voltar a investir. Gostaria de conhecer as oportunidades atuais. oportunidade_recompra"
+      : (nome ? "Sou " + nome + ", " : "") + "quitei meu lote" + (lote ? " " + lote : "") + (emp ? " do empreendimento " + emp : "") + (cidade ? ", em " + cidade : "") + (c.quitadoEm ? ", no dia " + data(c.quitadoEm) : "") + "," +
       " e gostaria de avaliar uma nova aquisição." + (c.ultimaParcela > 0 ? " O valor da minha última parcela foi de " + brl(c.ultimaParcela) + "." : "") + " oportunidade_recompra";
     return "https://wa.me/5514999007571?text=" + encodeURIComponent(msg);
   }
@@ -358,15 +362,24 @@
   }
   function htmlQuitacoes() {
     // 10/12/2026: sem o botão "Obrigado!": o cartão fica para todo lote quitado, com a escritura e o convite de recompra.
-    const cards = (est.dados.contratos || []).filter(ehQuitado).map((c) => `<div class="quitado-card">
+    // 11/12/2026: com 1 lote quitado, o convite é virar investidor; com 2 ou mais, voltar a investir (já conhece a
+    // qualidade Moura Leite). O convite aparece uma vez só, no lote quitado mais recente.
+    const quitados = (est.dados.contratos || []).filter(ehQuitado).sort((a, b) => String(b.quitadoEm || "").localeCompare(String(a.quitadoEm || "")));
+    const nq = quitados.length;
+    const convite = (c) => nq >= 2
+      ? `<div class="qc-invest"><b>🌟 Hora de voltar a investir com a Moura Leite</b>
+          <small>Você já quitou ${nq} lotes com a gente e conhece de perto a qualidade Moura Leite. Que tal voltar a investir? Temos novas oportunidades em nossos empreendimentos, e um especialista apresenta as opções que combinam com o seu próximo investimento.</small>
+          <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Ver as novas oportunidades</a></div>`
+      : `<div class="qc-invest"><b>💼 Que tal virar um investidor?</b>
+          <small>Agora que você quitou o seu lote, que tal aproveitar e adquirir outro? Fale com o nosso time de especialistas e torne-se um investidor Moura Leite.</small>
+          <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Falar com um especialista</a></div>`;
+    const cards = quitados.map((c, i) => `<div class="quitado-card">
         <div class="qc-ic">🎉</div>
         <b>Parabéns! Seu lote está quitado.</b>
         <p>${esc(nomeLote(c))}${c.quitadoEm ? " · quitado em " + data(c.quitadoEm) : ""}</p>
         <small>Obrigado por confiar na Moura Leite! Agora é hora da escritura: fale com a nossa central e a gente te orienta em cada passo.</small>
         <div class="qc-acoes"><a class="btn qc-wa" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">💬 Falar sobre a escritura</a></div>
-        <div class="qc-invest"><b>💼 Que tal virar um investidor?</b>
-          <small>Agora que você quitou seu lote, que tal aproveitar a oportunidade de virar um investidor e adquirir outro lote? Fale com nosso time de especialistas e vire um investidor Moura Leite.</small>
-          <a class="btn qc-inv" href="${esc(linkRecompra(c))}" target="_blank" rel="noopener">💬 Falar com um especialista</a></div>
+        ${i === 0 ? convite(c) : ""}
       </div>`).join("");
     return cards; // 10/12/2026: o botão de avisos foi para a aba Minha conta.
   }
