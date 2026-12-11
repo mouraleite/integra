@@ -15,7 +15,7 @@
  * As mesmas chaves de lote de js/engenharia/verificar-construcao.js (_vcDocIdentityKeys / _vcClientLookupKeys).
  */
 (function (raiz, fabrica) {
-  const Cal = typeof module === "object" && module.exports ? require("../../lib/br-calendar.js") : raiz.BrCalendar;
+  const Cal = typeof module === "object" && module.exports ? require("../nucleo/br-calendar.js") : raiz.BrCalendar;
   const api = fabrica(Cal);
   if (typeof module === "object" && module.exports) module.exports = api;
   else raiz.VistoriaRegra = api;
