@@ -5657,6 +5657,7 @@ async function processSuccessfulLogin(loggedUser) {
 
     const overlay = document.getElementById("login-modal-overlay");
     if (overlay) overlay.classList.remove("active");
+    if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
     const loginVideo = document.getElementById("login-bg-video");
     if (loginVideo) loginVideo.pause();
     renderUserSession();
@@ -5735,6 +5736,7 @@ async function processSuccessfulLogin(loggedUser) {
     if (!loginBlock && AppState.currentUser && AppState.currentUser.email) {
       const overlay = document.getElementById("login-modal-overlay");
       if (overlay) overlay.classList.remove("active");
+      if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
       try { renderUserSession(); } catch (e) {}
       try { if (window.UsuariosOnline) UsuariosOnline.start(AppState.currentUser); } catch (e) {}
       window._crmAcessoSoHome = true;
@@ -5745,6 +5747,7 @@ async function processSuccessfulLogin(loggedUser) {
     AppState.currentUser = null;
     const overlay = document.getElementById("login-modal-overlay");
     if (overlay) overlay.classList.add("active");
+    if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
     const errorMsg = document.getElementById("login-error-msg");
     if (errorMsg) {
       errorMsg.textContent = err.message;
@@ -5766,6 +5769,7 @@ async function checkAuthentication() {
   if (!user) {
     const overlay = document.getElementById("login-modal-overlay");
     overlay.classList.add("active");
+    if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
     if (window._crmErroLoginMicrosoft) {
       const erroMicrosoft = document.getElementById("login-error-msg");
       if (erroMicrosoft) {

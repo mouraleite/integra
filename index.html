@@ -2,6 +2,31 @@
 <html lang="pt-BR">
 
 <head>
+  <script>
+    /* 11/12/2026: quem já está logado não vê a tela de login (logo e vídeo) a cada Ctrl+F5: enquanto a sessão é
+       retomada, aparece só um fundo neutro com "Abrindo o Integra…". Sem sessão salva, a tela de login segue igual. */
+    (function () {
+      try {
+        var raw = localStorage.getItem("crm_moura_user_session") || sessionStorage.getItem("crm_moura_user_session");
+        var u = raw ? JSON.parse(raw) : null;
+        if (u && u.email && u.isAuthenticated !== false && sessionStorage.getItem("crm_aba_encerrada") !== "1") {
+          document.documentElement.classList.add("crm-retomando");
+          window.crmFimRetomada = function () { document.documentElement.classList.remove("crm-retomando"); };
+          setTimeout(function () { if (window.crmFimRetomada) window.crmFimRetomada(); }, 25000);
+        }
+      } catch (e) {}
+      if (!window.crmFimRetomada) window.crmFimRetomada = function () {};
+    })();
+  </script>
+  <style>
+    html.crm-retomando #login-modal-overlay { background: #f4f6f5 !important; }
+    html.crm-retomando #login-modal-overlay > * { visibility: hidden !important; }
+    html.crm-retomando #login-modal-overlay::after { content: "Abrindo o Integra…"; position: fixed; left: 50%; top: 50%; transform: translate(-50%, 14px);
+      font: 600 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; color: #105436; visibility: visible; }
+    html.crm-retomando #login-modal-overlay::before { content: ""; position: fixed; left: 50%; top: 50%; width: 30px; height: 30px; margin: -30px 0 0 -15px;
+      border: 3px solid #cfe5d8; border-top-color: #105436; border-radius: 50%; animation: crmGiro .8s linear infinite; visibility: visible; }
+    @keyframes crmGiro { to { transform: rotate(360deg); } }
+  </style>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IntegrA Moura Leite</title>
@@ -9,7 +34,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=06f0be761b">
+  <link rel="stylesheet" href="css/style.css?v=94bb2ac674">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1614,7 +1639,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2479 &nbsp;&middot;&nbsp; 11/12/2026
+            v1.0.2480 &nbsp;&middot;&nbsp; 11/12/2026
           </span>
         </div>
       </div>
@@ -9290,7 +9315,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2479"></script>
+  <script defer src="js/nucleo/data.js?v=2480"></script>
   <script defer src="js/nucleo/sienge-api.js?v=e43c0283e9"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
@@ -9299,7 +9324,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=0a1f868588"></script>
+  <script defer src="js/nucleo/app.js?v=a27377b843"></script>
   <script defer src="js/nucleo/mapa-empreendimentos.js?v=6daa62357c"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=b9d3ac6de7"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=c0e8b4484f"></script>
@@ -9311,7 +9336,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=75776cc8cf"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=88aed96afb"></script>
-  <script defer src="js/juridico/processo-contra.js?v=21b51ccc4e"></script>
+  <script defer src="js/juridico/processo-contra.js?v=4d0566685d"></script>
   <script defer src="js/juridico/reintegracao-posse.js?v=1dfc1df51c"></script>
   <script defer src="js/nucleo/empresa-filter.js?v=eedcc8c5e6"></script>
   <script defer src="js/nucleo/cartao-taxas.js?v=d66cfab366"></script>
@@ -9328,7 +9353,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/financeiro/gerar-pagamento.js?v=9af2874c8d"></script>
     <script defer src="js/financeiro/cartao-conciliacao.js?v=e38cf376c3"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=2a63070ced"></script>
-    <script defer src="js/financeiro/cartao-config.js?v=2479"></script>
+    <script defer src="js/financeiro/cartao-config.js?v=2480"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=71344294aa"></script>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
@@ -9350,8 +9375,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>
   <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
-  <script defer src="js/nucleo/config-users.js?v=0bcacc75b0"></script>
-  <script defer src="js/nucleo/suporte.js?v=01daadd3ec"></script>
+  <script defer src="js/nucleo/config-users.js?v=b17fa0a7e1"></script>
+  <script defer src="js/nucleo/suporte.js?v=0a04a2a673"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=d2aa498774"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=6cee677729"></script>
   <script defer src="js/nucleo/ml-detalhe.js?v=83334d1318"></script>
@@ -9361,7 +9386,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=7088bae237"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2479"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2480"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=74a083ff85"></script>
   <script defer src="js/cobranca/taxa-cessao.js?v=e449e78237"></script>
   <script defer src="js/relacionamento/base-conhecimento.js?v=33269d68c9"></script>
@@ -9370,7 +9395,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/score-cliente.js?v=9327e87a01"></script>
   <script defer src="js/comercial/black-list.js?v=7937172cef"></script>
   <script defer src="js/cobranca/score-config.js?v=ac4fa74260"></script>
-  <script defer src="js/relacionamento/sdr-popup.js?v=ade8d8de4d"></script>
+  <script defer src="js/relacionamento/sdr-popup.js?v=d7443cf9aa"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
   <script defer src="js/cobranca/doc-assinatura.js?v=f1a1918965"></script>
   <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=6ae89f5bd1"></script>
