@@ -412,6 +412,29 @@ const CartaoConciliacaoBase = {
     return rows.slice(0, 15).some((r) => r.some((c) => typeof c === "string" && (/ag.{0,3}ncia\s*\/\s*conta/i.test(c) || /^logotipo ita/i.test(c))));
   },
 
+  /**
+   * IOF que vem em linha própria (Itaú e CSV da Clara: "IOF COMPRA INTERNACIONAL", no dia da compra ou até
+   * alguns dias depois). Liga cada um à compra do mesmo cartão cujo valor dá o IOF mais próximo de 3,5%
+   * (aceita de 3% a 7%). A compra passa a mostrar o IOF na coluna própria; a linha do IOF continua na fatura
+   * (marcada com iofDe) e não é somada de novo nos totais.
+   */
+  ligarIof(linhas) {
+    const dia = (d) => Date.parse(String(d).slice(0, 10) + "T00:00:00Z") / 86400000;
+    linhas.filter((l) => l.tipo === "outro" && !l.iofDe && /^iof/.test(this.chave(l.estabelecimento)) && l.valor > 0).forEach((io) => {
+      let melhor = null;
+      linhas.forEach((c) => {
+        if (c.tipo !== "compra" || c.iof > 0 || c.final !== io.final) return;
+        const dd = dia(io.data) - dia(c.data);
+        if (!(dd >= 0 && dd <= 5)) return;
+        const taxa = io.valor / c.valor;
+        if (taxa < 0.03 || taxa > 0.07) return;
+        const nota = Math.abs(taxa - 0.035) + dd * 0.001;
+        if (!melhor || nota < melhor.nota) melhor = { c, nota };
+      });
+      if (melhor) { melhor.c.iof = io.valor; melhor.c.iofSeparado = true; io.iofDe = melhor.c.id; }
+    });
+  },
+
   lerItau(rows, nomeArquivo) {
     const capa = {};
     let conta = "", agencia = "", empresa = "", cnpj = "", cartaoNome = "", vencimento = "";
@@ -486,6 +509,7 @@ const CartaoConciliacaoBase = {
       });
     });
     if (!linhas.length) throw new Error("Não achei lançamentos na fatura do Itaú.");
+    this.ligarIof(linhas);
     const quem = (window.AppState && window.AppState.currentUser) || {};
     return {
       arquivo: String(nomeArquivo || "fatura"),
@@ -602,6 +626,7 @@ const CartaoConciliacaoBase = {
       });
     });
     if (!linhas.length) throw new Error("A planilha não tem transações.");
+    this.ligarIof(linhas);
     // Sem capa (CSV parcial): o período de faturamento ("03 Dec 2026 - 02 Jan 2027") dá o corte e o vencimento.
     const per = Object.keys(periodos).sort((a, b) => periodos[b] - periodos[a])[0];
     if (per && !capa.vencimento) {
@@ -2214,6 +2239,8 @@ const CartaoConciliacaoBase = {
     const s = this.state;
     const f = s.fatura;
     const foco = document.activeElement && document.activeElement.id;
+    // Faturas importadas antes: liga também o IOF que veio em linha própria.
+    if (f && f.linhas) this.ligarIof(f.linhas);
     // Cruzamento feito uma vez por desenho: o topo (código de barras) e o corpo usam o mesmo resultado.
     this._pre = f && s.sienge.titulos && !s.sienge.buscando && s.carregado && !s.carregando ? this.conciliar() : null;
     if (this._pre) this._ultimo = this._pre;
@@ -2587,7 +2614,7 @@ const CartaoConciliacaoBase = {
       // Total a pagar da capa da fatura; sem capa, a soma dos lançamentos (com IOF).
       const capa = f.capa || {};
       const total = capa.totalPagar != null ? capa.totalPagar
-        : f.linhas.filter((l) => l.tipo !== "pagamento").reduce((n, l) => n + l.valor + (l.iof || 0), 0);
+        : f.linhas.filter((l) => l.tipo !== "pagamento").reduce((n, l) => n + l.valor + (l.iofSeparado ? 0 : (l.iof || 0)), 0);
       if (lido.valor && Math.abs(lido.valor - total) > 1) { cls = "is-alerta"; partes.push("Boleto de " + this.brl(lido.valor) + ", diferente do total da fatura (" + this.brl(total) + "). Confira se é o boleto desta fatura."); }
       else if (lido.valor) partes.push("Boleto de " + this.brl(lido.valor) + ".");
       if (cb.vencimentoBoleto && f.vencimento && cb.vencimentoBoleto !== f.vencimento) { cls = "is-alerta"; partes.push("O boleto vence em " + this.dataBr(cb.vencimentoBoleto) + " e a fatura em " + this.dataBr(f.vencimento) + "."); }
