@@ -115,8 +115,11 @@ function criarOrionAnalise(cfg) {
       .oan-res-h { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:2px 0 8px; }
       .oan-res-h b { font-size:0.95rem; color:#0f172a; }
       .oan-res-s { font-size:0.75rem; color:#64748b; }
-      .oan-res-g { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
-      @media (min-width: 1800px) { .oan-res-g { grid-template-columns:repeat(4, minmax(0, 1fr)); } }
+      .oan-res-g { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; }
+      .oan-res-t col.cv { width:76px; } .oan-res-t col.cp { width:52px; } .oan-res-t col.cn, .oan-res-t col.cr { width:68px; }
+      /* até 1800 px (notebook): as 4 tabelas numa linha, só nome, Var e % (Real+FC e Orç ficam no Detalhamento) */
+      @media (max-width: 1799px) { .oan-res-t col.cn, .oan-res-t col.cr { width:0; } .oan-res-t th:nth-child(2), .oan-res-t th:nth-child(3), .oan-res-t tr.r td:nth-child(2), .oan-res-t tr.r td:nth-child(3) { display:none; } .oan-res-t col.cv { width:66px; } .oan-res-t col.cp { width:44px; } .oan-res-t td, .oan-res-t th { padding-left:6px; padding-right:6px; } }
+      @media (max-width: 1199px) { .oan-res-g { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
       .oan-res-t { border:1px solid #e2e8f0; border-radius:12px; background:#fff; overflow:hidden; min-width:0; }
       .oan-res-cap { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-bottom:1px solid #e2e8f0; }
       .oan-res-cap b { font-size:0.88rem; color:#0f172a; }
@@ -1121,11 +1124,18 @@ function criarOrionAnalise(cfg) {
     const com3m = d.modo === "real_fc" && c >= 3;
     const mesesTxt = com3m ? [c - 3, c - 2, c - 1].map((i) => this.MESES[i].toLowerCase()).join(", ") : "";
     // plano financeiro: soma das folhas "plano" das tabelas Por produto e Por centro de custo, pelo código
+    // (a folha sem nome traz o código no lugar: o nome vem da lista de planos da tela, a mesma do filtro)
     const planos = new Map();
+    let nomesPl = null;
+    const nomePl = (k, n) => {
+      if (n && String(n) !== k) return n;
+      if (!nomesPl) nomesPl = new Map(this.planosDaTela().map((p) => [p.id, String(p.label || "").replace(/^\d+\s*-\s*/, "")]));
+      return nomesPl.get(k) || n || k;
+    };
     const juntaPlano = (x) => {
       if (x.tipo !== "plano") return (x.filhos || []).forEach(juntaPlano);
       const k = String(x.codigo);
-      if (!planos.has(k)) planos.set(k, { codigo: k, nome: x.nome, per: { ytd: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 }, ytg: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 }, fy: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 } }, n: new Array(12).fill(0), ref: new Array(12).fill(0), n_mldu: new Array(12).fill(0), ref_mldu: new Array(12).fill(0) });
+      if (!planos.has(k)) planos.set(k, { codigo: k, nome: nomePl(k, x.nome), per: { ytd: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 }, ytg: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 }, fy: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 } }, n: new Array(12).fill(0), ref: new Array(12).fill(0), n_mldu: new Array(12).fill(0), ref_mldu: new Array(12).fill(0) });
       const p = planos.get(k);
       ["ytd", "ytg", "fy"].forEach((q) => ["n", "ref", "n_mldu", "ref_mldu"].forEach((s) => { p.per[q][s] += x.per[q][s] || 0; }));
       ["n", "ref", "n_mldu", "ref_mldu"].forEach((s) => (x[s] || []).forEach((v, i) => { p[s][i] += v || 0; }));
@@ -1143,7 +1153,7 @@ function criarOrionAnalise(cfg) {
       const termo = qual === "empresa" ? null : `${x.codigo} ${x.nome}`;
       const tit = (qual === "empresa" ? "" : x.codigo + " - ") + x.nome;
       const tag = x.m3 && x.v > 0 ? `<span class="oan-res-3m" title="Acima do ${this.esc(refNome)} em ${this.esc(mesesTxt)}">3m</span>` : "";
-      return `<tr class="r" onclick="${NOME}.irDetalhe('${qual}', ${this.esc(JSON.stringify(termo))})" title="${this.esc(tit)} · abrir no Detalhamento"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(x.nome)}</span>${tag}</div></td><td>${fm(x.n)}</td><td>${fm(x.ref)}</td><td class="oan-res-v oan-c-${s.cor}">${x.v > 0 ? "▲" : "▼"} ${fm(x.v)}</td><td class="oan-res-v oan-c-${s.cor}">${pct}</td></tr>`;
+      return `<tr class="r" onclick="${NOME}.irDetalhe('${qual}', ${this.esc(JSON.stringify(termo))})" title="${this.esc(`${tit} · ${colN} ${fm(x.n)} · ${colR} ${fm(x.ref)} (R$ mil) · clique para abrir no Detalhamento`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(x.nome)}</span>${tag}</div></td><td>${fm(x.n)}</td><td>${fm(x.ref)}</td><td class="oan-res-v oan-c-${s.cor}">${x.v > 0 ? "▲" : "▼"} ${fm(x.v)}</td><td class="oan-res-v oan-c-${s.cor}">${pct}</td></tr>`;
     };
     const tabela = (titulo, qual, itens) => {
       const lista = itens.map(conv);
@@ -1153,7 +1163,7 @@ function criarOrionAnalise(cfg) {
       const soma = (l) => l.reduce((t, x) => t + x.v, 0);
       const rod = [acima.length ? `os ${acima.length} de cima somam <span class="oan-c-vermelho">+${fm(soma(acima))}</span>` : "", abaixo.length ? `os ${abaixo.length} de baixo <span class="oan-c-verde">−${fm(soma(abaixo))}</span>` : ""].filter(Boolean).join(" · ");
       return `<div class="oan-res-t"><div class="oan-res-cap"><b>${titulo}</b><button type="button" onclick="${NOME}.irDetalhe('${qual}', null)">ver todas ›</button></div>
-        <table><colgroup><col><col style="width:68px"><col style="width:68px"><col style="width:76px"><col style="width:52px"></colgroup>
+        <table><colgroup><col><col class="cn"><col class="cr"><col class="cv"><col class="cp"></colgroup>
         <thead><tr><th></th><th>${this.esc(colN)}</th><th>${this.esc(colR)}</th><th>Var</th><th>%</th></tr></thead>
         <tbody><tr class="fx up"><td colspan="5">▲ Acima do ${this.esc(refNome)}</td></tr>${acima.map((x) => linha(qual, x)).join("") || vazio}
         <tr class="fx dn"><td colspan="5">▼ Abaixo do ${this.esc(refNome)}</td></tr>${abaixo.map((x) => linha(qual, x)).join("") || vazio}

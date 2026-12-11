@@ -207,7 +207,7 @@ Pedido do Marcelo: a tela abre num painel executivo que responde sem rolar e sem
   - Etiqueta **3m** = acima da referência nos 3 últimos meses fechados (só com "Realizado + forecast").
   - Valores em R$ mil, na Visão escolhida (Individual ou MLDU).
 - Clicar numa linha abre o Detalhamento na tabela certa com a busca preenchida (`irDetalhe`); o plano busca em Por produto e Por centro. "ver todas ›" abre a tabela.
-- Grade 2×2; 4 colunas a partir de 1800 px de largura. Ideias da pesquisa que ficaram de fora: o gráfico ponte orçado → realizado (ocupa espaço).
+- As 4 tabelas ficam numa linha (2×2 abaixo de 1200 px de largura). Abaixo de 1800 px, as colunas Real+FC e Orç saem do Resumo (ficam na dica da linha), para caber em 1366×768. Plano sem nome na folha: o nome vem de `planosDaTela`. Medido em 1920×1080: a tela termina em 953 px, sem rolar. Ideias da pesquisa que ficaram de fora: o gráfico ponte orçado → realizado (ocupa espaço).
 
 ## Departamento no orçado 2027 (10/12/2026)
 
