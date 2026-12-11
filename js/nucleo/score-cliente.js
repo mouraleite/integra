@@ -44,7 +44,8 @@
     (contratos || []).forEach((c) => {
       const sit = String((c && c.situacao) || "").toLowerCase();
       if (sit === "distratado" || sit === "distrato") { n.distrato++; return; }
-      if (sit === "quitado") n.quitado++;
+      if (sit === "acessorio") { /* título acessório: não é lote, só a pontualidade conta */ }
+      else if (sit === "quitado") n.quitado++;
       else if (sit === "inadimplente") n.inadimplente++;
       else n.adimplente++;
       ((c && c.parcelas) || []).forEach((d) => {
@@ -115,7 +116,10 @@
       todas.forEach((i) => (Array.isArray(i.receipts) ? i.receipts : []).forEach((r) => { if (ehBaixa(r)) distr = true; }));
       let situacao = "adimplente", maiorAtrasoHoje = 0, vencidasHoje = 0;
       due.forEach((i) => { if (!i.dueDate) return; const d = Math.round((hoje - new Date(i.dueDate + "T12:00:00")) / 86400000); if (d > 0) { vencidasHoje++; if (d > maiorAtrasoHoje) maiorAtrasoHoje = d; } });
-      if ((distr || (rb && rb.active === false)) && saldo(todas) <= 0.009 && !(rb && rb.payOffDate)) situacao = "distratado";
+      // 11/12/2026: só o título de contrato (CT) conta como lote. Sinal, taxa, renegociação etc. com baixa não são "lote quitado".
+      const principal = !rb || !String(rb.documentId || "").trim() || String(rb.documentId).trim() === "CT";
+      if (!principal) situacao = "acessorio";
+      else if ((distr || (rb && rb.active === false)) && saldo(todas) <= 0.009 && !(rb && rb.payOffDate)) situacao = "distratado";
       else if (rb && rb.payOffDate) situacao = "quitado";
       else if (vencidasHoje) situacao = "inadimplente";
       const parcelas = [];

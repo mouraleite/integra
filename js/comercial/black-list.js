@@ -20,7 +20,7 @@
     try { if (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin()) return true; } catch (e) {}
     return typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_com_geral_black_list_editar");
   };
-  const SIT = { quitado: ["Quitado", "#15803d"], adimplente: ["Em dia", "#0d9488"], inadimplente: ["Em atraso", "#dc2626"], distratado: ["Distrato", "#64748b"] };
+  const SIT = { quitado: ["Quitado", "#15803d"], adimplente: ["Em dia", "#0d9488"], inadimplente: ["Em atraso", "#dc2626"], distratado: ["Distrato", "#64748b"], acessorio: ["Título acessório", "#94a3b8"] };
   const COR = { sim: ["#15803d", "#f0fdf4", "✅"], cautela: ["#b45309", "#fffbeb", "⚠️"], nao: ["#b91c1c", "#fef2f2", "⛔"], novo: ["#1d4ed8", "#eff6ff", "🆕"] };
 
   const CSS = `
@@ -136,8 +136,8 @@
       const todasP = contratos.filter((x) => x.situacao !== "distratado").flatMap((x) => x.parcelas);
       const pmp = todasP.length ? Math.round(todasP.reduce((t, d) => t + Math.max(0, d), 0) / todasP.length) : 0;
       const maior = todasP.reduce((m, d) => Math.max(m, d), 0);
-      const vencidasHoje = contratos.reduce((t, x) => t + (x.situacao === "inadimplente" ? x.vencidasHoje : 0), 0);
-      const maiorHoje = contratos.reduce((m, x) => Math.max(m, x.situacao === "inadimplente" ? x.maiorAtrasoHoje : 0), 0);
+      const vencidasHoje = contratos.reduce((t, x) => t + ((x.situacao === "inadimplente" || x.situacao === "acessorio") ? x.vencidasHoje : 0), 0);
+      const maiorHoje = contratos.reduce((m, x) => Math.max(m, (x.situacao === "inadimplente" || x.situacao === "acessorio") ? x.maiorAtrasoHoje : 0), 0);
       const barra = pagas ? [["emDia", "#16a34a"], ["atraso7", "#a3e635"], ["atraso30", "#facc15"], ["atraso90", "#f97316"], ["atrasoMais", "#dc2626"]]
         .map(([k, cc]) => n[k] ? `<span title="${n[k]}" style="width:${(n[k] / pagas * 100).toFixed(2)}%;background:${cc}"></span>` : "").join("") : "";
       // Contratos: estoque_comercial (empreendimento, lote, valores) com a situação do Sienge.

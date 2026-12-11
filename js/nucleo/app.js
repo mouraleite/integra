@@ -17932,7 +17932,11 @@ function formatCpfCnpj(val) {
         ? window.installmentsOpenBalance(allInsts)
         : allInsts.reduce((acc, inst) => acc + (Number(inst && inst.currentBalance) || 0), 0);
 
-      if ((isDistrato || (rbContract && rbContract.active === false)) && kpiOpenBal <= 0.009 && !(rbContract && rbContract.payOffDate)) {
+      // 11/12/2026: só o título de contrato (CT) conta como lote; sinal, taxa ou renegociação baixados não são "lote quitado".
+      const tituloPrincipal = !rbContract || !String(rbContract.documentId || "").trim() || String(rbContract.documentId).trim() === "CT";
+      if (!tituloPrincipal) {
+         sitScore = "acessorio";
+      } else if ((isDistrato || (rbContract && rbContract.active === false)) && kpiOpenBal <= 0.009 && !(rbContract && rbContract.payOffDate)) {
          distratosCount++;
          sitScore = "distratado";
       } else if (rbContract && rbContract.payOffDate) {
@@ -49910,6 +49914,87 @@ async function saveDocPadrao(tipo) {
 }
 
 async function previewDocPadrao(tipo) {
+  // 11/12/2026: "Simular PDF" gera um PDF de verdade. A aba abre já no clique (senão o navegador bloqueia) e recebe o PDF no fim.
+  const btnSim = document.querySelector(`[onclick="previewDocPadrao('${tipo}')"]`);
+  const btnSimHtml = btnSim ? btnSim.innerHTML : '';
+  if (btnSim) { btnSim.disabled = true; btnSim.textContent = 'Gerando…'; }
+  const win = window.open('', '_blank');
+  if (win) { try { win.document.write('<!DOCTYPE html><title>Gerando PDF…</title><p style="font-family:sans-serif;padding:40px;color:#475569;">Gerando o PDF de prévia…</p>'); } catch (e) {} }
+  try {
+    await previewDocPadraoGerar(tipo, win);
+  } catch (e) {
+    console.error('[Documentos padrões] prévia', e);
+    if (typeof showToast === 'function') showToast('Não consegui gerar a prévia: ' + (e && e.message ? e.message : e), 'error');
+    if (win) try { win.close(); } catch (x) {}
+  } finally {
+    if (btnSim) { btnSim.disabled = false; btnSim.innerHTML = btnSimHtml; if (window.lucide) lucide.createIcons(); }
+  }
+}
+
+// Valores de exemplo para as variáveis que sobrarem na prévia (carta, CEC, suspensão e o que faltar nos outros modelos).
+function docPadraoExemploVars() {
+  const hoje = new Date();
+  return {
+    CIDADE_ATUAL: 'Botucatu',
+    DATA_ATUAL_EXTENSO: hoje.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }),
+    DATA_ATUAL: hoje.toLocaleDateString('pt-BR'),
+    TITULO: '10420',
+    TITULO_REF: 'Título 10420 – parcelas em atraso',
+    UNIDADE: 'Q-12 L-07',
+    QUADRA: 'Q',
+    LOTE: '07',
+    NOME_CLIENTE: 'FULANO DE TAL (EXEMPLO)',
+    CPF_CLIENTE: '000.000.000-00',
+    CPF_CNPJ: '000.000.000-00',
+    NOME_CONJUGE: 'CICLANA DE TAL (EXEMPLO)',
+    CPF_CONJUGE: '000.000.000-00',
+    ENDERECO_CLIENTE: 'RUA EXEMPLO, 100 – CENTRO',
+    CEP_CLIENTE: '18600-000',
+    CIDADE_CLIENTE: 'Botucatu',
+    ESTADO_CLIENTE: 'SP',
+    EMPRESA_NOME: 'EMPREENDIMENTO EXEMPLO SPE LTDA',
+    EMPRESA_CNPJ: '00.000.000/0001-00',
+    DATA_CONTRATO_ORIGINAL: '10/03/2024',
+    EMPREENDIMENTO: 'LOTEAMENTO EXEMPLO',
+    VALOR_TOTAL: 'R$ 2.301,96',
+    VALOR_DEVIDO: 'R$ 2.301,96',
+    QTD_PARCELAS_VENCIDAS: '2',
+    TABELA_PARCELAS: '<table style="width:100%;border-collapse:collapse;font-size:12px;margin:8px 0;"><tr><th style="border:1px solid #cbd5e1;padding:4px 6px;text-align:left;">Parcela</th><th style="border:1px solid #cbd5e1;padding:4px 6px;text-align:left;">Vencimento</th><th style="border:1px solid #cbd5e1;padding:4px 6px;text-align:right;">Valor atualizado</th></tr><tr><td style="border:1px solid #cbd5e1;padding:4px 6px;">47</td><td style="border:1px solid #cbd5e1;padding:4px 6px;">10/11/2026</td><td style="border:1px solid #cbd5e1;padding:4px 6px;text-align:right;">R$ 1.162,30</td></tr><tr><td style="border:1px solid #cbd5e1;padding:4px 6px;">48</td><td style="border:1px solid #cbd5e1;padding:4px 6px;">10/12/2026</td><td style="border:1px solid #cbd5e1;padding:4px 6px;text-align:right;">R$ 1.139,66</td></tr></table>'
+  };
+}
+
+// Monta o HTML da prévia em A4 e devolve o PDF (jsPDF + html2canvas, já carregados no index.html).
+async function docPadraoHtmlParaPdf(html) {
+  const JsPDF = window.jspdf && window.jspdf.jsPDF;
+  if (!JsPDF || typeof window.html2canvas !== 'function') throw new Error('biblioteca de PDF não carregou');
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;padding:56px 64px;box-sizing:border-box;background:#fff;color:#222;font-family:Georgia,serif;';
+  box.innerHTML = html.replace(/<h2 /g, '<h2 data-x="" ').replace(/<h2>/g, '<h2 data-x="">');
+  box.querySelectorAll('h2').forEach((h) => { h.style.color = '#105436'; });
+  box.querySelectorAll('hr').forEach((h) => { h.style.border = '1px solid #ccc'; });
+  document.body.appendChild(box);
+  try {
+    const canvas = await window.html2canvas(box, { scale: 2, backgroundColor: '#fff', useCORS: true });
+    const pdf = new JsPDF({ unit: 'pt', format: 'a4' });
+    const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
+    const pxPorPagina = Math.floor(canvas.width * ph / pw);
+    for (let y = 0, pg = 0; y < canvas.height; y += pxPorPagina, pg++) {
+      const h = Math.min(pxPorPagina, canvas.height - y);
+      const c = document.createElement('canvas');
+      c.width = canvas.width; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, h);
+      ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+      if (pg) pdf.addPage();
+      pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pw, h * pw / canvas.width);
+    }
+    return pdf;
+  } finally {
+    box.remove();
+  }
+}
+
+async function previewDocPadraoGerar(tipo, win) {
   const labelMap = {
     reneg: 'Termo de Acordo',
     boleto: 'Boleto de Cobrança',
@@ -50089,10 +50174,33 @@ async function previewDocPadrao(tipo) {
     content = `<h2 style="text-align:center;">${title}</h2><p style="font-size:12px;color:#64748b;">${nota}</p><hr><div style="white-space:pre-wrap;font-family:serif;font-size:14px;line-height:1.6;">${filled}</div>`;
   }
   
-  const win = window.open('', '_blank', 'width=700,height=600,scrollbars=yes');
-  if (win) {
-    win.document.write(`<!DOCTYPE html><html><head><title>Prévia - ${label}</title><style>body{font-family:Georgia,serif;padding:40px;max-width:700px;margin:auto;color:#222;}h2{color:#105436;}hr{border:1px solid #ccc;}</style></head><body>${content}<hr><p style="font-size:12px;color:#999;">Prévia gerada pelo CRM Moura Leite — Documentos Padrões</p></body></html>`);
-    win.document.close();
+  // Variáveis que sobraram (carta, CEC, suspensão e o que faltar nos outros) recebem um exemplo.
+  const exemplo = docPadraoExemploVars();
+  let trocou = false;
+  content = String(content).replace(/\{\{\s*([A-Z0-9_]+)\s*\}\}/g, (full, key) => {
+    if (!Object.prototype.hasOwnProperty.call(exemplo, key)) return full;
+    trocou = true;
+    return exemplo[key];
+  });
+  if (trocou) content = '<p style="font-size:12px;color:#64748b;">Na prévia, os dados do cliente e do contrato são um exemplo. No documento real entram os dados do Sienge.</p>' + content;
+  const rodape = '<hr><p style="font-size:12px;color:#999;">Prévia gerada pelo Integra Moura Leite — Documentos Padrões</p>';
+  let pdf = null, erroPdf = null;
+  try { pdf = await docPadraoHtmlParaPdf(content + rodape); } catch (e) { erroPdf = e; console.warn('[Documentos padrões] PDF', e); }
+  const nomeArq = 'Previa-' + String(label).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-') + '.pdf';
+  if (pdf) {
+    const url = URL.createObjectURL(pdf.output('blob'));
+    if (win && !win.closed) win.location.href = url;
+    else pdf.save(nomeArq);
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    return;
+  }
+  // Sem PDF: mostra a prévia em HTML, como antes, e avisa o motivo.
+  if (typeof showToast === 'function') showToast('PDF não gerado (' + (erroPdf && erroPdf.message ? erroPdf.message : 'erro') + '). Abri a prévia em página.', 'warning');
+  const alvo = (win && !win.closed) ? win : window.open('', '_blank', 'width=700,height=600,scrollbars=yes');
+  if (alvo) {
+    alvo.document.open();
+    alvo.document.write(`<!DOCTYPE html><html><head><title>Prévia - ${label}</title><style>body{font-family:Georgia,serif;padding:40px;max-width:700px;margin:auto;color:#222;}h2{color:#105436;}hr{border:1px solid #ccc;}</style></head><body>${content}${rodape}</body></html>`);
+    alvo.document.close();
   }
 }
 
