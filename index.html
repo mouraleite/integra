@@ -7156,11 +7156,20 @@ Promitente comprador(a)</textarea>
                               </div>
                               <div style="flex: 1; min-width: 120px;">
                                  <label style="font-size: 0.75rem; font-weight: bold; margin-bottom: 5px; display: block;">Nº Parcelas</label>
-                                 <input type="number" id="reneg-installments" class="form-control" style="width: 100%;" min="3" max="5" value="3" oninput="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation()">
+                                 <input type="number" id="reneg-installments" class="form-control" style="width: 100%;" min="1" max="60" value="3" oninput="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation()">
                               </div>
                               <div style="flex: 1; min-width: 120px;">
                                  <label style="font-size: 0.75rem; font-weight: bold; margin-bottom: 5px; display: block;">Data 1º Vencimento</label>
                                  <input type="date" id="reneg-first-date" class="form-control" style="width: 100%;" onchange="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation()">
+                              </div>
+                           </div>
+                           <div class="reneg-especial-box" style="margin-bottom: 10px;">
+                              <label style="display:flex;align-items:center;gap:6px;font-size:0.78rem;font-weight:700;cursor:pointer;margin:0;">
+                                 <input type="checkbox" id="reneg-especial" onchange="var m=document.getElementById('reneg-especial-motivo-row');if(m)m.style.display=this.checked?'block':'none';if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation()">
+                                 Condição especial de renegociação <span style="font-weight:400;color:#64748b;">(fora da regra de 30–50% de entrada e 3 a 5 parcelas)</span>
+                              </label>
+                              <div id="reneg-especial-motivo-row" style="display:none;margin-top:6px;">
+                                 <input type="text" id="reneg-especial-motivo" class="form-control" maxlength="200" placeholder="Motivo da condição especial (obrigatório). Ex.: acordo em audiência, autorizado pela diretoria" style="width:100%;font-size:0.8rem;">
                               </div>
                            </div>
                            <div style="font-size: 0.8rem; background: white; padding: 10px; border-radius: 4px; border: 1px dashed #ccc; margin-bottom: 10px; line-height: 1.6;">
@@ -7381,11 +7390,20 @@ Promitente comprador(a)</textarea>
                               </div>
                               <div style="flex: 1; min-width: 120px;">
                                  <label style="font-size: 0.75rem; font-weight: bold; margin-bottom: 5px; display: block;">Nº Parcelas</label>
-                                 <input type="number" id="jud-reneg-installments" class="form-control" style="width: 100%;" min="3" max="5" value="3" oninput="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation('jud-')">
+                                 <input type="number" id="jud-reneg-installments" class="form-control" style="width: 100%;" min="1" max="60" value="3" oninput="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation('jud-')">
                               </div>
                               <div style="flex: 1; min-width: 120px;">
                                  <label style="font-size: 0.75rem; font-weight: bold; margin-bottom: 5px; display: block;">Data 1º Vencimento</label>
                                  <input type="date" id="jud-reneg-first-date" class="form-control" style="width: 100%;" onchange="if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation('jud-')">
+                              </div>
+                           </div>
+                           <div class="reneg-especial-box" style="margin-bottom: 10px;">
+                              <label style="display:flex;align-items:center;gap:6px;font-size:0.78rem;font-weight:700;cursor:pointer;margin:0;">
+                                 <input type="checkbox" id="jud-reneg-especial" onchange="var m=document.getElementById('jud-reneg-especial-motivo-row');if(m)m.style.display=this.checked?'block':'none';if(window.calculateSimpleRenegotiation) window.calculateSimpleRenegotiation('jud-')">
+                                 Condição especial de renegociação <span style="font-weight:400;color:#64748b;">(fora da regra de 30–50% de entrada e 3 a 5 parcelas)</span>
+                              </label>
+                              <div id="jud-reneg-especial-motivo-row" style="display:none;margin-top:6px;">
+                                 <input type="text" id="jud-reneg-especial-motivo" class="form-control" maxlength="200" placeholder="Motivo da condição especial (obrigatório). Ex.: acordo em audiência, autorizado pela diretoria" style="width:100%;font-size:0.8rem;">
                               </div>
                            </div>
                            <div style="font-size: 0.8rem; background: white; padding: 10px; border-radius: 4px; border: 1px dashed #ccc; margin-bottom: 10px; line-height: 1.6;">

@@ -15896,7 +15896,7 @@ function syncJudicialOccurrenceFormLock(saleObj) {
   const btnSave = document.getElementById("btn-save-jud-occurrence");
   const lockIds = [
     "jud-fase", "jud-note-text", "jud-prazo-date", "jud-pin-checkbox",
-    "jud-reneg-sinal-type", "jud-reneg-sinal-value", "jud-reneg-installments", "jud-reneg-first-date",
+    "jud-reneg-sinal-type", "jud-reneg-sinal-value", "jud-reneg-installments", "jud-reneg-first-date", "jud-reneg-especial", "jud-reneg-especial-motivo",
     "jud-agreement-file", "jud-agreement-date", "jud-agreement-tag"
   ];
 
@@ -21440,6 +21440,7 @@ ${reqInfoLink}`
       const customGroup = document.getElementById("note-reminder-custom-group");
       if (customGroup) customGroup.style.display = "none";
       if (canalEl) canalEl.value = "";
+      if (typeof window.renegLimparEspecial === "function") window.renegLimparEspecial("");
       const radios = document.querySelectorAll('input[name="note-iniciativa"]');
       radios.forEach(r => r.checked = false);
       AppState.selectedPromisedInstallments = [];
@@ -21501,6 +21502,7 @@ window.validateOccurrenceForm = function() {
   
   if (renegContainer) {
       renegContainer.style.display = (canal === "Proposta de renegociação") ? "block" : "none";
+      if (canal !== "Proposta de renegociação" && typeof window.renegLimparEspecial === "function") window.renegLimparEspecial("");
   }
 
   if (canal === "Nota interna" || canal === "Proposta de renegociação") {
@@ -48855,6 +48857,7 @@ window.handleJudFaseChange = function(sel) {
 
    if (judRenegContainer) {
        judRenegContainer.style.display = (sel.value === 'Proposta de renegociação') ? 'block' : 'none';
+       if (sel.value !== 'Proposta de renegociação' && typeof window.renegLimparEspecial === 'function') window.renegLimparEspecial('jud-');
    }
    if (agreementFileRow) agreementFileRow.style.display = isAgreement ? 'block' : 'none';
 
@@ -61651,8 +61654,12 @@ window.calculateSimpleRenegotiation = function(prefix = '') {
     let rawValue = parseFloat(valEl ? valEl.value : 0) || 0;
     let numInst = parseInt(instEl ? instEl.value : 3) || 3;
 
-    if (numInst > 5) { numInst = 5; if(instEl) instEl.value = 5; }
-    if (numInst < 3) { numInst = 3; if(instEl) instEl.value = 3; }
+    // 11/12/2026: condição especial libera de 1 a 60 parcelas e qualquer entrada (com motivo obrigatório).
+    const espEl = document.getElementById(prefix + 'reneg-especial');
+    const especial = !!(espEl && espEl.checked);
+    const maxInst = especial ? 60 : 5, minInst = especial ? 1 : 3;
+    if (instEl && instEl.value !== '' && numInst > maxInst) { numInst = maxInst; instEl.value = maxInst; }
+    if (instEl && instEl.value !== '' && numInst < minInst) { numInst = minInst; instEl.value = minInst; }
 
     let sinalPct = 0;
     let sinalRs = 0;
@@ -61665,7 +61672,9 @@ window.calculateSimpleRenegotiation = function(prefix = '') {
         sinalPct = totalDebt > 0 ? (sinalRs / totalDebt) * 100 : 0;
     }
 
-    if (fbEl) {
+    if (fbEl && especial) {
+        fbEl.innerHTML = `<span style="color: #b45309;">Condição especial: entrada ${sinalPct.toFixed(1)}% · ${numInst} parcela${numInst > 1 ? 's' : ''} (fora da regra padrão de 30–50% e 3 a 5 parcelas).</span>`;
+    } else if (fbEl) {
         if (sinalPct < 30 || sinalPct > 50) {
             fbEl.innerHTML = `<span style="color: red;">Atenção: A entrada (${sinalPct.toFixed(1)}%) está fora da margem de 30% a 50%.</span>`;
         } else {
@@ -61682,8 +61691,18 @@ window.calculateSimpleRenegotiation = function(prefix = '') {
 
     if (debtEl) debtEl.textContent = totalDebt.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     if (convertedEl) convertedEl.textContent = sinalRs.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + ` (${sinalPct.toFixed(1)}%)`;
-    if (saldoEl) saldoEl.textContent = saldo.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    if (saldoEl) saldoEl.textContent = saldo.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + (saldo <= 0.009 && totalDebt > 0 ? ' · pagamento à vista' : '');
     if (instValEl) instValEl.textContent = parcelaVal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+};
+
+/** Desmarca a condição especial (ao trocar de fase ou depois de gravar). */
+window.renegLimparEspecial = function(prefix = '') {
+    const c = document.getElementById(prefix + 'reneg-especial');
+    const m = document.getElementById(prefix + 'reneg-especial-motivo');
+    const row = document.getElementById(prefix + 'reneg-especial-motivo-row');
+    if (c) c.checked = false;
+    if (m) m.value = '';
+    if (row) row.style.display = 'none';
 };
 
 window.applyRenegotiationText = function(prefix = '') {
@@ -61717,9 +61736,17 @@ window.applyRenegotiationText = function(prefix = '') {
         sinalPct = totalDebt > 0 ? (sinalRs / totalDebt) * 100 : 0;
     }
 
-    if (sinalPct < 30 || sinalPct > 50) {
-        alert('O valor da entrada deve ficar entre 30% e 50% do total em atraso para poder gerar a proposta.');
+    const espEl = document.getElementById(prefix + 'reneg-especial');
+    const especial = !!(espEl && espEl.checked);
+    const motivoEsp = ((document.getElementById(prefix + 'reneg-especial-motivo') || {}).value || '').trim();
+    if (especial) {
+        if (!motivoEsp) { alert('Informe o motivo da condição especial de renegociação.'); return false; }
+        numInst = Math.max(1, Math.min(60, numInst));
+    } else if (sinalPct < 30 || sinalPct > 50) {
+        alert('O valor da entrada deve ficar entre 30% e 50% do total em atraso para poder gerar a proposta. Para outra condição, marque "Condição especial de renegociação".');
         return false;
+    } else {
+        numInst = Math.max(3, Math.min(5, numInst));
     }
     
     if (!sinalDateRaw) {
@@ -61751,8 +61778,15 @@ window.applyRenegotiationText = function(prefix = '') {
     const strParcelaVal = parcelaVal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     const strVincendaVal = valorVincenda.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-    let msg = `entrada de ${strPct} no valor de ${strRs} + \n`;
-    msg += `${numInst} parcelas fixas de ${strParcelaVal} com primeiro vencimento para ${sinalDateStr}`;
+    let msg = '';
+    if (saldo <= 0.009) {
+        msg = `entrada de ${strPct} no valor de ${strRs} à vista, com vencimento em ${sinalDateStr}`;
+    } else {
+        msg = `entrada de ${strPct} no valor de ${strRs} + \n`;
+        msg += numInst === 1
+            ? `1 parcela de ${strParcelaVal} com vencimento em ${sinalDateStr}`
+            : `${numInst} parcelas fixas de ${strParcelaVal} com primeiro vencimento para ${sinalDateStr}`;
+    }
     
     if (numVincendas > 0) {
         msg += ` + \n${numVincendas} parcelas vincendas de ${strVincendaVal} com primeiro vencimento para ${dataVincendaStr}`;
@@ -61761,10 +61795,13 @@ window.applyRenegotiationText = function(prefix = '') {
     if (textEl) {
         const rawObs = (textEl.value || '').trim();
         let observation = rawObs;
-        if (/^entrada de /i.test(rawObs)) {
+        if (/^(entrada de |CONDIÇÃO ESPECIAL)/i.test(rawObs)) {
             observation = rawObs.split(/\n\s*\n/).slice(1).join('\n\n').trim();
         }
 
+        if (especial) {
+            msg = `CONDIÇÃO ESPECIAL DE RENEGOCIAÇÃO — motivo: ${motivoEsp}\n` + msg;
+        }
         textEl.value = observation ? `${msg}\n\n${observation}` : msg;
         if (typeof window.validateOccurrenceForm === 'function' && prefix === '') {
             window.validateOccurrenceForm();
