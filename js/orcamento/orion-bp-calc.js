@@ -1,6 +1,6 @@
 /* Órion › Balanço Patrimonial › fechamento do mês pelo Integra, linha por linha (09/12/2026).
  * Cada linha do balanço depende de algo que fica pronto num dia diferente (conciliação do caixa, posição da carteira no
- * dia 1, RAO da Engenharia, lançamento das contas a pagar, valores da diretoria). Por isso cada linha é calculada e fechada
+ * dia 1, leitura das obras no Sienge, lançamento das contas a pagar, valores da diretoria). Por isso cada linha é calculada e fechada
  * sozinha; o mês só entra nas abas quando as 10 linhas estiverem fechadas (decisão do Marcelo). Só administrador calcula,
  * fecha e reabre. Regras de cada linha (conferidas contra nov/26 do Power BI):
  *  - Disponibilidade: saldo de todas as contas da empresa no Sienge no último dia do mês, menos a conta "1-1".
@@ -12,7 +12,10 @@
  *  - Estoque: lotes não vendidos (estoque comercial) × área × R$/m² médio das vendas dos últimos 3 meses que tiveram venda
  *    (valor do contrato ÷ área); sem venda nos 3 meses, o R$/m² do mês anterior. Parte dos parceiros na proporção do mês anterior.
  *  - Áreas para lotear, Participações e Benfeitorias: digitadas na tela (vêm sugeridos os valores do mês anterior).
- *  - Obras a realizar: projetado do RAO da Engenharia depois do mês do RAO; obra sem RAO é digitada (vem o mês anterior).
+ *  - Obras a realizar (11/12/2026, decisão do Marcelo: sem o RAO): a mesma regra do Acompanhamento de empreendimentos,
+ *    OrionObrasApp.obraARealizar(): saldo de obra (04.03 e 05.11) do orçamento da obra no Sienge ainda não pago nem lançado
+ *    (os títulos de obra em aberto ficam só em Contas a pagar, 2.02.02), na última leitura guardada de cada obra. Obra sem
+ *    leitura, sem orçamento ou sem cronograma no Sienge é digitada (vem o mês anterior).
  *  - Contas a pagar: títulos em aberto no Sienge de distratos (2.00.01), obras (2.02.02) e aquisição de áreas (2.01.01)
  *    nos centros com carteira, estoque ou áreas; nas SPEs com sócios (centros 7xxxx), o caixa da SPE como distribuição a
  *    pagar. Usa o caixa: só fecha com a Disponibilidade fechada.
@@ -42,7 +45,7 @@
     { k: 'areas', nome: 'Áreas para lotear', fonte: 'Valor por empreendimento definido pela diretoria (digitado; vem o mês anterior).', a: 4, p: 11, digita: true },
     { k: 'part', nome: 'Participações', fonte: 'Valor por empresa (digitado; vem o mês anterior).', a: 9, digita: true },
     { k: 'benf', nome: 'Benfeitorias', fonte: 'Valor por empresa (digitado; vem o mês anterior).', a: 10, digita: true },
-    { k: 'obras', nome: 'Obras a realizar', fonte: 'RAO da Engenharia; obra sem RAO é digitada (vem o mês anterior). Calcule depois da Disponibilidade: obra sem RAO de empresa sem caixa nem carteira sai.', a: 15 },
+    { k: 'obras', nome: 'Obras a realizar', fonte: 'Saldo de obra do orçamento no Sienge ainda não pago nem lançado (mesma regra do Acompanhamento de empreendimentos; os títulos em aberto ficam em Contas a pagar). Obra sem orçamento ou cronograma no Sienge é digitada (vem o mês anterior). Calcule depois da Disponibilidade: obra digitada de empresa sem caixa nem carteira sai.', a: 15 },
     { k: 'pagar', nome: 'Contas a pagar', fonte: 'Títulos em aberto de distratos, obras e áreas; caixa das SPEs com sócios. Precisa da Disponibilidade fechada.', a: 16 },
     { k: 'dist', nome: 'Distribuições do mês', fonte: 'Pagamentos do mês aos sócios da Moura Leite.', a: 17 }
   ];
@@ -279,25 +282,54 @@
     async calc_benf(x) { const emp = {}; x.empresas.forEach((e) => { if (x.resAnt[e][10]) emp[e] = x.resAnt[e][10]; }); return { dados: { emp }, avisos: [] }; },
     async calc_obras(x) {
       const avisos = [], ob = [];
-      this.setPasso('RAO da Engenharia…');
-      let raos = [];
-      try { const r = await window.sb.from('engenharia_rao').select('obra_cc, obra_nome, ref_mes, dados'); raos = (r && r.data) || []; }
-      catch (e) { this.aviso(avisos, 'RAO não lido; as obras vêm com o valor do mês anterior para digitar.'); }
-      const raoObra = {};
-      raos.forEach((r) => { if (String(r.ref_mes) > x.mes) return; const obra = (String(r.obra_nome || '').match(/^(\d{5})/) || [])[1] || String(r.obra_cc); if (!raoObra[obra] || r.ref_mes > raoObra[obra].ref_mes) raoObra[obra] = r; });
+      this.setPasso('Obras a realizar (leitura guardada do Acompanhamento de empreendimentos)…');
+      // 11/12/2026 (decisão do Marcelo): sem o RAO; a mesma regra do Acompanhamento (OrionObrasApp.obraARealizar)
+      const OA = window.OrionObrasApp;
+      let lista = [];
+      try {
+        if (!OA || typeof OA.obraARealizar !== 'function') throw new Error('Acompanhamento de empreendimentos não carregado nesta página');
+        lista = (await OA.obraARealizar()) || [];
+        if (!lista.length) throw new Error(OA.erro || 'nenhuma obra acompanhada');
+      } catch (e) { lista = []; this.aviso(avisos, `Obras a realizar não lidas (${e.message || e}); as obras vêm com o valor de ${rotM(x.ant)} para digitar.`); }
+      // código da obra no balanço (ex.: 13900) × obra do Acompanhamento: código do orçamento no Sienge ou um dos centros dela
+      const daObra = (obra) => lista.find((o) => String(o.obra) === obra) || lista.find((o) => (o.centros || []).map(String).indexOf(obra) >= 0) || null;
+      const dt = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(2, 4) : '');
+      const seg = deIdx(idx(x.mes) + 1), fim = fimMes(x.mes), limite = fimMes(seg);
       // empresa ainda ativa: com carteira, estoque ou áreas, ou com caixa (o do mês, se a Disponibilidade já foi calculada)
       const disp = this.fotoDe(x.mes, 'disp'), caixaDe = (e) => (disp ? disp.dados.caixa[e] || 0 : x.resAnt[e][8] || 0);
       const ativa = new Set(Object.values(x.ccAnt).filter((a) => a[C.CVF_A] || a[C.A_Estoque] || a[C.A_Areas]).map((a) => a[2]).concat(x.empresas.filter((e) => Math.abs(caixaDe(e)) > 1)));
-      new Set(x.obAnt.map((r) => r[3]).concat(Object.keys(raoObra))).forEach((obra) => {
-        const a = x.obAnt.find((r) => r[3] === obra), r = raoObra[obra];
+      const usadas = new Set();
+      const doAnterior = (a, obra, motivo) => {
+        if (ativa.has(a[2])) { ob.push([a[2], obra, a[4] || '', a[5], 'digitado']); this.aviso(avisos, `Obra ${obra}: ${motivo}; veio o valor de ${rotM(x.ant)} para conferir ou digitar.`); }
+        else this.aviso(avisos, `Obra ${obra}: ${motivo} e a empresa ${a[2]} não tem mais carteira, estoque nem caixa; saiu do balanço.`);
+      };
+      // o saldo da função começa no mês seguinte ao do cálculo; no balanço vale tudo o que falta pagar, na leitura mais
+      // perto do fim do mês fechado (por isso o aviso quando a leitura é de antes do fim do mês ou de bem depois)
+      const lancar = (o, obra, a) => {
+        usadas.add(o);
         const produto = (a && a[4]) || (x.D.cad[obra] && x.D.cad[obra][0]) || '';
-        if (r) {
-          const d = r.dados || {}, f = d.financeiro || {}, ms = d.meses || [];
-          const v = soma(ms.map((k, i) => (k > r.ref_mes ? (f.projetado || [])[i] : 0)));
-          const emp = (a && a[2]) || x.empDoCc(obra);
-          if (v > 0.5 && emp) ob.push([emp, obra, produto, -v, `RAO ${rotM(r.ref_mes)}`]);
-        } else if (a && ativa.has(a[2])) { ob.push([a[2], obra, produto, a[5], 'digitado']); this.aviso(avisos, `Obra ${obra}: sem RAO da Engenharia; veio o valor de ${rotM(x.ant)} para conferir ou digitar.`); }
-        else if (a) this.aviso(avisos, `Obra ${obra}: sem RAO e a empresa ${a[2]} não tem mais carteira, estoque nem caixa; saiu do balanço.`);
+        const emp = (a && a[2]) || x.empDoCc(obra) || x.empDoCc(o.centro);
+        const v = Math.round(soma(Object.values(o.meses || {})) * 100) / 100;
+        if (!(v > 0.5)) return;
+        if (!emp) return this.aviso(avisos, `Obra ${obra}: sem empresa no cadastro; ficou fora dos totais.`);
+        ob.push([emp, obra, produto, -v, `Sienge ${dt(o.lidoEm)}`]);
+        const lido = String(o.lidoEm || '').slice(0, 10);
+        if (lido && lido < fim) this.aviso(avisos, `Obra ${obra}: leitura do Sienge de ${dt(o.lidoEm)}, antes do fim de ${rotM(x.mes)}; o que foi pago ou lançado depois ainda conta como a realizar (Atualizar com o Sienge no Acompanhamento).`);
+        else if (lido > limite) this.aviso(avisos, `Obra ${obra}: leitura do Sienge de ${dt(o.lidoEm)}, depois de ${rotM(seg)}; o que foi pago desde o fim de ${rotM(x.mes)} já saiu do saldo.`);
+      };
+      x.obAnt.forEach((a) => {
+        const obra = String(a[3]), o = daObra(obra);
+        if (!o) return lista.length ? doAnterior(a, obra, 'não está no Acompanhamento de empreendimentos') : doAnterior(a, obra, 'sem leitura das obras');
+        if (o.aviso) { usadas.add(o); return doAnterior(a, obra, `sem saldo de obra do Sienge (${o.aviso})`); }
+        lancar(o, obra, a);
+      });
+      // obra em andamento com saldo no Sienge que não estava no balanço do mês anterior
+      lista.forEach((o) => {
+        if (usadas.has(o) || o.aviso || o.fase !== 'Em Andamento' || !(o.total > 0.5)) return;
+        const obra = String(o.obra || o.centro);
+        if (ob.some((r) => String(r[1]) === obra)) return;
+        const n = ob.length; lancar(o, obra, null);
+        if (ob.length > n) this.aviso(avisos, `Obra ${obra}: entrou no balanço agora (não estava em ${rotM(x.ant)}).`);
       });
       return { dados: { ob }, avisos };
     },
@@ -402,7 +434,7 @@
       } catch (e) { this.msg = `${LIN[k].nome}: não calculou (${e.message || e}).`; }
       this.lendo = ''; this.passo = ''; this.render();
     },
-    /** Valor digitado numa linha da prévia (áreas, participações, benfeitorias e obras sem RAO). */
+    /** Valor digitado numa linha da prévia (áreas, participações, benfeitorias e obras sem orçamento no Sienge). */
     editar(k, chave, i, txt) {
       const p = this.previas[this.mesEscolhido] && this.previas[this.mesEscolhido][k]; if (!p) return;
       const v = Number(String(txt).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.'));
@@ -560,7 +592,7 @@
           <thead><tr><th>Linha</th><th>Situação</th><th class="is-right">Valor</th><th class="is-right">Parceiros</th><th class="is-right">${conferir ? 'Power BI' : rotM(histMes)}</th><th class="is-right">Parceiros</th><th></th></tr></thead>
           <tbody>${linhasQuadro}
           <tr class="bp-total"><td>Saldo (PL) das linhas calculadas</td><td>${tot.n} de 9 linhas do balanço</td><td class="is-right" colspan="2">${tot.n ? fmt(tot.v) : '–'}</td><td class="is-right" colspan="2">${fmt(totH)}</td><td></td></tr></tbody></table></div>
-        <p class="bp-nota">Individual, carteira a valor presente, todas as empresas. Clique numa linha para ver o detalhe${adm ? ' e, nas linhas digitadas (áreas, participações, benfeitorias e obras sem RAO), trocar os valores antes de fechar' : ''}.</p>
+        <p class="bp-nota">Individual, carteira a valor presente, todas as empresas. Clique numa linha para ver o detalhe${adm ? ' e, nas linhas digitadas (áreas, participações, benfeitorias e obras sem orçamento no Sienge), trocar os valores antes de fechar' : ''}.</p>
       </div>${det}`;
     }
   };
