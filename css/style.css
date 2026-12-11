@@ -11218,8 +11218,8 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .mapa-page .mapa-cc .ml-sel-combo input,
 .mapa-page .mapa-cc .ml-sel-seta { height: 36px; }
 .mapa-page .mapa-cc .ml-sel-seta { width: 36px; }
-.mapa-page col.mapa-c-data { width: 140px; }
-.mapa-page col.mapa-c-acao { width: 120px; }
+.mapa-page col.mapa-c-data { width: 380px; }
+.mapa-page col.mapa-c-acao { width: 70px; }
 .cc-page { padding: 4px 2px 12px; }
 .cc-toolbar { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .cc-filters { display: flex; gap: 12px; flex: 1 1 520px; min-width: 0; align-items: flex-end; }
@@ -14655,3 +14655,33 @@ a.pc-arq:hover { border-color: #105436; }
 .pc-hist-item.is-fim .pc-hist-tipo { background: #e2e8f0; color: #334155; }
 .pc-hist-corpo p { margin: 3px 0 0; font-size: .8rem; color: #334155; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 900px) { .pc-etapa-corpo { padding-left: 12px; } .pc-hist-item { grid-template-columns: 64px 16px 1fr; } .pc-hist-item::before { left: 79px; } }
+
+/* 11/12/2026: Projeto Urbanístico › mapas por empreendimento: linha que abre o mapa geral e as quadras. */
+.mapa-busca-box { margin: 0 0 10px; max-width: 460px; width: 100%; }
+.mapa-linha { cursor: pointer; }
+.mapa-linha:hover td { background: #f8fafc; }
+.mapa-linha.is-open td { background: #ecf5ef; }
+.mapa-seta { display: inline-block; width: 12px; color: #105436; }
+.mapa-resumo { white-space: nowrap; text-align: left !important; }
+.mapa-resumo .btn { margin-right: 6px; }
+.mapa-qtd { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #e0f2e9; color: #105436; font-size: .74rem; font-weight: 600; }
+.mapa-aviso { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #fef3c7; color: #92400e; font-size: .74rem; font-weight: 600; margin-left: 4px; }
+.mapa-sem { color: #94a3b8; font-size: .78rem; }
+.mapa-det-tr > td { background: #fbfdfc; padding: 12px 16px !important; }
+.mapa-det { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 18px; }
+.mapa-det h4 { margin: 0 0 8px; font-size: .78rem; text-transform: uppercase; letter-spacing: .03em; color: #475569; }
+.mapa-det h4 small { background: #e2e8f0; border-radius: 8px; padding: 0 6px; margin-left: 4px; color: #334155; }
+.mapa-gerais { display: flex; flex-direction: column; gap: 6px; }
+.mapa-geral-card { display: flex; align-items: center; gap: 8px; }
+.mapa-geral-abrir { flex: 1; display: flex; align-items: center; gap: 6px; border: 1px solid #b7dcc4; background: #fff; border-radius: 8px; padding: 6px 10px; cursor: pointer; text-align: left; font-weight: 600; color: #105436; min-width: 0; }
+.mapa-geral-abrir small { color: #94a3b8; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mapa-geral-abrir:hover { background: #ecf5ef; }
+.mapa-mover { width: auto !important; height: 30px; padding: 2px 6px; font-size: .78rem; }
+.mapa-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mapa-chip { display: inline-flex; align-items: stretch; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff; }
+.mapa-chip button { border: 0; background: none; cursor: pointer; font-size: .82rem; }
+.mapa-chip button:first-child { min-width: 38px; padding: 5px 10px; font-weight: 700; color: #105436; }
+.mapa-chip button:first-child:hover { background: #ecf5ef; }
+.mapa-chip-x { padding: 0 7px; color: #94a3b8; border-left: 1px solid #e2e8f0 !important; }
+.mapa-chip-x:hover { color: #b91c1c; background: #fef2f2; }
+@media (max-width: 760px) { .mapa-det { grid-template-columns: 1fr; } }

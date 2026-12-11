@@ -102,7 +102,8 @@
         if (q) out.quadras[normQ(q[1])] = { nome, caminho: it.fullPath, url };
         else if (/^geral/i.test(nome)) out.geral.push({ nome, caminho: it.fullPath, url });
       }
-      out.geral.sort((a, b) => ordQ(a.nome, b.nome));
+      // geral.pdf primeiro, depois geral-2, geral-3… em ordem natural.
+      out.geral.sort((a, b) => ordQ(a.nome.replace(/^geral\./i, "geral-1."), b.nome.replace(/^geral\./i, "geral-1.")));
     } catch (e) { /* pasta vazia */ }
     if (!out.geral.length) {
       try { const r = F.ref(S, "mapas/" + id + ".pdf"); await F.getMetadata(r); out.geral.push({ nome: id + ".pdf", caminho: r.fullPath, url: await F.getDownloadURL(r), legado: true }); } catch (e) { /* sem legado */ }
@@ -117,13 +118,71 @@
   const nomeCentro = (id) => { const c = (window._mapaPlantaCentros || []).find((x) => String(x.id) === String(id)); return c ? c.name : ""; };
   const status = (cor, txt) => { const d = document.getElementById("mapa-upload-status"); if (d) { d.style.color = cor; d.innerHTML = txt; } };
 
-  // Lista da tela: uma linha por empreendimento.
+  // Lista da tela: uma linha por empreendimento, que abre o mapa geral e os mapas por quadra (11/12/2026).
+  let aberto = "";
+  let busca = "";
+  function linhaHtml(id, m) {
+    const qs = Object.keys(m.quadras).sort(ordQ);
+    const extras = qs.length ? 0 : Math.max(0, m.geral.length - 1);
+    const semQuadra = !qs.length && m.geral.length > 1;
+    const geralBt = m.geral.length
+      ? `<button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();MapasEmp.ver('${esc(id)}','geral',0)">🗺️ Mapa geral</button>`
+      : `<span class="mapa-sem">sem mapa geral</span>`;
+    const resumo = qs.length
+      ? `<span class="mapa-qtd">${qs.length} quadra${qs.length > 1 ? "s" : ""}</span>`
+      : `<span class="mapa-sem">sem mapas por quadra</span>`;
+    const aviso = semQuadra ? `<span class="mapa-aviso" title="Mapas gravados como gerais que parecem ser de quadras">⚠️ ${extras} sem quadra</span>` : (m.geral.length > 1 ? `<span class="mapa-qtd">+${m.geral.length - 1} geral</span>` : "");
+    const nome = nomeCentro(id) || "—";
+    const open = aberto === id;
+    return `<tr class="mapa-linha${open ? " is-open" : ""}" data-id="${esc(id)}" data-busca="${esc((id + " " + nome).toUpperCase())}" onclick="MapasEmp.abrir('${esc(id)}')">
+        <td><span class="mapa-seta">${open ? "▾" : "▸"}</span> <strong>${esc(id)}</strong></td>
+        <td class="cc-nome" title="${esc(nome)}">${esc(nome)}</td>
+        <td class="mapa-resumo">${geralBt} ${resumo} ${aviso}</td>
+        <td class="kmz-acoes"><button type="button" class="tvig-ico is-danger" title="Excluir todos os mapas" onclick="event.stopPropagation();window.deleteMapa('${esc(id)}')"><i data-lucide="trash-2" style="width:15px;height:15px"></i></button></td>
+      </tr>${open ? `<tr class="mapa-det-tr" data-det="${esc(id)}"><td colspan="4">${detalheHtml(id, m)}</td></tr>` : ""}`;
+  }
+  function detalheHtml(id, m) {
+    const qs = Object.keys(m.quadras).sort(ordQ);
+    const semQuadra = !qs.length && m.geral.length > 1;
+    const seletor = (g) => `<select class="form-control mapa-mover" onclick="event.stopPropagation()" onchange="if(this.value)MapasEmp.moverParaQuadra('${esc(id)}','${esc(g.caminho)}',this.value)"><option value="">É da quadra…</option>${"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").concat(Array.from({ length: 40 }, (_, i) => String(i + 1))).map((q) => `<option value="${q}">Quadra ${q}</option>`).join("")}<option value="__outra">Outra…</option></select>`;
+    const gerais = m.geral.length ? m.geral.map((g, i) => `<div class="mapa-geral-card">
+        <button type="button" class="mapa-geral-abrir" onclick="MapasEmp.ver('${esc(id)}','geral',${i})">🗺️ <span>${i === 0 ? "Mapa geral" : "Mapa " + (i + 1)}</span><small>${esc(g.nome)}</small></button>
+        ${i > 0 || semQuadra ? seletor(g) : ""}
+      </div>`).join("") : `<p class="mapa-sem">Nenhum mapa geral. Use “Enviar mapa geral”.</p>`;
+    const chips = qs.length ? `<div class="mapa-chips">${qs.map((q) => `<span class="mapa-chip"><button type="button" onclick="MapasEmp.ver('${esc(id)}','quadra','${esc(q)}')" title="Abrir o mapa da quadra ${esc(q)}">${esc(q)}</button><button type="button" class="mapa-chip-x" title="Excluir o mapa da quadra ${esc(q)}" onclick="MapasEmp.excluirQuadra('${esc(id)}','${esc(q)}')">×</button></span>`).join("")}</div>`
+      : `<p class="mapa-sem">Nenhum mapa por quadra.${semQuadra ? " Estes mapas parecem ser de quadras: escolha a quadra de cada um no mapa geral acima." : " Use “Importar pasta de mapas” (arquivos com QUADRA no nome)."}</p>`;
+    return `<div class="mapa-det">
+        <div class="mapa-det-col"><h4>Mapa geral</h4><div class="mapa-gerais">${gerais}</div></div>
+        <div class="mapa-det-col"><h4>Mapas por quadra <small>${qs.length}</small></h4>${chips}</div>
+      </div>`;
+  }
+  function pintarLista() {
+    const body = document.getElementById("mapa-list-body"); if (!body) return;
+    const L = Object.keys(window._mapasEmp || {}).sort((a, b) => Number(a) - Number(b));
+    const t = busca.trim().toUpperCase();
+    const vis = L.filter((id) => !t || (id + " " + (nomeCentro(id) || "")).toUpperCase().indexOf(t) >= 0);
+    body.innerHTML = vis.length ? vis.map((id) => linhaHtml(id, window._mapasEmp[id])).join("")
+      : `<tr><td colspan="4" class="is-center">Nenhum empreendimento com esse ID ou nome.</td></tr>`;
+    if (window.lucide) window.lucide.createIcons();
+  }
+  function garantirBusca() {
+    const tab = document.querySelector("#tab-upload-mapa .cc-scroll");
+    if (!tab || document.getElementById("mapa-busca")) return;
+    const d = document.createElement("div");
+    d.className = "mapa-busca-box";
+    d.innerHTML = `<input type="search" id="mapa-busca" class="form-control" placeholder="Buscar por ID ou nome do empreendimento" oninput="MapasEmp.buscar(this.value)">`;
+    tab.parentNode.insertBefore(d, tab);
+  }
+  function abrir(id) { aberto = aberto === id ? "" : id; pintarLista(); }
+  function buscar(q) { busca = String(q || ""); pintarLista(); }
+
   async function loadMapaList() {
     const body = document.getElementById("mapa-list-body"); if (!body) return;
     const F = FC(), S = ST();
     const linha = (h, cor) => { body.innerHTML = `<tr><td colspan="4" class="is-center"${cor ? ` style="color:${cor}"` : ""}>${h}</td></tr>`; };
     if (!F || !S) return linha("O armazenamento não está disponível.", "#b91c1c");
     await centros();
+    garantirBusca();
     try {
       const res = await F.listAll(F.ref(S, "mapas"));
       const ids = new Set();
@@ -133,18 +192,46 @@
       const L = [...ids].sort((a, b) => Number(a) - Number(b));
       const dados = await Promise.all(L.map(async (id) => ({ id, m: await mapasDoEmpreendimento(id) })));
       window._mapasEmp = {};
-      body.innerHTML = dados.map(({ id, m }) => {
-        window._mapasEmp[id] = m;
-        const qs = Object.keys(m.quadras).sort(ordQ);
-        const geral = m.geral.length ? `<button type="button" class="btn btn-outline btn-sm" onclick="MapasEmp.ver('${esc(id)}','geral',0)">🗺️ Geral${m.geral.length > 1 ? " (" + m.geral.length + ")" : ""}</button>` : `<span style="color:#94a3b8">sem mapa geral</span>`;
-        const sel = qs.length ? `<select class="form-control" style="width:auto;display:inline-block;height:30px;padding:2px 6px;font-size:.8rem" onchange="if(this.value)MapasEmp.ver('${esc(id)}','quadra',this.value);this.value=''"><option value="">Quadras (${qs.length}): ${esc(qs.join(", ")).slice(0, 60)}</option>${qs.map((q) => `<option value="${esc(q)}">Quadra ${esc(q)}</option>`).join("")}</select>` : "";
-        return `<tr><td><strong>${esc(id)}</strong></td><td class="cc-nome" title="${esc(nomeCentro(id))}">${esc(nomeCentro(id) || "—")}</td>
-          <td class="is-center" style="white-space:nowrap">${geral} ${sel}</td>
-          <td class="kmz-acoes"><button type="button" class="tvig-ico is-danger" title="Excluir os mapas" onclick="window.deleteMapa('${esc(id)}')"><i data-lucide="trash-2" style="width:15px;height:15px"></i></button></td></tr>`;
-      }).join("");
+      dados.forEach(({ id, m }) => { window._mapasEmp[id] = m; });
       const th = document.querySelector("#tab-upload-mapa thead th:nth-child(3)"); if (th) th.textContent = "Mapas";
-      if (window.lucide) window.lucide.createIcons();
+      pintarLista();
     } catch (e) { linha("Erro ao carregar a lista: " + esc(e && e.message), "#b91c1c"); }
+  }
+  async function recarregarUm(id) {
+    window._mapasEmp = window._mapasEmp || {};
+    window._mapasEmp[id] = await mapasDoEmpreendimento(id);
+    pintarLista();
+  }
+  /** Mapa gravado como geral que é de uma quadra: grava como quadra-<Q> e apaga o antigo. */
+  async function moverParaQuadra(id, caminho, quadra) {
+    let q = quadra;
+    if (q === "__outra") q = prompt("Qual a quadra deste mapa? (ex.: A, B2, 15)") || "";
+    q = normQ(String(q).trim());
+    if (!q || !/^[A-Z0-9]{1,5}$/.test(q)) { pintarLista(); return; }
+    const m = (window._mapasEmp || {})[id]; if (!m) return;
+    const g = m.geral.find((x) => x.caminho === caminho); if (!g) return;
+    const pergunta = (msg) => (typeof window.mouraConfirm === "function" ? window.mouraConfirm(msg) : Promise.resolve(confirm(msg)));
+    if (m.quadras[q] && !(await pergunta("A quadra " + q + " já tem mapa. Substituir pelo arquivo " + g.nome + "?"))) { pintarLista(); return; }
+    const F = FC(), S = ST(); if (!F || !S) return;
+    try {
+      const resp = await fetch(g.url);
+      if (!resp.ok) throw new Error("não consegui baixar o arquivo");
+      const blob = await resp.blob();
+      const ext = ((g.nome.match(/\.([a-z0-9]+)$/i) || [])[1] || "pdf").toLowerCase();
+      if (m.quadras[q] && m.quadras[q].caminho) { try { await F.deleteObject(F.ref(S, m.quadras[q].caminho)); } catch (e) {} }
+      await F.uploadBytes(F.ref(S, "mapas/" + id + "/quadra-" + q + "." + ext), blob);
+      await F.deleteObject(F.ref(S, caminho));
+      await recarregarUm(id);
+    } catch (e) { alert("Não foi possível mover o mapa: " + (e && e.message)); pintarLista(); }
+  }
+  async function excluirQuadra(id, q) {
+    const m = (window._mapasEmp || {})[id]; if (!m || !m.quadras[q]) return;
+    const msg = "Excluir o mapa da quadra " + q + " de " + id + (nomeCentro(id) ? " - " + nomeCentro(id) : "") + "?";
+    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+    if (!ok) return;
+    const F = FC(), S = ST(); if (!F || !S) return;
+    try { await F.deleteObject(F.ref(S, m.quadras[q].caminho)); await recarregarUm(id); }
+    catch (e) { alert("Erro ao excluir: " + (e && e.message)); }
   }
   function ver(id, tipo, q) {
     const m = (window._mapasEmp || {})[id]; if (!m) return;
@@ -432,5 +519,5 @@
     window.mapaPlantaEnviar = mapaPlantaEnviar;
     window.mapasDoEmpreendimento = mapasDoEmpreendimento;
   }
-  return { normQ, lerCaminho, quadraDoLote, lerNomeCidade, lerPastaComId, bateNomeCidade, mapasDoEmpreendimento, loadMapaList, ver, importarPasta, importarEnviar };
+  return { normQ, lerCaminho, quadraDoLote, lerNomeCidade, lerPastaComId, bateNomeCidade, mapasDoEmpreendimento, loadMapaList, ver, abrir, buscar, moverParaQuadra, excluirQuadra, importarPasta, importarEnviar };
 });
