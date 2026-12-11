@@ -5,6 +5,7 @@
      Atraso de até 3 dias (compensação bancária) não pesa.
    - lote quitado: +60; lote comprado e em dia: +30; contrato em atraso hoje: −40; distrato: −120 (−60 se estava em dia).
    - compra à vista (11/12/2026): pontos do lote quitado e das parcelas desse contrato em dobro.
+   - lote quitado de valor alto (11/12/2026): × raiz(valor do contrato ÷ R$ 100.000), entre 1 e 2 (nunca reduz).
    - composição em grupos: Compras, Pagamentos, Ocorrências, Jurídico (res.grupos, composicaoHtml).
    - jurídico (11/12/2026): sub judice hoje −180; já passou pelo jurídico (e saiu) −150. Vale só um dos dois.
    Faixas: 800+ Excelente, 650–799 Bom, 450–649 Regular, 300–449 Atenção, abaixo de 300 Risco alto.
@@ -23,7 +24,10 @@
     // 11/12/2026: peso pelo valor da parcela (f = raiz(valor ÷ referência), entre fatorMin e fatorMax): em dia ganha
     // pontos × f; em atraso perde pontos ÷ f (quem paga mais perde menos). Atraso até toleranciaDias não pesa
     // (compensação bancária). Compra à vista multiplica os pontos do lote quitado e das parcelas por multAVista.
-    toleranciaDias: 3, valorReferencia: 1000, fatorMin: 0.5, fatorMax: 4, multAVista: 2
+    toleranciaDias: 3, valorReferencia: 1000, fatorMin: 0.5, fatorMax: 4, multAVista: 2,
+    // 11/12/2026: lote quitado de valor alto ganha bônus: fator = raiz(valor do contrato ÷ valorLoteReferencia), entre 1
+    // e fatorLoteMax. Nunca abaixo de 1: só sobe o score de quem quitou lote acima da referência.
+    valorLoteReferencia: 100000, fatorLoteMax: 2
   };
   const FAIXAS = [
     { min: 800, nome: "Excelente", cor: "#15803d", grad: "linear-gradient(135deg, #105436, #1a7a50)", risco: "low" },
@@ -44,6 +48,7 @@
     if (!(p.fatorMin > 0)) p.fatorMin = PESOS.fatorMin;
     if (!(p.fatorMax >= p.fatorMin)) p.fatorMax = Math.max(p.fatorMin, PESOS.fatorMax);
     if (!(p.toleranciaDias >= 0)) p.toleranciaDias = PESOS.toleranciaDias;
+    if (!(p.fatorLoteMax >= 1)) p.fatorLoteMax = 1;
     return p;
   }
   const faixaDe = (score) => FAIXAS.find((f) => score >= f.min);
@@ -70,7 +75,13 @@
       }
       const mult = c && c.aVista ? (Number(p.multAVista) || 1) : 1;
       if (sit === "acessorio") { /* título acessório: não é lote, só a pontualidade conta */ }
-      else if (sit === "quitado") { n.quitado++; if (c.aVista) n.aVista++; soma("quitado", p.quitado * mult); }
+      else if (sit === "quitado") {
+        n.quitado++; if (c.aVista) n.aVista++;
+        const vc = Number(c.valorContrato) || 0;
+        const fL = vc > 0 && p.valorLoteReferencia > 0 ? Math.max(1, Math.min(p.fatorLoteMax, Math.sqrt(vc / p.valorLoteReferencia))) : 1;
+        if (fL > 1.005) { n.loteAlto = (n.loteAlto || 0) + 1; n.fatorLoteMaior = Math.max(n.fatorLoteMaior || 1, fL); }
+        soma("quitado", p.quitado * mult * fL);
+      }
       else if (sit === "inadimplente") { n.inadimplente++; soma("inadimplente", p.inadimplente); }
       else { n.adimplente++; soma("adimplente", p.adimplente); }
       ((c && c.parcelas) || []).forEach((x) => {
@@ -86,7 +97,7 @@
     });
     const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
     const ITENS = [
-      ["quitado", "Compras", (q) => q + " lote(s) quitado(s)" + (n.aVista ? " (" + n.aVista + " à vista, pontos em dobro)" : "")],
+      ["quitado", "Compras", (q) => q + " lote(s) quitado(s)" + (n.aVista || n.loteAlto ? " (" + [n.aVista ? n.aVista + " à vista, pontos em dobro" : "", n.loteAlto ? "valor alto do lote: até ×" + String(Math.round(n.fatorLoteMaior * 100) / 100).replace(".", ",") : ""].filter(Boolean).join("; ") + ")" : "")],
       ["adimplente", "Compras", (q) => q + " lote(s) em dia"],
       ["emDia", "Pagamentos", (q) => q + " parcela(s) paga(s) em dia ou antecipada(s)"],
       ["tolerancia", "Pagamentos", (q) => q + " parcela(s) paga(s) com até " + p.toleranciaDias + " dia(s) de atraso (compensação, não pesa)"],
@@ -225,7 +236,9 @@
           aVista = dts.length === 1 && !!v1 && (diaSeguro(dts[0]) - diaSeguro(v1)) / 86400000 <= 30;
         }
       }
-      return { titulo: String(cId || ""), situacao, parcelas, subJudice: !!(rb && rb.subjudice), vencidasHoje, maiorAtrasoHoje, unidade: (rb && rb.unityName) || "",
+      // 11/12/2026: valor do contrato (soma das parcelas do título, sem a baixa por distrato) para o bônus do lote quitado.
+      const valorContrato = Math.round(todas.reduce((t, i) => t + (Number(i.originalValue || i.correctedValue || i.value) || 0), 0) * 100) / 100;
+      return { titulo: String(cId || ""), situacao, parcelas, valorContrato, subJudice: !!(rb && rb.subjudice), vencidasHoje, maiorAtrasoHoje, unidade: (rb && rb.unityName) || "",
         documento: String((rb && rb.documentId) || "").trim(), distratoData, distratoEmDia, distratoVencidas, aVista };
     });
   }

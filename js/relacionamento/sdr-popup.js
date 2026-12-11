@@ -75,30 +75,43 @@
       this.fechar();
       const L = this.itens;
       if (!L.length) return;
-      const grupos = Object.keys(EVENTOS).map((k) => ({ k, itens: L.filter((x) => x.evento === k) })).filter((g) => g.itens.length);
+      // 11/12/2026: um cartão (um comunicado) por cliente, com todos os lotes dele.
+      const porCliente = (itens) => {
+        const m = new Map();
+        itens.forEach((x) => { const k = x.cliente_id ? "id:" + x.cliente_id : "nome:" + String(x.cliente_nome || x.id); if (!m.has(k)) m.set(k, []); m.get(k).push(x); });
+        return [...m.values()].map((xs) => {
+          const emp = new Map();
+          xs.forEach((x) => { const e = x.empreendimento || ""; if (!emp.has(e)) emp.set(e, []); const l = x.detalhe && x.detalhe.lote; if (l && emp.get(e).indexOf(l) < 0) emp.get(e).push(l); });
+          const datas = xs.map((x) => x.data).filter(Boolean).sort();
+          return { ids: xs.map((x) => x.id), x: xs[0], qtd: xs.length, onde: [...emp.entries()].map(([e, ls]) => [e, ls.join(", ")].filter(Boolean).join(" · ")).join("; "), data: datas[datas.length - 1] };
+        });
+      };
+      const grupos = Object.keys(EVENTOS).map((k) => ({ k, itens: porCliente(L.filter((x) => x.evento === k)) })).filter((g) => g.itens.length);
+      const nCli = grupos.reduce((t, g) => t + g.itens.length, 0);
+      const nOc = new Set(this.ocultos.map((x) => x.cliente_id || x.cliente_nome || x.id)).size;
       const m = document.createElement("div");
       m.id = "sdr-popup";
       m.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px";
       m.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.3)">
         <div style="padding:16px 20px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:10px">
           <div style="flex:1"><h3 style="margin:0;font-size:1.1rem;color:#0f172a">Oportunidades para o SDR: clientes que quitaram o lote</h3>
-          <div style="font-size:.8rem;color:#64748b">${L.length} cliente(s) aprovado(s) pela regra do score e da black list, esperando a sua análise</div></div>
+          <div style="font-size:.8rem;color:#64748b">${nCli} cliente(s) aprovado(s) pela regra do score e da black list, esperando a sua análise</div></div>
           <button type="button" data-sdrx style="border:0;background:#f1f5f9;border-radius:8px;width:32px;height:32px;cursor:pointer;font-size:1.1rem">×</button>
         </div>
         <div style="overflow:auto;padding:12px 20px;flex:1">
           ${grupos.map((g) => `<div style="margin-bottom:14px">
             <div style="font-weight:700;color:${EVENTOS[g.k].cor};margin-bottom:6px">${EVENTOS[g.k].i} ${esc(EVENTOS[g.k].t)} <span style="color:#64748b;font-weight:500">(${g.itens.length})</span></div>
-            ${g.itens.map((x) => `<div data-sdrlinha="${esc(x.id)}" style="display:flex;align-items:center;gap:8px;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:.86rem">
-              <div style="flex:1;min-width:0"><b>${esc(x.cliente_nome || "Cliente " + (x.cliente_id || ""))}</b>
-                <div style="color:#64748b;font-size:.78rem">${esc(x.empreendimento || "")}${x.detalhe && x.detalhe.lote ? " · " + esc(x.detalhe.lote) : ""} · ${esc(dataBr(x.data))}</div>${selo(x.analise)}</div>
+            ${g.itens.map((c) => { const x = c.x; const ids = esc(c.ids.join(",")); return `<div data-sdrlinha="${esc(x.id)}" style="display:flex;align-items:center;gap:8px;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:.86rem">
+              <div style="flex:1;min-width:0"><b>${esc(x.cliente_nome || "Cliente " + (x.cliente_id || ""))}</b>${c.qtd > 1 ? ` <span style="background:#ecfdf5;color:#166534;border-radius:999px;padding:1px 8px;font-size:.72rem;font-weight:700">${c.qtd} lotes quitados</span>` : ""}
+                <div style="color:#64748b;font-size:.78rem">${esc(c.onde)} · ${esc(dataBr(c.data))}</div>${selo(x.analise)}</div>
               ${x.cliente_id ? `<button type="button" data-sdrficha="${esc(x.id)}" style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:5px 9px;cursor:pointer;font-size:.78rem">Abrir ficha</button>` : ""}
-              <button type="button" data-sdrok="${esc(x.id)}" style="border:1px solid #16a34a;color:#166534;background:#f0fdf4;border-radius:8px;padding:5px 9px;cursor:pointer;font-size:.78rem">Visto</button>
-              <button type="button" data-sdrdesc="${esc(x.id)}" style="border:1px solid #e2e8f0;color:#b91c1c;background:#fff;border-radius:8px;padding:5px 9px;cursor:pointer;font-size:.78rem">Descartar</button>
-            </div>`).join("")}
+              <button type="button" data-sdrok="${ids}" style="border:1px solid #16a34a;color:#166534;background:#f0fdf4;border-radius:8px;padding:5px 9px;cursor:pointer;font-size:.78rem">Visto</button>
+              <button type="button" data-sdrdesc="${ids}" style="border:1px solid #e2e8f0;color:#b91c1c;background:#fff;border-radius:8px;padding:5px 9px;cursor:pointer;font-size:.78rem">Descartar</button>
+            </div>`; }).join("")}
           </div>`).join("")}
         </div>
         <div style="padding:12px 20px;border-top:1px solid #e2e8f0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <div style="flex:1;font-size:.78rem;color:#b45309">🔒 Nada foi enviado ao SDR. O envio será ligado depois da sua aprovação.${this.ocultos.length ? `<br><span style="color:#64748b">${this.ocultos.length} cliente(s) ocultado(s) (black list, sub judice, atraso ou score baixo). <a href="#" data-sdrocultos style="color:#2563eb">Ver ocultados</a></span>` : ""}</div>
+          <div style="flex:1;font-size:.78rem;color:#b45309">🔒 Nada foi enviado ao SDR. O envio será ligado depois da sua aprovação.${nOc ? `<br><span style="color:#64748b">${nOc} cliente(s) ocultado(s) (black list, sub judice, atraso ou score baixo). <a href="#" data-sdrocultos style="color:#2563eb">Ver ocultados</a></span>` : ""}</div>
           <button type="button" data-sdrtodos="ok" style="border:0;background:#166534;color:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">Marcar todos como vistos</button>
           <button type="button" data-sdrx style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">Ver depois</button>
         </div>
@@ -106,8 +119,8 @@
       document.body.appendChild(m);
       m.querySelectorAll("[data-sdrx]").forEach((b) => { b.onclick = () => this.fechar(); });
       m.onclick = (e) => { if (e.target === m) this.fechar(); };
-      m.querySelectorAll("[data-sdrok]").forEach((b) => { b.onclick = () => this.marcar([b.getAttribute("data-sdrok")], "ok"); });
-      m.querySelectorAll("[data-sdrdesc]").forEach((b) => { b.onclick = () => this.marcar([b.getAttribute("data-sdrdesc")], "descartado"); });
+      m.querySelectorAll("[data-sdrok]").forEach((b) => { b.onclick = () => this.marcar(b.getAttribute("data-sdrok").split(","), "ok"); });
+      m.querySelectorAll("[data-sdrdesc]").forEach((b) => { b.onclick = () => this.marcar(b.getAttribute("data-sdrdesc").split(","), "descartado"); });
       m.querySelectorAll("[data-sdrficha]").forEach((b) => { b.onclick = () => {
         const x = L.find((i) => i.id === b.getAttribute("data-sdrficha")); if (!x) return;
         this.fechar();
