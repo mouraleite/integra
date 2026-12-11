@@ -18077,8 +18077,14 @@ function formatCpfCnpj(val) {
     let scoreJuridico = { status: "", motivos: [] };
     if (window.ScoreCliente) { try { scoreJuridico = await window.ScoreCliente.juridicoDoCliente(customerId, { contratos: scoreContratos }); } catch (e) { console.warn("[score] jurídico", e); } }
     const scoreRes = window.ScoreCliente ? window.ScoreCliente.calcular(scoreContratos, null, { juridico: scoreJuridico.status }) : { score: 500, faixa: "Regular", risco: "medium", composicao: [], gradiente: "" };
-    const scoreComposicaoHtml = scoreRes.composicao.length
-      ? `<div style="margin-top:8px;font-size:0.8rem;color:#475569;line-height:1.5"><b>Como chegou em ${scoreRes.score}:</b> começa em ${scoreRes.pesos ? scoreRes.pesos.base : 500}; ${scoreRes.composicao.map((c) => c.texto + " (" + (c.pontos > 0 ? "+" : "") + c.pontos + ")").join("; ")}.</div>`
+    // 11/12/2026: veredito de venda (o mesmo da Black list e do SDR) e composição do score em grupos.
+    let scoreVer = { nivel: "", titulo: "", texto: "", motivos: [], bons: [], obs: [] };
+    try {
+      const naBL = window.BlackListApp && typeof window.BlackListApp.naLista === "function" ? window.BlackListApp.naLista(customerId) : null;
+      if (window.ScoreCliente && scoreRes.contagem) scoreVer = window.ScoreCliente.vereditoVenda(scoreRes, { juridico: scoreJuridico.status, processosContra: scoreJuridico.processosContra, blackList: naBL, contratos: scoreContratos });
+    } catch (e) { console.warn("[score] veredito", e); }
+    const scoreComposicaoHtml = scoreRes.composicao.length && window.ScoreCliente && window.ScoreCliente.composicaoHtml
+      ? `<div style="margin-top:8px;color:#475569;line-height:1.5;text-align:left"><b style="font-size:.8rem">Como chegou em ${scoreRes.score}:</b>${window.ScoreCliente.composicaoHtml(scoreRes)}</div>`
       : "";
     
     // --- ATUALIZAR ABA COMPORTAMENTO ---
@@ -18169,7 +18175,27 @@ function formatCpfCnpj(val) {
        // 10/12/2026: score único de 0 a 1000 (js/nucleo/score-cliente.js), o mesmo do cartão e do banner "Perfil Analítico".
        const score = scoreRes.score;
        
-       if (distratosCount === 0 && scoreRes.faixa !== "Risco alto" && mediaPMPGlobal <= 5 && globalOverdueCount >= 3 && totalPaidInstCount >= 1) {
+       const nSc = scoreRes.contagem || {};
+       if (scoreVer.nivel === "sim" && (nSc.quitado || 0) >= 2) {
+           // 11/12/2026: cliente que já quitou 2 ou mais lotes e não tem nada contra.
+           profileTitle = "Investidor Recorrente (Lotes Quitados" + (nSc.aVista ? " / Compra à Vista" : "") + ")";
+           profileDesc = `Cliente que já quitou ${nSc.quitado} lotes com a Moura Leite${nSc.aVista ? `, ${nSc.aVista} deles comprados à vista` : ""}, e não tem pendência, distrato relevante nem registro no jurídico. Score de ${score} pontos (de 0 a 1000). Conhece a qualidade dos empreendimentos e já provou capacidade financeira: é o perfil mais indicado para novas oportunidades.`;
+           negotiationTips = [
+               "Apresente os lançamentos e as unidades disponíveis antes das campanhas abertas ao público: é um cliente que já confia na marca.",
+               "Dê atendimento prioritário e direto com um especialista do Comercial.",
+               "Peça indicações: quem já comprou e quitou mais de um lote é o melhor promotor da Moura Leite."
+           ];
+           newSaleRisk = `<span style="color: var(--color-success); font-weight: 800;">RISCO MUITO BAIXO</span>: Histórico de compras quitadas comprova capacidade e compromisso. Venda liberada nas condições normais.`;
+       } else if (scoreVer.nivel === "sim" && (nSc.aVista || 0) >= 1) {
+           profileTitle = "Comprador à Vista (Alta Capacidade Financeira)";
+           profileDesc = `Cliente que comprou ${nSc.aVista} lote(s) à vista, sem pendências. Score de ${score} pontos (de 0 a 1000). A compra à vista mostra capacidade financeira e baixo risco para novos negócios.`;
+           negotiationTips = [
+               "Ofereça novas oportunidades com condições para pagamento à vista ou entrada elevada.",
+               "Atendimento direto com um especialista do Comercial.",
+               "Peça indicações de familiares e conhecidos."
+           ];
+           newSaleRisk = `<span style="color: var(--color-success); font-weight: 800;">RISCO MUITO BAIXO</span>: Capacidade financeira comprovada pela compra à vista.`;
+       } else if (distratosCount === 0 && scoreRes.faixa !== "Risco alto" && mediaPMPGlobal <= 5 && globalOverdueCount >= 3 && totalPaidInstCount >= 1) {
            profileTitle = "Anomalia Financeira (Quebra de Padrão)";
            profileDesc = `Atenção: Quebra de padrão identificada! O cliente possui um excelente histórico de pagamentos (PMP Global: ${mediaPMPGlobal} dias e ${totalPaidInstCount} parcelas já pagas), porém apresenta ${globalOverdueCount} vencimentos recentes. Isso é um forte indício de um problema ou imprevisto externo (perda de renda, saúde, etc), não caracterizando má fé.`;
            negotiationTips = [
@@ -18214,6 +18240,15 @@ function formatCpfCnpj(val) {
                "Foque no bom relacionamento para torná-lo um promotor da marca."
            ];
            newSaleRisk = `<span style="color: var(--color-success); font-weight: 800;">RISCO MÍNIMO (ALTAMENTE RECOMENDADO)</span>: Excelente candidato para aquisição de novos lotes, upgrades de empreendimento ou campanhas de indicação. O histórico comprova sólida capacidade financeira. Condições de financiamento facilitadas e sem burocracia podem ser oferecidas sem receio.`;
+       }
+
+       // 11/12/2026: o risco de nova venda segue o veredito (o mesmo da Black list e do SDR).
+       if (scoreVer.nivel && scoreVer.titulo) {
+           const corVer = scoreVer.nivel === "nao" ? "var(--color-danger)" : scoreVer.nivel === "cautela" ? "#f59e0b" : scoreVer.nivel === "novo" ? "#1d4ed8" : "var(--color-success)";
+           const resto = String(newSaleRisk || "").replace(/^<span[^>]*>[\s\S]*?<\/span>:\s*/, "");
+           newSaleRisk = `<span style="color: ${corVer}; font-weight: 800;">${scoreVer.titulo.toUpperCase()}</span>: ${scoreVer.texto}` +
+             (scoreVer.motivos && scoreVer.motivos.length ? ` <em>Motivos: ${scoreVer.motivos.join("; ")}.</em>` : "") +
+             (scoreVer.obs && scoreVer.obs.length ? ` Observação: ${scoreVer.obs.join("; ")}.` : "") + (resto ? "<br>" + resto : "");
        }
 
        let dateAlignmentTip = "";
@@ -19606,9 +19641,9 @@ function formatCpfCnpj(val) {
     if (chronicBanner) {
       const totalPagamentos = paidOnTimeCount + paidInDelayCount;
       const pctEmDia = totalPagamentos > 0 ? Math.round((paidOnTimeCount / totalPagamentos) * 100) : 0;
-      const riskLevel = scoreRes.risco || "medium";
+      const riskLevel = scoreVer.nivel === "nao" ? "high" : scoreVer.nivel === "cautela" ? "medium" : scoreVer.nivel === "sim" ? "low" : (scoreRes.risco || "medium");
       const iconName = riskLevel === "high" ? "octagon-alert" : riskLevel === "medium" ? "alert-triangle" : (globalQuitadoCount > 0 ? "shield-check" : "check-circle");
-      const profileName = scoreRes.faixa + " (score " + scoreRes.score + " de 1000)";
+      const profileName = scoreRes.faixa + " (score " + scoreRes.score + " de 1000)" + (scoreVer.titulo ? " · " + scoreVer.titulo : "");
       const partes = [];
       if (totalPagamentos > 0) partes.push(`Pagou em dia ${pctEmDia}% das vezes (${paidOnTimeCount} de ${totalPagamentos})`);
       else partes.push("Ainda sem parcelas pagas no histórico");

@@ -285,13 +285,13 @@
       const { res, ver, jur, contratos } = A;
       const [cor, fundo, ic] = COR[ver.nivel];
       const n = res.contagem;
-      const pagas = n.emDia + n.atraso7 + n.atraso30 + n.atraso90 + n.atrasoMais;
-      const todasP = contratos.filter((x) => x.situacao !== "distratado").flatMap((x) => x.parcelas);
+      const pagas = n.emDia + (n.tolerancia || 0) + n.atraso7 + n.atraso30 + n.atraso90 + n.atrasoMais;
+      const todasP = contratos.filter((x) => x.situacao !== "distratado").flatMap((x) => x.parcelas).map((x) => (x && typeof x === "object" ? Number(x.dias) || 0 : Number(x) || 0));
       const pmp = todasP.length ? Math.round(todasP.reduce((t, d) => t + Math.max(0, d), 0) / todasP.length) : 0;
       const maior = todasP.reduce((m, d) => Math.max(m, d), 0);
       const vencidasHoje = contratos.reduce((t, x) => t + ((x.situacao === "inadimplente" || x.situacao === "acessorio") ? x.vencidasHoje : 0), 0);
       const maiorHoje = contratos.reduce((m, x) => Math.max(m, (x.situacao === "inadimplente" || x.situacao === "acessorio") ? x.maiorAtrasoHoje : 0), 0);
-      const barra = pagas ? [["emDia", "#16a34a"], ["atraso7", "#a3e635"], ["atraso30", "#facc15"], ["atraso90", "#f97316"], ["atrasoMais", "#dc2626"]]
+      const barra = pagas ? [["emDia", "#16a34a"], ["tolerancia", "#86efac"], ["atraso7", "#a3e635"], ["atraso30", "#facc15"], ["atraso90", "#f97316"], ["atrasoMais", "#dc2626"]]
         .map(([k, cc]) => n[k] ? `<span title="${n[k]}" style="width:${(n[k] / pagas * 100).toFixed(2)}%;background:${cc}"></span>` : "").join("") : "";
       // Contratos: estoque_comercial (empreendimento, lote, valores) com a situação do Sienge.
       const porTitulo = {}; contratos.forEach((x) => { porTitulo[x.titulo] = x; });
@@ -330,21 +330,18 @@
         <div class="bl-grid">
           <div>
             <div class="bl-score" style="background:${res.gradiente}"><small>Score do cliente</small><b>${res.score}</b><span>${esc(res.faixa)} · de 0 a 1000</span></div>
-            <div class="bl-card" style="margin-top:10px"><h4>Como chegou em ${res.score}</h4><ul class="bl-comp" style="margin:0;padding-left:18px">
-              <li>Começa em ${res.pesos.base}</li>
-              ${res.composicao.map((x) => `<li>${esc(x.texto)}: <span class="${x.pontos >= 0 ? "bl-pos" : "bl-neg"}">${x.pontos > 0 ? "+" : ""}${x.pontos}</span></li>`).join("")}
-            </ul></div>
+            <div class="bl-card" style="margin-top:10px"><h4>Como chegou em ${res.score}</h4>${ScoreCliente.composicaoHtml(res)}</div>
           </div>
           <div>
             <div class="bl-card"><h4>Comportamento de pagamento</h4>
               <div class="bl-kpis">
                 <div class="bl-kpi"><b>${pagas}</b><span>Parcelas pagas</span></div>
-                <div class="bl-kpi"><b>${pagas ? Math.round(n.emDia / pagas * 100) + "%" : "—"}</b><span>Pagas em dia</span></div>
+                <div class="bl-kpi"><b>${pagas ? Math.round((n.emDia + (n.tolerancia || 0)) / pagas * 100) + "%" : "—"}</b><span>Pagas em dia (até ${res.pesos.toleranciaDias} dias)</span></div>
                 <div class="bl-kpi"><b>${pagas ? pmp + " dias" : "—"}</b><span>Atraso médio (PMP)</span></div>
                 <div class="bl-kpi"><b>${pagas ? maior + " dias" : "—"}</b><span>Maior atraso já pago</span></div>
                 <div class="bl-kpi"><b class="${vencidasHoje ? "bl-neg" : ""}">${vencidasHoje}</b><span>Parcelas vencidas hoje${maiorHoje ? " (até " + maiorHoje + " dias)" : ""}</span></div>
               </div>
-              ${pagas ? `<div class="bl-barra">${barra}</div><div class="bl-meta">Em dia ${n.emDia} · 1–7 dias ${n.atraso7} · 8–30 ${n.atraso30} · 31–90 ${n.atraso90} · +90 ${n.atrasoMais}</div>` : ""}
+              ${pagas ? `<div class="bl-barra">${barra}</div><div class="bl-meta">Em dia ${n.emDia} · até ${res.pesos.toleranciaDias} dias ${n.tolerancia || 0} · ${res.pesos.toleranciaDias + 1}–7 dias ${n.atraso7} · 8–30 ${n.atraso30} · 31–90 ${n.atraso90} · +90 ${n.atrasoMais}</div>` : ""}
               ${A.semSienge ? `<div class="bl-meta" style="margin-top:6px">Sem contratos no Sienge para este cliente.</div>` : ""}
             </div>
             <div class="bl-card"><h4>Jurídico</h4>

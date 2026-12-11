@@ -1,7 +1,11 @@
 /* 10/12/2026: score do cliente de 0 a 1000, um só para a ficha (aba Comportamento, cartão do score e banner
    "Perfil Analítico"). Começa em 500 e soma/tira por parcela e por contrato:
-   - parcela paga em dia ou antecipada: +2; paga com atraso: 1–7 dias −1, 8–30 −3, 31–90 −6, mais de 90 −10;
-   - lote quitado: +60; lote comprado e em dia: +30; contrato em atraso hoje: −40; distrato: −120.
+   - parcela paga em dia ou antecipada: +2 × f; paga com atraso: até 7 dias −1 ÷ f, 8–30 −3 ÷ f, 31–90 −6 ÷ f, mais de 90 −10 ÷ f,
+     onde f = raiz(valor da parcela ÷ R$ 1.000), entre 0,5 e 4 (11/12/2026): parcela maior ganha mais e perde menos.
+     Atraso de até 3 dias (compensação bancária) não pesa.
+   - lote quitado: +60; lote comprado e em dia: +30; contrato em atraso hoje: −40; distrato: −120 (−60 se estava em dia).
+   - compra à vista (11/12/2026): pontos do lote quitado e das parcelas desse contrato em dobro.
+   - composição em grupos: Compras, Pagamentos, Ocorrências, Jurídico (res.grupos, composicaoHtml).
    - jurídico (11/12/2026): sub judice hoje −180; já passou pelo jurídico (e saiu) −150. Vale só um dos dois.
    Faixas: 800+ Excelente, 650–799 Bom, 450–649 Regular, 300–449 Atenção, abaixo de 300 Risco alto.
    Pesos padrão aqui; a equipe pode trocar em Contas a receber > Configurações > Score do cliente (settings/score_cliente).
@@ -15,7 +19,11 @@
     base: 500, emDia: 2, atraso7: -1, atraso30: -3, atraso90: -6, atrasoMais: -10,
     quitado: 60, adimplente: 30, inadimplente: -40, distrato: -120,
     // 11/12/2026: distrato de quem estava em dia na data do distrato perde metade (calculado a partir de "distrato").
-    subJudice: -180, passouJuridico: -150
+    subJudice: -180, passouJuridico: -150,
+    // 11/12/2026: peso pelo valor da parcela (f = raiz(valor ÷ referência), entre fatorMin e fatorMax): em dia ganha
+    // pontos × f; em atraso perde pontos ÷ f (quem paga mais perde menos). Atraso até toleranciaDias não pesa
+    // (compensação bancária). Compra à vista multiplica os pontos do lote quitado e das parcelas por multAVista.
+    toleranciaDias: 3, valorReferencia: 1000, fatorMin: 0.5, fatorMax: 4, multAVista: 2
   };
   const FAIXAS = [
     { min: 800, nome: "Excelente", cor: "#15803d", grad: "linear-gradient(135deg, #105436, #1a7a50)", risco: "low" },
@@ -33,48 +41,87 @@
       Object.keys(PESOS).forEach((k) => { const v = Number(o[k]); if (o[k] !== "" && o[k] != null && Number.isFinite(v)) p[k] = v; });
     });
     p.distratoEmDia = Math.round(p.distrato / 2);
+    if (!(p.fatorMin > 0)) p.fatorMin = PESOS.fatorMin;
+    if (!(p.fatorMax >= p.fatorMin)) p.fatorMax = Math.max(p.fatorMin, PESOS.fatorMax);
+    if (!(p.toleranciaDias >= 0)) p.toleranciaDias = PESOS.toleranciaDias;
     return p;
   }
   const faixaDe = (score) => FAIXAS.find((f) => score >= f.min);
 
-  // contratos: [{ situacao: "quitado"|"distratado"|"adimplente"|"inadimplente", parcelas: [dias, ...] }]
-  // dias = data do recebimento − vencimento (≤ 0 = em dia ou antecipada). Distratos não contam parcelas.
+  // contratos: [{ situacao: "quitado"|"distratado"|"adimplente"|"inadimplente"|"acessorio", aVista, distratoEmDia,
+  //   parcelas: [dias | { dias, valor }, ...] }]. dias = recebimento − vencimento (≤ 0 = em dia ou antecipada).
   // info.juridico: "sub_judice" (está no sub judice hoje) | "passou" (já passou pelo jurídico) | vazio.
+  const GRUPOS = ["Compras", "Pagamentos", "Ocorrências", "Jurídico"];
   function calcular(contratos, extra, info) {
     const p = pesos(extra);
-    const n = { emDia: 0, atraso7: 0, atraso30: 0, atraso90: 0, atrasoMais: 0, quitado: 0, adimplente: 0, inadimplente: 0, distrato: 0, distratoEmDia: 0 };
+    const n = { emDia: 0, atraso7: 0, atraso30: 0, atraso90: 0, atrasoMais: 0, quitado: 0, aVista: 0, adimplente: 0, inadimplente: 0, distrato: 0, distratoEmDia: 0, tolerancia: 0 };
+    const pts = {}; const val = {};
+    const soma = (k, v, valor) => { pts[k] = (pts[k] || 0) + v; if (valor) val[k] = (val[k] || 0) + valor; };
+    const fator = (valor) => {
+      const v = Number(valor);
+      if (!(v > 0) || !(p.valorReferencia > 0)) return 1;
+      return Math.max(p.fatorMin, Math.min(p.fatorMax, Math.sqrt(v / p.valorReferencia)));
+    };
     (contratos || []).forEach((c) => {
       const sit = String((c && c.situacao) || "").toLowerCase();
-      if (sit === "distratado" || sit === "distrato") { if (c && c.distratoEmDia === true) n.distratoEmDia++; else n.distrato++; return; }
+      if (sit === "distratado" || sit === "distrato") {
+        if (c && c.distratoEmDia === true) { n.distratoEmDia++; soma("distratoEmDia", p.distratoEmDia); } else { n.distrato++; soma("distrato", p.distrato); }
+        return;
+      }
+      const mult = c && c.aVista ? (Number(p.multAVista) || 1) : 1;
       if (sit === "acessorio") { /* título acessório: não é lote, só a pontualidade conta */ }
-      else if (sit === "quitado") n.quitado++;
-      else if (sit === "inadimplente") n.inadimplente++;
-      else n.adimplente++;
-      ((c && c.parcelas) || []).forEach((d) => {
-        const v = Number(d);
-        if (!Number.isFinite(v)) return;
-        if (v <= 0) n.emDia++;
-        else if (v <= 7) n.atraso7++;
-        else if (v <= 30) n.atraso30++;
-        else if (v <= 90) n.atraso90++;
-        else n.atrasoMais++;
+      else if (sit === "quitado") { n.quitado++; if (c.aVista) n.aVista++; soma("quitado", p.quitado * mult); }
+      else if (sit === "inadimplente") { n.inadimplente++; soma("inadimplente", p.inadimplente); }
+      else { n.adimplente++; soma("adimplente", p.adimplente); }
+      ((c && c.parcelas) || []).forEach((x) => {
+        const d = typeof x === "object" && x ? Number(x.dias) : Number(x);
+        const valor = typeof x === "object" && x ? Number(x.valor) || 0 : 0;
+        if (!Number.isFinite(d)) return;
+        const f = fator(valor);
+        if (d <= 0) { n.emDia++; soma("emDia", p.emDia * f * mult, valor); return; }
+        if (d <= p.toleranciaDias) { n.tolerancia++; soma("tolerancia", 0, valor); return; }
+        const k = d <= 7 ? "atraso7" : d <= 30 ? "atraso30" : d <= 90 ? "atraso90" : "atrasoMais";
+        n[k]++; soma(k, p[k] / f, valor);
       });
     });
-    const ROT = {
-      emDia: "parcela(s) paga(s) em dia ou antecipada(s)", atraso7: "parcela(s) paga(s) com 1 a 7 dias de atraso",
-      atraso30: "parcela(s) paga(s) com 8 a 30 dias de atraso", atraso90: "parcela(s) paga(s) com 31 a 90 dias de atraso",
-      atrasoMais: "parcela(s) paga(s) com mais de 90 dias de atraso", quitado: "lote(s) quitado(s)",
-      adimplente: "lote(s) em dia", inadimplente: "contrato(s) em atraso hoje", distrato: "distrato(s) com parcela vencida na data do distrato",
-      distratoEmDia: "distrato(s) com o cliente em dia na data do distrato (metade dos pontos)",
-      subJudice: "Cliente no sub judice hoje", passouJuridico: "Cliente já passou pelo jurídico"
-    };
+    const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+    const ITENS = [
+      ["quitado", "Compras", (q) => q + " lote(s) quitado(s)" + (n.aVista ? " (" + n.aVista + " à vista, pontos em dobro)" : "")],
+      ["adimplente", "Compras", (q) => q + " lote(s) em dia"],
+      ["emDia", "Pagamentos", (q) => q + " parcela(s) paga(s) em dia ou antecipada(s)"],
+      ["tolerancia", "Pagamentos", (q) => q + " parcela(s) paga(s) com até " + p.toleranciaDias + " dia(s) de atraso (compensação, não pesa)"],
+      ["atraso7", "Pagamentos", (q) => q + " parcela(s) paga(s) com " + (p.toleranciaDias + 1) + " a 7 dias de atraso"],
+      ["atraso30", "Pagamentos", (q) => q + " parcela(s) paga(s) com 8 a 30 dias de atraso"],
+      ["atraso90", "Pagamentos", (q) => q + " parcela(s) paga(s) com 31 a 90 dias de atraso"],
+      ["atrasoMais", "Pagamentos", (q) => q + " parcela(s) paga(s) com mais de 90 dias de atraso"],
+      ["inadimplente", "Ocorrências", (q) => q + " contrato(s) em atraso hoje"],
+      ["distrato", "Ocorrências", (q) => q + " distrato(s) com parcela vencida na data do distrato"],
+      ["distratoEmDia", "Ocorrências", (q) => q + " distrato(s) com o cliente em dia na data do distrato (metade dos pontos)"],
+      ["subJudice", "Jurídico", () => "Cliente no sub judice hoje"],
+      ["passouJuridico", "Jurídico", () => "Cliente já passou pelo jurídico"]
+    ];
     const jur = String((info && info.juridico) || "");
-    if (jur === "sub_judice") n.subJudice = 1; else if (jur === "passou") n.passouJuridico = 1;
-    const composicao = Object.keys(ROT).filter((k) => n[k]).map((k) => ({ chave: k, qtd: n[k], peso: p[k], pontos: n[k] * p[k], texto: (k === "subJudice" || k === "passouJuridico" ? "" : n[k] + " ") + ROT[k] }));
+    if (jur === "sub_judice") { n.subJudice = 1; soma("subJudice", p.subJudice); } else if (jur === "passou") { n.passouJuridico = 1; soma("passouJuridico", p.passouJuridico); }
+    const composicao = ITENS.filter(([k]) => n[k]).map(([k, g, t]) => {
+      const pontos = Math.round(pts[k] || 0);
+      const extraTxt = val[k] && g === "Pagamentos" ? " · " + brl(val[k]) + (k === "tolerancia" ? "" : ", ponderado pelo valor") : "";
+      return { chave: k, grupo: g, qtd: n[k], peso: p[k], pontos, valor: val[k] || 0, texto: t(n[k]) + extraTxt };
+    });
+    const grupos = GRUPOS.map((g) => { const itens = composicao.filter((c) => c.grupo === g); return { nome: g, pontos: itens.reduce((t, c) => t + c.pontos, 0), itens }; }).filter((g) => g.itens.length);
     const bruto = p.base + composicao.reduce((t, c) => t + c.pontos, 0);
     const score = Math.max(0, Math.min(1000, Math.round(bruto)));
     const f = faixaDe(score);
-    return { score, faixa: f.nome, cor: f.cor, gradiente: f.grad, risco: f.risco, composicao, contagem: n, pesos: p };
+    return { score, faixa: f.nome, cor: f.cor, gradiente: f.grad, risco: f.risco, composicao, grupos, contagem: n, pesos: p };
+  }
+  // HTML da composição em grupos (ficha e Black list): "Começa em 500", depois Compras/Pagamentos/Ocorrências/Jurídico.
+  function composicaoHtml(res) {
+    const e = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const sinal = (v) => (v > 0 ? "+" : "") + v;
+    const cor = (v) => (v > 0 ? "#15803d" : v < 0 ? "#b91c1c" : "#64748b");
+    return `<div style="font-size:.84rem">Começa em <b>${res.pesos.base}</b></div>` + (res.grupos || []).map((g) => `
+      <div style="margin-top:8px"><div style="display:flex;justify-content:space-between;font-weight:700;font-size:.82rem;color:#0f172a;border-bottom:1px solid #e2e8f0;padding-bottom:2px"><span>${e(g.nome)}</span><span style="color:${cor(g.pontos)}">${sinal(g.pontos)}</span></div>
+      <ul style="margin:4px 0 0 16px;padding:0;font-size:.8rem">${g.itens.map((c) => `<li>${e(c.texto)}: <b style="color:${cor(c.pontos)}">${sinal(c.pontos)}</b></li>`).join("")}</ul></div>`).join("") +
+      `<div style="margin-top:8px;font-weight:700;font-size:.86rem">Total: ${res.score} (${e(res.faixa)})</div>`;
   }
 
   // Lê os pesos da equipe uma vez (settings/score_cliente); sem cadastro, ficam os padrões.
@@ -162,10 +209,24 @@
         let dias = Math.round((rec - diaSeguro(i.dueDate)) / 86400000);
         if (rec <= new Date("2016-12-31T23:59:59")) return;
         if (rec <= new Date("2025-12-31T23:59:59") && dias > 0) dias -= 1;
-        if (dias >= -3000 && dias <= 3000) parcelas.push(dias);
+        // 11/12/2026: valor recebido da parcela (sem a baixa por distrato), para o peso pelo valor.
+        let valor = 0;
+        recs.forEach((r) => { if (!ehBaixa(r)) valor += Number(r.netReceipt != null ? r.netReceipt : r.receiptValue != null ? r.receiptValue : r.value) || 0; });
+        if (!(valor > 0)) valor = Number(i.correctedValue || i.originalValue || i.value || i.receiptValue) || 0;
+        if (dias >= -3000 && dias <= 3000) parcelas.push({ dias, valor, pagoEm: String(data || "").slice(0, 10), venc: String(i.dueDate || "").slice(0, 10) });
       });
+      // Compra à vista: contrato quitado com 1 parcela só, ou com todas pagas no mesmo dia até 30 dias depois do 1º vencimento.
+      let aVista = false;
+      if (situacao === "quitado" && todas.length) {
+        if (todas.length === 1) aVista = true;
+        else if (parcelas.length === todas.length) {
+          const dts = [...new Set(parcelas.map((x) => x.pagoEm))];
+          const v1 = parcelas.map((x) => x.venc).sort()[0];
+          aVista = dts.length === 1 && !!v1 && (diaSeguro(dts[0]) - diaSeguro(v1)) / 86400000 <= 30;
+        }
+      }
       return { titulo: String(cId || ""), situacao, parcelas, subJudice: !!(rb && rb.subjudice), vencidasHoje, maiorAtrasoHoje, unidade: (rb && rb.unityName) || "",
-        documento: String((rb && rb.documentId) || "").trim(), distratoData, distratoEmDia, distratoVencidas };
+        documento: String((rb && rb.documentId) || "").trim(), distratoData, distratoEmDia, distratoVencidas, aVista };
     });
   }
 
@@ -241,8 +302,10 @@
     });
     if (d.processosContra) cautela.push(d.processosContra + " processo(s) do cliente contra a empresa");
     if (n.atraso90 || n.atrasoMais) cautela.push(((n.atraso90 || 0) + (n.atrasoMais || 0)) + " parcela(s) paga(s) com mais de 30 dias de atraso");
-    if (res && !semHistorico && res.score >= 450 && res.score < 650) cautela.push("score " + res.score + " (" + res.faixa + ")");
+    // 11/12/2026: score de 450 a 649 só pede cautela de quem ainda não quitou nenhum lote.
+    if (res && !semHistorico && res.score >= 450 && res.score < 650 && !n.quitado) cautela.push("score " + res.score + " (" + res.faixa + ")");
     if (n.quitado) bons.push(n.quitado + " lote(s) quitado(s)");
+    if (n.aVista) bons.push(n.aVista + " lote(s) comprado(s) à vista");
     if (n.emDia) bons.push(n.emDia + " parcela(s) paga(s) em dia");
     if (n.adimplente) bons.push(n.adimplente + " lote(s) em dia");
     if (nao.length) return { nivel: "nao", titulo: "Venda não recomendada", texto: "Só vender à vista ou depois de regularizar. Converse com o gestor antes de fechar.", motivos: nao.concat(cautela), bons, obs };
@@ -251,5 +314,5 @@
     return { nivel: "sim", titulo: "Pode vender", texto: "Bom pagador na Moura Leite. Venda liberada nas condições normais.", motivos: [], bons, obs };
   }
 
-  return { PESOS, FAIXAS, calcular, pesos, carregarPesos, definirPesos, faixaDe, contratosDoSienge, juridicoDoCliente, vereditoVenda };
+  return { PESOS, FAIXAS, calcular, composicaoHtml, pesos, carregarPesos, definirPesos, faixaDe, contratosDoSienge, juridicoDoCliente, vereditoVenda };
 });
