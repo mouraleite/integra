@@ -80,6 +80,16 @@
       const d = so(t);
       if (d.length < 11 && t.replace(/\s+/g, "").length < 3) return toast("Digite o CPF/CNPJ completo ou pelo menos 3 letras do nome.", "warning");
       this.resultados = "carregando"; this.render();
+      // 11/12/2026: mesma busca do Relacionamento › Buscar Cliente (base de clientes do Sienge no navegador):
+      // nome sem acento e em qualquer ordem, CPF/CNPJ, código, telefone ou e-mail. Só se não achar, consulta o banco.
+      try {
+        const achados = await this.buscarNaBase(t);
+        if (achados.length) {
+          this.resultados = achados.slice(0, 30);
+          if (this.resultados.length === 1) return this.abrir(this.resultados[0]);
+          return this.render();
+        }
+      } catch (e) { console.warn("[Black list] base de clientes", e); }
       try {
         let q = window.sb.from("sienge_customers").select("id, name, cpf, cnpj, is_subjudice");
         if (d.length === 11 || d.length === 14) q = q.or(`cpf.eq.${d},cnpj.eq.${d}`);
@@ -90,6 +100,29 @@
         if (this.resultados.length === 1) return this.abrir(this.resultados[0]);
       } catch (e) { this.resultados = []; toast("Não foi possível buscar: " + (e.message || e), "error"); }
       this.render();
+    },
+
+    async buscarNaBase(t) {
+      const G = window.GlobalCustomerCache;
+      if ((!G || !Array.isArray(G.data) || !G.data.length) && typeof window.startCustomerBackgroundSync === "function") {
+        try { await window.startCustomerBackgroundSync(false, true); } catch (e) {}
+      }
+      const base = (window.GlobalCustomerCache && Array.isArray(window.GlobalCustomerCache.data)) ? window.GlobalCustomerCache.data : [];
+      const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const d = so(t), q = norm(t).trim();
+      const termos = q.split(/\s+/).filter(Boolean);
+      const L = base.filter((c) => {
+        if (!c) return false;
+        const docC = so(c.cpf) || so(c.cnpj) || so(c.cpfCnpj);
+        if (d && d === String(c.id)) return true;
+        if (d.length >= 6 && docC && docC.indexOf(d) >= 0) return true;
+        if (d.length >= 8 && (c.phones || []).some((p) => so(String(p.areaCode || "") + String(p.number || "")).indexOf(d) >= 0)) return true;
+        if (q.indexOf("@") > 0) return norm(c.email).indexOf(q) >= 0;
+        if (!termos.length || /^\d+$/.test(q)) return false;
+        const n = norm(c.name);
+        return termos.every((x) => n.indexOf(x) >= 0);
+      }).sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+      return L.map((c) => ({ id: String(c.id), name: c.name, cpf: c.cpf || (so(c.cpfCnpj).length === 11 ? c.cpfCnpj : ""), cnpj: c.cnpj || (so(c.cpfCnpj).length === 14 ? c.cpfCnpj : "") }));
     },
 
     async abrir(cli) {
@@ -203,7 +236,7 @@
       raiz.innerHTML = `<div id="bl-root">
         <div class="bl-card">
           <h4>Consultar cliente</h4>
-          <form class="bl-busca" id="bl-form"><input id="bl-txt" placeholder="CPF, CNPJ ou nome do cliente" value="${esc(this.busca)}" autocomplete="off"><button class="bl-bt pri" type="submit">Diagnosticar</button></form>
+          <form class="bl-busca" id="bl-form"><input id="bl-txt" placeholder="Nome, CPF/CNPJ, código, telefone ou e-mail do cliente" value="${esc(this.busca)}" autocomplete="off"><button class="bl-bt pri" type="submit">Diagnosticar</button></form>
           ${R === "carregando" ? `<div class="bl-vazio" style="margin-top:10px">Buscando…</div>` : Array.isArray(R) ? (R.length ? `<div class="bl-res">${R.map((c) => `<button type="button" class="bl-item" data-blabrir="${esc(c.id)}"><span><b>${esc(c.name)}</b><br><span class="bl-meta">${esc(doc(c))} · código ${esc(c.id)}</span></span>${this.naLista(c.id) ? `<span class="bl-tag" style="background:#111827">Black list</span>` : c.is_subjudice ? `<span class="bl-tag" style="background:#b91c1c">Sub judice</span>` : ""}</button>`).join("")}</div>` : `<div class="bl-vazio" style="margin-top:10px">Nenhum cliente encontrado.</div>`) : ""}
         </div>
         ${this.htmlDiagnostico()}
