@@ -2356,6 +2356,27 @@
           .dpa-texto strong { font-size: 0.86rem; color: #1e293b; }
           .dpa-texto span { font-size: 0.76rem; color: #475569; line-height: 1.4; }
           .dpa-texto small { font-size: 0.68rem; color: #94a3b8; }
+          .dpa-simular { align-self: flex-start; margin-top: 6px; border: 1px solid #105436; background: #fff; color: #105436; border-radius: 6px; padding: 4px 10px; font-size: 0.74rem; font-weight: 600; cursor: pointer; }
+          .dpa-simular:hover { background: #ecf5ef; }
+          .dpa-sim-fundo { position: fixed; inset: 0; z-index: 10050; background: rgba(15,23,42,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+          .dpa-sim { background: #fff; border-radius: 12px; width: min(520px, 100%); max-height: 90vh; overflow: auto; padding: 18px 20px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+          .dpa-sim-topo { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; color: #105436; font-size: 1rem; }
+          .dpa-sim-x { border: 0; background: none; font-size: 1.4rem; line-height: 1; cursor: pointer; color: #64748b; }
+          .dpa-sim-passos { list-style: none; margin: 0; padding: 0; counter-reset: p; display: flex; flex-direction: column; gap: 10px; }
+          .dpa-sim-passos li { counter-increment: p; position: relative; padding-left: 38px; display: flex; flex-direction: column; gap: 2px; font-size: .82rem; color: #334155; }
+          .dpa-sim-passos li::before { content: counter(p); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; background: #e2e8f0; color: #475569; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+          .dpa-sim-passos li.is-ok::before { content: "✓"; background: #105436; color: #fff; }
+          .dpa-sim-passos li.is-andando::before { background: #f59e0b; color: #fff; }
+          .dpa-sim-passos li.is-erro::before { content: "!"; background: #b91c1c; color: #fff; }
+          .dpa-sim-passos b { color: #0f172a; }
+          .dpa-sim-aviso { font-size: .74rem; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 6px 8px; margin: 14px 0 8px; }
+          .dpa-sim-res { font-size: .82rem; display: flex; flex-direction: column; gap: 8px; }
+          .dpa-sim-res small { color: #64748b; }
+          .dpa-sim-ok { background: #ecf5ef; border: 1px solid #b7dcc4; border-radius: 8px; padding: 8px 10px; color: #105436; line-height: 1.5; }
+          .dpa-sim-erro { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px 10px; color: #b91c1c; }
+          .dpa-sim-sit { display: flex; align-items: center; gap: 10px; }
+          .dpa-sim-sit span { font-weight: 600; color: #0f172a; }
+          .dpa-sim-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
           .dpa-chave { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; flex-shrink: 0; user-select: none; }
           .dpa-chave input { position: absolute; opacity: 0; width: 0; height: 0; }
           .dpa-trilho { position: relative; width: 40px; height: 22px; border-radius: 999px; background: #cbd5e1; transition: background 0.15s; }

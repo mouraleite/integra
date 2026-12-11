@@ -81,12 +81,120 @@
             ? "Ao gerar este documento, a tela oferece <b>Enviar para assinatura</b>. O PDF vai para a Clicksign com o cliente e quem assina pela empresa."
             : "Desligado: o documento sai só em PDF, para assinatura no papel."}</span>
           ${rodape ? `<small>${rodape}</small>` : ""}
+          <button type="button" class="dpa-simular" onclick="DocPadraoAssinatura.simular('${tipo}')" title="Manda um PDF de simulação para você assinar na Clicksign">▶ Simular envio para assinatura</button>
         </div>
         <label class="dpa-chave" title="${on ? "Desligar" : "Ligar"} o envio para a Clicksign">
           <input type="checkbox" ${on ? "checked" : ""} onchange="DocPadraoAssinatura.alternar('${tipo}', this.checked)">
           <span class="dpa-trilho"><span class="dpa-bola"></span></span>
           <em>${on ? "Ligado" : "Desligado"}</em>
         </label>`;
+    },
+
+    nomeModelo(tipo) {
+      const m = document.getElementById("menu-doc-" + tipo);
+      const t = m ? String(m.textContent || "").replace(/\s+/g, " ").trim() : "";
+      return t || tipo;
+    },
+
+    pdfSimulacao(modelo, pessoa) {
+      const J = window.jspdf && window.jspdf.jsPDF;
+      if (!J) throw new Error("O gerador de PDF não carregou. Atualize a página.");
+      const d = new J({ unit: "mm", format: "a4" });
+      const hoje = new Date().toLocaleDateString("pt-BR");
+      d.setFillColor(16, 84, 54); d.rect(0, 0, 210, 28, "F");
+      d.setTextColor(255, 255, 255); d.setFont("helvetica", "bold"); d.setFontSize(16);
+      d.text("Moura Leite Loteamentos", 15, 17);
+      d.setTextColor(185, 28, 28); d.setFontSize(13);
+      d.text("DOCUMENTO DE SIMULAÇÃO - SEM VALOR", 105, 45, { align: "center" });
+      d.setTextColor(17, 24, 39); d.setFontSize(18);
+      d.text(d.splitTextToSize(modelo, 180), 105, 60, { align: "center" });
+      d.setFont("helvetica", "normal"); d.setFontSize(11);
+      const linhas = [
+        "Cliente: FULANO DE TAL (dado fictício)",
+        "Empreendimento: RESIDENCIAL EXEMPLO - Quadra A, Lote 01",
+        "Data: " + hoje,
+        "",
+        "Este arquivo foi gerado pelo Integra em Documentos padrões para mostrar como funciona",
+        "o envio para assinatura digital pela Clicksign: o documento sai do Integra, a Clicksign",
+        "manda o e-mail com o link, a pessoa confere a identidade e assina.",
+        "",
+        "Quem recebe esta simulação: " + pessoa,
+        "",
+        "Nenhum cliente recebeu este documento."
+      ];
+      d.text(linhas, 20, 82);
+      d.setDrawColor(148, 163, 184); d.line(55, 200, 155, 200);
+      d.setFontSize(10); d.text("Assinatura", 105, 206, { align: "center" });
+      const uri = d.output("datauristring");
+      return uri.slice(uri.indexOf(",") + 1);
+    },
+
+    simular(tipo) {
+      const user = (window.AppState && AppState.currentUser) || {};
+      const nome = user.name || user.nome || "";
+      const email = user.email || "";
+      const modelo = this.nomeModelo(tipo);
+      document.getElementById("dpa-sim")?.remove();
+      const box = document.createElement("div");
+      box.id = "dpa-sim";
+      box.className = "dpa-sim-fundo";
+      box.innerHTML = `
+        <div class="dpa-sim" role="dialog" aria-label="Simular envio para assinatura">
+          <div class="dpa-sim-topo"><strong>Simular envio para assinatura</strong><button type="button" class="dpa-sim-x" aria-label="Fechar">×</button></div>
+          <ol class="dpa-sim-passos">
+            <li class="is-ok"><b>Documento</b><span>PDF de simulação de <em>${esc(modelo)}</em>, com dados fictícios e a marca "sem valor".</span></li>
+            <li class="is-ok"><b>Quem assina</b><span>Só você: ${esc(nome || email)}${email && nome ? " · " + esc(email) : ""}. Nenhum cliente recebe nada.</span></li>
+            <li data-passo="envio"><b>Envio para a Clicksign</b><span>O Integra cria o envelope, guarda o PDF, cadastra você e ativa o pedido de assinatura.</span></li>
+            <li data-passo="assinar"><b>Assinatura</b><span>A Clicksign manda o e-mail com o link. Você confirma o código recebido por e-mail e assina.</span></li>
+          </ol>
+          <p class="dpa-sim-aviso">Cada simulação usa 1 envelope da conta da Clicksign. Limite de 5 por dia.</p>
+          <div class="dpa-sim-res" aria-live="polite"></div>
+          <div class="dpa-sim-acoes">
+            <button type="button" class="btn btn-outline dpa-sim-fechar">Fechar</button>
+            <button type="button" class="btn btn-primary dpa-sim-ir">Enviar simulação para mim</button>
+          </div>
+        </div>`;
+      document.body.appendChild(box);
+      const fechar = () => box.remove();
+      box.querySelector(".dpa-sim-x").onclick = fechar;
+      box.querySelector(".dpa-sim-fechar").onclick = fechar;
+      box.addEventListener("click", (e) => { if (e.target === box) fechar(); });
+      const res = box.querySelector(".dpa-sim-res");
+      const ir = box.querySelector(".dpa-sim-ir");
+      const passo = (p, cls) => { const li = box.querySelector(`[data-passo="${p}"]`); if (li) li.className = cls; };
+      ir.onclick = async () => {
+        ir.disabled = true; ir.textContent = "Enviando…"; passo("envio", "is-andando"); res.innerHTML = "";
+        try {
+          const pdf = this.pdfSimulacao(modelo, nome || email);
+          const r = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ acao: "simular", modelo, nomePessoa: nome, contentBase64: pdf }) });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) throw new Error(d.error || "A Clicksign não recebeu a simulação.");
+          passo("envio", "is-ok"); passo("assinar", "is-andando");
+          ir.remove();
+          res.innerHTML = `<div class="dpa-sim-ok">✓ Envelope criado na Clicksign${d.teste ? " (ambiente de teste)" : ""}.<br>📧 O pedido de assinatura foi para <b>${esc(d.email)}</b>. Abra o e-mail e assine.</div>
+            <div class="dpa-sim-sit"><button type="button" class="btn btn-outline btn-sm dpa-sim-ver">Ver situação</button><span></span></div>
+            <small>É assim que o cliente recebe quando o modelo está ligado.</small>`;
+          const ver = res.querySelector(".dpa-sim-ver"), out = res.querySelector(".dpa-sim-sit span");
+          ver.onclick = async () => {
+            ver.disabled = true; out.textContent = "Consultando…";
+            try {
+              const r2 = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "situacao", envelopeId: d.envelopeId }) });
+              const s2 = await r2.json().catch(() => ({}));
+              if (!r2.ok || !s2.ok) throw new Error(s2.error || "");
+              const st = String(s2.status || "");
+              const txt = { running: "Aguardando sua assinatura", closed: "Assinado ✓", canceled: "Cancelado", refused: "Recusado", draft: "Rascunho" }[st] || st || "Sem resposta";
+              out.textContent = txt;
+              if (st === "closed") passo("assinar", "is-ok");
+            } catch (e) { out.textContent = "Não foi possível consultar agora."; }
+            ver.disabled = false;
+          };
+        } catch (e) {
+          passo("envio", "is-erro");
+          res.innerHTML = `<div class="dpa-sim-erro">${esc(e.message || "Falha no envio.")}</div>`;
+          ir.disabled = false; ir.textContent = "Tentar de novo";
+        }
+      };
     },
 
     pintar(tipo) {
