@@ -339,12 +339,13 @@ module.exports = async function handler(req, res) {
     if (!(await ehAdmin(quem))) return responder(res, 403, { error: "Só o administrador aprova este envio." });
     const id = String(corpo.id || "").replace(/[^\d_]/g, "");
     try {
-      const r = corpo.enviar === true
-        ? await enviarVencida(id, { por: quem, base: baseUrl(req) })
+      const r = corpo.propor === true ? await proporVencida(id, quem)
+        : corpo.enviar === true
+        ? await enviarVencida(id, { por: quem, base: baseUrl(req), forcar: corpo.forcar === true })
         : await descartarVencida(id, quem, String(corpo.motivo || "").slice(0, 200));
       return responder(res, 200, r);
     } catch (e) {
-      return responder(res, e.http || 500, { error: String((e && e.message) || e).slice(0, 300) });
+      return responder(res, e.http || 500, Object.assign({ error: String((e && e.message) || e).slice(0, 300) }, e.promessa ? { promessa: e.promessa } : {}));
     }
   }
   const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, MAX_ITENS) : [];
@@ -509,25 +510,62 @@ async function vencidasDoTitulo(titulo, hoje) {
   return l.map((i) => ({ parcela: String(i.installmentId), numero: i.installmentNumber || null, vencimento: String(i.dueDate || "").slice(0, 10), valor: valorParcela(i) }));
 }
 
+/* 11/12/2026: promessa de pagamento registrada pelo operador nas ocorrências (customer_notes). Antes de propor o boleto
+   da vencida: promessa ativa (data de hoje em diante) segura a proposta até a data; promessa quebrada ou vencida vai
+   junto como contexto. Mesmas regras da ficha (js/nucleo/app.js): ignora Cancelada; nota de outro título não vale. */
+const somaDiasIso = (iso, n) => { const d = new Date(String(iso).slice(0, 10) + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+async function promessaDoCliente(clienteId, titulo, hoje) {
+  if (!clienteId) return null;
+  const { supabaseAdmin } = require("../../lib/supabase-admin");
+  const r = await supabaseAdmin().from("customer_notes")
+    .select("promise_date, promise_status, status, receivable_bill_id, author, canal, text, date")
+    .eq("customer_id", String(clienteId)).gte("promise_date", somaDiasIso(hoje, -30))
+    .order("date", { ascending: false }).limit(30);
+  if (r.error) throw new Error("ocorrências: " + r.error.message);
+  const L = (r.data || []).filter((n) => n.promise_date && String(n.status || "") !== "Cancelada"
+    && (!n.receivable_bill_id || String(n.receivable_bill_id) === String(titulo)));
+  const forma = (n, ativa) => ({ data: String(n.promise_date).slice(0, 10), status: n.promise_status || "", autor: String(n.author || ""), canal: String(n.canal || ""),
+    texto: String(n.text || "").replace(/\s+/g, " ").trim().slice(0, 140), ativa, quebrada: !ativa });
+  const fechada = (n) => n.promise_status === "Cumprido" || n.promise_status === "Quebrado";
+  const ativa = L.filter((n) => !fechada(n) && String(n.promise_date).slice(0, 10) >= hoje).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  if (ativa) return forma(ativa, true);
+  const quebrada = L.filter((n) => n.promise_status === "Quebrado" || (n.promise_status !== "Cumprido" && String(n.promise_date).slice(0, 10) < hoje))[0];
+  return quebrada ? forma(quebrada, false) : null;
+}
+
 /** Grava a pendência (sem gerar nada no Sienge) para o OK do administrador. */
 async function criarPendenciaVencida(linha, vencidas, hoje) {
   const id = String(linha.titulo) + "_" + String(linha.parcela);
   const ja = await lerDoc("remessa_avulsa_envios/" + id);
   if (ja && (ja.status === "enviado" || ja.status === "aguardando_ok" || ja.status === "descartado")) return ja.status;
   const v = vencimentoDaVencida(vencidas[0].vencimento, hoje);
+  let promessa = null;
+  try { promessa = await promessaDoCliente(linha.clienteId, linha.titulo, hoje); }
+  catch (e) { console.warn("[remessa-avulsa] promessa " + linha.titulo + ": " + e.message); }
+  // A promessa que segurava a proposta passou da data: entra como "não cumprida".
+  if (!promessa && ja && ja.status === "promessa_ativa" && ja.promessa) promessa = Object.assign({}, ja.promessa, { ativa: false, quebrada: true });
+  const status = v.fora ? "fora_regra" : promessa && promessa.ativa ? "promessa_ativa" : "aguardando_ok";
   await gravarDoc("remessa_avulsa_envios/" + id, {
     dia: hoje, titulo: String(linha.titulo), parcela: String(linha.parcela), clienteId: String(linha.clienteId || ""), cliente: linha.cliente || "",
-    vencimento: linha.vencimento || "", status: v.fora ? "fora_regra" : "aguardando_ok", tipo: "vencida", em: new Date().toISOString(), por: "batimento-automatico",
-    vencidas, atrasoDias: v.atraso, vencimentoProposto: v.vencimento || "", erro: v.fora || "",
+    vencimento: linha.vencimento || "", status, tipo: "vencida", em: new Date().toISOString(), por: "batimento-automatico",
+    vencidas, atrasoDias: v.atraso, vencimentoProposto: v.vencimento || "", erro: v.fora || "", promessa: promessa || null,
     linha: { titulo: linha.titulo, parcela: linha.parcela, clienteId: linha.clienteId, cliente: linha.cliente, empreendimento: linha.empreendimento, unidade: linha.unidade,
       vencimento: linha.vencimento, empresaId: linha.empresaId, empresa: linha.empresa, conta: linha.conta, cc: linha.cc }
   });
-  return v.fora ? "fora_regra" : "aguardando_ok";
+  return status;
+}
+
+/** Promessa ativa: o administrador decide propor o boleto mesmo assim (vira aguardando_ok). */
+async function proporVencida(id, por) {
+  const doc = await lerDoc("remessa_avulsa_envios/" + id);
+  if (!doc || doc.status !== "promessa_ativa") throw Object.assign(new Error("Este envio não está segurado por promessa."), { http: 409 });
+  await gravarDoc("remessa_avulsa_envios/" + id, Object.assign({}, doc, { status: "aguardando_ok", propostoPor: por, propostoEm: new Date().toISOString() }));
+  return { ok: true, status: "aguardando_ok" };
 }
 
 async function descartarVencida(id, por, motivo) {
   const doc = await lerDoc("remessa_avulsa_envios/" + id);
-  if (!doc || doc.status !== "aguardando_ok") throw Object.assign(new Error("Este envio não está aguardando OK."), { http: 409 });
+  if (!doc || (doc.status !== "aguardando_ok" && doc.status !== "promessa_ativa")) throw Object.assign(new Error("Este envio não está aguardando OK."), { http: 409 });
   await gravarDoc("remessa_avulsa_envios/" + id, Object.assign({}, doc, { status: "descartado", decididoPor: por, decididoEm: new Date().toISOString(), erro: motivo || "Não enviado pelo administrador." }));
   return { ok: true, status: "descartado" };
 }
@@ -538,6 +576,11 @@ async function enviarVencida(id, opts) {
   if (!doc || doc.status !== "aguardando_ok") throw Object.assign(new Error("Este envio não está aguardando OK (pode já ter sido decidido)."), { http: 409 });
   const it = Object.assign({}, doc.linha || {});
   const hoje = agoraDia();
+  // Promessa registrada depois da proposta: pergunta antes (forcar = o administrador confirmou).
+  if (!opts.forcar && !doc.boletoGeradoEm) {
+    let p = null; try { p = await promessaDoCliente(it.clienteId, it.titulo, hoje); } catch (e) { console.warn("[remessa-avulsa] promessa " + it.titulo + ": " + e.message); }
+    if (p && p.ativa) throw Object.assign(new Error("O operador registrou promessa de pagamento para " + p.data.split("-").reverse().join("/") + (p.autor ? " (" + p.autor + ")" : "") + "."), { http: 409, promessa: p });
+  }
   const vencidas = await vencidasDoTitulo(it.titulo, hoje);
   if (!vencidas.length) throw Object.assign(new Error("O cliente já não tem parcela vencida em aberto: nada a enviar. A parcela do mês volta para o fluxo normal."), { http: 409 });
   const v = vencimentoDaVencida(vencidas[0].vencimento, hoje);
@@ -590,6 +633,9 @@ module.exports.PADRAO_VENCIDA = PADRAO_VENCIDA;
 module.exports.vencimentoDaVencida = vencimentoDaVencida;
 module.exports.vencidasDoTitulo = vencidasDoTitulo;
 module.exports.criarPendenciaVencida = criarPendenciaVencida;
+module.exports.promessaDoCliente = promessaDoCliente;
+module.exports.proporVencida = proporVencida;
+module.exports.enviarVencida = enviarVencida;
 module.exports.PADRAO = PADRAO;
 module.exports.enviarItens = enviarItens;
 module.exports.agoraDia = agoraDia;
