@@ -1019,6 +1019,11 @@ function criarOrionAnalise(cfg) {
         const ctx = ch.ctx;
         ctx.save();
         ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+        // quando os dois rótulos do mês encostam (valores de 4 dígitos no notebook), afasta cada um para o seu lado
+        const txt = (k, i) => Math.round(ch.data.datasets[k].data[i] || 0).toLocaleString("pt-BR");
+        const larg = (k, i) => { ctx.font = (k === 0 ? "600 " : "") + "10px sans-serif"; return ctx.measureText(txt(k, i)).width; };
+        const m0 = ch.getDatasetMeta(0).data, m1 = ch.getDatasetMeta(1).data;
+        const desl = m0.map((b, i) => { const c = m1[i]; if (!c) return 0; const folga = (c.x - b.x) - (larg(0, i) + larg(1, i)) / 2; return folga < 3 && Math.abs(b.y - c.y) < 13 ? (3 - folga) / 2 : 0; });
         ch.data.datasets.forEach((ds, k) => {
           const meta = ch.getDatasetMeta(k);
           if (meta.hidden) return;
@@ -1030,7 +1035,7 @@ function criarOrionAnalise(cfg) {
             ctx.font = (k === 0 ? "600 " : "") + fonte + "px sans-serif";
             if (ctx.measureText(txt).width > bar.width * 2.2) return;
             ctx.fillStyle = k === 0 ? (s.dentro(i) ? "#105436" : "#10543680") : (s.dentro(i) ? "#64748b" : "#64748b80");
-            ctx.fillText(txt, bar.x, bar.y - 2);
+            ctx.fillText(txt, bar.x + (k === 0 ? -desl[i] : desl[i]), bar.y - 2);
           });
         });
         ctx.restore();
@@ -1042,8 +1047,8 @@ function criarOrionAnalise(cfg) {
       data: {
         labels: M,
         datasets: [
-          { label: s.rotN, data: s.n, backgroundColor: s.n.map((_, i) => claro(real(i) ? "#1b8253" : "#9fd3b8", i)), borderColor: "#1b8253", borderWidth: s.n.map((_, i) => (real(i) ? 0 : 1)), borderDash: [3, 2], borderRadius: 3, maxBarThickness: 18 },
-          { label: s.rotR, data: s.r, backgroundColor: s.r.map((_, i) => claro("#b4b2a9", i)), borderRadius: 3, maxBarThickness: 18 }
+          { label: s.rotN, data: s.n, backgroundColor: s.n.map((_, i) => claro(real(i) ? "#1b8253" : "#9fd3b8", i)), borderColor: "#1b8253", borderWidth: s.n.map((_, i) => (real(i) ? 0 : 1)), borderDash: [3, 2], borderRadius: 3, maxBarThickness: 18, categoryPercentage: 0.92, barPercentage: 0.8 },
+          { label: s.rotR, data: s.r, backgroundColor: s.r.map((_, i) => claro("#b4b2a9", i)), borderRadius: 3, maxBarThickness: 18, categoryPercentage: 0.92, barPercentage: 0.8 }
         ]
       },
       options: {
