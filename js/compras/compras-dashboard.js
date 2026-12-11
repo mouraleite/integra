@@ -1,7 +1,8 @@
 /**
- * Compras · Dashboard.
- * Conta o documento pela data em que entrou no Sienge (registeredDate).
- * O prazo de pagamento é o vencimento menos a emissão, ponderado pelo valor.
+ * Compras · Dashboard de prazos das notas (11/12/2026).
+ * NFE, NFS e NFJ lançadas no mês (registeredDate) e nos 6 anteriores, por departamento:
+ * emissão → lançamento, emissão → 1º pagamento contra a política, e notas pagas antes do mínimo do calendário
+ * de Compras › Configurações. O cálculo fica em js/compras/compras-indicadores.js (o app usa o mesmo).
  */
 const ComprasDashboardApp = {
   state: {
@@ -14,6 +15,10 @@ const ComprasDashboardApp = {
     aviso: "",
     titles: [],
     deptKey: "",
+    mes: "",
+    grupo: "",
+    credor: "",
+    politica: null,
     updatedAt: null
   },
 
@@ -102,142 +107,94 @@ const ComprasDashboardApp = {
     style.id = "cdash-style";
     style.textContent = `
       .cdash { color: #334155; }
-      .cdash-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+      .cdash-top { display: flex; align-items: center; gap: 12px 16px; margin-bottom: 16px; flex-wrap: wrap; }
       .cdash-field { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; font-weight: 700; color: #64748b; }
-      .cdash-field select { height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; padding: 0 10px; font-size: 0.85rem; color: #334155; min-width: 180px; }
+      .cdash-field select, .cdash-acoes select { height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; padding: 0 10px; font-size: 0.85rem; color: #334155; min-width: 150px; }
+      .cdash-grupos, .cdash-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+      .cdash-chip { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 6px 12px; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+      .cdash-chip b { margin-left: 4px; color: #b91c1c; }
+      .cdash-chip.on { background: #105436; border-color: #105436; color: #fff; }
+      .cdash-chip.on b { color: #fff; }
       .cdash-side { display: flex; align-items: center; gap: 12px; margin-left: auto; }
       .cdash-when { font-size: 0.75rem; color: #94a3b8; }
-      .cdash-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 10px; }
-      .cdash-kpi { text-align: left; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
-      .cdash-kpi span { display: block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: #64748b; }
-      .cdash-kpi strong { display: block; font-size: 1.65rem; font-weight: 650; color: #0f172a; line-height: 1.15; margin-top: 4px; }
-      .cdash-kpi em { display: block; margin-top: 4px; font-style: normal; font-size: 0.78rem; color: #64748b; }
-      .cdash-cap { font-size: 0.75rem; color: #94a3b8; margin: 0 0 14px; }
-      .cdash-block h3 { text-align: center; font-size: 0.95rem; font-weight: 600; color: #64748b; margin: 8px 0 10px; }
-      .cdash-bars { display: flex; align-items: flex-end; gap: 6px; height: 168px; }
-      .cdash-bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 0; height: 100%; }
-      .cdash-bar b { font-size: 0.68rem; color: #475569; font-weight: 650; }
-      .cdash-bar .col { width: 70%; background: #6b7280; border-radius: 1px 1px 0 0; margin-top: 3px; }
-      .cdash-bar small, .cdash-bar em { font-size: 0.68rem; color: #64748b; font-style: normal; line-height: 1.15; }
-      .cdash-bar em { min-height: 0.8rem; }
-      .cdash-area { width: 100%; height: 180px; display: block; }
-      .cdash-gauge-wrap { text-align: center; }
-      .cdash-gauge-wrap h3 { margin: 0; font-size: 0.95rem; color: #64748b; font-weight: 600; }
-      .cdash-gauge-wrap p { margin: 2px 0 0; font-size: 0.78rem; color: #94a3b8; }
-      .cdash-gauge { width: min(100%, 340px); height: auto; }
-      .cdash-gauge-num { font-size: 2rem; font-weight: 650; fill: #334155; }
-      .cdash-gauge-sub { font-size: 0.72rem; fill: #94a3b8; }
-      .cdash-table-wrap { max-height: 420px; overflow: auto; border-top: 1px solid #e2e8f0; }
+      .cdash-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+      .cdash-card { text-align: left; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; padding: 14px 16px; cursor: pointer; font: inherit; color: inherit; }
+      .cdash-card.on { border-color: #105436; box-shadow: 0 0 0 2px rgba(16,84,54,.15); }
+      .cdash-card-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+      .cdash-card-top b { font-size: 1.15rem; color: #0f172a; }
+      .cdash-card-top span { font-size: 0.75rem; color: #64748b; }
+      .cdash-card-lin { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 6px 0; border-top: 1px solid #f1f5f9; font-size: 0.8rem; color: #64748b; }
+      .cdash-card-lin strong { font-size: 1.2rem; color: #0f172a; font-weight: 650; white-space: nowrap; }
+      .cdash-card-lin strong small { font-size: 0.7rem; color: #94a3b8; font-weight: 500; }
+      .cdash-card-lin.bom strong { color: #15803d; }
+      .cdash-card-lin.atencao strong { color: #b45309; }
+      .cdash-card-lin.ruim strong { color: #b91c1c; }
+      .cdash-card-pe { margin-top: 6px; font-size: 0.78rem; color: #15803d; font-weight: 600; }
+      .cdash-card-pe.ruim { color: #b91c1c; }
+      .cdash-bloco { border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; padding: 14px 16px; margin-bottom: 14px; }
+      .cdash-bloco-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+      .cdash-bloco h3 { margin: 0; font-size: 0.95rem; font-weight: 650; color: #334155; }
+      .cdash-bloco h3 span { display: inline-block; margin-left: 6px; background: #fee2e2; color: #b91c1c; border-radius: 999px; padding: 1px 9px; font-size: 0.78rem; }
+      .cdash-acoes { display: flex; gap: 8px; align-items: center; }
+      .cdash-leg { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.76rem; color: #475569; }
+      .cdash-leg i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+      .cdash-leg i.tr { background: repeating-linear-gradient(90deg, #64748b 0 5px, transparent 5px 9px); }
+      .cdash-chart { width: 100%; height: auto; display: block; }
+      .cdash-ax { font-size: 11px; fill: #94a3b8; }
+      .cdash-tab summary { cursor: pointer; font-size: 0.78rem; color: #64748b; margin-top: 4px; }
+      .cdash-table-wrap { max-height: 460px; overflow: auto; }
       .cdash-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-      .cdash-table th { text-align: left; font-weight: 600; color: #64748b; padding: 8px 6px; position: sticky; top: 0; background: #fff; }
+      .cdash-table th { text-align: left; font-weight: 600; color: #64748b; padding: 8px 6px; position: sticky; top: 0; background: #fff; border-bottom: 1px solid #e2e8f0; }
       .cdash-table th.num, .cdash-table td.num { text-align: right; }
-      .cdash-table td { padding: 5px 6px; border-top: 1px solid #f1f5f9; }
+      .cdash-table td { padding: 6px; border-top: 1px solid #f1f5f9; vertical-align: top; }
+      .cdash-table td.ruim { color: #b91c1c; font-weight: 650; }
       .cdash-table tr.total td { font-weight: 750; border-top: 1px solid #cbd5e1; }
-      .cdash-time { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
-      .cdash-time i { display: block; height: 14px; background: #f43f5e; border-radius: 2px; min-width: 2px; }
+      .cdash-sub { display: block; color: #94a3b8; font-size: 0.72rem; }
+      .cdash-ok { margin: 6px 0 2px; color: #15803d; font-weight: 600; font-size: 0.85rem; }
+      .cdash-cap { font-size: 0.75rem; color: #94a3b8; margin: 0 0 10px; }
       .cdash-msg { padding: 28px 8px; text-align: center; color: #64748b; }
       .cdash-load { padding: 36px 0; }
       .cdash-btn { height: 36px; border: 1px solid #105436; background: #105436; color: #fff; border-radius: 6px; font-weight: 700; padding: 0 14px; cursor: pointer; }
-      @media (max-width: 800px) { .cdash-kpis { grid-template-columns: 1fr; } }
+      .cdash-btn.sec { background: #fff; color: #105436; }
+      @media (max-width: 900px) { .cdash-cards { grid-template-columns: 1fr; } }
     `;
     document.head.appendChild(style);
   },
 
-  deptOf(bill) {
-    const list = Array.isArray(bill && bill.departamentsCosts) ? bill.departamentsCosts : [];
-    return list.map((dep) => {
-      const id = dep && (dep.id != null ? dep.id : (dep.departmentId != null ? dep.departmentId : dep.departamentId));
-      return {
-        id: id != null ? String(id) : "",
-        name: String((dep && dep.name) || "").trim()
-      };
-    }).filter((d) => d.id || d.name);
-  },
-
-  tipoNota(code, name) {
-    const c = this.fold(code).replace(/[^A-Z0-9]/g, "");
-    const n = this.fold(name);
-    if (c.indexOf("NFSE") === 0 || c === "NFS" || c.indexOf("NFS") === 0 || n.indexOf("SERVIC") >= 0) return "NFS";
-    if (c.indexOf("NFE") === 0 || (n.indexOf("ELETRON") >= 0 && n.indexOf("SERVIC") < 0)) return "NFE";
-    return "";
-  },
-
+  /* Linhas do Sienge → parcelas (js/compras/compras-indicadores.js). */
   collect(payload, bag) {
-    const bills = (payload && payload.data) || (Array.isArray(payload) ? payload : []);
-    (bills || []).forEach((bill) => {
-      if (!bill || bill.billId == null) return;
-      const doc = String(bill.documentIdentificationId || "").trim().toUpperCase();
-      const nome = String(bill.documentIdentificationName || "").trim();
-      const amount = Number(bill.originalAmount != null ? bill.originalAmount : (bill.balanceAmount != null ? bill.balanceAmount : bill.amount));
-      bag.push({
-        id: String(bill.billId),
-        parcela: bill.installmentId != null ? String(bill.installmentId) : "",
-        doc: doc || "—",
-        tipo: this.tipoNota(doc, nome),
-        issue: this.isoDate(bill.issueDate),
-        registered: this.isoDate(bill.registeredDate),
-        due: this.isoDate(bill.dueDate),
-        amount: Number.isFinite(amount) ? amount : 0,
-        depts: this.deptOf(bill)
-      });
+    const I = window.ComprasIndicadores;
+    this.payloadRows(payload).forEach((bill) => {
+      const r = I.linhaDoTitulo(bill);
+      if (r) bag.push(r);
     });
   },
 
   dedupe(rows) {
-    const map = new Map();
-    rows.forEach((row) => {
-      const key = row.id + "|" + row.parcela + "|" + row.due;
-      const prev = map.get(key);
-      if (!prev) {
-        map.set(key, {
-          id: row.id,
-          parcela: row.parcela,
-          doc: row.doc,
-          tipo: row.tipo,
-          issue: row.issue,
-          registered: row.registered,
-          due: row.due,
-          amount: row.amount,
-          depts: row.depts.slice()
-        });
-        return;
-      }
-      if (!prev.issue && row.issue) prev.issue = row.issue;
-      if (!prev.registered && row.registered) prev.registered = row.registered;
-      if (row.registered && prev.registered && row.registered < prev.registered) prev.registered = row.registered;
-      if (!prev.due && row.due) prev.due = row.due;
-      if (!prev.tipo && row.tipo) prev.tipo = row.tipo;
-      if (!(prev.amount > 0) && row.amount > 0) prev.amount = row.amount;
-      row.depts.forEach((d) => {
-        const mark = d.id + "|" + this.fold(d.name);
-        if (!prev.depts.some((x) => (x.id + "|" + this.fold(x.name)) === mark)) prev.depts.push(d);
-      });
-    });
-    return [...map.values()].map((row) => {
-      row.prazo = this.dayDiff(row.issue, row.due);
-      return row;
-    });
+    return window.ComprasIndicadores.juntarParcelas(rows);
   },
 
   payloadRows(payload) {
     return (payload && payload.data) || (Array.isArray(payload) ? payload : []);
   },
 
-  CACHE: "compras_dashboard_cache",
+  CACHE: "compras_dashboard_cache_v2",
   LOOKBACK: 400,
 
-  /* Últimos 30 dias saem da API. O que é anterior já está na nuvem. */
+  /* Últimos 90 dias saem da API (pegam os pagamentos novos). O que é anterior já está na nuvem.
+     O histórico começa no 1º dia de 7 meses atrás (mês atual + 6 anteriores). */
   corte() {
     const today = this.isoToday();
-    const apiFrom = this.addDays(today, -29);
-    return { today, apiFrom, histEnd: this.addDays(apiFrom, -1), anoIni: "2025-01-01" };
+    const apiFrom = this.addDays(today, -89);
+    return { today, apiFrom, histEnd: this.addDays(apiFrom, -1), anoIni: this.shiftMonth(today, -7) };
   },
 
   compactar(row) {
     return [
-      row.id, row.parcela || "", row.doc || "", row.tipo || "",
+      row.id, row.parcela || "", row.doc || "", row.docNome || "",
       row.issue || "", row.registered || "", row.due || "", Number(row.amount) || 0,
-      (row.depts || []).map((d) => (d.id || "") + "\t" + (d.name || "")).join("\n")
+      (row.depts || []).map((d) => (d.id || "") + "\t" + (d.name || "")).join("\n"),
+      row.credor || "", row.pago1 || "", row.saldo == null ? null : row.saldo, row.numero || ""
     ];
   },
 
@@ -251,12 +208,16 @@ const ComprasDashboardApp = {
       id: String(a[0]),
       parcela: String(a[1] || ""),
       doc: String(a[2] || ""),
-      tipo: String(a[3] || ""),
+      docNome: String(a[3] || ""),
       issue: this.isoDate(a[4]),
       registered: this.isoDate(a[5]),
       due: this.isoDate(a[6]),
       amount: Number(a[7]) || 0,
-      depts
+      depts,
+      credor: String(a[9] || ""),
+      pago1: this.isoDate(a[10]),
+      saldo: a[11] == null ? null : Number(a[11]),
+      numero: String(a[12] || "")
     };
   },
 
@@ -406,9 +367,9 @@ const ComprasDashboardApp = {
       });
       if (!coberto || coberto < corte.histEnd) {
         const gapIni = coberto && coberto >= corte.anoIni ? this.addDays(coberto, 1) : corte.anoIni;
-        const rotulo = gapIni <= "2025-12-31"
-          ? "Buscando 2025 e o restante de 2026 no Sienge…"
-          : "Buscando o restante de 2026 no Sienge…";
+        const rotulo = !coberto
+          ? "Buscando os últimos 7 meses no Sienge…"
+          : "Buscando os meses que faltam no Sienge…";
         const bag = await this.buscarIntervalo(this.addDays(gapIni, -this.LOOKBACK), corte.histEnd, rotulo);
         const novos = this.dedupe(bag).filter((r) => r.registered >= gapIni && r.registered <= corte.histEnd);
         this.state.etapa = "Salvando o histórico na nuvem…";
@@ -423,20 +384,20 @@ const ComprasDashboardApp = {
         }
         historico = historico.filter((r) => r.registered < gapIni).concat(novos);
       }
-      this.state.etapa = "Buscando os últimos 30 dias…";
+      this.state.etapa = "Buscando os últimos 90 dias…";
       this.state.pct = 96;
       this.render();
       let frescos = [];
       try {
-        const bag = await this.buscarIntervalo(this.addDays(corte.apiFrom, -this.LOOKBACK), corte.today, "Buscando os últimos 30 dias…");
+        const bag = await this.buscarIntervalo(this.addDays(corte.apiFrom, -this.LOOKBACK), corte.today, "Buscando os últimos 90 dias…");
         frescos = this.dedupe(bag).filter((r) => r.registered >= corte.apiFrom && r.registered <= corte.today);
-        this.state.etapa = "Salvando os últimos 30 dias na nuvem…";
+        this.state.etapa = "Salvando os últimos 90 dias na nuvem…";
         this.state.pct = 98;
         this.render();
         await this.mesclar(frescos, corte.apiFrom, corte.today);
         await this.salvarMeta(corte.today);
       } catch (e) {
-        this.state.aviso = (e && e.message) ? e.message : "Não consegui atualizar os últimos 30 dias no Sienge.";
+        this.state.aviso = (e && e.message) ? e.message : "Não consegui atualizar os últimos 90 dias no Sienge.";
         frescos = [];
       }
       this.state.titles = this.dedupe(historico.concat(frescos));
@@ -452,36 +413,64 @@ const ComprasDashboardApp = {
     this.render();
   },
 
-  titleVisible(row) {
-    const access = this.access();
-    if (!access) return true;
-    const allowed = new Set(access.map((a) => String(a.id)));
-    return row.depts.some((d) => allowed.has(d.id) || allowed.has(this.fold(d.name)));
+  /* ---------- política e calendário ---------- */
+  async carregarPolitica() {
+    const I = window.ComprasIndicadores;
+    let raw = {};
+    try {
+      const fb = this.fb();
+      const snap = fb ? await fb.lerConfig(I.DOC, I.COLECAO) : null;
+      if (snap && snap.exists()) raw = snap.data() || {};
+    } catch (e) { raw = {}; }
+    this.state.politica = I.lerPolitica(raw);
+    this.render();
   },
 
-  titleInDept(row) {
+  politica() {
+    return this.state.politica || window.ComprasIndicadores.lerPolitica({});
+  },
+
+  prazo() {
+    let raw = "{}";
+    try { raw = localStorage.getItem("crm_compras_prazo_lancamento_v1") || "{}"; } catch (e) { raw = "{}"; }
+    return window.ComprasIndicadores.lerPrazo(raw);
+  },
+
+  /* ---------- recortes ---------- */
+  deptosAcesso() {
+    const app = window.ComprasPrevisoesApp;
+    const u = app && typeof app.sessionUser === "function" ? app.sessionUser() : null;
+    const base = this.access();
+    if (!base) return null;
+    // Perfis da lista de diretoria (Configurações) veem todos.
+    const vis = window.ComprasIndicadores.deptosVisiveis(u || {}, this.politica());
+    if (!vis) return null;
+    return base;
+  },
+
+  docsTodos() {
+    const I = window.ComprasIndicadores;
+    const access = this.deptosAcesso();
+    const lista = access ? access.map((a) => ({ id: String(a.id), name: this.fold(a.name || a.id) })) : null;
+    const docs = I.documentos(this.state.titles || [], this.politica(), this.prazo());
     const key = String(this.state.deptKey || "");
-    if (!key) return true;
-    const folded = this.fold(key);
-    return row.depts.some((d) => d.id === key || this.fold(d.id) === folded || this.fold(d.name) === folded);
+    const kf = this.fold(key);
+    return docs.filter((d) => I.noDepto(d, lista)
+      && (!key || d.depts.some((x) => x.id === key || this.fold(x.id) === kf || this.fold(x.name) === kf)));
   },
 
-  scoped() {
-    const win = this.windows();
-    return (this.state.titles || []).filter((row) =>
-      row.registered && row.registered >= win.histStart && row.registered <= win.today
-      && this.titleVisible(row) && this.titleInDept(row)
-    );
+  mesesJanela() {
+    return window.ComprasIndicadores.meses(this.state.mes || this.isoToday().slice(0, 7), 6);
   },
 
   deptOptions() {
-    const access = this.access();
+    const access = this.deptosAcesso();
     if (Array.isArray(access)) {
       return access.map((a) => ({ id: String(a.id), label: a.label || a.name || a.id }));
     }
     const map = new Map();
     (this.state.titles || []).forEach((row) => {
-      row.depts.forEach((d) => {
+      (row.depts || []).forEach((d) => {
         const id = d.id || this.fold(d.name);
         if (!id || map.has(id)) return;
         map.set(id, d.name || d.id);
@@ -492,85 +481,168 @@ const ComprasDashboardApp = {
       .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
   },
 
-  pmp(rows) {
-    const porDoc = new Map();
-    (rows || []).forEach((row) => {
-      if (row.prazo == null || !Number.isFinite(row.prazo)) return;
-      if (!porDoc.has(row.id)) porDoc.set(row.id, { dias: [], amount: 0 });
-      const item = porDoc.get(row.id);
-      item.dias.push(row.prazo);
-      if (row.amount > item.amount) item.amount = row.amount;
-    });
-    let peso = 0;
-    let soma = 0;
-    const soltos = [];
-    porDoc.forEach((item) => {
-      const medio = item.dias.reduce((a, b) => a + b, 0) / item.dias.length;
-      if (item.amount > 0.009) {
-        peso += item.amount;
-        soma += item.amount * medio;
-      } else soltos.push(medio);
-    });
-    if (peso > 0.009) return soma / peso;
-    if (!soltos.length) return null;
-    return soltos.reduce((a, b) => a + b, 0) / soltos.length;
+  nomeMes(ym, curto) {
+    const n = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+    const m = n[Number(ym.slice(5, 7)) - 1] || "";
+    return curto ? m + "/" + ym.slice(2, 4) : m + "/" + ym.slice(0, 4);
   },
 
-  documentos(rows) {
-    return new Set((rows || []).map((r) => r.id)).size;
+  fmtBrl(v) {
+    return "R$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   },
 
-  doTipo(rows, tipo) {
-    return (rows || []).filter((r) => r.tipo === tipo);
+  /* Verde: até a política; amarelo: até 20% abaixo; vermelho: abaixo disso. */
+  corPrazo(pag, pol) {
+    if (pag == null || pol == null) return "";
+    if (pag >= pol) return "bom";
+    return pag >= pol * 0.8 ? "atencao" : "ruim";
   },
 
-  deptRows(rows) {
-    const map = new Map();
-    (rows || []).forEach((row) => {
-      const depts = row.depts.length ? row.depts : [{ id: "", name: "Sem departamento" }];
-      depts.forEach((d) => {
-        const id = d.id || this.fold(d.name) || "sem";
-        if (!map.has(id)) map.set(id, { nome: (d.name || d.id || "Sem departamento").toUpperCase(), rows: [] });
-        map.get(id).rows.push(row);
+  /* ---------- pedaços da tela ---------- */
+  cardsHtml(docsMes) {
+    const I = window.ComprasIndicadores;
+    const pol = this.politica();
+    return '<div class="cdash-cards">' + I.GRUPOS.map((g) => {
+      const r = I.resumo(docsMes.filter((d) => d.grupo === g));
+      const alvo = pol.grupos[g].prazo;
+      const cor = this.corPrazo(r.pag, alvo);
+      const on = this.state.grupo === g ? " on" : "";
+      return '<button type="button" class="cdash-card' + on + '" data-grupo="' + g + '">'
+        + '<div class="cdash-card-top"><b>' + g + '</b><span>' + this.fmtInt(r.n) + ' doc. · ' + this.esc(this.fmtBrl(r.valor)) + "</span></div>"
+        + '<div class="cdash-card-lin"><span>Emissão → lançamento</span><strong>' + this.fmtDays(r.lanc) + (r.lanc == null ? "" : " d") + "</strong></div>"
+        + '<div class="cdash-card-lin ' + cor + '"><span>Emissão → 1º pagamento</span><strong>' + this.fmtDays(r.pag) + (r.pag == null ? "" : " d") + ' <small>política ' + alvo + " d</small></strong></div>"
+        + '<div class="cdash-card-pe' + (r.antes ? " ruim" : "") + '">' + (r.antes ? "⚠ " + this.fmtInt(r.antes) + " pago" + (r.antes > 1 ? "s" : "") + " antes do mínimo" : "✓ Nenhum pago antes do mínimo")
+        + (r.dentroPct != null ? " · " + Math.round(r.dentroPct) + "% dentro da política" : "") + "</div>"
+        + "</button>";
+    }).join("") + "</div>";
+  },
+
+  /* Linhas dos dois prazos médios nos 7 meses (um eixo só, em dias), com a linha da política do grupo. */
+  graficoHtml(docs) {
+    const I = window.ComprasIndicadores;
+    const meses = this.mesesJanela();
+    const g = this.state.grupo;
+    const base = g ? docs.filter((d) => d.grupo === g) : docs;
+    const pontos = meses.map((m) => I.resumo(base.filter((d) => d.mes === m)));
+    const alvo = g ? this.politica().grupos[g].prazo : null;
+    const vals = [];
+    pontos.forEach((p) => { if (p.lanc != null) vals.push(p.lanc); if (p.pag != null) vals.push(p.pag); });
+    if (alvo != null) vals.push(alvo);
+    if (!vals.length) return "";
+    const W = 900, H = 230, L = 36, R = 16, T = 14, B = 30;
+    const max = Math.max(10, Math.ceil(Math.max.apply(null, vals) / 10) * 10);
+    const x = (i) => L + (W - L - R) * (meses.length === 1 ? 0.5 : i / (meses.length - 1));
+    const y = (v) => T + (H - T - B) * (1 - v / max);
+    const serie = (campo, cor, nome) => {
+      let d = "", pts = "";
+      pontos.forEach((p, i) => {
+        const v = p[campo];
+        if (v == null) return;
+        d += (d ? " L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1);
+        pts += '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="4" fill="' + cor + '" stroke="#fff" stroke-width="2"><title>'
+          + this.esc(nome + " · " + this.nomeMes(meses[i]) + ": " + this.fmtDays(v) + " dias (" + p.n + " doc.)") + "</title></circle>";
       });
-    });
-    return [...map.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+      return '<path d="' + d + '" fill="none" stroke="' + cor + '" stroke-width="2" stroke-linejoin="round"/>' + pts;
+    };
+    let grade = "";
+    for (let v = 0; v <= max; v += max / 4) {
+      grade += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#eef2f6"/>'
+        + '<text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end" class="cdash-ax">' + Math.round(v) + "</text>";
+    }
+    const rot = meses.map((m, i) => '<text x="' + x(i) + '" y="' + (H - 10) + '" text-anchor="middle" class="cdash-ax">' + this.nomeMes(m, true) + "</text>").join("");
+    const linhaAlvo = alvo != null
+      ? '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(alvo) + '" y2="' + y(alvo) + '" stroke="#64748b" stroke-dasharray="5 4"/>'
+        + '<text x="' + (W - R) + '" y="' + (y(alvo) - 5) + '" text-anchor="end" class="cdash-ax">política ' + alvo + " d</text>"
+      : "";
+    return '<div class="cdash-bloco"><div class="cdash-bloco-cab"><h3>Prazos médios nos últimos 7 meses' + (g ? " · " + g : " · todos os tipos") + "</h3>"
+      + '<div class="cdash-leg"><span><i style="background:#257de0"></i>Emissão → lançamento</span><span><i style="background:#f47230"></i>Emissão → 1º pagamento</span>'
+      + (alvo != null ? '<span><i class="tr"></i>Política</span>' : "") + "</div></div>"
+      + '<svg class="cdash-chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Prazos médios por mês">' + grade + linhaAlvo
+      + serie("lanc", "#257de0", "Emissão → lançamento") + serie("pag", "#f47230", "Emissão → 1º pagamento") + rot + "</svg>"
+      + '<details class="cdash-tab"><summary>Ver em tabela</summary><table class="cdash-table"><thead><tr><th>Mês</th><th class="num">Documentos</th><th class="num">Lançamento (d)</th><th class="num">1º pagamento (d)</th><th class="num">Antes do mínimo</th></tr></thead><tbody>'
+      + pontos.map((p, i) => "<tr><td>" + this.nomeMes(meses[i]) + '</td><td class="num">' + this.fmtInt(p.n) + '</td><td class="num">' + this.fmtDays(p.lanc) + '</td><td class="num">' + this.fmtDays(p.pag) + '</td><td class="num">' + this.fmtInt(p.antes) + "</td></tr>").join("")
+      + "</tbody></table></details></div>";
   },
 
-  tabelaHtml(rows) {
-    const linhas = this.deptRows(rows);
-    const cel = (lista, tipo) => {
-      const parte = this.doTipo(lista, tipo);
-      return '<td class="num">' + this.fmtInt(this.documentos(parte)) + '</td><td class="num">' + this.fmtDays(this.pmp(parte)) + "</td>";
-    };
-    const corpo = linhas.map((l) =>
-      "<tr><td>" + this.esc(l.nome) + "</td>" + cel(l.rows, "NFE") + cel(l.rows, "NFS") + "</tr>"
-    ).join("");
-    const total = '<tr class="total"><td>Total</td>' + cel(rows, "NFE") + cel(rows, "NFS") + "</tr>";
-    return '<div class="cdash-table-wrap"><table class="cdash-table"><thead><tr>'
-      + '<th>Departamento</th><th class="num">NFe</th><th class="num">PMP NFe</th><th class="num">NFS</th><th class="num">PMP NFS</th>'
-      + "</tr></thead><tbody>" + corpo + total + "</tbody></table></div>";
+  deptHtml(docsMes) {
+    const I = window.ComprasIndicadores;
+    const g = this.state.grupo;
+    const base = g ? docsMes.filter((d) => d.grupo === g) : docsMes;
+    const linhas = I.porDepartamento(base).map((dp) => Object.assign({ nome: dp.nome }, I.resumo(dp.docs)))
+      .sort((a, b) => b.antes - a.antes || (a.dentroPct == null ? 101 : a.dentroPct) - (b.dentroPct == null ? 101 : b.dentroPct) || a.nome.localeCompare(b.nome, "pt-BR"));
+    if (!linhas.length) return "";
+    const t = I.resumo(base);
+    const cel = (r) => '<td class="num">' + this.fmtInt(r.n) + '</td><td class="num">' + this.fmtDays(r.lanc) + '</td><td class="num">' + this.fmtDays(r.pag)
+      + '</td><td class="num">' + (r.dentroPct == null ? "—" : Math.round(r.dentroPct) + "%") + '</td><td class="num' + (r.antes ? " ruim" : "") + '">' + this.fmtInt(r.antes) + "</td>";
+    return '<div class="cdash-bloco"><div class="cdash-bloco-cab"><h3>Por departamento · ' + this.nomeMes(this.state.mes) + (g ? " · " + g : "") + "</h3></div>"
+      + '<div class="cdash-table-wrap"><table class="cdash-table"><thead><tr><th>Departamento</th><th class="num">Documentos</th><th class="num">Emissão → lançamento (d)</th><th class="num">Emissão → 1º pagamento (d)</th><th class="num">Dentro da política</th><th class="num">Pagos antes do mínimo</th></tr></thead><tbody>'
+      + linhas.map((r) => "<tr><td>" + this.esc(r.nome) + "</td>" + cel(r) + "</tr>").join("")
+      + '<tr class="total"><td>Total</td>' + cel(t) + "</tr></tbody></table></div></div>";
+  },
+
+  foraDoProcedimento(docsMes) {
+    const g = this.state.grupo;
+    return docsMes.filter((d) => d.antes && (!g || d.grupo === g))
+      .sort((a, b) => b.diasAntes - a.diasAntes || (a.pago1 < b.pago1 ? 1 : -1));
+  },
+
+  listaHtml(docsMes) {
+    const todos = this.foraDoProcedimento(docsMes);
+    const cred = this.state.credor;
+    const rank = new Map();
+    todos.forEach((d) => { const k = d.credor || "—"; rank.set(k, (rank.get(k) || 0) + 1); });
+    const top = [...rank.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR"));
+    const vis = cred ? todos.filter((d) => (d.credor || "—") === cred) : todos;
+    const chips = top.slice(0, 8).map(([k, n]) => '<button type="button" class="cdash-chip' + (k === cred ? " on" : "") + '" data-credor="' + this.esc(k) + '">' + this.esc(k) + " <b>" + n + "</b></button>").join("");
+    const sel = '<select id="cdash-credor"><option value="">Todos os credores (' + top.length + ")</option>"
+      + top.map(([k, n]) => '<option value="' + this.esc(k) + '"' + (k === cred ? " selected" : "") + ">" + this.esc(k) + " (" + n + ")</option>").join("") + "</select>";
+    const dep = (d) => d.depts.map((x) => x.name || x.id).join(", ") || "—";
+    return '<div class="cdash-bloco"><div class="cdash-bloco-cab"><h3>Pagos antes do mínimo · ' + this.nomeMes(this.state.mes) + " <span>" + this.fmtInt(todos.length) + "</span></h3>"
+      + (todos.length ? '<div class="cdash-acoes">' + sel + '<button type="button" class="cdash-btn sec" id="cdash-csv">Exportar CSV</button></div>' : "") + "</div>"
+      + (todos.length ? '<div class="cdash-chips">' + chips + "</div>"
+        + '<div class="cdash-table-wrap"><table class="cdash-table"><thead><tr><th>Documento</th><th>Tipo</th><th>Credor</th><th>Departamento</th><th>Emissão</th><th>Lançamento</th><th>Mínimo</th><th>1º pagamento</th><th class="num">Dias antes</th><th class="num">Valor</th></tr></thead><tbody>'
+        + vis.map((d) => "<tr><td>" + this.esc(d.doc + (d.numero ? " " + d.numero : "")) + '<small class="cdash-sub">Título ' + this.esc(d.id) + "</small></td><td>" + d.grupo + "</td><td>" + this.esc(d.credor || "—") + "</td><td>" + this.esc(dep(d))
+          + "</td><td>" + this.fmtBr(d.issue) + "</td><td>" + this.fmtBr(d.registered) + "</td><td>" + this.fmtBr(d.minimo) + '</td><td class="ruim">' + this.fmtBr(d.pago1)
+          + '</td><td class="num ruim">' + this.fmtInt(d.diasAntes) + '</td><td class="num">' + this.esc(this.fmtBrl(d.valor)) + "</td></tr>").join("")
+        + "</tbody></table></div>"
+        : '<p class="cdash-ok">✓ Nenhuma nota paga antes do mínimo de 7 dias úteis neste mês.</p>')
+      + "</div>";
+  },
+
+  exportarCsv() {
+    const docs = this.foraDoProcedimento(this.docsTodos().filter((d) => d.mes === this.state.mes))
+      .filter((d) => !this.state.credor || (d.credor || "—") === this.state.credor);
+    const q = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+    const linhas = [["Título", "Documento", "Número", "Tipo", "Credor", "Departamento", "Emissão", "Lançamento", "Mínimo permitido", "1º pagamento", "Dias antes do mínimo", "Valor"].map(q).join(";")]
+      .concat(docs.map((d) => [d.id, d.doc, d.numero, d.grupo, d.credor, d.depts.map((x) => x.name || x.id).join(", "), this.fmtBr(d.issue), this.fmtBr(d.registered), this.fmtBr(d.minimo), this.fmtBr(d.pago1), d.diasAntes, String((d.valor || 0).toFixed(2)).replace(".", ",")].map(q).join(";")));
+    const blob = new Blob(["﻿" + linhas.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "pagos-antes-do-minimo-" + this.state.mes + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   },
 
   render() {
     const root = document.getElementById("compras-dashboard-root");
     if (!root) return;
     this.injectCss();
-    const win = this.windows();
+    if (!this.state.mes) this.state.mes = this.isoToday().slice(0, 7);
     const options = this.deptOptions();
-    const locked = Array.isArray(this.access()) && options.length <= 1;
+    const access = this.deptosAcesso();
+    const locked = Array.isArray(access) && options.length <= 1;
     if (locked && options[0]) this.state.deptKey = options[0].id;
     const known = new Set(options.map((o) => o.id));
     if (this.state.deptKey && !known.has(this.state.deptKey)) this.state.deptKey = "";
-    const select = '<select id="cdash-dept"' + (locked ? " disabled" : "") + ">"
+    const selDept = '<select id="cdash-dept"' + (locked ? " disabled" : "") + ">"
       + (locked ? "" : '<option value="">Todos</option>')
       + options.map((o) => '<option value="' + this.esc(o.id) + '"' + (o.id === this.state.deptKey ? " selected" : "") + ">" + this.esc(o.label) + "</option>").join("")
       + "</select>";
-    const hist = this.scoped();
-    const nfe = this.doTipo(hist, "NFE");
-    const nfs = this.doTipo(hist, "NFS");
+    const mesesSel = window.ComprasIndicadores.meses(this.isoToday().slice(0, 7), 6).slice().reverse();
+    const selMes = '<select id="cdash-mes">' + mesesSel.map((m) => '<option value="' + m + '"' + (m === this.state.mes ? " selected" : "") + ">" + this.nomeMes(m) + "</option>").join("") + "</select>";
+    const grupos = ["", "NFE", "NFS", "NFJ"].map((g) => '<button type="button" class="cdash-chip' + (this.state.grupo === g ? " on" : "") + '" data-grupo="' + g + '">' + (g || "Todos") + "</button>").join("");
     let body;
-    const access = this.access();
     if (this.state.loading) {
       const pct = Math.max(8, Math.min(96, Number(this.state.pct) || 12));
       body = '<div class="ml-load cdash-load"><div class="loading-spinner" aria-hidden="true"></div>'
@@ -580,33 +652,43 @@ const ComprasDashboardApp = {
       body = '<div class="cdash-msg">' + this.esc(this.state.error) + "</div>";
     } else if (Array.isArray(access) && !access.length) {
       body = '<div class="cdash-msg">Seu usuário não tem departamento cadastrado.</div>';
-    } else if (!hist.length) {
-      body = '<div class="cdash-msg">Nenhum documento inserido de ' + this.fmtBr(win.histStart) + " até " + this.fmtBr(win.today) + ".</div>";
     } else {
-      body = '<div class="cdash-kpis">'
-        + '<div class="cdash-kpi"><span>Documentos inseridos</span><strong>' + this.fmtInt(this.documentos(hist)) + "</strong><em>" + this.fmtBr(win.histStart) + " a " + this.fmtBr(win.today) + "</em></div>"
-        + '<div class="cdash-kpi"><span>NFe</span><strong>' + this.fmtInt(this.documentos(nfe)) + "</strong><em>Prazo médio " + this.fmtDays(this.pmp(nfe)) + " dias</em></div>"
-        + '<div class="cdash-kpi"><span>NFS</span><strong>' + this.fmtInt(this.documentos(nfs)) + "</strong><em>Prazo médio " + this.fmtDays(this.pmp(nfs)) + " dias</em></div></div>"
-        + '<p class="cdash-cap">Prazo: vencimento menos a emissão, ponderado pelo valor. Até ' + this.fmtBr(this.corte().histEnd) + ' a leitura é da nuvem. Os últimos 30 dias vêm do Sienge.</p>'
-        + (this.state.aviso ? '<p class="cdash-cap">' + this.esc(this.state.aviso) + "</p>" : "")
-        + this.tabelaHtml(hist);
+      const docs = this.docsTodos();
+      const docsMes = docs.filter((d) => d.mes === this.state.mes);
+      body = (docsMes.length ? this.cardsHtml(docsMes) : '<div class="cdash-msg">Nenhuma NFE, NFS ou NFJ lançada em ' + this.nomeMes(this.state.mes) + ".</div>")
+        + this.graficoHtml(docs)
+        + (docsMes.length ? this.deptHtml(docsMes) + this.listaHtml(docsMes) : "")
+        + '<p class="cdash-cap">Mês = data de lançamento no Sienge. Médias em dias corridos, ponderadas pelo valor. Mínimo permitido = lançamento + mínimo do dia da semana, pulando os dias '
+        + this.prazo().semDe + " a " + this.prazo().semAte + " do mês (Compras › Configurações). Política: NFE " + this.politica().grupos.NFE.prazo + " d, NFS " + this.politica().grupos.NFS.prazo + " d, NFJ " + this.politica().grupos.NFJ.prazo + " d após a emissão.</p>"
+        + (this.state.aviso ? '<p class="cdash-cap">' + this.esc(this.state.aviso) + "</p>" : "");
     }
     root.innerHTML = '<div class="cdash">'
-      + '<div class="cdash-top"><label class="cdash-field">Departamento ' + select + '</label>'
-      + '<div class="cdash-side"><span class="cdash-when">Atualizado em ' + this.esc(this.stamp(this.state.updatedAt)) + '</span>'
+      + '<div class="cdash-top"><label class="cdash-field">Mês ' + selMes + '</label><label class="cdash-field">Departamento ' + selDept + "</label>"
+      + '<div class="cdash-grupos">' + grupos + "</div>"
+      + '<div class="cdash-side"><span class="cdash-when">Atualizado em ' + this.esc(this.stamp(this.state.updatedAt)) + "</span>"
       + '<button type="button" class="cdash-btn" id="cdash-refresh">Atualizar</button></div></div>'
       + body + "</div>";
-    const dept = document.getElementById("cdash-dept");
-    if (dept) dept.addEventListener("change", () => {
-      this.state.deptKey = dept.value;
+    const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+    on("cdash-dept", "change", (e) => { this.state.deptKey = e.target.value; this.render(); });
+    on("cdash-mes", "change", (e) => { this.state.mes = e.target.value; this.state.credor = ""; this.render(); });
+    on("cdash-credor", "change", (e) => { this.state.credor = e.target.value; this.render(); });
+    on("cdash-refresh", "click", () => this.load());
+    on("cdash-csv", "click", () => this.exportarCsv());
+    root.querySelectorAll("[data-grupo]").forEach((b) => b.addEventListener("click", () => {
+      const g = b.getAttribute("data-grupo");
+      this.state.grupo = this.state.grupo === g ? "" : g;
       this.render();
-    });
-    const refresh = document.getElementById("cdash-refresh");
-    if (refresh) refresh.addEventListener("click", () => this.load());
+    }));
+    root.querySelectorAll("[data-credor]").forEach((b) => b.addEventListener("click", () => {
+      const k = b.getAttribute("data-credor");
+      this.state.credor = this.state.credor === k ? "" : k;
+      this.render();
+    }));
   },
 
   init() {
     this.state.inited = true;
+    if (!this.state.politica) this.carregarPolitica();
     this.render();
     if (!this.state.loaded && !this.state.loading) this.load();
   }

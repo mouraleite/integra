@@ -2901,7 +2901,11 @@ const ComprasPrevisoesApp = {
             <button type="button" class="btn btn-primary" onclick="ComprasPrevisoesApp.savePrazoConfig()">Salvar</button>
           </div>
         </div>
+        <div id="cpol-root"></div>
       </div>`;
+    if (window.ComprasPoliticaConfig) {
+      if (ComprasPoliticaConfig._est.pol) ComprasPoliticaConfig.pintar(); else ComprasPoliticaConfig.abrir();
+    }
     if (window.lucide) lucide.createIcons();
   },
 

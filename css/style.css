@@ -14880,3 +14880,25 @@ a.pc-arq:hover { border-color: #105436; }
 .acfg-sec { margin: 18px 0 6px; padding-top: 12px; border-top: 1px solid #e5e7eb; }
 .acfg-sec:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .acfg-sec b { display: block; font-size: 1rem; color: #0f172a; } .acfg-sec small { color: #64748b; }
+
+/* Compras › Configurações › Tipos de documento e prazos da política (11/12/2026) */
+.cpol { margin-top: 16px; }
+.cpol-tit { margin: 0 0 10px; font-size: 1rem; font-weight: 700; color: #0f172a; }
+.cpol-muted { color: #64748b; margin: 0; }
+.cpol-grupos { display: flex; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+.cpol-grupos label { display: flex; align-items: center; gap: 8px; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; font-size: 0.85rem; color: #475569; }
+.cpol-grupos label span { font-weight: 700; color: #0f172a; min-width: 34px; }
+.cpol-grupos input, .cpol-tab input[type="number"] { width: 70px; height: 32px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px; }
+.cpol-tab { max-height: 360px; overflow: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+.cpol-tab table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.cpol-tab th { position: sticky; top: 0; background: #f8fafc; text-align: left; padding: 8px 10px; color: #64748b; font-weight: 600; }
+.cpol-tab td { padding: 6px 10px; border-top: 1px solid #f1f5f9; vertical-align: middle; }
+.cpol-tab td small { display: block; color: #94a3b8; font-size: 0.74rem; }
+.cpol-tab .c { text-align: center; }
+.cpol-tab select { height: 32px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px; }
+.cpol-perfis { margin: 14px 0 4px; font-size: 0.85rem; color: #475569; }
+.cpol-perfis > div { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 4px; }
+.cpol-perfis label { display: flex; align-items: center; gap: 6px; }
+.cpol-perfis small { color: #94a3b8; }
+.cpol-msg { margin-right: auto; font-size: 0.84rem; color: #105436; font-weight: 600; }
+.cpol-tab input[type="number"] { width: 96px; }

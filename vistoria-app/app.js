@@ -39,7 +39,7 @@
     { id: "estoque", nome: "Estoque", icone: "🗺️", texto: "Lotes disponíveis, em reserva técnica e reservados",
       pode: (u, perms) => temAcao(perms, "sub_com_geral_estoque") || temAcao(perms, "sub_com_geral_dashboard") },
     // 10/12/2026: follow-up de Compras: pedidos autorizados no Sienge ainda sem nota. Quem tem algum menu de Compras.
-    { id: "compras", nome: "Compras", icone: "🛒", texto: "Pedidos de compra autorizados que ainda não receberam nota",
+    { id: "compras", nome: "Compras", icone: "🛒", texto: "Pendências da área e prazos das notas fiscais",
       pode: (u, perms) => ["sub_compras_geral_dashboard", "sub_compras_geral_controle_financeiro", "sub_compras_geral_previsoes"].some((b) => temAcao(perms, b)) },
     // 10/12/2026: processos de financiamento bancário: etapas vencidas, liberação dos recursos, parcelas do cliente.
     { id: "financiamento", nome: "Financiamento", icone: "🏦", texto: "Processos em andamento, etapas vencidas, liberação dos recursos e parcelas",

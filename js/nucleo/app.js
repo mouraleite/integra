@@ -4220,7 +4220,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "compras-dashboard": "Dashboard",
     "compras-controle": "Controle financeiro",
     "compras-previsoes": "Follow-up de previsões",
-    "compras-config": "Calendário de vencimento de títulos a pagar",
+    "compras-config": "Calendário de vencimento e política de documentos",
     "engenharia-caucao": "Gestão de caução",
     "engenharia-custo-obra": "Custo da obra",
     "engenharia-acompanhamento": "Acompanhamento de obra",
