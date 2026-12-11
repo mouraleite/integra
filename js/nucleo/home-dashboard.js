@@ -430,6 +430,29 @@ const HomeDashboard = {
       return groups;
     }
 
+    // CND do lote distratado: 10 dias corridos sem a certidão negativa (CPD sem regularizar). Clicar abre o pop-up.
+    const FC = window.FollowupCndApp;
+    if (FC && typeof FC.pendentesDe === 'function' && user) {
+      let cnd = [];
+      try { cnd = FC.pendentesDe(user); } catch (e) { cnd = []; }
+      const hojeCnd = FC.hoje();
+      groups.push({
+        id: 'cnd-pendente',
+        label: cnd.length + (cnd.length === 1 ? ' lote distratado sem CND' : ' lotes distratados sem CND') + ' (prazo de 10 dias vencido)',
+        items: cnd.map(it => {
+          const at = typeof FC.diasDe === 'function' ? FC.diasDe(it.prazo, hojeCnd) : 0;
+          return {
+            customerId: it.id,
+            saleId: it.saleId,
+            customerName: it.customerName || ('Título ' + (it.saleId || '')),
+            hint: (it.unidade || '') + (/\bCPD\b|POSITIVA/i.test(String(it.documento || '')) ? ' · CPD a regularizar' : '') + ' · ' + (at > 0 ? 'atrasada há ' + at + (at === 1 ? ' dia' : ' dias') : 'vence hoje')
+          };
+        }),
+        hideIfEmpty: true,
+        count: cnd.length
+      });
+    }
+
     const suspender = scopeClients.filter(c => this.isSuspenderZero(c));
     const uniqueCust = new Set(suspender.map(c => String(c.customerId)));
     const enviar = scopeClients.filter(c => this.isEnviarNexZero(c));
@@ -750,6 +773,10 @@ const HomeDashboard = {
           window.FinanciamentoApp.abrirDoAlerta(String(customerId || '').replace(/^fin-/, ''));
           return;
         }
+        if (insightId === 'cnd-pendente' && window.FollowupCndApp && typeof window.FollowupCndApp.abrirPopup === 'function') {
+          window.FollowupCndApp.abrirPopup(customerId, false);
+          return;
+        }
         if ((insightId === 'docs-distrato-7' || insightId === 'docs-tcd-7') && typeof window.switchTab === 'function') {
           window.switchTab('relacionamento_assinaturas', 'Documentos para assinar');
           return;
@@ -796,6 +823,8 @@ const HomeDashboard = {
         ? window.isCrmAdministrator(real)
         : String(real?.profile_name || '').toUpperCase().includes('ADMINISTRADOR');
       diag.style.display = admin ? 'inline-flex' : 'none';
+      const env = document.getElementById('home-op-diagnostico-email-btn');
+      if (env) env.style.display = admin ? 'inline-flex' : 'none';
     }
   },
   
@@ -2198,6 +2227,34 @@ window.abrirDiagnosticoOperador = () => {
       console.error('[Diagnóstico]', err);
       try { win.document.body.textContent = 'Não foi possível abrir o diagnóstico agora. Verifique a internet e tente de novo.'; } catch (e) {}
    });
+};
+// 11/12/2026: teste do e-mail de segunda (corpo + PDF) da operadora escolhida; vai só para o administrador logado.
+window.enviarDiagnosticoTeste = async () => {
+   const real = window.AppState?.currentUser;
+   const admin = typeof window.isCrmAdministrator === 'function' ? window.isCrmAdministrator(real) : false;
+   if (!admin) return;
+   const user = HomeDashboard.getViewUser();
+   const op = String(user?.email || '').trim().toLowerCase();
+   const toast = (m, t) => (window.showToast ? window.showToast(m, t) : alert(m));
+   if (!op) { toast('A operadora escolhida não tem e-mail no cadastro.', 'warning'); return; }
+   const btn = document.getElementById('home-op-diagnostico-email-btn');
+   if (btn) btn.disabled = true;
+   toast('Gerando o diagnóstico e o PDF… o e-mail chega em até 1 minuto.', 'info');
+   try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === 'function' ? await auth.getIntegraToken() : '';
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['X-Integra-Token'] = token;
+      const res = await fetch('/api/diagnostico-semanal?modo=teste', { method: 'POST', headers, body: JSON.stringify({ op }) });
+      const j = await res.json().catch(() => ({}));
+      const item = (j.itens || [])[0] || {};
+      if (!res.ok || j.error || j.pulou || item.erro) throw new Error(j.error || j.pulou || item.erro || ('HTTP ' + res.status));
+      toast('Teste enviado para ' + (item.para || []).join(', ') + '.', 'success');
+   } catch (e) {
+      toast('O teste não foi enviado: ' + ((e && e.message) || e), 'error');
+   } finally {
+      if (btn) btn.disabled = false;
+   }
 };
 window.openPetSelector = () => document.getElementById('home-pet-selector-modal').style.display = 'flex';
 window.selectHomePet = (id) => {
