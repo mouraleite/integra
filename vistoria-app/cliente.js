@@ -181,12 +181,18 @@
     if (r.authenticatorData) { out.response.authenticatorData = b64u(r.authenticatorData); out.response.signature = b64u(r.signature); if (r.userHandle) out.response.userHandle = b64u(r.userHandle); }
     return out;
   }
-  async function cadastrarDigital() {
+  /* 11/12/2026 (pedido do Israel): consentimento LGPD antes de cadastrar a digital ou o rosto. O servidor exige
+     consentiu:true e grava o consentimento (versão do texto, método, aparelho, data e IP) no histórico do cliente. */
+  const LGPD_BIO = "lgpd-biometria-v1";
+  const textoLgpd = () => `<div class="lgpd-bio"><p>A sua digital ou a imagem do seu rosto são usadas <b>somente para identificar você</b> ao entrar no app e não serão usadas para nenhuma outra finalidade. A leitura é feita pelo próprio celular: a Moura Leite não recebe nem guarda a sua digital nem a foto do seu rosto, apenas uma chave de segurança.</p>
+    <p>Esse tratamento segue a Lei Geral de Proteção de Dados (Lei nº 13.709/2018), que considera o dado biométrico um dado pessoal sensível (art. 5º, II, e art. 11). Você pode retirar o consentimento quando quiser em Minha conta › Entrar com a digital ou o rosto, removendo o aparelho.</p>
+    <label class="lgpd-ok"><input type="checkbox" id="lgpd-ok"> <span>Li e consinto com o uso da minha biometria apenas para a minha identificação, nos termos da LGPD.</span></label></div>`;
+  async function cadastrarDigital(metodo) {
     const o = await api("passkey-opcoes-registro");
     let c;
     try { c = await navigator.credentials.create({ publicKey: opcoesCriar(o.opcoes) }); }
     catch (e) { throw new Error(e && e.name === "InvalidStateError" ? "Este celular já tem a digital cadastrada." : "A digital não foi confirmada."); }
-    await api("passkey-registrar", { desafioId: o.desafioId, resposta: credJson(c) });
+    await api("passkey-registrar", { desafioId: o.desafioId, resposta: credJson(c), consentiu: true, termo: LGPD_BIO, metodo: metodo === "facial" ? "facial" : "digital" });
     gravarMarca({ ok: true, recusouAte: 0 });
   }
   async function entrarComDigital() {
@@ -207,30 +213,42 @@
   function telaOfertaDigital() {
     app.innerHTML = `<div class="entrar">
       <img src="/vistoria-app/logo-ml.png?v=1" alt="">
-      <h1>Entrar mais rápido</h1>
-      <p>Quer entrar com a digital (ou o rosto) deste celular nas próximas vezes? Ela fica só no seu aparelho: a Moura Leite não recebe a sua digital.</p>
-      <button type="button" class="btn lg" id="dg-sim">👆 Usar a digital</button>
+      <h1>Como você quer entrar nas próximas vezes?</h1>
+      <p>Escolha como confirmar que é você neste celular, sem precisar do código por e-mail.</p>
+      <div class="bio-opcoes">
+        <button type="button" class="btn lg bio-op" data-bio="digital" disabled>👆 Digital</button>
+        <button type="button" class="btn lg bio-op" data-bio="facial" disabled>🙂 Reconhecimento facial</button>
+      </div>
+      ${textoLgpd()}
       <button type="button" class="link" id="dg-nao">Agora não</button>
       <div class="erro" id="dg-erro" hidden></div>
     </div>`;
+    const ops = [...app.querySelectorAll("[data-bio]")];
+    const ok = document.getElementById("lgpd-ok");
+    ok.onchange = () => ops.forEach((b) => { b.disabled = !ok.checked; });
     document.getElementById("dg-nao").onclick = () => { gravarMarca({ recusouAte: Date.now() + 30 * 864e5 }); carregar(); };
-    document.getElementById("dg-sim").onclick = async (ev) => {
-      const b = ev.currentTarget; b.disabled = true; b.textContent = "Confirme com a digital…";
-      try { await cadastrarDigital(); carregar(); }
-      catch (e) { const er = document.getElementById("dg-erro"); er.hidden = false; er.textContent = e.message + " Você pode tentar depois em Minha conta."; b.disabled = false; b.textContent = "👆 Tentar de novo"; document.getElementById("dg-nao").textContent = "Continuar sem a digital"; }
-    };
+    ops.forEach((b) => { b.onclick = async () => {
+      if (!ok.checked) return;
+      const metodo = b.getAttribute("data-bio"), rot = b.textContent;
+      ops.forEach((x) => { x.disabled = true; });
+      b.textContent = metodo === "facial" ? "Olhe para a câmera do celular…" : "Encoste o dedo no sensor…";
+      try { await cadastrarDigital(metodo); carregar(); }
+      catch (e) { const er = document.getElementById("dg-erro"); er.hidden = false; er.textContent = e.message + " Você pode tentar depois em Minha conta."; ops.forEach((x) => { x.disabled = !ok.checked; }); b.textContent = rot; document.getElementById("dg-nao").textContent = "Continuar sem a biometria"; }
+    }; });
   }
   async function painelDigital() {
-    painel("Entrar com a digital", `<div class="giro"></div>`);
+    painel("Entrar com a digital ou o rosto", `<div class="giro"></div>`);
     const desenhar = async (msg) => {
       let o = { itens: [] };
       try { o = await api("passkeys"); } catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }
       const L = o.itens || [];
-      corpoPainel(`<p class="sub">Com a digital (ou o rosto) do celular você entra sem pedir código por e-mail. A digital fica só no seu aparelho.</p>
+      corpoPainel(`<p class="sub">Com a digital ou o rosto do celular você entra sem pedir código por e-mail. A leitura fica só no seu aparelho.</p>
         ${msg ? `<div class="ok">${esc(msg)}</div>` : ""}
         ${L.length ? L.map((x) => `<div class="pedido"><b>📱 ${esc(x.aparelho || "Aparelho")}</b><div class="sub">Cadastrado em ${data(String(x.criado_em).slice(0, 10))}${x.ultimo_uso ? " · último uso " + data(String(x.ultimo_uso).slice(0, 10)) : ""}</div>
           <button type="button" class="btn sec" data-dgrem="${esc(x.id)}">Remover</button></div>`).join("") : `<p class="sub">Nenhum aparelho cadastrado.</p>`}
-        ${webauthn() && !est.previa ? `<button type="button" class="btn lg" id="dg-add">👆 Cadastrar este celular</button>` : ""}`, (raiz) => {
+        ${webauthn() && !est.previa ? textoLgpd() + `<button type="button" class="btn lg" id="dg-add" disabled>👆 Cadastrar este celular</button>` : ""}`, (raiz) => {
+        const ck = raiz.querySelector("#lgpd-ok"), ad = raiz.querySelector("#dg-add");
+        if (ck && ad) ck.onchange = () => { ad.disabled = !ck.checked; };
         raiz.querySelectorAll("[data-dgrem]").forEach((b) => { b.onclick = async () => {
           if (!confirm("Remover a digital deste aparelho? Para entrar nele, você vai usar o código por e-mail.")) return;
           b.disabled = true;
@@ -238,7 +256,7 @@
           catch (e) { b.disabled = false; alert(e.message); }
         }; });
         const add = raiz.querySelector("#dg-add");
-        if (add) add.onclick = async () => { add.disabled = true; add.textContent = "Confirme com a digital…"; try { await cadastrarDigital(); desenhar("Digital cadastrada neste celular. ✅"); } catch (e) { add.disabled = false; add.textContent = "👆 Cadastrar este celular"; alert(e.message); } };
+        if (add) add.onclick = async () => { if (!ck || !ck.checked) return; add.disabled = true; add.textContent = "Confirme no celular…"; try { await cadastrarDigital(); desenhar("Digital cadastrada neste celular. ✅"); } catch (e) { add.disabled = false; add.textContent = "👆 Cadastrar este celular"; alert(e.message); } };
       });
     };
     desenhar();

@@ -390,3 +390,11 @@ main.com-nav { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 .ch-ant-item b { color: #0f172a; font-size: .9rem; }
 .ch-ant-item span { color: var(--suave, #64748b); font-size: .78rem; }
 .ch-ant-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+/* 11/12/2026: primeiro acesso — digital ou reconhecimento facial, com consentimento LGPD */
+.bio-opcoes { display: grid; gap: 10px; margin-bottom: 14px; }
+.bio-op:disabled { opacity: .5; }
+.lgpd-bio { text-align: left; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; }
+.lgpd-bio p { font-size: .8rem; line-height: 1.45; margin: 0 0 8px; color: #475569; }
+.lgpd-ok { display: flex; gap: 8px; align-items: flex-start; font-size: .84rem; font-weight: 600; color: #0f172a; cursor: pointer; }
+.lgpd-ok input { width: 20px; height: 20px; flex: 0 0 auto; margin-top: 1px; accent-color: #166534; }
+.lgpd-ok span { display: block; line-height: 1.35; margin: 0; }

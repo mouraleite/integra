@@ -196,6 +196,10 @@ function criar(ctx) {
 
   async function registrarPasskey(req, s, corpo, ip) {
     if (s.visto_por) throw erro("Visualização da equipe.", 403);
+    // 11/12/2026: consentimento LGPD (dado biométrico, art. 11 da Lei 13.709/2018) obrigatório antes do cadastro.
+    if (corpo.consentiu !== true) throw erro("Marque o consentimento para usar a biometria.", 400);
+    const metodo = corpo.metodo === "facial" ? "facial" : "digital";
+    const termo = /^lgpd-biometria-v\d+$/.test(String(corpo.termo || "")) ? String(corpo.termo) : "lgpd-biometria-v1";
     const d = await usarDesafio(corpo.desafioId, "registro");
     if (d.cpf !== s.cpf) throw erro("Pedido expirado. Tente de novo.", 400);
     const { origem, rpID } = origemDe(req);
@@ -209,7 +213,8 @@ function criar(ctx) {
     const aparelho = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "Aparelho";
     const ins = await db().from("cliente_passkeys").insert({ cpf: s.cpf, credential_id: c.id, public_key: Buffer.from(c.publicKey).toString("base64url"), counter: c.counter || 0, transports: c.transports || [], aparelho });
     if (ins.error) throw ins.error;
-    await registrar(s.cpf, "passkey_cadastrada", null, { aparelho }, ip, s);
+    await registrar(s.cpf, "biometria_consentimento", null, { termo, metodo, aparelho, em: new Date().toISOString() }, ip, s);
+    await registrar(s.cpf, "passkey_cadastrada", null, { aparelho, metodo }, ip, s);
     return { ok: true, aparelho };
   }
 
