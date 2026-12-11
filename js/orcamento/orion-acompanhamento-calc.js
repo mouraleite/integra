@@ -138,7 +138,7 @@
    * nos meses do cronograma (escala proporcional). Sem mês futuro no cronograma, o saldo vai todo em "aPartirDe".
    * cron: { "AAAA-MM": { "04.03": R$, ... } }; devolve no mesmo formato.
    */
-  function alocarCronograma(cron, comprometido, aPartirDe) {
+  function alocarCronograma(cron, comprometido, aPartirDe, codigoPadrao) {
     let total = 0;
     Object.values(cron || {}).forEach((cats) => Object.values(cats || {}).forEach((v) => { total += Number(v) || 0; }));
     const restante = Math.max(0, total - Math.max(0, Number(comprometido) || 0));
@@ -149,9 +149,39 @@
       if (m < aPartirDe) return;
       Object.entries(cats || {}).forEach(([c, v]) => { v = Number(v) || 0; if (!v) return; (futuro[m] = futuro[m] || {})[c] = v; peso += v; });
     });
-    if (!(peso > 0)) return { [aPartirDe]: { "04.03": restante } };
+    if (!(peso > 0)) return { [aPartirDe]: { [codigoPadrao || "04.03"]: restante } };
     const f = restante / peso, out = {};
     Object.entries(futuro).forEach(([m, cats]) => { out[m] = {}; Object.entries(cats).forEach(([c, v]) => { out[m][c] = v * f; }); });
+    return out;
+  }
+
+  /* 11/12/2026 (decisão do Marcelo): o RAO da Engenharia pode deixar de existir; a obra a pagar volta ao orçamento do Sienge,
+   * com o saldo separado por natureza: o saldo de obra não cai nos meses de projetos (nem o de projetos nos de obra). */
+  /** Natureza de cada código do orçamento (grupo da visão DFC). 04.03 Obras e 05.11 Manutenção são obra. */
+  const NATUREZA_CRON = { "04.03": "obra", "05.11": "obra", "04.02": "projetos", "05.02": "marketing", "05.01": "comercial", "04.05": "terreno", "09.02": "funding", "05.03": "administrativas", "05.04": "administrativas", "05.07": "administrativas" };
+  /** Campos (lerLinha) que contam como pago/comprometido em cada natureza. */
+  const CAMPOS_NATUREZA = { obra: ["obras", "adm_obra", "custo_extra_obra"], projetos: ["projetos"], marketing: ["marketing"], comercial: ["comercial"], terreno: ["terreno"], funding: ["funding"], administrativas: ["administrativas", "despesas_extras"] };
+  function naturezaDoCampo(campo) {
+    return Object.keys(CAMPOS_NATUREZA).find((n) => CAMPOS_NATUREZA[n].indexOf(campo) >= 0) || null;
+  }
+  /**
+   * Saldo do orçamento ainda não pago nem comprometido, natureza a natureza (obra com obra, projetos com projetos…), a partir de
+   * "aPartirDe", nos meses do cronograma da própria natureza; natureza sem mês futuro: o saldo dela vai todo em "aPartirDe".
+   * cron: { "AAAA-MM": { "04.03": R$ } }; comprometido: { natureza: R$ pago + em aberto }. Devolve { "AAAA-MM": { código: R$ } }.
+   */
+  function alocarCronogramaPorNatureza(cron, comprometido, aPartirDe) {
+    const porNat = {};
+    Object.entries(cron || {}).forEach(([m, cats]) => Object.entries(cats || {}).forEach(([c, v]) => {
+      const n = NATUREZA_CRON[c] || c;
+      ((porNat[n] = porNat[n] || {})[m] = porNat[n][m] || {})[c] = v;
+    }));
+    const out = {};
+    Object.entries(porNat).forEach(([n, sub]) => {
+      const cods = {}; Object.values(sub).forEach((cats) => Object.entries(cats).forEach(([c, v]) => { cods[c] = (cods[c] || 0) + (Number(v) || 0); }));
+      const padrao = Object.keys(cods).sort((a, b) => cods[b] - cods[a])[0];
+      const al = alocarCronograma(sub, (comprometido || {})[n], aPartirDe, padrao);
+      Object.entries(al).forEach(([m, cats]) => Object.entries(cats).forEach(([c, v]) => { (out[m] = out[m] || {})[c] = ((out[m] || {})[c] || 0) + v; }));
+    });
     return out;
   }
 
@@ -670,7 +700,7 @@
     return out;
   }
 
-  const api = { baseFiscal, impostosPresumido, foraDoFluxo, gidDe, grupoDoSheet, alocarCronograma, repasseFuturo, dfcVida, lerLinha, grupoOrion, codigoGrupo, GRUPO_ORION, calcularCentro, indicadores, kpisGrupo, detalheGrupo, classificarSaida, projetarEstoque, tributosPresumido, irrNewton, serieMensal, nomeProjeto, mesmaObra, faixaParcelas, planosDasVendas, ESTOQUE, TMA_PADRAO };
+  const api = { baseFiscal, impostosPresumido, foraDoFluxo, gidDe, grupoDoSheet, alocarCronograma, alocarCronogramaPorNatureza, naturezaDoCampo, NATUREZA_CRON, CAMPOS_NATUREZA, repasseFuturo, dfcVida, lerLinha, grupoOrion, codigoGrupo, GRUPO_ORION, calcularCentro, indicadores, kpisGrupo, detalheGrupo, classificarSaida, projetarEstoque, tributosPresumido, irrNewton, serieMensal, nomeProjeto, mesmaObra, faixaParcelas, planosDasVendas, ESTOQUE, TMA_PADRAO };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   raiz.OrionAcompanhamentoCalc = api;
 })(typeof window !== "undefined" ? window : globalThis);
