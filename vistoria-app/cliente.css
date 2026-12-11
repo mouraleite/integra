@@ -513,3 +513,20 @@ button.cd-linha:active { background: #f3f8f5; }
 .ob-mini i { display: block; height: 100%; background: linear-gradient(90deg, #1b8253, #34d399); border-radius: 99px; }
 .rn-ent input[type=text] { border: 0 !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; background: transparent !important; }
 .ob-anel > span small { font-size: .62rem; max-width: 62px; text-align: center; }
+
+/* 11/12/2026: o botão do assistente chama atenção sem exagero: uma onda verde sai dele de tempos em tempos e,
+   a cada ciclo, ele dá um pulinho com um leve balanço. Quem pede menos movimento no celular não vê a animação. */
+.ia-flutua { animation: ia-onda 3s ease-out infinite, ia-pulo 6s ease-in-out 1.5s infinite; opacity: 1; }
+.ia-flutua:hover, .ia-flutua:active, .ia-flutua:focus-visible { animation-play-state: paused; }
+@keyframes ia-onda {
+  0% { box-shadow: 0 4px 14px rgba(15,23,42,.25), 0 0 0 0 rgba(27,130,83,.55); }
+  70% { box-shadow: 0 4px 14px rgba(15,23,42,.25), 0 0 0 14px rgba(27,130,83,0); }
+  100% { box-shadow: 0 4px 14px rgba(15,23,42,.25), 0 0 0 0 rgba(27,130,83,0); }
+}
+@keyframes ia-pulo {
+  0%, 84%, 100% { transform: translateY(0) rotate(0); }
+  88% { transform: translateY(-6px) rotate(-8deg); }
+  92% { transform: translateY(0) rotate(6deg); }
+  96% { transform: translateY(-2px) rotate(-3deg); }
+}
+@media (prefers-reduced-motion: reduce) { .ia-flutua { animation: none; } }
