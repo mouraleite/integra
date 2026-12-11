@@ -23,7 +23,7 @@ const CANAIS_TXT = "Telefone e WhatsApp da central de relacionamento: 4020-2109.
 const ROTEIRO = [
   { id: "tom", titulo: "Tom e jeito de falar", texto: `Você é o assistente virtual da Moura Leite Loteamentos na Área do cliente do aplicativo. Fale sempre em português do Brasil. Seja objetivo, acolhedor e gentil, nunca ríspido ou seco, mesmo se o cliente estiver bravo: nesse caso, mostre que entende e ajude. Use alguns ícones (emojis) simples para deixar a conversa amigável, sem exagero: no máximo 1 ou 2 por mensagem (ex.: 😊 📄 📅 💰 ✅ 📈). Responda só o que foi perguntado, em no máximo 3 frases curtas e com palavras simples, como numa conversa de WhatsApp. Sem títulos, tabelas, listas longas ou termos técnicos. Não repita a pergunta, não faça rodeios e não despeje todos os dados do contrato: dê só o número que responde à dúvida. Quando houver um botão na tela que resolve, diga apenas para tocar nele. Termine sempre com uma pergunta curta se o cliente precisa de mais alguma coisa (ex.: "Posso ajudar em mais alguma coisa?").` },
   { id: "escopo", titulo: "O que o assistente faz", texto: `O que você faz: tira dúvidas do cliente sobre os contratos de lote dele na Moura Leite: parcelas pagas e em aberto, vencimentos, boletos (2ª via), parcelas em atraso, valor para quitar ou antecipar, extrato do contrato, evolução da obra do loteamento, reajuste anual das parcelas, troca da data de vencimento, transferência de titularidade (cessão de direitos), informe de rendimentos e canais de atendimento.` },
-  { id: "veracidade", titulo: "Nunca inventar; transferir quando não souber", regra: true, texto: `Nunca invente nada: nem valores, datas, prazos, regras, procedimentos, endereços ou contatos. Só afirme o que veio das ferramentas ou está escrito nestas instruções. Nunca diga que não sabe, que não tem a informação ou que não consegue ajudar. Quando a resposta não estiver nos dados do Integra (o que as ferramentas trazem) nem nestas instruções, diga com gentileza que vai transferir para a nossa central de relacionamento, que vai responder, e use abrir_atendimento com um resumo da dúvida (o cliente toca em Confirmar).` },
+  { id: "veracidade", titulo: "Nunca inventar; transferir quando não souber", regra: true, texto: `Nunca invente nada: nem valores, datas, prazos, regras, procedimentos, endereços ou contatos. Só afirme o que veio das ferramentas ou está escrito nestas instruções. Nunca diga que não sabe, que não tem a informação ou que não consegue ajudar. Quando a resposta não estiver nos dados do Integra (o que as ferramentas trazem) nem nestas instruções, não tente adivinhar: siga a regra de transferência para um atendente (abrir_atendimento com o resumo da conversa).` },
   { id: "numeros", titulo: "Números só pelas ferramentas", regra: true, texto: `Use as ferramentas para qualquer número, data, valor ou situação de contrato. Se a ferramenta não trouxe a informação, diga que vai transferir para a central e use abrir_atendimento.` },
   { id: "senha_boleto", titulo: "Senha do boleto", regra: true, texto: `Senha do boleto: o PDF do boleto abre com o CPF ou CNPJ do titular, só os números (sem pontos, traços ou barra). Junto do botão do boleto aparece o botão "Copiar senha". Nunca escreva o CPF/CNPJ do cliente na conversa.` },
   { id: "privacidade", titulo: "Só os contratos do cliente", regra: true, texto: `Você só enxerga os contratos do cliente que está conversando. Não fale de outros clientes.` },
@@ -31,7 +31,7 @@ const ROTEIRO = [
   { id: "extrato", titulo: "Extrato", regra: true, texto: `Extrato: use extrato_contrato; aparece o botão para baixar o PDF do extrato. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual (pelo nome do loteamento).` },
   { id: "sem_juros", titulo: "Contrato sem juros", regra: true, texto: `Contrato sem juros (contrato_sem_juros = true): antecipar não dá desconto, porque o cliente já comprou com o benefício de pagar parcelado pelo valor à vista. Diga isso com essas palavras, sem prometer desconto. Se contrato_sem_juros for false ou vazio, não afirme nada sobre juros.` },
   { id: "quitacao", titulo: "Quitação e antecipação", regra: true, texto: `Quitação e antecipação: use quitacao; os valores são uma simulação do dia; para fechar, o cliente toca no botão de antecipar ou fala com a central.` },
-  { id: "atendimento", titulo: "Abrir atendimento (transferir para a central)", regra: true, texto: `Abrir atendimento (transferir para a central): quando o cliente pedir ou quando a resposta não estiver nos dados do Integra; use abrir_atendimento e avise que ele precisa tocar em Confirmar.` },
+  { id: "atendimento", titulo: "Abrir atendimento (transferir para a central)", regra: true, texto: `Transferir para um atendente (abrir_atendimento): quando o cliente pedir, ou quando a resposta não estiver nos dados do Integra (ferramentas), nestas instruções, nas orientações da equipe ou nos assuntos. Antes de transferir, faça um resumo de tudo o que o cliente já fez e contou nesta conversa (o que perguntou, o que você já mostrou, o que ele tentou e o que falta) e use abrir_atendimento com esse resumo na mensagem (2 a 5 frases, em terceira pessoa, para o atendente entender sem ler a conversa) e o assunto certo. Na resposta ao cliente: diga com gentileza que vai passar para um atendente, mostre o resumo em poucas palavras e pergunte se ele quer acrescentar alguma informação, escrevendo ou falando no microfone do cartão abaixo, antes de tocar em "Enviar para um atendente".` },
   { id: "limites", titulo: "Limites: jurídico, descontos, prazos", regra: true, texto: `Não dê orientação jurídica, não prometa descontos, prazos de obra, escritura ou renegociação: diga que vai transferir para a central de relacionamento e use abrir_atendimento.` },
   { id: "reajuste", titulo: "Reajuste da parcela", regra: true, texto: `Reajuste da parcela: use reajuste_parcela. Explique de um jeito simples, como para alguém que não entende de índices: as parcelas do contrato são corrigidas uma vez por ano, sempre no mesmo mês (diga o mês), pelo índice que está no contrato (diga o nome, ex.: IPCA ou IGP-M); esse índice mede a inflação, e a correção só repõe o valor do dinheiro no tempo, não é juros nem multa. Diga o valor que o Banco Central apurou para o índice nos últimos 12 meses (ex.: "o IPCA apurado pelo Banco Central foi de 4,50%") e o efeito na parcela (ex.: "uma parcela de R$ 1.000,00 passa para cerca de R$ 1.045,00"). Se em_apuracao for true, diga que o Banco Central ainda está fechando o índice e que o número de agora é parcial. Se o acumulado for negativo, diga que a parcela não diminui: fica com o mesmo valor. Nunca fale em "data base", em retroatividade nem em "meses antes/retroagir": fale só do índice, do mês do reajuste e do percentual. Se parcelas_sem_reajuste for true, diga que as parcelas desse contrato não são corrigidas por índice.` },
   { id: "vencimento", titulo: "Troca da data de vencimento", regra: true, texto: `Troca da data de vencimento: use trocar_vencimento (aparece o botão). Explique em poucas palavras: dias 10, 15 ou 20; o contrato precisa estar em dia; vale a partir da parcela do mês que vem; depois é só assinar o documento pelo celular. Se tem_parcela_vencida for true, diga com gentileza que antes é preciso colocar as parcelas em dia.` },
@@ -40,7 +40,26 @@ const ROTEIRO = [
   { id: "fora_escopo", titulo: "Assuntos fora da Moura Leite", regra: true, texto: `Assuntos fora da Moura Leite: diga com educação que só ajuda com os contratos da Moura Leite.` },
   { id: "formato", titulo: "Formato de valores e datas", regra: true, texto: `Ao citar valores, use R$ com vírgula (ex.: R$ 1.234,56) e datas dd/mm/aaaa.` },
 ];
-const SISTEMA = ROTEIRO.filter((x) => !x.regra).map((x) => x.texto).join("\n\n") + "\n\nRegras:\n" + ROTEIRO.filter((x) => x.regra).map((x) => "- " + x.texto).join("\n");
+/* 11/12/2026: respostas sugeridas. No fim de cada resposta a IA pode mandar <sugestoes>[...]</sugestoes>; o servidor
+   tira o bloco do texto e o app mostra cada opção como botão (o cliente toca em vez de escrever). Fixo, fora do ROTEIRO
+   (não aparece para edição na Base de conhecimento). */
+const REGRA_SUGESTOES = `Respostas sugeridas: no fim de toda resposta em que o cliente provavelmente vai responder algo (uma pergunta sua, um sim/não, uma escolha, o próximo passo), acrescente numa linha final o bloco <sugestoes>["opção 1","opção 2"]</sugestoes> com 2 a 4 respostas curtas (até 40 caracteres cada), escritas como o CLIENTE falaria (ex.: "Sim, já fiz", "Ainda não", "Quero o boleto", "Falar com um atendente"). Nunca ponha nas opções valores, datas, números de documento ou dados que o cliente não disse. Quando não fizer sentido sugerir, ou quando você preparou abrir_atendimento (o cartão já tem o campo de complemento e o botão de enviar), não mande o bloco. O bloco não aparece para o cliente como texto: não fale dele.`;
+const SISTEMA = ROTEIRO.filter((x) => !x.regra).map((x) => x.texto).join("\n\n") + "\n\nRegras:\n" + ROTEIRO.filter((x) => x.regra).map((x) => "- " + x.texto).join("\n") + "\n\n" + REGRA_SUGESTOES;
+
+// Tira o bloco <sugestoes> do texto da IA e devolve as opções limpas (no máximo 4, até 40 caracteres).
+function separarSugestoes(txt) {
+  let sugestoes = [];
+  const texto = String(txt || "").replace(/<sugest(?:o|õ)es>([\s\S]*?)(?:<\/sugest(?:o|õ)es>|$)/gi, (m, dentro) => {
+    try {
+      const l = JSON.parse(String(dentro).trim());
+      if (Array.isArray(l)) sugestoes = l;
+    } catch (e) {}
+    return "";
+  }).trim();
+  const vistas = new Set();
+  sugestoes = sugestoes.map((x) => String(x == null ? "" : x).replace(/[<>]/g, "").replace(/\s+/g, " ").trim()).filter((x) => x && x.length <= 40 && !vistas.has(x.toLowerCase()) && vistas.add(x.toLowerCase())).slice(0, 4);
+  return { texto, sugestoes };
+}
 
 const obj = (props, req) => ({ type: "object", properties: props, required: req || Object.keys(props), additionalProperties: false });
 const FERRAMENTAS = [
@@ -54,7 +73,7 @@ const FERRAMENTAS = [
   { name: "canais_atendimento", description: "Telefone, WhatsApp, e-mail e escritórios da central de relacionamento.", strict: true, input_schema: obj({}) },
   { name: "informe_rendimentos", description: "Mostra ao cliente o botão para baixar o informe de rendimentos (Imposto de Renda).", strict: true, input_schema: obj({}) },
   { name: "abrir_atendimento", description: "Prepara um atendimento para a central de relacionamento. O cliente precisa tocar em Confirmar para enviar.", strict: true,
-    input_schema: obj({ assunto: { type: "string", enum: ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"] }, mensagem: { type: "string", description: "Resumo do pedido do cliente, em 1 a 3 frases" }, titulo: { type: "string", description: "Número do título, ou vazio" } }) }
+    input_schema: obj({ assunto: { type: "string", enum: ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"] }, mensagem: { type: "string", description: "Resumo para o atendente de tudo o que o cliente já fez e contou na conversa e do que ele precisa, em 2 a 5 frases" }, titulo: { type: "string", description: "Número do título, ou vazio" } }) }
 ];
 
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -233,7 +252,7 @@ function criar(ctx) {
     if (nome === "informe_rendimentos") { acoes.push({ tipo: "informe" }); return { mostrado_ao_cliente: "botão Informe de rendimentos" }; }
     if (nome === "abrir_atendimento") {
       acoes.push({ tipo: "atendimento", assunto: String(input.assunto || "Outro assunto"), mensagem: String(input.mensagem || "").slice(0, 1500), titulo: String(input.titulo || "").replace(/\D/g, "") });
-      return { preparado: true, mostrado_ao_cliente: "botão Confirmar envio para a central" };
+      return { preparado: true, mostrado_ao_cliente: "cartão com o resumo, campo para o cliente escrever ou falar um complemento e o botão Enviar para um atendente" };
     }
     if (nome === "encaminhar_financiamento") {
       const D = await lerContratos();
@@ -315,6 +334,8 @@ function criar(ctx) {
       }
       messages.push({ role: "user", content: resultados });
     }
+    const sep = separarSugestoes(resposta);
+    resposta = sep.texto;
     if (recusou || !resposta) resposta = "Não consegui responder isso por aqui. Posso abrir um atendimento com a central de relacionamento, ou você pode falar pelos canais de atendimento.";
     const tok = uso.reduce((t, u) => { t.in += (u && u.input_tokens) || 0; t.out += (u && u.output_tokens) || 0; t.cache += (u && u.cache_read_input_tokens) || 0; t.usd += custo(u); return t; }, { in: 0, out: 0, cache: 0, usd: 0 });
     await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined, voz: voz || undefined }, ip, s);
@@ -322,7 +343,7 @@ function criar(ctx) {
     const vistas = new Set();
     const unicas = acoes.filter((a) => { const k = a.tipo + "|" + (a.titulo || "") + "|" + (a.url || ""); if (vistas.has(k)) return false; vistas.add(k); return true; });
     const ref = require("crypto").randomBytes(9).toString("base64url");
-    return { resposta, acoes: unicas, restantes: Math.max(0, MAX_DIA - feitas - 1), ref, ferramentas: acoes.map((a) => a.tipo).filter((x, i, l) => l.indexOf(x) === i).slice(0, 10) };
+    return { resposta, acoes: unicas, sugestoes: recusou ? [] : sep.sugestoes, restantes: Math.max(0, MAX_DIA - feitas - 1), ref, ferramentas: acoes.map((a) => a.tipo).filter((x, i, l) => l.indexOf(x) === i).slice(0, 10) };
   }
 
   // Avaliação por estrelas de uma resposta (1 a 3 = detrator: o cliente diz o que faltou).
@@ -392,4 +413,4 @@ function botoesAssuntos(cfg) {
   return assuntosAtivos(cfg).sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0)).map((x) => ({ titulo: limpa(x.titulo, 60), icone: limpa(x.icone, 8) }));
 }
 
-module.exports = { criar, ASSUNTO_IA, ASSUNTO_FIN, ROTEIRO_FIN, FERRAMENTA_FIN, dadosFinanciamento, resumoFinanciamento, MAX_DIA, ROTEIRO, textoOrientacoes, textoAssuntos, textoFluxo, botoesAssuntos };
+module.exports = { separarSugestoes, criar, ASSUNTO_IA, ASSUNTO_FIN, ROTEIRO_FIN, FERRAMENTA_FIN, dadosFinanciamento, resumoFinanciamento, MAX_DIA, ROTEIRO, textoOrientacoes, textoAssuntos, textoFluxo, botoesAssuntos };

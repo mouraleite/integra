@@ -1156,7 +1156,9 @@ async function salvarCadastro(s, corpo, ip) {
 async function atendimento(s, corpo, ip) {
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
   const assunto = ASSUNTOS.includes(corpo.assunto) ? corpo.assunto : "";
-  const msg = String(corpo.mensagem || "").trim().slice(0, 1500);
+  // 11/12/2026: complemento que o cliente escreve ou dita no cartão do assistente antes de ir para o atendente.
+  const compl = String(corpo.complemento || "").replace(/\s+\n/g, "\n").trim().slice(0, 1500);
+  const msg = (String(corpo.mensagem || "").trim().slice(0, 1500) + (compl ? "\n\nComplemento do cliente (" + (corpo.complementoVoz ? "ditado por voz" : "escrito") + "): " + compl : "")).slice(0, 3100);
   if (!assunto) throw Object.assign(new Error("Escolha o assunto."), { http: 400 });
   if (msg.length < 10) throw Object.assign(new Error("Conte em poucas palavras o que você precisa."), { http: 400 });
   if (await contarLog(s.cpf, "atendimento", 864e5) >= 3) throw Object.assign(new Error("Você já abriu 3 atendimentos hoje. A equipe vai responder em breve."), { http: 429 });
@@ -1579,6 +1581,15 @@ module.exports = async function handler(req, res) {
     if (acao === "chat") {
       if (passouLimite("ia:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Muitas mensagens seguidas. Aguarde um minuto." });
       return responder(res, 200, await ia().chat(s, corpo, ip));
+    }
+    // 11/12/2026: voz humana (Azure) para as respostas do assistente; sem chave, o app usa a voz do celular.
+    if (acao === "voz") {
+      if (passouLimite("voz:" + s.cpf, 20, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      const V = require("./cliente-voz");
+      if (!V.configurada()) return responder(res, 200, { indisponivel: true });
+      const o = await V.sintetizar(String(corpo.texto || "").slice(0, V.MAX_TEXTO));
+      if (o.caracteres) registrar(s.cpf, "voz", null, { caracteres: o.caracteres }, ip, s).catch(() => {});
+      return responder(res, 200, { audio: o.audio, tipo: o.tipo });
     }
     if (acao === "chat-assuntos") return responder(res, 200, { assuntos: require("./cliente-ia").botoesAssuntos(await lerSettingJson("settings/ia_assuntos")) });
     if (acao === "chat-avaliar") {

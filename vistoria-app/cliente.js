@@ -780,27 +780,73 @@
       .replace(/(\d)ª/g, "$1ª ").replace(/\bnº\s*/gi, "número ")
       .replace(/[•·]/g, ", ").replace(/\s*\n+\s*/g, ". ").replace(/\.\s*\./g, ".").replace(/\s{2,}/g, " ").trim();
   }
+  /* 11/12/2026: voz humana pela Azure (servidor: acao "voz"). Sem chave na Vercel ou com erro, usa a voz do celular.
+     O mesmo <audio> é usado sempre: destravado no toque (iPhone), ele pode tocar depois da resposta chegar. */
+  let player = null, vozNuvem = null, pedidoFala = 0;
+  const audiosFala = new Map();
+  function silencioWav() {
+    const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, t) => { for (let k = 0; k < t.length; k++) b[o + k] = t.charCodeAt(k); };
+    w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, "data"); v.setUint32(40, n, true); b.fill(128, 44);
+    let bin = ""; b.forEach((x) => { bin += String.fromCharCode(x); }); return "data:audio/wav;base64," + btoa(bin);
+  }
+  function destravarAudio() {
+    try {
+      if (!player) { player = new Audio(); player.preload = "auto"; }
+      if (player.paused) { player.src = silencioWav(); const p = player.play(); if (p && p.catch) p.catch(() => {}); }
+    } catch (e) {}
+  }
   function pararFala() {
+    pedidoFala++;
+    if (player) { try { player.pause(); } catch (e) {} }
     if (temFala()) { try { speechSynthesis.cancel(); } catch (e) {} }
     if (falandoIdx !== null) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); }
   }
-  // Fala em frases curtas (o Chrome corta falas longas no meio).
-  function falar(texto, idx) {
-    if (!temFala()) return;
+  async function falar(texto, idx) {
     pararFala();
+    const meu = ++pedidoFala;
+    falandoIdx = idx; if (aoMudarFala) aoMudarFala();
+    if (vozNuvem !== false) {
+      try {
+        const limpo = textoParaFala(texto);
+        let url = audiosFala.get(limpo);
+        if (!url) {
+          const o = await api("voz", { texto: limpo });
+          if (o.indisponivel || !o.audio) { vozNuvem = false; throw new Error("sem voz na nuvem"); }
+          const bin = atob(o.audio), buf = new Uint8Array(bin.length);
+          for (let k = 0; k < bin.length; k++) buf[k] = bin.charCodeAt(k);
+          url = URL.createObjectURL(new Blob([buf], { type: o.tipo || "audio/mpeg" }));
+          audiosFala.set(limpo, url);
+        }
+        if (meu !== pedidoFala) return;
+        if (!player) player = new Audio();
+        player.onended = player.onerror = () => { if (falandoIdx === idx && meu === pedidoFala) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); } };
+        player.src = url;
+        await player.play();
+        vozNuvem = true;
+        return;
+      } catch (e) {
+        if (meu !== pedidoFala) return;
+      }
+    }
+    falarCelular(texto, idx, meu);
+  }
+  // Voz do próprio celular, em frases curtas (o Chrome corta falas longas no meio).
+  function falarCelular(texto, idx, meu) {
+    if (!temFala() || meu !== pedidoFala) { if (falandoIdx === idx) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); } return; }
+    try { speechSynthesis.cancel(); } catch (e) {}
     const frases = (textoParaFala(texto).match(/[^.!?]+[.!?]*/g) || []).map((x) => x.trim()).filter(Boolean);
     if (!frases.length) return;
     const voz = vozPortugues();
-    falandoIdx = idx; if (aoMudarFala) aoMudarFala();
     frases.forEach((f, k) => {
       const u = new SpeechSynthesisUtterance(f);
       u.lang = "pt-BR"; if (voz) u.voice = voz; u.rate = 1.05;
-      if (k === frases.length - 1) u.onend = u.onerror = () => { if (falandoIdx === idx) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); } };
+      if (k === frases.length - 1) u.onend = u.onerror = () => { if (falandoIdx === idx && meu === pedidoFala) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); } };
       speechSynthesis.speak(u);
     });
   }
   // No iPhone a fala só sai depois de um toque: o toque no microfone "destrava" a síntese.
-  function destravarFala() { if (!temFala()) return; try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
+  function destravarFala() { destravarAudio(); if (!temFala()) return; try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
 
   /* ---------------- assistente (10/12/2026) ----------------
      Conversa com o assistente de IA da Moura Leite (servidor: acao "chat"). Ele só lê os dados do cliente; o que muda
@@ -840,7 +886,7 @@
     }
     C.modo = "financiamento";
     const nome = primeiro(est.nome);
-    C.msgs.push({ papel: "assistant", texto: "Vamos juntos construir esse sonho! 🏡✨ " + (nome ? nome + ", que" : "Que") + " alegria saber que você quer construir a sua casa. Vou te fazer algumas perguntas rápidas para o nosso time preparar o melhor caminho para você.\n\nPara começar: você já fez alguma simulação de financiamento em um correspondente bancário ou banco?", acoes: [] });
+    C.msgs.push({ papel: "assistant", texto: "Vamos juntos construir esse sonho! 🏡✨ " + (nome ? nome + ", que" : "Que") + " alegria saber que você quer construir a sua casa. Vou te fazer algumas perguntas rápidas para o nosso time preparar o melhor caminho para você.\n\nPara começar: você já fez alguma simulação de financiamento em um correspondente bancário ou banco?", acoes: [], sugestoes: ["Sim, já fiz uma simulação", "Ainda não fiz", "Não sei como fazer"] });
   }
   function iniciarSonho() {
     const C = lerChat();
@@ -867,7 +913,12 @@
     if (a.tipo === "financiamento_time") return a.feito
       ? `<div class="ok">Enviado para o nosso time${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.${a.wa ? ` <a href="${esc(a.wa)}" target="_blank" rel="noopener">Abrir o WhatsApp de novo</a>` : ""}</div>`
       : b("💬 Falar com nosso time", "");
-    if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para a central${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.</div>` : `<div class="ch-at"><small>${esc(a.assunto)}</small><p>${esc(a.mensagem)}</p>${b("Confirmar envio para a central", "")}</div>`;
+    // 11/12/2026: resumo para o atendente + complemento que o cliente escreve ou dita (vira texto) antes de enviar.
+    if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para um atendente${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}. A resposta chega em Meus pedidos e no seu e-mail.</div>`
+      : `<div class="ch-at"><small>${esc(a.assunto)} · resumo para o atendente</small><p>${esc(a.mensagem)}</p>
+        <label class="ch-at-lbl" for="ch-compl-${i}-${j}">Quer acrescentar algo? (opcional)</label>
+        <div class="ch-at-compl"><textarea id="ch-compl-${i}-${j}" data-chcompl="${i}|${j}" rows="2" maxlength="1500" placeholder="${Reconhecimento ? "Escreva ou toque no 🎤 para falar" : "Escreva aqui"}">${esc(a.complemento || "")}</textarea>${Reconhecimento ? `<button type="button" class="btn sec ch-mic" data-chcmic="${i}|${j}" aria-label="Falar o complemento">🎤</button>` : ""}</div>
+        ${b("Enviar para um atendente", "")}</div>`;
     return "";
   }
   const textoIa = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
@@ -890,7 +941,8 @@
     const btOuvir = (m, i) => temFala() && !m.erro && m.texto ? `<button type="button" class="ch-ouvir${falandoIdx === i ? " on" : ""}" data-chouvir="${i}">${falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"}</button>` : "";
     const htmlMsgs = () => C.msgs.length ? C.msgs.map((m, i) => m.papel === "user"
       ? `<div class="ch-msg eu">${m.voz ? `<span class="ch-voz" title="Mensagem por voz">🎤</span> ` : ""}${esc(m.texto)}</div>`
-      : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${btOuvir(m, i)}${htmlAval(m, i)}</div>`).join("")
+      : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${btOuvir(m, i)}${htmlAval(m, i)}</div>`
+        + (i === C.msgs.length - 1 && (m.sugestoes || []).length && !(m.acoes || []).some((a) => a.tipo === "atendimento" && !a.feito) ? `<div class="ch-sug ch-sug-ia">${m.sugestoes.map((t) => `<button type="button" data-sugia="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : "")).join("")
       : `<div class="ch-msg ia">Olá, ${esc(primeiro(est.nome) || "tudo bem")}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?</div>`;
     painel("Assistente Moura Leite", `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
       <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : htmlSug()}</div>
@@ -937,7 +989,36 @@
         }; });
       };
       const ligarAcoes = () => { ligarAval(); ligarSenhaBoleto(lista);
-        lista.querySelectorAll("[data-chouvir]").forEach((b) => { b.onclick = () => { const i = Number(b.getAttribute("data-chouvir")); if (falandoIdx === i) return pararFala(); const m = C.msgs[i]; if (m) falar(m.texto, i); }; }); lista.querySelectorAll("[data-chac]").forEach((b) => {
+        lista.querySelectorAll("[data-chouvir]").forEach((b) => { b.onclick = () => { const i = Number(b.getAttribute("data-chouvir")); if (falandoIdx === i) return pararFala(); destravarAudio(); const m = C.msgs[i]; if (m) falar(m.texto, i); }; });
+        lista.querySelectorAll("[data-sugia]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sugia")); });
+        lista.querySelectorAll("[data-chcompl]").forEach((ta) => {
+          const [i, j] = ta.getAttribute("data-chcompl").split("|").map(Number);
+          const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
+          ta.oninput = () => { a.complemento = ta.value; guardarChat(C); };
+        });
+        lista.querySelectorAll("[data-chcmic]").forEach((bt) => {
+          const [i, j] = bt.getAttribute("data-chcmic").split("|").map(Number);
+          const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
+          const ta = lista.querySelector(`[data-chcompl="${i}|${j}"]`);
+          bt.onclick = () => {
+            if (bt._rec) { try { bt._rec.stop(); } catch (e) {} return; }
+            pararFala();
+            const base = ta.value.trim(); let final = "";
+            const rec = new Reconhecimento(); bt._rec = rec;
+            rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = false;
+            rec.onresult = (ev) => {
+              let parcial = "";
+              for (let k = ev.resultIndex; k < ev.results.length; k++) { const r = ev.results[k]; if (r.isFinal) final += r[0].transcript + " "; else parcial += r[0].transcript; }
+              ta.value = (base ? base + " " : "") + (final + parcial).trim();
+            };
+            rec.onerror = (ev) => { if (ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed")) alert("Para falar, permita o uso do microfone para este app nas configurações do celular."); };
+            rec.onend = () => {
+              bt._rec = null; bt.classList.remove("on"); bt.textContent = "🎤";
+              a.complemento = ta.value.trim(); if (final.trim()) a.complementoVoz = true; guardarChat(C);
+            };
+            try { rec.start(); bt.classList.add("on"); bt.textContent = "⏹"; } catch (e) { bt._rec = null; alert("Não foi possível usar o microfone agora. Escreva o complemento."); }
+          };
+        }); lista.querySelectorAll("[data-chac]").forEach((b) => {
         const [i, j] = b.getAttribute("data-chac").split("|").map(Number);
         const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
         b.onclick = async () => {
@@ -974,9 +1055,13 @@
           if (a.tipo === "canais") return painelCanais();
           if (a.tipo === "informe") return painelInforme();
           if (a.tipo === "atendimento") {
+            const ta = lista.querySelector(`[data-chcompl="${i}|${j}"]`);
+            if (ta) a.complemento = ta.value.trim();
             b.disabled = true; b.textContent = "Enviando…";
-            try { const o = await api("atendimento", { assunto: a.assunto, mensagem: a.mensagem, titulo: a.titulo || "" }); a.feito = true; a.protocolo = o.protocolo || ""; est.pedidos = null; guardarChat(C); redesenhar(); }
-            catch (e) { b.disabled = false; b.textContent = "Confirmar envio para a central"; alert(e.message); }
+            try {
+              const o = await api("atendimento", { assunto: a.assunto, mensagem: a.mensagem, titulo: a.titulo || "", complemento: a.complemento || "", complementoVoz: !!a.complementoVoz });
+              a.feito = true; a.protocolo = o.protocolo || ""; est.pedidos = null; guardarChat(C); redesenhar();
+            } catch (e) { b.disabled = false; b.textContent = "Enviar para um atendente"; alert(e.message); }
           }
         };
       }); };
@@ -989,7 +1074,7 @@
           const atr = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && (c.vencidas || []).length);
           C.msgs.push({ papel: "user", texto: "Quero renegociar a minha dívida" }, atr.length
             ? { papel: "assistant", texto: "Vou olhar as condições do seu contrato e mostrar as propostas que estão liberadas para você. Você escolhe a entrada e as parcelas, e a nossa equipe de cobrança confirma.", acoes: atr.map((c) => ({ tipo: "reneg", titulo: c.titulo, lote: atr.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) }
-            : { papel: "assistant", texto: "Boa notícia: você não tem parcelas em atraso, então não há dívida para renegociar. 🎉 Posso ajudar em mais alguma coisa?", acoes: [] });
+            : { papel: "assistant", texto: "Boa notícia: você não tem parcelas em atraso, então não há dívida para renegociar. 🎉 Posso ajudar em mais alguma coisa?", acoes: [], sugestoes: ["2ª via do boleto", "Quanto falta para quitar?", "Não, obrigado"] });
           guardarChat(C); ocupado = false; redesenhar(); return;
         }
         if (t === SUG_CESSAO) {
@@ -1012,7 +1097,7 @@
         C.msgs.push(Object.assign({ papel: "user", texto: t }, porVoz ? { voz: true } : {})); redesenhar(true);
         try {
           const o = await api("chat", Object.assign({ mensagem: t, historico: hist }, C.modo === "financiamento" ? { modo: "financiamento" } : {}, porVoz ? { voz: true } : {}));
-          C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [], ref: o.ref || "", ferramentas: o.ferramentas || [] });
+          C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [], sugestoes: Array.isArray(o.sugestoes) ? o.sugestoes.slice(0, 4) : [], ref: o.ref || "", ferramentas: o.ferramentas || [] });
           if (o.restantes != null) C.restantes = o.restantes;
         } catch (e) { C.msgs.push({ papel: "assistant", texto: e.message || "Não consegui responder agora.", erro: true, acoes: [{ tipo: "canais" }] }); }
         guardarChat(C); ocupado = false; redesenhar();

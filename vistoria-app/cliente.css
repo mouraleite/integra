@@ -305,6 +305,12 @@ main { padding-bottom: 80px; }
 .ch-ouvir { display: inline-block; margin-top: 6px; background: none; border: 1px solid var(--borda); border-radius: 999px; padding: 3px 10px; font-size: .8rem; color: var(--verde); cursor: pointer; }
 .ch-ouvir.on { background: var(--verde); color: #fff; border-color: var(--verde); }
 .ch-voz { opacity: .85; }
+/* 11/12/2026: respostas sugeridas e complemento para o atendente */
+.ch-sug-ia { align-self: flex-start; max-width: 92%; margin-top: -2px; }
+.ch-at-lbl { display: block; font-size: .78rem; color: var(--suave); font-weight: 600; margin: 2px 0 4px; }
+.ch-at-compl { display: flex; gap: 6px; align-items: flex-end; margin-bottom: 8px; }
+.ch-at-compl textarea { flex: 1; resize: vertical; border: 1px solid var(--borda); border-radius: 10px; padding: 7px 9px; font: inherit; font-size: .88rem; min-height: 44px; }
+.ch-at-compl .ch-mic { width: 44px; height: 44px; padding: 0; flex: none; font-size: 1.05rem; }
 .ch-fim-bt { font: inherit; font-size: .85rem; font-weight: 700; color: var(--verde); background: #eef7f1; border: 1px solid #cfe3d7; border-radius: 999px; padding: 8px 16px; }
 
 /* 10/12/2026: abas no rodapé (Início, Contratos, Atendimento, Minha conta) */
